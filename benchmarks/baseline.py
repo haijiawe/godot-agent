@@ -118,10 +118,23 @@ def build(args) -> dict:
 # ---------------------------------------------------------------------------
 
 
-def compare(current: dict, base: dict, threshold: float) -> int:
+def compare(current: dict, base: dict, threshold: float, ignore_suite: bool = False) -> int:
     print(f"\n=== 回归比对（门槛 +{threshold:.0f}%）===")
     print(f"  基线：{base.get('label') or '(无标签)'}  {base.get('generated_at')}")
     print(f"  当前：{current.get('label') or '(无标签)'}  {current.get('generated_at')}")
+
+    # suite 不同 → 两边的重复次数、矩阵范围都不一样，比出来的百分比是假的。
+    # 实测过：quick(repeat 3) 的基线拿去比 full(repeat 5)，同一个格子会报 +140% 退化。
+    a_suite, b_suite = base.get("suite"), current.get("suite")
+    if a_suite and b_suite and a_suite != b_suite and not ignore_suite:
+        print(f"\n  [FAIL] suite 不一致：基线 {a_suite!r} vs 当前 {b_suite!r}")
+        print("    不同 suite 的采样次数与矩阵范围不同，同一格子的方差也不同，")
+        print("    直接比会得到假的退化（实测出现过 +140% 的假警报）。")
+        print(f"    二选一：用同一 suite 重录基线，或加 --ignore-suite 承担误判风险。")
+        return 2
+    if a_suite != b_suite and ignore_suite:
+        print(f"\n  [WARN] 跨 suite 比对（{a_suite!r} vs {b_suite!r}），"
+              "退化判定仅供参考，--ignore-suite 是你显式开的。")
 
     # 机器/构建不同就没有可比性——只警告，不阻止（--compare 是显式动作，人可能就是想跨机比）
     warnings = []
@@ -219,6 +232,9 @@ def main() -> int:
     p.add_argument("--compare", help="与这个基线文件比；不给就只写基线")
     p.add_argument("--threshold", type=float, default=DEFAULT_THRESHOLD, help="退化百分比门槛（默认 20）")
     p.add_argument("--label", default="", help="基线标签，例如 'M1 首测'")
+    p.add_argument("--suite", help="这套基线来自哪个 suite（quick/full）。不给则从结果 JSON 里取")
+    p.add_argument("--ignore-suite", action="store_true",
+                   help="允许跨 suite 比对（默认拒绝：不同 suite 的重复次数/矩阵不同，比出来的百分比没有意义）")
     p.add_argument("--build-params", default=os.environ.get("AGENTHOST_BUILD"),
                    help="构建参数说明，写进基线（不填则记 unknown，跨构建比数字会失去意义）")
     p.add_argument("--dry-run", action="store_true", help="只打印将要写入的内容，不落盘")
@@ -243,7 +259,7 @@ def main() -> int:
     rc = 0
     if args.compare:
         base = common.read_json(Path(args.compare))
-        rc = compare(current, base, args.threshold)
+        rc = compare(current, base, args.threshold, args.ignore_suite)
 
     if args.dry_run:
         print("\n（--dry-run：不写文件）")

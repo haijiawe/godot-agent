@@ -638,7 +638,9 @@ ToolOutcome _tool_scene_node_create(ToolContext &p_ctx) {
 	result["handles"] = out_handles;
 	result["paths"] = out_paths;
 	result["warnings"] = warnings;
-	result["task_id"] = Variant();
+	// task_id 刻意不返回：M4 的任务队列落地前，这里没有异步任务可轮询。
+	// 回一个恒 null 的字段会让 agent 以为该去轮询它，然后空转。
+	// （specs/tools/scene.toml 头部全局约定第 3 条）
 
 	ToolOutcome ok = ToolOutcome::success(result);
 	ok.undo_seq = _write_seq(p_ctx);

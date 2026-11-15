@@ -14,6 +14,7 @@
 
 import argparse
 import sys
+import time
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
@@ -43,8 +44,12 @@ def _group_a_visibility(c: Checker, host, port, rpc_w, rpc_r, hello_w):
     names = [e.get("name") for e in entries if isinstance(e, dict)]
     c.eq(len(entries), (listing or {}).get("count"),
          "A4 tools.list 的 count == tools 数组长度", "specs/protocol.toml tools.list")
-    c.eq((listing or {}).get("count"), 20,
-         "A5 写档可见工具数 == 20（只读 10 + 写 10）", "真机实测差集，specs/tools/*.toml")
+    # 不写死工具总数：工具面会随里程碑增长（editor_ui 的 24 个还没接）。
+    # 真正该守的是"这 20 个都在"和"没有写死在实现里的漏项"。
+    c.ok(set(READ_ONLY_TOOLS) | set(WRITE_ONLY_TOOLS) <= set(names),
+         "A5 写档可见工具 ⊇ 已知 20 个（只读 10 + 写 10）", "包含全部 20 个",
+         sorted((set(READ_ONLY_TOOLS) | set(WRITE_ONLY_TOOLS)) - set(names)),
+         "specs/tools/*.toml + 真机实测差集")
 
     for name in WRITE_ONLY_TOOLS:
         c.ok(name in names, f"A6 写工具可见：{name}", "在 tools.list 里里", names[:3],
@@ -70,9 +75,19 @@ def _group_a_visibility(c: Checker, host, port, rpc_w, rpc_r, hello_w):
     # 只读会话：看不见写工具，调用要 -32005 而不是 -32601
     ok, listing_r = rpc_r.try_call("tools.list", {"detail": "names"})
     names_r = (listing_r or {}).get("tools") or []
-    c.eq(len(names_r), 10, "A11 只读会话可见工具数 == 10", "真机实测 + 能力位过滤")
-    c.ok("scene.node.create" not in names_r,
-         "A12 只读会话看不见写工具 scene.node.create", "不在 tools.list 里", names_r,
+    # 同样不写死数字（editor.ui.read 让只读档能力位从 6 变 7，可见工具也会涨）。
+    # 契约只有两条：只读档明显更少、且 5 个写工具一个都看不见。
+    c.ok(len(names_r) < len(names),
+         "A11 只读会话可见工具数 < 写档（能力位过滤生效）",
+         f"< {len(names)}", len(names_r),
+         "specs/capabilities.toml [profiles.read-only]")
+    c.ok(set(READ_ONLY_TOOLS) <= set(names_r),
+         "A11b 10 个只读工具在只读档全可见", "全部可见",
+         sorted(set(READ_ONLY_TOOLS) - set(names_r)),
+         "specs/tools/*.toml 的 capability = *.read 类")
+    c.ok(not (set(WRITE_ONLY_TOOLS) & set(names_r)),
+         "A12 只读会话看不见任何写工具", "10 个写工具都不在", 
+         sorted(set(WRITE_ONLY_TOOLS) & set(names_r)),
          "specs/capabilities.toml [profiles.read-only]")
     ok, res = call_tool(rpc_r, "scene.node.create", {"type": "Node3D"})
     c.ok((not ok and isinstance(res, RpcError) and res.code == E_TOOL_NOT_VISIBLE),

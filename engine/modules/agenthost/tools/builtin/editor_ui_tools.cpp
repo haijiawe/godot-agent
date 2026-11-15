@@ -70,6 +70,10 @@
 #include "handle/handle_table.h"
 #include "protocol/errors.h"
 
+// 参数表长度。不用 std::size 是为了不依赖 <iterator> 被间接包含（单 TU 与
+// 引擎构建的包含集不一样，少依赖一个头就少一处"我这儿能编、CI 编不过"）。
+#define AGENTHOST_PARAM_COUNT(a) (int(((sizeof(a)) / sizeof((a)[0]))))
+
 #ifdef TOOLS_ENABLED
 #include "core/config/engine.h"
 #include "core/math/aabb.h"
@@ -90,6 +94,7 @@
 #include "scene/3d/visual_instance_3d.h"
 #include "scene/debugger/canvas_item_manipulator.h"
 #include "scene/gui/dialogs.h"
+#include "scene/gui/menu_bar.h"
 #include "scene/gui/menu_button.h"
 #include "scene/gui/popup_menu.h"
 #include "scene/main/node.h"
@@ -288,16 +293,7 @@ bool _check_keys(const Dictionary &p_dict, const char *const *p_allowed, int p_c
 	return true;
 }
 
-String _join_keys(const char *const *p_keys, int p_count) {
-	String out;
-	for (int i = 0; i < p_count; i++) {
-		if (i > 0) {
-			out += String::utf8(" / ");
-		}
-		out += String::utf8(p_keys[i]);
-	}
-	return out;
-}
+
 
 // 节点路径要不要回给调用方。
 //
@@ -1272,8 +1268,8 @@ ToolOutcome _tool_state_snapshot(ToolContext &p_ctx) {
 							_err("filter.sections", "每个元素取 \"main_screen\"/\"docks\"/\"tool_mode\"/\"snap\"/\"viewports\"/\"selection\"/\"dialogs\"/\"dirty\""));
 				}
 				bool ok = false;
-				for (const char *const *name : kSnapshotSections) {
-					if (String(sections[i]) == name) {
+				for (int k = 0; k < int(sizeof(kSnapshotSections) / sizeof(kSnapshotSections[0])); k++) {
+					if (String(sections[i]) == kSnapshotSections[k]) {
 						ok = true;
 						break;
 					}
@@ -1449,7 +1445,7 @@ ToolOutcome _tool_screenshot(ToolContext &p_ctx) {
 	// 主屏幕区域要再裁一次：region=main_screen 时调用方要的是"主屏幕那块"，
 	// 不是整个窗口（窗口里还有面板和菜单）。
 	EditorMainScreen *main_screen = _main_screen();
-	if (region_kind == "main_screen" && main_screen != nullptr && !main_screen->is_visible_in_tree() == false) {
+	if (region_kind == "main_screen" && main_screen != nullptr) {
 		const Rect2 rect = main_screen->get_global_rect();
 		Ref<Image> cropped = _crop_rect(image, rect, target_size);
 		if (cropped.is_valid()) {
@@ -2314,7 +2310,10 @@ ToolOutcome _tool_camera_get(ToolContext &p_ctx) {
 					vformat(String::utf8("3D 视口 %d 不存在"), only_index),
 					_err("filter.viewport_index", "viewport_index 取 0..3"));
 		}
-		Dictionary first = viewports.is_empty() ? Dictionary() : Dictionary(viewports[0]);
+		Dictionary first;
+		if (!viewports.is_empty()) {
+			first = viewports[0];
+		}
 		Dictionary result;
 		result["viewports"] = viewports;
 		result["active_index"] = active;
@@ -3757,25 +3756,25 @@ const ParamSpec kDialogCancelParams[] = {
 };
 
 const ToolDef kEditorUiTools[] = {
-	{ "editor_ui.state.snapshot", "editor_ui", "editor.ui.read", "一次性读回界面全貌：主屏幕、面板、工具模式、吸附、相机、选中、对话框、脏标记", "T1", false, false, false, kStateSnapshotParams, (int)std::size(kStateSnapshotParams), &_tool_state_snapshot },
-	{ "editor_ui.screenshot", "editor_ui", "render.read", "截取编辑器画面给 LLM 看，可指定区域并叠加坐标标记；UX 操作的验收证据", "T1", false, false, true, kScreenshotParams, (int)std::size(kScreenshotParams), &_tool_screenshot },
-	{ "editor_ui.main_screen.switch", "editor_ui", "editor.ui.write", "切换编辑器主屏幕（2D/3D/Script/AssetLib），等价于点顶部标签", "T2", false, false, false, kMainScreenSwitchParams, (int)std::size(kMainScreenSwitchParams), &_tool_main_screen_switch },
-	{ "editor_ui.dock.list", "editor_ui", "editor.ui.read", "列出编辑器面板：名字、是否打开、所在槽位、是否可关闭", "T1", false, false, false, kDockListParams, (int)std::size(kDockListParams), &_tool_dock_list },
-	{ "editor_ui.dock.toggle", "editor_ui", "editor.ui.write", "打开/关闭/聚焦/浮动一个编辑器面板", "T2", false, false, false, kDockToggleParams, (int)std::size(kDockToggleParams), &_tool_dock_toggle },
-	{ "editor_ui.tool_mode.set", "editor_ui", "editor.ui.write", "切换 3D/2D 视口工具模式（选择/移动/旋转/缩放/变换/标尺）", "T2", false, false, false, kToolModeSetParams, (int)std::size(kToolModeSetParams), &_tool_tool_mode_set },
-	{ "editor_ui.snap.set", "editor_ui", "editor.ui.write", "开关吸附并设置平移/旋转/缩放步长", "T2", false, false, false, kSnapSetParams, (int)std::size(kSnapSetParams), &_tool_snap_set },
-	{ "editor_ui.viewport.camera.get", "editor_ui", "editor.ui.read", "读视口相机：聚焦点、朝向角、距离、正交/透视、FOV、视口尺寸", "T1", false, false, false, kCameraGetParams, (int)std::size(kCameraGetParams), &_tool_camera_get },
-	{ "editor_ui.viewport.camera.set", "editor_ui", "editor.ui.write", "把视口相机放到指定位置与朝向（移动的是镜头，不是场景节点）", "T2", false, false, false, kCameraSetParams, (int)std::size(kCameraSetParams), &_tool_camera_set },
-	{ "editor_ui.viewport.focus_selection", "editor_ui", "editor.ui.write", "把视口对准当前选中的节点（等价 Focus Selection）", "T2", false, false, false, kFocusSelectionParams, (int)std::size(kFocusSelectionParams), &_tool_focus_selection },
-	{ "editor_ui.viewport.zoom", "editor_ui", "editor.ui.write", "缩放视口：3D 改相机距离（2D 无公开 setter）", "T2", false, false, false, kViewportZoomParams, (int)std::size(kViewportZoomParams), &_tool_viewport_zoom },
-	{ "editor_ui.selection.get", "editor_ui", "editor.ui.read", "读当前选中的节点，区分顶层选中与全部选中；顺序是用户实际选择先后", "T1", false, false, false, kSelectionGetParams, (int)std::size(kSelectionGetParams), &_tool_selection_get },
-	{ "editor_ui.selection.set", "editor_ui", "editor.select", "把选中集替换/增删成给定节点列表（会触发面板联动刷新）", "T2", false, false, false, kSelectionSetParams, (int)std::size(kSelectionSetParams), &_tool_selection_set },
-	{ "editor_ui.selection.add", "editor_ui", "editor.select", "把节点追加进当前选中集（对已选中节点幂等）", "T2", false, false, false, kSelectionAddParams, (int)std::size(kSelectionAddParams), &_tool_selection_add },
-	{ "editor_ui.menu.list", "editor_ui", "editor.ui.read", "列出编辑器菜单项（File/Project/Debug/Settings/Help 及子菜单）、快捷键、勾选与禁用状态", "T1", false, false, false, kMenuListParams, (int)std::size(kMenuListParams), &_tool_menu_list },
-	{ "editor_ui.command.list", "editor_ui", "editor.ui.read", "列出命令面板里所有可执行命令及其快捷键文本", "T1", false, false, false, kCommandListParams, (int)std::size(kCommandListParams), &_tool_command_list },
-	{ "editor_ui.command.run", "editor_ui", "editor.ui.write", "执行一条编辑器命令（按命令键），等价于在命令面板里选中按回车", "T2", false, false, true, kCommandRunParams, (int)std::size(kCommandRunParams), &_tool_command_run },
-	{ "editor_ui.dialog.list", "editor_ui", "editor.ui.read", "列出当前打开的对话框：标题、正文、按钮、是否独占、是否文件选择类", "T1", false, false, false, kDialogListParams, (int)std::size(kDialogListParams), &_tool_dialog_list },
-	{ "editor_ui.dialog.cancel", "editor_ui", "editor.ui.dialog", "点对话框的取消/否/Esc，用于从不确定的对话框里安全退出", "T2", false, false, true, kDialogCancelParams, (int)std::size(kDialogCancelParams), &_tool_dialog_cancel },
+	{ "editor_ui.state.snapshot", "editor_ui", "editor.ui.read", "一次性读回界面全貌：主屏幕、面板、工具模式、吸附、相机、选中、对话框、脏标记", "T1", false, false, false, kStateSnapshotParams, (int)AGENTHOST_PARAM_COUNT(kStateSnapshotParams), &_tool_state_snapshot },
+	{ "editor_ui.screenshot", "editor_ui", "render.read", "截取编辑器画面给 LLM 看，可指定区域并叠加坐标标记；UX 操作的验收证据", "T1", false, false, true, kScreenshotParams, (int)AGENTHOST_PARAM_COUNT(kScreenshotParams), &_tool_screenshot },
+	{ "editor_ui.main_screen.switch", "editor_ui", "editor.ui.write", "切换编辑器主屏幕（2D/3D/Script/AssetLib），等价于点顶部标签", "T2", false, false, false, kMainScreenSwitchParams, (int)AGENTHOST_PARAM_COUNT(kMainScreenSwitchParams), &_tool_main_screen_switch },
+	{ "editor_ui.dock.list", "editor_ui", "editor.ui.read", "列出编辑器面板：名字、是否打开、所在槽位、是否可关闭", "T1", false, false, false, kDockListParams, (int)AGENTHOST_PARAM_COUNT(kDockListParams), &_tool_dock_list },
+	{ "editor_ui.dock.toggle", "editor_ui", "editor.ui.write", "打开/关闭/聚焦/浮动一个编辑器面板", "T2", false, false, false, kDockToggleParams, (int)AGENTHOST_PARAM_COUNT(kDockToggleParams), &_tool_dock_toggle },
+	{ "editor_ui.tool_mode.set", "editor_ui", "editor.ui.write", "切换 3D/2D 视口工具模式（选择/移动/旋转/缩放/变换/标尺）", "T2", false, false, false, kToolModeSetParams, (int)AGENTHOST_PARAM_COUNT(kToolModeSetParams), &_tool_tool_mode_set },
+	{ "editor_ui.snap.set", "editor_ui", "editor.ui.write", "开关吸附并设置平移/旋转/缩放步长", "T2", false, false, false, kSnapSetParams, (int)AGENTHOST_PARAM_COUNT(kSnapSetParams), &_tool_snap_set },
+	{ "editor_ui.viewport.camera.get", "editor_ui", "editor.ui.read", "读视口相机：聚焦点、朝向角、距离、正交/透视、FOV、视口尺寸", "T1", false, false, false, kCameraGetParams, (int)AGENTHOST_PARAM_COUNT(kCameraGetParams), &_tool_camera_get },
+	{ "editor_ui.viewport.camera.set", "editor_ui", "editor.ui.write", "把视口相机放到指定位置与朝向（移动的是镜头，不是场景节点）", "T2", false, false, false, kCameraSetParams, (int)AGENTHOST_PARAM_COUNT(kCameraSetParams), &_tool_camera_set },
+	{ "editor_ui.viewport.focus_selection", "editor_ui", "editor.ui.write", "把视口对准当前选中的节点（等价 Focus Selection）", "T2", false, false, false, kFocusSelectionParams, (int)AGENTHOST_PARAM_COUNT(kFocusSelectionParams), &_tool_focus_selection },
+	{ "editor_ui.viewport.zoom", "editor_ui", "editor.ui.write", "缩放视口：3D 改相机距离（2D 无公开 setter）", "T2", false, false, false, kViewportZoomParams, (int)AGENTHOST_PARAM_COUNT(kViewportZoomParams), &_tool_viewport_zoom },
+	{ "editor_ui.selection.get", "editor_ui", "editor.ui.read", "读当前选中的节点，区分顶层选中与全部选中；顺序是用户实际选择先后", "T1", false, false, false, kSelectionGetParams, (int)AGENTHOST_PARAM_COUNT(kSelectionGetParams), &_tool_selection_get },
+	{ "editor_ui.selection.set", "editor_ui", "editor.select", "把选中集替换/增删成给定节点列表（会触发面板联动刷新）", "T2", false, false, false, kSelectionSetParams, (int)AGENTHOST_PARAM_COUNT(kSelectionSetParams), &_tool_selection_set },
+	{ "editor_ui.selection.add", "editor_ui", "editor.select", "把节点追加进当前选中集（对已选中节点幂等）", "T2", false, false, false, kSelectionAddParams, (int)AGENTHOST_PARAM_COUNT(kSelectionAddParams), &_tool_selection_add },
+	{ "editor_ui.menu.list", "editor_ui", "editor.ui.read", "列出编辑器菜单项（File/Project/Debug/Settings/Help 及子菜单）、快捷键、勾选与禁用状态", "T1", false, false, false, kMenuListParams, (int)AGENTHOST_PARAM_COUNT(kMenuListParams), &_tool_menu_list },
+	{ "editor_ui.command.list", "editor_ui", "editor.ui.read", "列出命令面板里所有可执行命令及其快捷键文本", "T1", false, false, false, kCommandListParams, (int)AGENTHOST_PARAM_COUNT(kCommandListParams), &_tool_command_list },
+	{ "editor_ui.command.run", "editor_ui", "editor.ui.write", "执行一条编辑器命令（按命令键），等价于在命令面板里选中按回车", "T2", false, false, true, kCommandRunParams, (int)AGENTHOST_PARAM_COUNT(kCommandRunParams), &_tool_command_run },
+	{ "editor_ui.dialog.list", "editor_ui", "editor.ui.read", "列出当前打开的对话框：标题、正文、按钮、是否独占、是否文件选择类", "T1", false, false, false, kDialogListParams, (int)AGENTHOST_PARAM_COUNT(kDialogListParams), &_tool_dialog_list },
+	{ "editor_ui.dialog.cancel", "editor_ui", "editor.ui.dialog", "点对话框的取消/否/Esc，用于从不确定的对话框里安全退出", "T2", false, false, true, kDialogCancelParams, (int)AGENTHOST_PARAM_COUNT(kDialogCancelParams), &_tool_dialog_cancel },
 };
 
 #endif // TOOLS_ENABLED

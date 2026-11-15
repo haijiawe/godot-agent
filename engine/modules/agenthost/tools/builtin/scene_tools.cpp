@@ -943,6 +943,53 @@ bool _find_matches(Node *p_node, const FindState &p_state) {
 	return true;
 }
 
+// 把"逻辑路径"（/root/Main/Box）解析回节点。
+//
+// 为什么不能用 Node::get_node_or_null() 直接吃这个字符串：逻辑路径里的
+// /root/Main 在编辑器里**并不存在**于真实的树结构——真实路径是
+// /root/@EditorNode@20502/.../@SubViewport@9892/Main。绝对 NodePath 一律从
+// 场景树根解析，所以直接吃必然 NotFound。
+//
+// 反过来这也是闭环的必需项：agent 从 scene.tree.get 拿到的路径必须能原样
+// 喂回 scene.node.find，否则它只能一直用句柄，跨轮次就断链。
+//
+// 接受三种写法：
+//   1. 逻辑路径 "/root/Main/Box"（规范写法，首段必须是当前编辑场景根的名字）
+//   2. 相对路径 "Box/Child"（相对当前编辑场景根）
+//   3. 真实绝对路径 "/root/@EditorNode@.../Main/Box"（兼容：解析成功且确实在
+//      当前场景内就接受，方便人排障时直接粘贴）
+Node *_resolve_scene_path(Node *p_root, const String &p_path) {
+	if (p_root == nullptr || p_path.is_empty()) {
+		return nullptr;
+	}
+
+	if (p_path.begins_with("/root/")) {
+		const String rest = p_path.substr(6);
+		const int slash = rest.find("/");
+		const String first = (slash < 0) ? rest : rest.substr(0, slash);
+		if (first != String(p_root->get_name())) {
+			// 指向别的场景或 autoload：find 的语义是"只查当前编辑场景"。
+			return nullptr;
+		}
+		if (slash < 0) {
+			return p_root; // 就是场景根本身
+		}
+		return p_root->get_node_or_null(NodePath(rest.substr(slash + 1)));
+	}
+
+	if (p_path.begins_with("/")) {
+		// 绝对路径但不是 /root/ 开头的，或真实路径：按树根解析后确认在场景内。
+		Node *absolute = p_root->get_node_or_null(NodePath(p_path));
+		if (absolute != nullptr && (absolute == p_root || p_root->is_ancestor_of(absolute))) {
+			return absolute;
+		}
+		return nullptr;
+	}
+
+	// 相对路径：从场景根往下找。
+	return p_root->get_node_or_null(NodePath(p_path));
+}
+
 void _find_walk(Node *p_node, int p_level, FindState &r_state) {
 	// truncated 一旦置位就说明"结果已经不完整"，继续走对 agent 没有增量价值
 	// （count 只报 matches.size()），所以它同时充当遍历的提前终止标志。
@@ -1016,7 +1063,10 @@ ToolOutcome _tool_scene_node_find(ToolContext &p_ctx) {
 	// path 分支优先：spec 写死了"给了就忽略其它条件"，所以这里不看 name/type/under。
 	if (args.has("path")) {
 		const String path_text = args["path"];
-		Node *node = root->get_node_or_null(NodePath(path_text));
+		// 用逻辑路径解析器而不是 get_node_or_null(NodePath(path_text))：
+		// 后者按场景树根解析，而 /root/Main/... 这种逻辑路径在编辑器里并不存在，
+		// 直接吃会让"tree.get 拿到路径 → find 查它"这个闭环断掉。
+		Node *node = _resolve_scene_path(root, path_text);
 		if (node == nullptr) {
 			Dictionary data;
 			data["param"] = "path";

@@ -193,6 +193,80 @@ agent            IO 线程                          主线程（Main::iteration�
 - 超时由 `PendingCall.deadline` 判定，超时回 `-32001 timeout`，结果若晚到直接丢弃。
 - 取消：客户端发 `$/cancel(seq)`，IO 线程置标志；长任务在分片边界检查。
 
+### M4 落地契约：从"主线程帧泵"切到 IO 线程
+
+上面的图是**目标态**，不是现状。M1–M3 的实现是它的退化版：**一切都在主线程**，
+`scons` 每帧调一次 `WSServer::poll(budget_us)`，里面 accept + 轮询每个 peer +
+解帧 + 分发 + 写回，全部同步完成。
+
+这个退化版是故意的（先用最简单的东西把协议跑通），代价已实测：
+`trip_us` p50 = 7.482 ms、p99 = 25.4 ms（`docs/08` §2.1），而引擎真正执行工具
+只花 31 µs。**99% 的时间在等主线程下一次 poll**（编辑器约 60 fps，请求随机到达
+平均等半帧 ≈ 8 ms）。优化 C++ 热路径不可能把 7.5 ms 降下来，唯一解法是这一节。
+
+切换后的分工：
+
+| 谁 | 做什么 | 不许做什么 |
+|---|---|---|
+| IO 线程 | `TCPServer::take_connection`、`WebSocketPeer::poll/accept_stream/send_text/close`、解帧 JSON→`Dictionary` | 碰任何 `Object`、`Node`、`ClassDB`；调 `handler->on_message` |
+| 主线程 | 执行 `handler->on_message`（全部工具逻辑）、序列化响应 | 碰 socket；`WebSocketPeer` 的任何方法 |
+
+三条数据结构（都在 `io/` 内部，不外泄）：
+
+1. **inbox（IO→主）** 不自己实现，用 `MessageQueue::push_callablep`。IO 线程
+   解出一帧就投递一次，主线程在 `Main::iteration` 里自动 flush。**不要**在主线程
+   再写一个 `for (;;) { drain(); }` 的轮询——那就是把帧泵换个名字。
+2. **outbox（主→IO）** `Mutex` + `Vector<OutMsg{peer_id, json}>`。主线程执行完
+   一次调用就 push 一条，IO 线程每轮排空。**outbox 必须无界但计数**：
+   满了丢消息等于让 agent 卡死等一个永不到来的响应，比内存涨更糟。
+3. **close 请求** 也走 outbox（`OutMsg.kind = Close`），不要在别的线程直接
+   `close()`——关闭码要按顺序写出去，混着写会截断上一条响应。
+
+#### 独占所有权（这条错了不是慢，是随机内存破坏）
+
+**上游没有任何先例**：`modules/websocket/` 全目录 grep `Thread|Mutex` 零命中，
+`WebSocketMultiplayerPeer` 与 `RemoteDebuggerPeerWebSocket` 都在主线程轮询。
+`wslay` 的每连接状态也没有锁。所以把 `WebSocketPeer` 放到别的线程，安全性
+**只能靠约定**：
+
+> 一个 `WebSocketPeer` 实例从 `accept_stream()` 那一刻起，**只由 IO 线程**
+> 调用它的任何方法；主线程永远不碰它，只通过 inbox 拿到已经拷出来的
+> `Dictionary`。跨线程传递的只有值类型（`Dictionary`/`Array`/`String`），
+> 它们的引用计数是原子的。
+
+违反这条不会有编译错误、不会有断言，只会在运行几十分钟后随机崩。所以：
+`io/README.md` 顶部要写这一段；`WSServer::Peer` 结构体里加
+`Thread::ID owner_thread` 字段，所有 peer 方法入口加
+`DEV_ASSERT(Thread::get_caller_id() == owner_thread)`（`dev_build=yes` 才编，
+发布版无开销）。
+
+#### 开关与回退（A/B 量出来才有说服力）
+
+新增启动参数 `--agent-io-thread`（默认**关**）。关着=现在的行为，开着=IO 线程。
+理由：这不是"更好所以直接上"，而是"用数据证明更好"。必须能在同一台机器上
+量出 `--agent-io-thread` 开/关的 `bench_rtt.py` 对比，p50 从 7.5 ms 降到
+≤ 3 ms 才把默认值翻过来。翻不过来就保持关，别为了"架构更对"牺牲可用性。
+
+#### 关闭顺序（写错会崩在退出时）
+
+```
+AgentHost 析构
+  ├─ ws->request_stop()        // 置原子标志 + Semaphore.post 唤醒
+  ├─ ws->wait_for_stop()       // thread->wait_to_finish()，必须等到真退出
+  ├─ dispatcher->on_peer_gone(所有 peer)   // 让 dispatch 清 session
+  └─ ws.reset()                // 析构时才 free WebSocketPeer，且仍在主线程
+```
+
+**不能先 free peer 再停线程**：IO 线程可能正握着它调 `poll()`。
+也不能在 IO 线程里 free（`RefCounted` 的析构会碰单例，比如 `WSLPeer` 里的
+内存分配器路径）。
+
+#### 这一节要交付的统计字段
+
+`agent.stats` 里加：`io_thread`（bool，当前是否真跑在独立线程）、
+`inbox_depth`、`outbox_depth`、`frames_decoded`（IO 线程解码计数）、
+`decode_us` 直方图（p50/p99）。没有这些，"IO 线程到底有没有生效"只能靠信。
+
 ### 线程亲和标注
 
 每个工具必须声明 `thread`：

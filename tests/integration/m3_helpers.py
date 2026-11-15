@@ -53,7 +53,10 @@ from ws_client import (  # noqa: E402 - 先插 sys.path 再导入
 # ---------------------------------------------------------------------------
 
 # specs/capabilities.toml [profiles.read-only] / [profiles.editor]
+# 注意：能力位清单会随里程碑增长（editor.ui.read 就是后加的）。
+# 所以断言里不要写死"只读=6 个"，用集合包含关系（见 test_m3 的 A5/A11）。
 READ_ONLY_CAPS = [
+    "editor.ui.read",
     "engine.read",
     "fs.read",
     "render.read",
@@ -64,6 +67,7 @@ READ_ONLY_CAPS = [
 EDITOR_WRITE_CAPS = [
     "editor.scene",
     "editor.select",
+    "editor.ui.read",
     "editor.undo",
     "engine.read",
     "fs.read",

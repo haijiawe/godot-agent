@@ -100,6 +100,8 @@ def main() -> int:
     p.add_argument("--write", action="store_true", help="给引擎加 --agent-write（写工具才可见）")
     p.add_argument("--no-start", action="store_true", help="不接管引擎生命周期（连已在跑的）")
     p.add_argument("--compare", help="跑完后与这个基线文件比退化")
+    p.add_argument("--ignore-suite", action="store_true",
+                   help="允许跨 suite 比对（默认拒绝，见 baseline.py 的说明）")
     p.add_argument("--no-baseline", action="store_true", help="不写 benchmarks/baseline.json")
     p.add_argument("--label", default="", help="基线标签")
     p.add_argument("--keep-log", action="store_true", help="保留引擎完整日志")
@@ -233,11 +235,14 @@ def main() -> int:
 
     # ---- 5) 汇总 ----
     if not args.no_baseline:
-        argv = ["--rtt", str(work / "rtt.json"), "--tree", str(work / "tree.json")]
+        argv = ["--rtt", str(work / "rtt.json"), "--tree", str(work / "tree.json"),
+                "--suite", args.suite]
         if args.label:
             argv += ["--label", args.label]
         if args.compare:
             argv += ["--compare", args.compare]
+        if args.ignore_suite:
+            argv += ["--ignore-suite"]
         brc = run_child("baseline.py", argv)
         if brc != 0:
             rc = brc
