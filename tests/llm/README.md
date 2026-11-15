@@ -1,6 +1,6 @@
 <!--
 dir
-purpose: 真实大模型驱动的端到端测试：让 LLM 自己决定调哪个工具，验证 agent 可用
+purpose: 真实大模型驱动的端到端验收：让模型自己选工具，验证 agent 可用
 owner: root
 layer: 5
 depends: [engine, control-plane]

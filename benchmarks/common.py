@@ -309,6 +309,20 @@ def now_iso() -> str:
     return time.strftime("%Y-%m-%dT%H:%M:%S%z")
 
 
+def rel_to_root(path) -> str:
+    """转成相对仓库根的路径，用于写进 JSON。
+
+    为什么必须这样做：`benchmarks/` 在 layout.toml 的 absolute_path_check_dirs 里，
+    提交进版本库的 JSON 一旦写成带盘符的完整路径，就成了"挪目录就全废"的数据，
+    而且在别人的机器上完全没法复现。相对路径让这些记录可移植。
+    """
+    p = Path(path)
+    try:
+        return p.resolve().relative_to(REPO.resolve()).as_posix()
+    except (ValueError, OSError):
+        return p.name
+
+
 # ---------------------------------------------------------------------------
 # JSON 落盘
 # ---------------------------------------------------------------------------

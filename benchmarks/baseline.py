@@ -23,6 +23,7 @@
 from __future__ import annotations
 
 import argparse
+import os
 import sys
 from pathlib import Path
 
@@ -103,9 +104,10 @@ def build(args) -> dict:
         "git_commit": common.git_commit(),
         "engine_version": engine_version,
         "threshold_pct": args.threshold,
+        "suite": args.suite or (rtt or {}).get("suite") or (tree or {}).get("suite"),
         "sources": {
-            "rtt": str(args.rtt) if rtt else None,
-            "tree": str(args.tree) if tree else None,
+            "rtt": common.rel_to_root(args.rtt) if rtt else None,
+            "tree": common.rel_to_root(args.tree) if tree else None,
         },
         "metrics": metric,
     }
@@ -217,12 +219,17 @@ def main() -> int:
     p.add_argument("--compare", help="与这个基线文件比；不给就只写基线")
     p.add_argument("--threshold", type=float, default=DEFAULT_THRESHOLD, help="退化百分比门槛（默认 20）")
     p.add_argument("--label", default="", help="基线标签，例如 'M1 首测'")
+    p.add_argument("--build-params", default=os.environ.get("AGENTHOST_BUILD"),
+                   help="构建参数说明，写进基线（不填则记 unknown，跨构建比数字会失去意义）")
     p.add_argument("--dry-run", action="store_true", help="只打印将要写入的内容，不落盘")
     p.add_argument("--debug", action="store_true", help="出错时打印完整栈")
     args = p.parse_args()
 
     if args.threshold <= 0:
         common.die(["--threshold 必须 > 0"])
+
+    if args.build_params:
+        os.environ["AGENTHOST_BUILD"] = args.build_params
 
     current = build(args)
 

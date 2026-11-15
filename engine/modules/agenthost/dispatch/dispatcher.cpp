@@ -10,6 +10,11 @@ namespace agenthost {
 namespace {
 
 // 只读启动档。与 specs/capabilities.toml 的 [profiles.read-only] 一一对应。
+//
+// editor.ui.read 为什么在只读档里：它只**看**界面状态（当前主屏幕、工具模式、
+// 可见面板、选中项、菜单结构），不改任何东西。agent 只有知道用户此刻在看什么，
+// 才能给出有用的建议（"你切到 3D 了，但那个节点在 2D 场景里"）。
+// 把"看界面"也算成写权限，只会逼 agent 在只读会话里瞎猜。
 const char *const kReadOnlyCapabilities[] = {
 	"scene.read",
 	"resource.read",
@@ -17,17 +22,22 @@ const char *const kReadOnlyCapabilities[] = {
 	"render.read",
 	"script.read",
 	"engine.read",
+	"editor.ui.read",
 };
 
 constexpr int kReadOnlyCapabilityCount = int(sizeof(kReadOnlyCapabilities) / sizeof(kReadOnlyCapabilities[0]));
 
 // 编辑器启动档。与 specs/capabilities.toml 的 [profiles.editor] 一一对应。
 //
-// 与只读档的差别只有 6 个能力位，且全部是"改动必然进撤销栈"的那些：
-//   scene.write / resource.write / editor.scene / editor.select / editor.undo / undo.inspect
+// 与只读档的差别是下面这 8 个能力位：
+//   scene.write / resource.write / fs.write / editor.scene / editor.select /
+//   editor.undo / undo.inspect / editor.ui.write
 //
-// 危险档（editor.ui.input / editor.ui.dialog / fs.write 之外的进程级操作）**不在**
-// 这里：它们要 --agent-allow-danger，那是 M6 的事。少一个能力位只是"工具不出现"，
+// 其中 6 个是"改动必然进撤销栈"的（scene/resource 改动、开场景、改选中、撤销本身、
+// 读撤销栈）；fs.write 与 editor.ui.write 是例外，理由见下面各自的注释。
+//
+// 危险档（editor.ui.input / editor.ui.dialog 等）**不在**这里：它们要
+// --agent-allow-danger，那是 M6 的事。少一个能力位只是"工具不出现"，
 // 多一个能力位可能就是"agent 把你的场景删了"，所以这份清单只加不减。
 const char *const kEditorWriteCapabilities[] = {
 	"scene.write",
@@ -41,6 +51,11 @@ const char *const kEditorWriteCapabilities[] = {
 	"editor.select",
 	"editor.undo",
 	"undo.inspect",
+	// editor.ui.write 是"动用户的视线不动项目内容"的那一类（切主屏幕、聚焦、
+	// 换工具模式、开关面板）。它**刻意不进 UndoRedo**：撤销栈是给场景内容用的，
+	// agent 切了个面板之后用户按 Ctrl+Z，不该把界面弹回去。
+	// 这类操作仍然不可撤销地改变了用户当下的工作状态，所以归写入档而不是只读档。
+	"editor.ui.write",
 };
 
 constexpr int kEditorWriteCapabilityCount = int(sizeof(kEditorWriteCapabilities) / sizeof(kEditorWriteCapabilities[0]));

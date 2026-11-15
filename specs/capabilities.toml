@@ -32,7 +32,7 @@ version = 1
 description = "只读。默认。新连接不带 token 时使用。"
 capabilities = [
   "scene.read", "resource.read", "fs.read", "render.read",
-  "script.read", "engine.read",
+  "script.read", "engine.read", "editor.ui.read",
 ]
 
 # 由引擎启动参数 --agent-write 启用（**不是**由 token 启用）。
@@ -41,7 +41,7 @@ capabilities = [
 # 启动参数是"这个进程允许被干什么"。让 token 能把只读进程升成可写进程，
 # 等于把权限上限交给了网络对面的客户端——那就不叫上限了。
 #
-# 实现位置：dispatch/dispatcher.cpp 的 set_editor_launch()（只读 6 个 + 写入 7 个
+# 实现位置：dispatch/dispatcher.cpp 的 set_editor_launch()（只读 7 个 + 写入 8 个
 # 叠加而成，不另抄一份完整清单，避免两份清单哪天不同步）。
 #
 # fs.write 为什么在写入组里、又为什么不破坏"全部可撤销"这句话：它改的是**工程文件**
@@ -49,12 +49,12 @@ capabilities = [
 # 就隐藏"那道门槛约束，靠 confirm + dry_run 兜底。description 里说的"全部可撤销"
 # 指的是 scene.* / resource.* 那些进撤销栈的改动。
 [profiles.editor]
-description = "编辑器常规档：能改场景与工程文件。场景/资源改动全部可撤销；fs.write 不可撤销，靠 confirm 与 dry_run 兜底。由启动参数 --agent-write 启用。"
+description = "编辑器常规档：能改场景与工程文件。场景/资源改动全部可撤销；fs.write 与 editor.ui.write 不可撤销，靠 confirm 与 dry_run 兜底。由启动参数 --agent-write 启用。"
 capabilities = [
   "scene.read", "resource.read", "fs.read", "render.read",
-  "script.read", "engine.read",
+  "script.read", "engine.read", "editor.ui.read",
   "scene.write", "resource.write", "fs.write", "editor.scene", "editor.select",
-  "editor.undo", "undo.inspect",
+  "editor.undo", "undo.inspect", "editor.ui.write",
 ]
 
 # **尚未实现，别用。**
@@ -86,7 +86,8 @@ capabilities = [
 #
 #   1. 不带 requested_capabilities（或值为 null）
 #        → 实得 = 启动档全部
-#          不带 --agent-write 时为 6 个 *.read；带了为 12 个（6 读 + 6 写）
+#          不带 --agent-write 时为 7 个（6 个 *.read + editor.ui.read）；
+#          带了为 15 个（7 读 + 8 写）
 #
 #   2. 带了 requested_capabilities（必须是字符串数组，否则 -32602）
 #        → 实得 = 请求 ∩ 启动档
@@ -169,6 +170,21 @@ capabilities = [
 "script.read"    = "脚本语法检查、符号索引（不执行）"
 "engine.read"    = "版本、设置、ClassDB 反射、性能统计"
 
+# --- 界面：动的是"用户的视线"，不是项目内容 ---
+#
+# 单独分一组而不是并进 read/write，因为它们与"改不改项目文件"是正交的：
+#   editor.ui.read  → 纯观察（当前主屏幕、工具模式、可见面板、选中项、菜单结构）
+#   editor.ui.write → 改视线（切主屏幕、聚焦、换工具模式、开关面板、展开折叠）
+# 这两类的共同点是**刻意不进 UndoRedo**：撤销栈是给场景内容用的，
+# agent 切了个面板之后用户按 Ctrl+Z，不该把界面弹回去。
+#
+# 下面两个在 [group.danger] 里，不是这一组：
+#   editor.ui.input  注入鼠标键盘事件（T3 能力，实现上刻意最晚做）
+#   editor.ui.dialog 替用户点确认框（可能一步毁掉没保存的工作）
+[group.ui]
+"editor.ui.read"  = "读界面状态：主屏幕、工具模式、可见面板、选中项、菜单结构"
+"editor.ui.write" = "改视线：切主屏幕/工作面、聚焦、换工具模式、开关面板（不进 undo）"
+
 # --- 写：改变项目状态，全部必须可撤销 ---
 [group.write]
 "scene.write"     = "增删改节点、换父、连/断信号（进同一 UndoRedo action）"
@@ -186,6 +202,8 @@ capabilities = [
 "input"               = "注入输入事件 —— 会驱动真实游戏逻辑，副作用难预测"
 "engine.control"      = "退出引擎 / 切换主循环状态"
 "editor.run"          = "启动/停止运行游戏"
+"editor.ui.input"     = "注入鼠标键盘事件 —— 依赖真实坐标与时序，且会污染用户正在进行的输入"
+"editor.ui.dialog"    = "替用户点对话框的确认按钮 —— 可能一步丢掉未保存的工作"
 
 # --- 反射桥：等于把整个引擎 API 暴露出去，必须单独显式授予 ---
 [group.reflect]
@@ -206,6 +224,12 @@ render   = "render"
 script   = "script"
 engine   = "engine"
 editor   = "editor"
+# editor_ui 命名空间的工具是点分三名（editor_ui.main_screen.switch），
+# 第一段是 editor_ui。它不走 namespace_defaults 的 <ns>.read/<ns>.write 推导，
+# 而是每个工具在 specs/tools/editor_ui.toml 里显式声明 capability
+# （editor.ui.read / editor.ui.write / editor.ui.input / editor.ui.dialog），
+# 因为同一个命名空间里"看一眼"和"注入点击"的权限差了好几个数量级。
+editor_ui = "editor.ui"
 
 # 例外：这些工具虽然属于该命名空间，但需要更高的能力位
 # 格式：工具名 = 所需能力位

@@ -281,16 +281,26 @@ def _find_exe(explicit: str | None) -> str:
     for cand in (explicit, os.environ.get("GODOT_EXE"), os.environ.get("GODOT_CONSOLE_EXE")):
         if cand and Path(cand).exists():
             return str(Path(cand))
-    # 约定名（layout 规则 7 禁止 tests/ 下写绝对路径，所以从环境推断）
-    godot = Path(os.environ.get("GODOT_SOURCE", r"D:\Godot"))
-    for name in ("godot.windows.editor.x86_64.console.exe",
-                 "godot.windows.editor.x86_64.exe",
-                 "godot.linuxbsd.editor.x86_64"):
-        p = godot / "bin" / name
-        if p.exists():
-            return str(p)
+    # 引擎检出目录：优先环境变量，否则按"与本仓库同级"推断
+    # （本仓库旁边就是引擎检出目录）。这里**不写死盘符**——
+    # 规则 7 禁止仓库里出现绝对路径，挪目录就全废。
+    roots = []
+    if os.environ.get("GODOT_SOURCE"):
+        roots.append(Path(os.environ["GODOT_SOURCE"]))
+    roots.append(REPO.parent / "Godot")
+    roots.append(REPO / "engine" / "godot")
+    names = ("godot.windows.editor.x86_64.console.exe",
+             "godot.windows.editor.x86_64.exe",
+             "godot.linuxbsd.editor.x86_64",
+             "godot.macos.editor.universal")
+    for root in roots:
+        for name in names:
+            p = root / "bin" / name
+            if p.exists():
+                return str(p)
     raise SystemExit(
-        "找不到编辑器可执行文件。用 --exe 指定，或设 GODOT_EXE 环境变量。"
+        "找不到编辑器可执行文件。用 --exe 指定，或设 GODOT_EXE / GODOT_SOURCE 环境变量。\n"
+        "（默认会找 <仓库同级>/Godot/bin/ 下的引擎产物）"
     )
 
 

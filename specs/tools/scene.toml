@@ -1,9 +1,11 @@
 # ============================================================================
 # specs/tools/scene.toml — scene 命名空间的工具定义
 #
-# 一个命名空间一个文件。tools/gen-tool-schema.py 从这里生成：
-#   - C++ 侧：参数校验表 + ToolDef 元数据（engine/modules/agenthost/tools/gen/）
-#   - Rust 侧：MCP tools/list 与 function-calling schema（crates/schema/src/gen.rs）
+# 一个命名空间一个文件。tools/gen-schema.py 从这里生成：
+#   - Rust 侧：control-plane/crates/schema/src/tools.gen.rs（MCP tools/list 与 function-calling schema）
+#   - C++ 侧：参数校验表是**手写**的（tools/builtin/*.cpp 里的 k*Params 表），
+#     由 `python tools/gen-schema.py --check` 与 Rust 侧对齐时校验不一致就报错。
+#     没有"每个工具一个生成目录"这种东西，别去找。
 #
 # 字段
 #   name       工具全名，点分。第一段必须等于命名空间（= 文件名）
@@ -21,6 +23,21 @@
 # 参数类型：string int float bool array object handle path enum
 # 统一参数名（docs/06 §3）：handle, path, name, type, parent, properties,
 #   depth, limit, filter, dry_run, timeout_ms, confirm
+#
+# 三条全局约定（写在这里，省得每个工具重复一遍）
+#
+#   1. `undo_seq` **不在** result 里，在响应信封里（`{ok, result, undo_seq, ms, dry_run}`）。
+#      它是"这一步在撤销栈里的序号"，所有写工具共用同一种回传方式；0 表示
+#      这次调用没有产生可撤销步骤（回的是 null，不是 0——0 会被误读成"第 0 步"）。
+#      期望在 result 里找它的客户端会找不到，所以专门写在这里。
+#
+#   2. 一切 `path` 字段都是**逻辑路径**（`/root/Main/Box`），不是编辑器内部路径。
+#      拿不到逻辑路径时（节点不在当前编辑场景内）额外返回 `path_is_logical = false`，
+#      且该键**只在 false 时出现**——它的存在本身就是"这串路径不能跨会话复用"的信号。
+#      规则全文见 docs/06 §3.3.1。
+#
+#   3. `task_id` 在 M4 任务队列落地前**不返回**。返回一个恒为 null 的字段会让
+#      agent 以为该轮询它，所以宁可不出现。
 # ============================================================================
 
 namespace = "scene"
@@ -296,7 +313,7 @@ required    = false
 description = "删超过 10 个节点时，用上次返回的 confirm_token 填这里"
 
 [[tool.returns]]
-fields = ["removed", "removed_subtree_nodes", "undo_seq"]
+fields = ["removed", "removed_subtree_nodes"]
 
 # ---------------------------------------------------------------------------
 
@@ -323,7 +340,7 @@ required    = true
 description = "属性名 → 新值。JSON → 引擎类型的转换表见 docs/06-tool-surface.md §3.3.2：Vector2/3/4、Color、Rect2 都接受数组形式，所以 {position: [0,2,0]} 合法；表外的类型回 invalid_params 并带 data.expected/data.got/data.property"
 
 [[tool.returns]]
-fields = ["changed", "undo_seq", "old_values"]
+fields = ["changed", "old_values"]
 
 # ---------------------------------------------------------------------------
 
@@ -366,7 +383,7 @@ default     = true
 description = "true = 世界坐标不变（视觉上不动）"
 
 [[tool.returns]]
-fields = ["undo_seq", "old_parent_path", "old_index"]
+fields = ["old_parent_path", "old_index"]
 
 # ---------------------------------------------------------------------------
 
@@ -414,7 +431,7 @@ max         = 15
 description = "ConnectFlags：1=DEFERRED, 2=PERSIST, 4=ONE_SHOT, 8=REFERENCE_COUNTED。上限 15 = 4 个位全开"
 
 [[tool.returns]]
-fields = ["undo_seq", "connection"]
+fields = ["connection"]
 
 # ===========================================================================
 # 编辑器状态（T1，不进 undo 的部分单独标注）
