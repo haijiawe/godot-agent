@@ -1,0 +1,410 @@
+# 06 · 工具面
+
+工具面决定这东西好不好用。设计原则一句话：
+
+> **少数高质量的高层工具覆盖 95% 的活，一个反射桥覆盖剩下的 5%，一个脚本口兜底。**
+
+## 1. 三档抽象
+
+| 档 | 名称 | 数量目标 | 例子 | 能力位 | 何时用 |
+|---|---|---|---|---|---|
+| **T1** | 策展工具 | ≤ 90 个 | `scene.node.create` | 各自声明 | 日常 95% |
+| **T2** | 反射桥 | 3 个写入口（`call`/`set`/`create`） | `engine.classdb.call` | `engine.reflect.call` / `.write` / `.create` | T1 没覆盖时 |
+| **T3** | 脚本执行 | 2 个 | `script.eval` | `engine.script` | 前两档都做不到 |
+
+**现状**：`specs/tools/*.toml` 已登记 **20 个**工具（T1 15 个、T2 5 个），本节其余条目是 v1 目标，
+落盘前以 spec 为准——不要在代码里引用还没进 spec 的工具名。
+
+为什么不做"每个 ClassDB 方法一个工具"？9,838 个工具：
+- `tools.list` 一次性传不完（几 MB schema）
+- LLM 选不准（上下文里塞 9,838 个名字 = 全是噪声）
+- 版本一变全失效
+
+**T1 负责"好用"，T2 负责"完整"。** 这个分工是整个设计的核心取舍。
+
+## 2. 命名规则
+
+```
+<域>.<对象>.<动作>
+```
+
+| 规则 | 对 | 错 |
+|---|---|---|
+| 全小写 + 下划线分词 | `scene.node.create` | `Scene.Node.Create` |
+| 动词用祈使原形 | `create` `set` `get` `delete` `move` `connect` | `creates` `created` `setting` |
+| 域内对象单数 | `node` `resource` `signal` | `nodes` `resources` |
+| 不用缩写 | `property` `description` | `prop` `desc` |
+| 不重复域 | `scene.node.create` | `scene.scene_node.create` |
+| 查询用 `get`，变更用 `set`/`create`/`delete` | `node.get` / `node.set` | `node.info` |
+
+**参数名全局统一**（这是 agent 少犯错的关键）：
+
+| 参数 | 含义 | 类型 |
+|---|---|---|
+| `handle` | 单对象句柄 | int64（ObjectID 或 lease） |
+| `path` | 场景内路径或 `res://` 路径 | string |
+| `name` | 节点/资源名 | string |
+| `type` | ClassDB 类名 | string |
+| `parent` | 父节点句柄 | int64 |
+| `properties` | 属性字典 | object |
+| `depth` | 树展开深度 | int（默认 2，上限 8） |
+| `limit` | 返回条数上限 | int（工具各自有默认值与上限） |
+| `filter` | 过滤条件（类名/名字/路径子串） | object 或 string |
+| `dry_run` | 只演练不落盘 | bool |
+| `timeout_ms` | 单次调用超时 | int（上限 30000） |
+| `confirm` | 二次确认令牌 `confirm_token` | string |
+
+这 12 个词是**全库唯一的一套**，与 `specs/tools/README.md` 的"统一参数"表逐字对齐。
+工具各自的额外参数必须挂在 `args` 里或用上面某个词的更严格子集表达——
+**不要为单个工具发明第 13 个全局参数名**。
+
+## 3. T1 工具目录（v1 目标）
+
+### 3.1 引擎元信息
+
+| 工具 | 说明 | 能力 | undo |
+|---|---|---|---|
+| `agent.stats` | 帧时/FPS/内存/对象数/工具直方图（也当作保活请求） | — | — |
+| `engine.info` | 版本/构建/平台/headless | — | — |
+| `engine.settings.get` / `set` | ProjectSettings | `engine.settings.write` | 否 |
+| `engine.quit` | 退出（带确认） | `engine.control` | — |
+
+协议里**没有 `agent.ping`**（`specs/protocol.toml` 的 10 个方法里没有它）：保活用 `agent.stats`，
+少一个方法就少一处状态要维护。
+
+### 3.2 工具发现
+
+| 工具 | 说明 |
+|---|---|
+| `tools.list` | 列工具（`names` / `params`（默认）/ `schema`，三档见 05 §4） |
+| `tools.schema` | 单个工具的完整 schema（旧称 `tools.describe`，已统一为 `schema`） |
+| `tools.call` | 统一入口，等价于直接调方法名 |
+
+### 3.3 场景与节点（核心中的核心）
+
+| 工具 | 说明 | 能力 | undo |
+|---|---|---|---|
+| `scene.tree.get` | 取子树（`depth`、`filter`） | `scene.read` | — |
+| `scene.node.find` | 按 path/名字/类型查 | `scene.read` | — |
+| `scene.node.get` | 读单个节点的属性集 | `scene.read` | — |
+| `scene.node.create` | 创建节点（可带初始属性） | `scene.write` | ✅ |
+| `scene.node.delete` | 删除（可带子节点策略） | `scene.write` | ✅ |
+| `scene.node.set` | 批量设属性 | `scene.write` | ✅ |
+| `scene.node.call` | 调方法 | `scene.write` | ✅ |
+| `scene.node.reparent` | 换父 + 保持变换 | `scene.write` | ✅ |
+| `scene.node.rename` | 改名 | `scene.write` | ✅ |
+| `scene.node.duplicate` | 复制子树 | `scene.write` | ✅ |
+| `scene.node.group.add` / `remove` | 节点组 | `scene.write` | ✅ |
+| `scene.signal.connect` / `disconnect` | 连/断信号 | `scene.write` | ✅ |
+| `scene.signal.emit` | 触发信号 | `scene.write` | 否 |
+| `scene.open` / `scene.save` / `scene.new` | 场景级操作 | `editor.scene` | 否 |
+| `scene.instantiate` | 实例化 `PackedScene` | `scene.write` | ✅ |
+
+本表是 v1 目标；`specs/tools/scene.toml` 当前登记了其中 12 个
+（`scene.tree.get`、`scene.node.get`/`find`/`create`/`delete`/`set`/`reparent`、
+`scene.signal.connect`、`editor.undo`、`editor.selection.get`、`editor.scene.open`、
+`engine.classdb.describe`）。`rename`/`duplicate`/`group.*`/`signal.disconnect`/`signal.emit`/
+`scene.open`/`save`/`new`/`instantiate` **尚未进 spec**——写代码前先补 spec，别照着这张表直接实现。
+
+### 3.3.1 节点引用与路径契约
+
+一个节点有两种引用方式，两者都不能省：
+
+- **`handle`（整数）**——唯一可靠的引用。它是 `HandleTable` 发的租约，内部包着 `ObjectID`，
+  对已释放的节点会返回 `stale_handle` 而不是访问野指针（见 07 §6）。
+- **`path`（字符串）**——给人看的、给日志和 dry-run 计划看的。**不能**当作唯一键：
+  同名节点、重命名、跨场景时路径会变。
+
+**`path` 的形状是契约**：必须是**从当前编辑场景根算起**的逻辑路径。
+
+| 节点 | `path` |
+|---|---|
+| 当前编辑场景的根 | `/root/Main` |
+| 根的直属子节点 `Box` | `/root/Main/Box` |
+| 三级深节点 | `/root/Main/Group/ChildA/Deep` |
+
+**不是**引擎真实节点路径。编辑器里当前编辑场景的根挂在一个 `SubViewport` 下面，它的
+`Node::get_path()` 长这样：
+
+```
+/root/@EditorNode@20502/@Panel@14/.../@SubViewport@9892/Main/Box
+```
+
+里面的 `@EditorNode@20502` 是实例号，**每次启动都不同**。把这种路径回给 agent 有三个后果：
+①它没法把路径写进自己的笔记或跨轮次复用；②日志与截图对不上；③任何按路径断言的地方
+（测试、用户脚本）都无法稳定。所以路径必须按上表重建。
+
+重建规则（实现见 `tools/builtin/scene_internal.h` 的 `scene_path()`）：
+
+1. 从节点向上找，直到遇到"是某个 `SubViewport` 的子节点"的那一层——那一层就是场景根；
+2. 拼成 `/root/<场景根名>` + 从场景根到该节点的相对路径；
+3. 节点不在当前编辑场景内（例如自动加载单例、编辑器自己的控件）→ 返回引擎真实路径，
+   并在该条记录上额外出一个 `"path_is_logical": false`；这类节点只能用 `handle` 操作。
+   该字段**只在为 false 时出现**（为 true 时省略），免得每条记录都多一个恒真的键。
+
+`scene.tree.get` 的 `root` 参数、`scene.node.find` 的 `under`、以及各工具的 `parent` /
+`new_parent` / `target` 只接受 **`handle`**，不接受路径字符串——路径会漂移，句柄不会。
+（`scene.node.find` 另有 `path` 参数，那是"按路径查一个节点"，不是"用路径指定父节点"。）
+
+### 3.3.2 属性值编码（JSON → Variant）
+
+JSON 里没有 `Vector3`。如果要求调用方把值写成引擎类型，等于让 agent 无法设置位置——
+而 `position` 是最常改的属性。所以**工具负责把 JSON 能表达的形状转成引擎类型**，
+这张表是契约（`create` 的 `properties` 与 `set` 的 `properties` 共用）：
+
+| 目标类型 | 接受的 JSON | 例子 |
+|---|---|---|
+| `float` | 数字（整数也接受） | `1` → `1.0` |
+| `int` | 整数（整数值的浮点也接受，见 05 §10.1） | `3` |
+| `bool` | `true`/`false` | |
+| `String` | 字符串 | |
+| `Vector2` | `[x, y]` 或 `{"x":…,"y":…}` | `[0, 2]` |
+| `Vector2i` | 同上（取整） | |
+| `Vector3` | `[x, y, z]` 或 `{"x":…,"y":…,"z":…}` | `[0, 2, 0]` |
+| `Vector3i` | 同上（取整） | |
+| `Vector4` | `[x, y, z, w]` 或同名对象 | |
+| `Color` | `[r,g,b]`、`[r,g,b,a]`、同名对象、`"#rrggbb"`、`"#rrggbbaa"` | `[1,0,0]`、`"#ff000080"` |
+| `Rect2` | `[x, y, w, h]` | |
+| `Rect2i` | 同上（取整） | |
+| `NodePath` | 字符串 | `"../Cam"` |
+| `StringName` | 字符串 | |
+
+表外的一律**不做隐式转换**：回 `invalid_params`，带 `data.expected`（引擎类型名）、
+`data.got`（收到的类型名）、`data.property`（是哪个属性）。刻意不支持 `Transform3D` /
+`Quaternion` / `Basis` / `PackedByteArray`——它们的 JSON 表示要么不唯一要么极易写错，
+需要时用 `handle` + 引擎侧脚本，比让 agent 手算矩阵安全。
+
+反方向（读）不需要这张表：`scene.node.get` 回的是 Godot 的 `Variant` 经 JSON 序列化后的形状
+（`Vector3` → `{"x":…,"y":…,"z":…}`），与上表的对象形式一致，所以"读一个值、改一个分量、
+写回去"能闭合成环。
+
+### 3.3.3 `dry_run` 计划的形状
+
+`tools.call` 的 `dry_run: true`（注意它在 `tools.call` 这一层，不在工具自己的 `args` 里）
+对所有 `dry_run = true` 的工具生效，回的是**同一份响应信封**，`result` 里是计划：
+
+```json
+{ "ok": true, "dry_run": true, "ms": 0, "undo_seq": null,
+  "result": {
+    "action_name": "[agent] 新建 Node3D",
+    "dry_run": true,
+    "step_count": 5,
+    "steps": [
+      { "op": "keep_alive", "side": "do", "target": "Node3D#9123(游离)" },
+      { "op": "set_property", "side": "do", "target": "/root/Main", "property": "…", "value": "…" },
+      { "op": "call", "side": "do", "target": "/root/Main", "method": "add_child", "args": ["«new»"] }
+    ],
+    "undo_available": true } }
+```
+
+- `steps` 是**数组**，`step_count` 是它的长度。两者不可互换（早期实现里 `steps` 被写成整数，
+  导致按数组解析的客户端直接崩——那是 bug，不是选择）。
+- `steps[i].target` 用的是 3.3.1 的**逻辑路径**，与真实执行时 `scene.tree.get` 给的路径同源。
+  计划里能看懂的路径，执行后还能用同一串路径找到那个节点。
+- 计划就是把 `begin()` 换成 `begin_dry_run()` 之后**同一串登记代码**的产物，所以
+  "计划说的"与"真做的"不可能漂移。详见 07 §2。
+
+### 3.3.4 错误必须能自纠（真模型实测倒逼出来的规则）
+
+考虑清楚一件事：**调用我们工具的不是人，是模型。** 模型看不到源码，只能看
+`message` 和 `data`。所以错误返回的第一职责不是"记录发生了什么"，而是
+**让模型下一轮能改对**。
+
+实测证据（2026-11-16，`deepseek-v4.1-flash-1017`，任务"把 Box 移到 (2.5,1,0)"）：
+模型依次尝试了 `[2.5,1,0]`、`"(2.5, 1, 0)"`、`{"x":2.5,"y":1,"z":0}` 三种写法，全被拒；
+因为 hint 是通用模板（"data.schema 给出该参数的 JSON Schema"），它**不知道怎么改**，
+于是第 7、8 轮重复了同一个错误写法，直到轮次耗尽。任务失败，但实现本身没错——
+错的是错误信息什么都没告诉它。
+
+因此 `invalid_params`（尤其是属性值类型不匹配）必须带这六个键：
+
+| 键 | 内容 | 例 |
+|---|---|---|
+| `property` | 出错的属性名 | `"position"` |
+| `expected` | 目标 Variant 类型名 | `"Vector3"` |
+| `got` | 收到的 JSON 类型名 | `"Array"` / `"String"` / `"Dictionary"` |
+| `accepts` | 该类型接受的**全部**形状（简短字符串数组） | `["[x, y, z] 数组", "{\"x\":..,\"y\":..,\"z\":..} 对象"]` |
+| `example` | **一个能直接粘贴的完整属性字典** | `{"position": [2.5, 1, 0]}` |
+| `schema` | 若是工具参数错，给出该参数的 JSON Schema | — |
+
+`message` 里也要写清接受什么形状，不能只说"需要 Vector3，收到 Array"：
+
+```
+属性 "position" 需要 Vector3；接受 [x, y, z] 数组或 {"x":..,"y":..,"z":..} 对象，收到 Array
+```
+
+hint 给可执行的一句：`按 data.example 的形状重发；data.accepts 列出全部可接受形状`。
+
+**`example` 是这六个键里最重要的一个。** "给例子"比"讲规则"有效：模型下一轮
+几乎一定会照抄那个形状。这也是为什么 `example` 必须用**本次调用里真实出现的属性名**
+生成，而不是给一个通用的 `{"vector": [1,2,3]}`。
+
+同理，工具级的参数错误（`-32602`）也遵守这条：说清哪个参数、期望什么、给个例子。
+"拒绝"不是终点，"拒绝 + 怎么改对"才是。
+
+### 3.4 资源
+
+| 工具 | 说明 | 能力 | undo |
+|---|---|---|---|
+| `resource.list` | 列项目资源（按类型/目录） | `resource.read` | — |
+| `resource.info` | 资源元信息（类型/依赖/大小） | `resource.read` | — |
+| `resource.load` | 加载 → 租约 | `resource.read` | — |
+| `resource.create` | 新建资源 | `resource.write` | ✅ |
+| `resource.save` | 保存到 `res://` | `resource.write` | 否 |
+| `resource.set` | 改资源属性 | `resource.write` | ✅ |
+| `resource.release` | 释放租约 | — | — |
+| `resource.read_file` / `write_file` | 原始文件（沙箱） | `fs.read` / `fs.write` | 否 |
+
+### 3.5 脚本
+
+| 工具 | 说明 | 能力 |
+|---|---|---|
+| `script.check` | 语法/类型检查（不执行） | `script.read` |
+| `script.eval` | 求值一个**表达式**（`Expression`） | `engine.script` |
+| `script.run_file` | 运行脚本文件 | `engine.script` |
+| `script.attach` | 给节点挂脚本 | `scene.write` |
+
+> 注意 `script.eval` 只走 `core/math/expression.h:251-253`
+> （`Expression::parse` / `execute`），**不是** GDScript 完整求值。
+> 真正的 GDScript 执行走 `script.run_file`，在独立 `GDScript` 实例里跑，
+> 需要显式能力位 `engine.script`。
+
+### 3.6 编辑器（仅 `target=editor`）
+
+| 工具 | 说明 | 能力 | undo |
+|---|---|---|---|
+| `editor.undo` / `redo` | 撤销/重做 | `editor.undo` | — |
+| `editor.history` | 撤销栈概览 | `editor.undo` | — |
+| `editor.open_scene` / `reload_scene` | 打开/重载 | `editor.scene` | 否 |
+| `editor.select` | 选中节点 | `editor.select` | 否 |
+| `editor.inspect` | 检查器定位 | `editor.select` | 否 |
+| `editor.save_all` | 保存全部 | `editor.scene` | 否 |
+| `editor.run_scene` / `stop` | 运行/停止 | `editor.run` | 否 |
+| `editor.main_screen` | 切 2D/3D/Script | `editor.ui`（**specs 尚未定义此位**） | 否 |
+
+### 3.7 输入与渲染
+
+| 工具 | 说明 | 能力 | undo |
+|---|---|---|---|
+| `input.key` / `input.mouse` | 注入输入事件 | `input` | — |
+| `input.action_press` / `release` | 动作输入 | `input` | — |
+| `input.wait_frames` | 等 N 帧（阻塞语义，异步实现） | `input` | — |
+| `render.screenshot` | 视口截图（二进制帧） | `render.read` | — |
+| `render.viewport_info` | 视口尺寸/格式 | `render.read` | — |
+
+**合计 T1 = 约 60 个**（v1 目标），有空间加到 90；当前 spec 已登记 15 个 T1。
+
+## 4. T2 反射桥
+
+命名一律带 `engine.classdb.` 前缀（它与 `engine.read` 这类能力位同域，不另起顶层 `classdb.*`）：
+
+```
+engine.classdb.list      { filter?: "Node*", api_type?: "core|editor" }  → [name…]
+engine.classdb.describe  { class, include_inherited?: bool }             → { methods, properties, signals, enums, constants }
+engine.classdb.call      { class?, handle?, method, args, static?: bool } → result
+engine.classdb.set       { handle, property, value }                     → ok
+engine.classdb.create    { class, args? }                                → handle
+```
+
+**specs 只登记了 `engine.classdb.describe`（T1，能力位 `engine.read`）。**
+其余四个的**能力位**在 `specs/capabilities.toml` 的 `[escalations]` 里已经定好
+（`engine.classdb.call` → `engine.reflect.call`、`.set` → `.write`、`.create` → `.create`），
+但工具条目本身**尚未落进 `specs/tools/*.toml`**：`list` / `instantiate` 的能力位待定义，
+`instantiate` 被 `create` 取代。落盘前以 spec 为准。
+
+`engine.classdb.describe` 的输出是**直接可用的 JSON Schema 素材**：
+
+```json
+{
+  "class": "Node3D",
+  "inherits": "Node",
+  "methods": [
+    { "name": "look_at", "args": [
+        { "name": "target", "type": "Vector3", "default": null },
+        { "name": "up", "type": "Vector3", "default": [0,1,0] },
+        { "name": "use_model_front", "type": "bool", "default": false } ],
+      "returns": "void" }
+  ],
+  "properties": [
+    { "name": "position", "type": "Vector3", "hint": "none" },
+    { "name": "visible", "type": "bool" }
+  ],
+  "signals": [ { "name": "visibility_changed", "args": [] } ],
+  "enums": { "RotationEditMode": { "ROTATION_EDIT_MODE_EULER": 0, "ROTATION_EDIT_MODE_QUATERNION": 1 } }
+}
+```
+
+### schema 生成：`MethodInfo` → JSON Schema
+
+`ClassDB::get_method_list`（`core/object/class_db.h:477`）返回 `MethodInfo`，
+其中 `arguments` 是 `PropertyInfo`（含 `name`、`type`、`hint`、`usage`）。
+映射表：
+
+| Godot 类型 | JSON Schema | 说明 |
+|---|---|---|
+| `bool` | `{"type":"boolean"}` | |
+| `int` | `{"type":"integer"}` | 64 位 |
+| `float` | `{"type":"number"}` | |
+| `String` / `StringName` | `{"type":"string"}` | |
+| `Vector2/3/4/2i/3i/4i` | `{"type":"array","items":{"type":"number"},"minItems":N,"maxItems":N}` | N = 分量数 |
+| `Color` | `{"type":"array","minItems":3,"maxItems":4,"items":{"type":"number"}}` | 允许 RGB 或 RGBA |
+| `Rect2` / `AABB` / `Transform2D/3D` | 嵌套数组 | 有 `minItems/maxItems` |
+| `NodePath` | `{"type":"string"}` | 相对/绝对路径 |
+| `Object*` | `{"type":"integer","description":"ObjectID"} `| 句柄 |
+| `Resource*` | `{"type":"integer","description":"lease id"}` | 租约 |
+| `Array` | `{"type":"array"}` | 元素未知 |
+| `Dictionary` | `{"type":"object"}` | |
+| `Callable` / `Signal` | **不支持** | 返回 `unsupported`，不许 JSON 表达 |
+| `PackedByteArray` | `{"type":"string","contentEncoding":"base64"}` 或 blob | 大块走 §8 |
+| 其他 `Packed*Array` | `{"type":"array"}` | |
+| 枚举（`hint == PROPERTY_HINT_ENUM`） | `{"type":"string","enum":[...]}` | 用名字不用数字 |
+
+默认值直接写进 `default`——**agent 因此可以完全省略可选参数**，
+这是减少往返次数最有效的手段。
+
+`Callable` / `Signal` 不能序列化 → 这两个参数必须显式 `null`，
+或者由 T1 工具提供受控封装（如 `scene.signal.connect` 只接受"方法名字符串"）。
+
+## 5. 每个工具必须声明的元数据
+
+```cpp
+// tools/tool.h
+struct ToolDef {
+    StringName name;            // "scene.node.create"
+    String summary;             // 一句话，给 LLM 看的
+    String description;         // 详细说明（何时不要用）
+    CapabilitySet capabilities; // {"scene.write"}；spec 当前每个工具只声明 1 个位
+    ThreadAffinity thread = ThreadAffinity::MAIN;
+    bool undoable = false;      // 是否进 undo 事务
+    bool async_capable = false; // 能否分片执行
+    String params_schema_json;  // 生成的 JSON Schema
+    int64_t timeout_ms = 30000;
+    ToolFn fn;
+};
+```
+
+**`summary` 和 `description` 是产品的一部分**，不是注释：
+LLM 就是靠它们选工具的。写"创建节点"不够，要写
+"在指定父节点下创建节点；父节点必须已在场景树中；会进 undo 栈"。
+
+## 6. 反面清单（明确不要做的工具）
+
+| 不要做 | 为什么 |
+|---|---|
+| `node.set_position` / `node.set_rotation` / … | 一个 `node.set` 带 `properties` 覆盖全部，且批量一次往返 |
+| `get_all_properties` 全量返回 | 一个 `Node3D` 有 100+ 属性，噪声淹没信号 → 默认只返回非默认值 + `properties` 白名单 |
+| 每帧调用的 `poll_events` | 改用事件推送（05 §10） |
+| `execute_arbitrary_cpp` | 没有安全的实现边界；要逃生口用 T2/T3 |
+| 一个工具做三件事 | LLM 要猜参数；拆开 |
+
+## 7. 工具面与能力位的对应
+
+见 [07-safety-undo.md](07-safety-undo.md) 与 `specs/capabilities.toml`。
+规则：**工具声明的能力位 ⊆ 会话被授予的能力位**，否则 `tools.list` 里看不见、
+`tools.call` 返回 `-32005`。看不见比看见但被拒更好——后者浪费一次往返。
+
+## 8. 扩展方式（第三方）
+
+M7 之后：GDExtension 里注册工具 → `AgentHost::register_external_tool()`。
+限制：外部工具**不能**标 `undoable`（我们无法为外部副作用生成 undo 操作），
+也不能标 `thread=main` 以外的安全等级。这是有意的限制。

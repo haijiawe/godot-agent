@@ -1,0 +1,132 @@
+#pragma once
+
+#include "core/object/object.h"
+#include "core/string/ustring.h"
+#include "core/variant/dictionary.h"
+
+#include "dispatch/dispatcher.h"
+#include "io/ws_server.h"
+#include "undo/undo_seam.h"
+
+// AgentHost 是引擎侧唯一的对外门面：它持有 io/ 的监听器与 dispatch/ 的分发器，
+// 并把两者接线成一个能应答的 agent 端点。
+//
+// 分层（specs/layout.toml 的 layer）：runtime 是第 4 层，可以依赖 io/（第 2 层）
+// 与 dispatch/（第 2 层）；反过来不行。所以"谁认识谁"在这里一次性确定，
+// io/ 与 dispatch/ 至今互不认识（它们只共享 protocol/rpc_seam.h 的两个抽象）。
+//
+// 线程模型：M1 全部在主线程。每帧由 SceneTree 的 process_frame 信号驱动一次
+// poll()，把 socket 里的字节读出来、交给 dispatch 执行、把响应写回。
+// 目标态（M4）把 poll() 搬到 IO 线程，本类接口不变 —— 见 io/ws_server.h 的注释。
+//
+// 刻意派生 Object 而不是 Node：
+// - 它不属于场景，不该被序列化进 .tscn，也不该有父节点；
+// - 每帧回调不是靠 Node::_process，而是靠 SceneTree 的 process_frame 信号，
+//   这样在 --headless 与编辑器两种宿主下行为一致（两者都有 SceneTree）。
+// - 引擎关闭时由 register_types.cpp 显式 memdelete，生命周期完全确定。
+class AgentHost : public Object {
+	GDCLASS(AgentHost, Object);
+
+	static AgentHost *singleton;
+
+	// 默认关闭。不打开监听的引擎，行为必须与没有本模块的引擎完全一致——
+	// 这是"默认只读/默认不监听"安全观的落点。
+	bool enabled = false;
+
+	// 默认端口 4141（"AH" 的十六进制谐音，且不在常见服务端口段）。
+	int listen_port = 4141;
+
+	// 协议版本是握手时唯一的兼容性判断依据。与 protocol/errors.gen.h 里的
+	// kProtocolVersion 同源（都由 specs/protocol.toml 推出），这里保留字符串形态
+	// 是因为它要经 ClassDB 暴露给 GDScript 与 JSON。
+	String protocol_version = "1";
+
+	// 统计占位：requests_total 由 dispatch/ 汇总进来，保留在门面上是为了让
+	// GDScript 只看一个对象就能读到全部数字。
+	uint64_t requests_total = 0;
+
+	// 构造时刻（引擎 ticks）。用它算 uptime 而不是把 ticks 归零，
+	// 因为 get_ticks_msec() 在引擎启动早期就可能被别的模块用过，不能假设从 0 开始。
+	uint64_t started_ticks_msec = 0;
+
+	// 两个子系统的实例由 AgentHost 唯一持有（裸指针 + 显式 new/delete：
+	// 它们不是 Object，也不需要引用计数）。
+	agenthost::WSServer *ws = nullptr;
+	agenthost::Dispatcher *dispatcher = nullptr;
+	// 进程级撤销服务。声明类型即可，头文件不引入 undo/ 的任何实现细节。
+	agenthost::UndoService *undo_service = nullptr;
+
+	// 命令行里带了 --agent-port 就自动开监听。为什么不在构造里直接 listen：
+	// 构造发生在 SCENE 级初始化，此时 SceneTree 还没建好，也就没有每帧回调；
+	// 先 listen 再等第一帧，等于把连接放进一个没人读的队列里。
+	bool autostart_requested = false;
+
+	// 命令行里带了 --agent-write 就授予编辑器档（只读 6 个 + 写入 6 个）。
+	// 默认只读：写工具在 tools.list 里根本不出现，agent 不会去尝试。
+	// 这是双保险的第一道——第二道是撤销服务不可用时写工具同样消失。
+	bool write_requested = false;
+
+	// process_frame 的连接是否已建立（要在析构里按同样条件断开）。
+	bool frame_hooked = false;
+
+	// 每帧预算（微秒）。来自 specs/capabilities.toml [quotas]
+	// main_thread_budget_us_per_frame；Dispatcher::limits() 里有一份同值的副本，
+	// 这里读它的，避免出现两个独立数字。
+	uint64_t frame_budget_us() const;
+
+	// 撤销可用性的问询桩：传给 Dispatcher，让它在每次判断可见性时问当前真值。
+	//
+	// 为什么需要这个桩（真实踩过的坑）：UndoService::is_available() 要求
+	// EditorUndoRedoManager / EditorInterface 单例已存在，而本对象在 SCENE 级
+	// 初始化时就构造了，那一刻编辑器还没起来。早期实现把构造时的结果缓存成一个
+	// bool 传给 dispatcher，导致 --agent-write 下写工具也全部不可见。
+	// undo_service.cpp 的 is_available() 注释早就警告过"不要缓存这个结果"。
+	//
+	// 用静态成员函数而不是 lambda：不需要捕获、不需要堆分配，函数指针即可。
+	static bool _undo_available_thunk(void *p_ctx);
+
+	// 第一帧之前建好 process_frame 连接；顺带处理 autostart。
+	// 通过 MessageQueue::push_callable 排队，所以它一定在主循环起来之后才跑。
+	void _hook_frame();
+
+	// process_frame 的回调：泵一次 socket。无参数，因为 SceneTree 的
+	// process_frame 信号不带参数。
+	void _on_process_frame();
+
+	// 从命令行取 --agent-port / --agent-token 等参数。
+	// 用引擎自己的 get_cmdline_args()，所以不需要改 main/main.cpp。
+	void _read_cmdline();
+
+protected:
+	static void _bind_methods();
+
+public:
+	static AgentHost *get_singleton();
+
+	void set_enabled(bool p_enabled);
+	bool is_enabled() const;
+
+	void set_listen_port(int p_port);
+	int get_listen_port() const;
+
+	void set_protocol_version(const String &p_protocol_version);
+	String get_protocol_version() const;
+
+	// 显式起/停。set_enabled(true) 也会走到 start()，这两个方法存在是为了让
+	// GDScript 与集成测试能精确控制时机（例如改完端口再起）。
+	// start() 返回 OK / ERR_ALREADY_IN_USE / ERR_UNAVAILABLE（websocket 模块没编进来）。
+	Error start();
+	void stop();
+	bool is_listening() const;
+
+	// 给 GDScript / 控制面自检用的快照。不加锁：约定只在主线程调用
+	// （控制面的 ping 也会被 dispatch/ 切回主线程再问）。
+	// 含 io 与 dispatch 两层的统计，键集合见 io/ws_server.h 的 get_stats 注释。
+	Dictionary get_stats() const;
+
+	// 只给自检用：直接拿分发器（例如打印注册了哪些工具）。可以为 nullptr。
+	agenthost::Dispatcher *get_dispatcher() const { return dispatcher; }
+
+	AgentHost();
+	~AgentHost();
+};

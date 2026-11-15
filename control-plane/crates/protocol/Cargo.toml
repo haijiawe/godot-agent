@@ -1,0 +1,18 @@
+# 协议镜像 crate：**零依赖**。
+#
+# 零依赖不是洁癖，是三个具体理由：
+# 1. 构建机可能没有网络（本项目的构建环境就配了代理，见 adr/0004），零依赖 = `cargo build` 永远能过；
+# 2. 这一 crate 的内容几乎全是生成物，依赖树越浅，"生成物过期"与"依赖漂移"越不会混在一起；
+# 3. 引擎侧是 C++17 + 无 STL 之外依赖的风格，两侧依赖策略保持一致才好对照。
+#
+# 什么时候可以打破：需要解析**任意** JSON 响应时（现在是手写固定字段的错误响应）。
+# 那时引入 serde_json 是合理的，但要在 ADR 里记一笔。
+[package]
+name = "agenthost-protocol"
+description = "agenthost 线协议的 Rust 侧镜像：错误码、方法名、事件名（从 specs/protocol.toml 生成）"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+
+[dependencies]

@@ -1,0 +1,52 @@
+#!/usr/bin/env python
+from misc.utility.scons_hints import *
+
+Import("env")
+Import("env_modules")
+
+# 每个模块克隆自己的 env，避免宏/优化开关泄漏给其它模块（上游惯例）。
+env_agenthost = env_modules.Clone()
+
+# 把模块根加进头文件搜索路径，于是模块内部可以写
+#   #include "dispatch/dispatcher.h"
+#   #include "protocol/rpc_seam.h"
+# 而不是 "modules/agenthost/dispatch/dispatcher.h"。
+#
+# 为什么必须自己加：SConstruct 只为 custom_modules 做这件事（SConstruct:482），
+# 内置模块（modules/<name>）不会自动把自己的目录放进 CPPPATH ——
+# 上游模块因此一律用同目录相对 include（如 #include "jsonrpc.h"）。
+# 我们有 dispatch/io/handle/tools 这样的多级目录，逐级回退的 ../ 会随目录加深而崩，
+# 所以显式声明一次模块根更稳。
+#
+# 这一行必须放在任何 add_source_files 之前：add_source_files 当时就用本 env
+# 建好的 SCons builder，之后再改 CPPPATH 对本模块源码不生效。
+env_agenthost.Prepend(CPPPATH=["#modules/agenthost"])
+
+# 逐行列出而不是递归 glob：新增一个源码目录必须在 diff 里显式出现一行，
+# 这样"某个目录下的 .cpp 悄悄没被编进去"这种事故不可能发生。
+env_agenthost.add_source_files(env.modules_sources, "*.cpp")
+env_agenthost.add_source_files(env.modules_sources, "runtime/*.cpp")
+env_agenthost.add_source_files(env.modules_sources, "metrics/*.cpp")
+
+# M1：传输（io/）+ 分发（dispatch/）+ 句柄（handle/）+ 工具（tools/）
+env_agenthost.add_source_files(env.modules_sources, "io/*.cpp")
+env_agenthost.add_source_files(env.modules_sources, "dispatch/*.cpp")
+env_agenthost.add_source_files(env.modules_sources, "handle/*.cpp")
+env_agenthost.add_source_files(env.modules_sources, "tools/*.cpp")
+env_agenthost.add_source_files(env.modules_sources, "tools/builtin/*.cpp")
+
+# M3：撤销事务（undo/）。整个实现包在 #ifdef TOOLS_ENABLED 里，
+# template 构建时这些 TU 编成空单元，不会把编辑器依赖带进发布版。
+env_agenthost.add_source_files(env.modules_sources, "undo/*.cpp")
+
+# 尚未建立（由后续里程碑按同一惯例各自补一行）：
+#   event/*.cpp   M4 事件推送
+#   protocol/*.cpp M1 里 protocol/ 只有头文件（errors.gen.h + errors.h + rpc_seam.h），
+#                  没有 .cpp，所以这里不加行。
+#
+# 这里刻意不预先 glob 还不存在的目录：SCons 对空 glob 不报错，
+# 那反而会掩盖"目录名拼错"这类错误。宁可等到目录真的存在时再加。
+
+if env["tests"]:
+	# 真正的单测在仓库根的 tests/unit；这里只为将来模块内的自测留位置。
+	env_agenthost.add_source_files(env.modules_sources, "tests/*.cpp")

@@ -1,0 +1,93 @@
+# ============================================================================
+# abbreviations.toml — 唯一允许的缩写表（docs/10 规则 2）
+#
+# 目的：目录名/文件名/API 名里的缩写必须在此登记，否则 check-layout.py 报错。
+# 理由：缩写是"写的人省 3 个字符，读的人多花 3 秒"，而 agent 无法从上下文
+#       推断 `rd` 是 rendering_device 还是 reduce。
+# ============================================================================
+
+version = 1
+
+# 每个缩写：短形式 → 全称 + 允许使用的位置
+[[abbr]]
+short    = "db"
+long     = "database"
+where    = ["dir", "file", "api"]
+example  = "handle/db.cpp"
+
+[[abbr]]
+short    = "cfg"
+long     = "config"
+where    = ["file"]
+example  = "tool.cfg"
+
+[[abbr]]
+short    = "msg"
+long     = "message"
+where    = ["dir", "file", "api"]
+example  = "protocol/msg.cpp"
+
+[[abbr]]
+short    = "req"
+long     = "request"
+where    = ["api"]
+example  = "req_id"
+
+[[abbr]]
+short    = "resp"
+long     = "response"
+where    = ["api"]
+example  = "resp_err"
+
+[[abbr]]
+short    = "rpc"
+long     = "remote procedure call"
+where    = ["dir", "file", "api"]
+example  = "protocol/rpc.cpp"
+
+[[abbr]]
+short    = "ws"
+long     = "websocket"
+where    = ["file", "api"]
+example  = "io/ws_server.cpp"
+
+[[abbr]]
+short    = "io"
+long     = "input/output"
+where    = ["dir", "file", "api"]
+example  = "agenthost/io/"
+
+[[abbr]]
+short    = "api"
+long     = "application programming interface"
+where    = ["dir", "file", "api"]
+example  = "docs 里讲对外接口时"
+
+[[abbr]]
+short    = "ui"
+long     = "user interface"
+where    = ["dir", "file", "api"]
+example  = "只在确实需要时"
+
+[[abbr]]
+short    = "fs"
+long     = "filesystem"
+where    = ["dir", "file", "api"]
+example  = "tools/builtin/fs.cpp"
+
+[[abbr]]
+short    = "mcp"
+long     = "model context protocol"
+where    = ["dir", "file", "api"]
+example  = "crates/mcp/"
+
+# ============================================================================
+# 明确不是缩写的词（放进白名单，避免误报）
+# ============================================================================
+[allowlist_words]
+words = [
+  "id", "ok", "json", "toml", "yaml", "http", "tcp", "udp", "url", "uri",
+  "utf8", "sha1", "base64", "png", "jpg", "jpeg", "gpu", "cpu", "ram", "dll",
+  "adr", "cli", "sdk", "gdscript", "gdextension", "godot", "scons", "msvc",
+  "p50", "p90", "p99", "us", "ms", "kb", "mb", "gb",
+]

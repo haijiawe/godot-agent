@@ -1,0 +1,94 @@
+<!--
+dir
+purpose: 仓库自身的工具（校验/生成/挂载）；不进产物、不被引擎加载
+owner: root
+layer: 5
+depends: [specs]
+forbidden: []
+-->
+# tools/ — 仓库工具
+
+这些脚本**不参与引擎构建、不进产物**。它们是给人和 agent 用的护栏与生成器。
+
+## 现有
+
+| 脚本 | 作用 | 什么时候跑 |
+|---|---|---|
+| `check-layout.py` | 校验目录规则：layout.toml ↔ 磁盘 ↔ 各目录 README 头部块 ↔ 依赖方向 | 每次改动后、CI、提交前 |
+| `gen-protocol.py` | `specs/protocol.toml` → `errors.gen.h`（错误码/方法名/事件名常量）+ Rust（`--rust`） | 改完 `protocol.toml` 后、CI、提交前 |
+| `gen-schema.py` | `specs/tools/*.toml` → `crates/schema/src/tools.gen.rs`（Rust 静态表）+ `tools.json`（`--json`） | 改完工具契约后、CI、提交前 |
+
+```powershell
+python tools\check-layout.py              # 报告；有 ERROR 退出码 1
+python tools\check-layout.py --strict     # WARN 也算失败（CI 用）
+python tools\check-layout.py --quiet      # 只在失败时说话
+```
+
+```powershell
+python tools\gen-protocol.py              # 生成/覆盖 engine\modules\agenthost\protocol\errors.gen.h
+python tools\gen-protocol.py --check      # 只校验，不一致退出码 1（CI 用，不写文件）
+python tools\gen-protocol.py --rust       # 额外生成 control-plane\crates\protocol\src\generated.rs
+```
+
+`gen-protocol.py` 幂等：**内容不变就不写文件**（比较时剔除"生成时间"那一行），
+所以 `--check` 连跑两次都通过，`git status` 不会因为时间戳变脏。
+
+## gen-schema.py — 工具契约的唯一真相
+
+`specs/tools/*.toml`（`scene` / `resource` / `editor_ui` 三个文件，44 个工具、121 个参数）
+里写着每个工具的参数名、类型、上下界、默认值、能力位、tier、可能返回的错误码。
+`gen-schema.py` 把它生成成 Rust 侧静态表：
+
+```powershell
+python tools\gen-schema.py            # 生成 control-plane\crates\schema\src\tools.gen.rs
+python tools\gen-schema.py --check    # 只校验；不一致退出码 1，并指出第几行不同
+python tools\gen-schema.py --json     # 额外生成 control-plane\crates\schema\tools.json
+```
+
+**改工具契约只改 `specs/tools/*.toml`**，然后跑一次生成。不要手改 `tools.gen.rs`：
+引擎侧 C++ 有另一份手写参数表，Rust 侧再手写第三份，就一定会漂移——而漂移的表现是
+`tools.schema` 告诉 agent 的参数边界与引擎实际执行的不一致，双方都不报错，只是结果不对。
+
+生成器顺手做了几件"spec 写错就立刻失败"的事（比生成一份看起来能用的表好）：
+
+| 检查 | 为什么 |
+|---|---|
+| 工具名点分且全局唯一 | 重名 = 两份定义静默覆盖 |
+| `tier` ∈ T1/T2/T3 | 层级决定权限与实现要求 |
+| `undo=true` 必须 `dry_run=true` | docs/07：没有预演的写操作不许进门 |
+| `enum` 必须有 `values`，且 `default` 在 `values` 里 | 否则客户端传一个永远不合法的默认值 |
+| `min`/`max` 只给 int/float，且 `min ≤ default ≤ max` | 越界边界等于没有边界 |
+| 每个参数 `description` 非空 | 空描述 = 给 LLM 的空指针，它会照类型瞎猜 |
+| 工具声明的错误码名必须在 `protocol.toml` 里 | 拼错的错误码会让 schema 承诺一个不存在的错误 |
+
+`--check` 不只说"过期了"，会打印首个差异行号与该行新旧内容，直接指着改。
+`--json` 产物需要 `specs/layout.toml` 的 `control-plane/crates/schema` 条目允许 `.json`
+（当前只允许 `.rs`/`.toml`/`.md`，故默认不生成，否则 `check-layout.py` 会有一条 WARN）。
+
+## 计划中
+
+| 脚本 | 作用 | 里程碑 |
+|---|---|---|
+| `mount-engine.ps1` | 把上游源码挂到 `engine/godot`（submodule 或目录联接两种模式） | M0 |
+| `run-bench.ps1` | 编译 release + 跑 benchmarks + 对比基线 | M4 |
+| `gen-tools-cpp.py` | `specs/tools/*.toml` → 引擎侧 C++ 参数表（替换手写那份，最终让引擎与 Rust 同源） | M2 |
+
+## 写一个新脚本的规则
+
+1. **Python 3.11+，只用标准库**（`tomllib` 已在标准库）。不引入 pip 依赖。
+2. **失败必须给可执行的下一步**，不能只说"检查失败"。
+3. **幂等。** 跑两次和跑一次结果一样。
+4. **不修改引擎侧源码**（除了明确的生成器，且生成物带 `// GENERATED, DO NOT EDIT` 头）。
+5. **不进 `engine/godot/`**，不在那里留任何痕迹。
+
+## 为什么用 Python 而不是 Rust
+
+这些脚本要**改得快、改得频繁、由人和 agent 都读得懂**。
+它们不在关键路径上，性能无所谓；而 `tomllib` 让读 TOML 零成本。
+Rust 留给控制面（[../adr/0004](../adr/0004-rust-control-plane.md)）。
+
+## 反模式
+
+- ❌ 脚本里硬编码绝对路径（`check-layout.py` 会扫 `specs/`、`tools/` 等目录）
+- ❌ 一个脚本干三件事（拆开，各自带 `--help`）
+- ❌ 自动改写 `specs/` 却不打印 diff

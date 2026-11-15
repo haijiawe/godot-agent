@@ -1,0 +1,343 @@
+# 07 · 安全、权限、撤销
+
+核心问题：**agent 会犯错，而且会以你没预料到的方式犯错。** 
+架构要在"让它做不了坏事"和"让它在做错后能一键回退"之间取得平衡。
+
+三条腿支撑：**能力位（事前）+ 撤销事务（事后）+ 干跑（事前可预演）**。
+
+## 1. 能力位（Capability）
+
+### 命名与粒度
+
+`specs/capabilities.toml` 是唯一事实来源。分四组：**读、写、危险、反射桥**。
+共 **21 个能力位**，下面代码块是 `specs/capabilities.toml` 的 `[group.*]` 全量抄录（21 条，一条不少）：
+
+```toml
+# 读：只影响可见性，不给就看不见相关工具
+[group.read]
+scene.read      = "读场景树、节点属性"
+resource.read   = "读资源元信息与内容"
+fs.read         = "读项目目录内文件"
+render.read     = "截图、视口信息"
+script.read     = "语法检查"
+engine.read     = "引擎元信息、ClassDB 查询"
+
+# 写：会改变项目状态，全部可撤销
+[group.write]
+scene.write     = "增删改节点、连接信号（进 undo）"
+resource.write  = "新建/修改资源（进 undo）"
+editor.scene    = "打开/保存/重载场景"
+editor.select   = "改变编辑器选择"
+editor.undo     = "执行撤销/重做"
+undo.inspect    = "读撤销栈（只看不写）"
+
+# 危险：默认不授予，需要显式打开
+[group.danger]
+engine.script   = "执行任意 GDScript（不可撤销！）"
+fs.write        = "写项目目录内文件（含删除）"
+engine.settings.write = "改 ProjectSettings"
+input           = "注入输入事件（会驱动游戏逻辑）"
+engine.control  = "退出引擎"
+editor.run      = "启动/停止运行"
+
+# 反射桥：等于给全部引擎能力，必须显式
+[group.reflect]
+engine.reflect.call   = "通过 engine.classdb.call 调用任意方法（不进 undo 事务！）"
+engine.reflect.write  = "通过 engine.classdb.set 写任意属性（不进 undo 事务！）"
+engine.reflect.create = "通过 engine.classdb.create 构造任意类实例"
+```
+
+`engine.classdb.describe` 只需要 `engine.read`（它是查询）；真正动到反射的 `call`/`set`/`create`
+分别要 `engine.reflect.*`——`specs/capabilities.toml` 的 `[escalations]` 把这层映射写死了。
+
+### 默认值
+
+| 会话类型 | 默认授予 | 说明 |
+|---|---|---|
+| `read-only` | 6 个读位（`*.read`） | **默认**。启动不带参数就是这个 |
+| `editor` | 12 位（6 读 + 6 写，含 `undo.inspect`） | 启动带 `--agent-write` |
+| `full` | 全部（`*`，含 danger 与 reflect） | **尚未实现**。`--agent-allow-danger` 这个参数不存在，传了会被引擎当未知参数忽略 |
+| `ci` | `scene.read` `resource.read` `fs.read` `fs.write` `script.read` `engine.read` | 无 UI，用于批量处理；**不含 `render.read`** |
+
+**启动档由启动参数决定，不由 token 决定。** token 是"这次连接想干什么"，
+启动参数是"这个进程允许被干什么"。让 token 能把只读进程升成可写进程，
+等于把权限上限交给网络对面的客户端——那就不叫上限了。所以 `--agent-write`
+缺席时，客户端怎么申请都拿不到写位。
+
+**两层都要求**：启动要给得起（`--agent-write` / 将来的 `--agent-allow-danger`），
+会话要要得到（`agent.hello` 的 `requested_capabilities`）。
+任何一层没给 → 拒绝。理由是"配置泄露"和"agent 抽风"是两个独立风险，不能合并。
+
+**超出上限是报错，不是静默降级**：请求里含启动档没有的位 → 整条 `agent.hello`
+失败，`-32003 capability_denied` + `data.missing`。不做部分授予，理由见 docs/05 §1
+（部分成功的握手最难查：agent 会以为"这版本功能不全"而不是"我的权限被削了"）。
+
+### 强制点
+
+```
+tools.list   → 过滤掉未授予能力的工具（看不见）
+tools.call   → 再校验一次（看不见≠不能猜名字）
+execute      → 工具实现里第三次校验（防内部调用绕过）
+```
+
+三次校验不是冗余，是深度防御。**K2 验收会打这个**。
+
+### 第二道门槛：撤销能力可用性
+
+能力位不是唯一的可见性判据。工具进不进 `tools.list`，还要过第二道：
+
+```
+可见 = (会话有 "*" 或该工具的 capability)   ← 能力位：你被允许做什么（策略）
+   AND (工具不需要撤销  或  撤销栈可用)      ← 撤销栈：这引擎现在能不能撤（事实）
+```
+
+`specs/tools/*.toml` 里 `undo = true` 的工具（`scene.node.create` / `node.delete` /
+`node.set` / `node.reparent` / `signal.connect` …）在撤销栈不可用时**直接不出现**。
+
+- **可用性由 runtime 判定并注入**：编辑器的 `EditorUndoService::is_available()`
+  为真；非编辑器构建拿到 `NullUndoService`，恒为假 → 那种构建下所有写工具不可见。
+  这是**故意**的，不是缺功能。
+- **为什么是隐藏不是报错**：`tools.list` 是 agent 推断能力边界的唯一来源。
+  看得见却每次失败的工具会被当成网络/参数问题反复重试；看不见的工具它压根不试。
+- **为什么排在能力位之后**：策略允许、事实不具备时仍然不可写。没有撤销的写工具
+  给 LLM 用是危险的——一次误删就回不来，而 agent 不会因为"撤不掉"就停止尝试。
+- **分层上的讲究**：dispatch 不 include `undo/` 的任何头文件。runtime 认识
+  dispatch 与 undo 两侧，把 `{指针, is_available()}` 一起注入；dispatch 只认识
+  一个前向声明的指针和一个布尔。这样换掉撤销实现不拖动 dispatch。
+
+实现位置：`dispatch/dispatcher.cpp` 的 `Dispatcher::_is_visible()` 与
+`set_undo_service()`；`runtime/agent_runtime.cpp` 的构造过程。
+
+## 2. 撤销事务（核心保证）
+
+### 原则
+
+> **一次工具调用 = 一个 `UndoRedo` action = 一次 Ctrl+Z。**
+
+用户看到的效果：agent 建了 20 个节点，按一次 Ctrl+Z，20 个节点全没了。
+
+### 实现
+
+**以下为已实现接口**（`engine/modules/agenthost/undo/undo_seam.h` 是唯一入口，
+实现在 `undo/undo_transaction.cpp` 与 `undo/undo_service.cpp`），不是设想。
+`dispatch/` 只认这一个头，永远看不到 `editor/` 的头文件。
+
+```cpp
+// undo/undo_seam.h —— 抽象；两个实现：
+//   EditorUndoService（TOOLS_ENABLED，委托 EditorUndoRedoManager）
+//   NullUndoService  （始终编译，is_available() 恒 false）
+class UndoService {
+public:
+    virtual bool is_available() const = 0;          // 这一层能不能用（false → 写工具不可见）
+    virtual bool has_open_transaction() const = 0;  // 用来拒绝嵌套事务
+
+    // 开一个事务。p_action_name 会原样出现在编辑器的撤销历史里（用户能看见），
+    // 所以必须是人能读的中文名；**前缀 "[agent] " 是契约**——
+    // editor.undo(agent_only=true) 靠它判断"这一步是不是 agent 做的"。
+    virtual UndoOutcome begin(const String &p_action_name,
+                              UndoMerge p_merge = UndoMerge::Disable) = 0;
+
+    // 成对登记「做什么 / 怎么撤」。写成 do/undo 参数而不是两个函数名，
+    // 就是为了让"漏了撤销动作"在调用点一眼可见。
+    virtual UndoOutcome add_call(UndoOp p_side, Object *p_object,
+                                 const StringName &p_method,
+                                 const Vector<Variant> &p_args = {}) = 0;
+    virtual UndoOutcome add_property(UndoOp p_side, Object *p_object,
+                                     const StringName &p_property,
+                                     const Variant &p_value) = 0;
+    virtual UndoOutcome add_reference(UndoOp p_side, Object *p_object) = 0;
+
+    virtual UndoOutcome commit(bool p_execute = true) = 0;  // true = 引擎执行 do 侧
+    virtual UndoOutcome abort() = 0;                        // 只丢弃，**不回滚**
+
+    virtual UndoOutcome undo() = 0;                          // 作用于编辑器当前历史
+    virtual UndoOutcome redo() = 0;                          // 不是本层自建的栈
+    virtual bool can_undo() const = 0;
+    virtual bool can_redo() const = 0;
+    virtual String current_action_name() const = 0;          // undo.inspect 用
+
+    // 干跑：begin_dry_run 之后 add_* 只往计划里写、不碰 UndoRedo，
+    // commit() 返回计划本身 —— 同一串登记代码，两种落点。
+    virtual UndoOutcome begin_dry_run(const String &p_action_name) = 0;
+    virtual bool is_dry_run() const = 0;
+    virtual void label_next_step(const String &p_op, const Dictionary &p_fields) = 0;
+
+    virtual Dictionary get_stats() const = 0;                // 进 agent.stats
+};
+```
+
+为什么是这个形状（三条都是踩过的）：
+
+- **返回 `UndoOutcome` 而不是 `Dictionary`**：调用方必须先看错误。拿一个空
+  `Dictionary` 当失败，会让"成功但没数据"和"失败"混在一起。
+- **`add_reference` 必须单独存在**：`UndoRedo` 不会替你持有对象所有权。
+  `core/object/undo_redo.cpp:39-49` 的 `Operation::delete_reference()` 对非
+  `RefCounted` 的对象直接 `memdelete`——**建节点配 `UndoOp::Do`、删节点配
+  `UndoOp::Undo`**，少这一条，一次撤销之后重做就是悬垂指针。编辑器自己也是这个配法：
+  `editor/docks/scene_tree_dock.cpp:497`/`:601`/`:1689`/`:3971` 建节点时
+  `add_do_reference`，`:3016`/`:3038`/`:3479` 删节点时 `add_undo_reference`。
+- **`begin_dry_run` 与 `begin` 共用登记路径**：工具实现里**没有**
+  `if (dry_run) {…} else {…}`。计划与执行是同一串登记代码的两个落点，
+  所以计划不可能与真执行漂移。
+
+### 逆操作表（必须显式，不能自动推导）
+
+Godot 的 `UndoRedo` 不会自动求逆。每个写操作都要同时给出 do 和 undo：
+
+| 操作 | do | undo |
+|---|---|---|
+| 创建节点 | `parent->add_child(node)` + `node->set_owner(root)` | `node->get_parent()->remove_child(node)`（且持有唯一引用避免立即释放） |
+| 删除节点 | `parent->remove_child(node)` | `parent->add_child(node)` + 恢复 `owner`/`index` |
+| 设属性 | `node->set(prop, new)` | `node->set(prop, old)` |
+| 换父 | `new_parent->add_child(n)` | `old_parent->add_child(n)` + 恢复变换与 index |
+| 连信号 | `node->connect(sig, callable)` | `node->disconnect(sig, callable)` |
+| 复制子树 | `add_child(dup)` | `remove_child(dup)` |
+
+**这条表就是 `agenthost/tools/builtin/*.cpp` 的规格**。写工具时先查这张表。
+
+这张表**没有**脚本做自动校验（`tools/` 下只有 `check-layout.py`、`gen-protocol.py`、
+`gen-schema.py`，没有"撤销表检查器"）。真正起作用的是两处约束：
+
+1. **登记期的参数校验**（`undo/undo_transaction.cpp`）：事务没开、对象为空、
+   方法名为空、参数非法时立刻返回 `ERR_INVALID_PARAMETER`——错误暴露在写工具那一侧，
+   而不是等用户按 Ctrl+Z 的时候。
+2. **dry-run 与真执行共用同一串登记代码**：所以"计划里少了一步 undo"在
+   `dry_run: true` 阶段就能看见。这是比静态检查更强的保证——静态检查只能比对表格，
+  这里比对的是真会跑的那段代码。
+
+### 边界情况（这些是真实会踩的坑）
+
+| 情况 | 处理 |
+|---|---|
+| **撤销/重做时对象已被释放**（建节点后被撤下树、删节点后变成孤儿） | 用 `add_reference` 把所有权交给撤销栈：建节点配 `UndoOp::Do`、删节点配 `UndoOp::Undo`。依据 `core/object/undo_redo.cpp:39-49`，没有这条引用就是悬垂指针 |
+| 编辑器未打开任何场景（`get_edited_scene_root() == nullptr`） | `begin()` 返回 `ERR_UNCONFIGURED` → 工具层映射成 `-32011 precondition_failed`。不做静默失败：静默成功会让 agent 以为节点建好了 |
+| 事务还开着就调 `undo()` | 返回 `ERR_BUSY`。撤销栈正在进行别人的 commit 时同样 `ERR_BUSY`——这两种都没有"等一下重试就好了"的保证，agent 应先把当前工具调用做完 |
+| 事务未提交就 `abort()` | **只丢弃登记，不回滚已经执行过的 do 操作**。调用方要么在真正改场景前放弃，要么 `commit()` 之后再 `undo()` |
+| **批量请求中第 3 个失败** | **没有跨请求回滚**。`batch` 里每个请求独立成功/失败，第 1、2 个的改动**留在场景里**，第 3 个返回错误。要原子性只有两条路：①agent 自己在**一次** `tools.call` 里用 `count` 之类的参数做批量（一个工具调用 = 一个事务）；②等 M4 的事务组（尚未实现）。**别把 batch 当原子的用** |
+| `runtime`（非编辑器）模式 | 拿到的永远是 `NullUndoService`：`is_available()` 恒 false → 所有 `undo = true` 的写工具**从 `tools.list` 里消失**（不是"调用时报错"，见 §1 第二道门槛）。运行时没有编辑器撤销栈，这一点不会变 |
+
+**运行时模式的诚实说明**：游戏运行时没有编辑器撤销栈，而我们**也没有**自建
+"带快照的简化栈"（曾经想这么做，后来放弃了：一个只有属性/节点增删的简化栈，
+在 agent 眼里的行为差异比"根本不提供"更难解释）。所以非编辑器构建下写工具直接不可见。
+M0–M4 只支持编辑器模式，这不是暂时的偷懒，而是"没有撤销的写工具不该给 LLM"的直接结论。
+
+## 3. 干跑（dry-run）
+
+```json
+{ "method": "scene.node.create",
+  "params": { "parent": 123, "type": "Node3D", "name": "X", "dry_run": true } }
+```
+```json
+{ "result": { "dry_run": true, "plan": [
+    { "op": "create_node", "type": "Node3D", "name": "X", "parent_path": "/root/Main" },
+    { "op": "set_owner", "handle": "«new»", "owner": "/root/Main" },
+    { "op": "set_properties", "properties": { "position": [0,0,0] } } ],
+  "undo_available": true,
+  "warnings": ["/root/Main 下已有同名节点 X，创建后将变为 X2"] } }
+```
+
+价值：agent 可以先预演再执行；也可做成"用户确认"的 UI 素材。
+**所有 `undoable=true` 的工具必须支持 `dry_run`**（CI 检查）。
+
+## 4. 路径沙箱
+
+| 规则 | 实现 |
+|---|---|
+| 只允许 `res://` 和 `user://` | 前缀检查 + `ProjectSettings::globalize_path` 归一化 |
+| 拒绝 `..` 穿越 | 归一化后比对项目根前缀 |
+| 拒绝绝对路径（`C:\…`） | 除非显式 `--agent-allow-absolute` |
+| 拒绝符号链接逃逸 | `OS::get_real_path` 后再比对 |
+| 写操作额外要求 `fs.write` | 见上 |
+
+**`fs.read` 也要沙箱**：读 `~/.ssh/id_rsa` 是真实风险，不是假想。
+
+## 5. 句柄安全
+
+```cpp
+Object *o = Object::get_instance(ObjectID(handle));
+if (!o) return err(-32006, "stale_handle", {{"hint", "对象已被释放；用 scene.tree.get 重新取"}});
+```
+
+覆盖的失效场景：
+
+| 场景 | 结果 |
+|---|---|
+| agent 删了节点，又用旧 handle 操作 | `-32006`，不是崩溃 |
+| 场景重新加载（同路径不同对象） | `-32006`（validator 变了）→ agent 重新取 |
+| 对象被引擎内部释放 | `-32006` |
+| 跨会话句柄混用 | 会话隔离 + `-32006` |
+
+## 6. 确认门（Confirmation Gate）
+
+某些操作即使有能力位也要二次确认。不做 UI 弹窗（会卡住无头场景），
+用**协议级确认**：
+
+```json
+{ "error": { "code": -32012, "message": "confirmation_required",
+  "data": { "action": "delete_subtree", "nodes": 47,
+            "confirm_token": "c_9f2a", "expires_in_ms": 30000,
+            "hint": "重发同一请求并带 params.confirm = \"c_9f2a\"" } } }
+```
+
+触发条件（可配置）：
+
+- 删除 > 10 个节点
+- 覆盖已存在的文件
+- `engine.script` 执行超过 1 秒
+- 修改 `ProjectSettings`
+- `engine.quit`
+
+确认 token 单次有效、30 秒过期、绑定请求哈希（防止确认 A 却执行 B）。
+
+## 7. 审计日志
+
+每个写操作记一条，落 `user://agent-audit.jsonl`（也可推给控制面存库）：
+
+```json
+{"ts":"2026-11-16T03:49:00.123Z","session":"s_7f3a","seq":10231,
+ "tool":"scene.node.delete","handle":2345678,"path":"/root/Main/Enemy",
+ "undo_seq":8817,"result":"ok","ms":3.1,"dry_run":false}
+```
+
+永不记录：参数里的密钥、文件内容全文、截图正文。
+
+## 8. 资源与配额（防止 agent 把机器打爆）
+
+| 限制 | 默认 | 超限行为 |
+|---|---|---|
+| 单 peer 待处理请求 | 256 | `-32002 busy` |
+| 单请求 `timeout_ms` | 30 s | `-32001 timeout` |
+| 批量大小 | 64 | `-32602` |
+| 单帧字节 | 8 MB | 断开 |
+| 资源租约数 | 4096 | LRU 淘汰最旧的 |
+| 场景树返回节点数 | 5000 | 截断 + `truncated: true` |
+| 主线程单帧工具总耗时 | 4 ms | 记警告，后续工具推到下帧 |
+| 并发长任务 | 8 | 排队，FIFO |
+
+数值全部来自 `specs/capabilities.toml` 的 `[quotas]`——改限额要改 spec，不要只改这张表。
+
+## 9. 明确的安全边界（写进 README，别让人误解）
+
+**这个系统保护的是"误操作"，不是"恶意代码"。**
+
+如果 agent 有 `engine.script`，它就能执行任意 GDScript，包括读文件、发网络请求。
+能力位能防"手滑"，防不了"决定要这么干"。
+
+真正的隔离要靠进程/容器边界（那是另一个项目）。这里做到的是：
+- 默认只读
+- 危险能力双重显式开启
+- 所有可撤销的操作真的可撤销
+- 有审计日志能追
+
+## 10. 验收（对应 M3 的 gate）
+
+1. `read-only` 会话：`tools.list` 里没有写工具；猜名字直接调 → `-32005`
+2. 建 20 个节点 → 一次 `editor.undo` → 20 个全消失
+3. 删除节点 → `editor.undo` → 节点回来，`owner` 和 `index` 都对
+4. 拿已删节点的 handle 操作 → `-32006` + 可用 hint
+5. `dry_run` 不产生任何副作用（对比执行前后 `scene.tree.get`）
+6. 路径 `res://../../etc/passwd` → `-32008`
+7. 批量第 3 个失败 → 前 2 个**仍然生效**、第 3 个返回错误：证明 batch 不是原子的，
+   与 §2 边界表一致（这条是**负向**验收：如果哪天这里变成"全回滚"了，
+   说明有人改了契约，文档要跟着改）
+8. 审计日志有 7 条对应记录

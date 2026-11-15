@@ -1,0 +1,897 @@
+# ============================================================================
+# specs/tools/editor_ui.toml — editor_ui 命名空间的工具定义
+#
+# 这一组工具让 agent 能"像人一样操作编辑器界面"：切主屏幕、开关面板、切工具模式、
+# 移动视口相机、在视口里点/拖/框选、跑编辑器命令、应答对话框、截图观察。
+#
+# 设计文档见 docs/14-ux-operations.md。**先读文档再看这个文件**——本文件只定义
+# 契约，为什么这么切分、每一层机制的可靠性、以及哪些操作不许进撤销栈，都在文档里。
+#
+# 字段
+#   name       工具全名，点分。第一段必须等于命名空间（= 文件名）
+#   summary    给 LLM 看的一句话。这决定 agent 会不会选对工具 —— 写清楚！
+#   details    更长的说明（可选）。只在 summary 不足以区分时写
+#   capability 需要的能力位（见 specs/capabilities.toml）
+#   tier       **本文件采用"按风险分层"，与 scene.toml 的"按打磨程度分层"不同**：
+#                T1 = 只读。不改变编辑器任何状态，可任意重复调用
+#                T2 = 写。改变界面状态，但不直接改场景内容（切换/聚焦/缩放/选择）
+#                T3 = 危险。注入输入、应答对话框、经编辑器改写场景——副作用难预测
+#              scene.toml 里的 tier 是 T1 核心/T2 扩展/T3 反射兜底，两者语义不同，
+#              生成器若按同一字段解释，需要在 gen-tool-schema 里按 namespace 分支。
+#   undo       是否进 UndoRedo action。true 必须实现逆操作（docs/07 §2）
+#   dry_run    是否支持预演。undo=true 的工具必须 true
+#   async      是否可能超过一帧预算（走分片任务）
+#   errors     该工具可能返回的业务错误码（从 protocol.toml 引用 name）
+#   params     参数定义；required 缺省为 false
+#   returns    结果字段说明
+#
+# 参数类型：string int float bool array object handle path enum
+# 统一参数名（docs/06 §2）：handle, path, name, type, parent, properties,
+#   depth, limit, filter, dry_run, timeout_ms, confirm
+# 坐标类参数（docs/14 §2 新增约定，不占用新名字，统一挂在 properties 里）：
+#   properties.screen_position = [x, y]   编辑器窗口像素坐标，原点在主窗口左上角
+#   properties.viewport_position = [x, y] 视口内像素坐标，原点在该视口左上角
+#   properties.world_position = [x, y, z] 场景世界坐标（3D）或画布坐标（2D）
+#
+# 能力位
+#   editor.ui.read     读界面状态（主屏幕、面板、工具模式、相机、选择、菜单、命令、对话框）
+#   editor.ui.write    改界面状态（切换、聚焦、缩放、布局、选择集、跑命令）
+#   editor.ui.input    往编辑器视口注入输入事件（点击/拖拽/框选）——危险组
+#   editor.ui.dialog   应答模态对话框（确定/取消）——危险组
+#   复用已有位：editor.select（改选择集）、render.read（截图）
+#   ★ 前四个位在 specs/capabilities.toml 里**尚不存在**，需由主线补齐后本文件才可
+#     通过 `cargo test -p schema`（该测试校验 capability 必须是已存在的键）。
+# ============================================================================
+
+namespace = "editor_ui"
+description = "编辑器界面操作：主屏幕、面板、工具模式、视口相机与交互、选择、命令、对话框、截图"
+
+# ===========================================================================
+# 观察：先把"界面现在长什么样"变成可读数据（T1）
+# ===========================================================================
+
+# ---------------------------------------------------------------------------
+
+[[tool]]
+name       = "editor_ui.state.snapshot"
+summary    = "一次性读回界面全貌：主屏幕、面板可见性、工具模式、吸附、各视口相机、选中节点、打开对话框、场景脏标记"
+capability = "editor.ui.read"
+tier       = "T1"
+undo       = false
+dry_run    = false
+async      = false
+errors     = ["precondition_failed", "busy"]
+
+[[tool.params]]
+name        = "filter"
+type        = "object"
+required    = false
+description = "只取关心的部分：{sections: [\"main_screen\", \"docks\", \"camera\", \"selection\", \"dialogs\"]}。省略 = 全部"
+
+[[tool.params]]
+name        = "depth"
+type        = "int"
+required    = false
+default     = 1
+min         = 1
+max         = 4
+description = "面板/菜单树的展开层数。1 = 只到一级面板名"
+
+[[tool.returns]]
+fields = ["main_screen", "docks", "tool_mode", "snap", "viewports", "selection", "dialogs", "dirty"]
+notes  = "这是 UX 写操作的验收基准：写操作前后各取一次 snapshot，差异即“人看得见的变化”。任何 UX 写操作没有 snapshot 或截图作为后置证据，视为未完成（docs/14 §3）"
+
+# ---------------------------------------------------------------------------
+
+[[tool]]
+name       = "editor_ui.screenshot"
+summary    = "截取编辑器画面给 LLM 看。可指定区域、可叠加点击点标记；是 UX 操作的最终验收证据"
+capability = "render.read"
+tier       = "T1"
+undo       = false
+dry_run    = false
+async      = true
+errors     = ["precondition_failed", "unsupported", "busy", "quota_exceeded"]
+
+[[tool.params]]
+name        = "properties"
+type        = "object"
+required    = false
+description = "可选：{region: \"viewport\"|\"main_screen\"|\"dialog\"|[x,y,w,h], viewport_index: int, annotate: [{\"screen_position\": [x,y], \"label\": \"...\"}], max_width: int}。region 省略 = 整个编辑器主窗口"
+
+[[tool.params]]
+name        = "timeout_ms"
+type        = "int"
+required    = false
+default     = 3000
+min         = 100
+max         = 30000
+description = "等待渲染完成的上限。截图要比普通读多等一帧，超时返回 busy"
+
+[[tool.returns]]
+fields = ["__bin__", "width", "height", "format", "region", "captured_frame"]
+notes  = "__bin__ 是二进制旁路流 id（docs/05 §12）。与 render.screenshot 的分工：render.screenshot 只给画面，本工具允许叠加坐标标注并绑定视口索引，供“我点了这里，画面里发生了什么”对照"
+
+# ---------------------------------------------------------------------------
+# 主屏幕与面板
+# ---------------------------------------------------------------------------
+
+[[tool]]
+name       = "editor_ui.main_screen.switch"
+summary    = "切换编辑器主屏幕（2D / 3D / Script / AssetLib）。等价于点顶部主屏幕标签"
+capability = "editor.ui.write"
+tier       = "T2"
+undo       = false
+dry_run    = false
+async      = false
+errors     = ["not_found", "precondition_failed", "busy"]
+
+[[tool.params]]
+name        = "name"
+type        = "string"
+required    = true
+description = "目标主屏幕。取 EditorDock 的 title 或 layout_key，如 \"2D\" / \"3D\" / \"Script\" / \"AssetLib\"。名字不确定时先调 editor_ui.state.snapshot 看 docks"
+
+[[tool.params]]
+name        = "properties"
+type        = "object"
+required    = false
+description = "可选：{strategy: \"focus\"|\"next\"|\"prev\"}。focus = 强制聚焦该屏幕（默认）；next/prev = 按标签顺序翻页"
+
+[[tool.params]]
+name        = "timeout_ms"
+type        = "int"
+required    = false
+default     = 2000
+min         = 100
+max         = 30000
+description = "等待切换完成的上限。切换会触发插件 make_visible，插件若卡住则超时"
+
+[[tool.returns]]
+fields = ["previous", "current", "changed", "visible_docks"]
+notes  = "不进撤销栈。切屏幕不是场景编辑动作，进撤销栈会污染 Ctrl+Z（docs/14 §5 硬规则）"
+
+# ---------------------------------------------------------------------------
+
+[[tool]]
+name       = "editor_ui.dock.list"
+summary    = "列出所有编辑器面板/停靠窗口：名字、标题、是否打开、所在槽位、是否可关闭"
+capability = "editor.ui.read"
+tier       = "T1"
+undo       = false
+dry_run    = false
+async      = false
+errors     = ["precondition_failed"]
+
+[[tool.params]]
+name        = "filter"
+type        = "object"
+required    = false
+description = "只返回匹配项：{open: bool, slot: int, name_contains: \"Inspector\"}"
+
+[[tool.params]]
+name        = "limit"
+type        = "int"
+required    = false
+default     = 100
+min         = 1
+max         = 500
+description = "最多返回多少个面板"
+
+[[tool.returns]]
+fields = ["docks", "total", "truncated"]
+notes  = "顺序是面板在界面上的实际排列顺序，不是字母序——agent 按顺序推导“左上/右下”这类方位词"
+
+# ---------------------------------------------------------------------------
+
+[[tool]]
+name       = "editor_ui.dock.toggle"
+summary    = "打开、关闭、聚焦或浮动一个编辑器面板。等价于点面板标题或菜单里的面板开关"
+capability = "editor.ui.write"
+tier       = "T2"
+undo       = false
+dry_run    = false
+async      = false
+errors     = ["not_found", "precondition_failed", "invalid_params"]
+
+[[tool.params]]
+name        = "name"
+type        = "string"
+required    = true
+description = "面板名。从 editor_ui.dock.list 得到（title / layout_key 均可）"
+
+[[tool.params]]
+name        = "properties"
+type        = "object"
+required    = false
+description = "可选动作组合：{open: bool, focus: bool, floating: bool, visible: bool}。open 省略 = 切换当前状态；focus = true 顺带强制聚焦；visible = false 隐藏全部面板区（等价 View 菜单里的开关）"
+
+[[tool.params]]
+name        = "timeout_ms"
+type        = "int"
+required    = false
+default     = 2000
+min         = 100
+max         = 30000
+description = "等待面板完成布局的上限"
+
+[[tool.returns]]
+fields = ["name", "was_open", "is_open", "focused", "slot"]
+notes  = "不进撤销栈。开关面板不是场景编辑动作（docs/14 §5）"
+
+# ---------------------------------------------------------------------------
+# 工具模式与吸附
+# ---------------------------------------------------------------------------
+
+[[tool]]
+name       = "editor_ui.tool_mode.set"
+summary    = "切换 3D/2D 视口的工具模式：选择、移动、旋转、缩放、变换、标尺等。等价于按 W/E/R/V 或点工具栏"
+capability = "editor.ui.write"
+tier       = "T2"
+undo       = false
+dry_run    = false
+async      = false
+errors     = ["not_found", "invalid_params", "precondition_failed"]
+
+[[tool.params]]
+name        = "name"
+type        = "enum"
+required    = true
+values      = ["select", "move", "rotate", "scale", "transform", "list_select", "ruler", "lock", "unlock", "group", "ungroup"]
+description = "目标工具模式。3D 与 2D 的可用集不同：2D 有 scene_paint / edit_pivot / pan，3D 有 list_select / lock / unlock / group / ungroup"
+
+[[tool.params]]
+name        = "filter"
+type        = "object"
+required    = false
+description = "限定作用对象：{space: \"3d\"|\"2d\", viewport_index: int}。省略 = 当前主屏幕对应的编辑器，且作用于最后使用的视口"
+
+[[tool.params]]
+name        = "dry_run"
+type        = "bool"
+required    = false
+default     = false
+description = "true = 只返回“会切到哪个模式、该模式在目标视口是否可用”，不改变状态"
+
+[[tool.returns]]
+fields = ["space", "previous", "current", "applied", "warnings"]
+notes  = "不进撤销栈——工具模式是界面偏好，不是场景数据（docs/14 §5）。3D 侧没有公开 setter，实现必须走命令层或复刻菜单分发，见 docs/14 §1"
+
+# ---------------------------------------------------------------------------
+
+[[tool]]
+name       = "editor_ui.snap.set"
+summary    = "开关吸附并设置平移/旋转/缩放的步长。等价于按 Y 开关吸附、改 Configure Snap 对话框里的数值"
+capability = "editor.ui.write"
+tier       = "T2"
+undo       = false
+dry_run    = false
+async      = false
+errors     = ["invalid_params", "precondition_failed", "unsupported"]
+
+[[tool.params]]
+name        = "properties"
+type        = "object"
+required    = true
+description = "要改的项，至少一项：{enabled: bool, translate: float, rotate: float, scale: float, vertex: bool, local_coords: bool, grid: bool}。translate/rotate 单位是米与度"
+
+[[tool.params]]
+name        = "filter"
+type        = "object"
+required    = false
+description = "限定命名空间：{space: \"3d\"|\"2d\"}。省略 = 当前主屏幕"
+
+[[tool.params]]
+name        = "dry_run"
+type        = "bool"
+required    = false
+default     = false
+description = "true = 只回显改后数值，不落状态"
+
+[[tool.returns]]
+fields = ["enabled", "translate", "rotate", "scale", "vertex", "applied", "warnings"]
+notes  = "不进撤销栈。吸附步长是编辑器设置，不是场景数据"
+
+# ---------------------------------------------------------------------------
+# 视口相机（不改场景，只改"视角"）
+# ---------------------------------------------------------------------------
+
+[[tool]]
+name       = "editor_ui.viewport.camera.get"
+summary    = "读视口相机：位置、朝向角、距离、正交/透视、FOV、视口尺寸"
+capability = "editor.ui.read"
+tier       = "T1"
+undo       = false
+dry_run    = false
+async      = false
+errors     = ["not_found", "precondition_failed"]
+
+[[tool.params]]
+name        = "filter"
+type        = "object"
+required    = false
+description = "要查哪些视口：{space: \"3d\"|\"2d\", viewport_index: int}。省略 = 全部 4 个 3D 视口 + 2D 视口"
+
+[[tool.returns]]
+fields = ["viewports", "active_index", "viewport_size"]
+notes  = "3D 单视口字段：position[x,y,z] / x_rotation / y_rotation / distance / orthogonal / fov / znear / zfar。2D 单视口字段：zoom / view_offset[x,y] / canvas_transform"
+
+# ---------------------------------------------------------------------------
+
+[[tool]]
+name       = "editor_ui.viewport.camera.set"
+summary    = "把视口相机放到指定位置与朝向。等价于在视口里旋转/平移镜头，不是移动场景节点"
+capability = "editor.ui.write"
+tier       = "T2"
+undo       = false
+dry_run    = false
+async      = false
+errors    = ["invalid_params", "precondition_failed", "unsupported"]
+
+[[tool.params]]
+name        = "properties"
+type        = "object"
+required    = true
+description = "相机参数，按坐标系写清：{position: [x,y,z]（世界坐标）, x_rotation: float（俯仰，度）, y_rotation: float（偏航，度）, distance: float（相机到聚焦点距离，米）, orthogonal: bool, fov: float, zoom: float（仅 2D）}。任何字段省略 = 保持原值"
+
+[[tool.params]]
+name        = "filter"
+type        = "object"
+required    = false
+description = "{space: \"3d\"|\"2d\", viewport_index: int}。省略 = 主视口"
+
+[[tool.params]]
+name        = "dry_run"
+type        = "bool"
+required    = false
+default     = false
+description = "true = 只回显改后的相机参数，不动相机"
+
+[[tool.returns]]
+fields = ["before", "after", "applied"]
+notes  = "不进撤销栈——移动相机不是场景编辑，进撤销栈会让 Ctrl+Z 变成“退回上一个视角”（docs/14 §5 硬规则）。2D 侧 zoom 与 view_offset 没有公开 setter，实现受限，见 docs/14 §1"
+
+# ---------------------------------------------------------------------------
+
+[[tool]]
+name       = "editor_ui.viewport.focus_selection"
+summary    = "把视口对准当前选中的节点。等价于按 F / CmdOrCtrl+F 的 Focus Selection"
+capability = "editor.ui.write"
+tier       = "T2"
+undo       = false
+dry_run    = false
+async      = false
+errors    = ["precondition_failed", "not_found", "unsupported"]
+
+[[tool.params]]
+name        = "filter"
+type        = "object"
+required    = false
+description = "{space: \"3d\"|\"2d\", viewport_index: int, mode: \"selection\"|\"aabb\"|\"origin\"}。mode 省略 = selection；origin = 对准世界原点"
+
+[[tool.params]]
+name        = "dry_run"
+type        = "bool"
+required    = false
+default     = false
+description = "true = 只回显“将对准哪个包围盒”，不动相机"
+
+[[tool.returns]]
+fields = ["focused", "target_aabb", "viewport_index", "camera_after"]
+notes  = "不进撤销栈。选中集为空时返回 precondition_failed，而不是静默对准原点"
+
+# ---------------------------------------------------------------------------
+
+[[tool]]
+name       = "editor_ui.viewport.zoom"
+summary    = "缩放视口：2D 改画面缩放比，3D 改相机距离（等价滚轮 / Z 键拖拽）"
+capability = "editor.ui.write"
+tier       = "T2"
+undo       = false
+dry_run    = false
+async      = false
+errors    = ["invalid_params", "precondition_failed", "quota_exceeded"]
+
+[[tool.params]]
+name        = "properties"
+type        = "object"
+required    = true
+description = "{factor: float（相对倍数，>1 放大，<1 缩小）, delta: float（绝对增量，与 factor 二选一）, anchor: [x,y]（屏幕坐标，缩放围绕哪个点，省略 = 视口中心）, viewport_index: int}"
+
+[[tool.params]]
+name        = "filter"
+type        = "object"
+required    = false
+description = "{space: \"3d\"|\"2d\"}。省略 = 当前主屏幕"
+
+[[tool.params]]
+name        = "dry_run"
+type        = "bool"
+required    = false
+default     = false
+description = "true = 只回显缩放后的 zoom / distance"
+
+[[tool.returns]]
+fields = ["before", "after", "clamped"]
+notes  = "不进撤销栈。缩放有钳制上下限，被钳制时 clamped=true 并给 warning，不报错"
+
+# ---------------------------------------------------------------------------
+# 视口交互：真正的"UX 操作"——往视口注入输入（T3，最脆）
+# ---------------------------------------------------------------------------
+
+# ---------------------------------------------------------------------------
+
+[[tool]]
+name       = "editor_ui.viewport.click_at"
+summary    = "在视口指定屏幕坐标点一下（可选双击、右键、带修饰键）。用于点工具栏、点视口里的物体、点导航按钮"
+capability = "editor.ui.input"
+tier       = "T3"
+undo       = false
+dry_run    = false
+async      = true
+errors     = ["invalid_params", "precondition_failed", "busy", "timeout", "unsupported"]
+
+[[tool.params]]
+name        = "properties"
+type        = "object"
+required    = true
+description = "{screen_position: [x,y]（必填，主窗口像素坐标）, coordinate_space: \"screen\"|\"viewport\"（默认 screen）, button: \"left\"|\"right\"|\"middle\", double_click: bool, pressed_only: bool（只按下不释放，用于起手拖拽）, modifiers: [\"shift\"|\"ctrl\"|\"alt\"], viewport_index: int}"
+
+[[tool.params]]
+name        = "timeout_ms"
+type        = "int"
+required    = false
+default     = 1000
+min         = 50
+max         = 30000
+description = "等事件被处理完的上限。超时返回 timeout 并附当前 snapshot，便于判断是不是被模态框吃掉了"
+
+[[tool.returns]]
+fields = ["delivered_to", "handled", "snapshot_after", "warnings"]
+notes  = "必须返回 snapshot_after（或截图），否则视为未完成（docs/14 §3）。这是三层机制里最脆的一层，只在命令层与状态层都覆盖不到时使用（docs/14 §1）"
+
+# ---------------------------------------------------------------------------
+
+[[tool]]
+name       = "editor_ui.viewport.drag"
+summary    = "在视口里从一点拖到另一点（可分段注入以模拟真实拖拽）。用于拖节点、拖动 gizmo 的空白区、拖分隔条"
+capability = "editor.ui.input"
+tier       = "T3"
+undo       = true
+dry_run     = true
+async      = true
+errors     = ["invalid_params", "precondition_failed", "busy", "timeout", "confirmation_required"]
+
+[[tool.params]]
+name        = "properties"
+type        = "object"
+required    = true
+description = "{from: [x,y], to: [x,y]（均为屏幕坐标）, coordinate_space: \"screen\"|\"viewport\", button: \"left\"|\"right\"|\"middle\", steps: int（中间插值的帧数，默认 8）, duration_ms: int（总时长，默认 200）, modifiers: [\"shift\"], viewport_index: int}"
+
+[[tool.params]]
+name        = "timeout_ms"
+type        = "int"
+required    = false
+default     = 3000
+min         = 100
+max         = 30000
+description = "整段拖拽 + 等待编辑器稳定下来的上限"
+
+[[tool.params]]
+name        = "dry_run"
+type        = "bool"
+required    = false
+default     = false
+description = "true = 只回显将要注入的事件序列，不真的注入"
+
+[[tool.params]]
+name        = "confirm"
+type        = "string"
+required    = false
+description = "拖拽可能命中会改场景的 gizmo 时，用上次返回的 confirm_token 填这里"
+
+[[tool.returns]]
+fields = ["events_injected", "changed_nodes", "undo_seq", "snapshot_after"]
+notes  = "若拖拽实际改动了场景节点，必须落成一个 UndoRedo action 并返回 undo_seq；只移动相机则 undo_seq=null（docs/14 §5）。changed_nodes 为空但画面明显变了 = 实现有问题，要报警"
+
+# ---------------------------------------------------------------------------
+
+[[tool]]
+name       = "editor_ui.viewport.gizmo_drag"
+summary    = "拖某个节点的 gizmo 手柄（X/Y/Z 轴或平面），按给定位移量移动/旋转/缩放任一节点。比盲拖更可控"
+capability = "editor.ui.input"
+tier       = "T3"
+undo       = true
+dry_run     = true
+async      = true
+errors     = ["stale_handle", "not_found", "invalid_params", "precondition_failed", "timeout", "confirmation_required"]
+
+[[tool.params]]
+name        = "handle"
+type        = "handle"
+required    = true
+description = "被拖的节点句柄。必须已在选中集里，否则先调 editor_ui.selection.set"
+
+[[tool.params]]
+name        = "properties"
+type        = "object"
+required    = true
+description = "{mode: \"move\"|\"rotate\"|\"scale\", axis: \"x\"|\"y\"|\"z\"|\"xz\"|\"xy\"|\"yz\"|\"view\", amount: float（米/度/倍数）, snap: bool（是否吃当前吸附步长）, viewport_index: int}"
+
+[[tool.params]]
+name        = "dry_run"
+type        = "bool"
+required    = false
+default     = false
+description = "true = 返回“节点会从哪个变换变成哪个变换”，不改场景"
+
+[[tool.params]]
+name        = "timeout_ms"
+type        = "int"
+required    = false
+default     = 3000
+min         = 100
+max         = 30000
+description = "拖拽注入 + 等待编辑器稳定下来的上限。超时后不要重试，先看 snapshot_after 判断是否已生效"
+
+[[tool.params]]
+name        = "confirm"
+type        = "string"
+required    = false
+description = "一次位移涉及 >10 个节点（含子节点联动）时需要确认"
+
+[[tool.returns]]
+fields = ["before", "after", "changed_nodes", "undo_seq", "snapped_by", "snapshot_after"]
+notes  = "这是唯一“经 UX 改场景”的高频工具，因此必须有逆操作（docs/07 §2 的“设属性/换父”两条组合使用）。返回值里 before/after 是 Transform3D 或 AABB，便于 agent 自查"
+
+# ---------------------------------------------------------------------------
+
+[[tool]]
+name       = "editor_ui.viewport.box_select"
+summary    = "在视口里拉一个矩形框选。等价于按住左键从一角拖到另一角"
+capability = "editor.ui.input"
+tier       = "T3"
+undo       = false
+dry_run    = false
+async      = true
+errors     = ["invalid_params", "precondition_failed", "timeout", "unsupported"]
+
+[[tool.params]]
+name        = "properties"
+type        = "object"
+required    = true
+description = "{from: [x,y], to: [x,y]（屏幕坐标，或 coordinate_space: \"viewport\" 时的视口坐标）, coordinate_space: \"screen\"|\"viewport\", additive: bool（是否追加到现有选中集）, viewport_index: int}"
+
+[[tool.params]]
+name        = "timeout_ms"
+type        = "int"
+required    = false
+default     = 3000
+min         = 100
+max         = 30000
+description = "等待框选完成的上限"
+
+[[tool.returns]]
+fields = ["selected", "added", "removed", "snapshot_after"]
+notes  = "选择集变化不进撤销栈（Godot 自身的选中也不是 undoable）。框选的实现走区域选择路径而不是逐像素点击，以免注入上百个事件"
+
+# ---------------------------------------------------------------------------
+# 选择集
+# ---------------------------------------------------------------------------
+
+[[tool]]
+name       = "editor_ui.selection.get"
+summary    = "读当前选中的节点。区分“顶层选中”与“全部选中”——顶层选中排除父节点也被选中的情况"
+capability = "editor.ui.read"
+tier       = "T1"
+undo       = false
+dry_run    = false
+async      = false
+errors     = ["precondition_failed"]
+
+[[tool.params]]
+name        = "properties"
+type        = "object"
+required    = false
+description = "{scope: \"top\"|\"full\"（默认 full）, include_metadata: bool（是否带每个节点的编辑器元数据）}"
+
+[[tool.returns]]
+fields = ["handles", "paths", "types", "count", "top_handles"]
+notes  = "顺序是用户实际选择的先后顺序，不是场景树顺序——agent 若依赖“第一个选中”要按这个顺序"
+
+# ---------------------------------------------------------------------------
+
+[[tool]]
+name       = "editor_ui.selection.set"
+summary    = "把选中集替换成给定的节点列表（等价于在场景树里点选，会触发所有面板的联动刷新）"
+capability = "editor.select"
+tier       = "T2"
+undo       = false
+dry_run    = false
+async      = false
+errors    = ["stale_handle", "not_found", "invalid_params", "quota_exceeded"]
+
+[[tool.params]]
+name        = "handle"
+type        = "array"
+required    = true
+description = "要选中的节点句柄数组。空数组 = 清空选中。元素为 handle"
+
+[[tool.params]]
+name        = "properties"
+type        = "object"
+required    = false
+description = "{mode: \"replace\"|\"add\"|\"remove\"（默认 replace）, focus: bool（选中后视口是否对准它）, ensure_visible: bool（在场景树里滚到可见位置）}"
+
+[[tool.params]]
+name        = "limit"
+type        = "int"
+required    = false
+default     = 200
+min         = 1
+max         = 5000
+description = "单次最多选中多少个。超出返回 quota_exceeded，避免一次选中上万个节点卡死界面"
+
+[[tool.returns]]
+fields = ["selected", "previous", "changed", "snapshot_after"]
+notes  = "不进撤销栈（选中不是场景数据）。会触发 selection_changed，进而刷新检查器、场景树、3D gizmo——这是“人看得见”的典型副作用"
+
+# ---------------------------------------------------------------------------
+
+[[tool]]
+name       = "editor_ui.selection.add"
+summary    = "把节点追加进当前选中集（不清空已有选中）。等价于按住 Shift 点选"
+capability = "editor.select"
+tier       = "T2"
+undo       = false
+dry_run    = false
+async      = false
+errors    = ["stale_handle", "not_found", "quota_exceeded"]
+
+[[tool.params]]
+name        = "handle"
+type       = "array"
+required    = true
+description = "要追加的节点句柄数组"
+
+[[tool.params]]
+name        = "limit"
+type        = "int"
+required    = false
+default     = 200
+min         = 1
+max         = 5000
+description = "追加后选中总数上限"
+
+[[tool.returns]]
+fields = ["selected", "added", "count"]
+notes  = "对已在选中集里的节点是幂等操作，不重复触发信号"
+
+# ---------------------------------------------------------------------------
+# 菜单与命令：走编辑器自己的命令系统（最稳的一层）
+# ---------------------------------------------------------------------------
+
+[[tool]]
+name       = "editor_ui.menu.list"
+summary    = "列出编辑器菜单项（File / Project / Debug / Settings / Help 及各视口子菜单）及其快捷、是否勾选、是否禁用"
+capability = "editor.ui.read"
+tier       = "T1"
+undo       = false
+dry_run    = false
+async      = false
+errors     = ["precondition_failed", "not_found"]
+
+[[tool.params]]
+name        = "filter"
+type        = "object"
+required    = false
+description = "筛选：{menu: \"file\"|\"project\"|\"debug\"|\"settings\"|\"help\"|\"tool\", text_contains: \"...\", enabled_only: bool}"
+
+[[tool.params]]
+name        = "depth"
+type        = "int"
+required    = false
+default     = 2
+min         = 1
+max         = 4
+description = "子菜单展开层数"
+
+[[tool.params]]
+name        = "limit"
+type        = "int"
+required    = false
+default     = 200
+min         = 1
+max         = 2000
+description = "最多返回条目数"
+
+[[tool.returns]]
+fields = ["menus", "items", "truncated"]
+notes  = "菜单在编辑器里是私有成员，实现只能从 gui_base 向下遍历 Control 树找 MenuButton/PopupMenu（docs/14 §1）。返回的条目要带 shortcut 文本，因为 command.run 用的正是这套键"
+
+# ---------------------------------------------------------------------------
+
+[[tool]]
+name       = "editor_ui.command.list"
+summary    = "列出命令面板里所有可执行命令及其快捷键文本。command.run 的取值范围就是这里"
+capability = "editor.ui.read"
+tier       = "T1"
+undo       = false
+dry_run    = false
+async      = false
+errors     = ["precondition_failed"]
+
+[[tool.params]]
+name        = "filter"
+type        = "object"
+required    = false
+description = "{text_contains: \"focus\", has_shortcut: bool, shortcut_contains: \"CmdOrCtrl+F\"}"
+
+[[tool.params]]
+name        = "limit"
+type        = "int"
+required    = false
+default     = 300
+min         = 1
+max         = 2000
+description = "最多返回多少条命令"
+
+[[tool.returns]]
+fields = ["commands", "total", "truncated"]
+notes  = "命令表是全编辑器唯一的“可执行动作”清单；先 list 再 run，不要在没 list 的情况下猜命令键"
+
+# ---------------------------------------------------------------------------
+
+[[tool]]
+name       = "editor_ui.command.run"
+summary    = "执行一条编辑器命令（按命令键）。等价于在命令面板里选中它按回车——不是模拟按键"
+capability = "editor.ui.write"
+tier       = "T2"
+undo       = false
+dry_run    = false
+async       = true
+errors     = ["not_found", "precondition_failed", "busy", "confirmation_required", "unsupported", "timeout"]
+
+[[tool.params]]
+name        = "name"
+type        = "string"
+required    = true
+description = "命令键，来自 editor_ui.command.list。快捷键类命令的键就是快捷键设置路径，如 \"spatial_editor/focus_selection\""
+
+[[tool.params]]
+name        = "properties"
+type        = "object"
+required    = false
+description = "{args: [...]（命令 callable 的位置参数，多数命令不收参数）, expect_screen: \"3d\"|\"2d\"|\"script\"（若当前主屏幕不符则先切换）}"
+
+[[tool.params]]
+name        = "timeout_ms"
+type        = "int"
+required    = false
+default     = 5000
+min         = 50
+max         = 30000
+description = "命令执行 + 界面稳定下来的上限。命令内部可能弹对话框，超时后要用 dialog.list 看是不是被对话框挡住了"
+
+[[tool.params]]
+name        = "confirm"
+type        = "string"
+required    = false
+description = "命令属于“会改项目/文件”的类别（保存、导出、覆盖）时必须带 confirm_token"
+
+[[tool.returns]]
+fields = ["command", "executed", "snapshot_after", "dialog_opened", "warnings"]
+notes  = "undo 字段为 false 是刻意的：命令内部大多自己创建 UndoRedo action，外面再包一层会产生“一次 Ctrl+Z 只退一半”的错位（docs/14 §5）。命令背后改了场景时，按命令自己产生的 undo_seq 记录"
+
+# ---------------------------------------------------------------------------
+# 对话框：必须异步、必须能超时、必须能取消（T3）
+# ---------------------------------------------------------------------------
+
+[[tool]]
+name       = "editor_ui.dialog.list"
+summary    = "列出当前打开的对话框：标题、正文、按钮、是否独占、是否是文件/路径选择类"
+capability = "editor.ui.read"
+tier       = "T1"
+undo       = false
+dry_run    = false
+async       = false
+errors     = ["precondition_failed"]
+
+[[tool.params]]
+name        = "filter"
+type        = "object"
+required    = false
+description = "{visible_only: bool（默认 true）, exclusive_only: bool, text_contains: \"...\"}"
+
+[[tool.params]]
+name        = "limit"
+type        = "int"
+required    = false
+default     = 50
+min         = 1
+max     = 200
+description = "最多返回多少个对话框"
+
+[[tool.returns]]
+fields = ["dialogs", "count", "blocking_hint"]
+notes  = "blocking_hint 指出“哪个对话框正在拦住后续操作”——agent 遇到莫名其妙的超时先看这里（docs/14 §4）"
+
+# ---------------------------------------------------------------------------
+
+[[tool]]
+name       = "editor_ui.dialog.accept"
+summary    = "点对话框的确定/是/OK。**危险**：可能触发覆盖文件、丢弃未保存修改、改项目设置"
+capability = "editor.ui.dialog"
+tier       = "T3"
+undo       = false
+dry_run    = false
+async       = true
+errors     = ["not_found", "confirmation_required", "precondition_failed", "busy", "timeout", "invalid_params"]
+
+[[tool.params]]
+name        = "name"
+type        = "string"
+required    = true
+description = "目标对话框的标题或其 id（来自 editor_ui.dialog.list）。标题重名时报 invalid_params，要求用 id"
+
+[[tool.params]]
+name        = "properties"
+type        = "object"
+required    = false
+description = "{button: \"ok\"|\"yes\"|\"custom\"（默认 ok）, button_text: \"...\"（custom 时按文字找按钮）, fill: {...}（对话框内的输入框填值，如 {\"line_edit_0\": \"res://main.tscn\"}）}"
+
+[[tool.params]]
+name        = "confirm"
+type        = "string"
+required    = false
+description = "对话框被判定为破坏性（覆盖/丢弃/删除）时**必填**，否则返回 confirmation_required"
+
+[[tool.params]]
+name        = "timeout_ms"
+type        = "int"
+required    = false
+default     = 5000
+min         = 100
+max         = 30000
+description = "等待对话框关闭的上限。超时后返回 timeout 并附 snapshot，不要盲目重试"
+
+[[tool.returns]]
+fields = ["dialog", "button", "closed", "snapshot_after", "destructive"]
+notes  = "返回 destructive=true 表示这次确定动作有破坏性，审计日志必须记（docs/07）。dialog 类工具超时可以不重试，但对同一对话框重试会叠加副作用，调用方必须先 list 确认它还在"
+
+# ---------------------------------------------------------------------------
+
+[[tool]]
+name       = "editor_ui.dialog.cancel"
+summary    = "点对话框的取消/否/Esc。用于从“弹出了不知道该不该确定的框”里安全退出"
+capability = "editor.ui.dialog"
+tier       = "T2"
+undo       = false
+dry_run    = false
+async       = true
+errors     = ["not_found", "precondition_failed", "busy", "timeout"]
+
+[[tool.params]]
+name        = "name"
+type        = "string"
+required    = true
+description = "目标对话框标题或 id。不确定时先 editor_ui.dialog.list"
+
+[[tool.params]]
+name        = "properties"
+type        = "object"
+required    = false
+description = "{button: \"cancel\"|\"no\"（默认 cancel）, close_window: bool（实在没有取消按钮时直接关窗口，默认 false）}"
+
+[[tool.params]]
+name        = "timeout_ms"
+type        = "int"
+required    = false
+default     = 3000
+min         = 100
+max         = 30000
+description = "等待对话框关闭的上限"
+
+[[tool.returns]]
+fields = ["dialog", "button", "closed", "snapshot_after"]
+notes  = "取消永远比确定安全：agent 不确定时应该先 cancel，把状态还原到“没有半成品”再重新规划（docs/14 §4）"

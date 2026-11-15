@@ -1,0 +1,27 @@
+#pragma once
+
+namespace agenthost {
+
+class ToolRegistry;
+
+// 内建工具的注册入口。
+//
+// 为什么注册函数住在这里而不是 dispatch/：dispatch 是 layer 2，tools/builtin 是
+// layer 3，依赖方向只能是 3 → 2。所以由 runtime/（layer 4）在初始化时调用
+// register_builtin_tools(dispatcher.registry())，dispatch 全程不认识任何具体工具。
+//
+// 这个头文件刻意**不** include dispatch/tool_registry.h：注册方只需要一个
+// 前向声明，把 ToolDef 表的可见范围限制在各个 .cpp 里，编译依赖更小。
+void register_builtin_tools(ToolRegistry &r_registry);
+
+// 分命名空间的注册函数，各自由一个 .cpp 实现。
+// 拆开的理由：一个文件一类工具，改 scene 的代码不会碰 engine 的行号。
+void register_scene_tools(ToolRegistry &r_registry);
+void register_engine_tools(ToolRegistry &r_registry);
+// 资源与文件（resource.* / fs.*）、引擎信息与截图（engine.info/stats、render.screenshot）。
+void register_resource_tools(ToolRegistry &r_registry);
+// 编辑器级操作（editor.undo / editor.selection.* / editor.scene.*）。
+// 非编辑器构建里它是空实现——这 3 个工具全都依赖 editor/ 的头。
+void register_editor_tools(ToolRegistry &r_registry);
+
+} // namespace agenthost

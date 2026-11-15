@@ -1,0 +1,261 @@
+# ============================================================================
+# specs/tools/resource.toml — resource 与 fs 命名空间的工具定义
+#
+# 资源（Resource/材质/纹理/网格/脚本）与文件系统。两者放一起因为它们
+# 共享"res:// 路径"这一概念，且 agent 经常交替使用。
+# ============================================================================
+
+namespace = "resource"
+description = "资源与文件：查资源元信息、读写项目文件、导入状态"
+
+# ===========================================================================
+# 读
+# ===========================================================================
+
+[[tool]]
+name       = "resource.info"
+summary    = "读资源元信息：类型、大小、依赖、是否已导入、导入设置。不返回内容本身"
+capability = "resource.read"
+tier       = "T1"
+undo       = false
+dry_run    = false
+async      = false
+errors     = ["path_denied", "not_found"]
+
+[[tool.params]]
+name        = "path"
+type        = "path"
+required    = true
+description = "res:// 下的资源路径，如 res://art/player.png"
+
+[[tool.params]]
+name        = "dependencies"
+type        = "bool"
+required    = false
+default     = false
+description = "true = 列出该资源引用的其它资源"
+
+[[tool.returns]]
+fields = ["type", "path", "size_bytes", "imported", "uid", "dependencies", "import_settings"]
+
+# ---------------------------------------------------------------------------
+
+[[tool]]
+name       = "resource.list"
+summary    = "列目录下的资源。可按类型过滤，返回路径与类型（不含内容）"
+capability = "resource.read"
+tier       = "T1"
+undo       = false
+dry_run    = false
+async       = false
+errors     = ["path_denied", "not_found"]
+
+[[tool.params]]
+name        = "path"
+type        = "path"
+required    = false
+default     = "res://"
+description = "起始目录"
+
+[[tool.params]]
+name        = "type"
+type        = "string"
+required    = false
+description = "只列这种类型，如 Texture2D、PackedScene"
+
+[[tool.params]]
+name        = "recursive"
+type        = "bool"
+required    = false
+default     = false
+description = "是否递归子目录"
+
+[[tool.params]]
+name        = "limit"
+type        = "int"
+required    = false
+default     = 200
+min         = 1
+max         = 5000
+description = "最多返回条数"
+
+[[tool.returns]]
+fields = ["entries", "count", "truncated"]
+notes  = "entries 元素为 {path, type, size_bytes, imported}"
+
+# ===========================================================================
+# 文件（需要 fs.write 的是危险操作，不进 undo）
+# ===========================================================================
+
+[[tool]]
+name       = "fs.read"
+summary    = "读项目内文本文件内容。二进制请用 fs.read_bytes 或 resource.info"
+capability = "fs.read"
+tier       = "T1"
+undo       = false
+dry_run    = false
+async      = false
+errors     = ["path_denied", "not_found", "quota_exceeded"]
+
+[[tool.params]]
+name        = "path"
+type        = "path"
+required    = true
+description = "res:// 或 user:// 下的路径"
+
+[[tool.params]]
+name        = "max_bytes"
+type        = "int"
+required    = false
+default     = 262144
+min         = 1
+max         = 4194304
+description = "最多读多少字节。超出则 truncated=true"
+
+[[tool.returns]]
+fields = ["content", "bytes", "truncated", "encoding"]
+
+# ---------------------------------------------------------------------------
+
+[[tool]]
+name       = "fs.write"
+summary    = "写文本文件。危险：不进 undo 栈，覆盖已有文件需确认。优先用 resource.* 工具"
+capability = "fs.write"
+tier       = "T2"
+undo       = false
+dry_run     = true
+async      = false
+errors     = ["path_denied", "confirmation_required", "quota_exceeded", "invalid_params"]
+
+[[tool.params]]
+name        = "path"
+type        = "path"
+required    = true
+description = "目标路径"
+
+[[tool.params]]
+name        = "content"
+type        = "string"
+required    = true
+description = "要写入的完整文本"
+
+[[tool.params]]
+name        = "confirm"
+type        = "string"
+required    = false
+description = "覆盖已存在文件时填 confirm_token"
+
+[[tool.returns]]
+fields = ["bytes_written", "path", "created"]
+notes  = "不可撤销。用户唯一的恢复手段是版本控制 —— 所以默认不失能"
+
+# ===========================================================================
+# 导入
+# ===========================================================================
+
+[[tool]]
+name       = "resource.reimport"
+summary    = "重新导入资源（改了源文件后让引擎刷新）。可能耗时，走异步任务"
+capability = "resource.write"
+tier       = "T2"
+undo       = false
+dry_run    = true
+async      = true
+errors     = ["path_denied", "not_found", "busy"]
+
+[[tool.params]]
+name        = "paths"
+type        = "array"
+required    = true
+description = "要重新导入的路径列表（res:// 下）"
+
+[[tool.params]]
+name        = "force"
+type        = "bool"
+required    = false
+default     = false
+description = "true = 即使未变化也重导"
+
+[[tool.returns]]
+fields = ["task_id", "queued"]
+notes  = "结果通过 task.finished 事件返回"
+
+# ===========================================================================
+# 引擎与渲染（只读）
+# ===========================================================================
+
+[[tool]]
+name       = "engine.info"
+summary    = "引擎版本、运行模式、平台、启动参数、agent 监听端口"
+capability = "engine.read"
+tier       = "T1"
+undo       = false
+dry_run    = false
+async      = false
+errors     = []
+
+[[tool.returns]]
+fields = ["version", "mode", "platform", "arch", "editor", "project_path", "agents", "build"]
+
+# ---------------------------------------------------------------------------
+
+[[tool]]
+name       = "engine.stats"
+summary    = "性能统计：帧时间、内存、对象数、agent 请求延迟直方图"
+capability = "engine.read"
+tier       = "T1"
+undo       = false
+dry_run    = false
+async      = false
+errors     = []
+
+[[tool.params]]
+name        = "include"
+type        = "array"
+required    = false
+description = "只取这些：frame, memory, objects, agent。省略则全给"
+
+[[tool.returns]]
+fields = ["frame", "memory", "objects", "agent"]
+notes  = "agent 段就是 docs/08 预算表的实测值（p50/p99/max）"
+
+# ---------------------------------------------------------------------------
+
+[[tool]]
+name       = "render.screenshot"
+summary    = "截当前视口。返回图片（大图走二进制旁路）。用于 agent 视觉自查"
+capability = "render.read"
+tier       = "T2"
+undo       = false
+dry_run    = false
+async      = true
+errors     = ["precondition_failed", "unsupported", "busy"]
+
+[[tool.params]]
+name        = "viewport"
+type        = "enum"
+required    = false
+default     = "editor"
+values      = ["editor", "game"]
+description = "截编辑器视口还是运行中的游戏视口"
+
+[[tool.params]]
+name        = "format"
+type        = "enum"
+required    = false
+default     = "png"
+values      = ["png", "jpeg", "webp"]
+description = "编码格式"
+
+[[tool.params]]
+name        = "max_width"
+type        = "int"
+required    = false
+default     = 1280
+min         = 64
+max         = 3840
+description = "超过就等比缩小（省 token 也省传输）"
+
+[[tool.returns]]
+fields = ["__bin__", "width", "height", "format", "bytes"]
+notes  = "__bin__ 是二进制旁路的流 id（docs/05 §12）"

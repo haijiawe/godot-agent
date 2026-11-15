@@ -1,0 +1,537 @@
+# ============================================================================
+# layout.toml — 目录规则的唯一事实来源（机器可读）
+#
+# 三个读者，一个真相：
+#   人   → docs/10-directory-rules.md（散文版，为什么这么定）
+#   agent → AGENTS.md（任务 → 路径表）
+#   机器 → 本文件 + tools/check-layout.py（强制一致）
+#
+# 改这里的任何东西，必须同时跑 tools/check-layout.py。
+#
+# 字段说明
+#   path        相对仓库根的路径，"." 表示根
+#   purpose     一句话目的，必须有信息量（"待补充"会被 CI 拒绝）
+#   owner       出问题找谁。也是 CODEOWNERS 的来源
+#   layer       0..5，只能依赖更小的 layer（见 docs/10 规则 4）
+#   depends     允许依赖的目录 path 列表
+#   forbidden   明确禁止依赖的目录 path 列表（比 depends 更醒目，防误判）
+#   file_types  允许的文件扩展名；放错类型 → warn
+#   max_files   单目录文件数上限；超过 → warn（说明该拆了）
+#   status      "active" = 必须存在；"planned" = 尚未创建，不报缺失
+# ============================================================================
+
+version = 1
+
+# ---------------------------------------------------------------------------
+# 全局约束（docs/10 规则 2、3、7）
+# ---------------------------------------------------------------------------
+[global]
+max_depth              = 4     # 从根算起，任何目录深度 <= 4
+max_width              = 15    # 单目录直接子项 <= 15
+max_file_lines         = 1500  # 单文件超过就 warn（拆它）
+max_files_per_dir      = 60    # 单目录文件数超过就 warn
+max_purpose_chars      = 80    # purpose 太长说明没想清楚
+
+# 深度豁免：这些前缀是上游 Godot 强制规定的布局（modules/<name>/），
+# 不计入深度。算深度时先剥掉前缀。这叫"承认约束"，不叫"放水"。
+depth_exempt_prefixes = ["engine/modules/agenthost"]
+
+# 绝对路径只检查这些目录：可执行产物不许硬编码路径；
+# docs/ 与 adr/ 是讲这台机器的散文，允许出现。
+absolute_path_check_dirs = ["specs", "engine", "control-plane", "tools", "tests", "benchmarks"]
+
+# 禁用目录名：出现即 error。垃圾场的入口。
+forbidden_dir_names = [
+  "temp", "tmp", "misc", "utils", "util", "common", "helpers", "helper",
+  "stuff", "new", "old", "bak", "backup", "test2", "copy", "scratch",
+  "v2", "v3", "final", "archive", "others", "random",
+]
+
+# 禁用文件名模式：出现即 error
+forbidden_file_patterns = [
+  "*_old.*", "*_backup.*", "*_bak.*", "* copy*", "* 副本*", "*副本.*",
+  "tmp_*", "temp_*", "*.bak", "*.orig", "*~", "*.rej", "untitled*", "新建*",
+  # 构建日志是产物，不是源码：必须写到仓库外（%TEMP%），
+  # 仓库内出现 *.log 一律视为违规（scons 的日志请重定向到 %TEMP%\<name>.log）。
+  "*.log",
+]
+
+# 路径检查时跳过的目录（第三方/构建产物/工具链，不属于我们的规则范围）
+skip_dirs = [
+  ".git", ".github", "node_modules", "target", "bin", "obj", ".sconsign.dblite",
+  ".venv", "venv", "__pycache__", ".mypy_cache", ".pytest_cache",
+  "godot",                      # engine/godot 指向上游源码，是只读第三方
+  ".godot", "addons",
+  ".work",                      # 基准/构建的临时工作目录（benchmarks/.work），产物不属于源码
+]
+
+# 绝对路径检测的豁免（这些文件允许出现绝对路径，例如给用户的命令示例）
+absolute_path_allowlist = [
+  "docs/09-build-and-verify.md",   # 必须给用户真实可粘的命令
+  "docs/10-directory-rules.md",    # 规则本身在讲路径
+  "README.md",
+  "AGENTS.md",
+]
+
+# ===========================================================================
+# layer 0 — 只被别人读，不依赖任何代码
+# ===========================================================================
+
+[[dir]]
+path        = "."
+purpose     = "项目根：人和 agent 的唯一入口，只放两个入口文件和元配置"
+owner       = "root"
+layer       = 0
+depends     = []
+forbidden   = []
+file_types  = [".md", ".toml", ".yaml", ".yml", ".txt", ".json"]
+max_files   = 20
+status      = "active"
+
+[[dir]]
+path        = "specs"
+purpose     = "机器可读的唯一事实来源：目录规则、能力位、协议、工具定义"
+owner       = "root"
+layer       = 0
+depends     = []
+forbidden   = ["engine", "control-plane", "tools"]
+file_types  = [".toml", ".json", ".md"]
+max_files   = 20
+status      = "active"
+
+[[dir]]
+path        = "specs/tools"
+purpose     = "工具定义，一个命名空间一个文件（scene/resource/fs/editor……）"
+owner       = "root"
+layer       = 0
+depends     = []
+forbidden   = []
+file_types  = [".toml"]
+max_files   = 15
+status      = "active"
+
+# docs 是编号系列：编号即阅读顺序，INDEX.md 就是目录地图。
+# 按目录分组反而会破坏"编号 = 顺序"这一条，所以单独把宽度放宽到 20；
+# 其它目录仍然是全局的 15。放宽是有记录的例外，不是忘了。
+[[dir]]
+path        = "docs"
+purpose     = "人读文档：愿景、评估、策略、架构、协议、安全、性能、路线图"
+owner       = "root"
+layer       = 0
+depends     = []
+forbidden   = ["engine", "control-plane"]
+file_types  = [".md", ".png", ".svg"]
+max_files   = 20
+max_width   = 20
+status      = "active"
+
+[[dir]]
+path        = "adr"
+purpose     = "架构决策记录：每个不可逆/难回退的决定一条，含否决理由"
+owner       = "root"
+layer       = 0
+depends     = []
+forbidden   = []
+file_types  = [".md"]
+max_files   = 40
+status      = "active"
+
+# ===========================================================================
+# layer 1 — 纯逻辑：无 IO、无 UI、可单测
+# ===========================================================================
+
+[[dir]]
+path        = "engine/modules/agenthost/metrics"
+purpose     = "固定桶直方图与计数器：p50/p99 统计，无锁写"
+owner       = "engine"
+layer       = 1
+depends     = []
+forbidden   = ["io", "dispatch", "undo", "editor"]
+file_types  = [".cpp", ".h", ".md", ".py"]
+max_files   = 10
+status      = "active"
+
+# ===========================================================================
+# layer 2 — 协议、句柄、撤销、调度、IO
+# ===========================================================================
+
+[[dir]]
+path        = "engine/modules/agenthost"
+purpose     = "引擎侧全部自有代码的唯一住所；SCons 自动发现的模块根"
+owner       = "engine"
+layer       = 2
+depends     = ["metrics"]
+forbidden   = ["core", "scene", "servers", "editor"]
+file_types  = [".cpp", ".h", ".py", ".md"]
+max_files   = 15
+status      = "active"
+
+[[dir]]
+path        = "engine/modules/agenthost/protocol"
+purpose     = "JSON-RPC 2.0 编解码、分帧、二进制旁路、错误码映射"
+owner       = "engine"
+layer       = 2
+depends     = ["metrics"]
+forbidden   = ["tools", "editor", "undo"]
+file_types  = [".cpp", ".h", ".md"]
+max_files   = 20
+status      = "active"
+
+[[dir]]
+path        = "engine/modules/agenthost/io"
+purpose     = "TCP 监听、WebSocket 握手、帧泵、连接生命周期（M1 主线程，M4 独立线程）"
+owner       = "engine"
+layer       = 2
+depends     = ["protocol", "metrics"]
+forbidden   = ["tools", "editor", "undo"]
+file_types  = [".cpp", ".h", ".md"]
+max_files   = 20
+status      = "active"
+
+[[dir]]
+path        = "engine/modules/agenthost/dispatch"
+purpose     = "工具注册表、按名分发、批处理、取消、异步任务与每帧预算"
+owner       = "engine"
+layer       = 2
+depends     = ["protocol", "handle", "metrics"]
+forbidden   = ["io", "editor"]
+file_types  = [".cpp", ".h", ".md"]
+max_files   = 20
+status      = "active"
+
+[[dir]]
+path        = "engine/modules/agenthost/handle"
+purpose     = "ObjectID ↔ 整数句柄、租约表、失效检测（不新建代际表）"
+owner       = "engine"
+layer       = 2
+depends     = ["metrics"]
+forbidden   = ["io", "tools", "editor"]
+file_types  = [".cpp", ".h", ".md"]
+max_files   = 10
+status      = "active"
+
+[[dir]]
+path        = "engine/modules/agenthost/undo"
+purpose     = "UndoTransaction：包装 EditorUndoRedoManager，实现逆操作表"
+owner       = "engine"
+layer       = 2
+depends     = ["handle", "metrics"]
+forbidden   = ["io", "protocol"]
+file_types  = [".cpp", ".h", ".md"]
+max_files   = 15
+status      = "active"
+
+[[dir]]
+path        = "engine/modules/agenthost/event"
+purpose     = "事件流：场景变更/选择变更/帧事件的采集与推送"
+owner       = "engine"
+layer       = 2
+depends     = ["protocol", "metrics"]
+forbidden   = ["tools"]
+file_types  = [".cpp", ".h", ".md"]
+max_files   = 10
+status      = "planned"
+
+# ===========================================================================
+# layer 3 — 工具实现
+# ===========================================================================
+
+[[dir]]
+path        = "engine/modules/agenthost/tools"
+purpose     = "工具层根：参数校验、能力位三次校验中的第三层"
+owner       = "engine"
+layer       = 3
+depends     = ["protocol", "handle", "undo", "metrics"]
+forbidden   = ["io"]
+file_types  = [".cpp", ".h", ".md"]
+max_files   = 10
+status      = "active"
+
+[[dir]]
+path        = "engine/modules/agenthost/tools/builtin"
+purpose     = "T1 工具实现，一个命名空间一个文件（scene_node/resource/fs/…）"
+owner       = "engine"
+layer       = 3
+# dispatch：include 了 dispatch/tool_registry.h（ToolDef/ParamSpec 与
+# coerce_int 都在那里），所以工具实现依赖注册表的**数据结构**，
+# 但反向不成立：dispatch 不 include tools/（方向见规则 4）。
+depends     = ["protocol", "handle", "undo", "event", "metrics", "dispatch"]
+forbidden   = ["io", "editor"]
+file_types  = [".cpp", ".h", ".md"]
+max_files   = 25
+status      = "active"
+
+# ===========================================================================
+# layer 4 — 引擎集成与入口
+# ===========================================================================
+
+[[dir]]
+path        = "engine/modules/agenthost/runtime"
+purpose     = "生命周期挂载：Engine 单例、每帧钩子、编辑器初始化回调、线程启动"
+owner       = "engine"
+layer       = 4
+depends     = ["io", "dispatch", "undo", "event", "protocol", "metrics"]
+forbidden   = []
+file_types  = [".cpp", ".h", ".md"]
+max_files   = 15
+status      = "active"
+
+# ===========================================================================
+# 引擎侧非代码
+# ===========================================================================
+
+[[dir]]
+path        = "engine"
+purpose     = "引擎侧：我们写的模块 + 对上游的最小补丁 + 上游源码的挂载点"
+owner       = "engine"
+layer       = 4
+depends     = ["specs"]
+forbidden   = ["control-plane"]
+file_types  = [".md", ".py", ".patch", ".ps1", ".toml"]
+max_files   = 15
+status      = "active"
+
+[[dir]]
+path        = "engine/patches"
+purpose     = "对上游 Godot 的最小补丁，一文件一 patch，附打/退/重做流程"
+owner       = "engine"
+layer       = 4
+depends     = []
+forbidden   = []
+file_types  = [".patch", ".md", ".ps1"]
+max_files   = 40
+status      = "active"
+
+[[dir]]
+path        = "engine/modules"
+purpose     = "Godot 模块目录（上游约定）：每个子目录一个可独立开关的模块"
+owner       = "engine"
+layer       = 4
+depends     = []
+forbidden   = []
+file_types  = [".md"]
+max_files   = 15
+status      = "active"
+
+# ===========================================================================
+# 控制面（Rust）— 与引擎侧只通过协议耦合
+# ===========================================================================
+
+[[dir]]
+path        = "control-plane"
+purpose     = "Rust 控制面：协议客户端、MCP 适配、schema 生成、agentctl CLI"
+owner       = "control-plane"
+layer       = 4
+depends     = ["specs"]
+forbidden   = ["engine", "docs"]
+file_types  = [".toml", ".md", ".rs", ".lock"]
+max_files   = 15
+status      = "active"
+
+[[dir]]
+path        = "control-plane/crates"
+purpose     = "workspace 成员：一个 crate 一个关注点"
+owner       = "control-plane"
+layer       = 4
+depends     = []
+forbidden   = []
+file_types  = [".toml", ".rs", ".md"]
+max_files   = 15
+status      = "active"
+
+[[dir]]
+path        = "control-plane/crates/protocol"
+purpose     = "协议镜像：生成物 + 最小 JSON 错误响应（无业务逻辑）"
+owner       = "control-plane"
+layer       = 1
+depends     = []
+forbidden   = ["client", "mcp", "schema", "agentctl"]
+file_types  = [".rs", ".toml", ".md"]
+max_files   = 10
+status      = "active"
+
+# 生成物不能住手上写的目录，所以 Rust 侧比 C++ 侧多一层 src/：
+# C++ 那边 errors.gen.h 和手写 errors.h 平铺在 protocol/，Rust 这边由 cargo 强制 src/。
+[[dir]]
+path        = "control-plane/crates/protocol/src"
+purpose     = "crate 源码：生成物与手写实现"
+owner       = "control-plane"
+layer       = 2
+depends     = []
+forbidden   = ["tools", "editor", "undo"]
+file_types  = [".rs", ".md"]
+max_files   = 15
+status      = "active"
+
+[[dir]]
+path        = "control-plane/crates/client"
+purpose     = "WS 客户端：连接、重连、批量、取消、结果聚合"
+owner       = "control-plane"
+layer       = 2
+depends     = ["protocol"]
+forbidden   = ["mcp", "agentctl"]
+file_types  = [".rs", ".toml", ".md"]
+max_files   = 20
+status      = "active"
+
+[[dir]]
+path        = "control-plane/crates/client/src"
+purpose     = "crate 源码：JSON、帧、握手、RPC、Client 门面与假服务端"
+owner       = "control-plane"
+layer       = 3
+depends     = []
+forbidden   = ["mcp", "agentctl", "editor", "undo"]
+file_types  = [".rs", ".md"]
+max_files   = 20
+status      = "active"
+
+[[dir]]
+path        = "control-plane/crates/client/tests"
+purpose     = "端到端用例：跑在假服务端上的协议行为"
+owner       = "control-plane"
+layer       = 3
+depends     = []
+forbidden   = ["mcp", "agentctl"]
+file_types  = [".rs", ".md"]
+max_files   = 10
+status      = "active"
+
+[[dir]]
+path        = "control-plane/crates/schema"
+purpose     = "工具定义 → LLM function-calling JSON Schema；命名规范化"
+owner       = "control-plane"
+layer       = 3
+depends     = ["protocol"]
+forbidden   = ["mcp"]
+file_types  = [".rs", ".toml", ".md"]
+max_files   = 15
+status      = "active"
+
+# schema 与 protocol 同理（cargo 强制 src/），生成物是 src/tools.gen.rs。
+[[dir]]
+path        = "control-plane/crates/schema/src"
+purpose     = "crate 源码：工具定义解析、命名规范化与 tools.gen.rs 生成物"
+owner       = "control-plane"
+layer       = 4
+depends     = ["protocol"]
+forbidden   = ["mcp", "editor", "undo"]
+file_types  = [".rs", ".md"]
+max_files   = 15
+status      = "active"
+
+[[dir]]
+path        = "control-plane/crates/mcp"
+purpose     = "MCP 适配层：tools/list、tools/call；stdio 已实现，SSE 未实现"
+owner       = "control-plane"
+layer       = 4
+depends     = ["protocol", "client", "schema"]
+forbidden   = []
+file_types  = [".rs", ".toml", ".md"]
+max_files   = 20
+status      = "active"
+
+# src 单列一条：crates/mcp 自己是个"包"，实现全在 src/ 下，两者目的不同
+# （一个是"这个包负责什么"，一个是"代码怎么切"），混成一条会让 README
+# 头部块没法同时说清两件事。
+[[dir]]
+path        = "control-plane/crates/mcp/src"
+purpose     = "MCP 服务端实现：stdio 传输、工具名映射、JSON Schema 生成"
+owner       = "control-plane"
+layer       = 4
+depends     = ["protocol", "client", "schema"]
+forbidden   = ["engine", "tools", "specs", "docs"]
+file_types  = [".rs", ".md"]
+max_files   = 20
+status      = "active"
+
+[[dir]]
+path        = "control-plane/crates/agentctl"
+purpose     = "命令行调试工具：ping/list/call/watch/batch"
+owner       = "control-plane"
+layer       = 4
+depends     = ["protocol", "client"]
+forbidden   = ["mcp"]
+file_types  = [".rs", ".toml", ".md"]
+max_files   = 15
+status      = "planned"
+
+# ===========================================================================
+# layer 5 — 测试、基准、仓库工具（可依赖任何层）
+# ===========================================================================
+
+[[dir]]
+path        = "tests"
+purpose     = "测试根：镜像上层结构，不放生产代码"
+owner       = "root"
+layer       = 5
+depends     = ["engine", "control-plane"]
+forbidden   = []
+file_types  = [".cpp", ".h", ".rs", ".py", ".toml", ".md", ".gd"]
+max_files   = 10
+status      = "active"
+
+[[dir]]
+path        = "tests/unit"
+purpose     = "C++ 单测（doctest），路径镜像 engine/modules/agenthost/ 的结构"
+owner       = "root"
+layer       = 5
+depends     = ["engine"]
+forbidden   = []
+file_types  = [".cpp", ".h", ".md"]
+max_files   = 60
+status      = "planned"
+
+[[dir]]
+path        = "tests/integration"
+purpose     = "端到端：真起引擎、真说话、真改场景再撤销"
+owner       = "root"
+layer       = 5
+depends     = ["engine", "control-plane"]
+forbidden   = []
+file_types  = [".rs", ".py", ".md", ".gd", ".tscn"]
+max_files   = 40
+status      = "planned"
+
+[[dir]]
+path        = "tests/llm"
+purpose     = "真实大模型驱动的端到端验收：让模型自己选工具，验证 agent 可用"
+owner       = "root"
+layer       = 5
+depends     = ["engine", "control-plane"]
+forbidden   = []
+file_types  = [".py", ".md"]
+max_files   = 10
+status      = "active"
+
+[[dir]]
+path        = "tests/fixtures"
+purpose     = "最小测试用 Godot 项目与场景文件"
+owner       = "root"
+layer       = 5
+depends     = []
+forbidden   = []
+file_types  = [".gd", ".tscn", ".tres", ".godot", ".cfg", ".md", ".import"]
+max_files   = 60
+status      = "planned"
+
+[[dir]]
+path        = "benchmarks"
+purpose     = "性能基准与回归门槛（docs/08 的预算表在这里被验证）"
+owner       = "root"
+layer       = 5
+depends     = ["engine", "control-plane"]
+forbidden   = []
+file_types  = [".cpp", ".h", ".rs", ".py", ".ps1", ".md", ".json"]
+max_files   = 30
+status      = "active"
+
+[[dir]]
+path        = "tools"
+purpose     = "仓库自身的工具（校验/生成/挂载）；不进产物、不被引擎加载"
+owner       = "root"
+layer       = 5
+depends     = ["specs"]
+forbidden   = []
+file_types  = [".py", ".ps1", ".md"]
+max_files   = 20
+status      = "active"

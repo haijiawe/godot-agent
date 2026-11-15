@@ -1,0 +1,25 @@
+[gd_scene format=3]
+
+; 场景树结构（测试断言依赖它，改这里必须同步改 test_m1.py 的期望值）：
+;
+;   Main (Node3D)                     depth 0
+;   ├── Box (MeshInstance3D)          depth 1
+;   ├── Cam (Camera3D)                depth 1
+;   └── Group (Node3D)                depth 1
+;       ├── ChildA (Node3D)           depth 2
+;       │   └── Deep (Node3D)         depth 3  ← depth=2 时必须被截断
+;       └── ChildB (Node3D)           depth 2
+
+[node name="Main" type="Node3D"]
+
+[node name="Box" type="MeshInstance3D" parent="."]
+
+[node name="Cam" type="Camera3D" parent="."]
+
+[node name="Group" type="Node3D" parent="."]
+
+[node name="ChildA" type="Node3D" parent="Group"]
+
+[node name="ChildB" type="Node3D" parent="Group"]
+
+[node name="Deep" type="Node3D" parent="Group/ChildA"]
