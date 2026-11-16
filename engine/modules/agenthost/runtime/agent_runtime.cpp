@@ -54,6 +54,17 @@ AgentHost::AgentHost() {
 	event_hub = memnew(agenthost::EventHub);
 	dispatcher->set_event_hub(event_hub);
 
+	// 引擎日志旁听（M4 补齐）：AgentLogger 把自己挂进 OS 的 logger 多播，
+	// 于是 print_line / ERR_PRINT / WARN_PRINT 的输出我们能原样收到，
+	// 不用改上游任何一个调用点。
+	//
+	// 放在 event_hub 之后：sink 要读 this->event_hub。放在构造函数末尾的代价
+	// 是**构造期间**的引擎日志收不到——那时还没有连接可接，收不到不丢信息。
+	agenthost::AgentLogger::create();
+	if (agenthost::AgentLogger::get_singleton() != nullptr) {
+		agenthost::AgentLogger::get_singleton()->set_sink(&AgentHost::_log_sink_thunk, this);
+	}
+
 	// 撤销服务是**进程级单例**：同一个编辑器只有一个撤销栈，所有写工具共用它。
 	// 放在 AgentHost 里持有而不是让每个工具 create_undo_service()，否则 agent 建的
 	// 节点会落在一个栈上、它撤的动作会落在另一个栈上，用户按 Ctrl+Z 撤不动。
@@ -63,11 +74,24 @@ AgentHost::AgentHost() {
 	// （构造发生在 SCENE 级初始化，此刻编辑器单例还不存在）。
 	dispatcher->set_undo_service(undo_service, &AgentHost::_undo_available_thunk, this);
 
-	// M1 的启动档默认只读：即使控制面在 agent.hello 里申请更多能力位，
-	// 也超不过启动档。写入能力要显式给 --agent-write 才授予，且还要
-	// 撤销服务真的可用（见 Dispatcher::_is_visible 的第二道门槛）。
+	// 启动档默认只读：即使控制面在 agent.hello 里申请更多能力位，
+	// 也超不过启动档。写入能力要显式给 --agent-write，危险能力要显式给
+	// --agent-allow-danger；写工具还额外要求撤销服务真的可用
+	// （见 Dispatcher::_is_visible 的第二道门槛）。
 	// 开关已在上面 _read_cmdline() 里读好，这里只按它选档。
-	if (write_requested) {
+	// 启动档的四级台阶：全通 > 危险 > 写入 > 只读。每级都是**超集**关系
+	// （危险档的实现是"只读 + 写入 + 危险"三段叠加，不是另抄一份清单），
+	// 所以这里只需要判断最高那一级，不用逐级叠加。
+	//
+	// 为什么不用"读到哪个 flag 就 set 哪一级"的写法：那样两个 flag 同时出现时
+	// 结果取决于判断顺序，而顺序是没人维护的隐式知识。按优先级挑一级，
+	// 行为只由"最高的那个 flag"决定。
+	// 开关已在上面 _read_cmdline() 里读好，这里只按它选档。
+	if (all_requested) {
+		dispatcher->set_full_launch();
+	} else if (danger_requested) {
+		dispatcher->set_danger_launch();
+	} else if (write_requested) {
 		dispatcher->set_editor_launch();
 	} else {
 		dispatcher->set_read_only_launch();
@@ -95,14 +119,32 @@ AgentHost::~AgentHost() {
 		frame_hooked = false;
 	}
 
+	if (event_hub) {
+		// 退出通知必须**在 ws->stop() 之前**：stop() 之后没有出站口，这条就发不出去。
+		// notify_shutting_down 内部会同步把队列刷完（tick 不会再来）。
+		event_hub->notify_shutting_down();
+	}
+
+	// 日志旁听先断流。它与 event_hub 的 sink 是**两个独立指针**：上面那行
+	// event_hub->set_sink(nullptr) 挡不住 AgentLogger 继续往 hub 里投递。
+	//
+	// 注意这里只断流、不 memdelete：OS 没有 remove_logger（只有 add_logger，
+	// core/os/os.h:395），所有权在 core/io/logger.cpp 的 CompositeLogger 手里，
+	// 它析构时会统一 memdelete。AgentLogger 的生命周期因此比 AgentHost 长，
+	// 所以 destroy() 必须让 sink 失效，否则关窗后会往已释放的 hub 投递。
+	if (agenthost::AgentLogger::is_active()) {
+		agenthost::AgentLogger::get_singleton()->set_sink(nullptr);
+		agenthost::AgentLogger::destroy();
+	}
+
 	if (ws) {
 		// 事件中枢必须**先**与 ws 解耦、并从 dispatcher 摘掉：ws->stop() 会为每个连接
 		// 回调 dispatcher->on_peer_gone() → hub->peer_gone()；此时若 hub 已删或
 		// dispatcher 还拿着旧指针，就是关窗时的一次 use-after-free。
-	if (event_hub) {
+		if (event_hub) {
 			event_hub->set_sink(nullptr);
 		}
-	if (dispatcher) {
+		if (dispatcher) {
 			dispatcher->set_event_hub(nullptr);
 		}
 
@@ -174,6 +216,19 @@ void AgentHost::_read_cmdline() {
 			token = String();
 			continue;
 		}
+		if (arg == "--agent-allow-danger") {
+			// 危险档：能碰不可撤销的东西（删项目、改工程设置、注入输入、点对话框的"确定"）。
+			// 它隐含写入档——给了它就有 22 个能力位，不必再写 --agent-write。
+			danger_requested = true;
+			token = String();
+			continue;
+		}
+		if (arg == "--agent-allow-all") {
+			// 全通档，只给测试/CI 用：让"通路能不能跑"不被策略层拼写挡住。
+			all_requested = true;
+			token = String();
+			continue;
+		}
 		if (arg == "--agent-io-thread") {
 			// 兼容开关：本来这是"打开 IO 线程"的唯一办法，现在默认就开，
 			// 保留它只为不打断已经写进脚本/文档的命令行。
@@ -197,7 +252,10 @@ void AgentHost::_read_cmdline() {
 		}
 
 		if (token == "port") {
-			const int port = arg.to_int();
+			// 显式收窄：to_int() 给的是 int64_t，而端口合法范围上面就检查了，
+			// 不收窄会让这一行常年挂两条 C4244（本模块要求自己文件零 warning，
+			// 一有 warning 就没人再看 warning 了）。
+			const int port = int(arg.to_int());
 			if (port >= 0 && port <= 65535) {
 				listen_port = port;
 				// 显式给了端口就等于"我要开"，不再要求额外写 --agent-enable。
@@ -247,6 +305,20 @@ void AgentHost::_on_process_frame() {
 	// 没人连着的时候订阅表本来就是空的，tick 只花几次枚举比较；而一旦放进去，
 	// 第一个连上来的人订阅时就能立刻收到合并态，不用等下一帧重建。
 	if (event_hub) {
+		// engine.ready 在 tick() 之前发：同帧就能被刷出去（tick 只做采集与合并，
+		// 真正出站在 tick 里，见 EventHub::tick）。
+		//
+		// 为什么每帧都调而不是"启动时调一次"：事件通道是"先连后订阅"的，
+		// AgentHost 在 SCENE 级就构造好了，第一条 WebSocket 连接通常晚几百毫秒。
+		// notify_engine_ready 在无订阅者时是 O(1) 早退且**不置位**（不消耗掉
+		// "只发一次"的机会），所以这里不需要自己判断就绪条件——判断写了反而会错。
+		Dictionary ready_info;
+		const Dictionary version = Engine::get_singleton()->get_version_info();
+		ready_info["version"] = version.get("string", String());
+		ready_info["mode"] = Engine::get_singleton()->is_editor_hint() ? String("editor") : String("game");
+		ready_info["port"] = listen_port;
+		event_hub->notify_engine_ready(ready_info);
+
 		event_hub->tick();
 	}
 
@@ -286,6 +358,16 @@ Dictionary AgentHost::_transport_stats_thunk(void *p_ctx) {
 	}
 	// 每次现取：帧数、队列深度、IO 线程状态都在变，缓存一份就等于报假账。
 	return self->ws->get_stats();
+}
+
+void AgentHost::_log_sink_thunk(void *p_ctx, const String &p_level, const String &p_text, bool p_truncated) {
+	AgentHost *self = static_cast<AgentHost *>(p_ctx);
+	// 三条早退，都是真实会走的路径：AgentLogger 比 AgentHost 活得久（所有权在
+	// CompositeLogger），所以关窗之后它仍可能被引擎自己打的日志触发。
+	if (self == nullptr || self->event_hub == nullptr) {
+		return;
+	}
+	self->event_hub->emit_log(p_level, p_text, p_truncated);
 }
 
 void AgentHost::set_enabled(bool p_enabled) {

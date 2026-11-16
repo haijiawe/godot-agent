@@ -26,7 +26,7 @@ namespace {
 // （见 docs/07 §1 的强制点），而不是让 agent 反复重试。
 UndoOutcome _no_undo_stack(const char *p_what) {
 	return UndoOutcome::failure(ERR_UNAVAILABLE,
-			vformat("当前构建没有撤销能力（%s 不可用）：非编辑器构建不带 EditorUndoRedoManager。", String::utf8(p_what)));
+			vformat(String::utf8("当前构建没有撤销能力（%s 不可用）：非编辑器构建不带 EditorUndoRedoManager。"), String::utf8(p_what)));
 }
 
 } // namespace
@@ -107,7 +107,7 @@ EditorUndoService::~EditorUndoService() = default;
 UndoOutcome EditorUndoService::_guard_main_thread(const char *p_what) const {
 	if (!Thread::is_main_thread()) {
 		return UndoOutcome::failure(ERR_UNCONFIGURED,
-				vformat("%s 只能在主线程调用（引擎对象不是线程安全的）。", String::utf8(p_what)));
+				vformat(String::utf8("%s 只能在主线程调用（引擎对象不是线程安全的）。"), String::utf8(p_what)));
 	}
 	return UndoOutcome::success();
 }

@@ -397,7 +397,7 @@ summary    = "在视口指定屏幕坐标点一下（可选双击、右键、带
 capability = "editor.ui.input"
 tier       = "T3"
 undo       = false
-dry_run    = false
+dry_run    = true
 async      = true
 errors     = ["invalid_params", "precondition_failed", "busy", "timeout", "unsupported"]
 
@@ -447,19 +447,6 @@ min         = 100
 max         = 30000
 description = "整段拖拽 + 等待编辑器稳定下来的上限"
 
-[[tool.params]]
-name        = "dry_run"
-type        = "bool"
-required    = false
-default     = false
-description = "true = 只回显将要注入的事件序列，不真的注入"
-
-[[tool.params]]
-name        = "confirm"
-type        = "string"
-required    = false
-description = "拖拽可能命中会改场景的 gizmo 时，用上次返回的 confirm_token 填这里"
-
 [[tool.returns]]
 fields = ["events_injected", "changed_nodes", "undo_seq", "snapshot_after"]
 notes  = "若拖拽实际改动了场景节点，必须落成一个 UndoRedo action 并返回 undo_seq；只移动相机则 undo_seq=null（docs/14 §5）。changed_nodes 为空但画面明显变了 = 实现有问题，要报警"
@@ -489,13 +476,6 @@ required    = true
 description = "{mode: \"move\"|\"rotate\"|\"scale\", axis: \"x\"|\"y\"|\"z\"|\"xz\"|\"xy\"|\"yz\"|\"view\", amount: float（米/度/倍数）, snap: bool（是否吃当前吸附步长）, viewport_index: int}"
 
 [[tool.params]]
-name        = "dry_run"
-type        = "bool"
-required    = false
-default     = false
-description = "true = 返回“节点会从哪个变换变成哪个变换”，不改场景"
-
-[[tool.params]]
 name        = "timeout_ms"
 type        = "int"
 required    = false
@@ -503,12 +483,6 @@ default     = 3000
 min         = 100
 max         = 30000
 description = "拖拽注入 + 等待编辑器稳定下来的上限。超时后不要重试，先看 snapshot_after 判断是否已生效"
-
-[[tool.params]]
-name        = "confirm"
-type        = "string"
-required    = false
-description = "一次位移涉及 >10 个节点（含子节点联动）时需要确认"
 
 [[tool.returns]]
 fields = ["before", "after", "changed_nodes", "undo_seq", "snapped_by", "snapshot_after"]
@@ -522,7 +496,7 @@ summary    = "在视口里拉一个矩形框选。等价于按住左键从一角
 capability = "editor.ui.input"
 tier       = "T3"
 undo       = false
-dry_run    = false
+dry_run    = true
 async      = true
 errors     = ["invalid_params", "precondition_failed", "timeout", "unsupported"]
 
@@ -718,8 +692,8 @@ summary    = "执行一条编辑器命令（按命令键）。等价于在命令
 capability = "editor.ui.write"
 tier       = "T2"
 undo       = false
-dry_run    = false
-async       = true
+dry_run    = true
+async      = true
 errors     = ["not_found", "precondition_failed", "busy", "confirmation_required", "unsupported", "timeout"]
 
 [[tool.params]]
@@ -744,10 +718,11 @@ max         = 30000
 description = "命令执行 + 界面稳定下来的上限。命令内部可能弹对话框，超时后要用 dialog.list 看是不是被对话框挡住了"
 
 [[tool.params]]
-name        = "confirm"
-type        = "string"
+name        = "allow_risk"
+type        = "bool"
 required    = false
-description = "命令属于“会改项目/文件”的类别（保存、导出、覆盖）时必须带 confirm_token"
+default     = false
+description = "命令的 risk 是 opens_dialog 时，必须显式 true 才执行（否则回 confirmation_required 并告知 risk）。risk 是 destructive 时，这个参数不够，必须用 tools.call 层的 confirm_token"
 
 [[tool.returns]]
 fields = ["command", "executed", "snapshot_after", "dialog_opened", "warnings"]
@@ -764,7 +739,7 @@ capability = "editor.ui.read"
 tier       = "T1"
 undo       = false
 dry_run    = false
-async       = false
+async      = false
 errors     = ["precondition_failed"]
 
 [[tool.params]]
@@ -794,8 +769,8 @@ summary    = "点对话框的确定/是/OK。**危险**：可能触发覆盖文�
 capability = "editor.ui.dialog"
 tier       = "T3"
 undo       = false
-dry_run    = false
-async       = true
+dry_run    = true
+async      = true
 errors     = ["not_found", "confirmation_required", "precondition_failed", "busy", "timeout", "invalid_params"]
 
 [[tool.params]]
@@ -809,12 +784,6 @@ name        = "properties"
 type        = "object"
 required    = false
 description = "{button: \"ok\"|\"yes\"|\"custom\"（默认 ok）, button_text: \"...\"（custom 时按文字找按钮）, fill: {...}（对话框内的输入框填值，如 {\"line_edit_0\": \"res://main.tscn\"}）}"
-
-[[tool.params]]
-name        = "confirm"
-type        = "string"
-required    = false
-description = "对话框被判定为破坏性（覆盖/丢弃/删除）时**必填**，否则返回 confirmation_required"
 
 [[tool.params]]
 name        = "timeout_ms"
@@ -843,7 +812,7 @@ capability = "editor.ui.write"
 tier       = "T2"
 undo       = false
 dry_run    = false
-async       = true
+async      = true
 errors     = ["not_found", "precondition_failed", "busy", "timeout"]
 
 [[tool.params]]

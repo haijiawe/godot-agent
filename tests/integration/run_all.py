@@ -3,13 +3,15 @@
 顺序刻意是"先便宜的、后贵的"：
   1. 客户端自测 M1（不需要引擎，秒级）—— 它失败就没必要起引擎了。
   2. 客户端自测 M3（假服务端跑写工具 + 撤销的全部断言，秒级）。
-  3. 真引擎 M1（只读档：握手 / tools.list / scene.tree.get）。
-  4. 真引擎 M3（写档：必须 --agent-write）。
+  3. 客户端自测 UI（假服务端跑 editor_ui 的 110 条断言 + 12 条负向对照，秒级）。
+  4. 真引擎 M1（只读档：握手 / tools.list / scene.tree.get）。
+  5. 真引擎 M3（写档：必须 --agent-write）。
+  6. 真引擎 UI（写档：必须 --agent-write，否则 editor_ui 的写工具不可见）。
 
-为什么 1、2 都在起引擎之前：引擎一次启动 ~5s 且要收尸，断言本身却只要 1s。
+为什么 1–3 都在起引擎之前：引擎一次启动 ~5s 且要收尸，断言本身却只要 1s。
 改断言时只跑自测就够了，真机只在"准备交付"时跑一次。
 
-注意：**构建期间不要跑第 3、4 步**。引擎进程活着会锁住 bin\\*.exe，scons 链接会
+注意：**构建期间不要跑第 4–6 步**。引擎进程活着会锁住 bin\\*.exe，scons 链接会
 `拒绝访问`，并被 SCons 掩盖成 AttributeError。构建前先跑：
     python run_engine.py --cleanup
 
@@ -75,6 +77,13 @@ def main() -> int:
         print("M3 客户端自测失败——先修断言/假服务端，不要去怪引擎。")
         return 1
 
+    rc = run_step("UI 客户端自测（假服务端：editor_ui + 负向对照）",
+                  [sys.executable, str(HERE / "test_ui.py"), "--self-test"])
+    results.append(("UI self-test", rc))
+    if rc != 0:
+        print("UI 客户端自测失败——先修断言/假服务端，不要去怪引擎。")
+        return 1
+
     if args.self_test_only:
         return _summary(results, args.strict)
 
@@ -92,6 +101,15 @@ def main() -> int:
             engine_cmd += ["--exe", args.exe]
         rc = run_step("真引擎 M3（写档：create/set/reparent/delete/signal/undo）", engine_cmd)
         results.append(("engine M3", rc))
+
+        # UI 也吃写档：editor_ui 的写工具（snap.set / tool_mode.set / ...）在只读档不可见，
+        # 不带 --agent-write 会让 A 组直接红在"19 个工具全可见"上。
+        engine_cmd = [sys.executable, str(HERE / "run_engine.py"),
+                      "--port", str(args.port), "--tests", "ui", "--agent-write"]
+        if args.exe:
+            engine_cmd += ["--exe", args.exe]
+        rc = run_step("真引擎 UI（写档：19 个工具 + dry_run/applied/相机/选中/主屏幕）", engine_cmd)
+        results.append(("engine UI", rc))
 
     return _summary(results, args.strict)
 
@@ -116,9 +134,10 @@ def _summary(results: list[tuple[str, int | None]], strict: bool) -> int:
         return 1
 
     print(f"\n{len(results)} 步里有 {failed} 步失败。")
-    print("提示：两条自测是 PASS 而引擎步失败时，先分三种情况：")
+    print("提示：三条自测是 PASS 而引擎步失败时，先分三种情况：")
     print("  1. 缺引擎/端口占用  → run_engine.py --cleanup 后重跑；")
-    print("  2. engine M3 报 -32003 → bin 里的 exe 比源码旧（--agent-write 未生效），需重编；")
+    print("  2. engine M3/UI 报 -32003（或 UI 报只有 15 个工具可见）→ bin 里的 exe 比源码旧"
+          "（--agent-write 未生效），需重编；")
     print("  3. engine M1 也红     → 模块没编进二进制（modules_enabled.gen.h 没有 MODULE_AGENTHOST_ENABLED）。")
     return 1
 

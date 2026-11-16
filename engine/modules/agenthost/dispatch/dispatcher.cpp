@@ -2,8 +2,11 @@
 
 #include "core/config/engine.h"
 #include "core/io/json.h"
+#include "core/math/random_pcg.h"
 #include "core/os/os.h"
 #include "core/variant/array.h"
+
+#include "dispatch/dispatcher_internal.h"
 
 #include "event/event_hub.h"
 
@@ -62,19 +65,34 @@ const char *const kEditorWriteCapabilities[] = {
 
 constexpr int kEditorWriteCapabilityCount = int(sizeof(kEditorWriteCapabilities) / sizeof(kEditorWriteCapabilities[0]));
 
-// FNV-1a，32 位。etag 只需"内容变了就变"，不需要抗碰撞强度。
-uint32_t _fnv1a(uint32_t p_hash, const String &p_text) {
-	uint32_t h = p_hash;
-	for (int i = 0; i < p_text.length(); i++) {
-		h ^= uint32_t(p_text[i]);
-		h *= 16777619u;
-	}
-	return h;
-}
+// 危险启动档**额外**授予的 8 个能力位。与 specs/capabilities.toml 的 [group.danger]
+// 逐字对应（顺序也相同，便于人眼对照）。
+//
+// 为什么单独一份而不是并进上面那张表：这两张表的语义完全不同。写入档的 8 个里
+// 有 6 个是"改动必然进撤销栈"的，最坏情况用户按一次 Ctrl+Z；而这里每一个都
+// **绕过撤销保证**——engine.script 是"放弃全部保证"，fs.write 是"改工程文件"，
+// input 是"驱动真实游戏逻辑"，engine.control 是"直接把编辑器关了"。
+// 把它们混进同一张清单，等于让"我加一个写工具"顺手把危险能力也授予出去。
+const char *const kDangerCapabilities[] = {
+	"engine.script", // 执行任意 GDScript —— 不可撤销，等于放弃全部保证
+	"fs.write", // 写/删项目目录内文件 —— 已在写入组里，这里出现是为了让本表与
+				// [group.danger] 逐字一致（去重后总数 22，见 specs 的 description）
+	"engine.settings.write", // 改 ProjectSettings —— 影响整个项目
+	"input", // 注入输入事件 —— 驱动真实游戏逻辑
+	"engine.control", // 退出引擎 / 切换主循环状态
+	"editor.run", // 启动/停止运行游戏
+	"editor.ui.input", // 注入鼠标键盘 —— 会污染用户正在进行的输入
+	"editor.ui.dialog", // 替用户点确认按钮 —— 可能一步丢掉未保存的工作
+};
 
-String _hex8(uint32_t p_value) {
-	return String::num_uint64(p_value, 16).pad_zeros(8);
-}
+constexpr int kDangerCapabilityCount = int(sizeof(kDangerCapabilities) / sizeof(kDangerCapabilities[0]));
+
+// 共享小工具（FNV-1a、hex8、确认门常量）在 dispatcher_internal.h 里：
+// 确认门与 etag 必须用同一个哈希，各写一份会漂移。
+using dispatcher_detail::hex8;
+using dispatcher_detail::kConfirmTtlMs;
+using dispatcher_detail::kMaxPendingConfirms;
+using dispatcher_detail::fnv1a;
 
 // 一个工具的 params 档条目。
 //
@@ -251,6 +269,39 @@ const char *const *Dispatcher::editor_write_capabilities(int &r_count) {
 	return kEditorWriteCapabilities;
 }
 
+void Dispatcher::set_danger_launch() {
+	// 只读 7 + 写入 8 + 危险 8，去重后 22 个（[profiles.danger]）。
+	// fs.write 在写入组与危险组里都出现，叠加时 HashSet 自然去重。
+	// 仍然用叠加而不是另抄一份 22 项的完整清单：两份清单一旦不同步，
+	// 症状是"某个工具在危险档下反而不见了"，比多给一个能力位更难查。
+	launch_capabilities_.clear();
+	for (int i = 0; i < kReadOnlyCapabilityCount; i++) {
+		launch_capabilities_.insert(String::utf8(kReadOnlyCapabilities[i]));
+	}
+	for (int i = 0; i < kEditorWriteCapabilityCount; i++) {
+		launch_capabilities_.insert(String::utf8(kEditorWriteCapabilities[i]));
+	}
+	for (int i = 0; i < kDangerCapabilityCount; i++) {
+		launch_capabilities_.insert(String::utf8(kDangerCapabilities[i]));
+	}
+}
+
+void Dispatcher::set_full_launch() {
+	// 只放一个 "*"：hello 里"启动档有 * 就放行"的分支（见 _method_hello）
+	// 会把它解释成任何能力位都通过。
+	//
+	// 为什么不在危险档之上再叠 22 个具体名字：通配档要回答的问题是
+	// "策略层完全不拦会不会出别的问题"，叠一堆具体名字会让"拼错的能力位"
+	// 继续被拒，那就测不到东西了。
+	launch_capabilities_.clear();
+	launch_capabilities_.insert(String("*"));
+}
+
+const char *const *Dispatcher::danger_capabilities(int &r_count) {
+	r_count = kDangerCapabilityCount;
+	return kDangerCapabilities;
+}
+
 // ---------------------------------------------------------------------------
 // 会话
 // ---------------------------------------------------------------------------
@@ -306,12 +357,12 @@ String Dispatcher::_visible_etag(const Session &p_session) const {
 		if (!_is_visible(p_session, *def)) {
 			continue;
 		}
-		h = _fnv1a(h, String::utf8(def->name));
-		h = _fnv1a(h, String::utf8(def->capability));
+		h = fnv1a(h, String::utf8(def->name));
+		h = fnv1a(h, String::utf8(def->capability));
 	}
 
 	// 协议版本进 etag：协议升级后即使工具集不变，控制面也该重新拉一次 schema。
-	return vformat("t%d-%s", rpc::kProtocolVersion, _hex8(h));
+	return vformat("t%d-%s", rpc::kProtocolVersion, hex8(h));
 }
 
 Dictionary Dispatcher::_limits_dict() const {
@@ -981,9 +1032,11 @@ Dispatcher::CallResult Dispatcher::_method_hello(Session &r_session, const Dicti
 	read_only_capabilities(launch_count);
 	int write_count = 0;
 	editor_write_capabilities(write_count);
+	int danger_count = 0;
+	danger_capabilities(danger_count);
 	cr.message = vformat(
-			String::utf8("申请的能力位超出启动层上限（当前启动档只读 %d 个、写 %d 个；写能力需启动时加 --agent-write）"),
-			launch_count, write_count);
+			String::utf8("申请的能力位超出启动层上限（当前启动档只读 %d 个、写 %d 个、危险 %d 个；写能力需 --agent-write，危险能力需 --agent-allow-danger）"),
+			launch_count, write_count, danger_count);
 		cr.data["missing"] = missing;
 		return cr;
 	}
@@ -997,8 +1050,8 @@ Dispatcher::CallResult Dispatcher::_method_hello(Session &r_session, const Dicti
 	const uint64_t salt = OS::get_singleton()->get_ticks_usec();
 	r_session.session_id = vformat(
 			"%s-%s",
-			_hex8(uint32_t(uint64_t(r_session.peer_id) * 2654435761u)),
-			_hex8(uint32_t(salt ^ (salt >> 32))));
+			hex8(uint32_t(uint64_t(r_session.peer_id) * 2654435761u)),
+			hex8(uint32_t(salt ^ (salt >> 32))));
 
 	Array caps_sorted;
 	{
@@ -1163,243 +1216,6 @@ Dispatcher::CallResult Dispatcher::_method_tools_schema(const Session &r_session
 	return cr;
 }
 
-// ---------------------------------------------------------------------------
-// tools.call
-// ---------------------------------------------------------------------------
-
-Dispatcher::CallResult Dispatcher::_method_tools_call(Session &r_session, const Dictionary &p_params,
-		const Variant &p_request_id, bool p_has_request_id) {
-	CallResult cr;
-
-	if (!p_params.has("name") || p_params["name"].get_type() != Variant::STRING) {
-		cr.ok = false;
-		cr.error = rpc::ErrorCode::InvalidParams;
-		cr.message = String::utf8("缺少 name");
-		cr.data["param"] = "name";
-		return cr;
-	}
-
-	const String name = p_params["name"];
-	const ToolDef *def = registry_.find(StringName(name));
-	if (def == nullptr || !_is_visible(r_session, *def)) {
-		cr.ok = false;
-		cr.error = rpc::ErrorCode::ToolNotVisible;
-		cr.data["tool"] = name;
-		return cr;
-	}
-
-	Dictionary args;
-	if (p_params.has("args")) {
-		const Variant &av = p_params["args"];
-		if (av.get_type() == Variant::DICTIONARY) {
-			args = av;
-		} else if (av.get_type() != Variant::NIL) {
-			cr.ok = false;
-			cr.error = rpc::ErrorCode::InvalidParams;
-			cr.message = String::utf8("args 必须是对象");
-			cr.data["param"] = "args";
-			cr.data["got"] = av;
-			return cr;
-		}
-	}
-
-	bool dry_run = false;
-	if (p_params.has("dry_run")) {
-		if (p_params["dry_run"].get_type() != Variant::BOOL) {
-			cr.ok = false;
-			cr.error = rpc::ErrorCode::InvalidParams;
-			cr.data["param"] = "dry_run";
-			return cr;
-		}
-		dry_run = p_params["dry_run"];
-	}
-
-	if (dry_run && !def->dry_run) {
-		cr.ok = false;
-		cr.error = rpc::ErrorCode::InvalidParams;
-		cr.message = vformat(String::utf8("%s 不支持 dry_run（该工具没有实现预演，只能直接执行）"), name);
-		cr.data["param"] = "dry_run";
-		cr.data["tool"] = name;
-		return cr;
-	}
-
-	// timeout_ms 的解析结果要留到执行之后用：它不再只是"范围校验"，
-	// 而是真的会变成一个中断信号（见下面 CancelCtx 的说明）。
-	// -1 = 客户端没给，用 --agent 层的默认值（当前不设超时，与 M1 一致）。
-	int64_t timeout_ms = -1;
-	if (p_params.has("timeout_ms")) {
-		const Variant &tv = p_params["timeout_ms"];
-		// 同样：线上整数一律是 FLOAT，必须归一化后再比范围。
-		int64_t parsed_ms = 0;
-		if (!coerce_int(tv, parsed_ms)) {
-			cr.ok = false;
-			cr.error = rpc::ErrorCode::InvalidParams;
-			cr.message = String::utf8("timeout_ms 必须是整数");
-			cr.data["param"] = "timeout_ms";
-			cr.data["got"] = tv;
-			return cr;
-		}
-		if (parsed_ms < 1 || parsed_ms > limits_.max_request_timeout_ms) {
-			cr.ok = false;
-			cr.error = rpc::ErrorCode::InvalidParams;
-			cr.message = vformat(String::utf8("timeout_ms 应在 [1, %d] 之间"), limits_.max_request_timeout_ms);
-			cr.data["param"] = "timeout_ms";
-			return cr;
-		}
-		timeout_ms = parsed_ms;
-	}
-
-	// 参数校验在这里做，工具实现里不再重复检查：一个决定只写一次。
-	Dictionary filled;
-	String bad_param;
-	String bad_reason;
-	bool args_clamped = false;
-	if (!registry_.validate_args(*def, args, filled, bad_param, bad_reason, args_clamped)) {
-		cr.ok = false;
-		cr.error = rpc::ErrorCode::InvalidParams;
-		cr.message = vformat(String::utf8("%s 的 %s %s"), name, bad_param, bad_reason);
-		cr.data["tool"] = name;
-		cr.data["param"] = bad_param;
-		if (args.has(bad_param)) {
-			cr.data["got"] = args[bad_param];
-		}
-		// hint 说 "data.schema 给出该参数的 JSON Schema"，那就真的给。
-		cr.data["schema"] = build_tool_schema(*def);
-		return cr;
-	}
-
-	ToolContext ctx;
-	ctx.peer_id = r_session.peer_id;
-	ctx.args = &filled;
-	ctx.handles = &handles_;
-	ctx.dry_run = dry_run;
-	// limit 被夹取过就要让工具知道，它会并进自己的 truncated 判断。
-	ctx.args_clamped = args_clamped;
-	// 撤销通道：可能为空（模板构建）或不可用（无编辑器）。写工具必须自己
-	// 区分这两种情况，因为"压根没有撤销能力"要在 tools.list 阶段就消失，
-	// 而"这次撤销失败"是一条错误响应。
-	ctx.undo = undo_;
-
-	// 进度通道：只有"带 id 的请求"才有地方挂进度——通知帧没有 id，客户端
-	// 无从归属，发了只是让对端困惑。route 放栈上而不是 Dispatcher 成员：
-	// 同一条连接上若将来出现重入（工具内部再走一次分发），栈上对象天然
-	// 按调用嵌套，成员会被覆盖。
-	ProgressRoute route;
-	if (p_has_request_id) {
-		route.dispatcher = this;
-		route.peer_id = r_session.peer_id;
-		route.request_id = p_request_id;
-		ctx.progress = &Dispatcher::_progress_trampoline;
-		ctx.progress_ctx = &route;
-	}
-
-	const uint64_t t0 = OS::get_singleton()->get_ticks_usec();
-
-	// 中断通道（M4）。两个信号合并成"该不该停"一个问题传给工具：
-	//   - 超时到点（timeout_ms 给了才有）；
-	//   - 对端发来 $/cancel 且目标就是这条请求。
-	//
-	// 为什么必须协作：主线程上跑的是引擎的 C++ 栈，没有任何办法安全地强行
-	// 终止它（TerminateThread 会留下半改的 Node 和半进撤销栈的 action）。
-	// 所以 dispatcher 能做两件事：(a) 给工具一个可靠的问询口；(b) 工具不配合时
-	// 在事后如实报"超时且工具未响应中断"——绝不假装成功，也不假装已被中止。
-	cancel_requested_.store(false, std::memory_order_relaxed);
-	CancelCtx cancel_ctx;
-	cancel_ctx.dispatcher = this;
-	cancel_ctx.deadline_us = (timeout_ms > 0) ? (t0 + uint64_t(timeout_ms) * 1000u) : 0;
-	ctx.cancelled_fn = &Dispatcher::_cancel_trampoline;
-	ctx.cancel_ctx = &cancel_ctx;
-
-	const ToolOutcome outcome = def->fn(ctx);
-	const uint64_t elapsed_us = OS::get_singleton()->get_ticks_usec() - t0;
-
-	// 只统计工具函数本身：解帧、参数校验、回包组装都不算，
-	// 否则"哪个工具慢"会被协议开销淹没。
-	tool_time_us_.observe(elapsed_us);
-
-	const bool deadline_passed = cancel_ctx.deadline_us != 0 && OS::get_singleton()->get_ticks_usec() >= cancel_ctx.deadline_us;
-	const bool was_cancelled = cancel_requested_.load(std::memory_order_relaxed);
-	// 标记是"本请求的"，必须清掉：否则下一个请求会立刻看到 true 自杀。
-	cancel_requested_.store(false, std::memory_order_relaxed);
-
-	if (!outcome.ok) {
-		cr.message = outcome.message;
-		cr.data = outcome.error_data;
-		cr.data["tool"] = name;
-
-		// 工具自己停下了（说明它查过 ctx.cancelled()）：按真实原因归类。
-		// 超时优先于显式取消 —— 两者同时成立时，超时是那个能解释"为什么慢"的。
-		if (outcome.error == rpc::ErrorCode::Cancelled) {
-			cr.ok = false;
-			cr.error = deadline_passed ? rpc::ErrorCode::Timeout : rpc::ErrorCode::Cancelled;
-			cr.data["elapsed_ms"] = int64_t(elapsed_us / 1000);
-			cr.data["interrupted"] = true;
-			cr.data["by"] = deadline_passed ? "timeout" : "cancel";
-			return cr;
-		}
-
-		cr.ok = false;
-		cr.error = outcome.error;
-		return cr;
-	}
-
-	// 工具跑完了，但已经超过 deadline：**不能报成功**。
-	//
-	// 报成功会让 agent 得到一个"超时了却成功了"的矛盾结论；而报 timeout 又可能
-	// 让它重试一次已经生效的写操作。折中是：如实报 timeout，并明确写出
-	// "工具没有响应中断，副作用可能已经发生"，同时把已经算出来的结果放进
-	// data 里（有的话），让 agent 有办法自己判断要不要重试。
-	if (deadline_passed) {
-		cr.ok = false;
-		cr.error = rpc::ErrorCode::Timeout;
-		cr.message = vformat(String::utf8("%s 超过 %d ms 仍未结束（已耗时 %d ms）；工具未响应中断信号，副作用可能已经发生"),
-				name, int(timeout_ms), int(elapsed_us / 1000));
-		cr.data["tool"] = name;
-		cr.data["elapsed_ms"] = int64_t(elapsed_us / 1000);
-		cr.data["timeout_ms"] = timeout_ms;
-		cr.data["interrupted"] = false;
-		cr.data["by"] = "timeout";
-		cr.data["completed"] = true;
-		// 结果仍然给出：它是真实发生的，藏起来只会让 agent 更想重试。
-		cr.data["result"] = outcome.value;
-		if (outcome.undo_seq > 0) {
-			cr.data["undo_seq"] = int64_t(outcome.undo_seq);
-		} else {
-			cr.data["undo_seq"] = Variant();
-		}
-		return cr;
-	}
-
-	// 工具查到了 $/cancel 并且干净地提前返回了（带部分结果）——这种情况按取消报，
-	// 但把部分结果一并给出去：agent 需要知道"已经做到哪了"。
-	if (was_cancelled) {
-		cr.ok = false;
-		cr.error = rpc::ErrorCode::Cancelled;
-		cr.message = vformat(String::utf8("%s 被 $/cancel 中止（已完成的部分在 data.result 里）"), name);
-		cr.data["tool"] = name;
-		cr.data["elapsed_ms"] = int64_t(elapsed_us / 1000);
-		cr.data["interrupted"] = true;
-		cr.data["by"] = "cancel";
-		cr.data["result"] = outcome.value;
-		return cr;
-	}
-
-	Dictionary r;
-	r["ok"] = true;
-	r["result"] = outcome.value;
-	// 有撤销步骤就给序号，没有就回 null——**不回 0**：0 会被误读成"第 0 步"。
-	// dry_run 与只读工具都不会产生序号，这里统一走 else 分支。
-	if (outcome.undo_seq > 0) {
-		r["undo_seq"] = outcome.undo_seq;
-	} else {
-		r["undo_seq"] = Variant();
-	}
-	r["ms"] = int64_t(elapsed_us / 1000);
-	r["dry_run"] = dry_run;
-
-	cr.value = r;
-	return cr;
-}
 
 // ---------------------------------------------------------------------------
 // agent.stats / engine.stats 的指标

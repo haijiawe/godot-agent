@@ -19,13 +19,20 @@ forbidden: []
 | `test_m1.py` | M1 契约断言（只读面）。一套断言**两种跑法**：真引擎 / `--self-test` 连假服务端。 |
 | `m3_helpers.py` | M3 的共享件：断言器 `Checker`、假服务端 `M3Handler`（按 specs 实现 20 个工具）、工具元数据表。**不含断言**。 |
 | `test_m3.py` | M3 契约断言（写操作 + 撤销 + dry_run + 路径 + undo_seq）。同样两种跑法。 |
+| `ui_helpers.py` | UI 的共享件：`UIHandler`（继承 `M3Handler`，补 19 个 `editor_ui.*` 工具与可变界面状态）+ 12 个可注入缺陷 + `UiSession` 读回助手。**不含断言**。 |
+| `test_ui.py` | UI 契约断言（可见性 / dry_run 语义 / applied / 相机缩放 / 选中 / 主屏幕 / 命令 / 错误自纠）。同样两种跑法。 |
 | `run_engine.py` | 预检（清残留 + 端口 + 文件锁）→ 起引擎 → 等端口 → 跑测试 → 收尸（杀整棵进程树并轮询确认）。 |
-| `run_all.py` | 总入口：先跑两条自测，再跑真引擎 M1 / M3。 |
+| `run_all.py` | 总入口：先跑三条自测，再跑真引擎 M1 / M3 / UI。 |
 | `README.md` | 本文件。 |
 
 拆 `m3_helpers.py` 的原因不是洁癖：`docs/10-directory-rules.md` 规定单文件 ≤1500 行，
 而"假服务端 + 20 个工具的契约元数据 + 断言器"本身就 1100 多行。断言留在 `test_m3.py`，
 这样"测试改了什么"和"模拟器改了什么"在 diff 里是两件事。
+
+`ui_helpers.py` 是同一条理由的延续，并且是**继承**而不是复制：`M3Handler` 已经实现了
+握手、`tools.list`、`tools.call` 分发、句柄解析、`scene.*` 全套假工具与 `_err` 形状，
+`UIHandler` 只覆盖三处（`_visible` / `_tool_entry` / `_tools_call` 换成"20 + 19 = 39"的合并表）
+再加 19 个 `_tool_editor_ui_*` 方法。`Checker` 直接 `from m3_helpers import`，全仓库只有一个。
 
 ## 怎么跑
 
@@ -33,6 +40,7 @@ forbidden: []
 # 1. 不需要引擎、不需要编译：同一套断言连假服务端 + 负向对照（唯一的无引擎证据）
 python tests\integration\test_m1.py --self-test
 python tests\integration\test_m3.py --self-test
+python tests\integration\test_ui.py --self-test
 
 # 2. 只做预检：清残留进程、查端口、查 exe 是否被锁（构建前跑这个最安全）
 python tests\integration\run_engine.py --check-only
@@ -41,10 +49,15 @@ python tests\integration\run_engine.py --check-only
 $env:GODOT_EXE = '<引擎目录>\bin\godot.windows.editor.x86_64.console.exe'
 python tests\integration\run_engine.py --port 4141                      # 只读档 M1
 python tests\integration\run_engine.py --port 4141 --agent-write --tests m3   # 写档 M3
+python tests\integration\run_engine.py --port 4141 --agent-write --tests ui   # 写档 UI
 
 # 4. 一步到底
 python tests\integration\run_all.py --strict
 ```
+
+UI 那套**必须**带 `--agent-write`：`editor_ui` 的写工具（`snap.set` / `tool_mode.set` /
+`main_screen.switch` / `viewport.*` / `command.run`）要 `editor.ui.write`，只读档里它们
+根本不出现，A 组会直接红在"19 个工具全可见"上。
 
 ## M3 断言什么（写操作 + 撤销）
 
@@ -79,6 +92,68 @@ python tests\integration\run_all.py --strict
 **构建期间不要跑真引擎测试。** 引擎进程活着就锁住 `bin\*.exe`，scons 链接会
 `拒绝访问`，而且 SCons 会把这个真因掩盖成 `AttributeError: 'list' object has no attribute 'path'`。
 构建前先 `run_engine.py --cleanup`。
+
+## UI 断言什么（editor_ui 界面工具族）
+
+断言依据是契约，不是实现：`specs/tools/editor_ui.toml`、`docs/06-tool-surface.md`、
+`AGENTS.md` §7.20（"动作要按控件，结果要读回来"）。
+
+| 组 | 条数 | 断言什么 | 契约出处 |
+|---|---|---|---|
+| A | 12 | 可见性：8 个能力位全授予 → 元数据 39 条里 `editor_ui` **恰好 19 个**可见；每个都有非空 `summary`/`capability`/`tier` 与非空 `params` 数组；`tool_mode.set`/`snap.set`/`viewport.camera.set`/`viewport.focus_selection`/`viewport.zoom` 五个 `dry_run==true`；19 个 `undo==false`；直接按点分名调 RPC 回 `-32601`（工具只在 `tools.call` 后面） | editor_ui.toml、capabilities.toml |
+| B | 12 | `dry_run` 语义：信封 `dry_run==true`、`result.applied==false`、`result.translate` 是**请求值**而不是当前值、`would_apply==true`，随后 `state.snapshot{filter:{sections:[snap]}}` 复查真实值**没变**；`tool_mode.set` 预演后真实模式未变；内层 `args.dry_run` 的两种冲突写法都不许落地 | editor_ui.toml snap.set/tool_mode.set、AGENTS §7.20 |
+| C | 9 | 真执行 + `applied` 语义：改 `translate` 后 `applied==true` 且独立读回等于请求值；幂等重设同值仍 `applied==true`；`grid` 取反 → 真实 `show_grid` 翻转且 `applied==true`（走菜单项激活，不是 `set_state`） | editor_ui.toml snap.set notes |
+| D | 21 | `tool_mode.set` 五档（transform→move→rotate→scale→select）每档 4 条：`applied==true`、`current` 等于请求档、`previous` 等于真实上一档、独立读到的真实模式等于请求档 | editor_ui.toml tool_mode.set |
+| E | 8 | 相机与缩放：`camera.get` 的 `viewports` 非空且 `distance` 是正数、`active_index` 在范围内；`zoom factor=2` 后 `distance` 约为原来一半；`camera.set distance=8` 后读回 8；`distance=0` → `-32602` | editor_ui.toml viewport.* |
+| F | 10 | 选中：从 `scene.tree.get` 拿根句柄 → `selection.set {handle:[h]}` 的 `changed==true` 且 `selected` 含 `/root/Main`、独立读回也含；空数组 `[]` 清空；无选中时 `focus_selection` 回 `-32011` 且 `data` 带 `fix`；`handle` 传整数（不是数组）→ `-32602` 且提示里写明要数组 | editor_ui.toml selection.* |
+| G | 6 | 主屏幕：`switch {name:'Script'}` 的 `changed==true`、`current=='Script'`、独立快照 `main_screen.title=='Script'`；非法名回 `-32007` 且 `data.available` 非空；再切回 `3D` | editor_ui.toml main_screen.switch |
+| H | 6 | 命令：`command.list` 至少 1 条且 `total==len`；每条都有 `key`/`name`/`has_shortcut`（bool）；`command.run` 用不存在的键 → `-32007` 且 `data.similar` 是数组；拿一条真实命令键**去掉前缀**再调（记错前缀是这个键最常见的误用）→ `similar` 指回原键 | editor_ui.toml command.*、editor_ui_internal.h `_similar_commands` |
+| I | 19 | 错误自纠质量：6 条错误路径（未知命令键 / 非法主屏幕名 / 未知 snap 属性 / `translate=0` / `handle` 非数组 / 未知工具模式）各 3 条断言——回对错误码、`data` 里带可照抄的东西（`available`/`fix`/`similar`/`allowed`/`supported`）、`message` 不是空泛的"参数非法" | docs/06 错误形状 |
+| J | 8 | 收尾与 headless 预期：切回 3D、清空选中、**场景节点数与开始时一致**（界面工具不该改场景）、`snap` 复原、`menu.list.items` 是数组（headless 下为空是预期）、`dialog.list.count==0`、`screenshot` 要么返回图要么 `-32011` 且带 `fix` | docs/06、headless 设计行为 |
+
+合计 **111 条断言**，加 13 条负向对照共 **124 条**，再加 1 条"假服务端线程无异常"共 **125 条**
+（`--self-test` 实测 通过 125 / 失败 0 / 警告 0，耗时 ~0.3s；真引擎实测 通过 111 / 失败 0）。
+
+13 条负向对照各开一个缺陷，要求**指定的那条断言确实变红**：
+
+| 缺陷 | 应红的断言 | 缺陷是什么 |
+|---|---|---|
+| `snap_applied_but_stale` | C2 | 回 `applied:true` 但状态没改（"代码执行过"≠"状态对"） |
+| `snap_dry_no_would_apply` | B6 | 预演回包少了 `would_apply`，agent 无法判断预演有没有意义 |
+| `snap_dry_echo_current` | B5 | 预演回的 `translate` 是当前值而不是请求值（预演等于没做） |
+| `tool_mode_bad_previous` | D[move] previous | `previous` 回成新值，撤销/回滚就没法做 |
+| `zoom_ignored` | E4 | `zoom` 回包好看了但相机没动 |
+| `selection_clear_ignored` | F6 | `handle:[]` 不清空且 `changed:false` |
+| `screen_switch_noop` | G3 | 回 `changed:true` 但主屏幕没切 |
+| `command_run_internal` | H4 | 未知命令键回 `-32603 内部错误`，agent 无从自纠 |
+| `command_similar_empty` | H5b | 记错前缀时 `similar` 是空的，agent 只能重新 list 才能找到对的键 |
+| `errors_without_data` | I 的 data 那一条 | 错误回包只有 `message:"参数非法"`，没有 `available`/`fix`/`similar` |
+| `metadata_no_flags` | A7 | 元数据缺 `dry_run`/`undo`，agent 会以为写工具能预演 |
+| `metadata_no_params` | A4 | 元数据 `params` 为 null，agent 不知道参数形状 |
+| `missing_ui_tool` | A3 | 少注册一个工具（`editor_ui.snap.set`），可见性断言必须抓到 |
+
+**headless 下什么是"预期的失败"**（不要当成 bug 去追）：
+
+- `editor_ui.screenshot` **必然** `-32011 precondition_failed`：headless 没有绘制帧。
+  断言写成"要么成功返回图，要么 `-32011` 且 `data` 带 `fix`"——两种都算过，但**不许**回空图骗人。
+- `menu.list` 的 `items` 为空、`dialog.list` 的 `count` 为 0：headless 没有打开任何菜单/对话框。
+  断言只要求"是数组 / 是 0"，不要求非空。
+- `snap.set` 的 `grid` 走的是菜单项 `activate_item`，headless 下**能生效**（这是 §7.20 的结论：
+  走控件比注入按键可靠）；但 `viewport.click_at`/`drag` 这类 `push_input` 注入在 headless 下无效，
+  它们本身也没被注册（T3 危险位，无档授予），所以不在这 19 条里。
+
+**实测差异（真机 vs 任务书/规格）已如实记录，没有为了让测试变绿而放宽断言：**
+
+- `selection.get` 实现返回 `{handles,paths,types,count,top_handles}`，任务书写的是 `{nodes:[...]}`。
+  测试以**实现+`specs/tools/editor_ui.toml` 的 `[[tool.returns]]`** 为准（`node_count`/`selection_paths`
+  助手同时兼容两种形状），并把这个不一致列进交付报告。
+- `args` 里塞 `dry_run` 的两种写法：外层给了 `dry_run:true` 时实现**静默忽略**内层（不报错），
+  外层没给而内层给了才回 `-32602`。B 组按实测写，但两种写法的共同底线是"真实状态不许变"。
+- `command.run` 的 `similar` 只在"末段完全相同"或"整键包含"时才给候选
+  （`editor_ui_internal.h:761` 两轮匹配）。**完全不相干的键**（例如 `no/such/command`）回空数组，
+  这是实现语义、规格没承诺非空。第一版断言写的是"任意未知键 `similar` 非空"，真引擎上红了一次；
+  现在拆成 H5（字段存在且是数组）+ H5b（记错前缀必须指回原键），既没放宽也没编造假契约。
+  假服务端也改成了同一套匹配逻辑——**假服务端比引擎宽松，正是断言在真机上红的根因**。
 
 ## 为什么 `--self-test` 跑的是**同一套**断言
 
@@ -151,7 +226,18 @@ python tests\integration\run_all.py --strict
 
 ## 真引擎模式的当前状态
 
-已用真实二进制验证通过的：`mode == "editor"`、`capabilities` 双能力位、
+**UI（`--tests ui --agent-write`）已用真实二进制跑通**：`真引擎：通过 111 失败 0 警告 0 已知缺陷(XFAIL) 0`
+（`run_engine.py --port 4271 --tests ui --agent-write`，端口就绪 3.03s、测试 2.0s、退出码 0；
+收尸后端口已归还、两个 exe 都可独占打开）。逐组条数：A=12、B=12、C=9、D=21、E=8、F=10、G=6、H=6、I=19、J=8。
+
+真机上确认过的关键行为：19 个 `editor_ui` 工具全可见且元数据齐全；`dry_run` 回的是"将会变成的样子"
+（`translate` 等于请求值、`would_apply=true`）且真实状态不变；`snap.set` 真执行后独立读回等于请求值，
+幂等重设仍 `applied=true`，`grid` 走菜单项翻转成功；`tool_mode.set` 五档 `previous`/`current` 与真实状态一致；
+`zoom factor=2` 后 `distance` 减半、`camera.set distance=8` 读回 8；`selection.set` 的 `selected` 是逻辑路径
+`/root/Main`、空数组清空；`main_screen.switch` 真切换；`command.list` 有命令且 `similar` 能指回原键；
+`focus_selection` 无选中时 `-32011` 带 `fix`；`screenshot` 在 headless 下 `-32011` 带 `fix`（设计行为）。
+
+M1 侧已用真实二进制验证通过的：`mode == "editor"`、`capabilities` 双能力位、
 `tools.list` 默认档出对象且含 `tier`/参数 `description`、etag 短路、`tool_count == len(tools)`、
 `depth=9 → -32602`、`id=42 → 42`（JSON 原文就是 `42`）、`agent.bye`、
 `scene.tree.get depth=2` 六节点与 `truncated/total_matched/root_path`、`limit` 夹取、

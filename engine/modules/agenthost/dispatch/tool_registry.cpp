@@ -97,7 +97,9 @@ ToolOutcome ToolOutcome::failure(rpc::ErrorCode p_error, const String &p_message
 void ToolRegistry::add(const ToolDef &p_def) {
 	if (p_def.name == nullptr || p_def.fn == nullptr || p_def.capability == nullptr) {
 		// 注册期就把坏定义挡掉。比"运行到一半才发现工具没有实现"便宜得多。
-		ERR_PRINT(vformat("agenthost: 忽略不完整的工具定义（name=%s）", p_def.name != nullptr ? p_def.name : "<null>"));
+		// 注意 String::utf8(...)：Godot 的 String(const char *) 把字节当 Latin-1 解码，
+		// 源文件是 UTF-8，裸中文字面量会变成 "å·¥å·" 这种乱码再被 ERR_PRINT 原样打到控制台。
+		ERR_PRINT(vformat(String::utf8("agenthost: 忽略不完整的工具定义（name=%s）"), p_def.name != nullptr ? String::utf8(p_def.name) : String("<null>")));
 		return;
 	}
 
@@ -232,6 +234,22 @@ bool ToolRegistry::validate_args(
 				r_error_reason = vformat(String::utf8("应为字符串，实际是 %s"), Variant::get_type_name(v.get_type()));
 				return false;
 			}
+		} else if (type == "path") {
+			// res:// 与 user:// 路径。与 "string" 的区别只有一条：空串一定没意义，
+			// 早拒比让工具自己在沙箱检查里报 not_found 更容易读懂
+			// （"路径被沙箱拒绝" vs "应为非空路径字符串"）。
+			// 不在这里检查 res:// 前缀：语法检查在沙箱那一层做，只做一次，
+			// 免得两处规则慢慢分叉。
+			if (v.get_type() != Variant::STRING) {
+				r_error_param = name;
+				r_error_reason = vformat(String::utf8("应为路径字符串，实际是 %s"), Variant::get_type_name(v.get_type()));
+				return false;
+			}
+			if (String(v).strip_edges().is_empty()) {
+				r_error_param = name;
+				r_error_reason = String::utf8("路径不能是空字符串");
+				return false;
+			}
 		} else if (type == "array") {
 			if (v.get_type() != Variant::ARRAY) {
 				r_error_param = name;
@@ -260,7 +278,7 @@ bool ToolRegistry::validate_args(
 		} else {
 			// 声明里写了不认识的类型：这是工具定义写错，不是调用方写错。
 			// 放行不校验，但要留痕，否则一个笔误会让参数永远不被检查。
-			ERR_PRINT(vformat("agenthost: 工具 %s 的参数 %s 声明了未知类型 %s（本参数不校验）",
+			ERR_PRINT(vformat(String::utf8("agenthost: 工具 %s 的参数 %s 声明了未知类型 %s（本参数不校验）"),
 					String::utf8(p_def.name), name, type));
 		}
 	}

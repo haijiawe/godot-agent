@@ -53,6 +53,7 @@ M1–M3 的交互是**纯请求-响应**：agent 问，引擎答。这在一种�
 
 ```
 event/event_hub.h/.cpp   EventHub：订阅表 + 每帧 tick（合并/限流/投递）+ get_stats()
+event/engine_logger.{h,cpp}  AgentLogger：把 ::OS 的日志旁听成 log 事件（限速 20 条/秒）
 dispatch/dispatcher_events.cpp   agent.subscribe / agent.unsubscribe 的参数校验与回包
 runtime/agent_runtime.cpp        AgentHost 持有 EventHub，process_frame 里调 tick()
 ```
@@ -74,6 +75,9 @@ runtime/agent_runtime.cpp        AgentHost 持有 EventHub，process_frame 里�
 | `editor.selection_changed` | `EditorSelection::selection_changed` | 注册 `editor/editor_data.cpp:1339`，发射 `:1398` |
 | `editor.state_changed` | `SceneTree::scene_changed` + 15 帧采样 | `scene/main/scene_tree.cpp:2008`（发射 `:1711`） |
 | `scene.file_changed` | `EditorFileSystem::resources_reload` | `editor/file_system/editor_file_system.cpp:3724` |
+| `engine.ready` | 无信号，由 `AgentHost` 调 `EventHub::notify_engine_ready()` | `event/event_hub.cpp`（进程内只发一次；无订阅者时不消耗这次机会） |
+| `engine.shutting_down` | 无信号，由 `AgentHost` 调 `EventHub::notify_shutting_down()` | `event/event_hub.cpp`（**同步刷完队列**：tick 不会再来） |
+| `log` | `::OS::add_logger()` 挂上去的旁听器 | `event/engine_logger.{h,cpp}`（`AgentLogger : public Logger`） |
 
 `scene.changed` 只用 `node_*` 三条、**不用** `tree_changed`（`scene_tree.cpp:2007`）：
 它没有 node 参数且编辑器 UI 也会触发，按帧合并后会退化成"每帧一条心跳"，等于把
@@ -88,18 +92,20 @@ runtime/agent_runtime.cpp        AgentHost 持有 EventHub，process_frame 里�
 
 ### 哪些事件没有采集源（不是忘了，是没有可靠信号）
 
-- `engine.ready`：编辑器里没有唯一的"就绪"时刻——`--agent-host` 可能在任何阶段
-  启起来，而"编辑器 UI 建完了"并不是 agent 能开始干活的充要条件。编一个假事件
-  比不发更糟：客户端会等一个语义不明的东西。
-- `engine.shutting_down`：唯一确定时机是 `AgentHost` 析构，但那时
-  `WSServer::stop()`（`io/ws_server.h:79-84`）明确**不等关闭帧发完**，此刻入队的事件
-  会丢。正确落点是 io 线程的 `request_stop → 广播 → wait_for_stop` 顺序（M4 io 范围）。
-- `log` / `task.progress` / `task.finished`：日志还没有全局 print handler（引擎的
-  `print_line` 是自由函数，不经过信号），任务调度也还是全同步的（dispatcher 注释
-  写明 M1 无异步任务）。没有源就没有进度可报。
+只剩 `task.progress` / `task.finished`：**没有异步任务队列，所有工具同步执行**，
+等 M4 任务队列落地再做。没有源就没有进度可报。
 
-订阅了这些事件**不会报错**：`agent.subscribe` 照常返回成功，但把它们列进回包的
+订阅了它们**不会报错**：`agent.subscribe` 照常返回成功，但把它们列进回包的
 `unavailable` 数组，`EventHub::get_stats().unavailable_events` 里也能看到。
+
+> 历史备注：`engine.ready` / `engine.shutting_down` / `log` 此前也在这张表里，
+> 理由分别是"编辑器没有唯一就绪时刻"、"`WSServer::stop()` 不等关闭帧发完"、
+> "引擎 `print_line` 是自由函数不经过信号"。前两条改由本模块自己产生
+> （`notify_*`，生命周期由 `AgentHost` 掌握，不再依赖编辑器时序）；第三条
+> 找到了正确入口——`::OS::add_logger()`（`core/os/os.h:395`），
+> 引擎所有 `print_line` / `ERR_FAIL` 最终都会经过 CompositeLogger 链，
+> 旁听即可。**注意 4.8 没有 `::OS::remove_logger`**，所有权移交的细节见
+> `event/engine_logger.h` 文件头。
 
 ### 统计口径（`get_stats()`）
 
@@ -111,7 +117,9 @@ runtime/agent_runtime.cpp        AgentHost 持有 EventHub，process_frame 里�
 `max_flush_per_tick`（64）、`emitted`/`sent`/`dropped`（队列满丢最旧）/
 `rate_limited`（被 peer 的 `min_interval_ms` 挡下的投递次数）/`merged`（被合进同一条
 `scene.changed` 的节点事件数）/`state_samples`/`file_events_suppressed`（单帧文件
-事件超 8 条被丢的）/`scene_seq`/`min_interval_cap_ms`（60000）。
+事件超 8 条被丢的）/`scene_seq`/`min_interval_cap_ms`（60000）/
+`engine_ready_sent`（"只发一次"用掉没有）/`shutting_down_sent`/
+`log_attempts`（进过 `emit_log` 的次数，含无人订阅早退的）。
 
 "丢"都必须记账：`emitted` 与 `sent` 之差要能被 `dropped` + `rate_limited` + `merged`
 + `file_events_suppressed` 解释，否则说明有地方在静默扔事件。

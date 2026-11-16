@@ -55,16 +55,19 @@ HERE = Path(__file__).resolve().parent
 DEFAULT_PROJECT = HERE.parent / "fixtures"
 TEST_M1 = HERE / "test_m1.py"
 TEST_M3 = HERE / "test_m3.py"
+TEST_UI = HERE / "test_ui.py"
 
 
 def _suites(choice: str):
     """把 --tests 的选择翻译成 [(名字, 脚本路径)] 的串行列表。
 
-    刻意**串行**：两套测试都会在同一台引擎上建/删节点，
-    并行跑会互相看见对方的节点，断言就不可信了。
+    刻意**串行**：这些测试都会在同一台引擎上建/删节点、改界面状态，
+    并行跑会互相看见对方留下的状态，断言就不可信了。
     """
-    table = {"m1": [("m1", TEST_M1)], "m3": [("m3", TEST_M3)],
-             "all": [("m1", TEST_M1), ("m3", TEST_M3)]}
+    table = {"m1": [("m1", TEST_M1)],
+             "m3": [("m3", TEST_M3)],
+             "ui": [("ui", TEST_UI)],
+             "all": [("m1", TEST_M1), ("m3", TEST_M3), ("ui", TEST_UI)]}
     return table[choice]
 
 EXE_NAME_CONSOLE = "godot.windows.editor.x86_64.console.exe"
@@ -551,11 +554,12 @@ def main() -> int:
     p.add_argument("--cleanup", action="store_true", help="只清残留进程，不起引擎")
     p.add_argument("--keep-log", action="store_true", help="保留引擎完整日志文件")
     p.add_argument("--agent-write", action="store_true",
-                   help="给引擎加 --agent-write（授予 scene.write 等写能力位，M3 测试必需）")
+                   help="给引擎加 --agent-write（授予 scene.write 等写能力位，M3/UI 测试必需）")
     p.add_argument("--engine-args", default="",
                    help="追加给引擎的原始参数（空格分隔），例：--engine-args \"--agent-io-thread\"")
-    p.add_argument("--tests", default="m1", choices=("m1", "m3", "all"),
-                   help="跑哪套契约测试：m1（只读）/ m3（写+撤销）/ all")
+    p.add_argument("--tests", default="m1", choices=("m1", "m3", "ui", "all"),
+                   help="跑哪套契约测试：m1（只读）/ m3（写+撤销）/ "
+                        "ui（editor_ui 界面，需 --agent-write）/ all")
     args = p.parse_args()
 
     exe = find_exe(args.exe)

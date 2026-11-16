@@ -338,8 +338,20 @@ EventHub::SourceState EventHub::_source_state(const StringName &p_name) const {
 		return SOURCE_FAILED;
 	}
 
-	// engine.ready / engine.shutting_down / log / task.progress / task.finished：
-	// 本里程碑没有采集源（理由见报告）。返回 FAILED 而不是 UNKNOWN，
+	// engine.ready / engine.shutting_down / log：**采集源就是本模块自己**，
+	// 不依赖任何引擎信号（生命周期由 AgentHost 调 notify_*，日志由
+	// event/engine_logger.cpp 的 OS logger 旁听器转进来）。所以这三条在
+	// 任何构建里都可用，也不需要等编辑器单例——固定返回 OK。
+	//
+	// 只有 task.progress / task.finished 没有源：没有异步任务队列，
+	// 所有工具都是同步执行的（见 event/README.md）。
+	if (name == rpc::kEventEngineReady || name == rpc::kEventEngineShuttingDown ||
+			name == rpc::kEventLog) {
+		return SOURCE_OK;
+	}
+
+	// task.progress / task.finished：
+	// 本里程碑没有采集源。返回 FAILED 而不是 UNKNOWN，
 	// 这样 get_stats() 里它们稳定显示为"不可用"，不会让人等一个不会发生的升级。
 	return SOURCE_FAILED;
 }
@@ -599,15 +611,16 @@ void EventHub::_enqueue(const String &p_name, const Dictionary &p_data) {
 	emitted_total_++;
 }
 
-void EventHub::_flush() {
+void EventHub::_flush(int p_budget) {
 	if (sink_ == nullptr) {
 		return;
 	}
 
-	// 每帧投递上限（kMaxFlushPerTick）。超出的留在队列里下一帧继续，
+	// 每帧投递上限（默认 kMaxFlushPerTick）。超出的留在队列里下一帧继续，
 	// 而不是"这一帧必须发完"：一次爆发几百条时，把主线程卡在 JSON 序列化上
 	// 会直接违反 docs/08 的每帧预算。
-	const int budget = MIN(int(queue_.size()), kMaxFlushPerTick);
+	// 唯一的例外是 notify_shutting_down()：那时没有"下一帧"了，调用方传整个队列长度。
+	const int budget = MIN(int(queue_.size()), MAX(p_budget, 0));
 	for (int i = 0; i < budget; i++) {
 		if (queue_.is_empty()) {
 			break; // 理论上 budget 已保证够，防御性保留
@@ -746,7 +759,92 @@ void EventHub::tick() {
 	}
 #endif
 
-	_flush();
+	_flush(kMaxFlushPerTick);
+}
+
+// ---------------------------------------------------------------------------
+// 生命周期事件与日志（M4 补齐）
+// ---------------------------------------------------------------------------
+
+void EventHub::notify_engine_ready(const Dictionary &p_info) {
+	if (engine_ready_sent_) {
+		return; // 已发过：本方法在启动早期是"每帧一次"的，这一行是主路径
+	}
+	if (sink_ == nullptr) {
+		// 没有出站口 = 谁都收不到。**不置位**：等真有人连上来再发（见头文件注释）。
+		return;
+	}
+	if (subscriber_count(StringName(rpc::kEventEngineReady)) == 0) {
+		// 同理：没订阅者不置位，把"只发一次"的机会留给第一个订阅者。
+		// 这行让本方法在无人订阅时是 O(1)——正是任务要求的"立刻返回、不做任何事"。
+		return;
+	}
+
+	engine_ready_sent_ = true;
+
+	Dictionary data;
+	// 整个 info 原样带上：调用方（runtime）知道自己的版本号/端口/模式，
+	// 这里不该逐字段挑选——挑漏了就是又一处"协议与实现漂移"。
+	data["info"] = p_info;
+	// spec 的 engine.ready fields = ["version", "mode", "port"]（specs/protocol.toml）。
+	// 按"只加不改"把它们从 info 里提一份到顶层：客户端按 spec 读字段时不必先
+	// 猜 info 的结构；不在 info 里就不写这个键（不写 null，null 会被当成"有值且为空"）。
+	static const char *const kSpecFields[] = { "version", "mode", "port" };
+	for (const char *field : kSpecFields) {
+		const Variant *value = p_info.getptr(field);
+		if (value != nullptr) {
+			data[field] = *value;
+		}
+	}
+
+	// 直接 _enqueue 而不是 emit_event：订阅者存在性上面刚判断过，
+	// 再查一次哈希没有意义（与 tick() 里 scene.changed 的做法一致）。
+	_enqueue(String(rpc::kEventEngineReady), data);
+}
+
+void EventHub::notify_shutting_down() {
+	if (shutting_down_sent_ || sink_ == nullptr || subscriber_count_.is_empty()) {
+		// 无订阅者 / 无出站口 / 已经发过：退出期不做任何多余工作。
+		// 注意这里是**整张订阅表为空**才早退（而不是没人订阅 shutting_down）：
+		// 即使没人订阅这一条，队列里可能还压着别人订阅的事件，
+		// 那些同样需要在进程死掉之前送出去。
+		shutting_down_sent_ = true;
+		return;
+	}
+
+	shutting_down_sent_ = true;
+
+	Dictionary data;
+	// spec fields = ["reason"]。取值刻意保守：这是"进程正常退出"这一条路径发的，
+	// 崩溃/被杀发不出来（也没有任何机制能在崩溃里发）。
+	data["reason"] = "engine_exit";
+	emit_event(StringName(rpc::kEventEngineShuttingDown), data);
+
+	// **同步刷完**：tick() 不会再来，所以这里不能只刷 kMaxFlushPerTick 条。
+	// 传整个队列长度即可：_enqueue 保证 queue_.size() <= kMaxQueuedEvents(512)，
+	// 而 _flush 内部再取 MIN，所以这一次调用一定把队列排空。
+	// 不写成 while 循环：万一将来 sink 侧出现"投递时又入队"的可能，
+	// while 会变成退出期死循环——宁可少发几条也不要在退出路径上转不出去。
+	_flush(kMaxQueuedEvents);
+}
+
+void EventHub::emit_log(const String &p_level, const String &p_text, bool p_truncated) {
+	log_attempts_++;
+
+	Dictionary data;
+	data["level"] = p_level;
+	// spec fields = ["level", "source", "text"]。source 目前恒为 "engine"：
+	// 我们只旁听引擎自己的日志（OS::add_logger 那条链），
+	// 不区分"脚本打的"还是"引擎打的"——那需要解析日志正文，不可靠。
+	data["source"] = "engine";
+	data["text"] = p_text;
+	// truncated 只在**真的截断**时出现（与 path_is_logical 同一惯用法）：
+	// 恒 false 的布尔字段会让人以为"截断随时可能发生"，而它是极端情况。
+	if (p_truncated) {
+		data["truncated"] = true;
+	}
+
+	emit_event(StringName(rpc::kEventLog), data);
 }
 
 // ---------------------------------------------------------------------------
@@ -803,6 +901,11 @@ Dictionary EventHub::get_stats() const {
 	sources[rpc::kEventSceneFileChanged] = _source_state(StringName(rpc::kEventSceneFileChanged)) == SOURCE_OK ? "ok" : (_source_state(StringName(rpc::kEventSceneFileChanged)) == SOURCE_FAILED ? "failed" : "pending");
 	sources[rpc::kEventEditorSelectionChanged] = _source_state(StringName(rpc::kEventEditorSelectionChanged)) == SOURCE_OK ? "ok" : (_source_state(StringName(rpc::kEventEditorSelectionChanged)) == SOURCE_FAILED ? "failed" : "pending");
 	sources[rpc::kEventEditorStateChanged] = _source_state(StringName(rpc::kEventEditorStateChanged)) == SOURCE_OK ? "ok" : (_source_state(StringName(rpc::kEventEditorStateChanged)) == SOURCE_FAILED ? "failed" : "pending");
+	// 生命周期与日志：源是本模块自己，永远是 ok（任何构建都成立）。
+	// 写死而不是走 _source_state：它们没有"安装"这一步，走那套三态只会误导。
+	sources[rpc::kEventEngineReady] = "ok";
+	sources[rpc::kEventEngineShuttingDown] = "ok";
+	sources[rpc::kEventLog] = "ok";
 	stats["sources"] = sources;
 
 	stats["installed"] = connections_.size() > 0;
@@ -823,6 +926,14 @@ Dictionary EventHub::get_stats() const {
 	stats["file_events_suppressed"] = int64_t(suppressed_file_events_);
 	stats["scene_seq"] = int64_t(scene_seq_);
 	stats["min_interval_cap_ms"] = kMaxMinIntervalMs;
+
+	// 生命周期与日志的观测点：
+	//   engine_ready_sent       —— "只发一次"有没有用掉（false + 有 peer = 还没到时机）
+	//   log_attempts            —— 进过 emit_log 的次数（含无人订阅早退）
+	//   log_attempts - by_event[log] 的发送差额，能看出日志通道是否被限速/丢弃
+	stats["engine_ready_sent"] = engine_ready_sent_;
+	stats["shutting_down_sent"] = shutting_down_sent_;
+	stats["log_attempts"] = int64_t(log_attempts_);
 
 	return stats;
 }

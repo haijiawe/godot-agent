@@ -56,7 +56,7 @@ UndoTransaction::~UndoTransaction() {
 
 UndoOutcome UndoTransaction::_require_open(const char *p_what) const {
 	if (!open_) {
-		return UndoOutcome::failure(ERR_UNCONFIGURED, vformat("没有打开的事务，无法%s。先调用 begin()。", String::utf8(p_what)));
+		return UndoOutcome::failure(ERR_UNCONFIGURED, vformat(String::utf8("没有打开的事务，无法%s。先调用 begin()。"), String::utf8(p_what)));
 	}
 	return UndoOutcome::success();
 }
@@ -67,7 +67,7 @@ UndoOutcome UndoTransaction::begin(const String &p_action_name, UndoMerge p_merg
 	}
 
 	if (open_) {
-		return UndoOutcome::failure(ERR_BUSY, vformat("上一个事务「%s」还没提交或放弃，拒绝嵌套事务。", action_name_));
+		return UndoOutcome::failure(ERR_BUSY, vformat(String::utf8("上一个事务「%s」还没提交或放弃，拒绝嵌套事务。"), action_name_));
 	}
 
 	urm_ = EditorUndoRedoManager::get_singleton();
@@ -188,7 +188,7 @@ Object *UndoTransaction::_resolve(const StagedOp &p_op, String &r_detail) const 
 	Object *object = ObjectDB::get_instance(ObjectID(p_op.object));
 	if (!object) {
 		// 暂存期间对象被释放了。整笔事务作废——半个事务比没有更危险。
-		r_detail = vformat("登记时存在的对象（%s）在提交前已被释放，整笔事务放弃。", p_op.object_class);
+		r_detail = vformat(String::utf8("登记时存在的对象（%s）在提交前已被释放，整笔事务放弃。"), p_op.object_class);
 	}
 	return object;
 }
@@ -237,7 +237,7 @@ UndoOutcome UndoTransaction::commit(bool p_execute) {
 			open_ = false;
 			staged_.clear();
 			urm_ = nullptr;
-			return UndoOutcome::failure(ERR_DOES_NOT_EXIST, vformat("提交过程中对象（%s）被释放，事务不完整。", op.object_class));
+			return UndoOutcome::failure(ERR_DOES_NOT_EXIST, vformat(String::utf8("提交过程中对象（%s）被释放，事务不完整。"), op.object_class));
 		}
 
 		switch (op.kind) {

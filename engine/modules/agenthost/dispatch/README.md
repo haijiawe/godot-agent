@@ -20,6 +20,14 @@ forbidden: [io, editor]
 | `dispatcher.h/.cpp` | `agenthost::RpcHandler` 的实现：握手、会话、入队、每帧执行、路由、`tools.*`、`$/cancel`、`$/progress` |
 | `dispatcher_events.cpp` | 事件订阅那几条方法（`agent.subscribe` / `agent.unsubscribe` + 共用校验与回包 helper） |
 | `dispatcher_fastpath.cpp` | `thread=any` 方法的快路径：预渲染快照、IO 线程直接回包（见下文"快路径"） |
+| `dispatcher_cancel.cpp` | `$/cancel`、`$/progress` 与取消上下文（三档失败模式：还在队列里 / 已经在跑 / id 不存在） |
+| `dispatcher_tools_call.cpp` | `tools.call` 与确认门（签发、校验、一次性消耗 `confirm_token`） |
+| `dispatcher_internal.h` | 只有 `dispatch/` 内部 include 的共享小工具：FNV-1a、`hex8`、确认门常量 |
+
+`dispatcher_tools_call.cpp` 里放确认门，是因为确认门只在这条路径上被消费：token 由
+这里签发、也由这里校验与消耗。拆到两个文件就会出现"签发了没人校验"这类要读两个
+文件才能发现的 bug。`dispatcher_internal.h` 存在也是同一个理由的反面：FNV-1a 同时
+给 etag 与确认门指纹用，各写一份的话，"参数变了却复用旧 token"只会在改一边时暴露。
 
 `dispatcher_events.cpp` 单独一文件不是因为行数，而是因为它的失败模式与 RPC 主干
 不同：有三档错误分类（名字不认识 / 订阅了但没有采集源 / 参数硬错误），而主干只有

@@ -5,6 +5,7 @@
 #include "core/variant/dictionary.h"
 
 #include "dispatch/dispatcher.h"
+#include "event/engine_logger.h"
 #include "event/event_hub.h"
 #include "io/ws_server.h"
 #include "undo/undo_seam.h"
@@ -70,10 +71,31 @@ class AgentHost : public Object {
 	// 先 listen 再等第一帧，等于把连接放进一个没人读的队列里。
 	bool autostart_requested = false;
 
-	// 命令行里带了 --agent-write 就授予编辑器档（只读 6 个 + 写入 6 个）。
+	// 命令行里带了 --agent-write 就授予编辑器档（只读 7 个 + 写入 8 个）。
 	// 默认只读：写工具在 tools.list 里根本不出现，agent 不会去尝试。
 	// 这是双保险的第一道——第二道是撤销服务不可用时写工具同样消失。
 	bool write_requested = false;
+
+	// 命令行里带了 --agent-allow-danger 就再叠上危险档（+ 危险 8 个 = 22 个，
+	// 见 specs/capabilities.toml [profiles.danger]）。
+	//
+	// 为什么危险能力必须单独一个开关，而不是并进 --agent-write：危险档里的
+	// 八项（删项目、改工程设置、注入输入、点对话框的"确定"……）每一条都能造成
+	// "用户按 Ctrl+Z 也回不来"的后果。写档的语义是"能改，但改的东西都可撤销"，
+	// 危险档的语义是"能改不可撤销的东西"。混在一起之后，那句语义就没人信了。
+	//
+	// 危险档**隐含**写入档：给了 --agent-allow-danger 就有了 22 个，不必再写
+	// --agent-write（提示语里也这么写，否则会有人两个都写、然后疑惑为什么
+	// 能力位数目没有翻倍）。
+	bool danger_requested = false;
+
+	// 命令行里带了 --agent-allow-all 就放行一切能力位（内部只有一个 "*"）。
+	//
+	// 它存在的唯一理由是测试与 CI：能力位是策略上限，一旦某个名字拼错
+	// （scene.writ 少个 e），表现只是"少了一个能力位"而不是报错，于是
+	// "通路本身能不能跑"这件事会被策略层挡住。全通档写死只能由启动参数打开，
+	// 生产不要用——它会让拼错的名字也静默通过。
+	bool all_requested = false;
 
 	// 命令行里带了 --agent-io-thread 就让 io/ 起独立线程做 socket 轮询。
 	// 默认 **关**：关掉时行为与 M1–M3 逐字节等价，这样同一份二进制能直接做 A/B
@@ -107,6 +129,13 @@ class AgentHost : public Object {
 	// 传输层统计的注入 thunk：把 dispatch/ 的裸函数指针接到 ws->get_stats()。
 	// 放静态成员而不是 lambda，因为 dispatch 只认 (void*) 上下文，不需要捕获。
 	static Dictionary _transport_stats_thunk(void *p_ctx);
+
+	// 引擎日志旁听的回调（event/engine_logger.h 的 AgentLogSinkFn）。
+	//
+	// 为什么走函数指针而不是让 AgentLogger 直接持有 EventHub：Logger 是 core 层
+	// 的接口，event/ 是我们的层；让 core 侧的类认识我们的类会把这个模块的依赖
+	// 方向搞反。这里是唯一知道"日志该发成哪条事件"的地方。
+	static void _log_sink_thunk(void *p_ctx, const String &p_level, const String &p_text, bool p_truncated);
 
 	// 第一帧之前建好 process_frame 连接；顺带处理 autostart。
 	// 通过 MessageQueue::push_callable 排队，所以它一定在主循环起来之后才跑。

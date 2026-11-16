@@ -117,13 +117,28 @@ public:
 	// 启动层能力位上限（docs/07-safety-undo.md 的两层授予模型）。
 	// 默认是 read-only 档：即使控制面申请更多，也超不过这里的集合。
 	void set_launch_capabilities(const HashSet<String> &p_capabilities);
-	void set_read_only_launch(); // 等价于 set_launch_capabilities(6 个 *.read)
-	void set_editor_launch(); // 只读 6 个 + 写入 6 个（specs/capabilities.toml [profiles.editor]）
+	void set_read_only_launch(); // 等价于 set_launch_capabilities(7 个 *.read + editor.ui.read)
+	void set_editor_launch(); // 只读 7 个 + 写入 8 个（specs/capabilities.toml [profiles.editor]）
 
-	// 只读启动档的 6 个能力位，顺序固定，便于日志比对。
+	// 危险档（--agent-allow-danger）：只读 7 个 + 写入 8 个 + 危险 8 个 = 22 个
+	// （specs/capabilities.toml [profiles.danger]；fs.write 同时出现在写入组和危险组，
+	// 去重后是 22 而不是 23——这个数字在 specs 的 description 里也写着字面值）。
+	void set_danger_launch();
+
+	// 通配档（--agent-allow-all）：只放一个 "*"，任何能力位都通过。
+	//
+	// 为什么它必须存在：能力位是"策略上限"，一旦拼错一个名字（scene.writ 少个 e），
+	// 只会得到一条 -32003 而不是"少了一个能力位"。测试与 CI 要的是"这条通路本身
+	// 能不能跑通"，不该被策略层拼写挡住，所以给一个显式的、写死只能由启动参数
+	// 放开的全通档。生产别用：它会让拼错的能力位也静默通过。
+	void set_full_launch();
+
+	// 只读启动档的 7 个能力位，顺序固定，便于日志比对。
 	static const char *const *read_only_capabilities(int &r_count);
-	// 编辑器档**额外**授予的 6 个写入能力位（不含只读那 6 个）。
+	// 编辑器档**额外**授予的 8 个写入能力位（不含只读那 7 个）。
 	static const char *const *editor_write_capabilities(int &r_count);
+	// 危险档**额外**授予的 8 个危险能力位（不含只读与写入）。
+	static const char *const *danger_capabilities(int &r_count);
 
 	// --- RpcHandler 实现 ---
 	Dictionary on_message(int p_peer_id, const Dictionary &p_msg) override;
@@ -252,6 +267,62 @@ private:
 
 	// ToolContext::CancelFn 的适配器：把 void* 还原成 CancelCtx。
 	static bool _cancel_trampoline(void *p_ctx);
+
+	// --- 确认门（specs/capabilities.toml [confirmation]，code -32012）---
+	//
+	// 一张待确认的动作。工具**不生成 token**，它只回一句人能读的动作描述
+	// （error_data["confirm_request"]）；签发是 dispatcher 的事，因为只有
+	// dispatcher 知道"这条连接是谁"（peer_id），也只有它能在下一次请求里
+	// 把 token 认回来。
+	//
+	// 为什么要绑 args_hash：token 是"我同意做这件事"的凭证，不是"我同意这个工具"
+	// 的凭证。只绑工具名的话，同一个 token 能把"删 1 个节点"升级成"删 100 个"——
+	// agent 先申请一次小操作拿到 token，再拿它重发一次大操作就绕过了确认。
+	// 绑上"剥离 confirm 之后的参数指纹"，改任何一个参数都会变成 args_changed。
+	//
+	// 为什么是一次性：确认的语义是"这一次"，不是"这个工具以后都行"。
+	// 不消耗的话，同一条请求重复发 N 次就是删 N 次——尤其是网络重试
+	// （超时重连、客户端自动重发），重放即双删。
+	struct PendingConfirm {
+		int peer_id = 0;
+		String tool;
+		uint32_t args_hash = 0;
+		uint64_t expires_at_ms = 0;
+		// 单调递增序号，只给"超上限时丢最旧"用。不依赖 HashMap 的遍历顺序：
+		// HashMap 的顺序由哈希值与扩容历史决定，看起来"第一个"未必是最旧的。
+		uint64_t seq = 0;
+		// 人能读的动作描述，失败重签时原样带回（否则客户端会拿到一个
+		// 描述为空的确认请求，等于让它盲签）。
+		String action;
+	};
+
+	// 清掉过期的待确认项，并在超过上限时按 seq 丢最旧的几个。
+	//
+	// 不另起定时器：确认门在整条数据通路上只出现在"签发"与"校验"两个时刻，
+	// 在这两处顺手扫一遍就够——一张最多 256 条的表，扫一遍是微秒级。
+	// 起定时器反而要处理"定时器在主线程还是 IO 线程"这个新问题。
+	void _sweep_confirms(uint64_t p_now_ms);
+
+	// 签发一个 token 并登记。返回 32 个 hex 字符。
+	String _issue_confirm(int p_peer_id, const String &p_tool, const Dictionary &p_args, const String &p_action);
+
+	// 参数指纹：剥离 confirm 之后的参数（这里传的是**校验并填好默认值之后**的
+	// filled，不是原始 args）。
+	//
+	// 为什么用 filled 而不是原始 args：Dictionary 保持插入顺序，客户端两次
+	// 序列化同一个对象时键序可能不同（尤其是它自己重新构造了一遍参数）。
+	// filled 由 validate_args 按工具声明顺序生成，与客户端怎么写无关，
+	// 因此同一个逻辑请求的指纹是稳定的。
+	uint32_t _args_hash(const Dictionary &p_args) const;
+
+	// 造一条 -32012 的响应。p_reason 为空 = 首次签发（没有 reason 键）。
+	CallResult _confirm_required(const String &p_tool, const String &p_action, const String &p_token,
+			const char *p_reason) const;
+
+	// 待确认的动作表：token → 动作。键是 32 hex 字符串。
+	HashMap<String, PendingConfirm> pending_confirms_;
+	// 签发序号（见 PendingConfirm::seq）。
+	uint64_t confirm_seq_ = 0;
 
 	// --- 线程无关快路径的内部实现（定义在 dispatcher_fastpath.cpp）---
 	//

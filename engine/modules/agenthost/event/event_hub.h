@@ -20,6 +20,8 @@
 //   1. 可丢：_queue 上限 kMaxQueuedEvents，超了丢最旧并累加 dropped（get_stats 可见）。
 //   2. 同帧合并：场景变更不逐条发，攒成计数器，tick() 里发一条带 change_count 的。
 //   3. 不产生回包：发送的是 JSON-RPC notification（无 id），见 _flush()。
+	//   4. 退出期例外：notify_shutting_down() 会同步把队列一次性刷完
+	//      （tick() 不会再来，"留到下一帧"在那里等于"永远不发"）。
 
 #include "core/object/object.h"
 #include "core/object/object_id.h"
@@ -113,18 +115,45 @@ public:
 	// 采集不该依赖有没有客户端连着，否则订阅发生前的历史就断了）。
 	void tick();
 
+	// --- 生命周期事件与日志（M4 补齐缺失的三条）---
+	//
+	// 这三条的"采集源"就是本模块自己，不依赖任何引擎信号，
+	// 所以它们在**任何构建**（含 template）里都可用，也不需要 TOOLS_ENABLED 守卫。
+
+	// 引擎可接工具调用。**进程生命周期内只发一次**。
+	//
+	// 但"只发一次"的实现有个必须说清的细节：如果没有订阅者，就**不置位**
+	// （不把这次机会用掉）。理由是事件通道是"先连后订阅"的——AgentHost 在
+	// SCENE 级就构造了，而第一条 WebSocket 连接可能晚几百毫秒才来。
+	// 如果开局就置位，等于所有人都收不到这条事件，那它还不如不存在。
+	//   代价：调用方应当在启动早期**每帧调一次**（幂等、无订阅者时是 O(1) 早退），
+	//   直到 engine_ready_sent() 为真。之后不再调用即可。
+	//   已知边界：如果 agent 在 ready 之后很久才连上来，它收不到这条（事件不重放）。
+	//   要补这一点只能靠 agent 自己先调一次 hello/工具看引擎状态——协议里本来就有。
+	void notify_engine_ready(const Dictionary &p_info);
+	bool engine_ready_sent() const { return engine_ready_sent_; }
+
+	// 即将退出。**必须同步把队列刷完**：tick() 不会再来一次了。
+	// 无订阅者时立刻返回（退出期不做任何多余工作）。
+	void notify_shutting_down();
+
+	// 发一条 log 事件（由 event/engine_logger.cpp 的旁听器调用）。
+	// 与其它事件一样走"无人订阅就 O(1) 早退"。
+	void emit_log(const String &p_level, const String &p_text, bool p_truncated);
+
 	// 自检用。键：installed / sources / available_events / unavailable_events /
 	//     by_event / peers / subscriptions / queue_depth / max_queue / emitted /
 	//     sent / dropped / rate_limited / merged / state_samples /
-	//     file_events_suppressed / scene_seq / install_attempts / min_interval_cap_ms
+	//     file_events_suppressed / scene_seq / install_attempts / min_interval_cap_ms /
+	//     engine_ready_sent / shutting_down_sent / log_attempts
 	Dictionary get_stats() const;
 
 	// 当前有几个 peer 订阅了这个事件（0 = 采集端可以直接跳过整条链路）。
 	int subscriber_count(const StringName &p_name) const;
 
 	// 这个事件在本进程里现在有没有可靠的采集源。
-	// 订阅成功但返回 false 的事件（如 log / task.* / engine.*）**永远不会来**——
-	// dispatcher 把它放进 agent.subscribe 回包的 unavailable 里，
+	// 订阅成功但返回 false 的事件（现在只剩 task.progress / task.finished）
+	// **永远不会来**——dispatcher 把它放进 agent.subscribe 回包的 unavailable 里，
 	// 免得 agent 等一个不存在的通知（这比静默吞掉订阅诚实得多）。
 	bool has_source(const StringName &p_name) const;
 
@@ -179,7 +208,9 @@ private:
 	bool _has_any_scene_pending() const { return pending_added_ > 0 || pending_removed_ > 0 || pending_changed_ > 0; }
 
 	void _enqueue(const String &p_name, const Dictionary &p_data);
-	void _flush();
+	// p_budget = 本次最多投递多少条。tick() 传 kMaxFlushPerTick（保护每帧预算），
+	// notify_shutting_down() 传整个队列长度（必须在退出前发完，下一帧不会再来）。
+	void _flush(int p_budget);
 
 	// 订阅者计数表（事件名 → peer 数）的增删，与 peers_ 必须同步维护。
 	// 有它之后 emit_event 的"无人订阅就早退"是 O(1) 而不是 O(peers)。
@@ -218,6 +249,16 @@ private:
 	// scene.changed 的全局序号。单调增，只在真的排进队列时 +1。
 	// 用途：agent 发现 seq 跳号就知道中间的事件被限流/丢弃过，该做全量读。
 	uint64_t scene_seq_ = 0;
+
+	// 生命周期事件是否已经发出。**只在真的 enqueue 成功时才置位**（见
+	// notify_engine_ready 的注释：没有订阅者时把机会留着，而不是白白用掉）。
+	bool engine_ready_sent_ = false;
+	bool shutting_down_sent_ = false;
+
+	// 进过 emit_log 的次数（含无人订阅而早退的）。与 by_event 配合能回答
+	// "引擎一直在打日志，但 agent 一条都没收到"这种问题——那种情况下
+	// attempts 会涨而 sent 不动。
+	uint64_t log_attempts_ = 0;
 
 	// 选择变更的待发快照。**存 String 而不是 Node\***：
 	// selection_changed 是信号回调里读到的状态，读到就立刻转成路径字符串；

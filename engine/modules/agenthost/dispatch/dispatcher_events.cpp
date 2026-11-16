@@ -20,7 +20,12 @@ namespace agenthost {
 // ---------------------------------------------------------------------------
 // 事件订阅（M4）：只登记意愿，不搬数据（采集/合并/限流/投递全在 event/EventHub）。
 // 回包如实区分"已订阅 / 订阅了但本进程没有采集源 / 名字不认识"：agent 拿到
-// unavailable 就不该干等那条通知（log、task.*），而不是把超时当成"引擎卡住"。
+// unavailable 就不该干等那条通知，而不是把超时当成"引擎卡住"。
+//
+// unavailable 的判据是 EventHub::has_source()，所以这段代码**不需要为新增事件改动**：
+// engine.ready / engine.shutting_down / log 把自己的源在 event_hub.cpp 的
+// _source_state() 里报成 OK 之后，它们就自动从 unavailable 里消失了；
+// 现在只剩 task.progress / task.finished（没有异步任务队列，见 event/README.md）。
 // ---------------------------------------------------------------------------
 
 bool Dispatcher::_prepare_event_call(const Dictionary &p_params, Vector<String> &r_names, Vector<String> &r_invalid,
@@ -93,9 +98,9 @@ Dictionary Dispatcher::_event_reply(const Vector<String> &p_names, const Vector<
 	Array ignored;
 	for (int i = 0; i < int(p_names.size()); i++) {
 		subscribed.push_back(p_names[i]);
-		// 订阅成功但没有采集源 → 这条通知永远不会来。不拒绝订阅，是因为源是
-		// **惰性安装**的（AgentHost 比编辑器先构造），现在没有不代表 250ms 后没有；
-		// 拒绝只会逼客户端反复重试。
+		// 订阅成功但没有采集源 → 这条通知永远不会来（当前只剩 task.progress /
+	// task.finished）。不拒绝订阅，是因为源是**惰性安装**的（AgentHost 比编辑器先构造），
+	// 现在没有不代表 250ms 后没有；拒绝只会逼客户端反复重试。
 		if (p_mark_sources && !hub_->has_source(StringName(p_names[i]))) {
 			unavailable.push_back(p_names[i]);
 		}
