@@ -86,14 +86,12 @@ const ParamSpec kDockToggleParams[] = {
 const ParamSpec kToolModeSetParams[] = {
 	{ "name", "enum", true, dv_none(), 0, 0, false, "select|move|rotate|scale|transform|list_select|ruler|lock|unlock|group|ungroup", "目标工具模式" },
 	{ "filter", "object", false, dv_none(), 0, 0, false, nullptr, "{space: \"3d\"|\"2d\", viewport_index: int}" },
-	{ "dry_run", "bool", false, dv_bool(false), 0, 0, false, nullptr, "true = 只回显会切到哪个模式" },
 };
 
 // ---- editor_ui.snap.set ----
 const ParamSpec kSnapSetParams[] = {
 	{ "properties", "object", true, dv_none(), 0, 0, false, nullptr, "{enabled, translate, rotate, scale, vertex, local_coords, grid} 至少一项" },
 	{ "filter", "object", false, dv_none(), 0, 0, false, nullptr, "{space: \"3d\"|\"2d\"}" },
-	{ "dry_run", "bool", false, dv_bool(false), 0, 0, false, nullptr, "true = 只回显改后数值" },
 };
 
 // ---- editor_ui.viewport.camera.get ----
@@ -105,20 +103,17 @@ const ParamSpec kCameraGetParams[] = {
 const ParamSpec kCameraSetParams[] = {
 	{ "properties", "object", true, dv_none(), 0, 0, false, nullptr, "{position, x_rotation, y_rotation, distance, orthogonal, fov, zoom}" },
 	{ "filter", "object", false, dv_none(), 0, 0, false, nullptr, "{space, viewport_index}" },
-	{ "dry_run", "bool", false, dv_bool(false), 0, 0, false, nullptr, "true = 只回显改后的相机参数" },
 };
 
 // ---- editor_ui.viewport.focus_selection ----
 const ParamSpec kFocusSelectionParams[] = {
 	{ "filter", "object", false, dv_none(), 0, 0, false, nullptr, "{space, viewport_index, mode: \"selection\"|\"aabb\"|\"origin\"}" },
-	{ "dry_run", "bool", false, dv_bool(false), 0, 0, false, nullptr, "true = 只回显将对准哪个包围盒" },
 };
 
 // ---- editor_ui.viewport.zoom ----
 const ParamSpec kViewportZoomParams[] = {
 	{ "properties", "object", true, dv_none(), 0, 0, false, nullptr, "{factor, delta, anchor, viewport_index}，factor 与 delta 二选一" },
 	{ "filter", "object", false, dv_none(), 0, 0, false, nullptr, "{space, viewport_index}" },
-	{ "dry_run", "bool", false, dv_bool(false), 0, 0, false, nullptr, "true = 只回显缩放后的距离" },
 };
 
 // ---- editor_ui.selection.get ----
@@ -179,12 +174,12 @@ const ToolDef kEditorUiTools[] = {
 	{ "editor_ui.main_screen.switch", "editor_ui", "editor.ui.write", "切换编辑器主屏幕（2D/3D/Script/AssetLib），等价于点顶部标签", "T2", false, false, false, kMainScreenSwitchParams, (int)AGENTHOST_PARAM_COUNT(kMainScreenSwitchParams), &_tool_main_screen_switch },
 	{ "editor_ui.dock.list", "editor_ui", "editor.ui.read", "列出编辑器面板：名字、是否打开、所在槽位、是否可关闭", "T1", false, false, false, kDockListParams, (int)AGENTHOST_PARAM_COUNT(kDockListParams), &_tool_dock_list },
 	{ "editor_ui.dock.toggle", "editor_ui", "editor.ui.write", "打开/关闭/聚焦/浮动一个编辑器面板", "T2", false, false, false, kDockToggleParams, (int)AGENTHOST_PARAM_COUNT(kDockToggleParams), &_tool_dock_toggle },
-	{ "editor_ui.tool_mode.set", "editor_ui", "editor.ui.write", "切换 3D/2D 视口工具模式（选择/移动/旋转/缩放/变换/标尺）", "T2", false, false, false, kToolModeSetParams, (int)AGENTHOST_PARAM_COUNT(kToolModeSetParams), &_tool_tool_mode_set },
-	{ "editor_ui.snap.set", "editor_ui", "editor.ui.write", "开关吸附并设置平移/旋转/缩放步长", "T2", false, false, false, kSnapSetParams, (int)AGENTHOST_PARAM_COUNT(kSnapSetParams), &_tool_snap_set },
+	{ "editor_ui.tool_mode.set", "editor_ui", "editor.ui.write", "切换 3D/2D 视口工具模式（选择/移动/旋转/缩放/变换/标尺）", "T2", false, true, false, kToolModeSetParams, (int)AGENTHOST_PARAM_COUNT(kToolModeSetParams), &_tool_tool_mode_set },
+	{ "editor_ui.snap.set", "editor_ui", "editor.ui.write", "开关吸附并设置平移/旋转/缩放步长", "T2", false, true, false, kSnapSetParams, (int)AGENTHOST_PARAM_COUNT(kSnapSetParams), &_tool_snap_set },
 	{ "editor_ui.viewport.camera.get", "editor_ui", "editor.ui.read", "读视口相机：聚焦点、朝向角、距离、正交/透视、FOV、视口尺寸", "T1", false, false, false, kCameraGetParams, (int)AGENTHOST_PARAM_COUNT(kCameraGetParams), &_tool_camera_get },
-	{ "editor_ui.viewport.camera.set", "editor_ui", "editor.ui.write", "把视口相机放到指定位置与朝向（移动的是镜头，不是场景节点）", "T2", false, false, false, kCameraSetParams, (int)AGENTHOST_PARAM_COUNT(kCameraSetParams), &_tool_camera_set },
-	{ "editor_ui.viewport.focus_selection", "editor_ui", "editor.ui.write", "把视口对准当前选中的节点（等价 Focus Selection）", "T2", false, false, false, kFocusSelectionParams, (int)AGENTHOST_PARAM_COUNT(kFocusSelectionParams), &_tool_focus_selection },
-	{ "editor_ui.viewport.zoom", "editor_ui", "editor.ui.write", "缩放视口：3D 改相机距离（2D 无公开 setter）", "T2", false, false, false, kViewportZoomParams, (int)AGENTHOST_PARAM_COUNT(kViewportZoomParams), &_tool_viewport_zoom },
+	{ "editor_ui.viewport.camera.set", "editor_ui", "editor.ui.write", "把视口相机放到指定位置与朝向（移动的是镜头，不是场景节点）", "T2", false, true, false, kCameraSetParams, (int)AGENTHOST_PARAM_COUNT(kCameraSetParams), &_tool_camera_set },
+	{ "editor_ui.viewport.focus_selection", "editor_ui", "editor.ui.write", "把视口对准当前选中的节点（等价 Focus Selection）", "T2", false, true, false, kFocusSelectionParams, (int)AGENTHOST_PARAM_COUNT(kFocusSelectionParams), &_tool_focus_selection },
+	{ "editor_ui.viewport.zoom", "editor_ui", "editor.ui.write", "缩放视口：3D 改相机距离（2D 无公开 setter）", "T2", false, true, false, kViewportZoomParams, (int)AGENTHOST_PARAM_COUNT(kViewportZoomParams), &_tool_viewport_zoom },
 	{ "editor_ui.selection.get", "editor_ui", "editor.ui.read", "读当前选中的节点，区分顶层选中与全部选中；顺序是用户实际选择先后", "T1", false, false, false, kSelectionGetParams, (int)AGENTHOST_PARAM_COUNT(kSelectionGetParams), &_tool_selection_get },
 	{ "editor_ui.selection.set", "editor_ui", "editor.select", "把选中集替换/增删成给定节点列表（会触发面板联动刷新）", "T2", false, false, false, kSelectionSetParams, (int)AGENTHOST_PARAM_COUNT(kSelectionSetParams), &_tool_selection_set },
 	{ "editor_ui.selection.add", "editor_ui", "editor.select", "把节点追加进当前选中集（对已选中节点幂等）", "T2", false, false, false, kSelectionAddParams, (int)AGENTHOST_PARAM_COUNT(kSelectionAddParams), &_tool_selection_add },

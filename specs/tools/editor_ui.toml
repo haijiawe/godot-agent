@@ -46,6 +46,11 @@
 namespace = "editor_ui"
 description = "编辑器界面操作：主屏幕、面板、工具模式、视口相机与交互、选择、命令、对话框、截图"
 
+# 关于 dry_run：编辑器界面类工具**不在自己的参数里**收 dry_run。
+# dry_run 是 tools.call 这一层的参数（docs/06 §3.3.3），由 dispatcher 统一处理；
+# 工具自己的 params 里出现 dry_run 会被判为未知参数。这里五个 D2 工具声明
+# dry_run = true 表示“支持预演”，表示的是能力，不是参数。
+
 # ===========================================================================
 # 观察：先把"界面现在长什么样"变成可读数据（T1）
 # ===========================================================================
@@ -79,7 +84,7 @@ description = "面板/菜单树的展开层数。1 = 只到一级面板名"
 
 [[tool.returns]]
 fields = ["main_screen", "docks", "tool_mode", "snap", "viewports", "selection", "dialogs", "dirty"]
-notes  = "这是 UX 写操作的验收基准：写操作前后各取一次 snapshot，差异即“人看得见的变化”。任何 UX 写操作没有 snapshot 或截图作为后置证据，视为未完成（docs/14 §3）"
+notes  = "这是 UX 写操作的验收基准：写操作前后各取一次 snapshot，差异即“人看得见的变化”。任何 UX 写操作没有 snapshot 或截图作为后置证据，视为未完成（docs/14 §3）。filter.sections 可取 main_screen/docks/tool_mode/snap/viewports/selection/dialogs/dirty 的任意组合；其中 snap 段（enabled/grid/local_coords/rotate/scale/translate/vertex）是 editor_ui.snap.set 的独立验证读路径——没有 snap.get 工具，验吸附状态就读这一段"
 
 # ---------------------------------------------------------------------------
 
@@ -229,7 +234,7 @@ summary    = "切换 3D/2D 视口的工具模式：选择、移动、旋转、�
 capability = "editor.ui.write"
 tier       = "T2"
 undo       = false
-dry_run    = false
+dry_run    = true
 async      = false
 errors     = ["not_found", "invalid_params", "precondition_failed"]
 
@@ -246,16 +251,9 @@ type        = "object"
 required    = false
 description = "限定作用对象：{space: \"3d\"|\"2d\", viewport_index: int}。省略 = 当前主屏幕对应的编辑器，且作用于最后使用的视口"
 
-[[tool.params]]
-name        = "dry_run"
-type        = "bool"
-required    = false
-default     = false
-description = "true = 只返回“会切到哪个模式、该模式在目标视口是否可用”，不改变状态"
-
 [[tool.returns]]
 fields = ["space", "previous", "current", "applied", "warnings"]
-notes  = "不进撤销栈——工具模式是界面偏好，不是场景数据（docs/14 §5）。3D 侧没有公开 setter，实现必须走命令层或复刻菜单分发，见 docs/14 §1"
+notes  = "不进撤销栈——工具模式是界面偏好，不是场景数据（docs/14 §5）。3D 侧没有公开 setter：这些键只登记成 ED_SHORTCUT，既不在命令面板里也没有命令名，所以实现是“找到持有同一个 Shortcut 对象的按钮并发 pressed”，与用户点按钮走同一段代码；不是模拟按键（headless 下按键注入不生效）。见 docs/14 §1.1"
 
 # ---------------------------------------------------------------------------
 
@@ -265,7 +263,7 @@ summary    = "开关吸附并设置平移/旋转/缩放的步长。等价于按 
 capability = "editor.ui.write"
 tier       = "T2"
 undo       = false
-dry_run    = false
+dry_run    = true
 async      = false
 errors     = ["invalid_params", "precondition_failed", "unsupported"]
 
@@ -281,16 +279,9 @@ type        = "object"
 required    = false
 description = "限定命名空间：{space: \"3d\"|\"2d\"}。省略 = 当前主屏幕"
 
-[[tool.params]]
-name        = "dry_run"
-type        = "bool"
-required    = false
-default     = false
-description = "true = 只回显改后数值，不落状态"
-
 [[tool.returns]]
-fields = ["enabled", "translate", "rotate", "scale", "vertex", "applied", "warnings"]
-notes  = "不进撤销栈。吸附步长是编辑器设置，不是场景数据"
+fields = ["enabled", "translate", "rotate", "scale", "vertex", "grid", "applied", "would_apply", "warnings"]
+notes  = "不进撤销栈。吸附步长是编辑器设置，不是场景数据。dry_run 回的是“应用之后将会变成的样子”而不是当前值，并给 would_apply=true；applied 的语义是“真实状态现在就是请求的样子”，幂等重设也算 true。grid 不走 set_state（引擎没有这个分支），走菜单项 spatial_editor/view_grid，所以必须命令后再读一次真实状态才能说 applied"
 
 # ---------------------------------------------------------------------------
 # 视口相机（不改场景，只改"视角"）
@@ -324,7 +315,7 @@ summary    = "把视口相机放到指定位置与朝向。等价于在视口里
 capability = "editor.ui.write"
 tier       = "T2"
 undo       = false
-dry_run    = false
+dry_run    = true
 async      = false
 errors    = ["invalid_params", "precondition_failed", "unsupported"]
 
@@ -340,13 +331,6 @@ type        = "object"
 required    = false
 description = "{space: \"3d\"|\"2d\", viewport_index: int}。省略 = 主视口"
 
-[[tool.params]]
-name        = "dry_run"
-type        = "bool"
-required    = false
-default     = false
-description = "true = 只回显改后的相机参数，不动相机"
-
 [[tool.returns]]
 fields = ["before", "after", "applied"]
 notes  = "不进撤销栈——移动相机不是场景编辑，进撤销栈会让 Ctrl+Z 变成“退回上一个视角”（docs/14 §5 硬规则）。2D 侧 zoom 与 view_offset 没有公开 setter，实现受限，见 docs/14 §1"
@@ -359,7 +343,7 @@ summary    = "把视口对准当前选中的节点。等价于按 F / CmdOrCtrl+
 capability = "editor.ui.write"
 tier       = "T2"
 undo       = false
-dry_run    = false
+dry_run    = true
 async      = false
 errors    = ["precondition_failed", "not_found", "unsupported"]
 
@@ -368,13 +352,6 @@ name        = "filter"
 type        = "object"
 required    = false
 description = "{space: \"3d\"|\"2d\", viewport_index: int, mode: \"selection\"|\"aabb\"|\"origin\"}。mode 省略 = selection；origin = 对准世界原点"
-
-[[tool.params]]
-name        = "dry_run"
-type        = "bool"
-required    = false
-default     = false
-description = "true = 只回显“将对准哪个包围盒”，不动相机"
 
 [[tool.returns]]
 fields = ["focused", "target_aabb", "viewport_index", "camera_after"]
@@ -388,7 +365,7 @@ summary    = "缩放视口：2D 改画面缩放比，3D 改相机距离（等价
 capability = "editor.ui.write"
 tier       = "T2"
 undo       = false
-dry_run    = false
+dry_run    = true
 async      = false
 errors    = ["invalid_params", "precondition_failed", "quota_exceeded"]
 
@@ -403,13 +380,6 @@ name        = "filter"
 type        = "object"
 required    = false
 description = "{space: \"3d\"|\"2d\"}。省略 = 当前主屏幕"
-
-[[tool.params]]
-name        = "dry_run"
-type        = "bool"
-required    = false
-default     = false
-description = "true = 只回显缩放后的 zoom / distance"
 
 [[tool.returns]]
 fields = ["before", "after", "clamped"]
@@ -781,7 +751,7 @@ description = "命令属于“会改项目/文件”的类别（保存、导出�
 
 [[tool.returns]]
 fields = ["command", "executed", "snapshot_after", "dialog_opened", "warnings"]
-notes  = "undo 字段为 false 是刻意的：命令内部大多自己创建 UndoRedo action，外面再包一层会产生“一次 Ctrl+Z 只退一半”的错位（docs/14 §5）。命令背后改了场景时，按命令自己产生的 undo_seq 记录"
+notes  = "undo 字段为 false 是刻意的：命令内部大多自己创建 UndoRedo action，外面再包一层会产生“一次 Ctrl+Z 只退一半”的错位（docs/14 §5）。命令背后改了场景时，按命令自己产生的 undo_seq 记录。警告：部分命令会弹对话框甚至等用户输入（editor/template_generator/generate 实测会弹 2 个对话框），headless 下没有窗口可点会一直悬着；agent 应先 command.list 确认键名，对不确定的命令别盲试"
 
 # ---------------------------------------------------------------------------
 # 对话框：必须异步、必须能超时、必须能取消（T3）

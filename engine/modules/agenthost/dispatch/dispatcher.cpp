@@ -1217,7 +1217,7 @@ Dispatcher::CallResult Dispatcher::_method_tools_call(Session &r_session, const 
 	if (dry_run && !def->dry_run) {
 		cr.ok = false;
 		cr.error = rpc::ErrorCode::InvalidParams;
-		cr.message = vformat(String::utf8("%s 不支持 dry_run（它是只读工具，本身就没有副作用）"), name);
+		cr.message = vformat(String::utf8("%s 不支持 dry_run（该工具没有实现预演，只能直接执行）"), name);
 		cr.data["param"] = "dry_run";
 		cr.data["tool"] = name;
 		return cr;

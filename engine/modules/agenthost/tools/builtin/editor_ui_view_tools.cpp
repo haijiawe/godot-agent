@@ -174,10 +174,10 @@ ToolOutcome _tool_tool_mode_set(ToolContext &p_ctx) {
 			return ToolOutcome::success(result);
 		}
 
-		if (!_palette_run(command)) {
+		if (!_run_action(command)) {
 			Dictionary data;
 			data["command"] = command;
-			data["fix"] = String::utf8("命令面板里没有这个键：该构建可能没编入 3D 编辑器插件");
+			data["fix"] = String::utf8("这个键既不在命令面板里，EditorSettings 里也没有同名快捷键：该构建可能没编入 3D 编辑器插件");
 			return ToolOutcome::failure(rpc::ErrorCode::Unsupported,
 					vformat(String::utf8("命令 %s 不可用"), command), data);
 		}
@@ -328,6 +328,11 @@ ToolOutcome _tool_snap_set(ToolContext &p_ctx) {
 	// 读-改-写整份 state：Node3DEditor::set_state 是按字典里出现的键逐项回写
 	// 的（node_3d_editor_plugin.cpp:434-489），所以只放要改的键。
 	Dictionary patch;
+	// grid 走命令而不是 patch（set_state 不回写 show_grid），所以它是否"生效"
+	// 要单独记账，否则只改 grid 时 applied 会说 false 而网格其实变了。
+	bool grid_requested = false;
+	bool grid_would_change = false;
+	bool requested_grid_value = false;
 	const Dictionary current_state = editor->get_state();
 
 	if (props.has("enabled")) {
@@ -398,11 +403,15 @@ ToolOutcome _tool_snap_set(ToolContext &p_ctx) {
 		// （node_3d_editor_plugin.cpp:434-489 没有 show_grid 分支），只能走命令。
 		const bool current_grid = bool(current_state.get("show_grid", false));
 		if (current_grid != v) {
+			grid_requested = true;
+			requested_grid_value = v;
 			if (dry) {
+				grid_would_change = true;
 				warnings.push_back(String::utf8("dry_run：将会执行命令 spatial_editor/view_grid"));
-			} else if (!_palette_run("spatial_editor/view_grid")) {
+			} else if (!_run_action("spatial_editor/view_grid")) {
 				warnings.push_back(String::utf8("命令 spatial_editor/view_grid 不可用，网格未改变"));
 			}
+			// 命令成功也只说明"事件发出去了"，是否生效由下面的真实状态比对判定。
 		}
 	}
 
@@ -410,7 +419,19 @@ ToolOutcome _tool_snap_set(ToolContext &p_ctx) {
 		editor->set_state(patch);
 	}
 
-	const Dictionary after = dry ? current_state : editor->get_state();
+	// dry_run 时 after 必须是"应用 patch 之后的样子"，而不是当前值。
+	// 预演的价值在于让调用方看到将会变成什么（docs/06 §3.3.3）；
+	// 回当前值等于没预演，调用方会以为"改了也没变化"。
+	Dictionary after;
+	if (dry) {
+		after = current_state.duplicate();
+		for (const KeyValue<Variant, Variant> &kv : patch) {
+			after[kv.key] = kv.value;
+		}
+	} else {
+		after = editor->get_state();
+	}
+
 	Dictionary result;
 	result["enabled"] = after.get("snap_enabled", false);
 	result["translate"] = after.get("translate_snap", 0.0);
@@ -419,19 +440,58 @@ ToolOutcome _tool_snap_set(ToolContext &p_ctx) {
 	result["local_coords"] = after.get("local_coords", false);
 	result["grid"] = after.get("show_grid", false);
 	result["vertex"] = after.get("vertex_snap_use_collision", false);
+
+	// applied 的语义是"真实状态现在就是请求的样子"，不是"我执行过代码"。
+	// 逐项把 patch 里的值跟真实状态比对：任一项不匹配就不能说成功。
+	// （曾经这里只特判了 snap_enabled、其它键无条件置 true，于是只改 grid 时
+	//  回 applied:false 而网格其实变了、改 translate 时又不校验是否真生效。）
+	// grid 走命令，不经过 patch，所以它单独用 "命令后再读真实状态" 判定。
 	bool applied = false;
 	if (!dry) {
-		for (const KeyValue<Variant, Variant> &kv : patch) {
-			if (String(kv.key) == "snap_enabled" && bool(after.get("snap_enabled", false)) != bool(kv.value)) {
-				continue;
+		bool patch_ok = false;
+		if (!patch.is_empty()) {
+			patch_ok = true;
+			for (const KeyValue<Variant, Variant> &kv : patch) {
+				const Variant cur = after.get(kv.key, Variant());
+				bool same = false;
+				if (cur.get_type() == Variant::FLOAT && kv.value.get_type() == Variant::FLOAT) {
+					same = Math::is_equal_approx(double(cur), double(kv.value));
+				} else if (cur.get_type() == Variant::FLOAT && kv.value.get_type() == Variant::INT) {
+					same = Math::is_equal_approx(double(cur), double(int64_t(kv.value)));
+				} else if (cur.get_type() == Variant::INT && kv.value.get_type() == Variant::FLOAT) {
+					same = Math::is_equal_approx(double(int64_t(cur)), double(kv.value));
+				} else {
+					same = (cur.get_type() == kv.value.get_type()) && (cur == kv.value);
+				}
+				if (!same) {
+					patch_ok = false;
+					warnings.push_back(vformat(String::utf8("设置 %s 没有生效：期望 %s，实际 %s"),
+							String(kv.key), String(Variant(kv.value)), String(cur)));
+					break;
+				}
 			}
-			applied = true;
-			break;
+		}
+		applied = patch_ok;
+		// grid 走命令，命令"发出去了"不等于"生效了"：必须再读真实状态。
+		// （实测过：命令返回 true 但 show_grid 没变——把命令的返回值当成
+		//  生效会让我们对 agent 撒谎。）
+		if (grid_requested) {
+			const bool now = bool(after.get("show_grid", false));
+			if (now == requested_grid_value) {
+				applied = true;
+			} else {
+				warnings.push_back(vformat(String::utf8("网格没有变成 %s（命令已发出但状态未变，可能是 headless 下网格不参与构建）"),
+						requested_grid_value ? "true" : "false"));
+			}
 		}
 	}
 	result["applied"] = applied;
 	if (dry) {
 		result["dry_run"] = true;
+		// 预演专用：告诉调用方"真执行的话会改动什么"。
+		if (!patch.is_empty() || grid_would_change) {
+			result["would_apply"] = true;
+		}
 	}
 	if (!warnings.is_empty()) {
 		result["warnings"] = warnings;
@@ -725,7 +785,7 @@ ToolOutcome _tool_focus_selection(ToolContext &p_ctx) {
 		command = "spatial_editor/focus_origin";
 	}
 
-	bool focused = _palette_run(command);
+	bool focused = _run_action(command);
 	if (!focused) {
 		// 命令不可用时的退路：视口自己有公开的 focus_selection()。
 		Node3DEditorViewport *vp = _viewport3d(index);

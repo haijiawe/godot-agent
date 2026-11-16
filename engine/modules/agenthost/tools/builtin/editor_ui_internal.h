@@ -78,6 +78,7 @@
 
 #ifdef TOOLS_ENABLED
 #include "core/config/engine.h"
+#include "core/input/shortcut.h"
 #include "core/math/aabb.h"
 #include "core/math/math_funcs.h"
 #include "core/templates/hash_set.h"
@@ -95,6 +96,7 @@
 #include "editor/settings/editor_settings.h"
 #include "scene/3d/visual_instance_3d.h"
 #include "scene/debugger/canvas_item_manipulator.h"
+#include "scene/gui/base_button.h"
 #include "scene/gui/dialogs.h"
 #include "scene/gui/menu_bar.h"
 #include "scene/gui/menu_button.h"
@@ -598,6 +600,141 @@ inline bool _palette_run(const String &p_key) {
 	}
 	_palette()->execute_command(p_key);
 	return true;
+}
+
+// 用快捷键执行一个"只登记了快捷键、没进命令面板"的动作。
+//
+// 为什么需要这条路（4.8 的真实机制，不是猜的）：
+//   ED_SHORTCUT(p_path, ...)          只把快捷键登记进 EditorSettings；
+//   ED_SHORTCUT_AND_COMMAND(...)      额外调 EditorCommandPalette::add_shortcut_command()，
+//                                     才会出现在命令面板的 commands 里
+//                                     （editor_command_palette.cpp:358-366）。
+// 3D 工具模式的 5 个用的是**前者**
+// （node_3d_editor_plugin.cpp:3415/3427/3438/3449/3460），所以
+// _palette_run("spatial_editor/tool_select") 恒为 false —— 这跟 headless 无关，
+// 有界面的构建里命令面板同样搜不到它们。
+//
+// 三条回退路径，按顺序尝试：
+//
+// ① 找到持有**同一个 Shortcut 对象**的按钮，发它的 pressed 信号。
+//    这就是用户点那个按钮时发生的事（connect 在 :3414/3426/3437/3448/3459，
+//    连到 Node3DEditor::_menu_item_pressed），而且它不经过输入系统，所以
+//    在 headless 里同样可靠。匹配用 Ref 指针同一性：ED_GET_SHORTCUT(p_path)
+//    返回的就是当初 ED_SHORTCUT 登记、再 set_shortcut() 交给按钮的那个对象。
+//
+// ② 找到持有同一个 Shortcut 对象的 **PopupMenu check 项**，activate_item 它。
+//    有些键只注册在菜单项上（node_3d_editor_plugin.cpp:3754 的
+//    add_check_shortcut("spatial_editor/view_grid", ...)），没有对应按钮；
+//    效果由菜单项处理器完成（:964 的 MENU_VIEW_GRID），所以激活该项＝用户点它。
+//
+// ③ 实在找不到，才把 Shortcut 包成 InputEventShortcut 塞进视口
+//    （命令面板对 ED_SHORTCUT_AND_COMMAND 做的正是这件事：
+//    editor_command_palette.cpp:289-294）。
+//    **这条在 headless 下不生效**：快捷键要靠 shortcut_context 可见 + 视口
+//    有焦点才会被接住，而 headless 的编辑器主屏幕不满足这些条件——实测
+//    注入成功但 get_tool_mode() 不变（applied:false）。留它是因为在有界面的
+//    构建里它是有效的，且成本只有几十行。
+//
+// 副作用要说清：注入的是"用户点了这个按钮/按了这个键"，所以
+//   1. 它不进撤销栈（符合本文件的硬规则 2）；
+//   2. 不能凭"注入成功"就报成功：调用方必须再读真实状态确认
+//      （tool_mode.set 用 get_tool_mode() 复查，见 editor_ui_view_tools.cpp）。
+inline BaseButton *_find_button_for_shortcut(Node *p_root, const Ref<Shortcut> &p_shortcut) {
+	if (p_root == nullptr || p_shortcut.is_null()) {
+		return nullptr;
+	}
+	BaseButton *btn = Object::cast_to<BaseButton>(p_root);
+	if (btn != nullptr && btn->get_shortcut() == p_shortcut) {
+		return btn;
+	}
+	const int n = p_root->get_child_count();
+	for (int i = 0; i < n; i++) {
+		BaseButton *found = _find_button_for_shortcut(p_root->get_child(i), p_shortcut);
+		if (found != nullptr) {
+			return found;
+		}
+	}
+	return nullptr;
+}
+
+// 找持有同一个 Shortcut 对象的 PopupMenu 项。匹配同样用 Ref 指针同一性
+// （add_check_shortcut 把同一个 Shortcut 对象交给了菜单项）。r_index 回填
+// 命中的项下标；返回 nullptr 表示没找到。
+inline PopupMenu *_find_menu_with_shortcut(Node *p_root, const Ref<Shortcut> &p_shortcut, int &r_index) {
+	if (p_root == nullptr || p_shortcut.is_null()) {
+		return nullptr;
+	}
+	PopupMenu *pm = Object::cast_to<PopupMenu>(p_root);
+	if (pm != nullptr) {
+		const int n = pm->get_item_count();
+		for (int i = 0; i < n; i++) {
+			if (pm->get_item_shortcut(i) == p_shortcut) {
+				r_index = i;
+				return pm;
+			}
+		}
+	}
+	const int n = p_root->get_child_count();
+	for (int i = 0; i < n; i++) {
+		PopupMenu *found = _find_menu_with_shortcut(p_root->get_child(i), p_shortcut, r_index);
+		if (found != nullptr) {
+			return found;
+		}
+	}
+	return nullptr;
+}
+
+inline bool _run_shortcut(const String &p_key) {
+	Ref<Shortcut> sc = ED_GET_SHORTCUT(p_key);
+	if (sc.is_null()) {
+		return false;
+	}
+	EditorNode *en = EditorNode::get_singleton();
+	if (en == nullptr) {
+		return false;
+	}
+
+	// 路径 ①：发按钮的 pressed（headless 下唯一可靠的路径）
+	BaseButton *btn = _find_button_for_shortcut(en, sc);
+	if (btn != nullptr) {
+		// 用字面 StringName 而不是 SceneStringName 宏：那个宏要拖
+		// scene/scene_string_names.h，而这里只需要一个字符串常量。
+		btn->emit_signal(StringName("pressed"));
+		return true;
+	}
+
+	// 路径 ②：激活菜单里的同名 check 项。
+	// 像 spatial_editor/view_grid 这种键注册在 PopupMenu 的 check 项上
+	// （node_3d_editor_plugin.cpp:3754 的 add_check_shortcut），既没有
+	// 对应 BaseButton、也不在命令面板里。它的效果由菜单项处理器完成
+	// （:964 的 MENU_VIEW_GRID 分支），所以"按下这一项"就是发它的
+	// id_pressed；activate_item 自己**不**翻转 checked（翻转是处理器做的，
+	// popup_menu.cpp:2581 的 toggle_item_checked 是另一个 API），不会双翻。
+	int item_index = -1;
+	PopupMenu *pm = _find_menu_with_shortcut(en, sc, item_index);
+	if (pm != nullptr) {
+		pm->activate_item(item_index);
+		return true;
+	}
+
+	// 路径 ③：注入快捷键事件（有界面的构建里有效，headless 下不生效）
+	if (en->get_viewport() == nullptr) {
+		return false;
+	}
+	Ref<InputEventShortcut> ev;
+	ev.instantiate();
+	ev->set_shortcut(sc);
+	en->get_viewport()->push_input(ev, false);
+	return true;
+}
+
+// 执行一个动作：命令面板里有就走面板，没有就退回快捷键注入。
+// 返回值只表示"事件已发出"，不表示"效果已发生"——效果必须由调用方读状态确认。
+inline bool _run_action(const String &p_key) {
+	if (_palette_run(p_key)) {
+		return true;
+	}
+	return _run_shortcut(p_key);
 }
 
 // 命令键的显示名。Command::name 是私有成员（editor_command_palette.h:46-52），

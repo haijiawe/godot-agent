@@ -71,6 +71,43 @@ add_command(command_name, E.key,
 
 **同名命令会 `ERR_FAIL`**：`add_command` 对重复键直接 `ERR_FAIL_COND_MSG(commands.has(p_key_name), ...)`（`editor/settings/editor_command_palette.cpp:220-234`），而 `execute_command` 对不存在的键同样 `ERR_FAIL_COND_MSG(!commands.has(...))`（`:253-266`）。所以 `command.run` 的实现必须：**先查表，存在才调**；不存在返回 `not_found`，绝不能把 `ERR_FAIL` 交给用户看。
 
+### 1.1.1 落地的执行阶梯（真机实测后追加）
+
+`ED_SHORTCUT` 只登记快捷键、`ED_SHORTCUT_AND_COMMAND` 才同时注册成命令（见上一节的命令层边界）。于是有一批键**既不在命令面板里、也没有命令名**——3D 工具模式那五个（`spatial_editor/tool_select` 等）与 `spatial_editor/view_grid` 都是这样。对着这种键调 `execute_command` 只会得到"命令不可用"。
+
+所以实现里 `_run_action(key)` 走一条**四级阶梯**，逐级降级、每级都比上一级更接近"模拟输入"：
+
+| 级 | 做什么 | 覆盖哪些键 | headless 可用 |
+|---|---|---|---|
+| ① | `EditorCommandPalette::execute_command(key)` | 所有 `ED_SHORTCUT_AND_COMMAND` 注册的键 | ✅ |
+| ② | 找到**持有同一个 `Shortcut` 对象**的 `BaseButton`，`emit_signal("pressed")` | 有按钮的快捷键（3D 工具模式五档） | ✅ |
+| ③ | 找到持有同一个 `Shortcut` 对象的 **`PopupMenu` check 项**，`activate_item(i)` | 只注册在菜单项上的键（`spatial_editor/view_grid`） | ✅ |
+| ④ | 把 `Shortcut` 包成 `InputEventShortcut` 塞进 `EditorNode::get_viewport()->push_input(ev, false)` | 兜底 | ❌ 不生效 |
+
+第②③级之所以可靠，是因为它们走的是**用户点那个控件**时走的同一段代码（`pressed` / `id_pressed` 的 connect 目标就是菜单处理器），完全绕开输入系统与焦点。第④级在 headless 下**实测无效**：注入返回成功但状态不变——headless 的主屏幕没有可见的 `shortcut_context`、视口没有焦点，快捷键事件不会被接住。留它只为有界面的构建。
+
+匹配用 **`Ref<Shortcut>` 指针同一性**（`ED_GET_SHORTCUT(key)` 返回的就是当初 `ED_SHORTCUT` 登记、再 `set_shortcut()` 交给控件的那个对象），不是比字符串名字——名字本地化后会变。
+
+**`PopupMenu::activate_item` 不会自己翻转 check 状态**（`scene/gui/popup_menu.cpp:3184-3236` 只 hide + 发 `id_pressed`/`index_pressed`；翻转是处理器做的，`toggle_item_checked` 是另一个 API）。这一点很重要：如果它自己翻转，处理器再按 `!is_checked` 取反就会翻两次、状态回到原点。
+
+### 1.1.2 `applied` 与 `dry_run` 的语义（这两个字段曾经都是错的）
+
+写操作类 UX 工具必须能回答两个问题，且**答案要能独立验证**：
+
+- **`dry_run`（在 `tools.call` 这一层，不在工具参数里）**：回包必须是"**应用之后将会变成的样子**"，而不是当前值。曾经 `snap.set` 的 dry_run 直接回 `current_state`，于是"预演"和"我现在是什么"一模一样，等于没有预演。现在 dry 时会先用 patch 覆写一份状态副本再回报，并额外给 `would_apply: true`。
+- **`applied`**：语义是"**真实状态现在就是请求的样子**"，不是"我执行过代码"。曾经它只特判 `snap_enabled`、其它键无条件置 `true`；而 `grid` 走命令时又完全不参与判定，于是出现"回 `applied: false` 但网格其实变了"和"命令返回 true 但状态没变却报 `applied: true`"两种谎话。现在的规则：
+  1. 逐项把 patch 与**重新读到的真实状态**比对（浮点用 `Math::is_equal_approx`，容忍 int/float 交叉），任一不匹配就 `applied: false` 并给一条 `设置 X 没有生效：期望 A，实际 B` 的 warning；
+  2. 走命令的那部分（如 `grid`）同样要**命令后再读一次真实状态**才敢说成功；
+  3. 幂等重设（请求的值已经等于当前值）算 `applied: true`——"状态符合请求"就是成功，哪怕这一轮什么都没动。
+
+这三条合起来才能让 agent 相信回包。`docs/14 §3「可见性即正确性」`说的是"给证据"，这一节说的是"证据必须是被验证过的"。
+
+### 1.1.3 `command.run` 的危险面（实测）
+
+`command.run` 是最强的入口，也是最容易出事的一个：**部分命令会弹出对话框并等用户输入**。实测 `editor/template_generator/generate` 一次弹出 2 个对话框（Project Settings 提示 + 文件选择），headless 下没有窗口可点，命令会一直悬着。
+
+所以：`command.list` 必须是 agent 的**第一步**（80 条命令，形如 `{"key":"editor/save_scene","name":"save scene","shortcut":"Ctrl+S","has_shortcut":true}`），对不确定的命令不要盲试。将来的版本应考虑给命令加风险标注（`destructive`/`opens_dialog`），把确认门挂在 `command.run` 上，而不是让它与"切主屏幕"共用同一条通道。
+
 ### 1.2 L2 状态层：直接用公开接口改状态
 
 状态层的可靠性取决于"这个 setter 到底存不存在"。逐个核对的结果（Godot 4.8 master 工作树）：

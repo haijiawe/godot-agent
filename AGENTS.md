@@ -334,3 +334,12 @@ for _s in (sys.stdout, sys.stderr):
 
 已加的五个入口：`test_m1.py`、`test_m3.py`、`run_all.py`、`run_engine.py`、`bench_rtt.py`。
 新建入口脚本照做；不要依赖调用者设 `PYTHONIOENCODING`。
+
+### 7.20 编辑器界面类工具：动作要"按控件"，结果要"读回来"
+
+写 UX 工具时有两条容易一路错到底的经验：
+
+1. **别用模拟按键当默认手段**。`ED_SHORTCUT` 只登记快捷键、`ED_SHORTCUT_AND_COMMAND` 才注册成命令，所以有一批键根本不在命令面板里（3D 工具模式五档、`spatial_editor/view_grid`）。正确阶梯是：命令面板 → 找到持有同一个 `Ref<Shortcut>` 的 `BaseButton` 发 `pressed` → 找到持有同一个 `Shortcut` 的 `PopupMenu` check 项 `activate_item(i)` → 最后才是 `push_input` 注入。前三级走"用户点那个控件"的同一段代码，headless 下可靠；第四级在 headless 下**实测无效**（注入成功但不生效）。匹配用 `Ref` 指针同一性，不要比名字。
+2. **`applied` 必须拿真实状态验证，不能用"代码执行过"代替**。判断方式是写完重新读一次状态、逐项比对（浮点用 `Math::is_equal_approx`），不一致就 `applied: false` 并给一条"期望 A 实际 B"的 warning。走命令的那部分（例如网格开关）同样要命令后再读一次。`dry_run` 回包要是"**将会变成的样子**"而不是当前值，否则预演等于没做。
+
+这两条都是踩过才写下的：`snap.set` 的 `applied` 曾经只特判一个键、其余无条件 `true`，`dry_run` 曾经直接回当前值；`tool_mode.set` 曾经因为键不在命令面板而恒报"命令不可用"。
