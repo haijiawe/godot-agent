@@ -342,15 +342,24 @@ Dictionary build_tool_schema(const ToolDef &p_def) {
 			prop["items"] = items;
 		}
 
-		if (ps.min_value != INT64_MIN) {
-			prop["minimum"] = ps.min_value;
-		}
-		if (ps.max_value != INT64_MAX) {
-			prop["maximum"] = ps.max_value;
-		}
-		if (ps.clamp_high) {
-			// 明说这条不会因为超上限而失败：agent 才不会为了"安全"把 limit 写成 500。
-			prop["x-clamps-to-maximum"] = true;
+		// 范围与 clamp 只对 int 报，规则与 _tool_entry()（detail=params 档）逐字一致。
+		//
+		// 必须加这个类型守卫：ParamSpec 里 min_value/max_value 的初值是 0（不是
+		// INT64_MIN/INT64_MAX），非数值参数的声明通常不写 min/max，于是这里会输出
+		// {"type":"string","minimum":0,"maximum":0}——一个字符串参数标着"最小 0 最大 0"。
+		// 两档对同一个参数给出不同说法，正是 docs/08 里说的"双方都不报错，只是结果不对"。
+		// handle 是引擎内部对象号，越界没有"合法区间"可言，同理不报。
+		if (spec_type == "int") {
+			if (ps.min_value != INT64_MIN) {
+				prop["minimum"] = ps.min_value;
+			}
+			if (ps.max_value != INT64_MAX) {
+				prop["maximum"] = ps.max_value;
+			}
+			if (ps.clamp_high) {
+				// 明说这条不会因为超上限而失败：agent 才不会为了"安全"把 limit 写成 500。
+				prop["x-clamps-to-maximum"] = true;
+			}
 		}
 		if (ps.def.kind != DefaultValue::NONE) {
 			prop["default"] = ps.def.to_variant();

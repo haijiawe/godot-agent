@@ -186,6 +186,13 @@ runtime 注入（`dispatcher` 本身就有 `try_handle_off_main_thread`）。
   "没写说明"和"这个参数不存在"。
 - `min` / `max` 只对 `int` 且边界不是 `INT64_MIN` / `INT64_MAX` 时出现；
   `handle` 是引擎内部对象号，没有"合法区间"可言。
+  **这条规则在 `tools.schema` 那一档必须逐字相同**：`build_tool_schema()` 里同样
+  只对 `int` 输出 `minimum` / `maximum` / `x-clamps-to-maximum`。曾经漏了那里
+  的类型守卫，`ParamSpec::min_value` 的初值 0 被当真，于是
+  `editor_ui.main_screen.switch` 的 `name`（字符串）在 schema 里成了
+  `{"type":"string","minimum":0,"maximum":0}`——`params` 档完全看不出来，
+  只有拿 schema 去校验参数的客户端才会被误导。两档各写一遍判断，
+  就一定会有一边忘记改。
 - `tier` 原样来自 `ToolDef::tier`；为 `nullptr` 时输出空字符串，**不补假层级**——
   层级决定 agent 敢不敢直接调用它，编一个 `"T1"` 比缺字段危险得多。
 - `count` 恒等于**本次返回**的 `tools` 长度（`namespace` 过滤之后）。
