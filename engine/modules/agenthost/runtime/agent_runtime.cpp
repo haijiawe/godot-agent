@@ -54,6 +54,15 @@ AgentHost::AgentHost() {
 	event_hub = memnew(agenthost::EventHub);
 	dispatcher->set_event_hub(event_hub);
 
+	// 异步任务队列：task.progress / task.finished 的采集源。
+	//
+	// 建在 event_hub 之后（它要把事件交给 hub），并立刻注入 dispatcher
+	// （工具通过 ToolContext::tasks 拿）。推进在 _on_process_frame 里，
+	// 与 event_hub->tick() 同一帧、且必须在它**之前**——任务这一帧推进出的事件
+	// 才有机会在同一个 tick 里被刷出去。
+	task_queue = memnew(agenthost::TaskQueue(event_hub));
+	dispatcher->set_task_queue(task_queue);
+
 	// 引擎日志旁听（M4 补齐）：AgentLogger 把自己挂进 OS 的 logger 多播，
 	// 于是 print_line / ERR_PRINT / WARN_PRINT 的输出我们能原样收到，
 	// 不用改上游任何一个调用点。
@@ -152,6 +161,16 @@ AgentHost::~AgentHost() {
 		ws->set_handler(nullptr);
 		memdelete(ws);
 		ws = nullptr;
+	}
+
+	// 任务队列必须先于 event_hub 释放：它析构前可能还在推进任务，
+	// 而那些任务会（通过 hub_）往事件队列里投递。反过来就是 use-after-free。
+	if (task_queue) {
+		if (dispatcher) {
+			dispatcher->set_task_queue(nullptr);
+		}
+		memdelete(task_queue);
+		task_queue = nullptr;
 	}
 
 	if (event_hub) {
@@ -318,6 +337,13 @@ void AgentHost::_on_process_frame() {
 		ready_info["mode"] = Engine::get_singleton()->is_editor_hint() ? String("editor") : String("game");
 		ready_info["port"] = listen_port;
 		event_hub->notify_engine_ready(ready_info);
+
+		// 任务推进放在 hub->tick() 之前：这一帧推出来的 task.progress /
+		// task.finished 才可能在同一次 tick 里出站。顺序反了不会丢事件，
+		// 但会让"每一条事件都晚一帧"，长任务里叠起来就是肉眼可见的滞后。
+		if (task_queue) {
+			task_queue->tick();
+		}
 
 		event_hub->tick();
 	}

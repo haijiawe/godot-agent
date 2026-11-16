@@ -152,9 +152,14 @@ public:
 	int subscriber_count(const StringName &p_name) const;
 
 	// 这个事件在本进程里现在有没有可靠的采集源。
-	// 订阅成功但返回 false 的事件（现在只剩 task.progress / task.finished）
-	// **永远不会来**——dispatcher 把它放进 agent.subscribe 回包的 unavailable 里，
-	// 免得 agent 等一个不存在的通知（这比静默吞掉订阅诚实得多）。
+	// 订阅成功但返回 false 的事件**永远不会来**——dispatcher 把它放进
+	// agent.subscribe 回包的 unavailable 里，免得 agent 等一个不存在的通知
+	// （这比静默吞掉订阅诚实得多）。
+	//
+	// 2026-11-17 起协议里的 9 条事件全部有源（task.progress / task.finished
+	// 由 event/task_queue.cpp 的帧切片任务队列提供），所以正常情况下
+	// unavailable 应当是空数组。留着这个机制是因为"将来加一条事件名却忘了
+	// 接源"是可预期的错误，那时它会把话说清楚。
 	bool has_source(const StringName &p_name) const;
 
 	static bool is_known_event(const String &p_name);

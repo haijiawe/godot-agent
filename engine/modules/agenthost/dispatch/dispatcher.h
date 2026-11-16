@@ -19,6 +19,7 @@
 namespace agenthost {
 
 class EventHub;
+class TaskQueue;
 
 // 配额与限制的**默认值**。
 //
@@ -92,6 +93,17 @@ public:
 	// 回传给 p_fn。dispatch/ 不 include undo_seam.h，只认识一个指针、一个函数指针。
 	void set_undo_service(UndoService *p_service, UndoAvailabilityFn p_fn = nullptr, void *p_ctx = nullptr);
 	UndoService *get_undo_service() const { return undo_; }
+
+	// 注入异步任务队列（runtime 持有，见 event/task_queue.h）。
+	//
+	// dispatch/ 只认识一个不透明指针：工具通过 ToolContext::tasks 提交任务，
+	// 队列怎么推进、发什么事件由 event/ 决定。为空 = 本进程没有任务队列，
+	// 工具必须退回同步执行（不能报 "queued" 却没人在推进）。
+	//
+	// 也用于 agent.stats 的 tasks.inflight：以前那里恒为 0 并注明
+	// "M1 全是同步工具"，现在有真值可报。
+	void set_task_queue(TaskQueue *p_queue);
+	TaskQueue *get_task_queue() const { return tasks_; }
 
 	// 当前撤销是否可用（每次调用都问 p_fn 的真值）。
 	bool is_undo_available() const;
@@ -453,6 +465,8 @@ private:
 	// 事件中枢（不拥有，见 set_event_hub 的注释）。为空 = 事件功能未启用。
 	EventHub *hub_ = nullptr;
 	UndoService *undo_ = nullptr;
+	// 异步任务队列（不拥有，见 set_task_queue 的注释）。
+	TaskQueue *tasks_ = nullptr;
 	// 撤销可用性的问询函数与上下文（见 set_undo_service 的注释）。
 	// 不可用（或 undo_ 为空）时，所有 ToolDef::undo == true 的工具从 tools.list 里消失。
 	UndoAvailabilityFn undo_available_fn_ = nullptr;

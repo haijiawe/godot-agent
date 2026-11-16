@@ -54,6 +54,7 @@ M1–M3 的交互是**纯请求-响应**：agent 问，引擎答。这在一种�
 ```
 event/event_hub.h/.cpp   EventHub：订阅表 + 每帧 tick（合并/限流/投递）+ get_stats()
 event/engine_logger.{h,cpp}  AgentLogger：把 ::OS 的日志旁听成 log 事件（限速 20 条/秒）
+event/task_queue.h/.cpp  TaskQueue：帧切片队列，推进时发 task.progress / task.finished
 dispatch/dispatcher_events.cpp   agent.subscribe / agent.unsubscribe 的参数校验与回包
 runtime/agent_runtime.cpp        AgentHost 持有 EventHub，process_frame 里调 tick()
 ```
@@ -78,6 +79,8 @@ runtime/agent_runtime.cpp        AgentHost 持有 EventHub，process_frame 里�
 | `engine.ready` | 无信号，由 `AgentHost` 调 `EventHub::notify_engine_ready()` | `event/event_hub.cpp`（进程内只发一次；无订阅者时不消耗这次机会） |
 | `engine.shutting_down` | 无信号，由 `AgentHost` 调 `EventHub::notify_shutting_down()` | `event/event_hub.cpp`（**同步刷完队列**：tick 不会再来） |
 | `log` | `::OS::add_logger()` 挂上去的旁听器 | `event/engine_logger.{h,cpp}`（`AgentLogger : public Logger`） |
+| `task.progress` | `TaskQueue::tick()` 每推进一片发一条 | `event/task_queue.cpp`（提交时先发一条 `done=0`） |
+| `task.finished` | 同上，任务结束/失败时发（成功失败都发，靠 `ok` 区分） | `event/task_queue.cpp` |
 
 `scene.changed` 只用 `node_*` 三条、**不用** `tree_changed`（`scene_tree.cpp:2007`）：
 它没有 node 参数且编辑器 UI 也会触发，按帧合并后会退化成"每帧一条心跳"，等于把
@@ -92,8 +95,18 @@ runtime/agent_runtime.cpp        AgentHost 持有 EventHub，process_frame 里�
 
 ### 哪些事件没有采集源（不是忘了，是没有可靠信号）
 
-只剩 `task.progress` / `task.finished`：**没有异步任务队列，所有工具同步执行**，
-等 M4 任务队列落地再做。没有源就没有进度可报。
+**现在没有。** `specs/protocol.toml` 登记的 9 条事件全部有源，`agent.subscribe` 的
+`unavailable` 正常为空数组。最后补上的两条是 `task.progress` / `task.finished`：
+它们曾经挂在"没有异步任务队列，所有工具同步执行"上，2026-11-17 加了
+`event/TaskQueue`（帧切片队列）之后理由不成立了，所以 `_source_state()` 改成 `OK`
+——继续报 FAILED 就是谎报。
+
+帧切片队列为什么不是工作线程：模块要碰的东西（`Node*`、`EditorFileSystem`、撤销栈）
+只有主线程安全，所以"异步"在这里的意思是**不阻塞单次调用返回**，活切片每帧推进，
+上限 8 个任务、每帧 2 ms 预算。首个生产者是 `resource.reimport` 的 `async=true`。
+
+下面这段描述"订阅了但没有源"的行为仍然成立——它是 `agent.subscribe` 的协议语义，
+只是当前没有任何事件会走到这一档。
 
 订阅了它们**不会报错**：`agent.subscribe` 照常返回成功，但把它们列进回包的
 `unavailable` 数组，`EventHub::get_stats().unavailable_events` 里也能看到。
@@ -111,7 +124,7 @@ runtime/agent_runtime.cpp        AgentHost 持有 EventHub，process_frame 里�
 
 `available_events` / `unavailable_events`（按时钟真实可投递性划分）、`by_event`
 （每个事件当前的**订阅者个数**，用来回答"这条通知发出去会到谁手上"）、`sources`
-（四个有采集源的事件各自的 `ok`/`failed`/`pending`——只看 `available_events` 分不出
+（按信号源分组的状态 `ok`/`failed`/`pending`——只看 `available_events` 分不出
 "编辑器还没初始化完"和"这个构建根本没有"）、`installed`/`connections`/
 `install_attempts`（信号装了几条、试了几次）、`queue_depth`/`max_queue`（512）/
 `max_flush_per_tick`（64）、`emitted`/`sent`/`dropped`（队列满丢最旧）/

@@ -538,8 +538,24 @@ Godot 的 JSON 解析器把**每一个** JSON 数字都存成 `Variant::FLOAT`
 | `task.progress` | 长任务进度（分片任务每片一次） | 是（可合并） |
 | `task.finished` | 长任务结束（成功/失败/取消） | 否 |
 
+**九条事件在 2026-11-17 都有采集源**，`agent.subscribe` 回包的 `unavailable`
+正常是空数组。最后两条补齐的是 `task.progress` / `task.finished`：它们由
+`event/task_queue.cpp` 的帧切片队列产生（不是工作线程——模块要碰的 `Node*`、
+`EditorFileSystem`、撤销栈只有主线程安全，"异步"在这里指不阻塞单次调用返回）。
+首位生产者是 `resource.reimport` 的 `params.async = true`：立刻回
+`{task_id, queued, count, chunks}`，随后每推进一片发一条 `task.progress`
+（`id/done/total/phase`），结束发一条 `task.finished`（`id/ok/ms`，失败才带
+`error`）。队列上限 8 个任务、每帧 2 ms 预算；满了新的 `async` 请求回
+`-32013 quota_exceeded` 并在 `data.fix` 里说明。
+
 订阅用 `agent.subscribe {events: [...]}`，退订用 `agent.unsubscribe`。
-`params` 里带 `seq`（单调递增），客户端用它去重与排序。
+不认识的事件名不报错，进回包的 `ignored`；订阅了但没有采集源才进 `unavailable`。
+事件通知帧**没有 `id`**：`{"jsonrpc":"2.0","method":"<事件名>","params":{...}}`。
+
+> `params` 里带 `seq` 单调递增——这是 `specs/protocol.toml` 的**设计目标**，
+> 当前实现（`event/event_hub.cpp`）在 `scene.changed` 上给了 `seq`，其它事件
+> 的形状各自不同（例如 `task.progress` 用 `id/done/total`、`engine.ready` 用
+> `version/mode/port`）。把 `seq` 当成所有事件都有的字段会读不到。
 
 **断线重连的补发尚未进入 spec**：`resume_from_seq` + 环形缓冲是设计目标，
 `specs/protocol.toml` 里还没有对应字段。M0 先按"重连后重新全量拉状态"实现；

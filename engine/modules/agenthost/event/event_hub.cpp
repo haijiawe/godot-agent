@@ -343,16 +343,19 @@ EventHub::SourceState EventHub::_source_state(const StringName &p_name) const {
 	// event/engine_logger.cpp 的 OS logger 旁听器转进来）。所以这三条在
 	// 任何构建里都可用，也不需要等编辑器单例——固定返回 OK。
 	//
-	// 只有 task.progress / task.finished 没有源：没有异步任务队列，
-	// 所有工具都是同步执行的（见 event/README.md）。
+	// task.progress / task.finished 同理：源是 event/task_queue.cpp 里的
+	// 帧切片任务队列（AgentHost 持有、每帧 tick），也不依赖任何引擎信号。
+	// 之前它们在这里返回 SOURCE_FAILED，理由是"没有异步任务队列"——
+	// 那个理由随任务队列落地已经不成立，继续返回 FAILED 就变成谎报。
 	if (name == rpc::kEventEngineReady || name == rpc::kEventEngineShuttingDown ||
-			name == rpc::kEventLog) {
+			name == rpc::kEventLog || name == rpc::kEventTaskProgress ||
+			name == rpc::kEventTaskFinished) {
 		return SOURCE_OK;
 	}
 
-	// task.progress / task.finished：
-	// 本里程碑没有采集源。返回 FAILED 而不是 UNKNOWN，
-	// 这样 get_stats() 里它们稳定显示为"不可用"，不会让人等一个不会发生的升级。
+	// 走到这里说明协议里声明了、但**本进程确实没有采集源**的事件。
+	// 返回 FAILED 而不是 UNKNOWN：这样 get_stats() 里它们稳定显示为"不可用"，
+	// 订阅回包的 unavailable 也会列出来，不会让人等一个不会发生的升级。
 	return SOURCE_FAILED;
 }
 

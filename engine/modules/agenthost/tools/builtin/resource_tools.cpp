@@ -18,6 +18,7 @@
 #include "core/variant/dictionary.h"
 
 #include "dispatch/tool_registry.h"
+#include "event/task_queue.h"
 #include "protocol/errors.h"
 
 #include "main/performance.h"
@@ -804,6 +805,49 @@ ToolOutcome _tool_fs_write(ToolContext &p_ctx) {
 	return ToolOutcome::success(result);
 }
 
+// 异步导入每片多少个文件。选 8 的理由：单片耗时要在 2000us 的任务预算内，
+// 而单文件导入在冷缓存下就可能上百微秒；8 个是"大多数文件类型能一片过完"的量级。
+static const int kReimportChunkSize = 8;
+
+// 异步导入的任务状态。由 TaskQueue 负责释放（见 event/task_queue.h 的
+// TaskUserFreeFn）——提交方在一次 tools.call 里就返回了，活不到任务结束。
+struct _ReimportTaskState {
+	Vector<String> paths;
+	int reimported = 0;
+};
+
+#ifdef TOOLS_ENABLED
+bool _reimport_step(void *p_user, int p_index, String &r_error) {
+	_ReimportTaskState *state = static_cast<_ReimportTaskState *>(p_user);
+	if (state == nullptr) {
+		r_error = String::utf8("任务状态丢失");
+		return false;
+	}
+
+	EditorFileSystem *efs = EditorFileSystem::get_singleton();
+	if (efs == nullptr) {
+		// 编辑器文件系统在退出/切工程期间会短暂消失。这只是"现在不行"，
+		// 但任务里没有重试机制，所以按失败结束并说清楚原因。
+		r_error = String::utf8("编辑器文件系统还没就绪（首帧扫描未完成，或正在切换工程）");
+		return false;
+	}
+
+	const int begin = p_index * kReimportChunkSize;
+	const int end = MIN(begin + kReimportChunkSize, int(state->paths.size()));
+	PackedStringArray chunk;
+	for (int i = begin; i < end; i++) {
+		chunk.push_back(state->paths[i]);
+	}
+	efs->reimport_files(chunk);
+	state->reimported += int(chunk.size());
+	return end < state->paths.size();
+}
+
+void _reimport_state_free(void *p_user) {
+	memdelete(static_cast<_ReimportTaskState *>(p_user));
+}
+#endif // TOOLS_ENABLED
+
 // ---------------------------------------------------------------------------
 // resource.reimport
 // ---------------------------------------------------------------------------
@@ -854,6 +898,8 @@ ToolOutcome _tool_resource_reimport(ToolContext &p_ctx) {
 		localized.push_back(rp.localized);
 	}
 
+	const bool async_requested = bool(args.get("async", false));
+
 	// 计划阶段：dry_run 只报"会重导入哪些"，不碰文件系统。
 	Array planned;
 	for (const String &p : localized) {
@@ -869,6 +915,51 @@ ToolOutcome _tool_resource_reimport(ToolContext &p_ctx) {
 		result["would_reimport"] = planned;
 		result["count"] = planned.size();
 		return ToolOutcome::success(result);
+	}
+
+	// 异步分支：立刻返回 task_id，导入被切片、每帧推进一片。
+	//
+	// 注意它放在 dry_run 之后：dry_run 是"只看不动"，无论 async 与否都不该
+	// 起任务——否则 dry_run 会留下一个真的在跑的任务，那是最糟的组合。
+	if (async_requested) {
+#ifndef TOOLS_ENABLED
+		// 模板构建没有编辑器文件系统，也就没有"分帧导入"这回事。
+		return ToolOutcome::failure(rpc::ErrorCode::Unsupported,
+				String::utf8("resource.reimport 需要编辑器构建（template 构建没有导入器）"), Dictionary());
+#else
+		// 没有队列就没有异步。这时**必须**退回来，不能假装排上了队：
+		// 调用方拿到 task_id 会去等 task.finished，而它永远不会来。
+		if (p_ctx.tasks == nullptr) {
+			return ToolOutcome::failure(rpc::ErrorCode::Unsupported,
+					String::utf8("本进程没有异步任务队列（模板构建或未注入），请用 async=false 同步导入"),
+					Dictionary());
+		}
+
+		_ReimportTaskState *state = memnew(_ReimportTaskState);
+		state->paths = localized;
+
+		const int chunks = (int(localized.size()) + kReimportChunkSize - 1) / kReimportChunkSize;
+		String error;
+		const String task_id = p_ctx.tasks->submit("resource.reimport", chunks, &_reimport_step,
+				state, error, &_reimport_state_free);
+		if (task_id.is_empty()) {
+			// submit 失败时**不**接管 state（约定：失败返回空 id 且不释放 user），
+			// 所以这里必须自己收——否则每被拒一次就漏一份路径数组。
+			memdelete(state);
+			Dictionary data;
+			data["count"] = localized.size();
+			data["fix"] = String::utf8("等已有任务结束后重试，或改用 async=false 同步导入");
+			return ToolOutcome::failure(rpc::ErrorCode::QuotaExceeded, error, data);
+		}
+
+		Dictionary result;
+		result["task_id"] = task_id;
+		result["queued"] = true;
+		result["count"] = localized.size();
+		// chunks 与 task.progress 的 total 同源：agent 不必自己算"还有几帧"。
+		result["chunks"] = chunks;
+		return ToolOutcome::success(result);
+#endif // TOOLS_ENABLED
 	}
 
 #ifdef TOOLS_ENABLED
@@ -1256,12 +1347,19 @@ const ParamSpec kFsWriteParams[] = {
 };
 
 const ParamSpec kResourceReimportParams[] = {
-	// 只有 paths。原来的 force 是装饰性参数：EditorFileSystem::reimport_files()
+	// 原来的 force 是装饰性参数：EditorFileSystem::reimport_files()
 	// 总是重新走导入器，"跳过未变化文件"由导入器自己按 .md5 判断，
 	// 我们没有任何方式让它更强。留一个不起作用的参数等于骗调用方。
 	{ "paths", "array", true, dv_none(), INT64_MIN, INT64_MAX, false, nullptr,
 			"要重新导入的路径列表（res:// 下，元素为 string）" },
+	// async 是**真的**异步：立刻返回 task_id，导入被切成小片、每帧推进一片，
+	// 进度走 task.progress / task.finished 事件。默认 false = 老行为（同步阻塞）。
+	// 之所以两者都留：同步路径有它的用处（脚本里"改完源文件立刻读回结果"），
+	// 而大工程里一次导入几百毫秒，帧就掉下去了。
+	{ "async", "bool", false, dv_bool(false), INT64_MIN, INT64_MAX, false, nullptr,
+			"true = 立刻返回 task_id 并分帧推进（进度见 task.progress/task.finished）；false（默认）= 同步阻塞，返回时导入已完成" },
 };
+
 
 const ParamSpec kEngineStatsParams[] = {
 	{ "include", "array", false, dv_none(), INT64_MIN, INT64_MAX, false, nullptr,
@@ -1293,8 +1391,8 @@ const ToolDef kResourceTools[] = {
 			"写文本文件。危险：不进 undo 栈，覆盖已有文件需确认。优先用 resource.* 工具",
 			"T2", false, true, false, kFsWriteParams, 3, &_tool_fs_write },
 	{ "resource.reimport", "resource", "resource.write",
-			"重新导入资源（改了源文件后让引擎刷新）。同步阻塞，大工程可能几百毫秒",
-			"T2", false, true, false, kResourceReimportParams, 1, &_tool_resource_reimport },
+			"重新导入资源（改了源文件后让引擎刷新）。默认同步阻塞，async=true 则返回 task_id 分帧推进",
+			"T2", false, true, true, kResourceReimportParams, 2, &_tool_resource_reimport },
 	{ "engine.info", "engine", "engine.read",
 			"引擎版本、运行模式、平台、启动参数、agent 监听端口",
 			"T1", false, false, false, nullptr, 0, &_tool_engine_info },

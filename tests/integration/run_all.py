@@ -92,6 +92,14 @@ def main() -> int:
         print("T3 客户端自测失败——先修断言/常量，不要去怪引擎。")
         return 1
 
+    # M4 的自测只查常量与 Pump 的抽干逻辑，同样不需要引擎。
+    rc = run_step("M4 客户端自测（事件表 + 通知抽干）",
+                  [sys.executable, str(HERE / "test_m4.py"), "--self-test"])
+    results.append(("M4 self-test", rc))
+    if rc != 0:
+        print("M4 客户端自测失败——先修断言/常量，不要去怪引擎。")
+        return 1
+
     if args.self_test_only:
         return _summary(results, args.strict)
 
@@ -127,6 +135,16 @@ def main() -> int:
             engine_cmd += ["--exe", args.exe]
         rc = run_step("真引擎 T3（危险档：风险分级 + 确认门 + 输入注入 dry_run）", engine_cmd)
         results.append(("engine T3", rc))
+
+        # M4 单独一台引擎：它会自己另起一次性引擎验 engine.shutting_down，
+        # 并且订阅了 9 条事件，混在别的套件里跑会互相污染口子。
+        engine_cmd = [sys.executable, str(HERE / "run_engine.py"),
+                      "--port", str(args.port + 1), "--tests", "m4",
+                      "--agent-write"]
+        if args.exe:
+            engine_cmd += ["--exe", args.exe]
+        rc = run_step("真引擎 M4（事件流：ready / log / task.* / shutting_down）", engine_cmd)
+        results.append(("engine M4", rc))
 
     return _summary(results, args.strict)
 

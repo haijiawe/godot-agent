@@ -180,6 +180,10 @@ rustc 1.96.0（`D:\Rust\.cargo\bin`）。机器：i5-14600KF 20 线程 / 32GB。
 | 7.29 | 位移小于 2 px 的"拖拽"会被引擎当成点击；判定要放在 dry_run 分叉**之前** |
 | 7.30 | headless 的 3D 视口只有 279×73 且默认屏幕坐标系；坐标类工具必须显式 `coordinate_space="viewport"` |
 | 7.31 | 确认门校验失败会立刻删票，"同票再试一次"只会拿到 `unknown` |
+| 7.32 | 参数表加了项，`ToolDef` 的个数常量没改 → 真机报"未知参数"（编译不报） |
+| 7.33 | 被 `editor_ui_internal.h` include 的头不能自己开命名空间；`tools/builtin` 直接子项上限 15 |
+| 7.34 | `engine.shutting_down` 只有引擎自己正常退出才发（`taskkill`/`file_quit` 测不到）；`engine.ready` 只发一次的机会留给**第一个订阅者** |
+| 7.36 | Python 源码里中文句子夹 ASCII 双引号 = SyntaxError，用「」 |
 
 ## 8. 当前状态（改之前先看这里）
 
@@ -187,9 +191,10 @@ rustc 1.96.0（`D:\Rust\.cargo\bin`）。机器：i5-14600KF 20 线程 / 32GB。
 |---|---|
 | 引擎模块（C++） | 构建通过；`bin\godot.windows.editor.x86_64.exe` 可用 |
 | 工具面 | 规格 44 个，**全部已实现**（scene 12 / resource 8 / editor_ui 24，其中 5 个 T3 只在危险档可见） |
-| 端到端 | `tests/integration/` 四组真引擎：M1 244 / M3 126 / UI 111 / T3 64，全 0 失败 |
+| 端到端 | `tests/integration/` 五组真引擎：M1 244 / M3 126 / UI 111 / T3 64 / M4 50，全 0 失败 |
 | 控制面（Rust） | `cargo test --workspace --offline` 全绿 |
 | 发布 | `tools/package.py` 产出 `dist/`；`tools/rebase-check.py` 演练上游 rebase；
+| 事件流 | 9 条事件全部有采集源（`agent.subscribe` 的 `unavailable` 正常为空）；`task.*` 由 `event/TaskQueue` 帧切片队列产生，首位生产者是 `resource.reimport` 的 `async=true`（上限 8 任务 / 每帧 2 ms） |
 | 危险档 | `--agent-allow-danger` → 22 能力位 / 44 工具（只读 7/18、写档 15/40）；风险分级与确认门见 docs/07 §6、docs/14 §4.2 |
 
 **判断"有哪些工具"只认两处**：`specs/tools/*.toml`（定过规格的）与真机 `tools.list`（当前可达的）。

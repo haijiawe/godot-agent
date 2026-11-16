@@ -14,6 +14,7 @@
 namespace agenthost {
 
 class HandleTable;
+class TaskQueue;
 class UndoService;
 
 // ---------------------------------------------------------------------------
@@ -167,6 +168,15 @@ struct ToolContext {
 	// 每个工具各建一个的话，agent 建的节点和它撤的动作会落在两个栈上。
 	// dispatch 从 runtime 拿到那一个实例，逐调用传进来。
 	UndoService *undo = nullptr;
+
+	// 异步任务队列（task.progress / task.finished 的源）。可能为空
+	// （模板构建、单测、内联模式），也可能非空但队列已满——两种情况
+	// 提交方都必须能退回到同步执行，而不是"以为排上了队"。
+	//
+	// 为什么工具只拿到队列、不自己发事件：事件名与字段是协议层的东西，
+	// 工具只负责"我要干的活怎么切片"，把切片推成什么事件由 event/ 决定。
+	// 这样加一条事件不需要改任何工具。
+	TaskQueue *tasks = nullptr;
 
 	// 进度通道（见上面 ProgressFn 的说明）。默认全空 = "没人要进度"，
 	// 工具实现不需要为单测/内联模式写额外的分支。

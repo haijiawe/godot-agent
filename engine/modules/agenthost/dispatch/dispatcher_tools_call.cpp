@@ -358,6 +358,9 @@ Dispatcher::CallResult Dispatcher::_method_tools_call(Session &r_session, const 
 	// 区分这两种情况，因为"压根没有撤销能力"要在 tools.list 阶段就消失，
 	// 而"这次撤销失败"是一条错误响应。
 	ctx.undo = undo_;
+	// 异步任务队列同样逐调用传入。为空时工具必须退回同步执行——
+	// 报 "queued" 却没人推进任务，比直接说"这里不支持异步"糟得多。
+	ctx.tasks = tasks_;
 
 	// 进度通道：只有"带 id 的请求"才有地方挂进度——通知帧没有 id，客户端
 	// 无从归属，发了只是让对端困惑。route 放栈上而不是 Dispatcher 成员：

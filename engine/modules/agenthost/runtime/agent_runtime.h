@@ -7,6 +7,7 @@
 #include "dispatch/dispatcher.h"
 #include "event/engine_logger.h"
 #include "event/event_hub.h"
+#include "event/task_queue.h"
 #include "io/ws_server.h"
 #include "undo/undo_seam.h"
 
@@ -63,6 +64,16 @@ class AgentHost : public Object {
 	// 而"帧"这个概念只有 runtime 知道（_on_process_frame）。所有权跟着
 	// 知道它生命周期的那个对象走，析构顺序才可控（见 .cpp 里的析构注释）。
 	agenthost::EventHub *event_hub = nullptr;
+
+	// 异步任务队列（M4 的最后一块，见 event/task_queue.h）。
+	//
+	// 由 runtime 持有而不是 dispatcher：任务是"每帧推进一片"，而"帧"只有
+	// runtime 知道（同一个理由让 event_hub 也住在这里）。工具通过
+	// ToolContext::tasks 拿到它，dispatch/ 只保管一个不透明指针。
+	//
+	// 声明在这个位置（event_hub 之后、undo_service 之前）与析构顺序一致：
+	// 它发事件依赖 event_hub，所以必须先于 event_hub 析构。
+	agenthost::TaskQueue *task_queue = nullptr;
 	// 进程级撤销服务。声明类型即可，头文件不引入 undo/ 的任何实现细节。
 	agenthost::UndoService *undo_service = nullptr;
 

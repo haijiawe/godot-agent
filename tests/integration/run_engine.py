@@ -57,6 +57,7 @@ TEST_M1 = HERE / "test_m1.py"
 TEST_M3 = HERE / "test_m3.py"
 TEST_UI = HERE / "test_ui.py"
 TEST_T3 = HERE / "test_t3.py"
+TEST_M4 = HERE / "test_m4.py"
 
 
 def _suites(choice: str):
@@ -69,10 +70,14 @@ def _suites(choice: str):
              "m3": [("m3", TEST_M3)],
              "ui": [("ui", TEST_UI)],
              "t3": [("t3", TEST_T3)],
+             "m4": [("m4", TEST_M4)],
              # all 刻意不含 t3：t3 要求引擎带 --agent-allow-danger 启动，
              # 和 m1/m3/ui 的启动档不同，混在一起要么白跑一遍引擎、
              # 要么让 all 悄悄多拿一组危险能力位（那会掩盖降档失效的回归）。
-             "all": [("m1", TEST_M1), ("m3", TEST_M3), ("ui", TEST_UI)]}
+             # m4 **必须排最后**：它的最后一组会用 editor/file_quit 把引擎真的退掉
+             # （engine.shutting_down 只在那条路径上发）。放在前面会让后面的套件
+             # 连不上引擎，表现成"回归全红"。
+             "all": [("m1", TEST_M1), ("m3", TEST_M3), ("ui", TEST_UI), ("m4", TEST_M4)]}
     return table[choice]
 
 EXE_NAME_CONSOLE = "godot.windows.editor.x86_64.console.exe"
@@ -565,10 +570,11 @@ def main() -> int:
                         "等危险能力位；T3 测试需要，选 --tests t3 时会自动打开）")
     p.add_argument("--engine-args", default="",
                    help="追加给引擎的原始参数（空格分隔），例：--engine-args \"--agent-io-thread\"")
-    p.add_argument("--tests", default="m1", choices=("m1", "m3", "ui", "t3", "all"),
+    p.add_argument("--tests", default="m1", choices=("m1", "m3", "ui", "t3", "m4", "all"),
                    help="跑哪套契约测试：m1（只读）/ m3（写+撤销）/ "
                         "ui（editor_ui 界面，需 --agent-write）/ t3（危险工具族，需 "
-                        "--agent-allow-danger）/ all（m1+m3+ui，不含 t3）")
+                        "--agent-allow-danger）/ m4（事件流）/ all（m1+m3+ui+m4，"
+                        "不含 t3；m4 排最后因为它会退出引擎）")
     args = p.parse_args()
 
     exe = find_exe(args.exe)
@@ -661,6 +667,10 @@ def main() -> int:
         print(f"  端口就绪，用时 {elapsed:.2f}s\n")
 
         test_rc = 0
+        # 事件类套件要知道"引擎二进制在哪"才能自己另起一台一次性引擎去测
+        # engine.shutting_down（那条事件只在引擎自己正常退出时发，taskkill
+        # 走不到析构）。用环境变量传，免得给每个 test_*.py 都加一个 --exe 参数。
+        os.environ["DSH_ENGINE_EXE"] = str(Path(exe).resolve())
         for suite, script in _suites(args.tests):
             print(f"=== 跑 {suite.upper()} 测试 ===")
             rc = subprocess.call([sys.executable, str(script),

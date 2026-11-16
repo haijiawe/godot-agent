@@ -9,6 +9,7 @@
 #include "dispatch/dispatcher_internal.h"
 
 #include "event/event_hub.h"
+#include "event/task_queue.h"
 
 namespace agenthost {
 
@@ -221,6 +222,10 @@ bool Dispatcher::is_undo_available() const {
 	}
 	// 有问询函数就问当前真值；没有则"注入即可用"。
 	return undo_available_fn_ == nullptr || undo_available_fn_(undo_available_ctx_);
+}
+
+void Dispatcher::set_task_queue(TaskQueue *p_queue) {
+	tasks_ = p_queue;
 }
 
 void Dispatcher::set_transport_stats(TransportStatsFn p_fn, void *p_ctx) {
@@ -1261,7 +1266,10 @@ Dispatcher::CallResult Dispatcher::_method_stats(const Session &r_session, const
 
 	Dictionary tasks;
 	tasks["queued"] = queued_count();
-	tasks["inflight"] = 0; // M1 全是同步工具，没有在飞的任务
+	// 在飞的异步任务数（event/task_queue.h）。没有注入队列时是 0，那时候
+	// 确实没有异步任务可言——以前这里写死 0 并注明"M1 全是同步工具"，
+	// 现在队列落地了，就得报真值，否则这个字段永远是常量。
+	tasks["inflight"] = (tasks_ != nullptr) ? tasks_->active_count() : 0;
 
 	Dictionary r;
 	r["requests"] = int64_t(requests_total_.load(std::memory_order_relaxed));

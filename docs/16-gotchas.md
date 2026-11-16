@@ -1,4 +1,4 @@
-# 16 已踩过的坑（§7.1 – §7.31）
+# 16 已踩过的坑（§7.1 – §7.36）
 
 > 编号**沿用 `AGENTS.md` 的 §7.x**，不要重新编号：代码注释、`tests/`、`README.md` 里已有大量
 > `AGENTS §7.20`、`AGENTS §7.9` 这样的引用，改了编号它们全部失效。
@@ -328,3 +328,44 @@ inline Dictionary _err_runtime(const String &p_param, const char *p_fix);  // �
 
 测两种失效必须各用一张新票；客户端侧同理：**拿到 reason 就该用回包里那张新票，
 不要复用刚被拒的那张**。
+
+## 7.32 参数表加了新参数，`ToolDef` 里的**个数**也是一份要改的常量
+
+`ToolDef` 结尾是 `{kXxxParams, N, &_tool_xxx}`。`kXxxParams` 加了一项而 `N` 没改时，
+编译完全不报错，真机报的是 `[-32602] <工具名> 的 <参数名> 未知参数`——因为
+`tool_registry.cpp` 的未知参数检查只遍历前 N 项，新参数落在窗口之外。
+`resource.reimport` 加 `async` 时踩过（`1` 没改成 `2`）。
+
+## 7.33 被 `editor_ui_internal.h` include 的头**不能自己开命名空间**
+
+那个文件是在 `namespace agenthost { namespace editor_ui_detail {` **内部** include 的。
+拆出去的头再写一次 `namespace editor_ui_detail {` 会变成
+`agenthost::editor_ui_detail::agenthost::editor_ui_detail`，报的是
+`error C3861: "_collect_windows" 找不到标识符`（名字在另一层命名空间里）。
+
+另外 `tools/builtin/` 的直接子项有上限 15（`tools/check-layout.py` 规则 3，README 不计入），
+拆头文件时**拆成两个就超标**——要拆就往一个文件里合并。
+
+## 7.34 `event.shutting_down` 只能靠引擎自己正常退出才测得到
+
+`taskkill` / `proc.terminate()` 不走 `AgentHost` 析构，所以发不出
+`engine.shutting_down`，连接也不会被优雅关闭。测这条事件的唯一可靠姿势是
+**另起一台一次性引擎**（临时工程目录 + 独立端口 + `--quit-after 3000`）让它到点自己退。
+不要用 `editor_ui.command.run editor/file_quit`：headless 下那条命令退不掉引擎
+（它走 `_run_action`，没有可靠落点），跑出来的失败是测试姿势错，不是实现错。
+
+配套事实：`--quit-after` 的帧数在 headless 下按 ~145 fps 折算，`600` 只有 4 s
+（起引擎就没时间订阅了），`3000` 约 20 s。
+
+## 7.35 `engine.ready` 只发一次的机会是留给**第一个订阅者**的
+
+`EventHub::notify_engine_ready()` 只有在"有 sink + 有订阅者"时才置
+`engine_ready_sent_`，否则每帧都试。所以断言"ready 只发一次"必须**先订阅再等**；
+反过来说，测试里晚订阅拿不到 ready 不是 bug。
+
+## 7.36 Python 测试源码里中文句子中间夹 ASCII 双引号 = SyntaxError
+
+写 `"不是"静默成功""` 这种句子，Python 直接把中文当普通字符切分，
+报的是 `SyntaxError: invalid syntax`，光标位置让人以为是别的行。
+中文引号要用「」。写完立刻 `python test_m4.py --self-test` 能三步内抓到，
+不要等真机跑完才看。
