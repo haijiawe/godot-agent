@@ -22,6 +22,9 @@ forbidden: [io, editor]
 | `dispatcher_fastpath.cpp` | `thread=any` 方法的快路径：预渲染快照、IO 线程直接回包（见下文"快路径"） |
 | `dispatcher_cancel.cpp` | `$/cancel`、`$/progress` 与取消上下文（三档失败模式：还在队列里 / 已经在跑 / id 不存在） |
 | `dispatcher_tools_call.cpp` | `tools.call` 与确认门（签发、校验、一次性消耗 `confirm_token`） |
+| `dispatcher_llm.cpp` | 引擎内 LLM 循环：工具表→模型、执行工具调用、每帧推一步（见下文"引擎内 LLM"） |
+| `llm_stream.h` / `.cpp` | 非阻塞 HTTPS + SSE 客户端：`begin` / `poll` / `take_deltas`，把字节流解成正文增量与工具调用分片 |
+| `llm_protocol.h` / `.cpp` | 纯函数：拼 OpenAI 请求体、按 `index` 拼工具调用分片、把工具结果包成 `tool` 消息 |
 | `dispatcher_internal.h` | 只有 `dispatch/` 内部 include 的共享小工具：FNV-1a、`hex8`、确认门常量 |
 
 `dispatcher_tools_call.cpp` 里放确认门，是因为确认门只在这条路径上被消费：token 由
@@ -37,6 +40,30 @@ forbidden: [io, editor]
 跨线程那份数据里只许出现 `std::string` 与紧凑标量，一个 `Variant`/`String`/`Dictionary`
 都不许进去（4.4+ 的 RefCounted 引用计数不是原子的）。把这条规矩连同实现关在
 一个文件里，比散在主文件各处更容易守住。
+
+## 引擎内 LLM
+
+`dispatcher_llm.cpp` 把"模型 → 工具 → 模型"这一圈跑在编辑器进程里，入口是
+`agent.llm.*` 四条 RPC 以及编辑器面板的输入框（两条通路最终都调同一个
+`llm_start()`）。
+
+为什么不放在 `llm/`：执行工具需要 `_method_tools_call`（会做参数校验、能力位
+检查、确认门、撤销记账），还需要一个 `Session` 来承载能力位。`llm/` 是 layer 1
+的纯逻辑层，拿不到这些。
+
+为什么每帧推一步而不是一次跑完：一次模型调用几秒到几十秒，在主线程阻塞会把
+编辑器冻住。`llm_start()` 立刻返回 `run_id`，之后 `Dispatcher::on_frame()`
+每帧调一次 `llm_tick()`，进展靠 `llm_snapshot()` 或 `agent.llm.state` 查。
+
+确认门在危险档下由循环自己签字：拿到 `ConfirmationRequired` 之后调
+
+**为什么 `llm_stream` / `llm_protocol` 也放在 `dispatch/` 而不是单独的 `llm/`**：
+它们只被这里用，而 `engine/modules/agenthost` 的直接子项已到布局规则的上限（15），
+再开一个目录就得为凑宽度而搬动别的目录。两者都不 include 本模块任何其它目录
+（`dispatch/README.md` 的 forbidden 里已经包含 `editor` 与 `io`），所以放在这里
+不会把它们和 `dispatch/` 的其余部分绑在一起。
+`_issue_confirm()` 拿 token，再带 `params.confirm` 重试一次。**不提供"跳过确认门"
+的旁路**——那样门的适用条件会随时间漂移，而这条路径只是少了一次人工点击。
 
 ## 线程模型（这是本目录最重要的约束）
 

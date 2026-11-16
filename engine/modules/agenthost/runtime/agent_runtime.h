@@ -160,6 +160,14 @@ class AgentHost : public Object {
 	uint32_t dock_refresh_tick = 0;
 	void _ensure_dock();
 	void _refresh_dock();
+	// 引擎内 LLM 的配置住在 EditorSettings 里（用户能在「编辑器设置」里直接改，
+	// 也能由面板/agent.llm.config 改）。两侧的同步都在 runtime 做：dispatch/
+	// 的 forbidden 里有 editor，它读不到 EditorSettings。
+	void _reload_llm_config();
+	void _flush_llm_config();
+	// 面板按下"发送"时进来。走 Dispatcher::llm_start 的 kPanelPeerId 通路：
+	// 操作者本人就是授权来源，不需要再模拟一个远程 peer。
+	void _on_dock_llm_submit(const String &p_prompt, bool p_allow_danger);
 #endif
 
 	// 第一帧之前建好 process_frame 连接；顺带处理 autostart。

@@ -13,6 +13,7 @@
 #ifdef TOOLS_ENABLED
 // 编辑器面板。放在 TOOLS_ENABLED 里：template 构建没有 editor/，也不该有 dock。
 #include "editor/docks/editor_dock_manager.h"
+#include "editor/settings/editor_settings.h"
 #include "ui/agent_dock.h"
 #endif
 
@@ -321,6 +322,33 @@ void AgentHost::_ensure_dock() {
 	dock->make_visible();
 	// 建完先喂一次快照，避免面板停在"等待引擎就绪"那句占位文案上。
 	_refresh_dock();
+
+	// LLM 配置的初始读取 + 变更订阅。放在这里而不是构造函数里：构造期
+	// EditorSettings 单例可能还没建好（我们的 AgentHost 在 SCENE 级创建）。
+	_reload_llm_config();
+	EditorSettings *settings = EditorSettings::get_singleton();
+	if (settings != nullptr && !settings->is_connected(SNAME("settings_changed"), callable_mp(this, &AgentHost::_reload_llm_config))) {
+		// 用户在「编辑器设置」面板里改了 endpoint/model/key，立刻生效，
+		// 不用重启编辑器。
+		settings->connect(SNAME("settings_changed"), callable_mp(this, &AgentHost::_reload_llm_config));
+	}
+
+	if (!dock->is_connected(SNAME("llm_submit"), callable_mp(this, &AgentHost::_on_dock_llm_submit))) {
+		dock->connect(SNAME("llm_submit"), callable_mp(this, &AgentHost::_on_dock_llm_submit));
+	}
+}
+
+void AgentHost::_on_dock_llm_submit(const String &p_prompt, bool p_allow_danger) {
+	if (dispatcher == nullptr) {
+		return;
+	}
+	const Dictionary started = dispatcher->llm_start(p_prompt, agenthost::Dispatcher::kPanelPeerId, p_allow_danger);
+	if (!bool(started.get("ok", false))) {
+		// 启动失败（没配置 / 已经有一轮在跑）也要让用户看见，而不是
+		// 只在面板上留一句没变化的状态行。用引擎日志走同一条路：
+		// 面板下方的调用记录与编辑器输出都会留下痕迹。
+		ERR_PRINT(vformat(String::utf8("agenthost: 面板任务启动失败：%s"), started.get("message", String())));
+	}
 }
 
 void AgentHost::_refresh_dock() {
@@ -351,6 +379,7 @@ void AgentHost::_refresh_dock() {
 		snap["errors"] = int64_t(dispatcher->errors_total());
 		snap["calls"] = dispatcher->get_recent_calls(32);
 		snap["call_seq"] = int64_t(dispatcher->recent_call_seq());
+		snap["llm"] = dispatcher->llm_snapshot(32);
 	}
 	if (event_hub != nullptr) {
 		const Dictionary es = event_hub->get_stats();
@@ -360,6 +389,81 @@ void AgentHost::_refresh_dock() {
 		snap["event_seq"] = int64_t(event_hub->recent_event_seq());
 	}
 	dock->refresh(snap);
+}
+
+// 配置键前缀。用"项目里看不到、但编辑器全局生效"的位置：LLM 的 key 属于
+// 操作者机器，不该跟着项目走（项目可能被共享/提交）。
+static const char *const kLlmSettingPrefix = "agenthost/llm/";
+
+void AgentHost::_reload_llm_config() {
+	if (dispatcher == nullptr) {
+		return;
+	}
+	EditorSettings *settings = EditorSettings::get_singleton();
+	if (settings == nullptr) {
+		return;
+	}
+
+	// 起点用默认值，然后被实际存在的键覆盖：用户从没配过时 dispatcher 拿到的
+	// 是"未配置"（endpoint/model/api_key 全空），而不是某个半成品。
+	agenthost::LlmConfig config;
+	auto read_string = [&](const char *p_key, String &r_target) {
+		const String full = String(kLlmSettingPrefix) + p_key;
+		if (settings->has_setting(full)) {
+			const Variant value = settings->get_setting(full);
+			if (value.get_type() == Variant::STRING) {
+				r_target = String(value).strip_edges();
+			}
+		}
+	};
+	read_string("endpoint", config.endpoint);
+	read_string("model", config.model);
+	read_string("api_key", config.api_key);
+
+	auto read_int = [&](const char *p_key, int &r_target) {
+		const String full = String(kLlmSettingPrefix) + p_key;
+		if (settings->has_setting(full)) {
+			const Variant value = settings->get_setting(full);
+			if (value.get_type() == Variant::INT) {
+				r_target = int(value);
+			}
+		}
+	};
+	read_int("max_steps", config.max_steps);
+	read_int("max_tokens", config.max_tokens);
+
+	const String timeout_key = String(kLlmSettingPrefix) + "timeout_sec";
+	if (settings->has_setting(timeout_key)) {
+		const Variant value = settings->get_setting(timeout_key);
+		if (value.get_type() == Variant::FLOAT || value.get_type() == Variant::INT) {
+			config.timeout_sec = double(value);
+		}
+	}
+
+	dispatcher->set_llm_config(config);
+}
+
+void AgentHost::_flush_llm_config() {
+	if (dispatcher == nullptr) {
+		return;
+	}
+	EditorSettings *settings = EditorSettings::get_singleton();
+	if (settings == nullptr) {
+		return;
+	}
+	agenthost::LlmConfig config;
+	if (!dispatcher->take_llm_config_save(config)) {
+		return;
+	}
+
+	// 只有真的改过才写：写入会让编辑器把设置文件存盘，每帧都存是灾难。
+	settings->set_setting(String(kLlmSettingPrefix) + "endpoint", config.endpoint);
+	settings->set_setting(String(kLlmSettingPrefix) + "model", config.model);
+	settings->set_setting(String(kLlmSettingPrefix) + "api_key", config.api_key);
+	settings->set_setting(String(kLlmSettingPrefix) + "max_steps", config.max_steps);
+	settings->set_setting(String(kLlmSettingPrefix) + "max_tokens", config.max_tokens);
+	settings->set_setting(String(kLlmSettingPrefix) + "timeout_sec", config.timeout_sec);
+	EditorSettings::save();
 }
 #endif // TOOLS_ENABLED
 
@@ -426,6 +530,9 @@ void AgentHost::_on_process_frame() {
 		// 每 30 帧刷一次（60fps 约 0.5 s）。面板读的是环形缓冲里的定长快照，
 		// 刷得再快也只是重复渲染同一批行。
 		if ((++dock_refresh_tick % 30) == 0) {
+			// 配置的双向同步搭在这条 30 帧的节奏上：agent.llm.config 改了要落盘，
+			// 落盘走 _flush；用户改编辑器设置走 settings_changed（见 _ensure_dock）。
+			_flush_llm_config();
 			_refresh_dock();
 		}
 	}

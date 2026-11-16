@@ -10,7 +10,9 @@
 #include "core/variant/dictionary.h"
 
 class Button;
+class CheckBox;
 class Label;
+class LineEdit;
 class RichTextLabel;
 class Tree;
 
@@ -41,6 +43,20 @@ class AgentDock : public EditorDock {
 	RichTextLabel *events_view = nullptr;
 	Button *copy_button = nullptr;
 
+	// --- 引擎内 LLM ---
+	//
+	// 用户在这里敲一句话，由 runtime 转给 Dispatcher::llm_start()，模型在引擎
+	// 进程里跑，工具也直接调本进程的编辑器。面板只负责"显示 + 收字"。
+	LineEdit *prompt_edit = nullptr;
+	Button *send_button = nullptr;
+	CheckBox *danger_check = nullptr;
+	Label *llm_status_label = nullptr;
+	RichTextLabel *llm_view = nullptr;
+	// 上一帧渲染到的对话长度与运行号：没变就跳过重建。
+	String shown_llm_run;
+	int shown_llm_lines = -1;
+	bool shown_llm_running = false;
+
 	// 上一次渲染时的序号：序号没变就整块跳过重建（面板 2 Hz 刷新，但接口
 	// 可能被调得更频繁；没变还重建会造成可见的闪烁）。
 	uint64_t shown_call_seq = 0;
@@ -49,6 +65,7 @@ class AgentDock : public EditorDock {
 	int shown_port = 0;
 
 	void _copy_endpoint();
+	void _submit_prompt();
 
 protected:
 	static void _bind_methods();
@@ -59,6 +76,11 @@ public:
 	// listening / port / tier / caps / tools / peers / requests / errors /
 	// events_sent / events_dropped / call_seq / event_seq / calls / events。
 	void refresh(const Dictionary &p_snapshot);
+
+	// 面板自己不执行任何东西：把用户的输入抛给 runtime，由它决定给谁。
+	// 做成信号而不是回调函数，是因为 runtime 要 connect 的是 Godot 的
+	// Callable（callable_mp），和面板里其它按钮一致。
+	//   llm_submit(prompt: String, allow_danger: bool)
 
 	AgentDock();
 };

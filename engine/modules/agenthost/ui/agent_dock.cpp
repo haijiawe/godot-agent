@@ -5,7 +5,9 @@
 #include "core/string/ustring.h"
 #include "scene/gui/box_container.h"
 #include "scene/gui/button.h"
+#include "scene/gui/check_box.h"
 #include "scene/gui/label.h"
+#include "scene/gui/line_edit.h"
 #include "scene/gui/rich_text_label.h"
 #include "scene/gui/separator.h"
 #include "core/object/callable_mp.h"
@@ -37,6 +39,9 @@ static String _dock_oneline(const String &p_text, int p_max = 120) {
 }
 
 void AgentDock::_bind_methods() {
+	ADD_SIGNAL(MethodInfo("llm_submit",
+			PropertyInfo(Variant::STRING, "prompt"),
+			PropertyInfo(Variant::BOOL, "allow_danger")));
 }
 
 void AgentDock::_notification(int p_what) {
@@ -56,6 +61,21 @@ void AgentDock::_copy_endpoint() {
 		// 点完立刻给反馈：剪贴板是不可见的，没有这行字用户不知道按到没有。
 		copy_button->set_text(String::utf8("已复制"));
 	}
+}
+
+void AgentDock::_submit_prompt() {
+	if (prompt_edit == nullptr) {
+		return;
+	}
+	const String text = prompt_edit->get_text().strip_edges();
+	if (text.is_empty()) {
+		return;
+	}
+	const bool danger = (danger_check != nullptr) && danger_check->is_pressed();
+	// 清空输入框而不是留着：一轮任务往往要接着追问，留着上一次的长句
+	// 会让用户先删一遍才能写新的。
+	prompt_edit->set_text(String());
+	emit_signal(SNAME("llm_submit"), text, danger);
 }
 
 AgentDock::AgentDock() {
@@ -107,6 +127,57 @@ AgentDock::AgentDock() {
 	copy_button->set_focus_mode(Control::FOCUS_NONE);
 	copy_button->connect(SceneStringName(pressed), callable_mp(this, &AgentDock::_copy_endpoint));
 	row->add_child(copy_button);
+
+	box->add_child(memnew(HSeparator));
+
+	// ---- 引擎内 LLM ----
+	//
+	// 位置放在调用记录之上：这是唯一一块"用户主动做事"的区域，其余都是观察。
+	Label *llm_title = memnew(Label);
+	llm_title->set_text(String::utf8("任务（模型在引擎进程内跑）"));
+	llm_title->add_theme_font_size_override("font_size", 11);
+	llm_title->set_modulate(Color(1, 1, 1, 0.75f));
+	box->add_child(llm_title);
+
+	HBoxContainer *input_row = memnew(HBoxContainer);
+	input_row->add_theme_constant_override("separation", 6);
+	box->add_child(input_row);
+
+	prompt_edit = memnew(LineEdit);
+	prompt_edit->set_placeholder(String::utf8("让它做点什么… 例如：在 Main 下加一个名叫 Crate 的盒子"));
+	prompt_edit->set_h_size_flags(Control::SIZE_EXPAND_FILL);
+	// 回车即发送：这是命令行式的输入框，不是多行文本区。
+	prompt_edit->connect(SceneStringName(text_submitted), callable_mp(this, &AgentDock::_submit_prompt).unbind(1));
+	input_row->add_child(prompt_edit);
+
+	send_button = memnew(Button);
+	send_button->set_text(String::utf8("发送"));
+	send_button->set_tooltip_text(String::utf8("把这句话交给引擎内的模型，它会自己调用工具完成"));
+	send_button->set_focus_mode(Control::FOCUS_NONE);
+	send_button->connect(SceneStringName(pressed), callable_mp(this, &AgentDock::_submit_prompt));
+	input_row->add_child(send_button);
+
+	// 危险授权：勾上之后 T3 工具（输入注入、对话框点击）才会进工具表，
+	// 确认门也会由循环自己签字。默认不勾——它放宽的是"模型能自己动你的工程"。
+	danger_check = memnew(CheckBox);
+	danger_check->set_text(String::utf8("危险授权"));
+	danger_check->set_tooltip_text(String::utf8("允许模型使用 T3 工具（模拟鼠标键盘、点对话框），并由它自己通过确认门"));
+	danger_check->set_focus_mode(Control::FOCUS_NONE);
+	box->add_child(danger_check);
+
+	llm_status_label = memnew(Label);
+	llm_status_label->set_text(String::utf8("空闲"));
+	llm_status_label->add_theme_font_size_override("font_size", 11);
+	llm_status_label->set_modulate(Color(1, 1, 1, 0.7f));
+	llm_status_label->set_autowrap_mode(TextServer::AUTOWRAP_WORD_SMART);
+	box->add_child(llm_status_label);
+
+	llm_view = memnew(RichTextLabel);
+	llm_view->set_scroll_follow(true);
+	llm_view->set_selection_enabled(true);
+	llm_view->set_custom_minimum_size(Size2(0, 140));
+	llm_view->set_v_size_flags(Control::SIZE_EXPAND_FILL);
+	box->add_child(llm_view);
 
 	box->add_child(memnew(HSeparator));
 
@@ -232,6 +303,107 @@ void AgentDock::refresh(const Dictionary &p_snapshot) {
 			events_view->add_text(_dock_oneline(e.get("brief", String()), 100));
 			events_view->add_text("\n");
 		}
+	}
+
+	// ---- 引擎内 LLM ----
+	const Dictionary llm = p_snapshot.get("llm", Dictionary());
+	const bool running = bool(llm.get("running", false));
+	const String run_id = llm.get("run_id", String());
+	const String error = llm.get("error", String());
+	const String partial = llm.get("partial_text", String());
+	const String final_text = llm.get("final_text", String());
+	const int step = int(llm.get("step", 0));
+	const int max_steps = int(llm.get("max_steps", 0));
+	const Dictionary usage = llm.get("usage", Dictionary());
+	const Dictionary config = llm.get("config", Dictionary());
+
+	const bool configured = bool(config.get("api_key_set", false)) && !String(config.get("model", String())).is_empty();
+	const String model = String(config.get("model", String()));
+
+	// 状态行把"该做什么"直接写出来：没有端点/密钥时提示去哪儿填，
+	// 而不是只说一句"未配置"让人猜。
+	if (running) {
+		llm_status_label->set_text(vformat(String::utf8("● 运行中 %s · 第 %d/%d 步 · in %d / out %d tok"),
+				run_id, step, max_steps,
+				int(usage.get("prompt_tokens", 0)), int(usage.get("completion_tokens", 0))));
+		llm_status_label->set_modulate(Color(0.55f, 0.85f, 0.55f));
+	} else if (!error.is_empty()) {
+		llm_status_label->set_text(String::utf8("✕ ") + _dock_oneline(error, 160));
+		llm_status_label->set_modulate(Color(0.95f, 0.5f, 0.45f));
+	} else if (!configured) {
+		llm_status_label->set_text(String::utf8("○ 未配置：在「编辑器设置」里填 agenthost/llm/{endpoint,model,api_key}"));
+		llm_status_label->set_modulate(Color(1, 1, 1, 0.6f));
+	} else if (!final_text.is_empty()) {
+		llm_status_label->set_text(vformat(String::utf8("○ 空闲 · %s · 上一轮 %d 步"), model, step));
+		llm_status_label->set_modulate(Color(1, 1, 1, 0.7f));
+	} else {
+		llm_status_label->set_text(vformat(String::utf8("○ 空闲 · %s"), model));
+		llm_status_label->set_modulate(Color(1, 1, 1, 0.7f));
+	}
+
+	// 重建判据：运行号 + 记录条数 + 是否在跑 + 流式正文长度。前三个覆盖
+	// "新一轮开始/结束"，最后一个让"模型正在写"这件事也能滚出来。
+	const Array transcript = llm.get("transcript", Array());
+	const int lines = transcript.size();
+	const String llm_key = run_id + "|" + itos(lines) + "|" + (running ? "1" : "0") + "|" + itos(partial.length());
+	if (llm_key != shown_llm_run) {
+		shown_llm_run = llm_key;
+		shown_llm_lines = lines;
+		shown_llm_running = running;
+		llm_view->clear();
+
+		const Color user_color = Color(0.55f, 0.75f, 0.95f);
+		const Color tool_color = Color(1, 1, 1, 0.55f);
+		const Color err_color = Color(0.95f, 0.5f, 0.45f);
+		const Color time_color = Color(1, 1, 1, 0.35f);
+
+		const int begin = lines > kDockMaxRows ? lines - kDockMaxRows : 0;
+		for (int i = begin; i < lines; i++) {
+			const Dictionary entry = transcript[i];
+			const String kind = entry.get("kind", String());
+			const String text = entry.get("text", String());
+
+			llm_view->push_color(time_color);
+			llm_view->add_text(_dock_clock(uint64_t(entry.get("ms", 0))) + "  ");
+			llm_view->pop();
+
+			if (kind == "user") {
+				llm_view->push_color(user_color);
+				llm_view->add_text(String::utf8("你  "));
+				llm_view->pop();
+			} else if (kind == "tool") {
+				llm_view->push_color(tool_color);
+				llm_view->add_text(String::utf8("工具 "));
+				llm_view->pop();
+			} else if (kind == "error") {
+				llm_view->push_color(err_color);
+				llm_view->add_text(String::utf8("错误 "));
+				llm_view->pop();
+			} else {
+				llm_view->push_color(Color(0.75f, 0.9f, 0.75f));
+				llm_view->add_text(String::utf8("模型 "));
+				llm_view->pop();
+			}
+
+			// 正文保留换行（模型的回答是给人读的段落），但压掉连续空行。
+			String body = text;
+			body = body.replace("\r", "");
+			llm_view->add_text(body);
+			llm_view->add_text("\n");
+		}
+
+		if (running && !partial.is_empty()) {
+			llm_view->push_color(Color(0.75f, 0.9f, 0.75f));
+			llm_view->add_text(String::utf8("模型 "));
+			llm_view->pop();
+			llm_view->add_text(partial);
+			llm_view->add_text("\n");
+		}
+	}
+
+	// 运行时禁用发送按钮：重复提交只会拿到一句"已经有一轮在跑"。
+	if (send_button != nullptr) {
+		send_button->set_disabled(running);
 	}
 }
 

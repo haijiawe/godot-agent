@@ -9,6 +9,7 @@
 #include "dispatch/tool_registry.h"
 #include "handle/handle_table.h"
 #include "metrics/histogram.h"
+#include "llm_protocol.h"
 #include "protocol/rpc_seam.h"
 
 #include <atomic>
@@ -19,6 +20,7 @@
 namespace agenthost {
 
 class EventHub;
+class LlmStream;
 class TaskQueue;
 
 // 配额与限制的**默认值**。
@@ -188,6 +190,37 @@ public:
 	Array get_recent_calls(int p_max = 32) const;
 	// 累计记录条数。面板用它判断"这一帧有没有新增"，比比较整个数组便宜。
 	uint64_t recent_call_seq() const { return recent_call_seq_; }
+
+	// --- 引擎内 LLM 循环（编辑器面板与 agent.llm.* 共用同一条通路）---
+	//
+	// 为什么循环住在 dispatch/ 而不是 llm/：执行工具要 _method_tools_call、要
+	// Session（能力位快照、确认门按 peer 记账），这些只有这里才拿得到。llm/ 里
+	// 只有两件纯事：怎么发一次 HTTPS/SSE 请求（llm_stream）、怎么把对话拼成
+	// 请求体、把流式分片拼成工具调用（llm_protocol）。
+	//
+	// 为什么每帧推进而不是阻塞调用：一次模型调用几秒到几十秒，在主线程上阻塞
+	// 会把编辑器冻住——与本模块"主线程不许阻塞"的一贯口径冲突。llm_start()
+	// 立刻返回 run_id，之后每帧 llm_tick() 推一步，进展用 llm_snapshot() 查。
+	//
+	// 面板发起时 peer 用 kPanelPeerId：编辑器里的人是操作者本人，不受某个会话
+	// 的能力位限制；但**要** allow_danger 才会执行 T3 工具与危险命令。
+	static constexpr int kPanelPeerId = -1;
+
+	void set_llm_config(const LlmConfig &p_config);
+	const LlmConfig &get_llm_config() const { return llm_config_; }
+
+	// 起一轮任务。返回 {ok:true, run_id, max_steps} 或
+	// {ok:false, code, message, data}——后者由 RPC 层直接转成错误回包。
+	Dictionary llm_start(const String &p_prompt, int p_peer_id, bool p_allow_danger, int p_max_steps = 0);
+	void llm_cancel();
+	bool llm_running() const { return llm_running_; }
+	void llm_tick();
+	// 快照（给面板与 agent.llm.state）。**不含 api_key**，只报 api_key_set。
+	Dictionary llm_snapshot(int p_limit = 40) const;
+	// 配置被 agent.llm.config 或面板改过、需要落盘时返回 true 并把新配置
+	// 拷进 r_out（同时清掉脏标记）。落盘不进这里：dispatch/ 的 forbidden 里有
+	// editor，而配置住在 EditorSettings 里，得由 runtime 去写。
+	bool take_llm_config_save(LlmConfig &r_out);
 
 	uint64_t requests_total() const { return requests_total_.load(std::memory_order_relaxed); }
 	uint64_t errors_total() const { return errors_total_.load(std::memory_order_relaxed); }
@@ -472,6 +505,13 @@ private:
 	// $/cancel：取消一条**还没开始执行**的请求。正在执行的取消不了（见实现里的注释）。
 	CallResult _method_cancel(Session &r_session, const Dictionary &p_params);
 
+	// agent.llm.*：四个方法都是一层薄壳，真正干活的是上面那组 llm_*（面板与
+	// 客户端走同一条路，否则"面板能跑、客户端跑不通"这类不对称迟早出现）。
+	CallResult _method_llm_config(Session &r_session, const Dictionary &p_params);
+	CallResult _method_llm_start(Session &r_session, const Dictionary &p_params);
+	CallResult _method_llm_state(Session &r_session, const Dictionary &p_params) const;
+	CallResult _method_llm_cancel(Session &r_session, const Dictionary &p_params);
+
 	// 发一条 $/progress 通知帧（JSON-RPC notification，不带 id）。
 	// p_total <= 0 表示总量未知，线上整键省略 total。
 	void _send_progress(int p_peer_id, const Variant &p_request_id, int p_done, int p_total, const char *p_phase);
@@ -548,6 +588,51 @@ private:
 	int in_flight_peer_ = -1;
 
 	HashSet<String> launch_capabilities_;
+
+	// --- 引擎内 LLM 循环的状态 ---
+	//
+	// 全部只在主线程读写（llm_tick 由 on_frame 调、llm_start 由 on_message 调）。
+	// llm_stream_ 是裸指针 + memnew/memdelete：它内部持有 Ref<HTTPClient>，
+	// 不是一个需要引用计数的对象，用 Ref 包一层只会让"什么时候真正断开连接"
+	// 变得不好推理。
+	LlmConfig llm_config_;
+	LlmStream *llm_stream_ = nullptr;
+	LlmToolCallAccumulator llm_calls_;
+	bool llm_running_ = false;
+	bool llm_allow_danger_ = false;
+	int llm_step_ = 0;
+	int llm_max_steps_ = 12;
+	uint64_t llm_run_seq_ = 0;
+	String llm_run_id_;
+	String llm_partial_text_;
+	String llm_final_text_;
+	String llm_error_;
+	Array llm_messages_; // OpenAI 形状：{role, content, tool_calls?, tool_call_id?}
+	Array llm_transcript_; // 面板与 state 共用的记录：{kind, text, ms}
+	int llm_prompt_tokens_ = 0;
+	int llm_completion_tokens_ = 0;
+	// 发起者的能力位快照。**必须拷贝**：Session 会在客户端断线时从 sessions_ 里
+	// 消失，而一轮任务可以比那条连接活得久。拷贝之后工具调用按"发起那一刻
+	// 它能做什么"执行，语义也更正确（跑到一半改权限不该中途变卦）。
+	Session llm_session_;
+	// 配置脏标记：agent.llm.config 改了就置位，take_llm_config_save 取走时清。
+	// 分两个是因为 api_key 要单独判断——它每次落盘都会把明文写进 EditorSettings，
+	// 而 endpoint/model 之类改了不涉及这个动作。
+	bool llm_config_dirty_ = false;
+	bool llm_config_key_dirty_ = false;
+	// 模型看到的名字（下划线）→ 真实工具名。**必须建表，不能靠字符串反推**：
+	// editor_ui.selection.get → editor_ui_selection_get，把下划线还原成点号会得到
+	// editor.ui.selection.get，那是另一个工具（真机踩过：模型调它拿到 -32005）。
+	HashMap<String, String> llm_fn_map_;
+
+	void _llm_close_stream();
+	void _llm_log(const String &p_kind, const String &p_text);
+	Array _llm_tool_schemas(const HashSet<String> &p_caps, bool p_allow_danger);
+	void _llm_begin_turn();
+	void _llm_finish(const String &p_error);
+	void _llm_handle_turn_end(const String &p_finish_reason);
+	Dictionary _llm_execute_tool(const Dictionary &p_call);
+	bool _llm_may_run(const HashSet<String> &p_caps) const;
 
 	// 请求/错误计数。用 std::atomic 而不是裸 uint64_t：IO 线程的快路径
 	// （agent.stats）要读它们，而主线程在写。relaxed 足够——它只是计数，

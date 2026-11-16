@@ -708,6 +708,11 @@ uint64_t Dispatcher::on_frame(uint64_t p_budget_us) {
 	_refresh_stat_mirrors();
 	_refresh_events_stats();
 
+	// 引擎内 LLM 循环每帧推一步。放在这里（而不是 io/ 或 runtime/）：它和
+	// 工具执行共用同一份确认门与能力位状态，而这两样只有本类持有。
+	// 失败一步只会记进 llm_error_，不影响本帧其它请求。
+	llm_tick();
+
 	const uint64_t used = OS::get_singleton()->get_ticks_usec() - start;
 	frame_budget_used_us_.observe(used);
 	return used;
@@ -886,6 +891,20 @@ Dispatcher::CallResult Dispatcher::_route(Session &r_session, const String &p_me
 	}
 	if (m == StringName(rpc::kMethodCancel)) {
 		return _method_cancel(r_session, p_params);
+	}
+	// agent.llm.*：引擎内模型循环。四个方法都要求"这个会话本来就能改工程"，
+	// 理由见 _llm_may_run：只读会话不该能拿用户的钱包去跑模型。
+	if (m == StringName(rpc::kMethodAgentLlmConfig)) {
+		return _method_llm_config(r_session, p_params);
+	}
+	if (m == StringName(rpc::kMethodAgentLlmStart)) {
+		return _method_llm_start(r_session, p_params);
+	}
+	if (m == StringName(rpc::kMethodAgentLlmState)) {
+		return _method_llm_state(r_session, p_params);
+	}
+	if (m == StringName(rpc::kMethodAgentLlmCancel)) {
+		return _method_llm_cancel(r_session, p_params);
 	}
 	if (m == StringName(rpc::kMethodProgress)) {
 		// $/progress 在协议里的方向是**服务端 → 客户端**（specs/protocol.toml 的

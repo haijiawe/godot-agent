@@ -123,7 +123,7 @@ minor 不同 → 接受，按 `min(双方minor)` 的字段子集通信（新字�
 
 | 前缀 | 归属 | 说明 |
 |---|---|---|
-| `agent.*` | 协议自身 | hello / subscribe / unsubscribe / stats / bye |
+| `agent.*` | 协议自身 | hello / subscribe / unsubscribe / stats / bye / llm.* |
 | `tools.*` | 工具发现 | list / schema / call |
 | `engine.classdb.*` | 反射桥（T2） | describe / call / set / create |
 | `scene.*` | 场景与节点 | node.create / node.set / tree.get … |
@@ -137,10 +137,10 @@ minor 不同 → 接受，按 `min(双方minor)` 的字段子集通信（新字�
 | `engine.*` | 引擎元信息 | info / stats |
 | `$/…` | 协议扩展 | cancel / progress（通知方向） |
 
-**方法级的权威清单是 `specs/protocol.toml` 的 `[[method]]`（当前 10 条）**；
+**方法级的权威清单是 `specs/protocol.toml` 的 `[[method]]`（当前 14 条）**；
 工具级清单是 `specs/tools/*.toml`（**规格 44 个**：`scene.*` 12、`resource.*` 8、
-`editor_ui.*` 24；其中**已实现且可达 39 个**，剩下 5 个是 `editor_ui.*` 的 T3 危险工具，
-按设计不实现，见 docs/14）。
+`editor_ui.*` 24；**44 个全部已实现**，其中 5 个是 `editor_ui.*` 的 T3 危险工具，
+只在 `--agent-allow-danger` 启动档可见，调用还要过确认门，见 docs/14）。
 上表只解释前缀归属，不承诺每个动作都已存在：已登记的工具以 `specs/tools/*.toml` 为准，
 尚未登记的动作（如 `agent.ping`、`resource.load` / `save` / `release`、`script.*`、`input.*`、
 `editor.redo`、`render.viewport_info`）属 M1 之后的计划，落盘前以 spec 为准。
@@ -408,6 +408,57 @@ LLM 会在一个永不成功的调用上重试到超时（或者更糟：重试�
 
 长任务（导入资源、批量生成、build）**必须**发进度。没有进度的事件流在 agent 那边
 等价于卡死——它会超时重试，然后你收到两次半成品。
+
+## 6.1 引擎内 LLM 循环（`agent.llm.*`）
+
+引擎**自己**能跑一个模型循环：取工具列表 → 请求模型 → 执行模型点名的工具 → 把结果
+喂回去 → 直到模型不再调用工具。实现在 `engine/modules/agenthost/dispatch/dispatcher_llm.cpp`，
+HTTP/SSE 在 `dispatch/llm_stream.cpp`（用 `core/io/http_client.h` + `TLSOptions`，**零新增依赖**）。
+
+为什么要放进引擎而不是外部进程：外部进程要自己解决 HTTPS/TLS（控制面是零第三方依赖的
+Rust，没有 TLS 代码），还多一跳 WebSocket 序列化；而引擎的模块构建里已经有 mbedtls 与
+`HTTPClient`，编辑器本身也在四处用 `HTTPRequest`。
+
+四条方法，`theme=llm`：
+
+| 方法 | 参数 | 回包 |
+|---|---|---|
+| `agent.llm.config` | `endpoint` / `model` / `api_key`（字符串，可只给其中几个）/ `max_steps`（1..50）/ `max_tokens` / `timeout_sec` | `{config}`，形状见下 |
+| `agent.llm.start` | `prompt`（必填、非空）/ `max_steps`（可选，覆盖配置）/ `allow_danger`（bool） | `{run_id, steps}` |
+| `agent.llm.state` | `limit`（transcript 条数，默认 40） | `{running, run_id, step, max_steps, transcript, final_text, error, usage, config}` |
+| `agent.llm.cancel` | `run_id`（可选，只作校验） | `{cancelled}` |
+
+`config` 的回包**永不含 api_key 明文**，只有 `api_key_set`：
+
+```json
+{"configured": true, "api_key_set": true, "endpoint": "https://…/v1/chat/completions",
+ "model": "…", "max_steps": 12, "max_tokens": 4096, "timeout_sec": 120.0}
+```
+
+几条契约：
+
+- **每帧只推一步**。`llm_tick()` 挂在 `Dispatcher::on_frame` 里，每帧最多处理 8 个 socket
+  步骤（`kMaxPollStepsPerFrame`），一帧读 4096 字节。所以模型慢的时候编辑器不会卡——
+  循环是"帧驱动的状态机"，不是阻塞调用。
+- **配置三件套缺一不可**（`endpoint`/`model`/`api_key`）。缺了 `agent.llm.start` 回
+  `-32011 precondition_failed` + `data.fix` 指向该改哪里。
+- **工具列表按调用方能力位过滤**。`agent.llm.start` 要求发起方有 15 个写/危险能力位之一，
+  否则 `-32003 capability_denied` + `data.need_any_of`。T3 工具只在 `allow_danger=true`
+  且发起方有危险位时才进模型可见列表——**未授权的工具名模型根本看不到**，不是看到了再拒。
+- **危险工具由循环自己签字**。模型点名 T3 工具时，`_llm_execute_tool` 会拿到
+  `-32012 confirmation_required`，然后调 `_issue_confirm` 签一张票、带上 `params.confirm`
+  重试一次。这是唯一允许绕过确认门的路径，前提是 `allow_danger=true` 且能力位齐——等于
+  "用户把危险档交给了模型"。
+- **工具名在模型侧是下划线**（`scene.node.create` → `scene_node_create`），回程走
+  `llm_fn_map_` 查表，不靠字符串反推（`editor_ui.selection.get` 反推会变成不存在的
+  `editor.ui.selection.get`）。
+- **上下文裁剪**：保留 system + 首条 user + 最近 12 条消息；transcript 上限 200 条。
+- **配置落盘由 runtime 负责**（`dispatch/` 碰不到 `EditorSettings`，它的 forbidden 里有
+  editor）。面板或 `agent.llm.config` 改动 30 帧后写进
+  `EditorSettings` 的 `agenthost/llm/{endpoint,model,api_key,max_steps,max_tokens,timeout_sec}`，
+  **api_key 是明文的**（用户级设置文件，不进仓库、不进 dist）。
+
+编辑器面板（右下角 "Agent" dock）就是这个循环的前端：输入框 + 危险授权勾选框 + 对话区。
 
 ## 7. MCP 映射（控制面负责）
 

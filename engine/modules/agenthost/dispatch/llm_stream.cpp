@@ -1,0 +1,370 @@
+// HTTPS + SSE 的实现。线程模型与设计理由见 llm_stream.h 开头。
+
+#include "llm_stream.h"
+
+#include "core/crypto/crypto.h"
+#include "core/io/http_client.h"
+#include "core/io/json.h"
+#include "core/os/os.h"
+
+namespace agenthost {
+
+// 单帧最多推进几轮 poll：一次 SSE 分片可能带很多行，但每帧的耗时要有个上限，
+// 否则"模型在吐字"的时候编辑器帧率会跟着抖。取 8 是经验值——正常流量下
+// 一帧 1~2 轮就够，突发分片也能在几帧内消化完。
+static constexpr int kMaxPollStepsPerFrame = 8;
+
+// 读的块大小。SSE 每行通常几百字节，4 KB 能一次拿到多行又不至于让
+// 单帧读太久。
+static constexpr int kReadChunkSize = 4096;
+
+LlmStream::LlmStream() {}
+
+LlmStream::~LlmStream() {
+	cancel();
+}
+
+Error LlmStream::begin(const String &p_url, const PackedStringArray &p_headers, const String &p_body, double p_timeout_sec) {
+	cancel();
+
+	String host;
+	String path;
+	int port = 0;
+	bool tls = true;
+	if (!_parse_url(p_url, host, port, path, tls)) {
+		phase = PHASE_FAILED;
+		error = String::utf8("不是可用的 http(s) URL：") + p_url;
+		return ERR_INVALID_PARAMETER;
+	}
+
+	client = Ref<HTTPClient>(HTTPClient::create());
+	if (client.is_null()) {
+		phase = PHASE_FAILED;
+		error = String::utf8("创建 HTTPClient 失败（这个构建没有网络驱动？）");
+		return ERR_UNAVAILABLE;
+	}
+	client->set_read_chunk_size(kReadChunkSize);
+
+	Ref<TLSOptions> tls_options;
+	if (tls) {
+		// TLSOptions::client() 走引擎自带的受信根证书（thirdparty/mbedtls +
+		// core/crypto 的 CA 表），所以这里不需要用户提供证书。
+		tls_options = TLSOptions::client();
+	}
+
+	Error err = client->connect_to_host(host, port, tls_options);
+	if (err != OK) {
+		_fail(String::utf8("连接 %s:%d 失败（错误码 %d）").replace("%s", host).replace("%d", itos(port)).replace("%d", itos(err)));
+		return err;
+	}
+
+	request_headers.clear();
+	for (int i = 0; i < p_headers.size(); i++) {
+		request_headers.push_back(p_headers[i]);
+	}
+	body = p_body;
+	request_path = path;
+	error = String();
+	deltas.clear();
+	line_buffer.clear();
+	http_status = 0;
+	error_body_mode = false;
+	error_body_text = String();
+	timeout_sec = p_timeout_sec;
+	deadline_usec = (p_timeout_sec > 0) ? (OS::get_singleton()->get_ticks_usec() + uint64_t(p_timeout_sec * 1000000.0)) : 0;
+	phase = PHASE_CONNECTING;
+	return OK;
+}
+
+void LlmStream::cancel() {
+	if (client.is_valid()) {
+		client->close();
+		client.unref();
+	}
+	phase = PHASE_IDLE;
+	line_buffer.clear();
+	deltas.clear();
+	body = String();
+	request_headers.clear();
+}
+
+bool LlmStream::_parse_url(const String &p_url, String &r_host, int &r_port, String &r_path, bool &r_tls) {
+	String rest;
+	if (p_url.begins_with("https://")) {
+		rest = p_url.substr(8);
+		r_tls = true;
+		r_port = 443;
+	} else if (p_url.begins_with("http://")) {
+		rest = p_url.substr(7);
+		r_tls = false;
+		r_port = 80;
+	} else {
+		return false;
+	}
+
+	const int slash = rest.find("/");
+	String authority = (slash >= 0) ? rest.substr(0, slash) : rest;
+	r_path = (slash >= 0) ? rest.substr(slash) : String("/");
+
+	// 显式端口：http://host:8080/x。IPv6 字面量（[::1]:443）这里不支持——
+	// 我们只用公开 API 端点，写完整支持只会让解析器多一段没人走的代码。
+	const int colon = authority.find(":");
+	if (colon > 0) {
+		r_host = authority.substr(0, colon);
+		const String port_text = authority.substr(colon + 1);
+		const int parsed = int(port_text.to_int());
+		if (parsed <= 0 || parsed > 65535) {
+			return false;
+		}
+		r_port = parsed;
+	} else {
+		r_host = authority;
+	}
+	return !r_host.is_empty();
+}
+
+void LlmStream::_fail(const String &p_reason) {
+	error = p_reason;
+	phase = PHASE_FAILED;
+	if (client.is_valid()) {
+		client->close();
+	}
+}
+
+void LlmStream::poll() {
+	if (!is_active() || client.is_null()) {
+		return;
+	}
+
+	if (deadline_usec != 0 && OS::get_singleton()->get_ticks_usec() > deadline_usec) {
+		_fail(String::utf8("请求超时（超过 %.0f 秒没有完成）").replace("%.0f", String::num(timeout_sec, 0)));
+		return;
+	}
+
+	for (int step = 0; step < kMaxPollStepsPerFrame; step++) {
+		if (!is_active() || client.is_null()) {
+			return;
+		}
+
+		client->poll();
+		const HTTPClient::Status status = client->get_status();
+
+		switch (phase) {
+			case PHASE_CONNECTING: {
+				if (status == HTTPClient::STATUS_CONNECTED) {
+					const Error err = client->request(HTTPClient::METHOD_POST, request_path, request_headers, (const uint8_t *)body.utf8().get_data(), int(body.utf8().length()));
+					if (err != OK) {
+						_fail(String::utf8("发送请求失败（错误码 ") + itos(err) + String::utf8("）"));
+						return;
+					}
+					phase = PHASE_REQUESTING;
+					continue;
+				}
+				if (status == HTTPClient::STATUS_CANT_RESOLVE) {
+					_fail(String::utf8("域名解析失败：连不上这个地址"));
+					return;
+				}
+				if (status == HTTPClient::STATUS_CANT_CONNECT || status == HTTPClient::STATUS_CONNECTION_ERROR) {
+					_fail(String::utf8("连接失败：对端拒绝或网络不可达"));
+					return;
+				}
+				if (status == HTTPClient::STATUS_TLS_HANDSHAKE_ERROR) {
+					_fail(String::utf8("TLS 握手失败：证书校验没过或对端不是 TLS 服务"));
+					return;
+				}
+				return; // 还在连，等下一帧
+			}
+
+			case PHASE_REQUESTING: {
+				if (status == HTTPClient::STATUS_CONNECTION_ERROR) {
+					_fail(String::utf8("请求过程中连接错误"));
+					return;
+				}
+				if (!client->has_response()) {
+					return; // 等服务端首包
+				}
+				http_status = client->get_response_code();
+				phase = PHASE_READING;
+				// 4xx/5xx 的响应体不是 SSE：整段收下来当错误正文，
+				// 否则会被 SSE 解析器当成坏行全部丢掉，用户只能看到一个状态码。
+				error_body_mode = (http_status >= 400);
+				continue;
+			}
+
+			case PHASE_READING: {
+				int guard = 0;
+				while (true) {
+					const PackedByteArray chunk = client->read_response_body_chunk();
+					if (chunk.size() == 0) {
+						break;
+					}
+					_feed(chunk.ptr(), int(chunk.size()));
+					if (++guard > 64) {
+						break; // 单个分片过大时让出这一帧
+					}
+				}
+				if (phase != PHASE_READING) {
+					return; // 已经被 [DONE] 或错误收尾
+				}
+				if (status == HTTPClient::STATUS_DISCONNECTED) {
+					// 服务端直接关连接（有些中转不发 [DONE]）：把已经写下的
+					// 内容当正常结束。没有内容的空结束才是失败。
+					if (error_body_mode) {
+						_fail(String::utf8("HTTP ") + itos(http_status) + String::utf8("：") + error_body_text.strip_edges());
+					} else {
+						phase = PHASE_DONE;
+					}
+					client->close();
+				}
+				if (status == HTTPClient::STATUS_CONNECTION_ERROR) {
+					// 读一半断了：已经收到的增量仍然有效（调用方自己判断
+					// 是否可用），但这一轮算失败，让上层决定重试。
+					_fail(String::utf8("读取响应时连接中断"));
+				}
+				return;
+			}
+
+			default:
+				return;
+		}
+	}
+}
+
+void LlmStream::_feed(const uint8_t *p_data, int p_size) {
+	if (error_body_mode) {
+		error_body_text += String::utf8((const char *)p_data, p_size);
+		return;
+	}
+	for (int i = 0; i < p_size; i++) {
+		const uint8_t byte = p_data[i];
+		if (byte == '\n') {
+			// 去掉行尾 '\r'（SSE 允许 CRLF），空行是事件分隔符，直接跳过。
+			int len = int(line_buffer.size());
+			if (len > 0 && line_buffer[len - 1] == '\r') {
+				len--;
+			}
+			const String line = String::utf8((const char *)line_buffer.ptr(), len);
+			line_buffer.clear();
+			if (!line.is_empty() && phase == PHASE_READING) {
+				_consume_line(line, deltas);
+			}
+		} else {
+			line_buffer.push_back(byte);
+		}
+	}
+}
+
+void LlmStream::_consume_line(const String &p_line, Vector<LlmStreamDelta> &r_out) {
+	if (!p_line.begins_with("data:")) {
+		// "event:" / "id:" / 注释行（":" 开头）都不是数据，忽略。
+		return;
+	}
+	const String payload = p_line.substr(5).strip_edges();
+	if (payload.is_empty()) {
+		return;
+	}
+	if (payload == "[DONE]") {
+		phase = PHASE_DONE;
+		if (client.is_valid()) {
+			client->close();
+		}
+		return;
+	}
+
+	const Variant parsed = JSON::parse_string(payload);
+	if (parsed.get_type() != Variant::DICTIONARY) {
+		return; // 心跳或非 JSON 行
+	}
+	const Dictionary dict = parsed;
+
+	if (dict.has("error")) {
+		String message = String::utf8("模型服务返回错误");
+		const Variant err_value = dict["error"];
+		if (err_value.get_type() == Variant::DICTIONARY) {
+			const Dictionary err_dict = err_value;
+			if (err_dict.has("message")) {
+				message = String(err_dict["message"]);
+			}
+		} else if (err_value.get_type() == Variant::STRING) {
+			message = String(err_value);
+		}
+		_fail(message);
+		return;
+	}
+
+	if (dict.has("usage")) {
+		const Variant usage_value = dict["usage"];
+		if (usage_value.get_type() == Variant::DICTIONARY) {
+			const Dictionary usage = usage_value;
+			if (usage.has("prompt_tokens") || usage.has("completion_tokens")) {
+				LlmStreamDelta tail;
+				tail.prompt_tokens = int(usage.get("prompt_tokens", 0));
+				tail.completion_tokens = int(usage.get("completion_tokens", 0));
+				tail.has_usage = true;
+				r_out.push_back(tail);
+			}
+		}
+	}
+
+	if (!dict.has("choices")) {
+		return;
+	}
+	const Variant choices_value = dict["choices"];
+	if (choices_value.get_type() != Variant::ARRAY) {
+		return;
+	}
+	const Array choices = choices_value;
+	for (int i = 0; i < choices.size(); i++) {
+		const Variant choice_value = choices[i];
+		if (choice_value.get_type() != Variant::DICTIONARY) {
+			continue;
+		}
+		const Dictionary choice = choice_value;
+
+		LlmStreamDelta delta;
+		if (choice.has("finish_reason")) {
+			const Variant finish = choice["finish_reason"];
+			if (finish.get_type() == Variant::STRING) {
+				delta.finish_reason = String(finish);
+			}
+		}
+
+		if (choice.has("delta")) {
+			const Variant delta_value = choice["delta"];
+			if (delta_value.get_type() == Variant::DICTIONARY) {
+				const Dictionary delta_dict = delta_value;
+				if (delta_dict.has("content")) {
+					const Variant content = delta_dict["content"];
+					if (content.get_type() == Variant::STRING) {
+						delta.text = String(content);
+					}
+				}
+				if (delta_dict.has("tool_calls")) {
+					const Variant calls_value = delta_dict["tool_calls"];
+					if (calls_value.get_type() == Variant::ARRAY) {
+						const Array calls = calls_value;
+						for (int c = 0; c < calls.size(); c++) {
+							if (calls[c].get_type() == Variant::DICTIONARY) {
+								delta.tool_calls.push_back(Dictionary(calls[c]));
+							}
+						}
+					}
+				}
+			}
+		}
+
+		if (!delta.text.is_empty() || !delta.tool_calls.is_empty() || !delta.finish_reason.is_empty()) {
+			r_out.push_back(delta);
+		}
+	}
+}
+
+Vector<LlmStreamDelta> LlmStream::take_deltas() {
+	// Vector 没有 swap：拷贝 + 清空。增量都是小对象（几个 String + 字典数组），
+	// 一次复制的量远小于"每帧重新分配整个向量"的代价。
+	Vector<LlmStreamDelta> out = deltas;
+	deltas.clear();
+	return out;
+}
+
+} // namespace agenthost

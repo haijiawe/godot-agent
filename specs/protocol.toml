@@ -270,6 +270,38 @@ params  = []
 result  = ["requests", "errors", "latency", "tasks"]
 
 [[method]]
+name    = "agent.llm.config"
+thread  = "main"
+phase   = "llm"
+summary = "读/改引擎内 LLM 配置；api_key 只写不回显，回包里只有 api_key_set"
+params  = ["endpoint", "model", "api_key", "max_steps", "max_tokens", "timeout_sec"]
+result  = ["config"]
+
+[[method]]
+name    = "agent.llm.start"
+thread  = "main"
+phase   = "llm"
+summary = "用引擎内配置的模型跑一轮任务：立刻返回 run_id，进展查 agent.llm.state"
+params  = ["prompt", "max_steps", "allow_danger"]
+result  = ["run_id", "steps"]
+
+[[method]]
+name    = "agent.llm.state"
+thread  = "main"
+phase   = "llm"
+summary = "当前/最近一轮 LLM 任务的状态与对话记录"
+params  = ["limit"]
+result  = ["running", "run_id", "step", "max_steps", "transcript", "final_text", "error", "usage"]
+
+[[method]]
+name    = "agent.llm.cancel"
+thread  = "main"
+phase   = "llm"
+summary = "取消正在跑的一轮 LLM 任务"
+params  = ["run_id"]
+result  = ["cancelled"]
+
+[[method]]
 name    = "agent.bye"
 thread  = "main"
 phase   = "teardown"

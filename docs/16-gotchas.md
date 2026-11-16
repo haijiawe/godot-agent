@@ -1,4 +1,4 @@
-# 16 已踩过的坑（§7.1 – §7.43）
+# 16 已踩过的坑（§7.1 – §7.46）
 
 > 编号**沿用 `AGENTS.md` 的 §7.x**，不要重新编号：代码注释、`tests/`、`README.md` 里已有大量
 > `AGENTS §7.20`、`AGENTS §7.9` 这样的引用，改了编号它们全部失效。
@@ -464,3 +464,44 @@ p_plan["position"];` —— **Variant(Array) → Vector2 是非法转换**：不
 
 排查提示：如果「模型不回工具调用」，先看 `usage.completion_tokens` 是不是 0——
 是 0 就是传输层丢的，不用去调 prompt。
+
+## 7.44 `HTTPClient::request()` 的第二个参数只接受**路径**，传整条 URL 会失败
+
+在模块里发 HTTPS（引擎内 LLM 循环）时踩到的。`connect_to_host(host, port, tls)` 已经
+指定了主机，`request(method, url, headers, body, len)` 的 `url` 只该是被请求的路径。
+传整条 `https://host/v1/chat/completions` 会被 `_check_request_url()` 拒掉：
+
+```
+ERROR: Condition "!_check_request_url(p_method, p_url)" is true. Returning: ERR_INVALID_PARAMETER
+   at: HTTPClientTCP::request (core\io\http_client_tcp.cpp:155)
+```
+
+我们上游的错误是 `发送请求失败（错误码 31）`（`ERR_INVALID_PARAMETER`），
+和网络不通、证书错的表现完全不同——**先看错误码再看网络**。
+修法：URL 解析时把 path 单独存一份（`llm_stream.cpp` 的 `_parse_url` + 成员
+`request_path`），`request()` 只用它。对照：`HTTPRequest` 那种高级封装吃整条 URL，
+它内部会替你拆——直接驱动 `HTTPClient` 时没有这层。
+
+## 7.45 OpenAI 的 `function.name` 转下划线后，反推回工具名会撞 `editor_ui` 前缀
+
+引擎工具名是点分的（`editor_ui.selection.get`），OpenAI 只允许 `[a-zA-Z0-9_-]`，
+所以发出去时 `replace(".", "_")`。**回程不能反向 replace**：`editor_ui_selection_get`
+反推成 `editor.ui.selection.get` 是个不存在的工具，真机回 `[-32005] 工具在当前会话不可见`
+——看起来像能力位没给，实际是名字错了。工具名里本来就有下划线（`editor_ui`），
+这种映射不是双射。
+
+修法：发工具表时顺手记 `HashMap<String, String> llm_fn_map_`（下划线名 → 点分真名），
+执行时先查表、查不到再退回字符串反推。规则写在 `dispatcher.cpp` 的
+`_fn_name()` 旁边：**凡是"编码过的名字要还原"，都必须留一份正映射**。
+
+## 7.46 删除前先确认目标不是**先前就存在**的目录
+
+`Remove-Item -LiteralPath 'D:\Users' -Recurse -Force` 之前我没有先看它是否存在过。
+真相是 `D:\Users` 早就存在（百度网盘把 `%APPDATA%` 的影子放在那里），
+我把它当成了自己刚造出来的垃圾目录，删到被占用文件（`YunShellCommand64.dll`）挡住
+才停下。教训两层：
+
+1. **临时脚本一律写 `$env:TEMP`**。我用绝对路径 `D:\…\Temp\x.py` 时，`write` 工具会
+   替父目录建树——于是凭空多出一棵 `D:\Users\Administrator\…`，才有了后面这一出。
+2. **`Remove-Item -Recurse` 前必须 `Test-Path` + 看修改时间 + 看里面有没有不属于本次
+   工作的东西**。删除是这套流程里唯一不可撤销的操作，宁可多问一句。

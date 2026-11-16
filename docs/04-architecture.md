@@ -497,6 +497,12 @@ EditorNode::add_init_callback(_editor_init);   // 拿到 EditorNode 后再起服
   能力位 N · 工具 M · 连接 K           ← 客户端能看见多少东西
   请求 N · 错误 M · 事件发出 N · 丢弃 M
   [复制地址]                           ← 把 ws://127.0.0.1:port 复制走
+  ─── 任务（模型在引擎进程内跑）───
+  [让它做点什么… 例如：在 Main 下加一个名叫 Crate 的盒子] [发送]
+  [ ] 允许危险工具（T3）                ← 勾了才会把危险档交给模型
+  ○ 空闲 / ● 运行中 step 3/12 / ✕ 失败  ← 循环状态
+  对话区                                ← transcript（模型说的话 + 工具调用结果）
+  ─────────────────────────────
   最近调用 时间 / 工具 / 结果           ← 最近 24 条（环形缓冲 64）
   事件流（合并前）                      ← 最近 24 条，合并之前的原始条目
 ```
@@ -511,13 +517,28 @@ EditorNode::add_init_callback(_editor_init);   // 拿到 EditorNode 后再起服
   带错误码）与 `EventHub::get_recent_events()`（合并**之前**的原始条目，
   所以能看见 3 条 log 而 `scene.changed` 只出现在一帧里）。
 
-**它为什么不是"agent 的界面"**：面板是只读仪表盘，不是对话入口。真正的入口
-仍然是 WebSocket 端点，外面接 `agentctl` / `agenthost-mcp` / 自写客户端。
-在面板里让 agent 干活，得先有一个带 LLM 的客户端——那不在本模块范围内。
-这份诚实写在这里，是为了避免"看到面板就以为有对话窗口"。
+**它现在也是对话入口**：输入框那条线往下走的是**引擎内 LLM 循环**
+（`dispatch/dispatcher_llm.cpp` + `dispatch/llm_stream.cpp`，协议见 docs/05 §6.1）：
+面板 `emit_signal("llm_submit", prompt, allow_danger)` → runtime 调
+`Dispatcher::llm_start(prompt, Dispatcher::kPanelPeerId, allow_danger)` → 每帧
+`llm_tick()` 推一步 HTTP/SSE → 模型点名的工具走和外部客户端**完全同一条**
+`_method_tools_call` 路径（能力位、dry_run、确认门、撤销栈一项不少）→ 结果回喂
+直到模型不再调工具。危险工具由循环自己 `_issue_confirm` 签字，前提是勾了危险授权。
+
+**面板仍然不认识后端**：`AgentDock::refresh(Dictionary)` 只吃快照，LLM 那部分也是
+`snap["llm"] = dispatcher->llm_snapshot(32)`。所以它没有"自己的 agent"，只是同一台
+引擎里那个循环的一块眼镜。真正的外部入口依旧是 WebSocket 端点（`agentctl` /
+`agenthost-mcp` / 自写客户端），面板不独占、也不代理。
 
 **开关**：面板始终注册（编辑器构建），但只在带 `--agent-port` 启动时才有内容；
 不带端口时它显示"未监听"，这正是出问题时要看的第一个信号。
 
 **刷新节奏**：`_on_process_frame()` 每 30 帧（约 0.5 s）调一次 `refresh`，
-且只在 `call_seq` / `event_seq` 变化时重建控件——静止时零分配。
+且只在 `call_seq` / `event_seq` / `run_id` / transcript 长度 / `running` 变化时重建控件
+——静止时零分配。
+
+**LLM 配置住哪**：`EditorSettings` 的 `agenthost/llm/{endpoint,model,api_key,max_steps,
+max_tokens,timeout_sec}`。写盘由 runtime 做（`dispatch/` 的 forbidden 里有 editor，
+它碰不到 `EditorSettings`），30 帧后落盘一次。**api_key 是明文的**，在用户级
+`editor_settings-4.8.tres` 里——不进仓库、不进 dist，但本机其他程序读得到。
+`agent.llm.state` 的回包只给 `api_key_set` 布尔值，永不回显明文。
