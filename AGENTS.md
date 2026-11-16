@@ -182,6 +182,7 @@ rustc 1.96.0（`D:\Rust\.cargo\bin`）。机器：i5-14600KF 20 线程 / 32GB。
 | 7.29 | 位移小于 2 px 的"拖拽"会被引擎当成点击；判定要放在 dry_run 分叉**之前** |
 | 7.30 | headless 的 3D 视口只有 279×73 且默认屏幕坐标系；坐标类工具必须显式 `coordinate_space="viewport"` |
 | 7.31 | 事件计划里的坐标是 `Array`，`Vector2(plan[key])` 会静默给 (0,0)——读取点一律走 `_read_v2` |
+| 7.32 | 接真模型时非流式会丢 `tool_calls`（回包 `completion_tokens=0`），必须 `stream: true` |
 | 7.31 | 确认门校验失败会立刻删票，"同票再试一次"只会拿到 `unknown` |
 | 7.32 | 参数表加了项，`ToolDef` 的个数常量没改 → 真机报"未知参数"（编译不报） |
 | 7.33 | 被 `editor_ui_internal.h` include 的头不能自己开命名空间；`tools/builtin` 直接子项上限 15 |

@@ -1,4 +1,4 @@
-# 16 已踩过的坑（§7.1 – §7.42）
+# 16 已踩过的坑（§7.1 – §7.43）
 
 > 编号**沿用 `AGENTS.md` 的 §7.x**，不要重新编号：代码注释、`tests/`、`README.md` 里已有大量
 > `AGENTS §7.20`、`AGENTS §7.9` 这样的引用，改了编号它们全部失效。
@@ -452,3 +452,15 @@ p_plan["position"];` —— **Variant(Array) → Vector2 是非法转换**：不
 
 另外：端口一就绪不等于编辑器就绪（文件系统还在扫），此时 `scene.node.find`
 会回 `not_found`。探针要**重试到成功**，否则会得到"偶发失败"的假象。
+
+## 7.43 OpenAI 兼容中继的非流式路径会吞掉 `tool_calls`
+
+给真模型接工具面时踩到的：`/v1/chat/completions` 带 `tools` 但**不流式**，
+回包是 `finish_reason: ""`、`completion_tokens: 0` 的「假空回复」——不是模型没输出，
+是中继把 `tool_calls` 丢了。同一份请求加 `stream: true`，`tool_calls` 就以 delta
+的形式正常分片返回（首片带 `id`/`name`，后续片只在 `arguments` 上追加字符串，
+要按 `index` 拼）。Anthropic Messages 路径同样症状（`content` 是空的 text 块），
+所以真模型验收脚本 `tests/integration/llm_e2e.py` 一律强制流式。
+
+排查提示：如果「模型不回工具调用」，先看 `usage.completion_tokens` 是不是 0——
+是 0 就是传输层丢的，不用去调 prompt。
