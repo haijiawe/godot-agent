@@ -152,7 +152,7 @@ const ParamSpec kCommandRunParams[] = {
 	{ "name", "string", true, dv_none(), 0, 0, false, nullptr, "命令键，来自 editor_ui.command.list" },
 	{ "properties", "object", false, dv_none(), 0, 0, false, nullptr, "{args: [...], expect_screen: \"3d\"|\"2d\"|\"script\"}" },
 	{ "timeout_ms", "int", false, dv_int(5000), 50, 30000, false, nullptr, "命令执行 + 界面稳定下来的上限" },
-	{ "confirm", "string", false, dv_none(), 0, 0, false, nullptr, "会改项目/文件的命令必须带 confirm" },
+	{ "allow_risk", "bool", false, dv_bool(false), 0, 0, false, nullptr, "允许执行会弹对话框（opens_dialog）的命令。**不能**绕过 destructive：那类必须走确认门拿 token" },
 };
 
 // ---- editor_ui.dialog.list ----

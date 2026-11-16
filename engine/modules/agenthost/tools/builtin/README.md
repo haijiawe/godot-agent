@@ -21,11 +21,13 @@ review 时也不需要在一万行的"工具总表"里找。
 | `engine_tools.cpp` | `engine.classdb.describe` |
 | `resource_tools.cpp` | `resource.info/list`、`fs.read/write`、`engine.info/stats`、`render.screenshot` |
 | `editor_tools.cpp` | `editor.undo`、`editor.selection.get`、`editor.scene.open` |
-| `editor_ui_tools.cpp` | `editor_ui.*` 的工具表与注册（19 个） |
+| `editor_ui_tools.cpp` | `editor_ui.*` 的工具表与注册（24 个） |
 | `editor_ui_internal.h` | `editor_ui.*` 共用的 helper（快照、面板/窗口遍历、截图、命令层） |
+| `editor_ui_risk_internal.h` | 对话框 helper 与风险分级表（`UiRisk`、`_command_risk_table`、`_dialog_is_destructive`） |
 | `editor_ui_read_tools.cpp` | `editor_ui.*` 的 T1 只读实现（8 个） |
 | `editor_ui_write_tools.cpp` | `editor_ui.*` 的非视口写实现（5 个） |
 | `editor_ui_view_tools.cpp` | `editor_ui.*` 的视口/命令写实现（6 个） |
+| `editor_ui_input_tools.cpp` | `editor_ui.viewport.{click_at,drag,gizmo_drag,box_select}`（T3 输入注入，4 个） |
 
 `scene.node.find`（M2 补）是 agent 拿句柄的标准入口：`scene.tree.get` 只给结构，
 想按名字/类型定位具体节点、又不想逐层展开时用它。`resource.*`、`fs.*` 仍按
@@ -102,15 +104,17 @@ void register_scene_tools(ToolRegistry &r) { for (const ToolDef &d : kMyTools) {
 是 agent 推断自己能力边界的唯一来源，一条永远失败的条目会被它当成网络抖动或参数
 错误反复重试。
 
-## editor_ui（UX 操作，19 个工具）
+## editor_ui（UX 操作，24 个工具）
 
 契约 `specs/tools/editor_ui.toml`（24 个），机制与取舍 `docs/14-ux-operations.md`。
-本目录实现 **T1 全部 8 个 + T2 全部 11 个**，T3 五个一个都没实现。
+本目录实现 **T1 全部 8 个 + T2 全部 11 个 + T3 全部 5 个**。T3 只在危险启动档
+（`--agent-allow-danger`）可见，见下面「T3（危险档）」。
 
 | tier | 工具 | 走哪一层 |
 |---|---|---|
 | T1 | `state.snapshot`、`dock.list`、`viewport.camera.get`、`selection.get`、`menu.list`、`command.list`、`dialog.list`、`screenshot` | 只读：直接读状态对象（L2） |
 | T2 | `main_screen.switch`、`dock.toggle`、`tool_mode.set`、`snap.set`、`viewport.camera.set`、`viewport.focus_selection`、`viewport.zoom`、`selection.set`、`selection.add`、`command.run`、`dialog.cancel` | 优先 L1 命令层，其次 L2 状态层 |
+| T3 | `viewport.click_at`、`viewport.drag`、`viewport.gizmo_drag`、`viewport.box_select`、`dialog.accept` | 输入注入（`Viewport::push_input`）+ 按钮 `emit_signal`，只在危险档注册 |
 
 ### 每一处为什么选 L1 还是 L2
 
@@ -128,33 +132,51 @@ void register_scene_tools(ToolRegistry &r) { for (const ToolDef &d : kMyTools) {
 | 执行命令 | `EditorCommandPalette::execute_command()`（L1） | 这就是命令面板本身，最稳的一层 |
 | 关对话框 | 对取消按钮 `emit_signal(pressed)` | 等价于用户点取消，走引擎自己的 `_cancel_pressed()`；伪造 Esc 按键会依赖焦点 |
 
-### T3 为什么一个都没实现
+### T3（危险档）
 
 五个 T3（`viewport.click_at`、`viewport.drag`、`viewport.gizmo_drag`、
-`viewport.box_select`、`dialog.accept`）要么注入输入事件、要么替用户按下"确定"。
+`viewport.box_select`、`dialog.accept`）都**只在 `--agent-allow-danger` 启动档下注册**
+（22 个能力位 / 44 个工具；只读档 7/18、写档 15/40）。理由不是安全剧场，而是这五个
+动作的共同点到今天仍然成立：
 
-1. **会破坏用户正在进行的输入状态。** `push_input` 注入的按下事件如果没有配对的
-   抬起，真实鼠标的左键状态就一直是按下的；拖拽中途插入事件会打断真实拖拽。这类
-   破坏不可回滚，也不在我们的撤销栈里。
-2. **无法保证可预测性。** 点 (x,y) 的语义依赖于当前视口的相机、缩放、gizmo 状态、
-   节点是否可见、是否有遮挡。同样的参数在不同时刻会命中不同物体——一个"有时选中
-   了别的节点"的工具比没有更危险。
-3. **`dialog.accept` 不可逆。** 确定按钮后面可能是"删除文件""覆盖项目设置""退出
-   不保存"。区别对待需要按标题与按钮文本做启发式判断，而误判的代价是用户数据。
-4. **需要一个真实的坐标与时序模型。** 至少要有"视口坐标 → 世界射线 → 命中测试"
-   与"事件按时序投递、帧末确认"两件事，还要有"注入失败就整体回滚"的事务。
-   这些在 M3 之后单独设计（见 `docs/14` §6）。
+1. **会碰到用户正在进行的输入状态。** `push_input` 注入的按下事件必须配对着抬起，
+   否则真实鼠标的左键状态会一直按着。因此每个工具都用 RAII 成对收尾
+   （`_InpPairGuard`：`hold()` 配 `disarm()`），异常路径也不留半个按下的键。
+   唯一的例外是 `pressed_only=true`，它在回包里带 warning 明说"还需要再调一次补释放"。
+2. **语义依赖当前视口状态。** 点 (x,y) 命中什么取决于相机、缩放、gizmo 状态与遮挡，
+   所以五个工具**一律默认 `dry_run = true`**：先回"会产生哪几条事件、会命中什么"，
+   由调用方确认之后再显式关掉预演。
+3. **`dialog.accept` 可能丢用户数据。** 确定按钮后面可能是"覆盖文件""丢弃未保存的
+   修改"。判据见 `editor_ui_risk_internal.h` 的 `_dialog_is_destructive()`（四条：
+   取消按钮是"丢弃"类文字、正文提到未保存且有未保存场景、FileDialog 的路径已存在、
+   按钮文字是"覆盖/替换"类），**四条都不中时兜底返回 true**——宁多问一次，也不要
+   替用户丢工作。
 
-代替路径：`command.run` 能覆盖绝大多数"点菜单"的诉求（菜单项几乎都是命令），
-`selection.set` 覆盖"选中某个节点"（比点坐标可靠），`viewport.camera.set` 覆盖
-"把镜头挪过去"。做不到的（例如拖 gizmo 改 transform）现在返回 `unsupported`，
-agent 会退回去用 `scene.node.set`——那条路有撤销。
+两条拦截必须分清（`docs/07` §6）：
+
+| 情况 | 回什么 | 怎么继续 |
+|---|---|---|
+| `destructive`（命令或对话框） | `-32012 ConfirmationRequired` + `data.confirm_token` | 带 `confirm=<token>` 重试；`allow_risk` **不能**绕过 |
+| `opens_dialog`（命令会弹窗） | `-32011 PreconditionFailed` + `data.fix` | 传顶层 `allow_risk = true` 再来；这类不发 token（缺的是参数不是签字） |
+
+坐标约定（踩过的坑，见 `docs/16` §7.30）：`coordinate_space` 默认 `"screen"`
+（主窗口坐标），headless 下 3D 视口只有 **279×73**，控件还有偏移，所以测试与脚本
+**必须显式传 `coordinate_space = "viewport"`**。越界回 `-32602` + `data.viewport_rect`
++ `data.got`，不做静默夹取。位移小于 2 px 的 drag 直接拒（`data.min_travel`），
+因为引擎会把它当成点击（`docs/16` §7.29）。
+
+`gizmo_drag` 在 headless 下取不到 gizmo（`Node3DEditor` 没有公开的 `set_tool_mode`，
+三个模式的 gizmo 都没绘制），于是稳定回 `-32011` + `"3D 视口没有显示 gizmo"`。
+这是**诚实失败**，集成测试把它记为已知 WARN，不伪造句柄去"验过"。
+
+撤销口径：`drag` / `gizmo_drag` 改的是 transform，`undo = true`；
+`click_at` / `box_select` 只改选中集，`undo = false`（同 T2 的硬规则 1）。
 
 ### 能力位
 
 `capability` 严格照 spec：`editor.ui.read` / `editor.ui.write` / `editor.ui.dialog`，
 `selection.*` 复用 `editor.select`，`screenshot` 复用 `render.read`。
-`editor.ui.input`（T3 用）在本目录**没有任何工具使用**。
+`editor.ui.input` 只给四个 T3 输入注入工具用（`dialog.accept` 仍走 `editor.ui.dialog`）。
 
 ### 三条一起看的硬规则
 
@@ -193,6 +215,6 @@ agent 会退回去用 `scene.node.set`——那条路有撤销。
 
 ### 模板构建（`godot_template`）
 
-整个 editor_ui 只在 `#ifdef TOOLS_ENABLED` 内编译；不带编辑器时 8 个源文件全部退化为
+整个 editor_ui 只在 `#ifdef TOOLS_ENABLED` 内编译；不带编辑器时 9 个源文件全部退化为
 空 TU，`register_editor_ui_tools()` 一个工具都不注册。理由同写工具：`tools.list`
 里看得见却永远不可能成功的条目比不存在更糟（导出后的游戏里没有编辑器界面）。

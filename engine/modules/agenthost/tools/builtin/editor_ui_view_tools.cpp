@@ -1060,7 +1060,7 @@ ToolOutcome _tool_command_run(ToolContext &p_ctx) {
 			return ToolOutcome::failure(rpc::ErrorCode::ConfirmationRequired,
 					vformat(String::utf8("命令 %s 有破坏性（%s），需要用户确认"), key, risk_why), data);
 		}
-		data["fix"] = String::utf8("这条命令会弹模态对话框。确认它不会把编辑器卡住，就再调一次并带 properties.allow_risk=true");
+		data["fix"] = String::utf8("这条命令会弹模态对话框。确认它不会把编辑器卡住，就再调一次并带 allow_risk=true（顶层参数，不是 properties 里的）");
 		// 这里**不能**用 ConfirmationRequired：那是给"不可逆动作需要用户签字"的，
 		// dispatcher 收到它就必须拿到 data.confirm_request 才肯签 token，否则判成
 		// 工具实现错误（-32603）。而"弹对话框"缺的只是一个参数（allow_risk），

@@ -84,6 +84,14 @@ def main() -> int:
         print("UI 客户端自测失败——先修断言/假服务端，不要去怪引擎。")
         return 1
 
+    # T3 的自测同样连假服务端：它只验常量/清单自洽，不需要危险档。
+    rc = run_step("T3 客户端自测（危险工具清单 + 能力位比例）",
+                  [sys.executable, str(HERE / "test_t3.py"), "--self-test"])
+    results.append(("T3 self-test", rc))
+    if rc != 0:
+        print("T3 客户端自测失败——先修断言/常量，不要去怪引擎。")
+        return 1
+
     if args.self_test_only:
         return _summary(results, args.strict)
 
@@ -110,6 +118,15 @@ def main() -> int:
             engine_cmd += ["--exe", args.exe]
         rc = run_step("真引擎 UI（写档：19 个工具 + dry_run/applied/相机/选中/主屏幕）", engine_cmd)
         results.append(("engine UI", rc))
+
+        # T3 换一个启动档：五个危险工具要 --agent-allow-danger（run_engine 见
+        # --tests t3 就自动追加），写档里根本不出现，所以不能与 UI 同进程跑。
+        engine_cmd = [sys.executable, str(HERE / "run_engine.py"),
+                      "--port", str(args.port), "--tests", "t3"]
+        if args.exe:
+            engine_cmd += ["--exe", args.exe]
+        rc = run_step("真引擎 T3（危险档：风险分级 + 确认门 + 输入注入 dry_run）", engine_cmd)
+        results.append(("engine T3", rc))
 
     return _summary(results, args.strict)
 

@@ -56,6 +56,7 @@ DEFAULT_PROJECT = HERE.parent / "fixtures"
 TEST_M1 = HERE / "test_m1.py"
 TEST_M3 = HERE / "test_m3.py"
 TEST_UI = HERE / "test_ui.py"
+TEST_T3 = HERE / "test_t3.py"
 
 
 def _suites(choice: str):
@@ -67,6 +68,10 @@ def _suites(choice: str):
     table = {"m1": [("m1", TEST_M1)],
              "m3": [("m3", TEST_M3)],
              "ui": [("ui", TEST_UI)],
+             "t3": [("t3", TEST_T3)],
+             # all 刻意不含 t3：t3 要求引擎带 --agent-allow-danger 启动，
+             # 和 m1/m3/ui 的启动档不同，混在一起要么白跑一遍引擎、
+             # 要么让 all 悄悄多拿一组危险能力位（那会掩盖降档失效的回归）。
              "all": [("m1", TEST_M1), ("m3", TEST_M3), ("ui", TEST_UI)]}
     return table[choice]
 
@@ -555,11 +560,15 @@ def main() -> int:
     p.add_argument("--keep-log", action="store_true", help="保留引擎完整日志文件")
     p.add_argument("--agent-write", action="store_true",
                    help="给引擎加 --agent-write（授予 scene.write 等写能力位，M3/UI 测试必需）")
+    p.add_argument("--agent-danger", action="store_true",
+                   help="给引擎加 --agent-allow-danger（授予 editor.ui.input/editor.ui.dialog "
+                        "等危险能力位；T3 测试需要，选 --tests t3 时会自动打开）")
     p.add_argument("--engine-args", default="",
                    help="追加给引擎的原始参数（空格分隔），例：--engine-args \"--agent-io-thread\"")
-    p.add_argument("--tests", default="m1", choices=("m1", "m3", "ui", "all"),
+    p.add_argument("--tests", default="m1", choices=("m1", "m3", "ui", "t3", "all"),
                    help="跑哪套契约测试：m1（只读）/ m3（写+撤销）/ "
-                        "ui（editor_ui 界面，需 --agent-write）/ all")
+                        "ui（editor_ui 界面，需 --agent-write）/ t3（危险工具族，需 "
+                        "--agent-allow-danger）/ all（m1+m3+ui，不含 t3）")
     args = p.parse_args()
 
     exe = find_exe(args.exe)
@@ -608,6 +617,11 @@ def main() -> int:
         # 写能力位靠这个开关授予；只读档下写工具在 tools.list 里根本不出现，
         # 所以 M3 的 A 组（写档可见性）在没这个开关时会整体红——那不是实现错。
         cmd.append("--agent-write")
+    if args.agent_danger or args.tests == "t3":
+        # 危险能力位只能靠启动参数放开；选 t3 时自动补上，否则那 5 个工具在
+        # tools.list 里根本不出现，A 组会整体红——那是缺参数，不是实现错。
+        # 这个开关隐含写入档（22 个能力位），不必再加 --agent-write。
+        cmd.append("--agent-allow-danger")
 
 
     # 追加参数放在最后：万一和内置参数冲突，会以「后出现的为准」，

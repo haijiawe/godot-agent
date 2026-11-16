@@ -336,11 +336,19 @@ def _find_by_name(nodes, name):
 # ---------------------------------------------------------------------------
 
 
-def call_tool(rpc: JsonRpcClient, name: str, args=None, dry_run=None, timeout_ms=None):
-    """调一个工具，返回 (ok, payload)。payload 成功时是结果信封，失败时是 RpcError。"""
+def call_tool(rpc: JsonRpcClient, name: str, args=None, dry_run=None, timeout_ms=None,
+              confirm=None):
+    """调一个工具，返回 (ok, payload)。payload 成功时是结果信封，失败时是 RpcError。
+
+    ``confirm`` 是确认门签发的那张票（-32012 回包里的 data.confirm_token）。
+    它属于 **tools.call 这一层**，不能塞进 args ——工具的参数校验会把多出来的
+    键当无效参数拒掉。
+    """
     params = {"name": name, "args": args if args is not None else {}}
     if dry_run is not None:
         params["dry_run"] = dry_run
+    if confirm is not None:
+        params["confirm"] = confirm
     return rpc.try_call("tools.call", params, timeout_ms=timeout_ms)
 
 

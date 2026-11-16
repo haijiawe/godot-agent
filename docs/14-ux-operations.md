@@ -400,7 +400,7 @@ UX 操作最容易错的地方不是"点不中"，而是"点错了空间"。
 | 风险 | 返回 | 客户端怎么过 | 为什么不能混 |
 |---|---|---|---|
 | `destructive` | `-32012 confirmation_required` + `confirm_token` | 带 `params.confirm = token` 重发 | 不可逆动作要**用户**签字 |
-| `opens_dialog` | `-32011 precondition_failed` + `fix` | 带 `properties.allow_risk = true` | 缺的是一个**参数**，不是签字 |
+| `opens_dialog` | `-32011 precondition_failed` + `fix` | 带 `allow_risk = true`（**顶层参数**，不在 `properties` 里） | 缺的是一个**参数**，不是签字 |
 
 若让 `opens_dialog` 也回 `-32012`，dispatcher 会因为拿不到 `data.confirm_request`
 判成"工具实现错误"（`-32603`）；而且签了 token 就绕过了 `allow_risk` 的本意——
@@ -419,7 +419,7 @@ UX 操作最容易错的地方不是"点不中"，而是"点错了空间"。
 `editor.ui.dialog`（danger 组），**默认档与写档都看不到**，必须
 `--agent-allow-danger` 启动（实测：危险档 22 个能力位 / 44 个工具；只读档 7 / 18）。
 
-三条实现事实：
+四条实现事实：
 
 1. **坐标必须先过视口矩形**。越界回 `-32602` + `data.viewport_rect{x,y,w,h}` +
    `data.got{x,y}` + 可照抄 `fix`，**不夹取**——夹取会让 agent 以为点到了它想点的地方。
@@ -430,6 +430,10 @@ UX 操作最容易错的地方不是"点不中"，而是"点错了空间"。
    `applied` 由"可观测状态是否真的变了"决定。headless 无焦点时实测
    `applied=false` + warning 明说"事件已注入但选中集没变，先确认焦点/坐标"——
    **不谎报成功**，这比假装点到了强。
+4. **位移小于 2 px 的 `drag` 直接拒（`-32602` + `data.min_travel`）**。
+   引擎侧的拖拽阈值在 4 px 上下，低于它的 press→motion→release 只会被当成一次点击；
+   之前不拦，回包说"拖了"、场景却一点没动——谎报成功是最坏的失败。
+   要点击就明说用 `click_at`，别用 0 位移的 `drag` 表达。
 
 `duration_ms` 只回显不产生真实时长（主线程禁 sleep 等帧），`steps` 才是有效旋钮；
 `busy` 这个错误码目前没有落点（串行化属于调度层，`ToolContext` 里没有并发闸门）。

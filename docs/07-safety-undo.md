@@ -368,6 +368,13 @@ if (!o) return err(-32006, "stale_handle", {{"hint", "对象已被释放；用 s
 
 失败时会**立刻删掉旧 token 并顺带签发一个新的**，所以客户端不必重跑第一步。
 
+### `data.action` 是给人读的句子，不是命令键
+
+实测回包：`"执行命令 editor/reload_saved_scene（风险：destructive；丢弃内存里的修改，
+重新从磁盘加载）"`。它的唯一用途是让确认的人看懂"我要替你做什么"——复述一个
+`editor/save_scene` 这样的键名对人没有帮助，而键名已经在 `data.tool` 与工具自己的
+`data.name` 里了。所以**别拿 `data.action` 和命令键做等值比较**（测试里踩过）。
+
 ### 工具侧契约：`ctx.confirmed`
 
 这是接缝上最容易漏的一环：dispatcher 校验通过后必须在 `ToolContext` 里留下
@@ -381,7 +388,7 @@ if (!o) return err(-32006, "stale_handle", {{"hint", "对象已被释放；用 s
 | 情形 | 错误码 | 客户端怎么过 | 为什么 |
 |---|---|---|---|
 | 不可逆动作（写盘、删未保存内容） | `-32012 confirmation_required` | 带 `params.confirm = token` | 需要**用户**签字 |
-| 会弹模态对话框 | `-32011 precondition_failed` | 带 `properties.allow_risk = true` | 缺的是一个**参数**，不是签字 |
+| 会弹模态对话框 | `-32011 precondition_failed` | 带 `allow_risk = true`（**顶层参数**，不在 `properties` 里） | 缺的是一个**参数**，不是签字 |
 
 第二行用确认门是错的：dispatcher 收到 `-32012` 却拿不到 `data.confirm_request`
 会判成"工具实现错误"（`-32603`）；而就算签了 token，执行时也绕过了

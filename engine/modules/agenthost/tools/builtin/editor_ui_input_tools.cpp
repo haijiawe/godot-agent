@@ -1186,6 +1186,20 @@ ToolOutcome _tool_viewport_drag(ToolContext &p_ctx) {
 	const String button_name = _inp_button_name(button);
 	const real_t travel = from_local.distance_to(to_local);
 
+	// 位移太小的"拖拽"在引擎侧不会产生任何拖拽语义：3D 视口的拖拽阈值在
+	// 4 px 上下，低于它的 press→motion→release 序列只会被当成一次点击，
+	// 于是回包说"拖了"、场景却一点没动——这正是最坏的那种失败（谎报成功）。
+	// 阈值取 2 px：足够容下浮点误差与坐标取整，又远低于任何真实拖拽。
+	constexpr real_t kMinDragTravel = 2.0;
+	if (travel < kMinDragTravel) {
+		Dictionary data;
+		data["param"] = String("properties");
+		data["got"] = vformat(String::utf8("from=%s to=%s 位移 %.2f px"), from, to, double(travel));
+		data["min_travel"] = double(kMinDragTravel);
+		data["fix"] = String::utf8("位移小于 2 px 的拖拽会被引擎当成点击。要点击请用 editor_ui.viewport.click_at；要拖拽请把 to 放到至少 2 px 之外（真实 3D 拖拽通常要 4 px 以上才会被引擎接受）");
+		return ToolOutcome::failure(rpc::ErrorCode::InvalidParams, String::utf8("from 与 to 的位移太小，不构成拖拽"), data);
+	}
+
 	Array plan;
 	plan.push_back(_inp_plan_button(button_name, true, from_local, from_global, false, mods));
 	_inp_push_drag_motions(plan, from_local, to_local, Vector2(), steps, true, mods);

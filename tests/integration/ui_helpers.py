@@ -958,9 +958,9 @@ class UiResult:
         return f"UiResult(ok=False, code={self.code}, message={self.message!r})"
 
 
-def ui_call(rpc, name, args=None, dry_run=None, timeout_ms=None):
+def ui_call(rpc, name, args=None, dry_run=None, timeout_ms=None, confirm=None):
     """tools.call 的包装：一律走 tools.call（直接调点分名会走 RPC 兜底回 -32601）。"""
-    ok, payload = call_tool(rpc, name, args, dry_run, timeout_ms)
+    ok, payload = call_tool(rpc, name, args, dry_run, timeout_ms, confirm)
     if ok:
         envelope = payload if isinstance(payload, dict) else {"result": payload}
         return UiResult(True, envelope=envelope)
@@ -1025,8 +1025,8 @@ class UiSession:
 
     # -- 工具调用 ----------------------------------------------------------
 
-    def call(self, name, args=None, dry_run=None):
-        return ui_call(self.rpc, name, args, dry_run)
+    def call(self, name, args=None, dry_run=None, confirm=None):
+        return ui_call(self.rpc, name, args, dry_run, confirm=confirm)
 
     # -- 独立读路径 --------------------------------------------------------
 

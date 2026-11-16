@@ -21,6 +21,7 @@ forbidden: []
 | `test_m3.py` | M3 契约断言（写操作 + 撤销 + dry_run + 路径 + undo_seq）。同样两种跑法。 |
 | `ui_helpers.py` | UI 的共享件：`UIHandler`（继承 `M3Handler`，补 19 个 `editor_ui.*` 工具与可变界面状态）+ 12 个可注入缺陷 + `UiSession` 读回助手。**不含断言**。 |
 | `test_ui.py` | UI 契约断言（可见性 / dry_run 语义 / applied / 相机缩放 / 选中 / 主屏幕 / 命令 / 错误自纠）。同样两种跑法。 |
+| `test_t3.py` | T3 契约断言（危险档可见性 / 风险分级 / 确认门签字 / 输入注入 dry_run / 错误路径）。同样两种跑法，但真引擎要 `--agent-allow-danger` 启动。 |
 | `run_engine.py` | 预检（清残留 + 端口 + 文件锁）→ 起引擎 → 等端口 → 跑测试 → 收尸（杀整棵进程树并轮询确认）。 |
 | `run_all.py` | 总入口：先跑三条自测，再跑真引擎 M1 / M3 / UI。 |
 | `README.md` | 本文件。 |
@@ -41,6 +42,7 @@ forbidden: []
 python tests\integration\test_m1.py --self-test
 python tests\integration\test_m3.py --self-test
 python tests\integration\test_ui.py --self-test
+python tests\integration\test_t3.py --self-test
 
 # 2. 只做预检：清残留进程、查端口、查 exe 是否被锁（构建前跑这个最安全）
 python tests\integration\run_engine.py --check-only
@@ -50,6 +52,7 @@ $env:GODOT_EXE = '<引擎目录>\bin\godot.windows.editor.x86_64.console.exe'
 python tests\integration\run_engine.py --port 4141                      # 只读档 M1
 python tests\integration\run_engine.py --port 4141 --agent-write --tests m3   # 写档 M3
 python tests\integration\run_engine.py --port 4141 --agent-write --tests ui   # 写档 UI
+python tests\integration\run_engine.py --port 4141 --tests t3                # 危险档 T3（自动带 --agent-allow-danger）
 
 # 4. 一步到底
 python tests\integration\run_all.py --strict
@@ -58,6 +61,14 @@ python tests\integration\run_all.py --strict
 UI 那套**必须**带 `--agent-write`：`editor_ui` 的写工具（`snap.set` / `tool_mode.set` /
 `main_screen.switch` / `viewport.*` / `command.run`）要 `editor.ui.write`，只读档里它们
 根本不出现，A 组会直接红在"19 个工具全可见"上。
+
+`--tests t3` **必须**是危险档：五个 T3 工具（`dialog.accept` + 四个 `viewport.*` 注入）
+要 `editor.ui.input` / `editor.ui.dialog`，写档里也不出现。`run_engine.py` 见 `--tests t3`
+就自动追加 `--agent-allow-danger`（该参数隐含写入档，22 个能力位 / 44 个工具），
+不要另外再加 `--agent-write`。
+
+**`all` 不含 `t3`**，这是有意的：`--tests all` 用同一个引擎进程跑 M1/M3/UI，而 T3 需要不同
+启动档；混进去只会让"降档失效"这类回归被掩盖（两个档的工具表本来就不同）。
 
 ## M3 断言什么（写操作 + 撤销）
 
@@ -154,6 +165,29 @@ UI 那套**必须**带 `--agent-write`：`editor_ui` 的写工具（`snap.set` /
   这是实现语义、规格没承诺非空。第一版断言写的是"任意未知键 `similar` 非空"，真引擎上红了一次；
   现在拆成 H5（字段存在且是数组）+ H5b（记错前缀必须指回原键），既没放宽也没编造假契约。
   假服务端也改成了同一套匹配逻辑——**假服务端比引擎宽松，正是断言在真机上红的根因**。
+
+## T3 断言什么（危险工具 + 确认门 + 输入注入）
+
+契约出处：`docs/07-safety-undo.md` §6、`docs/14-ux-operations.md` §4.2/§4.3、
+`specs/tools/editor_ui.toml`、`specs/capabilities.toml`。实测：`通过 64 / 失败 0 / 警告 1`。
+
+| 组 | 条数 | 断言什么 |
+|---|---|---|
+| 前导 | 7 | 危险档 22 个能力位、44 个工具、`count` 与数组长度一致、5 个 T3 可见、写档是它的真子集、tier 全是 T3、params 非空 |
+| A | 17 | `command.list` 每条都带 `risk`（三值之一）/`risk_source`（table/heuristic）/`risk_why`；destructive ≥ 8 条；`risk_source=table` ≥ 20 条；`filter.risk=destructive` 的条数等于全量里的 destructive 条数；非法 risk 值回 `-32602` |
+| B | 21 | 确认门全流程：不带票 → `-32012` + `risk`/`risk_why`/`expires_in_ms=30000`/`action`（**人读句子**，不是键名）；`allow_risk=true` 绕不过 destructive；带票重发成功且回显 risk；票一次性（重放 `reason=unknown`）；跨工具用票 → `tool_changed`；同工具换命令 → `args_changed` |
+| C | 5 | `opens_dialog` 回 `-32011` + `fix` 指向 `allow_risk`，且**不签发 token**（发了就等于允许用签字绕过参数） |
+| D | 13 | 四个输入工具的 dry_run：`applied=false`、事件条数（`drag steps=6` → 8 条）、不改选中集、不改节点 |
+| E | 8 | 错误路径：越界 `-32602` + `viewport_rect` + `got`（证明**不夹取**）、假句柄 `-32007`、负句柄 `-32602`、位移过小被拒、无对话框时 `dialog.accept` 的 `-32007` + 自纠线索 |
+
+**唯一一条 WARN 是环境限制，不是放宽**：`D13 gizmo_drag dry_run` 在 headless 下回
+`-32011 3D 视口没有显示 gizmo`——编辑器没有公开 `set_tool_mode`，无头启动下三个工具模式
+的 gizmo 都没被绘制。伪造一个句柄去"验"这件事等于验假象，所以这里记 warning 并写明原因。
+
+两处踩过的真坑（已写进 `docs/16-gotchas.md` 7.28–7.31）：
+`data.action` 是给人读的句子（拿它和命令键做等值比较必红）；
+确认门校验失败会**立刻删票**，所以"同票再试一次"拿到的是 `unknown` 而不是 `args_changed`，
+测两种失效必须各用一张新票。
 
 ## 为什么 `--self-test` 跑的是**同一套**断言
 

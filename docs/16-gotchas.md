@@ -287,3 +287,44 @@ Variant 塞进格式化，结果是空串或乱码。症状极具误导性：`lo
 后果不是测试失败（结构没变），而是**这份夹具的说明性被悄悄削掉了**，下次有人改场景树
 就不知道 `depth=2` 为什么必须截断。规则：验保存类命令用临时场景，别用共享夹具；
 已经踩了就跑 `git checkout -- tests/fixtures/main.tscn` 复原。
+
+## 7.28 `_err_runtime` 的 `const char*` 重载不能省，否则所有 fix 文案都是乱码
+
+`editor_ui_internal.h` 的 `_err_runtime(const String &p_param, const String &p_fix)`
+收 `String`，而几十个调用点传的是裸中文字面量 `"properties 只接受 {args, expect_screen}"`。
+`String(const char*)` 按 Latin-1 解码 → 回包里是 `properties åªæ¥å ...`。
+
+修法不是把几十处调用点全改成 `String::utf8`（改不干净，下次加调用点又漏），而是加一个重载
+让类型系统去选：
+
+```cpp
+inline Dictionary _err_runtime(const String &p_param, const char *p_fix);  // 内部 String::utf8
+```
+
+规则：**凡是收文案的内联 helper，都该同时提供 `const char*` 重载**，这样调用点永远不必记得转码。
+
+## 7.29 位移小于 2 px 的"拖拽"会被引擎当成点击
+
+`viewport.drag` 的 from 与 to 差 1 px 时，引擎侧不会产生任何拖拽语义（3D 视口阈值在 4 px
+上下），但工具照样回 `ok=true`——回包说"拖了"、场景一点没动。**谎报成功比报错更坏**。
+现在 `travel < 2.0` 直接回 `-32602` + `data.min_travel` + 指路 `click_at`。
+校验要放在 dry_run 与真执行**分叉之前**，否则 dry_run 会给出一个永远执行不了的方案。
+
+## 7.30 headless 的 3D 视口只有 279×73，且默认是屏幕坐标系
+
+`--headless` 下 `viewport.get` 回 `279×73`，不是你以为的 1280×720。坐标工具默认
+`coordinate_space="screen"`（主窗口坐标，控件 `global_rect` 带偏移），所以拿视口内坐标
+（比如 `[140,36]`）去点会被判越界。必须显式 `coordinate_space="viewport"`。
+
+配套事实：真机 `command.list` 实测 80 条命令里 `editor/template_generator/generate`
+在 headless 下会刷 `ED_GET_SHORTCUT with invalid shortcut` 的 ERROR（它依赖模板生成器
+插件注册的快捷键），不影响命令本身。
+
+## 7.31 确认门校验失败会**立刻删票**，所以"同票再试一次"永远拿不到 `args_changed`
+
+`dispatcher_tools_call.cpp` 在 reason 判定失败时先 `pending_confirms_.erase(token)`，
+再顺带签发一张新票。于是链路是：跨工具用票 → `tool_changed`（旧票已删）→ 拿同一张票
+再试换参数 → 回 `unknown`，不是 `args_changed`。
+
+测两种失效必须各用一张新票；客户端侧同理：**拿到 reason 就该用回包里那张新票，
+不要复用刚被拒的那张**。
