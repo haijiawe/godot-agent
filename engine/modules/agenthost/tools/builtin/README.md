@@ -17,7 +17,15 @@ review 时也不需要在一万行的"工具总表"里找。
 |---|---|
 | `register_builtin_tools.h/.cpp` | 注册入口：`register_builtin_tools(ToolRegistry&)` |
 | `scene_tools.cpp` | `scene.tree.get`、`scene.node.get`、`scene.node.find` |
+| `scene_write.cpp` | `scene.node.create/delete/set/reparent`、`scene.signal.connect`（`undo = true`） |
 | `engine_tools.cpp` | `engine.classdb.describe` |
+| `resource_tools.cpp` | `resource.info/list`、`fs.read/write`、`engine.info/stats`、`render.screenshot` |
+| `editor_tools.cpp` | `editor.undo`、`editor.selection.get`、`editor.scene.open` |
+| `editor_ui_tools.cpp` | `editor_ui.*` 的工具表与注册（19 个） |
+| `editor_ui_internal.h` | `editor_ui.*` 共用的 helper（快照、面板/窗口遍历、截图、命令层） |
+| `editor_ui_read_tools.cpp` | `editor_ui.*` 的 T1 只读实现（8 个） |
+| `editor_ui_write_tools.cpp` | `editor_ui.*` 的非视口写实现（5 个） |
+| `editor_ui_view_tools.cpp` | `editor_ui.*` 的视口/命令写实现（6 个） |
 
 `scene.node.find`（M2 补）是 agent 拿句柄的标准入口：`scene.tree.get` 只给结构，
 想按名字/类型定位具体节点、又不想逐层展开时用它。`resource.*`、`fs.*` 仍按
@@ -83,8 +91,108 @@ void register_scene_tools(ToolRegistry &r) { for (const ToolDef &d : kMyTools) {
 
 `include_defaults = true` 时不做过滤，直接全给。
 
-## 为什么没有写工具
+## 写工具的准入条件
 
-M1 不注册任何 `undo = true` 的工具。写工具的前置条件是 `undo/` 落地
-（`EditorUndoRedoManager` 包装 + 逆操作表），否则 agent 写坏的东西撤不回来。
-这条不是"以后再说"，是 docs/07 的准入条件。
+写工具（`undo = true`）的前置条件是 `undo/` 落地：`EditorUndoRedoManager` 包装 +
+逆操作表。已经满足，所以 `scene_write.cpp` 里的写工具是注册的。
+
+但**注册**不等于**可见**：`dispatch/dispatcher.cpp` 的 `_is_visible()` 有两段门槛，
+能力位满足之后还要看 `undo_available_`——撤销栈不可用（模板构建、无打开的编辑场景）
+时，写工具会从 `tools.list` 里消失，而不是"看得见但一调就失败"。理由：`tools.list`
+是 agent 推断自己能力边界的唯一来源，一条永远失败的条目会被它当成网络抖动或参数
+错误反复重试。
+
+## editor_ui（UX 操作，19 个工具）
+
+契约 `specs/tools/editor_ui.toml`（24 个），机制与取舍 `docs/14-ux-operations.md`。
+本目录实现 **T1 全部 8 个 + T2 全部 11 个**，T3 五个一个都没实现。
+
+| tier | 工具 | 走哪一层 |
+|---|---|---|
+| T1 | `state.snapshot`、`dock.list`、`viewport.camera.get`、`selection.get`、`menu.list`、`command.list`、`dialog.list`、`screenshot` | 只读：直接读状态对象（L2） |
+| T2 | `main_screen.switch`、`dock.toggle`、`tool_mode.set`、`snap.set`、`viewport.camera.set`、`viewport.focus_selection`、`viewport.zoom`、`selection.set`、`selection.add`、`command.run`、`dialog.cancel` | 优先 L1 命令层，其次 L2 状态层 |
+
+### 每一处为什么选 L1 还是 L2
+
+| 动作 | 用什么 | 为什么不是另一条 |
+|---|---|---|
+| 切主屏幕 | `EditorMainScreen::set_current_tab()`（L2） | 命令层没有稳定的"切到指定屏幕"命令键，只有 next/prev，无法指定目标 |
+| 切 3D 工具模式 | 命令层 `spatial_editor/tool_select` 等 | 3D 侧 `Node3DEditor::get_tool_mode()` 只有 getter，写入在 private 的 `_menu_item_pressed` |
+| 切 2D 工具模式 | `CanvasItemEditor::set_current_tool()`（L2） | 2D 侧有公开 setter，状态层比注入快捷键更直接 |
+| 吸附开关与步长 | `Node3DEditor::get_state()/set_state()`（L2） | 点 Configure Snap 对话框要处理模态窗口与数值输入，副作用面更大；字典写入是同一个后端的公开入口 |
+| 网格显示 | 命令层 `spatial_editor/view_grid` | `set_state()` 不处理 `show_grid`（只读得到、写不回去） |
+| 相机位置/朝向 | `Node3DEditorViewport::set_state()`（L2） | 命令层只能做"聚焦/对齐"这类相对动作，没有"放到这个坐标" |
+| 聚焦选中 | 命令层 `spatial_editor/focus_selection` | 命令层与菜单项走同一条路径，行为与用户按键一致；失败再退化到 `viewport->focus_selection()` |
+| 缩放视口 | 改相机 `distance`（L2） | 3D 没有"zoom"这个量的公开 setter，缩放就是距离；2D 侧无公开 setter → `unsupported` |
+| 选中集 | `EditorSelection::add_node/remove_node/update`（L2） | 点场景树要算坐标，且要处理折叠/滚动状态 |
+| 执行命令 | `EditorCommandPalette::execute_command()`（L1） | 这就是命令面板本身，最稳的一层 |
+| 关对话框 | 对取消按钮 `emit_signal(pressed)` | 等价于用户点取消，走引擎自己的 `_cancel_pressed()`；伪造 Esc 按键会依赖焦点 |
+
+### T3 为什么一个都没实现
+
+五个 T3（`viewport.click_at`、`viewport.drag`、`viewport.gizmo_drag`、
+`viewport.box_select`、`dialog.accept`）要么注入输入事件、要么替用户按下"确定"。
+
+1. **会破坏用户正在进行的输入状态。** `push_input` 注入的按下事件如果没有配对的
+   抬起，真实鼠标的左键状态就一直是按下的；拖拽中途插入事件会打断真实拖拽。这类
+   破坏不可回滚，也不在我们的撤销栈里。
+2. **无法保证可预测性。** 点 (x,y) 的语义依赖于当前视口的相机、缩放、gizmo 状态、
+   节点是否可见、是否有遮挡。同样的参数在不同时刻会命中不同物体——一个"有时选中
+   了别的节点"的工具比没有更危险。
+3. **`dialog.accept` 不可逆。** 确定按钮后面可能是"删除文件""覆盖项目设置""退出
+   不保存"。区别对待需要按标题与按钮文本做启发式判断，而误判的代价是用户数据。
+4. **需要一个真实的坐标与时序模型。** 至少要有"视口坐标 → 世界射线 → 命中测试"
+   与"事件按时序投递、帧末确认"两件事，还要有"注入失败就整体回滚"的事务。
+   这些在 M3 之后单独设计（见 `docs/14` §6）。
+
+代替路径：`command.run` 能覆盖绝大多数"点菜单"的诉求（菜单项几乎都是命令），
+`selection.set` 覆盖"选中某个节点"（比点坐标可靠），`viewport.camera.set` 覆盖
+"把镜头挪过去"。做不到的（例如拖 gizmo 改 transform）现在返回 `unsupported`，
+agent 会退回去用 `scene.node.set`——那条路有撤销。
+
+### 能力位
+
+`capability` 严格照 spec：`editor.ui.read` / `editor.ui.write` / `editor.ui.dialog`，
+`selection.*` 复用 `editor.select`，`screenshot` 复用 `render.read`。
+`editor.ui.input`（T3 用）在本目录**没有任何工具使用**。
+
+### 三条一起看的硬规则
+
+1. **`undo` 全部为 `false`。** 切面板、移相机、改选中不是"场景或资源内容"的变化，
+   进撤销栈会让用户按一次 Ctrl+Z 把视野改回去（`docs/14` §5）。
+2. **每个 T2 都返回 `snapshot_after`。** 没有"人能看见的变化"作为证据的写操作视为
+   未完成（`docs/14` §3）。
+3. **`dry_run` 只认外层。** 内层 `args.dry_run` 只是宽容接受；外层没说要预演时，
+   内层写了会报 `invalid_params` 而不是"按预演执行"——否则调用方以为只是问问，
+   界面其实已经改了。
+
+### 依赖的上游 API（4.8 master 实测）
+
+| 用途 | 入口 |
+|---|---|
+| 命令层 | `EditorCommandPalette::execute_command()`（`editor/settings/editor_command_palette.cpp:253-266`，无脚本绑定） |
+| 主屏幕 | `EditorMainScreen`（`editor/editor_main_screen.h:52`）；`EditorNode::get_editor_main_screen()`（`editor/editor_node.h:784`） |
+| 面板 | `EditorDockManager::get_dock_container/get_dock_by_name`（`editor/docks/editor_dock_manager.h:135/136`） |
+| 视口相机 | `Node3DEditor::get_editor_viewport()`（`editor/scene/3d/node_3d_editor_plugin.h:537`）、`Node3DEditorViewport::get_state/set_state`（`node_3d_editor_viewport.cpp:5329/5170`） |
+| 2D 视口 | `CanvasItemEditor::get_zoom/get_view_offset`（`editor/scene/canvas_item_editor_plugin.h:490/491`，**只有 getter**） |
+| 选中集 | `EditorSelection`（`editor/editor_data.h:278`）；`EditorInterface::get_selection()`（`editor/editor_interface.h:109`） |
+| 截图 | `Viewport::get_texture()->get_image()`（`scene/main/viewport.h:575`）；HDR2D 需 `linear_to_srgb()` |
+| 对话框 | `AcceptDialog::get_cancel_button()`（`scene/gui/dialogs.h:140`）；取消 = 对按钮 `emit_signal(pressed)` |
+
+### 已知道的上游限制（都在返回值里说清楚，不静默降级）
+
+| 限制 | 表现 |
+|---|---|
+| 3D `list_select/lock/unlock/group/ungroup` 无命令键、无 setter | `tool_mode.set` 回 `unsupported` |
+| `Node3DEditor::set_state()` 不处理 `show_grid` | `snap.set` 的 `grid` 走命令层；`vertex` 回 `unsupported` |
+| 2D 的 `zoom`/`view_offset` 无公开 setter | `viewport.zoom` / `viewport.camera.set` 的 2D 分支回 `unsupported` |
+| `Node3DEditor::set_state()` 不处理 `fov` | `viewport.camera.set` 改 fov 时返回 `warnings`，不静默忽略 |
+| 引擎没有给外部的文字栅格化入口 | `screenshot` 的 `annotate.label` 画不出来，标记框照画并置 `warnings` |
+| `Node::is_read_only()` 在 4.8 已移除 | `selection.get` 的 metadata 用 `owned`（有无 owner）代替 |
+| `tools.list detail="schema"` 不输出 `tier` | 与本目录无关，记录在 `docs/` 的已知缺口里 |
+
+### 模板构建（`godot_template`）
+
+整个 editor_ui 只在 `#ifdef TOOLS_ENABLED` 内编译；不带编辑器时 8 个源文件全部退化为
+空 TU，`register_editor_ui_tools()` 一个工具都不注册。理由同写工具：`tools.list`
+里看得见却永远不可能成功的条目比不存在更糟（导出后的游戏里没有编辑器界面）。

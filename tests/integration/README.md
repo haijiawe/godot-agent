@@ -53,17 +53,19 @@ python tests\integration\run_all.py --strict
 
 | 组 | 条数 | 断言什么 | 契约出处 |
 |---|---|---|---|
-| A | 33 | 写档可见性：12 个能力位、20 个工具（10 只读 + 10 写）、5 个写工具 undo/dry_run、只读会话看不见写工具且调用回 -32005 | capabilities.toml、protocol.toml |
+| A | 32 | 写档可见性：13 个能力位、20 个工具（10 只读 + 10 写）、5 个写工具 undo/dry_run、只读会话看不见写工具且调用回 -32005 | capabilities.toml、protocol.toml |
 | B | 7 | `editor.scene.open` 的 dry_run：`path` 是 `res://`、`root_handle` 为 null、`dirty` 是 bool | scene.toml editor.scene.open |
-| C | 22 | `scene.node.create`：dry_run 计划形状（steps 是**数组**）、属性 `[0,2,0]`→Vector3、批量 count、非法类名 -32602、重名改名警告、**结果不含 task_id** | §3.3.2/§3.3.3、scene.toml create |
+| C | 23 | `scene.node.create`：dry_run 计划形状（steps 是**数组**）、属性 `[0,2,0]`→Vector3、批量 count、非法类名 -32602、重名改名警告、**结果不含 task_id** | §3.3.2/§3.3.3、scene.toml create |
 | D | 13 | `scene.node.set`：数组/对象两种写法都接受、`old_values` 是改前的值、表外形状（`{"q":1}`）-32602 带 `expected`/`got`/`property` | §3.3.2 |
-| F | 5 | `scene.node.reparent`：`old_parent_path` 是**逻辑路径**、`old_index` | §3.3.1 |
-| G | 6 | `scene.signal.connect`：返回 connection、撤销后断开 | scene.toml |
-| H | 10 | `editor.undo`：单步/多步/`agent_only`（只撤 `[agent] ` 前缀的动作）、撤销后节点复原 | undo_seam.h 前缀契约 |
-| E | 9 | `scene.node.delete`：`removed`/`removed_subtree_nodes`、删根 -32011、**撤销后父与 3 个子都回来** | docs/07 |
+| F | 6 | `scene.node.reparent`：`old_parent_path` 是**逻辑路径**、`old_index` | §3.3.1 |
+| G | 6 | `scene.signal.connect`：返回 connection、撤销后断开（能再连一次） | scene.toml |
+| H | 10 | `editor.undo`：单步/多步/`steps=0`→-32602/`agent_only`（只撤 `[agent] ` 前缀的动作） | undo_seam.h 前缀契约 |
+| E | 10 | `scene.node.delete`：`removed`/`removed_subtree_nodes`、dry_run 不改状态、**撤销后父与 3 个子都回来** | docs/07 |
 | J | 8 | 路径契约：所有 path 都是 `/root/Main/Box` 形态，**不含 `@EditorNode@`/`@SubViewport@`** | §3.3.1 |
 | K | 1 | 只读工具的 `undo_seq` 为 null（不是 0） | protocol.toml |
 | L | 2 | 收尾：测试自己建的节点全部撤销干净，fixture 基线还在 | 测试卫生 |
+
+合计 **118 条断言**，加 5 条负向对照共 **123 条**通过（`--self-test` 实测 通过 123 / 失败 0 / 警告 0）。
 
 另有 5 条**负向对照**：故意让假服务端犯 5 个历史真 bug（路径带实例号、`steps` 写成整数、
 静默接受非法形状、返回 task_id、`undo_seq` 回 0），断言"对应的断言必须变红"。

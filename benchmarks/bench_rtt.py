@@ -336,6 +336,7 @@ def run_round(args, variant: str) -> dict:
                 "samples_requested": args.samples,
                 "warmup": args.warmup,
                 "stats": stats,
+                "samples_us": [round(x, 1) for x in us],
                 "frame": frame,
                 "batch": batch,
                 "errors": {"count": len(errors), "samples": errors[:50]},
@@ -528,6 +529,9 @@ def main() -> int:
                    help='追加给引擎的原始参数（空格分隔），例：--engine-args "--agent-io-thread"')
     p.add_argument("--io-thread", choices=["off", "on", "both"], default="off",
                    help=f"off = 不加 {IO_THREAD_FLAG}；on = 加上；both = 两轮各跑一次并出对照表")
+    p.add_argument("--ab-rounds", type=int, default=1,
+                   help="A/B 交替轮数（默认 1）。>1 时按 off,on,off,on… 交替采集并把同配置的样本池化，"
+                        "用来消掉'第一轮赶上编辑器首次扫描'这种顺序偏差")
 
     # ---- 纯比对 ----
     p.add_argument("--compare", nargs=2, metavar=("A.json", "B.json"),
@@ -553,20 +557,47 @@ def main() -> int:
             "  若只想比对已有结果：--compare A.json B.json",
         ])
 
-    # ---- 模式 2：A/B 两轮 ----
+    # ---- 模式 2：A/B 交替多轮 ----
     if args.io_thread == "both":
         path_off, path_on = _variant_paths(args)
+        rounds = max(1, args.ab_rounds)
+        pooled: dict[str, list[float]] = {"off": [], "on": []}
+        last_doc: dict[str, dict] = {}
+        for r in range(rounds):
+            # 交替顺序（off 先），而不是"先把 off 跑完再跑 on"：
+            # 机器状态是随时间漂移的（别的进程、热节流、编辑器缓存），
+            # 一前一后跑会把漂移记到被比较的那个变量头上。
+            for variant in ("off", "on"):
+                print(f"\n{'#' * 70}\n# 第 {r + 1}/{rounds} 轮 · 配置 {variant}"
+                      f"（{'加 ' + IO_THREAD_FLAG if variant == 'on' else '不加参数'}）\n{'#' * 70}")
+                doc = run_round(args, variant)
+                us = doc.get("samples_us") or []
+                if not us:
+                    common.die([f"第 {r + 1} 轮配置 {variant} 没采到有效样本，A/B 无法进行。"])
+                pooled[variant].extend(us)
+                last_doc[variant] = doc
+
         results = {}
         for variant, path in (("off", path_off), ("on", path_on)):
-            print(f"\n{'#' * 70}\n# 轮次 {variant}（--io-thread {variant}）\n{'#' * 70}")
-            doc = run_round(args, variant)
-            if not (doc.get("stats") or {}).get("count"):
-                common.die([f"轮次 {variant} 没采到有效样本，A/B 无法进行。"])
+            doc = last_doc[variant]
+            # 池化：同配置的多轮样本合成一个样本集再算分位数。
+            # 不能给每轮各算一个 p50 再取平均——那是对分位数再平均，口径不对。
+            doc["stats"] = common.summarize(pooled[variant])
+            doc["samples_us"] = [round(x, 1) for x in pooled[variant]]
+            doc["stats"] = common.summarize(pooled[variant])
+            doc["ab_rounds"] = rounds
+            doc["samples_requested"] = args.samples * rounds
+            doc["budget"]["violations"] = budget_verdict(doc["stats"])
             out = common.write_json(path, doc)
-            print(f"\n  结果已写入 {common.rel_to_root(out)}")
+            print(f"\n  结果已写入 {common.rel_to_root(out)}"
+                  f"（{rounds} 轮池化，{doc['stats'].get('count')} 个有效样本）")
             results[variant] = out
+
         rc = compare_files(results["off"], results["on"])
         print(f"\n  两份原始结果：{common.rel_to_root(results['off'])} / {common.rel_to_root(results['on'])}")
+        if rounds == 1:
+            print("  提示：只跑了 1 轮。若两轮 p95/p99 差得离谱而 p50 相同，"
+                  "多半是顺序偏差（第一轮赶上编辑器首次扫描），用 --ab-rounds 2 或 3 交替采集。")
         return rc
 
     # ---- 模式 3：单轮 ----

@@ -81,7 +81,12 @@ ToolOutcome _tool_tool_mode_set(ToolContext &p_ctx) {
 		}
 	}
 
-	const bool dry = p_ctx.dry_run || (args.has("dry_run") ? bool(args["dry_run"]) : false);
+	ToolOutcome dry_error;
+	const int dry_state = _resolve_dry_run(p_ctx, dry_error);
+	if (dry_state < 0) {
+		return dry_error;
+	}
+	const bool dry = dry_state == 1;
 	Array warnings;
 	String previous;
 	bool applied = false;
@@ -312,7 +317,12 @@ ToolOutcome _tool_snap_set(ToolContext &p_ctx) {
 				_err("filter.space", "先用 editor_ui.main_screen.switch 切到 \"3D\""));
 	}
 
-	const bool dry = p_ctx.dry_run || (args.has("dry_run") ? bool(args["dry_run"]) : false);
+	ToolOutcome dry_error;
+	const int dry_state = _resolve_dry_run(p_ctx, dry_error);
+	if (dry_state < 0) {
+		return dry_error;
+	}
+	const bool dry = dry_state == 1;
 	Array warnings;
 
 	// 读-改-写整份 state：Node3DEditor::set_state 是按字典里出现的键逐项回写
@@ -486,7 +496,12 @@ ToolOutcome _tool_camera_set(ToolContext &p_ctx) {
 		}
 	}
 
-	const bool dry = p_ctx.dry_run || (args.has("dry_run") ? bool(args["dry_run"]) : false);
+	ToolOutcome dry_error;
+	const int dry_state = _resolve_dry_run(p_ctx, dry_error);
+	if (dry_state < 0) {
+		return dry_error;
+	}
+	const bool dry = dry_state == 1;
 	Array warnings;
 
 	if (space == "2d" || props.has("zoom")) {
@@ -646,7 +661,12 @@ ToolOutcome _tool_focus_selection(ToolContext &p_ctx) {
 				String::utf8("2D 侧不支持通过工具聚焦"), data);
 	}
 
-	const bool dry = p_ctx.dry_run || (args.has("dry_run") ? bool(args["dry_run"]) : false);
+	ToolOutcome dry_error;
+	const int dry_state = _resolve_dry_run(p_ctx, dry_error);
+	if (dry_state < 0) {
+		return dry_error;
+	}
+	const bool dry = dry_state == 1;
 	Array warnings;
 
 	EditorSelection *sel = _selection();
@@ -814,7 +834,12 @@ ToolOutcome _tool_viewport_zoom(ToolContext &p_ctx) {
 				_err("filter.viewport_index", "viewport_index 取 0..3；省略 = 0"));
 	}
 
-	const bool dry = p_ctx.dry_run || (args.has("dry_run") ? bool(args["dry_run"]) : false);
+	ToolOutcome dry_error;
+	const int dry_state = _resolve_dry_run(p_ctx, dry_error);
+	if (dry_state < 0) {
+		return dry_error;
+	}
+	const bool dry = dry_state == 1;
 	const Dictionary before = _camera3d_to_dict(index);
 	const double before_distance = double(before.get("distance", 1.0f));
 

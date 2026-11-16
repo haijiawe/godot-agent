@@ -295,6 +295,35 @@ inline bool _check_keys(const Dictionary &p_dict, const char *const *p_allowed, 
 
 
 
+// dry_run 的权威位置在 tools.call 的**外层**参数
+// （dispatch/dispatcher.cpp 的 _method_tools_call 从外层取 dry_run，并校验该工具是否
+// 支持预演）。内层 args.dry_run 只是宽容接受的写法。
+//
+// 但绝不能用 `p_ctx.dry_run || args.dry_run` 把两者混成一个布尔：外层没说要预演、
+// 内层写了 dry_run=true 时，那样会"按预演执行"却把调用方以为的语义反向解释——
+// 调用方以为只是问问，界面其实已经改了，而且返回值还标着 dry_run: true。
+// 宁可报错让它改调用方式，也不能在这种事上自作聪明。
+//
+// 返回 1 = 真的预演；0 = 正常执行；-1 = 参数错（r_error 已填好，直接 return 它）。
+inline int _resolve_dry_run(ToolContext &p_ctx, ToolOutcome &r_error) {
+	bool inner = false;
+	if (p_ctx.args != nullptr && p_ctx.args->has("dry_run")) {
+		const Variant v = (*p_ctx.args)["dry_run"];
+		inner = (v.get_type() == Variant::BOOL) ? bool(v) : false;
+	}
+	if (p_ctx.dry_run) {
+		return 1;
+	}
+	if (inner) {
+		Dictionary data = _err("dry_run", "把 dry_run 放到 tools.call 外层：{\"name\": \"...\", \"args\": {...}, \"dry_run\": true}");
+		data["note"] = String::utf8("内层 args.dry_run 只是宽容接受。外层没说要预演时我不会按预演跑——那样你会以为只是问问，界面其实已经改了");
+		r_error = ToolOutcome::failure(rpc::ErrorCode::InvalidParams,
+				String::utf8("dry_run 必须放在 tools.call 的外层，不能只写在 args 里"), data);
+		return -1;
+	}
+	return 0;
+}
+
 // 节点路径要不要回给调用方。
 //
 // 编辑器内部节点（@EditorNode@12345、@CanvasItemEditor@678 之类）的路径对

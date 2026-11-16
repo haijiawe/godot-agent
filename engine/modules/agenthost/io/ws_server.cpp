@@ -240,18 +240,19 @@ Error WSServer::listen(uint16_t p_port, const String &p_bind_address) {
 	// 监听成功之后才起线程：端口没绑上就没必要有个线程空转。
 	if (io_thread_requested && io_thread == nullptr) {
 		io_stop_requested.store(false);
-		io_thread = Thread::create(WSServer::_io_thread_entry, this);
-		if (io_thread == nullptr || !io_thread->is_started()) {
+		// 4.8 没有 Thread::create()：自己 memnew 一个 Thread 再 start()。
+		// start() 返回线程 ID（UNASSIGNED_ID=0 表示没起来），
+		// 成功后这个对象由我们在 wait_for_stop() 里 wait_to_finish() + memdelete。
+		Thread *t = memnew(Thread);
+		const Thread::ID tid = t->start(WSServer::_io_thread_entry, this);
+		if (tid == Thread::UNASSIGNED_ID || !t->is_started()) {
 			// 线程创建失败要**如实降级**，不能假装开成功：
 			// 后面的 A/B 基准读到 io_thread:true 却拿到主线程模式的数字，
 			// 会让人花一整天怀疑"IO 线程没有效果"。
-			if (io_thread != nullptr) {
-				memdelete(io_thread);
-				io_thread = nullptr;
-			}
+			memdelete(t);
 			WARN_PRINT("agenthost: cannot create the I/O thread; falling back to main-thread polling (stats.io_thread will report false).");
 		} else {
-			io_thread->set_name("agenthost-io");
+			io_thread = t;
 		}
 	}
 	return OK;
@@ -479,6 +480,9 @@ uint64_t WSServer::poll(uint64_t p_budget_us) {
 // ---------------------------------------------------------------------------
 
 void WSServer::_io_thread_entry(void *p_userdata) {
+	// set_name 在 4.8 是 static 的（给**调用者线程**命名），所以只能在被创建的线程里调，
+	// 不能在 listen() 里对 Thread 对象调。调试器里能看到名字，排查线程问题时很省事。
+	Thread::set_name("agenthost-io");
 	WSServer *self = static_cast<WSServer *>(p_userdata);
 	if (self == nullptr) {
 		return;
@@ -571,7 +575,9 @@ void WSServer::_io_decode_and_post(Peer *p_peer, const String &p_text, uint64_t 
 }
 
 void WSServer::_io_publish_inbound(int p_peer_id, uint64_t p_recv_ms, const io::ParsedFrame &p_frame) {
-	MessageQueue *mq = MessageQueue::get_main_singleton();
+	// get_main_singleton() 的返回类型是 CallQueue*（MessageQueue 是它的子类，
+	// 单例指针故意按基类暴露：调用方只需要 push 能力，不需要 flush 能力）。
+	CallQueue *mq = MessageQueue::get_main_singleton();
 	if (mq == nullptr) {
 		// 没有主消息队列（理论上不会发生：只有主循环会 flush，但单例总是存在）。
 		// 丢掉并计数，而不是在这里直接调 handler->on_message()——
@@ -606,7 +612,7 @@ bool WSServer::_io_drain_outbox() {
 		const uint32_t count = outbox.size();
 		batch.resize(count);
 		for (uint32_t i = 0; i < count; i++) {
-			batch[i] = outbox[i];
+			batch.write[i] = outbox[i];
 		}
 		outbox.clear();
 		io_outbox_depth.fetch_sub((int64_t)count, std::memory_order_acq_rel);
