@@ -769,16 +769,31 @@ ToolOutcome _tool_command_list(ToolContext &p_ctx) {
 
 	String text_contains;
 	String shortcut_contains;
+	String risk_filter;
 	bool has_shortcut_only = false;
 	bool filter_has_shortcut = false;
 	if (args.has("filter")) {
 		const Dictionary filter = args["filter"];
-		static const char *const allowed[] = { "text_contains", "has_shortcut", "shortcut_contains" };
+		static const char *const allowed[] = { "text_contains", "has_shortcut", "shortcut_contains", "risk" };
 		String bad;
-		if (!_check_keys(filter, allowed, 3, bad)) {
+		if (!_check_keys(filter, allowed, 4, bad)) {
 			return ToolOutcome::failure(rpc::ErrorCode::InvalidParams,
 					vformat(String::utf8("filter 不支持键 %s"), bad),
-					_err_runtime("filter." + bad, "filter 只接受 {text_contains, has_shortcut, shortcut_contains}"));
+					_err_runtime("filter." + bad, "filter 只接受 {text_contains, has_shortcut, shortcut_contains, risk}"));
+		}
+		if (filter.has("risk")) {
+			// 按风险筛比按名字筛有用得多：agent 常见的需求是"给我看看哪些
+			// 命令会写盘"，而这类命令的键名毫无规律（save/export/clear/upgrade）。
+			if (!_read_string(filter["risk"], risk_filter)) {
+				return ToolOutcome::failure(rpc::ErrorCode::InvalidParams,
+						String::utf8("filter.risk 必须是字符串"),
+						_err("filter.risk", "risk 取 \"safe\"|\"opens_dialog\"|\"destructive\""));
+			}
+			if (risk_filter != "safe" && risk_filter != "opens_dialog" && risk_filter != "destructive") {
+				return ToolOutcome::failure(rpc::ErrorCode::InvalidParams,
+						vformat(String::utf8("未知的 risk 值：%s"), risk_filter),
+						_err("filter.risk", "risk 取 \"safe\"|\"opens_dialog\"|\"destructive\""));
+			}
 		}
 		if (filter.has("text_contains")) {
 			if (!_read_string(filter["text_contains"], text_contains)) {
@@ -836,6 +851,18 @@ ToolOutcome _tool_command_list(ToolContext &p_ctx) {
 		entry["name"] = _command_display_name(key);
 		entry["shortcut"] = shortcut;
 		entry["has_shortcut"] = has_sc;
+		// 风险分级：command.run 会据此拦截，所以必须在 list 阶段就让调用方
+		// 看见，否则它只能靠"试一次看会不会被拒"来学，而试的那一次代价可能是
+		// 覆盖用户的文件。
+		String risk_why;
+		String risk_source;
+		const UiRisk risk = _command_risk(key, risk_why, risk_source);
+		if (!risk_filter.is_empty() && String(_ui_risk_name(risk)) != risk_filter) {
+			continue;
+		}
+		entry["risk"] = String(_ui_risk_name(risk));
+		entry["risk_source"] = risk_source;
+		entry["risk_why"] = risk_why;
 		commands.push_back(entry);
 	}
 

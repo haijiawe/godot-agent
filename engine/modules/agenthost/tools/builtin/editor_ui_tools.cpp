@@ -161,11 +161,43 @@ const ParamSpec kDialogListParams[] = {
 	{ "limit", "int", false, dv_int(50), 1, 200, true, nullptr, "最多返回多少个对话框" },
 };
 
+// ---- editor_ui.dialog.accept ----
+const ParamSpec kDialogAcceptParams[] = {
+	{ "name", "string", true, dv_none(), 0, 0, false, nullptr, "对话框标题或 id" },
+	{ "properties", "object", false, dv_none(), 0, 0, false, nullptr, "{button: \"ok\"|\"yes\"|\"custom\", button_text: \"...\", fill: {\"line_edit_0\": \"值\"}}" },
+	{ "timeout_ms", "int", false, dv_int(5000), 100, 30000, false, nullptr, "等待对话框关闭的上限" },
+};
+
 // ---- editor_ui.dialog.cancel ----
 const ParamSpec kDialogCancelParams[] = {
 	{ "name", "string", true, dv_none(), 0, 0, false, nullptr, "对话框标题或 id" },
 	{ "properties", "object", false, dv_none(), 0, 0, false, nullptr, "{button: \"cancel\"|\"no\", close_window: bool}" },
 	{ "timeout_ms", "int", false, dv_int(3000), 100, 30000, false, nullptr, "等待对话框关闭的上限" },
+};
+
+// ---- editor_ui.viewport.*（T3 输入注入，见 docs/14 §1.3）----
+// 只有四个 T3 工具用 editor.ui.input（危险位），所以默认档/写档都看不到，
+// 必须 --agent-allow-danger 才能出现。undo 只有 drag/gizmo_drag 为 true：
+// click_at 与 box_select 只动选中集，选中不进撤销栈（docs/07 §3）。
+const ParamSpec kViewportClickAtParams[] = {
+	{ "properties", "object", true, dv_none(), 0, 0, false, nullptr, "{screen_position: [x,y]（必填）, coordinate_space: \"screen\"|\"viewport\", button: \"left\"|\"right\"|\"middle\", double_click: bool, pressed_only: bool, modifiers: {shift, ctrl, alt}, viewport_index: int}" },
+	{ "timeout_ms", "int", false, dv_int(1000), 50, 30000, false, nullptr, "等事件被处理完的上限" },
+};
+
+const ParamSpec kViewportDragParams[] = {
+	{ "properties", "object", true, dv_none(), 0, 0, false, nullptr, "{from: [x,y], to: [x,y]（必填）, coordinate_space, button, steps: int 1..64（默认 8）, duration_ms: int, modifiers: {shift}, viewport_index: int}" },
+	{ "timeout_ms", "int", false, dv_int(3000), 100, 30000, false, nullptr, "整段拖拽 + 等待编辑器稳定下来的上限" },
+};
+
+const ParamSpec kViewportGizmoDragParams[] = {
+	{ "handle", "handle", true, dv_none(), 0, 0, false, nullptr, "被拖的节点句柄。必须已在选中集里，否则先调 editor_ui.selection.set" },
+	{ "properties", "object", true, dv_none(), 0, 0, false, nullptr, "{mode: \"move\"|\"rotate\"|\"scale\"（必填）, axis: \"x\"|\"y\"|\"z\"|\"xz\"|\"xy\"|\"yz\"|\"view\", amount: float, snap: bool, viewport_index: int}" },
+	{ "timeout_ms", "int", false, dv_int(3000), 100, 30000, false, nullptr, "拖拽注入 + 等待编辑器稳定下来的上限" },
+};
+
+const ParamSpec kViewportBoxSelectParams[] = {
+	{ "properties", "object", true, dv_none(), 0, 0, false, nullptr, "{from: [x,y], to: [x,y]（必填）, coordinate_space, additive: bool, viewport_index: int}" },
+	{ "timeout_ms", "int", false, dv_int(3000), 100, 30000, false, nullptr, "等待框选完成的上限" },
 };
 
 const ToolDef kEditorUiTools[] = {
@@ -187,7 +219,13 @@ const ToolDef kEditorUiTools[] = {
 	{ "editor_ui.command.list", "editor_ui", "editor.ui.read", "列出命令面板里所有可执行命令及其快捷键文本", "T1", false, false, false, kCommandListParams, (int)AGENTHOST_PARAM_COUNT(kCommandListParams), &_tool_command_list },
 	{ "editor_ui.command.run", "editor_ui", "editor.ui.write", "执行一条编辑器命令（按命令键），等价于在命令面板里选中按回车", "T2", false, false, true, kCommandRunParams, (int)AGENTHOST_PARAM_COUNT(kCommandRunParams), &_tool_command_run },
 	{ "editor_ui.dialog.list", "editor_ui", "editor.ui.read", "列出当前打开的对话框：标题、正文、按钮、是否独占、是否文件选择类", "T1", false, false, false, kDialogListParams, (int)AGENTHOST_PARAM_COUNT(kDialogListParams), &_tool_dialog_list },
+	{ "editor_ui.dialog.accept", "editor_ui", "editor.ui.dialog", "点对话框的确定/是/OK。危险：可能覆盖文件、丢弃未保存修改、改项目设置", "T3", false, true, true, kDialogAcceptParams, (int)AGENTHOST_PARAM_COUNT(kDialogAcceptParams), &_tool_dialog_accept },
 	{ "editor_ui.dialog.cancel", "editor_ui", "editor.ui.write", "点对话框的取消/否/Esc，用于从不确定的对话框里安全退出", "T2", false, false, true, kDialogCancelParams, (int)AGENTHOST_PARAM_COUNT(kDialogCancelParams), &_tool_dialog_cancel },
+	// ---- T3 输入注入：只有 --agent-allow-danger 才可见。tier=T3、capability=editor.ui.input ----
+	{ "editor_ui.viewport.click_at", "editor_ui", "editor.ui.input", "在视口里点一下（可选双击/只按下）。T3 危险：会污染用户正在进行的输入", "T3", false, true, true, kViewportClickAtParams, (int)AGENTHOST_PARAM_COUNT(kViewportClickAtParams), &_tool_viewport_click_at },
+	{ "editor_ui.viewport.drag", "editor_ui", "editor.ui.input", "在视口里从 A 拖到 B（中间插入多条 motion）。T3 危险：可能改场景且依赖真实坐标时序", "T3", true, true, true, kViewportDragParams, (int)AGENTHOST_PARAM_COUNT(kViewportDragParams), &_tool_viewport_drag },
+	{ "editor_ui.viewport.gizmo_drag", "editor_ui", "editor.ui.input", "拖 3D 手柄移动/旋转/缩放节点。T3 危险：写场景且需要手柄在屏幕上真实可见", "T3", true, true, true, kViewportGizmoDragParams, (int)AGENTHOST_PARAM_COUNT(kViewportGizmoDragParams), &_tool_viewport_gizmo_drag },
+	{ "editor_ui.viewport.box_select", "editor_ui", "editor.ui.input", "在视口里框选。T3 危险：会改选中集且依赖真实坐标", "T3", false, true, true, kViewportBoxSelectParams, (int)AGENTHOST_PARAM_COUNT(kViewportBoxSelectParams), &_tool_viewport_box_select },
 };
 
 #endif // TOOLS_ENABLED

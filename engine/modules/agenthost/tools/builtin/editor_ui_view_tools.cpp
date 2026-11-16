@@ -1023,20 +1023,51 @@ ToolOutcome _tool_command_run(ToolContext &p_ctx) {
 				vformat(String::utf8("没有命令键 %s"), key), data);
 	}
 
-	// 破坏性启发式。等 spec 给出权威清单后应替换掉这一层猜测。
-	const String lower_key = key.to_lower();
-	const bool destructive = lower_key.contains("save") || lower_key.contains("export") ||
-			lower_key.contains("quit") || lower_key.contains("reload") ||
-			lower_key.contains("delete") || lower_key.contains("remove") ||
-			lower_key.contains("clear");
-	const bool has_confirm = args.has("confirm") && args["confirm"].get_type() == Variant::STRING && !String(args["confirm"]).is_empty();
-	if (destructive && !has_confirm) {
+	// 风险分级：表优先（29 条真实命令键），表外走启发式兜底并标明来源。
+	String risk_why;
+	String risk_source;
+	const UiRisk risk = _command_risk(key, risk_why, risk_source);
+
+	bool allow_risk = false;
+	if (args.has("allow_risk")) {
+		if (!_read_bool(args["allow_risk"], allow_risk)) {
+			return ToolOutcome::failure(rpc::ErrorCode::InvalidParams,
+					String::utf8("allow_risk 必须是布尔值"),
+					_err("allow_risk", "allow_risk 取 true/false"));
+		}
+	}
+
+	// 拦截规则：
+	//   destructive  → 必须走确认门（token）。ctx.confirmed 表示 dispatcher 已经
+	//                  校验并消耗过一个绑定了本次参数的有效 token。allow_risk
+	//                  在这里**不够**：它是调用方自己签的字，而 destructive 的
+	//                  意思是"用户的工作可能没了"，那必须是用户签的字。
+	//   opens_dialog → allow_risk=true 即可。它只是"会弹框"，弹出来还能再 cancel，
+	//                  代价是打断对话而不是丢数据。
+	// 注意 dry_run 时不拦：预演本来就不执行，拦住反而让 agent 无法先问风险。
+	const bool blocked = !p_ctx.dry_run && !p_ctx.confirmed &&
+			(risk == UiRisk::DESTRUCTIVE ||
+					(risk == UiRisk::OPENS_DIALOG && !allow_risk));
+	if (blocked) {
 		Dictionary data;
 		data["command"] = key;
-		data["destructive"] = true;
-		data["fix"] = String::utf8("对同一个命令再调一次并在 confirm 里写 \"run\"，例如 {\"name\": \"项目/保存\", \"confirm\": \"run\"}。确认这确实是要改项目/文件的动作");
-		return ToolOutcome::failure(rpc::ErrorCode::ConfirmationRequired,
-				vformat(String::utf8("命令 %s 可能修改项目或文件，需要 confirm"), key), data);
+		data["risk"] = String(_ui_risk_name(risk));
+		data["risk_source"] = risk_source;
+		data["risk_why"] = risk_why;
+		if (risk == UiRisk::DESTRUCTIVE) {
+			data["confirm_request"] = vformat(String::utf8("执行命令 %s（风险：%s；%s）"), key, String(_ui_risk_name(risk)), risk_why);
+			data["fix"] = String::utf8("这条命令可能写盘或丢弃未保存内容。确认要这么做，就按协议把 data.confirm_token 原样放进下一次 tools.call 的 params.confirm（30 秒内有效，且参数不能改）");
+			return ToolOutcome::failure(rpc::ErrorCode::ConfirmationRequired,
+					vformat(String::utf8("命令 %s 有破坏性（%s），需要用户确认"), key, risk_why), data);
+		}
+		data["fix"] = String::utf8("这条命令会弹模态对话框。确认它不会把编辑器卡住，就再调一次并带 properties.allow_risk=true");
+		// 这里**不能**用 ConfirmationRequired：那是给"不可逆动作需要用户签字"的，
+		// dispatcher 收到它就必须拿到 data.confirm_request 才肯签 token，否则判成
+		// 工具实现错误（-32603）。而"弹对话框"缺的只是一个参数（allow_risk），
+		// 不是签字——签了 token 反而会绕过 allow_risk 的本意。
+		// 语义上它属于"前提没满足"，所以用 precondition_failed + data.fix。
+		return ToolOutcome::failure(rpc::ErrorCode::PreconditionFailed,
+				vformat(String::utf8("命令 %s 会弹对话框（%s），需要 allow_risk=true"), key, risk_why), data);
 	}
 
 	// expect_screen：若当前主屏幕不符则先切过去。用命令键前缀猜目标屏幕
@@ -1077,6 +1108,8 @@ ToolOutcome _tool_command_run(ToolContext &p_ctx) {
 	Dictionary result;
 	result["command"] = key;
 	result["executed"] = true;
+	result["risk"] = String(_ui_risk_name(risk));
+	result["risk_source"] = risk_source;
 	result["snapshot_after"] = after;
 	result["dialog_opened"] = dialog_opened;
 	if (!snapshot_changed && !dialog_opened) {

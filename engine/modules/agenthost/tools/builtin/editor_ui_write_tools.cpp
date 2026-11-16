@@ -563,6 +563,236 @@ ToolOutcome _tool_dialog_cancel(ToolContext &p_ctx) {
 }
 
 
+// ---------------------------------------------------------------------------
+// T3：editor_ui.dialog.accept
+//
+// 与 dialog.cancel 的结构对称，但拦截逻辑完全不同：取消永远安全，确定可能
+// 覆盖文件、丢弃未保存内容、改项目设置。所以这里三道闸门：
+//   1. dry_run —— 只报判定结果与将要点的按钮，不点；
+//   2. 破坏性判定（docs/14 §4.1）—— 判不出来也按破坏性处理；
+//   3. 确认门 —— ctx.confirmed 为假就返回 ConfirmationRequired，由 dispatcher
+//      签发 token。注意 allow_risk 在这里**故意不认**：那是调用方自己给自己
+//      签字，而"用户的工作没了"必须由用户签字。
+// ---------------------------------------------------------------------------
+
+ToolOutcome _tool_dialog_accept(ToolContext &p_ctx) {
+	const Dictionary &args = *p_ctx.args;
+
+	String name;
+	if (!_read_string(args["name"], name)) {
+		return ToolOutcome::failure(rpc::ErrorCode::InvalidParams,
+				String::utf8("name 必须是字符串"),
+				_err("name", "name 取对话框标题或 id，来自 editor_ui.dialog.list"));
+	}
+
+	String button = "ok";
+	String button_text;
+	Dictionary fill;
+	if (args.has("properties")) {
+		const Dictionary props = args["properties"];
+		static const char *const allowed[] = { "button", "button_text", "fill" };
+		String bad;
+		if (!_check_keys(props, allowed, 3, bad)) {
+			return ToolOutcome::failure(rpc::ErrorCode::InvalidParams,
+					vformat(String::utf8("properties 不支持键 %s"), bad),
+					_err_runtime("properties." + bad, "properties 只接受 {button, button_text, fill}"));
+		}
+		if (props.has("button")) {
+			if (!_read_string(props["button"], button)) {
+				return ToolOutcome::failure(rpc::ErrorCode::InvalidParams,
+						String::utf8("properties.button 必须是字符串"),
+						_err("properties.button", "button 取 \"ok\"、\"yes\" 或 \"custom\""));
+			}
+			if (button != "ok" && button != "yes" && button != "custom") {
+				return ToolOutcome::failure(rpc::ErrorCode::InvalidParams,
+						vformat(String::utf8("未知的 button：%s"), button),
+						_err("properties.button", "button 取 \"ok\"、\"yes\" 或 \"custom\""));
+			}
+		}
+		if (props.has("button_text")) {
+			if (!_read_string(props["button_text"], button_text)) {
+				return ToolOutcome::failure(rpc::ErrorCode::InvalidParams,
+						String::utf8("properties.button_text 必须是字符串"), _err("properties.button_text", "例如 \"是\""));
+			}
+		}
+		if (props.has("fill")) {
+			if (props["fill"].get_type() != Variant::DICTIONARY) {
+				return ToolOutcome::failure(rpc::ErrorCode::InvalidParams,
+						String::utf8("properties.fill 必须是对象"),
+						_err("properties.fill", "fill 取 {输入框名: 值}，例如 {\"line_edit_0\": \"res://main.tscn\"}"));
+			}
+			fill = props["fill"];
+		}
+	}
+
+	bool ambiguous = false;
+	Array candidates;
+	Window *window = _find_dialog(name, ambiguous, candidates);
+	if (window == nullptr) {
+		Array available;
+		LocalVector<Window *> windows;
+		_collect_windows(windows);
+		for (Window *w : windows) {
+			if (w != nullptr && Object::cast_to<AcceptDialog>(w) != nullptr && int(available.size()) < 40) {
+				Dictionary entry;
+				entry["title"] = w->get_title();
+				entry["id"] = String::num_int64((int64_t)w->get_instance_id());
+				entry["visible"] = w->is_visible();
+				available.push_back(entry);
+			}
+		}
+		Dictionary data;
+		data["available"] = available;
+		data["fix"] = String::utf8("name 从 available 里取 title 或 id；先调 editor_ui.dialog.list 确认它还在");
+		return ToolOutcome::failure(rpc::ErrorCode::NotFound,
+				vformat(String::utf8("没有匹配的对话框：%s"), name), data);
+	}
+	if (ambiguous) {
+		Dictionary data;
+		data["candidates"] = candidates;
+		data["fix"] = String::utf8("有多个对话框匹配，name 改用 id（candidates 里的一串数字）");
+		return ToolOutcome::failure(rpc::ErrorCode::InvalidParams,
+				vformat(String::utf8("name=%s 匹配到多个对话框"), name), data);
+	}
+
+	AcceptDialog *ad = Object::cast_to<AcceptDialog>(window);
+	if (ad == nullptr) {
+		Dictionary data;
+		data["dialog"] = window->get_title();
+		data["fix"] = String::utf8("这个窗口不是 AcceptDialog（没有确定按钮）。要关它请用 editor_ui.dialog.cancel");
+		return ToolOutcome::failure(rpc::ErrorCode::Unsupported,
+				String::utf8("目标窗口不是 AcceptDialog"), data);
+	}
+
+	// 找按钮：ok/yes 走约定接口，custom 按文字找。
+	Button *target_button = nullptr;
+	if (button == "ok") {
+		target_button = ad->get_ok_button();
+	} else if (button == "yes") {
+		if (ConfirmationDialog *cd = Object::cast_to<ConfirmationDialog>(window)) {
+			target_button = cd->get_ok_button();
+		} else {
+			target_button = ad->get_ok_button();
+		}
+	} else if (button == "custom") {
+		if (button_text.is_empty()) {
+			return ToolOutcome::failure(rpc::ErrorCode::InvalidParams,
+					String::utf8("button=\"custom\" 时必须给 button_text"),
+					_err("properties.button_text", "例如 \"覆盖\""));
+		}
+		LocalVector<Button *> buttons;
+		_collect_dialog_buttons(window, buttons);
+		for (Button *b : buttons) {
+			if (b != nullptr && b->get_text() == button_text) {
+				target_button = b;
+				break;
+			}
+		}
+		if (target_button == nullptr) {
+			Array texts;
+			for (Button *b : buttons) {
+				if (b != nullptr) {
+					texts.push_back(b->get_text());
+				}
+			}
+			Dictionary data;
+			data["available_buttons"] = texts;
+			data["fix"] = String::utf8("button_text 从 available_buttons 里原样取一个（区分大小写与省略号）");
+			return ToolOutcome::failure(rpc::ErrorCode::NotFound,
+					vformat(String::utf8("对话框里没有文字为\"%s\"的按钮"), button_text), data);
+		}
+	}
+	if (target_button == nullptr) {
+		Dictionary data;
+		data["dialog"] = window->get_title();
+		data["fix"] = String::utf8("这个对话框没有该按钮；先 editor_ui.dialog.list 看它有哪些按钮");
+		return ToolOutcome::failure(rpc::ErrorCode::PreconditionFailed,
+				String::utf8("目标对话框没有可点的确定按钮"), data);
+	}
+
+	const String dialog_title = window->get_title();
+	const String dialog_id = String::num_int64((int64_t)window->get_instance_id());
+
+	// 破坏性判定独立于是否放行：即使已经拿到 token，也要把 destructive 报回去，
+	// 让上层能进审计日志（spec 的 returns 里有这个字段）。
+	String destructive_reason;
+	const bool destructive = _dialog_is_destructive(window, target_button->get_text(), destructive_reason);
+
+	// 填输入框（dry_run 不填）。
+	Array fill_warnings;
+	if (!fill.is_empty() && !p_ctx.dry_run) {
+		LocalVector<LineEdit *> edits;
+		_collect_line_edits(window, edits);
+		for (const KeyValue<Variant, Variant> &kv : fill) {
+			const String key = kv.key;
+			LineEdit *hit = nullptr;
+			if (key.begins_with("line_edit_") && key.substr(10).is_valid_int()) {
+				const int idx = (int)key.substr(10).to_int();
+				if (idx >= 0 && idx < int(edits.size())) {
+					hit = edits[idx];
+				}
+			} else {
+				for (LineEdit *le : edits) {
+					if (le != nullptr && le->get_name() == key) {
+						hit = le;
+						break;
+					}
+				}
+			}
+			if (hit == nullptr) {
+				fill_warnings.push_back(vformat(String::utf8("找不到输入框 %s，已跳过"), key));
+				continue;
+			}
+			hit->set_text(String(kv.value));
+		}
+	}
+
+	if (p_ctx.dry_run) {
+		Dictionary result;
+		result["dialog"] = dialog_title;
+		result["id"] = dialog_id;
+		result["button"] = target_button->get_text();
+		result["dry_run"] = true;
+		result["destructive"] = destructive;
+		result["destructive_reason"] = destructive_reason;
+		result["would_fill"] = fill;
+		if (!destructive) {
+			result["note"] = String::utf8("这条命令没有破坏性，但 dialog.accept 一律走确认门（规格如此）");
+		}
+		return ToolOutcome::success(result);
+	}
+
+	if (destructive && !p_ctx.confirmed) {
+		Dictionary data;
+		data["dialog"] = dialog_title;
+		data["id"] = dialog_id;
+		data["button"] = target_button->get_text();
+		data["destructive"] = true;
+		data["destructive_reason"] = destructive_reason;
+		data["confirm_request"] = vformat(String::utf8("点对话框\"%s\"的\"%s\"（%s）"), dialog_title, target_button->get_text(), destructive_reason);
+		data["fix"] = String::utf8("确认要这么做，就按协议把 data.confirm_token 原样放进下一次 tools.call 的 params.confirm。不确定就先调 editor_ui.dialog.cancel");
+		return ToolOutcome::failure(rpc::ErrorCode::ConfirmationRequired,
+				vformat(String::utf8("点\"%s\"有破坏性（%s）"), target_button->get_text(), destructive_reason), data);
+	}
+
+	// 真正点下去：与用户点按钮同一段代码（AcceptDialog::_add_button 就是把
+	// 按钮的 pressed 接到处理器上的），不需要伪造鼠标事件。
+	target_button->emit_signal(SNAME("pressed"));
+
+	Dictionary result;
+	result["dialog"] = dialog_title;
+	result["id"] = dialog_id;
+	result["button"] = target_button->get_text();
+	result["closed"] = !window->is_visible();
+	result["destructive"] = destructive;
+	result["destructive_reason"] = destructive_reason;
+	result["snapshot_after"] = _snapshot_after(p_ctx);
+	if (!fill_warnings.is_empty()) {
+		result["warnings"] = fill_warnings;
+	}
+	return ToolOutcome::success(result);
+}
+
 #endif // TOOLS_ENABLED
 
 } // namespace editor_ui_detail

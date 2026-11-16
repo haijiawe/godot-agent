@@ -332,24 +332,69 @@ if (!o) return err(-32006, "stale_handle", {{"hint", "对象已被释放；用 s
 ## 6. 确认门（Confirmation Gate）
 
 某些操作即使有能力位也要二次确认。不做 UI 弹窗（会卡住无头场景），
-用**协议级确认**：
+用**协议级确认**：一次拒绝 + 一个一次性 token + 一次带 token 的重发。
 
-```json
-{ "error": { "code": -32012, "message": "confirmation_required",
-  "data": { "action": "delete_subtree", "nodes": 47,
-            "confirm_token": "c_9f2a", "expires_in_ms": 30000,
-            "hint": "重发同一请求并带 params.confirm = \"c_9f2a\"" } } }
+### 完整流程（这是实现，不是草图）
+
+```
+1. 客户端 tools.call {name, args}
+2. 工具发现"这一步不可逆" → 返回 failure(ConfirmationRequired,
+        data.confirm_request = "一句人能读的具体动作描述（如：删除 13 个节点）")
+   —— 工具**不生成** token，它没有会话身份的概念
+3. dispatcher 收到 -32012 + confirm_request：
+       - 签发 32 hex token，登记 (peer_id, tool, args_hash, action, expires_at)
+       - 回 -32012，data = 工具给的判断依据（risk / risk_why / fix …）
+                         + dispatcher 的权威键（tool / action / confirm_token /
+                           expires_in_ms）
+4. 客户端把 token 原样放进**下一次 tools.call 的 params.confirm**（不是 args 里）重发
+5. dispatcher 先校验 token，通过 → pending_confirms_.erase(token)（一次性消耗）
+       → 置 ctx.confirmed = true → 调工具
+6. 工具看到 ctx.confirmed 就不再要求确认，直接执行
 ```
 
-触发条件（可配置）：
+`args_hash` 是对**校验并填好默认值之后**的参数（`filled`）算的 FNV-1a：
+`filled` 由 `validate_args` 按工具声明顺序生成，与客户端怎么写键序无关，
+所以同一个逻辑请求的指纹稳定。参数改一个字符 → `args_changed`，重签发。
 
-- 删除 > 10 个节点
-- 覆盖已存在的文件
-- `engine.script` 执行超过 1 秒
-- 修改 `ProjectSettings`
-- `engine.quit`
+### 校验失败的 reason 域（契约固定，客户端按它决定下一步）
 
-确认 token 单次有效、30 秒过期、绑定请求哈希（防止确认 A 却执行 B）。
+| `data.reason` | 含义 | 客户端该做什么 |
+|---|---|---|
+| `expired` | 超过 30 秒 | 重新申请（原样重发第一个请求） |
+| `unknown` | 不认识/已被消耗/伪造 | 重新申请 |
+| `peer_mismatch` | 换了一条连接 | 必须由"当初被问的那个人"确认 |
+| `tool_changed` | 工具名变了 | 重新规划动作 |
+| `args_changed` | 参数变了 = 不是同一件事 | 这正是"小操作拿 token、大操作复用"的防线 |
+
+失败时会**立刻删掉旧 token 并顺带签发一个新的**，所以客户端不必重跑第一步。
+
+### 工具侧契约：`ctx.confirmed`
+
+这是接缝上最容易漏的一环：dispatcher 校验通过后必须在 `ToolContext` 里留下
+`confirmed = true`，否则工具每轮都会再要一次确认——客户端永远拿不到执行结果，
+而每一轮都白耗一个 token（实测踩过）。
+
+规则：**工具只在 `!p_ctx.confirmed` 时要求确认**。
+
+### 两种拦截必须分开（真实踩过的坑）
+
+| 情形 | 错误码 | 客户端怎么过 | 为什么 |
+|---|---|---|---|
+| 不可逆动作（写盘、删未保存内容） | `-32012 confirmation_required` | 带 `params.confirm = token` | 需要**用户**签字 |
+| 会弹模态对话框 | `-32011 precondition_failed` | 带 `properties.allow_risk = true` | 缺的是一个**参数**，不是签字 |
+
+第二行用确认门是错的：dispatcher 收到 `-32012` 却拿不到 `data.confirm_request`
+会判成"工具实现错误"（`-32603`）；而就算签了 token，执行时也绕过了
+`allow_risk` 的本意（调用方自己签字放行一个会卡住编辑器的动作）。
+
+### 缓存与上限
+
+- `kConfirmTtlMs = 30000`、`kMaxPendingConfirms = 256`；超上限丢最旧。
+- 每次签发/校验顺手清过期项（`_sweep_confirms`），不另起定时器。
+- 实测（2026-11-16，危险档）：`command.run editor/save_scene` → `-32012` +
+  `risk=destructive` + `confirm_token`；带 token 重试 → `ok=true`。
+  `command.run editor/editor_settings`（opens_dialog）→ `-32011` + `fix` 指向
+  `allow_risk`。
 
 ## 7. 审计日志
 

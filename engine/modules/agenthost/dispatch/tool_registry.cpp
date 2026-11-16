@@ -206,7 +206,20 @@ bool ToolRegistry::validate_args(
 				r_error_reason = vformat(String::utf8("应为整数，实际是 %s"), Variant::get_type_name(v.get_type()));
 				return false;
 			}
-			if (iv < ps.min_value || iv > ps.max_value) {
+			// handle 不查区间，只查非负。
+			//
+			// 为什么：ParamSpec 的 min_value/max_value 初值是 0，而句柄的合法取值
+			// 由 HandleTable 在运行期分配、spec 里写不出上界。若让它走下面那段区间
+			// 检查，任何 handle 都会撞上 [0, 0] 被拒——不是"句柄无效"，是"这个参数
+			// 根本没法用"。句柄是否有效（unknown / stale）由工具查 HandleTable 决定，
+			// 那才是唯一有权威的地方。
+			if (type == "handle") {
+				if (iv < 0) {
+					r_error_param = name;
+					r_error_reason = String::utf8("句柄不能是负数");
+					return false;
+				}
+			} else if (iv < ps.min_value || iv > ps.max_value) {
 				if (ps.clamp_high && iv > ps.max_value) {
 					// 只有 limit 走这条：夹到上限并告诉工具"我夹过"，
 					// 工具据此置 truncated=true。

@@ -382,6 +382,58 @@ UX 操作最容易错的地方不是"点不中"，而是"点错了空间"。
 
 判不出来时**默认按破坏性处理**（宁可多要一次确认，不可少要）。
 
+### 4.2 落地状态（2026-11-16 真机实测）
+
+**`command.list` / `command.run` 已带风险分级**：
+
+| 字段 | 含义 |
+|---|---|
+| `risk` | `safe` / `opens_dialog` / `destructive` |
+| `risk_source` | `table`（命中 27 条人工核对表）/ `heuristic`（按命令键子串猜，**不可全信**） |
+| `risk_why` | 人能读一句话理由，进日志用 |
+
+真机 80 条命令实测分布：`safe 40 / opens_dialog 26 / destructive 14`；
+`risk_source`：`table 27 / heuristic 53`。`filter.risk=<值>` 可筛，非法值回 `-32602`。
+
+**两条拦截必须分开（这里踩过真坑）**：
+
+| 风险 | 返回 | 客户端怎么过 | 为什么不能混 |
+|---|---|---|---|
+| `destructive` | `-32012 confirmation_required` + `confirm_token` | 带 `params.confirm = token` 重发 | 不可逆动作要**用户**签字 |
+| `opens_dialog` | `-32011 precondition_failed` + `fix` | 带 `properties.allow_risk = true` | 缺的是一个**参数**，不是签字 |
+
+若让 `opens_dialog` 也回 `-32012`，dispatcher 会因为拿不到 `data.confirm_request`
+判成"工具实现错误"（`-32603`）；而且签了 token 就绕过了 `allow_risk` 的本意——
+等于让调用方自己签字放行一个会卡住编辑器的动作。
+
+**风险表的一条不变量**：表里的键必须**真实存在于命令面板**。
+实测踩过：`editor/download_project_source` 在上游 `editor/editor_node.cpp:9205` 确实
+用 `ED_SHORTCUT_AND_COMMAND` 注册了，但它从没被刷进面板（面板只有 80 条），
+于是 `command.run` 永远到不了——这条已从表里删掉并留注释说明。
+**加新条目时必须先用真机 `command.list` 核对键名存在**，否则就是死配置。
+
+### 4.3 T3 输入注入的落地口径
+
+四个 `editor_ui.viewport.*`（`click_at` / `drag` / `gizmo_drag` / `box_select`）
+与 `editor_ui.dialog.accept` 都是 `tier=T3`、能力位 `editor.ui.input` /
+`editor.ui.dialog`（danger 组），**默认档与写档都看不到**，必须
+`--agent-allow-danger` 启动（实测：危险档 22 个能力位 / 44 个工具；只读档 7 / 18）。
+
+三条实现事实：
+
+1. **坐标必须先过视口矩形**。越界回 `-32602` + `data.viewport_rect{x,y,w,h}` +
+   `data.got{x,y}` + 可照抄 `fix`，**不夹取**——夹取会让 agent 以为点到了它想点的地方。
+   真机实测：headless 的 3D 视口只有 279×73，点名 `[100,100]` 就被正确拒了。
+2. **`dry_run` 只回事件序列**（`events` + `would_affect`），一个事件都不发。
+   实测 `drag steps=6` → 8 条（press + 6 motion + release），布局与真执行同源。
+3. **真执行后必须回读**：`selection_before/after`（3D 另给 `camera`），
+   `applied` 由"可观测状态是否真的变了"决定。headless 无焦点时实测
+   `applied=false` + warning 明说"事件已注入但选中集没变，先确认焦点/坐标"——
+   **不谎报成功**，这比假装点到了强。
+
+`duration_ms` 只回显不产生真实时长（主线程禁 sleep 等帧），`steps` 才是有效旋钮；
+`busy` 这个错误码目前没有落点（串行化属于调度层，`ToolContext` 里没有并发闸门）。
+
 ---
 
 ## 5. 与撤销栈的关系（硬规则）

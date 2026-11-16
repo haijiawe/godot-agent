@@ -316,8 +316,14 @@ private:
 	uint32_t _args_hash(const Dictionary &p_args) const;
 
 	// 造一条 -32012 的响应。p_reason 为空 = 首次签发（没有 reason 键）。
+	//
+	// p_extra 是工具自己给的 error_data（例：risk / risk_why / fix /
+	// destructive_reason）。它必须并进来：签发被丢掉的话，客户端拿到 token
+	// 却不知道自己在确认什么，只剩一句"xxx 需要确认"——那和没有确认门一样。
+	// 合并顺序是"工具的先、dispatcher 的后"，authoritative 的键（tool/action/
+	// confirm_token/expires_in_ms/reason）不可能被工具覆盖。
 	CallResult _confirm_required(const String &p_tool, const String &p_action, const String &p_token,
-			const char *p_reason) const;
+			const char *p_reason, const Dictionary &p_extra = Dictionary()) const;
 
 	// 待确认的动作表：token → 动作。键是 32 hex 字符串。
 	HashMap<String, PendingConfirm> pending_confirms_;

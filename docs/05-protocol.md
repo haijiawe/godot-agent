@@ -173,7 +173,7 @@ JSON-RPC 保留区 `-32768..-32000`，业务区 `-32000` 以下。
 | `-32009` | unsupported | 当前构建不支持（如 headless 里截图） |
 | `-32010` | version_mismatch | 协议 major 不兼容 |
 | `-32011` | precondition_failed | 引擎状态不满足（无打开场景、事务正开着不能 undo 等；**不含未握手**，那是 `-32003`） |
-| `-32012` | confirmation_required | 需要二次确认，回带 `confirm_token`（30 s 过期） |
+| `-32012` | confirmation_required | 不可逆动作需要用户签字：回带 `confirm_token`（30 s、一次性、绑定参数），把 token 放进**下一次 `tools.call` 的 `params.confirm`** 重发（不在 `args` 里） |
 | `-32013` | quota_exceeded | 超出配额（租约数/字节数/返回节点数） |
 | `-32014` | conflict | 状态冲突（目标已存在/已被改动） |
 
@@ -202,7 +202,7 @@ JSON-RPC 保留区 `-32768..-32000`，业务区 `-32000` 以下。
 **反例（这条写错的代价）**：`stale_handle` 的 `retry` 是 `after_refresh`——必须先刷新句柄再重发。
 若按"`retry != never` 就可重试"实现，就会把同一条已失效的句柄原样重发；把它交给 LLM 做重试，
 LLM 会在一个永不成功的调用上重试到超时（或者更糟：重试到上下文烧完），而真正的修法
-（重新 `scene.node.get_path` 拿新句柄）一次都没被尝试过。`invalid_params`、`confirmation_required`
+（重新用 `scene.node.get` / `scene.node.find` 拿新句柄）一次都没被尝试过。`invalid_params`、`confirmation_required`
 同理：前者要先改参数，后者要先取 `confirm_token`，原地重发都是纯浪费。
 
 实现见 `control-plane/crates/client/src/rpc.rs` 的 `RpcError::is_retryable()`
@@ -338,30 +338,60 @@ LLM 会在一个永不成功的调用上重试到超时（或者更糟：重试�
 
 ## 5. 调用
 
+**唯一入口是 `tools.call`**。工具名是它的参数，不是 RPC 方法名——直接发
+`{"method": "scene.node.create"}` 会落到方法兜底分支回 `-32601 method_not_found`
+（真机实测）。这个名字与工具名分层的设计是刻意的：RPC 方法是**永远存在**的协议面
+（`agent.*`、`tools.*`、`$/cancel`），工具是**随能力位变化**的业务面，两者混在一起
+会让"方法不存在"与"工具不可见"变成同一个错误。
+
 ```json
 {
   "jsonrpc": "2.0", "id": 42,
-  "method": "scene.node.create",
-  "params": { "parent": 1234567, "type": "Node3D", "name": "Enemy", "properties": { "position": [0,0,0] } }
+  "method": "tools.call",
+  "params": {
+    "name": "scene.node.create",
+    "args": { "parent": 1234567, "type": "Node3D", "name": "Enemy", "properties": { "position": [0,0,0] } }
+  }
 }
 ```
 ```json
-{ "jsonrpc": "2.0", "id": 42, "result": { "handle": 2345678, "path": "/root/Main/Enemy" } }
+{ "jsonrpc": "2.0", "id": 42,
+  "result": { "ok": true, "ms": 3, "undo_seq": 7, "dry_run": false,
+              "result": { "handles": [2345678], "paths": ["/root/Main/Enemy"] } } }
 ```
+
+### `tools.call` 自己这一层的参数（与工具的 `args` 分开）
+
+| 参数 | 类型 | 说明 |
+|---|---|---|
+| `name` | string | 工具全名（点分）。必须出现在 `tools.list` 里 |
+| `args` | object | **工具自己的**参数，按 spec 校验，未知键一律 `-32602` |
+| `dry_run` | bool | 预演：只算计划不落副作用。工具不支持时 `-32602` |
+| `timeout_ms` | int | 超时（1..30000）。**事后判定**，不抢占；超时会回 `-32001` 且带 `interrupted` |
+| `confirm` | string | 确认门 token，只在「客户端刚收到 `-32012`」时用 |
+
+**为什么这些必须在 `tools.call` 层而不是工具的 `args` 里**：它们对所有工具语义相同，
+写进每个工具的 spec 就等于把同一份契约抄 44 遍，且必然有一份写错。实测踩过两次——
+工具自己声明 `dry_run` 参数后，外层 `dry_run` 与内层 `args.dry_run` 会打架；
+`confirm` 内层声明则会让 token 校验绕不过去。
 
 **`args` 而不是位置参数**：全部用具名对象。理由：可校验、可省略、可演进、agent 不易错位。
 
 ### 批量
 ```json
 [
-  { "jsonrpc": "2.0", "id": 43, "method": "scene.node.create", "params": { … } },
-  { "jsonrpc": "2.0", "id": 44, "method": "scene.node.set", "params": { … } }
+  { "jsonrpc": "2.0", "id": 43, "method": "tools.call",
+    "params": { "name": "scene.node.create", "args": { … } } },
+  { "jsonrpc": "2.0", "id": 44, "method": "tools.call",
+    "params": { "name": "scene.node.set", "args": { … } } }
 ]
 ```
 - 批量内**顺序执行**（不是并行），因为写操作有依赖
 - 上限 64（`specs/capabilities.toml` 的 `max_batch_size`）
-- 批量内每个请求独立成败
-- 批量整体是一个 undo 事务（§6、07）——**一条 batch = 一次 Ctrl+Z**
+- 批量内每个请求**独立成败**：一条失败（含工具名写错回 `-32005`）不影响其余，
+  响应数组里按 `id` 一一对应（真机实测）
+- **没有跨请求回滚**：第 3 条失败不会撤掉前 2 条。要原子性得用工具自己的 `count`
+  或等任务队列（M4 未做）。这是刻意写清的边界，别指望 batch 提供事务
 
 ## 6. 取消与进度
 
@@ -462,7 +492,8 @@ Godot 的 JSON 解析器把**每一个** JSON 数字都存成 `Variant::FLOAT`
 全程没有"这个数字没有小数点所以它是整数"的判断）。所以客户端发：
 
 ```json
-{ "jsonrpc": "2.0", "id": 1, "method": "scene.tree.get", "params": { "depth": 2 } }
+{ "jsonrpc": "2.0", "id": 1, "method": "tools.call",
+  "params": { "name": "scene.tree.get", "args": { "depth": 2 } } }
 ```
 
 到校验层时 `id` 是 `FLOAT 1.0`、`depth` 是 `FLOAT 2.0`。如果校验层写 `v.type == INT` 就拒绝，

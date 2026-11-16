@@ -669,7 +669,7 @@ errors     = ["precondition_failed"]
 name        = "filter"
 type        = "object"
 required    = false
-description = "{text_contains: \"focus\", has_shortcut: bool, shortcut_contains: \"CmdOrCtrl+F\"}"
+description = "{text_contains: \"focus\", has_shortcut: bool, shortcut_contains: \"CmdOrCtrl+F\", risk: \"safe\"|\"opens_dialog\"|\"destructive\"}"
 
 [[tool.params]]
 name        = "limit"
@@ -682,7 +682,7 @@ description = "最多返回多少条命令"
 
 [[tool.returns]]
 fields = ["commands", "total", "truncated"]
-notes  = "命令表是全编辑器唯一的“可执行动作”清单；先 list 再 run，不要在没 list 的情况下猜命令键"
+notes  = "命令表是全编辑器唯一的“可执行动作”清单；先 list 再 run，不要在没 list 的情况下猜命令键。每条命令带 risk（safe|opens_dialog|destructive）、risk_source（table|heuristic）、risk_why（人读的理由）：risk_source=table 表示命中 29 条人工核对的命令表，=heuristic 表示按键名子串猜的，后者不可全信 —— 这也是为什么 command.run 在判断时同样按 risk 拦，而不是只信 list 的结论"
 
 # ---------------------------------------------------------------------------
 
@@ -725,8 +725,8 @@ default     = false
 description = "命令的 risk 是 opens_dialog 时，必须显式 true 才执行（否则回 confirmation_required 并告知 risk）。risk 是 destructive 时，这个参数不够，必须用 tools.call 层的 confirm_token"
 
 [[tool.returns]]
-fields = ["command", "executed", "snapshot_after", "dialog_opened", "warnings"]
-notes  = "undo 字段为 false 是刻意的：命令内部大多自己创建 UndoRedo action，外面再包一层会产生“一次 Ctrl+Z 只退一半”的错位（docs/14 §5）。命令背后改了场景时，按命令自己产生的 undo_seq 记录。警告：部分命令会弹对话框甚至等用户输入（editor/template_generator/generate 实测会弹 2 个对话框），headless 下没有窗口可点会一直悬着；agent 应先 command.list 确认键名，对不确定的命令别盲试"
+fields = ["command", "executed", "risk", "risk_source", "snapshot_after", "dialog_opened", "warnings"]
+notes  = "两条不同的拦截，别混：risk=destructive → 回 confirmation_required（-32012），data 里带 confirm_token/risk/risk_why/fix，按协议把 token 原样放进下一次 tools.call 的 params.confirm 才执行；risk=opens_dialog → 回 precondition_failed（-32011），data 带 risk/risk_why/fix，补 properties.allow_risk=true 即可 —— 这里刻意不用确认门，因为缺的是一个参数而不是用户的签字，签 token 反而会绕过 allow_risk 的本意。dry_run 不拦风险（预演本来就不执行）。undo 字段为 false 是刻意的：命令内部大多自己创建 UndoRedo action，外面再包一层会产生“一次 Ctrl+Z 只退一半”的错位（docs/14 §5）。风险表只收真实存在于命令面板里的键（“表 ⊆ 面板”是不变量）；不在表里的键按 15 条子串启发式判，risk_source=heuristic，不可全信。警告：部分命令会弹对话框甚至等用户输入（editor/template_generator/generate 实测会弹 2 个对话框），headless 下没有窗口可点会一直悬着"
 
 # ---------------------------------------------------------------------------
 # 对话框：必须异步、必须能超时、必须能取消（T3）

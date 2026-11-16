@@ -210,3 +210,80 @@ for _s in (sys.stdout, sys.stderr):
 2. **`applied` 必须拿真实状态验证，不能用"代码执行过"代替**。判断方式是写完重新读一次状态、逐项比对（浮点用 `Math::is_equal_approx`），不一致就 `applied: false` 并给一条"期望 A 实际 B"的 warning。走命令的那部分（例如网格开关）同样要命令后再读一次。`dry_run` 回包要是"**将会变成的样子**"而不是当前值，否则预演等于没做。
 
 这两条都是踩过才写下的：`snap.set` 的 `applied` 曾经只特判一个键、其余无条件 `true`，`dry_run` 曾经直接回当前值；`tool_mode.set` 曾经因为键不在命令面板而恒报"命令不可用"。
+## 7.21 `vformat` 没有 `va_list` 重载，格式化 `Logger` 输出必须自己 `vsnprintf`
+
+`core` 里只有 `template <typename... VarArgs> String vformat(const String &, const VarArgs...)`
+（`D:\Godot\core\variant\variant.h:922`，实现是 `p_text.sprintf(Span(args,...))`）。
+所以把 `va_list` 当普通实参传给 `vformat` 不会报错——它只是把 `va_list` 当成**一个**
+Variant 塞进格式化，结果是空串或乱码。症状极具误导性：`log` 事件条条都到，
+但 `text` 全是空字符串。
+
+正解是照抄上游 `RotatedFileLogger::logv`（`D:\Godot\core\io\logger.cpp:178-211`）：
+512 字节栈缓冲 `vsnprintf`，`len >= 512` 时按返回值 `Memory::alloc_static(len+1)` 并用
+`va_copy` 换一份重来，最后 `String::utf8(buf, len)`。只去掉尾部换行，
+**不要 strip 前导空格**——上游 `"   at: func (file:line)"` 的三个空格是有意对齐。
+
+## 7.22 源码里的中文字面量会按 Latin-1 解码成乱码
+
+`String(const char *)` 走 Latin-1，不是 UTF-8。所以
+`ERR_PRINT(vformat("agenthost: 工具 %s 的参数 %s 声明了未知类型", ...))` 打印出来是
+`å·¥å·`。规则：**凡是把中文塞进 `String` 的地方一律写 `String::utf8("...")`**，
+`vformat` 的第一实参也要包：`vformat(String::utf8("...%s"), x)`。
+
+`protocol/errors.gen.h` 里的 `kErrorMessageXxx` 是 `const char*`，消费端用
+`String::utf8(...)` 就安全（真机错误回包中文一直正常，已验证）。
+
+## 7.23 Python 探针起引擎：`stdout=PIPE` 会让引擎连端口都起不来
+
+启动日志超过管道缓冲（约 64 KB）后引擎阻塞在 `write` 上，表现成"引擎启动失败 /
+端口没就绪"，把探针自己的 bug 伪装成引擎问题。必须
+`stdout=open(<临时文件>, "wb")`。
+
+同一类坑还有三个：
+
+- **`JsonRpcClient.call()` 会吞掉等响应期间到达的通知**：它们进 `rpc.notifications`，
+  不进你自己写的读帧循环。要统计事件必须两路合并。
+- **`proc.terminate()` 别放在"返回连接"那个函数的 `finally` 里**：函数一返回引擎就被杀，
+  后续调用全部 `ConnectionResetError`，看起来像服务端崩了。
+- **`--quit-after 600` 在 headless 下只有约 4 秒**：帧率被
+  `low_processor_mode_sleep_usec`（≈6.9 ms）限到约 145 fps。要测"正常退出"（走析构、
+  发 `engine.shutting_down`）得给 3000 左右，且 **`taskkill` 收尸测不到析构**。
+
+## 7.24 `handle` 类型参数不能做区间检查
+
+`ParamSpec` 的 `min_value/max_value` 初值是 0，而句柄的合法范围由 `HandleTable`
+运行期分配、spec 里写不出上界。若把 `handle` 与 `int` 合并做范围检查，任何句柄都会
+撞上 `[0, 0]` 被拒，报"超出允许范围 [0, 0]"——那不是"句柄无效"，是"这个参数没法用"。
+
+规则：`handle` 只拒负数，有效性（`unknown` / `stale`）由工具查 `HandleTable` 决定，
+那才是唯一有权威的地方。
+
+## 7.25 需要"补一个参数"时别用 `confirmation_required`
+
+`-32012` 是"不可逆动作要用户签字"，dispatcher 收到它就必须拿到
+`data.confirm_request` 才肯签 token；拿不到会判成工具实现错误（`-32603`）。
+而"会弹模态对话框、需要调用方显式 `allow_risk`"缺的是**参数**不是签字，
+应当回 `-32011 precondition_failed` + `data.fix`。
+
+签了 token 反而绕过 `allow_risk` 的本意——等于让调用方自己签字放行一个
+可能把编辑器卡住的动作。
+
+## 7.26 `tools.call` 的层参数写进工具 `args` 就会打架
+
+`dry_run` / `timeout_ms` / `confirm` / `name` / `args` 都归 `tools.call` 这一层
+（`dispatch/dispatcher.cpp:1206-1250` 从 `p_params` 读 `dry_run`/`timeout_ms`，
+`dispatcher_tools_call.cpp` 读 `confirm`），`args` 原样进 `registry_.validate_args()`。
+工具 spec 里再声明一遍 `dry_run`，就会出现"外层给了、内层也给了"两套语义，
+实测表现为内层 `dry_run` 被拒成未知参数、或者外层被内层覆盖。同一份契约抄 44 遍，
+必然有一份写错。
+
+## 7.27 探针跑 `editor/save_scene` 会把测试夹具改写掉
+
+`tests/fixtures/main.tscn` 里那几行注释（场景树结构说明、`depth=2` 截断点在哪儿）
+是给人和 agent 同时看的。让引擎执行一次真实的 `editor/save_scene`（例如验确认门时
+带 token 重试 `command.run editor/save_scene`）之后，引擎会按自己的格式重写整个文件：
+注释全丢，`[gd_scene format=3]` 变成带 `uid=` 的形式，每个 node 多出 `unique_id=`。
+
+后果不是测试失败（结构没变），而是**这份夹具的说明性被悄悄削掉了**，下次有人改场景树
+就不知道 `depth=2` 为什么必须截断。规则：验保存类命令用临时场景，别用共享夹具；
+已经踩了就跑 `git checkout -- tests/fixtures/main.tscn` 复原。

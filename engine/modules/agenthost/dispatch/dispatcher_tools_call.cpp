@@ -116,13 +116,26 @@ String Dispatcher::_issue_confirm(int p_peer_id, const String &p_tool, const Dic
 }
 
 Dispatcher::CallResult Dispatcher::_confirm_required(const String &p_tool, const String &p_action,
-		const String &p_token, const char *p_reason) const {
+		const String &p_token, const char *p_reason, const Dictionary &p_extra) const {
 	CallResult cr;
 	cr.ok = false;
 	cr.error = rpc::ErrorCode::ConfirmationRequired;
 	// message 给人看、data 给机器用：客户端按 data.confirm_token 重发，
 	// 人按 message/action 判断"我到底要不要同意"。
 	cr.message = vformat(String::utf8("%s 需要确认：%s"), p_tool, p_action);
+	// 先铺工具给的内容（risk / risk_why / fix / destructive_reason …），
+	// 再写 dispatcher 自己的 authoritative 键。顺序不能反：反了工具就能
+	// 用一个同名的 "confirm_token" 覆盖掉刚签发的那个。
+	for (const KeyValue<Variant, Variant> &kv : p_extra) {
+		if (kv.key.get_type() == Variant::STRING) {
+			const String k = kv.key;
+			if (k == "tool" || k == "action" || k == "confirm_token" ||
+					k == "expires_in_ms" || k == "reason") {
+				continue;
+			}
+			cr.data[k] = kv.value;
+		}
+	}
 	cr.data["tool"] = p_tool;
 	cr.data["action"] = p_action;
 	cr.data["confirm_token"] = p_token;
@@ -283,6 +296,12 @@ Dispatcher::CallResult Dispatcher::_method_tools_call(Session &r_session, const 
 	// 放在这里（参数校验之后、执行之前）而不是更早：指纹要对**填好默认值之后的**
 	// 参数算，否则客户端两次写法不同（一次省略可选参数、一次显式给默认值）会被判成
 	// args_changed——那是误报，agent 会以为自己做错了什么。
+	// 确认门是否真的被满足。只有"token 校验通过并被消耗"才是 true——
+	// 没带 token、带错 token 都是 false（后者已经在上面的分支里返回了）。
+	// 这个值要传给工具，否则工具无法区分"第一次请求"与"用户已确认的重发"，
+	// 会在每一轮都重新要求确认（见 ToolContext::confirmed 的注释）。
+	bool confirm_satisfied = false;
+
 	if (!confirm_token.is_empty()) {
 		const uint64_t now_ms = OS::get_singleton()->get_ticks_msec();
 		_sweep_confirms(now_ms);
@@ -324,6 +343,7 @@ Dispatcher::CallResult Dispatcher::_method_tools_call(Session &r_session, const 
 		// 请求就会执行第二次——删除类操作重放即双删，而 agent 完全可能因为
 		// 超时重试而重发。
 		pending_confirms_.erase(confirm_token);
+		confirm_satisfied = true;
 	}
 
 	ToolContext ctx;
@@ -333,6 +353,7 @@ Dispatcher::CallResult Dispatcher::_method_tools_call(Session &r_session, const 
 	ctx.dry_run = dry_run;
 	// limit 被夹取过就要让工具知道，它会并进自己的 truncated 判断。
 	ctx.args_clamped = args_clamped;
+	ctx.confirmed = confirm_satisfied;
 	// 撤销通道：可能为空（模板构建）或不可用（无编辑器）。写工具必须自己
 	// 区分这两种情况，因为"压根没有撤销能力"要在 tools.list 阶段就消失，
 	// 而"这次撤销失败"是一条错误响应。
@@ -399,7 +420,9 @@ Dispatcher::CallResult Dispatcher::_method_tools_call(Session &r_session, const 
 			if (request.get_type() == Variant::STRING) {
 				const String action = request;
 				const String token = _issue_confirm(r_session.peer_id, name, filled, action);
-				return _confirm_required(name, action, token, nullptr);
+				// 工具在 error_data 里已经写好了 risk/risk_why/fix 等判断依据，
+				// 一并带出去（_confirm_required 会把 token 一类的键盖回去）。
+				return _confirm_required(name, action, token, nullptr, outcome.error_data);
 			}
 			// 工具回了 -32012 却没给 confirm_request：这是工具侧的实现错误。
 			// 不静默降级成"直接执行"——那等于把确认门关掉了，而调用方完全不

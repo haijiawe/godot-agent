@@ -144,6 +144,20 @@ struct ToolContext {
 	// 工具实现必须把它并进自己的 truncated 判断，否则 agent 会以为拿到了全量结果。
 	bool args_clamped = false;
 
+	// 本次调用是否**已经过确认门**（dispatcher 校验并消耗了一个有效 token）。
+	//
+	// 为什么必须有这个字段：确认门在 dispatcher 里，可判断"要不要确认"的知识在
+	// 工具里。缺了它，两边会互相踢皮球——工具看到危险动作就返回
+	// ConfirmationRequired，dispatcher 签发 token；客户端带 token 重发，
+	// dispatcher 校验通过、消耗 token、再调工具；工具**仍然**看到危险动作，
+	// 于是又返回 ConfirmationRequired —— 客户端永远等不到执行，而且每轮还
+	// 白白消耗一个 token。
+	//
+	// 所以契约是：工具只在 `!confirmed` 时要求确认；`confirmed == true` 表示
+	// "用户已经就这件事点过确认了，直接做"。注意它绑定的是**这一次参数**——
+	// dispatcher 的指纹覆盖整个 args，参数变了 token 就失效，工具不需要自己再比。
+	bool confirmed = false;
+
 	// 撤销通道。可能为空（模板构建、或 runtime 没注入），也可能非空但
 	// is_available() == false（无编辑器）——两种都必须让写工具返回
 	// capability_denied，而不是"改完了才发现撤不掉"。
