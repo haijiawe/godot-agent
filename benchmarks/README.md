@@ -20,14 +20,14 @@ forbidden: []
 # 一次性：告诉脚本引擎在哪（必须用 *.console.exe，日志才能被看见）
 $env:GODOT_EXE = '<引擎目录>\bin\godot.windows.editor.x86_64.console.exe'
 
-# 日常：约 25 秒，rtt + 小矩阵
-python benchmarks\run.py --suite quick --build-params "target=editor dev_build=no"
+# 日常：约 25 秒，rtt + 小矩阵（不覆盖基线）
+python benchmarks\run.py --suite quick --no-baseline --build-params "target=editor dev_build=no"
 
-# 改动前后各跑一次：rtt 300 样本 + 完整矩阵（4×3）
-python benchmarks\run.py --suite full --build-params "target=editor dev_build=no"
+# 改动前后各跑一次：rtt 300 样本 + 完整矩阵（4×3），并写成基线
+python benchmarks\run.py --suite full --build-params "target=editor dev_build=no" --label "before-refactor"
 
 # 跑完顺便和基线比（退化 > 20% 时 exit 1）
-python benchmarks\run.py --suite quick --compare benchmarks\baseline.json
+python benchmarks\run.py --suite full --compare benchmarks\baseline.json
 
 # 不重跑，只比现有 .work 里的结果
 python benchmarks\baseline.py --compare benchmarks\baseline.json
@@ -109,9 +109,16 @@ python benchmarks\run.py --suite quick --compare benchmarks\baseline.json
 
 1. **只比两边都有的指标**。新增基准不算退化；基线里有、现在没有的会单独列出来
    （通常意味着基准改名了，需要人确认）。
-2. **环境不一致会 WARN 但继续**。换机器/换构建参数后数字不可比，必须重录基线。
-3. **规模类指标（`nodes`、`count`）只报变化，不判退化**。节点数从 42 变 8 是
+2. **必须同 suite 比**。`quick` 与 `full` 的采样次数（3 vs 5）和矩阵范围都不同，
+   同一格子的方差也不同——实测把 quick 基线拿去比 full，会报 **+140% 的假退化**。
+   跨 suite 比对会被直接拒绝（`exit 2`），要强行比得加 `--ignore-suite`，
+   此时结论只当参考。
+3. **环境不一致会 WARN 但继续**。换机器/换构建参数后数字不可比，必须重录基线。
+4. **规模类指标（`nodes`、`count`）只报变化，不判退化**。节点数从 42 变 8 是
    "量的不是同一件事"，不是"变快了"。
+
+仓库里提交的 `baseline.json` 用 **`--suite full`** 录制（改动前后比对用 full）；
+日常快速自检用 `--suite quick --no-baseline`，不覆盖基线。
 
 退化时的排查顺序（`baseline.py` 会自动打印）：
 

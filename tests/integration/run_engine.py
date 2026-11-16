@@ -43,6 +43,18 @@ from pathlib import Path
 HERE = Path(__file__).resolve().parent
 DEFAULT_PROJECT = HERE.parent / "fixtures"
 TEST_M1 = HERE / "test_m1.py"
+TEST_M3 = HERE / "test_m3.py"
+
+
+def _suites(choice: str):
+    """把 --tests 的选择翻译成 [(名字, 脚本路径)] 的串行列表。
+
+    刻意**串行**：两套测试都会在同一台引擎上建/删节点，
+    并行跑会互相看见对方的节点，断言就不可信了。
+    """
+    table = {"m1": [("m1", TEST_M1)], "m3": [("m3", TEST_M3)],
+             "all": [("m1", TEST_M1), ("m3", TEST_M3)]}
+    return table[choice]
 
 EXE_NAME_CONSOLE = "godot.windows.editor.x86_64.console.exe"
 EXE_NAME_MAIN = "godot.windows.editor.x86_64.exe"
@@ -527,6 +539,10 @@ def main() -> int:
     p.add_argument("--check-only", action="store_true", help="只做预检，不起引擎")
     p.add_argument("--cleanup", action="store_true", help="只清残留进程，不起引擎")
     p.add_argument("--keep-log", action="store_true", help="保留引擎完整日志文件")
+    p.add_argument("--agent-write", action="store_true",
+                   help="给引擎加 --agent-write（授予 scene.write 等写能力位，M3 测试必需）")
+    p.add_argument("--tests", default="m1", choices=("m1", "m3", "all"),
+                   help="跑哪套契约测试：m1（只读）/ m3（写+撤销）/ all")
     args = p.parse_args()
 
     exe = find_exe(args.exe)
@@ -571,6 +587,10 @@ def main() -> int:
     cmd = [exe, "--headless", "--editor", "--path", str(project), str(scene)]
     if not args.no_agent_args:
         cmd += ["--agent-port", str(args.port), "--agent-token", "dev"]
+    if args.agent_write:
+        # 写能力位靠这个开关授予；只读档下写工具在 tools.list 里根本不出现，
+        # 所以 M3 的 A 组（写档可见性）在没这个开关时会整体红——那不是实现错。
+        cmd.append("--agent-write")
 
     print("\n=== 起引擎 ===")
     print("  " + " ".join(f'"{c}"' if " " in c else c for c in cmd))
@@ -604,10 +624,14 @@ def main() -> int:
 
         print(f"  端口就绪，用时 {elapsed:.2f}s\n")
 
-        print("=== 跑 M1 测试 ===")
-        test_rc = subprocess.call([sys.executable, str(TEST_M1),
-                                   "--host", args.host, "--port", str(args.port)])
-        print(f"\n=== M1 退出码 {test_rc} ===")
+        test_rc = 0
+        for suite, script in _suites(args.tests):
+            print(f"=== 跑 {suite.upper()} 测试 ===")
+            rc = subprocess.call([sys.executable, str(script),
+                                  "--host", args.host, "--port", str(args.port)])
+            print(f"\n=== {suite.upper()} 退出码 {rc} ===")
+            if rc != 0:
+                test_rc = rc
     finally:
         log_file.flush()
         clean = collect(project, exe, proc, args.port)

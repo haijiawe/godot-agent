@@ -16,27 +16,58 @@ forbidden: []
 | 文件 | 作用 |
 |---|---|
 | `ws_client.py` | 最小 WebSocket 客户端（RFC 6455，纯标准库）+ JSON-RPC 2.0 封装 + 契约型假服务端 `FakeServer`。 |
-| `test_m1.py` | M1 契约断言。一套断言**两种跑法**：真引擎 / `--self-test` 连假服务端。 |
+| `test_m1.py` | M1 契约断言（只读面）。一套断言**两种跑法**：真引擎 / `--self-test` 连假服务端。 |
+| `m3_helpers.py` | M3 的共享件：断言器 `Checker`、假服务端 `M3Handler`（按 specs 实现 20 个工具）、工具元数据表。**不含断言**。 |
+| `test_m3.py` | M3 契约断言（写操作 + 撤销 + dry_run + 路径 + undo_seq）。同样两种跑法。 |
 | `run_engine.py` | 预检（清残留 + 端口 + 文件锁）→ 起引擎 → 等端口 → 跑测试 → 收尸（杀整棵进程树并轮询确认）。 |
-| `run_all.py` | 总入口：先跑便宜的自测，再跑贵的引擎测试。 |
+| `run_all.py` | 总入口：先跑两条自测，再跑真引擎 M1 / M3。 |
 | `README.md` | 本文件。 |
+
+拆 `m3_helpers.py` 的原因不是洁癖：`docs/10-directory-rules.md` 规定单文件 ≤1500 行，
+而"假服务端 + 20 个工具的契约元数据 + 断言器"本身就 1100 多行。断言留在 `test_m3.py`，
+这样"测试改了什么"和"模拟器改了什么"在 diff 里是两件事。
 
 ## 怎么跑
 
 ```powershell
 # 1. 不需要引擎、不需要编译：同一套断言连假服务端 + 负向对照（唯一的无引擎证据）
 python tests\integration\test_m1.py --self-test
+python tests\integration\test_m3.py --self-test
 
 # 2. 只做预检：清残留进程、查端口、查 exe 是否被锁（构建前跑这个最安全）
 python tests\integration\run_engine.py --check-only
 
 # 3. 真引擎（需要先编出带 agenthost 模块的编辑器）
 $env:GODOT_EXE = '<引擎目录>\bin\godot.windows.editor.x86_64.console.exe'
-python tests\integration\run_engine.py --port 4141
+python tests\integration\run_engine.py --port 4141                      # 只读档 M1
+python tests\integration\run_engine.py --port 4141 --agent-write --tests m3   # 写档 M3
 
 # 4. 一步到底
 python tests\integration\run_all.py --strict
 ```
+
+## M3 断言什么（写操作 + 撤销）
+
+断言依据是契约，不是实现：`docs/06-tool-surface.md` §3.3.1/§3.3.2/§3.3.3、
+`specs/tools/scene.toml`、`specs/protocol.toml`。
+
+| 组 | 条数 | 断言什么 | 契约出处 |
+|---|---|---|---|
+| A | 33 | 写档可见性：12 个能力位、20 个工具（10 只读 + 10 写）、5 个写工具 undo/dry_run、只读会话看不见写工具且调用回 -32005 | capabilities.toml、protocol.toml |
+| B | 7 | `editor.scene.open` 的 dry_run：`path` 是 `res://`、`root_handle` 为 null、`dirty` 是 bool | scene.toml editor.scene.open |
+| C | 22 | `scene.node.create`：dry_run 计划形状（steps 是**数组**）、属性 `[0,2,0]`→Vector3、批量 count、非法类名 -32602、重名改名警告、**结果不含 task_id** | §3.3.2/§3.3.3、scene.toml create |
+| D | 13 | `scene.node.set`：数组/对象两种写法都接受、`old_values` 是改前的值、表外形状（`{"q":1}`）-32602 带 `expected`/`got`/`property` | §3.3.2 |
+| F | 5 | `scene.node.reparent`：`old_parent_path` 是**逻辑路径**、`old_index` | §3.3.1 |
+| G | 6 | `scene.signal.connect`：返回 connection、撤销后断开 | scene.toml |
+| H | 10 | `editor.undo`：单步/多步/`agent_only`（只撤 `[agent] ` 前缀的动作）、撤销后节点复原 | undo_seam.h 前缀契约 |
+| E | 9 | `scene.node.delete`：`removed`/`removed_subtree_nodes`、删根 -32011、**撤销后父与 3 个子都回来** | docs/07 |
+| J | 8 | 路径契约：所有 path 都是 `/root/Main/Box` 形态，**不含 `@EditorNode@`/`@SubViewport@`** | §3.3.1 |
+| K | 1 | 只读工具的 `undo_seq` 为 null（不是 0） | protocol.toml |
+| L | 2 | 收尾：测试自己建的节点全部撤销干净，fixture 基线还在 | 测试卫生 |
+
+另有 5 条**负向对照**：故意让假服务端犯 5 个历史真 bug（路径带实例号、`steps` 写成整数、
+静默接受非法形状、返回 task_id、`undo_seq` 回 0），断言"对应的断言必须变红"。
+这条机制的价值：证明断言不是恒真。写测试最容易犯的错是"断言永远成立"。
 
 **为什么引擎路径要用环境变量/参数传，而不是写死：** 仓库目录规则禁止在
 `tests/` 下出现绝对路径 —— 项目目录是可以整体挪走的，写死路径等于埋一个

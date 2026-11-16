@@ -39,6 +39,14 @@ env_agenthost.add_source_files(env.modules_sources, "tools/builtin/*.cpp")
 # template 构建时这些 TU 编成空单元，不会把编辑器依赖带进发布版。
 env_agenthost.add_source_files(env.modules_sources, "undo/*.cpp")
 
+# 场景树纯函数（scene_util/）。放在最底层是因为 undo/（layer 2）与
+# tools/builtin（layer 3）都要用它算"给人看的逻辑路径"——实现若留在
+# tools/builtin，undo 就得反向依赖 layer 3，check-layout.py 会报违规。
+env_agenthost.add_source_files(env.modules_sources, "scene_util/*.cpp")
+
+# M4：事件流（event/）。采集场景/选择变更并推给订阅者。
+env_agenthost.add_source_files(env.modules_sources, "event/*.cpp")
+
 # 尚未建立（由后续里程碑按同一惯例各自补一行）：
 #   event/*.cpp   M4 事件推送
 #   protocol/*.cpp M1 里 protocol/ 只有头文件（errors.gen.h + errors.h + rpc_seam.h），

@@ -1,6 +1,6 @@
 """common.py — benchmarks/ 共用的杂活。
 
-这里只放四件东西：找引擎、连引擎、算分位数、写 JSON。
+这里只放五件东西：找引擎、起引擎/收尸、连引擎、算分位数、写 JSON。
 **刻意不放任何基准逻辑**：基准逻辑散在 bench_*.py 里，跑坏了容易定位。
 
 两条纪律（本仓库目录规则 + docs/09）：
@@ -200,6 +200,134 @@ def hello(rpc, capabilities=None, protocol_version: int = 1) -> dict:
             "  specs/protocol.toml 里 version=1；改过协议就要同步这里的 protocol_version。",
         ])
     return info if isinstance(info, dict) else {}
+
+
+# ---------------------------------------------------------------------------
+# 起引擎 / 收尸
+#
+# 只有一份实现，run.py 与 bench_rtt.py（A/B 模式）都走这里。理由与 WS 客户端相同：
+# 收尸逻辑踩过两次坑，两份实现迟早会分叉成一个对一个错。
+#
+# 收尸为什么必须 taskkill /T：`.console.exe` 只是个包装进程，它会派生出真正的
+# `godot.windows.editor.x86_64.exe`。只杀包装进程 → 151MB 的幽灵进程占着端口和
+# exe 文件 → 下次 scons 报"拒绝访问"（还会被 SCons 掩盖成 AttributeError）。
+# 这套逻辑在 tests/integration/run_engine.py 里，直接 import 不重写。
+# ---------------------------------------------------------------------------
+
+
+def _run_engine_module():
+    """把 tests/integration 加进 sys.path 并返回 run_engine 模块（延迟导入）。"""
+    integ = REPO / "tests" / "integration"
+    if not (integ / "run_engine.py").is_file():
+        die([
+            f"缺少引擎生命周期实现：{integ / 'run_engine.py'}",
+            "  benchmarks/ 复用 tests/integration/run_engine.py 的预检与收尸，不另写一份。",
+        ])
+    if str(integ) not in sys.path:
+        sys.path.insert(0, str(integ))
+    import run_engine  # noqa: PLC0415  (故意延迟导入)
+
+    return run_engine
+
+
+def engine_argv(exe: str, project, scene=None, port: int = 4141,
+                extra_args=(), write: bool = False, token: str = "dev") -> list[str]:
+    """拼引擎命令行。
+
+    两个容易踩的点，都在 tests/integration/run_engine.py 里实测确认过：
+    1. 场景作为**位置参数**传。headless 编辑器自己不会打开场景，而
+       `scene.tree.get` 省略 root 时取"当前编辑场景的根"；不传就拿到窗口根节点，
+       夹具那棵树永远测不到（run_engine.py:564 的记录）。
+    2. `--agent-write` 只影响工具的可见性（默认只读档），不影响端口。
+    """
+    argv = [exe, "--headless", "--editor", "--path", str(project)]
+    if scene is not None:
+        argv.append(str(scene))
+    argv += ["--agent-port", str(port)]
+    if token:
+        argv += ["--agent-token", token]
+    if write:
+        argv.append("--agent-write")
+    argv += [str(a) for a in (extra_args or ())]
+    return argv
+
+
+def start_engine(exe: str, project, scene=None, port: int = 4141,
+                 host: str = "127.0.0.1", extra_args=(), write: bool = False,
+                 boot_timeout: float = 90.0) -> dict:
+    """预检 + 起引擎 + 等端口。失败直接 exit（2 环境 / 3 预检 / 4 exe 被锁）。"""
+    import tempfile
+
+    re = _run_engine_module()
+    project = Path(project)
+    if not (project / "project.godot").is_file():
+        die([f"夹具目录缺少 project.godot：{project}",
+             "  先跑 gen_scene.py 生成夹具（或 run.py 会自动生成）。"])
+
+    rc = re.preflight(project, exe, port)
+    if rc != 0:
+        raise SystemExit(rc)
+
+    argv = engine_argv(exe, project, scene, port, extra_args=extra_args, write=write)
+    banner("起引擎")
+    print("  " + " ".join(f'"{c}"' if " " in c else c for c in argv))
+
+    log_fd, log_name = tempfile.mkstemp(prefix="agenthost-bench-", suffix=".log")
+    log_path = Path(log_name)
+    log_file = os.fdopen(log_fd, "w+", encoding="utf-8", errors="replace")
+    proc = subprocess.Popen(argv, stdout=log_file, stderr=subprocess.STDOUT,
+                            cwd=str(project))
+
+    t0 = time.monotonic()
+    ready = re.wait_port(host, port, boot_timeout, proc)
+    boot = time.monotonic() - t0
+    state = {"proc": proc, "log_path": log_path, "log_file": log_file,
+             "argv": argv, "boot_s": boot, "exe": exe, "project": project}
+
+    if not ready:
+        print(f"\n端口 {port} 在 {boot_timeout:.0f}s 内没就绪（已等 {boot:.1f}s）。")
+        if proc.poll() is not None:
+            print(f"  引擎已退出，退出码 {proc.returncode}。")
+        print("\n可能原因：")
+        print("  1. 模块没编进二进制（modules_enabled.gen.h 无 MODULE_AGENTHOST_ENABLED）")
+        print("  2. --agent-port 参数没被实现（看日志里的 Unknown argument）")
+        print("  3. 监听失败（看日志里的 cannot listen 行）")
+        print("\n--- 引擎日志尾部 30 行 ---")
+        print(re.tail(log_path, 30))
+        try:
+            stop_engine(state, port)
+        finally:
+            raise SystemExit(EXIT_ENV)
+
+    print(f"  端口就绪，启动 {boot:.2f}s")
+    return state
+
+
+def stop_engine(state: dict, port: int = 4141) -> bool:
+    """收尸。返回 True 表示干净（进程没了 / 端口归还 / exe 解锁）。"""
+    re = _run_engine_module()
+    if state.get("log_file") is not None:
+        try:
+            state["log_file"].flush()
+        except (OSError, ValueError):
+            pass
+    clean = re.collect(state.get("project"), state.get("exe"), state.get("proc"), port)
+    if state.get("log_file") is not None:
+        try:
+            state["log_file"].flush()
+            state["log_file"].close()
+        except (OSError, ValueError):
+            pass
+    return clean
+
+
+def log_contains(path, needle: str) -> bool:
+    """引擎日志里有没有出现过这个字符串。用来判断某个启动参数是否被引擎认出。"""
+    try:
+        text = Path(path).read_text(encoding="utf-8", errors="replace")
+    except (OSError, TypeError):
+        return False
+    return needle in text
 
 
 # ---------------------------------------------------------------------------

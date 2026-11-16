@@ -24,7 +24,7 @@ from m3_helpers import (  # noqa: E402  必须在 sys.path 之后导入
     E_NOT_FOUND, E_PRECONDITION, E_STALE_HANDLE, E_TOOL_NOT_VISIBLE,
     M3Handler, PROTOCOL_VERSION, READ_ONLY_CAPS, TEST_PREFIX, TIER_VALUES,
     UNDOABLE_WRITE_TOOLS, WRITE_ONLY_TOOLS, READ_ONLY_TOOLS,
-    Checker, FakeServer, RpcError, WSClient, JsonRpcClient,
+    Checker, ConnectionClosed, FakeServer, RpcError, WSClient, JsonRpcClient, WSError,
     _bad_paths, _brief, _describe, _find_by_name, _names, _paths, _walk,
     call_tool, find_node, node_get, open_write_session, tree_get,
 )
@@ -561,9 +561,18 @@ def run_contract_suite(host: str, port: int, c: Checker) -> None:
     try:
         ws_w, rpc_w, hello_w = open_write_session(host, port)
         ws_r, rpc_r, _hello_r = open_write_session(host, port, caps=READ_ONLY_CAPS)
-    except (WSError, OSError) as e:
+    except (WSError, OSError, RpcError) as e:
+        # RpcError 在这里出现只有一个现实原因：引擎没授予写能力位。
+        # 最典型的是二进制比源码旧（--agent-write 的解析顺序修过一版），
+        # 或者忘了给 run_engine.py 加 --agent-write。
+        hint = ""
+        if isinstance(e, RpcError) and e.code == -32003:
+            hint = ("\n  → 引擎没有授予写能力位。检查两件事："
+                    "\n     1) run_engine.py 是否带了 --agent-write；"
+                    "\n     2) bin 里的 exe 是不是比 engine/modules/agenthost 的源码旧（需重编）。")
         c.ok(False, "握手：建立写档 + 只读档两条连接", "两条都连上",
-             f"{type(e).__name__}: {e}", "specs/protocol.toml [connection] max_peers=4")
+             f"{type(e).__name__}: {e}{hint}",
+             "specs/protocol.toml [connection] max_peers=4")
         for ws in (ws_w, ws_r):
             if ws is not None:
                 try:

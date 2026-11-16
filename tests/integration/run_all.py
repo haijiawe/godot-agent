@@ -1,10 +1,15 @@
 """run_all.py — 端到端测试总入口（tests/README.md 里承诺的那条命令）。
 
 顺序刻意是"先便宜的、后贵的"：
-  1. 客户端自测（不需要引擎，秒级）—— 它失败就没必要起引擎了。
-  2. 真引擎 M1（需要引擎二进制；run_engine.py 会先清残留进程、查端口、查文件锁）。
+  1. 客户端自测 M1（不需要引擎，秒级）—— 它失败就没必要起引擎了。
+  2. 客户端自测 M3（假服务端跑写工具 + 撤销的全部断言，秒级）。
+  3. 真引擎 M1（只读档：握手 / tools.list / scene.tree.get）。
+  4. 真引擎 M3（写档：必须 --agent-write）。
 
-注意：**构建期间不要跑第 2 步**。引擎进程活着会锁住 bin\\*.exe，scons 链接会
+为什么 1、2 都在起引擎之前：引擎一次启动 ~5s 且要收尸，断言本身却只要 1s。
+改断言时只跑自测就够了，真机只在"准备交付"时跑一次。
+
+注意：**构建期间不要跑第 3、4 步**。引擎进程活着会锁住 bin\\*.exe，scons 链接会
 `拒绝访问`，并被 SCons 掩盖成 AttributeError。构建前先跑：
     python run_engine.py --cleanup
 
@@ -12,6 +17,7 @@
     python run_all.py                 # 能跑就全跑，缺引擎则只跑能跑的
     python run_all.py --strict        # 任何一步没跑成都算失败（CI / 交付前用）
     python run_all.py --self-test-only
+    python run_all.py --m1-only       # 只跑只读那一半（引擎不支持 --agent-write 时用）
 """
 
 from __future__ import annotations
@@ -39,25 +45,48 @@ def main() -> int:
     p.add_argument("--self-test-only", action="store_true", help="只跑不需要引擎的客户端自测")
     p.add_argument("--exe", help="传给 run_engine.py 的引擎路径")
     p.add_argument("--port", type=int, default=4141)
+    p.add_argument("--m1-only", action="store_true",
+                   help="跳过写档那两步（引擎还没编出 --agent-write 时用）")
     args = p.parse_args()
 
     results: list[tuple[str, int | None]] = []
 
-    rc = run_step("客户端自测（不需要引擎）", [sys.executable, str(HERE / "test_m1.py"), "--self-test"])
-    results.append(("client self-test", rc))
+    rc = run_step("M1 客户端自测（不需要引擎）",
+                  [sys.executable, str(HERE / "test_m1.py"), "--self-test"])
+    results.append(("M1 self-test", rc))
     if rc != 0:
-        print("客户端自测就失败了，后面的引擎测试没有意义。")
+        print("M1 客户端自测就失败了，后面的引擎测试没有意义。")
+        return 1
+
+    rc = run_step("M3 客户端自测（假服务端：写工具 + 撤销）",
+                  [sys.executable, str(HERE / "test_m3.py"), "--self-test"])
+    results.append(("M3 self-test", rc))
+    if rc != 0:
+        print("M3 客户端自测失败——先修断言/假服务端，不要去怪引擎。")
         return 1
 
     if args.self_test_only:
-        return 0
+        return _summary(results, args.strict)
 
-    engine_cmd = [sys.executable, str(HERE / "run_engine.py"), "--port", str(args.port)]
+    engine_cmd = [sys.executable, str(HERE / "run_engine.py"),
+                  "--port", str(args.port), "--tests", "m1"]
     if args.exe:
         engine_cmd += ["--exe", args.exe]
-    rc = run_step("真引擎 M1（握手 + tools.list + scene.tree.get）", engine_cmd)
+    rc = run_step("真引擎 M1（只读档：握手 + tools.list + scene.tree.get）", engine_cmd)
     results.append(("engine M1", rc))
 
+    if not args.m1_only:
+        engine_cmd = [sys.executable, str(HERE / "run_engine.py"),
+                      "--port", str(args.port), "--tests", "m3", "--agent-write"]
+        if args.exe:
+            engine_cmd += ["--exe", args.exe]
+        rc = run_step("真引擎 M3（写档：create/set/reparent/delete/signal/undo）", engine_cmd)
+        results.append(("engine M3", rc))
+
+    return _summary(results, args.strict)
+
+
+def _summary(results: list[tuple[str, int | None]], strict: bool) -> int:
     print("=" * 70)
     print("### 汇总")
     print("=" * 70)
@@ -72,13 +101,15 @@ def main() -> int:
         print("\n全绿。")
         return 0
 
-    if args.strict:
+    if strict:
         print(f"\n{len(results)} 步里有 {failed} 步失败（--strict）。")
         return 1
 
     print(f"\n{len(results)} 步里有 {failed} 步失败。")
-    print("提示：引擎侧尚未实现 io/dispatch 时，「engine M1」必然失败；")
-    print("      此时只要「client self-test」是 PASS，就说明测试设施本身是对的。")
+    print("提示：两条自测是 PASS 而引擎步失败时，先分三种情况：")
+    print("  1. 缺引擎/端口占用  → run_engine.py --cleanup 后重跑；")
+    print("  2. engine M3 报 -32003 → bin 里的 exe 比源码旧（--agent-write 未生效），需重编；")
+    print("  3. engine M1 也红     → 模块没编进二进制（modules_enabled.gen.h 没有 MODULE_AGENTHOST_ENABLED）。")
     return 1
 
 

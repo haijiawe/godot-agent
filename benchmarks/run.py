@@ -19,7 +19,12 @@
     python run.py --suite quick --compare baseline.json     # 跑完顺便比退化
     python run.py --compare baseline.json        # 不重跑，只比 .work 里现有结果
     python run.py --no-start --suite quick       # 引擎已经在跑，不接管它的生命周期
+    python run.py --ab                           # A/B：同一个 exe 跑两轮 rtt，出对照表
     python run.py --clean                        # 清掉 .work
+
+`--ab` 是给"改动前 vs 改动后"用的：同一个二进制，分别以不带 / 带某个启动参数
+（默认 `--agent-io-thread`）各跑一轮 300 样本的 rtt，然后把两轮的分位数并排印出来。
+详见 bench_rtt.py 的 `--io-thread both`。
 
 退出码：0 = 通过 / 1 = 有指标退化 / 2 = 环境没准备好 / 3 = 预检没过
         / 4 = exe 被锁 / 5 = 收尸不干净。
@@ -31,16 +36,12 @@ import argparse
 import os
 import subprocess
 import sys
-import time
-from pathlib import Path
 
 import common
 import gen_scene
-import baseline as baseline_mod
 
-# 收尸/预检直接复用 tests/integration/run_engine.py（见模块 docstring）
-sys.path.insert(0, str(common.REPO / "tests" / "integration"))
-import run_engine as re  # noqa: E402  (故意放在 common 之后，先确认目录规则允许)
+#: 退出码约定（与 tests/integration/run_engine.py 一致）：
+#: 0 通过 / 1 有指标退化 / 2 环境没准备好 / 3 预检没过 / 4 exe 被锁 / 5 收尸不干净
 
 SUITES = {
     "quick": {
@@ -76,23 +77,42 @@ def run_child(name: str, argv: list[str]) -> int:
     return rc
 
 
-def engine_argv(exe: str, work: Path, scene: Path, port: int, write: bool) -> list[str]:
-    """起引擎的完整命令行。
+def run_ab(args) -> int:
+    """A/B 模式：同一个 exe，分别以"不带/带 --agent-io-thread"各跑一轮 rtt 再对照。
 
-    场景作为**位置参数**传：headless 编辑器自己不会打开场景，
-    而 `scene.tree.get` 省略 root 时用"当前编辑场景的根"。
-    run_engine.py:564 的注释记录了这条实测结论。
+    为什么交给 bench_rtt.py 而不是在这里起两次引擎：对照表、分位数差值、判定
+    都属于 rtt 的职责；run.py 只负责夹具和参数透传，一次子进程调用就够。
     """
-    argv = [exe, "--headless", "--editor", "--path", str(work), str(scene),
-            "--agent-port", str(port), "--agent-token", "dev"]
-    if write:
-        argv.append("--agent-write")
-    return argv
+    work = common.WORK
+    scene = work / f"{gen_scene.SCENE_NAME}.tscn"
+    common.banner("A/B：io-thread 开/关对照")
+    gen_scene.write_fixture(work, 1000, 8)
+    print(f"  已生成 {scene}")
+
+    argv = [
+        "--start", "--io-thread", "both",
+        "--host", args.host, "--port", str(args.port),
+        "--samples", str(args.ab_samples), "--warmup", str(args.ab_warmup),
+        "--boot-timeout", str(args.boot_timeout),
+    ]
+    if args.exe:
+        argv += ["--exe", args.exe]
+    if args.write:
+        argv.append("--write")
+    if args.engine_args:
+        argv += ["--engine-args", args.engine_args]
+    return run_child("bench_rtt.py", argv)
 
 
 def main() -> int:
     p = argparse.ArgumentParser(description="基准入口：起引擎 → 跑基准 → 汇总")
     p.add_argument("--suite", choices=sorted(SUITES), default="quick", help="基准集合（默认 quick）")
+    p.add_argument("--ab", action="store_true",
+                   help="A/B 模式：对同一个 exe 跑两轮 rtt（不带/带 --agent-io-thread）并出对照表")
+    p.add_argument("--ab-samples", type=int, default=300, help="A/B 每轮有效样本数（默认 300）")
+    p.add_argument("--ab-warmup", type=int, default=30, help="A/B 每轮热身数（默认 30）")
+    p.add_argument("--engine-args", default="",
+                   help="A/B 模式下追加给引擎的原始参数（例：'--agent-io-thread'）")
     p.add_argument("--exe", help="引擎可执行文件；不给则读 GODOT_EXE / GODOT_CONSOLE_EXE / PATH")
     p.add_argument("--host", default="127.0.0.1")
     p.add_argument("--port", type=int, default=4141)
@@ -123,14 +143,17 @@ def main() -> int:
             print(f"  本来就没有 {common.WORK}")
         return 0
 
+    if args.build_params:
+        os.environ["AGENTHOST_BUILD"] = args.build_params
+
+    if args.ab:
+        return run_ab(args)
+
     profile = SUITES[args.suite]
     work = common.WORK
     scene = work / f"{gen_scene.SCENE_NAME}.tscn"
 
-    # 子脚本会把这些写进自己的 JSON；只有本进程知道"跑的是哪个二进制、什么构建参数"。
-    if args.build_params:
-        os.environ["AGENTHOST_BUILD"] = args.build_params
-    else:
+    if not args.build_params:
         print("[WARN] 没给 --build-params：基线里构建参数会记成 unknown，"
               "换构建后这些数字没有可比性。")
 
@@ -146,56 +169,22 @@ def main() -> int:
     else:
         print(f"  复用已有 {scene}")
 
-    exe = None
-    proc = None
-    log_path = None
-    log_file = None
+    engine = None
     rc = 0
     clean = True
 
     try:
         if not args.no_start:
             exe = common.require_engine_exe(args.exe, "起引擎")
-            project = work
-            if not (project / "project.godot").is_file():
-                common.die([f"夹具目录缺少 project.godot：{project}"])
-
             ver = common.engine_version(exe)
             os.environ["AGENTHOST_ENGINE_VERSION"] = ver
             print(f"  引擎：{exe}")
             print(f"  版本：{ver}")
 
-            # ---- 2) 预检（清残留 / 端口空闲 / exe 没被锁）----
-            rc = re.preflight(project, exe, args.port)
-            if rc != 0:
-                return rc
-
-            # ---- 3) 起引擎 ----
-            argv = engine_argv(exe, work, scene, args.port, args.write)
-            common.banner("起引擎")
-            print("  " + " ".join(f'"{c}"' if " " in c else c for c in argv))
-            log_fd, log_name = __import__("tempfile").mkstemp(
-                prefix="agenthost-bench-", suffix=".log")
-            log_path = Path(log_name)
-            log_file = os.fdopen(log_fd, "w+", encoding="utf-8", errors="replace")
-            proc = subprocess.Popen(argv, stdout=log_file, stderr=subprocess.STDOUT,
-                                    cwd=str(work))
-
-            t0 = time.monotonic()
-            ready = re.wait_port(args.host, args.port, args.boot_timeout, proc)
-            boot = time.monotonic() - t0
-            if not ready:
-                print(f"\n端口 {args.port} 在 {args.boot_timeout:.0f}s 内没就绪（已等 {boot:.1f}s）。")
-                if proc.poll() is not None:
-                    print(f"  引擎已退出，退出码 {proc.returncode}。")
-                print("\n可能原因：")
-                print("  1. 模块没编进二进制（modules_enabled.gen.h 无 MODULE_AGENTHOST_ENABLED）")
-                print("  2. --agent-port 参数没被实现（看日志里的 Unknown argument）")
-                print("  3. 监听失败（看日志里的 cannot listen 行）")
-                print("\n--- 引擎日志尾部 30 行 ---")
-                print(re.tail(log_path, 30))
-                return 2
-            print(f"  端口就绪，启动 {boot:.2f}s")
+            # ---- 2)+3) 预检 → 起引擎 → 等端口（实现只有一份，在 common.py）----
+            engine = common.start_engine(exe, work, scene, args.port,
+                                         host=args.host, write=args.write,
+                                         boot_timeout=args.boot_timeout)
         else:
             common.banner("不接管引擎（--no-start）")
             print(f"  假定 {args.host}:{args.port} 已有引擎在跑")
@@ -217,21 +206,15 @@ def main() -> int:
         ])
         rc = child_rc
     finally:
-        if log_file is not None:
-            log_file.flush()
-        if proc is not None or exe is not None:
-            clean = re.collect(work, exe, proc, args.port)
-            if log_file is not None:
-                log_file.flush()
-        if log_file is not None:
-            if args.keep_log:
-                print(f"\n完整日志：{log_path}")
-            log_file.close()
-            if not args.keep_log and log_path is not None:
+        if engine is not None:
+            clean = common.stop_engine(engine, args.port)
+            if not args.keep_log:
                 try:
-                    log_path.unlink()
+                    engine["log_path"].unlink()
                 except OSError:
                     pass
+            else:
+                print(f"\n完整日志：{engine['log_path']}")
 
     # ---- 5) 汇总 ----
     if not args.no_baseline:

@@ -40,6 +40,7 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 
 from ws_client import (  # noqa: E402 - 先插 sys.path 再导入
+    ConnectionClosed,
     FakeServer,
     JsonRpcClient,
     RpcError,

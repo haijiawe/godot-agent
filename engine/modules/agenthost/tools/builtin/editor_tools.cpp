@@ -19,7 +19,7 @@
 #include "editor/editor_data.h" // EditorSelection
 #include "editor/editor_interface.h"
 #include "scene/main/node.h"
-// 逻辑场景路径（/root/...）的实现与声明，见 cases §3.3.1 与 scene_internal.h。
+// 逻辑场景路径（/root/...）的实现与声明，见 docs/06-tool-surface.md §3.3.1。
 #include "tools/builtin/scene_internal.h"
 
 #endif // TOOLS_ENABLED

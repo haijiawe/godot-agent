@@ -726,7 +726,9 @@ ToolOutcome _tool_resource_reimport(ToolContext &p_ctx) {
 
 	if (p_ctx.dry_run) {
 		Dictionary result;
-		result["task_id"] = String();
+		// 这里刻意**没有** task_id：M4 的任务队列与 task.finished 事件还没接，
+		// 回一个恒为空的 task_id 会让 agent 以为"有任务可追踪"并开始轮询
+		// （specs/tools/scene.toml 头部全局约定第 3 条）。没有的字段就别出现。
 		result["queued"] = false;
 		result["would_reimport"] = planned;
 		result["count"] = planned.size();
@@ -745,9 +747,10 @@ ToolOutcome _tool_resource_reimport(ToolContext &p_ctx) {
 	efs->reimport_files(localized);
 
 	Dictionary result;
-	// task_id 现在是占位：异步任务与 task.finished 事件还没接（docs/11 M4）。
-	// 回空字符串而不是编一个假 id，是为了让控制面一眼看出"这次没有可追踪的任务"。
-	result["task_id"] = String();
+	// 同样没有 task_id（见上面 dry_run 分支的说明）。`queued: true` 表示
+	// "这批文件已提交给导入器"，但**这次调用是同步阻塞完成的**——
+	// efs->reimport_files() 返回时导入已做完。spec 里这个工具标了 async=true，
+	// 与实现不符，是已知待办（docs/11 的 M4 任务队列），不要在这里假装异步。
 	result["queued"] = true;
 	result["count"] = localized.size();
 	result["force"] = force;

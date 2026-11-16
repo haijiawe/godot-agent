@@ -230,7 +230,7 @@ depends     = ["protocol", "metrics"]
 forbidden   = ["tools"]
 file_types  = [".cpp", ".h", ".md"]
 max_files   = 10
-status      = "planned"
+status      = "active"
 
 # ===========================================================================
 # layer 3 — 工具实现
@@ -446,14 +446,14 @@ status      = "active"
 
 [[dir]]
 path        = "control-plane/crates/agentctl"
-purpose     = "命令行调试工具：ping/list/call/watch/batch"
+purpose     = "命令行调试工具：hello/list/call/stats/batch/repl"
 owner       = "control-plane"
 layer       = 4
 depends     = ["protocol", "client"]
 forbidden   = ["mcp"]
 file_types  = [".rs", ".toml", ".md"]
 max_files   = 15
-status      = "planned"
+status      = "active"
 
 # ===========================================================================
 # layer 5 — 测试、基准、仓库工具（可依赖任何层）
@@ -534,4 +534,26 @@ depends     = ["specs"]
 forbidden   = []
 file_types  = [".py", ".ps1", ".md"]
 max_files   = 20
+status      = "active"
+
+[[dir]]
+path        = "control-plane/crates/agentctl/src"
+purpose     = "agentctl 的实现：子命令解析、表格式输出、错误码人读化"
+owner       = "control-plane"
+layer       = 5
+depends     = ["protocol", "client"]
+forbidden   = ["mcp"]
+file_types  = [".rs", ".md"]
+max_files   = 20
+status      = "active"
+
+[[dir]]
+path        = "engine/modules/agenthost/scene_util"
+purpose     = "场景树纯函数：节点→逻辑路径。undo 与 tools 共用，故放在最底层"
+owner       = "engine"
+layer       = 1
+depends     = []
+forbidden   = ["agenthost 的 io/dispatch/tools/undo/runtime", "editor", "control-plane", "specs", "docs"]
+file_types  = [".h", ".cpp", ".md"]
+max_files   = 10
 status      = "active"
