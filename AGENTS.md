@@ -291,6 +291,30 @@ docs/06 §3.3.2 的表做转换（`[x,y,z]` 或 `{x,y,z}` → `Vector3`）。否
    的 `io.io_thread`，以及 `fastpath.served_by`（`"io_thread"` / `"main"`）。
    引擎默认不回显启动参数，日志里搜不到它既可能是"不认识"也可能"没打印"。
 
+### 7.17 `timeout_ms` 不抢占，只事后判定
+
+`timeout_ms` 只在**工具执行前/后**各查一次 deadline：执行前过了就回 `timeout`（`interrupted:true`），
+执行后退回**不报成功**但也不谎称中断（`completed:true` + `interrupted:false`）。
+工具内部没有检查点，所以"让 agent 中途停下"今天做不到；`$/cancel` 也只能摘掉队列里的请求。
+想让某个耗时工具可中断，唯一正路是等 M4 任务队列，不要在每个工具里散写轮询代码。
+
+### 7.18 规格里的工具必须"可达"，否则是挂着的假条目
+
+`editor_ui.dialog.cancel` 一度把能力位写成危险位 `editor.ui.dialog`，而没有任何启动档授予危险位
+→ 工具实现了、注册了，但**永远不出现在 `tools.list` 里**，规格里挂了一条做不到的条目。
+判据：**每次新增/改动工具，都要用真机 `tools.list` 确认它在目标启动档里看得见**，
+看不见就问自己"这是故意的吗"（T3 危险工具是故意的，其余多半是能力位写错了）。
+能力位该放哪一组看动作的危险性，不看名字像不像：点"取消"永远是最保守的选择（`editor.ui.write`），
+点"确定"可能覆盖文件/丢未保存内容（`editor.ui.dialog`，T3，不实现）。
+
+### 7.19 往 `.gitignore` 追加内容前先确认上一行有换行
+
+我给 `.gitignore` 追加 `dist/` 时没注意文件末尾没有换行，结果和上一行粘成了
+`desktop.inidist/` —— 两个规则同时失效，而且 `git status` 一直干净得可疑（`dist/` 没被忽略
+却被当成未跟踪目录这事儿在提交时会被 `git add -A` 吞进去）。
+现在 `.gitignore` 末尾有换行、`dist/` 在第 39 行，`git check-ignore -v dist` 是这条规则的
+唯一可信验证方式。
+
 ### 7.15 Windows 控制台是代码页 936，脚本输出非 GBK 字符会直接崩
 
 `test_m3.py` 里有 `⊇`（U+2287）、`m3_helpers.py` 里有 `«»`、`bench_rtt.py` 里有 `µ`。

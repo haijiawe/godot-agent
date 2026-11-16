@@ -864,7 +864,12 @@ notes  = "返回 destructive=true 表示这次确定动作有破坏性，审计�
 [[tool]]
 name       = "editor_ui.dialog.cancel"
 summary    = "点对话框的取消/否/Esc。用于从“弹出了不知道该不该确定的框”里安全退出"
-capability = "editor.ui.dialog"
+# 为什么不是 editor.ui.dialog（危险位）：点"取消"永远是最保守的那个选择 ——
+# "要不要保存"点取消 = 不改动，"要不要放弃修改"点取消 = 保留改动。危险的是点"确定"
+# （可能覆盖文件、丢未保存内容），那是 T3 + 危险位。
+# 用危险位还有个更糟的后果：editor.ui.dialog 没有任何启动档授予，这条工具会永久不可见，
+# 等于规格里挂了一个永远做不到的条目。
+capability = "editor.ui.write"
 tier       = "T2"
 undo       = false
 dry_run    = false

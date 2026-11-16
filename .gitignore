@@ -35,4 +35,5 @@ bin/
 .vs/
 .idea/
 Thumbs.db
-desktop.inidist/
+desktop.ini
+dist/

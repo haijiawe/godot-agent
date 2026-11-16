@@ -307,3 +307,66 @@ python tools\package.py                      # 打包
   `tests/integration/` 的端到端回归。补丁只动翻译文件，风险低，但换别的补丁就不成立了。
 - **`--mode local` 的可信度**取决于"检出正好在目标 ref 上且工作树干净"，脚本会把这两个前提
   逐条打印出来；不满足时结论只对当前 HEAD 成立。
+
+## 实测记录（2026-11-16，本机）
+
+### 打包
+
+```
+python -X utf8 tools\package.py          -> exit 0，耗时 1 秒
+```
+
+自检各项全 ✅（引擎源码 / 模块挂载 junction / `MODULE_AGENTHOST_ENABLED` / 编辑器二进制 /
+控制台二进制 / **二进制不早于模块源码** / 控制面产物）。曾有 1 个 warn 报 "dist/ 没进 .gitignore"
+—— 已修：那条 `dist/` 被我追加时丢了一个换行，和上一行粘成了 `desktop.inidist/`，
+`git check-ignore -v dist` 现在返回 `.gitignore:39:dist/`。
+
+产物 7 个文件 **145.9 MB**：`godot.windows.editor.x86_64.exe` 144.7 MB、
+`.console.exe` 296 KB、`agenthost-mcp.exe` 498.5 KB、`agentctl.exe` 464 KB、
+`MANIFEST.json` 1.4 KB、`VERSION.txt` 990 B、`README.md` 3.2 KB。
+
+**独立可跑已实测**（这是打包唯一有意义的验收）：直接用 `dist\` 里的二进制起引擎，
+再用 `dist\agentctl.exe hello` 连上去：
+
+```
+dist\godot.windows.editor.x86_64.console.exe --headless --editor --path <工程> --agent-port 4221 --agent-write
+dist\agentctl.exe hello --port 4221        -> exit 0
+  capabilities    15 个（editor.scene, editor.select, editor.ui.read, editor.ui.write, editor.undo,
+                        engine.read, fs.read, fs.write, render.read, resource.read, resource.write,
+                        scene.read, scene.write, script.read, undo.inspect）
+  tool_count      39
+  tools_etag      t1-062da507
+```
+
+即：目标机器不需要仓库、不需要 scons、不需要 `D:\Godot`。
+
+### rebase 演练
+
+```
+python -X utf8 tools\rebase-check.py --mode clone --proxy http://127.0.0.1:7897 --timeout 900
+  -> REBASE_EXIT=0，耗时 102 秒
+```
+
+| 检查 | 结果 |
+|---|---|
+| 浅克隆上游 | 已克隆 `origin/master` → `4d0d43b77dd2`，**与我们的检出一致** |
+| 模块名冲突 | ✅ 上游没有 `modules/agenthost` |
+| 补丁 `0001-editor-zh-hans-supplement.patch` | ✅ 干净应用（`editor/translations/editor/zh_Hans.po` +569/−0） |
+
+结论：**可以干净地 rebase 到上游**。临时克隆已自动删除。
+
+> 代理：这台机器 GitHub 直连 443 超时，必须带 `--proxy http://127.0.0.1:7897`
+> （或设 `GIT_PROXY`；脚本也会读引擎检出里的 `http.proxy`）。
+
+### 事件流（`agent.subscribe` → 通知真的会推）
+
+```
+agent.subscribe {"events":["scene.changed"]}
+  -> {"subscribed":["scene.changed"],"unavailable":[],"min_interval_ms":0,"ignored":[]}
+scene.node.create 建一个节点后，连接上收到：
+  {"jsonrpc":"2.0","method":"scene.changed",
+   "params":{"added":1,"changed":1,"removed":0,"change_count":2,"seq":1}}
+```
+
+`change_count` 是 2 而 `added`/`changed` 各 1 —— 同一帧内多条变更被合并成一条通知，
+这正是 `docs/04` 里"同帧合并"的实测证据。

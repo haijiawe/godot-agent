@@ -192,7 +192,7 @@ const ToolDef kEditorUiTools[] = {
 	{ "editor_ui.command.list", "editor_ui", "editor.ui.read", "列出命令面板里所有可执行命令及其快捷键文本", "T1", false, false, false, kCommandListParams, (int)AGENTHOST_PARAM_COUNT(kCommandListParams), &_tool_command_list },
 	{ "editor_ui.command.run", "editor_ui", "editor.ui.write", "执行一条编辑器命令（按命令键），等价于在命令面板里选中按回车", "T2", false, false, true, kCommandRunParams, (int)AGENTHOST_PARAM_COUNT(kCommandRunParams), &_tool_command_run },
 	{ "editor_ui.dialog.list", "editor_ui", "editor.ui.read", "列出当前打开的对话框：标题、正文、按钮、是否独占、是否文件选择类", "T1", false, false, false, kDialogListParams, (int)AGENTHOST_PARAM_COUNT(kDialogListParams), &_tool_dialog_list },
-	{ "editor_ui.dialog.cancel", "editor_ui", "editor.ui.dialog", "点对话框的取消/否/Esc，用于从不确定的对话框里安全退出", "T2", false, false, true, kDialogCancelParams, (int)AGENTHOST_PARAM_COUNT(kDialogCancelParams), &_tool_dialog_cancel },
+	{ "editor_ui.dialog.cancel", "editor_ui", "editor.ui.write", "点对话框的取消/否/Esc，用于从不确定的对话框里安全退出", "T2", false, false, true, kDialogCancelParams, (int)AGENTHOST_PARAM_COUNT(kDialogCancelParams), &_tool_dialog_cancel },
 };
 
 #endif // TOOLS_ENABLED

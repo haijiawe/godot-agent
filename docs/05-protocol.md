@@ -139,7 +139,8 @@ minor 不同 → 接受，按 `min(双方minor)` 的字段子集通信（新字�
 
 **方法级的权威清单是 `specs/protocol.toml` 的 `[[method]]`（当前 10 条）**；
 工具级清单是 `specs/tools/*.toml`（**规格 44 个**：`scene.*` 12、`resource.*` 8、
-`editor_ui.*` 24；其中**已实现 20 个**——`editor_ui.*` 那 24 个还在规格阶段）。
+`editor_ui.*` 24；其中**已实现且可达 39 个**，剩下 5 个是 `editor_ui.*` 的 T3 危险工具，
+按设计不实现，见 docs/14）。
 上表只解释前缀归属，不承诺每个动作都已存在：已登记的工具以 `specs/tools/*.toml` 为准，
 尚未登记的动作（如 `agent.ping`、`resource.load` / `save` / `release`、`script.*`、`input.*`、
 `editor.redo`、`render.viewport_info`）属 M1 之后的计划，落盘前以 spec 为准。

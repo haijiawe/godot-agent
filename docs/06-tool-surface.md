@@ -237,6 +237,30 @@ JSON 里没有 `Vector3`。如果要求调用方把值写成引擎类型，等�
 不会因为容器被清空而变；两个字段"看起来冗余"，实际一个是快照、一个是活引用，
 只有前者能保证跨进程边界正确。
 
+### 3.3.3.1 `timeout_ms` 是"事后判定"，不是"真中断"
+
+`tools.call` 的 `timeout_ms`（范围 `[1, max_request_timeout_ms]`，上限 30000）**不抢占正在跑的工具**。
+它的真实语义是：
+
+1. 请求进队列时记下 `deadline = now + timeout_ms`；
+2. 工具**执行前**查一次 deadline，已过就直接回 `timeout`（这时 `interrupted: true`）；
+3. 工具**执行后**再查一次，已过就**不报成功**，而是回 `-32001 timeout` 且
+   `completed: true`、`interrupted: false` —— **不谎称被中断**（工具确实跑完了，`result` 里带着结果，
+   但调用方按超时处理）。
+
+真机实测（`engine.classdb.describe {class:Node3D, detail:all}`，真实耗时 1 ms）：
+
+```json
+{"by": "timeout", "completed": true, "elapsed_ms": 1, "error_name": "timeout",
+ "interrupted": false,
+ "hint": "长任务改用异步工具；或提高 params.timeout_ms（上限 30000）"}
+```
+
+为什么不做真中断：工具是 C++ 同步函数，唯一能"中断"的方式是在工具内部轮询中断标志，
+而每个工具都要为此写检查点（写场景写到一半被中断反而更危险）。当前阶段诚实的做法是
+**事后判定 + 如实报告 `interrupted:false`**，等 M4 任务队列（worker 线程 + 可取消任务）
+落地后再谈抢占。`$/cancel` 同理：它能摘掉还在队列里的请求，摘不掉已经在跑的。
+
 ### 3.3.4 错误必须能自纠（真模型实测倒逼出来的规则）
 
 考虑清楚一件事：**调用我们工具的不是人，是模型。** 模型看不到源码，只能看
@@ -278,8 +302,8 @@ hint 给可执行的一句：`按 data.example 的形状重发；data.accepts �
 > **3.4–3.7 是"设计面"，不是现状。** 下面四节列的是**打算做**的工具面，
 > 其中相当一部分还没进 `specs/tools/*.toml`（真正的事实来源），更没有实现。
 > 当前状态：规格 **44 个**（`scene.toml` 12 / `resource.toml` 8 / `editor_ui.toml` 24），
-> 已实现 **20 个**（scene 12 + resource 8）。要写代码或调工具，以 `specs/tools/*.toml`
-> 与真机 `tools.list` 为准，别照这里敲名字。
+> 已实现且可达 **39 个**（44 减去 `editor_ui.*` 的 5 个 T3 危险工具，它们按设计不实现）。
+> 要写代码或调工具，以 `specs/tools/*.toml` 与真机 `tools.list` 为准，别照这里敲名字。
 
 #### 设计面 vs 现状（读下面 §3.4–§3.7 的表之前必须先看这张）
 
