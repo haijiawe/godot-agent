@@ -418,7 +418,12 @@ mod tests {
 
     #[test]
     fn param_count_is_stable() {
+        // 数字变了就是 spec 变了，值得在 diff 里看见一眼。
+        //
+        // 变动史（改这个数字时必须写清楚为什么）：
+        //   121 -> 120：删掉 `resource.reimport` 的 `force` 参数。
+        //              它从来没影响过行为，"留一个不起作用的参数等于骗调用方"。
         let n: usize = all().iter().map(|t| t.params.len()).sum();
-        assert_eq!(n, 121, "参数总数变了（原 121）");
+        assert_eq!(n, 120, "参数总数变了（原 120）");
     }
 }

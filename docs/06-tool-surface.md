@@ -147,7 +147,9 @@
 
 重建规则（实现见 `tools/builtin/scene_internal.h` 的 `scene_path()`）：
 
-1. 从节点向上找，直到遇到"是某个 `SubViewport` 的子节点"的那一层——那一层就是场景根；
+1. 从节点向上找，收集**所有**"父节点是 `SubViewport`"的那一层，取**离根最近**（最高）的那个当场景根。
+   为什么取最高而不是取遇到的第一个：场景内部完全可以自己放 `SubViewport`（小地图、3D 预览、
+   录制画面），取第一个会把根判到那个子视口上，路径就变成 `/root/Main/MiniMap/...` 这种错的；
 2. 拼成 `/root/<场景根名>` + 从场景根到该节点的相对路径；
 3. 节点不在当前编辑场景内（例如自动加载单例、编辑器自己的控件）→ 返回引擎真实路径，
    并在该条记录上额外出一个 `"path_is_logical": false`；这类节点只能用 `handle` 操作。
@@ -279,6 +281,29 @@ hint 给可执行的一句：`按 data.example 的形状重发；data.accepts �
 > 已实现 **20 个**（scene 12 + resource 8）。要写代码或调工具，以 `specs/tools/*.toml`
 > 与真机 `tools.list` 为准，别照这里敲名字。
 
+#### 设计面 vs 现状（读下面 §3.4–§3.7 的表之前必须先看这张）
+
+§3.4–§3.7 的表是**设计面**：它们描述的是这套工具面最终应该长什么样，包含若干
+还没进 `specs/tools/*.toml` 的名字。权威清单永远是 specs（`python tools/gen-schema.py --check`
+会告诉你当前有几个工具、几个参数），**不是这几张表**。
+
+| 命名空间 | specs 里现有（44 个） | 本文件后续表里出现、但**尚未进 specs** 的名字 |
+|---|---|---|
+| `scene` | `tree.get` `node.get` `node.find` `node.create` `node.set` `node.delete` `node.reparent` `signal.connect` | `node.call` `node.rename` `node.duplicate` `node.group.*` `signal.disconnect` `signal.emit` `instantiate` |
+| `engine` | `info` `stats` `classdb.describe` | `settings.get/set` `quit` |
+| `resource` | `info` `list` `reimport` | `load` `create` `save` `set` `release` |
+| `fs` | `read` `write` | — |
+| `render` | `screenshot` | `viewport_info` |
+| `script` | —（0 个） | `check` `eval` `run_file` `attach` |
+| `editor` | `undo` `selection.get` `scene.open` | `redo` `history` `open_scene` `reload_scene` `select` `inspect` `save_all` `run_scene` `stop` |
+| `editor_ui` | 19 个（见 `specs/tools/editor_ui.toml`；其中 5 个 T3 危险工具**只规格不实现**） | — |
+| `input` | —（0 个，T3 输入注入在设计上不做，见 docs/14） | `key` `mouse` `action_press` `action_release` `wait_frames` |
+
+为什么保留这张设计面而不是删掉：它记录的是"当初为什么这样切命名空间"，删了就只剩当前
+状态、没有方向。但**任何"有哪些工具"的结论都必须回到 specs 或 `tools.list` 去取**——
+真机 `tools.list` 现在回报 20 个（只读档 10 个、写档再加 10 个），这个数字和上面的 44
+是两件事：前者是"实现了",后者是"定过规格"。
+
 ### 3.4 资源
 
 | 工具 | 说明 | 能力 | undo |
@@ -298,12 +323,14 @@ hint 给可执行的一句：`按 data.example 的形状重发；data.accepts �
 > 阻塞做完、然后回一个恒空的 `task_id` 的工具都是违约**：agent 会拿这个 `task_id` 去轮询，
 > 轮询不到，于是把"引擎慢"误判成"协议坏了"，白白烧掉轮次。
 >
-> 真实例子：`resource.reimport` 的 spec 标了 `async = true`，实现是同步调
-> `EditorFileSystem::reimport_files()`（它本身就是阻塞的，没有可等待的句柄）。
-> 这属于**已知偏差**，两种收尾方式二选一，都不许"就这样"：
-> ①把 spec 改成 `async = false`（诚实），②等 M4 任务队列把它变成真异步。
-> 在那之前，响应里**不返回 `task_id`**——宁可少一个键，也不给一个恒空的键
-> （恒空字段是"诱导轮询"的陷阱，也是 `scene.node.create` 早先删掉 `task_id` 的同一个理由）。
+> **已经发生过的真实案例（留作判例）：** `resource.reimport` 的 spec 曾标 `async = true`，
+> 实现却是同步调 `EditorFileSystem::reimport_files()`（它本身阻塞，没有可等待的句柄）。
+> 收尾方式是①：spec 改成 `async = false`，响应里删掉 `queued` / `task_id`，
+> 改报 `reimported` + `blocked_ms`（真阻塞了多久，agent 据此判断该不该拆批）。
+>
+> 判据可以照这个抄：**响应里不返回恒空的 `task_id`**——宁可少一个键，也不给一个恒空的键
+> （恒空字段是"诱导轮询"的陷阱，`scene.node.create` 早先删掉 `task_id` 也是同一个理由）。
+> 要么真异步（等 M4 任务队列），要么诚实地标同步并把阻塞时长报出来。
 
 ### 3.5 脚本
 
