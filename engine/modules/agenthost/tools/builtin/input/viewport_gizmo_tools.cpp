@@ -483,14 +483,18 @@ ToolOutcome _tool_viewport_gizmo_drag(ToolContext &p_ctx) {
 	_InpPairGuard guard;
 	int injected = 0;
 	guard.hold(surface.control, plan[plan.size() - 1]);
-	_inp_emit(surface.control, plan[0]);
-	injected++;
+	if (_inp_emit(surface.control, plan[0])) {
+		injected++;
+	}
 	for (int i = 1; i < plan.size(); i++) {
 		if (_inp_emit(surface.control, plan[i])) {
 			injected++;
 		}
 	}
 	guard.release_now();
+	if (!_inp_check_injected(injected, plan.size(), error)) {
+		return error;
+	}
 
 	const uint64_t undo_after = _inp_undo_version();
 	const int64_t undo_delta = int64_t(undo_after) - int64_t(undo_before);
@@ -730,14 +734,18 @@ ToolOutcome _tool_viewport_box_select(ToolContext &p_ctx) {
 	_InpPairGuard guard;
 	int injected = 0;
 	guard.hold(surface.control, plan[plan.size() - 1]);
-	_inp_emit(surface.control, plan[0]);
-	injected++;
+	if (_inp_emit(surface.control, plan[0])) {
+		injected++;
+	}
 	for (int i = 1; i < plan.size(); i++) {
 		if (_inp_emit(surface.control, plan[i])) {
 			injected++;
 		}
 	}
 	guard.release_now();
+	if (!_inp_check_injected(injected, plan.size(), error)) {
+		return error;
+	}
 
 	HashSet<String> selection_after;
 	_inp_selected_paths(selection_after);

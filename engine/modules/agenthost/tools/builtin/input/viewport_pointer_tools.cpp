@@ -227,8 +227,9 @@ ToolOutcome _tool_viewport_click_at(ToolContext &p_ctx) {
 	_InpPairGuard guard;
 	int injected = 0;
 	guard.hold(surface.control, release_plan);
-	_inp_emit(surface.control, plan[0]);
-	injected++;
+	if (_inp_emit(surface.control, plan[0])) {
+		injected++;
+	}
 	for (int i = 1; i < plan.size(); i++) {
 		if (_inp_emit(surface.control, plan[i])) {
 			injected++;
@@ -240,7 +241,9 @@ ToolOutcome _tool_viewport_click_at(ToolContext &p_ctx) {
 	} else {
 		guard.release_now(); // 已由上面的循环发过释放，这里只是幂等收尾
 	}
-	injected = MAX(injected, 0);
+	if (!_inp_check_injected(injected, plan.size(), error)) {
+		return error;
+	}
 
 	// 回读：headless/无焦点视口可能"事件发出去了但没人接"，不回读就报 applied=true
 	// 会让模型以为点中了，接着在错误的前提下继续操作。
@@ -545,14 +548,18 @@ ToolOutcome _tool_viewport_drag(ToolContext &p_ctx) {
 	_InpPairGuard guard;
 	int injected = 0;
 	guard.hold(surface.control, plan[plan.size() - 1]);
-	_inp_emit(surface.control, plan[0]);
-	injected++;
+	if (_inp_emit(surface.control, plan[0])) {
+		injected++;
+	}
 	for (int i = 1; i < plan.size(); i++) {
 		if (_inp_emit(surface.control, plan[i])) {
 			injected++;
 		}
 	}
 	guard.release_now();
+	if (!_inp_check_injected(injected, plan.size(), error)) {
+		return error;
+	}
 
 	Dictionary transforms_after;
 	Dictionary handles_after;

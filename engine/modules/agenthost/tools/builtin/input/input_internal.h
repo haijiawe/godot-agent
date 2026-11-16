@@ -193,8 +193,13 @@ static Vector2 _inp_plan_v2(const Dictionary &p_plan, const char *p_key) {
 // update_transform，少了这个位，中间事件会被当成"移动鼠标"直接丢弃。
 static Ref<InputEvent> _inp_build_event(const Dictionary &p_plan) {
 	const String type = p_plan.get("type", String());
-	const Vector2 local = _inp_plan_v2(p_plan, "position");
-	const Vector2 global_pos = _inp_plan_v2(p_plan, "global_position");
+	Vector2 local;
+	Vector2 global_pos;
+	// 坐标解析不出来就**返回空事件**：宁可少发一条、让上层报"计划与实发不一致"，
+	// 也不能拿默认值 (0,0) 去发——那会静默点到窗口左上角，看上去一切正常。
+	if (!_read_v2(p_plan.get("position", Variant()), local) || !_read_v2(p_plan.get("global_position", Variant()), global_pos)) {
+		return Ref<InputEvent>();
+	}
 
 	if (type == "mouse_button") {
 		MouseButton button = MouseButton::LEFT;
@@ -246,6 +251,21 @@ static Ref<InputEvent> _inp_build_event(const Dictionary &p_plan) {
 // 配对。代价是：实际接收者可能不是我们解析出的 surface.control（被上层浮层挡住时
 // 就会是这样）——这正是真实点击的语义，所以结果里 delivered_to 只说明"我们瞄准了
 // 哪里"，不宣称"谁收到了"。
+// 计划与实发必须逐条对上。少发一条都说明有条目没能构造出来（例如坐标解析失败），
+// 这种时候绝不能回成功：2026-11-17 之前就是因为回包照旧 ok=true，坐标全被静默转成
+// (0,0) 也看不出来（见 docs/16-gotchas.md §7.37）。
+static bool _inp_check_injected(int p_injected, int p_planned, ToolOutcome &r_error) {
+	if (p_injected == p_planned) {
+		return true;
+	}
+	Dictionary data;
+	data["injected"] = p_injected;
+	data["planned"] = p_planned;
+	data["fix"] = String::utf8("有条事件没能构造出来（通常是坐标解析失败）。先用 dry_run=true 看回包里的 events 计划，逐条确认 position 与 global_position 都是真实坐标而不是 [0, 0]。");
+	r_error = ToolOutcome::failure(rpc::ErrorCode::InternalError, String::utf8("事件计划与实发不一致"), data);
+	return false;
+}
+
 static bool _inp_emit(Control *p_target, const Dictionary &p_plan) {
 	if (p_target == nullptr || !p_target->is_inside_tree()) {
 		return false;

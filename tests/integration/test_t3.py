@@ -309,6 +309,19 @@ def _group_d(ctx, c, ui):
         c.eq(r.get("applied"), False, "D2 click_at dry_run 的 applied=false")
         evs = r.get("events") or []
         c.eq(len(evs), 2, "D3 click_at dry_run 回 press+release 两条事件")
+        # D3b/D3c：坐标必须原样进计划。曾经的 bug 是计划里存 Array、读回时用
+        # Vector2(Array) 得到 (0,0)，事件全落在窗口左上角——回包却一直说成功。
+        if len(evs) == 2:
+            pos = evs[0].get("position")
+            gpos = evs[0].get("global_position")
+            c.eq(pos, [cx, cy], "D3b click_at 计划的 position 等于请求的视口坐标")
+            c.ok(isinstance(gpos, list) and len(gpos) == 2 and (gpos[0] != 0 or gpos[1] != 0),
+                 "D3c click_at 计划的 global_position 是真实坐标（不是 0,0）",
+                 "非 [0,0]", f"{gpos}")
+            if isinstance(gpos, list) and len(gpos) == 2:
+                c.ok(gpos[0] - pos[0] > 0 and gpos[1] - pos[1] > 0,
+                     "D3d global_position = position + 视口矩形偏移",
+                     "两项都为正偏移", f"offset=({gpos[0] - pos[0]}, {gpos[1] - pos[1]})")
         c.eq(r.get("would_affect"), "unknown", "D4 click_at dry_run 的 would_affect=unknown")
         c.eq(r.get("selection_before"), r.get("selection_after"),
              "D5 click_at dry_run 不改选中集")
@@ -325,6 +338,14 @@ def _group_d(ctx, c, ui):
         c.eq(len(r.get("events") or []), 8,
              "D8 drag steps=6 → 8 条事件（press+6 motion+release）")
         c.eq(r.get("changed_nodes"), [], "D9 drag dry_run 没有真改节点")
+        devs = r.get("events") or []
+        if len(devs) == 8:
+            first = devs[0].get("position")
+            last = devs[-1].get("position")
+            c.ok(first != [0, 0] or last != [0, 0],
+                 "D9b drag 首末事件的 position 不是 (0,0)",
+                 "至少一端非零", f"first={first} last={last}")
+            c.eq(first, [2, 2], "D9c drag 首条事件 position 等于 from")
 
     res = ui.call("editor_ui.viewport.box_select",
                   {"properties": {"from": [1, 1],
