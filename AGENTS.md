@@ -90,9 +90,11 @@ python D:\GodotAgent\tests\integration\run_engine.py `
 # 写操作 + 撤销那条链路（必须带 --agent-write，否则写工具在 tools.list 里根本不出现）
 python D:\GodotAgent\tests\integration\run_engine.py `
   --exe D:\Godot\bin\godot.windows.editor.x86_64.console.exe --port 4141 --agent-write
+# 危险档（T3 输入注入 + dialog.accept）。选 t3 会自动追加 --agent-allow-danger
+python D:\GodotAgent\tests\integration\run_engine.py `
+  --exe D:\Godot\bin\godot.windows.editor.x86_64.console.exe --tests t3
 # 不需要引擎的回归网（假服务端，秒级，改断言时跑这个）
-python D:\GodotAgent\tests\integration\test_m1.py --self-test
-python D:\GodotAgent\tests\integration\test_m3.py --self-test
+python D:\GodotAgent\tests\integration\run_all.py --self-test-only
 ```
 
 手工起引擎调试时注意：`--agent-write` 开写档（默认只读）；收尸必须
@@ -140,7 +142,7 @@ rustc 1.96.0（`D:\Rust\.cargo\bin`）。机器：i5-14600KF 20 线程 / 32GB。
 
 ## 7. 已踩过的坑
 
-二十条，每条都真实发生过一次，**别再踩**。全文在 [docs/16-gotchas.md](docs/16-gotchas.md)，
+三十一条，每条都真实发生过一次，**别再踩**。全文在 [docs/16-gotchas.md](docs/16-gotchas.md)，
 编号沿用 §7.x（代码注释与测试里有大量 `AGENTS §7.20` 这样的引用，重编号会让它们全部失效）。
 
 改代码前扫一眼这张表，碰到相关的再去读那一条的过程。
@@ -167,16 +169,28 @@ rustc 1.96.0（`D:\Rust\.cargo\bin`）。机器：i5-14600KF 20 线程 / 32GB。
 | 7.18 | 规格里的工具必须真机 `tools.list` 可见，否则是挂着的假条目 |
 | 7.19 | 往 `.gitignore` 追加前确认上一行有换行（否则两条规则一起失效） |
 | 7.20 | 界面类工具：动作按控件走（命令面板→按钮→菜单项→注入），结果必须读回来验 |
+| 7.21 | `vformat` 没有 `va_list` 重载 → 格式化 `Logger` 输出必须自己 `vsnprintf` + `va_copy` |
+| 7.22 | 源码里的中文字面量按 Latin-1 解码 → 一律 `String::utf8(...)`，含 `_err_runtime` 的 fix 文案 |
+| 7.23 | 探针起引擎：`stdout=PIPE` 会阻塞引擎（64KB 管道缓冲），通知还要合并 `rpc.notifications` |
+| 7.24 | `handle` 类型参数不能做区间检查（`ParamSpec` 初值 0 会误杀一切句柄） |
+| 7.25 | 需要"补一个参数"时别用 `confirmation_required`：缺的是参数不是签字，用 `precondition_failed` |
+| 7.26 | `tools.call` 的层参数（`dry_run`/`timeout_ms`/`confirm`）写进工具 `args` 就会打架 |
+| 7.27 | 探针跑 `editor/save_scene` 会把测试夹具重写掉（注释全丢），验保存要用临时场景 |
+| 7.28 | `_err_runtime` 必须有 `const char*` 重载，否则所有 fix 文案都是 `åªæ¥å` |
+| 7.29 | 位移小于 2 px 的"拖拽"会被引擎当成点击；判定要放在 dry_run 分叉**之前** |
+| 7.30 | headless 的 3D 视口只有 279×73 且默认屏幕坐标系；坐标类工具必须显式 `coordinate_space="viewport"` |
+| 7.31 | 确认门校验失败会立刻删票，"同票再试一次"只会拿到 `unknown` |
 
 ## 8. 当前状态（改之前先看这里）
 
 | 里程碑 | 状态 |
 |---|---|
 | 引擎模块（C++） | 构建通过；`bin\godot.windows.editor.x86_64.exe` 可用 |
-| 工具面 | 规格 44 个（scene 12 / resource 8 / editor_ui 24）；已实现且**可达**的见真机 `tools.list` |
-| 端到端 | `tests/integration/` M1 + M3 + UI 三组，真引擎跑 |
+| 工具面 | 规格 44 个，**全部已实现**（scene 12 / resource 8 / editor_ui 24，其中 5 个 T3 只在危险档可见） |
+| 端到端 | `tests/integration/` 四组真引擎：M1 244 / M3 126 / UI 111 / T3 64，全 0 失败 |
 | 控制面（Rust） | `cargo test --workspace --offline` 全绿 |
-| 发布 | `tools/package.py` 产出 `dist/`；`tools/rebase-check.py` 演练上游 rebase |
+| 发布 | `tools/package.py` 产出 `dist/`；`tools/rebase-check.py` 演练上游 rebase；
+| 危险档 | `--agent-allow-danger` → 22 能力位 / 44 工具（只读 7/18、写档 15/40）；风险分级与确认门见 docs/07 §6、docs/14 §4.2 |
 
 **判断"有哪些工具"只认两处**：`specs/tools/*.toml`（定过规格的）与真机 `tools.list`（当前可达的）。
 两者数目不同是正常的（T3 危险工具需要危险档）。
