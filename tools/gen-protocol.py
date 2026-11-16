@@ -550,7 +550,9 @@ def main(argv: list[str] | None = None) -> int:
         # 但只在生成物**已经存在**时才校验：还没建 crate 的机器上不该因此报错。
         ok &= emit(ROOT / DEFAULT_RUST, render_rust(spec, stamp), True, "Rust")
     else:
-        print("跳过 Rust（control-plane/crates/protocol/src/generated.rs 还不存在）—— 需要时加 --rust")
+        # 不带 --rust 时不生成 Rust 侧（它只属于控制面，引擎侧构建不需要它）。
+        # 注意报告里不能说"生成物还不存在"——它很可能存在，只是这次没要求重新生成。
+        print("跳过 Rust（未加 --rust；不重新生成 control-plane/crates/protocol/src/generated.rs）")
 
     if args.check and not ok:
         print("FAIL  —  生成物与 specs/protocol.toml 不一致")

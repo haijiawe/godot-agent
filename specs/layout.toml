@@ -58,6 +58,7 @@ forbidden_file_patterns = [
 
 # 路径检查时跳过的目录（第三方/构建产物/工具链，不属于我们的规则范围）
 skip_dirs = [
+    "dist",          # tools/package.py 的产物目录；打包后删不删都不该让检查器报未登记
   ".git", ".github", "node_modules", "target", "bin", "obj", ".sconsign.dblite",
   ".venv", "venv", "__pycache__", ".mypy_cache", ".pytest_cache",
   "godot",                      # engine/godot 指向上游源码，是只读第三方
@@ -193,7 +194,7 @@ path        = "engine/modules/agenthost/dispatch"
 purpose     = "工具注册表、按名分发、批处理、取消、异步任务与每帧预算"
 owner       = "engine"
 layer       = 2
-depends     = ["protocol", "handle", "metrics"]
+depends     = ["protocol", "handle", "metrics", "event"]
 forbidden   = ["io", "editor"]
 file_types  = [".cpp", ".h", ".md"]
 max_files   = 20

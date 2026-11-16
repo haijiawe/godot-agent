@@ -25,6 +25,16 @@ from __future__ import annotations
 import argparse
 import subprocess
 import sys
+
+# Windows 控制台默认代码页 936(GBK)，打印 ⊇ / «» / µ 这类字符会抛
+# UnicodeEncodeError 并让脚本以 1 退出——看起来像"测试失败"，其实是编码问题。
+# 强制把标准输出/错误切到 UTF-8：测试结果不该取决于控制台设置。
+for _stream in (sys.stdout, sys.stderr):
+    try:
+        _stream.reconfigure(encoding="utf-8")
+    except (AttributeError, OSError):
+        pass
+
 from pathlib import Path
 
 HERE = Path(__file__).resolve().parent

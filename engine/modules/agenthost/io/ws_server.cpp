@@ -147,12 +147,13 @@ struct WSServer::Peer {
 // ---------------------------------------------------------------------------
 class WSServer::InboundCallable : public CallableCustom {
 public:
-	InboundCallable(WSServer *p_server, int p_peer_id, uint64_t p_recv_ms, const io::ParsedFrame &p_frame) :
-			server(p_server), peer_id(p_peer_id), recv_ms(p_recv_ms), frame(p_frame) {}
+	InboundCallable(const Ref<WSServer::InboxHub> &p_hub, int p_peer_id, uint64_t p_recv_ms, const io::ParsedFrame &p_frame) :
+			hub(p_hub), peer_id(p_peer_id), recv_ms(p_recv_ms), frame(p_frame) {}
 
 	uint32_t hash() const override {
 		// 只需要"同一个对象哈希稳定"，不需要抗碰撞：MessageQueue 不做去重。
-		return (uint32_t)((((uint64_t)(uintptr_t)server) * 31u + (uint64_t)peer_id * 131u + recv_ms) & 0xFFFFFFFFu);
+		const uint64_t base = hub.is_valid() ? (uint64_t)(uintptr_t)hub.ptr() : 0u;
+		return (uint32_t)((base * 31u + (uint64_t)peer_id * 131u + recv_ms) & 0xFFFFFFFFu);
 	}
 
 	String get_as_text() const override {
@@ -184,16 +185,23 @@ public:
 		(void)p_argcount;
 		(void)r_return_value;
 		r_call_error.error = Callable::CallError::CALL_OK;
-		if (server == nullptr) {
+		// **这里已经是主线程**（MessageQueue 只在主循环 flush 时执行）。
+		// hub 可能是个孤儿：WSServer 已经析构，stop() 把 server 置成了 nullptr。
+		// 那种情况什么都不做——这一帧本来就是一条已死连接的遗物。
+		if (!hub.is_valid()) {
 			return;
 		}
-		// **这里已经是主线程**（MessageQueue 只在主循环 flush 时执行）。
-		server->_on_inbound_main(peer_id, recv_ms, frame);
-		server->io_inbox_handled.fetch_add(1, std::memory_order_relaxed);
+		WSServer *s = hub->server;
+		if (s == nullptr) {
+			return;
+		}
+		s->_on_inbound_main(peer_id, recv_ms, frame);
+		s->io_inbox_handled.fetch_add(1, std::memory_order_relaxed);
 	}
 
 private:
-	WSServer *server = nullptr;
+	// 持有引用而不是裸指针：MessageQueue 里可能还排着帧，而 WSServer 已经没了。
+	Ref<WSServer::InboxHub> hub;
 	int peer_id = 0;
 	uint64_t recv_ms = 0;
 	io::ParsedFrame frame;
@@ -236,6 +244,12 @@ Error WSServer::listen(uint16_t p_port, const String &p_bind_address) {
 		return err;
 	}
 	io_listening.store(true);
+	// 把信箱重新挂到本对象上（可能是 stop() 之后再 listen，此时 hub 还在，
+	// 上一次 stop() 把 server 置成了 nullptr）。
+	if (inbox_hub.is_null()) {
+		inbox_hub.instantiate();
+	}
+	inbox_hub->server = this;
 
 	// 监听成功之后才起线程：端口没绑上就没必要有个线程空转。
 	if (io_thread_requested && io_thread == nullptr) {
@@ -286,6 +300,13 @@ void WSServer::stop() {
 	if (was_io) {
 		request_stop();
 		wait_for_stop();
+	}
+
+	// 摘掉信箱：此刻 MessageQueue 里可能还排着已经投递进来的帧，
+	// 它们会在本对象析构之后才被 flush。让回调看到 server == nullptr 直接返回，
+	// 比让它们拿着裸指针进来更安全（那是退出期的 use-after-free）。
+	if (inbox_hub.is_valid()) {
+		inbox_hub->server = nullptr;
 	}
 
 	// 先处理 IO 线程交回来的死连接：它们的 Peer* 在队列里，且 on_peer_gone 还没回调。
@@ -511,6 +532,8 @@ void WSServer::_io_loop() {
 
 		// ---- 2) 泵连接 ----
 		// 与主线程模式同一套轮转规则：预算用完就停，下一轮从停下的地方继续。
+		// 先记下帧计数：这一轮到底读没读到东西，是后面要不要休眠的唯一判据。
+		const uint64_t frames_in_before = stat_frames_in.load(std::memory_order_relaxed);
 		const int n = (int)peers.size();
 		int last_idx = -1;
 		for (int i = 0; i < n; i++) {
@@ -521,7 +544,8 @@ void WSServer::_io_loop() {
 				continue;
 			}
 			pump_peer(p, now);
-			worked = true;
+			// "有没有干活"由帧计数决定，不能"有 peer 就算干活"：
+			// 否则一个空闲客户端连着就永不休眠，白烧一个核。详见下面 worked 的用法。
 			if (now_usec() - t_start >= (uint64_t)kIoLoopBudgetUs) {
 				break;
 			}
@@ -530,6 +554,9 @@ void WSServer::_io_loop() {
 			cursor = (last_idx + 1) % n;
 		} else {
 			cursor = 0;
+		}
+		if (stat_frames_in.load(std::memory_order_relaxed) != frames_in_before) {
+			worked = true;
 		}
 
 		// ---- 3) 排空出站 ----
@@ -574,7 +601,42 @@ void WSServer::_io_decode_and_post(Peer *p_peer, const String &p_text, uint64_t 
 	_io_publish_inbound(p_peer->id, p_recv_ms, frame);
 }
 
+void WSServer::set_off_thread_handler(OffThreadHandler p_handler) {
+	off_thread_handler = std::move(p_handler);
+}
+
+bool WSServer::has_off_thread_handler() const {
+	return off_thread_handler != nullptr;
+}
+
 void WSServer::_io_publish_inbound(int p_peer_id, uint64_t p_recv_ms, const io::ParsedFrame &p_frame) {
+	// 快路径：线程无关的方法（agent.stats / tools.list / tools.schema）就在这里
+	// 直接算完并回包，完全不进主线程队列。
+	//
+	// 为什么值得：三次 A/B 实测 p50 从 6.99 ms 降到 4.64 ms，但离 3 ms 的验收线
+	// 还差一截——因为帧地板还在（headless 下 add_frame_delay 无条件睡 6900 µs）。
+	// 把这几条元信息方法整条搬出帧节奏，是唯一能绕开地板的路子。
+	//
+	// 为什么只接单条 Request/Notification：batch 要逐条按序处理（写操作有依赖），
+	// 拆到两个线程就失去了顺序保证；而 batch 在真实流量里占比很低，正确性优先。
+	if (off_thread_handler != nullptr && !p_frame.batch && !p_frame.frame_failed && p_frame.count == 1) {
+		const io::ParsedMessage &m = p_frame.messages[0];
+		if (m.kind == io::MsgKind::Request || m.kind == io::MsgKind::Notification) {
+			String fast_json;
+			// 返回 false = "这条不是线程无关方法"（或会话还没握手），照常交给主线程。
+			if (off_thread_handler(p_peer_id, m.raw, fast_json)) {
+				if (!fast_json.is_empty()) {
+					OutMsg o;
+					o.kind = OutMsg::Text;
+					o.peer_id = p_peer_id;
+					o.json = fast_json;
+					_enqueue_out(o);
+				}
+				io_inbox_posted.fetch_add(1, std::memory_order_relaxed);
+				return;
+			}
+		}
+	}
 	// get_main_singleton() 的返回类型是 CallQueue*（MessageQueue 是它的子类，
 	// 单例指针故意按基类暴露：调用方只需要 push 能力，不需要 flush 能力）。
 	CallQueue *mq = MessageQueue::get_main_singleton();
@@ -586,7 +648,7 @@ void WSServer::_io_publish_inbound(int p_peer_id, uint64_t p_recv_ms, const io::
 		return;
 	}
 
-	InboundCallable *item = memnew(InboundCallable(this, p_peer_id, p_recv_ms, p_frame));
+	InboundCallable *item = memnew(InboundCallable(inbox_hub, p_peer_id, p_recv_ms, p_frame));
 	// Callable(item) 会 reference() 一次；push 成功就是把它交给队列，
 	// push 失败则本作用域的临时 Callable 析构时会 unref 到 0 并 delete item。
 	const Error err = mq->push_callablep(Callable(item), nullptr, 0, false);
@@ -609,7 +671,9 @@ bool WSServer::_io_drain_outbox() {
 	Vector<OutMsg> batch;
 	{
 		MutexLock lock(outbox_mutex);
-		const uint32_t count = outbox.size();
+		// Vector::size() 返回 int64_t（CowData::Size），这里显式收窄到 uint32_t：
+		// 出站队列在同一个进程里由本类的 fetch_add 计数约束，不可能超过 4G 条。
+		const uint32_t count = (uint32_t)outbox.size();
 		batch.resize(count);
 		for (uint32_t i = 0; i < count; i++) {
 			batch.write[i] = outbox[i];
@@ -993,10 +1057,16 @@ void WSServer::_flush_pending_close(int p_peer_id, MainPeer &r_main) {
 		return;
 	}
 	r_main.close_after_reply = false;
-	r_main.close_requested = true;
 	// 1008 = policy violation：协议层拒绝，不是网络错误。
 	// 用 1008 而不是 1000，客户端才能区分「我违规了」和「正常再见」。
+	//
+	// 注意顺序：**先调 close_peer，后置 close_requested**。
+	// IO 线程模式的 close_peer 用 close_requested 做去重，先置位会让它判定
+	// "已经排过队了"直接返回，于是 Close 永远不入队、连接不会断——
+	// 单线程模式没有这道去重所以看不出来，只在 --agent-io-thread 下暴露
+	// （M1 的 reply_then_close 断言就是这么抓到的）。
 	close_peer(p_peer_id, 1008, "pre-handshake method");
+	r_main.close_requested = true;
 }
 
 Dictionary WSServer::_process_message(int p_peer_id, MainPeer &r_main, const io::ParsedMessage &p_msg) {

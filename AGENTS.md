@@ -252,4 +252,48 @@ Godot 自己的构建也加了（`platform/windows/detect.py:390`）。
 `-32602 属性 "position" 需要 Vector3`。JSON 没有向量类型，所以必须按
 docs/06 §3.3.2 的表做转换（`[x,y,z]` 或 `{x,y,z}` → `Vector3`）。否则 agent 连"把方块挪一下"
 都做不到——这是最常改的属性。
-教训：往 spec 里写字段前，先确认生成器拿它做什么。
+
+### 7.13 `Array::clear()` 不触发写时复制，交出去之前必须 `duplicate()`
+
+`dry_run` 的计划里 `steps` 曾两次坏掉：一次变成整数 `5`，一次变成空数组 `[]`。
+空数组那个根因是容器语义——`Array` 的 `clear()` 是**就地清空共享缓冲**，不触发写时复制。
+计划对象"读一次就交出去"（`take()` 之后顺手 `clear()`），于是调用方拿到的 `steps`
+和内部 `steps_` 是同一块缓冲，被 `clear()` 清空后序列化出来就是 `[]`。
+
+修法：**交出去之前 `steps_.duplicate()`**。判据（不只属于 `dry_run`）：
+**返回值的生命周期大于函数作用域时，容器必须复制或明确交出所有权。**
+这也是 `step_count`（int，天然按值）必须与 `steps` 并存的原因。
+
+### 7.14 单 TU 验证脚本不要硬编码 `cl.exe` 版本目录，且必须带 `THREADS_ENABLED`
+
+两个都会造成"代码看着没错但结果全是假的"：
+
+1. **不要硬编码版本目录**。本机 MSVC 从 `14.50.35717` 变成过 `14.51.36231`，
+   硬编码后脚本对**任何文件**都退出码非 0，而日志里一条 `error C` 都没有
+   （vcvars64 起的 cl 与硬编码的不是同一个）。让 `vcvars64.bat` 自己把 `cl` 放进 PATH，
+   并且**前置自检**：`cl` 起不来就回 `TU_EXIT=99` + `TOOLCHAIN_BROKEN`，别静默。
+2. **必须带 `/DTHREADS_ENABLED`**。`SConstruct` 在 `env["threads"]`（默认开）时定义它。
+   漏掉之后，单 TU 编出来的是一份"无线程无锁"的引擎：`Thread::start()` 是空函数、
+   `Mutex` 是空操作——**线程代码"编过了"纯属假象**。
+
+`TU_EXIT` 三态：`0` 通过 / `1` 真编译错误 / `99` 工具链坏了（先修环境，别看代码）。
+
+### 7.15 Windows 控制台是代码页 936，脚本输出非 GBK 字符会直接崩
+
+`test_m3.py` 里有 `⊇`（U+2287）、`m3_helpers.py` 里有 `«»`、`bench_rtt.py` 里有 `µ`。
+在代码页 936 的控制台上打印这些字符抛
+`UnicodeEncodeError: 'gbk' codec can't encode character '\u2287'` 并让脚本以 1 退出——
+**看起来像"测试失败"，其实是编码问题**（曾因此误报 M3 自测不通过）。
+
+修法：每个可作为入口的脚本，在 `import sys` 后统一重配输出流：
+
+```python
+for _s in (sys.stdout, sys.stderr):
+    try:
+        _s.reconfigure(encoding="utf-8")
+    except (AttributeError, OSError):
+        pass
+```
+
+已加的五个入口：`test_m1.py`、`test_m3.py`、`run_all.py`、`run_engine.py`、`bench_rtt.py`。
+新建入口脚本照做；不要依赖调用者设 `PYTHONIOENCODING`。

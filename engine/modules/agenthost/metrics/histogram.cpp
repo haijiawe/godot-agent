@@ -85,6 +85,11 @@ uint64_t Histogram::percentile(double p_percentile) const {
 		target = total;
 	}
 
+	// 桶边界是 2 的幂，直接返回上界会让"看起来更慢"的假象出现：
+	// 只有一个样本 1352 µs 时，它落在桶 11（上界 2047），于是 p50 报 2047 > max 1352。
+	// 分位数按定义不可能超过最大值，所以一律夹到 max。
+	const uint64_t hi = max();
+
 	uint64_t seen = 0;
 	for (std::size_t i = 0; i < BUCKET_COUNT; ++i) {
 		seen += buckets[i].load(std::memory_order_relaxed);
@@ -93,12 +98,14 @@ uint64_t Histogram::percentile(double p_percentile) const {
 				return 0;
 			}
 			// 桶 i 的上界。i <= 63，移位安全。
-			return (uint64_t(1) << i) - 1;
+			const uint64_t bucket_upper = (uint64_t(1) << i) - 1;
+			return bucket_upper > hi ? hi : bucket_upper;
 		}
 	}
 
-	// 落进溢出桶：只承诺"比所有可计数的值都大"。
-	return UINT64_MAX;
+	// 落进溢出桶：只能承诺"最大值"。真实分布落在 BUCKET_COUNT 之上时，
+	// 报 UINT64_MAX 会让调用方以为延迟是 584 年。
+	return hi;
 }
 
 void Histogram::reset() {

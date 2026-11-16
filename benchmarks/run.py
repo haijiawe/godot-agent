@@ -93,6 +93,7 @@ def run_ab(args) -> int:
         "--start", "--io-thread", "both",
         "--host", args.host, "--port", str(args.port),
         "--samples", str(args.ab_samples), "--warmup", str(args.ab_warmup),
+        "--ab-rounds", str(args.ab_rounds),
         "--boot-timeout", str(args.boot_timeout),
     ]
     if args.exe:
@@ -111,6 +112,8 @@ def main() -> int:
                    help="A/B 模式：对同一个 exe 跑两轮 rtt（不带/带 --agent-io-thread）并出对照表")
     p.add_argument("--ab-samples", type=int, default=300, help="A/B 每轮有效样本数（默认 300）")
     p.add_argument("--ab-warmup", type=int, default=30, help="A/B 每轮热身数（默认 30）")
+    p.add_argument("--ab-rounds", type=int, default=1,
+                   help="A/B 交替轮数（默认 1；建议 2~3，用来消掉顺序偏差）")
     p.add_argument("--engine-args", default="",
                    help="A/B 模式下追加给引擎的原始参数（例：'--agent-io-thread'）")
     p.add_argument("--exe", help="引擎可执行文件；不给则读 GODOT_EXE / GODOT_CONSOLE_EXE / PATH")

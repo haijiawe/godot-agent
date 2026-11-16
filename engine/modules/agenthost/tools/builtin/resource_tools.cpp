@@ -63,6 +63,14 @@ constexpr int kMaxListDirs = 512;
 constexpr int64_t kMaxWriteBytes = 4 * 1024 * 1024;
 // resource.reimport 一次最多提交多少路径。
 constexpr int kMaxReimportPaths = 256;
+// fs.read 读**二进制**时的硬上限。数值与 kMaxWriteBytes 相同（4 MiB）但理由不同：
+// 这里卡的是 base64 膨胀 4/3 之后还要装进 8 MiB 的协议帧。
+// 关键点是"二进制绝不能截断"——截断的二进制等于损坏，返回它比返回错误更糟。
+constexpr int64_t kMaxBinaryReadBytes = 4 * 1024 * 1024;
+// 判定"文本还是二进制"时最多看文件头多少字节。
+// 为什么不跟 max_bytes 走：max_bytes 是调用方给的读取预算，可能是 1；
+// 用 1 个字节判断编码必然误判（半个汉字、PNG 魔数的前几个字节都看着像 ASCII）。
+constexpr int64_t kBinaryProbeBytes = 4096;
 // 截图 base64 之外还要留给 JSON 信封（方法名、id、其它字段）的余量。
 constexpr int64_t kScreenshotEnvelopeReserve = 8192;
 // base64 会膨胀 4/3，最终一帧里 base64 字符串的长度上限就是这个值。
@@ -116,6 +124,85 @@ String _base64_encode(const Vector<uint8_t> &p_data) {
 	}
 	return String::utf8(reinterpret_cast<const char *>(ascii.ptr()), int(ascii.size()));
 }
+
+// 严格 UTF-8 校验（按 RFC 3629 的完整规则）：拒绝过长编码（overlong）、
+// UTF-16 代理区码点、超过 U+10FFFF 的码点，以及所有孤立的续字节。
+//
+// 为什么不用 String::utf8() 当判据：它遇到非法序列会**静默替换**成 U+FFFD
+// 而不报错，于是"任何字节流都能被当成文本读出来"。拿它做二进制检测，
+// PNG 会变成一串看似正常的乱码交给 agent，后者会基于幻觉继续推理。
+//
+// p_allow_trailing_incomplete：样本在文件中间被切开时，末尾可能正好落在
+// 一个多字节字符的中段。那是"切的位置"而不是"坏数据"，必须容忍，
+// 否则 max_bytes 取到 262144 这种非字符边界时，纯文本会被误判成二进制。
+bool _is_valid_utf8(const uint8_t *p_data, int p_len, bool p_allow_trailing_incomplete) {
+	int i = 0;
+	while (i < p_len) {
+		const uint8_t b = p_data[i];
+		if (b < 0x80) {
+			// ASCII 快路径。
+			i++;
+			continue;
+		}
+		int extra = 0;
+		uint32_t cp = 0;
+		uint32_t min_cp = 0;
+		if ((b & 0xE0) == 0xC0) {
+			extra = 1;
+			cp = uint32_t(b & 0x1F);
+			min_cp = 0x80;
+		} else if ((b & 0xF0) == 0xE0) {
+			extra = 2;
+			cp = uint32_t(b & 0x0F);
+			min_cp = 0x800;
+		} else if ((b & 0xF8) == 0xF0) {
+			extra = 3;
+			cp = uint32_t(b & 0x07);
+			min_cp = 0x10000;
+		} else {
+			// 0x80..0xBF：孤立的续字节；0xF8..0xFF：RFC 3629 已废弃的 5/6 字节序列。
+			return false;
+		}
+		if (i + extra >= p_len) {
+			// 末尾不完整。被预算切开时正常，否则就是坏数据。
+			return p_allow_trailing_incomplete;
+		}
+		for (int k = 1; k <= extra; k++) {
+			const uint8_t c = p_data[i + k];
+			if ((c & 0xC0) != 0x80) {
+				return false;
+			}
+			cp = (cp << 6) | uint32_t(c & 0x3F);
+		}
+		// 过长编码：例如 0xC0 0x80 表示 U+0000，必须拒绝。
+		if (cp < min_cp || cp > 0x10FFFF) {
+			return false;
+		}
+		if (cp >= 0xD800 && cp <= 0xDFFF) {
+			return false;
+		}
+		i += extra + 1;
+	}
+	return true;
+}
+
+// 文件头样本看起来像二进制吗？判据两条：含 NUL 字节，或者不是合法 UTF-8。
+//
+// NUL 单独判的理由：在合法 UTF-8 里 NUL 只能是 U+0000，而二进制格式里它极常见
+// （PNG 的 IHDR 长度、PE 的对齐填充、任何压缩流）。"编辑器能打开带 NUL 的文件"
+// 不等于"它该被当文本返回"——agent 拿到一串看不见的 U+0000 只会浪费 token。
+bool _looks_binary(const Vector<uint8_t> &p_probe, bool p_may_be_cut) {
+	if (p_probe.is_empty()) {
+		return false;
+	}
+	for (int i = 0; i < p_probe.size(); i++) {
+		if (p_probe[i] == 0) {
+			return true;
+		}
+	}
+	return !_is_valid_utf8(p_probe.ptr(), int(p_probe.size()), p_may_be_cut);
+}
+
 // 截图缩小到小于这个宽度还不达标就放弃（再小也没有视觉价值了）。
 constexpr int kScreenshotMinWidth = 64;
 
@@ -545,6 +632,72 @@ ToolOutcome _tool_fs_read(ToolContext &p_ctx) {
 
 	const int64_t total = int64_t(f->get_length());
 	const int max_bytes = args.has("max_bytes") ? int(args["max_bytes"]) : 262144;
+
+	// 第一步：判文本还是二进制。用固定的文件头样本，而不是"按 max_bytes 读到的那段"。
+	// max_bytes 是调用方的预算，可能小到 1 字节；拿 1 个字节判编码必然误判。
+	const int64_t probe_len = MIN(total, kBinaryProbeBytes);
+	Vector<uint8_t> probe;
+	if (probe_len > 0) {
+		probe = f->get_buffer(probe_len);
+	}
+	// 样本被切开时允许末尾有不完整的多字节序列（见 _is_valid_utf8 的说明）。
+	const bool binary = _looks_binary(probe, total > probe_len);
+
+	if (binary) {
+		// 二进制走 base64 完整返回。三条边界，顺序有讲究：
+		//   1. 先卡 4 MiB 硬上限（受 base64 膨胀 + 8 MiB 帧约束），超了没救；
+		//   2. 再卡调用方的 max_bytes 预算——二进制不能截断，所以只能让它提高预算；
+		//   3. 最后才读全量。
+		// 为什么 2 要报错而不是"偷偷读全量"：max_bytes 的语义就是上限，
+		// 悄悄越过它会让 agent 以为自己控制住了返回体积。
+		if (total > kMaxBinaryReadBytes) {
+			Dictionary data;
+			data["path"] = rp.localized;
+			data["size_bytes"] = total;
+			data["max_bytes"] = kMaxBinaryReadBytes;
+			return ToolOutcome::failure(rpc::ErrorCode::QuotaExceeded,
+					String::utf8("二进制文件超过 4 MiB 上限，无法完整返回（截断的二进制等于损坏）"), data);
+		}
+		if (total > int64_t(max_bytes)) {
+			Dictionary data;
+			data["path"] = rp.localized;
+			data["size_bytes"] = total;
+			data["max_bytes_param"] = int64_t(max_bytes);
+			data["required_max_bytes"] = total;
+			data["hint"] = String::utf8("二进制必须整体返回；把 max_bytes 提高到不小于 size_bytes 再试");
+			return ToolOutcome::failure(rpc::ErrorCode::QuotaExceeded,
+					vformat(String::utf8("二进制文件 %d 字节，超过本次 max_bytes=%d；请提高 max_bytes"),
+							total, int64_t(max_bytes)),
+					data);
+		}
+
+		f->seek(0);
+		Vector<uint8_t> all;
+		if (total > 0) {
+			all = f->get_buffer(total);
+		}
+		f->close();
+		if (int64_t(all.size()) != total) {
+			// 读的时候文件被改小 / 读失败。不能把短的那段当完整数据发出去。
+			Dictionary data;
+			data["path"] = rp.localized;
+			data["size_bytes"] = total;
+			data["read_bytes"] = int64_t(all.size());
+			return ToolOutcome::failure(rpc::ErrorCode::InternalError,
+					String::utf8("读取过程中文件长度变化，未能完整读取"), data);
+		}
+
+		Dictionary result;
+		result["content"] = _base64_encode(all);
+		result["bytes"] = total;
+		// 二进制永远不是"截断的成功"：要么完整，要么上面已经报错。
+		result["truncated"] = false;
+		result["encoding"] = String("base64");
+		return ToolOutcome::success(result);
+	}
+
+	// 文本：按 max_bytes 截断是安全的（前 N 字节仍然可读），
+	// 与二进制截断的后果完全不同，所以这里允许 truncated=true。
 	int64_t to_read = total;
 	if (int64_t(max_bytes) < to_read) {
 		to_read = int64_t(max_bytes);
@@ -552,29 +705,12 @@ ToolOutcome _tool_fs_read(ToolContext &p_ctx) {
 
 	Vector<uint8_t> buffer;
 	if (to_read > 0) {
+		f->seek(0);
 		buffer = f->get_buffer(to_read);
 	}
 	f->close();
 
 	const bool truncated = total > int64_t(buffer.size());
-
-	// 二进制检测：出现 NUL 字节就当二进制。
-	// 为什么这里直接报错而不是给一段乱码文本：agent 拿乱码会以为文件内容就是这样，
-	// 然后基于幻觉继续推理。spec 的 fs.read 只承诺读文本，所以要明说读不了。
-	bool binary = false;
-	for (int i = 0; i < buffer.size(); i++) {
-		if (buffer[i] == 0) {
-			binary = true;
-			break;
-		}
-	}
-	if (binary) {
-		Dictionary data;
-		data["path"] = rp.localized;
-		data["size_bytes"] = total;
-		return ToolOutcome::failure(rpc::ErrorCode::Unsupported,
-				String::utf8("这是二进制文件，fs.read 只读文本；用 resource.info 看元信息"), data);
-	}
 
 	int64_t offset = 0;
 	// UTF-8 BOM 剥掉：留着的话 agent 看到的第一个字符是不可见的 U+FEFF，
@@ -592,7 +728,9 @@ ToolOutcome _tool_fs_read(ToolContext &p_ctx) {
 	result["content"] = content;
 	result["bytes"] = int64_t(buffer.size());
 	result["truncated"] = truncated;
-	result["encoding"] = String("utf-8");
+	// 这里写 utf8 而不是 utf-8：与 encoding=base64 同一套取值风格，
+	// 且 spec 的 returns 与假服务端都用这个拼法，避免客户端做两套比较。
+	result["encoding"] = String("utf8");
 	return ToolOutcome::success(result);
 }
 
@@ -716,8 +854,6 @@ ToolOutcome _tool_resource_reimport(ToolContext &p_ctx) {
 		localized.push_back(rp.localized);
 	}
 
-	const bool force = args.has("force") ? bool(args["force"]) : false;
-
 	// 计划阶段：dry_run 只报"会重导入哪些"，不碰文件系统。
 	Array planned;
 	for (const String &p : localized) {
@@ -729,7 +865,7 @@ ToolOutcome _tool_resource_reimport(ToolContext &p_ctx) {
 		// 这里刻意**没有** task_id：M4 的任务队列与 task.finished 事件还没接，
 		// 回一个恒为空的 task_id 会让 agent 以为"有任务可追踪"并开始轮询
 		// （specs/tools/scene.toml 头部全局约定第 3 条）。没有的字段就别出现。
-		result["queued"] = false;
+		// 同理没有 queued：这个工具是同步的，dry_run 更没有"排队"可言。
 		result["would_reimport"] = planned;
 		result["count"] = planned.size();
 		return ToolOutcome::success(result);
@@ -741,19 +877,20 @@ ToolOutcome _tool_resource_reimport(ToolContext &p_ctx) {
 		return ToolOutcome::failure(rpc::ErrorCode::PreconditionFailed,
 				String::utf8("编辑器文件系统还没就绪（首帧扫描未完成）"), Dictionary());
 	}
-	// force 的语义在 EditorFileSystem 里没有直接对应参数：reimport_files 总是
-	// 重新走导入器，是否跳过未变化的文件由导入器自己按 .md5 判断。
-	// 所以 force=true 在这里等价于"照常提交"——不要假装我们能让它更强。
+
+	// 同步阻塞。reimport_files() 返回时导入已经做完——这是实现事实，
+	// 所以 spec 的 async 必须是 false（M1–M3 阶段不允许有假 async：
+	// 声称异步却阻塞主线程，会让调用方按"稍后轮询"来设计，最后超时）。
+	// 与其藏起来，不如把阻塞时长如实报出去：agent 可以据此决定
+	// "这次调用值不值"，人也能看出卡顿是谁造成的。
+	const uint64_t t0 = OS::get_singleton()->get_ticks_usec();
 	efs->reimport_files(localized);
+	const uint64_t t1 = OS::get_singleton()->get_ticks_usec();
 
 	Dictionary result;
-	// 同样没有 task_id（见上面 dry_run 分支的说明）。`queued: true` 表示
-	// "这批文件已提交给导入器"，但**这次调用是同步阻塞完成的**——
-	// efs->reimport_files() 返回时导入已做完。spec 里这个工具标了 async=true，
-	// 与实现不符，是已知待办（docs/11 的 M4 任务队列），不要在这里假装异步。
-	result["queued"] = true;
-	result["count"] = localized.size();
-	result["force"] = force;
+	result["reimported"] = localized.size();
+	// 用小数表示：几十微秒的导入也是真阻塞，取整成 0 会让人以为没干活。
+	result["blocked_ms"] = double(t1 - t0) / 1000.0;
 	return ToolOutcome::success(result);
 #else
 	return ToolOutcome::failure(rpc::ErrorCode::Unsupported,
@@ -1106,7 +1243,7 @@ const ParamSpec kFsReadParams[] = {
 	{ "path", "path", true, dv_none(), INT64_MIN, INT64_MAX, false, nullptr,
 			"res:// 或 user:// 下的路径" },
 	{ "max_bytes", "int", false, dv_int(262144), 1, 4194304, false, nullptr,
-			"最多读多少字节。超出则 truncated=true" },
+			"读取上限。文本超出则截断（truncated=true）；二进制必须完整返回，超出则报 quota_exceeded" },
 };
 
 const ParamSpec kFsWriteParams[] = {
@@ -1119,10 +1256,11 @@ const ParamSpec kFsWriteParams[] = {
 };
 
 const ParamSpec kResourceReimportParams[] = {
+	// 只有 paths。原来的 force 是装饰性参数：EditorFileSystem::reimport_files()
+	// 总是重新走导入器，"跳过未变化文件"由导入器自己按 .md5 判断，
+	// 我们没有任何方式让它更强。留一个不起作用的参数等于骗调用方。
 	{ "paths", "array", true, dv_none(), INT64_MIN, INT64_MAX, false, nullptr,
 			"要重新导入的路径列表（res:// 下，元素为 string）" },
-	{ "force", "bool", false, dv_bool(false), INT64_MIN, INT64_MAX, false, nullptr,
-			"true = 即使未变化也重导" },
 };
 
 const ParamSpec kEngineStatsParams[] = {
@@ -1149,14 +1287,14 @@ const ToolDef kResourceTools[] = {
 			"列目录下的资源。可按类型过滤，返回路径与类型（不含内容）",
 			"T1", false, false, false, kResourceListParams, 4, &_tool_resource_list },
 	{ "fs.read", "resource", "fs.read",
-			"读项目内文本文件内容。二进制请用 resource.info",
+			"读项目内文件。文本返回原文（encoding=utf8），二进制返回 base64（encoding=base64，完整返回不截断）",
 			"T1", false, false, false, kFsReadParams, 2, &_tool_fs_read },
 	{ "fs.write", "resource", "fs.write",
 			"写文本文件。危险：不进 undo 栈，覆盖已有文件需确认。优先用 resource.* 工具",
 			"T2", false, true, false, kFsWriteParams, 3, &_tool_fs_write },
 	{ "resource.reimport", "resource", "resource.write",
-			"重新导入资源（改了源文件后让引擎刷新）。可能耗时",
-			"T2", false, true, true, kResourceReimportParams, 2, &_tool_resource_reimport },
+			"重新导入资源（改了源文件后让引擎刷新）。同步阻塞，大工程可能几百毫秒",
+			"T2", false, true, false, kResourceReimportParams, 1, &_tool_resource_reimport },
 	{ "engine.info", "engine", "engine.read",
 			"引擎版本、运行模式、平台、启动参数、agent 监听端口",
 			"T1", false, false, false, nullptr, 0, &_tool_engine_info },

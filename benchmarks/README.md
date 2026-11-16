@@ -29,6 +29,12 @@ python benchmarks\run.py --suite full --build-params "target=editor dev_build=no
 # 跑完顺便和基线比（退化 > 20% 时 exit 1）
 python benchmarks\run.py --suite full --compare benchmarks\baseline.json
 
+# A/B 对比（默认 1 轮；建议 3 轮交替采集，消掉顺序偏差）
+python benchmarks\run.py --ab --ab-rounds 3 --build-params "target=editor dev_build=no"
+
+# 不重跑，只比两份已有结果
+python benchmarks\bench_rtt.py --compare benchmarks\.work\rtt_off.json benchmarks\.work\rtt_on.json
+
 # 不重跑，只比现有 .work 里的结果
 python benchmarks\baseline.py --compare benchmarks\baseline.json
 
@@ -44,12 +50,12 @@ python benchmarks\run.py --clean
 
 | 脚本 | 单独用法 | 作用 |
 |---|---|---|
-| `run.py` | `--suite quick\|full`、`--compare`、`--no-start`、`--clean` | 唯一入口，管进程生命周期 |
+| `run.py` | `--suite quick\|full`、`--compare`、`--ab`、`--no-start`、`--clean` | 唯一入口，管进程生命周期 |
 | `gen_scene.py` | `--nodes 1000 --depth 8 --verify` | 生成压力夹具 `.tscn` 并可用真引擎自查 |
-| `bench_rtt.py` | `--samples 200 --warmup 20` | 往返时延 p50/p95/p99/max + 帧地板 + 批量摊薄 |
+| `bench_rtt.py` | `--samples 300 --warmup 30`、`--io-thread off\|on\|both`、`--ab-rounds N`、`--compare A B` | 往返时延 p50/p95/p99/max + 帧地板 + 批量摊薄 + A/B 判定 |
 | `bench_tree.py` | `--depths 0,2,4,8 --limits 100,500,5000` | `scene.tree.get` 矩阵，含节点数/truncated |
 | `baseline.py` | `--compare`、`--threshold 20`、`--label` | 汇总成基线 / 判退化 |
-| `common.py` | —（被 import） | 连引擎、分位数、机器信息、异常兜底 |
+| `common.py` | —（被 import） | 连引擎、起停引擎、分位数、二进制指纹、异常兜底 |
 
 退出码统一：`0` 通过 / `1` 有指标退化 / `2` 环境没好 / `3` 预检没过 /
 `4` exe 被锁 / `5` 收尸不干净。
@@ -92,6 +98,49 @@ python benchmarks\run.py --clean
 要达标必须改成事件驱动或强制批量，属于传输模型问题，不是把序列化写快能解决的。
 `bench_rtt.py` / `bench_tree.py` 会自动检测这种"贴住帧地板"的情况并说明，
 而不是让你误以为实现退化了。
+
+## 二点五、A/B 对比：怎么证明"是这个开关起的作用"
+
+```powershell
+# 3 轮交替采集（off,on,off,on,off,on），同配置样本池化后出对照表
+python benchmarks\run.py --ab --ab-rounds 3 --build-params "target=editor dev_build=no"
+
+# 只比两份已有结果
+python benchmarks\bench_rtt.py --compare benchmarks\.work\rtt_off.json benchmarks\.work\rtt_on.json
+```
+
+`--io-thread both` 的两轮只差一个启动参数（`--agent-io-thread`）。怎么保证这张表可信，
+有三道闸门，缺一道结论就不成立：
+
+| 闸门 | 不通过会怎样 | 实现 |
+|---|---|---|
+| **变体真的生效了** | 参数没被识别，两次测的是同一份配置，差异全是噪声 | 读 `engine.stats → agent.io.io_thread`，A 必须 false、B 必须 true，否则 `exit 2` |
+| **两边同一个二进制** | 中间有人重编过，差异里混进构建差异 | 结果里记 `engine_binary.sha256_16`，不一致直接 `exit 2` |
+| **交替采集 + 样本池化** | 先把 A 跑完再跑 B，机器状态漂移会被算成 A 的效果 | `--ab-rounds N` 按 off,on,off,on… 交替；同配置样本合并后再算分位数 |
+
+不用"日志里有没有出现该参数"来判断变体生效：引擎默认不回显启动参数，
+日志没有它既可能是"不认识"，也可能只是"没打印"——两件完全不同的事不能共用一个信号。
+
+### 三次实测（同一台机器，1000 节点夹具）
+
+| 次序 | 二进制 | 轮数 | A p50 | B p50 | p50 变化 | p95 (A→B) | p99 (A→B) |
+|---|---|---|---|---|---|---|---|
+| 1 | `d79255b9…` | 2 | 10.837 ms | **0.816 ms** | −92.5% | 15.2 → 15.3 | 16.0 → 16.6 |
+| 2 | `d79255b9…` | 2 | 6.978 ms | **6.023 ms** | −13.7% | 17.2 → 8.2 | 34.5 → 13.0 |
+| 3 | `530dc432…` | 3 | 6.996 ms | **4.637 ms** | −33.7% | 11.0 → 13.1 | 16.3 → 20.1 |
+
+能说的结论，和不能说的结论：
+
+- ✅ **p50 方向一致**：三次都是开 IO 线程更快，幅度 13.7%~92.5% 差别很大，但方向没反过。
+- ❌ **尾部不一致**：p95/p99 一次持平、一次大幅变好、一次变差。所以**不能宣称尾部改善**。
+  第 3 次 B 的引擎自报"每帧预算用量" p99 从 127 µs 跳到 1023 µs（8 倍），说明 IO 线程
+  把工作攒成批交给主线程，主线程的瞬时占用反而更尖——这是需要单独看的问题。
+- ❌ **M4 验收线（p50 ≤ 3 ms）没达到**：最好的一次 4.637 ms。依然被主循环帧间隔（约 7.5 ms）压着。
+- ❌ 三次幅度差这么大，说明**当前机器上的测量方差大于效应本身**。第 1 次与第 2 次用的是
+  同一个二进制，结论却相反 —— 机器上同时有人在编译，这种环境下 p50 不可复现。
+
+**跑 A/B 的硬前提**：机器上不许有别的编译/构建任务。三次里的第 1 次赶上了并发编译，
+它的 p50（10.8 ms）比另外两次（6.98 ms）高出一半，那不是参数的效果。
 
 ## 三、回归门槛怎么用
 
@@ -150,7 +199,7 @@ python benchmarks\run.py --suite quick --compare benchmarks\baseline.json
 `project.godot`、`_verify.gd`、`rtt.json`、`tree.json`。
 
 - **不是**构建产物，**不是**测试夹具源文件 —— 是压力夹具，随时可删可重建。
-- 不要提交它：`.gitignore` 已忽略，`layout.toml` 的 `skip_dirs` 也含 `.work`。
+- 不要提交它：`.gitignore:16` 有 `.work/`，`specs/layout.toml` 的 `skip_dirs` 也含 `.work`。
 - 重新生成：
 
   ```powershell
@@ -173,15 +222,18 @@ VERIFY_LOAD_US=9464        # 引擎自报加载耗时 9.5 ms
 
 - ❌ 只报平均值。必须报 p50/p99，均值会掩盖长尾。
 - ❌ 在 `dev_build=yes` 上量。基准必须用 `target=editor`（或 release）。
-- ❌ 拿"只跑一次"的数字当结论。默认 200 次采样 + 20 次热身，热身不计入。
+- ❌ 拿"只跑一次"的数字当结论。默认 300 次采样 + 30 次热身，热身不计入。
 - ❌ 改了基准却不同步重录 `baseline.json` 并说明原因。
 - ❌ 把 `trip` 当成"引擎快慢"。它主要包含**等帧**，看 `batch.per_call_ms` 和 `engine`。
 - ❌ 不声明构建参数就比数字。`--build-params` 留空时基线记 `unknown`，跨构建比对无意义。
+- ❌ **A/B 时机器上还在编译**。实测同一个二进制两次跑出相反的结论，方差大于效应。
+- ❌ **只在日志里找参数名就宣称"开关生效"**。要读引擎自报的 `agent.io.io_thread`。
 
 ## 状态
 
-✅ 可运行（M1 阶段）。`bench_rtt` / `bench_tree` / `baseline` 已在真引擎上跑通，
-`baseline.json` 是首份基线（suite=quick）。
+✅ 可运行（M1–M4 阶段）。`bench_rtt` / `bench_tree` / `baseline` / `run.py --ab` 已在真引擎上跑通，
+`baseline.json` 是首份基线（**suite=full**）。A/B 的三道闸门（变体生效 / 二进制指纹 / 交替池化）
+都已实现并被真实运行验证过。
 
 尚未覆盖（等对应能力出现后再加）：`b1_idle` 空闲每帧开销、`b4_undo_cycle` 撤销周期
 （M3 才有撤销）、`dispatch_bench`（引擎内 C++ 直测，不经过网络）。

@@ -151,10 +151,10 @@ Node *_write_scene_root(String &r_error) {
 
 // 取一个 handle 型参数并解析成节点。失败时 r_out 已填好。
 bool _resolve_arg_node(HandleTable &r_handles, const Dictionary &p_args, const char *p_param,
-		Node *&r_node, ToolOutcome &r_out) {
+		Node *&r_node, ToolOutcome &r_out, int p_peer_id = -1) {
 	const int handle = p_args[p_param];
 	String reason;
-	const ResolveResult rr = _resolve_node(r_handles, handle, r_node, reason);
+	const ResolveResult rr = _resolve_node(r_handles, handle, r_node, reason, p_peer_id);
 
 	Dictionary data;
 	data["param"] = String(p_param);
@@ -440,7 +440,7 @@ ToolOutcome _tool_scene_node_create(ToolContext &p_ctx) {
 	Node *parent = scene_root;
 	if (args.has("parent")) {
 		ToolOutcome err;
-		if (!_resolve_arg_node(handles, args, "parent", parent, err)) {
+		if (!_resolve_arg_node(handles, args, "parent", parent, err, p_ctx.peer_id)) {
 			return err;
 		}
 	}
@@ -455,7 +455,7 @@ ToolOutcome _tool_scene_node_create(ToolContext &p_ctx) {
 	Node *owner = scene_root;
 	if (args.has("owner")) {
 		ToolOutcome err;
-		if (!_resolve_arg_node(handles, args, "owner", owner, err)) {
+		if (!_resolve_arg_node(handles, args, "owner", owner, err, p_ctx.peer_id)) {
 			return err;
 		}
 	}
@@ -668,7 +668,7 @@ ToolOutcome _tool_scene_node_delete(ToolContext &p_ctx) {
 
 	Node *node = nullptr;
 	ToolOutcome err;
-	if (!_resolve_arg_node(handles, args, "handle", node, err)) {
+	if (!_resolve_arg_node(handles, args, "handle", node, err, p_ctx.peer_id)) {
 		return err;
 	}
 
@@ -808,19 +808,27 @@ ToolOutcome _tool_scene_node_delete(ToolContext &p_ctx) {
 		return ToolOutcome::success(committed.data);
 	}
 
-	Dictionary removed;
-	removed["handle"] = int(args["handle"]);
-	removed["path"] = node_path;
-	removed["type"] = node_type;
-	removed["name"] = node_name;
-	if (!include_children) {
-		removed["children_moved_up"] = int(kids_keep.size());
-	}
+	// 一个能被直接喂回工具的节点描述。handle 用调用方传进来的那个（它就是
+	// 这次删除的根），path 用摘树前算好的逻辑路径。
+	Dictionary removed_root;
+	removed_root["handle"] = int(args["handle"]);
+	removed_root["path"] = node_path;
+	removed_root["type"] = node_type;
+
+	Array removed_nodes;
+	removed_nodes.push_back(removed_root);
 
 	Dictionary result;
-	result["removed"] = removed;
-	// 从树里摘掉的节点总数（含自己）。include_children=false 时就是 1。
-	result["removed_subtree_nodes"] = victim_count;
+	// 契约（specs/tools/scene.toml 的 scene.node.delete returns）：
+	//   removed             = 真正从树里摘掉的节点总数（含子树）
+	//   removed_nodes       = 被删的根节点（本次调用只有一个根）
+	//   removed_subtree_nodes = 其中属于子树的后代数量
+	// 三者满足 removed == len(removed_nodes) + removed_subtree_nodes。
+	// 早期实现把 removed 填成了节点对象、把 removed_subtree_nodes 填成了总数，
+	// 与 spec 的 int 定义冲突，client 拿它做算术会当场崩。
+	result["removed"] = victim_count;
+	result["removed_nodes"] = removed_nodes;
+	result["removed_subtree_nodes"] = victim_count - 1;
 
 	ToolOutcome out = ToolOutcome::success(result);
 	out.undo_seq = _write_seq(p_ctx);
@@ -847,7 +855,7 @@ ToolOutcome _tool_scene_node_set(ToolContext &p_ctx) {
 
 	Node *node = nullptr;
 	ToolOutcome err;
-	if (!_resolve_arg_node(handles, args, "handle", node, err)) {
+	if (!_resolve_arg_node(handles, args, "handle", node, err, p_ctx.peer_id)) {
 		return err;
 	}
 
@@ -983,11 +991,11 @@ ToolOutcome _tool_scene_node_reparent(ToolContext &p_ctx) {
 
 	Node *node = nullptr;
 	ToolOutcome err;
-	if (!_resolve_arg_node(handles, args, "handle", node, err)) {
+	if (!_resolve_arg_node(handles, args, "handle", node, err, p_ctx.peer_id)) {
 		return err;
 	}
 	Node *new_parent = nullptr;
-	if (!_resolve_arg_node(handles, args, "new_parent", new_parent, err)) {
+	if (!_resolve_arg_node(handles, args, "new_parent", new_parent, err, p_ctx.peer_id)) {
 		return err;
 	}
 
@@ -1117,11 +1125,11 @@ ToolOutcome _tool_scene_signal_connect(ToolContext &p_ctx) {
 
 	Node *node = nullptr;
 	ToolOutcome err;
-	if (!_resolve_arg_node(handles, args, "handle", node, err)) {
+	if (!_resolve_arg_node(handles, args, "handle", node, err, p_ctx.peer_id)) {
 		return err;
 	}
 	Node *target = nullptr;
-	if (!_resolve_arg_node(handles, args, "target", target, err)) {
+	if (!_resolve_arg_node(handles, args, "target", target, err, p_ctx.peer_id)) {
 		return err;
 	}
 
@@ -1217,6 +1225,26 @@ ToolOutcome _tool_scene_signal_connect(ToolContext &p_ctx) {
 	}
 
 	const Callable callable(target, method_name);
+
+	// 已经连上了就直接报 conflict，别让引擎在 commit 阶段把它变成 internal_error。
+	//
+	// 为什么必须提前判：connect 是幂等的"已经是连接状态"，Godot 会在
+	// ERR_FAIL_COND_MSG 里打一条 ERROR 并拒绝这次调用，于是事务提交失败、
+	// 工具回一个 internal_error —— 对 agent 来说这看起来像我们的 bug，
+	// 实际上是一个可判定的业务冲突（它重复调用了同一个连接）。
+	// spec 把这种情形定为 conflict(-32014)，并给 reason 让它能自己决定要不要跳过。
+	if (node->is_connected(signal_name, callable)) {
+		Dictionary data;
+		data["reason"] = "already_connected";
+		data["signal"] = String(signal_name);
+		data["target"] = scene_detail::scene_path(target);
+		data["method"] = String(method_name);
+		data["hint"] = String::utf8("这个连接已经存在，不用再连一次；要重建就先 disconnect（当前没有对应的工具，可删除节点或重开场景）");
+		return ToolOutcome::failure(rpc::ErrorCode::Conflict,
+				vformat(String::utf8("信号 \"%s\" 已经连接到 %s.%s"), String(signal_name),
+						scene_detail::scene_path(target), String(method_name)),
+				data);
+	}
 
 	const UndoOutcome begun = _begin_write(p_ctx,
 			_agent_action(vformat(String::utf8("连接信号 %s"), String(signal_name))));

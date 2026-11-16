@@ -89,13 +89,13 @@ notes  = "entries 元素为 {path, type, size_bytes, imported}"
 
 [[tool]]
 name       = "fs.read"
-summary    = "读项目内文本文件内容。二进制请用 fs.read_bytes 或 resource.info"
+summary    = "读项目内文件。文本返回原文（encoding=utf8），二进制返回 base64（encoding=base64）"
 capability = "fs.read"
 tier       = "T1"
 undo       = false
 dry_run    = false
 async      = false
-errors     = ["path_denied", "not_found", "quota_exceeded"]
+errors     = ["path_denied", "not_found", "quota_exceeded", "internal_error"]
 
 [[tool.params]]
 name        = "path"
@@ -110,10 +110,11 @@ required    = false
 default     = 262144
 min         = 1
 max         = 4194304
-description = "最多读多少字节。超出则 truncated=true"
+description = "读取上限。文本超出则截断（truncated=true）；二进制必须完整返回，超出则报 quota_exceeded"
 
 [[tool.returns]]
 fields = ["content", "bytes", "truncated", "encoding"]
+notes  = "encoding 取值 utf8 或 base64。二进制（含 NUL 字节，或不是合法 UTF-8）一律走 base64 且 truncated 恒为 false —— 截断的二进制等于损坏，所以宁可报 quota_exceeded。二进制硬上限 4 MiB（base64 膨胀 4/3 后仍要装进 8 MiB 帧）；若 max_bytes 小于文件大小，二进制会报错而不是截断（文本不会）。BOM 在文本路径里被剥掉。internal_error 只在读的过程中文件被改小（长度与 get_length 不一致）时出现 —— 那种情况不能把短的那段当完整数据返回"
 
 # ---------------------------------------------------------------------------
 
@@ -125,7 +126,7 @@ tier       = "T2"
 undo       = false
 dry_run     = true
 async      = false
-errors     = ["path_denied", "confirmation_required", "quota_exceeded", "invalid_params"]
+errors     = ["path_denied", "not_found", "confirmation_required", "quota_exceeded"]
 
 [[tool.params]]
 name        = "path"
@@ -147,7 +148,7 @@ description = "覆盖已存在文件时填 confirm_token"
 
 [[tool.returns]]
 fields = ["bytes_written", "path", "created"]
-notes  = "不可撤销。用户唯一的恢复手段是版本控制 —— 所以默认不失能"
+notes  = "不可撤销。用户唯一的恢复手段是版本控制 —— 所以默认不失能。dry_run 额外返回 would_write_bytes 且一个字节都不落盘"
 
 # ===========================================================================
 # 导入
@@ -155,30 +156,23 @@ notes  = "不可撤销。用户唯一的恢复手段是版本控制 —— 所�
 
 [[tool]]
 name       = "resource.reimport"
-summary    = "重新导入资源（改了源文件后让引擎刷新）。可能耗时，走异步任务"
+summary    = "重新导入资源（改了源文件后让引擎刷新）。同步阻塞，大工程可能几百毫秒"
 capability = "resource.write"
 tier       = "T2"
 undo       = false
 dry_run    = true
-async      = true
-errors     = ["path_denied", "not_found", "busy"]
+async      = false
+errors     = ["path_denied", "not_found", "invalid_params", "quota_exceeded", "precondition_failed", "unsupported"]
 
 [[tool.params]]
 name        = "paths"
 type        = "array"
 required    = true
-description = "要重新导入的路径列表（res:// 下）"
-
-[[tool.params]]
-name        = "force"
-type        = "bool"
-required    = false
-default     = false
-description = "true = 即使未变化也重导"
+description = "要重新导入的路径列表（res:// 下，元素为 string）"
 
 [[tool.returns]]
-fields = ["task_id", "queued"]
-notes  = "结果通过 task.finished 事件返回"
+fields = ["reimported", "blocked_ms"]
+notes  = "同步执行：这次调用返回时导入已经完成，既没有 task_id 也没有 task.finished 事件（M4 的任务队列落地后才可能有）。blocked_ms 是本次调用占用主线程的毫秒数（小数，可能是 0.x）。dry_run 返回 {dry_run, would_reimport, count} 且不碰文件系统。paths 为空/元素非字符串 → invalid_params；超过 256 条 → quota_exceeded；路径不存在 → not_found（整批前置校验，不会部分成功）"
 
 # ===========================================================================
 # 引擎与渲染（只读）
@@ -192,10 +186,11 @@ tier       = "T1"
 undo       = false
 dry_run    = false
 async      = false
-errors     = []
+errors     = ["internal_error"]
 
 [[tool.returns]]
 fields = ["version", "mode", "platform", "arch", "editor", "project_path", "agents", "build"]
+notes  = "agents 是 AgentHost::get_stats() 里与“监听/会话”有关的那几段（listening、listen_port、protocol_version、sessions、tools），细粒度性能数字在 engine.stats。Engine 单例取不到时 → internal_error"
 
 # ---------------------------------------------------------------------------
 
@@ -207,7 +202,7 @@ tier       = "T1"
 undo       = false
 dry_run    = false
 async      = false
-errors     = []
+errors     = ["invalid_params"]
 
 [[tool.params]]
 name        = "include"
@@ -217,19 +212,19 @@ description = "只取这些：frame, memory, objects, agent。省略则全给"
 
 [[tool.returns]]
 fields = ["frame", "memory", "objects", "agent"]
-notes  = "agent 段就是 docs/08 预算表的实测值（p50/p99/max）"
+notes  = "agent 段当前是 AgentHost::get_stats() 的原始字典，还没有 p50/p99/max 直方图（metrics/ 已实现但未接进这里，见 docs/11 待办）。include 里出现不认识的段名 → invalid_params（不静默忽略，否则 agent 会以为这台机器没数据）"
 
 # ---------------------------------------------------------------------------
 
 [[tool]]
 name       = "render.screenshot"
-summary    = "截当前视口。返回图片（大图走二进制旁路）。用于 agent 视觉自查"
+summary    = "截当前视口。返回 base64 图片（二进制旁路未启用）。用于 agent 视觉自查"
 capability = "render.read"
 tier       = "T2"
 undo       = false
 dry_run    = false
 async      = true
-errors     = ["precondition_failed", "unsupported", "busy"]
+errors     = ["precondition_failed", "unsupported", "quota_exceeded"]
 
 [[tool.params]]
 name        = "viewport"
@@ -257,5 +252,5 @@ max         = 3840
 description = "超过就等比缩小（省 token 也省传输）"
 
 [[tool.returns]]
-fields = ["__bin__", "width", "height", "format", "bytes"]
-notes  = "__bin__ 是二进制旁路的流 id（docs/05 §12）"
+fields = ["__bin__", "base64", "width", "height", "format", "bytes", "downscaled"]
+notes  = "__bin__ 是二进制旁路的流 id（docs/05 §12），**当前恒为空串**：旁路还没实现，真正的负载在 base64。downscaled 表示是否因为超过单帧上限被缩过图。编辑器里 viewport=game 返回 unsupported（内嵌游戏窗口未接入，不拿编辑器画面冒充）。headless 下没有渲染输出 → precondition_failed"

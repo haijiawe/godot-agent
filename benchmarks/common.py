@@ -12,6 +12,7 @@
 
 from __future__ import annotations
 
+import hashlib
 import json
 import math
 import os
@@ -128,6 +129,35 @@ def recorded_engine_version(exe_hint: str | None = None) -> str:
         if v != "unknown":
             return v
     return "unknown"
+
+
+def engine_identity(exe: str | None) -> dict:
+    """给引擎二进制留指纹：size / mtime / sha256 前 16 位。
+
+    为什么必须有这个：A/B 的可信度首先取决于"两次测的是同一个二进制"。
+    在有人同时编译的机器上，两轮之间 exe 被重写过，差异就会被算到被比较的
+    那个开关头上——那是把构建流水线说成性能收益。
+
+    sha256 前 16 位（64 bit）足够区分不同构建，又不至于让 JSON 里出现
+    60 多字符的哈希；要完整哈希时按需自己算。
+    """
+    if not exe or not os.path.isfile(exe):
+        return {"available": False}
+    try:
+        st = os.stat(exe)
+        digest = hashlib.sha256()
+        with open(exe, "rb") as f:
+            for chunk in iter(lambda: f.read(1 << 20), b""):
+                digest.update(chunk)
+        return {
+            "available": True,
+            "name": os.path.basename(exe),
+            "size": st.st_size,
+            "mtime": time.strftime("%Y-%m-%dT%H:%M:%S", time.localtime(st.st_mtime)),
+            "sha256_16": digest.hexdigest()[:16],
+        }
+    except OSError:
+        return {"available": False}
 
 
 # ---------------------------------------------------------------------------

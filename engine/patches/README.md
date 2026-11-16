@@ -49,6 +49,33 @@ git -C engine/godot checkout -- .
 git -C engine/godot clean -fd
 ```
 
+## 怎么验证补丁还能应用
+
+**每次上游更新后、每次发版前**都要跑一次。别靠"应该没问题"——补丁漂移的表现是
+`git apply` 在你要发版的那天早上失败，而不是提前三天告诉你。
+
+一条命令（浅克隆一份干净上游，逐个 `git apply --check`，不改任何东西）：
+
+```powershell
+python tools\rebase-check.py                # 默认演练 upstream/master
+python tools\rebase-check.py --ref origin/4.8
+python tools\rebase-check.py --mode local    # 离线：在已有检出上只读检查
+```
+
+输出三件事：上游树里有没有 `modules/agenthost`（模块名被占就必须改名）、
+每个 patch 能不能干净应用、冲突出在哪个文件。
+
+手工版（等价，想在克隆里自己看的时候用）：
+
+```powershell
+git clone --depth 1 --branch master https://github.com/godotengine/godot.git <临时目录>
+git -C <临时目录> apply --check <本仓库>/engine/patches/0001-editor-zh-hans-supplement.patch
+# exit 0 = 干净；非 0 = 上下文漂移，用 -3 看冲突处
+git -C <临时目录> apply -3 <本仓库>/engine/patches/0001-editor-zh-hans-supplement.patch
+```
+
+实测记录与"已知会冲突的文件"见 [../../docs/15-release.md](../../docs/15-release.md)。
+
 ## 上游更新后重放
 
 ```powershell

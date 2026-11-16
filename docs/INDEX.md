@@ -18,9 +18,10 @@
 | 09 | [09-build-and-verify.md](09-build-and-verify.md) | 构建矩阵、验收命令、故障处理 | ✅ |
 | 10 | [10-directory-rules.md](10-directory-rules.md) | **目录规则**：人和 agent 都能执行 | ✅ |
 | 11 | [11-roadmap.md](11-roadmap.md) | M0–M7 里程碑与验收标准 | ✅ |
-| 12 | [12-glossary.md](12-glossary.md) | **中英术语对照**：英文术语 → 中文名 → 一句话解释 | 编写中 |
-| 13 | [13-ui-chinese.md](13-ui-chinese.md) | 编辑器界面中文化：语言开关、TTR 铁律、模块自带译文的接法 | 编写中 |
-| 14 | [14-ux-operations.md](14-ux-operations.md) | **UX 操作**：命令层 / 状态层 / 输入注入层的取舍与验收 | 编写中 |
+| 12 | [12-glossary.md](12-glossary.md) | **中英术语对照**：英文术语 → 中文名 → 一句话解释 | 已完成 |
+| 13 | [13-ui-chinese.md](13-ui-chinese.md) | 编辑器界面中文化：语言开关、TTR 铁律、模块自带译文的接法 | 已完成 |
+| 14 | [14-ux-operations.md](14-ux-operations.md) | **UX 操作**：命令层 / 状态层 / 输入注入层的取舍与验收 | 已完成 |
+| 15 | [15-release.md](15-release.md) | **打包与升级**：`tools/package.py` 打包检查、`tools/rebase-check.py` 上游 rebase 演练、回滚表 | 已完成 |
 
 ## 决策记录（ADR）
 

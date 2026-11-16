@@ -5,6 +5,8 @@
 #include "core/os/os.h"
 #include "core/variant/array.h"
 
+#include "event/event_hub.h"
+
 namespace agenthost {
 
 namespace {
@@ -171,6 +173,22 @@ Dispatcher::~Dispatcher() = default;
 
 void Dispatcher::set_sink(RpcSink *p_sink) {
 	sink_ = p_sink;
+
+	// 出站口同时转发给事件中枢：事件与回包走**同一个** sink（同一条连接、同一套
+	// 对端身份），否则事件会永远发不出去或发到错误的 peer 上。
+	// 这里不判断 hub_ 的构造顺序：AgentHost 里两者谁先建都可能（现在先建 dispatcher），
+	// set_event_hub() 里也会补一次 sink 转发，两个方向都兜住。
+	if (hub_ != nullptr) {
+		hub_->set_sink(p_sink);
+	}
+}
+
+void Dispatcher::set_event_hub(EventHub *p_hub) {
+	hub_ = p_hub;
+	if (hub_ != nullptr) {
+		// 补一次转发：调用方可能在 set_sink() 之后才注入 hub（现在就是这个顺序）。
+		hub_->set_sink(sink_);
+	}
 }
 
 void Dispatcher::set_undo_service(UndoService *p_service, UndoAvailabilityFn p_fn, void *p_ctx) {
@@ -204,7 +222,7 @@ const char *const *Dispatcher::read_only_capabilities(int &r_count) {
 }
 
 void Dispatcher::set_editor_launch() {
-	// 只读 6 个 + 写入 6 个 = [profiles.editor] 的 12 个。
+	// 只读 7 个 + 写入 8 个 = [profiles.editor] 的 15 个（两边都从常量数组拼，不另抄一份）。
 	// 用叠加而不是另抄一份完整清单：两份清单一旦哪天不同步，
 	// 症状是"某个读工具在写模式下消失了"，很难查。
 	launch_capabilities_.clear();
@@ -239,6 +257,11 @@ Dispatcher::Session &Dispatcher::_session(int p_peer_id) {
 
 void Dispatcher::_drop_session(int p_peer_id) {
 	sessions_.erase(p_peer_id);
+
+	// 快照是按 peer 存的，peer 走了必须擦掉：否则 peer_id 复用时
+	// 新连接会拿到旧会话的 tools.list（能力位不同 = 越权可见）。
+	// 快照里没有任何引擎对象，删除只是释放几个 std::string，不会碰主线程状态。
+	_fast_remove_snapshot(p_peer_id);
 }
 
 bool Dispatcher::_is_visible(const Session &p_session, const ToolDef &p_def) const {
@@ -289,6 +312,68 @@ Dictionary Dispatcher::_limits_dict() const {
 	limits["main_thread_budget_us_per_frame"] = limits_.main_thread_budget_us_per_frame;
 	limits["max_resource_leases"] = handles_.max_leases();
 	return limits;
+}
+
+// ---------------------------------------------------------------------------
+// 线程无关方法的快照（主线程生成，IO 线程只读）
+// ---------------------------------------------------------------------------
+//
+// 为什么要预渲染成字符串而不是存 Dictionary：
+// 4.4+ 的 RefCounted 引用计数**不是原子**的，一个 String/Dictionary 被两个线程
+// 同时拷贝就会把计数器踩坏（偶发、不可复现、难查）。所以跨线程的这一份数据里
+// 只能有 std::string，IO 线程只做拼接，永远不碰 Variant。
+//
+// 为什么是"握手时一次性生成"而不是每次请求现算：
+// tools.list 的 params 档要遍历 44 个工具、每个都建 Dictionary，几百微秒起步，
+// 而快路径的意义就是把 p50 压到 3 ms 以下。可见性只在两个时刻变——握手定下
+// 能力位、撤销栈从不可用变可用——所以只需要在这两处重建。
+
+void Dispatcher::_rebuild_fast_snapshot(int p_peer_id) {
+	const HashMap<int, Session>::ConstIterator it = sessions_.find(p_peer_id);
+	if (!it) {
+		return;
+	}
+	const Session &s = it->value;
+	if (!s.handshaked) {
+		// 没握手就没有能力位，谈不上"可见工具集"。等握手时再建。
+		return;
+	}
+
+	LocalVector<const ToolDef *> tools;
+	registry_.list_sorted(tools);
+
+	Vector<String> names;
+	Vector<String> entries;
+	Vector<String> schemas;
+	int visible = 0;
+	for (const ToolDef *def : tools) {
+		if (!_is_visible(s, *def)) {
+			continue;
+		}
+		visible++;
+		names.push_back(String::utf8(def->name));
+		// 与 _method_tools_list 的 params 档共用同一个 _tool_entry()：
+		// 快路径与主路径给出的字段必须完全一致，否则 agent 会因为"同一个方法
+		// 两次调用形状不同"而解析失败（这种 bug 极难从日志看出来）。
+		entries.push_back(JSON::stringify(_tool_entry(*def)));
+		schemas.push_back(JSON::stringify(build_tool_schema(*def)));
+	}
+
+	_fast_install_snapshot(p_peer_id, s.session_id, _visible_etag(s), visible, names, entries, schemas);
+}
+
+void Dispatcher::_rebuild_all_fast_snapshots() {
+	// 同一把锁里不做事：先拷出 peer_id 列表，再逐个重建（重建要遍历注册表，
+	// 也要建 Variant，慢且不能持锁）。
+	Vector<int> peers;
+	for (const KeyValue<int, Session> &kv : sessions_) {
+		if (kv.value.handshaked) {
+			peers.push_back(kv.key);
+		}
+	}
+	for (int i = 0; i < peers.size(); i++) {
+		_rebuild_fast_snapshot(peers[i]);
+	}
 }
 
 // ---------------------------------------------------------------------------
@@ -400,7 +485,8 @@ Dictionary Dispatcher::_error(const Variant &p_id, rpc::ErrorCode p_code, const 
 // ---------------------------------------------------------------------------
 
 Dictionary Dispatcher::on_message(int p_peer_id, const Dictionary &p_msg) {
-	requests_total_++;
+	requests_total_.fetch_add(1, std::memory_order_relaxed);
+	_refresh_stat_mirrors();
 
 	String method;
 	Variant id;
@@ -410,7 +496,7 @@ Dictionary Dispatcher::on_message(int p_peer_id, const Dictionary &p_msg) {
 	Dictionary frame_data;
 
 	if (!_check_frame(p_msg, method, id, has_id, frame_error, frame_message, frame_data)) {
-		errors_total_++;
+		errors_total_.fetch_add(1, std::memory_order_relaxed);
 		// 结构错误立刻回：这类错误不碰引擎状态，不需要等主线程。
 		return _error(has_id ? id : Variant(), frame_error, frame_message, frame_data);
 	}
@@ -455,7 +541,7 @@ Dictionary Dispatcher::on_message(int p_peer_id, const Dictionary &p_msg) {
 
 	// 有积压：入队，由主线程 on_frame 按预算执行。
 	if (s.pending >= limits_.max_pending_requests_per_peer) {
-		errors_total_++;
+		errors_total_.fetch_add(1, std::memory_order_relaxed);
 		Dictionary data;
 		data["limit"] = limits_.max_pending_requests_per_peer;
 		data["actual"] = s.pending;
@@ -486,6 +572,15 @@ void Dispatcher::on_peer_gone(int p_peer_id) {
 	// 先回收句柄租约再删会话：租约表是全局的，会话没了但租约还在会把配额慢慢吃光。
 	handles_.release_peer(p_peer_id);
 	_drop_session(p_peer_id);
+
+	// 事件订阅也必须跟着 peer 一起消失。不清理的后果不是"多发几条"，而是：
+	// peer_id 会被 io/ 复用，下一个连上来的人会凭空收到上一个人的事件
+	// （它没订阅过），同时限流时间戳还挂着，它的前几条事件会被莫名挡掉。
+	if (hub_ != nullptr) {
+		hub_->peer_gone(p_peer_id);
+	}
+
+	_refresh_stat_mirrors();
 }
 
 uint64_t Dispatcher::on_frame(uint64_t p_budget_us) {
@@ -515,6 +610,20 @@ uint64_t Dispatcher::on_frame(uint64_t p_budget_us) {
 	if (queue_head_ >= 128) {
 		_compact_queue();
 	}
+
+	// 撤销可用性会中途变化（编辑器在 SCENE 级初始化之后才建好撤销栈，实测是从
+	// false 变 true）。它是可见性的第二道门槛，一变就有一批工具进出 tools.list，
+	// 所以快照必须重建——否则快路径会一直用握手那一刻的旧工具集。
+	// 每帧比一次的成本是一个函数指针调用，可以忽略。
+	const bool undo_now = is_undo_available();
+	if (undo_now != fast_last_undo_available_) {
+		fast_last_undo_available_ = undo_now;
+		_rebuild_all_fast_snapshots();
+	}
+
+	// 快路径要读的计数镜像在这里刷新：on_frame 是每帧必经的收敛点，
+	// 在这里刷一次就能保证 agent.stats 的数字最多滞后一帧。
+	_refresh_stat_mirrors();
 
 	const uint64_t used = OS::get_singleton()->get_ticks_usec() - start;
 	frame_budget_used_us_.observe(used);
@@ -579,9 +688,26 @@ Dispatcher::ExecOut Dispatcher::_execute_inner(int p_peer_id, const Dictionary &
 		s.pending--;
 	}
 
-	CallResult cr = _route(s, method, params);
+	// 记下"正在执行的是哪条请求"，跑完再恢复。$/cancel 靠它区分
+	// "还在队列里（能取消）"和"已经在跑（取消不了）"。
+	// 保存/恢复而不是只置位：万一将来出现重入（工具内部再走一次分发），
+	// 恢复外层比留下一个错的 id 安全。
+	const bool saved_in_flight = in_flight_active_;
+	const Variant saved_in_flight_id = in_flight_id_;
+	const int saved_in_flight_peer = in_flight_peer_;
+	in_flight_active_ = has_id;
+	if (has_id) {
+		in_flight_id_ = id;
+	}
+	in_flight_peer_ = p_peer_id;
+
+	CallResult cr = _route(s, method, params, id, has_id);
+
+	in_flight_active_ = saved_in_flight;
+	in_flight_id_ = saved_in_flight_id;
+	in_flight_peer_ = saved_in_flight_peer;
 	if (!cr.ok) {
-		errors_total_++;
+		errors_total_.fetch_add(1, std::memory_order_relaxed);
 	}
 
 	if (!has_id) {
@@ -599,7 +725,8 @@ Dispatcher::ExecOut Dispatcher::_execute_inner(int p_peer_id, const Dictionary &
 	return out;
 }
 
-Dispatcher::CallResult Dispatcher::_route(Session &r_session, const String &p_method, const Dictionary &p_params) {
+Dispatcher::CallResult Dispatcher::_route(Session &r_session, const String &p_method, const Dictionary &p_params,
+		const Variant &p_request_id, bool p_has_request_id) {
 	const StringName m(p_method);
 
 	// agent.hello 是唯一允许在握手前调用的方法。
@@ -636,7 +763,7 @@ Dispatcher::CallResult Dispatcher::_route(Session &r_session, const String &p_me
 		return _method_tools_schema(r_session, p_params);
 	}
 	if (m == StringName(rpc::kMethodToolsCall)) {
-		return _method_tools_call(r_session, p_params);
+		return _method_tools_call(r_session, p_params, p_request_id, p_has_request_id);
 	}
 	if (m == StringName(rpc::kMethodAgentStats)) {
 		return _method_stats(r_session, p_params);
@@ -652,20 +779,29 @@ Dispatcher::CallResult Dispatcher::_route(Session &r_session, const String &p_me
 		cr.close_reason = p_params.has("reason") ? String(p_params["reason"]) : String::utf8("agent.bye");
 		return cr;
 	}
-	if (m == StringName(rpc::kMethodAgentSubscribe) || m == StringName(rpc::kMethodAgentUnsubscribe)) {
-		return _method_unsupported(p_method);
+	if (m == StringName(rpc::kMethodAgentSubscribe)) {
+		return _method_agent_subscribe(r_session, p_params);
+	}
+	if (m == StringName(rpc::kMethodAgentUnsubscribe)) {
+		return _method_agent_unsubscribe(r_session, p_params);
 	}
 	if (m == StringName(rpc::kMethodCancel)) {
-		// M1 没有异步任务，取消是空操作但要回成功：失败会误导控制面以为协议坏了。
-		CallResult cr;
-		Dictionary r;
-		cr.value = r;
-		return cr;
+		return _method_cancel(r_session, p_params);
 	}
 	if (m == StringName(rpc::kMethodProgress)) {
+		// $/progress 在协议里的方向是**服务端 → 客户端**（specs/protocol.toml 的
+		// summary 与 docs/05 §6 都这么写）。客户端调它属于方向用错，不是"服务端
+		// 不支持这个方法"。以前这里返回空成功：那等于告诉客户端"进度我收到了"，
+		// 而服务端什么都不做——比报错更容易让调用方把协议实现错。
+		//
+		// 用 unsupported（-32009）而不是 method_not_found（-32601）：方法确实
+		// 存在，只是不在这个方向上；客户端据此能把"版本不一致"和"方向搞反"分开。
 		CallResult cr;
-		Dictionary r;
-		cr.value = r;
+		cr.ok = false;
+		cr.error = rpc::ErrorCode::Unsupported;
+		cr.message = String::utf8("$/progress 是服务端发往客户端的通知，客户端不应调用它");
+		cr.data["direction"] = "server_to_client";
+		cr.data["method"] = p_method;
 		return cr;
 	}
 
@@ -684,6 +820,48 @@ Dispatcher::CallResult Dispatcher::_method_unsupported(const String &p_method) c
 	cr.data["method"] = p_method;
 	cr.data["milestone"] = "M2";
 	return cr;
+}
+
+
+// ---------------------------------------------------------------------------
+// $/cancel
+//
+// 真实语义（尽力而为，**不是**"取消一定成功"）：
+//
+//   1. 目标还在队列里、一次都没开始执行 → 直接从队列摘掉，工具不会被调用，
+//      并按 docs/05 §6 给**原请求的 id** 回 -32004 cancelled。这是唯一能保证
+//      "什么都没发生"的取消，所以返回值里写 effect = "not_executed"。
+//
+//   2. 目标正在执行 → 回 canceled = false / reason = "already_running"。
+//      工具是同步函数指针（ToolFn），没有协作式取消点；从外部打断一个正在跑的
+//      同步调用，C++ 里只有强杀线程/信号这类手段，而它们会在引擎里留下写了一半
+//      的节点树。所以这里**如实说不能取消**：假装成功会让客户端把随后那条真实
+//      回包当噪声丢掉，可工具其实已经把场景改了。
+//
+//   3. id 不存在（已完成 / 从未有过 / 属于别的 peer）→ not_found。
+//
+// 为什么必须校验 peer：JSON-RPC 的 id 只在**一条连接内**唯一。只按 id 匹配等于
+// 让一个客户端能取消另一个客户端（或另一个会话）的请求——那是一个越权洞。
+//
+// 边界：内联模式（sink_ == nullptr）下队列恒为空（on_message 在 sink 为空时
+// 直接执行，不入队），所以"从队列摘除"这条路径走不到，只会回 already_running
+// 或 not_found。这是内联模式的性质，不是遗漏。
+
+// ---------------------------------------------------------------------------
+// 跨线程计数镜像
+// ---------------------------------------------------------------------------
+
+void Dispatcher::_refresh_stat_mirrors() {
+	// 这些值是主线程独占的（sessions_ / queue_ / handles_ 都不是线程安全的），
+	// 而 agent.stats 的快路径要在 IO 线程读它们，所以刷一份原子镜像。
+	//
+	// 代价与取舍：最多滞后一帧。真正精确的做法是让 agent.stats 回主线程，
+	// 但那正好丢掉整条快路径的收益——而 agent.stats 本来就是"抓取瞬间的观测值"，
+	// 一帧的滞后不影响任何决策（它不会用 peers 的数量做控制流）。
+	stat_handles_.store(handles_.handle_count(), std::memory_order_relaxed);
+	stat_leases_.store(handles_.lease_count(), std::memory_order_relaxed);
+	stat_peers_.store(sessions_.size(), std::memory_order_relaxed);
+	stat_queued_.store(int(queue_.size()) - queue_head_, std::memory_order_relaxed);
 }
 
 // ---------------------------------------------------------------------------
@@ -785,7 +963,15 @@ Dispatcher::CallResult Dispatcher::_method_hello(Session &r_session, const Dicti
 	if (!missing.is_empty()) {
 		cr.ok = false;
 		cr.error = rpc::ErrorCode::CapabilityDenied;
-		cr.message = String::utf8("申请的能力位超出启动层上限（默认只读 6 个；写能力需启动时加 --agent-write）");
+		// 数字从常量和启动档现算，别写死：只读档从 6 加到 7 时这行文案曾经没跟上，
+	// 真机报错会照抄错数字，agent 于是以为自己少数了一个能力位。
+	int launch_count = 0;
+	read_only_capabilities(launch_count);
+	int write_count = 0;
+	editor_write_capabilities(write_count);
+	cr.message = vformat(
+			String::utf8("申请的能力位超出启动层上限（当前启动档只读 %d 个、写 %d 个；写能力需启动时加 --agent-write）"),
+			launch_count, write_count);
 		cr.data["missing"] = missing;
 		return cr;
 	}
@@ -831,6 +1017,14 @@ Dispatcher::CallResult Dispatcher::_method_hello(Session &r_session, const Dicti
 	r["tools_etag"] = _visible_etag(r_session);
 	r["tool_count"] = visible_count;
 	r["limits"] = _limits_dict();
+
+	// 握手成功 = 能力位定下来了 = 可见工具集定下来了。线程无关方法的快照
+	// 在这一刻生成（之后只有撤销可用性变化才会重建）。
+	//
+	// 为什么不在构造时做：构造发生在 SCENE 级初始化，那时编辑器还没起来，
+	// 撤销可用性是 false，生成的快照会漏掉全部写工具。
+	_rebuild_fast_snapshot(r_session.peer_id);
+	_refresh_stat_mirrors();
 
 	cr.value = r;
 	return cr;
@@ -961,7 +1155,8 @@ Dispatcher::CallResult Dispatcher::_method_tools_schema(const Session &r_session
 // tools.call
 // ---------------------------------------------------------------------------
 
-Dispatcher::CallResult Dispatcher::_method_tools_call(Session &r_session, const Dictionary &p_params) {
+Dispatcher::CallResult Dispatcher::_method_tools_call(Session &r_session, const Dictionary &p_params,
+		const Variant &p_request_id, bool p_has_request_id) {
 	CallResult cr;
 
 	if (!p_params.has("name") || p_params["name"].get_type() != Variant::STRING) {
@@ -1016,11 +1211,15 @@ Dispatcher::CallResult Dispatcher::_method_tools_call(Session &r_session, const 
 		return cr;
 	}
 
+	// timeout_ms 的解析结果要留到执行之后用：它不再只是"范围校验"，
+	// 而是真的会变成一个中断信号（见下面 CancelCtx 的说明）。
+	// -1 = 客户端没给，用 --agent 层的默认值（当前不设超时，与 M1 一致）。
+	int64_t timeout_ms = -1;
 	if (p_params.has("timeout_ms")) {
 		const Variant &tv = p_params["timeout_ms"];
 		// 同样：线上整数一律是 FLOAT，必须归一化后再比范围。
-		int64_t timeout_ms = 0;
-		if (!coerce_int(tv, timeout_ms)) {
+		int64_t parsed_ms = 0;
+		if (!coerce_int(tv, parsed_ms)) {
 			cr.ok = false;
 			cr.error = rpc::ErrorCode::InvalidParams;
 			cr.message = String::utf8("timeout_ms 必须是整数");
@@ -1028,13 +1227,14 @@ Dispatcher::CallResult Dispatcher::_method_tools_call(Session &r_session, const 
 			cr.data["got"] = tv;
 			return cr;
 		}
-		if (timeout_ms < 1 || timeout_ms > limits_.max_request_timeout_ms) {
+		if (parsed_ms < 1 || parsed_ms > limits_.max_request_timeout_ms) {
 			cr.ok = false;
 			cr.error = rpc::ErrorCode::InvalidParams;
 			cr.message = vformat(String::utf8("timeout_ms 应在 [1, %d] 之间"), limits_.max_request_timeout_ms);
 			cr.data["param"] = "timeout_ms";
 			return cr;
 		}
+		timeout_ms = parsed_ms;
 	}
 
 	// 参数校验在这里做，工具实现里不再重复检查：一个决定只写一次。
@@ -1068,16 +1268,107 @@ Dispatcher::CallResult Dispatcher::_method_tools_call(Session &r_session, const 
 	// 而"这次撤销失败"是一条错误响应。
 	ctx.undo = undo_;
 
+	// 进度通道：只有"带 id 的请求"才有地方挂进度——通知帧没有 id，客户端
+	// 无从归属，发了只是让对端困惑。route 放栈上而不是 Dispatcher 成员：
+	// 同一条连接上若将来出现重入（工具内部再走一次分发），栈上对象天然
+	// 按调用嵌套，成员会被覆盖。
+	ProgressRoute route;
+	if (p_has_request_id) {
+		route.dispatcher = this;
+		route.peer_id = r_session.peer_id;
+		route.request_id = p_request_id;
+		ctx.progress = &Dispatcher::_progress_trampoline;
+		ctx.progress_ctx = &route;
+	}
+
 	const uint64_t t0 = OS::get_singleton()->get_ticks_usec();
+
+	// 中断通道（M4）。两个信号合并成"该不该停"一个问题传给工具：
+	//   - 超时到点（timeout_ms 给了才有）；
+	//   - 对端发来 $/cancel 且目标就是这条请求。
+	//
+	// 为什么必须协作：主线程上跑的是引擎的 C++ 栈，没有任何办法安全地强行
+	// 终止它（TerminateThread 会留下半改的 Node 和半进撤销栈的 action）。
+	// 所以 dispatcher 能做两件事：(a) 给工具一个可靠的问询口；(b) 工具不配合时
+	// 在事后如实报"超时且工具未响应中断"——绝不假装成功，也不假装已被中止。
+	cancel_requested_.store(false, std::memory_order_relaxed);
+	CancelCtx cancel_ctx;
+	cancel_ctx.dispatcher = this;
+	cancel_ctx.deadline_us = (timeout_ms > 0) ? (t0 + uint64_t(timeout_ms) * 1000u) : 0;
+	ctx.cancelled_fn = &Dispatcher::_cancel_trampoline;
+	ctx.cancel_ctx = &cancel_ctx;
+
 	const ToolOutcome outcome = def->fn(ctx);
 	const uint64_t elapsed_us = OS::get_singleton()->get_ticks_usec() - t0;
 
+	// 只统计工具函数本身：解帧、参数校验、回包组装都不算，
+	// 否则"哪个工具慢"会被协议开销淹没。
+	tool_time_us_.observe(elapsed_us);
+
+	const bool deadline_passed = cancel_ctx.deadline_us != 0 && OS::get_singleton()->get_ticks_usec() >= cancel_ctx.deadline_us;
+	const bool was_cancelled = cancel_requested_.load(std::memory_order_relaxed);
+	// 标记是"本请求的"，必须清掉：否则下一个请求会立刻看到 true 自杀。
+	cancel_requested_.store(false, std::memory_order_relaxed);
+
 	if (!outcome.ok) {
-		cr.ok = false;
-		cr.error = outcome.error;
 		cr.message = outcome.message;
 		cr.data = outcome.error_data;
 		cr.data["tool"] = name;
+
+		// 工具自己停下了（说明它查过 ctx.cancelled()）：按真实原因归类。
+		// 超时优先于显式取消 —— 两者同时成立时，超时是那个能解释"为什么慢"的。
+		if (outcome.error == rpc::ErrorCode::Cancelled) {
+			cr.ok = false;
+			cr.error = deadline_passed ? rpc::ErrorCode::Timeout : rpc::ErrorCode::Cancelled;
+			cr.data["elapsed_ms"] = int64_t(elapsed_us / 1000);
+			cr.data["interrupted"] = true;
+			cr.data["by"] = deadline_passed ? "timeout" : "cancel";
+			return cr;
+		}
+
+		cr.ok = false;
+		cr.error = outcome.error;
+		return cr;
+	}
+
+	// 工具跑完了，但已经超过 deadline：**不能报成功**。
+	//
+	// 报成功会让 agent 得到一个"超时了却成功了"的矛盾结论；而报 timeout 又可能
+	// 让它重试一次已经生效的写操作。折中是：如实报 timeout，并明确写出
+	// "工具没有响应中断，副作用可能已经发生"，同时把已经算出来的结果放进
+	// data 里（有的话），让 agent 有办法自己判断要不要重试。
+	if (deadline_passed) {
+		cr.ok = false;
+		cr.error = rpc::ErrorCode::Timeout;
+		cr.message = vformat(String::utf8("%s 超过 %d ms 仍未结束（已耗时 %d ms）；工具未响应中断信号，副作用可能已经发生"),
+				name, int(timeout_ms), int(elapsed_us / 1000));
+		cr.data["tool"] = name;
+		cr.data["elapsed_ms"] = int64_t(elapsed_us / 1000);
+		cr.data["timeout_ms"] = timeout_ms;
+		cr.data["interrupted"] = false;
+		cr.data["by"] = "timeout";
+		cr.data["completed"] = true;
+		// 结果仍然给出：它是真实发生的，藏起来只会让 agent 更想重试。
+		cr.data["result"] = outcome.value;
+		if (outcome.undo_seq > 0) {
+			cr.data["undo_seq"] = int64_t(outcome.undo_seq);
+		} else {
+			cr.data["undo_seq"] = Variant();
+		}
+		return cr;
+	}
+
+	// 工具查到了 $/cancel 并且干净地提前返回了（带部分结果）——这种情况按取消报，
+	// 但把部分结果一并给出去：agent 需要知道"已经做到哪了"。
+	if (was_cancelled) {
+		cr.ok = false;
+		cr.error = rpc::ErrorCode::Cancelled;
+		cr.message = vformat(String::utf8("%s 被 $/cancel 中止（已完成的部分在 data.result 里）"), name);
+		cr.data["tool"] = name;
+		cr.data["elapsed_ms"] = int64_t(elapsed_us / 1000);
+		cr.data["interrupted"] = true;
+		cr.data["by"] = "cancel";
+		cr.data["result"] = outcome.value;
 		return cr;
 	}
 
@@ -1099,40 +1390,80 @@ Dispatcher::CallResult Dispatcher::_method_tools_call(Session &r_session, const 
 }
 
 // ---------------------------------------------------------------------------
-// agent.stats
+// agent.stats / engine.stats 的指标
 // ---------------------------------------------------------------------------
+
+// 把一份直方图摊成字典。
+//
+// 三份直方图共用这一个出口：agent 侧要按同样的键做自适应超时，键名一模一样
+// 才不用为每个指标写一遍解析。`count` 与 `samples` 都给（历史原因：latency 用
+// count、frame_budget 用 samples），新代码请只认 count。
+static Dictionary _histogram_dict(const Histogram &p_hist, const char *p_count_key) {
+	Dictionary d;
+	d[p_count_key] = int64_t(p_hist.count());
+	// 老字段名沿用（frame_budget 历史上叫 samples），额外补一个统一的 count，
+	// 让控制面只写一种解析。两个键值相同。
+	if (String::utf8(p_count_key) != String("count")) {
+		d["count"] = int64_t(p_hist.count());
+	}
+	d["p50_us"] = int64_t(p_hist.percentile(50.0));
+	d["p95_us"] = int64_t(p_hist.percentile(95.0));
+	d["p99_us"] = int64_t(p_hist.percentile(99.0));
+	d["max_us"] = int64_t(p_hist.max());
+	return d;
+}
+
+Dictionary Dispatcher::get_metrics() const {
+	Dictionary m;
+	// 单条请求的端到端耗时（含排队与 JSON 解析）。
+	m["latency"] = _histogram_dict(request_latency_us_, "count");
+	// 每帧主线程被我们占用的时间（空转帧也采样）。
+	m["frame_budget"] = _histogram_dict(frame_budget_used_us_, "samples");
+	// 只有工具函数本身。回答"哪个工具慢"要看这一份。
+	m["tool_time"] = _histogram_dict(tool_time_us_, "count");
+	return m;
+}
 
 Dispatcher::CallResult Dispatcher::_method_stats(const Session &r_session, const Dictionary &p_params) const {
 	CallResult cr;
 
-	Dictionary latency;
-	latency["count"] = int64_t(request_latency_us_.count());
-	latency["p50_us"] = int64_t(request_latency_us_.percentile(50.0));
-	latency["p99_us"] = int64_t(request_latency_us_.percentile(99.0));
-	latency["max_us"] = int64_t(request_latency_us_.max());
-
-	// 帧预算是另一个指标：每帧一次采样，用来判断"我们有没有占满主线程"。
-	// 空转帧也要记，否则刚好在空闲时看到的数字会显得一切正常。
-	Dictionary frame_budget;
-	frame_budget["samples"] = int64_t(frame_budget_used_us_.count());
-	frame_budget["p50_us"] = int64_t(frame_budget_used_us_.percentile(50.0));
-	frame_budget["p99_us"] = int64_t(frame_budget_used_us_.percentile(99.0));
-	frame_budget["max_us"] = int64_t(frame_budget_used_us_.max());
+	// 直接用 get_metrics()：agent.stats 与 engine.stats 报同一份数字，
+	// 两处各拼一遍迟早会漂移（已经漂过一次：engine.stats 曾经完全不报分位数）。
+	Dictionary metrics = get_metrics();
 
 	Dictionary tasks;
 	tasks["queued"] = queued_count();
 	tasks["inflight"] = 0; // M1 全是同步工具，没有在飞的任务
 
 	Dictionary r;
-	r["requests"] = int64_t(requests_total_);
-	r["errors"] = int64_t(errors_total_);
-	r["latency"] = latency;
-	r["frame_budget"] = frame_budget;
+	r["requests"] = int64_t(requests_total_.load(std::memory_order_relaxed));
+	r["errors"] = int64_t(errors_total_.load(std::memory_order_relaxed));
+	r["latency"] = metrics["latency"];
+	r["frame_budget"] = metrics["frame_budget"];
+	r["tool_time"] = metrics["tool_time"];
 	r["tasks"] = tasks;
 	r["handles"] = handles_.handle_count();
 	r["leases"] = handles_.lease_count();
 	r["peers"] = sessions_.size();
 	r["session_id"] = r_session.session_id;
+
+	// 快路径的现场诊断：控制面据此判断"快路径到底在不在工作"。
+	// 只看 p50 分不清两种失败："快路径没接上"与"IO 线程没开"，
+	// 所以把 thread_agnostic 清单和快照数一起报出来。
+	{
+		Dictionary fastpath;
+		int ta_count = 0;
+		const char *const *ta = thread_agnostic_methods(ta_count);
+		Array ta_list;
+		for (int i = 0; i < ta_count; i++) {
+			ta_list.push_back(String::utf8(ta[i]));
+		}
+		fastpath["thread_agnostic"] = ta_list;
+		fastpath["snapshots"] = fast_snapshot_count();
+		// 谁算的这条响应。没有它，"快路径没接上"与"IO 线程没开"在结果里长得一样。
+		fastpath["served_by"] = "main";
+		r["fastpath"] = fastpath;
+	}
 
 	cr.value = r;
 	return cr;

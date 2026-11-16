@@ -205,6 +205,59 @@ Godot 的 `UndoRedo` 不会自动求逆。每个写操作都要同时给出 do �
    `dry_run: true` 阶段就能看见。这是比静态检查更强的保证——静态检查只能比对表格，
   这里比对的是真会跑的那段代码。
 
+### 撤销历史必须钉在当前编辑场景
+
+`EditorUndoRedoManager` 有**多条历史**：每个打开的场景一条，另有一条全局历史
+（`GLOBAL_HISTORY = 0`，`editor/editor_undo_redo_manager.h:45`）。一次 action 归哪条历史，
+决定用户按 Ctrl+Z 时它会不会被撤、以及在哪个场景里被撤。
+
+看源码（`editor/editor_undo_redo_manager.cpp:149-156`；为突出相关性，只保留了
+`p_custom_context` 这一条主线，其余实参用 `…` 省略，签名本身没改）：
+
+```cpp
+void EditorUndoRedoManager::create_action(const String &p_name, UndoRedo::MergeMode p_mode,
+                                          Object *p_custom_context, bool p_backward_undo_ops,
+                                          bool p_mark_unsaved) {
+    create_action_for_history(p_name, INVALID_HISTORY, ...);   // 先挂成"历史未知"
+    if (p_custom_context) {
+        // This assigns history to pending action.
+        get_history_for_object(p_custom_context);              // 只有传了才当场定历史
+    }
+}
+```
+
+**传 `nullptr` 时代码不会报错，历史由第一条 `add_do_*` 的操作数反推**
+（`get_history_for_object` 在 `:107-123`，`pending_action.history_id == INVALID_HISTORY`
+时由第一个操作数的对象决定）。这个"看起来能跑"的路径有两个真实后果：
+
+1. 我们 `scene.node.create` 的第一步登记是**游离节点的 `keep_alive`
+   （`add_do_reference`）**，而游离节点不属于任何场景 → 反推失败，
+   `get_history_id_for_object` 给出 `GLOBAL_HISTORY` → **整条 action 落到全局历史**。
+2. 接着 `:111` 那句 `ERR_FAIL_COND_V_MSG` 会开始刷
+   `UndoRedo history mismatch: expected 0, got 1.`——第一条登记钉下 0（全局），
+   第二条登记算出 1（场景），从此**每条 action 至少刷一行 ERROR**。
+
+**真正的危害不是日志**：全局历史与场景无关，于是
+
+> 用户切到另一个场景，按 Ctrl+Z，**撤掉的是 agent 在原来那个场景里的操作**。
+
+用户在 B 场景里工作，撤销却把 A 场景的节点删了——这是"撤销栈跨场景污染"，
+违反本文开头那条底线（"agent 做的每件事都能一键回退"隐含的另一半：
+**它不能回退掉用户没想到的地方**）。
+
+**纪律**：`undo/undo_transaction.cpp` 的 `create_action(...)` **必须显式传
+`get_edited_scene_root()` 作为 `p_custom_context`**，不许依赖隐式推断。
+没有打开任何场景时 `begin()` 本来就该失败（见下面边界表），所以不存在
+"传不了"的情况。
+
+同类判据（同一个"显式优于推断"原则）：
+
+| 位置 | 必须显式给 | 不给会怎样 |
+|---|---|---|
+| `create_action` 的 `p_custom_context` | `EditorInterface::get_singleton()->get_edited_scene_root()` | action 落到 `GLOBAL_HISTORY`，跨场景污染 + 刷 mismatch |
+| 撤销动作名的前缀 | 常量 `"[agent] "` | `editor.undo(agent_only=true)` 认不出自己的动作，拒绝撤销 |
+| 句柄失败的错误码 | `not_found` 与 `stale_handle` 分开 | agent 分不清"你在编数"和"世界变了"，自纠动作错一半 |
+
 ### 边界情况（这些是真实会踩的坑）
 
 | 情况 | 处理 |
@@ -258,14 +311,23 @@ Object *o = Object::get_instance(ObjectID(handle));
 if (!o) return err(-32006, "stale_handle", {{"hint", "对象已被释放；用 scene.tree.get 重新取"}});
 ```
 
-覆盖的失效场景：
+覆盖的失效场景（**两种失败必须分开**，见 `specs/tools/scene.toml` 全局约定第 4 条）：
 
-| 场景 | 结果 |
-|---|---|
-| agent 删了节点，又用旧 handle 操作 | `-32006`，不是崩溃 |
-| 场景重新加载（同路径不同对象） | `-32006`（validator 变了）→ agent 重新取 |
-| 对象被引擎内部释放 | `-32006` |
-| 跨会话句柄混用 | 会话隔离 + `-32006` |
+| 场景 | 错误码 | agent 该做什么 |
+|---|---|---|
+| 句柄从来没发给本会话（自己编的数、从别的会话抄来的） | `-32007 not_found` | 回头看 `tools.list` / 重新取句柄——"你在编数" |
+| agent 删了节点，又用旧 handle 操作 | `-32006 stale_handle` | 重读场景——"世界变了" |
+| 场景重新加载（同路径不同对象） | `-32006`（validator 变了） | 重新取 |
+| 对象被引擎内部释放 | `-32006` | 重新取 |
+
+**`stale_handle` 不是永久状态。** 实测：`scene.node.delete` 只把节点从树上摘下来，
+对象本身被撤销栈的 undo reference 保活着，所以"对象还活着但不在树上"同样算 stale；
+**撤销把节点挂回树上之后，同一个句柄号会自动恢复可用**。所以看到 `stale_handle`
+的正确反应是"重读场景"，不是"这个号废了"。
+
+两者合成一个码的代价：上面第一行和第二行需要的自纠动作完全不同（一个该改客户端、
+一个该改世界观），合成 `-32006` 之后 agent 只会做后者，于是对着一个自己编的句柄
+反复重读场景，直到轮次耗尽。
 
 ## 6. 确认门（Confirmation Gate）
 

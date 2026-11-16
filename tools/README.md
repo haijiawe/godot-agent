@@ -17,6 +17,8 @@ forbidden: []
 | `check-layout.py` | 校验目录规则：layout.toml ↔ 磁盘 ↔ 各目录 README 头部块 ↔ 依赖方向 | 每次改动后、CI、提交前 |
 | `gen-protocol.py` | `specs/protocol.toml` → `errors.gen.h`（错误码/方法名/事件名常量）+ Rust（`--rust`） | 改完 `protocol.toml` 后、CI、提交前 |
 | `gen-schema.py` | `specs/tools/*.toml` → `crates/schema/src/tools.gen.rs`（Rust 静态表）+ `tools.json`（`--json`） | 改完工具契约后、CI、提交前 |
+| `package.py` | 自检"引擎源码 + 模块挂载 + 二进制"三条链路，然后打出 `dist/` 分发包 | 发版、给别人试用、换机器 | 
+| `rebase-check.py` | 浅克隆上游，验证模块名不冲突、`engine/patches/*.patch` 都能干净应用 | 上游更新后、发版前 |
 
 ```powershell
 python tools\check-layout.py              # 报告；有 ERROR 退出码 1
@@ -64,6 +66,26 @@ python tools\gen-schema.py --json     # 额外生成 control-plane\crates\schema
 `--check` 不只说"过期了"，会打印首个差异行号与该行新旧内容，直接指着改。
 `--json` 产物需要 `specs/layout.toml` 的 `control-plane/crates/schema` 条目允许 `.json`
 （当前只允许 `.rs`/`.toml`/`.md`，故默认不生成，否则 `check-layout.py` 会有一条 WARN）。
+
+## package.py / rebase-check.py — 这两个只管"能不能交付"
+
+```powershell
+python tools\package.py --check     # 三条链路自检（只读）：源码 / 模块挂载 / 二进制
+python tools\package.py             # 产出 dist\（编辑器 + agentctl + agenthost-mcp + 清单）
+python tools\package.py --out build\pkg   # 换产出目录
+
+python tools\rebase-check.py              # 浅克隆上游，验证补丁还能不能干净应用
+python tools\rebase-check.py --mode local # 不联网，在已有检出上只读检查
+```
+
+`package.py --check` 的三条链路是"能跑起来"的最小充分条件，缺一条都会在很深的地方
+失败（端口起不来 / `tools.list` 是空的 / `--agent-write` 没效果）。它把失败提前到
+一条命令里，并且每条都带下一步该敲什么。
+
+`rebase-check.py` 存在的理由：**"我们能跟上游 rebase"在真演练过之前只是愿望**。
+它不改任何东西——克隆落在临时目录，检查用 `git apply --check`（只试不落）。
+
+详细步骤见 [../docs/15-release.md](../docs/15-release.md)。
 
 ## 计划中
 

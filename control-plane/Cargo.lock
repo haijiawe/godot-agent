@@ -3,6 +3,14 @@
 version = 3
 
 [[package]]
+name = "agenthost-agentctl"
+version = "0.1.0"
+dependencies = [
+ "agenthost-client",
+ "agenthost-protocol",
+]
+
+[[package]]
 name = "agenthost-client"
 version = "0.1.0"
 dependencies = [

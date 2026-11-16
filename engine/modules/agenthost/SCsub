@@ -48,7 +48,6 @@ env_agenthost.add_source_files(env.modules_sources, "scene_util/*.cpp")
 env_agenthost.add_source_files(env.modules_sources, "event/*.cpp")
 
 # 尚未建立（由后续里程碑按同一惯例各自补一行）：
-#   event/*.cpp   M4 事件推送
 #   protocol/*.cpp M1 里 protocol/ 只有头文件（errors.gen.h + errors.h + rpc_seam.h），
 #                  没有 .cpp，所以这里不加行。
 #

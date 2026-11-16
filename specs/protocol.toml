@@ -167,16 +167,35 @@ code    = -32014
 name    = "conflict"
 message = "状态冲突（并发修改、命名重复、场景未保存）"
 retry   = "after_refresh"
-hint    = "data.conflict 说明冲突对象；重新读取状态后重试"
+hint    = "data.reason 是机器可读原因（snake_case，如 already_connected、unsaved_scenes、name_taken）；data.conflict 是人能读的冲突对象描述；重新读取状态后重试"
 
 # ===========================================================================
 # 方法（工具之外的控制面方法）
 #
 # 工具方法（scene.*/resource.*/…）在 specs/tools/*.toml 里定义，不在这里。
+#
+# thread 字段（M4 新增）声明这个方法允许在哪个线程执行：
+#   main → 必须在主线程（会碰 SceneTree/Node/EditorInterface 或引擎全局状态）
+#   any  → 允许在 IO 线程直接执行，不经过主线程
+#
+# thread = "any" 的判据（三条全满足才能标）：
+#   1) 不碰 SceneTree / Node / Resource / EditorInterface / 任何引擎全局状态；
+#   2) 数据全部来自本进程内存（工具注册表、原子计数、直方图）；
+#   3) 返回内容不依赖"当前帧"。
+#
+# 为什么值得标：实测 RTT p50 = 7.48 ms，而引擎真正在工具上只花 31 µs —— 99% 的
+# 时间花在"等主线程下一次 poll"（headless 下每帧无条件睡 ~6.9 ms）。只读的元信息
+# 方法在 IO 线程直接回包，等待就消失了。tools.call 永远不能标 any：工具函数
+# 就是去改引擎状态的。
+#
+# 这份字段**没有进生成物**（gen-protocol.py 的 [[method]] 只生成 name 常量），
+# 所以 C++ 侧手写了一份同样的清单（dispatch/dispatcher_fastpath.cpp 的
+# is_thread_agnostic_method），改这里必须同改那里。
 # ===========================================================================
 [[method]]
 name    = "agent.hello"
 phase   = "handshake"
+thread  = "main"
 summary = "握手：交换版本、申请能力位、获取工具集摘要"
 params  = ["protocol_version", "client_name", "client_version", "requested_capabilities", "token"]
 result  = ["session_id", "engine", "mode", "capabilities", "tools_etag", "tool_count", "limits"]
@@ -192,6 +211,7 @@ notes   = "必须是连接后第一个请求；失败则断开"
 
 [[method]]
 name    = "tools.list"
+thread  = "any"
 phase   = "discovery"
 summary = "列出当前会话可见的工具"
 params  = ["detail", "namespace", "etag"]
@@ -210,6 +230,7 @@ notes   = "detail=names|params|schema，默认 params；带 etag 且未变则返
 
 [[method]]
 name    = "tools.call"
+thread  = "main"
 phase   = "execution"
 summary = "按名调用工具（tools.list 的 schema 直接可用）"
 params  = ["name", "args", "timeout_ms", "dry_run", "confirm"]
@@ -218,6 +239,7 @@ notes   = "这是主要入口；顶层批量的数组元素格式同 request 帧
 
 [[method]]
 name    = "tools.schema"
+thread  = "any"
 phase   = "discovery"
 summary = "取单个工具的完整 JSON Schema（懒加载时用）"
 params  = ["name"]
@@ -225,6 +247,7 @@ result  = ["schema"]
 
 [[method]]
 name    = "agent.subscribe"
+thread  = "main"
 phase   = "event"
 summary = "订阅事件流"
 params  = ["events", "min_interval_ms"]
@@ -232,6 +255,7 @@ result  = ["subscribed"]
 
 [[method]]
 name    = "agent.unsubscribe"
+thread  = "main"
 phase   = "event"
 summary = "取消订阅"
 params  = ["events"]
@@ -239,6 +263,7 @@ result  = ["subscribed"]
 
 [[method]]
 name    = "agent.stats"
+thread  = "any"
 phase   = "introspection"
 summary = "当前会话的统计：请求数、错误数、延迟直方图"
 params  = []
@@ -246,6 +271,7 @@ result  = ["requests", "errors", "latency", "tasks"]
 
 [[method]]
 name    = "agent.bye"
+thread  = "main"
 phase   = "teardown"
 summary = "主动关闭会话"
 params  = ["reason"]
@@ -256,6 +282,7 @@ result  = ["closed"]
 # ===========================================================================
 [[method]]
 name    = "$/cancel"
+thread  = "main"
 phase   = "control"
 summary = "取消一个进行中的请求"
 params  = ["id"]
@@ -264,6 +291,7 @@ notes   = "取消是尽力而为；已完成则不生效"
 
 [[method]]
 name    = "$/progress"
+thread  = "main"
 phase   = "control"
 summary = "长任务的进度通知（服务端 → 客户端，通知帧）"
 params  = ["id", "done", "total", "phase"]
@@ -361,6 +389,34 @@ token_required       = false      # 默认允许无 token（退化为 read-only�
 unauthenticated_methods = ["agent.hello"]
 pre_handshake_error     = -32003          # capability_denied（不是 -32011，见上）
 pre_handshake_policy    = "reply_then_close"   # reply_then_close | close_only
+
+# ===========================================================================
+# 超时与中断语义（M4）
+#
+# 动词要精确：**超时是"我们不再等"，中断是"我们让它停"**。两者对客户端
+# 的意义完全不同，所以响应里必须能分辨（interrupted 字段）。
+#
+# 为什么只能是协作式中断：工具函数跑在主线程的引擎 C++ 栈上，强行终止
+# （TerminateThread / 长跳）会留下半改的 Node 和半进撤销栈的 action ——
+# 比不中断危险得多。所以 dispatcher 只提供一个"该不该停"的查询口
+# （ToolContext::cancelled()），由工具在自己长循环的安全点上查。
+# ===========================================================================
+[timeout]
+param_default_ms   = 0            # 0 = 不设超时（客户端没给 timeout_ms 时的行为）
+cooperative        = true         # 中断必须由工具主动检查
+checkpoint_hint    = "长循环里每 64~256 个元素查一次 ctx.cancelled()：原子读 ~1ns，摊到每个元素 <0.02ns"
+# 三种结局，客户端按 (interrupted, completed) 分辨：
+#   (true,  false) → 工具查了标志、干净提前返回；data 里有 by=timeout|cancel
+#   (false, true)  → 工具没查标志、已经跑完；副作用可能已发生，结果仍在 data.result
+#   (false, false) → 工具报错且与超时无关（普通失败）
+outcomes = ["interrupted_partial", "completed_uninterruptible", "plain_error"]
+# 为什么超时后仍要回 data.result：藏起来只会让 agent 更想重试一次已经生效的写操作。
+# 反过来，把超时当成功更糟 —— agent 会以为"改完了"，而实际上它可能只做了一半。
+completed_result_in_data = true
+# $/cancel 对"正在执行"的请求：主线程是单线程的，请求执行期间没有第二次分发，
+# 所以 cancel 标志实际只能在**下一个请求开始时**被看到（或者工具跑在 worker 上时）。
+# 我们仍然如实回 interruptible/interrupt_requested 两个字段，而不是假装成功取消。
+cancel_during_execution = "best_effort"    # best_effort | unsupported
 
 # ===========================================================================
 # 参数校验语义（补自 tests/integration 的实现反馈）

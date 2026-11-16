@@ -11,9 +11,14 @@
 #include "metrics/histogram.h"
 #include "protocol/rpc_seam.h"
 
+#include <atomic>
 #include <cstdint>
+#include <memory>
+#include <mutex>
 
 namespace agenthost {
+
+class EventHub;
 
 // 配额与限制的**默认值**。
 //
@@ -56,6 +61,18 @@ public:
 	// 注入出站口。为空 = 内联模式（见类注释）。
 	void set_sink(RpcSink *p_sink);
 	RpcSink *get_sink() const { return sink_; }
+
+	// 注入事件中枢（agent.subscribe / agent.unsubscribe 的落点）。
+	//
+	// 为什么是裸指针而不是由 Dispatcher 拥有：事件中枢要按帧 tick，而 tick 必须跟
+	// "引擎还在跑"绑定（AgentHost::_on_process_frame），Dispatcher 不该知道帧的存在；
+	// 反过来 Dispatcher 只是它的**注册入口**（谁订阅了什么）与 sink 转发者。
+	// 所有权留在 runtime/（唯一知道构造/析构顺序的地方）。
+	//
+	// 不注入也能工作：此时两个订阅方法回 -32009，行为与 M1 一致
+	// （单测里只测分发骨架，不该被迫造一个 EventHub）。
+	void set_event_hub(EventHub *p_hub);
+	EventHub *get_event_hub() const { return hub_; }
 
 	// 撤销可用性的问询函数：返回 true = 现在真的能撤销。
 	//
@@ -106,10 +123,58 @@ public:
 	int session_count() const { return sessions_.size(); }
 	int queued_count() const { return int(queue_.size()) - queue_head_; }
 
-	uint64_t requests_total() const { return requests_total_; }
-	uint64_t errors_total() const { return errors_total_; }
+	uint64_t requests_total() const { return requests_total_.load(std::memory_order_relaxed); }
+	uint64_t errors_total() const { return errors_total_.load(std::memory_order_relaxed); }
 
 	const DispatcherLimits &limits() const { return limits_; }
+
+	// --- 线程无关方法的快路径（M4，docs/04-architecture.md §3）---
+	//
+	// 背景（实测）：RTT p50 7.482 ms，而引擎真正在工具上只花 31 µs —— 99% 的时间
+	// 花在"等主线程下一次 poll"，也就是等一帧。headless 下 add_frame_delay() 每帧
+	// 无条件睡 low_processor_mode_sleep_usec，所以**在主线程上再怎么优化代码都到不了
+	// p50 ≤ 3 ms**；唯一出路是让不碰引擎状态的方法根本不用回主线程。
+	//
+	// 哪些方法可以：只读本进程内存、且不碰任何 SceneTree / Node / EditorInterface 的。
+	// 目前只有三个 —— agent.stats、tools.list、tools.schema（specs/protocol.toml 里
+	// thread = "any" 的那三条）。tools.call 一律不行：工具函数直接改引擎状态。
+	//
+	// 这个判断必须和 specs 一致。它不在生成物里（[[method]] 的 name 才生成常量），
+	// 所以这里手写一份、specs 里写一份，改任一处必须同改另一处。
+	bool is_thread_agnostic_method(const String &p_method) const;
+
+	// thread = "any" 的方法名表（含个数出参）。
+	//
+	// 暴露成静态函数而不是让调用方硬编码三处字符串比较：测试要能断言
+	// "specs 里标 any 的方法 == C++ 认 any 的方法"，否则两边一漂就没人知道
+	// （漂的后果是某条方法永远走不到快路径，性能指标悄悄退化）。
+	static const char *const *thread_agnostic_methods(int &r_count);
+
+	// 当前存着几份快照。给 agent.stats 的诊断字段用：快照数为 0 而 peers 大于 0，
+	// 说明握手之后快照没建成（曾经真的发生过：构造期建快照，那时编辑器还没起来）。
+	int fast_snapshot_count() const;
+
+	// 在**调用方线程**上直接处理一条线程无关请求。
+	//
+	// 返回 true：已经完整处理，p_json_out 是整条响应帧的 JSON 文本，调用方只需要
+	// 原样发出去（不需要也不应该再交给 on_message）。
+	// 返回 false：不归我管（不是 thread=any 的方法 / 会话没握手 / 快照还没就绪 /
+	// 参数结构不对），调用方按原路交给主线程的 on_message。
+	//
+	// 为什么是这个形状（而不是让 io/ 直接调 _method_*）：io/ 属于另一个单元、
+	// 也不该认识 dispatch 的私有方法。io/ 只需要在把帧 push 进主线程 MessageQueue
+	// 之前问一句 "这条你能就地处理吗"，两句 if 就接上了（见交付报告里的补丁）。
+	//
+	// 线程安全：本函数可在任意线程调用。它不碰 Variant 引用计数（快照里全是
+	// std::string），只读原子计数器，唯一共享状态是一把短锁保护的快照指针表。
+	bool try_handle_off_main_thread(int p_peer_id, const Dictionary &p_msg, String &p_json_out);
+
+	// 指标（agent.stats 与 engine.stats 用）。返回三个直方图的分位数。
+	//
+	// 放在 Dispatcher 而不是让 runtime 直接读 Histogram：分位数的桶边界语义只有
+	// 这里最清楚（每个直方图采样的东西不同，见成员注释），外泄成裸直方图会让
+	// 调用方误把 frame_budget 的 p99 当成"单次请求的 p99"。
+	Dictionary get_metrics() const;
 
 private:
 	struct Session {
@@ -149,6 +214,82 @@ private:
 		String close_reason;
 	};
 
+	// 进度回调的"路由"：进度是**属于某一条请求**的，而 ToolContext 里的回调
+	// 没有对象身份，所以把 (dispatcher, peer, 请求 id) 打包成一个栈上对象，
+	// 由 _method_tools_call 里活一次、工具执行期间一直有效。
+	//
+	// 为什么用栈上对象而不是 Dispatcher 的成员：同一条连接上如果将来有重入
+	// （工具内部再走一次分发），成员会被覆盖，栈上对象天然按调用嵌套。
+	struct ProgressRoute {
+		Dispatcher *dispatcher = nullptr;
+		int peer_id = 0;
+		Variant request_id;
+	};
+
+	// 中断信号的路由（与 ProgressRoute 同形状、同一个理由：栈上对象，按嵌套隔离）。
+	//
+	// p_deadline_us == 0 表示没有超时（只有 $/cancel 那条路会置位），
+	// 非 0 表示过了这个 steady 时钟微秒数就算超时。
+	//
+	// 这里**同时**承载两个信号，因为它们对工具来说是同一件事（"该停了"）：
+	// 超时到点，和对端发来 $/cancel。分开两个查询会让工具写两遍检查。
+	struct CancelCtx {
+		const Dispatcher *dispatcher = nullptr;
+		uint64_t deadline_us = 0;
+	};
+
+	// ToolContext::CancelFn 的适配器：把 void* 还原成 CancelCtx。
+	static bool _cancel_trampoline(void *p_ctx);
+
+	// --- 线程无关快路径的内部实现（定义在 dispatcher_fastpath.cpp）---
+	//
+	// FastSnapshot 只前置声明：它的定义里全是 std::string / std::vector，
+	// 而这个头文件被 tools/ 和 runtime/ 大量 include，不该把 <string> 的
+	// 模板实例化拖进每一个编译单元。析构函数因此必须定义在 .cpp 里
+	// （见 dispatcher_fastpath.cpp 结尾）。
+	struct FastSnapshot;
+
+	// 重建某个 peer 的快照（主线程，握手成功后 / 可见性变化后）。
+	//
+	// 实现在 dispatcher.cpp 而不是 fastpath.cpp：它要用 _tool_entry() 与
+	// build_tool_schema() 这两个"造 Variant"的东西，而造 Variant 必须在主线程、
+	// 也必须在能看到那些 helper 的编译单元里。渲染成 JSON 文本之后才交给
+	// fastpath 的存储（_fast_install_snapshot），这样跨线程那份数据里
+	// 一个 Variant / String 都没有。
+	void _rebuild_fast_snapshot(int p_peer_id);
+	void _rebuild_all_fast_snapshots();
+
+	// 以下两个由 dispatcher_fastpath.cpp 实现：纯粹的"存/删 std::string"。
+	void _fast_install_snapshot(int p_peer_id, const String &p_session_id, const String &p_etag,
+			int p_tool_count, const Vector<String> &p_names, const Vector<String> &p_entries,
+			const Vector<String> &p_schemas);
+	void _fast_remove_snapshot(int p_peer_id);
+
+	// 快照表的短锁。只保护"取指针"这一件事，渲染与拼接全在锁外做。
+	// 用锁而不是完全无锁：条目是 std::shared_ptr<const FastSnapshot>，拷贝 shared_ptr
+	// 就已经是原子操作，但 HashMap 本身不是；而这张表的写（握手/断连/可见性变化）
+	// 每秒最多几次，读（每条 thread=any 请求）也都是短临界区。
+	mutable std::mutex fast_mutex_;
+	HashMap<int, std::shared_ptr<const FastSnapshot>> fast_snapshots_;
+
+	// 上一次观察到的撤销可用性。可见性是第二道门槛，它一变快照就过期，
+	// 所以在 on_frame 里比对（每帧一次，成本是一个函数指针调用）。
+	bool fast_last_undo_available_ = false;
+
+	// 快照要读的会话级计数镜像（主线程刷新，任意线程读）。
+	// 更新点在 on_frame 末尾 / on_message / on_peer_gone —— 也就是说最多滞后一帧，
+	// 这与"agent.stats 本来就反映抓取瞬间"的语义一致（要绝对精确就得回主线程，
+	// 那正好丢掉快路径的全部收益）。
+	std::atomic<int> stat_handles_{ 0 };
+	std::atomic<int> stat_leases_{ 0 };
+	std::atomic<int> stat_peers_{ 0 };
+	std::atomic<int> stat_queued_{ 0 };
+	void _refresh_stat_mirrors();
+
+	// 当前这条请求是否被 $/cancel 要求中断（只对"正在跑的那条"有意义）。
+	// 主线程写（_method_cancel），工具执行期间读。
+	std::atomic<bool> cancel_requested_{ false };
+
 	Session &_session(int p_peer_id);
 	void _drop_session(int p_peer_id);
 
@@ -163,14 +304,50 @@ private:
 	// 队头积压到阈值后整体前移，避免每条请求都 O(n) 搬移。
 	void _compact_queue();
 
-	CallResult _route(Session &r_session, const String &p_method, const Dictionary &p_params);
+	// p_request_id / p_has_request_id：这条请求在**客户端侧的 id**。进度通知必须
+	// 带上它（客户端才知道是哪条请求的进度），而 _route 自己从 msg 里拿不到——
+	// _execute_inner 已经把它们解出来了，显式传参比让下游回头去猜干净。
+	// 通知帧（无 id）传 p_has_request_id = false，此时任何进度都无处归属、不发。
+	CallResult _route(Session &r_session, const String &p_method, const Dictionary &p_params,
+			const Variant &p_request_id, bool p_has_request_id);
 
 	CallResult _method_hello(Session &r_session, const Dictionary &p_params);
 	CallResult _method_tools_list(const Session &r_session, const Dictionary &p_params) const;
 	CallResult _method_tools_schema(const Session &r_session, const Dictionary &p_params) const;
-	CallResult _method_tools_call(Session &r_session, const Dictionary &p_params);
+	CallResult _method_tools_call(Session &r_session, const Dictionary &p_params,
+			const Variant &p_request_id, bool p_has_request_id);
 	CallResult _method_stats(const Session &r_session, const Dictionary &p_params) const;
 	CallResult _method_unsupported(const String &p_method) const;
+
+	// 事件订阅（M4）。两者都是幂等的：
+	//   - 重复订阅同一事件不会让订阅者计数涨两次；
+	//   - 退订没订阅过的事件不算错误（agent 重连后做"先退订再订阅"是常规动作）。
+	// 回包的 subscribed 只列**真的生效**的事件名，另外给 unavailable 列出
+	// "订阅成功但本进程没有采集源"的那些——让 agent 立刻知道哪条通知永远不会来。
+	CallResult _method_agent_subscribe(Session &r_session, const Dictionary &p_params);
+	CallResult _method_agent_unsubscribe(Session &r_session, const Dictionary &p_params);
+
+	// subscribe/unsubscribe 共用的前置检查：hub 是否注入、events 能否解析、
+	// min_interval_ms 是否合法（并夹到 hub 的上限）。false 表示 r_error 已填好、
+	// 调用方直接 return。抽出来是因为两个方法各写一遍会让 dispatcher.cpp 膨胀
+	// （它有 1500 行软上限，见 tools/check-layout.py 规则 7）。
+	bool _prepare_event_call(const Dictionary &p_params, Vector<String> &r_names, Vector<String> &r_invalid,
+			int &r_min_interval_ms, CallResult &r_error) const;
+
+	// 两个方法共用的回包构造（subscribed / unavailable / ignored / min_interval_ms）。
+	// p_mark_sources 只对订阅有意义：退订不需要也不该报"这条通知不会来"。
+	Dictionary _event_reply(const Vector<String> &p_names, const Vector<String> &p_invalid,
+			bool p_mark_sources, int p_min_interval_ms, bool p_with_interval) const;
+
+	// $/cancel：取消一条**还没开始执行**的请求。正在执行的取消不了（见实现里的注释）。
+	CallResult _method_cancel(Session &r_session, const Dictionary &p_params);
+
+	// 发一条 $/progress 通知帧（JSON-RPC notification，不带 id）。
+	// p_total <= 0 表示总量未知，线上整键省略 total。
+	void _send_progress(int p_peer_id, const Variant &p_request_id, int p_done, int p_total, const char *p_phase);
+
+	// ToolContext::ProgressFn 的适配器：把 void* 还原成 ProgressRoute。
+	static void _progress_trampoline(void *p_ctx, int p_done, int p_total, const char *p_phase);
 
 	bool _is_visible(const Session &r_session, const ToolDef &p_def) const;
 
@@ -184,6 +361,8 @@ private:
 	static Dictionary _error(const Variant &p_id, rpc::ErrorCode p_code, const String &p_message, const Dictionary &p_data);
 
 	RpcSink *sink_ = nullptr;
+	// 事件中枢（不拥有，见 set_event_hub 的注释）。为空 = 事件功能未启用。
+	EventHub *hub_ = nullptr;
 	UndoService *undo_ = nullptr;
 	// 撤销可用性的问询函数与上下文（见 set_undo_service 的注释）。
 	// 不可用（或 undo_ 为空）时，所有 ToolDef::undo == true 的工具从 tools.list 里消失。
@@ -198,10 +377,27 @@ private:
 	LocalVector<Queued> queue_;
 	int queue_head_ = 0;
 
+	// 当前正在执行的那条请求（单线程泵里最多一条，所以是三个标量而不是一张表）。
+	//
+	// $/cancel 必须能区分"还在队列里"（能取消）和"已经在跑"（取消不了，老实回
+	// already_running）。队列里有没有它本来就查得到，跑没跑过查不到——这就是这份
+	// 记录存在的唯一理由。它只在 _execute_inner 里做一次保存/恢复，
+	// 不参与任何调度决策，因此 io 将来搬到独立线程时，只要 _execute 仍然在同一个
+	// 线程上串行执行，这里就不需要加锁。
+	bool in_flight_active_ = false;
+	Variant in_flight_id_;
+	int in_flight_peer_ = -1;
+
 	HashSet<String> launch_capabilities_;
 
-	uint64_t requests_total_ = 0;
-	uint64_t errors_total_ = 0;
+	// 请求/错误计数。用 std::atomic 而不是裸 uint64_t：IO 线程的快路径
+	// （agent.stats）要读它们，而主线程在写。relaxed 足够——它只是计数，
+	// 没有"先看到计数才看到别的"这种顺序依赖。
+	//
+	// 快路径自己也 ++ 这两个：线程无关请求不再经过 on_message，如果只让
+	// on_message 计数，agent 会看到"我一共调了 100 次，requests 只有 12"。
+	std::atomic<uint64_t> requests_total_{ 0 };
+	std::atomic<uint64_t> errors_total_{ 0 };
 
 	// 主线程处理一批请求的总耗时（含排队等待）。p99 是 docs/08 的验收指标之一。
 	Histogram frame_budget_used_us_;
@@ -212,6 +408,12 @@ private:
 	// 前者只按请求采样。混在一起会出现"12 个请求、latency.count=548"这种
 	// 自相矛盾的数字——agent 拿它做自适应超时会被帧率带偏。
 	Histogram request_latency_us_;
+
+	// 只有工具函数本身（def->fn）的耗时，不含解帧、参数校验、回包组装。
+	//
+	// 为什么要单独一份：request_latency_us_ 里混着 JSON 解析和 IO 等待，
+	// 用它回答"哪个工具慢"会指错对象。docs/08 的 50 µs 预算说的就是这一份。
+	Histogram tool_time_us_;
 };
 
 } // namespace agenthost

@@ -31,6 +31,16 @@ from __future__ import annotations
 
 import argparse
 import sys
+
+# Windows 控制台默认代码页 936(GBK)，打印 ⊇ / «» / µ 这类字符会抛
+# UnicodeEncodeError 并让脚本以 1 退出——看起来像"测试失败"，其实是编码问题。
+# 强制把标准输出/错误切到 UTF-8：测试结果不该取决于控制台设置。
+for _stream in (sys.stdout, sys.stderr):
+    try:
+        _stream.reconfigure(encoding="utf-8")
+    except (AttributeError, OSError):
+        pass
+
 import time
 from pathlib import Path
 
@@ -155,6 +165,34 @@ def probe_batch(rpc, method: str, size: int, timeout_ms: int) -> dict:
     except Exception as e:  # noqa: BLE001
         print(f"  [WARN] 批量摊薄探针失败：{type(e).__name__}: {e}")
         return {}
+
+
+def probe_io_thread(rpc, timeout_ms: int):
+    """问引擎：IO 线程到底起没起？
+
+    这是"变体是否真的生效"的唯一权威证据。`--agent-io-thread` 被引擎认出、
+    且线程创建成功，`engine.stats` 的 `agent.io.io_thread` 才会是 True。
+
+    不靠日志关键字判断：引擎默认不回显启动参数，日志里没有该参数既可能是
+    "不认识"，也可能只是"没打印"——那是两种完全不同的结论，不能用同一个
+    信号去猜。要么拿到引擎自报的真值，要么老实说 None。
+    """
+    try:
+        res = rpc.call("tools.call", {"name": "engine.stats", "args": {}}, timeout_ms)
+    except Exception:  # noqa: BLE001
+        return None
+    if not isinstance(res, dict):
+        return None
+    # tools.call 的响应有两层：{"ok":true,"result":{...},"ms":N}。
+    inner = res.get("result") if isinstance(res.get("result"), dict) else res
+    agent = inner.get("agent") if isinstance(inner.get("agent"), dict) else None
+    if not agent:
+        return None
+    io = agent.get("io") if isinstance(agent.get("io"), dict) else None
+    if not isinstance(io, dict):
+        return None
+    value = io.get("io_thread")
+    return bool(value) if isinstance(value, bool) else None
 
 
 def print_table(stats: dict) -> None:
@@ -322,6 +360,15 @@ def run_round(args, variant: str) -> dict:
             if engine is not None:
                 log_mentions = common.log_contains(engine["log_path"], IO_THREAD_FLAG)
 
+            # 变体是否真的生效：只信引擎自报，不信日志关键字。
+            io_thread_reported = probe_io_thread(rpc, args.timeout_ms)
+            if io_thread_reported is not None:
+                print(f"\n  引擎自报 IO 线程：{'已启用' if io_thread_reported else '未启用'}"
+                      f"（engine.stats → agent.io.io_thread）")
+            if variant == "on" and io_thread_reported is False:
+                print("  [WARN] 这一轮传了 --agent-io-thread，但引擎自报 IO 线程未启用 ——"
+                      " 线程创建失败或参数未被识别，本轮的 B 不能当作'开了 IO 线程'。")
+
             result = {
                 "kind": "rtt",
                 "generated_at": common.now_iso(),
@@ -329,10 +376,13 @@ def run_round(args, variant: str) -> dict:
                 "build_params": common.build_params(),
                 "git_commit": common.git_commit(),
                 "engine_version": os_ver if args.start else common.recorded_engine_version(exe_hint),
+                "engine_binary": common.engine_identity(
+                    (engine or {}).get("exe") or exe_hint),
                 "target": {"host": args.host, "port": args.port, "method": args.method},
                 "variant": variant or "off",
                 "engine_args": extra,
                 "engine_log_mentioned_extra_args": log_mentions,
+                "engine_io_thread": io_thread_reported,
                 "samples_requested": args.samples,
                 "warmup": args.warmup,
                 "stats": stats,
@@ -406,8 +456,40 @@ def compare_files(path_a: Path, path_b: Path) -> int:
     if env_a != env_b:
         print(f"  [WARN] 两轮环境不完全一致，数字不可直接比：\n    A: {env_a}\n    B: {env_b}")
     same_engine = a.get("engine_version") == b.get("engine_version")
+    # 二进制指纹：比版本号强得多。同一个 "4.8.beta.custom_build.xxxx" 名字下
+    # 可以有好几个不同的 exe（本地重编不改版本号），只比版本号会把它们当成同一个。
+    bin_a = (a.get("engine_binary") or {}).get("sha256_16")
+    bin_b = (b.get("engine_binary") or {}).get("sha256_16")
+    if bin_a and bin_b:
+        print(f"  引擎二进制：A {bin_a}    B {bin_b}" +
+              ("    （相同）" if bin_a == bin_b else "    [FAIL] 不同！两轮测的不是同一个 exe"))
+        if bin_a != bin_b:
+            print("  [FAIL] 两轮二进制不同，差异里混进了构建差异 —— 这张表不能用来评判参数。")
+            print("    重编之后必须用同一份 exe 把 A/B 重跑一遍，或把 A 的 exe 留一份副本再测 B。")
+            return common.EXIT_ENV
+    else:
+        print("  [WARN] 有一轮没记录二进制指纹（旧版脚本录制的），无法证明测的是同一个 exe。")
     args_a, args_b = a.get("engine_args") or [], b.get("engine_args") or []
     print(f"  启动参数：A {args_a or '(无)'}    B {args_b or '(无)'}")
+
+    # 变体生效证据：没有这一行，整张表都可能是在比"同一份配置跑两次"。
+    io_a, io_b = a.get("engine_io_thread"), b.get("engine_io_thread")
+    def _io_txt(v):
+        return "未启用" if v is False else ("已启用" if v is True else "未上报")
+    print(f"  引擎自报 IO 线程：A {_io_txt(io_a)}    B {_io_txt(io_b)}")
+    invalid = []
+    if io_a is True:
+        invalid.append("A 这一轮引擎自报 IO 线程已启用 —— A 应当是关掉的对照组")
+    if io_b is False:
+        invalid.append("B 这一轮引擎自报 IO 线程未启用 —— 参数没生效（线程创建失败或未被识别）")
+    if invalid:
+        print("  [FAIL] 变体没生效，这张表不能用来宣称收益：")
+        for reason in invalid:
+            print(f"    - {reason}")
+        return common.EXIT_ENV
+    if io_a is None and io_b is None:
+        print("  [WARN] 两份结果都没有引擎自报的 IO 线程状态（旧版脚本录制的）——"
+              " 无法证明材料里两边真的跑在不同配置上，请用当前脚本重跑后再引用这张表。")
 
     print()
     header = f"  {'指标':<22}{'A':>12}{'B':>12}{'差值(B-A)':>14}{'比值(A/B)':>12}"
@@ -584,10 +666,11 @@ def main() -> int:
             # 不能给每轮各算一个 p50 再取平均——那是对分位数再平均，口径不对。
             doc["stats"] = common.summarize(pooled[variant])
             doc["samples_us"] = [round(x, 1) for x in pooled[variant]]
-            doc["stats"] = common.summarize(pooled[variant])
             doc["ab_rounds"] = rounds
             doc["samples_requested"] = args.samples * rounds
             doc["budget"]["violations"] = budget_verdict(doc["stats"])
+            doc["budget"]["floor_bound"] = bool(doc.get("frame")) and (
+                doc["frame"].get("frame_interval_ms", 0) >= BUDGET_P50_MS)
             out = common.write_json(path, doc)
             print(f"\n  结果已写入 {common.rel_to_root(out)}"
                   f"（{rounds} 轮池化，{doc['stats'].get('count')} 个有效样本）")

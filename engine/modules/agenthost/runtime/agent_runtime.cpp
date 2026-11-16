@@ -23,14 +23,32 @@ AgentHost::AgentHost() {
 	// 此时 OS 时间源一定已经可用。
 	started_ticks_msec = OS::get_singleton()->get_ticks_msec();
 
+	// 命令行必须最先读：io/ 的构造参数（是否起 IO 线程）与 dispatch/ 的启动档
+	// （只读 / 编辑器）都由它决定。早期实现把 _read_cmdline() 放在 memnew 之后，
+	// 结果"读到了开关但对象已经按默认值建好了"，只能再补一次转发。
+	_read_cmdline();
+
 	// 两个子系统：先建 dispatch（它不需要 socket），再建 io，然后把接缝两头接上。
 	// 接线由 AgentHost 做而不是让 io 认识 dispatch —— 这正是 protocol/rpc_seam.h
 	// 存在的意义：两侧都只认抽象基类。
 	dispatcher = memnew(agenthost::Dispatcher);
-	ws = memnew(agenthost::WSServer);
+	// 唯一一个构造参数就是"要不要独立 IO 线程"。默认 false = 老的每帧 pump。
+	ws = memnew(agenthost::WSServer(io_thread_requested));
 
 	dispatcher->set_sink(ws);
 	ws->set_handler(dispatcher);
+
+	// 线程无关方法的旁路：开了 --agent-io-thread 时，agent.stats / tools.list /
+	// tools.schema 由 IO 线程直接算完回包，不再等主线程下一次 poll（帧地板的来源）。
+	// 没开 IO 线程时这个回调永远不会被调用——_io_publish_inbound 只跑在 IO 线程上。
+	ws->set_off_thread_handler([this](int p_peer_id, const Dictionary &p_msg, String &r_json_out) {
+		return dispatcher != nullptr && dispatcher->try_handle_off_main_thread(p_peer_id, p_msg, r_json_out);
+	});
+
+	// 事件中枢（M4）：不参与请求-响应，只由 tick 驱动往外推通知。
+	// 建在 ws 之后、接线走 dispatcher（它同时是 sink 的注入点），见 set_event_hub。
+	event_hub = memnew(agenthost::EventHub);
+	dispatcher->set_event_hub(event_hub);
 
 	// 撤销服务是**进程级单例**：同一个编辑器只有一个撤销栈，所有写工具共用它。
 	// 放在 AgentHost 里持有而不是让每个工具 create_undo_service()，否则 agent 建的
@@ -44,9 +62,7 @@ AgentHost::AgentHost() {
 	// M1 的启动档默认只读：即使控制面在 agent.hello 里申请更多能力位，
 	// 也超不过启动档。写入能力要显式给 --agent-write 才授予，且还要
 	// 撤销服务真的可用（见 Dispatcher::_is_visible 的第二道门槛）。
-	// 注意顺序：_read_cmdline() 必须在 set_*_launch() 之前，否则开关读到了也没用。
-	_read_cmdline();
-
+	// 开关已在上面 _read_cmdline() 里读好，这里只按它选档。
 	if (write_requested) {
 		dispatcher->set_editor_launch();
 	} else {
@@ -76,10 +92,25 @@ AgentHost::~AgentHost() {
 	}
 
 	if (ws) {
+		// 事件中枢必须**先**与 ws 解耦、并从 dispatcher 摘掉：ws->stop() 会为每个连接
+		// 回调 dispatcher->on_peer_gone() → hub->peer_gone()；此时若 hub 已删或
+		// dispatcher 还拿着旧指针，就是关窗时的一次 use-after-free。
+	if (event_hub) {
+			event_hub->set_sink(nullptr);
+		}
+	if (dispatcher) {
+			dispatcher->set_event_hub(nullptr);
+		}
+
 		ws->stop();
 		ws->set_handler(nullptr);
 		memdelete(ws);
 		ws = nullptr;
+	}
+
+	if (event_hub) {
+		memdelete(event_hub);
+		event_hub = nullptr;
 	}
 
 	if (dispatcher) {
@@ -137,6 +168,15 @@ void AgentHost::_read_cmdline() {
 			token = String();
 			continue;
 		}
+		if (arg == "--agent-io-thread") {
+			// 把 socket 轮询搬到独立线程（M4）。默认关，且**必须显式给这个开关**：
+			// 关掉时行为和 M1–M3 完全一致，才能用同一份二进制做 A/B 基准。
+			// 线程起不来看起来像"这个开关没用"，所以 ws_server 那边创建失败会在
+			// stats.io_thread 里如实写 false 并打 WARN，不做静默降级。
+			io_thread_requested = true;
+			token = String();
+			continue;
+		}
 
 		if (token.is_empty()) {
 			continue;
@@ -189,6 +229,13 @@ void AgentHost::_hook_frame() {
 }
 
 void AgentHost::_on_process_frame() {
+	// 事件中枢的 tick 放在"是否在监听"的早退**之前**：采集与推流是两件事，
+	// 没人连着的时候订阅表本来就是空的，tick 只花几次枚举比较；而一旦放进去，
+	// 第一个连上来的人订阅时就能立刻收到合并态，不用等下一帧重建。
+	if (event_hub) {
+		event_hub->tick();
+	}
+
 	if (!ws || !ws->is_listening()) {
 		return;
 	}
@@ -324,6 +371,16 @@ Dictionary AgentHost::get_stats() const {
 		stats["sessions"] = dispatcher->session_count();
 		stats["queued"] = dispatcher->queued_count();
 		stats["tools"] = dispatcher->registry().size();
+
+		// 延迟直方图（p50/p95/p99/max）放在 metrics 子字典里，而不是平铺到顶层。
+		//
+		// 为什么平铺不行：latency / frame_budget / tool_time 三份指标用的键名
+		// 完全一样（count、p50_us…），平铺会互相覆盖；加前缀又会把键名变成
+		// latency_p50_us 这种无法程序化遍历的形状。
+		//
+		// engine.stats 工具读的就是这个 get_stats()，所以控制面在这一处就能拿到
+		// docs/08 要求的全部分位数，不必再看 agent.stats。
+		stats["metrics"] = dispatcher->get_metrics();
 	} else {
 		stats["requests_total"] = int64_t(requests_total);
 	}

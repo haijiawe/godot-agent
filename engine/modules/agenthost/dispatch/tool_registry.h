@@ -101,6 +101,37 @@ struct ParamSpec {
 };
 
 // ---------------------------------------------------------------------------
+// 进度回调（$/progress 的引擎侧入口）。
+//
+// 为什么是"裸函数指针 + void*"而不是 std::function<void(const Dictionary&)>：
+//   1. ToolContext 是**每条请求在栈上构造**的热路径对象。带捕获的 std::function
+//      要堆分配一次，而进度回调在长任务里被调用成百上千次——每次调用都摊上一次
+//      间接跳转可以接受，但每条请求先做一次分配纯属浪费；
+//   2. 本目录已有的同类注入（Dispatcher::UndoAvailabilityFn）就是这个形状，
+//      两种回调长得不一样只会让 dispatch 多写一层转换；
+//   3. tool_registry.h 因此不必 include <functional>，工具实现也不必认识 dispatch
+//      的类型——分层仍然是单向的（layer 3 提供工具 → layer 2 调用）。
+//
+// 参数语义：p_done 已完成量；**p_total <= 0 表示总量未知**（例如 scene.node.find
+// 的树遍历，事先不知道要访问多少个节点），dispatch 在线上会整键省略 total，
+// 按 MCP progress notification 的"indeterminate"语义处理；p_phase 是可空的阶段名。
+// ---------------------------------------------------------------------------
+using ProgressFn = void (*)(void *p_ctx, int p_done, int p_total, const char *p_phase);
+
+// ---------------------------------------------------------------------------
+// 协作式中断的问询函数（tools.call 的 timeout_ms 与 $/cancel 共用的唯一信号）。
+//
+// 为什么是"问询"而不是"强行终止线程"：主线程上跑的是引擎的 C++ 栈，
+// 任何不可恢复的终止手段（TerminateThread / 栈展开）都会留下半改的 Node、
+// 半进撤销栈的 action，比"停不下来"糟得多。所以只有一种中断方式：
+// 工具自己在长循环里主动问一句"我该不该停"，然后干净地 return。
+//
+// 为什么用裸函数指针 + void*：与 ProgressFn / UndoAvailabilityFn 同形状，
+// 不引入 <functional>、不需要堆分配、也不需要让 tool_registry.h 认识 dispatch。
+// ---------------------------------------------------------------------------
+using CancelFn = bool (*)(void *p_ctx);
+
+// ---------------------------------------------------------------------------
 // 一次工具调用的输入。指针由 dispatcher 持有，工具实现只读。
 // ---------------------------------------------------------------------------
 struct ToolContext {
@@ -122,6 +153,45 @@ struct ToolContext {
 	// 每个工具各建一个的话，agent 建的节点和它撤的动作会落在两个栈上。
 	// dispatch 从 runtime 拿到那一个实例，逐调用传进来。
 	UndoService *undo = nullptr;
+
+	// 进度通道（见上面 ProgressFn 的说明）。默认全空 = "没人要进度"，
+	// 工具实现不需要为单测/内联模式写额外的分支。
+	ProgressFn progress = nullptr;
+	void *progress_ctx = nullptr;
+
+	// 发一条进度。没有注入回调时是空操作。
+	//
+	// 语义是**尽力而为的通知**，不是日志也不是同步点：它不改返回值、不保证送达
+	// （对端过滤掉、连接断了都正常），工具实现绝不能把关键信息只放进进度里。
+	// 频率由工具自己控制——每 N 个元素一次，而不是每个元素一次，否则长任务里
+	// 通知帧会把真正有用的回包挤在带宽后面。
+	void report_progress(int p_done, int p_total = 0, const char *p_phase = nullptr) const {
+		if (progress != nullptr) {
+			progress(progress_ctx, p_done, p_total, p_phase);
+		}
+	}
+
+	// 中断通道（协作式，见上面 CancelFn 的说明）。默认全空 = "没人会要求我停"，
+	// 单测与内联模式不需要额外分支。
+	CancelFn cancelled_fn = nullptr;
+	void *cancel_ctx = nullptr;
+
+	// 我该不该停？
+	//
+	// 长循环里必须**每 N 个元素问一次**（N 取 64~1024，取决于单个元素的成本），
+	// 然后在返回 true 时立刻收尾并返回
+	// `ToolOutcome::failure(rpc::ErrorCode::Cancelled, "...")`。
+	//
+	// 三条纪律：
+	// 1) 只有这个查询是真信号。超时/取消本身不会从外面打断你（主线程不能被杀），
+	//    不问就一直跑，dispatcher 只能在事后报"超时且工具未响应中断"。
+	// 2) 停下来之前把已经做的部分落成"一致的中间态"：已经改了的节点保持改完的
+	//    样子，不要把半改的对象留在树上。写工具尤其要注意——dispatcher 不会替你回滚。
+	// 3) 不要缓存这个结果（问一次之后就永远认为要停）：它是实时状态，
+	//    缓存会让"取消后紧接的新调用"立刻自杀。
+	bool cancelled() const {
+		return cancelled_fn != nullptr && cancelled_fn(cancel_ctx);
+	}
 };
 
 // 一次工具调用的输出。

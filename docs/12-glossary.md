@@ -19,7 +19,7 @@
 
 ---
 
-## A 引擎与架构（24 条）
+## A 引擎与架构（26 条）
 
 | 中文名 | 英文原名 | 一句话解释 | 首次出现 |
 |---|---|---|---|
@@ -35,6 +35,8 @@
 | 引擎模块 | module | 放在引擎源码 `modules/<名字>/` 下、和引擎一起编译的 C++ 单元；我们选的就是这条路 | docs/01-engine-assessment.md |
 | GDExtension 扩展 | GDExtension | 引擎的动态库扩展机制，不用重编引擎，但**够不到编辑器内部**（拿不到撤销权） | docs/01-engine-assessment.md |
 | 撤销重做管理器 | UndoRedo | 引擎的撤销栈实现，一次 action 一次 Ctrl+Z；"一次工具调用 = 一个 action"是核心保证 | docs/01-engine-assessment.md |
+| 撤销历史归属 | undo history affinity | 一次 action 记到哪条历史（每个打开的场景各一条，另有全局历史）；必须显式传 `get_edited_scene_root()`，不能靠推断 | docs/07-safety-undo.md |
+| 写时复制 | copy-on-write | 容器在被共享时"改之前先复制"的机制；Godot 的 `Array::clear()` **不**触发它，所以交出去的容器必须先 `duplicate()` | docs/06-tool-surface.md |
 | 编辑器接口 | EditorInterface | 编辑器暴露给插件的操作面（打开场景、编辑节点、选文件、切主屏幕） | docs/03-tech-stack.md |
 | 编辑器插件 | EditorPlugin | 编辑器加载的插件基类，有生命周期虚函数（`enter_tree`/`build`/`apply_changes`/`get_state`） | docs/01-engine-assessment.md |
 | 视口 | Viewport | 渲染目标与输入的接收者；截图和输入注入都以它为单位 | docs/06-tool-surface.md |
@@ -120,7 +122,7 @@
 | 危险位 | danger capability | 危险组里的单个能力位（`engine.script`、`fs.write`、`input`…），默认不授予 | docs/04-architecture.md |
 | 只读工具 | read tool | 不改变任何状态、不需要撤销的工具；`tools.list` 先给它们，agent 90% 的时间在这里 | docs/06-tool-surface.md |
 
-## D 工程与流程（30 条）
+## D 工程与流程（31 条）
 
 | 中文名 | 英文原名 | 一句话解释 | 首次出现 |
 |---|---|---|---|
@@ -154,6 +156,7 @@
 | 全量构建 | full build | 从零编整个引擎（约 12.5 分钟 / -j14）；改 `core/` 头文件时会退化成接近全量 | docs/09-build-and-verify.md |
 | 构建目标 | target | `target=editor` / `template_debug` / `template_release`；编辑器功能只在 `editor` 里有 | docs/03-tech-stack.md |
 | 开发构建 | dev_build | 带断言和调试信息的构建开关；性能数字必须用非 dev 构建测 | docs/03-tech-stack.md |
+| 翻译单元 | translation unit (TU) | 一个 `.cpp` 加它 include 到的头，独立编译成一个 `.obj`；"单 TU 验证"就是只编它、不链接 | docs/09-build-and-verify.md |
 
 ---
 

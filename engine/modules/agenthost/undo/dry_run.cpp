@@ -7,6 +7,8 @@
 
 #include "dry_run.h"
 
+#include "scene_util/scene_path.h"
+
 #include "scene/main/node.h"
 
 namespace agenthost {
@@ -31,9 +33,18 @@ String DryRunPlan::_describe_object(const Object *p_object) {
 	if (node) {
 		// 在树上给场景路径——这是人看得懂、agent 也能直接拿去调别的工具的形式。
 		if (node->is_inside_tree()) {
-			// NodePath 的 operator String 是 explicit 的，这里必须显式构造，
-			// 直接 return node->get_path() 走的是拷贝初始化，编译不过。
-			return String(node->get_path());
+			// 必须走 scene_util::scene_path()，不能直接 String(node->get_path())。
+			//
+			// 真实路径长这样：/root/@EditorNode@20502/@Panel@14/.../@SubViewport@9892/Main/Box。
+			// @EditorNode@20502 是实例号，每次启动都变。若计划里写真实路径，而工具
+			// 回包里写的是逻辑路径（/root/Main/Box），同一份计划就有两种路径，
+			// 人和模型都会困惑、也没法按路径对齐日志与截图。
+			//
+			// 这就是本函数所在的层为什么必须能拿到 scene_util/（layer 1）：
+			// undo 是 layer 2，不能依赖 tools/builtin（layer 3）。
+			// r_is_logical 传 nullptr：计划里没有 path_is_logical 这个键，
+			// 若拿不到逻辑路径就照实给真实路径（下游能看出它带 @ 实例号）。
+			return scene_path(node, nullptr);
 		}
 		// 游离节点没有路径（刚 new 出来还没 add_child 的就属于这类），
 		// 给类名 + 实例号，至少能区分"A 节点"和"B 节点"。
@@ -136,7 +147,12 @@ Dictionary DryRunPlan::take(bool p_undo_available) {
 	Dictionary out;
 	out["dry_run"] = true;
 	out["action_name"] = action_name_;
-	out["steps"] = steps_;
+	// 必须 duplicate()：Dictionary 里存的是 Array 的**同一个** ArrayPrivate。
+	// Array::clear() 不触发写时复制（core/variant/array.cpp 里它是直接
+	// _p->array.clear()），所以下面那句 steps_.clear() 会把已经交出去的
+	// 数组就地清空 —— 于是调用方看到 steps: [] 而 step_count: 6。
+	// 这就是 M3 实测里 C4（step_count != len(steps)）的真因，不是覆盖成整数。
+	out["steps"] = steps_.duplicate();
 	out["step_count"] = steps_.size();
 	// 能不能撤，是 agent 决定"要不要真做"的第一个判据。
 	// false 时计划里通常只有 do 侧没有 undo 侧，这种操作不该给 agent 用。

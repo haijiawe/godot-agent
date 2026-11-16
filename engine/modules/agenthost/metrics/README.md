@@ -42,3 +42,22 @@ forbidden: [io, dispatch, undo, editor]
 
 `runtime/`、`io/`、`dispatch/`、`event/`、`tools/`（layer 1 是底座）。
 反过来本目录不依赖任何人，所以 `tests/unit/` 可以只 link 这两个文件就做单测。
+
+## 跨线程读（M4 起有实际用途）
+
+内部的 `buckets[64]` / `total_count` / `total_sum` / `min_value` / `max_value`
+**全是 `std::atomic<uint64_t>`**，所以 `observe`（主线程）与 `percentile`（IO 线程）
+可以并发，不会撕裂。这不是碰巧——M4 的 `agent.stats` 快路径就是在 IO 线程上读
+这三份直方图（见 `dispatch/dispatcher_fastpath.cpp`）。
+
+但要注意两点：
+
+1. **一致性不保证**。并发读期间各桶分别自增，你读到的是"某个瞬间的近似快照"，
+   各分位数之间可能互相矛盾（例如 p99 比 max 大）。对监控无影响，但别拿它做
+   精确断言。
+2. **不要跨线程 `reset()`**。读侧并发是安全的，但"清零"与"正在读"之间没有协调，
+   读到的会是清了一半的图。需要清零就回主线程做。
+
+分位数取的是桶上界，所以 p95 与 p99 在样本少时经常相等（都落在同一个桶里）——
+这是桶精度的正常表现，不代表采样出错。判断"尾部是否真的变好"要看 `max_us`
+与样本数，不要只看 p99 一位小数。

@@ -13,6 +13,7 @@
 #include "core/os/thread.h"
 #include "editor/editor_interface.h"
 #include "editor/editor_undo_redo_manager.h"
+#include "scene/main/node.h"
 
 #endif // TOOLS_ENABLED
 
@@ -86,11 +87,21 @@ UndoOutcome UndoTransaction::begin(const String &p_action_name, UndoMerge p_merg
 		return UndoOutcome::failure(ERR_UNCONFIGURED, "编辑器当前没有打开任何场景，写操作需要先打开场景。");
 	}
 
-	// 注意：custom_context 传 nullptr 是有意的。传对象的话，这里就会立刻
-	// 建立 pending action 并锁定历史；传 nullptr 只把名字记进 pending_action，
-	// 真正的 action 要等 flush 时才由 get_history_for_object 惰性建立。
+	// custom_context **必须**传编辑场景根。EditorUndoRedoManager::create_action() 在
+	// p_custom_context 非空时会立刻调 get_history_for_object() 给它钉上历史
+	// （editor/editor_undo_redo_manager.cpp:149-156，源码注释原话是
+	// "This assigns history to pending action"）。
+	//
+	// 不传的后果（实测踩到的）：历史要等第一条 add_do_* 才由**那个操作数**决定。
+	// scene.node.create 的第一条登记是 keep_alive，而那时新节点还没有父节点；
+	// 游离节点算不出编辑场景历史（同文件 :70-77 只认 edited_scene 及其后代），
+	// 于是整条 action 被钉到 GLOBAL_HISTORY；紧接着 add_child 的操作数父节点在
+	// 场景内、算出场景历史，于是报 "UndoRedo history mismatch: expected 0, got 1"，
+	// 而这条 action 留在了全局历史里。全局历史与场景无关 —— 用户切到别的场景
+	// 按 Ctrl+Z 仍会撤掉它，这违反 docs/07「agent 的动作必须和用户的动作在同一个
+	// 撤销栈里」的底线。
 	urm_->create_action(p_action_name, _to_engine_merge(p_merge),
-			/*p_custom_context=*/nullptr,
+			/*p_custom_context=*/ei->get_edited_scene_root(),
 			/*p_backward_undo_ops=*/false,
 			/*p_mark_unsaved=*/true);
 

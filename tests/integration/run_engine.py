@@ -35,7 +35,18 @@ import os
 import shutil
 import socket
 import subprocess
+import shlex
 import sys
+
+# Windows 控制台默认代码页 936(GBK)，打印 ⊇ / «» / µ 这类字符会抛
+# UnicodeEncodeError 并让脚本以 1 退出——看起来像"测试失败"，其实是编码问题。
+# 强制把标准输出/错误切到 UTF-8：测试结果不该取决于控制台设置。
+for _stream in (sys.stdout, sys.stderr):
+    try:
+        _stream.reconfigure(encoding="utf-8")
+    except (AttributeError, OSError):
+        pass
+
 import tempfile
 import time
 from pathlib import Path
@@ -541,6 +552,8 @@ def main() -> int:
     p.add_argument("--keep-log", action="store_true", help="保留引擎完整日志文件")
     p.add_argument("--agent-write", action="store_true",
                    help="给引擎加 --agent-write（授予 scene.write 等写能力位，M3 测试必需）")
+    p.add_argument("--engine-args", default="",
+                   help="追加给引擎的原始参数（空格分隔），例：--engine-args \"--agent-io-thread\"")
     p.add_argument("--tests", default="m1", choices=("m1", "m3", "all"),
                    help="跑哪套契约测试：m1（只读）/ m3（写+撤销）/ all")
     args = p.parse_args()
@@ -592,6 +605,11 @@ def main() -> int:
         # 所以 M3 的 A 组（写档可见性）在没这个开关时会整体红——那不是实现错。
         cmd.append("--agent-write")
 
+
+    # 追加参数放在最后：万一和内置参数冲突，会以「后出现的为准」，
+    # 也便于用 --engine-args 覆盖默认值做 A/B。
+    if args.engine_args.strip():
+        cmd += shlex.split(args.engine_args)
     print("\n=== 起引擎 ===")
     print("  " + " ".join(f'"{c}"' if " " in c else c for c in cmd))
 

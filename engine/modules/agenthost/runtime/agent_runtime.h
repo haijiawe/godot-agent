@@ -5,6 +5,7 @@
 #include "core/variant/dictionary.h"
 
 #include "dispatch/dispatcher.h"
+#include "event/event_hub.h"
 #include "io/ws_server.h"
 #include "undo/undo_seam.h"
 
@@ -53,6 +54,14 @@ class AgentHost : public Object {
 	// 它们不是 Object，也不需要引用计数）。
 	agenthost::WSServer *ws = nullptr;
 	agenthost::Dispatcher *dispatcher = nullptr;
+	// 事件中枢（M4）。与上面两个不同，它不是 RpcHandler：它只**单向**往外推通知，
+	// 不参与请求-响应，所以不进 ws 的 handler 链。它的 sink 由 dispatcher 通过
+	// set_event_hub() 转发进来（同一个 WSServer，同一条连接）。
+	//
+	// 为什么由 runtime 持有而不是 dispatcher 自己 new：事件要按帧 tick，
+	// 而"帧"这个概念只有 runtime 知道（_on_process_frame）。所有权跟着
+	// 知道它生命周期的那个对象走，析构顺序才可控（见 .cpp 里的析构注释）。
+	agenthost::EventHub *event_hub = nullptr;
 	// 进程级撤销服务。声明类型即可，头文件不引入 undo/ 的任何实现细节。
 	agenthost::UndoService *undo_service = nullptr;
 
@@ -65,6 +74,13 @@ class AgentHost : public Object {
 	// 默认只读：写工具在 tools.list 里根本不出现，agent 不会去尝试。
 	// 这是双保险的第一道——第二道是撤销服务不可用时写工具同样消失。
 	bool write_requested = false;
+
+	// 命令行里带了 --agent-io-thread 就让 io/ 起独立线程做 socket 轮询。
+	// 默认 **关**：关掉时行为与 M1–M3 逐字节等价，这样同一份二进制能直接做 A/B
+	// 基准（--agent-io-thread 有/无各跑一遍 bench_rtt.py），不用编两个产物。
+	// 为什么把这个开关放在 AgentHost 而不是让它自己读命令行：io/ 不该知道
+	// "引擎怎么传参"这种宿主细节，io/ 只接受一个构造布尔。
+	bool io_thread_requested = false;
 
 	// process_frame 的连接是否已建立（要在析构里按同样条件断开）。
 	bool frame_hooked = false;

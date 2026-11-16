@@ -1,6 +1,10 @@
 #include "handle_table.h"
 
 #include "core/object/object.h"
+// 只为 Object::cast_to<Node> 与 Node::is_inside_tree()：句柄失效有两种形态，
+// 一种是对象被释放了（下面那条路），另一种是对象还活着但已经不在树上（
+// scene.node.delete 用的是 remove_child，节点只是被摘下树，对象仍然存在）。
+#include "scene/main/node.h"
 
 namespace agenthost {
 
@@ -52,9 +56,17 @@ int HandleTable::acquire(const Object *p_object, int p_peer_id) {
 	return handle;
 }
 
-Object *HandleTable::resolve(int p_handle, HandleStatus &r_status) {
+Object *HandleTable::resolve(int p_handle, int p_peer_id, HandleStatus &r_status) {
 	HashMap<int, uint64_t>::Iterator it = entries_.find(p_handle);
 	if (!it) {
+		// 号码已经回收过，但它曾经是有效的：墓碑还在就继续报 STALE。
+		r_status = dead_handles_.has(p_handle) ? HandleStatus::STALE : HandleStatus::UNKNOWN;
+		return nullptr;
+	}
+
+	if (p_peer_id >= 0 && !leases_.has(_lease_key(p_peer_id, p_handle))) {
+		// 号是真的，但不是发给这个会话的。对调用方等同于"编的号"，
+		// 同时**不动**这条记录：它可能正被别的会话合法持有。
 		r_status = HandleStatus::UNKNOWN;
 		return nullptr;
 	}
@@ -63,16 +75,66 @@ Object *HandleTable::resolve(int p_handle, HandleStatus &r_status) {
 	const ObjectID oid(oid_raw);
 	Object *obj = ObjectDB::get_instance(oid);
 	if (obj == nullptr) {
-		// 对象已经死了。顺手彻底回收：句柄号不会被复用，
+		// 对象已经死了。彻底回收：句柄号不会被复用，
 		// 所以这里的"忘掉"不会让任何合法句柄变得可解析。
+		// 但号码要进墓碑，否则第二次 resolve 会从 STALE 变成 UNKNOWN。
 		HashSet<uint64_t> dead;
 		_erase_handle(p_handle, oid_raw, dead);
+		_remember_dead(p_handle);
+		r_status = HandleStatus::STALE;
+		return nullptr;
+	}
+
+	// 对象还活着，但可能已经不在全树上了。这是**另一种**失效形态，而且比"对象被
+	// 释放"常见得多：scene.node.delete 的 do 侧只有一条 parent->remove_child(node)，
+	// 节点只是被摘下树，对象本身由撤销栈的 undo reference 保活。于是
+	// ObjectDB::get_instance() 照样返回有效指针，如果只看存活性，这里会判 OK，
+	// 调用方（scene.node.set / scene.node.get）就对着一个游离节点干活：属性写进去
+	// 了、没有任何报错，但场景里根本没有这个节点 —— agent 会以为改成功了。
+	// 契约（specs/tools/scene.toml 全局约定第 4 条）写的正是"发过，但对象已经不在
+	// 树上了"，所以这里必须报 STALE。
+	//
+	// 三条实现上的取舍：
+	//  1. **不回收、不记墓碑**。与上面对象已死那条路刻意不同：删除是可以撤销的
+	//     （undo 侧是 add_child），撤销之后同一个号码必须重新可用。一旦在这里
+	//     _erase_handle + _remember_dead，agent 撤完再拿旧句柄干活就会得到
+	//     stale_handle，而它明明刚刚把节点撤回来 —— 那才是真正没法自纠的坑。
+	//     所以这里只是"本次解析失败"，表里的记录原样留着。
+	//  2. 只对 Node 生效。目前所有 acquire 点（scene.tree.get / scene.node.create /
+	//     editor.selection.get）拿到的都是树上的节点；万一将来有 Resource 之类的
+	//     非 Node 对象进表，它没有"在不在树上"这个概念，保持旧行为（活着就 OK）。
+	//  3. 判据用 is_inside_tree() 而不是"在不在当前编辑场景里"。后者更严格，但会把
+	//     "用户把节点挪到别的场景"也判成 STALE，而那个局面下节点其实还是活的、
+	//     句柄仍指向同一个对象；契约里说的是"不在树上"，就按字面做。
+	Node *node = Object::cast_to<Node>(obj);
+	if (node != nullptr && !node->is_inside_tree()) {
 		r_status = HandleStatus::STALE;
 		return nullptr;
 	}
 
 	r_status = HandleStatus::OK;
 	return obj;
+}
+
+bool HandleTable::is_leased_by(int p_handle, int p_peer_id) const {
+	return leases_.has(_lease_key(p_peer_id, p_handle));
+}
+
+void HandleTable::_remember_dead(int p_handle) {
+	if (dead_handles_.has(p_handle)) {
+		return;
+	}
+
+	dead_handles_.insert(p_handle);
+	dead_order_.push_back(p_handle);
+
+	if (int(dead_order_.size()) > kDeadHandleMemory) {
+		// 淘汰最老的一条。remove_at(0) 是 O(n)，但只在超过 8192 条时每新增
+		// 一条发生一次，而且 n 就是上限本身——比开一条无界泄漏划算得多。
+		const int oldest = dead_order_[0];
+		dead_handles_.erase(oldest);
+		dead_order_.remove_at(0);
+	}
 }
 
 int HandleTable::release_peer(int p_peer_id) {
@@ -109,6 +171,8 @@ int HandleTable::peer_count() const {
 int HandleTable::prune_dead() {
 	LocalVector<int> doomed;
 	HashSet<uint64_t> dead_leases;
+	// 只清"对象已经没了"的条目，**不清"对象还活着但不在树上"的**：后者可以被
+	// 撤销恢复（见 resolve 里的注释），把它一起清掉会让撤销之后的旧句柄永久失效。
 	for (const KeyValue<int, uint64_t> &kv : entries_) {
 		if (ObjectDB::get_instance(ObjectID(kv.value)) == nullptr) {
 			doomed.push_back(kv.key);
@@ -122,6 +186,10 @@ int HandleTable::prune_dead() {
 		}
 		const uint64_t oid_raw = it->value;
 		_erase_handle(handle, oid_raw, dead_leases);
+		// 主动清理也必须留墓碑：否则同一件事（对象已死）会因为"有没有跑过
+		// prune"而分别回 not_found 和 stale_handle，agent 无法据此判断是该
+		// 重新读场景（stale）还是该怀疑自己编了号（not_found）。
+		_remember_dead(handle);
 	}
 
 	return int(doomed.size());

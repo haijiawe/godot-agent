@@ -9,12 +9,13 @@
 #
 # 两层授予模型（两层都必须通过）：
 #   启动层：**引擎启动参数**决定本进程最多能给出哪些能力位
-#           不带参数            → [profiles.read-only]（6 个 *.read）
-#           --agent-write       → [profiles.editor]（6 读 + 6 写，共 12）
+#           不带参数            → [profiles.read-only]（7 个：6 个 *.read + editor.ui.read）
+#           --agent-write       → [profiles.editor]（7 读 + 8 写，共 15）
 #   会话层：agent.hello 的 requested_capabilities
 #
-# 实得 = "启动档 ∩ 请求"。请求里写了启动档没有的位，**不是报错，是被裁掉**；
-# 不请求则拿启动档全部。详见下面「启动档 × 请求档 = 实得档」一节。
+# 实得 = "启动档 ∩ 请求"。不请求则拿启动档全部；**请求里写了启动档没有的位不是
+# 裁掉，是整条 hello 失败**（-32003 capability_denied + data.missing）。
+# 为什么不做静默裁剪，见下面「启动档 × 请求档 = 实得档」一节。
 #
 # 危险档 [profiles.full] **尚未实现**：--agent-allow-danger 这个参数现在不存在，
 # 传了会被引擎当成未知参数忽略（只留一条警告，不影响启动）。别照文档去用。

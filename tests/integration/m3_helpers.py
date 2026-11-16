@@ -35,6 +35,7 @@ import argparse
 import json
 import sys
 import time
+import tomllib
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
@@ -53,36 +54,45 @@ from ws_client import (  # noqa: E402 - 先插 sys.path 再导入
 # 契约常量（改这些就是在改契约，先改 specs/）
 # ---------------------------------------------------------------------------
 
-# specs/capabilities.toml [profiles.read-only] / [profiles.editor]
-# 注意：能力位清单会随里程碑增长（editor.ui.read 就是后加的）。
-# 所以断言里不要写死"只读=6 个"，用集合包含关系（见 test_m3 的 A5/A11）。
-READ_ONLY_CAPS = [
-    "editor.ui.read",
-    "engine.read",
-    "fs.read",
-    "render.read",
-    "resource.read",
-    "scene.read",
-    "script.read",
-]
-EDITOR_WRITE_CAPS = [
-    "editor.scene",
-    "editor.select",
-    "editor.ui.read",
-    "editor.undo",
-    "engine.read",
-    "fs.read",
-    "render.read",
-    "resource.read",
-    "resource.write",
-    "scene.read",
-    "scene.write",
-    "script.read",
-    "undo.inspect",
-]
+# 能力位清单**从 specs/capabilities.toml 读**，不写死。
+#
+# 为什么：写死清单的断言会随里程碑"红一次、然后被人把数字改大"，最后退化成
+# "记录当前实现"的镜像。2026-11-16 就踩过一次：`fs.write` 加进 [profiles.editor]
+# 之后，测试里那份手抄清单没跟着加，于是会话没申请 fs.write → 工具被隐藏 →
+# A5/A6/A8 三条全红，而引擎完全正确。真相只有一份，在 specs 里。
+#
+# 读不到就直接失败（SystemExit），**不静默回退到内置清单**——回退会让这个坑
+# 重新变成一个"看起来在跑、其实在校验旧清单"的假绿灯。
+_REPO = Path(__file__).resolve().parents[2]
+_SPEC_CAPS = _REPO / "specs" / "capabilities.toml"
 
-# 写档比只读档多出来的 10 个工具（真机实测差集，2026-11-16）。
-# 这不是"猜测"，是 hello.tool_count 20 vs 10 的差集；逐个断言可见性。
+
+def _load_profile(profile: str) -> list:
+    """读 [profiles.<profile>].capabilities 的原始顺序。"""
+    try:
+        with _SPEC_CAPS.open("rb") as f:
+            doc = tomllib.load(f)
+        caps = doc["profiles"][profile]["capabilities"]
+    except (OSError, KeyError, tomllib.TOMLDecodeError) as e:
+        raise SystemExit(
+            f"读不到 {_SPEC_CAPS} 的 [profiles.{profile}]：{type(e).__name__}: {e}\n"
+            f"  测试的能力位清单以 specs/capabilities.toml 为唯一真相，"
+            f"不接受写死副本。") from e
+    return list(caps)
+
+
+# specs/capabilities.toml [profiles.read-only]（真机实测 7 个）
+READ_ONLY_CAPS = _load_profile("read-only")
+
+# specs/capabilities.toml [profiles.editor]（真机实测 15 个 = 7 读 + 8 写）
+# 假服务端也用它当"这台假引擎能授予的上限"，与真引擎的两层授予模型一致。
+EDITOR_WRITE_CAPS = _load_profile("editor")
+
+# 写档比只读档多出来的、本测试**确实要断言可见**的工具（2026-11-16 真机实测过的 10 个）。
+# 注意：这是"已知集"，不是"全集"——15 个能力位里还有 editor_ui.* 那 19 个工具，
+# 它们不在这份单子里，因为本套件不测它们的语义。所以断言一律写成
+# `known <= set(实际可见)`（允许更多），绝不写 `tool_count == 20`：
+# 每加一批工具就把等号断言弄红一次，而工具变多是正常的。
 WRITE_ONLY_TOOLS = [
     "editor.scene.open",
     "editor.selection.get",
@@ -155,6 +165,8 @@ E_NOT_FOUND = -32007
 E_PRECONDITION = -32011
 E_CONFIRM = -32012
 E_CONFLICT = -32014
+E_INTERNAL = -32603
+E_CAPABILITY_DENIED = -32003
 
 
 def _hello_params(caps):
@@ -178,11 +190,15 @@ class Checker:
     契约引用（ref）是硬要求：断言红的时候，人不用回去读测试代码才知道违反了哪一条。
     """
 
-    def __init__(self, title: str, quiet: bool = False):
+    def __init__(self, title: str, quiet: bool = False, real: bool = False):
         self.title = title
         self.quiet = quiet
+        # real=True 表示"这一轮连的是真引擎"。xfail 只在真引擎轮次里放宽，
+        # 假服务端轮次必须严格（见 xfail 的三种走法）。
+        self.real = real
         self.passed = 0
         self.warned = 0
+        self.xfailed = 0
         self.failures: list[str] = []
 
     def ok(self, cond, name: str, expected=None, actual=None, ref: str = "") -> bool:
@@ -210,10 +226,50 @@ class Checker:
             ref_txt = f"（契约 {ref}）" if ref else ""
             print(f"  WARN  {name}{tail}{ref_txt}")
 
+    def xfail(self, cond, name: str, expected=None, actual=None, ref: str = "",
+              reason: str = "") -> bool:
+        """已知缺陷标记：断言按契约写对了，但引擎侧还没修。
+
+        三种走法（取决于 cond 与当前是不是真引擎）：
+
+        | 当前 | cond | 结果 |
+        |------|------|------|
+        | 假服务端 | 任何 | 等同于 ok(cond)：假服务端是"照着契约写的参照实现"，
+        |          |      | 它必须过。这才证明断言本身写对了。 |
+        | 真引擎   | False | XFAIL：缺陷仍在，不算失败但打印并计数 |
+        | 真引擎   | True  | XPASS：**判红**，逼人回来删掉这个标记 |
+
+        为什么 XPASS 要判红：expected-fail 一旦能"自动转绿"，就会永久留在这里，
+        半年后没人知道它当初为什么打上。让它红一次，是提醒"引擎修好了，把标记删掉"。
+
+        不要用它掩盖"实现还没写"：那种情况应该让断言直接红（诚实变红）。
+        它只用于"契约已冻结、引擎侧有独立修复单元在跑"的窗口期。
+        """
+        if not self.real:
+            return self.ok(cond, name, expected, actual, ref)
+        if not cond:
+            self.xfailed += 1
+            if not self.quiet:
+                print(f"  XFAIL {name}")
+                if reason:
+                    print(f"        原因 {reason}")
+                print(f"        期望 {_brief(expected)}")
+                print(f"        实际 {_brief(actual)}")
+                if ref:
+                    print(f"        契约 {ref}")
+            return False
+        self.failures.append(name)
+        if not self.quiet:
+            print(f"  XPASS {name}（缺陷已修复 —— 请删掉 xfail 标记，改用 ok）")
+            if ref:
+                print(f"        契约 {ref}")
+        return True
+
     def summary(self) -> int:
         print()
         print("-" * 72)
-        print(f"{self.title}：通过 {self.passed}  失败 {len(self.failures)}  警告 {self.warned}")
+        print(f"{self.title}：通过 {self.passed}  失败 {len(self.failures)}  "
+              f"警告 {self.warned}  已知缺陷(XFAIL) {self.xfailed}")
         for name in self.failures:
             print(f"  未通过：{name}")
         print("结论：" + ("PASS" if not self.failures else "FAIL"))
@@ -375,7 +431,48 @@ class M3Handler:
             state["next_handle"] = 1000
             state["undo"] = []
             state["connections"] = set()
+            # 已经"发给过本会话"的句柄（全局约定第 4 条：not_found 与 stale_handle
+            # 的判据就是它）。只有工具返回过某个句柄，客户端才可能合法地拿回来用。
+            state["issued"] = set()
         return state["nodes"]
+
+    @staticmethod
+    def _issue(state, handles):
+        """登记句柄"发出去过"。所有把 handle 写进返回值的工具都要过这里。"""
+        for h in handles:
+            if isinstance(h, int) and not isinstance(h, bool):
+                state["issued"].add(h)
+        return handles
+
+    def _resolve(self, state, handle, label="handle"):
+        """句柄解析，严格区分两种失败（specs/tools/scene.toml 全局约定第 4 条）。
+
+        发过但对象没了 → stale_handle(-32006)：世界变了，重新读场景再决定。
+        从没发过       → not_found(-32007)：你在编句柄，回头重取。
+        合成一个码会让 agent 两类完全不同的自纠动作变成同一个。
+        """
+        model = self._scene(state)
+        if handle is None:
+            raise FakeToolError(E_INVALID_PARAMS, f"缺少 {label}",
+                                data={"param": label})
+        if isinstance(handle, bool) or not isinstance(handle, int):
+            raise FakeToolError(E_INVALID_PARAMS, f"{label} 必须是整数句柄",
+                                data={"param": label, "got": type(handle).__name__})
+        if handle in model:
+            return model[handle]
+        if "handle_never_issued_as_stale" in self.defects:
+            # 修复前的行为：不管发没发过，一律回 stale_handle（这就是被测断言要抓的）。
+            raise FakeToolError(E_STALE_HANDLE, f"{label} 已失效：{handle}",
+                                hint="用 scene.tree.get 或 scene.node.find 重新取句柄",
+                                data={"handle": handle})
+        if handle in state["issued"]:
+            raise FakeToolError(E_STALE_HANDLE, f"{label} 已失效：{handle}",
+                                hint="对象已经不在树上了；用 scene.tree.get 重新读场景",
+                                data={"handle": handle})
+        raise FakeToolError(
+            E_NOT_FOUND, f"句柄从未发给本会话：{handle}",
+            hint="句柄只能来自本次会话的工具返回；不要自己编，也不要从别的会话抄",
+            data={"handle": handle})
 
     def _logical(self, state, handle) -> str:
         """逻辑路径（内部用，永不变成真实路径）：/root/Main/Group/ChildA。"""
@@ -533,8 +630,24 @@ class M3Handler:
         if str(params.get("protocol_version")) != str(PROTOCOL_VERSION):
             raise FakeToolError(-32010, "协议版本不匹配",
                                 hint="客户端应使用 protocol_version=1")
-        requested = params.get("requested_capabilities") or []
-        granted = [c for c in requested if c in EDITOR_WRITE_CAPS]
+        requested = params.get("requested_capabilities")
+        if requested is None:
+            # 不带请求 = 拿启动档全部（specs/capabilities.toml "启动档 × 请求档"）
+            granted = list(EDITOR_WRITE_CAPS)
+        else:
+            if not isinstance(requested, list) or not all(
+                    isinstance(x, str) for x in requested):
+                raise FakeToolError(
+                    E_INVALID_PARAMS, "requested_capabilities 必须是字符串数组",
+                    data={"param": "requested_capabilities"})
+            # 超出上限 → 整条 hello 失败，**不做部分授予**（同上 spec 两节）
+            missing = [c for c in requested if c not in EDITOR_WRITE_CAPS]
+            if missing:
+                raise FakeToolError(
+                    E_CAPABILITY_DENIED, "申请的能力位超出启动层上限",
+                    hint="去掉这些位，或用带 --agent-write 的进程",
+                    data={"missing": missing})
+            granted = list(requested)
         state["hello"] = True
         state["granted"] = granted
         self._scene(state)
@@ -636,6 +749,7 @@ class M3Handler:
         walk(root, 0)
         matched = len(nodes)
         shown = nodes[:limit]
+        self._issue(state, shown)
         model = self._scene(state)
         body = {
             "nodes": [{"handle": h, "path": self._path(state, h),
@@ -648,12 +762,8 @@ class M3Handler:
 
     def _tool_scene_node_get(self, rid, args, state, dry_run):
         handle = args.get("handle")
-        model = self._scene(state)
-        if handle not in model:
-            raise FakeToolError(E_STALE_HANDLE, f"句柄已失效：{handle}",
-                                hint="用 scene.tree.get 或 scene.node.find 重新取句柄",
-                                data={"handle": handle})
-        node = model[handle]
+        node = self._resolve(state, handle)
+        self._issue(state, [handle])
         return self._ok(rid, {
             "handle": handle, "type": node["type"], "name": node["name"],
             "path": self._path(state, handle),
@@ -685,6 +795,7 @@ class M3Handler:
                 continue
             hits.append(h)
         shown = hits[:limit]
+        self._issue(state, shown)
         return self._ok(rid, {
             "matches": [{"handle": h, "path": self._path(state, h),
                          "type": model[h]["type"], "name": model[h]["name"]} for h in shown],
@@ -731,9 +842,7 @@ class M3Handler:
         model = self._scene(state)
         if parent is None:
             parent = state["root"]
-        if parent not in model:
-            raise FakeToolError(E_STALE_HANDLE, f"父句柄已失效：{parent}",
-                                data={"handle": parent})
+        self._resolve(state, parent, "parent")
         if not isinstance(type_name, str) or not type_name:
             raise FakeToolError(E_INVALID_PARAMS, "type 必须是非空字符串",
                                 data={"param": "type"})
@@ -789,6 +898,7 @@ class M3Handler:
             handles.append(handle)
             paths.append(self._path(state, handle))
 
+        self._issue(state, handles)
         body = {"handles": handles, "paths": paths, "warnings": warnings}
         if "task_id_present" in self.defects:
             body["task_id"] = None
@@ -812,9 +922,7 @@ class M3Handler:
         handle = args.get("handle")
         props = args.get("properties")
         model = self._scene(state)
-        if handle not in model:
-            raise FakeToolError(E_STALE_HANDLE, f"句柄已失效：{handle}",
-                                data={"handle": handle})
+        self._resolve(state, handle)
         if props is None:
             raise FakeToolError(E_INVALID_PARAMS, "缺少 properties",
                                 data={"param": "properties"})
@@ -845,16 +953,19 @@ class M3Handler:
         handle = args.get("handle")
         include_children = args.get("include_children", True)
         model = self._scene(state)
-        if handle not in model:
-            raise FakeToolError(E_STALE_HANDLE, f"句柄已失效：{handle}",
-                                data={"handle": handle})
+        self._resolve(state, handle)
         if handle == state["root"]:
             raise FakeToolError(E_PRECONDITION, "不能删除当前编辑场景的根节点",
                                 hint="删根等于关场景；用 editor.scene.open",
                                 data={"need": "non_root"})
         victims = self._subtree(state, handle) if include_children else [handle]
         snapshot = {h: dict(model[h]) for h in victims}
-        removed_subtree = len(victims)
+        # 三个数必须满足 removed == len(removed_nodes) + removed_subtree_nodes
+        # （specs/tools/scene.toml scene.node.delete [[tool.returns]] notes）。
+        target_path = self._path(state, handle)
+        target_type = model[handle]["type"]
+        removed_total = len(victims)
+        removed_descendants = removed_total - 1
         if dry_run:
             steps = [{"op": "call", "side": "do", "target": self._path(state, handle),
                       "method": "remove_child", "args": []}]
@@ -870,7 +981,14 @@ class M3Handler:
                 model[child]["parent"] = model[handle]["parent"]
             model.pop(handle, None)
 
-        body = {"removed": 1, "removed_subtree_nodes": removed_subtree}
+        body = {
+            "removed": removed_total,
+            "removed_nodes": [{"handle": handle, "path": target_path, "type": target_type}],
+            "removed_subtree_nodes": removed_descendants,
+        }
+        if "delete_removed_object" in self.defects:
+            # 修复前的 bug：removed 被填成了节点对象（客户端按 int 解析会崩）
+            body["removed"] = {"handle": handle, "path": target_path, "type": target_type}
         seq = self._push_undo(state, f"{AGENT_ACTION_PREFIX}删除节点",
                               {"kind": "delete", "snapshot": snapshot})
         return self._ok(rid, body, undo_seq=seq)
@@ -881,9 +999,7 @@ class M3Handler:
         index = args.get("index", -1)
         model = self._scene(state)
         for label, value in (("handle", handle), ("new_parent", new_parent)):
-            if value not in model:
-                raise FakeToolError(E_STALE_HANDLE, f"{label} 句柄已失效：{value}",
-                                    data={"handle": value})
+            self._resolve(state, value, label)
         if handle == state["root"]:
             raise FakeToolError(E_PRECONDITION, "不能移动当前编辑场景的根节点",
                                 data={"need": "non_root"})
@@ -912,9 +1028,7 @@ class M3Handler:
         method = args.get("method")
         model = self._scene(state)
         for label, value in (("handle", handle), ("target", target)):
-            if value not in model:
-                raise FakeToolError(E_STALE_HANDLE, f"{label} 句柄已失效：{value}",
-                                    data={"handle": value})
+            self._resolve(state, value, label)
         if not isinstance(signal_name, str) or not signal_name:
             raise FakeToolError(E_INVALID_PARAMS, "signal 必须是非空字符串",
                                 data={"param": "signal"})
@@ -923,6 +1037,12 @@ class M3Handler:
                                 data={"param": "method"})
         key = (handle, signal_name, target, method)
         if key in state["connections"] and dry_run is False:
+            if "signal_conflict_internal" in self.defects:
+                # 修复前的行为：重复连接由引擎 UndoRedo 在 commit 时报 internal_error。
+                # agent 会把它当成"引擎内部故障"去重试，而不是"这个连接已经存在"。
+                raise FakeToolError(E_INTERNAL, "无法连接信号（内部错误）",
+                                    hint="重试或换条路",
+                                    data={"signal": signal_name})
             raise FakeToolError(E_CONFLICT, "这个信号连接已经存在",
                                 hint="重新读取状态后重试", data={"conflict": "already_connected"})
         if dry_run:
@@ -932,6 +1052,7 @@ class M3Handler:
                                   "dry_run": True, "step_count": len(steps), "steps": steps,
                                   "undo_available": True}, undo_seq=None, dry_run=True)
         state["connections"].add(key)
+        self._issue(state, [handle, target])
         body = {"connection": {"signal": signal_name, "method": method,
                               "target": self._path(state, target)}}
         seq = self._push_undo(state, f"{AGENT_ACTION_PREFIX}连接信号 {signal_name}",

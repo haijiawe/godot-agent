@@ -4,6 +4,7 @@
 #include "core/object/object_id.h"
 #include "core/templates/hash_map.h"
 #include "core/templates/hash_set.h"
+#include "core/templates/local_vector.h"
 
 #include <cstdint>
 
@@ -12,6 +13,11 @@ namespace agenthost {
 // 句柄解析的三种结果。调用方必须区分 STALE 与 UNKNOWN：
 // 前者让 agent 重新读一次场景就能恢复，后者说明它手上的号根本不是我们发的
 // （例如来自上一个引擎进程），重试没有意义。
+//
+// STALE 有**两种**成因，实现上要区别对待（见 handle_table.cpp 的 resolve）：
+//  - 对象被释放了：回收记录 + 记墓碑，此后这个号永远 STALE；
+//  - 对象还活着但已不在树上（scene.node.delete 只是 remove_child，节点由撤销栈
+//    保活）：**不回收**，因为 undo 把节点挂回去之后同一个号必须重新可用。
 enum class HandleStatus {
 	OK,
 	STALE,
@@ -38,8 +44,26 @@ public:
 	int acquire(const Object *p_object, int p_peer_id);
 
 	// 解析句柄。r_status 必填：调用方必须区分 STALE 与 UNKNOWN 才能选对错误码。
-	// 对象已释放时会顺手把这一条（含所有租约）回收掉，所以断开前的惰性清理够了。
-	Object *resolve(int p_handle, HandleStatus &r_status);
+	//
+	// p_peer_id >= 0 时额外校验"这个号是不是发给该会话的"：句柄存在但没发给他，
+	// 对他而言就是"编的号"（UNKNOWN）—— 不能让他借别人手里的号读到别人的节点。
+	// 传 -1 表示不做会话校验，只给不区分会话的内部调用用。
+	//
+	// 对象被释放时会回收这条记录（含全部租约），但**把号码记进墓碑**：同一个
+	// 死号在重复调用时仍然稳定地报 STALE。否则第一次 STALE、第二次 UNKNOWN，
+	// agent 会把"世界变了（该重读场景）"误判成"你在编句柄（该回头看 tools.list）"，
+	// 这两个自纠动作完全不同。
+	//
+	// 注意"对象还活着但不在树上"是另一种 STALE：那时**不回收记录**，只让本次
+	// 解析失败，因为撤销可以把节点挂回树上，同一个号要能继续用。
+	Object *resolve(int p_handle, int p_peer_id, HandleStatus &r_status);
+	// 兼容重载：editor_ui/ 下的 _resolve_node 仍按两参形式调用（它们不校验租约，
+	// 与改动前行为一致）。给默认值不行 —— r_status 是引用，只能是第三参，
+	// 所以保留一个两参重载，而不是改别人的文件。
+	Object *resolve(int p_handle, HandleStatus &r_status) { return resolve(p_handle, -1, r_status); }
+
+	// 该会话有没有这个句柄的租约（agent.stats 诊断、跨会话越权的自检用）。
+	bool is_leased_by(int p_handle, int p_peer_id) const;
 
 	// 连接断开：释放它持有的全部租约。返回实际释放的租约条数。
 	int release_peer(int p_peer_id);
@@ -68,9 +92,21 @@ private:
 
 	void _erase_handle(int p_handle, uint64_t p_object_id, HashSet<uint64_t> &r_dead_leases);
 
+	// 把死句柄记进墓碑（有上限，见下）。
+	void _remember_dead(int p_handle);
+
+	// 死句柄墓碑：集合负责 O(1) 判定，有序表负责淘汰顺序。
+	//
+	// 有上限是刻意的：agent 反复建删节点会持续产生死号，无界集合就是慢性内存
+	// 泄漏。超过上限后最老的死号退回 UNKNOWN —— 实际场景里"同一个号被连续误用"
+	// 发生在刚死的那一刻，那时它一定还在墓碑里。
+	static constexpr int kDeadHandleMemory = 8192;
+
 	HashMap<int, uint64_t> entries_; // handle -> ObjectID 的原始 uint64
 	HashMap<uint64_t, int> by_object_; // ObjectID -> handle（同一对象不重复发号）
 	HashSet<uint64_t> leases_; // (peer, handle) 集合；用集合而不是计数，天然去重
+	HashSet<int> dead_handles_; // 已回收、但还要稳定报 STALE 的句柄号
+	LocalVector<int> dead_order_; // 墓碑的插入顺序（淘汰用）
 
 	int max_leases_ = 4096;
 	int lease_count_ = 0;

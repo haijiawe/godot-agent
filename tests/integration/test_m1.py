@@ -30,6 +30,16 @@ import argparse
 import json
 import re
 import sys
+
+# Windows 控制台默认代码页 936(GBK)，打印 ⊇ / «» / µ 这类字符会抛
+# UnicodeEncodeError 并让脚本以 1 退出——看起来像"测试失败"，其实是编码问题。
+# 强制把标准输出/错误切到 UTF-8：测试结果不该取决于控制台设置。
+for _stream in (sys.stdout, sys.stderr):
+    try:
+        _stream.reconfigure(encoding="utf-8")
+    except (AttributeError, OSError):
+        pass
+
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
@@ -48,7 +58,20 @@ from ws_client import (  # noqa: E402 - 先插 sys.path 再导入
 # 契约常量（改这些就是在改契约，先改 specs/protocol.toml）
 # ---------------------------------------------------------------------------
 
-READONLY_CAPS = ["scene.read", "engine.read"]
+# 只读档申请的 7 个能力位 = specs/capabilities.toml [profiles.read-only] 的全集。
+# 为什么不再只申请 ["scene.read", "engine.read"]：那条子集是 M1 当时的最小集，
+# 随后的里程碑把工具面扩到了 44 个规格，只申请两个能力位会让"只读档到底能看到
+# 什么"这个问题在测试里得不到回答。这里改成申请真实只读档全集，断言仍按
+# "冻结的只读工具必须都在、允许更多"写，不会因为工具面变大而反复失效。
+READONLY_CAPS = [
+    "scene.read",
+    "engine.read",
+    "resource.read",
+    "fs.read",
+    "render.read",
+    "script.read",
+    "editor.ui.read",
+]
 
 HELLO_PARAMS = {
     "protocol_version": PROTOCOL_VERSION,
@@ -61,7 +84,7 @@ HELLO_PARAMS = {
 # 只读双能力位下可见的、恰好 4 个工具：前三个要 scene.read，最后一个要 engine.read。
 # （lead 于 M1 验收时裁决：scene.node.find 已落地并有 specs/tools/scene.toml 规范，
 #   所以"可见工具数"以实际 4 个为准，不为了凑 3 去改实现。）
-EXPECTED_TOOLS = {
+FROZEN_TOOLS = {
     "scene.tree.get": "scene.read",
     "scene.node.get": "scene.read",
     "scene.node.find": "scene.read",
@@ -236,8 +259,10 @@ def _check_hello(c: Checker, rpc: JsonRpcClient) -> bool:
     c.ok(not missing, "hello.capabilities 含 scene.read 与 engine.read",
          READONLY_CAPS, f"缺 {missing}；实际 {granted}")
 
-    c.eq(hello.get("tool_count"), len(EXPECTED_TOOLS),
-         f"hello.tool_count == {len(EXPECTED_TOOLS)}（只读双能力位可见的工具数）")
+    hello_tool_count = hello.get("tool_count")
+    c.ok(isinstance(hello_tool_count, int) and hello_tool_count >= len(FROZEN_TOOLS),
+         f"hello.tool_count >= {len(FROZEN_TOOLS)}（M1 冻结的只读工具都在；能力位扩张后只会更多）",
+         f">= {len(FROZEN_TOOLS)}", hello_tool_count)
 
     etag = hello.get("tools_etag")
     c.ok(isinstance(etag, str) and etag != "",
@@ -262,9 +287,12 @@ def _check_tools_list(c: Checker, rpc: JsonRpcClient) -> dict:
     default_res = default_res if isinstance(default_res, dict) else {}
 
     tools = default_res.get("tools")
-    c.ok(isinstance(tools, list) and len(tools) == len(EXPECTED_TOOLS),
-         f"tools.list 默认档：tools 是 {len(EXPECTED_TOOLS)} 项数组",
-         f"{len(EXPECTED_TOOLS)} 项数组", _brief(tools))
+    # 数量不写死：能力位与工具面都会随里程碑增长（M1 时 4 个，M2 加资源/引擎工具，
+    # M3 加编辑器与写工具，M4 加 editor_ui）。这里只断言"至少含冻结的只读工具"，
+    # 以及下面 count == len(tools) 的自洽性；"具体有哪些"由 FROZEN_TOOLS 子集断言管。
+    c.ok(isinstance(tools, list) and len(tools) >= len(FROZEN_TOOLS),
+         f"tools.list 默认档：tools 是数组且至少 {len(FROZEN_TOOLS)} 项",
+         f">= {len(FROZEN_TOOLS)} 项数组", _brief(tools))
     tools = tools if isinstance(tools, list) else []
     c.eq(default_res.get("count"), len(tools),
          "tools.list 默认档：count == len(tools)")
@@ -285,7 +313,7 @@ def _check_tools_list(c: Checker, rpc: JsonRpcClient) -> dict:
              "四个字段都在", f"缺 {lacking}")
         c.ok(item.get("tier") in TIER_VALUES, f"工具 {name}：tier ∈ {{T1,T2,T3}}",
              "T1/T2/T3", item.get("tier"))
-        want_cap = EXPECTED_TOOLS.get(name)
+        want_cap = FROZEN_TOOLS.get(name)
         if want_cap:
             c.eq(item.get("capability"), want_cap, f"工具 {name}：capability == {want_cap}")
         for key in ("undo", "dry_run", "async"):
@@ -293,8 +321,8 @@ def _check_tools_list(c: Checker, rpc: JsonRpcClient) -> dict:
                  "true/false", item.get(key))
 
         params = item.get("params")
-        c.ok(isinstance(params, list) and len(params) > 0,
-             f"工具 {name}：params 是非空数组", "非空数组", _brief(params))
+        c.ok(isinstance(params, list),
+             f"工具 {name}：params 是数组（零参数工具允许空数组）", "数组", _brief(params))
         for p in params if isinstance(params, list) else []:
             if not isinstance(p, dict):
                 c.ok(False, f"工具 {name}：params 元素都是对象", "对象", _brief(p))
@@ -305,8 +333,10 @@ def _check_tools_list(c: Checker, rpc: JsonRpcClient) -> dict:
                  "四个字段都在", f"缺 {lack}；实际 {sorted(p)}")
 
     if object_shaped:
-        c.eq(sorted(entries), sorted(EXPECTED_TOOLS),
-             f"tools.list 默认档：工具名集合与冻结契约一致（{len(EXPECTED_TOOLS)} 个）")
+        missing = [t for t in FROZEN_TOOLS if t not in entries]
+        c.ok(not missing,
+             "tools.list 默认档：M1 冻结的只读工具都在（允许更多——能力位扩张后工具集必然变大）",
+             f"含 {len(FROZEN_TOOLS)} 个", f"缺 {missing}")
 
     # detail="params" 显式传：与默认档同形
     p_tools: list = []
@@ -328,8 +358,16 @@ def _check_tools_list(c: Checker, rpc: JsonRpcClient) -> dict:
         c.ok(isinstance(names, list) and all(isinstance(x, str) for x in names),
              'detail="names"：tools 是字符串数组', "字符串数组", _brief(names))
         names = names if isinstance(names, list) else []
-        c.eq(sorted(names), sorted(EXPECTED_TOOLS),
-             'detail="names"：工具名集合与冻结契约一致')
+        missing = [t for t in FROZEN_TOOLS if t not in names]
+        c.ok(not missing, 'detail="names"：M1 冻结的只读工具都在',
+             f"含 {len(FROZEN_TOOLS)} 个", f"缺 {missing}")
+        # 只读档也必须能看到 editor_ui 的 T1 工具：editor.ui.read 已在
+        # specs/capabilities.toml [profiles.read-only] 里授予（7 个能力位之一）。
+        # 这条是新增覆盖，不是放宽——它验证"读界面"能力确实随只读档下发。
+        ui_names = [n for n in names if n.startswith("editor_ui.")]
+        c.ok(len(ui_names) > 0,
+             'detail="names"：只读档能看到 editor_ui.* 的 T1 工具（editor.ui.read 已授予）',
+             "至少 1 个 editor_ui.*", f"实际 {len(ui_names)} 个：{ui_names[:4]}")
         c.eq(names_res.get("count"), len(names), 'detail="names"：count == len(tools)')
 
     # detail="schema"：按 lead 裁决与 params 同形（**不**多加一个 schema 字段）。

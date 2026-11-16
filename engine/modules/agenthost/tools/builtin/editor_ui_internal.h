@@ -70,6 +70,7 @@
 #include "dispatch/tool_registry.h"
 #include "handle/handle_table.h"
 #include "protocol/errors.h"
+#include "scene_util/scene_path.h"
 
 // 参数表长度。不用 std::size 是为了不依赖 <iterator> 被间接包含（单 TU 与
 // 引擎构建的包含集不一样，少依赖一个头就少一处"我这儿能编、CI 编不过"）。
@@ -326,15 +327,18 @@ inline int _resolve_dry_run(ToolContext &p_ctx, ToolOutcome &r_error) {
 
 // 节点路径要不要回给调用方。
 //
-// 编辑器内部节点（@EditorNode@12345、@CanvasItemEditor@678 之类）的路径对
-// 调用方毫无用处：它既不能用作后续参数，也不稳定（每个会话都变）。docs/06
-// §3.3.1 要求回"逻辑路径"。所以含 '@' 的路径一律判定为不可用。
+// 统一走 scene_util::scene_path()（docs/06 §3.3.1 的唯一实现）：节点落在当前编辑
+// 场景里返回 /root/Main/Box 这种逻辑路径（is_logical=true）；不在编辑场景里
+// （编辑器自己的 Docks、@EditorNode@12345 之类）返回真实路径但 is_logical=false。
+// 对调用方来说非逻辑路径既不能当后续参数用、每个会话还会变，所以这里只放行逻辑
+// 路径，其余交给 _node_path_or_label() 的标签兜底。
 inline bool _node_logical_path(const Node *p_node, String &r_path) {
 	if (p_node == nullptr) {
 		return false;
 	}
-	const String path = String(p_node->get_path());
-	if (path.contains("@")) {
+	bool logical = false;
+	const String path = agenthost::scene_path(p_node, &logical);
+	if (!logical || path.is_empty()) {
 		return false;
 	}
 	r_path = path;

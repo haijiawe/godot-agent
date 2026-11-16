@@ -16,6 +16,8 @@
 #include "core/string/ustring.h"
 #include "core/variant/variant.h"
 
+#include "scene_util/scene_path.h"
+
 // Godot 的 Node 在全局命名空间。只能前向声明全局的 Node：
 // 写进 namespace agenthost 会声明出 agenthost::Node 这个别的类型。
 class Node;
@@ -34,7 +36,10 @@ enum class ResolveResult {
 	UNKNOWN,
 };
 
-ResolveResult _resolve_node(HandleTable &r_handles, int p_handle, Node *&r_node, String &r_reason);
+// p_peer_id >= 0 时同时校验"这个句柄发过给该会话没有"（见 HandleTable::resolve）。
+// 默认 -1 = 不做会话校验：只有不接触多会话语义的内部调用才该省略它。
+ResolveResult _resolve_node(HandleTable &r_handles, int p_handle, Node *&r_node, String &r_reason,
+		int p_peer_id = -1);
 
 // 把任意 Variant 收敛成"能被 JSON::stringify 安全处理"的值。
 // p_expand_resources=true 时 Resource 展开成 {__resource, class} 而不是一条路径。
@@ -43,21 +48,15 @@ Variant _jsonable(const Variant &p_value, bool p_expand_resources, int p_depth);
 // ---------------------------------------------------------------------------
 // 逻辑场景路径（契约：docs/06-tool-surface.md §3.3.1）
 //
-// 为什么不能直接回 String(node->get_path())：编辑器把当前编辑场景挂在一个
-// SubViewport 底下，真实路径长这样
-//     /root/@EditorNode@20502/@Panel@14/.../@SubViewport@9892/Main/Box
-// 其中 @EditorNode@20502 是实例号，**每次启动都不同**。这种路径回给 agent 之后：
-//   ① 它没法写进笔记或跨轮次复用（下一轮启动就失效）；
-//   ② 日志、截图、dry-run 计划三者对不上；
-//   ③ 任何按路径写死的测试都不稳定。
+// 实现已经下移到 scene_util/（layer 1），因为 undo/（layer 2）也要用它算
+// dry-run 计划的 target —— 实现若留在本目录（layer 3），undo 就得反向依赖
+// layer 3，check-layout.py 会报依赖方向违规。
 //
-// 所以对外一律用"从当前编辑场景根算起"的逻辑路径（/root/Main/Box）。
-// 判定不出来的节点（自动加载单例、编辑器自己的控件、游离节点）退回真实路径，
-// 同时把 r_is_logical 置 false —— 调用方据此在记录上多输出 path_is_logical:false，
-// 让 agent 知道"这串路径别拿去复用，这个节点只能用 handle 操作"。
-//
-// r_is_logical 可以为 nullptr（不关心时省一次判断）。
-String scene_path(const Node *p_node, bool *r_is_logical = nullptr);
+// 这里保留 scene_detail::scene_path 这个名字，只是转发：
+// tools/builtin 下的 20 多个调用点因此一行都不用改。判据、边界与"为什么取
+// 最高的 SubViewport 子节点"的完整说明见 scene_util/scene_path.h。
+// ---------------------------------------------------------------------------
+using ::agenthost::scene_path;
 
 // ---------------------------------------------------------------------------
 // JSON → 引擎类型的属性值转换（契约：docs/06-tool-surface.md §3.3.2）

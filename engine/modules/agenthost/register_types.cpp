@@ -31,8 +31,18 @@ void uninitialize_agenthost_module(ModuleInitializationLevel p_level) {
 	}
 
 	// 反初始化顺序必须和初始化相反：先摘单例，再删对象。
-	// 不摘的话，关掉引擎过程中拿 Singleton 的代码会摸到已 delete 的指针。
+	//
+	// 这条注释原来和代码不一致——只 memdelete 没有 remove_singleton，
+	// Engine 里那条 Singleton 就成了指向已释放内存的悬空指针。
+	// 症状是**间歇性**的退出崩溃（0xC0000005）：只有恰好有代码在模块反初始化
+	// 之后还遍历/查询 Engine 单例表时才会踩到（实测 `--headless --quit`
+	// 6 次里崩 4 次，加 --verbose 变慢就不崩）。这类 bug 在测试里几乎抓不到，
+	// 因为进程已经要退出了，退出码通常没人看。
 	if (_agenthost) {
+		Engine *engine = Engine::get_singleton();
+		if (engine != nullptr) {
+			engine->remove_singleton(StringName("AgentHost"));
+		}
 		memdelete(_agenthost);
 		_agenthost = nullptr;
 	}

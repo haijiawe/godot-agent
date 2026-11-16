@@ -203,6 +203,60 @@ winget install Mozilla.sccache
 # 然后给 scons 传 CC/CXX 包装，或设 SCCACHE_DIR
 ```
 
+### 3.2 单 TU 快速验证（改完先别跑 scons）
+
+改一个 `.cpp` 就全量链接一次要 40–90 秒；子代理并行时更糟——**几个 scons 同时跑会互相
+抢 `bin/obj` 与链接目标，谁都不干净**。所以"只在改动的文件上验编译"是必需的：
+一个 TU 3–8 秒，出结果快一个数量级。
+
+`scons -n` / `--debug=presub` 都**不给**展开后的命令行（只打印 `${TEMPFILE("$CXX ...")}` 模板），
+所以这条路只能手工拼。共用脚本 `tu.ps1`（放在 `%TEMP%`，不进仓库）：
+
+```powershell
+& "$env:TEMP\tu.ps1" -File <GODOT_SRC>\modules\agenthost\dispatch\dispatcher.cpp
+& "$env:TEMP\tu.ps1" -File <...>\io\ws_server.cpp -Threads:$false    # 关掉线程宏
+& "$env:TEMP\tu.ps1" -File <...>\tools\builtin\editor_tools.cpp -NoTools  # 非编辑器构建
+```
+
+参数：`-File`（必填）、`-NoTools`（去掉 `TOOLS_ENABLED`/`DEBUG_ENABLED`，验 template 分支）、
+`-Threads`（**默认开**，加 `-Threads:$false` 关）。
+
+**默认宏**：`TOOLS_ENABLED`、`DEBUG_ENABLED`、`MODULE_WEBSOCKET_ENABLED`、
+`MODULE_JSONRPC_ENABLED`、`THREADS_ENABLED`、`UNICODE`、`_WIN32`、`_WINDOWS`、
+`VULKAN_ENABLED`、`GLES3_ENABLED`。
+**编译参数**：`/std:c++17 /Zc:__cplusplus /EHsc /utf-8 /bigobj /MD /O1 /W3`。
+**include**：引擎根、`modules`、`platform/windows`、`modules/agenthost`。
+产物 `<TEMP>\tu_<name>.obj`、日志 `<TEMP>\tu_<name>.log`。
+
+#### 两个必须记住的宏
+
+1. **`/DTHREADS_ENABLED` 不能漏**。`SConstruct` 在 `env["threads"]`（默认开）时定义它。
+   漏掉之后单 TU 编译出来的是一份"无线程无锁"的引擎：`Thread::start()` 变空函数、
+   `Mutex` 变空操作——**线程代码"编过了"是假象**，真构建里才炸。
+2. **`/Dutf-8` 不能漏**：本机代码页 936，无 BOM 的 UTF-8 中文会被按 GBK 解释，
+   GBK 双字节吞掉后面的 `"` → `C4819` + `C2001: 字符串字面量中的换行符`。
+
+#### 退出码三态（别把工具故障读成代码问题）
+
+| `TU_EXIT` | 含义 | 该做什么 |
+|---|---|---|
+| `0` | 编译通过（`TU_ERRORS=0`） | 看 `TU_WARNINGS` 是否来自本工程（引擎头文件的 C4244/C4305 可以忽略） |
+| `1` | 真编译错误 | 看 `TU_LOG` 里的 `error C`，修代码 |
+| `99` | **工具链坏了**（`TOOLCHAIN_BROKEN`：vcvars64 或 `cl` 起不来） | 先修环境，**别看代码** |
+
+历史教训：脚本曾硬编码 `cl.exe` 的版本目录（`14.50.35717`），机器升到 `14.51.36231`
+之后对**任何文件**都返回非 0，而日志里一条 `error C` 都没有。现在脚本让
+`vcvars64.bat` 自己把 `cl` 放进 PATH，并且先自检、起不来就回 99。
+
+#### 单 TU 的边界（它证明不了的事）
+
+`tu.ps1` 模拟不了引擎的 `/permissive` 设置，所以含 `_bind_methods` 的文件
+（`register_types.cpp`、`agent_runtime.cpp`）会报
+`C2440 reinterpret_cast ... __UnexistingClass` / `C2512 MethodBindTR` —— **假错**，
+不是代码问题，必须以整体 scons 构建为准。同理它不做链接，验不了符号缺失。
+
+所以流程是：**单 TU 过 → 整体 scons 一次 → 真机跑测**。单 TU 只用来省掉"改一行编错三分钟"的浪费。
+
 ## 4. 控制面构建
 
 ### 4.1 Rust 侧

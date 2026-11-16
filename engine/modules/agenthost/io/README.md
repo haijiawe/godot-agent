@@ -24,14 +24,14 @@ socket ◄── WebSocketPeer ◄── JSON::stringify() ◄──────
 
 | 文件 | 行数 | 干什么 |
 |---|---|---|
-| `ws_server.h` | 136 | `WSServer` 的接口。PIMPL 到 `Peer`，**头文件不依赖 websocket 模块** |
-| `ws_server.cpp` | 803 | 监听、收连接、泵连接、握手门禁、发帧、关闭与回收、统计 |
+| `ws_server.h` | 301 | `WSServer` 的接口。PIMPL 到 `Peer`，**头文件不依赖 websocket 模块** |
+| `ws_server.cpp` | 1414 | 监听、收连接、泵连接、握手门禁、发帧、关闭与回收、统计；两种线程模式共用同一份代码 |
 | `rpc_codec.h` | 124 | JSON-RPC 2.0 的纯逻辑：帧/消息解析、响应编码。**零 socket 依赖** |
 | `rpc_codec.cpp` | 300 | 上面那些函数的实现（含 JSON 数字归一化，见下） |
 
 拆成两个编译单元是有意的：`rpc_codec` 不碰 socket、不起任何引擎子系统，
 将来做单元测试可以只链它；`ws_server` 才是那个"必须有 TCPServer 和 WebSocketPeer"的部分。
-两者加起来的全部状态都在主线程，没有一个 `std::atomic`（`metrics/` 里的直方图除外）。
+`rpc_codec` 全程单线程、无共享状态；`ws_server` 的状态按"谁能碰"分成三块，见下面的线程模型一节。
 
 ### 一个必须知道的坑：JSON 里没有"整数"
 
@@ -44,23 +44,75 @@ Godot 的 JSON 解析器把**所有**数字都变成 `double`
 精确，转换没有额外损失。修在入口一次，而不是让每个校验点都去理解"float 也可能是整数"
 ——那样每加一个校验点就会漏一次。
 
-## 当前态 vs 目标态（线程模型）
+## 两种线程模式（同一份二进制）
 
-**当前（M1）：全部在主线程。** 一个 `WSServer::poll(budget_us)` 调用完成
-"收连接 → 泵每个连接 → 分发 → 回收"的全部工作，预算用完就返回，下帧接着做。
-`listen()` 里有一行 `ERR_FAIL_COND_V_MSG(!Thread::is_main_thread(), ...)` 把这件事钉死：
-M1 如果有人在别的线程调它，会立刻报错，而不是偶发地坏掉。
+M4 的第一刀是把 socket 轮询搬出主线程，但**默认关**、由 `--agent-io-thread` 打开。
+一个二进制两种行为，是为了能做 A/B 基准：同一台机器、同一个产物，
+只差一个命令行开关，`bench_rtt.py` 跑两遍就能把"线程带来的收益"和"编译差异"分开。
 
-**目标（M4）：独立的 IO 线程。** socket 读写搬到 IO 线程，主线程只处理
-"已经解析好的请求"，并用 `call_deferred` 把 `Object` 相关的操作排回主线程。
-`specs/layout.toml` 里这一条 purpose 已经写明"M1 主线程，M4 独立线程"，
-所以别读了 README 就以为现在已经有 IO 线程。
+| | 默认（主线程） | `--agent-io-thread`（IO 线程） |
+|---|---|---|
+| 谁调 `WebSocketPeer::poll()` | 主线程，每帧一次 `poll(budget)` | IO 线程，自己的循环 |
+| 谁调 `io::decode_frame()` | 主线程 | IO 线程 |
+| 谁调 `RpcHandler::on_message()` | 主线程 | **仍然是主线程**（经 `MessageQueue` 投递） |
+| 谁写响应 | 主线程直接 `send_text` | 主线程入 outbox，IO 线程写出 |
+| `get_stats()` 的 `io_thread` | `false` | `true`（线程创建失败时也是 `false`） |
 
-为什么 M1 先不上线程：`TCPServer` 和 `WebSocketPeer` 都不是线程安全的
-（`WebSocketPeer` 内部没有锁，`poll()` 和 `get_packet()` 必须同一个线程），
-在没有测试覆盖的前提下上线程，等于把"偶发丢帧"和"偶发崩溃"混进第一批证据里。
-先把单线程跑通、把协议跑对，M4 再搬——那时只需要把 `poll()` 整体挪过去，
-因为这一层没有任何跨线程共享的可变状态。
+**关掉开关时行为与 M1–M3 逐字节等价**：`io_thread == nullptr` 就是唯一判据，
+所有分支都写成 `if (io_thread != nullptr) { 新路 } else { 老路 }`，老路一行没改。
+这不是"重构顺手统一了代码"，因为 A/B 基准要求两边只差一个变量。
+
+### 独占所有权（这条是安全性的全部依据）
+
+`WebSocketPeer` **不是线程安全的**：上游 `modules/websocket/` 整个目录 grep
+`Thread|Mutex` 零命中，它从来没被设计成跨线程使用。所以这里不靠锁，
+靠一条约定：**一个 peer 对象从 accept 到 delete 只被一个线程碰**。
+
+- 创建者（`accept_one`）就是 owner，`Peer::owner_thread` 记下 `Thread::get_caller_id()`。
+- 所有 peer 级方法入口都有 `DEV_ASSERT(Thread::get_caller_id() == p_peer->owner_thread)`
+  （`dev_build` 才编进去，正式构建零开销）。
+- 需要跨线程的信息一律走两条队列，不共享对象：**inbox**（IO→主）是
+  `MessageQueue::push_callablep` + 自定义 `CallableCustom`，**outbox**（主→IO）是
+  `Mutex` 保护的 `Vector<OutMsg>`。
+
+主线程永远不调用 `ws->poll()`、`accept_stream()`、`send_text()`、`close()`
+——它只会 `_enqueue_out()`。IO 线程永远不碰 `Object`/`Node`/`ClassDB`、
+也永远不调 `handler->on_message()`。这条线一旦破了，症状是"偶发崩在
+`ClassDB` 或 refcount 上"，且只在真机高负载时出现。
+
+### 关闭顺序（写错就在退出时崩）
+
+```
+主线程: request_stop()        // 置 io_stop_requested，IO 循环自己看到
+主线程: wait_for_stop()      // Thread::wait_to_finish()，必须等它真的退出
+主线程: _drain_side_queues() // 补做 on_peer_gone / 释放 retired
+主线程: 逐个 close + memdelete(Peer)  // WebSocketPeer 的 Ref 在这里才放
+主线程: memdelete(io_thread)
+```
+
+为什么不能反过来：`WebSocketPeer` 是 `RefCounted`，它的析构会碰引擎单例与
+内存分配器；让 IO 线程去 free 它，等于在退出路径上制造一次跨线程析构。
+为什么 IO 循环里不 free：同上，IO 线程只把 `Peer*` 推进 `retired_peers`，
+真正的 `memdelete` 由主线程在下一次 `poll()` / `stop()` 里做。
+
+### 新增的统计字段
+
+`get_stats()` 在原 17 个键之外新增：`io_thread`、`inbox_depth`（已投递未处理）、
+`inbox_dropped`、`outbox_depth`、`frames_decoded`、`io_loops`、
+`decode_us_p50` / `decode_us_p99`（`metrics/histogram.h` 的 64 桶直方图，
+IO 线程写、主线程读，内部是 `std::atomic`，所以不需要额外加锁）。
+
+`inbox_depth` 长期不归零就是"主线程饿死"的直接证据；`decode_us` 是给
+"搬走解帧到底省了多少"用的——它现在不在主线程的预算里了。
+
+> 关于提速幅度的实话：搬走 IO 线程能让**写响应不再多等一个帧边界**
+> （默认模式下 `send_text()` 只是把帧放进 wslay 的出站队列，真正写出要等
+> 下一次 `poll()`），并让主线程不再做 socket syscall 与 JSON 解析。
+> 但工具执行仍然必须回到主线程，而 headless 编辑器每帧被
+> `platform/windows/os_windows.cpp:2647` 的 `add_frame_delay()` 睡掉
+> `low_processor_mode_sleep_usec`（默认 6900 µs）——所以 p50 仍有半帧量级的下限。
+> 想再往下压，得让 `thread=any` 的方法（`agent.stats`、`tools.list`）直接在
+> IO 线程执行，而不是继续优化 C++ 热路径。
 
 ## 每帧预算怎么花
 
@@ -219,6 +271,15 @@ cl /c /std:c++17 /Zc:__cplusplus /EHsc /utf-8 /bigobj /W4 /MD /O2 ^
 两个容易踩的坑：`/utf-8` 不能省（本机代码页 936，缺了中文字面量报
 `error C2001`）；`/ID:\Godot\platform\windows` 不能省（`core/typedefs.h:46`
 include 了 `platform_config.h`）。
+
+第三个坑是**线程模式**：`SConstruct:1227-1229` 在 `env["threads"]`（默认 True）时
+`env.Append(CPPDEFINES=["THREADS_ENABLED"])`。少了这个宏，`core/os/thread.h:47`
+走 `#else // No threads.` 分支——`Thread::start()` 变成 `void start() {}`、
+`Mutex`/`MutexLock` 全变成空操作（`core/os/mutex.h:44`）。
+也就是说：**不带 `THREADS_ENABLED` 的独立编译会"通过"，但它验证的是一个
+没有线程的引擎**，这种通过没有任何意义（会报 `Thread::start` 返回 void 之类的假错，
+或者更糟——静默通过但锁全是空操作）。本仓库的 `%TEMP%\tu-threads.ps1` 就是
+多带这个宏的那一版脚本。
 
 调试输出是编译期开关，默认**完全不存在**（零开销、不打日志）：
 

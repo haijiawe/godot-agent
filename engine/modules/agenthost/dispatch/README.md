@@ -3,7 +3,7 @@ dir
 purpose: 工具注册表、按名分发、批处理、取消、异步任务与每帧预算
 owner: engine
 layer: 2
-depends: [protocol, handle, metrics]
+depends: [protocol, handle, metrics, event]
 forbidden: [io, editor]
 -->
 # engine/modules/agenthost/dispatch/ — 分发器
@@ -17,7 +17,18 @@ forbidden: [io, editor]
 | 文件 | 内容 |
 |---|---|
 | `tool_registry.h/.cpp` | `ToolDef` / `ParamSpec` 的静态声明表、参数校验、JSON Schema 生成 |
-| `dispatcher.h/.cpp` | `agenthost::RpcHandler` 的实现：握手、会话、入队、每帧执行 |
+| `dispatcher.h/.cpp` | `agenthost::RpcHandler` 的实现：握手、会话、入队、每帧执行、路由、`tools.*`、`$/cancel`、`$/progress` |
+| `dispatcher_events.cpp` | 事件订阅那几条方法（`agent.subscribe` / `agent.unsubscribe` + 共用校验与回包 helper） |
+| `dispatcher_fastpath.cpp` | `thread=any` 方法的快路径：预渲染快照、IO 线程直接回包（见下文"快路径"） |
+
+`dispatcher_events.cpp` 单独一文件不是因为行数，而是因为它的失败模式与 RPC 主干
+不同：有三档错误分类（名字不认识 / 订阅了但没有采集源 / 参数硬错误），而主干只有
+成功/失败两档；`hub_` 没注入时整块要能退化成 `-32009` 而不影响其余方法。
+
+`dispatcher_fastpath.cpp` 单独一文件是因为它有**一条别的文件都不能违反的规矩**：
+跨线程那份数据里只许出现 `std::string` 与紧凑标量，一个 `Variant`/`String`/`Dictionary`
+都不许进去（4.4+ 的 RefCounted 引用计数不是原子的）。把这条规矩连同实现关在
+一个文件里，比散在主文件各处更容易守住。
 
 ## 线程模型（这是本目录最重要的约束）
 
@@ -36,6 +47,74 @@ IO 线程                          主线程（每帧）
 **例外：内联模式。** `sink_ == nullptr` 时 `on_message` 直接执行并返回响应字典。
 这条路只给单测和 `--headless` 自检用，因为它绕过线程边界。生产路径一定先
 `set_sink()`。
+
+## 快路径：`thread = "any"`（M4）
+
+上面那张线程图有个前提叫"每帧"。headless 编辑器每帧无条件睡
+`low_processor_mode_sleep_usec`（`platform/windows/os_windows.cpp`，默认 ~6.9 ms），
+于是**一条只读元信息请求平均要等半帧**：实测 RTT p50 = 7.482 ms，而引擎真正花在
+工具上的时间只有 31 µs。这不是算法慢，是排队慢——在主线程上优化代码永远到不了
+`p50 ≤ 3 ms`。
+
+所以把"根本不碰引擎状态"的方法整条搬到 IO 线程：
+
+```
+IO 线程                                        主线程
+────────                                       ──────
+解析出帧
+  → is_thread_agnostic_method(method)?
+     ├─ 是 → try_handle_off_main_thread()        （不参与）
+     │        读快照 → 拼字符串 → sink 直接发
+     └─ 否 → push_callablep 进 MessageQueue  → on_message()
+```
+
+**可以标 any 的三条**（`specs/protocol.toml` 里 `thread = "any"`）：
+`agent.stats`、`tools.list`、`tools.schema`。判据三条全满足才行：
+不碰 SceneTree/Node/Resource/EditorInterface/任何引擎全局状态、数据全来自本进程
+内存、返回内容不依赖当前帧。
+
+`tools.call` 永远是 `main`：工具函数就是去改引擎的。`engine.info`/`engine.stats`
+这两个**工具**也永远不能进 any 档——它们会读 `AgentHost` 单例（线程不安全）。
+
+### 快照为什么是预渲染的字符串
+
+`tools.list` 的 params 档要遍历 44 个工具、每个都建 `Dictionary`，几百微秒起步，
+每次现算就把快路径的收益吃光了。所以在两个时刻预渲染成 JSON 文本存起来：
+
+1. 握手成功（能力位定下来了，可见工具集定下来了）；
+2. `is_undo_available()` 发生变化（它是可见性的第二道门槛，一变就有一批工具
+   进出 `tools.list`）。
+
+存的是 `std::string` 不是 `String`：RefCounted 引用计数非原子，两个线程同时拷贝
+同一个 `String` 会把计数器踩坏——这类 bug 表现为偶发崩溃/泄漏，CI 里几乎抓不到。
+IO 线程只做字符串拼接，一次 `Variant` 都不碰。
+
+代价是每个 peer 一份快照（约几十 KB）+ 一把短锁（取 `shared_ptr` 指针，~50 ns）。
+断连即擦（`_drop_session` → `_fast_remove_snapshot`），否则 peer_id 复用时新会话
+会拿到旧会话的工具集，那就是越权可见。
+
+### 接线的位置（io/ 侧，不属于本目录）
+
+`protocol/rpc_seam.h` 的 `RpcHandler` 没有"IO 线程入口"，所以真正接上需要在
+`io/ws_server.cpp` 的 `_io_decode_and_post()` 里加两行（在 `push_callablep`
+**之前**）：
+
+```cpp
+String fast_json;
+if (handler != nullptr && handler_off_thread_ != nullptr &&
+        handler_off_thread_(p_peer->id, parsed.raw, fast_json)) {
+    if (!fast_json.is_empty()) {
+        _enqueue_out(p_peer, fast_json, /*text=*/true);
+    }
+    return;
+}
+```
+
+`handler_off_thread_` 的类型是 `std::function<bool(int, const Dictionary &, String &)>`
+（或同形的函数指针 + ctx），由 `WSServer::set_handler_off_thread()` 从
+runtime 注入（`dispatcher` 本身就有 `try_handle_off_main_thread`）。
+**这条接线没做之前，快路径代码不会被执行**——它只是"能力已就绪、开关未合"。
+是否合上由 `--agent-io-thread` 与基准数据决定（docs/08 §2.1）。
 
 ## 每帧预算
 

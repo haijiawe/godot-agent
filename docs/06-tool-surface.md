@@ -111,9 +111,20 @@
 一个节点有两种引用方式，两者都不能省：
 
 - **`handle`（整数）**——唯一可靠的引用。它是 `HandleTable` 发的租约，内部包着 `ObjectID`，
-  对已释放的节点会返回 `stale_handle` 而不是访问野指针（见 07 §6）。
+  对已释放的节点会返回 `stale_handle` 而不是访问野指针（见 07 §5）。
 - **`path`（字符串）**——给人看的、给日志和 dry-run 计划看的。**不能**当作唯一键：
   同名节点、重命名、跨场景时路径会变。
+
+**句柄有两种失败，`specs/tools/scene.toml` 全局约定第 4 条把它们分开**（不要混为一谈）：
+
+| 错误码 | 含义 | agent 该做什么 |
+|---|---|---|
+| `-32007 not_found` | 这个句柄**从来没发过**给本会话（或属于别的会话）：传了一个自己编的数，或从别处抄来的数 | 回头看 `tools.list` / 重新取——"你在编句柄" |
+| `-32006 stale_handle` | 句柄**发过**，但它指向的对象已经不在树上了（被删、被用户删、场景重载） | 重新读取场景——"世界变了" |
+
+两者的自纠动作完全不同，合成一个码 agent 只会做后者，于是对着自己编的句柄反复重读场景
+直到轮次耗尽。另外 **`stale_handle` 不是永久状态**：`scene.node.delete` 只把节点从树上摘下来，
+对象被撤销栈的 undo reference 保活；撤销把节点挂回树上后，**同一个句柄号会自动恢复可用**。
 
 **`path` 的形状是契约**：必须是**从当前编辑场景根算起**的逻辑路径。
 
@@ -174,9 +185,14 @@ JSON 里没有 `Vector3`。如果要求调用方把值写成引擎类型，等�
 `Quaternion` / `Basis` / `PackedByteArray`——它们的 JSON 表示要么不唯一要么极易写错，
 需要时用 `handle` + 引擎侧脚本，比让 agent 手算矩阵安全。
 
-反方向（读）不需要这张表：`scene.node.get` 回的是 Godot 的 `Variant` 经 JSON 序列化后的形状
-（`Vector3` → `{"x":…,"y":…,"z":…}`），与上表的对象形式一致，所以"读一个值、改一个分量、
-写回去"能闭合成环。
+反方向（读）**与写方向对称**（`specs/tools/scene.toml` 全局约定第 5 条）：`scene.node.get`
+回的是 Godot `Variant` 按这张表序列化后的形状——`Vector2/2i → {x,y}`、`Vector3/3i → {x,y,z}`、
+`Vector4 → {x,y,z,w}`、`Color → "#rrggbbaa"`、`Rect2/2i → {x,y,w,h}`，其余类型原样。
+与上表的对象形式一致，所以"读一个值、改一个分量、写回去"能闭合成环。
+
+**明确禁止**把 `Vector3` 序列化成 `"(0, 2, 0)"` 这种字符串。那样 agent 既不能直接改一个分量，
+也不能把读到的值原样写回去——读-改-写闭环从中间断掉，而它自己看不出是哪一半出的问题。
+（早期实现确实这么干过，真模型场景"把 Box 移到 (2.5,1,0)"因此失败。）
 
 ### 3.3.3 `dry_run` 计划的形状
 
@@ -203,6 +219,21 @@ JSON 里没有 `Vector3`。如果要求调用方把值写成引擎类型，等�
   计划里能看懂的路径，执行后还能用同一串路径找到那个节点。
 - 计划就是把 `begin()` 换成 `begin_dry_run()` 之后**同一串登记代码**的产物，所以
   "计划说的"与"真做的"不可能漂移。详见 07 §2。
+
+**为什么 `steps` 必须 duplicate 才能交出去**：`steps` 一开始又出过一种错——**交付之后变空数组**。
+根因不在契约，在 Godot 的容器语义：`Array::clear()` **不触发写时复制**，而计划对象是
+"读一次就交出去"的生命周期（`take()` 之后顺手 `clear()` 释放）。于是调用方拿到的那份
+`steps` 与内部 `steps_` 是**同一块缓冲**，`take()` 里的 `clear()` 就地把它清空，
+序列化出来就是 `"steps": []`（或某些路径下变成 `"steps": 5`）。
+
+修法只有一条：**交出去之前 `steps_.duplicate()`**。规矩写在这里，是因为它不只属于
+`dry_run`——任何"把内部 `Array`/`Dictionary` 塞进返回值，然后释放或复用内部容器"的地方
+都适用。判据：**返回值的生命周期大于函数作用域时，容器必须复制或明确交出所有权。**
+只交出 `Variant` 的引用计数副本不算（那只是让缓冲更长寿，没让它独立）。
+
+这条也解释了为什么 `steps` 与 `step_count` 必须分开给：`step_count` 是 int，天然按值，
+不会因为容器被清空而变；两个字段"看起来冗余"，实际一个是快照、一个是活引用，
+只有前者能保证跨进程边界正确。
 
 ### 3.3.4 错误必须能自纠（真模型实测倒逼出来的规则）
 
@@ -242,6 +273,12 @@ hint 给可执行的一句：`按 data.example 的形状重发；data.accepts �
 同理，工具级的参数错误（`-32602`）也遵守这条：说清哪个参数、期望什么、给个例子。
 "拒绝"不是终点，"拒绝 + 怎么改对"才是。
 
+> **3.4–3.7 是"设计面"，不是现状。** 下面四节列的是**打算做**的工具面，
+> 其中相当一部分还没进 `specs/tools/*.toml`（真正的事实来源），更没有实现。
+> 当前状态：规格 **44 个**（`scene.toml` 12 / `resource.toml` 8 / `editor_ui.toml` 24），
+> 已实现 **20 个**（scene 12 + resource 8）。要写代码或调工具，以 `specs/tools/*.toml`
+> 与真机 `tools.list` 为准，别照这里敲名字。
+
 ### 3.4 资源
 
 | 工具 | 说明 | 能力 | undo |
@@ -254,6 +291,19 @@ hint 给可执行的一句：`按 data.example 的形状重发；data.accepts �
 | `resource.set` | 改资源属性 | `resource.write` | ✅ |
 | `resource.release` | 释放租约 | — | — |
 | `resource.read_file` / `write_file` | 原始文件（沙箱） | `fs.read` / `fs.write` | 否 |
+
+> **当前阶段不允许"假 async"。** `async = true` 的语义是"立刻回 `task_id`，
+> 真活在后台继续，进度走 `$/progress`、结束走 `task.finished`"——它是一整套任务队列
+> （M4）的承诺，不是响应里多一个字段。在任务队列落地之前，**任何标了 `async` 却同步
+> 阻塞做完、然后回一个恒空的 `task_id` 的工具都是违约**：agent 会拿这个 `task_id` 去轮询，
+> 轮询不到，于是把"引擎慢"误判成"协议坏了"，白白烧掉轮次。
+>
+> 真实例子：`resource.reimport` 的 spec 标了 `async = true`，实现是同步调
+> `EditorFileSystem::reimport_files()`（它本身就是阻塞的，没有可等待的句柄）。
+> 这属于**已知偏差**，两种收尾方式二选一，都不许"就这样"：
+> ①把 spec 改成 `async = false`（诚实），②等 M4 任务队列把它变成真异步。
+> 在那之前，响应里**不返回 `task_id`**——宁可少一个键，也不给一个恒空的键
+> （恒空字段是"诱导轮询"的陷阱，也是 `scene.node.create` 早先删掉 `task_id` 的同一个理由）。
 
 ### 3.5 脚本
 
@@ -280,7 +330,7 @@ hint 给可执行的一句：`按 data.example 的形状重发；data.accepts �
 | `editor.inspect` | 检查器定位 | `editor.select` | 否 |
 | `editor.save_all` | 保存全部 | `editor.scene` | 否 |
 | `editor.run_scene` / `stop` | 运行/停止 | `editor.run` | 否 |
-| `editor.main_screen` | 切 2D/3D/Script | `editor.ui`（**specs 尚未定义此位**） | 否 |
+| `editor_ui.main_screen.switch` | 切 2D/3D/Script/AssetLib | `editor.ui.write` | 否 |
 
 ### 3.7 输入与渲染
 

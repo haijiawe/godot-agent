@@ -23,5 +23,10 @@ void register_resource_tools(ToolRegistry &r_registry);
 // 编辑器级操作（editor.undo / editor.selection.* / editor.scene.*）。
 // 非编辑器构建里它是空实现——这 3 个工具全都依赖 editor/ 的头。
 void register_editor_tools(ToolRegistry &r_registry);
+// 界面操作（editor_ui.*，19 个：读界面状态、切主屏幕、开关面板、换工具模式、
+// 视口相机、选中、跑命令、关对话框）。T3 的输入注入层一个都没注册——见
+// specs/tools/editor_ui.toml 里 T3 条目与 docs/14 §6 的理由。
+// 非编辑器构建里它是空实现。
+void register_editor_ui_tools(ToolRegistry &r_registry);
 
 } // namespace agenthost

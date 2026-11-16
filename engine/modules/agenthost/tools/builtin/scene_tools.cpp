@@ -10,12 +10,12 @@
 #include "core/math/vector3.h"
 #include "core/math/vector3i.h"
 #include "core/math/vector4.h"
+#include "core/math/vector4i.h"
 #include "core/object/class_db.h"
 #include "core/object/object.h"
 #include "core/os/os.h"
 #include "core/string/node_path.h"
 #include "core/string/ustring.h"
-#include "core/templates/local_vector.h"
 #include "core/templates/vector.h"
 #include "core/variant/array.h"
 #include "core/variant/callable.h"
@@ -102,9 +102,96 @@ Variant _jsonable(const Variant &p_value, bool p_expand_resources, int p_depth) 
 			return vformat(String::utf8("<%s#%d>"), obj->get_class(), int64_t(obj->get_instance_id()));
 		}
 
+		case Variant::VECTOR2: {
+			const Vector2 v = p_value;
+			Dictionary d;
+			d["x"] = v.x;
+			d["y"] = v.y;
+			return d;
+		}
+
+		case Variant::VECTOR2I: {
+			const Vector2i v = p_value;
+			Dictionary d;
+			d["x"] = v.x;
+			d["y"] = v.y;
+			return d;
+		}
+
+		case Variant::VECTOR3: {
+			const Vector3 v = p_value;
+			Dictionary d;
+			d["x"] = v.x;
+			d["y"] = v.y;
+			d["z"] = v.z;
+			return d;
+		}
+
+		case Variant::VECTOR3I: {
+			const Vector3i v = p_value;
+			Dictionary d;
+			d["x"] = v.x;
+			d["y"] = v.y;
+			d["z"] = v.z;
+			return d;
+		}
+
+		case Variant::VECTOR4: {
+			const Vector4 v = p_value;
+			Dictionary d;
+			d["x"] = v.x;
+			d["y"] = v.y;
+			d["z"] = v.z;
+			d["w"] = v.w;
+			return d;
+		}
+
+		case Variant::VECTOR4I: {
+			const Vector4i v = p_value;
+			Dictionary d;
+			d["x"] = v.x;
+			d["y"] = v.y;
+			d["z"] = v.z;
+			d["w"] = v.w;
+			return d;
+		}
+
+		case Variant::COLOR: {
+			// 契约 §3.3.2 规定 Color 的对外形式是 "#rrggbbaa"：它既能直接喂回
+			// scene.node.set，也能在日志里一眼看出颜色，比 {r,g,b,a} 少三个键。
+			const Color c = p_value;
+			return c.to_html(true);
+		}
+
+		case Variant::RECT2: {
+			const Rect2 r = p_value;
+			Dictionary d;
+			d["x"] = r.position.x;
+			d["y"] = r.position.y;
+			d["w"] = r.size.x;
+			d["h"] = r.size.y;
+			return d;
+		}
+
+		case Variant::RECT2I: {
+			const Rect2i r = p_value;
+			Dictionary d;
+			d["x"] = r.position.x;
+			d["y"] = r.position.y;
+			d["w"] = r.size.x;
+			d["h"] = r.size.y;
+			return d;
+		}
+
 		default:
-			// Vector3/Color/Transform3D 等：Variant 的字符串化就是最可读的形式，
-			// 而且 JSON 里没法表达它们，硬转对象反而更难解析。
+			// 表外类型（Transform3D / Basis / Quaternion / PackedByteArray …）：
+			// 字符串化是唯一不会骗人的形式——契约 §3.3.2 刻意不为它们定义
+			// JSON 形状（表示不唯一，给形状反而诱导 agent 手算矩阵）。
+			//
+			// 注意：Vector/Color/Rect 这些**有**唯一 JSON 形状的类型必须走上面的
+			// 分支。早期版本在这里统一 String(p_value)，于是 position 读回来是
+			// "(0, 2, 0)" 这种字符串，agent 既改不了单个分量、也没法把读到的值
+			// 原样写回去，"读-改-写"闭环直接断掉。
 			return String(p_value);
 	}
 }
@@ -112,9 +199,10 @@ Variant _jsonable(const Variant &p_value, bool p_expand_resources, int p_depth) 
 // ---------------------------------------------------------------------------
 // 句柄解析
 // ---------------------------------------------------------------------------
-ResolveResult _resolve_node(HandleTable &r_handles, int p_handle, Node *&r_node, String &r_reason) {
+ResolveResult _resolve_node(HandleTable &r_handles, int p_handle, Node *&r_node, String &r_reason,
+		int p_peer_id) {
 	HandleStatus status = HandleStatus::UNKNOWN;
-	Object *obj = r_handles.resolve(p_handle, status);
+	Object *obj = r_handles.resolve(p_handle, p_peer_id, status);
 	if (status == HandleStatus::STALE) {
 		r_reason = String::utf8("句柄指向的对象已被释放（用户删了节点，或场景被重载）");
 		return ResolveResult::STALE;
@@ -134,60 +222,12 @@ ResolveResult _resolve_node(HandleTable &r_handles, int p_handle, Node *&r_node,
 
 // ---------------------------------------------------------------------------
 // 逻辑场景路径（契约：docs/06-tool-surface.md §3.3.1）
+//
+// 实现**不在这里**了：它住在 scene_util/scene_path.cpp（layer 1），因为
+// undo/（layer 2）生成 dry-run 计划的 target 时也要用它，而 undo 不能反向
+// 依赖 tools/builtin（layer 3）。本文件通过 scene_internal.h 里的
+// `using ::agenthost::scene_path;` 继续以 scene_detail::scene_path 调用它。
 // ---------------------------------------------------------------------------
-String scene_path(const Node *p_node, bool *r_is_logical) {
-	if (r_is_logical != nullptr) {
-		*r_is_logical = false;
-	}
-	if (p_node == nullptr) {
-		return String();
-	}
-
-	// 契约 §3.3.1 的判据：**场景根的父节点是一个 SubViewport**。
-	//
-	// 为什么不用 SceneTree::get_edited_scene_root() 当唯一判据：它只覆盖"当前正在
-	// 编辑的那一个"场景，而编辑器里可以同时开着多个场景（每个都挂在各自的
-	// SubViewport 下）。用"父节点是 SubViewport"这条结构判据，对任何打开的场景都成立。
-	//
-	// 为什么取"最高的那一个"（离 root 最近的）：场景内容里完全可能自己放一个
-	// SubViewport 节点（做小地图、3D 预览很常见）。若取最低的，会把它成
-	// /root/Main/Preview/<子节点> 而丢掉主场景根。取最高的才会得到 /root/Main/...。
-	LocalVector<const Node *> chain; // p_node 在前，root 在后
-	const Node *cursor = p_node;
-	while (cursor != nullptr) {
-		chain.push_back(cursor);
-		cursor = cursor->get_parent();
-	}
-
-	int scene_root_index = -1;
-	for (int i = 0; i < int(chain.size()); i++) {
-		const Node *parent = chain[i]->get_parent();
-		if (parent != nullptr && parent->is_class(StringName("SubViewport"))) {
-			scene_root_index = i; // 继续往上找，最终留下的是最高的那个
-		}
-	}
-
-	if (scene_root_index >= 0) {
-		// chain[scene_root_index] 就是场景根；它下面的 chain[0..index-1] 是尾段。
-		// 不用 Node::get_path_to()：4.8 的签名是
-		// get_path_to(RequiredParam<const Node>, bool)（scene/main/node.h:570），
-		// 而且它要处理的 ".." 分支在这里根本走不到。
-		String out = String("/root/") + String(chain[scene_root_index]->get_name());
-		for (int i = scene_root_index - 1; i >= 0; i--) {
-			out += String("/") + String(chain[i]->get_name());
-		}
-		if (r_is_logical != nullptr) {
-			*r_is_logical = true;
-		}
-		return out;
-	}
-
-	// 退回真实路径：自动加载单例、编辑器自己的控件、游离节点、以及"没有
-	// SubViewport 包裹"的普通运行场景都走这里。前一类节点的真实路径里带
-	// @EditorNode@<实例号> 这种每次启动都变的分量，拿去复用就是错的，所以调用方
-	// 要把 path_is_logical:false 一起报出去。
-	return String(p_node->get_path());
-}
 
 // ---------------------------------------------------------------------------
 // JSON → 引擎类型（契约：docs/06-tool-surface.md §3.3.2）
@@ -683,7 +723,7 @@ ToolOutcome _tool_scene_tree_get(ToolContext &p_ctx) {
 	if (args.has("root")) {
 		const int handle = args["root"];
 		String reason;
-		const ResolveResult rr = _resolve_node(handles, handle, root, reason);
+		const ResolveResult rr = _resolve_node(handles, handle, root, reason, p_ctx.peer_id);
 		if (rr == ResolveResult::STALE) {
 			Dictionary data;
 			data["handle"] = handle;
@@ -792,7 +832,7 @@ ToolOutcome _tool_scene_node_get(ToolContext &p_ctx) {
 	const int handle = args["handle"];
 	Node *node = nullptr;
 	String reason;
-	const ResolveResult rr = _resolve_node(*p_ctx.handles, handle, node, reason);
+	const ResolveResult rr = _resolve_node(*p_ctx.handles, handle, node, reason, p_ctx.peer_id);
 	if (rr == ResolveResult::STALE) {
 		Dictionary data;
 		data["handle"] = handle;
@@ -1120,7 +1160,7 @@ ToolOutcome _tool_scene_node_find(ToolContext &p_ctx) {
 	if (args.has("under")) {
 		const int under = args["under"];
 		String reason;
-		const ResolveResult rr = _resolve_node(handles, under, start, reason);
+		const ResolveResult rr = _resolve_node(handles, under, start, reason, p_ctx.peer_id);
 		if (rr == ResolveResult::STALE) {
 			Dictionary data;
 			data["handle"] = under;

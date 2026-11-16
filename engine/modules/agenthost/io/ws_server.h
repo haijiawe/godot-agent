@@ -41,6 +41,7 @@
 #pragma once
 
 #include "core/io/tcp_server.h"
+#include "core/object/ref_counted.h"
 #include "core/os/mutex.h"
 #include "core/os/thread.h"
 #include "core/templates/hash_map.h"
@@ -51,6 +52,7 @@
 #include "protocol/rpc_seam.h"
 
 #include <atomic>
+#include <functional>
 #include <cstdint>
 
 namespace agenthost {
@@ -99,6 +101,17 @@ public:
 	// 必须在 handler 析构之前调 stop() 或 set_handler(nullptr)。
 	void set_handler(RpcHandler *p_handler);
 	RpcHandler *get_handler() const;
+
+	// 线程无关方法的旁路（见 dispatch/README.md 的「快路径」一节）。
+	// 返回 true = 本帧已被旁路处理（r_json_out 非空则还要回包），io 不再把它交给主线程。
+	//
+	// 为什么入口必须开在 io/ 而不是 dispatch/：帧是 io 解析的，也只有 io 知道
+	// 自己此刻跑在哪个线程上。dispatch 只提供"这个方法能不能离线处理"的判断与实现。
+	//
+	// 只有 IO 线程模式会调它，主线程模式下恒不被调用（所以不必额外加开关）。
+	using OffThreadHandler = std::function<bool(int p_peer_id, const Dictionary &p_msg, String &r_json_out)>;
+	void set_off_thread_handler(OffThreadHandler p_handler);
+	bool has_off_thread_handler() const;
 
 	// 每帧调一次。p_budget_us 是本帧允许消耗的微秒数（docs/08-performance.md 的
 	// main_thread_budget_us_per_frame，默认 4000）。**绝不会超预算很多**：
@@ -161,6 +174,19 @@ private:
 		int close_code = 0;
 		String close_reason;
 	};
+
+	// IO 线程 → 主线程的"信箱"。存在的唯一理由是**生命周期**：
+	// 帧投进 MessageQueue 之后，它可能在 WSServer 析构之后才被 flush 出来
+	// （引擎退出路径上 flush 与模块反初始化没有强顺序）。如果回调里直接拿
+	// WSServer*，那一刻就是 use-after-free——崩在退出时，最难复现也最难查。
+	//
+	// 所以让回调持有一份 InboxHub 的引用（RefCounted，活到最后一个回调跑完），
+	// server 指针由**主线程单方面置空**（stop() 里），而回调也在主线程执行：
+	// 两者同线程，不存在数据竞争，只存在先后——先 stop() 就什么都不做。
+	struct InboxHub : public RefCounted {
+		WSServer *server = nullptr;
+	};
+	Ref<InboxHub> inbox_hub;
 
 	// 把一个已经解好的帧从 IO 线程搬到主线程。
 	// 为什么不用 Callable::bind 传 Variant 参数：那样要把 ParsedFrame 重新编码成
@@ -241,6 +267,7 @@ private:
 
 	Ref<TCPServer> tcp;
 	RpcHandler *handler = nullptr;
+	OffThreadHandler off_thread_handler; // 由 AgentHost 注入；只在 IO 线程里读
 
 	// peers 用裸指针 + 显式 memnew/memdelete：Peer 含 Ref<>，不是 Object，
 	// 用指针容器最直接，也避免 vector 扩容时 Ref 的拷贝。

@@ -54,18 +54,29 @@
      ↑ 通过 ToolContext::undo 拿到指针，不 include undo/ 的实现头
 ```
 
-三条纪律：
+四条纪律：
 
 1. **`runtime → undo`**：撤销服务是进程级单例（一个编辑器只有一个撤销栈），
    由 `AgentHost` 持有并注入。放别处就会出现"agent 建的节点在一个栈上、
    它撤的动作在另一个栈上"，用户按 Ctrl+Z 撤不动。
 2. **`dispatch` 不认识 `undo/`**：dispatch 只存一个前向声明的 `UndoService*`，
-   以及一个**由 runtime 算好传进来的布尔** `undo_available`。可见性判据
-   （`_is_visible()`）用这个布尔，不从指针上去问 `is_available()`——否则
-   dispatch 就得 include `undo/undo_seam.h`，换撤销实现会拖动分发层。
+   以及一个**由 runtime 注入的问询函数**（`UndoAvailabilityFn` + `void*` 上下文），
+   可见性判据（`_is_visible()`）每次现问这个函数。**不能存一个算好的布尔**：
+   撤销栈是编辑器起来之后才存在的，模块在 SCENE 级初始化时就构造，那一刻
+   `EditorUndoRedoManager::get_singleton()` 还是 `nullptr`，缓存下来就是永久
+   false（实测后果：`--agent-write` 下所有写工具从 `tools.list` 消失）。
+   注入函数指针也保住了分层：dispatch 连 `undo/undo_seam.h` 都不用 include。
 3. **`tools/` 只经 `ToolContext` 摸撤销**：工具不自己 `create_undo_service()`，
    也不 include `undo/undo_service.h`（需要 `undo/undo_seam.h` 的类型定义，
    但拿到的实例始终是 runtime 注入的那一个）。
+4. **`undo/` 必须显式钉历史，不许隐式推断**：`EditorUndoRedoManager::create_action`
+   的 `p_custom_context` 必须传 `get_edited_scene_root()`。传 `nullptr` 时代码不报错，
+   历史由第一条 `add_do_*` 的操作数反推；而新建节点的第一条登记是游离节点的
+   `keep_alive`，反推失败 → 整条 action 落 `GLOBAL_HISTORY` → 用户切到别的场景按
+   Ctrl+Z，撤掉的是原来那个场景里的 agent 操作。同一个"显式优于推断"原则下还有
+   两条：撤销动作名必须带 `"[agent] "` 前缀（`editor.undo(agent_only=true)` 靠它认），
+   句柄失败必须区分 `not_found` / `stale_handle`。细节与源码行号见 `07-safety-undo.md`
+   的「撤销历史必须钉在当前编辑场景」。
 
 一句话概括：**runtime 是接线工，dispatch 与 undo 互不相识，tools 通过接缝摸两端。**
 
@@ -246,6 +257,36 @@ agent            IO 线程                          主线程（Main::iteration�
 理由：这不是"更好所以直接上"，而是"用数据证明更好"。必须能在同一台机器上
 量出 `--agent-io-thread` 开/关的 `bench_rtt.py` 对比，p50 从 7.5 ms 降到
 ≤ 3 ms 才把默认值翻过来。翻不过来就保持关，别为了"架构更对"牺牲可用性。
+
+#### 实测结果（已经是跑出来的数字，不是预期）
+
+三次 `bench_rtt.py --ab --ab-rounds N` 的真机结果（1000 节点夹具、300 样本 / 30 热身）：
+
+| 运行 | 关 IO 线程 p50 | 开 IO 线程 p50 | 变化 |
+|---|---|---|---|
+| ① | 10.837 ms | **0.816 ms** | −92.5% |
+| ② | 6.978 ms | **6.023 ms** | −13.7% |
+| ③ | 6.996 ms | **4.637 ms** | −33.7% |
+
+**结论（好的部分）**：方向一致，三次都是开 IO 线程更快，最好一次进到 0.816 ms。
+
+**结论（不能吹的部分，这三条同样重要）**：
+
+1. **`p50 ≤ 3 ms` 的验收线还没达标**，最好的一次是 4.637 ms。帧地板还在：
+   `platform/windows/os_windows.cpp` 的 `add_frame_delay()` 在 headless
+   （`p_can_draw=false`）下无条件睡 `low_processor_mode_sleep_usec`（默认 6900 µs）。
+   搬线程能去掉"多等一帧边界"，去不掉"这一帧本来就要睡"。
+2. **不能宣称尾部改善**：三次的 p95/p99 分别是"持平 / 变好 / 变差"各一次。第 ③ 次
+   开线程档的引擎自报每帧预算 p99 从 127 µs 跳到 **1023 µs**（8 倍）——IO 线程攒批
+   交主线程，主线程瞬时占用更尖，这是"搬线程"的固有代价，不是 bug。
+3. **同二进制两次跑差 7 倍幅度**（第 ① 次赶上机器上还有并发编译）。所以
+   **跑 A/B 的硬前提是机器上没有别的构建任务**，这是这套测量最大的方法学风险，
+   比代码本身更容易骗人。
+
+**要真进 ≤3 ms，下一步不是继续搬代码**，而是让 `thread=any` 的只读元信息方法
+（`agent.stats`、`tools.list`、`tools.schema`）直接在 IO 线程执行，绕开帧地板。
+`--agent-io-thread` **默认仍关**，翻默认值的条件不变：安静机器上
+`--ab --ab-rounds 3` 稳定跑出 p50 ≤ 3 ms。
 
 #### 关闭顺序（写错会崩在退出时）
 

@@ -568,10 +568,22 @@ FAKE_TOOLS = {
              "description": "true = 包含继承来的成员"},
         ],
     },
+    # 零参数的只读界面工具：既证明 editor.ui.read 能力位能下发，
+    # 也顺带覆盖"params 允许空数组"这条契约（有参数的工具覆盖不到它）。
+    "editor_ui.state.snapshot": {
+        "summary": "读界面状态快照：主屏幕、工具模式、可见面板、选中项",
+        "capability": "editor.ui.read",
+        "tier": "T1",
+        "undo": False,
+        "dry_run": False,
+        "async": False,
+        "params": [],
+    },
 }
 
 # 假服务端认识的能力位。会话只申请其中一部分时，只看得见对应工具。
-FAKE_CAPABILITIES = ("scene.read", "scene.write", "engine.read", "editor.undo", "resource.read")
+FAKE_CAPABILITIES = ("scene.read", "scene.write", "engine.read", "editor.undo", "resource.read",
+                     "editor.ui.read", "fs.read", "render.read", "script.read")
 
 
 class FakeServer:

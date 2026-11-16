@@ -14,6 +14,16 @@
 
 import argparse
 import sys
+
+# Windows 控制台默认代码页 936(GBK)，打印 ⊇ / «» / µ 这类字符会抛
+# UnicodeEncodeError 并让脚本以 1 退出——看起来像"测试失败"，其实是编码问题。
+# 强制把标准输出/错误切到 UTF-8：测试结果不该取决于控制台设置。
+for _stream in (sys.stdout, sys.stderr):
+    try:
+        _stream.reconfigure(encoding="utf-8")
+    except (AttributeError, OSError):
+        pass
+
 import time
 from pathlib import Path
 
@@ -36,19 +46,26 @@ def _group_a_visibility(c: Checker, host, port, rpc_w, rpc_r, hello_w):
          "specs/capabilities.toml [profiles.editor]")
     c.ok("editor.undo" in caps, "A2 写档 hello 授予 editor.undo", "含 editor.undo", caps,
          "specs/capabilities.toml [profiles.editor]")
-    c.ok(len(caps) >= 12, "A3 写档授予 12 个能力位", ">= 12 个", caps,
-         "specs/capabilities.toml [profiles.editor]")
+    # 不写死能力位个数：个数随里程碑涨（editor.ui.* 就是后加的）。
+    # 真契约是"所请 == 实得"——请求全集里每一个都必须在 hello 里被授予，
+    # 少一个就说明发生了静默裁剪（specs/capabilities.toml 明令禁止部分授予）。
+    c.ok(set(EDITOR_WRITE_CAPS) <= set(caps),
+         "A3 写档 hello 授予所请的全部能力位（不静默裁剪）",
+         f"{len(EDITOR_WRITE_CAPS)} 个全授予",
+         sorted(set(EDITOR_WRITE_CAPS) - set(caps)),
+         "specs/capabilities.toml：请求超上限要整体失败，不部分授予")
 
     ok, listing = rpc_w.try_call("tools.list", {"detail": "params"})
     entries = (listing or {}).get("tools") or []
     names = [e.get("name") for e in entries if isinstance(e, dict)]
     c.eq(len(entries), (listing or {}).get("count"),
          "A4 tools.list 的 count == tools 数组长度", "specs/protocol.toml tools.list")
-    # 不写死工具总数：工具面会随里程碑增长（editor_ui 的 24 个还没接）。
-    # 真正该守的是"这 20 个都在"和"没有写死在实现里的漏项"。
-    c.ok(set(READ_ONLY_TOOLS) | set(WRITE_ONLY_TOOLS) <= set(names),
-         "A5 写档可见工具 ⊇ 已知 20 个（只读 10 + 写 10）", "包含全部 20 个",
-         sorted((set(READ_ONLY_TOOLS) | set(WRITE_ONLY_TOOLS)) - set(names)),
+    # 不写死工具总数：工具面会随里程碑增长（editor_ui 的 24 个已接入 19 个）。
+    # 真正该守的是"这些已知工具一个都不能少"，以及"允许更多、但不许更少"。
+    known = set(READ_ONLY_TOOLS) | set(WRITE_ONLY_TOOLS)
+    c.ok(known <= set(names),
+         f"A5 写档可见工具 ⊇ 已知的 {len(known)} 个（只读 {len(READ_ONLY_TOOLS)} + 写 {len(WRITE_ONLY_TOOLS)}）",
+         "已知工具全在（允许额外工具）", sorted(known - set(names)),
          "specs/tools/*.toml + 真机实测差集")
 
     for name in WRITE_ONLY_TOOLS:
@@ -344,11 +361,36 @@ def _group_d_set(c: Checker, rpc_w, handle):
          "D12 set 缺必填 properties → -32602", E_INVALID_PARAMS,
          _describe(ok_np, err_np), "specs/tools/scene.toml set required=true")
 
+    # 全局约定第 4 条：句柄有两种失败，别混为一谈。
+    # 999999 从来没发给过本会话 → not_found（"你在编句柄，回头重取"）。
     ok_sh, err_sh = call_tool(rpc_w, "scene.node.set", {"handle": 999999,
                                                        "properties": {"position": [0, 0, 0]}})
-    c.ok(not ok_sh and isinstance(err_sh, RpcError) and err_sh.code == E_STALE_HANDLE,
-         "D13 set 用不存在的句柄 → -32006 stale_handle", E_STALE_HANDLE,
-         _describe(ok_sh, err_sh), "specs/tools/scene.toml set errors 含 stale_handle")
+    c.ok(not ok_sh and isinstance(err_sh, RpcError) and err_sh.code == E_NOT_FOUND,
+         "D13 set 用从未发过的句柄 → -32007 not_found", E_NOT_FOUND,
+         _describe(ok_sh, err_sh),
+         "specs/tools/scene.toml 全局约定第 4 条：没发过 = not_found")
+
+    # 配对断言：句柄**发过**、但对象已经不在树上 → stale_handle（"世界变了，重读场景"）。
+    ok_c, created = call_tool(rpc_w, "scene.node.create",
+                              {"type": "Node3D", "name": f"{TEST_PREFIX}Stale"})
+    stale_handle = (((created or {}).get("result") or {}).get("handles") or [None])[0]
+    if not c.ok(ok_c and stale_handle is not None,
+                "D14a 前置：造一个节点拿到真实句柄", "handles[0] 是整数",
+                _describe(ok_c, created), "specs/tools/scene.toml scene.node.create"):
+        return
+    ok_d, deleted = call_tool(rpc_w, "scene.node.delete", {"handle": stale_handle})
+    if not c.ok(ok_d, "D14b 前置：把该节点删掉（句柄从此失效）", "ok=true",
+                _describe(ok_d, deleted), "specs/tools/scene.toml scene.node.delete"):
+        return
+    ok_s, err_s = call_tool(rpc_w, "scene.node.set",
+                            {"handle": stale_handle,
+                             "properties": {"position": [0, 0, 0]}})
+    # 硬断言（不再是 xfail）：引擎侧已按方案 (b) 修好——resolve() 要求对象还在树上，
+    # 游离节点即 STALE，且**不回收、不记墓碑**，所以撤销把节点挂回树上后同号自动恢复可用。
+    c.ok(not ok_s and isinstance(err_s, RpcError) and err_s.code == E_STALE_HANDLE,
+         "D14 发过但已失效的句柄 → -32006 stale_handle", E_STALE_HANDLE,
+         _describe(ok_s, err_s),
+         "specs/tools/scene.toml 全局约定第 4 条：发过且对象不在树上 = stale_handle")
 
 
 def _group_f_reparent(c: Checker, rpc_w, handle):
@@ -402,9 +444,20 @@ def _group_g_signal(c: Checker, rpc_w, handle):
          "int > 0", seq, "specs/protocol.toml tools.call")
 
     ok_dup, err = call_tool(rpc_w, "scene.signal.connect", args)
+    # 引擎已实现 is_connected 预检（scene_write.cpp 的 signal.connect），所以这里是
+    # 硬断言：重复连接必须回 conflict，而不是靠引擎在 commit 阶段报错退化成 internal_error。
     c.ok(not ok_dup and isinstance(err, RpcError) and err.code == E_CONFLICT,
          "G4 重复连接同一信号 → -32014 conflict", E_CONFLICT, _describe(ok_dup, err),
          "specs/tools/scene.toml signal.connect errors 含 conflict")
+    # 冲突原因必须是机器可读的：agent 要据此判断"是我重复了"还是"别的东西改了状态"。
+    # 键名在两份材料里不一致（specs/protocol.toml 的 hint 写 data.conflict，派单说明写
+    # data.reason），所以两个键都接受，但**值**必须明确。
+    dup_data = (err.data or {}) if isinstance(err, RpcError) else {}
+    dup_reason = dup_data.get("conflict") or dup_data.get("reason")
+    c.ok(dup_reason == "already_connected",
+         "G4b 冲突原因 data.conflict/reason == already_connected",
+         chr(39) + "already_connected" + chr(39), dup_data,
+         "specs/protocol.toml -32014 hint：data.reason 是机器可读原因")
 
     ok_u, undone = call_tool(rpc_w, "editor.undo", {"steps": 1, "agent_only": True})
     c.ok(ok_u, "G5 撤销信号连接成功", "ok=true", _describe(ok_u, undone),
@@ -508,11 +561,34 @@ def _group_e_delete(c: Checker, rpc_w):
     if not c.ok(ok, "E2 删除含子树的节点成功", "ok=true", _describe(ok, res),
                 "specs/tools/scene.toml scene.node.delete"):
         return
-    c.eq(body.get("removed"), 1, "E3 removed == 1（删了 1 个节点）",
-         "specs/tools/scene.toml delete returns")
-    c.eq(body.get("removed_subtree_nodes"), 4,
-         "E4 removed_subtree_nodes == 4（父 + 3 个子）",
-         "specs/tools/scene.toml delete returns")
+    removed = body.get("removed")
+    c.ok(isinstance(removed, int) and not isinstance(removed, bool),
+         "E3 removed 是 int（本次从树里摘掉的节点总数，含子树）",
+         "int（早期实现误填成节点对象，客户端按 int 解析会崩）", removed,
+         "specs/tools/scene.toml scene.node.delete returns")
+    c.eq(removed, 4, "E3b removed == 4（父 1 + 子 3）",
+         "specs/tools/scene.toml scene.node.delete returns")
+    nodes_removed = body.get("removed_nodes")
+    c.ok(isinstance(nodes_removed, list) and len(nodes_removed) == 1,
+         "E4 removed_nodes 是长度 1 的数组（只摘了 Tree 这一个根）",
+         "1 个元素", _brief(nodes_removed),
+         "specs/tools/scene.toml scene.node.delete returns")
+    first = (nodes_removed or [{}])[0] if isinstance(nodes_removed, list) else {}
+    c.ok(isinstance(first, dict) and {"handle", "path", "type"} <= set(first),
+         "E4b removed_nodes[0] 含 handle/path/type", "{handle,path,type}",
+         sorted(first.keys()) if isinstance(first, dict) else first,
+         "specs/tools/scene.toml scene.node.delete returns")
+    c.ok(not _bad_paths([first.get("path")]),
+         "E4c removed_nodes[0].path 是逻辑路径", "/root/Main/T3ProbeTree",
+         first.get("path"), "docs/06 §3.3.1")
+    c.eq(body.get("removed_subtree_nodes"), 3,
+         "E4d removed_subtree_nodes == 3（其中属于子树的后代数量）",
+         "specs/tools/scene.toml scene.node.delete returns")
+    # 这条是"三个数自洽"，比逐个对数字更能抓漂移：
+    if isinstance(removed, int) and isinstance(nodes_removed, list):
+        c.eq(removed, len(nodes_removed) + (body.get("removed_subtree_nodes") or 0),
+             "E4e removed == len(removed_nodes) + removed_subtree_nodes",
+             "specs/tools/scene.toml scene.node.delete returns")
     seq = (res or {}).get("undo_seq")
     c.ok(isinstance(seq, int) and seq > 0, "E5 delete 的 undo_seq > 0", "int > 0", seq,
          "specs/protocol.toml tools.call")
@@ -535,24 +611,63 @@ def _group_e_delete(c: Checker, rpc_w):
          "docs/07：撤销恢复节点、owner 与 index")
 
 
-def _group_l_cleanup(c: Checker, rpc_w, baseline_names):
-    """L：收尾——把测试造的东西全部撤掉，场景回到基线。"""
+def _group_l_cleanup(c: Checker, rpc_w, baseline_names, prior_failures=()):
+    """L：收尾——把测试造的东西全部撤掉，场景回到基线。
+
+    为什么这里要"条件守卫"而不是硬断言：L 组是**级联受害者**。前面某一步写操作
+    失败（没产生 undo_seq）时，撤销栈就是空的，收尾自然撤不干净 —— 这时候红的是
+    前面那一步，不是收尾逻辑。所以：
+
+      * 前面有失败 → 收尾把"撤不干净"记成 WARN 并打印前序失败清单（定位入口）；
+      * 前面全绿   → "撤不干净"是真的收尾/撤销缺陷，硬红。
+    """
+    leftover_before = []
+    ok_t0, tree0 = tree_get(rpc_w)
+    if ok_t0:
+        leftover_before = [n for n in _names((tree0 or {}).get("nodes"))
+                           if isinstance(n, str) and n.startswith(TEST_PREFIX)]
+
+    undo_error = None
     for _ in range(60):
         ok, res = call_tool(rpc_w, "editor.undo", {"steps": 1, "agent_only": True})
         if not ok:
-            c.ok(False, "L1 收尾撤销成功", "ok=true", _describe(ok, res),
-                 "specs/tools/scene.toml editor.undo")
-            return
+            # 「没有可撤销的动作」是收尾的正常终点，不是错误：撤干净了自然就没得撤。
+            # 之前把它记成 undo_error，于是"场景已经回到基线"仍被判 dirty —— 那是
+            # 测试自己的逻辑缺陷（把成功条件当成失败条件），不是引擎缺陷。
+            if (isinstance(res, RpcError)
+                    and (res.data or {}).get("reason") == "nothing_to_undo"):
+                break
+            undo_error = _describe(ok, res)
+            break
         if ((res or {}).get("result") or {}).get("undone") == 0:
             break
+
     ok_t, tree = tree_get(rpc_w)
     leftovers = [n for n in _names((tree or {}).get("nodes"))
                  if isinstance(n, str) and n.startswith(TEST_PREFIX)]
-    c.ok(not leftovers, "L1 收尾后没有测试残留节点", "无 " + TEST_PREFIX + "*", leftovers,
-         "测试必须自己收尸，否则下一次跑就不干净")
     final = set(_names((tree or {}).get("nodes")))
-    c.ok(baseline_names.issubset(final), "L2 场景回到基线（fixture 的节点都在）",
-         sorted(baseline_names), sorted(final), "tests/fixtures/main.tscn")
+    dirty = bool(leftovers) or not baseline_names.issubset(final) or undo_error is not None
+
+    if not dirty:
+        c.ok(True, "L1 收尾后没有测试残留节点（场景回到基线）", "无残留", "无残留",
+             "测试必须自己收尸，否则下一次跑就不干净")
+        return
+
+    detail = {
+        "undo_error": undo_error,
+        "leftovers": leftovers,
+        "missing_baseline": sorted(set(baseline_names) - final),
+    }
+    if prior_failures:
+        # 级联：定位入口是前序失败，不是收尾逻辑。打印出来让人知道先修哪个。
+        c.warn("L1 收尾未干净（级联，非收尾逻辑问题）",
+               f"detail={_brief(detail)}；先修前面第一个失败：{prior_failures[0]}"
+               f"（共 {len(prior_failures)} 条前序失败）",
+               "测试顺序依赖：L 组必须在前面全绿时才有判定意义")
+        return
+
+    c.ok(False, "L1 收尾后没有测试残留节点", "无残留", _brief(detail),
+         "测试必须自己收尸，否则下一次跑就不干净")
 
 
 def run_contract_suite(host: str, port: int, c: Checker) -> None:
@@ -642,7 +757,8 @@ def run_contract_suite(host: str, port: int, c: Checker) -> None:
         if not c.quiet:
             print("\n-- L 收尾复原 --")
         try:
-            _group_l_cleanup(c, rpc_w, baseline_names)
+            # 级联守卫：把此刻的前序失败清单交给 L 组，让它区分"收尾逻辑错"与"前面就错了"。
+            _group_l_cleanup(c, rpc_w, baseline_names, prior_failures=list(c.failures))
         except Exception as e:  # noqa: BLE001
             c.ok(False, "L 组：未抛异常", "正常返回", f"{type(e).__name__}: {e}")
     finally:
@@ -671,6 +787,17 @@ NEGATIVE_CONTROL_CASES = {
                         "返回一个恒为 null 的 task_id"),
     "undo_seq_zero": ("C16 写工具信封 undo_seq 是整数且 > 0",
                       "把 undo_seq 回成 0 而不是正整数"),
+    # 2026-11-16 新增：三条断言对应的旧行为（引擎修复前）必须能把它们打红，
+    # 否则"改成新判据"这件事没人能证明是对的。
+    "handle_never_issued_as_stale": (
+        "D13 set 用从未发过的句柄 → -32007 not_found",
+        "把没发过的句柄也回成 stale_handle（修复前的行为）"),
+    "delete_removed_object": (
+        "E3 removed 是 int（本次从树里摘掉的节点总数，含子树）",
+        "把 removed 回成节点对象（修复前的行为）"),
+    "signal_conflict_internal": (
+        "G4 重复连接同一信号 → -32014 conflict",
+        "把重复连接回成 internal_error（修复前的行为）"),
 }
 
 
@@ -710,7 +837,7 @@ def run_against_engine(host: str, port: int) -> int:
     print("=" * 72)
     print(f"M3 契约验收（真引擎 {host}:{port}，需要 --agent-write 起）")
     print("=" * 72)
-    c = Checker("真引擎")
+    c = Checker("真引擎", real=True)
     run_contract_suite(host, port, c)
     return c.summary()
 
