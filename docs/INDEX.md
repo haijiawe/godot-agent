@@ -22,7 +22,7 @@
 | 13 | [13-ui-chinese.md](13-ui-chinese.md) | 编辑器界面中文化：语言开关、TTR 铁律、模块自带译文的接法 | 已完成 |
 | 14 | [14-ux-operations.md](14-ux-operations.md) | **UX 操作**：命令层 / 状态层 / 输入注入层的取舍与验收 | 已完成 |
 | 15 | [15-release.md](15-release.md) | **打包与升级**：`tools/package.py` 打包检查、`tools/rebase-check.py` 上游 rebase 演练、回滚表 | 已完成 |
-| 16 | [16-gotchas.md](16-gotchas.md) | **已踩过的坑（§7.1–§7.36 全文）**：从 `AGENTS.md` 拆出，编号不变；每条都真实发生过一次 | 已完成 |
+| 16 | [16-gotchas.md](16-gotchas.md) | **已踩过的坑（§7.1–§7.50 全文）**：从 `AGENTS.md` 拆出，编号不变；每条都真实发生过一次 | 已完成 |
 | 17 | [17-events.md](17-events.md) | **事件流**：9 条事件的字段与信号源、合并与丢弃的确切数字、收不到的情况、怎么调试 | 已完成 |
 
 ## 决策记录（ADR）

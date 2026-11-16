@@ -23,7 +23,7 @@ forbidden: []
 | `test_ui.py` | UI 契约断言（可见性 / dry_run 语义 / applied / 相机缩放 / 选中 / 主屏幕 / 命令 / 错误自纠）。同样两种跑法。 |
 | `test_t3.py` | T3 契约断言（危险档可见性 / 风险分级 / 确认门签字 / 输入注入 dry_run / 错误路径）。同样两种跑法，但真引擎要 `--agent-allow-danger` 启动。 |
 | `run_engine.py` | 预检（清残留 + 端口 + 文件锁）→ 起引擎 → 等端口 → 跑测试 → 收尸（杀整棵进程树并轮询确认）。 |
-| `llm_e2e.py` | **真 LLM 端到端**：把 44 个工具交给真模型，让它自己决定调什么，再由脚本走 RPC 独立核对结果。需要 API key 与网络，不进 `run_all.py`。 |
+| `llm_e2e.py` | **真 LLM 端到端**：把 46 个工具交给真模型，让它自己决定调什么，再由脚本走 RPC 独立核对结果。需要 API key 与网络，不进 `run_all.py`。 |
 | `run_all.py` | 总入口：先跑三条自测，再跑真引擎 M1 / M3 / UI。 |
 | `README.md` | 本文件。 |
 
@@ -65,7 +65,7 @@ UI 那套**必须**带 `--agent-write`：`editor_ui` 的写工具（`snap.set` /
 
 `--tests t3` **必须**是危险档：五个 T3 工具（`dialog.accept` + 四个 `viewport.*` 注入）
 要 `editor.ui.input` / `editor.ui.dialog`，写档里也不出现。`run_engine.py` 见 `--tests t3`
-就自动追加 `--agent-allow-danger`（该参数隐含写入档，22 个能力位 / 44 个工具），
+就自动追加 `--agent-allow-danger`（该参数隐含写入档，22 个能力位 / 46 个工具），
 不要另外再加 `--agent-write`。
 
 **`all` 不含 `t3`**，这是有意的：`--tests all` 用同一个引擎进程跑 M1/M3/UI，而 T3 需要不同
@@ -209,16 +209,17 @@ python tests\integration\llm_e2e.py --self-test                        # 不联�
 ## T3 断言什么（危险工具 + 确认门 + 输入注入）
 
 契约出处：`docs/07-safety-undo.md` §6、`docs/14-ux-operations.md` §4.2/§4.3、
-`specs/tools/editor_ui.toml`、`specs/capabilities.toml`。实测：`通过 64 / 失败 0 / 警告 1`。
+`specs/tools/editor_ui.toml`、`specs/capabilities.toml`。实测：`通过 77 / 失败 0 / 警告 1`。
 
 | 组 | 条数 | 断言什么 |
 |---|---|---|
-| 前导 | 7 | 危险档 22 个能力位、44 个工具、`count` 与数组长度一致、5 个 T3 可见、写档是它的真子集、tier 全是 T3、params 非空 |
+| 前导 | 7 | 危险档 22 个能力位、46 个工具、`count` 与数组长度一致、6 个 T3 可见、写档是它的真子集、tier 全是 T3、params 非空 |
 | A | 17 | `command.list` 每条都带 `risk`（三值之一）/`risk_source`（table/heuristic）/`risk_why`；destructive ≥ 8 条；`risk_source=table` ≥ 20 条；`filter.risk=destructive` 的条数等于全量里的 destructive 条数；非法 risk 值回 `-32602` |
 | B | 21 | 确认门全流程：不带票 → `-32012` + `risk`/`risk_why`/`expires_in_ms=30000`/`action`（**人读句子**，不是键名）；`allow_risk=true` 绕不过 destructive；带票重发成功且回显 risk；票一次性（重放 `reason=unknown`）；跨工具用票 → `tool_changed`；同工具换命令 → `args_changed` |
 | C | 5 | `opens_dialog` 回 `-32011` + `fix` 指向 `allow_risk`，且**不签发 token**（发了就等于允许用签字绕过参数） |
 | D | 13 | 四个输入工具的 dry_run：`applied=false`、事件条数（`drag steps=6` → 8 条）、不改选中集、不改节点 |
 | E | 8 | 错误路径：越界 `-32602` + `viewport_rect` + `got`（证明**不夹取**）、假句柄 `-32007`、负句柄 `-32602`、位移过小被拒、无对话框时 `dialog.accept` 的 `-32007` + 自纠线索 |
+| F | 6 | `control.press`：dry_run 只回 `would_set_text` 不按；名字不存在 → `-32007` + `candidates`（**上限 200**，面板按钮排在控件树末尾，40 条会把它截掉）；非按钮且没给 `set_text` → `-32602`；按文字匹配"危险授权"能按且能按回来；`filter.under="Agent"` 能定位到 `SendButton` |
 
 **唯一一条 WARN 是环境限制，不是放宽**：`D13 gizmo_drag dry_run` 在 headless 下回
 `-32011 3D 视口没有显示 gizmo`——编辑器没有公开 `set_tool_mode`，无头启动下三个工具模式
@@ -228,6 +229,29 @@ python tests\integration\llm_e2e.py --self-test                        # 不联�
 `data.action` 是给人读的句子（拿它和命令键做等值比较必红）；
 确认门校验失败会**立刻删票**，所以"同票再试一次"拿到的是 `unknown` 而不是 `args_changed`，
 测两种失效必须各用一张新票。
+
+## M4 断言什么（事件流）
+
+契约出处：`specs/protocol.toml` 的 9 条 `[[event]]`、`docs/17-events.md`。实测：`通过 63 / 失败 0`。
+
+| 组 | 条数 | 断言什么 |
+|---|---|---|
+| A | 3 | 订阅 9 条事件全部成功、`unavailable` 为空、`count` 与数组长度一致 |
+| B | 6 | `engine.ready` 的字段与 `info` 子对象、`mode=editor`、`port` 等于实际监听端口、**只发一次** |
+| C | 9 | `fs.write` 写坏 `.tscn` 再 `editor.scene.open` → 收到 `log`；`text` 非空、无 Latin-1 乱码（`å·`/`ï¼`）、`level` 在 spec 范围内 |
+| D | 16 | `resource.reimport` 的 `async: true`：`task_id`/`queued`/`count`/`chunks`、`progress done=0` 且单调、`total` 与 `count` 一致、`phase` 是任务类型名、`finished ok=true` 带 `ms`、一个任务只发一次 |
+| D2 | 13 | `resource.reimport_all`（TaskQueue 第二个生产者）：`dry_run` 回 `would_reimport` 且**不含** `.tscn` 这类不需要导入的文件；真跑受理 + `task_id` + `queued`；收到本任务 `progress`/`finished`；`phase == "resource.reimport_all"`；`limit=0` → `-32602` |
+| E | 4 | 订阅边界：不认识的名字进 `ignored` 而不整条失败、空数组合法、`events` 缺失才 `-32602` |
+| F | 8 | `engine.shutting_down`：**另起一台一次性引擎**，订阅后让它自己 `--quit-after` 退出，断言收到事件、`reason=engine_exit`、连接被关闭、退出码 0 |
+
+两个必须写清的细节：
+
+1. **D2 的资源必须预置在夹具里**。`EditorFileSystem` 在 headless 下不会扫到运行期用
+   `fs.write` 新写的文件（实测等 10 秒仍看不到），所以 `tests/fixtures/icon.svg` 随夹具
+   提交，它在首帧扫描时被登记。
+2. **F 组不能测当前这台引擎**。`engine.shutting_down` 只在引擎走析构时发；`taskkill`
+   走不到析构，`command.run editor/file_quit` 在 headless 也退不掉。所以它复制夹具到
+   临时目录、另起一台引擎，靠 `--quit-after` 让它自己退。
 
 ## 为什么 `--self-test` 跑的是**同一套**断言
 

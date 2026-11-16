@@ -472,6 +472,34 @@ def _group_f(ctx, c, ui):
          f"ok={res.ok} code={res.code} message={res.message!r}",
          "handle 是数组：单个句柄也要写成 [12]，空数组 [] 表示清空")
 
+    # F11/F12：focus=true 不能把多选重置成单选。
+    # 早先的实现是"先按 mode 设置选中集，最后再 focus"，而
+    # EditorInterface::edit_node() → EditorNode::push_item() → _edit_current()
+    # 里有 SceneTreeDock::set_selection({current_node})，会把选中集打成一个节点。
+    # 真实模型在"批量建 10 个节点再全选"这条任务上连撞两次，只能改用 mode=add 绕过。
+    res = ui.call("scene.tree.get", {"depth": 2, "limit": 100})
+    kids = []
+    if res.ok:
+        for n in (res.get("nodes") or []):
+            path = str(n.get("path") or "")
+            handle = n.get("handle")
+            if isinstance(handle, int) and path.count("/") == 3:
+                kids.append(handle)
+    kids = kids[:2]
+    if len(kids) < 2:
+        c.warn("F11 focus=true 的多选核对被跳过", f"场景里可用的子节点不足两个：{kids}")
+    else:
+        res = ui.call("editor_ui.selection.set",
+                      {"handle": kids, "properties": {"focus": True}})
+        selected = res.get("selected") or []
+        c.eq(len(selected), len(kids),
+             "F11 selection.set 带 focus=true 时，多个句柄仍然全部选中",
+             "focus 只影响主面板显示哪个节点，不该把选中集重置成单选")
+        res2, paths = ui.selection_paths()
+        c.eq(len(paths), len(kids),
+             "F12 独立读路径 selection.get 也看到全部选中（不是只有一个）",
+             "这条是 F11 的旁证：relu 回包可能自证，读回才是证据")
+
 
 # ---------------------------------------------------------------------------
 # G 主屏幕

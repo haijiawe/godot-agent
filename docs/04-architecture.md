@@ -82,7 +82,7 @@
 
 ## 2. 模块内部结构
 
-**这是磁盘上真实的树**（M4 收尾后：规格 44 个工具全部实现；写档可见 39 个，
+**这是磁盘上真实的树**（M4 收尾后：规格 46 个工具全部实现；写档可见 40 个，
 其余 5 个是 T3 危险工具，只在 `--agent-allow-danger` 下出现）：
 
 ```
@@ -411,7 +411,7 @@ validator 在对象释放后递增 → 旧 ID 永远查不到。这就是我们�
 T2 是关键设计：**不写 9,838 个工具，只写 1 个能调 9,838 个方法的工具**，
 外加 1 个能导出它们的 `engine.classdb.describe`（只需 `engine.read`）。
 剩下 99 个 T1 工具负责"常用路径好用"——注意这是 v1 目标数，
-`specs/tools/*.toml` 当前已登记 44 个工具（`scene.*` 12、`resource.*` 8、`editor_ui.*` 24，
+`specs/tools/*.toml` 当前已登记 46 个工具（`scene.*` 12、`resource.*` 9、`editor_ui.*` 25，
 外加 `editor.*` / `engine.*` / `fs.*` / `render.*` 的跨文件工具）。
 **其中已实现且可达 39 个**（scene 12 + resource 8 + `editor.*` 3 + `editor_ui.*` 中的 19 个），
 剩下 5 个是 `editor_ui.toml` 里的 T3 危险工具（4 个输入注入 + 1 个 `dialog.accept`），

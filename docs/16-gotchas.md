@@ -1,4 +1,4 @@
-# 16 已踩过的坑（§7.1 – §7.46）
+# 16 已踩过的坑（§7.1 – §7.50）
 
 > 编号**沿用 `AGENTS.md` 的 §7.x**，不要重新编号：代码注释、`tests/`、`README.md` 里已有大量
 > `AGENTS §7.20`、`AGENTS §7.9` 这样的引用，改了编号它们全部失效。
@@ -505,3 +505,57 @@ ERROR: Condition "!_check_request_url(p_method, p_url)" is true. Returning: ERR_
    替父目录建树——于是凭空多出一棵 `D:\Users\Administrator\…`，才有了后面这一出。
 2. **`Remove-Item -Recurse` 前必须 `Test-Path` + 看修改时间 + 看里面有没有不属于本次
    工作的东西**。删除是这套流程里唯一不可撤销的操作，宁可多问一句。
+
+## 7.47 `BaseButton` 上没有 `get_text()`
+
+想给一个「按钮」取显示文字时很自然会写 `button->get_text()`——那是 `Button` 的接口，
+`BaseButton` 没有。工具里能拿到的是 `BaseButton *`（`Dialog` 的按钮、自定义控件的按钮都是），
+写 `get_text()` 直接 `error C2039`。
+
+正确做法是**先 `Object::cast_to<Button>()`，成功才取文字，否则退回 `get_name()`**。
+顺带一个相关事实：`BaseButton` 的"按下"是 `pressed` 信号，`emit_signal(SNAME("pressed"))`
+等价于用户点它——不需要合成鼠标事件（合成事件还得知道屏幕坐标，而停靠面板位置随布局变）。
+
+## 7.48 `get_file_import_is_valid()` 对 `.tscn`/`.log` 也返回 true
+
+想做"列出全部可导入资源"时，最容易想到的判据是
+`EditorFileSystem::get_file_import_is_valid()`。它不是这个意思：那个字段表示"导入结果有效"，
+而 `editor_file_system.cpp:1315` / `:1535` 写的是
+
+```cpp
+fi->import_valid = (fi->type == "TextFile" || fi->type == "OtherFile") ? true : ResourceLoader::is_import_valid(path);
+```
+
+——不需要导入的文本/其它文件**一律算有效**。实测一个空工程收集到的是
+`res://main.tscn` 和 `res://engine.log`，重导入它们毫无意义。
+
+另一个看起来更对的判据也不行：**"旁边有没有 `.import` 旁文件"**。那个文件只有导入过
+一次之后才存在，于是刚写进工程的资源永远进不了列表——而这恰恰是最需要重导入的场景。
+
+正解是问导入器注册表：
+`ResourceFormatImporter::get_singleton()->get_importer_by_file(path).is_null()`
+（`core/io/resource_importer.h`）。
+
+## 7.49 headless 下 `EditorFileSystem` 不会自动扫到运行期新写的文件
+
+用 `fs.write` 往 `res://` 写一个 `.png`/`.svg`，然后在 headless 引擎里等资源树更新——
+**等不到**（实测 10 秒仍是 0 个可导入文件）。编辑器那次扫描是在有窗口、有 `_process` 的
+环境里按变更通知触发的，headless 下没有这条通路。
+
+所以"要有可导入资源才测得出导入路径"的用例，**必须在夹具里预置**那个资源
+（`tests/fixtures/icon.svg`，它会在首帧扫描时被登记），而不是测试里现写。
+反过来，如果你的工具依赖资源树的时效性，就要在文档里写清这一点，别让调用方以为
+"刚写的文件立刻能被扫到"。
+
+## 7.50 事件收集器的 `until` 条件不能扫**全部**已收事件
+
+`tests/integration/test_m4.py` 的 `_wait_for()` 早先在 `until()` 里对
+`pump.events`（整个套件累积的列表）判断"该来的都来了没"。同一个套件里第二组任务一开始
+条件就已经满足——上一组的 `task.progress` 还在列表里——于是 `collect()` 立刻返回，
+表现为"任务跑完了却收不到事件"（D2-9 就是这么假失败的）。
+
+修法是让 `until` 只看**本次调用之后**到的事件（记一个 `start = len(pump.events)`），
+再给一个 `match` 参数按 `id` 进一步限定。
+
+同一条道理适用于任何"等某个条件成立"的轮询：**条件必须建立在本次动作之后的状态上**，
+否则它检验的是历史。

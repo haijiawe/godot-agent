@@ -180,6 +180,29 @@ description = "true = 立刻返回 task_id，导入按每帧 8 个文件分片�
 fields = ["reimported", "blocked_ms", "task_id", "queued", "count", "chunks"]
 notes  = "async=false（默认）：同步执行，返回时导入已完成，给 {reimported, blocked_ms}，没有 task_id。async=true：只登记任务就返回 {task_id, queued: true, count, chunks}，实际导入在后续帧里按片推进，完成时发 task.finished（id 与这里的 task_id 相同）；task.progress 每片一次，第一片是 done=0。blocked_ms 是同步模式下占用主线程的毫秒数（小数，可能是 0.x）。dry_run 返回 {dry_run, would_reimport, count} 且不碰文件系统，与 async 无关。paths 为空/元素非字符串 → invalid_params；超过 256 条 → quota_exceeded；路径不存在 → not_found（整批前置校验，不会部分成功）；队列已满（同时最多 8 个任务）→ quota_exceeded 且 data.fix 提示等待；不带任务队列的进程（模板构建）→ unsupported"
 
+[[tool]]
+name       = "resource.reimport_all"
+summary    = "全工程强制重导入（自己走资源树，不用给路径）。总是异步：立刻回 task_id，进度见 task.progress/task.finished"
+capability = "resource.write"
+tier       = "T2"
+undo       = false
+dry_run    = true
+async      = true
+errors     = ["invalid_params", "quota_exceeded", "precondition_failed", "unsupported"]
+
+[[tool.params]]
+name        = "limit"
+type        = "int"
+required    = false
+default     = 2000
+min         = 1
+max         = 20000
+description = "一次最多处理多少个可导入文件。默认 2000；工程比这个大就分批调（每次都会从资源树头开始走，但只取前 limit 个，所以分批要靠调用方自己切分路径——真正的全量请把 limit 抬到 20000）"
+
+[[tool.returns]]
+fields = ["task_id", "queued", "count", "chunks", "note"]
+notes  = "没有 async 开关：这条命令不可能同步跑完（几千个文件会把编辑器卡死几十秒，而主线程卡住时连请求都进不来），所以它总是登记任务后立刻返回 {task_id, queued: true, count, chunks}。进度走 task.progress（id 与 task_id 相同，第一片 done=0），结束发 task.finished。copy_only：count==0 时返回 {count: 0, queued: false, note}（工程里没有带导入器的资源，.tscn/.gd 都不需要导入）。dry_run 返回 {count, would_reimport（前 20 条）, truncated_preview} 且不登记任务。limit <= 0 或非整数 → invalid_params；队列满（同时最多 8 个）→ quota_exceeded + data.fix；模板构建 → unsupported"
+
 # ===========================================================================
 # 引擎与渲染（只读）
 # ===========================================================================

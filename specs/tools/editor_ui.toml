@@ -801,6 +801,40 @@ notes  = "返回 destructive=true 表示这次确定动作有破坏性，审计�
 # ---------------------------------------------------------------------------
 
 [[tool]]
+name       = "editor_ui.control.press"
+summary    = "按控件名按下编辑器里的按钮（可先把文本写进它旁边的输入框）。**危险**：等价于替用户点按钮"
+capability = "editor.ui.input"
+tier       = "T3"
+undo       = false
+dry_run    = true
+async      = true
+errors     = ["not_found", "invalid_params", "precondition_failed"]
+
+[[tool.params]]
+name        = "name"
+type        = "string"
+required    = true
+description = "控件名（Node::get_name()）或按钮上显示的文字。找不到时回包里 data.candidates 列出当前范围内的按钮文字"
+
+[[tool.params]]
+name        = "filter"
+type        = "object"
+required    = false
+description = "{under: \"Agent\"（祖先面板节点名/标题，子串匹配）, type: \"Button\"（类名）, text: \"发送\"（按钮文字子串）}——重名时用它缩到唯一一个"
+
+[[tool.params]]
+name        = "properties"
+type        = "object"
+required    = false
+description = "{set_text: \"...\"}——按下前先把这段文本写进目标旁边的输入框。同容器有多个输入框时报 invalid_params（不猜）"
+
+[[tool.returns]]
+fields = ["control", "type", "text", "pressed", "still_enabled", "set_text", "text_target", "snapshot_after"]
+notes  = "目标必须是 Button/CheckBox 这类 BaseButton（只写文本时可以给 LineEdit）。按钮禁用时回 precondition_failed 并说明多半是前置条件没满足。按下后重读 enabled，因为处理器可能把自己禁掉或清空输入框。dry_run 只回将要按什么，不注入"
+
+# ---------------------------------------------------------------------------
+
+[[tool]]
 name       = "editor_ui.dialog.cancel"
 summary    = "点对话框的取消/否/Esc。用于从“弹出了不知道该不该确定的框”里安全退出"
 # 为什么不是 editor.ui.dialog（危险位）：点"取消"永远是最保守的那个选择 ——

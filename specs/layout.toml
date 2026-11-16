@@ -536,11 +536,15 @@ status      = "active"
 [[dir]]
 path        = "tests/fixtures"
 purpose     = "最小测试用 Godot 项目与场景文件"
+# .svg 是必须的：resource.reimport_all 要有一个**真能被导入**的资源
+# 才能测出"扫到资源树 → 建任务 → 发 progress/finished"整条路径。
+# 运行期用 fs.write 现写不行——headless 下 EditorFileSystem 不会自动
+# 扫到新文件（实测等 10 秒仍看不到），所以只能在夹具里预置。
 owner       = "root"
 layer       = 5
 depends     = []
 forbidden   = []
-file_types  = [".gd", ".tscn", ".tres", ".godot", ".cfg", ".md", ".import"]
+file_types  = [".gd", ".tscn", ".tres", ".godot", ".cfg", ".md", ".import", ".svg"]
 max_files   = 60
 status      = "planned"
 

@@ -1326,6 +1326,7 @@ ToolOutcome _tool_command_run(ToolContext &p_ctx);
 ToolOutcome _tool_dialog_list(ToolContext &p_ctx);
 ToolOutcome _tool_dialog_cancel(ToolContext &p_ctx);
 ToolOutcome _tool_dialog_accept(ToolContext &p_ctx);
+ToolOutcome _tool_control_press(ToolContext &p_ctx);
 ToolOutcome _tool_viewport_click_at(ToolContext &p_ctx);
 ToolOutcome _tool_viewport_drag(ToolContext &p_ctx);
 ToolOutcome _tool_viewport_gizmo_drag(ToolContext &p_ctx);

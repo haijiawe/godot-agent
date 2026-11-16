@@ -170,7 +170,21 @@ spec 里没声明但线上一定有的。
 - 完成时最后一条 `progress`（`done == total`）之后才是 `finished`。
 - 队列上限 8 个任务，满了回 `-32013 quota_exceeded`。
 
-目前只有一个生产者：`resource.reimport`（`async: true`）。
+目前有两个生产者：
+
+| 工具 | 任务类型名（`phase`） | 每片做什么 |
+|---|---|---|
+| `resource.reimport`（`async: true`） | `resource.reimport` | 每片重导入 8 个给定路径 |
+| `resource.reimport_all` | `resource.reimport_all` | 先走资源树收集全部可导入文件，再每片重导入 8 个 |
+
+`resource.reimport_all` 存在的原因是"导入缓存看起来坏了"这种场景：真实工程动辄几千个
+可导入文件，同步跑会把主线程按死几十秒，而主线程卡住时连 agent 自己的请求都进不来。
+它**没有** `async` 开关——这条命令不可能同步跑完。
+
+判据是 `ResourceFormatImporter::get_importer_by_file()`（有没有导入器认这个文件），
+不是 `get_file_import_is_valid()`：后者对 `TextFile`/`OtherFile` 也返回 true，会把
+`.tscn`/`.log`/`.gd` 一起算进来（实测空工程收集到的是 `res://main.tscn` 与
+`res://engine.log`）。
 
 ---
 

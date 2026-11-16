@@ -144,6 +144,8 @@ AgentDock::AgentDock() {
 	box->add_child(input_row);
 
 	prompt_edit = memnew(LineEdit);
+	// 固定节点名：editor_ui.control.press 要靠它定位（默认名 "LineEdit" 在整棵树里不唯一）。
+	prompt_edit->set_name("PromptInput");
 	prompt_edit->set_placeholder(String::utf8("让它做点什么… 例如：在 Main 下加一个名叫 Crate 的盒子"));
 	prompt_edit->set_h_size_flags(Control::SIZE_EXPAND_FILL);
 	// 回车即发送：这是命令行式的输入框，不是多行文本区。
@@ -151,6 +153,8 @@ AgentDock::AgentDock() {
 	input_row->add_child(prompt_edit);
 
 	send_button = memnew(Button);
+	// 同上：名字给控制按用；中文标题只在界面上显示。
+	send_button->set_name("SendButton");
 	send_button->set_text(String::utf8("发送"));
 	send_button->set_tooltip_text(String::utf8("把这句话交给引擎内的模型，它会自己调用工具完成"));
 	send_button->set_focus_mode(Control::FOCUS_NONE);
@@ -160,6 +164,7 @@ AgentDock::AgentDock() {
 	// 危险授权：勾上之后 T3 工具（输入注入、对话框点击）才会进工具表，
 	// 确认门也会由循环自己签字。默认不勾——它放宽的是"模型能自己动你的工程"。
 	danger_check = memnew(CheckBox);
+	danger_check->set_name("DangerCheck");
 	danger_check->set_text(String::utf8("危险授权"));
 	danger_check->set_tooltip_text(String::utf8("允许模型使用 T3 工具（模拟鼠标键盘、点对话框），并由它自己通过确认门"));
 	danger_check->set_focus_mode(Control::FOCUS_NONE);

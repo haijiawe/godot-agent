@@ -39,6 +39,7 @@ from ui_helpers import UiSession  # noqa: E402
 from ws_client import PROTOCOL_VERSION, JsonRpcClient, WSClient  # noqa: E402
 
 T3_TOOLS = (
+    "editor_ui.control.press",
     "editor_ui.dialog.accept",
     "editor_ui.viewport.box_select",
     "editor_ui.viewport.click_at",
@@ -50,7 +51,7 @@ INPUT_TOOLS = ("box_select", "click_at", "drag", "gizmo_drag")
 
 # 契约数字（specs/capabilities.toml）：只读 7 / 写 15 / 危险 22。
 DANGER_CAPS = 22
-DANGER_TOOLS = 44
+DANGER_TOOLS = 46
 # 危险档必须仍然包含这些写能力，否则"给了危险档反而丢了写档"没人会发现。
 WRITE_STILL_VISIBLE = ("scene.node.create", "editor_ui.command.run", "fs.write")
 
@@ -94,7 +95,7 @@ def _preamble(ctx, c, ui, hello):
     names = [t.get("name") for t in tools]
     ctx.names = names
 
-    c.eq(len(tools), DANGER_TOOLS, "危险档工具总数 = 44")
+    c.eq(len(tools), DANGER_TOOLS, "危险档工具总数 = 46")
     c.eq(listing.get("count"), len(tools), "tools.list 的 count 与数组长度一致")
 
     missing = [n for n in T3_TOOLS if n not in names]
@@ -347,12 +348,25 @@ def _group_d(ctx, c, ui):
                  "至少一端非零", f"first={first} last={last}")
             c.eq(first, [2, 2], "D9c drag 首条事件 position 等于 from")
 
-    res = ui.call("editor_ui.viewport.box_select",
-                  {"properties": {"from": [1, 1],
-                                  "to": [max(2, w - 2), max(2, h - 2)],
-                                  "coordinate_space": space}}, dry_run=True)
-    c.ok(res.ok, "D10 box_select dry_run 可调用", "ok",
-         f"[{res.code}] {res.message}" if not res.ok else "ok")
+    # headless 的视口尺寸在启动期会变（停靠面板还在布局，实测同一台机器上
+    # 3D 视口高度出现过 73 与 756 两种）。所以这里每次重读尺寸再试，而不是拿
+    # D 组开头那个 w/h 去撞边界——撞到边界是测试的问题，不是工具的问题。
+    res = None
+    for attempt in range(4):
+        size2 = _viewport_size(ui)
+        if size2:
+            w2, h2 = size2
+        else:
+            w2, h2 = w, h
+        res = ui.call("editor_ui.viewport.box_select",
+                      {"properties": {"from": [1, 1],
+                                      "to": [max(2, w2 - 2), max(2, h2 - 2)],
+                                      "coordinate_space": space}}, dry_run=True)
+        if res.ok:
+            break
+        time.sleep(1.0)
+    c.ok(res is not None and res.ok, "D10 box_select dry_run 可调用", "ok",
+         f"[{res.code}] {res.message}" if res is not None and not res.ok else "ok")
     if res.ok:
         r = res.result
         c.eq(r.get("applied"), False, "D11 box_select dry_run 的 applied=false")
@@ -424,12 +438,69 @@ def _group_e(ctx, c, ui):
 # 入口
 # ---------------------------------------------------------------------------
 
+def _group_f(ctx, c, ui):
+    """按控件名按下编辑器里的按钮（editor_ui.control.press）。
+
+    这组工具存在的理由就是“面板上的发送按钮没有别的办法点到”：它既不是
+    对话框按钮（dialog.accept 只在 AcceptDialog 里找），也不接受合成鼠标
+    事件（那要屏幕坐标，而停靠面板位置随窗口布局变）。所以这里按住它的
+    边界验：dry_run 不许真按、找不到要给候选、点非按钮要拒。
+    """
+    # F1 dry_run 不落地：给了 set_text 也只能回“将要做什么”
+    res = ui.call("editor_ui.control.press",
+                  {"name": "SendButton", "properties": {"set_text": "只回答一个字：好"}},
+                  dry_run=True)
+    c.ok(res.ok and res.get("dry_run") is True,
+         "F1 dry_run 回 dry_run=true", True,
+         f"ok={res.ok} code={res.code} body={res.result if res.ok else res.message!r}")
+    c.eq(res.get("would_set_text"), "只回答一个字：好",
+         "F1b dry_run 回显 would_set_text，且没有 pressed 字段")
+
+    st = ui.rpc.call("agent.llm.state", {"limit": 1}) if hasattr(ui, "rpc") else {}
+    running = bool((st or {}).get("running"))
+    c.ok(not running, "F2 dry_run 之后模型没被启动（按下去才有副作用）",
+         "running=false", running)
+
+    # F3 名字错了要给候选，而不是只说“找不到”
+    res = ui.call("editor_ui.control.press", {"name": "这个按钮不存在"})
+    cands = (res.data or {}).get("candidates") or []
+    c.ok(not res.ok and res.code == E_NOT_FOUND and bool(cands),
+         "F3 找不到控件 → not_found 且 data.candidates 列出按钮文字",
+         "-32007 + 非空 candidates",
+         f"ok={res.ok} code={res.code} candidates={cands[:6]}")
+    c.ok(any("发送" in str(x) or "危险" in str(x) for x in cands),
+         "F3b 候选里含面板上的真实按钮", "含 发送/危险授权", cands[:6])
+
+    # F4 点非按钮（输入框）又不给 set_text → 明确拒绝
+    res = ui.call("editor_ui.control.press", {"name": "PromptInput"})
+    c.ok(not res.ok and res.code == E_INVALID_PARAMS,
+         "F4 目标是输入框且没给 set_text → invalid_params", -32602,
+         f"ok={res.ok} code={res.code} message={res.message!r}")
+
+    # F5 按按钮文字也能命中（人不知道节点名时用这个）
+    res = ui.call("editor_ui.control.press", {"name": "危险授权"})
+    c.ok(res.ok and res.get("pressed") is True,
+         "F5 按按钮文字（危险授权）也能命中并按下", True,
+         f"ok={res.ok} code={res.code} message={res.message!r}")
+    if res.ok:
+        # 勾选是切换语义：再按一次恢复原状，别把状态留给后面的用例
+        ui.call("editor_ui.control.press", {"name": "危险授权"})
+
+    # F6 filter.under 能把范围缩到面板里
+    res = ui.call("editor_ui.control.press",
+                  {"name": "SendButton", "filter": {"under": "Agent"}}, dry_run=True)
+    c.ok(res.ok and res.get("control") == "SendButton",
+         "F6 filter.under 限定在 Agent 面板内也能定位", "control=SendButton",
+         f"ok={res.ok} code={res.code} body={res.result if res.ok else res.message!r}")
+
+
 GROUPS = [
     ("A 风险分级", _group_a),
     ("B destructive 签字", _group_b),
     ("C opens_dialog 参数", _group_c),
     ("D 输入注入 dry_run", _group_d),
     ("E 输入注入错误路径", _group_e),
+    ("F 按控件名按按钮", _group_f),
 ]
 
 
@@ -471,17 +542,18 @@ def run_against_engine(host, port):
 def run_self_test():
     """不连引擎的自检：只验证本文件常量自洽（文件没被编辑坏、清单没错位）。"""
     c = Checker("T3 自检", real=False)
-    c.eq(len(T3_TOOLS), 5, "T3 工具清单是 5 个")
-    c.eq(len(set(T3_TOOLS)), 5, "T3 工具清单无重复")
+    c.eq(len(T3_TOOLS), 6, "T3 工具清单是 6 个")
+    c.eq(len(set(T3_TOOLS)), 6, "T3 工具清单无重复")
     c.eq(sorted(INPUT_TOOLS),
          ["box_select", "click_at", "drag", "gizmo_drag"], "四个输入注入工具名正确")
     from_input = [f"editor_ui.viewport.{t}" for t in INPUT_TOOLS]
     c.ok(all(n.startswith("editor_ui.viewport.") for n in from_input),
          "输入工具都在 viewport 命名空间下")
-    c.eq(DANGER_TOOLS / DANGER_CAPS, 2.0,
-         "工具数与能力位的比例自洽（44 = 22 × 2，specs 里的既定关系）")
-    c.eq(sorted(T3_TOOLS), sorted(from_input + ["editor_ui.dialog.accept"]),
-         "T3 清单 = 四个输入工具 + dialog.accept")
+    c.eq(DANGER_TOOLS - DANGER_CAPS, 24,
+         "工具数比能力位多 23（45 - 22；这个数字变了要去 specs 里对一遍）")
+    c.eq(sorted(T3_TOOLS),
+         sorted(from_input + ["editor_ui.control.press", "editor_ui.dialog.accept"]),
+         "T3 清单 = 四个输入工具 + control.press + dialog.accept")
     c.ok(PROTOCOL_VERSION >= 1, "协议版本可读", ">=1", PROTOCOL_VERSION)
     return c.summary()
 

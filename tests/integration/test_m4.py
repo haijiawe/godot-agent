@@ -68,6 +68,13 @@ EVENTS = (
 )
 
 BAD_SCENE = "res://_m4_bad.tscn"
+# 一个真能被导入的资源（tests/fixtures/icon.svg，随夹具一起提交）。
+#
+# 为什么必须**事先存在**而不是测试里现写：EditorFileSystem 的资源树是扫出来的，
+# 运行期用 fs.write 写进去的文件在 headless 下不会被自动扫到（实测等 10 秒仍
+# 看不到），而 reimport_all 走的就是这棵树。所以夹具里要预置一个可导入资源，
+# 它会在首帧扫描时被登记并生成 .import 旁文件。
+ICON_SVG = "res://icon.svg"
 BAD_SCENE_BODY = "garbage [[[ not a tscn\n"
 MAIN_SCENE = "res://main.tscn"
 
@@ -173,12 +180,20 @@ def _params(ev):
     return p if isinstance(p, dict) else {}
 
 
-def _wait_for(pump, names, seconds):
-    """等到 names 里每一条都至少来一个。"""
+def _wait_for(pump, names, seconds, match=None):
+    """等到 names 里每一条都至少来一个（只看这次调用之后到的事件）。
+
+    早先的写法在 ``until`` 里扫**全部**已收事件，于是同一个套件里第二组任务
+    一开始就"条件已满足"（上一组的 task.progress 还在列表里），collect 立刻
+    返回空列表——表现为"任务跑完了却收不到事件"。所以这里必须自己记起点。
+    ``match`` 用来进一步限定（例如只要某个 task_id 的事件）。
+    """
     want = set(names)
+    start = len(pump.events)
 
     def until(events):
-        have = {e.get("method") for e in events}
+        have = {e.get("method") for e in events[start:]
+                if match is None or match(_params(e))}
         return want.issubset(have)
 
     return pump.collect(seconds, until=until)
@@ -255,7 +270,10 @@ def _group_c(ctx, c, ui, pump):
     # 打不开是**预期**（内容就是坏的）；这里只要求它别把连接弄挂。
     ctx.bad_open = res
 
-    got, ok = _wait_for(pump, ["log"], 10.0)
+    # 坏场景是**异步**解析的：open 返回时资源加载器可能还没走完，解析错误
+    # 要等它真正去 load 才打出来。所以这里宁可等久一点（实测通常 1 秒内到，
+    # 机器忙的时候会拖到几秒）。
+    got, ok = _wait_for(pump, ["log"], 20.0)
     logs = [e for e in got if e.get("method") == "log"]
     c.ok(ok and bool(logs), "C2 引擎打日志时收到 log 事件", ">=1 条", len(logs),
          "一条都没来：AgentLogger 没装上，或 sink 没接上")
@@ -309,7 +327,8 @@ def _group_d(ctx, c, ui, pump):
         return
     ctx.task_id = task_id
 
-    got, ok = _wait_for(pump, ["task.progress", "task.finished"], 10.0)
+    got, ok = _wait_for(pump, ["task.progress", "task.finished"], 10.0,
+                       match=lambda p: p.get("id") == task_id)
     mine = [e for e in got
             if e.get("method") in ("task.progress", "task.finished")
             and _params(e).get("id") == task_id]
@@ -341,6 +360,72 @@ def _group_d(ctx, c, ui, pump):
          "D14 带耗时 ms", ">=0", f.get("ms"))
     c.eq(f.get("error"), None, "D15 成功时没有 error 字段（不是空串）")
     c.eq(len(fin), 1, "D16 一个任务只发一次 finished")
+
+
+def _group_d2(ctx, c, ui, pump):
+    """resource.reimport_all：TaskQueue 的第二个生产者。
+
+    与 D 组的区别在于**谁去找文件**：resource.reimport 要调用方先把路径凑齐，
+    reimport_all 自己走资源树。所以这里先造一个真能被导入的资源（SVG 是纯
+    文本，fs.write 写得进去），否则工程里一个可导入文件都没有，count 会一直是
+    0，测出来的只是"空工程也能返回"。
+    """
+    # 等首帧扫描把夹具里的 icon.svg 登记进来（新工程第一次扫可能要几百毫秒）。
+    preview = []
+    for _ in range(20):
+        probe = ui.call("resource.reimport_all", {}, dry_run=True)
+        preview = (probe.get("would_reimport") or []) if probe.ok else []
+        if ICON_SVG in preview:
+            break
+        time.sleep(0.5)
+    c.ok(ICON_SVG in preview,
+         "D2-2 资源树里收得到夹具里那个可导入资源", ICON_SVG, preview[:5],
+         "没收到：文件系统没扫到 icon.svg，或它对 get_importer_by_file 不认为是可导入")
+
+    probe = ui.call("resource.reimport_all", {}, dry_run=True)
+    c.eq(probe.get("dry_run"), None, "D2-3 dry_run 回包里不出现 task_id 之外的排队字段")
+    c.ok(isinstance(probe.get("would_reimport"), list),
+         "D2-4 dry_run 给出 would_reimport 预览", "list", type(probe.get("would_reimport")).__name__)
+    c.ok(ICON_SVG in (probe.get("would_reimport") or []),
+         "D2-5 预览里含夹具里那个可导入资源（get_importer_by_file 判据成立）", ICON_SVG,
+         (probe.get("would_reimport") or [])[:5])
+    # 反面证据：不需要导入的文件不该被收进来。空工程里 .tscn/.log 曾经被算进去。
+    c.ok(MAIN_SCENE not in (probe.get("would_reimport") or []),
+         "D2-5b 不需要导入的 .tscn 不在预览里", f"排除 {MAIN_SCENE}",
+         (probe.get("would_reimport") or [])[:5])
+
+    base = len(pump.events)
+    res = ui.call("resource.reimport_all", {})
+    c.ok(res.ok, "D2-6 真跑一次立刻受理（不阻塞）", "ok",
+         f"[{res.code}] {res.message}" if not res.ok else res.get("queued"))
+    if not res.ok:
+        return
+    task_id = res.get("task_id")
+    c.ok(isinstance(task_id, str) and task_id, "D2-7 回包带 task_id", "非空 string", task_id)
+    c.eq(res.get("queued"), True, "D2-8 queued = true")
+
+    got, ok = _wait_for(pump, ["task.progress", "task.finished"], 15.0,
+                        match=lambda p: p.get("id") == task_id)
+    mine = [e for e in got
+            if e.get("method") in ("task.progress", "task.finished")
+            and _params(e).get("id") == task_id]
+    c.ok(ok and bool(mine), "D2-9 收到本任务的事件", ">=1 条", len(mine))
+    if not mine:
+        return
+
+    prog = [_params(e) for e in mine if e.get("method") == "task.progress"]
+    fin = [_params(e) for e in mine if e.get("method") == "task.finished"]
+    c.ok(bool(prog), "D2-10 至少一条 task.progress", ">=1", len(prog))
+    c.eq({p.get("phase") for p in prog if p.get("phase")}, {"resource.reimport_all"},
+         "D2-11 phase 是任务类型名（与 reimport 区分开）")
+    c.ok(bool(fin) and fin[0].get("ok") is True,
+         "D2-12 任务成功结束", True, fin[0] if fin else None)
+
+    # limit 的边界
+    bad = ui.call("resource.reimport_all", {"limit": 0})
+    c.ok(not bad.ok and bad.code == -32602,
+         "D2-13 limit=0 → invalid_params", -32602,
+         f"ok={bad.ok} code={bad.code}")
 
 
 # ---------------------------------------------------------------------------
@@ -506,6 +591,7 @@ GROUPS = [
     ("B engine.ready", _group_b),
     ("C log", _group_c),
     ("D task.*", _group_d),
+    ("D2 resource.reimport_all", _group_d2),
     ("E 订阅边界", _group_e),
     ("F engine.shutting_down", _group_f),
 ]

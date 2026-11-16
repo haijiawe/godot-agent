@@ -175,6 +175,12 @@ const ParamSpec kDialogCancelParams[] = {
 	{ "timeout_ms", "int", false, dv_int(3000), 100, 30000, false, nullptr, "等待对话框关闭的上限" },
 };
 
+const ParamSpec kControlPressParams[] = {
+	{ "name", "string", true, dv_none(), 0, 0, false, nullptr, "控件名（Node::get_name()）或按钮上显示的文字，例如 \"发送\"" },
+	{ "filter", "object", false, dv_none(), 0, 0, false, nullptr, "{under: \"Agent\"（祖先面板名）, type: \"Button\"（类名）, text: \"发送\"（按钮文字子串）}" },
+	{ "properties", "object", false, dv_none(), 0, 0, false, nullptr, "{set_text: \"先写进同容器输入框的文本\"}" },
+};
+
 // ---- editor_ui.viewport.*（T3 输入注入，见 docs/14 §1.3）----
 // 只有四个 T3 工具用 editor.ui.input（危险位），所以默认档/写档都看不到，
 // 必须 --agent-allow-danger 才能出现。undo 只有 drag/gizmo_drag 为 true：
@@ -221,6 +227,7 @@ const ToolDef kEditorUiTools[] = {
 	{ "editor_ui.dialog.list", "editor_ui", "editor.ui.read", "列出当前打开的对话框：标题、正文、按钮、是否独占、是否文件选择类", "T1", false, false, false, kDialogListParams, (int)AGENTHOST_PARAM_COUNT(kDialogListParams), &_tool_dialog_list },
 	{ "editor_ui.dialog.accept", "editor_ui", "editor.ui.dialog", "点对话框的确定/是/OK。危险：可能覆盖文件、丢弃未保存修改、改项目设置", "T3", false, true, true, kDialogAcceptParams, (int)AGENTHOST_PARAM_COUNT(kDialogAcceptParams), &_tool_dialog_accept },
 	{ "editor_ui.dialog.cancel", "editor_ui", "editor.ui.write", "点对话框的取消/否/Esc，用于从不确定的对话框里安全退出", "T2", false, false, true, kDialogCancelParams, (int)AGENTHOST_PARAM_COUNT(kDialogCancelParams), &_tool_dialog_cancel },
+	{ "editor_ui.control.press", "editor_ui", "editor.ui.input", "按控件名按下编辑器里的按钮（可先把文本写进它旁边的输入框）。危险：等价于替用户点按钮", "T3", false, true, true, kControlPressParams, (int)AGENTHOST_PARAM_COUNT(kControlPressParams), &_tool_control_press },
 	// ---- T3 输入注入：只有 --agent-allow-danger 才可见。tier=T3、capability=editor.ui.input ----
 	{ "editor_ui.viewport.click_at", "editor_ui", "editor.ui.input", "在视口里点一下（可选双击/只按下）。T3 危险：会污染用户正在进行的输入", "T3", false, true, true, kViewportClickAtParams, (int)AGENTHOST_PARAM_COUNT(kViewportClickAtParams), &_tool_viewport_click_at },
 	{ "editor_ui.viewport.drag", "editor_ui", "editor.ui.input", "在视口里从 A 拖到 B（中间插入多条 motion）。T3 危险：可能改场景且依赖真实坐标时序", "T3", true, true, true, kViewportDragParams, (int)AGENTHOST_PARAM_COUNT(kViewportDragParams), &_tool_viewport_drag },

@@ -351,8 +351,30 @@ def _result(ok, payload):
     return (payload or {}).get("result") or {}
 
 
-def tool_result(rpc, name: str, args=None):
+# 记录"确认门被走过"的次数：外部客户端必须先拿到 -32012 的票再重试一次，
+# 这条链路不能只靠"没有失败"来间接证明（失败 0 次也可能根本没走到危险工具）。
+CONFIRM_RETRIES = []
+
+
+def tool_result(rpc, name: str, args=None, auto_confirm=True):
+    """调一个工具；遇到确认门（-32012）就签字重试一次。
+
+    外部客户端必须自己处理这一步：引擎只在回包里给出 ``data.confirm_token``，
+    不会替客户端点头。这里模拟一个"合规客户端"的行为——和引擎内 LLM 循环
+    （``dispatcher_llm.cpp`` 的 ``_llm_execute_tool``）完全同一条路径，
+    这样长任务里能真正走到 destructive 工具（比如保存场景）。
+    """
     ok, payload = call_tool(rpc, name, args or {})
+    if not ok and auto_confirm:
+        err = payload
+        code = getattr(err, "code", None)
+        data = getattr(err, "data", None) or {}
+        token = None
+        if isinstance(data, dict):
+            token = data.get("confirm_token")
+        if code == -32012 and token:
+            CONFIRM_RETRIES.append(name)
+            ok, payload = call_tool(rpc, name, args or {}, confirm=token)
     if not ok:
         err = payload
         return False, {
@@ -506,6 +528,36 @@ def run_agent(rpc, llm, oai_tools, name_map, prompt, max_steps, verbose=False):
     }
 
 
+
+def read_prop(rpc, path: str, prop: str):
+    """读一个节点属性的当前值（走 scene.node.get）。"""
+    node = find_path(rpc, path)
+    if node is None:
+        return None
+    ok, body = tool_result(rpc, "scene.node.get",
+                           {"handle": node["handle"], "properties": [prop]})
+    if not ok:
+        return None
+    props = body.get("properties") or {}
+    return props.get(prop)
+
+
+def selection_paths(rpc):
+    ok, body = tool_result(rpc, "editor_ui.selection.get", {})
+    if not ok:
+        return []
+    return [str(p) for p in (body.get("paths") or [])]
+
+
+def scene_file_text(rpc, path: str = "res://main.tscn"):
+    ok, body = tool_result(rpc, "fs.read", {"path": path})
+    if not ok:
+        return None
+    if str(body.get("encoding") or "") == "base64":
+        return None
+    return str(body.get("content") or body.get("text") or "")
+
+
 # ---------------------------------------------------------------------------
 # 任务与判据
 # ---------------------------------------------------------------------------
@@ -581,6 +633,62 @@ def verify_t4(rpc, baseline, run):
     return False, "相机距离 %.3f -> %.3f（%.2f 倍，期望 1.5~3 倍）" % (before, after, ratio)
 
 
+
+def verify_t5(rpc, baseline, run):
+    """长任务：建节点 → 设属性 → 保存场景。三件事都要能独立核对。"""
+    notes = []
+    node = find_path(rpc, "/root/Main/Crate2")
+    if node is None:
+        return False, "RPC 核对：/root/Main/Crate2 不存在"
+    node_type = str(node.get("type") or "")
+    if node_type == "":
+        return False, "Crate2 存在但读不到类型"
+    pos = read_prop(rpc, "/root/Main/Crate2", "position")
+    # 回包形状按 docs/06 §3.3.2：Vector3 序列化成 {"x":…,"y":…,"z":…}。
+    # 输入接受 [x,y,z] 或对象，输出只有对象一种形状——这里两种都认，
+    # 免得判据把"文档写明的形状"当成"设置没生效"。
+    if isinstance(pos, dict):
+        pos = [pos.get("x"), pos.get("y"), pos.get("z")]
+    if not (isinstance(pos, list) and len(pos) == 3):
+        return False, "position 读回来是 %r，既不是 {x,y,z} 也不是三元数组" % (pos,)
+    want = [1.0, 2.0, 3.0]
+    if any(v is None for v in pos) or max(abs(float(pos[i]) - want[i]) for i in range(3)) > 1e-3:
+        return False, "position 是 %r，期望 %r" % (pos, want)
+    notes.append("position = [1, 2, 3]")
+    # 保存是否真的落盘：磁盘上的 .tscn 里必须出现这个节点名
+    text = scene_file_text(rpc)
+    if text is None:
+        notes.append("（读不到 res://main.tscn，跳过落盘核对）")
+    elif "Crate2" in text:
+        notes.append("磁盘上的 main.tscn 里已有 Crate2（保存真的落盘了）")
+    else:
+        return False, "节点存在但磁盘上的 main.tscn 里没有 Crate2：保存没落盘"
+    return True, "RPC 核对：" + "；".join(notes)
+
+
+def verify_t6(rpc, baseline, run):
+    """撤销：建了 Temp1 之后撤销，节点应当消失。"""
+    node = find_path(rpc, "/root/Main/Temp1")
+    if node is not None:
+        return False, "RPC 核对：/root/Main/Temp1 还在，撤销没生效"
+    return True, "RPC 核对：/root/Main/Temp1 已被撤销（不存在）"
+
+
+def verify_t7(rpc, baseline, run):
+    """批量 + 选中：10 个节点都在，且选中集里有它们。"""
+    missing = []
+    for i in range(10):
+        if find_path(rpc, "/root/Main/N%d" % i) is None:
+            missing.append("N%d" % i)
+    if missing:
+        return False, "RPC 核对：缺 %d 个节点（%s）" % (len(missing), ", ".join(missing[:5]))
+    picked = selection_paths(rpc)
+    n_picked = len([p for p in picked if p.rsplit("/", 1)[-1].startswith("N")])
+    if n_picked < 10:
+        return False, "10 个节点都在，但选中集里只有 %d 个（%r）" % (n_picked, picked[:12])
+    return True, "RPC 核对：N0..N9 都在，选中集 %d 个" % n_picked
+
+
 TASKS = [
     {
         "id": "t1",
@@ -609,6 +717,27 @@ TASKS = [
         "prompt": "把主 3D 编辑视口的相机距离（distance）调到当前值的两倍左右，"
                   "然后告诉我调整前后的数值。",
         "verify": verify_t4,
+    },
+    {
+        "id": "t5",
+        "title": "长任务：建节点 → 设位置 → 保存场景",
+        "prompt": "在场景根节点下新建一个 Node3D，名字叫 Crate2，把它的 position 设成 (1, 2, 3)，"
+                  "然后保存场景。完成后告诉我你做了哪几步。",
+        "verify": verify_t5,
+    },
+    {
+        "id": "t6",
+        "title": "撤销：建节点后撤回",
+        "prompt": "在场景根节点下新建一个空节点，名字叫 Temp1；然后把它这次新建撤销掉，"
+                  "让场景回到没有 Temp1 的状态。完成后告诉我最终场景里还有没有 Temp1。",
+        "verify": verify_t6,
+    },
+    {
+        "id": "t7",
+        "title": "批量：建 10 个节点并全选",
+        "prompt": "在场景根节点下新建 10 个空节点，名字依次是 N0 到 N9；"
+                  "然后把它们全部选中。完成后告诉我选中了几个。",
+        "verify": verify_t7,
     },
 ]
 
@@ -795,6 +924,11 @@ def main() -> int:
     tok_out = sum(int((r.get("usage") or {}).get("completion_tokens") or 0) for r in results)
     print("\n  通过 %d/%d；工具调用 %d 次（失败 %d 次）；token 输入 %d / 输出 %d"
           % (passed, len(results), total_calls, total_err, tok_in, tok_out))
+    if CONFIRM_RETRIES:
+        print("  确认门：签字重试 %d 次（%s）"
+              % (len(CONFIRM_RETRIES), ", ".join(CONFIRM_RETRIES)))
+    else:
+        print("  确认门：本轮没有走到需要授权的工具")
 
     if args.report:
         Path(args.report).write_text(json.dumps({

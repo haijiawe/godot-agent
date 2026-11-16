@@ -202,6 +202,68 @@ inline void _collect_line_edits(Window *p_window, LocalVector<LineEdit *> &r_out
 	_collect_line_edits_recursive(p_window, r_out, visited, 20000);
 }
 
+// 按控件树顺序收集所有 Control。
+//
+// 与 _collect_dialog_buttons 的区别：那个只认 Button 且只在一个对话框里找；
+// 这里要覆盖整个编辑器窗口树，因为 agent 面板的按钮既不在对话框里、也不在
+// 3D 视口的 surface 上。深度上限同样是 20000 个节点。
+inline void _collect_controls_recursive(Node *p_node, LocalVector<Control *> &r_out, int &r_visited, int p_max_nodes) {
+	if (p_node == nullptr || r_visited >= p_max_nodes) {
+		return;
+	}
+	r_visited++;
+	if (Control *c = Object::cast_to<Control>(p_node)) {
+		r_out.push_back(c);
+	}
+	for (int i = 0; i < p_node->get_child_count(); i++) {
+		_collect_controls_recursive(p_node->get_child(i), r_out, r_visited, p_max_nodes);
+	}
+}
+
+inline void _collect_controls(Node *p_root, LocalVector<Control *> &r_out) {
+	int visited = 0;
+	_collect_controls_recursive(p_root, r_out, visited, 20000);
+}
+
+// 控件的"人读名字"：按钮优先给显示文字，其次给控件名。
+inline String _control_label(Control *p_control) {
+	if (p_control == nullptr) {
+		return String();
+	}
+	if (Button *b = Object::cast_to<Button>(p_control)) {
+		const String text = b->get_text().strip_edges();
+		if (!text.is_empty()) {
+			return text;
+		}
+	}
+	return String(p_control->get_name());
+}
+
+// 这个控件的祖先里有没有名字（或标题）匹配 p_scope 的节点。
+// 用途：区分"面板里的发送按钮"和别处的同名按钮。
+inline bool _control_under(Control *p_control, const String &p_scope) {
+	if (p_control == nullptr || p_scope.is_empty()) {
+		return true;
+	}
+	const String needle = p_scope.strip_edges().to_lower();
+	for (Node *n = p_control; n != nullptr; n = n->get_parent()) {
+		if (String(n->get_name()).to_lower() == needle) {
+			return true;
+		}
+		if (Window *w = Object::cast_to<Window>(n)) {
+			if (w->get_title().to_lower() == needle || w->get_title().to_lower().contains(needle)) {
+				return true;
+			}
+		}
+		if (EditorDock *d = Object::cast_to<EditorDock>(n)) {
+			if (_dock_title(d).to_lower() == needle || _dock_title(d).to_lower().contains(needle)) {
+				return true;
+			}
+		}
+	}
+	return false;
+}
+
 // 找对话框。重名时要求用 id —— 两个同名对话框里点错一个的后果是"确定"到
 // 另一个上，属不可接受的不确定性。
 inline Window *_find_dialog(const String &p_name, bool &r_ambiguous, Array &r_candidates) {

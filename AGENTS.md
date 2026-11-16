@@ -144,7 +144,7 @@ rustc 1.96.0（`D:\Rust\.cargo\bin`）。机器：i5-14600KF 20 线程 / 32GB。
 
 ## 7. 已踩过的坑
 
-三十一条，每条都真实发生过一次，**别再踩**。全文在 [docs/16-gotchas.md](docs/16-gotchas.md)，
+三十七条，每条都真实发生过一次，**别再踩**。全文在 [docs/16-gotchas.md](docs/16-gotchas.md)，
 编号沿用 §7.x（代码注释与测试里有大量 `AGENTS §7.20` 这样的引用，重编号会让它们全部失效）。
 
 改代码前扫一眼这张表，碰到相关的再去读那一条的过程。
@@ -191,14 +191,18 @@ rustc 1.96.0（`D:\Rust\.cargo\bin`）。机器：i5-14600KF 20 线程 / 32GB。
 | 7.44 | `HTTPClient::request()` 第二个参数只收**路径**；传整条 URL 回 `ERR_INVALID_PARAMETER`(31) |
 | 7.45 | OpenAI `function.name` 转下划线不是双射（`editor_ui_selection_get` 反推成 `editor.ui.*`）→ 留正映射表 |
 | 7.46 | `Remove-Item -Recurse` 前必须确认目录**不是先前就存在**的；临时脚本一律写 `$env:TEMP` |
+| 7.47 | `BaseButton` 没有 `get_text()`——先 `Object::cast_to<Button>()`，取不到就退回 `get_name()` |
+| 7.48 | `get_file_import_is_valid()` 对 `.tscn`/`.log` 也返回 true；判"可导入"要用 `ResourceFormatImporter::get_importer_by_file()` |
+| 7.49 | headless 下 `EditorFileSystem` 不会扫到运行期新写的文件——要测导入路径，资源必须在夹具里预置 |
+| 7.50 | "等条件成立"的轮询，条件只能建立在**本次动作之后**的事件上，否则检验的是历史（`_wait_for` 就这么假失败过） |
 
 ## 8. 当前状态（改之前先看这里）
 
 | 里程碑 | 状态 |
 |---|---|
 | 引擎模块（C++） | 构建通过；`bin\godot.windows.editor.x86_64.exe` 可用 |
-| 工具面 | 规格 44 个，**全部已实现**（scene 12 / resource 8 / editor_ui 24，其中 5 个 T3 只在危险档可见） |
-| 端到端 | `tests/integration/` 五组真引擎：M1 244 / M3 126 / UI 111 / T3 69 / M4 50，全 0 失败 |
+| 工具面 | 规格 46 个，**全部已实现**（scene 12 / resource 9 / editor_ui 25，其中 6 个 T3 只在危险档可见） |
+| 端到端 | `tests/integration/` 五组真引擎：M1 244 / M3 126 / UI 113 / T3 77 / M4 63，全 0 失败 |
 | 真模型（外部） | `llm_e2e.py` 四条任务连跑 4/4 通过（工具调用 16~20 次、失败 0~1 次）；判据是脚本自己走 RPC 读回真实状态，不看模型自述 |
 | 引擎内 LLM 循环 | `agent.llm.{config,start,state,cancel}` + 面板输入框；HTTP/SSE 用 `HTTPClient`+`TLSOptions`（零新增依赖），每帧推一步；真机跑通「在 Main 下建 Crate」三步，`scene.node.find` 独立核对；配置住 `EditorSettings` 的 `agenthost/llm/*`（api_key 明文，不进仓库） |
 | 控制面（Rust） | `cargo test --workspace --offline` 全绿 |

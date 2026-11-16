@@ -375,32 +375,75 @@ ToolOutcome _selection_apply(ToolContext &p_ctx, const bool p_add_only) {
 	const Dictionary before = _selection_snapshot(p_ctx, false, false);
 	Array previous_paths = before.get("paths", Array());
 
-	if (mode == "replace" || p_add_only) {
-		if (mode == "replace") {
-			sel->clear();
+	// 先算出"最终应该是哪一批节点"，再动 focus。
+	//
+	// 顺序很关键：EditorInterface::edit_node() 会走 EditorNode::push_item() →
+	// _edit_current()，而 _edit_current() 里有一句
+	// SceneTreeDock::get_singleton()->set_selection({current_node})
+	// （editor/editor_node.cpp），**它会把选中集重置成只有一个节点**。
+	// 早先的写法是"按 mode 设置选中集，最后再 focus"，于是 focus=true 且
+	// 传多个句柄时，回包里的 selected 只剩一个——真实模型在"批量建 10 个
+	// 节点再全选"这条任务上连撞两次，最后被迫改用 mode=add 绕过。
+	LocalVector<Node *> intended;
+	HashSet<ObjectID> seen;
+	if (mode == "replace") {
+		for (Node *node : nodes) {
+			const ObjectID id = node->get_instance_id();
+			if (seen.has(id)) {
+				continue;
+			}
+			seen.insert(id);
+			intended.push_back(node);
+		}
+	} else if (mode == "add" || p_add_only) {
+		const List<Node *> current = sel->get_full_selected_node_list();
+		for (Node *node : current) {
+			const ObjectID id = node->get_instance_id();
+			if (seen.has(id)) {
+				continue;
+			}
+			seen.insert(id);
+			intended.push_back(node);
 		}
 		for (Node *node : nodes) {
-			sel->add_node(node);
-		}
-	} else if (mode == "add") {
-		for (Node *node : nodes) {
-			sel->add_node(node);
+			const ObjectID id = node->get_instance_id();
+			if (seen.has(id)) {
+				continue;
+			}
+			seen.insert(id);
+			intended.push_back(node);
 		}
 	} else {
+		HashSet<ObjectID> drop;
 		for (Node *node : nodes) {
-			sel->remove_node(node);
+			drop.insert(node->get_instance_id());
 		}
+		const List<Node *> current = sel->get_full_selected_node_list();
+		for (Node *node : current) {
+			if (drop.has(node->get_instance_id())) {
+				continue;
+			}
+			intended.push_back(node);
+		}
+	}
+
+	// focus 放在设置选中集**之前**：它会重置选中集，放在后面等于把刚设好的
+	// 选中集打掉。focus 的语义是"在主面板/检视器里打开这个节点"，与选中集
+	// 本来就是两件事。
+	if (want_focus && !nodes.is_empty()) {
+		EditorInterface *ei = EditorInterface::get_singleton();
+		if (ei != nullptr) {
+			ei->edit_node(nodes[0]);
+		}
+	}
+
+	sel->clear();
+	for (Node *node : intended) {
+		sel->add_node(node);
 	}
 	// update() 默认延迟到帧末：这里不传 false，因为工具在主线程内被调用，
 	// 立即 update 会让面板在"一半选中"的状态下刷新一次（闪烁 + 多余信号）。
 	sel->update();
-
-	if (want_focus) {
-		EditorInterface *ei = EditorInterface::get_singleton();
-		if (ei != nullptr && !nodes.is_empty()) {
-			ei->edit_node(nodes[0]);
-		}
-	}
 
 	const Dictionary after = _selection_snapshot(p_ctx, false, false);
 	Array after_paths = after.get("paths", Array());
@@ -789,6 +832,243 @@ ToolOutcome _tool_dialog_accept(ToolContext &p_ctx) {
 	result["snapshot_after"] = _snapshot_after(p_ctx);
 	if (!fill_warnings.is_empty()) {
 		result["warnings"] = fill_warnings;
+	}
+	return ToolOutcome::success(result);
+}
+
+// 按控件名按下一个按钮，并且可以在按之前先把文本写进它旁边的输入框。
+//
+// 为什么需要这个工具：面板上的"发送"按钮是一个普通 Button，它既不接受
+// push_input 合成事件（那需要屏幕坐标，而停靠面板的位置随窗口布局变化），
+// 也不是对话框按钮（editor_ui.dialog.accept 只在 AcceptDialog 里找）。
+// 直接把 pressed 信号打出来，等价于用户点它 —— 引擎里所有按钮处理器挂的
+// 都是这个信号。
+//
+// 为什么 set_text 要"找同容器里的输入框"而不是另开一个参数指名字：调用方
+// （模型或人）通常只知道"这是个搜索框/发送框"，不知道 LineEdit 的节点名；
+// 同容器唯一输入框这条规则既确定又不需要额外发现步骤。找不到或不唯一就
+// 报错让它显式指定，绝不猜。
+ToolOutcome _tool_control_press(ToolContext &p_ctx) {
+	const Dictionary &args = *p_ctx.args;
+
+	String name;
+	if (!_read_string(args["name"], name) || name.strip_edges().is_empty()) {
+		return ToolOutcome::failure(rpc::ErrorCode::InvalidParams,
+				String::utf8("name 必须是控件名或按钮文字"),
+				_err("name", "name 取控件名（Node::get_name()）或按钮上显示的文字，例如 \"发送\"；不确定就先随便给个名字，错误回包的 data.candidates 会列出当前范围内的按钮"));
+	}
+	name = name.strip_edges();
+
+	String scope;
+	String type_filter;
+	String text_filter;
+	if (args.has("filter")) {
+		const Dictionary filter = args["filter"];
+		static const char *const allowed[] = { "under", "type", "text" };
+		String bad;
+		if (!_check_keys(filter, allowed, 3, bad)) {
+			return ToolOutcome::failure(rpc::ErrorCode::InvalidParams,
+					vformat(String::utf8("filter 不支持键 %s"), bad),
+					_err_runtime("filter." + bad, "filter 只接受 {under: string, type: string, text: string}"));
+		}
+		if (filter.has("under") && !_read_string(filter["under"], scope)) {
+			return ToolOutcome::failure(rpc::ErrorCode::InvalidParams,
+					String::utf8("filter.under 必须是字符串"),
+					_err("filter.under", "under 取祖先节点的名字，例如面板标题 \"Agent\""));
+		}
+		if (filter.has("type") && !_read_string(filter["type"], type_filter)) {
+			return ToolOutcome::failure(rpc::ErrorCode::InvalidParams,
+					String::utf8("filter.type 必须是字符串"),
+					_err("filter.type", "type 取类名，例如 \"Button\"、\"LineEdit\""));
+		}
+		if (filter.has("text") && !_read_string(filter["text"], text_filter)) {
+			return ToolOutcome::failure(rpc::ErrorCode::InvalidParams,
+					String::utf8("filter.text 必须是字符串"),
+					_err("filter.text", "text 取按钮上显示的文字（子串匹配）"));
+		}
+	}
+
+	String set_text;
+	bool want_set_text = false;
+	if (args.has("properties")) {
+		const Dictionary props = args["properties"];
+		static const char *const allowed[] = { "set_text" };
+		String bad;
+		if (!_check_keys(props, allowed, 1, bad)) {
+			return ToolOutcome::failure(rpc::ErrorCode::InvalidParams,
+					vformat(String::utf8("properties 不支持键 %s"), bad),
+					_err_runtime("properties." + bad, "properties 只接受 {set_text: string}"));
+		}
+		if (props.has("set_text")) {
+			if (!_read_string(props["set_text"], set_text)) {
+				return ToolOutcome::failure(rpc::ErrorCode::InvalidParams,
+						String::utf8("properties.set_text 必须是字符串"),
+						_err("properties.set_text", "set_text 是要写进同容器输入框的文本"));
+			}
+			want_set_text = true;
+		}
+	}
+
+	EditorNode *editor = EditorNode::get_singleton();
+	if (editor == nullptr) {
+		return ToolOutcome::failure(rpc::ErrorCode::PreconditionFailed,
+				String::utf8("编辑器还没起来"),
+				_err("name", "等编辑器初始化完成再调"));
+	}
+
+	LocalVector<Control *> controls;
+	_collect_controls(editor, controls);
+
+	LocalVector<Control *> matches;
+	for (Control *control : controls) {
+		if (control == nullptr || !control->is_visible_in_tree()) {
+			continue;
+		}
+		if (!type_filter.is_empty() && !control->is_class(type_filter)) {
+			continue;
+		}
+		if (!_control_under(control, scope)) {
+			continue;
+		}
+		const String label = _control_label(control);
+		const String node_name = String(control->get_name());
+		bool hit = node_name.to_lower() == name.to_lower() || label.to_lower() == name.to_lower();
+		if (!text_filter.is_empty()) {
+			hit = hit && label.to_lower().contains(text_filter.to_lower());
+		}
+		if (hit) {
+			matches.push_back(control);
+		}
+	}
+
+	if (matches.is_empty()) {
+		Array candidates;
+		for (Control *control : controls) {
+			if (control == nullptr || !control->is_visible_in_tree()) {
+				continue;
+			}
+			if (!_control_under(control, scope)) {
+				continue;
+			}
+			if (Object::cast_to<BaseButton>(control) == nullptr) {
+				continue;
+			}
+			// 上限给 200 而不是 40：编辑器的按钮按控件树顺序排，停靠面板里的
+			// 按钮往往排在最后，40 条会把它们全截掉 —— 明明能找到却说找不到，
+			// 比不列候选更糟。
+			if (int(candidates.size()) >= 200) {
+				break;
+			}
+			candidates.push_back(_control_label(control));
+		}
+		Dictionary data = _err("name", "name 用控件的节点名或按钮文字。候选见 data.candidates（当前范围内的全部按钮文字）");
+		data["candidates"] = candidates;
+		return ToolOutcome::failure(rpc::ErrorCode::NotFound,
+				vformat(String::utf8("找不到控件 %s（范围内共 %d 个按钮）"), name, int(candidates.size())), data);
+	}
+
+	if (matches.size() > 1) {
+		Array candidates;
+		for (Control *control : matches) {
+			if (int(candidates.size()) >= 40) {
+				break;
+			}
+			candidates.push_back(vformat(String::utf8("%s（%s）"), _control_label(control), String(control->get_name())));
+		}
+		Dictionary data = _err("name", "用 filter.under / filter.type / filter.text 缩小到唯一一个");
+		data["candidates"] = candidates;
+		return ToolOutcome::failure(rpc::ErrorCode::InvalidParams,
+				vformat(String::utf8("控件 %s 匹配到 %d 个"), name, int(matches.size())), data);
+	}
+
+	Control *target = matches[0];
+	BaseButton *button = Object::cast_to<BaseButton>(target);
+	const bool is_pressable = button != nullptr;
+
+	// 目标不是按钮、又要求"按下" → 明确拒绝。写文本用 properties.set_text +
+	// 让 target 是输入框本身是允许的（方便先填后按分两步做）。
+	if (!is_pressable && !want_set_text) {
+		Dictionary data = _err("name", "这个控件不是按钮。要写文本请给 properties.set_text；要按按钮请用按钮的控件名");
+		data["control"] = String(target->get_name());
+		data["type"] = target->get_class();
+		return ToolOutcome::failure(rpc::ErrorCode::InvalidParams,
+				vformat(String::utf8("控件 %s 是 %s，不是按钮"), String(target->get_name()), target->get_class()), data);
+	}
+	if (is_pressable && button->is_disabled()) {
+		Dictionary data = _err("name", "按钮当前是禁用的。多半是前置条件没满足（例如输入框还空着）——先把文本填进去再按");
+		data["control"] = String(target->get_name());
+		const String button_text = _control_label(button);
+		data["text"] = button_text;
+		return ToolOutcome::failure(rpc::ErrorCode::PreconditionFailed,
+				vformat(String::utf8("按钮\"%s\"处于禁用状态"), button_text), data);
+	}
+
+	// 找"同容器里的输入框"：先看目标自身，再看它的父节点子树。
+	LineEdit *line_edit = Object::cast_to<LineEdit>(target);
+	if (want_set_text && line_edit == nullptr) {
+		Node *parent = target->get_parent();
+		if (parent != nullptr) {
+			LocalVector<Control *> siblings;
+			_collect_controls(parent, siblings);
+			for (Control *candidate : siblings) {
+				if (candidate == target) {
+					continue;
+				}
+				if (LineEdit *le = Object::cast_to<LineEdit>(candidate)) {
+					if (line_edit != nullptr) {
+						// 一个容器里多个输入框是歧义的：宁可让调用方显式指名字，
+						// 也不要猜"它大概想填第一个"。
+						Dictionary data = _err("properties.set_text", "同容器里有多个输入框，无法确定填哪个。改成对输入框本身调用（name 用输入框的控件名）");
+						data["control"] = String(target->get_name());
+						return ToolOutcome::failure(rpc::ErrorCode::InvalidParams,
+								String::utf8("目标容器里不止一个输入框"), data);
+					}
+					line_edit = le;
+				}
+			}
+		}
+	}
+	if (want_set_text && line_edit == nullptr) {
+		Dictionary data = _err("properties.set_text", "同容器里找不到输入框。可以先对输入框本身调用（name 用输入框的控件名），再单独按按钮");
+		data["control"] = String(target->get_name());
+		return ToolOutcome::failure(rpc::ErrorCode::NotFound,
+				vformat(String::utf8("控件 %s 旁边没有输入框可填"), String(target->get_name())), data);
+	}
+
+	if (p_ctx.dry_run) {
+		Dictionary result;
+		result["control"] = String(target->get_name());
+		result["type"] = target->get_class();
+		result["text"] = _control_label(target);
+		result["pressable"] = is_pressable;
+		result["dry_run"] = true;
+		if (want_set_text) {
+			result["would_set_text"] = set_text;
+			result["text_target"] = String(line_edit->get_name());
+		}
+		return ToolOutcome::success(result);
+	}
+
+	Dictionary result;
+	result["control"] = String(target->get_name());
+	result["type"] = target->get_class();
+	result["text"] = _control_label(target);
+
+	if (want_set_text) {
+		line_edit->set_text(set_text);
+		result["set_text"] = set_text;
+		result["text_target"] = String(line_edit->get_name());
+	}
+
+	if (is_pressable) {
+		button->emit_signal(SNAME("pressed"));
+		result["pressed"] = true;
+		// 按钮处理器可能把按钮自己禁掉或隐藏（发送后就地清空输入框），
+		// 所以按下后再读一次状态，让调用方知道它现在还在不在。
+		result["still_enabled"] = !button->is_disabled();
+		result["snapshot_after"] = _snapshot_after(p_ctx);
+	} else {
+		result["pressed"] = false;
 	}
 	return ToolOutcome::success(result);
 }

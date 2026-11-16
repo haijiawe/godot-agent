@@ -174,8 +174,10 @@ mod tests {
     const NO_PARAM_GOLDEN: [&str; 2] = ["editor.selection.get", "engine.info"];
 
     #[test]
-    fn tool_count_is_44() {
-        assert_eq!(count(), 44, "specs/tools/*.toml 里的工具数变了（不是 44）");
+    fn tool_count_is_46() {
+        // 44 -> 46：新增 editor_ui.control.press（按控件名按下编辑器按钮）与
+        // resource.reimport_all（全工程强制重导入，TaskQueue 的第二个生产者）。
+        assert_eq!(count(), 46, "specs/tools/*.toml 里的工具数变了（不是 46）");
     }
 
     #[test]
@@ -412,8 +414,8 @@ mod tests {
     fn tier_counts_are_stable() {
         // 这些数字变了就是 spec 变了，值得在 diff 里看见一眼
         assert_eq!(by_tier("T1").len(), 23);
-        assert_eq!(by_tier("T2").len(), 16);
-        assert_eq!(by_tier("T3").len(), 5);
+        assert_eq!(by_tier("T2").len(), 17);
+        assert_eq!(by_tier("T3").len(), 6);
     }
 
     #[test]
@@ -428,7 +430,13 @@ mod tests {
         //              会和信封打架（docs/16 的 7.26）；`command.run` 的确认票
         //              改由 `params.confirm` 传，`allow_risk` 成了 T2 命令的新旋钮。
         //              +1 是 `resource.reimport` 的 `async`。
+        //   111 -> 114：新增 `editor_ui.control.press`（+1 工具 / +3).
+        //              面板上的"发送"按钮既不是对话框按钮、也不接受合成鼠标事件，
+        //              只能按控件名直接触发 pressed；测试要能点通它。
+        //   114 -> 115：新增 `resource.reimport_all`（+1 工具 / +1 参数 limit）。
+        //              它是 TaskQueue 的第二个生产者：全工程重导入必须分帧，
+        //              同步跑会把主线程按死几十秒，连 agent 自己的请求都进不来。
         let n: usize = all().iter().map(|t| t.params.len()).sum();
-        assert_eq!(n, 111, "参数总数变了（原 111）");
+        assert_eq!(n, 115, "参数总数变了（原 115）");
     }
 }

@@ -36,6 +36,7 @@
 #endif
 
 #ifdef TOOLS_ENABLED
+#include "core/io/resource_importer.h"
 #include "editor/editor_interface.h"
 #include "editor/file_system/editor_file_system.h"
 #endif
@@ -809,6 +810,12 @@ ToolOutcome _tool_fs_write(ToolContext &p_ctx) {
 // 而单文件导入在冷缓存下就可能上百微秒；8 个是"大多数文件类型能一片过完"的量级。
 static const int kReimportChunkSize = 8;
 
+// 全工程重导入一次最多处理多少个文件。默认值刻意比上限低很多：默认场景是
+// "导入缓存看起来坏了，刷一遍"，而一口气把两万个文件全排上队会让编辑器在
+// 接下来的几分钟里一直有后台负担。要全量就显式把 limit 抬上去。
+static const int64_t kReimportAllDefaultLimit = 2000;
+static const int64_t kReimportAllMaxLimit = 20000;
+
 // 异步导入的任务状态。由 TaskQueue 负责释放（见 event/task_queue.h 的
 // TaskUserFreeFn）——提交方在一次 tools.call 里就返回了，活不到任务结束。
 struct _ReimportTaskState {
@@ -845,6 +852,49 @@ bool _reimport_step(void *p_user, int p_index, String &r_error) {
 
 void _reimport_state_free(void *p_user) {
 	memdelete(static_cast<_ReimportTaskState *>(p_user));
+}
+
+// 把整棵资源树里"真的被导入过"的文件收集起来。
+//
+// 为什么要自己走树：EditorFileSystem 只提供按目录查询，没有"列出全部可导入
+// 文件"的接口。
+//
+// 判据是"有没有导入器认这个文件"，用 ResourceFormatImporter::get_importer_by_file()。
+// 不要用 get_file_import_is_valid()：那个字段对 TextFile/OtherFile 也返回 true
+// （见 editor_file_system.cpp:1315 与 :1535 的
+// `(type == "TextFile" || type == "OtherFile") ? true : ...`），于是 .tscn/.log/.gd
+// 这些根本不需要导入的文件也会被算进来——实测一个空工程收集到的是
+// `res://main.tscn` 和 `res://engine.log`，重导入它们毫无意义。
+//
+// 也不要用"旁边有没有 .import 文件"：那个旁文件只有**导入过一次之后**才存在，
+// 于是刚写进工程的资源永远进不了这个列表（实测写一个 .svg 进去，等 10 秒也没有
+// .import），而"新资源还没导入过"恰恰是最需要 reimport 的场景。
+static void _collect_importable_recursive(EditorFileSystemDirectory *p_dir, Vector<String> &r_out, int p_max) {
+	if (p_dir == nullptr || int(r_out.size()) >= p_max) {
+		return;
+	}
+	const int files = p_dir->get_file_count();
+	for (int i = 0; i < files; i++) {
+		if (int(r_out.size()) >= p_max) {
+			return;
+		}
+		const String path = p_dir->get_file_path(i);
+		ResourceFormatImporter *importer = ResourceFormatImporter::get_singleton();
+		if (importer == nullptr) {
+			continue;
+		}
+		if (importer->get_importer_by_file(path).is_null()) {
+			continue;
+		}
+		r_out.push_back(path);
+	}
+	const int dirs = p_dir->get_subdir_count();
+	for (int i = 0; i < dirs; i++) {
+		if (int(r_out.size()) >= p_max) {
+			return;
+		}
+		_collect_importable_recursive(p_dir->get_subdir(i), r_out, p_max);
+	}
 }
 #endif // TOOLS_ENABLED
 
@@ -908,10 +958,9 @@ ToolOutcome _tool_resource_reimport(ToolContext &p_ctx) {
 
 	if (p_ctx.dry_run) {
 		Dictionary result;
-		// 这里刻意**没有** task_id：M4 的任务队列与 task.finished 事件还没接，
-		// 回一个恒为空的 task_id 会让 agent 以为"有任务可追踪"并开始轮询
-		// （specs/tools/scene.toml 头部全局约定第 3 条）。没有的字段就别出现。
-		// 同理没有 queued：这个工具是同步的，dry_run 更没有"排队"可言。
+		// dry_run 刻意**没有** task_id / queued：预演不起任务，回一个 task_id
+		// 会让 agent 去等一个永远不会来的 task.finished（specs/tools/scene.toml
+		// 头部全局约定第 3 条：没有的字段就别出现）。
 		result["would_reimport"] = planned;
 		result["count"] = planned.size();
 		return ToolOutcome::success(result);
@@ -987,6 +1036,110 @@ ToolOutcome _tool_resource_reimport(ToolContext &p_ctx) {
 	return ToolOutcome::failure(rpc::ErrorCode::Unsupported,
 			String::utf8("resource.reimport 需要编辑器构建（template 构建没有导入器）"), Dictionary());
 #endif
+}
+
+// ---------------------------------------------------------------------------
+// resource.reimport_all
+// ---------------------------------------------------------------------------
+
+// 全工程强制重导入。
+//
+// 与 resource.reimport 的区别：那个要你先把路径凑齐，这个自己走资源树。
+// 存在意义是"导入缓存看起来坏了"这种场景——比如 .godot 目录被删、换机器、
+// 或者导入器升级之后，一条命令把所有带导入器的资源刷一遍，比让模型去猜
+// 哪些文件需要重导入可靠得多。
+//
+// 为什么必须异步：真实工程动辄几千个可导入文件，同步跑会把编辑器卡死几十秒，
+// 而主线程卡住时连 agent 自己的请求都进不来——调用方等不到返回，只能超时。
+// 所以这里没有 async 开关，它**总是**分帧推进。
+ToolOutcome _tool_resource_reimport_all(ToolContext &p_ctx) {
+	const Dictionary &args = *p_ctx.args;
+
+	int64_t limit = kReimportAllDefaultLimit;
+	if (args.has("limit")) {
+		const Variant raw = args["limit"];
+		if (raw.get_type() != Variant::INT && raw.get_type() != Variant::FLOAT) {
+			Dictionary data;
+			data["param"] = "limit";
+			data["fix"] = String::utf8("limit 给整数，例如 2000");
+			return ToolOutcome::failure(rpc::ErrorCode::InvalidParams,
+					String::utf8("limit 必须是整数"), data);
+		}
+		limit = int64_t(raw);
+	}
+	if (limit <= 0) {
+		Dictionary data;
+		data["param"] = "limit";
+		data["fix"] = String::utf8("limit 给个正数；想全量就把 limit 设成上限 20000");
+		return ToolOutcome::failure(rpc::ErrorCode::InvalidParams,
+				String::utf8("limit 必须大于 0"), data);
+	}
+	const int cap = int(MIN<int64_t>(limit, kReimportAllMaxLimit));
+
+#ifndef TOOLS_ENABLED
+	return ToolOutcome::failure(rpc::ErrorCode::Unsupported,
+			String::utf8("resource.reimport_all 需要编辑器构建（template 构建没有导入器）"), Dictionary());
+#else
+	EditorFileSystem *efs = EditorFileSystem::get_singleton();
+	if (efs == nullptr) {
+		return ToolOutcome::failure(rpc::ErrorCode::PreconditionFailed,
+				String::utf8("编辑器文件系统还没就绪（首帧扫描未完成，或正在切换工程）"),
+				Dictionary());
+	}
+
+	Vector<String> collected;
+	_collect_importable_recursive(efs->get_filesystem(), collected, cap);
+
+	if (collected.is_empty()) {
+		Dictionary result;
+		result["count"] = 0;
+		result["queued"] = false;
+		result["note"] = String::utf8("这台工程的资源树里没有可导入的文件（.tscn/.gd 之类不需要导入）");
+		return ToolOutcome::success(result);
+	}
+
+	if (p_ctx.dry_run) {
+		Dictionary result;
+		const int sample = MIN(20, int(collected.size()));
+		Array preview;
+		for (int i = 0; i < sample; i++) {
+			preview.push_back(collected[i]);
+		}
+		result["count"] = collected.size();
+		result["would_reimport"] = preview;
+		result["truncated_preview"] = int(collected.size()) > sample;
+		return ToolOutcome::success(result);
+	}
+
+	if (p_ctx.tasks == nullptr) {
+		return ToolOutcome::failure(rpc::ErrorCode::Unsupported,
+				String::utf8("本进程没有异步任务队列（模板构建或未注入）"),
+				Dictionary());
+	}
+
+	_ReimportTaskState *state = memnew(_ReimportTaskState);
+	state->paths = collected;
+
+	const int chunks = (int(collected.size()) + kReimportChunkSize - 1) / kReimportChunkSize;
+	String error;
+	const String task_id = p_ctx.tasks->submit("resource.reimport_all", chunks, &_reimport_step,
+			state, error, &_reimport_state_free);
+	if (task_id.is_empty()) {
+		// submit 失败不接管 state（约定），自己收。
+		memdelete(state);
+		Dictionary data;
+		data["count"] = collected.size();
+		data["fix"] = String::utf8("等已有任务结束后重试，或先用 limit 调小批次");
+		return ToolOutcome::failure(rpc::ErrorCode::QuotaExceeded, error, data);
+	}
+
+	Dictionary result;
+	result["task_id"] = task_id;
+	result["queued"] = true;
+	result["count"] = collected.size();
+	result["chunks"] = chunks;
+	return ToolOutcome::success(result);
+#endif // TOOLS_ENABLED
 }
 
 // ---------------------------------------------------------------------------
@@ -1361,6 +1514,13 @@ const ParamSpec kResourceReimportParams[] = {
 };
 
 
+const ParamSpec kResourceReimportAllParams[] = {
+	// 只留一个"这批最多干多少"的旋钮。没有 async 开关：这条命令本身就不可能
+	// 同步跑完（见实现处的注释），给了开关反而会有人传 false 把编辑器卡死。
+	{ "limit", "int", false, dv_int(2000), 1, 20000, false, nullptr,
+			"一次最多处理多少个可导入文件（上限 20000）。默认 2000；工程比这个大就分批调" },
+};
+
 const ParamSpec kEngineStatsParams[] = {
 	{ "include", "array", false, dv_none(), INT64_MIN, INT64_MAX, false, nullptr,
 			"只取这些段：frame, memory, objects, agent。省略则全给" },
@@ -1393,6 +1553,9 @@ const ToolDef kResourceTools[] = {
 	{ "resource.reimport", "resource", "resource.write",
 			"重新导入资源（改了源文件后让引擎刷新）。默认同步阻塞，async=true 则返回 task_id 分帧推进",
 			"T2", false, true, true, kResourceReimportParams, 2, &_tool_resource_reimport },
+	{ "resource.reimport_all", "resource", "resource.write",
+			"全工程强制重导入（自己走资源树，不需要给路径）。总是异步：立刻回 task_id，进度见 task.progress/task.finished",
+			"T2", false, true, true, kResourceReimportAllParams, 1, &_tool_resource_reimport_all },
 	{ "engine.info", "engine", "engine.read",
 			"引擎版本、运行模式、平台、启动参数、agent 监听端口",
 			"T1", false, false, false, nullptr, 0, &_tool_engine_info },
