@@ -175,13 +175,26 @@ static void _inp_apply_mods(const Ref<InputEventWithModifiers> &p_event, const D
 	p_event->set_alt_pressed(bool(p_plan.get("alt", false)));
 }
 
+// 计划里的坐标是 Array（`_v2_to_array` 存的，为了 dry_run 能直接回 JSON）。
+// 读回来**必须**用 `_read_v2`：`Vector2(plan["position"])` 是 Variant(Array) →
+// Vector2 的非法转换，不报错、静默给 (0, 0)。2026-11-17 真窗口实测就是被这一条
+// 卡住的：事件确实发出去了，但坐标全是原点，`gui_find_control` 找到的是左上角
+// 那个控件，3D 视口一次都没收到——表现和"事件没发出去"一模一样。
+static Vector2 _inp_plan_v2(const Dictionary &p_plan, const char *p_key) {
+	Vector2 out;
+	if (!_read_v2(p_plan.get(p_key, Variant()), out)) {
+		return Vector2();
+	}
+	return out;
+}
+
 // 计划 -> 真实事件。注意 InputEventMouseMotion 的 button_mask：3D 视口的拖拽分支
 // （node_3d_editor_viewport.cpp:2721）只在 `get_button_mask().has_flag(LEFT)` 时才走
 // update_transform，少了这个位，中间事件会被当成"移动鼠标"直接丢弃。
 static Ref<InputEvent> _inp_build_event(const Dictionary &p_plan) {
 	const String type = p_plan.get("type", String());
-	const Vector2 local = p_plan["position"];
-	const Vector2 global_pos = p_plan["global_position"];
+	const Vector2 local = _inp_plan_v2(p_plan, "position");
+	const Vector2 global_pos = _inp_plan_v2(p_plan, "global_position");
 
 	if (type == "mouse_button") {
 		MouseButton button = MouseButton::LEFT;
@@ -207,7 +220,7 @@ static Ref<InputEvent> _inp_build_event(const Dictionary &p_plan) {
 		event.instantiate();
 		event->set_position(local);
 		event->set_global_position(global_pos);
-		event->set_relative(p_plan["relative"]);
+		event->set_relative(_inp_plan_v2(p_plan, "relative"));
 		event->set_button_mask(bool(p_plan.get("left_down", false)) ? BitField<MouseButtonMask>(MouseButtonMask::LEFT) : BitField<MouseButtonMask>());
 		_inp_apply_mods(event, p_plan);
 		return event;
@@ -247,8 +260,9 @@ static bool _inp_emit(Control *p_target, const Dictionary &p_plan) {
 	}
 	// in_local_coords=true：事件坐标按视口局部坐标解释，也就是 Control::get_global_rect()
 	// 所在的坐标系。计划里的 global_position 正是这个坐标系下的点（local + rect.position）。
-	event->set_position(Vector2(p_plan["global_position"]));
-	event->set_global_position(Vector2(p_plan["global_position"]));
+	const Vector2 target_global = _inp_plan_v2(p_plan, "global_position");
+	event->set_position(target_global);
+	event->set_global_position(target_global);
 	viewport->push_input(event, true);
 	return true;
 }

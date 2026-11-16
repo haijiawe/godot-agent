@@ -427,9 +427,16 @@ UX 操作最容易错的地方不是"点不中"，而是"点错了空间"。
 2. **`dry_run` 只回事件序列**（`events` + `would_affect`），一个事件都不发。
    实测 `drag steps=6` → 8 条（press + 6 motion + release），布局与真执行同源。
 3. **真执行后必须回读**：`selection_before/after`（3D 另给 `camera`），
-   `applied` 由"可观测状态是否真的变了"决定。headless 无焦点时实测
-   `applied=false` + warning 明说"事件已注入但选中集没变，先确认焦点/坐标"——
-   **不谎报成功**，这比假装点到了强。
+   `applied` 由"可观测状态是否真的变了"决定；没变就回 `applied=false` + 一条
+   warning，**不谎报成功**。
+   2026-11-17 真窗口实测（1278×842，危险档）：`click_at [60,270]` →
+   `applied=true`、选中 `/root/Main/Box2`；`drag [60,270]→[180,270] steps=8` →
+   `applied=true handled=true`；`box_select [4,4]→[1270,830]` → `applied=true`。
+   注意框选要**从空白处按下**：按下就落在物体上时引擎把它当"点中并拖动物体"，
+   不会进框选分支（实测该组合回 `applied=false`）。
+   那次修的是坐标：事件计划里坐标存成 `Array`，读取点写成 `Vector2(plan[key])`
+   ——Variant(Array)→Vector2 是非法转换、静默给 `(0,0)`，于是所有事件都落在窗口
+   左上角。详见 `docs/16-gotchas.md` §7.37。
 4. **位移小于 2 px 的 `drag` 直接拒（`-32602` + `data.min_travel`）**。
    引擎侧的拖拽阈值在 4 px 上下，低于它的 press→motion→release 只会被当成一次点击；
    之前不拦，回包说"拖了"、场景却一点没动——谎报成功是最坏的失败。

@@ -1,4 +1,4 @@
-# 16 已踩过的坑（§7.1 – §7.36）
+# 16 已踩过的坑（§7.1 – §7.42）
 
 > 编号**沿用 `AGENTS.md` 的 §7.x**，不要重新编号：代码注释、`tests/`、`README.md` 里已有大量
 > `AGENTS §7.20`、`AGENTS §7.9` 这样的引用，改了编号它们全部失效。
@@ -370,29 +370,53 @@ inline Dictionary _err_runtime(const String &p_param, const char *p_fix);  // �
 中文引号要用「」。写完立刻 `python test_m4.py --self-test` 能三步内抓到，
 不要等真机跑完才看。
 
-## 7.37 `emit_signal("gui_input")` 到不了 `_gui_input()` 虚函数
+## 7.37 事件计划里的坐标是 Array，`Vector2(plan["position"])` 恒为 (0, 0)
+
+这是 2026-11-17 真窗口实测挖出来的**根因**，也是整个 T3 输入注入"看着发了、什么
+都没动"的唯一原因。
+
+事件计划的坐标由 `_v2_to_array()` 存成 `Array`（`[x, y]`，为了让 dry_run 能直接把
+计划当 JSON 回给客户端）。读回来时原来写的是 `const Vector2 local =
+p_plan["position"];` —— **Variant(Array) → Vector2 是非法转换**：不报错、不打印、
+静默给 `(0, 0)`。于是每个合成事件的坐标都是原点，`Viewport::_gui_input_event` 的
+`gui_find_control((0,0))` 找到的是窗口左上角那个控件，3D 视口一次都没收到事件。
+
+**症状的迷惑性**：回包一切正常（`ok=true`、`events_injected=10`），只是
+`applied=false` / `handled=false`；headless 下"没有焦点所以没反应"长得一模一样，
+于是这个 bug 藏了三个工具一整轮，还被写成了"已知边界"。
+
+修法：新增 `_inp_plan_v2(plan, key)`，内部走已有的 `_read_v2()`（
+`editor_ui_internal.h:193`，它同时吃 Array 与 Vector2），三处读回全换掉：
+`_inp_build_event` 的 `local` / `global_pos`、`set_relative(...)`、`_inp_emit` 的
+`target_global`。
+
+**教训**：`Variant` 的隐式转换对"类型不对"是静默的。凡是"算出来的值绕一圈
+（存进 Dictionary 再读出来）再用"，读取点必须走显式解析函数，不能用
+`Vector2(v)` / `String(v)` 这类构造。
+
+真窗口验证（单 Box 场景，`--agent-allow-danger`，viewport 1278×842）：
+`click_at [60,270]` → `applied=true`、选中 `/root/Main/Box2`；
+`drag [60,270]→[180,270] steps=8` → `applied=true handled=true`；
+`box_select [4,4]→[1270,830]` → `applied=true`。
+
+## 7.37b 模拟输入走 `push_input`，不要只 `emit_signal("gui_input")`
 
 `Control::_call_gui_input()`（`scene/gui/control.cpp:2623-2637`）的顺序是
 **先 emit 信号、再 `GDVIRTUAL_CALL`、最后调 `gui_input(p_event)` 虚函数**。
-`Node3DEditorViewport` 的鼠标处理全写在那个虚函数里，所以模拟输入只发信号
-等于什么都没发生（`applied=false`，且不报错）。
+3D 视口的 `_sinput` 恰好挂在**信号**上（`node_3d_editor_viewport.cpp:6963` 的
+`surface->connect(SceneStringName(gui_input), ...)`），所以只发信号其实能到
+`_sinput`；但走到视口层（`Viewport::_gui_input_event` → `_gui_call_input`）才是
+真实点击的完整语义：它按坐标 `gui_find_control` 找鼠标下的控件、把坐标换成控件
+局部（`viewport.cpp:1983`）、并替我们维护按下/释放的 `gui.mouse_focus` 配对。
 
-**但改成 `viewport->push_input(event, true)` 也没有修好**（2026-11-17 真窗口复测：
-click_at / drag / box_select 仍全部 `applied=false`，`handled=false`）。
-所以"只发信号"只是第一层原因，第二层至今未定位，已知线索：
+所以最终实现是 `viewport->push_input(event, true)`（`in_local_coords=true`，坐标
+即 `Control::get_global_rect()` 所在的坐标系，也就是计划里的 `global_position`）。
+`_sinput` 收到的 `get_position()` 是 surface 局部坐标（= global − rect.position）。
 
-- 3D 视口的输入处理是 `surface->connect(SceneStringName(gui_input),
-  callable_mp(this, &Node3DEditorViewport::_sinput))`（`node_3d_editor_viewport.cpp:6963`）
-  —— 挂在**信号**上，不是虚函数，所以最早那次"只 emit 信号"其实方向没错，
-  缺的更可能是坐标空间或 SubViewportContainer 的转发。
-- `_sinput` 里 `_edit.mouse_pos = b->get_position()`（:2358 / :2635）用的是
-  **事件在 surface 局部空间**的坐标；`Viewport::_gui_input_event` 会在
-  `_gui_call_input` 前把 mpos 换成控件局部（`viewport.cpp:1983`）。
-- 上游 `node_3d_editor_viewport.cpp:2033-2035` 的 `target_surface->emit_signal(...)`
-  是 freelook 的特例。
-
-结论：真窗口下的输入注入目前**不可用**，headless 下同样不可用。要修得先插桩
-确认事件是否到达 `_sinput`、到达时 `get_position()` 是多少。
+**注意**：`surface` 是 `memnew(Control)` 后 `add_child` 到 **Node3DEditorViewport**
+（`node_3d_editor_viewport.cpp:6950/6960`），不在那个 `SubViewport` 里（后者
+`set_disable_input(true)`，:6947）——所以 `surface->get_viewport()` 拿到的是编辑器
+主窗口 `Window`，注入目标是它。
 
 ## 7.38 `RichTextLabel` 的跟随滚动是 `set_scroll_follow(bool)`
 

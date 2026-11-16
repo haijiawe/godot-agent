@@ -23,8 +23,10 @@ forbidden: [io]
 2. **坐标必须落在目标视口矩形内。** 越界一律 `invalid_params` 并回 `data.viewport_rect` 与
    `data.got`，绝不静默夹取——夹取会让 agent 以为它点到了某个位置，而实际点到别处。
 3. **真执行后必须回读真实状态**（选中集 / 节点 `Transform3D` / 相机）再判 `applied`。
-   事件发出去了不等于有人接：headless 或没有真实焦点的视口会回 `applied=false` 并说明原因，
-   而不是谎报成功。
+   事件发出去了不等于有人接，所以回读是唯一的证据；没变就回 `applied=false` 加一条 warning，
+   而不是谎报成功。（2026-11-17 之前这里写的是"headless 一定 `applied=false`"——那是坐标
+   转换 bug 造成的误判，见 `docs/16-gotchas.md` §7.37：计划里的坐标是 `Array`，
+   读取点用 `Vector2(plan[key])` 会被静默转成 `(0,0)`，事件全落在窗口左上角。）
 
 `dry_run` 走的是同一条"事件计划"（`Array` of `Dictionary`）：dry_run 原样返回计划、一个事件
 都不发；非 dry_run 逐条把计划翻译成 `InputEvent` 再投递。**计划与实发不可能不一致**，这是
