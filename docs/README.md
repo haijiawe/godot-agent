@@ -26,6 +26,11 @@ forbidden: [engine, control-plane]
 | 10 | [10-directory-rules.md](10-directory-rules.md) | 目录为什么这么分、人和 agent 怎么读 |
 | 11 | [11-roadmap.md](11-roadmap.md) | 分几步走、每步的出口标准 |
 | 12 | [12-glossary.md](12-glossary.md) | 英文术语和中文名怎么对应 |
+| 13 | [13-ui-chinese.md](13-ui-chinese.md) | 编辑器界面怎么中文化 |
+| 14 | [14-ux-operations.md](14-ux-operations.md) | 命令层 / 状态层 / 输入注入层怎么取舍 |
+| 15 | [15-release.md](15-release.md) | 怎么打包、怎么跟上上游 |
+| 16 | [16-gotchas.md](16-gotchas.md) | 踩过哪些坑 |
+| 17 | [17-events.md](17-events.md) | 世界变了 agent 怎么知道、哪些变化它收不到 |
 
 ## 写作规则
 

@@ -240,6 +240,20 @@ Dictionary Dispatcher::transport_stats() const {
 	return transport_stats_fn_(transport_stats_ctx_);
 }
 
+// 事件统计镜像：主线程读、IO 线程读同一份文本。
+//
+// 为什么不照 transport_stats() 那样直接回调：那套要求**数据的所有者**提供线程安全
+// 快照。EventHub 的 peers_ / queue_ 全是普通 HashMap / Vector，只在主线程安全，
+// 它给不出这样的快照，也不该为了统计去背一把锁。
+//
+// 为什么不拆成原子计数：事件统计有一半是嵌套结构（sources / by_event /
+// available_events），原子变量表达不了；而两条路径必须给出**同一份形状**。
+// 序列化成文本是唯一同时满足这两条的做法。
+std::string Dispatcher::events_stats_json() const {
+	std::lock_guard<std::mutex> lock(events_stats_mutex_);
+	return events_stats_json_;
+}
+
 void Dispatcher::set_launch_capabilities(const HashSet<String> &p_capabilities) {
 	launch_capabilities_ = p_capabilities;
 }
@@ -692,6 +706,7 @@ uint64_t Dispatcher::on_frame(uint64_t p_budget_us) {
 	// 快路径要读的计数镜像在这里刷新：on_frame 是每帧必经的收敛点，
 	// 在这里刷一次就能保证 agent.stats 的数字最多滞后一帧。
 	_refresh_stat_mirrors();
+	_refresh_events_stats();
 
 	const uint64_t used = OS::get_singleton()->get_ticks_usec() - start;
 	frame_budget_used_us_.observe(used);
@@ -930,6 +945,25 @@ void Dispatcher::_refresh_stat_mirrors() {
 	stat_leases_.store(handles_.lease_count(), std::memory_order_relaxed);
 	stat_peers_.store(sessions_.size(), std::memory_order_relaxed);
 	stat_queued_.store(int(queue_.size()) - queue_head_, std::memory_order_relaxed);
+}
+
+void Dispatcher::_refresh_events_stats() {
+	if (hub_ == nullptr) {
+		return;
+	}
+	// 每帧序列化一次不值：events 统计有 20 多个键、含三个数组，而它只是"抓取瞬间的
+	// 观测值"，没有人会拿它做控制流。30 帧（60 fps 下约 0.5 s）够用，也不会把
+	// JSON 序列化塞进每帧预算（docs/08）。
+	constexpr uint64_t kRefreshTicks = 30;
+	if ((++events_stats_tick_ % kRefreshTicks) != 0) {
+		return;
+	}
+	const String text = JSON::stringify(hub_->get_stats());
+	std::string next(text.utf8().get_data());
+	{
+		std::lock_guard<std::mutex> lock(events_stats_mutex_);
+		events_stats_json_ = next;
+	}
 }
 
 // ---------------------------------------------------------------------------
@@ -1282,6 +1316,13 @@ Dispatcher::CallResult Dispatcher::_method_stats(const Session &r_session, const
 	r["leases"] = handles_.lease_count();
 	r["peers"] = sessions_.size();
 	r["session_id"] = r_session.session_id;
+
+	// 事件中枢统计：订阅者、队列积压、丢弃、限流各多少。
+	// 与 io / tasks 同一个理由——agent 该能自己诊断"我订阅了却一条都没收到"，
+	// 而不是去读源码猜。字段含义见 docs/17-events.md §6。
+	if (hub_ != nullptr) {
+		r["events"] = hub_->get_stats();
+	}
 
 	// 传输层统计：与 io/ 的 WSServer::get_stats() 是同一份字典（同一个注入点）。
 	// 没有它，"IO 线程到底起没起"只能去 engine.stats 工具里看，而 agent 自己

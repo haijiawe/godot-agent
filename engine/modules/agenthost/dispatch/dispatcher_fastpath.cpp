@@ -567,6 +567,17 @@ bool Dispatcher::try_handle_off_main_thread(int p_peer_id, const Dictionary &p_m
 			}
 		}
 
+		// 事件统计：主线程序列化好的 JSON 原文（见 Dispatcher::events_stats_json）。
+		// **不能**在这里调 hub_->get_stats()：peers_ / queue_ 都是主线程容器，
+		// 从 IO 线程读就是数据竞争。代价是最多滞后 30 帧（约 0.5 s）。
+		{
+			const std::string ev = events_stats_json();
+			if (!ev.empty()) {
+				out += ",\"events\":";
+				out += ev;
+			}
+		}
+
 		// 与主路径 _method_stats 同一份形状：同一个方法不管谁处理，字段必须一致。
 		// served_by 是唯一"额外"的信息，主路径也填，所以两份仍然对称。
 		out += ",\"fastpath\":{\"thread_agnostic\":[";

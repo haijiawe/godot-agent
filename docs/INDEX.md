@@ -23,6 +23,7 @@
 | 14 | [14-ux-operations.md](14-ux-operations.md) | **UX 操作**：命令层 / 状态层 / 输入注入层的取舍与验收 | 已完成 |
 | 15 | [15-release.md](15-release.md) | **打包与升级**：`tools/package.py` 打包检查、`tools/rebase-check.py` 上游 rebase 演练、回滚表 | 已完成 |
 | 16 | [16-gotchas.md](16-gotchas.md) | **已踩过的坑（§7.1–§7.36 全文）**：从 `AGENTS.md` 拆出，编号不变；每条都真实发生过一次 | 已完成 |
+| 17 | [17-events.md](17-events.md) | **事件流**：9 条事件的字段与信号源、合并与丢弃的确切数字、收不到的情况、怎么调试 | 已完成 |
 
 ## 决策记录（ADR）
 
@@ -32,6 +33,7 @@
 | [0002](../adr/0002-gdextension-vs-module.md) | 用引擎模块，不用 GDExtension |
 | [0003](../adr/0003-jsonrpc-over-websocket.md) | 线协议 JSON-RPC 2.0 over WebSocket |
 | [0004](../adr/0004-rust-control-plane.md) | 控制面用 Rust，引擎侧用 C++，工具脚本用 Python |
+| [0005](../adr/0005-event-stream-coalescing.md) | 事件是"合并计数的心跳"，不是变更流 |
 
 ## 机器可读契约
 
@@ -49,3 +51,4 @@
 - **要评估风险** → 07 + 01
 - **觉得慢** → 08，先看预算表和测量方法
 - **看不懂英文术语** → 12，按类别查中文名
+- **要让 agent 知道编辑器里发生了什么** → 17

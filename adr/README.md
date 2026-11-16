@@ -18,6 +18,7 @@ forbidden: []
 | [0002](0002-gdextension-vs-module.md) | 用引擎内 C++ 模块，不用 GDExtension | GDExtension 的导出面里**没有** UndoRedo / EditorInterface |
 | [0003](0003-jsonrpc-over-websocket.md) | 对内 JSON-RPC 2.0 over WebSocket，对外 MCP | 批量、取消、双向、错误码分区都是一等公民 |
 | [0004](0004-rust-control-plane.md) | 控制面用 Rust，引擎侧 C++17，脚本用 Python | 类型镜像 + 单二进制分发；**不是因为性能** |
+| [0005](0005-event-stream-coalescing.md) | 事件只发"合并计数"，不发变更流 | 变更详情比变更本身大，且增量合并的负担会转嫁给每个客户端 |
 
 ## 什么时候必须写 ADR
 

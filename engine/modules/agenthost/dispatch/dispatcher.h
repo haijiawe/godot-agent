@@ -120,6 +120,14 @@ public:
 	void set_transport_stats(TransportStatsFn p_fn, void *p_ctx = nullptr);
 	Dictionary transport_stats() const; // 未注入时返回空 Dictionary
 
+	// 事件中枢统计的**跨线程镜像**（已经是 JSON 原文）。
+	//
+	// 主线程每 ~30 帧刷一次，IO 线程上的 agent.stats 快路径直接把它贴进响应。
+	// 返回 std::string 而不是 String：String 是引用计数的，在 IO 线程上析构要碰
+	// Variant 的原子引用计数，而本模块的规矩是"快照里绝不放 String"
+	// （见 _fast_remove_snapshot 的注释）。
+	std::string events_stats_json() const;
+
 	ToolRegistry &registry() { return registry_; }
 	const ToolRegistry &registry() const { return registry_; }
 
@@ -386,6 +394,8 @@ private:
 	std::atomic<int> stat_peers_{ 0 };
 	std::atomic<int> stat_queued_{ 0 };
 	void _refresh_stat_mirrors();
+	// 事件统计的文本镜像（见 events_stats_json）。每 ~30 帧真刷一次。
+	void _refresh_events_stats();
 
 	// 当前这条请求是否被 $/cancel 要求中断（只对"正在跑的那条"有意义）。
 	// 主线程写（_method_cancel），工具执行期间读。
@@ -475,6 +485,12 @@ private:
 	// 传输层统计的注入（见 set_transport_stats）。
 	TransportStatsFn transport_stats_fn_ = nullptr;
 	void *transport_stats_ctx_ = nullptr;
+
+	// 事件统计镜像（见 events_stats_json）。std::mutex + std::string 与
+	// fast_snapshots_ 同一套理由：两者都可能被 IO 线程读。
+	mutable std::mutex events_stats_mutex_;
+	std::string events_stats_json_;
+	uint64_t events_stats_tick_ = 0;
 
 	ToolRegistry registry_;
 	HandleTable handles_;
