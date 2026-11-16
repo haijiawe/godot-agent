@@ -23,6 +23,7 @@ forbidden: []
 | `test_ui.py` | UI 契约断言（可见性 / dry_run 语义 / applied / 相机缩放 / 选中 / 主屏幕 / 命令 / 错误自纠）。同样两种跑法。 |
 | `test_t3.py` | T3 契约断言（危险档可见性 / 风险分级 / 确认门签字 / 输入注入 dry_run / 错误路径）。同样两种跑法，但真引擎要 `--agent-allow-danger` 启动。 |
 | `run_engine.py` | 预检（清残留 + 端口 + 文件锁）→ 起引擎 → 等端口 → 跑测试 → 收尸（杀整棵进程树并轮询确认）。 |
+| `llm_e2e.py` | **真 LLM 端到端**：把 44 个工具交给真模型，让它自己决定调什么，再由脚本走 RPC 独立核对结果。需要 API key 与网络，不进 `run_all.py`。 |
 | `run_all.py` | 总入口：先跑三条自测，再跑真引擎 M1 / M3 / UI。 |
 | `README.md` | 本文件。 |
 
@@ -69,6 +70,45 @@ UI 那套**必须**带 `--agent-write`：`editor_ui` 的写工具（`snap.set` /
 
 **`all` 不含 `t3`**，这是有意的：`--tests all` 用同一个引擎进程跑 M1/M3/UI，而 T3 需要不同
 启动档；混进去只会让"降档失效"这类回归被掩盖（两个档的工具表本来就不同）。
+
+## 真 LLM 端到端（`llm_e2e.py`）
+
+前面几套测试里，**调用方是我们自己**：我们知道该调什么、参数长什么样，断言才可能确定。
+这一套反过来——**调用方是模型**，我们只给工具面和一句中文任务，然后看它自己怎么选。
+所以它回答的是另一个问题：
+
+> 工具都按契约工作了，模型能不能把它们用对？
+
+判据一律**不看模型的自述**。它说「已创建」不算创建；跑完之后脚本自己走 RPC 读回
+场景树 / 相机距离 / 节点存在性，拿真实状态判分。模型的自述只记录进报告，用来对照
+「它以为它做了什么」。
+
+四条任务（每任务一次独立对话，互不带历史）：
+
+| id | 任务 | 判据（脚本独立核对） |
+|---|---|---|
+| t1 | 只读：报告场景树根节点 | 节点数未变 + 最终回答里出现真实根节点名 |
+| t2 | 写：根节点下建 `Crate`（MeshInstance3D） | `/root/Main/Crate` 存在且类型正确 |
+| t3 | 多步：建 A1/B1/C1 再删 B1 | A1、C1 在，B1 不在 |
+| t4 | GUI：3D 相机 distance 调到两倍 | 实测距离落在 1.5~3 倍区间 |
+
+跑法：
+
+```powershell
+$env:DSH_ENGINE_EXE = '<引擎目录>\bin\godot.windows.editor.x86_64.console.exe'
+python tests\integration\llm_e2e.py --key sk-xxx                       # 四条全跑
+python tests\integration\llm_e2e.py --key sk-xxx --tasks t2 --verbose  # 单条，打印每次调用
+python tests\integration\llm_e2e.py --self-test                        # 不联网，只自检转换逻辑
+```
+
+它自己起一台 headless 引擎（临时工程 + 危险档），不需要先跑 `run_engine.py`；
+`--keep` 保留临时工程，`--report out.json` 落一份机器可读报告（含每次调用的参数、
+错误码、token 用量）。
+
+**必须流式**：模型侧协议走 OpenAI 兼容的 `/v1/chat/completions`，但实测该中继的
+非流式路径会把 `tool_calls` 整个吞掉（返回 `finish_reason` 为空、`completion_tokens=0`
+的假空回复），只有 `stream=true` 才把 `tool_calls` 当 delta 吐出来。工具名沿用 MCP 侧
+的下划线约定（`scene.tree.get` → `scene_tree_get`），因为真实客户端看到的就是这个名字。
 
 ## M3 断言什么（写操作 + 撤销）
 

@@ -52,7 +52,7 @@ using namespace editor_ui_detail;
 
 // ---- editor_ui.state.snapshot ----
 const ParamSpec kStateSnapshotParams[] = {
-	{ "filter", "object", false, dv_none(), 0, 0, false, nullptr, "只取关心的部分：{sections: [...]}。省略 = 全部" },
+	{ "filter", "object", false, dv_none(), 0, 0, false, nullptr, "只取关心的部分：{sections: [\"main_screen\",\"docks\",\"tool_mode\",\"snap\",\"viewports\",\"selection\",\"dialogs\",\"dirty\"]}。省略 = 全部" },
 	{ "depth", "int", false, dv_int(1), 1, 4, false, nullptr, "面板/菜单树的展开层数。1 = 只到一级面板名" },
 };
 

@@ -95,6 +95,8 @@ python D:\GodotAgent\tests\integration\run_engine.py `
   --exe D:\Godot\bin\godot.windows.editor.x86_64.console.exe --tests t3
 # 不需要引擎的回归网（假服务端，秒级，改断言时跑这个）
 python D:\GodotAgent\tests\integration\run_all.py --self-test-only
+# 真模型端到端（可选，要 API key + 网络；判据由脚本走 RPC 独立核对，不看模型自述）
+python D:\GodotAgent\tests\integration\llm_e2e.py --key sk-xxx
 ```
 
 手工起引擎调试时注意：`--agent-write` 开写档（默认只读）；收尸必须
@@ -193,6 +195,7 @@ rustc 1.96.0（`D:\Rust\.cargo\bin`）。机器：i5-14600KF 20 线程 / 32GB。
 | 引擎模块（C++） | 构建通过；`bin\godot.windows.editor.x86_64.exe` 可用 |
 | 工具面 | 规格 44 个，**全部已实现**（scene 12 / resource 8 / editor_ui 24，其中 5 个 T3 只在危险档可见） |
 | 端到端 | `tests/integration/` 五组真引擎：M1 244 / M3 126 / UI 111 / T3 69 / M4 50，全 0 失败 |
+| 真模型 | `llm_e2e.py` 四条任务连跑 4/4 通过（工具调用 16~20 次、失败 0~1 次）；判据是脚本自己走 RPC 读回真实状态，不看模型自述 |
 | 控制面（Rust） | `cargo test --workspace --offline` 全绿 |
 | 发布 | `tools/package.py` 产出 `dist/`；`tools/rebase-check.py` 演练上游 rebase；
 | 事件流 | 9 条事件全部有采集源（`agent.subscribe` 的 `unavailable` 正常为空）；`task.*` 由 `event/TaskQueue` 帧切片队列产生，首位生产者是 `resource.reimport` 的 `async=true`（上限 8 任务 / 每帧 2 ms） |

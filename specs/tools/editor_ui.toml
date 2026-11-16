@@ -71,7 +71,7 @@ errors     = ["precondition_failed", "busy"]
 name        = "filter"
 type        = "object"
 required    = false
-description = "只取关心的部分：{sections: [\"main_screen\", \"docks\", \"camera\", \"selection\", \"dialogs\"]}。省略 = 全部"
+description = "只取关心的部分：{sections: [\"main_screen\", \"docks\", \"tool_mode\", \"snap\", \"viewports\", \"selection\", \"dialogs\", \"dirty\"]}。省略 = 全部"
 
 [[tool.params]]
 name        = "depth"
