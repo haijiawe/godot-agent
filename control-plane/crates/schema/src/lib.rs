@@ -423,7 +423,12 @@ mod tests {
         // 变动史（改这个数字时必须写清楚为什么）：
         //   121 -> 120：删掉 `resource.reimport` 的 `force` 参数。
         //              它从来没影响过行为，"留一个不起作用的参数等于骗调用方"。
+        //   120 -> 111：5 个 T3 工具各自删掉内层 `dry_run` + `confirm`（-10）。
+        //              这两个参数属于 `tools.call` 的**层参数**，写进工具 `args`
+        //              会和信封打架（docs/16 的 7.26）；`command.run` 的确认票
+        //              改由 `params.confirm` 传，`allow_risk` 成了 T2 命令的新旋钮。
+        //              +1 是 `resource.reimport` 的 `async`。
         let n: usize = all().iter().map(|t| t.params.len()).sum();
-        assert_eq!(n, 120, "参数总数变了（原 120）");
+        assert_eq!(n, 111, "参数总数变了（原 111）");
     }
 }

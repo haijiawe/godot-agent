@@ -195,7 +195,7 @@ rustc 1.96.0（`D:\Rust\.cargo\bin`）。机器：i5-14600KF 20 线程 / 32GB。
 | 控制面（Rust） | `cargo test --workspace --offline` 全绿 |
 | 发布 | `tools/package.py` 产出 `dist/`；`tools/rebase-check.py` 演练上游 rebase；
 | 事件流 | 9 条事件全部有采集源（`agent.subscribe` 的 `unavailable` 正常为空）；`task.*` 由 `event/TaskQueue` 帧切片队列产生，首位生产者是 `resource.reimport` 的 `async=true`（上限 8 任务 / 每帧 2 ms） |
-| 危险档 | `--agent-allow-danger` → 22 能力位 / 44 工具（只读 7/18、写档 15/40）；风险分级与确认门见 docs/07 §6、docs/14 §4.2 |
+| 危险档 | `--agent-allow-danger` → 22 能力位 / 44 工具（只读 7/18、写档 15/39）；风险分级与确认门见 docs/07 §6、docs/14 §4.2 |
 
 **判断"有哪些工具"只认两处**：`specs/tools/*.toml`（定过规格的）与真机 `tools.list`（当前可达的）。
 两者数目不同是正常的（T3 危险工具需要危险档）。

@@ -595,6 +595,20 @@ def dist_readme(engine_version: str, engine_commit: str) -> str:
 
 MCP 的 `tools/list` 来自引擎的 `tools.list`，`tools/call` 直接转发成引擎的 `tools.call`。
 
+**注意工具名是下划线，不是点号**：MCP 的工具名只允许 `[A-Za-z0-9_-]`，所以
+`scene.tree.get` 在 MCP 侧叫 `scene_tree_get`（只替换点号，别的不动）。
+拿点号名字去调会回一条明确的错，并提示正确的名字：
+
+```json
+{{"error": {{"code": -32602, "message": "未知工具：scene.tree.get",
+           "data": {{"hint": "MCP 工具名用下划线而不是点号：也许你想用 scene_tree_get；也可调 tools/list 看全部可用工具"}}}}}}
+```
+
+默认只申请 6 个只读能力位（`scene.read,resource.read,fs.read,render.read,script.read,engine.read`），
+所以 `tools/list` 通常只有 11 个工具。要让 agent 动手，给 `agenthost-mcp.exe` 加
+`--capabilities` 把写能力位带上，同时引擎要用 `--agent-write` 启动——两边都要，
+少一边都是工具看不见。
+
 ## 四、出问题先看这三条
 
 1. **端口没起来**：多半是上一个引擎进程还活着占着 4141。`Get-Process | ? ProcessName -like '*godot*'` 看看，然后 `taskkill /PID <pid> /T /F`（`/T` 不能省，console 版会派生子进程）。
