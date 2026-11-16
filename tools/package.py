@@ -264,20 +264,32 @@ def find_binaries(engine: Path) -> dict[str, Path | None]:
         except OSError:
             names = []
         # 上游产物名形如 godot.windows.editor.x86_64.exe；排除 .console.exe
+        #
+        # 同一个 bin/ 里可能同时躺着 dev 构建（godot.windows.editor.dev.x86_64.exe）
+        # 与正式构建。按字典序排的话 "dev." 一定排在 "x" 前面，于是打包会默默抓走
+        # 那个带调试符号、跑得更慢、而且可能已经过期的 dev 产物——真机上表现为
+        # "改完代码重新构建了，测的还是旧行为"。所以显式把非 dev 的排前面。
+        found: list[str] = []
         for name in names:
             if not name.startswith("godot.") or ".editor." not in name:
                 continue
             if name.endswith(".console.exe") or ".console." in name:
                 continue
             if name.endswith(suffix_candidates()):
-                result["main"] = (bin_dir / name).resolve()
-                break
+                found.append(name)
+        if found:
+            found.sort(key=lambda n: (".dev." in n, n))
+            result["main"] = (bin_dir / found[0]).resolve()
 
     if result["console"] is None and bin_dir.is_dir():
-        for name in (sorted(p.name for p in bin_dir.iterdir() if p.is_file()) if bin_dir.is_dir() else []):
-            if name.startswith("godot.") and ".editor." in name and ".console." in name:
-                result["console"] = (bin_dir / name).resolve()
-                break
+        consoles = [
+            p.name
+            for p in bin_dir.iterdir()
+            if p.is_file() and p.name.startswith("godot.") and ".editor." in p.name and ".console." in p.name
+        ]
+        if consoles:
+            consoles.sort(key=lambda n: (".dev." in n, n))
+            result["console"] = (bin_dir / consoles[0]).resolve()
 
     # 显式给的是主 exe 时，顺手推出同目录的 console 版
     if result["console"] is None and result["main"] is not None:
