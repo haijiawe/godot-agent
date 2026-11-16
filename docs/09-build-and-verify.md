@@ -402,6 +402,64 @@ taskkill /PID $p.Id /T /F
 （`[agent] 移动 AgentProbe` / `[agent] 连接信号 tree_entered` / `[agent] 新建 Node3D`）→
 节点消失、场景恢复 7 个节点。
 
+### L6 · 真模型端到端（"agent 真的能用"的最高证据）
+
+L5 证明"工具能写能撤"，L6 证明"**模型自己会选工具、自己纠错**"。这一级不能省：
+它抓到过两个 L1–L5 全绿却真实存在的缺陷（`scene.node.set` 写不进 Vector3、
+错误 hint 对"属性值类型错"无指导意义）。
+
+```powershell
+# 1. 起前先把 key 放进环境变量（不要写进任何仓库文件）
+$env:LLM_API_KEY = '<key>'          # 也可用 --key 传
+
+# 2. 跑 5 个场景（每个场景重启一次引擎，保证状态干净）
+python -X utf8 tests\llm\agent_driver.py `
+    --scenario all `
+    --exe <编辑器console路径> `
+    --port 4241 --max-turns 12 `
+    --json "$env:TEMP\llm-report.json"
+```
+
+模型与端点默认就是 `deepseek-v4.1-flash-1017 @ https://z1rry.cyou`（Anthropic Messages 契约），
+可用 `--model` / `--base-url` 覆盖。**两个必须知道的现实**：
+
+- **工具调用只在流式返回里存在**。非流式调用会返回 `finishReason: "tool_calls"` 但 `message.tool_calls`
+  整块缺失（OpenAI 风格），或只剩空 text（Anthropic 风格）。驱动器已强制 `stream: true`。
+- **TLS 要用 ISRG Root X1**。这台机器的 Windows 信任库里有一张过期的 ISRG Root X2，
+  Python 默认上下文会报 `CERTIFICATE_VERIFY_FAILED`（Schannel 会走 AIA 补链所以 PowerShell 没事）。
+  驱动器首次运行会自举下载 `%TEMP%\llm-certs\isrgrootx1.pem`，之后所有请求仍做完整校验。
+  **不要为了跑通向 `CERT_NONE` 低头**——那等于把 API key 送上不校验身份的通道。
+
+5 个场景（验收全部由我们直接调工具查，不问模型自述）：
+
+| # | 任务 | 考的是 |
+|---|---|---|
+| 1 | 根节点下建 `MeshInstance3D` 叫 Cube | 最基本的建节点 |
+| 2 | 把 Box 的位置改到 (2.5, 1, 0) | **属性值编码**（JSON 没有 Vector3，见 docs/06 §3.3.2） |
+| 3 | 建 `Player`，再在其下建 `Camera3D Eye` | 父子关系与 handle 复用 |
+| 4 | 建 `TempNode` 再删掉 | 删除 + 数量回到初始 |
+| 5 | 建 `UndoMe` 再用撤销撤掉 | 撤销真的生效 |
+
+**实测（2026-11-16）**：`5/5 通过`，模型调用 18 次，输入 6253 token / 输出 1011 token，总耗时 69 秒。
+逐条证据：
+
+```
+[PASS] 1. 创建节点   工具调用 1 次   找到 MeshInstance3D/Cube，节点数 +1
+[PASS] 2. 改属性     工具调用 3 次   position == {"x":2.5,"y":1.0,"z":0.0}
+[PASS] 3. 建层级     工具调用 3 次   player=/root/Main/Player  eye=/root/Main/Player/Eye
+[PASS] 4. 建了再删   工具调用 3 次   found=0, nodes=7（与初始一致）
+[PASS] 5. 撤销       工具调用 3 次   before=7, after=7
+```
+
+两个值得记的观察：
+
+1. 场景 2 模型直接把位置写成**数组** `[2.5, 1, 0]`，一次成功。同类任务在属性 coercion 实现之前
+   试了数组、字符串、对象、`"Vector3(...)"` 四种写法全被拒、8 轮耗尽——**"同一句话跑不通"到
+   "一次跑通"的差别就是 §3.3.2 那张表**。
+2. 场景 3 的路径证据是 `/root/Main/Player/Eye`，**不含 `@EditorNode@NNNN`**，说明逻辑路径改造生效。
+3. 模型自己会验证：建完层级主动调 `scene.tree.get(depth=2)` 复查，删完主动 `scene.node.find` 复查，
+   撤完再 `find` 确认消失。所以"模型说完成了"不能当验收，但**模型会自助复查**是可用性的正面信号。
+
 ## 6. 回归测试怎么跑
 
 四层，从快到慢。改断言时只跑第 1 层（秒级），提交前跑 2+3，动到协议/性能才跑 4。
