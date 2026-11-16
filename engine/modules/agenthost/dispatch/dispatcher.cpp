@@ -205,6 +205,18 @@ bool Dispatcher::is_undo_available() const {
 	return undo_available_fn_ == nullptr || undo_available_fn_(undo_available_ctx_);
 }
 
+void Dispatcher::set_transport_stats(TransportStatsFn p_fn, void *p_ctx) {
+	transport_stats_fn_ = p_fn;
+	transport_stats_ctx_ = p_ctx;
+}
+
+Dictionary Dispatcher::transport_stats() const {
+	if (transport_stats_fn_ == nullptr) {
+		return Dictionary();
+	}
+	return transport_stats_fn_(transport_stats_ctx_);
+}
+
 void Dispatcher::set_launch_capabilities(const HashSet<String> &p_capabilities) {
 	launch_capabilities_ = p_capabilities;
 }
@@ -1446,6 +1458,16 @@ Dispatcher::CallResult Dispatcher::_method_stats(const Session &r_session, const
 	r["leases"] = handles_.lease_count();
 	r["peers"] = sessions_.size();
 	r["session_id"] = r_session.session_id;
+
+	// 传输层统计：与 io/ 的 WSServer::get_stats() 是同一份字典（同一个注入点）。
+	// 没有它，"IO 线程到底起没起"只能去 engine.stats 工具里看，而 agent 自己
+	// 该看的地方是 agent.stats（docs/04 §3 要求过这个字段）。
+	{
+		Dictionary io = transport_stats();
+		if (!io.is_empty()) {
+			r["io"] = io;
+		}
+	}
 
 	// 快路径的现场诊断：控制面据此判断"快路径到底在不在工作"。
 	// 只看 p50 分不清两种失败："快路径没接上"与"IO 线程没开"，

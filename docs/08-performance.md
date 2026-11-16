@@ -75,10 +75,11 @@
    `engine.classdb.describe`、大场景 `scene.tree.get`）会吃掉一帧的预算。M4 之后这些
    应该挪到 worker 或分片。当前 `max_peers=4` + 单连接下还能接受，但这是下一个要压的点。
 
-### 2.2 M4 IO 线程的 A/B 实测（2026-11-16，结论：方向对，验收线未达）
+### 2.2 M4 IO 线程的 A/B 实测（2026-11-16，验收线已达成）
 
-工具：`python benchmarks\run.py --ab --ab-rounds 3`（同一二进制内交替 `--agent-io-thread off/on`，
-1000 节点夹具，300 样本 / 30 热身，**不过滤慢样本**）。三次独立测量：
+工具：`python benchmarks\bench_rtt.py --io-thread both --ab-rounds 3 --start`
+（同一二进制内交替 `--agent-no-io-thread` / `--agent-io-thread`，
+1000 节点夹具，300 样本 / 30 热身，**不过滤慢样本**）。前三次测量：
 
 | 次序 | 二进制 sha256_16 | 轮数 | off p50 | on p50 | p50 变化 | p95 off→on | p99 off→on |
 |---|---|---|---|---|---|---|---|
@@ -99,18 +100,37 @@
    编译，它的 off 档 p50 比另两次高一半。→ **跑 A/B 的硬前提是机器上没有别的构建任务**，
    否则 p50 不可复现。这是当前最大的方法学风险，比代码缺陷更值得记住。
 
-**因此 M4 的开关默认仍是关**（`--agent-io-thread` 不写就是旧行为）。翻默认值的条件不变：
-在安静机器上 `--ab --ab-rounds 3` 稳定给出 p50 ≤ 3 ms。
-
 **要真进 3 ms，下一步不是再搬代码，而是让 `thread=any` 的方法跨线程执行**：
 `agent.stats`、`tools.list`、`tools.schema` 这类只读元信息方法完全不碰场景树，
 现在也排在主线程队列里等同一个帧边界。让它们在 IO 线程直接执行，才能绕开帧地板。
+
+#### 第四次测量：快路径接上之后（p50 ≤ 3 ms 达成，默认值已翻）
+
+`dispatch/dispatcher_fastpath.cpp` 把这些 `thread=any` 方法搬到 IO 线程直接渲染之后，
+在安静机器上重跑 `--io-thread both --ab-rounds 3`（每档 900 有效样本，交替后池化）：
+
+| 指标 | off（`--agent-no-io-thread`） | on（默认） | 变化 |
+|---|---|---|---|
+| p50 | 6.977 ms | **1.993 ms** | 3.50× |
+| p95 | 8.312 ms | **2.198 ms** | 3.78× |
+| p99 | 14.016 ms | **2.590 ms** | 5.41× |
+| max | 33.769 ms | **3.031 ms** | 11.14× |
+| 引擎自报每帧 p50 | 63 µs | **31 µs** | 2.03× |
+| 引擎自报每帧 p99 | 255 µs | **63 µs** | 4.05× |
+
+p50 达标 → **`--agent-io-thread` 自 2026-11-16 起默认开**（`--agent-no-io-thread` 退回帧泵）。
+与第三次 4.637 ms 的差距不是机器变快，而是那些方法不再回主线程排队：
+绕开帧地板（`low_processor_mode_sleep_usec` 6900 µs）才是关键。
+
+**为什么"off"必须显式传 `--agent-no-io-thread`**：翻默认值之前，基准脚本用
+"off = 不加参数"表达关闭。翻完之后那样写会让两档都跑在 IO 线程上，对照表仍会
+显示差别（纯噪声），结论会彻底错。基准脚本已改成两档都显式传参。
 
 **三道验收闸门（`run.py` 已实现，缺一不可）**：
 
 | 闸门 | 不通过会怎样 | 判据 |
 |---|---|---|
-| 变体真生效 | 参数没被识别，两次测的是同一配置 | 读 `engine.stats → agent.io.io_thread`，off 必须 false、on 必须 true |
+| 变体真生效 | 参数没被识别，两次测的是同一配置 | 读 `engine.stats`（或 `agent.stats`）的 `io.io_thread`，off 必须 false、on 必须 true |
 | 同一二进制 | 中间有人重编，差异混进构建差异 | 结果记 `engine_binary.sha256_16`，不一致即 `exit 2` |
 | 交替 + 池化 | 先 off 后 on，机器漂移被算成 off 的效果 | `--ab-rounds` 交替取样，同配置样本合并后再算分位数 |
 

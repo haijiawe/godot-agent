@@ -557,6 +557,16 @@ bool Dispatcher::try_handle_off_main_thread(int p_peer_id, const Dictionary &p_m
 		out += ",\"session_id\":";
 		_append_quoted(out, snap->session_id);
 
+		// 传输层统计：与主路径 _method_stats 调用同一个注入点、同一份字典。
+		// 放在 fastpath 块之前只是为了让两份响应的键序一致，便于直接 diff。
+		{
+			Dictionary io = transport_stats();
+			if (!io.is_empty()) {
+				out += ",\"io\":";
+				out += _to_std(JSON::stringify(io));
+			}
+		}
+
 		// 与主路径 _method_stats 同一份形状：同一个方法不管谁处理，字段必须一致。
 		// served_by 是唯一"额外"的信息，主路径也填，所以两份仍然对称。
 		out += ",\"fastpath\":{\"thread_agnostic\":[";

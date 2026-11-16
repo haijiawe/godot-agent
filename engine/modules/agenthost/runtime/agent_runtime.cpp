@@ -32,11 +32,15 @@ AgentHost::AgentHost() {
 	// 接线由 AgentHost 做而不是让 io 认识 dispatch —— 这正是 protocol/rpc_seam.h
 	// 存在的意义：两侧都只认抽象基类。
 	dispatcher = memnew(agenthost::Dispatcher);
-	// 唯一一个构造参数就是"要不要独立 IO 线程"。默认 false = 老的每帧 pump。
+	// 唯一一个构造参数就是"要不要独立 IO 线程"。默认 true（2026-11-16 起）：
+	// 干净机器上 A/B 实测 p50 6.977 ms -> 1.993 ms（3.50×），p99 14.016 -> 2.590，
+	// 达成 docs/08 §2.1 的 p50 ≤ 3 ms 验收线。要退回每帧 pump 用 --agent-no-io-thread。
 	ws = memnew(agenthost::WSServer(io_thread_requested));
 
 	dispatcher->set_sink(ws);
 	ws->set_handler(dispatcher);
+	// 传输层统计接到 ws：agent.stats 与 engine.stats 从此报同一份 io 字典。
+	dispatcher->set_transport_stats(&AgentHost::_transport_stats_thunk, this);
 
 	// 线程无关方法的旁路：开了 --agent-io-thread 时，agent.stats / tools.list /
 	// tools.schema 由 IO 线程直接算完回包，不再等主线程下一次 poll（帧地板的来源）。
@@ -115,6 +119,8 @@ AgentHost::~AgentHost() {
 
 	if (dispatcher) {
 		dispatcher->set_sink(nullptr);
+		// 先断传输统计再删 ws：反过来会让 dispatcher 拿着已释放的 ws 指针。
+		dispatcher->set_transport_stats(nullptr, nullptr);
 		dispatcher->set_undo_service(nullptr);
 		memdelete(dispatcher);
 		dispatcher = nullptr;
@@ -169,11 +175,19 @@ void AgentHost::_read_cmdline() {
 			continue;
 		}
 		if (arg == "--agent-io-thread") {
-			// 把 socket 轮询搬到独立线程（M4）。默认关，且**必须显式给这个开关**：
-			// 关掉时行为和 M1–M3 完全一致，才能用同一份二进制做 A/B 基准。
-			// 线程起不来看起来像"这个开关没用"，所以 ws_server 那边创建失败会在
-			// stats.io_thread 里如实写 false 并打 WARN，不做静默降级。
+			// 兼容开关：本来这是"打开 IO 线程"的唯一办法，现在默认就开，
+			// 保留它只为不打断已经写进脚本/文档的命令行。
 			io_thread_requested = true;
+			token = String();
+			continue;
+		}
+
+		if (arg == "--agent-no-io-thread") {
+			// 逃生口。为什么默认开还要留关的开关：线程调度是平台相关的，
+			// 某个平台（或某个显卡驱动/杀软钩子）上出问题时，用户必须能在
+			// 不重编引擎的前提下退回每帧 pump，否则这个默认值就成了单点。
+			// 另外基准要跑 A/B 也必须能在同一份二进制上关掉它。
+			io_thread_requested = false;
 			token = String();
 			continue;
 		}
@@ -263,6 +277,15 @@ bool AgentHost::_undo_available_thunk(void *p_ctx) {
 	}
 	// 每次问当前真值，不缓存：编辑器单例在构造之后才出现。
 	return self->undo_service->is_available();
+}
+
+Dictionary AgentHost::_transport_stats_thunk(void *p_ctx) {
+	const AgentHost *self = static_cast<const AgentHost *>(p_ctx);
+	if (self == nullptr || self->ws == nullptr) {
+		return Dictionary();
+	}
+	// 每次现取：帧数、队列深度、IO 线程状态都在变，缓存一份就等于报假账。
+	return self->ws->get_stats();
 }
 
 void AgentHost::set_enabled(bool p_enabled) {

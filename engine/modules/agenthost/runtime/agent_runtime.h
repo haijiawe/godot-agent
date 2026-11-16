@@ -80,7 +80,10 @@ class AgentHost : public Object {
 	// 基准（--agent-io-thread 有/无各跑一遍 bench_rtt.py），不用编两个产物。
 	// 为什么把这个开关放在 AgentHost 而不是让它自己读命令行：io/ 不该知道
 	// "引擎怎么传参"这种宿主细节，io/ 只接受一个构造布尔。
-	bool io_thread_requested = false;
+	// 默认开（2026-11-16）：干净机器 A/B 实测 p50 6.977 -> 1.993 ms（3.50x），
+	// 达成 p50 <= 3 ms 验收线。--agent-no-io-thread 是逃生口，理由见 .cpp 里
+	// 该开关处的注释（线程调度平台相关，出问题要能不重编就退回）。
+	bool io_thread_requested = true;
 
 	// process_frame 的连接是否已建立（要在析构里按同样条件断开）。
 	bool frame_hooked = false;
@@ -100,6 +103,10 @@ class AgentHost : public Object {
 	//
 	// 用静态成员函数而不是 lambda：不需要捕获、不需要堆分配，函数指针即可。
 	static bool _undo_available_thunk(void *p_ctx);
+
+	// 传输层统计的注入 thunk：把 dispatch/ 的裸函数指针接到 ws->get_stats()。
+	// 放静态成员而不是 lambda，因为 dispatch 只认 (void*) 上下文，不需要捕获。
+	static Dictionary _transport_stats_thunk(void *p_ctx);
 
 	// 第一帧之前建好 process_frame 连接；顺带处理 autostart。
 	// 通过 MessageQueue::push_callable 排队，所以它一定在主循环起来之后才跑。

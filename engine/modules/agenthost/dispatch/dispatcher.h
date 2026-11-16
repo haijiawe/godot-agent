@@ -96,6 +96,18 @@ public:
 	// 当前撤销是否可用（每次调用都问 p_fn 的真值）。
 	bool is_undo_available() const;
 
+	// 传输层统计（连接数、帧数、IO 线程状态、队列深度……）的注入点。
+	//
+	// 为什么不让 dispatch/ 直接持有 WSServer：和 protocol/rpc_seam.h 同一个理由——
+	// dispatch 与 io 各自可编译、可单独测试，任何一侧重写都不该拖动另一侧。
+	// 为什么是"每次现取"而不是构造时拷一份数字：IO 线程状态和队列深度随时在变，
+	// 报一份过期快照比不报更糟（agent 会按错的前提做判断）。
+	// 线程约束：实现方（WSServer::get_stats）在 IO 线程模式下只读原子量，
+	// 因此本函数主线程与 IO 线程都可安全调用。
+	typedef Dictionary (*TransportStatsFn)(void *p_ctx);
+	void set_transport_stats(TransportStatsFn p_fn, void *p_ctx = nullptr);
+	Dictionary transport_stats() const; // 未注入时返回空 Dictionary
+
 	ToolRegistry &registry() { return registry_; }
 	const ToolRegistry &registry() const { return registry_; }
 
@@ -368,6 +380,10 @@ private:
 	// 不可用（或 undo_ 为空）时，所有 ToolDef::undo == true 的工具从 tools.list 里消失。
 	UndoAvailabilityFn undo_available_fn_ = nullptr;
 	void *undo_available_ctx_ = nullptr;
+
+	// 传输层统计的注入（见 set_transport_stats）。
+	TransportStatsFn transport_stats_fn_ = nullptr;
+	void *transport_stats_ctx_ = nullptr;
 
 	ToolRegistry registry_;
 	HandleTable handles_;

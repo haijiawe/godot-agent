@@ -17,10 +17,11 @@
     python bench_rtt.py --strict             # 超预算就 exit 1
 
 用法（自己起引擎，可以给定额外启动参数）：
-    python bench_rtt.py --start --engine-args "--agent-io-thread"
+    python bench_rtt.py --start --engine-args "--agent-no-io-thread"
     python bench_rtt.py --start --io-thread on --json .work/rtt_on.json
 
-用法（A/B 对照：同一个 exe，不带 / 带 `--agent-io-thread` 各跑一轮）：
+用法（A/B 对照：同一个 exe，`--agent-no-io-thread` / `--agent-io-thread` 各跑一轮。
+引擎自 2026-11-16 起默认开 IO 线程，所以两档都显式传参，不靠"加不加"区分）：
     python bench_rtt.py --start --io-thread both
     python bench_rtt.py --compare .work/rtt_off.json .work/rtt_on.json
 
@@ -55,9 +56,14 @@ BUDGET_MAX_MS = 30.0
 #: A/B 两轮差异小于这个比例，判定为"落在噪声内"——此时不能宣称参数有效果。
 NOISE_RATIO = 0.05
 
-#: 打开 IO 线程的启动参数。写死在这里而不是命令行默认值里，
-#: 是因为它只是"当前要验证的那个改动"，将来换参数只改这一行 + 用 --engine-args。
+#: 打开 / 关闭 IO 线程的启动参数。
+#:
+#: 2026-11-16 起引擎默认就开 IO 线程（A/B 实测 p50 6.977 -> 1.993 ms），
+#: 所以 "off" 这一档**必须显式传 `--agent-no-io-thread`**。这里曾经用
+#: "off = 不加参数"来表达关闭，翻默认值之后那样写会让两档都跑在 IO 线程上，
+#: 对照表看起来仍然有差别（其实是噪声），结论就完全错了。
 IO_THREAD_FLAG = "--agent-io-thread"
+NO_IO_THREAD_FLAG = "--agent-no-io-thread"
 
 
 def measure(rpc, method: str, samples: int, warmup: int, timeout_ms: int):
@@ -240,8 +246,11 @@ def run_round(args, variant: str) -> dict:
     要改启动参数就必须自己起引擎）。
     """
     extra = list(args.engine_args_list)
+    # 两档都显式传参：引擎默认开，靠"加不加"区分会让 off 档也跑在 IO 线程上。
     if variant == "on":
         extra.append(IO_THREAD_FLAG)
+    elif variant == "off":
+        extra.append(NO_IO_THREAD_FLAG)
 
     engine = None
     result = {}
@@ -566,7 +575,8 @@ def compare_files(path_a: Path, path_b: Path) -> int:
         print("    如果你确认该参数已实现，请依次检查：")
         print("      1. 引擎是不是最新构建（exe 时间戳 / scons 增量有没有真的重编）")
         print(f"      2. 该参数有没有被引擎解析（引擎日志里搜 {IO_THREAD_FLAG}）")
-        print("      3. 传参数的方式：--engine-args \"--agent-io-thread\" 或 --io-thread on")
+        print(f"      3. 传参数的方式：--engine-args \"{IO_THREAD_FLAG}\" 或 --io-thread on；")
+        print(f"         --engine-args \"{NO_IO_THREAD_FLAG}\" 或 --io-thread off")
         for tag, doc in (("A", a), ("B", b)):
             mentioned = doc.get("engine_log_mentioned_extra_args")
             if doc.get("engine_args") and mentioned is False:
@@ -651,7 +661,7 @@ def main() -> int:
             # 一前一后跑会把漂移记到被比较的那个变量头上。
             for variant in ("off", "on"):
                 print(f"\n{'#' * 70}\n# 第 {r + 1}/{rounds} 轮 · 配置 {variant}"
-                      f"（{'加 ' + IO_THREAD_FLAG if variant == 'on' else '不加参数'}）\n{'#' * 70}")
+                      f"（{'加 ' + IO_THREAD_FLAG if variant == 'on' else '加 ' + NO_IO_THREAD_FLAG}）\n{'#' * 70}")
                 doc = run_round(args, variant)
                 us = doc.get("samples_us") or []
                 if not us:

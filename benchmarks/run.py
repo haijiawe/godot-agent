@@ -78,7 +78,8 @@ def run_child(name: str, argv: list[str]) -> int:
 
 
 def run_ab(args) -> int:
-    """A/B 模式：同一个 exe，分别以"不带/带 --agent-io-thread"各跑一轮 rtt 再对照。
+    """A/B 模式：同一个 exe，分别以 `--agent-no-io-thread` / `--agent-io-thread`
+    各跑一轮 rtt 再对照（引擎默认开 IO 线程，所以关闭那一档必须显式传参）。
 
     为什么交给 bench_rtt.py 而不是在这里起两次引擎：对照表、分位数差值、判定
     都属于 rtt 的职责；run.py 只负责夹具和参数透传，一次子进程调用就够。
@@ -109,7 +110,7 @@ def main() -> int:
     p = argparse.ArgumentParser(description="基准入口：起引擎 → 跑基准 → 汇总")
     p.add_argument("--suite", choices=sorted(SUITES), default="quick", help="基准集合（默认 quick）")
     p.add_argument("--ab", action="store_true",
-                   help="A/B 模式：对同一个 exe 跑两轮 rtt（不带/带 --agent-io-thread）并出对照表")
+                   help="A/B 模式：对同一个 exe 跑两轮 rtt（--agent-no-io-thread / --agent-io-thread）并出对照表")
     p.add_argument("--ab-samples", type=int, default=300, help="A/B 每轮有效样本数（默认 300）")
     p.add_argument("--ab-warmup", type=int, default=30, help="A/B 每轮热身数（默认 30）")
     p.add_argument("--ab-rounds", type=int, default=1,

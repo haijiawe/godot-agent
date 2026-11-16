@@ -253,10 +253,13 @@ agent            IO 线程                          主线程（Main::iteration�
 
 #### 开关与回退（A/B 量出来才有说服力）
 
-新增启动参数 `--agent-io-thread`（默认**关**）。关着=现在的行为，开着=IO 线程。
-理由：这不是"更好所以直接上"，而是"用数据证明更好"。必须能在同一台机器上
-量出 `--agent-io-thread` 开/关的 `bench_rtt.py` 对比，p50 从 7.5 ms 降到
-≤ 3 ms 才把默认值翻过来。翻不过来就保持关，别为了"架构更对"牺牲可用性。
+两个启动参数：`--agent-io-thread`（开）、`--agent-no-io-thread`（关）。
+**默认开**（2026-11-16 翻的）。这不是"更好所以直接上"：先按可量的标准写了
+"p50 从 7.5 ms 降到 ≤ 3 ms 才翻默认值"，测出来 p50 = 1.993 ms 才翻。
+
+为什么还留一个关掉它的开关：线程调度是平台相关的，某个平台或某个杀软/显卡
+驱动钩子上出问题时，用户必须能不重编引擎就退回每帧 pump；另外 A/B 基准要
+在同一份二进制上跑两档，也只能靠显式参数。
 
 #### 实测结果（已经是跑出来的数字，不是预期）
 
@@ -285,8 +288,28 @@ agent            IO 线程                          主线程（Main::iteration�
 
 **要真进 ≤3 ms，下一步不是继续搬代码**，而是让 `thread=any` 的只读元信息方法
 （`agent.stats`、`tools.list`、`tools.schema`）直接在 IO 线程执行，绕开帧地板。
-`--agent-io-thread` **默认仍关**，翻默认值的条件不变：安静机器上
-`--ab --ab-rounds 3` 稳定跑出 p50 ≤ 3 ms。
+这件事后来做成了（`dispatch/dispatcher_fastpath.cpp`），于是有了下面第四次测量。
+
+#### 第四次实测：翻了默认值的那一次（快路径接上之后）
+
+`python benchmarks/bench_rtt.py --io-thread both --ab-rounds 3 --samples 300 --warmup 30 --start`
+（安静机器、同一二进制、交替取样后池化、不过滤慢样本，每档 900 个有效样本）：
+
+| 指标 | 关 IO 线程 | 开 IO 线程 | 变化 |
+|---|---|---|---|
+| p50 | 6.977 ms | **1.993 ms** | 3.50× |
+| p95 | 8.312 ms | **2.198 ms** | 3.78× |
+| p99 | 14.016 ms | **2.590 ms** | 5.41× |
+| max | 33.769 ms | **3.031 ms** | 11.14× |
+| 引擎自报每帧 p50 | 63 µs | **31 µs** | 2.03× |
+| 引擎自报每帧 p99 | 255 µs | **63 µs** | 4.05× |
+
+**p50 ≤ 3 ms 达成** → `--agent-io-thread` 从这一版起默认开。
+与第三次（4.637 ms）的差别不是"机器变快了"，而是快路径接上了：`agent.stats`
+这类 `thread=any` 方法不再回主线程排队，直接在 IO 线程渲染。
+
+翻默认值之后又跑了一遍两档回归（M1 244 条 / M3 126 条，各 0 失败），
+并用 `fastpath.served_by` 与 `io.io_thread` 两个字段确认两档真的不同配置。
 
 #### 关闭顺序（写错会崩在退出时）
 
@@ -304,9 +327,16 @@ AgentHost 析构
 
 #### 这一节要交付的统计字段
 
-`agent.stats` 里加：`io_thread`（bool，当前是否真跑在独立线程）、
-`inbox_depth`、`outbox_depth`、`frames_decoded`（IO 线程解码计数）、
-`decode_us` 直方图（p50/p99）。没有这些，"IO 线程到底有没有生效"只能靠信。
+`agent.stats` 与 `engine.stats` 都报同一个 `io` 字典（都来自
+`WSServer::get_stats()`，通过 `Dispatcher::set_transport_stats()` 注入）：
+
+`io_thread`（bool，当前是否真跑在独立线程）、`inbox_depth`、`outbox_depth`、
+`frames_decoded`（IO 线程解码计数）、`decode_us_p50` / `decode_us_p99`、
+`io_loops`、`inbox_dropped`。
+
+没有这些，"IO 线程到底有没有生效"只能靠信。两个面报同一份的原因：agent 自己
+看 `agent.stats`，运维脚本看 `engine.stats` 工具，两边数字不一致时没人知道该信谁。
+快路径渲染的那一份也走同一个注入点，所以两份连键序都一致。
 
 ### 线程亲和标注
 
