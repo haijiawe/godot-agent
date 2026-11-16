@@ -98,6 +98,7 @@ private:
 	// 4xx/5xx 的响应体不是 SSE，整段收下来当错误正文（见 llm_stream.cpp 的
 	// PHASE_REQUESTING 分支）。混在一起解析会让用户只看到一个状态码。
 	bool error_body_mode = false;
+	bool body_seen = false;
 	String error_body_text;
 	double timeout_sec = 0;
 	uint64_t deadline_usec = 0;

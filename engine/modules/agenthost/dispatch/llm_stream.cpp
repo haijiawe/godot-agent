@@ -192,19 +192,43 @@ void LlmStream::poll() {
 			}
 
 			case PHASE_READING: {
-				int guard = 0;
-				while (true) {
-					const PackedByteArray chunk = client->read_response_body_chunk();
-					if (chunk.size() == 0) {
-						break;
-					}
-					_feed(chunk.ptr(), int(chunk.size()));
-					if (++guard > 64) {
-						break; // 单个分片过大时让出这一帧
+				// 只有 status == STATUS_BODY 时才有正文可读。别的时候调
+				// read_response_body_chunk() 会被引擎断言（`status != STATUS_BODY`
+				// → 返回空 PackedByteArray + 一条 ERROR），日志里看着像出错了。
+				if (status == HTTPClient::STATUS_BODY) {
+					int guard = 0;
+					while (true) {
+						// 每读一块之后引擎可能已经把状态推成 CONNECTED/DISCONNECTED，
+						// 这时再调一次就会命中 `status != STATUS_BODY` 断言并打 ERROR。
+						// 所以判断必须放进循环里，不能只在进循环前看一次。
+						if (client->get_status() != HTTPClient::STATUS_BODY) {
+							break;
+						}
+						const PackedByteArray chunk = client->read_response_body_chunk();
+						if (chunk.size() == 0) {
+							break;
+						}
+						_feed(chunk.ptr(), int(chunk.size()));
+						if (++guard > 64) {
+							break; // 单个分片过大时让出这一帧
+						}
 					}
 				}
 				if (phase != PHASE_READING) {
 					return; // 已经被 [DONE] 或错误收尾
+				}
+				// body 读完且连接还在（keep-alive）时引擎把状态推回 STATUS_CONNECTED。
+				// 有些中转不发 [DONE]，这时它是"正常结束"，不是"还在等"。
+				if (status == HTTPClient::STATUS_CONNECTED) {
+					if (error_body_mode) {
+						_fail(String::utf8("HTTP ") + itos(http_status) + String::utf8("：") + error_body_text.strip_edges());
+					} else if (body_seen) {
+						phase = PHASE_DONE;
+					} else {
+						_fail(String::utf8("服务端结束了响应但没有任何内容"));
+					}
+					client->close();
+					return;
 				}
 				if (status == HTTPClient::STATUS_DISCONNECTED) {
 					// 服务端直接关连接（有些中转不发 [DONE]）：把已经写下的
@@ -231,6 +255,9 @@ void LlmStream::poll() {
 }
 
 void LlmStream::_feed(const uint8_t *p_data, int p_size) {
+	if (p_size > 0) {
+		body_seen = true;
+	}
 	if (error_body_mode) {
 		error_body_text += String::utf8((const char *)p_data, p_size);
 		return;
