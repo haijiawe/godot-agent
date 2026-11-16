@@ -118,6 +118,12 @@ engine/modules/agenthost/
 ├── metrics/                       固定桶直方图（零引擎依赖，可单独测）
 │   └── histogram.h/.cpp
 │
+├── event/                         事件采集与出站
+│   ├── event_hub.h/.cpp           信号源接线、每帧合并、限流与丢弃
+│   ├── engine_logger.h/.cpp       Logger 子类，把引擎日志变成 log 事件
+│   ├── task_queue.h/.cpp          帧切片任务队列（task.progress / task.finished）
+│   └── README.md
+│
 ├── tools/
 │   └── builtin/                   手写工具
 │       ├── scene_tools.cpp        scene.tree.get / node.get / node.find
@@ -125,9 +131,24 @@ engine/modules/agenthost/
 │       ├── resource_tools.cpp     resource.* / fs.* / engine.info|stats / render.screenshot
 │       ├── engine_tools.cpp       engine.classdb.describe
 │       ├── editor_tools.cpp       editor.undo / selection.get / scene.open
+│       ├── editor_ui_tools.cpp    editor_ui 的注册表与 ParamSpec
+│       ├── editor_ui_read_tools.cpp   query / hold / observe / command.list / viewport.get
+│       ├── editor_ui_view_tools.cpp   camera / focus / command.run
+│       ├── editor_ui_write_tools.cpp  input.* / dialog.cancel|accept
+│       ├── editor_ui_internal.h   editor_ui 共用 helper
+│       ├── editor_ui_risk_internal.h  风险分级表 + 快捷键派发（T3 用）
+│       ├── input/                 T3 视口输入注入（见该目录 README）
+│       │   ├── input_internal.h          事件计划与坐标换算 helper
+│       │   ├── viewport_pointer_tools.cpp  click_at / drag
+│       │   ├── viewport_gizmo_tools.cpp    gizmo_drag / box_select
+│       │   └── README.md
 │       ├── scene_internal.h       写工具共用的小函数
 │       ├── register_builtin_tools.h/.cpp
 │       └── README.md
+│
+├── ui/                            编辑器内面板（只渲染快照，不碰后端）
+│   ├── agent_dock.h/.cpp          EditorDock 子类：端点、最近调用、事件流
+│   └── README.md
 │
 └── undo/                          撤销接缝（dispatch 只认前向声明）
     ├── undo_seam.h                UndoService 抽象 + UndoOutcome + 工厂
@@ -465,3 +486,38 @@ EditorNode::add_init_callback(_editor_init);   // 拿到 EditorNode 后再起服
 一句话：**控制面看不到引擎内部，只能看字符串。**
 撤销事务、句柄校验、线程编组、每帧预算——全部依赖引擎内部状态，
 放在进程外就只能靠"猜"，那就是现在所有外部工具的通病。
+
+## 10. 编辑器内面板（agent 在 Godot 里的可见位置）
+
+模块除了网络端点，还在编辑器里注册一个 dock：
+
+```
+右下角 dock 区 → 标签 "Agent"（AgentDock，编辑器构建才有）
+  ● 监听 127.0.0.1:<port> · <档位>     ← 端点与启动档，一眼看出 agent 在不在
+  能力位 N · 工具 M · 连接 K           ← 客户端能看见多少东西
+  请求 N · 错误 M · 事件发出 N · 丢弃 M
+  [复制地址]                           ← 把 ws://127.0.0.1:port 复制走
+  最近调用 时间 / 工具 / 结果           ← 最近 24 条（环形缓冲 64）
+  事件流（合并前）                      ← 最近 24 条，合并之前的原始条目
+```
+
+**设计上它什么都不认识。** `AgentDock::refresh(const Dictionary &)` 只吃一个
+快照字典，里面没有 `Dispatcher*`、没有 `EventHub*`、没有任何 `agenthost::` 类型。
+所以：
+
+- dock 不持有后端指针 → `AgentHost` 析构后它只是停止更新，没有悬空风险；
+- 面板永远显示不了后端没暴露的数据（"面板没显示"＝后端确实没记录）；
+- 数据来源是两个环形缓冲：`Dispatcher::get_recent_calls()`（含失败的调用，
+  带错误码）与 `EventHub::get_recent_events()`（合并**之前**的原始条目，
+  所以能看见 3 条 log 而 `scene.changed` 只出现在一帧里）。
+
+**它为什么不是"agent 的界面"**：面板是只读仪表盘，不是对话入口。真正的入口
+仍然是 WebSocket 端点，外面接 `agentctl` / `agenthost-mcp` / 自写客户端。
+在面板里让 agent 干活，得先有一个带 LLM 的客户端——那不在本模块范围内。
+这份诚实写在这里，是为了避免"看到面板就以为有对话窗口"。
+
+**开关**：面板始终注册（编辑器构建），但只在带 `--agent-port` 启动时才有内容；
+不带端口时它显示"未监听"，这正是出问题时要看的第一个信号。
+
+**刷新节奏**：`_on_process_frame()` 每 30 帧（约 0.5 s）调一次 `refresh`，
+且只在 `call_seq` / `event_seq` 变化时重建控件——静止时零分配。

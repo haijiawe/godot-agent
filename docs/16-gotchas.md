@@ -369,3 +369,62 @@ inline Dictionary _err_runtime(const String &p_param, const char *p_fix);  // �
 报的是 `SyntaxError: invalid syntax`，光标位置让人以为是别的行。
 中文引号要用「」。写完立刻 `python test_m4.py --self-test` 能三步内抓到，
 不要等真机跑完才看。
+
+## 7.37 `emit_signal("gui_input")` 到不了 `_gui_input()` 虚函数
+
+`Control::_call_gui_input()`（`scene/gui/control.cpp:2623-2637`）的顺序是
+**先 emit 信号、再 `GDVIRTUAL_CALL`、最后调 `gui_input(p_event)` 虚函数**。
+`Node3DEditorViewport` 的鼠标处理全写在那个虚函数里，所以模拟输入只发信号
+等于什么都没发生（`applied=false`，且不报错）。
+
+**但改成 `viewport->push_input(event, true)` 也没有修好**（2026-11-17 真窗口复测：
+click_at / drag / box_select 仍全部 `applied=false`，`handled=false`）。
+所以"只发信号"只是第一层原因，第二层至今未定位，已知线索：
+
+- 3D 视口的输入处理是 `surface->connect(SceneStringName(gui_input),
+  callable_mp(this, &Node3DEditorViewport::_sinput))`（`node_3d_editor_viewport.cpp:6963`）
+  —— 挂在**信号**上，不是虚函数，所以最早那次"只 emit 信号"其实方向没错，
+  缺的更可能是坐标空间或 SubViewportContainer 的转发。
+- `_sinput` 里 `_edit.mouse_pos = b->get_position()`（:2358 / :2635）用的是
+  **事件在 surface 局部空间**的坐标；`Viewport::_gui_input_event` 会在
+  `_gui_call_input` 前把 mpos 换成控件局部（`viewport.cpp:1983`）。
+- 上游 `node_3d_editor_viewport.cpp:2033-2035` 的 `target_surface->emit_signal(...)`
+  是 freelook 的特例。
+
+结论：真窗口下的输入注入目前**不可用**，headless 下同样不可用。要修得先插桩
+确认事件是否到达 `_sinput`、到达时 `get_position()` 是多少。
+
+## 7.38 `RichTextLabel` 的跟随滚动是 `set_scroll_follow(bool)`
+
+不是 `set_scroll_following`，也没有 `set_follow_scroll`。`set_selection_enabled(bool)`
+存在，可以让用户手动选文本复制。
+
+## 7.39 `DisplayServer` 的头文件是 `servers/display/display_server.h`
+
+`servers/display_server.h` 不存在（4.8）。同理 `callable_mp` 要显式
+`#include "core/object/callable_mp.h"`。
+
+## 7.40 `JsonRpcClient` 对错误响应**抛异常**，不返回 `ok=false`
+
+`ws_client.JsonRpcClient.call()` 遇到 JSON-RPC 错误会抛 `RpcError`
+（带 `code`/`message`/`data`）。探针里要模拟"故意失败一次"的调用，必须
+`except RpcError`，否则整段探针在第一个错误调用就崩，看起来像引擎挂了。
+
+## 7.41 真窗口截图：按 pid 找不到窗口，抢焦点还会被别的窗口盖住
+
+`.console.exe` 是启动器，真正的窗口属于它的子进程 → 按 pid 找不到。
+要按**窗口标题子串**用 `EnumWindows` 找。
+
+更麻烦的是抢焦点：`SetForegroundWindow` 之后如果在 Python 里 `sleep` 再截图，
+中间可能被别的窗口抢走（实测被聊天窗整块盖住）。可靠做法是把
+"最大化 → 置顶 → 置前 → sleep → CopyFromScreen" 全塞进**同一段 PowerShell**，
+中间不经过 Python。
+
+## 7.42 `scene.node.create` 的 `parent` 是整数句柄，不是路径
+
+`{"parent": "/root/Main"}` → `-32602 parent 应为整数`。标准姿势：
+`scene.node.find {"path": "/root/Main"}` 拿 `result.matches[0].handle`，
+再用 `{"parent": handle, "type": "Node3D", "name": "..."}`。
+
+另外：端口一就绪不等于编辑器就绪（文件系统还在扫），此时 `scene.node.find`
+会回 `not_found`。探针要**重试到成功**，否则会得到"偶发失败"的假象。

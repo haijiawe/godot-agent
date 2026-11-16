@@ -262,6 +262,21 @@ file_types  = [".cpp", ".h", ".md"]
 max_files   = 25
 status      = "active"
 
+# input/ 是"分组"而不是"分层"：它和父目录同为 layer 3，只是把这四个 L3 工具的约 2200 行
+# 拆成 3 个文件。父目录的直接子项已顶到规则 3 的宽度上限（15），所以用子目录换宽度——
+# 这也是布局规则 3 给的唯一正解。depends 与父目录一致：helper 要用 ToolContext、
+# _check_keys、_snapshot_after，工具实现要碰 editor/（视口、gizmo、撤销）。
+[[dir]]
+path        = "engine/modules/agenthost/tools/builtin/input"
+purpose     = "L3 输入注入工具：视口指针与 gizmo 拖拽，含事件计划与坐标换算 helper"
+owner       = "engine"
+layer       = 3
+depends     = ["protocol", "handle", "undo", "event", "metrics", "dispatch"]
+forbidden   = ["io"]
+file_types  = [".cpp", ".h", ".md"]
+max_files   = 10
+status      = "active"
+
 # ===========================================================================
 # layer 4 — 引擎集成与入口
 # ===========================================================================
@@ -275,6 +290,20 @@ depends     = ["io", "dispatch", "undo", "event", "protocol", "metrics"]
 forbidden   = []
 file_types  = [".cpp", ".h", ".md"]
 max_files   = 15
+status      = "active"
+
+# ui/ 是 layer 4 里的"只读视图"：它一行业务逻辑都没有，只把 runtime 每 30 帧
+# 组装好的快照画成三块（端点与档位、最近调用、事件流）。所以 depends 是空的——
+# 它连 dispatch/ event/ 的头文件都不 include，改面板不会逼着后端跟着改。
+[[dir]]
+path        = "engine/modules/agenthost/ui"
+purpose     = "编辑器内 AgentHost 面板：端点档位、最近调用、事件流（只渲染快照）"
+owner       = "engine"
+layer       = 4
+depends     = []
+forbidden   = ["io"]
+file_types  = [".cpp", ".h", ".md"]
+max_files   = 10
 status      = "active"
 
 # ===========================================================================

@@ -170,6 +170,25 @@ public:
 	int session_count() const { return sessions_.size(); }
 	int queued_count() const { return int(queue_.size()) - queue_head_; }
 
+	// 面板（ui/agent_dock.cpp）要的两个上限数字：注册表里一共登记了多少工具、
+	// 启动档给了多少能力位。两者都与"某个会话当下能看见多少"无关——前者是
+	// 编译期事实，后者由启动参数决定。会话级的可见数量只有 tools.list 才知道，
+	// 面板不重复算一遍，免得两个地方各有一套过滤逻辑。
+	int tool_count() const { return registry_.size(); }
+	int launch_capability_count() const { return int(launch_capabilities_.size()); }
+
+	// 最近调用记录（环形，最多 kMaxRecentCalls 条，新的在末尾）。
+	//
+	// 为什么不从已有的统计里推：直方图只有分布，回答"刚才那三次为什么失败"
+	// 必须看到**逐条**的工具名、结果码与耗时。这份记录只在主线程写
+	// （_execute_inner 唯一一处），读者也是主线程上的编辑器面板，所以不加锁——
+	// 与 events_stats_json_ 那种"IO 线程要读"的场景是两回事。
+	//
+	// 返回 Array[Dictionary]，键：method / tool / ok / code / message / ms。
+	Array get_recent_calls(int p_max = 32) const;
+	// 累计记录条数。面板用它判断"这一帧有没有新增"，比比较整个数组便宜。
+	uint64_t recent_call_seq() const { return recent_call_seq_; }
+
 	uint64_t requests_total() const { return requests_total_.load(std::memory_order_relaxed); }
 	uint64_t errors_total() const { return errors_total_.load(std::memory_order_relaxed); }
 
@@ -491,6 +510,23 @@ private:
 	mutable std::mutex events_stats_mutex_;
 	std::string events_stats_json_;
 	uint64_t events_stats_tick_ = 0;
+
+	// 最近调用（环形）。与 EventHub::recent_ 同一手法：定长、追加 O(1)、
+	// 满了 remove_at(0) 搬 64 个结构——比维护 head 索引简单，也不会出现
+	// "索引绕回之后忘记模"这类错误。
+	struct RecentCall {
+		String method;
+		String tool; // tools.call 时为被调工具名，其它方法为空
+		bool ok = true;
+		int code = 0;
+		String message;
+		uint64_t usec = 0;
+		uint64_t msec = 0; // 记录时刻（OS::get_ticks_msec），面板用来排版时间
+	};
+	static constexpr int kMaxRecentCalls = 64;
+	Vector<RecentCall> recent_calls_;
+	uint64_t recent_call_seq_ = 0;
+	void _record_call(const String &p_method, const String &p_tool, const CallResult &p_cr, uint64_t p_usec);
 
 	ToolRegistry registry_;
 	HandleTable handles_;

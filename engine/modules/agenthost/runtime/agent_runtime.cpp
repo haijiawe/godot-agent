@@ -10,6 +10,12 @@
 #include "core/string/print_string.h"
 #include "scene/main/scene_tree.h"
 
+#ifdef TOOLS_ENABLED
+// 编辑器面板。放在 TOOLS_ENABLED 里：template 构建没有 editor/，也不该有 dock。
+#include "editor/docks/editor_dock_manager.h"
+#include "ui/agent_dock.h"
+#endif
+
 AgentHost *AgentHost::singleton = nullptr;
 
 // 一行命令行参数的长度上限（防御用）。真实的 --agent-port 参数不会超过这个长度，
@@ -293,6 +299,70 @@ void AgentHost::_read_cmdline() {
 	}
 }
 
+#ifdef TOOLS_ENABLED
+void AgentHost::_ensure_dock() {
+	if (dock != nullptr) {
+		return;
+	}
+	// 只在编辑器里挂：游戏运行时既没有编辑器 dock，也不该去碰 editor/。
+	if (!Engine::get_singleton()->is_editor_hint()) {
+		return;
+	}
+	// 单例在编辑器构造早期是空的（我们的 AgentHost 在 SCENE 级就建好了）。
+	// 拿不到就等下一帧，不排队也不计重试次数——每帧问一次是最便宜的做法。
+	EditorDockManager *mgr = EditorDockManager::get_singleton();
+	if (mgr == nullptr) {
+		return;
+	}
+	dock = memnew(AgentDock());
+	mgr->add_dock(dock);
+	// add_dock 之后立刻让它可见：用户从没保存过带 Agent 的布局，不主动显示
+	// 的话第一次见到的只是"菜单里多了一项"。
+	dock->make_visible();
+	// 建完先喂一次快照，避免面板停在"等待引擎就绪"那句占位文案上。
+	_refresh_dock();
+}
+
+void AgentHost::_refresh_dock() {
+	if (dock == nullptr) {
+		return;
+	}
+	Dictionary snap;
+
+	// 档位文字：四级台阶按"最高者胜"判断，顺序与构造函数里的授予顺序一致
+	// （全通 > 危险 > 写入 > 只读）。
+	String tier = String::utf8("只读");
+	if (all_requested) {
+		tier = String::utf8("全通");
+	} else if (danger_requested) {
+		tier = String::utf8("危险");
+	} else if (write_requested) {
+		tier = String::utf8("写入");
+	}
+	snap["tier"] = tier;
+	snap["listening"] = is_listening();
+	snap["port"] = listen_port;
+
+	if (dispatcher != nullptr) {
+		snap["caps"] = dispatcher->launch_capability_count();
+		snap["tools"] = dispatcher->tool_count();
+		snap["peers"] = dispatcher->session_count();
+		snap["requests"] = int64_t(dispatcher->requests_total());
+		snap["errors"] = int64_t(dispatcher->errors_total());
+		snap["calls"] = dispatcher->get_recent_calls(32);
+		snap["call_seq"] = int64_t(dispatcher->recent_call_seq());
+	}
+	if (event_hub != nullptr) {
+		const Dictionary es = event_hub->get_stats();
+		snap["events_sent"] = es.get("sent", 0);
+		snap["events_dropped"] = es.get("dropped", 0);
+		snap["events"] = event_hub->get_recent_events(32);
+		snap["event_seq"] = int64_t(event_hub->recent_event_seq());
+	}
+	dock->refresh(snap);
+}
+#endif // TOOLS_ENABLED
+
 void AgentHost::_hook_frame() {
 	SceneTree *tree = SceneTree::get_singleton();
 
@@ -347,6 +417,19 @@ void AgentHost::_on_process_frame() {
 
 		event_hub->tick();
 	}
+
+#ifdef TOOLS_ENABLED
+	// 面板维护放在"是否在监听"早退之前：用户没带 --agent-port 时，面板恰恰
+	// 应该显示"未监听"，而不是干脆不出现。
+	_ensure_dock();
+	if (dock != nullptr) {
+		// 每 30 帧刷一次（60fps 约 0.5 s）。面板读的是环形缓冲里的定长快照，
+		// 刷得再快也只是重复渲染同一批行。
+		if ((++dock_refresh_tick % 30) == 0) {
+			_refresh_dock();
+		}
+	}
+#endif
 
 	if (!ws || !ws->is_listening()) {
 		return;

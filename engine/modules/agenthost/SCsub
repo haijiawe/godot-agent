@@ -34,6 +34,9 @@ env_agenthost.add_source_files(env.modules_sources, "dispatch/*.cpp")
 env_agenthost.add_source_files(env.modules_sources, "handle/*.cpp")
 env_agenthost.add_source_files(env.modules_sources, "tools/*.cpp")
 env_agenthost.add_source_files(env.modules_sources, "tools/builtin/*.cpp")
+# L3 输入注入工具收在子目录里：它们原先与全部 helper 同一个 2088 行的 TU，超过单文件上限；
+# 而 tools/builtin 的直接子项已顶到布局规则的宽度上限，所以按"分组"下沉一层。
+env_agenthost.add_source_files(env.modules_sources, "tools/builtin/input/*.cpp")
 
 # M3：撤销事务（undo/）。整个实现包在 #ifdef TOOLS_ENABLED 里，
 # template 构建时这些 TU 编成空单元，不会把编辑器依赖带进发布版。
@@ -46,6 +49,10 @@ env_agenthost.add_source_files(env.modules_sources, "scene_util/*.cpp")
 
 # M4：事件流（event/）。采集场景/选择变更并推给订阅者。
 env_agenthost.add_source_files(env.modules_sources, "event/*.cpp")
+
+# 编辑器面板（ui/）。整份实现包在 #ifdef TOOLS_ENABLED 里，template 构建编成空单元。
+# 单独一行而不是塞进 *.cpp：面板只该在编辑器构建里出现，目录可见就是提醒。
+env_agenthost.add_source_files(env.modules_sources, "ui/*.cpp")
 
 # 尚未建立（由后续里程碑按同一惯例各自补一行）：
 #   protocol/*.cpp M1 里 protocol/ 只有头文件（errors.gen.h + errors.h + rpc_seam.h），

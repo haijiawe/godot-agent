@@ -784,13 +784,29 @@ Dispatcher::ExecOut Dispatcher::_execute_inner(int p_peer_id, const Dictionary &
 	}
 	in_flight_peer_ = p_peer_id;
 
+	const uint64_t t_call = OS::get_singleton()->get_ticks_usec();
 	CallResult cr = _route(s, method, params, id, has_id);
+	const uint64_t call_usec = OS::get_singleton()->get_ticks_usec() - t_call;
 
 	in_flight_active_ = saved_in_flight;
 	in_flight_id_ = saved_in_flight_id;
 	in_flight_peer_ = saved_in_flight_peer;
 	if (!cr.ok) {
 		errors_total_.fetch_add(1, std::memory_order_relaxed);
+	}
+
+	// 记一条"最近调用"给编辑器面板。放在这里而不是 _route 内部：_route 有
+	// 多条退出路径（校验失败、能力位不足、工具自己失败），只有这一处能看到
+	// 全部结果，也就不会漏记。
+	{
+		String tool_name;
+		if (method == String::utf8(rpc::kMethodToolsCall) && params.has("name")) {
+			const Variant &nm = params["name"];
+			if (nm.get_type() == Variant::STRING) {
+				tool_name = nm;
+			}
+		}
+		_record_call(method, tool_name, cr, call_usec);
 	}
 
 	if (!has_id) {
@@ -1354,6 +1370,44 @@ Dispatcher::CallResult Dispatcher::_method_stats(const Session &r_session, const
 
 	cr.value = r;
 	return cr;
+}
+
+void Dispatcher::_record_call(const String &p_method, const String &p_tool, const CallResult &p_cr, uint64_t p_usec) {
+	RecentCall rc;
+	rc.method = p_method;
+	rc.tool = p_tool;
+	rc.ok = p_cr.ok;
+	rc.code = p_cr.ok ? 0 : int(p_cr.error);
+	rc.message = p_cr.message;
+	rc.usec = p_usec;
+	rc.msec = OS::get_singleton()->get_ticks_msec();
+	recent_calls_.push_back(rc);
+	recent_call_seq_++;
+	if (int(recent_calls_.size()) > kMaxRecentCalls) {
+		recent_calls_.remove_at(0);
+	}
+}
+
+Array Dispatcher::get_recent_calls(int p_max) const {
+	Array out;
+	if (p_max <= 0) {
+		return out;
+	}
+	const int total = int(recent_calls_.size());
+	const int begin = total > p_max ? total - p_max : 0;
+	for (int i = begin; i < total; i++) {
+		const RecentCall &rc = recent_calls_[i];
+		Dictionary d;
+		d["method"] = rc.method;
+		d["tool"] = rc.tool;
+		d["ok"] = rc.ok;
+		d["code"] = rc.code;
+		d["message"] = rc.message;
+		d["ms"] = double(rc.usec) / 1000.0;
+		d["msec"] = rc.msec;
+		out.push_back(d);
+	}
+	return out;
 }
 
 } // namespace agenthost

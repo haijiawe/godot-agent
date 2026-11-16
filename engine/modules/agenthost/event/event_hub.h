@@ -148,6 +148,16 @@ public:
 	//     engine_ready_sent / shutting_down_sent / log_attempts
 	Dictionary get_stats() const;
 
+	// 最近投递记录（环形，最多 kMaxRecentEvents 条，新的在末尾）。
+	//
+	// 为什么面板不复用"订阅"：订阅是给外部 peer 的，而且要过合流、限流、每帧
+	// 64 条预算三道闸——面板想看的恰恰是**合并之前**的原始投递："这一帧到底
+	// 产生了哪些事件"。所以这里在 _enqueue 里单独记一份，不参与出站决策。
+	//
+	// 每条只有一行摘要（brief），不是完整参数：面板是给人扫的，不是给机器解析的。
+	Array get_recent_events(int p_max = 32) const;
+	uint64_t recent_event_seq() const { return recent_event_seq_; }
+
 	// 当前有几个 peer 订阅了这个事件（0 = 采集端可以直接跳过整条链路）。
 	int subscriber_count(const StringName &p_name) const;
 
@@ -213,6 +223,19 @@ private:
 	bool _has_any_scene_pending() const { return pending_added_ > 0 || pending_removed_ > 0 || pending_changed_ > 0; }
 
 	void _enqueue(const String &p_name, const Dictionary &p_data);
+
+	// 面板要的一行摘要。放在这里而不是让面板自己遍历事件 payload：格式化规则
+	// 与事件语义绑定（scene.changed 看计数、log 看文本），分散到 UI 里必然漂移。
+	static String _brief_for(const String &p_name, const Dictionary &p_data);
+
+	struct RecentEvent {
+		String name;
+		String brief;
+		uint64_t msec = 0;
+	};
+	static constexpr int kMaxRecentEvents = 64;
+	Vector<RecentEvent> recent_events_;
+	uint64_t recent_event_seq_ = 0;
 	// p_budget = 本次最多投递多少条。tick() 传 kMaxFlushPerTick（保护每帧预算），
 	// notify_shutting_down() 传整个队列长度（必须在退出前发完，下一帧不会再来）。
 	void _flush(int p_budget);

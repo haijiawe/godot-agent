@@ -612,6 +612,20 @@ void EventHub::_enqueue(const String &p_name, const Dictionary &p_data) {
 	ev.data = p_data; // Dictionary 是引用计数拷贝，不复制内容
 	queue_.push_back(ev);
 	emitted_total_++;
+
+	// 面板的原始投递记录（见 get_recent_events）。记在 push_back 之后而不是
+	// 函数开头：上面那条 dropped 分支代表"这条没进队列"，它不该出现在面板上。
+	{
+		RecentEvent re;
+		re.name = p_name;
+		re.brief = _brief_for(p_name, p_data);
+		re.msec = OS::get_singleton()->get_ticks_msec();
+		recent_events_.push_back(re);
+		recent_event_seq_++;
+		if (int(recent_events_.size()) > kMaxRecentEvents) {
+			recent_events_.remove_at(0);
+		}
+	}
 }
 
 void EventHub::_flush(int p_budget) {
@@ -939,6 +953,65 @@ Dictionary EventHub::get_stats() const {
 	stats["log_attempts"] = int64_t(log_attempts_);
 
 	return stats;
+}
+
+String EventHub::_brief_for(const String &p_name, const Dictionary &p_data) {
+	if (p_name == "scene.changed") {
+		return vformat(String::utf8("+%d -%d ~%d (seq %d)"),
+				int(p_data.get("added", 0)), int(p_data.get("removed", 0)),
+				int(p_data.get("changed", 0)), int(p_data.get("seq", 0)));
+	}
+	if (p_name == "scene.file_changed") {
+		return vformat(String::utf8("%s %s"), String(p_data.get("kind", "")), String(p_data.get("path", "")));
+	}
+	if (p_name == "editor.selection_changed") {
+		const Array nodes = p_data.get("nodes", Array());
+		return vformat(String::utf8("%d 个节点选中"), int(nodes.size()));
+	}
+	if (p_name == "editor.state_changed") {
+		return vformat(String::utf8("%s running=%s"), String(p_data.get("main_screen", "")),
+				p_data.get("is_running", false) ? "true" : "false");
+	}
+	if (p_name == "log") {
+		String text = p_data.get("text", String());
+		if (text.length() > 96) {
+			text = text.substr(0, 96) + String::utf8("…");
+		}
+		return vformat(String::utf8("[%s] %s"), String(p_data.get("level", "")), text);
+	}
+	if (p_name == "task.progress") {
+		return vformat(String::utf8("%s %d/%d"), String(p_data.get("id", "")),
+				int(p_data.get("done", 0)), int(p_data.get("total", 0)));
+	}
+	if (p_name == "task.finished") {
+		return vformat(String::utf8("%s %s"), String(p_data.get("id", "")),
+				bool(p_data.get("ok", false)) ? String::utf8("成功") : String::utf8("失败"));
+	}
+	if (p_name == "engine.ready") {
+		return vformat(String::utf8("%s @ %d"), String(p_data.get("mode", "")), int(p_data.get("port", 0)));
+	}
+	if (p_name == "engine.shutting_down") {
+		return String(p_data.get("reason", String()));
+	}
+	return String();
+}
+
+Array EventHub::get_recent_events(int p_max) const {
+	Array out;
+	if (p_max <= 0) {
+		return out;
+	}
+	const int total = int(recent_events_.size());
+	const int begin = total > p_max ? total - p_max : 0;
+	for (int i = begin; i < total; i++) {
+		const RecentEvent &re = recent_events_[i];
+		Dictionary d;
+		d["name"] = re.name;
+		d["brief"] = re.brief;
+		d["msec"] = re.msec;
+		out.push_back(d);
+	}
+	return out;
 }
 
 } // namespace agenthost

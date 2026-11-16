@@ -148,6 +148,20 @@ class AgentHost : public Object {
 	// 方向搞反。这里是唯一知道"日志该发成哪条事件"的地方。
 	static void _log_sink_thunk(void *p_ctx, const String &p_level, const String &p_text, bool p_truncated);
 
+#ifdef TOOLS_ENABLED
+	// 编辑器面板（ui/agent_dock.*）。只在编辑器构建里存在，见 ui/agent_dock.h。
+	//
+	// 为什么由 runtime 持有指针而不是让面板自己去找 AgentHost：生命周期方向是
+	// runtime 长、面板短（用户可以把 dock 关掉、编辑器还会重建布局）。让对象
+	// 从短的那边引用长的，等于要求"面板销毁时必须有人通知我们"，而它本来就不
+	// 需要反向依赖。
+	class AgentDock *dock = nullptr;
+	// 面板刷新节流：每 N 帧一次。它是给人看的，60 Hz 重排一棵树纯属浪费主线程。
+	uint32_t dock_refresh_tick = 0;
+	void _ensure_dock();
+	void _refresh_dock();
+#endif
+
 	// 第一帧之前建好 process_frame 连接；顺带处理 autostart。
 	// 通过 MessageQueue::push_callable 排队，所以它一定在主循环起来之后才跑。
 	void _hook_frame();

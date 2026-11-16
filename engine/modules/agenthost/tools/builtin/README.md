@@ -27,7 +27,7 @@ review 时也不需要在一万行的"工具总表"里找。
 | `editor_ui_read_tools.cpp` | `editor_ui.*` 的 T1 只读实现（8 个） |
 | `editor_ui_write_tools.cpp` | `editor_ui.*` 的非视口写实现（5 个） |
 | `editor_ui_view_tools.cpp` | `editor_ui.*` 的视口/命令写实现（6 个） |
-| `editor_ui_input_tools.cpp` | `editor_ui.viewport.{click_at,drag,gizmo_drag,box_select}`（T3 输入注入，4 个） |
+| `input/` | `editor_ui.viewport.{click_at,drag,gizmo_drag,box_select}`（T3 输入注入，4 个，见该目录 README） |
 
 `scene.node.find`（M2 补）是 agent 拿句柄的标准入口：`scene.tree.get` 只给结构，
 想按名字/类型定位具体节点、又不想逐层展开时用它。`resource.*`、`fs.*` 仍按
