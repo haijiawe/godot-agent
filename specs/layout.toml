@@ -277,6 +277,23 @@ file_types  = [".cpp", ".h", ".md"]
 max_files   = 10
 status      = "active"
 
+# resource/ 是"分组"而不是"分层"：它和父目录同为 layer 3，只是把原先 1580 行 TU 里的
+# 9 个工具（resource/fs/engine/render）按概念拆成 3 组 + 共享头 + 薄注册。父目录的直接子项
+# 已顶到规则 3 的宽度上限（15），所以用子目录换宽度——这也是布局规则 3 给的唯一正解。
+# depends 与父目录一致。forbidden 只列 io（允许 editor）而非照抄父目录的 ["io","editor"]：
+# resource.reimport 要 editor/file_system/editor_file_system.h、render.screenshot 要
+# editor/editor_interface.h（均在 #ifdef TOOLS_ENABLED 内），与 input/ 同理。
+[[dir]]
+path        = "engine/modules/agenthost/tools/builtin/resource"
+purpose     = "资源与文件工具：元信息、列举、读写、重导入，及引擎信息与视口截图，含路径沙箱 helper"
+owner       = "engine"
+layer       = 3
+depends     = ["protocol", "handle", "undo", "event", "metrics", "dispatch"]
+forbidden   = ["io"]
+file_types  = [".cpp", ".h", ".md"]
+max_files   = 10
+status      = "active"
+
 # ===========================================================================
 # layer 4 — 引擎集成与入口
 # ===========================================================================

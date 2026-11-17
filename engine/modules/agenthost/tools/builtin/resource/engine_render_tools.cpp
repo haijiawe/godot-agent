@@ -1,0 +1,465 @@
+/**************************************************************************/
+/*  engine_render_tools.cpp                                               */
+/**************************************************************************/
+/*                         This file is part of:                          */
+/*                             GODOT ENGINE                               */
+/*                        https://godotengine.org                         */
+/**************************************************************************/
+/* Copyright (c) 2014-present Godot Engine contributors (see AUTHORS.md). */
+/* Copyright (c) 2007-2014 Juan Linietsky, Ariel Manzur.                  */
+/*                                                                        */
+/* Permission is hereby granted, free of charge, to any person obtaining  */
+/* a copy of this software and associated documentation files (the        */
+/* "Software"), to deal in the Software without restriction, including    */
+/* without limitation the rights to use, copy, modify, merge, publish,    */
+/* distribute, sublicense, and/or sell copies of the Software, and to     */
+/* permit persons to whom the Software is furnished to do so, subject to  */
+/* the following conditions:                                              */
+/*                                                                        */
+/* The above copyright notice and this permission notice shall be         */
+/* included in all copies or substantial portions of the Software.        */
+/*                                                                        */
+/* THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND,        */
+/* EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF     */
+/* MERCHANTABILITY, FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. */
+/* IN NO EVENT SHALL THE AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY   */
+/* CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER IN AN ACTION OF CONTRACT,   */
+/* TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION WITH THE      */
+/* SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.                 */
+/**************************************************************************/
+
+// engine_render_tools.cpp
+// 引擎身份/性能 + 截图这一组工具：engine.info / engine.stats / render.screenshot。
+// 它们的共同点是"读取引擎与渲染器的运行时状态"，共享 AgentHost 统计 helper
+// （_agent_stats，按名字取单例，避免反向依赖 layer 4 的 runtime/）。
+//
+// render.screenshot 复用 resource_internal.h 的 _base64_encode；截图的帧上限
+// 常量（kScreenshotEnvelopeReserve / kMaxBase64Chars / kScreenshotMinWidth）
+// 只被这一组用，留在本文件。
+//
+// 工具函数、ParamSpec、ToolDef 子表同处本文件匿名命名空间；子注册函数
+// register_engine_render_tools 声明见 resource_internal.h。
+
+#include "tools/builtin/resource/resource_internal.h"
+
+#include "core/config/engine.h"
+#include "core/io/image.h"
+#include "core/object/object.h"
+#include "core/templates/hash_set.h"
+#include "core/variant/array.h"
+
+#include "main/performance.h"
+#include "scene/main/scene_tree.h"
+#include "scene/main/viewport.h"
+#include "scene/main/window.h"
+#include "servers/rendering/rendering_server.h"
+
+#ifdef RD_ENABLED
+#include "servers/rendering/rendering_device.h"
+#endif
+
+#ifdef TOOLS_ENABLED
+#include "editor/editor_interface.h"
+#endif
+
+namespace agenthost {
+
+namespace {
+
+using namespace resource_detail;
+
+// 截图 base64 之外还要留给 JSON 信封（方法名、id、其它字段）的余量。
+constexpr int64_t kScreenshotEnvelopeReserve = 8192;
+// base64 会膨胀 4/3，最终一帧里 base64 字符串的长度上限就是这个值。
+constexpr int64_t kMaxBase64Chars = int64_t(rpc::kMaxFrameBytes) - kScreenshotEnvelopeReserve;
+// 截图缩小到小于这个宽度还不达标就放弃（再小也没有视觉价值了）。
+constexpr int kScreenshotMinWidth = 64;
+
+// ---------------------------------------------------------------------------
+// AgentHost 的统计
+//
+// 为什么不 #include "runtime/agent_runtime.h"：runtime/ 是 layer 4，
+// tools/builtin/ 是 layer 3，只能 3 → 2。为了拿一段统计数字把依赖方向
+// 反过来，会让整个分层失去意义（check-layout.py 也会报）。
+//
+// 换成运行时按名字取单例：拿不到就返回空字典。副作用是这个工具在
+// "AgentHost 不存在"的宿主里也能用，只是 agent 段为空——这正是想要的。
+// ---------------------------------------------------------------------------
+
+Dictionary _agent_stats() {
+	Dictionary out;
+	Engine *engine = Engine::get_singleton();
+	if (engine == nullptr) {
+		return out;
+	}
+	Object *host = engine->get_singleton_object(StringName("AgentHost"));
+	if (host == nullptr || !host->has_method(StringName("get_stats"))) {
+		return out;
+	}
+	const Variant stats = host->call(StringName("get_stats"));
+	if (stats.get_type() == Variant::DICTIONARY) {
+		out = stats;
+	}
+	return out;
+}
+
+// ---------------------------------------------------------------------------
+// engine.info
+// ---------------------------------------------------------------------------
+
+Dictionary _agent_endpoint_summary() {
+	Dictionary out;
+	const Dictionary stats = _agent_stats();
+	if (stats.is_empty()) {
+		return out;
+	}
+	// 只挑"端口/协议/会话"这层，不把整份统计塞进来：
+	// engine.info 是身份查询，细粒度性能数字在 engine.stats。
+	const char *const keys[] = { "listening", "listen_port", "protocol_version", "sessions", "tools" };
+	for (const char *key : keys) {
+		if (stats.has(key)) {
+			out[key] = stats[key];
+		}
+	}
+	return out;
+}
+
+ToolOutcome _tool_engine_info(ToolContext &p_ctx) {
+	Engine *engine = Engine::get_singleton();
+	if (engine == nullptr) {
+		return ToolOutcome::failure(rpc::ErrorCode::InternalError,
+				String::utf8("Engine 单例不可用"), Dictionary());
+	}
+
+	const Dictionary version_info = engine->get_version_info();
+
+	// version 给一行可读串，build 给结构化的构建身份。
+	// 分开的理由：agent 判断"能不能用某个 4.8 特性"要看 major/minor（结构化），
+	// 而它写日志、回消息时要用一行串（可读）。两者都留，比让控制面拼字符串好。
+	String version_string = version_info.has("string") ? String(version_info["string"]) : String();
+
+	Dictionary build;
+	const char *const build_keys[] = { "build", "hash", "timestamp", "hex", "status" };
+	for (const char *key : build_keys) {
+		if (version_info.has(key)) {
+			build[key] = version_info[key];
+		}
+	}
+
+	const bool is_editor = engine->is_editor_hint();
+
+	Dictionary result;
+	result["version"] = version_string;
+	result["mode"] = is_editor ? String("editor") : String("runtime");
+	result["platform"] = OS::get_singleton() != nullptr ? OS::get_singleton()->get_name() : String();
+	result["arch"] = engine->get_architecture_name();
+	result["editor"] = is_editor;
+	result["project_path"] = ProjectSettings::get_singleton()->globalize_path("res://");
+	result["agents"] = _agent_endpoint_summary();
+	result["build"] = build;
+	return ToolOutcome::success(result);
+}
+
+// ---------------------------------------------------------------------------
+// engine.stats
+// ---------------------------------------------------------------------------
+
+Dictionary _stats_frame() {
+	Dictionary out;
+	Performance *perf = Performance::get_singleton();
+	if (perf == nullptr) {
+		return out;
+	}
+	// 单位写进键名：Performance 的 TIME_* 是秒，memory 是字节，
+	// 不加单位的数字在 agent 手里一定被误读成毫秒。
+	out["fps"] = perf->get_monitor(Performance::TIME_FPS);
+	out["process_time_s"] = perf->get_monitor(Performance::TIME_PROCESS);
+	out["physics_process_time_s"] = perf->get_monitor(Performance::TIME_PHYSICS_PROCESS);
+	return out;
+}
+
+Dictionary _stats_memory() {
+	Dictionary out;
+	Performance *perf = Performance::get_singleton();
+	if (perf == nullptr) {
+		return out;
+	}
+	out["static_bytes"] = perf->get_monitor(Performance::MEMORY_STATIC);
+	out["static_max_bytes"] = perf->get_monitor(Performance::MEMORY_STATIC_MAX);
+	out["message_buffer_max_bytes"] = perf->get_monitor(Performance::MEMORY_MESSAGE_BUFFER_MAX);
+	out["video_mem_bytes"] = perf->get_monitor(Performance::RENDER_VIDEO_MEM_USED);
+	out["texture_mem_bytes"] = perf->get_monitor(Performance::RENDER_TEXTURE_MEM_USED);
+	out["buffer_mem_bytes"] = perf->get_monitor(Performance::RENDER_BUFFER_MEM_USED);
+	return out;
+}
+
+Dictionary _stats_objects() {
+	Dictionary out;
+	Performance *perf = Performance::get_singleton();
+	if (perf == nullptr) {
+		return out;
+	}
+	out["object_count"] = perf->get_monitor(Performance::OBJECT_COUNT);
+	out["resource_count"] = perf->get_monitor(Performance::OBJECT_RESOURCE_COUNT);
+	out["node_count"] = perf->get_monitor(Performance::OBJECT_NODE_COUNT);
+	out["orphan_node_count"] = perf->get_monitor(Performance::OBJECT_ORPHAN_NODE_COUNT);
+	return out;
+}
+
+ToolOutcome _tool_engine_stats(ToolContext &p_ctx) {
+	const Dictionary &args = *p_ctx.args;
+
+	// include 是"只要这几段"。给空 = 全给；给了但不认识 = 报错。
+	// 为什么不静默忽略：agent 传错了段名却收到空字典，会以为"这台机器没数据"。
+	HashSet<String> wanted;
+	bool all = true;
+	if (args.has("include")) {
+		const Array list = args["include"];
+		if (list.size() > 0) {
+			all = false;
+			for (int i = 0; i < list.size(); i++) {
+				const Variant &item = list[i];
+				if (item.get_type() != Variant::STRING) {
+					Dictionary data;
+					data["param"] = "include";
+					data["index"] = i;
+					return ToolOutcome::failure(rpc::ErrorCode::InvalidParams,
+							String::utf8("include 的元素必须是字符串"), data);
+				}
+				const String name = item;
+				if (name != "frame" && name != "memory" && name != "objects" && name != "agent") {
+					Dictionary data;
+					data["param"] = "include";
+					data["name"] = name;
+					Array allowed;
+					allowed.push_back(String("frame"));
+					allowed.push_back(String("memory"));
+					allowed.push_back(String("objects"));
+					allowed.push_back(String("agent"));
+					data["allowed"] = allowed;
+					return ToolOutcome::failure(rpc::ErrorCode::InvalidParams,
+							vformat(String::utf8("include 不认识段 \"%s\""), name), data);
+				}
+				wanted.insert(name);
+			}
+		}
+	}
+
+	Dictionary result;
+	if (all || wanted.has("frame")) {
+		result["frame"] = _stats_frame();
+	}
+	if (all || wanted.has("memory")) {
+		result["memory"] = _stats_memory();
+	}
+	if (all || wanted.has("objects")) {
+		result["objects"] = _stats_objects();
+	}
+	if (all || wanted.has("agent")) {
+		result["agent"] = _agent_stats();
+	}
+	return ToolOutcome::success(result);
+}
+
+// ---------------------------------------------------------------------------
+// render.screenshot
+//
+// 这是"agent 能不能自己看见结果"的关键工具（docs/14 的硬规则：UX 写操作
+// 必须回传截图或状态快照）。所以它的失败原因必须说清楚——agent 拿不到图
+// 时最需要知道的是"是 headless 没有渲染，还是视口还没画第一帧"。
+// ---------------------------------------------------------------------------
+
+// 把图缩到不超过 p_max_width。返回是否真的缩过。
+bool _fit_width(Ref<Image> &r_img, int p_max_width) {
+	if (r_img.is_null() || r_img->get_width() <= p_max_width) {
+		return false;
+	}
+	const int new_w = p_max_width;
+	const int new_h = MAX(1, r_img->get_height() * new_w / r_img->get_width());
+	r_img->resize(new_w, new_h, Image::INTERPOLATE_BILINEAR);
+	return true;
+}
+
+Vector<uint8_t> _encode_image(const Ref<Image> &p_img, const String &p_format) {
+	if (p_format == "jpeg") {
+		// 0.85：视觉自查够用，体积大约是同图 PNG 的 1/3。
+		return p_img->save_jpg_to_buffer(0.85f);
+	}
+	if (p_format == "webp") {
+		// lossy=false 走无损；透明通道在截图场景里比体积重要。
+		return p_img->save_webp_to_buffer(false, 0.85f);
+	}
+	return p_img->save_png_to_buffer();
+}
+
+ToolOutcome _tool_render_screenshot(ToolContext &p_ctx) {
+	const Dictionary &args = *p_ctx.args;
+	const String viewport_kind = args.has("viewport") ? String(args["viewport"]) : String("editor");
+	const String format = args.has("format") ? String(args["format"]) : String("png");
+	const int max_width = args.has("max_width") ? int(args["max_width"]) : 1280;
+
+	const bool is_editor = Engine::get_singleton()->is_editor_hint();
+
+	Viewport *viewport = nullptr;
+
+#ifdef TOOLS_ENABLED
+	if (viewport_kind == "editor") {
+		EditorInterface *ei = EditorInterface::get_singleton();
+		if (ei != nullptr) {
+			// 3D 主视口优先：编辑器默认视图是 3D，agent 十有八九想看它。
+			// 拿不到（例如启动在 2D 主屏）再退到 2D。
+			viewport = ei->get_editor_viewport_3d(0);
+			if (viewport == nullptr) {
+				viewport = ei->get_editor_viewport_2d();
+			}
+		}
+	}
+#endif
+
+	if (viewport_kind == "game" && is_editor) {
+		// 编辑器内嵌的游戏窗口不是这里的 root viewport（root 是编辑器本身），
+		// 而 EditorInterface 没有对外暴露"正在运行的游戏视口"。
+		// 与其返回一张"整个编辑器界面"冒充游戏画面，不如明确说做不到——
+		// agent 拿到错的图会做出完全错误的判断。
+		return ToolOutcome::failure(rpc::ErrorCode::Unsupported,
+				String::utf8("编辑器里还没有独立游戏视口可截（内嵌游戏窗口未接入）；请在非编辑器运行模式截 game 视口"),
+				Dictionary());
+	}
+
+	if (viewport == nullptr && !is_editor) {
+		// 纯运行模式：root window 就是游戏视口。
+		SceneTree *tree = SceneTree::get_singleton();
+		if (tree != nullptr) {
+			viewport = tree->get_root();
+		}
+	}
+
+	if (viewport == nullptr) {
+		return ToolOutcome::failure(rpc::ErrorCode::PreconditionFailed,
+				is_editor
+						? String::utf8("拿不到编辑器视口（编辑器还没建好主界面？）")
+						: String::utf8("拿不到根视口（SceneTree 还没就绪？）"),
+				Dictionary());
+	}
+
+	Ref<ViewportTexture> texture = viewport->get_texture();
+	if (texture.is_null()) {
+		return ToolOutcome::failure(rpc::ErrorCode::PreconditionFailed,
+				String::utf8("视口还没有可读的纹理：headless 运行（--headless）没有渲染输出，截不了图"),
+				Dictionary());
+	}
+
+	Ref<Image> image = texture->get_image();
+	if (image.is_null() || image->is_empty()) {
+		return ToolOutcome::failure(rpc::ErrorCode::PreconditionFailed,
+				String::utf8("视口纹理是空的：可能还没画过第一帧"), Dictionary());
+	}
+
+	// HDR 2D 的视口纹理会是线性空间，直接存盘会偏暗。编辑器自己的截图
+	// （editor_node.cpp:4153-4158）也是这么处理的。
+#ifdef RD_ENABLED
+	{
+		RenderingDevice *rd = RD::get_singleton();
+		if (rd != nullptr && RenderingServer::get_singleton()->viewport_is_using_hdr_2d(viewport->get_viewport_rid())) {
+			image->linear_to_srgb();
+		}
+	}
+#endif
+
+	bool downscaled = _fit_width(image, max_width);
+	Vector<uint8_t> bytes = _encode_image(image, format);
+
+	// base64 会膨胀 4/3，再加上 JSON 信封的余量。超了就把图缩小再编一次：
+	// 宁可给 agent 一张小图，也不要让它收到一条"帧太大"的错误——
+	// 后者它没法自己解决，而小图它照样能看懂场景。
+	while (int64_t(bytes.size()) * 4 / 3 + kScreenshotEnvelopeReserve > int64_t(rpc::kMaxFrameBytes) &&
+			image->get_width() > kScreenshotMinWidth) {
+		const int next_width = MAX(kScreenshotMinWidth, image->get_width() * 7 / 10);
+		const int next_height = MAX(1, image->get_height() * next_width / image->get_width());
+		image->resize(next_width, next_height, Image::INTERPOLATE_BILINEAR);
+		bytes = _encode_image(image, format);
+		downscaled = true;
+	}
+
+	// 上限判定放在编码之前估值（bytes * 4/3），编完再精确校验一次：
+	// 估算是为了少做一次几十毫秒的编码，精校验是为了不把超限帧发出去。
+	if (int64_t(bytes.size()) * 4 / 3 + kScreenshotEnvelopeReserve > int64_t(rpc::kMaxFrameBytes)) {
+		Dictionary data;
+		data["bytes"] = int64_t(bytes.size());
+		data["max_frame_bytes"] = int64_t(rpc::kMaxFrameBytes);
+		return ToolOutcome::failure(rpc::ErrorCode::QuotaExceeded,
+				String::utf8("缩到最小宽度后仍超过单帧上限；请指定更小的 max_width 或换 jpeg"), data);
+	}
+
+	const String base64 = _base64_encode(bytes);
+
+	if (int64_t(base64.length()) > kMaxBase64Chars) {
+		Dictionary data;
+		data["bytes"] = int64_t(bytes.size());
+		data["max_frame_bytes"] = int64_t(rpc::kMaxFrameBytes);
+		return ToolOutcome::failure(rpc::ErrorCode::QuotaExceeded,
+				String::utf8("缩到最小宽度后仍超过单帧上限；请指定更小的 max_width 或换 jpeg"), data);
+	}
+
+	Dictionary result;
+	// __bin__ 是协议里给二进制旁路预留的流 id（docs/05 §12）。M2 还没实现旁路，
+	// 所以这里恒为空串，真正的负载在 base64 字段。等旁路接上后：
+	// 大图只回 __bin__，小图仍回 base64。
+	result["__bin__"] = String();
+	result["base64"] = base64;
+	result["width"] = image->get_width();
+	result["height"] = image->get_height();
+	result["format"] = format;
+	result["bytes"] = int64_t(bytes.size());
+	result["downscaled"] = downscaled;
+	return ToolOutcome::success(result);
+}
+
+// ---------------------------------------------------------------------------
+// 声明表（本组三个工具）
+//
+// 每个参数的 name/type/required/default/min/max 都必须与
+// specs/tools/resource.toml 完全一致——这份表同时是 tools.schema 的来源，
+// 改一边不改另一边，agent 看到的 schema 就开始骗它。
+//
+// 注意：dry_run 不在任何一张表里。它是**协议级**参数，由 dispatcher 统一
+// 校验并填进 ToolContext::dry_run，工具不该自己再声明一遍。
+// ---------------------------------------------------------------------------
+
+const ParamSpec kEngineStatsParams[] = {
+	{ "include", "array", false, dv_none(), INT64_MIN, INT64_MAX, false, nullptr,
+			"只取这些段：frame, memory, objects, agent。省略则全给" },
+};
+
+const ParamSpec kScreenshotParams[] = {
+	{ "viewport", "enum", false, dv_str("editor"), INT64_MIN, INT64_MAX, false,
+			"editor|game",
+			"截编辑器视口还是运行中的游戏视口" },
+	{ "format", "enum", false, dv_str("png"), INT64_MIN, INT64_MAX, false,
+			"png|jpeg|webp",
+			"编码格式。jpeg 最小，png 无损，webp 两者兼顾" },
+	{ "max_width", "int", false, dv_int(1280), 64, 3840, false, nullptr,
+			"超过就等比缩小（省 token 也省传输）" },
+};
+
+const ToolDef kEngineRenderTools[] = {
+	{ "engine.info", "engine", "engine.read",
+			"引擎版本、运行模式、平台、启动参数、agent 监听端口",
+			"T1", false, false, false, nullptr, 0, &_tool_engine_info },
+	{ "engine.stats", "engine", "engine.read",
+			"性能统计：帧时间、内存、对象数、agent 请求统计",
+			"T1", false, false, false, kEngineStatsParams, 1, &_tool_engine_stats },
+	{ "render.screenshot", "render", "render.read",
+			"截当前视口。返回 base64 图片（二进制旁路尚未启用）。用于 agent 视觉自查",
+			"T2", false, false, true, kScreenshotParams, 3, &_tool_render_screenshot },
+};
+
+} // namespace
+
+void register_engine_render_tools(ToolRegistry &r_registry) {
+	for (const ToolDef &def : kEngineRenderTools) {
+		r_registry.add(def);
+	}
+}
+
+} // namespace agenthost
