@@ -1228,7 +1228,7 @@ const ParamSpec kTreeGetParams[] = {
 	{ "limit", "int", false, dv_int(500), 1, 5000, true, nullptr,
 			"最多返回节点数。超出则 truncated=true（唯一不报错的超界参数）" },
 	{ "filter", "object", false, dv_none(), INT64_MIN, INT64_MAX, false, nullptr,
-			"只返回匹配的节点：{type: \"Node3D\", name_contains: \"Enemy\"}" },
+			"只返回匹配的节点：{type: \"Node3D\", name_contains: \"Enemy\"}。name_contains 是大小写不敏感的子串；用默认根时起点节点自身也参与匹配" },
 };
 
 const ParamSpec kNodeGetParams[] = {

@@ -1,4 +1,4 @@
-# 16 已踩过的坑（§7.1 – §7.51）
+# 16 已踩过的坑（§7.1 – §7.54）
 
 > 编号**沿用 `AGENTS.md` 的 §7.x**，不要重新编号：代码注释、`tests/`、`README.md` 里已有大量
 > `AGENTS §7.20`、`AGENTS §7.9` 这样的引用，改了编号它们全部失效。
@@ -578,3 +578,52 @@ fi->import_valid = (fi->type == "TextFile" || fi->type == "OtherFile") ? true : 
 顺带一条：这种"负向能力"任务（t8 撞不存在的父节点、t9 用假句柄）的判据里，
 必须有一条是"**本轮确实失败过**"。否则一个从没碰到障碍的模型也能把判据刷绿，
 而它其实什么都没证明。
+
+## 7.52 `.tscn` 里的 `parent` 是**相对场景根的路径**，不是"直接父节点名"
+
+手写测试场景造深链时，很自然会写：
+
+```
+[node name="Level01" type="Node3D" parent="Deep"]
+[node name="Level02" type="Node3D" parent="Level01"]   # ← 错
+```
+
+Godot **不会报错**。它把 `Level02` 也挂到了根下，名字冲突时自动改名成
+`Level02#Level01`——于是场景里出现一串"看起来像链、其实全是兄弟"的节点。
+
+这个坑的恶劣之处是它骗过眼睛也骗过判据：`llm_bigscene.py` 的 b3 因此假红过一次，
+而模型反倒是对的——它在自述里指出"这条链只有 2 层，`Level01#Level02` 这些
+是 Main 的直接子节点"。**模型说我们的夹具错了，那次它说对了。**
+
+正确写法是逐层累加路径：
+
+```python
+parent_path = "Deep"
+for level in range(1, 13):
+    name = "Level%02d" % level
+    lines.append('[node name="%s" type="Node3D" parent="%s"]' % (name, parent_path))
+    parent_path = "%s/%s" % (parent_path, name)
+```
+
+## 7.53 `scene.tree.get` 的 filter：起点自身也参与匹配，且大小写不敏感
+
+给 `filter: {name_contains: "N"}` 却不给 `root` 时，用的是当前编辑场景的根，
+而**起点节点自身也要过一遍 filter**。场景根叫 `Main`——里面有个小写 `n`——
+于是"数 Main/Big 下 N 开头的节点"得到 **401**（多了根自己）。
+
+`name_contains` 的实现是 `name.findn(filter) < 0`（`scene_tools.cpp:656`），
+`findn` 是大小写不敏感的子串查找。这两点原先都没写进 spec 描述，现在补上了。
+
+判据脚本的正确姿势：先 `scene.node.find` 拿到目标容器的句柄，再把它当 `root`
+传进 `scene.tree.get`，这样结果里不会有祖先节点，`total_matched` 才等于真正的数量。
+另外**必须检查 `truncated`**——被截断的数量断言等于没断言。
+
+## 7.54 `scene.node.get` 默认只回**非默认值**，读 (0,0,0) 会得到空字典
+
+`position` 的默认值就是 `(0,0,0)`。判据脚本想在模型改完之后回读核对，
+如果不传 `include_defaults: true`，拿到的 `properties` 是 `{}`，
+后续 `float(v) for v in None` 直接抛异常——看起来像"工具坏了"，
+其实是"这个工具按设计省 token"。
+
+同类：`rotation`、`scale`、`visible` 这些默认值也会被省略。
+**凡是要和"默认值"比大小的回读，一律显式 `include_defaults: true`。**

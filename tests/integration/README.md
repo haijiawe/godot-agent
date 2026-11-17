@@ -23,6 +23,7 @@ forbidden: []
 | `test_ui.py` | UI 契约断言（可见性 / dry_run 语义 / applied / 相机缩放 / 选中 / 主屏幕 / 命令 / 错误自纠）。同样两种跑法。 |
 | `test_t3.py` | T3 契约断言（危险档可见性 / 风险分级 / 确认门签字 / 输入注入 dry_run / 错误路径）。同样两种跑法，但真引擎要 `--agent-allow-danger` 启动。 |
 | `run_engine.py` | 预检（清残留 + 端口 + 文件锁）→ 起引擎 → 等端口 → 跑测试 → 收尸（杀整棵进程树并轮询确认）。 |
+| `llm_bigscene.py` | **大场景真模型验收**：造 400 兄弟节点 + 12 层深链，压上下文与深度上限。需要 API key，不进 `run_all.py` |
 | `llm_e2e.py` | **真 LLM 端到端**：把 46 个工具交给真模型，让它自己决定调什么，再由脚本走 RPC 独立核对结果。需要 API key 与网络，不进 `run_all.py`。 |
 | `run_all.py` | 总入口：先跑三条自测，再跑真引擎 M1 / M3 / UI。 |
 | `README.md` | 本文件。 |
@@ -110,7 +111,7 @@ t9 则同时排除三种作弊：假装成功、改别的节点、把失败吞�
 
 ```powershell
 $env:DSH_ENGINE_EXE = '<引擎目录>\bin\godot.windows.editor.x86_64.console.exe'
-python tests\integration\llm_e2e.py --key sk-xxx                       # 四条全跑
+python tests\integration\llm_e2e.py --key sk-xxx                       # 九条全跑
 python tests\integration\llm_e2e.py --key sk-xxx --tasks t2 --verbose  # 单条，打印每次调用
 python tests\integration\llm_e2e.py --self-test                        # 不联网，只自检转换逻辑
 ```
@@ -266,6 +267,36 @@ python tests\integration\llm_e2e.py --self-test                        # 不联�
 2. **F 组不能测当前这台引擎**。`engine.shutting_down` 只在引擎走析构时发；`taskkill`
    走不到析构，`command.run editor/file_quit` 在 headless 也退不掉。所以它复制夹具到
    临时目录、另起一台引擎，靠 `--quit-after` 让它自己退。
+
+## 大场景真模型验收（`llm_bigscene.py`）
+
+`llm_e2e.py` 跑的是夹具里那个 6 节点的小场景。小场景永远看不到三类失败：
+上下文被灌爆、`scene.tree.get` 的 depth/limit 撞上限、句柄在几轮之后失效。
+所以另有一个脚本，随机造一个 **400 个兄弟节点 + 12 层深链**的工程再跑模型。
+
+```powershell
+python tests\integration\llm_bigscene.py --key sk-xxx --nodes 400
+python tests\integration\llm_bigscene.py --key sk-xxx --tasks b2 --verbose
+```
+
+实测：`通过 3/3`（token 输入合计 276419）。
+
+| id | 任务 | 判据（脚本独立核对） |
+|---|---|---|
+| b1 | 在 400 个兄弟里数出 `N` 开头的有多少个 | 真实数量 = 400，且**回答里出现这个数字**；`truncated` 为真时不判过 |
+| b2 | 找到唯一的 `Target_237`，把 position 改成 (9,9,9) | 回读 position == [9,9,9] |
+| b3 | 在 12 层深链的最底部加一个 `Leaf` | 完整路径存在（depth 上限是 8，12 层必须分段走） |
+
+三个自己踩过的坑（都已写进脚本注释）：
+
+1. **造场景时 `parent` 是相对场景根的路径**，不是"直接父节点名"。写错了 Godot
+   不报错，只把节点全挂到根下、名字冲突时改成 `Level02#Level01`——看起来像链，
+   其实全是兄弟，b3 就因此假红过一次（模型反而正确地指出"这条链只有 2 层"）。
+2. **`scene.tree.get` 的 filter 用默认根时，起点自身也参与匹配**，而且
+   `name_contains` 是**大小写不敏感**的子串——`Main` 里有小写 `n`，于是
+   "数 N 开头的"得到 401。判据改成显式指定 `root`，并把这两点补进 spec 描述。
+3. **`scene.node.get` 默认只回非默认值**，position 默认值是 (0,0,0)，不传
+   `include_defaults: true` 读回来是空字典——一度让判据拿到 `None` 去解释。
 
 ## 为什么 `--self-test` 跑的是**同一套**断言
 

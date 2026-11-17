@@ -106,7 +106,7 @@ description = "最多返回节点数。超出则 truncated=true"
 name        = "filter"
 type        = "object"
 required    = false
-description = "只返回匹配的节点：{type: \"Node3D\", name_contains: \"Enemy\"}"
+description = "只返回匹配的节点：{type: \"Node3D\", name_contains: \"Enemy\"}。name_contains 是大小写不敏感的子串；用默认根时起点节点自身也参与匹配"
 
 [[tool.returns]]
 fields = ["nodes", "truncated", "total_matched", "root_path"]

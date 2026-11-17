@@ -97,6 +97,8 @@ python D:\GodotAgent\tests\integration\run_engine.py `
 python D:\GodotAgent\tests\integration\run_all.py --self-test-only
 # 真模型端到端（可选，要 API key + 网络；判据由脚本走 RPC 独立核对，不看模型自述）
 python D:\GodotAgent\tests\integration\llm_e2e.py --key sk-xxx
+# 大场景（400 兄弟 + 12 层深链），压上下文与 depth 上限
+python D:\GodotAgent\tests\integration\llm_bigscene.py --key sk-xxx --nodes 400
 ```
 
 手工起引擎调试时注意：`--agent-write` 开写档（默认只读）；收尸必须
@@ -144,7 +146,7 @@ rustc 1.96.0（`D:\Rust\.cargo\bin`）。机器：i5-14600KF 20 线程 / 32GB。
 
 ## 7. 已踩过的坑
 
-三十八条，每条都真实发生过一次，**别再踩**。全文在 [docs/16-gotchas.md](docs/16-gotchas.md)，
+五十四条，每条都真实发生过一次，**别再踩**。全文在 [docs/16-gotchas.md](docs/16-gotchas.md)，
 编号沿用 §7.x（代码注释与测试里有大量 `AGENTS §7.20` 这样的引用，重编号会让它们全部失效）。
 
 改代码前扫一眼这张表，碰到相关的再去读那一条的过程。
@@ -196,6 +198,9 @@ rustc 1.96.0（`D:\Rust\.cargo\bin`）。机器：i5-14600KF 20 线程 / 32GB。
 | 7.49 | headless 下 `EditorFileSystem` 不会扫到运行期新写的文件——要测导入路径，资源必须在夹具里预置 |
 | 7.50 | "等条件成立"的轮询，条件只能建立在**本次动作之后**的事件上，否则检验的是历史（`_wait_for` 就这么假失败过） |
 | 7.51 | 任务提示词与 system 规则冲突时模型服从 system 规则——判据红先检查我们是否下了矛盾指令 |
+| 7.52 | 手写 `.tscn` 的 `parent` 是**相对场景根的路径**，写错不报错，只把节点挂平并改名成 `Level02#Level01` |
+| 7.53 | `scene.tree.get` 的 filter：起点自身也参与匹配，`name_contains` 大小写不敏感；被 `truncated` 的数量断言等于没断言 |
+| 7.54 | `scene.node.get` 默认只回非默认值——要和默认值比大小的回读，一律显式 `include_defaults: true` |
 
 ## 8. 当前状态（改之前先看这里）
 
@@ -204,12 +209,12 @@ rustc 1.96.0（`D:\Rust\.cargo\bin`）。机器：i5-14600KF 20 线程 / 32GB。
 | 引擎模块（C++） | 构建通过；`bin\godot.windows.editor.x86_64.exe` 可用 |
 | 工具面 | 规格 46 个，**全部已实现**（scene 12 / resource 9 / editor_ui 25，其中 6 个 T3 只在危险档可见） |
 | 端到端 | `tests/integration/` 五组真引擎：M1 244 / M3 126 / UI 113 / T3 77 / M4 63，全 0 失败 |
-| 真模型（外部） | `llm_e2e.py` 九条任务连跑 9/9 通过（52 次工具调用，其中 4 次失败是任务故意设的障碍；确认门签字重试 1 次）；t8/t9 是负向能力（撞墙能不能自己绕、做不成会不会胡来），判据由脚本走 RPC 独立核对，不看模型自述 |
+| 真模型（外部） | `llm_e2e.py` 九条任务连跑 9/9 通过（52 次工具调用，其中 4 次失败是任务故意设的障碍；确认门签字重试 1 次）；t8/t9 是负向能力（撞墙能不能自己绕、做不成会不会胡来），判据由脚本走 RPC 独立核对，不看模型自述。另有 `llm_bigscene.py` 用 400 兄弟节点 + 12 层深链压上下文与深度上限，3/3 通过 |
 | 引擎内 LLM 循环 | `agent.llm.{config,start,state,cancel}` + 面板输入框；HTTP/SSE 用 `HTTPClient`+`TLSOptions`（零新增依赖），每帧推一步；真机跑通「在 Main 下建 Crate」三步，`scene.node.find` 独立核对；配置住 `EditorSettings` 的 `agenthost/llm/*`（api_key 明文，不进仓库） |
 | 控制面（Rust） | `cargo test --workspace --offline` 全绿 |
 | 发布 | `tools/package.py` 产出 `dist/`（`--check` 八项全绿）；`tools/rebase-check.py` 的 local 与 clone 两种模式都演练过上游 rebase |
-| 事件流 | 9 条事件全部有采集源（`agent.subscribe` 的 `unavailable` 正常为空）；`task.*` 由 `event/TaskQueue` 帧切片队列产生，首位生产者是 `resource.reimport` 的 `async=true`（上限 8 任务 / 每帧 2 ms） |
-| 危险档 | `--agent-allow-danger` → 22 能力位 / 44 工具（只读 7/18、写档 15/39）；风险分级与确认门见 docs/07 §6、docs/14 §4.2 |
+| 事件流 | 9 条事件全部有采集源（`agent.subscribe` 的 `unavailable` 正常为空）；`task.*` 由 `event/TaskQueue` 帧切片队列产生，生产者是 `resource.reimport` 的 `async=true` 与 `resource.reimport_all`（上限 8 任务 / 每帧 2 ms） |
+| 危险档 | `--agent-allow-danger` → 22 能力位 / 46 工具（只读 7/18、写档 15/40）；风险分级与确认门见 docs/07 §6、docs/14 §4.2 |
 
 **判断"有哪些工具"只认两处**：`specs/tools/*.toml`（定过规格的）与真机 `tools.list`（当前可达的）。
 两者数目不同是正常的（T3 危险工具需要危险档）。
