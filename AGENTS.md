@@ -105,6 +105,25 @@ python D:\GodotAgent\tests\integration\llm_bigscene.py --key sk-xxx --nodes 400
 `taskkill /PID <pid> /T /F`——`.console.exe` 会派生真正的 `.exe` 子进程，
 只杀包装进程会让端口一直被占、`bin\*.exe` 一直被锁（下一条 scons 就报"拒绝访问"）。
 
+**提交前跑一次**（几秒，不需要引擎；装了 hook 的话 git 会自动跑）：
+
+```powershell
+python D:\GodotAgent\tools\pre-commit.py          # 目录规则 + 两份生成物 + Python 语法 + 禁用文件 + cargo test
+python D:\GodotAgent\tools\pre-commit.py --skip-rust   # 只跑不需要 Rust 的部分（约 2 秒）
+```
+
+想让它每次提交自动跑：往 `.git/hooks/pre-commit` 放两行（`#!/bin/sh` + `exec python tools/pre-commit.py`）。
+**不要**用 `git config core.hooksPath` 指向一个仓库内目录——那个目录要么得跟着登记进
+`specs/layout.toml`（否则 check-layout 报未登记），要么就得先存在；`.git/hooks` 是本地状态、
+不进版本库，最省事。
+
+CI（`.github/workflows/ci.yml`）跑的是**不依赖引擎**的那一半：目录规则、两份生成物、
+Python 语法、`cargo test`。真机集成测试**不在** CI 上跑——托管 runner 没有自建引擎
+二进制，硬跑必然红，而永远红的 job 比没有 job 更糟。这类测试在本地跑（上面那几条）。
+
+想先看"这东西到底能干什么"，起 `examples/demo-project`：三条新手任务的完整请求体
+与真实回包都写在它的 README 里，不用先读 docs。
+
 环境（实测值）：Windows / MSVC 19.51.36263（`D:\Visual Studio\VC\Tools\MSVC\14.51.36231`）/
 Python 3.14.5（`C:\Users\Administrator\AppData\Local\Python\pythoncore-3.14-64\python.exe`；
 注意本机 `py -3.12` 指向的 uv 解释器是僵尸条目、路径不存在）/ SCons 4.11.1（Godot 要求 ≥4.4）/

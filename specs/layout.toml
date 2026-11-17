@@ -565,6 +565,31 @@ file_types  = [".gd", ".tscn", ".tres", ".godot", ".cfg", ".md", ".import", ".sv
 max_files   = 60
 status      = "planned"
 
+# 示例工程与 tests/fixtures 刻意分开：夹具的约束是"结构已知、改了就改测试期望"，
+# 示例的约束是"陌生人能上手"。两者的 .tscn 长得像，但存在的理由相反，
+# 合进 tests/ 会让"能不能随便改"这个最关键的差别被抹掉。
+[[dir]]
+path        = "examples"
+purpose     = "能直接上手的示例工程：clone 下来就能起 agent 干活，不用先啃文档"
+owner       = "root"
+layer       = 5
+depends     = []
+forbidden   = []
+file_types  = [".godot", ".tscn", ".md"]
+max_files   = 15
+status      = "active"
+
+[[dir]]
+path        = "examples/demo-project"
+purpose     = "最小可跑示例：起引擎后用三条新手任务走完读/写/建节点"
+owner       = "root"
+layer       = 5
+depends     = []
+forbidden   = []
+file_types  = [".godot", ".tscn", ".md", ".import", ".svg"]
+max_files   = 20
+status      = "active"
+
 [[dir]]
 path        = "benchmarks"
 purpose     = "性能基准与回归门槛（docs/08 的预算表在这里被验证）"

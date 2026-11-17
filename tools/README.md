@@ -19,12 +19,22 @@ forbidden: []
 | `gen-schema.py` | `specs/tools/*.toml` → `crates/schema/src/tools.gen.rs`（Rust 静态表）+ `tools.json`（`--json`） | 改完工具契约后、CI、提交前 |
 | `package.py` | 自检"引擎源码 + 模块挂载 + 二进制"三条链路，然后打出 `dist/` 分发包 | 发版、给别人试用、换机器 | 
 | `rebase-check.py` | 浅克隆上游，验证模块名不冲突、`engine/patches/*.patch` 都能干净应用 | 上游更新后、发版前 |
+| `pre-commit.py` | 提交前机械检查：目录规则 + 两份生成物 + Python 语法 + 禁用文件 + cargo test | 每次提交前（可装成 git hook） |
 
 ```powershell
 python tools\check-layout.py              # 报告；有 ERROR 退出码 1
 python tools\check-layout.py --strict     # WARN 也算失败（CI 用）
 python tools\check-layout.py --quiet      # 只在失败时说话
+
+python tools\pre-commit.py                # 逐项跑六项检查；任一 FAIL 退出码 1
+python tools\pre-commit.py --skip-rust    # 跳过最慢的 cargo test（约 2 秒跑完）
+python tools\pre-commit.py --quiet        # 只打印失败项
 ```
+
+`pre-commit.py` 刻意**不带** `-D warnings`／`--strict` 这类"零容忍"开关：一条检查
+如果经常报假警报，人就会开始无视它。它的目标只是"几秒内证明结构没漂"——真机行为
+由 `tests/integration/run_engine.py` 守，那需要 Windows + 自建引擎二进制，所以
+**不在 CI 里跑**（理由写在 `.github/workflows/ci.yml` 的头部注释里）。
 
 ```powershell
 python tools\gen-protocol.py              # 生成/覆盖 engine\modules\agenthost\protocol\errors.gen.h
@@ -37,7 +47,7 @@ python tools\gen-protocol.py --rust       # 额外生成 control-plane\crates\pr
 
 ## gen-schema.py — 工具契约的唯一真相
 
-`specs/tools/*.toml`（`scene` / `resource` / `editor_ui` 三个文件，44 个工具、121 个参数）
+`specs/tools/*.toml`（`scene` / `resource` / `editor_ui` 三个文件，47 个工具、114 个参数）
 里写着每个工具的参数名、类型、上下界、默认值、能力位、tier、可能返回的错误码。
 `gen-schema.py` 把它生成成 Rust 侧静态表：
 

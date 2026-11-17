@@ -229,27 +229,31 @@ max_files: 40
 ├── tests/                    ✅ 镜像上层结构
 │   ├── integration/          Python：真起引擎、真说话（run_engine / test_m1 / ws_client）
 │   └── fixtures/             小测试项目（project.godot + 嵌套 main.tscn）
+├── examples/                 📖 给人看的示例工程（能跑，可以随便改）
+│   └── demo-project/         最小 3D 场景 + 三条新手任务
 ├── benchmarks/               📊 性能基准（有回归门槛）
 └── tools/                    🔧 仓库自身的工具（不进产物）
     ├── check-layout.py       校验规则 1–4
     ├── gen-protocol.py       specs/protocol.toml → 两侧常量
-    └── gen-schema.py         specs/tools/*.toml → C++ + Rust（--check 双向幂等）
+    ├── gen-schema.py         specs/tools/*.toml → C++ + Rust（--check 双向幂等）
+    └── pre-commit.py         提交前把上面几条串起来跑（可装成 git hook）
 ```
 
-这份树里**有五处与最初设想不同**，都是"还没做"而不是"忘记了"，写在这里免得
+`examples/` 与 `tests/fixtures/` 刻意分成两个目录，虽然里面都是 `.tscn`：
+夹具的约束是"结构已知，改场景就得改测试期望"，示例的约束是"陌生人能上手，可以随便改"。
+合在一起会把"这个场景能不能动"这个最关键的差别抹掉。
+
+这份树里**只剩三处与最初设想不同**，都是"还没做"而不是"忘记了"，写在这里免得
 下一个人照着空目录去找东西：
 
-- `engine/modules/agenthost/event/` **不存在**：事件流（`scene.changed` 等）
-  还没实现，`specs/layout.toml` 里那条登记的 `status` 是 `planned`。
-- `engine/patches/` 里**没有 patch 文件**：纯模块方案至今没改过上游一行代码，
-  这个目录留着是为了"将来不得不改上游时，补丁有地方放"。
 - `tests/unit/` **不存在**：C++ 侧目前靠"单 TU 编译 + 真机端到端"验证，
   没引入 doctest 单测；端到端测试是 Python，在 `tests/integration/`。
-- `control-plane/crates/agentctl/` **不存在**：命令行调试工具还没写，
-  现在调试直接用 `tests/integration/ws_client.py`。
 - `tools/attach-engine.ps1` **不存在**：与引擎的连接现在是手工 `mklink /J`
-  （见 §9 的实际命令）。docs/09、docs/11、docs/12 里出现的 `agentctl` 命令与
-  这个脚本都是**路线图上的东西**，照抄会跑不起来。
+  （见 §9 的实际命令）。
+- `engine/patches/` 里只有中文界面补丁（`0001-editor-zh-hans-supplement.patch`），
+  而且至今没被上游合并——它是"不得不改上游时的补丁存放处"，不是常规路径。
+
+（早先这一节还写着 `event/`、`control-plane/crates/agentctl/` 不存在，两者现在都已落地。）
 
 ## 5. "我要加 X，放哪？"决策表
 
