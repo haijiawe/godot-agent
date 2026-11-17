@@ -1,7 +1,7 @@
 # -*- coding: utf-8 -*-
 """T3 危险工具族：可见性、风险分级、两条拦截、输入注入。
 
-真引擎（必须带 ``--agent-allow-danger`` 启动，否则这 5 个工具在 tools.list
+真引擎（必须带 ``--agent-allow-danger`` 启动，否则这 7 个工具在 tools.list
 里根本不出现——那时 A 组会整体红，那是缺启动参数，不是实现错）。
 
 用法：
@@ -10,7 +10,7 @@
     python run_engine.py --tests t3                     # 起引擎并跑（自动带 danger）
 
 本套件只断言**业务事实**，真机上跑不过就是实现有问题，不放宽凑绿：
-1. 危险档 22 个能力位 / 44 个工具，且仍是写档的超集；
+1. 危险档 23 个能力位 / 47 个工具，且仍是写档的超集；
 2. 不可逆动作必须拿 token（allow_risk 不够），会弹框的只需 allow_risk；
 3. 输入注入：坐标越界必须拒（不夹取），dry_run 只回计划，真执行必回读。
 """
@@ -33,7 +33,10 @@ from m3_helpers import (  # noqa: E402
     E_INVALID_PARAMS,
     E_NOT_FOUND,
     E_PRECONDITION,
+    EDITOR_WRITE_CAPS,
+    READ_ONLY_CAPS,
     Checker,
+    open_write_session,
 )
 from ui_helpers import UiSession  # noqa: E402
 from ws_client import PROTOCOL_VERSION, JsonRpcClient, WSClient  # noqa: E402
@@ -45,22 +48,26 @@ T3_TOOLS = (
     "editor_ui.viewport.click_at",
     "editor_ui.viewport.drag",
     "editor_ui.viewport.gizmo_drag",
+    # 第 7 个 T3：ClassDB 反射实例化（engine 命名空间，不在 editor_ui 下）。
+    # 它进危险档的理由是"只构造对象、不执行任意方法"的有界性，
+    # 与输入注入那 6 个不同级——见 dispatcher.cpp kReflectCreateCapabilities。
+    "engine.classdb.create",
 )
 
 INPUT_TOOLS = ("box_select", "click_at", "drag", "gizmo_drag")
 
-# 契约数字（specs/capabilities.toml）：只读 7 / 写 15 / 危险 22。
-DANGER_CAPS = 22
-DANGER_TOOLS = 46
+# 契约数字（specs/capabilities.toml）：只读 7 / 写 15 / 危险 23。
+DANGER_CAPS = 23
+DANGER_TOOLS = 47
 # 危险档必须仍然包含这些写能力，否则"给了危险档反而丢了写档"没人会发现。
 WRITE_STILL_VISIBLE = ("scene.node.create", "editor_ui.command.run", "fs.write")
 
-HINT_DANGER = ("这 5 个工具只在危险档存在：引擎要用 --agent-allow-danger 启动"
+HINT_DANGER = ("这 7 个工具只在危险档存在：引擎要用 --agent-allow-danger 启动"
                "（run_engine.py --tests t3 会自动带）。")
 
 
 def open_danger_session(host, port, timeout=20.0):
-    """握手时**省掉** requested_capabilities，拿启动档全集（danger 的 22 个）。
+    """握手时**省掉** requested_capabilities，拿启动档全集（danger 的 23 个）。
 
     申请子集只会更少；申请空数组等于要"零能力"，那是另一回事。所以这里
     不能用 open_ui_session —— 它总会带上 requested_capabilities。
@@ -85,7 +92,7 @@ def _preamble(ctx, c, ui, hello):
     granted = hello.get("capabilities") or []
     ctx.granted = granted
     c.eq(sorted(granted), sorted(set(granted)), "hello 回的能力位无重复")
-    c.eq(len(granted), DANGER_CAPS, "危险档能力位个数 = 22")
+    c.eq(len(granted), DANGER_CAPS, "危险档能力位个数 = 23")
 
     listing = ui.rpc.call("tools.list", {})
     tools = listing.get("tools") if isinstance(listing, dict) else None
@@ -95,22 +102,22 @@ def _preamble(ctx, c, ui, hello):
     names = [t.get("name") for t in tools]
     ctx.names = names
 
-    c.eq(len(tools), DANGER_TOOLS, "危险档工具总数 = 46")
+    c.eq(len(tools), DANGER_TOOLS, "危险档工具总数 = 47")
     c.eq(listing.get("count"), len(tools), "tools.list 的 count 与数组长度一致")
 
     missing = [n for n in T3_TOOLS if n not in names]
-    c.ok(not missing, "A2 5 个 T3 工具全部可见（缺的就是没开危险档）",
+    c.ok(not missing, "A2 7 个 T3 工具全部可见（缺的就是没开危险档）",
          "无缺失", missing, HINT_DANGER)
 
     lost = [n for n in WRITE_STILL_VISIBLE if n not in names]
     c.ok(not lost, "A3 危险档仍是写档的超集", "写工具仍在", lost)
 
     t3 = [t for t in tools if t.get("name") in T3_TOOLS]
-    c.eq(len(t3), len(T3_TOOLS), "A4 5 个 T3 工具都带完整定义")
+    c.eq(len(t3), len(T3_TOOLS), "A4 7 个 T3 工具都带完整定义")
     c.eq(sorted(t.get("tier") for t in t3), ["T3"] * len(T3_TOOLS),
-         "A5 这 5 个工具的 tier 都是 T3")
+         "A5 这 7 个工具的 tier 都是 T3")
     c.eq([t.get("name") for t in t3 if not t.get("params")], [],
-         "A6 这 5 个工具都声明了 params")
+         "A6 这 7 个工具都声明了 params")
 
 
 # ---------------------------------------------------------------------------
@@ -435,6 +442,162 @@ def _group_e(ctx, c, ui):
 
 
 # ---------------------------------------------------------------------------
+# G 组：engine.classdb.create（反射实例化，危险档专属）
+# ---------------------------------------------------------------------------
+
+
+def _group_g(ctx, c, ui):
+    """ClassDB 反射实例化：只构造对象，绝不执行任意方法。
+
+    安全边界的三件事在这里验：can_instantiate 守卫（抽象类拒）、dry_run 不实例化、
+    v1 不收构造参数（args 键按未知参数拒）。游离对象的保活由句柄表接管
+    （HandleTable::acquire_owned），句柄条目回收时对象一并释放。
+    """
+    name = "engine.classdb.create"
+
+    # G1 tools.list 里的定义：tier / capability / undo / dry_run 都要对
+    listing = ui.rpc.call("tools.list", {})
+    entry = next((t for t in (listing.get("tools") or [])
+                  if t.get("name") == name), None)
+    c.ok(entry is not None, "G1 classdb.create 在危险档可见", "在 tools.list 里",
+         "缺失", HINT_DANGER)
+    if entry is None:
+        return
+    c.eq(entry.get("tier"), "T3", "G1b tier=T3")
+    c.eq(entry.get("capability"), "engine.reflect.create",
+         "G1c capability=engine.reflect.create")
+    c.eq(entry.get("undo"), False, "G1d undo=false（不改场景树，没有可撤销的动作）")
+    c.eq(entry.get("dry_run"), True, "G1e dry_run=true")
+
+    # G2 只读/写档不可见：能力位不够时工具必须整个消失，而不是"可见但调不动"。
+    # 用第二会话带子集握手（启动档是危险档，请求子集合法），验完即关。
+    for label, caps in (("只读", READ_ONLY_CAPS), ("写", EDITOR_WRITE_CAPS)):
+        ws2 = None
+        try:
+            ws2, rpc2, _hello2 = open_write_session(ctx.host, ctx.port, caps=caps)
+            listing2 = rpc2.call("tools.list", {})
+            names2 = [t.get("name") for t in (listing2.get("tools") or [])]
+            c.ok(name not in names2, f"G2 {label}档不可见（能力位不够）",
+                 "不在 tools.list", "出现了")
+        except Exception as e:  # noqa: BLE001
+            c.ok(False, f"G2 {label}档第二会话握手", "成功",
+                 f"{type(e).__name__}: {e}")
+        finally:
+            if ws2 is not None:
+                try:
+                    ws2.close()
+                except Exception:  # noqa: BLE001
+                    pass
+
+    # G3 dry_run：只回计划，不实例化、不发句柄
+    res = ui.call(name, {"class": "StandardMaterial3D"}, dry_run=True)
+    c.ok(res.ok, "G3 dry_run 可调用", "ok",
+         f"[{res.code}] {res.message}" if not res.ok else "ok")
+    if res.ok:
+        r = res.result
+        c.eq(r.get("would_create"), True, "G3b dry_run 回 would_create=true")
+        c.eq(r.get("dry_run"), True, "G3c dry_run 回 dry_run=true")
+        c.eq(r.get("class"), "StandardMaterial3D", "G3d dry_run 回显 class")
+        c.eq(r.get("inherits"), "BaseMaterial3D", "G3e dry_run 回 inherits=BaseMaterial3D")
+        c.ok("handle" not in r, "G3f dry_run 不发句柄（无句柄副作用）",
+             "无 handle 键", sorted(r))
+
+    # G4 真创建一个 Resource：句柄有效 + 元数据正确
+    res = ui.call(name, {"class": "StandardMaterial3D"})
+    c.ok(res.ok, "G4 创建 StandardMaterial3D 成功", "ok",
+         f"[{res.code}] {res.message}" if not res.ok else "ok")
+    mat_handle = None
+    if res.ok:
+        r = res.result
+        mat_handle = r.get("handle")
+        c.ok(isinstance(mat_handle, int) and mat_handle > 0,
+             "G4b 句柄是正整数", ">0", mat_handle)
+        c.eq(r.get("class"), "StandardMaterial3D", "G4c class 正确")
+        c.eq(r.get("inherits"), "BaseMaterial3D", "G4d inherits 正确")
+        c.eq(r.get("is_resource"), True, "G4e is_resource=true")
+        c.eq(r.get("is_refcounted"), True, "G4f is_refcounted=true")
+    ctx.material_handle = mat_handle
+
+    # G5 属性可读：describe 与 create 闭环——create 之前/之后都能查到类的属性表。
+    # （实例级属性读写是后续缺口：没有工具接受资源句柄读属性，见 G11 与报告。）
+    res = ui.call("engine.classdb.describe", {"class": "StandardMaterial3D"})
+    c.ok(res.ok, "G5 describe StandardMaterial3D 可调用", "ok",
+         f"[{res.code}] {res.message}" if not res.ok else "ok")
+    if res.ok:
+        props = {p.get("name"): p for p in (res.result.get("properties") or [])}
+        c.ok("albedo_color" in props, "G5b albedo_color 在属性表里（含继承）",
+             "含 albedo_color", f"{len(props)} 个属性")
+        if "albedo_color" in props:
+            c.eq(props["albedo_color"].get("type"), "Color",
+                 "G5c albedo_color 的类型是 Color")
+
+    # G6 创建一个纯 RefCounted（不是 Resource）：保活路径的另一分支
+    res = ui.call(name, {"class": "RefCounted"})
+    c.ok(res.ok, "G6 创建 RefCounted 成功", "ok",
+         f"[{res.code}] {res.message}" if not res.ok else "ok")
+    if res.ok:
+        r = res.result
+        h = r.get("handle")
+        c.ok(isinstance(h, int) and h > 0, "G6b RefCounted 句柄有效", ">0", h)
+        c.eq(r.get("class"), "RefCounted", "G6c class 正确")
+        c.eq(r.get("inherits"), "Object", "G6d inherits=Object")
+        c.eq(r.get("is_resource"), False, "G6e is_resource=false")
+        c.eq(r.get("is_refcounted"), True, "G6f is_refcounted=true")
+
+    # G7 不存在的类 → not_found，data.class 回显供自纠
+    res = ui.call(name, {"class": "__NoSuchClass__"})
+    c.eq(None if res.ok else res.code, E_NOT_FOUND, "G7 不存在的类被拒 -32007")
+    c.eq(res.data.get("class"), "__NoSuchClass__", "G7b data.class 回显原类名")
+
+    # G8 抽象类 → invalid_params + fix。Shape3D 在引擎里注册为抽象类
+    # （引擎源码 scene/register_scene_types.cpp 的 GDREGISTER_ABSTRACT_CLASS(Shape3D)），
+    # can_instantiate=false，不需要 describe 先确认（describe 不暴露该标志）。
+    res = ui.call(name, {"class": "Shape3D"})
+    c.eq(None if res.ok else res.code, E_INVALID_PARAMS, "G8 抽象类 Shape3D 被拒 -32602")
+    c.eq(res.data.get("class"), "Shape3D", "G8b data.class 回显")
+    fix = res.data.get("fix") or ""
+    c.ok("describe" in fix, "G8c fix 指向 engine.classdb.describe", "含 describe", fix)
+
+    # G9 v1 不做构造参数：args 键必须按未知参数拒，不能静默忽略
+    res = ui.call(name, {"class": "RefCounted", "args": {"x": 1}})
+    c.eq(None if res.ok else res.code, E_INVALID_PARAMS,
+         "G9 args 键按未知参数拒 -32602（不静默忽略）")
+
+    # G10 必填 class 缺失 → invalid_params
+    res = ui.call(name, {})
+    c.eq(None if res.ok else res.code, E_INVALID_PARAMS, "G10 缺必填 class 被拒 -32602")
+
+    # G11 已知缺口探针：scene.node.set 不接受资源句柄作为 OBJECT 属性值。
+    # coerce_to_type 没有 OBJECT 分支（docs/06 §3.3.2 表外类型不隐式转换），
+    # material_override=<int 句柄> 必然 -32602。这条断言冻结现状——将来支持
+    # 句柄赋值时，把这里改成正例（create 材质 → set 挂上 → 回读确认）。
+    res = ui.call("scene.node.create",
+                  {"type": "MeshInstance3D", "name": "T3ClassdbProbe"})
+    probe_handle = None
+    if res.ok:
+        hs = res.result.get("handles") or []
+        probe_handle = hs[0] if hs else None
+    c.ok(res.ok and isinstance(probe_handle, int),
+         "G11a 探针节点 MeshInstance3D 创建成功", "ok + 句柄",
+         f"[{res.code}] {res.message}" if not res.ok else "ok")
+    if probe_handle is not None:
+        if isinstance(mat_handle, int):
+            res = ui.call("scene.node.set",
+                          {"handle": probe_handle,
+                           "properties": {"material_override": mat_handle}})
+            c.eq(None if res.ok else res.code, E_INVALID_PARAMS,
+                 "G11b 资源句柄赋给 material_override 被拒 -32602（已知缺口）")
+            c.eq(res.data.get("expected"), "Object",
+                 "G11c 错误回包 expected=Object")
+            c.eq(res.data.get("property"), "material_override",
+                 "G11d 错误回包 property 回显")
+        # 清理探针节点，fixture 恢复原状（单节点删除不触发确认门）
+        res = ui.call("scene.node.delete", {"handle": probe_handle})
+        c.ok(res.ok, "G11e 探针节点已删除（fixture 恢复）", "ok",
+             f"[{res.code}] {res.message}" if not res.ok else "ok")
+
+
+# ---------------------------------------------------------------------------
 # 入口
 # ---------------------------------------------------------------------------
 
@@ -501,6 +664,7 @@ GROUPS = [
     ("D 输入注入 dry_run", _group_d),
     ("E 输入注入错误路径", _group_e),
     ("F 按控件名按按钮", _group_f),
+    ("G 反射实例化 classdb.create", _group_g),
 ]
 
 
@@ -519,6 +683,8 @@ def run_against_engine(host, port):
 
     ui = UiSession(rpc)
     ctx = Ctx()
+    ctx.host = host
+    ctx.port = port
 
     def group(title, fn):
         print(f"\n-- {title} --")
@@ -542,18 +708,19 @@ def run_against_engine(host, port):
 def run_self_test():
     """不连引擎的自检：只验证本文件常量自洽（文件没被编辑坏、清单没错位）。"""
     c = Checker("T3 自检", real=False)
-    c.eq(len(T3_TOOLS), 6, "T3 工具清单是 6 个")
-    c.eq(len(set(T3_TOOLS)), 6, "T3 工具清单无重复")
+    c.eq(len(T3_TOOLS), 7, "T3 工具清单是 7 个")
+    c.eq(len(set(T3_TOOLS)), 7, "T3 工具清单无重复")
     c.eq(sorted(INPUT_TOOLS),
          ["box_select", "click_at", "drag", "gizmo_drag"], "四个输入注入工具名正确")
     from_input = [f"editor_ui.viewport.{t}" for t in INPUT_TOOLS]
     c.ok(all(n.startswith("editor_ui.viewport.") for n in from_input),
          "输入工具都在 viewport 命名空间下")
     c.eq(DANGER_TOOLS - DANGER_CAPS, 24,
-         "工具数比能力位多 23（45 - 22；这个数字变了要去 specs 里对一遍）")
+         "工具数比能力位多 24（47 - 23；这个数字变了要去 specs 里对一遍）")
     c.eq(sorted(T3_TOOLS),
-         sorted(from_input + ["editor_ui.control.press", "editor_ui.dialog.accept"]),
-         "T3 清单 = 四个输入工具 + control.press + dialog.accept")
+         sorted(from_input + ["editor_ui.control.press", "editor_ui.dialog.accept",
+                              "engine.classdb.create"]),
+         "T3 清单 = 四个输入工具 + control.press + dialog.accept + classdb.create")
     c.ok(PROTOCOL_VERSION >= 1, "协议版本可读", ">=1", PROTOCOL_VERSION)
     return c.summary()
 

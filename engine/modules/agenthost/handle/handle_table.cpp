@@ -14,7 +14,13 @@ HandleTable::HandleTable(int p_max_leases) {
 	max_leases_ = p_max_leases > 0 ? p_max_leases : 4096;
 }
 
-HandleTable::~HandleTable() = default;
+HandleTable::~HandleTable() {
+	// owned_refs_ 里的 Ref 随成员销毁自行 unref；plain Object 没有引用计数，
+	// 必须手动 memdelete，否则进程退出时还活着的游离对象就泄漏了。
+	for (const KeyValue<int, Object *> &kv : owned_plain_) {
+		memdelete(kv.value);
+	}
+}
 
 int HandleTable::acquire(const Object *p_object, int p_peer_id) {
 	if (p_object == nullptr) {
@@ -53,6 +59,31 @@ int HandleTable::acquire(const Object *p_object, int p_peer_id) {
 		lease_count_++;
 	}
 
+	return handle;
+}
+
+int HandleTable::acquire_owned(Object *p_object, int p_peer_id) {
+	if (p_object == nullptr) {
+		return 0;
+	}
+
+	// "已在表里"要在 acquire **之前**查：acquire 对已有对象走 by_object_ 命中返回旧号，
+	// 但那个对象的生命周期归原主（树 / 撤销栈），接管它会在回收时双重释放。
+	const bool already_tracked = by_object_.has((uint64_t)p_object->get_instance_id());
+
+	const int handle = acquire(p_object, p_peer_id);
+	if (handle == 0 || already_tracked) {
+		return handle;
+	}
+
+	RefCounted *rc = Object::cast_to<RefCounted>(p_object);
+	if (rc != nullptr) {
+		// Ref 构造走 init_ref()：消费 instantiate 留下的初始引用，引用计数落定在 1。
+		// 从此这个 Ref 就是对象的唯一所有者。
+		owned_refs_.insert(handle, Ref<RefCounted>(rc));
+	} else {
+		owned_plain_.insert(handle, p_object);
+	}
 	return handle;
 }
 
@@ -100,9 +131,11 @@ Object *HandleTable::resolve(int p_handle, int p_peer_id, HandleStatus &r_status
 	//     _erase_handle + _remember_dead，agent 撤完再拿旧句柄干活就会得到
 	//     stale_handle，而它明明刚刚把节点撤回来 —— 那才是真正没法自纠的坑。
 	//     所以这里只是"本次解析失败"，表里的记录原样留着。
-	//  2. 只对 Node 生效。目前所有 acquire 点（scene.tree.get / scene.node.create /
-	//     editor.selection.get）拿到的都是树上的节点；万一将来有 Resource 之类的
-	//     非 Node 对象进表，它没有"在不在树上"这个概念，保持旧行为（活着就 OK）。
+	//  2. 只对 Node 生效。acquire 点（scene.tree.get / scene.node.create /
+	//     editor.selection.get）拿到的都是树上的节点；engine.classdb.create 的
+	//     acquire_owned 让 Resource / RefCounted 这类非 Node 对象也进了表，它们没有
+	//     "在不在树上"这个概念，保持旧行为（活着就 OK）。注意 classdb.create 也能
+	//     实例化 Node 子类：那种游离节点按本条判 STALE，建节点请用 scene.node.create。
 	//  3. 判据用 is_inside_tree() 而不是"在不在当前编辑场景里"。后者更严格，但会把
 	//     "用户把节点挪到别的场景"也判成 STALE，而那个局面下节点其实还是活的、
 	//     句柄仍指向同一个对象；契约里说的是"不在树上"，就按字面做。
@@ -157,6 +190,32 @@ int HandleTable::release_peer(int p_peer_id) {
 
 	// 没有租约的句柄不必立刻删：agent 可能马上重连并重新读同一个场景，
 	// 保留 entry 能让它拿回同一个号（by_object_ 命中），少一次表操作。
+	//
+	// 但游离对象（acquire_owned）是例外：节点没了租约还能等重连，因为树/撤销栈
+	// 替它保活；游离对象的保活者就是本表，最后一份租约没了还不回收就是泄漏。
+	// 回收走与对象死亡相同的路径：entry + 墓碑，旧号此后稳定报 STALE。
+	LocalVector<int> owned_doomed;
+	for (const KeyValue<int, Ref<RefCounted>> &kv : owned_refs_) {
+		if (!_any_lease(kv.key)) {
+			owned_doomed.push_back(kv.key);
+		}
+	}
+	for (const KeyValue<int, Object *> &kv : owned_plain_) {
+		if (!_any_lease(kv.key)) {
+			owned_doomed.push_back(kv.key);
+		}
+	}
+	HashSet<uint64_t> dead_leases;
+	for (const int handle : owned_doomed) {
+		HashMap<int, uint64_t>::Iterator it = entries_.find(handle);
+		if (!it) {
+			continue;
+		}
+		const uint64_t oid_raw = it->value;
+		_erase_handle(handle, oid_raw, dead_leases);
+		_remember_dead(handle);
+	}
+
 	return int(doomed.size());
 }
 
@@ -198,6 +257,7 @@ int HandleTable::prune_dead() {
 void HandleTable::_erase_handle(int p_handle, uint64_t p_object_id, HashSet<uint64_t> &r_dead_leases) {
 	entries_.erase(p_handle);
 	by_object_.erase(p_object_id);
+	_drop_owned(p_handle, p_object_id);
 
 	r_dead_leases.clear();
 	for (const uint64_t &key : leases_) {
@@ -209,6 +269,31 @@ void HandleTable::_erase_handle(int p_handle, uint64_t p_object_id, HashSet<uint
 		leases_.erase(key);
 	}
 	lease_count_ -= int(r_dead_leases.size());
+}
+
+void HandleTable::_drop_owned(int p_handle, uint64_t p_object_id) {
+	// Ref 擦除即 unref，到 0 时 Ref 的析构自动释放对象。
+	owned_refs_.erase(p_handle);
+
+	HashMap<int, Object *>::Iterator it = owned_plain_.find(p_handle);
+	if (it) {
+		Object *obj = it->value;
+		owned_plain_.erase(p_handle);
+		// "对象已死"的回收路径（resolve / prune_dead）不能再次 memdelete。
+		// 理论上 owned 对象的唯一所有者是本表，不可能外死；这一查是防御兜底。
+		if (ObjectDB::get_instance(ObjectID(p_object_id)) != nullptr) {
+			memdelete(obj);
+		}
+	}
+}
+
+bool HandleTable::_any_lease(int p_handle) const {
+	for (const uint64_t &key : leases_) {
+		if (int(uint32_t(key)) == p_handle) {
+			return true;
+		}
+	}
+	return false;
 }
 
 } // namespace agenthost

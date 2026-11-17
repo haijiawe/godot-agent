@@ -9,16 +9,21 @@
 #
 # 两层授予模型（两层都必须通过）：
 #   启动层：**引擎启动参数**决定本进程最多能给出哪些能力位
-#           不带参数            → [profiles.read-only]（7 个：6 个 *.read + editor.ui.read）
-#           --agent-write       → [profiles.editor]（7 读 + 8 写，共 15）
+#           不带参数             → [profiles.read-only]（7 个：6 个 *.read + editor.ui.read）
+#           --agent-write        → [profiles.editor]（7 读 + 8 写，共 15）
+#           --agent-allow-danger → 危险档（7 读 + 8 写 + 8 危险 + 1 反射创建，
+#                                  fs.write 去重后共 23；隐含写入档，不必再写 --agent-write）
+#           --agent-allow-all    → [profiles.full]（"*" 通配，仅供测试/CI）
 #   会话层：agent.hello 的 requested_capabilities
 #
 # 实得 = "启动档 ∩ 请求"。不请求则拿启动档全部；**请求里写了启动档没有的位不是
 # 裁掉，是整条 hello 失败**（-32003 capability_denied + data.missing）。
 # 为什么不做静默裁剪，见下面「启动档 × 请求档 = 实得档」一节。
 #
-# 危险档 [profiles.full] **尚未实现**：--agent-allow-danger 这个参数现在不存在，
-# 传了会被引擎当成未知参数忽略（只留一条警告，不影响启动）。别照文档去用。
+# 危险档**已实现**（dispatch/dispatcher.cpp 的 set_danger_launch()，T3 真机测试
+# 就在用它）。它没有独立的 [profiles.danger] 节：危险档 = 只读 + 写入 + 危险
+# 三段叠加再叠反射创建 1 个，清单以代码常量数组为准（与本文件的分组逐字对应），
+# 不另抄一份完整清单，避免两份清单哪天不同步。
 # ============================================================================
 
 version = 1
@@ -58,16 +63,18 @@ capabilities = [
   "editor.undo", "undo.inspect", "editor.ui.write",
 ]
 
-# **尚未实现，别用。**
+# 通配档：由启动参数 --agent-allow-all 启用（**已实现**，dispatch/dispatcher.cpp
+# 的 set_full_launch()）。只放一个 "*"，任何能力位都通过。
 #
-# 现在的真实行为：--agent-allow-danger 这个参数不存在，引擎的参数解析对不认识的
-# 参数只记一条警告然后忽略，所以传了它**不会报错也不会生效**——进程仍是只读档
-# （或带 --agent-write 时的编辑器档）。危险能力位（[group.danger]、[group.reflect]）
-# 目前没有任何授予途径，相关工具一律不可见。
+# 存在的唯一理由是测试与 CI：能力位是策略上限，一旦某个名字拼错，表现只是
+# "少了一个能力位"而不是报错，"通路本身能不能跑"不该被策略层挡住。
+# 生产别用：它会让拼错的能力位也静默通过。
 #
-# 保留这一节是为了让"上限应该长什么样"先定下来，M6 接危险档时不用重新设计。
+# 与危险档的区分：--agent-allow-danger 给的是具体的 23 个（set_danger_launch()，
+# 含 engine.reflect.create）；本档是 "*" 通配。engine.reflect.call /
+# engine.reflect.write（执行任意方法）只在通配档授予，危险档不给。
 [profiles.full]
-description = "全能力。**尚未实现**：启动参数 --agent-allow-danger 还不存在，传了会被忽略。"
+description = "全能力（\"*\" 通配）。由启动参数 --agent-allow-all 启用，仅供测试与 CI，生产别用。危险档（--agent-allow-danger，23 个具体能力位）是另一档，比它低。"
 capabilities = ["*"]
 
 [profiles.ci]
@@ -88,7 +95,9 @@ capabilities = [
 #   1. 不带 requested_capabilities（或值为 null）
 #        → 实得 = 启动档全部
 #          不带 --agent-write 时为 7 个（6 个 *.read + editor.ui.read）；
-#          带了为 15 个（7 读 + 8 写）
+#          带了为 15 个（7 读 + 8 写）；
+#          带 --agent-allow-danger 为 23 个（7 读 + 8 写 + 8 危险 + 1 反射创建，
+#          fs.write 去重）；带 --agent-allow-all 为 "*"（任何位都通过）
 #
 #   2. 带了 requested_capabilities（必须是字符串数组，否则 -32602）
 #        → 实得 = 请求 ∩ 启动档
@@ -113,7 +122,8 @@ capabilities = [
 #     这一条尚未在本轮复验，写在这里是为了让读的人知道该验什么。）
 #
 # 唯一实现位置：dispatch/dispatcher.cpp 的 set_read_only_launch() /
-# set_editor_launch() 决定启动档；agent.hello 在同一文件里做交集与拒绝。
+# set_editor_launch() / set_danger_launch() / set_full_launch() 决定启动档；
+# agent.hello 在同一文件里做交集与拒绝。
 # 本文件是**规格**，代码里的常量与上面两份 capabilities 列表必须逐字对应——
 # capabilities.toml 目前没有生成器盯着（protocol.toml 有），所以改这里
 # 必须同时改 dispatcher.cpp，否则 docs 与行为会分叉。
@@ -207,10 +217,18 @@ capabilities = [
 "editor.ui.dialog"    = "替用户点对话框的确认按钮 —— 可能一步丢掉未保存的工作"
 
 # --- 反射桥：等于把整个引擎 API 暴露出去，必须单独显式授予 ---
+#
+# 刻意分级：create 进危险档（--agent-allow-danger），call / write 只留通配档
+# （--agent-allow-all）。create 只运行引擎自己的 C++ 构造函数造一个对象，
+# 绝不调用任意方法、不执行脚本，can_instantiate 守卫挡掉抽象类——是有界操作，
+# 与"建一个节点"同量级；call / write 则是对任意对象执行任意方法，与
+# engine.script 一样等于放弃全部保证。实现见 dispatcher.cpp 的
+# kReflectCreateCapabilities（单独小数组叠加进危险档，不破坏 kDangerCapabilities
+# 与本文件 [group.danger] 逐字对应的不变量）。
 [group.reflect]
-"engine.reflect.call"    = "通过 ClassDB 调用任意方法（只读方法也在内，但无法保证）"
-"engine.reflect.write"   = "通过 ClassDB 调用任意写方法 —— 不进 undo 事务，危险"
-"engine.reflect.create"  = "动态创建任意类实例（含 Resource/RefCounted）"
+"engine.reflect.call"    = "通过 ClassDB 调用任意方法（只读方法也在内，但无法保证）—— 仅通配档授予"
+"engine.reflect.write"   = "通过 ClassDB 调用任意写方法 —— 不进 undo 事务，危险 —— 仅通配档授予"
+"engine.reflect.create"  = "动态创建任意类实例（含 Resource/RefCounted）—— 已在危险档授予：仅实例化，不执行方法"
 
 # ---------------------------------------------------------------------------
 # 能力位 → 工具命名空间 的机械映射（tools.list 过滤用）

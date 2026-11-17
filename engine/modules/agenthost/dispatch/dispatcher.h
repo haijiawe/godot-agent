@@ -142,9 +142,10 @@ public:
 	void set_read_only_launch(); // 等价于 set_launch_capabilities(7 个 *.read + editor.ui.read)
 	void set_editor_launch(); // 只读 7 个 + 写入 8 个（specs/capabilities.toml [profiles.editor]）
 
-	// 危险档（--agent-allow-danger）：只读 7 个 + 写入 8 个 + 危险 8 个 = 22 个
-	// （specs/capabilities.toml [profiles.danger]；fs.write 同时出现在写入组和危险组，
-	// 去重后是 22 而不是 23——这个数字在 specs 的 description 里也写着字面值）。
+	// 危险档（--agent-allow-danger）：只读 7 + 写入 8 + 危险 8 + 反射创建 1，
+	// 去重后 23 个（fs.write 同时出现在写入组和危险组；engine.reflect.create
+	// 只实例化不执行方法，刻意分级进危险档，见 dispatcher.cpp 的
+	// kReflectCreateCapabilities 注释）。
 	void set_danger_launch();
 
 	// 通配档（--agent-allow-all）：只放一个 "*"，任何能力位都通过。

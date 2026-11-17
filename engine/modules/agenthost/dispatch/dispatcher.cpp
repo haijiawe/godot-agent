@@ -43,8 +43,8 @@ constexpr int kReadOnlyCapabilityCount = int(sizeof(kReadOnlyCapabilities) / siz
 // 读撤销栈）；fs.write 与 editor.ui.write 是例外，理由见下面各自的注释。
 //
 // 危险档（editor.ui.input / editor.ui.dialog 等）**不在**这里：它们要
-// --agent-allow-danger，那是 M6 的事。少一个能力位只是"工具不出现"，
-// 多一个能力位可能就是"agent 把你的场景删了"，所以这份清单只加不减。
+// --agent-allow-danger（已实现，见 set_danger_launch()）。少一个能力位只是
+// "工具不出现"，多一个能力位可能就是"agent 把你的场景删了"，所以这份清单只加不减。
 const char *const kEditorWriteCapabilities[] = {
 	"scene.write",
 	"resource.write",
@@ -77,7 +77,7 @@ constexpr int kEditorWriteCapabilityCount = int(sizeof(kEditorWriteCapabilities)
 const char *const kDangerCapabilities[] = {
 	"engine.script", // 执行任意 GDScript —— 不可撤销，等于放弃全部保证
 	"fs.write", // 写/删项目目录内文件 —— 已在写入组里，这里出现是为了让本表与
-				// [group.danger] 逐字一致（去重后总数 22，见 specs 的 description）
+				// [group.danger] 逐字一致（危险档去重后总数 23，见 specs 的 description）
 	"engine.settings.write", // 改 ProjectSettings —— 影响整个项目
 	"input", // 注入输入事件 —— 驱动真实游戏逻辑
 	"engine.control", // 退出引擎 / 切换主循环状态
@@ -87,6 +87,25 @@ const char *const kDangerCapabilities[] = {
 };
 
 constexpr int kDangerCapabilityCount = int(sizeof(kDangerCapabilities) / sizeof(kDangerCapabilities[0]));
+
+// 危险启动档**额外**授予的反射创建能力位（1 个）。
+//
+// 为什么 create 进危险档，而 call / write 不进——这是刻意分级：
+// engine.classdb.create 只运行引擎自己的 C++ 构造函数、造一个对象，绝不调用
+// 任意方法、不执行脚本，can_instantiate 守卫还会挡掉抽象类；最坏情况是内存里
+// 多一个游离对象（句柄条目回收时一并释放）。这是有界操作，与"建一个节点"同量级，
+// 所以 --agent-allow-danger 足以授予。engine.reflect.call / engine.reflect.write
+// 则是对任意对象执行任意方法，与 engine.script 一样等于"放弃全部保证"，
+// 仍只留给 full 档（"*"），危险档不授予。
+//
+// 为什么单独一份小数组而不是塞进上面 kDangerCapabilities：那张表与
+// [group.danger] 有逐字对应的不变量（见上方注释），而 engine.reflect.create
+// 属于 [group.reflect]。混进去会破坏不变量，让"对照 specs 核对"这件事失效。
+const char *const kReflectCreateCapabilities[] = {
+	"engine.reflect.create", // 实例化任意可实例化类 —— 只构造对象，不执行方法
+};
+
+constexpr int kReflectCreateCapabilityCount = int(sizeof(kReflectCreateCapabilities) / sizeof(kReflectCreateCapabilities[0]));
 
 // 共享小工具（FNV-1a、hex8、确认门常量）在 dispatcher_internal.h 里：
 // 确认门与 etag 必须用同一个哈希，各写一份会漂移。
@@ -289,9 +308,9 @@ const char *const *Dispatcher::editor_write_capabilities(int &r_count) {
 }
 
 void Dispatcher::set_danger_launch() {
-	// 只读 7 + 写入 8 + 危险 8，去重后 22 个（[profiles.danger]）。
+	// 只读 7 + 写入 8 + 危险 8 + 反射创建 1，去重后 23 个。
 	// fs.write 在写入组与危险组里都出现，叠加时 HashSet 自然去重。
-	// 仍然用叠加而不是另抄一份 22 项的完整清单：两份清单一旦不同步，
+	// 仍然用叠加而不是另抄一份 23 项的完整清单：两份清单一旦不同步，
 	// 症状是"某个工具在危险档下反而不见了"，比多给一个能力位更难查。
 	launch_capabilities_.clear();
 	for (int i = 0; i < kReadOnlyCapabilityCount; i++) {
@@ -302,6 +321,11 @@ void Dispatcher::set_danger_launch() {
 	}
 	for (int i = 0; i < kDangerCapabilityCount; i++) {
 		launch_capabilities_.insert(String::utf8(kDangerCapabilities[i]));
+	}
+	// 反射创建单独叠加（分级理由见 kReflectCreateCapabilities 的注释）：
+	// 只实例化、不执行方法，危险档够用；reflect.call / reflect.write 不在此列。
+	for (int i = 0; i < kReflectCreateCapabilityCount; i++) {
+		launch_capabilities_.insert(String::utf8(kReflectCreateCapabilities[i]));
 	}
 }
 
@@ -1100,17 +1124,31 @@ Dispatcher::CallResult Dispatcher::_method_hello(Session &r_session, const Dicti
 	if (!missing.is_empty()) {
 		cr.ok = false;
 		cr.error = rpc::ErrorCode::CapabilityDenied;
-		// 数字从常量和启动档现算，别写死：只读档从 6 加到 7 时这行文案曾经没跟上，
+		// 数字从启动档现算，别写死：只读档从 6 加到 7 时这行文案曾经没跟上，
 	// 真机报错会照抄错数字，agent 于是以为自己少数了一个能力位。
-	int launch_count = 0;
-	read_only_capabilities(launch_count);
-	int write_count = 0;
-	editor_write_capabilities(write_count);
-	int danger_count = 0;
-	danger_capabilities(danger_count);
+	//
+	// 报的是各档**去重后的实得总数**（7 / 15 / 23），不是各组元素个数（7 / 8 / 8）：
+	// fs.write 同时在写入组与危险组，危险档还额外叠了反射创建 1 个，
+	// "组大小"与"agent 实际拿到多少"是两个数——文案必须报后者，
+	// 否则 agent 照着组大小去数，永远对不上自己手里的 granted。
+	HashSet<String> read_only_set;
+	for (int i = 0; i < kReadOnlyCapabilityCount; i++) {
+		read_only_set.insert(String::utf8(kReadOnlyCapabilities[i]));
+	}
+	HashSet<String> write_set(read_only_set);
+	for (int i = 0; i < kEditorWriteCapabilityCount; i++) {
+		write_set.insert(String::utf8(kEditorWriteCapabilities[i]));
+	}
+	HashSet<String> danger_set(write_set);
+	for (int i = 0; i < kDangerCapabilityCount; i++) {
+		danger_set.insert(String::utf8(kDangerCapabilities[i]));
+	}
+	for (int i = 0; i < kReflectCreateCapabilityCount; i++) {
+		danger_set.insert(String::utf8(kReflectCreateCapabilities[i]));
+	}
 	cr.message = vformat(
 			String::utf8("申请的能力位超出启动层上限（当前启动档只读 %d 个、写 %d 个、危险 %d 个；写能力需 --agent-write，危险能力需 --agent-allow-danger）"),
-			launch_count, write_count, danger_count);
+			read_only_set.size(), write_set.size(), danger_set.size());
 		cr.data["missing"] = missing;
 		return cr;
 	}

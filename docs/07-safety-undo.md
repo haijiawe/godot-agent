@@ -9,54 +9,70 @@
 
 ### 命名与粒度
 
-`specs/capabilities.toml` 是唯一事实来源。分四组：**读、写、危险、反射桥**。
-共 **21 个能力位**，下面代码块是 `specs/capabilities.toml` 的 `[group.*]` 全量抄录（21 条，一条不少）：
+`specs/capabilities.toml` 是唯一事实来源。分五组：**读、界面、写、危险、反射桥**。
+共 **25 个能力位**，下面代码块是 `specs/capabilities.toml` 的 `[group.*]` 全量抄录（25 条，一条不少）：
 
 ```toml
 # 读：只影响可见性，不给就看不见相关工具
 [group.read]
-scene.read      = "读场景树、节点属性"
-resource.read   = "读资源元信息与内容"
-fs.read         = "读项目目录内文件"
-render.read     = "截图、视口信息"
-script.read     = "语法检查"
-engine.read     = "引擎元信息、ClassDB 查询"
+"scene.read"     = "读场景树、节点属性、信号连接"
+"resource.read"  = "读资源元信息与依赖"
+"fs.read"        = "读项目目录（res:// 与 user://）内文件"
+"render.read"    = "截图、视口尺寸、渲染统计"
+"script.read"    = "脚本语法检查、符号索引（不执行）"
+"engine.read"    = "版本、设置、ClassDB 反射、性能统计"
+
+# 界面：动的是"用户的视线"，不是项目内容（刻意不进 undo）
+[group.ui]
+"editor.ui.read"  = "读界面状态：主屏幕、工具模式、可见面板、选中项、菜单结构"
+"editor.ui.write" = "改视线：切主屏幕/工作面、聚焦、换工具模式、开关面板（不进 undo）"
 
 # 写：会改变项目状态，全部可撤销
 [group.write]
-scene.write     = "增删改节点、连接信号（进 undo）"
-resource.write  = "新建/修改资源（进 undo）"
-editor.scene    = "打开/保存/重载场景"
-editor.select   = "改变编辑器选择"
-editor.undo     = "执行撤销/重做"
-undo.inspect    = "读撤销栈（只看不写）"
+"scene.write"     = "增删改节点、换父、连/断信号（进同一 UndoRedo action）"
+"resource.write"  = "新建/修改资源属性（进 undo）"
+"editor.scene"    = "打开/保存/重载场景"
+"editor.select"   = "改变编辑器选中项（影响用户视线，但可逆）"
+"editor.undo"     = "执行撤销/重做（含清空 agent 自己的历史）"
+"undo.inspect"    = "读取撤销栈（agent 想确认上一步做了什么时用）"
 
 # 危险：默认不授予，需要显式打开
 [group.danger]
-engine.script   = "执行任意 GDScript（不可撤销！）"
-fs.write        = "写项目目录内文件（含删除）"
-engine.settings.write = "改 ProjectSettings"
-input           = "注入输入事件（会驱动游戏逻辑）"
-engine.control  = "退出引擎"
-editor.run      = "启动/停止运行"
+"engine.script"       = "执行任意 GDScript —— 不可撤销，等于放弃全部保证"
+"fs.write"            = "写/删项目目录内文件 —— 不进 undo，绕过撤销保证"
+"engine.settings.write" = "修改 ProjectSettings —— 影响整个项目，重启才完全生效"
+"input"               = "注入输入事件 —— 会驱动真实游戏逻辑，副作用难预测"
+"engine.control"      = "退出引擎 / 切换主循环状态"
+"editor.run"          = "启动/停止运行游戏"
+"editor.ui.input"     = "注入鼠标键盘事件 —— 依赖真实坐标与时序，且会污染用户正在进行的输入"
+"editor.ui.dialog"    = "替用户点对话框的确认按钮 —— 可能一步丢掉未保存的工作"
 
-# 反射桥：等于给全部引擎能力，必须显式
+# 反射桥：call/write 等于把整个引擎 API 暴露出去；create 是有界例外（见下）
 [group.reflect]
-engine.reflect.call   = "通过 engine.classdb.call 调用任意方法（不进 undo 事务！）"
-engine.reflect.write  = "通过 engine.classdb.set 写任意属性（不进 undo 事务！）"
-engine.reflect.create = "通过 engine.classdb.create 构造任意类实例"
+"engine.reflect.call"    = "通过 ClassDB 调用任意方法（只读方法也在内，但无法保证）—— 仅通配档授予"
+"engine.reflect.write"   = "通过 ClassDB 调用任意写方法 —— 不进 undo 事务，危险 —— 仅通配档授予"
+"engine.reflect.create"  = "动态创建任意类实例（含 Resource/RefCounted）—— 已在危险档授予：仅实例化，不执行方法"
 ```
 
 `engine.classdb.describe` 只需要 `engine.read`（它是查询）；真正动到反射的 `call`/`set`/`create`
 分别要 `engine.reflect.*`——`specs/capabilities.toml` 的 `[escalations]` 把这层映射写死了。
 
+**刻意分级**：`engine.reflect.create`（`engine.classdb.create`，已实现）**已在危险档授予**
+（`--agent-allow-danger`，23 个能力位之一）——它只做有界的"实例化一个对象"，
+绝不调用任意方法、不执行脚本，`can_instantiate` 守卫挡掉抽象类，与"建一个节点"同量级。
+`engine.reflect.call` / `.write` 是对任意对象执行任意方法/写任意属性，与 `engine.script`
+一样等于放弃全部保证，仍只留给通配档（`--agent-allow-all`，`"*"`）。
+实现见 `dispatch/dispatcher.cpp` 的 `kReflectCreateCapabilities`（单独小数组叠加进危险档，
+不破坏 `kDangerCapabilities` 与 `[group.danger]` 逐字对应的不变量）。
+
 ### 默认值
 
 | 会话类型 | 默认授予 | 说明 |
 |---|---|---|
-| `read-only` | 6 个读位（`*.read`） | **默认**。启动不带参数就是这个 |
-| `editor` | 12 位（6 读 + 6 写，含 `undo.inspect`） | 启动带 `--agent-write` |
-| `full` | 全部（`*`，含 danger 与 reflect） | **尚未实现**。`--agent-allow-danger` 这个参数不存在，传了会被引擎当未知参数忽略 |
+| `read-only` | 7 个读位（6 个 `*.read` + `editor.ui.read`） | **默认**。启动不带参数就是这个 |
+| `editor` | 15 位（7 读 + 8 写，含 `undo.inspect` 与 `editor.ui.write`） | 启动带 `--agent-write` |
+| `danger` | 23 位（7 读 + 8 写 + 8 危险去重 + `engine.reflect.create`） | 启动带 `--agent-allow-danger`；**已实现**，T3 测试走这档 |
+| `full` | 全部（`*`，含 `reflect.call`/`.write`） | 启动带 `--agent-allow-all`；通配档，测试/CI 用，生产别用 |
 | `ci` | `scene.read` `resource.read` `fs.read` `fs.write` `script.read` `engine.read` | 无 UI，用于批量处理；**不含 `render.read`** |
 
 **启动档由启动参数决定，不由 token 决定。** token 是"这次连接想干什么"，
@@ -64,7 +80,7 @@ engine.reflect.create = "通过 engine.classdb.create 构造任意类实例"
 等于把权限上限交给网络对面的客户端——那就不叫上限了。所以 `--agent-write`
 缺席时，客户端怎么申请都拿不到写位。
 
-**两层都要求**：启动要给得起（`--agent-write` / 将来的 `--agent-allow-danger`），
+**两层都要求**：启动要给得起（`--agent-write` / `--agent-allow-danger` / `--agent-allow-all`），
 会话要要得到（`agent.hello` 的 `requested_capabilities`）。
 任何一层没给 → 拒绝。理由是"配置泄露"和"agent 抽风"是两个独立风险，不能合并。
 

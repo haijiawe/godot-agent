@@ -9,10 +9,11 @@
 | 档 | 名称 | 数量目标 | 例子 | 能力位 | 何时用 |
 |---|---|---|---|---|---|
 | **T1** | 策展工具 | ≤ 90 个 | `scene.node.create` | 各自声明 | 日常 95% |
-| **T2** | 反射桥 | 3 个写入口（`call`/`set`/`create`） | `engine.classdb.call` | `engine.reflect.call` / `.write` / `.create` | T1 没覆盖时 |
+| **T2** | 反射桥 | 2 个写入口（`call`/`set`；`create` 已落地为 T3，见 §4） | `engine.classdb.call` | `engine.reflect.call` / `.write` / `.create` | T1 没覆盖时 |
 | **T3** | 脚本执行 | 2 个 | `script.eval` | `engine.script` | 前两档都做不到 |
 
-**现状**：`specs/tools/*.toml` 已登记 **20 个**工具（T1 15 个、T2 5 个），本节其余条目是 v1 目标，
+**现状**：`specs/tools/*.toml` 已登记 **47 个**工具（T1 23 / T2 17 / T3 7），**全部已实现**；
+T3 只在危险档（`--agent-allow-danger`）可见。本节其余条目是 v1 目标，
 落盘前以 spec 为准——不要在代码里引用还没进 spec 的工具名。
 
 为什么不做"每个 ClassDB 方法一个工具"？9,838 个工具：
@@ -301,8 +302,9 @@ hint 给可执行的一句：`按 data.example 的形状重发；data.accepts �
 
 > **3.4–3.7 是"设计面"，不是现状。** 下面四节列的是**打算做**的工具面，
 > 其中相当一部分还没进 `specs/tools/*.toml`（真正的事实来源），更没有实现。
-> 当前状态：规格 **46 个**（`scene.toml` 12 / `resource.toml` 9 / `editor_ui.toml` 25），
-> 已实现且可达 **39 个**（44 减去 `editor_ui.*` 的 5 个 T3 危险工具，它们按设计不实现）。
+> 当前状态：规格 **47 个**（`scene.toml` 13 / `resource.toml` 9 / `editor_ui.toml` 25），
+> **全部已实现**。只读档可见 18 个、写档 40 个、危险档 47 个（`--agent-allow-danger`；
+> 7 个 T3 工具只在危险档可见）。
 > 要写代码或调工具，以 `specs/tools/*.toml` 与真机 `tools.list` 为准，别照这里敲名字。
 
 #### 设计面 vs 现状（读下面 §3.4–§3.7 的表之前必须先看这张）
@@ -311,22 +313,22 @@ hint 给可执行的一句：`按 data.example 的形状重发；data.accepts �
 还没进 `specs/tools/*.toml` 的名字。权威清单永远是 specs（`python tools/gen-schema.py --check`
 会告诉你当前有几个工具、几个参数），**不是这几张表**。
 
-| 命名空间 | specs 里现有（46 个） | 本文件后续表里出现、但**尚未进 specs** 的名字 |
+| 命名空间 | specs 里现有（47 个） | 本文件后续表里出现、但**尚未进 specs** 的名字 |
 |---|---|---|
 | `scene` | `tree.get` `node.get` `node.find` `node.create` `node.set` `node.delete` `node.reparent` `signal.connect` | `node.call` `node.rename` `node.duplicate` `node.group.*` `signal.disconnect` `signal.emit` `instantiate` |
-| `engine` | `info` `stats` `classdb.describe` | `settings.get/set` `quit` |
+| `engine` | `info` `stats` `classdb.describe` `classdb.create` | `settings.get/set` `quit` |
 | `resource` | `info` `list` `reimport` | `load` `create` `save` `set` `release` |
 | `fs` | `read` `write` | — |
 | `render` | `screenshot` | `viewport_info` |
 | `script` | —（0 个） | `check` `eval` `run_file` `attach` |
 | `editor` | `undo` `selection.get` `scene.open` | `redo` `history` `open_scene` `reload_scene` `select` `inspect` `save_all` `run_scene` `stop` |
-| `editor_ui` | 19 个（见 `specs/tools/editor_ui.toml`；其中 5 个 T3 危险工具**只规格不实现**） | — |
+| `editor_ui` | 25 个（见 `specs/tools/editor_ui.toml`；其中 6 个 T3 危险工具只在危险档可见，已全部实现） | — |
 | `input` | —（0 个，T3 输入注入在设计上不做，见 docs/14） | `key` `mouse` `action_press` `action_release` `wait_frames` |
 
 为什么保留这张设计面而不是删掉：它记录的是"当初为什么这样切命名空间"，删了就只剩当前
 状态、没有方向。但**任何"有哪些工具"的结论都必须回到 specs 或 `tools.list` 去取**——
-真机 `tools.list` 现在回报 20 个（只读档 10 个、写档再加 10 个），这个数字和上面的 44
-是两件事：前者是"实现了",后者是"定过规格"。
+真机 `tools.list` 现在回报只读档 18 个、写档 40 个、危险档 47 个：启动档决定可见性，
+规格数与危险档数相等（全部已实现）。
 
 ### 3.4 资源
 
@@ -393,7 +395,7 @@ hint 给可执行的一句：`按 data.example 的形状重发；data.accepts �
 | `render.screenshot` | 视口截图（二进制帧） | `render.read` | — |
 | `render.viewport_info` | 视口尺寸/格式 | `render.read` | — |
 
-**合计 T1 = 约 60 个**（v1 目标），有空间加到 90；当前 spec 已登记 15 个 T1。
+**合计 T1 = 约 60 个**（v1 目标），有空间加到 90；当前 spec 已登记 23 个 T1。
 
 ## 4. T2 反射桥
 
@@ -404,13 +406,21 @@ engine.classdb.list      { filter?: "Node*", api_type?: "core|editor" }  → [na
 engine.classdb.describe  { class, include_inherited?: bool }             → { methods, properties, signals, enums, constants }
 engine.classdb.call      { class?, handle?, method, args, static?: bool } → result
 engine.classdb.set       { handle, property, value }                     → ok
-engine.classdb.create    { class, args? }                                → handle
+engine.classdb.create    { class }                                       → { handle, class, inherits, is_resource, is_refcounted }   # 已实现（T3）
 ```
 
-**specs 只登记了 `engine.classdb.describe`（T1，能力位 `engine.read`）。**
-其余四个的**能力位**在 `specs/capabilities.toml` 的 `[escalations]` 里已经定好
-（`engine.classdb.call` → `engine.reflect.call`、`.set` → `.write`、`.create` → `.create`），
-但工具条目本身**尚未落进 `specs/tools/*.toml`**：`list` / `instantiate` 的能力位待定义，
+**`engine.classdb.describe`（T1，能力位 `engine.read`）与 `engine.classdb.create`
+（T3，能力位 `engine.reflect.create`）已登记进 specs 并实现。**
+`create` v1 只收 `class` 一个参数（上表的 `args?` 留作未来；收到 `args` 键按未知参数拒 `-32602`），
+只实例化、绝不调用任意方法、不执行脚本，`can_instantiate` 守卫拒绝抽象类；
+`dry_run` 回 `{class, inherits, would_create:true}` 不真的实例化。
+游离对象的保活由句柄表接管（`HandleTable::acquire_owned`，见 docs/16 §7.57）。
+**能力位刻意分级**：`create` 是有界的"实例化一个对象"，已在危险档授予
+（`--agent-allow-danger`）；`call`/`set`（执行任意方法/写任意属性）仍只留通配档
+（`--agent-allow-all`），见 docs/07 §1。
+其余两个的**能力位**在 `specs/capabilities.toml` 的 `[escalations]` 里已经定好
+（`engine.classdb.call` → `engine.reflect.call`、`.set` → `.write`），
+但工具条目本身**尚未落进 `specs/tools/*.toml`**：`list` 的能力位待定义，
 `instantiate` 被 `create` 取代。落盘前以 spec 为准。
 
 `engine.classdb.describe` 的输出是**直接可用的 JSON Schema 素材**：

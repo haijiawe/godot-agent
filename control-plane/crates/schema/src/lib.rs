@@ -2,7 +2,7 @@
 //!
 //! 这个 crate 的职责只有两件，别的都不该进来：
 //!
-//! 1. **承载体**：`tools_gen`（生成物，`tools/gen-schema.py` 产出）把 44 个工具的契约
+//! 1. **承载体**：`tools_gen`（生成物，`tools/gen-schema.py` 产出）把 47 个工具的契约
 //!    变成静态表。要改契约改 toml，不要改生成物。
 //! 2. **渲染**：把契约渲染成 MCP 的 `inputSchema`（JSON Schema draft-07 片段）。
 //!
@@ -47,7 +47,7 @@ pub fn namespaces() -> Vec<&'static str> {
     v
 }
 
-/// 工具总数（44 是 specs 的现状，不是硬编码的期望值 —— 测试里才对账）。
+/// 工具总数（47 是 specs 的现状，不是硬编码的期望值 —— 测试里才对账）。
 pub fn count() -> usize {
     TOOLS.len()
 }
@@ -174,10 +174,13 @@ mod tests {
     const NO_PARAM_GOLDEN: [&str; 2] = ["editor.selection.get", "engine.info"];
 
     #[test]
-    fn tool_count_is_46() {
+    fn tool_count_is_47() {
         // 44 -> 46：新增 editor_ui.control.press（按控件名按下编辑器按钮）与
         // resource.reimport_all（全工程强制重导入，TaskQueue 的第二个生产者）。
-        assert_eq!(count(), 46, "specs/tools/*.toml 里的工具数变了（不是 46）");
+        // 46 -> 47：新增 engine.classdb.create（ClassDB 反射实例化任意可实例化类，
+        //           返回句柄；材质/网格等子资源的创建入口，capability engine.reflect.create，
+        //           T3，危险档授予——只构造对象，不执行任意方法）。
+        assert_eq!(count(), 47, "specs/tools/*.toml 里的工具数变了（不是 47）");
     }
 
     #[test]
@@ -413,9 +416,11 @@ mod tests {
     #[test]
     fn tier_counts_are_stable() {
         // 这些数字变了就是 spec 变了，值得在 diff 里看见一眼
+        // T3 6 -> 7：engine.classdb.create 是 T3（反射创建，危险档可见），
+        //            前 6 个是 editor_ui 的输入注入/对话框工具。
         assert_eq!(by_tier("T1").len(), 23);
         assert_eq!(by_tier("T2").len(), 17);
-        assert_eq!(by_tier("T3").len(), 6);
+        assert_eq!(by_tier("T3").len(), 7);
     }
 
     #[test]
@@ -443,7 +448,10 @@ mod tests {
         //              confirm_request，dispatcher 只能判成工具实现错误（-32603），
         //              客户端拿到一个没人能处理的内部错误。现在统一走 `params.confirm`，
         //              工具只在 `!ctx.confirmed` 时回 -32012。
+        //   113 -> 114：新增 `engine.classdb.create`（+1 工具 / +1 参数 class）。
+        //              v1 只收类名：不做构造参数（收到 args 键按未知参数拒 -32602），
+        //              dry_run/confirm 是 tools.call 层参数，不进工具 args。
         let n: usize = all().iter().map(|t| t.params.len()).sum();
-        assert_eq!(n, 113, "参数总数变了（原 113）");
+        assert_eq!(n, 114, "参数总数变了（原 114）");
     }
 }

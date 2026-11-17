@@ -2,6 +2,7 @@
 
 #include "core/object/object.h"
 #include "core/object/object_id.h"
+#include "core/object/ref_counted.h"
 #include "core/templates/hash_map.h"
 #include "core/templates/hash_set.h"
 #include "core/templates/local_vector.h"
@@ -42,6 +43,16 @@ public:
 	// 为对象取一个句柄，并给 p_peer_id 记一份租约。
 	// 返回 0 表示配额已满（调用方转成 quota_exceeded）；输入为空对象也返回 0。
 	int acquire(const Object *p_object, int p_peer_id);
+
+	// 同 acquire，但额外**接管对象的生命周期**。给 engine.classdb.create 凭空造出来的
+	// "游离对象"用：它既不在树上（树保活）、也不在撤销栈里（undo reference 保活），
+	// 表不接管的话，RefCounted 带着初始引用永远泄漏，plain Object 更是创建即泄漏。
+	// 所有权 tied 到句柄条目：条目被回收（对象已死、或断连时最后一份租约释放）时
+	// 对象一并释放。
+	//
+	// 返回 0（配额满/空对象）时**不接管**，调用方自行释放。对象若已在表里有号
+	// （例如树上的节点），只补租约、不接管所有权：它的生命周期归原主，接管会双重释放。
+	int acquire_owned(Object *p_object, int p_peer_id);
 
 	// 解析句柄。r_status 必填：调用方必须区分 STALE 与 UNKNOWN 才能选对错误码。
 	//
@@ -92,6 +103,13 @@ private:
 
 	void _erase_handle(int p_handle, uint64_t p_object_id, HashSet<uint64_t> &r_dead_leases);
 
+	// 释放 acquire_owned 接管的游离对象（若有）。条目回收时调用。
+	// p_object_id 用来判断 plain Object 是否还活着："对象已死"的回收路径不能再次 memdelete。
+	void _drop_owned(int p_handle, uint64_t p_object_id);
+
+	// 这个句柄是否还有任意会话的租约。
+	bool _any_lease(int p_handle) const;
+
 	// 把死句柄记进墓碑（有上限，见下）。
 	void _remember_dead(int p_handle);
 
@@ -104,6 +122,16 @@ private:
 
 	HashMap<int, uint64_t> entries_; // handle -> ObjectID 的原始 uint64
 	HashMap<uint64_t, int> by_object_; // ObjectID -> handle（同一对象不重复发号）
+
+	// 游离对象保活（acquire_owned）。RefCounted（含 Resource）用 Ref 持有：Ref 构造走
+	// init_ref()，消费掉 ClassDB::instantiate 留下的"初始引用"，引用计数落定在 1；
+	// Ref 销毁时 unref 到 0 自动释放对象。非 RefCounted 没有引用计数，存裸指针、
+	// 回收时 memdelete。
+	//
+	// 不变量：owned 对象的唯一所有者就是本表——没有任何工具把它的引用交出去，
+	// 所以条目存在期间对象不可能外死（resolve 的死对象路径对 owned 条目只是防御兜底）。
+	HashMap<int, Ref<RefCounted>> owned_refs_;
+	HashMap<int, Object *> owned_plain_;
 	HashSet<uint64_t> leases_; // (peer, handle) 集合；用集合而不是计数，天然去重
 	HashSet<int> dead_handles_; // 已回收、但还要稳定报 STALE 的句柄号
 	LocalVector<int> dead_order_; // 墓碑的插入顺序（淘汰用）

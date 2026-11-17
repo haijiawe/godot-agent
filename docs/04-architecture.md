@@ -82,8 +82,8 @@
 
 ## 2. 模块内部结构
 
-**这是磁盘上真实的树**（M4 收尾后：规格 46 个工具全部实现；写档可见 40 个，
-其余 5 个是 T3 危险工具，只在 `--agent-allow-danger` 下出现）：
+**这是磁盘上真实的树**（M4 收尾后：规格 47 个工具全部实现；写档可见 40 个，
+其余 7 个是 T3 危险工具，只在 `--agent-allow-danger` 下出现）：
 
 ```
 engine/modules/agenthost/
@@ -411,15 +411,15 @@ validator 在对象释放后递增 → 旧 ID 永远查不到。这就是我们�
 T2 是关键设计：**不写 9,838 个工具，只写 1 个能调 9,838 个方法的工具**，
 外加 1 个能导出它们的 `engine.classdb.describe`（只需 `engine.read`）。
 剩下 99 个 T1 工具负责"常用路径好用"——注意这是 v1 目标数，
-`specs/tools/*.toml` 当前已登记 46 个工具（`scene.*` 12、`resource.*` 9、`editor_ui.*` 25，
-外加 `editor.*` / `engine.*` / `fs.*` / `render.*` 的跨文件工具）。
-**其中已实现且可达 39 个**（scene 12 + resource 8 + `editor.*` 3 + `editor_ui.*` 中的 19 个），
-剩下 5 个是 `editor_ui.toml` 里的 T3 危险工具（4 个输入注入 + 1 个 `dialog.accept`），
-**按设计不实现**（理由见 docs/14：按下不配对抬起会让真实左键一直呈按下态；同参数不同时刻
-命中不同物体；`dialog.accept` 一步就能丢掉未保存的工作）。
+`specs/tools/*.toml` 当前已登记 47 个工具（`scene.*` 13、`resource.*` 9、`editor_ui.*` 25，
+外加 `editor.*` / `engine.*` / `fs.*` / `render.*` 的跨文件工具），**全部已实现**。
+其中 7 个是 T3 危险工具（`editor_ui.*` 6 个：4 个输入注入 + `dialog.accept` + `control.press`，
+外加 `engine.classdb.create`），只在 `--agent-allow-danger` 下可见。
+输入注入曾"按设计不实现"（顾虑见 docs/14：按下不配对抬起会让真实左键一直呈按下态；
+同参数不同时刻命中不同物体），后来以 dry_run + 确认门约束落地，T3 套件专门验这些边界。
 
-所以真机 `tool_count` 在 `--agent-write` 下是 **39**，只读档是 27（`read-only` 7 个能力位能看到的）。
-规格数 44、实现数 39、可见数 39——三个数不要混着引用；**任何"有哪些工具"的结论必须回到
+所以真机 `tool_count` 在 `--agent-write` 下是 **40**，只读档是 **18**，危险档是 **47**。
+规格数 47 = 实现数 47 = 危险档可见数 47——三个数不要混着引用；**任何"有哪些工具"的结论必须回到
 `specs/tools/*.toml` 或真机 `tools.list`**。
 
 > 一个曾经踩过的坑：`editor_ui.dialog.cancel` 最初写的能力位是危险位 `editor.ui.dialog`，

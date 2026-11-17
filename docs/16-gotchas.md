@@ -1,4 +1,4 @@
-# 16 已踩过的坑（§7.1 – §7.56）
+# 16 已踩过的坑（§7.1 – §7.58）
 
 > 编号**沿用 `AGENTS.md` 的 §7.x**，不要重新编号：代码注释、`tests/`、`README.md` 里已有大量
 > `AGENTS §7.20`、`AGENTS §7.9` 这样的引用，改了编号它们全部失效。
@@ -662,3 +662,35 @@ T3 只测 `command.run`/`dialog.accept`（那几条走 `ctx.confirmed`，是好�
 
 **记法**：`params = {name, args:{…工具自己的参数…}, dry_run, confirm, timeout_ms}`。
 `args` 里只有工具 ParamSpec 声明过的键；信封三兄弟永远在 `args` 外面。
+
+## 7.57 `ClassDB::instantiate` 出的 RefCounted 带初始引用——只记句柄不接管 = 永久泄漏
+
+`ClassDB::instantiate("StandardMaterial3D")` 返回的对象 `refcount=1`
+（`RefCounted` 构造里 `refcount.init()`，见 `core/object/ref_counted.cpp`），**不是 0**。
+`HandleTable` 原本只记 ObjectID、不持有任何引用：如果只调 `acquire(obj, peer)` 登记句柄，
+这个初始引用没人 unref，对象永远不会死——句柄回收了对象还在，纯泄漏。
+
+正解（`engine.classdb.create` 用的 `HandleTable::acquire_owned`）：
+
+- `Ref<RefCounted>(obj)` 构造走 `init_ref()`，**消费初始引用**：`reference()` 1→2，
+  `refcount_init.unref` 1→0 触发 `unreference` 2→1，落定 `refcount=1`，表持有这个 `Ref`；
+- 句柄条目回收时擦除 `Ref` → unref 到 0 自动释放；非 RefCounted 的裸 Object 走 `memdelete`
+  （先 `ObjectDB::get_instance` 判活，防"对象已死"路径双重释放）；
+- 对象**已在表里**（生命周期归原主，比如场景里的节点）时只补租约、不接管所有权；
+- 最后一个租约没了（`release_peer`）就回收 owned 条目——游离对象的保活者就是表，
+  不回收等于泄漏。节点条目仍保留等重连（既有语义不变）。
+
+**记法**：往句柄表里放"工具自己造出来的对象"，必须同时回答"谁持有引用、何时释放"。
+`acquire` 只发号，`acquire_owned` 才保活。
+
+## 7.58 创建了材质 ≠ 挂得上去：`scene.node.set` 不接受对象句柄作属性值
+
+`engine.classdb.create` 造出 `StandardMaterial3D` 拿到句柄后，想
+`scene.node.set {handle: 网格句柄, properties: {material_override: 材质句柄}}` 挂上去——
+**必然 `-32602`**：`coerce_to_type`（`scene_tools.cpp`）没有 OBJECT 分支，
+`_value_compatible` 也拒 INT→OBJECT（docs/06 §3.3.2 表外类型不隐式转换）。
+T3 G11 把这个缺口冻结成断言（`expected=Object` + `property` 回显），真机实证。
+
+所以当前 `classdb.create` 的价值止于"创建 + 句柄有效 + 类级属性可查（describe）"；
+**实例级属性读写**（没有工具接受资源句柄读/写属性，`resource.info` 只收 path）与
+**句柄赋值**（OBJECT 属性收句柄）是后续工作。别在判据里假设"创建完就能挂"。

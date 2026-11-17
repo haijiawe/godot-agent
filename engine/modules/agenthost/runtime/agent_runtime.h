@@ -87,15 +87,15 @@ class AgentHost : public Object {
 	// 这是双保险的第一道——第二道是撤销服务不可用时写工具同样消失。
 	bool write_requested = false;
 
-	// 命令行里带了 --agent-allow-danger 就再叠上危险档（+ 危险 8 个 = 22 个，
-	// 见 specs/capabilities.toml [profiles.danger]）。
+	// 命令行里带了 --agent-allow-danger 就再叠上危险档（+ 危险 8 + 反射创建 1，
+	// 去重后共 23 个，见 dispatch/dispatcher.cpp 的 set_danger_launch()）。
 	//
 	// 为什么危险能力必须单独一个开关，而不是并进 --agent-write：危险档里的
 	// 八项（删项目、改工程设置、注入输入、点对话框的"确定"……）每一条都能造成
 	// "用户按 Ctrl+Z 也回不来"的后果。写档的语义是"能改，但改的东西都可撤销"，
 	// 危险档的语义是"能改不可撤销的东西"。混在一起之后，那句语义就没人信了。
 	//
-	// 危险档**隐含**写入档：给了 --agent-allow-danger 就有了 22 个，不必再写
+	// 危险档**隐含**写入档：给了 --agent-allow-danger 就有了 23 个，不必再写
 	// --agent-write（提示语里也这么写，否则会有人两个都写、然后疑惑为什么
 	// 能力位数目没有翻倍）。
 	bool danger_requested = false;

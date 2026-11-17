@@ -245,6 +245,28 @@ description = "是否包含父类成员"
 fields = ["class", "inherits", "properties", "methods", "signals", "constants"]
 notes  = "properties 元素含 name/type/hint/default；methods 含 name/args/return，默认值在 args[i].default（没有顶层 defaults 数组）"
 
+# ---------------------------------------------------------------------------
+
+[[tool]]
+name       = "engine.classdb.create"
+summary    = "通过 ClassDB 反射动态实例化任意可实例化的类（材质/网格等子资源），返回句柄。只构造对象，不调用任何方法"
+capability = "engine.reflect.create"
+tier       = "T3"
+undo       = false
+dry_run    = true
+async      = false
+errors     = ["not_found", "invalid_params", "precondition_failed", "quota_exceeded"]
+
+[[tool.params]]
+name        = "class"
+type        = "string"
+required    = true
+description = "要实例化的类名，如 StandardMaterial3D / BoxMesh / RefCounted"
+
+[[tool.returns]]
+fields = ["handle", "class", "inherits", "is_resource", "is_refcounted"]
+notes  = "dry_run 改回 {class, inherits, would_create=true, dry_run=true}，不实例化、不发句柄、不占配额。类不存在 → not_found（data.class）；不可实例化（抽象类/引擎内部类）→ invalid_params（data.class + data.fix 指向 describe）；ClassDB 标记可实例化但构造返回空 → precondition_failed；租约配额满 → quota_exceeded（data.limit/data.leases，对象已释放不留泄漏）。造出的对象是游离的（不在树上、不进撤销栈），由句柄表保活，句柄条目回收（对象死亡/断连释放最后一份租约）时一并释放——所以 undo=false：它不改场景树，没有可撤销的动作。v1 不做构造参数：args 键按未知参数拒 -32602。安全边界：只运行引擎自己的 C++ 构造函数，绝不调用任意方法、不执行脚本——这是它进危险档而 reflect.call/reflect.write 只留 full 档的分级依据（specs/capabilities.toml [group.reflect]）"
+
 # ===========================================================================
 # 写（T1，全部 undo=true + dry_run=true）
 # ===========================================================================

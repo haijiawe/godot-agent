@@ -1,15 +1,19 @@
 #include "tools/builtin/register_builtin_tools.h"
 
+#include "core/io/resource.h"
 #include "core/object/class_db.h"
 #include "core/object/method_info.h"
 #include "core/object/object.h"
 #include "core/object/property_info.h"
+#include "core/object/ref_counted.h"
+#include "core/os/memory.h"
 #include "core/string/ustring.h"
 #include "core/templates/vector.h"
 #include "core/variant/array.h"
 #include "core/variant/dictionary.h"
 
 #include "dispatch/tool_registry.h"
+#include "handle/handle_table.h"
 #include "protocol/errors.h"
 
 namespace agenthost {
@@ -189,6 +193,111 @@ ToolOutcome _tool_classdb_describe(ToolContext &p_ctx) {
 	return ToolOutcome::success(result);
 }
 
+// ---------------------------------------------------------------------------
+// engine.classdb.create
+//
+// describe 回答"这个类长什么样"，create 回答"给我一个"。两个工具合起来才是
+// agent 使用子资源（材质/网格/脚本等 Resource/RefCounted）的最小闭环：
+// 先 describe 确认类名与属性，再 create 拿句柄。
+//
+// 安全边界（docs/07-safety-undo.md §1）：**只实例化**。绝不调用任意方法、
+// 不执行脚本——唯一运行的代码是引擎自己的 C++ 构造函数。这正是它能进危险档、
+// 而 engine.reflect.call / engine.reflect.write（执行任意方法）仍只留给 full 档
+// 的原因："造一个对象"是有界操作，"调任意方法"不是（刻意分级，见 dispatcher.cpp
+// 的 kReflectCreateCapabilities 注释）。
+//
+// 生命周期：造出来的对象是"游离"的——不在树上、也不在撤销栈里。
+// HandleTable::acquire_owned 接管所有权（RefCounted 用 Ref 保活，plain Object
+// 回收时 memdelete），句柄条目回收时对象一并释放。详见 handle/handle_table.h。
+//
+// v1 只有 class 一个参数，不做构造参数（docs/06 的 args? 留作未来）：
+// 未知参数（包括 args 键）由 ToolRegistry::validate_args 统一拒 -32602，
+// 工具实现不重复检查（dispatch/README.md 的"唯一校验点"约定）。
+// ---------------------------------------------------------------------------
+ToolOutcome _tool_classdb_create(ToolContext &p_ctx) {
+	const Dictionary &args = *p_ctx.args;
+
+	const String class_name = args["class"];
+	const StringName cls(class_name);
+
+	if (!ClassDB::class_exists(cls)) {
+		Dictionary data;
+		data["class"] = class_name;
+		return ToolOutcome::failure(rpc::ErrorCode::NotFound,
+				vformat(String::utf8("ClassDB 里没有类 \"%s\""), class_name), data);
+	}
+
+	// can_instantiate 守卫是本工具安全边界的核心：抽象类（Material / Shape3D 等）
+	// 与引擎内部类没有可用构造，硬 instantiate 只会拿到 nullptr 或半成品对象。
+	if (!ClassDB::can_instantiate(cls)) {
+		Dictionary data;
+		data["class"] = class_name;
+		data["fix"] = String::utf8("该类不可实例化（抽象类或引擎内部类）；用 engine.classdb.describe 查可实例化的子类");
+		return ToolOutcome::failure(rpc::ErrorCode::InvalidParams,
+				vformat(String::utf8("类 \"%s\" 不可实例化"), class_name), data);
+	}
+
+	const StringName parent = ClassDB::get_parent_class(cls);
+	const String inherits = parent.is_empty() ? String() : String(parent);
+
+	if (p_ctx.dry_run) {
+		// dry_run 只回答"会不会造"，不碰 ClassDB::instantiate：
+		// 不产生对象、不发句柄、不占配额。
+		Dictionary result;
+		result["class"] = class_name;
+		result["inherits"] = inherits;
+		result["would_create"] = true;
+		result["dry_run"] = true;
+		return ToolOutcome::success(result);
+	}
+
+	Object *obj = ClassDB::instantiate(cls);
+	if (obj == nullptr) {
+		Dictionary data;
+		data["class"] = class_name;
+		data["fix"] = String::utf8("这通常是引擎内部错误；重试，或用 engine.classdb.describe 检查该类并换一个可实例化的类");
+		return ToolOutcome::failure(rpc::ErrorCode::PreconditionFailed,
+				vformat(String::utf8("实例化类 \"%s\" 失败：ClassDB 标记可实例化，但构造返回空"), class_name), data);
+	}
+
+	RefCounted *rc = Object::cast_to<RefCounted>(obj);
+	const bool is_refcounted = rc != nullptr;
+	const bool is_resource = Object::cast_to<Resource>(obj) != nullptr;
+
+	const int handle = p_ctx.handles->acquire_owned(obj, p_ctx.peer_id);
+	if (handle == 0) {
+		// 配额满：释放刚造出来的对象。游离对象没有句柄对 agent 毫无用处，
+		// 留着就是纯泄漏——这一点与 scene.node.create 不同（节点已在树上，
+		// 没句柄也还能用，所以那边降级成 warning）。
+		if (rc != nullptr) {
+			// Ref 构造走 init_ref() 接管初始引用，出作用域 unref 到 0 自动释放。
+			const Ref<RefCounted> discard(rc);
+		} else {
+			memdelete(obj);
+		}
+		Dictionary data;
+		data["class"] = class_name;
+		data["limit"] = p_ctx.handles->max_leases();
+		data["leases"] = p_ctx.handles->lease_count();
+		data["fix"] = String::utf8("断开重连可释放本会话的租约，或减少创建的对象数量");
+		return ToolOutcome::failure(rpc::ErrorCode::QuotaExceeded,
+				String::utf8("句柄租约配额已满，无法登记新对象"), data);
+	}
+
+	Dictionary result;
+	result["handle"] = handle;
+	result["class"] = class_name;
+	result["inherits"] = inherits;
+	result["is_resource"] = is_resource;
+	result["is_refcounted"] = is_refcounted;
+	return ToolOutcome::success(result);
+}
+
+const ParamSpec kClassdbCreateParams[] = {
+	{ "class", "string", true, dv_none(), INT64_MIN, INT64_MAX, false, nullptr,
+			"要实例化的类名，如 StandardMaterial3D / BoxMesh / RefCounted" },
+};
+
 const ParamSpec kClassdbDescribeParams[] = {
 	{ "class", "string", true, dv_none(), INT64_MIN, INT64_MAX, false, nullptr,
 			"类名，如 Node3D / Control / Resource" },
@@ -203,6 +312,9 @@ const ToolDef kEngineTools[] = {
 	{ "engine.classdb.describe", "engine", "engine.read",
 			"从 ClassDB 反射一个类的属性/方法/信号/常量。agent 了解引擎 API 的唯一入口",
 			"T1", false, false, false, kClassdbDescribeParams, 3, &_tool_classdb_describe },
+	{ "engine.classdb.create", "engine", "engine.reflect.create",
+			"通过 ClassDB 反射动态实例化任意可实例化的类（材质/网格等子资源），返回句柄。只构造对象，不调用任何方法",
+			"T3", false, true, false, kClassdbCreateParams, 1, &_tool_classdb_create },
 };
 
 } // namespace
