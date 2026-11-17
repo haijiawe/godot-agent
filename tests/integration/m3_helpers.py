@@ -958,6 +958,8 @@ class M3Handler:
         return self._ok(rid, body, undo_seq=seq)
 
     def _tool_scene_node_delete(self, rid, args, state, dry_run):
+        # >10 节点的确认门同样由真 dispatcher 强制（ctx.confirmed），假服务端不模拟；
+        # 真引擎断言见 test_m3 E 组（删 >10 节点 → -32012 + token → 带票重试 ok）。
         handle = args.get("handle")
         include_children = args.get("include_children", True)
         model = self._scene(state)
@@ -1107,6 +1109,10 @@ class M3Handler:
                         undo_seq=None, dry_run=True)
 
     def _tool_fs_write(self, rid, args, state, dry_run):
+        # 确认门（覆盖已存在文件 → -32012）由**真 dispatcher** 强制：它签发 token、
+        # 校验后置 ctx.confirmed，工具只在 !ctx.confirmed 时拦。这个假服务端没有
+        # 文件系统模型（bytes_written 恒 0），无法判定"已存在"，故不模拟该门；
+        # 覆盖/批量删除的确认路径由真引擎断言覆盖（test_m4 覆盖写、test_m3 E 组 >10 节点）。
         if dry_run:
             steps = [{"op": "call", "side": "do", "target": args.get("path"),
                       "method": "store_string", "args": []}]
@@ -1239,10 +1245,11 @@ TOOL_PARAMS = {
                              max=100)],
     "scene.node.set": [_p("handle", "handle", True, "目标节点"),
                        _p("properties", "object", True, "属性名 → 新值")],
+    # confirm 不是工具参数：它是 tools.call 的信封层参数（params.confirm），
+    # 由 dispatcher 签发/校验后置 ctx.confirmed，工具侧不声明它（specs/tools/scene.toml）。
     "scene.node.delete": [_p("handle", "handle", True, "要删的节点"),
                           _p("include_children", "bool", False, "false = 只删自己",
-                             default=True),
-                          _p("confirm", "string", False, "删超过 10 个节点时的确认 token")],
+                             default=True)],
     "scene.node.reparent": [_p("handle", "handle", True, "要移动的节点"),
                             _p("new_parent", "handle", True, "新父节点"),
                             _p("index", "int", False, "在新父下的位置", default=-1,

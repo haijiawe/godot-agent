@@ -66,9 +66,6 @@ String _agent_action(const String &p_what) {
 	return String(kAgentActionPrefix) + p_what;
 }
 
-// 确认令牌活多久。与 specs/capabilities.toml 的 [confirmation] token_ttl_ms 一致。
-constexpr uint64_t kConfirmTtlMs = 30000;
-
 // 撤销服务的 Error → RPC 错误码。翻译只发生在这一层：
 // undo/ 不认识 rpc::ErrorCode，dispatch 不认识 Godot 的 Error。
 rpc::ErrorCode _undo_error_code(const UndoOutcome &p_out) {
@@ -274,61 +271,6 @@ void _collect_victims(Node *p_node, bool p_include_children, LocalVector<Node *>
 	for (int i = 0; i < count; i++) {
 		_collect_victims(p_node->get_child(i, false), true, r_out);
 	}
-}
-
-// 删除范围的指纹。确认令牌绑的就是它：两次调用之间场景变了，令牌自动失效。
-String _delete_fingerprint(const LocalVector<Node *> &p_victims) {
-	String fp;
-	for (const Node *node : p_victims) {
-		fp += String(node->get_path());
-		fp += String::utf8("\n");
-	}
-	return fp;
-}
-
-// 确认令牌 = 指纹 + 会话 + 句柄 + 时间槽 的哈希。
-//
-// 为什么不用一张"令牌表"：那需要跨调用的可变状态（过期清理、容量上限、
-// 进程退出时的清理），而这张表本身就是个隐患。改成纯函数之后：
-//   - 无状态，没有泄漏、没有并发问题；
-//   - 令牌只对"同一个人、同一个节点、同一段场景内容、同一个 30 秒窗口"有效。
-// 代价是令牌在时间槽边界会提前失效（最多 30 秒），agent 重试拿新令牌即可。
-String _confirm_token(int p_peer_id, int p_handle, const String &p_fingerprint, uint64_t p_slot) {
-	uint32_t h = 2166136261u; // FNV-1a 32 位，和 dispatcher 的 etag 同一套算法
-	const auto feed = [&h](uint64_t p_value) {
-		for (int i = 0; i < 8; i++) {
-			h ^= uint32_t((p_value >> (i * 8)) & 0xFF);
-			h *= 16777619u;
-		}
-	};
-	feed(uint64_t(uint32_t(p_peer_id)));
-	feed(uint64_t(uint32_t(p_handle)));
-	for (int i = 0; i < p_fingerprint.length(); i++) {
-		h ^= uint32_t(p_fingerprint[i]);
-		h *= 16777619u;
-	}
-	feed(p_slot);
-	return String::num_uint64(uint64_t(h), 16).pad_zeros(8);
-}
-
-uint64_t _confirm_slot() {
-	return OS::get_singleton()->get_ticks_msec() / kConfirmTtlMs;
-}
-
-String _mint_confirm(int p_peer_id, int p_handle, const String &p_fingerprint) {
-	return _confirm_token(p_peer_id, p_handle, p_fingerprint, _confirm_slot());
-}
-
-// 校验令牌。容忍前一个时间槽，这样令牌的实际寿命在 (0, 60s) 之间而不是恰好 30s。
-bool _verify_confirm(const String &p_token, int p_peer_id, int p_handle, const String &p_fingerprint) {
-	if (p_token.is_empty()) {
-		return false;
-	}
-	const uint64_t slot = _confirm_slot();
-	if (p_token == _confirm_token(p_peer_id, p_handle, p_fingerprint, slot)) {
-		return true;
-	}
-	return slot > 0 && p_token == _confirm_token(p_peer_id, p_handle, p_fingerprint, slot - 1);
 }
 
 // 登记一条 do/undo 调用，失败时立刻返回 false 让调用点 abort。
@@ -691,23 +633,22 @@ ToolOutcome _tool_scene_node_delete(ToolContext &p_ctx) {
 	_collect_victims(node, include_children, victims);
 	const int victim_count = int(victims.size());
 
-	// 用于确认令牌的指纹：删除范围 + 每个节点的路径。场景一变令牌就失效。
-	const String fingerprint = _delete_fingerprint(victims);
-
-	if (victim_count > kDeleteConfirmThreshold) {
-		const String provided = args.has("confirm") ? String(args["confirm"]) : String();
-		if (!_verify_confirm(provided, p_ctx.peer_id, int(args["handle"]), fingerprint)) {
-			Dictionary data;
-			data["confirm_token"] = _mint_confirm(p_ctx.peer_id, int(args["handle"]), fingerprint);
-			data["node_count"] = victim_count;
-			data["threshold"] = kDeleteConfirmThreshold;
-			data["ttl_ms"] = int64_t(kConfirmTtlMs);
-			data["hint"] = String::utf8("把 data.confirm_token 原样填进 confirm 再调用一次；场景在这之间变化会让令牌失效");
-			return ToolOutcome::failure(rpc::ErrorCode::ConfirmationRequired,
-					vformat(String::utf8("这次删除会影响 %d 个节点（超过阈值 %d），需要确认"), victim_count,
-							kDeleteConfirmThreshold),
-					data);
-		}
+	// 大范围删除要用户签字。令牌由 dispatcher 签发（它知道会话身份），工具只负责
+	// 说清"这一次要删什么"——回 -32012 时**必须**给出 data.confirm_request，否则
+	// dispatcher 判工具实现错误（-32603），客户端拿到的是一个没人能处理的内部错误。
+	//
+	// dry_run 不拦：预演不执行，拦住反而让 agent 没法先问风险。
+	if (!p_ctx.dry_run && !p_ctx.confirmed && victim_count > kDeleteConfirmThreshold) {
+		Dictionary data;
+		data["node_count"] = victim_count;
+		data["threshold"] = kDeleteConfirmThreshold;
+		data["confirm_request"] = vformat(String::utf8("删除 %s 及其子树（共 %d 个节点，超过阈值 %d）"),
+				String(node->get_name()), victim_count, kDeleteConfirmThreshold);
+		data["fix"] = String::utf8("确认要这么做，就按协议把 data.confirm_token 原样放进下一次 tools.call 的 params.confirm（30 秒内有效，参数不能改）");
+		return ToolOutcome::failure(rpc::ErrorCode::ConfirmationRequired,
+				vformat(String::utf8("这次删除会影响 %d 个节点（超过阈值 %d），需要确认"), victim_count,
+						kDeleteConfirmThreshold),
+				data);
 	}
 
 	// 摘下树之后就取不到 path 了，先把要返回的信息捕获下来。
@@ -1326,8 +1267,6 @@ const ParamSpec kNodeDeleteParams[] = {
 			"要删的节点" },
 	{ "include_children", "bool", false, dv_bool(true), INT64_MIN, INT64_MAX, false, nullptr,
 			"false = 只删自己并把子节点上移到自己的位置" },
-	{ "confirm", "string", false, dv_none(), INT64_MIN, INT64_MAX, false, nullptr,
-			"删超过 10 个节点时，把上次 error.data.confirm_token 填这里" },
 };
 
 const ParamSpec kNodeSetParams[] = {
@@ -1373,7 +1312,7 @@ const ToolDef kSceneWriteTools[] = {
 			"T1", true, true, false, kNodeCreateParams, 6, &_tool_scene_node_create },
 	{ "scene.node.delete", "scene", "scene.write",
 			"删除节点（含子树）。可撤销：Ctrl+Z 恢复节点、owner 与 index。超过 10 个节点需要确认",
-			"T1", true, true, false, kNodeDeleteParams, 3, &_tool_scene_node_delete },
+			"T1", true, true, false, kNodeDeleteParams, 2, &_tool_scene_node_delete },
 	{ "scene.node.set", "scene", "scene.write",
 			"设置节点属性。只写传入的属性；每项都会生成对应的 undo",
 			"T1", true, true, false, kNodeSetParams, 2, &_tool_scene_node_set },

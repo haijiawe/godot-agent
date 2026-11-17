@@ -611,6 +611,62 @@ def _group_e_delete(c: Checker, rpc_w):
          "docs/07：撤销恢复节点、owner 与 index")
 
 
+def _group_e2_delete_confirm(c: Checker, rpc_w):
+    """E2：删 >10 个节点必须走 dispatcher 确认门（-32012 + token → 带票重发 ok）。
+
+    回归防线：修复前 scene.node.delete 自造令牌、回 -32012 却不给 confirm_request，
+    被 dispatcher 判成工具实现错误（-32603），这条路径**永远走不通**。E 组只删 4 个
+    节点（阈值 10 以下）抓不到它，所以这里专门造 13 个节点把门踩出来。
+    """
+    ok_p, rp = call_tool(rpc_w, "scene.node.create",
+                         {"type": "Node3D", "name": f"{TEST_PREFIX}Big"})
+    parent = (((rp or {}).get("result") or {}).get("handles") or [None])[0]
+    if not c.ok(ok_p and parent is not None, "E2-1 造父节点成功", "ok=true",
+                _describe(ok_p, rp), "specs/tools/scene.toml scene.node.create"):
+        return
+    for i in range(12):
+        call_tool(rpc_w, "scene.node.create",
+                  {"type": "Node", "name": f"{TEST_PREFIX}BigKid{i}", "parent": parent})
+
+    # 不带票删 13 个节点 → 必须被确认门拦下，且给出可签字的请求。
+    ok, res = call_tool(rpc_w, "scene.node.delete", {"handle": parent})
+    code = getattr(res, "code", None)
+    data = getattr(res, "data", None) or {}
+    c.ok(not ok and code == -32012, "E2-2 删 13 节点被拦 -32012（不是 -32603）",
+         "-32012 confirmation_required", code,
+         "docs/07 §6：工具回 -32012 必须给 confirm_request，否则判 -32603")
+    token = data.get("confirm_token") or ""
+    c.ok(bool(token), "E2-3 dispatcher 签发 confirm_token", "非空", token[:12] + "...",
+         "docs/07 §6：令牌由 dispatcher 签发，工具不自造")
+    c.ok(bool(data.get("confirm_request")), "E2-4 给了人读的 confirm_request", "非空",
+         str(data.get("confirm_request"))[:60], "docs/07 §6")
+    c.eq(data.get("node_count"), 13, "E2-5 data.node_count == 13",
+         "specs/tools/scene.toml scene.node.delete")
+
+    # 带票原样重发 → 真正执行。
+    ok, res = call_tool(rpc_w, "scene.node.delete", {"handle": parent}, confirm=token)
+    body = (res or {}).get("result") or {}
+    c.ok(ok, "E2-6 带 params.confirm 重发 → 执行成功", "ok=true", _describe(ok, res),
+         "docs/07 §6：token 放 tools.call 的 params.confirm")
+    c.eq(body.get("removed"), 13, "E2-6b removed == 13",
+         "specs/tools/scene.toml scene.node.delete returns")
+
+    # dry_run 不触发确认门（预演不执行，拦住反而让 agent 没法先问风险）。
+    ok_p2, rp2 = call_tool(rpc_w, "scene.node.create",
+                           {"type": "Node3D", "name": f"{TEST_PREFIX}Big2"})
+    p2 = (((rp2 or {}).get("result") or {}).get("handles") or [None])[0]
+    for i in range(12):
+        call_tool(rpc_w, "scene.node.create",
+                  {"type": "Node", "name": f"{TEST_PREFIX}Big2Kid{i}", "parent": p2})
+    ok, res = call_tool(rpc_w, "scene.node.delete", {"handle": p2}, dry_run=True)
+    c.ok(ok and (res or {}).get("dry_run"), "E2-7 dry_run 大范围删除不触发确认门",
+         "ok=true dry_run", _describe(ok, res), "docs/07 §6：dry_run 不拦")
+    # 收尾：真删 Big2（带票），不给 L 组留一堆节点。
+    ok, res = call_tool(rpc_w, "scene.node.delete", {"handle": p2})
+    t2 = (getattr(res, "data", None) or {}).get("confirm_token") or ""
+    call_tool(rpc_w, "scene.node.delete", {"handle": p2}, confirm=t2)
+
+
 def _group_l_cleanup(c: Checker, rpc_w, baseline_names, prior_failures=()):
     """L：收尾——把测试造的东西全部撤掉，场景回到基线。
 
@@ -753,6 +809,17 @@ def run_contract_suite(host: str, port: int, c: Checker) -> None:
             _group_e_delete(c, rpc_w)
         except Exception as e:  # noqa: BLE001
             c.ok(False, "E 组：未抛异常", "正常返回", f"{type(e).__name__}: {e}")
+
+        # E2 只在真引擎轮次跑：确认门由**真 dispatcher** 强制（ctx.confirmed + 签发
+        # token），假服务端没有这套机制（也不该有——它没有文件系统/令牌表）。在假服务端
+        # 上跑 E2 只会得到"假服务端没模拟确认门"的假红，证明不了引擎的任何事。
+        if c.real:
+            if not c.quiet:
+                print("\n-- E2 delete 确认门（>10 节点）--")
+            try:
+                _group_e2_delete_confirm(c, rpc_w)
+            except Exception as e:  # noqa: BLE001
+                c.ok(False, "E2 组：未抛异常", "正常返回", f"{type(e).__name__}: {e}")
 
         if not c.quiet:
             print("\n-- L 收尾复原 --")

@@ -436,7 +436,14 @@ mod tests {
         //   114 -> 115：新增 `resource.reimport_all`（+1 工具 / +1 参数 limit）。
         //              它是 TaskQueue 的第二个生产者：全工程重导入必须分帧，
         //              同步跑会把主线程按死几十秒，连 agent 自己的请求都进不来。
+        //   115 -> 113：`fs.write` 与 `scene.node.delete` 删掉自带的 `confirm` 参数
+        //              （-2）。这两个工具原先各自实现了一套自造令牌：令牌绑的是自己的
+        //              私有指纹，dispatcher 那道确认门签发的票它们根本不认，两条路径
+        //              互相死锁——带 token 重试仍被判成没确认，而且它们回 -32012 时没给
+        //              confirm_request，dispatcher 只能判成工具实现错误（-32603），
+        //              客户端拿到一个没人能处理的内部错误。现在统一走 `params.confirm`，
+        //              工具只在 `!ctx.confirmed` 时回 -32012。
         let n: usize = all().iter().map(|t| t.params.len()).sum();
-        assert_eq!(n, 115, "参数总数变了（原 115）");
+        assert_eq!(n, 113, "参数总数变了（原 113）");
     }
 }

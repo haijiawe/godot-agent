@@ -140,15 +140,9 @@ type        = "string"
 required    = true
 description = "要写入的完整文本"
 
-[[tool.params]]
-name        = "confirm"
-type        = "string"
-required    = false
-description = "覆盖已存在文件时填 confirm_token"
-
 [[tool.returns]]
 fields = ["bytes_written", "path", "created"]
-notes  = "不可撤销。用户唯一的恢复手段是版本控制 —— 所以默认不失能。dry_run 额外返回 would_write_bytes 且一个字节都不落盘"
+notes  = "不可撤销。用户唯一的恢复手段是版本控制 —— 所以默认不失能。dry_run 额外返回 would_write_bytes 且一个字节都不落盘。覆盖已存在文件时回 confirmation_required（-32012）并给 data.confirm_request，令牌由 dispatcher 签发，客户端把 token 放进 **tools.call 的 params.confirm**（不是 args 里）重发；本轮不回 data.bytes 以外的写入结果。"
 
 # ===========================================================================
 # 导入

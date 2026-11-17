@@ -77,6 +77,8 @@ BAD_SCENE = "res://_m4_bad.tscn"
 ICON_SVG = "res://icon.svg"
 BAD_SCENE_BODY = "garbage [[[ not a tscn\n"
 MAIN_SCENE = "res://main.tscn"
+# C2 组用来踩 fs.write 覆盖确认门的临时文件（收尾会删）。
+WRITE_SCRATCH = "res://_m4_cf.txt"
 
 HINT_WRITE = ("这套测试要改文件、要读日志：引擎用写档启动"
               "（run_engine.py --tests m4 会自动带 --agent-write）。")
@@ -301,6 +303,51 @@ def _group_c(ctx, c, ui, pump):
          "C6 level 取值在 spec 范围内", "debug/info/warning/error", sorted(levels))
 
     ctx.log_count = len(logs)
+
+
+# ---------------------------------------------------------------------------
+# C2 组：fs.write 覆盖已存在文件必须走 dispatcher 确认门
+# ---------------------------------------------------------------------------
+
+
+def _group_c2_write_confirm(ctx, c, ui, pump):
+    """C2：覆盖写 → -32012 + token → 带票重发 ok。
+
+    回归防线：修复前 fs.write 自造"只要 args 里有 confirm 就放行"的判断，而
+    dispatcher 会把 args.confirm 摘掉，于是它永远回 -32012 且不给 confirm_request，
+    被判成 -32603，覆盖写**永远走不通**。C 组只写新文件抓不到它，这里专门覆盖一次。
+    """
+    res = ui.call("fs.write", {"path": WRITE_SCRATCH, "content": "v1"})
+    if not c.ok(res.ok, "C2-1 新建临时文件成功", "ok", res.message):
+        return
+
+    res = ui.call("fs.write", {"path": WRITE_SCRATCH, "content": "v2"})
+    c.ok(not res.ok and res.code == -32012, "C2-2 覆盖被拦 -32012（不是 -32603）",
+         "-32012 confirmation_required", res.code,
+         "docs/07 §6：工具回 -32012 必须给 confirm_request，否则判 -32603")
+    token = res.data.get("confirm_token") or ""
+    c.ok(bool(token), "C2-3 dispatcher 签发 confirm_token", "非空", token[:12] + "...",
+         "docs/07 §6：令牌由 dispatcher 签发，工具不自造")
+    c.ok(bool(res.data.get("confirm_request")), "C2-4 给了人读的 confirm_request",
+         "非空", str(res.data.get("confirm_request"))[:60], "docs/07 §6")
+
+    res = ui.call("fs.write", {"path": WRITE_SCRATCH, "content": "v2"}, confirm=token)
+    c.ok(res.ok, "C2-5 带 params.confirm 重发 → 执行成功", "ok", res.message,
+         "docs/07 §6：token 放 tools.call 的 params.confirm")
+
+    res = ui.call("fs.read", {"path": WRITE_SCRATCH})
+    c.ok(res.ok and res.get("content") == "v2", "C2-6 文件内容确为 v2", "v2",
+         res.get("content"), "specs/tools/resource.toml fs.read")
+
+    res = ui.call("fs.write", {"path": WRITE_SCRATCH, "content": "v9"}, dry_run=True)
+    c.ok(res.ok and res.dry_run, "C2-7 dry_run 覆盖不触发确认门", "ok dry_run",
+         res.message, "docs/07 §6：dry_run 不拦")
+
+    res = ui.call("fs.write", {"path": WRITE_SCRATCH, "content": "v2"}, confirm=token)
+    c.ok(not res.ok and res.code == -32012 and res.data.get("reason") == "unknown",
+         "C2-8 复用已消耗票 → unknown", "-32012 reason=unknown",
+         f"code={res.code} reason={res.data.get('reason')}",
+         "docs/07 §6：token 一次性消耗")
 
 
 # ---------------------------------------------------------------------------
@@ -590,6 +637,7 @@ def _group_f(ctx, c, ui, pump):
 GROUPS = [
     ("B engine.ready", _group_b),
     ("C log", _group_c),
+    ("C2 fs.write 覆盖确认门", _group_c2_write_confirm),
     ("D task.*", _group_d),
     ("D2 resource.reimport_all", _group_d2),
     ("E 订阅边界", _group_e),
@@ -632,7 +680,7 @@ def run_against_engine(host, port):
         # 坏场景是我们写进去的，必须自己删：留着会让下一次跑 C1 撞"文件已存在"
         # （而且 .gitignore 之外多一个文件，check-layout 也会报未登记）。
         fixtures = Path(__file__).resolve().parent.parent / "fixtures"
-        for name in ("_m4_bad.tscn",):
+        for name in ("_m4_bad.tscn", "_m4_cf.txt"):
             try:
                 (fixtures / name).unlink()
             except OSError:

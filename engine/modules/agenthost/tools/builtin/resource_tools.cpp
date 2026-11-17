@@ -763,17 +763,21 @@ ToolOutcome _tool_fs_write(ToolContext &p_ctx) {
 
 	const bool existed = FileAccess::exists(rp.absolute);
 
-	// 覆盖确认。这里只检查"有没有给 confirm"，不验签——真正的 confirm_token
-	// 由控制面签发并校验（docs/07 §确认门），M2 阶段还没有那条链路。
-	// 说明这一点很重要：现在的 confirm 是"防手滑"，不是"防伪造"。
-	const String confirm = args.has("confirm") ? String(args["confirm"]) : String();
-	if (existed && !p_ctx.dry_run && confirm.is_empty()) {
+	// 覆盖已有文件要用户签字。令牌由 dispatcher 签发并校验（docs/07 §6 确认门），
+	// 工具这一侧只回答"这次要覆盖哪个文件"——回 -32012 时必须给出
+	// data.confirm_request，否则 dispatcher 判工具实现错误（-32603）。
+	//
+	// dry_run 不拦：预演不落盘，拦住反而让 agent 没法先问风险。
+	if (existed && !p_ctx.dry_run && !p_ctx.confirmed) {
 		Dictionary data;
 		data["path"] = rp.localized;
 		data["existed"] = true;
-		data["hint"] = String::utf8("覆盖已有文件需要重试并带上 confirm 字段");
+		data["bytes"] = int64_t(bytes.size());
+		data["confirm_request"] = vformat(String::utf8("覆盖已存在的文件 %s（原有内容会被整份替换，且这一步不进撤销栈）"),
+				rp.localized);
+		data["fix"] = String::utf8("确认要覆盖，就按协议把 data.confirm_token 原样放进下一次 tools.call 的 params.confirm（30 秒内有效，参数不能改）");
 		return ToolOutcome::failure(rpc::ErrorCode::ConfirmationRequired,
-				String::utf8("文件已存在，覆盖需要 confirm"), data);
+				vformat(String::utf8("文件 %s 已存在，覆盖需要确认"), rp.localized), data);
 	}
 
 	if (p_ctx.dry_run) {
@@ -1495,8 +1499,6 @@ const ParamSpec kFsWriteParams[] = {
 			"目标路径（res:// 或 user://）" },
 	{ "content", "string", true, dv_none(), INT64_MIN, INT64_MAX, false, nullptr,
 			"要写入的完整文本（UTF-8）" },
-	{ "confirm", "string", false, dv_none(), INT64_MIN, INT64_MAX, false, nullptr,
-			"覆盖已存在文件时必须带上（防手滑，不是防伪造）" },
 };
 
 const ParamSpec kResourceReimportParams[] = {
@@ -1549,7 +1551,7 @@ const ToolDef kResourceTools[] = {
 			"T1", false, false, false, kFsReadParams, 2, &_tool_fs_read },
 	{ "fs.write", "resource", "fs.write",
 			"写文本文件。危险：不进 undo 栈，覆盖已有文件需确认。优先用 resource.* 工具",
-			"T2", false, true, false, kFsWriteParams, 3, &_tool_fs_write },
+			"T2", false, true, false, kFsWriteParams, 2, &_tool_fs_write },
 	{ "resource.reimport", "resource", "resource.write",
 			"重新导入资源（改了源文件后让引擎刷新）。默认同步阻塞，async=true 则返回 task_id 分帧推进",
 			"T2", false, true, true, kResourceReimportParams, 2, &_tool_resource_reimport },

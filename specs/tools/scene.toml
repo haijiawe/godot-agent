@@ -327,15 +327,9 @@ required    = false
 default     = true
 description = "false = 只删自己并把子节点上移（少见，但需要明确）"
 
-[[tool.params]]
-name        = "confirm"
-type        = "string"
-required    = false
-description = "删超过 10 个节点时，用上次返回的 confirm_token 填这里"
-
 [[tool.returns]]
 fields = ["removed", "removed_nodes", "removed_subtree_nodes"]
-notes  = "removed = 本次真正从树里摘掉的节点总数（含子树，int）；removed_nodes = 被删的那些根节点（[{handle,path,type}]，给日志与撤销核对用）；removed_subtree_nodes = 其中属于子树的后代数量（int）。三个数满足 removed == len(removed_nodes) + removed_subtree_nodes。早期实现把 removed 填成了节点对象，与这里的 int 冲突，以本行为准。**removed_nodes[].handle 是「刚被删掉的那个节点」的标识，它已经是 stale 状态**（见文件头全局约定第 4 条），不能拿它继续调其它工具；要继续操作请用撤销后的新句柄，或按路径重新查找。"
+notes  = "removed = 本次真正从树里摘掉的节点总数（含子树，int）；removed_nodes = 被删的那些根节点（[{handle,path,type}]，给日志与撤销核对用）；removed_subtree_nodes = 其中属于子树的后代数量（int）。三个数满足 removed == len(removed_nodes) + removed_subtree_nodes。早期实现把 removed 填成了节点对象，与这里的 int 冲突，以本行为准。**removed_nodes[].handle 是「刚被删掉的那个节点」的标识，它已经是 stale 状态**（见文件头全局约定第 4 条），不能拿它继续调其它工具；要继续操作请用撤销后的新句柄，或按路径重新查找。删除范围超过 10 个节点时回 confirmation_required（-32012），data.node_count/threshold 写清影响范围；令牌由 dispatcher 签发，客户端放进 **tools.call 的 params.confirm** 重发（不是 args 里的 confirm）。dry_run 不触发确认门。"
 
 # ---------------------------------------------------------------------------
 
@@ -549,7 +543,7 @@ name        = "reload"
 type        = "bool"
 required    = false
 default     = false
-description = "true = 重新从磁盘加载（会丢弃未保存修改，需 confirm）"
+description = "true = 重新从磁盘加载。当前场景有未保存修改时直接拒绝（conflict -32010），不会走确认门——因为丢的是**别人的**未保存内容，不该由 agent 签字放行"
 
 [[tool.returns]]
 fields = ["root_handle", "path", "dirty"]

@@ -146,7 +146,7 @@ rustc 1.96.0（`D:\Rust\.cargo\bin`）。机器：i5-14600KF 20 线程 / 32GB。
 
 ## 7. 已踩过的坑
 
-五十四条，每条都真实发生过一次，**别再踩**。全文在 [docs/16-gotchas.md](docs/16-gotchas.md)，
+五十六条，每条都真实发生过一次，**别再踩**。全文在 [docs/16-gotchas.md](docs/16-gotchas.md)，
 编号沿用 §7.x（代码注释与测试里有大量 `AGENTS §7.20` 这样的引用，重编号会让它们全部失效）。
 
 改代码前扫一眼这张表，碰到相关的再去读那一条的过程。
@@ -201,6 +201,8 @@ rustc 1.96.0（`D:\Rust\.cargo\bin`）。机器：i5-14600KF 20 线程 / 32GB。
 | 7.52 | 手写 `.tscn` 的 `parent` 是**相对场景根的路径**，写错不报错，只把节点挂平并改名成 `Level02#Level01` |
 | 7.53 | `scene.tree.get` 的 filter：起点自身也参与匹配，`name_contains` 大小写不敏感；被 `truncated` 的数量断言等于没断言 |
 | 7.54 | `scene.node.get` 默认只回非默认值——要和默认值比大小的回读，一律显式 `include_defaults: true` |
+| 7.55 | 工具自造确认令牌 = 与 dispatcher 互锁：`args.confirm` 恒空、缺 `confirm_request` 变 `-32603`、私令与签发令牌永不相等 → 覆盖写/批量删 100% 走不通。确认门只有一个权威 = dispatcher，工具只读 `ctx.confirmed` |
+| 7.56 | 信封参数（`dry_run`/`confirm`/`timeout_ms`）塞进工具 `args` 一律 `-32602`；`args` 里只有 ParamSpec 声明过的键 |
 
 ## 8. 当前状态（改之前先看这里）
 
@@ -208,7 +210,7 @@ rustc 1.96.0（`D:\Rust\.cargo\bin`）。机器：i5-14600KF 20 线程 / 32GB。
 |---|---|
 | 引擎模块（C++） | 构建通过；`bin\godot.windows.editor.x86_64.exe` 可用 |
 | 工具面 | 规格 46 个，**全部已实现**（scene 12 / resource 9 / editor_ui 25，其中 6 个 T3 只在危险档可见） |
-| 端到端 | `tests/integration/` 五组真引擎：M1 244 / M3 126 / UI 113 / T3 77 / M4 63，全 0 失败 |
+| 端到端 | `tests/integration/` 五组真引擎：M1 244 / M3 134 / UI 113 / T3 77 / M4 71，全 0 失败 |
 | 真模型（外部） | `llm_e2e.py` 九条任务连跑 9/9 通过（52 次工具调用，其中 4 次失败是任务故意设的障碍；确认门签字重试 1 次）；t8/t9 是负向能力（撞墙能不能自己绕、做不成会不会胡来），判据由脚本走 RPC 独立核对，不看模型自述。另有 `llm_bigscene.py` 用 400 兄弟节点 + 12 层深链压上下文与深度上限，3/3 通过 |
 | 引擎内 LLM 循环 | `agent.llm.{config,start,state,cancel}` + 面板输入框；HTTP/SSE 用 `HTTPClient`+`TLSOptions`（零新增依赖），每帧推一步；真机跑通「在 Main 下建 Crate」三步，`scene.node.find` 独立核对；配置住 `EditorSettings` 的 `agenthost/llm/*`（api_key 明文，不进仓库） |
 | 控制面（Rust） | `cargo test --workspace --offline` 全绿 |

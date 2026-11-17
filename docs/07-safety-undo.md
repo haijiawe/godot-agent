@@ -383,6 +383,34 @@ if (!o) return err(-32006, "stale_handle", {{"hint", "对象已被释放；用 s
 
 规则：**工具只在 `!p_ctx.confirmed` 时要求确认**。
 
+### 工具不得自造令牌（真实死锁，2026-11-18 修复）
+
+确认门只有**一个**权威：dispatcher。工具侧**禁止**自建"签发 + 校验"令牌体系。
+曾经 `fs.write`（覆盖已存在文件）与 `scene.node.delete`（删 >10 个节点的子树）
+各自用 FNV-1a 混 `peer_id`/句柄/指纹/时间槽算一个私有 token，并声明了一个
+`confirm` ParamSpec 让客户端填——结果这两条操作**在协议上永远走不通**：
+
+1. dispatcher 在调工具前就把 `params.confirm` 与 `args.confirm` 都摘走，并
+   `args.erase("confirm")`（`dispatch/dispatcher_tools_call.cpp`）。工具从
+   `args["confirm"]` 读到的**恒为空** → 判定"没签字" → 恒回 `-32012`。
+2. 工具回 `-32012` 时没给 `data.confirm_request`（给的是自造的 `data.confirm_token`
+   或 `data.hint`），dispatcher 判成"工具实现错误" → 客户端实际收到 **`-32603`**，
+   连"需要确认"这个语义都拿不到。
+3. 就算补上 `confirm_request`，工具私令与 dispatcher 用 RandomPCG 签发的令牌
+   **永不相等**，带票重发也过不了——两套算法必然漂移。
+
+为什么测试一直没抓到：M3 的 E 组只删 4 个节点（阈值 10 以下）、M4 只写新文件
+（不覆盖）、T3 只测 `command.run`/`dialog.accept`（那几条走 `ctx.confirmed`，是好的）。
+修复后专门补了 M3 的 E2 组（删 13 节点）与 M4 的 C2 组（覆盖写）把门踩出来。
+
+**硬契约**（写新工具时照抄）：
+- 要确认就 `return failure(ConfirmationRequired, data)`，且 `data.confirm_request`
+  必须是一句人读的动作描述；**不要**自己生成/校验任何 token。
+- 判断"是否已确认"只读 `p_ctx.confirmed`；**不要**声明 `confirm` ParamSpec，
+  **不要**读 `args["confirm"]`（那永远是空的）。
+- 客户端的签字放在**信封层** `tools.call` 的 `params.confirm`，由 dispatcher 校验、
+  消耗、并置 `ctx.confirmed`。工具对令牌的存在一无所知，这才是对的。
+
 ### 两种拦截必须分开（真实踩过的坑）
 
 | 情形 | 错误码 | 客户端怎么过 | 为什么 |

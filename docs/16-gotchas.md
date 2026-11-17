@@ -1,4 +1,4 @@
-# 16 已踩过的坑（§7.1 – §7.54）
+# 16 已踩过的坑（§7.1 – §7.56）
 
 > 编号**沿用 `AGENTS.md` 的 §7.x**，不要重新编号：代码注释、`tests/`、`README.md` 里已有大量
 > `AGENTS §7.20`、`AGENTS §7.9` 这样的引用，改了编号它们全部失效。
@@ -627,3 +627,38 @@ for level in range(1, 13):
 
 同类：`rotation`、`scale`、`visible` 这些默认值也会被省略。
 **凡是要和"默认值"比大小的回读，一律显式 `include_defaults: true`。**
+
+## 7.55 工具自造确认令牌 = 与 dispatcher 互锁，操作永远走不通
+
+`fs.write`（覆盖已存在文件）与 `scene.node.delete`（删 >10 个节点）曾经各自用
+FNV-1a 算一个私有 confirm token，还声明了 `confirm` ParamSpec 让客户端填。
+结果这两条操作**在协议上 100% 不可完成**，四层互锁：
+
+1. dispatcher 调工具前就把 `params.confirm` 和 `args.confirm` 都摘走，并
+   `args.erase("confirm")`（`dispatch/dispatcher_tools_call.cpp`）。工具从
+   `args["confirm"]` 读到的**恒为空** → 永远判"没签字" → 恒回 `-32012`。
+2. 工具回 `-32012` 却没给 `data.confirm_request`（给的是自造 token 或 hint），
+   dispatcher 判"工具实现错误" → 客户端实际收到 **`-32603`**，连"要确认"都拿不到。
+3. 就算补了 `confirm_request`，工具私令与 dispatcher 用 RandomPCG 签发的令牌
+   **永不相等**，带票重发也过不了。
+4. `tools.list` 还在宣传那个永远无效的 `confirm` 参数，模型照着填 `args.confirm`
+   只会得到 `-32602 未知参数`。
+
+为什么测试一直没抓到：M3 的 E 组只删 4 节点（阈值 10 下）、M4 只写新文件、
+T3 只测 `command.run`/`dialog.accept`（那几条走 `ctx.confirmed`，是好的）。
+
+**正解**：确认门只有一个权威 = dispatcher。工具只读 `p_ctx.confirmed`，要确认就回
+`-32012` + `data.confirm_request`，**不自造/不校验任何 token、不声明 confirm 参数**。
+签字放信封层 `params.confirm`。修复后补了 M3 E2 组（删 13 节点）与 M4 C2 组（覆盖写）
+把门踩出来。详见 `docs/07-safety-undo.md` §6「工具不得自造令牌」。
+
+## 7.56 信封参数塞进 `args` 一律 `-32602`，别和工具参数混为一谈
+
+`dry_run` / `confirm` / `timeout_ms` 是 **`tools.call` 信封层**的参数，不是工具参数。
+把它们写进 `args` 会被 `validate_args` 当未知键拒掉（`-32602 … 未知参数`）；
+反过来，把信封参数放到顶层、或把真拼错的工具参数（`dryRun`/`dept`）也会被拒——
+这些拒绝**都是对的**。探针里曾把 `dry_run` 塞进 `scene.tree.get` 的 args，
+得到 `-32602`，一度误以为是工具坏了，其实是放错了层。
+
+**记法**：`params = {name, args:{…工具自己的参数…}, dry_run, confirm, timeout_ms}`。
+`args` 里只有工具 ParamSpec 声明过的键；信封三兄弟永远在 `args` 外面。
