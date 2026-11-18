@@ -80,7 +80,7 @@ absolute_path_allowlist = [
 
 [[dir]]
 path        = "."
-purpose     = "项目根：人和 agent 的唯一入口，只放两个入口文件和元配置"
+purpose     = "项目根：人和 agent 的入口（README / AGENTS / HANDOFF）与元配置"
 owner       = "root"
 layer       = 0
 depends     = []

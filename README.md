@@ -1,6 +1,6 @@
 <!--
 dir
-purpose: 项目根：人和 agent 的唯一入口，只放两个入口文件和元配置
+purpose: 项目根：人和 agent 的入口（README / AGENTS / HANDOFF）与元配置
 owner: root
 layer: 0
 depends: []
@@ -46,25 +46,35 @@ forbidden: []
 ## 五分钟上手
 
 ```powershell
-# 1. 挂引擎（首次；也可直接把 D:\Godot 挂成 engine\godot）
+# 1. 挂引擎（首次）。本机已经把 D:\Godot 挂成 engine\godot（Junction），
+#    模块目录 engine\modules\agenthost 又被挂进构建树的 modules\agenthost：
+#    改本仓库的代码，构建树立刻可见，不需要拷贝。
 mklink /J engine\godot D:\Godot
 
 # 2. 装构建依赖
 python -m pip install "scons==4.8.1"
 
 # 3. 编译（首次全量 20~40 分钟；i5-14600KF/20 线程，首次 -j12 防打爆内存）
+#    accesskit / d3d12 必须关：本机缺这两个依赖，开着会直接 BUILD_FAIL。
+#    不要加 dev_build=yes：产物会改名成 *.dev.x86_64.exe，和所有脚本里的路径不一致。
 cd engine\godot
-python -m SCons platform=windows target=editor dev_build=yes -j12
+python -m SCons platform=windows target=editor accesskit=no d3d12=no -j12
 
 # 4. 产物
 #    engine\godot\bin\godot.windows.editor.x86_64.exe
 
-# 5. 起引擎 + 起控制面
+# 5. 起引擎（三档权限，见 docs/07）：
+#    不传 = 只读 18 个工具；--agent-write = 40 个；--agent-allow-danger = 47 个
 cd engine\godot\bin
-.\godot.windows.editor.x86_64.exe --path <你的项目> -- --agent-port=4141
-cd ..\..\..\control-plane
-cargo run --release -- --engine ws://127.0.0.1:4141 --mcp stdio
+.\godot.windows.editor.x86_64.exe --path <你的项目> --agent-port 4141 --agent-write
+
+# 6. 验收（不需要装任何第三方库）
+cd <本仓库>\tests\integration
+python run_engine.py --tests all --agent-write
 ```
+
+**想看"agent 到底能干什么"就跑示例工程**：[examples/demo-project](examples/demo-project/README.md)
+里有三条新手任务，回包是照抄真机实测的。
 
 ## 文档地图
 
@@ -89,21 +99,32 @@ cargo run --release -- --engine ws://127.0.0.1:4141 --mcp stdio
 
 ## 当前状态
 
+**全部里程碑已落地并且在真机上验证过**（下面每一行都有可复跑的证据）。
+
 | 项 | 状态 | 证据 |
 |---|---|---|
-| 引擎源码就位并侦察完毕 | ✅ | [docs/01](docs/01-engine-assessment.md) 全部为真实统计 |
-| 架构/协议/工具面/安全/性能/目录/路线图文档 | ✅ | `docs/00`–`docs/12` |
-| 模块骨架已落盘（**未编译验证**） | ⬜ | `engine/modules/agenthost/README.md` + `tests/README.md`（暂无代码） |
-| 目录规则校验器可运行 | ✅ | `python tools/check-layout.py` |
-| 引擎已编译验证 | ⬜ | 未装 SCons，见 [docs/09](docs/09-build-and-verify.md) M0 |
-| 控制面 Rust 代码 | ⬜ | M5 |
+| 引擎内模块（C++） | ✅ | 47 个工具 / 114 个参数，编译进引擎；构建 30 秒（增量） |
+| 工具面 | ✅ | 规格里的每一个都真机可见可用；三档 18 / 40 / 47 |
+| 端到端集成测试 | ✅ | M1 244 / M3 134 / UI 113 / T3 117 / M4 71，全 0 失败 |
+| 真模型验收 | ✅ | `llm_e2e.py` 9/9；`llm_bigscene.py`（400 兄弟 + 12 层）3/3 |
+| 引擎内 LLM 循环 | ✅ | `agent.llm.*` + 停靠面板，真机跑通"建 Crate 三步" |
+| 控制面（Rust） | ✅ | `cargo test --workspace --offline` 全绿 |
+| 协议 / 工具契约生成物 | ✅ | `gen-protocol.py --check`、`gen-schema.py --check` 双侧最新 |
+| 目录规则校验 | ✅ | `check-layout.py` 45 条登记 / 44 目录 / error 0 warn 0 |
+| 交付门面 | ✅ | [examples/demo-project](examples/demo-project/README.md) + `tools/pre-commit.py` + CI |
+| 分发包 | ✅ | `tools/package.py` 产出 `dist/`，`--check` 八项全绿 |
+| 二进制旁路 `__bin__` | ⬜ | 规格已定死（`specs/protocol.toml [binary]`），服务端还没有出口；截图仍走 base64 |
+| 危险/反射工具族 后半 | ⬜ | `fs.delete` / `engine.settings.set` / `editor.run.scene` 等能力位已授予但工具未实现，见 [HANDOFF.md](HANDOFF.md) §4.1 |
+
+**接手会话请先读 [HANDOFF.md](HANDOFF.md)**：现状、下一步、环境路径、会重复踩的坑都在那里。
 
 ## 这个文件的角色
 
-根目录只有两个必读文件：
+根目录有三个必读文件：
 
 - **`README.md`（本文件）** — 给人看：这是什么、为什么这么设计、从哪开始
 - **[AGENTS.md](AGENTS.md)** — 给 agent 看：必须遵守的规则、任务 → 路径映射、验证命令
+- **[HANDOFF.md](HANDOFF.md)** — 给接手的人/agent 看：现在真实是什么样、从哪继续
 
 其余一切都在子目录里，每个子目录的 `README.md` 顶部都有一段机器可读的
 `<!-- dir ... -->` 头部块，声明它的目的、层、依赖和禁区。

@@ -2,6 +2,7 @@
 
 > 给 AI agent 读的唯一入口。人请读 [README.md](README.md)。
 > 本文件是**硬规则**，不是建议。与其它文档冲突时，以本文件为准。
+> **接手一个已经在跑的会话**：先读 [HANDOFF.md](HANDOFF.md)（现状、从哪继续、环境路径）。
 
 ---
 
@@ -14,10 +15,11 @@ engine/godot/            ← 上游 Godot 源码。本机实测是 junction 指�
                            钉住 commit。除 patches 外【禁止手改】
 engine/modules/agenthost/← 我们写的 C++ 引擎内模块，编译进引擎。这里是主战场
 control-plane/           ← Rust 侧车：MCP server / LLM 编排 / 策略。独立进程
-docs/                    ← 设计文档，编号 00–16，INDEX.md 是地图
+docs/                    ← 设计文档，编号 00–17，INDEX.md 是地图
 specs/                   ← 机器可读契约（toml）。改行为必须同步改这里
 tools/                   ← 校验与生成脚本（Python，无第三方依赖）
 tests/                   ← 端到端测试（纯标准库 Python + 真引擎）
+examples/                ← 给人照抄的示例工程（demo-project，三条新手任务）
 benchmarks/              ← 基准设施
 ```
 

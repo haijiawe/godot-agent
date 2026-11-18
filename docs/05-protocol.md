@@ -493,6 +493,11 @@ byte 17..  : payload
 `{ "__bin__": 7, "bytes": 204800 }`，客户端按 `__bin__` 的流 id 收 `blob_start` / `blob_chunk` / `blob_end`，
 到 `blob_end` 拼装完整。**超过 64 KiB 一律走二进制**（`binary_threshold = 65536`），不要 base64。
 
+> **实现状态：未接（规格先定）。** 服务端出站目前只有文本帧；两个截图工具都在结果里放
+> `"__bin__": ""`（空串占位）并保证负载走 `base64`。另外注意：上面那句"请求时 `params` 里加
+> `"blob": true`"**没有进 `specs/protocol.toml`**——实现前要么把 `blob` 补进 spec 的请求参数表，
+> 要么把这句话从本文删掉，**别两边都留着**。现状与改动面见 [`../HANDOFF.md`](../HANDOFF.md) §4.2。
+
 理由：base64 膨胀 33%，且解析要额外一遍拷贝。截图 1920×1080 PNG 约 2–4 MB，
 base64 后 3–6 MB 字符串，Godot 的 `JSON` 解析这种量级会很痛。
 

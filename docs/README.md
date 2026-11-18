@@ -13,6 +13,7 @@ forbidden: [engine, control-plane]
 | # | 文件 | 回答的问题 |
 |---|---|---|
 | — | [INDEX.md](INDEX.md) | 全部文档的入口与阅读路径 |
+| — | [../HANDOFF.md](../HANDOFF.md) | 接手会话：现在真实是什么样、从哪继续 |
 | 00 | [00-vision.md](00-vision.md) | 要做成什么样、怎么算成功、明确不做什么 |
 | 01 | [01-engine-assessment.md](01-engine-assessment.md) | 这个引擎的底子如何（全部是真实统计） |
 | 02 | [02-strategy.md](02-strategy.md) | 有四条路，为什么选这条 |

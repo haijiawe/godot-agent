@@ -6,6 +6,7 @@
 |---|---|---|---|
 | — | [../README.md](../README.md) | 人入口：这是什么、五分钟上手 | ✅ |
 | — | [../AGENTS.md](../AGENTS.md) | agent 入口：硬规则 | ✅ |
+| — | [../HANDOFF.md](../HANDOFF.md) | **接手会话的第一份读物**：现状、从哪继续、环境路径、会重复踩的坑 | ✅ |
 | 00 | [00-vision.md](00-vision.md) | 要解决的问题、不做什么、怎么算成功 | ✅ |
 | 01 | [01-engine-assessment.md](01-engine-assessment.md) | Godot 4.8 体检：真实代码统计数据与结论 | ✅ |
 | 02 | [02-strategy.md](02-strategy.md) | 四条路线对比、为什么选这条、怎么迁 | ✅ |
