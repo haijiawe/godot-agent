@@ -41,6 +41,27 @@ bool coerce_int(const Variant &p_value, int64_t &r_out) {
 	}
 }
 
+bool coerce_double(const Variant &p_value, double &r_out) {
+	switch (p_value.get_type()) {
+		case Variant::INT:
+			// JSON 里写 2 到这儿是 INT；float 参数收它完全合法（2 == 2.0）。
+			r_out = double(int64_t(p_value));
+			return true;
+		case Variant::FLOAT: {
+			const double d = double(p_value);
+			// NaN / ±Inf 不是可用的数值参数：写进时间缩放会让 delta 变成 NaN，
+			// 整棵场景树的变换都会染成 NaN 且不可恢复。
+			if (!Math::is_finite(d)) {
+				return false;
+			}
+			r_out = d;
+			return true;
+		}
+		default:
+			return false;
+	}
+}
+
 Variant normalize_json_integer(const Variant &p_value) {
 	if (p_value.get_type() != Variant::FLOAT) {
 		return p_value;
@@ -235,6 +256,23 @@ bool ToolRegistry::validate_args(
 					return false;
 				}
 			}
+		} else if (type == "float") {
+			double dv = 0.0;
+			if (!coerce_double(v, dv)) {
+				r_error_param = name;
+				r_error_reason = vformat(String::utf8("应为数值，实际是 %s"), Variant::get_type_name(v.get_type()));
+				return false;
+			}
+			// ParamSpec 的 min_value/max_value 是 int64（specs/tools/*.toml 只允许
+			// 整数边界），但对 float 参数同样按数值比较：写 0 就是"不许小于 0"。
+			// 不做 clamp：clamp_high 只留给 limit 这类"结果太多"的参数。
+			if (dv < double(ps.min_value) || dv > double(ps.max_value)) {
+				r_error_param = name;
+				r_error_reason = vformat(String::utf8("超出允许范围 [%d, %d]，实际是 %f"),
+						ps.min_value, ps.max_value, dv);
+				return false;
+			}
+			r_out[name] = dv;
 		} else if (type == "bool") {
 			if (v.get_type() != Variant::BOOL) {
 				r_error_param = name;
@@ -323,6 +361,9 @@ static String _json_type_of(const String &p_spec_type) {
 	if (p_spec_type == "int" || p_spec_type == "handle") {
 		return "integer";
 	}
+	if (p_spec_type == "float") {
+		return "number";
+	}
 	if (p_spec_type == "bool") {
 		return "boolean";
 	}
@@ -380,12 +421,14 @@ Dictionary build_tool_schema(const ToolDef &p_def) {
 		// {"type":"string","minimum":0,"maximum":0}——一个字符串参数标着"最小 0 最大 0"。
 		// 两档对同一个参数给出不同说法，正是 docs/08 里说的"双方都不报错，只是结果不对"。
 		// handle 是引擎内部对象号，越界没有"合法区间"可言，同理不报。
-		if (spec_type == "int") {
+		if (spec_type == "int" || spec_type == "float") {
+			// float 的边界以 number 输出（int64 → double）：schema 说 type=number
+			// 却给整数边界，客户端会按整数去校验。
 			if (ps.min_value != INT64_MIN) {
-				prop["minimum"] = ps.min_value;
+				prop["minimum"] = spec_type == "float" ? Variant(double(ps.min_value)) : Variant(ps.min_value);
 			}
 			if (ps.max_value != INT64_MAX) {
-				prop["maximum"] = ps.max_value;
+				prop["maximum"] = spec_type == "float" ? Variant(double(ps.max_value)) : Variant(ps.max_value);
 			}
 			if (ps.clamp_high) {
 				// 明说这条不会因为超上限而失败：agent 才不会为了"安全"把 limit 写成 500。

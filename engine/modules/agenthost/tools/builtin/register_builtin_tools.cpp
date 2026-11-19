@@ -13,6 +13,9 @@ void register_builtin_tools(ToolRegistry &r_registry) {
 	// editor_ui 最后：它依赖的编辑器全局（EditorDockManager 等）在
 	// registration 时不读，但放在最后可以保证前四组的任何冲突都保持不变。
 	register_editor_ui_tools(r_registry);
+	// runtime 最后：它不依赖任何编辑器全局，但保持"越靠后越不会覆盖前面"的
+	// 既有约定，避免将来加同名工具时行为不确定。
+	register_runtime_tools(r_registry);
 }
 
 } // namespace agenthost

@@ -34,4 +34,9 @@ void register_editor_tools(ToolRegistry &r_registry);
 // 非编辑器构建里它是空实现。
 void register_editor_ui_tools(ToolRegistry &r_registry);
 
+// 运行中的游戏进程（runtime.*，5 个：读实时状态、列/注入输入动作、控制时间缩放）。
+// 控制与注入类工具（能力位 engine.control / input）只在游戏进程可见——编辑器
+// 进程里冻住的只会是编辑器自己（dispatch/dispatcher.cpp 的 _is_visible 第三道门槛）。
+void register_runtime_tools(ToolRegistry &r_registry);
+
 } // namespace agenthost

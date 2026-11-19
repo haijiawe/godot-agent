@@ -59,6 +59,8 @@ TEST_UI = HERE / "test_ui.py"
 TEST_T3 = HERE / "test_t3.py"
 TEST_M4 = HERE / "test_m4.py"
 TEST_GAME_MODE = HERE / "test_game_mode.py"
+TEST_RUNTIME = HERE / "test_runtime.py"
+RUNTIME_PROJECT = HERE.parent / "fixtures_runtime"
 
 
 def _suites(choice: str):
@@ -76,6 +78,10 @@ def _suites(choice: str):
              # 进程里能干净活着。2026-11-18 那次 0xC0000005 崩溃就是因为它
              # 从没被任何测试跑过（run_engine.py 早年只造了编辑器那条命令）。
              "game": [("game", TEST_GAME_MODE)],
+             # runtime 也是游戏进程，但要多一个条件：它的控制/注入工具要危险
+             # 能力位（engine.control / input），所以引擎必须带 --agent-allow-danger；
+             # 项目也不是 fixtures 而是 fixtures_runtime（一个真在跑、会响应输入的游戏）。
+             "runtime": [("runtime", TEST_RUNTIME)],
              # all 刻意不含 t3：t3 要求引擎带 --agent-allow-danger 启动，
              # 和 m1/m3/ui 的启动档不同，混在一起要么白跑一遍引擎、
              # 要么让 all 悄悄多拿一组危险能力位（那会掩盖降档失效的回归）。
@@ -575,7 +581,8 @@ def main() -> int:
                         "等危险能力位；T3 测试需要，选 --tests t3 时会自动打开）")
     p.add_argument("--engine-args", default="",
                    help="追加给引擎的原始参数（空格分隔），例：--engine-args \"--agent-io-thread\"")
-    p.add_argument("--tests", default="m1", choices=("m1", "m3", "ui", "t3", "m4", "game", "all"),
+    p.add_argument("--tests", default="m1",
+                    choices=("m1", "m3", "ui", "t3", "m4", "game", "runtime", "all"),
                    help="跑哪套契约测试：m1（只读）/ m3（写+撤销）/ "
                         "ui（editor_ui 界面，需 --agent-write）/ t3（危险工具族，需 "
                         "--agent-allow-danger）/ m4（事件流）/ game（游戏模式，不带 --editor）"
@@ -594,6 +601,10 @@ def main() -> int:
         return 2
 
     project = Path(args.project).resolve()
+    if args.tests == "runtime" and str(Path(args.project).resolve()) == str(DEFAULT_PROJECT.resolve()):
+        # runtime 套件要一个"自己在跑、会响应输入"的项目；默认换成专用夹具，
+        # 显式 --project 仍然优先（便于拿别的项目做手工验证）。
+        project = RUNTIME_PROJECT.resolve()
     if not (project / "project.godot").is_file():
         print(f"项目目录里没有 project.godot：{project}", file=sys.stderr)
         return 2
@@ -615,7 +626,8 @@ def main() -> int:
         print("\n预检通过（--check-only：不起引擎）")
         return 0
 
-    game_mode = args.tests == "game"
+    # game 与 runtime 都不带 --editor：它们要证明模块在真游戏进程里能干活。
+    game_mode = args.tests in ("game", "runtime")
 
     # 位置参数必须是场景：编辑器只在拿到 scene 位置参数时才 open_scene，
     # 否则 scene.tree.get 的 root 会退回窗口根节点，拿不到 fixtures 里那棵树。
@@ -641,7 +653,7 @@ def main() -> int:
         # 所以 M3 的 A 组（写档可见性）在没这个开关时会整体红——那不是实现错。
         # game 套件要验确认门与 fs.write，自动补上。
         cmd.append("--agent-write")
-    if args.agent_danger or args.tests == "t3":
+    if args.agent_danger or args.tests in ("t3", "runtime"):
         # 危险能力位只能靠启动参数放开；选 t3 时自动补上，否则那 5 个工具在
         # tools.list 里根本不出现，A 组会整体红——那是缺参数，不是实现错。
         # 这个开关隐含写入档（22 个能力位），不必再加 --agent-write。

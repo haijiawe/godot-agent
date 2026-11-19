@@ -176,13 +176,10 @@ Dictionary _tool_entry(const ToolDef &p_def) {
 		p["description"] = String::utf8(ps.description != nullptr ? ps.description : "");
 		// 范围只对 int 报：handle 是引擎内部对象号，越界没有"合法区间"可言；
 		// 超出 [INT64_MIN, INT64_MAX] 的边界等于没设边界，报出来只是噪音。
-		if (ps_type == "int") {
-			if (ps.min_value != INT64_MIN) {
-				p["min"] = ps.min_value;
-			}
-			if (ps.max_value != INT64_MAX) {
-				p["max"] = ps.max_value;
-			}
+		if (ps_type == "int" || ps_type == "float") {
+			const bool is_float = ps_type == "float"; // float 按数值输出，与 tools.schema 档一致
+			if (ps.min_value != INT64_MIN) { p["min"] = is_float ? Variant(double(ps.min_value)) : Variant(ps.min_value); }
+			if (ps.max_value != INT64_MAX) { p["max"] = is_float ? Variant(double(ps.max_value)) : Variant(ps.max_value); }
 		}
 		params.push_back(p);
 	}
@@ -413,6 +410,14 @@ bool Dispatcher::_is_visible(const Session &p_session, const ToolDef &p_def) con
 		}
 	}
 
+	// runtime 的控制/注入类工具只在游戏进程可见：编辑器里没有"正在跑的游戏"。
+	if (String(p_def.tool_namespace != nullptr ? p_def.tool_namespace : "") == "runtime") {
+		const String cap(p_def.capability != nullptr ? p_def.capability : "");
+		const Engine *engine = Engine::get_singleton();
+		if ((cap == "engine.control" || cap == "input") && engine != nullptr && engine->is_editor_hint()) {
+			return false;
+		}
+	}
 	return true;
 }
 

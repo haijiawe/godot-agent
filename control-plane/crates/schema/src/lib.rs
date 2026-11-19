@@ -174,13 +174,16 @@ mod tests {
     const NO_PARAM_GOLDEN: [&str; 2] = ["editor.selection.get", "engine.info"];
 
     #[test]
-    fn tool_count_is_47() {
+    fn tool_count_is_52() {
         // 44 -> 46：新增 editor_ui.control.press（按控件名按下编辑器按钮）与
         // resource.reimport_all（全工程强制重导入，TaskQueue 的第二个生产者）。
         // 46 -> 47：新增 engine.classdb.create（ClassDB 反射实例化任意可实例化类，
         //           返回句柄；材质/网格等子资源的创建入口，capability engine.reflect.create，
         //           T3，危险档授予——只构造对象，不执行任意方法）。
-        assert_eq!(count(), 47, "specs/tools/*.toml 里的工具数变了（不是 47）");
+        // 47 -> 52：新增 runtime 命名空间 5 个（运行时闭环：state.get / action.list
+        //           复用 scene.read / engine.read；time.set 复用 engine.control；
+        //           action.press / action.release 复用 input。不新增能力位）。
+        assert_eq!(count(), 52, "specs/tools/*.toml 里的工具数变了（不是 52）");
     }
 
     #[test]
@@ -418,8 +421,11 @@ mod tests {
         // 这些数字变了就是 spec 变了，值得在 diff 里看见一眼
         // T3 6 -> 7：engine.classdb.create 是 T3（反射创建，危险档可见），
         //            前 6 个是 editor_ui 的输入注入/对话框工具。
-        assert_eq!(by_tier("T1").len(), 23);
-        assert_eq!(by_tier("T2").len(), 17);
+        // runtime 5 个：T1 +2（state.get / action.list）、T2 +3（time.set /
+        // action.press / action.release）。T3 不变——它们是危险档的能力位，
+        // 但不是 T3 风险级。
+        assert_eq!(by_tier("T1").len(), 25);
+        assert_eq!(by_tier("T2").len(), 20);
         assert_eq!(by_tier("T3").len(), 7);
     }
 
@@ -451,7 +457,11 @@ mod tests {
         //   113 -> 114：新增 `engine.classdb.create`（+1 工具 / +1 参数 class）。
         //              v1 只收类名：不做构造参数（收到 args 键按未知参数拒 -32602），
         //              dry_run/confirm 是 tools.call 层参数，不进工具 args。
+        //   114 -> 122：新增 runtime 5 个工具（+8 参数）：state.get 2
+        //              （paths/properties）、action.list 1（filter）、time.set 2
+        //              （scale/frozen）、action.press 2（action/strength）、
+        //              action.release 1（action）。
         let n: usize = all().iter().map(|t| t.params.len()).sum();
-        assert_eq!(n, 114, "参数总数变了（原 114）");
+        assert_eq!(n, 122, "参数总数变了（原 122）");
     }
 }

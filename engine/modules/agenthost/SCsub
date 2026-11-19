@@ -40,6 +40,9 @@ env_agenthost.add_source_files(env.modules_sources, "tools/builtin/input/*.cpp")
 # 资源/文件/引擎/截图工具收在子目录里：它们原先与全部 helper 同一个 1580 行的 TU，超过单文件上限；
 # 而 tools/builtin 的直接子项已顶到布局规则的宽度上限，所以按"分组"下沉一层。
 env_agenthost.add_source_files(env.modules_sources, "tools/builtin/resource/*.cpp")
+# 运行时工具（runtime.*）同理：tools/builtin 的直接子项已到宽度上限，按分组下沉一层。
+env_agenthost.add_source_files(env.modules_sources, "tools/builtin/runtime/*.cpp")
+env_agenthost.add_source_files(env.modules_sources, "tools/builtin/scene/*.cpp")
 
 # M3：撤销事务（undo/）。整个实现包在 #ifdef TOOLS_ENABLED 里，
 # template 构建时这些 TU 编成空单元，不会把编辑器依赖带进发布版。

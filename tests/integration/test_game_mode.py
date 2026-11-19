@@ -93,6 +93,11 @@ GAME_TOOLS = (
     "scene.node.find",
     "scene.node.get",
     "scene.tree.get",
+    # runtime 读侧（scene.read / engine.read）。runtime 的控制/注入类
+    # （time.set / action.press / action.release）需要 engine.control / input，
+    # 只读档与写档都不给，所以不在这份名单里；它们在 --tests runtime 里测。
+    "runtime.action.list",
+    "runtime.state.get",
 )
 
 # 写档比只读档多出来的三个（capability 属于写能力位）。
@@ -348,7 +353,7 @@ def run_self_test():
     """不连引擎的自检：常量自洽 + 名单本身没有矛盾。"""
     c = Checker("游戏模式自检", real=False)
 
-    c.ok(len(GAME_TOOLS) == 14, "写档名单是 14 个工具", 14, len(GAME_TOOLS))
+    c.ok(len(GAME_TOOLS) == 16, "写档名单是 16 个工具", 16, len(GAME_TOOLS))
     c.eq(len(set(GAME_TOOLS)), len(GAME_TOOLS), "名单无重复")
 
     for n in GAME_WRITE_ONLY:

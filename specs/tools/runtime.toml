@@ -1,0 +1,163 @@
+# ============================================================================
+# specs/tools/runtime.toml — runtime 命名空间的工具定义
+#
+# 这个命名空间回答一个问题：**游戏正在跑的时候，agent 能不能看见它、能不能碰它。**
+#
+# 和 editor / editor_ui 的区别（这条区别决定了它们互相不可替代）：
+#   editor.*     动的是**编辑器**——它正在编辑的那份场景，游戏没在跑。
+#   runtime.*    动的是**当前进程里正在运行的那份游戏**——SceneTree 在推进、
+#                _process 在跑、输入正在被读取。
+#   一个进程只能二者居一。所以 runtime 的控制类工具（会改主循环/注入输入的那几个）
+#   在编辑器进程里**不可见**（见 dispatch/dispatcher.cpp 的 _is_visible 第三道门槛）：
+#   在编辑器里把 SceneTree 冻住只会冻住编辑器自己的 UI，那不是 agent 想要的东西。
+#
+# 能力位：**不新增**。这里复用两个已经在 [group.danger] 里的位：
+#   engine.control  → 改主循环状态（时间缩放 / 冻结）
+#   input           → 注入输入事件（驱动真实游戏逻辑）
+# 读侧复用 scene.read（读的是节点属性，和 scene.node.get 是同一类事实）与
+# engine.read（读 InputMap 的动作名）。
+#
+# 为什么没有"步进 N 帧"（输入注入的 wait_frames）：
+#   一个同步工具在**主线程的某一帧里**执行，它没法"等 N 帧"——等就是让出主线程。
+#   要真正步进，得走 M4 的任务队列（分帧推进、结束发 task.finished），那是另一条
+#   路径，不在本批。所以本批只提供"冻结/缩放时间"这种**同步可控**的旋钮：
+#   agent 先冻结，再做观察与注入，观察窗口就是确定的。
+# ============================================================================
+
+namespace = "runtime"
+description = "运行中的游戏进程：读实时状态、列/注入输入动作、控制时间缩放与冻结"
+
+# ===========================================================================
+# 读（安全，任何进程都能用）
+# ===========================================================================
+
+[[tool]]
+name       = "runtime.state.get"
+summary    = "读运行中的游戏状态：不传 paths 时返回引擎元信息（帧号/时间缩放/是否冻结/主场景）；传 paths 时按逻辑路径批量读节点属性（只读非默认值，省 token）"
+details    = "paths 用逻辑路径，形如 /root/Main/Box（见 docs/06 §3.3.1）。这是给 agent 的『跑起来之后看一眼』入口：改完场景、注入输入之后用它确认世界真的变了。与 scene.node.get 的区别是不需要先拿句柄——按路径直接读，适合一次读多个已知节点。"
+capability = "scene.read"
+tier       = "T1"
+undo       = false
+dry_run    = false
+async      = false
+errors     = ["not_found", "invalid_params", "quota_exceeded"]
+
+[[tool.params]]
+name        = "paths"
+type        = "array"
+required    = false
+description = "要读的节点逻辑路径数组，如 [\"/root/Main/Box\"]。省略或空数组 = 只回元信息、不读节点。单次最多 64 个"
+
+[[tool.params]]
+name        = "properties"
+type        = "array"
+required    = false
+description = "要读的属性名数组，如 [\"visible\",\"position\"]。省略则读该节点全部非默认属性；给了就只读这些（节点上不存在的属性会列进返回值的 missing_properties，不会静默为 null）"
+
+[[tool.returns]]
+fields = ["meta", "nodes", "missing", "missing_properties"]
+
+# ---------------------------------------------------------------------------
+
+[[tool]]
+name       = "runtime.action.list"
+summary    = "列出工程里已定义的输入动作名（InputMap 的 action，如 ui_accept / jump）。注入输入前先用它确认动作名拼对"
+capability = "engine.read"
+tier       = "T1"
+undo       = false
+dry_run    = false
+async      = false
+errors     = ["invalid_params"]
+
+[[tool.params]]
+name        = "filter"
+type        = "string"
+required    = false
+description = "大小写不敏感的子串过滤。省略则返回全部动作名"
+
+[[tool.returns]]
+fields = ["actions", "truncated", "total_matched"]
+
+# ===========================================================================
+# 控制时间（危险：改主循环状态）
+# ===========================================================================
+
+[[tool]]
+name       = "runtime.time.set"
+summary    = "设置游戏时间缩放或冻结时间。冻结（frozen=true）不等于暂停帧循环：_process 仍每帧被调用，但 delta 为 0，物理与动画不再推进——这正是『确定观察窗口』需要的"
+capability = "engine.control"
+tier       = "T2"
+undo       = false
+dry_run    = true
+async      = false
+errors     = ["invalid_params", "precondition_failed"]
+
+[[tool.params]]
+name        = "scale"
+type        = "float"
+required    = false
+min         = 0.0
+max         = 100.0
+description = "游戏时间缩放（1.0 = 正常速度，0 = 冻结，2.0 = 两倍速）。会记成『未冻结时的缩放』，解冻后恢复到这个值"
+
+[[tool.params]]
+name        = "frozen"
+type        = "bool"
+required    = false
+description = "true = 冻结时间（有效缩放变 0）；false = 解冻（恢复到 scale 设定的值）。两个参数都省略则只读当前值"
+
+[[tool.returns]]
+fields = ["time_scale", "effective_time_scale", "frozen", "changed"]
+
+# ===========================================================================
+# 注入输入动作（危险：驱动真实游戏逻辑）
+# ===========================================================================
+
+[[tool]]
+name       = "runtime.action.press"
+summary    = "按下（保持按住）一个输入动作。之后游戏里 Input.is_action_pressed(\"动作名\") 为真、is_action_just_pressed() 在下一帧为真，直到 runtime.action.release"
+details    = "走 Input::action_press()，只改 Input 的动作状态，不伪造输入事件、不依赖坐标——所以 headless 下也成立。这是『给游戏做操作』的入口：按一下 jump，再读状态看角色动没动。动作名必须已存在（先用 runtime.action.list 查）"
+capability = "input"
+tier       = "T2"
+undo       = false
+dry_run     = false
+async      = false
+errors     = ["not_found", "invalid_params", "precondition_failed"]
+
+[[tool.params]]
+name        = "action"
+type        = "string"
+required    = true
+description = "输入动作名（InputMap 里的名字，如 jump / ui_accept）。不存在会回 not_found 并附上相近的动作名"
+
+[[tool.params]]
+name        = "strength"
+type        = "float"
+required    = false
+min         = 0.0
+max         = 1.0
+description = "动作强度（0..1，用于支持模拟量的动作，如摇杆）。省略按 1.0（完全按下）处理"
+
+[[tool.returns]]
+fields = ["action", "pressed", "strength"]
+
+# ---------------------------------------------------------------------------
+
+[[tool]]
+name       = "runtime.action.release"
+summary    = "松开一个之前 runtime.action.press 按下的输入动作"
+capability = "input"
+tier       = "T2"
+undo       = false
+dry_run     = false
+async      = false
+errors     = ["not_found", "invalid_params", "precondition_failed"]
+
+[[tool.params]]
+name        = "action"
+type        = "string"
+required    = true
+description = "输入动作名（InputMap 里的名字）"
+
+[[tool.returns]]
+fields = ["action", "pressed", "strength"]

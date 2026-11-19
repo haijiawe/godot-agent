@@ -23,9 +23,10 @@ forbidden: []
 | `test_ui.py` | UI 契约断言（可见性 / dry_run 语义 / applied / 相机缩放 / 选中 / 主屏幕 / 命令 / 错误自纠）。同样两种跑法。 |
 | `test_t3.py` | T3 契约断言（危险档可见性 / 风险分级 / 确认门签字 / 输入注入 dry_run / 错误路径 / 反射实例化）。同样两种跑法，但真引擎要 `--agent-allow-danger` 启动。 |
 | `test_game_mode.py` | **游戏模式**断言（不带 `--editor`）：进程不崩、`mode="game"`、`editor.*` 能力位工具全隐藏、后端工具可用、确认门照旧成立。真引擎必须**不带** `--editor`，见 `--tests game`。 |
+| `test_runtime.py` | **运行时闭环**断言（游戏模式 + 危险档）：冻结时钟后 `elapsed` 停而 `frame_count` 继续涨、注入动作后 `press_count` 增长、`release` 后停、编辑器进程里控制/注入类不可见。用专用夹具 `tests/fixtures_runtime/`，见 `--tests runtime`。 |
 | `run_engine.py` | 预检（清残留 + 端口 + 文件锁）→ 起引擎 → 等端口 → 跑测试 → 收尸（杀整棵进程树并轮询确认）。 |
 | `llm_bigscene.py` | **大场景真模型验收**：造 400 兄弟节点 + 12 层深链，压上下文与深度上限。需要 API key，不进 `run_all.py` |
-| `llm_e2e.py` | **真 LLM 端到端**：把 47 个工具交给真模型，让它自己决定调什么，再由脚本走 RPC 独立核对结果。需要 API key 与网络，不进 `run_all.py`。 |
+| `llm_e2e.py` | **真 LLM 端到端**：把 52 个工具交给真模型，让它自己决定调什么，再由脚本走 RPC 独立核对结果。需要 API key 与网络，不进 `run_all.py`。 |
 | `run_all.py` | 总入口：先跑六条自测（M1/M3/UI/T3/M4/game），再跑真引擎 M1 / M3 / UI / T3 / M4 / game。 |
 | `README.md` | 本文件。 |
 
@@ -57,6 +58,7 @@ python tests\integration\run_engine.py --port 4141 --agent-write --tests m3   # 
 python tests\integration\run_engine.py --port 4141 --agent-write --tests ui   # 写档 UI
 python tests\integration\run_engine.py --port 4141 --tests t3                # 危险档 T3（自动带 --agent-allow-danger）
 python tests\integration\run_engine.py --port 4141 --agent-write --tests game  # 游戏模式（不带 --editor）
+python tests\integration\run_engine.py --port 4141 --tests runtime             # 运行时闭环（游戏模式 + 危险档，自动带 --agent-allow-danger）
 
 # 4. 一步到底
 python tests\integration\run_all.py --strict
@@ -69,7 +71,7 @@ UI 那套**必须**带 `--agent-write`：`editor_ui` 的写工具（`snap.set` /
 `--tests t3` **必须**是危险档：七个 T3 工具（`control.press` + `dialog.accept` +
 四个 `viewport.*` 注入 + `engine.classdb.create`）要 `editor.ui.input` / `editor.ui.dialog` /
 `engine.reflect.create`，写档里也不出现。`run_engine.py` 见 `--tests t3`
-就自动追加 `--agent-allow-danger`（该参数隐含写入档，23 个能力位 / 47 个工具），
+就自动追加 `--agent-allow-danger`（该参数隐含写入档，23 个能力位 / 49 个工具），
 不要另外再加 `--agent-write`。
 
 **`all` 不含 `t3`**，这是有意的：`--tests all` 用同一个引擎进程跑 M1/M3/UI，而 T3 需要不同
@@ -78,6 +80,8 @@ UI 那套**必须**带 `--agent-write`：`editor_ui` 的写工具（`snap.set` /
 **`all` 也不含 `game`**，同样是启动档的理由：它要**不带** `--editor` 起一个真游戏进程。
 一条测试命令的覆盖面就是它能证明的全部——2026-11-18 之前 `run_engine.py` 只有编辑器那条命令，
 于是"模块在游戏进程里必然崩"活了很久没人发现。`--tests game` 就是补上缺的那条命令。
+
+**`all` 也不含 `runtime`**，理由同上（游戏模式 + 危险档 + 专用夹具三项都和 `all` 不同）。
 
 ## 真 LLM 端到端（`llm_e2e.py`）
 
@@ -236,7 +240,7 @@ python tests\integration\llm_e2e.py --self-test                        # 不联�
 
 | 组 | 条数 | 断言什么 |
 |---|---|---|
-| 前导 | 7 | 危险档 23 个能力位、47 个工具、`count` 与数组长度一致、7 个 T3 可见、写档是它的真子集、tier 全是 T3、params 非空 |
+| 前导 | 7 | 危险档 23 个能力位、49 个工具、`count` 与数组长度一致、7 个 T3 可见、写档是它的真子集、tier 全是 T3、params 非空 |
 | A | 17 | `command.list` 每条都带 `risk`（三值之一）/`risk_source`（table/heuristic）/`risk_why`；destructive ≥ 8 条；`risk_source=table` ≥ 20 条；`filter.risk=destructive` 的条数等于全量里的 destructive 条数；非法 risk 值回 `-32602` |
 | B | 21 | 确认门全流程：不带票 → `-32012` + `risk`/`risk_why`/`expires_in_ms=30000`/`action`（**人读句子**，不是键名）；`allow_risk=true` 绕不过 destructive；带票重发成功且回显 risk；票一次性（重放 `reason=unknown`）；跨工具用票 → `tool_changed`；同工具换命令 → `args_changed` |
 | C | 5 | `opens_dialog` 回 `-32011` + `fix` 指向 `allow_risk`，且**不签发 token**（发了就等于允许用签字绕过参数） |
@@ -260,12 +264,12 @@ python tests\integration\llm_e2e.py --self-test                        # 不联�
 
 | 组 | 断言什么 |
 |---|---|
-| G 工具面 | `tools.list` 里没有任何 `editor.*` 能力位的工具；后端 14 个工具（写档）一个不少、也没有多出来的 |
+| G 工具面 | `tools.list` 里没有任何 `editor.*` 能力位的工具；后端 16 个工具（写档，含 runtime 两个读侧）一个不少、也没有多出来的 |
 | H 后端工具可用 | `scene.tree.get` 读到真场景树且路径都是 `/root…` 逻辑路径；`engine.info` / `fs.read` / `resource.list` 可用 |
 | I 编辑器工具不可见 | 调 `editor_ui.*` / `editor.scene` / `editor.undo` 回 `-32005 tool_not_visible`（不是崩、也不是 `-32603`） |
 | J 确认门照旧 | `fs.write` 覆盖已存在文件回 `-32012` 且带 `data.confirm_request`，带 `params.confirm` 重试成功；`dry_run` 预演不用签字 |
 
-真机实测 **50 条全过**（写档；只读档是 11 个工具）。
+真机实测 **50 条全过**（写档；只读档是 13 个工具）。
 
 **为什么必须有这一套**：模块在游戏进程里活着，是"让 agent 真正在游戏引擎里做游戏"的前提。
 用户这句话对应的就是这个进程。
@@ -273,6 +277,22 @@ python tests\integration\llm_e2e.py --self-test                        # 不联�
 两层代价都被这一套盯住了：① 编译期 `TOOLS_ENABLED` 与运行期 `--editor` 不同步——
 游戏进程里 `EditorInterface` 单例非空但一碰就崩（见 docs/16 §7.59）；② 测试面缺口——
 所有套件都走编辑器那条命令（见 docs/16 §7.60）。
+
+## 运行时闭环断言什么（`test_runtime.py`）
+
+这一套回答的是"改完场景，跑起来对不对"——用**运行中的状态**自证，而不是让模型自述。
+夹具 `tests/fixtures_runtime/` 的 `main.gd` 每帧累计 `frame_count` / `elapsed`，并在按住 `jump` 时累计 `press_count`。
+
+| 组 | 断言什么 |
+|---|---|
+| S 工具面 | `mode="game"`；5 个 `runtime.*` 全可见；没有名单外的 `runtime.*` |
+| A 动作列表 | `jump` 出现在 `runtime.action.list`；过滤生效；空过滤不报错；`filter` 类型错回 `-32602` |
+| T 实时状态 | meta 六键齐全、主场景是 `res://main.tscn`；`frame` 非负整数；三个累计量可读；不存在的属性进 `missing_properties` 而不是静默 null |
+| C 时钟 | 未冻结时 `frame`/`elapsed` 都涨；`frozen:true` 后 **`elapsed` 完全不变而 `frame` 继续涨**、`effective=0`；解冻恢复；`dry_run` 不动手 |
+| I 输入注入 | `press` 回 `pressed:true` 且 `press_count` 增长；`release` 后停住；坏动作名回 `-32007` 且消息含动作名 |
+| E 编辑器侧可见性 | 另起一台 `--editor` 引擎：`mode="editor"`、三个控制/注入工具**不可见**、两个读侧**可见**且可调、`action.press` 回 `-32005` |
+
+真机实测 **47 条全过**。E 组需要 `DSH_ENGINE_EXE`（`run_engine.py` 会传），直接跑脚本时该组跳过并记一条警告。
 
 ## M4 断言什么（事件流）
 

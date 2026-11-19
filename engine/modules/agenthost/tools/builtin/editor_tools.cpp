@@ -26,7 +26,7 @@
 #include "editor/editor_node.h"
 #include "scene/main/node.h"
 // 逻辑场景路径（/root/...）的实现与声明，见 docs/06-tool-surface.md §3.3.1。
-#include "tools/builtin/scene_internal.h"
+#include "tools/builtin/scene/scene_internal.h"
 
 #endif // TOOLS_ENABLED
 

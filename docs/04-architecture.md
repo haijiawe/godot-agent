@@ -82,7 +82,7 @@
 
 ## 2. 模块内部结构
 
-**这是磁盘上真实的树**（M4 收尾后：规格 47 个工具全部实现；写档可见 40 个，
+**这是磁盘上真实的树**（M4 收尾后：规格 52 个工具全部实现；写档可见 40 个，
 其余 7 个是 T3 危险工具，只在 `--agent-allow-danger` 下出现）：
 
 ```
@@ -411,7 +411,7 @@ validator 在对象释放后递增 → 旧 ID 永远查不到。这就是我们�
 T2 是关键设计：**不写 9,838 个工具，只写 1 个能调 9,838 个方法的工具**，
 外加 1 个能导出它们的 `engine.classdb.describe`（只需 `engine.read`）。
 剩下 99 个 T1 工具负责"常用路径好用"——注意这是 v1 目标数，
-`specs/tools/*.toml` 当前已登记 47 个工具（`scene.*` 13、`resource.*` 9、`editor_ui.*` 25，
+`specs/tools/*.toml` 当前已登记 52 个工具（`scene.*` 13、`resource.*` 9、`editor_ui.*` 25、`runtime.*` 5，
 外加 `editor.*` / `engine.*` / `fs.*` / `render.*` 的跨文件工具），**全部已实现**。
 其中 7 个是 T3 危险工具（`editor_ui.*` 6 个：4 个输入注入 + `dialog.accept` + `control.press`，
 外加 `engine.classdb.create`），只在 `--agent-allow-danger` 下可见。
@@ -438,12 +438,37 @@ T2 是关键设计：**不写 9,838 个工具，只写 1 个能调 9,838 个方�
 所以"看得见但一碰就崩"。隐藏优于报错：`tools.list` 是 agent 推断能力边界的唯一来源，
 漏一个它就会去调。
 
-结果（真机实测）：游戏模式只读档 11 个工具、写档 14 个，全是 `scene.*` / `resource.*` /
+结果（真机实测）：游戏模式只读档 13 个工具、写档 16 个，全是 `scene.*` / `resource.*` /
 `fs.*` / `engine.*` / `render.*`；`editor.ui.*`、`editor.scene`、`editor.select`、
 `editor.undo` 一个都不出现。依赖撤销栈的写工具（`scene.node.create` 等）由第二道门槛
 （`is_undo_available()`）自动降级——游戏进程里没有 `EditorUndoRedoManager`。
 
 回归：`tests/integration/test_game_mode.py`（`run_engine.py --tests game`）。
+
+### 运行时闭环：`runtime` 命名空间（只在游戏进程）
+
+改了场景之后，"它跑起来到底对不对"不能靠 agent 自己猜。`runtime` 五个工具给的是**运行时自证**：
+
+| 工具 | 能力位 | 做什么 |
+|---|---|---|
+| `runtime.state.get` | `scene.read` | 读帧号/时间缩放/是否冻结/是否暂停/主场景，以及任意节点的实时属性（默认只回非默认值） |
+| `runtime.action.list` | `engine.read` | 列出 `InputMap` 里所有动作名（注入前先查名字，避免拼错） |
+| `runtime.time.set` | `engine.control` | 缩放/冻结时钟（`dry_run` 先看 would-be 值） |
+| `runtime.action.press` | `input` | 按下一个动作并按给定强度保持 |
+| `runtime.action.release` | `input` | 松开动作 |
+
+**不新增能力位**：读侧复用 `scene.read` / `engine.read`，控制复用 `engine.control`，注入复用 `input`
+（后两个本来就在危险档里）。
+
+**第三道门槛的第二个用途**：`runtime` 里能力位是 `engine.control` 或 `input` 的三个工具，在**编辑器进程**
+里隐藏。理由与 `editor.*` 是同一类：冻结编辑器自己的 `SceneTree`、给编辑器注入输入，会破坏编辑器状态，
+是事实层不可用而不是策略限制。读侧两个在两种进程都可见。
+
+**为什么没有"步进 N 帧"**：同步工具在某一帧里执行，没法在同一帧内等 N 帧；真要分帧推进得走 M4 的
+任务队列（另立一批），不能假装同步工具能阻塞。
+
+回归：`tests/integration/test_runtime.py`（`run_engine.py --tests runtime`，游戏模式 + `--agent-allow-danger`，
+专用夹具 `tests/fixtures_runtime/` 里 `main.gd` 在 `_process` 里累计 `frames`/`elapsed`/`press_count`）。
 
 
 ## 6. 生命周期挂载

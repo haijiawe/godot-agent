@@ -25,7 +25,7 @@
 #include "handle/handle_table.h"
 #include "protocol/errors.h"
 #include "undo/undo_seam.h"
-#include "tools/builtin/scene_internal.h"
+#include "tools/builtin/scene/scene_internal.h"
 
 #include "scene/main/node.h"
 #include "scene/main/scene_tree.h"

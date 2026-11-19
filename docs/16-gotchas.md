@@ -1,4 +1,4 @@
-# 16 已踩过的坑（§7.1 – §7.60）
+# 16 已踩过的坑（§7.1 – §7.62）
 
 > 编号**沿用 `AGENTS.md` 的 §7.x**，不要重新编号：代码注释、`tests/`、`README.md` 里已有大量
 > `AGENTS §7.20`、`AGENTS §7.9` 这样的引用，改了编号它们全部失效。
@@ -740,3 +740,40 @@ T3 G11 把这个缺口冻结成断言（`expected=Object` + `property` 回显）
 这套断言的核心不是"再测一遍工具"，而是"用一个不带 `--editor` 的进程跑，并断言它活着"：
 `hello.mode == "game"`、`tools.list` 里没有 `editor.*` 能力位、后端工具照旧可用、
 依赖撤销栈的写工具被隐藏、确认门在游戏里仍然成立（`fs.write` 覆盖 → `-32012` → 带票重试成功）。
+
+## 7.61 `float` 参数类型在 C++ 侧此前完全没实现
+
+规格（`specs/tools/*.toml` 的 `type = "float"`）很早就允许，Rust 生成物也认 `Float`，
+但 C++ 手写的那一侧三处都漏了：
+
+- `dispatch/tool_registry.cpp` 的 `validate_args()` 没有 `float` 分支，字符串比较落到
+  "未知类型"兜底分支：只 `ERR_PRINT` 一句，**完全不校验**——给 `"scale": "大"` 也会静默放过。
+- `_json_type_of()` 把 float 值报成 `"string"`（`-32602` 的 `data.expected` 会骗人）。
+- `build_tool_schema()` 与 `dispatch/dispatcher.cpp` 的 `_tool_entry()` 范围输出只对 `int`，
+  float 参数的 `minimum`/`maximum` 从不出现（模型看不到边界）。
+
+补法：新增 `bool coerce_double(const Variant &, double &)`——INT 直接转 double，FLOAT 拒绝
+NaN/±Inf（`Math::is_finite`）；`_json_type_of()` 加 `float → "number"`；`validate_args()` 在
+bool 分支前加 float 分支（用 `double(ps.min_value)`/`double(ps.max_value)` 判范围，**不 clamp**，
+越界报 `invalid_params`）；两处 schema 守卫改成 `spec_type == "int" || spec_type == "float"`，
+float 时输出 `Variant(double(...))`。
+
+**不能互借规则**：float 接受 `1.5`、int 拒绝 `2.5`，把 float 塞进 `coerce_int` 会把合法值判错。
+**只改 Rust 生成物不够**：`gen-schema.py --check` 只比对 Rust 侧，C++ 侧的 ParamSpec/ToolDef 才是权威。
+
+## 7.62 `Input::action_press()` 只改动作状态，不伪造 `InputEvent`
+
+`Input::action_press(StringName, float)` / `action_release()` 改的是 Input 的动作状态表，
+**不生成 `InputEvent`**。后果两条：
+
+- 好处：headless 下也能用（不需要真窗口/真设备），这就是 runtime 注入能在 CI 里跑的原因。
+- 代价：游戏脚本**只能轮询** `Input.is_action_pressed("jump")`；`_input()` / `_unhandled_input()`
+  收不到任何东西。夹具 `tests/fixtures_runtime/main.gd` 因此写在 `_process` 里累计。
+
+配套的时钟陷阱：`Engine::set_freeze_time_scale(true)` **不**调用 `_update_time_scale()`，
+但 `get_time_scale()` / `get_effective_time_scale()` 在 getter 里直接判 `freeze_time_scale`
+返回 0。所以只看 `time_scale` 分不清"冻结"与"用户把缩放设成 0"——`core/config/engine.h`
+补了 `is_frozen_time_scale()`。
+
+**冻结生效的真机判据**：`elapsed`（脚本里 `elapsed += delta` 的累计）**完全不变**，
+而 `frame_count` 继续涨——帧还在跑，只是 `delta` 变成 0。只断言"帧号停住"会漏判。

@@ -395,6 +395,26 @@ hint 给可执行的一句：`按 data.example 的形状重发；data.accepts �
 | `render.screenshot` | 视口截图（二进制帧） | `render.read` | — |
 | `render.viewport_info` | 视口尺寸/格式 | `render.read` | — |
 
+### 3.8 运行时自证（`runtime`，只在游戏进程）
+
+改完场景要能证明"跑起来是对的"。这一组工具读的是**运行中的状态**，不是编辑器里的文档：
+
+| 工具 | 说明 | 能力 | undo |
+|---|---|---|---|
+| `runtime.state.get` | 帧号/时间缩放/是否冻结/是否暂停/主场景 + 任意节点实时属性；不传 `paths` 只回 meta | `scene.read` | — |
+| `runtime.action.list` | 列出 `InputMap` 全部动作名（注入前先查，避免拼错） | `engine.read` | — |
+| `runtime.time.set` | 缩放/冻结时钟；`dry_run` 先看 would-be 值 | `engine.control` | 否 |
+| `runtime.action.press` | 按下动作并保持给定强度 | `input` | — |
+| `runtime.action.release` | 松开动作 | `input` | — |
+
+三条设计约束：
+
+- **不新增能力位**：读侧复用 `scene.read` / `engine.read`，控制复用 `engine.control`，注入复用 `input`。
+  `engine.control` 与 `input` 本来就在危险档里，所以这三个工具只在 `--agent-allow-danger` 下出现。
+- **编辑器进程隐藏控制/注入**（第三道门槛，见 §7 与 05 §"三道门槛"）：冻住编辑器自己的 `SceneTree`
+  是事实层不可用，不是策略限制。
+- **没有"步进 N 帧"**：同步工具没法在一帧内等 N 帧；分帧推进属于任务队列的能力，不在这里假装。
+
 **合计 T1 = 约 60 个**（v1 目标），有空间加到 90；当前 spec 已登记 23 个 T1。
 
 ## 4. T2 反射桥
@@ -513,6 +533,10 @@ LLM 就是靠它们选工具的。写"创建节点"不够，要写
 见 [07-safety-undo.md](07-safety-undo.md) 与 `specs/capabilities.toml`。
 规则：**工具声明的能力位 ⊆ 会话被授予的能力位**，否则 `tools.list` 里看不见、
 `tools.call` 返回 `-32005`。看不见比看见但被拒更好——后者浪费一次往返。
+
+除了能力位，还有两道**事实**门槛（见 05 §"三道门槛"）：撤销栈不可用时 `undo=true` 的工具隐藏；
+进程类型不适配时隐藏——`editor.*` 能力位在游戏进程隐藏，`runtime` 的 `engine.control`/`input`
+在编辑器进程隐藏。两条都在 `dispatch/dispatcher.cpp` 的 `_is_visible()` 里。
 
 ## 8. 扩展方式（第三方）
 

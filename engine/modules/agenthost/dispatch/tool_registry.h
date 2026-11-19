@@ -334,6 +334,12 @@ Dictionary build_tool_schema(const ToolDef &p_def);
 // 范围（|v| <= 2^53）内才成功。其余类型/值一律失败（调用方负责报 invalid_params）。
 bool coerce_int(const Variant &p_value, int64_t &r_out);
 
+// 线上浮点归一化：JSON 数字到这儿可能是 INT（`1` 被写成整数）或 FLOAT。
+// 与 coerce_int 分开而不是"先试 int 再转 double"：float 参数接受 1.5，
+// 而 int 参数接受 2 但拒绝 2.5——两条规则不能互相借用，否则 float 参数
+// 会把 2.5 悄悄截成 2，而 agent 会以为它设的是 2.5。
+bool coerce_double(const Variant &p_value, double &r_out);
+
 // 回显用：把"看起来是整数的 FLOAT"归一化成 INT，让线上输出 `"id":1` 而不是
 // `"id":1.0`。带小数部分的数字原样返回——JSON-RPC §4 允许 Number 型 id，
 // 我们不该把它改写成别的值，只该去掉无意义的 `.0`。

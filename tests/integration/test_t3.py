@@ -58,7 +58,12 @@ INPUT_TOOLS = ("box_select", "click_at", "drag", "gizmo_drag")
 
 # 契约数字（specs/capabilities.toml）：只读 7 / 写 15 / 危险 23。
 DANGER_CAPS = 23
-DANGER_TOOLS = 47
+# 危险档在**编辑器进程**里可见 49 个 = 47 + runtime 的两个读侧工具
+# （runtime.state.get / runtime.action.list，能力位 scene.read / engine.read）。
+# runtime 的三个控制/注入工具（time.set / action.press / action.release）要
+# engine.control / input，虽然都在危险档里，但编辑器进程会把它们隐藏
+# （dispatcher.cpp _is_visible 第三道门槛），所以不在这 49 里。
+DANGER_TOOLS = 49
 # 危险档必须仍然包含这些写能力，否则"给了危险档反而丢了写档"没人会发现。
 WRITE_STILL_VISIBLE = ("scene.node.create", "editor_ui.command.run", "fs.write")
 
@@ -715,8 +720,8 @@ def run_self_test():
     from_input = [f"editor_ui.viewport.{t}" for t in INPUT_TOOLS]
     c.ok(all(n.startswith("editor_ui.viewport.") for n in from_input),
          "输入工具都在 viewport 命名空间下")
-    c.eq(DANGER_TOOLS - DANGER_CAPS, 24,
-         "工具数比能力位多 24（47 - 23；这个数字变了要去 specs 里对一遍）")
+    c.eq(DANGER_TOOLS - DANGER_CAPS, 26,
+         "工具数比能力位多 26（49 - 23；这个数字变了要去 specs 里对一遍）")
     c.eq(sorted(T3_TOOLS),
          sorted(from_input + ["editor_ui.control.press", "editor_ui.dialog.accept",
                               "engine.classdb.create"]),

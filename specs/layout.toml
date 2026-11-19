@@ -638,3 +638,40 @@ forbidden   = ["agenthost 的 io/dispatch/tools/undo/runtime", "editor", "contro
 file_types  = [".h", ".cpp", ".md"]
 max_files   = 10
 status      = "active"
+
+[[dir]]
+path = "engine/modules/agenthost/tools/builtin/runtime"
+purpose = "运行时工具：读运行中游戏的实时状态、列/注入输入动作、控制时间缩放与冻结（runtime 命名空间）"
+owner = "engine"
+layer = 3
+depends = ["protocol", "handle", "dispatch", "scene_util"]
+forbidden = ["io"]
+file_types = [".cpp", ".h", ".md"]
+max_files = 10
+status = "active"
+
+# scene/ 与 input/、resource/、runtime/ 同一性质：父目录直接子项顶到规则 3 的宽度上限
+# （15），所以把"场景读写 + 共享 helper"这一组按概念下沉一层；父子同为 layer 3。
+[[dir]]
+path        = "engine/modules/agenthost/tools/builtin/scene"
+purpose     = "L3 场景读写工具：节点查找/读取/创建/删除/重挂/设属性/连信号，含 Variant 收敛 helper"
+owner       = "engine"
+layer       = 3
+depends     = ["protocol", "handle", "undo", "event", "metrics", "dispatch"]
+forbidden   = ["io", "editor"]
+file_types  = [".cpp", ".h", ".md"]
+max_files   = 10
+status      = "active"
+
+# 运行时闭环的被测项目：必须与 tests/fixtures 分开，因为那边的场景结构被编辑器侧断言绑死，
+# 而这里要的是"进程自己在跑、会动、会响应输入动作"的游戏。
+[[dir]]
+path        = "tests/fixtures_runtime"
+purpose     = "运行时闭环测试专用 Godot 项目：一个在跑、会动、会响应输入动作的最小游戏"
+owner       = "root"
+layer       = 5
+depends     = []
+forbidden   = []
+file_types  = [".gd", ".tscn", ".godot", ".md", ".import", ".svg", ".cfg"]
+max_files   = 20
+status      = "active"

@@ -108,6 +108,14 @@ def main() -> int:
         print("游戏模式客户端自测失败——先修名单/常量，不要去怪引擎。")
         return 1
 
+    # 运行时闭环的自测只验规格/夹具常量自洽（不需要引擎）。
+    rc = run_step("运行时闭环客户端自测（runtime 规格 + 夹具）",
+                  [sys.executable, str(HERE / "test_runtime.py"), "--self-test"])
+    results.append(("runtime self-test", rc))
+    if rc != 0:
+        print("运行时闭环自测失败——先修规格/夹具，不要去怪引擎。")
+        return 1
+
     if args.self_test_only:
         return _summary(results, args.strict)
 
@@ -118,9 +126,12 @@ def main() -> int:
     rc = run_step("真引擎 M1（只读档：握手 + tools.list + scene.tree.get）", engine_cmd)
     results.append(("engine M1", rc))
 
+    # 每一步换一个端口：上一台引擎刚退，同一个端口会有一段 TIME_WAIT /
+    # 后端尚未释放的时间窗，run_engine 的预检会直接判"端口已被占用"拒绝开跑
+    # （这条曾经让 T3/M4 在整跑里假失败，单跑却全过）。
     if not args.m1_only:
         engine_cmd = [sys.executable, str(HERE / "run_engine.py"),
-                      "--port", str(args.port), "--tests", "m3", "--agent-write"]
+                      "--port", str(args.port + 4), "--tests", "m3", "--agent-write"]
         if args.exe:
             engine_cmd += ["--exe", args.exe]
         rc = run_step("真引擎 M3（写档：create/set/reparent/delete/signal/undo）", engine_cmd)
@@ -129,7 +140,7 @@ def main() -> int:
         # UI 也吃写档：editor_ui 的写工具（snap.set / tool_mode.set / ...）在只读档不可见，
         # 不带 --agent-write 会让 A 组直接红在"19 个工具全可见"上。
         engine_cmd = [sys.executable, str(HERE / "run_engine.py"),
-                      "--port", str(args.port), "--tests", "ui", "--agent-write"]
+                      "--port", str(args.port + 5), "--tests", "ui", "--agent-write"]
         if args.exe:
             engine_cmd += ["--exe", args.exe]
         rc = run_step("真引擎 UI（写档：19 个工具 + dry_run/applied/相机/选中/主屏幕）", engine_cmd)
@@ -138,7 +149,7 @@ def main() -> int:
         # T3 换一个启动档：五个危险工具要 --agent-allow-danger（run_engine 见
         # --tests t3 就自动追加），写档里根本不出现，所以不能与 UI 同进程跑。
         engine_cmd = [sys.executable, str(HERE / "run_engine.py"),
-                      "--port", str(args.port), "--tests", "t3"]
+                      "--port", str(args.port + 6), "--tests", "t3"]
         if args.exe:
             engine_cmd += ["--exe", args.exe]
         rc = run_step("真引擎 T3（危险档：风险分级 + 确认门 + 输入注入 dry_run）", engine_cmd)
@@ -163,6 +174,15 @@ def main() -> int:
             engine_cmd += ["--exe", args.exe]
         rc = run_step("真引擎 game（游戏模式：不带 --editor 也要活着）", engine_cmd)
         results.append(("engine game", rc))
+
+        # runtime 也是游戏模式，但要多一个 --agent-allow-danger（engine.control/input
+        # 都在危险档）并且跑的是 fixtures_runtime（一个真在跑、会响应输入的游戏）。
+        engine_cmd = [sys.executable, str(HERE / "run_engine.py"),
+                      "--port", str(args.port + 3), "--tests", "runtime"]
+        if args.exe:
+            engine_cmd += ["--exe", args.exe]
+        rc = run_step("真引擎 runtime（运行时闭环：冻结时钟 + 注入动作 + 读实时状态）", engine_cmd)
+        results.append(("engine runtime", rc))
 
     return _summary(results, args.strict)
 
