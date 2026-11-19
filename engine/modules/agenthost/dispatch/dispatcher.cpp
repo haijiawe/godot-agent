@@ -388,6 +388,31 @@ bool Dispatcher::_is_visible(const Session &p_session, const ToolDef &p_def) con
 		return false;
 	}
 
+	// 编辑器专属工具在**游戏进程**里一律不可见。
+	//
+	// 判据是能力位前缀 "editor."（specs/capabilities.toml 里正是这么分组的：
+	// editor.scene / editor.select / editor.undo / editor.ui.read / editor.ui.write /
+	// editor.ui.input / editor.ui.dialog）。这些工具实现全体依赖 EditorNode ——
+	// EditorInterface 这个单例在游戏进程里**非空**，但它的转发方法全是
+	// EditorNode::get_singleton()->... 的裸解引用（editor/editor_interface.cpp:105 /
+	// :421 / :435 / :745 / :749 / :759）。2026-11-18 实测：游戏模式一启动就在
+	// 采集 EditorSelection 时 0xC0000005。
+	//
+	// 为什么"隐藏"而不是"调用时报错"：理由与上面撤销那条完全一样 —— tools.list
+	// 是 agent 推断自己边界的唯一来源。看得见却每次必崩/必错，agent 只会把它
+	// 当成网络或参数问题反复重试。
+	//
+	// 注意子进程场景：编辑器"运行项目"时起的是**另一个游戏进程**，那里
+	// is_editor_hint() 也是 false，所以这条规则对 game-run 子进程同样成立
+	// （它本来也拿不到自己的编辑器）。
+	const String capability(p_def.capability);
+	if (capability.begins_with("editor.")) {
+		const Engine *engine = Engine::get_singleton();
+		if (engine == nullptr || !engine->is_editor_hint()) {
+			return false;
+		}
+	}
+
 	return true;
 }
 

@@ -426,6 +426,26 @@ T2 是关键设计：**不写 9,838 个工具，只写 1 个能调 9,838 个方�
 > 而我们的启动档（只读 7 + 写入 8 = 15）里没有危险位 → 这个工具**永久不可见**，规格里挂着
 > 一条永远做不到的条目。已改成 `editor.ui.write`（点"取消"永远是最保守的选择，危险的是"确定"）。
 
+### 游戏进程里隐藏全部 `editor.*` 能力位
+
+`_is_visible()` 除了能力位与撤销栈两道门槛，还有第三道：**能力位以 `editor.` 开头且
+当前进程不是编辑器（`Engine::is_editor_hint()` 为假）时一律隐藏**。
+
+原因是 2026-11-18 那次 0xC0000005：`TOOLS_ENABLED` 是编译期开关，`--editor` 是运行期
+开关。带 `/DTOOLS_ENABLED` 编译的二进制在游戏进程里也注册了编辑器类型，
+`EditorInterface::get_singleton()` **非空**，但它的每个转发方法都是
+`EditorNode::get_singleton()->…` 裸解引用，而 `EditorNode` 只在编辑器启动分支里创建。
+所以"看得见但一碰就崩"。隐藏优于报错：`tools.list` 是 agent 推断能力边界的唯一来源，
+漏一个它就会去调。
+
+结果（真机实测）：游戏模式只读档 11 个工具、写档 14 个，全是 `scene.*` / `resource.*` /
+`fs.*` / `engine.*` / `render.*`；`editor.ui.*`、`editor.scene`、`editor.select`、
+`editor.undo` 一个都不出现。依赖撤销栈的写工具（`scene.node.create` 等）由第二道门槛
+（`is_undo_available()`）自动降级——游戏进程里没有 `EditorUndoRedoManager`。
+
+回归：`tests/integration/test_game_mode.py`（`run_engine.py --tests game`）。
+
+
 ## 6. 生命周期挂载
 
 ### runtime（游戏运行 / headless）

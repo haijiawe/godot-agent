@@ -409,6 +409,12 @@ inline ResolveResult _resolve_node(HandleTable &p_handles, int p_handle, Node *&
 // ===========================================================================
 
 inline EditorMainScreen *_main_screen() {
+	// EditorNode::get_editor_main_screen() 内部是 `return singleton->editor_main_screen;`
+	// （editor/editor_node.h:784）——它不判空，所以这里必须先判 EditorNode。
+	// 游戏进程（不带 --editor）里 EditorNode 就是 nullptr。
+	if (EditorNode::get_singleton() == nullptr) {
+		return nullptr;
+	}
 	return EditorNode::get_editor_main_screen();
 }
 
@@ -879,7 +885,12 @@ inline Dictionary _camera2d_to_dict() {
 	d["zoom"] = editor->get_zoom();
 	d["view_offset"] = _v2_to_array(editor->get_view_offset());
 	d["canvas_transform"] = _transform2d_to_dict(editor->get_canvas_transform());
-	SubViewport *sub = EditorInterface::get_singleton()->get_editor_viewport_2d();
+	// get_editor_viewport_2d() 的实现是
+	// `return EditorNode::get_singleton()->get_scene_root();`
+	// （editor/editor_interface.cpp:435-437）——它**直接解引用** EditorNode。
+	// 游戏进程里 EditorNode 是 nullptr，所以不能只判 EditorInterface 非空。
+	EditorInterface *ei = EditorNode::get_singleton() != nullptr ? EditorInterface::get_singleton() : nullptr;
+	SubViewport *sub = ei != nullptr ? ei->get_editor_viewport_2d() : nullptr;
 	if (sub != nullptr) {
 		d["viewport_size"] = _size_to_array(sub->get_size());
 	}

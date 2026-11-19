@@ -18,6 +18,12 @@
 
 #include "editor/editor_data.h" // EditorSelection
 #include "editor/editor_interface.h"
+// EditorNode 不是可选的 include：EditorInterface 的 get_selection() /
+// get_edited_scene_root() / get_editor_viewport_2d() 内部全是
+// `EditorNode::get_singleton()->...` 的裸解引用（editor/editor_interface.cpp:105 /
+// :745 / :435），游戏进程里那一步就是空指针。要先拿 EditorNode::get_singleton()
+// 判空，就必须认识这个类型。
+#include "editor/editor_node.h"
 #include "scene/main/node.h"
 // 逻辑场景路径（/root/...）的实现与声明，见 docs/06-tool-surface.md §3.3.1。
 #include "tools/builtin/scene_internal.h"
@@ -174,7 +180,7 @@ ToolOutcome _tool_editor_selection_get(ToolContext &p_ctx) {
 				String::utf8("EditorInterface 不可用（这不是编辑器进程）"));
 	}
 
-	EditorSelection *selection = ei->get_selection();
+	EditorSelection *selection = EditorNode::get_singleton() != nullptr ? ei->get_selection() : nullptr;
 	if (selection == nullptr) {
 		return ToolOutcome::failure(rpc::ErrorCode::PreconditionFailed,
 				String::utf8("编辑器还没有选择管理器（仍在启动）"));
@@ -324,7 +330,9 @@ ToolOutcome _tool_editor_scene_open(ToolContext &p_ctx) {
 	//    核对 scene_file_path 再发号：给一个"旧场景的根"配一个新路径的句柄，
 	//    agent 后面所有基于句柄的写操作都会打错目标。
 	Node *root_handle_node = nullptr;
-	Node *edited_root = ei->get_edited_scene_root();
+	// get_edited_scene_root() 内部解引用 EditorNode（editor_interface.cpp:745-747），
+	// 游戏进程里它不在，所以这里先判。
+	Node *edited_root = EditorNode::get_singleton() != nullptr ? ei->get_edited_scene_root() : nullptr;
 	if (edited_root != nullptr && edited_root->get_scene_file_path() == path) {
 		root_handle_node = edited_root;
 	}

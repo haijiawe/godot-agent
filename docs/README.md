@@ -32,6 +32,7 @@ forbidden: [engine, control-plane]
 | 15 | [15-release.md](15-release.md) | 怎么打包、怎么跟上上游 |
 | 16 | [16-gotchas.md](16-gotchas.md) | 踩过哪些坑 |
 | 17 | [17-events.md](17-events.md) | 世界变了 agent 怎么知道、哪些变化它收不到 |
+| 18 | [18-competitive-analysis.md](18-competitive-analysis.md) | 别人做到哪一步、我们强在哪、弱在哪 |
 
 ## 写作规则
 

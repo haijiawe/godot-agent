@@ -100,6 +100,14 @@ def main() -> int:
         print("M4 客户端自测失败——先修断言/常量，不要去怪引擎。")
         return 1
 
+    # 游戏模式的自测只验"该看见哪些工具"的名单自洽。
+    rc = run_step("游戏模式客户端自测（工具面名单）",
+                  [sys.executable, str(HERE / "test_game_mode.py"), "--self-test"])
+    results.append(("game self-test", rc))
+    if rc != 0:
+        print("游戏模式客户端自测失败——先修名单/常量，不要去怪引擎。")
+        return 1
+
     if args.self_test_only:
         return _summary(results, args.strict)
 
@@ -145,6 +153,16 @@ def main() -> int:
             engine_cmd += ["--exe", args.exe]
         rc = run_step("真引擎 M4（事件流：ready / log / task.* / shutting_down）", engine_cmd)
         results.append(("engine M4", rc))
+
+        # 游戏模式**唯一**一台不带 --editor 的引擎。2026-11-18 之前这条命令
+        # 根本不存在，于是模块在真游戏进程里必崩（0xC0000005）却没人发现——
+        # 这就是这一整套存在的理由。
+        engine_cmd = [sys.executable, str(HERE / "run_engine.py"),
+                      "--port", str(args.port + 2), "--tests", "game"]
+        if args.exe:
+            engine_cmd += ["--exe", args.exe]
+        rc = run_step("真引擎 game（游戏模式：不带 --editor 也要活着）", engine_cmd)
+        results.append(("engine game", rc))
 
     return _summary(results, args.strict)
 

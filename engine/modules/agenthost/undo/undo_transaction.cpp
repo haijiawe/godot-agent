@@ -12,6 +12,10 @@
 #include "core/object/object.h"
 #include "core/os/thread.h"
 #include "editor/editor_interface.h"
+// EditorNode 不是可选的 include：EditorInterface::get_edited_scene_root() 内部是
+// `EditorNode::get_singleton()->get_edited_scene()`（editor/editor_interface.cpp:745-747），
+// 不判空。游戏进程里那一步就是空指针，所以要先拿 EditorNode::get_singleton() 判。
+#include "editor/editor_node.h"
 #include "editor/editor_undo_redo_manager.h"
 #include "scene/main/node.h"
 
@@ -82,7 +86,11 @@ UndoOutcome UndoTransaction::begin(const String &p_action_name, UndoMerge p_merg
 	}
 
 	// 没有打开的场景就没有可撤销的对象。静默失败会让 agent 以为改成功了。
-	EditorInterface *ei = EditorInterface::get_singleton();
+	// get_edited_scene_root() 内部是 `EditorNode::get_singleton()->get_edited_scene()`，
+	// 不判空（editor/editor_interface.cpp:745-747），所以必须先确认 EditorNode 在。
+	// 游戏进程里它永远不在（这里本来就该在 urm_ 判空处失败，这一行只是不让
+	// "urm_ 恰好非空"的假设把崩溃留给下一句）。
+	EditorInterface *ei = EditorNode::get_singleton() != nullptr ? EditorInterface::get_singleton() : nullptr;
 	if (!ei || !ei->get_edited_scene_root()) {
 		return UndoOutcome::failure(ERR_UNCONFIGURED, "编辑器当前没有打开任何场景，写操作需要先打开场景。");
 	}

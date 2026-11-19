@@ -58,6 +58,7 @@ TEST_M3 = HERE / "test_m3.py"
 TEST_UI = HERE / "test_ui.py"
 TEST_T3 = HERE / "test_t3.py"
 TEST_M4 = HERE / "test_m4.py"
+TEST_GAME_MODE = HERE / "test_game_mode.py"
 
 
 def _suites(choice: str):
@@ -71,6 +72,10 @@ def _suites(choice: str):
              "ui": [("ui", TEST_UI)],
              "t3": [("t3", TEST_T3)],
              "m4": [("m4", TEST_M4)],
+             # game 是**唯一**不带 --editor 的一套：它要证明模块在真游戏
+             # 进程里能干净活着。2026-11-18 那次 0xC0000005 崩溃就是因为它
+             # 从没被任何测试跑过（run_engine.py 早年只造了编辑器那条命令）。
+             "game": [("game", TEST_GAME_MODE)],
              # all 刻意不含 t3：t3 要求引擎带 --agent-allow-danger 启动，
              # 和 m1/m3/ui 的启动档不同，混在一起要么白跑一遍引擎、
              # 要么让 all 悄悄多拿一组危险能力位（那会掩盖降档失效的回归）。
@@ -570,11 +575,12 @@ def main() -> int:
                         "等危险能力位；T3 测试需要，选 --tests t3 时会自动打开）")
     p.add_argument("--engine-args", default="",
                    help="追加给引擎的原始参数（空格分隔），例：--engine-args \"--agent-io-thread\"")
-    p.add_argument("--tests", default="m1", choices=("m1", "m3", "ui", "t3", "m4", "all"),
+    p.add_argument("--tests", default="m1", choices=("m1", "m3", "ui", "t3", "m4", "game", "all"),
                    help="跑哪套契约测试：m1（只读）/ m3（写+撤销）/ "
                         "ui（editor_ui 界面，需 --agent-write）/ t3（危险工具族，需 "
-                        "--agent-allow-danger）/ m4（事件流）/ all（m1+m3+ui+m4，"
-                        "不含 t3；m4 排最后因为它会退出引擎）")
+                        "--agent-allow-danger）/ m4（事件流）/ game（游戏模式，不带 --editor）"
+                        "/ all（m1+m3+ui+m4，"
+                        "不含 t3 与 game：两者启动档不同；m4 排最后因为它会退出引擎）")
     args = p.parse_args()
 
     exe = find_exe(args.exe)
@@ -609,19 +615,31 @@ def main() -> int:
         print("\n预检通过（--check-only：不起引擎）")
         return 0
 
+    game_mode = args.tests == "game"
+
     # 位置参数必须是场景：编辑器只在拿到 scene 位置参数时才 open_scene，
     # 否则 scene.tree.get 的 root 会退回窗口根节点，拿不到 fixtures 里那棵树。
+    #
+    # 游戏模式**不传**位置参数：那里跑的永远是项目自己的主场景（project.godot
+    # 的 run/main_scene），传一个额外路径只是把它再打开一遍，没有意义。
     scene = Path(args.scene).resolve() if args.scene else (project / "main.tscn")
-    if not scene.is_file():
+    if not game_mode and not scene.is_file():
         print(f"找不到要打开的场景：{scene}", file=sys.stderr)
         return 2
 
-    cmd = [exe, "--headless", "--editor", "--path", str(project), str(scene)]
+    cmd = [exe, "--headless"]
+    if not game_mode:
+        # 这一行就是"游戏模式从没被测过"的根源：早年只有编辑器这一条命令，
+        # 于是模块在真游戏进程里必崩（0xC0000005）都没人发现。
+        cmd += ["--editor", "--path", str(project), str(scene)]
+    else:
+        cmd += ["--path", str(project)]
     if not args.no_agent_args:
         cmd += ["--agent-port", str(args.port), "--agent-token", "dev"]
-    if args.agent_write:
+    if args.agent_write or game_mode:
         # 写能力位靠这个开关授予；只读档下写工具在 tools.list 里根本不出现，
         # 所以 M3 的 A 组（写档可见性）在没这个开关时会整体红——那不是实现错。
+        # game 套件要验确认门与 fs.write，自动补上。
         cmd.append("--agent-write")
     if args.agent_danger or args.tests == "t3":
         # 危险能力位只能靠启动参数放开；选 t3 时自动补上，否则那 5 个工具在

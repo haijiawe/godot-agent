@@ -1,4 +1,4 @@
-# 16 已踩过的坑（§7.1 – §7.58）
+# 16 已踩过的坑（§7.1 – §7.60）
 
 > 编号**沿用 `AGENTS.md` 的 §7.x**，不要重新编号：代码注释、`tests/`、`README.md` 里已有大量
 > `AGENTS §7.20`、`AGENTS §7.9` 这样的引用，改了编号它们全部失效。
@@ -694,3 +694,49 @@ T3 G11 把这个缺口冻结成断言（`expected=Object` + `property` 回显）
 所以当前 `classdb.create` 的价值止于"创建 + 句柄有效 + 类级属性可查（describe）"；
 **实例级属性读写**（没有工具接受资源句柄读/写属性，`resource.info` 只收 path）与
 **句柄赋值**（OBJECT 属性收句柄）是后续工作。别在判据里假设"创建完就能挂"。
+
+
+## 7.59 `TOOLS_ENABLED` 是编译期开关，`--editor` 是运行期开关：游戏进程里 `EditorInterface` **非空**但一碰就崩
+
+2026-11-18 发现的 0xC0000005：模块带着 `--agent-port` 起游戏模式（不带 `--editor`）时，
+连最小空场景都必崩，而官方二进制跑同一工程正常。
+
+根因链（每一环都能单独骗过人）：
+
+- `main/main.cpp:3854` 在 `#ifdef TOOLS_ENABLED` 里无条件 `register_editor_types()`，
+  **不看运行期是不是编辑器**。我们带 `/DTOOLS_ENABLED` 编译 → 游戏进程里编辑器类型全注册了。
+- `editor/register_editor_types.cpp` → `EditorInterface::create()` → `memnew(EditorInterface)`，
+  构造里 `singleton = this`。**所以游戏进程里 `EditorInterface::get_singleton()` 不是 nullptr**，
+  所有"判空 EditorInterface 就安全"的推理全部无效。
+- 但它的转发方法全是裸解引用：`EditorInterface::get_selection()` 就是
+  `EditorNode::get_singleton()->get_editor_selection()`；`editor_node.h` 的
+  `get_editor_main_screen()` / `get_editor_data()` 同样 `singleton->...`。
+  `EditorNode` 只在 `main/main.cpp` 的编辑器启动分支里 `memnew`，游戏进程没有 → nullptr。
+- 事件中枢每帧 `tick()` → `_install_sources()` → 建 EditorSelection 采集源 → 撞上它。
+
+**正解**：判 `Engine::is_editor_hint()`（`event_hub.cpp` 的 `is_editor_process()`），不要判单例非空。
+游戏进程里把 `sig_selection_` / `sig_resources_reload_` / `source_editor_state_` 钉成
+`SOURCE_FAILED`（如实说"这个进程没有编辑器"），**不能留 `SOURCE_UNKNOWN`**——那表示"等会儿会好"，
+会让 `_install_sources` 每 15 帧重试，且客户端看到 `pending`。
+`EditorUndoRedoManager` 同理（只在 `editor/editor_data.cpp` 里创建），`undo=True` 的工具靠
+`is_undo_available()` 自动降级。
+
+**定位手法**（值得复用）：临时环境变量开关 `AGENTHOST_SKIP` 做二分，先关整个子系统（E/T/L/U），
+再在下沉到函数里继续切（I/K），再切信号段（S/A/F），最后 `fprintf(stderr)` 逐步打点——
+崩溃 backtrace 不可符号化时，stderr 打点仍能进日志。全线 8 轮，每轮一次重编。
+
+**别忘撤插桩**：定位完用 `git checkout --` 还原，`git grep -n DBGTMP` 必须为空再往下走。
+
+## 7.60 所有集成测试都带 `--editor`，于是"游戏模式"从没被跑过
+
+`tests/integration/run_engine.py` 早年只造了一条命令：
+`[exe, "--headless", "--editor", "--path", project, scene]`。
+`--tests` 的每个套件都复用它 → **模块在真游戏进程里必崩，却没有任何一条回归能发现**。
+
+一条测试命令的覆盖面就是它能证明的全部。缺的那条命令要单独补一个套件
+（`tests/integration/test_game_mode.py`，`run_engine.py --tests game`），
+并**刻意不进 `all`**：它启动档不同（不带 `--editor`），混跑会让"某一档失效"被掩盖。
+
+这套断言的核心不是"再测一遍工具"，而是"用一个不带 `--editor` 的进程跑，并断言它活着"：
+`hello.mode == "game"`、`tools.list` 里没有 `editor.*` 能力位、后端工具照旧可用、
+依赖撤销栈的写工具被隐藏、确认门在游戏里仍然成立（`fs.write` 覆盖 → `-32012` → 带票重试成功）。

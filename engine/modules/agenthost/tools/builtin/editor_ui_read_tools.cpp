@@ -206,7 +206,10 @@ ToolOutcome _tool_screenshot(ToolContext &p_ctx) {
 			index = int(vi);
 		}
 		if (index < 0) {
-			target = EditorInterface::get_singleton()->get_editor_viewport_2d();
+			// get_editor_viewport_2d() 内部解引用 EditorNode（editor_interface.cpp:435-437），
+			// 所以要先确认 EditorNode 在。游戏进程里它不在。
+			EditorInterface *ei = EditorNode::get_singleton() != nullptr ? EditorInterface::get_singleton() : nullptr;
+			target = ei != nullptr ? ei->get_editor_viewport_2d() : nullptr;
 		} else {
 			Node3DEditorViewport *vp = _viewport3d(index);
 			target = vp != nullptr ? (Viewport *)vp->get_viewport_node() : nullptr;

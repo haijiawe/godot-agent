@@ -114,6 +114,11 @@ status      = "active"
 # docs 是编号系列：编号即阅读顺序，INDEX.md 就是目录地图。
 # 按目录分组反而会破坏"编号 = 顺序"这一条，所以单独把宽度放宽到 20；
 # 其它目录仍然是全局的 15。放宽是有记录的例外，不是忘了。
+#
+# max_files 从 20 提到 22：编号系列到 17-events.md 之后，18-competitive-analysis.md
+# 是调研记录（不是设计文档，所以没有并进 02-strategy.md），加上 INDEX.md 与
+# README.md 正好顶到 20 这个上限。22 是"再加一篇编号文档不用先改规则"的余量；
+# 一次提太多等于把上限改成装饰，所以只留两格。
 [[dir]]
 path        = "docs"
 purpose     = "人读文档：愿景、评估、策略、架构、协议、安全、性能、路线图"
@@ -122,7 +127,7 @@ layer       = 0
 depends     = []
 forbidden   = ["engine", "control-plane"]
 file_types  = [".md", ".png", ".svg"]
-max_files   = 20
+max_files   = 22
 max_width   = 20
 status      = "active"
 

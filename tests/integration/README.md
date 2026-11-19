@@ -22,10 +22,11 @@ forbidden: []
 | `ui_helpers.py` | UI 的共享件：`UIHandler`（继承 `M3Handler`，补 19 个 `editor_ui.*` 工具与可变界面状态）+ 12 个可注入缺陷 + `UiSession` 读回助手。**不含断言**。 |
 | `test_ui.py` | UI 契约断言（可见性 / dry_run 语义 / applied / 相机缩放 / 选中 / 主屏幕 / 命令 / 错误自纠）。同样两种跑法。 |
 | `test_t3.py` | T3 契约断言（危险档可见性 / 风险分级 / 确认门签字 / 输入注入 dry_run / 错误路径 / 反射实例化）。同样两种跑法，但真引擎要 `--agent-allow-danger` 启动。 |
+| `test_game_mode.py` | **游戏模式**断言（不带 `--editor`）：进程不崩、`mode="game"`、`editor.*` 能力位工具全隐藏、后端工具可用、确认门照旧成立。真引擎必须**不带** `--editor`，见 `--tests game`。 |
 | `run_engine.py` | 预检（清残留 + 端口 + 文件锁）→ 起引擎 → 等端口 → 跑测试 → 收尸（杀整棵进程树并轮询确认）。 |
 | `llm_bigscene.py` | **大场景真模型验收**：造 400 兄弟节点 + 12 层深链，压上下文与深度上限。需要 API key，不进 `run_all.py` |
 | `llm_e2e.py` | **真 LLM 端到端**：把 47 个工具交给真模型，让它自己决定调什么，再由脚本走 RPC 独立核对结果。需要 API key 与网络，不进 `run_all.py`。 |
-| `run_all.py` | 总入口：先跑三条自测，再跑真引擎 M1 / M3 / UI。 |
+| `run_all.py` | 总入口：先跑六条自测（M1/M3/UI/T3/M4/game），再跑真引擎 M1 / M3 / UI / T3 / M4 / game。 |
 | `README.md` | 本文件。 |
 
 拆 `m3_helpers.py` 的原因不是洁癖：`docs/10-directory-rules.md` 规定单文件 ≤1500 行，
@@ -55,6 +56,7 @@ python tests\integration\run_engine.py --port 4141                      # 只读
 python tests\integration\run_engine.py --port 4141 --agent-write --tests m3   # 写档 M3
 python tests\integration\run_engine.py --port 4141 --agent-write --tests ui   # 写档 UI
 python tests\integration\run_engine.py --port 4141 --tests t3                # 危险档 T3（自动带 --agent-allow-danger）
+python tests\integration\run_engine.py --port 4141 --agent-write --tests game  # 游戏模式（不带 --editor）
 
 # 4. 一步到底
 python tests\integration\run_all.py --strict
@@ -72,6 +74,10 @@ UI 那套**必须**带 `--agent-write`：`editor_ui` 的写工具（`snap.set` /
 
 **`all` 不含 `t3`**，这是有意的：`--tests all` 用同一个引擎进程跑 M1/M3/UI，而 T3 需要不同
 启动档；混进去只会让"降档失效"这类回归被掩盖（两个档的工具表本来就不同）。
+
+**`all` 也不含 `game`**，同样是启动档的理由：它要**不带** `--editor` 起一个真游戏进程。
+一条测试命令的覆盖面就是它能证明的全部——2026-11-18 之前 `run_engine.py` 只有编辑器那条命令，
+于是"模块在游戏进程里必然崩"活了很久没人发现。`--tests game` 就是补上缺的那条命令。
 
 ## 真 LLM 端到端（`llm_e2e.py`）
 
@@ -247,6 +253,26 @@ python tests\integration\llm_e2e.py --self-test                        # 不联�
 `data.action` 是给人读的句子（拿它和命令键做等值比较必红）；
 确认门校验失败会**立刻删票**，所以"同票再试一次"拿到的是 `unknown` 而不是 `args_changed`，
 测两种失效必须各用一张新票。
+
+## 游戏模式断言什么（`test_game_mode.py`）
+
+这一套唯一的特别之处是：**它起的引擎不带 `--editor`**。
+
+| 组 | 断言什么 |
+|---|---|
+| G 工具面 | `tools.list` 里没有任何 `editor.*` 能力位的工具；后端 14 个工具（写档）一个不少、也没有多出来的 |
+| H 后端工具可用 | `scene.tree.get` 读到真场景树且路径都是 `/root…` 逻辑路径；`engine.info` / `fs.read` / `resource.list` 可用 |
+| I 编辑器工具不可见 | 调 `editor_ui.*` / `editor.scene` / `editor.undo` 回 `-32005 tool_not_visible`（不是崩、也不是 `-32603`） |
+| J 确认门照旧 | `fs.write` 覆盖已存在文件回 `-32012` 且带 `data.confirm_request`，带 `params.confirm` 重试成功；`dry_run` 预演不用签字 |
+
+真机实测 **50 条全过**（写档；只读档是 11 个工具）。
+
+**为什么必须有这一套**：模块在游戏进程里活着，是"让 agent 真正在游戏引擎里做游戏"的前提。
+用户这句话对应的就是这个进程。
+
+两层代价都被这一套盯住了：① 编译期 `TOOLS_ENABLED` 与运行期 `--editor` 不同步——
+游戏进程里 `EditorInterface` 单例非空但一碰就崩（见 docs/16 §7.59）；② 测试面缺口——
+所有套件都走编辑器那条命令（见 docs/16 §7.60）。
 
 ## M4 断言什么（事件流）
 

@@ -182,6 +182,30 @@ python tools/pre-commit.py
 2. 没有工具接受资源句柄做实例级属性读写（`resource.info` 只收 path）。
 3. `engine.classdb.create` v1 不接受构造参数。
 
+### 4.0 竞品调研的结论（读 `docs/18-competitive-analysis.md`）
+
+**别再说"没有竞品"。** 调研发现两个方向完全一致的小项目在位：Solers（Godot fork +
+引擎内 agent，38★，仍是架构文档阶段）与 GDLLM（in-editor harness，40★）。它们的规模
+都很小、都不构成威胁，但"我们是唯一做这件事的"这句话已经不成立，别写进任何文档。
+
+结论分三段：
+
+1. **机制维度我们领先，而且是插件形态拿不到的**：真 `UndoRedo` 栈、权限三层（启动档 ∩
+   会话档 ∩ 工具内）、`dry_run` 预演、确认门、生成式契约、句柄生命周期。前四项要求
+   "拥有事务边界与进程级开关"，GDScript 插件只能包一层。
+2. **三处明确落后，且都是"能在引擎里干活"的门槛**：
+   - **运行时自证**：[satelliteoflove/godot-mcp](https://github.com/satelliteoflove/godot-mcp)
+     有冻结时钟 / 精确步进 / 真输入注入 / 读运行时实体状态；我们只有编辑器内。
+   - **视觉**：我们 `image_url` 零处 + 工具结果一刀切截 6000 字符（见 §4.2）。
+   - **域宽度**：47 vs hi-godot 120+ ops / tug 157（动画、TileMap、GridMap、音频总线）。
+3. **快赢三件**（对标 hi-godot，一两天可追平）：`batch_execute`（原子回滚）、
+   `test_run`（跑 GDScript 套件）、`logs_read`（日志分源）。
+
+**开放问题（未验证，别当结论用）**：Solers 的设计原则第 7 条说"能用插件验证的，不急着
+深 fork"。我们的深 fork 选择还没被证明更优——只证明了"拿到了插件拿不到的几件事"，
+代价是 rebase 与分发（需自建二进制、上不了 AssetLib）。要收口这件事需要写一个最小插件
+原型量差多少，**目前没做**。
+
 ### 4.4 交付门面
 
 `examples/demo-project`（三条新手任务，回包是照抄实测）+ `tools/pre-commit.py` + CI 已落地。

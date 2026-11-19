@@ -1,5 +1,6 @@
 #include "event_hub.h"
 
+#include "core/config/engine.h" // Engine::is_editor_hint()：编辑器源 vs 游戏进程的运行期判据
 #include "core/io/json.h"
 #include "core/object/callable_mp.h"
 #include "core/os/os.h"
@@ -43,6 +44,21 @@ const char *const kEventNames[] = {
 constexpr int kEventNameCount = int(sizeof(kEventNames) / sizeof(kEventNames[0]));
 
 #ifdef TOOLS_ENABLED
+// 本进程是不是**真的**有编辑器（而不是"编进了编辑器代码"）。
+//
+// 为什么需要这个判据：TOOLS_ENABLED 是编译期开关，--editor 是运行期开关。
+// 我们的构建两者都有，但游戏进程（不带 --editor）里 EditorNode 是 nullptr，
+// 而 EditorInterface / EditorFileSystem 这些单例里有些存在、有些不存在
+// （详见 _install_sources() 开头的长注释）。用"某个单例非空"当判据会漏，
+// 因为它可能非空但内部转发全是裸解引用。
+//
+// Engine::get_singleton() 在 tick 时一定已经存在（主循环就是它建的），
+// 但这里仍然判空：EventHub 也可能被单测在极早期构造。
+bool is_editor_process() {
+	const Engine *engine = Engine::get_singleton();
+	return engine != nullptr && engine->is_editor_hint();
+}
+
 // 只认场景文件。resources_reload 也会报 .tres/.import/.gd 之类的重载，
 // 而这条事件的语义是"场景文件被外部改动"（specs/protocol.toml 的
 // scene.file_changed = ["path", "kind"]）。.res 故意不算：
@@ -222,6 +238,34 @@ bool EventHub::_connect_source(Object *p_target, const StringName &p_signal, con
 
 void EventHub::_install_sources() {
 #ifdef TOOLS_ENABLED
+	// 编辑器采集源只在**真的**有编辑器时才连。
+	//
+	// TOOLS_ENABLED 是**编译期**开关，--editor 是**运行期**开关，两者不是一回事：
+	// 我们的构建带 TOOLS_ENABLED，但游戏进程（不带 --editor）里 EditorNode 单例
+	// 永远是 nullptr。而 EditorInterface 这个单例**是存在的**——main/main.cpp
+	// 在 TOOLS_ENABLED 下无条件调 register_editor_types()，其中
+	// editor/register_editor_types.cpp:319 直接 EditorInterface::create()，
+	// 构造里就 singleton = this。它的转发方法却全是
+	// EditorNode::get_singleton()->... 的裸解引用
+	// （editor/editor_interface.cpp:105 的 get_selection()、:435 的
+	// get_editor_viewport_2d()、:745 的 get_edited_scene_root()）——
+	// 于是"判空 EditorInterface"一点用都没有，一路解引用 nullptr 就崩。
+	// 2026-11-18 实测:读 EditorInterface 的 get_selection() 时 0xC0000005。
+	//
+	// 所以判据用 is_editor_hint()，而不是"某个单例非空"。游戏进程把这几个
+	// 编辑器源直接钉成 FAILED，如实表达"这个进程没有编辑器"：
+	// 钉 UNKNOWN 会让本函数每 15 帧重试一次（UNKNOWN 的语义是"等会儿会好"），
+	// 而且 get_stats()/agent.subscribe 会把这些事件报成 pending 而不是 unavailable。
+	//
+	// 注意**不钉** sig_scene_changed_ / 三条 node_* 信号：SceneTree 在游戏进程里
+	// 也在，而且节点的增删改名是游戏里真实发生的事——见 _edited_scene_root()
+	// 在游戏模式下退回 get_current_scene() 的说明。
+	if (!is_editor_process()) {
+		sig_selection_ = SOURCE_FAILED;
+		sig_resources_reload_ = SOURCE_FAILED;
+		source_editor_state_ = SOURCE_FAILED;
+	}
+
 	// 全部信号都有结论（OK 或 FAILED）→ 什么都不做。这是**每帧**都会走到的路径，
 	// 必须是 6 次枚举比较，不能再碰 get_singleton()。
 	const bool settled = sig_node_added_ != SOURCE_UNKNOWN && sig_node_removed_ != SOURCE_UNKNOWN &&
@@ -259,12 +303,16 @@ void EventHub::_install_sources() {
 		_connect_source(tree, SNAME("scene_changed"), callable_mp(this, &EventHub::_on_scene_changed), sig_scene_changed_);
 	}
 
-	// --- 选中项 ---
+	// --- 选中项（仅编辑器进程）---
 	// EditorSelection::selection_changed 注册在 editor/editor_data.cpp:1339，
 	// 发射在 :1398（_emit_change 里）。类定义在 editor/editor_data.h:278。
 	// 注意：任务里给的 editor/editor_selection.h 在本 checkout 不存在，
 	// EditorSelection 就住在 editor_data.h 里。
-	EditorInterface *editor = EditorInterface::get_singleton();
+	//
+	// 这个 if 只看 is_editor_hint() 而**不看** EditorInterface 是否为空：
+	// 游戏进程里那个单例是非空的（见函数开头的长注释），一旦进去
+	// editor->get_selection() 就直接解引用 EditorNode 的 nullptr。
+	EditorInterface *editor = is_editor_process() ? EditorInterface::get_singleton() : nullptr;
 	if (editor != nullptr) {
 		EditorSelection *selection = editor->get_selection();
 		if (selection != nullptr) {
@@ -307,6 +355,29 @@ void EventHub::_disconnect_all() {
 
 EventHub::SourceState EventHub::_source_state(const StringName &p_name) const {
 	const String name(p_name);
+
+	// 四条"只在编辑器里存在"的事件：游戏进程里一律 FAILED。
+	//
+	// 为什么必须在**这里**也判一次，而不是只靠 _install_sources() 把状态钉成
+	// FAILED：editor.state_changed 的判据是"sig_scene_changed_ OK 或采样 OK"，
+	// 而 sig_scene_changed_ 在游戏进程里是**真的连上了**（SceneTree 是引擎核心）。
+	// 只钉采样的话，这条事件会报 SOURCE_OK——但 _sample_editor_state() 在游戏进程
+	// 里永远返回 false，于是订阅了它的客户端会拿到一个"可用但永远不来"的事件。
+	// 那比报 unavailable 更糟：它会把 agent 留在等一条不存在的事件上。
+	//
+	// Engine::get_singleton() 在这里可能为空（极早期自检），按"没有编辑器"处理：
+	// 那样报 unavailable 是对的，编辑器真起来之后状态会随 _install_sources 更新。
+	const Engine *engine = Engine::get_singleton();
+	const bool editor_process = engine != nullptr && engine->is_editor_hint();
+	if (!editor_process) {
+		// 注意 scene.changed **不在**这张表里：游戏进程里 SceneTree 是引擎核心，
+		// 三条 node_* 信号真的连上了，而"编辑中的场景根"退回运行中的主场景
+		// （见 _edited_scene_root()）。游戏里 agent 改场景照样要发出事件。
+		if (name == rpc::kEventEditorSelectionChanged || name == rpc::kEventSceneFileChanged ||
+				name == rpc::kEventEditorStateChanged) {
+			return SOURCE_FAILED;
+		}
+	}
 
 	if (name == rpc::kEventSceneChanged) {
 		// 三条信号缺一不可：只有 added/removed 而没有 renamed 时，改名会被
@@ -373,6 +444,22 @@ Node *EventHub::_edited_scene_root() {
 	SceneTree *tree = SceneTree::get_singleton();
 	if (tree == nullptr) {
 		return nullptr;
+	}
+	// 编辑器进程里"编辑中的场景"是 EditorNode 打开的那个；游戏进程里没有编辑器，
+	// 但**有正在运行的主场景**（SceneTree::current_scene），它才是这个进程里
+	// "场景"的全部含义。
+	//
+	// 为什么游戏模式要退到 current_scene 而不是直接返回 nullptr：
+	// 三条 node_* 信号在游戏进程里照样在发（SceneTree 是引擎核心，不是编辑器），
+	// 若这里返回 nullptr，_in_edited_scene() 会一律判 false，于是游戏里 agent
+	// 改场景**一条 scene.changed 都发不出来**——而"agent 在游戏里改东西，
+	// 客户端要知道世界变了"正是这个模块在游戏模式下的主要用途。
+	//
+	// 判据用 is_editor_process() 而不是 get_edited_scene_root() 非空：
+	// 后者在编辑器里"没打开场景"时也是 nullptr，那时退回 current_scene
+	// 会让编辑器的 game-run 子进程窗口把 runtime 场景当成编辑场景。
+	if (!is_editor_process()) {
+		return tree->get_current_scene();
 	}
 	// get_edited_scene_root() 只在 TOOLS_ENABLED 里存在（scene_tree.h:428），
 	// 所以这个函数整体被宏包着。
@@ -442,6 +529,12 @@ void EventHub::_on_selection_changed() {
 		return; // 没人订阅：连路径都不算（这条信号在编辑器里点一下鼠标就发一次）
 	}
 
+	// 游戏进程里这个槽**连不上**（sig_selection_ 被钉成 FAILED），所以理论上到不了这里。
+	// 仍然判一次 is_editor_process()：这条路径一进去就是 editor->get_selection()，
+	// 而那是 EditorNode 的裸解引用——没有任何理由让"到不了"这种假设挡在崩溃前面。
+	if (!is_editor_process()) {
+		return;
+	}
 	EditorInterface *editor = EditorInterface::get_singleton();
 	if (editor == nullptr) {
 		return;
@@ -524,6 +617,13 @@ String EventHub::_scene_relative_path(const Node *p_node) {
 }
 
 String EventHub::_main_screen_title() {
+	// EditorNode::get_editor_main_screen() 的实现是 `return singleton->editor_main_screen;`
+	// （editor/editor_node.h:784）——它**直接解引用** singleton，所以必须自己先判空。
+	// 游戏进程里 singleton 是 nullptr，那一行就是空指针读。
+	EditorNode *editor_node = EditorNode::get_singleton();
+	if (editor_node == nullptr) {
+		return String(); // 游戏进程，或编辑器还没起来/正在关
+	}
 	EditorMainScreen *main_screen = EditorNode::get_editor_main_screen();
 	if (main_screen == nullptr) {
 		return String(); // 早期启动/关闭中
@@ -543,6 +643,15 @@ String EventHub::_main_screen_title() {
 }
 
 bool EventHub::_sample_editor_state(Dictionary &r_state) {
+	// 只判 is_editor_process()，不判 EditorInterface 非空：游戏进程里那个单例
+	// 存在（见 _install_sources() 开头的长注释），进去就会在 get_open_scenes() /
+	// is_playing_scene() 里解引用 EditorNode 的 nullptr。
+	if (!is_editor_process()) {
+		// 钉 FAILED 而不是 UNKNOWN："这个进程没有编辑器"是永久事实，
+		// UNKNOWN 会让 tick 每 15 帧再来一次。
+		source_editor_state_ = SOURCE_FAILED;
+		return false;
+	}
 	EditorInterface *editor = EditorInterface::get_singleton();
 	if (editor == nullptr) {
 		source_editor_state_ = SOURCE_UNKNOWN; // 还没起来，之后重试
