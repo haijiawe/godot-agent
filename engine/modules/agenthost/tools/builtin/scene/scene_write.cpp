@@ -30,8 +30,12 @@ namespace {
 
 // 写工具用到的共享 helper（_jsonable 用于回读旧值，_resolve_node 用于把句柄
 // 解析成 Node*）。定义在 scene_tools.cpp 的 scene_detail 里，这里只引进名字。
+using scene_detail::ObjectValueResult;
 using scene_detail::ResolveResult;
+using scene_detail::_find_property_info;
 using scene_detail::_jsonable;
+using scene_detail::_object_failure;
+using scene_detail::_object_property_value;
 using scene_detail::_resolve_node;
 
 // ===========================================================================
@@ -166,19 +170,6 @@ bool _resolve_arg_node(HandleTable &r_handles, const Dictionary &p_args, const c
 		return false;
 	}
 	return true;
-}
-
-// 属性名 → 声明类型。找不到返回 false（说明这个名字根本不是属性）。
-bool _find_property_type(Object *p_object, const StringName &p_name, Variant::Type &r_type) {
-	List<PropertyInfo> props;
-	p_object->get_property_list(&props);
-	for (const PropertyInfo &pi : props) {
-		if (pi.name == p_name) {
-			r_type = pi.type;
-			return true;
-		}
-	}
-	return false;
 }
 
 // 值的类型与声明类型是否兼容。
@@ -474,8 +465,8 @@ ToolOutcome _tool_scene_node_create(ToolContext &p_ctx) {
 		bool props_ok = true;
 		for (const KeyValue<Variant, Variant> &kv : props) {
 			const StringName prop_name = StringName(String(kv.key));
-			Variant::Type expected = Variant::NIL;
-			if (!_find_property_type(created[0], prop_name, expected)) {
+			PropertyInfo prop_info;
+			if (!_find_property_info(created[0], prop_name, prop_info)) {
 				Dictionary data;
 				data["param"] = "properties";
 				data["property"] = String(prop_name);
@@ -484,16 +475,30 @@ ToolOutcome _tool_scene_node_create(ToolContext &p_ctx) {
 				props_ok = false;
 				break;
 			}
+			const Variant::Type expected = prop_info.type;
 			// 先按转换表收敛；表外类型返回 false，此时原样保留交给
 			// _value_compatible() 判（表外类型刻意不做隐式转换）。
-			Variant coerced;
-			const Variant value = scene_detail::coerce_to_type(kv.value, expected, coerced) ? coerced : kv.value;
-			if (!_value_compatible(expected, value)) {
-				prop_err = ToolOutcome::failure(rpc::ErrorCode::InvalidParams,
-						_type_error_message(String(prop_name), expected, kv.value.get_type()),
-						_type_error_data(String(prop_name), expected, kv.value.get_type()));
-				props_ok = false;
-				break;
+			// OBJECT 例外：值是句柄整数，必须先过 HandleTable，见 _object_property_value()。
+			Variant value;
+			if (expected == Variant::OBJECT) {
+				Dictionary odata;
+				String omsg;
+				const ObjectValueResult ov = _object_property_value(handles, p_ctx.peer_id, String(prop_name),
+						prop_info, kv.value, value, odata, omsg);
+				if (!_object_failure(ov, omsg, odata, prop_err)) {
+					props_ok = false;
+					break;
+				}
+			} else {
+				Variant coerced;
+				value = scene_detail::coerce_to_type(kv.value, expected, coerced) ? coerced : kv.value;
+				if (!_value_compatible(expected, value)) {
+					prop_err = ToolOutcome::failure(rpc::ErrorCode::InvalidParams,
+							_type_error_message(String(prop_name), expected, kv.value.get_type()),
+							_type_error_data(String(prop_name), expected, kv.value.get_type()));
+					props_ok = false;
+					break;
+				}
 			}
 			coerced_props[prop_name] = value;
 		}
@@ -814,27 +819,53 @@ ToolOutcome _tool_scene_node_set(ToolContext &p_ctx) {
 		StringName property;
 		Variant value;
 		Variant old_value;
+		// OBJECT 属性额外记下"本来要挂哪个句柄/哪一类"，只给 dry_run 的 would_set 用。
+		bool is_object = false;
+		String object_class;
+		int object_handle = 0;
 	};
 	LocalVector<PendingSet> pending;
 
 	for (const KeyValue<Variant, Variant> &kv : props) {
 		const StringName prop_name = StringName(String(kv.key));
-		Variant::Type expected = Variant::NIL;
-		if (!_find_property_type(node, prop_name, expected)) {
+		PropertyInfo prop_info;
+		if (!_find_property_info(node, prop_name, prop_info)) {
 			Dictionary data;
 			data["param"] = "properties";
 			data["property"] = String(prop_name);
 			return ToolOutcome::failure(rpc::ErrorCode::InvalidParams,
 					vformat(String::utf8("%s 没有名为 \"%s\" 的属性"), node->get_class(), String(prop_name)), data);
 		}
+		const Variant::Type expected = prop_info.type;
 		// JSON 形状 → 引擎类型（docs/06-tool-surface.md §3.3.2）。
 		// 表外类型返回 false，此时保留原值交给 _value_compatible() 报错。
-		Variant coerced;
-		const Variant value = scene_detail::coerce_to_type(kv.value, expected, coerced) ? coerced : kv.value;
-		if (!_value_compatible(expected, value)) {
-			return ToolOutcome::failure(rpc::ErrorCode::InvalidParams,
-					_type_error_message(String(prop_name), expected, kv.value.get_type()),
-					_type_error_data(String(prop_name), expected, kv.value.get_type()));
+		// OBJECT 例外：值是句柄整数，必须先过 HandleTable，见 _object_property_value()。
+		Variant value;
+		const bool is_object = expected == Variant::OBJECT;
+		String object_class;
+		int object_handle = 0;
+		if (is_object) {
+			Dictionary odata;
+			String omsg;
+			ToolOutcome oerr;
+			const ObjectValueResult ov = _object_property_value(handles, p_ctx.peer_id, String(prop_name),
+					prop_info, kv.value, value, odata, omsg);
+			if (!_object_failure(ov, omsg, odata, oerr)) {
+				return oerr;
+			}
+			if (value.get_type() == Variant::OBJECT) {
+				Object *obj = value;
+				object_class = obj->get_class();
+				object_handle = int(int64_t(kv.value));
+			}
+		} else {
+			Variant coerced;
+			value = scene_detail::coerce_to_type(kv.value, expected, coerced) ? coerced : kv.value;
+			if (!_value_compatible(expected, value)) {
+				return ToolOutcome::failure(rpc::ErrorCode::InvalidParams,
+						_type_error_message(String(prop_name), expected, kv.value.get_type()),
+						_type_error_data(String(prop_name), expected, kv.value.get_type()));
+			}
 		}
 
 		const Variant old_value = node->get(prop_name);
@@ -849,6 +880,9 @@ ToolOutcome _tool_scene_node_set(ToolContext &p_ctx) {
 		ps.property = prop_name;
 		ps.value = value;
 		ps.old_value = old_value;
+		ps.is_object = is_object;
+		ps.object_class = object_class;
+		ps.object_handle = object_handle;
 		pending.push_back(ps);
 	}
 
@@ -892,7 +926,22 @@ ToolOutcome _tool_scene_node_set(ToolContext &p_ctx) {
 	}
 
 	if (p_ctx.dry_run) {
-		return ToolOutcome::success(committed.data);
+		// 干跑不真赋值。OBJECT 属性额外说清"本来会挂哪个句柄/哪一类"：只回 plan
+		// 的话，agent 分不清自己挂上的是刚 create 的那个资源还是别的号。
+		Array would_set;
+		for (const PendingSet &ps : pending) {
+			if (!ps.is_object) {
+				continue;
+			}
+			Dictionary item;
+			item["property"] = String(ps.property);
+			item["class"] = ps.object_class; // 清空时是空串
+			item["handle"] = ps.object_handle;
+			would_set.push_back(item);
+		}
+		Dictionary data = committed.data.duplicate();
+		data["would_set"] = would_set;
+		return ToolOutcome::success(data);
 	}
 
 	Array changed;

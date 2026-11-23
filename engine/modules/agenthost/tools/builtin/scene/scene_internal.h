@@ -13,8 +13,11 @@
 
 #include "dispatch/tool_registry.h"
 
+#include "core/object/object.h"
 #include "core/string/ustring.h"
 #include "core/variant/variant.h"
+
+#include "handle/handle_table.h"
 
 #include "scene_util/scene_path.h"
 
@@ -85,6 +88,135 @@ Variant example_value_for(Variant::Type p_type);
 // {"<属性名>": <示例值>}，能直接作为 properties 的一部分发回来。
 // 属性名或类型构造不出示例时返回空字典（宁可没有例子，也不要给错例子）。
 Dictionary example_for(const String &p_prop, Variant::Type p_type);
+
+// ---------------------------------------------------------------------------
+// OBJECT 属性的句柄赋值（修 docs/16-gotchas.md §7.58 的缺口）
+//
+// 为什么不并进 coerce_to_type()：那个函数是"JSON 形状 → 引擎标量"的纯转换，
+// 签名里没有 HandleTable；而句柄必须先过表才能拿到 Object*，还要区分"从没
+// acquire 过"（UNKNOWN，重试没意义）与"已经失效"（STALE，重读场景就能恢复）。
+// 所以 OBJECT 是唯一绕过转换表、由写工具自己处理的类型。
+//
+// 输入只接受整数句柄（Variant::INT）；JSON null 与整数 0 都表示"清空属性"，
+// 清空不做类型校验——否则"把材质摘下来"会被属性 hint 拦住。
+// ---------------------------------------------------------------------------
+
+// 属性名 → 完整 PropertyInfo。找不到返回 false（说明这个名字根本不是属性）。
+// OBJECT 属性光有 type 不够：期望的资源类名在 hint / hint_string 里。
+inline bool _find_property_info(Object *p_object, const StringName &p_name, PropertyInfo &r_info) {
+	List<PropertyInfo> props;
+	p_object->get_property_list(&props);
+	for (const PropertyInfo &pi : props) {
+		if (pi.name == p_name) {
+			r_info = pi;
+			return true;
+		}
+	}
+	return false;
+}
+
+// 属性 hint 里的期望类名。PROPERTY_HINT_RESOURCE_TYPE 的 hint_string 是**逗号
+// 分隔的多个**类名（material_override = "BaseMaterial3D,ShaderMaterial"，mesh
+// 更长），原样透给 agent 比自己猜一个共同基类有用。
+inline String _object_expected_class(const PropertyInfo &p_info) {
+	return p_info.hint == PROPERTY_HINT_RESOURCE_TYPE ? p_info.hint_string : String(p_info.class_name);
+}
+
+// 对象是否满足 hint 里的任一类名。空 hint 只要求是个非空对象（调用方已保证）。
+inline bool _object_matches_hint(Object *p_object, const String &p_hint) {
+	if (p_hint.is_empty()) {
+		return true;
+	}
+	for (const String &item : p_hint.split(",")) {
+		const String cls = item.strip_edges();
+		if (!cls.is_empty() && p_object->is_class(StringName(cls))) {
+			return true;
+		}
+	}
+	return false;
+}
+
+// OBJECT 属性的值解析结果。句柄不存在/过期沿用既有的 -32007 not_found /
+// -32006 stale_handle，不新造错误码。
+enum class ObjectValueResult {
+	OK,
+	STALE,
+	UNKNOWN,
+	NOT_INTEGER,
+	CLASS_MISMATCH,
+};
+
+// 把一个 JSON 值收敛成能直接 node->set() 的 OBJECT 值。
+// p_prop 只用于填 error.data；r_data / r_message 只在失败时有意义。
+inline ObjectValueResult _object_property_value(HandleTable &r_handles, int p_peer_id, const String &p_prop,
+		const PropertyInfo &p_info, const Variant &p_value, Variant &r_out, Dictionary &r_data,
+		String &r_message) {
+	const Variant::Type got = p_value.get_type();
+	const String expected = _object_expected_class(p_info);
+	if (got == Variant::NIL) {
+		r_out = Variant(); // JSON null → 清空
+		return ObjectValueResult::OK;
+	}
+	r_data["param"] = "properties";
+	r_data["property"] = p_prop;
+	if (got != Variant::INT) {
+		r_data["expected"] = expected.is_empty() ? String("Object") : expected;
+		r_data["got"] = Variant::get_type_name(got);
+		Array accepts;
+		accepts.push_back(String::utf8("资源句柄：整数（engine.classdb.create 返回的 handle）"));
+		accepts.push_back(String::utf8("null 或 0：清空这个属性"));
+		r_data["accepts"] = accepts;
+		r_data["hint"] = String::utf8("先用 engine.classdb.create 拿到资源句柄，再把那个整数放进 properties");
+		r_message = vformat(String::utf8("属性 \"%s\" 是对象属性，值必须是句柄整数或 null，收到 %s"),
+				p_prop, Variant::get_type_name(got));
+		return ObjectValueResult::NOT_INTEGER;
+	}
+	const int handle = int(int64_t(p_value));
+	if (handle == 0) {
+		r_out = Variant(); // 句柄 0 → 清空
+		return ObjectValueResult::OK;
+	}
+	r_data["handle"] = handle;
+	HandleStatus status = HandleStatus::UNKNOWN;
+	Object *obj = r_handles.resolve(handle, p_peer_id, status);
+	if (status == HandleStatus::STALE) {
+		r_message = String::utf8("句柄指向的对象已被释放（资源被回收，或引擎重启过）");
+		return ObjectValueResult::STALE;
+	}
+	if (status != HandleStatus::OK || obj == nullptr) {
+		r_message = String::utf8("句柄不存在（没有 acquire 过，或属于别的会话）");
+		return ObjectValueResult::UNKNOWN;
+	}
+	if (!_object_matches_hint(obj, expected)) {
+		r_data["expected"] = expected;
+		r_data["got"] = obj->get_class();
+		r_message = vformat(String::utf8("属性 \"%s\" 需要 %s，句柄 %d 指向的是 %s"),
+				p_prop, expected.is_empty() ? String("对象") : expected, handle, obj->get_class());
+		return ObjectValueResult::CLASS_MISMATCH;
+	}
+	// Variant(const Object *) 对 RefCounted 会 init_ref()（core/variant/variant.cpp:2543），
+	// 所以这个 Variant 自己就保活资源——撤销栈里存的正是它，不需要额外 Ref。
+	r_out = Variant(obj);
+	return ObjectValueResult::OK;
+}
+
+// 把 _object_property_value() 的失败结果翻成 ToolOutcome。OK 返回 true。
+inline bool _object_failure(ObjectValueResult p_result, const String &p_message, const Dictionary &p_data,
+		ToolOutcome &r_out) {
+	switch (p_result) {
+		case ObjectValueResult::OK:
+			return true;
+		case ObjectValueResult::STALE:
+			r_out = ToolOutcome::failure(rpc::ErrorCode::StaleHandle, p_message, p_data);
+			return false;
+		case ObjectValueResult::UNKNOWN:
+			r_out = ToolOutcome::failure(rpc::ErrorCode::NotFound, p_message, p_data);
+			return false;
+		default:
+			r_out = ToolOutcome::failure(rpc::ErrorCode::InvalidParams, p_message, p_data);
+			return false;
+	}
+}
 
 // 工具表按"读 / 写"分两处定义，注册时合并。
 //

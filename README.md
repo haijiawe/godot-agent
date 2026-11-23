@@ -64,7 +64,7 @@ python -m SCons platform=windows target=editor accesskit=no d3d12=no -j12
 #    engine\godot\bin\godot.windows.editor.x86_64.exe
 
 # 5. 起引擎（三档权限，见 docs/07）：
-#    不传 = 只读 18 个工具；--agent-write = 40 个；--agent-allow-danger = 47 个
+#    不传 = 只读 20 个工具；--agent-write = 42 个；--agent-allow-danger = 52 个
 cd engine\godot\bin
 .\godot.windows.editor.x86_64.exe --path <你的项目> --agent-port 4141 --agent-write
 
@@ -103,9 +103,9 @@ python run_engine.py --tests all --agent-write
 
 | 项 | 状态 | 证据 |
 |---|---|---|
-| 引擎内模块（C++） | ✅ | 52 个工具 / 122 个参数，编译进引擎；构建 30 秒（增量） |
+| 引擎内模块（C++） | ✅ | 55 个工具 / 127 个参数，编译进引擎；构建 30 秒（增量） |
 | 工具面 | ✅ | 规格里的每一个都真机可见可用；三档 18 / 40 / 47 |
-| 端到端集成测试 | ✅ | M1 259 / M3 134 / UI 113 / T3 117 / M4 71 / game 50 / runtime 47，全 0 失败 |
+| 端到端集成测试 | ✅ | M1 277 / M3 134 / UI 113 / T3 134 / M4 71 / game 50 / runtime 47 / batch 81 / logs 39 / script 40，全 0 失败 |
 | 真模型验收 | ✅ | `llm_e2e.py` 9/9；`llm_bigscene.py`（400 兄弟 + 12 层）3/3 |
 | 引擎内 LLM 循环 | ✅ | `agent.llm.*` + 停靠面板，真机跑通"建 Crate 三步" |
 | 控制面（Rust） | ✅ | `cargo test --workspace --offline` 全绿 |

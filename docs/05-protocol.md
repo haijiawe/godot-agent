@@ -124,7 +124,7 @@ minor 不同 → 接受，按 `min(双方minor)` 的字段子集通信（新字�
 | 前缀 | 归属 | 说明 |
 |---|---|---|
 | `agent.*` | 协议自身 | hello / subscribe / unsubscribe / stats / bye / llm.* |
-| `tools.*` | 工具发现 | list / schema / call |
+| `tools.*` | 工具发现与调用 | list / schema / call / batch |
 | `engine.classdb.*` | 反射桥（T2） | describe / call / set / create |
 | `scene.*` | 场景与节点 | node.create / node.set / tree.get … |
 | `resource.*` | 资源 | info / list / reimport |
@@ -138,8 +138,8 @@ minor 不同 → 接受，按 `min(双方minor)` 的字段子集通信（新字�
 | `$/…` | 协议扩展 | cancel / progress（通知方向） |
 
 **方法级的权威清单是 `specs/protocol.toml` 的 `[[method]]`（当前 14 条）**；
-工具级清单是 `specs/tools/*.toml`（**规格 47 个**：`scene.*` 13、`resource.*` 9、
-`editor_ui.*` 25；**47 个全部已实现**，其中 7 个 T3 危险工具只在 `--agent-allow-danger`
+工具级清单是 `specs/tools/*.toml`（**规格 55 个**：`scene.*` 13、`resource.*` 9、
+`editor_ui.*` 25、`runtime.*` 5、`logs.*` 2、`script.*` 1；**55 个全部已实现**，其中 7 个 T3 危险工具只在 `--agent-allow-danger`
 启动档可见：6 个 `editor_ui.*`（调用还要过确认门，见 docs/14）+ `engine.classdb.create`）。
 上表只解释前缀归属，不承诺每个动作都已存在：已登记的工具以 `specs/tools/*.toml` 为准，
 尚未登记的动作（如 `agent.ping`、`resource.load` / `save` / `release`、`script.*`、`input.*`、
@@ -173,7 +173,7 @@ JSON-RPC 保留区 `-32768..-32000`，业务区 `-32000` 以下。
 | `-32009` | unsupported | 当前构建不支持（如 headless 里截图） |
 | `-32010` | version_mismatch | 协议 major 不兼容 |
 | `-32011` | precondition_failed | 引擎状态不满足（无打开场景、事务正开着不能 undo 等；**不含未握手**，那是 `-32003`） |
-| `-32012` | confirmation_required | 不可逆动作需要用户签字：回带 `confirm_token`（30 s、一次性、绑定参数），把 token 放进**下一次 `tools.call` 的 `params.confirm`** 重发（不在 `args` 里） |
+| `-32012` | confirmation_required | 不可逆动作需要用户签字：回带 `confirm_token`（30 s、一次性、绑定参数），把 token 放进**下一次 `tools.call` 的 `params.confirm`** 重发（不在 `args` 里）。`tools.batch` 的批内元素没有 `confirm` 键，同样的工具在批里**直接以 `-32012` 失败**，不会中途停下来等签字 |
 | `-32013` | quota_exceeded | 超出配额（租约数/字节数/返回节点数） |
 | `-32014` | conflict | 状态冲突（目标已存在/已被改动） |
 
@@ -396,8 +396,45 @@ LLM 会在一个永不成功的调用上重试到超时（或者更糟：重试�
 - 上限 64（`specs/capabilities.toml` 的 `max_batch_size`）
 - 批量内每个请求**独立成败**：一条失败（含工具名写错回 `-32005`）不影响其余，
   响应数组里按 `id` 一一对应（真机实测）
-- **没有跨请求回滚**：第 3 条失败不会撤掉前 2 条。要原子性得用工具自己的 `count`
-  或等任务队列（M4 未做）。这是刻意写清的边界，别指望 batch 提供事务
+- **没有跨请求回滚**：第 3 条失败不会撤掉前 2 条。要原子性用 `tools.batch`（见下）；
+  顶层数组批量只做"少一次往返"，不做事务。这是刻意写清的边界
+
+### `tools.batch`（一次请求里串行执行多条调用，可原子回滚）
+
+顶层数组批量（上一节）只省往返，**没有事务**。要回滚就用这个方法——它不是工具，是 RPC 方法。
+
+```
+tools.batch { calls: [{name, args?, dry_run?}, …], atomic?: bool = true }
+         → { results, applied, rolled_back, rolled_back_count, non_undoable, stopped_at, partial }
+```
+
+| 字段 | 形状 |
+|---|---|
+| `calls` | 数组，**1..32** 条。`name`（必填，工具全名）、`args`（选填，走与 `tools.call` 同一套 schema 校验）、`dry_run`（选填，逐条透传） |
+| `atomic` | bool，默认 `true`；`false` 时只跑不回滚 |
+| `results[i]` | 与单次 `tools.call` 回包**同形**（`ok` / `ms` / `undo_seq` / `result` / `error`） |
+| `stopped_at` | fail-fast 停下的下标；全部成功时等于 `calls` 长度 |
+| `applied` | 回滚前成功生效的条数；净生效 = `applied - rolled_back_count` |
+| `rolled_back` / `rolled_back_count` | 回滚是否成功、撤掉了几条 |
+| `non_undoable` | 撤不回来的下标数组（`rolled_back=false` 时非空） |
+| `partial` | 批里既有生效又有失败；用来区分"没东西可回滚"与"回滚被否决" |
+
+三条限制（都是刻意的，别当成待修）：
+
+1. **fail-fast**：第一条失败就停，后面的**不执行**，`stopped_at` 给出下标。没有"跳过继续"。
+2. **回滚靠 `editor.undo` 工具**：批处理按名字调它，不走 dispatch 直连撤销服务——因为要复跑
+   整条 `tools.call` 路径才能复用确认门与撤销栈。所以只有声明 `undo = true`、且真产生了撤销
+   步骤的调用撤得回来。**`undo = false` 的工具（如 `fs.write`、`script.test_run`）不可回滚**：
+   已成功步骤里只要有一条撤不回来，整次回滚就被否决——`rolled_back = false`、
+   `rolled_back_count = 0`、下标进 `non_undoable`、`partial = true`，**不做尽力回滚**
+   （"撤一半"比不撤更难收拾）。
+3. **批内元素没有 `confirm` 键**：确认门靠 `tools.call` 信封层的 `params.confirm` 与 `-32012`
+   往返，批里没地方放 token。所以需要确认门的工具在批里**必然**以 `-32012` 失败，
+   **不会中途停下来等签字**。要签字的操作单独走一次 `tools.call`。
+
+错误面只有一条：信封或参数本身不成立（`calls` 为空或超 32、缺 `name`、`args` 不是对象）→
+`-32602`，**整批不执行**。**某条工具调用失败不是 RPC 错误**——顶层仍然成功回包，
+失败细节在 `results[i].error` 里。
 
 ## 6. 取消与进度
 

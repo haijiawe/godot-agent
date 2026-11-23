@@ -12,7 +12,7 @@
 | **T2** | 反射桥 | 2 个写入口（`call`/`set`；`create` 已落地为 T3，见 §4） | `engine.classdb.call` | `engine.reflect.call` / `.write` / `.create` | T1 没覆盖时 |
 | **T3** | 脚本执行 | 2 个 | `script.eval` | `engine.script` | 前两档都做不到 |
 
-**现状**：`specs/tools/*.toml` 已登记 **47 个**工具（T1 23 / T2 17 / T3 7），**全部已实现**；
+**现状**：`specs/tools/*.toml` 已登记 **55 个**工具（T1 27 / T2 21 / T3 7），**全部已实现**；
 T3 只在危险档（`--agent-allow-danger`）可见。本节其余条目是 v1 目标，
 落盘前以 spec 为准——不要在代码里引用还没进 spec 的工具名。
 
@@ -58,6 +58,14 @@ T3 只在危险档（`--agent-allow-danger`）可见。本节其余条目是 v1 
 这 12 个词是**全库唯一的一套**，与 `specs/tools/README.md` 的"统一参数"表逐字对齐。
 工具各自的额外参数必须挂在 `args` 里或用上面某个词的更严格子集表达——
 **不要为单个工具发明第 13 个全局参数名**。
+
+**`logs` / `script` 两个新工具族的参数名裁决**（2026-11-20）：上表是**全局**名字，工具专属参数不进表。
+
+| 参数 | 谁用 | 裁决 |
+|---|---|---|
+| `path` | `script.test_run` | **复用**上表的 `path`（`res://` 下的 `.gd` 文件），语义与资源路径一致，不另起名字 |
+| `timeout_ms` | `script.test_run` | **同名不同义，不互借**：上表那个是 `tools.call` 的**信封**参数（1..30000、事后判定）；工具自带的这个是**脚本执行预算**（默认 5000、1..60000、只在开始前校验）。客户端按层区分 |
+| `source` / `lines` / `level` | `logs.read` | 工具专属，只出现在这一个工具的 `args` 里。**不要**提升成全局名（`source` 目前只有 `editor` / `agent` 两个值，泛化没有第二个用例撑着） |
 
 ## 3. T1 工具目录（v1 目标）
 
@@ -302,9 +310,10 @@ hint 给可执行的一句：`按 data.example 的形状重发；data.accepts �
 
 > **3.4–3.7 是"设计面"，不是现状。** 下面四节列的是**打算做**的工具面，
 > 其中相当一部分还没进 `specs/tools/*.toml`（真正的事实来源），更没有实现。
-> 当前状态：规格 **47 个**（`scene.toml` 13 / `resource.toml` 9 / `editor_ui.toml` 25），
-> **全部已实现**。只读档可见 18 个、写档 40 个、危险档 47 个（`--agent-allow-danger`；
-> 7 个 T3 工具只在危险档可见）。
+> 当前状态：规格 **55 个**（`scene.toml` 13 / `resource.toml` 9 / `editor_ui.toml` 25 /
+> `runtime.toml` 5 / `logs.toml` 2 / `script.toml` 1），**全部已实现**。
+> 只读档可见 20 个、写档 42 个、危险档 52 个（`--agent-allow-danger`；
+> 7 个 T3 工具只在危险档可见，另 3 个是 runtime 的控制/注入）。
 > 要写代码或调工具，以 `specs/tools/*.toml` 与真机 `tools.list` 为准，别照这里敲名字。
 
 #### 设计面 vs 现状（读下面 §3.4–§3.7 的表之前必须先看这张）
@@ -313,21 +322,22 @@ hint 给可执行的一句：`按 data.example 的形状重发；data.accepts �
 还没进 `specs/tools/*.toml` 的名字。权威清单永远是 specs（`python tools/gen-schema.py --check`
 会告诉你当前有几个工具、几个参数），**不是这几张表**。
 
-| 命名空间 | specs 里现有（47 个） | 本文件后续表里出现、但**尚未进 specs** 的名字 |
+| 命名空间 | specs 里现有（55 个） | 本文件后续表里出现、但**尚未进 specs** 的名字 |
 |---|---|---|
 | `scene` | `tree.get` `node.get` `node.find` `node.create` `node.set` `node.delete` `node.reparent` `signal.connect` | `node.call` `node.rename` `node.duplicate` `node.group.*` `signal.disconnect` `signal.emit` `instantiate` |
 | `engine` | `info` `stats` `classdb.describe` `classdb.create` | `settings.get/set` `quit` |
 | `resource` | `info` `list` `reimport` | `load` `create` `save` `set` `release` |
 | `fs` | `read` `write` | — |
 | `render` | `screenshot` | `viewport_info` |
-| `script` | —（0 个） | `check` `eval` `run_file` `attach` |
+| `script` | `test_run` | `check` `eval` `run_file` `attach` |
+| `logs` | `list` `read` | — |
 | `editor` | `undo` `selection.get` `scene.open` | `redo` `history` `open_scene` `reload_scene` `select` `inspect` `save_all` `run_scene` `stop` |
 | `editor_ui` | 25 个（见 `specs/tools/editor_ui.toml`；其中 6 个 T3 危险工具只在危险档可见，已全部实现） | — |
 | `input` | —（0 个，T3 输入注入在设计上不做，见 docs/14） | `key` `mouse` `action_press` `action_release` `wait_frames` |
 
 为什么保留这张设计面而不是删掉：它记录的是"当初为什么这样切命名空间"，删了就只剩当前
 状态、没有方向。但**任何"有哪些工具"的结论都必须回到 specs 或 `tools.list` 去取**——
-真机 `tools.list` 现在回报只读档 18 个、写档 40 个、危险档 47 个：启动档决定可见性，
+真机 `tools.list` 现在回报只读档 20 个、写档 42 个、危险档 52 个：启动档决定可见性，
 规格数与危险档数相等（全部已实现）。
 
 ### 3.4 资源
@@ -366,6 +376,8 @@ hint 给可执行的一句：`按 data.example 的形状重发；data.accepts �
 | `script.eval` | 求值一个**表达式**（`Expression`） | `engine.script` |
 | `script.run_file` | 运行脚本文件 | `engine.script` |
 | `script.attach` | 给节点挂脚本 | `scene.write` |
+
+> **现状**：`script` 命名空间里已落地的只有 `script.test_run`（见 §3.10），上表其余仍是设计面。
 
 > 注意 `script.eval` 只走 `core/math/expression.h:251-253`
 > （`Expression::parse` / `execute`），**不是** GDScript 完整求值。
@@ -415,7 +427,47 @@ hint 给可执行的一句：`按 data.example 的形状重发；data.accepts �
   是事实层不可用，不是策略限制。
 - **没有"步进 N 帧"**：同步工具没法在一帧内等 N 帧；分帧推进属于任务队列的能力，不在这里假装。
 
-**合计 T1 = 约 60 个**（v1 目标），有空间加到 90；当前 spec 已登记 23 个 T1。
+**合计 T1 = 约 60 个**（v1 目标），有空间加到 90；当前 spec 已登记 27 个 T1。
+
+### 3.9 日志（`logs`，2 个工具，T1）
+
+能力位 `engine.read`（**只读档就可见**，不新增能力位）；两个工具都 `undo = false`、`dry_run = false`、`async = false`。
+来源是**写死的两个文件**，没有"传任意路径"的开口：
+
+| `source` | 文件 |
+|---|---|
+| `editor`（默认） | `user://logs/godot.log` |
+| `agent` | `user://logs/agenthost.log` |
+
+| 工具 | 参数 | 返回 | 错误码 |
+|---|---|---|---|
+| `logs.list` | 无 | `files[]`：`{source, path, size_bytes, exists}`，顺序固定 `editor`、`agent` | 无（文件不存在不是错误） |
+| `logs.read` | `source`（enum，默认 `editor`）、`lines`（int，默认 200，1..5000）、`level`（enum，默认 `all`，另 `error` / `warning`） | `source` `path` `lines` `total_lines` `truncated` `size_bytes` `exists` | `-32602` |
+
+三条行为约定（写客户端之前先看）：
+
+- **文件不存在不是错误**，也**绝不创建文件**：回 `exists: false`、`lines: []`、`total_lines: 0`、
+  `size_bytes: 0`，信封仍然是成功。
+- `total_lines` 是**文件总行数**，不是本次返回的条数；`truncated` 表示"上面还有没返回的行"
+  （被 `lines` 上限截断，或被 4 MiB 的尾部扫描窗口截断）。
+- `level` 是**按行文本匹配** `ERROR` / `WARNING`，不是结构化解析日志格式。日志里一行 `ERROR`
+  都没有时，`level="error"` 会回空数组——这正是 logs 套件那条"空过"WARN 的来源。
+
+### 3.10 脚本测试运行（`script.test_run`，1 个工具，T2）
+
+能力位 `engine.script`（**危险档**，`--agent-allow-danger`）；`undo = false`，所以它在
+`tools.batch` 里**不可回滚**（会让整批回滚被否决，见 05 §5）。
+
+| 工具 | 参数 | 返回 | 错误码 |
+|---|---|---|---|
+| `script.test_run` | `path`（必填，`res://` 下的 `.gd`；不收 `user://`、绝对路径、`..`）、`timeout_ms`（int，默认 5000，1..60000） | `path` `ok` `result` `logs` `truncated` `ms` | `-32007` / `-32011` / `-32602` |
+
+- 三相位 `load` → `instantiate` → `call`：在引擎进程内实例化 `GDScript` 再调 `run()`，
+  `-32011` 的 `data.phase` 就是这个相位名（带 `detail` / `logs` / `ms`）。
+- `-32007` 带 `data.path` 与 `data.reason`；`-32602` 带 `data.param` / `min` / `max` / `got`。
+- `logs` 上限 **200 行、单行 500 字符**，只采发起调用那个线程的输出（自定义 `Logger` sink）。
+- `timeout_ms` **只在开始前校验预算**，脚本一旦开跑就**不掐断**——超预算只如实回报 `ms`
+  （script 套件那条 WARN 说的就是这个）。不要把它当 `tools.call` 的 `timeout_ms` 用。
 
 ## 4. T2 反射桥
 

@@ -16,7 +16,7 @@ agent）与 GDLLM（in-editor harness）。
 | 生态形状 | 三类东西，不是一类：① MCP 通道（遥控器）② 提示词技能（教 agent 写代码，**零引擎接口**）③ 引擎内 agent（把能力沉进引擎） |
 | star 数不代表水平 | 榜首 39,985★ 的 Claude-Code-Game-Studios 与 9,348★ 的 awesome-gamedev-agent-skills **完全没有任何引擎接口**，是纯 markdown 工作流。star 数衡量的是传播，不是工程深度 |
 | 我们的机制优势成立 | 撤销真栈、权限三层、`dry_run`、确认门、生成式契约、句柄生命周期——这六项里前四项**插件形态做不到**，不是自我安慰 |
-| 但我们有三处明确落后 | **运行时自证**（agent 改完无法证明跑得对）、**视觉**（`image_url` 零处、工具结果截 6000 字符）、**域宽度**（47 vs 120+ ops / 157） |
+| 但我们有三处明确落后 | **运行时自证**（agent 改完无法证明跑得对）、**视觉**（`image_url` 零处、工具结果截 6000 字符）、**域宽度**（55 vs 120+ ops / 157） |
 | 同位置竞品 | [Solers](https://github.com/brandlll-lee/SolersEngine)（38★，Godot 4.7.1 fork，"AI 成为引擎内一等操作者"）、[GDLLM](https://github.com/Exonfang/gdllm-godot-agentic-harness)（40★，in-editor harness）。两者都**规模很小**，Solers 仍是架构文档阶段 |
 | 最该认真对待的一句 | Solers 的设计原则第 7 条：「能用插件验证的，不急着深 fork。只有当公开插件 API 阻碍稳定性、用户体验、性能或安全时，才把能力下沉到 C++ fork 层。」这是对**我们的核心选择**最有力的反论，见 §5 |
 
@@ -120,7 +120,7 @@ codecov + Discord + 安全公告流程。硬能力：
 | --- | --- |
 | "AI 操作必须可观察、可撤销、可审计，尽可能接入 Godot 的 undo/redo" | `UndoRedo` 真栈 + `undo_seq` + 每工具声明 `undo` |
 | "优先使用引擎操作，而不是直接改文件" | 工具执行而非写 `.tscn` 文本 |
-| **"工具面要少而精：30~40 个高质量、可组合、schema 清晰的工具，胜过 150 个浅层泛工具。工具数量不是护城河"** | 我们 47 / tug 157 —— 它明说 157 那种路线没有护城河 |
+| **"工具面要少而精：30~40 个高质量、可组合、schema 清晰的工具，胜过 150 个浅层泛工具。工具数量不是护城河"** | 我们 55 / tug 157 —— 它明说 157 那种路线没有护城河 |
 | "验证是生成的一部分。一次 run 不应停在『改完了』" | **我们缺这一环**（见 §6） |
 | "BYOK 是底线" | 我们 `agent.llm.config`（endpoint/model/key 可配，不进仓库） |
 
@@ -157,7 +157,7 @@ Solers 明写：
 | --- | --- |
 | 真 `UndoRedo` 集成（do/undo 双 step、`undo_seq` 可查） | **强**。插件可以通过 `EditorUndoRedoManager` 也拿到一部分——但"每个工具的 do/undo 成对生成、失败可回滚"要求我们拥有事务边界，插件只能"包一层" |
 | 能力位三层强制（启动档 ∩ 会话档 ∩ 工具内） | **强**。启动档是**进程级**的（`--agent-write` / `--agent-allow-danger`），插件拿不到"这个进程允许被干什么"这个层面 |
-| `dry_run` 预演（52 个工具里的写/控制类全有，返回 do/undo 两条 step） | **中**。插件也能试算，但要和真执行共用同一份代码路径才算数 |
+| `dry_run` 预演（55 个工具里的写/控制类全有，返回 do/undo 两条 step） | **中**。插件也能试算，但要和真执行共用同一份代码路径才算数 |
 | 句柄生命周期（租约 / STALE / 引用保活） | **中**。插件可以用 `instance_id` + 每次调用重解析，代价是每次多一次查找 |
 | 生成式契约（`specs/*.toml` → C++/Rust/Python + CI 校验） | 与 fork 无关，纯工程纪律 |
 
@@ -176,7 +176,7 @@ Solers 明写：
 | --- | --- | --- | --- |
 | 集成方式 | **C++ 模块编译进引擎** | GDScript addon + 外部 server | 我们（能碰 UndoRedo / ObjectDB / 主线程） |
 | 撤销 | 真 `UndoRedo` 栈、`undo_seq` 可查、每工具声明 `undo` | hi-godot 标注"哪些可撤销" | **我们（机制 vs 文字）** |
-| 预演 | 52 个工具里的写/控制类全有 `dry_run` | 基本没有 | **我们** |
+| 预演 | 55 个工具里的写/控制类全有 `dry_run` | 基本没有 | **我们** |
 | 权限 | 启动档 × 会话档 × 工具内三层，23 能力位 | 客户端权限设置 / 每编辑器 token | **我们** |
 | 确认门 | destructive 必须签字 + token + 参数绑定 | 无 | **我们** |
 | 契约 | `specs/*.toml` 生成三侧常量 + CI 校验 | 手写 schema | **我们** |
@@ -187,7 +187,7 @@ Solers 明写：
 | **运行时闭环** | **无**（只有编辑器内） | satelliteoflove：冻结时钟 / 步进 / 注入 / 读运行时状态 | **他们** |
 | **视觉** | **`image_url` 零处；工具结果截 6000 字符** | hi-godot：4 视角截图 + `save_to` + vision routing | **他们** |
 | 脚本编辑 | 只有 `script.read` | 双方都有 `script.create/patch`（hi-godot 还带 GDScript 校验） | **他们** |
-| 域宽度 | 47（scene 13 / resource 9 / editor_ui 25） | 157（tug）/ 120+ ops（hi-godot）：动画、TileMap、GridMap、音频总线、材质树 | **他们** |
+| 域宽度 | 55（scene 13 / resource 9 / editor_ui 25 / runtime 5 / logs 2 / script 1） | 157（tug）/ 120+ ops（hi-godot）：动画、TileMap、GridMap、音频总线、材质树 | **他们** |
 | 分发 | 需自建引擎二进制 | AssetLib 一键装 | 他们 |
 
 **一句话解读**：我们的**机制深度**领先所有开源对手，**宽度与"跑起来"能力**落后；

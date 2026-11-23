@@ -480,6 +480,8 @@ private:
 	CallResult _method_tools_schema(const Session &r_session, const Dictionary &p_params) const;
 	CallResult _method_tools_call(Session &r_session, const Dictionary &p_params,
 			const Variant &p_request_id, bool p_has_request_id);
+	CallResult _method_tools_batch(Session &r_session, const Dictionary &p_params,
+			const Variant &p_request_id, bool p_has_request_id);
 	CallResult _method_stats(const Session &r_session, const Dictionary &p_params) const;
 	CallResult _method_unsupported(const String &p_method) const;
 

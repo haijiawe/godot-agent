@@ -39,4 +39,12 @@ void register_editor_ui_tools(ToolRegistry &r_registry);
 // 进程里冻住的只会是编辑器自己（dispatch/dispatcher.cpp 的 _is_visible 第三道门槛）。
 void register_runtime_tools(ToolRegistry &r_registry);
 
+// 日志读取（logs.*，2 个：列出可用日志、读某一份的尾部）。只读 T1，能力位 engine.read。
+// 读的是 user://logs/ 下的引擎日志，不是项目里的文件——所以不是 fs.read 的替代品。
+void register_logs_tools(ToolRegistry &r_registry);
+
+// 脚本执行（script.*，1 个：在引擎进程内跑项目里的 GDScript 测试脚本）。
+// 能力位 engine.script 属危险档：能执行代码就等于能绕过前面所有策略。
+void register_script_tools(ToolRegistry &r_registry);
+
 } // namespace agenthost

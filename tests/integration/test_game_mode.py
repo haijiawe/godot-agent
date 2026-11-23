@@ -77,6 +77,9 @@ GAME_TOOLS = (
     "engine.classdb.describe",
     "engine.info",
     "engine.stats",
+    # engine.read（日志读取；来源是 user://logs/ 下的文件，与编辑器无关）
+    "logs.list",
+    "logs.read",
     # render.read（注意：能力位是 render.read，不是 editor.ui.*，
     # 所以它出现在游戏模式里是对的；实现里已有 is_editor 分支）
     "editor_ui.screenshot",
@@ -353,7 +356,7 @@ def run_self_test():
     """不连引擎的自检：常量自洽 + 名单本身没有矛盾。"""
     c = Checker("游戏模式自检", real=False)
 
-    c.ok(len(GAME_TOOLS) == 16, "写档名单是 16 个工具", 16, len(GAME_TOOLS))
+    c.ok(len(GAME_TOOLS) == 18, "写档名单是 18 个工具", 18, len(GAME_TOOLS))
     c.eq(len(set(GAME_TOOLS)), len(GAME_TOOLS), "名单无重复")
 
     for n in GAME_WRITE_ONLY:

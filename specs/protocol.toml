@@ -238,6 +238,109 @@ result  = ["ok", "result", "undo_seq", "ms", "dry_run"]
 notes   = "这是主要入口；顶层批量的数组元素格式同 request 帧"
 
 [[method]]
+name    = "tools.batch"
+thread  = "main"
+phase   = "execution"
+summary = "一次请求里串行执行多条工具调用；失败即停，并按需回滚已生效的步骤"
+params  = ["calls", "atomic"]
+result  = ["results", "applied", "rolled_back", "rolled_back_count", "non_undoable", "stopped_at", "partial"]
+# 为什么单独一条方法，而不是让客户端自己连续发 tools.call：
+#   agent 说"建一个节点、挂个脚本、连两条信号"时，中间失败会留下半个场景。批量的
+#   价值不在省往返，而在**失败时能把已经生效的步骤退回撤销栈**——那要求服务端知道
+#   "这几条属于一个意图"，客户端侧串行调用永远得不到这个信息。
+#
+# 失败语义（fail-fast）：遇到第一条失败的调用就停，后面的不再执行；results 只含已
+# 执行的那几条（含失败那条），stopped_at 是失败那条的下标——全部成功时它等于
+# calls 的长度。results[i] 与单次 tools.call 的回包同形（成功 {ok:true,result:...}，
+# 失败带 error 对象），所以客户端可以用同一套解析代码。
+#
+# 错误面只有一种：信封/参数不成立（calls 缺失或不在 1..32、元素不是对象、args 或
+# dry_run 类型不对、atomic 不是布尔）→ invalid_params(-32602)，整批一条都不执行。
+# **某条工具调用失败不是 RPC 错误**：它就在 results[stopped_at] 里，顶层仍是成功回包。
+#
+# 原子语义是**诚实的**：只有声明 undo=true 且本次真的产生了撤销步骤的工具能被回滚
+# （走撤销栈逐步 undo，实现经 editor.undo 工具，理由见 dispatch/dispatcher_batch.cpp
+# 的文件头）。已成功的步骤里只要有一条撤不回来（undo=false，如 fs.write），整次回滚
+# 被否决：rolled_back=false、rolled_back_count=0，那些下标进 non_undoable，并且
+# partial=true。不做"尽力回滚"，因为它会留下既非全成也非全退的中间态。
+#
+# applied 是**回滚前**的成功条数；净生效 = applied - rolled_back_count。partial 专门
+# 用来区分"没东西可回滚"与"回滚被否决、已生效的东西还留着"——只看 rolled_back=false
+# 分不清这两种情况。
+notes   = "calls 为 1..32 条，每条 {name, args?, dry_run?}；dry_run 逐条透传给对应工具"
+
+# 逐字段类型（机器可读）。上面的 params/result 是名字清单，这里给同一批字段的类型与
+# 含义，词表与 specs/tools/*.toml 的 [[tool.params]] 一致。键名用 param/return 而不是
+# params/returns，是为了不与上面的平铺列表撞同一个键（TOML 不允许同名键两种形状）。
+[[method.param]]
+name        = "calls"
+type        = "array"
+required    = true
+min         = 1
+max         = 32
+description = "要执行的调用，按数组顺序串行执行"
+
+[[method.param]]
+name        = "calls[].name"
+type        = "string"
+required    = true
+description = "工具名，语义同 tools.call 的 name；不存在或对当前会话不可见算这条调用失败"
+
+[[method.param]]
+name        = "calls[].args"
+type        = "object"
+required    = false
+description = "工具参数对象，交给与 tools.call 同一套 schema 校验"
+
+[[method.param]]
+name        = "calls[].dry_run"
+type        = "bool"
+required    = false
+description = "逐条透传给该工具；工具本身不支持 dry_run 时这条调用失败"
+
+[[method.param]]
+name        = "atomic"
+type        = "bool"
+required    = false
+default     = true
+description = "true = 失败时把已生效的步骤退回撤销栈；false = 停在失败处、一律不回滚"
+
+[[method.return]]
+name        = "results"
+type        = "array"
+description = "与单次 tools.call 回包同形；只含已执行的那几条（fail-fast）"
+
+[[method.return]]
+name        = "applied"
+type        = "int"
+description = "成功执行过的条数（回滚前）；净生效 = applied - rolled_back_count"
+
+[[method.return]]
+name        = "rolled_back"
+type        = "bool"
+description = "true = 已生效的步骤全部退回撤销栈；存在不可撤销步骤时为 false"
+
+[[method.return]]
+name        = "rolled_back_count"
+type        = "int"
+description = "实际退掉的撤销步骤数；未回滚时为 0"
+
+[[method.return]]
+name        = "non_undoable"
+type        = "array"
+description = "已生效却撤不回来的步骤下标（int 数组）；非空即意味着整次回滚被否决"
+
+[[method.return]]
+name        = "stopped_at"
+type        = "int"
+description = "停下的位置：失败那条的下标；全部成功时等于 calls 的条数"
+
+[[method.return]]
+name        = "partial"
+type        = "bool"
+description = "true = 批停了但仍有步骤保持生效（回滚被否决，或调用方关了 atomic）"
+
+[[method]]
 name    = "tools.schema"
 thread  = "any"
 phase   = "discovery"

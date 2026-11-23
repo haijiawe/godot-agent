@@ -10,7 +10,7 @@
     python run_engine.py --tests t3                     # 起引擎并跑（自动带 danger）
 
 本套件只断言**业务事实**，真机上跑不过就是实现有问题，不放宽凑绿：
-1. 危险档 23 个能力位 / 47 个工具，且仍是写档的超集；
+1. 危险档 23 个能力位 / 52 个工具，且仍是写档的超集；
 2. 不可逆动作必须拿 token（allow_risk 不够），会弹框的只需 allow_risk；
 3. 输入注入：坐标越界必须拒（不夹取），dry_run 只回计划，真执行必回读。
 """
@@ -58,12 +58,13 @@ INPUT_TOOLS = ("box_select", "click_at", "drag", "gizmo_drag")
 
 # 契约数字（specs/capabilities.toml）：只读 7 / 写 15 / 危险 23。
 DANGER_CAPS = 23
-# 危险档在**编辑器进程**里可见 49 个 = 47 + runtime 的两个读侧工具
-# （runtime.state.get / runtime.action.list，能力位 scene.read / engine.read）。
+# 危险档在**编辑器进程**里可见 52 个 = 47（三件落地前）+ runtime 两个读侧
+# （runtime.state.get / runtime.action.list，scene.read / engine.read）
+# + logs 两个只读工具（engine.read）+ script.test_run（engine.script 属危险档）。
 # runtime 的三个控制/注入工具（time.set / action.press / action.release）要
 # engine.control / input，虽然都在危险档里，但编辑器进程会把它们隐藏
-# （dispatcher.cpp _is_visible 第三道门槛），所以不在这 49 里。
-DANGER_TOOLS = 49
+# （dispatcher.cpp _is_visible 第三道门槛），所以不在这 52 里。
+DANGER_TOOLS = 52
 # 危险档必须仍然包含这些写能力，否则"给了危险档反而丢了写档"没人会发现。
 WRITE_STILL_VISIBLE = ("scene.node.create", "editor_ui.command.run", "fs.write")
 
@@ -107,7 +108,7 @@ def _preamble(ctx, c, ui, hello):
     names = [t.get("name") for t in tools]
     ctx.names = names
 
-    c.eq(len(tools), DANGER_TOOLS, "危险档工具总数 = 47")
+    c.eq(len(tools), DANGER_TOOLS, "危险档工具总数 = 52")
     c.eq(listing.get("count"), len(tools), "tools.list 的 count 与数组长度一致")
 
     missing = [n for n in T3_TOOLS if n not in names]
@@ -524,7 +525,8 @@ def _group_g(ctx, c, ui):
     ctx.material_handle = mat_handle
 
     # G5 属性可读：describe 与 create 闭环——create 之前/之后都能查到类的属性表。
-    # （实例级属性读写是后续缺口：没有工具接受资源句柄读属性，见 G11 与报告。）
+    # （剩下的缺口只是"读一个资源实例的属性值"：没有工具接受资源句柄读属性。
+    # 把资源挂到节点的 OBJECT 属性上已经可用，见 G11。）
     res = ui.call("engine.classdb.describe", {"class": "StandardMaterial3D"})
     c.ok(res.ok, "G5 describe StandardMaterial3D 可调用", "ok",
          f"[{res.code}] {res.message}" if not res.ok else "ok")
@@ -572,34 +574,120 @@ def _group_g(ctx, c, ui):
     res = ui.call(name, {})
     c.eq(None if res.ok else res.code, E_INVALID_PARAMS, "G10 缺必填 class 被拒 -32602")
 
-    # G11 已知缺口探针：scene.node.set 不接受资源句柄作为 OBJECT 属性值。
-    # coerce_to_type 没有 OBJECT 分支（docs/06 §3.3.2 表外类型不隐式转换），
-    # material_override=<int 句柄> 必然 -32602。这条断言冻结现状——将来支持
-    # 句柄赋值时，把这里改成正例（create 材质 → set 挂上 → 回读确认）。
-    res = ui.call("scene.node.create",
-                  {"type": "MeshInstance3D", "name": "T3ClassdbProbe"})
-    probe_handle = None
+    # G11 资源句柄赋 OBJECT 属性（docs/16-gotchas.md §7.58，缺口已补）
+    # 冻结契约：值只接受**整数句柄**（经 HandleTable 解析成 Object，不做新语法）、
+    # null 与整数 0 都表示清空且不做类型校验、属性 hint 是逗号分隔的多个类名
+    # （material_override = "BaseMaterial3D,ShaderMaterial"）命中任一即可、
+    # 类型不兼容回 -32602 并带 expected/got、dry_run 不落地但要回 would_set。
+    # 最后要把 Box 清回 null，fixture 保持原状。
+    res = ui.call("scene.node.find", {"path": "/root/Main/Box"})
+    matches = []
     if res.ok:
-        hs = res.result.get("handles") or []
-        probe_handle = hs[0] if hs else None
-    c.ok(res.ok and isinstance(probe_handle, int),
-         "G11a 探针节点 MeshInstance3D 创建成功", "ok + 句柄",
-         f"[{res.code}] {res.message}" if not res.ok else "ok")
-    if probe_handle is not None:
-        if isinstance(mat_handle, int):
-            res = ui.call("scene.node.set",
-                          {"handle": probe_handle,
-                           "properties": {"material_override": mat_handle}})
-            c.eq(None if res.ok else res.code, E_INVALID_PARAMS,
-                 "G11b 资源句柄赋给 material_override 被拒 -32602（已知缺口）")
-            c.eq(res.data.get("expected"), "Object",
-                 "G11c 错误回包 expected=Object")
-            c.eq(res.data.get("property"), "material_override",
-                 "G11d 错误回包 property 回显")
-        # 清理探针节点，fixture 恢复原状（单节点删除不触发确认门）
-        res = ui.call("scene.node.delete", {"handle": probe_handle})
-        c.ok(res.ok, "G11e 探针节点已删除（fixture 恢复）", "ok",
+        matches = (res.result or {}).get("matches") or []
+    box_handle = (matches[0] or {}).get("handle") if matches else None
+    c.ok(res.ok and isinstance(box_handle, int) and box_handle > 0,
+         "G11a 夹具 Box（MeshInstance3D）拿到句柄", "ok + 正整数句柄",
+         f"[{res.code}] {res.message}" if not res.ok else box_handle)
+
+    def read_override():
+        """回读 material_override：null 或 {"__resource":..., "class":...}。
+
+        include_defaults=True 是必须的：默认实现会跳过等于类默认值的属性，
+        清空之后这个键根本不会出现，无法区分"清空了"和"没读到"。
+        """
+        r = ui.call("scene.node.get",
+                    {"handle": box_handle,
+                     "properties": ["material_override"],
+                     "include_defaults": True,
+                     "deep": True})
+        if not r.ok:
+            return f"<error [{r.code}] {r.message}>"
+        return ((r.result or {}).get("properties") or {}).get("material_override")
+
+    if box_handle is not None and isinstance(mat_handle, int):
+        # 起点必须是 null：否则后面"清空成功"的断言可能是本来就空。
+        c.eq(read_override(), None, "G11b 起点 material_override 是 null")
+
+        # dry_run：回 would_set（说清本来会挂哪一类、哪个句柄），但不落地
+        res = ui.call("scene.node.set",
+                      {"handle": box_handle,
+                       "properties": {"material_override": mat_handle}},
+                      dry_run=True)
+        c.ok(res.ok, "G11c dry_run 挂材质成功回包", "ok",
              f"[{res.code}] {res.message}" if not res.ok else "ok")
+        would = (res.result or {}).get("would_set") if res.ok else None
+        c.eq(would, [{"property": "material_override",
+                      "class": "StandardMaterial3D",
+                      "handle": mat_handle}],
+             "G11d dry_run 回 would_set（类名 + 句柄号）")
+        c.eq(read_override(), None, "G11e dry_run 没有真赋值")
+
+        # 真赋值：changed 回属性名，old_values 回原值（null）
+        res = ui.call("scene.node.set",
+                      {"handle": box_handle,
+                       "properties": {"material_override": mat_handle}})
+        c.ok(res.ok, "G11f 句柄赋给 material_override 成功", "ok",
+             f"[{res.code}] {res.message}" if not res.ok else "ok")
+        if res.ok:
+            r = res.result
+            c.eq(r.get("changed"), ["material_override"],
+                 "G11g changed 回属性名")
+            c.eq((r.get("old_values") or {}).get("material_override"), None,
+                 "G11h old_values 回原值 null（可撤销）")
+        got = read_override()
+        c.ok(isinstance(got, dict),
+             "G11i 回读 material_override 不是 null", '{"class": ...} 字典', got)
+        if isinstance(got, dict):
+            c.eq(got.get("class"), "StandardMaterial3D",
+                 "G11j 回读到的正是刚创建的 StandardMaterial3D")
+
+        # 类型不兼容：拿一个 Node 句柄往 Material 属性上挂
+        res = ui.call("scene.node.set",
+                      {"handle": box_handle,
+                       "properties": {"material_override": box_handle}})
+        c.eq(None if res.ok else res.code, E_INVALID_PARAMS,
+             "G11k 节点句柄赋 Material 属性被拒 -32602")
+        c.ok("BaseMaterial3D" in str(res.data.get("expected")),
+             "G11l 错误回包 expected 来自属性 hint", "含 BaseMaterial3D",
+             res.data.get("expected"))
+        c.eq(res.data.get("got"), "MeshInstance3D",
+             "G11m 错误回包 got 是实际类名")
+        c.eq(res.data.get("property"), "material_override",
+             "G11n 错误回包 property 回显")
+
+        # 非整数（字符串不是句柄，也不能被当成路径偷跑）
+        res = ui.call("scene.node.set",
+                      {"handle": box_handle,
+                       "properties": {"material_override": "res://nope.tres"}})
+        c.eq(None if res.ok else res.code, E_INVALID_PARAMS,
+             "G11o 字符串路径被拒 -32602（只认整数句柄）")
+        c.eq(res.data.get("got"), "String", "G11p 错误回包 got=String")
+
+        # 两次失败都不许有副作用
+        got = read_override()
+        c.eq((got or {}).get("class") if isinstance(got, dict) else got,
+             "StandardMaterial3D", "G11q 失败的回包没有改动真实属性")
+
+        # JSON null 清空
+        res = ui.call("scene.node.set",
+                      {"handle": box_handle,
+                       "properties": {"material_override": None}})
+        c.ok(res.ok, "G11r 传 null 清空成功", "ok",
+             f"[{res.code}] {res.message}" if not res.ok else "ok")
+        c.eq(read_override(), None, "G11s 清空后回读是 null")
+
+        # 整数 0 同样当清空（先挂上再清，否则是 no-op 测不出东西）
+        res = ui.call("scene.node.set",
+                      {"handle": box_handle,
+                       "properties": {"material_override": mat_handle}})
+        c.ok(res.ok, "G11t 重新挂上材质（为 0 清空做准备）", "ok",
+             f"[{res.code}] {res.message}" if not res.ok else "ok")
+        res = ui.call("scene.node.set",
+                      {"handle": box_handle,
+                       "properties": {"material_override": 0}})
+        c.ok(res.ok, "G11u 句柄 0 也当清空", "ok",
+             f"[{res.code}] {res.message}" if not res.ok else "ok")
+        c.eq(read_override(), None, "G11v 0 清空后回读是 null（fixture 已复原）")
 
 
 # ---------------------------------------------------------------------------
@@ -720,8 +808,8 @@ def run_self_test():
     from_input = [f"editor_ui.viewport.{t}" for t in INPUT_TOOLS]
     c.ok(all(n.startswith("editor_ui.viewport.") for n in from_input),
          "输入工具都在 viewport 命名空间下")
-    c.eq(DANGER_TOOLS - DANGER_CAPS, 26,
-         "工具数比能力位多 26（49 - 23；这个数字变了要去 specs 里对一遍）")
+    c.eq(DANGER_TOOLS - DANGER_CAPS, 29,
+         "工具数比能力位多 29（52 - 23；这个数字变了要去 specs 里对一遍）")
     c.eq(sorted(T3_TOOLS),
          sorted(from_input + ["editor_ui.control.press", "editor_ui.dialog.accept",
                               "engine.classdb.create"]),

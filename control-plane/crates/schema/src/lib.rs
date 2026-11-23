@@ -2,7 +2,7 @@
 //!
 //! 这个 crate 的职责只有两件，别的都不该进来：
 //!
-//! 1. **承载体**：`tools_gen`（生成物，`tools/gen-schema.py` 产出）把 47 个工具的契约
+//! 1. **承载体**：`tools_gen`（生成物，`tools/gen-schema.py` 产出）把 55 个工具的契约
 //!    变成静态表。要改契约改 toml，不要改生成物。
 //! 2. **渲染**：把契约渲染成 MCP 的 `inputSchema`（JSON Schema draft-07 片段）。
 //!
@@ -47,7 +47,7 @@ pub fn namespaces() -> Vec<&'static str> {
     v
 }
 
-/// 工具总数（47 是 specs 的现状，不是硬编码的期望值 —— 测试里才对账）。
+/// 工具总数（55 是 specs 的现状，不是硬编码的期望值 —— 测试里才对账）。
 pub fn count() -> usize {
     TOOLS.len()
 }
@@ -171,10 +171,10 @@ mod tests {
 
     /// 唯一允许"没有参数"的两个工具。写死是为了让新增的无参工具必须动这个测试 ——
     /// 评审时能看见"又多了一个不收参数的工具"，而不是被静默接受。
-    const NO_PARAM_GOLDEN: [&str; 2] = ["editor.selection.get", "engine.info"];
+    const NO_PARAM_GOLDEN: [&str; 3] = ["editor.selection.get", "engine.info", "logs.list"];
 
     #[test]
-    fn tool_count_is_52() {
+    fn tool_count_is_55() {
         // 44 -> 46：新增 editor_ui.control.press（按控件名按下编辑器按钮）与
         // resource.reimport_all（全工程强制重导入，TaskQueue 的第二个生产者）。
         // 46 -> 47：新增 engine.classdb.create（ClassDB 反射实例化任意可实例化类，
@@ -183,7 +183,10 @@ mod tests {
         // 47 -> 52：新增 runtime 命名空间 5 个（运行时闭环：state.get / action.list
         //           复用 scene.read / engine.read；time.set 复用 engine.control；
         //           action.press / action.release 复用 input。不新增能力位）。
-        assert_eq!(count(), 52, "specs/tools/*.toml 里的工具数变了（不是 52）");
+        // 52 -> 55：新增 logs 命名空间 2 个（logs.list / logs.read，能力位 engine.read）
+        //           与 script.test_run（能力位 engine.script，危险档：能执行代码就能绕开策略）。
+        //           都不新增能力位。
+        assert_eq!(count(), 55, "specs/tools/*.toml 里的工具数变了（不是 55）");
     }
 
     #[test]
@@ -424,8 +427,9 @@ mod tests {
         // runtime 5 个：T1 +2（state.get / action.list）、T2 +3（time.set /
         // action.press / action.release）。T3 不变——它们是危险档的能力位，
         // 但不是 T3 风险级。
-        assert_eq!(by_tier("T1").len(), 25);
-        assert_eq!(by_tier("T2").len(), 20);
+        // +2 T1（logs.list / logs.read）、+1 T2（script.test_run）。
+        assert_eq!(by_tier("T1").len(), 27);
+        assert_eq!(by_tier("T2").len(), 21);
         assert_eq!(by_tier("T3").len(), 7);
     }
 
@@ -461,7 +465,9 @@ mod tests {
         //              （paths/properties）、action.list 1（filter）、time.set 2
         //              （scale/frozen）、action.press 2（action/strength）、
         //              action.release 1（action）。
+        //   122 -> 127：新增 logs 2 个工具（+3：source/lines/level）与 script.test_run
+        //              （+2：path/timeout_ms）。
         let n: usize = all().iter().map(|t| t.params.len()).sum();
-        assert_eq!(n, 122, "参数总数变了（原 122）");
+        assert_eq!(n, 127, "参数总数变了（原 127）");
     }
 }

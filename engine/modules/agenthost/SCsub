@@ -43,6 +43,9 @@ env_agenthost.add_source_files(env.modules_sources, "tools/builtin/resource/*.cp
 # 运行时工具（runtime.*）同理：tools/builtin 的直接子项已到宽度上限，按分组下沉一层。
 env_agenthost.add_source_files(env.modules_sources, "tools/builtin/runtime/*.cpp")
 env_agenthost.add_source_files(env.modules_sources, "tools/builtin/scene/*.cpp")
+# 日志读取（logs.*）与脚本执行（script.*）同理：tools/builtin 的直接子项已顶到宽度上限。
+env_agenthost.add_source_files(env.modules_sources, "tools/builtin/logs/*.cpp")
+env_agenthost.add_source_files(env.modules_sources, "tools/builtin/script/*.cpp")
 
 # M3：撤销事务（undo/）。整个实现包在 #ifdef TOOLS_ENABLED 里，
 # template 构建时这些 TU 编成空单元，不会把编辑器依赖带进发布版。

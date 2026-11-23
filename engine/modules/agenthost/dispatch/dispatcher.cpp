@@ -923,6 +923,9 @@ Dispatcher::CallResult Dispatcher::_route(Session &r_session, const String &p_me
 	if (m == StringName(rpc::kMethodToolsCall)) {
 		return _method_tools_call(r_session, p_params, p_request_id, p_has_request_id);
 	}
+	if (m == StringName(rpc::kMethodToolsBatch)) {
+		return _method_tools_batch(r_session, p_params, p_request_id, p_has_request_id);
+	}
 	if (m == StringName(rpc::kMethodAgentStats)) {
 		return _method_stats(r_session, p_params);
 	}
@@ -961,13 +964,10 @@ Dispatcher::CallResult Dispatcher::_route(Session &r_session, const String &p_me
 		return _method_llm_cancel(r_session, p_params);
 	}
 	if (m == StringName(rpc::kMethodProgress)) {
-		// $/progress 在协议里的方向是**服务端 → 客户端**（specs/protocol.toml 的
-		// summary 与 docs/05 §6 都这么写）。客户端调它属于方向用错，不是"服务端
-		// 不支持这个方法"。以前这里返回空成功：那等于告诉客户端"进度我收到了"，
-		// 而服务端什么都不做——比报错更容易让调用方把协议实现错。
-		//
-		// 用 unsupported（-32009）而不是 method_not_found（-32601）：方法确实
-		// 存在，只是不在这个方向上；客户端据此能把"版本不一致"和"方向搞反"分开。
+		// $/progress 的方向是服务端 → 客户端（specs/protocol.toml、docs/05 §6）：客户端
+		// 调它属于方向用错，不是"服务端不支持"。以前这里返回空成功，等于告诉调用方
+		// "进度我收到了"而服务端什么都不做，比报错更容易让实现方走错。用 unsupported
+		// （-32009）而非 method_not_found（-32601）：方法存在，只是不在这个方向上。
 		CallResult cr;
 		cr.ok = false;
 		cr.error = rpc::ErrorCode::Unsupported;

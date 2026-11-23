@@ -60,6 +60,9 @@ TEST_T3 = HERE / "test_t3.py"
 TEST_M4 = HERE / "test_m4.py"
 TEST_GAME_MODE = HERE / "test_game_mode.py"
 TEST_RUNTIME = HERE / "test_runtime.py"
+TEST_BATCH = HERE / "test_batch.py"
+TEST_LOGS = HERE / "test_logs.py"
+TEST_SCRIPT = HERE / "test_script.py"
 RUNTIME_PROJECT = HERE.parent / "fixtures_runtime"
 
 
@@ -82,6 +85,14 @@ def _suites(choice: str):
              # 能力位（engine.control / input），所以引擎必须带 --agent-allow-danger；
              # 项目也不是 fixtures 而是 fixtures_runtime（一个真在跑、会响应输入的游戏）。
              "runtime": [("runtime", TEST_RUNTIME)],
+             # batch 验 tools.batch：原子批量与撤销回滚。它要写工具 +
+             # 撤销栈（scene.node.create 是 undo=true），所以走编辑器模式。
+             "batch": [("batch", TEST_BATCH)],
+             # logs 只读：读 user://logs/ 下的引擎日志尾部，编辑器模式即可。
+             "logs": [("logs", TEST_LOGS)],
+             # script 要 engine.script（危险档才允许执行代码），引擎必须带
+             # --agent-allow-danger；它自己还会另起一台引擎验失败路径。
+             "script": [("script", TEST_SCRIPT)],
              # all 刻意不含 t3：t3 要求引擎带 --agent-allow-danger 启动，
              # 和 m1/m3/ui 的启动档不同，混在一起要么白跑一遍引擎、
              # 要么让 all 悄悄多拿一组危险能力位（那会掩盖降档失效的回归）。
@@ -582,10 +593,12 @@ def main() -> int:
     p.add_argument("--engine-args", default="",
                    help="追加给引擎的原始参数（空格分隔），例：--engine-args \"--agent-io-thread\"")
     p.add_argument("--tests", default="m1",
-                    choices=("m1", "m3", "ui", "t3", "m4", "game", "runtime", "all"),
+                    choices=("m1", "m3", "ui", "t3", "m4", "game", "runtime", "batch", "logs", "script", "all"),
                    help="跑哪套契约测试：m1（只读）/ m3（写+撤销）/ "
                         "ui（editor_ui 界面，需 --agent-write）/ t3（危险工具族，需 "
                         "--agent-allow-danger）/ m4（事件流）/ game（游戏模式，不带 --editor）"
+                        "/ batch（tools.batch 原子批量与撤销回滚）/ logs（日志尾部读取）"
+                        "/ script（引擎内跑 GDScript 测试脚本，需危险档）"
                         "/ all（m1+m3+ui+m4，"
                         "不含 t3 与 game：两者启动档不同；m4 排最后因为它会退出引擎）")
     args = p.parse_args()
@@ -648,12 +661,12 @@ def main() -> int:
         cmd += ["--path", str(project)]
     if not args.no_agent_args:
         cmd += ["--agent-port", str(args.port), "--agent-token", "dev"]
-    if args.agent_write or game_mode:
+    if args.agent_write or game_mode or args.tests == "batch":
         # 写能力位靠这个开关授予；只读档下写工具在 tools.list 里根本不出现，
         # 所以 M3 的 A 组（写档可见性）在没这个开关时会整体红——那不是实现错。
         # game 套件要验确认门与 fs.write，自动补上。
         cmd.append("--agent-write")
-    if args.agent_danger or args.tests in ("t3", "runtime"):
+    if args.agent_danger or args.tests in ("t3", "runtime", "script"):
         # 危险能力位只能靠启动参数放开；选 t3 时自动补上，否则那 5 个工具在
         # tools.list 里根本不出现，A 组会整体红——那是缺参数，不是实现错。
         # 这个开关隐含写入档（22 个能力位），不必再加 --agent-write。

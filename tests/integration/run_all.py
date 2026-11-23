@@ -116,6 +116,30 @@ def main() -> int:
         print("运行时闭环自测失败——先修规格/夹具，不要去怪引擎。")
         return 1
 
+    # 批量执行的自测只验契约形状（方法名、32 上限、返回键集合）。
+    rc = run_step("批量执行客户端自测（tools.batch 契约形状）",
+                  [sys.executable, str(HERE / "test_batch.py"), "--self-test"])
+    results.append(("batch self-test", rc))
+    if rc != 0:
+        print("批量执行自测失败——先修契约/常量，不要去怪引擎。")
+        return 1
+
+    # 日志读取的自测只验规格自洽与来源表（不需要引擎）。
+    rc = run_step("日志读取客户端自测（logs 规格 + 来源表）",
+                  [sys.executable, str(HERE / "test_logs.py"), "--self-test"])
+    results.append(("logs self-test", rc))
+    if rc != 0:
+        print("日志读取自测失败——先修规格/来源表，不要去怪引擎。")
+        return 1
+
+    # 脚本执行的自测只验规格与夹具脚本契约（不需要引擎）。
+    rc = run_step("脚本执行客户端自测（script 规格 + run() 契约）",
+                  [sys.executable, str(HERE / "test_script.py"), "--self-test"])
+    results.append(("script self-test", rc))
+    if rc != 0:
+        print("脚本执行自测失败——先修规格/夹具，不要去怪引擎。")
+        return 1
+
     if args.self_test_only:
         return _summary(results, args.strict)
 
@@ -183,6 +207,31 @@ def main() -> int:
             engine_cmd += ["--exe", args.exe]
         rc = run_step("真引擎 runtime（运行时闭环：冻结时钟 + 注入动作 + 读实时状态）", engine_cmd)
         results.append(("engine runtime", rc))
+
+        # batch 要写工具 + 撤销栈（回滚靠 editor.undo），所以带 --agent-write。
+        engine_cmd = [sys.executable, str(HERE / "run_engine.py"),
+                      "--port", str(args.port + 7), "--tests", "batch"]
+        if args.exe:
+            engine_cmd += ["--exe", args.exe]
+        rc = run_step("真引擎 batch（原子批量：fail-fast + 撤销回滚）", engine_cmd)
+        results.append(("engine batch", rc))
+
+        # logs 纯只读，编辑器模式即可。
+        engine_cmd = [sys.executable, str(HERE / "run_engine.py"),
+                      "--port", str(args.port + 8), "--tests", "logs"]
+        if args.exe:
+            engine_cmd += ["--exe", args.exe]
+        rc = run_step("真引擎 logs（日志尾部：来源/行数/级别过滤）", engine_cmd)
+        results.append(("engine logs", rc))
+
+        # script 要危险档（engine.script），run_engine 见 --tests script 会自动追加
+        # --agent-allow-danger；它内部还会另起一台一次性引擎验失败路径。
+        engine_cmd = [sys.executable, str(HERE / "run_engine.py"),
+                      "--port", str(args.port + 9), "--tests", "script"]
+        if args.exe:
+            engine_cmd += ["--exe", args.exe]
+        rc = run_step("真引擎 script（引擎内跑 GDScript：产物/日志/失败路径）", engine_cmd)
+        results.append(("engine script", rc))
 
     return _summary(results, args.strict)
 

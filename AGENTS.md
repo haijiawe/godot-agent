@@ -167,7 +167,7 @@ rustc 1.96.0（`D:\Rust\.cargo\bin`）。机器：i5-14600KF 20 线程 / 32GB。
 
 ## 7. 已踩过的坑
 
-六十二条，每条都真实发生过一次，**别再踩**。全文在 [docs/16-gotchas.md](docs/16-gotchas.md)，
+六十三条，每条都真实发生过一次，**别再踩**。全文在 [docs/16-gotchas.md](docs/16-gotchas.md)，
 编号沿用 §7.x（代码注释与测试里有大量 `AGENTS §7.20` 这样的引用，重编号会让它们全部失效）。
 
 改代码前扫一眼这张表，碰到相关的再去读那一条的过程。
@@ -225,26 +225,33 @@ rustc 1.96.0（`D:\Rust\.cargo\bin`）。机器：i5-14600KF 20 线程 / 32GB。
 | 7.55 | 工具自造确认令牌 = 与 dispatcher 互锁：`args.confirm` 恒空、缺 `confirm_request` 变 `-32603`、私令与签发令牌永不相等 → 覆盖写/批量删 100% 走不通。确认门只有一个权威 = dispatcher，工具只读 `ctx.confirmed` |
 | 7.56 | 信封参数（`dry_run`/`confirm`/`timeout_ms`）塞进工具 `args` 一律 `-32602`；`args` 里只有 ParamSpec 声明过的键 |
 | 7.57 | `ClassDB::instantiate` 出的 RefCounted 带初始引用（refcount=1）：只 `acquire` 记号不接管 = 永久泄漏；`acquire_owned` 用 `Ref(T*)` 消费初始引用保活，条目回收即释放 |
-| 7.58 | 创建了材质 ≠ 挂得上去：`scene.node.set` 的 `coerce_to_type` 无 OBJECT 分支，资源句柄赋给 `material_override` 必 `-32602`（T3 G11 冻结为断言）；实例级属性读写是后续缺口 |
+| 7.58 | 创建了材质 ≠ 挂得上去：`scene.node.set` 的 `coerce_to_type` 无 OBJECT 分支，资源句柄赋给 `material_override` 必 `-32602`——**已修复**：OBJECT 收值单独走 `HandleTable` 解析 + `PROPERTY_HINT_RESOURCE_TYPE` 逐个 `is_class()` 校验（`scene_internal.h` 的 `_object_property_value`），`null`/`0` 清空，不兼容回 `-32602` 带 `property`/`expected`/`got`；仍缺**实例级属性读**（拿资源句柄读它自己的属性） |
 | 7.59 | `TOOLS_ENABLED` 是编译期开关、`--editor` 是运行期开关：游戏进程里 `EditorInterface` 单例**非空**，但它的转发全是 `EditorNode::get_singleton()->…` 裸解引用 → 判它非空完全无效，必须判 `Engine::is_editor_hint()` |
 | 7.60 | 所有集成测试都带 `--editor`，于是游戏模式从没被跑过（模块在真游戏进程里必崩也没人发现）。新的 `run_engine.py --tests game` 刻意不带 `--editor`，也刻意不进 `all`（启动档不同） |
 | 7.61 | float 参数类型在 C++ 侧此前**完全没实现**：`validate_args()` 没有 float 分支（落到未知类型，ERR_PRINT 且不校验），`_json_type_of()` 把 float 报成 `"string"`，schema 只给 int 输出 `min`/`max`。补法是 `coerce_double()`（INT→double、FLOAT 拒 NaN/±Inf）+ `float → "number"` + 范围守卫 `int \|\| float`；float 与 int 的收敛规则不能互借（float 收 1.5、int 拒 2.5） |
 | 7.62 | `Input::action_press()` 只改动作状态、**不伪造 InputEvent**（headless 可用），所以游戏脚本必须在 `_process` 里轮询 `Input.is_action_pressed()`，`_input()` 收不到；`Engine::set_freeze_time_scale(true)` 不调 `_update_time_scale`，但 `get_time_scale()`/`get_effective_time_scale()` 直接判 `freeze_time_scale` 返回 0，要另加 `is_frozen_time_scale()` 才能区分"冻结"与"缩放=0"。冻结的真机判据是 **elapsed 完全不变而 frame_count 继续涨** |
+| 7.63 | 目录 README 的头部块**只认冒号，不认等号**：`tools/check-layout.py:39` 的 `FIELD_RE` 只匹配 `key: value`；写成 `path = "..."` 这种等号形式不会报错，只会**静默地一个字段都没解析到**，「头部块与 layout.toml 一致」于是空过。另外 `dir` 必须**单独一行**（路径由 layout.toml 给，不写进 README），`<!--` 与 `-->` 也各自独占一行。教训：写"能和配置对齐"的校验器时，解析不到任何字段必须报错，不能当成"没写字段"放过 |
 
 ## 8. 当前状态（改之前先看这里）
 
 | 里程碑 | 状态 |
 |---|---|
 | 引擎模块（C++） | 构建通过；`bin\godot.windows.editor.x86_64.exe` 可用 |
-| 工具面 | 规格 52 个，**全部已实现**（scene 13 / resource 9 / editor_ui 25 / runtime 5，其中 7 个 T3 只在危险档可见；runtime 的控制/注入 3 个只在游戏进程 + 危险档可见） |
-| 端到端 | `tests/integration/` 七组真引擎：M1 259 / M3 134 / UI 113 / T3 117 / M4 71 / game 50 / runtime 47，全 0 失败 |
+| 工具面 | 规格 55 个，**全部已实现**（scene 13 / resource 9 / editor_ui 25 / runtime 5 / logs 2 / script 1，其中 7 个 T3 只在危险档可见；runtime 的控制/注入 3 个只在游戏进程 + 危险档可见） |
+| 端到端 | `tests/integration/` 十组真引擎：M1 277 / M3 134 / UI 113 / T3 134 / M4 71 / game 50 / runtime 47 / batch 81 / logs 39 / script 40，全 0 失败（T3 / logs / script 各 1 条已知 WARN，见下） |
 | 真模型（外部） | `llm_e2e.py` 九条任务连跑 9/9 通过（52 次工具调用，其中 4 次失败是任务故意设的障碍；确认门签字重试 1 次）；t8/t9 是负向能力（撞墙能不能自己绕、做不成会不会胡来），判据由脚本走 RPC 独立核对，不看模型自述。另有 `llm_bigscene.py` 用 400 兄弟节点 + 12 层深链压上下文与深度上限，3/3 通过 |
 | 引擎内 LLM 循环 | `agent.llm.{config,start,state,cancel}` + 面板输入框；HTTP/SSE 用 `HTTPClient`+`TLSOptions`（零新增依赖），每帧推一步；真机跑通「在 Main 下建 Crate」三步，`scene.node.find` 独立核对；配置住 `EditorSettings` 的 `agenthost/llm/*`（api_key 明文，不进仓库） |
 | 控制面（Rust） | `cargo test --workspace --offline` 全绿 |
 | 发布 | `tools/package.py` 产出 `dist/`（`--check` 八项全绿）；`tools/rebase-check.py` 的 local 与 clone 两种模式都演练过上游 rebase |
 | 事件流 | 9 条事件全部有采集源（`agent.subscribe` 的 `unavailable` 正常为空）；`task.*` 由 `event/TaskQueue` 帧切片队列产生，生产者是 `resource.reimport` 的 `async=true` 与 `resource.reimport_all`（上限 8 任务 / 每帧 2 ms） |
-| 游戏模式 | 不带 `--editor` 起真游戏进程：**不崩**（2026-11-18 前是 0xC0000005），`hello.mode="game"`、`editor.*` 能力位工具全隐藏（只读 13 / 写档 16 个后端工具，含 runtime 的两个读侧工具）、依赖撤销栈的写工具自动降级、确认门照旧生效。回归 `run_engine.py --tests game`（game 50 条） |
-| 危险档 | `--agent-allow-danger` → 23 能力位 / 49 工具（只读 7/18、写档 15/40；多出的 2 个是 runtime 读侧）；`engine.reflect.create` 刻意分级进危险档（仅实例化不执行方法，见 docs/07 §1）；风险分级与确认门见 docs/07 §6、docs/14 §4.2 |
+| 游戏模式 | 不带 `--editor` 起真游戏进程：**不崩**（2026-11-18 前是 0xC0000005），`hello.mode="game"`、`editor.*` 能力位工具全隐藏（只读 15 / 写档 18 个后端工具，含 runtime 的两个读侧工具与 logs 的两个只读工具）、依赖撤销栈的写工具自动降级、确认门照旧生效。回归 `run_engine.py --tests game`（game 50 条） |
+| 危险档 | `--agent-allow-danger` → 23 能力位 / 52 工具（只读 7/20、写档 15/42；比写档多出的 10 个是 7 个 T3 + runtime 控制/注入 3 个）；`engine.reflect.create` 刻意分级进危险档（仅实例化不执行方法，见 docs/07 §1）；风险分级与确认门见 docs/07 §6、docs/14 §4.2 |
 
 **判断"有哪些工具"只认两处**：`specs/tools/*.toml`（定过规格的）与真机 `tools.list`（当前可达的）。
 两者数目不同是正常的（T3 危险工具需要危险档）。
+
+**上表那 3 条已知 WARN 的原因**（是 WARN 不是失败，但别当成"已验证"）：
+
+- T3：headless 没有 gizmo，`gizmo_drag` 无法验证，只断言工具在场；
+- logs：日志里没有 ERROR 行时 `level="error"` 的过滤结果为空，该断言**空过**；
+- script：超预算执行只如实回报耗时，工具**不掐断**已经开始的脚本（`timeout_ms` 只在开始前校验）。

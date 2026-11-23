@@ -253,6 +253,9 @@ file_types  = [".cpp", ".h", ".md"]
 max_files   = 10
 status      = "active"
 
+# logs/ 与 script/ 各自是一个新的工具命名空间分组。父目录现在是 6 个分组 + 4 个顶层文件
+# = 16 个直接子项，全局上限是 15。这里显式抬一格，而不是继续拆 editor_ui/ —— 那 6 个文件
+# 与 input/ 互相 include，拆开只是把 include 路径变长，并不减少耦合。
 [[dir]]
 path        = "engine/modules/agenthost/tools/builtin"
 purpose     = "T1 工具实现，一个命名空间一个文件（scene_node/resource/fs/…）"
@@ -266,6 +269,7 @@ forbidden   = ["io", "editor"]
 file_types  = [".cpp", ".h", ".md"]
 max_files   = 25
 status      = "active"
+max_width   = 16
 
 # input/ 是"分组"而不是"分层"：它和父目录同为 layer 3，只是把这四个 L3 工具的约 2200 行
 # 拆成 3 个文件。父目录的直接子项已顶到规则 3 的宽度上限（15），所以用子目录换宽度——
@@ -533,6 +537,9 @@ file_types  = [".cpp", ".h", ".md"]
 max_files   = 60
 status      = "planned"
 
+# 九套集成测试（m1/m3/ui/t3/m4/game/runtime/batch/script/logs 的文件各自独立）+ 共享 helper
+# = 17 个直接子项。测试套件按"一条命令一套断言"拆文件，合并反而让单文件超行数上限，
+# 所以这里按需抬到 20。
 [[dir]]
 path        = "tests/integration"
 purpose     = "端到端：真起引擎、真说话、真改场景再撤销"
@@ -543,6 +550,7 @@ forbidden   = []
 file_types  = [".rs", ".py", ".md", ".gd", ".tscn"]
 max_files   = 40
 status      = "planned"
+max_width   = 20
 
 [[dir]]
 path        = "tests/llm"
@@ -645,6 +653,31 @@ purpose = "运行时工具：读运行中游戏的实时状态、列/注入输�
 owner = "engine"
 layer = 3
 depends = ["protocol", "handle", "dispatch", "scene_util"]
+forbidden = ["io"]
+file_types = [".cpp", ".h", ".md"]
+max_files = 10
+status = "active"
+
+
+# logs/ 与 script/：与 runtime/、scene/ 同一性质——tools/builtin 的直接子项顶到宽度上限，
+# 所以把一组按命名空间归拢的工具再下沉一层。父子同为 layer 3。
+[[dir]]
+path = "engine/modules/agenthost/tools/builtin/logs"
+purpose = "日志读取：按来源与级别读取引擎/项目日志的尾部"
+owner = "engine"
+layer = 3
+depends = ["protocol", "handle", "dispatch"]
+forbidden = ["io"]
+file_types = [".cpp", ".h", ".md"]
+max_files = 10
+status = "active"
+
+[[dir]]
+path = "engine/modules/agenthost/tools/builtin/script"
+purpose = "脚本测试执行：在引擎进程内跑项目里的 GDScript 测试脚本"
+owner = "engine"
+layer = 3
+depends = ["protocol", "handle", "dispatch"]
 forbidden = ["io"]
 file_types = [".cpp", ".h", ".md"]
 max_files = 10

@@ -22,6 +22,7 @@ forbidden: [io, editor]
 | `dispatcher_fastpath.cpp` | `thread=any` 方法的快路径：预渲染快照、IO 线程直接回包（见下文"快路径"） |
 | `dispatcher_cancel.cpp` | `$/cancel`、`$/progress` 与取消上下文（三档失败模式：还在队列里 / 已经在跑 / id 不存在） |
 | `dispatcher_tools_call.cpp` | `tools.call` 与确认门（签发、校验、一次性消耗 `confirm_token`） |
+| `dispatcher_batch.cpp` | `tools.batch`：串行执行多条调用（fail-fast），并按需把已生效的步骤退回撤销栈 |
 | `dispatcher_llm.cpp` | 引擎内 LLM 循环：工具表→模型、执行工具调用、每帧推一步（见下文"引擎内 LLM"） |
 | `llm_stream.h` / `.cpp` | 非阻塞 HTTPS + SSE 客户端：`begin` / `poll` / `take_deltas`，把字节流解成正文增量与工具调用分片 |
 | `llm_protocol.h` / `.cpp` | 纯函数：拼 OpenAI 请求体、按 `index` 拼工具调用分片、把工具结果包成 `tool` 消息 |

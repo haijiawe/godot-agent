@@ -1,0 +1,80 @@
+# ============================================================================
+# specs/tools/logs.toml — logs 命名空间的工具定义
+#
+# 两个只读工具：logs.list 问"有哪些日志、在哪、多大、在不在"，logs.read 读
+# 某一份的尾部并按级别过滤。它们共用能力位 engine.read（不新增能力），都是
+# T1：只读、不写盘、不进撤销栈、不产生事件。
+#
+# 来源写死两份，不做成参数或配置：日志文件在哪是引擎自己的事实，让调用方
+# 决定路径等于给读能力开了一个绕过 fs.read 路径沙箱的口子。
+#   editor = user://logs/godot.log      引擎/编辑器进程自己的日志
+#   agent  = user://logs/agenthost.log  agenthost 模块自己的日志
+#
+# 回给 agent 的 path 一律是 user:// 形式（绝对路径是本机事实，不进协议）。
+# ============================================================================
+
+namespace   = "logs"
+description = "日志：按来源读引擎/agenthost 日志的尾部，可按级别过滤"
+
+# ===========================================================================
+# 列举
+# ===========================================================================
+
+[[tool]]
+name       = "logs.list"
+summary    = "列出可读的日志来源与文件状态（来源、路径、大小、是否存在）。文件不存在不报错，exists=false，也绝不创建文件"
+capability = "engine.read"
+tier       = "T1"
+undo       = false
+dry_run    = false
+async      = false
+errors     = []
+
+[[tool.returns]]
+fields = ["files"]
+notes  = "files 是数组，元素为 {source, path, size_bytes, exists}；顺序即 editor、agent。存在性在这里先问清楚，agent 不必靠 logs.read 报错去猜"
+
+# ---------------------------------------------------------------------------
+
+# ===========================================================================
+# 读尾部
+# ===========================================================================
+
+[[tool]]
+name       = "logs.read"
+summary    = "读日志尾部（默认 editor 的 godot.log 最近 200 行）。文件不存在返回 exists=false 与空 lines，不报错"
+capability = "engine.read"
+tier       = "T1"
+undo       = false
+dry_run    = false
+async      = false
+errors     = ["invalid_params"]
+
+[[tool.params]]
+name        = "source"
+type        = "enum"
+required    = false
+default     = "editor"
+values      = ["editor", "agent"]
+description = "读哪一份日志：editor = 引擎/编辑器进程的 godot.log，agent = agenthost 模块的 agenthost.log"
+
+[[tool.params]]
+name        = "lines"
+type        = "int"
+required    = false
+default     = 200
+min         = 1
+max         = 5000
+description = "返回尾部多少行。文件总行数看 total_lines，不是这个数；超出上限按上限处理"
+
+[[tool.params]]
+name        = "level"
+type        = "enum"
+required    = false
+default     = "all"
+values      = ["all", "error", "warning"]
+description = "按行文本匹配过滤：error 只留含 ERROR 的行，warning 只留含 WARNING 的行。这是文本匹配，不是结构化解析——行内容里恰好出现这些词也会被算进去"
+
+[[tool.returns]]
+fields = ["source", "path", "lines", "total_lines", "truncated", "size_bytes", "exists"]
+notes  = "total_lines 是文件总行数（不是返回的行数）；truncated=true 表示上面还有没返回的行（因为 lines 上限或尾部扫描的 4 MiB 窗口上限被裁）；文件不存在时 exists=false、lines=[]、total_lines=0、size_bytes=0，仍返回成功"

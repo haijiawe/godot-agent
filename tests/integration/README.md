@@ -24,10 +24,13 @@ forbidden: []
 | `test_t3.py` | T3 契约断言（危险档可见性 / 风险分级 / 确认门签字 / 输入注入 dry_run / 错误路径 / 反射实例化）。同样两种跑法，但真引擎要 `--agent-allow-danger` 启动。 |
 | `test_game_mode.py` | **游戏模式**断言（不带 `--editor`）：进程不崩、`mode="game"`、`editor.*` 能力位工具全隐藏、后端工具可用、确认门照旧成立。真引擎必须**不带** `--editor`，见 `--tests game`。 |
 | `test_runtime.py` | **运行时闭环**断言（游戏模式 + 危险档）：冻结时钟后 `elapsed` 停而 `frame_count` 继续涨、注入动作后 `press_count` 增长、`release` 后停、编辑器进程里控制/注入类不可见。用专用夹具 `tests/fixtures_runtime/`，见 `--tests runtime`。 |
+| `test_batch.py` | `tools.batch` 断言（fail-fast 停在下标、原子回滚走撤销栈、`undo=false` 的工具让整次回滚被否决、批内元素没有 `confirm` 键）。两种跑法，见 `--tests batch`。 |
+| `test_logs.py` | `logs.list` / `logs.read` 断言（两个来源写死、文件不存在不是错误也不创建、`total_lines` 是文件总行数、`level` 是文本匹配）。两种跑法，见 `--tests logs`。 |
+| `test_script.py` | `script.test_run` 断言（越界回 `-32602`、三相位失败回 `-32011` 带 `phase`、日志捕获与截断、真跑一段 GDScript）。真引擎侧还会另起一台验失败路径，见 `--tests script`。 |
 | `run_engine.py` | 预检（清残留 + 端口 + 文件锁）→ 起引擎 → 等端口 → 跑测试 → 收尸（杀整棵进程树并轮询确认）。 |
 | `llm_bigscene.py` | **大场景真模型验收**：造 400 兄弟节点 + 12 层深链，压上下文与深度上限。需要 API key，不进 `run_all.py` |
-| `llm_e2e.py` | **真 LLM 端到端**：把 52 个工具交给真模型，让它自己决定调什么，再由脚本走 RPC 独立核对结果。需要 API key 与网络，不进 `run_all.py`。 |
-| `run_all.py` | 总入口：先跑六条自测（M1/M3/UI/T3/M4/game），再跑真引擎 M1 / M3 / UI / T3 / M4 / game。 |
+| `llm_e2e.py` | **真 LLM 端到端**：把 55 个工具交给真模型，让它自己决定调什么，再由脚本走 RPC 独立核对结果。需要 API key 与网络，不进 `run_all.py`。 |
+| `run_all.py` | 总入口：**二十步**——十条自测（M1/M3/UI/T3/M4/game/runtime/batch/logs/script）+ 十台真引擎（同一顺序）。端口按 `--port +0/M1、+1/M4、+2/game、+3/runtime、+4/M3、+5/UI、+6/T3、+7/batch、+8/logs、+9/script` 分配，每步一台新引擎。 |
 | `README.md` | 本文件。 |
 
 拆 `m3_helpers.py` 的原因不是洁癖：`docs/10-directory-rules.md` 规定单文件 ≤1500 行，
@@ -47,6 +50,9 @@ python tests\integration\test_m1.py --self-test
 python tests\integration\test_m3.py --self-test
 python tests\integration\test_ui.py --self-test
 python tests\integration\test_t3.py --self-test
+python tests\integration\test_batch.py --self-test
+python tests\integration\test_logs.py --self-test
+python tests\integration\test_script.py --self-test
 
 # 2. 只做预检：清残留进程、查端口、查 exe 是否被锁（构建前跑这个最安全）
 python tests\integration\run_engine.py --check-only
@@ -59,6 +65,9 @@ python tests\integration\run_engine.py --port 4141 --agent-write --tests ui   # 
 python tests\integration\run_engine.py --port 4141 --tests t3                # 危险档 T3（自动带 --agent-allow-danger）
 python tests\integration\run_engine.py --port 4141 --agent-write --tests game  # 游戏模式（不带 --editor）
 python tests\integration\run_engine.py --port 4141 --tests runtime             # 运行时闭环（游戏模式 + 危险档，自动带 --agent-allow-danger）
+python tests\integration\run_engine.py --port 4141 --tests batch                # 批处理（自动带 --agent-write）
+python tests\integration\run_engine.py --port 4141 --tests logs                 # 日志读取（只读档即可）
+python tests\integration\run_engine.py --port 4141 --tests script               # 引擎内跑 GDScript（自动带 --agent-allow-danger）
 
 # 4. 一步到底
 python tests\integration\run_all.py --strict
@@ -71,8 +80,12 @@ UI 那套**必须**带 `--agent-write`：`editor_ui` 的写工具（`snap.set` /
 `--tests t3` **必须**是危险档：七个 T3 工具（`control.press` + `dialog.accept` +
 四个 `viewport.*` 注入 + `engine.classdb.create`）要 `editor.ui.input` / `editor.ui.dialog` /
 `engine.reflect.create`，写档里也不出现。`run_engine.py` 见 `--tests t3`
-就自动追加 `--agent-allow-danger`（该参数隐含写入档，23 个能力位 / 49 个工具），
+就自动追加 `--agent-allow-danger`（该参数隐含写入档，23 个能力位 / 52 个工具），
 不要另外再加 `--agent-write`。
+
+`--tests batch` 自动追加 `--agent-write`（回滚靠撤销栈，批里的写工具得先能生效）；
+`--tests logs` 什么都不加，只读档就够（前提是引擎开着文件日志，PC 默认开）；
+`--tests script` 自动追加 `--agent-allow-danger`（`engine.script` 只在危险档授予）。
 
 **`all` 不含 `t3`**，这是有意的：`--tests all` 用同一个引擎进程跑 M1/M3/UI，而 T3 需要不同
 启动档；混进去只会让"降档失效"这类回归被掩盖（两个档的工具表本来就不同）。
@@ -82,6 +95,26 @@ UI 那套**必须**带 `--agent-write`：`editor_ui` 的写工具（`snap.set` /
 于是"模块在游戏进程里必然崩"活了很久没人发现。`--tests game` 就是补上缺的那条命令。
 
 **`all` 也不含 `runtime`**，理由同上（游戏模式 + 危险档 + 专用夹具三项都和 `all` 不同）。
+
+**`all` 同样不含 `batch` / `logs` / `script`**：它们要的启动档各不相同（batch 写档、logs 只读、
+script 危险档），混进 `all` 就得给同一个引擎进程改档。要一次跑全，用 `run_all.py`。
+
+### 现在各套多少条（真引擎实测）
+
+| 套件 | 通过 | 警告 | 启动档 |
+|---|---|---|---|
+| M1 | 277 | 0 | 只读 |
+| M3 | 134 | 0 | 写档 |
+| UI | 113 | 0 | 写档 |
+| T3 | 134 | 1 | 危险档；WARN 是 headless 无 gizmo，`D13 gizmo_drag` 验不了 |
+| M4 | 71 | 0 | 写档 |
+| game | 50 | 0 | 游戏模式（不带 `--editor`） |
+| runtime | 47 | 0 | 游戏模式 + 危险档 |
+| batch | 81 | 0 | 写档（回滚要撤销栈） |
+| logs | 39 | 1 | 只读档；WARN 是日志里没有 ERROR 行时过滤为空，断言空过 |
+| script | 40 | 1 | 危险档；WARN 是超预算只如实回报耗时，工具不掐断已开始的脚本 |
+
+十套**全 0 失败**。三条 WARN 都是环境或语义限制，不是放宽断言。
 
 ## 真 LLM 端到端（`llm_e2e.py`）
 
@@ -155,7 +188,8 @@ python tests\integration\llm_e2e.py --self-test                        # 不联�
 | K | 1 | 只读工具的 `undo_seq` 为 null（不是 0） | protocol.toml |
 | L | 2 | 收尾：测试自己建的节点全部撤销干净，fixture 基线还在 | 测试卫生 |
 
-合计 **118 条断言**，加 5 条负向对照共 **123 条**通过（`--self-test` 实测 通过 123 / 失败 0 / 警告 0）。
+合计 **118 条**（上表按组累加，是这套断言的主干），另加 5 条负向对照证明断言不是恒真。
+真引擎实测 **通过 134 / 失败 0 / 警告 0**；逐条以 `test_m3.py` 为准，组表只列主轴。
 
 另有 5 条**负向对照**：故意让假服务端犯 5 个历史真 bug（路径带实例号、`steps` 写成整数、
 静默接受非法形状、返回 task_id、`undo_seq` 回 0），断言"对应的断言必须变红"。
@@ -188,8 +222,8 @@ python tests\integration\llm_e2e.py --self-test                        # 不联�
 | I | 19 | 错误自纠质量：6 条错误路径（未知命令键 / 非法主屏幕名 / 未知 snap 属性 / `translate=0` / `handle` 非数组 / 未知工具模式）各 3 条断言——回对错误码、`data` 里带可照抄的东西（`available`/`fix`/`similar`/`allowed`/`supported`）、`message` 不是空泛的"参数非法" | docs/06 错误形状 |
 | J | 8 | 收尾与 headless 预期：切回 3D、清空选中、**场景节点数与开始时一致**（界面工具不该改场景）、`snap` 复原、`menu.list.items` 是数组（headless 下为空是预期）、`dialog.list.count==0`、`screenshot` 要么返回图要么 `-32011` 且带 `fix` | docs/06、headless 设计行为 |
 
-合计 **111 条断言**，加 13 条负向对照共 **124 条**，再加 1 条"假服务端线程无异常"共 **125 条**
-（`--self-test` 实测 通过 125 / 失败 0 / 警告 0，耗时 ~0.3s；真引擎实测 通过 111 / 失败 0）。
+合计 **111 条**（上表按组累加），加 13 条负向对照共 124 条，再加 1 条"假服务端线程无异常"共 **125 条**
+（`--self-test` 实测 通过 127 / 失败 0 / 警告 0，耗时 ~0.3s；真引擎实测 通过 113 / 失败 0）。
 
 13 条负向对照各开一个缺陷，要求**指定的那条断言确实变红**：
 
@@ -236,18 +270,18 @@ python tests\integration\llm_e2e.py --self-test                        # 不联�
 
 契约出处：`docs/07-safety-undo.md` §6、`docs/14-ux-operations.md` §4.2/§4.3、
 `specs/tools/editor_ui.toml`、`specs/tools/scene.toml`（classdb.create）、`specs/capabilities.toml`。
-实测：`通过 117 / 失败 0 / 警告 1`。
+实测：`通过 134 / 失败 0 / 警告 1`。
 
 | 组 | 条数 | 断言什么 |
 |---|---|---|
-| 前导 | 7 | 危险档 23 个能力位、49 个工具、`count` 与数组长度一致、7 个 T3 可见、写档是它的真子集、tier 全是 T3、params 非空 |
+| 前导 | 7 | 危险档 23 个能力位、52 个工具、`count` 与数组长度一致、7 个 T3 可见、写档是它的真子集、tier 全是 T3、params 非空 |
 | A | 17 | `command.list` 每条都带 `risk`（三值之一）/`risk_source`（table/heuristic）/`risk_why`；destructive ≥ 8 条；`risk_source=table` ≥ 20 条；`filter.risk=destructive` 的条数等于全量里的 destructive 条数；非法 risk 值回 `-32602` |
 | B | 21 | 确认门全流程：不带票 → `-32012` + `risk`/`risk_why`/`expires_in_ms=30000`/`action`（**人读句子**，不是键名）；`allow_risk=true` 绕不过 destructive；带票重发成功且回显 risk；票一次性（重放 `reason=unknown`）；跨工具用票 → `tool_changed`；同工具换命令 → `args_changed` |
 | C | 5 | `opens_dialog` 回 `-32011` + `fix` 指向 `allow_risk`，且**不签发 token**（发了就等于允许用签字绕过参数） |
 | D | 13 | 四个输入工具的 dry_run：`applied=false`、事件条数（`drag steps=6` → 8 条）、不改选中集、不改节点 |
 | E | 8 | 错误路径：越界 `-32602` + `viewport_rect` + `got`（证明**不夹取**）、假句柄 `-32007`、负句柄 `-32602`、位移过小被拒、无对话框时 `dialog.accept` 的 `-32007` + 自纠线索 |
 | F | 6 | `control.press`：dry_run 只回 `would_set_text` 不按；名字不存在 → `-32007` + `candidates`（**上限 200**，面板按钮排在控件树末尾，40 条会把它截掉）；非按钮且没给 `set_text` → `-32602`；按文字匹配"危险授权"能按且能按回来；`filter.under="Agent"` 能定位到 `SendButton` |
-| G | 40 | `engine.classdb.create`：危险档可见（tier T3 / capability `engine.reflect.create` / undo=false / dry_run=true）、只读与写档第二会话不可见；dry_run 回 `would_create` 不发句柄；真创建 StandardMaterial3D / RefCounted 句柄有效 + class/inherits/is_resource/is_refcounted 正确；describe 闭环（albedo_color 在属性表）；不存在类 `-32007` + `data.class`；抽象类 Shape3D `-32602` + fix 指向 describe；`args` 键按未知参数拒；缺 class 拒；**已知缺口探针**：资源句柄赋给 `material_override` 必 `-32602`（`expected=Object`，docs/16 §7.58），探针节点用后即删 |
+| G | 57 | `engine.classdb.create`：危险档可见（tier T3 / capability `engine.reflect.create` / undo=false / dry_run=true）、只读与写档第二会话不可见；dry_run 回 `would_create` 不发句柄；真创建 StandardMaterial3D / RefCounted 句柄有效 + class/inherits/is_resource/is_refcounted 正确；describe 闭环（albedo_color 在属性表）；不存在类 `-32007` + `data.class`；抽象类 Shape3D `-32602` + fix 指向 describe；`args` 键按未知参数拒；缺 class 拒；G11 组 22 条（G11a–G11v）**资源句柄赋 OBJECT 属性**——docs/16 §7.58 的缺口已补：整数句柄挂 `material_override` 成功且独立读回是同一个类、dry_run 回 `would_set` 不改真值、`old_values` 回原值（可撤销）、按 `PROPERTY_HINT_RESOURCE_TYPE` 逐个 `is_class()` 校验、节点句柄与字符串路径回 `-32602` 带 `property`/`expected`/`got`、`null` 与 `0` 都当清空 |
 
 **唯一一条 WARN 是环境限制，不是放宽**：`D13 gizmo_drag dry_run` 在 headless 下回
 `-32011 3D 视口没有显示 gizmo`——编辑器没有公开 `set_tool_mode`，无头启动下三个工具模式
@@ -264,12 +298,12 @@ python tests\integration\llm_e2e.py --self-test                        # 不联�
 
 | 组 | 断言什么 |
 |---|---|
-| G 工具面 | `tools.list` 里没有任何 `editor.*` 能力位的工具；后端 16 个工具（写档，含 runtime 两个读侧）一个不少、也没有多出来的 |
+| G 工具面 | `tools.list` 里没有任何 `editor.*` 能力位的工具；后端 18 个工具（写档，含 runtime 两个读侧与 logs 两个只读）一个不少、也没有多出来的 |
 | H 后端工具可用 | `scene.tree.get` 读到真场景树且路径都是 `/root…` 逻辑路径；`engine.info` / `fs.read` / `resource.list` 可用 |
 | I 编辑器工具不可见 | 调 `editor_ui.*` / `editor.scene` / `editor.undo` 回 `-32005 tool_not_visible`（不是崩、也不是 `-32603`） |
 | J 确认门照旧 | `fs.write` 覆盖已存在文件回 `-32012` 且带 `data.confirm_request`，带 `params.confirm` 重试成功；`dry_run` 预演不用签字 |
 
-真机实测 **50 条全过**（写档；只读档是 13 个工具）。
+真机实测 **50 条全过**（写档；只读档是 15 个工具）。
 
 **为什么必须有这一套**：模块在游戏进程里活着，是"让 agent 真正在游戏引擎里做游戏"的前提。
 用户这句话对应的就是这个进程。
@@ -296,7 +330,7 @@ python tests\integration\llm_e2e.py --self-test                        # 不联�
 
 ## M4 断言什么（事件流）
 
-契约出处：`specs/protocol.toml` 的 9 条 `[[event]]`、`docs/17-events.md`。实测：`通过 63 / 失败 0`。
+契约出处：`specs/protocol.toml` 的 9 条 `[[event]]`、`docs/17-events.md`。实测：`通过 71 / 失败 0`。
 
 | 组 | 条数 | 断言什么 |
 |---|---|---|
@@ -418,7 +452,7 @@ python tests\integration\llm_bigscene.py --key sk-xxx --tasks b2 --verbose
 
 ## 真引擎模式的当前状态
 
-**UI（`--tests ui --agent-write`）已用真实二进制跑通**：`真引擎：通过 111 失败 0 警告 0 已知缺陷(XFAIL) 0`
+**UI（`--tests ui --agent-write`）已用真实二进制跑通**：`真引擎：通过 113 失败 0 警告 0 已知缺陷(XFAIL) 0`
 （`run_engine.py --port 4271 --tests ui --agent-write`，端口就绪 3.03s、测试 2.0s、退出码 0；
 收尸后端口已归还、两个 exe 都可独占打开）。逐组条数：A=12、B=12、C=9、D=21、E=8、F=10、G=6、H=6、I=19、J=8。
 

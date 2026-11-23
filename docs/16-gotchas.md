@@ -1,4 +1,4 @@
-# 16 已踩过的坑（§7.1 – §7.62）
+# 16 已踩过的坑（§7.1 – §7.63）
 
 > 编号**沿用 `AGENTS.md` 的 §7.x**，不要重新编号：代码注释、`tests/`、`README.md` 里已有大量
 > `AGENTS §7.20`、`AGENTS §7.9` 这样的引用，改了编号它们全部失效。
@@ -683,17 +683,51 @@ T3 只测 `command.run`/`dialog.accept`（那几条走 `ctx.confirmed`，是好�
 **记法**：往句柄表里放"工具自己造出来的对象"，必须同时回答"谁持有引用、何时释放"。
 `acquire` 只发号，`acquire_owned` 才保活。
 
-## 7.58 创建了材质 ≠ 挂得上去：`scene.node.set` 不接受对象句柄作属性值
+## 7.58 创建了材质挂不上去：`scene.node.set` 不接受对象句柄作属性值 —— **已修复**
 
-`engine.classdb.create` 造出 `StandardMaterial3D` 拿到句柄后，想
-`scene.node.set {handle: 网格句柄, properties: {material_override: 材质句柄}}` 挂上去——
+**症状（历史）**：`engine.classdb.create` 造出 `StandardMaterial3D` 拿到句柄后，
+`scene.node.set {handle: 网格句柄, properties: {material_override: 材质句柄}}`
 **必然 `-32602`**：`coerce_to_type`（`scene_tools.cpp`）没有 OBJECT 分支，
 `_value_compatible` 也拒 INT→OBJECT（docs/06 §3.3.2 表外类型不隐式转换）。
-T3 G11 把这个缺口冻结成断言（`expected=Object` + `property` 回显），真机实证。
+`mesh` / `surface_material_override/0` 同理，等于"创建了材质但挂不上去"。
 
-所以当前 `classdb.create` 的价值止于"创建 + 句柄有效 + 类级属性可查（describe）"；
-**实例级属性读写**（没有工具接受资源句柄读/写属性，`resource.info` 只收 path）与
-**句柄赋值**（OBJECT 属性收句柄）是后续工作。别在判据里假设"创建完就能挂"。
+**修法**：OBJECT 属性不进 `coerce_to_type`。那个函数是**纯 JSON 形状 → 引擎类型**的
+转换，签名里没有 `HandleTable`；句柄必须先过表，而且要把"表里没有"（`-32007`）与
+"对象已释放"（`-32006`）分开报。所以 OBJECT 的收值逻辑单独放在
+`engine/modules/agenthost/tools/builtin/scene/` 下：
+
+- `scene_internal.h`：`_find_property_info()`（一次拿到完整 `PropertyInfo`，替换原来
+  只回 `Variant::Type` 的 `_find_property_type()`）、`_object_expected_class()`（取
+  `PROPERTY_HINT_RESOURCE_TYPE` 的 `hint_string`，它是**逗号分隔的多个类名**，
+  `material_override` = `"BaseMaterial3D,ShaderMaterial"`）、`_object_matches_hint()`
+  （逐个 `is_class()`，命中任一即可；hint 为空只要求非空对象）、
+  `_object_property_value()` + `_object_failure()`（句柄解析与错误码归口）。
+- `scene_write.cpp`：`scene.node.create` 与 `scene.node.set` 两处调用点按
+  `expected == Variant::OBJECT` 分流；`scene.node.set` 的 dry_run 分支额外回
+  `would_set`（`[{property, class, handle}]`，清空时 `class` 为空串、`handle` 为 0），
+  否则 agent 分不清自己挂上的是刚 create 的那个资源还是别的号。
+
+**收值契约**（冻结，改之前先看 T3）：
+
+| 输入 | 行为 |
+| --- | --- |
+| 整数句柄（`Variant::INT`） | 过 `HandleTable` 解析成 `Object*`，再做类名兼容性校验 |
+| JSON `null` / 整数 `0` | 清空属性，**不做**类型校验（否则"摘下来"会被 hint 拦住） |
+| 其它 JSON 类型（字符串路径等） | `-32602`，`data.got` = 实际类型名；不认 `res://` 路径 |
+| 句柄不存在 / 已释放 | 沿用 `-32007 not_found` / `-32006 stale_handle`，不新造码 |
+| 类名不兼容 | `-32602`，`data.expected`=hint 里的类名串、`data.got`=实际 `get_class()` |
+
+赋值用的 `Variant(Object *)` 对 RefCounted 会 `init_ref()`（`core/variant/variant.cpp`），
+所以撤销栈里存的那个 Variant 自己就保活资源，不需要额外 `Ref`。
+
+**测试**：`tests/integration/test_t3.py` G11 组（G11a–G11v），原先是"缺口探针"
+（断言 `-32602`），现在整组正例：`classdb.create` 拿句柄 → 挂上 `Box.material_override`
+→ `scene.node.get`（`deep`）回读到 `class = StandardMaterial3D` → Node 句柄赋 Material
+属性得 `-32602` 且 `expected`/`got`/`property` 都在 → 字符串被拒 → `null` 与 `0` 清空
+→ `dry_run` 回 `would_set` 且真实属性不变 → 末尾清回 `null`，fixture 复原。
+
+**仍未覆盖**：实例级属性**读**（拿资源句柄读它自己的属性）没有工具，`resource.info`
+只收 path；`scene.node.get` 只能读节点上的属性。
 
 
 ## 7.59 `TOOLS_ENABLED` 是编译期开关，`--editor` 是运行期开关：游戏进程里 `EditorInterface` **非空**但一碰就崩
@@ -777,3 +811,25 @@ float 时输出 `Variant(double(...))`。
 
 **冻结生效的真机判据**：`elapsed`（脚本里 `elapsed += delta` 的累计）**完全不变**，
 而 `frame_count` 继续涨——帧还在跑，只是 `delta` 变成 0。只断言"帧号停住"会漏判。
+
+## 7.63 目录 README 的头部块只认冒号，不认等号
+
+`tools/check-layout.py:39` 的
+
+```python
+FIELD_RE = re.compile(r"^([a-z_]+)\s*:\s*(.*)$")
+```
+
+只匹配 `key: value`。头部块写成 `<!-- path = "..." -->` 这种**等号**形式不会报错——
+它只会**静默地一个字段都没解析到**，于是"头部块与 `layout.toml` 一致"这条检查
+变成空过：README 可以完全不对齐配置，校验器依旧 PASS。
+
+同一块里还有三条形状要求，写错都不会报错、只会让字段解析不到：
+
+- `dir` 必须是**单独一行**（`<!-- dir -->`），目录路径由 `layout.toml` 给，不写进 README；
+- `<!--` 与 `-->` 各自**独占一行**，不能和字段挤在同一行；
+- 键名只认小写字母与下划线，`Path` / `deps` 之类的写法等于没写。
+
+**教训**：写"能和配置对齐"的校验器时，**解析不到任何字段必须报错**，不能当成
+"这个 README 没写字段"放过。判据要正着问：配置里登记了 N 个字段，README 解析出
+少于 N 个 → error。空过是最坏的一类通过——它把"没有证据"伪装成"证据通过"。

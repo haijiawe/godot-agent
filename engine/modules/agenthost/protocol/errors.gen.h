@@ -368,6 +368,7 @@ inline const char *error_retry(ErrorCode code) {
 inline constexpr const char *kMethodAgentHello = "agent.hello";
 inline constexpr const char *kMethodToolsList = "tools.list";
 inline constexpr const char *kMethodToolsCall = "tools.call";
+inline constexpr const char *kMethodToolsBatch = "tools.batch";
 inline constexpr const char *kMethodToolsSchema = "tools.schema";
 inline constexpr const char *kMethodAgentSubscribe = "agent.subscribe";
 inline constexpr const char *kMethodAgentUnsubscribe = "agent.unsubscribe";

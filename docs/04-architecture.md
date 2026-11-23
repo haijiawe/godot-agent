@@ -82,8 +82,8 @@
 
 ## 2. 模块内部结构
 
-**这是磁盘上真实的树**（M4 收尾后：规格 52 个工具全部实现；写档可见 40 个，
-其余 7 个是 T3 危险工具，只在 `--agent-allow-danger` 下出现）：
+**这是磁盘上真实的树**（M4 收尾后：规格 55 个工具全部实现；写档可见 42 个，
+其余 10 个是危险档工具——7 个 T3 + runtime 的控制/注入 3 个，只在 `--agent-allow-danger` 下出现）：
 
 ```
 engine/modules/agenthost/
@@ -105,6 +105,8 @@ engine/modules/agenthost/
 │
 ├── dispatch/                      调度与会话
 │   ├── dispatcher.h/.cpp          路由、能力位、可见性双门槛、配额、每帧泵
+│   ├── dispatcher_tools_call.cpp  单条调用：信封参数、确认门、撤销登记
+│   ├── dispatcher_batch.cpp       tools.batch：串行复跑 tools.call，失败即停 + 回滚
 │   ├── tool_registry.h/.cpp       ToolDef 注册表、JSON Schema 导出
 │   └── README.md
 │
@@ -141,6 +143,12 @@ engine/modules/agenthost/
 │       │   ├── input_internal.h          事件计划与坐标换算 helper
 │       │   ├── viewport_pointer_tools.cpp  click_at / drag
 │       │   ├── viewport_gizmo_tools.cpp    gizmo_drag / box_select
+│       │   └── README.md
+│       ├── logs/                  logs.list / logs.read（见该目录 README）
+│       │   ├── logs_tools.h/.cpp
+│       │   └── README.md
+│       ├── script/                script.test_run（见该目录 README）
+│       │   ├── script_tools.h/.cpp
 │       │   └── README.md
 │       ├── scene_internal.h       写工具共用的小函数
 │       ├── register_builtin_tools.h/.cpp
@@ -411,16 +419,20 @@ validator 在对象释放后递增 → 旧 ID 永远查不到。这就是我们�
 T2 是关键设计：**不写 9,838 个工具，只写 1 个能调 9,838 个方法的工具**，
 外加 1 个能导出它们的 `engine.classdb.describe`（只需 `engine.read`）。
 剩下 99 个 T1 工具负责"常用路径好用"——注意这是 v1 目标数，
-`specs/tools/*.toml` 当前已登记 52 个工具（`scene.*` 13、`resource.*` 9、`editor_ui.*` 25、`runtime.*` 5，
-外加 `editor.*` / `engine.*` / `fs.*` / `render.*` 的跨文件工具），**全部已实现**。
+`specs/tools/*.toml` 当前已登记 55 个工具（`scene.*` 13、`resource.*` 9、`editor_ui.*` 25、`runtime.*` 5、
+`logs.*` 2、`script.*` 1，外加 `editor.*` / `engine.*` / `fs.*` / `render.*` 的跨文件工具），**全部已实现**。
 其中 7 个是 T3 危险工具（`editor_ui.*` 6 个：4 个输入注入 + `dialog.accept` + `control.press`，
 外加 `engine.classdb.create`），只在 `--agent-allow-danger` 下可见。
 输入注入曾"按设计不实现"（顾虑见 docs/14：按下不配对抬起会让真实左键一直呈按下态；
 同参数不同时刻命中不同物体），后来以 dry_run + 确认门约束落地，T3 套件专门验这些边界。
 
-所以真机 `tool_count` 在 `--agent-write` 下是 **40**，只读档是 **18**，危险档是 **47**。
-规格数 47 = 实现数 47 = 危险档可见数 47——三个数不要混着引用；**任何"有哪些工具"的结论必须回到
+所以真机 `tool_count` 在 `--agent-write` 下是 **42**，只读档是 **20**，危险档是 **52**。
+规格 55 个 = 实现 55 个，危险档可见 52 个——三个数不要混着引用；**任何"有哪些工具"的结论必须回到
 `specs/tools/*.toml` 或真机 `tools.list`**。
+
+**`tools.batch` 住在 `dispatch/dispatcher_batch.cpp`**，与 `dispatch/dispatcher_tools_call.cpp` 平级。
+它不自己执行工具，而是**按名字复跑整条 `tools.call` 路径**（含信封参数、确认门、撤销登记）——
+只有这样才能让批内调用与单次调用共享同一套语义；回滚同理，走 `editor.undo` 工具而不是直连撤销服务。
 
 > 一个曾经踩过的坑：`editor_ui.dialog.cancel` 最初写的能力位是危险位 `editor.ui.dialog`，
 > 而我们的启动档（只读 7 + 写入 8 = 15）里没有危险位 → 这个工具**永久不可见**，规格里挂着
@@ -438,8 +450,8 @@ T2 是关键设计：**不写 9,838 个工具，只写 1 个能调 9,838 个方�
 所以"看得见但一碰就崩"。隐藏优于报错：`tools.list` 是 agent 推断能力边界的唯一来源，
 漏一个它就会去调。
 
-结果（真机实测）：游戏模式只读档 13 个工具、写档 16 个，全是 `scene.*` / `resource.*` /
-`fs.*` / `engine.*` / `render.*`；`editor.ui.*`、`editor.scene`、`editor.select`、
+结果（真机实测）：游戏模式只读档 15 个工具、写档 18 个，全是 `scene.*` / `resource.*` /
+`fs.*` / `engine.*` / `render.*` / `logs.*`（外加 runtime 的两个读侧工具）；`editor.ui.*`、`editor.scene`、`editor.select`、
 `editor.undo` 一个都不出现。依赖撤销栈的写工具（`scene.node.create` 等）由第二道门槛
 （`is_undo_available()`）自动降级——游戏进程里没有 `EditorUndoRedoManager`。
 

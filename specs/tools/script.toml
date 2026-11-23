@@ -1,0 +1,64 @@
+# ============================================================================
+# specs/tools/script.toml — script 命名空间的工具定义
+#
+# 在**引擎进程内**跑项目里的 GDScript 测试脚本，把 run() 的返回值与它产生的
+# 输出行收回来。
+#
+# 为什么不是"另起一个进程跑脚本"：脚本的价值就在它能看到**同一个引擎实例**的
+# 状态（场景树、ProjectSettings、已加载资源、注册表）。子进程里看到的是另一个
+# 世界，跑出来的绿勾不能证明当前进程是对的。
+#
+# 代价必须说清：这等于执行任意代码，所以能力位是 engine.script（危险档），
+# 而且 undo = false —— 脚本改了什么，工具不承诺能回滚。
+# ============================================================================
+
+namespace = "script"
+description = "脚本执行：在引擎进程内运行 GDScript 测试脚本并回收返回值与输出"
+
+# ===========================================================================
+# 执行
+# ===========================================================================
+
+[[tool]]
+name       = "script.test_run"
+summary    = "在引擎进程内跑 GDScript 测试脚本，返回 run() 结果与输出行"
+capability = "engine.script"
+tier       = "T2"
+undo       = false
+dry_run    = false
+async      = false
+errors     = ["not_found", "invalid_params", "precondition_failed"]
+details    = """
+在引擎主线程上把 res:// 下的一个 .gd 加载、new() 出来、调它的 run()。
+
+脚本契约（不满足就回 -32011 并在 data.phase 指出卡在哪一步）：
+  * 必须能被 new() 实例化（不能是抽象类），且实现 `func run() -> Variant`
+  * run() 的返回值原样放进结果的 result，工具不做任何解释
+  * 结果里的 ok 只代表"脚本跑完了"；脚本自己业务上失败请写在 result 里
+  * 运行期间的 print() / push_error() / push_warning() 会被收进 logs
+    （上限 200 行、单行 500 字符，超出则 truncated = true）
+
+timeout_ms 只在**开始前**校验预算，不会中断已经开始的脚本：工具跑在主线程，
+GDScript 没有协作中断点，引擎也没有从外部杀掉一个正在执行的函数的手段。
+真实耗时如实放在结果的 ms 里，请据此判断这次是否跑太久。要能被打断的执行，
+需要的是子进程或独立线程那类设计，不是这个工具。
+"""
+
+[[tool.params]]
+name        = "path"
+type        = "path"
+required    = true
+description = "res:// 下要运行的 .gd 脚本路径。不接受 user://、绝对路径、.. 穿越"
+
+[[tool.params]]
+name        = "timeout_ms"
+type        = "int"
+required    = false
+default     = 5000
+min         = 1
+max         = 60000
+description = "执行预算（毫秒），默认 5000。只在开始前校验：脚本一旦开始执行就无法中断"
+
+[[tool.returns]]
+fields = ["path", "ok", "result", "logs", "truncated", "ms"]
+notes  = "path 是规范化后的实际路径；ok = 脚本跑完了（脚本自身的成败看 result）；result 是 run() 的返回值，原样；logs 是该脚本产生的输出行（含 push_error/push_warning，上限 200 行 × 500 字符）；truncated 表示 logs 是否被截断；ms 是加载 + 实例化 + run() 的耗时。失败时 -32007 带 data.path/data.reason，-32011 带 data.phase（load|instantiate|call）/ data.detail（原始错误文本）/ data.logs / data.ms，-32602 带 data.param/data.min/data.max/data.got。"

@@ -16,6 +16,8 @@ void register_builtin_tools(ToolRegistry &r_registry) {
 	// runtime 最后：它不依赖任何编辑器全局，但保持"越靠后越不会覆盖前面"的
 	// 既有约定，避免将来加同名工具时行为不确定。
 	register_runtime_tools(r_registry);
+	register_logs_tools(r_registry);
+	register_script_tools(r_registry);
 }
 
 } // namespace agenthost

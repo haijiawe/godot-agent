@@ -11,7 +11,7 @@ forbidden: []
 这份文件是**给下一个会话（人或 agent）的第一份读物**。它只写"现在真实是什么样、
 从哪继续、怎么验证"。设计理由在 `docs/`，硬规则在 `AGENTS.md`，这里不复述。
 
-最后更新：2026-11-18，对应提交 `7b56899`。
+最后更新：2026-11-24（"快赢三件"落地后）。当前提交见 `git log -1`；本文件随每次功能提交一起改。
 
 ---
 
@@ -19,15 +19,38 @@ forbidden: []
 
 引擎内模块（C++）+ Rust 控制面 + Python 验证脚本，**全部已落地并在真机上跑通**：
 
-- 工具面 **52 个 / 122 个参数**，规格里的每一个都真机可见、可用。
-- 七套真机集成测试全绿：**M1 259 / M3 134 / UI 113 / T3 117 / M4 71 / game 50 / runtime 47**，0 失败。
+- 工具面 **55 个 / 127 个参数**，规格里的每一个都真机可见、可用。
+- 十套真机集成测试全绿：**M1 277 / M3 134 / UI 113 / T3 134 / M4 71 / game 50 / runtime 47
+  / batch 81 / logs 39 / script 40**，0 失败（T3 / logs / script 各 1 条已知 WARN）。
 - 真模型验收：`llm_e2e.py` 九条 9/9；`llm_bigscene.py` 400 兄弟 + 12 层深链 3/3。
 - 引擎内 LLM 循环（`agent.llm.*` + 停靠面板）真机跑通。
 - `dist/` 可分发，`tools/package.py --check` 八项全绿。
-- 工作树干净，`main` 一支 36 个提交，**没有 remote**（推 GitHub 是将来事）。
+- 工作树干净，`main` 一支（提交数见 `git rev-list --count HEAD`），
+  remote 为 `https://github.com/haijiawe/godot-agent`（**私有**）。
 
 **唯一没有实现的是"危险/反射工具族"里的一部分**（能力位已授予但没有工具），
 以及协议规格里的二进制旁路。见 §4。
+
+### 0.1 开发到哪了（2026-11-24 快照）
+
+按 `docs/18` §7 的排序，第 1、2 条已完成，另外补掉两个散落缺口：
+
+| docs/18 §7 | 状态 |
+|---|---|
+| ① 运行时闭环（冻结时钟 / 注入命名 action / 读运行时状态） | ✅ 提交 `1bc0699`（runtime 五个工具） |
+| ② 快赢三件：`tools.batch` / `script.test_run` / `logs.read`+`logs.list` | ✅ 本次提交 |
+| — 补：`scene.node.set` 的 OBJECT 属性赋值（docs/16 §7.58） | ✅ 本次提交（G11 从缺口探针转为 22 条正例） |
+| — 补：游戏运行模式必然崩溃（`EditorNode` 裸解引用） | ✅ 提交 `e848893`，并有常驻回归 `--tests game` |
+
+**下一步从这里接**（都还没做）：
+
+1. **③ 视觉**：`image_url` 内容块 + 工具结果按类型截断。现状仍是
+   `dispatch/llm_protocol.cpp` 的 `tool_result_to_content` 一刀切 6000 字符，
+   base64 截图到模型手里必然半截。这是"agent 能看图"的唯一堵点。
+2. **④ 域宽度**：`script.create` / `script.patch`、animation、TileMap / GridMap。
+3. **⑤ 可选**：薄插件原型，量"深 fork 到底比插件多拿了什么"（docs/18 §5）。
+4. 散落：**步进 N 帧**（同步工具在一帧内等不了 N 帧，要走 M4 任务队列分帧）；
+   二进制旁路（`__bin__` 引用 + 出站帧）规格已定、实现未接。
 
 ---
 
@@ -72,7 +95,7 @@ $exe = 'D:\Godot\bin\godot.windows.editor.x86_64.console.exe'
 python run_engine.py --tests all --agent-write --exe $exe
 python run_engine.py --tests t3 --exe $exe
 
-# 五个客户端自检（不需要引擎）
+# 十条客户端自检（不需要引擎）
 python run_all.py --self-test-only
 
 # 提交前机械检查（几秒，不需要引擎）
@@ -84,7 +107,7 @@ python tools/pre-commit.py
 与 `dist/`、与所有脚本里写死的路径都不一致，而且会触发一次近六分钟的全量重编。
 
 三校验（改 specs 或工具后必跑）：`tools/check-layout.py`、`tools/gen-protocol.py --check`、
-`tools/gen-schema.py --check`（47 工具 / 114 参数）。控制面：`cd control-plane; cargo test --workspace --offline`。
+`tools/gen-schema.py --check`（55 工具 / 127 参数）。控制面：`cd control-plane; cargo test --workspace --offline`。
 
 ---
 
@@ -92,16 +115,16 @@ python tools/pre-commit.py
 
 | 项目 | 数字 |
 |---|---|
-| 工具规格 | 52 个工具 / 122 个参数（scene 13/40、resource 9/17、editor_ui 25/57、runtime 5/8） |
-| 分层 | T1 23 / T2 17 / T3 7 |
-| 启动档可见数 | 只读 **7 能力位 / 18 工具**；写档 **15 / 40**；危险档 **23 / 47** |
-| 集成测试 | M1 259 / M3 134 / UI 113 / T3 117（1 已知 WARN）/ M4 71 / game 50 / runtime 47 |
-| 目录规则 | 45 条登记 / 44 目录 / error 0 warn 0 |
-| 坑清单 | `docs/16-gotchas.md` §7.1 – §7.62（62 条，每条都真实发生过） |
+| 工具规格 | 55 个工具 / 127 个参数（scene 13/40、resource 9/17、editor_ui 25/57、runtime 5/8、logs 2/3、script 1/2） |
+| 分层 | T1 27 / T2 21 / T3 7 |
+| 启动档可见数 | 只读 **7 能力位 / 20 工具**；写档 **15 / 42**；危险档 **23 / 52** |
+| 集成测试 | M1 277 / M3 134 / UI 113 / T3 134（1 已知 WARN）/ M4 71 / game 50 / runtime 47 / batch 81 / logs 39（1 WARN）/ script 40（1 WARN） |
+| 目录规则 | 50 条登记 / 49 目录 / error 0 warn 0 |
+| 坑清单 | `docs/16-gotchas.md` §7.1 – §7.63（63 条，每条都真实发生过） |
 | 二进制 | 构建于 2026-11-18 04:54:34，sha256 前 16 位 `059ebd4d601730fd` |
 
 写进代码的断言与这些数字绑定（`control-plane/crates/schema/src/lib.rs` 的
-`tool_count_is_47` / `param_count_is_stable` / `tier_counts_are_stable`）。
+`tool_count_is_55` / `param_count_is_stable` / `tier_counts_are_stable`）。
 **加工具必须同时改这三处断言 + `gen-schema.py` 重生成 + `test_t3.py` 的常量**，
 否则 `cargo test` 与 T3 会红——这是故意的，数字变了应该在 diff 里被看见。
 
@@ -175,12 +198,14 @@ python tools/pre-commit.py
 而不是 base64 → 两个截图工具 + 客户端两处 + M4/T3 断言。**风险中等**：帧序错位会让连接直接废掉
 （这也是客户端"必须收下但先不管"那条注释的由来）。
 
-### 4.3 已知缺口（`docs/16 §7.58` 冻结，是缺口不是 bug）
+### 4.3 已知缺口（冻结成断言，是缺口不是 bug）
 
-1. `scene.node.set` 不接受资源句柄作 OBJECT 属性值（`coerce_to_type` 无 OBJECT 分支）→
-   "创建材质 → 挂到 MeshInstance3D" 走不通，T3 的 G11 已把它冻结成断言。
-2. 没有工具接受资源句柄做实例级属性读写（`resource.info` 只收 path）。
-3. `engine.classdb.create` v1 不接受构造参数。
+1. 没有工具接受资源句柄做实例级属性读写（`resource.info` 只收 path）。
+2. `engine.classdb.create` v1 不接受构造参数。
+
+`scene.node.set` 那条（OBJECT 属性值）**已经补上**：整数句柄经 `HandleTable` 解析，
+`PROPERTY_HINT_RESOURCE_TYPE` 逐个 `is_class()` 校验，`null`/`0` 清空，不兼容回 `-32602`
+并带 `property`/`expected`/`got`（`docs/16 §7.58` 已标为已修复，T3 的 G11 组现在是正例）。
 
 ### 4.0 竞品调研的结论（读 `docs/18-competitive-analysis.md`）
 
@@ -197,9 +222,10 @@ python tools/pre-commit.py
    - **运行时自证**：[satelliteoflove/godot-mcp](https://github.com/satelliteoflove/godot-mcp)
      有冻结时钟 / 精确步进 / 真输入注入 / 读运行时实体状态；我们只有编辑器内。
    - **视觉**：我们 `image_url` 零处 + 工具结果一刀切截 6000 字符（见 §4.2）。
-   - **域宽度**：47 vs hi-godot 120+ ops / tug 157（动画、TileMap、GridMap、音频总线）。
-3. **快赢三件**（对标 hi-godot，一两天可追平）：`batch_execute`（原子回滚）、
-   `test_run`（跑 GDScript 套件）、`logs_read`（日志分源）。
+   - **域宽度**：55 vs hi-godot 120+ ops / tug 157（动画、TileMap、GridMap、音频总线）。
+3. **快赢三件已经做完**（对标 hi-godot）：`tools.batch`（原子回滚，批处理）、
+   `script.test_run`（跑 GDScript 套件）、`logs.list` / `logs.read`（日志分源）。
+   —— 这三件落地后工具面从 44 涨到 55，见 §3。
 
 **开放问题（未验证，别当结论用）**：Solers 的设计原则第 7 条说"能用插件验证的，不急着
 深 fork"。我们的深 fork 选择还没被证明更优——只证明了"拿到了插件拿不到的几件事"，
@@ -216,7 +242,7 @@ python tools/pre-commit.py
 
 ## 5. 陷阱速查（会重复踩的）
 
-完整 58 条在 `docs/16-gotchas.md`。最近几条最容易再犯：
+完整 63 条在 `docs/16-gotchas.md`。最近几条最容易再犯：
 
 | 条目 | 一句话 |
 |---|---|
@@ -246,7 +272,8 @@ python tools/pre-commit.py
 - 不要改 `D:\Godot` 里的上游文件（除 `engine/patches/` 里已登记的中文界面补丁）。
 - 不要在仓库里写 `*.log`（构建日志写 `%TEMP%`，`check-layout.py` 会 error）。
 - 不要为让检查变绿而放宽检查（放宽过一次，下一个坑就抓不到了）。
-- 不要在 `tools/builtin/` 下**直接**加第 16 个文件：直接子项 15 已是全局 `max_width` 上限，
-  新工具请按概念下沉子目录（先例：`tools/builtin/resource/`、`tools/builtin/input/`），
+- 不要在 `tools/builtin/` 下**直接**加第 17 个文件：直接子项已经顶到 `specs/layout.toml`
+  给该条目的 `max_width = 16` 上限，新工具请按概念下沉子目录（先例：`tools/builtin/resource/`、
+  `tools/builtin/input/`、`tools/builtin/logs/`、`tools/builtin/script/`），
   并在 `SCsub` 里显式加一行（它不是递归 glob）。
 - 中文一律写 `String::utf8("...")`；裸中文字面量会被 `String(const char*)` 按 Latin-1 解码成乱码。

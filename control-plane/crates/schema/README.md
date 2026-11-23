@@ -9,7 +9,7 @@ max_files: 15
 -->
 # crates/schema — 工具 schema
 
-把 `specs/tools/*.toml` 里 44 个工具的契约，变成 LLM 与 MCP 客户端能直接吃的
+把 `specs/tools/*.toml` 里 55 个工具的契约，变成 LLM 与 MCP 客户端能直接吃的
 `inputSchema`。**这里不执行任何工具**——执行在引擎侧（`engine/modules/agenthost`）。
 这个 crate 只回答两个问题：*有哪些工具*、*每个工具收什么参数*。
 
@@ -20,7 +20,7 @@ specs/tools/*.toml                 ← 唯一事实来源（人写）
         │
         │  python tools/gen-schema.py
         ▼
-src/tools.gen.rs                   ← 生成物，DO NOT EDIT（827 行 / 44 工具 / 121 参数）
+src/tools.gen.rs                   ← 生成物，DO NOT EDIT（986 行 / 55 工具 / 127 参数）
         │
         │  lib.rs（手写：all / by_namespace / by_tier / json_schema）
         ▼
@@ -55,7 +55,7 @@ Rust 模块名不能带点，所以 `lib.rs` 用 `#[path = "tools.gen.rs"] pub m
 
 | 函数 | 用途 |
 |---|---|
-| `all() -> &'static [ToolDef]` | 全部 44 个，按名字升序 |
+| `all() -> &'static [ToolDef]` | 全部 55 个，按名字升序 |
 | `find(name) -> Option<&ToolDef>` | 按名字查 |
 | `by_namespace(ns) -> Vec<&ToolDef>` | 按**名字首段**分组（不是定义文件） |
 | `by_tier("T1") -> Vec<&ToolDef>` | 按层级筛 |
@@ -108,7 +108,7 @@ Rust 模块名不能带点，所以 `lib.rs` 用 `#[path = "tools.gen.rs"] pub m
 cargo test -p agenthost-schema
 ```
 
-18 个测试，都是"契约被悄悄改掉就会红"的类型：工具总数 44、名字唯一且点分、无参工具只有
+18 个测试，都是"契约被悄悄改掉就会红"的类型：工具总数 55、名字唯一且点分、无参工具只有
 `editor.selection.get` 与 `engine.info` 两个（写死，新增无参工具必须动测试）、`undo=true`
 必须 `dry_run=true`、`depth` 的 `0/8/2` 必须活着传到 JSON Schema 里、bool 默认值不是字符串、
 每个工具渲染出的 schema 括号平衡且包含它自己的每个参数名。
