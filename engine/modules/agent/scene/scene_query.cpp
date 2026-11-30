@@ -168,7 +168,7 @@ static Variant sanitize_value(const Variant &p_value, Array &r_warnings, int p_d
 	}
 }
 
-static Dictionary node_dictionary(const String &p_path, const String &p_name, const String &p_type, int p_children, const Dictionary &p_properties = Dictionary(), int p_handle = 0) {
+static Dictionary node_dictionary(const String &p_path, const String &p_name, const String &p_type, int p_children, const Dictionary &p_properties = Dictionary(), int p_handle = 0, const Array &p_groups = Array(), const String &p_scene_file_path = String()) {
 	Dictionary d;
 	d["path"] = p_path;
 	d["name"] = p_name;
@@ -179,6 +179,12 @@ static Dictionary node_dictionary(const String &p_path, const String &p_name, co
 	}
 	if (p_handle > 0) {
 		d["handle"] = p_handle;
+	}
+	if (!p_groups.is_empty()) {
+		d["groups"] = p_groups;
+	}
+	if (!p_scene_file_path.is_empty()) {
+		d["scene_file_path"] = p_scene_file_path;
 	}
 	return d;
 }
@@ -295,7 +301,17 @@ static ToolResult query_packed_scene(ToolContext &p_ctx, const String &p_scene_p
 				warnings.push_back(vformat("properties truncated for %s", paths[i]));
 			}
 		}
-		nodes.push_back(node_dictionary(paths[i], String(state->get_node_name(i)), String(state->get_node_type(i)), children, properties));
+		Array groups;
+		const Vector<StringName> node_groups = state->get_node_groups(i);
+		for (int j = 0; j < node_groups.size(); j++) {
+			groups.push_back(String(node_groups[j]));
+		}
+		String instance_path;
+		const Ref<PackedScene> instance = state->get_node_instance(i);
+		if (instance.is_valid()) {
+			instance_path = instance->get_path();
+		}
+		nodes.push_back(node_dictionary(paths[i], String(state->get_node_name(i)), String(state->get_node_type(i)), children, properties, 0, groups, instance_path));
 	}
 
 	Dictionary data;
@@ -332,7 +348,13 @@ static void collect_current_nodes(Node *p_node, const String &p_path, int p_dept
 			written++;
 		}
 	}
-	r_nodes.push_back(node_dictionary(p_path, p_node->get_name(), p_node->get_class(), p_node->get_child_count(), properties));
+	Array groups;
+	List<Node::GroupInfo> group_list;
+	p_node->get_groups(&group_list);
+	for (const Node::GroupInfo &info : group_list) {
+		groups.push_back(String(info.name));
+	}
+	r_nodes.push_back(node_dictionary(p_path, p_node->get_name(), p_node->get_class(), p_node->get_child_count(), properties, 0, groups, p_node->get_scene_file_path()));
 	r_count++;
 	if (p_depth >= p_max_depth) {
 		return;

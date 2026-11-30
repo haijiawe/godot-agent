@@ -91,6 +91,7 @@ class AgentHost : public Object {
 	String _mode_name() const;
 	String _next_call_id();
 	void _prune_confirmations();
+	String _issue_confirmation(const String &p_session_id, const String &p_tool, const String &p_args_sha256);
 	void _record_audit(const Dictionary &p_entry);
 	Dictionary _session_to_dict(const AgentSession &p_session) const;
 	ToolResult _call_tool_in_session(const String &p_session_id, const StringName &p_name, const Dictionary &p_args, bool p_dry_run, bool p_legacy_confirmed, const String &p_confirm_token, int64_t p_timeout_ms, const String &p_call_id);

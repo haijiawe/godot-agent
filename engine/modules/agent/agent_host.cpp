@@ -628,13 +628,7 @@ Dictionary AgentHost::request_confirmation(const String &p_session_id, const Str
 	}
 	_prune_confirmations();
 	const String digest = args_digest(validated);
-	Confirmation *confirmation = memnew(Confirmation);
-	confirmation->session_id = session->id;
-	confirmation->tool = String(p_name);
-	confirmation->args_sha256 = digest;
-	confirmation->expires_ms = OS::get_singleton()->get_ticks_msec() + 60000;
-	const String token = "cfm-" + itos(int64_t(++confirmation_counter)) + "-" + itos(int64_t(OS::get_singleton()->get_ticks_usec()));
-	confirmations[token] = confirmation;
+	const String token = _issue_confirmation(session->id, String(p_name), digest);
 
 	Dictionary out;
 	out["ok"] = true;
@@ -644,9 +638,22 @@ Dictionary AgentHost::request_confirmation(const String &p_session_id, const Str
 	data["tool"] = String(p_name);
 	data["session_id"] = session->id;
 	data["args_sha256"] = digest;
+	data["action"] = String(p_name);
 	data["expires_in_ms"] = 60000;
 	out["data"] = data;
 	return out;
+}
+
+String AgentHost::_issue_confirmation(const String &p_session_id, const String &p_tool, const String &p_args_sha256) {
+	_prune_confirmations();
+	Confirmation *confirmation = memnew(Confirmation);
+	confirmation->session_id = p_session_id;
+	confirmation->tool = p_tool;
+	confirmation->args_sha256 = p_args_sha256;
+	confirmation->expires_ms = OS::get_singleton()->get_ticks_msec() + 60000;
+	const String token = "cfm-" + itos(int64_t(++confirmation_counter)) + "-" + itos(int64_t(OS::get_singleton()->get_ticks_usec()));
+	confirmations[token] = confirmation;
+	return token;
 }
 
 Dictionary AgentHost::get_call(const String &p_call_id) const {
@@ -711,35 +718,36 @@ ToolResult AgentHost::_call_tool_in_session(const String &p_session_id, const St
 	if (p_args.has("dry_run")) {
 		effective_dry_run = bool(validated["dry_run"]);
 	}
-	const bool needs_confirmation = def->requires_confirmation && !effective_dry_run;
-	if (needs_confirmation) {
-		if (!p_confirm_token.is_empty()) {
-			_prune_confirmations();
-			HashMap<String, Confirmation *>::Iterator it = confirmations.find(p_confirm_token);
-			Confirmation *confirmation = it ? it->value : nullptr;
-			if (confirmation == nullptr || confirmation->used ||
-					confirmation->session_id != session->id ||
-					confirmation->tool != String(p_name)) {
-				Dictionary data;
-				data["tool"] = String(p_name);
-				data["fix"] = "request_confirmation() again; tokens are single-use and bound to one session";
-				return ToolResult::failure(err::UNKNOWN_TOKEN, "confirmation token is unknown, expired or already used", data);
-			}
-			const String digest = args_digest(validated);
-			if (confirmation->args_sha256 != digest) {
-				Dictionary data;
-				data["tool"] = String(p_name);
-				data["fix"] = "the arguments changed; request a new confirmation token";
-				return ToolResult::failure(err::UNKNOWN_TOKEN, "confirmation token does not match these arguments", data);
-			}
-			confirmation->used = true;
-		} else if (!p_legacy_confirmed) {
+	bool confirmation_satisfied = false;
+	if (!p_confirm_token.is_empty() && !effective_dry_run) {
+		_prune_confirmations();
+		HashMap<String, Confirmation *>::Iterator it = confirmations.find(p_confirm_token);
+		Confirmation *confirmation = it ? it->value : nullptr;
+		if (confirmation == nullptr || confirmation->used ||
+				confirmation->session_id != session->id ||
+				confirmation->tool != String(p_name)) {
 			Dictionary data;
 			data["tool"] = String(p_name);
-			data["session_id"] = session->id;
-			data["fix"] = "call request_confirmation(), then retry with options.confirm_token";
-			return ToolResult::failure(err::CONFIRMATION_REQUIRED, "this tool changes state and requires confirmation", data);
+			data["fix"] = "request_confirmation() again; tokens are single-use and bound to one session";
+			return ToolResult::failure(err::UNKNOWN_TOKEN, "confirmation token is unknown, expired or already used", data);
 		}
+		const String digest = args_digest(validated);
+		if (confirmation->args_sha256 != digest) {
+			Dictionary data;
+			data["tool"] = String(p_name);
+			data["fix"] = "the arguments changed; request a new confirmation token";
+			return ToolResult::failure(err::UNKNOWN_TOKEN, "confirmation token does not match these arguments", data);
+		}
+		confirmation->used = true;
+		confirmation_satisfied = true;
+	}
+	const bool needs_confirmation = def->requires_confirmation && !effective_dry_run;
+	if (needs_confirmation && !confirmation_satisfied && !p_legacy_confirmed) {
+		Dictionary data;
+		data["tool"] = String(p_name);
+		data["session_id"] = session->id;
+		data["fix"] = "call request_confirmation(), then retry with options.confirm_token";
+		return ToolResult::failure(err::CONFIRMATION_REQUIRED, "this tool changes state and requires confirmation", data);
 	}
 
 	if (session->cancel.is_cancelled()) {
@@ -779,7 +787,7 @@ ToolResult AgentHost::_call_tool_in_session(const String &p_session_id, const St
 	ctx.cancel = &session->cancel;
 	ctx.args = validated;
 	ctx.dry_run = effective_dry_run;
-	ctx.confirmed = p_legacy_confirmed || needs_confirmation;
+	ctx.confirmed = p_legacy_confirmed || confirmation_satisfied;
 	ctx.call_id = call_id;
 	ctx.session_id = session->id;
 	ctx.deadline_ms = deadline_ms;
@@ -791,6 +799,27 @@ ToolResult AgentHost::_call_tool_in_session(const String &p_session_id, const St
 		session->write_active = false;
 		session->write_tool = String();
 		session->write_started_ms = 0;
+	}
+
+	if (result.code == err::CONFIRMATION_REQUIRED && !effective_dry_run) {
+		const String request = result.data.get("confirm_request", String());
+		if (ctx.confirmed) {
+			Dictionary data;
+			data["tool"] = String(p_name);
+			return ToolResult::failure(err::INTERNAL, "tool requested confirmation after it was already confirmed", data);
+		}
+		if (request.is_empty()) {
+			Dictionary data;
+			data["tool"] = String(p_name);
+			return ToolResult::failure(err::INTERNAL, "tool returned confirmation_required without data.confirm_request", data);
+		}
+		const String token = _issue_confirmation(session->id, String(p_name), args_digest(validated));
+		Dictionary data = result.data;
+		data["tool"] = String(p_name);
+		data["action"] = request;
+		data["confirm_token"] = token;
+		data["expires_in_ms"] = 60000;
+		result = ToolResult::failure(err::CONFIRMATION_REQUIRED, result.message, data);
 	}
 
 	const int64_t elapsed_us = int64_t(Time::get_singleton()->get_ticks_usec() - started);

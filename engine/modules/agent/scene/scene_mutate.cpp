@@ -3,12 +3,14 @@
 #include "agent_host.h"
 #include "core/config/engine.h"
 #include "core/errors.h"
+#include "core/io/resource_loader.h"
 #include "core/math/color.h"
 #include "core/math/math_funcs.h"
 #include "core/object/class_db.h"
 #include "core/object/object.h"
 #include "resource/resource_value.h"
 #include "scene/main/node.h"
+#include "scene/resources/packed_scene.h"
 #include "scene/scene_node_store.h"
 
 #ifdef TOOLS_ENABLED
@@ -21,6 +23,8 @@ namespace agent {
 namespace {
 
 constexpr int SCENE_MUTATE_MAX_OPERATIONS = 256;
+constexpr int SCENE_BULK_DELETE_NODE_THRESHOLD = 10;
+constexpr int SCENE_BULK_DELETE_OPERATION_THRESHOLD = 2;
 
 struct CreateStep {
 	Node *node = nullptr;
@@ -28,7 +32,22 @@ struct CreateStep {
 	String parent_path;
 	String requested_name;
 	String name;
+	String scene_path;
 	Dictionary properties;
+	Vector<String> groups;
+};
+
+struct GroupEntry {
+	String name;
+	bool persistent = true;
+};
+
+struct GroupStep {
+	Node *node = nullptr;
+	String node_path;
+	Vector<String> add;
+	Vector<GroupEntry> remove;
+	int operation_index = 0;
 };
 
 struct SetStep {
@@ -508,6 +527,47 @@ static bool get_operation_string(const Dictionary &p_op, const String &p_key, St
 	return true;
 }
 
+static bool get_group_names(const Dictionary &p_op, const String &p_key, Vector<String> &r_out, String &r_error) {
+	r_out.clear();
+	if (!p_op.has(p_key)) {
+		return true;
+	}
+	if (p_op[p_key].get_type() != Variant::ARRAY) {
+		r_error = p_key + " must be an array of non-empty strings";
+		return false;
+	}
+	const Array names = p_op[p_key];
+	for (int i = 0; i < names.size(); i++) {
+		if (names[i].get_type() != Variant::STRING) {
+			r_error = p_key + " must contain only strings";
+			return false;
+		}
+		const String name = String(names[i]).strip_edges();
+		if (name.is_empty()) {
+			r_error = p_key + " cannot contain an empty group name";
+			return false;
+		}
+		if (r_out.has(name)) {
+			r_error = p_key + " contains duplicate group '" + name + "'";
+			return false;
+		}
+		r_out.push_back(name);
+	}
+	return true;
+}
+
+static bool group_info(Node *p_node, const StringName &p_group, Node::GroupInfo &r_info) {
+	List<Node::GroupInfo> groups;
+	p_node->get_groups(&groups);
+	for (const Node::GroupInfo &info : groups) {
+		if (info.name == p_group) {
+			r_info = info;
+			return true;
+		}
+	}
+	return false;
+}
+
 static ToolResult stale_handle_result(int p_handle, int p_index) {
 	Dictionary data;
 	data["operation_index"] = p_index;
@@ -665,6 +725,7 @@ ToolResult tool_scene_mutate(ToolContext &p_ctx) {
 	Vector<DeleteStep> deletes;
 	Vector<ReparentStep> reparents;
 	Vector<ConnectStep> connects;
+	Vector<GroupStep> group_steps;
 	Vector<String> target_paths;
 	Array steps;
 	Array warnings;
@@ -682,13 +743,17 @@ ToolResult tool_scene_mutate(ToolContext &p_ctx) {
 		if (op_name == "create") {
 			String type;
 			String name;
+			String scene_path;
 			Node *parent = nullptr;
 			ToolResult parent_failure;
 			if (!resolve_node_argument(p_ctx, scene_root, op, "parent", "parent_handle", "create parent", i, parent, parent_failure)) {
 				return parent_failure;
 			}
-			if (!get_operation_string(op, "type", type)) {
-				return invalid_op("create is missing type", i, "type", "string", "missing");
+			const bool has_type = op.has("type");
+			const bool has_scene = op.has("scene_path");
+			if (has_type == has_scene) {
+				return invalid_op("create requires exactly one of type or scene_path", i, has_type ? "scene_path" : "type",
+						"exactly one of type|scene_path", has_type ? "both" : "missing");
 			}
 			if (!get_operation_string(op, "name", name)) {
 				return invalid_op("create is missing name", i, "name", "string", "missing");
@@ -696,16 +761,54 @@ ToolResult tool_scene_mutate(ToolContext &p_ctx) {
 			if (name.is_empty() || name.validate_node_name() != name) {
 				return invalid_op("create name is not a valid node name", i, "name", "valid node name", name);
 			}
-			if (!ClassDB::class_exists(type) || !ClassDB::can_instantiate(type)) {
-				return invalid_op("create type cannot be instantiated", i, "type", "instantiable Node class", type);
-			}
-			Object *object = ClassDB::instantiate(type);
-			Node *node = Object::cast_to<Node>(object);
-			if (node == nullptr) {
-				if (object != nullptr) {
-					memdelete(object);
+			Node *node = nullptr;
+			if (has_type) {
+				if (!get_operation_string(op, "type", type)) {
+					return invalid_op("create type must be a string", i, "type", "string", "missing");
 				}
-				return invalid_op("create type is not a Node", i, "type", "Node subclass", type);
+				if (!ClassDB::class_exists(type) || !ClassDB::can_instantiate(type)) {
+					return invalid_op("create type cannot be instantiated", i, "type", "instantiable Node class", type);
+				}
+				Object *object = ClassDB::instantiate(type);
+				node = Object::cast_to<Node>(object);
+				if (node == nullptr) {
+					if (object != nullptr) {
+						memdelete(object);
+					}
+					return invalid_op("create type is not a Node", i, "type", "Node subclass", type);
+				}
+			} else {
+				if (!get_operation_string(op, "scene_path", scene_path) || scene_path.is_empty()) {
+					return invalid_op("create scene_path must be a non-empty string", i, "scene_path", "res:// .tscn/.scn", "missing");
+				}
+				const PathResolution resolved = p_ctx.host->get_path_sandbox().resolve(scene_path);
+				if (!resolved.ok || !resolved.logical.begins_with("res://")) {
+					Dictionary data;
+					data["operation_index"] = i;
+					data["param"] = "scene_path";
+					data["path"] = scene_path;
+					return ToolResult::failure(resolved.ok ? "invalid_params" : resolved.error_code,
+							resolved.ok ? "scene_path must be a res:// path" : resolved.error_message, data);
+				}
+				const String extension = resolved.logical.get_extension().to_lower();
+				if (extension != "tscn" && extension != "scn") {
+					return invalid_op("create scene_path must point to a packed scene", i, "scene_path", "res:// .tscn/.scn", resolved.logical);
+				}
+				Error load_error = OK;
+				const Ref<PackedScene> packed = ResourceLoader::load(resolved.logical, "PackedScene", ResourceLoader::CACHE_MODE_REUSE, &load_error);
+				if (packed.is_null()) {
+					Dictionary data;
+					data["operation_index"] = i;
+					data["param"] = "scene_path";
+					data["path"] = resolved.logical;
+					data["error"] = int(load_error);
+					return ToolResult::failure("invalid_params", "create scene_path cannot be loaded as a PackedScene", data);
+				}
+				node = packed->instantiate(PackedScene::GEN_EDIT_STATE_INSTANCE);
+				if (node == nullptr) {
+					return invalid_op("create scene_path could not be instantiated", i, "scene_path", "instantiable PackedScene", resolved.logical);
+				}
+				type = node->get_class();
 			}
 			Dictionary properties;
 			if (!get_properties(op, properties)) {
@@ -724,6 +827,24 @@ ToolResult tool_scene_mutate(ToolContext &p_ctx) {
 				memdelete(node);
 				return invalid_op("create property is invalid", i, property, expected, got);
 			}
+			Vector<String> groups;
+			String group_error;
+			if (!get_group_names(op, "groups", groups, group_error)) {
+				memdelete(node);
+				return invalid_op(group_error, i, "groups", "array of non-empty strings", group_error);
+			}
+			Vector<String> applied_groups;
+			for (int j = 0; j < groups.size(); j++) {
+				if (node->is_in_group(StringName(groups[j]))) {
+					Dictionary warning;
+					warning["kind"] = "group_exists";
+					warning["node"] = name;
+					warning["group"] = groups[j];
+					warnings.push_back(warning);
+				} else {
+					applied_groups.push_back(groups[j]);
+				}
+			}
 			plan.owned.push_back(node);
 			CreateStep step;
 			step.node = node;
@@ -731,7 +852,9 @@ ToolResult tool_scene_mutate(ToolContext &p_ctx) {
 			step.parent_path = logical_path(scene_root, parent);
 			step.requested_name = name;
 			step.name = chosen_name;
+			step.scene_path = scene_path;
 			step.properties = values;
+			step.groups = applied_groups;
 			creates.push_back(step);
 
 			const String path = logical_path(scene_root, parent) + "/" + chosen_name;
@@ -745,9 +868,16 @@ ToolResult tool_scene_mutate(ToolContext &p_ctx) {
 			plan_step["op"] = "create";
 			plan_step["parent"] = step.parent_path;
 			plan_step["type"] = type;
+			if (!scene_path.is_empty()) {
+				plan_step["scene_path"] = scene_path;
+				plan_step["instance"] = true;
+			}
 			plan_step["name"] = chosen_name;
 			plan_step["requested_name"] = name;
 			plan_step["properties"] = values;
+			if (!groups.is_empty()) {
+				plan_step["groups"] = groups;
+			}
 			steps.push_back(plan_step);
 		} else if (op_name == "set") {
 			Node *node = nullptr;
@@ -876,6 +1006,71 @@ ToolResult tool_scene_mutate(ToolContext &p_ctx) {
 			plan_step["parent"] = step.new_parent_path;
 			plan_step["index"] = new_index;
 			steps.push_back(plan_step);
+		} else if (op_name == "group") {
+			Node *node = nullptr;
+			ToolResult node_failure;
+			if (!resolve_node_argument(p_ctx, scene_root, op, "node", "handle", "group node", i, node, node_failure)) {
+				return node_failure;
+			}
+			Vector<String> add;
+			Vector<String> remove;
+			String group_error;
+			if (!get_group_names(op, "add", add, group_error) || !get_group_names(op, "remove", remove, group_error)) {
+				return invalid_op(group_error, i, "groups", "array of non-empty strings", group_error);
+			}
+			if (add.is_empty() && remove.is_empty()) {
+				return invalid_op("group requires add or remove", i, "add", "non-empty add or remove array", "missing");
+			}
+			for (int j = 0; j < add.size(); j++) {
+				if (remove.has(add[j])) {
+					return invalid_op("group cannot be added and removed in the same operation", i, "add", "group not also in remove", add[j]);
+				}
+			}
+			GroupStep step;
+			step.node = node;
+			step.node_path = logical_path(scene_root, node);
+			step.operation_index = i;
+			for (int j = 0; j < add.size(); j++) {
+				if (node->is_in_group(StringName(add[j]))) {
+					Dictionary warning;
+					warning["kind"] = "group_exists";
+					warning["node"] = step.node_path;
+					warning["group"] = add[j];
+					warnings.push_back(warning);
+				} else {
+					step.add.push_back(add[j]);
+				}
+			}
+			for (int j = 0; j < remove.size(); j++) {
+				Node::GroupInfo info;
+				if (!group_info(node, StringName(remove[j]), info)) {
+					Dictionary warning;
+					warning["kind"] = "group_missing";
+					warning["node"] = step.node_path;
+					warning["group"] = remove[j];
+					warnings.push_back(warning);
+				} else {
+					GroupEntry entry;
+					entry.name = remove[j];
+					entry.persistent = info.persistent;
+					step.remove.push_back(entry);
+				}
+			}
+			group_steps.push_back(step);
+			Dictionary plan_step;
+			plan_step["op"] = "group";
+			plan_step["node"] = step.node_path;
+			Array added;
+			for (int j = 0; j < step.add.size(); j++) {
+				added.push_back(step.add[j]);
+			}
+			plan_step["added"] = added;
+			Array removed;
+			for (int j = 0; j < step.remove.size(); j++) {
+				removed.push_back(step.remove[j].name);
+			}
+			plan_step["removed"] = removed;
+			steps.push_back(plan_step);
 		} else if (op_name == "connect") {
 			Node *source = nullptr;
 			Node *target = nullptr;
@@ -952,7 +1147,7 @@ ToolResult tool_scene_mutate(ToolContext &p_ctx) {
 			plan_step["persistent"] = persistent;
 			steps.push_back(plan_step);
 		} else {
-			return invalid_op("unknown scene operation", i, "op", "create|set|delete|reparent|connect", op_name);
+			return invalid_op("unknown scene operation", i, "op", "create|set|delete|reparent|group|connect", op_name);
 		}
 	}
 
@@ -963,6 +1158,16 @@ ToolResult tool_scene_mutate(ToolContext &p_ctx) {
 			if (is_ancestor_path(deleted.node_path, step.source_path) || is_ancestor_path(deleted.node_path, step.target_path)) {
 				return invalid_op("connect cannot reference a node deleted in the same batch", step.operation_index, "node",
 						"node outside the deleted subtree", step.source_path);
+			}
+		}
+	}
+	for (int i = 0; i < group_steps.size(); i++) {
+		const GroupStep &step = group_steps[i];
+		for (int j = 0; j < deletes.size(); j++) {
+			const DeleteStep &deleted = deletes[j];
+			if (is_ancestor_path(deleted.node_path, step.node_path)) {
+				return invalid_op("group cannot reference a node deleted in the same batch", step.operation_index, "node",
+						"node outside the deleted subtree", step.node_path);
 			}
 		}
 	}
@@ -981,6 +1186,17 @@ ToolResult tool_scene_mutate(ToolContext &p_ctx) {
 	}
 	data["removed"] = removed_total;
 	data["removed_subtree"] = removed_subtree_total;
+	const bool bulk_delete = deletes.size() >= SCENE_BULK_DELETE_OPERATION_THRESHOLD ||
+			removed_subtree_total > SCENE_BULK_DELETE_NODE_THRESHOLD;
+	if (bulk_delete && !p_ctx.dry_run && !p_ctx.confirmed) {
+		data["reason"] = "bulk_delete";
+		data["delete_operations"] = deletes.size();
+		data["node_threshold"] = SCENE_BULK_DELETE_NODE_THRESHOLD;
+		data["operation_threshold"] = SCENE_BULK_DELETE_OPERATION_THRESHOLD;
+		data["confirm_request"] = vformat("delete %d node(s) across %d delete operation(s)", removed_subtree_total, deletes.size());
+		data["fix"] = "call request_confirmation() or retry with the confirm_token returned by this response";
+		return ToolResult::failure("confirmation_required", "bulk delete requires confirmation", data);
+	}
 	if (p_ctx.dry_run) {
 		data["scene_version"] = int64_t(current_version);
 		return ToolResult::success(data, warnings);
@@ -991,8 +1207,12 @@ ToolResult tool_scene_mutate(ToolContext &p_ctx) {
 		const CreateStep &step = creates[i];
 		undo_redo->add_do_method(step.parent, "add_child", step.node);
 		undo_redo->add_do_method(step.node, "set_owner", scene_root);
+		for (int j = 0; j < step.groups.size(); j++) {
+			undo_redo->add_do_method(step.node, "add_to_group", StringName(step.groups[j]), true);
+			undo_redo->add_undo_method(step.node, "remove_from_group", StringName(step.groups[j]));
+		}
 		undo_redo->add_undo_method(step.parent, "remove_child", step.node);
-		undo_redo->add_undo_reference(step.node);
+		undo_redo->add_do_reference(step.node);
 	}
 	for (int i = 0; i < sets.size(); i++) {
 		const SetStep &step = sets[i];
@@ -1003,12 +1223,24 @@ ToolResult tool_scene_mutate(ToolContext &p_ctx) {
 			undo_redo->add_undo_property(step.node, property, step.old_values[property]);
 		}
 	}
+	for (int i = 0; i < group_steps.size(); i++) {
+		const GroupStep &step = group_steps[i];
+		for (int j = 0; j < step.add.size(); j++) {
+			undo_redo->add_do_method(step.node, "add_to_group", StringName(step.add[j]), true);
+			undo_redo->add_undo_method(step.node, "remove_from_group", StringName(step.add[j]));
+		}
+		for (int j = 0; j < step.remove.size(); j++) {
+			undo_redo->add_do_method(step.node, "remove_from_group", StringName(step.remove[j].name));
+			undo_redo->add_undo_method(step.node, "add_to_group", StringName(step.remove[j].name), step.remove[j].persistent);
+		}
+	}
 	for (int i = 0; i < deletes.size(); i++) {
 		const DeleteStep &step = deletes[i];
 		undo_redo->add_do_method(step.parent, "remove_child", step.node);
-		undo_redo->add_do_reference(step.node);
-		undo_redo->add_undo_method(step.parent, "add_child", step.node);
+		undo_redo->add_undo_method(step.parent, "add_child", step.node, true);
+		undo_redo->add_undo_method(step.parent, "move_child", step.node, step.index);
 		undo_redo->add_undo_method(step.node, "set_owner", scene_root);
+		undo_redo->add_undo_reference(step.node);
 	}
 	for (int i = 0; i < reparents.size(); i++) {
 		const ReparentStep &step = reparents[i];

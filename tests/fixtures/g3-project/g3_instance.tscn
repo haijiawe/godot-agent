@@ -1,0 +1,8 @@
+[gd_scene format=3]
+
+[node name="G3Instance" type="Node2D" groups=["instance_group"]]
+
+[node name="Label" type="Label" parent="."]
+offset_left = 4.0
+offset_top = 4.0
+text = "instanced"

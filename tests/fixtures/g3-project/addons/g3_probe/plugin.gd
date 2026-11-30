@@ -59,6 +59,9 @@ func _mutate(operations: Array, dry_run: bool = true, scene_path: String = "", b
 		args["base_version"] = base_version
 	return _call("scene.mutate", args, {"dry_run": dry_run})
 
+func _mutate_token(operations: Array, token: String, dry_run: bool = false) -> Dictionary:
+	return _call("scene.mutate", {"operations": operations}, {"dry_run": dry_run, "confirm_token": token})
+
 func _data(result: Dictionary) -> Dictionary:
 	var value = result.get("data", {})
 	return value if value is Dictionary else {}
@@ -95,6 +98,46 @@ func _handle_for(data: Dictionary, path: String) -> int:
 		if String(node.get("path", "")) == path:
 			return int(node.get("handle", 0))
 	return 0
+
+func _node_entry(data: Dictionary, path: String) -> Dictionary:
+	for item in Array(data.get("nodes", [])):
+		var node := Dictionary(item)
+		if String(node.get("path", "")) == path:
+			return node
+	return {}
+
+func _step(data: Dictionary, index: int) -> Dictionary:
+	var steps := Array(data.get("steps", []))
+	if index < 0 or index >= steps.size():
+		return {}
+	return Dictionary(steps[index])
+
+func _saved_node_groups(path: String, node_name: String) -> Array:
+	var packed = ResourceLoader.load(path, "", ResourceLoader.CACHE_MODE_IGNORE)
+	var groups: Array = []
+	if packed == null:
+		return groups
+	var state = packed.get_state()
+	for i in range(state.get_node_count()):
+		if String(state.get_node_name(i)) == node_name:
+			var names = state.get_node_groups(i)
+			for name in names:
+				groups.append(String(name))
+			break
+	return groups
+
+func _saved_instance_path(path: String, node_name: String) -> String:
+	var packed = ResourceLoader.load(path, "", ResourceLoader.CACHE_MODE_IGNORE)
+	if packed == null:
+		return ""
+	var state = packed.get_state()
+	for i in range(state.get_node_count()):
+		if String(state.get_node_name(i)) == node_name:
+			var instance = state.get_node_instance(i)
+			if instance != null:
+				return instance.get_path()
+			break
+	return ""
 
 func _saved_connection_signals(path: String) -> Array:
 	var packed = ResourceLoader.load(path, "", ResourceLoader.CACHE_MODE_IGNORE)
@@ -226,6 +269,69 @@ func _run() -> void:
 	var runtime_connect: Dictionary = _mutate([{"op": "connect", "node": ".", "signal": "runtime_signal", "target": ".", "method": "on_runtime_signal", "persistent": false}], false)
 	_check(String(runtime_connect.get("code", "")) == "ok" and root.is_connected("runtime_signal", Callable(root, "on_runtime_signal")), "signal_connect_runtime_ok", runtime_connect)
 
+	var group_create: Dictionary = _mutate([{"op": "create", "parent": "/root/G3Root", "type": "Node2D", "name": "Grouped", "groups": ["agent_group_a", "agent_group_b"]}], false)
+	_check(String(group_create.get("code", "")) == "ok" and _node("Grouped") != null, "group_create_ok", group_create)
+	var groups_query: Dictionary = _call("scene.query", {"root": "/root/G3Root", "depth": 1})
+	var grouped_groups := Array(_node_entry(_data(groups_query), "/root/G3Root/Grouped").get("groups", []))
+	_check(grouped_groups.has("agent_group_a") and grouped_groups.has("agent_group_b"), "group_create_query", grouped_groups)
+	_undo()
+	await _await_frames()
+	_check(_node("Grouped") == null, "group_create_undone")
+	_redo()
+	await _await_frames()
+	grouped_groups = Array(_node_entry(_data(_call("scene.query", {"root": "/root/G3Root", "depth": 1})), "/root/G3Root/Grouped").get("groups", []))
+	_check(_node("Grouped") != null and grouped_groups.has("agent_group_a") and grouped_groups.has("agent_group_b"), "group_create_redo_restores", grouped_groups)
+
+	var group_add: Dictionary = _mutate([{"op": "group", "node": "Marker", "add": ["agent_group_c"]}], false)
+	_check(String(group_add.get("code", "")) == "ok" and _node("Marker").is_in_group("agent_group_c"), "group_add_ok", group_add)
+	_undo()
+	await _await_frames()
+	_check(not _node("Marker").is_in_group("agent_group_c"), "group_add_undone")
+	_redo()
+	await _await_frames()
+	_check(_node("Marker").is_in_group("agent_group_c"), "group_add_redo_restores")
+
+	var duplicate_add: Dictionary = _mutate([{"op": "group", "node": "Marker", "add": ["agent_group_c"]}], false)
+	_check(String(duplicate_add.get("code", "")) == "ok" and Array(_step(_data(duplicate_add), 0).get("added", [])).is_empty() and Array(_data(duplicate_add).get("warnings", [])).size() == 1, "group_add_duplicate_noop", duplicate_add)
+	var group_remove: Dictionary = _mutate([{"op": "group", "node": "Marker", "remove": ["agent_group_c"]}], false)
+	_check(String(group_remove.get("code", "")) == "ok" and not _node("Marker").is_in_group("agent_group_c"), "group_remove_ok", group_remove)
+	_undo()
+	await _await_frames()
+	_check(_node("Marker").is_in_group("agent_group_c"), "group_remove_undo_restores")
+	var missing_remove: Dictionary = _mutate([{"op": "group", "node": "Marker", "remove": ["agent_group_missing"]}], false)
+	_check(String(missing_remove.get("code", "")) == "ok" and Array(_data(missing_remove).get("warnings", [])).size() == 1, "group_remove_missing_noop", missing_remove)
+	var group_delete_conflict: Dictionary = _mutate([{"op": "group", "node": "Grouped", "add": ["agent_group_d"]}, {"op": "delete", "node": "Grouped"}], false)
+	_check(String(group_delete_conflict.get("code", "")) == "invalid_params", "group_deleted_same_batch_rejected", group_delete_conflict)
+	_check(_node("Grouped") != null and not _node("Grouped").is_in_group("agent_group_d"), "group_delete_conflict_no_write")
+
+	var instance_create: Dictionary = _mutate([{"op": "create", "parent": "/root/G3Root", "name": "Inst", "scene_path": "res://g3_instance.tscn", "properties": {"position": [2, 3]}, "groups": ["instance_added"]}], false)
+	_check(String(instance_create.get("code", "")) == "ok" and _node("Inst") != null, "instance_create_ok", instance_create)
+	var instance_root := _node("Inst") as Node2D
+	_check(instance_root != null and instance_root.position == Vector2(2, 3), "instance_property_applied")
+	var instance_file_path := ""
+	if instance_root != null:
+		instance_file_path = instance_root.get_scene_file_path()
+	_check(instance_root != null and instance_file_path == "res://g3_instance.tscn", "instance_scene_path_preserved", instance_file_path)
+	_check(_node("Inst/Label") != null and String(_node("Inst/Label").text) == "instanced", "instance_children_present")
+	var instance_entry := _node_entry(_data(_call("scene.query", {"root": "/root/G3Root", "depth": 2})), "/root/G3Root/Inst")
+	_check(String(instance_entry.get("scene_file_path", "")) == "res://g3_instance.tscn", "instance_query_scene_path", instance_entry)
+	var instance_groups := Array(instance_entry.get("groups", []))
+	_check(instance_groups.has("instance_group") and instance_groups.has("instance_added"), "instance_groups_query", instance_groups)
+	_undo()
+	await _await_frames()
+	_check(_node("Inst") == null, "instance_create_undone")
+	_redo()
+	await _await_frames()
+	_check(_node("Inst") != null and _node("Inst/Label") != null, "instance_create_redo_restores")
+	_check(_node("Inst").is_in_group("instance_group") and _node("Inst").is_in_group("instance_added"), "instance_groups_redo_restores")
+
+	var both_create_sources: Dictionary = _mutate([{"op": "create", "parent": "/root/G3Root", "type": "Node2D", "scene_path": "res://g3_instance.tscn", "name": "BadInstance"}], false)
+	_check(String(both_create_sources.get("code", "")) == "invalid_params", "instance_type_and_scene_rejected", both_create_sources)
+	_check(_node("BadInstance") == null, "instance_type_and_scene_no_write")
+	var missing_scene: Dictionary = _mutate([{"op": "create", "parent": "/root/G3Root", "scene_path": "res://missing_instance.tscn", "name": "BadInstance"}], false)
+	_check(String(missing_scene.get("code", "")) == "invalid_params", "instance_missing_scene_rejected", missing_scene)
+	_check(_node("BadInstance") == null, "instance_missing_scene_no_write")
+
 	var handle_set: Dictionary = _mutate([{"op": "set", "handle": marker_handle, "properties": {"position": [7, 8]}}], false)
 	_check(String(handle_set.get("code", "")) == "ok", "handle_set_ok", handle_set)
 	_check(_node("Marker").position == Vector2(7, 8), "handle_set_applied")
@@ -281,6 +387,43 @@ func _run() -> void:
 	_redo()
 	await _await_frames()
 	_check(_count_prefix("Batch") == 100, "batch_redo_restores_all", _count_prefix("Batch"))
+
+	var bulk_ops: Array = []
+	for i in range(11):
+		bulk_ops.append({"op": "delete", "node": "Batch" + str(i)})
+	var bulk_dry: Dictionary = _mutate(bulk_ops, true)
+	_check(String(bulk_dry.get("code", "")) == "ok" and bool(_data(bulk_dry).get("applied", true)) == false and int(_data(bulk_dry).get("removed_subtree", 0)) == 11, "bulk_delete_dry_run_ok", bulk_dry)
+	var version_before_gate := int(_data(_call("scene.query", {"depth": 1})).get("scene_version", 0))
+	var bulk_gate: Dictionary = _mutate(bulk_ops, false)
+	var gate_data := _data(bulk_gate)
+	var gate_token := String(gate_data.get("confirm_token", ""))
+	_check(String(bulk_gate.get("code", "")) == "confirmation_required" and String(gate_data.get("reason", "")) == "bulk_delete" and gate_token.begins_with("cfm-"), "bulk_delete_requires_confirmation", bulk_gate)
+	_check(_count_prefix("Batch") == 100, "bulk_delete_unconfirmed_no_write")
+	_check(int(_data(_call("scene.query", {"depth": 1})).get("scene_version", 0)) == version_before_gate, "bulk_delete_unconfirmed_no_version")
+	var bulk_confirm: Dictionary = _mutate_token(bulk_ops, gate_token)
+	_check(String(bulk_confirm.get("code", "")) == "ok" and _count_prefix("Batch") == 89, "bulk_delete_confirmed_ok", bulk_confirm)
+	_undo()
+	await _await_frames()
+	_check(_count_prefix("Batch") == 100, "bulk_delete_undo_restores")
+	var bulk_reuse: Dictionary = _mutate_token(bulk_ops, gate_token)
+	_check(String(bulk_reuse.get("code", "")) == "unknown_token" and _count_prefix("Batch") == 100, "bulk_delete_token_single_use", bulk_reuse)
+
+	var multi_ops: Array = [{"op": "delete", "node": "Batch0"}, {"op": "delete", "node": "Batch1"}]
+	var multi_gate: Dictionary = _mutate(multi_ops, false)
+	var multi_token := String(_data(multi_gate).get("confirm_token", ""))
+	_check(String(multi_gate.get("code", "")) == "confirmation_required" and int(_data(multi_gate).get("delete_operations", 0)) == 2, "multi_delete_requires_confirmation", multi_gate)
+	_check(_count_prefix("Batch") == 100, "multi_delete_unconfirmed_no_write")
+	var multi_confirm: Dictionary = _mutate_token(multi_ops, multi_token)
+	_check(String(multi_confirm.get("code", "")) == "ok" and _count_prefix("Batch") == 98, "multi_delete_confirmed_ok", {"result": multi_confirm, "count": _count_prefix("Batch")})
+	_undo()
+	await _await_frames()
+	_check(_count_prefix("Batch") == 100, "multi_delete_undo_restores", {"count": _count_prefix("Batch"), "batch0": _node("Batch0") != null, "batch1": _node("Batch1") != null})
+
+	var single_delete: Dictionary = _mutate([{"op": "delete", "node": "Batch0"}], false)
+	_check(String(single_delete.get("code", "")) == "ok" and _count_prefix("Batch") == 99, "single_delete_no_confirmation", single_delete)
+	_undo()
+	await _await_frames()
+	_check(_count_prefix("Batch") == 100, "single_delete_undo_restores")
 
 	var batch_handles: Dictionary = _call("scene.query", {"root": "/root/G3Root", "depth": 1, "include_handles": true})
 	var batch0_handle := _handle_for(_data(batch_handles), "/root/G3Root/Batch0")
@@ -392,6 +535,14 @@ func _run() -> void:
 	_check(FileAccess.file_exists("res://g3_saved.tscn"), "save_as_file_exists")
 	var saved_text := FileAccess.get_file_as_string("res://g3_saved.tscn")
 	_check(saved_text.contains("G3Root") and saved_text.contains("Batch0"), "save_as_writes_scene_content", saved_text.substr(0, 120))
+	var saved_grouped_groups := _saved_node_groups("res://g3_saved.tscn", "Grouped")
+	_check(saved_grouped_groups.has("agent_group_a") and saved_grouped_groups.has("agent_group_b"), "group_create_persisted", saved_grouped_groups)
+	var saved_marker_groups := _saved_node_groups("res://g3_saved.tscn", "Marker")
+	_check(saved_marker_groups.has("agent_group_c"), "group_add_persisted", saved_marker_groups)
+	var saved_instance_path := _saved_instance_path("res://g3_saved.tscn", "Inst")
+	_check(saved_instance_path == "res://g3_instance.tscn", "instance_persisted", saved_instance_path)
+	var saved_instance_groups := _saved_node_groups("res://g3_saved.tscn", "Inst")
+	_check(saved_instance_groups.has("instance_added") and not saved_instance_groups.has("instance_group"), "instance_groups_persisted", saved_instance_groups)
 
 	var saved_query: Dictionary = await _wait_scene_path("res://g3_saved.tscn")
 	_check(String(saved_query.get("scene_path", "")) == "res://g3_saved.tscn", "save_as_updates_edited_path", saved_query)
@@ -433,6 +584,10 @@ func _run() -> void:
 	await _await_frames(8)
 	_check(_query_has_node(reopened, "/root/G3Root/Batch0"), "open_saved_has_batch0", reopened)
 	_check(_node("Batch0") != null, "open_saved_tree_has_batch0")
+	_check(_node("Grouped") != null and _node("Grouped").is_in_group("agent_group_a") and _node("Grouped").is_in_group("agent_group_b"), "open_saved_groups_restored")
+	_check(_node("Inst") != null and _node("Inst/Label") != null, "open_saved_instance_restored")
+	var reopened_groups := Array(_node_entry(_data(_call("scene.query", {"root": "/root/G3Root", "depth": 1})), "/root/G3Root/Inst").get("groups", []))
+	_check(reopened_groups.has("instance_group") and reopened_groups.has("instance_added"), "open_saved_instance_groups", reopened_groups)
 	var saved_connection_signals := _saved_connection_signals("res://g3_saved.tscn")
 	_check(saved_connection_signals.has("probe_signal"), "signal_connection_persisted", saved_connection_signals)
 	_check(not saved_connection_signals.has("runtime_signal"), "runtime_connection_not_persisted", saved_connection_signals)
