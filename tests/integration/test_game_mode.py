@@ -78,6 +78,7 @@ GAME_TOOLS = (
     "engine.classdb.describe",
     "engine.info",
     "engine.stats",
+    "audio.bus.list",
     # engine.read（日志读取；来源是 user://logs/ 下的文件，与编辑器无关）
     "logs.list",
     "logs.read",
@@ -96,12 +97,22 @@ GAME_TOOLS = (
     "resource.list",
     "resource.get",
     "resource.set",
+    "resource.material.get",
+    "resource.material.set",
     "resource.reimport",
     "resource.reimport_all",
     # scene.read
+    "animation.list",
     "scene.node.find",
     "scene.node.get",
     "scene.tree.get",
+    "tilemap.get_cell",
+    "gridmap.get_cell",
+    # scene.write（undo=false 的运行状态工具；tilemap/gridmap 的 set_cell
+    # 是 undo=true，游戏里没有撤销栈，不在这份名单里）
+    "animation.play",
+    "animation.seek",
+    "audio.bus.set",
     # runtime 读侧（scene.read / engine.read）。runtime 的控制/注入类
     # （time.set / action.press / action.release）需要 engine.control / input，
     # 只读档与写档都不给，所以不在这份名单里；它们在 --tests runtime 里测。
@@ -109,9 +120,11 @@ GAME_TOOLS = (
     "runtime.state.get",
 )
 
-# 写档比只读档多出来的（capability 属于写能力位）。
+# 写档比只读档多出来的（capability 属于写能力位，且 undo=false）。
 GAME_WRITE_ONLY = ("fs.write", "fs.delete", "script.create", "script.patch",
-                   "resource.set", "resource.reimport", "resource.reimport_all")
+                   "resource.set", "resource.material.set",
+                   "resource.reimport", "resource.reimport_all",
+                   "animation.play", "animation.seek", "audio.bus.set")
 
 # 游戏模式里必须**不出现**的能力位前缀。editor.* 全体依赖 EditorNode；
 # 漏一个，agent 就会去调一个必然 -32603 或崩的工具。
@@ -125,6 +138,8 @@ GAME_UNDO_TOOLS = (
     "scene.node.delete",
     "scene.node.reparent",
     "scene.signal.connect",
+    "tilemap.set_cell",
+    "gridmap.set_cell",
     "editor.undo",
 )
 
@@ -363,7 +378,7 @@ def run_self_test():
     """不连引擎的自检：常量自洽 + 名单本身没有矛盾。"""
     c = Checker("游戏模式自检", real=False)
 
-    c.ok(len(GAME_TOOLS) == 23, "写档名单是 23 个工具", 23, len(GAME_TOOLS))
+    c.ok(len(GAME_TOOLS) == 32, "写档名单是 32 个工具", 32, len(GAME_TOOLS))
     c.eq(len(set(GAME_TOOLS)), len(GAME_TOOLS), "名单无重复")
 
     for n in GAME_WRITE_ONLY:

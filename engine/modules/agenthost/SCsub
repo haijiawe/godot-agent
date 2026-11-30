@@ -47,6 +47,10 @@ env_agenthost.add_source_files(env.modules_sources, "tools/builtin/scene/*.cpp")
 env_agenthost.add_source_files(env.modules_sources, "tools/builtin/logs/*.cpp")
 env_agenthost.add_source_files(env.modules_sources, "tools/builtin/script/*.cpp")
 
+# P5：animation 与 tilemap/gridmap 并入 scene/，audio bus 并入 runtime/。
+# 不单独开目录是因为 tools/builtin 的直接子项已到 specs/layout.toml 的宽度上限 16。
+# 两个目标目录都用 *.cpp 通配，新文件不需要再改这里。
+
 # M3：撤销事务（undo/）。整个实现包在 #ifdef TOOLS_ENABLED 里，
 # template 构建时这些 TU 编成空单元，不会把编辑器依赖带进发布版。
 env_agenthost.add_source_files(env.modules_sources, "undo/*.cpp")

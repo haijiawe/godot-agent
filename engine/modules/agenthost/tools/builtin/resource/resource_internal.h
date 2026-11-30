@@ -261,5 +261,6 @@ static ToolOutcome _path_failure(const String &p_input, const String &p_reason) 
 void register_resource_fs_tools(ToolRegistry &r_registry);
 void register_resource_import_tools(ToolRegistry &r_registry);
 void register_engine_render_tools(ToolRegistry &r_registry);
+void register_resource_material_tools(ToolRegistry &r_registry);
 
 } // namespace agenthost

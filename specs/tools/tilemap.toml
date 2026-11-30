@@ -1,0 +1,286 @@
+# ============================================================================
+# specs/tools/tilemap.toml — 二维/三维格子命名空间的工具定义
+#
+# tilemap.* 读写 TileMap / TileMapLayer 的一个格子；gridmap.* 读写 GridMap 的
+# 一个格子。两组都只做"一格"：批量铺图属于上层编排，不该让一个工具在单帧里
+# 遍历上万格。
+#
+# set_cell 改的是场景文档的一部分，因此 undo=true，do/undo 两条调用进同一个
+# UndoRedo 事务，支持 dry_run。get_cell 是 T1 只读。
+#
+# 兼容性：Godot 4 新场景默认用 TileMapLayer（单层），旧场景可能是 TileMap
+# （多层）。layer 参数只对 TileMap 生效；对 TileMapLayer 传非 0 会明确拒绝，
+# 避免"以为改的是第 3 层"。
+# ============================================================================
+
+namespace = "tilemap"
+description = "二维/三维格子：读/写 TileMap、TileMapLayer 与 GridMap 的单个格子"
+
+[[tool]]
+name       = "tilemap.get_cell"
+summary    = "读一个 TileMap/TileMapLayer 格子的 source_id、atlas 坐标与 alternative_tile"
+capability = "scene.read"
+tier       = "T1"
+undo       = false
+dry_run    = false
+async      = false
+errors     = ["precondition_failed", "not_found", "invalid_params"]
+details    = """
+按逻辑路径找节点，要求是 TileMap 或 TileMapLayer。layer 只对 TileMap 生效；
+TileMapLayer 必须 layer=0，否则回 invalid_params。TileMap 的 layer 必须落在
+0..get_layers_count()-1 内，越界回 invalid_params（data.min/data.max/data.got），
+不会静默读成空。
+
+空格子回 source_id=-1、atlas=[-1,-1]、alternative_tile=-1、empty=true。
+"""
+
+[[tool.params]]
+name        = "node"
+type        = "path"
+required    = true
+description = "TileMap 或 TileMapLayer 的逻辑路径，如 /root/Main/TileMap"
+
+[[tool.params]]
+name        = "layer"
+type        = "int"
+required    = false
+default     = 0
+min         = 0
+max         = 64
+description = "层号（只对 TileMap 有效；TileMapLayer 必须为 0）"
+
+[[tool.params]]
+name        = "x"
+type        = "int"
+required    = true
+min         = -1048576
+max         = 1048576
+description = "格子 X 坐标"
+
+[[tool.params]]
+name        = "y"
+type        = "int"
+required    = true
+min         = -1048576
+max         = 1048576
+description = "格子 Y 坐标"
+
+[[tool.returns]]
+fields      = ["node", "class", "layer", "cell"]
+notes       = "cell 为 {source_id, atlas, alternative_tile, empty}；atlas 是 [x,y] 数组。节点类型不对回 invalid_params（data.expected/data.got）。"
+
+# ---------------------------------------------------------------------------
+
+[[tool]]
+name       = "tilemap.set_cell"
+summary    = "设置或清空一个 TileMap/TileMapLayer 格子；进 UndoRedo，支持 dry_run"
+capability = "scene.write"
+tier       = "T2"
+undo       = true
+dry_run    = true
+async      = false
+errors     = ["capability_denied", "precondition_failed", "not_found", "invalid_params"]
+details    = """
+设置一个格子。source_id=-1 表示清空；否则 source_id 必须非负，且 atlas_x /
+atlas_y 也必须非负（放置图块时缺图集坐标回 invalid_params）。alternative_tile
+默认 0，清空时忽略。
+
+新旧格子完全相同时直接回 changed=false，不打开撤销事务。真写入会 begin 一个
+UndoRedo 事务，Do/Undo 两条都调同一个节点的 set_cell（TileMapLayer 是 4 参数，
+TileMap 是 5 参数并带 layer），commit 后回读新格子。dry_run 只回 would_set，
+不改场景、也不开事务。
+
+没有可用撤销栈（游戏进程、模板构建）回 capability_denied；有未结束事务回
+precondition_failed。这两个错误在游戏模式下通常表现为工具不可见。
+"""
+
+[[tool.params]]
+name        = "node"
+type        = "path"
+required    = true
+description = "TileMap 或 TileMapLayer 的逻辑路径"
+
+[[tool.params]]
+name        = "layer"
+type        = "int"
+required    = false
+default     = 0
+min         = 0
+max         = 64
+description = "层号（只对 TileMap 有效；TileMapLayer 必须为 0）"
+
+[[tool.params]]
+name        = "x"
+type        = "int"
+required    = true
+min         = -1048576
+max         = 1048576
+description = "格子 X 坐标"
+
+[[tool.params]]
+name        = "y"
+type        = "int"
+required    = true
+min         = -1048576
+max         = 1048576
+description = "格子 Y 坐标"
+
+[[tool.params]]
+name        = "source_id"
+type        = "int"
+required    = true
+min         = -1
+max         = 1048576
+description = "TileSet source id；-1 = 清空该格"
+
+[[tool.params]]
+name        = "atlas_x"
+type        = "int"
+required    = false
+default     = -1
+min         = -1
+max         = 1048576
+description = "图集 X；放置图块时必填且 >= 0"
+
+[[tool.params]]
+name        = "atlas_y"
+type        = "int"
+required    = false
+default     = -1
+min         = -1
+max         = 1048576
+description = "图集 Y；放置图块时必填且 >= 0"
+
+[[tool.params]]
+name        = "alternative_tile"
+type        = "int"
+required    = false
+default     = 0
+min         = 0
+max         = 1048576
+description = "替代图块 id，默认 0"
+
+[[tool.returns]]
+fields      = ["node", "layer", "old_cell", "new_cell", "changed"]
+notes       = "old_cell / new_cell 与 get_cell 的 cell 同形；dry_run 时 changed 不存在，改为 would_set=true 且 new_cell 是计划值。真写入的 undo_seq 来自 UndoService 的 commit 计数。"
+
+# ---------------------------------------------------------------------------
+
+[[tool]]
+name       = "gridmap.get_cell"
+summary    = "读一个 GridMap 格子的 MeshLibrary item 与朝向"
+capability = "scene.read"
+tier       = "T1"
+undo       = false
+dry_run    = false
+async      = false
+errors     = ["precondition_failed", "not_found", "invalid_params"]
+details    = """
+按逻辑路径找节点，要求是 GridMap。空格子回 item=-1、orientation=0、empty=true。
+节点类型不对回 invalid_params（data.expected="GridMap"、data.got=实际类名）。
+"""
+
+[[tool.params]]
+name        = "node"
+type        = "path"
+required    = true
+description = "GridMap 节点的逻辑路径"
+
+[[tool.params]]
+name        = "x"
+type        = "int"
+required    = true
+min         = -1048576
+max         = 1048576
+description = "格子 X 坐标"
+
+[[tool.params]]
+name        = "y"
+type        = "int"
+required    = true
+min         = -1048576
+max         = 1048576
+description = "格子 Y 坐标"
+
+[[tool.params]]
+name        = "z"
+type        = "int"
+required    = true
+min         = -1048576
+max         = 1048576
+description = "格子 Z 坐标"
+
+[[tool.returns]]
+fields      = ["node", "position", "cell"]
+notes       = "position 是 [x,y,z] 数组；cell 为 {item, orientation, empty}。"
+
+# ---------------------------------------------------------------------------
+
+[[tool]]
+name       = "gridmap.set_cell"
+summary    = "设置或清空一个 GridMap 格子；进 UndoRedo，支持 dry_run"
+capability = "scene.write"
+tier       = "T2"
+undo       = true
+dry_run    = true
+async      = false
+errors     = ["capability_denied", "precondition_failed", "not_found", "invalid_params"]
+details    = """
+设置一个 GridMap 格子。item=-1 表示清空；否则 item 必须非负，orientation
+必须在 0..23。新旧值相同时直接回 changed=false，不打开撤销事务。
+
+真写入 begin 一个事务，Do/Undo 都调 GridMap.set_cell_item(position, item,
+orientation)，commit 后回读。dry_run 只回 would_set，不改场景。
+没有撤销栈回 capability_denied；有未结束事务回 precondition_failed。
+"""
+
+[[tool.params]]
+name        = "node"
+type        = "path"
+required    = true
+description = "GridMap 节点的逻辑路径"
+
+[[tool.params]]
+name        = "x"
+type        = "int"
+required    = true
+min         = -1048576
+max         = 1048576
+description = "格子 X 坐标"
+
+[[tool.params]]
+name        = "y"
+type        = "int"
+required    = true
+min         = -1048576
+max         = 1048576
+description = "格子 Y 坐标"
+
+[[tool.params]]
+name        = "z"
+type        = "int"
+required    = true
+min         = -1048576
+max         = 1048576
+description = "格子 Z 坐标"
+
+[[tool.params]]
+name        = "item"
+type        = "int"
+required    = true
+min         = -1
+max         = 1048576
+description = "MeshLibrary item id；-1 = 清空该格"
+
+[[tool.params]]
+name        = "orientation"
+type        = "int"
+required    = false
+default     = 0
+min         = 0
+max         = 23
+description = "朝向 0..23，默认 0"
+
+[[tool.returns]]
+fields      = ["node", "old_item", "new_item", "orientation", "changed"]
+notes       = "dry_run 时没有 changed，改为 would_set=true；真写入回读 new_item 与 orientation。item 小于 -1 或 orientation 越界回 invalid_params。"

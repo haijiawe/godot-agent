@@ -18,6 +18,10 @@ void register_builtin_tools(ToolRegistry &r_registry) {
 	register_runtime_tools(r_registry);
 	register_logs_tools(r_registry);
 	register_script_tools(r_registry);
+	// P5 域宽度：四组互不依赖，放在最后不影响既有工具的顺序语义。
+	register_animation_tools(r_registry);
+	register_tilemap_tools(r_registry);
+	register_audio_tools(r_registry);
 }
 
 } // namespace agenthost

@@ -1,0 +1,121 @@
+# ============================================================================
+# specs/tools/animation.toml — animation 命名空间的工具定义
+#
+# 三个工具是一条最小闭环：列出一个 AnimationPlayer 有什么动画、把它播起来、
+# 把它定位到某一秒。读的是当前场景里一个已存在的 AnimationPlayer，不负责创建
+# 动画资源，也不负责改关键帧。
+#
+# play / seek 改的是**运行状态**，不是场景文档：不进 UndoRedo（undo=false）。
+# 用户按 Ctrl+Z 不该把角色倒回上一帧。要可撤销的改动仍然走 scene.node.set。
+# 这也是它们只在 dry_run 上承诺"预演"，不承诺"撤销"的原因。
+# ============================================================================
+
+namespace = "animation"
+description = "动画播放器：列动画、播放、定位（AnimationPlayer 的运行状态）"
+
+[[tool]]
+name       = "animation.list"
+summary    = "列出一个 AnimationPlayer 的全部动画名、长度、循环标记与当前播放状态"
+capability = "scene.read"
+tier       = "T1"
+undo       = false
+dry_run    = false
+async      = false
+errors     = ["precondition_failed", "not_found", "invalid_params"]
+details    = """
+在当前场景里按逻辑路径找 node，要求它是 AnimationPlayer。返回 animation 列表
+（最多 256 个，超出部分不返回）以及 current / playing / speed_scale。
+
+节点不存在回 not_found（data.path）；节点存在但不是 AnimationPlayer 回
+invalid_params（data.expected="AnimationPlayer"、data.got=实际类名）。
+没有打开的场景回 precondition_failed。
+"""
+
+[[tool.params]]
+name        = "node"
+type        = "path"
+required    = true
+description = "AnimationPlayer 的逻辑路径，如 /root/Main/Player"
+
+[[tool.returns]]
+fields      = ["node", "animations", "current", "playing", "speed_scale"]
+notes       = "animations 元素为 {name, length, loop}；length 是该动画的秒数，loop 表示 loop_mode != LOOP_NONE；current 是当前动画名（可能为空），playing 是是否正在播放，speed_scale 是播放速度倍率。最多返回 256 个动画。"
+
+# ---------------------------------------------------------------------------
+
+[[tool]]
+name       = "animation.play"
+summary    = "播放指定动画；运行状态，不进撤销栈，支持 dry_run"
+capability = "scene.write"
+tier       = "T2"
+undo       = false
+dry_run    = true
+async      = false
+errors     = ["precondition_failed", "not_found", "invalid_params"]
+details    = """
+按名字播放 AnimationPlayer 的一个动画。名字必须已存在；不存在回 not_found，
+并在 data.available 里带回该播放器的动画摘要，调用方不必再发一次 list。
+
+dry_run 只回 would_play=true 与动画长度，不改变播放状态。真播放会调用
+AnimationPlayer.play()，因此当前动画、播放位置与 playing 都可能变化；这些
+都是运行状态，undo=false，不承诺回滚。要撤销请改动画资源本身或场景属性。
+"""
+
+[[tool.params]]
+name        = "node"
+type        = "path"
+required    = true
+description = "AnimationPlayer 的逻辑路径"
+
+[[tool.params]]
+name        = "animation"
+type        = "string"
+required    = true
+description = "要播放的动画名，来自 animation.list 的 animations[].name"
+
+[[tool.returns]]
+fields      = ["node", "animation", "length", "played", "playing"]
+notes       = "dry_run 时没有 played，改为 would_play=true；length 是动画秒数。动画不存在回 not_found，data.available 是可用动画摘要数组。"
+
+# ---------------------------------------------------------------------------
+
+[[tool]]
+name       = "animation.seek"
+summary    = "把动画定位到指定秒数（会先切到该动画）；运行状态，不进撤销栈"
+capability = "scene.write"
+tier       = "T2"
+undo       = false
+dry_run    = true
+async      = false
+errors     = ["precondition_failed", "not_found", "invalid_params"]
+details    = """
+把播放器切到 animation（省略时用当前动画）并 seek 到 position 秒。position
+必须在 0..动画长度之间，否则回 invalid_params（data.min / data.max / data.got）。
+没有当前动画且没给 animation 时回 precondition_failed，并提示必须显式给名字。
+
+seek 会先 play() 再 seek(position, true)，所以播放状态会变成 playing=true。
+与 play 一样，这是运行状态，不进 UndoRedo；dry_run 只回 would_seek=true。
+"""
+
+[[tool.params]]
+name        = "node"
+type        = "path"
+required    = true
+description = "AnimationPlayer 的逻辑路径"
+
+[[tool.params]]
+name        = "position"
+type        = "float"
+required    = true
+min         = 0
+description = "目标时间（秒），必须落在 0..该动画长度之间；长度由工具按动画资源校验"
+
+[[tool.params]]
+name        = "animation"
+type        = "string"
+required    = false
+description = "动画名；省略时使用播放器当前动画"
+
+[[tool.returns]]
+fields      = ["node", "animation", "position", "length", "playing", "seeked"]
+notes       = "position 是 seek 后读回的实际播放位置；dry_run 时没有 seeked，改为 would_seek=true。position 超界回 invalid_params 带 data.min/data.max/data.got。"

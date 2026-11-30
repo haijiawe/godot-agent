@@ -13,21 +13,21 @@ review 时也不需要在一万行的"工具总表"里找。
 
 ## 文件
 
-| 文件 | 工具 |
+| 文件/目录 | 工具 |
 |---|---|
 | `register_builtin_tools.h/.cpp` | 注册入口：`register_builtin_tools(ToolRegistry&)` |
-| `scene_tools.cpp` | `scene.tree.get`、`scene.node.get`、`scene.node.find` |
-| `scene_write.cpp` | `scene.node.create/delete/set/reparent`、`scene.signal.connect`（`undo = true`） |
-| `engine_tools.cpp` | `engine.classdb.describe` |
-| `resource_tools.cpp` | `resource.info/list`、`fs.read/write`、`engine.info/stats`、`render.screenshot` |
+| `scene/` | `scene.*`、`animation.*`、`tilemap.*`、`gridmap.*`（场景节点读写与运行状态，见该目录 README） |
+| `resource/` | `resource.*`（含 `resource.material.*`）、`fs.*`、`engine.info/stats`、`render.screenshot` |
+| `runtime/` | `runtime.*`、`audio.bus.*`（游戏进程运行时状态与音频总线，见该目录 README） |
 | `editor_tools.cpp` | `editor.undo`、`editor.selection.get`、`editor.scene.open` |
-| `editor_ui_tools.cpp` | `editor_ui.*` 的工具表与注册（24 个） |
+| `editor_ui_tools.cpp` | `editor_ui.*` 的工具表与注册（25 个） |
 | `editor_ui_internal.h` | `editor_ui.*` 共用的 helper（快照、面板/窗口遍历、截图、命令层） |
 | `editor_ui_risk_internal.h` | 对话框 helper 与风险分级表（`UiRisk`、`_command_risk_table`、`_dialog_is_destructive`） |
 | `editor_ui_read_tools.cpp` | `editor_ui.*` 的 T1 只读实现（8 个） |
 | `editor_ui_write_tools.cpp` | `editor_ui.*` 的非视口写实现（5 个） |
 | `editor_ui_view_tools.cpp` | `editor_ui.*` 的视口/命令写实现（6 个） |
 | `input/` | `editor_ui.viewport.{click_at,drag,gizmo_drag,box_select}`（T3 输入注入，4 个，见该目录 README） |
+| `logs/`、`script/` | `logs.*`、`script.*`（见各自 README） |
 
 `scene.node.find`（M2 补）是 agent 拿句柄的标准入口：`scene.tree.get` 只给结构，
 想按名字/类型定位具体节点、又不想逐层展开时用它。`resource.*`、`fs.*` 仍按
@@ -104,17 +104,17 @@ void register_scene_tools(ToolRegistry &r) { for (const ToolDef &d : kMyTools) {
 是 agent 推断自己能力边界的唯一来源，一条永远失败的条目会被它当成网络抖动或参数
 错误反复重试。
 
-## editor_ui（UX 操作，24 个工具）
+## editor_ui（UX 操作，25 个工具）
 
-契约 `specs/tools/editor_ui.toml`（24 个），机制与取舍 `docs/14-ux-operations.md`。
-本目录实现 **T1 全部 8 个 + T2 全部 11 个 + T3 全部 5 个**。T3 只在危险启动档
+契约 `specs/tools/editor_ui.toml`（25 个），机制与取舍 `docs/14-ux-operations.md`。
+本目录实现 **T1 全部 8 个 + T2 全部 11 个 + T3 全部 6 个**。T3 只在危险启动档
 （`--agent-allow-danger`）可见，见下面「T3（危险档）」。
 
 | tier | 工具 | 走哪一层 |
 |---|---|---|
 | T1 | `state.snapshot`、`dock.list`、`viewport.camera.get`、`selection.get`、`menu.list`、`command.list`、`dialog.list`、`screenshot` | 只读：直接读状态对象（L2） |
 | T2 | `main_screen.switch`、`dock.toggle`、`tool_mode.set`、`snap.set`、`viewport.camera.set`、`viewport.focus_selection`、`viewport.zoom`、`selection.set`、`selection.add`、`command.run`、`dialog.cancel` | 优先 L1 命令层，其次 L2 状态层 |
-| T3 | `viewport.click_at`、`viewport.drag`、`viewport.gizmo_drag`、`viewport.box_select`、`dialog.accept` | 输入注入（`Viewport::push_input`）+ 按钮 `emit_signal`，只在危险档注册 |
+| T3 | `viewport.click_at`、`viewport.drag`、`viewport.gizmo_drag`、`viewport.box_select`、`dialog.accept`、`control.press` | 输入注入（`Viewport::push_input`）+ 按钮 `emit_signal`，只在危险档注册 |
 
 ### 每一处为什么选 L1 还是 L2
 
@@ -134,9 +134,9 @@ void register_scene_tools(ToolRegistry &r) { for (const ToolDef &d : kMyTools) {
 
 ### T3（危险档）
 
-五个 T3（`viewport.click_at`、`viewport.drag`、`viewport.gizmo_drag`、
-`viewport.box_select`、`dialog.accept`）都**只在 `--agent-allow-danger` 启动档下注册**
-（23 个能力位 / 61 个工具；只读档 7/21、写档 15/47）。理由不是安全剧场，而是这五个
+六个 T3（`viewport.click_at`、`viewport.drag`、`viewport.gizmo_drag`、
+`viewport.box_select`、`dialog.accept`、`control.press`）都**只在 `--agent-allow-danger` 启动档下注册**
+（23 个能力位 / 72 个工具；只读档 7/28、写档 15/60）。理由不是安全剧场，而是这些
 动作的共同点到今天仍然成立：
 
 1. **会碰到用户正在进行的输入状态。** `push_input` 注入的按下事件必须配对着抬起，
@@ -144,7 +144,7 @@ void register_scene_tools(ToolRegistry &r) { for (const ToolDef &d : kMyTools) {
    （`_InpPairGuard`：`hold()` 配 `disarm()`），异常路径也不留半个按下的键。
    唯一的例外是 `pressed_only=true`，它在回包里带 warning 明说"还需要再调一次补释放"。
 2. **语义依赖当前视口状态。** 点 (x,y) 命中什么取决于相机、缩放、gizmo 状态与遮挡，
-   所以五个工具**一律默认 `dry_run = true`**：先回"会产生哪几条事件、会命中什么"，
+   所以这些工具**一律默认 `dry_run = true`**：先回"会产生哪几条事件、会命中什么"，
    由调用方确认之后再显式关掉预演。
 3. **`dialog.accept` 可能丢用户数据。** 确定按钮后面可能是"覆盖文件""丢弃未保存的
    修改"。判据见 `editor_ui_risk_internal.h` 的 `_dialog_is_destructive()`（四条：

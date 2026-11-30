@@ -84,8 +84,8 @@
 
 ## 2. 模块内部结构
 
-**这是磁盘上真实的树**（P4 补工具后：规格 67 个工具全部实现；写档可见 47 个，
-危险档 61 个——编辑器进程里比写档多 14 个；runtime 的 4 个控制/注入/步进在编辑器里都隐藏；
+**这是磁盘上真实的树**（P5 补工具后：规格 78 个工具全部实现；写档可见 60 个，
+危险档 72 个——编辑器进程里比写档多 12 个；runtime 的 4 个控制/注入/步进在编辑器里都隐藏；
 `engine.classdb.call` / `set` 只在 full 档）：
 
 ```
@@ -130,12 +130,23 @@ engine/modules/agenthost/
 │   └── README.md
 │
 ├── tools/
-│   └── builtin/                   手写工具
-│       ├── scene_tools.cpp        scene.tree.get / node.get / node.find
-│       ├── scene_write.cpp        create / delete / set / reparent / signal.connect
-│       ├── resource_tools.cpp     resource.* / fs.* / engine.info|stats / render.screenshot
-│       ├── engine_tools.cpp       engine.classdb.describe
+│   └── builtin/                   手写工具（直接子项 16 个，到 layout 宽度上限）
+│       ├── scene/                 scene.* + animation.* + tilemap/gridmap.*
+│       │   ├── scene_tools.cpp / scene_write.cpp / scene_internal.h
+│       │   ├── animation_tools.cpp
+│       │   ├── tilemap_tools.cpp
+│       │   └── README.md
+│       ├── resource/              resource.* / fs.* / engine.info|stats / render.screenshot / material.*
+│       │   ├── resource_tools.cpp / resource_fs_tools.cpp / resource_import_tools.cpp
+│       │   ├── engine_render_tools.cpp
+│       │   ├── material_tools.cpp
+│       │   ├── resource_internal.h
+│       │   └── README.md
+│       ├── runtime/               runtime.* + audio.bus.*（见该目录 README）
+│       │   ├── runtime_tools.cpp / audio_tools.cpp
+│       │   └── README.md
 │       ├── editor_tools.cpp       editor.undo / selection.get / scene.open
+│       ├── engine_tools.cpp       engine.classdb.describe
 │       ├── editor_ui_tools.cpp    editor_ui 的注册表与 ParamSpec
 │       ├── editor_ui_read_tools.cpp   query / hold / observe / command.list / viewport.get
 │       ├── editor_ui_view_tools.cpp   camera / focus / command.run
@@ -148,12 +159,7 @@ engine/modules/agenthost/
 │       │   ├── viewport_gizmo_tools.cpp    gizmo_drag / box_select
 │       │   └── README.md
 │       ├── logs/                  logs.list / logs.read（见该目录 README）
-│       │   ├── logs_tools.h/.cpp
-│       │   └── README.md
 │       ├── script/                script.create / patch / test_run（见该目录 README）
-│       │   ├── script_tools.h/.cpp
-│       │   └── README.md
-│       ├── scene_internal.h       写工具共用的小函数
 │       ├── register_builtin_tools.h/.cpp
 │       └── README.md
 │
@@ -422,16 +428,17 @@ validator 在对象释放后递增 → 旧 ID 永远查不到。这就是我们�
 T2 是关键设计：**不写 9,838 个工具，只写 1 个能调 9,838 个方法的工具**，
 外加 1 个能导出它们的 `engine.classdb.describe`（只需 `engine.read`）。
 剩下 99 个 T1 工具负责"常用路径好用"——注意这是 v1 目标数，
-`specs/tools/*.toml` 当前已登记 67 个工具（`scene.*` 18、`resource.*` 12、`editor_ui.*` 25、`runtime.*` 6、
-`logs.*` 2、`script.*` 4，外加 `editor.*` / `engine.*` / `fs.*` / `render.*` 的跨文件工具），**全部已实现**。
+`specs/tools/*.toml` 当前已登记 78 个工具（`scene.*` 18、`resource.*` 12、`editor_ui.*` 25、`runtime.*` 6、
+`logs.*` 2、`script.*` 4、`animation.*` 3、`tilemap.*` / `gridmap.*` 4、`audio.*` 2、`material.*` 2，
+外加 `editor.*` / `engine.*` / `fs.*` / `render.*` 的跨文件工具），**全部已实现**。
 其中 11 个是 T3 危险工具（`editor_ui.*` 6 个：4 个输入注入 + `dialog.accept` + `control.press`，
 外加 `engine.classdb.create`、`fs.delete`、`engine.settings.set`、`editor.run.scene`、`engine.quit`、
 `engine.script.eval`），只在 `--agent-allow-danger` 下可见；`engine.classdb.call` / `set` 只在 full 档。
 输入注入曾"按设计不实现"（顾虑见 docs/14：按下不配对抬起会让真实左键一直呈按下态；
 同参数不同时刻命中不同物体），后来以 dry_run + 确认门约束落地，T3 套件专门验这些边界。
 
-所以真机 `tool_count` 在 `--agent-write` 下是 **47**，只读档是 **21**，危险档是 **61**。
-规格 67 个 = 实现 67 个，危险档可见 61 个——三个数不要混着引用；**任何"有哪些工具"的结论必须回到
+所以真机 `tool_count` 在 `--agent-write` 下是 **60**，只读档是 **28**，危险档是 **72**（full 档编辑器 74）。
+规格 78 个 = 实现 78 个，危险档可见 72 个——三个数不要混着引用；**任何"有哪些工具"的结论必须回到
 `specs/tools/*.toml` 或真机 `tools.list`**。
 
 **`tools.batch` 住在 `dispatch/dispatcher_batch.cpp`**，与 `dispatch/dispatcher_tools_call.cpp` 平级。
@@ -454,8 +461,9 @@ T2 是关键设计：**不写 9,838 个工具，只写 1 个能调 9,838 个方�
 所以"看得见但一碰就崩"。隐藏优于报错：`tools.list` 是 agent 推断能力边界的唯一来源，
 漏一个它就会去调。
 
-结果（真机实测）：游戏模式只读档 16 个工具、写档 23 个，全是 `scene.*` / `resource.*` /
-`fs.*` / `engine.*` / `render.*` / `logs.*` / `script.*`（外加 runtime 的两个读侧工具）；`editor.ui.*`、`editor.scene`、`editor.select`、
+结果（真机实测）：游戏模式只读档 21 个工具、写档 32 个，全是 `scene.*` / `animation.*` / `tilemap.*` /
+`gridmap.*` / `resource.*` / `fs.*` / `engine.*` / `render.*` / `logs.*` / `script.*` / `audio.*`
+（外加 runtime 的三个读侧工具）；`editor.ui.*`、`editor.scene`、`editor.select`、
 `editor.undo` 一个都不出现。依赖撤销栈的写工具（`scene.node.create` 等）由第二道门槛
 （`is_undo_available()`）自动降级——游戏进程里没有 `EditorUndoRedoManager`。
 
@@ -463,22 +471,25 @@ T2 是关键设计：**不写 9,838 个工具，只写 1 个能调 9,838 个方�
 
 ### 运行时闭环：`runtime` 命名空间（只在游戏进程）
 
-改了场景之后，"它跑起来到底对不对"不能靠 agent 自己猜。`runtime` 五个工具给的是**运行时自证**：
+改了场景之后，"它跑起来到底对不对"不能靠 agent 自己猜。`runtime` 八个工具给的是**运行时自证**：
 
 | 工具 | 能力位 | 做什么 |
 |---|---|---|
 | `runtime.state.get` | `scene.read` | 读帧号/时间缩放/是否冻结/是否暂停/主场景，以及任意节点的实时属性（默认只回非默认值） |
 | `runtime.action.list` | `engine.read` | 列出 `InputMap` 里所有动作名（注入前先查名字，避免拼错） |
+| `audio.bus.list` | `engine.read` | 列 `AudioServer` 总线（名字、索引、音量、静音、solo） |
 | `runtime.time.set` | `engine.control` | 缩放/冻结时钟（`dry_run` 先看 would-be 值） |
+| `runtime.step` | `engine.control` | 帧门控异步步进：解冻跑 N 帧后重新冻结，进度走 `task.*` |
 | `runtime.action.press` | `input` | 按下一个动作并按给定强度保持 |
 | `runtime.action.release` | `input` | 松开动作 |
+| `audio.bus.set` | `scene.write` | 改总线 `volume_db` / `mute`（`undo=false`） |
 
 **不新增能力位**：读侧复用 `scene.read` / `engine.read`，控制复用 `engine.control`，注入复用 `input`
 （后两个本来就在危险档里）。
 
-**第三道门槛的第二个用途**：`runtime` 里能力位是 `engine.control` 或 `input` 的三个工具，在**编辑器进程**
+**第三道门槛的第二个用途**：`runtime` 里能力位是 `engine.control` 或 `input` 的四个工具，在**编辑器进程**
 里隐藏。理由与 `editor.*` 是同一类：冻结编辑器自己的 `SceneTree`、给编辑器注入输入，会破坏编辑器状态，
-是事实层不可用而不是策略限制。读侧两个在两种进程都可见。
+是事实层不可用而不是策略限制。读侧三个在两种进程都可见。
 
 **为什么没有"步进 N 帧"**：同步工具在某一帧里执行，没法在同一帧内等 N 帧；真要分帧推进得走 M4 的
 任务队列（另立一批），不能假装同步工具能阻塞。

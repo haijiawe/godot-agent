@@ -32,11 +32,11 @@
 // ---------------------------------------------------------------------------
 // editor_ui：让 agent "在编辑器里动手"的工具集。
 //
-// 契约：specs/tools/editor_ui.toml（24 个工具：T1 8 / T2 11 / T3 5）
+// 契约：specs/tools/editor_ui.toml（25 个工具：T1 8 / T2 11 / T3 6）
 // 机制：docs/14-ux-operations.md（三层：L1 命令层 > L2 状态层 > L3 输入注入）
 //
-// 本文件实现 T1 全部 + T2 全部（19 个）的 helper；T3 五个
-//（click_at / drag / gizmo_drag / box_select / dialog.accept）由
+// 本文件实现 T1 全部 + T2 全部（19 个）的 helper；T3 六个
+//（click_at / drag / gizmo_drag / box_select / dialog.accept / control.press）由
 // editor_ui_input_tools.cpp 与 editor_ui_write_tools.cpp 实现，但共用本文件的
 // 视口/对话框 helper。T3 只在危险启动档（--agent-allow-danger）注册，理由与
 // 落地方案见 tools/builtin/README.md 的「T3（危险档）」一节：
@@ -1309,9 +1309,9 @@ inline Dictionary _snapshot_after(ToolContext &p_ctx) {
 
 #endif // TOOLS_ENABLED
 
-// 24 个工具的实现分散在四个 .cpp 里：
+// 25 个工具的实现分散在四个 .cpp 里：
 //   editor_ui_read_tools.cpp   T1（8 个只读）
-//   editor_ui_write_tools.cpp  改界面状态里"非视口"的那部分 + dialog.accept
+//   editor_ui_write_tools.cpp  改界面状态里"非视口"的那部分 + dialog.accept + control.press
 //   editor_ui_view_tools.cpp   视口/相机/工具模式/命令执行
 //   editor_ui_input_tools.cpp  T3 输入注入（click_at/drag/gizmo_drag/box_select）
 // 拆文件不是审美：tools/check-layout.py 规定单文件不超过 1500 行（specs/layout.toml

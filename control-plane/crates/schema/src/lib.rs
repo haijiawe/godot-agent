@@ -2,7 +2,7 @@
 //!
 //! 这个 crate 的职责只有两件，别的都不该进来：
 //!
-//! 1. **承载体**：`tools_gen`（生成物，`tools/gen-schema.py` 产出）把 67 个工具的契约
+//! 1. **承载体**：`tools_gen`（生成物，`tools/gen-schema.py` 产出）把 78 个工具的契约
 //!    变成静态表。要改契约改 toml，不要改生成物。
 //! 2. **渲染**：把契约渲染成 MCP 的 `inputSchema`（JSON Schema draft-07 片段）。
 //!
@@ -47,7 +47,7 @@ pub fn namespaces() -> Vec<&'static str> {
     v
 }
 
-/// 工具总数（67 是 specs 的现状，不是硬编码的期望值 —— 测试里才对账）。
+/// 工具总数（78 是 specs 的现状，不是硬编码的期望值 —— 测试里才对账）。
 pub fn count() -> usize {
     TOOLS.len()
 }
@@ -171,10 +171,10 @@ mod tests {
 
     /// 唯一允许"没有参数"的两个工具。写死是为了让新增的无参工具必须动这个测试 ——
     /// 评审时能看见"又多了一个不收参数的工具"，而不是被静默接受。
-    const NO_PARAM_GOLDEN: [&str; 3] = ["editor.selection.get", "engine.info", "logs.list"];
+    const NO_PARAM_GOLDEN: [&str; 4] = ["audio.bus.list", "editor.selection.get", "engine.info", "logs.list"];
 
     #[test]
-    fn tool_count_is_67() {
+    fn tool_count_is_78() {
         // 44 -> 46：新增 editor_ui.control.press（按控件名按下编辑器按钮）与
         // resource.reimport_all（全工程强制重导入，TaskQueue 的第二个生产者）。
         // 46 -> 47：新增 engine.classdb.create（ClassDB 反射实例化任意可实例化类，
@@ -195,7 +195,9 @@ mod tests {
         // 64 -> 67：P4 新增 runtime.step（异步等帧）、resource.get / resource.set
         //           （资源句柄的实例级属性读写）。classdb.create 的 properties 是加参数，
         //           不是加工具。
-        assert_eq!(count(), 67, "specs/tools/*.toml 里的工具数变了（不是 67）");
+        // 67 -> 78：P5 域宽度 +11（animation 3、tilemap/gridmap 4、audio 2、
+        //           resource.material 2）。
+        assert_eq!(count(), 78, "specs/tools/*.toml 里的工具数变了（不是 78）");
     }
 
     #[test]
@@ -441,8 +443,12 @@ mod tests {
         // +1 T2（fs.delete）/+6 T3（engine.settings.set、editor.run.scene、
         // engine.quit、engine.script.eval、engine.classdb.call / set）。
         // P4：+1 T1（resource.get）、+2 T2（resource.set、runtime.step）。
-        assert_eq!(by_tier("T1").len(), 28);
-        assert_eq!(by_tier("T2").len(), 26);
+        // P5：+5 T1（animation.list、tilemap.get_cell、gridmap.get_cell、
+        //           audio.bus.list、resource.material.get）、
+        //     +6 T2（animation.play/seek、tilemap.set_cell、gridmap.set_cell、
+        //           audio.bus.set、resource.material.set）。
+        assert_eq!(by_tier("T1").len(), 33);
+        assert_eq!(by_tier("T2").len(), 32);
         assert_eq!(by_tier("T3").len(), 13);
     }
 
@@ -491,7 +497,9 @@ mod tests {
         //              （handle/properties）、resource.set 4
         //              （handle/property/value/value_type）、runtime.step 1（frames）、
         //              engine.classdb.create +1（properties 属性包）。
+        //   163 -> 202：P5 域宽度（+39 参数）：animation 6、tilemap/gridmap 22、
+        //              audio 3、resource.material 8。
         let n: usize = all().iter().map(|t| t.params.len()).sum();
-        assert_eq!(n, 163, "参数总数变了（原 163）");
+        assert_eq!(n, 202, "参数总数变了（原 202）");
     }
 }

@@ -2,7 +2,7 @@
 
 > 状态：草案（M3 前置设计）
 > 上游：`docs/06-tool-surface.md`（工具面与统一参数名）、`docs/07-safety-undo.md`（能力位与撤销）
-> 下游：`specs/tools/editor_ui.toml`（本文件定义的 24 个工具契约）
+> 下游：`specs/tools/editor_ui.toml`（本文件定义的 25 个工具契约）
 > 本文是**决策文档**：回答"UX 操作到底该怎么实现、为什么不用另一种方式"，不是 API 清单。
 
 ---
@@ -199,7 +199,7 @@ add_command(command_name, E.key,
 
 #### 视口布局（1/2/3/4 分屏）
 
-`Node3DEditorViewportContainer`：`void set_view(View p_view);`（`editor/scene/3d/node_3d_editor_viewport.h:612`）、`View get_view();`（`:613`），`enum View { VIEW_USE_1_VIEWPORT, ..., VIEW_USE_4_VIEWPORTS }`（`:591-598`）。这一条本文档没做成独立工具（24 个工具里已被挤出），但命令层有等价物（`spatial_editor/1_viewport`..`4_viewports`，`editor/scene/3d/node_3d_editor_plugin.cpp:3732-3737`），需要时可走 `command.run`。
+`Node3DEditorViewportContainer`：`void set_view(View p_view);`（`editor/scene/3d/node_3d_editor_viewport.h:612`）、`View get_view();`（`:613`），`enum View { VIEW_USE_1_VIEWPORT, ..., VIEW_USE_4_VIEWPORTS }`（`:591-598`）。这一条本文档没做成独立工具（25 个工具里已被挤出），但命令层有等价物（`spatial_editor/1_viewport`..`4_viewports`，`editor/scene/3d/node_3d_editor_plugin.cpp:3732-3737`），需要时可走 `command.run`。
 
 #### 菜单枚举 —— 只能靠遍历 GUI 树
 
@@ -417,7 +417,7 @@ UX 操作最容易错的地方不是"点不中"，而是"点错了空间"。
 四个 `editor_ui.viewport.*`（`click_at` / `drag` / `gizmo_drag` / `box_select`）
 与 `editor_ui.dialog.accept` 都是 `tier=T3`、能力位 `editor.ui.input` /
 `editor.ui.dialog`（danger 组），**默认档与写档都看不到**，必须
-`--agent-allow-danger` 启动（实测：危险档 23 个能力位 / 61 个工具；只读档 7 / 21）。
+`--agent-allow-danger` 启动（实测：危险档 23 个能力位 / 72 个工具；只读档 7 / 28）。
 
 四条实现事实：
 
@@ -517,7 +517,7 @@ M3 第一批只做 **6 个**，其余按需增量。选择标准：**覆盖"agen
 自动化验收（进 CI）：
 
 - `python tools/check-layout.py` 通过（只新增 `docs/` 与 `specs/tools/` 下的文件）。
-- `editor_ui.toml` 能被 TOML 解析，工具数 24，tier 分布 T1=8 / T2=11 / T3=5。
+- `editor_ui.toml` 能被 TOML 解析，工具数 25，tier 分布 T1=8 / T2=11 / T3=6。
 - 所有 `undo = true` 的工具都有 `dry_run = true`（对应 `docs/07-safety-undo.md` 的 CI 检查）。
 - 所有 `async = true` 的工具都有 `timeout_ms` 参数（§4 的硬性要求）。
 - 所有引用到的 capability 都在 `specs/capabilities.toml` 里存在——**当前不满足**：`editor.ui.read` / `editor.ui.write` / `editor.ui.input` / `editor.ui.dialog` 四个位尚未登记，需主线补齐后此检查才有意义。

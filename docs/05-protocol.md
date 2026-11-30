@@ -137,10 +137,11 @@ minor 不同 → 接受，按 `min(双方minor)` 的字段子集通信（新字�
 | `$/…` | 协议扩展 | cancel / progress（通知方向） |
 
 **方法级的权威清单是 `specs/protocol.toml` 的 `[[method]]`（当前 14 条）**；
-工具级清单是 `specs/tools/*.toml`（**规格 67 个**：`scene.*` 18、`resource.*` 12、
-`editor_ui.*` 25、`runtime.*` 6、`logs.*` 2、`script.*` 4；**67 个全部已实现**，其中 11 个 T3 危险工具只在 `--agent-allow-danger`
-启动档可见：6 个 `editor_ui.*`（调用还要过确认门，见 docs/14）+ `engine.classdb.create` +
-`engine.script.eval` / `engine.settings.set` / `editor.run.scene` / `engine.quit`；
+工具级清单是 `specs/tools/*.toml`（**规格 78 个**：`scene.*` 18、`resource.*` 12、
+`editor_ui.*` 25、`runtime.*` 6、`logs.*` 2、`script.*` 4、`animation.*` 3、
+`tilemap.*` / `gridmap.*` 4、`audio.*` 2、`material.*` 2；**78 个全部已实现**，其中 13 个 T3 工具：
+11 个在 `--agent-allow-danger` 启动档可见（6 个 `editor_ui.*`，调用还要过确认门，见 docs/14；
+外加 `engine.classdb.create` + `engine.script.eval` / `engine.settings.set` / `editor.run.scene` / `engine.quit`），
 `engine.classdb.call` / `set` 只在 full 档）。
 上表只解释前缀归属，不承诺每个动作都已存在：已登记的工具以 `specs/tools/*.toml` 为准，
 尚未登记的动作（如 `agent.ping`、`resource.load` / `save` / `release`、`script.check`、

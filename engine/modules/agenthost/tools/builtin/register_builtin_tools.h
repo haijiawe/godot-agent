@@ -47,4 +47,14 @@ void register_logs_tools(ToolRegistry &r_registry);
 // 能力位 engine.script 属危险档：能执行代码就等于能绕过前面所有策略。
 void register_script_tools(ToolRegistry &r_registry);
 
+// 域宽度（P5）：动画、TileMap/TileMapLayer、GridMap、音频总线。
+// 每组只做"能完成一次真实操作"的最小闭环，能力位复用既有读/写位。
+void register_animation_tools(ToolRegistry &r_registry);
+void register_tilemap_tools(ToolRegistry &r_registry);
+void register_audio_tools(ToolRegistry &r_registry);
+
+// 模块反初始化时调用：释放 resource.material.* 按 path 打开的强引用缓存。
+// 必须在引擎销毁 ResourceCache / ObjectDB 之前调用（见 material_tools.cpp）。
+void clear_material_cache();
+
 } // namespace agenthost

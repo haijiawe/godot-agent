@@ -177,7 +177,7 @@ rustc 1.96.0（`D:\Rust\.cargo\bin`）。机器：i5-14600KF 20 线程 / 32GB。
 
 ## 7. 已踩过的坑
 
-六十七条，每条都真实发生过一次，**别再踩**。全文在 [docs/16-gotchas.md](docs/16-gotchas.md)，
+七十三个条目，每条都真实发生过一次，**别再踩**。全文在 [docs/16-gotchas.md](docs/16-gotchas.md)，
 编号沿用 §7.x（代码注释与测试里有大量 `AGENTS §7.20` 这样的引用，重编号会让它们全部失效）。
 
 改代码前扫一眼这张表，碰到相关的再去读那一条的过程。
@@ -246,21 +246,25 @@ rustc 1.96.0（`D:\Rust\.cargo\bin`）。机器：i5-14600KF 20 线程 / 32GB。
 | 7.66 | 编辑器相机 `set_state` 只改期望值，要 `get_controller()->update_camera(0)` 才写 Camera3D；截图纹理读上一帧，只 `RenderingServer::draw()` 不够，要 `process_events()+Main::iteration()`×2 且**推帧在恢复相机之前**；截图源别用 `Node3DEditorViewport::get_viewport_node()`（另一个 SubViewport，纹理不更新），用 `EditorInterface::get_editor_viewport_3d(0)` |
 | 7.67 | `Color::to_html(true)` 不带 `#`，与契约里的 `#rrggbbaa` 差一个字符：契约写进文档就要有按文档取值的断言 |
 | 7.68 | 任务队列的 `submit()` 是"每次调用记一片"，表达不了"一帧只记一次"；`runtime.step` 用 `submit_frames` + 帧门控，判据要同时看首条 done=0、单调、frame_count 真涨 |
+| 7.69 | `ResourceLoader` 缓存只存弱引用：按 path 打开的资源必须用工具内强引用缓存保活，否则 `Ref` 一析构就悬空；即使保到函数末尾，下次 load 仍是新副本，`set` 改副本、`get` 读旧值 |
+| 7.70 | `HashMap::get(key)` 对不存在的键是 `ERR_PRINT` + 崩溃，不是返回空；查键先 `getptr()` 判空或 `has()` 守卫 |
+| 7.71 | `editor.undo(agent_only=true)` 只认 `[agent] ` 前缀：新写工具只要 `undo=true` 就要套 `_agent_action()`，否则撤销撤不到且返回 precondition_failed |
+| 7.72 | 工具里的静态强引用缓存在模块反初始化时必须清掉：静态析构晚于引擎析构，正常退出会从 0 变 0xC000013A；判据是 `--quit-after` 后 `ExitCode == 0`，`taskkill` 测不到 |
 
 ## 8. 当前状态（改之前先看这里）
 
 | 里程碑 | 状态 |
 |---|---|
 | 引擎模块（C++） | 构建通过；`bin\godot.windows.editor.x86_64.exe` 可用 |
-| 工具面 | 规格 67 个，**全部已实现**（scene 18 / resource 12 / editor_ui 25 / runtime 6 / logs 2 / script 4，其中 11 个 T3 在危险档可见、`engine.classdb.call/set` 只在 full 档；runtime 的控制/注入/步进 4 个只在游戏进程 + 危险档可见） |
-| 端到端 | `tests/integration/` 十一组真引擎：M1 289 / M3 134 / UI 113 / T3 138 / P1 96 / M4 79 / game 54 / runtime 64 / batch 81 / logs 39 / script 87，全 0 失败（T3 / logs / script 各 1 条已知 WARN，见下） |
+| 工具面 | 规格 78 个，**全部已实现**（scene 18 / resource 12 / editor_ui 25 / runtime 6 / logs 2 / script 4 / animation 3 / tilemap+gridmap 4 / audio 2 / material 2；其中 11 个 T3 在危险档可见、`engine.classdb.call/set` 只在 full 档；runtime 的控制/注入/步进 4 个只在游戏进程 + 危险档可见） |
+| 端到端 | `tests/integration/` 十二组真引擎：M1 331 / M3 134 / UI 113 / T3 138 / P1 96 / M4 79 / game 62 / runtime 64 / batch 81 / logs 39 / script 87 / P5 109，全 0 失败（T3 / logs / script 各 1 条已知 WARN，见下） |
 | 真模型（外部） | `llm_e2e.py` 九条任务连跑 9/9 通过（52 次工具调用，其中 4 次失败是任务故意设的障碍；确认门签字重试 1 次）；t8/t9 是负向能力（撞墙能不能自己绕、做不成会不会胡来），判据由脚本走 RPC 独立核对，不看模型自述。另有 `llm_bigscene.py` 用 400 兄弟节点 + 12 层深链压上下文与深度上限，3/3 通过 |
 | 引擎内 LLM 循环 | `agent.llm.{config,start,state,cancel}` + 面板输入框；HTTP/SSE 用 `HTTPClient`+`TLSOptions`（零新增依赖），每帧推一步；真机跑通「在 Main 下建 Crate」三步，`scene.node.find` 独立核对；配置住 `EditorSettings` 的 `agenthost/llm/*`（api_key 明文，不进仓库）。**视觉闭环已通**：截图 `base64` 转 `image_url` 内容块（tool 消息只收文本，图片走随后 user 消息），模型看过即移除；P3 加 4 固定视角（`view=top/front/right/back`，截完恢复相机）、`save_to` 落 PNG、`vision_mode=auto|always|never` + 每步图片预算；`llm_vision.py` 14/14、auto `images_sent=1`、never `images_sent=0` |
 | 控制面（Rust） | `cargo test --workspace --offline` 全绿 |
 | 发布 | `tools/package.py` 产出 `dist/`（`--check` 八项全绿）；`tools/rebase-check.py` 的 local 与 clone 两种模式都演练过上游 rebase |
 | 事件流 | 9 条事件全部有采集源（`agent.subscribe` 的 `unavailable` 正常为空）；`task.*` 由 `event/TaskQueue` 帧切片队列产生，生产者是 `resource.reimport` 的 `async=true`、`resource.reimport_all`（上限 8 任务 / 每帧 2 ms）与 `runtime.step`（帧门控，一帧只记一次） |
-| 游戏模式 | 不带 `--editor` 起真游戏进程：**不崩**（2026-11-18 前是 0xC0000005），`hello.mode="game"`、`editor.*` 能力位工具全隐藏（只读 16 / 写档 23 个后端工具，含 runtime 的两个读侧工具与 logs 的两个只读工具）、依赖撤销栈的写工具自动降级、确认门照旧生效。回归 `run_engine.py --tests game`（game 54 条） |
-| 危险档 | `--agent-allow-danger` → 23 能力位 / 61 工具（只读 7/21、写档 15/47；编辑器进程里比写档多出的 14 个，runtime 控制/注入/步进 4 个只在游戏进程出现）；`engine.reflect.create` 刻意分级进危险档（仅实例化不执行方法，见 docs/07 §1）；风险分级与确认门见 docs/07 §6、docs/14 §4.2 |
+| 游戏模式 | 不带 `--editor` 起真游戏进程：**不崩**（2026-11-18 前是 0xC0000005），`hello.mode="game"`、`editor.*` 能力位工具全隐藏（只读 21 / 写档 32 个后端工具，含 runtime 的三个读侧工具与 logs 的两个只读工具）、依赖撤销栈的写工具自动降级、确认门照旧生效。回归 `run_engine.py --tests game`（game 62 条） |
+| 危险档 | `--agent-allow-danger` → 23 能力位 / 72 工具（只读 7/28、写档 15/60；编辑器进程里比写档多出的 12 个，runtime 控制/注入/步进 4 个只在游戏进程出现）；`engine.reflect.create` 刻意分级进危险档（仅实例化不执行方法，见 docs/07 §1）；风险分级与确认门见 docs/07 §6、docs/14 §4.2 |
 
 **判断"有哪些工具"只认两处**：`specs/tools/*.toml`（定过规格的）与真机 `tools.list`（当前可达的）。
 两者数目不同是正常的（T3 危险工具需要危险档）。

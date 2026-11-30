@@ -323,6 +323,15 @@ inline bool _coerce_property_value(ToolContext &p_ctx, const String &p_prop,
 	return false;
 }
 
+// 当前可编辑场景的根。编辑器取 edited_scene_root，游戏进程退回 current_scene。
+// 为什么写工具不直接调：这句判断在 editor / game 两种进程里不一样，散在每组
+// 新工具里迟早漂移。失败时 r_error 是给人看的原因。
+Node *_current_scene_root(String &r_error);
+
+// 逻辑路径（/root/Main/Box）→ 当前场景内节点。实现转发 scene_tools.cpp 的
+// _resolve_scene_path；只查当前场景，不接受别的场景或 autoload。
+Node *_resolve_scene_node(Node *p_root, const String &p_path);
+
 // 工具表按"读 / 写"分两处定义，注册时合并。
 //
 // 分开的理由不只是文件行数：两张表的能力位不同（scene.read / scene.write），

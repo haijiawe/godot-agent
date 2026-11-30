@@ -1,4 +1,4 @@
-# 16 已踩过的坑（§7.1 – §7.68，69 条）
+# 16 已踩过的坑（§7.1 – §7.72，73 条）
 
 > 编号**沿用 `AGENTS.md` 的 §7.x**，不要重新编号：代码注释、`tests/`、`README.md` 里已有大量
 > `AGENTS §7.20`、`AGENTS §7.9` 这样的引用，改了编号它们全部失效。
@@ -910,3 +910,46 @@ P4 给资源句柄属性做回读时，`_jsonable()` 对 `Color` 直接返回 `c
 `tick()` 只在 `Engine::get_process_frames()` 真正前进时 `done++`，同一帧内重复
 tick 不记账。判据要同时看三件事：首条 `done=0`、`done` 单调、`frame_count`
 至少涨了 N——只看 `task.finished` 会让"一秒跑完 120 帧"的假实现通过。
+
+## 7.69 `ResourceLoader` 的缓存只存弱引用：按 path 打开的资源必须自己保活
+
+`resource.material.get/set` 按 `path` 打开 `.tres` 后马上做 `Object::cast_to<Material>`，
+真机却得到 `class="Object"` 并回 `-32602`。原因不是类型识别，是生命周期：
+`ResourceLoader::load()` 返回的 `Ref` 在分支结束时析构，`ResourceCache` 里的条目是弱引用，
+没有别的强引用时资源立刻被释放，`Resource*` 成了悬空指针，后面对已释放内存调
+`get_class()` 自然读到垃圾。
+
+更隐蔽的是第二层：即使把 `Ref` 保到函数结束，下一次调用重新 `load` 会得到**新副本**，
+`set` 改的是第 N 个副本，下一次 `get` 读的是第 N+1 个副本——回包说 `changed=true`，
+读回来还是磁盘旧值。按 path 长期操作的资源要在工具内用强引用缓存
+（`HashMap<String, Ref<Material>>`）让同一进程里的 path 指向同一实例。
+
+判据：`set` 之后**另起一次 `get`**（不是看 `set` 的回包）必须读回新值。
+
+## 7.70 `HashMap::get()` 对不存在的键不是返回空，是 `ERR_PRINT` + 崩溃
+
+Godot 的 `HashMap::get(key)` 内部 `ERR_FAIL_MSG("HashMap key not found.")`，
+真机直接 `CrashHandlerException`。查键必须先 `getptr()` 判空，或用 `has()` 守卫；
+不要把 `std::unordered_map::operator[]` 的直觉带过来。
+
+## 7.71 `editor.undo(agent_only=true)` 只认 `[agent] ` 前缀的动作名
+
+`tilemap.set_cell` / `gridmap.set_cell` 一开始用普通动作名开 `UndoRedo` 事务，
+`editor.undo` 回 `precondition_failed`，测试里表现为"写入成功、撤销撤不到"。
+`UndoService` 的 `agent_only` 过滤只看动作名前缀，和 `scene_write.cpp` 的
+`_agent_action()` 必须一致；新写工具只要 `undo=true` 就要套 `[agent] `，
+否则 agent 自己的撤销入口看不见它。
+
+判据：先 `editor.undo {agent_only:true}`，再 `get_cell` 读回空；只断言 undo 返回
+`ok` 不够——它可能撤的是上一个真正带前缀的动作。
+
+## 7.72 工具里的静态强引用缓存必须在模块反初始化时清掉，否则正常退出崩溃
+
+7.69 的材质缓存是文件级 `static HashMap<String, Ref<Material>>`。工具调用后它能保活资源，
+但**静态析构发生在引擎析构之后**：`Ref<Material>` 去减引用时，`ObjectDB` / `ResourceCache`
+已经跟着引擎没了，正常退出码从 0 变成 `0xC000013A`（进程被控制台中断）。
+对照实验很干净：同一套启动参数、只差一次 `resource.material.get`，有调用必崩、无调用 0。
+
+修法：`clear_material_cache()` 在 `uninitialize_agenthost_module()` 里、`memdelete(_agenthost)`
+之前显式调用；静态析构时表已空，不会再碰引擎对象。判据不是"进程没打印崩溃"，
+而是 **`--quit-after` 自然退出后 `ExitCode == 0`**；`taskkill` 永远测不到这条。

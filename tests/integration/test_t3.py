@@ -10,7 +10,7 @@
     python run_engine.py --tests t3                     # 起引擎并跑（自动带 danger）
 
 本套件只断言**业务事实**，真机上跑不过就是实现有问题，不放宽凑绿：
-1. 危险档 23 个能力位 / 61 个工具，且仍是写档的超集；
+1. 危险档 23 个能力位 / 72 个工具，且仍是写档的超集；
 2. 不可逆动作必须拿 token（allow_risk 不够），会弹框的只需 allow_risk；
 3. 输入注入：坐标越界必须拒（不夹取），dry_run 只回计划，真执行必回读。
 """
@@ -63,14 +63,11 @@ INPUT_TOOLS = ("box_select", "click_at", "drag", "gizmo_drag")
 
 # 契约数字（specs/capabilities.toml）：只读 7 / 写 15 / 危险 23。
 DANGER_CAPS = 23
-# 危险档在**编辑器进程**里可见 61 个 = 54（P0 基线）+ 5 个新增危险工具
-# （fs.delete 是 T2 但 capability=fs.write；engine.settings.set / editor.run.scene /
-# engine.quit / engine.script.eval 是 T3）+ P4 的 resource.get / resource.set。
-# engine.classdb.call / set 只在 full 档，不计入这里。
+# 危险档在**编辑器进程**里可见 72 个 = P4 的 61 + P5 的 11 个域工具。
 # runtime 的四个控制/注入/步进工具（time.set / action.press / action.release /
 # step）要 engine.control / input，虽然都在危险档里，但编辑器进程会把它们隐藏
-# （dispatcher.cpp _is_visible 第三道门槛），所以不在这 61 里。
-DANGER_TOOLS = 61
+# （dispatcher.cpp _is_visible 第三道门槛），所以不在这 72 里。
+DANGER_TOOLS = 72
 # 危险档必须仍然包含这些写能力，否则"给了危险档反而丢了写档"没人会发现。
 WRITE_STILL_VISIBLE = ("scene.node.create", "editor_ui.command.run", "fs.write")
 
@@ -114,7 +111,7 @@ def _preamble(ctx, c, ui, hello):
     names = [t.get("name") for t in tools]
     ctx.names = names
 
-    c.eq(len(tools), DANGER_TOOLS, "危险档工具总数 = 61")
+    c.eq(len(tools), DANGER_TOOLS, "危险档工具总数 = 72")
     c.eq(listing.get("count"), len(tools), "tools.list 的 count 与数组长度一致")
 
     missing = [n for n in T3_TOOLS if n not in names]
@@ -837,8 +834,8 @@ def run_self_test():
     from_input = [f"editor_ui.viewport.{t}" for t in INPUT_TOOLS]
     c.ok(all(n.startswith("editor_ui.viewport.") for n in from_input),
          "输入工具都在 viewport 命名空间下")
-    c.eq(DANGER_TOOLS - DANGER_CAPS, 38,
-         "工具数比能力位多 38（61 - 23；这个数字变了要去 specs 里对一遍）")
+    c.eq(DANGER_TOOLS - DANGER_CAPS, 49,
+         "工具数比能力位多 49（72 - 23；这个数字变了要去 specs 里对一遍）")
     c.eq(sorted(T3_TOOLS),
          sorted(from_input + ["editor_ui.control.press", "editor_ui.dialog.accept",
                               "engine.classdb.create", "engine.script.eval",

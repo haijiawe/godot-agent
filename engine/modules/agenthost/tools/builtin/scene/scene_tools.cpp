@@ -27,6 +27,7 @@
 #include "undo/undo_seam.h"
 #include "tools/builtin/scene/scene_internal.h"
 
+#include "core/config/engine.h"
 #include "scene/main/node.h"
 #include "scene/main/scene_tree.h"
 // get_root() 返回 Window*，而 Window 在 scene_tree.h 里只有前向声明；
@@ -1261,6 +1262,30 @@ const ParamSpec kNodeFindParams[] = {
 } // namespace
 
 namespace scene_detail {
+
+Node *_current_scene_root(String &r_error) {
+	SceneTree *tree = SceneTree::get_singleton();
+	if (tree == nullptr) {
+		r_error = String::utf8("SceneTree 还没初始化（引擎仍在启动，或这不是主循环）");
+		return nullptr;
+	}
+	Node *root = nullptr;
+	const Engine *engine = Engine::get_singleton();
+	if (engine != nullptr && engine->is_editor_hint()) {
+		root = tree->get_edited_scene_root();
+	} else {
+		root = tree->get_current_scene();
+	}
+	if (root == nullptr) {
+		r_error = String::utf8("当前没有打开的场景。先打开一个场景（editor.scene.open）或让游戏跑起来");
+		return nullptr;
+	}
+	return root;
+}
+
+Node *_resolve_scene_node(Node *p_root, const String &p_path) {
+	return _resolve_scene_path(p_root, p_path);
+}
 
 // 读表：3 个只读工具。参数表与实现都在本文件，注册时与写表合并。
 const ToolDef kSceneReadTools[] = {

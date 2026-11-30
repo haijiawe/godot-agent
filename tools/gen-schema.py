@@ -2,7 +2,7 @@
 """gen-schema.py — 把 specs/tools/*.toml 生成成 Rust 静态表（+ 一份调试用 JSON）。
 
 为什么要有这个脚本（docs/10-directory-rules.md 规则 5：一份事实来源）：
-    specs/tools/*.toml 里写着 67 个工具的机器可读契约：参数名、类型、上下界、默认值、
+    specs/tools/*.toml 里写着 78 个工具的机器可读契约：参数名、类型、上下界、默认值、
     能力位、tier、可能返回的错误码。引擎侧 C++ 手写了一份参数表，Rust 侧如果也手写，
     两份一旦不一致，`tools.schema` 就会骗 agent —— agent 按 schema 传 depth=2，
     引擎按 3 执行，双方都不报错，只是结果不对。这种错误最难查。

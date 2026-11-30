@@ -12,7 +12,7 @@
 | **T2** | 反射桥 | 2 个写入口（`engine.classdb.call` / `set`，已实现，仅 full 档） | `engine.classdb.call` | `engine.reflect.call` / `.write` | T1 没覆盖时 |
 | **T3** | 脚本执行 | 2 个 | `engine.script.eval` | `engine.script` | 前两档都做不到 |
 
-**现状**：`specs/tools/*.toml` 已登记 **67 个**工具（T1 28 / T2 26 / T3 13），**全部已实现**；
+**现状**：`specs/tools/*.toml` 已登记 **78 个**工具（T1 33 / T2 32 / T3 13），**全部已实现**；
 反射执行（`engine.classdb.call` / `set`）只在 full 档（`--agent-allow-all`）可见，
 其余危险工具在 `--agent-allow-danger` 可见。
 
@@ -310,11 +310,12 @@ hint 给可执行的一句：`按 data.example 的形状重发；data.accepts �
 
 > **3.4–3.7 是"设计面"，不是现状。** 下面四节列的是**打算做**的工具面，
 > 其中相当一部分还没进 `specs/tools/*.toml`（真正的事实来源），更没有实现。
-> 当前状态：规格 **67 个**（`scene.toml` 18 / `resource.toml` 12 / `editor_ui.toml` 25 /
-> `runtime.toml` 6 / `logs.toml` 2 / `script.toml` 4；按名字首段统计见生成器），**全部已实现**。
-> 只读档可见 21 个、写档 47 个、危险档 61 个（`--agent-allow-danger`；
-> 11 个 T3 工具只在危险档可见，另 4 个是 runtime 的控制/注入/步进；`engine.classdb.call` /
-> `set` 只在 full 档）。
+> 当前状态：规格 **78 个**（`scene.toml` 18 / `resource.toml` 12 / `editor_ui.toml` 25 /
+> `runtime.toml` 6 / `logs.toml` 2 / `script.toml` 4 / `animation.toml` 3 / `tilemap.toml` 4 /
+> `audio.toml` 2 / `material.toml` 2；按名字首段统计见生成器），**全部已实现**。
+> 真机可见数：只读档 28 个、写档 60 个、危险档 72 个（`--agent-allow-danger`；
+> T3 工具 13 个只在危险档可见，另 4 个是 runtime 的控制/注入/步进；`engine.classdb.call` /
+> `set` 只在 full 档，full 档编辑器内 74 个）。
 > 要写代码或调工具，以 `specs/tools/*.toml` 与真机 `tools.list` 为准，别照这里敲名字。
 
 #### 设计面 vs 现状（读下面 §3.4–§3.7 的表之前必须先看这张）
@@ -323,11 +324,14 @@ hint 给可执行的一句：`按 data.example 的形状重发；data.accepts �
 还没进 `specs/tools/*.toml` 的名字。权威清单永远是 specs（`python tools/gen-schema.py --check`
 会告诉你当前有几个工具、几个参数），**不是这几张表**。
 
-| 命名空间 | specs 里现有（67 个） | 本文件后续表里出现、但**尚未进 specs** 的名字 |
+| 命名空间 | specs 里现有（78 个） | 本文件后续表里出现、但**尚未进 specs** 的名字 |
 |---|---|---|
 | `scene` | `tree.get` `node.get` `node.find` `node.create` `node.set` `node.delete` `node.reparent` `signal.connect` | `node.call` `node.rename` `node.duplicate` `node.group.*` `signal.disconnect` `signal.emit` `instantiate` |
+| `animation` | `list` `play` `seek` | `stop` `queue` `blend` |
+| `tilemap` / `gridmap` | `tilemap.get_cell/set_cell`、`gridmap.get_cell/set_cell` | `tilemap.clear` `gridmap.clear` `tilemap.get_used_cells` |
+| `audio` | `bus.list` `bus.set` | `bus.create/delete` `bus.effect.*` |
 | `engine` | `info` `stats` `classdb.describe` `classdb.create` `classdb.call` `classdb.set` `settings.set` `quit` `script.eval` | `settings.get` |
-| `resource` | `info` `list` `get` `set` `reimport` | `load` `create` `save` `release` |
+| `resource` | `info` `list` `get` `set` `reimport` `material.get` `material.set` | `load` `create` `save` `release` |
 | `fs` | `read` `write` `delete` | — |
 | `render` | `screenshot` | `viewport_info` |
 | `script` | `create` `patch` `test_run` | `check` `run_file` `attach` |
@@ -338,8 +342,9 @@ hint 给可执行的一句：`按 data.example 的形状重发；data.accepts �
 
 为什么保留这张设计面而不是删掉：它记录的是"当初为什么这样切命名空间"，删了就只剩当前
 状态、没有方向。但**任何"有哪些工具"的结论都必须回到 specs 或 `tools.list` 去取**——
-真机 `tools.list` 现在回报只读档 21 个、写档 47 个、危险档 61 个、full 档在编辑器里 63 个：
+真机 `tools.list` 现在回报只读档 28 个、写档 60 个、危险档 72 个、full 档在编辑器里 74 个：
 启动档决定可见性；full 档少掉的 4 个是 runtime 的控制/注入/步进（编辑器进程里没有"正在跑的游戏"）。
+游戏进程（不带 `--editor`）实测只读档 21 个、写档 32 个。
 
 ### 3.4 资源
 
@@ -352,6 +357,8 @@ hint 给可执行的一句：`按 data.example 的形状重发；data.accepts �
 | `resource.create` | 新建资源 | `resource.write` | ✅ |
 | `resource.save` | 保存到 `res://` | `resource.write` | 否 |
 | `resource.set` | 按句柄改资源实例属性（已实现；不进撤销栈） | `resource.write` | 否 |
+| `resource.material.get` | 按句柄或 `path` 读材质属性（已实现；最多 256 项） | `resource.read` | — |
+| `resource.material.set` | 按句柄或 `path` 改材质属性（已实现；确认门 + `dry_run`，不进撤销栈） | `resource.write` | 否 |
 | `resource.release` | 释放租约 | — | — |
 | `fs.delete` | 删项目文件/目录（沙箱；需确认，不进撤销栈） | `fs.write` | 否 |
 | `resource.read_file` / `write_file` | 原始文件（沙箱） | `fs.read` / `fs.write` | 否 |
@@ -488,6 +495,38 @@ hint 给可执行的一句：`按 data.example 的形状重发；data.accepts �
 - **write-then-run 必须看见新内容**：`ResourceLoader` 的 `CACHE_MODE_REUSE` 会无条件回
   缓存资源（不按 mtime 失效），所以 `test_run` 先比对磁盘源文本，不一致就用
   `CACHE_MODE_IGNORE` 重新加载（docs/16 §7.65）。
+
+### 3.11 P5 域宽度（animation / tilemap+gridmap / audio / material，11 个工具）
+
+四类"最小闭环"：能读、能改、能验证。它们都不新增能力位，复用已有的 `scene.read` /
+`scene.write` / `engine.read` / `resource.read` / `resource.write`。
+
+| 工具 | 能力位 | tier | undo | 干什么 |
+|---|---|---|---|---|
+| `animation.list` | `scene.read` | T1 | — | 列 `AnimationPlayer` 的动画名、长度、循环、current、playing、speed |
+| `animation.play` | `scene.write` | T2 | 否 | 播放/停止（`play=""` 停止），直接改运行状态 |
+| `animation.seek` | `scene.write` | T2 | 否 | 定位到指定秒数，越界回 `-32602` 带 `max` |
+| `tilemap.get_cell` | `scene.read` | T1 | — | 读 TileMap/TileMapLayer 单格（source_id、atlas、alternative、empty） |
+| `tilemap.set_cell` | `scene.write` | T2 | ✅ | 写单格，Do/Undo 两条 `add_call` 进同一事务 |
+| `gridmap.get_cell` | `scene.read` | T1 | — | 读 GridMap 单格（item、orientation） |
+| `gridmap.set_cell` | `scene.write` | T2 | ✅ | 写单格，`set_cell_item` 进撤销事务 |
+| `audio.bus.list` | `engine.read` | T1 | — | 列 `AudioServer` 总线（名字、索引、音量、静音、solo） |
+| `audio.bus.set` | `scene.write` | T2 | 否 | 只改 `volume_db` / `mute`，不建删总线 |
+| `resource.material.get` | `resource.read` | T1 | — | 按句柄或 `path` 读 `Material` 属性（最多 256，带 `missing_properties` / `truncated`） |
+| `resource.material.set` | `resource.write` | T2 | 否 | 按句柄或 `path` 改 `Material` 属性；确认门 + `dry_run`，不进 UndoRedo |
+
+四条实现约束（都是真机踩出来的）：
+
+1. **tilemap/gridmap 的撤销动作名必须带 `[agent] ` 前缀**，否则
+   `editor.undo(agent_only=true)` 过滤不到，写入看起来成功、撤销却回 `precondition_failed`。
+2. **TileMapLayer 只接受 `layer=0`**；多层的 `layer` 只对 `TileMap` 生效，越界先拒。
+3. **材质按 path 打开必须跨调用保活**：`ResourceLoader` 的缓存只存弱引用，`Ref` 一析构
+   资源就被摘掉；每次调用重新 load 会让 `set` 改副本、下一次 `get` 又读回磁盘旧值。
+   工具内用一张强引用缓存让同一进程里的 path 指向同一实例；缓存必须在模块反初始化时
+   清掉（`clear_material_cache()`），否则静态析构晚于引擎析构，正常退出码会变成
+   `0xC000013A`（docs/16 §7.72）。按 path 写只改**进程内实例**，不自动落盘。
+4. **animation 三件不改撤销栈**：它们操作的是运行状态，不是场景数据；`undo=false` 要
+   如实写进 schema，agent 不能指望 `editor.undo` 撤掉播放/定位。
 
 ## 4. T2 反射桥
 

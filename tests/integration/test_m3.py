@@ -60,7 +60,7 @@ def _group_a_visibility(c: Checker, host, port, rpc_w, rpc_r, hello_w):
     names = [e.get("name") for e in entries if isinstance(e, dict)]
     c.eq(len(entries), (listing or {}).get("count"),
          "A4 tools.list 的 count == tools 数组长度", "specs/protocol.toml tools.list")
-    # 不写死工具总数：工具面会随里程碑增长（editor_ui 的 24 个已接入 19 个）。
+    # 不写死工具总数：工具面会随里程碑增长（editor_ui 的 25 个已接入 20 个）。
     # 真正该守的是"这些已知工具一个都不能少"，以及"允许更多、但不许更少"。
     known = set(READ_ONLY_TOOLS) | set(WRITE_ONLY_TOOLS)
     c.ok(known <= set(names),

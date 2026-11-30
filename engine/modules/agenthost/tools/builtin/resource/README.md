@@ -9,23 +9,25 @@ forbidden: [io]
 # engine/modules/agenthost/tools/builtin/resource/ — 资源 / 文件 / 引擎 / 截图
 
 把原先挤在一个 1580 行 TU（`../resource_tools.cpp`）里的 9 个工具按概念拆成三组，
-外加一个共享头与一个薄注册入口。工具的行为、`ParamSpec`、`ToolDef` 表行与注册顺序
-逐字不变——这里只是把代码搬进更小的文件，不改任何语义。
+外加一个共享头与一个薄注册入口；P5 又补了 `material_tools.cpp`（2 个材质工具）。
+工具的行为、`ParamSpec`、`ToolDef` 表行与注册顺序逐字不变——这里只是把代码搬进
+更小的文件，不改任何语义。
 
-九个工具：`resource.info`、`resource.list`、`fs.read`、`fs.write`、
+十一个工具：`resource.info`、`resource.list`、`fs.read`、`fs.write`、
 `resource.reimport`、`resource.reimport_all`、`engine.info`、`engine.stats`、
-`render.screenshot`。命名空间跨 `resource` / `engine` / `render`，能力位与危险档
-（`T1`/`T2`）都照旧。
+`render.screenshot`、`resource.material.get`、`resource.material.set`。命名空间跨
+`resource` / `engine` / `render`，能力位与危险档（`T1`/`T2`）都照旧。
 
 ## 文件
 
 | 文件 | 内容 |
 |---|---|
-| `resource_internal.h` | 跨组共享 helper（`namespace agenthost::resource_detail`）：base64 编码、`ResolvedPath` 与路径沙箱解析 `_resolve_path`/`_canonical_for_compare`、路径错误 `_path_failure`；并声明三个子注册函数 |
+| `resource_internal.h` | 跨组共享 helper（`namespace agenthost::resource_detail`）：base64 编码、`ResolvedPath` 与路径沙箱解析 `_resolve_path`/`_canonical_for_compare`、路径错误 `_path_failure`；并声明四个子注册函数 |
 | `resource_fs_tools.cpp` | `resource.info` / `resource.list` / `fs.read` / `fs.write`，及只被这组用的文件元信息 / UTF-8 探测 / 目录扫描 helper、各自 `ParamSpec` 与 4 行子表 |
 | `resource_import_tools.cpp` | `resource.reimport` / `resource.reimport_all`，及分帧重导入状态机、资源树收集 helper、各自 `ParamSpec` 与 2 行子表 |
 | `engine_render_tools.cpp` | `engine.info` / `engine.stats` / `render.screenshot`，及性能统计 / 截图编码 helper、各自 `ParamSpec` 与 3 行子表 |
-| `resource_tools.cpp` | 薄注册入口：`register_resource_tools(ToolRegistry&)` 按原表顺序依次调三个子注册，一次注册全部 9 个工具 |
+| `material_tools.cpp` | `resource.material.get` / `resource.material.set`，按句柄或 `path` 读写 `Material`；`g_material_cache` 强引用保活 + `clear_material_cache()` 反初始化清理 |
+| `resource_tools.cpp` | 薄注册入口：`register_resource_tools(ToolRegistry&)` 按原表顺序依次调四个子注册，一次注册全部 11 个工具 |
 
 每组的工具函数、它的 `ParamSpec`、它的 `ToolDef` 子表都放在**同一个文件的匿名命名空间**里，
 子表直接引用同文件的函数指针，不存在跨文件符号；对外的子注册函数在命名命名空间里，

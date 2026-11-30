@@ -93,7 +93,7 @@
 
 | 中文名 | 英文原名 | 一句话解释 | 首次出现 |
 |---|---|---|---|
-| 能力位 | capability | 一个可以单独授予/收回的最小权限单元（`scene.read`、`fs.write`），共 21 个分四组 | docs/04-architecture.md |
+| 能力位 | capability | 一个可以单独授予/收回的最小权限单元（`scene.read`、`fs.write`），共 23 个分四组 | docs/04-architecture.md |
 | 只读档 | read-only profile | 不带令牌时的默认档：只给 6 个读位，看不见也调不动任何写工具 | docs/01-engine-assessment.md |
 | 工具 | tool | agent 能调的一个具体动作（`scene.node.create`），带 schema、能力位、层级、是否可撤销 | docs/01-engine-assessment.md |
 | 工具面 | tool surface | 所有工具的整体（T1+T2+T3），是要设计的对象而不是自然长出来的集合 | docs/01-engine-assessment.md |
@@ -166,7 +166,7 @@
 `ObjectID` 是引擎自带的、把 slot 索引和校验位打包成 64 位的整数，`get_instance_id()` 直接给。它已经能防"删了再建、地址复用"的误判。句柄是**我们在它之上再加一层租约**：多存了"这是什么时候发给哪个会话的、允不允许写"。所以句柄 ≠ ObjectID，句柄 = ObjectID + 租约 + 权限上下文。给 agent 的返回值里只出现句柄，永远不要让它看到裸 ObjectID——裸 ID 无法回收、无法吊销。
 
 **2. 能力位（capability）vs 层级（tier）vs 只读档（profile）**
-三者是三个维度，经常被混成"权限"。**能力位**是"能不能做这类事"（`scene.write`），21 个，可以单独授予；**层级**是"这个工具有多底层"（T1 策展 / T2 反射桥 / T3 脚本），是工具的属性不是会话的属性；**只读档**是"一次会话默认拿到哪些能力位"的预设（read-only 6 个 / editor 12 个 / full 全部 / ci 6 个）。一句话：能力位是原子，档是预设组合，层级是工具的危险程度。
+三者是三个维度，经常被混成"权限"。**能力位**是"能不能做这类事"（`scene.write`），23 个，可以单独授予；**层级**是"这个工具有多底层"（T1 策展 / T2 反射桥 / T3 脚本），是工具的属性不是会话的属性；**只读档**是"一次会话默认拿到哪些能力位"的预设（read-only 7 个 / editor 15 个 / danger 23 个 / full 全部 / ci 6 个）。一句话：能力位是原子，档是预设组合，层级是工具的危险程度。
 
 **3. 通知（notification）vs 事件（event）**
 二者都是"没有请求也有消息"，区别在**方向和归属**。通知是 JSON-RPC 层面的概念（没有 `id` 的消息，服务端不回包），是**协议机制**；事件是业务层面的概念（`scene.changed`、`editor.selection_changed`），是**内容类型**，走订阅制（`agent.subscribe`），而且**事件本身通常以通知的形式发出去**。所以可以有"不是事件的业务通知"，也可以有"不走事件订阅的通道通知"。

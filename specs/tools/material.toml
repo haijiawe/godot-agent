@@ -1,0 +1,119 @@
+# ============================================================================
+# specs/tools/material.toml — resource.material.* 的工具定义
+#
+# 材质树的最小读写闭环。与 resource.get / resource.set 的区别只有两点：
+#   1. 目标必须是 Material（不是任意 Resource）；
+#   2. 可以按 res:// 路径加载，不必先 engine.classdb.create 拿句柄。
+#
+# 属性校验完全复用 P4 的 scene_detail::_coerce_property_value（只读检查、类型
+# 收敛、OBJECT 句柄），所以材质颜色/贴图的行为与 resource.set 一致。
+#
+# 写仍然不进 UndoRedo：改的是游离/共享资源，不是场景树里的可撤销动作；每次
+# 真写入都要确认。要可撤销的"把材质挂到节点上"用 scene.node.set。
+#
+# namespace 写 "resource" 是为了让 schema 的 by_namespace("resource") 把材质
+# 工具与 resource.get/set 归在一起；文件名单独，便于按主题维护。
+# ============================================================================
+
+namespace = "resource"
+description = "材质资源：按句柄或路径读/改 Material 的属性"
+
+[[tool]]
+name       = "resource.material.get"
+summary    = "按句柄或路径读 Material 的属性（albedo_color/metallic/贴图等）"
+capability = "resource.read"
+tier       = "T1"
+undo       = false
+dry_run    = false
+async      = false
+errors     = ["path_denied", "stale_handle", "not_found", "invalid_params"]
+details    = """
+handle 与 path 必须二选一：已有 Resource 句柄给 handle，磁盘资源给 path。
+句柄指向的不是 Resource 回 invalid_params；是 Resource 但不是 Material 也回
+invalid_params（data.expected="Material"、data.got=实际类名）。path 加载不到
+回 not_found。没有句柄/路径或两个都给都回 invalid_params。
+
+省略 property 时读全部属性（最多 256 个）；超过上限置 truncated=true。给了
+property 时只读该属性，不存在则进 missing_properties，不静默为 null。
+"""
+
+[[tool.params]]
+name        = "handle"
+type        = "handle"
+required    = false
+description = "材质句柄（engine.classdb.create 返回）；与 path 二选一"
+
+[[tool.params]]
+name        = "path"
+type        = "path"
+required    = false
+description = "res:// 或 user:// 下的材质路径；与 handle 二选一"
+
+[[tool.params]]
+name        = "property"
+type        = "string"
+required    = false
+description = "只读这个属性；省略则读全部（最多 256 个）"
+
+[[tool.returns]]
+fields      = ["path", "class", "properties", "missing_properties", "truncated"]
+notes       = "properties 的键是属性名，值经 JSON 安全化（颜色是 #rrggbbaa、Resource 是路径或 null、非 JSON 类型降为字符串）。句柄没有磁盘路径时 path 为空串。"
+
+# ---------------------------------------------------------------------------
+
+[[tool]]
+name       = "resource.material.set"
+summary    = "改 Material 的一个可写属性；不进撤销栈，每次真写入都要确认"
+capability = "resource.write"
+tier       = "T2"
+undo       = false
+dry_run    = true
+async      = false
+errors     = ["path_denied", "stale_handle", "not_found", "invalid_params", "confirmation_required"]
+details    = """
+handle 与 path 二选一，目标必须是 Material。property 必须存在且不是只读
+（PROPERTY_USAGE_READ_ONLY）；value 是文本形式，按 value_type 解释：
+auto 先判 null/整数/浮点/true/false，最后落到字符串；json 走完整 JSON 解析。
+类型不兼容回 invalid_params（data.property / data.expected / data.got）。
+
+dry_run 只回 old_value/new_value 与 would_set=true，不改资源、也不触发确认门。
+真写入必须先拿到 dispatcher 签发的确认令牌，并通过 params.confirm 回传；否则
+回 confirmation_required 且带 data.confirm_request。确认后直接 set，不进
+UndoRedo，恢复只能靠版本控制或再设一次。
+"""
+
+[[tool.params]]
+name        = "handle"
+type        = "handle"
+required    = false
+description = "材质句柄；与 path 二选一"
+
+[[tool.params]]
+name        = "path"
+type        = "path"
+required    = false
+description = "材质路径（res:// 或 user://）；与 handle 二选一"
+
+[[tool.params]]
+name        = "property"
+type        = "string"
+required    = true
+description = "材质属性名，如 albedo_color / metallic / albedo_texture"
+
+[[tool.params]]
+name        = "value"
+type        = "string"
+required    = true
+description = "新值的文本形式；按 value_type 解释（对象属性用句柄整数或 null）"
+
+[[tool.params]]
+name        = "value_type"
+type        = "enum"
+required    = false
+default     = "auto"
+values      = ["auto", "string", "int", "float", "bool", "json"]
+description = "auto = 按字面量猜类型；json = 按 JSON 字面量解析（数组/对象）"
+
+[[tool.returns]]
+fields      = ["path", "property", "old_value", "new_value", "changed"]
+notes       = "dry_run 时没有 changed，改为 would_set=true；new_value 是真写入后从资源读回的值（不是入参复述）。属性不存在回 not_found，只读或类型不兼容回 invalid_params。"

@@ -59,7 +59,7 @@ E_UNSUPPORTED = -32009
 # ---------------------------------------------------------------------------
 
 # editor_ui 这一族要 8 个能力位。全授予时 hello 里 granted 应该是 8 个，
-# 且 tools.list 的总数是 33（19 个 editor_ui + 14 个场景/引擎只读与写工具）。
+# 且 tools.list 里 editor_ui.* 是 20 个（25 个规格减 5 个危险 T3）。
 UI_CAPS = [
     "editor.ui.read",
     "editor.ui.write",
@@ -71,12 +71,12 @@ UI_CAPS = [
     "engine.read",
 ]
 
-# 全授予时应该能看到的 editor_ui 工具名（19 个）。
+# 全授予时应该能看到的 editor_ui 工具名（20 个）。
 #
-# 与 specs/tools/editor_ui.toml 的 24 条差 5 条：viewport.click_at / viewport.drag /
-# viewport.gizmo_drag / viewport.box_select 要危险位 editor.ui.input，
-# dialog.accept 要 editor.ui.dialog。没有任何启动档授予这两个位，所以它们
-# 在规格里存在、在 tools.list 里不可见——这是设计（T3 危险工具），不是缺陷。
+# 与 specs/tools/editor_ui.toml 的 25 条差 5 条：viewport.click_at / viewport.drag /
+# viewport.gizmo_drag / viewport.box_select 与 control.press 要危险位 editor.ui.input，
+# dialog.accept 要 editor.ui.dialog。没有任何启动档授予这两个位，
+# 所以它们在规格里存在、在 tools.list 里不可见——这是设计（T3 危险工具），不是缺陷。
 UI_TOOL_NAMES = [
     "editor_ui.state.snapshot",
     "editor_ui.screenshot",

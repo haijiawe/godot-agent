@@ -1,0 +1,76 @@
+# ============================================================================
+# specs/tools/audio.toml — audio 命名空间的工具定义
+#
+# 只做音频总线的最小读写：列出现有 bus，改一条 bus 的音量/静音。不做创建/
+# 删除 bus——那是 AudioBusLayout 资源的改动，属于资源/文件工具的范围。
+#
+# 改音量/静音是"改运行中的可听状态"，不进 UndoRedo（undo=false）：撤销栈是
+# 给场景文档用的，用户按 Ctrl+Z 不该把音量弹回去。靠 dry_run 兜底。
+#
+# 能力位复用 engine.read / scene.write，不新增位。
+# ============================================================================
+
+namespace = "audio"
+description = "音频总线：列总线、改音量与静音"
+
+[[tool]]
+name       = "audio.bus.list"
+summary    = "列出音频总线：名称、索引、音量 dB、是否静音/独奏"
+capability = "engine.read"
+tier       = "T1"
+undo       = false
+dry_run    = false
+async      = false
+errors     = ["unsupported"]
+details    = """
+读取 AudioServer 当前的总线表。没有 AudioServer（音频驱动未初始化）时回
+unsupported，而不是假装有 0 条总线。
+"""
+
+[[tool.returns]]
+fields      = ["buses", "count"]
+notes       = "buses 元素为 {index, name, volume_db, mute, solo}；count 是总线数，与数组长度一致。"
+
+# ---------------------------------------------------------------------------
+
+[[tool]]
+name       = "audio.bus.set"
+summary    = "设置一条音频总线的音量/静音（运行状态，不进撤销栈），支持 dry_run"
+capability = "scene.write"
+tier       = "T2"
+undo       = false
+dry_run    = true
+async      = false
+errors     = ["unsupported", "not_found", "invalid_params"]
+details    = """
+按名字找总线，改 volume_db 和/或 mute；两个都不给回 invalid_params。总线名
+不存在回 not_found，并在 data.available 里带回全部总线名。
+
+新旧值相同时直接回 changed=false。dry_run 回 old/new 值与 would_set=true，
+不调用 AudioServer 的 setter。真写入后会读回实际值，因此回包里的 new_*
+是引擎接受后的结果，不是入参复述。
+"""
+
+[[tool.params]]
+name        = "bus"
+type        = "string"
+required    = true
+description = "音频总线名，如 Master / Music / SFX"
+
+[[tool.params]]
+name        = "volume_db"
+type        = "float"
+required    = false
+min         = -80
+max         = 24
+description = "音量（dB），-80..24；省略则不改"
+
+[[tool.params]]
+name        = "mute"
+type        = "bool"
+required    = false
+description = "是否静音；省略则不改"
+
+[[tool.returns]]
+fields      = ["bus", "index", "old_volume_db", "new_volume_db", "old_mute", "new_mute", "changed"]
+notes       = "dry_run 时没有 changed，改为 would_set=true；changed=false 时只回 bus/index/volume_db/mute（当前值）。总线不存在回 not_found，data.available 是总线名数组。"

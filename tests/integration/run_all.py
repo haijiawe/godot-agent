@@ -140,6 +140,13 @@ def main() -> int:
         print("脚本执行自测失败——先修规格/夹具，不要去怪引擎。")
         return 1
 
+    rc = run_step("P5 域宽度客户端自测（工具名/写档计数/材质夹具）",
+                  [sys.executable, str(HERE / "test_p5_domains.py"), "--self-test"])
+    results.append(("p5 self-test", rc))
+    if rc != 0:
+        print("P5 域宽度自测失败——先修常量/夹具，不要去怪引擎。")
+        return 1
+
     if args.self_test_only:
         return _summary(results, args.strict)
 
@@ -232,6 +239,15 @@ def main() -> int:
             engine_cmd += ["--exe", args.exe]
         rc = run_step("真引擎 script（引擎内跑 GDScript：产物/日志/失败路径）", engine_cmd)
         results.append(("engine script", rc))
+
+        # p5 用写档（scene.write / resource.write + 撤销栈），场景是 p5.tscn；
+        # run_engine 见 --tests p5 会自动补 --agent-write 并选场景。
+        engine_cmd = [sys.executable, str(HERE / "run_engine.py"),
+                      "--port", str(args.port + 10), "--tests", "p5"]
+        if args.exe:
+            engine_cmd += ["--exe", args.exe]
+        rc = run_step("真引擎 p5（域宽度：animation/tilemap/audio/material）", engine_cmd)
+        results.append(("engine p5", rc))
 
     return _summary(results, args.strict)
 

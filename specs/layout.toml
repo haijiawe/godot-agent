@@ -659,7 +659,7 @@ status      = "active"
 
 [[dir]]
 path = "engine/modules/agenthost/tools/builtin/runtime"
-purpose = "运行时工具：读运行中游戏的实时状态、列/注入输入动作、控制时间缩放与冻结（runtime 命名空间）"
+purpose = "运行时工具：读运行中游戏的实时状态、列/注入输入动作、控制时间缩放与冻结、音频总线音量/静音（runtime 命名空间）"
 owner = "engine"
 layer = 3
 depends = ["protocol", "handle", "dispatch", "scene_util"]
@@ -697,7 +697,7 @@ status = "active"
 # （15），所以把"场景读写 + 共享 helper"这一组按概念下沉一层；父子同为 layer 3。
 [[dir]]
 path        = "engine/modules/agenthost/tools/builtin/scene"
-purpose     = "L3 场景读写工具：节点查找/读取/创建/删除/重挂/设属性/连信号，含 Variant 收敛 helper"
+purpose     = "L3 场景读写工具：节点查找/读取/创建/删除/重挂/设属性/连信号，动画播放，TileMap/GridMap 单格读写，含 Variant 收敛 helper"
 owner       = "engine"
 layer       = 3
 depends     = ["protocol", "handle", "undo", "event", "metrics", "dispatch"]

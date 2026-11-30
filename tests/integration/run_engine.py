@@ -64,6 +64,7 @@ TEST_BATCH = HERE / "test_batch.py"
 TEST_LOGS = HERE / "test_logs.py"
 TEST_SCRIPT = HERE / "test_script.py"
 TEST_DANGER = HERE / "test_danger_tools.py"
+TEST_P5 = HERE / "test_p5_domains.py"
 RUNTIME_PROJECT = HERE.parent / "fixtures_runtime"
 
 
@@ -98,6 +99,10 @@ def _suites(choice: str):
              # 档可见，所以这一套用 --agent-allow-all 启动；不带 --editor 的启动
              # 档差异由 test_game_mode 单独覆盖。
              "p1": [("p1", TEST_DANGER)],
+             # p5 验 P5 的四个域（animation/tilemap/audio/material）。它要写档
+             # （scene.write / resource.write 与撤销栈），并且打开 p5.tscn 而不是
+             # main.tscn；工具本身不需要危险档。
+             "p5": [("p5", TEST_P5)],
              # all 刻意不含 t3：t3 要求引擎带 --agent-allow-danger 启动，
              # 和 m1/m3/ui 的启动档不同，混在一起要么白跑一遍引擎、
              # 要么让 all 悄悄多拿一组危险能力位（那会掩盖降档失效的回归）。
@@ -598,13 +603,14 @@ def main() -> int:
     p.add_argument("--engine-args", default="",
                    help="追加给引擎的原始参数（空格分隔），例：--engine-args \"--agent-io-thread\"")
     p.add_argument("--tests", default="m1",
-                    choices=("m1", "m3", "ui", "t3", "m4", "game", "runtime", "batch", "logs", "script", "p1", "all"),
+                   choices=("m1", "m3", "ui", "t3", "m4", "game", "runtime", "batch", "logs", "script", "p1", "p5", "all"),
                    help="跑哪套契约测试：m1（只读）/ m3（写+撤销）/ "
                         "ui（editor_ui 界面，需 --agent-write）/ t3（危险工具族，需 "
                         "--agent-allow-danger）/ m4（事件流）/ game（游戏模式，不带 --editor）"
                         "/ batch（tools.batch 原子批量与撤销回滚）/ logs（日志尾部读取）"
                         "/ script（引擎内跑 GDScript 测试脚本，需危险档）"
                         "/ p1（P1 危险/反射工具族，full 档启动）"
+                        "/ p5（P5 域宽度：animation/tilemap/audio/material，自动打开 p5.tscn）"
                         "/ all（m1+m3+ui+m4，"
                         "不含 t3 与 game：两者启动档不同；m4 排最后因为它会退出引擎）")
     args = p.parse_args()
@@ -653,7 +659,8 @@ def main() -> int:
     #
     # 游戏模式**不传**位置参数：那里跑的永远是项目自己的主场景（project.godot
     # 的 run/main_scene），传一个额外路径只是把它再打开一遍，没有意义。
-    scene = Path(args.scene).resolve() if args.scene else (project / "main.tscn")
+    scene = Path(args.scene).resolve() if args.scene else (
+        project / ("p5.tscn" if args.tests == "p5" else "main.tscn"))
     if not game_mode and not scene.is_file():
         print(f"找不到要打开的场景：{scene}", file=sys.stderr)
         return 2
@@ -667,7 +674,7 @@ def main() -> int:
         cmd += ["--path", str(project)]
     if not args.no_agent_args:
         cmd += ["--agent-port", str(args.port), "--agent-token", "dev"]
-    if args.agent_write or game_mode or args.tests in ("batch", "m4"):
+    if args.agent_write or game_mode or args.tests in ("batch", "m4", "p5"):
         # 写能力位靠这个开关授予；只读档下写工具在 tools.list 里根本不出现，
         # 所以 M3 的 A 组（写档可见性）在没这个开关时会整体红——那不是实现错。
         # game 套件要验确认门与 fs.write，自动补上。

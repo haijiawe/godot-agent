@@ -1,6 +1,7 @@
 #include "register_types.h"
 
 #include "runtime/agent_runtime.h"
+#include "tools/builtin/register_builtin_tools.h"
 
 #include "core/config/engine.h"
 #include "core/object/class_db.h"
@@ -43,6 +44,9 @@ void uninitialize_agenthost_module(ModuleInitializationLevel p_level) {
 		if (engine != nullptr) {
 			engine->remove_singleton(StringName("AgentHost"));
 		}
+		// 工具里的静态强引用缓存必须在引擎资源系统还活着时放掉；留着的话
+		// 静态析构会晚于引擎析构，正常退出变成 0xC000013A。
+		agenthost::clear_material_cache();
 		memdelete(_agenthost);
 		_agenthost = nullptr;
 	}

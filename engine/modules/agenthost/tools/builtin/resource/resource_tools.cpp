@@ -47,6 +47,7 @@ void register_resource_tools(ToolRegistry &r_registry) {
 	register_resource_fs_tools(r_registry);
 	register_resource_import_tools(r_registry);
 	register_engine_render_tools(r_registry);
+	register_resource_material_tools(r_registry);
 }
 
 } // namespace agenthost

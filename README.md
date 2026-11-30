@@ -64,8 +64,8 @@ python -m SCons platform=windows target=editor accesskit=no d3d12=no -j12
 #    engine\godot\bin\godot.windows.editor.x86_64.exe
 
 # 5. 起引擎（三档权限，见 docs/07）：
-#    不传 = 只读 21 个工具；--agent-write = 47 个；--agent-allow-danger = 61 个；
-#    --agent-allow-all = 67 个（编辑器里 63 个，runtime 控制/注入/步进 4 个只在游戏进程）
+#    不传 = 只读 28 个工具；--agent-write = 60 个；--agent-allow-danger = 72 个；
+#    --agent-allow-all = 78 个（编辑器里 74 个，runtime 控制/注入/步进 4 个只在游戏进程）
 cd engine\godot\bin
 .\godot.windows.editor.x86_64.exe --path <你的项目> --agent-port 4141 --agent-write
 
@@ -104,9 +104,9 @@ python run_engine.py --tests all --agent-write
 
 | 项 | 状态 | 证据 |
 |---|---|---|
-| 引擎内模块（C++） | ✅ | 67 个工具 / 163 个参数，编译进引擎；构建 30 秒（增量） |
-| 工具面 | ✅ | 规格里的每一个都真机可见可用；三档 **20 / 45 / 59**（编辑器进程内的可见数，full 档 64，游戏进程是另一套） |
-| 端到端集成测试 | ✅ | M1 289 / M3 134 / UI 113 / T3 138 / P1 96 / M4 79 / game 54 / runtime 64 / batch 81 / logs 39 / script 87，全 0 失败 |
+| 引擎内模块（C++） | ✅ | 78 个工具 / 202 个参数，编译进引擎；构建 30 秒（增量） |
+| 工具面 | ✅ | 规格里的每一个都真机可见可用；三档 **28 / 60 / 72**（编辑器进程内的可见数，full 档 74，游戏进程只读 21 / 写档 32） |
+| 端到端集成测试 | ✅ | M1 331 / M3 134 / UI 113 / T3 138 / P1 96 / M4 79 / game 62 / runtime 64 / batch 81 / logs 39 / script 87 / P5 109，全 0 失败 |
 | 真模型验收 | ✅ | `llm_e2e.py` 9/9；`llm_bigscene.py`（400 兄弟 + 12 层）3/3 |
 | 引擎内 LLM 循环 | ✅ | `agent.llm.*` + 停靠面板，真机跑通"建 Crate 三步" |
 | 引擎内视觉 | ✅ | 截图 `base64` → `image_url` 内容块（模型只看一轮）；P3 加 4 固定视角 + `save_to` + `vision_mode` 路由；`llm_vision.py` 14/14，auto `images_sent=1`、never `images_sent=0` |
@@ -117,10 +117,10 @@ python run_engine.py --tests all --agent-write
 | 交付门面 | ✅ | [examples/demo-project](examples/demo-project/README.md) + `tools/pre-commit.py` + CI |
 | 分发包 | ✅ | `tools/package.py` 产出 `dist/`，`--check` 八项全绿 |
 | 二进制旁路 `__bin__` | ✅ | `tools.call` 的 `blob=true` 走 `__bin__` + 二进制帧；M4/T3 真机验过，默认仍 base64 |
-| 危险/反射工具族 后半 | ✅ | 7 个规格外工具已实现（`fs.delete` / `engine.settings.set` / `editor.run.scene` / `engine.quit` / `engine.script.eval` / `engine.classdb.call|set`）；P1 真机 72/0 |
+| 危险/反射工具族 后半 | ✅ | 7 个规格外工具已实现（`fs.delete` / `engine.settings.set` / `editor.run.scene` / `engine.quit` / `engine.script.eval` / `engine.classdb.call|set`）；P1 真机 96/0 |
 | 视觉增强 | ✅ | 4 固定视角（截完恢复相机）、`save_to`、`vision_mode` + 每步图片预算；`llm_vision.py` 14/14 |
-| 运行时步进 | ⬜ | `runtime.*` 五个工具已通；`step N frames` 需要任务队列，尚未做 |
-| 域宽度 | ⬜ | script 四件已补；animation、TileMap/GridMap、音频总线、材质树未做 |
+| 运行时步进 | ✅ | `runtime.*` 八个工具（含 `runtime.step` 帧门控异步步进）；`--tests runtime` 64/0 |
+| 域宽度 | ✅ | script 四件 + animation 3 / tilemap+gridmap 4 / audio 2 / material 2（P5，109/0） |
 | MCP 扩展 | ⬜ | stdio 已实现；SSE、事件转发、`resources/*` 未做 |
 
 **接手会话请先读 [HANDOFF.md](HANDOFF.md)**：现状、下一步、环境路径、会重复踩的坑都在那里。

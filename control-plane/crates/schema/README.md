@@ -9,7 +9,7 @@ max_files: 15
 -->
 # crates/schema — 工具 schema
 
-把 `specs/tools/*.toml` 里 67 个工具的契约，变成 LLM 与 MCP 客户端能直接吃的
+把 `specs/tools/*.toml` 里 78 个工具的契约，变成 LLM 与 MCP 客户端能直接吃的
 `inputSchema`。**这里不执行任何工具**——执行在引擎侧（`engine/modules/agenthost`）。
 这个 crate 只回答两个问题：*有哪些工具*、*每个工具收什么参数*。
 
@@ -20,7 +20,7 @@ specs/tools/*.toml                 ← 唯一事实来源（人写）
         │
         │  python tools/gen-schema.py
         ▼
-src/tools.gen.rs                   ← 生成物，DO NOT EDIT（67 工具 / 163 参数）
+src/tools.gen.rs                   ← 生成物，DO NOT EDIT（78 工具 / 202 参数）
         │
         │  lib.rs（手写：all / by_namespace / by_tier / json_schema）
         ▼
@@ -55,7 +55,7 @@ Rust 模块名不能带点，所以 `lib.rs` 用 `#[path = "tools.gen.rs"] pub m
 
 | 函数 | 用途 |
 |---|---|
-| `all() -> &'static [ToolDef]` | 全部 67 个，按名字升序 |
+| `all() -> &'static [ToolDef]` | 全部 78 个，按名字升序 |
 | `find(name) -> Option<&ToolDef>` | 按名字查 |
 | `by_namespace(ns) -> Vec<&ToolDef>` | 按**名字首段**分组（不是定义文件） |
 | `by_tier("T1") -> Vec<&ToolDef>` | 按层级筛 |

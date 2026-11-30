@@ -1,0 +1,26 @@
+[gd_scene load_steps=4 format=3]
+
+; P5 域宽度夹具：动画、TileMapLayer、GridMap 各一个节点。
+; 动画 Walk 只有长度、没有轨道——play/seek 只关心播放器状态，不需要真的动节点。
+; TileMapLayer 不挂 TileSet、GridMap 不挂 MeshLibrary：set_cell / set_cell_item
+; 仍会把格子记进内部 map（真机验证过），测试因此不必依赖导入的图集资源。
+
+[sub_resource type="Animation" id="Animation_Walk"]
+resource_name = "Walk"
+length = 2.0
+
+[sub_resource type="AnimationLibrary" id="AnimationLibrary_Main"]
+_data = {
+"Walk": SubResource("Animation_Walk")
+}
+
+[node name="Main" type="Node3D"]
+
+[node name="Player" type="AnimationPlayer" parent="."]
+libraries = {
+"": SubResource("AnimationLibrary_Main")
+}
+
+[node name="Tiles" type="TileMapLayer" parent="."]
+
+[node name="Grid" type="GridMap" parent="."]
