@@ -14,7 +14,7 @@ forbidden: []
 最后更新：2026-11-30（P14：节点组 / PackedScene 实例化 / `scene.signal.emit` / `scene.save` / `scene.new`；同时补 `tools/self-dev.py` 自开发闸门与离线备份）。P9/P10 已提交 `2be8e48`、`e2d9a97`；P11 已提交 `5429040`；P12 已提交 `c18bacf`；P13 已提交 `56c553f`；P14 已提交 `ddc47d3`。
 
 > **v1 已冻结**：tag `v1-final`。v2 从零原生重构在 GitHub 分支 `v2` 上启动，
-> 当前只有计划与种子文件，尚未开始实现。v2 的状态与下一步见
+> 当前已有计划、G0 契约与功能规格，但尚未开始实现。v2 的状态与下一步见
 > [V2-HANDOFF.md](V2-HANDOFF.md)；本文件继续描述 v1。
 
 ---
