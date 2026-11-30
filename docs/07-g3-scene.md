@@ -1,8 +1,8 @@
 # 07 · G3 场景与资源切片验收：`scene.mutate` + `resource.*`
 
-> 状态：**G3a 场景批量修改与 G3b 资源生命周期核心已实现并真机验收**。
-> G3b 的 `resource.import` / 异步导入、场景 `open/save` 产品工具和独立 `stale_handle`
-> 错误码仍未完成，所以 G3 仍未全绿。代码没跑过就不能写“通过”；本文每个数字都附命令与日志路径。
+> 状态：**G3a 场景批量修改、G3b 资源生命周期与异步导入已实现并真机验收**。
+> 场景 `open/save` 产品工具、场景节点句柄与独立 `stale_handle` 错误码仍未完成。
+> 代码没跑过就不能写“通过”；本文每个数字都附命令与日志路径。
 
 ## 1. 范围
 
@@ -19,12 +19,12 @@ G3a 只做**当前编辑场景内的批量节点修改**，一次调用是一个
 - `signal_connect`、组、场景实例化；
 - 场景 `open/save` 产品工具（G3b 测试用编辑器 API 完成保存/重开）；
 - 场景句柄租约与独立 `stale_handle` 错误码；
-- 资源导入/异步导入任务；
 - batch 内“先 create 再引用新节点”。
 
 G3b 已补：资源按路径加载、会话内句柄租约、创建/改实例属性、保存到项目文件、
-资源对象通过 `{"handle": N}` 挂到场景节点属性。资源句柄失效当前统一返回
-`not_found`，`data.reason` 区分 `stale_handle` / `unknown_handle`。
+资源对象通过 `{"handle": N}` 挂到场景节点属性、异步导入任务与导入失败恢复。
+资源句柄失效当前统一返回 `not_found`，`data.reason` 区分 `stale_handle` /
+`unknown_handle`。
 
 ## 2. 契约
 
@@ -89,19 +89,19 @@ D:\Dev\Python315\python.exe -c "import sys; from SCons.Script import main; sys.e
 
 | 门 | 命令 | 结果 | 日志 |
 |---|---|---|---|
-| 构建 | 上面的 scons | `BUILD_EXIT=0` | `%TEMP%\agent-build-g3b-5.log` |
-| L1 | `godot.windows.editor.x86_64.console.exe --test --test-case="[Agent]*"` | 5 cases / 108 assertions，0 failed | `%TEMP%\l1-agent-tests-g3b-1.log` |
-| G3a | `D:\Dev\Python315\python.exe tests\g3_smoke.py` | 53 passes / 0 fails，`G3_RESULT=PASS` | `%TEMP%\g3-smoke-g3b-final.log` |
-| G3b | `python tests\g3b_smoke.py --timeout 180` | 63 passes / 0 fails，`G3B_RESULT=PASS` | `%TEMP%\g3b-smoke-6.log` |
-| G1 回归 | `python tests\g1_smoke.py` | 79 passed / 0 failed | `%TEMP%\g1-smoke-g3b-final.log` |
-| G2 回归 | `python tests\g2_smoke.py` | 103 passed / 0 failed | `%TEMP%\g2-smoke-g3b-final.log` |
-| C6 回归 | `python tests\c6_game.py` | 3/3；只读 7 / 写 10 / 危险 13 | `%TEMP%\c6-g3b-final.log` |
-| 契约门 | `python tools\check.py` | 14 tools / 12 capabilities | 终端输出 |
+| 构建 | 上面的 scons | `BUILD_EXIT=0` | `%TEMP%\agent-build-import-4.log` |
+| L1 | `godot.windows.editor.x86_64.console.exe --test --test-case="[Agent]*"` | 5 cases / 108 assertions，0 failed | `%TEMP%\l1-agent-tests-import-2.log` |
+| G3a | `D:\Dev\Python315\python.exe tests\g3_smoke.py` | 53 passes / 0 fails，`G3_RESULT=PASS` | `%TEMP%\g3-final-2.out` |
+| G3b | `python tests\g3b_smoke.py --timeout 180` | 97 passes / 0 fails，`G3B_RESULT=PASS` | `%TEMP%\g3b-final-2.out` |
+| G1 回归 | `python tests\g1_smoke.py` | 79 passed / 0 failed | `%TEMP%\g1-final-2.log` |
+| G2 回归 | `python tests\g2_smoke.py` | 103 passed / 0 failed | `%TEMP%\g2-final-2.log` |
+| C6 回归 | `python tests\c6_game.py` | 3/3；只读 7 / 写 10 / 危险 13 | `%TEMP%\c6-final-2.out` |
+| 契约门 | `python tools\check.py` | 16 tools / 12 capabilities | `%TEMP%\check-import-final-2.log` |
 
 G3 真机断言覆盖：
 
-- 编辑器写档 `scene.mutate` 可见（11 个产品工具），只读档不可见（7 个），
-  danger 会话受 host 写档封顶（11 个且可见）；
+- 编辑器写档 `scene.mutate` 可见（13 个产品工具），只读档不可见（8 个），
+  danger 会话受 host 写档封顶（13 个且可见）；
 - dry-run create 不改场景、`undo_seq=0`；
 - 未知类型、未知属性、`scene_path` 不匹配、缺失节点均拒绝；
 - 100 节点批量创建一次 undo 全部回退、redo 全部恢复；
@@ -112,9 +112,9 @@ G3 真机断言覆盖：
 - 批量中第二个操作失败时，第一个临时节点不落地（原子性）。
 
 **已知未覆盖**：G0 本轮没有作为 G3 门禁重跑；最近一次 G0 重跑出现 patch 门限/退出码波动，
-需要单独归因，不能把 G0 写成当前全绿。资源导入（S8）、异步导入任务、场景 `open/save`
-产品工具仍未覆盖；G3b 的 `resource.mutate` 只改内存，不写盘、不进 Undo。G1/G2/G3a/C6
-已在本轮工具面下回归通过。
+需要单独归因，不能把 G0 写成当前全绿。场景 `open/save` 产品工具、场景节点句柄与独立
+`stale_handle` 错误码仍未覆盖；G3b 的 `resource.mutate` 只改内存，不写盘、不进 Undo。
+G1/G2/G3a/C6 已在本轮工具面下回归通过。
 
 ## 5. 复现步骤
 
@@ -137,6 +137,8 @@ L1 需要 `tests=yes` 构建；跑完后建议重新做一次普通构建，避�
 | `resource.mutate` | `resource.write` / T2 / `dry_run=true` | 否 | `action=create` 实例化 Resource 子类；`action=set` 改实例属性；只改内存 |
 | `resource.save` | `resource.write` / T2 / `dry_run=true` / 确认门 | 是 | 按句柄保存；目标已存在且 `overwrite=false` 返回 `precondition_failed` |
 | `resource.release` | `resource.read` / T1 | 否 | 释放当前会话的句柄租约 |
+| `resource.import` | `resource.write` / T2 / `dry_run=true` / `async=true` | 写 `.import` 与导入产物 | 只接受 `res://` 源文件；默认异步返回 `task_id`；`async=false` 同步执行 |
+| `resource.import_status` | `resource.read` / T1 | 否 | 按 `task_id` 查询 `queued/running/done/failed`、`done/total`、`error`、`ms` |
 
 句柄规则：
 
@@ -158,30 +160,44 @@ L1 需要 `tests=yes` 构建；跑完后建议重新做一次普通构建，避�
 
 ### 6.2 真机证据
 
-`tests/g3b_smoke.py` 63 项断言覆盖：
+`tests/g3b_smoke.py` 97 项断言覆盖：
 
-- 只读档可见 `resource.query/release`，写档可见 `resource.mutate/save`，危险档不扩权；
+- 只读档可见 `resource.query/release/import_status`，写档可见
+  `resource.mutate/save/import`，危险档不扩权；
 - 同路径两次 query 返回同一 handle 与同一实例；base 资源属性读回正确；
 - create `StandardMaterial3D`、改属性、dry-run 不创建句柄、未知类型/非 Resource/未知属性拒绝；
 - `MeshInstance3D.material_override` 通过句柄挂载，保存场景后重开仍能读到颜色；
 - save dry-run 不写盘；目标已存在且无 `overwrite` 被拒；确认后写盘；
 - 保存到新路径后句柄不变，按新路径 query 复用同句柄；
 - 100 次属性写不增长 handle 数；release 后旧句柄 `not_found`；
-- 缺失资源查询不改 base 资源 sha256。
+- 缺失资源查询不改 base 资源 sha256；
+- `resource.import` dry-run 不建任务；异步成功任务从 `queued` 到 `done`，
+  成功导入生成 `.import` 且源文件 sha256 不变；
+- 同时提交 8 个任务全部受理，第 9 个返回 `busy`；8 个任务随后全部 `done`；
+- 损坏 PNG 导入任务 `failed` 且带 `error`，源文件 sha256 不变；同步导入返回
+  `process_failed` 且 `failed=1`；
+- 已有有效 `.import` 的源文件被写坏后重导入，失败任务保持旧 `.import` 字节不变，
+  源文件 sha256 保持调用前值；
+- 未知 `task_id` 返回 `not_found`。
 
 ### 6.3 明确边界
 
 - `resource.mutate` 只改内存，不写盘、不进 Undo；唯一落盘入口是带确认门的
   `resource.save`。资源实例属性目前没有 Undo/Redo 事务，这是已知设计边界；
-- `resource.import`、异步导入任务、导入失败 S8 未实现；
+- `resource.import` 是主线程分帧队列，不是工作线程：单任务最多 256 条路径，
+  同时最多 8 个活动任务，每帧最多推进 2 ms；任务状态通过
+  `resource.import_status` 轮询，**没有** `task.progress/task.finished` 事件；
+- 导入失败会恢复调用前的 `.import` 字节（没有旧 `.import` 时删除失败产物），
+  源文件从不被导入流程写入；成功后 `.import` 由引擎正常刷新；
+- `async=false` 是显式同步分支，会把主线程阻塞到全部路径处理完，适合小批量；
 - 场景 `open/save` 还不是产品工具；G3b 测试通过 GDScript 编辑器 API
   `EditorInterface.save_scene()` / `open_scene_from_path()` 完成；
 - 资源句柄失效没有独立 `stale_handle` 错误码，统一 `not_found` + `data.reason`。
 
 ## 7. 下一步
 
-1. 补 `resource.import` 与异步导入任务状态机，覆盖 S8（导入失败原资源 sha 不变）；
-2. 场景 `open/save` 产品工具与删除子树后的场景句柄失效；
-3. 评估 `base_version`、`signal_connect`、组、实例化与批量 delete 的确认门；
+1. 场景 `open/save` 产品工具与删除子树后的场景句柄失效；
+2. 评估 `base_version`、`signal_connect`、组、实例化与批量 delete 的确认门；
+3. 资源导入后续：按需把状态接到统一事件流（当前轮询），并补多文件/大批量压测；
 4. L1 已在 `tests=yes` 构建下通过（5 组 / 108 断言），后续改动继续保持；
 5. 单独归因 G0 patch 门限/退出码波动，不把 G0 写成当前全绿。

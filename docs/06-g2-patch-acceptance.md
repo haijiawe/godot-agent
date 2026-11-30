@@ -116,7 +116,8 @@ dry-run，出现“确认门按写路径签票、工具按读路径不落盘”�
 新增 `engine/modules/agent/workspace/search_tool.h` / `.cpp`，并在
 `specs/tools/workspace.toml` 增加契约；`tools/gen-tool-specs.py` 重新生成
 `engine/modules/agent/register_tools.cpp`，产品工具从 5 个变为 6 个（后续 diagnostics、
-Git、CodeService 依次到 9 个，G3a 的 `scene.mutate` 到 10 个，G3b 的 `resource.*` 到 14 个）。
+Git、CodeService 依次到 9 个，G3a 的 `scene.mutate` 到 10 个，G3b 的 `resource.*` 与
+`resource.import/import_status` 到 16 个）。
 
 搜索每次从项目根遍历，按目录名和扩展名跳过默认目录与二进制文件；
 `include`/`exclude` 只做轻量 glob，不引入第三方依赖。正则先做保守的

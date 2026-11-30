@@ -5,8 +5,8 @@
 > specs 生成器已在 G2 建成，§6.9 保留的是 G1 当时的缺口记录。
 > 验收对象：`E:\GitHub\我的项目\godot-agent-v2-wt` 工作树（分支 `v2`），引擎 `D:\godot-master\godot-master`。
 > G1 验收时工具面是 G0 的 5 个产品工具；G2 增加 `workspace.search`、`workspace.diagnostics`、
-> `workspace.symbols` 与 `git.checkpoint/restore`，G3a 增加 `scene.mutate`，G3b 增加 `resource.query/mutate/save/release`
-> 后当前为 14 个；G1 探针在 G3b 工具面下按默认 16 / 只读 7 / 写档 12 / 危险档 16 重新通过（79/0）。`probe.*` 只在
+> `workspace.symbols` 与 `git.checkpoint/restore`，G3a 增加 `scene.mutate`，G3b 增加 `resource.query/mutate/save/release` 与 `resource.import/import_status`
+> 后当前为 16 个；G1 探针在 G3b 工具面下按默认 18 / 只读 8 / 写档 14 / 危险档 18 重新通过（79/0）。`probe.*` 只在
 > `--agent-contract-probe` 下注册，不是产品工具。
 
 ## 1. 本阶段交付

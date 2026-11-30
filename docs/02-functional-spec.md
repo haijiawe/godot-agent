@@ -597,14 +597,14 @@ G3a 已落地以上四种操作；`base_version`、`signal_connect`、组、实�
 
 - 查询/加载/创建/保存资源；
 - 读/写实例属性、材质、纹理引用；
-- 导入/重导入，异步任务状态（**未实现**，见 7.5）；
+- 导入/重导入，异步任务状态（见 7.5）；
 - 资源强引用生命周期与缓存。
 
 ### 7.2 不负责
 
 - 不编辑场景节点（§6）；
 - 不执行资源里的脚本；
-- 不覆盖未确认的 `.import` / 源资源。
+- 不写源资源；导入会刷新引擎管理的 `.import` 侧车，失败时恢复调用前字节。
 
 ### 7.3 资源句柄与生命周期
 
@@ -633,20 +633,25 @@ G3b 已实现 `ResourceStore`：
 
 ### 7.5 导入
 
-> **未实现。** 以下为约定，不能当成当前能力。
+G3b 已实现 `ResourceImportQueue` 与两个工具：
 
-- `resource.import` 只接受项目内源文件；返回 `task_id`；
-- 导入是异步任务，状态 `queued/running/done/failed`；
-- 单次最多 8 个任务，每帧处理预算 2 ms；
-- 失败保留原资源与 `.import`，不写半成品；
-- headless 下 `EditorFileSystem` 不自动扫描新文件：测试夹具必须预置，或显式刷新。
+- `resource.import` 只接受 `res://` 内的源文件；默认 `async=true` 返回 `task_id`，
+  `async=false` 才同步阻塞；`dry_run` 只返回 `would_import`，不建任务；
+- 异步任务状态 `queued/running/done/failed`，通过 `resource.import_status` 轮询；
+  导入队列不发射 `task.progress/task.finished` 事件；
+- 同时最多 8 个活动任务，单个任务最多 256 条路径；队列每帧最多推进 2 ms，
+  每个任务每帧最多导入一个文件，`last_step_ms` 如实回报单片耗时；
+- 成功时引擎写 `.import` 与导入产物；失败时恢复调用前的 `.import` 字节
+  （无旧侧车则删除失败产物），源文件 sha256 不变；
+- headless 下 `EditorFileSystem` 不自动扫描新文件：测试夹具必须预置，或显式刷新；
+  运行期新文件由队列在 `find_file` 失败时调用 `update_file` 尝试纳入索引。
 
 ### 7.6 验收
 
 - 创建材质 → 挂到 `material_override` → 保存 → 重开，引用仍有效（**G3b 已通过**）；
 - 同一路径 `load` 两次得到同一实例（会话内，**G3b 已通过**）；
 - 句柄释放后 `get` 返回 `not_found`，不崩溃（**G3b 已通过**）；
-- 导入失败不改变原资源 sha256（**未覆盖**，等 `resource.import`）；
+- 导入失败不改变原资源 sha256，且保留旧 `.import`（**G3b 已通过 S8**）；
 - 100 次属性读写无泄漏（实例数回归，**G3b 已通过 100 次写不增长 handle**）。
 
 ---
