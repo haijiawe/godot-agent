@@ -19,7 +19,7 @@
 | G2 验收 | patch 44 项 + search 切片 13 项 + diagnostics 切片 10 项，合计 67 项连续 3 次 0 失败（含 W6）；G1 L2 32 / L3 79；G0 累计 3 轮 10/10（窗口态启动有抖动） |
 | G2 契约 | `specs/capabilities.toml` + `specs/tools/*.toml` 为单一来源；`tools/gen-tool-specs.py` 生成 `register_tools.cpp`；`tools/check.py` 无引擎门通过（6 工具 / 12 能力位 / 6 个 Python 文件） |
 | 当前二进制 | `D:\godot-master\godot-master\bin\godot.windows.editor.x86_64.console.exe`，v2-only |
-| 推送 | 本地 `v2` 领先 `origin/v2` 2 个提交（`5862c17` 诊断实现、`ef38f50` 诊断文档）；GitHub 443 多次连接失败，待网络恢复后 `git push origin v2`。此前 G2 patch、specs、W6、search 与 L1 单测均已推送（L1 提交 `55ac6a0`） |
+| 推送 | 本地 `v2` 已与 `origin/v2` 同步；诊断实现 `5862c17` 与文档 `ca1b08f` 已推送。此前 G2 patch、specs、W6、search 与 L1 单测均已推送（L1 提交 `55ac6a0`） |
 
 ## 2. 已定决策（不要反复推翻）
 
