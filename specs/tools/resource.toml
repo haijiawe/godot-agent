@@ -1,0 +1,95 @@
+# resource.* 工具契约。资源句柄是会话内租约；释放后再次访问返回 not_found。
+schema = 1
+
+[[tool]]
+name = "resource.query"
+summary = "Load or resolve a resource and read its instance properties"
+capability = "resource.read"
+tier = "T1"
+thread = "main"
+header = "resource/resource_tools.h"
+impl = "tool_resource_query"
+
+[[tool.params]]
+name = "path"
+type = "string"
+
+[[tool.params]]
+name = "handle"
+type = "int"
+
+[[tool.params]]
+name = "properties"
+type = "array_string"
+
+[[tool.params]]
+name = "include_properties"
+type = "bool"
+default = true
+
+[[tool]]
+name = "resource.mutate"
+summary = "Create a resource or change its instance properties without writing a file"
+capability = "resource.write"
+tier = "T2"
+thread = "main"
+dry_run = true
+header = "resource/resource_tools.h"
+impl = "tool_resource_mutate"
+
+[[tool.params]]
+name = "action"
+type = "string"
+required = true
+
+[[tool.params]]
+name = "type"
+type = "string"
+
+[[tool.params]]
+name = "handle"
+type = "int"
+
+[[tool.params]]
+name = "properties"
+type = "object"
+
+[[tool]]
+name = "resource.save"
+summary = "Save a leased resource to a project file; existing files need overwrite=true"
+capability = "resource.write"
+tier = "T2"
+thread = "main"
+dry_run = true
+requires_confirmation = true
+
+header = "resource/resource_tools.h"
+impl = "tool_resource_save"
+
+[[tool.params]]
+name = "handle"
+type = "int"
+required = true
+
+[[tool.params]]
+name = "path"
+type = "string"
+
+[[tool.params]]
+name = "overwrite"
+type = "bool"
+default = false
+
+[[tool]]
+name = "resource.release"
+summary = "Release this session's lease on a resource handle"
+capability = "resource.read"
+tier = "T1"
+thread = "main"
+header = "resource/resource_tools.h"
+impl = "tool_resource_release"
+
+[[tool.params]]
+name = "handle"
+type = "int"
+required = true

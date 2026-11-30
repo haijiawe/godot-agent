@@ -554,8 +554,10 @@ scene.mutate {
 → { applied, undo_seq, steps[], warnings[], removed?, removed_subtree? }
 ```
 
-G3a 已落地以上四种操作；`base_version`、`signal_connect`、组、实例化、保存、
-资源句柄留给 G3b 及后续切片，未声明为参数就不会被静默接受。
+G3a 已落地以上四种操作；`base_version`、`signal_connect`、组、实例化、场景 `open/save`
+仍是后续切片，未声明为参数就不会被静默接受。G3b 已补 `OBJECT` 属性值：接受
+`{"handle": N}`，`null` 清空；句柄必须属于当前会话且通过 `PROPERTY_HINT_RESOURCE_TYPE`
+的类型校验，否则返回 `invalid_params`。
 
 规则：
 
@@ -571,6 +573,9 @@ G3a 已落地以上四种操作；`base_version`、`signal_connect`、组、实�
 
 ### 6.6 打开/保存
 
+> 当前仍未做成 `scene.open` / `scene.save` 产品工具；G3b 的保存/重开验证由测试探针通过
+> `EditorInterface.save_scene()` / `open_scene_from_path()` 完成。以下为产品化后的规则。
+
 - `scene.open` 只打开 `.tscn`/`.scn`；不打开任意文本；
 - 保存前检查未保存修改/只读文件/路径沙箱；
 - 保存失败保留原文件；不写半截；
@@ -581,8 +586,8 @@ G3a 已落地以上四种操作；`base_version`、`signal_connect`、组、实�
 - 查询 1000 节点 p50 ≤5 ms / p99 ≤8 ms（热缓存；冷加载单列）；
 - 批量创建 100 节点，一次 undo 全部回退（G3a 已通过）；
 - dry-run 节点数与属性 sha 不变（G3a 已通过）；
-- 删除父节点后子节点句柄全部 stale，不崩溃（句柄租约，G3b）；
-- 保存后重新打开，属性/信号/组一致（G3b/保存切片）。
+- 删除父节点后子节点句柄全部 stale，不崩溃（场景句柄租约，未实现；G3b 只做资源句柄）；
+- 资源对象挂到场景属性后保存并重开，引用仍有效（G3b 已用 `material_override` 通过）。
 
 ---
 
@@ -592,7 +597,7 @@ G3a 已落地以上四种操作；`base_version`、`signal_connect`、组、实�
 
 - 查询/加载/创建/保存资源；
 - 读/写实例属性、材质、纹理引用；
-- 导入/重导入，异步任务状态；
+- 导入/重导入，异步任务状态（**未实现**，见 7.5）；
 - 资源强引用生命周期与缓存。
 
 ### 7.2 不负责
@@ -603,21 +608,32 @@ G3a 已落地以上四种操作；`base_version`、`signal_connect`、组、实�
 
 ### 7.3 资源句柄与生命周期
 
-- 对外句柄是整数租约；内部持 `Ref<Resource>` 强引用，防止 `ResourceLoader` 弱缓存失效；
-- 同一路径在同一会话内必须复用同一实例；若引擎强制产生新副本，工具层必须维护强引用并保证
-  `set` 与后续 `get` 指向同一实例，不能出现“set 改副本、get 读旧值”；
-- 句柄释放后资源可被引擎回收；不把裸指针给 UI/模型；
+G3b 已实现 `ResourceStore`：
+
+- 对外句柄是进程内整数，按会话租约；内部持 `Ref<Resource>` 强引用，防止
+  `ResourceLoader` 弱缓存失效；
+- 同一路径在同一会话内复用同一实例与同一句柄；保存到新路径后句柄不变；
+- 最后一个租约释放后条目删除并记墓碑；旧句柄返回 `not_found`，`data.reason` 区分
+  `stale_handle` / `unknown_handle`；句柄不复用；
+- 句柄上限 256；会话销毁释放该会话全部租约；Host 反初始化清空 store；
 - 资源保存前检查 `resource_path` 和沙箱；内置资源不可写。
 
 ### 7.4 属性读写
 
 - 读：按 `get_property_list()` 过滤，支持白名单，最多 256 项；
 - 写：按目标属性类型收敛；`Object*` 属性走句柄解析 + `is_class()` 校验；
+- `resource.mutate` 支持 `create`（实例化 Resource 子类）与 `set`（改实例属性），
+  批量属性先全部校验再应用，应用失败回滚已应用项；
 - 不兼容返回 `invalid_params` + `property/expected/got`；
-- `null`/`0` 清空引用要显式支持，不靠隐式转换；
-- 材质/纹理引用必须保持强引用到保存完成。
+- `null` 清空引用；`{"handle": N}` 挂资源；未知/过期句柄返回 `not_found`，
+  不会静默写入；
+- 材质/纹理引用必须保持强引用到保存完成；
+- **边界**：`resource.mutate` 只改内存，不写盘、不进 Undo；落盘只走带确认门的
+  `resource.save`；目标已存在时还必须显式 `overwrite=true`。
 
 ### 7.5 导入
+
+> **未实现。** 以下为约定，不能当成当前能力。
 
 - `resource.import` 只接受项目内源文件；返回 `task_id`；
 - 导入是异步任务，状态 `queued/running/done/failed`；
@@ -627,11 +643,11 @@ G3a 已落地以上四种操作；`base_version`、`signal_connect`、组、实�
 
 ### 7.6 验收
 
-- 创建材质 → 挂到 `material_override` → 保存 → 重开，引用仍有效；
-- 同一路径 `load` 两次得到同一实例（会话内）；
-- 句柄释放后 `get` 返回 `not_found`，不崩溃；
-- 导入失败不改变原资源 sha256；
-- 100 次属性读写无泄漏（实例数回归）。
+- 创建材质 → 挂到 `material_override` → 保存 → 重开，引用仍有效（**G3b 已通过**）；
+- 同一路径 `load` 两次得到同一实例（会话内，**G3b 已通过**）；
+- 句柄释放后 `get` 返回 `not_found`，不崩溃（**G3b 已通过**）；
+- 导入失败不改变原资源 sha256（**未覆盖**，等 `resource.import`）；
+- 100 次属性读写无泄漏（实例数回归，**G3b 已通过 100 次写不增长 handle**）。
 
 ---
 

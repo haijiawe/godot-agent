@@ -14,6 +14,7 @@ env_agent.add_source_files(env.modules_sources, "*.cpp")
 env_agent.add_source_files(env.modules_sources, "core/*.cpp")
 env_agent.add_source_files(env.modules_sources, "workspace/*.cpp")
 env_agent.add_source_files(env.modules_sources, "scene/*.cpp")
+env_agent.add_source_files(env.modules_sources, "resource/*.cpp")
 env_agent.add_source_files(env.modules_sources, "runtime/*.cpp")
 env_agent.add_source_files(env.modules_sources, "ui/*.cpp")
 

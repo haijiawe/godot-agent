@@ -2,6 +2,7 @@
 // Do not edit by hand; run `python tools/gen-tool-specs.py`.
 #include "register_tools.h"
 
+#include "resource/resource_tools.h"
 #include "runtime/runtime_tool.h"
 #include "scene/scene_mutate.h"
 #include "scene/scene_query.h"
@@ -45,6 +46,69 @@ void register_g0_tools(ToolRegistry &r_registry) {
 			ParamSpec("force", ParamType::BOOL, false).with_default(false),
 		};
 		def.fn = tool_git_restore;
+		r_registry.add(def);
+	}
+	{
+		ToolDef def;
+		def.name = "resource.query";
+		def.summary = "Load or resolve a resource and read its instance properties";
+		def.capability = "resource.read";
+		def.tier = "T1";
+		def.thread = "main";
+		def.params = {
+			ParamSpec("path", ParamType::STRING, false),
+			ParamSpec("handle", ParamType::INT, false),
+			ParamSpec("properties", ParamType::ARRAY_STRING, false),
+			ParamSpec("include_properties", ParamType::BOOL, false).with_default(true),
+		};
+		def.fn = tool_resource_query;
+		r_registry.add(def);
+	}
+	{
+		ToolDef def;
+		def.name = "resource.mutate";
+		def.summary = "Create a resource or change its instance properties without writing a file";
+		def.capability = "resource.write";
+		def.tier = "T2";
+		def.dry_run = true;
+		def.thread = "main";
+		def.params = {
+			ParamSpec("action", ParamType::STRING, true),
+			ParamSpec("type", ParamType::STRING, false),
+			ParamSpec("handle", ParamType::INT, false),
+			ParamSpec("properties", ParamType::OBJECT, false),
+		};
+		def.fn = tool_resource_mutate;
+		r_registry.add(def);
+	}
+	{
+		ToolDef def;
+		def.name = "resource.save";
+		def.summary = "Save a leased resource to a project file; existing files need overwrite=true";
+		def.capability = "resource.write";
+		def.tier = "T2";
+		def.dry_run = true;
+		def.requires_confirmation = true;
+		def.thread = "main";
+		def.params = {
+			ParamSpec("handle", ParamType::INT, true),
+			ParamSpec("path", ParamType::STRING, false),
+			ParamSpec("overwrite", ParamType::BOOL, false).with_default(false),
+		};
+		def.fn = tool_resource_save;
+		r_registry.add(def);
+	}
+	{
+		ToolDef def;
+		def.name = "resource.release";
+		def.summary = "Release this session's lease on a resource handle";
+		def.capability = "resource.read";
+		def.tier = "T1";
+		def.thread = "main";
+		def.params = {
+			ParamSpec("handle", ParamType::INT, true),
+		};
+		def.fn = tool_resource_release;
 		r_registry.add(def);
 	}
 	{

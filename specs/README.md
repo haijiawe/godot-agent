@@ -8,6 +8,7 @@
 | `capabilities.toml` | 12 个能力位；名字必须与 `core/capability.cpp` 的 `has_name_static()` 一致 |
 | `tools/workspace.toml` | `workspace.*` 工具元数据与参数 |
 | `tools/scene.toml` | `scene.*` 工具元数据与参数 |
+| `tools/resource.toml` | `resource.*` 工具元数据与参数 |
 | `tools/runtime.toml` | `runtime.*` 工具元数据与参数 |
 | `tools/git.toml` | `git.checkpoint` / `git.restore` 工具元数据与参数 |
 

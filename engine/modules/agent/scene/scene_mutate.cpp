@@ -6,6 +6,7 @@
 #include "core/math/math_funcs.h"
 #include "core/object/class_db.h"
 #include "core/object/object.h"
+#include "resource/resource_value.h"
 #include "scene/main/node.h"
 
 #ifdef TOOLS_ENABLED
@@ -214,7 +215,8 @@ static bool array_numbers(const Variant &p_value, int p_count, double *r_values)
 	return true;
 }
 
-static bool coerce_scene_value(const Variant &p_value, const PropertyInfo &p_info, Variant &r_out, String &r_expected) {
+static bool coerce_scene_value(const Variant &p_value, const PropertyInfo &p_info, ResourceStore &p_store,
+		const String &p_session, Variant &r_out, String &r_expected) {
 	r_expected = Variant::get_type_name(p_info.type);
 	if (p_value.get_type() == Variant::NIL) {
 		if (p_info.type == Variant::OBJECT || p_info.type == Variant::ARRAY || p_info.type == Variant::DICTIONARY) {
@@ -336,9 +338,71 @@ static bool coerce_scene_value(const Variant &p_value, const PropertyInfo &p_inf
 				return true;
 			}
 			return false;
-		case Variant::OBJECT:
-			r_expected = "object reference (resource handles are not available in G3a)";
-			return false;
+		case Variant::OBJECT: {
+			if (p_info.hint == PROPERTY_HINT_RESOURCE_TYPE && !p_info.hint_string.is_empty()) {
+				r_expected = p_info.hint_string;
+			} else {
+				r_expected = "object reference";
+			}
+			if (p_value.get_type() == Variant::OBJECT) {
+				Object *object = p_value;
+				Resource *resource = Object::cast_to<Resource>(object);
+				if (resource == nullptr) {
+					return false;
+				}
+				if (p_info.hint == PROPERTY_HINT_RESOURCE_TYPE && !p_info.hint_string.is_empty()) {
+					const PackedStringArray types = p_info.hint_string.split(",", false);
+					bool matches = types.is_empty();
+					for (int i = 0; i < types.size(); i++) {
+						if (resource->is_class(types[i].strip_edges())) {
+							matches = true;
+							break;
+						}
+					}
+					if (!matches) {
+						r_expected = p_info.hint_string;
+						return false;
+					}
+				}
+				r_out = Variant(object);
+				return true;
+			}
+			int handle = 0;
+			if (p_value.get_type() == Variant::INT) {
+				handle = int(int64_t(p_value));
+			} else if (p_value.get_type() == Variant::DICTIONARY) {
+				const Dictionary value = p_value;
+				if (value.has("handle") && value["handle"].get_type() == Variant::INT) {
+					handle = int(int64_t(value["handle"]));
+				}
+			}
+			if (handle <= 0) {
+				r_expected = "{\"handle\": <resource handle>} or null";
+				return false;
+			}
+			ResourceHandleStatus status = ResourceHandleStatus::UNKNOWN;
+			Resource *resource = p_store.resolve(handle, p_session, status);
+			if (status != ResourceHandleStatus::OK || resource == nullptr) {
+				r_expected = status == ResourceHandleStatus::STALE ? "live resource handle (stale)" : "live resource handle (unknown)";
+				return false;
+			}
+			if (p_info.hint == PROPERTY_HINT_RESOURCE_TYPE && !p_info.hint_string.is_empty()) {
+				const PackedStringArray types = p_info.hint_string.split(",", false);
+				bool matches = types.is_empty();
+				for (int i = 0; i < types.size(); i++) {
+					if (resource->is_class(types[i].strip_edges())) {
+						matches = true;
+						break;
+					}
+				}
+				if (!matches) {
+					r_expected = p_info.hint_string;
+					return false;
+				}
+			}
+			r_out = Variant(resource);
+			return true;
+		}
 		default:
 			if (p_value.get_type() == p_info.type) {
 				r_out = p_value;
@@ -364,6 +428,7 @@ static bool find_property(Node *p_node, const String &p_name, PropertyInfo &r_in
 }
 
 static bool validate_properties(Node *p_node, const Dictionary &p_properties, Dictionary &r_values, Dictionary &r_old, bool p_apply,
+		ResourceStore &p_store, const String &p_session,
 		String &r_property, String &r_expected, String &r_got) {
 	const Array keys = p_properties.keys();
 	for (int i = 0; i < keys.size(); i++) {
@@ -381,9 +446,9 @@ static bool validate_properties(Node *p_node, const Dictionary &p_properties, Di
 			r_got = "read-only";
 			return false;
 		}
-	Variant value;
+		Variant value;
 		String expected;
-		if (!coerce_scene_value(p_properties[name], info, value, expected)) {
+		if (!coerce_scene_value(p_properties[name], info, p_store, p_session, value, expected)) {
 			r_property = name;
 			r_expected = expected;
 			r_got = Variant::get_type_name(p_properties[name].get_type());
@@ -540,7 +605,8 @@ ToolResult tool_scene_mutate(ToolContext &p_ctx) {
 			String property;
 			String expected;
 			String got;
-			if (!validate_properties(node, properties, values, old_values, true, property, expected, got)) {
+			if (!validate_properties(node, properties, values, old_values, true,
+						p_ctx.host->get_resource_store(), p_ctx.session_id, property, expected, got)) {
 				memdelete(node);
 				return invalid_op("create property is invalid", i, property, expected, got);
 			}
@@ -587,7 +653,8 @@ ToolResult tool_scene_mutate(ToolContext &p_ctx) {
 			String property;
 			String expected;
 			String got;
-			if (!validate_properties(node, properties, values, old_values, false, property, expected, got)) {
+			if (!validate_properties(node, properties, values, old_values, false,
+						p_ctx.host->get_resource_store(), p_ctx.session_id, property, expected, got)) {
 				return invalid_op("set property is invalid", i, property, expected, got);
 			}
 			SetStep step;

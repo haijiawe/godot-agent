@@ -125,6 +125,11 @@ void AgentHost::deinitialize() {
 	sessions.clear();
 	default_session_id = String();
 
+	// Resource refs must be dropped while the ResourceLoader / ObjectDB are
+	// still alive; doing it after engine teardown turns a clean quit into a
+	// shutdown crash.
+	resource_store.clear();
+
 	for (const KeyValue<String, Confirmation *> &E : confirmations) {
 		memdelete(E.value);
 	}
@@ -181,6 +186,7 @@ void AgentHost::_destroy_session(AgentSession *p_session) {
 	if (runtime != nullptr) {
 		runtime->stop_session_runs(p_session->id);
 	}
+	resource_store.release_session(p_session->id);
 	sessions.erase(p_session->id);
 	if (default_session_id == p_session->id) {
 		default_session_id = String();

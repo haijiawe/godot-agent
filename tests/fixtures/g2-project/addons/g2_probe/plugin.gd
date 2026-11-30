@@ -133,7 +133,7 @@ func _run() -> void:
 	_check("default_session_exists", sid != "", snapshot)
 	_check("danger_tier", String(snapshot.get("tier", "")) == "danger", snapshot)
 	var tools: Array = host.list_tools_for_session(sid)
-	_check("product_tool_count", tools.size() == 10, tools)
+	_check("product_tool_count", tools.size() == 14, tools)
 	_check("search_visible", _has_tool(tools, "workspace.search"), _tool_names(tools))
 	_check("symbols_visible", _has_tool(tools, "workspace.symbols"), _tool_names(tools))
 	_check("git_checkpoint_visible", _has_tool(tools, "git.checkpoint"), _tool_names(tools))

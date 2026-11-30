@@ -40,13 +40,13 @@ func _run() -> void:
 	var tier := String(snapshot.get("tier", ""))
 	var args := OS.get_cmdline_args()
 	var expected_tier := "read-only"
-	var expected_count := 5
+	var expected_count := 7
 	if args.has("--agent-allow-danger"):
 		expected_tier = "danger"
-		expected_count = 9
+		expected_count = 13
 	elif args.has("--agent-write"):
 		expected_tier = "write"
-		expected_count = 6
+		expected_count = 10
 
 	_check(mode == "game", "mode_game", snapshot)
 	_check(tier == expected_tier, "tier_expected", {"expected": expected_tier, "actual": tier})

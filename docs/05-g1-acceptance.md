@@ -5,8 +5,8 @@
 > specs 生成器已在 G2 建成，§6.9 保留的是 G1 当时的缺口记录。
 > 验收对象：`E:\GitHub\我的项目\godot-agent-v2-wt` 工作树（分支 `v2`），引擎 `D:\godot-master\godot-master`。
 > G1 验收时工具面是 G0 的 5 个产品工具；G2 增加 `workspace.search`、`workspace.diagnostics`、
-> `workspace.symbols` 与 `git.checkpoint/restore`，G3a 增加 `scene.mutate` 后当前为 10 个，G1 探针在
-> 新工具面下按默认 12 / 只读 5 / 写档 8 / 危险档 12 重新通过。`probe.*` 只在
+> `workspace.symbols` 与 `git.checkpoint/restore`，G3a 增加 `scene.mutate`，G3b 增加 `resource.query/mutate/save/release`
+> 后当前为 14 个；G1 探针在 G3b 工具面下按默认 16 / 只读 7 / 写档 12 / 危险档 16 重新通过（79/0）。`probe.*` 只在
 > `--agent-contract-probe` 下注册，不是产品工具。
 
 ## 1. 本阶段交付
@@ -146,12 +146,11 @@ D:\Dev\Python315\python.exe tests\c6_game.py `
 
 | 档位 | 启动参数 | 产品工具 | 关键断言 | 结果 |
 |---|---|---|---|---|
-| 只读 | 无 | 5 | `mode=="game"`；写/危险工具与 `editor.*` 均不可见；读工具可用 | PASS |
-| 写档 | `--agent-write` | 6 | 写工具可见；`runtime.run` 与 `git.*` 不可见 | PASS |
-| 危险档 | `--agent-allow-danger` | 9 | `runtime.run`、`git.*` 可见；`editor.*` 仍为零 | PASS |
+| 只读 | 无 | 7 | `mode=="game"`；写/危险工具与 `editor.*` 均不可见；读工具可用 | PASS |
+| 写档 | `--agent-write` | 10 | 写工具可见；`runtime.run` 与 `git.*` 不可见 | PASS |
+| 危险档 | `--agent-allow-danger` | 13 | `runtime.run`、`git.*` 可见；`editor.*` 仍为零 | PASS |
 
-三档每档 20 项断言，连续 3 次 `3/3`；原始日志 `%TEMP%\c6-driver-2.log`、
-`%TEMP%\c6-driver-3.log`、`%TEMP%\c6-driver-4.log`。真窗口危险档另跑一次
+三档每档 20 项断言；G3b 工具面下重跑 `3/3`，日志 `%TEMP%\c6-g3b-3.log`。真窗口危险档另跑一次
 `C6_RESULT=PASS`（日志 `%TEMP%\c6-game-window-1.log`）。
 
 实现上同时收口两处游戏进程风险：

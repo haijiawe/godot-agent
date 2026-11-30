@@ -87,20 +87,20 @@ func _run() -> void:
 	root_session = String(snapshot.get("session_id", ""))
 	var default_tools: Array = host.get_snapshot().get("tools", [])
 	_check(String(snapshot.get("tier", "")) == "write", "default_session_write", snapshot)
-	_check(default_tools.size() == 7, "editor_write_tool_count", default_tools)
+	_check(default_tools.size() == 11, "editor_write_tool_count", default_tools)
 	_check(_has_tool(default_tools, "scene.mutate"), "scene_mutate_visible")
 	_check(_has_tool(default_tools, "scene.query"), "scene_query_preserved")
 
 	var read_session: Dictionary = host.create_session("read-only")
 	var read_sid := String(read_session.get("id", ""))
 	var read_tools: Array = host.list_tools_for_session(read_sid)
-	_check(read_tools.size() == 5, "editor_read_tool_count", read_tools)
+	_check(read_tools.size() == 7, "editor_read_tool_count", read_tools)
 	_check(not _has_tool(read_tools, "scene.mutate"), "scene_mutate_hidden_in_read_only")
 
 	var danger_session: Dictionary = host.create_session("danger")
 	var danger_sid := String(danger_session.get("id", ""))
 	var danger_tools: Array = host.list_tools_for_session(danger_sid)
-	_check(danger_tools.size() == 7, "editor_danger_tool_count", danger_tools)
+	_check(danger_tools.size() == 11, "editor_danger_tool_count", danger_tools)
 	_check(bool(danger_session.get("capped", false)), "danger_session_capped_at_write", danger_session)
 	_check(_has_tool(danger_tools, "scene.mutate"), "scene_mutate_visible_in_danger")
 

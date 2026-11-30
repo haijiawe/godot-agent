@@ -44,9 +44,9 @@ REQUIRED_CHECKS = {
 }
 
 CASES = (
-    ("read_only", (), "read-only", 5),
-    ("write", ("--agent-write",), "write", 6),
-    ("danger", ("--agent-allow-danger",), "danger", 9),
+    ("read_only", (), "read-only", 7),
+    ("write", ("--agent-write",), "write", 10),
+    ("danger", ("--agent-allow-danger",), "danger", 13),
 )
 
 

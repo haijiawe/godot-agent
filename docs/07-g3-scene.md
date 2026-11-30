@@ -1,8 +1,8 @@
-# 07 · G3a 场景切片验收：`scene.mutate` 与 Undo/Redo
+# 07 · G3 场景与资源切片验收：`scene.mutate` + `resource.*`
 
-> 状态：**G3a 已实现并真机验收**。G3 只完成“场景批量修改”这一半；
-> 资源生命周期、场景 open/save、句柄租约仍是 G3b。资源域没有通过项，不能把本文当成 G3 全绿。
-> 代码没跑过就不能写“通过”；本文每个数字都附命令与日志路径。
+> 状态：**G3a 场景批量修改与 G3b 资源生命周期核心已实现并真机验收**。
+> G3b 的 `resource.import` / 异步导入、场景 `open/save` 产品工具和独立 `stale_handle`
+> 错误码仍未完成，所以 G3 仍未全绿。代码没跑过就不能写“通过”；本文每个数字都附命令与日志路径。
 
 ## 1. 范围
 
@@ -13,14 +13,18 @@ G3a 只做**当前编辑场景内的批量节点修改**，一次调用是一个
 - `set`：修改已有节点属性；
 - `reparent`：移动节点到新父节点，可指定 index。
 
-明确不做（留给 G3b 及后续）：
+明确不做（G3b 已补一部分，剩余留给后续切片）：
 
 - `base_version` 乐观并发校验；
-- `signal_connect`、组、场景实例化、保存；
-- 场景句柄租约与 `stale_handle`；
-- 资源创建/加载/属性/挂载/导入/保存；
-- batch 内“先 create 再引用新节点”；
-- 资源对象作为属性值（`Object` 目前只接受 null，避免无句柄的裸指针跨层）。
+- `signal_connect`、组、场景实例化；
+- 场景 `open/save` 产品工具（G3b 测试用编辑器 API 完成保存/重开）；
+- 场景句柄租约与独立 `stale_handle` 错误码；
+- 资源导入/异步导入任务；
+- batch 内“先 create 再引用新节点”。
+
+G3b 已补：资源按路径加载、会话内句柄租约、创建/改实例属性、保存到项目文件、
+资源对象通过 `{"handle": N}` 挂到场景节点属性。资源句柄失效当前统一返回
+`not_found`，`data.reason` 区分 `stale_handle` / `unknown_handle`。
 
 ## 2. 契约
 
@@ -32,7 +36,7 @@ G3a 只做**当前编辑场景内的批量节点修改**，一次调用是一个
 | 线程 | `main` |
 | 撤销 | `undo=true`，一个调用一个 action |
 | dry-run | `dry_run=true`，只返回计划 |
-| 可见性 | `editor_only=true`；游戏进程不可见（C6 三档仍为 5/6/9 工具） |
+| 可见性 | `editor_only=true`；游戏进程不可见（C6 三档为 7/10/13 工具） |
 | 确认门 | 当前 `requires_confirmation=false`；靠 UndoRedo 回退，是否对批量 delete 加确认门未拍板 |
 | 参数 | `scene_path?`（string）、`operations`（required array） |
 | 批量上限 | 单批最多 256 个操作，超过返回 `too_large` |
@@ -85,18 +89,19 @@ D:\Dev\Python315\python.exe -c "import sys; from SCons.Script import main; sys.e
 
 | 门 | 命令 | 结果 | 日志 |
 |---|---|---|---|
-| 构建 | 上面的 scons | `BUILD_EXIT=0` | `%TEMP%\agent-build-g3a-7.log` |
-| L1 | `godot.windows.editor.x86_64.console.exe --test --test-case="[Agent]*"` | 5 cases / 108 assertions，0 failed | `%TEMP%\l1-agent-tests-g3a-3.log` |
-| G3a | `D:\Dev\Python315\python.exe tests\g3_smoke.py` | 53 passes / 0 fails，`G3_RESULT=PASS` | `%TEMP%\g3-smoke-final2.log` |
-| G1 回归 | `python tests\g1_smoke.py` | 79 passed / 0 failed | `%TEMP%\g1-smoke-g3a-final.log` |
-| G2 回归 | `python tests\g2_smoke.py` | 103 passed / 0 failed | `%TEMP%\g2-smoke-g3a-final.log` |
-| C6 回归 | `python tests\c6_game.py` | 3/3；只读 5 / 写 6 / 危险 9 | `%TEMP%\c6-g3a-final.log` |
-| 契约门 | `python tools\check.py` | 10 tools / 12 capabilities / 8 Python files | 终端输出 |
+| 构建 | 上面的 scons | `BUILD_EXIT=0` | `%TEMP%\agent-build-g3b-5.log` |
+| L1 | `godot.windows.editor.x86_64.console.exe --test --test-case="[Agent]*"` | 5 cases / 108 assertions，0 failed | `%TEMP%\l1-agent-tests-g3b-1.log` |
+| G3a | `D:\Dev\Python315\python.exe tests\g3_smoke.py` | 53 passes / 0 fails，`G3_RESULT=PASS` | `%TEMP%\g3-smoke-g3b-final.log` |
+| G3b | `python tests\g3b_smoke.py --timeout 180` | 63 passes / 0 fails，`G3B_RESULT=PASS` | `%TEMP%\g3b-smoke-6.log` |
+| G1 回归 | `python tests\g1_smoke.py` | 79 passed / 0 failed | `%TEMP%\g1-smoke-g3b-final.log` |
+| G2 回归 | `python tests\g2_smoke.py` | 103 passed / 0 failed | `%TEMP%\g2-smoke-g3b-final.log` |
+| C6 回归 | `python tests\c6_game.py` | 3/3；只读 7 / 写 10 / 危险 13 | `%TEMP%\c6-g3b-final.log` |
+| 契约门 | `python tools\check.py` | 14 tools / 12 capabilities | 终端输出 |
 
 G3 真机断言覆盖：
 
-- 编辑器写档 `scene.mutate` 可见（7 个产品工具），只读档不可见（5 个），
-  danger 会话受 host 写档封顶（7 个且可见）；
+- 编辑器写档 `scene.mutate` 可见（11 个产品工具），只读档不可见（7 个），
+  danger 会话受 host 写档封顶（11 个且可见）；
 - dry-run create 不改场景、`undo_seq=0`；
 - 未知类型、未知属性、`scene_path` 不匹配、缺失节点均拒绝；
 - 100 节点批量创建一次 undo 全部回退、redo 全部恢复；
@@ -107,21 +112,76 @@ G3 真机断言覆盖：
 - 批量中第二个操作失败时，第一个临时节点不落地（原子性）。
 
 **已知未覆盖**：G0 本轮没有作为 G3 门禁重跑；最近一次 G0 重跑出现 patch 门限/退出码波动，
-需要单独归因，不能把 G0 写成当前全绿。G3a 改动只新增工具/参数类型，G1/G2/C6 已回归通过。
+需要单独归因，不能把 G0 写成当前全绿。资源导入（S8）、异步导入任务、场景 `open/save`
+产品工具仍未覆盖；G3b 的 `resource.mutate` 只改内存，不写盘、不进 Undo。G1/G2/G3a/C6
+已在本轮工具面下回归通过。
 
 ## 5. 复现步骤
 
 ```powershell
 cd E:\GitHub\我的项目\godot-agent-v2-wt
-D:\Dev\Python315\python.exe tests\g3_smoke.py --timeout 90
+D:\Dev\Python315\python.exe tests\g3_smoke.py --timeout 180
+D:\Dev\Python315\python.exe tests\g3b_smoke.py --timeout 180
 python tools\check.py
 ```
 
 L1 需要 `tests=yes` 构建；跑完后建议重新做一次普通构建，避免测试框架影响 G0 patch 计时。
 
-## 6. 下一步
+## 6. G3b 资源生命周期
 
-1. G3b 资源域：先定 `ResourceHandle` 租约与强引用缓存，再实现 `resource.query/mutate/import`
-   和创建→挂载→保存→重开。
-2. 场景 `open/save` 与删除子树后的 `stale_handle`。
-3. 再评估 `base_version`、`signal_connect`、组、实例化与批量 delete 的确认门。
+### 6.1 契约
+
+| 工具 | 能力位 / Tier | 写盘 | 说明 |
+|---|---|---|---|
+| `resource.query` | `resource.read` / T1 | 否 | 按 `path` 加载或按 `handle` 解析；返回 `handle`、`path`、`type`、`revision`、`cached`、`handle_count`、`properties` |
+| `resource.mutate` | `resource.write` / T2 / `dry_run=true` | 否 | `action=create` 实例化 Resource 子类；`action=set` 改实例属性；只改内存 |
+| `resource.save` | `resource.write` / T2 / `dry_run=true` / 确认门 | 是 | 按句柄保存；目标已存在且 `overwrite=false` 返回 `precondition_failed` |
+| `resource.release` | `resource.read` / T1 | 否 | 释放当前会话的句柄租约 |
+
+句柄规则：
+
+- 进程内整数句柄，`ResourceStore` 持 `Ref<Resource>` 强引用；租约存在期间不会被
+  `ResourceLoader` 的弱缓存回收；
+- 句柄按会话租约；同一路径在同一会话内复用同一实例与同一句柄；
+- 最后一个租约释放后条目删除并记墓碑，旧句柄再访问返回 `not_found`，
+  `data.reason` 为 `stale_handle`；从未签发过的句柄为 `unknown_handle`；
+- 句柄上限 256；会话销毁时 `AgentHost::_destroy_session()` 释放该会话全部租约；
+  Host 反初始化清空 store，避免引擎析构后仍持有资源引用；
+- 保存到新路径后 `assign_path` 同步路径索引与 `Resource::set_path`，句柄不变。
+
+场景挂载：
+
+- `scene.mutate` 的 `create/set` 接受 `OBJECT` 属性值 `{"handle": N}`，`null` 清空；
+- 通过 `ResourceStore::resolve` 校验句柄属于当前会话；未知/过期句柄返回
+  `invalid_params`，不会静默写入；
+- 属性带 `PROPERTY_HINT_RESOURCE_TYPE` 时按 `hint_string` 逐个 `is_class()` 校验。
+
+### 6.2 真机证据
+
+`tests/g3b_smoke.py` 63 项断言覆盖：
+
+- 只读档可见 `resource.query/release`，写档可见 `resource.mutate/save`，危险档不扩权；
+- 同路径两次 query 返回同一 handle 与同一实例；base 资源属性读回正确；
+- create `StandardMaterial3D`、改属性、dry-run 不创建句柄、未知类型/非 Resource/未知属性拒绝；
+- `MeshInstance3D.material_override` 通过句柄挂载，保存场景后重开仍能读到颜色；
+- save dry-run 不写盘；目标已存在且无 `overwrite` 被拒；确认后写盘；
+- 保存到新路径后句柄不变，按新路径 query 复用同句柄；
+- 100 次属性写不增长 handle 数；release 后旧句柄 `not_found`；
+- 缺失资源查询不改 base 资源 sha256。
+
+### 6.3 明确边界
+
+- `resource.mutate` 只改内存，不写盘、不进 Undo；唯一落盘入口是带确认门的
+  `resource.save`。资源实例属性目前没有 Undo/Redo 事务，这是已知设计边界；
+- `resource.import`、异步导入任务、导入失败 S8 未实现；
+- 场景 `open/save` 还不是产品工具；G3b 测试通过 GDScript 编辑器 API
+  `EditorInterface.save_scene()` / `open_scene_from_path()` 完成；
+- 资源句柄失效没有独立 `stale_handle` 错误码，统一 `not_found` + `data.reason`。
+
+## 7. 下一步
+
+1. 补 `resource.import` 与异步导入任务状态机，覆盖 S8（导入失败原资源 sha 不变）；
+2. 场景 `open/save` 产品工具与删除子树后的场景句柄失效；
+3. 评估 `base_version`、`signal_connect`、组、实例化与批量 delete 的确认门；
+4. L1 已在 `tests=yes` 构建下通过（5 组 / 108 断言），后续改动继续保持；
+5. 单独归因 G0 patch 门限/退出码波动，不把 G0 写成当前全绿。

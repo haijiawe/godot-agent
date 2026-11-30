@@ -5,6 +5,7 @@
 #include "core/path_sandbox.h"
 #include "core/session.h"
 #include "core/tool.h"
+#include "resource/resource_store.h"
 #include "workspace/code_service.h"
 #include "workspace/git_service.h"
 
@@ -31,6 +32,7 @@ class AgentHost : public Object {
 	PathSandbox path_sandbox;
 	CodeService code_service;
 	GitService git_service;
+	ResourceStore resource_store;
 	bool editor_mode = false;
 	bool headless_mode = false;
 	bool write_requested = false;
@@ -113,6 +115,8 @@ public:
 	const GitService &get_git_service() const { return git_service; }
 	CodeService &get_code_service() { return code_service; }
 	const CodeService &get_code_service() const { return code_service; }
+	ResourceStore &get_resource_store() { return resource_store; }
+	const ResourceStore &get_resource_store() const { return resource_store; }
 	const CapabilitySet &get_capabilities() const { return capabilities; }
 	bool is_editor() const { return editor_mode; }
 	bool is_danger_enabled() const { return danger_requested; }
