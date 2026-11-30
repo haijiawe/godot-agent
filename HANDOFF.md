@@ -11,7 +11,7 @@ forbidden: []
 这份文件是**给下一个会话（人或 agent）的第一份读物**。它只写"现在真实是什么样、
 从哪继续、怎么验证"。设计理由在 `docs/`，硬规则在 `AGENTS.md`，这里不复述。
 
-最后更新：2026-11-30（P13：`scene.node.rename` / `scene.node.duplicate` / `scene.signal.disconnect`，场景身份与信号生命周期补齐）。P9/P10 已提交 `2be8e48`、`e2d9a97`；P11 已提交 `5429040`；P12 已提交 `c18bacf`；P13 提交见 §0。
+最后更新：2026-11-30（P13：`scene.node.rename` / `scene.node.duplicate` / `scene.signal.disconnect`，场景身份与信号生命周期补齐）。P9/P10 已提交 `2be8e48`、`e2d9a97`；P11 已提交 `5429040`；P12 已提交 `c18bacf`；P13 已提交 `56c553f`。
 
 ---
 
@@ -51,9 +51,11 @@ forbidden: []
   `scene.node.duplicate`（整棵子树，保留信号/组/脚本/嵌套场景实例，owner 映射）与
   `scene.signal.disconnect`（原 flags 读回、undo 按原 flags 重连）；三工具全走 UndoRedo。
   真机 P5 K1–K28 全过，`p5` 326/0；T3 138/0、P1 96/0、game 79/0。
-- `dist/` 已用 `tools/package.py --force` 按 P12 重新打包（二进制约 146 MB，VERSION 记 `0b6b618`）；
-  `tools/package.py --check` 八项全绿。P13 的包在提交后用同一命令重打，VERSION 与哈希见 §3。
-- 已提交 `2be8e48`（P9/P10 主体）、`e2d9a97`（script.check 编译阶段）与 `5429040`（P11 资源 load/save）；
+- `dist/` 已用 `tools/package.py --force` 按 P13 重新打包（二进制约 146 MB，VERSION 记 `56c553f`，
+  sha256 前 16 位 `bee2576441b2483b`）；`tools/package.py --check` 八项全绿；
+  `dist/blind-test-kit-20261130.zip` 20,877 字节已重新生成。
+- 已提交 `2be8e48`（P9/P10 主体）、`e2d9a97`（script.check 编译阶段）、`5429040`（P11 资源 load/save）、
+  `c18bacf`（P12 资源 create/release）与 `56c553f`（P13 场景身份三工具）；
   `main` 一支，仓库没配 remote、未 push。
 
 **P7 也已落地**：单测 / 基准 / 薄插件原型 / 上手流程（见 §4）；
@@ -64,8 +66,8 @@ forbidden: []
 危险档 95 / full 97 工具，只读档 31 / 写档 83。
 **P11 已落地**：`resource.load` / `resource.save`；P5 288/0，T3 138/0，P1 96/0，game 78/0。
 **P12 已落地**：`resource.create` / `resource.release`；P5 298/0（P13 后 326/0），T3 138/0，P1 96/0，game 79/0。
-**P13 已落地**：`scene.node.rename` / `scene.node.duplicate` / `scene.signal.disconnect`；
-P5 326/0，T3 138/0，P1 96/0，game 79/0；工具面 108 个 / 296 参数。
+**P13 已落地**：`scene.node.rename` / `scene.node.duplicate` / `scene.signal.disconnect`
+（提交 `56c553f`）；P5 326/0，T3 138/0，P1 96/0，game 79/0；工具面 108 个 / 296 参数。
 **真人盲测包已就绪**（`examples/blind-test-kit/`，可打成 `dist/blind-test-kit-*.zip`），
 但**真人结果尚未执行**，需要外部参与者（方法写在 `docs/20` §6，未伪造结果）。
 P6 的 MCP SSE/事件/resources 均已落地（见 §4）。
