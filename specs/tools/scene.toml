@@ -29,3 +29,24 @@ default = false
 [[tool.params]]
 name = "scene_path"
 type = "string"
+
+[[tool]]
+name = "scene.mutate"
+summary = "Apply a batch of scene node changes as one editor undo action"
+capability = "scene.write"
+tier = "T2"
+thread = "main"
+undo = true
+dry_run = true
+editor_only = true
+header = "scene/scene_mutate.h"
+impl = "tool_scene_mutate"
+
+[[tool.params]]
+name = "scene_path"
+type = "string"
+
+[[tool.params]]
+name = "operations"
+type = "array"
+required = true

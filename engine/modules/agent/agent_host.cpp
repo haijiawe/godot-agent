@@ -189,7 +189,7 @@ void AgentHost::_destroy_session(AgentSession *p_session) {
 }
 
 bool AgentHost::_tool_visible(const AgentSession &p_session, const ToolDef &p_def) const {
-	return agent::tool_visible(p_session.capabilities, p_session.max_tier, p_def);
+	return agent::tool_visible(p_session.capabilities, p_session.max_tier, p_def, editor_mode);
 }
 
 bool AgentHost::_is_write_tool(const ToolDef &p_def) const {
@@ -353,6 +353,7 @@ static Dictionary tool_to_dict(const ToolDef &p_def) {
 	d["dry_run"] = p_def.dry_run;
 	d["requires_confirmation"] = p_def.requires_confirmation;
 	d["async"] = p_def.async;
+	d["editor_only"] = p_def.editor_only;
 	d["thread"] = p_def.thread;
 	Array params;
 	for (int i = 0; i < p_def.params.size(); i++) {

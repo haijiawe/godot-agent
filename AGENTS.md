@@ -4,8 +4,8 @@
 
 ## 当前阶段
 
-**G0 已实现并真机验收；G1 内核已实现并验收（L1 5 组/99 断言 + L2 32 + L3 79）；G2 已实现 patch 边界、`workspace.search`、`workspace.diagnostics`、CodeService `workspace.symbols` 与 Git `checkpoint/restore`，共 103 项真机连续 3 次通过（含 W6 回滚、W9 与符号缓存）；C6 游戏进程三档 × 20 断言连续 3 次通过；工具契约已收口到 `specs/` 生成器**：v2 分支已有
-`engine/modules/agent/`、可运行构建、9 个产品工具与 G1 会话/能力位/确认门内核。
+**G0 已实现并真机验收；G1 内核已实现并验收（L1 5 组/108 断言 + L2 32 + L3 79）；G2 已实现 patch 边界、`workspace.search`、`workspace.diagnostics`、CodeService `workspace.symbols` 与 Git `checkpoint/restore`，共 103 项真机连续 3 次通过（含 W6 回滚、W9 与符号缓存）；C6 游戏进程三档 × 20 断言连续 3 次通过；G3a 场景批量修改与 Undo/Redo 53 项通过；工具契约已收口到 `specs/` 生成器**：v2 分支已有
+`engine/modules/agent/`、可运行构建、10 个产品工具与 G1 会话/能力位/确认门内核。
 G1 证据见 `docs/05-g1-acceptance.md`；G2 切片证据见 `docs/06-g2-patch-acceptance.md`。
 L1 已覆盖参数收敛、能力位/可见性、token 参数摘要、tier 截断、patch 文本与解析。
 G2 工作区切片与 C6 游戏进程已完成；G3 场景/资源尚未开始。

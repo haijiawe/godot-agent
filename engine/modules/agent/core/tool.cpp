@@ -26,6 +26,8 @@ String param_type_name(ParamType p_type) {
 			return "bool";
 		case ParamType::INT:
 			return "int";
+		case ParamType::ARRAY:
+			return "array";
 		case ParamType::ARRAY_STRING:
 			return "array<string>";
 		case ParamType::OBJECT:
@@ -63,6 +65,8 @@ bool variant_matches(ParamType p_type, const Variant &p_value) {
 			return p_value.get_type() == Variant::BOOL;
 		case ParamType::INT:
 			return p_value.get_type() == Variant::INT;
+		case ParamType::ARRAY:
+			return p_value.get_type() == Variant::ARRAY;
 		case ParamType::ARRAY_STRING: {
 			if (p_value.get_type() == Variant::PACKED_STRING_ARRAY) {
 				return true;
@@ -270,7 +274,10 @@ String args_digest(const Dictionary &p_args) {
 	return JSON::stringify(normalize_json_value(p_args), "", true).sha256_text();
 }
 
-bool tool_visible(const CapabilitySet &p_capabilities, int p_max_tier, const ToolDef &p_def) {
+bool tool_visible(const CapabilitySet &p_capabilities, int p_max_tier, const ToolDef &p_def, bool p_editor_mode) {
+	if (p_def.editor_only && !p_editor_mode) {
+		return false;
+	}
 	if (p_max_tier < CapabilitySet::tier_rank(p_def.tier)) {
 		return false;
 	}

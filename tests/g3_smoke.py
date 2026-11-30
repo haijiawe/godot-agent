@@ -1,0 +1,184 @@
+#!/usr/bin/env python3
+"""G3a acceptance driver: scene.mutate batch semantics and real Undo/Redo.
+
+Copies the G3 fixture to a temporary project, starts a real headless Godot
+editor with --agent-write, and checks the probe's assertions. Standard library
+only.
+"""
+
+from __future__ import annotations
+
+import argparse
+import re
+import shutil
+import subprocess
+import sys
+import tempfile
+import time
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parents[1]
+FIXTURE = ROOT / "tests" / "fixtures" / "g3-project"
+DEFAULT_EXE = Path(r"D:\godot-master\godot-master\bin\godot.windows.editor.x86_64.console.exe")
+
+PASS_RE = re.compile(r"^G3_PASS=(.+)$", re.MULTILINE)
+FAIL_RE = re.compile(r"^G3_FAIL=(.+?)(?:\s+(\{.*\}))?$", re.MULTILINE)
+RESULT_RE = re.compile(r"^G3_RESULT=(PASS|FAIL)$", re.MULTILINE)
+FAILURES_RE = re.compile(r"^G3_FAILURES=(\d+)$", re.MULTILINE)
+
+REQUIRED_CHECKS = {
+    "singleton_present",
+    "default_session_write",
+    "editor_write_tool_count",
+    "scene_mutate_visible",
+    "scene_query_preserved",
+    "editor_read_tool_count",
+    "scene_mutate_hidden_in_read_only",
+    "editor_danger_tool_count",
+    "danger_session_capped_at_write",
+    "scene_mutate_visible_in_danger",
+    "edited_scene_open",
+    "edited_scene_root_name",
+    "marker_present",
+    "dry_run_ok",
+    "dry_run_not_applied",
+    "dry_run_no_data_undo_seq",
+    "dry_run_no_envelope_undo_seq",
+    "dry_run_left_scene_unchanged",
+    "bad_type_rejected",
+    "atomic_failure_rejected",
+    "atomic_failure_no_partial",
+    "scene_path_mismatch_rejected",
+    "batch_create_ok",
+    "batch_create_undo_seq",
+    "batch_create_count",
+    "batch_undo_removes_all",
+    "batch_redo_restores_all",
+    "unknown_property_rejected",
+    "invalid_property_left_scene_unchanged",
+    "set_properties_ok",
+    "set_visible_applied",
+    "set_position_applied",
+    "set_visible_undone",
+    "set_position_undone",
+    "dry_set_ok",
+    "dry_set_left_scene_unchanged",
+    "create_parent_ok",
+    "create_child_ok",
+    "child_present",
+    "delete_parent_ok",
+    "delete_removed_subtree",
+    "delete_parent_applied",
+    "delete_child_applied",
+    "delete_parent_undone",
+    "delete_child_undone",
+    "reparent_ok",
+    "reparent_applied",
+    "reparent_parent_name",
+    "reparent_undone",
+    "duplicate_create_ok",
+    "duplicate_name_renamed",
+    "duplicate_name_warning",
+    "missing_node_rejected",
+}
+
+
+def copy_project() -> tuple[Path, Path]:
+    tmp = Path(tempfile.mkdtemp(prefix="g3-smoke-"))
+    project = tmp / "project"
+    shutil.copytree(FIXTURE, project, ignore=shutil.ignore_patterns(".godot"))
+    return tmp, project
+
+
+def run_editor(exe: Path, project: Path, timeout: int) -> tuple[int, str]:
+    cmd = [
+        str(exe),
+        "--headless",
+        "--editor",
+        "--path",
+        str(project),
+        "--agent-write",
+    ]
+    started = time.monotonic()
+    try:
+        proc = subprocess.run(
+            cmd,
+            cwd=str(project),
+            capture_output=True,
+            text=True,
+            encoding="utf-8",
+            errors="replace",
+            timeout=timeout,
+        )
+    except subprocess.TimeoutExpired as exc:
+        partial = ""
+        if exc.stdout:
+            partial += exc.stdout if isinstance(exc.stdout, str) else exc.stdout.decode("utf-8", "replace")
+        if exc.stderr:
+            partial += "\n" + (exc.stderr if isinstance(exc.stderr, str) else exc.stderr.decode("utf-8", "replace"))
+        print("----- partial editor output -----")
+        print(partial)
+        print("----- end partial editor output -----")
+        raise RuntimeError(f"editor timed out after {timeout}s") from exc
+    text = (proc.stdout or "") + "\n" + (proc.stderr or "")
+    print(f"  editor exit={proc.returncode} elapsed={time.monotonic() - started:.1f}s")
+    return proc.returncode, text
+
+
+def main() -> int:
+    if hasattr(sys.stdout, "reconfigure"):
+        sys.stdout.reconfigure(encoding="utf-8", errors="replace")
+    parser = argparse.ArgumentParser()
+    parser.add_argument("--exe", type=Path, default=DEFAULT_EXE)
+    parser.add_argument("--timeout", type=int, default=180)
+    parser.add_argument("--keep", action="store_true")
+    parser.add_argument("--verbose", action="store_true")
+    args = parser.parse_args()
+
+    if not args.exe.exists():
+        print(f"FAIL: editor binary not found: {args.exe}")
+        return 2
+
+    tmp, project = copy_project()
+    try:
+        print("G3 scene mutation acceptance")
+        print(f"  project={project}")
+        code, output = run_editor(args.exe, project, args.timeout)
+        passes = {name.strip() for name in PASS_RE.findall(output)}
+        fails = [(m.group(1).strip(), (m.group(2) or "").strip()) for m in FAIL_RE.finditer(output)]
+        result = RESULT_RE.search(output)
+        failures = FAILURES_RE.search(output)
+
+        if args.verbose or fails or code != 0:
+            print(output)
+
+        missing = sorted(REQUIRED_CHECKS - passes)
+        unexpected = sorted(passes - REQUIRED_CHECKS)
+        ok = (
+            code == 0
+            and result is not None
+            and result.group(1) == "PASS"
+            and failures is not None
+            and int(failures.group(1)) == 0
+            and not fails
+            and not missing
+            and not unexpected
+        )
+        print(f"  passes={len(passes)} fails={len(fails)} result={result.group(1) if result else 'missing'}")
+        if missing:
+            print("  MISSING: " + ", ".join(missing))
+        if unexpected:
+            print("  UNEXPECTED: " + ", ".join(unexpected))
+        for name, detail in fails:
+            print(f"  FAIL {name} {detail or ''}".rstrip())
+        print("PASS: G3a scene.mutate acceptance" if ok else "FAIL: G3a scene.mutate acceptance")
+        return 0 if ok else 1
+    finally:
+        if args.keep:
+            print(f"  kept project: {project}")
+        else:
+            shutil.rmtree(tmp, ignore_errors=True)
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

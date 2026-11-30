@@ -71,6 +71,11 @@ TEST_CASE("[Agent][Capability] tool visibility gates tier, capability and requir
 	const ToolDef needs_git = make_tool("workspace.read", "workspace.read", "T1", Vector<String>{ "git.write" });
 	CHECK_FALSE(tool_visible(CapabilitySet::read_only(), 1, needs_git));
 	CHECK(tool_visible(CapabilitySet::danger(), 1, needs_git));
+
+	ToolDef editor_mutate = make_tool("scene.mutate", "scene.write", "T2");
+	editor_mutate.editor_only = true;
+	CHECK_FALSE(tool_visible(CapabilitySet::write(), 2, editor_mutate, false));
+	CHECK(tool_visible(CapabilitySet::write(), 2, editor_mutate, true));
 }
 
 TEST_CASE("[Agent][Tool] validate_args converges defaults, numbers and string arrays") {
@@ -88,10 +93,13 @@ TEST_CASE("[Agent][Tool] validate_args converges defaults, numbers and string ar
 	paths = paths.with_default(Array());
 	ParamSpec dry_run("dry_run", ParamType::BOOL, false);
 	dry_run = dry_run.with_default(false);
+	ParamSpec operations("operations", ParamType::ARRAY, false);
+	operations = operations.with_default(Array());
 	def.params.push_back(query);
 	def.params.push_back(limit);
 	def.params.push_back(paths);
 	def.params.push_back(dry_run);
+	def.params.push_back(operations);
 
 	ToolRegistry registry;
 	Dictionary validated;
@@ -125,6 +133,22 @@ TEST_CASE("[Agent][Tool] validate_args converges defaults, numbers and string ar
 	CHECK(Array(validated["paths"]).size() == 2);
 	CHECK(String(Array(validated["paths"])[0]) == "a.txt");
 	CHECK(String(Array(validated["paths"])[1]) == "b.txt");
+	CHECK(Array(validated["operations"]).is_empty());
+
+	Array operation_list;
+	Dictionary create_op;
+	create_op["op"] = "create";
+	operation_list.push_back(create_op);
+	args["operations"] = operation_list;
+	CHECK(registry.validate_args(def, args, validated, param, expected, got, reason));
+	CHECK(Array(validated["operations"]).size() == 1);
+	CHECK(String(Dictionary(Array(validated["operations"])[0]).get("op", "")) == "create");
+
+	args["operations"] = "not-an-array";
+	CHECK_FALSE(registry.validate_args(def, args, validated, param, expected, got, reason));
+	CHECK(param == "operations");
+	CHECK(expected == "array");
+	args["operations"] = operation_list;
 
 	args["limit"] = 2.5;
 	CHECK_FALSE(registry.validate_args(def, args, validated, param, expected, got, reason));

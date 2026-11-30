@@ -22,6 +22,7 @@ enum class ParamType {
 	STRING,
 	BOOL,
 	INT,
+	ARRAY,
 	ARRAY_STRING,
 	OBJECT,
 };
@@ -131,6 +132,7 @@ struct ToolDef {
 	bool dry_run = false;
 	bool requires_confirmation = false;
 	bool async = false;
+	bool editor_only = false;
 	String thread = "main";
 	Vector<ParamSpec> params;
 	ToolFn fn = nullptr;
@@ -152,6 +154,6 @@ String param_type_name(ParamType p_type);
 bool variant_matches(ParamType p_type, const Variant &p_value);
 Variant normalize_json_value(const Variant &p_value);
 String args_digest(const Dictionary &p_args);
-bool tool_visible(const CapabilitySet &p_capabilities, int p_max_tier, const ToolDef &p_def);
+bool tool_visible(const CapabilitySet &p_capabilities, int p_max_tier, const ToolDef &p_def, bool p_editor_mode = true);
 
 } // namespace agent

@@ -1,12 +1,13 @@
 # 05 · G1 内核验收：会话、能力位、ABI 与确认门
 
-> 状态：**G1 内核已实现并验收**。L1 原生单测 5 组 / 99 断言、L2 假服务端 32 条、L3 真机 79 条通过；G0 在 G1 代码上三轮 10/10 无退化。
+> 状态：**G1 内核已实现并验收**。L1 原生单测 5 组 / 108 断言（G1 时 99，G3a 新增 ARRAY/editor_only 9 条）、L2 假服务端 32 条、L3 真机 79 条通过；G0 在 G1 代码上三轮 10/10 无退化。
 > C6 游戏进程已于 2026-11-30 补齐：`tests/c6_game.py` 三档 × 20 断言，连续 3 次 3/3；真窗口危险档一次通过（§5.1）。
 > specs 生成器已在 G2 建成，§6.9 保留的是 G1 当时的缺口记录。
 > 验收对象：`E:\GitHub\我的项目\godot-agent-v2-wt` 工作树（分支 `v2`），引擎 `D:\godot-master\godot-master`。
 > G1 验收时工具面是 G0 的 5 个产品工具；G2 增加 `workspace.search`、`workspace.diagnostics`、
-> `workspace.symbols` 与 `git.checkpoint/restore` 后当前为 9 个，G1 探针在新工具面下按默认 11 /
-> 只读 5 / 写档 7 / 危险档 11 重新通过。`probe.*` 只在 `--agent-contract-probe` 下注册，不是产品工具。
+> `workspace.symbols` 与 `git.checkpoint/restore`，G3a 增加 `scene.mutate` 后当前为 10 个，G1 探针在
+> 新工具面下按默认 12 / 只读 5 / 写档 8 / 危险档 12 重新通过。`probe.*` 只在
+> `--agent-contract-probe` 下注册，不是产品工具。
 
 ## 1. 本阶段交付
 
@@ -189,7 +190,7 @@ D:\Dev\Python315\python.exe tests\c6_game.py `
 
 ## 7. 下一步（G2）
 
-1. ~~建 L1 原生单测入口（至少参数收敛、能力位、token 摘要、tier 截断）~~ → 已完成：`engine/modules/agent/tests/test_agent.h`，5 组 / 99 断言；
+1. ~~建 L1 原生单测入口（至少参数收敛、能力位、token 摘要、tier 截断）~~ → 已完成：`engine/modules/agent/tests/test_agent.h`，5 组 / 108 断言；
 2. **patch 边界已补**：update/delete、`base_hashes`、批量原子性、幂等重放、W6 回滚见 [06-g2-patch-acceptance.md](06-g2-patch-acceptance.md)；
 3. ~~建 `specs/` 与工具契约生成器~~ → 已完成；
 4. ~~实现 `workspace.search`~~ → 已完成（text/regex/symbol、过滤、上下文、游标分页）；

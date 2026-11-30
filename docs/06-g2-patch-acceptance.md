@@ -116,7 +116,7 @@ dry-run，出现“确认门按写路径签票、工具按读路径不落盘”�
 新增 `engine/modules/agent/workspace/search_tool.h` / `.cpp`，并在
 `specs/tools/workspace.toml` 增加契约；`tools/gen-tool-specs.py` 重新生成
 `engine/modules/agent/register_tools.cpp`，产品工具从 5 个变为 6 个（后续 diagnostics、
-Git、CodeService 依次到 9 个）。
+Git、CodeService 依次到 9 个，G3a 的 `scene.mutate` 到 10 个）。
 
 搜索每次从项目根遍历，按目录名和扩展名跳过默认目录与二进制文件；
 `include`/`exclude` 只做轻量 glob，不引入第三方依赖。正则先做保守的
@@ -331,7 +331,7 @@ G0 的“3 轮通过”按 3 次完整通过计，不按 6 次尝试全绿计。
 6. **`symbol` 只覆盖 GDScript 声明关键字**：不覆盖 C++、C#、JSON、`.tscn` 引用等跨语言符号。
 7. **正则防护是保守启发式**：拒绝嵌套量词、反向引用和递归模式，但不能证明所有正则
    都不会回溯爆炸；单文件 1 MiB 上限是第二道约束。
-8. **L1 原生单测已补（2026-11-30）**：`engine/modules/agent/tests/test_agent.h` 5 组 / 99 断言，
+8. **L1 原生单测已补（2026-11-30）**：`engine/modules/agent/tests/test_agent.h` 5 组 / 108 断言（G3a 后；G2 时 99），
    覆盖参数收敛、能力位/可见性、token 参数摘要、tier 截断、patch 文本与解析；证据见 [05-g1-acceptance.md](05-g1-acceptance.md) §2.1。
 9. **诊断已覆盖 10 项真机，但上限未做**：语法通过后跑 `GDScriptAnalyzer`，
    语义错误也统一 `code=parse_error`，没有更细的稳定错误码；`truncated` 当前恒 `false`，

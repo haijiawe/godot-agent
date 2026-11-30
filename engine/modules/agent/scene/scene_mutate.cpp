@@ -1,0 +1,789 @@
+#include "scene/scene_mutate.h"
+
+#include "agent_host.h"
+#include "core/config/engine.h"
+#include "core/math/color.h"
+#include "core/math/math_funcs.h"
+#include "core/object/class_db.h"
+#include "core/object/object.h"
+#include "scene/main/node.h"
+
+#ifdef TOOLS_ENABLED
+#include "editor/editor_interface.h"
+#include "editor/editor_undo_redo_manager.h"
+#endif
+
+namespace agent {
+
+namespace {
+
+constexpr int SCENE_MUTATE_MAX_OPERATIONS = 256;
+
+struct CreateStep {
+	Node *node = nullptr;
+	Node *parent = nullptr;
+	String parent_path;
+	String requested_name;
+	String name;
+	Dictionary properties;
+};
+
+struct SetStep {
+	Node *node = nullptr;
+	String node_path;
+	Dictionary values;
+	Dictionary old_values;
+};
+
+struct DeleteStep {
+	Node *node = nullptr;
+	String node_path;
+	Node *parent = nullptr;
+	int index = 0;
+	int removed_subtree = 0;
+};
+
+struct ReparentStep {
+	Node *node = nullptr;
+	String node_path;
+	Node *old_parent = nullptr;
+	Node *new_parent = nullptr;
+	String new_parent_path;
+	int old_index = 0;
+	int new_index = 0;
+};
+
+struct MutationPlan {
+	Vector<Node *> owned;
+	bool keep = false;
+
+	~MutationPlan() {
+		if (keep) {
+			return;
+		}
+		for (int i = 0; i < owned.size(); i++) {
+			memdelete(owned[i]);
+		}
+	}
+};
+
+static String child_name(Node *p_parent, int p_index) {
+	if (p_parent == nullptr) {
+		return String();
+	}
+	return String(p_parent->get_child(p_index)->get_name());
+}
+
+static bool has_child_named(Node *p_parent, const String &p_name) {
+	if (p_parent == nullptr) {
+		return false;
+	}
+	for (int i = 0; i < p_parent->get_child_count(); i++) {
+		if (String(p_parent->get_child(i)->get_name()) == p_name) {
+			return true;
+		}
+	}
+	return false;
+}
+
+static bool has_planned_name(const Vector<CreateStep> &p_created, Node *p_parent, const String &p_name) {
+	for (int i = 0; i < p_created.size(); i++) {
+		if (p_created[i].parent == p_parent && p_created[i].name == p_name) {
+			return true;
+		}
+	}
+	return false;
+}
+
+static String unique_name(const Vector<CreateStep> &p_created, Node *p_parent, const String &p_requested, Array &r_warnings) {
+	String name = p_requested;
+	int suffix = 2;
+	while (has_child_named(p_parent, name) || has_planned_name(p_created, p_parent, name)) {
+		name = p_requested + itos(suffix);
+		suffix++;
+	}
+	if (name != p_requested) {
+		Dictionary warning;
+		warning["kind"] = "name_conflict";
+		warning["requested"] = p_requested;
+		warning["name"] = name;
+		r_warnings.push_back(warning);
+	}
+	return name;
+}
+
+static String node_path(Node *p_root, Node *p_node) {
+	if (p_root == nullptr || p_node == nullptr || p_root == p_node) {
+		return String();
+	}
+	return String(p_root->get_path_to(p_node));
+}
+
+static String logical_path(Node *p_root, Node *p_node) {
+	if (p_root == nullptr) {
+		return String();
+	}
+	const String relative = node_path(p_root, p_node);
+	if (relative.is_empty()) {
+		return "/root/" + String(p_root->get_name());
+	}
+	return "/root/" + String(p_root->get_name()) + "/" + relative;
+}
+
+static Node *resolve_node(Node *p_root, const String &p_path) {
+	if (p_root == nullptr) {
+		return nullptr;
+	}
+	String path = p_path.strip_edges();
+	if (path.is_empty() || path == ".") {
+		return p_root;
+	}
+	const String root_name = String(p_root->get_name());
+	const String root_abs = String(p_root->get_path());
+	if (path == root_abs || path == "/root/" + root_name) {
+		return p_root;
+	}
+	if (path.begins_with(root_abs + "/")) {
+		path = path.substr(root_abs.length() + 1);
+	} else if (path.begins_with("/root/" + root_name + "/")) {
+		path = path.substr(("/root/" + root_name + "/").length());
+	} else if (path.begins_with("/")) {
+		return nullptr;
+	}
+	while (path.begins_with("/")) {
+		path = path.substr(1);
+	}
+	if (path.is_empty() || path == ".") {
+		return p_root;
+	}
+	return p_root->get_node_or_null(path);
+}
+
+static bool is_ancestor_path(const String &p_parent, const String &p_child) {
+	if (p_parent == p_child) {
+		return true;
+	}
+	if (p_parent.is_empty()) {
+		return !p_child.is_empty();
+	}
+	return p_child.begins_with(p_parent + "/");
+}
+
+static int count_subtree(Node *p_node) {
+	int count = 0;
+	for (int i = 0; i < p_node->get_child_count(); i++) {
+		count += 1 + count_subtree(p_node->get_child(i));
+	}
+	return count;
+}
+
+static bool to_double(const Variant &p_value, double &r_out) {
+	if (p_value.get_type() == Variant::INT) {
+		r_out = double(int64_t(p_value));
+		return true;
+	}
+	if (p_value.get_type() == Variant::FLOAT) {
+		r_out = double(p_value);
+		return Math::is_finite(r_out);
+	}
+	return false;
+}
+
+static bool to_int(const Variant &p_value, int &r_out) {
+	double d = 0.0;
+	if (!to_double(p_value, d) || d != Math::floor(d) || d < -2147483648.0 || d > 2147483647.0) {
+		return false;
+	}
+	r_out = int(d);
+	return true;
+}
+
+static bool array_numbers(const Variant &p_value, int p_count, double *r_values) {
+	if (p_value.get_type() != Variant::ARRAY) {
+		return false;
+	}
+	const Array values = p_value;
+	if (values.size() != p_count) {
+		return false;
+	}
+	for (int i = 0; i < p_count; i++) {
+		if (!to_double(values[i], r_values[i])) {
+			return false;
+		}
+	}
+	return true;
+}
+
+static bool coerce_scene_value(const Variant &p_value, const PropertyInfo &p_info, Variant &r_out, String &r_expected) {
+	r_expected = Variant::get_type_name(p_info.type);
+	if (p_value.get_type() == Variant::NIL) {
+		if (p_info.type == Variant::OBJECT || p_info.type == Variant::ARRAY || p_info.type == Variant::DICTIONARY) {
+			r_out = Variant();
+			return true;
+		}
+		return false;
+	}
+	switch (p_info.type) {
+		case Variant::NIL:
+			r_out = p_value;
+			return true;
+		case Variant::BOOL:
+			if (p_value.get_type() == Variant::BOOL) {
+				r_out = p_value;
+				return true;
+			}
+			return false;
+		case Variant::INT: {
+			double d = 0.0;
+			if (!to_double(p_value, d) || d != Math::floor(d) || d < -9223372036854775808.0 || d > 9223372036854775807.0) {
+				return false;
+			}
+			r_out = int64_t(d);
+			return true;
+		}
+		case Variant::FLOAT: {
+			double d = 0.0;
+			if (!to_double(p_value, d)) {
+				return false;
+			}
+			r_out = d;
+			return true;
+		}
+		case Variant::STRING:
+			if (p_value.get_type() == Variant::STRING) {
+				r_out = p_value;
+				return true;
+			}
+			return false;
+		case Variant::STRING_NAME:
+			if (p_value.get_type() == Variant::STRING || p_value.get_type() == Variant::STRING_NAME) {
+				r_out = StringName(String(p_value));
+				return true;
+			}
+			return false;
+		case Variant::NODE_PATH:
+			if (p_value.get_type() == Variant::STRING || p_value.get_type() == Variant::NODE_PATH) {
+				r_out = NodePath(String(p_value));
+				return true;
+			}
+			return false;
+		case Variant::VECTOR2: {
+			double v[2];
+			if (!array_numbers(p_value, 2, v)) {
+				return false;
+			}
+			r_out = Vector2((float)v[0], (float)v[1]);
+			return true;
+		}
+		case Variant::VECTOR2I: {
+			double v[2];
+			if (!array_numbers(p_value, 2, v) || v[0] != Math::floor(v[0]) || v[1] != Math::floor(v[1])) {
+				return false;
+			}
+			r_out = Vector2i((int)v[0], (int)v[1]);
+			return true;
+		}
+		case Variant::VECTOR3: {
+			double v[3];
+			if (!array_numbers(p_value, 3, v)) {
+				return false;
+			}
+			r_out = Vector3((float)v[0], (float)v[1], (float)v[2]);
+			return true;
+		}
+		case Variant::VECTOR3I: {
+			double v[3];
+			if (!array_numbers(p_value, 3, v) || v[0] != Math::floor(v[0]) || v[1] != Math::floor(v[1]) || v[2] != Math::floor(v[2])) {
+				return false;
+			}
+			r_out = Vector3i((int)v[0], (int)v[1], (int)v[2]);
+			return true;
+		}
+		case Variant::COLOR: {
+			if (p_value.get_type() == Variant::STRING) {
+				const String text = p_value;
+				if (!Color::html_is_valid(text)) {
+					return false;
+				}
+				r_out = Color::html(text);
+				return true;
+			}
+			double v[4] = { 1.0, 1.0, 1.0, 1.0 };
+			if (p_value.get_type() != Variant::ARRAY) {
+				return false;
+			}
+			const Array values = p_value;
+			if (values.size() != 3 && values.size() != 4) {
+				return false;
+			}
+			for (int i = 0; i < values.size(); i++) {
+				if (!to_double(values[i], v[i])) {
+					return false;
+				}
+			}
+			r_out = Color((float)v[0], (float)v[1], (float)v[2], (float)v[3]);
+			return true;
+		}
+		case Variant::ARRAY:
+			if (p_value.get_type() == Variant::ARRAY) {
+				r_out = p_value;
+				return true;
+			}
+			return false;
+		case Variant::DICTIONARY:
+			if (p_value.get_type() == Variant::DICTIONARY) {
+				r_out = p_value;
+				return true;
+			}
+			return false;
+		case Variant::OBJECT:
+			r_expected = "object reference (resource handles are not available in G3a)";
+			return false;
+		default:
+			if (p_value.get_type() == p_info.type) {
+				r_out = p_value;
+				return true;
+			}
+			return false;
+	}
+}
+
+static bool find_property(Node *p_node, const String &p_name, PropertyInfo &r_info) {
+	List<PropertyInfo> properties;
+	p_node->get_property_list(&properties);
+	for (const PropertyInfo &pi : properties) {
+		if ((pi.usage & PROPERTY_USAGE_CATEGORY) || (pi.usage & PROPERTY_USAGE_GROUP)) {
+			continue;
+		}
+		if (String(pi.name) == p_name) {
+			r_info = pi;
+			return true;
+		}
+	}
+	return false;
+}
+
+static bool validate_properties(Node *p_node, const Dictionary &p_properties, Dictionary &r_values, Dictionary &r_old, bool p_apply,
+		String &r_property, String &r_expected, String &r_got) {
+	const Array keys = p_properties.keys();
+	for (int i = 0; i < keys.size(); i++) {
+		const String name = keys[i];
+		PropertyInfo info;
+		if (!find_property(p_node, name, info)) {
+			r_property = name;
+			r_expected = "known property";
+			r_got = name;
+			return false;
+		}
+		if (info.usage & PROPERTY_USAGE_READ_ONLY) {
+			r_property = name;
+			r_expected = "writable property";
+			r_got = "read-only";
+			return false;
+		}
+	Variant value;
+		String expected;
+		if (!coerce_scene_value(p_properties[name], info, value, expected)) {
+			r_property = name;
+			r_expected = expected;
+			r_got = Variant::get_type_name(p_properties[name].get_type());
+			return false;
+		}
+		if (p_apply) {
+			bool valid = false;
+			p_node->set(name, value, &valid);
+			if (!valid) {
+				r_property = name;
+				r_expected = "assignable property";
+				r_got = "set rejected the value";
+				return false;
+			}
+		}
+		r_values[name] = value;
+		r_old[name] = p_node->get(name);
+	}
+	return true;
+}
+
+static ToolResult invalid_op(const String &p_message, int p_index, const String &p_param, const String &p_expected, const String &p_got) {
+	Dictionary data;
+	data["operation_index"] = p_index;
+	data["param"] = p_param;
+	data["expected"] = p_expected;
+	data["got"] = p_got;
+	return ToolResult::failure("invalid_params", p_message, data);
+}
+
+static ToolResult conflict_op(int p_index, const String &p_path) {
+	Dictionary data;
+	data["operation_index"] = p_index;
+	data["node"] = p_path;
+	return ToolResult::failure("invalid_params", "operations overlap on the same node or its subtree", data);
+}
+
+static bool get_operation_string(const Dictionary &p_op, const String &p_key, String &r_out) {
+	if (!p_op.has(p_key) || p_op[p_key].get_type() != Variant::STRING) {
+		return false;
+	}
+	r_out = p_op[p_key];
+	return true;
+}
+
+static bool get_properties(const Dictionary &p_op, Dictionary &r_out) {
+	r_out = Dictionary();
+	if (!p_op.has("properties")) {
+		return true;
+	}
+	if (p_op["properties"].get_type() != Variant::DICTIONARY) {
+		return false;
+	}
+	r_out = p_op["properties"];
+	return true;
+}
+
+} // namespace
+
+ToolResult tool_scene_mutate(ToolContext &p_ctx) {
+	if (!p_ctx.args.has("operations") || p_ctx.args["operations"].get_type() != Variant::ARRAY) {
+		return ToolResult::failure("invalid_params", "operations must be an array");
+	}
+	const Array operations = p_ctx.args["operations"];
+	if (operations.is_empty()) {
+		return ToolResult::failure("invalid_params", "operations must not be empty");
+	}
+	if (operations.size() > SCENE_MUTATE_MAX_OPERATIONS) {
+		Dictionary data;
+		data["limit"] = SCENE_MUTATE_MAX_OPERATIONS;
+		data["count"] = operations.size();
+		return ToolResult::failure("too_large", "too many operations in one batch", data);
+	}
+
+#ifdef TOOLS_ENABLED
+	if (!Engine::get_singleton()->is_editor_hint()) {
+		return ToolResult::failure("unsupported", "scene.mutate is only available in the editor");
+	}
+	EditorInterface *editor = EditorInterface::get_singleton();
+	EditorUndoRedoManager *undo_redo = editor != nullptr ? editor->get_editor_undo_redo() : nullptr;
+	Node *scene_root = editor != nullptr ? editor->get_edited_scene_root() : nullptr;
+	if (undo_redo == nullptr || scene_root == nullptr) {
+		Dictionary data;
+		data["fix"] = "open a scene in the editor before calling scene.mutate";
+		return ToolResult::failure("precondition_failed", "there is no edited scene", data);
+	}
+	const String requested_scene = p_ctx.args.has("scene_path") ? String(p_ctx.args["scene_path"]) : String();
+	if (!requested_scene.is_empty() && requested_scene != scene_root->get_scene_file_path()) {
+		Dictionary data;
+		data["expected"] = scene_root->get_scene_file_path();
+		data["got"] = requested_scene;
+		return ToolResult::failure("precondition_failed", "scene_path does not match the edited scene", data);
+	}
+
+	MutationPlan plan;
+	Vector<CreateStep> creates;
+	Vector<SetStep> sets;
+	Vector<DeleteStep> deletes;
+	Vector<ReparentStep> reparents;
+	Vector<String> target_paths;
+	Array steps;
+	Array warnings;
+
+	for (int i = 0; i < operations.size(); i++) {
+		if (operations[i].get_type() != Variant::DICTIONARY) {
+			return invalid_op("operation must be an object", i, "operations", "object", Variant::get_type_name(operations[i].get_type()));
+		}
+		const Dictionary op = operations[i];
+		String op_name;
+		if (!get_operation_string(op, "op", op_name)) {
+			return invalid_op("operation is missing op", i, "op", "string", "missing");
+		}
+
+		if (op_name == "create") {
+			String parent_arg;
+			String type;
+			String name;
+			if (!get_operation_string(op, "parent", parent_arg)) {
+				return invalid_op("create is missing parent", i, "parent", "string", "missing");
+			}
+			if (!get_operation_string(op, "type", type)) {
+				return invalid_op("create is missing type", i, "type", "string", "missing");
+			}
+			if (!get_operation_string(op, "name", name)) {
+				return invalid_op("create is missing name", i, "name", "string", "missing");
+			}
+			if (name.is_empty() || name.validate_node_name() != name) {
+				return invalid_op("create name is not a valid node name", i, "name", "valid node name", name);
+			}
+			Node *parent = resolve_node(scene_root, parent_arg);
+			if (parent == nullptr) {
+				return invalid_op("create parent was not found", i, "parent", "existing node", parent_arg);
+			}
+			if (!ClassDB::class_exists(type) || !ClassDB::can_instantiate(type)) {
+				return invalid_op("create type cannot be instantiated", i, "type", "instantiable Node class", type);
+			}
+			Object *object = ClassDB::instantiate(type);
+			Node *node = Object::cast_to<Node>(object);
+			if (node == nullptr) {
+				if (object != nullptr) {
+					memdelete(object);
+				}
+				return invalid_op("create type is not a Node", i, "type", "Node subclass", type);
+			}
+			Dictionary properties;
+			if (!get_properties(op, properties)) {
+				memdelete(node);
+				return invalid_op("create properties must be an object", i, "properties", "object", Variant::get_type_name(op["properties"].get_type()));
+			}
+			const String chosen_name = unique_name(creates, parent, name, warnings);
+			node->set_name(chosen_name);
+			Dictionary values;
+			Dictionary old_values;
+			String property;
+			String expected;
+			String got;
+			if (!validate_properties(node, properties, values, old_values, true, property, expected, got)) {
+				memdelete(node);
+				return invalid_op("create property is invalid", i, property, expected, got);
+			}
+			plan.owned.push_back(node);
+			CreateStep step;
+			step.node = node;
+			step.parent = parent;
+			step.parent_path = logical_path(scene_root, parent);
+			step.requested_name = name;
+			step.name = chosen_name;
+			step.properties = values;
+			creates.push_back(step);
+
+			const String path = logical_path(scene_root, parent) + "/" + chosen_name;
+			for (int j = 0; j < target_paths.size(); j++) {
+				if (is_ancestor_path(target_paths[j], path) || is_ancestor_path(path, target_paths[j])) {
+					return conflict_op(i, path);
+				}
+			}
+			target_paths.push_back(path);
+			Dictionary plan_step;
+			plan_step["op"] = "create";
+			plan_step["parent"] = step.parent_path;
+			plan_step["type"] = type;
+			plan_step["name"] = chosen_name;
+			plan_step["requested_name"] = name;
+			plan_step["properties"] = values;
+			steps.push_back(plan_step);
+		} else if (op_name == "set") {
+			String node_arg;
+			if (!get_operation_string(op, "node", node_arg)) {
+				return invalid_op("set is missing node", i, "node", "string", "missing");
+			}
+			Node *node = resolve_node(scene_root, node_arg);
+			if (node == nullptr) {
+				return invalid_op("set node was not found", i, "node", "existing node", node_arg);
+			}
+			Dictionary properties;
+			if (!get_properties(op, properties) || properties.is_empty()) {
+				return invalid_op("set properties must be a non-empty object", i, "properties", "non-empty object", "missing");
+			}
+			Dictionary values;
+			Dictionary old_values;
+			String property;
+			String expected;
+			String got;
+			if (!validate_properties(node, properties, values, old_values, false, property, expected, got)) {
+				return invalid_op("set property is invalid", i, property, expected, got);
+			}
+			SetStep step;
+			step.node = node;
+			step.node_path = logical_path(scene_root, node);
+			step.values = values;
+			step.old_values = old_values;
+			sets.push_back(step);
+			for (int j = 0; j < target_paths.size(); j++) {
+				if (is_ancestor_path(target_paths[j], step.node_path) || is_ancestor_path(step.node_path, target_paths[j])) {
+					return conflict_op(i, step.node_path);
+				}
+			}
+			target_paths.push_back(step.node_path);
+			Dictionary plan_step;
+			plan_step["op"] = "set";
+			plan_step["node"] = step.node_path;
+			plan_step["properties"] = values;
+			steps.push_back(plan_step);
+		} else if (op_name == "delete") {
+			String node_arg;
+			if (!get_operation_string(op, "node", node_arg)) {
+				return invalid_op("delete is missing node", i, "node", "string", "missing");
+			}
+			Node *node = resolve_node(scene_root, node_arg);
+			if (node == nullptr) {
+				return invalid_op("delete node was not found", i, "node", "existing node", node_arg);
+			}
+			if (node == scene_root) {
+				return invalid_op("delete cannot remove the scene root", i, "node", "non-root node", node_arg);
+			}
+			Node *parent = node->get_parent();
+			if (parent == nullptr) {
+				return invalid_op("delete node has no parent", i, "node", "child of the edited scene", node_arg);
+			}
+			DeleteStep step;
+			step.node = node;
+			step.node_path = logical_path(scene_root, node);
+			step.parent = parent;
+			step.index = node->get_index();
+			step.removed_subtree = count_subtree(node) + 1;
+			deletes.push_back(step);
+			for (int j = 0; j < target_paths.size(); j++) {
+				if (is_ancestor_path(target_paths[j], step.node_path) || is_ancestor_path(step.node_path, target_paths[j])) {
+					return conflict_op(i, step.node_path);
+				}
+			}
+			target_paths.push_back(step.node_path);
+			Dictionary plan_step;
+			plan_step["op"] = "delete";
+			plan_step["node"] = step.node_path;
+			plan_step["removed"] = 1;
+			plan_step["removed_subtree"] = step.removed_subtree;
+			steps.push_back(plan_step);
+		} else if (op_name == "reparent") {
+			String node_arg;
+			String parent_arg;
+			if (!get_operation_string(op, "node", node_arg)) {
+				return invalid_op("reparent is missing node", i, "node", "string", "missing");
+			}
+			if (!get_operation_string(op, "parent", parent_arg)) {
+				return invalid_op("reparent is missing parent", i, "parent", "string", "missing");
+			}
+			Node *node = resolve_node(scene_root, node_arg);
+			Node *new_parent = resolve_node(scene_root, parent_arg);
+			if (node == nullptr) {
+				return invalid_op("reparent node was not found", i, "node", "existing node", node_arg);
+			}
+			if (new_parent == nullptr) {
+				return invalid_op("reparent parent was not found", i, "parent", "existing node", parent_arg);
+			}
+			if (node == scene_root) {
+				return invalid_op("reparent cannot move the scene root", i, "node", "non-root node", node_arg);
+			}
+			if (node == new_parent || node->is_ancestor_of(new_parent)) {
+				return invalid_op("reparent would create a cycle", i, "parent", "node outside the moved subtree", parent_arg);
+			}
+			Node *old_parent = node->get_parent();
+			if (old_parent == nullptr) {
+				return invalid_op("reparent node has no parent", i, "node", "child of the edited scene", node_arg);
+			}
+			if (new_parent != old_parent && has_child_named(new_parent, String(node->get_name()))) {
+				return invalid_op("reparent target already has a child with this name", i, "parent", "parent without a name conflict", parent_arg);
+			}
+			int new_index = -1;
+			if (op.has("index")) {
+				if (!to_int(op["index"], new_index)) {
+					return invalid_op("reparent index must be an integer", i, "index", "int", Variant::get_type_name(op["index"].get_type()));
+				}
+			}
+			if (new_parent == old_parent) {
+				if (new_index < -1 || new_index >= old_parent->get_child_count()) {
+					return invalid_op("reparent index is outside the child list", i, "index", "int in [0, child_count-1] or -1", itos(new_index));
+				}
+			} else if (new_index < -1 || new_index > new_parent->get_child_count()) {
+				return invalid_op("reparent index is outside the child list", i, "index", "int in [0, child_count] or -1", itos(new_index));
+			}
+			ReparentStep step;
+			step.node = node;
+			step.node_path = logical_path(scene_root, node);
+			step.old_parent = old_parent;
+			step.new_parent = new_parent;
+			step.new_parent_path = logical_path(scene_root, new_parent);
+			step.old_index = node->get_index();
+			step.new_index = new_index;
+			reparents.push_back(step);
+			for (int j = 0; j < target_paths.size(); j++) {
+				if (is_ancestor_path(target_paths[j], step.node_path) || is_ancestor_path(step.node_path, target_paths[j])) {
+					return conflict_op(i, step.node_path);
+				}
+			}
+			target_paths.push_back(step.node_path);
+			Dictionary plan_step;
+			plan_step["op"] = "reparent";
+			plan_step["node"] = step.node_path;
+			plan_step["parent"] = step.new_parent_path;
+			plan_step["index"] = new_index;
+			steps.push_back(plan_step);
+		} else {
+			return invalid_op("unknown scene operation", i, "op", "create|set|delete|reparent", op_name);
+		}
+	}
+
+	Dictionary data;
+	data["applied"] = !p_ctx.dry_run;
+	data["dry_run"] = p_ctx.dry_run;
+	data["operations"] = operations.size();
+	data["steps"] = steps;
+	data["warnings"] = warnings;
+	int removed_total = 0;
+	int removed_subtree_total = 0;
+	for (int i = 0; i < deletes.size(); i++) {
+		removed_total += 1;
+		removed_subtree_total += deletes[i].removed_subtree;
+	}
+	data["removed"] = removed_total;
+	data["removed_subtree"] = removed_subtree_total;
+	if (p_ctx.dry_run) {
+		return ToolResult::success(data, warnings);
+	}
+
+	undo_redo->create_action("Agent: scene.mutate", UndoRedo::MERGE_DISABLE, scene_root);
+	for (int i = 0; i < creates.size(); i++) {
+		const CreateStep &step = creates[i];
+		undo_redo->add_do_method(step.parent, "add_child", step.node);
+		undo_redo->add_do_method(step.node, "set_owner", scene_root);
+		undo_redo->add_undo_method(step.parent, "remove_child", step.node);
+		undo_redo->add_undo_reference(step.node);
+	}
+	for (int i = 0; i < sets.size(); i++) {
+		const SetStep &step = sets[i];
+		const Array keys = step.values.keys();
+		for (int j = 0; j < keys.size(); j++) {
+			const String property = keys[j];
+			undo_redo->add_do_property(step.node, property, step.values[property]);
+			undo_redo->add_undo_property(step.node, property, step.old_values[property]);
+		}
+	}
+	for (int i = 0; i < deletes.size(); i++) {
+		const DeleteStep &step = deletes[i];
+		undo_redo->add_do_method(step.parent, "remove_child", step.node);
+		undo_redo->add_do_reference(step.node);
+		undo_redo->add_undo_method(step.parent, "add_child", step.node);
+		undo_redo->add_undo_method(step.node, "set_owner", scene_root);
+	}
+	for (int i = 0; i < reparents.size(); i++) {
+		const ReparentStep &step = reparents[i];
+		if (step.old_parent == step.new_parent) {
+			if (step.new_index >= 0 && step.new_index != step.old_index) {
+				undo_redo->add_do_method(step.old_parent, "move_child", step.node, step.new_index);
+				undo_redo->add_undo_method(step.old_parent, "move_child", step.node, step.old_index);
+			}
+		} else {
+			undo_redo->add_do_method(step.old_parent, "remove_child", step.node);
+			undo_redo->add_do_method(step.new_parent, "add_child", step.node);
+			if (step.new_index >= 0) {
+				undo_redo->add_do_method(step.new_parent, "move_child", step.node, step.new_index);
+			}
+			undo_redo->add_undo_method(step.new_parent, "remove_child", step.node);
+			undo_redo->add_undo_method(step.old_parent, "add_child", step.node);
+			undo_redo->add_undo_method(step.old_parent, "move_child", step.node, step.old_index);
+			undo_redo->add_do_reference(step.node);
+		}
+	}
+	undo_redo->commit_action(true);
+	plan.keep = true;
+
+	static uint64_t mutate_sequence = 0;
+	const uint64_t sequence = ++mutate_sequence;
+	data["undo_seq"] = int64_t(sequence);
+	ToolResult result = ToolResult::success(data, warnings);
+	result.undo_seq = sequence;
+	return result;
+#else
+	return ToolResult::failure("unsupported", "scene.mutate is only available in an editor build");
+#endif
+}
+
+} // namespace agent

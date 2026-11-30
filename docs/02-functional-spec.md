@@ -275,6 +275,7 @@ ToolDef {
   dry_run: bool
   async: bool
   thread: main|worker
+  editor_only: bool           // 游戏进程不可见；G3a 起
   params: ParamSpec[]
   returns: FieldSpec[]
   errors: StringName[]
@@ -541,27 +542,32 @@ G0 参数见 01 §3.4。长期规则：
 
 ```text
 scene.mutate {
-  scene_path?, base_version?,
+  scene_path?,
   operations: [
     {op:"create", parent, type, name, properties?},
     {op:"delete", node},
     {op:"reparent", node, parent, index?},
-    {op:"set", node, properties},
-    {op:"signal_connect", node, signal, target, method}
+    {op:"set", node, properties}
   ],
   dry_run, confirm
 }
-→ { applied, undo_seq, steps[], warnings[] }
+→ { applied, undo_seq, steps[], warnings[], removed?, removed_subtree? }
 ```
+
+G3a 已落地以上四种操作；`base_version`、`signal_connect`、组、实例化、保存、
+资源句柄留给 G3b 及后续切片，未声明为参数就不会被静默接受。
 
 规则：
 
 - 一个 `mutate` 是一个 `UndoRedo` action；批量内失败整体不提交；
-- 先校验所有操作（类型、属性、父子环、重名），再创建 action；
-- `dry_run` 返回逐步计划，不建 action、不改节点；
-- 属性值按目标类型收敛；不兼容返回 `invalid_params` 带 `property/expected/got`；
-- 删除含子树要报告 `removed` 与 `removed_subtree`；
-- 重名自动加序号并在 `warnings` 说明，不静默改名。
+- 先校验所有操作（类型、属性、父子环、重名、操作路径重叠），再创建 action；
+- `dry_run` 返回逐步计划，不建 action、不改节点；`undo_seq` 为 0；
+- 属性值按目标类型收敛（基础类型、`Vector2/3`、`Color` 等）；不兼容返回 `invalid_params` 带 `property/expected/got`；
+- 删除含子树要报告 `removed`（删除操作数）与 `removed_subtree`（被删子树总节点数，含被删节点本身）；
+- 重名自动加序号并在 `warnings` 说明，不静默改名；
+- 首版只允许当前编辑场景；`scene_path` 若给出必须等于当前场景路径；
+- 同一批内不允许对同一节点或其祖先/后代同时操作，也不允许 create 后立即引用新节点；
+- `undo_seq` 当前是模块内单调计数器，不是 `EditorUndoRedoManager` 的 history/action id。
 
 ### 6.6 打开/保存
 
@@ -573,10 +579,10 @@ scene.mutate {
 ### 6.7 验收
 
 - 查询 1000 节点 p50 ≤5 ms / p99 ≤8 ms（热缓存；冷加载单列）；
-- 批量创建 100 节点，一次 undo 全部回退；
-- 删除父节点后子节点句柄全部 stale，不崩溃；
-- dry-run 节点数与属性 sha 不变；
-- 保存后重新打开，属性/信号/组一致。
+- 批量创建 100 节点，一次 undo 全部回退（G3a 已通过）；
+- dry-run 节点数与属性 sha 不变（G3a 已通过）；
+- 删除父节点后子节点句柄全部 stale，不崩溃（句柄租约，G3b）；
+- 保存后重新打开，属性/信号/组一致（G3b/保存切片）。
 
 ---
 
@@ -984,7 +990,8 @@ Context {
 ## 15. 未决问题（实现前必须定）
 
 1. `workspace.search` 的索引是会话级还是进程级？缓存失效策略？
-2. `scene.mutate` 的批量上限和单事务最大节点数？
+2. ~~`scene.mutate` 的批量上限和单事务最大节点数？~~ → G3a 定为 **单批最多 256 个操作**，超过
+   `too_large`；单事务节点数由操作数间接约束，后续如需硬上限再单独加。
 3. 资源句柄租约的过期策略（会话结束/显式释放/GC）？
 4. Runtime 是否允许同时运行多个项目实例？G0 先禁止。
 5. 游戏命令桥的注册 API 放 GDScript autoload 还是 C++ 单例？G4 前定。

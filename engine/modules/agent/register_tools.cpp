@@ -3,6 +3,7 @@
 #include "register_tools.h"
 
 #include "runtime/runtime_tool.h"
+#include "scene/scene_mutate.h"
 #include "scene/scene_query.h"
 #include "workspace/code_service.h"
 #include "workspace/diagnostics.h"
@@ -82,6 +83,23 @@ void register_g0_tools(ToolRegistry &r_registry) {
 			ParamSpec("scene_path", ParamType::STRING, false),
 		};
 		def.fn = tool_scene_query;
+		r_registry.add(def);
+	}
+	{
+		ToolDef def;
+		def.name = "scene.mutate";
+		def.summary = "Apply a batch of scene node changes as one editor undo action";
+		def.capability = "scene.write";
+		def.tier = "T2";
+		def.undo = true;
+		def.dry_run = true;
+		def.editor_only = true;
+		def.thread = "main";
+		def.params = {
+			ParamSpec("scene_path", ParamType::STRING, false),
+			ParamSpec("operations", ParamType::ARRAY, true),
+		};
+		def.fn = tool_scene_mutate;
 		r_registry.add(def);
 	}
 	{
