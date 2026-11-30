@@ -1,6 +1,6 @@
 # 02 · v2 功能规格：按职能域拆解
 
-> 状态：**G0 已实现并验收；G1 内核已实现并验收（L2 32 + L3 79）；G2 patch 边界、`workspace.search`、`workspace.diagnostics`、CodeService 符号索引与 Git 检查点切片已实现并验收（103 项真机）；C6 游戏进程已补齐（3 档 × 20 断言，连续 3 次）；G3a 场景 `scene.mutate/open/save`、节点句柄、`scene_version/base_version` 与信号连接 125 项、G3b 资源生命周期与异步导入 97 项已通过**。本文回答“每个职能域负责什么、接口是什么、状态归谁、
+> 状态：**G0 已实现并验收；G1 内核已实现并验收（L2 32 + L3 79）；G2 patch 边界、`workspace.search`、`workspace.diagnostics`、CodeService 符号索引与 Git 检查点切片已实现并验收（103 项真机）；C6 游戏进程已补齐（3 档 × 20 断言，连续 3 次）；G3a 场景 `scene.mutate/open/save`、节点句柄、`scene_version/base_version`、信号连接、节点组与场景实例化 171 项、G3b 资源生命周期与异步导入 97 项已通过**。本文回答“每个职能域负责什么、接口是什么、状态归谁、
 > 失败怎么表现、怎么验收”。实现顺序和阶段见 [00-plan.md](00-plan.md)，G0 的最小切片见
 > [01-g0-contracts.md](01-g0-contracts.md)，G1 证据见 [05-g1-acceptance.md](05-g1-acceptance.md)，G2 切片证据见
 > [06-g2-patch-acceptance.md](06-g2-patch-acceptance.md)。三份文档冲突时：01 管 G0 参数，本文管长期职责，
@@ -555,10 +555,11 @@ scene.mutate {
   scene_path?,
   base_version?,
   operations: [
-    {op:"create", parent? | parent_handle?, type, name, properties?},
+    {op:"create", parent? | parent_handle?, type | scene_path, name, properties?, groups?},
     {op:"delete", node? | handle?},
     {op:"reparent", node? | handle?, parent? | parent_handle?, index?},
     {op:"set", node? | handle?, properties},
+    {op:"group", node? | handle?, add?: [string], remove?: [string]},
     {op:"connect", node? | handle?, signal, target? | target_handle?, method, persistent?}
   ],
   dry_run, confirm
@@ -567,7 +568,9 @@ scene.mutate {
 ```
 
 G3a 已落地以上操作、`scene.open` / `scene.save`、节点句柄租约、`base_version`
-乐观并发校验与信号连接；组、实例化仍是后续切片，未声明为参数就不会被静默接受。
+乐观并发校验、信号连接、节点组与场景实例化；`create` 的 `type` 与 `scene_path`
+必须恰好一个。批量 delete 超过阈值（2 个 delete 操作或 10 个节点）时返回
+`confirmation_required`，由 host 签发一次性 `confirm_token`，携带后重试才提交。
 G3b 已补 `OBJECT` 属性值：接受 `{"handle": N}`，`null` 清空；资源句柄必须属于当前会话且通过
 `PROPERTY_HINT_RESOURCE_TYPE` 的类型校验，否则返回 `invalid_params`。
 
@@ -592,6 +595,12 @@ G3b 已补 `OBJECT` 属性值：接受 `{"handle": N}`，`null` 清空；资源�
 - 删除含子树要报告 `removed`（删除操作数）与 `removed_subtree`（被删子树总节点数，含被删节点本身）；
 - 重名自动加序号并在 `warnings` 说明，不静默改名；
 - 首版只允许当前编辑场景；`scene_path` 若给出必须等于当前场景路径；
+- `create` 的 `type` 与 `scene_path` 恰好一个；`scene_path` 只接受 `res://` 下
+  `.tscn/.scn`，实例根 owner 指向当前场景根，内部子节点保持原子场景 owner；
+- 组名 strip 后必须非空，同一数组不得重复，同一操作不能既加又删；
+  加已存在组/删不存在组是幂等 no-op 并给 warning；组与同批 delete 冲突整批拒绝；
+- 批量 delete 达到 2 个 delete 操作或 10 个节点时，非 dry-run 且未确认返回
+  `confirmation_required`，host 按 session+tool+args 摘要签发一次性 `confirm_token`；
 - 同一批内不允许对同一节点或其祖先/后代同时操作，也不允许 create 后立即引用新节点；
 - `undo_seq` 当前是模块内单调计数器，不是 `EditorUndoRedoManager` 的 history/action id。
 
@@ -611,6 +620,10 @@ G3b 已补 `OBJECT` 属性值：接受 `{"handle": N}`，`null` 清空；资源�
 - dry-run 节点数与属性 sha 不变（G3a 已通过）；
 - 删除父节点后子节点句柄全部 `stale_handle`，不崩溃（场景句柄租约，G3a 已通过）；
 - 节点句柄在 reparent/undo 后仍指向同一节点，场景切换后失效（G3a 已通过）；
+- 组创建/增删/undo/redo/保存重开一致（G3a 已通过）；
+- `scene_path` 实例化可覆盖属性、保留子节点与实例边界，undo/redo 一致（G3a 已通过）；
+- 批量 delete 未签名不改场景、token 单次有效、undo 后新写 action 不回收已恢复节点
+  （G3a 已通过）；
 - 资源对象挂到场景属性后保存并重开，引用仍有效（G3b 已用 `material_override` 通过）。
 
 ---
