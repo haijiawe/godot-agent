@@ -54,6 +54,8 @@ D:\Dev\Python315\python.exe -c "import sys; from SCons.Script import main; sys.e
 # [doctest] test cases: 5 | 5 passed | 0 failed
 ```
 
+`tests=yes` 会改写同一个 `bin`；跑完单测后要用不带 `tests=yes` 的命令重建正式二进制。
+
 真机回归（需要 `bin/godot.windows.editor.x86_64.console.exe`）：
 
 ```text

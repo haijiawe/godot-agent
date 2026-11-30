@@ -60,6 +60,8 @@ D:\Dev\Python315\python.exe -c "import sys; from SCons.Script import main; sys.e
 `%TEMP%\agent-tests-run-2.log` 为 `test cases: 5 | 5 passed | 0 failed`、
 `assertions: 99 | 99 passed | 0 failed`、`Status: SUCCESS!`。
 
+> `tests=yes` 会改写同一个 `bin`；跑完单测后要用不带 `tests=yes` 的命令重建正式二进制。
+
 首轮 `agent-tests-run-1.log` 为 95/99，抓到一个真实缺陷：`INT` 参数的整数值 `FLOAT`（`2.0`）
 在 `variant_matches()` 阶段被拒，根本到不了 `coerce_integer()`。已把 `INT` 收敛分支前置，
 并让 `AgentHost` 的可见性、tier 截断、参数摘要复用 `tool_visible` / `effective_tier_rank` / `args_digest`。
