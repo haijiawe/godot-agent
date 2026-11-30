@@ -49,6 +49,7 @@ struct ReparentStep {
 	String node_path;
 	Node *old_parent = nullptr;
 	Node *new_parent = nullptr;
+	Node *owner = nullptr;
 	String new_parent_path;
 	int old_index = 0;
 	int new_index = 0;
@@ -757,6 +758,7 @@ ToolResult tool_scene_mutate(ToolContext &p_ctx) {
 			step.node_path = logical_path(scene_root, node);
 			step.old_parent = old_parent;
 			step.new_parent = new_parent;
+			step.owner = node->get_owner();
 			step.new_parent_path = logical_path(scene_root, new_parent);
 			step.old_index = node->get_index();
 			step.new_index = new_index;
@@ -833,10 +835,15 @@ ToolResult tool_scene_mutate(ToolContext &p_ctx) {
 			if (step.new_index >= 0) {
 				undo_redo->add_do_method(step.new_parent, "move_child", step.node, step.new_index);
 			}
+			if (step.owner != nullptr) {
+				undo_redo->add_do_method(step.node, "set_owner", step.owner);
+			}
 			undo_redo->add_undo_method(step.new_parent, "remove_child", step.node);
 			undo_redo->add_undo_method(step.old_parent, "add_child", step.node);
 			undo_redo->add_undo_method(step.old_parent, "move_child", step.node, step.old_index);
-			undo_redo->add_do_reference(step.node);
+			if (step.owner != nullptr) {
+				undo_redo->add_undo_method(step.node, "set_owner", step.owner);
+			}
 		}
 	}
 	undo_redo->commit_action(true);

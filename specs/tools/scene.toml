@@ -50,3 +50,50 @@ type = "string"
 name = "operations"
 type = "array"
 required = true
+
+[[tool]]
+name = "scene.open"
+summary = "Open or reload a .tscn/.scn scene in the editor"
+capability = "scene.read"
+tier = "T1"
+thread = "main"
+dry_run = true
+editor_only = true
+header = "scene/scene_open.h"
+impl = "tool_scene_open"
+
+[[tool.params]]
+name = "path"
+type = "string"
+required = true
+
+[[tool.params]]
+name = "reload"
+type = "bool"
+default = false
+
+[[tool]]
+name = "scene.save"
+summary = "Save the edited scene to its current path or a new res:// path"
+capability = "scene.write"
+tier = "T2"
+thread = "main"
+dry_run = true
+requires_confirmation = true
+editor_only = true
+header = "scene/scene_save.h"
+impl = "tool_scene_save"
+
+[[tool.params]]
+name = "path"
+type = "string"
+
+[[tool.params]]
+name = "overwrite"
+type = "bool"
+default = false
+
+[[tool.params]]
+name = "with_preview"
+type = "bool"
+default = false

@@ -5,7 +5,9 @@
 #include "resource/resource_tools.h"
 #include "runtime/runtime_tool.h"
 #include "scene/scene_mutate.h"
+#include "scene/scene_open.h"
 #include "scene/scene_query.h"
+#include "scene/scene_save.h"
 #include "workspace/code_service.h"
 #include "workspace/diagnostics.h"
 #include "workspace/git_tool.h"
@@ -195,6 +197,40 @@ void register_g0_tools(ToolRegistry &r_registry) {
 			ParamSpec("operations", ParamType::ARRAY, true),
 		};
 		def.fn = tool_scene_mutate;
+		r_registry.add(def);
+	}
+	{
+		ToolDef def;
+		def.name = "scene.open";
+		def.summary = "Open or reload a .tscn/.scn scene in the editor";
+		def.capability = "scene.read";
+		def.tier = "T1";
+		def.dry_run = true;
+		def.editor_only = true;
+		def.thread = "main";
+		def.params = {
+			ParamSpec("path", ParamType::STRING, true),
+			ParamSpec("reload", ParamType::BOOL, false).with_default(false),
+		};
+		def.fn = tool_scene_open;
+		r_registry.add(def);
+	}
+	{
+		ToolDef def;
+		def.name = "scene.save";
+		def.summary = "Save the edited scene to its current path or a new res:// path";
+		def.capability = "scene.write";
+		def.tier = "T2";
+		def.dry_run = true;
+		def.requires_confirmation = true;
+		def.editor_only = true;
+		def.thread = "main";
+		def.params = {
+			ParamSpec("path", ParamType::STRING, false),
+			ParamSpec("overwrite", ParamType::BOOL, false).with_default(false),
+			ParamSpec("with_preview", ParamType::BOOL, false).with_default(false),
+		};
+		def.fn = tool_scene_save;
 		r_registry.add(def);
 	}
 	{

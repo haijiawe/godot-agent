@@ -9,5 +9,5 @@
 | 04 | [04-g0-acceptance.md](04-g0-acceptance.md) | G0 真机验收证据：10 项契约、三轮性能、无头与帧、已知边界 |
 | 05 | [05-g1-acceptance.md](05-g1-acceptance.md) | G1 内核验收：会话/能力位/确认门/取消/超时/审计，L1 5 组 / 108 断言 + L2 32 + L3 79、C6 游戏进程三档、G0 回归与已知边界 |
 | 06 | [06-g2-patch-acceptance.md](06-g2-patch-acceptance.md) | G2 工作区切片验收：patch update/delete、base_hashes、批量原子性、幂等重放 + search + diagnostics + CodeService 符号索引 + Git checkpoint/restore，103 项真机 |
-| 07 | [07-g3-scene.md](07-g3-scene.md) | G3a 场景 53 项 + G3b 资源/导入 97 项真机：`scene.mutate`、`resource.query/mutate/save/release/import/import_status`、句柄租约、挂载/保存/重开、异步导入与 S8；场景 open/save 未完成 |
+| 07 | [07-g3-scene.md](07-g3-scene.md) | G3a 场景 84 项 + G3b 资源/导入 97 项真机：`scene.mutate/open/save`、`resource.query/mutate/save/release/import/import_status`、句柄租约、挂载/保存/重开、异步导入与 S8；场景节点句柄未完成 |
 | — | [../specs/README.md](../specs/README.md) | 工具与能力位的机器可读契约；`register_tools.cpp` 由它生成 |

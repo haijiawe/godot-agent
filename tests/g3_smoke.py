@@ -1,5 +1,6 @@
 #!/usr/bin/env python3
-"""G3a acceptance driver: scene.mutate batch semantics and real Undo/Redo.
+"""G3a acceptance driver: scene.mutate batch semantics, real Undo/Redo, and
+scene.open / scene.save.
 
 Copies the G3 fixture to a temporary project, starts a real headless Godot
 editor with --agent-write, and checks the probe's assertions. Standard library
@@ -32,11 +33,14 @@ REQUIRED_CHECKS = {
     "editor_write_tool_count",
     "scene_mutate_visible",
     "scene_query_preserved",
+    "scene_io_visible",
     "editor_read_tool_count",
     "scene_mutate_hidden_in_read_only",
+    "scene_open_read_only",
     "editor_danger_tool_count",
     "danger_session_capped_at_write",
     "scene_mutate_visible_in_danger",
+    "scene_save_visible_in_danger",
     "edited_scene_open",
     "edited_scene_root_name",
     "marker_present",
@@ -76,10 +80,38 @@ REQUIRED_CHECKS = {
     "reparent_applied",
     "reparent_parent_name",
     "reparent_undone",
+    "batch0_parent_before_save",
+    "batch0_owner_before_save",
     "duplicate_create_ok",
     "duplicate_name_renamed",
     "duplicate_name_warning",
     "missing_node_rejected",
+    "open_dry_run_current",
+    "open_rejects_non_scene",
+    "open_missing_not_found",
+    "open_reload_blocks_dirty",
+    "save_dry_run_current",
+    "save_dry_run_no_write",
+    "save_requires_confirmation",
+    "save_rejects_outside_res",
+    "save_as_new_path",
+    "save_as_reports_paths",
+    "save_as_file_exists",
+    "save_as_writes_scene_content",
+    "save_as_updates_edited_path",
+    "save_existing_requires_overwrite",
+    "save_guard_preserves_file",
+    "open_already_current",
+    "open_original_submitted",
+    "open_original_reaches_edited",
+    "open_original_root",
+    "open_original_is_disk_state",
+    "readonly_fixture_set",
+    "save_read_only_rejected",
+    "save_read_only_preserves_file",
+    "open_saved_again_submitted",
+    "open_saved_has_batch0",
+    "open_saved_tree_has_batch0",
 }
 
 
@@ -141,7 +173,7 @@ def main() -> int:
 
     tmp, project = copy_project()
     try:
-        print("G3 scene mutation acceptance")
+        print("G3 scene mutation/open/save acceptance")
         print(f"  project={project}")
         code, output = run_editor(args.exe, project, args.timeout)
         passes = {name.strip() for name in PASS_RE.findall(output)}
@@ -171,7 +203,7 @@ def main() -> int:
             print("  UNEXPECTED: " + ", ".join(unexpected))
         for name, detail in fails:
             print(f"  FAIL {name} {detail or ''}".rstrip())
-        print("PASS: G3a scene.mutate acceptance" if ok else "FAIL: G3a scene.mutate acceptance")
+        print("PASS: G3a scene.mutate/open/save acceptance" if ok else "FAIL: G3a scene.mutate/open/save acceptance")
         return 0 if ok else 1
     finally:
         if args.keep:

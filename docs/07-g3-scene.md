@@ -1,24 +1,28 @@
-# 07 · G3 场景与资源切片验收：`scene.mutate` + `resource.*`
+# 07 · G3 场景与资源切片验收：`scene.*` + `resource.*`
 
-> 状态：**G3a 场景批量修改、G3b 资源生命周期与异步导入已实现并真机验收**。
-> 场景 `open/save` 产品工具、场景节点句柄与独立 `stale_handle` 错误码仍未完成。
+> 状态：**G3a 场景批量修改与 `scene.open/save`、G3b 资源生命周期与异步导入均已实现并真机验收**。
+> 场景节点句柄与独立 `stale_handle` 错误码仍未完成。
 > 代码没跑过就不能写“通过”；本文每个数字都附命令与日志路径。
 
 ## 1. 范围
 
-G3a 只做**当前编辑场景内的批量节点修改**，一次调用是一个 `EditorUndoRedoManager` action：
+G3a 做**当前编辑场景内的批量节点修改**，一次调用是一个 `EditorUndoRedoManager` action：
 
 - `create`：在已有父节点下实例化一个 Node 类，设置属性；
 - `delete`：删除节点及其子树；
 - `set`：修改已有节点属性；
 - `reparent`：移动节点到新父节点，可指定 index。
 
+G3a 还提供场景文件打开与保存：
+
+- `scene.open`：打开或重载 `res://` 下的 `.tscn/.scn`，不写文件；
+- `scene.save`：保存当前编辑场景，或 `save_as` 到新的 `res://` 路径；带确认门。
+
 明确不做（G3b 已补一部分，剩余留给后续切片）：
 
 - `base_version` 乐观并发校验；
 - `signal_connect`、组、场景实例化；
-- 场景 `open/save` 产品工具（G3b 测试用编辑器 API 完成保存/重开）；
-- 场景句柄租约与独立 `stale_handle` 错误码；
+- 场景节点句柄租约与独立 `stale_handle` 错误码；
 - batch 内“先 create 再引用新节点”。
 
 G3b 已补：资源按路径加载、会话内句柄租约、创建/改实例属性、保存到项目文件、
@@ -40,6 +44,16 @@ G3b 已补：资源按路径加载、会话内句柄租约、创建/改实例属
 | 确认门 | 当前 `requires_confirmation=false`；靠 UndoRedo 回退，是否对批量 delete 加确认门未拍板 |
 | 参数 | `scene_path?`（string）、`operations`（required array） |
 | 批量上限 | 单批最多 256 个操作，超过返回 `too_large` |
+
+场景文件工具：
+
+| 工具 | 能力位 / Tier | 写盘 | 参数 | 说明 |
+|---|---|---|---|---|
+| `scene.open` | `scene.read` / T1 / `dry_run=true` | 否 | `path`（required）、`reload`（默认 false） | 打开或重载 `.tscn/.scn`；`reload=false` 且已打开并是当前场景时只返回 `already_open`；`reload=true` 遇到该场景未保存修改返回 `conflict` |
+| `scene.save` | `scene.write` / T2 / `dry_run=true` / 确认门 | 是 | `path?`、`overwrite`（默认 false）、`with_preview`（默认 false，仅 `save_as` 生效） | 保存当前场景或 `save_as`；目标已存在且非当前路径时必须 `overwrite=true`；失败恢复目标原字节 |
+
+`scene.query` 对当前编辑场景返回真实 `scene_path`（未保存新场景为空字符串），
+便于调用方在 `scene.open` 返回 `loading` 后轮询确认切换完成。
 
 操作字段：
 
@@ -72,8 +86,9 @@ G3b 已补：资源按路径加载、会话内句柄租约、创建/改实例属
   会话/重启后不保证与撤销栈编号一一对应。
 - **action 内容**：create 记录 `add_child` + `set_owner`，undo 记录 `remove_child` + 引用；
   delete 记录 `remove_child` + do 引用，undo 记录 `add_child` + `set_owner`；
-  set 记录 `add_do_property`/`add_undo_property`；reparent 记录 remove/add/move；
-  同一父节点内的移动只记录 `move_child`。
+  set 记录 `add_do_property`/`add_undo_property`；reparent 记录 remove/add/move，
+  并在 do/undo 两侧恢复原 `owner`；同一父节点内的移动只记录 `move_child`。
+  reparent 不再错误声明 `add_do_reference`，否则下一次 action 提交时会把被移动节点回收。
 
 ## 4. 真机证据
 
@@ -89,32 +104,40 @@ D:\Dev\Python315\python.exe -c "import sys; from SCons.Script import main; sys.e
 
 | 门 | 命令 | 结果 | 日志 |
 |---|---|---|---|
-| 构建 | 上面的 scons | `BUILD_EXIT=0` | `%TEMP%\agent-build-import-4.log` |
-| L1 | `godot.windows.editor.x86_64.console.exe --test --test-case="[Agent]*"` | 5 cases / 108 assertions，0 failed | `%TEMP%\l1-agent-tests-import-2.log` |
-| G3a | `D:\Dev\Python315\python.exe tests\g3_smoke.py` | 53 passes / 0 fails，`G3_RESULT=PASS` | `%TEMP%\g3-final-2.out` |
-| G3b | `python tests\g3b_smoke.py --timeout 180` | 97 passes / 0 fails，`G3B_RESULT=PASS` | `%TEMP%\g3b-final-2.out` |
-| G1 回归 | `python tests\g1_smoke.py` | 79 passed / 0 failed | `%TEMP%\g1-final-2.log` |
-| G2 回归 | `python tests\g2_smoke.py` | 103 passed / 0 failed | `%TEMP%\g2-final-2.log` |
-| C6 回归 | `python tests\c6_game.py` | 3/3；只读 7 / 写 10 / 危险 13 | `%TEMP%\c6-final-2.out` |
-| 契约门 | `python tools\check.py` | 16 tools / 12 capabilities | `%TEMP%\check-import-final-2.log` |
+| 构建 | 上面的 scons | `BUILD_EXIT=0` | `%TEMP%\agent-build-scene-io-6.log` |
+| L1 | `godot.windows.editor.x86_64.console.exe --test --test-case="[Agent]*"` | 5 cases / 108 assertions，0 failed | `%TEMP%\l1-agent-tests-scene-io-1.log` |
+| G3a | `D:\Dev\Python315\python.exe tests\g3_smoke.py` | 84 passes / 0 fails，`G3_RESULT=PASS` | `%TEMP%\g3-scene-final.out` |
+| G3b | `python tests\g3b_smoke.py --timeout 180` | 97 passes / 0 fails，`G3B_RESULT=PASS` | `%TEMP%\g3b-scene-final.out` |
+| G1 回归 | `python tests\g1_smoke.py` | 83 passed / 0 failed | `%TEMP%\g1-scene-final.out` |
+| G2 回归 | `python tests\g2_smoke.py` | 103 passed / 0 failed | `%TEMP%\g2-scene-final.out` |
+| C6 回归 | `python tests\c6_game.py` | 3/3；只读 7 / 写 10 / 危险 13 | `%TEMP%\c6-scene-final.out` |
+| 契约门 | `python tools\check.py` | 18 tools / 12 capabilities | `%TEMP%\check-scene-final.log` |
 
 G3 真机断言覆盖：
 
-- 编辑器写档 `scene.mutate` 可见（13 个产品工具），只读档不可见（8 个），
-  danger 会话受 host 写档封顶（13 个且可见）；
+- 编辑器写档 `scene.mutate` 与 `scene.open/save` 可见（15 个产品工具），只读档见
+  `scene.open` 但不见 `scene.save`（9 个），danger 会话受 host 写档封顶（15 个且两者可见）；
 - dry-run create 不改场景、`undo_seq=0`；
 - 未知类型、未知属性、`scene_path` 不匹配、缺失节点均拒绝；
 - 100 节点批量创建一次 undo 全部回退、redo 全部恢复；
 - set 的 `visible`/`position` 生效并 undo 恢复；
 - 删除 Parent（含 Child）后两者消失，`removed_subtree=2`，undo 后父子恢复；
-- reparent 到 Marker 生效并 undo 回根；
+- reparent 到 Marker 生效并 undo 回根；reparent 后 `Batch0` owner 仍是场景根，
+  后续 action 提交不会把它回收（回归 `batch0_parent_before_save` / `batch0_owner_before_save`）；
 - 重名 create 生成 `Marker2` 与 `warnings`；
-- 批量中第二个操作失败时，第一个临时节点不落地（原子性）。
+- 批量中第二个操作失败时，第一个临时节点不落地（原子性）；
+- `scene.open` dry-run 不切换场景，非场景扩展名 `path_denied`，缺失场景 `not_found`，
+  有未保存修改时 `reload=true` 返回 `conflict`；
+- `scene.save` dry-run 不写盘，未确认返回 `confirmation_required`，`res://` 外路径
+  `path_denied`；`save_as` 到新路径后文件存在、内容包含已创建节点，当前编辑路径更新；
+- 目标已存在且无 `overwrite` 被拒且原文件 sha256 不变；只读目标返回
+  `precondition_failed` 且原文件 sha256 不变；
+- `scene.open` 切回旧场景后读到磁盘旧状态，再打开保存后的场景能读回 `Batch0`；
+- `scene.query` 返回当前编辑场景的真实 `scene_path`。
 
 **已知未覆盖**：G0 本轮没有作为 G3 门禁重跑；最近一次 G0 重跑出现 patch 门限/退出码波动，
-需要单独归因，不能把 G0 写成当前全绿。场景 `open/save` 产品工具、场景节点句柄与独立
-`stale_handle` 错误码仍未覆盖；G3b 的 `resource.mutate` 只改内存，不写盘、不进 Undo。
-G1/G2/G3a/C6 已在本轮工具面下回归通过。
+需要单独归因，不能把 G0 写成当前全绿。场景节点句柄与独立 `stale_handle` 错误码仍未覆盖；
+G3b 的 `resource.mutate` 只改内存，不写盘、不进 Undo。G1/G2/G3a/G3b/C6 已在本轮工具面下回归通过。
 
 ## 5. 复现步骤
 
@@ -190,14 +213,17 @@ L1 需要 `tests=yes` 构建；跑完后建议重新做一次普通构建，避�
 - 导入失败会恢复调用前的 `.import` 字节（没有旧 `.import` 时删除失败产物），
   源文件从不被导入流程写入；成功后 `.import` 由引擎正常刷新；
 - `async=false` 是显式同步分支，会把主线程阻塞到全部路径处理完，适合小批量；
-- 场景 `open/save` 还不是产品工具；G3b 测试通过 GDScript 编辑器 API
-  `EditorInterface.save_scene()` / `open_scene_from_path()` 完成；
+- `scene.save` 保存前快照目标文件字节并做可写探测；`save_scene_as` 返回 void 或失败时，
+  工具以“文件存在 + 编辑路径已切换”判定成功，失败会写回快照（新目标则删除半成品）；
+  `with_preview` 默认 false，避免 headless 走缩略图渲染；
+- `scene.open` 只提交编辑器打开请求，返回 `status=loading` 时调用方需要轮询
+  `scene.query` 的 `scene_path` 确认切换完成；当前没有独立的“场景已打开”事件；
 - 资源句柄失效没有独立 `stale_handle` 错误码，统一 `not_found` + `data.reason`。
 
 ## 7. 下一步
 
-1. 场景 `open/save` 产品工具与删除子树后的场景句柄失效；
+1. 场景节点句柄租约与删除子树后的独立 `stale_handle` 错误码；
 2. 评估 `base_version`、`signal_connect`、组、实例化与批量 delete 的确认门；
 3. 资源导入后续：按需把状态接到统一事件流（当前轮询），并补多文件/大批量压测；
-4. L1 已在 `tests=yes` 构建下通过（5 组 / 108 断言），后续改动继续保持；
+4. L1 在每次代码改动后用 `tests=yes` 构建重跑，随后恢复普通构建；
 5. 单独归因 G0 patch 门限/退出码波动，不把 G0 写成当前全绿。

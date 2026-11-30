@@ -65,6 +65,28 @@ func _await_frames(count: int = 4) -> void:
 	for i in range(count):
 		await get_tree().process_frame
 
+func _call_confirmed(tool: String, args: Dictionary) -> Dictionary:
+	var request: Dictionary = host.request_confirmation(root_session, tool, args, false)
+	if not bool(request.get("ok", false)):
+		return request
+	var token := String(_data(request).get("token", ""))
+	return _call(tool, args, {"dry_run": false, "confirm_token": token})
+
+func _wait_scene_path(path: String, limit: int = 300) -> Dictionary:
+	var data := {}
+	for i in range(limit):
+		await get_tree().process_frame
+		data = _data(_call("scene.query", {"depth": 1}))
+		if String(data.get("scene_path", "")) == path:
+			return data
+	return data
+
+func _query_has_node(data: Dictionary, path: String) -> bool:
+	for item in Array(data.get("nodes", [])):
+		if String(Dictionary(item).get("path", "")) == path:
+			return true
+	return false
+
 var root_session := ""
 
 func _run() -> void:
@@ -87,22 +109,25 @@ func _run() -> void:
 	root_session = String(snapshot.get("session_id", ""))
 	var default_tools: Array = host.get_snapshot().get("tools", [])
 	_check(String(snapshot.get("tier", "")) == "write", "default_session_write", snapshot)
-	_check(default_tools.size() == 13, "editor_write_tool_count", default_tools)
+	_check(default_tools.size() == 15, "editor_write_tool_count", default_tools)
 	_check(_has_tool(default_tools, "scene.mutate"), "scene_mutate_visible")
 	_check(_has_tool(default_tools, "scene.query"), "scene_query_preserved")
+	_check(_has_tool(default_tools, "scene.open") and _has_tool(default_tools, "scene.save"), "scene_io_visible")
 
 	var read_session: Dictionary = host.create_session("read-only")
 	var read_sid := String(read_session.get("id", ""))
 	var read_tools: Array = host.list_tools_for_session(read_sid)
-	_check(read_tools.size() == 8, "editor_read_tool_count", read_tools)
+	_check(read_tools.size() == 9, "editor_read_tool_count", read_tools)
 	_check(not _has_tool(read_tools, "scene.mutate"), "scene_mutate_hidden_in_read_only")
+	_check(_has_tool(read_tools, "scene.open") and not _has_tool(read_tools, "scene.save"), "scene_open_read_only")
 
 	var danger_session: Dictionary = host.create_session("danger")
 	var danger_sid := String(danger_session.get("id", ""))
 	var danger_tools: Array = host.list_tools_for_session(danger_sid)
-	_check(danger_tools.size() == 13, "editor_danger_tool_count", danger_tools)
+	_check(danger_tools.size() == 15, "editor_danger_tool_count", danger_tools)
 	_check(bool(danger_session.get("capped", false)), "danger_session_capped_at_write", danger_session)
 	_check(_has_tool(danger_tools, "scene.mutate"), "scene_mutate_visible_in_danger")
+	_check(_has_tool(danger_tools, "scene.save"), "scene_save_visible_in_danger")
 
 	EditorInterface.open_scene_from_path("res://g3_scene.tscn")
 	waited = 0
@@ -213,6 +238,74 @@ func _run() -> void:
 
 	var invalid_node: Dictionary = _mutate([{"op": "delete", "node": "MissingNode"}], false)
 	_check(String(invalid_node.get("code", "")) == "invalid_params", "missing_node_rejected", invalid_node)
+
+	var scene_sha_before := FileAccess.get_sha256("res://g3_scene.tscn")
+	var open_dry: Dictionary = _call("scene.open", {"path": "res://g3_scene.tscn"}, {"dry_run": true})
+	var open_dry_data := _data(open_dry)
+	_check(String(open_dry.get("code", "")) == "ok" and bool(open_dry_data.get("currently_open", false)) and String(open_dry_data.get("status", "")) == "dry_run", "open_dry_run_current", open_dry)
+	var open_bad_ext: Dictionary = _call("scene.open", {"path": "res://g3_base.tres"}, {"dry_run": true})
+	_check(String(open_bad_ext.get("code", "")) == "path_denied", "open_rejects_non_scene", open_bad_ext)
+	var open_missing: Dictionary = _call("scene.open", {"path": "res://missing_scene.tscn"}, {"dry_run": true})
+	_check(String(open_missing.get("code", "")) == "not_found", "open_missing_not_found", open_missing)
+	var reload_dirty: Dictionary = _call("scene.open", {"path": "res://g3_scene.tscn", "reload": true}, {"dry_run": false})
+	_check(String(reload_dirty.get("code", "")) == "conflict", "open_reload_blocks_dirty", reload_dirty)
+
+	var batch0_before_save := _node("Batch0")
+	_check(batch0_before_save != null and batch0_before_save.get_parent() == root, "batch0_parent_before_save")
+	_check(batch0_before_save != null and batch0_before_save.get_owner() == root, "batch0_owner_before_save")
+
+	var save_dry: Dictionary = _call("scene.save", {"path": "res://g3_scene.tscn"}, {"dry_run": true})
+	var save_dry_data := _data(save_dry)
+	_check(String(save_dry.get("code", "")) == "ok" and bool(save_dry_data.get("would_save", false)) and not bool(save_dry_data.get("applied", true)), "save_dry_run_current", save_dry)
+	_check(FileAccess.get_sha256("res://g3_scene.tscn") == scene_sha_before, "save_dry_run_no_write")
+	var save_no_confirm: Dictionary = _call("scene.save", {"path": "res://g3_scene.tscn"}, {"dry_run": false})
+	_check(String(save_no_confirm.get("code", "")) == "confirmation_required", "save_requires_confirmation", save_no_confirm)
+	var save_bad_path: Dictionary = _call("scene.save", {"path": "user://g3_saved.tscn"}, {"dry_run": true})
+	_check(String(save_bad_path.get("code", "")) == "path_denied", "save_rejects_outside_res", save_bad_path)
+
+	var saved: Dictionary = _call_confirmed("scene.save", {"path": "res://g3_saved.tscn"})
+	var saved_data := _data(saved)
+	_check(String(saved.get("code", "")) == "ok" and bool(saved_data.get("saved", false)) and bool(saved_data.get("changed_path", false)), "save_as_new_path", saved)
+	_check(String(saved_data.get("path", "")) == "res://g3_saved.tscn" and String(saved_data.get("current_path", "")) == "res://g3_scene.tscn", "save_as_reports_paths", saved)
+	_check(FileAccess.file_exists("res://g3_saved.tscn"), "save_as_file_exists")
+	var saved_text := FileAccess.get_file_as_string("res://g3_saved.tscn")
+	_check(saved_text.contains("G3Root") and saved_text.contains("Batch0"), "save_as_writes_scene_content", saved_text.substr(0, 120))
+
+	var saved_query: Dictionary = await _wait_scene_path("res://g3_saved.tscn")
+	_check(String(saved_query.get("scene_path", "")) == "res://g3_saved.tscn", "save_as_updates_edited_path", saved_query)
+
+	var guard_sha := FileAccess.get_sha256("res://g3_scene.tscn")
+	var overwrite_guard: Dictionary = _call_confirmed("scene.save", {"path": "res://g3_scene.tscn"})
+	_check(String(overwrite_guard.get("code", "")) == "precondition_failed" and bool(_data(overwrite_guard).get("exists", false)), "save_existing_requires_overwrite", overwrite_guard)
+	_check(FileAccess.get_sha256("res://g3_scene.tscn") == guard_sha, "save_guard_preserves_file")
+
+	var open_saved: Dictionary = _call("scene.open", {"path": "res://g3_saved.tscn"}, {"dry_run": false})
+	_check(String(open_saved.get("code", "")) == "ok" and bool(_data(open_saved).get("currently_open", false)) and not bool(_data(open_saved).get("changed", true)), "open_already_current", open_saved)
+
+	var open_original: Dictionary = _call("scene.open", {"path": "res://g3_scene.tscn"}, {"dry_run": false})
+	_check(String(open_original.get("code", "")) == "ok" and bool(_data(open_original).get("changed", false)), "open_original_submitted", open_original)
+	var original_query: Dictionary = await _wait_scene_path("res://g3_scene.tscn")
+	_check(String(original_query.get("scene_path", "")) == "res://g3_scene.tscn", "open_original_reaches_edited", original_query)
+	root = EditorInterface.get_edited_scene_root()
+	await _await_frames(8)
+	_check(root != null and String(root.name) == "G3Root", "open_original_root", original_query)
+	_check(not _query_has_node(original_query, "/root/G3Root/Batch0"), "open_original_is_disk_state", original_query)
+
+	var readonly_sha := FileAccess.get_sha256("res://g3_scene.tscn")
+	var readonly_set := FileAccess.set_read_only_attribute("res://g3_scene.tscn", true)
+	_check(readonly_set == OK, "readonly_fixture_set")
+	var readonly_save: Dictionary = _call_confirmed("scene.save", {})
+	_check(String(readonly_save.get("code", "")) == "precondition_failed", "save_read_only_rejected", readonly_save)
+	_check(FileAccess.get_sha256("res://g3_scene.tscn") == readonly_sha, "save_read_only_preserves_file")
+	FileAccess.set_read_only_attribute("res://g3_scene.tscn", false)
+
+	var open_saved_again: Dictionary = _call("scene.open", {"path": "res://g3_saved.tscn"}, {"dry_run": false})
+	_check(String(open_saved_again.get("code", "")) == "ok", "open_saved_again_submitted", open_saved_again)
+	var reopened: Dictionary = await _wait_scene_path("res://g3_saved.tscn")
+	root = EditorInterface.get_edited_scene_root()
+	await _await_frames(8)
+	_check(_query_has_node(reopened, "/root/G3Root/Batch0"), "open_saved_has_batch0", reopened)
+	_check(_node("Batch0") != null, "open_saved_tree_has_batch0")
 
 	print("G3_RESULT=", "PASS" if failures.is_empty() else "FAIL")
 	print("G3_FAILURES=", failures.size())

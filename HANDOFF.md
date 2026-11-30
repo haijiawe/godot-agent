@@ -14,15 +14,15 @@
 | G0 实现 | `engine/modules/agent/` C++ 模块、原生 `AgentDock`、G0 的 5 个产品工具、runtime 进程管理、编辑器插件探针、Python 验收驱动 |
 | G0 验收 | G0 当时连续 3 轮 10/10；无头截图 `unsupported`；120 帧空闲 p50=0 µs、max=1 µs。**G3a 后本轮未把 G0 作为门禁重跑**（最近一次 G0 重跑出现 patch 门限/退出码波动，需单独归因，不能写成当前全绿） |
 | G1 实现 | 会话、12 能力位、`requires[]`、确认门 token、取消、软超时、写串行、512 条审计；G1 当时 5 个产品工具 |
-| G1 验收 | L1 原生单测 5 组/108 断言；L2 假服务端 32 条；L3 真机 79 条连续 3 次 0 失败；G3b 工具面下按 18/8/14/18 重新通过（79/0） |
+| G1 验收 | L1 原生单测 5 组/108 断言；L2 假服务端 32 条；L3 真机 79 条连续 3 次 0 失败；当前工具面下按 20/9/16/20 重新通过（83/0） |
 | G2 实现 | `workspace.apply_patch` 支持 update/delete、`base_hashes`、批量原子性、幂等重放、W6 回滚；`sha256_hex` 修复为固定 64 位；新增 `workspace.search` 的 text/regex/symbol、include/exclude、上下文、游标分页；`workspace.diagnostics` 接入 `GDScriptAnalyzer`；`workspace.symbols` 用 `GDScriptParser` AST 做只读符号索引、过滤、分页与 `mtime + size` 缓存；`git.checkpoint/restore` 用临时 index + 独立 ref 快照 agent 改过的路径 |
 | G2 验收 | patch 44 项 + search 13 项 + diagnostics 10 项 + CodeService 19 项 + Git 17 项，合计 103 项连续 3 次 0 失败（含 W6/W9 与符号缓存）；G1 L2 32 / L3 79；G0 累计 3 轮 10/10（窗口态启动有抖动） |
 | C6 验收 | 无 `--editor` 游戏进程三档：只读 7 / 写档 10 / 危险 13 个产品工具，每档 20 项断言，连续 3 次 3/3；`editor.*` 为零、`scene.query` 无 `scene_path` 返回 `unsupported`、不崩溃；真窗口危险档一次通过（`tests/c6_game.py`，见 `docs/05` §5.1） |
-| G3a 实现 | 新增 `scene.mutate`：create/delete/set/reparent、dry-run、批量预校验、单 `EditorUndoRedoManager` action、重名 warning、删除子树统计、`editor_only` 可见性；参数类型新增 `ARRAY`；工具契约生成器支持 `array`/`editor_only` |
-| G3a 验收 | `tests/g3_smoke.py` 真机 53 项断言 0 失败；100 节点批量创建一次 undo 全回退、redo 恢复；dry-run 不改场景；批量失败无部分节点；G1 79、G2 103、C6 3/3 回归通过；L1 `[Agent]*` 5 组/108 断言通过 |
-| G2 契约 | `specs/capabilities.toml` + `specs/tools/*.toml` 为单一来源；`tools/gen-tool-specs.py` 生成 `register_tools.cpp`；`tools/check.py` 无引擎门通过（16 工具 / 12 能力位 / 9 个 Python 文件） |
+| G3a 实现 | `scene.mutate`：create/delete/set/reparent、dry-run、批量预校验、单 `EditorUndoRedoManager` action、重名 warning、删除子树统计、`editor_only`；`scene.open`：打开/重载 `.tscn/.scn`、未保存冲突；`scene.save`：保存/save-as、确认门、覆盖与只读保护、失败恢复原字节；`scene.query` 返回真实 `scene_path`；参数类型 `ARRAY` |
+| G3a 验收 | `tests/g3_smoke.py` 真机 84 项断言 0 失败；100 节点批量创建一次 undo 全回退、redo 恢复；dry-run 不改场景；批量失败无部分节点；reparent 后 owner 保持（修掉 `add_do_reference` 导致的节点迟延回收）；open/save/save-as/只读/覆盖保护全通过；G1 83、G2 103、G3b 97、C6 3/3 回归通过；L1 `[Agent]*` 5 组/108 断言通过 |
+| G2 契约 | `specs/capabilities.toml` + `specs/tools/*.toml` 为单一来源；`tools/gen-tool-specs.py` 生成 `register_tools.cpp`；`tools/check.py` 无引擎门通过（18 工具 / 12 能力位 / 9 个 Python 文件） |
 | 当前二进制 | `D:\godot-master\godot-master\bin\godot.windows.editor.x86_64.console.exe`，v2-only |
-| 推送 | 本地 `v2` 与 `origin/v2` 已同步；G3b 导入实现 `9d5519a`、文档 `021b535` 已推送（2026-11-30，`git push origin v2` 成功）。此前 G3a、C6、G3b 核心与文档提交（`acf4dcc`）也已推送 |
+| 推送 | 本地 `v2` 与 `origin/v2` 已同步；G3b 导入实现 `9d5519a`、文档 `021b535` 已推送（2026-11-30）。G3a open/save 实现与文档提交见本轮 `git log`，推送后更新 |
 
 ## 2. 已定决策（不要反复推翻）
 
@@ -54,7 +54,7 @@
 - [x] 真实任务：创建 `Player` 场景 + 移动脚本 → 运行 → 截图。
 - [x] dispatch、RTT、帧、patch、scene 原始数据写入 [docs/04-g0-acceptance.md](docs/04-g0-acceptance.md)。
 
-> G0 的工具面是历史快照（5 个）；G2 增加 search、diagnostics、symbols 与 Git，G3a 增加 `scene.mutate`、G3b 增加 `resource.*` 与 `resource.import/import_status` 后当前为 16 个产品工具。
+> G0 的工具面是历史快照（5 个）；G2 增加 search、diagnostics、symbols 与 Git，G3a 增加 `scene.mutate` 与 `scene.open/save`、G3b 增加 `resource.*` 与 `resource.import/import_status` 后当前为 18 个产品工具。
 
 ### 3.1 验收入口
 
@@ -110,20 +110,27 @@ G1 证据与已知边界见 [docs/05-g1-acceptance.md](docs/05-g1-acceptance.md)
 
 G2 通过前不要做完整 Workbench、不要做场景批量 mutate、不要接 MCP。
 
-## 4.2 G3a 已完成：场景批量修改切片
+## 4.2 G3a 已完成：场景批量修改与打开/保存
 
-- 新工具 `scene.mutate`：`capability=scene.write`、T2、`undo=true`、`dry_run=true`、`editor_only=true`；
+- `scene.mutate`：`capability=scene.write`、T2、`undo=true`、`dry_run=true`、`editor_only=true`；
   一个调用对应一个 `EditorUndoRedoManager` action。
 - 操作：`create` / `delete` / `set` / `reparent`；批量先校验（类型、属性、路径重叠、父子环、重名、
   删除根）再提交；失败整体不提交。
-- `dry_run` 只返回计划，不改节点、`undo_seq=0`；真机 53 项断言，100 节点批量创建一次 undo 全回退，
+- `dry_run` 只返回计划，不改节点、`undo_seq=0`；100 节点批量创建一次 undo 全回退，
   redo 恢复；删除子树报告 `removed`/`removed_subtree`（含被删节点）。
-- 新参数类型 `ParamType::ARRAY` 与 `ToolDef.editor_only` 已进生成器；编辑器写档 11、只读 7、
-  契约探针默认 16 / 写档 12 / 危险 16；游戏进程只读 7 / 写 10 / 危险 13（C6 3/3）。
+- `scene.open`：`scene.read`/T1/`dry_run`/`editor_only`；`path` 必填、`reload` 默认 false；
+  `reload=true` 遇到未保存修改返回 `conflict`；只提交打开请求，`loading` 后靠
+  `scene.query` 的 `scene_path` 轮询。
+- `scene.save`：`scene.write`/T2/`dry_run`/确认门/`editor_only`；`path?`、`overwrite` 默认 false、
+  `with_preview` 默认 false；保存前快照目标字节并做可写探测，失败恢复原字节；
+  `save_as` 后更新编辑路径，目标已存在且非当前路径必须 `overwrite=true`。
+- `scene.query` 对当前编辑场景返回真实 `scene_path`；参数类型 `ParamType::ARRAY` 与
+  `ToolDef.editor_only` 已进生成器。
+- 真机 84 项断言 0 失败；回归 G1 83、G2 103、G3b 97、C6 3/3；L1 `[Agent]*` 5 组/108 断言通过。
 - 证据：[docs/07-g3-scene.md](docs/07-g3-scene.md)，驱动 `tests/g3_smoke.py`，夹具 `tests/fixtures/g3-project`。
 
-G3a 明确未覆盖：`base_version`、`signal_connect`、组、实例化、场景 `open/save`、场景句柄租约、
-资源域（G3b 已补一部分）。
+G3a 明确未覆盖：`base_version`、`signal_connect`、组、实例化、场景节点句柄租约、
+独立 `stale_handle` 错误码、资源域（G3b 已补一部分）。
 
 ## 4.3 G3b 已完成：资源生命周期与异步导入
 
@@ -135,10 +142,10 @@ G3a 明确未覆盖：`base_version`、`signal_connect`、组、实例化、场�
 - 导入失败恢复调用前 `.import` 字节，源文件 sha256 不变；成功走引擎 `.import` 刷新。
 - `scene.mutate` 支持 `OBJECT` 属性 `{"handle":N}`，按 `PROPERTY_HINT_RESOURCE_TYPE` 校验；
   已用 `MeshInstance3D.material_override` 验证创建→挂载→保存场景→重开。
-- 真机 `tests/g3b_smoke.py` 97 项 0 失败；G1 79、G2 103、G3a 53、C6 3/3 回归通过。
+- 真机 `tests/g3b_smoke.py` 97 项 0 失败；G1 83、G2 103、G3a 84、C6 3/3 回归通过。
 - 证据：[docs/07-g3-scene.md](docs/07-g3-scene.md) §6，夹具 `tests/fixtures/g3b-project`。
 
-G3b 未覆盖：场景 `open/save` 产品工具、场景节点句柄、独立 `stale_handle` 错误码；
+G3b 未覆盖：场景节点句柄、独立 `stale_handle` 错误码；
 `resource.mutate` 不进 Undo，落盘只走确认后的 `resource.save`。
 
 ## 5. 容易忘的坑
@@ -178,5 +185,5 @@ G3b 未覆盖：场景 `open/save` 产品工具、场景节点句柄、独立 `s
 
 ## 7. 下一步的唯一动作
 
-G3a 场景批量修改与 G3b 资源生命周期/异步导入已完成（分别 53 / 97 项真机；G1/G2/C6 回归通过）；下一步补场景 `open/save` 产品工具与场景句柄 `stale_handle`。不再在 G1/G2 工具面上加新功能。
+G3a 场景批量修改/打开保存与 G3b 资源生命周期/异步导入已完成（分别 84 / 97 项真机；G1/G2/G3b/C6 回归通过）；下一步补场景节点句柄租约与独立 `stale_handle` 错误码。不再在 G1/G2 工具面上加新功能。
 任何新工具都要先改 `specs/tools/*.toml` 并跑生成器；任何“通过”都要附命令、通过数和原始日志路径。

@@ -1,6 +1,6 @@
 # 02 · v2 功能规格：按职能域拆解
 
-> 状态：**G0 已实现并验收；G1 内核已实现并验收（L2 32 + L3 79）；G2 patch 边界、`workspace.search`、`workspace.diagnostics`、CodeService 符号索引与 Git 检查点切片已实现并验收（103 项真机）；C6 游戏进程已补齐（3 档 × 20 断言，连续 3 次）**。本文回答“每个职能域负责什么、接口是什么、状态归谁、
+> 状态：**G0 已实现并验收；G1 内核已实现并验收（L2 32 + L3 79）；G2 patch 边界、`workspace.search`、`workspace.diagnostics`、CodeService 符号索引与 Git 检查点切片已实现并验收（103 项真机）；C6 游戏进程已补齐（3 档 × 20 断言，连续 3 次）；G3a 场景 `scene.mutate/open/save` 84 项、G3b 资源生命周期与异步导入 97 项已通过**。本文回答“每个职能域负责什么、接口是什么、状态归谁、
 > 失败怎么表现、怎么验收”。实现顺序和阶段见 [00-plan.md](00-plan.md)，G0 的最小切片见
 > [01-g0-contracts.md](01-g0-contracts.md)，G1 证据见 [05-g1-acceptance.md](05-g1-acceptance.md)，G2 切片证据见
 > [06-g2-patch-acceptance.md](06-g2-patch-acceptance.md)。三份文档冲突时：01 管 G0 参数，本文管长期职责，
@@ -554,8 +554,8 @@ scene.mutate {
 → { applied, undo_seq, steps[], warnings[], removed?, removed_subtree? }
 ```
 
-G3a 已落地以上四种操作；`base_version`、`signal_connect`、组、实例化、场景 `open/save`
-仍是后续切片，未声明为参数就不会被静默接受。G3b 已补 `OBJECT` 属性值：接受
+G3a 已落地以上四种操作与 `scene.open` / `scene.save`；`base_version`、`signal_connect`、组、
+实例化仍是后续切片，未声明为参数就不会被静默接受。G3b 已补 `OBJECT` 属性值：接受
 `{"handle": N}`，`null` 清空；句柄必须属于当前会话且通过 `PROPERTY_HINT_RESOURCE_TYPE`
 的类型校验，否则返回 `invalid_params`。
 
@@ -573,13 +573,12 @@ G3a 已落地以上四种操作；`base_version`、`signal_connect`、组、实�
 
 ### 6.6 打开/保存
 
-> 当前仍未做成 `scene.open` / `scene.save` 产品工具；G3b 的保存/重开验证由测试探针通过
-> `EditorInterface.save_scene()` / `open_scene_from_path()` 完成。以下为产品化后的规则。
+> `scene.open` / `scene.save` 已是产品工具（G3a，18 工具契约的一部分）；规则如下。
 
-- `scene.open` 只打开 `.tscn`/`.scn`；不打开任意文本；
-- 保存前检查未保存修改/只读文件/路径沙箱；
-- 保存失败保留原文件；不写半截；
-- 保存后刷新 `EditorFileSystem`，但不要依赖 headless 自动扫描。
+- `scene.open` 只打开 `.tscn`/`.scn`；不打开任意文本；`reload=true` 遇到未保存修改返回 `conflict`；
+- 保存前检查未保存修改/只读文件/路径沙箱；目标已存在且非当前路径时必须 `overwrite=true`；
+- 保存失败恢复目标原字节；新目标失败时删除半成品，不写半截；
+- 保存后刷新 `EditorFileSystem` 并失效读取缓存，但不依赖 headless 自动扫描。
 
 ### 6.7 验收
 

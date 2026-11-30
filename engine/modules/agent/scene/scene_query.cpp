@@ -401,7 +401,7 @@ ToolResult tool_scene_query(ToolContext &p_ctx) {
 		return ToolResult::failure("too_large", "scene contains more than 2000 nodes", d);
 	}
 	Dictionary data;
-	data["scene_path"] = Variant();
+	data["scene_path"] = scene_root->get_scene_file_path();
 	data["source"] = "edited_scene";
 	data["nodes"] = nodes;
 	data["truncated"] = false;
