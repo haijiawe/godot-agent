@@ -1,5 +1,7 @@
 #include "workspace/patch_tool.h"
 
+#include <cstring>
+
 #include "agent_host.h"
 #include "core/io/dir_access.h"
 #include "core/io/file_access.h"
@@ -120,15 +122,19 @@ static bool find_base_hash(const Dictionary &p_hashes, const PatchFile &p_file, 
 }
 
 static Vector<uint8_t> text_to_bytes(const String &p_text, bool p_bom) {
-	Vector<uint8_t> bytes;
-	if (p_bom) {
-		bytes.push_back(0xEF);
-		bytes.push_back(0xBB);
-		bytes.push_back(0xBF);
-	}
 	const CharString utf8 = p_text.utf8();
-	for (int i = 0; i < utf8.length(); i++) {
-		bytes.push_back(uint8_t(utf8[i]));
+	const int bom_size = p_bom ? 3 : 0;
+	Vector<uint8_t> bytes;
+	bytes.resize(bom_size + utf8.length());
+	uint8_t *write = bytes.ptrw();
+	if (p_bom) {
+		write[0] = 0xEF;
+		write[1] = 0xBB;
+		write[2] = 0xBF;
+		write += 3;
+	}
+	if (utf8.length() > 0) {
+		memcpy(write, utf8.get_data(), utf8.length());
 	}
 	return bytes;
 }
