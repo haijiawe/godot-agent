@@ -30,6 +30,7 @@
 | 20 | [20-onboarding.md](20-onboarding.md) | **上手流程**：从零起引擎、回放三条任务、失败排查与真人盲测方法 | 已完成 |
 | 21 | [21-native-workbench.md](21-native-workbench.md) | **原生 Agent 工作台重构**：目标架构、Tool ABI v2、代码编辑、性能验收与 P15–P20 分期 | 方案 |
 | 22 | [22-greenfield-v2.md](22-greenfield-v2.md) | **v2 从零重构**：原生 C++ Agent、约 20 个高层工具、游戏命令桥、性能预算与 G0–G7 | 方案 |
+| 23 | [../V2-HANDOFF.md](../V2-HANDOFF.md) | **v2 交接防忘清单**：当前状态、已定决策、G0 下一步、易错点与关键路径 | 执行中 |
 
 ## 决策记录（ADR）
 

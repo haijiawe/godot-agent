@@ -8,136 +8,205 @@ forbidden: []
 -->
 # GodotAgent
 
-把 **agent 的工具能力** 做进游戏引擎，性能优先。
+**Native agent runtime for Godot 4.8 — built into the editor, not beside it.**
 
-基于 Godot 4.8-dev（上游 `godotengine/godot`，HEAD `4d0d43b77dd2ffbd7dc867c08bcc3dd9962fd7e7`），
-**继承引擎内核，重写我们自己的那一层**。
+GodotAgent embeds a C++ agent module directly into the Godot editor. It exposes a typed,
+capability-gated tool surface for scenes, resources, scripts, editor UI and running games,
+so an agent can inspect, modify, verify and iterate inside the engine instead of driving it
+through an external automation layer.
+
+[GitHub](https://github.com/haijiawe/godot-agent) · [Documentation](docs/INDEX.md) · [Architecture](docs/04-architecture.md) ·
+[Tool surface](docs/06-tool-surface.md) · [Safety](docs/07-safety-undo.md) ·
+[Performance](docs/08-performance.md)
+
+> **Release status:** v1 is frozen at tag `v1-final`. The clean-sheet v2 native workbench
+> is bootstrapped on branch `v2`; see [V2-HANDOFF.md](V2-HANDOFF.md).
 
 ---
 
-## 这是什么
+## Overview
 
-一个 **workspace 仓库**，不是引擎的分叉副本。它把三样东西分开管理：
+The repository keeps three concerns separate:
 
-| 层 | 位置 | 谁维护 | 改动策略 |
+| Layer | Location | Responsibility | Change policy |
 |---|---|---|---|
-| 引擎内核 | `engine/godot/`（挂载上游源码，钉到具体 commit） | 上游 Godot | **只读**，通过 patch 系列微调 |
-| 引擎内模块 | `engine/modules/agenthost/` | 我们 | C++ 原生模块，编译进引擎 |
-| 控制面 | `control-plane/`（Rust） | 我们 | 独立进程，可单独替换 |
+| Godot engine | `engine/godot/` | Upstream Godot 4.8 source, pinned to a commit | Read-only; changes only through `engine/patches/` |
+| Engine module | `engine/modules/agenthost/` | C++ agent runtime, native editor dock, tool surface | Primary implementation |
+| Control plane | `control-plane/` | Rust MCP server, multi-model orchestration, policy | Optional sidecar; replaceable without touching the engine |
 
-带来的效果：
+This gives the project three properties:
 
-- 上游更新 = 换 commit + 重放 patch，冲突面收窄到一个模块 + 一个小 patch 集
-- 引擎内零 ABI 开销（不是 GDExtension，是编译进引擎的模块）
-- 控制面崩溃不影响编辑器；控制面可以用任意语言重写，协议不变
+- **Native execution.** The module is compiled into the editor, not loaded through
+  GDExtension. Tool dispatch, scene access and undo integration have no cross-ABI marshalling.
+- **Bounded change surface.** Upstream updates are a commit bump plus a small patch set,
+  not a fork-wide rebase.
+- **Controlled failure.** The Rust control plane can fail or be replaced without taking the
+  editor down; the engine-side endpoint keeps working.
 
-## 为什么不"从零重写引擎"
+## What it can do
 
-引擎本体 **1,306,529 行 / 3,570 个文件**，第三方 **1,444,707 行**；
-`servers/rendering/shader_language.cpp` 单文件 10,859 行，`rendering_device.cpp` 8,607 行，
-`editor/editor_node.cpp` 8,401 行；渲染后端覆盖 Vulkan / D3D12 / Metal / OpenGL，
-平台层覆盖 Windows / Linux / macOS / Android / iOS / Web。
+| Area | Capabilities |
+|---|---|
+| Scene | Query the tree, create/delete/reparent nodes, set properties, connect signals, groups, instantiate PackedScenes, save scenes |
+| Resources | Inspect/load/create/save resources, read/write instance properties, import assets, materials |
+| Scripts | Create and patch GDScript, parse/analyze/compile checks, run test scripts in-process |
+| Editor UI | Read editor state, switch screens, run commands, select controls, camera and viewport control |
+| Runtime | Start/stop games, inspect runtime state, inject input actions, control time, step frames |
+| Safety | Capability tiers, read-only default, dry-run, confirmation gate, UndoRedo transactions |
+| Agent loop | In-editor LLM panel, streaming tool calls, screenshot/vision loop, MCP access from external agents |
 
-从零重写到功能对等是 **5–10 人年** 的工程量，而你要的是"agent 的工具能力"——
-这部分只占引擎的 **1% 不到**。所以：**继承 99%，重写 1%，但把这 1% 的边界和规范定死。**
+## Design principles
 
-详见 [docs/02-strategy.md](docs/02-strategy.md) 与 [adr/0001](adr/0001-fork-not-rewrite.md)。
+1. **Native first.** Hot paths are C++; GDScript is only used for user scripts.
+2. **Read-only by default.** A tool must declare a capability; undeclared or unauthorized
+   tools are invisible in a read-only session.
+3. **Undo or explicit confirmation.** Scene/resource mutations go through `UndoRedo`.
+   Operations that cannot be undone require confirmation and `dry_run`.
+4. **One protocol, two entry points.** External clients use JSON-RPC over WebSocket;
+   the in-editor panel uses the same tool registry without paying JSON serialization cost.
+5. **Measured performance.** Latency, frame budget and memory are benchmarked against
+   the budgets in [docs/08-performance.md](docs/08-performance.md).
 
-## 五分钟上手
+## Quick start
+
+### Requirements
+
+- Windows 10/11 with Visual Studio Build Tools (MSVC)
+- Python 3.11+ and SCons 4.4+
+- A Godot 4.8 source checkout mounted at `engine/godot`
+- Optional: Rust toolchain for `control-plane/`
+
+### Build the editor
 
 ```powershell
-# 1. 挂引擎（首次）。本机已经把 D:\Godot 挂成 engine\godot（Junction），
-#    模块目录 engine\modules\agenthost 又被挂进构建树的 modules\agenthost：
-#    改本仓库的代码，构建树立刻可见，不需要拷贝。
-mklink /J engine\godot D:\Godot
-
-# 2. 装构建依赖
-python -m pip install "scons==4.8.1"
-
-# 3. 编译（首次全量 20~40 分钟；i5-14600KF/20 线程，首次 -j12 防打爆内存）
-#    accesskit / d3d12 必须关：本机缺这两个依赖，开着会直接 BUILD_FAIL。
-#    不要加 dev_build=yes：产物会改名成 *.dev.x86_64.exe，和所有脚本里的路径不一致。
+# From the repository root. Apply engine patches once per build tree.
+# Then build inside the Godot source checkout:
 cd engine\godot
-python -m SCons platform=windows target=editor accesskit=no d3d12=no -j12
-
-# 4. 产物
-#    engine\godot\bin\godot.windows.editor.x86_64.exe
-
-# 5. 起引擎（三档权限，见 docs/07）：
-#    不传 = 只读 33 个工具；--agent-write = 96 个；--agent-allow-danger = 108 个；
-#    --agent-allow-all = 110 个（编辑器里；runtime 控制/注入/步进 4 个只在游戏进程）
-cd engine\godot\bin
-.\godot.windows.editor.x86_64.exe --path <你的项目> --agent-port 4141 --agent-write
-
-# 6. 验收（不需要装任何第三方库）
-cd <本仓库>\tests\integration
-python run_engine.py --tests all --agent-write
+scons platform=windows target=editor accesskit=no d3d12=no -j6
 ```
 
-**想看"agent 到底能干什么"就跑示例工程**：[examples/demo-project](examples/demo-project/README.md)
-里有三条新手任务，回包是照抄真机实测的。
+`accesskit=no` and `d3d12=no` are required on the reference machine because those
+dependencies are not installed. `-j6` is deliberate: higher parallelism can exhaust memory
+and produce misleading `Error 1` output.
 
-**要做真人盲测/验收**：[examples/blind-test-kit](examples/blind-test-kit/README.md)
-是独立可执行包（小工程 + 最小 RPC 客户端 + 自动核验 + 评分表），参与者和主持人材料已分开。
+The output is:
 
-## 文档地图
+```text
+engine\godot\bin\godot.windows.editor.x86_64.exe
+```
 
-| 想知道 | 去读 |
-|---|---|
-| 这个引擎底子如何（硬数据） | [docs/01-engine-assessment.md](docs/01-engine-assessment.md) |
-| 为什么这样换、有哪几条路 | [docs/02-strategy.md](docs/02-strategy.md) |
-| 用什么语言/工具链，为什么 | [docs/03-tech-stack.md](docs/03-tech-stack.md) |
-| 整体长什么样、数据怎么流 | [docs/04-architecture.md](docs/04-architecture.md) |
-| 线协议长什么样 | [docs/05-protocol.md](docs/05-protocol.md) |
-| agent 到底能调什么 | [docs/06-tool-surface.md](docs/06-tool-surface.md) |
-| 怎么保证不把项目改坏 | [docs/07-safety-undo.md](docs/07-safety-undo.md) |
-| 性能预算与怎么量 | [docs/08-performance.md](docs/08-performance.md) |
-| 怎么编译、怎么验收 | [docs/09-build-and-verify.md](docs/09-build-and-verify.md) |
-| **目录规则（人 + agent 都能懂）** | [docs/10-directory-rules.md](docs/10-directory-rules.md) |
-| 分几步走、每步验收标准 | [docs/11-roadmap.md](docs/11-roadmap.md) |
-| **英文术语的中文名** | [docs/12-glossary.md](docs/12-glossary.md) |
-| 为什么做了这个决定 | [adr/](adr/README.md) |
-| 机器可读的规则 | [specs/](specs/README.md) |
+### Run the agent endpoint
 
-**给 agent 的入口是 [AGENTS.md](AGENTS.md)，不是这个文件。**
+```powershell
+.\godot.windows.editor.x86_64.exe `
+  --path <your-godot-project> `
+  --agent-port 4141 `
+  --agent-write
+```
 
-## 当前状态
+Permission tiers:
 
-**核心里程碑已落地并在真机上验证过**；规格外扩展与已知缺口在表尾单独列出。
-
-| 项 | 状态 | 证据 |
+| Flag | Visible tools | Intended use |
 |---|---|---|
-| 引擎内模块（C++） | ✅ | 114 个工具 / 310 个参数，编译进引擎；构建 30 秒（增量） |
-| 工具面 | ✅ | 规格里的每一个都真机可见可用；只读档 **33** / 写档 **96** / 危险档 **108**（full 档 110，游戏进程只读 25 / 写档 49） |
-| 端到端集成测试 | ✅ | M1 331 / M3 143 / UI 122 / T3 138 / P1 96 / M4 79 / game 79 / runtime 64 / batch 81 / logs 39 / script 106 / P5 366 / lifecycle 20 / onboarding 18，全 0 失败（4 条环境性 WARN） |
-| 纯 Python 单测 / 基准 | ✅ | `tests/unit` 23/0（秒级）；`b1_idle` 空闲 p50 1 / p95 3 / max 55 µs；`b4_undo_cycle` 真 undo→redo 3 轮、每事务 6–8 ms |
-| 上手与插件原型 | ✅ | `onboarding-check.py` 18 PASS / 1 WARN / 约 8 s；`examples/plugin-prototype` 真机 `PLUGIN_PROBE_PASS` |
-| 真模型验收 | ✅ | `llm_e2e.py` 9/9；`llm_bigscene.py`（400 兄弟 + 12 层）3/3 |
-| 引擎内 LLM 循环 | ✅ | `agent.llm.*` + 停靠面板，真机跑通"建 Crate 三步" |
-| 引擎内视觉 | ✅ | 截图 `base64` → `image_url` 内容块（模型只看一轮）；P3 加 4 固定视角 + `save_to` + `vision_mode` 路由；`llm_vision.py` 14/14，auto `images_sent=1`、never `images_sent=0` |
-| 脚本工具链 | ✅ | `script.create` / `script.patch` / `script.test_run` / `script.check`；真机 `--tests script` 106/106 |
-| 控制面（Rust） | ✅ | `cargo test --workspace --offline` 全绿 |
-| 协议 / 工具契约生成物 | ✅ | `gen-protocol.py --check`、`gen-schema.py --check` 双侧最新 |
-| 目录规则校验 | ✅ | `check-layout.py` **53 条登记 / 53 目录** / error 0（4 个文件超 1500 行是已知 WARN） |
-| 交付门面 | ✅ | [examples/demo-project](examples/demo-project/README.md) + `tools/pre-commit.py` + CI |
-| 分发包 | ✅ | `tools/package.py` 产出 `dist/`，`--check` 八项全绿 |
-| 二进制旁路 `__bin__` | ✅ | `tools.call` 的 `blob=true` 走 `__bin__` + 二进制帧；M4/T3 真机验过，默认仍 base64 |
-| 危险/反射工具族 后半 | ✅ | 7 个规格外工具已实现（`fs.delete` / `engine.settings.set` / `editor.run.scene` / `engine.quit` / `engine.script.eval` / `engine.classdb.call|set`）；P1 真机 96/0 |
-| 视觉增强 | ✅ | 4 固定视角（截完恢复相机）、`save_to`、`vision_mode` + 每步图片预算；`llm_vision.py` 14/14 |
-| 运行时步进 | ✅ | `runtime.*` 八个工具（含 `runtime.step` 帧门控异步步进）；`--tests runtime` 64/0 |
-| 域宽度 | ✅ | script 四件 + animation 6 / tilemap+gridmap 6 / audio 7 / material 3（P5 深度，198/0） |
-| MCP 扩展 | ✅ | stdio + SSE、事件转发、`resources/list|read` 均已实现（P6） |
+| *(none)* | 33 | Read-only inspection |
+| `--agent-write` | 96 | Normal editing with UndoRedo |
+| `--agent-allow-danger` | 108 | Destructive/editor-control operations |
+| `--agent-allow-all` | 110 | Tests and CI only |
 
-**接手会话请先读 [HANDOFF.md](HANDOFF.md)**：现状、下一步、环境路径、会重复踩的坑都在那里。
+Game-process profiles expose a smaller backend surface: 25 read-only tools and 49 write tools.
 
-## 这个文件的角色
+### Verify
 
-根目录有三个必读文件：
+```powershell
+python tests\integration\run_engine.py `
+  --exe <path-to-godot.windows.editor.x86_64.console.exe> `
+  --tests all
+```
 
-- **`README.md`（本文件）** — 给人看：这是什么、为什么这么设计、从哪开始
-- **[AGENTS.md](AGENTS.md)** — 给 agent 看：必须遵守的规则、任务 → 路径映射、验证命令
-- **[HANDOFF.md](HANDOFF.md)** — 给接手的人/agent 看：现在真实是什么样、从哪继续
+The integration harness starts a real engine, performs a WebSocket handshake, exercises
+the selected suites and cleans up the process tree.
 
-其余一切都在子目录里，每个子目录的 `README.md` 顶部都有一段机器可读的
-`<!-- dir ... -->` 头部块，声明它的目的、层、依赖和禁区。
-`tools/check-layout.py` 会校验这些声明与 [specs/layout.toml](specs/layout.toml) 一致。
+## Tool surface
+
+| Metric | Value |
+|---|---|
+| Specified tools | **114** |
+| Parameters | **310** |
+| Tier split | T1 44 / T2 57 / T3 13 |
+| Editor visibility | read-only 33 / write 96 / danger 108 / full 110 |
+| Game-process visibility | read-only 25 / write 49 |
+
+Every specified tool is present in a real `tools.list` response for its permission tier.
+The contract sources are [specs/tools/](specs/tools/) and
+[docs/06-tool-surface.md](docs/06-tool-surface.md).
+
+## Performance
+
+Measured on the reference Windows machine, headless editor, no concurrent build:
+
+| Metric | Result | Budget |
+|---|---|---|
+| End-to-end RTT p50 | 1.993 ms | ≤ 3 ms |
+| End-to-end RTT p99 | 2.590 ms | ≤ 10 ms |
+| Tool dispatch p50 | 31 µs | ≤ 50 µs |
+| Tool dispatch p99 | 63 µs | ≤ 250 µs |
+| Idle frame cost p50 / p95 / max | 1 / 3 / 55 µs | ≤ 20 / 50 / 100 µs |
+| Undo→redo transaction | 6–8 ms | baseline |
+
+The methodology and raw comparisons are in [docs/08-performance.md](docs/08-performance.md).
+LLM latency dominates end-to-end time; the engine-side target is to keep tool execution and
+editor frame cost predictable, not to claim absolute model latency.
+
+## Repository layout
+
+```text
+engine/modules/agenthost/   C++ agent runtime and native editor dock
+engine/patches/             Minimal upstream patches (each with rationale + ADR)
+control-plane/              Rust MCP server and orchestration sidecar
+specs/                      Protocol, capability, layout and tool contracts
+tests/unit/                 Pure Python unit tests (no engine)
+tests/integration/          Real-engine and fake-server integration suites
+examples/                   Demo project, blind-test kit, plugin prototype
+benchmarks/                 RTT, idle frame and undo-cycle benchmarks
+tools/                      Generators, validators, packaging and self-dev gate
+docs/                       Design, protocol, safety, performance and handoff docs
+```
+
+## Documentation
+
+| If you want to… | Read |
+|---|---|
+| Understand the project and its boundaries | [docs/00-vision.md](docs/00-vision.md) |
+| See the architecture and thread model | [docs/04-architecture.md](docs/04-architecture.md) |
+| Inspect the wire protocol | [docs/05-protocol.md](docs/05-protocol.md) |
+| Know what the agent can call | [docs/06-tool-surface.md](docs/06-tool-surface.md) |
+| Understand capability and undo guarantees | [docs/07-safety-undo.md](docs/07-safety-undo.md) |
+| Reproduce or challenge performance numbers | [docs/08-performance.md](docs/08-performance.md) |
+| Build, test and package | [docs/09-build-and-verify.md](docs/09-build-and-verify.md) |
+| Take over an existing session | [HANDOFF.md](HANDOFF.md) |
+| Work on the agent itself | [AGENTS.md](AGENTS.md) |
+| See the v2 plan and current handoff | [docs/22-greenfield-v2.md](docs/22-greenfield-v2.md), [V2-HANDOFF.md](V2-HANDOFF.md) |
+
+## Project status
+
+| Area | Status |
+|---|---|
+| Engine module | Built and exercised on a real Godot 4.8 editor |
+| Tool surface | 114/114 specified tools implemented and visible in the matching tier |
+| Real-engine suites | M1 331 / M3 143 / UI 122 / T3 138 / P1 96 / M4 79 / game 79 / runtime 64 / batch 81 / logs 39 / script 106 / P5 366 / lifecycle 20 / onboarding 18 — 0 failures |
+| Rust control plane | `cargo test --workspace --offline`: 181 passed |
+| Python unit tests | 23 passed |
+| Self-development gate | `python tools/self-dev.py check`: 6/6 |
+| Packaging | `tools/package.py --check`: 8/8 |
+
+Four known WARNs are documented in [HANDOFF.md](HANDOFF.md): T3 viewport gizmo
+preconditions, an empty error-log filter, a script timeout that is reported rather than
+preempted, and headless screenshots without a real window. They are not counted as passes.
+
+## For agents
+
+The entry point for AI agents is [AGENTS.md](AGENTS.md). It contains the hard rules,
+task-to-path mapping and exact build/test commands. The current session handoff is
+[HANDOFF.md](HANDOFF.md). The v2 clean-sheet plan and its short handoff are
+[docs/22-greenfield-v2.md](docs/22-greenfield-v2.md) and
+[V2-HANDOFF.md](V2-HANDOFF.md).

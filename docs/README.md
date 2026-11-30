@@ -35,6 +35,9 @@ forbidden: [engine, control-plane]
 | 18 | [18-competitive-analysis.md](18-competitive-analysis.md) | 别人做到哪一步、我们强在哪、弱在哪 |
 | 19 | [19-plugin-prototype.md](19-plugin-prototype.md) | 薄插件能做什么、替代不了 fork 的四件事 |
 | 20 | [20-onboarding.md](20-onboarding.md) | 从零起引擎跑通三条任务的完整路径 |
+| 21 | [21-native-workbench.md](21-native-workbench.md) | 原生 Agent 工作台的目标架构与 P15–P20 分期 |
+| 22 | [22-greenfield-v2.md](22-greenfield-v2.md) | v2 从零重构：C++ 核心、约 20 个高层工具、G0–G7 |
+| — | [../V2-HANDOFF.md](../V2-HANDOFF.md) | v2 当前状态、已定决策与 G0 防忘清单 |
 
 ## 写作规则
 
