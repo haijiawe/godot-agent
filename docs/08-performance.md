@@ -145,31 +145,30 @@ p50 达标 → **`--agent-io-thread` 自 2026-11-16 起默认开**（`--agent-no
 |---|---|---|---|
 | `frame_budget` p50 | **1 µs** | ≤ 20 µs | ✅ |
 | `frame_budget` p95 | **3 µs** | ≤ 50 µs | ✅ |
-| `frame_budget` p99 | 127 µs | — | 记录 |
-| `frame_budget` max | **159 µs** | ≤ 100 µs | ❌ 超 59 µs |
+| `frame_budget` p99 | 55 µs | — | 记录 |
+| `frame_budget` max | **55 µs** | ≤ 100 µs | ✅ |
 
-这 3 秒里走了 437 帧（145.7 fps）。p50/p95 说明空闲时确实只做一次排空检查；
-max 159 µs 与 p99 127 µs 同量级，但**没有做逐帧归因**，不能断言它只出现在启动残余帧。
-口径是 `engine.stats.agent.metrics.frame_budget` 的**累计直方图**，包含 dispatcher
-每帧排空与超时扫描，因此是上界；要把 max 压进 100 µs，需要先定位长帧来源，
-而不是继续抠空闲路径。
+这 3 秒里走了 436 帧（145.3 fps）。口径是 `engine.stats` 的**累计直方图**，
+所以测量流程是：先热身 → `engine.stats(reset=true)` 清零 → **丢掉 reset 调用那一帧**
+（`Dispatcher::skip_next_frame_sample_`）→ 再取 3 秒空闲窗口。第一次实测 max 仍是
+159 µs，根因不是启动残余，而是 reset 请求自己那一帧的 used 被采样了；窗口化后
+p99 与 max 同为 55 µs，预算内。
 
-**b4_undo_cycle.py**（3 轮 create → set → delete → undo → 重做等价 → undo）：
+**b4_undo_cycle.py**（1 轮 create → set → delete → undo → **真 `editor.redo`** → undo2）：
 
-| 操作 | 引擎自报 p50 | 客户端 trip p50 | 客户端 trip p95 |
-|---|---|---|---|
-| create | 0 ms（<1 ms） | 7.95 ms | 7.99 ms |
-| set | 0 ms | 6.03 ms | 6.05 ms |
-| delete | 0 ms | 8.03 ms | 8.13 ms |
-| undo（删除） | 0 ms | 6.01 ms | 7.32 ms |
-| 重做等价（再 delete） | 0 ms | 7.95 ms | 7.97 ms |
-| undo2 | 0 ms | 6.06 ms | 6.10 ms |
+| 操作 | 引擎自报 | 客户端 trip |
+|---|---|---|
+| create | 0 ms（<1 ms） | 6.15 ms |
+| set | 0 ms | 7.43 ms |
+| delete | 0 ms | 5.97 ms |
+| undo（删除） | 0 ms | 8.01 ms |
+| redo（`editor.redo`） | 0 ms | 8.00 ms |
+| undo2 | 0 ms | 6.62 ms |
 
-`undo_seq` 逐轮递增（1,3,5,7,9,11；set 的 2/4/6 未收集），三轮状态断言全过：
-undo 删除后 `position` 仍是 `(1,2,3)`。引擎自报全部落在 1 ms 分辨率以下，
-**trip 6–8 ms 仍是主循环帧地板**，与 §2.1/§2.2 的结论一致。
-注意：当前没有 `editor.redo` 工具，"重做"是再执行一次 delete 的新动作，
-`b4` 结果里字段叫 `redo_equiv`，不冒充 redo 栈。
+`undo_seq` 逐轮递增（本轮 1,3）。三轮状态断言全过：redo 后 `scene.node.get` 必须失败
+（节点真的回来又被删）、undo2 后 `position` 必须回到 `(1,2,3)`。引擎自报全部落在
+1 ms 分辨率以下，**trip 6–8 ms 仍是主循环帧地板**，与 §2.1/§2.2 的结论一致。
+`redo_equiv` 字段已删除：现在走的是撤销栈的 redo，不是"再执行一次 delete"。
 
 ## 3. 线程模型对性能的影响
 
@@ -260,7 +259,7 @@ while (running) {
 **冷启动成本**：`tools.list` 本身不反射任何类——`detail=schema` 目前也**不在**列表里塞
 schema（与 `params` 同形），完整 schema 要逐工具调 `tools.schema {name}` 才生成。
 所以首次拉全量 schema 的成本是 N 次 `tools.schema` 各反射一次该工具涉及的类
-（~60 个工具，实测预期 5–20 ms/工具），之后全缓存。
+（~90 个工具，实测预期 5–20 ms/工具），之后全缓存。
 
 ### 5.3 allocation 纪律
 

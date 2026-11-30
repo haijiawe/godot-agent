@@ -38,8 +38,8 @@ required    = true
 description = "AnimationPlayer 的逻辑路径，如 /root/Main/Player"
 
 [[tool.returns]]
-fields      = ["node", "animations", "current", "playing", "speed_scale"]
-notes       = "animations 元素为 {name, length, loop}；length 是该动画的秒数，loop 表示 loop_mode != LOOP_NONE；current 是当前动画名（可能为空），playing 是是否正在播放，speed_scale 是播放速度倍率。最多返回 256 个动画。"
+fields      = ["node", "animations", "current", "playing", "speed_scale", "queue", "default_blend_time"]
+notes       = "animations 元素为 {name, length, loop}；length 是该动画的秒数，loop 表示 loop_mode != LOOP_NONE；current 是当前动画名（可能为空），playing 是是否正在播放，speed_scale 是播放速度倍率，queue 是待播动画名数组，default_blend_time 是默认混合秒数。最多返回 256 个动画。"
 
 # ---------------------------------------------------------------------------
 
@@ -119,3 +119,129 @@ description = "动画名；省略时使用播放器当前动画"
 [[tool.returns]]
 fields      = ["node", "animation", "position", "length", "playing", "seeked"]
 notes       = "position 是 seek 后读回的实际播放位置；dry_run 时没有 seeked，改为 would_seek=true。position 超界回 invalid_params 带 data.min/data.max/data.got。"
+
+# ---------------------------------------------------------------------------
+
+[[tool]]
+name       = "animation.stop"
+summary    = "停止播放；keep_state=true 保留当前姿态（运行状态，不进撤销栈）"
+capability = "scene.write"
+tier       = "T2"
+undo       = false
+dry_run    = true
+async      = false
+errors     = ["precondition_failed", "not_found", "invalid_params"]
+details    = """
+调用 AnimationPlayer.stop(keep_state)。keep_state=false 会把姿态复位到动画
+起点；true 则停在当前帧。两者都是运行状态，不进 UndoRedo。
+
+dry_run 只回 would_stop=true 与当前播放状态，不调用 stop。
+"""
+
+[[tool.params]]
+name        = "node"
+type        = "path"
+required    = true
+description = "AnimationPlayer 的逻辑路径"
+
+[[tool.params]]
+name        = "keep_state"
+type        = "bool"
+required    = false
+default     = false
+description = "true = 停止但保留当前姿态；false = 复位到初始姿态"
+
+[[tool.returns]]
+fields      = ["node", "animation", "playing", "position", "keep_state", "stopped"]
+notes       = "dry_run 时没有 stopped/position，改为 would_stop=true。"
+
+# ---------------------------------------------------------------------------
+
+[[tool]]
+name       = "animation.queue"
+summary    = "把动画排到队列尾部，或清空队列（运行状态，不进撤销栈）"
+capability = "scene.write"
+tier       = "T2"
+undo       = false
+dry_run    = true
+async      = false
+errors     = ["precondition_failed", "not_found", "invalid_params"]
+details    = """
+clear=false（默认）时把 animation 排到 AnimationPlayer 的播放队列尾部；
+clear=true 时清空整个队列，animation 被忽略。队列是运行状态，不进 UndoRedo。
+
+dry_run 只回 would_queue / would_clear 与当前队列，不改变队列。
+"""
+
+[[tool.params]]
+name        = "node"
+type        = "path"
+required    = true
+description = "AnimationPlayer 的逻辑路径"
+
+[[tool.params]]
+name        = "animation"
+type        = "string"
+required    = false
+description = "要排到队尾的动画名；clear=true 时可省略"
+
+[[tool.params]]
+name        = "clear"
+type        = "bool"
+required    = false
+default     = false
+description = "true = 清空播放队列（忽略 animation）"
+
+[[tool.returns]]
+fields      = ["node", "queue", "queued", "animation"]
+notes       = "queue 是操作后的队列快照；queued 是本次入队数量（clear 时为 0）；clear=true 时没有 animation。dry_run 用 would_queue / would_clear 代替 queued。"
+
+# ---------------------------------------------------------------------------
+
+[[tool]]
+name       = "animation.blend"
+summary    = "设置默认混合时间，或一对动画之间的混合时间（运行状态，不进撤销栈）"
+capability = "scene.write"
+tier       = "T2"
+undo       = false
+dry_run    = true
+async      = false
+errors     = ["precondition_failed", "not_found", "invalid_params"]
+details    = """
+from 与 to 要么都给、要么都不给：
+  * 都不给：改 AnimationPlayer.default_blend_time；
+  * 都给：改 from→to 这一对的混合时间，两个动画名都必须存在。
+time 必须在 0..10 秒。混合参数是运行状态，不进 UndoRedo。
+
+dry_run 只回 old_time/new_time 与 would_set=true，不调用 setter。
+"""
+
+[[tool.params]]
+name        = "node"
+type        = "path"
+required    = true
+description = "AnimationPlayer 的逻辑路径"
+
+[[tool.params]]
+name        = "time"
+type        = "float"
+required    = true
+min         = 0
+max         = 10
+description = "混合时间（秒），0..10"
+
+[[tool.params]]
+name        = "from"
+type        = "string"
+required    = false
+description = "源动画名；与 to 成对出现时设这一对的混合时间"
+
+[[tool.params]]
+name        = "to"
+type        = "string"
+required    = false
+description = "目标动画名；与 from 成对出现"
+
+[[tool.returns]]
+fields      = ["node", "old_time", "new_time", "changed", "from", "to"]
+notes       = "设默认值时没有 from/to；设成对值时带 from/to。new_time 是 setter 后读回的实际值。from/to 只给一个回 invalid_params。"

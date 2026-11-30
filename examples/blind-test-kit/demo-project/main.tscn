@@ -1,0 +1,48 @@
+[gd_scene load_steps=5 format=3]
+
+; 场景结构（示例里的三条新手任务都围着它转；这个注释就是"地图"）：
+;
+;   Main (Node3D)
+;   ├── Floor (MeshInstance3D)     一块 8×0.2×8 的地板，y = -0.1
+;   ├── Ball (MeshInstance3D)      一个悬空的球，position = (0, 1.6, 0)
+;   ├── Sun (DirectionalLight3D)   从斜上方打光
+;   └── Cam (Camera3D)             俯视一点看向原点
+;
+; 所有网格与材质都是内联 sub_resource：clone 下来零导入、零外部文件。
+
+[sub_resource type="StandardMaterial3D" id="MatFloor"]
+albedo_color = Color(0.24, 0.26, 0.3, 1)
+roughness = 0.9
+
+[sub_resource type="BoxMesh" id="MeshFloor"]
+material = SubResource("MatFloor")
+size = Vector3(8, 0.2, 8)
+
+[sub_resource type="StandardMaterial3D" id="MatBall"]
+albedo_color = Color(0.95, 0.4, 0.15, 1)
+roughness = 0.35
+metallic = 0.15
+
+[sub_resource type="SphereMesh" id="MeshBall"]
+material = SubResource("MatBall")
+radius = 0.6
+height = 1.2
+
+[node name="Main" type="Node3D"]
+
+[node name="Floor" type="MeshInstance3D" parent="."]
+position = Vector3(0, -0.1, 0)
+mesh = SubResource("MeshFloor")
+
+[node name="Ball" type="MeshInstance3D" parent="."]
+position = Vector3(0, 1.6, 0)
+mesh = SubResource("MeshBall")
+
+[node name="Sun" type="DirectionalLight3D" parent="."]
+rotation_degrees = Vector3(-45, -35, 0)
+shadow_enabled = true
+
+[node name="Cam" type="Camera3D" parent="."]
+position = Vector3(4.5, 3.2, 6)
+rotation_degrees = Vector3(-16, 37, 0)
+fov = 65.0

@@ -417,7 +417,7 @@ UX 操作最容易错的地方不是"点不中"，而是"点错了空间"。
 四个 `editor_ui.viewport.*`（`click_at` / `drag` / `gizmo_drag` / `box_select`）
 与 `editor_ui.dialog.accept` 都是 `tier=T3`、能力位 `editor.ui.input` /
 `editor.ui.dialog`（danger 组），**默认档与写档都看不到**，必须
-`--agent-allow-danger` 启动（实测：危险档 23 个能力位 / 72 个工具；只读档 7 / 28）。
+`--agent-allow-danger` 启动（实测：危险档 24 个能力位 / 84 个工具；只读档 7 / 28）。
 
 四条实现事实：
 

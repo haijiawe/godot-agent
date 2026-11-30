@@ -84,8 +84,8 @@
 
 ## 2. 模块内部结构
 
-**这是磁盘上真实的树**（P5 补工具后：规格 78 个工具全部实现；写档可见 60 个，
-危险档 72 个——编辑器进程里比写档多 12 个；runtime 的 4 个控制/注入/步进在编辑器里都隐藏；
+**这是磁盘上真实的树**（P8 补工具后：规格 90 个工具全部实现；写档可见 72 个，
+危险档 84 个——编辑器进程里比写档多 12 个；runtime 的 4 个控制/注入/步进在编辑器里都隐藏；
 `engine.classdb.call` / `set` 只在 full 档）：
 
 ```
@@ -428,17 +428,17 @@ validator 在对象释放后递增 → 旧 ID 永远查不到。这就是我们�
 T2 是关键设计：**不写 9,838 个工具，只写 1 个能调 9,838 个方法的工具**，
 外加 1 个能导出它们的 `engine.classdb.describe`（只需 `engine.read`）。
 剩下 99 个 T1 工具负责"常用路径好用"——注意这是 v1 目标数，
-`specs/tools/*.toml` 当前已登记 78 个工具（`scene.*` 18、`resource.*` 12、`editor_ui.*` 25、`runtime.*` 6、
-`logs.*` 2、`script.*` 4、`animation.*` 3、`tilemap.*` / `gridmap.*` 4、`audio.*` 2、`material.*` 2，
+`specs/tools/*.toml` 当前已登记 90 个工具（`scene.*` 19、`resource.*` 12、`editor_ui.*` 25、`runtime.*` 6、
+`logs.*` 2、`script.*` 4、`animation.*` 6、`tilemap.*` / `gridmap.*` 6、`audio.*` 7、`material.*` 3，
 外加 `editor.*` / `engine.*` / `fs.*` / `render.*` 的跨文件工具），**全部已实现**。
-其中 11 个是 T3 危险工具（`editor_ui.*` 6 个：4 个输入注入 + `dialog.accept` + `control.press`，
+其中 13 个是 T3 危险工具（`editor_ui.*` 的输入注入与对话框/控件操作，
 外加 `engine.classdb.create`、`fs.delete`、`engine.settings.set`、`editor.run.scene`、`engine.quit`、
-`engine.script.eval`），只在 `--agent-allow-danger` 下可见；`engine.classdb.call` / `set` 只在 full 档。
+`engine.script.eval` 等），只在 `--agent-allow-danger` 下可见；`engine.classdb.call` / `set` 只在 full 档。
 输入注入曾"按设计不实现"（顾虑见 docs/14：按下不配对抬起会让真实左键一直呈按下态；
 同参数不同时刻命中不同物体），后来以 dry_run + 确认门约束落地，T3 套件专门验这些边界。
 
-所以真机 `tool_count` 在 `--agent-write` 下是 **60**，只读档是 **28**，危险档是 **72**（full 档编辑器 74）。
-规格 78 个 = 实现 78 个，危险档可见 72 个——三个数不要混着引用；**任何"有哪些工具"的结论必须回到
+所以真机 `tool_count` 在 `--agent-write` 下是 **72**，只读档是 **28**，危险档是 **84**（full 档编辑器 86）。
+规格 90 个 = 实现 90 个，危险档可见 84 个——三个数不要混着引用；**任何"有哪些工具"的结论必须回到
 `specs/tools/*.toml` 或真机 `tools.list`**。
 
 **`tools.batch` 住在 `dispatch/dispatcher_batch.cpp`**，与 `dispatch/dispatcher_tools_call.cpp` 平级。

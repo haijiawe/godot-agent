@@ -60,7 +60,7 @@ capabilities = [
   "scene.read", "resource.read", "fs.read", "render.read",
   "script.read", "engine.read", "editor.ui.read",
   "scene.write", "resource.write", "fs.write", "editor.scene", "editor.select",
-  "editor.undo", "undo.inspect", "editor.ui.write",
+  "editor.undo", "editor.redo", "undo.inspect", "editor.ui.write",
 ]
 
 # 通配档：由启动参数 --agent-allow-all 启用（**已实现**，dispatch/dispatcher.cpp
@@ -202,7 +202,8 @@ capabilities = [
 "resource.write" = "新建/修改资源属性（场景写入进 undo；游离资源属性不进）"
 "editor.scene"    = "打开/保存/重载场景"
 "editor.select"   = "改变编辑器选中项（影响用户视线，但可逆）"
-"editor.undo"     = "执行撤销/重做（含清空 agent 自己的历史）"
+"editor.undo"     = "执行撤销（含清空 agent 自己的历史）"
+"editor.redo"     = "执行重做（从撤销栈弹出，不产生新动作）"
 "undo.inspect"    = "读取撤销栈（agent 想确认上一步做了什么时用）"
 
 # --- 危险：默认不授予 ---

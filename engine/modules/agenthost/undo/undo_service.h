@@ -38,6 +38,7 @@ public:
 	bool can_undo() const override { return false; }
 	bool can_redo() const override { return false; }
 	String current_action_name() const override { return String(); }
+	String next_redo_action_name() const override { return String(); }
 
 	UndoOutcome begin_dry_run(const String &p_action_name) override;
 	bool is_dry_run() const override { return plan_.is_active(); }
@@ -74,6 +75,7 @@ public:
 	bool can_undo() const override;
 	bool can_redo() const override;
 	String current_action_name() const override;
+	String next_redo_action_name() const override;
 
 	UndoOutcome begin_dry_run(const String &p_action_name) override;
 	bool is_dry_run() const override { return plan_.is_active(); }

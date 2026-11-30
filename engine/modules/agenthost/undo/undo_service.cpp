@@ -12,6 +12,7 @@
 
 #ifdef TOOLS_ENABLED
 #include "editor/editor_interface.h"
+#include "editor/editor_node.h"
 #include "editor/editor_undo_redo_manager.h"
 #endif
 
@@ -284,6 +285,39 @@ String EditorUndoService::current_action_name() const {
 		return String();
 	}
 	return urm->get_current_action_name();
+}
+
+String EditorUndoService::next_redo_action_name() const {
+	EditorUndoRedoManager *urm = EditorUndoRedoManager::get_singleton();
+	if (!urm) {
+		return String();
+	}
+
+	// 场景编辑的动作住在"当前编辑场景"的历史里，不在 GLOBAL_HISTORY。
+	// 早期只查 GLOBAL 拿到空串，agent_only 于是把下一步误判成用户动作。
+	// 三份历史按 manager 的候选范围查；任一候选的下一步不是 agent 的，
+	// 就保守地返回它，让 agent_only 拒绝而不是误重做用户操作。
+	const int current_scene =
+			EditorNode::get_editor_data().get_current_edited_scene_history_id();
+	const int ids[] = { current_scene, EditorUndoRedoManager::GLOBAL_HISTORY,
+		EditorUndoRedoManager::REMOTE_HISTORY };
+
+	String first_agent;
+	for (int id : ids) {
+		UndoRedo *ur = urm->get_history_undo_redo(id);
+		if (!ur || !ur->has_redo()) {
+			continue;
+		}
+		const int next = ur->get_current_action() + 1;
+		const String name = ur->get_action_name(next);
+		if (!name.begins_with("[agent] ")) {
+			return name;
+		}
+		if (first_agent.is_empty()) {
+			first_agent = name;
+		}
+	}
+	return first_agent;
 }
 
 UndoOutcome EditorUndoService::begin_dry_run(const String &p_action_name) {

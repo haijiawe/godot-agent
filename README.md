@@ -64,8 +64,8 @@ python -m SCons platform=windows target=editor accesskit=no d3d12=no -j12
 #    engine\godot\bin\godot.windows.editor.x86_64.exe
 
 # 5. 起引擎（三档权限，见 docs/07）：
-#    不传 = 只读 28 个工具；--agent-write = 60 个；--agent-allow-danger = 72 个；
-#    --agent-allow-all = 78 个（编辑器里 74 个，runtime 控制/注入/步进 4 个只在游戏进程）
+#    不传 = 只读 28 个工具；--agent-write = 72 个；--agent-allow-danger = 84 个；
+#    --agent-allow-all = 90 个（编辑器里 86 个，runtime 控制/注入/步进 4 个只在游戏进程）
 cd engine\godot\bin
 .\godot.windows.editor.x86_64.exe --path <你的项目> --agent-port 4141 --agent-write
 
@@ -76,6 +76,9 @@ python run_engine.py --tests all --agent-write
 
 **想看"agent 到底能干什么"就跑示例工程**：[examples/demo-project](examples/demo-project/README.md)
 里有三条新手任务，回包是照抄真机实测的。
+
+**要做真人盲测/验收**：[examples/blind-test-kit](examples/blind-test-kit/README.md)
+是独立可执行包（小工程 + 最小 RPC 客户端 + 自动核验 + 评分表），参与者和主持人材料已分开。
 
 ## 文档地图
 
@@ -104,10 +107,10 @@ python run_engine.py --tests all --agent-write
 
 | 项 | 状态 | 证据 |
 |---|---|---|
-| 引擎内模块（C++） | ✅ | 78 个工具 / 202 个参数，编译进引擎；构建 30 秒（增量） |
-| 工具面 | ✅ | 规格里的每一个都真机可见可用；三档 **28 / 60 / 72**（编辑器进程内的可见数，full 档 74，游戏进程只读 21 / 写档 32） |
-| 端到端集成测试 | ✅ | M1 331 / M3 134 / UI 113 / T3 138 / P1 96 / M4 79 / game 62 / runtime 64 / batch 81 / logs 39 / script 87 / P5 109 / onboarding 18，全 0 失败（4 条环境性 WARN） |
-| 纯 Python 单测 / 基准 | ✅ | `tests/unit` 23/0（秒级）；`b1_idle` 空闲 p50 1 / p95 3 / max 159 µs；`b4_undo_cycle` 3 轮、每事务 6–8 ms |
+| 引擎内模块（C++） | ✅ | 90 个工具 / 235 个参数，编译进引擎；构建 30 秒（增量） |
+| 工具面 | ✅ | 规格里的每一个都真机可见可用；三档 **28 / 72 / 84**（编辑器进程内的可见数，full 档 86，游戏进程只读 21 / 写档 41） |
+| 端到端集成测试 | ✅ | M1 331 / M3 143 / UI 113 / T3 138 / P1 96 / M4 79 / game 75 / runtime 64 / batch 81 / logs 39 / script 87 / P5 198 / lifecycle 20 / onboarding 18，全 0 失败（4 条环境性 WARN） |
+| 纯 Python 单测 / 基准 | ✅ | `tests/unit` 23/0（秒级）；`b1_idle` 空闲 p50 1 / p95 3 / max 55 µs；`b4_undo_cycle` 真 undo→redo 3 轮、每事务 6–8 ms |
 | 上手与插件原型 | ✅ | `onboarding-check.py` 18 PASS / 1 WARN / 约 8 s；`examples/plugin-prototype` 真机 `PLUGIN_PROBE_PASS` |
 | 真模型验收 | ✅ | `llm_e2e.py` 9/9；`llm_bigscene.py`（400 兄弟 + 12 层）3/3 |
 | 引擎内 LLM 循环 | ✅ | `agent.llm.*` + 停靠面板，真机跑通"建 Crate 三步" |
@@ -122,7 +125,7 @@ python run_engine.py --tests all --agent-write
 | 危险/反射工具族 后半 | ✅ | 7 个规格外工具已实现（`fs.delete` / `engine.settings.set` / `editor.run.scene` / `engine.quit` / `engine.script.eval` / `engine.classdb.call|set`）；P1 真机 96/0 |
 | 视觉增强 | ✅ | 4 固定视角（截完恢复相机）、`save_to`、`vision_mode` + 每步图片预算；`llm_vision.py` 14/14 |
 | 运行时步进 | ✅ | `runtime.*` 八个工具（含 `runtime.step` 帧门控异步步进）；`--tests runtime` 64/0 |
-| 域宽度 | ✅ | script 四件 + animation 3 / tilemap+gridmap 4 / audio 2 / material 2（P5，109/0） |
+| 域宽度 | ✅ | script 四件 + animation 6 / tilemap+gridmap 6 / audio 7 / material 3（P5 深度，198/0） |
 | MCP 扩展 | ✅ | stdio + SSE、事件转发、`resources/list|read` 均已实现（P6） |
 
 **接手会话请先读 [HANDOFF.md](HANDOFF.md)**：现状、下一步、环境路径、会重复踩的坑都在那里。

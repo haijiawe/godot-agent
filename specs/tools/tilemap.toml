@@ -167,6 +167,63 @@ notes       = "old_cell / new_cell 与 get_cell 的 cell 同形；dry_run 时 ch
 # ---------------------------------------------------------------------------
 
 [[tool]]
+name       = "tilemap.paint"
+summary    = "一次事务里批量设置/清空 TileMap 格子（最多 4096）；进 UndoRedo"
+capability = "scene.write"
+tier       = "T2"
+undo       = true
+dry_run    = true
+async      = false
+errors     = ["capability_denied", "precondition_failed", "not_found", "invalid_params"]
+details    = """
+和 tilemap.set_cell 同一套语义，但一次铺多格：cells 是对象数组，元素
+{x,y,source_id,atlas_x,atlas_y,alternative_tile}。mode=set（默认）按元素设置，
+mode=erase 清空这些坐标（此时元素只需 x/y）。
+
+一次最多 4096 格；超过回 invalid_params（data.max）。与当前值相同的格子进
+skipped，不产生撤销调用。至少有一格真的变化才开一个 UndoRedo 事务，所有
+Do/Undo 调用都挂在同一个事务里；用户按一次 Ctrl+Z 撤掉整批，而不是撤 4096 次。
+
+dry_run 只回 would_paint=true 与 changed_count/skipped，不改场景、不开事务。
+没有撤销栈回 capability_denied；有未结束事务回 precondition_failed。
+"""
+
+[[tool.params]]
+name        = "node"
+type        = "path"
+required    = true
+description = "TileMap 或 TileMapLayer 的逻辑路径"
+
+[[tool.params]]
+name        = "layer"
+type        = "int"
+required    = false
+default     = 0
+min         = 0
+max         = 64
+description = "层号（只对 TileMap 有效；TileMapLayer 必须为 0）"
+
+[[tool.params]]
+name        = "mode"
+type        = "enum"
+required    = false
+default     = "set"
+values      = ["set", "erase"]
+description = "set = 按 cells 设置；erase = 清空 cells 里的坐标"
+
+[[tool.params]]
+name        = "cells"
+type        = "array"
+required    = true
+description = "格子数组，元素 {x,y,source_id,atlas_x,atlas_y,alternative_tile}；最多 4096"
+
+[[tool.returns]]
+fields      = ["node", "layer", "requested", "changed_count", "skipped", "changed"]
+notes       = "skipped 是与当前值相同、未产生写调用的下标数组；changed=false 表示整批都没变。dry_run 用 would_paint=true 代替 changed。"
+
+# ---------------------------------------------------------------------------
+
+[[tool]]
 name       = "gridmap.get_cell"
 summary    = "读一个 GridMap 格子的 MeshLibrary item 与朝向"
 capability = "scene.read"
@@ -284,3 +341,48 @@ description = "朝向 0..23，默认 0"
 [[tool.returns]]
 fields      = ["node", "old_item", "new_item", "orientation", "changed"]
 notes       = "dry_run 时没有 changed，改为 would_set=true；真写入回读 new_item 与 orientation。item 小于 -1 或 orientation 越界回 invalid_params。"
+
+# ---------------------------------------------------------------------------
+
+[[tool]]
+name       = "gridmap.paint"
+summary    = "一次事务里批量设置/清空 GridMap 格子（最多 4096）；进 UndoRedo"
+capability = "scene.write"
+tier       = "T2"
+undo       = true
+dry_run    = true
+async      = false
+errors     = ["capability_denied", "precondition_failed", "not_found", "invalid_params"]
+details    = """
+cells 是对象数组，元素 {x,y,z,item,orientation}。mode=set（默认）按元素设置，
+mode=erase 清空这些坐标（此时元素只需 x/y/z）。item=-1 也表示清空。
+
+一次最多 4096 格；超过回 invalid_params（data.max）。与当前值相同的格子进
+skipped。至少有一格真的变化才开一个 UndoRedo 事务，整批一次撤销。
+
+dry_run 只回 would_paint=true 与 changed_count/skipped，不改场景、不开事务。
+"""
+
+[[tool.params]]
+name        = "node"
+type        = "path"
+required    = true
+description = "GridMap 节点的逻辑路径"
+
+[[tool.params]]
+name        = "mode"
+type        = "enum"
+required    = false
+default     = "set"
+values      = ["set", "erase"]
+description = "set = 按 cells 设置；erase = 清空 cells 里的坐标"
+
+[[tool.params]]
+name        = "cells"
+type        = "array"
+required    = true
+description = "格子数组，元素 {x,y,z,item,orientation}；最多 4096"
+
+[[tool.returns]]
+fields      = ["node", "requested", "changed_count", "skipped", "changed"]
+notes       = "skipped 是未变化格子的下标数组；changed=false 表示整批都没变。dry_run 用 would_paint=true 代替 changed。"

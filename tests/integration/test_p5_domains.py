@@ -29,6 +29,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 
 from m3_helpers import (  # noqa: E402
     E_CONFIRM,
+    E_CONFLICT,
     E_INVALID_PARAMS,
     E_NOT_FOUND,
     Checker,
@@ -36,24 +37,36 @@ from m3_helpers import (  # noqa: E402
 )
 from ws_client import PROTOCOL_VERSION, JsonRpcClient, WSClient  # noqa: E402
 
-# 写档（--agent-write）在编辑器里可见的总数：P5 后 60。
-WRITE_TOOLS = 60
+# 写档（--agent-write）在编辑器里可见的总数：P8 后 72（P5 的 60 + redo + 11 个深度工具）。
+WRITE_TOOLS = 72
 
 P5_TOOLS = (
     "animation.list",
     "animation.play",
     "animation.seek",
+    "animation.stop",
+    "animation.queue",
+    "animation.blend",
     "tilemap.get_cell",
     "tilemap.set_cell",
+    "tilemap.paint",
     "gridmap.get_cell",
     "gridmap.set_cell",
+    "gridmap.paint",
     "audio.bus.list",
     "audio.bus.set",
+    "audio.bus.create",
+    "audio.bus.delete",
+    "audio.effect.add",
+    "audio.effect.remove",
+    "audio.effect.set",
     "resource.material.get",
     "resource.material.set",
+    "resource.material.texture",
 )
 
 MATERIAL = "res://p5_material.tres"
+TEXTURE = "res://p5_texture.tres"
 
 
 def _open_session(host, port):
@@ -79,24 +92,35 @@ def _group_surface(c, rpc):
     listing = rpc.call("tools.list", {})
     tools = listing.get("tools") or []
     names = [t.get("name") for t in tools]
-    c.eq(len(tools), WRITE_TOOLS, "A1 写档工具总数 = 60")
+    c.eq(len(tools), WRITE_TOOLS, "A1 写档工具总数 = 72")
     c.eq(listing.get("count"), len(tools), "A2 tools.list 的 count 与数组长度一致")
     missing = [n for n in P5_TOOLS if n not in names]
-    c.eq(missing, [], "A3 P5 十一个工具全部在写档可见")
+    c.eq(missing, [], "A3 P5 二十二个工具全部在写档可见")
 
     by_name = {t.get("name"): t for t in tools}
     expected = {
         "animation.list": ("scene.read", "T1", False),
         "animation.play": ("scene.write", "T2", False),
         "animation.seek": ("scene.write", "T2", False),
+        "animation.stop": ("scene.write", "T2", False),
+        "animation.queue": ("scene.write", "T2", False),
+        "animation.blend": ("scene.write", "T2", False),
         "tilemap.get_cell": ("scene.read", "T1", False),
         "tilemap.set_cell": ("scene.write", "T2", True),
+        "tilemap.paint": ("scene.write", "T2", True),
         "gridmap.get_cell": ("scene.read", "T1", False),
         "gridmap.set_cell": ("scene.write", "T2", True),
+        "gridmap.paint": ("scene.write", "T2", True),
         "audio.bus.list": ("engine.read", "T1", False),
         "audio.bus.set": ("scene.write", "T2", False),
+        "audio.bus.create": ("scene.write", "T2", False),
+        "audio.bus.delete": ("scene.write", "T2", False),
+        "audio.effect.add": ("scene.write", "T2", False),
+        "audio.effect.remove": ("scene.write", "T2", False),
+        "audio.effect.set": ("scene.write", "T2", False),
         "resource.material.get": ("resource.read", "T1", False),
         "resource.material.set": ("resource.write", "T2", False),
+        "resource.material.texture": ("resource.write", "T2", False),
     }
     for name, (cap, tier, undo) in expected.items():
         t = by_name.get(name) or {}
@@ -167,10 +191,55 @@ def _group_animation(c, rpc):
     c.eq((getattr(res, "data", None) or {}).get("max"), 2.0,
          "B19 错误里写明 max=动画长度")
 
+    ok, res = call_tool(rpc, "animation.list", {"node": "/root/Main/Player"})
+    body = _result(res)
+    c.eq(body.get("queue"), [], "B20 初始播放队列为空")
+    c.eq(body.get("default_blend_time"), 0.0, "B21 初始默认混合时间为 0")
+
+    ok, res = call_tool(rpc, "animation.queue",
+                        {"node": "/root/Main/Player", "animation": "Walk"}, dry_run=True)
+    c.ok(ok and _result(res).get("would_queue") is True,
+         "B22 queue dry_run 回 would_queue=true", True, _result(res))
+    ok, res = call_tool(rpc, "animation.list", {"node": "/root/Main/Player"})
+    c.eq(_result(res).get("queue"), [], "B23 dry_run 没有改播放队列")
+
+    ok, res = call_tool(rpc, "animation.queue",
+                        {"node": "/root/Main/Player", "animation": "Walk"})
+    body = _result(res)
+    c.ok(ok and body.get("queued") == 1, "B24 真入队回 queued=1", 1, body)
+    c.eq(body.get("queue"), ["Walk"], "B25 回包队列里有 Walk")
+    ok, res = call_tool(rpc, "animation.queue",
+                        {"node": "/root/Main/Player", "clear": True})
+    c.eq(_result(res).get("queue"), [], "B26 clear=true 清空队列")
+
+    ok, res = call_tool(rpc, "animation.blend",
+                        {"node": "/root/Main/Player", "time": 0.25}, dry_run=True)
+    body = _result(res)
+    c.ok(ok and body.get("would_set") is True, "B27 blend dry_run 回 would_set=true", True, body)
+    ok, res = call_tool(rpc, "animation.blend",
+                        {"node": "/root/Main/Player", "time": 0.25})
+    body = _result(res)
+    c.ok(ok and abs(float(body.get("new_time", -1)) - 0.25) < 0.001,
+         "B28 默认混合时间读回 0.25", 0.25, body.get("new_time"))
+    ok, res = call_tool(rpc, "animation.blend",
+                        {"node": "/root/Main/Player", "time": 0.1, "from": "Walk"})
+    c.eq(None if ok else res.code, E_INVALID_PARAMS, "B29 from/to 只给一个回 -32602")
+    c.eq((getattr(res, "data", None) or {}).get("param"), "to",
+         "B30 错误里写明缺的是 to")
+
+    ok, res = call_tool(rpc, "animation.stop",
+                        {"node": "/root/Main/Player"}, dry_run=True)
+    c.ok(ok and _result(res).get("would_stop") is True,
+         "B31 stop dry_run 回 would_stop=true", True, _result(res))
+    ok, res = call_tool(rpc, "animation.stop", {"node": "/root/Main/Player"})
+    body = _result(res)
+    c.ok(ok and body.get("stopped") is True, "B32 真 stop 回 stopped=true", True, body)
+    c.eq(body.get("playing"), False, "B33 stop 后 playing=false")
+
     ok, res = call_tool(rpc, "animation.list", {"node": "/root/Main"})
-    c.eq(None if ok else res.code, E_INVALID_PARAMS, "B20 非 AnimationPlayer 节点回 -32602")
+    c.eq(None if ok else res.code, E_INVALID_PARAMS, "B34 非 AnimationPlayer 节点回 -32602")
     c.eq((getattr(res, "data", None) or {}).get("expected"), "AnimationPlayer",
-         "B21 错误里写明 expected=AnimationPlayer")
+         "B35 错误里写明 expected=AnimationPlayer")
 
 
 def _cell(body):
@@ -222,9 +291,43 @@ def _group_tilemap(c, rpc):
                         {"node": "/root/Main/Tiles", "x": 2, "y": 3})
     c.eq(_cell(_result(res)).get("empty"), True, "C12 撤销后格子回到空")
 
+    batch = [
+        {"x": 4, "y": 4, "source_id": 1, "atlas_x": 0, "atlas_y": 0},
+        {"x": 5, "y": 4, "source_id": 1, "atlas_x": 0, "atlas_y": 0},
+    ]
+    ok, res = call_tool(rpc, "tilemap.paint",
+                        {"node": "/root/Main/Tiles", "cells": batch}, dry_run=True)
+    body = _result(res)
+    c.ok(ok and body.get("would_paint") is True and body.get("changed_count") == 2,
+         "C13 paint dry_run 回两格待改", "changed_count=2", body)
+    ok, res = call_tool(rpc, "tilemap.get_cell",
+                        {"node": "/root/Main/Tiles", "x": 4, "y": 4})
+    c.eq(_cell(_result(res)).get("empty"), True, "C14 paint dry_run 没有改场景")
+
+    ok, res = call_tool(rpc, "tilemap.paint",
+                        {"node": "/root/Main/Tiles", "cells": batch})
+    body = _result(res)
+    c.ok(ok and body.get("changed_count") == 2 and body.get("changed") is True,
+         "C15 paint 真写入两格", "changed_count=2", body)
+    c.ok(isinstance((res or {}).get("undo_seq"), int) and (res or {}).get("undo_seq") > 0,
+         "C16 paint 回包 undo_seq > 0", ">0", (res or {}).get("undo_seq"))
+    ok, res = call_tool(rpc, "tilemap.get_cell",
+                        {"node": "/root/Main/Tiles", "x": 5, "y": 4})
+    c.eq(_cell(_result(res)).get("source_id"), 1, "C17 第二格读回来 source_id=1")
+
+    ok, res = call_tool(rpc, "editor.undo", {"steps": 1, "agent_only": True})
+    c.ok(ok and _result(res).get("undone", 0) >= 1,
+         "C18 一次 undo 撤掉整批", "undone>=1", _result(res))
+    ok, res = call_tool(rpc, "tilemap.get_cell",
+                        {"node": "/root/Main/Tiles", "x": 4, "y": 4})
+    c.eq(_cell(_result(res)).get("empty"), True, "C19 第一格也回空（同一事务）")
+    ok, res = call_tool(rpc, "tilemap.paint",
+                        {"node": "/root/Main/Tiles", "cells": []})
+    c.eq(None if ok else res.code, E_INVALID_PARAMS, "C20 空 cells 回 -32602")
+
     ok, res = call_tool(rpc, "tilemap.get_cell",
                         {"node": "/root/Main", "x": 0, "y": 0})
-    c.eq(None if ok else res.code, E_INVALID_PARAMS, "C13 非 TileMap 节点回 -32602")
+    c.eq(None if ok else res.code, E_INVALID_PARAMS, "C21 非 TileMap 节点回 -32602")
 
 
 def _group_gridmap(c, rpc):
@@ -271,6 +374,37 @@ def _group_gridmap(c, rpc):
                         {"node": "/root/Main/Grid", "x": 1, "y": 2, "z": 0})
     c.eq(_cell(_result(res)).get("empty"), True, "D12 撤销后格子回到空")
 
+    batch = [
+        {"x": 3, "y": 3, "z": 0, "item": 2, "orientation": 1},
+        {"x": 4, "y": 3, "z": 0, "item": 2, "orientation": 1},
+    ]
+    ok, res = call_tool(rpc, "gridmap.paint",
+                        {"node": "/root/Main/Grid", "cells": batch}, dry_run=True)
+    body = _result(res)
+    c.ok(ok and body.get("would_paint") is True and body.get("changed_count") == 2,
+         "D13 paint dry_run 回两格待改", "changed_count=2", body)
+    ok, res = call_tool(rpc, "gridmap.get_cell",
+                        {"node": "/root/Main/Grid", "x": 3, "y": 3, "z": 0})
+    c.eq(_cell(_result(res)).get("empty"), True, "D14 paint dry_run 没有改场景")
+
+    ok, res = call_tool(rpc, "gridmap.paint",
+                        {"node": "/root/Main/Grid", "cells": batch})
+    body = _result(res)
+    c.ok(ok and body.get("changed_count") == 2 and body.get("changed") is True,
+         "D15 paint 真写入两格", "changed_count=2", body)
+    ok, res = call_tool(rpc, "gridmap.get_cell",
+                        {"node": "/root/Main/Grid", "x": 4, "y": 3, "z": 0})
+    cell = _cell(_result(res))
+    c.eq(cell.get("item"), 2, "D16 第二格读回来 item=2")
+    c.eq(cell.get("orientation"), 1, "D17 第二格读回来 orientation=1")
+
+    ok, res = call_tool(rpc, "editor.undo", {"steps": 1, "agent_only": True})
+    c.ok(ok and _result(res).get("undone", 0) >= 1,
+         "D18 一次 undo 撤掉整批", "undone>=1", _result(res))
+    ok, res = call_tool(rpc, "gridmap.get_cell",
+                        {"node": "/root/Main/Grid", "x": 3, "y": 3, "z": 0})
+    c.eq(_cell(_result(res)).get("empty"), True, "D19 第一格也回空（同一事务）")
+
 
 def _group_audio(c, rpc):
     ok, res = call_tool(rpc, "audio.bus.list", {})
@@ -309,6 +443,68 @@ def _group_audio(c, rpc):
     c.eq(None if ok else res.code, E_NOT_FOUND, "E10 不存在的总线回 -32007")
     ok, res = call_tool(rpc, "audio.bus.set", {"bus": name})
     c.eq(None if ok else res.code, E_INVALID_PARAMS, "E11 一个参数都不给回 -32602")
+
+    ok, res = call_tool(rpc, "audio.bus.create", {"name": "P5Bus"}, dry_run=True)
+    body = _result(res)
+    c.ok(ok and body.get("would_create") is True,
+         "E12 bus.create dry_run 回 would_create=true", True, body)
+    ok, res = call_tool(rpc, "audio.bus.list", {})
+    c.ok("P5Bus" not in [b.get("name") for b in (_result(res).get("buses") or [])],
+         "E13 dry_run 没有真的建总线")
+
+    ok, res = call_tool(rpc, "audio.bus.create", {"name": "P5Bus"})
+    body = _result(res)
+    c.ok(ok and body.get("created") is True, "E14 真建总线回 created=true", True, body)
+    p5_index = body.get("index")
+    c.ok(isinstance(p5_index, int) and p5_index >= 1, "E15 新总线索引在 Master 之后", ">=1", p5_index)
+    ok, res = call_tool(rpc, "audio.bus.create", {"name": "P5Bus"})
+    c.eq(None if ok else res.code, E_CONFLICT, "E16 重名总线回 -32014")
+
+    ok, res = call_tool(rpc, "audio.effect.add",
+                        {"bus": "P5Bus", "type": "AudioEffectReverb"}, dry_run=True)
+    body = _result(res)
+    c.ok(ok and body.get("would_add") is True,
+         "E17 effect.add dry_run 回 would_add=true", True, body)
+    ok, res = call_tool(rpc, "audio.bus.list", {})
+    p5_bus = next((b for b in (_result(res).get("buses") or []) if b.get("name") == "P5Bus"), {})
+    c.eq(p5_bus.get("effects"), [], "E18 dry_run 没有真的挂效果器")
+
+    ok, res = call_tool(rpc, "audio.effect.add",
+                        {"bus": "P5Bus", "type": "AudioEffectReverb"})
+    body = _result(res)
+    c.ok(ok and body.get("added") is True and body.get("index") == 0,
+         "E19 真挂效果器回 added/index=0", "index=0", body)
+    c.eq(body.get("enabled"), True, "E20 新效果器默认启用")
+
+    ok, res = call_tool(rpc, "audio.effect.set",
+                        {"bus": "P5Bus", "effect": 0, "enabled": False})
+    body = _result(res)
+    c.ok(ok and body.get("changed") is True and body.get("new_enabled") is False,
+         "E21 停用效果器 changed=true", True, body)
+    ok, res = call_tool(rpc, "audio.bus.list", {})
+    p5_bus = next((b for b in (_result(res).get("buses") or []) if b.get("name") == "P5Bus"), {})
+    effects = p5_bus.get("effects") or []
+    c.eq(len(effects), 1, "E22 读回来链上有一个效果器")
+    c.eq(effects[0].get("enabled") if effects else None, False,
+         "E23 读回来效果器是停用状态")
+
+    ok, res = call_tool(rpc, "audio.effect.remove",
+                        {"bus": "P5Bus", "effect": 0})
+    body = _result(res)
+    c.ok(ok and body.get("removed") is True and body.get("effect_count") == 0,
+         "E24 摘掉效果器后 count=0", 0, body)
+
+    ok, res = call_tool(rpc, "audio.bus.delete", {"bus": "P5Bus"}, dry_run=True)
+    c.ok(ok and _result(res).get("would_delete") is True,
+         "E25 bus.delete dry_run 回 would_delete=true", True, _result(res))
+    ok, res = call_tool(rpc, "audio.bus.delete", {"bus": "P5Bus"})
+    body = _result(res)
+    c.ok(ok and body.get("deleted") is True, "E26 真删总线回 deleted=true", True, body)
+    ok, res = call_tool(rpc, "audio.bus.list", {})
+    c.ok("P5Bus" not in [b.get("name") for b in (_result(res).get("buses") or [])],
+         "E27 读回来 P5Bus 已不存在")
+    ok, res = call_tool(rpc, "audio.bus.delete", {"bus": "Master"})
+    c.eq(None if ok else res.code, E_INVALID_PARAMS, "E28 删除 Master 回 -32602")
 
     # 恢复原值：同一进程后面的组不该听到测试改过的音量。
     call_tool(rpc, "audio.bus.set", {"bus": name, "volume_db": old_volume, "mute": old_mute})
@@ -372,6 +568,49 @@ def _group_material(c, rpc):
         "path": MATERIAL, "property": "no_such_p5_prop", "value": "1"}, dry_run=True)
     c.eq(None if ok else res.code, E_NOT_FOUND, "F15 未知材质属性回 -32007")
 
+    ok, res = call_tool(rpc, "resource.material.texture", {
+        "path": MATERIAL, "texture": TEXTURE}, dry_run=True)
+    body = _result(res)
+    c.ok(ok and body.get("would_set") is True and body.get("new_texture") == TEXTURE,
+         "F16 texture dry_run 回计划贴图路径", TEXTURE, body)
+    ok, res = call_tool(rpc, "resource.material.get", {
+        "path": MATERIAL, "property": "albedo_texture"})
+    c.eq((_result(res).get("properties") or {}).get("albedo_texture"), None,
+         "F17 dry_run 没有真的换贴图")
+
+    ok, res = call_tool(rpc, "resource.material.texture", {
+        "path": MATERIAL, "texture": TEXTURE})
+    c.eq(None if ok else res.code, E_CONFIRM, "F18 不带票换贴图回 -32012")
+    token = (getattr(res, "data", None) or {}).get("confirm_token")
+    c.ok(bool(token), "F19 换贴图回包带 confirm_token", "非空", token)
+    if token:
+        ok, res = call_tool(rpc, "resource.material.texture", {
+            "path": MATERIAL, "texture": TEXTURE}, confirm=token)
+        body = _result(res)
+        c.ok(ok and body.get("changed") is True, "F20 带票换贴图成功", True, body)
+        c.eq(body.get("new_texture"), TEXTURE, "F21 回包 new_texture 是新路径")
+
+    ok, res = call_tool(rpc, "resource.material.get", {
+        "path": MATERIAL, "property": "albedo_texture"})
+    texture = (_result(res).get("properties") or {}).get("albedo_texture")
+    c.ok(isinstance(texture, str) and texture.endswith("p5_texture.tres"),
+         "F22 读回来贴图资源指向新路径", "*p5_texture.tres", texture)
+
+    ok, res = call_tool(rpc, "resource.material.texture", {
+        "path": MATERIAL, "texture": ""})
+    token = (getattr(res, "data", None) or {}).get("confirm_token")
+    c.eq(None if ok else res.code, E_CONFIRM, "F23 清除贴图也要确认")
+    if token:
+        ok, res = call_tool(rpc, "resource.material.texture", {
+            "path": MATERIAL, "texture": ""}, confirm=token)
+        body = _result(res)
+        c.ok(ok and body.get("changed") is True and body.get("new_texture") == "",
+             "F24 带票清除贴图", "new_texture=''", body)
+    ok, res = call_tool(rpc, "resource.material.get", {
+        "path": MATERIAL, "property": "albedo_texture"})
+    c.eq((_result(res).get("properties") or {}).get("albedo_texture"), None,
+         "F25 读回来贴图已清空")
+
 
 GROUPS = [
     ("A 工具面", _group_surface),
@@ -411,9 +650,9 @@ def run_against_engine(host, port):
 
 def run_self_test():
     c = Checker("P5 域宽度自检", real=False)
-    c.eq(len(P5_TOOLS), 11, "P5 工具名有 11 个")
-    c.eq(len(set(P5_TOOLS)), 11, "P5 工具名无重复")
-    c.ok(WRITE_TOOLS == 60, "写档工具数常量是 60", 60, WRITE_TOOLS)
+    c.eq(len(P5_TOOLS), 22, "P5 工具名有 22 个")
+    c.eq(len(set(P5_TOOLS)), 22, "P5 工具名无重复")
+    c.ok(WRITE_TOOLS == 72, "写档工具数常量是 72", 72, WRITE_TOOLS)
     c.ok(MATERIAL.startswith("res://") and MATERIAL.endswith(".tres"),
          "材质夹具是 res:// 下的 .tres", "res://*.tres", MATERIAL)
     return c.summary()

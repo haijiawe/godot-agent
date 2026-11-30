@@ -677,6 +677,37 @@ fields = ["undone", "action_names"]
 # ---------------------------------------------------------------------------
 
 [[tool]]
+name       = "editor.redo"
+summary    = "执行重做。可指定只重做 agent 自己做的操作（默认）或用户历史"
+capability = "editor.redo"
+tier       = "T1"
+undo       = false
+dry_run    = false
+async      = false
+errors     = ["precondition_failed"]
+
+[[tool.params]]
+name        = "steps"
+type        = "int"
+required    = false
+default     = 1
+min         = 1
+max         = 100
+description = "重做几步"
+
+[[tool.params]]
+name        = "agent_only"
+type        = "bool"
+required    = false
+default     = true
+description = "true = 只重做 agent 的历史（action 名带 [agent] 前缀）"
+
+[[tool.returns]]
+fields = ["redone", "action_names"]
+
+# ---------------------------------------------------------------------------
+
+[[tool]]
 name       = "editor.selection.get"
 summary    = "读用户当前选中了哪些节点。写工具前用它判断用户可能在说什么"
 capability = "editor.select"

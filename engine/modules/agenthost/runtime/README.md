@@ -67,7 +67,7 @@ GDScript 侧也能 `AgentHost.get_stats()` 直接看。
 两个启动开关，都在 `_read_cmdline()` 里解析（**必须在 `memnew` 之前跑**，
 否则构造时读不到，开关静默失效）：
 
-- `--agent-write` 决定启动档（只读 7 个能力位 / 编辑器档 15 个）；
+- `--agent-write` 决定启动档（只读 7 个能力位 / 编辑器档 16 个）；
 - `--agent-io-thread` 决定 `WSServer` 是否起 IO 线程。
 
 `--agent-write` 只在启动时生效，不能在运行时切：能力位是握手的输入，中途改会让

@@ -318,7 +318,7 @@ notes  = "agents 是 AgentHost::get_stats() 里与“监听/会话”有关的�
 
 [[tool]]
 name       = "engine.stats"
-summary    = "性能统计：帧时间、内存、对象数、agent 请求延迟直方图"
+summary    = "性能统计：帧时间、内存、对象数、agent 请求延迟直方图；可先清零取干净窗口"
 capability = "engine.read"
 tier       = "T1"
 undo       = false
@@ -332,9 +332,16 @@ type        = "array"
 required    = false
 description = "只取这些：frame, memory, objects, agent。省略则全给"
 
+[[tool.params]]
+name        = "reset"
+type        = "bool"
+required    = false
+default     = false
+description = "true = 先把 dispatch 的三份延迟直方图清零再读（requests_total/errors_total 不清）。基准取干净窗口用；返回里的 reset 表示是否真的清到"
+
 [[tool.returns]]
-fields = ["frame", "memory", "objects", "agent"]
-notes  = "agent 段当前是 AgentHost::get_stats() 的原始字典，还没有 p50/p99/max 直方图（metrics/ 已实现但未接进这里，见 docs/11 待办）。include 里出现不认识的段名 → invalid_params（不静默忽略，否则 agent 会以为这台机器没数据）"
+fields = ["frame", "memory", "objects", "agent", "reset"]
+notes  = "agent 段是 AgentHost::get_stats() 的原始字典，含 metrics.latency / metrics.frame_budget / metrics.tool_time 三份直方图。reset=true 时先清零再读，所以同一响应里的 metrics 是清零后的空快照（samples/count=0），第二次调用才是干净窗口。include 里出现不认识的段名 → invalid_params（不静默忽略，否则 agent 会以为这台机器没数据）"
 
 # ---------------------------------------------------------------------------
 

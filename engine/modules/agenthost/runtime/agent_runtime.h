@@ -209,6 +209,10 @@ public:
 	// 含 io 与 dispatch 两层的统计，键集合见 io/ws_server.h 的 get_stats 注释。
 	Dictionary get_stats() const;
 
+	// 清空 dispatch 的延迟直方图（计数不动）。engine.stats(reset=true) 用；
+	// 基准先热身、清零、再采样，才能把启动帧的残余从 max 里赶出去。
+	void reset_stats();
+
 	// 只给自检用：直接拿分发器（例如打印注册了哪些工具）。可以为 nullptr。
 	agenthost::Dispatcher *get_dispatcher() const { return dispatcher; }
 

@@ -170,6 +170,99 @@ ToolOutcome _tool_editor_undo(ToolContext &p_ctx) {
 }
 
 // ---------------------------------------------------------------------------
+// editor.redo
+//
+// 和 editor.undo 严格对称：同一份栈、同样按步数走、同样默认只动 agent 自己的
+// 动作。区别是它必须**先看**栈顶名字再执行——redo() 成功后栈指针就前移了，
+// 事后再问"刚才重做的是不是 agent 的"已经拿到下一步的名字。
+// ---------------------------------------------------------------------------
+ToolOutcome _tool_editor_redo(ToolContext &p_ctx) {
+	const Dictionary &args = *p_ctx.args;
+	UndoService *undo = p_ctx.undo;
+	if (undo == nullptr || !undo->is_available()) {
+		return ToolOutcome::failure(rpc::ErrorCode::PreconditionFailed,
+				String::utf8("撤销服务不可用（不是编辑器进程，或编辑器还没起来）"));
+	}
+	if (undo->has_open_transaction()) {
+		return ToolOutcome::failure(rpc::ErrorCode::PreconditionFailed,
+				String::utf8("有事务开着，不能重做。先 commit 或 abort。"),
+				Dictionary());
+	}
+
+	int64_t steps = 1;
+	if (args.has("steps")) {
+		steps = int64_t(args["steps"]);
+	}
+	if (steps < 1 || steps > 100) {
+		Dictionary data;
+		data["param"] = "steps";
+		data["min"] = 1;
+		data["max"] = 100;
+		return ToolOutcome::failure(rpc::ErrorCode::InvalidParams,
+				String::utf8("steps 必须在 1..100"), data);
+	}
+
+	bool agent_only = true;
+	if (args.has("agent_only")) {
+		agent_only = bool(args["agent_only"]);
+	}
+
+	// 开局就没有可重做的：空数组成功返回，与 editor.undo 的收尾一致。
+	// 不报 "nothing_to_redo" 的原因也一样：那是正常的终态，不是调用错误。
+	if (!undo->can_redo()) {
+		Dictionary result;
+		result["redone"] = 0;
+		result["action_names"] = Array();
+		return ToolOutcome::success(result);
+	}
+
+	int redone_count = 0;
+	Array action_names;
+
+	for (int64_t i = 0; i < steps; i++) {
+		if (!undo->can_redo()) {
+			break;
+		}
+
+		const String next_name = undo->next_redo_action_name();
+		if (agent_only && !_is_agent_action(next_name)) {
+			if (i == 0) {
+				Dictionary data;
+				data["reason"] = "not_agent_action";
+				data["action_name"] = next_name;
+				return ToolOutcome::failure(rpc::ErrorCode::PreconditionFailed,
+						String::utf8("下一步重做不是 agent 做的（agent_only=true 时不重做用户的操作）；"
+									 "若确实要重做用户历史，传 agent_only=false"),
+						data);
+			}
+			break;
+		}
+
+		const UndoOutcome out = undo->redo();
+		if (!out.ok()) {
+			if (i == 0) {
+				Dictionary data;
+				data["reason"] = "redo_failed";
+				data["detail"] = out.detail;
+				data["error"] = int(out.error);
+				return ToolOutcome::failure(_undo_error_to_rpc(out.error, false),
+						out.detail, data);
+			}
+			break;
+		}
+
+		const String name = out.data.has("action_name") ? String(out.data["action_name"]) : next_name;
+		action_names.push_back(name);
+		redone_count++;
+	}
+
+	Dictionary result;
+	result["redone"] = redone_count;
+	result["action_names"] = action_names;
+	return ToolOutcome::success(result);
+}
+
+// ---------------------------------------------------------------------------
 // editor.selection.get
 //
 // 为什么这个只读工具值得存在：agent 收到"把选中的那个挪远点"这类指令时，
@@ -592,6 +685,9 @@ const ToolDef kEditorTools[] = {
 	{ "editor.undo", "editor", "editor.undo",
 			"执行撤销。默认只撤 agent 自己做的操作；要撤用户历史传 agent_only=false",
 			"T1", false, false, false, kEditorUndoParams, 2, &_tool_editor_undo },
+	{ "editor.redo", "editor", "editor.redo",
+			"执行重做，撤销的逆操作。默认只重做 agent 自己做的操作；要重做用户历史传 agent_only=false",
+			"T1", false, false, false, kEditorUndoParams, 2, &_tool_editor_redo },
 	{ "editor.selection.get", "editor", "editor.select",
 			"读用户当前选中了哪些节点。写工具前用它判断用户可能在说什么",
 			"T1", false, false, false, nullptr, 0, &_tool_editor_selection_get },

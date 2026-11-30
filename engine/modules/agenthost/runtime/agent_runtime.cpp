@@ -725,6 +725,12 @@ Dictionary AgentHost::get_stats() const {
 	return stats;
 }
 
+void AgentHost::reset_stats() {
+	if (dispatcher != nullptr) {
+		dispatcher->reset_metrics();
+	}
+}
+
 void AgentHost::_bind_methods() {
 	// 方法先绑定，属性再引用它们：ADD_PROPERTY 只存名字，不做存在性检查，
 	// 所以顺序其实无所谓，但"先方法后属性"读起来和 GDScript 的直觉一致。
@@ -738,6 +744,7 @@ void AgentHost::_bind_methods() {
 	ClassDB::bind_method(D_METHOD("get_protocol_version"), &AgentHost::get_protocol_version);
 
 	ClassDB::bind_method(D_METHOD("get_stats"), &AgentHost::get_stats);
+	ClassDB::bind_method(D_METHOD("reset_stats"), &AgentHost::reset_stats);
 
 	// start/stop 暴露给脚本，便于集成测试与将来的编辑器面板精确控制时机。
 	// 不用 set_enabled 表达"start 失败"的语义，因为属性 setter 无法回传 Error。

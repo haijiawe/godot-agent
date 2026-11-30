@@ -7,9 +7,13 @@ docs/08 要的"空闲时每帧额外开销"的引擎内自报值，不需要再�
 
 口径与限制（必须一起读）：
 
-1. `frame_budget` 是**累计直方图**，没有 reset。本脚本先读一次、空闲一段时间、
-   再读一次；用两次 `samples` 的差证明这段时间真的过了多少帧，但 p50/p99 是
-   最终快照的累计值。刚启动的扫描/布局帧会影响它，所以先热身再采样。
+1. `frame_budget` 在引擎里是累计直方图。本脚本热身之后先调一次
+   `engine.stats(reset=true)` 把它清零；dispatcher 会同时丢掉 **reset 调用
+   自己那一帧**（那一帧的 used 含测量工具的执行耗时，实测约 159 µs），
+   然后空闲一段时间、只读终值。这样 p50/p95/p99/max **只覆盖空闲窗口**，
+   不会混进引擎启动/首次扫描的残余帧，也不会把测量工具自己算成最坏帧。
+   老构建没有 reset 参数时直接判环境没准备好（exit 2），不拿累计值冒充
+   窗口值。
 2. 它包含 dispatcher 每帧的排空与超时扫描，不只"一个原子标志检查"；
    这是**上界**，不是最小实现成本。
 3. 不启动引擎时连已在跑的那个；`--start` 才会自己起（用 examples/demo-project）。
@@ -43,12 +47,15 @@ BUDGET_P95_US = 50.0
 BUDGET_MAX_US = 100.0
 
 
-def _stats_agent(rpc, timeout_ms: int) -> dict:
+def _stats_agent(rpc, timeout_ms: int, reset: bool = False) -> dict:
     """调 engine.stats，只取 agent 段。失败返回 {}。"""
+    args = {"include": ["agent"]}
+    if reset:
+        args["reset"] = True
     try:
         env = rpc.call("tools.call", {
             "name": "engine.stats",
-            "args": {"include": ["agent"]},
+            "args": args,
             "timeout_ms": timeout_ms,
         }, timeout_ms)
     except Exception as e:  # noqa: BLE001
@@ -58,6 +65,9 @@ def _stats_agent(rpc, timeout_ms: int) -> dict:
         print(f"  engine.stats 回包不是 ok：{env!r}"[:400], file=sys.stderr)
         return {}
     result = env.get("result") or {}
+    if reset and not result.get("reset"):
+        common.die(["这个构建的 engine.stats 不支持 reset=true（或没有 AgentHost）。",
+                    "  延迟直方图无法清零，累计 max 会把启动帧算进来；不拿它冒充空闲窗口。"])
     agent = result.get("agent") or {}
     return agent if isinstance(agent, dict) else {}
 
@@ -98,21 +108,24 @@ def main(argv=None) -> int:
 
         print(f"  热身 {args.warmup:.1f}s（避开编辑器首次扫描）…")
         time.sleep(max(0.0, args.warmup))
-        first = _stats_agent(rpc, 30000)
-        if not first:
-            common.die(["engine.stats 没有 agent 段：模块可能没启用，或这个构建没有 dispatcher。"])
 
+        # 清零必须在热身之后：启动帧、首次扫描、布局都在热身里跑完，
+        # 清零之后采到的 max 才代表"空闲时最坏的一帧"，而不是"启动时最坏的一帧"。
+        print("  清零 dispatch 延迟直方图，只保留本次空闲窗口…")
+        _stats_agent(rpc, 30000, reset=True)
+
+        # reset 调用的那一帧已被 dispatcher 主动丢弃（否则它的工具耗时会被
+        # 记成 max）。这里不再先读一次基线：那一次读同样会占一帧，等于往
+        # "空闲窗口"里塞一次测量开销。samples 从 0 起算即可。
         t0 = time.monotonic()
         time.sleep(max(0.1, args.seconds))
         wall = time.monotonic() - t0
         second = _stats_agent(rpc, 30000)
         if not second:
-            common.die(["第二次 engine.stats 没有 agent 段。"])
+            common.die(["engine.stats 没有 agent 段。"])
 
-        fb0, fb1 = _hist(first, "frame_budget"), _hist(second, "frame_budget")
-        n0 = int(fb0.get("samples") or fb0.get("count") or 0)
-        n1 = int(fb1.get("samples") or fb1.get("count") or 0)
-        frames = max(0, n1 - n0)
+        fb1 = _hist(second, "frame_budget")
+        frames = int(fb1.get("samples") or fb1.get("count") or 0)
         fps = frames / wall if wall > 0 else 0.0
 
         p50 = float(fb1.get("p50_us") or 0)
@@ -121,12 +134,12 @@ def main(argv=None) -> int:
         mx = float(fb1.get("max_us") or 0)
 
         print(f"\n=== 空闲 {wall:.2f}s：{frames} 帧（{fps:.1f} fps）===")
-        print(f"  每帧 agent 占用（累计直方图）：p50 {p50:.0f} µs / p95 {p95:.0f} µs / "
+        print(f"  每帧 agent 占用（清零后窗口）：p50 {p50:.0f} µs / p95 {p95:.0f} µs / "
               f"p99 {p99:.0f} µs / max {mx:.0f} µs")
         print(f"  docs/08 预算：p50 ≤ {BUDGET_P50_US:.0f} / p95 ≤ {BUDGET_P95_US:.0f} / "
               f"max ≤ {BUDGET_MAX_US:.0f} µs")
-        print("  口径：含 dispatcher 每帧排空与超时扫描，是上界；p50/p99 为累计快照，"
-              "不是这段空闲的独立直方图。")
+        print("  口径：含 dispatcher 每帧排空与超时扫描，是上界；直方图已在热身之后清零，"
+              "p50/p99/max 只覆盖本次窗口。")
 
         over = []
         if p50 > BUDGET_P50_US:

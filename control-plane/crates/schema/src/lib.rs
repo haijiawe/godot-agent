@@ -2,7 +2,7 @@
 //!
 //! 这个 crate 的职责只有两件，别的都不该进来：
 //!
-//! 1. **承载体**：`tools_gen`（生成物，`tools/gen-schema.py` 产出）把 78 个工具的契约
+//! 1. **承载体**：`tools_gen`（生成物，`tools/gen-schema.py` 产出）把 90 个工具的契约
 //!    变成静态表。要改契约改 toml，不要改生成物。
 //! 2. **渲染**：把契约渲染成 MCP 的 `inputSchema`（JSON Schema draft-07 片段）。
 //!
@@ -47,7 +47,7 @@ pub fn namespaces() -> Vec<&'static str> {
     v
 }
 
-/// 工具总数（78 是 specs 的现状，不是硬编码的期望值 —— 测试里才对账）。
+/// 工具总数（90 是 specs 的现状，不是硬编码的期望值 —— 测试里才对账）。
 pub fn count() -> usize {
     TOOLS.len()
 }
@@ -174,8 +174,7 @@ mod tests {
     const NO_PARAM_GOLDEN: [&str; 4] = ["audio.bus.list", "editor.selection.get", "engine.info", "logs.list"];
 
     #[test]
-    fn tool_count_is_78() {
-        // 44 -> 46：新增 editor_ui.control.press（按控件名按下编辑器按钮）与
+    fn tool_count_is_90() {        // 44 -> 46：新增 editor_ui.control.press（按控件名按下编辑器按钮）与
         // resource.reimport_all（全工程强制重导入，TaskQueue 的第二个生产者）。
         // 46 -> 47：新增 engine.classdb.create（ClassDB 反射实例化任意可实例化类，
         //           返回句柄；材质/网格等子资源的创建入口，capability engine.reflect.create，
@@ -197,7 +196,11 @@ mod tests {
         //           不是加工具。
         // 67 -> 78：P5 域宽度 +11（animation 3、tilemap/gridmap 4、audio 2、
         //           resource.material 2）。
-        assert_eq!(count(), 78, "specs/tools/*.toml 里的工具数变了（不是 78）");
+        // 78 -> 79：P8 补 editor.redo（撤销的逆操作进栈，specs/tools/scene.toml）。
+        // 79 -> 90：P8 P5 深度补齐（+11，全部 T2）：animation 3（stop/queue/blend）、
+        //           tilemap.paint、gridmap.paint、audio 5（bus.create/delete、
+        //           effect.add/remove/set）、resource.material.texture。
+        assert_eq!(count(), 90, "specs/tools/*.toml 里的工具数变了（不是 90）");
     }
 
     #[test]
@@ -447,8 +450,10 @@ mod tests {
         //           audio.bus.list、resource.material.get）、
         //     +6 T2（animation.play/seek、tilemap.set_cell、gridmap.set_cell、
         //           audio.bus.set、resource.material.set）。
-        assert_eq!(by_tier("T1").len(), 33);
-        assert_eq!(by_tier("T2").len(), 32);
+        // P8：+1 T1（editor.redo）。
+        // P8 P5 深度：+11 T2，T1 不变。
+        assert_eq!(by_tier("T1").len(), 34);
+        assert_eq!(by_tier("T2").len(), 43);
         assert_eq!(by_tier("T3").len(), 13);
     }
 
@@ -499,7 +504,11 @@ mod tests {
         //              engine.classdb.create +1（properties 属性包）。
         //   163 -> 202：P5 域宽度（+39 参数）：animation 6、tilemap/gridmap 22、
         //              audio 3、resource.material 8。
+        //   202 -> 205：P8 +2（editor.redo 的 steps/agent_only）、
+        //              +1（engine.stats 的 reset）。
+        //   205 -> 235：P8 P5 深度 +30（animation 9、tilemap/gridmap 7、
+        //              audio 10、material.texture 4）。
         let n: usize = all().iter().map(|t| t.params.len()).sum();
-        assert_eq!(n, 202, "参数总数变了（原 202）");
+        assert_eq!(n, 235, "参数总数变了（原 235）");
     }
 }

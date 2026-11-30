@@ -308,6 +308,230 @@ ToolOutcome _tool_tilemap_set_cell(ToolContext &p_ctx) {
 }
 
 // ---------------------------------------------------------------------------
+// 批量：一次事务里铺多格。上限 4096，防止一条请求让编辑器卡死。
+// ---------------------------------------------------------------------------
+
+constexpr int kMaxBatchCells = 4096;
+
+struct TileBatchCell {
+	Vector2i coords;
+	TileCell cell;
+};
+
+bool _parse_tile_batch_cell(const Variant &p_raw, int p_index, bool p_erase,
+		TileBatchCell &r_cell, ToolOutcome &r_failure) {
+	if (p_raw.get_type() != Variant::DICTIONARY) {
+		Dictionary data;
+		data["param"] = "cells";
+		data["index"] = p_index;
+		data["expected"] = "object";
+		r_failure = ToolOutcome::failure(rpc::ErrorCode::InvalidParams,
+				vformat(String::utf8("cells[%d] 必须是对象 {x,y,...}"), p_index), data);
+		return false;
+	}
+	const Dictionary &d = p_raw;
+	for (const char *key : { "x", "y" }) {
+		if (!d.has(key) || (d[key].get_type() != Variant::INT && d[key].get_type() != Variant::FLOAT)) {
+			Dictionary data;
+			data["param"] = "cells";
+			data["index"] = p_index;
+			data["field"] = String(key);
+			r_failure = ToolOutcome::failure(rpc::ErrorCode::InvalidParams,
+					vformat(String::utf8("cells[%d].%s 必须是整数"), p_index, key), data);
+			return false;
+		}
+	}
+	r_cell.coords = Vector2i(int(d["x"]), int(d["y"]));
+	if (p_erase) {
+		r_cell.cell = TileCell();
+		return true;
+	}
+	const int source_id = d.has("source_id") ? int(d["source_id"]) : -1;
+	if (source_id < -1) {
+		Dictionary data;
+		data["param"] = "cells";
+		data["index"] = p_index;
+		data["field"] = "source_id";
+		r_failure = ToolOutcome::failure(rpc::ErrorCode::InvalidParams,
+				vformat(String::utf8("cells[%d].source_id 必须是 -1 或非负整数"), p_index), data);
+		return false;
+	}
+	TileCell cell;
+	cell.source_id = source_id;
+	if (source_id >= 0) {
+		const int ax = d.has("atlas_x") ? int(d["atlas_x"]) : -1;
+		const int ay = d.has("atlas_y") ? int(d["atlas_y"]) : -1;
+		if (ax < 0 || ay < 0) {
+			Dictionary data;
+			data["param"] = "cells";
+			data["index"] = p_index;
+			data["field"] = "atlas_x";
+			r_failure = ToolOutcome::failure(rpc::ErrorCode::InvalidParams,
+					vformat(String::utf8("cells[%d] 放置图块时必须给非负 atlas_x/atlas_y"), p_index), data);
+			return false;
+		}
+		cell.atlas = Vector2i(ax, ay);
+		cell.alternative = d.has("alternative_tile") ? int(d["alternative_tile"]) : 0;
+		if (cell.alternative < 0) {
+			Dictionary data;
+			data["param"] = "cells";
+			data["index"] = p_index;
+			data["field"] = "alternative_tile";
+			r_failure = ToolOutcome::failure(rpc::ErrorCode::InvalidParams,
+					vformat(String::utf8("cells[%d].alternative_tile 不能为负"), p_index), data);
+			return false;
+		}
+	}
+	r_cell.cell = cell;
+	return true;
+}
+
+ToolOutcome _tool_tilemap_paint(ToolContext &p_ctx) {
+	const Dictionary &args = *p_ctx.args;
+	Node *node = nullptr;
+	ToolOutcome failure;
+	if (!_resolve_node_arg(p_ctx, node, failure)) {
+		return failure;
+	}
+	const bool is_layer = Object::cast_to<TileMapLayer>(node) != nullptr;
+	if (!is_layer && !Object::cast_to<TileMap>(node)) {
+		return _wrong_class(args["node"], node, "TileMap 或 TileMapLayer");
+	}
+	const int layer = args.has("layer") ? int(args["layer"]) : 0;
+	if (is_layer && layer != 0) {
+		Dictionary data;
+		data["param"] = "layer";
+		data["got"] = layer;
+		return ToolOutcome::failure(rpc::ErrorCode::InvalidParams, String::utf8("TileMapLayer 只接受 layer=0"), data);
+	}
+	if (!is_layer) {
+		TileMap *tilemap = Object::cast_to<TileMap>(node);
+		if (layer < 0 || layer >= tilemap->get_layers_count()) {
+			Dictionary data;
+			data["param"] = "layer";
+			data["min"] = 0;
+			data["max"] = tilemap->get_layers_count() - 1;
+			data["got"] = layer;
+			return ToolOutcome::failure(rpc::ErrorCode::InvalidParams,
+					vformat(String::utf8("layer 必须在 0..%d 之间（这个 TileMap 的层数）"),
+							tilemap->get_layers_count() - 1), data);
+		}
+	}
+	const String mode = args.has("mode") ? String(args["mode"]) : String("set");
+	if (mode != "set" && mode != "erase") {
+		Dictionary data;
+		data["param"] = "mode";
+		Array values;
+		values.push_back("set");
+		values.push_back("erase");
+		data["values"] = values;
+		return ToolOutcome::failure(rpc::ErrorCode::InvalidParams,
+				String::utf8("mode 只能是 set 或 erase"), data);
+	}
+	const bool erase = mode == "erase";
+	const Array &raw_cells = args["cells"];
+	if (raw_cells.is_empty()) {
+		Dictionary data;
+		data["param"] = "cells";
+		return ToolOutcome::failure(rpc::ErrorCode::InvalidParams,
+				String::utf8("cells 不能为空"), data);
+	}
+	if (raw_cells.size() > kMaxBatchCells) {
+		Dictionary data;
+		data["param"] = "cells";
+		data["max"] = kMaxBatchCells;
+		data["got"] = raw_cells.size();
+		return ToolOutcome::failure(rpc::ErrorCode::InvalidParams,
+				vformat(String::utf8("一次最多 %d 格；更大范围请分批"), kMaxBatchCells), data);
+	}
+
+	Vector<TileBatchCell> changes;
+	Array skipped;
+	for (int i = 0; i < raw_cells.size(); i++) {
+		TileBatchCell planned;
+		if (!_parse_tile_batch_cell(raw_cells[i], i, erase, planned, failure)) {
+			return failure;
+		}
+		if (_read_tile(node, layer, planned.coords) == planned.cell) {
+			skipped.push_back(i);
+			continue;
+		}
+		changes.push_back(planned);
+	}
+
+	Dictionary result;
+	result["node"] = scene_detail::scene_path(node);
+	result["layer"] = layer;
+	result["requested"] = raw_cells.size();
+	result["changed_count"] = changes.size();
+	result["skipped"] = skipped;
+	if (changes.is_empty()) {
+		result["changed"] = false;
+		return ToolOutcome::success(result);
+	}
+	if (p_ctx.dry_run) {
+		result["would_paint"] = true;
+		return ToolOutcome::success(result);
+	}
+
+	ToolOutcome deny;
+	if (!_require_undo(p_ctx, deny)) {
+		return deny;
+	}
+	const UndoOutcome begun = p_ctx.undo->begin(
+			_agent_action(vformat(String::utf8("批量%s %s 图块 %d 格"),
+					erase ? String::utf8("清空") : String::utf8("设置"),
+					String(node->get_name()), changes.size())));
+	if (!begun.ok()) {
+		Dictionary data;
+		data["detail"] = begun.detail;
+		return ToolOutcome::failure(rpc::ErrorCode::PreconditionFailed, begun.detail, data);
+	}
+	for (const TileBatchCell &item : changes) {
+		const TileCell old_cell = _read_tile(node, layer, item.coords);
+		Vector<Variant> do_args;
+		Vector<Variant> undo_args;
+		if (is_layer) {
+			do_args.push_back(item.coords);
+			do_args.push_back(item.cell.source_id);
+			do_args.push_back(item.cell.atlas);
+			do_args.push_back(item.cell.alternative);
+			undo_args.push_back(item.coords);
+			undo_args.push_back(old_cell.source_id);
+			undo_args.push_back(old_cell.atlas);
+			undo_args.push_back(old_cell.alternative);
+		} else {
+			do_args.push_back(layer);
+			do_args.push_back(item.coords);
+			do_args.push_back(item.cell.source_id);
+			do_args.push_back(item.cell.atlas);
+			do_args.push_back(item.cell.alternative);
+			undo_args.push_back(layer);
+			undo_args.push_back(item.coords);
+			undo_args.push_back(old_cell.source_id);
+			undo_args.push_back(old_cell.atlas);
+			undo_args.push_back(old_cell.alternative);
+		}
+		if (!p_ctx.undo->add_call(UndoOp::Do, node, "set_cell", do_args).ok() ||
+				!p_ctx.undo->add_call(UndoOp::Undo, node, "set_cell", undo_args).ok()) {
+			p_ctx.undo->abort();
+			return ToolOutcome::failure(rpc::ErrorCode::PreconditionFailed,
+					String::utf8("批量写入时登记撤销调用失败，已 abort，场景未改"));
+		}
+	}
+	const UndoOutcome committed = p_ctx.undo->commit();
+	if (!committed.ok()) {
+		Dictionary data;
+		data["detail"] = committed.detail;
+		return ToolOutcome::failure(rpc::ErrorCode::PreconditionFailed, committed.detail, data);
+	}
+	result["changed"] = true;
+	ToolOutcome out = ToolOutcome::success(result);
+	out.undo_seq = _write_seq(p_ctx);
+	return out;
+}
+
+// ---------------------------------------------------------------------------
 // GridMap：三维单格
 // ---------------------------------------------------------------------------
 
@@ -453,6 +677,175 @@ ToolOutcome _tool_gridmap_set_cell(ToolContext &p_ctx) {
 	return out;
 }
 
+// ---------------------------------------------------------------------------
+// GridMap 批量：同一事务里设多格。
+// ---------------------------------------------------------------------------
+
+struct GridBatchCell {
+	Vector3i pos;
+	int item = -1;
+	int orientation = 0;
+};
+
+bool _parse_grid_batch_cell(const Variant &p_raw, int p_index, bool p_erase,
+		GridBatchCell &r_cell, ToolOutcome &r_failure) {
+	if (p_raw.get_type() != Variant::DICTIONARY) {
+		Dictionary data;
+		data["param"] = "cells";
+		data["index"] = p_index;
+		r_failure = ToolOutcome::failure(rpc::ErrorCode::InvalidParams,
+				vformat(String::utf8("cells[%d] 必须是对象 {x,y,z,...}"), p_index), data);
+		return false;
+	}
+	const Dictionary &d = p_raw;
+	for (const char *key : { "x", "y", "z" }) {
+		if (!d.has(key) || (d[key].get_type() != Variant::INT && d[key].get_type() != Variant::FLOAT)) {
+			Dictionary data;
+			data["param"] = "cells";
+			data["index"] = p_index;
+			data["field"] = String(key);
+			r_failure = ToolOutcome::failure(rpc::ErrorCode::InvalidParams,
+					vformat(String::utf8("cells[%d].%s 必须是整数"), p_index, key), data);
+			return false;
+		}
+	}
+	r_cell.pos = Vector3i(int(d["x"]), int(d["y"]), int(d["z"]));
+	if (p_erase) {
+		return true;
+	}
+	const int item = d.has("item") ? int(d["item"]) : -1;
+	if (item < -1) {
+		Dictionary data;
+		data["param"] = "cells";
+		data["index"] = p_index;
+		data["field"] = "item";
+		r_failure = ToolOutcome::failure(rpc::ErrorCode::InvalidParams,
+				vformat(String::utf8("cells[%d].item 必须是 -1 或非负整数"), p_index), data);
+		return false;
+	}
+	const int orientation = d.has("orientation") ? int(d["orientation"]) : 0;
+	if (item >= 0 && (orientation < 0 || orientation > 23)) {
+		Dictionary data;
+		data["param"] = "cells";
+		data["index"] = p_index;
+		data["field"] = "orientation";
+		r_failure = ToolOutcome::failure(rpc::ErrorCode::InvalidParams,
+				vformat(String::utf8("cells[%d].orientation 必须在 0..23"), p_index), data);
+		return false;
+	}
+	r_cell.item = item;
+	r_cell.orientation = item >= 0 ? orientation : 0;
+	return true;
+}
+
+ToolOutcome _tool_gridmap_paint(ToolContext &p_ctx) {
+	const Dictionary &args = *p_ctx.args;
+	GridMap *grid = nullptr;
+	Node *node = nullptr;
+	ToolOutcome failure;
+	if (!_resolve_gridmap(p_ctx, grid, node, failure)) {
+		return failure;
+	}
+	const String mode = args.has("mode") ? String(args["mode"]) : String("set");
+	if (mode != "set" && mode != "erase") {
+		Dictionary data;
+		data["param"] = "mode";
+		Array values;
+		values.push_back("set");
+		values.push_back("erase");
+		data["values"] = values;
+		return ToolOutcome::failure(rpc::ErrorCode::InvalidParams,
+				String::utf8("mode 只能是 set 或 erase"), data);
+	}
+	const bool erase = mode == "erase";
+	const Array &raw_cells = args["cells"];
+	if (raw_cells.is_empty()) {
+		Dictionary data;
+		data["param"] = "cells";
+		return ToolOutcome::failure(rpc::ErrorCode::InvalidParams,
+				String::utf8("cells 不能为空"), data);
+	}
+	if (raw_cells.size() > kMaxBatchCells) {
+		Dictionary data;
+		data["param"] = "cells";
+		data["max"] = kMaxBatchCells;
+		data["got"] = raw_cells.size();
+		return ToolOutcome::failure(rpc::ErrorCode::InvalidParams,
+				vformat(String::utf8("一次最多 %d 格；更大范围请分批"), kMaxBatchCells), data);
+	}
+
+	Vector<GridBatchCell> changes;
+	Array skipped;
+	for (int i = 0; i < raw_cells.size(); i++) {
+		GridBatchCell planned;
+		if (!_parse_grid_batch_cell(raw_cells[i], i, erase, planned, failure)) {
+			return failure;
+		}
+		if (grid->get_cell_item(planned.pos) == planned.item &&
+				grid->get_cell_item_orientation(planned.pos) == planned.orientation) {
+			skipped.push_back(i);
+			continue;
+		}
+		changes.push_back(planned);
+	}
+
+	Dictionary result;
+	result["node"] = scene_detail::scene_path(node);
+	result["requested"] = raw_cells.size();
+	result["changed_count"] = changes.size();
+	result["skipped"] = skipped;
+	if (changes.is_empty()) {
+		result["changed"] = false;
+		return ToolOutcome::success(result);
+	}
+	if (p_ctx.dry_run) {
+		result["would_paint"] = true;
+		return ToolOutcome::success(result);
+	}
+
+	ToolOutcome deny;
+	if (!_require_undo(p_ctx, deny)) {
+		return deny;
+	}
+	const UndoOutcome begun = p_ctx.undo->begin(
+			_agent_action(vformat(String::utf8("批量%s %s 网格 %d 格"),
+					erase ? String::utf8("清空") : String::utf8("设置"),
+					String(node->get_name()), changes.size())));
+	if (!begun.ok()) {
+		Dictionary data;
+		data["detail"] = begun.detail;
+		return ToolOutcome::failure(rpc::ErrorCode::PreconditionFailed, begun.detail, data);
+	}
+	for (const GridBatchCell &item : changes) {
+		const int old_item = grid->get_cell_item(item.pos);
+		const int old_orientation = grid->get_cell_item_orientation(item.pos);
+		Vector<Variant> do_args;
+		do_args.push_back(item.pos);
+		do_args.push_back(item.item);
+		do_args.push_back(item.orientation);
+		Vector<Variant> undo_args;
+		undo_args.push_back(item.pos);
+		undo_args.push_back(old_item);
+		undo_args.push_back(old_orientation);
+		if (!p_ctx.undo->add_call(UndoOp::Do, grid, "set_cell_item", do_args).ok() ||
+				!p_ctx.undo->add_call(UndoOp::Undo, grid, "set_cell_item", undo_args).ok()) {
+			p_ctx.undo->abort();
+			return ToolOutcome::failure(rpc::ErrorCode::PreconditionFailed,
+					String::utf8("批量写入时登记撤销调用失败，已 abort，场景未改"));
+		}
+	}
+	const UndoOutcome committed = p_ctx.undo->commit();
+	if (!committed.ok()) {
+		Dictionary data;
+		data["detail"] = committed.detail;
+		return ToolOutcome::failure(rpc::ErrorCode::PreconditionFailed, committed.detail, data);
+	}
+	result["changed"] = true;
+	ToolOutcome out = ToolOutcome::success(result);
+	out.undo_seq = _write_seq(p_ctx);
+	return out;
+}
+
 const ParamSpec kTileGetParams[] = {
 	{ "node", "path", true, dv_none(), INT64_MIN, INT64_MAX, false, nullptr,
 			"TileMap 或 TileMapLayer 的逻辑路径" },
@@ -499,6 +892,26 @@ const ParamSpec kGridSetParams[] = {
 			"朝向 0..23，默认 0" },
 };
 
+const ParamSpec kTilePaintParams[] = {
+	{ "node", "path", true, dv_none(), INT64_MIN, INT64_MAX, false, nullptr,
+			"TileMap 或 TileMapLayer 的逻辑路径" },
+	{ "layer", "int", false, dv_int(0), 0, 64, false, nullptr,
+			"层号（只对 TileMap 有效；TileMapLayer 必须为 0）" },
+	{ "mode", "enum", false, dv_none(), INT64_MIN, INT64_MAX, false,
+			"set|erase", "set = 按 cells 设置；erase = 清空 cells 里的坐标" },
+	{ "cells", "array", true, dv_none(), INT64_MIN, INT64_MAX, false, nullptr,
+			"格子数组，元素 {x,y,source_id,atlas_x,atlas_y,alternative_tile}；最多 4096" },
+};
+
+const ParamSpec kGridPaintParams[] = {
+	{ "node", "path", true, dv_none(), INT64_MIN, INT64_MAX, false, nullptr,
+			"GridMap 节点的逻辑路径" },
+	{ "mode", "enum", false, dv_none(), INT64_MIN, INT64_MAX, false,
+			"set|erase", "set = 按 cells 设置；erase = 清空 cells 里的坐标" },
+	{ "cells", "array", true, dv_none(), INT64_MIN, INT64_MAX, false, nullptr,
+			"格子数组，元素 {x,y,z,item,orientation}；最多 4096" },
+};
+
 const ToolDef kTileTools[] = {
 	{ "tilemap.get_cell", "tilemap", "scene.read",
 			"读一个 TileMap/TileMapLayer 格子的 source_id、atlas 坐标与 alternative_tile",
@@ -506,12 +919,18 @@ const ToolDef kTileTools[] = {
 	{ "tilemap.set_cell", "tilemap", "scene.write",
 			"设置或清空一个 TileMap/TileMapLayer 格子；进 UndoRedo，支持 dry_run",
 			"T2", true, true, false, kTileSetParams, 8, &_tool_tilemap_set_cell },
+	{ "tilemap.paint", "tilemap", "scene.write",
+			"一次事务里批量设置/清空 TileMap/TileMapLayer 格子（最多 4096）；进 UndoRedo",
+			"T2", true, true, false, kTilePaintParams, 4, &_tool_tilemap_paint },
 	{ "gridmap.get_cell", "gridmap", "scene.read",
 			"读一个 GridMap 格子的 MeshLibrary item 与朝向",
 			"T1", false, false, false, kGridGetParams, 4, &_tool_gridmap_get_cell },
 	{ "gridmap.set_cell", "gridmap", "scene.write",
 			"设置或清空一个 GridMap 格子；进 UndoRedo，支持 dry_run",
 			"T2", true, true, false, kGridSetParams, 6, &_tool_gridmap_set_cell },
+	{ "gridmap.paint", "gridmap", "scene.write",
+			"一次事务里批量设置/清空 GridMap 格子（最多 4096）；进 UndoRedo",
+			"T2", true, true, false, kGridPaintParams, 3, &_tool_gridmap_paint },
 };
 
 } // namespace

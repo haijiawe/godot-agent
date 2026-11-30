@@ -110,6 +110,22 @@ Dictionary _agent_stats() {
 	return out;
 }
 
+// 清零 dispatch 的延迟直方图。返回是否真的清到了（没有 AgentHost 时 false）。
+// engine.stats(reset=true) 专用：基准要先热身、再清零、再等窗口，才能把
+// 引擎启动帧的残余从 max 里赶出去，否则 max 永远是启动那一帧。
+bool _reset_agent_stats() {
+	Engine *engine = Engine::get_singleton();
+	if (engine == nullptr) {
+		return false;
+	}
+	Object *host = engine->get_singleton_object(StringName("AgentHost"));
+	if (host == nullptr || !host->has_method(StringName("reset_stats"))) {
+		return false;
+	}
+	host->call(StringName("reset_stats"));
+	return true;
+}
+
 // ---------------------------------------------------------------------------
 // engine.info
 // ---------------------------------------------------------------------------
@@ -253,6 +269,9 @@ ToolOutcome _tool_engine_stats(ToolContext &p_ctx) {
 	}
 
 	Dictionary result;
+	if (args.has("reset") && bool(args["reset"])) {
+		result["reset"] = _reset_agent_stats();
+	}
 	if (all || wanted.has("frame")) {
 		result["frame"] = _stats_frame();
 	}
@@ -673,6 +692,8 @@ ToolOutcome _tool_render_screenshot(ToolContext &p_ctx) {
 const ParamSpec kEngineStatsParams[] = {
 	{ "include", "array", false, dv_none(), INT64_MIN, INT64_MAX, false, nullptr,
 			"只取这些段：frame, memory, objects, agent。省略则全给" },
+	{ "reset", "bool", false, dv_bool(false), INT64_MIN, INT64_MAX, false, nullptr,
+			"true = 先把 dispatch 的延迟直方图清零再读（计数不动）。基准取干净窗口用" },
 };
 
 const ParamSpec kScreenshotParams[] = {
@@ -697,7 +718,7 @@ const ToolDef kEngineRenderTools[] = {
 			"T1", false, false, false, nullptr, 0, &_tool_engine_info },
 	{ "engine.stats", "engine", "engine.read",
 			"性能统计：帧时间、内存、对象数、agent 请求统计",
-			"T1", false, false, false, kEngineStatsParams, 1, &_tool_engine_stats },
+			"T1", false, false, false, kEngineStatsParams, 2, &_tool_engine_stats },
 	{ "render.screenshot", "render", "render.read",
 			"截当前视口。返回 base64 图片；tools.call 带 blob=true 时大图改走 __bin__ 二进制旁路。用于 agent 视觉自查",
 			"T2", false, false, true, kScreenshotParams, 5, &_tool_render_screenshot },

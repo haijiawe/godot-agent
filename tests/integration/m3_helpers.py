@@ -97,6 +97,7 @@ WRITE_ONLY_TOOLS = [
     "editor.scene.open",
     "editor.selection.get",
     "editor.undo",
+    "editor.redo",
     "fs.write",
     "resource.reimport",
     "scene.node.create",
@@ -132,7 +133,8 @@ UNDOABLE_WRITE_TOOLS = [
 ]
 
 # 非 undo 的写档工具（打开场景 / 撤销本身 / 读选中）：它们不该出现在撤销栈里。
-NON_UNDO_WRITE_TOOLS = ["editor.scene.open", "editor.selection.get", "editor.undo"]
+NON_UNDO_WRITE_TOOLS = ["editor.scene.open", "editor.selection.get", "editor.undo",
+                        "editor.redo"]
 
 TIER_VALUES = {"T1", "T2", "T3"}
 
@@ -438,6 +440,7 @@ class M3Handler:
             state["root"] = 1
             state["next_handle"] = 1000
             state["undo"] = []
+            state["redo"] = []
             state["connections"] = set()
             # 已经"发给过本会话"的句柄（全局约定第 4 条：not_found 与 stale_handle
             # 的判据就是它）。只有工具返回过某个句柄，客户端才可能合法地拿回来用。
@@ -911,7 +914,8 @@ class M3Handler:
         if "task_id_present" in self.defects:
             body["task_id"] = None
         seq = self._push_undo(state, f"{AGENT_ACTION_PREFIX}新建 {type_name}",
-                              {"kind": "create", "handles": list(handles)})
+                              {"kind": "create", "handles": list(handles),
+                               "snapshot": {h: dict(model[h]) for h in handles}})
         return self._ok(rid, body, undo_seq=seq)
 
     def _create_steps(self, state, parent, type_name, count, props):
@@ -954,7 +958,8 @@ class M3Handler:
                                   "undo_available": True}, undo_seq=None, dry_run=True)
         body = {"changed": changed, "old_values": old_values}
         seq = self._push_undo(state, f"{AGENT_ACTION_PREFIX}设置属性",
-                              {"kind": "set", "handle": handle, "old": old_values})
+                              {"kind": "set", "handle": handle, "old": old_values,
+                               "new": dict(new_props)})
         return self._ok(rid, body, undo_seq=seq)
 
     def _tool_scene_node_delete(self, rid, args, state, dry_run):
@@ -1027,7 +1032,9 @@ class M3Handler:
         model[handle]["index"] = len(kids) if index < 0 else index
         seq = self._push_undo(state, f"{AGENT_ACTION_PREFIX}移动 {model[handle]['name']}",
                               {"kind": "reparent", "handle": handle,
-                               "parent": old_parent, "index": old_index})
+                               "parent": old_parent, "index": old_index,
+                               "new_parent": new_parent,
+                               "new_index": model[handle]["index"]})
         return self._ok(rid, {"old_parent_path": old_parent_path, "old_index": old_index},
                         undo_seq=seq)
 
@@ -1087,9 +1094,33 @@ class M3Handler:
                 break
             rec = stack.pop(idx)
             self._apply_inverse(state, rec)
+            state["redo"].append(rec)
             undone += 1
             names.append(rec["name"])
         return self._ok(rid, {"undone": undone, "action_names": names}, undo_seq=None)
+
+    def _tool_editor_redo(self, rid, args, state, dry_run):
+        steps = args.get("steps", 1)
+        agent_only = args.get("agent_only", True)
+        if isinstance(steps, bool) or not isinstance(steps, int) or steps < 1 or steps > 100:
+            raise FakeToolError(E_INVALID_PARAMS, "steps 应在 [1,100] 之间",
+                                data={"param": "steps"})
+        stack = state["redo"]
+        redone, names = 0, []
+        for _ in range(steps):
+            idx = None
+            for i in range(len(stack) - 1, -1, -1):
+                if not agent_only or stack[i]["name"].startswith(AGENT_ACTION_PREFIX):
+                    idx = i
+                    break
+            if idx is None:
+                break
+            rec = stack.pop(idx)
+            self._apply_forward(state, rec)
+            state["undo"].append(rec)
+            redone += 1
+            names.append(rec["name"])
+        return self._ok(rid, {"redone": redone, "action_names": names}, undo_seq=None)
 
     def _tool_editor_selection_get(self, rid, args, state, dry_run):
         return self._ok(rid, {"nodes": []}, undo_seq=None)
@@ -1141,6 +1172,8 @@ class M3Handler:
         rec = {"name": name}
         rec.update(payload)
         state["undo"].append(rec)
+        # 新动作会截断 redo 分支，和真实 UndoRedo 一致。
+        state["redo"] = []
         if "undo_seq_zero" in self.defects:
             return 0
         return len(state["undo"])
@@ -1166,6 +1199,25 @@ class M3Handler:
                 model[rec["handle"]]["index"] = rec["index"]
         elif kind == "connect":
             state["connections"].discard(rec["key"])
+
+    def _apply_forward(self, state, rec):
+        model = self._scene(state)
+        kind = rec["kind"]
+        if kind == "create":
+            model.update(rec["snapshot"])
+        elif kind == "delete":
+            for h in rec["snapshot"]:
+                model.pop(h, None)
+        elif kind == "set":
+            for key, value in (rec["new"] or {}).items():
+                if rec["handle"] in model:
+                    model[rec["handle"]]["props"][key] = value
+        elif kind == "reparent":
+            if rec["handle"] in model:
+                model[rec["handle"]]["parent"] = rec["new_parent"]
+                model[rec["handle"]]["index"] = rec["new_index"]
+        elif kind == "connect":
+            state["connections"].add(rec["key"])
 
 
 # --- 工具元数据表（照抄 specs/tools/scene.toml）--------------------------------
@@ -1193,6 +1245,7 @@ TOOL_CAPABILITY = {
     "scene.node.reparent": "scene.write",
     "scene.signal.connect": "scene.write",
     "editor.undo": "editor.undo",
+    "editor.redo": "editor.redo",
     "editor.selection.get": "editor.select",
     "editor.scene.open": "editor.scene",
     "fs.write": "resource.write",
@@ -1206,7 +1259,7 @@ TOOL_TIER = {
     "render.screenshot": "T2",
     "scene.node.create": "T1", "scene.node.delete": "T1", "scene.node.set": "T1",
     "scene.node.reparent": "T1", "scene.signal.connect": "T2",
-    "editor.undo": "T1", "editor.selection.get": "T1", "editor.scene.open": "T2",
+    "editor.undo": "T1", "editor.redo": "T1", "editor.selection.get": "T1", "editor.scene.open": "T2",
     "fs.write": "T2", "resource.reimport": "T2",
 }
 
@@ -1264,6 +1317,8 @@ TOOL_PARAMS = {
                                 max=15)],
     "editor.undo": [_p("steps", "int", False, "撤销几步", default=1, min=1, max=100),
                     _p("agent_only", "bool", False, "只撤 agent 的历史", default=True)],
+    "editor.redo": [_p("steps", "int", False, "重做几步", default=1, min=1, max=100),
+                    _p("agent_only", "bool", False, "只重做 agent 的历史", default=True)],
     "editor.selection.get": [],
     "editor.scene.open": [_p("path", "path", True, "res:// 下的 .tscn 路径"),
                           _p("reload", "bool", False, "重新从磁盘加载", default=False)],

@@ -1,21 +1,22 @@
 # ============================================================================
 # specs/tools/audio.toml — audio 命名空间的工具定义
 #
-# 只做音频总线的最小读写：列出现有 bus，改一条 bus 的音量/静音。不做创建/
-# 删除 bus——那是 AudioBusLayout 资源的改动，属于资源/文件工具的范围。
+# 音频总线与效果器：列总线、改音量/静音、建删总线、挂/摘/启停效果器。
+# 改动只作用于运行中的 AudioServer，不写回 AudioBusLayout 资源文件——重启后
+# 回到项目布局；要持久化请按项目的资源流程改 default_bus_layout.tres。
 #
-# 改音量/静音是"改运行中的可听状态"，不进 UndoRedo（undo=false）：撤销栈是
-# 给场景文档用的，用户按 Ctrl+Z 不该把音量弹回去。靠 dry_run 兜底。
+# 这些是"改运行中的可听状态"，不进 UndoRedo（undo=false）：撤销栈是给场景
+# 文档用的，用户按 Ctrl+Z 不该把音量或总线表弹回去。靠 dry_run 兜底。
 #
 # 能力位复用 engine.read / scene.write，不新增位。
 # ============================================================================
 
 namespace = "audio"
-description = "音频总线：列总线、改音量与静音"
+description = "音频总线与效果器：列总线、改音量/静音、建删总线、挂/摘/启停效果器"
 
 [[tool]]
 name       = "audio.bus.list"
-summary    = "列出音频总线：名称、索引、音量 dB、是否静音/独奏"
+summary    = "列出音频总线：名称、索引、音量 dB、是否静音/独奏、效果器链"
 capability = "engine.read"
 tier       = "T1"
 undo       = false
@@ -29,7 +30,7 @@ unsupported，而不是假装有 0 条总线。
 
 [[tool.returns]]
 fields      = ["buses", "count"]
-notes       = "buses 元素为 {index, name, volume_db, mute, solo}；count 是总线数，与数组长度一致。"
+notes       = "buses 元素为 {index, name, volume_db, mute, solo, effects}；effects 元素为 {index, type, enabled}；count 是总线数，与数组长度一致。"
 
 # ---------------------------------------------------------------------------
 
@@ -74,3 +75,178 @@ description = "是否静音；省略则不改"
 [[tool.returns]]
 fields      = ["bus", "index", "old_volume_db", "new_volume_db", "old_mute", "new_mute", "changed"]
 notes       = "dry_run 时没有 changed，改为 would_set=true；changed=false 时只回 bus/index/volume_db/mute（当前值）。总线不存在回 not_found，data.available 是总线名数组。"
+
+# ---------------------------------------------------------------------------
+
+[[tool]]
+name       = "audio.bus.create"
+summary    = "新建一条音频总线（追加在 Master 之后；运行状态，不写回布局文件）"
+capability = "scene.write"
+tier       = "T2"
+undo       = false
+dry_run    = true
+async      = false
+errors     = ["unsupported", "conflict", "invalid_params"]
+details    = """
+总线名 1..64 字符且必须唯一；重名回 conflict 并带 data.existing_index。
+
+新总线一律追加到总线表末尾（index = count-1），不提供插入位置：插到 Master
+前面会让 Master 不再是 0 号，所有按索引写的路由含义都会变。
+
+只改运行中的 AudioServer，不落盘。dry_run 回 would_index 与 would_create=true。
+"""
+
+[[tool.params]]
+name        = "name"
+type        = "string"
+required    = true
+description = "新总线名（1..64 字符，必须唯一），例如 Music / SFX"
+
+[[tool.returns]]
+fields      = ["name", "index", "count", "created"]
+notes       = "index 是新建总线的下标，count 是操作后的总线数。dry_run 用 would_index / would_create=true 代替 index / created。"
+
+# ---------------------------------------------------------------------------
+
+[[tool]]
+name       = "audio.bus.delete"
+summary    = "删除一条音频总线（Master 不能删；运行状态，不写回布局文件）"
+capability = "scene.write"
+tier       = "T2"
+undo       = false
+dry_run    = true
+async      = false
+errors     = ["unsupported", "not_found", "invalid_params"]
+details    = """
+按名字删除总线。index 0（Master）拒绝，回 invalid_params：Master 是根总线，
+删掉会让所有输出失去终点。删除会连带丢掉这条总线上的效果器，回包里
+removed_effects 报数量。
+
+只改运行中的 AudioServer，不落盘。dry_run 回 would_delete=true。
+"""
+
+[[tool.params]]
+name        = "bus"
+type        = "string"
+required    = true
+description = "要删除的总线名；Master 不能删"
+
+[[tool.returns]]
+fields      = ["bus", "index", "removed_effects", "count", "deleted"]
+notes       = "count 是操作后的总线数；dry_run 时没有 removed_effects/deleted，改为 would_delete=true。"
+
+# ---------------------------------------------------------------------------
+
+[[tool]]
+name       = "audio.effect.add"
+summary    = "给总线追加一个 AudioEffect（运行状态，不进撤销栈），支持 dry_run"
+capability = "scene.write"
+tier       = "T2"
+undo       = false
+dry_run    = true
+async      = false
+errors     = ["unsupported", "not_found", "invalid_params", "internal_error"]
+details    = """
+type 必须是 ClassDB 里可实例化的 AudioEffect 子类（如 AudioEffectReverb /
+AudioEffectDelay / AudioEffectEQ6），否则回 invalid_params。效果器一律追加到
+链尾，不提供插入位置。
+
+效果器是运行状态，不落盘。dry_run 只校验类型与总线，不实例化对象。
+"""
+
+[[tool.params]]
+name        = "bus"
+type        = "string"
+required    = true
+description = "目标总线名"
+
+[[tool.params]]
+name        = "type"
+type        = "string"
+required    = true
+description = "AudioEffect 子类名，如 AudioEffectReverb"
+
+[[tool.params]]
+name        = "enabled"
+type        = "bool"
+required    = false
+default     = true
+description = "挂上后是否启用，默认 true"
+
+[[tool.returns]]
+fields      = ["bus", "type", "index", "enabled", "effect_count", "added"]
+notes       = "index 是效果器在链上的下标，effect_count 是操作后的数量。dry_run 用 would_index / would_add=true 代替 index / added。"
+
+# ---------------------------------------------------------------------------
+
+[[tool]]
+name       = "audio.effect.remove"
+summary    = "移除总线上的一个效果器（运行状态，不进撤销栈），支持 dry_run"
+capability = "scene.write"
+tier       = "T2"
+undo       = false
+dry_run    = true
+async      = false
+errors     = ["unsupported", "not_found", "invalid_params"]
+details    = """
+按总线名 + 效果器下标移除。下标越界回 invalid_params，data.count 是当前链长。
+dry_run 回 would_remove=true，不调用 remove_bus_effect。
+"""
+
+[[tool.params]]
+name        = "bus"
+type        = "string"
+required    = true
+description = "目标总线名"
+
+[[tool.params]]
+name        = "effect"
+type        = "int"
+required    = true
+min         = 0
+max         = 1024
+description = "效果器下标（0 起，audio.bus.list 可读）"
+
+[[tool.returns]]
+fields      = ["bus", "index", "type", "effect_count", "removed"]
+notes       = "type 是移除前的效果器类名；dry_run 时没有 effect_count/removed，改为 would_remove=true。"
+
+# ---------------------------------------------------------------------------
+
+[[tool]]
+name       = "audio.effect.set"
+summary    = "启用/停用总线上的一个效果器（运行状态，不进撤销栈），支持 dry_run"
+capability = "scene.write"
+tier       = "T2"
+undo       = false
+dry_run    = true
+async      = false
+errors     = ["unsupported", "not_found", "invalid_params"]
+details    = """
+按总线名 + 效果器下标启用/停用。状态没变时直接回 changed=false；dry_run 回
+old_enabled/new_enabled 与 would_set=true。
+"""
+
+[[tool.params]]
+name        = "bus"
+type        = "string"
+required    = true
+description = "目标总线名"
+
+[[tool.params]]
+name        = "effect"
+type        = "int"
+required    = true
+min         = 0
+max         = 1024
+description = "效果器下标（0 起）"
+
+[[tool.params]]
+name        = "enabled"
+type        = "bool"
+required    = true
+description = "是否启用该效果器"
+
+[[tool.returns]]
+fields      = ["bus", "index", "old_enabled", "new_enabled", "changed"]
+notes       = "changed=false 时只回 bus/index/enabled（当前值）。dry_run 时没有 changed，改为 would_set=true。"

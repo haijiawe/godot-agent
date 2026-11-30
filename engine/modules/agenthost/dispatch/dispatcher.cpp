@@ -35,12 +35,12 @@ constexpr int kReadOnlyCapabilityCount = int(sizeof(kReadOnlyCapabilities) / siz
 
 // 编辑器启动档。与 specs/capabilities.toml 的 [profiles.editor] 一一对应。
 //
-// 与只读档的差别是下面这 8 个能力位：
+// 与只读档的差别是下面这 9 个能力位：
 //   scene.write / resource.write / fs.write / editor.scene / editor.select /
-//   editor.undo / undo.inspect / editor.ui.write
+//   editor.undo / editor.redo / undo.inspect / editor.ui.write
 //
-// 其中 6 个是"改动必然进撤销栈"的（scene/resource 改动、开场景、改选中、撤销本身、
-// 读撤销栈）；fs.write 与 editor.ui.write 是例外，理由见下面各自的注释。
+// 其中 7 个围绕撤销栈（改动、开场景、改选中、撤销、重做、读栈）；
+// fs.write 与 editor.ui.write 是例外，理由见下面各自的注释。
 //
 // 危险档（editor.ui.input / editor.ui.dialog 等）**不在**这里：它们要
 // --agent-allow-danger（已实现，见 set_danger_launch()）。少一个能力位只是
@@ -56,6 +56,7 @@ const char *const kEditorWriteCapabilities[] = {
 	"editor.scene",
 	"editor.select",
 	"editor.undo",
+	"editor.redo",
 	"undo.inspect",
 	// editor.ui.write 是"动用户的视线不动项目内容"的那一类（切主屏幕、聚焦、
 	// 换工具模式、开关面板）。它**刻意不进 UndoRedo**：撤销栈是给场景内容用的，
@@ -287,7 +288,7 @@ const char *const *Dispatcher::read_only_capabilities(int &r_count) {
 }
 
 void Dispatcher::set_editor_launch() {
-	// 只读 7 个 + 写入 8 个 = [profiles.editor] 的 15 个（两边都从常量数组拼，不另抄一份）。
+	// 只读 7 个 + 写入 9 个 = [profiles.editor] 的 16 个（两边都从常量数组拼，不另抄一份）。
 	// 用叠加而不是另抄一份完整清单：两份清单一旦哪天不同步，
 	// 症状是"某个读工具在写模式下消失了"，很难查。
 	launch_capabilities_.clear();
@@ -305,9 +306,9 @@ const char *const *Dispatcher::editor_write_capabilities(int &r_count) {
 }
 
 void Dispatcher::set_danger_launch() {
-	// 只读 7 + 写入 8 + 危险 8 + 反射创建 1，去重后 23 个。
+	// 只读 7 + 写入 9 + 危险 8 + 反射创建 1，fs.write 重复一次，去重后 24 个。
 	// fs.write 在写入组与危险组里都出现，叠加时 HashSet 自然去重。
-	// 仍然用叠加而不是另抄一份 23 项的完整清单：两份清单一旦不同步，
+	// 仍然用叠加而不是另抄一份 24 项的完整清单：两份清单一旦不同步，
 	// 症状是"某个工具在危险档下反而不见了"，比多给一个能力位更难查。
 	launch_capabilities_.clear();
 	for (int i = 0; i < kReadOnlyCapabilityCount; i++) {
@@ -771,7 +772,11 @@ uint64_t Dispatcher::on_frame(uint64_t p_budget_us) {
 	llm_tick();
 
 	const uint64_t used = OS::get_singleton()->get_ticks_usec() - start;
-	frame_budget_used_us_.observe(used);
+	if (skip_next_frame_sample_) {
+		skip_next_frame_sample_ = false;
+	} else {
+		frame_budget_used_us_.observe(used);
+	}
 	return used;
 }
 
@@ -1386,6 +1391,15 @@ Dictionary Dispatcher::get_metrics() const {
 	// 只有工具函数本身。回答"哪个工具慢"要看这一份。
 	m["tool_time"] = _histogram_dict(tool_time_us_, "count");
 	return m;
+}
+
+void Dispatcher::reset_metrics() {
+	// 只清直方图，不清计数：requests_total 是"这个进程一共服务了多少"，
+	// 清掉之后外部对账（before + delta == after）就永久失真了。
+	request_latency_us_.reset();
+	frame_budget_used_us_.reset();
+	tool_time_us_.reset();
+	skip_next_frame_sample_ = true;
 }
 
 Dispatcher::CallResult Dispatcher::_method_stats(const Session &r_session, const Dictionary &p_params) const {

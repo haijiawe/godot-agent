@@ -142,6 +142,11 @@ public:
 	// 最近一步撤销动作的名字，给 undo.inspect 用。
 	virtual String current_action_name() const = 0;
 
+	// 下一步将被重做的动作名（redo 栈顶）。没有可重做的返回空串。
+	// 给 editor.redo(agent_only=true) 用：它必须在执行前判断这一步是不是
+	// agent 自己做的，事后就来不及了。
+	virtual String next_redo_action_name() const = 0;
+
 	// ---- 干跑（docs/07 §3）----
 	// begin_dry_run 之后，add_* 只往计划里写，不碰 UndoRedo；commit() 返回计划本身。
 	// 这样工具实现**不需要**为 dry_run 分支：同一串登记代码，两种落点。

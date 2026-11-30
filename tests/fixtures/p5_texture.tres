@@ -1,0 +1,11 @@
+[gd_resource type="GradientTexture2D" format=3]
+
+; P5 贴图夹具：不依赖导入管线，headless 下也能直接 ResourceLoader::load。
+
+[sub_resource type="Gradient" id="Gradient_P5"]
+colors = PackedColorArray(1, 0, 0, 1, 0, 0, 1, 1)
+
+[resource]
+gradient = SubResource("Gradient_P5")
+width = 64
+height = 64

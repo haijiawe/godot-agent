@@ -268,17 +268,17 @@ rustc 1.100.0（`D:\Dev\cargo\bin`）。机器：i5-14600KF 20 线程 / 32GB。
 | 里程碑 | 状态 |
 |---|---|
 | 引擎模块（C++） | 构建通过；`bin\godot.windows.editor.x86_64.exe` 可用 |
-| 工具面 | 规格 78 个，**全部已实现**（scene 18 / resource 12 / editor_ui 25 / runtime 6 / logs 2 / script 4 / animation 3 / tilemap+gridmap 4 / audio 2 / material 2；其中 11 个 T3 在危险档可见、`engine.classdb.call/set` 只在 full 档；runtime 的控制/注入/步进 4 个只在游戏进程 + 危险档可见） |
-| 端到端 | `tests/integration/` 十三组真引擎：M1 331 / M3 134 / UI 113 / T3 138 / P1 96 / M4 79 / game 62 / runtime 64 / batch 81 / logs 39 / script 87 / P5 109 / onboarding 18，全 0 失败（T3 / logs / script / onboarding 各 1 条已知 WARN，见下） |
-| 单测 / 基准 | `tests/unit/run.py` 23 条纯 Python，秒级；`benchmarks/b1_idle.py` 空闲帧预算 p50 1 / p95 3 / max 159 µs，`b4_undo_cycle.py` 3 轮 6–8 ms/事务 |
+| 工具面 | 规格 90 个，**全部已实现**（scene 19 / resource 12 / editor_ui 25 / runtime 6 / logs 2 / script 4 / animation 6 / tilemap+gridmap 6 / audio 7 / material 3；其中 13 个 T3 在危险档可见、`engine.classdb.call/set` 只在 full 档；runtime 的控制/注入/步进 4 个只在游戏进程 + 危险档可见） |
+| 端到端 | `tests/integration/` 十四组真引擎：M1 331 / M3 143 / UI 113 / T3 138 / P1 96 / M4 79 / game 75 / runtime 64 / batch 81 / logs 39 / script 87 / P5 198 / lifecycle 20 / onboarding 18，全 0 失败（T3 / logs / script / onboarding 各 1 条已知 WARN，见下） |
+| 单测 / 基准 | `tests/unit/run.py` 23 条纯 Python，秒级；`benchmarks/b1_idle.py` 空闲帧预算 p50 1 / p95 3 / max 55 µs，`b4_undo_cycle.py` 真 undo→redo 3 轮 6–8 ms/事务 |
 | 上手 / 插件 | `tools/onboarding-check.py` 真机 18 PASS / 1 WARN / 约 8 s；`examples/plugin-prototype` 打印 `PLUGIN_PROBE_PASS`（能力位 4、工具 19、dry_run 未改状态） |
 | 真模型（外部） | `llm_e2e.py` 九条任务连跑 9/9 通过（52 次工具调用，其中 4 次失败是任务故意设的障碍；确认门签字重试 1 次）；t8/t9 是负向能力（撞墙能不能自己绕、做不成会不会胡来），判据由脚本走 RPC 独立核对，不看模型自述。另有 `llm_bigscene.py` 用 400 兄弟节点 + 12 层深链压上下文与深度上限，3/3 通过 |
 | 引擎内 LLM 循环 | `agent.llm.{config,start,state,cancel}` + 面板输入框；HTTP/SSE 用 `HTTPClient`+`TLSOptions`（零新增依赖），每帧推一步；真机跑通「在 Main 下建 Crate」三步，`scene.node.find` 独立核对；配置住 `EditorSettings` 的 `agenthost/llm/*`（api_key 明文，不进仓库）。**视觉闭环已通**：截图 `base64` 转 `image_url` 内容块（tool 消息只收文本，图片走随后 user 消息），模型看过即移除；P3 加 4 固定视角（`view=top/front/right/back`，截完恢复相机）、`save_to` 落 PNG、`vision_mode=auto|always|never` + 每步图片预算；`llm_vision.py` 14/14、auto `images_sent=1`、never `images_sent=0` |
 | 控制面（Rust） | `cargo test --workspace --offline` 全绿 |
 | 发布 | `tools/package.py` 产出 `dist/`（`--check` 八项全绿）；`tools/rebase-check.py` 的 local 与 clone 两种模式都演练过上游 rebase |
 | 事件流 | 9 条事件全部有采集源（`agent.subscribe` 的 `unavailable` 正常为空）；`task.*` 由 `event/TaskQueue` 帧切片队列产生，生产者是 `resource.reimport` 的 `async=true`、`resource.reimport_all`（上限 8 任务 / 每帧 2 ms）与 `runtime.step`（帧门控，一帧只记一次） |
-| 游戏模式 | 不带 `--editor` 起真游戏进程：**不崩**（2026-11-18 前是 0xC0000005），`hello.mode="game"`、`editor.*` 能力位工具全隐藏（只读 21 / 写档 32 个后端工具，含 runtime 的三个读侧工具与 logs 的两个只读工具）、依赖撤销栈的写工具自动降级、确认门照旧生效。回归 `run_engine.py --tests game`（game 62 条） |
-| 危险档 | `--agent-allow-danger` → 23 能力位 / 72 工具（只读 7/28、写档 15/60；编辑器进程里比写档多出的 12 个，runtime 控制/注入/步进 4 个只在游戏进程出现）；`engine.reflect.create` 刻意分级进危险档（仅实例化不执行方法，见 docs/07 §1）；风险分级与确认门见 docs/07 §6、docs/14 §4.2 |
+| 游戏模式 | 不带 `--editor` 起真游戏进程：**不崩**（2026-11-18 前是 0xC0000005），`hello.mode="game"`、`editor.*` 能力位工具全隐藏（只读 21 / 写档 41 个后端工具，含 runtime 的三个读侧工具与 logs 的两个只读工具）、依赖撤销栈的写工具自动降级、确认门照旧生效。回归 `run_engine.py --tests game`（game 75 条） |
+| 危险档 | `--agent-allow-danger` → 24 能力位 / 84 工具（只读 7/28、写档 16/72；编辑器进程里比写档多出的 12 个，runtime 控制/注入/步进 4 个只在游戏进程出现）；`engine.reflect.create` 刻意分级进危险档（仅实例化不执行方法，见 docs/07 §1）；风险分级与确认门见 docs/07 §6、docs/14 §4.2 |
 
 **判断"有哪些工具"只认两处**：`specs/tools/*.toml`（定过规格的）与真机 `tools.list`（当前可达的）。
 两者数目不同是正常的（T3 危险工具需要危险档）。

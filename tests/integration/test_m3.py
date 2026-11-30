@@ -526,6 +526,46 @@ def _group_h_undo(c: Checker, rpc_w, baseline_names):
          "specs/tools/scene.toml editor.undo param agent_only")
 
 
+def _group_h2_redo(c: Checker, rpc_w):
+    """H2：editor.redo（真栈重做，不是再执行一次写操作）。"""
+    ok_c, rc = call_tool(rpc_w, "scene.node.create",
+                         {"type": "Node3D", "name": f"{TEST_PREFIX}Redo"})
+    if not c.ok(ok_c, "H11 redo 前置：create 成功", "ok=true", _describe(ok_c, rc),
+                "specs/tools/scene.toml scene.node.create"):
+        return
+
+    ok0, err0 = call_tool(rpc_w, "editor.redo", {"steps": 0})
+    c.ok(not ok0 and isinstance(err0, RpcError) and err0.code == E_INVALID_PARAMS,
+         "H12 editor.redo steps=0 → -32602", E_INVALID_PARAMS, _describe(ok0, err0),
+         "specs/tools/scene.toml editor.redo param steps min=1")
+
+    ok_u, ru = call_tool(rpc_w, "editor.undo", {"steps": 1, "agent_only": True})
+    c.ok(ok_u, "H13 redo 前置：撤销 create 成功", "ok=true", _describe(ok_u, ru),
+         "specs/tools/scene.toml editor.undo")
+    ok_t, tree_gone = tree_get(rpc_w)
+    c.ok(ok_t and _find_by_name((tree_gone or {}).get("nodes"), f"{TEST_PREFIX}Redo") is None,
+         "H14 撤销后节点消失", "不在了", _names((tree_gone or {}).get("nodes"))[:8],
+         "docs/07：撤销回滚状态")
+
+    ok_r, rr = call_tool(rpc_w, "editor.redo", {"steps": 1, "agent_only": True})
+    body = (rr or {}).get("result") or {}
+    c.ok(ok_r and body.get("redone") == 1, "H15 editor.redo 重做 1 个动作",
+         1, _describe(ok_r, rr), "specs/tools/scene.toml editor.redo returns")
+    ok_t, tree_back = tree_get(rpc_w)
+    c.ok(ok_t and _find_by_name((tree_back or {}).get("nodes"), f"{TEST_PREFIX}Redo") is not None,
+         "H16 重做后节点真的回来了", "能查到", _names((tree_back or {}).get("nodes"))[:8],
+         "docs/07：redo 必须真的重放，不是只加计数")
+
+    ok_r2, rr2 = call_tool(rpc_w, "editor.redo", {"steps": 1, "agent_only": True})
+    c.ok(ok_r2 and ((rr2 or {}).get("result") or {}).get("redone") == 0,
+         "H17 没有可重做时 redone == 0（不报错）", 0, _describe(ok_r2, rr2),
+         "editor.redo 的收尾语义与 undo 一致")
+
+    ok_clean, rclean = call_tool(rpc_w, "editor.undo", {"steps": 1, "agent_only": True})
+    c.ok(ok_clean, "H18 redo 测试收尾：再撤销一次", "ok=true", _describe(ok_clean, rclean),
+         "测试必须自己收尸")
+
+
 def _group_e_delete(c: Checker, rpc_w):
     """E：scene.node.delete（removed / removed_subtree_nodes / 撤销复原）。"""
     ok_p, rp = call_tool(rpc_w, "scene.node.create",
@@ -802,6 +842,13 @@ def run_contract_suite(host: str, port: int, c: Checker) -> None:
             _group_h_undo(c, rpc_w, baseline_names)
         except Exception as e:  # noqa: BLE001
             c.ok(False, "H 组：未抛异常", "正常返回", f"{type(e).__name__}: {e}")
+
+        if not c.quiet:
+            print("\n-- H2 editor.redo --")
+        try:
+            _group_h2_redo(c, rpc_w)
+        except Exception as e:  # noqa: BLE001
+            c.ok(False, "H2 组：未抛异常", "正常返回", f"{type(e).__name__}: {e}")
 
         if not c.quiet:
             print("\n-- E scene.node.delete --")

@@ -11,7 +11,7 @@ forbidden: []
 这份文件是**给下一个会话（人或 agent）的第一份读物**。它只写"现在真实是什么样、
 从哪继续、怎么验证"。设计理由在 `docs/`，硬规则在 `AGENTS.md`，这里不复述。
 
-最后更新：2026-11-30（P7：单测 / 基准 / 插件原型 / 上手流程落地后）。当前提交见 `git log -1`；本文件随每次功能提交一起改。
+最后更新：2026-11-30（P8：redo / b1 窗口化 / P5 深度 / lifecycle 真机闭环）。当前提交见 `git log -1`；本文件随每次功能提交一起改。
 
 ---
 
@@ -19,11 +19,11 @@ forbidden: []
 
 引擎内模块（C++）+ Rust 控制面 + Python 验证脚本，**全部已落地并在真机上跑通**：
 
-- 工具面 **78 个 / 202 个参数**，规格里的每一个都真机可见、可用。
-- 十三套真机集成测试全绿：**M1 331 / M3 134 / UI 113 / T3 138 / P1 96 / M4 79 / game 62 / runtime 64
-  / batch 81 / logs 39 / script 87 / P5 109 / onboarding 18**，0 失败（T3 / logs / script / onboarding 各 1 条已知 WARN）。
-- 纯 Python 单测 **23 条**（`tests/unit`，秒级）；基准 `b1_idle` p50 1 / p95 3 / max 159 µs，
-  `b4_undo_cycle` 3 轮、每事务 6–8 ms；薄插件原型 `PLUGIN_PROBE_PASS`；
+- 工具面 **90 个 / 235 个参数**，规格里的每一个都真机可见、可用。
+- 十四套真机集成测试全绿：**M1 331 / M3 143 / UI 113 / T3 138 / P1 96 / M4 79 / game 75 / runtime 64
+  / batch 81 / logs 39 / script 87 / P5 198 / lifecycle 20 / onboarding 18**，0 失败（T3 / logs / script / onboarding 各 1 条已知 WARN）。
+- 纯 Python 单测 **23 条**（`tests/unit`，秒级）；基准 `b1_idle` p50 1 / p95 3 / max 55 µs，
+  `b4_undo_cycle` 真 undo→redo 3 轮、每事务 6–8 ms；薄插件原型 `PLUGIN_PROBE_PASS`；
   上手回放 `tools/onboarding-check.py` 18 PASS / 1 WARN / 约 8 s。
 - 真模型验收：`llm_e2e.py` 九条 9/9；`llm_bigscene.py` 400 兄弟 + 12 层深链 3/3。
 - 引擎内 LLM 循环（`agent.llm.*` + 停靠面板）真机跑通。
@@ -41,8 +41,11 @@ forbidden: []
   当前仓库没配 remote、未 push。
 
 **P7 也已落地**：单测 / 基准 / 薄插件原型 / 上手流程（见 §4）；
-**真人盲测尚未执行**，需要外部参与者（方法写在 `docs/20` §6，未伪造结果）。
-P5 的四类域宽度、P6 的 MCP SSE/事件/resources 均已落地（见 §4）。
+**P8 已落地**：`editor.redo` 真回归、b1 空闲 max 窗口化归因、P5 四类域深度、
+`editor.run.scene` 真起停与 `engine.quit` 真退出码（lifecycle 20/0）。
+**真人盲测包已就绪**（`examples/blind-test-kit/`，可打成 `dist/blind-test-kit-*.zip`），
+但**真人结果尚未执行**，需要外部参与者（方法写在 `docs/20` §6，未伪造结果）。
+P6 的 MCP SSE/事件/resources 均已落地（见 §4）。
 
 ### 0.1 开发到哪了（2026-11-24 快照；2026-11-30 补 script 三件）
 
@@ -52,22 +55,26 @@ P5 的四类域宽度、P6 的 MCP SSE/事件/resources 均已落地（见 §4�
 |---|---|
 | ① 运行时闭环（冻结时钟 / 注入命名 action / 读运行时状态） | ✅ 提交 `1bc0699`（runtime 五个工具） |
 | ② 快赢三件：`tools.batch` / `script.test_run` / `logs.read`+`logs.list` | ✅ 本次提交 |
-| ④ 域宽度（script 三件 + P5 四类） | ✅ 2026-11-30（`script.create` / `script.patch`）；P5 补 animation 3 / tilemap+gridmap 4 / audio 2 / material 2，真机 `--tests p5` 109/0 |
+| ④ 域宽度（script 三件 + P5 四类） | ✅ 2026-11-30（`script.create` / `script.patch`）；P5 最小闭环后又补深度：animation stop/queue/blend、tilemap/gridmap 批量、audio 建删 bus + 效果器链、material 贴图路径，真机 `--tests p5` 198/0 |
 | — 补：`scene.node.set` 的 OBJECT 属性赋值（docs/16 §7.58） | ✅ 本次提交（G11 从缺口探针转为 22 条正例） |
 | — 补：游戏运行模式必然崩溃（`EditorNode` 裸解引用） | ✅ 提交 `e848893`，并有常驻回归 `--tests game` |
-| — 补：P4 运行时步进 / 句柄属性 / `classdb.create` 属性包 | ✅ `runtime.step`（帧门控 async）、`resource.get/set`、`engine.classdb.create { properties? }`；P1 96/0、runtime 64/0、game 62/0 |
+| — 补：P4 运行时步进 / 句柄属性 / `classdb.create` 属性包 | ✅ `runtime.step`（帧门控 async）、`resource.get/set`、`engine.classdb.create { properties? }`；当时 P1 96/0、runtime 64/0、game 62/0（game 现已 75/0） |
 
 **下一步从这里接**（P0–P7 已完成；以下只剩已知边界，不是未开工）：
 
 1. **③ 视觉**：✅ P3 完成。单视角→4 固定视角、`save_to`、`vision_mode` 路由与预算；
    真机 `llm_vision.py` 14/14。仍缺 hi-godot 的 `game` / `cinematic` 视角。
-2. **④ 域宽度**：✅ P5 完成（animation 3 / tilemap+gridmap 4 / audio 2 / material 2，
-   `--tests p5` 109/0）；仍缺动画队列/混合、TileMap 批量、音频效果器。
+2. **④ 域宽度**：✅ P5 完成并加深（animation 6 / tilemap+gridmap 6 / audio 7 / material 3，
+   `--tests p5` 198/0）；anim/audio/material 仍是运行状态、不写回资源文件。
 3. **⑤ 薄插件原型**：✅ P7 完成（`examples/plugin-prototype`，`PLUGIN_PROBE_PASS`）；
    结论与替代不了的边界见 `docs/19`。
 4. **P6 MCP**：✅ 已完成。stdio + SSE、事件转发、`resources/list|read`；`cargo test -p agenthost-mcp` 55 条（含 SSE 端到端与 resources 沙箱）。
 5. **P7 工程化**：✅ 单测 23 / `b1_idle` + `b4_undo_cycle` / 插件原型 / `onboarding-check.py`
    18 PASS + 1 WARN。**真人盲测未做**，需要用户安排外部参与者，方法见 `docs/20` §6。
+6. **P8 边界**：✅ `editor.redo`；✅ b1 max 55 µs；✅ P5 深度；✅ `--tests lifecycle`
+   （run.scene 真起停 + quit 退出码 7）；✅ 真人盲测包（独立工程 + `rpc.py` +
+   `verify.py` + 评分表，模拟 transcript 端到端自测 7/7）。剩余：**真人盲测未执行**
+   （需要外部参与者）；audio 布局与 material 改动不落盘（刻意不碰文件）。
 
 ### 0.2 这台验证机的工具链（2026-11-29，路径以 §1 为准）
 
@@ -148,7 +155,7 @@ python tools/pre-commit.py
 与 `dist/`、与所有脚本里写死的路径都不一致，而且会触发一次近六分钟的全量重编。
 
 三校验（改 specs 或工具后必跑）：`tools/check-layout.py`、`tools/gen-protocol.py --check`、
-`tools/gen-schema.py --check`（78 工具 / 202 参数）。控制面：`cd control-plane; cargo test --workspace --offline`。
+`tools/gen-schema.py --check`（90 工具 / 235 参数）。控制面：`cd control-plane; cargo test --workspace --offline`。
 
 ---
 
@@ -156,17 +163,17 @@ python tools/pre-commit.py
 
 | 项目 | 数字 |
 |---|---|
-| 工具规格 | 78 个工具 / 202 个参数（scene 18/55、resource 12/27、editor_ui 25/58、runtime 6/9、logs 2/3、script 4/11、animation 3/6、tilemap+gridmap 4/22、audio 2/3、material 2/8） |
-| 分层 | T1 33 / T2 32 / T3 13 |
-| 启动档可见数 | 只读 **7 能力位 / 28 工具**；写档 **15 / 60**；危险档 **23 / 72**；full 档编辑器内 **74**（runtime 控制/注入/步进 4 个不出现）；游戏进程只读 **21** / 写档 **32** |
-| 集成测试 | M1 331 / M3 134 / UI 113 / T3 138（1 已知 WARN）/ P1 96 / M4 79 / game 62 / runtime 64 / batch 81 / logs 39（1 WARN）/ script 87（1 WARN）/ P5 109 / onboarding 18（1 WARN） |
-| 单测 / 基准 / 上手 | `tests/unit` 23/0；b1 空闲 p50 1 / p95 3 / max 159 µs；b4 3 轮、事务 6–8 ms；`onboarding-check.py` 18 PASS / 1 WARN / 约 8 s；plugin `PLUGIN_PROBE_PASS` |
+| 工具规格 | 90 个工具 / 235 个参数（scene 19/57、resource 12/28、editor_ui 25/58、runtime 6/9、logs 2/3、script 4/11、animation 6/15、tilemap+gridmap 6/29、audio 7/13、material 3/12） |
+| 分层 | T1 34 / T2 43 / T3 13 |
+| 启动档可见数 | 只读 **7 能力位 / 28 工具**；写档 **16 / 72**；危险档 **24 / 84**；full 档编辑器内 **86**（runtime 控制/注入/步进 4 个不出现）；游戏进程只读 **21** / 写档 **41** |
+| 集成测试 | M1 331 / M3 143 / UI 113 / T3 138（1 已知 WARN）/ P1 96 / M4 79 / game 75 / runtime 64 / batch 81 / logs 39（1 WARN）/ script 87（1 WARN）/ P5 198 / lifecycle 20 / onboarding 18（1 WARN） |
+| 单测 / 基准 / 上手 | `tests/unit` 23/0；b1 空闲 p50 1 / p95 3 / max 55 µs；b4 真 undo→redo 3 轮、事务 6–8 ms；`onboarding-check.py` 18 PASS / 1 WARN / 约 8 s；plugin `PLUGIN_PROBE_PASS` |
 | 目录规则 | 51 条登记 / 51 目录 / error 0 warn 0 |
 | 坑清单 | `docs/16-gotchas.md` §7.1 – §7.75（76 条，每条都真实发生过） |
-| 二进制 | 构建于 2026-11-30 10:44:01，sha256 前 16 位 `20d4dce18ab4a840` |
+| 二进制 | 构建于 2026-11-30 12:06:29，sha256 前 16 位 `133a1a970acd1b8e` |
 
 写进代码的断言与这些数字绑定（`control-plane/crates/schema/src/lib.rs` 的
-`tool_count_is_78` / `param_count_is_stable` / `tier_counts_are_stable`）。
+`tool_count_is_90` / `param_count_is_stable` / `tier_counts_are_stable`）。
 **加工具必须同时改这三处断言 + `gen-schema.py` 重生成 + `test_t3.py` 的常量**，
 否则 `cargo test` 与 T3 会红——这是故意的，数字变了应该在 diff 里被看见。
 
@@ -266,11 +273,13 @@ python tools/pre-commit.py
    "拥有事务边界与进程级开关"，GDScript 插件只能包一层。
 2. **三处仍未收口，但已不是“全无”**：
    - **运行时自证**：`runtime.*` 六个工具 + `runtime.step` 帧门控异步步进已落地，
-     真机 `--tests runtime` 64 条；`editor.run.scene` 起停入口也已补。
+     真机 `--tests runtime` 64 条；`editor.run.scene` 真起停与 `engine.quit` 真退出码
+     已在 `--tests lifecycle` 20/0 验证。
    - **视觉**：✅ P3 已补 4 固定视角、`save_to`、`vision_mode` 路由与每步图片预算。
-   - **域宽度**：78 vs hi-godot 120+ ops / tug 157；script 四件已补，P5 又补
-     animation 3 / tilemap+gridmap 4 / audio 2 / material 2；仍缺动画队列/混合、
-     TileMap 批量、音频效果器。
+   - **域宽度**：90 vs hi-godot 120+ ops / tug 157；script 四件与 P5 深度已补：
+     animation stop/queue/blend、tilemap/gridmap 批量、audio 建删 bus + 效果器链、
+     material 贴图路径。仍缺更细的动画曲线编辑、audio 布局落盘（刻意不碰文件）、
+     任意深层子资源属性路径。
 3. **快赢三件已经做完**（对标 hi-godot）：`tools.batch`（原子回滚，批处理）、
    `script.test_run`（跑 GDScript 套件）、`logs.list` / `logs.read`（日志分源）。
    —— 这三件落地后工具面从 44 涨到 55；script.create / patch 再补到 57，P1 后到 64，见 §3。

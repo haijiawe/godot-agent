@@ -277,6 +277,11 @@ public:
 	// 调用方误把 frame_budget 的 p99 当成"单次请求的 p99"。
 	Dictionary get_metrics() const;
 
+	// 清空三份延迟直方图，给基准与排障要"干净窗口"用。计数（requests_total /
+	// errors_total）不清：那是生命周期累计值，清了会让外部对账断掉。
+	// 只允许主线程调用；engine.stats(reset=true) 是唯一入口。
+	void reset_metrics();
+
 private:
 	struct Session {
 		int peer_id = 0;
@@ -671,8 +676,14 @@ private:
 	std::atomic<uint64_t> requests_total_{ 0 };
 	std::atomic<uint64_t> errors_total_{ 0 };
 
-	// 主线程处理一批请求的总耗时（含排队等待）。p99 是 docs/08 的验收指标之一。
+	// 主线程处理一批请求的总耗时（含排队等待）。p99 是 docs/08 的
+	// 验收指标之一。
+	//
+	// reset_metrics() 之后的第一帧不采样：那一帧的 used 里含着"reset 调用本身"
+	// 的工具执行与回包组装（实测约 159 µs），记进去会把干净窗口的 max 污染成
+	// "测量工具自己"的耗时。
 	Histogram frame_budget_used_us_;
+	bool skip_next_frame_sample_ = false;
 
 	// 单条请求从进 _execute 到出响应执行完的耗时。
 	//

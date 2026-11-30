@@ -58,7 +58,7 @@
 分别要 `engine.reflect.*`——`specs/capabilities.toml` 的 `[escalations]` 把这层映射写死了。
 
 **刻意分级**：`engine.reflect.create`（`engine.classdb.create`，已实现）**已在危险档授予**
-（`--agent-allow-danger`，23 个能力位之一）——它只做有界的"实例化一个对象"，
+（`--agent-allow-danger`，24 个能力位之一）——它只做有界的"实例化一个对象"，
 绝不调用任意方法、不执行脚本，`can_instantiate` 守卫挡掉抽象类，与"建一个节点"同量级。
 `engine.reflect.call` / `.write` 是对任意对象执行任意方法/写任意属性，与 `engine.script`
 一样等于放弃全部保证，仍只留给通配档（`--agent-allow-all`，`"*"`）。

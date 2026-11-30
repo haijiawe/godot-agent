@@ -605,6 +605,28 @@ max_files   = 15
 status      = "active"
 
 [[dir]]
+path        = "examples/blind-test-kit"
+purpose     = "真人盲测可执行包：独立小工程 + 最小 RPC 客户端 + 自动核验与评分表"
+owner       = "root"
+layer       = 5
+depends     = []
+forbidden   = []
+file_types  = [".md", ".py", ".ps1", ".godot", ".tscn"]
+max_files   = 12
+status      = "active"
+
+[[dir]]
+path        = "examples/blind-test-kit/demo-project"
+purpose     = "盲测包内的独立小工程副本：三节点 3D 场景，不依赖仓库其它文件"
+owner       = "root"
+layer       = 5
+depends     = []
+forbidden   = []
+file_types  = [".godot", ".tscn", ".md"]
+max_files   = 5
+status      = "active"
+
+[[dir]]
 path        = "examples/demo-project"
 purpose     = "最小可跑示例：起引擎后用三条新手任务走完读/写/建节点"
 owner       = "root"

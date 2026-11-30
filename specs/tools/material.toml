@@ -1,9 +1,12 @@
 # ============================================================================
 # specs/tools/material.toml — resource.material.* 的工具定义
 #
-# 材质树的最小读写闭环。与 resource.get / resource.set 的区别只有两点：
+# 材质树的读写闭环。与 resource.get / resource.set 的区别只有两点：
 #   1. 目标必须是 Material（不是任意 Resource）；
 #   2. 可以按 res:// 路径加载，不必先 engine.classdb.create 拿句柄。
+#
+# resource.material.texture 进一步把"贴图槽"单独做成路径接口：直接给 res://
+# 贴图路径，内部 load + 类型校验 + hint 校验，不必先拿资源句柄再转整数。
 #
 # 属性校验完全复用 P4 的 scene_detail::_coerce_property_value（只读检查、类型
 # 收敛、OBJECT 句柄），所以材质颜色/贴图的行为与 resource.set 一致。
@@ -117,3 +120,57 @@ description = "auto = 按字面量猜类型；json = 按 JSON 字面量解析（
 [[tool.returns]]
 fields      = ["path", "property", "old_value", "new_value", "changed"]
 notes       = "dry_run 时没有 changed，改为 would_set=true；new_value 是真写入后从资源读回的值（不是入参复述）。属性不存在回 not_found，只读或类型不兼容回 invalid_params。"
+
+# ---------------------------------------------------------------------------
+
+[[tool]]
+name       = "resource.material.texture"
+summary    = "按路径给材质的贴图槽换图或清除；不进撤销栈，每次真写入都要确认"
+capability = "resource.write"
+tier       = "T2"
+undo       = false
+dry_run    = true
+async      = false
+errors     = ["path_denied", "stale_handle", "not_found", "invalid_params", "confirmation_required"]
+details    = """
+handle 与 path 二选一，目标必须是 Material。property 默认 albedo_texture，
+也可以是 normal_texture / roughness_texture 等任意 OBJECT 属性；属性不存在回
+not_found，不是 OBJECT 或贴图类型不满足 hint 回 invalid_params。
+
+texture 是贴图路径（res:// 或 user://）：内部 ResourceLoader::load 并校验
+Texture2D；加载不到回 not_found，不是 Texture2D 回 invalid_params。texture
+传空串表示清除该槽（写 null）。
+
+dry_run 只回 old_texture/new_texture 与 would_set=true，不改资源、不触发确认门。
+真写入与 resource.material.set 同一确认门：必须先拿 dispatcher 令牌并通过
+params.confirm 回传。写入不进 UndoRedo。
+"""
+
+[[tool.params]]
+name        = "handle"
+type        = "handle"
+required    = false
+description = "材质句柄；与 path 二选一"
+
+[[tool.params]]
+name        = "path"
+type        = "path"
+required    = false
+description = "材质路径（res:// 或 user://）；与 handle 二选一"
+
+[[tool.params]]
+name        = "property"
+type        = "string"
+required    = false
+default     = "albedo_texture"
+description = "贴图属性名，默认 albedo_texture（法线用 normal_texture 等）"
+
+[[tool.params]]
+name        = "texture"
+type        = "string"
+required    = true
+description = "新贴图的 res:// 或 user:// 路径；空串 = 清除该贴图"
+
+[[tool.returns]]
+fields      = ["path", "property", "old_texture", "new_texture", "changed"]
+notes       = "old_texture/new_texture 是资源路径，空串表示 null。dry_run 时没有 changed，改为 would_set=true；new_texture 是真写入后读回的路径。"

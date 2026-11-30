@@ -12,7 +12,7 @@
 | **T2** | 反射桥 | 2 个写入口（`engine.classdb.call` / `set`，已实现，仅 full 档） | `engine.classdb.call` | `engine.reflect.call` / `.write` | T1 没覆盖时 |
 | **T3** | 脚本执行 | 2 个 | `engine.script.eval` | `engine.script` | 前两档都做不到 |
 
-**现状**：`specs/tools/*.toml` 已登记 **78 个**工具（T1 33 / T2 32 / T3 13），**全部已实现**；
+**现状**：`specs/tools/*.toml` 已登记 **90 个**工具（T1 34 / T2 43 / T3 13），**全部已实现**；
 反射执行（`engine.classdb.call` / `set`）只在 full 档（`--agent-allow-all`）可见，
 其余危险工具在 `--agent-allow-danger` 可见。
 
@@ -310,12 +310,12 @@ hint 给可执行的一句：`按 data.example 的形状重发；data.accepts �
 
 > **3.4–3.7 是"设计面"，不是现状。** 下面四节列的是**打算做**的工具面，
 > 其中相当一部分还没进 `specs/tools/*.toml`（真正的事实来源），更没有实现。
-> 当前状态：规格 **78 个**（`scene.toml` 18 / `resource.toml` 12 / `editor_ui.toml` 25 /
-> `runtime.toml` 6 / `logs.toml` 2 / `script.toml` 4 / `animation.toml` 3 / `tilemap.toml` 4 /
-> `audio.toml` 2 / `material.toml` 2；按名字首段统计见生成器），**全部已实现**。
-> 真机可见数：只读档 28 个、写档 60 个、危险档 72 个（`--agent-allow-danger`；
+> 当前状态：规格 **90 个**（`scene.toml` 19 / `resource.toml` 12 / `editor_ui.toml` 25 /
+> `runtime.toml` 6 / `logs.toml` 2 / `script.toml` 4 / `animation.toml` 6 / `tilemap.toml` 6 /
+> `audio.toml` 7 / `material.toml` 3；按名字首段统计见生成器），**全部已实现**。
+> 真机可见数：只读档 28 个、写档 72 个、危险档 84 个（`--agent-allow-danger`；
 > T3 工具 13 个只在危险档可见，另 4 个是 runtime 的控制/注入/步进；`engine.classdb.call` /
-> `set` 只在 full 档，full 档编辑器内 74 个）。
+> `set` 只在 full 档，full 档编辑器内 86 个）。
 > 要写代码或调工具，以 `specs/tools/*.toml` 与真机 `tools.list` 为准，别照这里敲名字。
 
 #### 设计面 vs 现状（读下面 §3.4–§3.7 的表之前必须先看这张）
@@ -324,27 +324,27 @@ hint 给可执行的一句：`按 data.example 的形状重发；data.accepts �
 还没进 `specs/tools/*.toml` 的名字。权威清单永远是 specs（`python tools/gen-schema.py --check`
 会告诉你当前有几个工具、几个参数），**不是这几张表**。
 
-| 命名空间 | specs 里现有（78 个） | 本文件后续表里出现、但**尚未进 specs** 的名字 |
+| 命名空间 | specs 里现有（90 个） | 本文件后续表里出现、但**尚未进 specs** 的名字 |
 |---|---|---|
 | `scene` | `tree.get` `node.get` `node.find` `node.create` `node.set` `node.delete` `node.reparent` `signal.connect` | `node.call` `node.rename` `node.duplicate` `node.group.*` `signal.disconnect` `signal.emit` `instantiate` |
-| `animation` | `list` `play` `seek` | `stop` `queue` `blend` |
-| `tilemap` / `gridmap` | `tilemap.get_cell/set_cell`、`gridmap.get_cell/set_cell` | `tilemap.clear` `gridmap.clear` `tilemap.get_used_cells` |
-| `audio` | `bus.list` `bus.set` | `bus.create/delete` `bus.effect.*` |
+| `animation` | `list` `play` `seek` `stop` `queue` `blend` | — |
+| `tilemap` / `gridmap` | `tilemap.get_cell/set_cell/paint`、`gridmap.get_cell/set_cell/paint` | `tilemap.clear` `gridmap.clear` `tilemap.get_used_cells` |
+| `audio` | `bus.list` `bus.set` `bus.create/delete`、`effect.add/remove/set` | `bus.move` `effect.move` |
 | `engine` | `info` `stats` `classdb.describe` `classdb.create` `classdb.call` `classdb.set` `settings.set` `quit` `script.eval` | `settings.get` |
-| `resource` | `info` `list` `get` `set` `reimport` `material.get` `material.set` | `load` `create` `save` `release` |
+| `resource` | `info` `list` `get` `set` `reimport` `material.get` `material.set` `material.texture` | `load` `create` `save` `release` |
 | `fs` | `read` `write` `delete` | — |
 | `render` | `screenshot` | `viewport_info` |
 | `script` | `create` `patch` `test_run` | `check` `run_file` `attach` |
 | `logs` | `list` `read` | — |
-| `editor` | `undo` `selection.get` `scene.open` `run.scene` | `redo` `history` `open_scene` `reload_scene` `select` `inspect` `save_all` |
+| `editor` | `undo` `redo` `selection.get` `scene.open` `run.scene` | `history` `open_scene` `reload_scene` `select` `inspect` `save_all` |
 | `editor_ui` | 25 个（见 `specs/tools/editor_ui.toml`；其中 6 个 T3 危险工具只在危险档可见，已全部实现） | — |
 | `input` | —（0 个，T3 输入注入在设计上不做，见 docs/14） | `key` `mouse` `action_press` `action_release` `wait_frames` |
 
 为什么保留这张设计面而不是删掉：它记录的是"当初为什么这样切命名空间"，删了就只剩当前
 状态、没有方向。但**任何"有哪些工具"的结论都必须回到 specs 或 `tools.list` 去取**——
-真机 `tools.list` 现在回报只读档 28 个、写档 60 个、危险档 72 个、full 档在编辑器里 74 个：
+真机 `tools.list` 现在回报只读档 28 个、写档 72 个、危险档 84 个、full 档在编辑器里 86 个：
 启动档决定可见性；full 档少掉的 4 个是 runtime 的控制/注入/步进（编辑器进程里没有"正在跑的游戏"）。
-游戏进程（不带 `--editor`）实测只读档 21 个、写档 32 个。
+游戏进程（不带 `--editor`）实测只读档 21 个、写档 41 个。
 
 ### 3.4 资源
 

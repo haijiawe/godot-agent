@@ -6,17 +6,23 @@
 /*                        https://godotengine.org                         */
 /**************************************************************************/
 
-// audio.bus.*：音频总线的最小读写闭环。
+// audio.bus.* / audio.effect.*：音频总线与效果器的读写闭环。
 //
 // 能力位复用 engine.read / scene.write，不新增位：读 bus 是引擎元信息，改音量/
-// 静音是"改运行中的可听状态"。它不进 UndoRedo——撤销栈是给场景文档用的，
-// 用户按 Ctrl+Z 不该把音量弹回去；因此 ToolDef.undo=false，靠 dry_run 兜底。
+// 静音/建删 bus/挂效果器是"改运行中的可听状态"。全部不进 UndoRedo——撤销栈是
+// 给场景文档用的，用户按 Ctrl+Z 不该把音量或总线表弹回去；因此 ToolDef.undo=false，
+// 靠 dry_run 兜底。
 //
-// 为什么不做"创建/删除 bus"：那是 AudioBusLayout 资源的改动，属于资源/文件
-// 工具的范围；这一组只回答"现在有哪些 bus、各自多大声"。
+// 所有改动只作用于运行中的 AudioServer，不写回 AudioBusLayout 资源文件：
+// 重启后回到项目里的布局。要持久化请改 default_bus_layout.tres 并按项目的资源
+// 流程保存——本组工具刻意不碰文件，避免一条音频请求隐式改项目配置。
+//
+// 删除总线拒绝 Master（index 0）；新建总线一律排在 Master 之后（追加），
+// 避免把 Master 挤到非零索引导致所有路由含义变化。
 
 #include "servers/audio/audio_server.h"
 
+#include "core/object/class_db.h"
 #include "dispatch/tool_registry.h"
 
 namespace agenthost {
@@ -37,6 +43,17 @@ ToolOutcome _tool_audio_bus_list(ToolContext &p_ctx) {
 		bus["volume_db"] = server->get_bus_volume_db(i);
 		bus["mute"] = server->is_bus_mute(i);
 		bus["solo"] = server->is_bus_solo(i);
+		Array effects;
+		const int effect_count = server->get_bus_effect_count(i);
+		for (int j = 0; j < effect_count; j++) {
+			Ref<AudioEffect> effect = server->get_bus_effect(i, j);
+			Dictionary entry;
+			entry["index"] = j;
+			entry["type"] = effect.is_valid() ? effect->get_class() : String();
+			entry["enabled"] = server->is_bus_effect_enabled(i, j);
+			effects.push_back(entry);
+		}
+		bus["effects"] = effects;
 		buses.push_back(bus);
 	}
 	Dictionary result;
@@ -115,6 +132,262 @@ ToolOutcome _tool_audio_bus_set(ToolContext &p_ctx) {
 	return ToolOutcome::success(result);
 }
 
+bool _resolve_bus(AudioServer *p_server, const String &p_name, int &r_index, ToolOutcome &r_failure) {
+	r_index = p_server->get_bus_index(StringName(p_name));
+	if (r_index < 0) {
+		Dictionary data;
+		data["bus"] = p_name;
+		Array available;
+		for (int i = 0; i < p_server->get_bus_count(); i++) {
+			available.push_back(p_server->get_bus_name(i));
+		}
+		data["available"] = available;
+		r_failure = ToolOutcome::failure(rpc::ErrorCode::NotFound,
+				vformat(String::utf8("没有名为 \"%s\" 的音频总线"), p_name), data);
+		return false;
+	}
+	return true;
+}
+
+ToolOutcome _tool_audio_bus_create(ToolContext &p_ctx) {
+	const Dictionary &args = *p_ctx.args;
+	AudioServer *server = AudioServer::get_singleton();
+	if (server == nullptr) {
+		return ToolOutcome::failure(rpc::ErrorCode::Unsupported,
+				String::utf8("这个进程没有 AudioServer（音频驱动未初始化）"));
+	}
+	const String name = String(args["name"]).strip_edges();
+	if (name.is_empty() || name.length() > 64) {
+		Dictionary data;
+		data["param"] = "name";
+		data["fix"] = String::utf8("总线名 1..64 个字符，例如 Music / SFX");
+		return ToolOutcome::failure(rpc::ErrorCode::InvalidParams,
+				String::utf8("总线名不能为空且不能超过 64 字符"), data);
+	}
+	const int existing = server->get_bus_index(StringName(name));
+	if (existing >= 0) {
+		Dictionary data;
+		data["bus"] = name;
+		data["existing_index"] = existing;
+		return ToolOutcome::failure(rpc::ErrorCode::Conflict,
+				vformat(String::utf8("音频总线 \"%s\" 已存在"), name), data);
+	}
+	if (p_ctx.dry_run) {
+		Dictionary result;
+		result["name"] = name;
+		result["would_index"] = server->get_bus_count();
+		result["would_create"] = true;
+		return ToolOutcome::success(result);
+	}
+	server->add_bus();
+	const int index = server->get_bus_count() - 1;
+	server->set_bus_name(index, name);
+	Dictionary result;
+	result["name"] = server->get_bus_name(index);
+	result["index"] = index;
+	result["count"] = server->get_bus_count();
+	result["created"] = true;
+	return ToolOutcome::success(result);
+}
+
+ToolOutcome _tool_audio_bus_delete(ToolContext &p_ctx) {
+	const Dictionary &args = *p_ctx.args;
+	AudioServer *server = AudioServer::get_singleton();
+	if (server == nullptr) {
+		return ToolOutcome::failure(rpc::ErrorCode::Unsupported,
+				String::utf8("这个进程没有 AudioServer（音频驱动未初始化）"));
+	}
+	const String name = args["bus"];
+	int index = -1;
+	ToolOutcome failure;
+	if (!_resolve_bus(server, name, index, failure)) {
+		return failure;
+	}
+	if (index == 0) {
+		Dictionary data;
+		data["bus"] = name;
+		data["fix"] = String::utf8("Master 是 AudioServer 的根总线，不能删除；改音量/静音用 audio.bus.set");
+		return ToolOutcome::failure(rpc::ErrorCode::InvalidParams,
+				String::utf8("不能删除 Master 总线"), data);
+	}
+	if (p_ctx.dry_run) {
+		Dictionary result;
+		result["bus"] = name;
+		result["index"] = index;
+		result["count"] = server->get_bus_count();
+		result["would_delete"] = true;
+		return ToolOutcome::success(result);
+	}
+	const int effect_count = server->get_bus_effect_count(index);
+	server->remove_bus(index);
+	Dictionary result;
+	result["bus"] = name;
+	result["index"] = index;
+	result["removed_effects"] = effect_count;
+	result["count"] = server->get_bus_count();
+	result["deleted"] = true;
+	return ToolOutcome::success(result);
+}
+
+ToolOutcome _tool_audio_effect_add(ToolContext &p_ctx) {
+	const Dictionary &args = *p_ctx.args;
+	AudioServer *server = AudioServer::get_singleton();
+	if (server == nullptr) {
+		return ToolOutcome::failure(rpc::ErrorCode::Unsupported,
+				String::utf8("这个进程没有 AudioServer（音频驱动未初始化）"));
+	}
+	const String bus_name = args["bus"];
+	int bus_index = -1;
+	ToolOutcome failure;
+	if (!_resolve_bus(server, bus_name, bus_index, failure)) {
+		return failure;
+	}
+	const String type = args["type"];
+	if (!ClassDB::class_exists(StringName(type)) ||
+			!ClassDB::is_parent_class(StringName(type), StringName("AudioEffect")) ||
+			!ClassDB::can_instantiate(StringName(type))) {
+		Dictionary data;
+		data["param"] = "type";
+		data["got"] = type;
+		data["fix"] = String::utf8("传一个可实例化的 AudioEffect 子类，如 AudioEffectReverb / AudioEffectDelay / AudioEffectEQ6；audio.bus.list 能看到现有类型");
+		return ToolOutcome::failure(rpc::ErrorCode::InvalidParams,
+				vformat(String::utf8("\"%s\" 不是可实例化的 AudioEffect 类型"), type), data);
+	}
+	const bool enabled = args.has("enabled") ? bool(args["enabled"]) : true;
+	const int expected_index = server->get_bus_effect_count(bus_index);
+	if (p_ctx.dry_run) {
+		Dictionary result;
+		result["bus"] = bus_name;
+		result["type"] = type;
+		result["would_index"] = expected_index;
+		result["enabled"] = enabled;
+		result["would_add"] = true;
+		return ToolOutcome::success(result);
+	}
+	Object *raw = ClassDB::instantiate(StringName(type));
+	AudioEffect *raw_effect = Object::cast_to<AudioEffect>(raw);
+	if (raw_effect == nullptr) {
+		if (raw != nullptr) {
+			memdelete(raw);
+		}
+		return ToolOutcome::failure(rpc::ErrorCode::InternalError,
+				vformat(String::utf8("实例化 AudioEffect \"%s\" 失败"), type));
+	}
+	Ref<AudioEffect> effect = Ref<AudioEffect>(raw_effect);
+	server->add_bus_effect(bus_index, effect);
+	const int index = server->get_bus_effect_count(bus_index) - 1;
+	if (!enabled) {
+		server->set_bus_effect_enabled(bus_index, index, false);
+	}
+	Dictionary result;
+	result["bus"] = bus_name;
+	result["type"] = server->get_bus_effect(bus_index, index)->get_class();
+	result["index"] = index;
+	result["enabled"] = server->is_bus_effect_enabled(bus_index, index);
+	result["effect_count"] = server->get_bus_effect_count(bus_index);
+	result["added"] = true;
+	return ToolOutcome::success(result);
+}
+
+ToolOutcome _tool_audio_effect_remove(ToolContext &p_ctx) {
+	const Dictionary &args = *p_ctx.args;
+	AudioServer *server = AudioServer::get_singleton();
+	if (server == nullptr) {
+		return ToolOutcome::failure(rpc::ErrorCode::Unsupported,
+				String::utf8("这个进程没有 AudioServer（音频驱动未初始化）"));
+	}
+	const String bus_name = args["bus"];
+	int bus_index = -1;
+	ToolOutcome failure;
+	if (!_resolve_bus(server, bus_name, bus_index, failure)) {
+		return failure;
+	}
+	const int effect_index = args["effect"];
+	const int count = server->get_bus_effect_count(bus_index);
+	if (effect_index < 0 || effect_index >= count) {
+		Dictionary data;
+		data["param"] = "effect";
+		data["min"] = 0;
+		data["max"] = count - 1;
+		data["got"] = effect_index;
+		data["count"] = count;
+		return ToolOutcome::failure(rpc::ErrorCode::InvalidParams,
+				vformat(String::utf8("effect 必须在 0..%d 之间（这条总线的效果器数）"), count - 1), data);
+	}
+	Ref<AudioEffect> effect = server->get_bus_effect(bus_index, effect_index);
+	const String type = effect.is_valid() ? effect->get_class() : String();
+	if (p_ctx.dry_run) {
+		Dictionary result;
+		result["bus"] = bus_name;
+		result["index"] = effect_index;
+		result["type"] = type;
+		result["would_remove"] = true;
+		return ToolOutcome::success(result);
+	}
+	server->remove_bus_effect(bus_index, effect_index);
+	Dictionary result;
+	result["bus"] = bus_name;
+	result["index"] = effect_index;
+	result["type"] = type;
+	result["effect_count"] = server->get_bus_effect_count(bus_index);
+	result["removed"] = true;
+	return ToolOutcome::success(result);
+}
+
+ToolOutcome _tool_audio_effect_set(ToolContext &p_ctx) {
+	const Dictionary &args = *p_ctx.args;
+	AudioServer *server = AudioServer::get_singleton();
+	if (server == nullptr) {
+		return ToolOutcome::failure(rpc::ErrorCode::Unsupported,
+				String::utf8("这个进程没有 AudioServer（音频驱动未初始化）"));
+	}
+	const String bus_name = args["bus"];
+	int bus_index = -1;
+	ToolOutcome failure;
+	if (!_resolve_bus(server, bus_name, bus_index, failure)) {
+		return failure;
+	}
+	const int effect_index = args["effect"];
+	const int count = server->get_bus_effect_count(bus_index);
+	if (effect_index < 0 || effect_index >= count) {
+		Dictionary data;
+		data["param"] = "effect";
+		data["min"] = 0;
+		data["max"] = count - 1;
+		data["got"] = effect_index;
+		data["count"] = count;
+		return ToolOutcome::failure(rpc::ErrorCode::InvalidParams,
+				vformat(String::utf8("effect 必须在 0..%d 之间（这条总线的效果器数）"), count - 1), data);
+	}
+	const bool old_enabled = server->is_bus_effect_enabled(bus_index, effect_index);
+	const bool enabled = bool(args["enabled"]);
+	if (old_enabled == enabled) {
+		Dictionary result;
+		result["bus"] = bus_name;
+		result["index"] = effect_index;
+		result["enabled"] = old_enabled;
+		result["changed"] = false;
+		return ToolOutcome::success(result);
+	}
+	if (p_ctx.dry_run) {
+		Dictionary result;
+		result["bus"] = bus_name;
+		result["index"] = effect_index;
+		result["old_enabled"] = old_enabled;
+		result["new_enabled"] = enabled;
+		result["would_set"] = true;
+		return ToolOutcome::success(result);
+	}
+	server->set_bus_effect_enabled(bus_index, effect_index, enabled);
+	Dictionary result;
+	result["bus"] = bus_name;
+	result["index"] = effect_index;
+	result["old_enabled"] = old_enabled;
+	result["new_enabled"] = server->is_bus_effect_enabled(bus_index, effect_index);
+	result["changed"] = true;
+	return ToolOutcome::success(result);
+}
+
 const ParamSpec kAudioBusSetParams[] = {
 	{ "bus", "string", true, dv_none(), INT64_MIN, INT64_MAX, false, nullptr,
 			"音频总线名，如 Master / Music / SFX" },
@@ -124,13 +397,63 @@ const ParamSpec kAudioBusSetParams[] = {
 			"是否静音；省略则不改" },
 };
 
+const ParamSpec kAudioBusCreateParams[] = {
+	{ "name", "string", true, dv_none(), INT64_MIN, INT64_MAX, false, nullptr,
+			"新总线名（1..64 字符，必须唯一），例如 Music / SFX" },
+};
+
+const ParamSpec kAudioBusDeleteParams[] = {
+	{ "bus", "string", true, dv_none(), INT64_MIN, INT64_MAX, false, nullptr,
+			"要删除的总线名；Master 不能删" },
+};
+
+const ParamSpec kAudioEffectAddParams[] = {
+	{ "bus", "string", true, dv_none(), INT64_MIN, INT64_MAX, false, nullptr,
+			"目标总线名" },
+	{ "type", "string", true, dv_none(), INT64_MIN, INT64_MAX, false, nullptr,
+			"AudioEffect 子类名，如 AudioEffectReverb" },
+	{ "enabled", "bool", false, dv_bool(true), INT64_MIN, INT64_MAX, false, nullptr,
+			"挂上后是否启用，默认 true" },
+};
+
+const ParamSpec kAudioEffectRemoveParams[] = {
+	{ "bus", "string", true, dv_none(), INT64_MIN, INT64_MAX, false, nullptr,
+			"目标总线名" },
+	{ "effect", "int", true, dv_none(), 0, 1024, false, nullptr,
+			"效果器下标（0 起，audio.bus.list 可读）" },
+};
+
+const ParamSpec kAudioEffectSetParams[] = {
+	{ "bus", "string", true, dv_none(), INT64_MIN, INT64_MAX, false, nullptr,
+			"目标总线名" },
+	{ "effect", "int", true, dv_none(), 0, 1024, false, nullptr,
+			"效果器下标（0 起）" },
+	{ "enabled", "bool", true, dv_none(), INT64_MIN, INT64_MAX, false, nullptr,
+			"是否启用该效果器" },
+};
+
 const ToolDef kAudioTools[] = {
 	{ "audio.bus.list", "audio", "engine.read",
-			"列出音频总线：名称、索引、音量 dB、是否静音/独奏",
+			"列出音频总线：名称、索引、音量 dB、是否静音/独奏、效果器链",
 			"T1", false, false, false, nullptr, 0, &_tool_audio_bus_list },
 	{ "audio.bus.set", "audio", "scene.write",
 			"设置一条音频总线的音量/静音（运行状态，不进撤销栈），支持 dry_run",
 			"T2", false, true, false, kAudioBusSetParams, 3, &_tool_audio_bus_set },
+	{ "audio.bus.create", "audio", "scene.write",
+			"新建一条音频总线（追加在 Master 之后；运行状态，不写回布局文件）",
+			"T2", false, true, false, kAudioBusCreateParams, 1, &_tool_audio_bus_create },
+	{ "audio.bus.delete", "audio", "scene.write",
+			"删除一条音频总线（Master 不能删；运行状态，不写回布局文件）",
+			"T2", false, true, false, kAudioBusDeleteParams, 1, &_tool_audio_bus_delete },
+	{ "audio.effect.add", "audio", "scene.write",
+			"给总线追加一个 AudioEffect（运行状态，不进撤销栈），支持 dry_run",
+			"T2", false, true, false, kAudioEffectAddParams, 3, &_tool_audio_effect_add },
+	{ "audio.effect.remove", "audio", "scene.write",
+			"移除总线上的一个效果器（运行状态，不进撤销栈），支持 dry_run",
+			"T2", false, true, false, kAudioEffectRemoveParams, 2, &_tool_audio_effect_remove },
+	{ "audio.effect.set", "audio", "scene.write",
+			"启用/停用总线上的一个效果器（运行状态，不进撤销栈），支持 dry_run",
+			"T2", false, true, false, kAudioEffectSetParams, 3, &_tool_audio_effect_set },
 };
 
 } // namespace

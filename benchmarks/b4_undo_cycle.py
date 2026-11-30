@@ -1,13 +1,12 @@
-"""b4_undo_cycle.py — 一次 create → set → delete → undo 的真实成本。
+"""b4_undo_cycle.py — 一次 create → set → delete → undo → redo 的真实成本。
 
-为什么不是"undo/redo 周期"：
-引擎当前只暴露 `editor.undo`，没有 `editor.redo` 工具（`specs/tools/scene.toml`
-里只有 undo）。所以本脚本测的是：
+现在有 `editor.redo` 了，所以脚本测的是真正的撤销/重做栈：
 
-    create → set → delete → undo（节点回来）→ 再 delete（重做等价操作）→ undo
+    create → set → delete → undo（节点回来）→ redo（节点再次消失）→ undo2（又回来）
 
-第二步 delete 是**新动作**，不是从 redo 栈弹出；结果里字段名用 `redo_equiv`，
-不把它冒充成 redo。等以后有 `editor.redo`，这个脚本再加真 redo 分支。
+`redo` 必须是栈上前一步的重做，不是"再执行一次 delete"。为了不只看计数器，
+redo 之后会调 `scene.node.get` 断言节点确实不在；undo2 之后再断言 position
+回到 (1,2,3)。
 
 用法：
     python benchmarks/b4_undo_cycle.py --start --exe <console.exe>
@@ -85,7 +84,7 @@ def main(argv=None) -> int:
                                     port=args.port, write=True)
 
     failures: list[str] = []
-    samples = {k: [] for k in ("create", "set", "delete", "undo", "redo_equiv", "undo2")}
+    samples = {k: [] for k in ("create", "set", "delete", "undo", "redo", "undo2")}
     trips = {k: [] for k in samples}
     undo_seqs: list[int] = []
 
@@ -93,9 +92,9 @@ def main(argv=None) -> int:
         _ws, rpc, _wc = common.connect(args.host, args.port)
         info = common.hello(rpc)
         caps = set(info.get("capabilities") or [])
-        missing = {"scene.write", "editor.undo"} - caps
+        missing = {"scene.write", "editor.undo", "editor.redo"} - caps
         if missing:
-            common.die([f"本次会话缺少能力位 {sorted(missing)}，无法测写/撤销。",
+            common.die([f"本次会话缺少能力位 {sorted(missing)}，无法测写/撤销/重做。",
                         "  起引擎时加 --agent-write，或连一个已开写的端口。"])
 
         # headless 下位置参数不保证把场景设成 edited scene（实测 undo 仍回
@@ -147,14 +146,34 @@ def main(argv=None) -> int:
                 if pos != (1, 2, 3):
                     raise RuntimeError(f"undo 后 position 不是 (1,2,3)：{pos!r}")
 
-                # redo 等价：再删一次（新 action），不冒充 redo 栈
-                env, trip = _call(rpc, "scene.node.delete", {"handle": handle})
-                samples["redo_equiv"].append(float(env.get("ms") or 0))
-                trips["redo_equiv"].append(trip)
+                # 真 redo：从栈上重做刚才那一步 delete，不是再发一次 delete。
+                env, trip = _call(rpc, "editor.redo", {"steps": 1, "agent_only": True})
+                samples["redo"].append(float(env.get("ms") or 0))
+                trips["redo"].append(trip)
+                if ((env.get("result") or {}).get("redone") != 1):
+                    raise RuntimeError(f"redo 没有重做 1 个动作：{env!r}")
+
+                # 计数器说重做了不算数：节点必须真的再次消失。
+                gone = False
+                try:
+                    _call(rpc, "scene.node.get", {
+                        "handle": handle, "properties": ["position"], "include_defaults": True,
+                    })
+                except Exception:  # noqa: BLE001  redo 后句柄应失效
+                    gone = True
+                if not gone:
+                    raise RuntimeError("redo 之后 scene.node.get 仍能读到节点，重做没生效")
 
                 env, trip = _call(rpc, "editor.undo", {"steps": 1, "agent_only": True})
                 samples["undo2"].append(float(env.get("ms") or 0))
                 trips["undo2"].append(trip)
+
+                env, _trip = _call(rpc, "scene.node.get", {
+                    "handle": handle, "properties": ["position"], "include_defaults": True,
+                })
+                pos = _pos(env)
+                if pos != (1, 2, 3):
+                    raise RuntimeError(f"undo2 后 position 不是 (1,2,3)：{pos!r}")
 
                 # 收尾：把 node 和 create/set 两个动作都撤掉（如果 undo2 只撤 delete，
                 # 还剩 set 与 create；多撤两步直到没有 agent 动作）。
@@ -165,13 +184,13 @@ def main(argv=None) -> int:
                         break
                     if ((env.get("result") or {}).get("undone") != 1):
                         break
-                print("  ✓ create/set/delete/undo/重做等价/undo2 全部通过")
+                print("  ✓ create/set/delete/undo/redo/undo2 全部通过")
             except Exception as e:  # noqa: BLE001
                 failures.append(f"round {i + 1}: {type(e).__name__}: {e}")
                 print(f"  ✗ {failures[-1]}")
 
         print("\n=== 汇总（引擎自报 ms / 客户端 trip ms）===")
-        names = ("create", "set", "delete", "undo", "redo_equiv", "undo2")
+        names = ("create", "set", "delete", "undo", "redo", "undo2")
         for key in names:
             s = _summ(samples[key])
             t = _summ(trips[key])
@@ -190,7 +209,7 @@ def main(argv=None) -> int:
             "undo_seqs": undo_seqs,
             "machine": common.machine_info(),
             "engine": common.recorded_engine_version(args.exe),
-            "note": "redo_equiv 是再次 delete 的新动作，不是 editor.redo；当前没有该工具。",
+            "note": "redo 是 editor.redo 从栈上重做；redo 后 node.get 必须失败，undo2 后 position 必须回到 (1,2,3)。",
         }
         out = Path(args.json) if args.json else (common.RESULT_DIR / "b4_undo_cycle.json")
         out.parent.mkdir(parents=True, exist_ok=True)
