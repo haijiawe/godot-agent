@@ -2,7 +2,7 @@
 //!
 //! 这个 crate 的职责只有两件，别的都不该进来：
 //!
-//! 1. **承载体**：`tools_gen`（生成物，`tools/gen-schema.py` 产出）把 108 个工具的契约
+//! 1. **承载体**：`tools_gen`（生成物，`tools/gen-schema.py` 产出）把 114 个工具的契约
 //!    变成静态表。要改契约改 toml，不要改生成物。
 //! 2. **渲染**：把契约渲染成 MCP 的 `inputSchema`（JSON Schema draft-07 片段）。
 //!
@@ -47,7 +47,7 @@ pub fn namespaces() -> Vec<&'static str> {
     v
 }
 
-/// 工具总数（108 是 specs 的现状，不是硬编码的期望值 —— 测试里才对账）。
+/// 工具总数（114 是 specs 的现状，不是硬编码的期望值 —— 测试里才对账）。
 pub fn count() -> usize {
     TOOLS.len()
 }
@@ -171,10 +171,10 @@ mod tests {
 
     /// 唯一允许"没有参数"的两个工具。写死是为了让新增的无参工具必须动这个测试 ——
     /// 评审时能看见"又多了一个不收参数的工具"，而不是被静默接受。
-    const NO_PARAM_GOLDEN: [&str; 4] = ["audio.bus.list", "editor.selection.get", "engine.info", "logs.list"];
+    const NO_PARAM_GOLDEN: [&str; 5] = ["audio.bus.list", "editor.selection.get", "engine.info", "logs.list", "scene.new"];
 
     #[test]
-    fn tool_count_is_108() {        // 44 -> 46：新增 editor_ui.control.press（按控件名按下编辑器按钮）与
+    fn tool_count_is_114() {        // 44 -> 46：新增 editor_ui.control.press（按控件名按下编辑器按钮）与
         // resource.reimport_all（全工程强制重导入，TaskQueue 的第二个生产者）。
         // 46 -> 47：新增 engine.classdb.create（ClassDB 反射实例化任意可实例化类，
         //           返回句柄；材质/网格等子资源的创建入口，capability engine.reflect.create，
@@ -206,7 +206,9 @@ mod tests {
         // 101 -> 103：P11 补 resource 生命周期 2（load/save）。
         // 103 -> 105：P12 补 resource.create / resource.release。
         // 105 -> 108：P13 补 scene.node.rename / scene.node.duplicate / scene.signal.disconnect。
-        assert_eq!(count(), 108, "specs/tools/*.toml 里的工具数变了（不是 108）");
+        // 108 -> 114：P14 补 scene.node.group.add/remove、scene.instantiate、
+        //             scene.signal.emit、scene.save、scene.new。
+        assert_eq!(count(), 114, "specs/tools/*.toml 里的工具数变了（不是 114）");
     }
 
     #[test]
@@ -465,8 +467,10 @@ mod tests {
         // 103 -> 105：P12 +1 T1（resource.release）、+1 T2（resource.create）。
         // 105 -> 108：P13 +2 T1（scene.node.rename / scene.node.duplicate）、
         //             +1 T2（scene.signal.disconnect）。
-        assert_eq!(by_tier("T1").len(), 41);
-        assert_eq!(by_tier("T2").len(), 54);
+        // 108 -> 114：P14 +3 T1（scene.node.group.add/remove、scene.instantiate）、
+        //             +3 T2（scene.signal.emit、scene.save、scene.new）。
+        assert_eq!(by_tier("T1").len(), 44);
+        assert_eq!(by_tier("T2").len(), 57);
         assert_eq!(by_tier("T3").len(), 13);
     }
 
@@ -530,6 +534,9 @@ mod tests {
         //   285 -> 287：P12 新增 resource.create 1（type）、resource.release 1（handle）。
         //   287 -> 296：P13 新增 scene.node.rename 2、scene.node.duplicate 3、
         //               scene.signal.disconnect 4。
-        assert_eq!(n, 296, "参数总数变了（原 235）");
+        //   296 -> 310：P14 新增 scene.node.group.add 3、group.remove 2、
+        //               scene.instantiate 3、scene.signal.emit 3、
+        //               scene.save 3、scene.new 0。
+        assert_eq!(n, 310, "参数总数变了（原 235）");
     }
 }

@@ -29,9 +29,9 @@
 
 # 写：会改变项目状态；场景/资源进 undo，文件与游离资源属性不进
 [group.write]
-"scene.write"     = "增删改节点、换父、连/断信号（进同一 UndoRedo action）"
+"scene.write"     = "增删改节点、换父、节点组、实例化、连/断信号（进同一 UndoRedo action；scene.signal.emit 是例外：它不撤销，归 editor.scene 且走确认门）"
 "resource.write"  = "新建/修改资源属性（场景内资源进 undo；按句柄改游离资源属性不进，靠确认门）"
-"editor.scene"    = "打开/保存/重载场景"
+"editor.scene"    = "打开/保存/重载/新建场景；触发信号（会跑已连接脚本，需确认）"
 "editor.select"   = "改变编辑器选中项（影响用户视线，但可逆）"
 "editor.undo"     = "执行撤销/重做（含清空 agent 自己的历史）"
 "undo.inspect"    = "读取撤销栈（agent 想确认上一步做了什么时用）"

@@ -64,8 +64,8 @@ python -m SCons platform=windows target=editor accesskit=no d3d12=no -j12
 #    engine\godot\bin\godot.windows.editor.x86_64.exe
 
 # 5. 起引擎（三档权限，见 docs/07）：
-#    不传 = 只读 33 个工具；--agent-write = 90 个；--agent-allow-danger = 102 个；
-#    --agent-allow-all = 104 个（编辑器里；runtime 控制/注入/步进 4 个只在游戏进程）
+#    不传 = 只读 33 个工具；--agent-write = 96 个；--agent-allow-danger = 108 个；
+#    --agent-allow-all = 110 个（编辑器里；runtime 控制/注入/步进 4 个只在游戏进程）
 cd engine\godot\bin
 .\godot.windows.editor.x86_64.exe --path <你的项目> --agent-port 4141 --agent-write
 
@@ -107,9 +107,9 @@ python run_engine.py --tests all --agent-write
 
 | 项 | 状态 | 证据 |
 |---|---|---|
-| 引擎内模块（C++） | ✅ | 108 个工具 / 296 个参数，编译进引擎；构建 30 秒（增量） |
-| 工具面 | ✅ | 规格里的每一个都真机可见可用；只读档 **33** / 写档 **90** / 危险档 **102**（full 档 104，游戏进程只读 25 / 写档 49） |
-| 端到端集成测试 | ✅ | M1 331 / M3 143 / UI 122 / T3 138 / P1 96 / M4 79 / game 79 / runtime 64 / batch 81 / logs 39 / script 106 / P5 326 / lifecycle 20 / onboarding 18，全 0 失败（4 条环境性 WARN） |
+| 引擎内模块（C++） | ✅ | 114 个工具 / 310 个参数，编译进引擎；构建 30 秒（增量） |
+| 工具面 | ✅ | 规格里的每一个都真机可见可用；只读档 **33** / 写档 **96** / 危险档 **108**（full 档 110，游戏进程只读 25 / 写档 49） |
+| 端到端集成测试 | ✅ | M1 331 / M3 143 / UI 122 / T3 138 / P1 96 / M4 79 / game 79 / runtime 64 / batch 81 / logs 39 / script 106 / P5 366 / lifecycle 20 / onboarding 18，全 0 失败（4 条环境性 WARN） |
 | 纯 Python 单测 / 基准 | ✅ | `tests/unit` 23/0（秒级）；`b1_idle` 空闲 p50 1 / p95 3 / max 55 µs；`b4_undo_cycle` 真 undo→redo 3 轮、每事务 6–8 ms |
 | 上手与插件原型 | ✅ | `onboarding-check.py` 18 PASS / 1 WARN / 约 8 s；`examples/plugin-prototype` 真机 `PLUGIN_PROBE_PASS` |
 | 真模型验收 | ✅ | `llm_e2e.py` 9/9；`llm_bigscene.py`（400 兄弟 + 12 层）3/3 |

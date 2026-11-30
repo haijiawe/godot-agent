@@ -41,8 +41,8 @@ from m3_helpers import (  # noqa: E402
 )
 from ws_client import PROTOCOL_VERSION, JsonRpcClient, WSClient  # noqa: E402
 
-# 写档（--agent-write）在编辑器里可见的总数：P13 后 90（P12 的 87 + rename/duplicate/disconnect 3）。
-WRITE_TOOLS = 90
+# 写档（--agent-write）在编辑器里可见的总数：P14 后 96（P13 的 90 + 场景扩展 6）。
+WRITE_TOOLS = 96
 
 P5_TOOLS = (
     "animation.list",
@@ -1180,6 +1180,155 @@ def _group_scene_identity(c, rpc):
     c.ok(ok, "K28 收尾断开连接", True, _describe(ok, res))
 
 
+def _group_scene_extensions(c, rpc):
+    """P14：节点组 / PackedScene 实例化 / signal.emit / scene.save / scene.new。"""
+
+    def find_handle(path, label):
+        ok, res = call_tool(rpc, "scene.node.find", {"path": path})
+        body = _result(res)
+        matches = body.get("matches") or []
+        handle = matches[0].get("handle") if matches else None
+        c.ok(ok and isinstance(handle, int) and handle > 0, label,
+             "handle>0", body)
+        return handle if isinstance(handle, int) and handle > 0 else None
+
+    tiles = find_handle("/root/Main/Tiles", "L1 找到 Tiles 句柄")
+    main = find_handle("/root/Main", "L2 找到 Main 句柄")
+    if tiles is None or main is None:
+        return
+
+    ok, res = call_tool(rpc, "scene.node.group.add", {
+        "handle": tiles, "group": "p14_group", "persistent": True}, dry_run=True)
+    c.ok(ok and (res or {}).get("dry_run") is True,
+         "L3 group.add dry_run 返回计划", True, _result(res))
+    ok, res = call_tool(rpc, "scene.node.find", {"path": "/root/Main/Tiles"})
+    c.ok(ok, "L4 group.add dry_run 没有改场景", "仍可查", _describe(ok, res))
+
+    ok, res = call_tool(rpc, "scene.node.group.add", {
+        "handle": tiles, "group": "p14_group", "persistent": True})
+    body = _result(res)
+    c.ok(ok and body.get("added") is True and body.get("persistent") is True,
+         "L5 group.add 真写回 added=true / persistent=true", True, body)
+    groups = body.get("groups") or []
+    c.ok(any(g.get("name") == "p14_group" and g.get("persistent") is True
+             for g in groups),
+         "L6 回包 groups 里能看到 persistent 组", True, groups)
+
+    ok, res = call_tool(rpc, "scene.node.group.add", {
+        "handle": tiles, "group": "p14_group", "persistent": True})
+    body = _result(res)
+    c.ok(ok and body.get("added") is False,
+         "L7 重复加入同组是幂等的 added=false", True, body)
+
+    ok, res = call_tool(rpc, "editor.undo", {"steps": 1, "agent_only": True})
+    c.ok(ok, "L8 undo 撤掉 group.add", True, _describe(ok, res))
+    ok, res = call_tool(rpc, "scene.node.group.remove", {
+        "handle": tiles, "group": "p14_group"})
+    c.eq(None if ok else res.code, E_CONFLICT, "L9 undo 后组里没有这个节点")
+    c.eq((getattr(res, "data", None) or {}).get("reason"), "not_in_group",
+         "L10 不在组里的 reason=not_in_group")
+
+    ok, res = call_tool(rpc, "editor.redo", {"steps": 1, "agent_only": True})
+    c.ok(ok, "L11 redo 重新加入组", True, _describe(ok, res))
+    ok, res = call_tool(rpc, "scene.node.group.remove", {
+        "handle": tiles, "group": "p14_group"})
+    body = _result(res)
+    c.ok(ok and body.get("removed") is True and body.get("persistent") is True,
+         "L12 group.remove 真写回 removed=true / 原 persistent=true", True, body)
+
+    ok, res = call_tool(rpc, "editor.undo", {"steps": 1, "agent_only": True})
+    c.ok(ok, "L13 undo 撤掉 group.remove", True, _describe(ok, res))
+    ok, res = call_tool(rpc, "scene.node.group.remove", {
+        "handle": tiles, "group": "p14_group"})
+    c.ok(ok, "L14 收尾移出组", True, _describe(ok, res))
+
+    ok, res = call_tool(rpc, "scene.instantiate", {
+        "parent": main, "path": "res://p5.tscn", "name": "P14Inst"}, dry_run=True)
+    c.ok(ok and (res or {}).get("dry_run") is True,
+         "L15 instantiate dry_run 返回计划", True, _result(res))
+    ok, res = call_tool(rpc, "scene.node.find", {"path": "/root/Main/P14Inst"})
+    c.eq(None if ok else res.code, E_NOT_FOUND, "L16 dry_run 没有挂进场景")
+
+    ok, res = call_tool(rpc, "scene.instantiate", {
+        "parent": main, "path": "res://p5.tscn", "name": "P14Inst"})
+    body = _result(res)
+    inst_handle = body.get("handle")
+    c.ok(ok and isinstance(inst_handle, int) and inst_handle > 0,
+         "L17 instantiate 返回新句柄", "handle>0", body)
+    c.eq(body.get("path"), "/root/Main/P14Inst", "L18 instantiate 路径正确")
+    c.ok(int(body.get("node_count") or 0) >= 4,
+         "L19 instantiate 回 node_count>=4", ">=4", body.get("node_count"))
+    ok, res = call_tool(rpc, "scene.node.find", {"path": "/root/Main/P14Inst"})
+    c.ok(ok, "L20 实例在场景里", "路径可查", _describe(ok, res))
+
+    ok, res = call_tool(rpc, "editor.undo", {"steps": 1, "agent_only": True})
+    c.ok(ok, "L21 undo 撤掉 instantiate", True, _describe(ok, res))
+    ok, res = call_tool(rpc, "scene.node.find", {"path": "/root/Main/P14Inst"})
+    c.eq(None if ok else res.code, E_NOT_FOUND, "L22 undo 后实例消失")
+    ok, res = call_tool(rpc, "editor.redo", {"steps": 1, "agent_only": True})
+    c.ok(ok, "L23 redo 重新实例化", True, _describe(ok, res))
+    find_handle("/root/Main/P14Inst", "L24 redo 后实例回来")
+    ok, res = call_tool(rpc, "editor.undo", {"steps": 1, "agent_only": True})
+    c.ok(ok, "L25 收尾再 undo instantiate", True, _describe(ok, res))
+
+    ok, res = call_tool(rpc, "scene.signal.connect", {
+        "handle": main, "signal": "tree_entered",
+        "target": tiles, "method": "get_name"})
+    c.ok(ok, "L26a 先接一个无副作用的监听者", True, _describe(ok, res))
+
+    ok, res = call_tool(rpc, "scene.signal.emit", {
+        "handle": main, "signal": "tree_entered"}, dry_run=True)
+    c.ok(ok and _result(res).get("would_emit") is True,
+         "L26 signal.emit dry_run 只校验", True, _result(res))
+    ok, res = call_tool(rpc, "scene.signal.emit", {
+        "handle": main, "signal": "tree_entered"})
+    c.eq(None if ok else res.code, E_CONFIRM, "L27 signal.emit 不带票回 -32012")
+    token = (getattr(res, "data", None) or {}).get("confirm_token")
+    c.ok(bool(token), "L28 signal.emit 回包带 confirm_token", "非空", token)
+    if token:
+        ok, res = call_tool(rpc, "scene.signal.emit", {
+            "handle": main, "signal": "tree_entered"}, confirm=token)
+        body = _result(res)
+        c.ok(ok and body.get("emitted") is True and body.get("listeners") == 1,
+             "L29 带票触发信号并投递给监听者", True, _describe(ok, res))
+    ok, res = call_tool(rpc, "scene.signal.disconnect", {
+        "handle": main, "signal": "tree_entered",
+        "target": tiles, "method": "get_name"})
+    c.ok(ok, "L29a 收尾断开测试监听", True, _describe(ok, res))
+
+    save_path = "res://p14_save_test.tscn"
+    ok, res = call_tool(rpc, "scene.save", {
+        "path": save_path, "overwrite": False}, dry_run=True)
+    c.ok(ok and _result(res).get("would_save") is True,
+         "L30 scene.save dry_run 返回计划", True, _result(res))
+    ok, res = call_tool(rpc, "scene.save", {"path": save_path, "overwrite": False})
+    body = _result(res)
+    c.ok(ok and body.get("saved") is True, "L31 scene.save 另存成功", True, body)
+    ok, res = call_tool(rpc, "fs.read", {"path": save_path})
+    c.ok(ok and "[gd_scene" in (_result(res).get("content") or ""),
+         "L32 另存出的场景文件非空", "含 [gd_scene", _result(res).get("content", "")[:80])
+
+    ok, res = call_tool(rpc, "scene.save", {"path": save_path, "overwrite": False})
+    c.eq(None if ok else res.code, E_CONFLICT, "L33 已存在且 overwrite=false 回 conflict")
+    ok, res = call_tool(rpc, "scene.save", {"path": save_path, "overwrite": True})
+    c.ok(ok, "L34 overwrite=true 允许覆盖", True, _describe(ok, res))
+
+    ok, res = call_tool(rpc, "fs.delete", {"path": save_path})
+    c.eq(None if ok else res.code, E_CONFIRM, "L35 清理另存文件要确认")
+    token = (getattr(res, "data", None) or {}).get("confirm_token")
+    if token:
+        ok, res = call_tool(rpc, "fs.delete", {"path": save_path}, confirm=token)
+        c.ok(ok, "L36 清理另存文件", True, _describe(ok, res))
+
+    ok, res = call_tool(rpc, "scene.new", {}, dry_run=True)
+    c.ok(ok and _result(res).get("would_create") is True,
+         "L37 scene.new dry_run 返回计划", True, _result(res))
+    ok, res = call_tool(rpc, "scene.new", {})
+    body = _result(res)
+    c.ok(ok and body.get("created") is True and isinstance(body.get("index"), int),
+         "L38 scene.new 真新建空场景", True, body)
+
+
 GROUPS = [
     ("A 工具面", _group_surface),
     ("B animation", _group_animation),
@@ -1192,6 +1341,7 @@ GROUPS = [
     ("I resource lifecycle", _group_resource_lifecycle),
     ("J resource create/release", _group_resource_create_release),
     ("K scene identity", _group_scene_identity),
+    ("L scene extensions", _group_scene_extensions),
 ]
 
 
@@ -1225,7 +1375,7 @@ def run_self_test():
     c = Checker("P5 域宽度自检", real=False)
     c.eq(len(P5_TOOLS), 26, "P5 工具名有 26 个")
     c.eq(len(set(P5_TOOLS)), 26, "P5 工具名无重复")
-    c.ok(WRITE_TOOLS == 90, "写档工具数常量是 90", 90, WRITE_TOOLS)
+    c.ok(WRITE_TOOLS == 96, "写档工具数常量是 96", 96, WRITE_TOOLS)
     c.ok(MATERIAL.startswith("res://") and MATERIAL.endswith(".tres"),
          "材质夹具是 res:// 下的 .tres", "res://*.tres", MATERIAL)
     return c.summary()

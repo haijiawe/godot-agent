@@ -348,6 +348,10 @@ extern const int kSceneWriteToolCount;
 extern const ToolDef kSceneIdentityTools[];
 extern const int kSceneIdentityToolCount;
 
+// P14：场景扩展（节点组 / PackedScene 实例化 / signal.emit）。
+extern const ToolDef kSceneExtensionTools[];
+extern const int kSceneExtensionToolCount;
+
 } // namespace scene_detail
 
 } // namespace agenthost

@@ -1315,6 +1315,9 @@ r_registry.add(scene_detail::kSceneWriteTools[i]);
 for (int i = 0; i < scene_detail::kSceneIdentityToolCount; i++) {
 r_registry.add(scene_detail::kSceneIdentityTools[i]);
 }
+for (int i = 0; i < scene_detail::kSceneExtensionToolCount; i++) {
+r_registry.add(scene_detail::kSceneExtensionTools[i]);
+}
 }
 
 } // namespace agenthost

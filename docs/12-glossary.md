@@ -172,7 +172,7 @@
 二者都是"没有请求也有消息"，区别在**方向和归属**。通知是 JSON-RPC 层面的概念（没有 `id` 的消息，服务端不回包），是**协议机制**；事件是业务层面的概念（`scene.changed`、`editor.selection_changed`），是**内容类型**，走订阅制（`agent.subscribe`），而且**事件本身通常以通知的形式发出去**。所以可以有"不是事件的业务通知"，也可以有"不走事件订阅的通道通知"。
 
 **4. 工具（tool）vs 方法（method）**
-`method` 是线协议字段，取值只有十来个（`agent.hello`、`tools.call`、`tools.list`…），是**信封上的字**；`tool` 是被 `tools.call` 调用的那个东西（`scene.node.create`），是**信封里装的内容**。写协议扩展时你会加 method，写功能时你会加 tool。把两者混起来最典型的后果：给每个工具都开一个 method，等于自己造了 90 个私有 RPC 方法，schema 和鉴权全部失控。
+`method` 是线协议字段，取值只有十来个（`agent.hello`、`tools.call`、`tools.list`…），是**信封上的字**；`tool` 是被 `tools.call` 调用的那个东西（`scene.node.create`），是**信封里装的内容**。写协议扩展时你会加 method，写功能时你会加 tool。把两者混起来最典型的后果：给每个工具都开一个 method，等于自己造了 114 个私有 RPC 方法，schema 和鉴权全部失控。
 
 **5. 撤销事务（undo transaction）vs 撤销栈（undo stack）**
 撤销栈是编辑器里那摞已经提交的历史，用户按 Ctrl+Z 一层层退。撤销事务是**我们新建一个 action 的那个过程**：`create_action` 打开、把所有 do/undo 方法塞进去、`commit_action` 关上，才变成栈上的一格。关键差别在失败路径：事务可能**中途失败并回滚**（此时栈上什么都不该留），而栈上的一格永远是已经成功提交的。所以"进 undo"这句话要精确到"提交成功后才进栈"。

@@ -20,6 +20,7 @@ forbidden: []
 | `package.py` | 自检"引擎源码 + 模块挂载 + 二进制"三条链路，然后打出 `dist/` 分发包 | 发版、给别人试用、换机器 | 
 | `rebase-check.py` | 浅克隆上游，验证模块名不冲突、`engine/patches/*.patch` 都能干净应用 | 上游更新后、发版前 |
 | `pre-commit.py` | 提交前机械检查：目录规则 + 两份生成物 + Python 语法 + 禁用文件 + cargo test | 每次提交前（可装成 git hook） |
+| `self-dev.py` | 自开发闸门：一次跑完全部非真机检查；`rust` 单独看 Rust 失败；`bundle` 生成离线 git bundle；`github --push` 显式推远端 | agent 改完自身代码、提交前、需要备份时 |
 | `onboarding-check.py` | 起真引擎，按 `examples/demo-project/README` 回放三条新手任务（读/改/建+撤销） | 改 README/示例/工具面后，验证陌生人照文档能跑通 |
 
 ```powershell
@@ -36,6 +37,22 @@ python tools\pre-commit.py --quiet        # 只打印失败项
 如果经常报假警报，人就会开始无视它。它的目标只是"几秒内证明结构没漂"——真机行为
 由 `tests/integration/run_engine.py` 守，那需要 Windows + 自建引擎二进制，所以
 **不在 CI 里跑**（理由写在 `.github/workflows/ci.yml` 的头部注释里）。
+
+## self-dev.py — agent 给自己改代码后的闸门
+
+```powershell
+python tools\self-dev.py check       # 目录/两份生成物/Python 单测/集成自检/cargo test
+python tools\self-dev.py rust        # 只看 Rust workspace 的完整失败
+python tools\self-dev.py status      # HEAD/分支/工作树/远端
+python tools\self-dev.py bundle      # dist\backup-YYYYmmdd-HHMMSS.bundle（离线）
+python tools\self-dev.py github      # 只看远端；没有就打印配置命令
+python tools\self-dev.py github --push   # 显式推送当前分支到 origin
+```
+
+`check` 不启动引擎：真机回归（M1/M3/P5/T3/game…）仍要按 `AGENTS.md` §3 用
+`run_engine.py` 跑。Rust 失败时脚本不会自动改代码，只把第一条失败留在 stdout，
+并给出"先看契约还是先看实现"的顺序；真正的修复仍由 agent 读代码完成。
+`bundle` 不联网、不读 token；`github --push` 才走 `git push`，凭据由 git 自己管理。
 
 ```powershell
 python tools\onboarding-check.py --exe <console.exe> --port 4341
@@ -67,7 +84,7 @@ python tools\gen-protocol.py --rust       # 额外生成 control-plane\crates\pr
 
 ## gen-schema.py — 工具契约的唯一真相
 
-`specs/tools/*.toml`（`scene` / `resource` / `editor_ui` / `runtime` / `logs` / `script` / `animation` / `tilemap` / `audio` / `material` 十个文件，108 个工具、296 个参数）
+`specs/tools/*.toml`（`scene` / `resource` / `editor_ui` / `runtime` / `logs` / `script` / `animation` / `tilemap` / `audio` / `material` 十个文件，114 个工具、310 个参数）
 里写着每个工具的参数名、类型、上下界、默认值、能力位、tier、可能返回的错误码。
 `gen-schema.py` 把它生成成 Rust 侧静态表：
 

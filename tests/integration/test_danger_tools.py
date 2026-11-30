@@ -43,8 +43,8 @@ NEW_TOOLS = (
     "engine.classdb.set",
 )
 
-FULL_TOOLS = 104  # full 档在编辑器里可见 104 个：危险档 102 + engine.classdb.call/set
-DANGER_TOOLS = 102  # 危险档在编辑器里可见 102 个（P13 新增 3 个 T1/T2 写工具）
+FULL_TOOLS = 110  # full 档在编辑器里可见 110 个：危险档 108 + engine.classdb.call/set
+DANGER_TOOLS = 108  # 危险档在编辑器里可见 108 个（P14 新增 6 个场景扩展）
 FIXTURES = Path(__file__).resolve().parent.parent / "fixtures"
 DELETE_DIR = FIXTURES / "p1_delete_dir"
 
@@ -74,7 +74,7 @@ def _preamble(c, rpc):
     listing = rpc.call("tools.list", {})
     tools = listing.get("tools") or []
     names = [t.get("name") for t in tools]
-    c.eq(len(tools), FULL_TOOLS, "full 档工具总数 = 104")
+    c.eq(len(tools), FULL_TOOLS, "full 档工具总数 = 110")
     missing = [n for n in NEW_TOOLS if n not in names]
     c.eq(missing, [], "P1 七个工具全部可见")
     by_name = {t.get("name"): t for t in tools}

@@ -11,7 +11,7 @@ forbidden: []
 这份文件是**给下一个会话（人或 agent）的第一份读物**。它只写"现在真实是什么样、
 从哪继续、怎么验证"。设计理由在 `docs/`，硬规则在 `AGENTS.md`，这里不复述。
 
-最后更新：2026-11-30（P13：`scene.node.rename` / `scene.node.duplicate` / `scene.signal.disconnect`，场景身份与信号生命周期补齐）。P9/P10 已提交 `2be8e48`、`e2d9a97`；P11 已提交 `5429040`；P12 已提交 `c18bacf`；P13 已提交 `56c553f`。
+最后更新：2026-11-30（P14：节点组 / PackedScene 实例化 / `scene.signal.emit` / `scene.save` / `scene.new`；同时补 `tools/self-dev.py` 自开发闸门与离线备份）。P9/P10 已提交 `2be8e48`、`e2d9a97`；P11 已提交 `5429040`；P12 已提交 `c18bacf`；P13 已提交 `56c553f`。
 
 ---
 
@@ -19,9 +19,9 @@ forbidden: []
 
 引擎内模块（C++）+ Rust 控制面 + Python 验证脚本，**全部已落地并在真机上跑通**：
 
-- 工具面 **108 个 / 296 个参数**，规格里的每一个都真机可见、可用。
+- 工具面 **114 个 / 310 个参数**，规格里的每一个都真机可见、可用。
 - 十四套真机集成测试全绿：**M1 331 / M3 143 / UI 122 / T3 138 / P1 96 / M4 79 / game 79 / runtime 64
-  / batch 81 / logs 39 / script 106 / P5 326 / lifecycle 20 / onboarding 18**，0 失败（T3 / logs / script / onboarding 各 1 条已知 WARN）。
+  / batch 81 / logs 39 / script 106 / P5 366 / lifecycle 20 / onboarding 18**，0 失败（T3 / logs / script / onboarding 各 1 条已知 WARN）。
 - 纯 Python 单测 **23 条**（`tests/unit`，秒级）；基准 `b1_idle` p50 1 / p95 3 / max 55 µs，
   `b4_undo_cycle` 真 undo→redo 3 轮、每事务 6–8 ms；薄插件原型 `PLUGIN_PROBE_PASS`；
   上手回放 `tools/onboarding-check.py` 18 PASS / 1 WARN / 约 8 s。
@@ -51,6 +51,16 @@ forbidden: []
   `scene.node.duplicate`（整棵子树，保留信号/组/脚本/嵌套场景实例，owner 映射）与
   `scene.signal.disconnect`（原 flags 读回、undo 按原 flags 重连）；三工具全走 UndoRedo。
   真机 P5 K1–K28 全过，`p5` 326/0；T3 138/0、P1 96/0、game 79/0。
+- **P14 场景扩展**：`scene.node.group.add` / `remove`（persistent 原值恢复）、
+  `scene.instantiate`（`PackedScene::GEN_EDIT_STATE_INSTANCE`，保留嵌套场景，owner 映射）、
+  `scene.signal.emit`（按 `get_signal_list()` 收敛参数，确认门；无监听者也算成功、
+  `emitted=false` / `listeners=0`）、`scene.save`（另存为需 `overwrite=true` 才覆盖）、
+  `scene.new`（只开空标签）。P5 L1–L38 全过，`p5` 366/0；T3 138/0、P1 96/0、game 79/0。
+  资源实例级属性读写已存在（`resource.get` / `resource.set`），本轮只修了 §7.58 的过时说法，
+  没有重复造工具；`engine.classdb.create` 的 `properties` 仍是属性包，不是原生构造参数
+  （ClassDB 原生类没有可变构造函数）；`scene.node.call` 不单独做，用 full 档
+  `engine.classdb.call`，避免把任意方法调用下放到日常档；`scene.open` 的唯一入口仍是
+  `editor.scene.open`。
 - `dist/` 已用 `tools/package.py --force` 按 P13 重新打包（二进制约 146 MB，VERSION 记 `56c553f`，
   sha256 前 16 位 `bee2576441b2483b`）；`tools/package.py --check` 八项全绿；
   `dist/blind-test-kit-20261130.zip` 20,877 字节已重新生成。
@@ -68,6 +78,9 @@ forbidden: []
 **P12 已落地**：`resource.create` / `resource.release`；P5 298/0（P13 后 326/0），T3 138/0，P1 96/0，game 79/0。
 **P13 已落地**：`scene.node.rename` / `scene.node.duplicate` / `scene.signal.disconnect`
 （提交 `56c553f`）；P5 326/0，T3 138/0，P1 96/0，game 79/0；工具面 108 个 / 296 参数。
+**P14 已落地**：`scene.node.group.add/remove` / `scene.instantiate` / `scene.signal.emit` /
+`scene.save` / `scene.new`；P5 366/0，T3 138/0，P1 96/0，game 79/0；工具面 114 个 / 310 参数；
+`tools/self-dev.py` 提供自开发闸门与离线 bundle（GitHub 远端仍未配置，见 §3）。
 **真人盲测包已就绪**（`examples/blind-test-kit/`，可打成 `dist/blind-test-kit-*.zip`），
 但**真人结果尚未执行**，需要外部参与者（方法写在 `docs/20` §6，未伪造结果）。
 P6 的 MCP SSE/事件/resources 均已落地（见 §4）。
@@ -177,13 +190,18 @@ python run_all.py --self-test-only
 # 提交前机械检查（几秒，不需要引擎）
 Set-Location 'E:\GitHub\我的项目\godot-agent-main'
 python tools/pre-commit.py
+
+# 自开发闸门（agent 改完自身代码：目录/生成物/单测/集成自检/cargo test）
+python tools/self-dev.py check
+python tools/self-dev.py rust       # Rust 红了只看这一条
+python tools/self-dev.py bundle     # 离线 git bundle 到 dist/
 ```
 
 **`dev_build=yes` 是个陷阱**：加了之后产物改名成 `godot.windows.editor.dev.x86_64.exe`，
 与 `dist/`、与所有脚本里写死的路径都不一致，而且会触发一次近六分钟的全量重编。
 
 三校验（改 specs 或工具后必跑）：`tools/check-layout.py`、`tools/gen-protocol.py --check`、
-`tools/gen-schema.py --check`（108 工具 / 296 参数）。控制面：`cd control-plane; cargo test --workspace --offline`。
+`tools/gen-schema.py --check`（114 工具 / 310 参数）。控制面：`cd control-plane; cargo test --workspace --offline`。
 
 ---
 
@@ -191,17 +209,17 @@ python tools/pre-commit.py
 
 | 项目 | 数字 |
 |---|---|
-| 工具规格 | 108 个工具 / 296 个参数（scene 22/66、resource 16/35、editor_ui 28/68、runtime 6/9、logs 2/3、script 5/12、animation 11/43、tilemap+gridmap 6/29、audio 9/17、material 3/14） |
-| 分层 | T1 41 / T2 54 / T3 13 |
-| 启动档可见数 | 只读 **7 能力位 / 33 工具**；写档 **16 / 90**；危险档 **24 / 102**；full 档编辑器内 **104**（runtime 控制/注入/步进 4 个不出现）；游戏进程只读 **25** / 写档 **49** |
-| 集成测试 | M1 331 / M3 143 / UI 122 / T3 138（1 已知 WARN）/ P1 96 / M4 79 / game 79 / runtime 64 / batch 81 / logs 39（1 WARN）/ script 106（1 WARN）/ P5 326 / lifecycle 20 / onboarding 18（1 WARN） |
+| 工具规格 | 114 个工具 / 310 个参数（scene 28/80、resource 16/35、editor_ui 28/68、runtime 6/9、logs 2/3、script 5/12、animation 11/43、tilemap+gridmap 6/29、audio 9/17、material 3/14） |
+| 分层 | T1 44 / T2 57 / T3 13 |
+| 启动档可见数 | 只读 **7 能力位 / 33 工具**；写档 **16 / 96**；危险档 **24 / 108**；full 档编辑器内 **110**（runtime 控制/注入/步进 4 个不出现）；游戏进程只读 **25** / 写档 **49** |
+| 集成测试 | M1 331 / M3 143 / UI 122 / T3 138（1 已知 WARN）/ P1 96 / M4 79 / game 79 / runtime 64 / batch 81 / logs 39（1 WARN）/ script 106（1 WARN）/ P5 366 / lifecycle 20 / onboarding 18（1 WARN） |
 | 单测 / 基准 / 上手 | `tests/unit` 23/0；b1 空闲 p50 1 / p95 3 / max 55 µs；b4 真 undo→redo 3 轮、事务 6–8 ms；`onboarding-check.py` 18 PASS / 1 WARN / 约 8 s；plugin `PLUGIN_PROBE_PASS` |
 | 目录规则 | 53 条登记 / 53 目录 / error 0（4 个文件超 1500 行是已知 WARN） |
 | 坑清单 | `docs/16-gotchas.md` §7.1 – §7.75（76 条，每条都真实发生过） |
 | 二进制 | 构建于 2026-11-30 15:07:17（P13），sha256 前 16 位 `bee2576441b2483b` |
 
 写进代码的断言与这些数字绑定（`control-plane/crates/schema/src/lib.rs` 的
-`tool_count_is_108` / `param_count_is_stable` / `tier_counts_are_stable`）。
+`tool_count_is_114` / `param_count_is_stable` / `tier_counts_are_stable`）。
 **加工具必须同时改这三处断言 + `gen-schema.py` 重生成 + `test_t3.py` 的常量**，
 否则 `cargo test` 与 T3 会红——这是故意的，数字变了应该在 diff 里被看见。
 
@@ -304,7 +322,7 @@ python tools/pre-commit.py
      真机 `--tests runtime` 64 条；`editor.run.scene` 真起停与 `engine.quit` 真退出码
      已在 `--tests lifecycle` 20/0 验证。
    - **视觉**：✅ P3 已补 4 固定视角、`save_to`、`vision_mode` 路由与每步图片预算。
-   - **域宽度**：90 vs hi-godot 120+ ops / tug 157；script 四件与 P5 深度已补：
+   - **域宽度**：114 vs hi-godot 120+ ops / tug 157；script 四件与 P5 深度已补：
      animation stop/queue/blend、tilemap/gridmap 批量、audio 建删 bus + 效果器链、
      material 贴图路径。仍缺更细的动画曲线编辑、audio 布局落盘（刻意不碰文件）、
      任意深层子资源属性路径。

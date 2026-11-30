@@ -11,7 +11,7 @@ forbidden: []
 这是整个项目**唯一**写 C++ 的地方。2026-11-30 实测 79 个 C++ 文件 / 30,977 行。
 
 早期设的"≤ 20,000 行"是 M1 的估计，后来加进引擎内 LLM 循环（1,155 行：
-dispatcher_llm 665 + llm_stream 360 + llm_protocol 130）与 108 个工具的实现，已经超了。
+dispatcher_llm 665 + llm_stream 360 + llm_protocol 130）与 114 个工具的实现，已经超了。
 **不要为了凑这个数字拆文件**：拆不减少耦合，只会把 include 路径变长（先例见
 `tools/builtin/input/` 的注释）。真要控规模，先删工具，别挪行。
 
@@ -86,7 +86,7 @@ WS 字节 → io/ 收帧 → protocol/ 解码 → dispatch/ 查表
 | `event/` | 事件采集、日志、任务队列 | 2 |
 | `io/` | TCP/WS 监听与 IO 线程 | 2 |
 | `dispatch/` | 注册表、分发、批处理、取消、快路径、引擎内 LLM 循环 | 2 |
-| `tools/builtin/` | 108 个工具的实现，按命名空间分组（scene+animation+tilemap / resource+material / runtime+audio / editor_ui / input / logs / script） | 3 |
+| `tools/builtin/` | 114 个工具的实现，按命名空间分组（scene+animation+tilemap / resource+material / runtime+audio / editor_ui / input / logs / script） | 3 |
 | `runtime/` | `AgentHost` 单例：命令行开关、每帧泵、配置落盘 | 4 |
 | `ui/` | 编辑器停靠面板（只渲染快照，不认识后端） | 4 |
 

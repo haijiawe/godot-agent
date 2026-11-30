@@ -12,7 +12,7 @@
 | **T2** | 反射桥 | 2 个写入口（`engine.classdb.call` / `set`，已实现，仅 full 档） | `engine.classdb.call` | `engine.reflect.call` / `.write` | T1 没覆盖时 |
 | **T3** | 脚本执行 | 2 个 | `engine.script.eval` | `engine.script` | 前两档都做不到 |
 
-**现状**：`specs/tools/*.toml` 已登记 **108 个**工具（T1 41 / T2 54 / T3 13，共 296 个参数），**全部已实现**；
+**现状**：`specs/tools/*.toml` 已登记 **114 个**工具（T1 44 / T2 57 / T3 13，共 310 个参数），**全部已实现**；
 反射执行（`engine.classdb.call` / `set`）只在 full 档（`--agent-allow-all`）可见，
 其余危险工具在 `--agent-allow-danger` 可见。
 
@@ -99,21 +99,23 @@
 | `scene.node.create` | 创建节点（可带初始属性） | `scene.write` | ✅ |
 | `scene.node.delete` | 删除（可带子节点策略） | `scene.write` | ✅ |
 | `scene.node.set` | 批量设属性 | `scene.write` | ✅ |
-| `scene.node.call` | 调方法 | `scene.write` | ✅ |
+| `scene.node.call` | **不单独提供**：通用方法调用只在 full 档走 `engine.classdb.call`（任意方法都是逃生口，不能下放到日常档） | `engine.reflect.call` | 否 |
 | `scene.node.reparent` | 换父 + 保持变换 | `scene.write` | ✅ |
 | `scene.node.rename` | 改名（非法字符拒绝并给 sanitized 建议） | `scene.write` | ✅ |
 | `scene.node.duplicate` | 复制整棵子树（保留信号/组/脚本/嵌套场景实例） | `scene.write` | ✅ |
-| `scene.node.group.add` / `remove` | 节点组 | `scene.write` | ✅ |
+| `scene.node.group.add` / `remove` | 节点组（remove 的 undo 按原 persistent 恢复） | `scene.write` | ✅ |
 | `scene.signal.connect` / `disconnect` | 连/断信号（disconnect 的 undo 按原 flags 重连） | `scene.write` | ✅ |
-| `scene.signal.emit` | 触发信号 | `scene.write` | 否 |
-| `scene.open` / `scene.save` / `scene.new` | 场景级操作 | `editor.scene` | 否 |
-| `scene.instantiate` | 实例化 `PackedScene` | `scene.write` | ✅ |
+| `scene.signal.emit` | 触发信号（真执行要确认；无监听者仍算成功，`emitted=false`） | `editor.scene` | 否 |
+| `editor.scene.open` / `scene.save` / `scene.new` | 打开/保存/新建场景；`scene.open` 不另设别名 | `editor.scene` | 否 |
+| `scene.instantiate` | 实例化 `PackedScene`（保留嵌套场景实例） | `scene.write` | ✅ |
 
-本表是 v1 目标；`specs/tools/scene.toml` 当前登记了其中 15 个
+本表是 v1 目标；`specs/tools/scene.toml` 当前登记了 28 个场景工具
 （`scene.tree.get`、`scene.node.get`/`find`/`create`/`delete`/`set`/`reparent`/`rename`/`duplicate`、
-`scene.signal.connect`/`disconnect`、`editor.undo`、`editor.selection.get`、`editor.scene.open`、
-`engine.classdb.describe`）。`node.call`/`group.*`/`signal.emit`/`instantiate`/
-`scene.open`/`save`/`new` **尚未进 spec**——写代码前先补 spec，别照着这张表直接实现。
+`node.group.add`/`remove`、`scene.signal.connect`/`disconnect`/`emit`、`scene.instantiate`、
+`scene.save`/`new`，以及 `editor.undo`/`redo`/`selection.get`/`scene.open`、`engine.classdb.*` 等
+按命名空间归到其它文件的工具）。`node.call` 刻意不单独做：它与 full 档
+`engine.classdb.call` 是同一个能力，重复一个日常档入口等于绕过 `docs/07` 的反射分级；
+`scene.open` 也不另设别名，唯一入口是 `editor.scene.open`。
 
 ### 3.3.1 节点引用与路径契约
 
@@ -310,12 +312,12 @@ hint 给可执行的一句：`按 data.example 的形状重发；data.accepts �
 
 > **3.4–3.7 是"设计面"，不是现状。** 下面四节列的是**打算做**的工具面，
 > 其中相当一部分还没进 `specs/tools/*.toml`（真正的事实来源），更没有实现。
-> 当前状态：规格 **108 个**（`scene.toml` 22 / `resource.toml` 16 / `editor_ui.toml` 28 /
+> 当前状态：规格 **114 个**（`scene.toml` 28 / `resource.toml` 16 / `editor_ui.toml` 28 /
 > `runtime.toml` 6 / `logs.toml` 2 / `script.toml` 5 / `animation.toml` 11 / `tilemap.toml` 6 /
 > `audio.toml` 9 / `material.toml` 3；按名字首段统计见生成器），**全部已实现**。
-> 真机可见数：只读档 33 个、写档 90 个、危险档 102 个（`--agent-allow-danger`；
+> 真机可见数：只读档 33 个、写档 96 个、危险档 108 个（`--agent-allow-danger`；
 > T3 工具 13 个只在危险档可见，另 4 个是 runtime 的控制/注入/步进；`engine.classdb.call` /
-> `set` 只在 full 档，full 档编辑器内 104 个）。
+> `set` 只在 full 档，full 档编辑器内 110 个）。
 > 要写代码或调工具，以 `specs/tools/*.toml` 与真机 `tools.list` 为准，别照这里敲名字。
 
 #### 设计面 vs 现状（读下面 §3.4–§3.7 的表之前必须先看这张）
@@ -324,9 +326,9 @@ hint 给可执行的一句：`按 data.example 的形状重发；data.accepts �
 还没进 `specs/tools/*.toml` 的名字。权威清单永远是 specs（`python tools/gen-schema.py --check`
 会告诉你当前有几个工具、几个参数），**不是这几张表**。
 
-| 命名空间 | specs 里现有（108 个） | 本文件后续表里出现、但**尚未进 specs** 的名字 |
+| 命名空间 | specs 里现有（114 个） | 本文件后续表里出现、但**尚未进 specs** 的名字 |
 |---|---|---|
-| `scene` | `tree.get` `node.get` `node.find` `node.create` `node.set` `node.delete` `node.reparent` `node.rename` `node.duplicate` `signal.connect` `signal.disconnect` | `node.call` `node.group.*` `signal.emit` `instantiate` |
+| `scene` | `tree.get` `node.get` `node.find` `node.create` `node.set` `node.delete` `node.reparent` `node.rename` `node.duplicate` `node.group.add/remove` `signal.connect/disconnect/emit` `instantiate` `save` `new` | `node.call`（刻意不单独实现，用 full 档 `engine.classdb.call`） |
 | `animation` | `list` `play` `seek` `stop` `queue` `blend`、`clip.create`、`track.add`、`keyframe.list/set/remove` | — |
 | `tilemap` / `gridmap` | `tilemap.get_cell/set_cell/paint`、`gridmap.get_cell/set_cell/paint` | `tilemap.clear` `gridmap.clear` `tilemap.get_used_cells` |
 | `audio` | `bus.list` `bus.set` `bus.create/delete`、`effect.add/remove/set`、`layout.save/load` | `bus.move` `effect.move` |
@@ -342,7 +344,7 @@ hint 给可执行的一句：`按 data.example 的形状重发；data.accepts �
 
 为什么保留这张设计面而不是删掉：它记录的是"当初为什么这样切命名空间"，删了就只剩当前
 状态、没有方向。但**任何"有哪些工具"的结论都必须回到 specs 或 `tools.list` 去取**——
-真机 `tools.list` 现在回报只读档 33 个、写档 90 个、危险档 102 个、full 档在编辑器里 104 个：
+真机 `tools.list` 现在回报只读档 33 个、写档 96 个、危险档 108 个、full 档在编辑器里 110 个：
 启动档决定可见性；full 档少掉的 4 个是 runtime 的控制/注入/步进（编辑器进程里没有"正在跑的游戏"）。
 游戏进程（不带 `--editor`）实测只读档 25 个、写档 49 个。
 

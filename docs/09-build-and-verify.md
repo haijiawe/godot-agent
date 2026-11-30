@@ -477,7 +477,7 @@ python -X utf8 tests\llm\agent_driver.py `
 
 # 3. 控制面（Rust，离线也能跑）
 cd control-plane; & $CARGO test --workspace --offline
-# 期望：153 passed（protocol 12 + schema 18 + client 56 + mcp 45+2 + 其它）
+# 期望：181 passed（protocol 12 + schema 18 + client 58 + mcp 53+2 + agentctl 20 + 其它）
 
 # 4. 引擎自带测试（187 个文件，doctest；很慢，平时不用跑）
 & $PY -m SCons platform=windows target=editor tests=yes dev_build=yes -j12
@@ -490,6 +490,24 @@ cd control-plane; & $CARGO test --workspace --offline
 
 性能基准在 `benchmarks/`：`python benchmarks\run.py --suite quick`（工具还在补齐，
 以那个目录的 README 为准）。**CI 门槛**：任一性能指标退化 > 20% 失败；任一验收项失败失败。
+
+### 6.1 自开发闸门（agent 改自己的代码之后）
+
+`tools/self-dev.py` 把"不依赖真引擎"的检查收成一条命令；它不会自动改代码，也不会
+在失败时假装成功：
+
+```powershell
+python tools\self-dev.py check     # 目录 + 两份生成物 + Python 单测 + 集成自检 + cargo test
+python tools\self-dev.py rust      # 只跑 control-plane，失败时给出 file:line 的下一步
+python tools\self-dev.py status    # HEAD / 分支 / 工作树 / 远端
+python tools\self-dev.py bundle    # dist\backup-*.bundle，离线，不读 token
+python tools\self-dev.py github    # 只看远端；加 --push 才执行 git push
+```
+
+它刻意**不**启动引擎：真机回归仍然走本节上面的 `run_engine.py`，因为那需要本机
+build 出来的 Godot 二进制。`check` 全绿 + 对应真机套件全绿 + `tools/pre-commit.py`
+通过，才算一次可提交的自扩展。GitHub 远端需要用户提供仓库 URL 与 git 凭据；
+脚本没有远端时只打印 `git remote add` / `git push` 命令，不会猜仓库地址。
 
 ## 7. 常见故障（Windows 特有，都是真实会碰到的）
 

@@ -1,6 +1,7 @@
 #include "tools/builtin/register_builtin_tools.h"
 
 #include "core/config/project_settings.h"
+#include "core/io/file_access.h"
 #include "core/io/json.h"
 #include "core/io/resource_loader.h"
 #include "core/string/ustring.h"
@@ -635,6 +636,129 @@ ToolOutcome _tool_editor_run_scene(ToolContext &p_ctx) {
 }
 
 // ---------------------------------------------------------------------------
+// scene.save / scene.new
+//
+// 这两个工具改的是编辑器的场景身份，而不是场景树里的节点，所以不进 UndoRedo。
+// scene.save 的当前文件路径由编辑器维护；scene.new 只开一个空场景标签，
+// 不伪装成"已经有一个可写的根节点"。
+// ---------------------------------------------------------------------------
+
+ToolOutcome _tool_scene_save(ToolContext &p_ctx) {
+	const Dictionary &args = *p_ctx.args;
+	EditorInterface *ei = EditorInterface::get_singleton();
+	if (ei == nullptr || EditorNode::get_singleton() == nullptr) {
+		return ToolOutcome::failure(rpc::ErrorCode::PreconditionFailed,
+				String::utf8("EditorInterface 不可用（这不是编辑器进程）"));
+	}
+
+	Node *root = ei->get_edited_scene_root();
+	if (root == nullptr) {
+		return ToolOutcome::failure(rpc::ErrorCode::PreconditionFailed,
+				String::utf8("当前没有打开的场景可保存"));
+	}
+
+	const String requested = args.has("path") ? String(args["path"]) : String();
+	const bool overwrite = args.has("overwrite") ? bool(args["overwrite"]) : false;
+	const bool with_preview = args.has("with_preview") ? bool(args["with_preview"]) : true;
+
+	if (!requested.is_empty()) {
+		if (!requested.begins_with("res://")) {
+			Dictionary data;
+			data["path"] = requested;
+			data["reason"] = "not_res_path";
+			return ToolOutcome::failure(rpc::ErrorCode::PathDenied,
+					String::utf8("只允许保存到 res:// 下的场景文件"), data);
+		}
+		if (requested.contains("..") || requested.contains("\\")) {
+			Dictionary data;
+			data["path"] = requested;
+			data["reason"] = "path_traversal";
+			return ToolOutcome::failure(rpc::ErrorCode::PathDenied,
+					String::utf8("场景路径不能包含 .. 或反斜杠"), data);
+		}
+		if (!requested.ends_with(".tscn") && !requested.ends_with(".scn")) {
+			Dictionary data;
+			data["path"] = requested;
+			data["reason"] = "not_scene_extension";
+			return ToolOutcome::failure(rpc::ErrorCode::PathDenied,
+					String::utf8("只允许保存 .tscn / .scn 场景文件"), data);
+		}
+		if (FileAccess::exists(requested) && !overwrite) {
+			Dictionary data;
+			data["path"] = requested;
+			data["reason"] = "already_exists";
+			data["hint"] = String::utf8("这是另存为覆盖已有文件；确认要覆盖就传 overwrite=true");
+			return ToolOutcome::failure(rpc::ErrorCode::Conflict,
+					String::utf8("目标场景已存在，拒绝静默覆盖"), data);
+		}
+	}
+
+	const String current_path = String(root->get_scene_file_path());
+	if (requested.is_empty() && current_path.is_empty()) {
+		return ToolOutcome::failure(rpc::ErrorCode::PreconditionFailed,
+				String::utf8("当前场景还没有文件路径；用 path 指定一个 res:// 下的场景文件"));
+	}
+
+	if (p_ctx.dry_run) {
+		Dictionary result;
+		result["path"] = requested.is_empty() ? current_path : requested;
+		result["overwrite"] = overwrite;
+		result["with_preview"] = with_preview;
+		result["would_save"] = true;
+		return ToolOutcome::success(result);
+	}
+
+	String saved_path = requested.is_empty() ? current_path : requested;
+	if (requested.is_empty()) {
+		const Error err = ei->save_scene();
+		if (err != OK) {
+			Dictionary data;
+			data["path"] = saved_path;
+			data["error"] = int(err);
+			return ToolOutcome::failure(rpc::ErrorCode::PreconditionFailed,
+					vformat(String::utf8("保存场景失败（Error=%d）"), int(err)), data);
+		}
+	} else {
+		ei->save_scene_as(requested, with_preview);
+		if (!FileAccess::exists(requested)) {
+			Dictionary data;
+			data["path"] = requested;
+			return ToolOutcome::failure(rpc::ErrorCode::PreconditionFailed,
+					String::utf8("save_scene_as 返回后目标文件仍不存在"), data);
+		}
+	}
+
+	Dictionary result;
+	result["path"] = saved_path;
+	result["saved"] = true;
+	result["overwrite"] = overwrite;
+	return ToolOutcome::success(result);
+}
+
+ToolOutcome _tool_scene_new(ToolContext &p_ctx) {
+	EditorInterface *ei = EditorInterface::get_singleton();
+	EditorNode *editor = EditorNode::get_singleton();
+	if (ei == nullptr || editor == nullptr) {
+		return ToolOutcome::failure(rpc::ErrorCode::PreconditionFailed,
+				String::utf8("EditorInterface 不可用（这不是编辑器进程）"));
+	}
+
+	if (p_ctx.dry_run) {
+		Dictionary result;
+		result["would_create"] = true;
+		result["scene_count"] = int(ei->get_open_scenes().size());
+		return ToolOutcome::success(result);
+	}
+
+	const int index = editor->new_scene();
+	Dictionary result;
+	result["created"] = true;
+	result["index"] = index;
+	result["scene_count"] = int(ei->get_open_scenes().size());
+	return ToolOutcome::success(result);
+}
+
+// ---------------------------------------------------------------------------
 // 声明表
 //
 // 参数名/类型/默认值/min/max 与 specs/tools/scene.toml:419-492 逐个对应。
@@ -644,6 +768,15 @@ ToolOutcome _tool_editor_run_scene(ToolContext &p_ctx) {
 // 依据：ParamSpec 的校验器只认 handle/int/bool/string/array/object/enum 七种
 // （dispatch/tool_registry.cpp:198-250），没有 "path" 分支；scene_tools.cpp 的
 // kNodeFindParams.path 早已是这个处理，两处必须同进同退。
+
+const ParamSpec kSceneSaveParams[] = {
+	{ "path", "string", false, dv_none(), INT64_MIN, INT64_MAX, false, nullptr,
+			"另存为的 res:// 路径；省略 = 保存到当前场景文件" },
+	{ "overwrite", "bool", false, dv_bool(false), INT64_MIN, INT64_MAX, false, nullptr,
+			"path 已存在时是否允许覆盖；false 时回 conflict" },
+	{ "with_preview", "bool", false, dv_bool(true), INT64_MIN, INT64_MAX, false, nullptr,
+			"另存为时是否生成编辑器预览图" },
+};
 
 const ParamSpec kEditorUndoParams[] = {
 	{ "steps", "int", false, dv_int(1), 1, 100, false, nullptr,
@@ -694,6 +827,12 @@ const ToolDef kEditorTools[] = {
 	{ "editor.scene.open", "editor", "editor.scene",
 			"打开一个场景文件。会改变编辑器界面；支持 dry_run 先看会发生什么",
 			"T2", false, true, false, kSceneOpenParams, 2, &_tool_editor_scene_open },
+	{ "scene.save", "scene", "editor.scene",
+			"保存当前场景；也可另存为 res:// 下的场景文件。写盘，不进撤销栈",
+			"T2", false, true, false, kSceneSaveParams, 3, &_tool_scene_save },
+	{ "scene.new", "scene", "editor.scene",
+			"新建一个空场景标签。只改编辑器场景列表，不创建根节点",
+			"T2", false, true, false, nullptr, 0, &_tool_scene_new },
 	{ "engine.settings.set", "engine", "engine.settings.write",
 			"改 ProjectSettings 的一个键并可选写回 project.godot。项目级副作用，不进撤销栈",
 			"T3", false, true, false, kEngineSettingsSetParams, 4, &_tool_engine_settings_set },

@@ -644,6 +644,103 @@ flags（比如 ONE_SHOT），行为完全不同。所以如实报冲突，让调
 # ---------------------------------------------------------------------------
 
 [[tool]]
+name       = "scene.node.group.add"
+summary    = "把节点加入一个组。可撤销；persistent=true 时组关系写进场景文件"
+capability = "scene.write"
+tier       = "T1"
+undo       = true
+dry_run    = true
+async      = false
+errors     = ["stale_handle", "not_found", "invalid_params", "precondition_failed"]
+
+[[tool.params]]
+name        = "handle"
+type        = "handle"
+required    = true
+description = "节点句柄"
+
+[[tool.params]]
+name        = "group"
+type        = "string"
+required    = true
+description = "组名；空串会被拒绝"
+
+[[tool.params]]
+name        = "persistent"
+type        = "bool"
+required    = false
+default     = false
+description = "true = 组关系写进场景文件（persistent group）；false 只在运行时存在"
+
+[[tool.returns]]
+fields = ["handle", "group", "persistent", "added", "groups"]
+notes  = "已经在该组时不报错，added=false，原样返回 groups。groups 是节点当前所在的全部组：[{name,persistent}]。真写前走 UndoRedo，undo 会调用 remove_from_group。"
+
+# ---------------------------------------------------------------------------
+
+[[tool]]
+name       = "scene.node.group.remove"
+summary    = "把节点移出一个组。可撤销：undo 会按原 persistent 标志加回去"
+capability = "scene.write"
+tier       = "T1"
+undo       = true
+dry_run    = true
+async      = false
+errors     = ["stale_handle", "not_found", "invalid_params", "conflict", "precondition_failed"]
+
+[[tool.params]]
+name        = "handle"
+type        = "handle"
+required    = true
+description = "节点句柄"
+
+[[tool.params]]
+name        = "group"
+type        = "string"
+required    = true
+description = "要移出的组名"
+
+[[tool.returns]]
+fields = ["handle", "group", "persistent", "removed", "groups"]
+notes  = "不在该组时回 conflict(-32014)，data.reason=\"not_in_group\"，并带 groups 让调用方看到实际组列表。persistent 是移除前的原值，undo 用它恢复。"
+
+# ---------------------------------------------------------------------------
+
+[[tool]]
+name       = "scene.instantiate"
+summary    = "实例化一个 PackedScene 并挂到父节点下。可撤销，保留嵌套场景实例"
+capability = "scene.write"
+tier       = "T1"
+undo       = true
+dry_run    = true
+async      = false
+errors     = ["stale_handle", "not_found", "invalid_params", "path_denied", "precondition_failed"]
+
+[[tool.params]]
+name        = "parent"
+type        = "handle"
+required    = true
+description = "新实例挂到哪个节点下；必须在当前编辑场景里"
+
+[[tool.params]]
+name        = "path"
+type        = "path"
+required    = true
+description = "res:// 下的 .tscn / .scn 场景路径"
+
+[[tool.params]]
+name        = "name"
+type        = "string"
+required    = false
+description = "实例根节点的名字；省略沿用场景根名。重名时自动加序号；含非法字符回 invalid_params"
+
+[[tool.returns]]
+fields = ["handle", "path", "name", "scene_path", "node_count", "warnings"]
+notes  = "使用 PackedScene::instantiate(GEN_EDIT_STATE_INSTANCE)：嵌套场景保持实例，不会展开成普通节点。新实例的 owner 指向当前编辑场景根，保存时会被写入。dry_run 会真的构造一份临时副本再丢弃（为了给准确的 node_count），但不挂树、不发句柄。"
+
+# ---------------------------------------------------------------------------
+
+[[tool]]
 name       = "scene.node.rename"
 summary    = "重命名节点。可撤销；与兄弟重名时引擎自动加序号并在 warnings 里报告"
 capability = "scene.write"
@@ -767,6 +864,40 @@ notes = """
 `not_connected`，并在 hint 里说明原因。
 """
 
+# ---------------------------------------------------------------------------
+
+[[tool]]
+name       = "scene.signal.emit"
+summary    = "触发节点上的一个信号。会执行已连接的脚本；不撤销，真执行前需要确认"
+capability = "editor.scene"
+tier       = "T2"
+undo       = false
+dry_run    = true
+async      = false
+errors     = ["stale_handle", "not_found", "invalid_params", "confirmation_required", "precondition_failed"]
+
+[[tool.params]]
+name        = "handle"
+type        = "handle"
+required    = true
+description = "发出信号的节点"
+
+[[tool.params]]
+name        = "signal"
+type        = "string"
+required    = true
+description = "信号名，如 pressed、body_entered"
+
+[[tool.params]]
+name        = "args"
+type        = "array"
+required    = false
+description = "信号参数数组；按 get_signal_list() 的类型逐个收敛，对象参数用句柄整数"
+
+[[tool.returns]]
+fields = ["handle", "signal", "argc", "listeners", "emitted"]
+notes  = "先按 get_signal_list() 校验参数个数（含默认参数区间），再按参数声明的类型收敛；对象参数走句柄表。dry_run 只做校验并返回 would_emit，不触发连接。真执行前必须 confirmation_required(-32012)，因为会运行已连接的脚本、结果不保证可回滚；确认令牌由 dispatcher 签发，客户端放进 tools.call 的 params.confirm 重发。工具不登记 UndoRedo。listeners 是连接数；没有连接时引擎返回 ERR_UNAVAILABLE（object.cpp 的空 signal_map 分支），工具仍按成功处理，emitted=false 表示这次调用没有投递给任何监听者，不是失败。"
+
 # ===========================================================================
 # 编辑器状态（T1，不进 undo 的部分单独标注）
 # ===========================================================================
@@ -877,6 +1008,60 @@ description = "true = 重新从磁盘加载。当前场景有未保存修改时�
 [[tool.returns]]
 fields = ["root_handle", "path", "dirty"]
 notes  = "root_handle 为 null 表示场景加载已提交但尚未完成，agent 应随后用 scene.tree.get 复读；不会同步等待"
+
+# ---------------------------------------------------------------------------
+
+[[tool]]
+name       = "scene.save"
+summary    = "保存当前场景；也可另存为 res:// 下的场景文件。写盘，不进撤销栈"
+capability = "editor.scene"
+tier       = "T2"
+undo       = false
+dry_run    = true
+async      = false
+errors     = ["path_denied", "conflict", "precondition_failed"]
+
+[[tool.params]]
+name        = "path"
+type        = "path"
+required    = false
+description = "另存为的 res:// 路径；省略 = 保存到当前场景文件"
+
+[[tool.params]]
+name        = "overwrite"
+type        = "bool"
+required    = false
+default     = false
+description = "path 已存在时是否允许覆盖；false 时回 conflict"
+
+[[tool.params]]
+name        = "with_preview"
+type        = "bool"
+required    = false
+default     = true
+description = "另存为时是否生成编辑器预览图"
+
+[[tool.returns]]
+fields = ["path", "saved", "overwrite"]
+notes  = "无 path 时调用 EditorInterface::save_scene()；有 path 时调用 save_scene_as(path, with_preview)。目标已存在且 overwrite=false → conflict(-32014)，不静默覆盖。当前场景没有文件路径且未给 path → precondition_failed。写盘成功不等于编辑器资源缓存已刷新；需要复读请用 scene.tree.get / editor.scene.open(reload=true)。"
+
+# ---------------------------------------------------------------------------
+
+[[tool]]
+name       = "scene.new"
+summary    = "新建一个空场景标签。只改编辑器场景列表，不创建根节点"
+capability = "editor.scene"
+tier       = "T2"
+undo       = false
+dry_run    = true
+async      = false
+errors     = ["precondition_failed"]
+
+# 无参数：省略所有 [[tool.params]] 块即可
+
+[[tool.returns]]
+fields = ["created", "index", "scene_count"]
+notes  = "调用 EditorNode::new_scene()，返回新标签索引。新场景没有根节点、没有文件路径；要往里建节点，先自己创建根节点或用 scene.instantiate 挂载，再 scene.save 指定 path。dry_run 返回 would_create 与当前 scene_count，不创建标签。"
 
 # ---------------------------------------------------------------------------
 

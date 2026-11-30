@@ -137,6 +137,17 @@ python E:\GitHub\我的项目\godot-agent-main\tools\pre-commit.py --skip-rust  
 `specs/layout.toml`（否则 check-layout 报未登记），要么就得先存在；`.git/hooks` 是本地状态、
 不进版本库，最省事。
 
+agent 给自己改完代码后，先跑自开发闸门（不启动引擎）：
+
+```powershell
+python tools/self-dev.py check     # 目录 + 两份生成物 + Python 单测 + 集成自检 + cargo test
+python tools/self-dev.py rust      # Rust 红了，单独看完整失败与下一步
+python tools/self-dev.py bundle    # 离线备份到 dist/backup-*.bundle，不联网
+python tools/self-dev.py github    # 只看远端；--push 才推送（没有远端就打印配置命令）
+```
+
+`check` 不等于真机验收：M1/M3/P5/T3/game 仍按本节上面的 `run_engine.py` 跑。
+
 CI（`.github/workflows/ci.yml`）跑的是**不依赖引擎**的那一半：目录规则、两份生成物、
 Python 语法、`cargo test`。真机集成测试**不在** CI 上跑——托管 runner 没有自建引擎
 二进制，硬跑必然红，而永远红的 job 比没有 job 更糟。这类测试在本地跑（上面那几条）。
@@ -244,7 +255,7 @@ rustc 1.100.0（`D:\Dev\cargo\bin`）。机器：i5-14600KF 20 线程 / 32GB。
 | 7.55 | 工具自造确认令牌 = 与 dispatcher 互锁：`args.confirm` 恒空、缺 `confirm_request` 变 `-32603`、私令与签发令牌永不相等 → 覆盖写/批量删 100% 走不通。确认门只有一个权威 = dispatcher，工具只读 `ctx.confirmed` |
 | 7.56 | 信封参数（`dry_run`/`confirm`/`timeout_ms`）塞进工具 `args` 一律 `-32602`；`args` 里只有 ParamSpec 声明过的键 |
 | 7.57 | `ClassDB::instantiate` 出的 RefCounted 带初始引用（refcount=1）：只 `acquire` 记号不接管 = 永久泄漏；`acquire_owned` 用 `Ref(T*)` 消费初始引用保活，条目回收即释放 |
-| 7.58 | 创建了材质 ≠ 挂得上去：`scene.node.set` 的 `coerce_to_type` 无 OBJECT 分支，资源句柄赋给 `material_override` 必 `-32602`——**已修复**：OBJECT 收值单独走 `HandleTable` 解析 + `PROPERTY_HINT_RESOURCE_TYPE` 逐个 `is_class()` 校验（`scene_internal.h` 的 `_object_property_value`），`null`/`0` 清空，不兼容回 `-32602` 带 `property`/`expected`/`got`；仍缺**实例级属性读**（拿资源句柄读它自己的属性） |
+| 7.58 | 创建了材质 ≠ 挂得上去：`scene.node.set` 的 `coerce_to_type` 无 OBJECT 分支，资源句柄赋给 `material_override` 必 `-32602`——**已修复**：OBJECT 收值单独走 `HandleTable` 解析 + `PROPERTY_HINT_RESOURCE_TYPE` 逐个 `is_class()` 校验（`scene_internal.h` 的 `_object_property_value`），`null`/`0` 清空，不兼容回 `-32602` 带 `property`/`expected`/`got`；实例级属性读写也已补齐：`resource.get` 读 `get_property_list()`（支持 `properties` 白名单，最多 256 项），`resource.set` 按属性类型收敛并走确认门 |
 | 7.59 | `TOOLS_ENABLED` 是编译期开关、`--editor` 是运行期开关：游戏进程里 `EditorInterface` 单例**非空**，但它的转发全是 `EditorNode::get_singleton()->…` 裸解引用 → 判它非空完全无效，必须判 `Engine::is_editor_hint()` |
 | 7.60 | 所有集成测试都带 `--editor`，于是游戏模式从没被跑过（模块在真游戏进程里必崩也没人发现）。新的 `run_engine.py --tests game` 刻意不带 `--editor`，也刻意不进 `all`（启动档不同） |
 | 7.61 | float 参数类型在 C++ 侧此前**完全没实现**：`validate_args()` 没有 float 分支（落到未知类型，ERR_PRINT 且不校验），`_json_type_of()` 把 float 报成 `"string"`，schema 只给 int 输出 `min`/`max`。补法是 `coerce_double()`（INT→double、FLOAT 拒 NaN/±Inf）+ `float → "number"` + 范围守卫 `int \|\| float`；float 与 int 的收敛规则不能互借（float 收 1.5、int 拒 2.5） |
@@ -268,7 +279,7 @@ rustc 1.100.0（`D:\Dev\cargo\bin`）。机器：i5-14600KF 20 线程 / 32GB。
 | 里程碑 | 状态 |
 |---|---|
 | 引擎模块（C++） | 构建通过；`bin\godot.windows.editor.x86_64.exe` 可用 |
-| 工具面 | 规格 108 个，**全部已实现**（scene 22 / resource 16 / editor_ui 28 / runtime 6 / logs 2 / script 5 / animation 11 / tilemap+gridmap 6 / audio 9 / material 3；其中 13 个 T3 在危险档可见、`engine.classdb.call/set` 只在 full 档；runtime 的控制/注入/步进 4 个只在游戏进程 + 危险档可见） |
+| 工具面 | 规格 114 个，**全部已实现**（scene 28 / resource 16 / editor_ui 28 / runtime 6 / logs 2 / script 5 / animation 11 / tilemap+gridmap 6 / audio 9 / material 3；其中 13 个 T3 在危险档可见、`engine.classdb.call/set` 只在 full 档；runtime 的控制/注入/步进 4 个只在游戏进程 + 危险档可见） |
 | 端到端 | `tests/integration/` 十四组真引擎：M1 331 / M3 143 / UI 122 / T3 138 / P1 96 / M4 79 / game 79 / runtime 64 / batch 81 / logs 39 / script 106 / P5 326 / lifecycle 20 / onboarding 18，全 0 失败（T3 / logs / script / onboarding 各 1 条已知 WARN，见下） |
 | 单测 / 基准 | `tests/unit/run.py` 23 条纯 Python，秒级；`benchmarks/b1_idle.py` 空闲帧预算 p50 1 / p95 3 / max 55 µs，`b4_undo_cycle.py` 真 undo→redo 3 轮 6–8 ms/事务 |
 | 上手 / 插件 | `tools/onboarding-check.py` 真机 18 PASS / 1 WARN / 约 8 s；`examples/plugin-prototype` 打印 `PLUGIN_PROBE_PASS`（能力位 4、工具 19、dry_run 未改状态） |

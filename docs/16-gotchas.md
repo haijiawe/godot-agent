@@ -726,8 +726,10 @@ T3 只测 `command.run`/`dialog.accept`（那几条走 `ctx.confirmed`，是好�
 属性得 `-32602` 且 `expected`/`got`/`property` 都在 → 字符串被拒 → `null` 与 `0` 清空
 → `dry_run` 回 `would_set` 且真实属性不变 → 末尾清回 `null`，fixture 复原。
 
-**仍未覆盖**：实例级属性**读**（拿资源句柄读它自己的属性）没有工具，`resource.info`
-只收 path；`scene.node.get` 只能读节点上的属性。
+**实例级属性读写（2026-11-30 补齐）**：`resource.get` 接受资源句柄，读 `get_property_list()`
+并支持 `properties` 白名单（最多 256 项）；`resource.set` 接受句柄、属性名、文本值与
+`value_type`，按属性类型收敛，OBJECT 属性走句柄表，真写前过确认门。两者都只接受
+`Resource`，场景节点句柄会被明确拒绝；`resource.set` 不进 UndoRedo（资源不是场景树）。
 
 
 ## 7.59 `TOOLS_ENABLED` 是编译期开关，`--editor` 是运行期开关：游戏进程里 `EditorInterface` **非空**但一碰就崩
