@@ -43,7 +43,7 @@ NEW_TOOLS = (
     "engine.classdb.set",
 )
 
-FULL_TOOLS = 61  # full 档在编辑器里可见 61 个：64 减去 runtime 控制/注入 3 个
+FULL_TOOLS = 63  # full 档在编辑器里可见 63 个：67 减去 runtime 控制/注入/步进 4 个
 FIXTURES = Path(__file__).resolve().parent.parent / "fixtures"
 DELETE_DIR = FIXTURES / "p1_delete_dir"
 
@@ -73,7 +73,7 @@ def _preamble(c, rpc):
     listing = rpc.call("tools.list", {})
     tools = listing.get("tools") or []
     names = [t.get("name") for t in tools]
-    c.eq(len(tools), FULL_TOOLS, "full 档工具总数 = 61")
+    c.eq(len(tools), FULL_TOOLS, "full 档工具总数 = 63")
     missing = [n for n in NEW_TOOLS if n not in names]
     c.eq(missing, [], "P1 七个工具全部可见")
     by_name = {t.get("name"): t for t in tools}
@@ -292,6 +292,113 @@ def _group_reflect(c, rpc):
          "F21 清空后回读为 null")
 
 
+def _group_p4_handles(c, rpc):
+    """P4：资源句柄属性读写 + classdb.create 属性包/回滚。"""
+    ok, res = _invoke(rpc, "engine.classdb.create", {
+        "class": "StandardMaterial3D",
+        "properties": {"albedo_color": "#ff0000", "shading_mode": 0},
+    })
+    c.ok(ok, "P4-1 带属性包创建 StandardMaterial3D 成功", "成功",
+         getattr(res, "message", ""))
+    mat = _result(res).get("handle")
+    c.ok(bool(mat), "P4-2 返回材质句柄", "非空", mat)
+    applied = _result(res).get("properties_applied") or []
+    c.eq(sorted(applied), ["albedo_color", "shading_mode"],
+         "P4-3 properties_applied 列出两个属性", str(applied))
+
+    if not mat:
+        return
+
+    ok, res = _invoke(rpc, "resource.get", {
+        "handle": mat, "properties": ["albedo_color", "no_such_p4_prop"]})
+    body = _result(res)
+    c.ok(ok, "P4-4 resource.get 成功", "成功", getattr(res, "message", ""))
+    c.eq(body.get("class"), "StandardMaterial3D", "P4-5 class 正确")
+    color = (body.get("properties") or {}).get("albedo_color")
+    c.ok(isinstance(color, str) and color.lower().startswith("#ff0000"),
+         "P4-6 属性包里的颜色真的写进了资源", "#ff0000...", color)
+    c.eq(body.get("missing_properties"), ["no_such_p4_prop"],
+         "P4-7 不存在的属性进 missing_properties")
+
+    ok, res = _invoke(rpc, "resource.get", {"handle": mat})
+    props = _result(res).get("properties") or {}
+    c.ok("albedo_color" in props and len(props) > 3,
+         "P4-8 省略 properties 时读全部属性", "albedo_color + >3", len(props))
+
+    # 场景节点句柄必须被拒绝：资源工具不负责 Node3D.position。
+    ok, res = _invoke(rpc, "scene.tree.get", {"depth": 2})
+    nodes = _result(res).get("nodes") or []
+    root = next((n for n in nodes if n.get("name") == "Main"), None)
+    nh = (root or {}).get("handle")
+    ok, res = _invoke(rpc, "resource.get", {"handle": nh})
+    c.eq(None if ok else res.code, E_INVALID_PARAMS,
+         "P4-9 场景节点句柄被 resource.get 拒 -32602")
+    c.eq(((getattr(res, "data", None) or {}).get("expected")), "Resource",
+         "P4-10 错误里写明 expected=Resource")
+
+    # 写入必须确认；带票后真的改。
+    ok, res = _invoke(rpc, "resource.set", {
+        "handle": mat, "property": "albedo_color", "value": "#00ff00"})
+    c.eq(None if ok else res.code, E_CONFIRM,
+         "P4-11 不带票写资源回 -32012")
+    token = (getattr(res, "data", None) or {}).get("confirm_token")
+    c.ok(bool(token), "P4-12 回包带 confirm_token", "非空", token)
+    if token:
+        ok, res = call_tool(rpc, "resource.set",
+                            {"handle": mat, "property": "albedo_color", "value": "#00ff00"},
+                            confirm=token)
+        body = _result(res)
+        c.ok(ok and body.get("changed") is True, "P4-13 带票写资源成功", True,
+             (ok, body))
+        c.ok(str(body.get("new_value", "")).lower().startswith("#00ff00"),
+             "P4-14 new_value 是改后的颜色", "#00ff00...", body.get("new_value"))
+
+    ok, res = _invoke(rpc, "resource.set", {
+        "handle": mat, "property": "no_such_p4_prop", "value": "1"}, dry_run=True)
+    c.eq(None if ok else res.code, E_NOT_FOUND,
+         "P4-15 未知属性被 resource.set 拒 -32007")
+
+    ok, res = _invoke(rpc, "resource.set", {
+        "handle": mat, "property": "albedo_color", "value": "not-a-color"}, dry_run=True)
+    c.eq(None if ok else res.code, E_INVALID_PARAMS,
+         "P4-16 类型不兼容被 resource.set 拒 -32602")
+    c.eq(((getattr(res, "data", None) or {}).get("expected")), "Color",
+         "P4-17 错误里写明 expected=Color")
+
+    # 对象属性期望 Texture2D，给一个 BoxMesh 句柄 → 类不匹配。
+    ok, res = _invoke(rpc, "engine.classdb.create", {"class": "BoxMesh"})
+    box_h = _result(res).get("handle")
+    if box_h:
+        ok, res = _invoke(rpc, "resource.set", {
+            "handle": mat, "property": "albedo_texture", "value": str(box_h)}, dry_run=True)
+        c.eq(None if ok else res.code, E_INVALID_PARAMS,
+             "P4-18 对象属性给错类句柄被拒 -32602")
+        c.ok("Texture2D" in str((getattr(res, "data", None) or {}).get("expected", "")),
+             "P4-19 错误里写明 expected 含 Texture2D", "Texture2D",
+             (getattr(res, "data", None) or {}).get("expected"))
+
+    # 只读属性拒绝，且失败后句柄数不变（对象已释放，没有半成品句柄）。
+    before = rpc.call("agent.stats", {}).get("handles")
+    ok, res = _invoke(rpc, "engine.classdb.create", {
+        "class": "AnimationNodeStateMachine", "properties": {"current_state": "x"}})
+    c.eq(None if ok else res.code, E_INVALID_PARAMS,
+         "P4-20 classdb.create 拒绝只读属性 -32602")
+    c.eq(((getattr(res, "data", None) or {}).get("property")), "current_state",
+         "P4-21 错误里带 property=current_state")
+    after = rpc.call("agent.stats", {}).get("handles")
+    c.eq(after, before, "P4-22 只读属性失败后没有留下句柄（对象已释放）")
+
+    # 部分失败回滚：合法属性在前、非法属性在后，整次创建必须失败且不留句柄。
+    before = rpc.call("agent.stats", {}).get("handles")
+    ok, res = _invoke(rpc, "engine.classdb.create", {
+        "class": "StandardMaterial3D",
+        "properties": {"albedo_color": "#0000ff", "definitely_no_such": 1}})
+    c.eq(None if ok else res.code, E_INVALID_PARAMS,
+         "P4-23 属性包部分失败整次创建失败 -32602")
+    after = rpc.call("agent.stats", {}).get("handles")
+    c.eq(after, before, "P4-24 部分失败后没有孤儿对象（句柄数不变）")
+
+
 def run_against_engine(host, port):
     c = Checker("P1 危险/反射工具", real=True)
     ws = None
@@ -304,6 +411,7 @@ def run_against_engine(host, port):
         _group_run_quit(c, rpc)
         _group_eval(c, rpc)
         _group_reflect(c, rpc)
+        _group_p4_handles(c, rpc)
     except Exception as e:  # noqa: BLE001
         c.ok(False, f"运行异常：{type(e).__name__}: {e}", "无异常", str(e))
     finally:
@@ -322,7 +430,7 @@ def run_self_test():
     c.eq(len(NEW_TOOLS), 7, "P1 工具清单是 7 个")
     c.eq(len(set(NEW_TOOLS)), 7, "P1 工具清单无重复")
     c.ok(all("." in n for n in NEW_TOOLS), "工具名都是点分")
-    c.eq(FULL_TOOLS - 59, 2, "full 比危险档多 2 个（classdb.call/set）")
+    c.eq(FULL_TOOLS - 61, 2, "full 比危险档多 2 个（classdb.call/set）")
     return c.summary()
 
 

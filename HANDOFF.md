@@ -11,7 +11,7 @@ forbidden: []
 这份文件是**给下一个会话（人或 agent）的第一份读物**。它只写"现在真实是什么样、
 从哪继续、怎么验证"。设计理由在 `docs/`，硬规则在 `AGENTS.md`，这里不复述。
 
-最后更新：2026-11-30（script.create / script.patch 落地后）。当前提交见 `git log -1`；本文件随每次功能提交一起改。
+最后更新：2026-11-30（P4：runtime.step / 句柄属性 / classdb.create 属性包落地后）。当前提交见 `git log -1`；本文件随每次功能提交一起改。
 
 ---
 
@@ -19,8 +19,8 @@ forbidden: []
 
 引擎内模块（C++）+ Rust 控制面 + Python 验证脚本，**全部已落地并在真机上跑通**：
 
-- 工具面 **64 个 / 155 个参数**，规格里的每一个都真机可见、可用。
-- 十一套真机集成测试全绿：**M1 277 / M3 134 / UI 113 / T3 138 / P1 72 / M4 79 / game 53 / runtime 47
+- 工具面 **67 个 / 163 个参数**，规格里的每一个都真机可见、可用。
+- 十一套真机集成测试全绿：**M1 289 / M3 134 / UI 113 / T3 138 / P1 96 / M4 79 / game 54 / runtime 64
   / batch 81 / logs 39 / script 87**，0 失败（T3 / logs / script 各 1 条已知 WARN）。
 - 真模型验收：`llm_e2e.py` 九条 9/9；`llm_bigscene.py` 400 兄弟 + 12 层深链 3/3。
 - 引擎内 LLM 循环（`agent.llm.*` + 停靠面板）真机跑通。
@@ -37,9 +37,8 @@ forbidden: []
 - 工作树干净，`main` 一支（提交数见 `git rev-list --count HEAD`）；
   当前仓库没配 remote、未 push。
 
-**还没做的四块**：runtime 步进/句柄属性（P4）、animation / TileMap / GridMap /
-audio / material 四类域宽度（P5）、MCP SSE/事件/resources（P6）、
-单测/基准/薄插件原型/上手流程（P7）。见 §4。
+**还没做的三块**：animation / TileMap / GridMap / audio / material 四类域宽度（P5）、
+MCP SSE/事件/resources（P6）、单测/基准/薄插件原型/上手流程（P7）。见 §4。
 
 ### 0.1 开发到哪了（2026-11-24 快照；2026-11-30 补 script 三件）
 
@@ -52,15 +51,15 @@ audio / material 四类域宽度（P5）、MCP SSE/事件/resources（P6）、
 | ④ 域宽度（script 三件） | ✅ 2026-11-30（`script.create` / `script.patch`；animation、TileMap/GridMap 仍未做） |
 | — 补：`scene.node.set` 的 OBJECT 属性赋值（docs/16 §7.58） | ✅ 本次提交（G11 从缺口探针转为 22 条正例） |
 | — 补：游戏运行模式必然崩溃（`EditorNode` 裸解引用） | ✅ 提交 `e848893`，并有常驻回归 `--tests game` |
+| — 补：P4 运行时步进 / 句柄属性 / `classdb.create` 属性包 | ✅ `runtime.step`（帧门控 async）、`resource.get/set`、`engine.classdb.create { properties? }`；P1 96/0、runtime 64/0、game 54/0 |
 
-**下一步从这里接**（P0–P3 已完成；以下都还没做）：
+**下一步从这里接**（P0–P4 已完成；以下都还没做）：
 
 1. **③ 视觉**：✅ P3 完成。单视角→4 固定视角、`save_to`、`vision_mode` 路由与预算；
    真机 `llm_vision.py` 14/14。仍缺 hi-godot 的 `game` / `cinematic` 视角。
 2. **④ 域宽度（续）**：animation、TileMap / GridMap、音频总线、材质树（P5）。
 3. **⑤ 可选**：薄插件原型，量"深 fork 到底比插件多拿了什么"（docs/18 §5，P7）。
-4. 散落：**步进 N 帧**（P4，走 M4 任务队列分帧）；句柄实例属性读（P4）；
-   MCP SSE/事件/resources（P6）；单测与基准缺口（P7）。
+4. 散落：MCP SSE/事件/resources（P6）；单测与基准缺口（P7）。
 
 ### 0.2 这台验证机（2026-11-29，与 §1 的开发机不同）
 
@@ -134,7 +133,7 @@ python tools/pre-commit.py
 与 `dist/`、与所有脚本里写死的路径都不一致，而且会触发一次近六分钟的全量重编。
 
 三校验（改 specs 或工具后必跑）：`tools/check-layout.py`、`tools/gen-protocol.py --check`、
-`tools/gen-schema.py --check`（64 工具 / 155 参数）。控制面：`cd control-plane; cargo test --workspace --offline`。
+`tools/gen-schema.py --check`（67 工具 / 163 参数）。控制面：`cd control-plane; cargo test --workspace --offline`。
 
 ---
 
@@ -142,16 +141,16 @@ python tools/pre-commit.py
 
 | 项目 | 数字 |
 |---|---|
-| 工具规格 | 64 个工具 / 155 个参数（scene 18/54、resource 10/21、editor_ui 25/58、runtime 5/8、logs 2/3、script 4/11） |
-| 分层 | T1 27 / T2 24 / T3 13 |
-| 启动档可见数 | 只读 **7 能力位 / 20 工具**；写档 **15 / 45**；危险档 **23 / 59**；full 档编辑器内 **61**（runtime 控制/注入 3 个不出现） |
-| 集成测试 | M1 277 / M3 134 / UI 113 / T3 138（1 已知 WARN）/ P1 72 / M4 79 / game 53 / runtime 47 / batch 81 / logs 39（1 WARN）/ script 87（1 WARN） |
+| 工具规格 | 67 个工具 / 163 个参数（scene 18/55、resource 12/27、editor_ui 25/58、runtime 6/9、logs 2/3、script 4/11） |
+| 分层 | T1 28 / T2 26 / T3 13 |
+| 启动档可见数 | 只读 **7 能力位 / 21 工具**；写档 **15 / 47**；危险档 **23 / 61**；full 档编辑器内 **63**（runtime 控制/注入/步进 4 个不出现） |
+| 集成测试 | M1 289 / M3 134 / UI 113 / T3 138（1 已知 WARN）/ P1 96 / M4 79 / game 54 / runtime 64 / batch 81 / logs 39（1 WARN）/ script 87（1 WARN） |
 | 目录规则 | 50 条登记 / 49 目录 / error 0 warn 0 |
 | 坑清单 | `docs/16-gotchas.md` §7.1 – §7.65（66 条，每条都真实发生过） |
 | 二进制 | 构建于 2026-11-18 04:54:34，sha256 前 16 位 `059ebd4d601730fd` |
 
 写进代码的断言与这些数字绑定（`control-plane/crates/schema/src/lib.rs` 的
-`tool_count_is_64` / `param_count_is_stable` / `tier_counts_are_stable`）。
+`tool_count_is_67` / `param_count_is_stable` / `tier_counts_are_stable`）。
 **加工具必须同时改这三处断言 + `gen-schema.py` 重生成 + `test_t3.py` 的常量**，
 否则 `cargo test` 与 T3 会红——这是故意的，数字变了应该在 diff 里被看见。
 
@@ -159,28 +158,30 @@ python tools/pre-commit.py
 
 ## 4. 下一步：按优先级
 
-### 4.1 危险工具族（需要人先点单）
+### 4.1 危险工具族（已完成）
 
-`specs/capabilities.toml` 已经授予了能力位，但**没有对应工具**（grep 确认三个文件里都只有 spec）：
+下表六个缺口已在 2026-11-30 全部落地（`fs.delete`、`engine.settings.set`、
+`editor.run.scene`、`engine.quit`、`engine.script.eval`、`engine.classdb.call/set`），
+`engine.classdb.call` / `set` 只在 full 档。历史清单保留在这里是为了记住
+"能力位先于工具"的顺序：先声明策略上限，再补实现，最后把真机 `tools.list` 当判据。
 
-| 能力位 | 意图中的工具 | 风险 |
+| 能力位 | 已落地工具 | 风险 |
 |---|---|---|
 | `fs.write` | `fs.delete` | 删文件，不进 undo |
 | `engine.settings.write` | `engine.settings.set` | 改 ProjectSettings |
 | `editor.run` | `editor.run.scene` | 起停游戏 |
 | `engine.control` | `engine.quit` | 退出引擎 |
 | `engine.script` | `engine.script.eval` | 执行任意 GDScript，**不可撤销** |
-| `engine.reflect.call` / `.write` | `engine.classdb.call` / `.set` | 反射调任意方法，**绕开全部保证** |
+| `engine.reflect.call` / `.write` | `engine.classdb.call` / `.set` | 反射调任意方法，**绕开全部保证**（仅 full 档） |
 
-建议**只做前三个**（低风险、边界清楚）；后三个属于"放弃全部安全保证"档，
-要做必须由人明确授权，并且照 `docs/07 §6` 的确认门写法（工具只读 `p_ctx.confirmed`，
+新增危险工具仍必须照 `docs/07 §6` 的确认门写法（工具只读 `p_ctx.confirmed`，
 回 `-32012` 必须带 `data.confirm_request`，**绝不自己造令牌**——那是 `docs/16 §7.55` 的死锁）。
 
 加一个工具的完整清单（照 `engine/modules/agenthost/tools/builtin/resource/README.md` 与 `AGENTS.md §4`）：
 实现函数 → `ParamSpec` 数组 → 表行 → `specs/tools/*.toml` → `gen-schema.py` 重生成 →
 `lib.rs` 三处断言 → `test_t3.py` 常量（若进危险档）→ 真机验证 → 回归。
 
-### 4.2 二进制旁路 `__bin__`（规格已定死，实现没接）
+### 4.2 二进制旁路 `__bin__`（已接）
 
 **先分清两件不同的事**，它们常被混成一件：
 

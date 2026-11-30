@@ -74,6 +74,15 @@ public:
 	String submit(const String &p_kind, int p_total, TaskStepFn p_step, void *p_user, String &r_error,
 			TaskUserFreeFn p_free = nullptr);
 
+	// 提交一个"等 N 个进程帧"的任务：不切片、不做活，只在**每次真正过去一帧**
+	// 之后把 done 加一。给 runtime.step 用——同步工具没法在主线程的一帧里等
+	// N 帧（那等于卡死主线程），只能把"等"本身变成异步任务。
+	//
+	// 与 submit 的区别：submit 的 step 每被调用一次就记一片，队列一帧内可以
+	// 连推多片；这里必须**一帧只记一次**，否则 5 帧的任务会在同一帧里假装
+	// 完成。判定依据是 Engine::get_process_frames() 真的前进了。
+	String submit_frames(const String &p_kind, int p_frames, String &r_error);
+
 	// 主线程每帧一次。按 kFrameBudgetUsec 推进，失败/完成时发 task.finished。
 	void tick();
 
@@ -94,6 +103,10 @@ private:
 		TaskStepFn step = nullptr;
 		void *user = nullptr;
 		TaskUserFreeFn free_user = nullptr;
+		// true = 帧门控任务（submit_frames）：step 为空，done 只在进程帧号
+		// 真正前进时加一；last_frame 是上一次记账时的帧号。
+		bool frame_gated = false;
+		uint64_t last_frame = 0;
 		uint64_t started_usec = 0;
 	};
 

@@ -13,6 +13,7 @@
 
 #include "dispatch/tool_registry.h"
 
+#include "core/io/json.h"
 #include "core/object/object.h"
 #include "core/string/ustring.h"
 #include "core/variant/variant.h"
@@ -216,6 +217,110 @@ inline bool _object_failure(ObjectValueResult p_result, const String &p_message,
 			r_out = ToolOutcome::failure(rpc::ErrorCode::InvalidParams, p_message, p_data);
 			return false;
 	}
+}
+
+// 属性是否可写。只读属性（PROPERTY_USAGE_READ_ONLY）在 set() 时会静默失败
+// 或打印引擎错误，所以必须在写之前拒绝，并给出 property/expected/got。
+inline bool _property_writable(const PropertyInfo &p_info) {
+	return (p_info.usage & PROPERTY_USAGE_READ_ONLY) == 0;
+}
+
+// 把文本形式的 value 按 value_type 解析成 Variant。语义与 engine.classdb.set
+// 的 auto/string/int/float/bool/json 完全一致（P1 契约）：auto 先判 null、
+// 整数、浮点、true/false，最后落到字符串；json 走完整 JSON 解析。
+// 返回 false 时 r_error 是可回给 agent 的原因。
+inline bool parse_value_text(const String &p_text, const String &p_value_type, Variant &r_value, String &r_error) {
+	if (p_value_type == "string") {
+		r_value = p_text;
+		return true;
+	}
+	if (p_value_type == "int") {
+		r_value = p_text.to_int();
+		return true;
+	}
+	if (p_value_type == "float") {
+		r_value = p_text.to_float();
+		return true;
+	}
+	if (p_value_type == "bool") {
+		const String lowered = p_text.strip_edges().to_lower();
+		if (lowered != "true" && lowered != "false") {
+			r_error = String::utf8("value_type=bool 时 value 只能是 true/false");
+			return false;
+		}
+		r_value = lowered == "true";
+		return true;
+	}
+	if (p_value_type == "json") {
+		JSON json;
+		if (json.parse(p_text) != OK) {
+			r_error = String::utf8("value_type=json 但 value 不是合法 JSON");
+			return false;
+		}
+		r_value = json.get_data();
+		return true;
+	}
+	if (p_value_type == "auto") {
+		if (p_text == "null") {
+			r_value = Variant();
+		} else if (p_text.is_valid_int()) {
+			r_value = p_text.to_int();
+		} else if (p_text.is_valid_float()) {
+			r_value = p_text.to_float();
+		} else if (p_text == "true" || p_text == "false") {
+			r_value = p_text == "true";
+		} else {
+			r_value = p_text;
+		}
+		return true;
+	}
+	r_error = String::utf8("value_type 只能是 auto/string/int/float/bool/json");
+	return false;
+}
+
+// 把一个已经按 JSON/字面量解析好的值收敛到属性的引擎类型。
+// OBJECT 走句柄表（scene_internal.h 上面的 _object_property_value），其余走
+// coerce_to_type 的 JSON 形状表。失败时填好 r_failure，data 至少带
+// property/expected/got；调用方可以再补 param/handle。
+inline bool _coerce_property_value(ToolContext &p_ctx, const String &p_prop,
+		const PropertyInfo &p_info, const Variant &p_value, Variant &r_value, ToolOutcome &r_failure) {
+	if (!_property_writable(p_info)) {
+		Dictionary data;
+		data["property"] = p_prop;
+		data["expected"] = String::utf8("可写属性");
+		data["got"] = String::utf8("只读属性");
+		r_failure = ToolOutcome::failure(rpc::ErrorCode::InvalidParams,
+				vformat(String::utf8("属性 \"%s\" 是只读的，不能写入"), p_prop), data);
+		return false;
+	}
+	if (p_info.type == Variant::OBJECT) {
+		Dictionary data;
+		data["property"] = p_prop;
+		String message;
+		const ObjectValueResult result = _object_property_value(*p_ctx.handles, p_ctx.peer_id, p_prop,
+				p_info, p_value, r_value, data, message);
+		if (!_object_failure(result, message, data, r_failure)) {
+			return false;
+		}
+		return true;
+	}
+	if (coerce_to_type(p_value, p_info.type, r_value)) {
+		return true;
+	}
+	Dictionary data;
+	data["property"] = p_prop;
+	data["expected"] = Variant::get_type_name(p_info.type);
+	data["got"] = Variant::get_type_name(p_value.get_type());
+	data["accepts"] = accepts_for(p_info.type);
+	Dictionary example = example_for(p_prop, p_info.type);
+	if (!example.is_empty()) {
+		data["example"] = example;
+	}
+	r_failure = ToolOutcome::failure(rpc::ErrorCode::InvalidParams,
+			vformat(String::utf8("属性 \"%s\" 需要 %s，收到 %s"), p_prop,
+					Variant::get_type_name(p_info.type), Variant::get_type_name(p_value.get_type())),
+			data);
+	return false;
 }
 
 // 工具表按"读 / 写"分两处定义，注册时合并。

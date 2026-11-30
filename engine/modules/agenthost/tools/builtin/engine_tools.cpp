@@ -215,15 +215,31 @@ ToolOutcome _tool_classdb_describe(ToolContext &p_ctx) {
 // HandleTable::acquire_owned 接管所有权（RefCounted 用 Ref 保活，plain Object
 // 回收时 memdelete），句柄条目回收时对象一并释放。详见 handle/handle_table.h。
 //
-// v1 只有 class 一个参数，不做构造参数（docs/06 的 args? 留作未来）：
-// 未知参数（包括 args 键）由 ToolRegistry::validate_args 统一拒 -32602，
-// 工具实现不重复检查（dispatch/README.md 的"唯一校验点"约定）。
+// properties 是**属性包**，不是构造参数：ClassDB::instantiate 对原生类没有
+// 可变构造函数。逐个 set() 的语义与 engine.classdb.set 相同，只是没有句柄
+// 可写——对象还没发号。任一属性失败就释放刚造出来的对象并回 -32602，
+// 不留下"半个对象"的句柄。v1 不做构造参数（docs/06 的 args? 留作未来）。
 // ---------------------------------------------------------------------------
+void _discard_instantiated(Object *p_object) {
+	if (p_object == nullptr) {
+		return;
+	}
+	RefCounted *rc = Object::cast_to<RefCounted>(p_object);
+	if (rc != nullptr) {
+		// Ref 构造走 init_ref() 接管 ClassDB::instantiate 留下的初始引用，
+		// 出作用域 unref 到 0 自动释放。
+		const Ref<RefCounted> discard(rc);
+	} else {
+		memdelete(p_object);
+	}
+}
+
 ToolOutcome _tool_classdb_create(ToolContext &p_ctx) {
 	const Dictionary &args = *p_ctx.args;
 
 	const String class_name = args["class"];
 	const StringName cls(class_name);
+	const Dictionary properties = args.has("properties") ? Dictionary(args["properties"]) : Dictionary();
 
 	if (!ClassDB::class_exists(cls)) {
 		Dictionary data;
@@ -248,11 +264,16 @@ ToolOutcome _tool_classdb_create(ToolContext &p_ctx) {
 	if (p_ctx.dry_run) {
 		// dry_run 只回答"会不会造"，不碰 ClassDB::instantiate：
 		// 不产生对象、不发句柄、不占配额。
+		Array property_names;
+		for (const KeyValue<Variant, Variant> &kv : properties) {
+			property_names.push_back(String(kv.key));
+		}
 		Dictionary result;
 		result["class"] = class_name;
 		result["inherits"] = inherits;
 		result["would_create"] = true;
 		result["dry_run"] = true;
+		result["properties"] = property_names;
 		return ToolOutcome::success(result);
 	}
 
@@ -265,6 +286,33 @@ ToolOutcome _tool_classdb_create(ToolContext &p_ctx) {
 				vformat(String::utf8("实例化类 \"%s\" 失败：ClassDB 标记可实例化，但构造返回空"), class_name), data);
 	}
 
+	// 属性包在发句柄之前应用：失败时对象还没有号，直接释放即可，不会留下
+	// 一个"半成品句柄"让 agent 以为创建成功了。
+	Array applied;
+	for (const KeyValue<Variant, Variant> &kv : properties) {
+		const String prop = String(kv.key);
+		PropertyInfo info;
+		if (!scene_detail::_find_property_info(obj, StringName(prop), info)) {
+			_discard_instantiated(obj);
+			Dictionary data;
+			data["class"] = class_name;
+			data["param"] = "properties";
+			data["property"] = prop;
+			data["expected"] = String::utf8("该类已有的可写属性");
+			data["got"] = String::utf8("不存在的属性");
+			return ToolOutcome::failure(rpc::ErrorCode::InvalidParams,
+					vformat(String::utf8("%s 没有属性 \"%s\""), class_name, prop), data);
+		}
+		Variant value;
+		ToolOutcome failure;
+		if (!scene_detail::_coerce_property_value(p_ctx, prop, info, kv.value, value, failure)) {
+			_discard_instantiated(obj);
+			return failure;
+		}
+		obj->set(StringName(prop), value);
+		applied.push_back(prop);
+	}
+
 	RefCounted *rc = Object::cast_to<RefCounted>(obj);
 	const bool is_refcounted = rc != nullptr;
 	const bool is_resource = Object::cast_to<Resource>(obj) != nullptr;
@@ -274,12 +322,7 @@ ToolOutcome _tool_classdb_create(ToolContext &p_ctx) {
 		// 配额满：释放刚造出来的对象。游离对象没有句柄对 agent 毫无用处，
 		// 留着就是纯泄漏——这一点与 scene.node.create 不同（节点已在树上，
 		// 没句柄也还能用，所以那边降级成 warning）。
-		if (rc != nullptr) {
-			// Ref 构造走 init_ref() 接管初始引用，出作用域 unref 到 0 自动释放。
-			const Ref<RefCounted> discard(rc);
-		} else {
-			memdelete(obj);
-		}
+		_discard_instantiated(obj);
 		Dictionary data;
 		data["class"] = class_name;
 		data["limit"] = p_ctx.handles->max_leases();
@@ -295,6 +338,7 @@ ToolOutcome _tool_classdb_create(ToolContext &p_ctx) {
 	result["inherits"] = inherits;
 	result["is_resource"] = is_resource;
 	result["is_refcounted"] = is_refcounted;
+	result["properties_applied"] = applied;
 	return ToolOutcome::success(result);
 }
 
@@ -626,6 +670,8 @@ ToolOutcome _tool_classdb_set(ToolContext &p_ctx) {
 const ParamSpec kClassdbCreateParams[] = {
 	{ "class", "string", true, dv_none(), INT64_MIN, INT64_MAX, false, nullptr,
 			"要实例化的类名，如 StandardMaterial3D / BoxMesh / RefCounted" },
+	{ "properties", "object", false, dv_none(), INT64_MIN, INT64_MAX, false, nullptr,
+			"属性包（不是构造参数）：{属性名: 值}，实例化后逐个 set。值按属性类型收敛；对象属性用句柄整数，null/0 清空。任一失败则释放对象并回 invalid_params" },
 };
 
 const ParamSpec kClassdbDescribeParams[] = {
@@ -669,8 +715,8 @@ const ToolDef kEngineTools[] = {
 			"从 ClassDB 反射一个类的属性/方法/信号/常量。agent 了解引擎 API 的唯一入口",
 			"T1", false, false, false, kClassdbDescribeParams, 3, &_tool_classdb_describe },
 	{ "engine.classdb.create", "engine", "engine.reflect.create",
-			"通过 ClassDB 反射动态实例化任意可实例化的类（材质/网格等子资源），返回句柄。只构造对象，不调用任何方法",
-			"T3", false, true, false, kClassdbCreateParams, 1, &_tool_classdb_create },
+			"通过 ClassDB 反射实例化任意可实例化的类（材质/网格等子资源），可选属性包，返回句柄。只构造对象并 set 属性，不调用任何方法",
+			"T3", false, true, false, kClassdbCreateParams, 2, &_tool_classdb_create },
 	{ "engine.classdb.call", "engine", "engine.reflect.call",
 			"在已知句柄上调用一个已存在的方法（反射执行）。每次调用都要确认；结果不进撤销栈",
 			"T3", false, true, false, kClassdbCallParams, 3, &_tool_classdb_call },

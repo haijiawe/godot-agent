@@ -17,15 +17,15 @@
 # 读侧复用 scene.read（读的是节点属性，和 scene.node.get 是同一类事实）与
 # engine.read（读 InputMap 的动作名）。
 #
-# 为什么没有"步进 N 帧"（输入注入的 wait_frames）：
-#   一个同步工具在**主线程的某一帧里**执行，它没法"等 N 帧"——等就是让出主线程。
-#   要真正步进，得走 M4 的任务队列（分帧推进、结束发 task.finished），那是另一条
-#   路径，不在本批。所以本批只提供"冻结/缩放时间"这种**同步可控**的旋钮：
-#   agent 先冻结，再做观察与注入，观察窗口就是确定的。
-# ============================================================================
+# 为什么现在有"步进 N 帧"（runtime.step）：
+#   同步工具在**主线程的某一帧里**执行，它没法"等 N 帧"——等就是让出主线程。
+#   所以 runtime.step 是 async 工具：立刻返回 task_id，由 event/TaskQueue
+#   做帧门控（一帧只记一次），完成时发 task.finished，进度走 task.progress。
+#   这不是"假异步"：调用返回时活还没干，主循环继续跑，等待由帧驱动。
+# ---------------------------------------------------------------------------=
 
 namespace = "runtime"
-description = "运行中的游戏进程：读实时状态、列/注入输入动作、控制时间缩放与冻结"
+description = "运行中的游戏进程：读实时状态、列/注入输入动作、控制时间缩放与冻结、异步等待 N 帧"
 
 # ===========================================================================
 # 读（安全，任何进程都能用）
@@ -161,3 +161,29 @@ description = "输入动作名（InputMap 里的名字）"
 
 [[tool.returns]]
 fields = ["action", "pressed", "strength"]
+
+# ---------------------------------------------------------------------------
+
+[[tool]]
+name       = "runtime.step"
+summary    = "异步等待 N 个进程帧：立刻返回 task_id，进度走 task.progress，结束发 task.finished"
+details    = "这是 runtime 里唯一 async=true 的工具。同步工具在主线程的一帧里执行，等 N 帧等于卡死主线程；所以等待本身交给 event/TaskQueue 的帧门控任务，一帧只记一次。适合给脚本/物理留出推进时间后再用 runtime.state.get 观察"
+capability = "engine.control"
+tier       = "T2"
+undo       = false
+dry_run    = true
+async      = true
+errors     = ["invalid_params", "unsupported", "quota_exceeded"]
+
+[[tool.params]]
+name        = "frames"
+type        = "int"
+required    = false
+default     = 1
+min         = 1
+max         = 600
+description = "要等多少个进程帧（1..600）。省略按 1 帧"
+
+[[tool.returns]]
+fields = ["task_id", "queued", "frames"]
+notes  = "立刻返回 {task_id, queued=true, frames}，不等待。任务完成时发 task.finished（data.id 与 task_id 相同）；进度事件 task.progress 的 done/total 按帧记账。dry_run 返回 {frames, would_wait=true}，不提交任务。任务队列满 → quota_exceeded（data.frames）；进程没有任务队列 → unsupported"

@@ -29,11 +29,12 @@
 /**************************************************************************/
 
 // resource_fs_tools.cpp
-// 资源元信息 + 项目内文件读写这一组工具：resource.info / resource.list /
-// fs.read / fs.write / fs.delete。它们的共同点是"对 res:// 与 user:// 下的文件做
-// 只读查询、文本读写或删除"，共享路径沙箱（resource_internal.h）与文件元信息 helper。
+// 资源元信息 / 句柄属性 / 项目内文件读写这一组工具：resource.info / resource.list /
+// resource.get / resource.set / fs.read / fs.write / fs.delete。它们的共同点是"对
+// res:// 与 user:// 下的文件做只读查询、文本读写或删除"，或对资源句柄做属性读写，
+// 共享路径沙箱（resource_internal.h）与文件元信息 helper。
 //
-// 工具函数、各自的 ParamSpec、以及这五个工具的 ToolDef 子表都放在本文件的匿名
+// 工具函数、各自的 ParamSpec、以及这七个工具的 ToolDef 子表都放在本文件的匿名
 // 命名空间里（子表引用同文件的函数指针，跨文件不可见的问题就不存在）；对外的
 // 子注册函数 register_resource_fs_tools 在命名命名空间里，声明见 resource_internal.h。
 
@@ -43,10 +44,13 @@
 #include "core/io/config_file.h"
 #include "core/io/dir_access.h"
 #include "core/io/file_access.h"
+#include "core/io/resource.h"
 #include "core/io/resource_loader.h"
 #include "core/io/resource_uid.h"
 #include "core/templates/list.h"
 #include "core/variant/array.h"
+
+#include "tools/builtin/scene/scene_internal.h"
 
 namespace agenthost {
 
@@ -272,6 +276,211 @@ ToolOutcome _tool_resource_info(ToolContext &p_ctx) {
 	result["uid"] = uid_text;
 	result["dependencies"] = deps;
 	result["import_settings"] = _read_import_settings(rp.absolute);
+	return ToolOutcome::success(result);
+}
+
+// ---------------------------------------------------------------------------
+// resource.get / resource.set：资源句柄的实例级属性读写
+//
+// resource.info 读的是"磁盘上的文件元信息"，回答不了"这个句柄指向的对象现在
+// 是什么颜色、材质里挂着哪张纹理"。而 engine.classdb.create 造出来的游离资源
+// 没有路径，只能靠句柄访问——所以这两个工具补的是 handle → 属性 的最后一跳。
+//
+// 边界：只接受 Resource。场景节点句柄必须拒绝（它们的属性由 scene.node.get/set
+// 管，混在一起会让 agent 以为资源句柄能读 Node3D.position）。resource.set 不进
+// UndoRedo：它改的是游离资源/共享资源，不是场景树里的可撤销动作。
+// ---------------------------------------------------------------------------
+
+constexpr int kMaxResourceProperties = 256;
+
+bool _resolve_resource(ToolContext &p_ctx, int p_handle, Resource *&r_res, ToolOutcome &r_failure) {
+	HandleStatus status = HandleStatus::UNKNOWN;
+	Object *obj = p_ctx.handles->resolve(p_handle, p_ctx.peer_id, status);
+	if (status == HandleStatus::STALE) {
+		Dictionary data;
+		data["handle"] = p_handle;
+		r_failure = ToolOutcome::failure(rpc::ErrorCode::StaleHandle,
+				String::utf8("句柄指向的对象已被释放（资源被回收，或引擎重启过）"), data);
+		return false;
+	}
+	if (status != HandleStatus::OK || obj == nullptr) {
+		Dictionary data;
+		data["handle"] = p_handle;
+		r_failure = ToolOutcome::failure(rpc::ErrorCode::NotFound,
+				String::utf8("句柄不存在（没有 acquire 过，或属于别的会话）"), data);
+		return false;
+	}
+	Resource *res = Object::cast_to<Resource>(obj);
+	if (res == nullptr) {
+		Dictionary data;
+		data["handle"] = p_handle;
+		data["class"] = obj->get_class();
+		data["expected"] = String("Resource");
+		data["got"] = obj->get_class();
+		data["fix"] = String::utf8("场景节点用 scene.node.get / scene.node.set；resource.* 只接受 engine.classdb.create 造出的资源句柄");
+		r_failure = ToolOutcome::failure(rpc::ErrorCode::InvalidParams,
+				vformat(String::utf8("句柄 %d 指向的是 %s，不是 Resource"), p_handle, obj->get_class()), data);
+		return false;
+	}
+	r_res = res;
+	return true;
+}
+
+ToolOutcome _tool_resource_get(ToolContext &p_ctx) {
+	const Dictionary &args = *p_ctx.args;
+	const int handle = int(args["handle"]);
+
+	Resource *res = nullptr;
+	ToolOutcome failure;
+	if (!_resolve_resource(p_ctx, handle, res, failure)) {
+		return failure;
+	}
+
+	Vector<String> requested;
+	if (args.has("properties")) {
+		const Array list = args["properties"];
+		if (list.size() > kMaxResourceProperties) {
+			Dictionary data;
+			data["param"] = "properties";
+			data["max"] = kMaxResourceProperties;
+			data["got"] = int(list.size());
+			return ToolOutcome::failure(rpc::ErrorCode::InvalidParams,
+					vformat(String::utf8("properties 一次最多 %d 个"), kMaxResourceProperties), data);
+		}
+		for (int i = 0; i < list.size(); i++) {
+			const Variant &item = list[i];
+			if (item.get_type() != Variant::STRING) {
+				Dictionary data;
+				data["param"] = "properties";
+				data["index"] = i;
+				return ToolOutcome::failure(rpc::ErrorCode::InvalidParams,
+						String::utf8("properties 的元素必须是字符串"), data);
+			}
+			requested.push_back(item);
+		}
+	}
+
+	List<PropertyInfo> all;
+	res->get_property_list(&all);
+
+	Dictionary props;
+	Array missing;
+	bool truncated = false;
+	if (requested.is_empty()) {
+		int count = 0;
+		for (const PropertyInfo &pi : all) {
+			if (pi.type == Variant::NIL ||
+					(pi.usage & (PROPERTY_USAGE_CATEGORY | PROPERTY_USAGE_GROUP | PROPERTY_USAGE_SUBGROUP)) != 0) {
+				continue;
+			}
+			if (count >= kMaxResourceProperties) {
+				truncated = true;
+				break;
+			}
+			props[String(pi.name)] = scene_detail::_jsonable(res->get(pi.name), false, 0);
+			count++;
+		}
+	} else {
+		for (const String &name : requested) {
+			bool found = false;
+			for (const PropertyInfo &pi : all) {
+				if (pi.name == StringName(name)) {
+					props[name] = scene_detail::_jsonable(res->get(pi.name), false, 0);
+					found = true;
+					break;
+				}
+			}
+			if (!found) {
+				missing.push_back(name);
+			}
+		}
+	}
+
+	Dictionary result;
+	result["handle"] = handle;
+	result["class"] = res->get_class();
+	result["path"] = res->get_path();
+	result["properties"] = props;
+	result["missing_properties"] = missing;
+	result["truncated"] = truncated;
+	return ToolOutcome::success(result);
+}
+
+ToolOutcome _tool_resource_set(ToolContext &p_ctx) {
+	const Dictionary &args = *p_ctx.args;
+	const int handle = int(args["handle"]);
+	const String property = args["property"];
+	const String value_text = args["value"];
+	const String value_type = args.has("value_type") ? String(args["value_type"]) : String("auto");
+
+	Resource *res = nullptr;
+	ToolOutcome failure;
+	if (!_resolve_resource(p_ctx, handle, res, failure)) {
+		return failure;
+	}
+
+	PropertyInfo info;
+	if (!scene_detail::_find_property_info(res, StringName(property), info)) {
+		Dictionary data;
+		data["handle"] = handle;
+		data["property"] = property;
+		data["class"] = res->get_class();
+		return ToolOutcome::failure(rpc::ErrorCode::NotFound,
+				vformat(String::utf8("%s 没有属性 \"%s\""), res->get_class(), property), data);
+	}
+
+	Variant parsed;
+	String parse_error;
+	if (!scene_detail::parse_value_text(value_text, value_type, parsed, parse_error)) {
+		Dictionary data;
+		data["handle"] = handle;
+		data["param"] = "value";
+		data["property"] = property;
+		data["expected"] = Variant::get_type_name(info.type);
+		data["got"] = value_text;
+		return ToolOutcome::failure(rpc::ErrorCode::InvalidParams, parse_error, data);
+	}
+
+	Variant value;
+	if (!scene_detail::_coerce_property_value(p_ctx, property, info, parsed, value, failure)) {
+		failure.error_data["handle"] = handle;
+		failure.error_data["param"] = "value";
+		return failure;
+	}
+
+	const Variant old_value = res->get(StringName(property));
+
+	if (p_ctx.dry_run) {
+		Dictionary result;
+		result["handle"] = handle;
+		result["property"] = property;
+		result["old_value"] = scene_detail::_jsonable(old_value, false, 0);
+		result["new_value"] = scene_detail::_jsonable(value, false, 0);
+		result["would_set"] = true;
+		return ToolOutcome::success(result);
+	}
+
+	if (!p_ctx.confirmed) {
+		Dictionary data;
+		data["handle"] = handle;
+		data["property"] = property;
+		data["old_value"] = scene_detail::_jsonable(old_value, false, 0);
+		data["new_value"] = scene_detail::_jsonable(value, false, 0);
+		data["confirm_request"] = vformat(String::utf8("设置 %s.%s（直接改资源属性，不进撤销栈）"),
+				res->get_class(), property);
+		data["fix"] = String::utf8("确认要改，就按协议把 data.confirm_token 原样放进下一次 tools.call 的 params.confirm（30 秒内有效，参数不能改）");
+		return ToolOutcome::failure(rpc::ErrorCode::ConfirmationRequired,
+				vformat(String::utf8("设置 %s.%s 需要确认"), res->get_class(), property), data);
+	}
+
+	res->set(StringName(property), value);
+
+	Dictionary result;
+	result["handle"] = handle;
+	result["property"] = property;
+	result["old_value"] = scene_detail::_jsonable(old_value, false, 0);
+	result["new_value"] = scene_detail::_jsonable(res->get(StringName(property)), false, 0);
+	result["changed"] = true;
 	return ToolOutcome::success(result);
 }
 
@@ -799,6 +1008,25 @@ const ParamSpec kResourceListParams[] = {
 			"最多返回条数。超出则 truncated=true（唯一不报错的超界参数）" },
 };
 
+const ParamSpec kResourceGetParams[] = {
+	{ "handle", "handle", true, dv_none(), INT64_MIN, INT64_MAX, false, nullptr,
+			"资源句柄（engine.classdb.create 返回的 handle）" },
+	{ "properties", "array", false, dv_none(), INT64_MIN, INT64_MAX, false, nullptr,
+			"要读的属性名数组；省略则读全部属性。单次最多 256 个" },
+};
+
+const ParamSpec kResourceSetParams[] = {
+	{ "handle", "handle", true, dv_none(), INT64_MIN, INT64_MAX, false, nullptr,
+			"资源句柄（engine.classdb.create 返回的 handle）" },
+	{ "property", "string", true, dv_none(), INT64_MIN, INT64_MAX, false, nullptr,
+			"属性名（必须存在且可写）" },
+	{ "value", "string", true, dv_none(), INT64_MIN, INT64_MAX, false, nullptr,
+			"新值的文本形式；按 value_type 解释（对象属性用句柄整数或 null）" },
+	{ "value_type", "enum", false, dv_str("auto"), INT64_MIN, INT64_MAX, false,
+			"auto|string|int|float|bool|json",
+			"auto = 按字面量猜类型；json = 按 JSON 字面量解析（数组/对象）" },
+};
+
 const ParamSpec kFsReadParams[] = {
 	{ "path", "path", true, dv_none(), INT64_MIN, INT64_MAX, false, nullptr,
 			"res:// 或 user:// 下的路径" },
@@ -827,6 +1055,12 @@ const ToolDef kResourceFsTools[] = {
 	{ "resource.list", "resource", "resource.read",
 			"列目录下的资源。可按类型过滤，返回路径与类型（不含内容）",
 			"T1", false, false, false, kResourceListParams, 4, &_tool_resource_list },
+	{ "resource.get", "resource", "resource.read",
+			"按句柄读资源实例的属性（材质颜色/网格尺寸等）。省略 properties 读全部，最多 256 个",
+			"T1", false, false, false, kResourceGetParams, 2, &_tool_resource_get },
+	{ "resource.set", "resource", "resource.write",
+			"按句柄设置资源实例的一个可写属性。直接改资源、不进撤销栈；每次写入都要确认",
+			"T2", false, true, false, kResourceSetParams, 4, &_tool_resource_set },
 	{ "fs.read", "resource", "fs.read",
 			"读项目内文件。文本返回原文（encoding=utf8），二进制返回 base64（encoding=base64，完整返回不截断）",
 			"T1", false, false, false, kFsReadParams, 2, &_tool_fs_read },

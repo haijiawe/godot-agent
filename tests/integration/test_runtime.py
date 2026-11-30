@@ -60,7 +60,8 @@ from ws_client import PROTOCOL_VERSION, JsonRpcClient, WSClient  # noqa: E402
 # specs/tools/runtime.toml 里的全部工具。写死名单而不是数个数：名单能指出多了谁、
 # 少了谁；只数个数只能告诉你"不对"。
 RUNTIME_READ_TOOLS = ("runtime.state.get", "runtime.action.list")
-RUNTIME_CONTROL_TOOLS = ("runtime.time.set", "runtime.action.press", "runtime.action.release")
+RUNTIME_CONTROL_TOOLS = ("runtime.time.set", "runtime.action.press", "runtime.action.release",
+                         "runtime.step")
 RUNTIME_TOOLS = RUNTIME_READ_TOOLS + RUNTIME_CONTROL_TOOLS
 
 # 控制/注入类工具在编辑器进程里必须不可见（dispatcher 第三道门槛）。
@@ -130,7 +131,7 @@ def _group_surface(c, hello, rpc):
          "specs/protocol.toml agent.hello → mode")
     names = _names(rpc)
     missing = [n for n in RUNTIME_TOOLS if n not in names]
-    c.ok(not missing, "S2 五个 runtime 工具全部可见（危险档启动）", "0 缺失", missing,
+    c.ok(not missing, "S2 六个 runtime 工具全部可见（危险档启动）", "0 缺失", missing,
          "specs/tools/runtime.toml")
     extra = [n for n in names if n.startswith("runtime.") and n not in RUNTIME_TOOLS]
     c.ok(not extra, "S3 没有名单外的 runtime.* 工具（清单与规格同步）", [], extra)
@@ -232,6 +233,85 @@ def _group_clock(c, rpc):
     meta = ((res2 or {}).get("result") or {}).get("meta") or {}
     c.eq(meta.get("time_scale"), 1.0,
          "C10 dry_run 之后实际 time_scale 仍是 1.0（没动手）", "specs/tools/runtime.toml")
+
+
+def _group_step(c, rpc, host, port):
+    """runtime.step：async 工具必须立刻返回，帧真的过去，事件真的到。"""
+    sub = rpc.call("agent.subscribe", {"events": ["task.progress", "task.finished"],
+                                       "min_interval_ms": 0})
+    c.eq(set(sub.get("unavailable") or []), set(),
+         "S1 task.* 事件有采集源（unavailable 为空）", str(sub.get("unavailable")))
+
+    before, _ = _snap(rpc)
+    start_n = len(rpc.notifications)
+    t0 = time.monotonic()
+    ok, res = call_tool(rpc, "runtime.step", {"frames": 10})
+    call_ms = (time.monotonic() - t0) * 1000.0
+    body = (res or {}).get("result") or {} if ok else {}
+    task_id = body.get("task_id")
+    c.ok(ok and isinstance(task_id, str) and task_id.startswith("t"),
+         "S2 runtime.step 立刻返回 task_id", "tN", (ok, body), "specs/tools/runtime.toml")
+    c.ok(call_ms < 500.0, "S3 调用本身不阻塞（异步，不等帧）", "<500ms",
+         f"{call_ms:.1f}ms", "同步实现会等 10 帧，通常 >100ms")
+
+    events = []
+    deadline = time.monotonic() + 5.0
+    while time.monotonic() < deadline:
+        rpc.call("agent.stats", {})
+        events = [n for n in rpc.notifications[start_n:]
+                  if n.get("method") in ("task.progress", "task.finished")
+                  and (n.get("params") or {}).get("id") == task_id]
+        if any(n.get("method") == "task.finished" for n in events):
+            break
+        time.sleep(0.03)
+
+    progress = [n for n in events if n.get("method") == "task.progress"]
+    finished = [n for n in events if n.get("method") == "task.finished"]
+    c.ok(bool(progress), "S4 收到 task.progress", ">=1 条", len(progress),
+         "TaskQueue::_emit_progress")
+    if progress:
+        c.eq((progress[0].get("params") or {}).get("phase"), "runtime.step",
+             "S5 progress.phase = runtime.step",
+             "specs/protocol.toml task.progress")
+        dones = [(p.get("params") or {}).get("done") for p in progress]
+        c.ok(dones == sorted(dones), "S6 progress.done 单调不减", "有序", dones)
+        c.eq((progress[0].get("params") or {}).get("done"), 0,
+             "S7 首条 progress 是 done=0（确认任务被接收）",
+             str((progress[0].get("params") or {}).get("done")))
+    c.eq(len(finished), 1, "S8 恰好一条 task.finished", str(len(finished)))
+    if finished:
+        fin = finished[0].get("params") or {}
+        c.eq(fin.get("ok"), True, "S9 task.finished.ok = true", str(fin.get("ok")))
+        c.ok("error" not in fin, "S10 成功完成不带 error 字段", "无 error", fin)
+
+    after, _ = _snap(rpc)
+    delta = (after or {}).get("frame_count", 0) - (before or {}).get("frame_count", 0)
+    c.ok(delta >= 10, "S11 任务完成后 frame_count 至少增加 10", ">=10", delta,
+         "帧门控必须一帧只记一次")
+
+    ok, res = call_tool(rpc, "runtime.step", {"frames": 5}, dry_run=True)
+    body = (res or {}).get("result") or {} if ok else {}
+    c.ok(ok and body.get("would_wait") is True and "task_id" not in body,
+         "S12 dry_run 不提交任务、只回 would_wait", "would_wait=true", (ok, body))
+
+    for bad in (0, 601):
+        ok, res = call_tool(rpc, "runtime.step", {"frames": bad})
+        c.eq(getattr(res, "code", None), E_INVALID_PARAMS,
+             f"S13 frames={bad} 回 invalid_params",
+             str(getattr(res, "code", None)))
+
+    # 客户端断连 = 对这条连接来说任务被取消。队列必须继续安全推进/丢弃，
+    # 不能因为订阅者没了就崩。
+    ws2, rpc2, _ = open_session(host, port)
+    ok, res = call_tool(rpc2, "runtime.step", {"frames": 120})
+    c.ok(ok, "S14 第二条连接能提交长任务", True, (ok, res))
+    ws2.close()
+    time.sleep(0.5)
+    ws3, rpc3, hello3 = open_session(host, port)
+    c.eq(hello3.get("mode"), "game",
+         "S15 断连取消观察者后引擎仍活着（能重新握手）",
+         "specs/protocol.toml agent.hello → mode")
+    ws3.close()
 
 
 def _group_input(c, rpc):
@@ -378,8 +458,8 @@ def run_self_test() -> int:
     for name in RUNTIME_TOOLS:
         c.ok(f'name = "{name}"' in text, f"自检 S1 规格里有 {name}", True,
              f'name = "{name}"' in text, "specs/tools/runtime.toml")
-    c.eq(len(RUNTIME_TOOLS), 5, "自检 S2 名单是 5 个工具")
-    c.eq(len(set(RUNTIME_TOOLS)), 5, "自检 S3 名单无重复")
+    c.eq(len(RUNTIME_TOOLS), 6, "自检 S2 名单是 6 个工具")
+    c.eq(len(set(RUNTIME_TOOLS)), 6, "自检 S3 名单无重复")
 
     # 能力位：控制类必须落在危险档（否则游戏模式里根本不可见，整套测试会莫名全红）
     danger_caps = ("engine.control", "input")
@@ -413,7 +493,7 @@ def run_self_test() -> int:
     # 编辑器里必须隐藏控制类工具（dispatcher 第三道门槛的静态见证：能力位都是危险位，
     # 而运行时门槛按 is_editor_hint() 再隐藏一次）
     c.eq(set(EDITOR_HIDDEN), set(RUNTIME_CONTROL_TOOLS),
-         "自检 S13 编辑器隐藏名单 = 三个控制/注入工具")
+         "自检 S13 编辑器隐藏名单 = 四个控制/注入/步进工具")
 
     print(f"\n自检：{c.passed} 通过 / {len(c.failures)} 失败")
     return 0 if not c.failures else 1
@@ -445,6 +525,8 @@ def main() -> int:
         _group_state(c, rpc)
         print("=== C 时钟 ===")
         _group_clock(c, rpc)
+        print("=== S 步进 ===")
+        _group_step(c, rpc, args.host, args.port)
         print("=== I 输入注入 ===")
         _group_input(c, rpc)
     finally:

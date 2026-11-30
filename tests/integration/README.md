@@ -29,7 +29,7 @@ forbidden: []
 | `test_script.py` | `script.create` / `script.patch` / `script.test_run` 断言（覆盖确认门、唯一匹配、dry_run 不落盘、write-then-run 看见新内容、越界回 `-32602`、三相位失败回 `-32011` 带 `phase`、日志捕获与截断）。真引擎侧还会另起一台验失败路径，见 `--tests script`。 |
 | `run_engine.py` | 预检（清残留 + 端口 + 文件锁）→ 起引擎 → 等端口 → 跑测试 → 收尸（杀整棵进程树并轮询确认）。 |
 | `llm_bigscene.py` | **大场景真模型验收**：造 400 兄弟节点 + 12 层深链，压上下文与深度上限。需要 API key，不进 `run_all.py` |
-| `llm_e2e.py` | **真 LLM 端到端**：把 64 个工具交给真模型，让它自己决定调什么，再由脚本走 RPC 独立核对结果。需要 API key 与网络，不进 `run_all.py`。 |
+| `llm_e2e.py` | **真 LLM 端到端**：把 67 个工具交给真模型，让它自己决定调什么，再由脚本走 RPC 独立核对结果。需要 API key 与网络，不进 `run_all.py`。 |
 | `llm_vision.py` | **引擎内视觉闭环**：让引擎内循环自己 `render.screenshot`，验截图有没有作为 `image_url` 进请求体、模型能不能答出只在像素里的信息。必须开窗口（headless 没渲染），不进 `run_all.py`。 |
 | `run_all.py` | 总入口：**二十步**——十条自测（M1/M3/UI/T3/M4/game/runtime/batch/logs/script）+ 十台真引擎（同一顺序）。端口按 `--port +0/M1、+1/M4、+2/game、+3/runtime、+4/M3、+5/UI、+6/T3、+7/batch、+8/logs、+9/script` 分配，每步一台新引擎。 |
 | `README.md` | 本文件。 |
@@ -81,7 +81,7 @@ UI 那套**必须**带 `--agent-write`：`editor_ui` 的写工具（`snap.set` /
 `--tests t3` **必须**是危险档：七个 T3 工具（`control.press` + `dialog.accept` +
 四个 `viewport.*` 注入 + `engine.classdb.create`）要 `editor.ui.input` / `editor.ui.dialog` /
 `engine.reflect.create`，写档里也不出现。`run_engine.py` 见 `--tests t3`
-就自动追加 `--agent-allow-danger`（该参数隐含写入档，23 个能力位 / 59 个工具），
+就自动追加 `--agent-allow-danger`（该参数隐含写入档，23 个能力位 / 61 个工具），
 不要另外再加 `--agent-write`。
 
 `--tests batch` 自动追加 `--agent-write`（回滚靠撤销栈，批里的写工具得先能生效）；
@@ -308,7 +308,7 @@ python tests\integration\llm_vision.py `
 
 | 组 | 条数 | 断言什么 |
 |---|---|---|
-| 前导 | 7 | 危险档 23 个能力位、59 个工具、`count` 与数组长度一致、11 个 T3 可见、写档是它的真子集、tier 全是 T3、params 非空 |
+| 前导 | 7 | 危险档 23 个能力位、61 个工具、`count` 与数组长度一致、11 个 T3 可见、写档是它的真子集、tier 全是 T3、params 非空 |
 | A | 17 | `command.list` 每条都带 `risk`（三值之一）/`risk_source`（table/heuristic）/`risk_why`；destructive ≥ 8 条；`risk_source=table` ≥ 20 条；`filter.risk=destructive` 的条数等于全量里的 destructive 条数；非法 risk 值回 `-32602` |
 | B | 21 | 确认门全流程：不带票 → `-32012` + `risk`/`risk_why`/`expires_in_ms=30000`/`action`（**人读句子**，不是键名）；`allow_risk=true` 绕不过 destructive；带票重发成功且回显 risk；票一次性（重放 `reason=unknown`）；跨工具用票 → `tool_changed`；同工具换命令 → `args_changed` |
 | C | 5 | `opens_dialog` 回 `-32011` + `fix` 指向 `allow_risk`，且**不签发 token**（发了就等于允许用签字绕过参数） |

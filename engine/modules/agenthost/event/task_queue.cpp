@@ -1,5 +1,7 @@
 #include "event/task_queue.h"
 
+#include "core/config/engine.h"
+
 #include "event/event_hub.h"
 #include "protocol/errors.gen.h"
 
@@ -69,6 +71,40 @@ String TaskQueue::submit(const String &p_kind, int p_total, TaskStepFn p_step, v
 	return stored.id;
 }
 
+String TaskQueue::submit_frames(const String &p_kind, int p_frames, String &r_error) {
+	if (p_frames < 1) {
+		r_error = String::utf8("等帧任务的帧数必须 >= 1");
+		return String();
+	}
+	if (int(tasks_.size()) >= kMaxTasks) {
+		r_error = vformat(String::utf8("当前已有 %d 个任务在跑（上限 %d），请等它们结束"), int(tasks_.size()), kMaxTasks);
+		return String();
+	}
+	const Engine *engine = Engine::get_singleton();
+	if (engine == nullptr) {
+		r_error = String::utf8("Engine 单例不可用，无法建立帧门控任务");
+		return String();
+	}
+
+	Task task;
+	task.id = vformat("t%d", int(next_id_++));
+	task.kind = p_kind;
+	task.total = p_frames;
+	task.done = 0;
+	task.step = nullptr;
+	task.user = nullptr;
+	task.free_user = nullptr;
+	task.frame_gated = true;
+	task.last_frame = uint64_t(engine->get_process_frames());
+	task.started_usec = OS::get_singleton()->get_ticks_usec();
+	tasks_.push_back(task);
+	submitted_total_++;
+
+	Task &stored = tasks_[tasks_.size() - 1];
+	_emit_progress(stored);
+	return stored.id;
+}
+
 void TaskQueue::tick() {
 	if (tasks_.is_empty()) {
 		return;
@@ -81,6 +117,32 @@ void TaskQueue::tick() {
 	int i = 0;
 	while (i < int(tasks_.size())) {
 		Task &task = tasks_[i];
+
+		// 帧门控任务：只有进程帧号真的前进了才记账。同一帧里 tick 被调多次
+		// （或队列在同一帧里又轮到这个任务）时什么都不做，否则 5 帧的任务
+		// 会在第一帧里被数完——那正是 runtime.step 必须避免的假完成。
+		if (task.frame_gated) {
+			const Engine *engine = Engine::get_singleton();
+			const uint64_t frame = engine != nullptr ? uint64_t(engine->get_process_frames()) : 0;
+			if (frame <= task.last_frame) {
+				i++;
+				continue;
+			}
+			task.last_frame = frame;
+			task.done++;
+			if (task.done >= task.total) {
+				task.done = task.total;
+				finished_total_++;
+				_emit_progress(task);
+				_finish(task, true, String());
+				_release(task);
+				tasks_.remove_at(i);
+				continue;
+			}
+			_emit_progress(task);
+			i++;
+			continue;
+		}
 
 		String error;
 		const bool more = task.step(task.user, task.done, error);

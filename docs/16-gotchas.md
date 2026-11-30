@@ -1,4 +1,4 @@
-# 16 已踩过的坑（§7.1 – §7.66，67 条）
+# 16 已踩过的坑（§7.1 – §7.68，69 条）
 
 > 编号**沿用 `AGENTS.md` 的 §7.x**，不要重新编号：代码注释、`tests/`、`README.md` 里已有大量
 > `AGENTS §7.20`、`AGENTS §7.9` 这样的引用，改了编号它们全部失效。
@@ -890,3 +890,23 @@ FIELD_RE = re.compile(r"^([a-z_]+)\s*:\s*(.*)$")
 
 判据：四个固定视角的 sha256 必须互不相同，且截图后 `get_state()` 与截图前逐字段
 一致——"view 字段回显了 top" 不等于画面真的是 top。
+
+## 7.67 `Color::to_html(true)` 不带 `#`，与契约里的 `#rrggbbaa` 差一个字符
+
+P4 给资源句柄属性做回读时，`_jsonable()` 对 `Color` 直接返回 `c.to_html(true)`，
+真机得到 `"ff0000ff"`；而 `docs/06` 的契约写的是 `"#rrggbbaa"`，测试按契约断言，
+于是 `resource.get` 的红/绿两条同时红。修法是 `String("#") + c.to_html(true)`。
+
+教训：引擎自带的序列化 helper 不一定按我们公开的字符串契约输出；**契约写进文档
+就要有一条按文档取值的断言**，否则"看起来能跑"的字段会一直偏一格。
+
+## 7.68 任务队列的 `submit()` 是"每次调用记一片"，表达不了"一帧只记一次"
+
+`runtime.step` 要等 N 个进程帧，但不能阻塞主线程。原 `TaskQueue` 只有
+`submit(kind, chunks)`：调用一次就记一片进度，同一帧里调两次会记两次，
+`task.progress` 的 `done` 就不再等于真实帧数。
+
+补法是 `submit_frames(kind, frames)` + 任务上的 `frame_gated`/`last_frame`：
+`tick()` 只在 `Engine::get_process_frames()` 真正前进时 `done++`，同一帧内重复
+tick 不记账。判据要同时看三件事：首条 `done=0`、`done` 单调、`frame_count`
+至少涨了 N——只看 `task.finished` 会让"一秒跑完 120 帧"的假实现通过。

@@ -460,7 +460,7 @@ Dictionary Dispatcher::_limits_dict() const {
 // 只能有 std::string，IO 线程只做拼接，永远不碰 Variant。
 //
 // 为什么是"握手时一次性生成"而不是每次请求现算：
-// tools.list 的 params 档要遍历 64 个工具、每个都建 Dictionary，几百微秒起步，
+// tools.list 的 params 档要遍历 67 个工具、每个都建 Dictionary，几百微秒起步，
 // 而快路径的意义就是把 p50 压到 3 ms 以下。可见性只在两个时刻变——握手定下
 // 能力位、撤销栈从不可用变可用——所以只需要在这两处重建。
 

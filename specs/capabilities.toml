@@ -199,7 +199,7 @@ capabilities = [
 # --- 写：改变项目状态，全部必须可撤销 ---
 [group.write]
 "scene.write"     = "增删改节点、换父、连/断信号（进同一 UndoRedo action）"
-"resource.write"  = "新建/修改资源属性（进 undo）"
+"resource.write" = "新建/修改资源属性（场景写入进 undo；游离资源属性不进）"
 "editor.scene"    = "打开/保存/重载场景"
 "editor.select"   = "改变编辑器选中项（影响用户视线，但可逆）"
 "editor.undo"     = "执行撤销/重做（含清空 agent 自己的历史）"

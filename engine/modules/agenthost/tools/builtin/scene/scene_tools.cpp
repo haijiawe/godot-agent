@@ -160,7 +160,10 @@ Variant _jsonable(const Variant &p_value, bool p_expand_resources, int p_depth) 
 			// 契约 §3.3.2 规定 Color 的对外形式是 "#rrggbbaa"：它既能直接喂回
 			// scene.node.set，也能在日志里一眼看出颜色，比 {r,g,b,a} 少三个键。
 			const Color c = p_value;
-			return c.to_html(true);
+			// 契约 §3.3.2 规定对外形式带前导 '#'（"#rrggbbaa"），
+			// Color::to_html(true) 只给十六进制本体，必须自己补上；
+			// 否则同一个值读出来喂回 set 时会被当成非法颜色。
+			return String("#") + c.to_html(true);
 		}
 
 		case Variant::RECT2: {

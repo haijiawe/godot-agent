@@ -137,8 +137,8 @@ minor 不同 → 接受，按 `min(双方minor)` 的字段子集通信（新字�
 | `$/…` | 协议扩展 | cancel / progress（通知方向） |
 
 **方法级的权威清单是 `specs/protocol.toml` 的 `[[method]]`（当前 14 条）**；
-工具级清单是 `specs/tools/*.toml`（**规格 64 个**：`scene.*` 18、`resource.*` 10、
-`editor_ui.*` 25、`runtime.*` 5、`logs.*` 2、`script.*` 4；**64 个全部已实现**，其中 11 个 T3 危险工具只在 `--agent-allow-danger`
+工具级清单是 `specs/tools/*.toml`（**规格 67 个**：`scene.*` 18、`resource.*` 12、
+`editor_ui.*` 25、`runtime.*` 6、`logs.*` 2、`script.*` 4；**67 个全部已实现**，其中 11 个 T3 危险工具只在 `--agent-allow-danger`
 启动档可见：6 个 `editor_ui.*`（调用还要过确认门，见 docs/14）+ `engine.classdb.create` +
 `engine.script.eval` / `engine.settings.set` / `editor.run.scene` / `engine.quit`；
 `engine.classdb.call` / `set` 只在 full 档）。

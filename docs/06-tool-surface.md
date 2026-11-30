@@ -12,7 +12,7 @@
 | **T2** | 反射桥 | 2 个写入口（`engine.classdb.call` / `set`，已实现，仅 full 档） | `engine.classdb.call` | `engine.reflect.call` / `.write` | T1 没覆盖时 |
 | **T3** | 脚本执行 | 2 个 | `engine.script.eval` | `engine.script` | 前两档都做不到 |
 
-**现状**：`specs/tools/*.toml` 已登记 **64 个**工具（T1 27 / T2 24 / T3 13），**全部已实现**；
+**现状**：`specs/tools/*.toml` 已登记 **67 个**工具（T1 28 / T2 26 / T3 13），**全部已实现**；
 反射执行（`engine.classdb.call` / `set`）只在 full 档（`--agent-allow-all`）可见，
 其余危险工具在 `--agent-allow-danger` 可见。
 
@@ -310,10 +310,10 @@ hint 给可执行的一句：`按 data.example 的形状重发；data.accepts �
 
 > **3.4–3.7 是"设计面"，不是现状。** 下面四节列的是**打算做**的工具面，
 > 其中相当一部分还没进 `specs/tools/*.toml`（真正的事实来源），更没有实现。
-> 当前状态：规格 **64 个**（`scene.toml` 18 / `resource.toml` 10 / `editor_ui.toml` 25 /
-> `runtime.toml` 5 / `logs.toml` 2 / `script.toml` 4；按名字首段统计见生成器），**全部已实现**。
-> 只读档可见 20 个、写档 45 个、危险档 59 个（`--agent-allow-danger`；
-> 11 个 T3 工具只在危险档可见，另 3 个是 runtime 的控制/注入；`engine.classdb.call` /
+> 当前状态：规格 **67 个**（`scene.toml` 18 / `resource.toml` 12 / `editor_ui.toml` 25 /
+> `runtime.toml` 6 / `logs.toml` 2 / `script.toml` 4；按名字首段统计见生成器），**全部已实现**。
+> 只读档可见 21 个、写档 47 个、危险档 61 个（`--agent-allow-danger`；
+> 11 个 T3 工具只在危险档可见，另 4 个是 runtime 的控制/注入/步进；`engine.classdb.call` /
 > `set` 只在 full 档）。
 > 要写代码或调工具，以 `specs/tools/*.toml` 与真机 `tools.list` 为准，别照这里敲名字。
 
@@ -323,11 +323,11 @@ hint 给可执行的一句：`按 data.example 的形状重发；data.accepts �
 还没进 `specs/tools/*.toml` 的名字。权威清单永远是 specs（`python tools/gen-schema.py --check`
 会告诉你当前有几个工具、几个参数），**不是这几张表**。
 
-| 命名空间 | specs 里现有（64 个） | 本文件后续表里出现、但**尚未进 specs** 的名字 |
+| 命名空间 | specs 里现有（67 个） | 本文件后续表里出现、但**尚未进 specs** 的名字 |
 |---|---|---|
 | `scene` | `tree.get` `node.get` `node.find` `node.create` `node.set` `node.delete` `node.reparent` `signal.connect` | `node.call` `node.rename` `node.duplicate` `node.group.*` `signal.disconnect` `signal.emit` `instantiate` |
 | `engine` | `info` `stats` `classdb.describe` `classdb.create` `classdb.call` `classdb.set` `settings.set` `quit` `script.eval` | `settings.get` |
-| `resource` | `info` `list` `reimport` | `load` `create` `save` `set` `release` |
+| `resource` | `info` `list` `get` `set` `reimport` | `load` `create` `save` `release` |
 | `fs` | `read` `write` `delete` | — |
 | `render` | `screenshot` | `viewport_info` |
 | `script` | `create` `patch` `test_run` | `check` `run_file` `attach` |
@@ -338,8 +338,8 @@ hint 给可执行的一句：`按 data.example 的形状重发；data.accepts �
 
 为什么保留这张设计面而不是删掉：它记录的是"当初为什么这样切命名空间"，删了就只剩当前
 状态、没有方向。但**任何"有哪些工具"的结论都必须回到 specs 或 `tools.list` 去取**——
-真机 `tools.list` 现在回报只读档 20 个、写档 45 个、危险档 59 个、full 档在编辑器里 61 个：
-启动档决定可见性；full 档少掉的 3 个是 runtime 的控制/注入（编辑器进程里没有"正在跑的游戏"）。
+真机 `tools.list` 现在回报只读档 21 个、写档 47 个、危险档 61 个、full 档在编辑器里 63 个：
+启动档决定可见性；full 档少掉的 4 个是 runtime 的控制/注入/步进（编辑器进程里没有"正在跑的游戏"）。
 
 ### 3.4 资源
 
@@ -347,10 +347,11 @@ hint 给可执行的一句：`按 data.example 的形状重发；data.accepts �
 |---|---|---|---|
 | `resource.list` | 列项目资源（按类型/目录） | `resource.read` | — |
 | `resource.info` | 资源元信息（类型/依赖/大小） | `resource.read` | — |
+| `resource.get` | 按句柄读资源实例属性（已实现） | `resource.read` | — |
 | `resource.load` | 加载 → 租约 | `resource.read` | — |
 | `resource.create` | 新建资源 | `resource.write` | ✅ |
 | `resource.save` | 保存到 `res://` | `resource.write` | 否 |
-| `resource.set` | 改资源属性 | `resource.write` | ✅ |
+| `resource.set` | 按句柄改资源实例属性（已实现；不进撤销栈） | `resource.write` | 否 |
 | `resource.release` | 释放租约 | — | — |
 | `fs.delete` | 删项目文件/目录（沙箱；需确认，不进撤销栈） | `fs.write` | 否 |
 | `resource.read_file` / `write_file` | 原始文件（沙箱） | `fs.read` / `fs.write` | 否 |
@@ -422,16 +423,18 @@ hint 给可执行的一句：`按 data.example 的形状重发；data.accepts �
 | `runtime.time.set` | 缩放/冻结时钟；`dry_run` 先看 would-be 值 | `engine.control` | 否 |
 | `runtime.action.press` | 按下动作并保持给定强度 | `input` | — |
 | `runtime.action.release` | 松开动作 | `input` | — |
+| `runtime.step` | **async**：等 N 个进程帧，立刻回 `task_id`，进度 `task.progress`、完成 `task.finished` | `engine.control` | — |
 
 三条设计约束：
 
 - **不新增能力位**：读侧复用 `scene.read` / `engine.read`，控制复用 `engine.control`，注入复用 `input`。
-  `engine.control` 与 `input` 本来就在危险档里，所以这三个工具只在 `--agent-allow-danger` 下出现。
+  `engine.control` 与 `input` 本来就在危险档里，所以这四个控制/注入/步进工具只在 `--agent-allow-danger` 下出现。
 - **编辑器进程隐藏控制/注入**（第三道门槛，见 §7 与 05 §"三道门槛"）：冻住编辑器自己的 `SceneTree`
   是事实层不可用，不是策略限制。
-- **没有"步进 N 帧"**：同步工具没法在一帧内等 N 帧；分帧推进属于任务队列的能力，不在这里假装。
+- **步进必须异步**：同步工具没法在一帧内等 N 帧（等就是卡死主线程）。`runtime.step` 走
+  `event/TaskQueue` 的帧门控任务，一帧只记一次，调用本身立刻返回。
 
-**合计 T1 = 约 60 个**（v1 目标），有空间加到 90；当前 spec 已登记 27 个 T1。
+**合计 T1 = 约 60 个**（v1 目标），有空间加到 90；当前 spec 已登记 28 个 T1。
 
 ### 3.9 日志（`logs`，2 个工具，T1）
 
@@ -495,14 +498,15 @@ engine.classdb.list      { filter?: "Node*", api_type?: "core|editor" }  → [na
 engine.classdb.describe  { class, include_inherited?: bool }             → { methods, properties, signals, enums, constants }
 engine.classdb.call      { handle, method, args? }                       → { handle, method, argc, return_type, value }   # 已实现（full 档）
 engine.classdb.set       { handle, property, value, value_type?: "auto|string|int|float|bool|json" } → { old_value, new_value, changed }  # 已实现（full 档）
-engine.classdb.create    { class }                                       → { handle, class, inherits, is_resource, is_refcounted }   # 已实现（T3）
+engine.classdb.create    { class, properties? }                             → { handle, class, inherits, is_resource, is_refcounted, properties_applied }   # 已实现（T3）
 ```
 
 **`engine.classdb.describe`（T1，能力位 `engine.read`）、`create`（T3，`engine.reflect.create`）、
 `call`/`set`（T3，`engine.reflect.call` / `.write`，仅 full 档）均已登记进 specs 并实现。**
-`create` v1 只收 `class` 一个参数（上表的 `args?` 留作未来；收到 `args` 键按未知参数拒 `-32602`），
-只实例化、绝不调用任意方法、不执行脚本，`can_instantiate` 守卫拒绝抽象类；
-`dry_run` 回 `{class, inherits, would_create:true}` 不真的实例化。
+`create` 的 `properties` 是**属性包不是构造参数**：ClassDB 对原生类没有可变构造函数，
+实例化后逐个 `set`；任一属性不存在/只读/类型不兼容就释放刚造出的对象并回 `-32602`
+（`data.property/expected/got`），不会留下半成品句柄。`can_instantiate` 守卫拒绝抽象类；
+`dry_run` 回 `{class, inherits, would_create:true, properties:[名字]}` 不真的实例化。
 游离对象的保活由句柄表接管（`HandleTable::acquire_owned`，见 docs/16 §7.57）。
 
 `call` / `set` 的执行边界：只接受已存在的方法/属性；对象参数用句柄整数传入；

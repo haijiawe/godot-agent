@@ -27,10 +27,10 @@
 "editor.ui.read"  = "读界面状态：主屏幕、工具模式、可见面板、选中项、菜单结构"
 "editor.ui.write" = "改视线：切主屏幕/工作面、聚焦、换工具模式、开关面板（不进 undo）"
 
-# 写：会改变项目状态，全部可撤销
+# 写：会改变项目状态；场景/资源进 undo，文件与游离资源属性不进
 [group.write]
 "scene.write"     = "增删改节点、换父、连/断信号（进同一 UndoRedo action）"
-"resource.write"  = "新建/修改资源属性（进 undo）"
+"resource.write"  = "新建/修改资源属性（场景内资源进 undo；按句柄改游离资源属性不进，靠确认门）"
 "editor.scene"    = "打开/保存/重载场景"
 "editor.select"   = "改变编辑器选中项（影响用户视线，但可逆）"
 "editor.undo"     = "执行撤销/重做（含清空 agent 自己的历史）"

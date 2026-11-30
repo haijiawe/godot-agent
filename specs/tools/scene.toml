@@ -263,9 +263,15 @@ type        = "string"
 required    = true
 description = "要实例化的类名，如 StandardMaterial3D / BoxMesh / RefCounted"
 
+[[tool.params]]
+name        = "properties"
+type        = "object"
+required    = false
+description = "属性包（不是构造参数）：{属性名: 值}，实例化后逐个 set。值按属性类型收敛；对象属性用句柄整数，null/0 清空。任一失败则释放对象并回 -32602"
+
 [[tool.returns]]
-fields = ["handle", "class", "inherits", "is_resource", "is_refcounted"]
-notes  = "dry_run 改回 {class, inherits, would_create=true, dry_run=true}，不实例化、不发句柄、不占配额。类不存在 → not_found（data.class）；不可实例化（抽象类/引擎内部类）→ invalid_params（data.class + data.fix 指向 describe）；ClassDB 标记可实例化但构造返回空 → precondition_failed；租约配额满 → quota_exceeded（data.limit/data.leases，对象已释放不留泄漏）。造出的对象是游离的（不在树上、不进撤销栈），由句柄表保活，句柄条目回收（对象死亡/断连释放最后一份租约）时一并释放——所以 undo=false：它不改场景树，没有可撤销的动作。v1 不做构造参数：args 键按未知参数拒 -32602。安全边界：只运行引擎自己的 C++ 构造函数，绝不调用任意方法、不执行脚本——这是它进危险档而 reflect.call/reflect.write 只留 full 档的分级依据（specs/capabilities.toml [group.reflect]）"
+fields = ["handle", "class", "inherits", "is_resource", "is_refcounted", "properties_applied"]
+notes  = "dry_run 改回 {class, inherits, would_create=true, dry_run=true, properties=[名字]}，不实例化、不发句柄、不占配额。类不存在 → not_found（data.class）；不可实例化（抽象类/引擎内部类）→ invalid_params（data.class + data.fix 指向 describe）；ClassDB 标记可实例化但构造返回空 → precondition_failed；租约配额满 → quota_exceeded（data.limit/data.leases，对象已释放不留泄漏）。properties 是属性包不是构造参数：ClassDB::instantiate 对原生类没有可变构造函数。任一属性不存在/只读/类型不兼容 → invalid_params（data.property/data.expected/data.got），刚造出的对象立即释放、不发句柄。造出的对象是游离的（不在树上、不进撤销栈），由句柄表保活，句柄条目回收（对象死亡/断连释放最后一份租约）时一并释放——所以 undo=false：它不改场景树，没有可撤销的动作。安全边界：只运行引擎自己的 C++ 构造函数并 set 已知属性，绝不调用任意方法、不执行脚本——这是它进危险档而 reflect.call/reflect.write 只留 full 档的分级依据（specs/capabilities.toml [group.reflect]）"
 
 # ---------------------------------------------------------------------------
 

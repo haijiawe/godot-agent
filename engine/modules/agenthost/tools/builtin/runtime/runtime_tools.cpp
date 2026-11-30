@@ -56,6 +56,7 @@
 #include "scene/main/scene_tree.h"
 
 #include "dispatch/tool_registry.h"
+#include "event/task_queue.h"
 #include "tools/builtin/scene/scene_internal.h"
 
 namespace agenthost {
@@ -394,7 +395,51 @@ ToolOutcome _tool_runtime_action_release(ToolContext &p_ctx) {
 }
 
 // ---------------------------------------------------------------------------
-// 声明表（本组五个工具）
+// runtime.step
+//
+// 同步工具做不到"等 N 帧"：它在主线程的某一帧里执行，等就是不让出主线程。
+// 所以这里只做两件事：把"等 N 帧"提交给 TaskQueue（帧门控，一帧只记一次），
+// 然后立刻把 task_id 还给调用方。真正的等待由主循环推进，进度/完成走
+// task.progress / task.finished。
+//
+// 这也是 runtime 命名空间里唯一 async=true 的工具：工具面必须如实声明，
+// 让 agent 按"稍后收事件"而不是"调用返回即已完成"来设计。
+// ---------------------------------------------------------------------------
+ToolOutcome _tool_runtime_step(ToolContext &p_ctx) {
+	const Dictionary &args = *p_ctx.args;
+	const int frames = args.has("frames") ? int(args["frames"]) : 1;
+
+	if (p_ctx.dry_run) {
+		Dictionary result;
+		result["frames"] = frames;
+		result["would_wait"] = true;
+		result["dry_run"] = true;
+		return ToolOutcome::success(result);
+	}
+
+	if (p_ctx.tasks == nullptr) {
+		return ToolOutcome::failure(rpc::ErrorCode::Unsupported,
+				String::utf8("本进程没有异步任务队列（模板构建或未注入），无法建立帧门控任务"), Dictionary());
+	}
+
+	String error;
+	const String task_id = p_ctx.tasks->submit_frames("runtime.step", frames, error);
+	if (task_id.is_empty()) {
+		Dictionary data;
+		data["frames"] = frames;
+		data["fix"] = String::utf8("等已有异步任务结束后重试；任务事件是 task.finished");
+		return ToolOutcome::failure(rpc::ErrorCode::QuotaExceeded, error, data);
+	}
+
+	Dictionary result;
+	result["task_id"] = task_id;
+	result["queued"] = true;
+	result["frames"] = frames;
+	return ToolOutcome::success(result);
+}
+
+// ---------------------------------------------------------------------------
+// 声明表（本组六个工具）
 //
 // 每个参数的 name/type/required/min/max 都必须与 specs/tools/runtime.toml
 // 完全一致——这份表同时是 tools.schema 的来源。注意 float 参数的 min/max 写
@@ -432,6 +477,11 @@ const ParamSpec kRuntimeActionReleaseParams[] = {
 			"输入动作名" },
 };
 
+const ParamSpec kRuntimeStepParams[] = {
+	{ "frames", "int", false, dv_int(1), 1, 600, false, nullptr,
+			"要等多少个进程帧（1..600）。任务完成前每帧发 task.progress，完成发 task.finished" },
+};
+
 const ToolDef kRuntimeTools[] = {
 	{ "runtime.state.get", "runtime", "scene.read",
 			"读运行中游戏的状态：省略 paths 返回引擎元信息（帧号/时间缩放/是否冻结/主场景），给了 paths 则按逻辑路径批量读节点非默认属性",
@@ -448,6 +498,9 @@ const ToolDef kRuntimeTools[] = {
 	{ "runtime.action.release", "runtime", "input",
 			"松开一个之前按下的输入动作",
 			"T2", false, false, false, kRuntimeActionReleaseParams, 1, &_tool_runtime_action_release },
+	{ "runtime.step", "runtime", "engine.control",
+			"异步等待 N 个进程帧后完成：立刻返回 task_id，进度走 task.progress，结束发 task.finished。用于给游戏脚本/物理留出推进时间",
+			"T2", false, true, true, kRuntimeStepParams, 1, &_tool_runtime_step },
 };
 
 } // namespace

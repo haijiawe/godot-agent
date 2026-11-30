@@ -6,7 +6,7 @@
 # ============================================================================
 
 namespace = "resource"
-description = "资源与文件：查资源元信息、读写项目文件、导入状态"
+description = "资源与文件：查资源元信息与句柄属性、读写项目文件、导入状态"
 
 # ===========================================================================
 # 读
@@ -82,6 +82,76 @@ description = "最多返回条数"
 [[tool.returns]]
 fields = ["entries", "count", "truncated"]
 notes  = "entries 元素为 {path, type, size_bytes, imported}"
+
+# ---------------------------------------------------------------------------
+
+[[tool]]
+name       = "resource.get"
+summary    = "按句柄读资源实例的属性（材质颜色/网格尺寸等）。省略 properties 读全部，最多 256 个"
+capability = "resource.read"
+tier       = "T1"
+undo       = false
+dry_run    = false
+async      = false
+errors     = ["stale_handle", "not_found", "invalid_params"]
+
+[[tool.params]]
+name        = "handle"
+type        = "handle"
+required    = true
+description = "资源句柄（engine.classdb.create 返回的 handle）"
+
+[[tool.params]]
+name        = "properties"
+type        = "array"
+required    = false
+description = "要读的属性名数组；省略则读全部属性（最多 256 个，超出置 truncated=true）"
+
+[[tool.returns]]
+fields = ["handle", "class", "path", "properties", "missing_properties", "truncated"]
+notes  = "只接受 Resource 句柄；场景节点句柄 → invalid_params（data.expected=Resource/data.got=类名）。properties 里不存在的名字进 missing_properties，不会静默为 null。值经 JSON 安全化：Resource 变成路径/null，非 JSON 类型降为字符串"
+
+# ---------------------------------------------------------------------------
+
+[[tool]]
+name       = "resource.set"
+summary    = "按句柄设置资源实例的一个可写属性。直接改资源、不进撤销栈；每次写入都要确认"
+capability = "resource.write"
+tier       = "T2"
+undo       = false
+dry_run    = true
+async      = false
+errors     = ["stale_handle", "not_found", "invalid_params", "confirmation_required"]
+
+[[tool.params]]
+name        = "handle"
+type        = "handle"
+required    = true
+description = "资源句柄（engine.classdb.create 返回的 handle）"
+
+[[tool.params]]
+name        = "property"
+type        = "string"
+required    = true
+description = "属性名（必须存在且可写）"
+
+[[tool.params]]
+name        = "value"
+type        = "string"
+required    = true
+description = "新值的文本形式；按 value_type 解释（对象属性用句柄整数或 null）"
+
+[[tool.params]]
+name        = "value_type"
+type        = "enum"
+required    = false
+default     = "auto"
+values      = ["auto", "string", "int", "float", "bool", "json"]
+description = "auto = 按字面量猜类型；json = 按 JSON 字面量解析（数组/对象）"
+
+[[tool.returns]]
+fields = ["handle", "property", "old_value", "new_value", "changed"]
+notes  = "只接受 Resource 句柄；属性不存在 → not_found（data.class/data.property）；只读属性/类型不兼容 → invalid_params（data.property/data.expected/data.got）；对象属性用句柄整数（null/0 清空），句柄无效 → stale_handle/not_found。每次真写入前都要 confirmation_required（-32012），dry_run 返回 {handle, property, old_value, new_value, would_set=true} 不写入。写入直接改资源，不进 UndoRedo"
 
 # ===========================================================================
 # 文件（需要 fs.write 的是危险操作，不进 undo）
