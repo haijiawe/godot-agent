@@ -7,7 +7,7 @@
 #   script.test_run 在**引擎进程内**跑项目里的 GDScript 测试脚本，把 run() 的
 #                   返回值与它产生的输出行收回来。
 #   script.check    只 parse → analyze → compile，不执行；返回 valid/error_code，
-#                   并从 GDScriptParser/analyzer 收逐条 (行/列/消息) 进 errors[]。
+#                   并从 parser/analyzer/compiler 收逐条 (行/列/消息) 进 errors[]。
 #                   compile 阶段的极少数错误仍只有错误码。
 #
 # 为什么不是"另起一个进程跑脚本"：脚本的价值就在它能看到**同一个引擎实例**的
@@ -221,7 +221,7 @@ notes  = "只走 core/math/Expression：没有语句、循环、函数定义，�
 
 [[tool]]
 name       = "script.check"
-summary    = "解析/分析一个 .gd 脚本（不执行），返回 ok/失败、引擎错误码与逐条 (行/列/消息)"
+summary    = "解析/分析/编译一个 .gd 脚本（不执行），返回 ok/失败、引擎错误码与逐条 (行/列/消息)"
 capability = "script.read"
 tier       = "T1"
 undo       = false
@@ -232,11 +232,11 @@ details    = """
 读取 res:// 下的 .gd 文本，先用一份全新的 GDScript 实例 set_source_code() 后调
 Script::reload() 拿 valid / error_code；再单独跑一遍 GDScriptParser + GDScriptAnalyzer，
 把 parser.get_errors() 里的逐条 (message, start_line, start_column, end_line, end_column)
-收进 result.errors[]。语法错、类型错、linter 错都会让 valid=false。
+收进 result.errors[]。parser/analyzer 都没报错时再跑一遍 GDScriptCompiler，
+compile 失败就把 compiler.get_error() / get_error_line() / get_error_column() 作为
+最后一条（带 stage="compile"）。语法错、类型错、编译错都会让 valid=false。
 
-边界：errors[] 来自 parser/analyzer；compile 阶段的极少数错误仍只有错误码与
-error_name（compilation_failed），detail 会提示去看编辑器输出面板/引擎日志。
-这个工具只回答"能不能过解析/分析"，不执行脚本、不实例化用户类。
+这个工具只回答"能不能过解析/分析/编译"，不执行脚本、不实例化用户类。
 """
 
 [[tool.params]]
@@ -247,4 +247,4 @@ description = "要检查的 GDScript 路径，必须是 res:// 下已存在的 .
 
 [[tool.returns]]
 fields      = ["path", "valid", "error_code", "error_name", "checked_bytes", "lines", "structured_errors", "errors", "error_count", "detail"]
-notes       = "valid=true 且 error_code=0 表示解析/分析通过；失败时 errors[] 每条带 line/column/end_line/end_column/message。structured_errors=true 表示 errors[] 可用；极少数 compile 错误仍只有错误码。"
+notes       = "valid=true 且 error_code=0 表示解析/分析/编译通过；失败时 errors[] 每条带 line/column/end_line/end_column/message，compile 阶段条目另带 stage=\"compile\"。structured_errors=true 表示 errors[] 可用。"

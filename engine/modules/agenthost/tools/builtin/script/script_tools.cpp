@@ -96,7 +96,9 @@
 
 #include "modules/modules_enabled.gen.h" // For MODULE_GDSCRIPT_ENABLED.
 #ifdef MODULE_GDSCRIPT_ENABLED
+#include "modules/gdscript/gdscript.h"
 #include "modules/gdscript/gdscript_analyzer.h"
+#include "modules/gdscript/gdscript_compiler.h"
 #include "modules/gdscript/gdscript_parser.h"
 #endif
 
@@ -1010,9 +1012,11 @@ const char *_gdscript_error_name(Error p_error) {
 }
 
 #ifdef MODULE_GDSCRIPT_ENABLED
-// parser / analyzer 的逐条错误。GDScript::reload() 只把第一条 parse 错误打到日志，
+// parser / analyzer / compiler 的逐条错误。GDScript::reload() 只把第一条 parse 错误打到日志，
 // 但 parser.get_errors() 有完整的 (行, 列, 消息) 列表；analyzer 会继续把类型错误
-// 追加进同一张表。这里单独跑一遍 parse+analyze，不影响 reload 的 valid/error_code。
+// 追加进同一张表。compiler 的错误不在那张表里，单独跑一遍 compile 取 get_error()
+// / get_error_line() / get_error_column()。这里独立 parse/analyze/compile，不影响
+// reload 得到的 valid/error_code。
 Array _gdscript_error_array(const String &p_source, const String &p_path) {
 	Array errors;
 	GDScriptParser parser;
@@ -1029,6 +1033,25 @@ Array _gdscript_error_array(const String &p_source, const String &p_path) {
 		item["end_line"] = e.end_line;
 		item["end_column"] = e.end_column;
 		errors.push_back(item);
+	}
+	// 只有 parser/analyzer 都没报错时才可能走到 compiler；compiler 的错误同样带行号，
+	// 不能因为 errors[] 为空就把它漏掉。
+	if (errors.is_empty() && parse_err == OK) {
+		GDScriptCompiler compiler;
+		Ref<GDScript> compiled;
+		compiled.instantiate();
+		const Error compile_err = compiler.compile(&parser, compiled.ptr(), false);
+		if (compile_err != OK) {
+			Dictionary item;
+			const String message = compiler.get_error();
+			item["message"] = message.is_empty() ? String("Compile error.") : message;
+			item["line"] = compiler.get_error_line();
+			item["column"] = compiler.get_error_column();
+			item["end_line"] = compiler.get_error_line();
+			item["end_column"] = compiler.get_error_column();
+			item["stage"] = "compile";
+			errors.push_back(item);
+		}
 	}
 	return errors;
 }
@@ -1087,7 +1110,7 @@ ToolOutcome _tool_script_check(ToolContext &p_ctx) {
 	result["structured_errors"] = false;
 #endif
 	if (!valid || err != OK) {
-		result["detail"] = String::utf8("引擎解析/分析失败；structured_errors=true 时逐条看 errors[]，否则看编辑器输出面板或引擎日志");
+		result["detail"] = String::utf8("引擎解析/分析/编译失败；structured_errors=true 时逐条看 errors[]，否则看编辑器输出面板或引擎日志");
 	}
 	return ToolOutcome::success(result);
 }

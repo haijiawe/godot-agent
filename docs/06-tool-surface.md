@@ -491,9 +491,9 @@ hint 给可执行的一句：`按 data.example 的形状重发；data.accepts �
   走 parse → analyze → compile，但**不执行**脚本、也不实例化用户类。`valid=false` 时
   `error_code` 是引擎错误码；同时单独跑 `GDScriptParser` + `GDScriptAnalyzer`，把
   `parser.get_errors()` 的逐条错误放进 `errors[]`（每条带 `line` / `column` /
-  `end_line` / `end_column` / `message`），`structured_errors=true`。compile 阶段的
-  极少数错误仍只有 `error_code` / `error_name`，`detail` 会提示去看编辑器输出面板。
-  这不是完整类型检查，但不再是"只有错误码"。
+  `end_line` / `end_column` / `message`），`structured_errors=true`。parser/analyzer
+  都没报错时再跑 `GDScriptCompiler`，compile 失败会追加一条带 `stage="compile"` 的
+  错误（同样有行号），所以不再有"只有错误码、没有位置"的编译错误。
 - `-32007` 带 `data.path` 与 `data.reason`；`-32602` 带 `data.param` / `min` / `max` / `got`。
 - `test_run` 的 `logs` 上限 **200 行、单行 500 字符**，只采发起调用那个线程的输出
   （自定义 `Logger` sink）。
