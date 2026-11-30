@@ -6,3 +6,4 @@
 | 01 | [01-g0-contracts.md](01-g0-contracts.md) | G0 的模块边界、Tool ABI、5 个工具契约、验收与性能预算 |
 | 02 | [02-functional-spec.md](02-functional-spec.md) | 按职能域拆的完整功能规格：状态归属、接口、不变量、失败模式 |
 | 03 | [03-quality-gates.md](03-quality-gates.md) | 测试分层、按域验收矩阵、性能口径、阶段门与 RACI |
+| 04 | [04-g0-acceptance.md](04-g0-acceptance.md) | G0 真机验收证据：10 项契约、三轮性能、无头与帧、已知边界 |

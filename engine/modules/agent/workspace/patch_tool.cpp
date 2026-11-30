@@ -1,0 +1,494 @@
+#include "workspace/patch_tool.h"
+
+#include "agent_host.h"
+#include "core/io/dir_access.h"
+#include "core/io/file_access.h"
+#include "core/string/print_string.h"
+#include "workspace/patch.h"
+#include "workspace/text.h"
+#include "workspace/workspace_util.h"
+
+namespace agent {
+
+struct PlannedFile {
+	PatchFile patch;
+	PathResolution resolved;
+	bool exists = false;
+	bool bom = false;
+	String current;
+	String current_sha;
+	String new_text;
+	bool already = false;
+	bool changed = false;
+	String action;
+};
+
+static bool apply_hunks(const PatchFile &p_file, const Vector<String> &p_old_lines, bool p_old_final_newline, Vector<String> &r_out, bool &r_final_newline, String &r_conflict, int &r_conflict_line) {
+	int cursor = 0;
+	for (int h = 0; h < p_file.hunks.size(); h++) {
+		const PatchHunk &hunk = p_file.hunks[h];
+		const int start = hunk.old_count == 0 ? hunk.old_start : hunk.old_start - 1;
+		if (start < cursor || start + hunk.old_count > p_old_lines.size()) {
+			r_conflict = "hunk range is outside the current file";
+			r_conflict_line = start + 1;
+			return false;
+		}
+		for (int i = cursor; i < start; i++) {
+			r_out.push_back(p_old_lines[i]);
+		}
+		int old_index = start;
+		for (int i = 0; i < hunk.lines.size(); i++) {
+			const PatchLine &line = hunk.lines[i];
+			if (line.kind == ' ') {
+				if (old_index >= p_old_lines.size() || p_old_lines[old_index] != line.text) {
+					r_conflict = "context line does not match the current file";
+					r_conflict_line = old_index + 1;
+					return false;
+				}
+				r_out.push_back(line.text);
+				old_index++;
+			} else if (line.kind == '-') {
+				if (old_index >= p_old_lines.size() || p_old_lines[old_index] != line.text) {
+					r_conflict = "deleted line does not match the current file";
+					r_conflict_line = old_index + 1;
+					return false;
+				}
+				old_index++;
+			} else if (line.kind == '+') {
+				r_out.push_back(line.text);
+			}
+		}
+		if (old_index != start + hunk.old_count) {
+			r_conflict = "hunk consumed the wrong number of old lines";
+			r_conflict_line = old_index + 1;
+			return false;
+		}
+		cursor = old_index;
+	}
+	for (int i = cursor; i < p_old_lines.size(); i++) {
+		r_out.push_back(p_old_lines[i]);
+	}
+	r_final_newline = p_old_final_newline;
+	if (p_file.create) {
+		r_final_newline = true;
+	} else if (p_file.remove) {
+		r_final_newline = false;
+	}
+	return true;
+}
+
+static bool dictionary_hash(const Dictionary &p_hashes, const String &p_key, String &r_value) {
+	if (p_key.is_empty() || !p_hashes.has(p_key)) {
+		return false;
+	}
+	const Variant v = p_hashes[p_key];
+	if (v.get_type() != Variant::STRING) {
+		return false;
+	}
+	r_value = String(v);
+	return true;
+}
+
+static bool find_base_hash(const Dictionary &p_hashes, const PatchFile &p_file, const String &p_logical, String &r_hash, bool &r_found) {
+	r_found = false;
+	const String keys[] = { p_file.target_path, p_logical, "res://" + p_file.target_path };
+	for (int i = 0; i < 3; i++) {
+		if (dictionary_hash(p_hashes, keys[i], r_hash)) {
+			r_found = true;
+			return true;
+		}
+	}
+	return false;
+}
+
+static Vector<uint8_t> text_to_bytes(const String &p_text, bool p_bom) {
+	Vector<uint8_t> bytes;
+	if (p_bom) {
+		bytes.push_back(0xEF);
+		bytes.push_back(0xBB);
+		bytes.push_back(0xBF);
+	}
+	const CharString utf8 = p_text.utf8();
+	for (int i = 0; i < utf8.length(); i++) {
+		bytes.push_back(uint8_t(utf8[i]));
+	}
+	return bytes;
+}
+
+static String preview_of(const String &p_patch) {
+	Vector<String> lines;
+	bool final_newline = false;
+	split_text_lines(p_patch, lines, final_newline);
+	String preview;
+	const int count = MIN(200, lines.size());
+	for (int i = 0; i < count; i++) {
+		if (i > 0) {
+			preview += "\n";
+		}
+		preview += lines[i];
+	}
+	if (lines.size() > 200) {
+		preview += "\n...";
+	}
+	return preview;
+}
+
+static Dictionary file_info(const PlannedFile &p_file) {
+	Dictionary d;
+	d["path"] = p_file.resolved.logical;
+	d["action"] = p_file.action;
+	d["added"] = p_file.patch.added;
+	d["removed"] = p_file.patch.removed;
+	d["hunks"] = p_file.patch.hunks.size();
+	d["already_applied"] = p_file.already;
+	return d;
+}
+
+static ToolResult conflict_result(const Array &p_conflicts, const Array &p_files) {
+	Dictionary data;
+	data["conflicts"] = p_conflicts;
+	data["files"] = p_files;
+	data["applied"] = false;
+	data["already_applied"] = false;
+	return ToolResult::failure("conflict", "patch does not match the current file content", data);
+}
+
+ToolResult tool_workspace_apply_patch(ToolContext &p_ctx) {
+	const String patch_text = p_ctx.args["patch"];
+	if (patch_text.length() > 8 * 1024 * 1024) {
+		return ToolResult::failure("too_large", "patch exceeds the 8 MiB limit");
+	}
+	const bool dry_run = p_ctx.args.has("dry_run") ? bool(p_ctx.args["dry_run"]) : true;
+	Dictionary base_hashes;
+	if (p_ctx.args.has("base_hashes")) {
+		base_hashes = p_ctx.args["base_hashes"];
+	}
+
+	PatchParseResult parsed;
+	if (!parse_unified_diff(patch_text, parsed)) {
+		Dictionary data;
+		if (!parsed.data_param.is_empty()) {
+			data["path"] = parsed.data_param;
+		}
+		data["fix"] = "send a standard unified diff with exact context";
+		return ToolResult::failure(parsed.code, parsed.message, data);
+	}
+
+	Vector<PlannedFile> planned;
+	HashSet<String> seen_targets;
+	Array conflicts;
+	Array files_result;
+
+	for (int i = 0; i < parsed.files.size(); i++) {
+		PlannedFile pf;
+		pf.patch = parsed.files[i];
+		pf.resolved = p_ctx.host->get_path_sandbox().resolve(pf.patch.target_path);
+		if (!pf.resolved.ok) {
+			Dictionary conflict;
+			conflict["path"] = pf.patch.target_path;
+			conflict["reason"] = pf.resolved.error_message;
+			conflicts.push_back(conflict);
+			continue;
+		}
+		if (seen_targets.has(pf.resolved.logical)) {
+			Dictionary data;
+			data["path"] = pf.resolved.logical;
+			data["fix"] = "combine multiple hunks for the same file into one file section";
+			return ToolResult::failure("invalid_patch", "the same target appears in more than one file section", data);
+		}
+		seen_targets.insert(pf.resolved.logical);
+
+		pf.exists = FileAccess::exists(pf.resolved.absolute);
+		TextFile current_file;
+		if (pf.exists) {
+			String code;
+			String message;
+			if (!read_text_file(pf.resolved.absolute, 4 * 1024 * 1024, current_file, code, message)) {
+				Dictionary conflict;
+				conflict["path"] = pf.resolved.logical;
+				conflict["reason"] = message;
+				conflicts.push_back(conflict);
+				continue;
+			}
+			pf.current = current_file.text;
+			pf.bom = current_file.bom;
+			pf.current_sha = workspace_util::sha256_hex(current_file.bytes);
+		}
+
+		if (pf.patch.create && pf.exists) {
+			// A create against an existing file can only be a no-op if the exact
+			// generated content is already on disk.
+			Vector<String> old_lines;
+			bool old_newline = false;
+			split_text_lines(String(), old_lines, old_newline);
+			Vector<String> new_lines;
+			bool new_newline = false;
+			String conflict;
+			int line = 0;
+			if (!apply_hunks(pf.patch, old_lines, old_newline, new_lines, new_newline, conflict, line)) {
+				Dictionary c;
+				c["path"] = pf.resolved.logical;
+				c["reason"] = conflict;
+				c["line"] = line;
+				conflicts.push_back(c);
+				continue;
+			}
+			pf.new_text = join_lines(new_lines, new_newline);
+			if (pf.current == pf.new_text) {
+				pf.already = true;
+				pf.action = "create";
+				planned.push_back(pf);
+				continue;
+			}
+			Dictionary c;
+			c["path"] = pf.resolved.logical;
+			c["reason"] = "file already exists with different content";
+			conflicts.push_back(c);
+			continue;
+		}
+		if (!pf.patch.create && !pf.exists) {
+			if (pf.patch.remove) {
+				pf.already = true;
+				pf.action = "delete";
+				planned.push_back(pf);
+				continue;
+			}
+			Dictionary c;
+			c["path"] = pf.resolved.logical;
+			c["reason"] = "file does not exist";
+			conflicts.push_back(c);
+			continue;
+		}
+
+		Vector<String> old_lines;
+		bool old_newline = false;
+		split_text_lines(pf.current, old_lines, old_newline);
+		Vector<String> new_lines;
+		bool new_newline = false;
+		String conflict;
+		int conflict_line = 0;
+		if (!apply_hunks(pf.patch, old_lines, old_newline, new_lines, new_newline, conflict, conflict_line)) {
+			Dictionary c;
+			c["path"] = pf.resolved.logical;
+			c["reason"] = conflict;
+			c["line"] = conflict_line;
+			conflicts.push_back(c);
+			continue;
+		}
+		pf.new_text = join_lines(new_lines, new_newline);
+
+		if (pf.current == pf.new_text) {
+			pf.already = true;
+			pf.action = pf.patch.remove ? "delete" : (pf.patch.create ? "create" : "update");
+			planned.push_back(pf);
+			continue;
+		}
+		if (pf.patch.remove) {
+			if (pf.current.is_empty()) {
+				pf.already = true;
+				pf.action = "delete";
+				planned.push_back(pf);
+				continue;
+			}
+			pf.changed = true;
+			pf.action = "delete";
+		} else if (pf.patch.create) {
+			pf.changed = true;
+			pf.action = "create";
+		} else {
+			pf.changed = true;
+			pf.action = "update";
+		}
+
+		String expected;
+		bool has_base = false;
+		find_base_hash(base_hashes, pf.patch, pf.resolved.logical, expected, has_base);
+		if (has_base && expected.to_lower() != pf.current_sha.to_lower()) {
+			Dictionary c;
+			c["path"] = pf.resolved.logical;
+			c["reason"] = "base hash does not match the current content";
+			c["expected"] = expected;
+			c["actual"] = pf.current_sha;
+			conflicts.push_back(c);
+			continue;
+		}
+		planned.push_back(pf);
+	}
+
+	if (!conflicts.is_empty()) {
+		for (int i = 0; i < planned.size(); i++) {
+			files_result.push_back(file_info(planned[i]));
+		}
+		return conflict_result(conflicts, files_result);
+	}
+
+	bool any_changed = false;
+	bool all_already = true;
+	for (int i = 0; i < planned.size(); i++) {
+		files_result.push_back(file_info(planned[i]));
+		if (planned[i].changed) {
+			any_changed = true;
+			all_already = false;
+		}
+	}
+
+	Dictionary data;
+	data["files"] = files_result;
+	data["conflicts"] = Array();
+	data["preview"] = preview_of(patch_text);
+	data["applied"] = false;
+	data["already_applied"] = all_already && !any_changed;
+	data["checkpoint_id"] = "";
+	if (dry_run || !any_changed) {
+		return ToolResult::success(data);
+	}
+
+	// Revalidate every baseline immediately before writing. The planning read is
+	// not a lock; a user or another tool may have touched the file in between.
+	for (int i = 0; i < planned.size(); i++) {
+		if (!planned[i].changed) {
+			continue;
+		}
+		TextFile now;
+		String code;
+		String message;
+		if (planned[i].exists) {
+			if (!read_text_file(planned[i].resolved.absolute, 4 * 1024 * 1024, now, code, message)) {
+				Dictionary c;
+				c["path"] = planned[i].resolved.logical;
+				c["reason"] = message;
+				conflicts.push_back(c);
+				continue;
+			}
+			if (workspace_util::sha256_hex(now.bytes).to_lower() != planned[i].current_sha.to_lower()) {
+				Dictionary c;
+				c["path"] = planned[i].resolved.logical;
+				c["reason"] = "file changed while the patch was being planned";
+				conflicts.push_back(c);
+			}
+		} else if (FileAccess::exists(planned[i].resolved.absolute)) {
+			Dictionary c;
+			c["path"] = planned[i].resolved.logical;
+			c["reason"] = "a file appeared at the target path";
+			conflicts.push_back(c);
+		}
+	}
+	if (!conflicts.is_empty()) {
+		data["files"] = files_result;
+		data["conflicts"] = conflicts;
+		return conflict_result(conflicts, files_result);
+	}
+
+	const String txn = workspace_util::txn_id();
+	const String backup_dir = workspace_util::backup_dir_for(txn);
+	Vector<String> temps;
+	Vector<String> backups;
+	Vector<String> applied_paths;
+	Vector<bool> applied_was_existing;
+	bool failed = false;
+	String code;
+	String failure_message;
+
+	for (int i = 0; i < planned.size() && !failed; i++) {
+		PlannedFile &pf = planned.write[i];
+		if (!pf.changed) {
+			continue;
+		}
+		if (pf.exists) {
+			const String logical = pf.resolved.logical;
+			String relative = logical.begins_with("res://") ? logical.substr(6) : logical.replace("://", "/");
+			const String backup_file = backup_dir.path_join(relative);
+			if (!workspace_util::make_dir_recursive(backup_file.get_base_dir(), code, failure_message) ||
+					!workspace_util::write_file_bytes(backup_file, text_to_bytes(pf.current, pf.bom), code, failure_message)) {
+				failed = true;
+				failure_message = "cannot create transaction backup: " + failure_message;
+				break;
+			}
+			backups.push_back(backup_file);
+		} else {
+			backups.push_back(String());
+		}
+
+		if (pf.action == "delete") {
+			temps.push_back(String());
+			continue;
+		}
+		const String temp = pf.resolved.absolute + ".agent-" + txn + ".tmp";
+		if (!workspace_util::write_file_bytes(temp, text_to_bytes(pf.new_text, pf.bom), code, failure_message)) {
+			failed = true;
+			failure_message = "cannot write temporary file: " + failure_message;
+			break;
+		}
+		temps.push_back(temp);
+	}
+
+	if (failed) {
+		for (int i = 0; i < temps.size(); i++) {
+			if (!temps[i].is_empty()) {
+				String ignored_code;
+				String ignored_message;
+				workspace_util::remove_file(temps[i], ignored_code, ignored_message);
+			}
+		}
+		return ToolResult::failure("write_failed", failure_message);
+	}
+
+	int changed_index = 0;
+	for (int i = 0; i < planned.size() && !failed; i++) {
+		PlannedFile &pf = planned.write[i];
+		if (!pf.changed) {
+			continue;
+		}
+		const String target = pf.resolved.absolute;
+		const int temp_index = changed_index++;
+		Ref<DirAccess> da = DirAccess::create(DirAccess::ACCESS_FILESYSTEM);
+		Error err = OK;
+		if (pf.action == "delete") {
+			err = da.is_valid() ? da->remove(target) : FAILED;
+		} else {
+			err = da.is_valid() ? da->rename(temps[temp_index], target) : FAILED;
+			if (err == OK) {
+				temps.write[temp_index] = String();
+			}
+		}
+		if (err != OK) {
+			failed = true;
+			failure_message = vformat("replace failed for %s (error %d)", pf.resolved.logical, int(err));
+			break;
+		}
+		applied_paths.push_back(target);
+		applied_was_existing.push_back(pf.exists);
+	}
+
+	if (failed) {
+		// Roll back in reverse order. Existing files have a backup; newly created
+		// files are deleted. Never report a partial batch as applied.
+		for (int i = applied_paths.size() - 1; i >= 0; i--) {
+			String ignored_code;
+			String ignored_message;
+			if (applied_was_existing[i]) {
+				workspace_util::restore_backup(backups[i], applied_paths[i], ignored_code, ignored_message);
+			} else {
+				workspace_util::remove_file(applied_paths[i], ignored_code, ignored_message);
+			}
+		}
+		for (int i = 0; i < temps.size(); i++) {
+			if (!temps[i].is_empty()) {
+				String ignored_code;
+				String ignored_message;
+				workspace_util::remove_file(temps[i], ignored_code, ignored_message);
+			}
+		}
+		Dictionary rd;
+		rd["txn"] = txn;
+		rd["rolled_back"] = !applied_paths.is_empty();
+		return ToolResult::failure("write_failed", failure_message, rd);
+	}
+
+	data["applied"] = true;
+	data["already_applied"] = false;
+	data["txn"] = txn;
+	return ToolResult::success(data);
+}
+
+} // namespace agent

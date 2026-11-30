@@ -1,0 +1,44 @@
+#pragma once
+
+#include "core/string/ustring.h"
+#include "core/templates/vector.h"
+
+namespace agent {
+
+struct PatchLine {
+	char kind = ' ';
+	String text;
+};
+
+struct PatchHunk {
+	int old_start = 0;
+	int old_count = 0;
+	int new_start = 0;
+	int new_count = 0;
+	Vector<PatchLine> lines;
+};
+
+struct PatchFile {
+	String old_path;
+	String new_path;
+	String target_path;
+	Vector<PatchHunk> hunks;
+	int added = 0;
+	int removed = 0;
+	bool create = false;
+	bool remove = false;
+};
+
+struct PatchParseResult {
+	bool ok = false;
+	String code;
+	String message;
+	String data_param;
+	Vector<PatchFile> files;
+};
+
+bool parse_unified_diff(const String &p_patch, PatchParseResult &r_result);
+String join_lines(const Vector<String> &p_lines, bool p_final_newline);
+bool split_text_lines(const String &p_text, Vector<String> &r_lines, bool &r_final_newline);
+
+} // namespace agent

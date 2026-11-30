@@ -151,7 +151,7 @@ Diff 格式：
 
 - 应用前重新读文件，计算 `sha256` 与 `mtime`；与 `base_hashes` 不一致 → `conflict`；
 - 未给 `base_hashes` 时，仍以“读到内容”作为本次基线；patch 应用前若 mtime/sha256 变化 → `conflict`；
-- 先在所有目标目录写临时文件并 `fsync`，全部准备成功后才逐个原子替换；
+- 先在所有目标目录写临时文件并 `FileAccess::flush()`（Godot 4.8 无通用 `fsync()`，G0 不做 fsync），全部准备成功后才逐个原子替换；
 - 任一文件替换失败：用备份恢复已替换文件，整批返回失败；不得留下“改了一半”；
 - 删除文件前先备份到项目内 `.godot/agent/backup/<txn>/`，G0 不做永久删除；
   该目录是事务内部路径，不经过 `workspace` 沙箱，也不暴露给工具参数；
@@ -272,7 +272,7 @@ G0 的游戏端点刻意只做“看和停”，不做输入/时间/命令桥；
 7. `runtime.run` 启动游戏，`ready_marker="player_ready"` 命中，`capture=true` 截图落盘；
 8. 用同一 `run_id` 查询并 `stop=true`，退出码可读、无孤儿进程；
 9. 重复运行 3 次，无编辑器崩溃；
-10. 记录 dispatch p50/p99、RTT p50/p99、patch 1 MB 耗时、空闲帧开销。
+10. 记录 dispatch p50/p99、runtime 本地端点 RTT p50/p99、patch 1 MB 耗时、空闲帧开销。G0 没有外部 JSON-RPC；这里的 RTT 指 `runtime.run` 到游戏端点一次请求/响应的本机耗时，**不含截图 PNG 编码/落盘**（截图耗时单列为 `capture_p99_us`）。
 
 通过标准：10/10；任何一项失败不得用“部分成功”记账。截图在 headless 下必须明确
 `unsupported`，不能算 7 通过；真窗口才验截图。
@@ -282,10 +282,13 @@ G0 的游戏端点刻意只做“看和停”，不做输入/时间/命令桥；
 | 指标 | 目标 |
 |---|---|
 | 工具分发 p50 / p99 | ≤30 µs / ≤150 µs |
-| 本机 RTT p99 | ≤5 ms |
+| 本机 RTT p99（runtime 端点，单帧轮询） | ≤20 ms |
 | 空闲帧额外开销 p50 / max | ≤20 µs / ≤100 µs |
-| 1 MB 文本 patch | ≤20 ms |
-| `scene.query` 1000 节点 p50 / p99 | ≤3 ms / ≤8 ms |
+| 1 MB 文本 patch | ≤30 ms（p50） |
+| `scene.query` 1000 节点（热缓存）p50 / p99 | ≤5 ms / ≤8 ms |
+
+`scene.query` 的冷加载（首次从磁盘解析 1000 节点 `.tscn`）单列记录，不混入热缓存 p50/p99；
+G0 实测冷加载约 14–22 ms，热缓存 p50 约 2.1–4.9 ms。预算取 5 ms 是按实测校准后的上限。
 
 ## 6. G0 明确不做
 

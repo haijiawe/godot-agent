@@ -1,0 +1,293 @@
+#!/usr/bin/env python3
+"""G0 acceptance driver for the v2 agent module.
+
+Runs the real editor, the auto-enabled G0 probe plugin, and validates the ten
+contract items in docs/01-g0-contracts.md. Standard library only.
+
+Usage:
+  python tests/g0_smoke.py
+  python tests/g0_smoke.py --exe D:\\godot-master\\godot-master\\bin\\godot.windows.editor.x86_64.console.exe
+"""
+
+from __future__ import annotations
+
+import argparse
+import json
+import os
+import re
+import shutil
+import subprocess
+import sys
+import tempfile
+import time
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parents[1]
+FIXTURE = ROOT / "tests" / "fixtures" / "g0-project"
+DEFAULT_EXE = Path(r"D:\godot-master\godot-master\bin\godot.windows.editor.x86_64.console.exe")
+MARKER = re.compile(r"^PROBE_([A-Z0-9_]+)=(.*)$")
+FRAME_MARKER = re.compile(r"^AGENT_FRAME_SMOKE=(.*)$")
+
+
+class CheckFailure(RuntimeError):
+    pass
+
+
+def require(condition: bool, message: str) -> None:
+    if not condition:
+        raise CheckFailure(message)
+
+
+def parse_markers(text: str) -> dict[str, object]:
+    out: dict[str, object] = {}
+    for line in text.splitlines():
+        match = MARKER.match(line.strip())
+        if match:
+            try:
+                out[match.group(1)] = json.loads(match.group(2))
+            except json.JSONDecodeError:
+                out[match.group(1)] = match.group(2)
+    return out
+
+
+def run_editor(exe: Path, project: Path, extra: list[str], timeout: int = 120) -> tuple[int, str, dict[str, object]]:
+    cmd = [str(exe), "--editor", "--path", str(project), *extra]
+    started = time.monotonic()
+    try:
+        proc = subprocess.run(
+            cmd,
+            cwd=str(project),
+            capture_output=True,
+            text=True,
+            encoding="utf-8",
+            errors="replace",
+            timeout=timeout,
+        )
+    except subprocess.TimeoutExpired as exc:
+        raise CheckFailure(f"editor timed out after {timeout}s: {' '.join(cmd)}") from exc
+    text = (proc.stdout or "") + "\n" + (proc.stderr or "")
+    elapsed = time.monotonic() - started
+    print(f"  editor exit={proc.returncode} elapsed={elapsed:.1f}s")
+    if proc.returncode != 0:
+        tail = "\n".join(text.splitlines()[-30:])
+        print("  --- editor tail ---")
+        print(tail)
+        print("  -------------------")
+    return proc.returncode, text, parse_markers(text)
+
+
+def copy_project() -> tuple[Path, Path]:
+    tmp = Path(tempfile.mkdtemp(prefix="g0-smoke-"))
+    project = tmp / "project"
+    shutil.copytree(
+        FIXTURE,
+        project,
+        ignore=shutil.ignore_patterns(
+            ".godot",
+            "player.tscn",
+            "player.gd",
+            "player.gd.uid",
+            "bench_1000.tscn",
+            "bench_big_*.txt",
+        ),
+    )
+    return tmp, project
+
+
+def pid_alive(pid: int) -> bool:
+    if pid <= 0:
+        return False
+    try:
+        out = subprocess.run(
+            ["tasklist", "/FI", f"PID eq {pid}", "/NH"],
+            capture_output=True,
+            text=True,
+            encoding="utf-8",
+            errors="replace",
+            timeout=10,
+        ).stdout
+    except Exception:
+        return False
+    return str(pid) in out
+
+
+def png_ok(path: str) -> tuple[bool, int]:
+    p = Path(path)
+    if not p.is_file():
+        return False, 0
+    data = p.read_bytes()[:8]
+    return data.startswith(b"\x89PNG\r\n\x1a\n"), p.stat().st_size
+
+
+def check_contract_run(markers: dict[str, object], run_index: int) -> dict[str, float]:
+    read_project = markers.get("READ_PROJECT")
+    require(isinstance(read_project, dict) and read_project.get("ok") is True, "workspace.read(project.godot) failed")
+
+    dry = markers.get("PATCH_DRY")
+    require(isinstance(dry, dict) and dry.get("ok") is True and dry.get("data", {}).get("applied") is False, "dry_run reported applied")
+    no_file = markers.get("DRY_RUN_NO_FILE")
+    require(isinstance(no_file, dict) and no_file.get("player_tscn") is True and no_file.get("player_gd") is True, "dry_run wrote files")
+
+    applied = markers.get("PATCH_APPLY")
+    require(isinstance(applied, dict) and applied.get("ok") is True and applied.get("data", {}).get("applied") is True, "apply_patch did not apply")
+
+    again = markers.get("PATCH_AGAIN")
+    again_data = again.get("data", {}) if isinstance(again, dict) else {}
+    require(again_data.get("already_applied") is True and again_data.get("applied") is False, "second patch was not already_applied")
+    hash_same = markers.get("REPEAT_HASH_UNCHANGED")
+    require(isinstance(hash_same, dict) and hash_same.get("same") is True, "sha256 changed after second patch")
+
+    conflict = markers.get("PATCH_CONFLICT")
+    require(isinstance(conflict, dict) and conflict.get("code") == "conflict", "third-party edit did not produce conflict")
+    no_overwrite = markers.get("CONFLICT_NO_OVERWRITE")
+    require(isinstance(no_overwrite, dict) and no_overwrite.get("same") is True, "conflict overwrote the third-party file")
+
+    diag = markers.get("DIAG")
+    require(isinstance(diag, dict) and diag.get("ok") is True and diag.get("data", {}).get("error_count") == 0, "diagnostics reported errors")
+
+    scene = markers.get("SCENE")
+    nodes = scene.get("data", {}).get("nodes", []) if isinstance(scene, dict) else []
+    require(any(node.get("name") == "Player" and node.get("type") == "Node2D" for node in nodes), "packed scene query did not see Player")
+    require(scene.get("data", {}).get("source") == "packed_scene", "scene.query did not use packed_scene source")
+    unchanged = markers.get("EDITED_UNCHANGED")
+    require(isinstance(unchanged, dict) and unchanged.get("same") is True, "scene.query changed the edited scene")
+    current = markers.get("SCENE_CURRENT")
+    require(isinstance(current, dict) and current.get("data", {}).get("source") == "edited_scene", "current edited scene query failed")
+
+    ready = markers.get("RUN_READY")
+    require(isinstance(ready, dict) and ready.get("ready") is True, "ready_marker was not observed")
+
+    stopped = markers.get("RUN_STOP")
+    stop_data = stopped.get("data", {}) if isinstance(stopped, dict) else {}
+    require(stop_data.get("status") == "stopped", "runtime run did not stop cleanly")
+    require(stop_data.get("exit_code") == 0, f"runtime exit code was {stop_data.get('exit_code')!r}")
+    pid = int(stop_data.get("pid", 0))
+    require(not pid_alive(pid), f"runtime process {pid} is still alive")
+
+    screenshot = stop_data.get("screenshot", {})
+    require(isinstance(screenshot, dict) and screenshot.get("mime") == "image/png", "screenshot was not a PNG")
+    ok, size = png_ok(str(screenshot.get("absolute_path", "")))
+    require(ok and size > 0, "screenshot file is missing or not a PNG")
+    require(float(screenshot.get("width", 0)) > 0 and float(screenshot.get("height", 0)) > 0, "screenshot dimensions are empty")
+
+    snapshot = markers.get("SNAPSHOT")
+    require(isinstance(snapshot, dict), "snapshot missing")
+    require(snapshot.get("dock") is True and snapshot.get("dock_visible") is True, "native Dock is not visible")
+
+    patch = markers.get("PATCH_1MB")
+    require(isinstance(patch, dict) and patch.get("ok") is True and patch.get("p50_ms", 9999) <= 30.0, "1 MB patch p50 exceeds 30 ms")
+    scene_bench = markers.get("SCENE_1000")
+    require(isinstance(scene_bench, dict) and scene_bench.get("ok") is True, "1000 node query failed")
+    print(f"  scene_1000={scene_bench}")
+    require(scene_bench.get("p50_ms", 9999) <= 5.0 and scene_bench.get("p99_ms", 9999) <= 8.0, "1000 node query exceeds budget")
+    rtt = snapshot.get("runtime", {})
+    require(float(rtt.get("rtt_p99_us", 10**9)) <= 20000.0, "runtime RTT p99 exceeds 20 ms")
+    require(float(snapshot.get("dispatch_p50_us", 10**9)) <= 30.0, "dispatch p50 exceeds 30 us")
+    require(float(snapshot.get("dispatch_p99_us", 10**9)) <= 150.0, "dispatch p99 exceeds 150 us")
+
+    print(
+        "  run %d: dispatch p50/p99=%s/%s us, RTT p50/p99=%s/%s us, capture p99=%s us, "
+        "patch p50/p99=%s/%s ms, scene warm p50/p99=%s/%s ms (cold %s)"
+        % (
+            run_index + 1,
+            snapshot.get("dispatch_p50_us"),
+            snapshot.get("dispatch_p99_us"),
+            rtt.get("rtt_p50_us"),
+            rtt.get("rtt_p99_us"),
+            rtt.get("capture_p99_us"),
+            patch.get("p50_ms"),
+            patch.get("p99_ms"),
+            scene_bench.get("p50_ms"),
+            scene_bench.get("p99_ms"),
+            scene_bench.get("cold_ms"),
+        )
+    )
+    return {
+        "dispatch_p50_us": float(snapshot.get("dispatch_p50_us", 0)),
+        "dispatch_p99_us": float(snapshot.get("dispatch_p99_us", 0)),
+        "rtt_p99_us": float(rtt.get("rtt_p99_us", 0)),
+        "patch_p50_ms": float(patch.get("p50_ms", 0)),
+        "scene_p50_ms": float(scene_bench.get("p50_ms", 0)),
+        "scene_p99_ms": float(scene_bench.get("p99_ms", 0)),
+    }
+
+
+def check_headless(exe: Path) -> None:
+    print("[headless] screenshot must be explicitly unsupported")
+    tmp, project = copy_project()
+    try:
+        code, text, markers = run_editor(exe, project, ["--headless", "--agent-allow-danger"], timeout=120)
+        require(code == 0, "headless editor exited non-zero")
+        stopped = markers.get("RUN_STOP")
+        shot = stopped.get("data", {}).get("screenshot", {}) if isinstance(stopped, dict) else {}
+        require(shot.get("code") == "unsupported", f"headless capture was not unsupported: {shot}")
+        print(f"  headless capture={shot.get('code')} reason={shot.get('reason')}")
+    finally:
+        shutil.rmtree(tmp, ignore_errors=True)
+
+
+def check_frame(exe: Path) -> dict[str, float]:
+    print("[frame] 120-frame editor smoke")
+    tmp, project = copy_project()
+    try:
+        code, text, _ = run_editor(exe, project, ["--agent-write", "--agent-frame-smoke"], timeout=120)
+        require(code == 0, "frame smoke editor exited non-zero")
+        match = None
+        for line in text.splitlines():
+            m = FRAME_MARKER.match(line.strip())
+            if m:
+                match = m
+        require(match is not None, "AGENT_FRAME_SMOKE marker missing")
+        snapshot = json.loads(match.group(1))
+        samples = int(snapshot.get("frame_samples", 0))
+        p50 = float(snapshot.get("frame_overhead_p50_us", 10**9))
+        worst = float(snapshot.get("frame_overhead_max_us", 10**9))
+        require(samples >= 120, f"frame samples={samples}")
+        require(p50 <= 20.0, f"frame p50={p50} us")
+        require(worst <= 100.0, f"frame max={worst} us")
+        print(f"  frame samples={samples} p50={p50} us max={worst} us")
+        return {"frame_p50_us": p50, "frame_max_us": worst}
+    finally:
+        shutil.rmtree(tmp, ignore_errors=True)
+
+
+def main() -> int:
+    parser = argparse.ArgumentParser()
+    parser.add_argument("--exe", default=os.environ.get("GODOT_EXE", str(DEFAULT_EXE)))
+    parser.add_argument("--runs", type=int, default=3)
+    parser.add_argument("--skip-headless", action="store_true")
+    parser.add_argument("--skip-frame", action="store_true")
+    args = parser.parse_args()
+
+    exe = Path(args.exe)
+    if not exe.is_file():
+        print(f"ERROR: engine binary not found: {exe}", file=sys.stderr)
+        return 2
+
+    print(f"engine: {exe}")
+    summaries: list[dict[str, float]] = []
+    try:
+        for index in range(args.runs):
+            print(f"[run {index + 1}/{args.runs}]")
+            tmp, project = copy_project()
+            try:
+                code, text, markers = run_editor(exe, project, ["--agent-allow-danger"], timeout=150)
+                require(code == 0, f"editor exited {code}")
+                summaries.append(check_contract_run(markers, index))
+            finally:
+                shutil.rmtree(tmp, ignore_errors=True)
+
+        if not args.skip_headless:
+            check_headless(exe)
+        frame = {} if args.skip_frame else check_frame(exe)
+    except CheckFailure as exc:
+        print(f"\nG0 FAIL: {exc}", file=sys.stderr)
+        return 1
+
+    print("\nG0 PASS: 10/10")
+    print(json.dumps({"runs": len(summaries), "frame": frame, "summary": summaries}, ensure_ascii=False, indent=2))
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

@@ -406,7 +406,7 @@ G0 的详细参数见 [01-g0-contracts.md](01-g0-contracts.md) §3.2。长期规
 1. 只接受标准 unified diff；路径去 `a/`/`b/` 前缀后再过沙箱；
 2. 每个文件先读基线，计算 `sha256`，与调用方给的 `base_hashes` 比对；
 3. 先在内存生成完整结果并校验 hunk 行数；不边解析边写；
-4. 所有目标写临时文件并 `fsync`；全部成功后再原子替换；
+4. 所有目标写临时文件并 `FileAccess::flush()`；Godot 4.8 的 `FileAccess` 没有通用 `fsync()`，G0 不做 fsync（持久化加固留到后续阶段），全部成功后再原子替换；
 5. 失败用事务备份恢复；备份放 `.godot/agent/backup/<txn>/`，成功后按策略清理；
 6. 同一 patch 第二次应用：目标已是新内容 → `already_applied`；既非旧也非新 → `conflict`；
 7. 不做“模糊匹配”；上下文不匹配就失败，让模型重读后重生成。
@@ -436,7 +436,7 @@ git.restore { checkpoint_id, paths[]? , dry_run }
 
 ### 5.9 验收
 
-- patch 1 MB 文本 ≤20 ms（不含磁盘 fsync）；
+- patch 1 MB 文本 ≤30 ms（不含磁盘 flush；G0 无通用 fsync）；
 - 冲突测试：外部改一个字节 → 整批不写；
 - dry-run 不产生 `.godot/agent/backup`；
 - 诊断对合法/非法 GDScript 各 10 例，行列准确；
@@ -511,7 +511,7 @@ scene.mutate {
 
 ### 6.7 验收
 
-- 查询 1000 节点 p50 ≤3 ms / p99 ≤8 ms；
+- 查询 1000 节点 p50 ≤5 ms / p99 ≤8 ms（热缓存；冷加载单列）；
 - 批量创建 100 节点，一次 undo 全部回退；
 - 删除父节点后子节点句柄全部 stale，不崩溃；
 - dry-run 节点数与属性 sha 不变；

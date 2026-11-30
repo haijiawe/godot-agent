@@ -1,0 +1,141 @@
+#pragma once
+
+#include "core/string/string_name.h"
+#include "core/string/ustring.h"
+#include "core/templates/hash_map.h"
+#include "core/templates/local_vector.h"
+#include "core/variant/array.h"
+#include "core/variant/dictionary.h"
+#include "core/variant/variant.h"
+
+#include <cstdint>
+
+namespace agent {
+
+class AgentHost;
+
+enum class ParamType {
+	STRING,
+	BOOL,
+	INT,
+	ARRAY_STRING,
+	OBJECT,
+};
+
+struct ParamSpec {
+	StringName name;
+	ParamType type = ParamType::STRING;
+	bool required = false;
+	bool has_default = false;
+	Variant default_value;
+
+	int64_t min_value = INT64_MIN;
+	int64_t max_value = INT64_MAX;
+
+	ParamSpec() = default;
+	ParamSpec(const StringName &p_name, ParamType p_type, bool p_required = false) :
+			name(p_name), type(p_type), required(p_required) {}
+
+	ParamSpec with_default(const Variant &p_value) {
+		has_default = true;
+		default_value = p_value;
+		return *this;
+	}
+
+	ParamSpec with_range(int64_t p_min, int64_t p_max) {
+		min_value = p_min;
+		max_value = p_max;
+		return *this;
+	}
+};
+
+struct ToolCall {
+	StringName name;
+	Dictionary args;
+	String call_id;
+	bool dry_run = true;
+	bool confirmed = false;
+	uint64_t deadline_ms = 0;
+};
+
+struct ToolResult {
+	bool ok = false;
+	String code = "ok";
+	String message;
+	Dictionary data;
+	uint64_t undo_seq = 0;
+	int64_t elapsed_ms = 0;
+	Array warnings;
+
+	static ToolResult success(const Dictionary &p_data = Dictionary(), const Array &p_warnings = Array()) {
+		ToolResult r;
+		r.ok = true;
+		r.code = "ok";
+		r.data = p_data;
+		r.warnings = p_warnings;
+		return r;
+	}
+
+	static ToolResult failure(const String &p_code, const String &p_message, const Dictionary &p_data = Dictionary()) {
+		ToolResult r;
+		r.ok = false;
+		r.code = p_code;
+		r.message = p_message;
+		r.data = p_data;
+		return r;
+	}
+
+	Dictionary to_dictionary() const {
+		Dictionary d;
+		d["ok"] = ok;
+		d["code"] = code;
+		d["message"] = message;
+		d["data"] = data;
+		d["undo_seq"] = int64_t(undo_seq);
+		d["elapsed_ms"] = elapsed_ms;
+		d["warnings"] = warnings;
+		return d;
+	}
+};
+
+struct ToolContext {
+	AgentHost *host = nullptr;
+	Dictionary args;
+	bool dry_run = true;
+	bool confirmed = false;
+	String call_id;
+	uint64_t deadline_ms = 0;
+};
+
+using ToolFn = ToolResult (*)(ToolContext &);
+
+struct ToolDef {
+	StringName name;
+	String summary;
+	String capability;
+	String tier = "T1";
+	bool undo = false;
+	bool dry_run = false;
+	bool async = false;
+	String thread = "main";
+	Vector<ParamSpec> params;
+	ToolFn fn = nullptr;
+};
+
+class ToolRegistry {
+	Vector<ToolDef> defs;
+	HashMap<StringName, int> index;
+
+public:
+	void add(const ToolDef &p_def);
+	const ToolDef *find(const StringName &p_name) const;
+	bool has(const StringName &p_name) const;
+	void list_sorted(LocalVector<const ToolDef *> &r_out) const;
+	bool validate_args(const ToolDef &p_def, const Dictionary &p_args, Dictionary &r_out, String &r_param, String &r_reason) const;
+};
+
+String param_type_name(ParamType p_type);
+bool variant_matches(ParamType p_type, const Variant &p_value);
+Variant normalize_json_value(const Variant &p_value);
+
+} // namespace agent

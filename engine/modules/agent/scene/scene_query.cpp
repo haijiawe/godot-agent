@@ -1,0 +1,411 @@
+#include "scene/scene_query.h"
+
+#include "agent_host.h"
+#include "core/io/file_access.h"
+#include "core/io/resource.h"
+#include "core/io/resource_loader.h"
+#include "core/templates/hash_map.h"
+#include "scene/main/node.h"
+#include "scene/resources/packed_scene.h"
+
+#ifdef TOOLS_ENABLED
+#include "editor/editor_interface.h"
+#endif
+
+namespace agent {
+
+namespace {
+Ref<PackedScene> cached_scene;
+String cached_scene_path;
+uint64_t cached_scene_mtime = 0;
+int64_t cached_scene_size = -1;
+} // namespace
+
+void invalidate_scene_cache(const String &p_path) {
+	if (p_path.is_empty() || cached_scene_path == p_path) {
+		cached_scene = Ref<PackedScene>();
+		cached_scene_path = String();
+		cached_scene_mtime = 0;
+		cached_scene_size = -1;
+	}
+}
+
+void clear_scene_cache() {
+	invalidate_scene_cache();
+}
+
+static String relative_node_path(const NodePath &p_path) {
+	String path = String(p_path);
+	while (path.begins_with("./")) {
+		path = path.substr(2);
+	}
+	while (path.begins_with("/")) {
+		path = path.substr(1);
+	}
+	if (path.is_empty() || path == ".") {
+		return String();
+	}
+	if (!path.contains("/")) {
+		return path;
+	}
+	Vector<String> parts;
+	for (const String &part : path.split("/", false)) {
+		if (part.is_empty() || part == ".") {
+			continue;
+		}
+		parts.push_back(part);
+	}
+	return String("/").join(parts);
+}
+
+static Variant sanitize_value(const Variant &p_value, Array &r_warnings, int p_depth = 0) {
+	if (p_depth > 4) {
+		r_warnings.push_back("value nesting exceeded 4 levels");
+		return Variant();
+	}
+	switch (p_value.get_type()) {
+		case Variant::NIL:
+		case Variant::BOOL:
+		case Variant::INT:
+		case Variant::FLOAT:
+		case Variant::STRING:
+		case Variant::STRING_NAME:
+			return p_value;
+		case Variant::VECTOR2: {
+			const Vector2 v = p_value;
+			Array out;
+			out.push_back(v.x);
+			out.push_back(v.y);
+			return out;
+		}
+		case Variant::VECTOR2I: {
+			const Vector2i v = p_value;
+			Array out;
+			out.push_back(v.x);
+			out.push_back(v.y);
+			return out;
+		}
+		case Variant::VECTOR3: {
+			const Vector3 v = p_value;
+			Array out;
+			out.push_back(v.x);
+			out.push_back(v.y);
+			out.push_back(v.z);
+			return out;
+		}
+		case Variant::VECTOR3I: {
+			const Vector3i v = p_value;
+			Array out;
+			out.push_back(v.x);
+			out.push_back(v.y);
+			out.push_back(v.z);
+			return out;
+		}
+		case Variant::VECTOR4: {
+			const Vector4 v = p_value;
+			Array out;
+			out.push_back(v.x);
+			out.push_back(v.y);
+			out.push_back(v.z);
+			out.push_back(v.w);
+			return out;
+		}
+		case Variant::COLOR: {
+			const Color c = p_value;
+			Array out;
+			out.push_back(c.r);
+			out.push_back(c.g);
+			out.push_back(c.b);
+			out.push_back(c.a);
+			return out;
+		}
+		case Variant::RECT2: {
+			const Rect2 r = p_value;
+			Array out;
+			out.push_back(r.position.x);
+			out.push_back(r.position.y);
+			out.push_back(r.size.x);
+			out.push_back(r.size.y);
+			return out;
+		}
+		case Variant::NODE_PATH:
+			return String(p_value);
+		case Variant::OBJECT: {
+			Object *obj = p_value;
+			if (obj == nullptr) {
+				return Variant();
+			}
+			Dictionary d;
+			d["type"] = obj->get_class();
+			Resource *res = Object::cast_to<Resource>(obj);
+			if (res != nullptr && !res->get_path().is_empty()) {
+				d["path"] = res->get_path();
+			}
+			return d;
+		}
+		case Variant::ARRAY: {
+			const Array a = p_value;
+			Array out;
+			for (int i = 0; i < a.size(); i++) {
+				out.push_back(sanitize_value(a[i], r_warnings, p_depth + 1));
+			}
+			return out;
+		}
+		case Variant::DICTIONARY: {
+			const Dictionary d = p_value;
+			Dictionary out;
+			const Array keys = d.keys();
+			for (int i = 0; i < keys.size(); i++) {
+				out[keys[i]] = sanitize_value(d[keys[i]], r_warnings, p_depth + 1);
+			}
+			return out;
+		}
+		default:
+			r_warnings.push_back(vformat("property value of type %s was represented as text", Variant::get_type_name(p_value.get_type())));
+			return String(p_value);
+	}
+}
+
+static Dictionary node_dictionary(const String &p_path, const String &p_name, const String &p_type, int p_children, const Dictionary &p_properties = Dictionary()) {
+	Dictionary d;
+	d["path"] = p_path;
+	d["name"] = p_name;
+	d["type"] = p_type;
+	d["children_count"] = p_children;
+	if (!p_properties.is_empty()) {
+		d["properties"] = p_properties;
+	}
+	return d;
+}
+
+static ToolResult query_packed_scene(ToolContext &p_ctx, const String &p_scene_path, const String &p_root, int p_depth, bool p_include_properties) {
+	const PathResolution resolved = p_ctx.host->get_path_sandbox().resolve(p_scene_path);
+	if (!resolved.ok) {
+		return ToolResult::failure(resolved.error_code, resolved.error_message);
+	}
+	const uint64_t mtime = FileAccess::get_modified_time(resolved.absolute);
+	const int64_t file_size = FileAccess::get_size(resolved.absolute);
+	Ref<PackedScene> packed;
+	if (cached_scene.is_valid() && cached_scene_path == resolved.logical && cached_scene_mtime == mtime && cached_scene_size == file_size) {
+		packed = cached_scene;
+	} else {
+		const Ref<Resource> loaded = ResourceLoader::load(resolved.logical, "", ResourceLoader::CACHE_MODE_IGNORE);
+		packed = loaded;
+		if (packed.is_valid()) {
+			cached_scene = packed;
+			cached_scene_path = resolved.logical;
+			cached_scene_mtime = mtime;
+			cached_scene_size = file_size;
+		}
+	}
+	if (packed.is_null()) {
+		return ToolResult::failure("not_found", "cannot load PackedScene", Dictionary());
+	}
+	Ref<SceneState> state = packed->get_state();
+	if (state.is_null()) {
+		return ToolResult::failure("parse_failed", "PackedScene has no scene state");
+	}
+	const int node_count = state->get_node_count();
+	if (node_count > 2000) {
+		Dictionary d;
+		d["node_count"] = node_count;
+		d["limit"] = 2000;
+		return ToolResult::failure("too_large", "scene contains more than 2000 nodes", d);
+	}
+	int root_index = -1;
+	for (int i = 0; i < node_count; i++) {
+		if (state->get_node_path(i, true).is_empty()) {
+			root_index = i;
+			break;
+		}
+	}
+	if (root_index < 0) {
+		return ToolResult::failure("parse_failed", "scene has no root node");
+	}
+	const String root_name = String(state->get_node_name(root_index));
+	const String base_path = "/root/" + root_name;
+
+	Vector<String> paths;
+	paths.resize(node_count);
+	HashMap<String, int> child_counts;
+	Dictionary path_to_index;
+	for (int i = 0; i < node_count; i++) {
+		const String rel = relative_node_path(state->get_node_path(i));
+		const String path = rel.is_empty() ? base_path : base_path + "/" + rel;
+		paths.write[i] = path;
+		if (!p_root.is_empty()) {
+			path_to_index[path] = i;
+		}
+		if (i != root_index) {
+			const String parent_rel = relative_node_path(state->get_node_path(i, true));
+			const String parent_path = parent_rel.is_empty() ? base_path : (parent_rel == root_name ? base_path : base_path + "/" + parent_rel);
+			int *count = child_counts.getptr(parent_path);
+			if (count == nullptr) {
+				child_counts.insert(parent_path, 1);
+			} else {
+				(*count)++;
+			}
+		}
+	}
+
+	String target_path = base_path;
+	if (!p_root.is_empty()) {
+		String wanted = p_root;
+		if (wanted == root_name) {
+			wanted = base_path;
+		} else if (!wanted.begins_with("/")) {
+			wanted = base_path + "/" + wanted;
+		}
+		if (!path_to_index.has(wanted)) {
+			Dictionary d;
+			d["root"] = p_root;
+			return ToolResult::failure("not_found", "root node was not found in the scene", d);
+		}
+		target_path = wanted;
+	}
+
+	Array nodes;
+	Array warnings;
+	for (int i = 0; i < node_count; i++) {
+		if (!(paths[i] == target_path || paths[i].begins_with(target_path + "/"))) {
+			continue;
+		}
+		const int depth = paths[i] == target_path ? 0 : int(paths[i].substr(target_path.length()).count("/"));
+		if (depth > p_depth) {
+			continue;
+		}
+		int children = 0;
+		const int *count = child_counts.getptr(paths[i]);
+		if (count != nullptr) {
+			children = *count;
+		}
+		Dictionary properties;
+		if (p_include_properties) {
+			const int prop_count = state->get_node_property_count(i);
+			for (int j = 0; j < prop_count && j < 128; j++) {
+				const StringName prop_name = state->get_node_property_name(i, j);
+				properties[String(prop_name)] = sanitize_value(state->get_node_property_value(i, j), warnings);
+			}
+			if (prop_count > 128) {
+				warnings.push_back(vformat("properties truncated for %s", paths[i]));
+			}
+		}
+		nodes.push_back(node_dictionary(paths[i], String(state->get_node_name(i)), String(state->get_node_type(i)), children, properties));
+	}
+
+	Dictionary data;
+	data["scene_path"] = resolved.logical;
+	data["source"] = "packed_scene";
+	data["nodes"] = nodes;
+	data["truncated"] = false;
+	data["next_cursor"] = Variant();
+	return ToolResult::success(data, warnings);
+}
+
+#ifdef TOOLS_ENABLED
+static void collect_current_nodes(Node *p_node, const String &p_path, int p_depth, int p_max_depth, bool p_include_properties, Array &r_nodes, Array &r_warnings, int &r_count, bool &r_too_large) {
+	if (p_node == nullptr || r_too_large) {
+		return;
+	}
+	if (r_count >= 2000) {
+		r_too_large = true;
+		return;
+	}
+	Dictionary properties;
+	if (p_include_properties) {
+		List<PropertyInfo> props;
+		p_node->get_property_list(&props);
+		int written = 0;
+		for (const PropertyInfo &pi : props) {
+			if (written >= 128) {
+				r_warnings.push_back(vformat("properties truncated for %s", p_path));
+				break;
+			}
+			if (!(pi.usage & PROPERTY_USAGE_STORAGE) || (pi.usage & PROPERTY_USAGE_CATEGORY) || (pi.usage & PROPERTY_USAGE_GROUP)) {
+				continue;
+			}
+			properties[String(pi.name)] = sanitize_value(p_node->get(pi.name), r_warnings);
+			written++;
+		}
+	}
+	r_nodes.push_back(node_dictionary(p_path, p_node->get_name(), p_node->get_class(), p_node->get_child_count(), properties));
+	r_count++;
+	if (p_depth >= p_max_depth) {
+		return;
+	}
+	for (int i = 0; i < p_node->get_child_count(); i++) {
+		Node *child = p_node->get_child(i);
+		collect_current_nodes(child, p_path + "/" + child->get_name(), p_depth + 1, p_max_depth, p_include_properties, r_nodes, r_warnings, r_count, r_too_large);
+	}
+}
+#endif
+
+ToolResult tool_scene_query(ToolContext &p_ctx) {
+	const String scene_path = p_ctx.args.has("scene_path") ? String(p_ctx.args["scene_path"]) : String();
+	const String root = p_ctx.args.has("root") ? String(p_ctx.args["root"]) : String();
+	const int depth = p_ctx.args.has("depth") ? int(p_ctx.args["depth"]) : 2;
+	const bool include_properties = p_ctx.args.has("include_properties") ? bool(p_ctx.args["include_properties"]) : false;
+
+	if (!scene_path.is_empty()) {
+		return query_packed_scene(p_ctx, scene_path, root, depth, include_properties);
+	}
+
+#ifdef TOOLS_ENABLED
+	EditorInterface *ei = EditorInterface::get_singleton();
+	Node *scene_root = ei != nullptr ? ei->get_edited_scene_root() : nullptr;
+	if (scene_root == nullptr) {
+		Dictionary data;
+		data["fix"] = "open a scene or pass scene_path";
+		return ToolResult::failure("precondition_failed", "there is no edited scene and scene_path was not provided", data);
+	}
+	Node *start = scene_root;
+	if (!root.is_empty()) {
+		String relative = root;
+		const String root_prefix = String(scene_root->get_path());
+		if (relative.begins_with(root_prefix + "/")) {
+			relative = relative.substr(root_prefix.length() + 1);
+		} else if (relative.begins_with("/root/")) {
+			const String root_name = scene_root->get_name();
+			const String expected = "/root/" + root_name;
+			if (relative.begins_with(expected + "/")) {
+				relative = relative.substr(expected.length() + 1);
+			}
+		}
+		if (!relative.is_empty() && relative != scene_root->get_name()) {
+			start = scene_root->get_node_or_null(relative);
+			if (start == nullptr) {
+				return ToolResult::failure("not_found", "root node was not found in the edited scene");
+			}
+		}
+	}
+	Array nodes;
+	Array warnings;
+	int count = 0;
+	bool too_large = false;
+	String base_path = String(scene_root->get_path());
+	if (base_path.contains("@")) {
+		base_path = "/root/" + scene_root->get_name();
+	}
+	if (start != scene_root) {
+		base_path = base_path + "/" + String(scene_root->get_path_to(start));
+	}
+	collect_current_nodes(start, base_path, 0, depth, include_properties, nodes, warnings, count, too_large);
+	if (too_large) {
+		Dictionary d;
+		d["node_count"] = count;
+		d["limit"] = 2000;
+		return ToolResult::failure("too_large", "scene contains more than 2000 nodes", d);
+	}
+	Dictionary data;
+	data["scene_path"] = Variant();
+	data["source"] = "edited_scene";
+	data["nodes"] = nodes;
+	data["truncated"] = false;
+	data["next_cursor"] = Variant();
+	return ToolResult::success(data, warnings);
+#else
+	return ToolResult::failure("unsupported", "the current scene is only available in the editor");
+#endif
+}
+
+} // namespace agent

@@ -1,0 +1,21 @@
+#!/usr/bin/env python
+from misc.utility.scons_hints import *
+
+Import("env")
+Import("env_modules")
+
+env_agent = env_modules.Clone()
+
+# Multi-level includes such as "core/tool.h" must resolve from the module root.
+# This has to happen before add_source_files() (the SCons builders capture the env).
+env_agent.Prepend(CPPPATH=["#modules/agent"])
+
+env_agent.add_source_files(env.modules_sources, "*.cpp")
+env_agent.add_source_files(env.modules_sources, "core/*.cpp")
+env_agent.add_source_files(env.modules_sources, "workspace/*.cpp")
+env_agent.add_source_files(env.modules_sources, "scene/*.cpp")
+env_agent.add_source_files(env.modules_sources, "runtime/*.cpp")
+env_agent.add_source_files(env.modules_sources, "ui/*.cpp")
+
+if env["tests"]:
+	env_agent.add_source_files(env.modules_sources, "tests/*.cpp")
