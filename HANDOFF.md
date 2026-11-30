@@ -22,7 +22,7 @@
 | G3a 验收 | `tests/g3_smoke.py` 真机 84 项断言 0 失败；100 节点批量创建一次 undo 全回退、redo 恢复；dry-run 不改场景；批量失败无部分节点；reparent 后 owner 保持（修掉 `add_do_reference` 导致的节点迟延回收）；open/save/save-as/只读/覆盖保护全通过；G1 83、G2 103、G3b 97、C6 3/3 回归通过；L1 `[Agent]*` 5 组/108 断言通过 |
 | G2 契约 | `specs/capabilities.toml` + `specs/tools/*.toml` 为单一来源；`tools/gen-tool-specs.py` 生成 `register_tools.cpp`；`tools/check.py` 无引擎门通过（18 工具 / 12 能力位 / 9 个 Python 文件） |
 | 当前二进制 | `D:\godot-master\godot-master\bin\godot.windows.editor.x86_64.console.exe`，v2-only |
-| 推送 | 本地 `v2` 与 `origin/v2` 已同步；G3b 导入实现 `9d5519a`、文档 `021b535` 已推送（2026-11-30）。G3a open/save 实现与文档提交见本轮 `git log`，推送后更新 |
+| 推送 | 本地 `v2` 与 `origin/v2` 已同步；G3b 导入实现 `9d5519a`、文档 `021b535` 已推送（2026-11-30）。G3a open/save 实现与文档已推送 `3efe420`（2026-12-01）；本交接行随文档提交更新 |
 
 ## 2. 已定决策（不要反复推翻）
 
