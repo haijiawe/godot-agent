@@ -67,9 +67,8 @@
 - **`engine` 是 `Engine::get_version_info()` 的原样透传**，没有 `version` 键——
   版本串在 `string` 里。别照别的协议习惯去读 `engine.version`（真机实测的键就是上面这 9 个）。
 - **`tool_count` 是"当前会话能看见的工具数"**，不是规格里的工具总数：
-  `specs/tools/` 规定 **44** 个，当前实现 **20** 个（scene 12 + resource 8，
-  规格见 `specs/tools/*.toml`），再被能力位与撤销门槛裁一次。上面这个例子请求了
-  `scene.read + engine.read`，所以看到的是这两个能力位下的子集。
+  `specs/tools/` 规定 **64** 个，全部已实现，再被能力位与撤销门槛裁一次。
+  上面这个例子请求了 `scene.read + engine.read`，所以看到的是这两个能力位下的子集。
 - **`tools_etag` 是内容哈希**，形状 `t1-<8 位十六进制>`，随工具集与可见性变化
   （能力位变、撤销能力变，它都会变）。别把具体值写进客户端。
 
@@ -138,11 +137,13 @@ minor 不同 → 接受，按 `min(双方minor)` 的字段子集通信（新字�
 | `$/…` | 协议扩展 | cancel / progress（通知方向） |
 
 **方法级的权威清单是 `specs/protocol.toml` 的 `[[method]]`（当前 14 条）**；
-工具级清单是 `specs/tools/*.toml`（**规格 57 个**：`scene.*` 13、`resource.*` 9、
-`editor_ui.*` 25、`runtime.*` 5、`logs.*` 2、`script.*` 3；**57 个全部已实现**，其中 7 个 T3 危险工具只在 `--agent-allow-danger`
-启动档可见：6 个 `editor_ui.*`（调用还要过确认门，见 docs/14）+ `engine.classdb.create`）。
+工具级清单是 `specs/tools/*.toml`（**规格 64 个**：`scene.*` 18、`resource.*` 10、
+`editor_ui.*` 25、`runtime.*` 5、`logs.*` 2、`script.*` 4；**64 个全部已实现**，其中 11 个 T3 危险工具只在 `--agent-allow-danger`
+启动档可见：6 个 `editor_ui.*`（调用还要过确认门，见 docs/14）+ `engine.classdb.create` +
+`engine.script.eval` / `engine.settings.set` / `editor.run.scene` / `engine.quit`；
+`engine.classdb.call` / `set` 只在 full 档）。
 上表只解释前缀归属，不承诺每个动作都已存在：已登记的工具以 `specs/tools/*.toml` 为准，
-尚未登记的动作（如 `agent.ping`、`resource.load` / `save` / `release`、`script.eval` / `check`、
+尚未登记的动作（如 `agent.ping`、`resource.load` / `save` / `release`、`script.check`、
 `input.*`、`editor.redo`、`render.viewport_info`）属 M1 之后的计划，落盘前以 spec 为准。
 
 **统一入口**：所有业务调用也可以通过 `tools.call(name, args)` 走一次。
@@ -377,7 +378,7 @@ LLM 会在一个永不成功的调用上重试到超时（或者更糟：重试�
 | `confirm` | string | 确认门 token，只在「客户端刚收到 `-32012`」时用 |
 
 **为什么这些必须在 `tools.call` 层而不是工具的 `args` 里**：它们对所有工具语义相同，
-写进每个工具的 spec 就等于把同一份契约抄 44 遍，且必然有一份写错。实测踩过两次——
+写进每个工具的 spec 就等于把同一份契约抄 64 遍，且必然有一份写错。实测踩过两次——
 工具自己声明 `dry_run` 参数后，外层 `dry_run` 与内层 `args.dry_run` 会打架；
 `confirm` 内层声明则会让 token 校验绕不过去。
 

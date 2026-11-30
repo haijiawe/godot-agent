@@ -1,7 +1,9 @@
 #include "tools/builtin/register_builtin_tools.h"
 
+#include "core/io/json.h"
 #include "core/io/resource.h"
 #include "core/object/class_db.h"
+#include "core/object/method_bind.h"
 #include "core/object/method_info.h"
 #include "core/object/object.h"
 #include "core/object/property_info.h"
@@ -10,11 +12,14 @@
 #include "core/string/ustring.h"
 #include "core/templates/vector.h"
 #include "core/variant/array.h"
+#include "core/variant/callable.h"
 #include "core/variant/dictionary.h"
+#include "scene/main/scene_tree.h"
 
 #include "dispatch/tool_registry.h"
 #include "handle/handle_table.h"
 #include "protocol/errors.h"
+#include "tools/builtin/scene/scene_internal.h"
 
 namespace agenthost {
 
@@ -293,6 +298,331 @@ ToolOutcome _tool_classdb_create(ToolContext &p_ctx) {
 	return ToolOutcome::success(result);
 }
 
+// ---------------------------------------------------------------------------
+// engine.quit
+//
+// 退出进程是最后手段：它不进撤销栈、没有回滚，且会把未保存的编辑器状态一起带走。
+// 所以与 engine.settings.set 同级，每次都要确认。
+// ---------------------------------------------------------------------------
+ToolOutcome _tool_engine_quit(ToolContext &p_ctx) {
+	const Dictionary &args = *p_ctx.args;
+	const int exit_code = args.has("exit_code") ? int(args["exit_code"]) : 0;
+
+	if (p_ctx.dry_run) {
+		Dictionary result;
+		result["would_quit"] = true;
+		result["exit_code"] = exit_code;
+		return ToolOutcome::success(result);
+	}
+
+	if (!p_ctx.confirmed) {
+		Dictionary data;
+		data["exit_code"] = exit_code;
+		data["confirm_request"] = String::utf8("退出当前引擎进程（未保存的编辑器状态会丢失）");
+		data["fix"] = String::utf8("确认要退出，就按协议把 data.confirm_token 原样放进下一次 tools.call 的 params.confirm（30 秒内有效，参数不能改）");
+		return ToolOutcome::failure(rpc::ErrorCode::ConfirmationRequired,
+				String::utf8("退出引擎需要确认"), data);
+	}
+
+	SceneTree *tree = SceneTree::get_singleton();
+	if (tree == nullptr) {
+		return ToolOutcome::failure(rpc::ErrorCode::PreconditionFailed,
+				String::utf8("SceneTree 不可用，无法退出"));
+	}
+
+	// quit() 只是把退出排进主循环；本次回包通常还能发出去，但不要依赖这一点。
+	tree->quit(exit_code);
+
+	Dictionary result;
+	result["quitting"] = true;
+	result["exit_code"] = exit_code;
+	return ToolOutcome::success(result);
+}
+
+// ---------------------------------------------------------------------------
+// engine.classdb.call / engine.classdb.set
+//
+// 这是 full 档才可见的两个"反射执行"工具。它们与 engine.classdb.create 的边界：
+// create 只跑构造函数（有界），call/set 会执行任意方法/setter（无界），所以
+// 工具实现上必须把"未知方法/未知属性/参数个数/对象类型"在调用前全部挡掉，
+// 并且每次调用都走确认门。写入不进 UndoRedo —— 这里不是场景写工具。
+// ---------------------------------------------------------------------------
+
+bool _resolve_reflect_object(ToolContext &p_ctx, int p_handle, Object *&r_object, ToolOutcome &r_failure) {
+	HandleStatus status = HandleStatus::UNKNOWN;
+	Object *obj = p_ctx.handles->resolve(p_handle, p_ctx.peer_id, status);
+	if (status == HandleStatus::STALE) {
+		Dictionary data;
+		data["handle"] = p_handle;
+		r_failure = ToolOutcome::failure(rpc::ErrorCode::StaleHandle,
+				String::utf8("句柄指向的对象已被释放（引擎重启或对象被回收）"), data);
+		return false;
+	}
+	if (status != HandleStatus::OK || obj == nullptr) {
+		Dictionary data;
+		data["handle"] = p_handle;
+		r_failure = ToolOutcome::failure(rpc::ErrorCode::NotFound,
+				String::utf8("句柄不存在（没有 acquire 过，或属于别的会话）"), data);
+		return false;
+	}
+	r_object = obj;
+	return true;
+}
+
+bool _find_method_info(Object *p_object, const StringName &p_method, MethodInfo &r_info, bool &r_found) {
+	List<MethodInfo> methods;
+	ClassDB::get_method_list(p_object->get_class(), &methods, false);
+	for (const MethodInfo &mi : methods) {
+		if (mi.name == p_method) {
+			r_info = mi;
+			r_found = true;
+			return true;
+		}
+	}
+	r_found = false;
+	return true;
+}
+
+ToolOutcome _tool_classdb_call(ToolContext &p_ctx) {
+	const Dictionary &args = *p_ctx.args;
+	const int handle = int(args["handle"]);
+	const String method = args["method"];
+
+	Object *obj = nullptr;
+	ToolOutcome failure;
+	if (!_resolve_reflect_object(p_ctx, handle, obj, failure)) {
+		return failure;
+	}
+
+	if (!obj->has_method(method)) {
+		Dictionary data;
+		data["handle"] = handle;
+		data["method"] = method;
+		data["class"] = obj->get_class();
+		return ToolOutcome::failure(rpc::ErrorCode::NotFound,
+				vformat(String::utf8("对象 %s 没有方法 \"%s\""), obj->get_class(), method), data);
+	}
+
+	MethodInfo mi;
+	bool has_info = false;
+	_find_method_info(obj, StringName(method), mi, has_info);
+
+	const MethodBind *mb = ClassDB::get_method(obj->get_class(), StringName(method));
+	if (mb != nullptr && !mb->is_vararg()) {
+		const int expected = mb->get_argument_count();
+		const int min_args = expected - mb->get_default_argument_count();
+		Array raw_args = args.has("args") ? Array(args["args"]) : Array();
+		if (raw_args.size() < min_args || raw_args.size() > expected) {
+			Dictionary data;
+			data["handle"] = handle;
+			data["method"] = method;
+			data["min_args"] = min_args;
+			data["max_args"] = expected;
+			data["got"] = raw_args.size();
+			return ToolOutcome::failure(rpc::ErrorCode::InvalidParams,
+					vformat(String::utf8("方法 \"%s\" 需要 %d..%d 个参数，收到 %d 个"),
+							method, min_args, expected, raw_args.size()), data);
+		}
+	}
+
+	Array raw_args = args.has("args") ? Array(args["args"]) : Array();
+	Vector<Variant> values;
+	values.resize(raw_args.size());
+	for (int i = 0; i < raw_args.size(); i++) {
+		values.write[i] = raw_args[i];
+	}
+
+	// 按方法签名把参数收敛到 Variant 的真实类型：JSON 数字默认是 FLOAT，
+	// 而 MethodBind 的严格转换不会把 1.0 静默当成 int 1。
+	if (has_info) {
+		for (int index = 0; index < values.size() && index < mi.arguments.size(); index++) {
+			const PropertyInfo &pi = mi.arguments[index];
+			if (pi.type == Variant::OBJECT) {
+				Dictionary data;
+				String message;
+				Variant converted;
+				const scene_detail::ObjectValueResult result = scene_detail::_object_property_value(
+						*p_ctx.handles, p_ctx.peer_id, method, pi, values[index], converted, data, message);
+				if (!scene_detail::_object_failure(result, message, data, failure)) {
+					return failure;
+				}
+				values.write[index] = converted;
+			} else {
+				Variant coerced;
+				if (scene_detail::coerce_to_type(values[index], pi.type, coerced)) {
+					values.write[index] = coerced;
+				}
+			}
+		}
+	}
+
+	Vector<const Variant *> arg_ptrs;
+	arg_ptrs.resize(values.size());
+	for (int i = 0; i < values.size(); i++) {
+		arg_ptrs.write[i] = &values[i];
+	}
+
+	if (p_ctx.dry_run) {
+		Dictionary result;
+		result["handle"] = handle;
+		result["method"] = method;
+		result["argc"] = values.size();
+		result["would_call"] = true;
+		return ToolOutcome::success(result);
+	}
+
+	if (!p_ctx.confirmed) {
+		Dictionary data;
+		data["handle"] = handle;
+		data["method"] = method;
+		data["argc"] = values.size();
+		data["confirm_request"] = vformat(String::utf8("在 %s 上调用方法 %s（会执行引擎/脚本代码，结果不保证可回滚）"),
+				obj->get_class(), method);
+		data["fix"] = String::utf8("确认要调用，就按协议把 data.confirm_token 原样放进下一次 tools.call 的 params.confirm（30 秒内有效，参数不能改）");
+		return ToolOutcome::failure(rpc::ErrorCode::ConfirmationRequired,
+				vformat(String::utf8("调用 %s.%s 需要确认"), obj->get_class(), method), data);
+	}
+
+	Callable::CallError ce;
+	const Variant ret = obj->callp(StringName(method), (const Variant **)arg_ptrs.ptr(), arg_ptrs.size(), ce);
+	if (ce.error != Callable::CallError::CALL_OK) {
+		Dictionary data;
+		data["handle"] = handle;
+		data["method"] = method;
+		data["call_error"] = int(ce.error);
+		data["argument"] = ce.argument;
+		return ToolOutcome::failure(rpc::ErrorCode::InvalidParams,
+				vformat(String::utf8("调用 %s.%s 失败（CallError=%d，参数索引 %d）"),
+						obj->get_class(), method, int(ce.error), ce.argument), data);
+	}
+
+	Dictionary result;
+	result["handle"] = handle;
+	result["method"] = method;
+	result["argc"] = values.size();
+	result["return_type"] = Variant::get_type_name(ret.get_type());
+	result["value"] = scene_detail::_jsonable(ret, false, 0);
+	return ToolOutcome::success(result);
+}
+
+ToolOutcome _tool_classdb_set(ToolContext &p_ctx) {
+	const Dictionary &args = *p_ctx.args;
+	const int handle = int(args["handle"]);
+	const String property = args["property"];
+	const String value_text = args["value"];
+	const String value_type = args.has("value_type") ? String(args["value_type"]) : String("auto");
+
+	Object *obj = nullptr;
+	ToolOutcome failure;
+	if (!_resolve_reflect_object(p_ctx, handle, obj, failure)) {
+		return failure;
+	}
+
+	PropertyInfo info;
+	if (!scene_detail::_find_property_info(obj, StringName(property), info)) {
+		Dictionary data;
+		data["handle"] = handle;
+		data["property"] = property;
+		data["class"] = obj->get_class();
+		return ToolOutcome::failure(rpc::ErrorCode::NotFound,
+				vformat(String::utf8("%s 没有属性 \"%s\""), obj->get_class(), property), data);
+	}
+
+	Variant parsed;
+	if (value_type == "string") {
+		parsed = value_text;
+	} else if (value_type == "int") {
+		parsed = value_text.to_int();
+	} else if (value_type == "float") {
+		parsed = value_text.to_float();
+	} else if (value_type == "bool") {
+		const String lowered = value_text.strip_edges().to_lower();
+		if (lowered != "true" && lowered != "false") {
+			return ToolOutcome::failure(rpc::ErrorCode::InvalidParams,
+					String::utf8("value_type=bool 时 value 只能是 true/false"));
+		}
+		parsed = lowered == "true";
+	} else if (value_type == "json") {
+		JSON json;
+		const Error err = json.parse(value_text);
+		if (err != OK) {
+			return ToolOutcome::failure(rpc::ErrorCode::InvalidParams,
+					String::utf8("value_type=json 但 value 不是合法 JSON"));
+		}
+		parsed = json.get_data();
+	} else if (value_type == "auto") {
+		if (value_text == "null") {
+			parsed = Variant();
+		} else if (value_text.is_valid_int()) {
+			parsed = value_text.to_int();
+		} else if (value_text.is_valid_float()) {
+			parsed = value_text.to_float();
+		} else if (value_text == "true" || value_text == "false") {
+			parsed = value_text == "true";
+		} else {
+			parsed = value_text;
+		}
+	} else {
+		return ToolOutcome::failure(rpc::ErrorCode::InvalidParams,
+				String::utf8("value_type 只能是 auto/string/int/float/bool/json"));
+	}
+
+	Variant value;
+	if (info.type == Variant::OBJECT) {
+		Dictionary data;
+		String message;
+		const scene_detail::ObjectValueResult result = scene_detail::_object_property_value(
+				*p_ctx.handles, p_ctx.peer_id, property, info, parsed, value, data, message);
+		if (!scene_detail::_object_failure(result, message, data, failure)) {
+			return failure;
+		}
+	} else if (!scene_detail::coerce_to_type(parsed, info.type, value)) {
+		Dictionary data;
+		data["handle"] = handle;
+		data["property"] = property;
+		data["expected"] = Variant::get_type_name(info.type);
+		data["got"] = Variant::get_type_name(parsed.get_type());
+		return ToolOutcome::failure(rpc::ErrorCode::InvalidParams,
+				vformat(String::utf8("属性 \"%s\" 需要 %s，收到 %s"),
+						property, Variant::get_type_name(info.type), Variant::get_type_name(parsed.get_type())), data);
+	}
+
+	const Variant old_value = obj->get(StringName(property));
+
+	if (p_ctx.dry_run) {
+		Dictionary result;
+		result["handle"] = handle;
+		result["property"] = property;
+		result["old_value"] = scene_detail::_jsonable(old_value, false, 0);
+		result["new_value"] = scene_detail::_jsonable(value, false, 0);
+		result["would_set"] = true;
+		return ToolOutcome::success(result);
+	}
+
+	if (!p_ctx.confirmed) {
+		Dictionary data;
+		data["handle"] = handle;
+		data["property"] = property;
+		data["old_value"] = scene_detail::_jsonable(old_value, false, 0);
+		data["new_value"] = scene_detail::_jsonable(value, false, 0);
+		data["confirm_request"] = vformat(String::utf8("设置 %s.%s（直接改对象属性，不进撤销栈）"),
+				obj->get_class(), property);
+		data["fix"] = String::utf8("确认要改，就按协议把 data.confirm_token 原样放进下一次 tools.call 的 params.confirm（30 秒内有效，参数不能改）");
+		return ToolOutcome::failure(rpc::ErrorCode::ConfirmationRequired,
+				vformat(String::utf8("设置 %s.%s 需要确认"), obj->get_class(), property), data);
+	}
+
+	obj->set(StringName(property), value);
+
+	Dictionary result;
+	result["handle"] = handle;
+	result["property"] = property;
+	result["old_value"] = scene_detail::_jsonable(old_value, false, 0);
+	result["new_value"] = scene_detail::_jsonable(obj->get(StringName(property)), false, 0);
+	result["changed"] = true;
+	return ToolOutcome::success(result);
+}
+
 const ParamSpec kClassdbCreateParams[] = {
 	{ "class", "string", true, dv_none(), INT64_MIN, INT64_MAX, false, nullptr,
 			"要实例化的类名，如 StandardMaterial3D / BoxMesh / RefCounted" },
@@ -308,6 +638,32 @@ const ParamSpec kClassdbDescribeParams[] = {
 			"true = 包含继承来的成员；false = 只看该类自己声明的" },
 };
 
+const ParamSpec kClassdbCallParams[] = {
+	{ "handle", "handle", true, dv_none(), INT64_MIN, INT64_MAX, false, nullptr,
+			"目标对象句柄（engine.classdb.create / scene.* 返回的 handle）" },
+	{ "method", "string", true, dv_none(), INT64_MIN, INT64_MAX, false, nullptr,
+			"要调用的方法名（必须存在）" },
+	{ "args", "array", false, dv_none(), INT64_MIN, INT64_MAX, false, nullptr,
+			"位置参数数组；对象参数用句柄整数表示，null/0 表示空对象" },
+};
+
+const ParamSpec kClassdbSetParams[] = {
+	{ "handle", "handle", true, dv_none(), INT64_MIN, INT64_MAX, false, nullptr,
+			"目标对象句柄" },
+	{ "property", "string", true, dv_none(), INT64_MIN, INT64_MAX, false, nullptr,
+			"属性名（必须存在）" },
+	{ "value", "string", true, dv_none(), INT64_MIN, INT64_MAX, false, nullptr,
+			"新值的文本形式；按 value_type 解释" },
+	{ "value_type", "enum", false, dv_str("auto"), INT64_MIN, INT64_MAX, false,
+			"auto|string|int|float|bool|json",
+			"auto = 按字面量猜类型；对象属性用句柄整数或 null" },
+};
+
+const ParamSpec kEngineQuitParams[] = {
+	{ "exit_code", "int", false, dv_int(0), 0, 255, false, nullptr,
+			"进程退出码（0..255）" },
+};
+
 const ToolDef kEngineTools[] = {
 	{ "engine.classdb.describe", "engine", "engine.read",
 			"从 ClassDB 反射一个类的属性/方法/信号/常量。agent 了解引擎 API 的唯一入口",
@@ -315,6 +671,15 @@ const ToolDef kEngineTools[] = {
 	{ "engine.classdb.create", "engine", "engine.reflect.create",
 			"通过 ClassDB 反射动态实例化任意可实例化的类（材质/网格等子资源），返回句柄。只构造对象，不调用任何方法",
 			"T3", false, true, false, kClassdbCreateParams, 1, &_tool_classdb_create },
+	{ "engine.classdb.call", "engine", "engine.reflect.call",
+			"在已知句柄上调用一个已存在的方法（反射执行）。每次调用都要确认；结果不进撤销栈",
+			"T3", false, true, false, kClassdbCallParams, 3, &_tool_classdb_call },
+	{ "engine.classdb.set", "engine", "engine.reflect.write",
+			"设置已知句柄的一个已存在属性（反射写入）。每次写入都要确认；不进撤销栈",
+			"T3", false, true, false, kClassdbSetParams, 4, &_tool_classdb_set },
+	{ "engine.quit", "engine", "engine.control",
+			"退出当前引擎进程。不可逆且会丢失未保存状态，必须确认",
+			"T3", false, true, false, kEngineQuitParams, 1, &_tool_engine_quit },
 };
 
 } // namespace

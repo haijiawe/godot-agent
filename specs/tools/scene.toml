@@ -267,6 +267,150 @@ description = "要实例化的类名，如 StandardMaterial3D / BoxMesh / RefCou
 fields = ["handle", "class", "inherits", "is_resource", "is_refcounted"]
 notes  = "dry_run 改回 {class, inherits, would_create=true, dry_run=true}，不实例化、不发句柄、不占配额。类不存在 → not_found（data.class）；不可实例化（抽象类/引擎内部类）→ invalid_params（data.class + data.fix 指向 describe）；ClassDB 标记可实例化但构造返回空 → precondition_failed；租约配额满 → quota_exceeded（data.limit/data.leases，对象已释放不留泄漏）。造出的对象是游离的（不在树上、不进撤销栈），由句柄表保活，句柄条目回收（对象死亡/断连释放最后一份租约）时一并释放——所以 undo=false：它不改场景树，没有可撤销的动作。v1 不做构造参数：args 键按未知参数拒 -32602。安全边界：只运行引擎自己的 C++ 构造函数，绝不调用任意方法、不执行脚本——这是它进危险档而 reflect.call/reflect.write 只留 full 档的分级依据（specs/capabilities.toml [group.reflect]）"
 
+# ---------------------------------------------------------------------------
+
+[[tool]]
+name       = "engine.classdb.call"
+summary    = "在已知句柄上调用一个已存在的方法（反射执行）。每次调用都要确认；结果不进撤销栈"
+capability = "engine.reflect.call"
+tier       = "T3"
+undo       = false
+dry_run    = true
+async      = false
+errors     = ["stale_handle", "not_found", "invalid_params", "confirmation_required"]
+
+[[tool.params]]
+name        = "handle"
+type        = "handle"
+required    = true
+description = "目标对象句柄（engine.classdb.create / scene.* 返回的 handle）"
+
+[[tool.params]]
+name        = "method"
+type        = "string"
+required    = true
+description = "要调用的方法名（必须存在）"
+
+[[tool.params]]
+name        = "args"
+type        = "array"
+required    = false
+description = "位置参数数组；对象参数用句柄整数表示，null/0 表示空对象"
+
+[[tool.returns]]
+fields = ["handle", "method", "argc", "return_type", "value"]
+notes  = "只接受句柄已解析到的对象；方法不存在 → not_found（data.class/data.method）；参数个数不在 MethodBind 的 [required, total] 区间 → invalid_params（data.min_args/data.max_args/data.got）；对象参数句柄无效 → stale_handle/not_found；调用失败 → invalid_params（data.call_error/data.argument）。每次真调用前都要 confirmation_required（-32012），dry_run 返回 {handle, method, argc, would_call=true} 不执行。返回值经 JSON 安全化：Resource 变成 {__resource,class} 或 null，非 JSON 类型降为字符串"
+
+# ---------------------------------------------------------------------------
+
+[[tool]]
+name       = "engine.classdb.set"
+summary    = "设置已知句柄的一个已存在属性（反射写入）。每次写入都要确认；不进撤销栈"
+capability = "engine.reflect.write"
+tier       = "T3"
+undo       = false
+dry_run    = true
+async      = false
+errors     = ["stale_handle", "not_found", "invalid_params", "confirmation_required"]
+
+[[tool.params]]
+name        = "handle"
+type        = "handle"
+required    = true
+description = "目标对象句柄"
+
+[[tool.params]]
+name        = "property"
+type        = "string"
+required    = true
+description = "属性名（必须存在）"
+
+[[tool.params]]
+name        = "value"
+type        = "string"
+required    = true
+description = "新值的文本形式；按 value_type 解释"
+
+[[tool.params]]
+name        = "value_type"
+type        = "enum"
+required    = false
+default     = "auto"
+values      = ["auto", "string", "int", "float", "bool", "json"]
+description = "auto = 按字面量猜类型；对象属性用句柄整数或 null"
+
+[[tool.returns]]
+fields = ["handle", "property", "old_value", "new_value", "changed"]
+notes  = "属性不存在 → not_found（data.class/data.property）；值不能收敛到属性类型 → invalid_params（data.expected/data.got）；对象属性用句柄整数（null/0 清空），句柄无效 → stale_handle/not_found。每次真写入前都要 confirmation_required（-32012），dry_run 返回 {handle, property, old_value, new_value, would_set=true} 不写入。写入直接改对象，不进 UndoRedo —— 与 scene.node.set 不同"
+
+# ---------------------------------------------------------------------------
+
+[[tool]]
+name       = "engine.quit"
+summary    = "退出当前引擎进程。不可逆且会丢失未保存状态，必须确认"
+capability = "engine.control"
+tier       = "T3"
+undo       = false
+dry_run    = true
+async      = false
+errors     = ["confirmation_required", "precondition_failed"]
+
+[[tool.params]]
+name        = "exit_code"
+type        = "int"
+required    = false
+default     = 0
+min         = 0
+max         = 255
+description = "进程退出码（0..255）"
+
+[[tool.returns]]
+fields = ["quitting", "exit_code"]
+notes  = "真退出前必须 confirmation_required（-32012），dry_run 返回 {would_quit=true, exit_code}。quit() 只把退出排进主循环，回包可能还能发出；不要依赖收到成功回包来判定进程已退出"
+
+# ---------------------------------------------------------------------------
+
+[[tool]]
+name       = "engine.settings.set"
+summary    = "改 ProjectSettings 的一个键并可选写回 project.godot。项目级副作用，不进撤销栈"
+capability = "engine.settings.write"
+tier       = "T3"
+undo       = false
+dry_run    = true
+async      = false
+errors     = ["invalid_params", "confirmation_required", "precondition_failed"]
+
+[[tool.params]]
+name        = "key"
+type        = "string"
+required    = true
+description = "ProjectSettings 的键，如 application/config/name"
+
+[[tool.params]]
+name        = "value"
+type        = "string"
+required    = true
+description = "新值的文本形式；按 value_type 解释（bool 用 true/false）"
+
+[[tool.params]]
+name        = "value_type"
+type        = "enum"
+required    = false
+default     = "string"
+values      = ["string", "int", "float", "bool", "json"]
+description = "value 的解释方式；json = 按 JSON 字面量解析（对象/数组）"
+
+[[tool.params]]
+name        = "save"
+type        = "bool"
+required    = false
+default     = true
+description = "true = 立即写回 project.godot；false 只改当前进程内的设置"
+
+[[tool.returns]]
+fields = ["key", "old_value", "new_value", "changed", "saved", "save_error", "requires_restart"]
+notes  = "每次真写入前都要 confirmation_required（-32012），dry_run 返回 {key, had_value, old_value, new_value, would_save, requires_restart=true} 不写入。value_type=bool 只接受 true/false；value_type=json 解析失败 → invalid_params；save=true 时 save_error 是 ProjectSettings::save() 的 Error 数值，saved 才是最终是否落盘。部分设置需要重启编辑器才完全生效，所以 requires_restart 恒为 true"
+
 # ===========================================================================
 # 写（T1，全部 undo=true + dry_run=true）
 # ===========================================================================
@@ -569,3 +713,34 @@ description = "true = 重新从磁盘加载。当前场景有未保存修改时�
 
 [[tool.returns]]
 fields = ["root_handle", "path", "dirty"]
+notes  = "root_handle 为 null 表示场景加载已提交但尚未完成，agent 应随后用 scene.tree.get 复读；不会同步等待"
+
+# ---------------------------------------------------------------------------
+
+[[tool]]
+name       = "editor.run.scene"
+summary    = "启动/停止运行游戏（编辑器 play）。stop 会丢弃运行状态，必须确认"
+capability = "editor.run"
+tier       = "T3"
+undo       = false
+dry_run    = true
+async      = false
+errors     = ["path_denied", "not_found", "invalid_params", "confirmation_required", "precondition_failed"]
+
+[[tool.params]]
+name        = "action"
+type        = "enum"
+required    = true
+default     = "run"
+values      = ["run", "stop"]
+description = "run = 启动游戏；stop = 停止正在运行的游戏（stop 需确认）"
+
+[[tool.params]]
+name        = "scene"
+type        = "path"
+required    = false
+description = "run 时可指定 res:// 下的场景；省略则运行当前编辑场景"
+
+[[tool.returns]]
+fields = ["action", "scene", "started", "stopped", "playing_scene"]
+notes  = "action 只能是 run/stop；scene 非空时必须是 res:// 下的 .tscn/.scn 且存在（path_denied/not_found）。stop 真执行前必须 confirmation_required（-32012）；run 不需要确认。play/stop 是异步拉起/结束子进程，回包只表示请求已发出，不保证游戏已就绪；要确认请随后 dry_run 读 playing_scene。编辑器进程外（游戏进程）调用 → precondition_failed"

@@ -281,9 +281,29 @@ condition = "target_exists == true"
 reason    = "覆盖已存在文件"
 
 [[confirmation.rules]]
+when      = "fs.delete"
+condition = "target_exists == true"
+reason    = "删除不可恢复，且不进 undo 栈"
+
+[[confirmation.rules]]
 when      = "engine.script.eval"
-condition = "estimated_ms > 1000"
-reason    = "长时间不可撤销的脚本执行"
+condition = "always"
+reason    = "反射求值可以调用引擎内建函数，统一按危险动作处理"
+
+[[confirmation.rules]]
+when      = "engine.classdb.call"
+condition = "always"
+reason    = "在任意对象上调用任意方法，无法保证无副作用"
+
+[[confirmation.rules]]
+when      = "engine.classdb.set"
+condition = "always"
+reason    = "反射写属性可能触发 setter，无法回滚"
+
+[[confirmation.rules]]
+when      = "editor.run.scene"
+condition = "action == \"stop\""
+reason    = "停止运行会丢弃正在进行的游戏状态"
 
 [[confirmation.rules]]
 when      = "engine.settings.set"

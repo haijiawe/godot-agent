@@ -249,15 +249,15 @@ rustc 1.96.0（`D:\Rust\.cargo\bin`）。机器：i5-14600KF 20 线程 / 32GB。
 | 里程碑 | 状态 |
 |---|---|
 | 引擎模块（C++） | 构建通过；`bin\godot.windows.editor.x86_64.exe` 可用 |
-| 工具面 | 规格 57 个，**全部已实现**（scene 13 / resource 9 / editor_ui 25 / runtime 5 / logs 2 / script 3，其中 7 个 T3 只在危险档可见；runtime 的控制/注入 3 个只在游戏进程 + 危险档可见） |
-| 端到端 | `tests/integration/` 十组真引擎：M1 277 / M3 134 / UI 113 / T3 134 / M4 71 / game 52 / runtime 47 / batch 81 / logs 39 / script 87，全 0 失败（T3 / logs / script 各 1 条已知 WARN，见下） |
+| 工具面 | 规格 64 个，**全部已实现**（scene 18 / resource 10 / editor_ui 25 / runtime 5 / logs 2 / script 4，其中 11 个 T3 在危险档可见、`engine.classdb.call/set` 只在 full 档；runtime 的控制/注入 3 个只在游戏进程 + 危险档可见） |
+| 端到端 | `tests/integration/` 十一组真引擎：M1 277 / M3 134 / UI 113 / T3 134 / P1 72 / M4 71 / game 53 / runtime 47 / batch 81 / logs 39 / script 87，全 0 失败（T3 / logs / script 各 1 条已知 WARN，见下） |
 | 真模型（外部） | `llm_e2e.py` 九条任务连跑 9/9 通过（52 次工具调用，其中 4 次失败是任务故意设的障碍；确认门签字重试 1 次）；t8/t9 是负向能力（撞墙能不能自己绕、做不成会不会胡来），判据由脚本走 RPC 独立核对，不看模型自述。另有 `llm_bigscene.py` 用 400 兄弟节点 + 12 层深链压上下文与深度上限，3/3 通过 |
 | 引擎内 LLM 循环 | `agent.llm.{config,start,state,cancel}` + 面板输入框；HTTP/SSE 用 `HTTPClient`+`TLSOptions`（零新增依赖），每帧推一步；真机跑通「在 Main 下建 Crate」三步，`scene.node.find` 独立核对；配置住 `EditorSettings` 的 `agenthost/llm/*`（api_key 明文，不进仓库）。**视觉闭环已通**：截图 `base64` 转 `image_url` 内容块（tool 消息只收文本，图片走随后 user 消息），模型看过即移除；`llm_vision.py` 4/4、`images_sent=1` |
 | 控制面（Rust） | `cargo test --workspace --offline` 全绿 |
 | 发布 | `tools/package.py` 产出 `dist/`（`--check` 八项全绿）；`tools/rebase-check.py` 的 local 与 clone 两种模式都演练过上游 rebase |
 | 事件流 | 9 条事件全部有采集源（`agent.subscribe` 的 `unavailable` 正常为空）；`task.*` 由 `event/TaskQueue` 帧切片队列产生，生产者是 `resource.reimport` 的 `async=true` 与 `resource.reimport_all`（上限 8 任务 / 每帧 2 ms） |
-| 游戏模式 | 不带 `--editor` 起真游戏进程：**不崩**（2026-11-18 前是 0xC0000005），`hello.mode="game"`、`editor.*` 能力位工具全隐藏（只读 15 / 写档 20 个后端工具，含 runtime 的两个读侧工具与 logs 的两个只读工具）、依赖撤销栈的写工具自动降级、确认门照旧生效。回归 `run_engine.py --tests game`（game 52 条） |
-| 危险档 | `--agent-allow-danger` → 23 能力位 / 54 工具（只读 7/20、写档 15/44；比写档多出的 10 个是 7 个 T3 + runtime 控制/注入 3 个）；`engine.reflect.create` 刻意分级进危险档（仅实例化不执行方法，见 docs/07 §1）；风险分级与确认门见 docs/07 §6、docs/14 §4.2 |
+| 游戏模式 | 不带 `--editor` 起真游戏进程：**不崩**（2026-11-18 前是 0xC0000005），`hello.mode="game"`、`editor.*` 能力位工具全隐藏（只读 15 / 写档 20 个后端工具，含 runtime 的两个读侧工具与 logs 的两个只读工具）、依赖撤销栈的写工具自动降级、确认门照旧生效。回归 `run_engine.py --tests game`（game 53 条） |
+| 危险档 | `--agent-allow-danger` → 23 能力位 / 59 工具（只读 7/20、写档 15/45；比写档多出的 14 个是 11 个 T3 + runtime 控制/注入 3 个）；`engine.reflect.create` 刻意分级进危险档（仅实例化不执行方法，见 docs/07 §1）；风险分级与确认门见 docs/07 §6、docs/14 §4.2 |
 
 **判断"有哪些工具"只认两处**：`specs/tools/*.toml`（定过规格的）与真机 `tools.list`（当前可达的）。
 两者数目不同是正常的（T3 危险工具需要危险档）。

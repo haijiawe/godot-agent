@@ -274,7 +274,7 @@ Variant 塞进格式化，结果是空串或乱码。症状极具误导性：`lo
 （`dispatch/dispatcher.cpp:1206-1250` 从 `p_params` 读 `dry_run`/`timeout_ms`，
 `dispatcher_tools_call.cpp` 读 `confirm`），`args` 原样进 `registry_.validate_args()`。
 工具 spec 里再声明一遍 `dry_run`，就会出现"外层给了、内层也给了"两套语义，
-实测表现为内层 `dry_run` 被拒成未知参数、或者外层被内层覆盖。同一份契约抄 44 遍，
+实测表现为内层 `dry_run` 被拒成未知参数、或者外层被内层覆盖。同一份契约抄 64 遍，
 必然有一份写错。
 
 ## 7.27 探针跑 `editor/save_scene` 会把测试夹具改写掉

@@ -65,6 +65,26 @@
 实现见 `dispatch/dispatcher.cpp` 的 `kReflectCreateCapabilities`（单独小数组叠加进危险档，
 不破坏 `kDangerCapabilities` 与 `[group.danger]` 逐字对应的不变量）。
 
+**P1 补齐后的执行边界**（2026-11-30）：
+
+- `engine.classdb.call` / `set`（`engine.reflect.call` / `.write`，**仅 full 档**）：
+  只接受已存在的方法/属性；`call` 的参数个数按 `MethodBind` 的 `[required, total]`
+  校验，对象参数用句柄整数；`set` 的值按属性类型收敛，对象属性走句柄表。
+  两者每次真执行/真写入都回 `-32012` 要确认，都不进 UndoRedo。
+- `engine.script.eval`（`engine.script`）：只跑 `core/math/Expression`，没有语句、
+  循环、函数定义；每次执行都确认，表达式上限 64 KiB。它不是任意代码执行，
+  `script.test_run` 仍是唯一的完整脚本口。
+- `engine.settings.set`（`engine.settings.write`）：每次确认；`save` 默认 true，
+  会写回 `project.godot`；`save=false` 只改当前进程，测试用这条路径避免污染夹具。
+- `editor.run.scene`（`editor.run`）：`run` 不需要确认（拉起游戏是用户本来要的），
+  `stop` 每次确认（会丢弃运行中的状态）。
+- `engine.quit`（`engine.control`）：每次确认；`quit()` 只把退出排进主循环。
+- `fs.delete`（`fs.write`）：删除已存在路径每次确认；目录必须 `recursive=true`；
+  不跟随符号链接/junction；拒绝删除 `res://` / `user://` 根。
+
+这些确认门和 `scene.node.delete` / `fs.write` 走同一个 dispatcher 权威（`-32012` +
+`data.confirm_token`，客户端放进 `params.confirm`，30 秒有效、单次使用）。
+
 ### 默认值
 
 | 会话类型 | 默认授予 | 说明 |

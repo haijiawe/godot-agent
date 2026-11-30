@@ -2,7 +2,7 @@
 //!
 //! 这个 crate 的职责只有两件，别的都不该进来：
 //!
-//! 1. **承载体**：`tools_gen`（生成物，`tools/gen-schema.py` 产出）把 57 个工具的契约
+//! 1. **承载体**：`tools_gen`（生成物，`tools/gen-schema.py` 产出）把 64 个工具的契约
 //!    变成静态表。要改契约改 toml，不要改生成物。
 //! 2. **渲染**：把契约渲染成 MCP 的 `inputSchema`（JSON Schema draft-07 片段）。
 //!
@@ -47,7 +47,7 @@ pub fn namespaces() -> Vec<&'static str> {
     v
 }
 
-/// 工具总数（57 是 specs 的现状，不是硬编码的期望值 —— 测试里才对账）。
+/// 工具总数（64 是 specs 的现状，不是硬编码的期望值 —— 测试里才对账）。
 pub fn count() -> usize {
     TOOLS.len()
 }
@@ -174,7 +174,7 @@ mod tests {
     const NO_PARAM_GOLDEN: [&str; 3] = ["editor.selection.get", "engine.info", "logs.list"];
 
     #[test]
-    fn tool_count_is_57() {
+    fn tool_count_is_64() {
         // 44 -> 46：新增 editor_ui.control.press（按控件名按下编辑器按钮）与
         // resource.reimport_all（全工程强制重导入，TaskQueue 的第二个生产者）。
         // 46 -> 47：新增 engine.classdb.create（ClassDB 反射实例化任意可实例化类，
@@ -188,7 +188,11 @@ mod tests {
         //           都不新增能力位。
         // 55 -> 57：script.create / script.patch（+2，能力位复用 fs.write）。
         //           它们不新增能力位，但把"agent 自己写测试"补成完整链路。
-        assert_eq!(count(), 57, "specs/tools/*.toml 里的工具数变了（不是 57）");
+        // 57 -> 64：新增 7 个危险/反射工具（fs.delete、engine.settings.set、
+        //           editor.run.scene、engine.quit、engine.script.eval、
+        //           engine.classdb.call / set）。它们补的是"能力位已授予但无工具"的洞，
+        //           全部 T3（fs.delete 为 T2 写档，其余危险档/full 档）。
+        assert_eq!(count(), 64, "specs/tools/*.toml 里的工具数变了（不是 64）");
     }
 
     #[test]
@@ -431,9 +435,11 @@ mod tests {
         // 但不是 T3 风险级。
         // +2 T1（logs.list / logs.read）、+1 T2（script.test_run）。
         // +2 T2（script.create / script.patch）。
+        // +1 T2（fs.delete）/+6 T3（engine.settings.set、editor.run.scene、
+        // engine.quit、engine.script.eval、engine.classdb.call / set）。
         assert_eq!(by_tier("T1").len(), 27);
-        assert_eq!(by_tier("T2").len(), 23);
-        assert_eq!(by_tier("T3").len(), 7);
+        assert_eq!(by_tier("T2").len(), 24);
+        assert_eq!(by_tier("T3").len(), 13);
     }
 
     #[test]
@@ -472,7 +478,10 @@ mod tests {
         //              （+2：path/timeout_ms）。
         //   127 -> 134：新增 script.create（+3：path/content/overwrite）与
         //              script.patch（+4：path/old/new/replace_all）。
+        //   134 -> 152：新增 7 个工具（+18 参数）：fs.delete 2、engine.settings.set 4、
+        //              editor.run.scene 2、engine.quit 1、engine.script.eval 2、
+        //              engine.classdb.call 3、engine.classdb.set 4。
         let n: usize = all().iter().map(|t| t.params.len()).sum();
-        assert_eq!(n, 134, "参数总数变了（原 134）");
+        assert_eq!(n, 152, "参数总数变了（原 152）");
     }
 }

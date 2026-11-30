@@ -19,8 +19,8 @@ forbidden: []
 
 引擎内模块（C++）+ Rust 控制面 + Python 验证脚本，**全部已落地并在真机上跑通**：
 
-- 工具面 **57 个 / 134 个参数**，规格里的每一个都真机可见、可用。
-- 十套真机集成测试全绿：**M1 277 / M3 134 / UI 113 / T3 134 / M4 71 / game 52 / runtime 47
+- 工具面 **64 个 / 152 个参数**，规格里的每一个都真机可见、可用。
+- 十一套真机集成测试全绿：**M1 277 / M3 134 / UI 113 / T3 134 / P1 72 / M4 71 / game 53 / runtime 47
   / batch 81 / logs 39 / script 87**，0 失败（T3 / logs / script 各 1 条已知 WARN）。
 - 真模型验收：`llm_e2e.py` 九条 9/9；`llm_bigscene.py` 400 兄弟 + 12 层深链 3/3。
 - 引擎内 LLM 循环（`agent.llm.*` + 停靠面板）真机跑通。
@@ -131,7 +131,7 @@ python tools/pre-commit.py
 与 `dist/`、与所有脚本里写死的路径都不一致，而且会触发一次近六分钟的全量重编。
 
 三校验（改 specs 或工具后必跑）：`tools/check-layout.py`、`tools/gen-protocol.py --check`、
-`tools/gen-schema.py --check`（57 工具 / 134 参数）。控制面：`cd control-plane; cargo test --workspace --offline`。
+`tools/gen-schema.py --check`（64 工具 / 152 参数）。控制面：`cd control-plane; cargo test --workspace --offline`。
 
 ---
 
@@ -139,16 +139,16 @@ python tools/pre-commit.py
 
 | 项目 | 数字 |
 |---|---|
-| 工具规格 | 57 个工具 / 134 个参数（scene 13/40、resource 9/17、editor_ui 25/57、runtime 5/8、logs 2/3、script 3/9） |
-| 分层 | T1 27 / T2 23 / T3 7 |
-| 启动档可见数 | 只读 **7 能力位 / 20 工具**；写档 **15 / 44**；危险档 **23 / 54** |
-| 集成测试 | M1 277 / M3 134 / UI 113 / T3 134（1 已知 WARN）/ M4 71 / game 52 / runtime 47 / batch 81 / logs 39（1 WARN）/ script 87（1 WARN） |
+| 工具规格 | 64 个工具 / 152 个参数（scene 18/54、resource 10/19、editor_ui 25/57、runtime 5/8、logs 2/3、script 4/11） |
+| 分层 | T1 27 / T2 24 / T3 13 |
+| 启动档可见数 | 只读 **7 能力位 / 20 工具**；写档 **15 / 45**；危险档 **23 / 59**；full 档编辑器内 **61**（runtime 控制/注入 3 个不出现） |
+| 集成测试 | M1 277 / M3 134 / UI 113 / T3 134（1 已知 WARN）/ P1 72 / M4 71 / game 53 / runtime 47 / batch 81 / logs 39（1 WARN）/ script 87（1 WARN） |
 | 目录规则 | 50 条登记 / 49 目录 / error 0 warn 0 |
 | 坑清单 | `docs/16-gotchas.md` §7.1 – §7.65（66 条，每条都真实发生过） |
 | 二进制 | 构建于 2026-11-18 04:54:34，sha256 前 16 位 `059ebd4d601730fd` |
 
 写进代码的断言与这些数字绑定（`control-plane/crates/schema/src/lib.rs` 的
-`tool_count_is_57` / `param_count_is_stable` / `tier_counts_are_stable`）。
+`tool_count_is_64` / `param_count_is_stable` / `tier_counts_are_stable`）。
 **加工具必须同时改这三处断言 + `gen-schema.py` 重生成 + `test_t3.py` 的常量**，
 否则 `cargo test` 与 T3 会红——这是故意的，数字变了应该在 diff 里被看见。
 
@@ -251,14 +251,14 @@ python tools/pre-commit.py
    "拥有事务边界与进程级开关"，GDScript 插件只能包一层。
 2. **三处仍未收口，但已不是“全无”**：
    - **运行时自证**：`runtime.*` 五个工具已落地（冻结/注入/读状态），真机
-     `--tests runtime` 47 条；仍缺“步进 N 帧”和 `editor.run.scene` 起停入口。
+     `--tests runtime` 47 条；`editor.run.scene` 起停入口已补，仍缺“步进 N 帧”。
    - **视觉**：✅ 2026-11-29 已补单视角 `image_url` 闭环 + 按类型截断（见 §4.2）；
      仍缺多视角、`save_to`、vision routing，外部客户端的二进制旁路也还没接。
-   - **域宽度**：57 vs hi-godot 120+ ops / tug 157；script 三件已补，仍缺
-     animation、TileMap/GridMap、音频总线、材质树。
+   - **域宽度**：64 vs hi-godot 120+ ops / tug 157；script 四件已补，仍缺
+     animation、TileMap/GridMap、音频总线、材质树（P5 处理）。
 3. **快赢三件已经做完**（对标 hi-godot）：`tools.batch`（原子回滚，批处理）、
    `script.test_run`（跑 GDScript 套件）、`logs.list` / `logs.read`（日志分源）。
-   —— 这三件落地后工具面从 44 涨到 55；script.create / patch 再补到 57，见 §3。
+   —— 这三件落地后工具面从 44 涨到 55；script.create / patch 再补到 57，P1 后到 64，见 §3。
 
 **开放问题（未验证，别当结论用）**：Solers 的设计原则第 7 条说"能用插件验证的，不急着
 深 fork"。我们的深 fork 选择还没被证明更优——只证明了"拿到了插件拿不到的几件事"，

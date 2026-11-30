@@ -144,6 +144,35 @@ description = "要写入的完整文本"
 fields = ["bytes_written", "path", "created"]
 notes  = "不可撤销。用户唯一的恢复手段是版本控制 —— 所以默认不失能。dry_run 额外返回 would_write_bytes 且一个字节都不落盘。覆盖已存在文件时回 confirmation_required（-32012）并给 data.confirm_request，令牌由 dispatcher 签发，客户端把 token 放进 **tools.call 的 params.confirm**（不是 args 里）重发；本轮不回 data.bytes 以外的写入结果。"
 
+# ---------------------------------------------------------------------------
+
+[[tool]]
+name       = "fs.delete"
+summary    = "删除文件或目录。不可逆、不进 undo 栈；删除已存在路径必须确认，删目录必须 recursive=true"
+capability = "fs.write"
+tier       = "T2"
+undo       = false
+dry_run    = true
+async      = false
+errors     = ["path_denied", "not_found", "invalid_params", "confirmation_required", "precondition_failed"]
+
+[[tool.params]]
+name        = "path"
+type        = "path"
+required    = true
+description = "要删除的文件或目录（res:// 或 user://）"
+
+[[tool.params]]
+name        = "recursive"
+type        = "bool"
+required    = false
+default     = false
+description = "删除目录时必须为 true（空目录也一样）；文件忽略此参数"
+
+[[tool.returns]]
+fields = ["path", "deleted", "is_dir", "recursive", "deleted_files", "deleted_dirs"]
+notes  = "删除已存在路径回 confirmation_required（-32012）并给 data.confirm_request，令牌放进 **tools.call 的 params.confirm** 重发；dry_run 返回 {path, would_delete, is_dir, recursive} 且不落盘。目录必须先 recursive=true，否则 precondition_failed（data.reason=directory_requires_recursive）。拒绝删除 res:// 或 user:// 根本身（invalid_params, data.reason=refuse_root）。符号链接/junction 不跟随，直接 precondition_failed（data.reason=symlink）。递归删除按自底向上逐项删；中途失败回 internal_error，data 带已删的 deleted_files/deleted_dirs"
+
 # ===========================================================================
 # 导入
 # ===========================================================================

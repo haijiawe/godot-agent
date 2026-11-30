@@ -1,7 +1,7 @@
 # -*- coding: utf-8 -*-
 """T3 危险工具族：可见性、风险分级、两条拦截、输入注入。
 
-真引擎（必须带 ``--agent-allow-danger`` 启动，否则这 7 个工具在 tools.list
+真引擎（必须带 ``--agent-allow-danger`` 启动，否则这 11 个工具在 tools.list
 里根本不出现——那时 A 组会整体红，那是缺启动参数，不是实现错）。
 
 用法：
@@ -10,7 +10,7 @@
     python run_engine.py --tests t3                     # 起引擎并跑（自动带 danger）
 
 本套件只断言**业务事实**，真机上跑不过就是实现有问题，不放宽凑绿：
-1. 危险档 23 个能力位 / 54 个工具，且仍是写档的超集；
+1. 危险档 23 个能力位 / 59 个工具，且仍是写档的超集；
 2. 不可逆动作必须拿 token（allow_risk 不够），会弹框的只需 allow_risk；
 3. 输入注入：坐标越界必须拒（不夹取），dry_run 只回计划，真执行必回读。
 """
@@ -48,28 +48,33 @@ T3_TOOLS = (
     "editor_ui.viewport.click_at",
     "editor_ui.viewport.drag",
     "editor_ui.viewport.gizmo_drag",
-    # 第 7 个 T3：ClassDB 反射实例化（engine 命名空间，不在 editor_ui 下）。
+    # T3 之一：ClassDB 反射实例化（engine 命名空间，不在 editor_ui 下）。
     # 它进危险档的理由是"只构造对象、不执行任意方法"的有界性，
     # 与输入注入那 6 个不同级——见 dispatcher.cpp kReflectCreateCapabilities。
     "engine.classdb.create",
+    # P1 补齐的 4 个危险档 T3：反射求值、改项目设置、起停游戏、退出进程。
+    "engine.script.eval",
+    "engine.settings.set",
+    "editor.run.scene",
+    "engine.quit",
 )
 
 INPUT_TOOLS = ("box_select", "click_at", "drag", "gizmo_drag")
 
 # 契约数字（specs/capabilities.toml）：只读 7 / 写 15 / 危险 23。
 DANGER_CAPS = 23
-# 危险档在**编辑器进程**里可见 54 个 = 49（三件落地前）+ runtime 两个读侧
-# （runtime.state.get / runtime.action.list，scene.read / engine.read）
-# + logs 两个只读工具（engine.read）+ script 三个工具（test_run 是 engine.script，
-# create / patch 是 fs.write，都在危险档里）。
+# 危险档在**编辑器进程**里可见 59 个 = 54（P0 基线）+ 5 个新增危险工具
+# （fs.delete 是 T2 但 capability=fs.write；engine.settings.set / editor.run.scene /
+# engine.quit / engine.script.eval 是 T3）。engine.classdb.call / set 只在 full 档，
+# 不计入这里。
 # runtime 的三个控制/注入工具（time.set / action.press / action.release）要
 # engine.control / input，虽然都在危险档里，但编辑器进程会把它们隐藏
-# （dispatcher.cpp _is_visible 第三道门槛），所以不在这 54 里。
-DANGER_TOOLS = 54
+# （dispatcher.cpp _is_visible 第三道门槛），所以不在这 59 里。
+DANGER_TOOLS = 59
 # 危险档必须仍然包含这些写能力，否则"给了危险档反而丢了写档"没人会发现。
 WRITE_STILL_VISIBLE = ("scene.node.create", "editor_ui.command.run", "fs.write")
 
-HINT_DANGER = ("这 7 个工具只在危险档存在：引擎要用 --agent-allow-danger 启动"
+HINT_DANGER = ("这 11 个工具只在危险档存在：引擎要用 --agent-allow-danger 启动"
                "（run_engine.py --tests t3 会自动带）。")
 
 
@@ -109,22 +114,22 @@ def _preamble(ctx, c, ui, hello):
     names = [t.get("name") for t in tools]
     ctx.names = names
 
-    c.eq(len(tools), DANGER_TOOLS, "危险档工具总数 = 52")
+    c.eq(len(tools), DANGER_TOOLS, "危险档工具总数 = 59")
     c.eq(listing.get("count"), len(tools), "tools.list 的 count 与数组长度一致")
 
     missing = [n for n in T3_TOOLS if n not in names]
-    c.ok(not missing, "A2 7 个 T3 工具全部可见（缺的就是没开危险档）",
+    c.ok(not missing, "A2 11 个 T3 工具全部可见（缺的就是没开危险档）",
          "无缺失", missing, HINT_DANGER)
 
     lost = [n for n in WRITE_STILL_VISIBLE if n not in names]
     c.ok(not lost, "A3 危险档仍是写档的超集", "写工具仍在", lost)
 
     t3 = [t for t in tools if t.get("name") in T3_TOOLS]
-    c.eq(len(t3), len(T3_TOOLS), "A4 7 个 T3 工具都带完整定义")
+    c.eq(len(t3), len(T3_TOOLS), "A4 11 个 T3 工具都带完整定义")
     c.eq(sorted(t.get("tier") for t in t3), ["T3"] * len(T3_TOOLS),
-         "A5 这 7 个工具的 tier 都是 T3")
+         "A5 这 11 个工具的 tier 都是 T3")
     c.eq([t.get("name") for t in t3 if not t.get("params")], [],
-         "A6 这 7 个工具都声明了 params")
+         "A6 这 11 个工具都声明了 params")
 
 
 # ---------------------------------------------------------------------------
@@ -802,19 +807,21 @@ def run_against_engine(host, port):
 def run_self_test():
     """不连引擎的自检：只验证本文件常量自洽（文件没被编辑坏、清单没错位）。"""
     c = Checker("T3 自检", real=False)
-    c.eq(len(T3_TOOLS), 7, "T3 工具清单是 7 个")
-    c.eq(len(set(T3_TOOLS)), 7, "T3 工具清单无重复")
+    c.eq(len(T3_TOOLS), 11, "T3 工具清单是 11 个")
+    c.eq(len(set(T3_TOOLS)), 11, "T3 工具清单无重复")
     c.eq(sorted(INPUT_TOOLS),
          ["box_select", "click_at", "drag", "gizmo_drag"], "四个输入注入工具名正确")
     from_input = [f"editor_ui.viewport.{t}" for t in INPUT_TOOLS]
     c.ok(all(n.startswith("editor_ui.viewport.") for n in from_input),
          "输入工具都在 viewport 命名空间下")
-    c.eq(DANGER_TOOLS - DANGER_CAPS, 31,
-         "工具数比能力位多 31（54 - 23；这个数字变了要去 specs 里对一遍）")
+    c.eq(DANGER_TOOLS - DANGER_CAPS, 36,
+         "工具数比能力位多 36（59 - 23；这个数字变了要去 specs 里对一遍）")
     c.eq(sorted(T3_TOOLS),
          sorted(from_input + ["editor_ui.control.press", "editor_ui.dialog.accept",
-                              "engine.classdb.create"]),
-         "T3 清单 = 四个输入工具 + control.press + dialog.accept + classdb.create")
+                              "engine.classdb.create", "engine.script.eval",
+                              "engine.settings.set", "editor.run.scene",
+                              "engine.quit"]),
+         "T3 清单 = 四个输入工具 + control.press + dialog.accept + classdb.create + P1 四个危险工具")
     c.ok(PROTOCOL_VERSION >= 1, "协议版本可读", ">=1", PROTOCOL_VERSION)
     return c.summary()
 

@@ -1,5 +1,7 @@
 #include "tools/builtin/register_builtin_tools.h"
 
+#include "core/config/project_settings.h"
+#include "core/io/json.h"
 #include "core/io/resource_loader.h"
 #include "core/string/ustring.h"
 #include "core/variant/array.h"
@@ -10,7 +12,7 @@
 #include "protocol/errors.h"
 #include "undo/undo_seam.h"
 
-// 这个文件里的 3 个工具**全部**依赖 editor/ 的头文件，所以在模板构建里
+// 这个文件里的工具**全部**依赖 editor/ 的头文件，所以在模板构建里
 // 一个都不注册（见文件末尾）。把它们关在一个 .cpp 里而不是散进 scene_tools.cpp
 // 的好处：非编辑器构建不需要给每个函数套守卫，也不会有人"顺手"在 scene 工具里
 // 引一个 editor/ 的头，把模板构建编坏。
@@ -357,6 +359,189 @@ ToolOutcome _tool_editor_scene_open(ToolContext &p_ctx) {
 }
 
 // ---------------------------------------------------------------------------
+// engine.settings.set
+//
+// ProjectSettings 是全局可变状态，改一个键能影响所有场景的运行时行为（物理层、
+// 渲染、输入映射）。它不产生撤销步骤，所以确认门是唯一的人工刹车。
+// ---------------------------------------------------------------------------
+ToolOutcome _tool_engine_settings_set(ToolContext &p_ctx) {
+	const Dictionary &args = *p_ctx.args;
+	const String key = args["key"];
+	const String value_text = args["value"];
+	const String value_type = args.has("value_type") ? String(args["value_type"]) : String("string");
+	const bool save = args.has("save") ? bool(args["save"]) : true;
+
+	Variant value;
+	if (value_type == "string") {
+		value = value_text;
+	} else if (value_type == "int") {
+		value = value_text.to_int();
+	} else if (value_type == "float") {
+		value = value_text.to_float();
+	} else if (value_type == "bool") {
+		const String lowered = value_text.strip_edges().to_lower();
+		if (lowered != "true" && lowered != "false") {
+			return ToolOutcome::failure(rpc::ErrorCode::InvalidParams,
+					String::utf8("value_type=bool 时 value 只能是 true/false"));
+		}
+		value = lowered == "true";
+	} else if (value_type == "json") {
+		JSON json;
+		const Error err = json.parse(value_text);
+		if (err != OK) {
+			Dictionary data;
+			data["value"] = value_text;
+			data["error_line"] = json.get_error_line();
+			data["error_message"] = json.get_error_message();
+			return ToolOutcome::failure(rpc::ErrorCode::InvalidParams,
+					String::utf8("value_type=json 但 value 不是合法 JSON"), data);
+		}
+		value = json.get_data();
+	} else {
+		return ToolOutcome::failure(rpc::ErrorCode::InvalidParams,
+				String::utf8("value_type 只能是 string/int/float/bool/json"));
+	}
+
+	ProjectSettings *settings = ProjectSettings::get_singleton();
+	if (settings == nullptr) {
+		return ToolOutcome::failure(rpc::ErrorCode::PreconditionFailed,
+				String::utf8("ProjectSettings 不可用"));
+	}
+	if (key.strip_edges().is_empty()) {
+		return ToolOutcome::failure(rpc::ErrorCode::InvalidParams,
+				String::utf8("key 不能为空"));
+	}
+
+	const bool had = settings->has_setting(key);
+	const Variant old_value = had ? settings->get_setting(key) : Variant();
+
+	if (p_ctx.dry_run) {
+		Dictionary result;
+		result["key"] = key;
+		result["had_value"] = had;
+		result["old_value"] = old_value;
+		result["new_value"] = value;
+		result["would_save"] = save;
+		result["requires_restart"] = true;
+		return ToolOutcome::success(result);
+	}
+
+	// 设置项写入是项目级、跨场景的改动，而且可以改到渲染/物理后端；每次都要签字。
+	if (!p_ctx.confirmed) {
+		Dictionary data;
+		data["key"] = key;
+		data["old_value"] = old_value;
+		data["new_value"] = value;
+		data["save"] = save;
+		data["confirm_request"] = vformat(String::utf8("修改项目设置 %s（旧值会被替换；部分设置需重启编辑器才完全生效）"),
+				key);
+		data["fix"] = String::utf8("确认要改，就按协议把 data.confirm_token 原样放进下一次 tools.call 的 params.confirm（30 秒内有效，参数不能改）");
+		return ToolOutcome::failure(rpc::ErrorCode::ConfirmationRequired,
+				vformat(String::utf8("修改项目设置 %s 需要确认"), key), data);
+	}
+
+	settings->set_setting(key, value);
+	Error save_error = OK;
+	if (save) {
+		save_error = settings->save();
+	}
+
+	Dictionary result;
+	result["key"] = key;
+	result["old_value"] = old_value;
+	result["new_value"] = settings->get_setting(key);
+	result["changed"] = true;
+	result["saved"] = save && save_error == OK;
+	result["save_error"] = int(save_error);
+	result["requires_restart"] = true;
+	return ToolOutcome::success(result);
+}
+
+// ---------------------------------------------------------------------------
+// editor.run.scene
+//
+// 只做"起停"，不做等待：play 会把游戏作为子进程拉起（或嵌入视口），
+// 编辑器主线程不该在这里 sleep 等它。stop 会丢弃正在运行的游戏状态，
+// 所以只有 stop 需要确认。
+// ---------------------------------------------------------------------------
+ToolOutcome _tool_editor_run_scene(ToolContext &p_ctx) {
+	const Dictionary &args = *p_ctx.args;
+	const String action = args.has("action") ? String(args["action"]) : String("run");
+	const String scene = args.has("scene") ? String(args["scene"]) : String();
+
+	EditorInterface *ei = EditorInterface::get_singleton();
+	if (ei == nullptr || EditorNode::get_singleton() == nullptr) {
+		return ToolOutcome::failure(rpc::ErrorCode::PreconditionFailed,
+				String::utf8("EditorInterface 不可用（这不是编辑器进程）"));
+	}
+
+	if (action != "run" && action != "stop") {
+		Dictionary data;
+		data["action"] = action;
+		Array allowed;
+		allowed.push_back("run");
+		allowed.push_back("stop");
+		data["allowed"] = allowed;
+		return ToolOutcome::failure(rpc::ErrorCode::InvalidParams,
+				String::utf8("action 只能是 run 或 stop"), data);
+	}
+
+	if (!scene.is_empty()) {
+		if (!scene.begins_with("res://") || (!scene.ends_with(".tscn") && !scene.ends_with(".scn"))) {
+			Dictionary data;
+			data["scene"] = scene;
+			return ToolOutcome::failure(rpc::ErrorCode::PathDenied,
+					String::utf8("scene 必须是 res:// 下的 .tscn / .scn 路径"), data);
+		}
+		if (!ResourceLoader::exists(scene)) {
+			Dictionary data;
+			data["scene"] = scene;
+			return ToolOutcome::failure(rpc::ErrorCode::NotFound,
+					String::utf8("场景文件不存在"), data);
+		}
+	}
+
+	if (p_ctx.dry_run) {
+		Dictionary result;
+		result["action"] = action;
+		result["scene"] = scene;
+		result["currently_playing"] = ei->is_playing_scene();
+		result["playing_scene"] = ei->get_playing_scene();
+		result["would_run"] = action == "run";
+		return ToolOutcome::success(result);
+	}
+
+	if (action == "stop") {
+		// stop 丢掉的是正在运行的游戏进程/状态，确认门与 engine.quit 同级。
+		if (!p_ctx.confirmed) {
+			Dictionary data;
+			data["action"] = action;
+			data["currently_playing"] = ei->is_playing_scene();
+			data["playing_scene"] = ei->get_playing_scene();
+			data["confirm_request"] = String::utf8("停止正在运行的游戏（运行中的进度会丢失）");
+			data["fix"] = String::utf8("确认要停，就按协议把 data.confirm_token 原样放进下一次 tools.call 的 params.confirm（30 秒内有效，参数不能改）");
+			return ToolOutcome::failure(rpc::ErrorCode::ConfirmationRequired,
+					String::utf8("停止运行需要确认"), data);
+		}
+		ei->stop_playing_scene();
+	} else if (scene.is_empty()) {
+		ei->play_current_scene();
+	} else {
+		ei->play_custom_scene(scene);
+	}
+
+	Dictionary result;
+	result["action"] = action;
+	result["scene"] = scene;
+	// 子进程拉起/停止是异步的，这里只能报"请求已发出"的即时状态；
+	// agent 要确认，应随后用 dry_run 复读 playing_scene。
+	result["started"] = action == "run";
+	result["stopped"] = action == "stop";
+	result["playing_scene"] = ei->get_playing_scene();
+	return ToolOutcome::success(result);
+}
+
+// ---------------------------------------------------------------------------
 // 声明表
 //
 // 参数名/类型/默认值/min/max 与 specs/tools/scene.toml:419-492 逐个对应。
@@ -383,6 +568,26 @@ const ParamSpec kSceneOpenParams[] = {
 			"true = 从磁盘重新加载（会丢弃未保存修改：有未保存时直接冲突，不静默丢弃）" },
 };
 
+const ParamSpec kEngineSettingsSetParams[] = {
+	{ "key", "string", true, dv_none(), INT64_MIN, INT64_MAX, false, nullptr,
+			"ProjectSettings 的键，如 application/config/name" },
+	{ "value", "string", true, dv_none(), INT64_MIN, INT64_MAX, false, nullptr,
+			"新值的文本形式；按 value_type 解释（bool 用 true/false）" },
+	{ "value_type", "enum", false, dv_str("string"), INT64_MIN, INT64_MAX, false,
+			"string|int|float|bool|json",
+			"value 的解释方式；json = 按 JSON 字面量解析（对象/数组）" },
+	{ "save", "bool", false, dv_bool(true), INT64_MIN, INT64_MAX, false, nullptr,
+			"true = 立即写回 project.godot；false 只改当前进程内的设置" },
+};
+
+const ParamSpec kEditorRunSceneParams[] = {
+	{ "action", "enum", true, dv_str("run"), INT64_MIN, INT64_MAX, false,
+			"run|stop",
+			"run = 启动游戏；stop = 停止正在运行的游戏（stop 需确认）" },
+	{ "scene", "string", false, dv_none(), INT64_MIN, INT64_MAX, false, nullptr,
+			"run 时可指定 res:// 下的场景；省略则运行当前编辑场景" },
+};
+
 const ToolDef kEditorTools[] = {
 	{ "editor.undo", "editor", "editor.undo",
 			"执行撤销。默认只撤 agent 自己做的操作；要撤用户历史传 agent_only=false",
@@ -393,6 +598,12 @@ const ToolDef kEditorTools[] = {
 	{ "editor.scene.open", "editor", "editor.scene",
 			"打开一个场景文件。会改变编辑器界面；支持 dry_run 先看会发生什么",
 			"T2", false, true, false, kSceneOpenParams, 2, &_tool_editor_scene_open },
+	{ "engine.settings.set", "engine", "engine.settings.write",
+			"改 ProjectSettings 的一个键并可选写回 project.godot。项目级副作用，不进撤销栈",
+			"T3", false, true, false, kEngineSettingsSetParams, 4, &_tool_engine_settings_set },
+	{ "editor.run.scene", "editor", "editor.run",
+			"启动/停止运行游戏（编辑器 play）。stop 会丢弃运行状态，必须确认",
+			"T3", false, true, false, kEditorRunSceneParams, 2, &_tool_editor_run_scene },
 };
 
 #endif // TOOLS_ENABLED

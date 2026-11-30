@@ -75,6 +75,7 @@
 #include "core/io/file_access.h"
 #include "core/io/logger.h"
 #include "core/io/resource_loader.h"
+#include "core/math/expression.h"
 #include "core/object/object.h"
 #include "core/object/ref_counted.h"
 #include "core/object/script_language.h"
@@ -894,6 +895,78 @@ ToolOutcome _tool_script_test_run(ToolContext &p_ctx) {
 }
 
 // ---------------------------------------------------------------------------
+// engine.script.eval
+//
+// 只做**表达式**求值，不引入 GDScript 解析器：Expression 是引擎 core/math 里的
+// 小求值器，支持算术、比较、布尔、数组/字典下标与少量内建函数，但没有语句、
+// 循环、函数定义。这样"算一个数/拼一个字符串"不需要起一个完整脚本，
+// 也避免把 engine.script 变成任意代码执行（script.test_run 才是那个工具）。
+// ---------------------------------------------------------------------------
+ToolOutcome _tool_engine_script_eval(ToolContext &p_ctx) {
+	const Dictionary &args = *p_ctx.args;
+	const String expression_text = args["expression"];
+
+	if (int64_t(expression_text.to_utf8_buffer().size()) > 65536) {
+		return ToolOutcome::failure(rpc::ErrorCode::QuotaExceeded,
+				String::utf8("表达式超过 64 KiB 上限"));
+	}
+
+	Vector<String> input_names;
+	Array input_values;
+	if (args.has("inputs")) {
+		const Dictionary inputs = args["inputs"];
+		for (const KeyValue<Variant, Variant> &kv : inputs) {
+			input_names.push_back(String(kv.key));
+			input_values.push_back(kv.value);
+		}
+	}
+
+	Expression expr;
+	const Error parse_error = expr.parse(expression_text, input_names);
+	if (parse_error != OK) {
+		Dictionary data;
+		data["expression"] = expression_text;
+		data["parse_error"] = expr.get_error_text();
+		return ToolOutcome::failure(rpc::ErrorCode::InvalidParams,
+				String::utf8("表达式解析失败"), data);
+	}
+
+	if (p_ctx.dry_run) {
+		Dictionary result;
+		result["expression"] = expression_text;
+		result["input_names"] = input_names;
+		result["would_eval"] = true;
+		return ToolOutcome::success(result);
+	}
+
+	if (!p_ctx.confirmed) {
+		Dictionary data;
+		data["expression"] = expression_text;
+		data["input_names"] = input_names;
+		data["confirm_request"] = String::utf8("执行表达式求值（只求值，不落盘、不改场景）");
+		data["fix"] = String::utf8("确认要算，就按协议把 data.confirm_token 原样放进下一次 tools.call 的 params.confirm（30 秒内有效，参数不能改）");
+		return ToolOutcome::failure(rpc::ErrorCode::ConfirmationRequired,
+				String::utf8("表达式求值需要确认"), data);
+	}
+
+	const Variant value = expr.execute(input_values);
+	if (expr.has_execute_failed()) {
+		Dictionary data;
+		data["expression"] = expression_text;
+		data["execute_error"] = expr.get_error_text();
+		return ToolOutcome::failure(rpc::ErrorCode::PreconditionFailed,
+				String::utf8("表达式执行失败"), data);
+	}
+
+	Dictionary result;
+	result["expression"] = expression_text;
+	result["input_names"] = input_names;
+	result["value"] = value;
+	result["return_type"] = Variant::get_type_name(value.get_type());
+	return ToolOutcome::success(result);
+}
+
+// ---------------------------------------------------------------------------
 // 工具表
 // ---------------------------------------------------------------------------
 const ParamSpec kScriptCreateParams[] = {
@@ -923,6 +996,13 @@ const ParamSpec kScriptTestRunParams[] = {
 			"执行预算（毫秒），默认 5000，范围 1..60000。注意：只在开始前校验，脚本一旦开始执行无法中断，真实耗时见返回的 ms" },
 };
 
+const ParamSpec kScriptEvalParams[] = {
+	{ "expression", "string", true, dv_none(), INT64_MIN, INT64_MAX, false, nullptr,
+			"要计算的表达式（Expression 语法；支持算术/比较/布尔/下标/内建函数，不支持语句与自定义函数）" },
+	{ "inputs", "object", false, dv_none(), INT64_MIN, INT64_MAX, false, nullptr,
+			"可选的变量表：键是表达式里的变量名，值是变量值" },
+};
+
 const ToolDef kScriptTools[] = {
 	{ "script.create", "script", "fs.write",
 			"新建 res:// 下的 .gd 脚本；已存在时覆盖需确认",
@@ -933,6 +1013,9 @@ const ToolDef kScriptTools[] = {
 	{ "script.test_run", "script", "engine.script",
 			"在引擎进程内跑 GDScript 测试脚本，返回 run() 结果与输出行",
 			"T2", false, false, false, kScriptTestRunParams, 2, &_tool_script_test_run },
+	{ "engine.script.eval", "engine", "engine.script",
+			"只对表达式求值（不执行语句/脚本）。适合让 agent 算数值或拼字符串，必须确认",
+			"T3", false, true, false, kScriptEvalParams, 2, &_tool_engine_script_eval },
 };
 
 } // namespace

@@ -185,3 +185,31 @@ description = "执行预算（毫秒），默认 5000。只在开始前校验：
 [[tool.returns]]
 fields = ["path", "ok", "result", "logs", "truncated", "ms"]
 notes  = "path 是规范化后的实际路径；ok = 脚本跑完了（脚本自身的成败看 result）；result 是 run() 的返回值，原样；logs 是该脚本产生的输出行（含 push_error/push_warning，上限 200 行 × 500 字符）；truncated 表示 logs 是否被截断；ms 是加载 + 实例化 + run() 的耗时。失败时 -32007 带 data.path/data.reason，-32011 带 data.phase（load|instantiate|call）/ data.detail（原始错误文本）/ data.logs / data.ms，-32602 带 data.param/data.min/data.max/data.got。"
+
+# ---------------------------------------------------------------------------
+
+[[tool]]
+name       = "engine.script.eval"
+summary    = "只对表达式求值（不执行语句/脚本）。适合让 agent 算数值或拼字符串，必须确认"
+capability = "engine.script"
+tier       = "T3"
+undo       = false
+dry_run    = true
+async      = false
+errors     = ["invalid_params", "confirmation_required", "precondition_failed", "quota_exceeded"]
+
+[[tool.params]]
+name        = "expression"
+type        = "string"
+required    = true
+description = "要计算的表达式（Expression 语法；支持算术/比较/布尔/下标/内建函数，不支持语句与自定义函数）"
+
+[[tool.params]]
+name        = "inputs"
+type        = "object"
+required    = false
+description = "可选的变量表：键是表达式里的变量名，值是变量值"
+
+[[tool.returns]]
+fields = ["expression", "input_names", "value", "return_type"]
+notes  = "只走 core/math/Expression：没有语句、循环、函数定义，不是任意 GDScript 执行（那是 script.test_run）。表达式超过 64 KiB → quota_exceeded；parse 失败 → invalid_params（data.parse_error）；execute 失败 → precondition_failed（data.execute_error）。真执行前必须 confirmation_required（-32012），dry_run 返回 {expression, input_names, would_eval=true} 只 parse 不执行"

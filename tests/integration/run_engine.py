@@ -63,6 +63,7 @@ TEST_RUNTIME = HERE / "test_runtime.py"
 TEST_BATCH = HERE / "test_batch.py"
 TEST_LOGS = HERE / "test_logs.py"
 TEST_SCRIPT = HERE / "test_script.py"
+TEST_DANGER = HERE / "test_danger_tools.py"
 RUNTIME_PROJECT = HERE.parent / "fixtures_runtime"
 
 
@@ -93,6 +94,10 @@ def _suites(choice: str):
              # script 要 engine.script（危险档才允许执行代码），引擎必须带
              # --agent-allow-danger；它自己还会另起一台引擎验失败路径。
              "script": [("script", TEST_SCRIPT)],
+             # p1 验 P1 补齐的危险/反射工具。engine.classdb.call / set 只在 full
+             # 档可见，所以这一套用 --agent-allow-all 启动；不带 --editor 的启动
+             # 档差异由 test_game_mode 单独覆盖。
+             "p1": [("p1", TEST_DANGER)],
              # all 刻意不含 t3：t3 要求引擎带 --agent-allow-danger 启动，
              # 和 m1/m3/ui 的启动档不同，混在一起要么白跑一遍引擎、
              # 要么让 all 悄悄多拿一组危险能力位（那会掩盖降档失效的回归）。
@@ -593,12 +598,13 @@ def main() -> int:
     p.add_argument("--engine-args", default="",
                    help="追加给引擎的原始参数（空格分隔），例：--engine-args \"--agent-io-thread\"")
     p.add_argument("--tests", default="m1",
-                    choices=("m1", "m3", "ui", "t3", "m4", "game", "runtime", "batch", "logs", "script", "all"),
+                    choices=("m1", "m3", "ui", "t3", "m4", "game", "runtime", "batch", "logs", "script", "p1", "all"),
                    help="跑哪套契约测试：m1（只读）/ m3（写+撤销）/ "
                         "ui（editor_ui 界面，需 --agent-write）/ t3（危险工具族，需 "
                         "--agent-allow-danger）/ m4（事件流）/ game（游戏模式，不带 --editor）"
                         "/ batch（tools.batch 原子批量与撤销回滚）/ logs（日志尾部读取）"
                         "/ script（引擎内跑 GDScript 测试脚本，需危险档）"
+                        "/ p1（P1 危险/反射工具族，full 档启动）"
                         "/ all（m1+m3+ui+m4，"
                         "不含 t3 与 game：两者启动档不同；m4 排最后因为它会退出引擎）")
     args = p.parse_args()
@@ -671,6 +677,9 @@ def main() -> int:
         # tools.list 里根本不出现，A 组会整体红——那是缺参数，不是实现错。
         # 这个开关隐含写入档（22 个能力位），不必再加 --agent-write。
         cmd.append("--agent-allow-danger")
+    if args.tests == "p1":
+        # 反射 call/set 只在通配档可见；p1 要验它们。
+        cmd.append("--agent-allow-all")
 
 
     # 追加参数放在最后：万一和内置参数冲突，会以「后出现的为准」，

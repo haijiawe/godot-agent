@@ -88,6 +88,7 @@ GAME_TOOLS = (
     # fs
     "fs.read",
     "fs.write",
+    "fs.delete",
     "script.create",
     "script.patch",
     # resource
@@ -106,8 +107,8 @@ GAME_TOOLS = (
     "runtime.state.get",
 )
 
-# 写档比只读档多出来的五个（capability 属于写能力位）。
-GAME_WRITE_ONLY = ("fs.write", "script.create", "script.patch",
+# 写档比只读档多出来的（capability 属于写能力位）。
+GAME_WRITE_ONLY = ("fs.write", "fs.delete", "script.create", "script.patch",
                    "resource.reimport", "resource.reimport_all")
 
 # 游戏模式里必须**不出现**的能力位前缀。editor.* 全体依赖 EditorNode；
@@ -306,8 +307,8 @@ def _group_j_confirm(c, rpc):
     c.ok(ok, "J8 覆盖的 dry_run 预演不需要签字", "成功", res.message if not ok else "")
 
 
-# 注：没有 fs.delete 这个工具（fs 命名空间只有 read / write），所以临时文件
-# 由 run_against_engine 的 finally 直接在磁盘上删掉，不绕工具面。
+# 注：fs.delete 现在存在了，但临时文件仍由 run_against_engine 的 finally 直接
+# 在磁盘上删掉——测试清理不该依赖被测工具，否则工具坏了会留下垃圾。
 
 
 # ---------------------------------------------------------------------------
@@ -360,7 +361,7 @@ def run_self_test():
     """不连引擎的自检：常量自洽 + 名单本身没有矛盾。"""
     c = Checker("游戏模式自检", real=False)
 
-    c.ok(len(GAME_TOOLS) == 20, "写档名单是 20 个工具", 20, len(GAME_TOOLS))
+    c.ok(len(GAME_TOOLS) == 21, "写档名单是 21 个工具", 21, len(GAME_TOOLS))
     c.eq(len(set(GAME_TOOLS)), len(GAME_TOOLS), "名单无重复")
 
     for n in GAME_WRITE_ONLY:

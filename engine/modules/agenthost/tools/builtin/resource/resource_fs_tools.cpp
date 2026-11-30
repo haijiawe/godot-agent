@@ -30,10 +30,10 @@
 
 // resource_fs_tools.cpp
 // 资源元信息 + 项目内文件读写这一组工具：resource.info / resource.list /
-// fs.read / fs.write。它们的共同点是"对 res:// 与 user:// 下的文件做只读查询或
-// 文本读写"，共享路径沙箱（resource_internal.h）与文件元信息 helper。
+// fs.read / fs.write / fs.delete。它们的共同点是"对 res:// 与 user:// 下的文件做
+// 只读查询、文本读写或删除"，共享路径沙箱（resource_internal.h）与文件元信息 helper。
 //
-// 工具函数、各自的 ParamSpec、以及这四个工具的 ToolDef 子表都放在本文件的匿名
+// 工具函数、各自的 ParamSpec、以及这五个工具的 ToolDef 子表都放在本文件的匿名
 // 命名空间里（子表引用同文件的函数指针，跨文件不可见的问题就不存在）；对外的
 // 子注册函数 register_resource_fs_tools 在命名命名空间里，声明见 resource_internal.h。
 
@@ -601,7 +601,177 @@ ToolOutcome _tool_fs_write(ToolContext &p_ctx) {
 }
 
 // ---------------------------------------------------------------------------
-// 声明表（本组四个工具）
+// fs.delete
+// ---------------------------------------------------------------------------
+
+// 自底向上删除一棵目录。Godot 的 DirAccess::remove() 只删空目录，所以递归必须
+// 自己走一遍；顺序反过来会留下"父目录非空"的半成品。
+//
+// 不跟随链接：Windows 的 junction / 符号链接一旦被 DirAccess::open() 跟进去，
+// 删除就会落到链接目标上（可能在项目外）。这里遇到链接直接报错，让人先决定。
+static bool _delete_tree(const String &p_abs, int &r_files, int &r_dirs, String &r_error) {
+	Ref<DirAccess> dir = DirAccess::open(p_abs);
+	if (dir.is_null()) {
+		r_error = vformat(String::utf8("无法打开目录 %s"), p_abs);
+		return false;
+	}
+
+	const PackedStringArray files = dir->get_files();
+	for (int i = 0; i < files.size(); i++) {
+		const String name = files[i];
+		if (dir->is_link(name)) {
+			r_error = vformat(String::utf8("目录内存在符号链接/junction：%s（本工具不跟随链接删除）"), name);
+			return false;
+		}
+		const Error err = dir->remove(name);
+		if (err != OK) {
+			r_error = vformat(String::utf8("删除文件 %s 失败（错误码 %d）"), name, int(err));
+			return false;
+		}
+		r_files++;
+	}
+
+	const PackedStringArray dirs = dir->get_directories();
+	for (int i = 0; i < dirs.size(); i++) {
+		const String name = dirs[i];
+		if (dir->is_link(name)) {
+			r_error = vformat(String::utf8("目录内存在符号链接/junction：%s（本工具不跟随链接删除）"), name);
+			return false;
+		}
+		String child_error;
+		if (!_delete_tree(p_abs.path_join(name), r_files, r_dirs, child_error)) {
+			r_error = child_error;
+			return false;
+		}
+		r_dirs++;
+	}
+
+	// 目录句柄本身会占住目录（Windows 上尤其明显）；删除前先放掉。
+	dir = Ref<DirAccess>();
+	const Error err = DirAccess::remove_absolute(p_abs);
+	if (err != OK) {
+		r_error = vformat(String::utf8("删除目录 %s 失败（错误码 %d）"), p_abs, int(err));
+		return false;
+	}
+	return true;
+}
+
+ToolOutcome _tool_fs_delete(ToolContext &p_ctx) {
+	const Dictionary &args = *p_ctx.args;
+	const String input = args["path"];
+	const bool recursive = args.has("recursive") ? bool(args["recursive"]) : false;
+
+	ResolvedPath rp;
+	String reason;
+	if (!_resolve_path(input, true, rp, reason)) {
+		return _path_failure(input, reason);
+	}
+
+	// 删根目录不是"危险操作"，是直接把项目/用户数据目录端掉；无论递归与否都拒绝。
+	if (rp.localized == "res://" || rp.localized == "user://") {
+		Dictionary data;
+		data["path"] = rp.localized;
+		data["reason"] = "refuse_root";
+		return ToolOutcome::failure(rpc::ErrorCode::InvalidParams,
+				String::utf8("不能删除项目根目录或用户数据根目录"), data);
+	}
+
+	const bool is_dir = DirAccess::dir_exists_absolute(rp.absolute);
+	const bool is_file = FileAccess::exists(rp.absolute);
+	if (!is_dir && !is_file) {
+		Dictionary data;
+		data["path"] = rp.localized;
+		data["reason"] = "not_found";
+		return ToolOutcome::failure(rpc::ErrorCode::NotFound,
+				vformat(String::utf8("路径不存在：%s"), rp.localized), data);
+	}
+
+	// 根路径本身的链接检查：open() 会跟随链接，必须在打开之前用父目录判。
+	const String parent = rp.absolute.get_base_dir();
+	const String base = rp.absolute.get_file();
+	if (!base.is_empty()) {
+		Ref<DirAccess> parent_dir = DirAccess::open(parent);
+		if (parent_dir.is_valid() && parent_dir->is_link(base)) {
+			Dictionary data;
+			data["path"] = rp.localized;
+			data["reason"] = "symlink";
+			return ToolOutcome::failure(rpc::ErrorCode::PreconditionFailed,
+					String::utf8("目标是符号链接/junction；本工具不跟随链接删除"), data);
+		}
+	}
+
+	if (is_dir && !recursive) {
+		Dictionary data;
+		data["path"] = rp.localized;
+		data["reason"] = "directory_requires_recursive";
+		data["fix"] = String::utf8("删目录需要显式传 recursive=true（空目录也一样，避免误删整棵资源树）");
+		return ToolOutcome::failure(rpc::ErrorCode::PreconditionFailed,
+				vformat(String::utf8("%s 是目录；删目录需要 recursive=true"), rp.localized), data);
+	}
+
+	// 删除落盘且不进撤销栈，属于不可逆动作：dry_run 之外一律先要签字。
+	// 与 fs.write 的覆盖确认同一套模板（docs/07 §6）。
+	if (!p_ctx.dry_run && !p_ctx.confirmed) {
+		Dictionary data;
+		data["path"] = rp.localized;
+		data["is_dir"] = is_dir;
+		data["recursive"] = recursive;
+		data["confirm_request"] = is_dir
+				? vformat(String::utf8("递归删除目录 %s 及其全部内容（不进撤销栈，无法恢复）"), rp.localized)
+				: vformat(String::utf8("删除文件 %s（不进撤销栈，无法恢复）"), rp.localized);
+		data["fix"] = String::utf8("确认要删除，就按协议把 data.confirm_token 原样放进下一次 tools.call 的 params.confirm（30 秒内有效，参数不能改）");
+		return ToolOutcome::failure(rpc::ErrorCode::ConfirmationRequired,
+				vformat(String::utf8("删除 %s 需要确认"), rp.localized), data);
+	}
+
+	if (p_ctx.dry_run) {
+		Dictionary result;
+		result["path"] = rp.localized;
+		result["would_delete"] = true;
+		result["is_dir"] = is_dir;
+		result["recursive"] = recursive;
+		return ToolOutcome::success(result);
+	}
+
+	int deleted_files = 0;
+	int deleted_dirs = 0;
+	if (is_dir) {
+		String error;
+		if (!_delete_tree(rp.absolute, deleted_files, deleted_dirs, error)) {
+			Dictionary data;
+			data["path"] = rp.localized;
+			data["deleted_files"] = deleted_files;
+			data["deleted_dirs"] = deleted_dirs;
+			return ToolOutcome::failure(rpc::ErrorCode::InternalError,
+					vformat(String::utf8("删除目录失败：%s（已删除 %d 个文件、%d 个目录）"), error, deleted_files, deleted_dirs),
+					data);
+		}
+		// _delete_tree 只数后代目录；目标目录本身也要算进去。
+		deleted_dirs++;
+	} else {
+		const Error err = DirAccess::remove_absolute(rp.absolute);
+		if (err != OK) {
+			Dictionary data;
+			data["path"] = rp.localized;
+			data["error"] = int(err);
+			return ToolOutcome::failure(rpc::ErrorCode::InternalError,
+					vformat(String::utf8("删除文件 %s 失败（错误码 %d）"), rp.localized, int(err)), data);
+		}
+		deleted_files = 1;
+	}
+
+	Dictionary result;
+	result["path"] = rp.localized;
+	result["deleted"] = true;
+	result["is_dir"] = is_dir;
+	result["recursive"] = recursive;
+	result["deleted_files"] = deleted_files;
+	result["deleted_dirs"] = deleted_dirs;
+	return ToolOutcome::success(result);
+}
+
+// ---------------------------------------------------------------------------
+// 声明表（本组五个工具）
 //
 // 每个参数的 name/type/required/default/min/max 都必须与
 // specs/tools/resource.toml 完全一致——这份表同时是 tools.schema 的来源，
@@ -643,6 +813,13 @@ const ParamSpec kFsWriteParams[] = {
 			"要写入的完整文本（UTF-8）" },
 };
 
+const ParamSpec kFsDeleteParams[] = {
+	{ "path", "path", true, dv_none(), INT64_MIN, INT64_MAX, false, nullptr,
+			"要删除的文件或目录（res:// 或 user://）" },
+	{ "recursive", "bool", false, dv_bool(false), INT64_MIN, INT64_MAX, false, nullptr,
+			"删除目录时必须为 true；文件忽略此参数" },
+};
+
 const ToolDef kResourceFsTools[] = {
 	{ "resource.info", "resource", "resource.read",
 			"读资源元信息：类型、大小、依赖、是否已导入、导入设置。不返回内容本身",
@@ -656,6 +833,9 @@ const ToolDef kResourceFsTools[] = {
 	{ "fs.write", "resource", "fs.write",
 			"写文本文件。危险：不进 undo 栈，覆盖已有文件需确认。优先用 resource.* 工具",
 			"T2", false, true, false, kFsWriteParams, 2, &_tool_fs_write },
+	{ "fs.delete", "resource", "fs.write",
+			"删除文件或目录。不可逆、不进 undo 栈；删除已存在路径必须确认，删目录必须 recursive=true",
+			"T2", false, true, false, kFsDeleteParams, 2, &_tool_fs_delete },
 };
 
 } // namespace

@@ -4,7 +4,7 @@
 //!
 //! `agenthost-schema` 是 `specs/tools/*.toml` 的**编译期**投影，它确实能给出
 //! 完整 schema（含 `additionalProperties:false`、enum、min/max、default）。
-//! 但它描述的是"spec 里登记的全部 57 个工具"。
+//! 但它描述的是"spec 里登记的全部 64 个工具"。
 //!
 //! MCP 适配层的权威来源必须是**引擎**：引擎按能力位过滤后的 `tools.list` 才是
 //! "这个会话真能调什么"。两个来源不一致时（引擎加了工具还没进 spec，或 spec 加了
