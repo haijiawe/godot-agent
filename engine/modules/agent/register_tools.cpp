@@ -113,6 +113,37 @@ void register_g0_tools(ToolRegistry &r_registry) {
 	}
 	{
 		ToolDef def;
+		def.name = "resource.import";
+		def.summary = "Import project source files; async returns a task id, async=false blocks once";
+		def.capability = "resource.write";
+		def.tier = "T2";
+		def.dry_run = true;
+		def.async = true;
+		def.editor_only = true;
+		def.thread = "main";
+		def.params = {
+			ParamSpec("paths", ParamType::ARRAY_STRING, true),
+			ParamSpec("async", ParamType::BOOL, false).with_default(true),
+		};
+		def.fn = tool_resource_import;
+		r_registry.add(def);
+	}
+	{
+		ToolDef def;
+		def.name = "resource.import_status";
+		def.summary = "Read the state of an import task created in this session";
+		def.capability = "resource.read";
+		def.tier = "T1";
+		def.editor_only = true;
+		def.thread = "main";
+		def.params = {
+			ParamSpec("task_id", ParamType::STRING, true),
+		};
+		def.fn = tool_resource_import_status;
+		r_registry.add(def);
+	}
+	{
+		ToolDef def;
 		def.name = "runtime.run";
 		def.summary = "Start, query, capture or stop a separate Godot game process";
 		def.capability = "runtime.control";

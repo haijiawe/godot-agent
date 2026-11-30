@@ -128,6 +128,7 @@ void AgentHost::deinitialize() {
 	// Resource refs must be dropped while the ResourceLoader / ObjectDB are
 	// still alive; doing it after engine teardown turns a clean quit into a
 	// shutdown crash.
+	import_queue.clear();
 	resource_store.clear();
 
 	for (const KeyValue<String, Confirmation *> &E : confirmations) {
@@ -186,6 +187,7 @@ void AgentHost::_destroy_session(AgentSession *p_session) {
 	if (runtime != nullptr) {
 		runtime->stop_session_runs(p_session->id);
 	}
+	import_queue.release_session(p_session->id);
 	resource_store.release_session(p_session->id);
 	sessions.erase(p_session->id);
 	if (default_session_id == p_session->id) {
@@ -311,6 +313,7 @@ void AgentHost::_on_process_frame() {
 	if (runtime != nullptr) {
 		runtime->on_frame();
 	}
+	import_queue.tick();
 #ifdef TOOLS_ENABLED
 	_ensure_dock();
 	if (dock != nullptr && (++dock_tick % 30) == 0 && call_count != dock_call_count) {

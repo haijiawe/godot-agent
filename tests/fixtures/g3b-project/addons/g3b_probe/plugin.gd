@@ -62,6 +62,17 @@ func _await_frames(count: int = 4) -> void:
 	for i in range(count):
 		await get_tree().process_frame
 
+func _poll_import(task_id: String, limit: int = 600) -> Dictionary:
+	var status := {}
+	for i in range(limit):
+		var response := _call("resource.import_status", {"task_id": task_id})
+		status = _data(response)
+		var state := String(status.get("status", ""))
+		if state == "done" or state == "failed":
+			return status
+		await get_tree().process_frame
+	return status
+
 func _color_close(value: Variant, r: float, g: float, b: float) -> bool:
 	if value is Color:
 		var color: Color = value
@@ -104,6 +115,8 @@ func _run() -> void:
 	_check(_has_tool(write_tools, "resource.mutate"), "resource_mutate_visible")
 	_check(_has_tool(write_tools, "resource.save"), "resource_save_visible")
 	_check(_has_tool(write_tools, "resource.release"), "resource_release_visible")
+	_check(_has_tool(write_tools, "resource.import"), "resource_import_visible")
+	_check(_has_tool(write_tools, "resource.import_status"), "resource_import_status_visible")
 
 	var read_session: Dictionary = host.create_session("read-only")
 	var read_sid := String(read_session.get("id", ""))
@@ -111,11 +124,14 @@ func _run() -> void:
 	_check(_has_tool(read_tools, "resource.query"), "resource_query_visible_read_only")
 	_check(not _has_tool(read_tools, "resource.mutate"), "resource_mutate_hidden_read_only")
 	_check(not _has_tool(read_tools, "resource.save"), "resource_save_hidden_read_only")
+	_check(not _has_tool(read_tools, "resource.import"), "resource_import_hidden_read_only")
+	_check(_has_tool(read_tools, "resource.import_status"), "resource_import_status_visible_read_only")
 
 	var danger_session: Dictionary = host.create_session("danger")
 	var danger_tools: Array = host.list_tools_for_session(danger_session.get("id", ""))
 	_check(bool(danger_session.get("capped", false)), "danger_capped_at_write")
 	_check(_has_tool(danger_tools, "resource.mutate"), "resource_mutate_visible_danger")
+	_check(_has_tool(danger_tools, "resource.import"), "resource_import_visible_danger")
 
 	root = await _wait_for_scene("res://g3b_scene.tscn")
 	_check(root != null, "edited_scene_open")
@@ -130,6 +146,95 @@ func _run() -> void:
 
 	var hash_before := FileAccess.get_sha256("res://g3b_base.tres")
 	_check(not hash_before.is_empty(), "base_hash_available")
+
+	var import_hash := FileAccess.get_sha256("res://g3b_import_ok.svg")
+	_check(not import_hash.is_empty(), "import_source_hash_available")
+	var import_dry := _call("resource.import", {
+		"paths": ["res://g3b_import_ok.svg"],
+	}, {"dry_run": true})
+	var import_dry_data := _data(import_dry)
+	_check(String(import_dry.get("code", "")) == "ok", "import_dry_ok", import_dry)
+	_check(bool(import_dry_data.get("applied", true)) == false, "import_dry_not_applied", import_dry)
+	_check(not import_dry_data.has("task_id"), "import_dry_no_task", import_dry)
+
+	var import_start := _call("resource.import", {
+		"paths": ["res://g3b_import_ok.svg"],
+	}, {"dry_run": false})
+	var import_start_data := _data(import_start)
+	var import_task := String(import_start_data.get("task_id", ""))
+	_check(String(import_start.get("code", "")) == "ok", "import_start_ok", import_start)
+	_check(not import_task.is_empty(), "import_task_id", import_start)
+	_check(String(import_start_data.get("status", "")) == "queued", "import_starts_queued", import_start)
+	var import_status := await _poll_import(import_task)
+	_check(String(import_status.get("status", "")) == "done", "import_task_done", import_status)
+	_check(int(import_status.get("done", 0)) == 1, "import_task_done_count", import_status)
+	_check(FileAccess.file_exists("res://g3b_import_ok.svg.import"), "import_sidecar_exists")
+	_check(FileAccess.get_sha256("res://g3b_import_ok.svg") == import_hash, "import_does_not_change_source_hash")
+
+	var burst: Array = []
+	var burst_ids_ok := true
+	for i in range(8):
+		var item := _call("resource.import", {
+			"paths": ["res://g3b_import_ok.svg"],
+		}, {"dry_run": false})
+		var burst_id := String(_data(item).get("task_id", ""))
+		if burst_id.is_empty():
+			burst_ids_ok = false
+		burst.append(burst_id)
+	_check(burst_ids_ok, "import_queue_accepts_eight")
+	var ninth := _call("resource.import", {
+		"paths": ["res://g3b_import_ok.svg"],
+	}, {"dry_run": false})
+	_check(String(ninth.get("code", "")) == "busy", "import_queue_rejects_ninth", ninth)
+	var burst_done := true
+	for task in burst:
+		var state := await _poll_import(task)
+		if String(state.get("status", "")) != "done":
+			burst_done = false
+			break
+	_check(burst_done, "import_queue_busy_then_drains")
+
+	var bad_hash := FileAccess.get_sha256("res://g3b_import_bad.png")
+	_check(not bad_hash.is_empty(), "bad_import_source_hash_available")
+	var bad_start := _call("resource.import", {
+		"paths": ["res://g3b_import_bad.png"],
+	}, {"dry_run": false})
+	var bad_start_data := _data(bad_start)
+	var bad_task := String(bad_start_data.get("task_id", ""))
+	_check(String(bad_start.get("code", "")) == "ok", "bad_import_start_ok", bad_start)
+	_check(not bad_task.is_empty(), "bad_import_task_id", bad_start)
+	var bad_status := await _poll_import(bad_task)
+	_check(String(bad_status.get("status", "")) == "failed", "bad_import_task_failed", bad_status)
+	_check(not String(bad_status.get("error", "")).is_empty(), "bad_import_has_reason", bad_status)
+	_check(FileAccess.get_sha256("res://g3b_import_bad.png") == bad_hash, "bad_import_does_not_change_source_hash")
+	_check(FileAccess.get_file_as_string("res://g3b_import_bad.png.import").contains("valid=false"), "bad_import_sidecar_invalid")
+
+	var bad_sync := _call("resource.import", {
+		"paths": ["res://g3b_import_bad.png"],
+		"async": false,
+	}, {"dry_run": false})
+	var bad_sync_data := _data(bad_sync)
+	_check(String(bad_sync.get("code", "")) == "process_failed", "bad_import_sync_fails", bad_sync)
+	_check(int(bad_sync_data.get("failed", 0)) == 1, "bad_import_sync_failed_count", bad_sync)
+	_check(FileAccess.get_sha256("res://g3b_import_bad.png") == bad_hash, "bad_import_sync_does_not_change_source_hash")
+
+	var flaky_sidecar := FileAccess.get_file_as_string("res://g3b_import_flaky.png.import")
+	_check(not flaky_sidecar.is_empty() and not flaky_sidecar.contains("valid=false"), "flaky_import_starts_valid")
+	var flaky_file := FileAccess.open("res://g3b_import_flaky.png", FileAccess.WRITE)
+	flaky_file.store_buffer(PackedByteArray([9, 8, 7, 6, 5]))
+	flaky_file.close()
+	var flaky_hash := FileAccess.get_sha256("res://g3b_import_flaky.png")
+	var flaky_start := _call("resource.import", {
+		"paths": ["res://g3b_import_flaky.png"],
+	}, {"dry_run": false})
+	var flaky_task := String(_data(flaky_start).get("task_id", ""))
+	var flaky_status := await _poll_import(flaky_task)
+	_check(String(flaky_status.get("status", "")) == "failed", "flaky_import_fails", flaky_status)
+	_check(FileAccess.get_file_as_string("res://g3b_import_flaky.png.import") == flaky_sidecar, "flaky_import_preserves_sidecar")
+	_check(FileAccess.get_sha256("res://g3b_import_flaky.png") == flaky_hash, "flaky_import_preserves_source")
+
+	var absent_task := _call("resource.import_status", {"task_id": "imp-does-not-exist"})
+	_check(String(absent_task.get("code", "")) == "not_found", "unknown_import_task_not_found", absent_task)
 
 	var base := _query("res://g3b_base.tres", ["albedo_color", "roughness"])
 	_check(String(base.get("code", "")) == "ok", "base_query_ok", base)

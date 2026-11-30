@@ -93,3 +93,40 @@ impl = "tool_resource_release"
 name = "handle"
 type = "int"
 required = true
+
+[[tool]]
+name = "resource.import"
+summary = "Import project source files; async returns a task id, async=false blocks once"
+capability = "resource.write"
+tier = "T2"
+thread = "main"
+dry_run = true
+async = true
+editor_only = true
+header = "resource/resource_tools.h"
+impl = "tool_resource_import"
+
+[[tool.params]]
+name = "paths"
+type = "array_string"
+required = true
+
+[[tool.params]]
+name = "async"
+type = "bool"
+default = true
+
+[[tool]]
+name = "resource.import_status"
+summary = "Read the state of an import task created in this session"
+capability = "resource.read"
+tier = "T1"
+thread = "main"
+editor_only = true
+header = "resource/resource_tools.h"
+impl = "tool_resource_import_status"
+
+[[tool.params]]
+name = "task_id"
+type = "string"
+required = true
