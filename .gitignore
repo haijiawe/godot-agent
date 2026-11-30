@@ -1,0 +1,12 @@
+# Godot
+.godot/
+*.translation
+
+# Build / package
+bin/
+dist/
+*.log
+
+# OS
+.DS_Store
+Thumbs.db
