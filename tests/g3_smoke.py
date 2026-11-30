@@ -212,13 +212,26 @@ REQUIRED_CHECKS = {
     "scene_version_isolated_other_scene_increase",
     "scene_version_isolation_reopen_a",
     "scene_version_isolated_across_scenes",
+    "handle_limit_scene_open",
+    "handle_limit_subtrees_a_b",
+    "handle_limit_too_large",
 }
+
+
+def write_handle_limit_scene(project: Path) -> None:
+    lines = ["[gd_scene format=3]", "", '[node name="HandleLimitRoot" type="Node"]']
+    for group in ("A", "B", "C"):
+        lines.extend(["", f'[node name="{group}" type="Node" parent="."]'])
+        for index in range(1400):
+            lines.extend(["", f'[node name="{group}_{index}" type="Node" parent="{group}"]'])
+    (project / "g3_handle_limit.tscn").write_text("\n".join(lines) + "\n", encoding="utf-8")
 
 
 def copy_project() -> tuple[Path, Path]:
     tmp = Path(tempfile.mkdtemp(prefix="g3-smoke-"))
     project = tmp / "project"
     shutil.copytree(FIXTURE, project, ignore=shutil.ignore_patterns(".godot"))
+    write_handle_limit_scene(project)
     return tmp, project
 
 

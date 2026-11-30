@@ -637,6 +637,20 @@ func _run() -> void:
 	var version_a_return := int(_data(_call("scene.query", {"depth": 1})).get("scene_version", 0))
 	_check(version_a_return == version_a_after, "scene_version_isolated_across_scenes", {"a_after": version_a_after, "a_return": version_a_return, "b_after": version_b_after})
 
+	var limit_open: Dictionary = _call("scene.open", {"path": "res://g3_handle_limit.tscn"}, {"dry_run": false})
+	_check(String(limit_open.get("code", "")) == "ok", "handle_limit_scene_open", limit_open)
+	await _wait_scene_path("res://g3_handle_limit.tscn")
+	root = EditorInterface.get_edited_scene_root()
+	await _await_frames(8)
+
+	var limit_a: Dictionary = _call("scene.query", {"root": "/root/HandleLimitRoot/A", "depth": 1, "include_handles": true})
+	var limit_b: Dictionary = _call("scene.query", {"root": "/root/HandleLimitRoot/B", "depth": 1, "include_handles": true})
+	var limit_c: Dictionary = _call("scene.query", {"root": "/root/HandleLimitRoot/C", "depth": 1, "include_handles": true})
+	var limit_a_count := Array(_data(limit_a).get("nodes", [])).size()
+	var limit_b_count := Array(_data(limit_b).get("nodes", [])).size()
+	_check(String(limit_a.get("code", "")) == "ok" and String(limit_b.get("code", "")) == "ok" and limit_a_count == 1401 and limit_b_count == 1401, "handle_limit_subtrees_a_b", {"a_count": limit_a_count, "b_count": limit_b_count, "a": limit_a if String(limit_a.get("code", "")) != "ok" else {}, "b": limit_b if String(limit_b.get("code", "")) != "ok" else {}})
+	_check(String(limit_c.get("code", "")) == "too_large" and int(_data(limit_c).get("limit", 0)) == 4096, "handle_limit_too_large", limit_c)
+
 	print("G3_RESULT=", "PASS" if failures.is_empty() else "FAIL")
 	print("G3_FAILURES=", failures.size())
 	get_tree().quit(0 if failures.is_empty() else 2)
