@@ -11,7 +11,7 @@ forbidden: []
 这份文件是**给下一个会话（人或 agent）的第一份读物**。它只写"现在真实是什么样、
 从哪继续、怎么验证"。设计理由在 `docs/`，硬规则在 `AGENTS.md`，这里不复述。
 
-最后更新：2026-11-30（P14：节点组 / PackedScene 实例化 / `scene.signal.emit` / `scene.save` / `scene.new`；同时补 `tools/self-dev.py` 自开发闸门与离线备份）。P9/P10 已提交 `2be8e48`、`e2d9a97`；P11 已提交 `5429040`；P12 已提交 `c18bacf`；P13 已提交 `56c553f`。
+最后更新：2026-11-30（P14：节点组 / PackedScene 实例化 / `scene.signal.emit` / `scene.save` / `scene.new`；同时补 `tools/self-dev.py` 自开发闸门与离线备份）。P9/P10 已提交 `2be8e48`、`e2d9a97`；P11 已提交 `5429040`；P12 已提交 `c18bacf`；P13 已提交 `56c553f`；P14 已提交 `ddc47d3`。
 
 ---
 
@@ -61,11 +61,12 @@ forbidden: []
   （ClassDB 原生类没有可变构造函数）；`scene.node.call` 不单独做，用 full 档
   `engine.classdb.call`，避免把任意方法调用下放到日常档；`scene.open` 的唯一入口仍是
   `editor.scene.open`。
-- `dist/` 已用 `tools/package.py --force` 按 P13 重新打包（二进制约 146 MB，VERSION 记 `56c553f`，
-  sha256 前 16 位 `bee2576441b2483b`）；`tools/package.py --check` 八项全绿；
-  `dist/blind-test-kit-20261130.zip` 20,877 字节已重新生成。
+- `dist/` 已用 `tools/package.py --engine D:\godot-master\godot-master --force` 按 P14
+  重新打包（二进制 146.1 MB，VERSION 记 `ddc47d3`，sha256 前 16 位
+  `a20ea0bad5df6bce`）；`tools/package.py --check` 八项全绿。
 - 已提交 `2be8e48`（P9/P10 主体）、`e2d9a97`（script.check 编译阶段）、`5429040`（P11 资源 load/save）、
-  `c18bacf`（P12 资源 create/release）与 `56c553f`（P13 场景身份三工具）；
+  `c18bacf`（P12 资源 create/release）、`56c553f`（P13 场景身份三工具）与
+  `ddc47d3`（P14 场景扩展 + `tools/self-dev.py`）；
   `main` 一支，仓库没配 remote、未 push。
 
 **P7 也已落地**：单测 / 基准 / 薄插件原型 / 上手流程（见 §4）；
@@ -216,7 +217,7 @@ python tools/self-dev.py bundle     # 离线 git bundle 到 dist/
 | 单测 / 基准 / 上手 | `tests/unit` 23/0；b1 空闲 p50 1 / p95 3 / max 55 µs；b4 真 undo→redo 3 轮、事务 6–8 ms；`onboarding-check.py` 18 PASS / 1 WARN / 约 8 s；plugin `PLUGIN_PROBE_PASS` |
 | 目录规则 | 53 条登记 / 53 目录 / error 0（4 个文件超 1500 行是已知 WARN） |
 | 坑清单 | `docs/16-gotchas.md` §7.1 – §7.75（76 条，每条都真实发生过） |
-| 二进制 | 构建于 2026-11-30 15:07:17（P13），sha256 前 16 位 `bee2576441b2483b` |
+| 二进制 | 构建于 2026-11-30 16:03:17（P14），sha256 前 16 位 `a20ea0bad5df6bce` |
 
 写进代码的断言与这些数字绑定（`control-plane/crates/schema/src/lib.rs` 的
 `tool_count_is_114` / `param_count_is_stable` / `tier_counts_are_stable`）。
