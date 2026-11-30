@@ -12,7 +12,7 @@
 | **T2** | 反射桥 | 2 个写入口（`engine.classdb.call` / `set`，已实现，仅 full 档） | `engine.classdb.call` | `engine.reflect.call` / `.write` | T1 没覆盖时 |
 | **T3** | 脚本执行 | 2 个 | `engine.script.eval` | `engine.script` | 前两档都做不到 |
 
-**现状**：`specs/tools/*.toml` 已登记 **103 个**工具（T1 38 / T2 52 / T3 13），**全部已实现**；
+**现状**：`specs/tools/*.toml` 已登记 **105 个**工具（T1 39 / T2 53 / T3 13），**全部已实现**；
 反射执行（`engine.classdb.call` / `set`）只在 full 档（`--agent-allow-all`）可见，
 其余危险工具在 `--agent-allow-danger` 可见。
 
@@ -310,12 +310,12 @@ hint 给可执行的一句：`按 data.example 的形状重发；data.accepts �
 
 > **3.4–3.7 是"设计面"，不是现状。** 下面四节列的是**打算做**的工具面，
 > 其中相当一部分还没进 `specs/tools/*.toml`（真正的事实来源），更没有实现。
-> 当前状态：规格 **103 个**（`scene.toml` 19 / `resource.toml` 14 / `editor_ui.toml` 28 /
+> 当前状态：规格 **105 个**（`scene.toml` 19 / `resource.toml` 16 / `editor_ui.toml` 28 /
 > `runtime.toml` 6 / `logs.toml` 2 / `script.toml` 5 / `animation.toml` 11 / `tilemap.toml` 6 /
 > `audio.toml` 9 / `material.toml` 3；按名字首段统计见生成器），**全部已实现**。
-> 真机可见数：只读档 32 个、写档 85 个、危险档 97 个（`--agent-allow-danger`；
+> 真机可见数：只读档 33 个、写档 87 个、危险档 99 个（`--agent-allow-danger`；
 > T3 工具 13 个只在危险档可见，另 4 个是 runtime 的控制/注入/步进；`engine.classdb.call` /
-> `set` 只在 full 档，full 档编辑器内 99 个）。
+> `set` 只在 full 档，full 档编辑器内 101 个）。
 > 要写代码或调工具，以 `specs/tools/*.toml` 与真机 `tools.list` 为准，别照这里敲名字。
 
 #### 设计面 vs 现状（读下面 §3.4–§3.7 的表之前必须先看这张）
@@ -324,14 +324,14 @@ hint 给可执行的一句：`按 data.example 的形状重发；data.accepts �
 还没进 `specs/tools/*.toml` 的名字。权威清单永远是 specs（`python tools/gen-schema.py --check`
 会告诉你当前有几个工具、几个参数），**不是这几张表**。
 
-| 命名空间 | specs 里现有（103 个） | 本文件后续表里出现、但**尚未进 specs** 的名字 |
+| 命名空间 | specs 里现有（105 个） | 本文件后续表里出现、但**尚未进 specs** 的名字 |
 |---|---|---|
 | `scene` | `tree.get` `node.get` `node.find` `node.create` `node.set` `node.delete` `node.reparent` `signal.connect` | `node.call` `node.rename` `node.duplicate` `node.group.*` `signal.disconnect` `signal.emit` `instantiate` |
 | `animation` | `list` `play` `seek` `stop` `queue` `blend`、`clip.create`、`track.add`、`keyframe.list/set/remove` | — |
 | `tilemap` / `gridmap` | `tilemap.get_cell/set_cell/paint`、`gridmap.get_cell/set_cell/paint` | `tilemap.clear` `gridmap.clear` `tilemap.get_used_cells` |
 | `audio` | `bus.list` `bus.set` `bus.create/delete`、`effect.add/remove/set`、`layout.save/load` | `bus.move` `effect.move` |
 | `engine` | `info` `stats` `classdb.describe` `classdb.create` `classdb.call` `classdb.set` `settings.set` `quit` `script.eval` | `settings.get` |
-| `resource` | `info` `list` `get` `set` `reimport` `load` `save` `material.get` `material.set` `material.texture` | `create` `release` |
+| `resource` | `info` `list` `get` `set` `reimport` `load` `save` `create` `release` `material.get` `material.set` `material.texture` | — |
 | `fs` | `read` `write` `delete` | — |
 | `render` | `screenshot` | `viewport_info` |
 | `script` | `create` `patch` `test_run` `check` | `run_file` `attach` |
@@ -342,9 +342,9 @@ hint 给可执行的一句：`按 data.example 的形状重发；data.accepts �
 
 为什么保留这张设计面而不是删掉：它记录的是"当初为什么这样切命名空间"，删了就只剩当前
 状态、没有方向。但**任何"有哪些工具"的结论都必须回到 specs 或 `tools.list` 去取**——
-真机 `tools.list` 现在回报只读档 32 个、写档 85 个、危险档 97 个、full 档在编辑器里 99 个：
+真机 `tools.list` 现在回报只读档 33 个、写档 87 个、危险档 99 个、full 档在编辑器里 101 个：
 启动档决定可见性；full 档少掉的 4 个是 runtime 的控制/注入/步进（编辑器进程里没有"正在跑的游戏"）。
-游戏进程（不带 `--editor`）实测只读档 24 个、写档 47 个。
+游戏进程（不带 `--editor`）实测只读档 25 个、写档 49 个。
 
 ### 3.4 资源
 
@@ -354,12 +354,12 @@ hint 给可执行的一句：`按 data.example 的形状重发；data.accepts �
 | `resource.info` | 资源元信息（类型/依赖/大小） | `resource.read` | — |
 | `resource.get` | 按句柄读资源实例属性（已实现） | `resource.read` | — |
 | `resource.load` | 从 `res://` / `user://` 加载资源，回句柄（已实现；同路径复用句柄，`adopt_ref` 保活） | `resource.read` | — |
-| `resource.create` | 新建资源 | `resource.write` | ✅ |
+| `resource.create` | 新建 Resource 子类实例（已实现；仅 Resource，`dry_run` 不创建） | `resource.write` | 否 |
 | `resource.save` | 保存到 `res://`（已实现；确认门 + `dry_run`，`overwrite=false` 遇已存在回 `conflict`） | `resource.write` | 否 |
 | `resource.set` | 按句柄改资源实例属性（已实现；不进撤销栈） | `resource.write` | 否 |
 | `resource.material.get` | 按句柄或 `path` 读材质属性（已实现；最多 256 项；`property` 支持 `next_pass.albedo_color` 这类点号深层路径） | `resource.read` | — |
 | `resource.material.set` | 按句柄或 `path` 改材质属性（已实现；确认门 + `dry_run`，不进撤销栈；点号深层路径同样适用） | `resource.write` | 否 |
-| `resource.release` | 释放租约 | — | — |
+| `resource.release` | 释放当前会话句柄租约（已实现；最后一份回收游离资源） | `resource.read` | — |
 | `fs.delete` | 删项目文件/目录（沙箱；需确认，不进撤销栈） | `fs.write` | 否 |
 | `resource.read_file` / `write_file` | 原始文件（沙箱） | `fs.read` / `fs.write` | 否 |
 

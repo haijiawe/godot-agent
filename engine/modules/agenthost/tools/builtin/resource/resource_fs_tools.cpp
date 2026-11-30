@@ -48,6 +48,7 @@
 #include "core/io/resource_loader.h"
 #include "core/io/resource_saver.h"
 #include "core/io/resource_uid.h"
+#include "core/object/class_db.h"
 #include "core/templates/list.h"
 #include "core/variant/array.h"
 
@@ -622,6 +623,139 @@ ToolOutcome _tool_resource_save(ToolContext &p_ctx) {
 }
 
 // ---------------------------------------------------------------------------
+// resource.create / resource.release：新建与显式释放
+//
+// create 是 engine.classdb.create 的**受限期**版本：只允许 Resource 子类，
+// 因此不需要危险档的反射创建能力位。它只运行引擎自己的 C++ 构造函数，
+// 不执行方法/脚本；对象由句柄表 acquire_owned 接管，回收时一并释放。
+//
+// release 只释放当前会话的一份租约。最后一份租约且对象由表接管时，条目与
+// 对象一起回收并留墓碑；树上节点不回收（撤销可能还要用同一个号）。
+// ---------------------------------------------------------------------------
+
+void _discard_resource_object(Object *p_object) {
+	if (p_object == nullptr) {
+		return;
+	}
+	RefCounted *rc = Object::cast_to<RefCounted>(p_object);
+	if (rc != nullptr) {
+		// Ref 构造消费 ClassDB::instantiate 留下的初始引用，出作用域自动释放。
+		const Ref<RefCounted> discard(rc);
+	} else {
+		memdelete(p_object);
+	}
+}
+
+ToolOutcome _tool_resource_create(ToolContext &p_ctx) {
+	const Dictionary &args = *p_ctx.args;
+	const String class_name = args["type"];
+	const StringName cls(class_name);
+
+	if (!ClassDB::class_exists(cls)) {
+		Dictionary data;
+		data["type"] = class_name;
+		data["fix"] = String::utf8("用 engine.classdb.describe 查可实例化的 Resource 子类（如 StandardMaterial3D、GradientTexture2D）");
+		return ToolOutcome::failure(rpc::ErrorCode::NotFound,
+				vformat(String::utf8("ClassDB 里没有类 \"%s\""), class_name), data);
+	}
+	if (cls != StringName("Resource") && !ClassDB::is_parent_class(cls, StringName("Resource"))) {
+		Dictionary data;
+		data["type"] = class_name;
+		data["expected"] = String("Resource");
+		data["got"] = class_name;
+		data["fix"] = String::utf8("resource.create 只造 Resource 子类；场景节点用 scene.node.create");
+		return ToolOutcome::failure(rpc::ErrorCode::InvalidParams,
+				vformat(String::utf8("类 \"%s\" 不是 Resource"), class_name), data);
+	}
+	if (!ClassDB::can_instantiate(cls)) {
+		Dictionary data;
+		data["type"] = class_name;
+		data["fix"] = String::utf8("该类不可实例化（抽象类或引擎内部类）；换一个具体的 Resource 子类");
+		return ToolOutcome::failure(rpc::ErrorCode::InvalidParams,
+				vformat(String::utf8("类 \"%s\" 不可实例化"), class_name), data);
+	}
+
+	const StringName parent = ClassDB::get_parent_class(cls);
+	const String inherits = parent.is_empty() ? String() : String(parent);
+
+	if (p_ctx.dry_run) {
+		Dictionary result;
+		result["type"] = class_name;
+		result["inherits"] = inherits;
+		result["would_create"] = true;
+		result["dry_run"] = true;
+		return ToolOutcome::success(result);
+	}
+
+	Object *obj = ClassDB::instantiate(cls);
+	if (obj == nullptr) {
+		Dictionary data;
+		data["type"] = class_name;
+		data["fix"] = String::utf8("这通常是引擎内部错误；重试，或换一个可实例化的 Resource 子类");
+		return ToolOutcome::failure(rpc::ErrorCode::PreconditionFailed,
+				vformat(String::utf8("实例化类 \"%s\" 失败：ClassDB 标记可实例化，但构造返回空"), class_name), data);
+	}
+
+	Resource *res = Object::cast_to<Resource>(obj);
+	if (res == nullptr) {
+		_discard_resource_object(obj);
+		Dictionary data;
+		data["type"] = class_name;
+		data["expected"] = String("Resource");
+		data["got"] = class_name;
+		return ToolOutcome::failure(rpc::ErrorCode::InvalidParams,
+				vformat(String::utf8("类 \"%s\" 构造出来的对象不是 Resource"), class_name), data);
+	}
+
+	const int handle = p_ctx.handles->acquire_owned(obj, p_ctx.peer_id);
+	if (handle == 0) {
+		_discard_resource_object(obj);
+		Dictionary data;
+		data["type"] = class_name;
+		data["limit"] = p_ctx.handles->max_leases();
+		data["leases"] = p_ctx.handles->lease_count();
+		data["fix"] = String::utf8("断开重连可释放本会话的租约，或先 release 不再用的资源句柄");
+		return ToolOutcome::failure(rpc::ErrorCode::QuotaExceeded,
+				String::utf8("句柄租约配额已满，无法登记新资源"), data);
+	}
+
+	Dictionary result;
+	result["handle"] = handle;
+	result["class"] = res->get_class();
+	result["inherits"] = inherits;
+	result["is_resource"] = true;
+	return ToolOutcome::success(result);
+}
+
+ToolOutcome _tool_resource_release(ToolContext &p_ctx) {
+	const Dictionary &args = *p_ctx.args;
+	const int handle = int(args["handle"]);
+
+	Resource *res = nullptr;
+	ToolOutcome failure;
+	if (!_resolve_resource(p_ctx, handle, res, failure)) {
+		return failure;
+	}
+	const String cls = res->get_class();
+
+	if (!p_ctx.handles->release_lease(handle, p_ctx.peer_id)) {
+		Dictionary data;
+		data["handle"] = handle;
+		data["class"] = cls;
+		data["reason"] = "not_leased";
+		data["fix"] = String::utf8("这个句柄本来就没有当前会话的租约；直接重新 resource.load 即可");
+		return ToolOutcome::failure(rpc::ErrorCode::NotFound,
+				vformat(String::utf8("句柄 %d 没有当前会话的租约"), handle), data);
+	}
+
+	Dictionary result;
+	result["handle"] = handle;
+	result["class"] = cls;
+	result["released"] = true;
+	return ToolOutcome::success(result);
+}
+
+// ---------------------------------------------------------------------------
 // resource.list
 // ---------------------------------------------------------------------------
 
@@ -1180,6 +1314,16 @@ const ParamSpec kResourceSaveParams[] = {
 			"目标已存在时必须为 true；仍会经过确认门" },
 };
 
+const ParamSpec kResourceCreateParams[] = {
+	{ "type", "string", true, dv_none(), INT64_MIN, INT64_MAX, false, nullptr,
+			"要创建的 Resource 子类名（如 StandardMaterial3D、GradientTexture2D）" },
+};
+
+const ParamSpec kResourceReleaseParams[] = {
+	{ "handle", "handle", true, dv_none(), INT64_MIN, INT64_MAX, false, nullptr,
+			"要释放的资源句柄（resource.load / resource.create 返回）" },
+};
+
 const ParamSpec kFsReadParams[] = {
 	{ "path", "path", true, dv_none(), INT64_MIN, INT64_MAX, false, nullptr,
 			"res:// 或 user:// 下的路径" },
@@ -1220,6 +1364,12 @@ const ToolDef kResourceFsTools[] = {
 	{ "resource.save", "resource", "resource.write",
 			"把资源句柄保存到磁盘。直接写盘、不进撤销栈；覆盖已有文件需确认",
 			"T2", false, true, false, kResourceSaveParams, 3, &_tool_resource_save },
+	{ "resource.create", "resource", "resource.write",
+			"新建一个 Resource 子类实例并返回句柄。只允许 Resource；可接 resource.set / resource.save",
+			"T2", false, true, false, kResourceCreateParams, 1, &_tool_resource_create },
+	{ "resource.release", "resource", "resource.read",
+			"释放当前会话的资源句柄租约。最后一份租约会回收由句柄表接管的游离资源",
+			"T1", false, false, false, kResourceReleaseParams, 1, &_tool_resource_release },
 	{ "fs.read", "resource", "fs.read",
 			"读项目内文件。文本返回原文（encoding=utf8），二进制返回 base64（encoding=base64，完整返回不截断）",
 			"T1", false, false, false, kFsReadParams, 2, &_tool_fs_read },

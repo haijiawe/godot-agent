@@ -186,8 +186,36 @@ void HandleTable::_remember_dead(int p_handle) {
 	}
 }
 
-int HandleTable::release_peer(int p_peer_id) {
-	if (leases_.is_empty()) {
+bool HandleTable::release_lease(int p_handle, int p_peer_id) {
+	const uint64_t key = _lease_key(p_peer_id, p_handle);
+	if (!leases_.has(key)) {
+		return false;
+	}
+
+	leases_.erase(key);
+	lease_count_--;
+
+	// 还有别的会话在看：保留条目与所有权，只减这一份租约。
+	if (_any_lease(p_handle)) {
+		return true;
+	}
+
+	// 最后一份租约没了。树上节点不回收（撤销可能还要把同一个号挂回来）；
+	// 由表接管的游离对象必须回收，否则“显式释放”只是少了一个租约、内存还在。
+	if (!owned_refs_.has(p_handle) && !owned_plain_.has(p_handle)) {
+		return true;
+	}
+	HashMap<int, uint64_t>::Iterator it = entries_.find(p_handle);
+	if (it) {
+		const uint64_t oid_raw = it->value;
+		HashSet<uint64_t> dead_leases;
+		_erase_handle(p_handle, oid_raw, dead_leases);
+		_remember_dead(p_handle);
+	}
+	return true;
+}
+
+int HandleTable::release_peer(int p_peer_id) {	if (leases_.is_empty()) {
 		return 0;
 	}
 

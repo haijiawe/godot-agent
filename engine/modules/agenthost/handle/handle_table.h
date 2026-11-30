@@ -86,6 +86,12 @@ public:
 	// 连接断开：释放它持有的全部租约。返回实际释放的租约条数。
 	int release_peer(int p_peer_id);
 
+	// 释放**一个**会话句柄的一份租约（resource.release 用）。
+	// 返回 false 表示该会话本来就没有这个句柄的租约（已释放/不是发给它的）。
+	// 若这是该句柄的最后一份租约且对象由表接管（acquire_owned / adopt_ref），
+	// 条目与对象一起回收并留墓碑；树上节点不回收（撤销可能还要用同一个号）。
+	bool release_lease(int p_handle, int p_peer_id);
+
 	// 句柄数（不是租约数）。
 	int handle_count() const { return entries_.size(); }
 

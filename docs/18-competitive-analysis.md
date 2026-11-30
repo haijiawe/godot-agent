@@ -157,7 +157,7 @@ Solers 明写：
 | --- | --- |
 | 真 `UndoRedo` 集成（do/undo 双 step、`undo_seq` 可查） | **强**。插件可以通过 `EditorUndoRedoManager` 也拿到一部分——但"每个工具的 do/undo 成对生成、失败可回滚"要求我们拥有事务边界，插件只能"包一层" |
 | 能力位三层强制（启动档 ∩ 会话档 ∩ 工具内） | **强**。启动档是**进程级**的（`--agent-write` / `--agent-allow-danger`），插件拿不到"这个进程允许被干什么"这个层面 |
-| `dry_run` 预演（103 个工具里的写/控制类全有，返回 do/undo 两条 step） | **中**。插件也能试算，但要和真执行共用同一份代码路径才算数 |
+| `dry_run` 预演（105 个工具里的写/控制类全有，返回 do/undo 两条 step） | **中**。插件也能试算，但要和真执行共用同一份代码路径才算数 |
 | 句柄生命周期（租约 / STALE / 引用保活） | **中**。插件可以用 `instance_id` + 每次调用重解析，代价是每次多一次查找 |
 | 生成式契约（`specs/*.toml` → C++/Rust/Python + CI 校验） | 与 fork 无关，纯工程纪律 |
 
@@ -176,13 +176,13 @@ Solers 明写：
 | --- | --- | --- | --- |
 | 集成方式 | **C++ 模块编译进引擎** | GDScript addon + 外部 server | 我们（能碰 UndoRedo / ObjectDB / 主线程） |
 | 撤销 | 真 `UndoRedo` 栈、`undo_seq` 可查、每工具声明 `undo` | hi-godot 标注"哪些可撤销" | **我们（机制 vs 文字）** |
-| 预演 | 103 个工具里的写/控制类全有 `dry_run` | 基本没有 | **我们** |
+| 预演 | 105 个工具里的写/控制类全有 `dry_run` | 基本没有 | **我们** |
 | 权限 | 启动档 × 会话档 × 工具内三层，24 能力位 | 客户端权限设置 / 每编辑器 token | **我们** |
 | 确认门 | destructive 必须签字 + token + 参数绑定 | 无 | **我们** |
 | 契约 | `specs/*.toml` 生成三侧常量 + CI 校验 | 手写 schema | **我们** |
 | 对象生命周期 | 句柄表 + 租约 + STALE + 引用保活 | revision / stale 检查 | **我们** |
 | 批量原子 | 有 `tools.batch`（首错回滚） | hi-godot `batch_execute` 首错回滚 | **相当** |
-| 测试运行 | 有 `script.test_run`（真机 87 条） | hi-godot `test_run` + `McpTestSuite` | **相当** |
+| 测试运行 | 有 `script.test_run`（真机 106 条） | hi-godot `test_run` + `McpTestSuite` | **相当** |
 | 日志回灌 | `logs.list` / `logs.read` 分 editor/game 两路；事件流里也能收 `log` | hi-godot `logs_read` 四路分源 | **部分相当**（我们两路，够当前） |
 | **运行时闭环** | `runtime.*` 8 个工具（含 `runtime.step` 帧门控步进、`editor.run.scene` 起停）：冻结/步进/注入/读状态/音频总线 | satelliteoflove：冻结时钟 / 步进 / 注入 / 读运行时状态 | **相当**（game/cinematic 相机与场景重载仍缺） |
 | **视觉** | 4 固定视角（top/front/right/back）+ `save_to` + `vision_mode`（auto/always/never）与每步图片预算；单视角/多视角都转 `image_url`，模型只看一轮 | hi-godot：4 视角截图 + `save_to` + vision routing | **相当**（仍缺 game/cinematic 视角） |

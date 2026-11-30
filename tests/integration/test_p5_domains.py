@@ -34,13 +34,14 @@ from m3_helpers import (  # noqa: E402
     E_INVALID_PARAMS,
     E_NOT_FOUND,
     E_PRECONDITION,
+    E_STALE_HANDLE,
     Checker,
     call_tool,
 )
 from ws_client import PROTOCOL_VERSION, JsonRpcClient, WSClient  # noqa: E402
 
-# 写档（--agent-write）在编辑器里可见的总数：P11 后 85（P9 的 83 + load/save 2）。
-WRITE_TOOLS = 85
+# 写档（--agent-write）在编辑器里可见的总数：P12 后 87（P11 的 85 + create/release 2）。
+WRITE_TOOLS = 87
 
 P5_TOOLS = (
     "animation.list",
@@ -67,6 +68,8 @@ P5_TOOLS = (
     "resource.material.texture",
     "resource.load",
     "resource.save",
+    "resource.create",
+    "resource.release",
 )
 
 MATERIAL = "res://p5_material.tres"
@@ -96,10 +99,10 @@ def _group_surface(c, rpc):
     listing = rpc.call("tools.list", {})
     tools = listing.get("tools") or []
     names = [t.get("name") for t in tools]
-    c.eq(len(tools), WRITE_TOOLS, "A1 写档工具总数 = 85")
+    c.eq(len(tools), WRITE_TOOLS, "A1 写档工具总数 = 87")
     c.eq(listing.get("count"), len(tools), "A2 tools.list 的 count 与数组长度一致")
     missing = [n for n in P5_TOOLS if n not in names]
-    c.eq(missing, [], "A3 P5 二十四个工具全部在写档可见")
+    c.eq(missing, [], "A3 P5 二十六个工具全部在写档可见")
 
     by_name = {t.get("name"): t for t in tools}
     expected = {
@@ -1032,6 +1035,51 @@ def _group_resource_lifecycle(c, rpc):
     c.ok(ok, "I12 清理临时资源文件", "成功", getattr(res, "message", ""))
 
 
+def _group_resource_create_release(c, rpc):
+    """resource.create / resource.release：新建、拒绝非资源、显式释放。"""
+    ok, res = call_tool(rpc, "resource.create", {
+        "type": "StandardMaterial3D"}, dry_run=True)
+    body = _result(res)
+    c.ok(ok and body.get("would_create") is True and "handle" not in body,
+         "J1 create dry_run 不创建、不发句柄", True, body)
+
+    ok, res = call_tool(rpc, "resource.create", {"type": "StandardMaterial3D"})
+    body = _result(res)
+    handle = body.get("handle")
+    c.ok(ok and isinstance(handle, int) and handle > 0,
+         "J2 create 返回句柄", "handle>0", body)
+    c.eq(body.get("class"), "StandardMaterial3D", "J3 create 回包类名正确")
+
+    ok, res = call_tool(rpc, "resource.create", {"type": "Node3D"})
+    c.eq(None if ok else res.code, E_INVALID_PARAMS,
+         "J4 非 Resource 类回 -32602")
+    c.eq((getattr(res, "data", None) or {}).get("expected"), "Resource",
+         "J5 错误 data.expected=Resource")
+
+    ok, res = call_tool(rpc, "resource.create", {"type": "NoSuchP12Class"})
+    c.eq(None if ok else res.code, E_NOT_FOUND,
+         "J6 未知类回 -32007")
+
+    ok, res = call_tool(rpc, "resource.get", {
+        "handle": handle, "properties": ["albedo_color"]})
+    c.ok(ok and (_result(res).get("properties") or {}).get("albedo_color") is not None,
+         "J7 create 出来的句柄可被 resource.get 读", "albedo_color 非空", _result(res))
+
+    ok, res = call_tool(rpc, "resource.release", {"handle": handle})
+    body = _result(res)
+    c.ok(ok and body.get("released") is True and body.get("class") == "StandardMaterial3D",
+         "J8 release 成功并回 released=true", True, body)
+
+    ok, res = call_tool(rpc, "resource.get", {
+        "handle": handle, "properties": ["albedo_color"]})
+    c.eq(None if ok else res.code, E_STALE_HANDLE,
+         "J9 release 后旧句柄回 -32006")
+
+    ok, res = call_tool(rpc, "resource.release", {"handle": handle})
+    c.eq(None if ok else res.code, E_STALE_HANDLE,
+         "J10 重复 release 回 -32006")
+
+
 GROUPS = [
     ("A 工具面", _group_surface),
     ("B animation", _group_animation),
@@ -1042,6 +1090,7 @@ GROUPS = [
     ("H audio layout", _group_audio_layout),
     ("F material", _group_material),
     ("I resource lifecycle", _group_resource_lifecycle),
+    ("J resource create/release", _group_resource_create_release),
 ]
 
 
@@ -1073,9 +1122,9 @@ def run_against_engine(host, port):
 
 def run_self_test():
     c = Checker("P5 域宽度自检", real=False)
-    c.eq(len(P5_TOOLS), 24, "P5 工具名有 24 个")
-    c.eq(len(set(P5_TOOLS)), 24, "P5 工具名无重复")
-    c.ok(WRITE_TOOLS == 85, "写档工具数常量是 85", 85, WRITE_TOOLS)
+    c.eq(len(P5_TOOLS), 26, "P5 工具名有 26 个")
+    c.eq(len(set(P5_TOOLS)), 26, "P5 工具名无重复")
+    c.ok(WRITE_TOOLS == 87, "写档工具数常量是 87", 87, WRITE_TOOLS)
     c.ok(MATERIAL.startswith("res://") and MATERIAL.endswith(".tres"),
          "材质夹具是 res:// 下的 .tres", "res://*.tres", MATERIAL)
     return c.summary()

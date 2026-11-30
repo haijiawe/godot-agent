@@ -84,8 +84,8 @@
 
 ## 2. 模块内部结构
 
-**这是磁盘上真实的树**（P11 补工具后：规格 103 个工具全部实现；写档可见 85 个，
-危险档 97 个——编辑器进程里比写档多 12 个；runtime 的 4 个控制/注入/步进在编辑器里都隐藏；
+**这是磁盘上真实的树**（P12 补工具后：规格 105 个工具全部实现；写档可见 87 个，
+危险档 99 个——编辑器进程里比写档多 12 个；runtime 的 4 个控制/注入/步进在编辑器里都隐藏；
 `engine.classdb.call` / `set` 只在 full 档）：
 
 ```
@@ -428,7 +428,7 @@ validator 在对象释放后递增 → 旧 ID 永远查不到。这就是我们�
 T2 是关键设计：**不写 9,838 个工具，只写 1 个能调 9,838 个方法的工具**，
 外加 1 个能导出它们的 `engine.classdb.describe`（只需 `engine.read`）。
 剩下 99 个 T1 工具负责"常用路径好用"——注意这是 v1 目标数，
-`specs/tools/*.toml` 当前已登记 103 个工具（`scene.*` 19、`resource.*` 14、`editor_ui.*` 28、`runtime.*` 6、
+`specs/tools/*.toml` 当前已登记 105 个工具（`scene.*` 19、`resource.*` 16、`editor_ui.*` 28、`runtime.*` 6、
 `logs.*` 2、`script.*` 5、`animation.*` 11、`tilemap.*` / `gridmap.*` 6、`audio.*` 9、`material.*` 3，
 外加 `editor.*` / `engine.*` / `fs.*` / `render.*` 的跨文件工具），**全部已实现**。
 其中 13 个是 T3 危险工具（`editor_ui.*` 的输入注入与对话框/控件操作，
@@ -437,8 +437,8 @@ T2 是关键设计：**不写 9,838 个工具，只写 1 个能调 9,838 个方�
 输入注入曾"按设计不实现"（顾虑见 docs/14：按下不配对抬起会让真实左键一直呈按下态；
 同参数不同时刻命中不同物体），后来以 dry_run + 确认门约束落地，T3 套件专门验这些边界。
 
-所以真机 `tool_count` 在 `--agent-write` 下是 **85**，只读档是 **32**，危险档是 **97**（full 档编辑器 99）。
-规格 103 个 = 实现 103 个，危险档可见 97 个——三个数不要混着引用；**任何"有哪些工具"的结论必须回到
+所以真机 `tool_count` 在 `--agent-write` 下是 **87**，只读档是 **33**，危险档是 **99**（full 档编辑器 101）。
+规格 105 个 = 实现 105 个，危险档可见 99 个——三个数不要混着引用；**任何"有哪些工具"的结论必须回到
 `specs/tools/*.toml` 或真机 `tools.list`**。
 
 **`tools.batch` 住在 `dispatch/dispatcher_batch.cpp`**，与 `dispatch/dispatcher_tools_call.cpp` 平级。
@@ -461,7 +461,7 @@ T2 是关键设计：**不写 9,838 个工具，只写 1 个能调 9,838 个方�
 所以"看得见但一碰就崩"。隐藏优于报错：`tools.list` 是 agent 推断能力边界的唯一来源，
 漏一个它就会去调。
 
-结果（真机实测）：游戏模式只读档 21 个工具、写档 32 个，全是 `scene.*` / `animation.*` / `tilemap.*` /
+结果（真机实测）：游戏模式只读档 25 个工具、写档 49 个，全是 `scene.*` / `animation.*` / `tilemap.*` /
 `gridmap.*` / `resource.*` / `fs.*` / `engine.*` / `render.*` / `logs.*` / `script.*` / `audio.*`
 （外加 runtime 的三个读侧工具）；`editor.ui.*`、`editor.scene`、`editor.select`、
 `editor.undo` 一个都不出现。依赖撤销栈的写工具（`scene.node.create` 等）由第二道门槛

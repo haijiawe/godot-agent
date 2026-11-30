@@ -216,6 +216,50 @@ description = "目标已存在时必须为 true；仍会经过确认门"
 fields = ["handle", "class", "path", "saved", "overwrote"]
 notes  = "目标已存在且 overwrite=false → conflict（data.reason=already_exists）；真写入前必须 confirmation_required（-32012），dry_run 返回 {would_save=true, exists, overwrite} 且不落盘；保存失败回 precondition_failed（data.save_error 是引擎错误码）"
 
+# ---------------------------------------------------------------------------
+
+[[tool]]
+name       = "resource.create"
+summary    = "新建 Resource 子类实例并返回句柄；可接 resource.set / resource.save"
+capability = "resource.write"
+tier       = "T2"
+undo       = false
+dry_run    = true
+async      = false
+errors     = ["not_found", "invalid_params", "quota_exceeded", "precondition_failed"]
+
+[[tool.params]]
+name        = "type"
+type        = "string"
+required    = true
+description = "要创建的 Resource 子类名（如 StandardMaterial3D、GradientTexture2D）"
+
+[[tool.returns]]
+fields = ["handle", "class", "inherits", "is_resource"]
+notes  = "只允许 Resource 子类；非 Resource → invalid_params（data.expected=Resource/data.got）；未知类 → not_found；抽象类/不可实例化 → invalid_params；dry_run 返回 {type, inherits, would_create=true} 且不创建对象、不发句柄。对象由句柄表接管，resource.release 或断连时回收"
+
+# ---------------------------------------------------------------------------
+
+[[tool]]
+name       = "resource.release"
+summary    = "释放当前会话的资源句柄租约；最后一份会回收游离资源"
+capability = "resource.read"
+tier       = "T1"
+undo       = false
+dry_run    = false
+async      = false
+errors     = ["stale_handle", "not_found", "invalid_params", "precondition_failed"]
+
+[[tool.params]]
+name        = "handle"
+type        = "handle"
+required    = true
+description = "要释放的资源句柄（resource.load / resource.create 返回）"
+
+[[tool.returns]]
+fields = ["handle", "class", "released"]
+notes  = "只释放当前会话的一份租约；同一对象还有别的会话持有时条目保留。最后一份租约且对象由句柄表接管（resource.load / resource.create / engine.classdb.create）时回收对象并留墓碑，之后该句柄稳定回 stale_handle。非 Resource 句柄 → invalid_params（data.expected=Resource）"
+
 # ===========================================================================
 # 文件（需要 fs.write 的是危险操作，不进 undo）
 # ===========================================================================

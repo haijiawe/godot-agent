@@ -11,7 +11,7 @@ forbidden: []
 这份文件是**给下一个会话（人或 agent）的第一份读物**。它只写"现在真实是什么样、
 从哪继续、怎么验证"。设计理由在 `docs/`，硬规则在 `AGENTS.md`，这里不复述。
 
-最后更新：2026-11-30（P11：`resource.load` / `resource.save`，补资源"路径 → 句柄 → 改属性 → 再落盘"闭环）。P9/P10 已提交 `2be8e48`、`e2d9a97`；P11 已提交 `5429040`。
+最后更新：2026-11-30（P12：`resource.create` / `resource.release`，资源从新建、加载到显式释放闭环）。P9/P10 已提交 `2be8e48`、`e2d9a97`；P11 已提交 `5429040`；P12 实现中。
 
 ---
 
@@ -19,9 +19,9 @@ forbidden: []
 
 引擎内模块（C++）+ Rust 控制面 + Python 验证脚本，**全部已落地并在真机上跑通**：
 
-- 工具面 **103 个 / 285 个参数**，规格里的每一个都真机可见、可用。
-- 十四套真机集成测试全绿：**M1 331 / M3 143 / UI 122 / T3 138 / P1 96 / M4 79 / game 78 / runtime 64
-  / batch 81 / logs 39 / script 106 / P5 288 / lifecycle 20 / onboarding 18**，0 失败（T3 / logs / script / onboarding 各 1 条已知 WARN）。
+- 工具面 **105 个 / 287 个参数**，规格里的每一个都真机可见、可用。
+- 十四套真机集成测试全绿：**M1 331 / M3 143 / UI 122 / T3 138 / P1 96 / M4 79 / game 79 / runtime 64
+  / batch 81 / logs 39 / script 106 / P5 298 / lifecycle 20 / onboarding 18**，0 失败（T3 / logs / script / onboarding 各 1 条已知 WARN）。
 - 纯 Python 单测 **23 条**（`tests/unit`，秒级）；基准 `b1_idle` p50 1 / p95 3 / max 55 µs，
   `b4_undo_cycle` 真 undo→redo 3 轮、每事务 6–8 ms；薄插件原型 `PLUGIN_PROBE_PASS`；
   上手回放 `tools/onboarding-check.py` 18 PASS / 1 WARN / 约 8 s。
@@ -44,18 +44,21 @@ forbidden: []
 - **P11 资源闭环**：`resource.load`（路径 → 句柄，同路径复用，`HandleTable::adopt_ref`
   保活 `ResourceLoader` 弱引用缓存）与 `resource.save`（句柄 → `ResourceSaver::save`，
   确认门 + `dry_run` + `overwrite` 冲突码）；真机 P5 资源组 I1–I12（含 dry_run 与 overwrite 分支）全过，`p5` 288/0。
-- `dist/` 已用 `tools/package.py --force` 重新打包（P10：新二进制约 146 MB，替换 P8 包）；
-  `tools/package.py --check` 八项全绿。
-- 已提交 `2be8e48`（P9/P10 主体）与 `e2d9a97`（script.check 编译阶段）；
+- **P12 资源创建/释放**：`resource.create`（只造 Resource 子类，`dry_run` 不创建，
+  `acquire_owned` 接管）与 `resource.release`（`HandleTable::release_lease` 单句柄租约；
+  最后一份回收游离资源并留墓碑）；真机 P5 J1–J10 全过，`p5` 298/0。
+- `dist/` 当前还是 P11 包；P12 尚未重打包（`tools/package.py --check` 八项全绿）。
+- 已提交 `2be8e48`（P9/P10 主体）、`e2d9a97`（script.check 编译阶段）与 `5429040`（P11 资源 load/save）；
   `main` 一支，仓库没配 remote、未 push。
 
 **P7 也已落地**：单测 / 基准 / 薄插件原型 / 上手流程（见 §4）；
 **P8 已落地**：`editor.redo` 真回归、b1 空闲 max 窗口化归因、P5 四类域深度、
 `editor.run.scene` 真起停与 `engine.quit` 真退出码（lifecycle 20/0）。
 **P9 已落地**：UI 菜单/控件级操作、动画关键帧、音频布局落盘/加载、GDScript
-检查；真机 `--tests p5` 288/0、UI 122/0、script 106/0、game 78/0、T3 138/0，
-危险档 97 / full 99 工具，只读档 32 / 写档 85。
+检查；真机 `--tests p5` 298/0、UI 122/0、script 106/0、game 79/0、T3 138/0，
+危险档 99 / full 101 工具，只读档 33 / 写档 87。
 **P11 已落地**：`resource.load` / `resource.save`；P5 288/0，T3 138/0，P1 96/0，game 78/0。
+**P12 已落地**：`resource.create` / `resource.release`；P5 298/0，T3 138/0，P1 96/0，game 79/0。
 **真人盲测包已就绪**（`examples/blind-test-kit/`，可打成 `dist/blind-test-kit-*.zip`），
 但**真人结果尚未执行**，需要外部参与者（方法写在 `docs/20` §6，未伪造结果）。
 P6 的 MCP SSE/事件/resources 均已落地（见 §4）。
@@ -171,7 +174,7 @@ python tools/pre-commit.py
 与 `dist/`、与所有脚本里写死的路径都不一致，而且会触发一次近六分钟的全量重编。
 
 三校验（改 specs 或工具后必跑）：`tools/check-layout.py`、`tools/gen-protocol.py --check`、
-`tools/gen-schema.py --check`（103 工具 / 285 参数）。控制面：`cd control-plane; cargo test --workspace --offline`。
+`tools/gen-schema.py --check`（105 工具 / 287 参数）。控制面：`cd control-plane; cargo test --workspace --offline`。
 
 ---
 
@@ -179,17 +182,17 @@ python tools/pre-commit.py
 
 | 项目 | 数字 |
 |---|---|
-| 工具规格 | 103 个工具 / 285 个参数（scene 19/57、resource 14/33、editor_ui 28/68、runtime 6/9、logs 2/3、script 5/12、animation 11/43、tilemap+gridmap 6/29、audio 9/17、material 3/14） |
+| 工具规格 | 105 个工具 / 287 个参数（scene 19/57、resource 16/35、editor_ui 28/68、runtime 6/9、logs 2/3、script 5/12、animation 11/43、tilemap+gridmap 6/29、audio 9/17、material 3/14） |
 | 分层 | T1 38 / T2 52 / T3 13 |
-| 启动档可见数 | 只读 **7 能力位 / 32 工具**；写档 **16 / 85**；危险档 **24 / 97**；full 档编辑器内 **99**（runtime 控制/注入/步进 4 个不出现）；游戏进程只读 **24** / 写档 **47** |
-| 集成测试 | M1 331 / M3 143 / UI 122 / T3 138（1 已知 WARN）/ P1 96 / M4 79 / game 78 / runtime 64 / batch 81 / logs 39（1 WARN）/ script 106（1 WARN）/ P5 288 / lifecycle 20 / onboarding 18（1 WARN） |
+| 启动档可见数 | 只读 **7 能力位 / 33 工具**；写档 **16 / 87**；危险档 **24 / 99**；full 档编辑器内 **101**（runtime 控制/注入/步进 4 个不出现）；游戏进程只读 **25** / 写档 **49** |
+| 集成测试 | M1 331 / M3 143 / UI 122 / T3 138（1 已知 WARN）/ P1 96 / M4 79 / game 79 / runtime 64 / batch 81 / logs 39（1 WARN）/ script 106（1 WARN）/ P5 298 / lifecycle 20 / onboarding 18（1 WARN） |
 | 单测 / 基准 / 上手 | `tests/unit` 23/0；b1 空闲 p50 1 / p95 3 / max 55 µs；b4 真 undo→redo 3 轮、事务 6–8 ms；`onboarding-check.py` 18 PASS / 1 WARN / 约 8 s；plugin `PLUGIN_PROBE_PASS` |
 | 目录规则 | 53 条登记 / 53 目录 / error 0（4 个文件超 1500 行是已知 WARN） |
 | 坑清单 | `docs/16-gotchas.md` §7.1 – §7.75（76 条，每条都真实发生过） |
-| 二进制 | 构建于 2026-11-30 14:08:29（P11），sha256 前 16 位 `e4ca5dcbfc71be15` |
+| 二进制 | 构建于 2026-11-30 14:44:18（P12），sha256 前 16 位 `6cd821722c0033ff` |
 
 写进代码的断言与这些数字绑定（`control-plane/crates/schema/src/lib.rs` 的
-`tool_count_is_103` / `param_count_is_stable` / `tier_counts_are_stable`）。
+`tool_count_is_105` / `param_count_is_stable` / `tier_counts_are_stable`）。
 **加工具必须同时改这三处断言 + `gen-schema.py` 重生成 + `test_t3.py` 的常量**，
 否则 `cargo test` 与 T3 会红——这是故意的，数字变了应该在 diff 里被看见。
 
