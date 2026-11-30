@@ -336,6 +336,8 @@ class JsonRpcClient:
         # id_key -> 原始 JSON 文本。数字类型回归（42 vs 42.0）只能看原文。
         self.raw_by_id: dict[tuple, str] = {}
         self.raw_messages: list[str] = []
+        # 二进制旁路：stream_id -> {total, data, complete, error}
+        self.binary_streams: dict[int, dict] = {}
 
     # -- 内部 --------------------------------------------------------------
 
@@ -360,6 +362,67 @@ class JsonRpcClient:
             return ("num", as_float)
         return ("str", str(value))
 
+    def _ingest_binary(self, payload: bytes) -> None:
+        """解析 17 字节头并按 stream_id 聚合（docs/05 §8，大端）。"""
+        if len(payload) < 17:
+            raise WSError(f"二进制帧短于 17 字节头：{len(payload)}")
+        kind, stream_id, total, offset = struct.unpack("!BQII", payload[:17])
+        body = payload[17:]
+        st = self.binary_streams.setdefault(
+            stream_id, {"total": total, "data": bytearray(), "complete": False, "error": None}
+        )
+        if st["error"]:
+            return
+        if total != st["total"]:
+            st["error"] = f"stream {stream_id} total_len 前后不一致：{st['total']} != {total}"
+            return
+        if offset != len(st["data"]):
+            st["error"] = f"stream {stream_id} 乱序/缺口：offset={offset}，已有 {len(st['data'])}"
+            return
+        st["data"].extend(body)
+        if len(st["data"]) > total:
+            st["error"] = f"stream {stream_id} 超出 total_len"
+            return
+        if kind == 0x03:
+            if len(st["data"]) != total:
+                st["error"] = f"stream {stream_id} 结束时只有 {len(st['data'])}/{total} 字节"
+            else:
+                st["complete"] = True
+
+    def read_binary(self, stream_id: int, timeout: float = 10.0) -> bytes:
+        """读完一个二进制流并返回原始字节。
+
+        调用前通常已经通过 `call(..., blob=True)` 拿到 `{__bin__, bytes}`；
+        本方法会先看 `_read_until` 期间缓存的分片，不够再继续读 socket。
+        """
+        deadline = time.monotonic() + timeout
+        while True:
+            st = self.binary_streams.get(stream_id)
+            if st and st["error"]:
+                raise WSError(st["error"])
+            if st and st["complete"]:
+                return bytes(st["data"])
+            remaining = deadline - time.monotonic()
+            if remaining <= 0:
+                have = len(st["data"]) if st else 0
+                total = st["total"] if st else 0
+                raise TimeoutError(f"stream {stream_id} 超时：{have}/{total} 字节")
+            self.ws.set_timeout(remaining)
+            opcode, payload = self.ws.recv_message()
+            if opcode == OP_BINARY:
+                self._ingest_binary(payload)
+                continue
+            # 文本帧可能是事件或别的响应：不能丢，但这里只做最小归类。
+            text = payload.decode("utf-8")
+            self.raw_messages.append(text)
+            msg = json.loads(text)
+            for item in msg if isinstance(msg, list) else [msg]:
+                if isinstance(item, dict) and item.get("id") is None:
+                    self.notifications.append(item)
+                elif isinstance(item, dict):
+                    self.raw_by_id[self.id_key(item["id"])] = text
+
+
     def _read_until(self, want_ids: set, deadline: float) -> dict[tuple, dict]:
         """一直读到 want_ids 里的所有 id 都拿到响应为止。"""
         want = {self.id_key(i) for i in want_ids}
@@ -377,7 +440,7 @@ class JsonRpcClient:
                 raise TimeoutError(f"等响应超时（socket 层），还差 id {sorted(missing)}")
 
             if opcode == OP_BINARY:
-                # 二进制旁路先记着，M1 的断言都用文本消息。
+                self._ingest_binary(payload)
                 continue
             text = payload.decode("utf-8")
             self.raw_messages.append(text)

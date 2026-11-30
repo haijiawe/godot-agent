@@ -19,12 +19,14 @@
 #include "dispatcher.h"
 
 #include "core/config/engine.h"
+#include "core/core_bind.h"
 #include "core/io/json.h"
 #include "core/math/random_pcg.h"
 #include "core/os/os.h"
 #include "core/variant/array.h"
 
 #include "dispatcher_internal.h"
+#include "protocol/errors.h"
 
 namespace agenthost {
 
@@ -234,6 +236,21 @@ Dispatcher::CallResult Dispatcher::_method_tools_call(Session &r_session, const 
 			return cr;
 		}
 		dry_run = p_params["dry_run"];
+	}
+
+	// 二进制旁路：blob=true 时，大结果不再塞 base64，而是回 __bin__ + 随后发二进制帧。
+	// 只对 tools.call 生效；tools.batch 的 results[] 没有地方挂后续帧，保持 base64。
+	bool wants_blob = false;
+	if (p_params.has("blob")) {
+		if (p_params["blob"].get_type() != Variant::BOOL) {
+			cr.ok = false;
+			cr.error = rpc::ErrorCode::InvalidParams;
+			cr.message = String::utf8("blob 必须是布尔");
+			cr.data["param"] = "blob";
+			cr.data["got"] = p_params["blob"];
+			return cr;
+		}
+		wants_blob = p_params["blob"];
 	}
 
 	if (dry_run && !def->dry_run) {
@@ -493,9 +510,40 @@ Dispatcher::CallResult Dispatcher::_method_tools_call(Session &r_session, const 
 		return cr;
 	}
 
+	if (wants_blob && sink_ != nullptr && outcome.value.get_type() == Variant::DICTIONARY) {
+		Dictionary value = outcome.value;
+		// 两类大载荷都走同一条旁路：截图是 base64；fs.read 的二进制是
+		// content + encoding=base64。只认显式声明，避免把普通文本里的
+		// 同名键误判成二进制。
+		String payload_key;
+		if (value.get("base64", Variant()).get_type() == Variant::STRING) {
+			payload_key = "base64";
+		} else if (String(value.get("encoding", Variant())) == "base64" &&
+				value.get("content", Variant()).get_type() == Variant::STRING) {
+			payload_key = "content";
+		}
+		if (!payload_key.is_empty()) {
+			const Variant b64 = value[payload_key];
+			const Vector<uint8_t> bytes = CoreBind::Marshalls::get_singleton()->base64_to_raw(b64);
+			if ((int)bytes.size() > rpc::kBinaryThreshold) {
+				// 复制一份再改：outcome.value 可能仍被工具侧的其它引用持有，
+				// 原地 erase 会改变它们看到的结果。
+				value = value.duplicate();
+				value.erase(payload_key);
+				const uint64_t stream_id = next_binary_stream_++;
+				value[rpc::kBinaryReferenceField] = int64_t(stream_id);
+				value["bytes"] = int64_t(bytes.size());
+				cr.binary = bytes;
+				cr.binary_stream_id = stream_id;
+				cr.value = value;
+				// 走到这里时 cr.value 已经是最终结果；下面的统一组装会用它。
+			}
+		}
+	}
+
 	Dictionary r;
 	r["ok"] = true;
-	r["result"] = outcome.value;
+	r["result"] = cr.value.get_type() == Variant::NIL ? outcome.value : cr.value;
 	// 有撤销步骤就给序号，没有就回 null——**不回 0**：0 会被误读成"第 0 步"。
 	// dry_run 与只读工具都不会产生序号，这里统一走 else 分支。
 	if (outcome.undo_seq > 0) {

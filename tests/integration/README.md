@@ -108,9 +108,9 @@ script 危险档、p1 full 档），混进 `all` 就得给同一个引擎进程�
 | M1 | 277 | 0 | 只读 |
 | M3 | 134 | 0 | 写档 |
 | UI | 113 | 0 | 写档 |
-| T3 | 134 | 1 | 危险档；WARN 是 headless 无 gizmo，`D13 gizmo_drag` 验不了 |
+| T3 | 138 | 1 | 危险档；含 H 组二进制旁路；WARN 是 headless 无 gizmo，`D13 gizmo_drag` 验不了 |
 | P1 | 72 | 0 | full 档（`--agent-allow-all`；`engine.classdb.call/set` 只在 full 档可见） |
-| M4 | 71 | 0 | 写档 |
+| M4 | 79 | 0 | 写档；含 G 组二进制旁路（`blob=true` → `__bin__`） |
 | game | 53 | 0 | 游戏模式（不带 `--editor`） |
 | runtime | 47 | 0 | 游戏模式 + 危险档 |
 | batch | 81 | 0 | 写档（回滚要撤销栈） |

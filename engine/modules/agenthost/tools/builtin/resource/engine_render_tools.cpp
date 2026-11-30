@@ -402,10 +402,8 @@ ToolOutcome _tool_render_screenshot(ToolContext &p_ctx) {
 	}
 
 	Dictionary result;
-	// __bin__ 是协议里给二进制旁路预留的流 id（docs/05 §12）。M2 还没实现旁路，
-	// 所以这里恒为空串，真正的负载在 base64 字段。等旁路接上后：
-	// 大图只回 __bin__，小图仍回 base64。
-	result["__bin__"] = String();
+	// __bin__ 由 dispatcher 统一填：只有请求带 blob=true 且解码后超过阈值才会出现。
+	// 工具本身只回 base64，避免"工具承诺了旁路、传输层却没接"的两套真相。
 	result["base64"] = base64;
 	result["width"] = image->get_width();
 	result["height"] = image->get_height();
@@ -450,7 +448,7 @@ const ToolDef kEngineRenderTools[] = {
 			"性能统计：帧时间、内存、对象数、agent 请求统计",
 			"T1", false, false, false, kEngineStatsParams, 1, &_tool_engine_stats },
 	{ "render.screenshot", "render", "render.read",
-			"截当前视口。返回 base64 图片（二进制旁路尚未启用）。用于 agent 视觉自查",
+			"截当前视口。返回 base64 图片；tools.call 带 blob=true 时大图改走 __bin__ 二进制旁路。用于 agent 视觉自查",
 			"T2", false, false, true, kScreenshotParams, 3, &_tool_render_screenshot },
 };
 

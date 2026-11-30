@@ -10,7 +10,7 @@
 //!   └─ pump：循环读到"这个 id 的响应"为止
 //!         ├─ 别的 id 的响应 → 存入 stale（可能是上一次超时后迟到的，不丢）
 //!         ├─ 无 id 的帧     → 进 inbox（事件、$/progress），**绝不丢弃**
-//!         ├─ 二进制帧       → 进 bin_inbox（M1 协议层不用，但别让连接错位）
+//!         ├─ 二进制帧       → 按 stream_id 聚合（大载荷旁路）
 //!         └─ 到死线还没等到 → 本地 timeout 错误
 //! ```
 //!
@@ -407,8 +407,73 @@ pub struct Client {
     inbox: VecDeque<Json>,
     progress: HashMap<i64, Json>,
     stale: Vec<Json>,
-    bin_inbox: VecDeque<Vec<u8>>,
+    bin_streams: HashMap<u64, BinaryStream>,
     invalid_frames: u64,
+}
+
+/// 一条二进制旁路的聚合状态（docs/05 §8，17 字节头 + 64 KiB 分片）。
+#[derive(Debug, Default)]
+struct BinaryStream {
+    total: u32,
+    data: Vec<u8>,
+    complete: bool,
+    error: Option<String>,
+}
+
+impl BinaryStream {
+    /// 吃一帧（含 17 字节头）。同一流的分片必须按 offset 连续到达；
+    /// 乱序、缺口、多字节都记成 error，绝不让半包冒充完整。
+    fn ingest(&mut self, payload: &[u8]) -> Result<(), String> {
+        if payload.len() < 17 {
+            return Err(format!("二进制帧短于 17 字节头：{}", payload.len()));
+        }
+        let kind = payload[0];
+        let stream_id = u64::from_be_bytes(payload[1..9].try_into().expect("长度已检查"));
+        let total = u32::from_be_bytes(payload[9..13].try_into().expect("长度已检查"));
+        let offset = u32::from_be_bytes(payload[13..17].try_into().expect("长度已检查"));
+        let body = &payload[17..];
+        if self.total == 0 {
+            self.total = total;
+        }
+        if total != self.total {
+            let why = format!(
+                "stream {} total_len 前后不一致：{} != {}",
+                stream_id, self.total, total
+            );
+            self.error = Some(why.clone());
+            return Err(why);
+        }
+        if offset as usize != self.data.len() {
+            let why = format!(
+                "stream {} 乱序/缺口：offset={}，已有 {}",
+                stream_id,
+                offset,
+                self.data.len()
+            );
+            self.error = Some(why.clone());
+            return Err(why);
+        }
+        self.data.extend_from_slice(body);
+        if self.data.len() > total as usize {
+            let why = format!("stream {} 超出 total_len", stream_id);
+            self.error = Some(why.clone());
+            return Err(why);
+        }
+        if kind == 0x03 {
+            if self.data.len() != total as usize {
+                let why = format!(
+                    "stream {} 结束时只有 {}/{} 字节",
+                    stream_id,
+                    self.data.len(),
+                    total
+                );
+                self.error = Some(why.clone());
+                return Err(why);
+            }
+            self.complete = true;
+        }
+        Ok(())
+    }
 }
 
 impl std::fmt::Debug for Client {
@@ -461,7 +526,7 @@ impl Client {
             inbox: VecDeque::new(),
             progress: HashMap::new(),
             stale: Vec::new(),
-            bin_inbox: VecDeque::new(),
+            bin_streams: HashMap::new(),
             invalid_frames: 0,
         })
     }
@@ -665,7 +730,7 @@ impl Client {
         self.inbox.pop_front()
     }
 
-    /// 等一条通知。响应类帧（不该在这时出现）进 `stale`，二进制进 `bin_inbox`。
+    /// 等一条通知。响应类帧（不该在这时出现）进 `stale`，二进制进聚合表。
     pub fn recv_notification(&mut self, timeout: Duration) -> Result<Json, RpcError> {
         if let Some(note) = self.inbox.pop_front() {
             return Ok(note);
@@ -709,9 +774,100 @@ impl Client {
         self.progress.remove(&request_id)
     }
 
-    /// 取一块二进制旁路数据（blob 分片 / 截图）。
-    pub fn take_binary_chunk(&mut self) -> Option<Vec<u8>> {
-        self.bin_inbox.pop_front()
+    /// 取一个**已经完整**的二进制流。没收到 blob_end 就调用会返回错误，
+    /// 不会把半包当成功（半包在断言里必须显形）。
+    pub fn take_binary_stream(&mut self, stream_id: u64) -> Result<Vec<u8>, String> {
+        match self.bin_streams.get(&stream_id) {
+            Some(st) if st.error.is_some() => {
+                let err = st.error.clone().unwrap_or_default();
+                self.bin_streams.remove(&stream_id);
+                Err(err)
+            }
+            Some(st) if st.complete => {
+                let st = self.bin_streams.remove(&stream_id).expect("刚查过存在");
+                Ok(st.data)
+            }
+            Some(st) => Err(format!(
+                "stream {} 尚未完整：{}/{} 字节",
+                stream_id,
+                st.data.len(),
+                st.total
+            )),
+            None => Err(format!("stream {} 不存在", stream_id)),
+        }
+    }
+
+    /// 继续读 socket，直到指定 stream 收齐。文本帧（通知/迟到响应）不会被丢：
+    /// 通知进 inbox，响应进 stale。超时或流错误返回可读字符串。
+    pub fn read_binary_stream(
+        &mut self,
+        stream_id: u64,
+        timeout: Duration,
+    ) -> Result<Vec<u8>, String> {
+        let deadline = Instant::now() + timeout;
+        loop {
+            match self.bin_streams.get(&stream_id) {
+                Some(st) if st.error.is_some() => {
+                    let err = st.error.clone().unwrap_or_default();
+                    self.bin_streams.remove(&stream_id);
+                    return Err(err);
+                }
+                Some(st) if st.complete => {
+                    return self.take_binary_stream(stream_id);
+                }
+                _ => {}
+            }
+            let remaining = remaining(deadline);
+            if remaining.is_zero() {
+                let (have, total) = self
+                    .bin_streams
+                    .get(&stream_id)
+                    .map(|s| (s.data.len(), s.total))
+                    .unwrap_or((0, 0));
+                return Err(format!(
+                    "等 stream {} 超时：{}/{} 字节",
+                    stream_id, have, total
+                ));
+            }
+            self.ws
+                .set_read_timeout(Some(remaining))
+                .map_err(|e| e.to_string())?;
+            let message = self.ws.recv_message().map_err(|e| e.to_string())?;
+            match message.opcode {
+                OpCode::Binary => {
+                    if let Err(why) = self.ingest_binary(&message.payload) {
+                        self.invalid_frames += 1;
+                        return Err(why);
+                    }
+                }
+                OpCode::Text => {
+                    let text = message.as_text().map_err(|e| e.to_string())?;
+                    let value = Json::parse(text).map_err(|e| e.to_string())?;
+                    match rpc::classify_incoming(&value) {
+                        Incoming::Notification(note) => {
+                            self.note_progress(&note);
+                            self.inbox.push_back(note);
+                        }
+                        Incoming::Response { .. } => self.stale.push(value),
+                        Incoming::Invalid(why) => {
+                            self.invalid_frames += 1;
+                            return Err(format!("收到非法帧：{}", why));
+                        }
+                    }
+                }
+                other => return Err(format!("收到意外的 {:?} 消息", other)),
+            }
+        }
+    }
+
+    /// 把一帧二进制按 17 字节头（大端）塞进对应流。
+    fn ingest_binary(&mut self, payload: &[u8]) -> Result<(), String> {
+        if payload.len() < 17 {
+            return Err(format!("二进制帧短于 17 字节头：{}", payload.len()));
+        }
+        let stream_id = u64::from_be_bytes(payload[1..9].try_into().expect("长度已检查"));
+        let st = self.bin_streams.entry(stream_id).or_default();
+        st.ingest(payload)
     }
 
     /// 取一个迟到/无人认领的响应（超时后晚到的那个）。
@@ -782,8 +938,17 @@ impl Client {
                     });
                 }
                 OpCode::Binary => {
-                    // M1 协议层不用二进制旁路，但**必须收下**，否则后续帧整体错位。
-                    self.bin_inbox.push_back(message.payload);
+                    // 二进制旁路：先聚合，等调用方按 __bin__ 取。解析失败要让
+                    // 连接状态显形，而不是静默丢帧导致后面整体错位。
+                    self.ingest_binary(&message.payload)
+                        .map_err(|why| RpcError {
+                            code: ErrorCode::ParseError.wire_code(),
+                            message: format!("二进制帧非法：{}", why),
+                            hint: Some("检查 docs/05 §8 的 17 字节头与大端字段".to_string()),
+                            data: None,
+                            local: true,
+                            needs_handshake: false,
+                        })?;
                 }
                 other => {
                     return Err(RpcError {
@@ -1086,5 +1251,59 @@ mod tests {
         sorted.sort_unstable();
         sorted.dedup();
         assert_eq!(sorted.len(), 9, "事件名不该重复");
+    }
+
+    #[test]
+    fn binary_stream_assembles_chunks_in_order() {
+        let mut st = BinaryStream::default();
+        let all = b"hello binary world".to_vec();
+        let split = 6;
+        let mut first = vec![0x01];
+        first.extend_from_slice(&7u64.to_be_bytes());
+        first.extend_from_slice(&(all.len() as u32).to_be_bytes());
+        first.extend_from_slice(&0u32.to_be_bytes());
+        first.extend_from_slice(&all[..split]);
+        st.ingest(&first).unwrap();
+        assert!(!st.complete);
+        let mut second = vec![0x02];
+        second.extend_from_slice(&7u64.to_be_bytes());
+        second.extend_from_slice(&(all.len() as u32).to_be_bytes());
+        second.extend_from_slice(&(split as u32).to_be_bytes());
+        second.extend_from_slice(&all[split..]);
+        st.ingest(&second).unwrap();
+        assert!(!st.complete);
+        let mut end = vec![0x03];
+        end.extend_from_slice(&7u64.to_be_bytes());
+        end.extend_from_slice(&(all.len() as u32).to_be_bytes());
+        end.extend_from_slice(&(all.len() as u32).to_be_bytes());
+        st.ingest(&end).unwrap();
+        assert!(st.complete);
+        assert_eq!(st.data, all);
+    }
+
+    #[test]
+    fn binary_stream_rejects_gap_and_short_end() {
+        let mut st = BinaryStream::default();
+        let mut frame = vec![0x01];
+        frame.extend_from_slice(&1u64.to_be_bytes());
+        frame.extend_from_slice(&4u32.to_be_bytes());
+        frame.extend_from_slice(&2u32.to_be_bytes()); // offset=2，但还没有任何字节
+        frame.extend_from_slice(b"xx");
+        assert!(st.ingest(&frame).is_err());
+        assert!(st.error.is_some());
+
+        let mut end = BinaryStream::default();
+        let mut head = vec![0x01];
+        head.extend_from_slice(&2u64.to_be_bytes());
+        head.extend_from_slice(&5u32.to_be_bytes());
+        head.extend_from_slice(&0u32.to_be_bytes());
+        head.extend_from_slice(b"abc");
+        end.ingest(&head).unwrap();
+        let mut tail = vec![0x03];
+        tail.extend_from_slice(&2u64.to_be_bytes());
+        tail.extend_from_slice(&5u32.to_be_bytes());
+        tail.extend_from_slice(&3u32.to_be_bytes());
+        assert!(end.ingest(&tail).is_err());
+        assert!(!end.complete);
     }
 }

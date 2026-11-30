@@ -55,6 +55,15 @@ fn default_handler(req: &Json) -> Option<String> {
     Some(reply_obj(req))
 }
 
+fn bin_frame(kind: u8, stream_id: u64, total: u32, offset: u32, body: &[u8]) -> Vec<u8> {
+    let mut frame = vec![kind];
+    frame.extend_from_slice(&stream_id.to_be_bytes());
+    frame.extend_from_slice(&total.to_be_bytes());
+    frame.extend_from_slice(&offset.to_be_bytes());
+    frame.extend_from_slice(body);
+    frame
+}
+
 /// 拼一条 JSON-RPC 错误响应。id 从请求里取，保证能配上对。
 fn error_reply(req: &Json, code: i32, message: &str, data: Option<&str>) -> String {
     let id = id_of(req);
@@ -134,6 +143,48 @@ fn fragmented_replies_are_reassembled() {
 // ---------------------------------------------------------------------------
 // 调用与批量
 // ---------------------------------------------------------------------------
+
+#[test]
+fn binary_side_channel_is_aggregated_by_stream_id() {
+    let body = b"rust binary side channel".repeat(3);
+    let sid = 42u64;
+    let frames = vec![
+        bin_frame(0x01, sid, body.len() as u32, 0, &body[..20]),
+        bin_frame(0x02, sid, body.len() as u32, 20, &body[20..]),
+        bin_frame(0x03, sid, body.len() as u32, body.len() as u32, &[]),
+    ];
+    let expected_len = body.len();
+    let handler = move |req: &Json| -> Option<String> {
+        if req.get_str("method") == Some("tools.call") {
+            Some(format!(
+                r#"{{"jsonrpc":"2.0","id":{},"result":{{"ok":true,"result":{{"__bin__":{},"bytes":{}}}}}}}"#,
+                id_of(req),
+                sid,
+                expected_len
+            ))
+        } else {
+            default_handler(req)
+        }
+    };
+    let opts = FakeServerOptions::default().with_binary_frames(frames);
+    let server = FakeServer::start_with(opts, Box::new(handler));
+    let mut client =
+        Client::connect(&server.addr(), &HelloParams::read_only("t", "0.1")).expect("连上");
+
+    let result = client.call("tools.call", None).expect("调用应成功");
+    assert_eq!(
+        result
+            .get("result")
+            .and_then(|payload| payload.get_i64("__bin__")),
+        Some(sid as i64)
+    );
+    let got = client
+        .read_binary_stream(sid, Duration::from_secs(5))
+        .expect("二进制流应完整");
+    assert_eq!(got, body);
+    assert_eq!(client.invalid_frame_count(), 0);
+    client.close();
+}
 
 #[test]
 fn call_returns_result_and_tracks_ids() {

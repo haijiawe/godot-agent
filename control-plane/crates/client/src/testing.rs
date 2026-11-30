@@ -59,6 +59,9 @@ pub struct FakeServerOptions {
     /// 对每个请求回错误，握手就先失败了，测的就不是原本那件事了。
     /// 只有专门测"握手本身被拒"时才打开这个开关。
     pub handler_owns_hello: bool,
+    /// 业务响应发出后紧跟的二进制帧（已含 17 字节头）。用于验 `__bin__` 聚合；
+    /// 只对非 hello 请求发，否则会污染握手。
+    pub binary_frames: Vec<Vec<u8>>,
 }
 
 impl FakeServerOptions {
@@ -106,6 +109,11 @@ impl FakeServerOptions {
     /// 让自定义处理器接管 `agent.hello`（默认不接管，见字段文档）。
     pub fn with_hello_handled_by_handler(mut self) -> Self {
         self.handler_owns_hello = true;
+        self
+    }
+
+    pub fn with_binary_frames(mut self, frames: Vec<Vec<u8>>) -> Self {
+        self.binary_frames = frames;
         self
     }
 
@@ -423,6 +431,12 @@ fn serve_one(
             thread::sleep(delay);
         }
         send_reply(&mut writer, &reply, opts)?;
+        if !is_hello {
+            for frame in &opts.binary_frames {
+                writer.write_all(&Frame::new(OpCode::Binary, frame.clone(), true).encode())?;
+            }
+            writer.flush()?;
+        }
     }
 }
 

@@ -315,10 +315,8 @@ ToolOutcome _tool_screenshot(ToolContext &p_ctx) {
 	}
 
 	Dictionary result;
-	// __bin__ 是二进制旁路流 id（docs/05 §12）。M1/M2 还没实现旁路，所以这里
-	// 恒为空串，真实负载走 base64——与 render.screenshot 保持一致，避免两套
-	// 截图工具在下游表现出两种形状。
-	result["__bin__"] = String();
+	// __bin__ 由 dispatcher 统一填（blob=true 且超过阈值才有）；工具只回 base64。
+	// 与 render.screenshot 保持同一形状，避免两套截图工具在下游表现不同。
 	result["base64"] = base64;
 	result["width"] = image->get_width();
 	result["height"] = image->get_height();

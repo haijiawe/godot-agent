@@ -205,7 +205,8 @@ Solers 明写：
    `script.test_run`（跑 GDScript 套件）、`logs.list` / `logs.read`（日志分源）。
 3. **视觉**：✅ 单视角已落地——工具 `base64` 转 `image_url` 内容块
    （`dispatch/llm_protocol.cpp` 按类型截断：文本 6000 字符、图片不截断），真机
-   `llm_vision.py` 4/4。仍缺多视角、`save_to`、vision routing 与外部客户端二进制旁路。
+   `llm_vision.py` 4/4。二进制旁路 ✅ 已接（`blob=true` → `__bin__`，M4/T3 真机验过）；
+   仍缺多视角、`save_to` 与 vision routing。
 4. **域宽度**：✅ 2026-11-30 已补 `script.create/patch`；仍缺 animation、TileMap/GridMap、
    音频总线与材质树。
 5. **可选验证**：薄插件原型（量“深 fork 到底多拿了什么”），见 §5，目前**未做**。

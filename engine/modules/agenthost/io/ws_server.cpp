@@ -19,7 +19,7 @@
 //
 //   4. **跨线程只传值类型**。String / Dictionary / Variant / ParsedFrame 的拷贝
 //      都是安全的（引用计数本身是原子的），但任何 Node*/Object*/Ref<WebSocketPeer>
-//      都不能出现在跨线程队列里。outbox 里的 OutMsg 全部是 String + int，
+//      都不能出现在跨线程队列里。outbox 里的 OutMsg 全部是 String / Vector<uint8_t> + int，
 //      inbox 里的 InboundCallable 持有的是 ParsedFrame（纯 Dictionary/Vector/String）。
 //
 // 两种模式的差别只在这几处，读代码时先找 io_thread 判断：
@@ -60,7 +60,7 @@ namespace {
 // 慢客户端保护：出站缓冲堆到这么多还没发出去，说明对面根本不读。
 // 继续堆会把引擎的内存吃光（一条 2 MB 的截图 × 不断重试就能吃满），
 // 所以直接断开，而不是无限缓存。16 MiB 是"能容忍一次大截图在途"的量级。
-constexpr int kMaxOutboundBufferedBytes = 16 * 1024 * 1024;
+constexpr int kMaxInboundBacklogFrames = 64;
 
 // 每次 poll 最多收几个新连接。accept 队列被灌满时，一次 poll 不能把整帧预算吃掉：
 // 收连接是便宜的，但每个新连接都要做一次 HTTP 握手解析，成本不是零。
@@ -702,6 +702,11 @@ bool WSServer::_io_drain_outbox() {
 					_send_json_locked(p, msg.json);
 				}
 			} break;
+			case OutMsg::Binary: {
+				if (!p->draining) {
+					_send_binary_frame_locked(p, msg.bytes);
+				}
+			} break;
 			case OutMsg::Close: {
 				_apply_close(p, msg.close_code, msg.close_reason);
 			} break;
@@ -1171,6 +1176,37 @@ bool WSServer::_send_json_locked(Peer *p_peer, const String &p_json) {
 	return true;
 }
 
+bool WSServer::_send_binary_frame_locked(Peer *p_peer, const Vector<uint8_t> &p_frame) {
+	if (p_peer == nullptr || p_peer->ws.is_null()) {
+		return false;
+	}
+	DEV_ASSERT(Thread::get_caller_id() == p_peer->owner_thread);
+	if (p_peer->ws->get_ready_state() != WebSocketPeer::STATE_OPEN) {
+		return false;
+	}
+	if (p_peer->ws->get_current_outbound_buffered_amount() > kMaxOutboundBufferedBytes) {
+		_apply_close(p_peer, 1008, "client too slow");
+		return false;
+	}
+	const Error err = p_peer->ws->send(p_frame.ptr(), (int)p_frame.size(), WebSocketPeer::WRITE_MODE_BINARY);
+	if (err != OK) {
+		_apply_close(p_peer, 1011, "send failed");
+		return false;
+	}
+	stat_frames_out.fetch_add(1, std::memory_order_relaxed);
+	stat_bytes_out.fetch_add((uint64_t)p_frame.size(), std::memory_order_relaxed);
+	stat_binary_out.fetch_add(1, std::memory_order_relaxed);
+	return true;
+}
+
+bool WSServer::_send_binary_frame_by_id(int p_peer_id, const Vector<uint8_t> &p_frame) {
+	Peer *p = find_peer(p_peer_id);
+	if (p == nullptr || p->draining) {
+		return false;
+	}
+	return _send_binary_frame_locked(p, p_frame);
+}
+
 void WSServer::_apply_close(Peer *p_peer, int p_code, const String &p_reason) {
 	if (p_peer == nullptr || p_peer->ws.is_null()) {
 		return;
@@ -1354,46 +1390,6 @@ void WSServer::retire_peer(Peer *p_peer) {
 	p_peer->retired = true;
 }
 
-Dictionary WSServer::get_stats() const {
-	Dictionary stats;
-	stats["listening"] = is_listening();
-	stats["port"] = get_local_port();
-	stats["peers"] = peer_count();
-	stats["peers_total"] = (int64_t)stat_peers_total.load(std::memory_order_relaxed);
-	stats["frames_in"] = (int64_t)stat_frames_in.load(std::memory_order_relaxed);
-	stats["frames_out"] = (int64_t)stat_frames_out.load(std::memory_order_relaxed);
-	stats["bytes_in"] = (int64_t)stat_bytes_in.load(std::memory_order_relaxed);
-	stats["bytes_out"] = (int64_t)stat_bytes_out.load(std::memory_order_relaxed);
-	stats["parse_errors"] = (int64_t)stat_parse_errors.load(std::memory_order_relaxed);
-	stats["dropped_binary"] = (int64_t)stat_dropped_binary.load(std::memory_order_relaxed);
-	stats["rejected_capacity"] = (int64_t)stat_rejected_capacity.load(std::memory_order_relaxed);
-	stats["handshake_timeouts"] = (int64_t)stat_handshake_timeouts.load(std::memory_order_relaxed);
-	stats["pre_handshake_violations"] = (int64_t)stat_pre_handshake_violations.load(std::memory_order_relaxed);
-	stats["idle_timeouts"] = (int64_t)stat_idle_timeouts.load(std::memory_order_relaxed);
-	stats["last_poll_us"] = (int64_t)stat_last_poll_us.load(std::memory_order_relaxed);
-	stats["polls"] = (int64_t)stat_polls.load(std::memory_order_relaxed);
-	{
-		MutexLock lock(stat_reason_mutex);
-		stats["last_close_reason"] = stat_last_close_reason;
-	}
-
-	// ---- M4：线程化相关的字段 ----
-	// 无论开没开都输出，这样 A/B 对比时两边的键集合完全一致
-	// （少一个键会让复算脚本 KeyError，而不是"读到一个默认值"）。
-	stats["io_thread"] = is_io_thread_running();
-	const int64_t posted = io_inbox_posted.load(std::memory_order_relaxed);
-	const int64_t handled = io_inbox_handled.load(std::memory_order_relaxed);
-	stats["inbox_depth"] = posted - handled; // 投给主线程但还没执行的帧数
-	stats["inbox_dropped"] = (int64_t)io_inbox_dropped.load(std::memory_order_relaxed);
-	stats["outbox_depth"] = (int64_t)io_outbox_depth.load(std::memory_order_relaxed);
-	stats["frames_decoded"] = (int64_t)io_frames_decoded.load(std::memory_order_relaxed);
-	stats["io_loops"] = (int64_t)io_loops.load(std::memory_order_relaxed);
-	// 解帧耗时只有开了 IO 线程才有值（主线程模式的解帧混在 last_poll_us 里）。
-	stats["decode_us_p50"] = (int64_t)io_decode_us.percentile(50.0);
-	stats["decode_us_p99"] = (int64_t)io_decode_us.percentile(99.0);
-	return stats;
-}
-
 #else // !MODULE_WEBSOCKET_ENABLED
 
 // ---------------------------------------------------------------------------
@@ -1452,6 +1448,8 @@ uint64_t WSServer::poll(uint64_t /*p_budget_us*/) {
 }
 
 void WSServer::send_text(int /*p_peer_id*/, const String & /*p_json*/) {}
+
+void WSServer::send_binary(int /*p_peer_id*/, uint64_t /*p_stream_id*/, const Vector<uint8_t> & /*p_data*/) {}
 
 void WSServer::close_peer(int /*p_peer_id*/, int /*p_code*/, const String & /*p_reason*/) {}
 

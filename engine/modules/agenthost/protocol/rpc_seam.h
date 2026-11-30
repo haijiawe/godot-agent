@@ -8,6 +8,7 @@
 
 #pragma once
 
+#include "core/templates/vector.h"
 #include "core/variant/dictionary.h"
 
 #include <cstdint>
@@ -29,6 +30,15 @@ public:
 
 	// 把一条已经序列化好的 JSON 文本发给某个连接。p_peer_id 由 io/ 分配且稳定。
 	virtual void send_text(int p_peer_id, const String &p_json) = 0;
+
+	// 把一块大载荷按 docs/05 §8 的二进制帧发出去：17 字节头 + 64 KiB 分片。
+	// p_stream_id 由 dispatch 分配并写进 JSON 的 __bin__ 字段；客户端按它聚合。
+	// 默认空实现，兼容只关心文本的 RpcSink（模板构建、单测）。
+	virtual void send_binary(int p_peer_id, uint64_t p_stream_id, const Vector<uint8_t> &p_data) {
+		(void)p_peer_id;
+		(void)p_stream_id;
+		(void)p_data;
+	}
 
 	// 主动断开某个连接。p_code 是 WebSocket 关闭码（1000 正常，1008 策略违规）。
 	virtual void close_peer(int p_peer_id, int p_code, const String &p_reason) = 0;

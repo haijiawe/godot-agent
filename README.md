@@ -106,7 +106,7 @@ python run_engine.py --tests all --agent-write
 |---|---|---|
 | 引擎内模块（C++） | ✅ | 64 个工具 / 152 个参数，编译进引擎；构建 30 秒（增量） |
 | 工具面 | ✅ | 规格里的每一个都真机可见可用；三档 **20 / 45 / 59**（编辑器进程内的可见数，full 档 64，游戏进程是另一套） |
-| 端到端集成测试 | ✅ | M1 277 / M3 134 / UI 113 / T3 134 / P1 72 / M4 71 / game 53 / runtime 47 / batch 81 / logs 39 / script 87，全 0 失败 |
+| 端到端集成测试 | ✅ | M1 277 / M3 134 / UI 113 / T3 138 / P1 72 / M4 79 / game 53 / runtime 47 / batch 81 / logs 39 / script 87，全 0 失败 |
 | 真模型验收 | ✅ | `llm_e2e.py` 9/9；`llm_bigscene.py`（400 兄弟 + 12 层）3/3 |
 | 引擎内 LLM 循环 | ✅ | `agent.llm.*` + 停靠面板，真机跑通"建 Crate 三步" |
 | 引擎内视觉 | ✅ | 截图 `base64` → `image_url` 内容块（模型只看一轮）；`llm_vision.py` 4/4，`images_sent=1`，答出只在像素里的橙色球 |

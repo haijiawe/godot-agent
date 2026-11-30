@@ -578,11 +578,13 @@ purpose     = "最小测试用 Godot 项目与场景文件"
 # 才能测出"扫到资源树 → 建任务 → 发 progress/finished"整条路径。
 # 运行期用 fs.write 现写不行——headless 下 EditorFileSystem 不会自动
 # 扫到新文件（实测等 10 秒仍看不到），所以只能在夹具里预置。
+# .bin 是二进制旁路（docs/05 §8）的载荷：必须 >64 KiB 且不可当文本读，
+# 才能逼出 fs.read 的 base64 → __bin__ 分支（M4/T3 都在用）。
 owner       = "root"
 layer       = 5
 depends     = []
 forbidden   = []
-file_types  = [".gd", ".tscn", ".tres", ".godot", ".cfg", ".md", ".import", ".svg"]
+file_types  = [".gd", ".tscn", ".tres", ".godot", ".cfg", ".md", ".import", ".svg", ".bin"]
 max_files   = 60
 status      = "planned"
 

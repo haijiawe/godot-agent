@@ -602,4 +602,15 @@ bool Dispatcher::try_handle_off_main_thread(int p_peer_id, const Dictionary &p_m
 	return false;
 }
 
+// 一条响应 + 它背后的二进制旁路。顺序不能反：客户端先拿到 JSON 里的
+// __bin__ 流 id，才知道随后到达的二进制帧该往哪个 stream 归。
+void Dispatcher::_send_exec_out(int p_peer_id, const ExecOut &p_out) {
+	if (!p_out.response.is_empty()) {
+		sink_->send_text(p_peer_id, JSON::stringify(p_out.response));
+	}
+	if (!p_out.binary.is_empty() && p_out.binary_stream_id != 0) {
+		sink_->send_binary(p_peer_id, p_out.binary_stream_id, p_out.binary);
+	}
+}
+
 } // namespace agenthost

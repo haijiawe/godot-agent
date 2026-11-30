@@ -661,10 +661,15 @@ Dictionary Dispatcher::on_message(int p_peer_id, const Dictionary &p_msg) {
 		if (out.close_after) {
 			// 需要断开的响应（版本不符、重复握手）：io 的"回包后断开"只覆盖
 			// 握手前违规那一种情形，所以这里自己发完再关，并返回空字典避免重发。
-			if (!out.response.is_empty()) {
-				sink_->send_text(p_peer_id, JSON::stringify(out.response));
-			}
+			_send_exec_out(p_peer_id, out);
 			sink_->close_peer(p_peer_id, out.close_code, out.close_reason);
+			return Dictionary();
+		}
+
+		// 二进制旁路必须由这里发：普通路径把 Dictionary 交回 io，而 io 只认识文本。
+		// 先发 JSON 再发二进制，返回空字典表示"io 不必再回包"。
+		if (!out.binary.is_empty()) {
+			_send_exec_out(p_peer_id, out);
 			return Dictionary();
 		}
 
@@ -733,9 +738,7 @@ uint64_t Dispatcher::on_frame(uint64_t p_budget_us) {
 		ExecOut out = _execute(q.peer_id, q.msg);
 
 		if (sink_ != nullptr) {
-			if (!out.response.is_empty()) {
-				sink_->send_text(q.peer_id, JSON::stringify(out.response));
-			}
+			_send_exec_out(q.peer_id, out);
 			if (out.close_after) {
 				sink_->close_peer(q.peer_id, out.close_code, out.close_reason);
 			}
@@ -880,6 +883,8 @@ Dispatcher::ExecOut Dispatcher::_execute_inner(int p_peer_id, const Dictionary &
 	out.close_after = cr.close_after;
 	out.close_code = cr.close_code;
 	out.close_reason = cr.close_reason;
+	out.binary = cr.binary;
+	out.binary_stream_id = cr.binary_stream_id;
 	return out;
 }
 

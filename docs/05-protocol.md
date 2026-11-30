@@ -542,15 +542,19 @@ byte 17..  : payload
 ```
 
 字节布局的权威定义在 `specs/protocol.toml` 的 `[binary] header_layout`——别在这里"顺手改个字段名"。
+多字节整数一律大端；`total_len` 是整块字节数，`chunk_offset` 是本帧 payload 在整块里的偏移。
 
-配套约定：请求时 `params` 里加 `"blob": true`，结果里放
-`{ "__bin__": 7, "bytes": 204800 }`，客户端按 `__bin__` 的流 id 收 `blob_start` / `blob_chunk` / `blob_end`，
-到 `blob_end` 拼装完整。**超过 64 KiB 一律走二进制**（`binary_threshold = 65536`），不要 base64。
+配套约定：请求时 `params` 里加 `"blob": true`（`specs/protocol.toml` 的 `tools.call` 参数表已登记），
+结果里放 `{ "__bin__": 7, "bytes": 204800 }`，客户端按 `__bin__` 的流 id 收
+`blob_start` / `blob_chunk` / `blob_end`，到 `blob_end` 拼装完整。
+**超过 64 KiB 一律走二进制**（`binary_threshold = 65536`），不要 base64。
+多字节整数一律**大端**（网络字节序）；非 `blob=true` 的旧路径不变，仍返回 base64。
 
-> **实现状态：未接（规格先定）。** 服务端出站目前只有文本帧；两个截图工具都在结果里放
-> `"__bin__": ""`（空串占位）并保证负载走 `base64`。另外注意：上面那句"请求时 `params` 里加
-> `"blob": true`"**没有进 `specs/protocol.toml`**——实现前要么把 `blob` 补进 spec 的请求参数表，
-> 要么把这句话从本文删掉，**别两边都留着**。现状与改动面见 [`../HANDOFF.md`](../HANDOFF.md) §4.2。
+> **实现状态：已接。** `tools.call` 的 `blob=true` 会把结果里超过阈值的
+> `base64`（截图）或 `content` + `encoding=base64`（`fs.read` 二进制）替换成
+> `__bin__` / `bytes`，JSON 先发、随后按 64 KiB 发二进制帧；工具本身不再放
+> 空串占位。Rust 客户端有 `take_binary_stream` / `read_binary_stream`，
+> Python 测试客户端有 `read_binary`。
 
 理由：base64 膨胀 33%，且解析要额外一遍拷贝。截图 1920×1080 PNG 约 2–4 MB，
 base64 后 3–6 MB 字符串，Godot 的 `JSON` 解析这种量级会很痛。

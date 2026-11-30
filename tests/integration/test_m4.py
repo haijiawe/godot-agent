@@ -28,6 +28,7 @@ import argparse
 import json
 import os
 import socket
+import struct
 import sys
 import time
 from pathlib import Path
@@ -510,6 +511,56 @@ def _group_e(ctx, c, ui, pump):
 
 
 # ---------------------------------------------------------------------------
+# G 组：二进制旁路（docs/05 §8）
+# ---------------------------------------------------------------------------
+
+
+def _group_binary(rpc, c):
+    """blob=true：超过 64 KiB 的 base64 被替换成 __bin__，实体走二进制帧。
+
+    用 fs.read 读一个 80 KB 的确定性夹具，比截图更适合 headless：
+    它不依赖渲染，却能完整验证"JSON 先到、二进制后到、按 stream_id 拼回"。
+    """
+    big = "res://binary_probe.bin"
+    res = rpc.call("tools.call", {
+        "name": "fs.read",
+        "args": {"path": big, "max_bytes": 200000},
+        "blob": True,
+    })
+    result = res.get("result") or {}
+    c.eq(result.get("bytes"), 80000, "B1 大文件字节数正确")
+    c.ok(isinstance(result.get("__bin__"), int), "B2 大载荷回 __bin__ 流 id",
+         "int", result.get("__bin__"))
+    c.ok("content" not in result, "B3 blob=true 时 base64 被移除",
+         "无 content", sorted(result.keys()))
+    sid = result.get("__bin__")
+    data = rpc.read_binary(sid, timeout=20.0)
+    c.eq(len(data), 80000, "B4 二进制帧拼回 80000 字节")
+    c.eq(data[:4], bytes([11, 48, 85, 122]), "B5 首 4 字节与夹具公式一致")
+    c.ok(data == bytes((i * 37 + 11) % 256 for i in range(80000)),
+         "B6 全部字节逐一对上（不是只拼了个长度）", "完全一致", f"{len(data)} 字节")
+
+    res = rpc.call("tools.call", {
+        "name": "fs.read",
+        "args": {"path": big, "max_bytes": 200000},
+    })
+    old = res.get("result") or {}
+    c.ok(isinstance(old.get("content"), str) and "__bin__" not in old,
+         "B7 不带 blob 时仍走旧 base64 路径（无 __bin__）",
+         "content=str / 无 __bin__", sorted(old.keys()))
+
+    small = rpc.call("tools.call", {
+        "name": "fs.read",
+        "args": {"path": "res://icon.svg"},
+        "blob": True,
+    })
+    small_result = small.get("result") or {}
+    c.ok("content" in small_result and "__bin__" not in small_result,
+         "B8 小于阈值的载荷即使 blob=true 也留在 base64",
+         "content 在 / __bin__ 不在", sorted(small_result.keys()))
+
+
+# ---------------------------------------------------------------------------
 # F 组：engine.shutting_down（唯一一条只能在进程结束时发的）
 # ---------------------------------------------------------------------------
 
@@ -641,6 +692,7 @@ GROUPS = [
     ("D task.*", _group_d),
     ("D2 resource.reimport_all", _group_d2),
     ("E 订阅边界", _group_e),
+    ("G 二进制旁路", lambda ctx, c, ui, pump: _group_binary(ui.rpc, c)),
     ("F engine.shutting_down", _group_f),
 ]
 
@@ -715,6 +767,17 @@ def run_self_test():
     p.collect(0.0)
     c.eq([e.get("method") for e in p.events], ["log"],
          "Pump 会从 rpc.notifications 抽干（否则会误判「事件一条都没来」）")
+
+    # 二进制旁路聚合（docs/05 §8）：头是 u8 + u64 + u32 + u32，大端。
+    rpc = JsonRpcClient(None)
+    body = b"binary-probe" * 3
+    sid = 9
+    head = struct.pack("!BQII", 0x01, sid, len(body), 0) + body[:10]
+    tail = struct.pack("!BQII", 0x03, sid, len(body), 10) + body[10:]
+    rpc._ingest_binary(head)
+    rpc._ingest_binary(tail)
+    c.eq(rpc.read_binary(sid, timeout=0.01), body,
+         "二进制流按 stream_id 拼回原始字节（blob_start/chunk/end）")
     return c.summary()
 
 

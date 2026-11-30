@@ -3,6 +3,7 @@
 #include "core/string/ustring.h"
 #include "core/templates/hash_map.h"
 #include "core/templates/hash_set.h"
+#include "core/templates/vector.h"
 #include "core/variant/dictionary.h"
 #include "core/variant/variant.h"
 
@@ -298,6 +299,11 @@ private:
 		String message;
 		Dictionary data;
 
+		// 二进制旁路：非空时，这条响应之后还要发这些字节（由 io 按 §8 切片）。
+		// 只有 tools.call 且请求带 blob=true、结果 base64 解码后超过阈值时才会填。
+		Vector<uint8_t> binary;
+		uint64_t binary_stream_id = 0;
+
 		// 回完这条响应之后是否断开，以及断开用的 WebSocket 关闭码/原因。
 		// 关闭码必须是 RFC6455 的 1000-4999 段：1008 策略违规、1002 协议错误。
 		// 这三个字段一起才构成"先回包后关闭"这个动作，缺一个就会退化成静默断连。
@@ -312,6 +318,9 @@ private:
 		bool close_after = false;
 		int close_code = 1000;
 		String close_reason;
+		// 与 CallResult 同义：非空表示响应之后还有二进制帧要发。
+		Vector<uint8_t> binary;
+		uint64_t binary_stream_id = 0;
 	};
 
 	// 进度回调的"路由"：进度是**属于某一条请求**的，而 ToolContext 里的回调
@@ -532,7 +541,12 @@ private:
 	static Dictionary _result(const Variant &p_id, const Variant &p_value);
 	static Dictionary _error(const Variant &p_id, rpc::ErrorCode p_code, const String &p_message, const Dictionary &p_data);
 
+	// 先把文本回包发出去，再发二进制旁路（JSON 先到，客户端才知道去哪个 stream 取）。
+	void _send_exec_out(int p_peer_id, const ExecOut &p_out);
+
 	RpcSink *sink_ = nullptr;
+	// 二进制旁路流 id：单调递增，进程内唯一（客户端按连接 + id 聚合）。
+	uint64_t next_binary_stream_ = 1;
 	// 事件中枢（不拥有，见 set_event_hub 的注释）。为空 = 事件功能未启用。
 	EventHub *hub_ = nullptr;
 	UndoService *undo_ = nullptr;

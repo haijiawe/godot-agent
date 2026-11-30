@@ -20,7 +20,7 @@ forbidden: []
 引擎内模块（C++）+ Rust 控制面 + Python 验证脚本，**全部已落地并在真机上跑通**：
 
 - 工具面 **64 个 / 152 个参数**，规格里的每一个都真机可见、可用。
-- 十一套真机集成测试全绿：**M1 277 / M3 134 / UI 113 / T3 134 / P1 72 / M4 71 / game 53 / runtime 47
+- 十一套真机集成测试全绿：**M1 277 / M3 134 / UI 113 / T3 138 / P1 72 / M4 79 / game 53 / runtime 47
   / batch 81 / logs 39 / script 87**，0 失败（T3 / logs / script 各 1 条已知 WARN）。
 - 真模型验收：`llm_e2e.py` 九条 9/9；`llm_bigscene.py` 400 兄弟 + 12 层深链 3/3。
 - 引擎内 LLM 循环（`agent.llm.*` + 停靠面板）真机跑通。
@@ -142,7 +142,7 @@ python tools/pre-commit.py
 | 工具规格 | 64 个工具 / 152 个参数（scene 18/54、resource 10/19、editor_ui 25/57、runtime 5/8、logs 2/3、script 4/11） |
 | 分层 | T1 27 / T2 24 / T3 13 |
 | 启动档可见数 | 只读 **7 能力位 / 20 工具**；写档 **15 / 45**；危险档 **23 / 59**；full 档编辑器内 **61**（runtime 控制/注入 3 个不出现） |
-| 集成测试 | M1 277 / M3 134 / UI 113 / T3 134（1 已知 WARN）/ P1 72 / M4 71 / game 53 / runtime 47 / batch 81 / logs 39（1 WARN）/ script 87（1 WARN） |
+| 集成测试 | M1 277 / M3 134 / UI 113 / T3 138（1 已知 WARN）/ P1 72 / M4 79 / game 53 / runtime 47 / batch 81 / logs 39（1 WARN）/ script 87（1 WARN） |
 | 目录规则 | 50 条登记 / 49 目录 / error 0 warn 0 |
 | 坑清单 | `docs/16-gotchas.md` §7.1 – §7.65（66 条，每条都真实发生过） |
 | 二进制 | 构建于 2026-11-18 04:54:34，sha256 前 16 位 `059ebd4d601730fd` |
@@ -204,30 +204,20 @@ python tools/pre-commit.py
 
 外部客户端侧的现状（全部核实过）：
 
-- **规格**：`specs/protocol.toml` 的 `[binary]` 已经写死——17 字节固定头
-  （`u8:kind` / `u64:stream_id` / `u32:total_len` / `u32:chunk_offset`）、四种 kind
-  （0x01 blob_start / 0x02 blob_chunk / 0x03 blob_end / 0x04 screenshot）、
-  `reference_field = "__bin__"`、`kBinaryThreshold = 65536`（已生成进
-  `protocol/errors.gen.h`）。`docs/05-protocol.md §8` 写明"超过 64 KiB 一律走二进制，不要 base64"。
-- **文档与规格已经有一处不一致**：`docs/05 §8` 说"请求时 `params` 里加 `"blob": true`"，
-  但 `specs/protocol.toml` 里**没有** `blob` 这个请求字段（只有 §8 那三种 frame kind）。
-  实现时先决定：要么把 `blob` 加进 spec 的请求参数表，要么改文档（**别两边都留**）。
-- **工具侧**：`render.screenshot`（`tools/builtin/resource/engine_render_tools.cpp`）与
-  `editor_ui.screenshot`（`tools/builtin/editor_ui_read_tools.cpp`）都在结果里放了
-  `result["__bin__"] = String()`（**恒为空串**）注释写着"旁路还没接上"，
-  真实负载走 `base64`，并且有"超单帧上限就自动缩图直到失败"的一串兜底。
-- **服务端没有出口**：`io/ws_server.cpp` 的出站只有 `OutMsg::Text`（一条 JSON 文本），
-  `_send_json_locked()` 只调 `ws->send_text()`；`Peer` 只有 `stat_dropped_binary`
-  计数（那是**入站**方向被丢弃的二进制帧）。
-- **客户端已经在收**：Rust `client.rs:784` 的 `OpCode::Binary` 分支把 payload 塞进
-  `bin_inbox`（`take_binary_chunk()` 可取）；Python `ws_client.py:379` 遇到二进制帧直接
-  `continue` 跳过。两边都是"能收但没人发"。
-- 上游 API 是有的：`WebSocketPeer::send(const uint8_t*, int, WriteMode::WRITE_MODE_BINARY)`。
-
-改动面（评估结论，尚未实施）：`io/ws_server`（`OutMsg` 加 `Binary` kind、
-`_send_json_locked` 旁边加 `_send_binary_locked`、IO 线程 drain 分支）→ 工具返回值携带字节
-而不是 base64 → 两个截图工具 + 客户端两处 + M4/T3 断言。**风险中等**：帧序错位会让连接直接废掉
-（这也是客户端"必须收下但先不管"那条注释的由来）。
+- **规格**：`specs/protocol.toml` 的 `[binary]` 写死 17 字节固定头
+  （`u8:kind` / `u64:stream_id` / `u32:total_len` / `u32:chunk_offset`，大端）、四种 kind、
+  `reference_field = "__bin__"`、`kBinaryThreshold = 65536`。`tools.call` 的请求参数表已登记
+  `blob`，`docs/05 §8` 的"未接"注已改成"已接"。
+- **服务端**：`io/ws_server` 的 `OutMsg` 有 `Binary` kind，`send_binary()` 按 64 KiB 切片，
+  首片 0x01、中间 0x02、末尾空 0x03；`dispatcher_tools_call.cpp` 在 `blob=true` 时把
+  `base64`（截图）或 `content` + `encoding=base64`（`fs.read`）超过阈值的部分替换成
+  `__bin__` / `bytes`，JSON 先发、二进制后发。
+- **工具侧**：两个截图工具不再放恒空 `__bin__` 占位，只回 base64；由 dispatcher 统一决定
+  是否走旁路，避免"工具承诺了、传输层没接"的两套真相。
+- **客户端**：Rust `client.rs` 有 `take_binary_stream` / `read_binary_stream`（17 字节头大端、
+  乱序/缺口/短结束都报错）；Python `tests/integration/ws_client.py` 有 `read_binary`。
+- **验证**：M4 79 条（B1–B8 二进制组）、T3 138 条（H1–H4）真机通过；Rust 侧
+  2 个聚合单测 + 1 个假服务端集成测试。
 
 ### 4.3 已知缺口（冻结成断言，是缺口不是 bug）
 

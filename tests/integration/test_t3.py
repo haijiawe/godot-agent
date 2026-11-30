@@ -756,6 +756,28 @@ def _group_f(ctx, c, ui):
          f"ok={res.ok} code={res.code} body={res.result if res.ok else res.message!r}")
 
 
+# ---------------------------------------------------------------------------
+# H 组：二进制旁路在危险档同样可用（T3 的 fs.read 是可见的）
+# ---------------------------------------------------------------------------
+
+
+def _group_h(ctx, c, ui):
+    res = ui.rpc.call("tools.call", {
+        "name": "fs.read",
+        "args": {"path": "res://binary_probe.bin", "max_bytes": 200000},
+        "blob": True,
+    })
+    result = res.get("result") or {}
+    c.eq(result.get("bytes"), 80000, "H1 危险档大文件走旁路：字节数正确")
+    c.ok(isinstance(result.get("__bin__"), int) and "content" not in result,
+         "H2 结果只有 __bin__，没有 base64 content",
+         "int __bin__ / 无 content", sorted(result.keys()))
+    data = ui.rpc.read_binary(result.get("__bin__"), timeout=20.0)
+    c.eq(len(data), 80000, "H3 二进制流拼回 80000 字节")
+    c.ok(data[:4] == bytes([11, 48, 85, 122]),
+         "H4 首 4 字节与夹具公式一致", bytes([11, 48, 85, 122]), data[:4])
+
+
 GROUPS = [
     ("A 风险分级", _group_a),
     ("B destructive 签字", _group_b),
@@ -764,6 +786,7 @@ GROUPS = [
     ("E 输入注入错误路径", _group_e),
     ("F 按控件名按按钮", _group_f),
     ("G 反射实例化 classdb.create", _group_g),
+    ("H 二进制旁路", _group_h),
 ]
 
 

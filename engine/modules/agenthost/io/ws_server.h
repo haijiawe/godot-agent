@@ -126,12 +126,15 @@ public:
 	// 注意：**这两个方法在 IO 线程模式下只入队，不碰 socket**——它们由主线程
 	// （dispatch 在 on_message 里走快路径）调用，而 socket 归 IO 线程。
 	void send_text(int p_peer_id, const String &p_json) override;
+	// 大载荷旁路：按 64 KiB 切片，每片一帧（首片 blob_start、中间 blob_chunk、
+	// 末片后补一帧空 payload 的 blob_end）。多字节整数一律大端。
+	void send_binary(int p_peer_id, uint64_t p_stream_id, const Vector<uint8_t> &p_data) override;
 	void close_peer(int p_peer_id, int p_code, const String &p_reason) override;
 	int peer_count() const override;
 
 	// 给 AgentHost::get_stats() 与 metrics/ 用。
 	// 键：listening / port / peers / peers_total / frames_in / frames_out /
-	//     bytes_in / bytes_out / parse_errors / dropped_binary / rejected_capacity /
+	//     bytes_in / bytes_out / parse_errors / dropped_binary / binary_out / rejected_capacity /
 	//     handshake_timeouts / pre_handshake_violations / idle_timeouts /
 	//     last_poll_us / last_close_reason / polls /
 	//     io_thread / inbox_depth / outbox_depth / frames_decoded /
@@ -139,6 +142,8 @@ public:
 	Dictionary get_stats() const;
 
 private:
+	// 单连接出站缓冲上限：超过就按 1008 关，宁可断开也不无界吃内存。
+	static constexpr int kMaxOutboundBufferedBytes = 16 * 1024 * 1024;
 	struct Peer;
 
 	// 主线程侧的协议状态。与 Peer 分开的原因：
@@ -165,12 +170,14 @@ private:
 	struct OutMsg {
 		enum Kind {
 			Text, // 一条已经序列化好的 JSON 文本
+			Binary, // 一整帧二进制旁路（17 字节头 + payload）
 			Close, // 请求关闭某连接（关闭码要按顺序写出去，所以也走队列）
 			Handshaked, // 协议层握手已完成（IO 线程据此改用空闲超时判定）
 		};
 		Kind kind = Text;
 		int peer_id = 0;
 		String json;
+		Vector<uint8_t> bytes;
 		int close_code = 0;
 		String close_reason;
 	};
@@ -230,6 +237,10 @@ private:
 	// 底层的"发一串已经序列化好的 JSON 文本"，含慢客户端保护。成功返回 true。
 	// 只能在拥有该 peer 的线程上调用。
 	bool _send_json_locked(Peer *p_peer, const String &p_json);
+	// 发一整帧二进制（已含 17 字节头）。只能在拥有该 peer 的线程上调用。
+	bool _send_binary_frame_locked(Peer *p_peer, const Vector<uint8_t> &p_frame);
+	// 按 peer_id 发一帧；给不持有 Peer 定义的 TU（io/ws_binary.cpp）用。
+	bool _send_binary_frame_by_id(int p_peer_id, const Vector<uint8_t> &p_frame);
 
 	// 真正把 close 作用到 socket 上（只能在拥有该 peer 的线程上调用）。
 	void _apply_close(Peer *p_peer, int p_code, const String &p_reason);
@@ -313,6 +324,7 @@ private:
 	std::atomic<uint64_t> stat_bytes_out{ 0 };
 	std::atomic<uint64_t> stat_parse_errors{ 0 };
 	std::atomic<uint64_t> stat_dropped_binary{ 0 };
+	std::atomic<uint64_t> stat_binary_out{ 0 };
 	std::atomic<uint64_t> stat_rejected_capacity{ 0 };
 	std::atomic<uint64_t> stat_handshake_timeouts{ 0 };
 	std::atomic<uint64_t> stat_pre_handshake_violations{ 0 };

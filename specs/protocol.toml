@@ -233,9 +233,9 @@ name    = "tools.call"
 thread  = "main"
 phase   = "execution"
 summary = "按名调用工具（tools.list 的 schema 直接可用）"
-params  = ["name", "args", "timeout_ms", "dry_run", "confirm"]
+params  = ["name", "args", "timeout_ms", "dry_run", "confirm", "blob"]
 result  = ["ok", "result", "undo_seq", "ms", "dry_run"]
-notes   = "这是主要入口；顶层批量的数组元素格式同 request 帧"
+notes   = "这是主要入口；顶层批量的数组元素格式同 request 帧。blob=true 时，结果里超过 binary_threshold 的 base64 被替换成 {__bin__, bytes}，实体随后走二进制帧（docs/05 §8）"
 
 [[method]]
 name    = "tools.batch"
@@ -487,6 +487,7 @@ fields  = ["id", "ok", "error", "ms"]
 # ===========================================================================
 [binary]
 enabled       = true
+# 多字节整数一律大端（网络字节序）。头固定 17 字节。
 header_layout = ["u8:kind", "u64:stream_id", "u32:total_len", "u32:chunk_offset"]
 kinds         = [
   { id = 0x01, name = "blob_start", desc = "大载荷首块" },

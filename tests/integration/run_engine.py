@@ -667,7 +667,7 @@ def main() -> int:
         cmd += ["--path", str(project)]
     if not args.no_agent_args:
         cmd += ["--agent-port", str(args.port), "--agent-token", "dev"]
-    if args.agent_write or game_mode or args.tests == "batch":
+    if args.agent_write or game_mode or args.tests in ("batch", "m4"):
         # 写能力位靠这个开关授予；只读档下写工具在 tools.list 里根本不出现，
         # 所以 M3 的 A 组（写档可见性）在没这个开关时会整体红——那不是实现错。
         # game 套件要验确认门与 fs.write，自动补上。

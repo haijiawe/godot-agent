@@ -40,6 +40,7 @@ Main (Node3D)                     depth 0
 |---|---|
 | `project.godot` | `config_version=5`；主场景指向 `res://main.tscn`；不引任何插件 |
 | `main.tscn` | 7 个节点的场景，`[gd_scene format=3]` |
+| `binary_probe.bin` | 80 KB 确定性字节（`(i*37+11)%256`），给二进制旁路当大载荷 |
 | `README.md` | 本文件 |
 
 刻意**没有**的东西：脚本、贴图、材质、autoload、插件、`res://.godot/` 导入缓存。
