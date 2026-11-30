@@ -47,7 +47,7 @@ forbidden: []
 - **P12 资源创建/释放**：`resource.create`（只造 Resource 子类，`dry_run` 不创建，
   `acquire_owned` 接管）与 `resource.release`（`HandleTable::release_lease` 单句柄租约；
   最后一份回收游离资源并留墓碑）；真机 P5 J1–J10 全过，`p5` 298/0。
-- `dist/` 已用 `tools/package.py --force` 按 P12 重新打包（二进制约 146 MB，VERSION 记 `c18bacf`）；
+- `dist/` 已用 `tools/package.py --force` 按 P12 重新打包（二进制约 146 MB，VERSION 记 `0b6b618`）；
   `tools/package.py --check` 八项全绿。
 - 已提交 `2be8e48`（P9/P10 主体）、`e2d9a97`（script.check 编译阶段）与 `5429040`（P11 资源 load/save）；
   `main` 一支，仓库没配 remote、未 push。
