@@ -1,0 +1,16 @@
+# 统一换行符：工作区与仓库一律 LF。
+# 原因：本仓库的脚本、规格、C++ 源都是 LF；子代理曾用 Windows 默认写出过 10 个纯 CRLF
+# 文件，导致同一文件在不同人机器上 diff 虚涨（整文件重写）。这里把规则钉在仓库里。
+* text=auto eol=lf
+
+# 补丁文件必须逐字节保留，不能被换行转换（git apply 会因此失败）
+*.patch -text
+*.diff -text
+
+# 二进制，别做文本处理
+*.png binary
+*.jpg binary
+*.ico binary
+*.lib binary
+*.exe binary
+*.dll binary

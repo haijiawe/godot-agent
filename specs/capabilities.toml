@@ -1,0 +1,309 @@
+# ============================================================================
+# capabilities.toml — 能力位的唯一事实来源
+#
+# 用途：控制 agent 会话能看见/能调用哪些工具。
+# 强制点有三处（docs/07 §1）：
+#   1. tools.list   → 过滤（看不见）
+#   2. tools.call   → 校验（看不见 != 不能猜名字）
+#   3. 工具实现内   → 第三层校验（防内部绕过）
+#
+# 两层授予模型（两层都必须通过）：
+#   启动层：**引擎启动参数**决定本进程最多能给出哪些能力位
+#           不带参数             → [profiles.read-only]（7 个：6 个 *.read + editor.ui.read）
+#           --agent-write        → [profiles.editor]（7 读 + 8 写，共 15）
+#           --agent-allow-danger → 危险档（7 读 + 8 写 + 8 危险 + 1 反射创建，
+#                                  fs.write 去重后共 23；隐含写入档，不必再写 --agent-write）
+#           --agent-allow-all    → [profiles.full]（"*" 通配，仅供测试/CI）
+#   会话层：agent.hello 的 requested_capabilities
+#
+# 实得 = "启动档 ∩ 请求"。不请求则拿启动档全部；**请求里写了启动档没有的位不是
+# 裁掉，是整条 hello 失败**（-32003 capability_denied + data.missing）。
+# 为什么不做静默裁剪，见下面「启动档 × 请求档 = 实得档」一节。
+#
+# 危险档**已实现**（dispatch/dispatcher.cpp 的 set_danger_launch()，T3 真机测试
+# 就在用它）。它没有独立的 [profiles.danger] 节：危险档 = 只读 + 写入 + 危险
+# 三段叠加再叠反射创建 1 个，清单以代码常量数组为准（与本文件的分组逐字对应），
+# 不另抄一份完整清单，避免两份清单哪天不同步。
+# ============================================================================
+
+version = 1
+
+# ---------------------------------------------------------------------------
+# 会话类型预设。token 可以覆盖单个能力位，但不能超过启动层的上限。
+# ---------------------------------------------------------------------------
+[profiles]
+
+# 默认档：不带 token 就是这一档
+[profiles.read-only]
+description = "只读。默认。新连接不带 token 时使用。"
+capabilities = [
+  "scene.read", "resource.read", "fs.read", "render.read",
+  "script.read", "engine.read", "editor.ui.read",
+]
+
+# 由引擎启动参数 --agent-write 启用（**不是**由 token 启用）。
+#
+# 为什么由启动参数而不是 token 决定：token 是"这次连接想干什么"，
+# 启动参数是"这个进程允许被干什么"。让 token 能把只读进程升成可写进程，
+# 等于把权限上限交给了网络对面的客户端——那就不叫上限了。
+#
+# 实现位置：dispatch/dispatcher.cpp 的 set_editor_launch()（只读 7 个 + 写入 8 个
+# 叠加而成，不另抄一份完整清单，避免两份清单哪天不同步）。
+#
+# fs.write 为什么在写入组里、又为什么不破坏"全部可撤销"这句话：它改的是**工程文件**
+# 而不是场景树，本来就不可能进撤销栈（ToolDef.undo = false），所以它不受"撤销不可用
+# 就隐藏"那道门槛约束，靠 confirm + dry_run 兜底。description 里说的"全部可撤销"
+# 指的是 scene.* / resource.* 那些进撤销栈的改动。
+[profiles.editor]
+description = "编辑器常规档：能改场景与工程文件。场景/资源改动全部可撤销；fs.write 与 editor.ui.write 不可撤销，靠 confirm 与 dry_run 兜底。由启动参数 --agent-write 启用。"
+capabilities = [
+  "scene.read", "resource.read", "fs.read", "render.read",
+  "script.read", "engine.read", "editor.ui.read",
+  "scene.write", "resource.write", "fs.write", "editor.scene", "editor.select",
+  "editor.undo", "undo.inspect", "editor.ui.write",
+]
+
+# 通配档：由启动参数 --agent-allow-all 启用（**已实现**，dispatch/dispatcher.cpp
+# 的 set_full_launch()）。只放一个 "*"，任何能力位都通过。
+#
+# 存在的唯一理由是测试与 CI：能力位是策略上限，一旦某个名字拼错，表现只是
+# "少了一个能力位"而不是报错，"通路本身能不能跑"不该被策略层挡住。
+# 生产别用：它会让拼错的能力位也静默通过。
+#
+# 与危险档的区分：--agent-allow-danger 给的是具体的 23 个（set_danger_launch()，
+# 含 engine.reflect.create）；本档是 "*" 通配。engine.reflect.call /
+# engine.reflect.write（执行任意方法）只在通配档授予，危险档不给。
+[profiles.full]
+description = "全能力（\"*\" 通配）。由启动参数 --agent-allow-all 启用，仅供测试与 CI，生产别用。危险档（--agent-allow-danger，23 个具体能力位）是另一档，比它低。"
+capabilities = ["*"]
+
+[profiles.ci]
+description = "无 UI 批处理：能读写文件，不改场景，不注入输入。"
+capabilities = [
+  "scene.read", "resource.read", "fs.read", "fs.write",
+  "script.read", "engine.read",
+]
+
+# ---------------------------------------------------------------------------
+# 启动档 × 请求档 = 实得档
+#
+# 这是最容易误解的一处：agent.hello 的 requested_capabilities **只减不增**。
+# 但"减"的方式不是静默裁剪，而是**报错**——这两种做法的后果完全不同，见下。
+#
+# 规则（与 dispatch/dispatcher.cpp 的 agent.hello 处理逐条对应）：
+#
+#   1. 不带 requested_capabilities（或值为 null）
+#        → 实得 = 启动档全部
+#          不带 --agent-write 时为 7 个（6 个 *.read + editor.ui.read）；
+#          带了为 15 个（7 读 + 8 写）；
+#          带 --agent-allow-danger 为 23 个（7 读 + 8 写 + 8 危险 + 1 反射创建，
+#          fs.write 去重）；带 --agent-allow-all 为 "*"（任何位都通过）
+#
+#   2. 带了 requested_capabilities（必须是字符串数组，否则 -32602）
+#        → 实得 = 请求 ∩ 启动档
+#          请求里出现启动档没有的位 → **整条 hello 失败**：
+#          -32003 capability_denied，data.missing = [超出上限的那些位]
+#          不做"给了几个算几个"的部分授予
+#
+# 为什么超出上限时宁可让整个握手失败，也不静默降级（代码里的原话是
+# "静默降级会让 agent 以为拿到写权限了，然后在第一次写的时候失败"）：
+# 部分成功的握手最难查——agent 看到 hello 成功、看到 tools.list 里没有写工具，
+# 会以为是"这个版本功能不全"，而不是"我的权限被削了"。整体失败至少把
+# missing 列表交到对面手里，一次就能修对。
+#
+# 反面代价也要记下来：客户端如果习惯"把所有想要的能力位一次性全写上"，
+# 在只读进程上会直接连不上。所以**请求要只写真正要用的**，或者干脆不写。
+#
+# 真机实测（4.8 beta 自建，headless 编辑器，tests/fixtures）：
+#   请求 ["scene.read"]（只读档）
+#     → 实得 ['scene.read']            # 交集，成功
+#   （带上 --agent-write 后请求 ["scene.read"] 仍只实得 scene.read——
+#     交集是双向的，启动档变大不会自动多给；但 hello 里 tool_count 会随之变大。
+#     这一条尚未在本轮复验，写在这里是为了让读的人知道该验什么。）
+#
+# 唯一实现位置：dispatch/dispatcher.cpp 的 set_read_only_launch() /
+# set_editor_launch() / set_danger_launch() / set_full_launch() 决定启动档；
+# agent.hello 在同一文件里做交集与拒绝。
+# 本文件是**规格**，代码里的常量与上面两份 capabilities 列表必须逐字对应——
+# capabilities.toml 目前没有生成器盯着（protocol.toml 有），所以改这里
+# 必须同时改 dispatcher.cpp，否则 docs 与行为会分叉。
+# ---------------------------------------------------------------------------
+
+# ---------------------------------------------------------------------------
+# 可见性的两道门槛（工具进不进 tools.list）
+#
+# 第一道是能力位（上面那几节），第二道是**撤销能力可用性**。两者都必须通过。
+#
+#   可见 = (会话有 "*" 或该工具的 capability)  AND  (工具不需要撤销 或 撤销可用)
+#
+# 工具的"需要撤销"由它自己的元数据声明：specs/tools/*.toml 里 undo = true 的那些
+# （scene.node.create / node.delete / node.set / node.reparent / signal.connect …）。
+# 实现见 dispatch/dispatcher.cpp 的 Dispatcher::_is_visible()。
+#
+# 撤销可用 = 引擎侧能真的建出 UndoRedo 事务。判据由 runtime 注入一个**问询函数**
+# （set_undo_service(service, &AgentHost::_undo_available_thunk, this)），
+# 不是 dispatch 自己问——这样 dispatch 连 undo/ 的头文件都不用 include，
+# 分层保持单向：runtime 认识 dispatch 与 undo 两侧，dispatch 只认识一个
+# 前向声明的指针、一个函数指针和一个 void*。
+#
+# 为什么注入函数指针而不是注入一个布尔：撤销栈是编辑器起来之后才存在的，而本模块
+# 在 SCENE 级初始化时就构造了。构造那一刻 EditorUndoRedoManager 还是 nullptr，
+# 把当时的结果缓存成布尔就是永久 false（实测踩过：--agent-write 下写工具全部不可见）。
+# 可见性判断发生在 hello / tools.list 时，那时编辑器已在运行，所以必须每次问当前真值。
+#
+# 为什么撤销不可用时是"隐藏"而不是"调用时报错"：
+#   tools.list 是 agent 推断自己能力边界的唯一来源。看得见、每次调用都失败的工具，
+#   会被它理解成网络问题或参数问题，于是反复重试同一个动作——而它真正该做的是
+#   换一条不做写操作的路。看不见的工具它压根不会试。
+#
+# 为什么这道门槛排在能力位**之后**：
+#   能力位回答"你被允许做什么"（策略），撤销栈回答"这个引擎现在能不能撤"（事实）。
+#   策略允许而事实不具备时仍然不可写——没有撤销的写工具给 LLM 用是危险的，
+#   一次误删就回不来，而 agent 不会因为"撤不掉"就停止尝试。
+#
+# 已知的当前态：非编辑器构建（template / 纯 runtime）里 create_undo_service()
+# 返回 NullUndoService，is_available() == false，于是所有写工具在那种构建下
+# 一律不可见——这是**故意**的，不是缺功能。
+# ---------------------------------------------------------------------------
+
+# ---------------------------------------------------------------------------
+# 能力位分组
+#
+# 命名规则：<域>.<动作>。域 = 工具命名空间的前缀，便于机械映射。
+# ---------------------------------------------------------------------------
+
+# --- 读：只影响可见性，被拒时工具根本不出现在 tools.list 里 ---
+[group.read]
+"scene.read"     = "读场景树、节点属性、信号连接"
+"resource.read"  = "读资源元信息与依赖"
+"fs.read"        = "读项目目录（res:// 与 user://）内文件"
+"render.read"    = "截图、视口尺寸、渲染统计"
+"script.read"    = "脚本语法检查、符号索引（不执行）"
+"engine.read"    = "版本、设置、ClassDB 反射、性能统计"
+
+# --- 界面：动的是"用户的视线"，不是项目内容 ---
+#
+# 单独分一组而不是并进 read/write，因为它们与"改不改项目文件"是正交的：
+#   editor.ui.read  → 纯观察（当前主屏幕、工具模式、可见面板、选中项、菜单结构）
+#   editor.ui.write → 改视线（切主屏幕、聚焦、换工具模式、开关面板、展开折叠）
+# 这两类的共同点是**刻意不进 UndoRedo**：撤销栈是给场景内容用的，
+# agent 切了个面板之后用户按 Ctrl+Z，不该把界面弹回去。
+#
+# 下面两个在 [group.danger] 里，不是这一组：
+#   editor.ui.input  注入鼠标键盘事件（T3 能力，实现上刻意最晚做）
+#   editor.ui.dialog 替用户点确认框（可能一步毁掉没保存的工作）
+[group.ui]
+"editor.ui.read"  = "读界面状态：主屏幕、工具模式、可见面板、选中项、菜单结构"
+"editor.ui.write" = "改视线：切主屏幕/工作面、聚焦、换工具模式、开关面板（不进 undo）"
+
+# --- 写：改变项目状态，全部必须可撤销 ---
+[group.write]
+"scene.write"     = "增删改节点、换父、连/断信号（进同一 UndoRedo action）"
+"resource.write"  = "新建/修改资源属性（进 undo）"
+"editor.scene"    = "打开/保存/重载场景"
+"editor.select"   = "改变编辑器选中项（影响用户视线，但可逆）"
+"editor.undo"     = "执行撤销/重做（含清空 agent 自己的历史）"
+"undo.inspect"    = "读取撤销栈（agent 想确认上一步做了什么时用）"
+
+# --- 危险：默认不授予 ---
+[group.danger]
+"engine.script"       = "执行任意 GDScript —— 不可撤销，等于放弃全部保证"
+"fs.write"            = "写/删项目目录内文件 —— 不进 undo，绕过撤销保证"
+"engine.settings.write" = "修改 ProjectSettings —— 影响整个项目，重启才完全生效"
+"input"               = "注入输入事件 —— 会驱动真实游戏逻辑，副作用难预测"
+"engine.control"      = "退出引擎 / 切换主循环状态"
+"editor.run"          = "启动/停止运行游戏"
+"editor.ui.input"     = "注入鼠标键盘事件 —— 依赖真实坐标与时序，且会污染用户正在进行的输入"
+"editor.ui.dialog"    = "替用户点对话框的确认按钮 —— 可能一步丢掉未保存的工作"
+
+# --- 反射桥：等于把整个引擎 API 暴露出去，必须单独显式授予 ---
+#
+# 刻意分级：create 进危险档（--agent-allow-danger），call / write 只留通配档
+# （--agent-allow-all）。create 只运行引擎自己的 C++ 构造函数造一个对象，
+# 绝不调用任意方法、不执行脚本，can_instantiate 守卫挡掉抽象类——是有界操作，
+# 与"建一个节点"同量级；call / write 则是对任意对象执行任意方法，与
+# engine.script 一样等于放弃全部保证。实现见 dispatcher.cpp 的
+# kReflectCreateCapabilities（单独小数组叠加进危险档，不破坏 kDangerCapabilities
+# 与本文件 [group.danger] 逐字对应的不变量）。
+[group.reflect]
+"engine.reflect.call"    = "通过 ClassDB 调用任意方法（只读方法也在内，但无法保证）—— 仅通配档授予"
+"engine.reflect.write"   = "通过 ClassDB 调用任意写方法 —— 不进 undo 事务，危险 —— 仅通配档授予"
+"engine.reflect.create"  = "动态创建任意类实例（含 Resource/RefCounted）—— 已在危险档授予：仅实例化，不执行方法"
+
+# ---------------------------------------------------------------------------
+# 能力位 → 工具命名空间 的机械映射（tools.list 过滤用）
+# 规则：工具名 scene.node.create 的第一段 "scene" 决定它需要哪个 *.read/*.write
+# 细则在 docs/06 §2，这里只登记例外。
+# ---------------------------------------------------------------------------
+[namespace_defaults]
+scene    = "scene"
+resource = "resource"
+fs       = "fs"
+render   = "render"
+script   = "script"
+engine   = "engine"
+editor   = "editor"
+# editor_ui 命名空间的工具是点分三名（editor_ui.main_screen.switch），
+# 第一段是 editor_ui。它不走 namespace_defaults 的 <ns>.read/<ns>.write 推导，
+# 而是每个工具在 specs/tools/editor_ui.toml 里显式声明 capability
+# （editor.ui.read / editor.ui.write / editor.ui.input / editor.ui.dialog），
+# 因为同一个命名空间里"看一眼"和"注入点击"的权限差了好几个数量级。
+editor_ui = "editor.ui"
+
+# 例外：这些工具虽然属于该命名空间，但需要更高的能力位
+# 格式：工具名 = 所需能力位
+[escalations]
+"engine.classdb.call"   = "engine.reflect.call"
+"engine.classdb.set"    = "engine.reflect.write"
+"engine.classdb.create" = "engine.reflect.create"
+"engine.script.eval"    = "engine.script"
+"engine.quit"           = "engine.control"
+"engine.settings.set"   = "engine.settings.write"
+"fs.write"              = "fs.write"
+"fs.delete"             = "fs.write"
+"editor.run.scene"      = "editor.run"
+
+# ---------------------------------------------------------------------------
+# 确认门（docs/07 §6）：即使有能力位，也要二次确认
+# code 固定为 -32012 confirmation_required，confirm_token 单次有效、30s 过期
+# ---------------------------------------------------------------------------
+[confirmation]
+token_ttl_ms = 30000
+
+[[confirmation.rules]]
+when      = "scene.node.delete"
+condition = "subtree_nodes > 10"
+reason    = "一次删掉超过 10 个节点，误操作代价高"
+
+[[confirmation.rules]]
+when      = "fs.write"
+condition = "target_exists == true"
+reason    = "覆盖已存在文件"
+
+[[confirmation.rules]]
+when      = "engine.script.eval"
+condition = "estimated_ms > 1000"
+reason    = "长时间不可撤销的脚本执行"
+
+[[confirmation.rules]]
+when      = "engine.settings.set"
+condition = "always"
+reason    = "改 ProjectSettings 影响整个项目"
+
+[[confirmation.rules]]
+when      = "engine.quit"
+condition = "always"
+reason    = "会关闭用户正在用的编辑器"
+
+# ---------------------------------------------------------------------------
+# 配额（docs/07 §8）：防止 agent 把机器打爆
+# ---------------------------------------------------------------------------
+[quotas]
+max_pending_requests_per_peer = 256
+max_request_timeout_ms        = 30000
+max_batch_size                = 64
+max_frame_bytes               = 8388608     # 8 MB
+max_resource_leases           = 4096
+max_tree_nodes_returned       = 5000
+main_thread_budget_us_per_frame = 4000      # 4 ms
+max_concurrent_tasks          = 8

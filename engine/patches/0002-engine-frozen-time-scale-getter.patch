@@ -1,0 +1,65 @@
+# =============================================================================
+# GodotAgent 补丁 0002：给 Engine 补 is_frozen_time_scale() 读回接口
+# =============================================================================
+#
+# 为什么必须改上游
+# ----------------
+# runtime.time.set 的语义是"省略 = 保持当前值"，所以它必须能读回当前是否冻结。
+# 4.8 beta 的 Engine 只有 set_freeze_time_scale(bool)，freeze_time_scale 是
+# protected 成员，模块侧（甚至 GDExtension）都读不到。get_time_scale() 在冻结
+# 时返回 0，但"用户主动把缩放设成 0"也返回 0 —— 没有 getter 就分不清这两种
+# 状态，runtime.time.set 会把"已冻结"当成"缩放为 0"从而解冻。
+# 决策与否决方案见 adr/0008-engine-frozen-time-scale-getter.md。
+#
+# 改了什么
+# --------
+# core/config/engine.h    +1 行：public 段声明 bool is_frozen_time_scale() const;
+# core/config/engine.cpp  +4 行：返回 freeze_time_scale（getter 无副作用）
+# 基线：4d0d43b77（与补丁 0001 相同）
+#
+# 打 / 退
+# -------
+#   git -C $GODOT_SRC apply --check 0002-engine-frozen-time-scale-getter.patch
+#   git -C $GODOT_SRC apply         0002-engine-frozen-time-scale-getter.patch
+#   git -C $GODOT_SRC apply -R      0002-engine-frozen-time-scale-getter.patch
+#
+# 上游修复后怎么撤
+# ----------------
+# 上游若自己加了同名 getter（或改成 freeze 状态可从 ScriptServer 读），删掉本
+# patch 与同名 .md，ADR 0008 状态改为"被上游取代"；模块侧调用点不用改。
+# =============================================================================
+--- a/core/config/engine.h
++++ b/core/config/engine.h
+@@ -218,12 +218,13 @@
+ 	int32_t get_gpu_index() const;
+ 
+ 	void increment_frames_drawn();
+ 	bool notify_frame_server_synced();
+ 
+ 	void set_freeze_time_scale(bool p_frozen);
++	bool is_frozen_time_scale() const;
+ 	void set_embedded_in_editor(bool p_enabled);
+ 	bool is_embedded_in_editor() const;
+ 
+ 	Engine();
+ 	virtual ~Engine();
+ };
+--- a/core/config/engine.cpp
++++ b/core/config/engine.cpp
+@@ -430,12 +430,16 @@
+ }
+ 
+ void Engine::set_freeze_time_scale(bool p_frozen) {
+ 	freeze_time_scale = p_frozen;
+ }
+ 
++bool Engine::is_frozen_time_scale() const {
++	return freeze_time_scale;
++}
++
+ void Engine::set_embedded_in_editor(bool p_enabled) {
+ 	embedded_in_editor = p_enabled;
+ }
+ 
+ bool Engine::is_embedded_in_editor() const {
+ 	return embedded_in_editor;

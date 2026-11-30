@@ -1,0 +1,603 @@
+# ============================================================================
+# protocol.toml — 协议的唯一事实来源
+#
+# 从这里生成两侧代码（不手写）：
+#   tools/gen-protocol.py  →  engine/modules/agenthost/protocol/errors.gen.h
+#                             control-plane/crates/protocol/src/generated.rs
+#
+# 纪律（docs/05 §16）：只加不改。删改字段必须提升 protocol_version。
+# ============================================================================
+
+version          = 1
+# wire 是**帧里 "jsonrpc" 成员的字面值**。JSON-RPC 2.0 规定它必须恰好是 "2.0"。
+# 早期这里写的是协议名声 "json-rpc-2.0"，生成器把它当字段值用，于是服务端
+# 把每条合法请求判成 bad_jsonrpc、自己的响应也带错版本号（实测 bug）。
+# 名声单独放 wire_label，只用于文档与日志，不进线上帧。
+wire             = "2.0"
+wire_label       = "json-rpc-2.0"
+transport        = "websocket"
+default_port     = 4141
+max_frame_bytes  = 8388608
+binary_threshold = 65536        # 超过这个字节数的载荷走二进制旁路
+
+# ===========================================================================
+# 帧形态
+# ===========================================================================
+[frames]
+request  = { required = ["jsonrpc", "id", "method"], optional = ["params"] }
+response = { required = ["jsonrpc", "id"], one_of = ["result", "error"] }
+notify   = { required = ["jsonrpc", "method"], forbidden = ["id"] }
+batch    = { top_level = "array", max = 64 }
+
+# ===========================================================================
+# 错误码
+#
+# -32700..-32600 标准；-32001..-32099 保留给我们。
+# 每个业务错误（-32001..-32099）必须带 hint（能让 agent 自我纠正的一句话）；
+# 标准错误（-32700..-32603）可以不带——它们属于协议层问题，纠正办法由 docs/05 统一给。
+# 这条规则将来会被 tools/gen-protocol.py --check 断言，所以代码与注释必须一致。
+# ===========================================================================
+[[error]]
+code    = -32700
+name    = "parse_error"
+message = "JSON 解析失败"
+retry   = "never"
+
+[[error]]
+code    = -32600
+name    = "invalid_request"
+message = "帧结构不合法（缺 jsonrpc/method，或 notify 带了 id）"
+retry   = "never"
+
+[[error]]
+code    = -32601
+name    = "method_not_found"
+message = "工具不存在"
+retry   = "never"
+hint    = "调 tools.list 看可用工具；拼写错误不会自动纠正"
+
+[[error]]
+code    = -32602
+name    = "invalid_params"
+message = "参数不合法"
+retry   = "after_fix"
+hint    = "data.schema 给出该参数的 JSON Schema；data.got 给出收到的值"
+
+[[error]]
+code    = -32603
+name    = "internal_error"
+message = "引擎内部失败（本不该发生）"
+retry   = "once"
+hint    = "带 data.detail 报 issue；重复出现说明有真 bug"
+
+# --- 业务错误 ---
+[[error]]
+code    = -32001
+name    = "timeout"
+message = "请求超时"
+retry   = "maybe"
+hint    = "长任务改用异步工具；或提高 params.timeout_ms（上限 30000）"
+
+[[error]]
+code    = -32002
+name    = "busy"
+message = "待处理请求已满"
+retry   = "with_backoff"
+hint    = "减少并发；或减小 batch 大小"
+
+[[error]]
+code    = -32003
+name    = "capability_denied"
+message = "会话缺少所需能力位"
+retry   = "never"
+hint    = "data.missing 列出缺的能力位；需要重新连接并申请"
+
+[[error]]
+code    = -32004
+name    = "cancelled"
+message = "请求被取消"
+retry   = "never"
+hint    = "主动取消导致，不是错误"
+
+[[error]]
+code    = -32005
+name    = "tool_not_visible"
+message = "工具在当前会话不可见"
+retry   = "never"
+hint    = "能力位不足的工具连 tools.list 都不出现；不要靠猜名字"
+
+[[error]]
+code    = -32006
+name    = "stale_handle"
+message = "句柄已失效（对象被释放）"
+retry   = "after_refresh"
+hint    = "用 scene.tree.get 或 scene.node.find 重新取句柄；scene.reload 后所有句柄都会失效"
+
+[[error]]
+code    = -32007
+name    = "not_found"
+message = "目标不存在（节点路径、资源路径、场景）"
+retry   = "after_fix"
+hint    = "data.at 给出实际查找的路径"
+
+[[error]]
+code    = -32008
+name    = "path_denied"
+message = "路径被沙箱拒绝"
+retry   = "never"
+hint    = "只允许 res:// 与 user://；不接受 .. 穿越、绝对路径、符号链接逃逸"
+
+[[error]]
+code    = -32009
+name    = "unsupported"
+message = "当前模式或平台不支持该工具"
+retry   = "never"
+hint    = "data.mode 给出当前模式；运行时模式没有撤销栈，写工具不可用"
+
+[[error]]
+code    = -32010
+name    = "version_mismatch"
+message = "协议版本不兼容"
+retry   = "never"
+hint    = "两端都得升；data.client / data.server 给出各自版本"
+
+[[error]]
+code    = -32011
+name    = "precondition_failed"
+message = "引擎状态不满足前置条件"
+retry   = "after_fix"
+hint    = "data.need 给出缺什么，例如 'no_edited_scene' —— 先打开一个场景"
+
+[[error]]
+code    = -32012
+name    = "confirmation_required"
+message = "需要二次确认"
+retry   = "with_token"
+hint    = "原样重发同一请求并带 params.confirm = data.confirm_token；30 秒过期"
+
+[[error]]
+code    = -32013
+name    = "quota_exceeded"
+message = "超出配额"
+retry   = "later"
+hint    = "data.limit / data.actual 给出具体资源；见 specs/capabilities.toml [quotas]"
+
+[[error]]
+code    = -32014
+name    = "conflict"
+message = "状态冲突（并发修改、命名重复、场景未保存）"
+retry   = "after_refresh"
+hint    = "data.reason 是机器可读原因（snake_case，如 already_connected、unsaved_scenes、name_taken）；data.conflict 是人能读的冲突对象描述；重新读取状态后重试"
+
+# ===========================================================================
+# 方法（工具之外的控制面方法）
+#
+# 工具方法（scene.*/resource.*/…）在 specs/tools/*.toml 里定义，不在这里。
+#
+# thread 字段（M4 新增）声明这个方法允许在哪个线程执行：
+#   main → 必须在主线程（会碰 SceneTree/Node/EditorInterface 或引擎全局状态）
+#   any  → 允许在 IO 线程直接执行，不经过主线程
+#
+# thread = "any" 的判据（三条全满足才能标）：
+#   1) 不碰 SceneTree / Node / Resource / EditorInterface / 任何引擎全局状态；
+#   2) 数据全部来自本进程内存（工具注册表、原子计数、直方图）；
+#   3) 返回内容不依赖"当前帧"。
+#
+# 为什么值得标：实测 RTT p50 = 7.48 ms，而引擎真正在工具上只花 31 µs —— 99% 的
+# 时间花在"等主线程下一次 poll"（headless 下每帧无条件睡 ~6.9 ms）。只读的元信息
+# 方法在 IO 线程直接回包，等待就消失了。tools.call 永远不能标 any：工具函数
+# 就是去改引擎状态的。
+#
+# 这份字段**没有进生成物**（gen-protocol.py 的 [[method]] 只生成 name 常量），
+# 所以 C++ 侧手写了一份同样的清单（dispatch/dispatcher_fastpath.cpp 的
+# is_thread_agnostic_method），改这里必须同改那里。
+# ===========================================================================
+[[method]]
+name    = "agent.hello"
+phase   = "handshake"
+thread  = "main"
+summary = "握手：交换版本、申请能力位、获取工具集摘要"
+params  = ["protocol_version", "client_name", "client_version", "requested_capabilities", "token"]
+result  = ["session_id", "engine", "mode", "capabilities", "tools_etag", "tool_count", "limits"]
+# engine 是 Engine::get_version_info() 的**原样透传**，键固定为
+#   {major, minor, patch, hex, status, build, hash, timestamp, string}
+# 版本串在 string（形如 "4.8-beta (custom_build)"），没有 version 这个键。
+# 为什么透传而不另造一个扁平结构：版本号只能有一个真相源，抄一遍就会漂；
+# 客户端想显示"4.8-beta"就读 string，想比较大小就读 major/minor/patch。
+#
+# tool_count == 当前会话可见工具数（能力位过滤之后），与 tools.list 默认档的 count 同源。
+# 它是**摘要**，用来让客户端判断"要不要再拉一次 tools.list"，不要拿它当工具清单。
+notes   = "必须是连接后第一个请求；失败则断开"
+
+[[method]]
+name    = "tools.list"
+thread  = "any"
+phase   = "discovery"
+summary = "列出当前会话可见的工具"
+params  = ["detail", "namespace", "etag"]
+result  = ["tools", "etag", "count"]
+# detail 三档，**默认 params**（实现见 dispatch/dispatcher.cpp:737-740）：
+#   names  → tools 是裸字符串数组，只要名字，最省带宽；
+#   params → tools 每项 {name, summary, capability, tier, params[], undo, dry_run, async}，
+#            params 元素 {name, type, required, default?, description, min?, max?}
+#            （default 只在声明有默认值时出现；min/max 只对 int 且有界时出现）；
+#   schema → 与 params 同形（schema 字段按契约暂省略，完整 draft-07 schema 走 tools.schema）。
+# 为什么默认 params 不是 names：agent 握手后第一件事就是"能调什么、要传什么"，
+# 只给名字它还得再来一次往返；names 留给"确认某工具在不在"的场景。
+# capability 是**单值字符串**（如 "scene.write"），不是能力组数组。
+# detail 取三档以外的值 → invalid_params(-32602)，data.param="detail"。
+notes   = "detail=names|params|schema，默认 params；带 etag 且未变则返回 {unchanged:true, etag}（不带 tools/count）"
+
+[[method]]
+name    = "tools.call"
+thread  = "main"
+phase   = "execution"
+summary = "按名调用工具（tools.list 的 schema 直接可用）"
+params  = ["name", "args", "timeout_ms", "dry_run", "confirm"]
+result  = ["ok", "result", "undo_seq", "ms", "dry_run"]
+notes   = "这是主要入口；顶层批量的数组元素格式同 request 帧"
+
+[[method]]
+name    = "tools.batch"
+thread  = "main"
+phase   = "execution"
+summary = "一次请求里串行执行多条工具调用；失败即停，并按需回滚已生效的步骤"
+params  = ["calls", "atomic"]
+result  = ["results", "applied", "rolled_back", "rolled_back_count", "non_undoable", "stopped_at", "partial"]
+# 为什么单独一条方法，而不是让客户端自己连续发 tools.call：
+#   agent 说"建一个节点、挂个脚本、连两条信号"时，中间失败会留下半个场景。批量的
+#   价值不在省往返，而在**失败时能把已经生效的步骤退回撤销栈**——那要求服务端知道
+#   "这几条属于一个意图"，客户端侧串行调用永远得不到这个信息。
+#
+# 失败语义（fail-fast）：遇到第一条失败的调用就停，后面的不再执行；results 只含已
+# 执行的那几条（含失败那条），stopped_at 是失败那条的下标——全部成功时它等于
+# calls 的长度。results[i] 与单次 tools.call 的回包同形（成功 {ok:true,result:...}，
+# 失败带 error 对象），所以客户端可以用同一套解析代码。
+#
+# 错误面只有一种：信封/参数不成立（calls 缺失或不在 1..32、元素不是对象、args 或
+# dry_run 类型不对、atomic 不是布尔）→ invalid_params(-32602)，整批一条都不执行。
+# **某条工具调用失败不是 RPC 错误**：它就在 results[stopped_at] 里，顶层仍是成功回包。
+#
+# 原子语义是**诚实的**：只有声明 undo=true 且本次真的产生了撤销步骤的工具能被回滚
+# （走撤销栈逐步 undo，实现经 editor.undo 工具，理由见 dispatch/dispatcher_batch.cpp
+# 的文件头）。已成功的步骤里只要有一条撤不回来（undo=false，如 fs.write），整次回滚
+# 被否决：rolled_back=false、rolled_back_count=0，那些下标进 non_undoable，并且
+# partial=true。不做"尽力回滚"，因为它会留下既非全成也非全退的中间态。
+#
+# applied 是**回滚前**的成功条数；净生效 = applied - rolled_back_count。partial 专门
+# 用来区分"没东西可回滚"与"回滚被否决、已生效的东西还留着"——只看 rolled_back=false
+# 分不清这两种情况。
+notes   = "calls 为 1..32 条，每条 {name, args?, dry_run?}；dry_run 逐条透传给对应工具"
+
+# 逐字段类型（机器可读）。上面的 params/result 是名字清单，这里给同一批字段的类型与
+# 含义，词表与 specs/tools/*.toml 的 [[tool.params]] 一致。键名用 param/return 而不是
+# params/returns，是为了不与上面的平铺列表撞同一个键（TOML 不允许同名键两种形状）。
+[[method.param]]
+name        = "calls"
+type        = "array"
+required    = true
+min         = 1
+max         = 32
+description = "要执行的调用，按数组顺序串行执行"
+
+[[method.param]]
+name        = "calls[].name"
+type        = "string"
+required    = true
+description = "工具名，语义同 tools.call 的 name；不存在或对当前会话不可见算这条调用失败"
+
+[[method.param]]
+name        = "calls[].args"
+type        = "object"
+required    = false
+description = "工具参数对象，交给与 tools.call 同一套 schema 校验"
+
+[[method.param]]
+name        = "calls[].dry_run"
+type        = "bool"
+required    = false
+description = "逐条透传给该工具；工具本身不支持 dry_run 时这条调用失败"
+
+[[method.param]]
+name        = "atomic"
+type        = "bool"
+required    = false
+default     = true
+description = "true = 失败时把已生效的步骤退回撤销栈；false = 停在失败处、一律不回滚"
+
+[[method.return]]
+name        = "results"
+type        = "array"
+description = "与单次 tools.call 回包同形；只含已执行的那几条（fail-fast）"
+
+[[method.return]]
+name        = "applied"
+type        = "int"
+description = "成功执行过的条数（回滚前）；净生效 = applied - rolled_back_count"
+
+[[method.return]]
+name        = "rolled_back"
+type        = "bool"
+description = "true = 已生效的步骤全部退回撤销栈；存在不可撤销步骤时为 false"
+
+[[method.return]]
+name        = "rolled_back_count"
+type        = "int"
+description = "实际退掉的撤销步骤数；未回滚时为 0"
+
+[[method.return]]
+name        = "non_undoable"
+type        = "array"
+description = "已生效却撤不回来的步骤下标（int 数组）；非空即意味着整次回滚被否决"
+
+[[method.return]]
+name        = "stopped_at"
+type        = "int"
+description = "停下的位置：失败那条的下标；全部成功时等于 calls 的条数"
+
+[[method.return]]
+name        = "partial"
+type        = "bool"
+description = "true = 批停了但仍有步骤保持生效（回滚被否决，或调用方关了 atomic）"
+
+[[method]]
+name    = "tools.schema"
+thread  = "any"
+phase   = "discovery"
+summary = "取单个工具的完整 JSON Schema（懒加载时用）"
+params  = ["name"]
+result  = ["schema"]
+
+[[method]]
+name    = "agent.subscribe"
+thread  = "main"
+phase   = "event"
+summary = "订阅事件流"
+params  = ["events", "min_interval_ms"]
+result  = ["subscribed"]
+
+[[method]]
+name    = "agent.unsubscribe"
+thread  = "main"
+phase   = "event"
+summary = "取消订阅"
+params  = ["events"]
+result  = ["subscribed"]
+
+[[method]]
+name    = "agent.stats"
+thread  = "any"
+phase   = "introspection"
+summary = "当前会话的统计：请求数、错误数、延迟直方图"
+params  = []
+result  = ["requests", "errors", "latency", "tasks"]
+
+[[method]]
+name    = "agent.llm.config"
+thread  = "main"
+phase   = "llm"
+summary = "读/改引擎内 LLM 配置；api_key 只写不回显，回包里只有 api_key_set"
+params  = ["endpoint", "model", "api_key", "max_steps", "max_tokens", "timeout_sec"]
+result  = ["config"]
+
+[[method]]
+name    = "agent.llm.start"
+thread  = "main"
+phase   = "llm"
+summary = "用引擎内配置的模型跑一轮任务：立刻返回 run_id，进展查 agent.llm.state"
+params  = ["prompt", "max_steps", "allow_danger"]
+result  = ["run_id", "steps"]
+
+[[method]]
+name    = "agent.llm.state"
+thread  = "main"
+phase   = "llm"
+summary = "当前/最近一轮 LLM 任务的状态与对话记录"
+params  = ["limit"]
+result  = ["running", "run_id", "step", "max_steps", "transcript", "final_text", "error", "usage", "images_sent"]
+
+[[method]]
+name    = "agent.llm.cancel"
+thread  = "main"
+phase   = "llm"
+summary = "取消正在跑的一轮 LLM 任务"
+params  = ["run_id"]
+result  = ["cancelled"]
+
+[[method]]
+name    = "agent.bye"
+thread  = "main"
+phase   = "teardown"
+summary = "主动关闭会话"
+params  = ["reason"]
+result  = ["closed"]
+
+# ===========================================================================
+# 保留方法（$ 前缀，仿 LSP）
+# ===========================================================================
+[[method]]
+name    = "$/cancel"
+thread  = "main"
+phase   = "control"
+summary = "取消一个进行中的请求"
+params  = ["id"]
+result  = []
+notes   = "取消是尽力而为；已完成则不生效"
+
+[[method]]
+name    = "$/progress"
+thread  = "main"
+phase   = "control"
+summary = "长任务的进度通知（服务端 → 客户端，通知帧）"
+params  = ["id", "done", "total", "phase"]
+result  = []
+
+# ===========================================================================
+# 事件（服务端主动推送的通知帧）
+# ===========================================================================
+[[event]]
+name    = "scene.changed"
+summary = "场景树结构或属性变化"
+fields  = ["added", "removed", "changed", "seq"]
+
+[[event]]
+name    = "scene.file_changed"
+summary = "场景文件在磁盘上变化（外部编辑/重载）"
+fields  = ["path", "kind"]
+
+[[event]]
+name    = "editor.selection_changed"
+summary = "编辑器选中项变化"
+fields  = ["nodes"]
+
+[[event]]
+name    = "editor.state_changed"
+summary = "打开的场景、主屏、运行状态变化"
+fields  = ["open_scenes", "main_screen", "is_running"]
+
+[[event]]
+name    = "engine.ready"
+summary = "引擎初始化完成，可接工具调用"
+fields  = ["version", "mode", "port"]
+
+[[event]]
+name    = "engine.shutting_down"
+summary = "引擎即将退出"
+fields  = ["reason"]
+
+[[event]]
+name    = "log"
+summary = "引擎日志（需要 engine.read + 显式订阅）"
+fields  = ["level", "source", "text"]
+
+[[event]]
+name    = "task.progress"
+summary = "异步任务进度"
+fields  = ["id", "done", "total", "phase"]
+
+[[event]]
+name    = "task.finished"
+summary = "异步任务结束"
+fields  = ["id", "ok", "error", "ms"]
+
+# ===========================================================================
+# 二进制旁路（docs/05 §12）
+#
+# 文本帧只给引用，实体走二进制帧。只在 > binary_threshold 时启用。
+# ===========================================================================
+[binary]
+enabled       = true
+header_layout = ["u8:kind", "u64:stream_id", "u32:total_len", "u32:chunk_offset"]
+kinds         = [
+  { id = 0x01, name = "blob_start", desc = "大载荷首块" },
+  { id = 0x02, name = "blob_chunk", desc = "后续块" },
+  { id = 0x03, name = "blob_end",   desc = "结束标记" },
+  { id = 0x04, name = "screenshot", desc = "PNG/JPEG 原始字节" },
+]
+reference_field = "__bin__"
+
+# ===========================================================================
+# 连接与超时
+# ===========================================================================
+[connection]
+handshake_timeout_ms = 5000
+# 60000 而不是 15000：心跳判定跑在 wslay_event_recv() **之前**
+# （上游 modules/websocket/wsl_peer.cpp:709-731，随后才是 :732 的 recv），
+# 而 poll() 挂在主线程每帧 → 主线程只要停顿超过 2×心跳（加载大场景、
+# 导入资源、调试器断点），就会把一个活着的客户端当成死连接硬关。
+# 15 s 只给 30 s 的容错窗口，实测不够；60 s 给 120 s。
+# M4 把 IO 搬进独立线程、poll 不再受主线程停摆影响后，回落到 15000。
+heartbeat_ms         = 60000
+idle_timeout_ms      = 120000
+max_peers            = 4
+token_required       = false      # 默认允许无 token（退化为 read-only）
+
+# 握手期约束（补自 tests/integration 的实现反馈：原规范只说"hello 必须第一个"，没说违规怎么处理）
+#
+# 未握手的连接只允许调用这些方法，其余一律回 pre_handshake_error。
+# 为什么是"回错误 + 断开"而不是"直接断开"：直接断连时客户端拿不到原因，
+# agent 会误以为网络抖动并重试；回 -32003 才能让它知道"我漏了握手"。
+# **为什么不是 -32011 precondition_failed**：-32011 保留给"真正的状态机错误"
+# （例如事务正开着不能 undo、没有打开的场景）。未握手不是"状态不满足"，
+# 而是"这条连接还没有调用资格"——语义上属能力位缺失，且 -32003 的
+# retry=never 能把"别重试，去握手"这个建议一并带给客户端。
+unauthenticated_methods = ["agent.hello"]
+pre_handshake_error     = -32003          # capability_denied（不是 -32011，见上）
+pre_handshake_policy    = "reply_then_close"   # reply_then_close | close_only
+
+# ===========================================================================
+# 超时与中断语义（M4）
+#
+# 动词要精确：**超时是"我们不再等"，中断是"我们让它停"**。两者对客户端
+# 的意义完全不同，所以响应里必须能分辨（interrupted 字段）。
+#
+# 为什么只能是协作式中断：工具函数跑在主线程的引擎 C++ 栈上，强行终止
+# （TerminateThread / 长跳）会留下半改的 Node 和半进撤销栈的 action ——
+# 比不中断危险得多。所以 dispatcher 只提供一个"该不该停"的查询口
+# （ToolContext::cancelled()），由工具在自己长循环的安全点上查。
+# ===========================================================================
+[timeout]
+param_default_ms   = 0            # 0 = 不设超时（客户端没给 timeout_ms 时的行为）
+cooperative        = true         # 中断必须由工具主动检查
+checkpoint_hint    = "长循环里每 64~256 个元素查一次 ctx.cancelled()：原子读 ~1ns，摊到每个元素 <0.02ns"
+# 三种结局，客户端按 (interrupted, completed) 分辨：
+#   (true,  false) → 工具查了标志、干净提前返回；data 里有 by=timeout|cancel
+#   (false, true)  → 工具没查标志、已经跑完；副作用可能已发生，结果仍在 data.result
+#   (false, false) → 工具报错且与超时无关（普通失败）
+outcomes = ["interrupted_partial", "completed_uninterruptible", "plain_error"]
+# 为什么超时后仍要回 data.result：藏起来只会让 agent 更想重试一次已经生效的写操作。
+# 反过来，把超时当成功更糟 —— agent 会以为"改完了"，而实际上它可能只做了一半。
+completed_result_in_data = true
+# $/cancel 对"正在执行"的请求：主线程是单线程的，请求执行期间没有第二次分发，
+# 所以 cancel 标志实际只能在**下一个请求开始时**被看到（或者工具跑在 worker 上时）。
+# 我们仍然如实回 interruptible/interrupt_requested 两个字段，而不是假装成功取消。
+cancel_during_execution = "best_effort"    # best_effort | unsupported
+
+# ===========================================================================
+# 参数校验语义（补自 tests/integration 的实现反馈）
+#
+# 这条必须机器可读：`tools/*.toml` 里每个参数都有 min/max，
+# 但"超界是夹取还是报错"原来没写，实现和测试各自猜，猜出分歧是必然的。
+# ===========================================================================
+[params]
+out_of_range      = "reject"     # reject = 回 invalid_params(-32602)；clamp = 静默夹到边界
+unknown_param     = "reject"     # 未知参数名一律拒绝，不忽略
+null_means_absent = true         # 显式 null 等同省略，取默认值
+
+# ---------------------------------------------------------------------------
+# JSON 数字归一化：实现细节泄漏进协议的地方
+#
+# Godot 的 JSON 解析器把**每一个** JSON 数字都存成 Variant::FLOAT
+# （core/io/json.cpp:391-396 用 String::to_float() 读出 double，随后直接塞进
+# Variant，全程没有"这个数字没有小数点所以它是整数"的判断）。
+# 所以客户端发 `"id": 1` 或 `"depth": 2`，到校验层是 FLOAT 1.0 / 2.0。
+#
+# 我们因此在**分类前**做一次归一化：恰好是整数、且 |v| <= 2^53 的浮点
+# 归一化成 INT（2^53 是 double 能精确表示连续整数的边界，超过它就有精度风险，
+# 一律按"不是整数"处理 → invalid_params）。这样 `"id": 1` 与 `"depth": 2`
+# 能像原生整数一样工作，而 `"depth": 2.5` 仍然被拒。
+#
+# 客户端不必知道这条：它照常发 JSON 数字就行。但**写协议的人必须知道**——
+# 任何"服务端收到的数字是 INT 还是 FLOAT"的断言都会错，别据此写规范。
+# 回显同理：输出侧把"看起来是整数的 FLOAT"归一化回 INT（`"id":1` 而不是
+# `"id":1.0`，带小数部分的原样返回，因为 JSON-RPC §4 允许 Number 型 id）。
+# 实现见 dispatch/tool_registry.h 的 coerce_int() / normalize_json_integer()。
+json_numbers_parse_as_float = true   # 线上所有数字解析后都是 FLOAT，须归一化
+json_integral_float_max     = 9007199254740992   # 2^53：归一化上限，超了按非整数拒绝
+#
+# 为什么 out_of_range 选 reject 而不是 clamp：
+# 静默夹取会让 agent 以为自己看到了完整的场景树（depth=99 → 实际 8 层），
+# 基于不完整数据做的判断会连错一串后续决策。宁可让它失败一次并读到 hint。
+# 唯一例外是 limit：超出上限时**不报错**而是截断并置 truncated=true，
+# 因为"结果太多"本身是有效信息，不是调用方的错误。
+
+# ===========================================================================
+# MCP 映射（控制面用，docs/05 §13）
+# ===========================================================================
+[mcp]
+tool_name_style = "snake_case"    # scene.node.create → scene_node_create
+strip_prefix    = ""
+include         = ["read", "write"]         # 按 specs/capabilities.toml 的能力组筛，不是按工具名后缀
+exclude_ns      = []
+result_wrap     = "content_text"            # 结果放 content[0].text，便于 LLM 读
+max_result_chars = 200000                   # 超了截断并标记 truncated

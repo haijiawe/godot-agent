@@ -1,0 +1,571 @@
+# ============================================================================
+# specs/tools/scene.toml — scene 命名空间的工具定义
+#
+# 一个命名空间一个文件。tools/gen-schema.py 从这里生成：
+#   - Rust 侧：control-plane/crates/schema/src/tools.gen.rs（MCP tools/list 与 function-calling schema）
+#   - C++ 侧：参数校验表是**手写**的（tools/builtin/*.cpp 里的 k*Params 表），
+#     由 `python tools/gen-schema.py --check` 与 Rust 侧对齐时校验不一致就报错。
+#     没有"每个工具一个生成目录"这种东西，别去找。
+#
+# 字段
+#   name       工具全名，点分。第一段必须等于命名空间（= 文件名）
+#   summary    给 LLM 看的一句话。这决定 agent 会不会选对工具 —— 写清楚！
+#   details    更长的说明（可选）。只在 summary 不足以区分时写
+#   capability 需要的能力位（见 specs/capabilities.toml）
+#   tier       T1 = 核心（必须手写打磨）；T2 = 扩展；T3 = 反射兜底
+#   undo       是否进 UndoRedo action。true 必须实现逆操作（docs/07 §2）
+#   dry_run    是否支持预演。undo=true 的工具必须 true
+#   async      是否可能超过一帧预算（走分片任务）
+#   errors     该工具可能返回的业务错误码（从 protocol.toml 引用 name）
+#   params     参数定义；required 缺省为 false
+#   returns    结果字段说明
+#
+# 参数类型：string int float bool array object handle path enum
+# 统一参数名（docs/06 §3）：handle, path, name, type, parent, properties,
+#   depth, limit, filter, dry_run, timeout_ms, confirm
+#
+# 五条全局约定（写在这里，省得每个工具重复一遍）
+#
+#   1. `undo_seq` **不在** result 里，在响应信封里（`{ok, result, undo_seq, ms, dry_run}`）。
+#      它是"这一步在撤销栈里的序号"，所有写工具共用同一种回传方式；0 表示
+#      这次调用没有产生可撤销步骤（回的是 null，不是 0——0 会被误读成"第 0 步"）。
+#      期望在 result 里找它的客户端会找不到，所以专门写在这里。
+#
+#   2. 一切 `path` 字段都是**逻辑路径**（`/root/Main/Box`），不是编辑器内部路径。
+#      拿不到逻辑路径时（节点不在当前编辑场景内）额外返回 `path_is_logical = false`，
+#      且该键**只在 false 时出现**——它的存在本身就是"这串路径不能跨会话复用"的信号。
+#      规则全文见 docs/06 §3.3.1。
+#
+#   3. `task_id` 在 M4 任务队列落地前**不返回**。返回一个恒为 null 的字段会让
+#      agent 以为该轮询它，所以宁可不出现。
+#
+#   4. 句柄有两种失败，别混为一谈（M3 实测裁决）：
+#        `not_found`(-32007)   这个句柄**从来没发过**给本会话（或属于别的会话）。
+#                              客户端传了一个自己编的数，或从别的会话抄来的数。
+#        `stale_handle`(-32006) 句柄**发过**，但它指向的对象已经不在树上了
+#                              （被别的工具删了、被用户删了、场景重载了）。
+#      对 agent 的区别是行动不同：前者说明"你在编句柄"，该回头看 tools.list /
+#      重取；后者说明"世界变了"，该重新读取场景再决定。合成一个码会让这两类
+#      完全不同的自纠动作变成同一个。
+#
+#      **stale 不是永久状态**（真机实测）：`scene.node.delete` 只把节点从树上摘下来，
+#      对象本身被撤销栈的 undo reference 保活着，所以"对象还活着但不在树上"也算
+#      stale。撤销（undo 侧的 add_child）把节点挂回树上之后，**同一个句柄号会自动
+#      恢复可用**。所以 agent 看到 stale_handle 的正确反应是"重读场景"，
+#      而不是"这个号永久废了"。
+#
+#   5. 属性值的**读方向**与写方向对称（规则表见 docs/06 §3.3.2）：
+#      Vector2/2i → `{x,y}`，Vector3/3i → `{x,y,z}`，Vector4 → `{x,y,z,w}`，
+#      Color → `"#rrggbbaa"`，Rect2/2i → `{x,y,w,h}`，其余类型原样。
+#      **不允许**把 Vector3 序列化成 "(0, 2, 0)" 这种字符串：那样 agent 既不能
+#      直接改一个分量，也不能把读到的值原样写回去（读-改-写闭环会断）。
+# ============================================================================
+
+namespace = "scene"
+description = "场景树与节点：读取结构、查询节点、增删改节点、连信号"
+
+# ===========================================================================
+# 读（T1）
+# ===========================================================================
+
+[[tool]]
+name       = "scene.tree.get"
+summary    = "读取场景树结构。返回节点层级、类型、名称；默认不返回属性值（用 scene.node.get 取）"
+capability = "scene.read"
+tier       = "T1"
+undo       = false
+dry_run    = false
+async      = false
+errors     = ["stale_handle", "not_found", "precondition_failed", "quota_exceeded"]
+
+[[tool.params]]
+name        = "root"
+type        = "handle"
+required    = false
+description = "从这个节点开始遍历。省略则用当前编辑场景的根"
+
+[[tool.params]]
+name        = "depth"
+type        = "int"
+required    = false
+default     = 2
+min         = 0
+max         = 8
+description = "向下展开的层数。0 = 只有起点本身"
+
+[[tool.params]]
+name        = "limit"
+type        = "int"
+required    = false
+default     = 500
+min         = 1
+max         = 5000
+description = "最多返回节点数。超出则 truncated=true"
+
+[[tool.params]]
+name        = "filter"
+type        = "object"
+required    = false
+description = "只返回匹配的节点：{type: \"Node3D\", name_contains: \"Enemy\"}。name_contains 是大小写不敏感的子串；用默认根时起点节点自身也参与匹配"
+
+[[tool.returns]]
+fields = ["nodes", "truncated", "total_matched", "root_path"]
+
+# ---------------------------------------------------------------------------
+
+[[tool]]
+name       = "scene.node.get"
+summary    = "读取单个节点的属性。默认只返回非默认值（省 token）；要全部给 include_defaults=true"
+capability = "scene.read"
+tier       = "T1"
+undo       = false
+dry_run    = false
+async      = false
+errors     = ["stale_handle", "not_found"]
+
+[[tool.params]]
+name        = "handle"
+type        = "handle"
+required    = true
+description = "节点句柄（从 scene.tree.get / scene.node.find 得到）"
+
+[[tool.params]]
+name        = "properties"
+type        = "array"
+required    = false
+description = "只取这些属性。省略则返回全部非默认值。元素为 string"
+
+[[tool.params]]
+name        = "include_defaults"
+type        = "bool"
+required    = false
+default     = false
+description = "true = 返回全部属性（Node3D 有 100+，慎用）"
+
+[[tool.params]]
+name        = "deep"
+type        = "bool"
+required    = false
+default     = false
+description = "true = Resource 属性展开为内容而非路径"
+
+[[tool.returns]]
+fields = ["type", "name", "path", "owner_path", "properties", "children_count", "signals"]
+
+# ---------------------------------------------------------------------------
+
+[[tool]]
+name       = "scene.node.find"
+summary    = "按名称/类型/路径查节点，返回句柄。agent 拿句柄的标准方式"
+capability = "scene.read"
+tier       = "T1"
+undo       = false
+dry_run    = false
+async      = false
+errors     = ["stale_handle", "not_found", "precondition_failed", "quota_exceeded"]
+
+[[tool.params]]
+name        = "path"
+type        = "string"
+required    = false
+description = "节点绝对路径，如 /root/Main/Player。给了就忽略其它条件"
+
+[[tool.params]]
+name        = "name"
+type        = "string"
+required    = false
+description = "节点名（精确匹配）"
+
+[[tool.params]]
+name        = "type"
+type        = "string"
+required    = false
+description = "类名或基类名（含继承匹配），如 Node3D"
+
+[[tool.params]]
+name        = "under"
+type        = "handle"
+required    = false
+description = "只在这个子树里找"
+
+[[tool.params]]
+name        = "limit"
+type        = "int"
+required    = false
+default     = 20
+min         = 1
+max         = 1000
+description = "最多返回匹配数"
+
+[[tool.returns]]
+fields = ["matches", "count", "truncated"]
+# count 的语义写死：count == matches.size()，**不是**匹配总数。
+# "还有更多"只能由 truncated 表达——想让 agent 知道总量就得自己翻页，
+# 而翻页的成本要对调用方可见（它可以选择加 limit 重查）。
+# 为什么不像 scene.tree.get 那样给 total_matched：这两个字段是**有意区分**的。
+# tree.get 遍历整棵子树顺便能数全，多一个整数几乎免费；find 可能是
+# 在类继承链上做全库扫描，"顺便数完"就等于取消了 limit 的早停
+# （实现里确实没数，见 engine/modules/agenthost/tools/builtin/scene_tools.cpp:655-657）。
+notes  = "matches 元素为 {handle, path, type, name}；count == matches.size()（不是匹配总数），还有更多只看 truncated"
+
+# ---------------------------------------------------------------------------
+
+[[tool]]
+name       = "engine.classdb.describe"
+summary    = "反射查询某个类有哪些属性/方法/信号/枚举。agent 想用没见过的类时先查这里"
+capability = "engine.read"
+tier       = "T1"
+undo       = false
+dry_run    = false
+async      = false
+errors     = ["not_found"]
+
+[[tool.params]]
+name        = "class"
+type        = "string"
+required    = true
+description = "类名，如 Node3D / Control / Resource"
+
+[[tool.params]]
+name        = "detail"
+type        = "enum"
+required    = false
+default     = "properties"
+values      = ["properties", "methods", "signals", "constants", "all"]
+description = "查哪一部分"
+
+[[tool.params]]
+name        = "include_inherited"
+type        = "bool"
+required    = false
+default     = true
+description = "是否包含父类成员"
+
+[[tool.returns]]
+fields = ["class", "inherits", "properties", "methods", "signals", "constants"]
+notes  = "properties 元素含 name/type/hint/default；methods 含 name/args/return，默认值在 args[i].default（没有顶层 defaults 数组）"
+
+# ---------------------------------------------------------------------------
+
+[[tool]]
+name       = "engine.classdb.create"
+summary    = "通过 ClassDB 反射动态实例化任意可实例化的类（材质/网格等子资源），返回句柄。只构造对象，不调用任何方法"
+capability = "engine.reflect.create"
+tier       = "T3"
+undo       = false
+dry_run    = true
+async      = false
+errors     = ["not_found", "invalid_params", "precondition_failed", "quota_exceeded"]
+
+[[tool.params]]
+name        = "class"
+type        = "string"
+required    = true
+description = "要实例化的类名，如 StandardMaterial3D / BoxMesh / RefCounted"
+
+[[tool.returns]]
+fields = ["handle", "class", "inherits", "is_resource", "is_refcounted"]
+notes  = "dry_run 改回 {class, inherits, would_create=true, dry_run=true}，不实例化、不发句柄、不占配额。类不存在 → not_found（data.class）；不可实例化（抽象类/引擎内部类）→ invalid_params（data.class + data.fix 指向 describe）；ClassDB 标记可实例化但构造返回空 → precondition_failed；租约配额满 → quota_exceeded（data.limit/data.leases，对象已释放不留泄漏）。造出的对象是游离的（不在树上、不进撤销栈），由句柄表保活，句柄条目回收（对象死亡/断连释放最后一份租约）时一并释放——所以 undo=false：它不改场景树，没有可撤销的动作。v1 不做构造参数：args 键按未知参数拒 -32602。安全边界：只运行引擎自己的 C++ 构造函数，绝不调用任意方法、不执行脚本——这是它进危险档而 reflect.call/reflect.write 只留 full 档的分级依据（specs/capabilities.toml [group.reflect]）"
+
+# ===========================================================================
+# 写（T1，全部 undo=true + dry_run=true）
+# ===========================================================================
+
+[[tool]]
+name       = "scene.node.create"
+summary    = "创建节点并挂到父节点下。整个调用是一个 UndoRedo action，Ctrl+Z 一次全撤"
+capability = "scene.write"
+tier       = "T1"
+undo       = true
+dry_run    = true
+async      = false
+errors     = ["stale_handle", "not_found", "invalid_params", "conflict", "precondition_failed"]
+
+[[tool.params]]
+name        = "parent"
+type        = "handle"
+required    = false
+description = "父节点句柄。省略则挂到当前编辑场景根"
+
+[[tool.params]]
+name        = "type"
+type        = "string"
+required    = true
+description = "要创建的类名，如 Node3D、Sprite2D。必须是 Node 的派生类"
+
+[[tool.params]]
+name        = "name"
+type        = "string"
+required    = false
+description = "节点名。省略用类名；重名时自动加序号（见 warnings）"
+
+[[tool.params]]
+name        = "properties"
+type        = "object"
+required    = false
+description = "创建后立即设置的属性，如 {position: [0,2,0]}。JSON → 引擎类型的转换表见 docs/06-tool-surface.md §3.3.2（Vector3 可用数组或同名对象）"
+
+[[tool.params]]
+name        = "owner"
+type        = "handle"
+required    = false
+description = "设置 owner（影响场景保存）。省略 = 编辑场景根"
+
+[[tool.params]]
+name        = "count"
+type        = "int"
+required    = false
+default     = 1
+min         = 1
+max         = 100
+description = "批量创建同名节点数。上限 100；更大的批量要等 M4 的任务队列（届时上限放开并返回 task_id）"
+
+[[tool.returns]]
+fields = ["handles", "paths", "warnings"]
+notes  = "count 上限 100 是 M1-M3 的临时上限：没有任务队列时，一次同步创建上千个节点会卡住主线程。task_id 字段要等 M4 加上任务基础设施后再出现，现在不返回它——返回一个恒为 null 的字段会让 agent 以为可以轮询它。"
+
+# ---------------------------------------------------------------------------
+
+[[tool]]
+name       = "scene.node.delete"
+summary    = "删除节点（含子树）。可撤销：Ctrl+Z 恢复节点、owner 与 index。超过 10 个节点需要确认"
+capability = "scene.write"
+tier       = "T1"
+undo       = true
+dry_run    = true
+async      = false
+errors     = ["stale_handle", "not_found", "confirmation_required", "precondition_failed"]
+
+[[tool.params]]
+name        = "handle"
+type        = "handle"
+required    = true
+description = "要删的节点"
+
+[[tool.params]]
+name        = "include_children"
+type        = "bool"
+required    = false
+default     = true
+description = "false = 只删自己并把子节点上移（少见，但需要明确）"
+
+[[tool.returns]]
+fields = ["removed", "removed_nodes", "removed_subtree_nodes"]
+notes  = "removed = 本次真正从树里摘掉的节点总数（含子树，int）；removed_nodes = 被删的那些根节点（[{handle,path,type}]，给日志与撤销核对用）；removed_subtree_nodes = 其中属于子树的后代数量（int）。三个数满足 removed == len(removed_nodes) + removed_subtree_nodes。早期实现把 removed 填成了节点对象，与这里的 int 冲突，以本行为准。**removed_nodes[].handle 是「刚被删掉的那个节点」的标识，它已经是 stale 状态**（见文件头全局约定第 4 条），不能拿它继续调其它工具；要继续操作请用撤销后的新句柄，或按路径重新查找。删除范围超过 10 个节点时回 confirmation_required（-32012），data.node_count/threshold 写清影响范围；令牌由 dispatcher 签发，客户端放进 **tools.call 的 params.confirm** 重发（不是 args 里的 confirm）。dry_run 不触发确认门。"
+
+# ---------------------------------------------------------------------------
+
+[[tool]]
+name       = "scene.node.set"
+summary    = "设置节点属性。只写传入的属性；每项都会生成对应的 undo"
+capability = "scene.write"
+tier       = "T1"
+undo       = true
+dry_run    = true
+async      = false
+errors     = ["stale_handle", "not_found", "invalid_params", "precondition_failed"]
+
+[[tool.params]]
+name        = "handle"
+type        = "handle"
+required    = true
+description = "目标节点"
+
+[[tool.params]]
+name        = "properties"
+type        = "object"
+required    = true
+description = "属性名 → 新值。JSON → 引擎类型的转换表见 docs/06-tool-surface.md §3.3.2：Vector2/3/4、Color、Rect2 都接受数组形式，所以 {position: [0,2,0]} 合法；表外的类型回 invalid_params 并带 data.expected/data.got/data.property"
+
+[[tool.returns]]
+fields = ["changed", "old_values"]
+
+# ---------------------------------------------------------------------------
+
+[[tool]]
+name       = "scene.node.reparent"
+summary    = "换父节点。同时处理变换保持（keep_global_transform）与 index 恢复"
+capability = "scene.write"
+tier       = "T1"
+undo       = true
+dry_run    = true
+async      = false
+errors     = ["stale_handle", "not_found", "invalid_params", "conflict", "precondition_failed"]
+
+[[tool.params]]
+name        = "handle"
+type        = "handle"
+required    = true
+description = "要移动的节点"
+
+[[tool.params]]
+name        = "new_parent"
+type        = "handle"
+required    = true
+description = "新父节点"
+
+[[tool.params]]
+name        = "index"
+type        = "int"
+required    = false
+default     = -1
+min         = -1
+max         = 1000000
+description = "在新父下的位置。-1 = 末尾。只接受 -1 或 >=0：任意其它负数是 Godot 的“从尾部数”隐含语义，不对外暴露"
+
+[[tool.params]]
+name        = "keep_global_transform"
+type        = "bool"
+required    = false
+default     = true
+description = "true = 世界坐标不变（视觉上不动）"
+
+[[tool.returns]]
+fields = ["old_parent_path", "old_index"]
+
+# ---------------------------------------------------------------------------
+
+[[tool]]
+name       = "scene.signal.connect"
+summary    = "连接信号到目标方法。比手写 connect 语句更安全（校验目标存在）"
+capability = "scene.write"
+tier       = "T2"
+undo       = true
+dry_run    = true
+async      = false
+errors     = ["stale_handle", "not_found", "invalid_params", "conflict", "precondition_failed"]
+
+[[tool.params]]
+name        = "handle"
+type        = "handle"
+required    = true
+description = "发出信号的节点"
+
+[[tool.params]]
+name        = "signal"
+type        = "string"
+required    = true
+description = "信号名，如 pressed、body_entered"
+
+[[tool.params]]
+name        = "target"
+type        = "handle"
+required    = true
+description = "接收方法所在的对象"
+
+[[tool.params]]
+name        = "method"
+type        = "string"
+required    = true
+description = "目标方法名。必须已存在且有对应参数个数"
+
+[[tool.params]]
+name        = "flags"
+type        = "int"
+required    = false
+default     = 0
+min         = 0
+max         = 15
+description = "ConnectFlags：1=DEFERRED, 2=PERSIST, 4=ONE_SHOT, 8=REFERENCE_COUNTED。上限 15 = 4 个位全开"
+
+[[tool.returns]]
+fields = ["connection"]
+
+notes = """
+同一对 (handle, signal, target, method) 已经连接过时回 `conflict`(-32014)，并在 data 里给两个键：
+
+  data.reason   = "already_connected"   # 机器可读，snake_case，客户端按它分支
+  data.conflict = "树形菜单 -> 树形菜单::queue_free（flags=0）"   # 人能读，进日志/给人看
+
+为什么两个键都要：`reason` 让客户端能写 if/else（且不会被文案改动打断），
+`conflict` 让日志一行就能看懂到底撞在哪。只给 reason 的日志没法排查，
+只给 conflict 的客户端只能做字符串匹配。
+
+**为什么是 conflict 而不是直接成功**：连接是幂等的（重复 connect 引擎会拒绝），
+但"我以为我新建了一条连接、其实复用了旧的"是危险误解——旧连接可能带不同的
+flags（比如 ONE_SHOT），行为完全不同。所以如实报冲突，让调用方自己决定要不要
+先 disconnect。
+
+**为什么不是 internal_error**：早期实现直接调 connect，引擎在 commit 阶段报错，
+我们把它归成 internal_error(-32603)。那是在说"引擎有 bug"，其实是"你重复做了
+同一件事"，agent 会去重试并永远失败。
+"""
+
+# ===========================================================================
+# 编辑器状态（T1，不进 undo 的部分单独标注）
+# ===========================================================================
+
+[[tool]]
+name       = "editor.undo"
+summary    = "执行撤销。可指定只撤销 agent 自己做的操作（默认）或用户历史"
+capability = "editor.undo"
+tier       = "T1"
+undo       = false
+dry_run    = false
+async      = false
+errors     = ["precondition_failed"]
+
+[[tool.params]]
+name        = "steps"
+type        = "int"
+required    = false
+default     = 1
+min         = 1
+max         = 100
+description = "撤销几步"
+
+[[tool.params]]
+name        = "agent_only"
+type        = "bool"
+required    = false
+default     = true
+description = "true = 只撤 agent 的历史（action 名带 [agent] 前缀）"
+
+[[tool.returns]]
+fields = ["undone", "action_names"]
+
+# ---------------------------------------------------------------------------
+
+[[tool]]
+name       = "editor.selection.get"
+summary    = "读用户当前选中了哪些节点。写工具前用它判断用户可能在说什么"
+capability = "editor.select"
+tier       = "T1"
+undo       = false
+dry_run    = false
+async      = false
+errors     = []
+
+# 无参数：省略所有 [[tool.params]] 块即可
+
+[[tool.returns]]
+fields = ["nodes"]
+notes  = "nodes 元素为 {handle, path, type, name}"
+
+# ---------------------------------------------------------------------------
+
+[[tool]]
+name       = "editor.scene.open"
+summary    = "打开一个场景文件。会改变编辑器界面（问用户是否要这个前先用 scene.* 读）"
+capability = "editor.scene"
+tier       = "T2"
+undo       = false
+dry_run    = true
+async      = false
+errors     = ["path_denied", "not_found", "conflict"]
+
+[[tool.params]]
+name        = "path"
+type        = "path"
+required    = true
+description = "res:// 下的 .tscn 路径"
+
+[[tool.params]]
+name        = "reload"
+type        = "bool"
+required    = false
+default     = false
+description = "true = 重新从磁盘加载。当前场景有未保存修改时直接拒绝（conflict -32010），不会走确认门——因为丢的是**别人的**未保存内容，不该由 agent 签字放行"
+
+[[tool.returns]]
+fields = ["root_handle", "path", "dirty"]

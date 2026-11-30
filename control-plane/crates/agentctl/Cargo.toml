@@ -1,0 +1,26 @@
+# agentctl —— 引擎工具面的调试命令行。
+#
+# 依赖策略与 client / mcp 一致：**零第三方 crate**。
+# 不引 clap：参数解析是手写的（见 src/cli.rs），理由不是省依赖的体积，
+# 而是这台构建机走代理才能出网——一旦引入需要联网下载的依赖，
+# `cargo build --offline` 就直接失败，而这个工具存在的意义恰恰是
+# "在离线机器上把协议验证清楚"。
+#
+# 需要的能力都已经在 workspace 里：
+#   - JSON / 错误码 / 方法名常量：agenthost-protocol（从 specs/protocol.toml 生成）
+#   - WebSocket + 握手 + RpcError：agenthost-client（agentctl 自己**不做传输**）
+[package]
+name = "agenthost-agentctl"
+description = "引擎工具面的调试命令行：hello / list / call / stats / batch / repl"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+
+[[bin]]
+name = "agentctl"
+path = "src/main.rs"
+
+[dependencies]
+agenthost-protocol = { path = "../protocol" }
+agenthost-client = { path = "../client" }

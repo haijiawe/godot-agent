@@ -1,0 +1,10 @@
+[package]
+name = "agenthost-schema"
+description = "工具 schema：specs/tools/*.toml 的 Rust 投影"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+
+[dependencies]
+agenthost-protocol = { path = "../protocol" }

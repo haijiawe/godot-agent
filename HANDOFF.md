@@ -1,0 +1,311 @@
+<!--
+dir
+purpose: 项目根：人和 agent 的入口（README / AGENTS / HANDOFF）与元配置
+owner: root
+layer: 0
+depends: []
+forbidden: []
+-->
+# 交接说明 —— 新会话从这里开始
+
+这份文件是**给下一个会话（人或 agent）的第一份读物**。它只写"现在真实是什么样、
+从哪继续、怎么验证"。设计理由在 `docs/`，硬规则在 `AGENTS.md`，这里不复述。
+
+最后更新：2026-11-30（script.create / script.patch 落地后）。当前提交见 `git log -1`；本文件随每次功能提交一起改。
+
+---
+
+## 0. 一分钟现状
+
+引擎内模块（C++）+ Rust 控制面 + Python 验证脚本，**全部已落地并在真机上跑通**：
+
+- 工具面 **57 个 / 134 个参数**，规格里的每一个都真机可见、可用。
+- 十套真机集成测试全绿：**M1 277 / M3 134 / UI 113 / T3 134 / M4 71 / game 52 / runtime 47
+  / batch 81 / logs 39 / script 87**，0 失败（T3 / logs / script 各 1 条已知 WARN）。
+- 真模型验收：`llm_e2e.py` 九条 9/9；`llm_bigscene.py` 400 兄弟 + 12 层深链 3/3。
+- 引擎内 LLM 循环（`agent.llm.*` + 停靠面板）真机跑通。
+- **视觉闭环真机跑通**：截图工具的 base64 转成 `image_url` 内容块发给模型，
+  `llm_vision.py` 4/4（模型答出只在像素里的"橙色球"，`images_sent=1`）。
+- **script 工具链补全**：`script.create` / `script.patch` / `script.test_run`
+  三个工具一条链；真机 `--tests script` 87/87，覆盖覆盖确认门、唯一匹配、
+  write-then-run 的缓存失效（`CACHE_MODE_IGNORE` 重载）。
+- `dist/` 可分发，`tools/package.py --check` 八项全绿。
+- 工作树干净，`main` 一支（提交数见 `git rev-list --count HEAD`），
+  remote 为 `https://github.com/haijiawe/godot-agent`（**私有**）。
+
+**唯一没有实现的是"危险/反射工具族"里的一部分**（能力位已授予但没有工具），
+以及协议规格里的二进制旁路。见 §4。
+
+### 0.1 开发到哪了（2026-11-24 快照；2026-11-30 补 script 三件）
+
+按 `docs/18` §7 的排序，第 1、2 条已完成，另外补掉两个散落缺口：
+
+| docs/18 §7 | 状态 |
+|---|---|
+| ① 运行时闭环（冻结时钟 / 注入命名 action / 读运行时状态） | ✅ 提交 `1bc0699`（runtime 五个工具） |
+| ② 快赢三件：`tools.batch` / `script.test_run` / `logs.read`+`logs.list` | ✅ 本次提交 |
+| ④ 域宽度（script 三件） | ✅ 2026-11-30（`script.create` / `script.patch`；animation、TileMap/GridMap 仍未做） |
+| — 补：`scene.node.set` 的 OBJECT 属性赋值（docs/16 §7.58） | ✅ 本次提交（G11 从缺口探针转为 22 条正例） |
+| — 补：游戏运行模式必然崩溃（`EditorNode` 裸解引用） | ✅ 提交 `e848893`，并有常驻回归 `--tests game` |
+
+**下一步从这里接**（都还没做）：
+
+1. **③ 视觉**：✅ 2026-11-29 完成。`tool_result_to_content` 按类型分流：文本仍截
+   6000 字符；截图（`base64`+`width`+`height`）摘掉 base64，作为下一条 user 消息的
+   `image_url` 内容块发给模型，模型看过即从历史移除。真机 `llm_vision.py` 4/4。
+   外部客户端的二进制旁路仍未接（那是传输优化，不是"看图"的前提）。
+2. **④ 域宽度（续）**：animation、TileMap / GridMap（`script.create` / `script.patch` 已完成）。
+3. **⑤ 可选**：薄插件原型，量"深 fork 到底比插件多拿了什么"（docs/18 §5）。
+4. 散落：**步进 N 帧**（同步工具在一帧内等不了 N 帧，要走 M4 任务队列分帧）；
+   二进制旁路（`__bin__` 引用 + 出站帧）规格已定、实现未接。
+
+### 0.2 这台验证机（2026-11-29，与 §1 的开发机不同）
+
+这台机器上 **没有** `D:\Godot` / `D:\GodotAgent` / `.git`，视觉闭环是在下面这套上验证的：
+
+| 东西 | 路径 |
+|---|---|
+| 引擎源码树 | `D:\godot-master\godot-master`（4.8 beta，`version.py` major 4 minor 8，无 `.git`、无 `bin`） |
+| 模块挂载 | `D:\godot-master\godot-master\modules\agenthost` → 本仓库 `engine\modules\agenthost`（junction） |
+| 引擎产物 | `D:\godot-master\godot-master\bin\godot.windows.editor.x86_64.exe`（及 `.console.exe`） |
+| 工具链 | VS BuildTools `D:\Dev\VSBuildTools`（MSVC 14.44）/ Python `D:\Dev\Python315` / SCons 4.11.1（`pip --isolated install --target %TEMP%\scons_pkg`） |
+| 构建命令 | `PYTHONPATH=%TEMP%\scons_pkg python -c "import sys; from SCons.Script import main; sys.exit(main())" platform=windows target=editor accesskit=no d3d12=no -j6`（在源码树根） |
+| LLM 网关 | `http://127.0.0.1:3425/v1/chat/completions`，模型 `auto/deepseek-v4.1-flash`，key 任意（本机回环） |
+
+**补丁 0002 已应用在这棵源码树上**（不应用则 `runtime_tools.cpp` 编译不过）；换一棵源码树
+先按 `engine/patches/` 打 0001/0002。构建产物与对象文件留在源码树里，未清理——它本来就是
+一次性的验证树。这台机器上 `-j14` 会随机出现无输出的 `Error 1`（疑似内存压力），`-j6` 稳定。
+
+---
+
+## 1. 环境：这台机器上唯一正确的路径
+
+| 东西 | 在哪 | 说明 |
+|---|---|---|
+| 本仓库（git） | `D:\GodotAgent` | 我们写的全部东西在这里 |
+| 引擎源码 + 构建树 | `D:\Godot` | 上游 `godotengine/godot` 浅克隆，HEAD `4d0d43b77d`，**只读**，不要在里面写我们的代码 |
+| 模块挂载 | `D:\Godot\modules\agenthost` → `D:\GodotAgent\engine\modules\agenthost` | **Junction**：改本仓库的文件立刻在构建树可见，不需要拷贝 |
+| 构建产物 | `D:\Godot\bin\godot.windows.editor.x86_64.exe`（+ `.console.exe`） | 测试用 `.console.exe`（日志进标准输出，出问题看得见） |
+| 分发包 | `D:\GodotAgent\dist\`（gitignore） | `tools/package.py` 产出 |
+
+**这台机器上 `engine/godot/` 并不存在**：`README.md` 里"挂成 `engine\godot`"写的是通用做法，
+我们实际用的是**反向挂载**——把我们的模块 Junction 进上游构建树（上一行那一条）。
+所以：`engine/godot/` 下没有源码是对的，不要为此刻意建一个；
+要在上游源码里找东西，直接去 `D:\Godot`（`docs/09` 里的行号引用都是相对 `D:\Godot` 的）。
+
+改代码的**唯一**方式是在 `D:\GodotAgent` 下改；`D:\Godot\modules\agenthost` 里看到的同一批文件是同一个文件，
+不要以为有两份。
+
+---
+
+## 2. 构建与验证（照抄这几条）
+
+```powershell
+# 收尸：链接/端口都会被残留进程占住，症状伪装成"引擎起不来"
+Get-Process godot.windows.editor* -ErrorAction SilentlyContinue | Stop-Process -Force
+Start-Sleep -Seconds 2
+
+# 构建（增量约 30 秒 ~ 2 分钟）。accesskit/d3d12 必须关；不要加 dev_build=yes
+Set-Location 'D:\Godot'
+$env:PYTHONIOENCODING='utf-8'
+python -m SCons platform=windows target=editor accesskit=no d3d12=no -j20
+
+# 单 TU 编译检查（改完一个 .cpp 先跑它，比整体构建快得多）
+pwsh -File "$env:TEMP\tu.ps1" -File 'D:\GodotAgent\engine\modules\agenthost\<改的文件>'
+
+# 真机集成测试（all = m1+m3+ui+m4，不含 t3；t3 隐含 --agent-allow-danger）
+Set-Location 'D:\GodotAgent\tests\integration'
+$exe = 'D:\Godot\bin\godot.windows.editor.x86_64.console.exe'
+python run_engine.py --tests all --agent-write --exe $exe
+python run_engine.py --tests t3 --exe $exe
+
+# 十条客户端自检（不需要引擎）
+python run_all.py --self-test-only
+
+# 提交前机械检查（几秒，不需要引擎）
+Set-Location 'D:\GodotAgent'
+python tools/pre-commit.py
+```
+
+**`dev_build=yes` 是个陷阱**：加了之后产物改名成 `godot.windows.editor.dev.x86_64.exe`，
+与 `dist/`、与所有脚本里写死的路径都不一致，而且会触发一次近六分钟的全量重编。
+
+三校验（改 specs 或工具后必跑）：`tools/check-layout.py`、`tools/gen-protocol.py --check`、
+`tools/gen-schema.py --check`（57 工具 / 134 参数）。控制面：`cd control-plane; cargo test --workspace --offline`。
+
+---
+
+## 3. 已验证的数字（真机跑出来的，别凭印象引用）
+
+| 项目 | 数字 |
+|---|---|
+| 工具规格 | 57 个工具 / 134 个参数（scene 13/40、resource 9/17、editor_ui 25/57、runtime 5/8、logs 2/3、script 3/9） |
+| 分层 | T1 27 / T2 23 / T3 7 |
+| 启动档可见数 | 只读 **7 能力位 / 20 工具**；写档 **15 / 44**；危险档 **23 / 54** |
+| 集成测试 | M1 277 / M3 134 / UI 113 / T3 134（1 已知 WARN）/ M4 71 / game 52 / runtime 47 / batch 81 / logs 39（1 WARN）/ script 87（1 WARN） |
+| 目录规则 | 50 条登记 / 49 目录 / error 0 warn 0 |
+| 坑清单 | `docs/16-gotchas.md` §7.1 – §7.65（66 条，每条都真实发生过） |
+| 二进制 | 构建于 2026-11-18 04:54:34，sha256 前 16 位 `059ebd4d601730fd` |
+
+写进代码的断言与这些数字绑定（`control-plane/crates/schema/src/lib.rs` 的
+`tool_count_is_57` / `param_count_is_stable` / `tier_counts_are_stable`）。
+**加工具必须同时改这三处断言 + `gen-schema.py` 重生成 + `test_t3.py` 的常量**，
+否则 `cargo test` 与 T3 会红——这是故意的，数字变了应该在 diff 里被看见。
+
+---
+
+## 4. 下一步：按优先级
+
+### 4.1 危险工具族（需要人先点单）
+
+`specs/capabilities.toml` 已经授予了能力位，但**没有对应工具**（grep 确认三个文件里都只有 spec）：
+
+| 能力位 | 意图中的工具 | 风险 |
+|---|---|---|
+| `fs.write` | `fs.delete` | 删文件，不进 undo |
+| `engine.settings.write` | `engine.settings.set` | 改 ProjectSettings |
+| `editor.run` | `editor.run.scene` | 起停游戏 |
+| `engine.control` | `engine.quit` | 退出引擎 |
+| `engine.script` | `engine.script.eval` | 执行任意 GDScript，**不可撤销** |
+| `engine.reflect.call` / `.write` | `engine.classdb.call` / `.set` | 反射调任意方法，**绕开全部保证** |
+
+建议**只做前三个**（低风险、边界清楚）；后三个属于"放弃全部安全保证"档，
+要做必须由人明确授权，并且照 `docs/07 §6` 的确认门写法（工具只读 `p_ctx.confirmed`，
+回 `-32012` 必须带 `data.confirm_request`，**绝不自己造令牌**——那是 `docs/16 §7.55` 的死锁）。
+
+加一个工具的完整清单（照 `engine/modules/agenthost/tools/builtin/resource/README.md` 与 `AGENTS.md §4`）：
+实现函数 → `ParamSpec` 数组 → 表行 → `specs/tools/*.toml` → `gen-schema.py` 重生成 →
+`lib.rs` 三处断言 → `test_t3.py` 常量（若进危险档）→ 真机验证 → 回归。
+
+### 4.2 二进制旁路 `__bin__`（规格已定死，实现没接）
+
+**先分清两件不同的事**，它们常被混成一件：
+
+| 场景 | 数据要不要出进程 | 缺的是什么 |
+|---|---|---|
+| **外部客户端**（Rust 控制面 / Python 测试 / MCP）调 `render.screenshot` | 要，走 WebSocket | 服务端没有二进制帧出口，只能 base64 塞进 JSON |
+| **引擎内 LLM 循环**（面板里那个 agent 自己看图） | **不出去**，图直接进 HTTP 请求 | ✅ 已实现（2026-11-29）：多模态消息构造 |
+
+用户直觉是对的：**前端（引擎内）操作根本不需要二进制旁路**。引擎内 agent 要"看图"，
+只需要把 PNG 字节拼成 OpenAI 兼容的 `image_url` 内容块发给自己调的模型；
+走不走 WebSocket 二进制帧与它无关。2026-11-29 已按这个顺序落地 ①②：
+
+- `tool_result_to_content`（`dispatch/llm_protocol.cpp`）先拆 `tools.call` 的回包信封
+  （`cr.value` 是 `{ok,result,undo_seq,ms,dry_run}`，之前又包一层，模型看到的是
+  `result.result.*`，截图检测永远摸不到 base64——这是视觉缺口的真正根因）；
+- 按类型分流：文本仍截 6000 字符；截图（`base64`+`width`+`height`）摘掉 base64，
+  作为下一条 **user** 消息的 `image_url` 内容块（OpenAI 的 `role=tool` 只收文本，
+  图片塞 tool 里是兼容实现私约），模型看过即从历史移除；
+- `agent.llm.state.images_sent` 是"图真的进了请求体"的独立判据；
+- 真机 `tests/integration/llm_vision.py` 4/4：模型答出只在像素里的"橙色球"，
+  `images_sent=1`、1 步完成。
+
+③ 二进制旁路仍然可选（只为外部客户端省 33% 传输），现状见下。
+
+外部客户端侧的现状（全部核实过）：
+
+- **规格**：`specs/protocol.toml` 的 `[binary]` 已经写死——17 字节固定头
+  （`u8:kind` / `u64:stream_id` / `u32:total_len` / `u32:chunk_offset`）、四种 kind
+  （0x01 blob_start / 0x02 blob_chunk / 0x03 blob_end / 0x04 screenshot）、
+  `reference_field = "__bin__"`、`kBinaryThreshold = 65536`（已生成进
+  `protocol/errors.gen.h`）。`docs/05-protocol.md §8` 写明"超过 64 KiB 一律走二进制，不要 base64"。
+- **文档与规格已经有一处不一致**：`docs/05 §8` 说"请求时 `params` 里加 `"blob": true`"，
+  但 `specs/protocol.toml` 里**没有** `blob` 这个请求字段（只有 §8 那三种 frame kind）。
+  实现时先决定：要么把 `blob` 加进 spec 的请求参数表，要么改文档（**别两边都留**）。
+- **工具侧**：`render.screenshot`（`tools/builtin/resource/engine_render_tools.cpp`）与
+  `editor_ui.screenshot`（`tools/builtin/editor_ui_read_tools.cpp`）都在结果里放了
+  `result["__bin__"] = String()`（**恒为空串**）注释写着"旁路还没接上"，
+  真实负载走 `base64`，并且有"超单帧上限就自动缩图直到失败"的一串兜底。
+- **服务端没有出口**：`io/ws_server.cpp` 的出站只有 `OutMsg::Text`（一条 JSON 文本），
+  `_send_json_locked()` 只调 `ws->send_text()`；`Peer` 只有 `stat_dropped_binary`
+  计数（那是**入站**方向被丢弃的二进制帧）。
+- **客户端已经在收**：Rust `client.rs:784` 的 `OpCode::Binary` 分支把 payload 塞进
+  `bin_inbox`（`take_binary_chunk()` 可取）；Python `ws_client.py:379` 遇到二进制帧直接
+  `continue` 跳过。两边都是"能收但没人发"。
+- 上游 API 是有的：`WebSocketPeer::send(const uint8_t*, int, WriteMode::WRITE_MODE_BINARY)`。
+
+改动面（评估结论，尚未实施）：`io/ws_server`（`OutMsg` 加 `Binary` kind、
+`_send_json_locked` 旁边加 `_send_binary_locked`、IO 线程 drain 分支）→ 工具返回值携带字节
+而不是 base64 → 两个截图工具 + 客户端两处 + M4/T3 断言。**风险中等**：帧序错位会让连接直接废掉
+（这也是客户端"必须收下但先不管"那条注释的由来）。
+
+### 4.3 已知缺口（冻结成断言，是缺口不是 bug）
+
+1. 没有工具接受资源句柄做实例级属性读写（`resource.info` 只收 path）。
+2. `engine.classdb.create` v1 不接受构造参数。
+
+`scene.node.set` 那条（OBJECT 属性值）**已经补上**：整数句柄经 `HandleTable` 解析，
+`PROPERTY_HINT_RESOURCE_TYPE` 逐个 `is_class()` 校验，`null`/`0` 清空，不兼容回 `-32602`
+并带 `property`/`expected`/`got`（`docs/16 §7.58` 已标为已修复，T3 的 G11 组现在是正例）。
+
+### 4.0 竞品调研的结论（读 `docs/18-competitive-analysis.md`）
+
+**别再说"没有竞品"。** 调研发现两个方向完全一致的小项目在位：Solers（Godot fork +
+引擎内 agent，38★，仍是架构文档阶段）与 GDLLM（in-editor harness，40★）。它们的规模
+都很小、都不构成威胁，但"我们是唯一做这件事的"这句话已经不成立，别写进任何文档。
+
+结论分三段：
+
+1. **机制维度我们领先，而且是插件形态拿不到的**：真 `UndoRedo` 栈、权限三层（启动档 ∩
+   会话档 ∩ 工具内）、`dry_run` 预演、确认门、生成式契约、句柄生命周期。前四项要求
+   "拥有事务边界与进程级开关"，GDScript 插件只能包一层。
+2. **三处明确落后，且都是"能在引擎里干活"的门槛**：
+   - **运行时自证**：[satelliteoflove/godot-mcp](https://github.com/satelliteoflove/godot-mcp)
+     有冻结时钟 / 精确步进 / 真输入注入 / 读运行时实体状态；我们只有编辑器内。
+   - **视觉**：✅ 2026-11-29 已补 `image_url` 闭环 + 按类型截断（见 §4.2）；仍缺
+     多视角、`save_to` 与 vision routing，外部客户端的二进制旁路也还没接。
+   - **域宽度**：57 vs hi-godot 120+ ops / tug 157（动画、TileMap、GridMap、音频总线）。
+3. **快赢三件已经做完**（对标 hi-godot）：`tools.batch`（原子回滚，批处理）、
+   `script.test_run`（跑 GDScript 套件）、`logs.list` / `logs.read`（日志分源）。
+   —— 这三件落地后工具面从 44 涨到 55；script.create / patch 再补到 57，见 §3。
+
+**开放问题（未验证，别当结论用）**：Solers 的设计原则第 7 条说"能用插件验证的，不急着
+深 fork"。我们的深 fork 选择还没被证明更优——只证明了"拿到了插件拿不到的几件事"，
+代价是 rebase 与分发（需自建二进制、上不了 AssetLib）。要收口这件事需要写一个最小插件
+原型量差多少，**目前没做**。
+
+### 4.4 交付门面
+
+`examples/demo-project`（三条新手任务，回包是照抄实测）+ `tools/pre-commit.py` + CI 已落地。
+剩下的是**陌生人盲测**：找一个没看过这个仓库的人，只给 `README.md`，看能不能在
+30 分钟内跑通示例——这一步只能真人做。
+
+---
+
+## 5. 陷阱速查（会重复踩的）
+
+完整 66 条在 `docs/16-gotchas.md`。最近几条最容易再犯：
+
+| 条目 | 一句话 |
+|---|---|
+| §7.55 | 工具**不得自造确认令牌**：dispatcher 会 `args.erase("confirm")`，工具读 `args["confirm"]` 恒空 → 覆盖写/批量删 100% 死锁 |
+| §7.56 | `dry_run` / `confirm` / `timeout_ms` 是**信封层**参数，塞进 `args` 一律 `-32602` |
+| §7.52 | `.tscn` 的 `parent` 是**相对场景根**的路径，写父节点名不报错但会把节点挂错层 |
+| §7.53 | `scene.tree.get` 的 filter：起点自身也参与匹配，`name_contains` 大小写不敏感 |
+| §7.54 | `scene.node.get` 默认只回**非默认值**，要读 (0,0,0) 必须 `include_defaults: true` |
+| §7.57 | `ClassDB::instantiate` 出的 RefCounted 带初始引用，只记号不接管 = 永久泄漏 |
+| §7.48 | `get_file_import_is_valid()` 对 `.tscn`/`.log` 也返回 true，判"可导入"用 `ResourceFormatImporter::get_importer_by_file()` |
+
+环境类注意：
+
+- 探针/脚本里 `rpc.call()` **已经 unwrap**，返回的就是 `{ok,result,...}` 信封，别再取 `["result"]["result"]`。
+- 起引擎**不要** `stdout=PIPE`（启动日志超过 64 KB 管道缓冲会把引擎阻塞在写调用上，
+  表现成"端口起不来"）；写文件。
+- `--quit-after 600` 在 headless 下只有约 4 秒（帧率被 `low_processor_mode_sleep_usec` 限到 ~145 fps），
+  要用 3000。
+- 只有引擎**正常退出**才会走析构发 `engine.shutting_down`；`taskkill` 测不到。
+- `async && !dry_run` 的工具会回 `task_id`；`task.*` 事件由 `event/TaskQueue` 产生，
+  现在有两个生产者（`resource.reimport` 的 `async=true` 与 `resource.reimport_all`）。
+
+---
+
+## 6. 不要做的事
+
+- 不要改 `D:\Godot` 里的上游文件（除 `engine/patches/` 里已登记的中文界面补丁）。
+- 不要在仓库里写 `*.log`（构建日志写 `%TEMP%`，`check-layout.py` 会 error）。
+- 不要为让检查变绿而放宽检查（放宽过一次，下一个坑就抓不到了）。
+- 不要在 `tools/builtin/` 下**直接**加第 17 个文件：直接子项已经顶到 `specs/layout.toml`
+  给该条目的 `max_width = 16` 上限，新工具请按概念下沉子目录（先例：`tools/builtin/resource/`、
+  `tools/builtin/input/`、`tools/builtin/logs/`、`tools/builtin/script/`），
+  并在 `SCsub` 里显式加一行（它不是递归 glob）。
+- 中文一律写 `String::utf8("...")`；裸中文字面量会被 `String(const char*)` 按 Latin-1 解码成乱码。

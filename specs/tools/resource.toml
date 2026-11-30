@@ -1,0 +1,279 @@
+# ============================================================================
+# specs/tools/resource.toml — resource 与 fs 命名空间的工具定义
+#
+# 资源（Resource/材质/纹理/网格/脚本）与文件系统。两者放一起因为它们
+# 共享"res:// 路径"这一概念，且 agent 经常交替使用。
+# ============================================================================
+
+namespace = "resource"
+description = "资源与文件：查资源元信息、读写项目文件、导入状态"
+
+# ===========================================================================
+# 读
+# ===========================================================================
+
+[[tool]]
+name       = "resource.info"
+summary    = "读资源元信息：类型、大小、依赖、是否已导入、导入设置。不返回内容本身"
+capability = "resource.read"
+tier       = "T1"
+undo       = false
+dry_run    = false
+async      = false
+errors     = ["path_denied", "not_found"]
+
+[[tool.params]]
+name        = "path"
+type        = "path"
+required    = true
+description = "res:// 下的资源路径，如 res://art/player.png"
+
+[[tool.params]]
+name        = "dependencies"
+type        = "bool"
+required    = false
+default     = false
+description = "true = 列出该资源引用的其它资源"
+
+[[tool.returns]]
+fields = ["type", "path", "size_bytes", "imported", "uid", "dependencies", "import_settings"]
+
+# ---------------------------------------------------------------------------
+
+[[tool]]
+name       = "resource.list"
+summary    = "列目录下的资源。可按类型过滤，返回路径与类型（不含内容）"
+capability = "resource.read"
+tier       = "T1"
+undo       = false
+dry_run    = false
+async       = false
+errors     = ["path_denied", "not_found"]
+
+[[tool.params]]
+name        = "path"
+type        = "path"
+required    = false
+default     = "res://"
+description = "起始目录"
+
+[[tool.params]]
+name        = "type"
+type        = "string"
+required    = false
+description = "只列这种类型，如 Texture2D、PackedScene"
+
+[[tool.params]]
+name        = "recursive"
+type        = "bool"
+required    = false
+default     = false
+description = "是否递归子目录"
+
+[[tool.params]]
+name        = "limit"
+type        = "int"
+required    = false
+default     = 200
+min         = 1
+max         = 5000
+description = "最多返回条数"
+
+[[tool.returns]]
+fields = ["entries", "count", "truncated"]
+notes  = "entries 元素为 {path, type, size_bytes, imported}"
+
+# ===========================================================================
+# 文件（需要 fs.write 的是危险操作，不进 undo）
+# ===========================================================================
+
+[[tool]]
+name       = "fs.read"
+summary    = "读项目内文件。文本返回原文（encoding=utf8），二进制返回 base64（encoding=base64）"
+capability = "fs.read"
+tier       = "T1"
+undo       = false
+dry_run    = false
+async      = false
+errors     = ["path_denied", "not_found", "quota_exceeded", "internal_error"]
+
+[[tool.params]]
+name        = "path"
+type        = "path"
+required    = true
+description = "res:// 或 user:// 下的路径"
+
+[[tool.params]]
+name        = "max_bytes"
+type        = "int"
+required    = false
+default     = 262144
+min         = 1
+max         = 4194304
+description = "读取上限。文本超出则截断（truncated=true）；二进制必须完整返回，超出则报 quota_exceeded"
+
+[[tool.returns]]
+fields = ["content", "bytes", "truncated", "encoding"]
+notes  = "encoding 取值 utf8 或 base64。二进制（含 NUL 字节，或不是合法 UTF-8）一律走 base64 且 truncated 恒为 false —— 截断的二进制等于损坏，所以宁可报 quota_exceeded。二进制硬上限 4 MiB（base64 膨胀 4/3 后仍要装进 8 MiB 帧）；若 max_bytes 小于文件大小，二进制会报错而不是截断（文本不会）。BOM 在文本路径里被剥掉。internal_error 只在读的过程中文件被改小（长度与 get_length 不一致）时出现 —— 那种情况不能把短的那段当完整数据返回"
+
+# ---------------------------------------------------------------------------
+
+[[tool]]
+name       = "fs.write"
+summary    = "写文本文件。危险：不进 undo 栈，覆盖已有文件需确认。优先用 resource.* 工具"
+capability = "fs.write"
+tier       = "T2"
+undo       = false
+dry_run     = true
+async      = false
+errors     = ["path_denied", "not_found", "confirmation_required", "quota_exceeded"]
+
+[[tool.params]]
+name        = "path"
+type        = "path"
+required    = true
+description = "目标路径"
+
+[[tool.params]]
+name        = "content"
+type        = "string"
+required    = true
+description = "要写入的完整文本"
+
+[[tool.returns]]
+fields = ["bytes_written", "path", "created"]
+notes  = "不可撤销。用户唯一的恢复手段是版本控制 —— 所以默认不失能。dry_run 额外返回 would_write_bytes 且一个字节都不落盘。覆盖已存在文件时回 confirmation_required（-32012）并给 data.confirm_request，令牌由 dispatcher 签发，客户端把 token 放进 **tools.call 的 params.confirm**（不是 args 里）重发；本轮不回 data.bytes 以外的写入结果。"
+
+# ===========================================================================
+# 导入
+# ===========================================================================
+
+[[tool]]
+name       = "resource.reimport"
+summary    = "重新导入资源（改了源文件后让引擎刷新）。默认同步阻塞，async=true 则返回 task_id 分帧推进"
+capability = "resource.write"
+tier       = "T2"
+undo       = false
+dry_run    = true
+async      = true
+errors     = ["path_denied", "not_found", "invalid_params", "quota_exceeded", "precondition_failed", "unsupported"]
+
+[[tool.params]]
+name        = "paths"
+type        = "array"
+required    = true
+description = "要重新导入的路径列表（res:// 下，元素为 string）"
+
+[[tool.params]]
+name        = "async"
+type        = "bool"
+required    = false
+description = "true = 立刻返回 task_id，导入按每帧 8 个文件分片推进（进度见 task.progress / task.finished）；false（默认）= 同步阻塞到导入完成。两者都会给出同样的导入结果，只是谁等的问题"
+
+[[tool.returns]]
+fields = ["reimported", "blocked_ms", "task_id", "queued", "count", "chunks"]
+notes  = "async=false（默认）：同步执行，返回时导入已完成，给 {reimported, blocked_ms}，没有 task_id。async=true：只登记任务就返回 {task_id, queued: true, count, chunks}，实际导入在后续帧里按片推进，完成时发 task.finished（id 与这里的 task_id 相同）；task.progress 每片一次，第一片是 done=0。blocked_ms 是同步模式下占用主线程的毫秒数（小数，可能是 0.x）。dry_run 返回 {dry_run, would_reimport, count} 且不碰文件系统，与 async 无关。paths 为空/元素非字符串 → invalid_params；超过 256 条 → quota_exceeded；路径不存在 → not_found（整批前置校验，不会部分成功）；队列已满（同时最多 8 个任务）→ quota_exceeded 且 data.fix 提示等待；不带任务队列的进程（模板构建）→ unsupported"
+
+[[tool]]
+name       = "resource.reimport_all"
+summary    = "全工程强制重导入（自己走资源树，不用给路径）。总是异步：立刻回 task_id，进度见 task.progress/task.finished"
+capability = "resource.write"
+tier       = "T2"
+undo       = false
+dry_run    = true
+async      = true
+errors     = ["invalid_params", "quota_exceeded", "precondition_failed", "unsupported"]
+
+[[tool.params]]
+name        = "limit"
+type        = "int"
+required    = false
+default     = 2000
+min         = 1
+max         = 20000
+description = "一次最多处理多少个可导入文件。默认 2000；工程比这个大就分批调（每次都会从资源树头开始走，但只取前 limit 个，所以分批要靠调用方自己切分路径——真正的全量请把 limit 抬到 20000）"
+
+[[tool.returns]]
+fields = ["task_id", "queued", "count", "chunks", "note"]
+notes  = "没有 async 开关：这条命令不可能同步跑完（几千个文件会把编辑器卡死几十秒，而主线程卡住时连请求都进不来），所以它总是登记任务后立刻返回 {task_id, queued: true, count, chunks}。进度走 task.progress（id 与 task_id 相同，第一片 done=0），结束发 task.finished。copy_only：count==0 时返回 {count: 0, queued: false, note}（工程里没有带导入器的资源，.tscn/.gd 都不需要导入）。dry_run 返回 {count, would_reimport（前 20 条）, truncated_preview} 且不登记任务。limit <= 0 或非整数 → invalid_params；队列满（同时最多 8 个）→ quota_exceeded + data.fix；模板构建 → unsupported"
+
+# ===========================================================================
+# 引擎与渲染（只读）
+# ===========================================================================
+
+[[tool]]
+name       = "engine.info"
+summary    = "引擎版本、运行模式、平台、启动参数、agent 监听端口"
+capability = "engine.read"
+tier       = "T1"
+undo       = false
+dry_run    = false
+async      = false
+errors     = ["internal_error"]
+
+[[tool.returns]]
+fields = ["version", "mode", "platform", "arch", "editor", "project_path", "agents", "build"]
+notes  = "agents 是 AgentHost::get_stats() 里与“监听/会话”有关的那几段（listening、listen_port、protocol_version、sessions、tools），细粒度性能数字在 engine.stats。Engine 单例取不到时 → internal_error"
+
+# ---------------------------------------------------------------------------
+
+[[tool]]
+name       = "engine.stats"
+summary    = "性能统计：帧时间、内存、对象数、agent 请求延迟直方图"
+capability = "engine.read"
+tier       = "T1"
+undo       = false
+dry_run    = false
+async      = false
+errors     = ["invalid_params"]
+
+[[tool.params]]
+name        = "include"
+type        = "array"
+required    = false
+description = "只取这些：frame, memory, objects, agent。省略则全给"
+
+[[tool.returns]]
+fields = ["frame", "memory", "objects", "agent"]
+notes  = "agent 段当前是 AgentHost::get_stats() 的原始字典，还没有 p50/p99/max 直方图（metrics/ 已实现但未接进这里，见 docs/11 待办）。include 里出现不认识的段名 → invalid_params（不静默忽略，否则 agent 会以为这台机器没数据）"
+
+# ---------------------------------------------------------------------------
+
+[[tool]]
+name       = "render.screenshot"
+summary    = "截当前视口。返回 base64 图片（二进制旁路未启用）。用于 agent 视觉自查"
+capability = "render.read"
+tier       = "T2"
+undo       = false
+dry_run    = false
+async      = true
+errors     = ["precondition_failed", "unsupported", "quota_exceeded"]
+
+[[tool.params]]
+name        = "viewport"
+type        = "enum"
+required    = false
+default     = "editor"
+values      = ["editor", "game"]
+description = "截编辑器视口还是运行中的游戏视口"
+
+[[tool.params]]
+name        = "format"
+type        = "enum"
+required    = false
+default     = "png"
+values      = ["png", "jpeg", "webp"]
+description = "编码格式"
+
+[[tool.params]]
+name        = "max_width"
+type        = "int"
+required    = false
+default     = 1280
+min         = 64
+max         = 3840
+description = "超过就等比缩小（省 token 也省传输）"
+
+[[tool.returns]]
+fields = ["__bin__", "base64", "width", "height", "format", "bytes", "downscaled"]
+notes  = "__bin__ 是二进制旁路的流 id（docs/05 §12），**当前恒为空串**：旁路还没实现，真正的负载在 base64。downscaled 表示是否因为超过单帧上限被缩过图。编辑器里 viewport=game 返回 unsupported（内嵌游戏窗口未接入，不拿编辑器画面冒充）。headless 下没有渲染输出 → precondition_failed"

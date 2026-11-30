@@ -1,0 +1,187 @@
+# ============================================================================
+# specs/tools/script.toml — script 命名空间的工具定义
+#
+# 三个工具是一条链：
+#   script.create   把一段 GDScript 写进 res:// 下的 .gd（新文件；覆盖要确认）
+#   script.patch    按原文精确替换改已有 .gd（默认要求唯一匹配）
+#   script.test_run 在**引擎进程内**跑项目里的 GDScript 测试脚本，把 run() 的
+#                   返回值与它产生的输出行收回来。
+#
+# 为什么不是"另起一个进程跑脚本"：脚本的价值就在它能看到**同一个引擎实例**的
+# 状态（场景树、ProjectSettings、已加载资源、注册表）。子进程里看到的是另一个
+# 世界，跑出来的绿勾不能证明当前进程是对的。
+#
+# 代价必须说清：test_run 等于执行任意代码，所以能力位是 engine.script（危险档），
+# 而且 undo = false —— 脚本改了什么，工具不承诺能回滚。
+# create / patch 只改工程文件、不执行代码，能力位用 fs.write（写档可见）；
+# 它们同样不进撤销栈，覆盖已有脚本要确认，patch 靠唯一匹配与 dry_run 兜底。
+# ============================================================================
+
+namespace = "script"
+description = "脚本工具：创建/精确修改 GDScript 文件，并在引擎进程内运行测试脚本"
+
+# ===========================================================================
+# 创建
+# ===========================================================================
+
+[[tool]]
+name       = "script.create"
+summary    = "新建 res:// 下的 .gd 脚本；已存在时覆盖需确认"
+capability = "fs.write"
+tier       = "T2"
+undo       = false
+dry_run    = true
+async      = false
+errors     = ["not_found", "invalid_params", "conflict", "confirmation_required", "quota_exceeded", "precondition_failed"]
+details    = """
+把 content 作为完整源文本写进 res:// 下的一个 .gd。只做路径校验、写入与回读核对，
+**不解析 GDScript 语法**：语法错误请用 script.test_run 的 load 相位去发现，那里会回
+原始解析错误，而不是在这里假装做了类型检查。
+
+路径规则与 script.test_run 一致：只接受 res://、后缀 .gd（大小写不敏感）、
+不接受 user:// / 绝对路径 / .. 穿越。文件不存在时直接创建；父目录必须已存在
+（本工具不建目录）。
+
+已存在时：
+  * overwrite=false（默认）→ -32014 conflict，data.reason="already_exists"；
+    要改已有脚本请用 script.patch，确实要整份替换再带 overwrite=true 重发。
+  * overwrite=true → 覆盖要用户确认（-32012，data.confirm_request）；
+    确认后落盘，不进撤销栈，恢复只能靠版本控制。
+
+dry_run 不落盘、也不触发确认门：返回 created / overwritten / would_write_bytes，
+bytes_written 固定为 0。content 上限 4 MiB（与 fs.write 对齐，给协议帧留转义余量）。
+写后会读回来逐字核对；不一致回 -32011，不假装成功。
+"""
+
+[[tool.params]]
+name        = "path"
+type        = "path"
+required    = true
+description = "要创建的 .gd 路径，必须是 res:// 下；不接受 user://、绝对路径、.. 穿越"
+
+[[tool.params]]
+name        = "content"
+type        = "string"
+required    = true
+description = "完整 GDScript 源文本（UTF-8，上限 4 MiB）；工具不解析语法，语法错误用 script.test_run 验"
+
+[[tool.params]]
+name        = "overwrite"
+type        = "bool"
+required    = false
+default     = false
+description = "true = 已存在时整份覆盖（需要确认）；false（默认）= 已存在就回 conflict，让调用方明确选择"
+
+[[tool.returns]]
+fields = ["path", "created", "overwritten", "bytes_written", "sha256"]
+notes  = "path 是规范化后的实际路径；created=true 表示本次新建，overwritten=true 表示覆盖了已有文件；bytes_written 是实际写入字节数；sha256 是 content 的 SHA-256（十六进制小写），可用于跨调用核对。dry_run 额外返回 would_write_bytes，bytes_written=0，created/overwritten 仍按磁盘现状给出。路径层面失败回 -32007 带 data.path/data.reason；已存在且 overwrite=false 回 -32014 带 data.reason=already_exists/data.conflict；覆盖未确认回 -32012 带 data.confirm_request；超过 4 MiB 回 -32013 带 data.bytes/data.max_bytes；写入或回读核对失败回 -32011 带 data.reason。"
+
+# ===========================================================================
+# 精确修改
+# ===========================================================================
+
+[[tool]]
+name       = "script.patch"
+summary    = "按原文精确替换修改 .gd 脚本；默认要求唯一匹配"
+capability = "fs.write"
+tier       = "T2"
+undo       = false
+dry_run    = true
+async      = false
+errors     = ["not_found", "invalid_params", "precondition_failed", "conflict", "quota_exceeded"]
+details    = """
+按**原文精确替换**修改已有 .gd，不是整文重写、也不是按行号区间改。
+
+匹配规则：
+  * old 必须非空，且包含要替换的原文（空白与换行都要一致）；
+  * 默认 old 必须在全文**恰好出现一次**：0 次回 -32011（data.count=0），
+    多次回 -32014（data.count=N），让调用方加长上下文或明确 replace_all=true；
+  * replace_all=true 时替换全部出现，data.replacements 是实际替换次数；
+  * old 等于整份文件内容时拒绝（-32014）：整文替换请走 fs.write 或
+    script.create(overwrite=true)，那两条都有确认门，不能用 patch 绕过。
+
+不做语法校验；写后读回逐字核对，并在结果里同时给替换前后的 SHA-256。
+文件必须是合法 UTF-8，且替换前后都不超过 4 MiB；不是合法 UTF-8 直接拒绝，
+避免坏字节被替换字符覆盖后悄悄写回。
+
+dry_run 只计算 replacements / bytes / sha256，不落盘。patch **不设确认门**：
+old 的唯一匹配就是"改哪一段"的证明，dry_run 又能先预演；但它是 fs.write 能力位，
+不可撤销，调用方仍应对整文替换保持警惕。
+"""
+
+[[tool.params]]
+name        = "path"
+type        = "path"
+required    = true
+description = "要修改的 .gd 路径，必须是 res:// 下已存在的文件"
+
+[[tool.params]]
+name        = "old"
+type        = "string"
+required    = true
+description = "要被替换的原文片段（含空白与换行），必须非空；默认要求全文恰好匹配一次"
+
+[[tool.params]]
+name        = "new"
+type        = "string"
+required    = true
+description = "替换后的文本；允许空串（等于删除这段原文）"
+
+[[tool.params]]
+name        = "replace_all"
+type        = "bool"
+required    = false
+default     = false
+description = "false（默认）= old 必须恰好出现一次，出现多次回 conflict；true = 替换全部出现"
+
+[[tool.returns]]
+fields = ["path", "replacements", "bytes_before", "bytes_after", "sha256_before", "sha256_after"]
+notes  = "path 是规范化后的实际路径；replacements 是实际替换次数（replace_all=false 时恒为 1）；bytes_before/bytes_after 是替换前后的 UTF-8 字节数；两个 sha256 是替换前后的 SHA-256，可用于跨调用核对。dry_run 返回同样的字段但不落盘。路径/存在性失败回 -32007 带 data.path/data.reason；old 为空回 -32602 带 data.param=old；old 未匹配回 -32011 带 data.count=0；old 多次匹配且未开 replace_all 回 -32014 带 data.count/data.reason=ambiguous_match；old 等于整文回 -32014 带 data.reason=whole_file_replace；超过 4 MiB 回 -32013。"
+
+# ===========================================================================
+# 执行
+# ===========================================================================
+
+[[tool]]
+name       = "script.test_run"
+summary    = "在引擎进程内跑 GDScript 测试脚本，返回 run() 结果与输出行"
+capability = "engine.script"
+tier       = "T2"
+undo       = false
+dry_run    = false
+async      = false
+errors     = ["not_found", "invalid_params", "precondition_failed"]
+details    = """
+在引擎主线程上把 res:// 下的一个 .gd 加载、new() 出来、调它的 run()。
+
+脚本契约（不满足就回 -32011 并在 data.phase 指出卡在哪一步）：
+  * 必须能被 new() 实例化（不能是抽象类），且实现 `func run() -> Variant`
+  * run() 的返回值原样放进结果的 result，工具不做任何解释
+  * 结果里的 ok 只代表"脚本跑完了"；脚本自己业务上失败请写在 result 里
+  * 运行期间的 print() / push_error() / push_warning() 会被收进 logs
+    （上限 200 行、单行 500 字符，超出则 truncated = true）
+
+timeout_ms 只在**开始前**校验预算，不会中断已经开始的脚本：工具跑在主线程，
+GDScript 没有协作中断点，引擎也没有从外部杀掉一个正在执行的函数的手段。
+真实耗时如实放在结果的 ms 里，请据此判断这次是否跑太久。要能被打断的执行，
+需要的是子进程或独立线程那类设计，不是这个工具。
+"""
+
+[[tool.params]]
+name        = "path"
+type        = "path"
+required    = true
+description = "res:// 下要运行的 .gd 脚本路径。不接受 user://、绝对路径、.. 穿越"
+
+[[tool.params]]
+name        = "timeout_ms"
+type        = "int"
+required    = false
+default     = 5000
+min         = 1
+max         = 60000
+description = "执行预算（毫秒），默认 5000。只在开始前校验：脚本一旦开始执行就无法中断"
+
+[[tool.returns]]
+fields = ["path", "ok", "result", "logs", "truncated", "ms"]
+notes  = "path 是规范化后的实际路径；ok = 脚本跑完了（脚本自身的成败看 result）；result 是 run() 的返回值，原样；logs 是该脚本产生的输出行（含 push_error/push_warning，上限 200 行 × 500 字符）；truncated 表示 logs 是否被截断；ms 是加载 + 实例化 + run() 的耗时。失败时 -32007 带 data.path/data.reason，-32011 带 data.phase（load|instantiate|call）/ data.detail（原始错误文本）/ data.logs / data.ms，-32602 带 data.param/data.min/data.max/data.got。"

@@ -1,0 +1,32 @@
+# MCP 适配层。
+#
+# 依赖策略与 client 一致：**零第三方 crate**。
+# 理由不是洁癖，是"换台机器就能 cargo build"：本项目的构建环境要走代理才能出网，
+# 一旦引入 serde/tokio，`cargo test` 在没网的机器上就直接失败，
+# 而这个 crate 的测试本来就不需要网络（假引擎在 client 里）。
+#
+# 需要的能力都已经有了：
+#   - JSON 解析/序列化：agenthost-client::json（保序、整数不丢精度）
+#   - WebSocket + JSON-RPC：agenthost-client（含假服务端，测试不依赖真引擎）
+#   - 工具 schema：agenthost-schema（specs/tools/*.toml 的编译期投影）
+#   - 错误码/方法名常量：agenthost-protocol（从 specs/protocol.toml 生成）
+[package]
+name = "agenthost-mcp"
+description = "MCP 适配层：把 MCP 的 tools/list、tools/call 转成引擎的 JSON-RPC"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+
+[lib]
+name = "agenthost_mcp"
+path = "src/lib.rs"
+
+[[bin]]
+name = "agenthost-mcp"
+path = "src/main.rs"
+
+[dependencies]
+agenthost-protocol = { path = "../protocol" }
+agenthost-client = { path = "../client" }
+agenthost-schema = { path = "../schema" }

@@ -1,0 +1,10 @@
+[package]
+name = "agenthost-client"
+description = "WS 客户端：连接、重连、批量、取消、结果聚合"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+
+[dependencies]
+agenthost-protocol = { path = "../protocol" }
