@@ -15,6 +15,7 @@ class RuntimeManager {
 public:
 	struct Run {
 		String run_id;
+		String session_id;
 		ProcessID pid = 0;
 		int port = 0;
 		String token;
@@ -59,7 +60,7 @@ private:
 	void _poll_process(Run &p_run);
 	Array _read_log_tail(Run &p_run, String &r_source, bool &r_truncated);
 	bool _log_contains(const Array &p_logs, const String &p_marker) const;
-	ToolResult _start(const String &p_scene, int64_t p_timeout_ms, const String &p_ready_marker, const Array &p_extra_args);
+	ToolResult _start(const String &p_scene, int64_t p_timeout_ms, const String &p_ready_marker, const Array &p_extra_args, const String &p_session_id);
 	ToolResult _query(const String &p_run_id, bool p_capture, bool p_stop);
 
 public:
@@ -69,7 +70,8 @@ public:
 	void initialize();
 	void on_frame();
 	void shutdown();
-	ToolResult run(const Dictionary &p_args);
+	ToolResult run(const Dictionary &p_args, const String &p_session_id = String());
+	void stop_session_runs(const String &p_session_id);
 	Dictionary snapshot() const;
 };
 

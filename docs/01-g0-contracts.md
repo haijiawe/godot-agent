@@ -1,6 +1,7 @@
 # 01 · G0 契约：五个工具与一条闭环
 
-> 状态：**契约，未实现**。G0 只验证“能生成、能改、能跑、能看”这一条纵向链路。
+> 状态：**G0 契约已实现并验收；G1 的会话/确认门/新错误码扩展见 [05-g1-acceptance.md](05-g1-acceptance.md)**。
+> G0 只验证“能生成、能改、能跑、能看”这一条纵向链路。
 > 代码与本文冲突时，先改本文并说明理由，再改代码；不要用实现反过来定义契约。
 
 ## 1. 模块边界
@@ -75,12 +76,15 @@ struct ToolResult {
 | `invalid_patch` | Diff 格式/上下文不合法 | 重生成 Diff，不逐行猜 |
 | `conflict` | 磁盘内容与基线不一致 | 重读文件后重新生成 patch |
 | `confirmation_required` | 不可撤销操作缺确认 | 先 `dry_run`，再带确认重试 |
+| `unknown_token` | 确认 token 缺失/过期/已用/绑定不符 | 重新 `request_confirmation`，不要猜 token |
+| `cancelled` | 会话已取消，调用未开始或已停止 | 不要重试；新建/恢复会话后继续 |
+| `busy` | 同一会话已有写事务 | 等当前写结束，或改只读操作 |
 | `not_visible` | 当前能力位看不到该工具 | 不要猜名字；请求授权或换任务 |
 | `parse_failed` | 解析器自身失败，不是源码语法错误 | 报告证据；不要把空诊断当通过 |
 | `write_failed` | 临时文件/原子替换/权限失败 | 检查磁盘/权限；重试前确认未写半截 |
 | `precondition_failed` | 场景/项目/运行状态不满足 | 按 `data.fix` 修正前置状态 |
 | `process_failed` | 游戏进程启动失败 | 看 `data.exit_code` / `logs_tail` |
-| `timeout` | 运行超时 | 收尸后用更短任务重试 |
+| `timeout` | 运行超时或工具软截止 | 收尸后用更短任务重试；先读 `data.completed` |
 | `unsupported` | 当前构建/headless 不支持 | 换真窗口或换路径 |
 | `internal` | 未归类的实现错误 | 停止重试，报告证据 |
 
@@ -89,13 +93,13 @@ struct ToolResult {
 
 ### 2.2 G0 工具元数据
 
-| 工具 | capability | tier | undo | dry_run | async | thread |
-|---|---|---|---|---|---|---|
-| `workspace.read` | `workspace.read` | T1 | false | false | false | main |
-| `workspace.apply_patch` | `workspace.write` | T2 | false | true | false | main |
-| `workspace.diagnostics` | `workspace.read` | T1 | false | false | false | main |
-| `scene.query` | `scene.read` | T1 | false | false | false | main |
-| `runtime.run` | `runtime.control` | T3 | false | false | true | main |
+| 工具 | capability | requires | tier | undo | dry_run | confirmation | async | thread |
+|---|---|---|---|---|---|---|---|---|
+| `workspace.read` | `workspace.read` | — | T1 | false | false | false | false | main |
+| `workspace.apply_patch` | `workspace.write` | `workspace.read` | T2 | false | true | true | false | main |
+| `workspace.diagnostics` | `workspace.read` | — | T1 | false | false | false | false | main |
+| `scene.query` | `scene.read` | — | T1 | false | false | false | false | main |
+| `runtime.run` | `runtime.control` | `runtime.read` | T3 | false | false | false | true | main |
 
 `runtime.run` 是 T3：它会执行用户项目代码，默认档和写档都不可见，必须显式授予
 `runtime.control`（G0 手工测试用 `--agent-allow-danger`）。它不修改场景，所以 `undo=false`，

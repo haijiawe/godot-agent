@@ -1,10 +1,21 @@
 #include "core/tool.h"
 
+#include "core/capability.h"
 #include "core/error/error_macros.h"
+#include "core/os/os.h"
+#include "core/session.h"
 #include "core/string/print_string.h"
 #include "core/templates/hash_set.h"
 
 namespace agent {
+
+bool ToolContext::is_cancelled() const {
+	return cancel != nullptr && cancel->is_cancelled();
+}
+
+bool ToolContext::is_past_deadline() const {
+	return deadline_ms != 0 && OS::get_singleton()->get_ticks_msec() >= deadline_ms;
+}
 
 String param_type_name(ParamType p_type) {
 	switch (p_type) {
@@ -108,6 +119,27 @@ void ToolRegistry::add(const ToolDef &p_def) {
 		ERR_PRINT("agent: refusing incomplete tool definition");
 		return;
 	}
+	if (!CapabilitySet::valid_name(p_def.capability)) {
+		ERR_PRINT(vformat("agent: tool '%s' declares unknown capability '%s'", String(p_def.name), p_def.capability));
+		return;
+	}
+	if (CapabilitySet::tier_rank(p_def.tier) == 0) {
+		ERR_PRINT(vformat("agent: tool '%s' declares unknown tier '%s'", String(p_def.name), p_def.tier));
+		return;
+	}
+	HashSet<String> requires;
+	for (int i = 0; i < p_def.requires.size(); i++) {
+		const String &required = p_def.requires[i];
+		if (!CapabilitySet::valid_name(required)) {
+			ERR_PRINT(vformat("agent: tool '%s' requires unknown capability '%s'", String(p_def.name), required));
+			return;
+		}
+		if (required == p_def.capability || requires.has(required)) {
+			ERR_PRINT(vformat("agent: tool '%s' has a duplicate or self requirement '%s'", String(p_def.name), required));
+			return;
+		}
+		requires.insert(required);
+	}
 	if (index.has(p_def.name)) {
 		ERR_PRINT(vformat("agent: duplicate tool definition '%s'", String(p_def.name)));
 		return;
@@ -143,9 +175,11 @@ void ToolRegistry::list_sorted(LocalVector<const ToolDef *> &r_out) const {
 	}
 }
 
-bool ToolRegistry::validate_args(const ToolDef &p_def, const Dictionary &p_args, Dictionary &r_out, String &r_param, String &r_reason) const {
+bool ToolRegistry::validate_args(const ToolDef &p_def, const Dictionary &p_args, Dictionary &r_out, String &r_param, String &r_expected, String &r_got, String &r_reason) const {
 	r_out = p_args.duplicate();
 	r_param = String();
+	r_expected = String();
+	r_got = String();
 	r_reason = String();
 
 	HashSet<String> known;
@@ -157,6 +191,8 @@ bool ToolRegistry::validate_args(const ToolDef &p_def, const Dictionary &p_args,
 		const String key = keys[i];
 		if (!known.has(key)) {
 			r_param = key;
+			r_expected = "known argument";
+			r_got = key;
 			r_reason = "unknown argument";
 			return false;
 		}
@@ -173,6 +209,8 @@ bool ToolRegistry::validate_args(const ToolDef &p_def, const Dictionary &p_args,
 		if (!present) {
 			if (spec.required) {
 				r_param = key;
+				r_expected = param_type_name(spec.type);
+				r_got = "missing";
 				r_reason = "missing required argument";
 				return false;
 			}
@@ -184,13 +222,24 @@ bool ToolRegistry::validate_args(const ToolDef &p_def, const Dictionary &p_args,
 		const Variant value = p_args[key];
 		if (!variant_matches(spec.type, value)) {
 			r_param = key;
-			r_reason = "expected " + param_type_name(spec.type) + ", got " + Variant::get_type_name(value.get_type());
+			r_expected = param_type_name(spec.type);
+			r_got = Variant::get_type_name(value.get_type());
+			r_reason = "expected " + r_expected + ", got " + r_got;
 			return false;
 		}
 		if (spec.type == ParamType::INT) {
 			int64_t iv = 0;
-			if (!coerce_integer(value, iv) || iv < spec.min_value || iv > spec.max_value) {
+			if (!coerce_integer(value, iv)) {
 				r_param = key;
+				r_expected = "integer";
+				r_got = Variant::get_type_name(value.get_type());
+				r_reason = "expected integer";
+				return false;
+			}
+			if (iv < spec.min_value || iv > spec.max_value) {
+				r_param = key;
+				r_expected = "int in [" + itos(spec.min_value) + ", " + itos(spec.max_value) + "]";
+				r_got = itos(iv);
 				r_reason = "integer outside allowed range";
 				return false;
 			}

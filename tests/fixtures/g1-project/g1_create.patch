@@ -1,0 +1,7 @@
+diff --git a/g1_target.txt b/g1_target.txt
+new file mode 100644
+--- /dev/null
++++ b/g1_target.txt
+@@ -0,0 +1,2 @@
++hello g1
++contract probe

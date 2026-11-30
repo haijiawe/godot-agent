@@ -248,7 +248,7 @@ bool RuntimeManager::_log_contains(const Array &p_logs, const String &p_marker) 
 	return false;
 }
 
-ToolResult RuntimeManager::_start(const String &p_scene, int64_t p_timeout_ms, const String &p_ready_marker, const Array &p_extra_args) {
+ToolResult RuntimeManager::_start(const String &p_scene, int64_t p_timeout_ms, const String &p_ready_marker, const Array &p_extra_args, const String &p_session_id) {
 	String scene_path = p_scene.strip_edges();
 	if (scene_path.is_empty()) {
 		const Variant main_scene = ProjectSettings::get_singleton()->get_setting("application/run/main_scene");
@@ -274,6 +274,7 @@ ToolResult RuntimeManager::_start(const String &p_scene, int64_t p_timeout_ms, c
 	const int port = _find_free_port();
 	Run *run = memnew(Run);
 	run->run_id = _new_run_id();
+	run->session_id = p_session_id;
 	run->port = port;
 	run->token = _new_token();
 	run->scene = resolved.logical;
@@ -480,7 +481,7 @@ ToolResult RuntimeManager::_query(const String &p_run_id, bool p_capture, bool p
 	return result;
 }
 
-ToolResult RuntimeManager::run(const Dictionary &p_args) {
+ToolResult RuntimeManager::run(const Dictionary &p_args, const String &p_session_id) {
 	const String action = p_args.has("action") ? String(p_args["action"]) : String("query");
 	if (action == "start") {
 		const String scene = p_args.has("scene") ? String(p_args["scene"]) : String();
@@ -490,7 +491,7 @@ ToolResult RuntimeManager::run(const Dictionary &p_args) {
 		if (p_args.has("args") && p_args["args"].get_type() == Variant::ARRAY) {
 			extra = p_args["args"];
 		}
-		return _start(scene, timeout_ms, marker, extra);
+		return _start(scene, timeout_ms, marker, extra, p_session_id);
 	}
 	if (action == "query") {
 		const String run_id = p_args.has("run_id") ? String(p_args["run_id"]) : String();
@@ -502,6 +503,21 @@ ToolResult RuntimeManager::run(const Dictionary &p_args) {
 		return _query(run_id, capture, stop);
 	}
 	return ToolResult::failure("unsupported_action", "action must be start or query");
+}
+
+void RuntimeManager::stop_session_runs(const String &p_session_id) {
+	if (p_session_id.is_empty()) {
+		return;
+	}
+	Vector<String> owned;
+	for (const KeyValue<String, Run *> &E : runs) {
+		if (E.value->session_id == p_session_id) {
+			owned.push_back(E.key);
+		}
+	}
+	for (int i = 0; i < owned.size(); i++) {
+		_query(owned[i], false, true);
+	}
 }
 
 Dictionary RuntimeManager::snapshot() const {

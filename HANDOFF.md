@@ -2,16 +2,18 @@
 
 > 这份文件不是设计散文，是给下一个会话的**防忘清单**。
 > 长期方案在 [docs/00-plan.md](docs/00-plan.md)；契约在 [docs/01-g0-contracts.md](docs/01-g0-contracts.md)；
-> 真实验收数据在 [docs/04-g0-acceptance.md](docs/04-g0-acceptance.md)。
+> 真实验收数据在 [docs/04-g0-acceptance.md](docs/04-g0-acceptance.md) 与 [docs/05-g1-acceptance.md](docs/05-g1-acceptance.md)。
 
 ## 1. 当前状态
 
 | 项 | 状态 |
 |---|---|
 | v1 | **冻结**，tag `v1-final`；`main` 只保留 v1 参考，不再加 114 工具面的新功能 |
-| v2 | 分支 `v2`；G0 已实现并真机验收通过；文档见 `docs/00`–`04` |
-| G0 实现 | `engine/modules/agent/` C++ 模块、原生 `AgentDock`、5 个工具、runtime 进程管理、编辑器插件探针、Python 验收驱动 |
+| v2 | 分支 `v2`；G0 与 G1 内核已实现并验收；文档见 `docs/00`–`05` |
+| G0 实现 | `engine/modules/agent/` C++ 模块、原生 `AgentDock`、5 个产品工具、runtime 进程管理、编辑器插件探针、Python 验收驱动 |
 | G0 验收 | 连续 3 轮 10/10；无头截图 `unsupported`；120 帧空闲 p50=0 µs、max=1 µs |
+| G1 实现 | 会话、12 能力位、`requires[]`、确认门 token、取消、软超时、写串行、512 条审计；工具面仍 5 个产品工具 |
+| G1 验收 | L2 假服务端 32 条；L3 真机 79 条连续 3 次 0 失败；G0 在 G1 代码上三轮 10/10 |
 | 当前二进制 | `D:\godot-master\godot-master\bin\godot.windows.editor.x86_64.console.exe`，v2-only |
 | GitHub | `origin` 已配置；以 `git log origin/v2` 为准确认 G0 是否已推送 |
 
@@ -64,18 +66,33 @@ D:\Dev\Python315\python.exe -c "import sys; from SCons.Script import main; sys.e
 必须显式关闭 v1 的 `agenthost`：v1 与 v2 都注册 `AgentHost`，同时编译会触发
 `Class 'AgentHost' already exists` / `Can't register singleton 'AgentHost'`。
 
-## 4. 下一步：G1
+## 4. G1 已完成范围
 
-G0 通过后，G1 只做**协议与权限地基**，不扩工具面、不接模型：
+G1 只做**协议与权限地基**，没有扩工具面、没有接模型：
 
-- [ ] 能力位继承/拒绝矩阵的单测与假服务端；
-- [ ] 统一错误码与 `fix` 自修正字段的契约测试；
-- [ ] 取消语义（工具执行中取消、runtime 查询取消）；
-- [ ] 确认门：写档/危险档的可见性、拒绝路径、不可撤销操作；
-- [ ] 外部 JSON-RPC 适配层只做适配，不改变内部 `Variant` ABI；
-- [ ] 把 G0 未覆盖的 patch 边界补成回归：update/delete、`base_hashes`、多文件部分失败回滚。
+- [x] 独立 `AgentSession`、默认会话、降档创建与 `capped`、最大 tier；
+- [x] T1/T2/T3 + capability 双重可见性，`requires[]` 全满足才可见；
+- [x] 确认门：`workspace.apply_patch` 非 dry-run 必须一次性 token，绑定 session/tool/args sha256，TTL 60 s；
+- [x] 取消：`cancelled`，停止该会话启动的 runtime 子进程；
+- [x] 软超时：`timeout` + `completed` + 已完成结果，不谎报已取消；
+- [x] 同会话写串行：第二个写 `busy`；
+- [x] 审计：`call_id` 可追到 session/tool/args_sha256/code/elapsed_ms/undo_seq/at_ms；
+- [x] 稳定错误码补 `cancelled` / `timeout` / `busy` / `unknown_token`；
+- [x] L2 假服务端 `tests/g1_contract.py`（32 条）；
+- [x] L3 真机探针 `tests/g1_smoke.py` + `tests/fixtures/g1-project`（79 条）。
 
-G1 通过前不要做完整 Workbench、不要做场景批量 mutate、不要接 MCP。
+G1 证据与已知边界见 [docs/05-g1-acceptance.md](docs/05-g1-acceptance.md)。**G1 未覆盖**：
+L1 原生单测、`specs/` 生成器、游戏模式 C6、执行中取消、60 s TTL 真实等待、legacy
+`confirm=true` 去留。这些不阻塞 G2 开工，但不得写成“已完成”。
+
+## 4.1 下一步：G2
+
+1. 建 L1 原生单测入口（参数收敛、能力位、token 摘要、tier 截断）；
+2. 补 `workspace.apply_patch` 的 update/delete、`base_hashes`、多文件部分失败回滚；
+3. 建 `specs/` 与工具契约生成器，让 `ToolDef`/错误码/文档同源；
+4. 再进入 Workspace/CodeService/Diff/诊断/Git 检查点。
+
+G2 通过前不要做完整 Workbench、不要做场景批量 mutate、不要接 MCP。
 
 ## 5. 容易忘的坑
 
@@ -103,9 +120,13 @@ G1 通过前不要做完整 Workbench、不要做场景批量 mutate、不要接
 - 引擎二进制：`bin\godot.windows.editor.x86_64.exe` 与 `.console.exe`
 - G0 fixture：`tests/fixtures/g0-project`
 - G0 驱动：`tests/g0_smoke.py`
+- G1 L2：`tests/g1_contract.py`
+- G1 fixture：`tests/fixtures/g1-project`；驱动：`tests/g1_smoke.py`
+- G1 证据：`docs/05-g1-acceptance.md`
 - GitHub：`https://github.com/haijiawe/godot-agent`
 
 ## 7. 下一步的唯一动作
 
-按 G1 清单先补**能力位/确认门/错误码/取消**的契约测试与假服务端，再动 G1 代码。
-G0 的实现细节只改 bug，不扩功能；任何新工具都要先改契约再实现。
+按 G2 清单先补 L1 原生单测与 `workspace.apply_patch` 的 update/delete、`base_hashes`、
+多文件回滚，再建 `specs/` 生成器；G1 的实现细节只改 bug，不扩 G2 功能。
+任何新工具都要先改契约再实现；任何“通过”都要附命令、通过数和原始日志路径。

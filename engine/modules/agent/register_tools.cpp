@@ -29,8 +29,10 @@ void register_g0_tools(ToolRegistry &r_registry) {
 		def.name = "workspace.apply_patch";
 		def.summary = "Apply a unified diff atomically inside the project sandbox";
 		def.capability = "workspace.write";
+		def.requires = { "workspace.read" };
 		def.tier = "T2";
 		def.dry_run = true;
+		def.requires_confirmation = true;
 		def.thread = "main";
 		def.params = {
 			ParamSpec("patch", ParamType::STRING, true),
@@ -74,6 +76,7 @@ void register_g0_tools(ToolRegistry &r_registry) {
 		def.name = "runtime.run";
 		def.summary = "Start, query, capture or stop a separate Godot game process";
 		def.capability = "runtime.control";
+		def.requires = { "runtime.read" };
 		def.tier = "T3";
 		def.async = true;
 		def.thread = "main";

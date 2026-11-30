@@ -2,6 +2,8 @@
 
 #include "core/string/string_name.h"
 #include "core/string/ustring.h"
+#include "core/templates/vector.h"
+#include "core/variant/array.h"
 
 #include <cstdint>
 
@@ -27,8 +29,17 @@ struct CapabilitySet {
 
 	bool has(Capability p_cap) const { return (bits & uint32_t(p_cap)) != 0; }
 	bool has_name(const String &p_name) const;
+	bool has_all(const Vector<String> &p_names) const;
 	void grant(Capability p_cap) { bits |= uint32_t(p_cap); }
 	void grant_name(const String &p_name);
+	CapabilitySet intersect(const CapabilitySet &p_other) const;
+	Array names() const;
+	bool is_empty() const { return bits == 0; }
+
+	static bool valid_name(const String &p_name);
+	static bool has_name_static(const String &p_name);
+	static int tier_rank(const String &p_tier);
+	static CapabilitySet from_tier(const String &p_tier);
 	static CapabilitySet read_only();
 	static CapabilitySet write();
 	static CapabilitySet danger();

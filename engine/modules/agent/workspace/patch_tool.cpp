@@ -154,6 +154,11 @@ static ToolResult conflict_result(const Array &p_conflicts, const Array &p_files
 }
 
 ToolResult tool_workspace_apply_patch(ToolContext &p_ctx) {
+	if (p_ctx.is_cancelled()) {
+		Dictionary data;
+		data["reason"] = p_ctx.cancel != nullptr ? p_ctx.cancel->get_reason() : String("cancelled");
+		return ToolResult::failure("cancelled", "patch was cancelled before it started", data);
+	}
 	const String patch_text = p_ctx.args["patch"];
 	if (patch_text.length() > 8 * 1024 * 1024) {
 		return ToolResult::failure("too_large", "patch exceeds the 8 MiB limit");
@@ -315,6 +320,12 @@ ToolResult tool_workspace_apply_patch(ToolContext &p_ctx) {
 		planned.push_back(pf);
 	}
 
+	if (p_ctx.is_cancelled()) {
+		Dictionary data;
+		data["reason"] = p_ctx.cancel != nullptr ? p_ctx.cancel->get_reason() : String("cancelled");
+		data["applied"] = false;
+		return ToolResult::failure("cancelled", "patch was cancelled before commit", data);
+	}
 	if (!conflicts.is_empty()) {
 		for (int i = 0; i < planned.size(); i++) {
 			files_result.push_back(file_info(planned[i]));
@@ -377,6 +388,13 @@ ToolResult tool_workspace_apply_patch(ToolContext &p_ctx) {
 		data["files"] = files_result;
 		data["conflicts"] = conflicts;
 		return conflict_result(conflicts, files_result);
+	}
+
+	if (p_ctx.is_cancelled()) {
+		Dictionary data;
+		data["reason"] = p_ctx.cancel != nullptr ? p_ctx.cancel->get_reason() : String("cancelled");
+		data["applied"] = false;
+		return ToolResult::failure("cancelled", "patch was cancelled before atomic replace", data);
 	}
 
 	const String txn = workspace_util::txn_id();

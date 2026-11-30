@@ -4,6 +4,7 @@
 #include "core/string/ustring.h"
 #include "core/templates/hash_map.h"
 #include "core/templates/local_vector.h"
+#include "core/templates/vector.h"
 #include "core/variant/array.h"
 #include "core/variant/dictionary.h"
 #include "core/variant/variant.h"
@@ -13,6 +14,8 @@
 namespace agent {
 
 class AgentHost;
+class CancelToken;
+struct AgentSession;
 
 enum class ParamType {
 	STRING,
@@ -63,6 +66,7 @@ struct ToolResult {
 	String code = "ok";
 	String message;
 	Dictionary data;
+	String call_id;
 	uint64_t undo_seq = 0;
 	int64_t elapsed_ms = 0;
 	Array warnings;
@@ -91,6 +95,7 @@ struct ToolResult {
 		d["code"] = code;
 		d["message"] = message;
 		d["data"] = data;
+		d["call_id"] = call_id;
 		d["undo_seq"] = int64_t(undo_seq);
 		d["elapsed_ms"] = elapsed_ms;
 		d["warnings"] = warnings;
@@ -100,11 +105,17 @@ struct ToolResult {
 
 struct ToolContext {
 	AgentHost *host = nullptr;
+	AgentSession *session = nullptr;
+	const CancelToken *cancel = nullptr;
 	Dictionary args;
 	bool dry_run = true;
 	bool confirmed = false;
 	String call_id;
+	String session_id;
 	uint64_t deadline_ms = 0;
+
+	bool is_cancelled() const;
+	bool is_past_deadline() const;
 };
 
 using ToolFn = ToolResult (*)(ToolContext &);
@@ -113,9 +124,11 @@ struct ToolDef {
 	StringName name;
 	String summary;
 	String capability;
+	Vector<String> requires;
 	String tier = "T1";
 	bool undo = false;
 	bool dry_run = false;
+	bool requires_confirmation = false;
 	bool async = false;
 	String thread = "main";
 	Vector<ParamSpec> params;
@@ -131,7 +144,7 @@ public:
 	const ToolDef *find(const StringName &p_name) const;
 	bool has(const StringName &p_name) const;
 	void list_sorted(LocalVector<const ToolDef *> &r_out) const;
-	bool validate_args(const ToolDef &p_def, const Dictionary &p_args, Dictionary &r_out, String &r_param, String &r_reason) const;
+	bool validate_args(const ToolDef &p_def, const Dictionary &p_args, Dictionary &r_out, String &r_param, String &r_expected, String &r_got, String &r_reason) const;
 };
 
 String param_type_name(ParamType p_type);

@@ -1,5 +1,7 @@
 #include "core/capability.h"
 
+#include "core/variant/variant.h"
+
 namespace agent {
 
 const char *CapabilitySet::name(Capability p_cap) {
@@ -63,6 +65,77 @@ void CapabilitySet::grant_name(const String &p_name) {
 	else if (p_name == "task.write") grant(Capability::TASK_WRITE);
 }
 
+bool CapabilitySet::has_all(const Vector<String> &p_names) const {
+	for (int i = 0; i < p_names.size(); i++) {
+		if (!has_name(p_names[i])) {
+			return false;
+		}
+	}
+	return true;
+}
+
+CapabilitySet CapabilitySet::intersect(const CapabilitySet &p_other) const {
+	CapabilitySet out;
+	out.bits = bits & p_other.bits;
+	return out;
+}
+
+Array CapabilitySet::names() const {
+	Array out;
+	for (uint32_t i = 0; i < 12; i++) {
+		const Capability cap = Capability(1u << i);
+		if (has(cap)) {
+			out.push_back(Variant(String(name(cap))));
+		}
+	}
+	return out;
+}
+
+bool CapabilitySet::valid_name(const String &p_name) {
+	return has_name_static(p_name);
+}
+
+bool CapabilitySet::has_name_static(const String &p_name) {
+	return p_name == "workspace.read" || p_name == "workspace.write" ||
+			p_name == "scene.read" || p_name == "scene.write" ||
+			p_name == "resource.read" || p_name == "resource.write" ||
+			p_name == "editor.read" || p_name == "editor.control" ||
+			p_name == "runtime.read" || p_name == "runtime.control" ||
+			p_name == "git.write" || p_name == "task.write";
+}
+
+int CapabilitySet::tier_rank(const String &p_tier) {
+	if (p_tier == "read-only" || p_tier == "T1") {
+		return 1;
+	}
+	if (p_tier == "write" || p_tier == "T2") {
+		return 2;
+	}
+	if (p_tier == "danger" || p_tier == "T3") {
+		return 3;
+	}
+	if (p_tier == "full") {
+		return 4;
+	}
+	return 0;
+}
+
+CapabilitySet CapabilitySet::from_tier(const String &p_tier) {
+	if (p_tier == "read-only") {
+		return read_only();
+	}
+	if (p_tier == "write") {
+		return write();
+	}
+	if (p_tier == "danger") {
+		return danger();
+	}
+	if (p_tier == "full") {
+		return full();
+	}
+	return CapabilitySet();
+}
+
 CapabilitySet CapabilitySet::read_only() {
 	CapabilitySet s;
 	s.grant(Capability::WORKSPACE_READ);
@@ -92,7 +165,7 @@ CapabilitySet CapabilitySet::danger() {
 
 CapabilitySet CapabilitySet::full() {
 	CapabilitySet s = danger();
-	s.bits = 0xffffffffu;
+	s.bits = (1u << 12) - 1u;
 	return s;
 }
 
