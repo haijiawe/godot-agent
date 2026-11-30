@@ -10,7 +10,7 @@
 | v1 | **冻结**，tag `v1-final`；`main` 只保留 v1 参考与文档，不再加 114 工具面的新功能 |
 | v2 | GitHub 分支 `v2` 已建立，根提交 `6841e20`；分支内已有 README / AGENTS / HANDOFF / `.gitignore` / `docs/00-plan.md` / `docs/01-g0-contracts.md` / `docs/02-functional-spec.md` / `docs/03-quality-gates.md` / `docs/INDEX.md` |
 | v2 实现 | **尚未开始**；没有 C++ 模块、没有工具、没有 UI |
-| GitHub | `origin` 已配置；`main` 与 `v2` 的既有基线已推送；本轮文档提交已落本地，推送状态以 `git status` 为准 |
+| GitHub | `origin` 已配置；`main` 与 `v2` 均已推送（以 `git log origin/main`、`git log origin/v2` 为准） |
 | 本地备份 | `v1-final` 标签 + `dist/backup-*.bundle` 保留 |
 
 ## 2. 已定决策（不要反复推翻）
