@@ -1,0 +1,53 @@
+# runtime.* 工具契约。
+schema = 1
+
+[[tool]]
+name = "runtime.run"
+summary = "Start, query, capture or stop a separate Godot game process"
+capability = "runtime.control"
+requires = ["runtime.read"]
+tier = "T3"
+thread = "main"
+async = true
+header = "runtime/runtime_tool.h"
+impl = "tool_runtime_run"
+
+[[tool.params]]
+name = "action"
+type = "string"
+required = true
+
+[[tool.params]]
+name = "scene"
+type = "string"
+
+[[tool.params]]
+name = "timeout_ms"
+type = "int"
+default = 30000
+min = 1000
+max = 600000
+
+[[tool.params]]
+name = "run_id"
+type = "string"
+
+[[tool.params]]
+name = "capture"
+type = "bool"
+default = false
+
+[[tool.params]]
+name = "stop"
+type = "bool"
+default = false
+
+[[tool.params]]
+name = "ready_marker"
+type = "string"
+default = ""
+
+[[tool.params]]
+name = "args"
+type = "array_string"
+default = []

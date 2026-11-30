@@ -141,7 +141,7 @@ struct ToolResult {
 | `base_hashes` | object | 否 | path → sha256；用于调用方锁定的旧内容 |
 
 确认不写在工具 `args` 里：G1 起走 `call_tool_ex.options.confirm_token`，由
-`request_confirmation` 签发；`args.confirm` 是 legacy 旁路，不是产品路径。
+`request_confirmation` 签发；legacy `call_tool(..., confirm=true)` 是旁路，不是产品路径。
 
 返回：`files[]`（path、action、added、removed、hunks）、`conflicts[]`、
 `preview`（前 200 行）、`applied`、`already_applied`、`checkpoint_id`（G2 起）。

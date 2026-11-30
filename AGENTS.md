@@ -4,10 +4,10 @@
 
 ## 当前阶段
 
-**G0 已实现并真机验收；G1 内核已实现并验收（L2 32 + L3 79）；G2 已开始，patch 边界切片 38 项通过**：v2 分支已有
+**G0 已实现并真机验收；G1 内核已实现并验收（L2 32 + L3 79）；G2 已开始，patch 边界切片 38 项通过，工具契约已收口到 `specs/` 生成器**：v2 分支已有
 `engine/modules/agent/`、可运行构建、5 个产品工具与 G1 会话/能力位/确认门内核。
 G1 证据见 `docs/05-g1-acceptance.md`；G2 切片证据见 `docs/06-g2-patch-acceptance.md`。
-L1 原生单测、`specs/` 生成器、G2 的 search/CodeService/Git 与游戏模式 C6 仍是待补项。
+L1 原生单测、G2 的 search/CodeService/Git 与游戏模式 C6 仍是待补项。
 不要把文档里的 G2–G7 计划写成“已实现”，也不要引用 v1 的测试结果冒充 v2。
 
 ## 硬规则
@@ -19,8 +19,9 @@ L1 原生单测、`specs/` 生成器、G2 的 search/CodeService/Git 与游戏�
 5. 不在引擎里执行任意 shell；构建/测试留在 `tools/`。
 6. GDScript 只用于用户项目脚本和测试，不写工具热路径。
 7. Rust 只做可选控制面（MCP/多模型），不进入引擎热路径。
-8. 改协议/工具面必须同步 specs、生成物和 golden test（G1 建立 specs 后生效）。
-9. 交付前跑目录规则、单测、假服务端、真机回归和性能基准。
+8. 改工具面必须改 `specs/tools/*.toml`，再跑 `tools/gen-tool-specs.py` 生成
+   `register_tools.cpp`；`register_tools.cpp` 是生成物，不手改。
+9. 交付前跑 `python tools/check.py`（契约 + Python 语法），加对应真机回归和性能基准。
 10. 不覆盖用户文件：代码修改必须 `mtime + sha256` 冲突检测，危险修改前打 Git 检查点。
 
 ## 先读
@@ -31,3 +32,18 @@ L1 原生单测、`specs/` 生成器、G2 的 search/CodeService/Git 与游戏�
 4. [docs/03-quality-gates.md](docs/03-quality-gates.md) — 测试矩阵、性能口径、阶段门、RACI
 5. [docs/00-plan.md](docs/00-plan.md) — v2 目标、工具面、阶段与验收
 6. [docs/INDEX.md](docs/INDEX.md) — 文档地图
+7. [specs/README.md](specs/README.md) — 工具契约单一来源与生成器
+
+## 无引擎闸门
+
+```text
+python tools/check.py          # 工具契约 + Python 语法；每次改工具/脚本后跑
+python tests/g1_contract.py    # G1 L2 假服务端 32 条
+```
+
+真机回归（需要 `bin/godot.windows.editor.x86_64.console.exe`）：
+
+```text
+python tests/g1_smoke.py       # G1 L3 79 条
+python tests/g2_smoke.py       # G2 patch 切片 38 条
+```

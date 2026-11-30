@@ -1,0 +1,70 @@
+# workspace.* 工具契约。改这里后运行 tools/gen-tool-specs.py 重新生成注册表。
+schema = 1
+
+[[tool]]
+name = "workspace.read"
+summary = "Read a UTF-8 project file inside the sandbox"
+capability = "workspace.read"
+tier = "T1"
+thread = "main"
+header = "workspace/workspace_read.h"
+impl = "tool_workspace_read"
+
+[[tool.params]]
+name = "path"
+type = "string"
+required = true
+
+[[tool.params]]
+name = "offset"
+type = "int"
+default = 0
+min = 0
+max = 1073741824
+
+[[tool.params]]
+name = "limit"
+type = "int"
+default = 12000
+min = 1
+max = 64000
+
+[[tool]]
+name = "workspace.apply_patch"
+summary = "Apply a unified diff atomically inside the project sandbox"
+capability = "workspace.write"
+requires = ["workspace.read"]
+tier = "T2"
+thread = "main"
+dry_run = true
+requires_confirmation = true
+header = "workspace/patch_tool.h"
+impl = "tool_workspace_apply_patch"
+
+[[tool.params]]
+name = "patch"
+type = "string"
+required = true
+
+[[tool.params]]
+name = "dry_run"
+type = "bool"
+default = true
+
+[[tool.params]]
+name = "base_hashes"
+type = "object"
+
+[[tool]]
+name = "workspace.diagnostics"
+summary = "Parse GDScript files and return static diagnostics"
+capability = "workspace.read"
+tier = "T1"
+thread = "main"
+header = "workspace/diagnostics.h"
+impl = "tool_workspace_diagnostics"
+
+[[tool.params]]
+name = "paths"
+type = "array_string"
+default = []

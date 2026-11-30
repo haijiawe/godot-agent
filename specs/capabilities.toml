@@ -1,0 +1,51 @@
+schema = 1
+
+# 12 个能力位。名字必须与 engine/modules/agent/core/capability.cpp 完全一致；
+# tools/gen-tool-specs.py --check 会同时校验这里和 C++ 的 has_name_static()。
+[[capability]]
+name = "workspace.read"
+summary = "Read project files inside the sandbox"
+
+[[capability]]
+name = "workspace.write"
+summary = "Create, update and delete project files"
+
+[[capability]]
+name = "scene.read"
+summary = "Read the edited scene or a PackedScene"
+
+[[capability]]
+name = "scene.write"
+summary = "Modify the edited scene"
+
+[[capability]]
+name = "resource.read"
+summary = "Read resources"
+
+[[capability]]
+name = "resource.write"
+summary = "Create or modify resources"
+
+[[capability]]
+name = "editor.read"
+summary = "Read editor state"
+
+[[capability]]
+name = "editor.control"
+summary = "Drive editor UI and commands"
+
+[[capability]]
+name = "runtime.read"
+summary = "Read game runtime state"
+
+[[capability]]
+name = "runtime.control"
+summary = "Start, stop and inject into a game process"
+
+[[capability]]
+name = "git.write"
+summary = "Create git checkpoints and restore them"
+
+[[capability]]
+name = "task.write"
+summary = "Create and update tasks"

@@ -1,0 +1,31 @@
+# scene.* 工具契约。
+schema = 1
+
+[[tool]]
+name = "scene.query"
+summary = "Read a node tree from the edited scene or a PackedScene"
+capability = "scene.read"
+tier = "T1"
+thread = "main"
+header = "scene/scene_query.h"
+impl = "tool_scene_query"
+
+[[tool.params]]
+name = "root"
+type = "string"
+
+[[tool.params]]
+name = "depth"
+type = "int"
+default = 2
+min = 0
+max = 8
+
+[[tool.params]]
+name = "include_properties"
+type = "bool"
+default = false
+
+[[tool.params]]
+name = "scene_path"
+type = "string"

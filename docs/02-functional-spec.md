@@ -287,6 +287,11 @@ ToolDef {
 - 工具不能在运行时改变 schema；需要动态字段时用 `oneOf` 明确列出；
 - 同一名字只能注册一次；重复注册是启动错误，不静默覆盖。
 
+G2 起，产品工具的上述元数据以 `specs/tools/*.toml` 为单一来源：
+`tools/gen-tool-specs.py` 生成 `engine/modules/agent/register_tools.cpp`，
+`tools/gen-tool-specs.py --check` 校验生成物与能力位没有漂移。
+`ToolDef` 里尚未落地的 `returns`/`errors` 字段暂不生成，等 G3 需要 schema 时再加。
+
 ### 4.4 调用流程
 
 ```text
