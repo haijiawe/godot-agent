@@ -542,6 +542,11 @@ ToolResult tool_workspace_apply_patch(ToolContext &p_ctx) {
 	data["applied"] = true;
 	data["already_applied"] = false;
 	data["txn"] = txn;
+	for (int i = 0; i < planned.size(); i++) {
+		if (planned[i].changed) {
+			p_ctx.host->get_git_service().record_change(planned[i].resolved.logical);
+		}
+	}
 	return ToolResult::success(data);
 }
 

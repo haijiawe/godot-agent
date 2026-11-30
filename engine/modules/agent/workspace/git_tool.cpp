@@ -1,0 +1,52 @@
+#include "workspace/git_tool.h"
+
+#include "agent_host.h"
+#include "core/path_sandbox.h"
+#include "workspace/git_service.h"
+
+namespace agent {
+
+namespace {
+
+bool collect_paths(ToolContext &p_ctx, Vector<String> &r_paths, Dictionary &r_error) {
+	if (!p_ctx.args.has("paths")) {
+		return true;
+	}
+	const Array paths = p_ctx.args["paths"];
+	for (int i = 0; i < paths.size(); i++) {
+		const String given = paths[i];
+		const PathResolution resolved = p_ctx.host->get_path_sandbox().resolve(given);
+		if (!resolved.ok) {
+			r_error["path"] = given;
+			r_error["reason"] = resolved.error_message;
+			return false;
+		}
+		r_paths.push_back(resolved.logical);
+	}
+	return true;
+}
+
+} // namespace
+
+ToolResult tool_git_checkpoint(ToolContext &p_ctx) {
+	Vector<String> paths;
+	Dictionary path_error;
+	if (!collect_paths(p_ctx, paths, path_error)) {
+		return ToolResult::failure("path_denied", "checkpoint path is outside the project sandbox", path_error);
+	}
+	const String message = p_ctx.args.get("message", "");
+	return p_ctx.host->get_git_service().checkpoint(message, paths, p_ctx.dry_run);
+}
+
+ToolResult tool_git_restore(ToolContext &p_ctx) {
+	Vector<String> paths;
+	Dictionary path_error;
+	if (!collect_paths(p_ctx, paths, path_error)) {
+		return ToolResult::failure("path_denied", "restore path is outside the project sandbox", path_error);
+	}
+	const String checkpoint_id = p_ctx.args.get("checkpoint_id", "");
+	const bool force = p_ctx.args.get("force", false);
+	return p_ctx.host->get_git_service().restore(checkpoint_id, paths, p_ctx.dry_run, force);
+}
+
+} // namespace agent

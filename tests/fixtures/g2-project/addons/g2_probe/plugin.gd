@@ -84,6 +84,25 @@ func _apply(patch_text: String, base_hashes: Dictionary = {}) -> Dictionary:
 func _dry(patch_text: String) -> Dictionary:
 	return host.call_tool_ex(sid, "workspace.apply_patch", {"patch": patch_text}, {"dry_run": true})
 
+func _checkpoint(message: String, paths: Array = []) -> Dictionary:
+	var args: Dictionary = {"message": message}
+	if not paths.is_empty():
+		args["paths"] = paths
+	return host.call_tool_ex(sid, "git.checkpoint", args, {"dry_run": false})
+
+func _restore(checkpoint_id: String, paths: Array, force: bool, dry: bool) -> Dictionary:
+	var args: Dictionary = {"checkpoint_id": checkpoint_id, "force": force}
+	if not paths.is_empty():
+		args["paths"] = paths
+	if dry:
+		return host.call_tool_ex(sid, "git.restore", args, {"dry_run": true})
+	var request: Dictionary = host.request_confirmation(sid, "git.restore", args, false)
+	if String(request.get("code", "")) != "ok":
+		return {"code": "token_request_failed", "request": request}
+	var request_data: Dictionary = request.get("data", {})
+	var token := String(request_data.get("token", ""))
+	return host.call_tool_ex(sid, "git.restore", args, {"dry_run": false, "confirm_token": token})
+
 func _run() -> void:
 	var fs := EditorInterface.get_resource_filesystem()
 	var waited := 0
@@ -103,10 +122,19 @@ func _run() -> void:
 	var snapshot: Dictionary = host.get_snapshot()
 	sid = String(snapshot.get("session_id", ""))
 	_check("default_session_exists", sid != "", snapshot)
-	_check("write_tier", String(snapshot.get("tier", "")) == "write", snapshot)
+	_check("danger_tier", String(snapshot.get("tier", "")) == "danger", snapshot)
 	var tools: Array = host.list_tools_for_session(sid)
-	_check("product_tool_count", tools.size() == 5, tools)
+	_check("product_tool_count", tools.size() == 8, tools)
 	_check("search_visible", _has_tool(tools, "workspace.search"), _tool_names(tools))
+	_check("git_checkpoint_visible", _has_tool(tools, "git.checkpoint"), _tool_names(tools))
+	_check("git_restore_visible", _has_tool(tools, "git.restore"), _tool_names(tools))
+
+	var checkpoint_empty: Dictionary = _checkpoint("before changes")
+	_check("git_checkpoint_no_changes", checkpoint_empty.get("code", "") == "precondition_failed", checkpoint_empty)
+	var checkpoint_no_message: Dictionary = _checkpoint("")
+	_check("git_checkpoint_message_empty", checkpoint_no_message.get("code", "") == "invalid_params", checkpoint_no_message)
+	var checkpoint_traversal: Dictionary = _checkpoint("traversal", ["res://../outside.txt"])
+	_check("git_checkpoint_path_denied", checkpoint_traversal.get("code", "") == "path_denied", checkpoint_traversal)
 
 	_check("fixture_update", _text("g2_update.txt") == "alpha\nbeta\ngamma\n")
 	_check("fixture_delete", _text("g2_delete.txt") == "obsolete line\n")
@@ -166,6 +194,41 @@ func _run() -> void:
 	var update_again: Dictionary = _apply(update_patch)
 	_check("update_idempotent", update_again.get("code", "") == "ok" and bool(update_again.get("data", {}).get("already_applied", false)) and bool(update_again.get("data", {}).get("applied", true)) == false, update_again)
 	_check("update_idempotent_content", _text("g2_update.txt") == "alpha\nbeta2\ngamma\n")
+
+	var checkpoint_preview: Dictionary = host.call_tool_ex(sid, "git.checkpoint", {"message": "preview", "paths": ["g2_update.txt"]}, {"dry_run": true})
+	var preview_data: Dictionary = checkpoint_preview.get("data", {})
+	_check("git_checkpoint_dry_run", checkpoint_preview.get("code", "") == "ok" and bool(preview_data.get("created", true)) == false and String(preview_data.get("commit", "x")) == "" and String(preview_data.get("checkpoint_id", "x")) == "", checkpoint_preview)
+
+	var checkpoint: Dictionary = _checkpoint("after update", ["g2_update.txt"])
+	var checkpoint_data: Dictionary = checkpoint.get("data", {})
+	var checkpoint_id := String(checkpoint_data.get("checkpoint_id", ""))
+	var checkpoint_files: Array = checkpoint_data.get("files", [])
+	_check("git_checkpoint_creates", checkpoint.get("code", "") == "ok" and bool(checkpoint_data.get("created", false)) and checkpoint_id.begins_with("cp-") and String(checkpoint_data.get("commit", "")).length() == 40, checkpoint)
+	_check("git_checkpoint_files", checkpoint_files == ["res://g2_update.txt"], checkpoint_data)
+	_emit("CHECKPOINT_ID", checkpoint_id)
+
+	_write("g2_update.txt", "alpha\nbeta3\ngamma\n")
+	var dry_conflict: Dictionary = _restore(checkpoint_id, ["g2_update.txt"], false, true)
+	var dry_conflict_data: Dictionary = dry_conflict.get("data", {})
+	_check("git_restore_dry_conflict", dry_conflict.get("code", "") == "ok" and bool(dry_conflict_data.get("applied", true)) == false and Array(dry_conflict_data.get("conflicts", [])).size() == 1 and _text("g2_update.txt") == "alpha\nbeta3\ngamma\n", dry_conflict)
+	var blocked: Dictionary = _restore(checkpoint_id, ["g2_update.txt"], false, false)
+	var blocked_data: Dictionary = blocked.get("data", {})
+	_check("git_restore_requires_force", blocked.get("code", "") == "conflict" and bool(blocked_data.get("applied", true)) == false and _text("g2_update.txt") == "alpha\nbeta3\ngamma\n", blocked)
+	var forced: Dictionary = _restore(checkpoint_id, ["g2_update.txt"], true, false)
+	_check("git_restore_force", forced.get("code", "") == "ok" and bool(forced.get("data", {}).get("applied", false)) and bool(forced.get("data", {}).get("forced", false)), forced)
+	_check("git_restore_force_content", _text("g2_update.txt") == "alpha\nbeta2\ngamma\n")
+
+	var missing: Dictionary = _restore("cp-00000000-0", [], false, true)
+	_check("git_restore_missing", missing.get("code", "") == "not_found", missing)
+	var bad_id: Dictionary = _restore("../../outside", [], false, true)
+	_check("git_restore_invalid_id", bad_id.get("code", "") == "invalid_params", bad_id)
+	var subset: Dictionary = _restore(checkpoint_id, ["g2_delete.txt"], false, true)
+	_check("git_restore_subset_rejected", subset.get("code", "") == "invalid_params", subset)
+	var clean: Dictionary = _restore(checkpoint_id, ["g2_update.txt"], false, true)
+	var clean_data: Dictionary = clean.get("data", {})
+	_check("git_restore_no_conflict", clean.get("code", "") == "ok" and Array(clean_data.get("conflicts", [])).is_empty() and Array(clean_data.get("restored", [])).is_empty(), clean)
+	var checkpoint_again: Dictionary = _checkpoint("after restore", ["g2_update.txt"])
+	_check("git_checkpoint_journal_cleared", checkpoint_again.get("code", "") == "precondition_failed", checkpoint_again)
 
 	var hash_patch := """diff --git a/g2_update.txt b/g2_update.txt
 --- a/g2_update.txt

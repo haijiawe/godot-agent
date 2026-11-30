@@ -5,6 +5,7 @@
 #include "runtime/runtime_tool.h"
 #include "scene/scene_query.h"
 #include "workspace/diagnostics.h"
+#include "workspace/git_tool.h"
 #include "workspace/patch_tool.h"
 #include "workspace/search_tool.h"
 #include "workspace/workspace_read.h"
@@ -12,6 +13,38 @@
 namespace agent {
 
 void register_g0_tools(ToolRegistry &r_registry) {
+	{
+		ToolDef def;
+		def.name = "git.checkpoint";
+		def.summary = "Snapshot agent-changed files into a Git checkpoint ref";
+		def.capability = "git.write";
+		def.tier = "T2";
+		def.dry_run = true;
+		def.thread = "main";
+		def.params = {
+			ParamSpec("message", ParamType::STRING, true),
+			ParamSpec("paths", ParamType::ARRAY_STRING, false).with_default(Array()),
+		};
+		def.fn = tool_git_checkpoint;
+		r_registry.add(def);
+	}
+	{
+		ToolDef def;
+		def.name = "git.restore";
+		def.summary = "Restore files from an agent Git checkpoint";
+		def.capability = "git.write";
+		def.tier = "T2";
+		def.dry_run = true;
+		def.requires_confirmation = true;
+		def.thread = "main";
+		def.params = {
+			ParamSpec("checkpoint_id", ParamType::STRING, true),
+			ParamSpec("paths", ParamType::ARRAY_STRING, false).with_default(Array()),
+			ParamSpec("force", ParamType::BOOL, false).with_default(false),
+		};
+		def.fn = tool_git_restore;
+		r_registry.add(def);
+	}
 	{
 		ToolDef def;
 		def.name = "runtime.run";

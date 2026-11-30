@@ -80,6 +80,7 @@ void AgentHost::initialize() {
 	_read_cmdline();
 	path_sandbox.init();
 	project_root = path_sandbox.project_root_path();
+	git_service.initialize(project_root);
 	runtime = memnew(RuntimeManager(this));
 	if (runtime != nullptr) {
 		runtime->initialize();

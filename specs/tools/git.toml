@@ -1,0 +1,48 @@
+# git.* 工具契约。改这里后运行 tools/gen-tool-specs.py 重新生成注册表。
+schema = 1
+
+[[tool]]
+name = "git.checkpoint"
+summary = "Snapshot agent-changed files into a Git checkpoint ref"
+capability = "git.write"
+tier = "T2"
+thread = "main"
+dry_run = true
+header = "workspace/git_tool.h"
+impl = "tool_git_checkpoint"
+
+[[tool.params]]
+name = "message"
+type = "string"
+required = true
+
+[[tool.params]]
+name = "paths"
+type = "array_string"
+default = []
+
+[[tool]]
+name = "git.restore"
+summary = "Restore files from an agent Git checkpoint"
+capability = "git.write"
+tier = "T2"
+thread = "main"
+dry_run = true
+requires_confirmation = true
+header = "workspace/git_tool.h"
+impl = "tool_git_restore"
+
+[[tool.params]]
+name = "checkpoint_id"
+type = "string"
+required = true
+
+[[tool.params]]
+name = "paths"
+type = "array_string"
+default = []
+
+[[tool.params]]
+name = "force"
+type = "bool"
+default = false
