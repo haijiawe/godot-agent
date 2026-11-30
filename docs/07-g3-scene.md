@@ -131,6 +131,8 @@ G3b 已补：资源按路径加载、会话内句柄租约、创建/改实例属
   返回 `not_found` + `data.reason=unknown_handle`；
 - 每个节点引用只能给路径或句柄之一，两个都给 `invalid_params`；
 - 句柄上限 4096；会话关闭时释放该会话全部租约；没有独立的 `scene.release` 工具。
+  G3 用预生成的 4200 节点场景（A/B/C 三组各 1400 子节点）跨子树累计句柄：
+  A、B 各 1401 节点成功，查 C 时返回 `too_large` 且 `data.limit=4096`。
 
 场景版本规则：
 
@@ -203,15 +205,21 @@ D:\Dev\Python315\python.exe -c "import sys; from SCons.Script import main; sys.e
 
 | 门 | 命令 | 结果 | 日志 |
 |---|---|---|---|
-| 构建 | 上面的 scons | `BUILD_EXIT=0`，174.03 s | `%TEMP%\agent-build-final-ordinary-1.log` |
+| 构建 | 上面的 scons | `BUILD_EXIT=0`，31.49 s（增量） | `%TEMP%\agent-build-final-2.log` |
 | L1 | `godot.windows.editor.x86_64.console.exe --test --test-case="[Agent]*"` | 5 cases / 108 assertions，0 failed | `%TEMP%\l1-remaining-1.out` |
-| G3a | `D:\Dev\Python315\python.exe tests\g3_smoke.py` | 184 passes / 0 fails，`G3_RESULT=PASS` | `%TEMP%\g3-final-ordinary-1.out` |
-| G3b | `python tests\g3b_smoke.py --timeout 180` | 102 passes / 0 fails，`G3B_RESULT=PASS` | `%TEMP%\g3b-final-ordinary-1.out` |
-| G1 回归 | `python tests\g1_smoke.py` | 83 passed / 0 failed | `%TEMP%\g1-final.out` |
-| G2 回归 | `python tests\g2_smoke.py` | 103 passed / 0 failed | `%TEMP%\g2-final.out` |
-| C6 回归 | `python tests\c6_game.py` | 3/3；只读 7 / 写 10 / 危险 13 | `%TEMP%\c6-final.out` |
-| 契约门 | `python tools\check.py` | 18 tools / 12 capabilities / 9 Python files | `%TEMP%\check-final-1.log` |
-| G1 L2 | `python tests\g1_contract.py` | 32 checks | `%TEMP%\g1-contract-final.out` |
+| G3a | `D:\Dev\Python315\python.exe tests\g3_smoke.py` | 187 passes / 0 fails，`G3_RESULT=PASS` | `%TEMP%\g3-final-2.out` |
+| G3b | `python tests\g3b_smoke.py --timeout 180` | 102 passes / 0 fails，`G3B_RESULT=PASS` | `%TEMP%\g3b-final-2.out` |
+| G1 回归 | `python tests\g1_smoke.py` | 83 passed / 0 failed | `%TEMP%\g1-final-2.out` |
+| G2 回归 | `python tests\g2_smoke.py` | 103 passed / 0 failed | `%TEMP%\g2-final-2.out` |
+| C6 回归 | `python tests\c6_game.py` | 3/3；只读 7 / 写 10 / 危险 13 | `%TEMP%\c6-final-2.out` |
+| 契约门 | `python tools\check.py` | 18 tools / 12 capabilities / 9 Python files | `%TEMP%\check-final-2.log` |
+| G1 L2 | `python tests\g1_contract.py` | 32 checks | `%TEMP%\g1-contract-final-2.out` |
+
+G0 当前仍是**部分通过**：功能 1–9 通过，第 10 项多次运行
+`1 MB patch p50=48.4–93.3 ms`（最后一次 48.444 ms，`%TEMP%\g0-preview-assert-1.out`）
+仍超 30 ms；同机 HEAD 基线 `80.651 ms`，主机负载 69–90%。
+临时计时探针显示 patch 内部 parse/plan/write 约 `28–37 ms`，其余为 GDScript→C++ 调用与调度开销；
+已把 `preview_of` 从全文切行改为只扫描前 200 行、`join_lines` 预留容量，但未把 G0 写成全绿。
 
 G3 真机断言覆盖：
 
@@ -384,8 +392,8 @@ L1 需要 `tests=yes` 构建；跑完后建议重新做一次普通构建，避�
 
 ## 7. 下一步
 
-1. 场景句柄 4096 上限目前由 `SceneNodeStore` 强制，但单次 `scene.query` 最多返回
-   2000 个节点，专门的 4096+ 节点真机压测尚未加入常规回归；
+1. 场景句柄 4096 上限已有专门真机断言（预生成 4200 节点场景，A/B 成功、C 返回
+   `too_large` + `limit=4096`）；测试场景由 `tests/g3_smoke.py` 在临时项目里生成，不进仓库；
 2. 资源导入后续：按需把状态接到统一事件流（当前轮询），并补多文件/大批量压测；
 3. L1 在每次代码改动后用 `tests=yes` 构建重跑，随后恢复普通构建；
 4. 单独归因 G0 patch 门限/退出码波动，不把 G0 写成当前全绿。

@@ -1,6 +1,6 @@
 # 02 · v2 功能规格：按职能域拆解
 
-> 状态：**G0 已实现并验收；G1 内核已实现并验收（L2 32 + L3 79）；G2 patch 边界、`workspace.search`、`workspace.diagnostics`、CodeService 符号索引与 Git 检查点切片已实现并验收（103 项真机）；C6 游戏进程已补齐（3 档 × 20 断言，连续 3 次）；G3a 场景 `scene.mutate/open/save`、节点句柄、按 `UndoRedo` 历史隔离的 `scene_version/base_version`、信号连接与参数签名校验、节点组与场景实例化 184 项、G3b 资源生命周期与异步导入（含 8 路径批量导入确认门）102 项已通过**。本文回答“每个职能域负责什么、接口是什么、状态归谁、
+> 状态：**G0 已实现并历史验收；当前主机负载下 1 MB patch p50 超门限，见 HANDOFF；G1 内核已实现并验收（L2 32 + L3 79）；G2 patch 边界、`workspace.search`、`workspace.diagnostics`、CodeService 符号索引与 Git 检查点切片已实现并验收（103 项真机）；C6 游戏进程已补齐（3 档 × 20 断言，连续 3 次）；G3a 场景 `scene.mutate/open/save`、节点句柄（含 4096 上限）、按 `UndoRedo` 历史隔离的 `scene_version/base_version`、信号连接与参数签名校验、节点组与场景实例化 187 项、G3b 资源生命周期与异步导入（含 8 路径批量导入确认门）102 项已通过**。本文回答“每个职能域负责什么、接口是什么、状态归谁、
 > 失败怎么表现、怎么验收”。实现顺序和阶段见 [00-plan.md](00-plan.md)，G0 的最小切片见
 > [01-g0-contracts.md](01-g0-contracts.md)，G1 证据见 [05-g1-acceptance.md](05-g1-acceptance.md)，G2 切片证据见
 > [06-g2-patch-acceptance.md](06-g2-patch-acceptance.md)。三份文档冲突时：01 管 G0 参数，本文管长期职责，
@@ -526,7 +526,8 @@ git.restore { checkpoint_id, paths[]?, force? }
   节点删除、父子树删除、场景切换/重载后失效；
 - 最后一个会话租约释放后条目删除并记墓碑；旧句柄返回 `stale_handle`，
   从未签发过的句柄返回 `not_found` + `data.reason=unknown_handle`；
-- 句柄不持久化，不跨会话复用；同一会话对同一节点复用同一句柄；句柄上限 4096；
+- 句柄不持久化，不跨会话复用；同一会话对同一节点复用同一句柄；句柄上限 4096，
+  已用预生成 4200 节点场景跨 A/B/C 三子树累计验证，超限返回 `too_large` + `limit=4096`；
 - 查询默认不带句柄；`include_handles=true` 时给返回的每个节点发 `handle`。
   写操作优先用逻辑路径，批量时可用句柄减少重复解析；
 - 场景版本 token 由 `AgentHost` 按当前场景对应的 `UndoRedo` 历史隔离维护，是单调计数；

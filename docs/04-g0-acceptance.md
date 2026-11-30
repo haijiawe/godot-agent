@@ -14,6 +14,13 @@ G0 最小闭环通过：`workspace.read`、`workspace.apply_patch`、`workspace.
 G0 只证明**本机、单实例、单帧轮询**的最小链路；不证明多实例 Runtime、外部协议、
 模型任务成功率或断电级持久化。
 
+**当前状态（2026-12-01）**：本页 10/10 是历史证据；本轮在同一二进制上重跑，
+功能 1–9 通过，第 10 项多次运行 `1 MB patch p50=48.4–93.3 ms`（最后一次
+48.444 ms，`%TEMP%\g0-preview-assert-1.out`）仍超 30 ms。同机 HEAD 基线
+`80.651 ms`，主机负载 69–90%；临时计时探针显示 patch 内部 parse/plan/write 约
+`28–37 ms`。已优化 `preview_of` 与 `join_lines`，但当前仍不把 G0 记为全绿，
+详见 [HANDOFF.md](../HANDOFF.md)。
+
 ## 2. 环境与构建
 
 | 项 | 值 |
