@@ -1,9 +1,9 @@
-# 06 · G2 工作区切片验收（patch + search）
+# 06 · G2 工作区切片验收（patch + search + diagnostics）
 
-> 状态：**G2 第一个切片（patch 边界）与第二个切片（`workspace.search`）已实现并验收；G2 整体未完成**。
-> 本文记录 `workspace.apply_patch` 的 update/delete、`base_hashes`、批量原子性、
-> dry-run、幂等重放、W6 回滚，以及 `workspace.search` 的文本/正则/符号搜索、
-> 过滤、上下文与游标分页。不把 CodeService / Git 检查点写成已完成。
+> 状态：**G2 前三个切片（patch 边界、`workspace.search`、`workspace.diagnostics`）已实现并验收；
+> G2 整体未完成**。本文记录 `workspace.apply_patch` 的 update/delete、`base_hashes`、批量原子性、
+> dry-run、幂等重放、W6 回滚，`workspace.search` 的文本/正则/符号搜索、过滤、上下文与游标分页，
+> 以及 `workspace.diagnostics` 的 10 项真机诊断。不把 CodeService / Git 检查点写成已完成。
 
 ## 1. 范围
 
@@ -39,6 +39,20 @@
 | 上限 | 单文件 1 MiB；最多扫描 4000 个文件；`max_results` 1–500 |
 | 取消/超时 | 每处理一个文件检查 `is_cancelled()` / `is_past_deadline()`，返回 `cancelled` / `timeout` 并带部分结果 |
 
+### 1.3 `workspace.diagnostics`
+
+| 项 | 结果 |
+|---|---|
+| 输入 | `paths[]`；空数组表示当前编辑场景相关脚本 |
+| 路径安全 | 走 `PathSandbox::resolve`；`user://`、`res://../` 均 `path_denied` |
+| 单文件上限 | 4 MiB；超限 `too_large` |
+| 编码 | 非 UTF-8 返回 `decode_failed` |
+| 语法 | `GDScriptParser`；错误项 `severity=error`、`code=parse_error`，行列 1-based |
+| 语义/警告 | 语法通过后跑 `GDScriptAnalyzer`；未使用局部变量等进入 `severity=warning`，`code` 用 `GDScriptWarning` 稳定名 |
+| 计数 | `error_count` / `warning_count` 与 `diagnostics[]` 一致 |
+| 缺失/无场景 | 不存在的路径 `not_found`；空 paths 且无编辑场景返回空数组 + `reason="no_active_scene"` |
+| 截断 | `truncated` 字段保留，当前恒 `false`（无文件数/诊断数上限） |
+
 ## 2. 代码改动
 
 ### 2.1 `workspace.apply_patch` 只认信封 `dry_run`
@@ -73,25 +87,42 @@ dry-run，出现“确认门按写路径签票、工具按读路径不落盘”�
 `include`/`exclude` 只做轻量 glob，不引入第三方依赖。正则先做保守的
 灾难性回溯检查，再编译；编译失败返回 `invalid_params`。
 
-### 2.5 测试夹具
+### 2.5 诊断补分析器：警告不是解析器产出的
 
-- 新增 `tests/fixtures/g2-project/`：4 个文本夹具 + `addons/g2_probe/plugin.gd`；
+诊断最初只调 `GDScriptParser::parse()` 后读 `get_warnings()`，真机 `g2_diag_warning.gd`
+始终 `warning_count=0`。根因不是 `#ifdef DEBUG_ENABLED`，也不是项目设置关闭了警告：
+
+- `GDScriptParser::push_warning()` 只把警告放进 `pending_warnings`；
+- 真正落盘到 `warnings` 列表的是 `apply_pending_warnings()`；
+- 它只被 `GDScriptAnalyzer::resolve_body()` 和 `GDScriptLinter::lint()` 调用；
+- 只解析、不分析时，`get_warnings()` 必然为空。
+
+修复：语法通过后构造 `GDScriptAnalyzer` 并 `analyze()`，再统一收集
+`parser.get_errors()` / `parser.get_warnings()`。这样未使用局部变量等语义警告可见，
+语义错误也会以 `parse_error` 报出；仍然不执行 `_init` / `_ready`。
+
+### 2.6 测试夹具
+
+- 新增 `tests/fixtures/g2-project/`：4 个文本夹具 + 4 个诊断夹具 + `addons/g2_probe/plugin.gd`；
 - 新增 `tests/g2_smoke.py`：复制夹具、起真实 headless 编辑器、解析 `G2_PASS/G2_FAIL/G2_FAILURES/G2_RESULT`；
 - `tests/fixtures/g0-project/addons/g0_probe/plugin.gd`：1 MB patch 与 1000 节点场景
   改用 `PackedStringArray` + `join`，避免 2 万次 `+=` 的 O(n²) 字符串复制；
 - `tests/fixtures/g2-project/addons/g2_probe/plugin.gd`：新增 `_has_tool` / `_tool_names` /
-  `_search` helper 与 13 项搜索检查；搜索检查在 W6 之后执行，并创建 `dist/search_hidden.txt`
-  验证默认排除；
+  `_search` / `_diag` helper；13 项搜索检查在 W6 之后执行，并创建 `dist/search_hidden.txt`
+  验证默认排除；10 项诊断检查在 fixture 检查之后执行；
+- 诊断夹具：`g2_diag_clean.gd`（0 诊断）、`g2_diag_warning.gd`（未使用局部变量，
+  触发 `UNUSED_VARIABLE`）、`g2_diag_error.gd`（第 4 行缺表达式）、
+  `g2_diag_invalid_utf8.bin`（`FF FE` 两字节，触发 `decode_failed`）；
 - `tests/fixtures/g1-project/addons/g1_probe/plugin.gd`：按新工具面把探针计数改为
   默认 8 / 只读 4 / 写档 6 / 危险档 8。
 
 ## 3. 验收
 
-### 3.1 G2 真机（57 项，连续 3 次）
+### 3.1 G2 真机（67 项，连续 3 次）
 
 ```powershell
 cd E:\GitHub\我的项目\godot-agent-v2-wt
-D:\Dev\Python315\python.exe tests\g2_smoke.py --log %TEMP%\g2-smoke-search-6.log
+D:\Dev\Python315\python.exe tests\g2_smoke.py --log %TEMP%\g2-smoke-diag-final-1.log
 ```
 
 | 阶段 | 轮次 | 编辑器退出 | checks | failed | 结果 | 日志 |
@@ -104,15 +135,21 @@ D:\Dev\Python315\python.exe tests\g2_smoke.py --log %TEMP%\g2-smoke-search-6.log
 | 加 case_sensitive（57 项） | 1 | 0（4.9 s） | 57 | 0 | PASS | `%TEMP%\g2-smoke-search-6.log` |
 | 加 case_sensitive（57 项） | 2 | 0（3.5 s） | 57 | 0 | PASS | `%TEMP%\g2-smoke-search-7.log` |
 | 加 case_sensitive（57 项） | 3 | 0（3.6 s） | 57 | 0 | PASS | `%TEMP%\g2-smoke-search-8.log` |
+| 加 diagnostics（67 项） | 1 | 0（4.0 s） | 67 | 0 | PASS | `%TEMP%\g2-smoke-diag-final-1.log` |
+| 加 diagnostics（67 项） | 2 | 0（3.7 s） | 67 | 0 | PASS | `%TEMP%\g2-smoke-diag-final-2.log` |
+| 加 diagnostics（67 项） | 3 | 0（3.6 s） | 67 | 0 | PASS | `%TEMP%\g2-smoke-diag-final-3.log` |
 
-第一次 search 运行（`search-1.log`）是 **50 passed / 6 failed**，原因不是产品代码：
+诊断第一次运行（`g2-smoke-diag-1.log`）是 **66 passed / 1 failed**：
+`diag_warning_detected` 收到 `warning_count=0`、`diagnostics=[]`。按 §2.5 定位到
+“解析器只排队、分析器才落盘”，接入 `GDScriptAnalyzer` 后 67/0。
+期间 `g2-smoke-diag-4.log` 出现过一次启动阶段退出（exit `4294967295`、0 checks，
+无 `G2_` 输出），同一二进制紧接着重跑 67/0；这与 §3.3 的启动抖动同类，不是诊断断言失败。
+
+search 第一次运行（`search-1.log`）是 **50 passed / 6 failed**，原因不是产品代码：
 探针夹具自身含有 `beta3`、`right changed` 等查询词，导致默认全项目搜索把
 `plugin.gd` 也算进结果；`search_default_excludes` 的测试词也直接出现在夹具里。
 修正方式是给文本/正则/上下文断言加 `include: ["g2_update.txt"]`，给排除断言加
 `include: ["g2_multi_*.txt"]`，并用运行时拼接的 token 验证 `dist/` 默认排除。
-修正后连续 3 次 56/0；再补 `case_sensitive=true` 的反向断言（`BETA3` 在
-`g2_update.txt` 中应为 0 命中）与 `symbol` 的 `func _run` 声明断言，扩到 57 项，
-又在 `search-6..8.log` 连续 3 次 57/0。
 
 关键 patch 断言：`update_applies`、`update_idempotent`、`base_hash_mismatch_conflict`、
 `base_hash_match_applies`、`delete_applies`、`delete_idempotent`、`multi_conflict_atomic`、
@@ -123,6 +160,10 @@ D:\Dev\Python315\python.exe tests\g2_smoke.py --log %TEMP%\g2-smoke-search-6.log
 `search_case_sensitive`、`search_context_lines`、`search_include_filter`、`search_exclude_filter`、`search_regex`、
 `search_symbol`、`search_pagination`、`search_invalid_regex`、
 `search_catastrophic_rejected`、`search_default_excludes`。
+
+关键 diagnostics 断言：`diag_clean_zero`、`diag_clean_no_reason`、`diag_error_detected`、
+`diag_error_location`、`diag_warning_detected`、`diag_missing_not_found`、`diag_user_path_denied`、
+`diag_traversal_denied`、`diag_invalid_utf8`、`diag_no_active_scene`。
 
 W6 的注入方式：把第二个目标文件设为 Windows 只读属性，使第一次 `rename`
 成功后、第二次 `rename` 返回失败；探针随后读回两个文件，确认第一个被事务备份
@@ -135,10 +176,11 @@ D:\Dev\Python315\python.exe tests\g1_contract.py        # G1 L2 PASS: 32 checks
 D:\Dev\Python315\python.exe tests\g1_smoke.py           # 79 passed / 0 failed
 ```
 
-新工具面下 G1 探针计数为默认 8 / 只读 4 / 写档 6 / 危险档 8；L3 通过一次。
-第一次启动在 `AGENT_DOCK_READY` 前退出（`editor exit=4294967295`，0 checks），
-重启后 79/0；这是与 G0 同类的启动抖动，不是工具面断言失败。日志：
-`%TEMP%\g1-smoke-search-1.log`（启动失败）、`%TEMP%\g1-smoke-search-2.log`（79/0）。
+新工具面下 G1 探针计数为默认 8 / 只读 4 / 写档 6 / 危险档 8；诊断切片后重跑
+L2 32/0、L3 79/0，日志 `%TEMP%\g1-smoke-diag-1.log`。
+早前 search 切片曾出现一次启动在 `AGENT_DOCK_READY` 前退出（`editor exit=4294967295`，
+0 checks），重启后 79/0；这是与 G0 同类的启动抖动，不是工具面断言失败
+（`%TEMP%\g1-smoke-search-1.log` 启动失败、`%TEMP%\g1-smoke-search-2.log` 79/0）。
 
 ### 3.3 G0 回归
 
@@ -180,9 +222,12 @@ G0 的“3 轮通过”按 3 次完整通过计，不按 6 次尝试全绿计。
    都不会回溯爆炸；单文件 1 MiB 上限是第二道约束。
 8. **L1 原生单测已补（2026-11-30）**：`engine/modules/agent/tests/test_agent.h` 5 组 / 99 断言，
    覆盖参数收敛、能力位/可见性、token 参数摘要、tier 截断、patch 文本与解析；证据见 [05-g1-acceptance.md](05-g1-acceptance.md) §2.1。
-9. **G2 其余项未做**：CodeService、诊断 10 例、Git checkpoint/restore；
-   `specs/` 工具契约生成器已完成，见 [specs/README.md](../specs/README.md)。
-10. **G0 窗口态启动抖动**：见 §3.3；后续若要用 G0 做门，需先把启动稳定性单独归因。
+9. **诊断已覆盖 10 项真机，但上限未做**：语法通过后跑 `GDScriptAnalyzer`，
+   语义错误也统一 `code=parse_error`，没有更细的稳定错误码；`truncated` 当前恒 `false`，
+   没有文件数/诊断数上限。分析器会解析依赖以完成类型与继承解析，但不执行 `_init` / `_ready`。
+10. **G2 其余项未做**：CodeService、Git checkpoint/restore；
+    `specs/` 工具契约生成器已完成，见 [specs/README.md](../specs/README.md)。
+11. **G0 窗口态启动抖动**：见 §3.3；后续若要用 G0 做门，需先把启动稳定性单独归因。
 
 ## 5. 复现命令
 
@@ -208,5 +253,6 @@ D:\Dev\Python315\python.exe tests\g1_smoke.py
 ```
 
 编译日志：`%TEMP%\agent-build-g2-3.log`（W6 前）、`%TEMP%\agent-build-specs-1.log`
-（契约生成器后）与 `%TEMP%\agent-build-search-2.log`（搜索切片后），末尾均为
+（契约生成器后）、`%TEMP%\agent-build-search-2.log`（搜索切片后）与
+`%TEMP%\agent-build-diag-final.log`（诊断分析器后），末尾均为
 `scons: done building targets.`。

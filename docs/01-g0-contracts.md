@@ -175,17 +175,17 @@ G0 的 `apply_patch` 只处理 UTF-8 文本；二进制/编码不支持时明确
 `reason="no_active_scene"`）。
 
 返回：`diagnostics[]`，每项 `path`、`line`（1-based）、`column`（1-based）、`severity`
-（`error` / `warning`）、`code`（解析器稳定码或 `parse_error`）、`message`；
+（`error` / `warning`）、`code`（警告用 `GDScriptWarning` 稳定名；错误统一 `parse_error`）、`message`；
 顶层 `error_count`、`warning_count`、`truncated`、`reason`（可选）。
 
 规则：
 
-- 只做解析/静态检查，不执行脚本，不加载脚本的 `_init` / `_ready`；
+- 解析 + 静态分析（`GDScriptParser` + `GDScriptAnalyzer`），不执行脚本，不加载脚本的 `_init` / `_ready`；
 - GDScript 用引擎解析器，禁止用正则猜语法；
 - 单文件读取上限 4 MiB；超过返回 `too_large`，不截断后假装检查过；
 - `paths` 为空且没有编辑场景时返回空结果 + `reason`，不返回成功但无信息的假象。
 
-错误：`path_denied`、`not_found`、`too_large`、`parse_failed`。
+错误：`path_denied`、`not_found`、`too_large`、`decode_failed`、`parse_failed`、`invalid_params`。
 
 ### 3.4 `scene.query`
 

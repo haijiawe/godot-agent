@@ -1,6 +1,6 @@
 # 02 · v2 功能规格：按职能域拆解
 
-> 状态：**G0 已实现并验收；G1 内核已实现并验收（L2 32 + L3 79）；G2 patch 边界与 `workspace.search` 切片已实现并验收（57 项真机）**。本文回答“每个职能域负责什么、接口是什么、状态归谁、
+> 状态：**G0 已实现并验收；G1 内核已实现并验收（L2 32 + L3 79）；G2 patch 边界、`workspace.search` 与 `workspace.diagnostics` 切片已实现并验收（67 项真机）**。本文回答“每个职能域负责什么、接口是什么、状态归谁、
 > 失败怎么表现、怎么验收”。实现顺序和阶段见 [00-plan.md](00-plan.md)，G0 的最小切片见
 > [01-g0-contracts.md](01-g0-contracts.md)，G1 证据见 [05-g1-acceptance.md](05-g1-acceptance.md)，G2 切片证据见
 > [06-g2-patch-acceptance.md](06-g2-patch-acceptance.md)。三份文档冲突时：01 管 G0 参数，本文管长期职责，
@@ -431,7 +431,7 @@ G0 的详细参数见 [01-g0-contracts.md](01-g0-contracts.md) §3.2。长期规
 
 ### 5.7 诊断
 
-- 使用引擎 GDScript 解析器，不执行 `_init`/`_ready`；
+- 使用引擎 GDScript 解析器 + 分析器（`GDScriptParser` + `GDScriptAnalyzer`），不执行 `_init`/`_ready`；
 - 返回 1-based 行列、severity、稳定 code、message；
 - 解析失败也返回结构化 `parse_error`，不只回一段字符串；
 - 单文件上限 4 MiB；空路径且无活动场景 → 空结果 + `reason`。

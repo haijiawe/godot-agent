@@ -151,7 +151,7 @@ D:\Dev\Python315\python.exe tests\g0_smoke.py --runs 3
    `specs/tools/*.toml` + `tools/gen-tool-specs.py`，工具元数据以生成器为准。
 10. **`get_session()` 不返回 `capped`**：只有 `create_session()` 返回；权威字段是 `max_tier`。
 11. **patch 的 update/delete、`base_hashes`、批量冲突与 W6 回滚已由 G2 覆盖**：见 [06-g2-patch-acceptance.md](06-g2-patch-acceptance.md)；
-    搜索切片也已实现并验收（57 项 G2 真机）。
+    搜索与诊断切片也已实现并验收（67 项 G2 真机）。
 12. **L1 只覆盖纯逻辑层**：`PathSandbox::init()` 依赖 `ProjectSettings`/`OS`，未在 doctest 中构造；
     路径逃逸仍以 L2/L3 与 `workspace.read` 真机用例为准。
 
@@ -162,4 +162,4 @@ D:\Dev\Python315\python.exe tests\g0_smoke.py --runs 3
 3. ~~建 `specs/` 与工具契约生成器~~ → 已完成；
 4. ~~实现 `workspace.search`~~ → 已完成（text/regex/symbol、过滤、上下文、游标分页）；
 5. 决定 legacy `confirm=true` 的去留，并补“执行中取消”的可测入口；
-6. 再进入 CodeService、诊断 10 例、Git checkpoint/restore。
+6. 再进入 CodeService、Git checkpoint/restore。
