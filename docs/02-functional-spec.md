@@ -1,8 +1,9 @@
 # 02 · v2 功能规格：按职能域拆解
 
-> 状态：**G0 已实现并验收；G1 内核已实现并验收（L2 32 + L3 79）**。本文回答“每个职能域负责什么、接口是什么、状态归谁、
+> 状态：**G0 已实现并验收；G1 内核已实现并验收（L2 32 + L3 79）；G2 patch 边界切片 38 项通过**。本文回答“每个职能域负责什么、接口是什么、状态归谁、
 > 失败怎么表现、怎么验收”。实现顺序和阶段见 [00-plan.md](00-plan.md)，G0 的最小切片见
-> [01-g0-contracts.md](01-g0-contracts.md)，G1 证据见 [05-g1-acceptance.md](05-g1-acceptance.md)。三份文档冲突时：01 管 G0 参数，本文管长期职责，
+> [01-g0-contracts.md](01-g0-contracts.md)，G1 证据见 [05-g1-acceptance.md](05-g1-acceptance.md)，G2 切片证据见
+> [06-g2-patch-acceptance.md](06-g2-patch-acceptance.md)。三份文档冲突时：01 管 G0 参数，本文管长期职责，
 > 00 管阶段；冲突必须先改文档再改代码。
 
 ## 0. 阅读方式

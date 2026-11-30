@@ -4,9 +4,10 @@
 
 ## 当前阶段
 
-**G0 已实现并真机验收；G1 内核已实现并验收（L2 32 + L3 79）**：v2 分支已有
+**G0 已实现并真机验收；G1 内核已实现并验收（L2 32 + L3 79）；G2 已开始，patch 边界切片 38 项通过**：v2 分支已有
 `engine/modules/agent/`、可运行构建、5 个产品工具与 G1 会话/能力位/确认门内核。
-G1 证据见 `docs/05-g1-acceptance.md`；L1 原生单测、specs 生成器与游戏模式 C6 仍是待补项。
+G1 证据见 `docs/05-g1-acceptance.md`；G2 切片证据见 `docs/06-g2-patch-acceptance.md`。
+L1 原生单测、`specs/` 生成器、G2 的 search/CodeService/Git 与游戏模式 C6 仍是待补项。
 不要把文档里的 G2–G7 计划写成“已实现”，也不要引用 v1 的测试结果冒充 v2。
 
 ## 硬规则

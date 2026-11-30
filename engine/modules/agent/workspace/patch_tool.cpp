@@ -23,12 +23,14 @@ struct PlannedFile {
 	String action;
 };
 
-static bool apply_hunks(const PatchFile &p_file, const Vector<String> &p_old_lines, bool p_old_final_newline, Vector<String> &r_out, bool &r_final_newline, String &r_conflict, int &r_conflict_line) {
+static bool apply_hunks_internal(const PatchFile &p_file, const Vector<String> &p_old_lines, bool p_old_final_newline, Vector<String> &r_out, bool &r_final_newline, String &r_conflict, int &r_conflict_line, bool p_reverse) {
 	int cursor = 0;
 	for (int h = 0; h < p_file.hunks.size(); h++) {
 		const PatchHunk &hunk = p_file.hunks[h];
-		const int start = hunk.old_count == 0 ? hunk.old_start : hunk.old_start - 1;
-		if (start < cursor || start + hunk.old_count > p_old_lines.size()) {
+		const int hunk_old_start = p_reverse ? hunk.new_start : hunk.old_start;
+		const int hunk_old_count = p_reverse ? hunk.new_count : hunk.old_count;
+		const int start = hunk_old_count == 0 ? hunk_old_start : hunk_old_start - 1;
+		if (start < cursor || start + hunk_old_count > p_old_lines.size()) {
 			r_conflict = "hunk range is outside the current file";
 			r_conflict_line = start + 1;
 			return false;
@@ -39,7 +41,15 @@ static bool apply_hunks(const PatchFile &p_file, const Vector<String> &p_old_lin
 		int old_index = start;
 		for (int i = 0; i < hunk.lines.size(); i++) {
 			const PatchLine &line = hunk.lines[i];
-			if (line.kind == ' ') {
+			char kind = line.kind;
+			if (p_reverse) {
+				if (kind == '+') {
+					kind = '-';
+				} else if (kind == '-') {
+					kind = '+';
+				}
+			}
+			if (kind == ' ') {
 				if (old_index >= p_old_lines.size() || p_old_lines[old_index] != line.text) {
 					r_conflict = "context line does not match the current file";
 					r_conflict_line = old_index + 1;
@@ -47,18 +57,18 @@ static bool apply_hunks(const PatchFile &p_file, const Vector<String> &p_old_lin
 				}
 				r_out.push_back(line.text);
 				old_index++;
-			} else if (line.kind == '-') {
+			} else if (kind == '-') {
 				if (old_index >= p_old_lines.size() || p_old_lines[old_index] != line.text) {
 					r_conflict = "deleted line does not match the current file";
 					r_conflict_line = old_index + 1;
 					return false;
 				}
 				old_index++;
-			} else if (line.kind == '+') {
+			} else if (kind == '+') {
 				r_out.push_back(line.text);
 			}
 		}
-		if (old_index != start + hunk.old_count) {
+		if (old_index != start + hunk_old_count) {
 			r_conflict = "hunk consumed the wrong number of old lines";
 			r_conflict_line = old_index + 1;
 			return false;
@@ -70,11 +80,19 @@ static bool apply_hunks(const PatchFile &p_file, const Vector<String> &p_old_lin
 	}
 	r_final_newline = p_old_final_newline;
 	if (p_file.create) {
-		r_final_newline = true;
+		r_final_newline = !p_reverse;
 	} else if (p_file.remove) {
-		r_final_newline = false;
+		r_final_newline = p_reverse;
 	}
 	return true;
+}
+
+static bool apply_hunks(const PatchFile &p_file, const Vector<String> &p_old_lines, bool p_old_final_newline, Vector<String> &r_out, bool &r_final_newline, String &r_conflict, int &r_conflict_line) {
+	return apply_hunks_internal(p_file, p_old_lines, p_old_final_newline, r_out, r_final_newline, r_conflict, r_conflict_line, false);
+}
+
+static bool apply_hunks_reverse(const PatchFile &p_file, const Vector<String> &p_new_lines, bool p_new_final_newline, Vector<String> &r_out, bool &r_final_newline, String &r_conflict, int &r_conflict_line) {
+	return apply_hunks_internal(p_file, p_new_lines, p_new_final_newline, r_out, r_final_newline, r_conflict, r_conflict_line, true);
 }
 
 static bool dictionary_hash(const Dictionary &p_hashes, const String &p_key, String &r_value) {
@@ -163,7 +181,7 @@ ToolResult tool_workspace_apply_patch(ToolContext &p_ctx) {
 	if (patch_text.length() > 8 * 1024 * 1024) {
 		return ToolResult::failure("too_large", "patch exceeds the 8 MiB limit");
 	}
-	const bool dry_run = p_ctx.args.has("dry_run") ? bool(p_ctx.args["dry_run"]) : true;
+	const bool dry_run = p_ctx.dry_run;
 	Dictionary base_hashes;
 	if (p_ctx.args.has("base_hashes")) {
 		base_hashes = p_ctx.args["base_hashes"];
@@ -273,6 +291,24 @@ ToolResult tool_workspace_apply_patch(ToolContext &p_ctx) {
 		String conflict;
 		int conflict_line = 0;
 		if (!apply_hunks(pf.patch, old_lines, old_newline, new_lines, new_newline, conflict, conflict_line)) {
+			// The forward hunk failed. The patch may already have been applied:
+			// reverse it against the current content to recover the old baseline,
+			// then verify that applying it forward reproduces the current bytes.
+			Vector<String> reverse_old_lines;
+			bool reverse_old_newline = false;
+			String reverse_conflict;
+			int reverse_line = 0;
+			Vector<String> verify_lines;
+			bool verify_newline = false;
+			if (apply_hunks_reverse(pf.patch, old_lines, old_newline, reverse_old_lines, reverse_old_newline, reverse_conflict, reverse_line) &&
+					apply_hunks(pf.patch, reverse_old_lines, reverse_old_newline, verify_lines, verify_newline, reverse_conflict, reverse_line) &&
+					join_lines(verify_lines, verify_newline) == pf.current) {
+				pf.new_text = pf.current;
+				pf.already = true;
+				pf.action = pf.patch.remove ? "delete" : (pf.patch.create ? "create" : "update");
+				planned.push_back(pf);
+				continue;
+			}
 			Dictionary c;
 			c["path"] = pf.resolved.logical;
 			c["reason"] = conflict;

@@ -27,6 +27,14 @@ bool read_file_bytes(const String &p_absolute, int64_t p_max_bytes, Vector<uint8
 	return true;
 }
 
+static String hex_byte(uint8_t p_byte) {
+	static const char hex_digits[] = "0123456789abcdef";
+	String out;
+	out += hex_digits[p_byte >> 4];
+	out += hex_digits[p_byte & 0x0f];
+	return out;
+}
+
 String sha256_hex(const Vector<uint8_t> &p_bytes) {
 	Ref<HashingContext> ctx;
 	ctx.instantiate();
@@ -40,7 +48,7 @@ String sha256_hex(const Vector<uint8_t> &p_bytes) {
 			const PackedByteArray digest = ctx->finish();
 			String out;
 			for (int i = 0; i < digest.size(); i++) {
-				out += String::num_int64(digest[i], 16).pad_zeros(2);
+				out += hex_byte(digest[i]);
 			}
 			return out;
 		}

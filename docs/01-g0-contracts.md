@@ -137,9 +137,11 @@ struct ToolResult {
 | 参数 | 类型 | 必填 | 说明 |
 |---|---|---|---|
 | `patch` | string | 是 | 统一 Diff；支持多文件、新增/删除/修改 |
-| `dry_run` | bool | 否 | 默认 true；true 时只返回预览，不落盘 |
-| `confirm` | bool | 否 | 非 dry_run 时必须显式 true |
+| `dry_run` | bool | 否 | 兼容参数；权威值是 `call_tool_ex.options.dry_run`，默认 true |
 | `base_hashes` | object | 否 | path → sha256；用于调用方锁定的旧内容 |
+
+确认不写在工具 `args` 里：G1 起走 `call_tool_ex.options.confirm_token`，由
+`request_confirmation` 签发；`args.confirm` 是 legacy 旁路，不是产品路径。
 
 返回：`files[]`（path、action、added、removed、hunks）、`conflicts[]`、
 `preview`（前 200 行）、`applied`、`already_applied`、`checkpoint_id`（G2 起）。
@@ -153,8 +155,8 @@ Diff 格式：
 
 冲突与原子性：
 
-- 应用前重新读文件，计算 `sha256` 与 `mtime`；与 `base_hashes` 不一致 → `conflict`；
-- 未给 `base_hashes` 时，仍以“读到内容”作为本次基线；patch 应用前若 mtime/sha256 变化 → `conflict`；
+- 应用前重新读文件并计算 `sha256`；与 `base_hashes` 不一致 → `conflict`；
+- 未给 `base_hashes` 时，仍以“读到内容”作为本次基线；patch 应用前若 sha256 变化 → `conflict`；
 - 先在所有目标目录写临时文件并 `FileAccess::flush()`（Godot 4.8 无通用 `fsync()`，G0 不做 fsync），全部准备成功后才逐个原子替换；
 - 任一文件替换失败：用备份恢复已替换文件，整批返回失败；不得留下“改了一半”；
 - 删除文件前先备份到项目内 `.godot/agent/backup/<txn>/`，G0 不做永久删除；

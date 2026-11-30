@@ -118,13 +118,14 @@ D:\Dev\Python315\python.exe tests\g0_smoke.py --runs 3
 10. **没有 specs 生成器 / `docs/06-tool-surface.md`**：`docs/03` 说 G1 建立后生效，当前尚未建立；
     工具元数据仍以 `ToolDef` + 本文件为准。
 11. **`get_session()` 不返回 `capped`**：只有 `create_session()` 返回；权威字段是 `max_tier`。
-12. **G1 未覆盖 patch 的 update/delete、`base_hashes` 全路径、多文件部分失败回滚**：这些属于 G2
-    工作区闭环，不能因为 G1 通过就宣称已覆盖。
+12. **patch 的 update/delete、`base_hashes`、批量冲突已由 G2 切片覆盖**：见 [06-g2-patch-acceptance.md](06-g2-patch-acceptance.md)；
+    但多文件“第一个已替换、第二个替换失败”的回滚仍未做故障注入，W6 不能记全绿。
 
 ## 7. 下一步（G2）
 
 1. 建 L1 原生单测入口（至少参数收敛、能力位、token 摘要、tier 截断）；
-2. 补 `workspace.apply_patch` 的 update/delete、`base_hashes`、多文件失败回滚回归；
+2. **patch 边界已补**：update/delete、`base_hashes`、批量原子性、幂等重放见 [06-g2-patch-acceptance.md](06-g2-patch-acceptance.md)；
+   多文件替换失败回滚仍未做故障注入。
 3. 建 `specs/` 与工具契约生成器，让 `ToolDef`/错误码/文档同源；
 4. 决定 legacy `confirm=true` 的去留，并补“执行中取消”的可测入口；
 5. 再进入 G2 的 Workspace/CodeService/Diff/诊断/Git 检查点。

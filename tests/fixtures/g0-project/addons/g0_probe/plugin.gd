@@ -59,9 +59,11 @@ func _run() -> void:
 	var big_lines := 20000
 	for n in range(5):
 		var target := "bench_big_%d.txt" % n
-		var big_patch := "diff --git a/%s b/%s\nnew file mode 100644\n--- /dev/null\n+++ b/%s\n@@ -0,0 +1,%d @@\n" % [target, target, target, big_lines]
+		var big_parts := PackedStringArray()
+		big_parts.append("diff --git a/%s b/%s\nnew file mode 100644\n--- /dev/null\n+++ b/%s\n@@ -0,0 +1,%d @@" % [target, target, target, big_lines])
 		for i in range(big_lines):
-			big_patch += "+" + "x".repeat(50) + "\n"
+			big_parts.append("+" + "x".repeat(50))
+		var big_patch := "\n".join(big_parts) + "\n"
 		big_bytes = big_patch.length()
 		var big_started := Time.get_ticks_usec()
 		var big_result = host.call_tool("workspace.apply_patch", {"patch": big_patch, "dry_run": false}, false, true)
@@ -75,9 +77,10 @@ func _run() -> void:
 
 	_emit("DIAG", host.call_tool("workspace.diagnostics", {"paths": ["player.gd"]}, false, false))
 
-	var bench_lines := "[gd_scene format=3]\n\n[node name=\"BenchRoot\" type=\"Node\"]\n"
+	var bench_parts := PackedStringArray(["[gd_scene format=3]", "", "[node name=\"BenchRoot\" type=\"Node\"]"])
 	for i in range(1000):
-		bench_lines += "[node name=\"N%d\" type=\"Node\" parent=\".\"]\n" % i
+		bench_parts.append("[node name=\"N%d\" type=\"Node\" parent=\".\"]" % i)
+	var bench_lines := "\n".join(bench_parts) + "\n"
 	var bench_file := FileAccess.open("res://bench_1000.tscn", FileAccess.WRITE)
 	bench_file.store_string(bench_lines)
 	bench_file.close()
