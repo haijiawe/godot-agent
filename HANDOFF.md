@@ -22,7 +22,7 @@
 | G3a 验收 | `tests/g3_smoke.py` 真机 187 项断言 0 失败（含句柄复用、跨会话未知句柄、删子树/场景切换 stale、reparent/undo 不失效、版本增长/冲突/undo 后冲突/跨场景隔离、信号连接/重复拒绝/签名拒绝/默认参数/Object 兼容/undo/redo/持久化、组创建/增删/undo/redo/保存重开、PackedScene 实例化/属性/边界/undo/redo、批量 delete 确认门/token 单次/undo 后新 action 不回收节点、预生成 4200 节点场景的 4096 句柄上限与 `too_large`）；100 节点批量创建一次 undo 全回退、redo 恢复；dry-run 不改场景；批量失败无部分节点；reparent 后 owner 保持；open/save/save-as/只读/覆盖保护全通过；同一普通构建上 G1 83、G2 103、G3b 102、C6 3/3 全部 0 失败 |
 | G2 契约 | `specs/capabilities.toml` + `specs/tools/*.toml` 为单一来源；`tools/gen-tool-specs.py` 生成 `register_tools.cpp`；`tools/check.py` 无引擎门通过（18 工具 / 12 能力位 / 9 个 Python 文件） |
 | 当前二进制 | `D:\godot-master\godot-master\bin\godot.windows.editor.x86_64.console.exe`，v2-only 普通构建（`tests=yes` 已用于 L1，随后已恢复）；G1/G2/G3a/G3b/C6 均在该普通构建上重跑通过 |
-| 推送 | 已推送：节点句柄与资源 `stale_handle` 实现 `389a693`/`c19dda7`，`scene_version`/`base_version` 实现 `9763398`，信号连接实现 `af982d6`，文档 `8bcb00a`；组/实例化/批量确认门 `c3409e4`/`0137dca`；本轮版本隔离/connect 签名/批量导入确认门实现 `eb30a8f`、文档 `f3e1d73`（本文件收口提交紧随其后），`origin/v2` 已同步 |
+| 推送 | 已推送：节点句柄与资源 `stale_handle` 实现 `389a693`/`c19dda7`，`scene_version`/`base_version` 实现 `9763398`，信号连接实现 `af982d6`，文档 `8bcb00a`；组/实例化/批量确认门 `c3409e4`/`0137dca`；版本隔离/connect 签名/批量导入确认门 `eb30a8f`、文档 `f3e1d73`；本轮 4096 句柄上限测试 `b3e3380`、patch 预览/拼接优化 `9a70969`、文档 `380893b`，`origin/v2` 已同步 |
 
 ## 2. 已定决策（不要反复推翻）
 
