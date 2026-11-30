@@ -130,6 +130,7 @@ void AgentHost::deinitialize() {
 	// shutdown crash.
 	import_queue.clear();
 	resource_store.clear();
+	scene_node_store.clear();
 
 	for (const KeyValue<String, Confirmation *> &E : confirmations) {
 		memdelete(E.value);
@@ -189,6 +190,7 @@ void AgentHost::_destroy_session(AgentSession *p_session) {
 	}
 	import_queue.release_session(p_session->id);
 	resource_store.release_session(p_session->id);
+	scene_node_store.release_session(p_session->id);
 	sessions.erase(p_session->id);
 	if (default_session_id == p_session->id) {
 		default_session_id = String();

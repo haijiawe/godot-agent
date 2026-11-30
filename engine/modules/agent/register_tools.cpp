@@ -177,6 +177,7 @@ void register_g0_tools(ToolRegistry &r_registry) {
 			ParamSpec("root", ParamType::STRING, false),
 			ParamSpec("depth", ParamType::INT, false).with_default(2).with_range(0, 8),
 			ParamSpec("include_properties", ParamType::BOOL, false).with_default(false),
+			ParamSpec("include_handles", ParamType::BOOL, false).with_default(false),
 			ParamSpec("scene_path", ParamType::STRING, false),
 		};
 		def.fn = tool_scene_query;

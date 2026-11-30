@@ -1,7 +1,6 @@
 # 07 · G3 场景与资源切片验收：`scene.*` + `resource.*`
 
-> 状态：**G3a 场景批量修改与 `scene.open/save`、G3b 资源生命周期与异步导入均已实现并真机验收**。
-> 场景节点句柄与独立 `stale_handle` 错误码仍未完成。
+> 状态：**G3a 场景批量修改、`scene.open/save`、节点句柄租约、G3b 资源生命周期与异步导入均已实现并真机验收**。
 > 代码没跑过就不能写“通过”；本文每个数字都附命令与日志路径。
 
 ## 1. 范围
@@ -18,17 +17,23 @@ G3a 还提供场景文件打开与保存：
 - `scene.open`：打开或重载 `res://` 下的 `.tscn/.scn`，不写文件；
 - `scene.save`：保存当前编辑场景，或 `save_as` 到新的 `res://` 路径；带确认门。
 
+G3a 还提供场景节点句柄租约：
+
+- `scene.query` 的 `include_handles=true` 给当前编辑场景的返回节点发整数句柄；
+- `scene.mutate` 的 `node` / `parent` 可用 `handle` / `parent_handle` 替代路径；
+- 句柄绑定节点 `ObjectID` 与当前场景根 `ObjectID`，不持强引用；节点/子树删除、
+  场景切换或重载后返回独立错误码 `stale_handle`。
+
 明确不做（G3b 已补一部分，剩余留给后续切片）：
 
 - `base_version` 乐观并发校验；
 - `signal_connect`、组、场景实例化；
-- 场景节点句柄租约与独立 `stale_handle` 错误码；
 - batch 内“先 create 再引用新节点”。
 
 G3b 已补：资源按路径加载、会话内句柄租约、创建/改实例属性、保存到项目文件、
 资源对象通过 `{"handle": N}` 挂到场景节点属性、异步导入任务与导入失败恢复。
-资源句柄失效当前统一返回 `not_found`，`data.reason` 区分 `stale_handle` /
-`unknown_handle`。
+资源句柄失效返回独立错误码 `stale_handle`；从未签发过的句柄返回 `not_found` +
+`data.reason=unknown_handle`。
 
 ## 2. 契约
 
@@ -58,15 +63,25 @@ G3b 已补：资源按路径加载、会话内句柄租约、创建/改实例属
 操作字段：
 
 ```text
-{op:"create",   parent, type, name, properties?}
-{op:"delete",   node}
-{op:"set",      node, properties}
-{op:"reparent", node, parent, index?}
+{op:"create",   parent? | parent_handle?, type, name, properties?}
+{op:"delete",   node?  | handle?}
+{op:"set",      node?  | handle?, properties}
+{op:"reparent", node?  | handle?, parent? | parent_handle?, index?}
 ```
 
 节点路径接受场景根相对路径（如 `Marker`、`Parent/Child`）、逻辑路径（`/root/G3Root/Marker`）
 和根自身（空路径、`.`、`/root/G3Root`）。`scene_path` 只允许当前编辑场景路径；不匹配返回
 `precondition_failed`。
+
+节点句柄规则：
+
+- `scene.query` 传 `include_handles=true` 时，返回的每个节点带 `handle`；
+  默认 false，避免不需要的租约；
+- 同一会话对同一节点重复查询复用同一句柄；`reparent`、undo/redo 不清句柄；
+- 节点/子树删除、场景切换或重载后旧句柄返回 `stale_handle`；从未签发或属于其他会话
+  返回 `not_found` + `data.reason=unknown_handle`；
+- 每个节点引用只能给路径或句柄之一，两个都给 `invalid_params`；
+- 句柄上限 4096；会话关闭时释放该会话全部租约；没有独立的 `scene.release` 工具。
 
 ## 3. 语义与失败边界
 
@@ -104,19 +119,26 @@ D:\Dev\Python315\python.exe -c "import sys; from SCons.Script import main; sys.e
 
 | 门 | 命令 | 结果 | 日志 |
 |---|---|---|---|
-| 构建 | 上面的 scons | `BUILD_EXIT=0` | `%TEMP%\agent-build-scene-io-6.log` |
-| L1 | `godot.windows.editor.x86_64.console.exe --test --test-case="[Agent]*"` | 5 cases / 108 assertions，0 failed | `%TEMP%\l1-agent-tests-scene-io-1.log` |
-| G3a | `D:\Dev\Python315\python.exe tests\g3_smoke.py` | 84 passes / 0 fails，`G3_RESULT=PASS` | `%TEMP%\g3-scene-final.out` |
-| G3b | `python tests\g3b_smoke.py --timeout 180` | 97 passes / 0 fails，`G3B_RESULT=PASS` | `%TEMP%\g3b-scene-final.out` |
-| G1 回归 | `python tests\g1_smoke.py` | 83 passed / 0 failed | `%TEMP%\g1-scene-final.out` |
-| G2 回归 | `python tests\g2_smoke.py` | 103 passed / 0 failed | `%TEMP%\g2-scene-final.out` |
-| C6 回归 | `python tests\c6_game.py` | 3/3；只读 7 / 写 10 / 危险 13 | `%TEMP%\c6-scene-final.out` |
-| 契约门 | `python tools\check.py` | 18 tools / 12 capabilities | `%TEMP%\check-scene-final.log` |
+| 构建 | 上面的 scons | `BUILD_EXIT=0` | `%TEMP%\agent-build-node-handle-final.log` |
+| L1 | `godot.windows.editor.x86_64.console.exe --test --test-case="[Agent]*"` | 5 cases / 108 assertions，0 failed | `%TEMP%\l1-node-handle-2.log` |
+| G3a | `D:\Dev\Python315\python.exe tests\g3_smoke.py` | 101 passes / 0 fails，`G3_RESULT=PASS` | `%TEMP%\g3-node-handle-final.out` |
+| G3b | `python tests\g3b_smoke.py --timeout 180` | 97 passes / 0 fails，`G3B_RESULT=PASS` | `%TEMP%\g3b-node-handle-final.out` |
+| G1 回归 | `python tests\g1_smoke.py` | 83 passed / 0 failed | `%TEMP%\g1-node-handle-final-2.out` |
+| G2 回归 | `python tests\g2_smoke.py` | 103 passed / 0 failed | `%TEMP%\g2-node-handle-final.out` |
+| C6 回归 | `python tests\c6_game.py` | 3/3；只读 7 / 写 10 / 危险 13 | `%TEMP%\c6-node-handle-final.out` |
+| 契约门 | `python tools\check.py` | 18 tools / 12 capabilities / 9 Python files | `%TEMP%\check-node-handle-2.log` |
 
 G3 真机断言覆盖：
 
 - 编辑器写档 `scene.mutate` 与 `scene.open/save` 可见（15 个产品工具），只读档见
   `scene.open` 但不见 `scene.save`（9 个），danger 会话受 host 写档封顶（15 个且两者可见）；
+- `include_handles=true` 给根与 Marker 发句柄；重复查询复用同一句柄；
+  路径+句柄同时给被拒，未知句柄 `not_found`，跨会话句柄不可用；
+- 用句柄 set 生效并可 undo；100 节点 create 的 undo/redo 后 Marker 句柄不变；
+- 删除 Parent（含 Child）后父、子句柄都返回 `stale_handle`，undo 恢复节点后旧句柄不复活；
+- reparent 用 node+parent 句柄完成，undo 回根后同一 Batch0 句柄仍可 set；
+- 切回 g3_scene 再打开 g3_saved 后，旧场景根句柄返回 `stale_handle`；
+  `scene_path` + `include_handles=true` 返回 `invalid_params`（PackedScene 无活节点）；
 - dry-run create 不改场景、`undo_seq=0`；
 - 未知类型、未知属性、`scene_path` 不匹配、缺失节点均拒绝；
 - 100 节点批量创建一次 undo 全部回退、redo 全部恢复；
@@ -136,8 +158,8 @@ G3 真机断言覆盖：
 - `scene.query` 返回当前编辑场景的真实 `scene_path`。
 
 **已知未覆盖**：G0 本轮没有作为 G3 门禁重跑；最近一次 G0 重跑出现 patch 门限/退出码波动，
-需要单独归因，不能把 G0 写成当前全绿。场景节点句柄与独立 `stale_handle` 错误码仍未覆盖；
-G3b 的 `resource.mutate` 只改内存，不写盘、不进 Undo。G1/G2/G3a/G3b/C6 已在本轮工具面下回归通过。
+需要单独归因，不能把 G0 写成当前全绿。G3b 的 `resource.mutate` 只改内存，不写盘、不进 Undo。
+G1/G2/G3a/G3b/C6 已在同一份普通 v2-only 构建上重跑通过（见上表）。
 
 ## 5. 复现步骤
 
@@ -168,8 +190,8 @@ L1 需要 `tests=yes` 构建；跑完后建议重新做一次普通构建，避�
 - 进程内整数句柄，`ResourceStore` 持 `Ref<Resource>` 强引用；租约存在期间不会被
   `ResourceLoader` 的弱缓存回收；
 - 句柄按会话租约；同一路径在同一会话内复用同一实例与同一句柄；
-- 最后一个租约释放后条目删除并记墓碑，旧句柄再访问返回 `not_found`，
-  `data.reason` 为 `stale_handle`；从未签发过的句柄为 `unknown_handle`；
+- 最后一个租约释放后条目删除并记墓碑，旧句柄再访问返回 `stale_handle`；
+  从未签发过的句柄为 `not_found` + `data.reason=unknown_handle`；
 - 句柄上限 256；会话销毁时 `AgentHost::_destroy_session()` 释放该会话全部租约；
   Host 反初始化清空 store，避免引擎析构后仍持有资源引用；
 - 保存到新路径后 `assign_path` 同步路径索引与 `Resource::set_path`，句柄不变。
@@ -192,7 +214,7 @@ L1 需要 `tests=yes` 构建；跑完后建议重新做一次普通构建，避�
 - `MeshInstance3D.material_override` 通过句柄挂载，保存场景后重开仍能读到颜色；
 - save dry-run 不写盘；目标已存在且无 `overwrite` 被拒；确认后写盘；
 - 保存到新路径后句柄不变，按新路径 query 复用同句柄；
-- 100 次属性写不增长 handle 数；release 后旧句柄 `not_found`；
+- 100 次属性写不增长 handle 数；release 后旧句柄 `stale_handle`；
 - 缺失资源查询不改 base 资源 sha256；
 - `resource.import` dry-run 不建任务；异步成功任务从 `queued` 到 `done`，
   成功导入生成 `.import` 且源文件 sha256 不变；
@@ -218,12 +240,14 @@ L1 需要 `tests=yes` 构建；跑完后建议重新做一次普通构建，避�
   `with_preview` 默认 false，避免 headless 走缩略图渲染；
 - `scene.open` 只提交编辑器打开请求，返回 `status=loading` 时调用方需要轮询
   `scene.query` 的 `scene_path` 确认切换完成；当前没有独立的“场景已打开”事件；
-- 资源句柄失效没有独立 `stale_handle` 错误码，统一 `not_found` + `data.reason`。
+- 场景节点句柄不持 Node 强引用；节点被删除/移出树、场景根变化或会话关闭后，
+  旧句柄返回 `stale_handle`；undo 恢复节点不会复活旧句柄，需重新查询；
+- 没有独立的 `scene.release` 工具；句柄随会话关闭释放，超过 4096 上限时先清理
+  已失效条目，仍满则返回 `too_large`。
 
 ## 7. 下一步
 
-1. 场景节点句柄租约与删除子树后的独立 `stale_handle` 错误码；
-2. 评估 `base_version`、`signal_connect`、组、实例化与批量 delete 的确认门；
-3. 资源导入后续：按需把状态接到统一事件流（当前轮询），并补多文件/大批量压测；
-4. L1 在每次代码改动后用 `tests=yes` 构建重跑，随后恢复普通构建；
-5. 单独归因 G0 patch 门限/退出码波动，不把 G0 写成当前全绿。
+1. 评估 `base_version`、`signal_connect`、组、实例化与批量 delete 的确认门；
+2. 资源导入后续：按需把状态接到统一事件流（当前轮询），并补多文件/大批量压测；
+3. L1 在每次代码改动后用 `tests=yes` 构建重跑，随后恢复普通构建；
+4. 单独归因 G0 patch 门限/退出码波动，不把 G0 写成当前全绿。

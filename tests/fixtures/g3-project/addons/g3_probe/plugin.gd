@@ -87,6 +87,13 @@ func _query_has_node(data: Dictionary, path: String) -> bool:
 			return true
 	return false
 
+func _handle_for(data: Dictionary, path: String) -> int:
+	for item in Array(data.get("nodes", [])):
+		var node := Dictionary(item)
+		if String(node.get("path", "")) == path:
+			return int(node.get("handle", 0))
+	return 0
+
 var root_session := ""
 
 func _run() -> void:
@@ -145,6 +152,34 @@ func _run() -> void:
 	_check(String(root.name) == "G3Root", "edited_scene_root_name", String(root.name))
 	_check(_node("Marker") != null, "marker_present")
 
+	var handle_query: Dictionary = _call("scene.query", {"root": "/root/G3Root", "depth": 2, "include_handles": true})
+	var handle_data := _data(handle_query)
+	var root_handle := _handle_for(handle_data, "/root/G3Root")
+	var marker_handle := _handle_for(handle_data, "/root/G3Root/Marker")
+	_check(String(handle_query.get("code", "")) == "ok" and bool(handle_data.get("handles", false)) and root_handle > 0 and marker_handle > 0, "node_handles_issued", handle_query)
+
+	var handle_query_again: Dictionary = _call("scene.query", {"root": "/root/G3Root", "depth": 2, "include_handles": true})
+	_check(_handle_for(_data(handle_query_again), "/root/G3Root") == root_handle and _handle_for(_data(handle_query_again), "/root/G3Root/Marker") == marker_handle, "node_handle_reused", handle_query_again)
+
+	var handle_set: Dictionary = _mutate([{"op": "set", "handle": marker_handle, "properties": {"position": [7, 8]}}], false)
+	_check(String(handle_set.get("code", "")) == "ok", "handle_set_ok", handle_set)
+	_check(_node("Marker").position == Vector2(7, 8), "handle_set_applied")
+	_undo()
+	await _await_frames()
+	_check(_node("Marker").position == Vector2(1, 2), "handle_set_undone", str(_node("Marker").position))
+
+	var both_refs: Dictionary = _mutate([{"op": "set", "node": "Marker", "handle": marker_handle, "properties": {"position": [0, 0]}}], false)
+	_check(String(both_refs.get("code", "")) == "invalid_params", "node_and_handle_rejected", both_refs)
+
+	var unknown_handle_result: Dictionary = _mutate([{"op": "set", "handle": 999999, "properties": {"position": [0, 0]}}], false)
+	_check(String(unknown_handle_result.get("code", "")) == "not_found" and String(_data(unknown_handle_result).get("reason", "")) == "unknown_handle", "unknown_node_handle_rejected", unknown_handle_result)
+
+	var other_session: Dictionary = host.create_session("write")
+	var other_sid := String(other_session.get("id", ""))
+	var cross_session: Dictionary = host.call_tool_ex(other_sid, "scene.mutate", {"operations": [{"op": "set", "handle": marker_handle, "properties": {"position": [0, 0]}}]}, {"dry_run": false})
+	_check(String(cross_session.get("code", "")) == "not_found" and String(_data(cross_session).get("reason", "")) == "unknown_handle", "node_handle_scoped_to_session", cross_session)
+	host.close_session(other_sid)
+
 	var dry: Dictionary = _mutate([{"op": "create", "parent": "/root/G3Root", "type": "Node2D", "name": "DryNode"}], true)
 	_check(String(dry.get("code", "")) == "ok", "dry_run_ok", dry)
 	_check(bool(_data(dry).get("applied", true)) == false, "dry_run_not_applied", dry)
@@ -182,6 +217,10 @@ func _run() -> void:
 	await _await_frames()
 	_check(_count_prefix("Batch") == 100, "batch_redo_restores_all", _count_prefix("Batch"))
 
+	var batch_handles: Dictionary = _call("scene.query", {"root": "/root/G3Root", "depth": 1, "include_handles": true})
+	var batch0_handle := _handle_for(_data(batch_handles), "/root/G3Root/Batch0")
+	_check(batch0_handle > 0 and _handle_for(_data(batch_handles), "/root/G3Root/Marker") == marker_handle, "handles_survive_undo_redo", batch_handles)
+
 	var bad_property: Dictionary = _mutate([{"op": "set", "node": "Batch0", "properties": {"no_such_prop": 1}}], false)
 	_check(String(bad_property.get("code", "")) == "invalid_params", "unknown_property_rejected", bad_property)
 	_check(_node("Batch0") != null, "invalid_property_left_scene_unchanged")
@@ -208,19 +247,29 @@ func _run() -> void:
 	_check(String(child_result.get("code", "")) == "ok", "create_child_ok", child_result)
 	_check(_node("Parent/Child") != null, "child_present")
 
-	var delete_result: Dictionary = _mutate([{"op": "delete", "node": "Parent"}], false)
+	var subtree_handles: Dictionary = _call("scene.query", {"root": "Parent", "depth": 1, "include_handles": true})
+	var parent_handle := _handle_for(_data(subtree_handles), "/root/G3Root/Parent")
+	var child_handle := _handle_for(_data(subtree_handles), "/root/G3Root/Parent/Child")
+	_check(parent_handle > 0 and child_handle > 0, "subtree_handles_issued", subtree_handles)
+
+	var delete_result: Dictionary = _mutate([{"op": "delete", "handle": parent_handle}], false)
 	_check(String(delete_result.get("code", "")) == "ok", "delete_parent_ok", delete_result)
 	var removed_count = _data(delete_result).get("removed_subtree", -1)
 	_check(float(removed_count) == 2.0, "delete_removed_subtree", delete_result)
 	_check(_node("Parent") == null, "delete_parent_applied")
 	_check(_node("Parent/Child") == null, "delete_child_applied")
 
+	var stale_parent_result: Dictionary = _mutate([{"op": "delete", "handle": parent_handle}], false)
+	_check(String(stale_parent_result.get("code", "")) == "stale_handle" and String(_data(stale_parent_result).get("reason", "")) == "stale_handle", "deleted_parent_handle_stale", stale_parent_result)
+	var stale_child_result: Dictionary = _mutate([{"op": "set", "handle": child_handle, "properties": {"visible": false}}], false)
+	_check(String(stale_child_result.get("code", "")) == "stale_handle" and String(_data(stale_child_result).get("reason", "")) == "stale_handle", "deleted_child_handle_stale", stale_child_result)
+
 	_undo()
 	await _await_frames()
 	_check(_node("Parent") != null, "delete_parent_undone")
 	_check(_node("Parent/Child") != null, "delete_child_undone")
 
-	var reparent_result: Dictionary = _mutate([{"op": "reparent", "node": "Batch0", "parent": "Marker"}], false)
+	var reparent_result: Dictionary = _mutate([{"op": "reparent", "handle": batch0_handle, "parent_handle": marker_handle}], false)
 	_check(String(reparent_result.get("code", "")) == "ok", "reparent_ok", reparent_result)
 	var moved := _node("Marker/Batch0")
 	_check(moved != null, "reparent_applied")
@@ -230,6 +279,12 @@ func _run() -> void:
 	await _await_frames()
 	moved = _node("Batch0")
 	_check(moved != null and moved.get_parent() == root, "reparent_undone")
+
+	var handle_after_reparent: Dictionary = _mutate([{"op": "set", "handle": batch0_handle, "properties": {"position": [5, 6]}}], false)
+	_check(String(handle_after_reparent.get("code", "")) == "ok", "handle_survives_reparent", handle_after_reparent)
+	_check(_node("Batch0").position == Vector2(5, 6), "handle_set_after_reparent_applied")
+	_undo()
+	await _await_frames()
 
 	var duplicate: Dictionary = _mutate([{"op": "create", "parent": "/root/G3Root", "type": "Node2D", "name": "Marker"}], false)
 	_check(String(duplicate.get("code", "")) == "ok", "duplicate_create_ok", duplicate)
@@ -245,6 +300,8 @@ func _run() -> void:
 	_check(String(open_dry.get("code", "")) == "ok" and bool(open_dry_data.get("currently_open", false)) and String(open_dry_data.get("status", "")) == "dry_run", "open_dry_run_current", open_dry)
 	var open_bad_ext: Dictionary = _call("scene.open", {"path": "res://g3_base.tres"}, {"dry_run": true})
 	_check(String(open_bad_ext.get("code", "")) == "path_denied", "open_rejects_non_scene", open_bad_ext)
+	var packed_handles: Dictionary = _call("scene.query", {"scene_path": "res://g3_scene.tscn", "include_handles": true})
+	_check(String(packed_handles.get("code", "")) == "invalid_params", "packed_scene_handles_rejected", packed_handles)
 	var open_missing: Dictionary = _call("scene.open", {"path": "res://missing_scene.tscn"}, {"dry_run": true})
 	_check(String(open_missing.get("code", "")) == "not_found", "open_missing_not_found", open_missing)
 	var reload_dirty: Dictionary = _call("scene.open", {"path": "res://g3_scene.tscn", "reload": true}, {"dry_run": false})
@@ -291,6 +348,10 @@ func _run() -> void:
 	_check(root != null and String(root.name) == "G3Root", "open_original_root", original_query)
 	_check(not _query_has_node(original_query, "/root/G3Root/Batch0"), "open_original_is_disk_state", original_query)
 
+	var original_handles: Dictionary = _call("scene.query", {"depth": 1, "include_handles": true})
+	var original_root_handle := _handle_for(_data(original_handles), "/root/G3Root")
+	_check(original_root_handle > 0, "original_scene_handle_issued", original_handles)
+
 	var readonly_sha := FileAccess.get_sha256("res://g3_scene.tscn")
 	var readonly_set := FileAccess.set_read_only_attribute("res://g3_scene.tscn", true)
 	_check(readonly_set == OK, "readonly_fixture_set")
@@ -306,6 +367,9 @@ func _run() -> void:
 	await _await_frames(8)
 	_check(_query_has_node(reopened, "/root/G3Root/Batch0"), "open_saved_has_batch0", reopened)
 	_check(_node("Batch0") != null, "open_saved_tree_has_batch0")
+
+	var stale_scene_handle: Dictionary = _mutate([{"op": "set", "handle": original_root_handle, "properties": {"position": [0, 0]}}], false)
+	_check(String(stale_scene_handle.get("code", "")) == "stale_handle" and String(_data(stale_scene_handle).get("reason", "")) == "stale_handle", "scene_switch_invalidates_handle", stale_scene_handle)
 
 	print("G3_RESULT=", "PASS" if failures.is_empty() else "FAIL")
 	print("G3_FAILURES=", failures.size())

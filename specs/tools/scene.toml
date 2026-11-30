@@ -27,6 +27,11 @@ type = "bool"
 default = false
 
 [[tool.params]]
+name = "include_handles"
+type = "bool"
+default = false
+
+[[tool.params]]
 name = "scene_path"
 type = "string"
 

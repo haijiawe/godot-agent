@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
-"""G3a acceptance driver: scene.mutate batch semantics, real Undo/Redo, and
-scene.open / scene.save.
+"""G3a acceptance driver: scene.mutate batch semantics, real Undo/Redo,
+scene.open / scene.save, and node handle leases.
 
 Copies the G3 fixture to a temporary project, starts a real headless Godot
 editor with --agent-write, and checks the probe's assertions. Standard library
@@ -34,6 +34,14 @@ REQUIRED_CHECKS = {
     "scene_mutate_visible",
     "scene_query_preserved",
     "scene_io_visible",
+    "node_handles_issued",
+    "node_handle_reused",
+    "handle_set_ok",
+    "handle_set_applied",
+    "handle_set_undone",
+    "node_and_handle_rejected",
+    "unknown_node_handle_rejected",
+    "node_handle_scoped_to_session",
     "editor_read_tool_count",
     "scene_mutate_hidden_in_read_only",
     "scene_open_read_only",
@@ -58,6 +66,7 @@ REQUIRED_CHECKS = {
     "batch_create_count",
     "batch_undo_removes_all",
     "batch_redo_restores_all",
+    "handles_survive_undo_redo",
     "unknown_property_rejected",
     "invalid_property_left_scene_unchanged",
     "set_properties_ok",
@@ -70,16 +79,21 @@ REQUIRED_CHECKS = {
     "create_parent_ok",
     "create_child_ok",
     "child_present",
+    "subtree_handles_issued",
     "delete_parent_ok",
     "delete_removed_subtree",
     "delete_parent_applied",
     "delete_child_applied",
+    "deleted_parent_handle_stale",
+    "deleted_child_handle_stale",
     "delete_parent_undone",
     "delete_child_undone",
     "reparent_ok",
     "reparent_applied",
     "reparent_parent_name",
     "reparent_undone",
+    "handle_survives_reparent",
+    "handle_set_after_reparent_applied",
     "batch0_parent_before_save",
     "batch0_owner_before_save",
     "duplicate_create_ok",
@@ -88,6 +102,7 @@ REQUIRED_CHECKS = {
     "missing_node_rejected",
     "open_dry_run_current",
     "open_rejects_non_scene",
+    "packed_scene_handles_rejected",
     "open_missing_not_found",
     "open_reload_blocks_dirty",
     "save_dry_run_current",
@@ -106,12 +121,14 @@ REQUIRED_CHECKS = {
     "open_original_reaches_edited",
     "open_original_root",
     "open_original_is_disk_state",
+    "original_scene_handle_issued",
     "readonly_fixture_set",
     "save_read_only_rejected",
     "save_read_only_preserves_file",
     "open_saved_again_submitted",
     "open_saved_has_batch0",
     "open_saved_tree_has_batch0",
+    "scene_switch_invalidates_handle",
 }
 
 

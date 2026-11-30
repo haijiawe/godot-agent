@@ -375,7 +375,7 @@ func _run() -> void:
 	var released := _call("resource.release", {"handle": reopened_handle})
 	_check(String(released.get("code", "")) == "ok", "release_handle_ok", released)
 	var after_release := _query_handle(reopened_handle)
-	_check(String(after_release.get("code", "")) == "not_found", "released_handle_not_found", after_release)
+	_check(String(after_release.get("code", "")) == "stale_handle" and String(_data(after_release).get("reason", "")) == "stale_handle", "released_handle_stale", after_release)
 	var after_release_path := _query("res://g3b_generated.tres")
 	_check(String(after_release_path.get("code", "")) == "ok", "path_query_after_release_ok", after_release_path)
 	_check(int(_data(after_release_path).get("handle", -1)) != reopened_handle, "released_handle_not_reused", after_release_path)

@@ -1,6 +1,7 @@
 #include "resource/resource_tools.h"
 
 #include "agent_host.h"
+#include "core/errors.h"
 #include "core/io/file_access.h"
 #include "core/io/resource_loader.h"
 #include "core/io/resource_saver.h"
@@ -32,7 +33,7 @@ bool resolve_resource(ToolContext &p_ctx, int p_handle, ResourceRef &r_out, Tool
 		data["handle"] = p_handle;
 		data["reason"] = "stale_handle";
 		data["fix"] = "the handle was released or its session closed; run resource.query by path again";
-		r_failure = resource_failure("not_found", "resource handle is stale", data);
+		r_failure = resource_failure(err::STALE_HANDLE, "resource handle is stale", data);
 		return false;
 	}
 	if (status != ResourceHandleStatus::OK || resource == nullptr) {
@@ -575,8 +576,11 @@ ToolResult tool_resource_release(ToolContext &p_ctx) {
 	if (status != ResourceHandleStatus::OK || resource == nullptr) {
 		Dictionary data;
 		data["handle"] = handle;
-		data["reason"] = status == ResourceHandleStatus::STALE ? "stale_handle" : "unknown_handle";
-		return resource_failure("not_found", "resource handle does not exist in this session", data);
+		const bool stale = status == ResourceHandleStatus::STALE;
+		data["reason"] = stale ? "stale_handle" : "unknown_handle";
+		data["fix"] = stale ? "the handle was already released; run resource.query by path again" : "use a handle returned by resource.query in this session";
+		return resource_failure(stale ? err::STALE_HANDLE : "not_found",
+				stale ? "resource handle is stale" : "resource handle does not exist in this session", data);
 	}
 	const String type = resource->get_class();
 	store.release(handle, p_ctx.session_id);

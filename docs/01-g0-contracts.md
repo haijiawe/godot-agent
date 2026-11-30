@@ -70,7 +70,8 @@ struct ToolResult {
 | `ok` | 成功 | 读 `data` |
 | `invalid_params` | 参数类型/范围/组合不合法 | 按 `data.param` 修正后重试 |
 | `path_denied` | 路径越界或沙箱拒绝 | 换成 `res://` 内合法路径 |
-| `not_found` | 文件/场景/运行 ID 不存在 | 先查存在性，不盲目重试 |
+| `not_found` | 文件/场景/运行 ID 不存在，或句柄从未签发 | 先查存在性，不盲目重试 |
+| `stale_handle` | 句柄曾签发但租约已失效（释放/删除/场景切换/会话结束） | 重新查询拿新句柄；不要重试旧句柄 |
 | `too_large` | 超出读取/补丁上限 | 分段读或缩范围 |
 | `decode_failed` | 不是合法 UTF-8 文本 | 当二进制处理，不猜编码 |
 | `invalid_patch` | Diff 格式/上下文不合法 | 重生成 Diff，不逐行猜 |
@@ -196,10 +197,11 @@ G0 的 `apply_patch` 只处理 UTF-8 文本；二进制/编码不支持时明确
 | `root` | string | 否 | 逻辑根路径；默认当前场景根 |
 | `depth` | int | 否 | 默认 2，范围 0..8 |
 | `include_properties` | bool | 否 | 默认 false；true 时返回属性快照 |
+| `include_handles` | bool | 否 | 默认 false；true 时给当前编辑场景的每个返回节点附 `handle`；不能与 `scene_path` 同用 |
 | `scene_path` | string | 否 | `res://` 场景文件；给出时**只读加载**该 PackedScene，不改变编辑器当前场景 |
 
 返回：`nodes[]`，每项 `path`（逻辑路径）、`type`、`name`、`children_count`，
-可选 `properties`；顶层 `scene_path`、`truncated`、`next_cursor`、`source`
+可选 `properties`、`handle`；顶层 `scene_path`、`truncated`、`next_cursor`、`source`
 （`edited_scene` / `packed_scene`）。
 
 规则：

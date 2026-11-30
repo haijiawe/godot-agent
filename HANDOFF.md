@@ -18,11 +18,11 @@
 | G2 实现 | `workspace.apply_patch` 支持 update/delete、`base_hashes`、批量原子性、幂等重放、W6 回滚；`sha256_hex` 修复为固定 64 位；新增 `workspace.search` 的 text/regex/symbol、include/exclude、上下文、游标分页；`workspace.diagnostics` 接入 `GDScriptAnalyzer`；`workspace.symbols` 用 `GDScriptParser` AST 做只读符号索引、过滤、分页与 `mtime + size` 缓存；`git.checkpoint/restore` 用临时 index + 独立 ref 快照 agent 改过的路径 |
 | G2 验收 | patch 44 项 + search 13 项 + diagnostics 10 项 + CodeService 19 项 + Git 17 项，合计 103 项连续 3 次 0 失败（含 W6/W9 与符号缓存）；G1 L2 32 / L3 79；G0 累计 3 轮 10/10（窗口态启动有抖动） |
 | C6 验收 | 无 `--editor` 游戏进程三档：只读 7 / 写档 10 / 危险 13 个产品工具，每档 20 项断言，连续 3 次 3/3；`editor.*` 为零、`scene.query` 无 `scene_path` 返回 `unsupported`、不崩溃；真窗口危险档一次通过（`tests/c6_game.py`，见 `docs/05` §5.1） |
-| G3a 实现 | `scene.mutate`：create/delete/set/reparent、dry-run、批量预校验、单 `EditorUndoRedoManager` action、重名 warning、删除子树统计、`editor_only`；`scene.open`：打开/重载 `.tscn/.scn`、未保存冲突；`scene.save`：保存/save-as、确认门、覆盖与只读保护、失败恢复原字节；`scene.query` 返回真实 `scene_path`；参数类型 `ARRAY` |
-| G3a 验收 | `tests/g3_smoke.py` 真机 84 项断言 0 失败；100 节点批量创建一次 undo 全回退、redo 恢复；dry-run 不改场景；批量失败无部分节点；reparent 后 owner 保持（修掉 `add_do_reference` 导致的节点迟延回收）；open/save/save-as/只读/覆盖保护全通过；G1 83、G2 103、G3b 97、C6 3/3 回归通过；L1 `[Agent]*` 5 组/108 断言通过 |
+| G3a 实现 | `scene.mutate`：create/delete/set/reparent、dry-run、批量预校验、单 `EditorUndoRedoManager` action、重名 warning、删除子树统计、`editor_only`；`scene.open`：打开/重载 `.tscn/.scn`、未保存冲突；`scene.save`：保存/save-as、确认门、覆盖与只读保护、失败恢复原字节；`scene.query` 返回真实 `scene_path` 与 `include_handles` 节点句柄；`SceneNodeStore` 节点租约（ObjectID + 场景根 ObjectID、不持强引用、会话释放、4096 上限）；`scene.mutate` 支持 `handle` / `parent_handle` 与独立 `stale_handle` |
+| G3a 验收 | `tests/g3_smoke.py` 真机 101 项断言 0 失败（含句柄复用、跨会话未知句柄、删子树/场景切换 stale、reparent/undo 不失效）；100 节点批量创建一次 undo 全回退、redo 恢复；dry-run 不改场景；批量失败无部分节点；reparent 后 owner 保持；open/save/save-as/只读/覆盖保护全通过；同一普通构建上 G1 83、G2 103、G3b 97、C6 3/3 全部 0 失败 |
 | G2 契约 | `specs/capabilities.toml` + `specs/tools/*.toml` 为单一来源；`tools/gen-tool-specs.py` 生成 `register_tools.cpp`；`tools/check.py` 无引擎门通过（18 工具 / 12 能力位 / 9 个 Python 文件） |
-| 当前二进制 | `D:\godot-master\godot-master\bin\godot.windows.editor.x86_64.console.exe`，v2-only |
-| 推送 | 本地 `v2` 与 `origin/v2` 已同步；G3b 导入实现 `9d5519a`、文档 `021b535` 已推送（2026-11-30）。G3a open/save 实现与文档已推送 `3efe420`（2026-12-01）；本交接行随文档提交更新 |
+| 当前二进制 | `D:\godot-master\godot-master\bin\godot.windows.editor.x86_64.console.exe`，v2-only 普通构建（`tests=yes` 已用于 L1，随后已恢复）；G1/G2/G3a/G3b/C6 均在该普通构建上重跑通过 |
+| 推送 | 本地 `v2` 与 `origin/v2` 在 `42523f5` 同步（G3a open/save）。本轮节点句柄与资源 `stale_handle` 改动**尚未提交/推送**；提交后更新本行 |
 
 ## 2. 已定决策（不要反复推翻）
 
@@ -110,7 +110,7 @@ G1 证据与已知边界见 [docs/05-g1-acceptance.md](docs/05-g1-acceptance.md)
 
 G2 通过前不要做完整 Workbench、不要做场景批量 mutate、不要接 MCP。
 
-## 4.2 G3a 已完成：场景批量修改与打开/保存
+## 4.2 G3a 已完成：场景批量修改、打开/保存与节点句柄
 
 - `scene.mutate`：`capability=scene.write`、T2、`undo=true`、`dry_run=true`、`editor_only=true`；
   一个调用对应一个 `EditorUndoRedoManager` action。
@@ -124,29 +124,37 @@ G2 通过前不要做完整 Workbench、不要做场景批量 mutate、不要接
 - `scene.save`：`scene.write`/T2/`dry_run`/确认门/`editor_only`；`path?`、`overwrite` 默认 false、
   `with_preview` 默认 false；保存前快照目标字节并做可写探测，失败恢复原字节；
   `save_as` 后更新编辑路径，目标已存在且非当前路径必须 `overwrite=true`。
-- `scene.query` 对当前编辑场景返回真实 `scene_path`；参数类型 `ParamType::ARRAY` 与
+- `scene.query` 对当前编辑场景返回真实 `scene_path`；`include_handles=true` 给返回节点发
+  整数节点句柄；`SceneNodeStore` 只存 ObjectID + 场景根 ObjectID，不持 Node 强引用。
+- `scene.mutate` 的 `node` / `parent` 可用 `handle` / `parent_handle`；路径与句柄同时给
+  `invalid_params`；已失效句柄 `stale_handle`，从未签发/跨会话 `not_found` +
+  `unknown_handle`；删子树、场景切换/重载后失效，reparent/undo 不失效。
+- `scene.query` 的 `root` 支持 `/root/<场景根名>` 精确形式；参数类型 `ParamType::ARRAY` 与
   `ToolDef.editor_only` 已进生成器。
-- 真机 84 项断言 0 失败；回归 G1 83、G2 103、G3b 97、C6 3/3；L1 `[Agent]*` 5 组/108 断言通过。
+- 真机 101 项断言 0 失败；L1 `[Agent]*` 5 组/108 断言通过。同一普通构建上 G1 83、
+  G2 103、G3b 97、C6 3/3 全部 0 失败。
 - 证据：[docs/07-g3-scene.md](docs/07-g3-scene.md)，驱动 `tests/g3_smoke.py`，夹具 `tests/fixtures/g3-project`。
 
-G3a 明确未覆盖：`base_version`、`signal_connect`、组、实例化、场景节点句柄租约、
-独立 `stale_handle` 错误码、资源域（G3b 已补一部分）。
+G3a 明确未覆盖：`base_version`、`signal_connect`、组、实例化；没有独立的
+`scene.release` 工具（句柄随会话关闭/场景失效自动清理）；4096 上限与 `too_large`
+未做专门真机断言。
 
 ## 4.3 G3b 已完成：资源生命周期与异步导入
 
 - 新工具 `resource.query` / `resource.mutate` / `resource.save` / `resource.release` / `resource.import` / `resource.import_status`；
   `resource.read`/`resource.write` 能力位；`resource.save` 有确认门，`mutate` 只改内存。
 - `ResourceStore` 持 `Ref<Resource>` 强引用，句柄按会话租约；同路径同实例、同句柄；
-  释放后墓碑稳定返回 `not_found`（`data.reason=stale_handle|unknown_handle`）。
+  释放后墓碑稳定返回 `stale_handle`；从未签发返回 `not_found` +
+  `data.reason=unknown_handle`。
 - `ResourceImportQueue` 主线程分帧：8 个活动任务、单任务最多 256 路径、每帧 2 ms；状态 `queued/running/done/failed` 由 `resource.import_status` 轮询。
 - 导入失败恢复调用前 `.import` 字节，源文件 sha256 不变；成功走引擎 `.import` 刷新。
 - `scene.mutate` 支持 `OBJECT` 属性 `{"handle":N}`，按 `PROPERTY_HINT_RESOURCE_TYPE` 校验；
   已用 `MeshInstance3D.material_override` 验证创建→挂载→保存场景→重开。
-- 真机 `tests/g3b_smoke.py` 97 项 0 失败；G1 83、G2 103、G3a 84、C6 3/3 回归通过。
+- 真机 `tests/g3b_smoke.py` 97 项 0 失败（资源 stale 改动后）；同一普通构建上 G1 83、
+  G2 103、G3a 101、C6 3/3 全部 0 失败。
 - 证据：[docs/07-g3-scene.md](docs/07-g3-scene.md) §6，夹具 `tests/fixtures/g3b-project`。
 
-G3b 未覆盖：场景节点句柄、独立 `stale_handle` 错误码；
-`resource.mutate` 不进 Undo，落盘只走确认后的 `resource.save`。
+G3b 未覆盖：`resource.mutate` 不进 Undo，落盘只走确认后的 `resource.save`。
 
 ## 5. 容易忘的坑
 
@@ -185,5 +193,7 @@ G3b 未覆盖：场景节点句柄、独立 `stale_handle` 错误码；
 
 ## 7. 下一步的唯一动作
 
-G3a 场景批量修改/打开保存与 G3b 资源生命周期/异步导入已完成（分别 84 / 97 项真机；G1/G2/G3b/C6 回归通过）；下一步补场景节点句柄租约与独立 `stale_handle` 错误码。不再在 G1/G2 工具面上加新功能。
+G3a 场景批量修改/打开保存/节点句柄与 G3b 资源生命周期/异步导入已完成（101 / 97 项真机；
+节点与资源 `stale_handle` 已覆盖；同一普通构建上 G1/G2/G3b/C6 全绿）。下一步：提交并推送
+本轮改动；再评估 `base_version`、`signal_connect`、组、实例化。不再在 G1/G2 工具面上加新功能。
 任何新工具都要先改 `specs/tools/*.toml` 并跑生成器；任何“通过”都要附命令、通过数和原始日志路径。

@@ -9,6 +9,7 @@ constexpr const char *OK = "ok";
 constexpr const char *INVALID_PARAMS = "invalid_params";
 constexpr const char *PATH_DENIED = "path_denied";
 constexpr const char *NOT_FOUND = "not_found";
+constexpr const char *STALE_HANDLE = "stale_handle";
 constexpr const char *NOT_VISIBLE = "not_visible";
 constexpr const char *CONFIRMATION_REQUIRED = "confirmation_required";
 constexpr const char *UNKNOWN_TOKEN = "unknown_token";

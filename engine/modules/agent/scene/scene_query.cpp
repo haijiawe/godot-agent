@@ -1,6 +1,7 @@
 #include "scene/scene_query.h"
 
 #include "agent_host.h"
+#include "scene/scene_node_store.h"
 #include "core/config/engine.h"
 #include "core/io/file_access.h"
 #include "core/io/resource.h"
@@ -167,7 +168,7 @@ static Variant sanitize_value(const Variant &p_value, Array &r_warnings, int p_d
 	}
 }
 
-static Dictionary node_dictionary(const String &p_path, const String &p_name, const String &p_type, int p_children, const Dictionary &p_properties = Dictionary()) {
+static Dictionary node_dictionary(const String &p_path, const String &p_name, const String &p_type, int p_children, const Dictionary &p_properties = Dictionary(), int p_handle = 0) {
 	Dictionary d;
 	d["path"] = p_path;
 	d["name"] = p_name;
@@ -175,6 +176,9 @@ static Dictionary node_dictionary(const String &p_path, const String &p_name, co
 	d["children_count"] = p_children;
 	if (!p_properties.is_empty()) {
 		d["properties"] = p_properties;
+	}
+	if (p_handle > 0) {
+		d["handle"] = p_handle;
 	}
 	return d;
 }
@@ -304,8 +308,7 @@ static ToolResult query_packed_scene(ToolContext &p_ctx, const String &p_scene_p
 }
 
 #ifdef TOOLS_ENABLED
-static void collect_current_nodes(Node *p_node, const String &p_path, int p_depth, int p_max_depth, bool p_include_properties, Array &r_nodes, Array &r_warnings, int &r_count, bool &r_too_large) {
-	if (p_node == nullptr || r_too_large) {
+static void collect_current_nodes(Node *p_node, const String &p_path, int p_depth, int p_max_depth, bool p_include_properties, Array &r_nodes, Array &r_warnings, int &r_count, bool &r_too_large) {	if (p_node == nullptr || r_too_large) {
 		return;
 	}
 	if (r_count >= 2000) {
@@ -339,6 +342,32 @@ static void collect_current_nodes(Node *p_node, const String &p_path, int p_dept
 		collect_current_nodes(child, p_path + "/" + child->get_name(), p_depth + 1, p_max_depth, p_include_properties, r_nodes, r_warnings, r_count, r_too_large);
 	}
 }
+
+static Node *resolve_logical_query_node(Node *p_root, const String &p_path) {
+	if (p_root == nullptr) {
+		return nullptr;
+	}
+	String path = p_path.strip_edges();
+	const String root_logical = "/root/" + String(p_root->get_name());
+	if (path.is_empty() || path == "." || path == root_logical || path == String(p_root->get_name())) {
+		return p_root;
+	}
+	const String root_abs = String(p_root->get_path());
+	if (path.begins_with(root_abs + "/")) {
+		path = path.substr(root_abs.length() + 1);
+	} else if (path.begins_with(root_logical + "/")) {
+		path = path.substr(root_logical.length() + 1);
+	} else if (path.begins_with("/")) {
+		return nullptr;
+	}
+	while (path.begins_with("/")) {
+		path = path.substr(1);
+	}
+	if (path.is_empty() || path == ".") {
+		return p_root;
+	}
+	return p_root->get_node_or_null(path);
+}
 #endif
 
 ToolResult tool_scene_query(ToolContext &p_ctx) {
@@ -346,8 +375,15 @@ ToolResult tool_scene_query(ToolContext &p_ctx) {
 	const String root = p_ctx.args.has("root") ? String(p_ctx.args["root"]) : String();
 	const int depth = p_ctx.args.has("depth") ? int(p_ctx.args["depth"]) : 2;
 	const bool include_properties = p_ctx.args.has("include_properties") ? bool(p_ctx.args["include_properties"]) : false;
+	const bool include_handles = p_ctx.args.has("include_handles") ? bool(p_ctx.args["include_handles"]) : false;
 
 	if (!scene_path.is_empty()) {
+		if (include_handles) {
+			Dictionary data;
+			data["scene_path"] = scene_path;
+			data["fix"] = "omit scene_path and query the edited scene; handles point into a live editor tree";
+			return ToolResult::failure("invalid_params", "include_handles requires the edited scene, not scene_path", data);
+		}
 		return query_packed_scene(p_ctx, scene_path, root, depth, include_properties);
 	}
 
@@ -366,12 +402,16 @@ ToolResult tool_scene_query(ToolContext &p_ctx) {
 	if (!root.is_empty()) {
 		String relative = root;
 		const String root_prefix = String(scene_root->get_path());
-		if (relative.begins_with(root_prefix + "/")) {
+		if (relative == root_prefix) {
+			relative = String();
+		} else if (relative.begins_with(root_prefix + "/")) {
 			relative = relative.substr(root_prefix.length() + 1);
 		} else if (relative.begins_with("/root/")) {
 			const String root_name = scene_root->get_name();
 			const String expected = "/root/" + root_name;
-			if (relative.begins_with(expected + "/")) {
+			if (relative == expected) {
+				relative = String();
+			} else if (relative.begins_with(expected + "/")) {
 				relative = relative.substr(expected.length() + 1);
 			}
 		}
@@ -400,12 +440,44 @@ ToolResult tool_scene_query(ToolContext &p_ctx) {
 		d["limit"] = 2000;
 		return ToolResult::failure("too_large", "scene contains more than 2000 nodes", d);
 	}
+	if (include_handles) {
+		SceneNodeStore &store = p_ctx.host->get_scene_node_store();
+		for (int i = 0; i < nodes.size(); i++) {
+			Dictionary node = nodes[i];
+			const String path = String(node.get("path", ""));
+			Node *node_ptr = resolve_logical_query_node(scene_root, path);
+			if (node_ptr == nullptr) {
+				Dictionary d;
+				d["path"] = path;
+				d["fix"] = "the edited scene changed during the query; run scene.query again";
+				return ToolResult::failure("precondition_failed", "a queried node is no longer in the edited scene", d);
+			}
+			String code;
+			String message;
+			const int handle = store.acquire(node_ptr, p_ctx.session_id, scene_root, code, message);
+			if (handle == 0) {
+				Dictionary d;
+				d["path"] = path;
+				d["reason"] = message;
+				if (code == "too_large") {
+					d["limit"] = store.handle_limit();
+				}
+				d["fix"] = "close the session or query without include_handles";
+				return ToolResult::failure(code.is_empty() ? "internal" : code, "could not lease a node handle", d);
+			}
+			node["handle"] = handle;
+			nodes[i] = node;
+		}
+	}
 	Dictionary data;
 	data["scene_path"] = scene_root->get_scene_file_path();
 	data["source"] = "edited_scene";
 	data["nodes"] = nodes;
 	data["truncated"] = false;
 	data["next_cursor"] = Variant();
+	if (include_handles) {
+		data["handles"] = true;
+	}
 	return ToolResult::success(data, warnings);
 #else
 	return ToolResult::failure("unsupported", "the current scene is only available in the editor");

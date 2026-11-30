@@ -1,6 +1,6 @@
 # 02 · v2 功能规格：按职能域拆解
 
-> 状态：**G0 已实现并验收；G1 内核已实现并验收（L2 32 + L3 79）；G2 patch 边界、`workspace.search`、`workspace.diagnostics`、CodeService 符号索引与 Git 检查点切片已实现并验收（103 项真机）；C6 游戏进程已补齐（3 档 × 20 断言，连续 3 次）；G3a 场景 `scene.mutate/open/save` 84 项、G3b 资源生命周期与异步导入 97 项已通过**。本文回答“每个职能域负责什么、接口是什么、状态归谁、
+> 状态：**G0 已实现并验收；G1 内核已实现并验收（L2 32 + L3 79）；G2 patch 边界、`workspace.search`、`workspace.diagnostics`、CodeService 符号索引与 Git 检查点切片已实现并验收（103 项真机）；C6 游戏进程已补齐（3 档 × 20 断言，连续 3 次）；G3a 场景 `scene.mutate/open/save` 与节点句柄 101 项、G3b 资源生命周期与异步导入 97 项已通过**。本文回答“每个职能域负责什么、接口是什么、状态归谁、
 > 失败怎么表现、怎么验收”。实现顺序和阶段见 [00-plan.md](00-plan.md)，G0 的最小切片见
 > [01-g0-contracts.md](01-g0-contracts.md)，G1 证据见 [05-g1-acceptance.md](05-g1-acceptance.md)，G2 切片证据见
 > [06-g2-patch-acceptance.md](06-g2-patch-acceptance.md)。三份文档冲突时：01 管 G0 参数，本文管长期职责，
@@ -522,9 +522,13 @@ git.restore { checkpoint_id, paths[]?, force? }
 ### 6.3 路径与句柄
 
 - 对外一律逻辑路径：`/root/Main/Player`；不带 `@EditorNode@...`；
-- 句柄是整数租约，绑定 `ObjectID` + 场景版本；场景关闭/节点删除后失效；
-- 句柄不持久化，不跨会话复用；
-- 查询可以不带句柄；写操作优先用逻辑路径，批量时可用句柄减少重复解析。
+- 节点句柄是整数租约，绑定 `ObjectID` + 当前场景根 `ObjectID`，不持有节点强引用；
+  节点删除、父子树删除、场景切换/重载后失效；
+- 最后一个会话租约释放后条目删除并记墓碑；旧句柄返回 `stale_handle`，
+  从未签发过的句柄返回 `not_found` + `data.reason=unknown_handle`；
+- 句柄不持久化，不跨会话复用；同一会话对同一节点复用同一句柄；句柄上限 4096；
+- 查询默认不带句柄；`include_handles=true` 时给返回的每个节点发 `handle`。
+  写操作优先用逻辑路径，批量时可用句柄减少重复解析。
 
 ### 6.4 查询
 
@@ -535,8 +539,9 @@ G0 参数见 01 §3.4。长期规则：
 - `scene_path` 为空时只在编辑器进程读取当前编辑场景；游戏进程返回 `unsupported`，
   不调用 `EditorInterface`；
 - 属性序列化安全：基础类型原样，数学类型转数组/字符串，Object 只回类型 + 路径；
+- `include_handles=true` 只对当前编辑场景生效；PackedScene 查询不实例化，不能发节点句柄；
 - 节点上限 2000，分页；不静默截断；
-- 快照带 `scene_version`；写操作后版本递增，旧快照不可用于写。
+- 当前快照不带 `scene_version`，也没有 `base_version` 写校验（后续切片）；
 
 ### 6.5 修改（G3）
 
@@ -544,20 +549,28 @@ G0 参数见 01 §3.4。长期规则：
 scene.mutate {
   scene_path?,
   operations: [
-    {op:"create", parent, type, name, properties?},
-    {op:"delete", node},
-    {op:"reparent", node, parent, index?},
-    {op:"set", node, properties}
+    {op:"create", parent? | parent_handle?, type, name, properties?},
+    {op:"delete", node? | handle?},
+    {op:"reparent", node? | handle?, parent? | parent_handle?, index?},
+    {op:"set", node? | handle?, properties}
   ],
   dry_run, confirm
 }
 → { applied, undo_seq, steps[], warnings[], removed?, removed_subtree? }
 ```
 
-G3a 已落地以上四种操作与 `scene.open` / `scene.save`；`base_version`、`signal_connect`、组、
-实例化仍是后续切片，未声明为参数就不会被静默接受。G3b 已补 `OBJECT` 属性值：接受
-`{"handle": N}`，`null` 清空；句柄必须属于当前会话且通过 `PROPERTY_HINT_RESOURCE_TYPE`
-的类型校验，否则返回 `invalid_params`。
+G3a 已落地以上四种操作、`scene.open` / `scene.save` 与节点句柄租约；`base_version`、
+`signal_connect`、组、实例化仍是后续切片，未声明为参数就不会被静默接受。G3b 已补
+`OBJECT` 属性值：接受 `{"handle": N}`，`null` 清空；资源句柄必须属于当前会话且通过
+`PROPERTY_HINT_RESOURCE_TYPE` 的类型校验，否则返回 `invalid_params`。
+
+节点句柄规则：
+
+- `scene.query` 带 `include_handles=true` 返回的 `handle` 可替代路径；
+- 每个节点引用（`node` / `parent`）只能给路径或句柄之一，给两个返回 `invalid_params`；
+- 曾签发但已失效的句柄返回独立错误码 `stale_handle`，`data.reason=stale_handle`；
+- 从未签发或属于其他会话的句柄返回 `not_found`，`data.reason=unknown_handle`；
+- 删除父节点后，整棵子树的句柄都失效；undo 恢复节点也不会复活旧句柄，需重新查询。
 
 规则：
 
@@ -585,7 +598,8 @@ G3a 已落地以上四种操作与 `scene.open` / `scene.save`；`base_version`�
 - 查询 1000 节点 p50 ≤5 ms / p99 ≤8 ms（热缓存；冷加载单列）；
 - 批量创建 100 节点，一次 undo 全部回退（G3a 已通过）；
 - dry-run 节点数与属性 sha 不变（G3a 已通过）；
-- 删除父节点后子节点句柄全部 stale，不崩溃（场景句柄租约，未实现；G3b 只做资源句柄）；
+- 删除父节点后子节点句柄全部 `stale_handle`，不崩溃（场景句柄租约，G3a 已通过）；
+- 节点句柄在 reparent/undo 后仍指向同一节点，场景切换后失效（G3a 已通过）；
 - 资源对象挂到场景属性后保存并重开，引用仍有效（G3b 已用 `material_override` 通过）。
 
 ---
@@ -612,8 +626,8 @@ G3b 已实现 `ResourceStore`：
 - 对外句柄是进程内整数，按会话租约；内部持 `Ref<Resource>` 强引用，防止
   `ResourceLoader` 弱缓存失效；
 - 同一路径在同一会话内复用同一实例与同一句柄；保存到新路径后句柄不变；
-- 最后一个租约释放后条目删除并记墓碑；旧句柄返回 `not_found`，`data.reason` 区分
-  `stale_handle` / `unknown_handle`；句柄不复用；
+- 最后一个租约释放后条目删除并记墓碑；旧句柄返回 `stale_handle`，
+  从未签发过的句柄返回 `not_found` + `data.reason=unknown_handle`；句柄不复用；
 - 句柄上限 256；会话销毁释放该会话全部租约；Host 反初始化清空 store；
 - 资源保存前检查 `resource_path` 和沙箱；内置资源不可写。
 
@@ -624,8 +638,8 @@ G3b 已实现 `ResourceStore`：
 - `resource.mutate` 支持 `create`（实例化 Resource 子类）与 `set`（改实例属性），
   批量属性先全部校验再应用，应用失败回滚已应用项；
 - 不兼容返回 `invalid_params` + `property/expected/got`；
-- `null` 清空引用；`{"handle": N}` 挂资源；未知/过期句柄返回 `not_found`，
-  不会静默写入；
+- `null` 清空引用；`{"handle": N}` 挂资源；未知/过期/类型不符的资源句柄在属性赋值里
+  返回 `invalid_params`（带 `property/expected/got`），不会静默写入；
 - 材质/纹理引用必须保持强引用到保存完成；
 - **边界**：`resource.mutate` 只改内存，不写盘、不进 Undo；落盘只走带确认门的
   `resource.save`；目标已存在时还必须显式 `overwrite=true`。
@@ -649,7 +663,7 @@ G3b 已实现 `ResourceImportQueue` 与两个工具：
 
 - 创建材质 → 挂到 `material_override` → 保存 → 重开，引用仍有效（**G3b 已通过**）；
 - 同一路径 `load` 两次得到同一实例（会话内，**G3b 已通过**）；
-- 句柄释放后 `get` 返回 `not_found`，不崩溃（**G3b 已通过**）；
+- 句柄释放后 `get` 返回 `stale_handle`，不崩溃（**G3b 已通过**）；
 - 导入失败不改变原资源 sha256，且保留旧 `.import`（**G3b 已通过 S8**）；
 - 100 次属性读写无泄漏（实例数回归，**G3b 已通过 100 次写不增长 handle**）。
 

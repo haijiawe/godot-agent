@@ -2,12 +2,14 @@
 
 #include "agent_host.h"
 #include "core/config/engine.h"
+#include "core/errors.h"
 #include "core/math/color.h"
 #include "core/math/math_funcs.h"
 #include "core/object/class_db.h"
 #include "core/object/object.h"
 #include "resource/resource_value.h"
 #include "scene/main/node.h"
+#include "scene/scene_node_store.h"
 
 #ifdef TOOLS_ENABLED
 #include "editor/editor_interface.h"
@@ -495,6 +497,88 @@ static bool get_operation_string(const Dictionary &p_op, const String &p_key, St
 	return true;
 }
 
+static ToolResult stale_handle_result(int p_handle, int p_index) {
+	Dictionary data;
+	data["operation_index"] = p_index;
+	data["handle"] = p_handle;
+	data["reason"] = "stale_handle";
+	data["fix"] = "the node was deleted, its scene was closed/reloaded, or the session ended; run scene.query with include_handles=true again";
+	return ToolResult::failure(err::STALE_HANDLE, "node handle is stale", data);
+}
+
+static ToolResult unknown_handle_result(int p_handle, int p_index) {
+	Dictionary data;
+	data["operation_index"] = p_index;
+	data["handle"] = p_handle;
+	data["reason"] = "unknown_handle";
+	data["fix"] = "use a handle returned by scene.query with include_handles=true in this session";
+	return ToolResult::failure("not_found", "node handle does not exist in this session", data);
+}
+
+// Resolve either a logical node path or a session node handle. Exactly one of
+// path_key / handle_key must be present; a handle that was issued before but
+// can no longer be validated returns the independent stale_handle code.
+static bool resolve_node_argument(ToolContext &p_ctx, Node *p_scene_root, const Dictionary &p_op,
+		const String &p_path_key, const String &p_handle_key, const String &p_label, int p_index,
+		Node *&r_node, ToolResult &r_failure) {
+	const bool has_path = p_op.has(p_path_key);
+	const bool has_handle = p_op.has(p_handle_key);
+	if (has_path && has_handle) {
+		r_failure = invalid_op(p_label + " must use either " + p_path_key + " or " + p_handle_key + ", not both",
+				p_index, p_label, "exactly one of path or handle", "both");
+		return false;
+	}
+	if (!has_path && !has_handle) {
+		r_failure = invalid_op(p_label + " needs " + p_path_key + " or " + p_handle_key,
+				p_index, p_label, "node path or handle", "missing");
+		return false;
+	}
+	if (has_handle) {
+		if (p_op[p_handle_key].get_type() != Variant::INT) {
+			r_failure = invalid_op(p_label + " handle must be an integer", p_index, p_handle_key,
+					"int", Variant::get_type_name(p_op[p_handle_key].get_type()));
+			return false;
+		}
+		const int handle = int(int64_t(p_op[p_handle_key]));
+		if (handle <= 0) {
+			r_failure = invalid_op(p_label + " handle must be positive", p_index, p_handle_key, "int > 0", itos(handle));
+			return false;
+		}
+		SceneNodeHandleStatus status = SceneNodeHandleStatus::UNKNOWN;
+		SceneNodeStore &store = p_ctx.host->get_scene_node_store();
+		Node *node = store.resolve(handle, p_ctx.session_id, p_scene_root, status);
+		if (status == SceneNodeHandleStatus::STALE) {
+			r_failure = stale_handle_result(handle, p_index);
+			return false;
+		}
+		if (status != SceneNodeHandleStatus::OK || node == nullptr) {
+			r_failure = unknown_handle_result(handle, p_index);
+			return false;
+		}
+		r_node = node;
+		return true;
+	}
+
+	String path;
+	if (!get_operation_string(p_op, p_path_key, path)) {
+		r_failure = invalid_op(p_label + " must be a string path", p_index, p_path_key,
+				"string", Variant::get_type_name(p_op[p_path_key].get_type()));
+		return false;
+	}
+	if (path.strip_edges().is_empty()) {
+		r_failure = invalid_op(p_label + " path must not be empty", p_index, p_path_key, "non-empty path", path);
+		return false;
+	}
+	Node *node = resolve_node(p_scene_root, path);
+	if (node == nullptr) {
+		r_failure = invalid_op(p_label + " was not found", p_index, p_path_key, "existing node", path);
+		return false;
+	}
+	r_node = node;
+	return true;
+}
+
+
 static bool get_properties(const Dictionary &p_op, Dictionary &r_out) {
 	r_out = Dictionary();
 	if (!p_op.has("properties")) {
@@ -564,11 +648,12 @@ ToolResult tool_scene_mutate(ToolContext &p_ctx) {
 		}
 
 		if (op_name == "create") {
-			String parent_arg;
 			String type;
 			String name;
-			if (!get_operation_string(op, "parent", parent_arg)) {
-				return invalid_op("create is missing parent", i, "parent", "string", "missing");
+			Node *parent = nullptr;
+			ToolResult parent_failure;
+			if (!resolve_node_argument(p_ctx, scene_root, op, "parent", "parent_handle", "create parent", i, parent, parent_failure)) {
+				return parent_failure;
 			}
 			if (!get_operation_string(op, "type", type)) {
 				return invalid_op("create is missing type", i, "type", "string", "missing");
@@ -578,10 +663,6 @@ ToolResult tool_scene_mutate(ToolContext &p_ctx) {
 			}
 			if (name.is_empty() || name.validate_node_name() != name) {
 				return invalid_op("create name is not a valid node name", i, "name", "valid node name", name);
-			}
-			Node *parent = resolve_node(scene_root, parent_arg);
-			if (parent == nullptr) {
-				return invalid_op("create parent was not found", i, "parent", "existing node", parent_arg);
 			}
 			if (!ClassDB::class_exists(type) || !ClassDB::can_instantiate(type)) {
 				return invalid_op("create type cannot be instantiated", i, "type", "instantiable Node class", type);
@@ -637,13 +718,10 @@ ToolResult tool_scene_mutate(ToolContext &p_ctx) {
 			plan_step["properties"] = values;
 			steps.push_back(plan_step);
 		} else if (op_name == "set") {
-			String node_arg;
-			if (!get_operation_string(op, "node", node_arg)) {
-				return invalid_op("set is missing node", i, "node", "string", "missing");
-			}
-			Node *node = resolve_node(scene_root, node_arg);
-			if (node == nullptr) {
-				return invalid_op("set node was not found", i, "node", "existing node", node_arg);
+			Node *node = nullptr;
+			ToolResult node_failure;
+			if (!resolve_node_argument(p_ctx, scene_root, op, "node", "handle", "set node", i, node, node_failure)) {
+				return node_failure;
 			}
 			Dictionary properties;
 			if (!get_properties(op, properties) || properties.is_empty()) {
@@ -676,20 +754,17 @@ ToolResult tool_scene_mutate(ToolContext &p_ctx) {
 			plan_step["properties"] = values;
 			steps.push_back(plan_step);
 		} else if (op_name == "delete") {
-			String node_arg;
-			if (!get_operation_string(op, "node", node_arg)) {
-				return invalid_op("delete is missing node", i, "node", "string", "missing");
-			}
-			Node *node = resolve_node(scene_root, node_arg);
-			if (node == nullptr) {
-				return invalid_op("delete node was not found", i, "node", "existing node", node_arg);
+			Node *node = nullptr;
+			ToolResult node_failure;
+			if (!resolve_node_argument(p_ctx, scene_root, op, "node", "handle", "delete node", i, node, node_failure)) {
+				return node_failure;
 			}
 			if (node == scene_root) {
-				return invalid_op("delete cannot remove the scene root", i, "node", "non-root node", node_arg);
+				return invalid_op("delete cannot remove the scene root", i, "node", "non-root node", logical_path(scene_root, node));
 			}
 			Node *parent = node->get_parent();
 			if (parent == nullptr) {
-				return invalid_op("delete node has no parent", i, "node", "child of the edited scene", node_arg);
+				return invalid_op("delete node has no parent", i, "node", "child of the edited scene", logical_path(scene_root, node));
 			}
 			DeleteStep step;
 			step.node = node;
@@ -711,34 +786,28 @@ ToolResult tool_scene_mutate(ToolContext &p_ctx) {
 			plan_step["removed_subtree"] = step.removed_subtree;
 			steps.push_back(plan_step);
 		} else if (op_name == "reparent") {
-			String node_arg;
-			String parent_arg;
-			if (!get_operation_string(op, "node", node_arg)) {
-				return invalid_op("reparent is missing node", i, "node", "string", "missing");
+			Node *node = nullptr;
+			Node *new_parent = nullptr;
+			ToolResult node_failure;
+			ToolResult parent_failure;
+			if (!resolve_node_argument(p_ctx, scene_root, op, "node", "handle", "reparent node", i, node, node_failure)) {
+				return node_failure;
 			}
-			if (!get_operation_string(op, "parent", parent_arg)) {
-				return invalid_op("reparent is missing parent", i, "parent", "string", "missing");
-			}
-			Node *node = resolve_node(scene_root, node_arg);
-			Node *new_parent = resolve_node(scene_root, parent_arg);
-			if (node == nullptr) {
-				return invalid_op("reparent node was not found", i, "node", "existing node", node_arg);
-			}
-			if (new_parent == nullptr) {
-				return invalid_op("reparent parent was not found", i, "parent", "existing node", parent_arg);
+			if (!resolve_node_argument(p_ctx, scene_root, op, "parent", "parent_handle", "reparent parent", i, new_parent, parent_failure)) {
+				return parent_failure;
 			}
 			if (node == scene_root) {
-				return invalid_op("reparent cannot move the scene root", i, "node", "non-root node", node_arg);
+				return invalid_op("reparent cannot move the scene root", i, "node", "non-root node", logical_path(scene_root, node));
 			}
 			if (node == new_parent || node->is_ancestor_of(new_parent)) {
-				return invalid_op("reparent would create a cycle", i, "parent", "node outside the moved subtree", parent_arg);
+				return invalid_op("reparent would create a cycle", i, "parent", "node outside the moved subtree", logical_path(scene_root, new_parent));
 			}
 			Node *old_parent = node->get_parent();
 			if (old_parent == nullptr) {
-				return invalid_op("reparent node has no parent", i, "node", "child of the edited scene", node_arg);
+				return invalid_op("reparent node has no parent", i, "node", "child of the edited scene", logical_path(scene_root, node));
 			}
 			if (new_parent != old_parent && has_child_named(new_parent, String(node->get_name()))) {
-				return invalid_op("reparent target already has a child with this name", i, "parent", "parent without a name conflict", parent_arg);
+				return invalid_op("reparent target already has a child with this name", i, "parent", "parent without a name conflict", logical_path(scene_root, new_parent));
 			}
 			int new_index = -1;
 			if (op.has("index")) {

@@ -7,6 +7,7 @@
 #include "core/tool.h"
 #include "resource/resource_import.h"
 #include "resource/resource_store.h"
+#include "scene/scene_node_store.h"
 #include "workspace/code_service.h"
 #include "workspace/git_service.h"
 
@@ -34,6 +35,7 @@ class AgentHost : public Object {
 	CodeService code_service;
 	GitService git_service;
 	ResourceStore resource_store;
+	SceneNodeStore scene_node_store;
 	ResourceImportQueue import_queue;
 	bool editor_mode = false;
 	bool headless_mode = false;
@@ -119,6 +121,8 @@ public:
 	const CodeService &get_code_service() const { return code_service; }
 	ResourceStore &get_resource_store() { return resource_store; }
 	const ResourceStore &get_resource_store() const { return resource_store; }
+	SceneNodeStore &get_scene_node_store() { return scene_node_store; }
+	const SceneNodeStore &get_scene_node_store() const { return scene_node_store; }
 	ResourceImportQueue &get_import_queue() { return import_queue; }
 	const ResourceImportQueue &get_import_queue() const { return import_queue; }
 	const CapabilitySet &get_capabilities() const { return capabilities; }

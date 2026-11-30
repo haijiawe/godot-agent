@@ -119,7 +119,7 @@ REQUIRED_CHECKS = {
     "hundred_property_writes_no_handle_leak",
     "hundred_property_writes_revision",
     "release_handle_ok",
-    "released_handle_not_found",
+    "released_handle_stale",
     "path_query_after_release_ok",
     "released_handle_not_reused",
     "missing_resource_not_found",
