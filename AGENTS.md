@@ -4,7 +4,7 @@
 
 ## 当前阶段
 
-**G0 已实现，历史验收 10/10；当前主机负载下 1 MB patch p50=48.4–93.3 ms 超 30 ms 门限（见 HANDOFF）；G1 内核已实现并验收（L1 5 组/108 断言 + L2 32 + L3 79）；G2 已实现 patch 边界、`workspace.search`、`workspace.diagnostics`、CodeService `workspace.symbols` 与 Git `checkpoint/restore`，共 103 项真机连续 3 次通过（含 W6 回滚、W9 与符号缓存）；C6 游戏进程三档 × 20 断言连续 3 次通过；G3a 场景批量修改/Undo/Redo、`scene.open/save`、节点句柄（含 4096 上限）、按 `UndoRedo` 历史隔离的 `scene_version/base_version`、信号连接与参数签名校验、节点组与场景实例化 187 项通过；批量 delete 动态确认门已覆盖；G3b 资源句柄/属性/保存/挂载与异步导入（含 8 路径批量导入确认门）102 项通过；独立 `stale_handle` 已覆盖节点与资源；工具契约已收口到 `specs/` 生成器**：v2 分支已有
+**G0 已实现，历史验收 10/10；当前主机负载下 1 MB patch p50=41.0–93.3 ms 超 30 ms 门限（见 HANDOFF）；G1 内核已实现并验收（L1 5 组/108 断言 + L2 32 + L3 79）；G2 已实现 patch 边界、`workspace.search`、`workspace.diagnostics`、CodeService `workspace.symbols` 与 Git `checkpoint/restore`，共 103 项真机连续 3 次通过（含 W6 回滚、W9 与符号缓存）；C6 游戏进程三档 × 20 断言连续 3 次通过；G3a 场景批量修改/Undo/Redo、`scene.open/save`、节点句柄（含 4096 上限）、按 `UndoRedo` 历史隔离的 `scene_version/base_version`、信号连接与参数签名校验、节点组与场景实例化 187 项通过；批量 delete 动态确认门已覆盖；G3b 资源句柄/属性/保存/挂载与异步导入（含 8 路径批量导入确认门）102 项通过；独立 `stale_handle` 已覆盖节点与资源；工具契约已收口到 `specs/` 生成器**：v2 分支已有
 `engine/modules/agent/`、可运行构建、18 个产品工具与 G1 会话/能力位/确认门内核。
 G1 证据见 `docs/05-g1-acceptance.md`；G2 切片证据见 `docs/06-g2-patch-acceptance.md`。
 L1 已覆盖参数收敛、能力位/可见性、token 参数摘要、tier 截断、patch 文本与解析。

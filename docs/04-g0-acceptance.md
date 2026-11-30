@@ -15,11 +15,11 @@ G0 只证明**本机、单实例、单帧轮询**的最小链路；不证明多�
 模型任务成功率或断电级持久化。
 
 **当前状态（2026-12-01）**：本页 10/10 是历史证据；本轮在同一二进制上重跑，
-功能 1–9 通过，第 10 项多次运行 `1 MB patch p50=48.4–93.3 ms`（最后一次
-48.444 ms，`%TEMP%\g0-preview-assert-1.out`）仍超 30 ms。同机 HEAD 基线
-`80.651 ms`，主机负载 69–90%；临时计时探针显示 patch 内部 parse/plan/write 约
-`28–37 ms`。已优化 `preview_of` 与 `join_lines`，但当前仍不把 G0 记为全绿，
-详见 [HANDOFF.md](../HANDOFF.md)。
+功能 1–9 通过，第 10 项多次运行 `1 MB patch p50=41.0–93.3 ms`（高优先级仍
+35.7 ms；最后一次 69.606 ms，`%TEMP%\g0-textbytes-only-1.out`）仍超 30 ms。
+同机 HEAD 基线 `80.651 ms`，主机负载 69–90%；临时计时探针显示 patch 内部
+parse/plan/write 约 `28–38 ms`。已优化 `preview_of`、`join_lines` 与
+`text_to_bytes`，但当前仍不把 G0 记为全绿，详见 [HANDOFF.md](../HANDOFF.md)。
 
 ## 2. 环境与构建
 
@@ -104,3 +104,4 @@ scene 热 p50 ≤5 ms / p99 ≤8 ms，全部满足。patch p99 本轮最高 34.4
   验证改用真实编辑器插件；该路径不作为产品运行方式。
 - G0 未覆盖 update/delete patch、多文件部分失败回滚、`base_hashes` 全路径、警告列表稳定性、
   多字节 `offset` 对齐；这些属于 G1/G2 回归项。
+

@@ -12,7 +12,7 @@
 | v1 | **冻结**，tag `v1-final`；`main` 只保留 v1 参考，不再加 114 工具面的新功能 |
 | v2 | 分支 `v2`；G0、G1 内核、G2 工作区切片、C6 游戏进程、G3a 场景切片（含节点句柄与 4096 上限、`base_version`、按 `UndoRedo` 历史隔离的场景版本、信号连接与参数签名校验、节点组、PackedScene 实例化、批量 delete 动态确认门）、G3b 资源核心与异步导入（含 8 路径批量导入动态确认门）已验收；文档见 `docs/00`–`07` |
 | G0 实现 | `engine/modules/agent/` C++ 模块、原生 `AgentDock`、G0 的 5 个产品工具、runtime 进程管理、编辑器插件探针、Python 验收驱动 |
-| G0 验收 | G0 当时连续 3 轮 10/10；无头截图 `unsupported`；120 帧空闲 p50=0 µs、max=1 µs。**本轮重跑仍失败**：多次运行 `1 MB patch p50=48.4–93.3 ms`（最后一次 48.444 ms，`%TEMP%\g0-preview-assert-1.out`）仍 `> 30 ms`；临时计时探针显示 patch 内部 parse/plan/write 约 `28–37 ms`，其余为跨 GDScript→C++ 调用与调度开销；同机 HEAD 基线 `80.651 ms`，主机负载 69–90%。已把 `preview_of` 改为只扫描前 200 行、`join_lines` 预留容量，但**不写成当前全绿** |
+| G0 验收 | G0 当时连续 3 轮 10/10；无头截图 `unsupported`；120 帧空闲 p50=0 µs、max=1 µs。**本轮重跑仍失败**：多次运行 `1 MB patch p50=41.0–93.3 ms`（高优先级仍 `35.7 ms`；最后一次 69.606 ms，`%TEMP%\g0-textbytes-only-1.out`）仍 `> 30 ms`；临时计时探针显示 patch 内部 parse/plan/write 约 `28–38 ms`，其余为跨 GDScript→C++ 调用与调度开销；同机 HEAD 基线 `80.651 ms`，主机负载 69–90%。已把 `preview_of` 改为只扫描前 200 行、`join_lines` 预留容量、`text_to_bytes` 改为一次性 UTF-8 拷贝，但**不写成当前全绿** |
 | G1 实现 | 会话、12 能力位、`requires[]`、确认门 token、取消、软超时、写串行、512 条审计；G1 当时 5 个产品工具 |
 | G1 验收 | L1 原生单测 5 组/108 断言；L2 假服务端 32 条；L3 真机 79 条连续 3 次 0 失败；当前工具面下按 20/9/16/20 重新通过（83/0） |
 | G2 实现 | `workspace.apply_patch` 支持 update/delete、`base_hashes`、批量原子性、幂等重放、W6 回滚；`sha256_hex` 修复为固定 64 位；新增 `workspace.search` 的 text/regex/symbol、include/exclude、上下文、游标分页；`workspace.diagnostics` 接入 `GDScriptAnalyzer`；`workspace.symbols` 用 `GDScriptParser` AST 做只读符号索引、过滤、分页与 `mtime + size` 缓存；`git.checkpoint/restore` 用临时 index + 独立 ref 快照 agent 改过的路径 |
@@ -165,12 +165,12 @@ G2 通过前不要做完整 Workbench、不要做场景批量 mutate、不要接
   `too_large` + `limit=4096`；不靠 42 次 `scene.mutate` 创建，避免触发 180 s 超时。
 - 证据：[docs/07-g3-scene.md](docs/07-g3-scene.md)，驱动 `tests/g3_smoke.py`，夹具
   `tests/fixtures/g3-project`（新增 `g3_instance.tscn`；`g3_handle_limit.tscn` 运行期生成）。
-  本轮日志：G3 `%TEMP%\g3-final-2.out`（187/0）、G3b `%TEMP%\g3b-final-2.out`
-  （102/0）、G1 `%TEMP%\g1-final-2.out`（83/0）、G2 `%TEMP%\g2-final-2.out`
-  （103/0）、C6 `%TEMP%\c6-final-2.out`（3/3）、契约门
-  `%TEMP%\check-final-2.log`（18/12/9）、G1 L2 `%TEMP%\g1-contract-final-2.out`
+  本轮日志：G3 `%TEMP%\g3-textbytes-1.out`（187/0）、G3b `%TEMP%\g3b-textbytes-1.out`
+  （102/0）、G1 `%TEMP%\g1-textbytes-1.out`（83/0）、G2 `%TEMP%\g2-textbytes-1.out`
+  （103/0）、C6 `%TEMP%\c6-textbytes-1.out`（3/3）、契约门
+  `%TEMP%\check-textbytes-1.log`（18/12/9）、G1 L2 `%TEMP%\l2-textbytes-1.out`
   （32）、L1 `%TEMP%\l1-remaining-1.out`（5/108）；最终普通构建
-  `%TEMP%\agent-build-final-2.log`（BUILD_EXIT=0，31.49 s 增量）。
+  `%TEMP%\agent-build-textbytes-only-1.log`（BUILD_EXIT=0，54.90 s 增量）。
 
 G3a 明确未覆盖：没有独立的 `scene.release` 工具（句柄随会话关闭/场景失效自动清理）；
 组名只校验 strip 后非空；
@@ -241,3 +241,4 @@ G3a 场景批量修改/打开保存/节点句柄（含 4096 上限）/版本乐�
 下一步：只给 G0 patch 基准做负载归因与优化；4096 句柄上限已收口。
 不再在 G1/G2 工具面上加新功能。
 任何新工具都要先改 `specs/tools/*.toml` 并跑生成器；任何“通过”都要附命令、通过数和原始日志路径。
+
