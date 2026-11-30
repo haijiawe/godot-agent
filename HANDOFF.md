@@ -56,8 +56,8 @@ forbidden: []
 **P8 已落地**：`editor.redo` 真回归、b1 空闲 max 窗口化归因、P5 四类域深度、
 `editor.run.scene` 真起停与 `engine.quit` 真退出码（lifecycle 20/0）。
 **P9 已落地**：UI 菜单/控件级操作、动画关键帧、音频布局落盘/加载、GDScript
-检查；真机 `--tests p5` 298/0、UI 122/0、script 106/0、game 79/0、T3 138/0，
-危险档 99 / full 101 工具，只读档 33 / 写档 87。
+检查；真机 `--tests p5` 272/0、UI 122/0、script 106/0、game 77/0、T3 138/0，
+危险档 95 / full 97 工具，只读档 31 / 写档 83。
 **P11 已落地**：`resource.load` / `resource.save`；P5 288/0，T3 138/0，P1 96/0，game 78/0。
 **P12 已落地**：`resource.create` / `resource.release`；P5 298/0，T3 138/0，P1 96/0，game 79/0。
 **真人盲测包已就绪**（`examples/blind-test-kit/`，可打成 `dist/blind-test-kit-*.zip`），
