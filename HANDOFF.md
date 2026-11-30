@@ -10,7 +10,7 @@
 | v1 | **冻结**，tag `v1-final`；`main` 只保留 v1 参考与文档，不再加 114 工具面的新功能 |
 | v2 | GitHub 分支 `v2` 已建立，根提交 `6841e20`；分支内已有 README / AGENTS / HANDOFF / `.gitignore` / `docs/00-plan.md` / `docs/01-g0-contracts.md` / `docs/02-functional-spec.md` / `docs/03-quality-gates.md` / `docs/INDEX.md` |
 | v2 实现 | **尚未开始**；没有 C++ 模块、没有工具、没有 UI |
-| GitHub | `origin` 已配置；`main` 与 `v2` 均已推送 |
+| GitHub | `origin` 已配置；`main` 与 `v2` 的既有基线已推送；本轮文档提交已落本地，推送状态以 `git status` 为准 |
 | 本地备份 | `v1-final` 标签 + `dist/backup-*.bundle` 保留 |
 
 ## 2. 已定决策（不要反复推翻）
@@ -63,7 +63,7 @@ G0 通过前不要扩工具面、不要做完整 Workbench、不要接 MCP。
 
 - v1 仓库：`E:\GitHub\我的项目\godot-agent-main`
 - v1 构建树：`D:\godot-master\godot-master`（Godot 4.8，模块通过 junction 挂入）
-- v2 分支：`v2`（当前是计划 + 契约，代码从 G0 开始）
+- v2 分支：`v2`（当前是计划 + 契约 + 功能规格，代码从 G0 开始）
 - GitHub：`https://github.com/haijiawe/godot-agent`
 - v1 自开发闸门（参考，不在 v2 直接可用）：`python tools/self-dev.py check`
 - v1 真机回归（仅作行为参考）：`python tests/integration/run_engine.py --exe <console.exe> --tests p5`
