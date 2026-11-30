@@ -16,6 +16,8 @@ Dictionary LlmConfig::describe() const {
 	out["max_steps"] = max_steps;
 	out["max_tokens"] = max_tokens;
 	out["timeout_sec"] = timeout_sec;
+	out["vision_mode"] = vision_mode;
+	out["max_images_per_step"] = max_images_per_step;
 	out["configured"] = is_configured();
 	return out;
 }
@@ -145,8 +147,10 @@ bool _looks_like_image(const Dictionary &p_result, String &r_format) {
 
 } // namespace
 
-ToolResultContent tool_result_to_content(bool p_ok, const Variant &p_result, int p_code, const String &p_message, const Dictionary &p_data) {
+ToolResultContent tool_result_to_content(bool p_ok, const Variant &p_result, int p_code, const String &p_message, const Dictionary &p_data,
+		const String &p_tool_name, bool p_allow_image, const String &p_omit_reason) {
 	ToolResultContent out;
+	(void)p_tool_name;
 
 	// p_result 是**完整的 RPC 回包**（tools.call 的 cr.value：{ok, result, undo_seq,
 	// ms, dry_run}），不是工具自己的 result。之前这里直接再包一层，模型看到的是
@@ -196,17 +200,22 @@ ToolResultContent tool_result_to_content(bool p_ok, const Variant &p_result, int
 		Dictionary payload_dict = payload;
 		String format;
 		if (_looks_like_image(payload_dict, format)) {
-			out.has_image = true;
-			out.base64 = String(payload_dict["base64"]);
-			out.mime = (format == "jpg" || format == "jpeg") ? "image/jpeg" : "image/png";
-			out.width = int(payload_dict.get("width", 0));
-			out.height = int(payload_dict.get("height", 0));
-
-			// 文本里摘掉 base64：它已经单独作为图片块发出去，留着等于同一张图
-			// 在一帧里出现两遍（文本一遍 + 图片一遍），白烧一倍 token。
+			// 不管发不发图，base64 都必须从文本里摘掉：留在工具消息里会让
+			// 一次几十万字符的结果直接吃光上下文，而且模型也读不懂它。
 			Dictionary lean = payload_dict.duplicate();
 			lean.erase("base64");
-			lean["image"] = String::utf8("见紧随其后的图片内容块");
+			if (p_allow_image) {
+				out.has_image = true;
+				out.base64 = String(payload_dict["base64"]);
+				out.mime = (format == "jpg" || format == "jpeg") ? "image/jpeg" : "image/png";
+				out.width = int(payload_dict.get("width", 0));
+				out.height = int(payload_dict.get("height", 0));
+				lean["image"] = String::utf8("见紧随其后的图片内容块");
+			} else {
+				lean["image_omitted"] = p_omit_reason.is_empty()
+						? String::utf8("图片未发送（vision_mode 或图片预算不允许）")
+						: String::utf8("图片未发送：") + p_omit_reason;
+			}
 			envelope["result"] = lean;
 		}
 	}

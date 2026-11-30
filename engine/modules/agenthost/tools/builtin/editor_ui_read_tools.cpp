@@ -33,10 +33,56 @@
 
 #include "tools/builtin/editor_ui_internal.h"
 
+#include "core/config/project_settings.h"
+#include "core/io/dir_access.h"
+#include "core/io/file_access.h"
+
 namespace agenthost {
 namespace editor_ui_detail {
 
 #ifdef TOOLS_ENABLED
+
+// editor_ui.screenshot 的 save_to：和 render.screenshot 同一套规则（只写 PNG、
+// res:// 或 user://、父目录自动建）。这里不抽公共头，避免 tools/builtin 内部
+// 为了十几行落盘代码多一条跨组头文件依赖。
+bool _save_shot_png(const Ref<Image> &p_img, const String &p_save_to, String &r_error, int64_t &r_bytes) {
+	const String path = p_save_to.strip_edges();
+	if (!path.begins_with("res://") && !path.begins_with("user://")) {
+		r_error = String::utf8("save_to 必须是 res:// 或 user:// 下的路径");
+		return false;
+	}
+	if (!path.to_lower().ends_with(".png")) {
+		r_error = String::utf8("save_to 只写 PNG，路径必须以 .png 结尾");
+		return false;
+	}
+	ProjectSettings *ps = ProjectSettings::get_singleton();
+	if (ps == nullptr) {
+		r_error = String::utf8("ProjectSettings 不可用，无法把逻辑路径转成绝对路径");
+		return false;
+	}
+	const String absolute = ps->globalize_path(path);
+	const String dir = absolute.get_base_dir();
+	if (!dir.is_empty()) {
+		const Error mk = DirAccess::make_dir_recursive_absolute(dir);
+		if (mk != OK && mk != ERR_ALREADY_EXISTS) {
+			r_error = String::utf8("save_to 的父目录无法创建（错误码 ") + itos(int(mk)) + String::utf8("）：") + dir;
+			return false;
+		}
+	}
+	const Error err = p_img->save_png(absolute);
+	if (err != OK) {
+		r_error = String::utf8("截图无法写入 save_to（错误码 ") + itos(int(err)) + String::utf8("）：") + path;
+		return false;
+	}
+	Error read_err = OK;
+	const Vector<uint8_t> written = FileAccess::get_file_as_bytes(absolute, &read_err);
+	if (read_err != OK) {
+		r_error = String::utf8("截图写入后回读失败（错误码 ") + itos(int(read_err)) + String::utf8("）：") + path;
+		return false;
+	}
+	r_bytes = int64_t(written.size());
+	return true;
+}
 
 ToolOutcome _tool_state_snapshot(ToolContext &p_ctx) {
 	const Dictionary &args = *p_ctx.args;
@@ -89,6 +135,14 @@ ToolOutcome _tool_state_snapshot(ToolContext &p_ctx) {
 // ---------------------------------------------------------------------------
 ToolOutcome _tool_screenshot(ToolContext &p_ctx) {
 	const Dictionary &args = *p_ctx.args;
+
+	const String save_to = args.has("save_to") ? String(args["save_to"]).strip_edges() : String();
+	if (!save_to.is_empty() &&
+			((!save_to.begins_with("res://") && !save_to.begins_with("user://")) || !save_to.to_lower().ends_with(".png"))) {
+		return ToolOutcome::failure(rpc::ErrorCode::InvalidParams,
+				String::utf8("save_to 必须是 res:// 或 user:// 下的 .png 路径"),
+				_err("save_to", "例如 user://shots/dock.png；父目录会自动创建"));
+	}
 
 	Dictionary props;
 	if (args.has("properties")) {
@@ -314,6 +368,17 @@ ToolOutcome _tool_screenshot(ToolContext &p_ctx) {
 		warnings.push_back(String::utf8("截图超过单帧上限，已自动缩小"));
 	}
 
+	int64_t saved_bytes = 0;
+	if (!save_to.is_empty()) {
+		String save_error;
+		if (!_save_shot_png(image, save_to, save_error, saved_bytes)) {
+			Dictionary data;
+			data["reason"] = String::utf8("save_to_unwritable");
+			data["save_to"] = save_to;
+			return ToolOutcome::failure(rpc::ErrorCode::PreconditionFailed, save_error, data);
+		}
+	}
+
 	Dictionary result;
 	// __bin__ 由 dispatcher 统一填（blob=true 且超过阈值才有）；工具只回 base64。
 	// 与 render.screenshot 保持同一形状，避免两套截图工具在下游表现不同。
@@ -324,6 +389,10 @@ ToolOutcome _tool_screenshot(ToolContext &p_ctx) {
 	result["bytes"] = int64_t(bytes.size());
 	result["region"] = region_kind;
 	result["captured_frame"] = int64_t(Engine::get_singleton()->get_frames_drawn());
+	if (!save_to.is_empty()) {
+		result["saved_to"] = save_to;
+		result["saved_bytes"] = saved_bytes;
+	}
 	if (!warnings.is_empty()) {
 		result["warnings"] = warnings;
 	}

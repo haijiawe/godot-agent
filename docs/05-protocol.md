@@ -467,7 +467,7 @@ Rust，没有 TLS 代码），还多一跳 WebSocket 序列化；而引擎的模
 
 | 方法 | 参数 | 回包 |
 |---|---|---|
-| `agent.llm.config` | `endpoint` / `model` / `api_key`（字符串，可只给其中几个）/ `max_steps`（1..50）/ `max_tokens` / `timeout_sec` | `{config}`，形状见下 |
+| `agent.llm.config` | `endpoint` / `model` / `api_key`（字符串，可只给其中几个）/ `max_steps`（1..50）/ `max_tokens` / `timeout_sec` / `vision_mode`（`auto|always|never`）/ `max_images_per_step`（1..16） | `{config}`，形状见下 |
 | `agent.llm.start` | `prompt`（必填、非空）/ `max_steps`（可选，覆盖配置）/ `allow_danger`（bool） | `{run_id, steps}` |
 | `agent.llm.state` | `limit`（transcript 条数，默认 40） | `{running, run_id, step, max_steps, transcript, final_text, error, usage, images_sent, config}` |
 | `agent.llm.cancel` | `run_id`（可选，只作校验） | `{cancelled}` |
@@ -476,7 +476,8 @@ Rust，没有 TLS 代码），还多一跳 WebSocket 序列化；而引擎的模
 
 ```json
 {"configured": true, "api_key_set": true, "endpoint": "https://…/v1/chat/completions",
- "model": "…", "max_steps": 12, "max_tokens": 4096, "timeout_sec": 120.0}
+ "model": "…", "max_steps": 12, "max_tokens": 4096, "timeout_sec": 120.0,
+ "vision_mode": "auto", "max_images_per_step": 4}
 ```
 
 几条契约：
@@ -497,6 +498,10 @@ Rust，没有 TLS 代码），还多一跳 WebSocket 序列化；而引擎的模
   `llm_fn_map_` 查表，不靠字符串反推（`editor_ui.selection.get` 反推会变成不存在的
   `editor.ui.selection.get`）。
 - **上下文裁剪**：保留 system + 首条 user + 最近 12 条消息；transcript 上限 200 条。
+- **视觉路由与预算**：`vision_mode=auto`（默认）只把两个截图工具的结果转 `image_url`；
+  `always` 对任何带 `base64`+`width`+`height` 的结果都转；`never` 一律不转，工具消息里
+  只留 `image_omitted` 原因。每步最多 `max_images_per_step` 张，超出同样留原因、不静默丢。
+  无论发不发图，base64 都会从文本消息里摘掉。
 - **工具结果有两条通道**。文本结果照旧 `JSON::stringify` 后在 6000 字符处截断
   （`llm_protocol.cpp`）。截图类结果（回包同时有 `base64` + `width` + `height`，
   两个截图工具都满足）走视觉通道：文本里摘掉 base64（只留尺寸与"见图片块"），
@@ -509,7 +514,7 @@ Rust，没有 TLS 代码），还多一跳 WebSocket 序列化；而引擎的模
   截图"时它是独立判据，不看模型自述。
 - **配置落盘由 runtime 负责**（`dispatch/` 碰不到 `EditorSettings`，它的 forbidden 里有
   editor）。面板或 `agent.llm.config` 改动 30 帧后写进
-  `EditorSettings` 的 `agenthost/llm/{endpoint,model,api_key,max_steps,max_tokens,timeout_sec}`，
+  `EditorSettings` 的 `agenthost/llm/{endpoint,model,api_key,max_steps,max_tokens,timeout_sec,vision_mode,max_images_per_step}`，
   **api_key 是明文的**（用户级设置文件，不进仓库、不进 dist）。
 
 编辑器面板（右下角 "Agent" dock）就是这个循环的前端：输入框 + 危险授权勾选框 + 对话区。

@@ -43,15 +43,20 @@
 #include "tools/builtin/resource/resource_internal.h"
 
 #include "core/config/engine.h"
+#include "core/config/project_settings.h"
+#include "core/io/dir_access.h"
+#include "core/io/file_access.h"
 #include "core/io/image.h"
 #include "core/object/object.h"
 #include "core/templates/hash_set.h"
 #include "core/variant/array.h"
 
+#include "main/main.h"
 #include "main/performance.h"
 #include "scene/main/scene_tree.h"
 #include "scene/main/viewport.h"
 #include "scene/main/window.h"
+#include "servers/display/display_server.h"
 #include "servers/rendering/rendering_server.h"
 
 #ifdef RD_ENABLED
@@ -60,6 +65,8 @@
 
 #ifdef TOOLS_ENABLED
 #include "editor/editor_interface.h"
+#include "editor/scene/3d/node_3d_editor_plugin.h"
+#include "editor/scene/3d/node_3d_editor_viewport.h"
 #endif
 
 namespace agenthost {
@@ -292,11 +299,130 @@ Vector<uint8_t> _encode_image(const Ref<Image> &p_img, const String &p_format) {
 	return p_img->save_png_to_buffer();
 }
 
+// save_to 的落盘只有 PNG：截图是验收证据，不该被有损编码改变颜色。
+// 返回 false 时 r_error 已经是给人看的中文原因，调用方直接填 precondition_failed。
+bool _save_png_to(const Ref<Image> &p_img, const String &p_save_to, String &r_absolute, String &r_error, int64_t &r_bytes) {
+	const String path = p_save_to.strip_edges();
+	if (!path.begins_with("res://") && !path.begins_with("user://")) {
+		r_error = String::utf8("save_to 必须是 res:// 或 user:// 下的路径");
+		return false;
+	}
+	if (!path.to_lower().ends_with(".png")) {
+		r_error = String::utf8("save_to 只写 PNG，路径必须以 .png 结尾");
+		return false;
+	}
+	ProjectSettings *ps = ProjectSettings::get_singleton();
+	if (ps == nullptr) {
+		r_error = String::utf8("ProjectSettings 不可用，无法把逻辑路径转成绝对路径");
+		return false;
+	}
+	const String absolute = ps->globalize_path(path);
+	if (absolute.is_empty()) {
+		r_error = String::utf8("save_to 逻辑路径无法落地（项目根未初始化？）");
+		return false;
+	}
+	const String dir = absolute.get_base_dir();
+	if (!dir.is_empty()) {
+		const Error mk = DirAccess::make_dir_recursive_absolute(dir);
+		if (mk != OK && mk != ERR_ALREADY_EXISTS) {
+			r_error = String::utf8("save_to 的父目录无法创建（错误码 ") + itos(int(mk)) + String::utf8("）：") + dir;
+			return false;
+		}
+	}
+	const Error err = p_img->save_png(absolute);
+	if (err != OK) {
+		r_error = String::utf8("截图无法写入 save_to（错误码 ") + itos(int(err)) + String::utf8("）：") + path;
+		return false;
+	}
+	Error read_err = OK;
+	const Vector<uint8_t> written = FileAccess::get_file_as_bytes(absolute, &read_err);
+	if (read_err != OK) {
+		r_error = String::utf8("截图写入后回读失败（错误码 ") + itos(int(read_err)) + String::utf8("）：") + path;
+		return false;
+	}
+	r_absolute = absolute;
+	r_bytes = int64_t(written.size());
+	return true;
+}
+
+#ifdef TOOLS_ENABLED
+// 固定视角只动编辑器的轨道相机，不创建临时场景/相机：截图必须和用户
+// 当前看到的场景完全一致（含 gizmo、选中框和环境），换一套渲染管线就
+// 不再是"验收证据"了。set_state/get_state 是编辑器自己的相机入口
+// （node_3d_editor_viewport.cpp:5329 / 5170）。
+Node3DEditorViewport *_main_3d_viewport() {
+	Node3DEditor *editor = Node3DEditor::get_singleton();
+	return editor != nullptr ? editor->get_editor_viewport(0) : nullptr;
+}
+
+bool _view_rotation(const String &p_view, real_t &r_x, real_t &r_y) {
+	if (p_view == "top") {
+		// 俯视：forward = (0,-1,0)。x_rotation 为正时相机向下看（同一套
+		// 欧拉角约定见 editor_ui_internal.h 的 _camera3d_to_dict）。
+		r_x = 90.0f;
+		r_y = 0.0f;
+		return true;
+	}
+	if (p_view == "front") {
+		r_x = 0.0f;
+		r_y = 0.0f;
+		return true;
+	}
+	if (p_view == "right") {
+		r_x = 0.0f;
+		r_y = 90.0f;
+		return true;
+	}
+	if (p_view == "back") {
+		r_x = 0.0f;
+		r_y = 180.0f;
+		return true;
+	}
+	return false;
+}
+
+bool _view_state_matches(const Dictionary &p_a, const Dictionary &p_b) {
+	const Vector3 pa = p_a.get("position", Vector3());
+	const Vector3 pb = p_b.get("position", Vector3());
+	return pa.is_equal_approx(pb) &&
+			Math::is_equal_approx(double(p_a.get("x_rotation", 0.0f)), double(p_b.get("x_rotation", 0.0f))) &&
+			Math::is_equal_approx(double(p_a.get("y_rotation", 0.0f)), double(p_b.get("y_rotation", 0.0f))) &&
+			Math::is_equal_approx(double(p_a.get("distance", 1.0f)), double(p_b.get("distance", 1.0f))) &&
+			bool(p_a.get("orthogonal", false)) == bool(p_b.get("orthogonal", false));
+}
+#endif
+
 ToolOutcome _tool_render_screenshot(ToolContext &p_ctx) {
 	const Dictionary &args = *p_ctx.args;
 	const String viewport_kind = args.has("viewport") ? String(args["viewport"]) : String("editor");
 	const String format = args.has("format") ? String(args["format"]) : String("png");
 	const int max_width = args.has("max_width") ? int(args["max_width"]) : 1280;
+	const String view = args.has("view") ? String(args["view"]).to_lower() : String("current");
+	const String save_to = args.has("save_to") ? String(args["save_to"]).strip_edges() : String();
+
+	if (view != "current" && view != "top" && view != "front" && view != "right" && view != "back") {
+		Dictionary data;
+		data["param"] = "view";
+		Array allowed;
+		allowed.push_back(String("current"));
+		allowed.push_back(String("top"));
+		allowed.push_back(String("front"));
+		allowed.push_back(String("right"));
+		allowed.push_back(String("back"));
+		data["allowed"] = allowed;
+		data["fix"] = String::utf8("view 取 current/top/front/right/back；只有编辑器 3D 主视口支持多视角");
+		return ToolOutcome::failure(rpc::ErrorCode::InvalidParams,
+				vformat(String::utf8("未知的 view：%s"), view), data);
+	}
+	if (!save_to.is_empty()) {
+		if ((!save_to.begins_with("res://") && !save_to.begins_with("user://")) || !save_to.to_lower().ends_with(".png")) {
+			Dictionary data;
+			data["param"] = "save_to";
+			data["fix"] = String::utf8("例如 user://shots/top.png；父目录会自动创建");
+			return ToolOutcome::failure(rpc::ErrorCode::InvalidParams,
+					String::utf8("save_to 必须是 res:// 或 user:// 下的 .png 路径"), data);
+		}
+	}
 
 	const bool is_editor = Engine::get_singleton()->is_editor_hint();
 
@@ -342,17 +468,120 @@ ToolOutcome _tool_render_screenshot(ToolContext &p_ctx) {
 				Dictionary());
 	}
 
-	Ref<ViewportTexture> texture = viewport->get_texture();
-	if (texture.is_null()) {
-		return ToolOutcome::failure(rpc::ErrorCode::PreconditionFailed,
-				String::utf8("视口还没有可读的纹理：headless 运行（--headless）没有渲染输出，截不了图"),
+#ifdef TOOLS_ENABLED
+	Node3DEditorViewport *camera_vp = nullptr;
+	Dictionary saved_camera_state;
+	bool camera_moved = false;
+	if (view != "current") {
+		if (!is_editor) {
+			Dictionary data;
+			data["reason"] = String::utf8("editor_camera_unavailable");
+			return ToolOutcome::failure(rpc::ErrorCode::PreconditionFailed,
+					String::utf8("view 多视角只在编辑器的 3D 主视口可用；游戏进程没有编辑器轨道相机"), data);
+		}
+		if (viewport_kind == "game") {
+			Dictionary data;
+			data["reason"] = String::utf8("game_viewport_unavailable");
+			return ToolOutcome::failure(rpc::ErrorCode::Unsupported,
+					String::utf8("viewport=game 不支持 view 多视角：内嵌游戏窗口的相机不归编辑器管"), data);
+		}
+		camera_vp = _main_3d_viewport();
+		if (camera_vp == nullptr) {
+			return ToolOutcome::failure(rpc::ErrorCode::PreconditionFailed,
+					String::utf8("拿不到编辑器 3D 主视口，无法切换固定视角"),
+					Dictionary());
+		}
+		// 多视角必须截 EditorInterface 暴露的 3D 主视口。不要用
+		// Node3DEditorViewport::get_viewport_node()：它拿到的是编辑器内部的
+		// 另一个 SubViewport，RenderingServer::draw 后纹理不跟着更新，四个
+		// 视角会截出同一张旧图（2026-11-30 真机踩过）。原路径在固定视角下
+		// 能正确按新相机渲染。
+		EditorInterface *ei = EditorInterface::get_singleton();
+		viewport = ei != nullptr ? ei->get_editor_viewport_3d(0) : nullptr;
+		if (viewport == nullptr) {
+			return ToolOutcome::failure(rpc::ErrorCode::PreconditionFailed,
+					String::utf8("拿不到编辑器 3D 主视口，无法截固定视角"),
+					Dictionary());
+		}
+		real_t rx = 0.0f;
+		real_t ry = 0.0f;
+		if (!_view_rotation(view, rx, ry)) {
+			Dictionary data;
+			data["param"] = "view";
+			data["fix"] = String::utf8("view 取 current/top/front/right/back");
+			return ToolOutcome::failure(rpc::ErrorCode::InvalidParams,
+					vformat(String::utf8("未知的 view：%s"), view), data);
+		}
+		saved_camera_state = camera_vp->get_state();
+		Dictionary patch;
+		patch["x_rotation"] = rx;
+		patch["y_rotation"] = ry;
+		// 固定视角用正交投影：这是编辑器里 top/front/right/back 的默认语义，
+		// 也避免透视距离把远处物体缩成看不清的小点。
+		patch["orthogonal"] = true;
+		camera_vp->set_state(patch);
+		// set_state 只改 cursor（期望值），真正写 Camera3D 的是 update_camera()。
+		// 不在这里同步一次，draw() 会按旧 transform 渲染：连续四个视角里后
+		// 三个拿到同一张图（2026-11-30 真机踩过）。
+		Ref<View3DController> controller = camera_vp->get_controller();
+		if (controller.is_valid()) {
+			controller->update_camera(0);
+		}
+		camera_moved = true;
+		// ViewportTexture::get_image() 读的是**上一帧已经画完**的纹理；只调
+		// RenderingServer::draw()/sync() 不够，相机换了但纹理还是旧的。
+		// 编辑器自己的预览截图（editor_interface.cpp:326-329）也是推两帧再取图。
+		// 这里必须让相机在“被截的那一帧”仍然生效，所以推帧放在 restore 之前。
+		DisplayServer::get_singleton()->process_events();
+		Main::iteration();
+		Main::iteration();
+	}
+#else
+	if (view != "current") {
+		return ToolOutcome::failure(rpc::ErrorCode::Unsupported,
+				String::utf8("这个构建没有编辑器（TOOLS_ENABLED=0），不支持 view 多视角"),
 				Dictionary());
 	}
+#endif
 
-	Ref<Image> image = texture->get_image();
-	if (image.is_null() || image->is_empty()) {
-		return ToolOutcome::failure(rpc::ErrorCode::PreconditionFailed,
-				String::utf8("视口纹理是空的：可能还没画过第一帧"), Dictionary());
+	String capture_error;
+	Ref<ViewportTexture> texture = viewport->get_texture();
+	Ref<Image> image;
+	if (texture.is_null()) {
+		capture_error = String::utf8("视口还没有可读的纹理：headless 运行（--headless）没有渲染输出，截不了图");
+	} else {
+		image = texture->get_image();
+		if (image.is_null() || image->is_empty()) {
+			capture_error = String::utf8("视口纹理是空的：可能还没画过第一帧");
+		}
+	}
+
+#ifdef TOOLS_ENABLED
+	if (camera_moved) {
+		camera_vp->set_state(saved_camera_state);
+		Ref<View3DController> controller = camera_vp->get_controller();
+		if (controller.is_valid()) {
+			controller->update_camera(0);
+		}
+		const Dictionary after = camera_vp->get_state();
+		if (!_view_state_matches(saved_camera_state, after)) {
+			Dictionary data;
+			data["reason"] = String::utf8("camera_restore_failed");
+			data["view"] = view;
+			data["before"] = saved_camera_state;
+			data["after"] = after;
+			return ToolOutcome::failure(rpc::ErrorCode::PreconditionFailed,
+					String::utf8("固定视角截图后相机状态没能恢复原样；已停止返回图片，请检查编辑器视口"),
+					data);
+		}
+	}
+#endif
+
+	if (!capture_error.is_empty()) {
+		Dictionary data;
+		data["reason"] = String::utf8("no_render_output");
+		data["view"] = view;
+		return ToolOutcome::failure(rpc::ErrorCode::PreconditionFailed, capture_error, data);
 	}
 
 	// HDR 2D 的视口纹理会是线性空间，直接存盘会偏暗。编辑器自己的截图
@@ -401,6 +630,18 @@ ToolOutcome _tool_render_screenshot(ToolContext &p_ctx) {
 				String::utf8("缩到最小宽度后仍超过单帧上限；请指定更小的 max_width 或换 jpeg"), data);
 	}
 
+	String saved_absolute;
+	int64_t saved_bytes = 0;
+	if (!save_to.is_empty()) {
+		String save_error;
+		if (!_save_png_to(image, save_to, saved_absolute, save_error, saved_bytes)) {
+			Dictionary data;
+			data["reason"] = String::utf8("save_to_unwritable");
+			data["save_to"] = save_to;
+			return ToolOutcome::failure(rpc::ErrorCode::PreconditionFailed, save_error, data);
+		}
+	}
+
 	Dictionary result;
 	// __bin__ 由 dispatcher 统一填：只有请求带 blob=true 且解码后超过阈值才会出现。
 	// 工具本身只回 base64，避免"工具承诺了旁路、传输层却没接"的两套真相。
@@ -410,6 +651,11 @@ ToolOutcome _tool_render_screenshot(ToolContext &p_ctx) {
 	result["format"] = format;
 	result["bytes"] = int64_t(bytes.size());
 	result["downscaled"] = downscaled;
+	result["view"] = view;
+	if (!saved_absolute.is_empty()) {
+		result["saved_to"] = save_to;
+		result["saved_bytes"] = saved_bytes;
+	}
 	return ToolOutcome::success(result);
 }
 
@@ -433,11 +679,16 @@ const ParamSpec kScreenshotParams[] = {
 	{ "viewport", "enum", false, dv_str("editor"), INT64_MIN, INT64_MAX, false,
 			"editor|game",
 			"截编辑器视口还是运行中的游戏视口" },
+	{ "view", "enum", false, dv_str("current"), INT64_MIN, INT64_MAX, false,
+			"current|top|front|right|back",
+			"固定视角；top/front/right/back 只在编辑器 3D 主视口可用，截完会恢复原相机" },
 	{ "format", "enum", false, dv_str("png"), INT64_MIN, INT64_MAX, false,
 			"png|jpeg|webp",
 			"编码格式。jpeg 最小，png 无损，webp 两者兼顾" },
 	{ "max_width", "int", false, dv_int(1280), 64, 3840, false, nullptr,
 			"超过就等比缩小（省 token 也省传输）" },
+	{ "save_to", "string", false, dv_none(), INT64_MIN, INT64_MAX, false, nullptr,
+			"可选：res:// 或 user:// 下的 .png 路径；写盘后仍会回 base64" },
 };
 
 const ToolDef kEngineRenderTools[] = {
@@ -449,7 +700,7 @@ const ToolDef kEngineRenderTools[] = {
 			"T1", false, false, false, kEngineStatsParams, 1, &_tool_engine_stats },
 	{ "render.screenshot", "render", "render.read",
 			"截当前视口。返回 base64 图片；tools.call 带 blob=true 时大图改走 __bin__ 二进制旁路。用于 agent 视觉自查",
-			"T2", false, false, true, kScreenshotParams, 3, &_tool_render_screenshot },
+			"T2", false, false, true, kScreenshotParams, 5, &_tool_render_screenshot },
 };
 
 } // namespace

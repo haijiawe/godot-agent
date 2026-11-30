@@ -33,6 +33,13 @@ struct LlmConfig {
 	int max_steps = 12;
 	int max_tokens = 4096;
 	double timeout_sec = 120.0;
+	// 图片路由。auto：只把显式截图工具（render.screenshot / editor_ui.screenshot）
+	// 的结果转 image_url；always：任何带 base64+宽高的结果都转；never：一律不转，
+	// 文本里只留"图未发送"的说明。模型不支持视觉时用 never，避免白烧 token。
+	String vision_mode = "auto";
+	// 每个模型步最多随请求发几张图。多视角一次要 4 张，默认给 4；超过的图
+	// 只在文本里留原因，不静默丢。
+	int max_images_per_step = 4;
 
 	bool is_configured() const { return !endpoint.is_empty() && !api_key.is_empty() && !model.is_empty(); }
 
@@ -94,6 +101,11 @@ struct ToolResultContent {
 // 工具结果 → 喂回模型的消息文本。改成紧凑 JSON：模型读 JSON 比读"散文 + 冒号"
 // 少犯错，而且失败时错误码/修复建议都是结构化字段，直接透传比翻译一遍更准。
 // 截图类结果（有 base64 + width + height）不截断图片，文本里摘掉 base64。
-ToolResultContent tool_result_to_content(bool p_ok, const Variant &p_result, int p_code, const String &p_message, const Dictionary &p_data);
+//
+// p_tool_name / p_allow_image / p_omit_reason 由 dispatcher 按 vision_mode 与
+// 图片预算决定：不允许发图时仍然会把 base64 从文本里摘掉（否则几十万字符
+// 会直接撑爆工具消息），并在 lean 结果里留 p_omit_reason。
+ToolResultContent tool_result_to_content(bool p_ok, const Variant &p_result, int p_code, const String &p_message, const Dictionary &p_data,
+		const String &p_tool_name = String(), bool p_allow_image = true, const String &p_omit_reason = String());
 
 } // namespace agenthost

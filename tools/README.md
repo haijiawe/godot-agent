@@ -47,7 +47,7 @@ python tools\gen-protocol.py --rust       # 额外生成 control-plane\crates\pr
 
 ## gen-schema.py — 工具契约的唯一真相
 
-`specs/tools/*.toml`（`scene` / `resource` / `editor_ui` / `runtime` / `logs` / `script` 六个文件，64 个工具、152 个参数）
+`specs/tools/*.toml`（`scene` / `resource` / `editor_ui` / `runtime` / `logs` / `script` 六个文件，64 个工具、155 个参数）
 里写着每个工具的参数名、类型、上下界、默认值、能力位、tier、可能返回的错误码。
 `gen-schema.py` 把它生成成 Rust 侧静态表：
 

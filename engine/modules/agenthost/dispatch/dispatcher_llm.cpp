@@ -348,6 +348,7 @@ Dictionary Dispatcher::llm_start(const String &p_prompt, int p_peer_id, bool p_a
 	llm_prompt_tokens_ = 0;
 	llm_completion_tokens_ = 0;
 	llm_images_sent_ = 0;
+	llm_images_this_turn_ = 0;
 	llm_messages_ = Array();
 	llm_transcript_ = Array();
 	_llm_close_stream();
@@ -383,6 +384,7 @@ void Dispatcher::llm_cancel() {
 }
 
 void Dispatcher::_llm_begin_turn() {
+	llm_images_this_turn_ = 0;
 	const Array tools = _llm_tool_schemas(llm_session_.capabilities, llm_allow_danger_);
 	const String body = build_chat_request(llm_config_, llm_messages_, tools);
 
@@ -574,10 +576,29 @@ Dictionary Dispatcher::_llm_execute_tool(const Dictionary &p_call) {
 		cr = _method_tools_call(llm_session_, params, Variant(), false);
 	}
 
-	const ToolResultContent content = tool_result_to_content(cr.ok, cr.value, int(cr.error), cr.message, cr.data);
+	const ToolResultContent content = [&]() {
+		const String mode = llm_config_.vision_mode;
+		const bool explicit_screenshot = tool_name == "render.screenshot" || tool_name == "editor_ui.screenshot";
+		bool allow_image = true;
+		String omit_reason;
+		if (mode == "never") {
+			allow_image = false;
+			omit_reason = String::utf8("vision_mode=never");
+		} else if (mode == "auto" && !explicit_screenshot) {
+			allow_image = false;
+			omit_reason = String::utf8("vision_mode=auto 只发送截图工具的结果");
+		} else if (llm_images_this_turn_ >= llm_config_.max_images_per_step) {
+			allow_image = false;
+			omit_reason = String::utf8("本步图片预算已用完（max_images_per_step=") +
+					itos(llm_config_.max_images_per_step) + String::utf8("）");
+		}
+		return tool_result_to_content(cr.ok, cr.value, int(cr.error), cr.message, cr.data,
+				tool_name, allow_image, omit_reason);
+	}();
 	out["content"] = content.text;
 	out["ok"] = cr.ok;
 	if (content.has_image) {
+		llm_images_this_turn_++;
 		Dictionary image;
 		image["mime"] = content.mime;
 		image["base64"] = content.base64;
@@ -759,6 +780,28 @@ Dispatcher::CallResult Dispatcher::_method_llm_config(Session &r_session, const 
 			return cr;
 		}
 		next.timeout_sec = sec;
+		changed = true;
+	}
+	if (p_params.has("vision_mode")) {
+		const String mode = String(p_params["vision_mode"]).strip_edges().to_lower();
+		if (mode != "auto" && mode != "always" && mode != "never") {
+			cr.ok = false;
+			cr.error = rpc::ErrorCode::InvalidParams;
+			cr.message = String::utf8("vision_mode 必须是 auto / always / never");
+			return cr;
+		}
+		next.vision_mode = mode;
+		changed = true;
+	}
+	if (p_params.has("max_images_per_step")) {
+		const int max_images = int(p_params["max_images_per_step"]);
+		if (max_images < 1 || max_images > 16) {
+			cr.ok = false;
+			cr.error = rpc::ErrorCode::InvalidParams;
+			cr.message = String::utf8("max_images_per_step 必须在 1..16 之间");
+			return cr;
+		}
+		next.max_images_per_step = max_images;
 		changed = true;
 	}
 

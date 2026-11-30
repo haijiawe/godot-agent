@@ -96,13 +96,19 @@ tier       = "T1"
 undo       = false
 dry_run    = false
 async      = true
-errors     = ["precondition_failed", "unsupported", "busy", "quota_exceeded"]
+errors     = ["precondition_failed", "unsupported", "busy", "quota_exceeded", "invalid_params"]
 
 [[tool.params]]
 name        = "properties"
 type        = "object"
 required    = false
 description = "可选：{region: \"viewport\"|\"main_screen\"|\"dialog\"|[x,y,w,h], viewport_index: int, annotate: [{\"screen_position\": [x,y], \"label\": \"...\"}], max_width: int}。region 省略 = 整个编辑器主窗口"
+
+[[tool.params]]
+name        = "save_to"
+type        = "string"
+required    = false
+description = "可选：res:// 或 user:// 下的 .png 路径；父目录自动创建，写盘后仍回 base64"
 
 [[tool.params]]
 name        = "timeout_ms"
@@ -114,8 +120,8 @@ max         = 30000
 description = "等待渲染完成的上限。截图要比普通读多等一帧，超时返回 busy"
 
 [[tool.returns]]
-fields = ["__bin__", "width", "height", "format", "region", "captured_frame"]
-notes  = "__bin__ 是二进制旁路流 id（docs/05 §12）。与 render.screenshot 的分工：render.screenshot 只给画面，本工具允许叠加坐标标注并绑定视口索引，供“我点了这里，画面里发生了什么”对照"
+fields = ["__bin__", "base64", "width", "height", "format", "bytes", "region", "captured_frame", "saved_to", "saved_bytes", "warnings"]
+notes  = "__bin__ 是二进制旁路流 id（docs/05 §12）：只有 tools.call 带 blob=true 且 base64 解码后超过 65536 字节才出现，此时 base64 被移除、实体在随后二进制帧。save_to 只在写盘成功时出现；路径不可写返回 precondition_failed。与 render.screenshot 的分工：render.screenshot 只给画面且支持 3D 固定视角，本工具允许叠加坐标标注并绑定视口索引，供“我点了这里，画面里发生了什么”对照"
 
 # ---------------------------------------------------------------------------
 # 主屏幕与面板

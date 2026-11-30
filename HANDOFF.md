@@ -19,22 +19,27 @@ forbidden: []
 
 引擎内模块（C++）+ Rust 控制面 + Python 验证脚本，**全部已落地并在真机上跑通**：
 
-- 工具面 **64 个 / 152 个参数**，规格里的每一个都真机可见、可用。
+- 工具面 **64 个 / 155 个参数**，规格里的每一个都真机可见、可用。
 - 十一套真机集成测试全绿：**M1 277 / M3 134 / UI 113 / T3 138 / P1 72 / M4 79 / game 53 / runtime 47
   / batch 81 / logs 39 / script 87**，0 失败（T3 / logs / script 各 1 条已知 WARN）。
 - 真模型验收：`llm_e2e.py` 九条 9/9；`llm_bigscene.py` 400 兄弟 + 12 层深链 3/3。
 - 引擎内 LLM 循环（`agent.llm.*` + 停靠面板）真机跑通。
-- **视觉闭环真机跑通**：截图工具的 base64 转成 `image_url` 内容块发给模型，
-  `llm_vision.py` 4/4（模型答出只在像素里的"橙色球"，`images_sent=1`）。
+- **视觉闭环真机跑通**：截图工具的 base64 转成 `image_url` 内容块发给模型；
+  P3 又补了 4 固定视角（top/front/right/back，截完恢复相机）、`save_to` 落 PNG、
+  `vision_mode=auto|always|never` 与每步图片预算。`llm_vision.py` 14/14
+  （4 视角非空且互异、PNG 头正确、相机恢复、auto 有图、never 为 0）。
+- **二进制旁路已接**：`blob=true` 时大截图/大文件换成 `__bin__` + 后续二进制帧；
+  M4/T3 真机验过。
 - **script 工具链补全**：`script.create` / `script.patch` / `script.test_run`
   三个工具一条链；真机 `--tests script` 87/87，覆盖覆盖确认门、唯一匹配、
   write-then-run 的缓存失效（`CACHE_MODE_IGNORE` 重载）。
 - `dist/` 可分发，`tools/package.py --check` 八项全绿。
-- 工作树干净，`main` 一支（提交数见 `git rev-list --count HEAD`），
-  remote 为 `https://github.com/haijiawe/godot-agent`（**私有**）。
+- 工作树干净，`main` 一支（提交数见 `git rev-list --count HEAD`）；
+  当前仓库没配 remote、未 push。
 
-**唯一没有实现的是"危险/反射工具族"里的一部分**（能力位已授予但没有工具），
-以及协议规格里的二进制旁路。见 §4。
+**还没做的四块**：runtime 步进/句柄属性（P4）、animation / TileMap / GridMap /
+audio / material 四类域宽度（P5）、MCP SSE/事件/resources（P6）、
+单测/基准/薄插件原型/上手流程（P7）。见 §4。
 
 ### 0.1 开发到哪了（2026-11-24 快照；2026-11-30 补 script 三件）
 
@@ -48,16 +53,14 @@ forbidden: []
 | — 补：`scene.node.set` 的 OBJECT 属性赋值（docs/16 §7.58） | ✅ 本次提交（G11 从缺口探针转为 22 条正例） |
 | — 补：游戏运行模式必然崩溃（`EditorNode` 裸解引用） | ✅ 提交 `e848893`，并有常驻回归 `--tests game` |
 
-**下一步从这里接**（都还没做）：
+**下一步从这里接**（P0–P3 已完成；以下都还没做）：
 
-1. **③ 视觉**：✅ 2026-11-29 完成。`tool_result_to_content` 按类型分流：文本仍截
-   6000 字符；截图（`base64`+`width`+`height`）摘掉 base64，作为下一条 user 消息的
-   `image_url` 内容块发给模型，模型看过即从历史移除。真机 `llm_vision.py` 4/4。
-   外部客户端的二进制旁路仍未接（那是传输优化，不是"看图"的前提）。
-2. **④ 域宽度（续）**：animation、TileMap / GridMap（`script.create` / `script.patch` 已完成）。
-3. **⑤ 可选**：薄插件原型，量"深 fork 到底比插件多拿了什么"（docs/18 §5）。
-4. 散落：**步进 N 帧**（同步工具在一帧内等不了 N 帧，要走 M4 任务队列分帧）；
-   二进制旁路（`__bin__` 引用 + 出站帧）规格已定、实现未接。
+1. **③ 视觉**：✅ P3 完成。单视角→4 固定视角、`save_to`、`vision_mode` 路由与预算；
+   真机 `llm_vision.py` 14/14。仍缺 hi-godot 的 `game` / `cinematic` 视角。
+2. **④ 域宽度（续）**：animation、TileMap / GridMap、音频总线、材质树（P5）。
+3. **⑤ 可选**：薄插件原型，量"深 fork 到底比插件多拿了什么"（docs/18 §5，P7）。
+4. 散落：**步进 N 帧**（P4，走 M4 任务队列分帧）；句柄实例属性读（P4）；
+   MCP SSE/事件/resources（P6）；单测与基准缺口（P7）。
 
 ### 0.2 这台验证机（2026-11-29，与 §1 的开发机不同）
 
@@ -131,7 +134,7 @@ python tools/pre-commit.py
 与 `dist/`、与所有脚本里写死的路径都不一致，而且会触发一次近六分钟的全量重编。
 
 三校验（改 specs 或工具后必跑）：`tools/check-layout.py`、`tools/gen-protocol.py --check`、
-`tools/gen-schema.py --check`（64 工具 / 152 参数）。控制面：`cd control-plane; cargo test --workspace --offline`。
+`tools/gen-schema.py --check`（64 工具 / 155 参数）。控制面：`cd control-plane; cargo test --workspace --offline`。
 
 ---
 
@@ -139,7 +142,7 @@ python tools/pre-commit.py
 
 | 项目 | 数字 |
 |---|---|
-| 工具规格 | 64 个工具 / 152 个参数（scene 18/54、resource 10/19、editor_ui 25/57、runtime 5/8、logs 2/3、script 4/11） |
+| 工具规格 | 64 个工具 / 155 个参数（scene 18/54、resource 10/21、editor_ui 25/58、runtime 5/8、logs 2/3、script 4/11） |
 | 分层 | T1 27 / T2 24 / T3 13 |
 | 启动档可见数 | 只读 **7 能力位 / 20 工具**；写档 **15 / 45**；危险档 **23 / 59**；full 档编辑器内 **61**（runtime 控制/注入 3 个不出现） |
 | 集成测试 | M1 277 / M3 134 / UI 113 / T3 138（1 已知 WARN）/ P1 72 / M4 79 / game 53 / runtime 47 / batch 81 / logs 39（1 WARN）/ script 87（1 WARN） |
@@ -183,8 +186,8 @@ python tools/pre-commit.py
 
 | 场景 | 数据要不要出进程 | 缺的是什么 |
 |---|---|---|
-| **外部客户端**（Rust 控制面 / Python 测试 / MCP）调 `render.screenshot` | 要，走 WebSocket | 服务端没有二进制帧出口，只能 base64 塞进 JSON |
-| **引擎内 LLM 循环**（面板里那个 agent 自己看图） | **不出去**，图直接进 HTTP 请求 | ✅ 已实现（2026-11-29）：多模态消息构造 |
+| **外部客户端**（Rust 控制面 / Python 测试 / MCP）调 `render.screenshot` | 要，走 WebSocket | ✅ 已接：`blob=true` 时大图走 `__bin__` + 二进制帧，默认仍 base64 |
+| **引擎内 LLM 循环**（面板里那个 agent 自己看图） | **不出去**，图直接进 HTTP 请求 | ✅ 已实现（2026-11-29）：多模态消息构造；P3 加 4 视角 + vision 路由 |
 
 用户直觉是对的：**前端（引擎内）操作根本不需要二进制旁路**。引擎内 agent 要"看图"，
 只需要把 PNG 字节拼成 OpenAI 兼容的 `image_url` 内容块发给自己调的模型；
@@ -199,8 +202,13 @@ python tools/pre-commit.py
 - `agent.llm.state.images_sent` 是"图真的进了请求体"的独立判据；
 - 真机 `tests/integration/llm_vision.py` 4/4：模型答出只在像素里的"橙色球"，
   `images_sent=1`、1 步完成。
+- P3 扩展：`render.screenshot` 的 `view=top/front/right/back` 用编辑器轨道相机
+  （`Node3DEditorViewport::get_state/set_state`）临时换视角，`RenderingServer::draw`
+  同步画一帧后取图，再把相机写回并核对；`save_to` 走 `res://`/`user://` 写 PNG。
+  `vision_mode=auto|always|never` + `max_images_per_step` 控制图片块；`never` 时
+  截图工具仍成功但 `images_sent=0`。真机 14/14。
 
-③ 二进制旁路仍然可选（只为外部客户端省 33% 传输），现状见下。
+③ 二进制旁路 ✅ 已接（opt-in，只为外部客户端省 33% 传输），现状见下。
 
 外部客户端侧的现状（全部核实过）：
 

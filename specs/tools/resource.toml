@@ -270,13 +270,13 @@ notes  = "agent 段当前是 AgentHost::get_stats() 的原始字典，还没有 
 
 [[tool]]
 name       = "render.screenshot"
-summary    = "截当前视口。返回 base64 图片（二进制旁路未启用）。用于 agent 视觉自查"
+summary    = "截当前视口。支持编辑器 3D 固定视角与 save_to；返回 base64（blob=true 时大图走二进制旁路）。用于 agent 视觉自查"
 capability = "render.read"
 tier       = "T2"
 undo       = false
 dry_run    = false
 async      = true
-errors     = ["precondition_failed", "unsupported", "quota_exceeded"]
+errors     = ["precondition_failed", "unsupported", "quota_exceeded", "invalid_params"]
 
 [[tool.params]]
 name        = "viewport"
@@ -285,6 +285,14 @@ required    = false
 default     = "editor"
 values      = ["editor", "game"]
 description = "截编辑器视口还是运行中的游戏视口"
+
+[[tool.params]]
+name        = "view"
+type        = "enum"
+required    = false
+default     = "current"
+values      = ["current", "top", "front", "right", "back"]
+description = "固定视角。top/front/right/back 只支持编辑器 3D 主视口；截图后恢复原相机状态"
 
 [[tool.params]]
 name        = "format"
@@ -303,6 +311,12 @@ min         = 64
 max         = 3840
 description = "超过就等比缩小（省 token 也省传输）"
 
+[[tool.params]]
+name        = "save_to"
+type        = "string"
+required    = false
+description = "可选：res:// 或 user:// 下的 .png 路径；父目录自动创建，写盘后仍回 base64"
+
 [[tool.returns]]
-fields = ["__bin__", "base64", "width", "height", "format", "bytes", "downscaled"]
-notes  = "__bin__ 是二进制旁路的流 id（docs/05 §12），**当前恒为空串**：旁路还没实现，真正的负载在 base64。downscaled 表示是否因为超过单帧上限被缩过图。编辑器里 viewport=game 返回 unsupported（内嵌游戏窗口未接入，不拿编辑器画面冒充）。headless 下没有渲染输出 → precondition_failed"
+fields = ["__bin__", "base64", "width", "height", "format", "bytes", "downscaled", "view", "saved_to", "saved_bytes"]
+notes  = "__bin__ 是二进制旁路的流 id（docs/05 §12）：只有 tools.call 带 blob=true 且 base64 解码后超过 65536 字节才出现，此时 base64 被移除、实体在随后二进制帧；否则没有 __bin__。downscaled 表示是否因为超过单帧上限被缩过图。view 回显本次视角；saved_to 只在写盘成功时出现。编辑器里 viewport=game 返回 unsupported（内嵌游戏窗口未接入，不拿编辑器画面冒充）。固定视角只在编辑器 3D 主视口可用；相机恢复失败、save_to 不可写、headless 无渲染分别返回 precondition_failed（data.reason 标明原因）"

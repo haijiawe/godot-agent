@@ -376,8 +376,8 @@ result  = ["requests", "errors", "latency", "tasks"]
 name    = "agent.llm.config"
 thread  = "main"
 phase   = "llm"
-summary = "读/改引擎内 LLM 配置；api_key 只写不回显，回包里只有 api_key_set"
-params  = ["endpoint", "model", "api_key", "max_steps", "max_tokens", "timeout_sec"]
+summary = "读/改引擎内 LLM 配置；api_key 只写不回显，回包里只有 api_key_set。vision_mode 控制工具截图是否转 image_url"
+params  = ["endpoint", "model", "api_key", "max_steps", "max_tokens", "timeout_sec", "vision_mode", "max_images_per_step"]
 result  = ["config"]
 
 [[method]]

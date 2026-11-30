@@ -177,7 +177,7 @@ rustc 1.96.0（`D:\Rust\.cargo\bin`）。机器：i5-14600KF 20 线程 / 32GB。
 
 ## 7. 已踩过的坑
 
-六十六条，每条都真实发生过一次，**别再踩**。全文在 [docs/16-gotchas.md](docs/16-gotchas.md)，
+六十七条，每条都真实发生过一次，**别再踩**。全文在 [docs/16-gotchas.md](docs/16-gotchas.md)，
 编号沿用 §7.x（代码注释与测试里有大量 `AGENTS §7.20` 这样的引用，重编号会让它们全部失效）。
 
 改代码前扫一眼这张表，碰到相关的再去读那一条的过程。
@@ -243,6 +243,7 @@ rustc 1.96.0（`D:\Rust\.cargo\bin`）。机器：i5-14600KF 20 线程 / 32GB。
 | 7.63 | 目录 README 的头部块**只认冒号，不认等号**：`tools/check-layout.py:39` 的 `FIELD_RE` 只匹配 `key: value`；写成 `path = "..."` 这种等号形式不会报错，只会**静默地一个字段都没解析到**，「头部块与 layout.toml 一致」于是空过。另外 `dir` 必须**单独一行**（路径由 layout.toml 给，不写进 README），`<!--` 与 `-->` 也各自独占一行。教训：写"能和配置对齐"的校验器时，解析不到任何字段必须报错，不能当成"没写字段"放过 |
 | 7.64 | `tools.call` 的 `CallResult.value` 是**完整信封** `{ok,result,undo_seq,ms,dry_run}`，不是工具自己的 `result`。`tool_result_to_content` 早期又包一层，模型看到 `result.result.*`；截图检测读 `p_result["base64"]` 永远读不到 → 视觉静默失效（模型能靠 `scene.tree.get`+`fs.read` 猜出材质颜色，自述"看到了图"）。跨层传 Variant 先写清"这层收 payload 还是 envelope" |
 | 7.65 | `ResourceLoader` 的 `CACHE_MODE_REUSE` **不按 mtime 失效**：命中 `ResourceCache` 就直接回旧资源（`resource_loader.cpp:800-810`）。patch 写盘成功、回读 sha256 也对，但紧接着 `test_run` 仍跑旧脚本。write-then-read/run 必须比对磁盘源文本，不一致就 `CACHE_MODE_IGNORE` 重载；判据是"读回来的行为变了"，不是"写调用返回成功" |
+| 7.66 | 编辑器相机 `set_state` 只改期望值，要 `get_controller()->update_camera(0)` 才写 Camera3D；截图纹理读上一帧，只 `RenderingServer::draw()` 不够，要 `process_events()+Main::iteration()`×2 且**推帧在恢复相机之前**；截图源别用 `Node3DEditorViewport::get_viewport_node()`（另一个 SubViewport，纹理不更新），用 `EditorInterface::get_editor_viewport_3d(0)` |
 
 ## 8. 当前状态（改之前先看这里）
 
@@ -252,7 +253,7 @@ rustc 1.96.0（`D:\Rust\.cargo\bin`）。机器：i5-14600KF 20 线程 / 32GB。
 | 工具面 | 规格 64 个，**全部已实现**（scene 18 / resource 10 / editor_ui 25 / runtime 5 / logs 2 / script 4，其中 11 个 T3 在危险档可见、`engine.classdb.call/set` 只在 full 档；runtime 的控制/注入 3 个只在游戏进程 + 危险档可见） |
 | 端到端 | `tests/integration/` 十一组真引擎：M1 277 / M3 134 / UI 113 / T3 138 / P1 72 / M4 79 / game 53 / runtime 47 / batch 81 / logs 39 / script 87，全 0 失败（T3 / logs / script 各 1 条已知 WARN，见下） |
 | 真模型（外部） | `llm_e2e.py` 九条任务连跑 9/9 通过（52 次工具调用，其中 4 次失败是任务故意设的障碍；确认门签字重试 1 次）；t8/t9 是负向能力（撞墙能不能自己绕、做不成会不会胡来），判据由脚本走 RPC 独立核对，不看模型自述。另有 `llm_bigscene.py` 用 400 兄弟节点 + 12 层深链压上下文与深度上限，3/3 通过 |
-| 引擎内 LLM 循环 | `agent.llm.{config,start,state,cancel}` + 面板输入框；HTTP/SSE 用 `HTTPClient`+`TLSOptions`（零新增依赖），每帧推一步；真机跑通「在 Main 下建 Crate」三步，`scene.node.find` 独立核对；配置住 `EditorSettings` 的 `agenthost/llm/*`（api_key 明文，不进仓库）。**视觉闭环已通**：截图 `base64` 转 `image_url` 内容块（tool 消息只收文本，图片走随后 user 消息），模型看过即移除；`llm_vision.py` 4/4、`images_sent=1` |
+| 引擎内 LLM 循环 | `agent.llm.{config,start,state,cancel}` + 面板输入框；HTTP/SSE 用 `HTTPClient`+`TLSOptions`（零新增依赖），每帧推一步；真机跑通「在 Main 下建 Crate」三步，`scene.node.find` 独立核对；配置住 `EditorSettings` 的 `agenthost/llm/*`（api_key 明文，不进仓库）。**视觉闭环已通**：截图 `base64` 转 `image_url` 内容块（tool 消息只收文本，图片走随后 user 消息），模型看过即移除；P3 加 4 固定视角（`view=top/front/right/back`，截完恢复相机）、`save_to` 落 PNG、`vision_mode=auto|always|never` + 每步图片预算；`llm_vision.py` 14/14、auto `images_sent=1`、never `images_sent=0` |
 | 控制面（Rust） | `cargo test --workspace --offline` 全绿 |
 | 发布 | `tools/package.py` 产出 `dist/`（`--check` 八项全绿）；`tools/rebase-check.py` 的 local 与 clone 两种模式都演练过上游 rebase |
 | 事件流 | 9 条事件全部有采集源（`agent.subscribe` 的 `unavailable` 正常为空）；`task.*` 由 `event/TaskQueue` 帧切片队列产生，生产者是 `resource.reimport` 的 `async=true` 与 `resource.reimport_all`（上限 8 任务 / 每帧 2 ms） |

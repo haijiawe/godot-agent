@@ -419,6 +419,7 @@ void AgentHost::_reload_llm_config() {
 	read_string("endpoint", config.endpoint);
 	read_string("model", config.model);
 	read_string("api_key", config.api_key);
+	read_string("vision_mode", config.vision_mode);
 
 	auto read_int = [&](const char *p_key, int &r_target) {
 		const String full = String(kLlmSettingPrefix) + p_key;
@@ -431,6 +432,7 @@ void AgentHost::_reload_llm_config() {
 	};
 	read_int("max_steps", config.max_steps);
 	read_int("max_tokens", config.max_tokens);
+	read_int("max_images_per_step", config.max_images_per_step);
 
 	const String timeout_key = String(kLlmSettingPrefix) + "timeout_sec";
 	if (settings->has_setting(timeout_key)) {
@@ -439,6 +441,12 @@ void AgentHost::_reload_llm_config() {
 			config.timeout_sec = double(value);
 		}
 	}
+	// 手改 EditorSettings 可能写出枚举外的值；这里收敛到契约允许的值，
+	// 否则 dispatcher 的图片路由会落到未定义分支。
+	if (config.vision_mode != "auto" && config.vision_mode != "always" && config.vision_mode != "never") {
+		config.vision_mode = "auto";
+	}
+	config.max_images_per_step = CLAMP(config.max_images_per_step, 1, 16);
 
 	dispatcher->set_llm_config(config);
 }
@@ -463,6 +471,8 @@ void AgentHost::_flush_llm_config() {
 	settings->set_setting(String(kLlmSettingPrefix) + "max_steps", config.max_steps);
 	settings->set_setting(String(kLlmSettingPrefix) + "max_tokens", config.max_tokens);
 	settings->set_setting(String(kLlmSettingPrefix) + "timeout_sec", config.timeout_sec);
+	settings->set_setting(String(kLlmSettingPrefix) + "vision_mode", config.vision_mode);
+	settings->set_setting(String(kLlmSettingPrefix) + "max_images_per_step", config.max_images_per_step);
 	EditorSettings::save();
 }
 #endif // TOOLS_ENABLED

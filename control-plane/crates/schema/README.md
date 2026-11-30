@@ -20,7 +20,7 @@ specs/tools/*.toml                 ← 唯一事实来源（人写）
         │
         │  python tools/gen-schema.py
         ▼
-src/tools.gen.rs                   ← 生成物，DO NOT EDIT（1137 行 / 64 工具 / 152 参数）
+src/tools.gen.rs                   ← 生成物，DO NOT EDIT（64 工具 / 155 参数）
         │
         │  lib.rs（手写：all / by_namespace / by_tier / json_schema）
         ▼

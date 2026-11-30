@@ -179,14 +179,13 @@ python tests\integration\llm_e2e.py --self-test                        # 不联�
 
 > 模型真的"看见"了画面，还是只从场景树/文件里读到了答案？
 
-判据不看模型自述，四道全过才算：
+判据不看模型自述，三组共 14 条全过才算：
 
-| 判据 | 为什么 |
-|---|---|
-| 任务跑完且 `error` 为空 | 基础 |
-| transcript 里有 `render.screenshot` 且状态 `ok` | 截图真的执行了 |
-| `agent.llm.state.images_sent >= 1` | 图片块真的进了请求体（独立于模型自述） |
-| 最终回答含"橙/橘/orange" | demo 场景的悬空球是橙色；这个信息只在像素里，文本回包给不出 |
+| 组 | 判据 | 为什么 |
+|---|---|---|
+| B（不经过模型） | `top/front/right/back` 四张截图非空、`save_to` 文件存在、文件头是 PNG、四张图互不相同、截图后相机恢复 | 固定视角不能只是"字段变了"；画面必须真的不同，且不能把用户相机留在别处 |
+| A（`vision_mode=auto`） | 任务跑完且 `error` 为空；transcript 里 `render.screenshot` 状态 `ok`；`images_sent >= 1`；最终回答含"橙/橘/orange" | 图片块真的进了请求体（独立于模型自述）；橙色只在像素里 |
+| C（`vision_mode=never`） | 截图工具仍成功；`images_sent == 0` | 不支持视觉的模型不该被白烧 token；工具本身仍可用来落盘 |
 
 **必须开窗口**：headless 没有渲染输出，`render.screenshot` 会按契约回
 `precondition_failed`。脚本用 `STARTUPINFO` 把编辑器窗口最小化，跑完
@@ -199,9 +198,10 @@ python tests\integration\llm_vision.py `
   --model auto/deepseek-v4.1-flash
 ```
 
-实测（2026-11-29，4.8 beta 自建 + 本机网关）：**4/4**，`images_sent=1`，1 步完成，
-回答"橙色"。同一次改造也修掉了 `tool_result_to_content` 把 `tools.call` 信封又包一层
-的 bug（docs/16 §7.64）——不修的话截图检测永远读不到 `base64`。
+实测（2026-11-30，4.8 beta 自建 + 本机网关）：**14/14**；`auto` 时 `images_sent=1`、
+1 步回答"橙色"；`never` 时 `images_sent=0`、模型回答"看不到"。同一次改造也修掉了
+`tool_result_to_content` 把 `tools.call` 信封又包一层的 bug（docs/16 §7.64）——
+不修的话截图检测永远读不到 `base64`。
 
 ## M3 断言什么（写操作 + 撤销）
 

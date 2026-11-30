@@ -398,6 +398,7 @@ hint 给可执行的一句：`按 data.example 的形状重发；data.accepts �
 | `editor.inspect` | 检查器定位 | `editor.select` | 否 |
 | `editor.save_all` | 保存全部 | `editor.scene` | 否 |
 | `editor.run_scene` / `stop` | 运行/停止 | `editor.run` | 否 |
+| `editor_ui.screenshot` | 编辑器画面截图，可裁 region / 叠点击标记 / `save_to` 落 PNG | `render.read` | — |
 | `editor_ui.main_screen.switch` | 切 2D/3D/Script/AssetLib | `editor.ui.write` | 否 |
 
 ### 3.7 输入与渲染
@@ -407,7 +408,7 @@ hint 给可执行的一句：`按 data.example 的形状重发；data.accepts �
 | `input.key` / `input.mouse` | 注入输入事件 | `input` | — |
 | `input.action_press` / `release` | 动作输入 | `input` | — |
 | `input.wait_frames` | 等 N 帧（阻塞语义，异步实现） | `input` | — |
-| `render.screenshot` | 视口截图（二进制帧） | `render.read` | — |
+| `render.screenshot` | 视口截图；`view=current|top|front|right|back`（固定视角只在编辑器 3D 主视口，截完恢复相机）、`save_to` 落 PNG、大图走二进制帧 | `render.read` | — |
 | `render.viewport_info` | 视口尺寸/格式 | `render.read` | — |
 
 ### 3.8 运行时自证（`runtime`，只在游戏进程）

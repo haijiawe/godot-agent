@@ -59,6 +59,7 @@ const ParamSpec kStateSnapshotParams[] = {
 // ---- editor_ui.screenshot ----
 const ParamSpec kScreenshotParams[] = {
 	{ "properties", "object", false, dv_none(), 0, 0, false, nullptr, "可选：{region, viewport_index, annotate, max_width, format}" },
+	{ "save_to", "string", false, dv_none(), 0, 0, false, nullptr, "可选：res:// 或 user:// 下的 .png 路径；写盘后仍会回 base64" },
 	{ "timeout_ms", "int", false, dv_int(3000), 100, 30000, false, nullptr, "等待渲染完成的上限；超时返回 busy" },
 };
 

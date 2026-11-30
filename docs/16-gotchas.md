@@ -1,4 +1,4 @@
-# 16 已踩过的坑（§7.1 – §7.65，66 条）
+# 16 已踩过的坑（§7.1 – §7.66，67 条）
 
 > 编号**沿用 `AGENTS.md` 的 §7.x**，不要重新编号：代码注释、`tests/`、`README.md` 里已有大量
 > `AGENTS §7.20`、`AGENTS §7.9` 这样的引用，改了编号它们全部失效。
@@ -870,3 +870,23 @@ FIELD_RE = re.compile(r"^([a-z_]+)\s*:\s*(.*)$")
 教训：**"写文件成功"不等于"下一次读能看见"**。任何 write-then-read/run 的链路，
 判据必须是"读回来的内容/行为变了"，不能只看写调用的返回；缓存层若没有内容
 失效机制，就要自己比对源文本。
+
+## 7.66 编辑器相机 `set_state` 只是改期望值；截图纹理要推帧才会更新
+
+`render.screenshot` 加固定视角时踩了两次：
+
+1. `Node3DEditorViewport::set_state()` 只改 `View3DController::cursor`（期望值），
+   真正写 `Camera3D` 的是 `get_controller()->update_camera(0)`（`view_3d_controller.cpp:444`）。
+   只 `set_state` 不 `update_camera`，四个视角会截出同一张旧图。
+2. 即使相机已经更新，`ViewportTexture::get_image()` 读的仍是**上一帧已经画完**的
+   纹理；只调 `RenderingServer::sync()/draw()` 不够（真机连续调用时后三张会重复）。
+   编辑器自己的预览截图（`editor_interface.cpp:326-329`）是
+   `DisplayServer::process_events()` + `Main::iteration()` ×2 再取图；本工具照抄，
+   且**推帧必须在恢复相机之前**，否则截到的是恢复后的画面。
+
+另一个坑：不要用 `Node3DEditorViewport::get_viewport_node()` 当截图源。它拿到的是
+编辑器内部的另一个 `SubViewport`，`RenderingServer::draw()` 后纹理不跟着更新；
+必须用 `EditorInterface::get_editor_viewport_3d(0)`。
+
+判据：四个固定视角的 sha256 必须互不相同，且截图后 `get_state()` 与截图前逐字段
+一致——"view 字段回显了 top" 不等于画面真的是 top。

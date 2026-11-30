@@ -630,6 +630,9 @@ private:
 	// 本轮发给模型的图片张数（agent.llm.state 的 images_sent）。独立于模型
 	// 自述，用来证明"图真的进了请求体"。
 	int llm_images_sent_ = 0;
+	// 当前模型步已经排队要发的图片张数。每个 _llm_begin_turn 清零；
+	// 与 llm_images_sent_ 的区别是后者是整轮累计，前者只用于预算判断。
+	int llm_images_this_turn_ = 0;
 	// 发起者的能力位快照。**必须拷贝**：Session 会在客户端断线时从 sessions_ 里
 	// 消失，而一轮任务可以比那条连接活得久。拷贝之后工具调用按"发起那一刻
 	// 它能做什么"执行，语义也更正确（跑到一半改权限不该中途变卦）。

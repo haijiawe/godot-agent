@@ -104,23 +104,23 @@ python run_engine.py --tests all --agent-write
 
 | 项 | 状态 | 证据 |
 |---|---|---|
-| 引擎内模块（C++） | ✅ | 64 个工具 / 152 个参数，编译进引擎；构建 30 秒（增量） |
+| 引擎内模块（C++） | ✅ | 64 个工具 / 155 个参数，编译进引擎；构建 30 秒（增量） |
 | 工具面 | ✅ | 规格里的每一个都真机可见可用；三档 **20 / 45 / 59**（编辑器进程内的可见数，full 档 64，游戏进程是另一套） |
 | 端到端集成测试 | ✅ | M1 277 / M3 134 / UI 113 / T3 138 / P1 72 / M4 79 / game 53 / runtime 47 / batch 81 / logs 39 / script 87，全 0 失败 |
 | 真模型验收 | ✅ | `llm_e2e.py` 9/9；`llm_bigscene.py`（400 兄弟 + 12 层）3/3 |
 | 引擎内 LLM 循环 | ✅ | `agent.llm.*` + 停靠面板，真机跑通"建 Crate 三步" |
-| 引擎内视觉 | ✅ | 截图 `base64` → `image_url` 内容块（模型只看一轮）；`llm_vision.py` 4/4，`images_sent=1`，答出只在像素里的橙色球 |
+| 引擎内视觉 | ✅ | 截图 `base64` → `image_url` 内容块（模型只看一轮）；P3 加 4 固定视角 + `save_to` + `vision_mode` 路由；`llm_vision.py` 14/14，auto `images_sent=1`、never `images_sent=0` |
 | 脚本工具链 | ✅ | `script.create` / `script.patch` / `script.test_run`；真机 `--tests script` 87/87 |
 | 控制面（Rust） | ✅ | `cargo test --workspace --offline` 全绿 |
 | 协议 / 工具契约生成物 | ✅ | `gen-protocol.py --check`、`gen-schema.py --check` 双侧最新 |
 | 目录规则校验 | ✅ | `check-layout.py` **50 条登记 / 49 目录** / error 0 warn 0 |
 | 交付门面 | ✅ | [examples/demo-project](examples/demo-project/README.md) + `tools/pre-commit.py` + CI |
 | 分发包 | ✅ | `tools/package.py` 产出 `dist/`，`--check` 八项全绿 |
-| 二进制旁路 `__bin__` | ⬜ | 规格已定死（`specs/protocol.toml [binary]`），服务端还没有出口；截图仍走 base64 |
-| 危险/反射工具族 后半 | ⬜ | `fs.delete` / `engine.settings.set` / `editor.run.scene` 等能力位已授予但工具未实现，见 [HANDOFF.md](HANDOFF.md) §4.1 |
-| 视觉增强 | ⬜ | 单视角 `image_url` 已通；多视角、`save_to`、vision routing 未做 |
+| 二进制旁路 `__bin__` | ✅ | `tools.call` 的 `blob=true` 走 `__bin__` + 二进制帧；M4/T3 真机验过，默认仍 base64 |
+| 危险/反射工具族 后半 | ✅ | 7 个规格外工具已实现（`fs.delete` / `engine.settings.set` / `editor.run.scene` / `engine.quit` / `engine.script.eval` / `engine.classdb.call|set`）；P1 真机 72/0 |
+| 视觉增强 | ✅ | 4 固定视角（截完恢复相机）、`save_to`、`vision_mode` + 每步图片预算；`llm_vision.py` 14/14 |
 | 运行时步进 | ⬜ | `runtime.*` 五个工具已通；`step N frames` 需要任务队列，尚未做 |
-| 域宽度 | ⬜ | script 三件已补；animation、TileMap/GridMap、音频总线、材质树未做 |
+| 域宽度 | ⬜ | script 四件已补；animation、TileMap/GridMap、音频总线、材质树未做 |
 | MCP 扩展 | ⬜ | stdio 已实现；SSE、事件转发、`resources/*` 未做 |
 
 **接手会话请先读 [HANDOFF.md](HANDOFF.md)**：现状、下一步、环境路径、会重复踩的坑都在那里。

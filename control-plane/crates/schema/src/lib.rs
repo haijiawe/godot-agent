@@ -481,7 +481,9 @@ mod tests {
         //   134 -> 152：新增 7 个工具（+18 参数）：fs.delete 2、engine.settings.set 4、
         //              editor.run.scene 2、engine.quit 1、engine.script.eval 2、
         //              engine.classdb.call 3、engine.classdb.set 4。
+        //   152 -> 155：P3 截图能力（+3 参数）：render.screenshot +view/save_to，
+        //              editor_ui.screenshot +save_to。
         let n: usize = all().iter().map(|t| t.params.len()).sum();
-        assert_eq!(n, 152, "参数总数变了（原 152）");
+        assert_eq!(n, 155, "参数总数变了（原 155）");
     }
 }
