@@ -33,6 +33,11 @@
 
 #include "tools/builtin/editor_ui_internal.h"
 
+#include "scene/gui/item_list.h"
+#include "scene/gui/option_button.h"
+#include "scene/gui/tab_bar.h"
+#include "scene/gui/tree.h"
+
 namespace agenthost {
 namespace editor_ui_detail {
 
@@ -1073,8 +1078,623 @@ ToolOutcome _tool_control_press(ToolContext &p_ctx) {
 	return ToolOutcome::success(result);
 }
 
+// ---------------------------------------------------------------------------
+// T2：editor_ui.menu.run
+//
+// menu.list 只能"看"，command.run 只能覆盖命令面板里注册的键。纯菜单项
+//（Save Scene / Project Settings / Quit 等）在这两者之间掉进了缝里。
+// PopupMenu::activate_item 是引擎自己执行菜单项的那条路（popup_menu.cpp:3184），
+// 等价于用户点它；代价是它也会执行 Save/Quit 这类动作，所以风险门必须与
+// command.run 一致：destructive 要确认门 token，opens_dialog 要 allow_risk。
+// ---------------------------------------------------------------------------
+struct MenuHit {
+	PopupMenu *popup = nullptr;
+	int index = -1;
+	int id = 0;
+	String path;
+	String text;
+	bool disabled = false;
+};
+
+static void _menu_hits_by_text(PopupMenu *p_menu, const Vector<String> &p_segments,
+		int p_segment, const String &p_prefix, Vector<MenuHit> &r_out) {
+	if (p_menu == nullptr || p_segment >= p_segments.size()) {
+		return;
+	}
+	const String wanted = p_segments[p_segment].strip_edges().to_lower();
+	for (int i = 0; i < p_menu->get_item_count(); i++) {
+		if (p_menu->is_item_separator(i)) {
+			continue;
+		}
+		const String text = p_menu->get_item_text(i);
+		const String path = p_prefix.is_empty() ? text : p_prefix + "/" + text;
+		const bool is_last = p_segment == p_segments.size() - 1;
+		if (text.to_lower() == wanted) {
+			if (is_last) {
+				MenuHit hit;
+				hit.popup = p_menu;
+				hit.index = i;
+				hit.id = p_menu->get_item_id(i);
+				hit.path = path;
+				hit.text = text;
+				hit.disabled = p_menu->is_item_disabled(i);
+				r_out.push_back(hit);
+			} else if (PopupMenu *sub = p_menu->get_item_submenu_node(i)) {
+				_menu_hits_by_text(sub, p_segments, p_segment + 1, path, r_out);
+			}
+		} else if (p_segments.size() == 1) {
+			// 没给路径时允许在子菜单里按文字找：用户通常只知道
+			// "Save Scene"，不知道它在 File 的哪个子菜单下。
+			if (PopupMenu *sub = p_menu->get_item_submenu_node(i)) {
+				_menu_hits_by_text(sub, p_segments, p_segment, path, r_out);
+			}
+		}
+	}
+}
+
+static void _menu_hits_by_id(PopupMenu *p_menu, int p_id, const String &p_prefix, Vector<MenuHit> &r_out) {
+	if (p_menu == nullptr) {
+		return;
+	}
+	for (int i = 0; i < p_menu->get_item_count(); i++) {
+		if (p_menu->is_item_separator(i)) {
+			continue;
+		}
+		const String text = p_menu->get_item_text(i);
+		const String path = p_prefix.is_empty() ? text : p_prefix + "/" + text;
+		if (p_menu->get_item_id(i) == p_id) {
+			MenuHit hit;
+			hit.popup = p_menu;
+			hit.index = i;
+			hit.id = p_id;
+			hit.path = path;
+			hit.text = text;
+			hit.disabled = p_menu->is_item_disabled(i);
+			r_out.push_back(hit);
+		}
+		if (PopupMenu *sub = p_menu->get_item_submenu_node(i)) {
+			_menu_hits_by_id(sub, p_id, path, r_out);
+		}
+	}
+}
+
+static UiRisk _menu_risk(const MenuHit &p_hit, String &r_why) {
+	const String text = p_hit.path.to_lower();
+	static const char *const destructive[] = {
+		"quit", "exit", "delete", "remove", "clear", "save", "save as", "export",
+		"import", "reload", "discard", "overwrite", "reset", "new scene", "close"
+	};
+	for (const char *needle : destructive) {
+		if (text.contains(needle)) {
+			r_why = vformat(String::utf8("菜单项文字含 \"%s\"，可能写盘或丢弃未保存内容"), String(needle));
+			return UiRisk::DESTRUCTIVE;
+		}
+	}
+	static const char *const opens_dialog[] = {
+		"settings", "preferences", "about", "export", "import", "project settings",
+		"editor settings", "configure", "manage"
+	};
+	for (const char *needle : opens_dialog) {
+		if (text.contains(needle)) {
+			r_why = vformat(String::utf8("菜单项文字含 \"%s\"，通常会打开对话框"), String(needle));
+			return UiRisk::OPENS_DIALOG;
+		}
+	}
+	r_why = String::utf8("未命中风险表，按普通菜单项处理");
+	return UiRisk::SAFE;
+}
+
+ToolOutcome _tool_menu_run(ToolContext &p_ctx) {
+	const Dictionary &args = *p_ctx.args;
+
+	String menu_name;
+	if (!_read_string(args["menu"], menu_name) || menu_name.strip_edges().is_empty()) {
+		return ToolOutcome::failure(rpc::ErrorCode::InvalidParams,
+				String::utf8("menu 必须是非空字符串"),
+				_err("menu", "menu 取菜单标题，例如 \"File\"、\"Project\"、\"Debug\"；editor_ui.menu.list 的 menus[].name"));
+	}
+	menu_name = menu_name.strip_edges();
+
+	const bool has_item = args.has("item");
+	const bool has_id = args.has("item_id");
+	const bool has_index = args.has("index");
+	if (!has_item && !has_id && !has_index) {
+		return ToolOutcome::failure(rpc::ErrorCode::InvalidParams,
+				String::utf8("item / item_id / index 至少给一个"),
+				_err("item", "item 取菜单项文字（可写 \"File/Save Scene\" 这样的路径），或 item_id/index"));
+	}
+	String item_text;
+	if (has_item && !_read_string(args["item"], item_text)) {
+		return ToolOutcome::failure(rpc::ErrorCode::InvalidParams,
+				String::utf8("item 必须是字符串"),
+				_err("item", "item 取菜单项显示文字，例如 \"Save Scene\""));
+	}
+	const int item_id = has_id ? int(args["item_id"]) : 0;
+	const int item_index = has_index ? int(args["index"]) : -1;
+
+	EditorNode *editor = EditorNode::get_singleton();
+	Control *gui_base = editor != nullptr ? editor->get_gui_base() : nullptr;
+	if (gui_base == nullptr) {
+		return ToolOutcome::failure(rpc::ErrorCode::PreconditionFailed,
+				String::utf8("编辑器界面还没创建（可能在启动中）。"));
+	}
+	Vector<EditorMenuEntry> entries;
+	_collect_editor_menu_entries(gui_base, entries);
+
+	PopupMenu *popup = nullptr;
+	Array available;
+	for (const EditorMenuEntry &entry : entries) {
+		available.push_back(entry.title);
+		const String lower = entry.title.to_lower();
+		const String wanted = menu_name.to_lower();
+		if (popup == nullptr && (lower == wanted || lower.begins_with(wanted))) {
+			popup = entry.popup;
+		}
+	}
+	if (popup == nullptr) {
+		Dictionary data = _err("menu", "menu 从 data.available 里取一个标题（不区分大小写）");
+		data["available"] = available;
+		return ToolOutcome::failure(rpc::ErrorCode::NotFound,
+				vformat(String::utf8("没有名为 \"%s\" 的菜单"), menu_name), data);
+	}
+	Vector<MenuHit> hits;
+	if (has_id) {
+		_menu_hits_by_id(popup, item_id, String(), hits);
+	} else if (has_index) {
+		if (item_index < 0 || item_index >= popup->get_item_count()) {
+			Dictionary data = _err("index", "index 取 0..item_count-1；editor_ui.menu.list 的 items[].index");
+			data["min"] = 0;
+			data["max"] = popup->get_item_count() - 1;
+			data["got"] = item_index;
+			return ToolOutcome::failure(rpc::ErrorCode::InvalidParams,
+					vformat(String::utf8("index 超出菜单 \"%s\" 的条目范围"), menu_name), data);
+		}
+		if (popup->is_item_separator(item_index)) {
+			return ToolOutcome::failure(rpc::ErrorCode::InvalidParams,
+					String::utf8("index 指向分隔符，不是可执行菜单项"),
+					_err("index", "换一个非分隔符的 index"));
+		}
+		MenuHit hit;
+		hit.popup = popup;
+		hit.index = item_index;
+		hit.id = popup->get_item_id(item_index);
+		hit.text = popup->get_item_text(item_index);
+		hit.path = hit.text;
+		hit.disabled = popup->is_item_disabled(item_index);
+		hits.push_back(hit);
+	} else {
+		Vector<String> segments = item_text.split("/");
+		Vector<String> cleaned;
+		for (const String &segment : segments) {
+			if (!segment.strip_edges().is_empty()) {
+				cleaned.push_back(segment.strip_edges());
+			}
+		}
+		if (cleaned.is_empty()) {
+			return ToolOutcome::failure(rpc::ErrorCode::InvalidParams,
+					String::utf8("item 不能为空"),
+					_err("item", "item 取菜单项文字，例如 \"Save Scene\""));
+		}
+		_menu_hits_by_text(popup, cleaned, 0, String(), hits);
+	}
+
+	if (hits.is_empty()) {
+		Array candidates;
+		// 只回菜单标题下的一层，提示足够具体又不会把 200 条全塞回来。
+		for (int i = 0; i < popup->get_item_count() && int(candidates.size()) < 40; i++) {
+			if (!popup->is_item_separator(i)) {
+				candidates.push_back(popup->get_item_text(i));
+			}
+		}
+		Dictionary data = _err("item", "item 用菜单项显示文字；候选见 data.candidates，或先用 editor_ui.menu.list 看完整路径");
+		data["candidates"] = candidates;
+		return ToolOutcome::failure(rpc::ErrorCode::NotFound,
+				vformat(String::utf8("菜单 \"%s\" 里找不到 item"), menu_name), data);
+	}
+	if (hits.size() > 1) {
+		Array candidates;
+		for (int i = 0; i < int(hits.size()) && i < 40; i++) {
+			candidates.push_back(hits[i].path);
+		}
+		Dictionary data = _err("item", "匹配到多个菜单项；用 item 的完整路径（如 \"File/Save Scene\"）、item_id 或 index 指定唯一一个");
+		data["candidates"] = candidates;
+		return ToolOutcome::failure(rpc::ErrorCode::InvalidParams,
+				vformat(String::utf8("菜单 \"%s\" 里匹配到 %d 个条目"), menu_name, int(hits.size())), data);
+	}
+
+	const MenuHit hit = hits[0];
+	if (hit.disabled) {
+		Dictionary data = _err("item", "这个菜单项当前是禁用的；先满足它的前置条件（例如先打开场景）");
+		data["item"] = hit.path;
+		return ToolOutcome::failure(rpc::ErrorCode::PreconditionFailed,
+				vformat(String::utf8("菜单项 \"%s\" 处于禁用状态"), hit.path), data);
+	}
+
+	bool allow_risk = false;
+	if (args.has("allow_risk") && !_read_bool(args["allow_risk"], allow_risk)) {
+		return ToolOutcome::failure(rpc::ErrorCode::InvalidParams,
+				String::utf8("allow_risk 必须是布尔值"),
+				_err("allow_risk", "allow_risk 取 true/false"));
+	}
+	String risk_why;
+	const UiRisk risk = _menu_risk(hit, risk_why);
+	const bool blocked = !p_ctx.dry_run && !p_ctx.confirmed &&
+			(risk == UiRisk::DESTRUCTIVE ||
+					(risk == UiRisk::OPENS_DIALOG && !allow_risk));
+	if (blocked) {
+		Dictionary data;
+		data["menu"] = menu_name;
+		data["item"] = hit.path;
+		data["risk"] = String(_ui_risk_name(risk));
+		data["risk_why"] = risk_why;
+		if (risk == UiRisk::DESTRUCTIVE) {
+			data["confirm_request"] = vformat(String::utf8("执行菜单项 %s/%s（风险：%s）"),
+					menu_name, hit.path, String(_ui_risk_name(risk)));
+			data["fix"] = String::utf8("这条菜单项可能写盘或丢弃未保存内容。确认要这么做，就按协议把 data.confirm_token 原样放进下一次 tools.call 的 params.confirm（30 秒内有效，且参数不能改）");
+			return ToolOutcome::failure(rpc::ErrorCode::ConfirmationRequired,
+					vformat(String::utf8("菜单项 \"%s/%s\" 有破坏性（%s），需要用户确认"),
+							menu_name, hit.path, risk_why), data);
+		}
+		data["fix"] = String::utf8("这个菜单项会打开对话框。确认它不会把编辑器卡住，就再调一次并带 allow_risk=true");
+		return ToolOutcome::failure(rpc::ErrorCode::PreconditionFailed,
+				vformat(String::utf8("菜单项 \"%s/%s\" 会打开对话框（%s），需要 allow_risk=true"),
+						menu_name, hit.path, risk_why), data);
+	}
+
+	Dictionary result;
+	result["menu"] = menu_name;
+	result["item"] = hit.path;
+	result["id"] = hit.id;
+	result["index"] = hit.index;
+	result["text"] = hit.text;
+	result["risk"] = String(_ui_risk_name(risk));
+	if (p_ctx.dry_run) {
+		result["would_run"] = true;
+		return ToolOutcome::success(result);
+	}
+
+	hit.popup->activate_item(hit.index);
+	result["ran"] = true;
+	result["snapshot_after"] = _snapshot_after(p_ctx);
+	return ToolOutcome::success(result);
+}
+
+// ---------------------------------------------------------------------------
+// T2：editor_ui.control.select
+//
+// control.press 只覆盖 Button；面板里的 Tree / ItemList / OptionButton / TabBar
+// 需要"选中第 N 项"而不是"按下"。这里只做选择，不伪造鼠标事件：TreeItem::select
+// 会走 Tree::item_selected，ItemList/OptionButton 的 select() 本身不发信号（读
+// 引擎实现确认），所以补一次 item_selected；TabBar::set_current_tab 自己会发
+// tab_selected。这样编辑器里挂在这些信号上的面板刷新逻辑会真的跑起来。
+// ---------------------------------------------------------------------------
+static Control *_find_named_control(Control *p_root, const String &p_name, const String &p_scope,
+		const String &p_type, Array &r_candidates) {
+	LocalVector<Control *> controls;
+	_collect_controls(p_root, controls);
+	LocalVector<Control *> matches;
+	const String wanted = p_name.to_lower();
+	for (Control *control : controls) {
+		if (control == nullptr || !control->is_visible_in_tree()) {
+			continue;
+		}
+		if (!p_type.is_empty() && !control->is_class(p_type)) {
+			continue;
+		}
+		if (!_control_under(control, p_scope)) {
+			continue;
+		}
+		const String label = _control_label(control);
+		if (String(control->get_name()).to_lower() == wanted || label.to_lower() == wanted) {
+			matches.push_back(control);
+		}
+	}
+	if (matches.size() == 1) {
+		return matches[0];
+	}
+	for (Control *control : matches) {
+		if (int(r_candidates.size()) >= 40) {
+			break;
+		}
+		r_candidates.push_back(vformat(String::utf8("%s（%s）"), _control_label(control), String(control->get_name())));
+	}
+	return nullptr;
+}
+
+static TreeItem *_tree_item_at(Tree *p_tree, int p_index) {
+	if (p_tree == nullptr || p_tree->get_root() == nullptr || p_index < 0) {
+		return nullptr;
+	}
+	TreeItem *item = p_tree->get_root();
+	for (int i = 0; item != nullptr && i < p_index; i++) {
+		item = item->get_next_in_tree();
+	}
+	return item;
+}
+
+static TreeItem *_tree_item_by_text(Tree *p_tree, const String &p_text, bool &r_ambiguous) {
+	r_ambiguous = false;
+	if (p_tree == nullptr || p_tree->get_root() == nullptr) {
+		return nullptr;
+	}
+	const String wanted = p_text.to_lower();
+	TreeItem *found = nullptr;
+	int matches = 0;
+	for (TreeItem *item = p_tree->get_root(); item != nullptr; item = item->get_next_in_tree()) {
+		for (int column = 0; column < p_tree->get_columns(); column++) {
+			const String text = item->get_text(column);
+			if (text.to_lower() == wanted) {
+				matches++;
+				if (found == nullptr) {
+					found = item;
+				}
+			}
+		}
+	}
+	if (matches > 1) {
+		r_ambiguous = true;
+	}
+	return found;
+}
+
+ToolOutcome _tool_control_select(ToolContext &p_ctx) {
+	const Dictionary &args = *p_ctx.args;
+
+	String name;
+	if (!_read_string(args["name"], name) || name.strip_edges().is_empty()) {
+		return ToolOutcome::failure(rpc::ErrorCode::InvalidParams,
+				String::utf8("name 必须是非空字符串"),
+				_err("name", "name 取控件名或显示文字；先用 editor_ui.control.list 找"));
+	}
+	name = name.strip_edges();
+
+	String scope;
+	String type_filter;
+	if (args.has("filter")) {
+		const Dictionary filter = args["filter"];
+		static const char *const allowed[] = { "under", "type" };
+		String bad;
+		if (!_check_keys(filter, allowed, 2, bad)) {
+			return ToolOutcome::failure(rpc::ErrorCode::InvalidParams,
+					vformat(String::utf8("filter 不支持键 %s"), bad),
+					_err_runtime("filter." + bad, "filter 只接受 {under, type}"));
+		}
+		if (filter.has("under") && !_read_string(filter["under"], scope)) {
+			return ToolOutcome::failure(rpc::ErrorCode::InvalidParams,
+					String::utf8("filter.under 必须是字符串"),
+					_err("filter.under", "under 取祖先面板名"));
+		}
+		if (filter.has("type") && !_read_string(filter["type"], type_filter)) {
+			return ToolOutcome::failure(rpc::ErrorCode::InvalidParams,
+					String::utf8("filter.type 必须是字符串"),
+					_err("filter.type", "type 取类名，例如 \"Tree\""));
+		}
+	}
+
+	if (!args.has("item")) {
+		return ToolOutcome::failure(rpc::ErrorCode::InvalidParams,
+				String::utf8("item 是必填项"),
+				_err("item", "item 取 {index: int} 或 {text: \"...\"}，Tree 可再给 column"));
+	}
+	const Dictionary item = args["item"];
+	static const char *const allowed_item[] = { "index", "text", "column" };
+	String bad_item;
+	if (!_check_keys(item, allowed_item, 3, bad_item)) {
+		return ToolOutcome::failure(rpc::ErrorCode::InvalidParams,
+				vformat(String::utf8("item 不支持键 %s"), bad_item),
+				_err_runtime("item." + bad_item, "item 只接受 {index, text, column}"));
+	}
+	const bool has_index = item.has("index");
+	const bool has_text = item.has("text");
+	if (has_index == has_text) {
+		return ToolOutcome::failure(rpc::ErrorCode::InvalidParams,
+				String::utf8("item.index 与 item.text 必须二选一"),
+				_err("item", "给 index（0 起）或 text（显示文字）之一"));
+	}
+	const int index = has_index ? int(item["index"]) : -1;
+	String item_text;
+	if (has_text && !_read_string(item["text"], item_text)) {
+		return ToolOutcome::failure(rpc::ErrorCode::InvalidParams,
+				String::utf8("item.text 必须是字符串"),
+				_err("item.text", "text 取列表项显示文字"));
+	}
+	const int column = item.has("column") ? int(item["column"]) : 0;
+
+	EditorNode *editor = EditorNode::get_singleton();
+	Control *gui_base = editor != nullptr ? editor->get_gui_base() : nullptr;
+	if (gui_base == nullptr) {
+		return ToolOutcome::failure(rpc::ErrorCode::PreconditionFailed,
+				String::utf8("编辑器界面还没创建（可能在启动中）。"));
+	}
+
+	Array candidates;
+	Control *target = _find_named_control(gui_base, name, scope, type_filter, candidates);
+	if (target == nullptr) {
+		Dictionary data = _err("name", "用 editor_ui.control.list 的 controls[].name/label 精确指定；候选见 data.candidates");
+		data["candidates"] = candidates;
+		return ToolOutcome::failure(candidates.is_empty() ? rpc::ErrorCode::NotFound : rpc::ErrorCode::InvalidParams,
+				vformat(String::utf8("找不到唯一控件 \"%s\""), name), data);
+	}
+
+	Tree *tree = Object::cast_to<Tree>(target);
+	ItemList *item_list = Object::cast_to<ItemList>(target);
+	OptionButton *option = Object::cast_to<OptionButton>(target);
+	TabBar *tabs = Object::cast_to<TabBar>(target);
+	if (tree == nullptr && item_list == nullptr && option == nullptr && tabs == nullptr) {
+		Dictionary data = _err("name", "control.select 只处理 Tree / ItemList / OptionButton / TabBar；按钮用 control.press");
+		data["control"] = String(target->get_name());
+		data["type"] = target->get_class();
+		return ToolOutcome::failure(rpc::ErrorCode::InvalidParams,
+				vformat(String::utf8("控件 %s 是 %s，不支持 select"), String(target->get_name()), target->get_class()), data);
+	}
+
+	Control *selected_control = target;
+	int selected_index = index;
+	String selected_text = item_text;
+	if (tree != nullptr) {
+		TreeItem *tree_item = nullptr;
+		if (has_text) {
+			bool ambiguous = false;
+			tree_item = _tree_item_by_text(tree, item_text, ambiguous);
+			if (ambiguous) {
+				return ToolOutcome::failure(rpc::ErrorCode::InvalidParams,
+						vformat(String::utf8("Tree 里有多项文字是 \"%s\"；改用 item.index"), item_text),
+						_err("item.text", "文字重名时用 item.index（从根节点 0 开始按树序）"));
+			}
+		} else {
+			tree_item = _tree_item_at(tree, index);
+		}
+		if (tree_item == nullptr) {
+			Dictionary data = _err("item", "用 item.index（从根节点 0 开始按树序）或 item.text（唯一的显示文字）");
+			data["got_index"] = index;
+			data["got_text"] = item_text;
+			return ToolOutcome::failure(rpc::ErrorCode::NotFound,
+					String::utf8("Tree 里找不到目标项"), data);
+		}
+		if (column < 0 || column >= tree->get_columns()) {
+			Dictionary data = _err("item.column", "column 取 0..columns-1；control.list 的 columns 字段");
+			data["min"] = 0;
+			data["max"] = tree->get_columns() - 1;
+			data["got"] = column;
+			return ToolOutcome::failure(rpc::ErrorCode::InvalidParams,
+					String::utf8("Tree 列号越界"), data);
+		}
+		selected_index = -1;
+		for (TreeItem *it = tree->get_root(); it != nullptr; it = it->get_next_in_tree()) {
+			selected_index++;
+			if (it == tree_item) {
+				break;
+			}
+		}
+		selected_text = tree_item->get_text(column);
+		if (p_ctx.dry_run) {
+			Dictionary result;
+			result["control"] = String(target->get_name());
+			result["type"] = target->get_class();
+			result["index"] = selected_index;
+			result["text"] = selected_text;
+			result["column"] = column;
+			result["would_select"] = true;
+			return ToolOutcome::success(result);
+		}
+		tree_item->select(column, true);
+		target->grab_focus();
+	} else if (item_list != nullptr) {
+		int idx = index;
+		if (has_text) {
+			idx = -1;
+			for (int i = 0; i < item_list->get_item_count(); i++) {
+				if (item_list->get_item_text(i).to_lower() == item_text.to_lower()) {
+					idx = i;
+					break;
+				}
+			}
+		}
+		if (idx < 0 || idx >= item_list->get_item_count()) {
+			Dictionary data = _err("item", "index 取 0..item_count-1；control.list 的 item_count");
+			data["min"] = 0;
+			data["max"] = item_list->get_item_count() - 1;
+			data["got_index"] = idx;
+			data["got_text"] = item_text;
+			return ToolOutcome::failure(rpc::ErrorCode::NotFound,
+					String::utf8("ItemList 里找不到目标项"), data);
+		}
+		selected_index = idx;
+		selected_text = item_list->get_item_text(idx);
+		if (p_ctx.dry_run) {
+			Dictionary result;
+			result["control"] = String(target->get_name());
+			result["type"] = target->get_class();
+			result["index"] = idx;
+			result["text"] = selected_text;
+			result["would_select"] = true;
+			return ToolOutcome::success(result);
+		}
+		item_list->select(idx, true);
+		item_list->emit_signal(SNAME("item_selected"), idx);
+		target->grab_focus();
+	} else if (option != nullptr) {
+		int idx = index;
+		if (has_text) {
+			idx = -1;
+			for (int i = 0; i < option->get_item_count(); i++) {
+				if (option->get_item_text(i).to_lower() == item_text.to_lower()) {
+					idx = i;
+					break;
+				}
+			}
+		}
+		if (idx < 0 || idx >= option->get_item_count()) {
+			Dictionary data = _err("item", "index 取 0..item_count-1；control.list 的 item_count");
+			data["min"] = 0;
+			data["max"] = option->get_item_count() - 1;
+			data["got_index"] = idx;
+			data["got_text"] = item_text;
+			return ToolOutcome::failure(rpc::ErrorCode::NotFound,
+					String::utf8("OptionButton 里找不到目标项"), data);
+		}
+		selected_index = idx;
+		selected_text = option->get_item_text(idx);
+		if (p_ctx.dry_run) {
+			Dictionary result;
+			result["control"] = String(target->get_name());
+			result["type"] = target->get_class();
+			result["index"] = idx;
+			result["text"] = selected_text;
+			result["would_select"] = true;
+			return ToolOutcome::success(result);
+		}
+		option->select(idx);
+		// OptionButton::select 只改内部状态，不发信号（option_button.cpp 的
+		// _select(p_idx, false)）；补一次 item_selected，编辑器里挂的处理器才会跑。
+		option->emit_signal(SNAME("item_selected"), idx);
+		target->grab_focus();
+	} else {
+		int idx = index;
+		if (has_text) {
+			idx = -1;
+			for (int i = 0; i < tabs->get_tab_count(); i++) {
+				if (tabs->get_tab_title(i).to_lower() == item_text.to_lower()) {
+					idx = i;
+					break;
+				}
+			}
+		}
+		if (idx < 0 || idx >= tabs->get_tab_count()) {
+			Dictionary data = _err("item", "index 取 0..item_count-1；control.list 的 item_count");
+			data["min"] = 0;
+			data["max"] = tabs->get_tab_count() - 1;
+			data["got_index"] = idx;
+			data["got_text"] = item_text;
+			return ToolOutcome::failure(rpc::ErrorCode::NotFound,
+					String::utf8("TabBar 里找不到目标页"), data);
+		}
+		selected_index = idx;
+		selected_text = tabs->get_tab_title(idx);
+		if (p_ctx.dry_run) {
+			Dictionary result;
+			result["control"] = String(target->get_name());
+			result["type"] = target->get_class();
+			result["index"] = idx;
+			result["text"] = selected_text;
+			result["would_select"] = true;
+			return ToolOutcome::success(result);
+		}
+		tabs->set_current_tab(idx);
+		target->grab_focus();
+	}
+
+	Dictionary result;
+	result["control"] = String(selected_control->get_name());
+	result["type"] = selected_control->get_class();
+	result["index"] = selected_index;
+	result["text"] = selected_text;
+	result["selected"] = true;
+	result["snapshot_after"] = _snapshot_after(p_ctx);
+	return ToolOutcome::success(result);
+}
+
 #endif // TOOLS_ENABLED
 
 } // namespace editor_ui_detail
 } // namespace agenthost
-

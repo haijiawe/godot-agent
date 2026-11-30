@@ -138,7 +138,7 @@ M0–M3 是 4–6 周。别指望更快——引擎构建 + 协议细节 + 撤�
    | `engine.classdb.describe` | **从 ClassDB 自动生成**，不手写 |
    | `engine.stats` | 帧时间、内存、对象数 |
 6. `engine.classdb.describe` 是重点：它让 agent 能自己发现 833 个类的能力，
-   而不是我们预先写死 90 个工具的边界。
+   而不是我们预先写死的工具边界。
 
 ### 出口标准
 - [ ] `tools.list` 返回 8 工具，schema 合法（用 `jsonschema` 校验一遍自己）

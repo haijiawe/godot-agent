@@ -32,10 +32,10 @@
 // ---------------------------------------------------------------------------
 // editor_ui：让 agent "在编辑器里动手"的工具集。
 //
-// 契约：specs/tools/editor_ui.toml（25 个工具：T1 8 / T2 11 / T3 6）
+// 契约：specs/tools/editor_ui.toml（28 个工具：T1 9 / T2 13 / T3 6）
 // 机制：docs/14-ux-operations.md（三层：L1 命令层 > L2 状态层 > L3 输入注入）
 //
-// 本文件实现 T1 全部 + T2 全部（19 个）的 helper；T3 六个
+// 本文件实现 T1 全部 + T2 全部（22 个）的 helper；T3 六个
 //（click_at / drag / gizmo_drag / box_select / dialog.accept / control.press）由
 // editor_ui_input_tools.cpp 与 editor_ui_write_tools.cpp 实现，但共用本文件的
 // 视口/对话框 helper。T3 只在危险启动档（--agent-allow-danger）注册，理由与
@@ -63,6 +63,7 @@
 #include "core/io/image.h"
 #include "core/string/ustring.h"
 #include "core/templates/local_vector.h"
+#include "core/templates/vector.h"
 #include "core/variant/array.h"
 #include "core/variant/dictionary.h"
 
@@ -1331,7 +1332,21 @@ ToolOutcome _tool_viewport_zoom(ToolContext &p_ctx);
 ToolOutcome _tool_selection_get(ToolContext &p_ctx);
 ToolOutcome _tool_selection_set(ToolContext &p_ctx);
 ToolOutcome _tool_selection_add(ToolContext &p_ctx);
+// 主菜单项。Godot 4.8 的 MenuBar 有两种挂法：完整菜单把 PopupMenu 直接
+// add_child 进来（名字就是标题，editor_node.cpp:8494），紧凑模式才在外面包
+// 一层 MenuButton。只看 MenuButton 会在真窗口里拿到空菜单树（P9 真机踩到）。
+struct EditorMenuEntry {
+	String title;
+	PopupMenu *popup = nullptr;
+	int index = -1;
+};
+
+void _collect_editor_menu_entries(Control *p_root, Vector<EditorMenuEntry> &r_out);
+
 ToolOutcome _tool_menu_list(ToolContext &p_ctx);
+ToolOutcome _tool_menu_run(ToolContext &p_ctx);
+ToolOutcome _tool_control_list(ToolContext &p_ctx);
+ToolOutcome _tool_control_select(ToolContext &p_ctx);
 ToolOutcome _tool_command_list(ToolContext &p_ctx);
 ToolOutcome _tool_command_run(ToolContext &p_ctx);
 ToolOutcome _tool_dialog_list(ToolContext &p_ctx);
@@ -1345,4 +1360,3 @@ ToolOutcome _tool_viewport_box_select(ToolContext &p_ctx);
 
 } // namespace editor_ui_detail
 } // namespace agenthost
-

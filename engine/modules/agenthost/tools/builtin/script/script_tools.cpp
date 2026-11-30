@@ -77,6 +77,7 @@
 #include "core/io/resource_loader.h"
 #include "core/math/expression.h"
 #include "core/object/object.h"
+#include "core/object/class_db.h"
 #include "core/object/ref_counted.h"
 #include "core/object/script_language.h"
 #include "core/os/memory.h"
@@ -92,6 +93,12 @@
 
 #include "dispatch/tool_registry.h"
 #include "protocol/errors.h"
+
+#include "modules/modules_enabled.gen.h" // For MODULE_GDSCRIPT_ENABLED.
+#ifdef MODULE_GDSCRIPT_ENABLED
+#include "modules/gdscript/gdscript_analyzer.h"
+#include "modules/gdscript/gdscript_parser.h"
+#endif
 
 #include <cstring>
 
@@ -969,6 +976,123 @@ ToolOutcome _tool_engine_script_eval(ToolContext &p_ctx) {
 // ---------------------------------------------------------------------------
 // 工具表
 // ---------------------------------------------------------------------------
+// ---------------------------------------------------------------------------
+// T1：script.check
+//
+// 只解析/分析，不执行。做法是拿一份全新的 GDScript 实例，set_source_code()
+// 后调 Script::reload()：GDScript::reload 内部就是 parse → analyze → compile
+// （modules/gdscript/gdscript.cpp:737），所以语法错、类型错、linter 错都会让它
+// 返回非 OK。为什么不用 ResourceLoader::load(path)：加载失败时它只回 null，
+// 错误码被吞掉；而我们要把 error_code 原样回报。
+//
+// 已知边界：compile 阶段的极少数错误仍只有 error_code/error_name；parse/analyze
+// 的逐条错误现在能通过 GDScriptParser::get_errors() 收进 result.errors[]（P9 补）。
+// ---------------------------------------------------------------------------
+const char *_gdscript_error_name(Error p_error) {
+	switch (p_error) {
+		case OK:
+			return "ok";
+		case ERR_PARSE_ERROR:
+			return "parse_error";
+		case ERR_COMPILATION_FAILED:
+			return "compilation_failed";
+		case ERR_ALREADY_IN_USE:
+			return "already_in_use";
+		case ERR_FILE_NOT_FOUND:
+			return "file_not_found";
+		case ERR_FILE_CANT_OPEN:
+			return "file_cant_open";
+		case ERR_OUT_OF_MEMORY:
+			return "out_of_memory";
+		default:
+			return "error";
+	}
+}
+
+#ifdef MODULE_GDSCRIPT_ENABLED
+// parser / analyzer 的逐条错误。GDScript::reload() 只把第一条 parse 错误打到日志，
+// 但 parser.get_errors() 有完整的 (行, 列, 消息) 列表；analyzer 会继续把类型错误
+// 追加进同一张表。这里单独跑一遍 parse+analyze，不影响 reload 的 valid/error_code。
+Array _gdscript_error_array(const String &p_source, const String &p_path) {
+	Array errors;
+	GDScriptParser parser;
+	const Error parse_err = parser.parse(p_source, p_path, false);
+	if (parse_err == OK) {
+		GDScriptAnalyzer analyzer(&parser);
+		analyzer.analyze();
+	}
+	for (const GDScriptParser::ParserError &e : parser.get_errors()) {
+		Dictionary item;
+		item["message"] = e.message;
+		item["line"] = e.start_line;
+		item["column"] = e.start_column;
+		item["end_line"] = e.end_line;
+		item["end_column"] = e.end_column;
+		errors.push_back(item);
+	}
+	return errors;
+}
+#endif
+
+ToolOutcome _tool_script_check(ToolContext &p_ctx) {
+	const Dictionary &args = *p_ctx.args;
+	const String input = args["path"];
+	String reason;
+	const String path = _normalize_script_path(input, reason, true);
+	if (path.is_empty()) {
+		return _path_failure(input, reason);
+	}
+	String text;
+	int64_t bytes = 0;
+	bool too_large = false;
+	if (!_read_script_text(path, text, bytes, reason, too_large)) {
+		Dictionary data;
+		data["path"] = path;
+		data["reason"] = reason;
+		data["fix"] = too_large ? String::utf8("文件超过 4 MiB；拆小后再检查") : String::utf8("确认文件是 UTF-8 文本且可读");
+		return ToolOutcome::failure(too_large ? rpc::ErrorCode::InvalidParams : rpc::ErrorCode::PreconditionFailed,
+				vformat(String::utf8("读不到脚本：%s"), reason), data);
+	}
+	if (!ClassDB::can_instantiate(StringName("GDScript"))) {
+		return ToolOutcome::failure(rpc::ErrorCode::Unsupported,
+				String::utf8("这个构建没有可实例化的 GDScript（模块被裁掉了），无法做语法检查"));
+	}
+	Object *raw = ClassDB::instantiate(StringName("GDScript"));
+	Script *script = Object::cast_to<Script>(raw);
+	if (script == nullptr) {
+		if (raw != nullptr) {
+			memdelete(raw);
+		}
+		return ToolOutcome::failure(rpc::ErrorCode::InternalError,
+				String::utf8("GDScript 实例不是 Script（引擎构建异常）"));
+	}
+	script->set_source_code(text);
+	const Error err = script->reload(false);
+	const bool valid = script->is_script_valid();
+	memdelete(raw);
+
+	Dictionary result;
+	result["path"] = path;
+	result["valid"] = valid;
+	result["error_code"] = int(err);
+	result["error_name"] = String(_gdscript_error_name(err));
+	result["checked_bytes"] = bytes;
+	result["lines"] = text.is_empty() ? 0 : text.count("\n") + 1;
+#ifdef MODULE_GDSCRIPT_ENABLED
+	const Array structured = _gdscript_error_array(text, path);
+	result["structured_errors"] = true;
+	result["errors"] = structured;
+	result["error_count"] = structured.size();
+#else
+	result["structured_errors"] = false;
+#endif
+	if (!valid || err != OK) {
+		result["detail"] = String::utf8("引擎解析/分析失败；structured_errors=true 时逐条看 errors[]，否则看编辑器输出面板或引擎日志");
+	}
+	return ToolOutcome::success(result);
+}
+
+
 const ParamSpec kScriptCreateParams[] = {
 	{ "path", "path", true, dv_none(), INT64_MIN, INT64_MAX, false, nullptr,
 			"要创建的 GDScript 路径，必须是 res:// 下的 .gd 文件；不接受 user://、绝对路径、.. 穿越" },
@@ -1003,10 +1127,18 @@ const ParamSpec kScriptEvalParams[] = {
 			"可选的变量表：键是表达式里的变量名，值是变量值" },
 };
 
+const ParamSpec kScriptCheckParams[] = {
+	{ "path", "path", true, dv_none(), INT64_MIN, INT64_MAX, false, nullptr,
+			"要检查的 GDScript 路径，必须是 res:// 下已存在的 .gd 文件" },
+};
+
 const ToolDef kScriptTools[] = {
 	{ "script.create", "script", "fs.write",
 			"新建 res:// 下的 .gd 脚本；已存在时覆盖需确认",
 			"T2", false, true, false, kScriptCreateParams, 3, &_tool_script_create },
+	{ "script.check", "script", "script.read",
+			"解析/分析一个 .gd 脚本（不执行），返回 ok/失败与引擎错误码；逐行错误在编辑器输出面板",
+			"T1", false, false, false, kScriptCheckParams, 1, &_tool_script_check },
 	{ "script.patch", "script", "fs.write",
 			"按原文精确替换修改 .gd 脚本；默认要求唯一匹配",
 			"T2", false, true, false, kScriptPatchParams, 4, &_tool_script_patch },

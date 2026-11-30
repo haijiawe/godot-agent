@@ -268,6 +268,9 @@ struct ToolDef {
 	const ParamSpec *params = nullptr;
 	int param_count = 0;
 	ToolFn fn = nullptr;
+	// undo=true 但"没有撤销栈也能干活"：可见性门槛不隐藏它，工具自己降级
+	// （例如游戏进程里的 animation.play）。普通写工具保持 false。
+	bool undo_optional = false;
 };
 
 // 工具注册表。

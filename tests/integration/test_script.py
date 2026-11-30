@@ -79,7 +79,8 @@ from ws_client import PROTOCOL_VERSION, JsonRpcClient, WSClient  # noqa: E402
 TOOL_CREATE = "script.create"
 TOOL_PATCH = "script.patch"
 TOOL_RUN = "script.test_run"
-TOOLS = (TOOL_CREATE, TOOL_PATCH, TOOL_RUN)
+TOOL_CHECK = "script.check"
+TOOLS = (TOOL_CREATE, TOOL_PATCH, TOOL_RUN, TOOL_CHECK)
 TOOL = TOOL_RUN  # 旧断言沿用这个名字，指向 test_run
 
 SPEC = Path(__file__).resolve().parent.parent.parent / "specs" / "tools" / "script.toml"
@@ -101,6 +102,8 @@ RETURN_FIELDS = {
     TOOL_CREATE: ("path", "created", "overwritten", "bytes_written", "sha256"),
     TOOL_PATCH: ("path", "replacements", "bytes_before", "bytes_after",
                  "sha256_before", "sha256_after"),
+    TOOL_CHECK: ("path", "valid", "error_code", "error_name", "checked_bytes",
+                 "lines", "structured_errors", "errors", "error_count", "detail"),
 }
 
 # ---------------------------------------------------------------------------
@@ -244,7 +247,7 @@ def _group_surface(c, hello, rpc):
 
     # 工具面必须是"一套"：多出别的 script.* 说明 specs 与代码不一致
     siblings = sorted(n for n in names if n.startswith("script."))
-    c.eq(siblings, list(TOOLS), "N3 script 命名空间恰好这三个工具（specs 与代码一致）",
+    c.eq(siblings, sorted(TOOLS), "N3 script 命名空间恰好这四个工具（specs 与代码一致）",
          "specs/tools/script.toml")
 
 
@@ -535,6 +538,47 @@ def _group_run(c):
             return
         if not _create_script(c, rpc, "res://gd_broken.gd", GD_BROKEN):
             return
+
+        # script.check：只解析/分析，不执行；结构化错误来自 GDScriptParser。
+        ok, res = call_tool(rpc, TOOL_CHECK, {"path": "res://gd_basic.gd"})
+        c.ok(ok, "R4a script.check 能检查合法脚本", True, _err(res)["code"])
+        if ok:
+            b = _body(res)
+            c.eq(b.get("valid"), True, "R4b 合法脚本 valid=true")
+            c.eq(b.get("error_code"), 0, "R4c 合法脚本 error_code=0")
+            c.eq(b.get("structured_errors"), True,
+                 "R4d 合法脚本也标注 structured_errors=true")
+            c.eq(b.get("errors"), [], "R4d2 合法脚本 errors=[]")
+            c.eq(b.get("error_count"), 0, "R4d3 合法脚本 error_count=0")
+            c.eq(b.get("checked_bytes"), len(GD_BASIC.encode("utf-8")),
+                 "R4e checked_bytes 与落盘内容一致")
+
+        ok, res = call_tool(rpc, TOOL_CHECK, {"path": "res://gd_broken.gd"})
+        c.ok(ok, "R4f script.check 对语法错误也正常返回", True, _err(res)["code"])
+        if ok:
+            b = _body(res)
+            c.eq(b.get("valid"), False, "R4g 语法错误脚本 valid=false")
+            c.ok(isinstance(b.get("error_code"), int) and b.get("error_code") != 0,
+                 "R4h 语法错误脚本 error_code != 0", "非 0", b.get("error_code"))
+            c.eq(b.get("structured_errors"), True,
+                 "R4i 语法错误返回结构化错误")
+            errs = b.get("errors") or []
+            c.ok(isinstance(errs, list) and len(errs) > 0,
+                 "R4i2 语法错误 errors 非空", "非空", errs)
+            first = errs[0] if errs else {}
+            c.ok(isinstance(first.get("line"), int) and first.get("line") >= 1,
+                 "R4i3 每条错误带 1-based line", ">=1", first.get("line"))
+            c.ok(isinstance(first.get("message"), str) and first.get("message"),
+                 "R4i4 每条错误带 message", "非空", first.get("message"))
+            c.eq(b.get("error_count"), len(errs),
+                 "R4i5 error_count == len(errors)")
+
+        ok, res = call_tool(rpc, TOOL_CHECK, {"path": "res://gd_missing.gd"})
+        c.eq(None if ok else _err(res)["code"], E_NOT_FOUND,
+             "R4j 检查不存在的脚本回 -32007")
+        ok, res = call_tool(rpc, TOOL_CHECK, {"path": "res://main.tscn"})
+        c.eq(None if ok else _err(res)["code"], E_NOT_FOUND,
+             "R4k 检查非 .gd 文件回 -32007")
 
         # ① 返回字典：result 原样、字段对
         ok, res = call_tool(rpc, TOOL, {"path": "res://gd_basic.gd"})

@@ -17,6 +17,7 @@
 
 import argparse
 import sys
+import uuid
 from pathlib import Path
 
 for _s in (sys.stdout, sys.stderr):
@@ -32,13 +33,14 @@ from m3_helpers import (  # noqa: E402
     E_CONFLICT,
     E_INVALID_PARAMS,
     E_NOT_FOUND,
+    E_PRECONDITION,
     Checker,
     call_tool,
 )
 from ws_client import PROTOCOL_VERSION, JsonRpcClient, WSClient  # noqa: E402
 
-# 写档（--agent-write）在编辑器里可见的总数：P8 后 72（P5 的 60 + redo + 11 个深度工具）。
-WRITE_TOOLS = 72
+# 写档（--agent-write）在编辑器里可见的总数：P9 后 83（P8 的 72 + 11 个新工具）。
+WRITE_TOOLS = 83
 
 P5_TOOLS = (
     "animation.list",
@@ -92,7 +94,7 @@ def _group_surface(c, rpc):
     listing = rpc.call("tools.list", {})
     tools = listing.get("tools") or []
     names = [t.get("name") for t in tools]
-    c.eq(len(tools), WRITE_TOOLS, "A1 写档工具总数 = 72")
+    c.eq(len(tools), WRITE_TOOLS, "A1 写档工具总数 = 83")
     c.eq(listing.get("count"), len(tools), "A2 tools.list 的 count 与数组长度一致")
     missing = [n for n in P5_TOOLS if n not in names]
     c.eq(missing, [], "A3 P5 二十二个工具全部在写档可见")
@@ -100,11 +102,11 @@ def _group_surface(c, rpc):
     by_name = {t.get("name"): t for t in tools}
     expected = {
         "animation.list": ("scene.read", "T1", False),
-        "animation.play": ("scene.write", "T2", False),
-        "animation.seek": ("scene.write", "T2", False),
-        "animation.stop": ("scene.write", "T2", False),
-        "animation.queue": ("scene.write", "T2", False),
-        "animation.blend": ("scene.write", "T2", False),
+        "animation.play": ("scene.write", "T2", True),
+        "animation.seek": ("scene.write", "T2", True),
+        "animation.stop": ("scene.write", "T2", True),
+        "animation.queue": ("scene.write", "T2", True),
+        "animation.blend": ("scene.write", "T2", True),
         "tilemap.get_cell": ("scene.read", "T1", False),
         "tilemap.set_cell": ("scene.write", "T2", True),
         "tilemap.paint": ("scene.write", "T2", True),
@@ -236,10 +238,177 @@ def _group_animation(c, rpc):
     c.ok(ok and body.get("stopped") is True, "B32 真 stop 回 stopped=true", True, body)
     c.eq(body.get("playing"), False, "B33 stop 后 playing=false")
 
+    # 播放状态撤销：P9 起 play/seek/stop/queue/blend 都进 UndoRedo。
+    ok, res = call_tool(rpc, "animation.play", {"node": "/root/Main/Player", "animation": "Walk"})
+    c.ok(ok and isinstance(_result(res).get("undo_seq"), int) and _result(res).get("undo_seq") > 0,
+         "B36 play 回包 undo_seq > 0", ">0", _result(res).get("undo_seq"))
+    ok, res = call_tool(rpc, "editor.undo", {"steps": 1, "agent_only": True})
+    c.ok(ok, "B37 editor.undo 撤掉 play", True, getattr(res, "message", ""))
+    ok, res = call_tool(rpc, "animation.list", {"node": "/root/Main/Player"})
+    c.eq(_result(res).get("playing"), False, "B38 撤销 play 后 playing=false")
+
+    ok, res = call_tool(rpc, "animation.blend", {"node": "/root/Main/Player", "time": 0.33})
+    c.ok(ok and _result(res).get("undo_seq", 0) > 0,
+         "B39 blend 回包 undo_seq > 0", ">0", _result(res).get("undo_seq"))
+    ok, res = call_tool(rpc, "editor.undo", {"steps": 1, "agent_only": True})
+    c.ok(ok, "B40 editor.undo 撤掉 blend", True, getattr(res, "message", ""))
+    ok, res = call_tool(rpc, "animation.list", {"node": "/root/Main/Player"})
+    c.eq(_result(res).get("default_blend_time"), 0.25, "B41 撤销后默认混合时间回 0.25")
+
+    ok, res = call_tool(rpc, "animation.queue", {"node": "/root/Main/Player", "animation": "Walk"})
+    c.ok(ok and _result(res).get("undo_seq", 0) > 0,
+         "B42 queue 回包 undo_seq > 0", ">0", _result(res).get("undo_seq"))
+    ok, res = call_tool(rpc, "editor.undo", {"steps": 1, "agent_only": True})
+    c.ok(ok, "B43 editor.undo 撤掉 queue", True, getattr(res, "message", ""))
+    ok, res = call_tool(rpc, "animation.list", {"node": "/root/Main/Player"})
+    c.eq(_result(res).get("queue"), [], "B44 撤销后播放队列为空")
+
+    ok, res = call_tool(rpc, "animation.play", {"node": "/root/Main/Player", "animation": "Walk"})
+    c.ok(ok, "B45 再次播放 Walk", True, getattr(res, "message", ""))
+    ok, res = call_tool(rpc, "animation.stop", {"node": "/root/Main/Player"})
+    c.ok(ok and _result(res).get("undo_seq", 0) > 0,
+         "B46 stop 回包 undo_seq > 0", ">0", _result(res).get("undo_seq"))
+    ok, res = call_tool(rpc, "editor.undo", {"steps": 1, "agent_only": True})
+    c.ok(ok, "B47 editor.undo 撤掉 stop", True, getattr(res, "message", ""))
+    ok, res = call_tool(rpc, "animation.list", {"node": "/root/Main/Player"})
+    c.eq(_result(res).get("playing"), True, "B48 撤销 stop 后 playing 恢复 true")
+
     ok, res = call_tool(rpc, "animation.list", {"node": "/root/Main"})
     c.eq(None if ok else res.code, E_INVALID_PARAMS, "B34 非 AnimationPlayer 节点回 -32602")
     c.eq((getattr(res, "data", None) or {}).get("expected"), "AnimationPlayer",
          "B35 错误里写明 expected=AnimationPlayer")
+
+
+def _track0(body):
+    tracks = (body or {}).get("tracks") or []
+    return tracks[0] if tracks else {}
+
+
+def _keys(body):
+    return _track0(body).get("keys") or []
+
+
+def _group_keyframes(c, rpc):
+    node = "/root/Main/Player"
+
+    ok, res = call_tool(rpc, "animation.clip.create", {
+        "node": node, "name": "P9Clip", "length": 1.5, "loop": True,
+    }, dry_run=True)
+    body = _result(res)
+    c.ok(ok and body.get("would_create") is True,
+         "G1 clip.create dry_run 回 would_create=true", True, body)
+    ok, res = call_tool(rpc, "animation.list", {"node": node})
+    c.ok(_find_animation(_result(res), "P9Clip") is None,
+         "G2 dry_run 没有真的建动画")
+
+    ok, res = call_tool(rpc, "animation.clip.create", {
+        "node": node, "name": "P9Clip", "length": 1.5, "loop": True,
+    })
+    body = _result(res)
+    c.ok(ok and body.get("created") is True and body.get("created_library") is False,
+         "G3 clip.create 复用默认库并回 created=true", True, body)
+    ok, res = call_tool(rpc, "animation.list", {"node": node})
+    clip = _find_animation(_result(res), "P9Clip")
+    c.ok(clip is not None and abs(float(clip.get("length", 0)) - 1.5) < 0.001,
+         "G4 读回来 P9Clip 长度 1.5", 1.5, clip and clip.get("length"))
+    c.eq(clip.get("loop") if clip else None, True, "G5 读回来 loop=true")
+
+    ok, res = call_tool(rpc, "animation.clip.create", {
+        "node": node, "name": "P9Clip", "length": 1.0,
+    })
+    c.eq(None if ok else res.code, E_PRECONDITION, "G6 同名不覆盖回 -32011")
+
+    ok, res = call_tool(rpc, "animation.track.add", {
+        "node": node, "animation": "P9Clip", "type": "position_3d",
+        "path": "Player:position", "interpolation": "linear",
+    }, dry_run=True)
+    body = _result(res)
+    c.ok(ok and body.get("would_add") is True and body.get("track") == 0,
+         "G7 track.add dry_run 回 track=0", 0, body)
+
+    ok, res = call_tool(rpc, "animation.track.add", {
+        "node": node, "animation": "P9Clip", "type": "position_3d",
+        "path": "Player:position", "interpolation": "linear",
+    })
+    body = _result(res)
+    c.ok(ok and body.get("added") is True and body.get("track") == 0,
+         "G8 track.add 真加一条轨道", 0, body)
+
+    ok, res = call_tool(rpc, "animation.keyframe.set", {
+        "node": node, "animation": "P9Clip", "track": 0, "time": 0.0,
+        "value": "0,0,0", "value_type": "vector3",
+    }, dry_run=True)
+    body = _result(res)
+    c.ok(ok and body.get("would_set") is True and body.get("key_index") == 0,
+         "G9 keyframe.set dry_run 回 key_index=0", 0, body)
+
+    ok, res = call_tool(rpc, "animation.keyframe.set", {
+        "node": node, "animation": "P9Clip", "track": 0, "time": 0.0,
+        "value": "0,0,0", "value_type": "vector3",
+    })
+    body = _result(res)
+    c.ok(ok and body.get("changed") is True and body.get("key_index") == 0,
+         "G10 插入第 0 帧", 0, body)
+    c.ok(isinstance((res or {}).get("undo_seq"), int) and (res or {}).get("undo_seq") > 0,
+         "G11 keyframe.set 回包 undo_seq > 0", ">0", (res or {}).get("undo_seq"))
+
+    ok, res = call_tool(rpc, "animation.keyframe.set", {
+        "node": node, "animation": "P9Clip", "track": 0, "time": 1.0,
+        "value": "1,2,3", "value_type": "vector3",
+    })
+    body = _result(res)
+    c.ok(ok and body.get("key_index") == 1 and body.get("updated") is False,
+         "G12 插入第 1 帧", 1, body)
+
+    ok, res = call_tool(rpc, "animation.keyframe.list", {
+        "node": node, "animation": "P9Clip", "track": 0})
+    body = _result(res)
+    c.eq(body.get("total_keys"), 2, "G13 keyframe.list 总数 = 2")
+    keys = _keys(body)
+    c.eq(keys[1].get("value") if len(keys) > 1 else None,
+         {"x": 1.0, "y": 2.0, "z": 3.0},
+         "G14 第 1 帧读回来 value={x:1,y:2,z:3}")
+    c.ok(len(keys) > 1 and abs(float(keys[1].get("time", -1)) - 1.0) < 0.001,
+         "G15 第 1 帧时间 = 1.0", 1.0, keys[1].get("time") if len(keys) > 1 else None)
+
+    ok, res = call_tool(rpc, "animation.keyframe.set", {
+        "node": node, "animation": "P9Clip", "track": 9, "time": 0.0, "value": "0",
+    })
+    c.eq(None if ok else res.code, E_INVALID_PARAMS, "G16 轨道越界回 -32602")
+
+    ok, res = call_tool(rpc, "animation.keyframe.remove", {
+        "node": node, "animation": "P9Clip", "track": 0, "time": 0.5})
+    c.eq(None if ok else res.code, E_NOT_FOUND, "G17 没有精确时间的帧回 -32007")
+    c.eq((getattr(res, "data", None) or {}).get("key_times"), [0.0, 1.0],
+         "G18 失败回包带 key_times 供自纠")
+
+    ok, res = call_tool(rpc, "editor.undo", {"steps": 1, "agent_only": True})
+    c.ok(ok and _result(res).get("undone", 0) >= 1,
+         "G19 撤销最后一次插帧", "undone>=1", _result(res))
+    ok, res = call_tool(rpc, "animation.keyframe.list", {
+        "node": node, "animation": "P9Clip", "track": 0})
+    c.eq(_result(res).get("total_keys"), 1, "G20 撤销后只剩 1 帧")
+
+    ok, res = call_tool(rpc, "editor.undo", {"steps": 1, "agent_only": True})
+    c.ok(ok and _result(res).get("undone", 0) >= 1,
+         "G21 再撤销第 0 帧", "undone>=1", _result(res))
+    ok, res = call_tool(rpc, "animation.keyframe.list", {
+        "node": node, "animation": "P9Clip", "track": 0})
+    c.eq(_result(res).get("total_keys"), 0, "G22 撤销后关键帧为空")
+
+    ok, res = call_tool(rpc, "editor.undo", {"steps": 1, "agent_only": True})
+    c.ok(ok and _result(res).get("undone", 0) >= 1,
+         "G23 撤销加轨道", "undone>=1", _result(res))
+    ok, res = call_tool(rpc, "animation.keyframe.list", {
+        "node": node, "animation": "P9Clip"})
+    c.eq(_result(res).get("track_count"), 0, "G24 撤销后轨道数为 0")
+
+    ok, res = call_tool(rpc, "editor.undo", {"steps": 1, "agent_only": True})
+    c.ok(ok and _result(res).get("undone", 0) >= 1,
+         "G25 撤销建动画", "undone>=1", _result(res))
+    ok, res = call_tool(rpc, "animation.list", {"node": node})
+    c.ok(_find_animation(_result(res), "P9Clip") is None,
+         "G26 撤销后 P9Clip 已不存在")
 
 
 def _cell(body):
@@ -510,6 +679,90 @@ def _group_audio(c, rpc):
     call_tool(rpc, "audio.bus.set", {"bus": name, "volume_db": old_volume, "mute": old_mute})
 
 
+def _group_audio_layout(c, rpc):
+    path = "user://p9_bus_layout.tres"
+    ok, res = call_tool(rpc, "audio.layout.save", {"path": path, "overwrite": True}, dry_run=True)
+    body = _result(res)
+    c.ok(ok and body.get("would_save") is True,
+         "H1 audio.layout.save dry_run 回 would_save=true", True, body)
+    c.ok(isinstance(body.get("buses"), list) and body.get("bus_count") == len(body.get("buses") or []),
+         "H2 dry_run 回包总线表与 bus_count 一致", "count==len", body)
+
+    ok, res = call_tool(rpc, "audio.layout.save", {"path": path, "overwrite": True})
+    c.eq(None if ok else res.code, E_CONFIRM, "H3 不带票保存回 -32012")
+    token = (getattr(res, "data", None) or {}).get("confirm_token")
+    c.ok(bool(token), "H4 保存回包带 confirm_token", "非空", token)
+    if token:
+        ok, res = call_tool(rpc, "audio.layout.save", {"path": path, "overwrite": True}, confirm=token)
+        body = _result(res)
+        c.ok(ok and body.get("saved") is True, "H5 带票保存成功", True, body)
+        c.ok(int(body.get("bytes", 0)) > 0, "H6 保存文件非空", ">0", body.get("bytes"))
+
+    ok, res = call_tool(rpc, "audio.layout.save", {"path": path})
+    c.eq(None if ok else res.code, E_PRECONDITION,
+         "H7 已存在且 overwrite=false 回 -32011")
+
+    ok, res = call_tool(rpc, "audio.layout.load", {"path": path}, dry_run=True)
+    body = _result(res)
+    c.ok(ok and body.get("would_load") is True,
+         "H8 audio.layout.load dry_run 回 would_load=true", True, body)
+
+    # 先把 Master 音量改掉，再从盘加载，验"真的换了总线表"而不是只回 loaded。
+    ok, res = call_tool(rpc, "audio.bus.list", {})
+    master = next((b for b in (_result(res).get("buses") or []) if b.get("name") == "Master"), {})
+    saved_volume = master.get("volume_db")
+    ok, res = call_tool(rpc, "audio.bus.set", {"bus": "Master", "volume_db": -20.0})
+    c.ok(ok, "H9 先把 Master 音量改成 -20", "成功", getattr(res, "message", ""))
+
+    ok, res = call_tool(rpc, "audio.layout.load", {"path": path})
+    c.eq(None if ok else res.code, E_CONFIRM, "H10 不带票加载回 -32012")
+    token = (getattr(res, "data", None) or {}).get("confirm_token")
+    c.ok(bool(token), "H11 加载回包带 confirm_token", "非空", token)
+    if token:
+        ok, res = call_tool(rpc, "audio.layout.load", {"path": path}, confirm=token)
+        body = _result(res)
+        c.ok(ok and body.get("loaded") is True, "H12 带票加载成功", True, body)
+        ok, res = call_tool(rpc, "audio.bus.list", {})
+        now = next((b for b in (_result(res).get("buses") or []) if b.get("name") == "Master"), {})
+        c.ok(abs(float(now.get("volume_db", 999)) - float(saved_volume)) < 0.01,
+             "H13 加载后 Master 音量回到保存时的值", saved_volume, now.get("volume_db"))
+
+    ok, res = call_tool(rpc, "audio.layout.load", {"path": "user://no_such_p9_layout.tres"})
+    c.eq(None if ok else res.code, E_NOT_FOUND, "H14 加载不存在的布局回 -32007")
+
+    ok, res = call_tool(rpc, "audio.layout.save", {"path": "user://p9_layout.txt"})
+    c.eq(None if ok else res.code, E_INVALID_PARAMS, "H15 非 .tres/.res 后缀回 -32602")
+
+    # H16 起：set_default=true 写 project.godot；测完把原文件写回去。
+    ok, res = call_tool(rpc, "fs.read", {"path": "res://project.godot"})
+    project_text = _result(res).get("content", "") if ok else ""
+    default_path = "user://p9_bus_layout_default.tres"
+    ok, res = call_tool(rpc, "audio.layout.save", {
+        "path": default_path, "overwrite": True, "set_default": True}, dry_run=True)
+    c.eq(_result(res).get("would_set_default"), True,
+         "H16 set_default=true 的 dry_run 回 would_set_default=true")
+    ok, res = call_tool(rpc, "audio.layout.save", {
+        "path": default_path, "overwrite": True, "set_default": True})
+    c.eq(None if ok else res.code, E_CONFIRM, "H17 set_default 也要确认门")
+    token = (getattr(res, "data", None) or {}).get("confirm_token")
+    if token:
+        ok, res = call_tool(rpc, "audio.layout.save", {
+            "path": default_path, "overwrite": True, "set_default": True}, confirm=token)
+        body = _result(res)
+        c.ok(ok and body.get("saved") is True and body.get("default_updated") is True,
+             "H18 保存并写默认布局成功", "default_updated=true", body)
+        c.eq(body.get("default_layout"), default_path,
+             "H19 回包里的 default_layout 是新路径")
+    if project_text:
+        ok, res = call_tool(rpc, "fs.write", {
+            "path": "res://project.godot", "content": project_text})
+        token = (getattr(res, "data", None) or {}).get("confirm_token")
+        if token:
+            ok, res = call_tool(rpc, "fs.write", {
+                "path": "res://project.godot", "content": project_text}, confirm=token)
+        c.ok(ok, "H20 还原 project.godot（不让测试夹具进改动）", "成功", getattr(res, "message", ""))
+
+
 def _group_material(c, rpc):
     ok, res = call_tool(rpc, "resource.material.get", {"path": MATERIAL})
     body = _result(res)
@@ -611,13 +864,94 @@ def _group_material(c, rpc):
     c.eq((_result(res).get("properties") or {}).get("albedo_texture"), None,
          "F25 读回来贴图已清空")
 
+    # F26 起：点号深层路径（next_pass 是子材质对象）。
+    ok, res = call_tool(rpc, "resource.material.get", {
+        "path": MATERIAL, "property": "next_pass.albedo_color"})
+    body = _result(res)
+    c.ok(ok and body.get("target_class") == "StandardMaterial3D",
+         "F26 deep get 回 target_class=StandardMaterial3D",
+         "StandardMaterial3D", body.get("target_class"))
+    deep_color = (body.get("properties") or {}).get("next_pass.albedo_color")
+    c.ok(isinstance(deep_color, str) and deep_color.lower().startswith("#0000ff"),
+         "F27 next_pass.albedo_color 初始是蓝色", "#0000ff...", deep_color)
+
+    ok, res = call_tool(rpc, "resource.material.set", {
+        "path": MATERIAL, "property": "next_pass.albedo_color",
+        "value": "#ff00ff", "value_type": "string",
+    })
+    c.eq(None if ok else res.code, E_CONFIRM, "F28 deep set 不带票回 -32012")
+    token = (getattr(res, "data", None) or {}).get("confirm_token")
+    c.ok(bool(token), "F29 deep set 回包带 confirm_token", "非空", token)
+    if token:
+        ok, res = call_tool(rpc, "resource.material.set", {
+            "path": MATERIAL, "property": "next_pass.albedo_color",
+            "value": "#ff00ff", "value_type": "string",
+        }, confirm=token)
+        body = _result(res)
+        c.ok(ok and body.get("changed") is True, "F30 deep set 带票写入成功", True, body)
+        c.eq(body.get("target_class"), "StandardMaterial3D",
+             "F31 deep set 回包 target_class 正确")
+
+    ok, res = call_tool(rpc, "resource.material.get", {
+        "path": MATERIAL, "property": "next_pass.albedo_color"})
+    deep_color = (_result(res).get("properties") or {}).get("next_pass.albedo_color")
+    c.ok(isinstance(deep_color, str) and deep_color.lower().startswith("#ff00ff"),
+         "F32 读回来子材质颜色已变", "#ff00ff...", deep_color)
+
+    ok, res = call_tool(rpc, "resource.material.get", {
+        "path": MATERIAL, "property": "albedo_color.nope"})
+    c.eq(None if ok else res.code, E_INVALID_PARAMS,
+         "F33 标量后面继续点回 -32602")
+    c.eq((getattr(res, "data", None) or {}).get("expected"), "Object",
+         "F34 错误里写明 expected=Object")
+
+    ok, res = call_tool(rpc, "resource.material.get", {
+        "path": MATERIAL, "property": "next_pass.nope"})
+    c.eq(None if ok else res.code, E_NOT_FOUND,
+         "F35 子对象上没有的属性回 -32007")
+
+    # F36 起：save=true 真的落盘（用 user:// 临时副本，不碰仓库夹具）。
+    save_path = f"user://p9_material_save_{uuid.uuid4().hex[:8]}.tres"
+    ok, res = call_tool(rpc, "fs.read", {"path": MATERIAL})
+    source = _result(res).get("content", "") if ok else ""
+    ok, res = call_tool(rpc, "fs.write", {"path": save_path, "content": source})
+    c.ok(ok, "F36 材质副本写入 user://", "成功", getattr(res, "message", ""))
+    if ok:
+        ok, res = call_tool(rpc, "resource.material.set", {
+            "path": save_path, "property": "albedo_color", "value": "#00ff00",
+            "value_type": "string", "save": True,
+        })
+        c.eq(None if ok else res.code, E_CONFIRM, "F37 save=true 不带票回 -32012")
+        token = (getattr(res, "data", None) or {}).get("confirm_token")
+        if token:
+            ok, res = call_tool(rpc, "resource.material.set", {
+                "path": save_path, "property": "albedo_color", "value": "#00ff00",
+                "value_type": "string", "save": True,
+            }, confirm=token)
+            body = _result(res)
+            c.ok(ok and body.get("changed") is True and body.get("saved") is True,
+                 "F38 save=true 带票写入并落盘", "saved=true", body)
+        else:
+            c.ok(False, "F38 save=true 回包带 confirm_token", "非空", token)
+        ok, res = call_tool(rpc, "fs.read", {"path": save_path})
+        content = _result(res).get("content", "") if ok else ""
+        c.ok("Color(0, 1, 0, 1)" in content,
+             "F39 磁盘文件里的 albedo_color 已变绿", "Color(0, 1, 0, 1)", content[:160])
+        ok, res = call_tool(rpc, "fs.delete", {"path": save_path})
+        token = (getattr(res, "data", None) or {}).get("confirm_token")
+        if token:
+            ok, res = call_tool(rpc, "fs.delete", {"path": save_path}, confirm=token)
+        c.ok(ok, "F40 清理临时材质副本", "成功", getattr(res, "message", ""))
+
 
 GROUPS = [
     ("A 工具面", _group_surface),
     ("B animation", _group_animation),
+    ("G animation keyframes", _group_keyframes),
     ("C tilemap", _group_tilemap),
     ("D gridmap", _group_gridmap),
     ("E audio", _group_audio),
+    ("H audio layout", _group_audio_layout),
     ("F material", _group_material),
 ]
 
@@ -652,7 +986,7 @@ def run_self_test():
     c = Checker("P5 域宽度自检", real=False)
     c.eq(len(P5_TOOLS), 22, "P5 工具名有 22 个")
     c.eq(len(set(P5_TOOLS)), 22, "P5 工具名无重复")
-    c.ok(WRITE_TOOLS == 72, "写档工具数常量是 72", 72, WRITE_TOOLS)
+    c.ok(WRITE_TOOLS == 83, "写档工具数常量是 83", 83, WRITE_TOOLS)
     c.ok(MATERIAL.startswith("res://") and MATERIAL.endswith(".tres"),
          "材质夹具是 res:// 下的 .tres", "res://*.tres", MATERIAL)
     return c.summary()

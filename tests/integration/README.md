@@ -30,7 +30,7 @@ forbidden: []
 | `test_onboarding.py` | 按 `examples/demo-project/README` 回放三条新手任务（读树 / dry_run+真改+回读 / 建节点+撤销+信封保护）；headless 截图预期失败记 WARN。见 `--tests onboarding`。 |
 | `run_engine.py` | 预检（清残留 + 端口 + 文件锁）→ 起引擎 → 等端口 → 跑测试 → 收尸（杀整棵进程树并轮询确认）。 |
 | `llm_bigscene.py` | **大场景真模型验收**：造 400 兄弟节点 + 12 层深链，压上下文与深度上限。需要 API key，不进 `run_all.py` |
-| `llm_e2e.py` | **真 LLM 端到端**：把 90 个工具交给真模型，让它自己决定调什么，再由脚本走 RPC 独立核对结果。需要 API key 与网络，不进 `run_all.py`。 |
+| `llm_e2e.py` | **真 LLM 端到端**：把 101 个工具交给真模型，让它自己决定调什么，再由脚本走 RPC 独立核对结果。需要 API key 与网络，不进 `run_all.py`。 |
 | `llm_vision.py` | **引擎内视觉闭环**：让引擎内循环自己 `render.screenshot`，验截图有没有作为 `image_url` 进请求体、模型能不能答出只在像素里的信息。必须开窗口（headless 没渲染），不进 `run_all.py`。 |
 | `run_all.py` | 总入口：**二十步**——十条自测（M1/M3/UI/T3/M4/game/runtime/batch/logs/script）+ 十台真引擎（同一顺序）。端口按 `--port +0/M1、+1/M4、+2/game、+3/runtime、+4/M3、+5/UI、+6/T3、+7/batch、+8/logs、+9/script` 分配，每步一台新引擎。 |
 | `README.md` | 本文件。 |
@@ -86,7 +86,7 @@ UI 那套**必须**带 `--agent-write`：`editor_ui` 的写工具（`snap.set` /
 `--tests t3` **必须**是危险档：七个 T3 工具（`control.press` + `dialog.accept` +
 四个 `viewport.*` 注入 + `engine.classdb.create`）要 `editor.ui.input` / `editor.ui.dialog` /
 `engine.reflect.create`，写档里也不出现。`run_engine.py` 见 `--tests t3`
-就自动追加 `--agent-allow-danger`（该参数隐含写入档，24 个能力位 / 84 个工具），
+就自动追加 `--agent-allow-danger`（该参数隐含写入档，24 个能力位 / 95 个工具），
 不要另外再加 `--agent-write`。
 
 `--tests batch` 自动追加 `--agent-write`（回滚靠撤销栈，批里的写工具得先能生效）；
@@ -112,16 +112,16 @@ script 危险档、p1 full 档、p5 写档 + 专用场景），混进 `all` 就�
 |---|---|---|---|
 | M1 | 331 | 0 | 只读 |
 | M3 | 143 | 0 | 写档 |
-| UI | 113 | 0 | 写档 |
+| UI | 122 | 0 | 写档 |
 | T3 | 138 | 1 | 危险档；含 H 组二进制旁路；WARN 是 headless 无 gizmo，`D13 gizmo_drag` 验不了 |
 | P1 | 96 | 0 | full 档（`--agent-allow-all`；`engine.classdb.call/set` 只在 full 档可见） |
 | M4 | 79 | 0 | 写档；含 G 组二进制旁路（`blob=true` → `__bin__`） |
-| game | 75 | 0 | 游戏模式（不带 `--editor`） |
+| game | 77 | 0 | 游戏模式（不带 `--editor`） |
 | runtime | 64 | 0 | 游戏模式 + 危险档 |
 | batch | 81 | 0 | 写档（回滚要撤销栈） |
 | logs | 39 | 1 | 只读档；WARN 是日志里没有 ERROR 行时过滤为空，断言空过 |
-| script | 87 | 1 | 危险档；WARN 是超预算只如实回报耗时，工具不掐断已开始的脚本 |
-| P5 | 198 | 0 | 写档 + `p5.tscn`；animation / tilemap / gridmap / audio / material |
+| script | 106 | 1 | 危险档；WARN 是超预算只如实回报耗时，工具不掐断已开始的脚本 |
+| P5 | 272 | 0 | 写档 + `p5.tscn`；animation 播放撤销 / 关键帧 / tilemap / gridmap / audio layout / material 深层路径与落盘 |
 | LIFECYCLE | 20 | 0 | 危险档；`editor.run.scene` 真起停 + `engine.quit` 退出码 7 |
 | ONBOARDING | 18 | 1 | 写档 + `examples/demo-project`；按 README 回放，截图 WARN 是 headless 预期 |
 
@@ -265,7 +265,7 @@ python tests\integration\llm_vision.py `
 | J | 8 | 收尾与 headless 预期：切回 3D、清空选中、**场景节点数与开始时一致**（界面工具不该改场景）、`snap` 复原、`menu.list.items` 是数组（headless 下为空是预期）、`dialog.list.count==0`、`screenshot` 要么返回图要么 `-32011` 且带 `fix` | docs/06、headless 设计行为 |
 
 合计 **111 条**（上表按组累加），加 13 条负向对照共 124 条，再加 1 条"假服务端线程无异常"共 **125 条**
-（`--self-test` 实测 通过 127 / 失败 0 / 警告 0，耗时 ~0.3s；真引擎实测 通过 113 / 失败 0）。
+（`--self-test` 实测 通过 136 / 失败 0 / 警告 0，耗时 ~0.3s；真引擎实测 通过 122 / 失败 0）。
 
 13 条负向对照各开一个缺陷，要求**指定的那条断言确实变红**：
 
@@ -316,7 +316,7 @@ python tests\integration\llm_vision.py `
 
 | 组 | 条数 | 断言什么 |
 |---|---|---|
-| 前导 | 7 | 危险档 24 个能力位、84 个工具、`count` 与数组长度一致、11 个 T3 可见、写档是它的真子集、tier 全是 T3、params 非空 |
+| 前导 | 7 | 危险档 24 个能力位、95 个工具、`count` 与数组长度一致、11 个 T3 可见、写档是它的真子集、tier 全是 T3、params 非空 |
 | A | 17 | `command.list` 每条都带 `risk`（三值之一）/`risk_source`（table/heuristic）/`risk_why`；destructive ≥ 8 条；`risk_source=table` ≥ 20 条；`filter.risk=destructive` 的条数等于全量里的 destructive 条数；非法 risk 值回 `-32602` |
 | B | 21 | 确认门全流程：不带票 → `-32012` + `risk`/`risk_why`/`expires_in_ms=30000`/`action`（**人读句子**，不是键名）；`allow_risk=true` 绕不过 destructive；带票重发成功且回显 risk；票一次性（重放 `reason=unknown`）；跨工具用票 → `tool_changed`；同工具换命令 → `args_changed` |
 | C | 5 | `opens_dialog` 回 `-32011` + `fix` 指向 `allow_risk`，且**不签发 token**（发了就等于允许用签字绕过参数） |
@@ -340,12 +340,12 @@ python tests\integration\llm_vision.py `
 
 | 组 | 断言什么 |
 |---|---|
-| G 工具面 | `tools.list` 里没有任何 `editor.*` 能力位的工具；后端 41 个工具（写档，含 runtime 三个读侧与 logs 两个只读）一个不少、也没有多出来的 |
+| G 工具面 | `tools.list` 里没有任何 `editor.*` 能力位的工具；后端 45 个工具（写档，含 runtime 三个读侧与 logs 两个只读）一个不少、也没有多出来的 |
 | H 后端工具可用 | `scene.tree.get` 读到真场景树且路径都是 `/root…` 逻辑路径；`engine.info` / `fs.read` / `resource.list` 可用 |
 | I 编辑器工具不可见 | 调 `editor_ui.*` / `editor.scene` / `editor.undo` 回 `-32005 tool_not_visible`（不是崩、也不是 `-32603`） |
 | J 确认门照旧 | `fs.write` 覆盖已存在文件回 `-32012` 且带 `data.confirm_request`，带 `params.confirm` 重试成功；`dry_run` 预演不用签字 |
 
-真机实测 **75 条全过**（写档；只读档是 21 个工具）。
+真机实测 **77 条全过**（写档；只读档是 23 个工具）。
 
 **为什么必须有这一套**：模块在游戏进程里活着，是"让 agent 真正在游戏引擎里做游戏"的前提。
 用户这句话对应的就是这个进程。
@@ -494,7 +494,7 @@ python tests\integration\llm_bigscene.py --key sk-xxx --tasks b2 --verbose
 
 ## 真引擎模式的当前状态
 
-**UI（`--tests ui --agent-write`）已用真实二进制跑通**：`真引擎：通过 113 失败 0 警告 0 已知缺陷(XFAIL) 0`
+**UI（`--tests ui --agent-write`）已用真实二进制跑通**：`真引擎：通过 122 失败 0 警告 0 已知缺陷(XFAIL) 0`
 （`run_engine.py --port 4271 --tests ui --agent-write`，端口就绪 3.03s、测试 2.0s、退出码 0；
 收尸后端口已归还、两个 exe 都可独占打开）。逐组条数：A=12、B=12、C=9、D=21、E=8、F=10、G=6、H=6、I=19、J=8。
 

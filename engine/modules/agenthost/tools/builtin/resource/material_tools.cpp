@@ -21,6 +21,7 @@
 #include "tools/builtin/scene/scene_internal.h"
 
 #include "core/io/resource_loader.h"
+#include "core/io/resource_saver.h"
 #include "scene/resources/material.h"
 #include "scene/resources/texture.h"
 
@@ -133,6 +134,97 @@ bool _resolve_material(ToolContext &p_ctx, Ref<Material> &r_material, String &r_
 	return true;
 }
 
+// 深层属性路径：`next_pass.albedo_color`、`next_pass.next_pass.roughness`。
+//
+// 为什么用点号而不是 `/`：Godot 的 shader uniform 属性名本身就叫
+// `shader_parameter/color`，把 `/` 当嵌套分隔符会把一个合法属性名拆坏。
+// 点号在 Godot 属性名里不是保留分隔符，冲突面小；如果真遇到带点号的属性，
+// 调用方仍可以用顶层 `property` 原样访问（不拆分）。
+//
+// 每一段都要求是 Object 派生（Resource/Material），最后一段才允许是普通值。
+// 中间段为空、不是 Object、属性不存在都单独报错，不把 null 当"继续往下走"。
+bool _resolve_deep_property(Object *p_root, const String &p_path, Object *&r_owner,
+		StringName &r_final, PropertyInfo &r_info, const String &p_material_path, ToolOutcome &r_failure) {
+	const Vector<String> segments = p_path.split(".");
+	if (segments.is_empty()) {
+		r_failure = ToolOutcome::failure(rpc::ErrorCode::InvalidParams,
+				String::utf8("property 不能为空"));
+		return false;
+	}
+	Object *current = p_root;
+	String walked;
+	for (int i = 0; i < int(segments.size()); i++) {
+		const String segment = segments[i].strip_edges();
+		if (segment.is_empty()) {
+			Dictionary data;
+			data["path"] = p_material_path;
+			data["property"] = p_path;
+			data["segment"] = i;
+			data["fix"] = String::utf8("点号分隔的每一段都不能为空，例如 next_pass.albedo_color");
+			r_failure = ToolOutcome::failure(rpc::ErrorCode::InvalidParams,
+					String::utf8("property 里有空路径段"), data);
+			return false;
+		}
+		if (i == int(segments.size()) - 1) {
+			if (!scene_detail::_find_property_info(current, StringName(segment), r_info)) {
+				Dictionary data;
+				data["path"] = p_material_path;
+				data["property"] = p_path;
+				data["class"] = current->get_class();
+				data["at"] = walked.is_empty() ? String(".") : walked;
+				data["fix"] = String::utf8("先用 resource.material.get 不传 property 看这个对象的属性名");
+				r_failure = ToolOutcome::failure(rpc::ErrorCode::NotFound,
+						vformat(String::utf8("%s 没有属性 \"%s\""), current->get_class(), segment), data);
+				return false;
+			}
+			r_owner = current;
+			r_final = StringName(segment);
+			return true;
+		}
+
+		PropertyInfo info;
+		if (!scene_detail::_find_property_info(current, StringName(segment), info)) {
+			Dictionary data;
+			data["path"] = p_material_path;
+			data["property"] = p_path;
+			data["class"] = current->get_class();
+			data["at"] = walked.is_empty() ? String(".") : walked;
+			data["fix"] = String::utf8("中间段必须是对象属性；先用 resource.material.get 看顶层属性");
+			r_failure = ToolOutcome::failure(rpc::ErrorCode::NotFound,
+					vformat(String::utf8("%s 没有属性 \"%s\""), current->get_class(), segment), data);
+			return false;
+		}
+		const Variant value = current->get(StringName(segment));
+		if (value.get_type() != Variant::OBJECT) {
+			Dictionary data;
+			data["path"] = p_material_path;
+			data["property"] = p_path;
+			data["class"] = current->get_class();
+			data["at"] = walked.is_empty() ? String(segment) : walked + "." + segment;
+			data["expected"] = String("Object");
+			data["got"] = Variant::get_type_name(value.get_type());
+			data["fix"] = String::utf8("只有对象属性（如 next_pass）后面还能继续点；标量/向量就是最后一段");
+			r_failure = ToolOutcome::failure(rpc::ErrorCode::InvalidParams,
+					vformat(String::utf8("属性 \"%s\" 不是对象，不能继续往下走"), segment), data);
+			return false;
+		}
+		Object *next = value;
+		if (next == nullptr) {
+			Dictionary data;
+			data["path"] = p_material_path;
+			data["property"] = p_path;
+			data["at"] = walked.is_empty() ? String(segment) : walked + "." + segment;
+			data["fix"] = String::utf8("中间资源是 null；先给这个属性赋一个资源，再改它的子属性");
+			r_failure = ToolOutcome::failure(rpc::ErrorCode::PreconditionFailed,
+					vformat(String::utf8("中间对象 \"%s\" 为空"), segment), data);
+			return false;
+		}
+		walked = walked.is_empty() ? segment : walked + "." + segment;
+		current = next;
+	}
+	return false;
+}
+
 ToolOutcome _tool_material_get(ToolContext &p_ctx) {
 	const Dictionary &args = *p_ctx.args;
 	Ref<Material> material;
@@ -148,6 +240,24 @@ ToolOutcome _tool_material_get(ToolContext &p_ctx) {
 	material->get_property_list(&all);
 	if (args.has("property")) {
 		const String property = args["property"];
+		if (property.contains(".")) {
+			Object *owner = nullptr;
+			StringName final_name;
+			PropertyInfo info;
+			if (!_resolve_deep_property(material.ptr(), property, owner, final_name, info, path, failure)) {
+				return failure;
+			}
+			props[property] = scene_detail::_jsonable(owner->get(final_name), false, 0);
+			Dictionary deep_result;
+			deep_result["path"] = path;
+			deep_result["class"] = material->get_class();
+			deep_result["target_class"] = owner->get_class();
+			deep_result["property"] = property;
+			deep_result["properties"] = props;
+			deep_result["missing_properties"] = missing;
+			deep_result["truncated"] = false;
+			return ToolOutcome::success(deep_result);
+		}
 		bool found = false;
 		for (const PropertyInfo &pi : all) {
 			if (pi.name == StringName(property)) {
@@ -199,9 +309,23 @@ ToolOutcome _tool_material_set(ToolContext &p_ctx) {
 	if (!_resolve_material(p_ctx, material, path, failure)) {
 		return failure;
 	}
+	const bool save = args.has("save") ? bool(args["save"]) : false;
+	if (save && path.is_empty()) {
+		Dictionary data;
+		data["property"] = String(args["property"]);
+		data["fix"] = String::utf8("句柄目标没有 res:// 或 user:// 路径，无法落盘；改用 path 指定磁盘材质");
+		return ToolOutcome::failure(rpc::ErrorCode::PreconditionFailed,
+				String::utf8("save=true 需要材质有可写路径"), data);
+	}
 	const String property = args["property"];
+	Object *target = material.ptr();
+	StringName final_name = StringName(property);
 	PropertyInfo info;
-	if (!scene_detail::_find_property_info(material.ptr(), StringName(property), info)) {
+	if (property.contains(".")) {
+		if (!_resolve_deep_property(material.ptr(), property, target, final_name, info, path, failure)) {
+			return failure;
+		}
+	} else if (!scene_detail::_find_property_info(material.ptr(), StringName(property), info)) {
 		Dictionary data;
 		data["path"] = path;
 		data["property"] = property;
@@ -227,35 +351,57 @@ ToolOutcome _tool_material_set(ToolContext &p_ctx) {
 		failure.error_data["param"] = "value";
 		return failure;
 	}
-	const Variant old_value = material->get(StringName(property));
+	const Variant old_value = target->get(final_name);
 	if (p_ctx.dry_run) {
 		Dictionary result;
 		result["path"] = path;
 		result["property"] = property;
+		if (target != material.ptr()) {
+			result["target_class"] = target->get_class();
+		}
 		result["old_value"] = scene_detail::_jsonable(old_value, false, 0);
 		result["new_value"] = scene_detail::_jsonable(value, false, 0);
 		result["would_set"] = true;
+		result["would_save"] = save;
 		return ToolOutcome::success(result);
 	}
 	if (!p_ctx.confirmed) {
 		Dictionary data;
 		data["path"] = path;
 		data["property"] = property;
+		if (target != material.ptr()) {
+			data["target_class"] = target->get_class();
+		}
 		data["old_value"] = scene_detail::_jsonable(old_value, false, 0);
 		data["new_value"] = scene_detail::_jsonable(value, false, 0);
-		data["confirm_request"] = vformat(String::utf8("设置材质 %s.%s（直接改资源属性，不进撤销栈）"),
-				material->get_class(), property);
+		data["confirm_request"] = vformat(String::utf8("设置材质 %s.%s 并%s（直接改资源属性，不进撤销栈）"),
+				material->get_class(), property, save ? String::utf8("写回磁盘") : String::utf8("只改进程内实例"));
 		data["fix"] = String::utf8("确认要改，就按协议把 data.confirm_token 原样放进下一次 tools.call 的 params.confirm（30 秒内有效，参数不能改）");
 		return ToolOutcome::failure(rpc::ErrorCode::ConfirmationRequired,
 				vformat(String::utf8("设置材质 %s.%s 需要确认"), material->get_class(), property), data);
 	}
-	material->set(StringName(property), value);
+	target->set(final_name, value);
 	Dictionary result;
 	result["path"] = path;
 	result["property"] = property;
+	if (target != material.ptr()) {
+		result["target_class"] = target->get_class();
+	}
 	result["old_value"] = scene_detail::_jsonable(old_value, false, 0);
-	result["new_value"] = scene_detail::_jsonable(material->get(StringName(property)), false, 0);
+	result["new_value"] = scene_detail::_jsonable(target->get(final_name), false, 0);
 	result["changed"] = true;
+	result["saved"] = false;
+	if (save) {
+		const Error save_err = ResourceSaver::save(material, path);
+		if (save_err != OK) {
+			Dictionary data = result;
+			data["save_error"] = int(save_err);
+			data["fix"] = String::utf8("属性已改进程内实例，但写盘失败；确认路径可写、扩展名是 .tres/.res");
+			return ToolOutcome::failure(rpc::ErrorCode::PreconditionFailed,
+					vformat(String::utf8("材质已改但保存失败（错误码 %d）"), int(save_err)), data);
+		}
+		result["saved"] = true;
+	}
 	return ToolOutcome::success(result);
 }
 
@@ -266,6 +412,14 @@ ToolOutcome _tool_material_texture(ToolContext &p_ctx) {
 	ToolOutcome failure;
 	if (!_resolve_material(p_ctx, material, path, failure)) {
 		return failure;
+	}
+	const bool save = args.has("save") ? bool(args["save"]) : false;
+	if (save && path.is_empty()) {
+		Dictionary data;
+		data["property"] = args.has("property") ? String(args["property"]) : String("albedo_texture");
+		data["fix"] = String::utf8("句柄目标没有 res:// 或 user:// 路径，无法落盘；改用 path 指定磁盘材质");
+		return ToolOutcome::failure(rpc::ErrorCode::PreconditionFailed,
+				String::utf8("save=true 需要材质有可写路径"), data);
 	}
 	const String property = args.has("property") ? String(args["property"]) : String("albedo_texture");
 	PropertyInfo info;
@@ -342,6 +496,7 @@ ToolOutcome _tool_material_texture(ToolContext &p_ctx) {
 		result["old_texture"] = old_texture_path;
 		result["new_texture"] = resolved_texture_path;
 		result["would_set"] = true;
+		result["would_save"] = save;
 		return ToolOutcome::success(result);
 	}
 	if (!p_ctx.confirmed) {
@@ -350,8 +505,9 @@ ToolOutcome _tool_material_texture(ToolContext &p_ctx) {
 		data["property"] = property;
 		data["old_texture"] = old_texture_path;
 		data["new_texture"] = resolved_texture_path;
-		data["confirm_request"] = vformat(String::utf8("把 %s.%s 的贴图换成 %s（直接改资源属性，不进撤销栈）"),
-				material->get_class(), property, resolved_texture_path.is_empty() ? String::utf8("空") : resolved_texture_path);
+		data["confirm_request"] = vformat(String::utf8("把 %s.%s 的贴图换成 %s 并%s（直接改资源属性，不进撤销栈）"),
+				material->get_class(), property, resolved_texture_path.is_empty() ? String::utf8("空") : resolved_texture_path,
+				save ? String::utf8("写回磁盘") : String::utf8("只改进程内实例"));
 		data["fix"] = String::utf8("确认要改，就按协议把 data.confirm_token 原样放进下一次 tools.call 的 params.confirm（30 秒内有效，参数不能改）");
 		return ToolOutcome::failure(rpc::ErrorCode::ConfirmationRequired,
 				vformat(String::utf8("换 %s.%s 的贴图需要确认"), material->get_class(), property), data);
@@ -372,6 +528,18 @@ ToolOutcome _tool_material_texture(ToolContext &p_ctx) {
 	result["old_texture"] = old_texture_path;
 	result["new_texture"] = new_texture_path;
 	result["changed"] = true;
+	result["saved"] = false;
+	if (save) {
+		const Error save_err = ResourceSaver::save(material, path);
+		if (save_err != OK) {
+			Dictionary data = result;
+			data["save_error"] = int(save_err);
+			data["fix"] = String::utf8("贴图已改进程内实例，但写盘失败；确认路径可写、扩展名是 .tres/.res");
+			return ToolOutcome::failure(rpc::ErrorCode::PreconditionFailed,
+					vformat(String::utf8("材质贴图已改但保存失败（错误码 %d）"), int(save_err)), data);
+		}
+		result["saved"] = true;
+	}
 	return ToolOutcome::success(result);
 }
 
@@ -396,6 +564,8 @@ const ParamSpec kMaterialSetParams[] = {
 	{ "value_type", "enum", false, dv_str("auto"), INT64_MIN, INT64_MAX, false,
 			"auto|string|int|float|bool|json",
 			"auto = 按字面量猜类型；json = 按 JSON 字面量解析（数组/对象）" },
+	{ "save", "bool", false, dv_bool(false), INT64_MIN, INT64_MAX, false, nullptr,
+			"true = 改完立即 ResourceSaver 落盘；false = 只改进程内实例" },
 };
 
 const ParamSpec kMaterialTextureParams[] = {
@@ -407,6 +577,8 @@ const ParamSpec kMaterialTextureParams[] = {
 			"贴图属性名，默认 albedo_texture（法线用 normal_texture 等）" },
 	{ "texture", "string", true, dv_none(), INT64_MIN, INT64_MAX, false, nullptr,
 			"新贴图的 res:// 或 user:// 路径；空串 = 清除该贴图" },
+	{ "save", "bool", false, dv_bool(false), INT64_MIN, INT64_MAX, false, nullptr,
+			"true = 改完立即 ResourceSaver 落盘；false = 只改进程内实例" },
 };
 
 const ToolDef kMaterialTools[] = {
@@ -415,10 +587,10 @@ const ToolDef kMaterialTools[] = {
 			"T1", false, false, false, kMaterialGetParams, 3, &_tool_material_get },
 	{ "resource.material.set", "resource", "resource.write",
 			"按句柄或路径改 Material 的一个可写属性；不进撤销栈，每次写入都要确认",
-			"T2", false, true, false, kMaterialSetParams, 5, &_tool_material_set },
+			"T2", false, true, false, kMaterialSetParams, 6, &_tool_material_set },
 	{ "resource.material.texture", "resource", "resource.write",
 			"按路径给材质的贴图槽换图或清除；不进撤销栈，每次写入都要确认",
-			"T2", false, true, false, kMaterialTextureParams, 4, &_tool_material_texture },
+			"T2", false, true, false, kMaterialTextureParams, 5, &_tool_material_texture },
 };
 
 } // namespace

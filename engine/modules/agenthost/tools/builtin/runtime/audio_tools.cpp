@@ -22,8 +22,15 @@
 
 #include "servers/audio/audio_server.h"
 
+#include "tools/builtin/resource/resource_internal.h"
+
+#include "core/config/project_settings.h"
+#include "core/io/file_access.h"
+#include "core/io/resource_loader.h"
+#include "core/io/resource_saver.h"
 #include "core/object/class_db.h"
 #include "dispatch/tool_registry.h"
+#include "servers/audio/audio_bus_layout.h"
 
 namespace agenthost {
 namespace {
@@ -388,6 +395,199 @@ ToolOutcome _tool_audio_effect_set(ToolContext &p_ctx) {
 	return ToolOutcome::success(result);
 }
 
+// ---------------------------------------------------------------------------
+// audio.layout.save / audio.layout.load
+//
+// 前 7 个 audio 工具只改运行中的 AudioServer；这里补上"布局落盘/从盘加载"。
+// save 写 AudioBusLayout 资源（.tres/.res）；set_default=true 时再把
+// ProjectSettings 的 audio/buses/default_bus_layout 指向该文件并保存 project.godot，
+// 让下次启动自动加载同一布局。默认 false：工具不隐式改项目配置。
+//
+// 两个工具都要求确认：save 会覆盖磁盘文件，load 会替换当前总线表（包括用户
+// 刚在运行时调过的音量/效果器）。dry_run 只报计划，不碰盘也不碰 AudioServer。
+// ---------------------------------------------------------------------------
+Array _audio_bus_names(AudioServer *p_server) {
+	Array names;
+	for (int i = 0; i < p_server->get_bus_count(); i++) {
+		names.push_back(p_server->get_bus_name(i));
+	}
+	return names;
+}
+
+bool _audio_layout_path(const String &p_input, resource_detail::ResolvedPath &r_resolved,
+		ToolOutcome &r_failure) {
+	String reason;
+	if (!resource_detail::_resolve_path(p_input, true, r_resolved, reason)) {
+		r_failure = resource_detail::_path_failure(p_input, reason);
+		return false;
+	}
+	const String extension = r_resolved.localized.get_extension().to_lower();
+	if (extension != "tres" && extension != "res") {
+		Dictionary data;
+		data["param"] = "path";
+		data["got"] = p_input;
+		data["fix"] = String::utf8("布局文件用 .tres（文本）或 .res（二进制），例如 res://audio/default_bus_layout.tres");
+		r_failure = ToolOutcome::failure(rpc::ErrorCode::InvalidParams,
+				String::utf8("path 必须以 .tres 或 .res 结尾"), data);
+		return false;
+	}
+	return true;
+}
+
+ToolOutcome _tool_audio_layout_save(ToolContext &p_ctx) {
+	AudioServer *server = AudioServer::get_singleton();
+	if (server == nullptr) {
+		return ToolOutcome::failure(rpc::ErrorCode::Unsupported,
+				String::utf8("这个进程没有 AudioServer（音频驱动未初始化）"));
+	}
+	const Dictionary &args = *p_ctx.args;
+	const String path = args["path"];
+	resource_detail::ResolvedPath resolved;
+	ToolOutcome failure;
+	if (!_audio_layout_path(path, resolved, failure)) {
+		return failure;
+	}
+	const bool overwrite = args.has("overwrite") ? bool(args["overwrite"]) : false;
+	const bool set_default = args.has("set_default") ? bool(args["set_default"]) : false;
+	const bool exists = FileAccess::exists(resolved.absolute);
+	if (exists && !overwrite) {
+		Dictionary data;
+		data["path"] = resolved.localized;
+		data["fix"] = String::utf8("换一个路径，或显式给 overwrite=true 覆盖已有布局文件");
+		return ToolOutcome::failure(rpc::ErrorCode::PreconditionFailed,
+				vformat(String::utf8("布局文件已存在：%s"), resolved.localized), data);
+	}
+	const Ref<AudioBusLayout> layout = server->generate_bus_layout();
+	if (layout.is_null()) {
+		return ToolOutcome::failure(rpc::ErrorCode::InternalError,
+				String::utf8("AudioServer 生成了空的 AudioBusLayout"));
+	}
+	const Array buses = _audio_bus_names(server);
+
+	if (p_ctx.dry_run) {
+		Dictionary result;
+		result["path"] = resolved.localized;
+		result["bus_count"] = int(buses.size());
+		result["buses"] = buses;
+		result["overwrite"] = overwrite;
+		result["would_save"] = true;
+		result["would_set_default"] = set_default;
+		return ToolOutcome::success(result);
+	}
+	if (!p_ctx.confirmed) {
+		Dictionary data;
+		data["path"] = resolved.localized;
+		data["bus_count"] = int(buses.size());
+		data["overwrite"] = overwrite;
+		data["set_default"] = set_default;
+		data["confirm_request"] = vformat(String::utf8("把当前 %d 条总线的布局保存到 %s%s"),
+				int(buses.size()), resolved.localized,
+				set_default ? String::utf8("，并设为项目默认布局（会写 project.godot）") : String());
+		data["fix"] = String::utf8("确认要写盘，就按协议把 data.confirm_token 原样放进下一次 tools.call 的 params.confirm（30 秒内有效，参数不能改）");
+		return ToolOutcome::failure(rpc::ErrorCode::ConfirmationRequired,
+				vformat(String::utf8("保存音频布局到 %s 需要确认"), resolved.localized), data);
+	}
+	const Error err = ResourceSaver::save(layout, resolved.localized);
+	if (err != OK) {
+		Dictionary data;
+		data["path"] = resolved.localized;
+		data["error_code"] = int(err);
+		data["fix"] = String::utf8("确认目录可写、路径没有被 .gitignore/资源导入规则挡住");
+		return ToolOutcome::failure(rpc::ErrorCode::InternalError,
+				vformat(String::utf8("保存 AudioBusLayout 失败（错误码 %d）"), int(err)), data);
+	}
+	Dictionary result;
+	result["path"] = resolved.localized;
+	result["bus_count"] = int(buses.size());
+	result["buses"] = buses;
+	result["overwrite"] = overwrite;
+	result["bytes"] = int64_t(FileAccess::get_size(resolved.absolute));
+	result["saved"] = true;
+	result["default_updated"] = false;
+	if (set_default) {
+		const String key = "audio/buses/default_bus_layout";
+		ProjectSettings *settings = ProjectSettings::get_singleton();
+		const Variant old_default = settings->get_setting(key);
+		settings->set_setting(key, resolved.localized);
+		const Error settings_err = settings->save();
+		if (settings_err != OK) {
+			settings->set_setting(key, old_default);
+			Dictionary data = result;
+			data["default_error"] = int(settings_err);
+			data["fix"] = String::utf8("布局文件已保存，但 project.godot 写失败；确认工程目录可写，或改用 set_default=false");
+			return ToolOutcome::failure(rpc::ErrorCode::PreconditionFailed,
+					vformat(String::utf8("布局已保存，但设置项目默认布局失败（错误码 %d）"), int(settings_err)), data);
+		}
+		result["default_updated"] = true;
+	}
+	result["default_layout"] = String(ProjectSettings::get_singleton()->get_setting("audio/buses/default_bus_layout"));
+	return ToolOutcome::success(result);
+}
+
+ToolOutcome _tool_audio_layout_load(ToolContext &p_ctx) {
+	AudioServer *server = AudioServer::get_singleton();
+	if (server == nullptr) {
+		return ToolOutcome::failure(rpc::ErrorCode::Unsupported,
+				String::utf8("这个进程没有 AudioServer（音频驱动未初始化）"));
+	}
+	const Dictionary &args = *p_ctx.args;
+	const String path = args["path"];
+	resource_detail::ResolvedPath resolved;
+	ToolOutcome failure;
+	if (!_audio_layout_path(path, resolved, failure)) {
+		return failure;
+	}
+	if (!FileAccess::exists(resolved.absolute)) {
+		Dictionary data;
+		data["path"] = resolved.localized;
+		data["fix"] = String::utf8("确认路径存在；可先用 audio.layout.save 保存一份当前布局");
+		return ToolOutcome::failure(rpc::ErrorCode::NotFound,
+				vformat(String::utf8("布局文件不存在：%s"), resolved.localized), data);
+	}
+	const Ref<Resource> loaded = ResourceLoader::load(resolved.localized, "AudioBusLayout");
+	if (loaded.is_null()) {
+		Dictionary data;
+		data["path"] = resolved.localized;
+		data["fix"] = String::utf8("确认文件是 AudioBusLayout 资源（不是普通文本/场景）");
+		return ToolOutcome::failure(rpc::ErrorCode::InvalidParams,
+				vformat(String::utf8("加载不到 AudioBusLayout：%s"), resolved.localized), data);
+	}
+	const Ref<AudioBusLayout> layout = loaded;
+	if (layout.is_null()) {
+		Dictionary data;
+		data["path"] = resolved.localized;
+		data["expected"] = String("AudioBusLayout");
+		data["got"] = loaded->get_class();
+		return ToolOutcome::failure(rpc::ErrorCode::InvalidParams,
+				String::utf8("资源类型不是 AudioBusLayout"), data);
+	}
+	// AudioBusLayout 没有公开的 bus 列表读取 API；用一次 set 前的 server 状态
+	// 只能报"替换后"的数量。加载成功后统一读 server，是唯一可信的来源。
+	if (p_ctx.dry_run) {
+		Dictionary result;
+		result["path"] = resolved.localized;
+		result["current_buses"] = _audio_bus_names(server);
+		result["would_load"] = true;
+		return ToolOutcome::success(result);
+	}
+	if (!p_ctx.confirmed) {
+		Dictionary data;
+		data["path"] = resolved.localized;
+		data["current_buses"] = _audio_bus_names(server);
+		data["confirm_request"] = vformat(String::utf8("用 %s 替换当前音频总线布局"), resolved.localized);
+		data["fix"] = String::utf8("确认要替换，就按协议把 data.confirm_token 原样放进下一次 tools.call 的 params.confirm（30 秒内有效，参数不能改）");
+		return ToolOutcome::failure(rpc::ErrorCode::ConfirmationRequired,
+				vformat(String::utf8("加载音频布局 %s 需要确认"), resolved.localized), data);
+	}
+	server->set_bus_layout(layout);
+	Dictionary result;
+	result["path"] = resolved.localized;
+	result["buses"] = _audio_bus_names(server);
+	result["bus_count"] = server->get_bus_count();
+	result["loaded"] = true;
+	return ToolOutcome::success(result);
+}
+
 const ParamSpec kAudioBusSetParams[] = {
 	{ "bus", "string", true, dv_none(), INT64_MIN, INT64_MAX, false, nullptr,
 			"音频总线名，如 Master / Music / SFX" },
@@ -432,6 +632,20 @@ const ParamSpec kAudioEffectSetParams[] = {
 			"是否启用该效果器" },
 };
 
+const ParamSpec kAudioLayoutSaveParams[] = {
+	{ "path", "string", true, dv_none(), INT64_MIN, INT64_MAX, false, nullptr,
+			"保存路径，必须以 .tres 或 .res 结尾，如 res://audio/default_bus_layout.tres" },
+	{ "overwrite", "bool", false, dv_bool(false), INT64_MIN, INT64_MAX, false, nullptr,
+			"已存在时是否覆盖；默认 false 直接报错" },
+	{ "set_default", "bool", false, dv_bool(false), INT64_MIN, INT64_MAX, false, nullptr,
+			"true = 同时把 ProjectSettings 的 audio/buses/default_bus_layout 指向该文件并保存" },
+};
+
+const ParamSpec kAudioLayoutLoadParams[] = {
+	{ "path", "string", true, dv_none(), INT64_MIN, INT64_MAX, false, nullptr,
+			"AudioBusLayout 资源路径，必须以 .tres 或 .res 结尾" },
+};
+
 const ToolDef kAudioTools[] = {
 	{ "audio.bus.list", "audio", "engine.read",
 			"列出音频总线：名称、索引、音量 dB、是否静音/独奏、效果器链",
@@ -454,6 +668,12 @@ const ToolDef kAudioTools[] = {
 	{ "audio.effect.set", "audio", "scene.write",
 			"启用/停用总线上的一个效果器（运行状态，不进撤销栈），支持 dry_run",
 			"T2", false, true, false, kAudioEffectSetParams, 3, &_tool_audio_effect_set },
+	{ "audio.layout.save", "audio", "resource.write",
+			"把当前 AudioServer 的总线布局保存成 .tres/.res，可同步设为项目默认（写盘，需确认）",
+			"T2", false, true, false, kAudioLayoutSaveParams, 3, &_tool_audio_layout_save },
+	{ "audio.layout.load", "audio", "resource.write",
+			"从 .tres/.res 加载 AudioBusLayout 并替换当前总线表（需确认）",
+			"T2", false, true, false, kAudioLayoutLoadParams, 1, &_tool_audio_layout_load },
 };
 
 } // namespace

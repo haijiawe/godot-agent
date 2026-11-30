@@ -36,6 +36,10 @@
 #include "core/config/project_settings.h"
 #include "core/io/dir_access.h"
 #include "core/io/file_access.h"
+#include "scene/gui/item_list.h"
+#include "scene/gui/option_button.h"
+#include "scene/gui/tab_bar.h"
+#include "scene/gui/tree.h"
 
 namespace agenthost {
 namespace editor_ui_detail {
@@ -720,6 +724,32 @@ void _flatten_popup(PopupMenu *p_menu, int p_depth_left, int p_limit, bool p_ena
 	}
 }
 
+// MenuBar 的两种挂法都要认：完整菜单是 PopupMenu 直接做子节点（标题在
+// Node::get_name），紧凑模式是 MenuButton 包一层（标题在 get_text）。
+void _collect_editor_menu_entries(Control *p_root, Vector<EditorMenuEntry> &r_out) {
+	LocalVector<MenuBar *> bars;
+	int visited = 0;
+	_collect_menu_bars_recursive(p_root, bars, visited, 20000);
+	for (MenuBar *bar : bars) {
+		for (int i = 0; i < bar->get_child_count(); i++) {
+			Node *child = bar->get_child(i);
+			if (PopupMenu *popup = Object::cast_to<PopupMenu>(child)) {
+				EditorMenuEntry entry;
+				entry.title = String(popup->get_name());
+				entry.popup = popup;
+				entry.index = i;
+				r_out.push_back(entry);
+			} else if (MenuButton *button = Object::cast_to<MenuButton>(child)) {
+				EditorMenuEntry entry;
+				entry.title = button->get_text();
+				entry.popup = button->get_popup();
+				entry.index = i;
+				r_out.push_back(entry);
+			}
+		}
+	}
+}
+
 ToolOutcome _tool_menu_list(ToolContext &p_ctx) {
 	const Dictionary &args = *p_ctx.args;
 
@@ -768,10 +798,9 @@ ToolOutcome _tool_menu_list(ToolContext &p_ctx) {
 				String::utf8("编辑器界面还没创建（可能在启动中）。"));
 	}
 
-	LocalVector<MenuBar *> bars;
-	int visited = 0;
-	_collect_menu_bars_recursive(gui_base, bars, visited, 20000);
-	if (bars.is_empty()) {
+	Vector<EditorMenuEntry> entries;
+	_collect_editor_menu_entries(gui_base, entries);
+	if (entries.is_empty()) {
 		return ToolOutcome::failure(rpc::ErrorCode::PreconditionFailed,
 				String::utf8("没找到主菜单栏（MenuBar）。这个版本的编辑器可能用了别的菜单实现。"));
 	}
@@ -780,42 +809,31 @@ ToolOutcome _tool_menu_list(ToolContext &p_ctx) {
 	Array items;
 	bool truncated = false;
 
-	for (MenuBar *bar : bars) {
-		const int child_count = bar->get_child_count();
-		for (int i = 0; i < child_count; i++) {
-			MenuButton *button = Object::cast_to<MenuButton>(bar->get_child(i));
-			if (button == nullptr) {
+	for (const EditorMenuEntry &entry : entries) {
+		const String title = entry.title;
+		if (!menu_filter.is_empty()) {
+			const String wanted = menu_filter.to_lower();
+			const String lower = title.to_lower();
+			if (lower != wanted && !lower.begins_with(wanted)) {
 				continue;
 			}
-			const String title = button->get_text();
-			if (!menu_filter.is_empty()) {
-				const String wanted = menu_filter.to_lower();
-				const String lower = title.to_lower();
-				if (lower != wanted && !lower.begins_with(wanted)) {
-					continue;
-				}
-			}
-			Dictionary menu_entry;
-			menu_entry["name"] = title;
-			menu_entry["index"] = i;
-			menu_entry["item_count"] = button->get_popup() != nullptr ? button->get_popup()->get_item_count() : 0;
-			menus.push_back(menu_entry);
-			_flatten_popup(button->get_popup(), depth, limit, enabled_only, text_contains, title, items, truncated);
-			if (int(items.size()) >= limit) {
-				truncated = true;
-				break;
-			}
+		}
+		Dictionary menu_entry;
+		menu_entry["name"] = title;
+		menu_entry["index"] = entry.index;
+		menu_entry["item_count"] = entry.popup != nullptr ? entry.popup->get_item_count() : 0;
+		menus.push_back(menu_entry);
+		_flatten_popup(entry.popup, depth, limit, enabled_only, text_contains, title, items, truncated);
+		if (int(items.size()) >= limit) {
+			truncated = true;
+			break;
 		}
 	}
 
 	if (menus.is_empty() && !menu_filter.is_empty()) {
 		Array available;
-		for (MenuBar *bar : bars) {
-			for (int i = 0; i < bar->get_child_count(); i++) {
-				if (MenuButton *b = Object::cast_to<MenuButton>(bar->get_child(i))) {
-					available.push_back(b->get_text());
-				}
-			}
+		for (const EditorMenuEntry &entry : entries) {
+			available.push_back(entry.title);
 		}
 		Dictionary data;
 		data["available"] = available;
@@ -1034,6 +1052,136 @@ ToolOutcome _tool_dialog_list(ToolContext &p_ctx) {
 }
 
 // ---------------------------------------------------------------------------
+// T1：editor_ui.control.list
+//
+// control.press 只能按按钮；面板里的 Tree / ItemList / OptionButton / TabBar
+// 在 agent 眼里仍是黑盒。这个工具把可见控件摊平（名字、类型、文字、是否可选），
+// 让下一步能用 control.select 精确点到某一项，而不是靠猜控件名。
+// ---------------------------------------------------------------------------
+ToolOutcome _tool_control_list(ToolContext &p_ctx) {
+	const Dictionary &args = *p_ctx.args;
+
+	String scope;
+	String type_filter;
+	String text_filter;
+	bool visible_only = true;
+	bool selectable_only = false;
+	if (args.has("filter")) {
+		const Dictionary filter = args["filter"];
+		static const char *const allowed[] = { "under", "type", "text_contains", "visible_only", "selectable_only" };
+		String bad;
+		if (!_check_keys(filter, allowed, 5, bad)) {
+			return ToolOutcome::failure(rpc::ErrorCode::InvalidParams,
+					vformat(String::utf8("filter 不支持键 %s"), bad),
+					_err_runtime("filter." + bad, "filter 只接受 {under, type, text_contains, visible_only, selectable_only}"));
+		}
+		if (filter.has("under") && !_read_string(filter["under"], scope)) {
+			return ToolOutcome::failure(rpc::ErrorCode::InvalidParams,
+					String::utf8("filter.under 必须是字符串"),
+					_err("filter.under", "under 取祖先面板名，例如 \"Inspector\""));
+		}
+		if (filter.has("type") && !_read_string(filter["type"], type_filter)) {
+			return ToolOutcome::failure(rpc::ErrorCode::InvalidParams,
+					String::utf8("filter.type 必须是字符串"),
+					_err("filter.type", "type 取类名，例如 \"Tree\"、\"ItemList\"、\"OptionButton\"、\"TabBar\""));
+		}
+		if (filter.has("text_contains") && !_read_string(filter["text_contains"], text_filter)) {
+			return ToolOutcome::failure(rpc::ErrorCode::InvalidParams,
+					String::utf8("filter.text_contains 必须是字符串"),
+					_err("filter.text_contains", "text_contains 取控件显示文字的子串"));
+		}
+		if (filter.has("visible_only") && !_read_bool(filter["visible_only"], visible_only)) {
+			return ToolOutcome::failure(rpc::ErrorCode::InvalidParams,
+					String::utf8("filter.visible_only 必须是布尔值"),
+					_err("filter.visible_only", "visible_only 取 true/false"));
+		}
+		if (filter.has("selectable_only") && !_read_bool(filter["selectable_only"], selectable_only)) {
+			return ToolOutcome::failure(rpc::ErrorCode::InvalidParams,
+					String::utf8("filter.selectable_only 必须是布尔值"),
+					_err("filter.selectable_only", "selectable_only 取 true/false"));
+		}
+	}
+
+	const int limit = args.has("limit") ? int(args["limit"]) : 300;
+
+	EditorNode *editor = EditorNode::get_singleton();
+	Control *gui_base = editor != nullptr ? editor->get_gui_base() : nullptr;
+	if (gui_base == nullptr) {
+		return ToolOutcome::failure(rpc::ErrorCode::PreconditionFailed,
+				String::utf8("编辑器界面还没创建（可能在启动中）。"));
+	}
+
+	LocalVector<Control *> controls;
+	_collect_controls(gui_base, controls);
+
+	Array out;
+	int total = 0;
+	for (Control *control : controls) {
+		if (control == nullptr) {
+			continue;
+		}
+		if (visible_only && !control->is_visible_in_tree()) {
+			continue;
+		}
+		if (!type_filter.is_empty() && !control->is_class(type_filter)) {
+			continue;
+		}
+		if (!_control_under(control, scope)) {
+			continue;
+		}
+		const String label = _control_label(control);
+		if (!text_filter.is_empty() && !label.to_lower().contains(text_filter.to_lower())) {
+			continue;
+		}
+
+		Tree *tree = Object::cast_to<Tree>(control);
+		ItemList *item_list = Object::cast_to<ItemList>(control);
+		OptionButton *option = Object::cast_to<OptionButton>(control);
+		TabBar *tabs = Object::cast_to<TabBar>(control);
+		const bool selectable = tree != nullptr || item_list != nullptr || option != nullptr || tabs != nullptr;
+		if (selectable_only && !selectable) {
+			continue;
+		}
+		total++;
+		if (int(out.size()) >= limit) {
+			continue;
+		}
+
+		Dictionary entry;
+		entry["name"] = String(control->get_name());
+		entry["label"] = label;
+		entry["type"] = control->get_class();
+		entry["visible"] = control->is_visible_in_tree();
+		entry["selectable"] = selectable;
+		if (Node *parent = control->get_parent()) {
+			entry["parent"] = String(parent->get_name());
+		}
+		if (BaseButton *button = Object::cast_to<BaseButton>(control)) {
+			entry["disabled"] = button->is_disabled();
+		}
+		if (tree != nullptr) {
+			entry["columns"] = tree->get_columns();
+		}
+		if (item_list != nullptr) {
+			entry["item_count"] = item_list->get_item_count();
+		}
+		if (option != nullptr) {
+			entry["item_count"] = option->get_item_count();
+		}
+		if (tabs != nullptr) {
+			entry["item_count"] = tabs->get_tab_count();
+		}
+		out.push_back(entry);
+	}
+
+	Dictionary result;
+	result["controls"] = out;
+	result["count"] = total;
+	result["truncated"] = total > int(out.size()) || p_ctx.args_clamped;
+	return ToolOutcome::success(result);
+}
+
+// ---------------------------------------------------------------------------
 // T2：editor_ui.dialog.cancel
 // ---------------------------------------------------------------------------
 
@@ -1041,4 +1189,3 @@ ToolOutcome _tool_dialog_list(ToolContext &p_ctx) {
 
 } // namespace editor_ui_detail
 } // namespace agenthost
-

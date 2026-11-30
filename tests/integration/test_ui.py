@@ -142,7 +142,7 @@ def _preamble(ctx, c, ui, hello):
 # ---------------------------------------------------------------------------
 
 def _group_a(ctx, c, ui):
-    """19 个工具全部可见；元数据字段齐全；dry_run/undo 声明正确。"""
+    """22 个工具全部可见；元数据字段齐全；dry_run/undo 声明正确。"""
     # tools.list 不是工具，是元信息方法，直接走 rpc（不经过 tools.call 信封）。
     try:
         listing = ui.rpc.call("tools.list", {})
@@ -160,7 +160,7 @@ def _group_a(ctx, c, ui):
                and str(t.get("name", "")).startswith("editor_ui.")]
     names = [t.get("name") for t in entries]
     c.ok(set(names) == set(UI_TOOL_NAMES),
-         "A3 19 个 editor_ui 工具全部可见",
+         "A3 22 个 editor_ui 工具全部可见",
          f"{len(UI_TOOL_NAMES)} 个：{'/'.join(UI_TOOL_NAMES)}",
          f"{len(names)} 个：{_diff(UI_TOOL_NAMES, names)}",
          "specs/tools/editor_ui.toml + editor_ui_tools.cpp 的 kEditorUiTools[]")
@@ -175,28 +175,28 @@ def _group_a(ctx, c, ui):
             missing.append(f"{entry.get('name')}:params(非数组)")
         elif not entry["params"]:
             missing.append(f"{entry.get('name')}:params(空)")
-    c.ok(not missing, "A4 19 个 editor_ui 工具的元数据字段齐全",
+    c.ok(not missing, "A4 22 个 editor_ui 工具的元数据字段齐全",
          "name/summary/capability/tier 都是非空字符串，params 是非空数组",
          "; ".join(missing[:8]) if missing else "全部齐全",
          "docs/06 工具面：元数据是 agent 自己发现工具的唯一来源")
 
     bad_tier = [t.get("name") for t in entries if t.get("tier") not in ("T1", "T2", "T3")]
-    c.ok(not bad_tier, "A5 19 个 editor_ui 工具的 tier 都在 T1/T2/T3 内",
+    c.ok(not bad_tier, "A5 22 个 editor_ui 工具的 tier 都在 T1/T2/T3 内",
          "T1/T2/T3", "; ".join(map(str, bad_tier[:8])) or "全部合法")
 
     bad_cap = [t.get("name") for t in entries if t.get("capability") not in UI_CAPS]
-    c.ok(not bad_cap, "A6 19 个 editor_ui 工具的能力位都在所授予的 8 个之内",
+    c.ok(not bad_cap, "A6 22 个 editor_ui 工具的能力位都在所授予的 8 个之内",
          "8 个能力位的子集", "; ".join(map(str, bad_cap[:8])) or "全部合法")
 
-    # 五个 dry_run 工具：dry_run 必须 true、undo 必须 false
+    # 七个 dry_run 工具：dry_run 必须 true、undo 必须 false
     by_name = {t.get("name"): t for t in entries}
     no_dry = [n for n in UI_DRY_RUN_TOOLS if by_name.get(n, {}).get("dry_run") is not True]
-    c.ok(not no_dry, "A7 五个 dry_run 工具的 dry_run 都是 true",
+    c.ok(not no_dry, "A7 七个 dry_run 工具的 dry_run 都是 true",
          "/".join(UI_DRY_RUN_TOOLS), "; ".join(no_dry) or "全部 true",
          "dry_run=true 意味着它必须能预演且不许真改状态")
 
     undo_true = [t.get("name") for t in entries if t.get("undo") is not False]
-    c.ok(not undo_true, "A8 19 个 editor_ui 工具的 undo 都是 false",
+    c.ok(not undo_true, "A8 22 个 editor_ui 工具的 undo 都是 false",
          "全部 false（界面状态不进 UndoRedo）",
          "; ".join(map(str, undo_true[:8])) or "全部 false")
 
@@ -637,6 +637,64 @@ def _group_i(ctx, c, ui):
 
 
 # ---------------------------------------------------------------------------
+# K 菜单执行与控件级选择
+# ---------------------------------------------------------------------------
+
+def _group_k(ctx, c, ui):
+    """menu.run / control.list / control.select：headless 下菜单树为空，
+    因此菜单只验 not_found 的可用标题回包；控件列表与选择验真实结构。"""
+    res = ui.call("editor_ui.control.list", {"limit": 500})
+    body = res.result or {}
+    controls = body.get("controls") or []
+    c.ok(res.ok and isinstance(controls, list),
+         "K1 control.list 返回 controls 数组", "数组",
+         f"[{res.code}] {res.message}" if not res.ok else type(controls).__name__)
+    if not res.ok:
+        return
+    c.eq(body.get("count"), len(controls),
+         "K2 count 与返回数组长度一致（limit 足够大时）")
+    bad = [x for x in controls
+           if not isinstance(x.get("name"), str) or not isinstance(x.get("type"), str)
+           or "selectable" not in x]
+    c.eq(bad, [], "K3 每个控件都有 name/type/selectable")
+
+    res = ui.call("editor_ui.control.list", {
+        "filter": {"selectable_only": True}, "limit": 500})
+    body = res.result or {}
+    sel_controls = body.get("controls") or []
+    c.ok(res.ok and all(x.get("selectable") is True for x in sel_controls),
+         "K4 selectable_only=true 时返回项全部可选", True,
+         [x.get("name") for x in sel_controls if x.get("selectable") is not True])
+
+    target = next((x for x in sel_controls if x.get("item_count", 0) > 0), None)
+    if target is None:
+        target = next((x for x in sel_controls if x.get("type") == "Tree"), None)
+    c.ok(target is not None, "K5 至少找到一个可选择的控件", "有",
+         [x.get("name") for x in sel_controls])
+    if target is not None:
+        args = {"name": target.get("name"), "item": {"index": 0}}
+        if target.get("parent"):
+            args["filter"] = {"under": target.get("parent")}
+        res = ui.call("editor_ui.control.select", args, dry_run=True)
+        c.ok(res.ok and (res.result or {}).get("would_select") is True,
+             "K6 control.select dry_run 回 would_select=true", True,
+             f"[{res.code}] {res.message}" if not res.ok else res.result)
+
+    res = ui.call("editor_ui.control.select", {
+        "name": "NoSuchControlP9", "item": {"index": 0}}, dry_run=True)
+    c.eq(None if res.ok else res.code, E_NOT_FOUND,
+         "K7 不存在的控件回 -32007")
+
+    res = ui.call("editor_ui.menu.run", {"menu": "NoSuchMenuP9", "item": "X"})
+    c.eq(None if res.ok else res.code, E_NOT_FOUND,
+         "K8 不存在的菜单回 -32007")
+    data = (getattr(res, "data", None) or {}) if not res.ok else {}
+    c.ok(isinstance((data or {}).get("available"), list),
+         "K9 失败回包带 available 标题数组", "数组",
+         (data or {}).get("available"))
+
+
+# ---------------------------------------------------------------------------
 # J 收尾 + headless 预期
 # ---------------------------------------------------------------------------
 
@@ -698,7 +756,7 @@ def _group_j(ctx, c, ui):
 # ---------------------------------------------------------------------------
 
 GROUPS = [
-    ("A 可见性（19 个工具 + 元数据 + dry_run/undo 声明）", _group_a),
+    ("A 可见性（22 个工具 + 元数据 + dry_run/undo 声明）", _group_a),
     ("B dry_run 语义（预演不许落地）", _group_b),
     ("C 真执行 + applied 语义", _group_c),
     ("D 工具模式五档", _group_d),
@@ -707,6 +765,7 @@ GROUPS = [
     ("G 主屏幕", _group_g),
     ("H 命令", _group_h),
     ("I 错误自纠质量", _group_i),
+    ("K 菜单执行与控件级选择", _group_k),
     ("J 收尾 + headless 预期", _group_j),
 ]
 
@@ -775,13 +834,13 @@ NEGATIVE_CONTROL_CASES = {
         "command.run 未知键 的 data",
         "错误只回一句'参数非法'，没有可照抄的信息"),
     "metadata_no_flags": (
-        "A7 五个 dry_run 工具的 dry_run",
+        "A7 七个 dry_run 工具的 dry_run",
         "元数据里少了 dry_run/undo 声明"),
     "metadata_no_params": (
-        "A4 19 个 editor_ui 工具的元数据字段齐全",
+        "A4 22 个 editor_ui 工具的元数据字段齐全",
         "params 不是数组，agent 不知道参数结构"),
     "missing_ui_tool": (
-        "A3 19 个 editor_ui 工具全部可见",
+        "A3 22 个 editor_ui 工具全部可见",
         "少注册一个工具，可见性断言必须抓到"),
 }
 

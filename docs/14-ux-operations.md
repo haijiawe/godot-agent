@@ -2,7 +2,7 @@
 
 > 状态：草案（M3 前置设计）
 > 上游：`docs/06-tool-surface.md`（工具面与统一参数名）、`docs/07-safety-undo.md`（能力位与撤销）
-> 下游：`specs/tools/editor_ui.toml`（本文件定义的 25 个工具契约）
+> 下游：`specs/tools/editor_ui.toml`（本文件定义的 28 个工具契约）
 > 本文是**决策文档**：回答"UX 操作到底该怎么实现、为什么不用另一种方式"，不是 API 清单。
 
 ---
@@ -199,7 +199,7 @@ add_command(command_name, E.key,
 
 #### 视口布局（1/2/3/4 分屏）
 
-`Node3DEditorViewportContainer`：`void set_view(View p_view);`（`editor/scene/3d/node_3d_editor_viewport.h:612`）、`View get_view();`（`:613`），`enum View { VIEW_USE_1_VIEWPORT, ..., VIEW_USE_4_VIEWPORTS }`（`:591-598`）。这一条本文档没做成独立工具（25 个工具里已被挤出），但命令层有等价物（`spatial_editor/1_viewport`..`4_viewports`，`editor/scene/3d/node_3d_editor_plugin.cpp:3732-3737`），需要时可走 `command.run`。
+`Node3DEditorViewportContainer`：`void set_view(View p_view);`（`editor/scene/3d/node_3d_editor_viewport.h:612`）、`View get_view();`（`:613`），`enum View { VIEW_USE_1_VIEWPORT, ..., VIEW_USE_4_VIEWPORTS }`（`:591-598`）。这一条本文档没做成独立工具（28 个工具里已被挤出），但命令层有等价物（`spatial_editor/1_viewport`..`4_viewports`，`editor/scene/3d/node_3d_editor_plugin.cpp:3732-3737`），需要时可走 `command.run`。
 
 #### 菜单枚举 —— 只能靠遍历 GUI 树
 
@@ -417,7 +417,7 @@ UX 操作最容易错的地方不是"点不中"，而是"点错了空间"。
 四个 `editor_ui.viewport.*`（`click_at` / `drag` / `gizmo_drag` / `box_select`）
 与 `editor_ui.dialog.accept` 都是 `tier=T3`、能力位 `editor.ui.input` /
 `editor.ui.dialog`（danger 组），**默认档与写档都看不到**，必须
-`--agent-allow-danger` 启动（实测：危险档 24 个能力位 / 84 个工具；只读档 7 / 28）。
+`--agent-allow-danger` 启动（实测：危险档 24 个能力位 / 95 个工具；只读档 7 / 31）。
 
 四条实现事实：
 

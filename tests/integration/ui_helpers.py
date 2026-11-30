@@ -59,7 +59,7 @@ E_UNSUPPORTED = -32009
 # ---------------------------------------------------------------------------
 
 # editor_ui 这一族要 8 个能力位。全授予时 hello 里 granted 应该是 8 个，
-# 且 tools.list 里 editor_ui.* 是 20 个（25 个规格减 5 个危险 T3）。
+# 且 tools.list 里 editor_ui.* 是 22 个（28 个规格减 6 个危险 T3）。
 UI_CAPS = [
     "editor.ui.read",
     "editor.ui.write",
@@ -93,19 +93,24 @@ UI_TOOL_NAMES = [
     "editor_ui.selection.set",
     "editor_ui.selection.add",
     "editor_ui.menu.list",
+    "editor_ui.menu.run",
     "editor_ui.command.list",
     "editor_ui.command.run",
     "editor_ui.dialog.list",
     "editor_ui.dialog.cancel",
+    "editor_ui.control.list",
+    "editor_ui.control.select",
 ]
 
-# 声明了 dry_run 的 5 个（都是"改界面状态"的写工具：先预演、再真执行）。
+# 声明了 dry_run 的 7 个（都是"改界面状态"的写工具：先预演、再真执行）。
 UI_DRY_RUN_TOOLS = [
     "editor_ui.tool_mode.set",
     "editor_ui.snap.set",
     "editor_ui.viewport.camera.set",
     "editor_ui.viewport.focus_selection",
     "editor_ui.viewport.zoom",
+    "editor_ui.menu.run",
+    "editor_ui.control.select",
 ]
 
 UI_TOOL_CAPABILITY = {
@@ -124,10 +129,13 @@ UI_TOOL_CAPABILITY = {
     "editor_ui.selection.set": "editor.select",
     "editor_ui.selection.add": "editor.select",
     "editor_ui.menu.list": "editor.ui.read",
+    "editor_ui.menu.run": "editor.ui.write",
     "editor_ui.command.list": "editor.ui.read",
     "editor_ui.command.run": "editor.ui.write",
     "editor_ui.dialog.list": "editor.ui.read",
     "editor_ui.dialog.cancel": "editor.ui.write",
+    "editor_ui.control.list": "editor.ui.read",
+    "editor_ui.control.select": "editor.ui.write",
 }
 
 UI_TOOL_TIER = {
@@ -146,10 +154,13 @@ UI_TOOL_TIER = {
     "editor_ui.selection.set": "T2",
     "editor_ui.selection.add": "T2",
     "editor_ui.menu.list": "T1",
+    "editor_ui.menu.run": "T2",
     "editor_ui.command.list": "T1",
     "editor_ui.command.run": "T2",
     "editor_ui.dialog.list": "T1",
     "editor_ui.dialog.cancel": "T2",
+    "editor_ui.control.list": "T1",
+    "editor_ui.control.select": "T2",
 }
 
 
@@ -200,6 +211,18 @@ UI_TOOL_PARAMS = {
         _param("limit", "integer", False, "上限")],
     "editor_ui.menu.list": [_F, _param("depth", "integer", False, "菜单深度"),
                             _param("limit", "integer", False, "最多返回几项")],
+    "editor_ui.menu.run": [
+        _param("menu", "string", True, "菜单标题，如 File/Project"),
+        _param("item", "string", False, "菜单项文字，可写 File/Save Scene 路径"),
+        _param("item_id", "integer", False, "菜单项 id"),
+        _param("index", "integer", False, "菜单项下标"),
+        _param("allow_risk", "boolean", False, "允许执行会弹对话框的菜单项")],
+    "editor_ui.control.list": [
+        _F, _param("limit", "integer", False, "最多返回几个控件")],
+    "editor_ui.control.select": [
+        _param("name", "string", True, "控件名或显示文字"),
+        _F,
+        _param("item", "object", True, "{index} 或 {text}，Tree 可带 column")],
     "editor_ui.command.list": [_F, _param("limit", "integer", False, "最多返回几条")],
     "editor_ui.command.run": [
         _param("name", "string", True, "命令键（command.list 的 key）"), _P,
@@ -303,6 +326,14 @@ def ui_state(state):
             "screen": "3D",
             "commands": [dict(c) for c in UI_COMMANDS],
             "docks": [dict(d) for d in UI_DOCKS],
+            "controls": [
+                {"name": "SceneTree", "label": "Scene", "type": "Tree",
+                 "visible": True, "selectable": True, "parent": "Scene",
+                 "columns": 1, "item_count": 1, "selected": 0},
+                {"name": "InspectorTree", "label": "Inspector", "type": "Tree",
+                 "visible": True, "selectable": True, "parent": "Inspector",
+                 "columns": 2, "item_count": 0, "selected": -1},
+            ],
         }
     return state["ui"]
 
@@ -557,6 +588,81 @@ class UIHandler(M3Handler):
     def _tool_editor_ui_menu_list(self, rid, args, state, dry_run):
         # headless 下菜单树没有可枚举的项（没有绘制帧、菜单没实例化）——设计行为。
         return self._ok(rid, {"menus": [], "items": [], "truncated": False})
+
+    def _tool_editor_ui_menu_run(self, rid, args, state, dry_run):
+        # 假服务端没有真实 MenuBar；按 headless 的现状诚实回 not_found。
+        menu = args.get("menu")
+        if not isinstance(menu, str) or not menu.strip():
+            raise FakeToolError(E_INVALID_PARAMS, "menu 必须是非空字符串",
+                                data={"param": "menu"})
+        raise FakeToolError(E_NOT_FOUND, f"没有名为 {menu!r} 的菜单",
+                            data={"menu": menu, "available": []})
+
+    def _tool_editor_ui_control_list(self, rid, args, state, dry_run):
+        ui = ui_state(state)
+        flt = args.get("filter") or {}
+        if not isinstance(flt, dict):
+            raise FakeToolError(E_INVALID_PARAMS, "filter 必须是对象",
+                                data={"param": "filter"})
+        under = str(flt.get("under") or "").lower()
+        type_filter = str(flt.get("type") or "")
+        text_filter = str(flt.get("text_contains") or "").lower()
+        visible_only = bool(flt.get("visible_only", True))
+        selectable_only = bool(flt.get("selectable_only", False))
+        limit = int(args.get("limit", 300))
+        rows = []
+        for c in ui["controls"]:
+            if visible_only and not c.get("visible"):
+                continue
+            if type_filter and c.get("type") != type_filter:
+                continue
+            if selectable_only and not c.get("selectable"):
+                continue
+            if under and under not in str(c.get("parent", "")).lower():
+                continue
+            if text_filter and text_filter not in str(c.get("label", "")).lower():
+                continue
+            rows.append({k: v for k, v in c.items() if k != "selected"})
+        total = len(rows)
+        rows = rows[:max(0, limit)]
+        return self._ok(rid, {"controls": rows, "count": total,
+                              "truncated": total > len(rows)})
+
+    def _tool_editor_ui_control_select(self, rid, args, state, dry_run):
+        ui = ui_state(state)
+        name = args.get("name")
+        if not isinstance(name, str) or not name.strip():
+            raise FakeToolError(E_INVALID_PARAMS, "name 必须是非空字符串",
+                                data={"param": "name"})
+        item = args.get("item")
+        if not isinstance(item, dict):
+            raise FakeToolError(E_INVALID_PARAMS, "item 必须是对象",
+                                data={"param": "item"})
+        matches = [c for c in ui["controls"]
+                   if c["name"].lower() == name.strip().lower()
+                   or c["label"].lower() == name.strip().lower()]
+        if not matches:
+            raise FakeToolError(E_NOT_FOUND, f"没有控件 {name!r}",
+                                data={"name": name,
+                                      "available": [c["name"] for c in ui["controls"]]})
+        target = matches[0]
+        count = int(target.get("item_count", 0))
+        index = -1
+        if "index" in item:
+            index = int(item["index"])
+        elif "text" in item:
+            index = 0 if count > 0 else -1
+        if index < 0 or index >= count:
+            raise FakeToolError(E_NOT_FOUND, "条目不存在",
+                                data={"item": item, "item_count": count})
+        if dry_run:
+            return self._ok(rid, {"control": target["name"], "type": target["type"],
+                                  "index": index, "text": target["label"],
+                                  "would_select": True})
+        target["selected"] = index
+        return self._ok(rid, {"control": target["name"], "type": target["type"],
+                              "index": index, "text": target["label"],
+                              "selected": True})
 
     def _tool_editor_ui_command_list(self, rid, args, state, dry_run):
         ui = ui_state(state)

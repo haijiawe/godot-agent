@@ -102,13 +102,18 @@ GAME_TOOLS = (
     "resource.material.texture",
     "resource.reimport",
     "resource.reimport_all",
+    "audio.layout.save",
+    "audio.layout.load",
     # scene.read
     "animation.list",
+    "animation.keyframe.list",
     "scene.node.find",
     "scene.node.get",
     "scene.tree.get",
     "tilemap.get_cell",
     "gridmap.get_cell",
+    # script.read（只解析，不执行）
+    "script.check",
     # scene.write（undo=false 的运行状态工具；tilemap/gridmap 的 set_cell 与
     # paint 是 undo=true，游戏里没有撤销栈，不在这份名单里）
     "animation.play",
@@ -133,6 +138,7 @@ GAME_TOOLS = (
 GAME_WRITE_ONLY = ("fs.write", "fs.delete", "script.create", "script.patch",
                    "resource.set", "resource.material.set", "resource.material.texture",
                    "resource.reimport", "resource.reimport_all",
+                   "audio.layout.save", "audio.layout.load",
                    "animation.play", "animation.seek", "animation.stop",
                    "animation.queue", "animation.blend",
                    "audio.bus.set", "audio.bus.create", "audio.bus.delete",
@@ -392,7 +398,7 @@ def run_self_test():
     """不连引擎的自检：常量自洽 + 名单本身没有矛盾。"""
     c = Checker("游戏模式自检", real=False)
 
-    c.ok(len(GAME_TOOLS) == 41, "写档名单是 41 个工具", 41, len(GAME_TOOLS))
+    c.ok(len(GAME_TOOLS) == 45, "写档名单是 45 个工具", 45, len(GAME_TOOLS))
     c.eq(len(set(GAME_TOOLS)), len(GAME_TOOLS), "名单无重复")
 
     for n in GAME_WRITE_ONLY:

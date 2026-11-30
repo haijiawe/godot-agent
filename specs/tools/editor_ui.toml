@@ -2,7 +2,10 @@
 # specs/tools/editor_ui.toml — editor_ui 命名空间的工具定义
 #
 # 这一组工具让 agent 能"像人一样操作编辑器界面"：切主屏幕、开关面板、切工具模式、
-# 移动视口相机、在视口里点/拖/框选、跑编辑器命令、应答对话框、截图观察。
+# 移动视口相机、在视口里点/拖/框选、跑编辑器命令、执行菜单项、选中 Tree/ItemList
+# 里的条目、应答对话框、截图观察。菜单执行（menu.run）与控件级选择
+# （control.list/control.select）是 P9 补的粒度：命令面板覆盖不到的菜单项，
+# 以及需要真实 item_selected/tab_selected 的控件，都走这两条。
 #
 # 设计文档见 docs/14-ux-operations.md。**先读文档再看这个文件**——本文件只定义
 # 契约，为什么这么切分、每一层机制的可靠性、以及哪些操作不许进撤销栈，都在文档里。
@@ -44,11 +47,11 @@
 # ============================================================================
 
 namespace = "editor_ui"
-description = "编辑器界面操作：主屏幕、面板、工具模式、视口相机与交互、选择、命令、对话框、截图"
+description = "编辑器界面操作：主屏幕、面板、工具模式、视口相机与交互、选择、菜单/控件、命令、对话框、截图"
 
 # 关于 dry_run：编辑器界面类工具**不在自己的参数里**收 dry_run。
 # dry_run 是 tools.call 这一层的参数（docs/06 §3.3.3），由 dispatcher 统一处理；
-# 工具自己的 params 里出现 dry_run 会被判为未知参数。这里五个 D2 工具声明
+# 工具自己的 params 里出现 dry_run 会被判为未知参数。这里七个 D2 工具声明
 # dry_run = true 表示“支持预演”，表示的是能力，不是参数。
 
 # ===========================================================================
@@ -879,3 +882,146 @@ description = "等待对话框关闭的上限"
 [[tool.returns]]
 fields = ["dialog", "button", "closed", "snapshot_after"]
 notes  = "取消永远比确定安全：agent 不确定时应该先 cancel，把状态还原到“没有半成品”再重新规划（docs/14 §4）"
+# ---------------------------------------------------------------------------
+
+[[tool]]
+name       = "editor_ui.menu.run"
+summary    = "执行一个菜单项（按菜单标题 + 条目文字/id/index），等价于点它；破坏性条目走确认门"
+capability = "editor.ui.write"
+tier       = "T2"
+undo       = false
+dry_run    = true
+async      = false
+errors     = ["confirmation_required", "precondition_failed", "not_found", "invalid_params"]
+details    = """
+在 MenuBar 里按标题找菜单（大小写不敏感，支持前缀），再按 item 文字（可写
+"File/Save Scene" 这样的路径）、item_id 或 index 定位条目，最后调
+PopupMenu::activate_item 执行——和用户点菜单项是同一条引擎路径。
+
+风险门与 command.run 一致：文字命中 quit/delete/save/export/reload 等
+破坏性关键词时必须带 dispatcher 签发的 confirm token（ctx.confirmed）；
+命中 settings/preferences/about 等会弹对话框的关键词时 allow_risk=true 即可。
+dry_run 只回 would_run，不执行菜单项。
+"""
+
+[[tool.params]]
+name        = "menu"
+type        = "string"
+required    = true
+description = "菜单标题，如 \"File\"/\"Project\"；来自 editor_ui.menu.list 的 menus[].name"
+
+[[tool.params]]
+name        = "item"
+type        = "string"
+required    = false
+description = "菜单项显示文字，可写 \"File/Save Scene\" 这样的路径；与 item_id/index 三选一"
+
+[[tool.params]]
+name        = "item_id"
+type        = "int"
+required    = false
+description = "菜单项 id（PopupMenu item id）；与 item/index 三选一"
+
+[[tool.params]]
+name        = "index"
+type        = "int"
+required    = false
+min         = 0
+max         = 100000
+description = "菜单项下标（0 起）；与 item/item_id 三选一"
+
+[[tool.params]]
+name        = "allow_risk"
+type        = "bool"
+required    = false
+default     = false
+description = "允许执行会弹对话框的菜单项。不能绕过 destructive：那类必须走确认门拿 token"
+
+[[tool.returns]]
+fields      = ["menu", "item", "id", "index", "text", "risk", "ran", "snapshot_after"]
+notes       = "dry_run 时没有 ran/snapshot_after，改为 would_run=true。risk 是 safe/opens_dialog/destructive；条目禁用回 precondition_failed。"
+
+# ---------------------------------------------------------------------------
+
+[[tool]]
+name       = "editor_ui.control.list"
+summary    = "列出编辑器里可见控件的名字/类型/文字/是否可选，覆盖 Tree/ItemList/OptionButton/TabBar"
+capability = "editor.ui.read"
+tier       = "T1"
+undo       = false
+dry_run    = false
+async      = false
+errors     = ["precondition_failed", "invalid_params"]
+details    = """
+从 EditorNode::get_gui_base() 递归收集 Control，默认只列可见控件。filter 可
+按祖先面板名（under）、类名（type）、显示文字子串（text_contains）缩小范围；
+selectable_only=true 只保留 Tree/ItemList/OptionButton/TabBar。
+
+条目字段：name / label / type / visible / selectable / parent / disabled /
+columns（Tree）/ item_count（ItemList/OptionButton/TabBar）。超出 limit 时
+truncated=true（limit 走 clamp，不报错）。
+"""
+
+[[tool.params]]
+name        = "filter"
+type        = "object"
+required    = false
+description = "{under, type, text_contains, visible_only, selectable_only}"
+
+[[tool.params]]
+name        = "limit"
+type        = "int"
+required    = false
+default     = 300
+min         = 1
+max         = 2000
+description = "最多返回多少个控件"
+
+[[tool.returns]]
+fields      = ["controls", "count", "truncated"]
+notes       = "controls[].name 是 Node::get_name()，label 是按钮文字或控件名；Tree 的 columns 是可选中列数。"
+
+# ---------------------------------------------------------------------------
+
+[[tool]]
+name       = "editor_ui.control.select"
+summary    = "选中 Tree/ItemList/OptionButton/TabBar 里的一项，并触发对应 item_selected/tab_selected"
+capability = "editor.ui.write"
+tier       = "T2"
+undo       = false
+dry_run    = true
+async      = false
+errors     = ["precondition_failed", "not_found", "invalid_params"]
+details    = """
+按 name（控件名或显示文字）和可选 filter{under,type} 找到唯一控件，要求它是
+Tree/ItemList/OptionButton/TabBar。item 用 index 或 text 指定一项；Tree 可再给
+column（默认 0）。
+
+TreeItem::select 会走 Tree::item_selected；ItemList/OptionButton 的 select()
+本身不发信号，工具补 emit item_selected；TabBar::set_current_tab 自己会发
+tab_selected。这样面板上挂的刷新处理器真的会跑。
+
+只做选择，不伪造鼠标事件；dry_run 只回 would_select，不改选中集。
+"""
+
+[[tool.params]]
+name        = "name"
+type        = "string"
+required    = true
+description = "控件名或显示文字；来自 editor_ui.control.list 的 controls[].name/label"
+
+[[tool.params]]
+name        = "filter"
+type        = "object"
+required    = false
+description = "{under: \"Inspector\", type: \"Tree\"}"
+
+[[tool.params]]
+name        = "item"
+type        = "object"
+required    = true
+description = "{index: int} 或 {text: \"...\"}；Tree 可再给 column: int"
+
+[[tool.returns]]
+fields      = ["control", "type", "index", "text", "selected", "snapshot_after"]
+notes       = "dry_run 时没有 selected/snapshot_after，改为 would_select=true。text 是命中项的显示文字；Tree 的 index 从根节点 0 开始按树序。"

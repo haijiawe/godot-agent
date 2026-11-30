@@ -2,13 +2,17 @@
 # specs/tools/audio.toml — audio 命名空间的工具定义
 #
 # 音频总线与效果器：列总线、改音量/静音、建删总线、挂/摘/启停效果器。
-# 改动只作用于运行中的 AudioServer，不写回 AudioBusLayout 资源文件——重启后
-# 回到项目布局；要持久化请按项目的资源流程改 default_bus_layout.tres。
+# 除下面两个 layout 工具外，这些只作用于运行中的 AudioServer，不写回资源文件——
+# 重启后回到项目布局。
 #
-# 这些是"改运行中的可听状态"，不进 UndoRedo（undo=false）：撤销栈是给场景
-# 文档用的，用户按 Ctrl+Z 不该把音量或总线表弹回去。靠 dry_run 兜底。
+# audio.layout.save/load 是 P9 补的落盘/加载闭环：save 把当前布局写成
+# .tres/.res（set_default=true 可同步写 project.godot 的默认布局键），load
+# 从文件替换当前总线表；两者都要确认门，能力位 resource.write。
 #
-# 能力位复用 engine.read / scene.write，不新增位。
+# 运行状态改动不进 UndoRedo（undo=false）：撤销栈是给场景文档用的，用户按
+# Ctrl+Z 不该把音量或总线表弹回去。靠 dry_run 兜底。
+#
+# 能力位复用 engine.read / scene.write / resource.write，不新增位。
 # ============================================================================
 
 namespace = "audio"
@@ -250,3 +254,81 @@ description = "是否启用该效果器"
 [[tool.returns]]
 fields      = ["bus", "index", "old_enabled", "new_enabled", "changed"]
 notes       = "changed=false 时只回 bus/index/enabled（当前值）。dry_run 时没有 changed，改为 would_set=true。"
+
+# ---------------------------------------------------------------------------
+
+[[tool]]
+name       = "audio.layout.save"
+summary    = "把当前 AudioServer 的总线布局保存成 .tres/.res，可同步设为项目默认（写盘，需确认）"
+capability = "resource.write"
+tier       = "T2"
+undo       = false
+dry_run    = true
+async      = false
+errors     = ["confirmation_required", "precondition_failed", "invalid_params", "internal_error"]
+details    = """
+用 AudioServer::generate_bus_layout() 取当前总线表，再用 ResourceSaver::save 写到
+path。path 只接受 res:// / user:// 下、以 .tres 或 .res 结尾的路径。
+
+已存在时默认回 precondition_failed；overwrite=true 才覆盖。真写盘必须带
+dispatcher 签发的 confirm token（ctx.confirmed）；dry_run 只回 would_save。
+
+set_default=true 时，保存成功后再把 ProjectSettings 的
+audio/buses/default_bus_layout 指向该文件并 save() 写 project.godot，下次启动
+自动加载同一布局；默认 false，不隐式改项目配置。设置写盘失败会回
+precondition_failed，data.default_error 带错误码，内存里的旧值已还原。
+"""
+
+[[tool.params]]
+name        = "path"
+type        = "string"
+required    = true
+description = "保存路径，必须以 .tres 或 .res 结尾，如 res://audio/default_bus_layout.tres"
+
+[[tool.params]]
+name        = "overwrite"
+type        = "bool"
+required    = false
+default     = false
+description = "已存在时是否覆盖；默认 false 直接报错"
+
+[[tool.params]]
+name        = "set_default"
+type        = "bool"
+required    = false
+default     = false
+description = "true = 同时把 audio/buses/default_bus_layout 指向该文件并保存 project.godot"
+
+[[tool.returns]]
+fields      = ["path", "bus_count", "buses", "overwrite", "bytes", "saved", "default_updated", "default_layout"]
+notes       = "dry_run 时没有 bytes/saved，改为 would_save=true 与 would_set_default。saved=true 表示 ResourceSaver::save 返回 OK；default_updated=true 表示 project.godot 已写入新默认布局。"
+
+# ---------------------------------------------------------------------------
+
+[[tool]]
+name       = "audio.layout.load"
+summary    = "从 .tres/.res 加载 AudioBusLayout 并替换当前总线表（需确认）"
+capability = "resource.write"
+tier       = "T2"
+undo       = false
+dry_run    = true
+async      = false
+errors     = ["confirmation_required", "not_found", "invalid_params", "precondition_failed"]
+details    = """
+ResourceLoader::load(path, "AudioBusLayout") 后调 AudioServer::set_bus_layout。
+path 必须是已存在的 .tres/.res；加载不到或类型不对分别回 not_found / invalid_params。
+
+替换会丢掉当前运行时改过的音量/静音/效果器，所以必须带 confirm token；dry_run
+只回 current_buses 与 would_load=true。加载成功后 buses/bus_count 从 AudioServer
+重新读取（AudioBusLayout 没有公开的 bus 列表读取 API）。
+"""
+
+[[tool.params]]
+name        = "path"
+type        = "string"
+required    = true
+description = "AudioBusLayout 资源路径，必须以 .tres 或 .res 结尾"
+
+[[tool.returns]]
+fields      = ["path", "current_buses", "buses", "bus_count", "loaded"]
+notes       = "dry_run 时只有 path/current_buses/would_load=true；真加载后 current_buses 不再返回，改为 buses/bus_count/loaded=true。"

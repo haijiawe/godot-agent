@@ -12,7 +12,7 @@
 | **T2** | 反射桥 | 2 个写入口（`engine.classdb.call` / `set`，已实现，仅 full 档） | `engine.classdb.call` | `engine.reflect.call` / `.write` | T1 没覆盖时 |
 | **T3** | 脚本执行 | 2 个 | `engine.script.eval` | `engine.script` | 前两档都做不到 |
 
-**现状**：`specs/tools/*.toml` 已登记 **90 个**工具（T1 34 / T2 43 / T3 13），**全部已实现**；
+**现状**：`specs/tools/*.toml` 已登记 **101 个**工具（T1 37 / T2 51 / T3 13），**全部已实现**；
 反射执行（`engine.classdb.call` / `set`）只在 full 档（`--agent-allow-all`）可见，
 其余危险工具在 `--agent-allow-danger` 可见。
 
@@ -310,12 +310,12 @@ hint 给可执行的一句：`按 data.example 的形状重发；data.accepts �
 
 > **3.4–3.7 是"设计面"，不是现状。** 下面四节列的是**打算做**的工具面，
 > 其中相当一部分还没进 `specs/tools/*.toml`（真正的事实来源），更没有实现。
-> 当前状态：规格 **90 个**（`scene.toml` 19 / `resource.toml` 12 / `editor_ui.toml` 25 /
-> `runtime.toml` 6 / `logs.toml` 2 / `script.toml` 4 / `animation.toml` 6 / `tilemap.toml` 6 /
-> `audio.toml` 7 / `material.toml` 3；按名字首段统计见生成器），**全部已实现**。
-> 真机可见数：只读档 28 个、写档 72 个、危险档 84 个（`--agent-allow-danger`；
+> 当前状态：规格 **101 个**（`scene.toml` 19 / `resource.toml` 12 / `editor_ui.toml` 28 /
+> `runtime.toml` 6 / `logs.toml` 2 / `script.toml` 5 / `animation.toml` 11 / `tilemap.toml` 6 /
+> `audio.toml` 9 / `material.toml` 3；按名字首段统计见生成器），**全部已实现**。
+> 真机可见数：只读档 31 个、写档 83 个、危险档 95 个（`--agent-allow-danger`；
 > T3 工具 13 个只在危险档可见，另 4 个是 runtime 的控制/注入/步进；`engine.classdb.call` /
-> `set` 只在 full 档，full 档编辑器内 86 个）。
+> `set` 只在 full 档，full 档编辑器内 97 个）。
 > 要写代码或调工具，以 `specs/tools/*.toml` 与真机 `tools.list` 为准，别照这里敲名字。
 
 #### 设计面 vs 现状（读下面 §3.4–§3.7 的表之前必须先看这张）
@@ -324,27 +324,27 @@ hint 给可执行的一句：`按 data.example 的形状重发；data.accepts �
 还没进 `specs/tools/*.toml` 的名字。权威清单永远是 specs（`python tools/gen-schema.py --check`
 会告诉你当前有几个工具、几个参数），**不是这几张表**。
 
-| 命名空间 | specs 里现有（90 个） | 本文件后续表里出现、但**尚未进 specs** 的名字 |
+| 命名空间 | specs 里现有（101 个） | 本文件后续表里出现、但**尚未进 specs** 的名字 |
 |---|---|---|
 | `scene` | `tree.get` `node.get` `node.find` `node.create` `node.set` `node.delete` `node.reparent` `signal.connect` | `node.call` `node.rename` `node.duplicate` `node.group.*` `signal.disconnect` `signal.emit` `instantiate` |
-| `animation` | `list` `play` `seek` `stop` `queue` `blend` | — |
+| `animation` | `list` `play` `seek` `stop` `queue` `blend`、`clip.create`、`track.add`、`keyframe.list/set/remove` | — |
 | `tilemap` / `gridmap` | `tilemap.get_cell/set_cell/paint`、`gridmap.get_cell/set_cell/paint` | `tilemap.clear` `gridmap.clear` `tilemap.get_used_cells` |
-| `audio` | `bus.list` `bus.set` `bus.create/delete`、`effect.add/remove/set` | `bus.move` `effect.move` |
+| `audio` | `bus.list` `bus.set` `bus.create/delete`、`effect.add/remove/set`、`layout.save/load` | `bus.move` `effect.move` |
 | `engine` | `info` `stats` `classdb.describe` `classdb.create` `classdb.call` `classdb.set` `settings.set` `quit` `script.eval` | `settings.get` |
 | `resource` | `info` `list` `get` `set` `reimport` `material.get` `material.set` `material.texture` | `load` `create` `save` `release` |
 | `fs` | `read` `write` `delete` | — |
 | `render` | `screenshot` | `viewport_info` |
-| `script` | `create` `patch` `test_run` | `check` `run_file` `attach` |
+| `script` | `create` `patch` `test_run` `check` | `run_file` `attach` |
 | `logs` | `list` `read` | — |
 | `editor` | `undo` `redo` `selection.get` `scene.open` `run.scene` | `history` `open_scene` `reload_scene` `select` `inspect` `save_all` |
-| `editor_ui` | 25 个（见 `specs/tools/editor_ui.toml`；其中 6 个 T3 危险工具只在危险档可见，已全部实现） | — |
+| `editor_ui` | 28 个（见 `specs/tools/editor_ui.toml`；其中 6 个 T3 危险工具只在危险档可见，已全部实现） | — |
 | `input` | —（0 个，T3 输入注入在设计上不做，见 docs/14） | `key` `mouse` `action_press` `action_release` `wait_frames` |
 
 为什么保留这张设计面而不是删掉：它记录的是"当初为什么这样切命名空间"，删了就只剩当前
 状态、没有方向。但**任何"有哪些工具"的结论都必须回到 specs 或 `tools.list` 去取**——
-真机 `tools.list` 现在回报只读档 28 个、写档 72 个、危险档 84 个、full 档在编辑器里 86 个：
+真机 `tools.list` 现在回报只读档 31 个、写档 83 个、危险档 95 个、full 档在编辑器里 97 个：
 启动档决定可见性；full 档少掉的 4 个是 runtime 的控制/注入/步进（编辑器进程里没有"正在跑的游戏"）。
-游戏进程（不带 `--editor`）实测只读档 21 个、写档 41 个。
+游戏进程（不带 `--editor`）实测只读档 23 个、写档 45 个。
 
 ### 3.4 资源
 
@@ -357,8 +357,8 @@ hint 给可执行的一句：`按 data.example 的形状重发；data.accepts �
 | `resource.create` | 新建资源 | `resource.write` | ✅ |
 | `resource.save` | 保存到 `res://` | `resource.write` | 否 |
 | `resource.set` | 按句柄改资源实例属性（已实现；不进撤销栈） | `resource.write` | 否 |
-| `resource.material.get` | 按句柄或 `path` 读材质属性（已实现；最多 256 项） | `resource.read` | — |
-| `resource.material.set` | 按句柄或 `path` 改材质属性（已实现；确认门 + `dry_run`，不进撤销栈） | `resource.write` | 否 |
+| `resource.material.get` | 按句柄或 `path` 读材质属性（已实现；最多 256 项；`property` 支持 `next_pass.albedo_color` 这类点号深层路径） | `resource.read` | — |
+| `resource.material.set` | 按句柄或 `path` 改材质属性（已实现；确认门 + `dry_run`，不进撤销栈；点号深层路径同样适用） | `resource.write` | 否 |
 | `resource.release` | 释放租约 | — | — |
 | `fs.delete` | 删项目文件/目录（沙箱；需确认，不进撤销栈） | `fs.write` | 否 |
 | `resource.read_file` / `write_file` | 原始文件（沙箱） | `fs.read` / `fs.write` | 否 |
@@ -387,8 +387,8 @@ hint 给可执行的一句：`按 data.example 的形状重发；data.accepts �
 | `script.run_file` | 运行脚本文件 | `engine.script` |
 | `script.attach` | 给节点挂脚本 | `scene.write` |
 
-> **现状**：`script` 命名空间里已落地的是 `script.create` / `script.patch` /
-> `script.test_run`（见 §3.10），上表其余仍是设计面。
+> **现状**：`script` 命名空间里已落地的是 `script.check` / `script.create` / `script.patch` /
+> `script.test_run`（见 §3.10），上表的 `eval` / `run_file` / `attach` 仍是设计面。
 
 > 注意 `script.eval` 只走 `core/math/expression.h:251-253`
 > （`Expression::parse` / `execute`），**不是** GDScript 完整求值。
@@ -441,7 +441,7 @@ hint 给可执行的一句：`按 data.example 的形状重发；data.accepts �
 - **步进必须异步**：同步工具没法在一帧内等 N 帧（等就是卡死主线程）。`runtime.step` 走
   `event/TaskQueue` 的帧门控任务，一帧只记一次，调用本身立刻返回。
 
-**合计 T1 = 约 60 个**（v1 目标），有空间加到 90；当前 spec 已登记 28 个 T1。
+**合计 T1 = 约 60 个**（v1 目标），有空间加到 90；当前 spec 已登记 37 个 T1。
 
 ### 3.9 日志（`logs`，2 个工具，T1）
 
@@ -467,15 +467,16 @@ hint 给可执行的一句：`按 data.example 的形状重发；data.accepts �
 - `level` 是**按行文本匹配** `ERROR` / `WARNING`，不是结构化解析日志格式。日志里一行 `ERROR`
   都没有时，`level="error"` 会回空数组——这正是 logs 套件那条"空过"WARN 的来源。
 
-### 3.10 脚本工具（`script.*`，3 个工具，T2）
+### 3.10 脚本工具（`script.*`，5 个工具）
 
-一条链：`create` 落盘 → `patch` 改文 → `test_run` 当场跑。
+一条链：`check` 先验 → `create` 落盘 → `patch` 改文 → `test_run` 当场跑。
 
 | 工具 | 能力位 | 参数 | 返回 | 错误码 |
 |---|---|---|---|---|
 | `script.create` | `fs.write`（写档） | `path`（必填，`res://` 下的 `.gd`）、`content`（必填，≤4 MiB）、`overwrite`（bool，默认 false） | `path` `created` `overwritten` `bytes_written` `sha256` | `-32007` / `-32014` / `-32012` / `-32013` / `-32011` / `-32602` |
 | `script.patch` | `fs.write`（写档） | `path`（必填）、`old`（必填，非空）、`new`（必填，可空）、`replace_all`（bool，默认 false） | `path` `replacements` `bytes_before` `bytes_after` `sha256_before` `sha256_after` | `-32007` / `-32011` / `-32014` / `-32013` / `-32602` |
 | `script.test_run` | `engine.script`（**危险档**） | `path`（必填）、`timeout_ms`（int，默认 5000，1..60000） | `path` `ok` `result` `logs` `truncated` `ms` | `-32007` / `-32011` / `-32602` |
+| `script.check` | `script.read`（T1） | `path`（必填，`res://` 下的 `.gd`） | `path` `valid` `error_code` `error_name` `checked_bytes` `lines` `structured_errors` `errors` `error_count` `detail` | `-32007` / `-32602` / `-32011` |
 
 - `create` 不解析语法；已存在默认 `-32014 conflict`（`data.reason=already_exists`），
   `overwrite=true` 才覆盖且要确认（`-32012`，与 `fs.write` 同一套确认门）。
@@ -486,6 +487,13 @@ hint 给可执行的一句：`按 data.example 的形状重发；data.accepts �
   `create(overwrite=true)`，不能拿 patch 绕过确认门。patch 本身不设确认门。
 - `test_run` 三相位 `load` → `instantiate` → `call`：在引擎进程内实例化 `GDScript`
   再调 `run()`，`-32011` 的 `data.phase` 就是这个相位名（带 `detail` / `logs` / `ms`）。
+- `check` 用**一份全新的 GDScript 实例** `set_source_code()` 后 `Script::reload()`，
+  走 parse → analyze → compile，但**不执行**脚本、也不实例化用户类。`valid=false` 时
+  `error_code` 是引擎错误码；同时单独跑 `GDScriptParser` + `GDScriptAnalyzer`，把
+  `parser.get_errors()` 的逐条错误放进 `errors[]`（每条带 `line` / `column` /
+  `end_line` / `end_column` / `message`），`structured_errors=true`。compile 阶段的
+  极少数错误仍只有 `error_code` / `error_name`，`detail` 会提示去看编辑器输出面板。
+  这不是完整类型检查，但不再是"只有错误码"。
 - `-32007` 带 `data.path` 与 `data.reason`；`-32602` 带 `data.param` / `min` / `max` / `got`。
 - `test_run` 的 `logs` 上限 **200 行、单行 500 字符**，只采发起调用那个线程的输出
   （自定义 `Logger` sink）。
@@ -496,7 +504,7 @@ hint 给可执行的一句：`按 data.example 的形状重发；data.accepts �
   缓存资源（不按 mtime 失效），所以 `test_run` 先比对磁盘源文本，不一致就用
   `CACHE_MODE_IGNORE` 重新加载（docs/16 §7.65）。
 
-### 3.11 P5 域宽度（animation / tilemap+gridmap / audio / material，11 个工具）
+### 3.11 P5 域宽度（animation / tilemap+gridmap / audio / material，22 个工具）
 
 四类"最小闭环"：能读、能改、能验证。它们都不新增能力位，复用已有的 `scene.read` /
 `scene.write` / `engine.read` / `resource.read` / `resource.write`。
@@ -504,16 +512,20 @@ hint 给可执行的一句：`按 data.example 的形状重发；data.accepts �
 | 工具 | 能力位 | tier | undo | 干什么 |
 |---|---|---|---|---|
 | `animation.list` | `scene.read` | T1 | — | 列 `AnimationPlayer` 的动画名、长度、循环、current、playing、speed |
-| `animation.play` | `scene.write` | T2 | 否 | 播放/停止（`play=""` 停止），直接改运行状态 |
-| `animation.seek` | `scene.write` | T2 | 否 | 定位到指定秒数，越界回 `-32602` 带 `max` |
+| `animation.play` | `scene.write` | T2 | ✅ | 播放指定动画；调用前快照 current/position/playing 进 UndoRedo（无撤销栈时降级） |
+| `animation.seek` | `scene.write` | T2 | ✅ | 切到该动画并定位到指定秒数，越界回 `-32602` 带 `max`；可撤销 |
+| `animation.stop` | `scene.write` | T2 | ✅ | 停止（`keep_state=true` 保留姿态）；可撤销 |
+| `animation.queue` | `scene.write` | T2 | ✅ | 入队/清空队列；撤销恢复原队列 |
+| `animation.blend` | `scene.write` | T2 | ✅ | 默认或 from→to 混合时间；撤销恢复旧值 |
 | `tilemap.get_cell` | `scene.read` | T1 | — | 读 TileMap/TileMapLayer 单格（source_id、atlas、alternative、empty） |
 | `tilemap.set_cell` | `scene.write` | T2 | ✅ | 写单格，Do/Undo 两条 `add_call` 进同一事务 |
 | `gridmap.get_cell` | `scene.read` | T1 | — | 读 GridMap 单格（item、orientation） |
 | `gridmap.set_cell` | `scene.write` | T2 | ✅ | 写单格，`set_cell_item` 进撤销事务 |
 | `audio.bus.list` | `engine.read` | T1 | — | 列 `AudioServer` 总线（名字、索引、音量、静音、solo） |
 | `audio.bus.set` | `scene.write` | T2 | 否 | 只改 `volume_db` / `mute`，不建删总线 |
-| `resource.material.get` | `resource.read` | T1 | — | 按句柄或 `path` 读 `Material` 属性（最多 256，带 `missing_properties` / `truncated`） |
-| `resource.material.set` | `resource.write` | T2 | 否 | 按句柄或 `path` 改 `Material` 属性；确认门 + `dry_run`，不进 UndoRedo |
+| `resource.material.get` | `resource.read` | T1 | — | 按句柄或 `path` 读 `Material` 属性（最多 256，带 `missing_properties` / `truncated`）；支持点号深层路径 |
+| `resource.material.set` | `resource.write` | T2 | 否 | 按句柄或 `path` 改 `Material` 属性；确认门 + `dry_run`，`save=true` 立即落盘 |
+| `resource.material.texture` | `resource.write` | T2 | 否 | 换/清贴图槽；确认门，`save=true` 立即落盘 |
 
 四条实现约束（都是真机踩出来的）：
 
@@ -524,9 +536,54 @@ hint 给可执行的一句：`按 data.example 的形状重发；data.accepts �
    资源就被摘掉；每次调用重新 load 会让 `set` 改副本、下一次 `get` 又读回磁盘旧值。
    工具内用一张强引用缓存让同一进程里的 path 指向同一实例；缓存必须在模块反初始化时
    清掉（`clear_material_cache()`），否则静态析构晚于引擎析构，正常退出码会变成
-   `0xC000013A`（docs/16 §7.72）。按 path 写只改**进程内实例**，不自动落盘。
-4. **animation 三件不改撤销栈**：它们操作的是运行状态，不是场景数据；`undo=false` 要
-   如实写进 schema，agent 不能指望 `editor.undo` 撤掉播放/定位。
+   `0xC000013A`（docs/16 §7.72）。默认只改**进程内实例**；`save=true` 时改完立即
+   `ResourceSaver::save` 写回材质路径，句柄目标没有可写路径先回 `-32011`。
+4. **animation 的五个播放状态工具也进 UndoRedo**：调用前把 current/position/playing
+   （queue 则把整个队列）拍成快照，撤销回到调用前；没有撤销栈的游戏进程自动降级，
+   回包 `undo_recorded=false`、`undo_seq=0`。这样"试播 → 撤销"不会断链。
+
+### 3.12 P9 粒度补齐（UI 菜单/控件、动画关键帧、音频布局、脚本检查，11 个工具）
+
+P5 解决"有没有"，P9 解决"够不够细"：命令面板覆盖不到的菜单项、Tree/ItemList 的条目选择、
+动画资源本身（而不是播放状态）、总线布局落盘/加载、以及不执行脚本的语法检查。
+
+| 工具 | 能力位 | tier | undo | 干什么 |
+|---|---|---|---|---|
+| `editor_ui.menu.run` | `editor.ui.write` | T2 | 否 | 按菜单标题 + 条目文字/id/index 执行菜单项；destructive 走确认门，会弹框的要 `allow_risk` |
+| `editor_ui.control.list` | `editor.ui.read` | T1 | — | 枚举可见控件；`selectable_only` 只看 Tree/ItemList/OptionButton/TabBar |
+| `editor_ui.control.select` | `editor.ui.write` | T2 | 否 | 选中条目并触发 `item_selected` / `tab_selected`；只选择不伪造鼠标 |
+| `animation.clip.create` | `scene.write` | T2 | ✅ | 新建/覆盖 Animation（默认库不存在时一并建） |
+| `animation.track.add` | `scene.write` | T2 | ✅ | 加轨道：value/position_3d/rotation_3d/scale_3d/blend_shape/method/bezier/audio/animation |
+| `animation.keyframe.list` | `scene.read` | T1 | — | 列轨道与关键帧（时间/值/过渡） |
+| `animation.keyframe.set` | `scene.write` | T2 | ✅ | 插入或修改关键帧；`value_type=auto` 按轨道类型推断 |
+| `animation.keyframe.remove` | `scene.write` | T2 | ✅ | 按 `key_index` 或精确 `time` 删除 |
+| `audio.layout.save` | `resource.write` | T2 | 否 | 把当前 AudioServer 布局写成 `.tres/.res`；确认门 + `overwrite`；`set_default=true` 同步写项目默认布局键 |
+| `audio.layout.load` | `resource.write` | T2 | 否 | 从 `.tres/.res` 加载并替换总线表；确认门 |
+| `script.check` | `script.read` | T1 | — | parse/analyze/compile，不执行；返回错误码 + `errors[]` 逐条行/列/消息 |
+
+实现约束：
+
+1. **动画写操作用 before/after 两份 Animation 原子替换**，不是逐条 keyframe 操作。
+   逐条操作在撤销后下标会错位；原子替换让一次工具调用恰好对应一个撤销步骤，
+   `undo_seq` 也必须从 `ToolOutcome` 顶层带出去（不能只塞在 `result` 里）。
+2. **TreeItem::select 会发 `item_selected`；ItemList/OptionButton 的 `select()` 不发**。
+   工具在选中后补 emit `item_selected`，TabBar 的 `set_current_tab` 自己发
+   `tab_selected`——否则面板上挂的刷新处理器不会跑，agent 会以为选择没生效。
+   已在真窗口枚举到 Scene/Inspector 的 `Tree` 与多处 `TabBar`，并对 Scene 树的
+   根条目执行 `control.select`（`selected:true`，回显 `text:"Main"`）。
+3. **菜单执行走 `PopupMenu::activate_item`**，与用户点菜单项是同一条引擎路径；
+   风险关键词表是启发式（quit/delete/save/export/reload…），destructive 必须确认，
+   opens_dialog 只需 `allow_risk`。菜单栏枚举要同时认两种挂法：完整菜单把
+   `PopupMenu` 直接 `add_child` 到 `MenuBar`（标题是 `Node::get_name()`），紧凑模式
+   才包一层 `MenuButton`；只找 `MenuButton` 会在真窗口里得到空菜单树（headless
+   本来就没有菜单，所以这个 bug 只在带窗口时暴露）。已在真窗口验证
+   `Project/Project Settings...` 打开对话框并回读 `editor_ui.dialog.list`。
+4. **`next_pass` 这类深层路径用点号**（`next_pass.albedo_color`），不用 `/`：
+   shader uniform 的属性名本身就是 `shader_parameter/color`，`/` 会打架。
+5. **`audio.layout.save` 默认不改 ProjectSettings 的默认布局键**：保存是保存；
+   `set_default=true` 才把 `audio/buses/default_bus_layout` 指向新文件并 `save()`
+   写 `project.godot`，写失败会回 `precondition_failed` 并还原内存里的旧值。
+   load 会丢掉运行时改过的音量/静音/效果器，所以必须确认。
 
 ## 4. T2 反射桥
 

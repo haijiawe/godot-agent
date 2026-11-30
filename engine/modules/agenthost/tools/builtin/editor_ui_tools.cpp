@@ -142,6 +142,28 @@ const ParamSpec kMenuListParams[] = {
 	{ "limit", "int", false, dv_int(200), 1, 2000, true, nullptr, "最多返回条目数" },
 };
 
+// ---- editor_ui.menu.run ----
+const ParamSpec kMenuRunParams[] = {
+	{ "menu", "string", true, dv_none(), 0, 0, false, nullptr, "菜单标题，如 \"File\"/\"Project\"；来自 editor_ui.menu.list 的 menus[].name" },
+	{ "item", "string", false, dv_none(), 0, 0, false, nullptr, "菜单项显示文字，可写 \"File/Save Scene\" 这样的路径；与 item_id/index 三选一" },
+	{ "item_id", "int", false, dv_none(), INT64_MIN, INT64_MAX, false, nullptr, "菜单项 id（PopupMenu item id）；与 item/index 三选一" },
+	{ "index", "int", false, dv_none(), 0, 100000, false, nullptr, "菜单项下标（0 起）；与 item/item_id 三选一" },
+	{ "allow_risk", "bool", false, dv_bool(false), 0, 0, false, nullptr, "允许执行会弹对话框的菜单项。**不能**绕过 destructive：那类必须走确认门拿 token" },
+};
+
+// ---- editor_ui.control.list ----
+const ParamSpec kControlListParams[] = {
+	{ "filter", "object", false, dv_none(), 0, 0, false, nullptr, "{under, type, text_contains, visible_only, selectable_only}" },
+	{ "limit", "int", false, dv_int(300), 1, 2000, true, nullptr, "最多返回多少个控件" },
+};
+
+// ---- editor_ui.control.select ----
+const ParamSpec kControlSelectParams[] = {
+	{ "name", "string", true, dv_none(), 0, 0, false, nullptr, "控件名或显示文字；来自 editor_ui.control.list" },
+	{ "filter", "object", false, dv_none(), 0, 0, false, nullptr, "{under: \"Inspector\", type: \"Tree\"}" },
+	{ "item", "object", true, dv_none(), 0, 0, false, nullptr, "{index: int} 或 {text: \"...\"}；Tree 可再给 column: int" },
+};
+
 // ---- editor_ui.command.list ----
 const ParamSpec kCommandListParams[] = {
 	{ "filter", "object", false, dv_none(), 0, 0, false, nullptr, "{text_contains, has_shortcut, shortcut_contains}" },
@@ -223,6 +245,9 @@ const ToolDef kEditorUiTools[] = {
 	{ "editor_ui.selection.set", "editor_ui", "editor.select", "把选中集替换/增删成给定节点列表（会触发面板联动刷新）", "T2", false, false, false, kSelectionSetParams, (int)AGENTHOST_PARAM_COUNT(kSelectionSetParams), &_tool_selection_set },
 	{ "editor_ui.selection.add", "editor_ui", "editor.select", "把节点追加进当前选中集（对已选中节点幂等）", "T2", false, false, false, kSelectionAddParams, (int)AGENTHOST_PARAM_COUNT(kSelectionAddParams), &_tool_selection_add },
 	{ "editor_ui.menu.list", "editor_ui", "editor.ui.read", "列出编辑器菜单项（File/Project/Debug/Settings/Help 及子菜单）、快捷键、勾选与禁用状态", "T1", false, false, false, kMenuListParams, (int)AGENTHOST_PARAM_COUNT(kMenuListParams), &_tool_menu_list },
+	{ "editor_ui.menu.run", "editor_ui", "editor.ui.write", "执行一个菜单项（按菜单标题 + 条目文字/id/index），等价于点它；破坏性条目走确认门", "T2", false, true, false, kMenuRunParams, (int)AGENTHOST_PARAM_COUNT(kMenuRunParams), &_tool_menu_run },
+	{ "editor_ui.control.list", "editor_ui", "editor.ui.read", "列出编辑器里可见控件的名字/类型/文字/是否可选，覆盖 Tree/ItemList/OptionButton/TabBar", "T1", false, false, false, kControlListParams, (int)AGENTHOST_PARAM_COUNT(kControlListParams), &_tool_control_list },
+	{ "editor_ui.control.select", "editor_ui", "editor.ui.write", "选中 Tree/ItemList/OptionButton/TabBar 里的一项，并触发对应 item_selected/tab_selected", "T2", false, true, false, kControlSelectParams, (int)AGENTHOST_PARAM_COUNT(kControlSelectParams), &_tool_control_select },
 	{ "editor_ui.command.list", "editor_ui", "editor.ui.read", "列出命令面板里所有可执行命令及其快捷键文本", "T1", false, false, false, kCommandListParams, (int)AGENTHOST_PARAM_COUNT(kCommandListParams), &_tool_command_list },
 	{ "editor_ui.command.run", "editor_ui", "editor.ui.write", "执行一条编辑器命令（按命令键），等价于在命令面板里选中按回车", "T2", false, false, true, kCommandRunParams, (int)AGENTHOST_PARAM_COUNT(kCommandRunParams), &_tool_command_run },
 	{ "editor_ui.dialog.list", "editor_ui", "editor.ui.read", "列出当前打开的对话框：标题、正文、按钮、是否独占、是否文件选择类", "T1", false, false, false, kDialogListParams, (int)AGENTHOST_PARAM_COUNT(kDialogListParams), &_tool_dialog_list },
@@ -254,4 +279,3 @@ void register_editor_ui_tools(ToolRegistry &r_registry) {
 }
 
 } // namespace agenthost
-

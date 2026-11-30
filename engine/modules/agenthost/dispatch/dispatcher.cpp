@@ -382,7 +382,7 @@ bool Dispatcher::_is_visible(const Session &p_session, const ToolDef &p_def) con
 	// 为什么这条门槛在能力位之后：能力位是"你被允许做什么"，撤销栈是
 	// "这个引擎现在能不能撤销"。两者都满足才可写——没撤销的写工具给 LLM 用
 	// 是危险的，一次误删就回不来。
-	if (p_def.undo && !is_undo_available()) {
+	if (p_def.undo && !p_def.undo_optional && !is_undo_available()) {
 		return false;
 	}
 

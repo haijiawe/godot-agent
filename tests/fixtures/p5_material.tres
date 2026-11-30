@@ -1,6 +1,10 @@
 [gd_resource type="StandardMaterial3D" format=3]
 
+[sub_resource type="StandardMaterial3D" id="StandardMaterial3D_p9_pass"]
+albedo_color = Color(0, 0, 1, 1)
+
 [resource]
 albedo_color = Color(1, 0, 0, 1)
 metallic = 0.1
 roughness = 0.8
+next_pass = SubResource("StandardMaterial3D_p9_pass")

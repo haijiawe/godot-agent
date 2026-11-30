@@ -5,6 +5,10 @@
 #   1. 目标必须是 Material（不是任意 Resource）；
 #   2. 可以按 res:// 路径加载，不必先 engine.classdb.create 拿句柄。
 #
+# property 支持点号深层路径（如 next_pass.albedo_color）：逐段要求中间属性是
+# Object，最后一段复用同一套属性校验；结果带 target_class。用点号而不是 "/"
+# 是因为 shader uniform 的属性名本身就是 "shader_parameter/color"。
+#
 # resource.material.texture 进一步把"贴图槽"单独做成路径接口：直接给 res://
 # 贴图路径，内部 load + 类型校验 + hint 校验，不必先拿资源句柄再转整数。
 #
@@ -56,7 +60,7 @@ description = "res:// 或 user:// 下的材质路径；与 handle 二选一"
 name        = "property"
 type        = "string"
 required    = false
-description = "只读这个属性；省略则读全部（最多 256 个）"
+description = "只读这个属性；支持点号深层路径（如 next_pass.albedo_color）；省略则读全部（最多 256 个）"
 
 [[tool.returns]]
 fields      = ["path", "class", "properties", "missing_properties", "truncated"]
@@ -83,6 +87,10 @@ dry_run 只回 old_value/new_value 与 would_set=true，不改资源、也不触
 真写入必须先拿到 dispatcher 签发的确认令牌，并通过 params.confirm 回传；否则
 回 confirmation_required 且带 data.confirm_request。确认后直接 set，不进
 UndoRedo，恢复只能靠版本控制或再设一次。
+
+save=true 时，改完立即用 ResourceSaver 写回材质所在路径（句柄目标必须已有
+res:// 或 user:// 路径，否则先回 precondition_failed，不会出现"改了内存但没落盘"
+的半成品）；save=false（默认）只改进程内实例，不碰磁盘。
 """
 
 [[tool.params]]
@@ -101,7 +109,7 @@ description = "材质路径（res:// 或 user://）；与 handle 二选一"
 name        = "property"
 type        = "string"
 required    = true
-description = "材质属性名，如 albedo_color / metallic / albedo_texture"
+description = "材质属性名，如 albedo_color / metallic / albedo_texture；支持点号深层路径（如 next_pass.albedo_color）"
 
 [[tool.params]]
 name        = "value"
@@ -117,9 +125,16 @@ default     = "auto"
 values      = ["auto", "string", "int", "float", "bool", "json"]
 description = "auto = 按字面量猜类型；json = 按 JSON 字面量解析（数组/对象）"
 
+[[tool.params]]
+name        = "save"
+type        = "bool"
+required    = false
+default     = false
+description = "true = 改完立即 ResourceSaver 落盘；false = 只改进程内实例"
+
 [[tool.returns]]
-fields      = ["path", "property", "old_value", "new_value", "changed"]
-notes       = "dry_run 时没有 changed，改为 would_set=true；new_value 是真写入后从资源读回的值（不是入参复述）。属性不存在回 not_found，只读或类型不兼容回 invalid_params。"
+fields      = ["path", "property", "old_value", "new_value", "changed", "saved"]
+notes       = "dry_run 时没有 changed，改为 would_set=true；new_value 是真写入后从资源读回的值（不是入参复述）。save=true 时 saved 表示是否已落盘；落盘失败会回 precondition_failed 并带 save_error。属性不存在回 not_found，只读或类型不兼容回 invalid_params。"
 
 # ---------------------------------------------------------------------------
 
@@ -143,7 +158,8 @@ Texture2D；加载不到回 not_found，不是 Texture2D 回 invalid_params。te
 
 dry_run 只回 old_texture/new_texture 与 would_set=true，不改资源、不触发确认门。
 真写入与 resource.material.set 同一确认门：必须先拿 dispatcher 令牌并通过
-params.confirm 回传。写入不进 UndoRedo。
+params.confirm 回传。写入不进 UndoRedo；save=true 时改完立即 ResourceSaver
+写回材质路径（句柄目标没有可写路径时先回 precondition_failed）。
 """
 
 [[tool.params]]
@@ -171,6 +187,13 @@ type        = "string"
 required    = true
 description = "新贴图的 res:// 或 user:// 路径；空串 = 清除该贴图"
 
+[[tool.params]]
+name        = "save"
+type        = "bool"
+required    = false
+default     = false
+description = "true = 改完立即 ResourceSaver 落盘；false = 只改进程内实例"
+
 [[tool.returns]]
-fields      = ["path", "property", "old_texture", "new_texture", "changed"]
-notes       = "old_texture/new_texture 是资源路径，空串表示 null。dry_run 时没有 changed，改为 would_set=true；new_texture 是真写入后读回的路径。"
+fields      = ["path", "property", "old_texture", "new_texture", "changed", "saved"]
+notes       = "old_texture/new_texture 是资源路径，空串表示 null。dry_run 时没有 changed，改为 would_set=true；new_texture 是真写入后读回的路径。save=true 时 saved 表示是否已落盘。"

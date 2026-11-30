@@ -127,7 +127,7 @@ minor 不同 → 接受，按 `min(双方minor)` 的字段子集通信（新字�
 | `engine.classdb.*` | 反射桥（T2） | describe / call / set / create |
 | `scene.*` | 场景与节点 | node.create / node.set / tree.get … |
 | `resource.*` | 资源 | info / list / reimport |
-| `script.*` | 脚本 | eval / run_file / check |
+| `script.*` | 脚本 | create / patch / test_run / check |
 | `editor.*` | 仅编辑器构建 | undo / scene.open / selection.get |
 | `editor_ui.*` | 编辑器 UI 交互（仅编辑器构建） | dock / dialog / menu / viewport / selection / tool_mode … |
 | `input.*` | 输入注入 | key / mouse / action |
@@ -137,14 +137,14 @@ minor 不同 → 接受，按 `min(双方minor)` 的字段子集通信（新字�
 | `$/…` | 协议扩展 | cancel / progress（通知方向） |
 
 **方法级的权威清单是 `specs/protocol.toml` 的 `[[method]]`（当前 14 条）**；
-工具级清单是 `specs/tools/*.toml`（**规格 90 个**：`scene.*` 19、`resource.*` 12、
-`editor_ui.*` 25、`runtime.*` 6、`logs.*` 2、`script.*` 4、`animation.*` 6、
-`tilemap.*` / `gridmap.*` 6、`audio.*` 7、`material.*` 3；**90 个全部已实现**，其中 13 个 T3 工具：
+工具级清单是 `specs/tools/*.toml`（**规格 101 个**：`scene.*` 19、`resource.*` 12、
+`editor_ui.*` 28、`runtime.*` 6、`logs.*` 2、`script.*` 5、`animation.*` 11、
+`tilemap.*` / `gridmap.*` 6、`audio.*` 9、`material.*` 3；**101 个全部已实现**，其中 13 个 T3 工具：
 11 个在 `--agent-allow-danger` 启动档可见（6 个 `editor_ui.*`，调用还要过确认门，见 docs/14；
 外加 `engine.classdb.create` + `engine.script.eval` / `engine.settings.set` / `editor.run.scene` / `engine.quit`），
 `engine.classdb.call` / `set` 只在 full 档）。
 上表只解释前缀归属，不承诺每个动作都已存在：已登记的工具以 `specs/tools/*.toml` 为准，
-尚未登记的动作（如 `agent.ping`、`resource.load` / `save` / `release`、`script.check`、
+尚未登记的动作（如 `agent.ping`、`resource.load` / `save` / `release`、
 `input.*`、`render.viewport_info`）属 M1 之后的计划，落盘前以 spec 为准。
 
 **统一入口**：所有业务调用也可以通过 `tools.call(name, args)` 走一次。
@@ -538,7 +538,7 @@ MCP 是 JSON-RPC 2.0 的一个子集 + 约定。映射是机械的：
 解码后仍走引擎的路径沙箱；`..`、反斜杠、绝对路径一律在 MCP 层就拒绝。
 
 所以引擎**不需要知道 MCP**。控制面是唯一知道两边的地方。
-这也是为什么引擎侧的工具名（当前 spec 已登记 90 个）在 MCP 侧看起来"就是 MCP"。
+这也是为什么引擎侧的工具名（当前 spec 已登记 101 个）在 MCP 侧看起来"就是 MCP"。
 
 ## 8. 二进制帧（大块数据）
 
