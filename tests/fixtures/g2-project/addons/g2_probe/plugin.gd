@@ -67,6 +67,9 @@ func _tool_names(tools: Array) -> Array:
 func _search(args: Dictionary) -> Dictionary:
 	return host.call_tool_ex(sid, "workspace.search", args, {"dry_run": true})
 
+func _diag(paths: Array) -> Dictionary:
+	return host.call_tool_ex(sid, "workspace.diagnostics", {"paths": paths}, {"dry_run": true})
+
 func _apply(patch_text: String, base_hashes: Dictionary = {}) -> Dictionary:
 	var args: Dictionary = {"patch": patch_text}
 	if not base_hashes.is_empty():
@@ -108,6 +111,40 @@ func _run() -> void:
 	_check("fixture_update", _text("g2_update.txt") == "alpha\nbeta\ngamma\n")
 	_check("fixture_delete", _text("g2_delete.txt") == "obsolete line\n")
 	_check("fixture_multi", _text("g2_multi_a.txt") == "left one\nleft two\n" and _text("g2_multi_b.txt") == "right one\nright two\n")
+
+	var diag_clean := _diag(["g2_diag_clean.gd"])
+	var diag_clean_data: Dictionary = diag_clean.get("data", {})
+	_check("diag_clean_zero", diag_clean.get("code", "") == "ok" and int(diag_clean_data.get("error_count", -1)) == 0 and int(diag_clean_data.get("warning_count", -1)) == 0 and Array(diag_clean_data.get("diagnostics", [])).is_empty(), diag_clean)
+	_check("diag_clean_no_reason", not diag_clean_data.has("reason") and bool(diag_clean_data.get("truncated", true)) == false, diag_clean)
+
+	var diag_error := _diag(["g2_diag_error.gd"])
+	var diag_error_data: Dictionary = diag_error.get("data", {})
+	var diag_error_items: Array = diag_error_data.get("diagnostics", [])
+	var diag_error_item: Dictionary = diag_error_items[0] if diag_error_items.size() > 0 else {}
+	_check("diag_error_detected", diag_error.get("code", "") == "ok" and int(diag_error_data.get("error_count", 0)) >= 1 and String(diag_error_item.get("path", "")).ends_with("g2_diag_error.gd") and String(diag_error_item.get("severity", "")) == "error" and String(diag_error_item.get("code", "")) == "parse_error", diag_error)
+	_check("diag_error_location", int(diag_error_item.get("line", 0)) >= 4 and int(diag_error_item.get("column", 0)) >= 1 and not String(diag_error_item.get("message", "")).is_empty(), diag_error_item)
+
+	var diag_warning := _diag(["g2_diag_warning.gd"])
+	var diag_warning_data: Dictionary = diag_warning.get("data", {})
+	var diag_warning_items: Array = diag_warning_data.get("diagnostics", [])
+	var diag_warning_item: Dictionary = diag_warning_items[0] if diag_warning_items.size() > 0 else {}
+	_check("diag_warning_detected", diag_warning.get("code", "") == "ok" and int(diag_warning_data.get("warning_count", 0)) >= 1 and String(diag_warning_item.get("severity", "")) == "warning" and not String(diag_warning_item.get("code", "")).is_empty() and not String(diag_warning_item.get("message", "")).is_empty(), diag_warning)
+
+	var diag_missing := _diag(["g2_diag_missing.gd"])
+	_check("diag_missing_not_found", diag_missing.get("code", "") == "not_found", diag_missing)
+
+	var diag_user := _diag(["user://outside.txt"])
+	_check("diag_user_path_denied", diag_user.get("code", "") == "path_denied", diag_user)
+
+	var diag_traversal := _diag(["res://../outside.gd"])
+	_check("diag_traversal_denied", diag_traversal.get("code", "") == "path_denied", diag_traversal)
+
+	var diag_binary := _diag(["g2_diag_invalid_utf8.bin"])
+	_check("diag_invalid_utf8", diag_binary.get("code", "") == "decode_failed", diag_binary)
+
+	var diag_empty := _diag([])
+	var diag_empty_data: Dictionary = diag_empty.get("data", {})
+	_check("diag_no_active_scene", diag_empty.get("code", "") == "ok" and String(diag_empty_data.get("reason", "")) == "no_active_scene" and Array(diag_empty_data.get("diagnostics", [])).is_empty(), diag_empty)
 
 	var update_patch := """diff --git a/g2_update.txt b/g2_update.txt
 --- a/g2_update.txt

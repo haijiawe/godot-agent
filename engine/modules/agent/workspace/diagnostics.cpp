@@ -2,6 +2,7 @@
 
 #include "agent_host.h"
 #include "core/object/script_language.h"
+#include "modules/gdscript/gdscript_analyzer.h"
 #include "modules/gdscript/gdscript_parser.h"
 #include "scene/main/node.h"
 #include "workspace/text.h"
@@ -78,7 +79,13 @@ ToolResult tool_workspace_diagnostics(ToolContext &p_ctx) {
 		}
 
 		GDScriptParser parser;
-		const Error parse_error = parser.parse(file.text, resolved.logical, false);
+		Error analysis_error = parser.parse(file.text, resolved.logical, false);
+		if (analysis_error == OK) {
+			// Parsing alone defers all warnings to the analyzer pass, so run it
+			// for valid scripts to report semantic warnings (e.g. unused locals).
+			GDScriptAnalyzer analyzer(&parser);
+			analysis_error = analyzer.analyze();
+		}
 		const List<GDScriptParser::ParserError> &errors = parser.get_errors();
 		for (const GDScriptParser::ParserError &e : errors) {
 			Dictionary item;
@@ -91,7 +98,7 @@ ToolResult tool_workspace_diagnostics(ToolContext &p_ctx) {
 			diagnostics.push_back(item);
 			error_count++;
 		}
-		if (parse_error != OK && errors.is_empty()) {
+		if (analysis_error != OK && errors.is_empty()) {
 			Dictionary data;
 			data["path"] = resolved.logical;
 			return ToolResult::failure("parse_failed", "the GDScript parser failed without a diagnostic", data);
