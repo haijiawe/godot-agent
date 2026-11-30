@@ -22,7 +22,7 @@
 | G3a 验收 | `tests/g3_smoke.py` 真机 111 项断言 0 失败（含句柄复用、跨会话未知句柄、删子树/场景切换 stale、reparent/undo 不失效、版本增长/冲突/undo 后冲突）；100 节点批量创建一次 undo 全回退、redo 恢复；dry-run 不改场景；批量失败无部分节点；reparent 后 owner 保持；open/save/save-as/只读/覆盖保护全通过；同一普通构建上 G1 83、G2 103、G3b 97、C6 3/3 全部 0 失败 |
 | G2 契约 | `specs/capabilities.toml` + `specs/tools/*.toml` 为单一来源；`tools/gen-tool-specs.py` 生成 `register_tools.cpp`；`tools/check.py` 无引擎门通过（18 工具 / 12 能力位 / 9 个 Python 文件） |
 | 当前二进制 | `D:\godot-master\godot-master\bin\godot.windows.editor.x86_64.console.exe`，v2-only 普通构建（`tests=yes` 已用于 L1，随后已恢复）；G1/G2/G3a/G3b/C6 均在该普通构建上重跑通过 |
-| 推送 | 本地 `v2` 与 `origin/v2` 已同步；节点句柄与资源 `stale_handle` 实现 `389a693` 已推送（2026-12-01），本交接行随后单独提交 |
+| 推送 | 本地 `v2` 与 `origin/v2` 已同步；节点句柄与资源 `stale_handle` 实现 `389a693`/`c19dda7`，`scene_version`/`base_version` 实现 `9763398` 已推送（2026-12-01），本交接行随后单独提交 |
 
 ## 2. 已定决策（不要反复推翻）
 
@@ -140,6 +140,11 @@ G2 通过前不要做完整 Workbench、不要做场景批量 mutate、不要接
 - 真机 111 项断言 0 失败；L1 `[Agent]*` 5 组/108 断言为节点句柄切片结果，本切片未重跑。
   同一普通构建上 G1 83、G2 103、G3b 97、C6 3/3 全部 0 失败。
 - 证据：[docs/07-g3-scene.md](docs/07-g3-scene.md)，驱动 `tests/g3_smoke.py`，夹具 `tests/fixtures/g3-project`。
+  本轮日志：构建 `%TEMP%\agent-build-base-version-final.log`（BUILD_EXIT=0）、G3
+  `%TEMP%\g3-base-version-final.out`（111/0）、G3b `%TEMP%\g3b-base-version-final2.out`
+  （97/0）、G1 `%TEMP%\g1-base-version-final2.out`（83/0）、G2
+  `%TEMP%\g2-base-version-final2.out`（103/0）、C6 `%TEMP%\c6-base-version-final2.out`
+  （3/3）、契约门 `%TEMP%\check-base-version-final2.log`（18/12/9）。
 
 G3a 明确未覆盖：`signal_connect`、组、实例化；没有独立的 `scene.release` 工具
 （句柄随会话关闭/场景失效自动清理）；4096 上限与 `too_large` 未做专门真机断言；
