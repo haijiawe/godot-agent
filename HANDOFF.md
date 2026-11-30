@@ -19,7 +19,7 @@
 | G2 验收 | patch 44 项 + search 13 项 + diagnostics 10 项 + Git 17 项，合计 84 项连续 3 次 0 失败（含 W6/W9）；G1 L2 32 / L3 79；G0 累计 3 轮 10/10（窗口态启动有抖动） |
 | G2 契约 | `specs/capabilities.toml` + `specs/tools/*.toml` 为单一来源；`tools/gen-tool-specs.py` 生成 `register_tools.cpp`；`tools/check.py` 无引擎门通过（8 工具 / 12 能力位 / 6 个 Python 文件） |
 | 当前二进制 | `D:\godot-master\godot-master\bin\godot.windows.editor.x86_64.console.exe`，v2-only |
-| 推送 | 本地 `v2` 已与 `origin/v2` 同步；诊断实现 `5862c17` 与文档 `ca1b08f` 已推送。此前 G2 patch、specs、W6、search 与 L1 单测均已推送（L1 提交 `55ac6a0`） |
+| 推送 | 本地 `v2` 领先 `origin/v2` 3 个提交（`8a1de85` Git 工具、`01c3dc2` 文档、当前 HEAD 推送状态）。2026-11-30 推送失败：GitHub 443 TLS 握手/连接超时（直连与系统代理均失败）；恢复网络后执行 `git push origin v2`。此前诊断 `5862c17`、`ca1b08f` 与更早 G2 提交已推送 |
 
 ## 2. 已定决策（不要反复推翻）
 
@@ -30,7 +30,8 @@
 5. **内部调用不走 JSON**：`ToolCall` / `ToolResult` 直接传 `Variant`；JSON-RPC 只做外部适配。
 6. **工具面目标 24 个高层工具**，不照搬 v1 的 114 个低层工具。
 7. **场景/资源改动必须 `UndoRedo`**；不可撤销操作必须确认门 + `dry_run`。
-8. **不覆盖用户文件**：代码修改必须 `mtime + sha256` 冲突检测，危险修改前打 Git 检查点。
+8. **不覆盖用户文件**：代码修改必须 `mtime + sha256` 冲突检测，危险修改前打 Git 检查点
+   （当前由 agent 显式调用 `git.checkpoint`，patch 前自动触发尚未拍板）；
 9. **不做运行中 C++ 热替换**：改 `agent` 模块自身源码必须外部编译、关旧编辑器、起新二进制。
 10. **“操控一切” = 六个控制面 + 游戏命令桥**：场景 / 资源 / 编辑器 / 运行时 / 工作区 / 游戏注册命令；
     不做任意 shell、任意进程、任意内存写、凭据读取、反作弊绕过。
