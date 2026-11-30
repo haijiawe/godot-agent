@@ -126,7 +126,7 @@ D:\Dev\Python315\python.exe -c "import sys; from SCons.Script import main; sys.e
 | G1 回归 | `python tests\g1_smoke.py` | 83 passed / 0 failed | `%TEMP%\g1-node-handle-final-2.out` |
 | G2 回归 | `python tests\g2_smoke.py` | 103 passed / 0 failed | `%TEMP%\g2-node-handle-final.out` |
 | C6 回归 | `python tests\c6_game.py` | 3/3；只读 7 / 写 10 / 危险 13 | `%TEMP%\c6-node-handle-final.out` |
-| 契约门 | `python tools\check.py` | 18 tools / 12 capabilities / 9 Python files | `%TEMP%\check-node-handle-2.log` |
+| 契约门 | `python tools\check.py` | 18 tools / 12 capabilities / 9 Python files | `%TEMP%\check-node-handle-3.log` |
 
 G3 真机断言覆盖：
 

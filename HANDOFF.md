@@ -22,7 +22,7 @@
 | G3a 验收 | `tests/g3_smoke.py` 真机 101 项断言 0 失败（含句柄复用、跨会话未知句柄、删子树/场景切换 stale、reparent/undo 不失效）；100 节点批量创建一次 undo 全回退、redo 恢复；dry-run 不改场景；批量失败无部分节点；reparent 后 owner 保持；open/save/save-as/只读/覆盖保护全通过；同一普通构建上 G1 83、G2 103、G3b 97、C6 3/3 全部 0 失败 |
 | G2 契约 | `specs/capabilities.toml` + `specs/tools/*.toml` 为单一来源；`tools/gen-tool-specs.py` 生成 `register_tools.cpp`；`tools/check.py` 无引擎门通过（18 工具 / 12 能力位 / 9 个 Python 文件） |
 | 当前二进制 | `D:\godot-master\godot-master\bin\godot.windows.editor.x86_64.console.exe`，v2-only 普通构建（`tests=yes` 已用于 L1，随后已恢复）；G1/G2/G3a/G3b/C6 均在该普通构建上重跑通过 |
-| 推送 | 本地 `v2` 与 `origin/v2` 在 `42523f5` 同步（G3a open/save）。本轮节点句柄与资源 `stale_handle` 改动**尚未提交/推送**；提交后更新本行 |
+| 推送 | 本地 `v2` 与 `origin/v2` 已同步；节点句柄与资源 `stale_handle` 实现 `389a693` 已推送（2026-12-01），本交接行随后单独提交 |
 
 ## 2. 已定决策（不要反复推翻）
 
