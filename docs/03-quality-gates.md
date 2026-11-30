@@ -1,6 +1,6 @@
 # 03 · 质量闸门与实施分工
 
-> 状态：**G0 已验收；G1 内核已实现并验收（L1 原生单测 5 组 / 99 断言 + L2 假服务端 32 + L3 真机 79）；G2 patch 边界、`workspace.search`、`workspace.diagnostics` 与 Git 检查点切片 84 项通过（含 W6 回滚与 W9），工具契约生成器已建；CodeService 未做**。本文把 [02-functional-spec.md](02-functional-spec.md) 的职责
+> 状态：**G0 已验收；G1 内核已实现并验收（L1 原生单测 5 组 / 99 断言 + L2 假服务端 32 + L3 真机 79）；G2 patch 边界、`workspace.search`、`workspace.diagnostics`、CodeService 符号索引与 Git 检查点切片 103 项通过（含 W6 回滚、W9 与符号缓存），工具契约生成器已建；G2 工作区切片完成**。本文把 [02-functional-spec.md](02-functional-spec.md) 的职责
 > 变成可执行的验收、分工和阶段门。代码没跑过就不能写“通过”；测试替身通过不等于真机通过。
 
 ## 1. 测试分层
@@ -61,6 +61,8 @@
 | W7 | 非法 Diff 上下文 | `invalid_patch`，不模糊匹配 |
 | W8 | GDScript 语法错误 | 行列准确，不执行脚本 |
 | W9 | Git 检查点 | 不改用户暂存区；恢复不覆盖冲突 |
+| W10 | `workspace.symbols` | AST 符号含类/函数/变量/信号/常量/枚举/嵌套类；行列准确 |
+| W11 | 符号缓存 | 二次查询 `cached_files=1`、`parsed_files=0`；写文件后失效重解析 |
 
 ### 2.4 Scene / Resource
 
@@ -169,7 +171,7 @@ G0 预算（见 01 §5）：
 |---|---|---|---|
 | G0 | 01 契约冻结 | 01 §4 的 10 项 + 性能原始数据 | 不扩工具面 |
 | G1 | G0 通过 | 能力位/确认/错误码/取消 L1 5 组 99 断言 + L2 假服务端 32 + L3 真机契约（05） | 不接模型 |
-| G2 | G1 通过 | patch 冲突/回滚/诊断/Git 检查点 + search 过滤/分页 + `tools/check.py` 契约门 | 不做场景批量 |
+| G2 | G1 通过 | patch 冲突/回滚/诊断/CodeService 符号索引/Git 检查点 + search 过滤/分页 + `tools/check.py` 契约门；103 项真机 | 不做场景批量 |
 | G3 | G2 通过 | 场景/资源 Undo 回归 + 句柄失效 | 不做游戏控制 |
 | G4 | G3 通过 | 游戏模式/收尸/命令桥 | 不做完整 Workbench |
 | G5 | G4 通过 | 10 个真实任务 ≥9 + 独立证据 | 不发布 |

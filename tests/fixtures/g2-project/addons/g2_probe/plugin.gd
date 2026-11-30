@@ -70,6 +70,15 @@ func _search(args: Dictionary) -> Dictionary:
 func _diag(paths: Array) -> Dictionary:
 	return host.call_tool_ex(sid, "workspace.diagnostics", {"paths": paths}, {"dry_run": true})
 
+func _symbols(args: Dictionary) -> Dictionary:
+	return host.call_tool_ex(sid, "workspace.symbols", args, {"dry_run": true})
+
+func _find_symbol(items: Array, name: String, kind: String = "") -> Dictionary:
+	for item in items:
+		if String(item.get("name", "")) == name and (kind.is_empty() or String(item.get("kind", "")) == kind):
+			return item
+	return {}
+
 func _apply(patch_text: String, base_hashes: Dictionary = {}) -> Dictionary:
 	var args: Dictionary = {"patch": patch_text}
 	if not base_hashes.is_empty():
@@ -124,8 +133,9 @@ func _run() -> void:
 	_check("default_session_exists", sid != "", snapshot)
 	_check("danger_tier", String(snapshot.get("tier", "")) == "danger", snapshot)
 	var tools: Array = host.list_tools_for_session(sid)
-	_check("product_tool_count", tools.size() == 8, tools)
+	_check("product_tool_count", tools.size() == 9, tools)
 	_check("search_visible", _has_tool(tools, "workspace.search"), _tool_names(tools))
+	_check("symbols_visible", _has_tool(tools, "workspace.symbols"), _tool_names(tools))
 	_check("git_checkpoint_visible", _has_tool(tools, "git.checkpoint"), _tool_names(tools))
 	_check("git_restore_visible", _has_tool(tools, "git.restore"), _tool_names(tools))
 
@@ -173,6 +183,70 @@ func _run() -> void:
 	var diag_empty := _diag([])
 	var diag_empty_data: Dictionary = diag_empty.get("data", {})
 	_check("diag_no_active_scene", diag_empty.get("code", "") == "ok" and String(diag_empty_data.get("reason", "")) == "no_active_scene" and Array(diag_empty_data.get("diagnostics", [])).is_empty(), diag_empty)
+
+	var symbols_result := _symbols({"paths": ["g2_symbols.gd"], "max_results": 100})
+	var symbols_data: Dictionary = symbols_result.get("data", {})
+	var symbols_list: Array = symbols_data.get("symbols", [])
+	_emit("SYMBOLS", symbols_list)
+	var symbol_script := _find_symbol(symbols_list, "g2_symbols", "script")
+	var symbol_class := _find_symbol(symbols_list, "G2Symbols", "class")
+	var symbol_signal := _find_symbol(symbols_list, "ready_changed", "signal")
+	var symbol_enum := _find_symbol(symbols_list, "State", "enum")
+	var symbol_enum_value := _find_symbol(symbols_list, "IDLE", "enum_value")
+	var symbol_const := _find_symbol(symbols_list, "MAX_SPEED", "constant")
+	var symbol_var := _find_symbol(symbols_list, "speed", "variable")
+	var symbol_inner := _find_symbol(symbols_list, "Inner", "class")
+	var symbol_inner_var := _find_symbol(symbols_list, "inner_value", "variable")
+	var symbol_inner_func := _find_symbol(symbols_list, "inner_ping", "function")
+	var symbol_func := _find_symbol(symbols_list, "ping", "function")
+	_check("symbols_ok", symbols_result.get("code", "") == "ok" and symbols_list.size() >= 12 and int(symbols_data.get("count", 0)) == symbols_list.size(), symbols_result)
+	_check("symbols_script", not symbol_script.is_empty() and String(symbol_script.get("path", "")).ends_with("g2_symbols.gd") and int(symbol_script.get("line", 0)) == 1, symbol_script)
+	_check("symbols_class", not symbol_class.is_empty() and int(symbol_class.get("line", 0)) == 1, symbol_class)
+	_check("symbols_signal", not symbol_signal.is_empty() and String(symbol_signal.get("container", "")) == "G2Symbols" and int(symbol_signal.get("line", 0)) == 4, symbol_signal)
+	_check("symbols_enum", not symbol_enum.is_empty() and String(symbol_enum.get("container", "")) == "G2Symbols" and not symbol_enum_value.is_empty() and String(symbol_enum_value.get("container", "")) == "G2Symbols.State", {"enum": symbol_enum, "value": symbol_enum_value})
+	_check("symbols_const_var", not symbol_const.is_empty() and not symbol_var.is_empty() and String(symbol_var.get("container", "")) == "G2Symbols", {"const": symbol_const, "var": symbol_var})
+	_check("symbols_nested", not symbol_inner.is_empty() and not symbol_inner_var.is_empty() and not symbol_inner_func.is_empty() and String(symbol_inner_var.get("container", "")) == "G2Symbols.Inner" and String(symbol_inner_func.get("container", "")) == "G2Symbols.Inner", {"class": symbol_inner, "var": symbol_inner_var, "func": symbol_inner_func})
+	_check("symbols_function", not symbol_func.is_empty() and int(symbol_func.get("line", 0)) == 22, symbol_func)
+
+	var symbol_filtered := _symbols({"paths": ["g2_symbols.gd"], "kinds": ["function"], "max_results": 100})
+	var filtered_list: Array = symbol_filtered.get("data", {}).get("symbols", [])
+	var filtered_ok := filtered_list.size() == 3
+	for item in filtered_list:
+		filtered_ok = filtered_ok and String(item.get("kind", "")) == "function"
+	_check("symbols_kind_filter", symbol_filtered.get("code", "") == "ok" and filtered_ok, symbol_filtered)
+
+	var symbol_query := _symbols({"paths": ["g2_symbols.gd"], "query": "ping", "max_results": 100})
+	var query_list: Array = symbol_query.get("data", {}).get("symbols", [])
+	_check("symbols_query", symbol_query.get("code", "") == "ok" and query_list.size() == 2 and not _find_symbol(query_list, "ping", "function").is_empty() and not _find_symbol(query_list, "inner_ping", "function").is_empty(), symbol_query)
+
+	var symbol_page_one := _symbols({"paths": ["g2_symbols.gd"], "max_results": 2})
+	var symbol_page_one_data: Dictionary = symbol_page_one.get("data", {})
+	var symbol_page_one_list: Array = symbol_page_one_data.get("symbols", [])
+	var symbol_page_cursor := int(symbol_page_one_data.get("next_cursor", -1))
+	var symbol_page_two := _symbols({"paths": ["g2_symbols.gd"], "max_results": 2, "cursor": symbol_page_cursor})
+	var symbol_page_two_list: Array = symbol_page_two.get("data", {}).get("symbols", [])
+	_check("symbols_pagination", symbol_page_one.get("code", "") == "ok" and symbol_page_one_list.size() == 2 and bool(symbol_page_one_data.get("truncated", false)) and symbol_page_cursor == 2 and symbol_page_two_list.size() == 2 and String(symbol_page_one_list[0].get("name", "")) != String(symbol_page_two_list[0].get("name", "")), {"page1": symbol_page_one_data, "page2": symbol_page_two})
+
+	var symbol_dir := _symbols({"paths": ["addons"], "include": ["*.gd"], "max_results": 100})
+	var symbol_dir_data: Dictionary = symbol_dir.get("data", {})
+	_check("symbols_directory", symbol_dir.get("code", "") == "ok" and int(symbol_dir_data.get("scanned_files", 0)) == 1 and Array(symbol_dir_data.get("symbols", [])).size() >= 1, symbol_dir)
+
+	var symbol_cached := _symbols({"paths": ["g2_symbols.gd"], "max_results": 100})
+	_check("symbols_cache_hit", symbol_cached.get("code", "") == "ok" and int(symbol_cached.get("data", {}).get("cached_files", 0)) == 1 and int(symbol_cached.get("data", {}).get("parsed_files", -1)) == 0, symbol_cached)
+
+	_write("g2_symbols.gd", _text("g2_symbols.gd") + "\nfunc cache_probe() -> void:\n\tpass\n")
+	var symbol_after_write := _symbols({"paths": ["g2_symbols.gd"], "query": "cache_probe", "max_results": 100})
+	var after_list: Array = symbol_after_write.get("data", {}).get("symbols", [])
+	_check("symbols_cache_invalidate", symbol_after_write.get("code", "") == "ok" and not _find_symbol(after_list, "cache_probe", "function").is_empty() and int(symbol_after_write.get("data", {}).get("parsed_files", 0)) == 1, symbol_after_write)
+
+	var symbol_bad_kind := _symbols({"paths": ["g2_symbols.gd"], "kinds": ["nope"]})
+	_check("symbols_invalid_kind", symbol_bad_kind.get("code", "") == "invalid_params", symbol_bad_kind)
+	var symbol_missing := _symbols({"paths": ["g2_symbol_missing.gd"]})
+	_check("symbols_missing", symbol_missing.get("code", "") == "not_found", symbol_missing)
+	var symbol_denied := _symbols({"paths": ["res://../outside.gd"]})
+	_check("symbols_path_denied", symbol_denied.get("code", "") == "path_denied", symbol_denied)
+	var symbol_user := _symbols({"paths": ["user://agent/outside.gd"]})
+	_check("symbols_user_path_denied", symbol_user.get("code", "") == "path_denied", symbol_user)
 
 	var update_patch := """diff --git a/g2_update.txt b/g2_update.txt
 --- a/g2_update.txt

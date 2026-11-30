@@ -5,6 +5,7 @@
 #include "core/path_sandbox.h"
 #include "core/session.h"
 #include "core/tool.h"
+#include "workspace/code_service.h"
 #include "workspace/git_service.h"
 
 namespace agent {
@@ -28,6 +29,7 @@ class AgentHost : public Object {
 	ToolRegistry registry;
 	CapabilitySet capabilities = CapabilitySet::read_only();
 	PathSandbox path_sandbox;
+	CodeService code_service;
 	GitService git_service;
 	bool editor_mode = false;
 	bool headless_mode = false;
@@ -109,6 +111,8 @@ public:
 	const PathSandbox &get_path_sandbox() const { return path_sandbox; }
 	GitService &get_git_service() { return git_service; }
 	const GitService &get_git_service() const { return git_service; }
+	CodeService &get_code_service() { return code_service; }
+	const CodeService &get_code_service() const { return code_service; }
 	const CapabilitySet &get_capabilities() const { return capabilities; }
 	bool is_editor() const { return editor_mode; }
 	bool is_danger_enabled() const { return danger_requested; }

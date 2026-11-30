@@ -30,6 +30,54 @@ min = 1
 max = 64000
 
 [[tool]]
+name = "workspace.symbols"
+summary = "List GDScript declarations from a cached AST symbol index"
+capability = "workspace.read"
+tier = "T1"
+thread = "main"
+header = "workspace/code_service.h"
+impl = "tool_workspace_symbols"
+
+[[tool.params]]
+name = "paths"
+type = "array_string"
+default = []
+
+[[tool.params]]
+name = "include"
+type = "array_string"
+default = []
+
+[[tool.params]]
+name = "exclude"
+type = "array_string"
+default = []
+
+[[tool.params]]
+name = "query"
+type = "string"
+default = ""
+
+[[tool.params]]
+name = "kinds"
+type = "array_string"
+default = []
+
+[[tool.params]]
+name = "max_results"
+type = "int"
+default = 200
+min = 1
+max = 1000
+
+[[tool.params]]
+name = "cursor"
+type = "int"
+default = 0
+min = 0
+max = 1000000
+
+[[tool]]
 name = "workspace.apply_patch"
 summary = "Apply a unified diff atomically inside the project sandbox"
 capability = "workspace.write"

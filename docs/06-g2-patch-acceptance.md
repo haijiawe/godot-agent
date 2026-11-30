@@ -1,11 +1,11 @@
-# 06 · G2 工作区切片验收（patch + search + diagnostics + Git）
+# 06 · G2 工作区切片验收（patch + search + diagnostics + CodeService + Git）
 
-> 状态：**G2 的 patch 边界、`workspace.search`、`workspace.diagnostics` 与
-> Git `checkpoint/restore` 已实现并验收；CodeService 仍未做，G2 整体未完成**。
+> 状态：**G2 的 patch 边界、`workspace.search`、`workspace.diagnostics`、
+> CodeService `workspace.symbols` 与 Git `checkpoint/restore` 已实现并验收；G2 工作区切片完成**。
 > 本文记录 `workspace.apply_patch` 的 update/delete、`base_hashes`、批量原子性、
 > dry-run、幂等重放、W6 回滚，`workspace.search` 的文本/正则/符号搜索、过滤、上下文与游标分页，
-> `workspace.diagnostics` 的 10 项真机诊断，以及 Git 检查点/恢复的 17 项真机断言。
-> 不把 CodeService 写成已完成。
+> `workspace.diagnostics` 的 10 项真机诊断，CodeService 的 19 项符号索引断言，
+> 以及 Git 检查点/恢复的 17 项真机断言。
 
 ## 1. 范围
 
@@ -70,6 +70,23 @@
 | 无仓库 | `unsupported`，不自动 `git init`；项目根不是仓库根也 `unsupported` |
 | 边界 | 单文件 16 MiB、单次 256 路径；只适合文本（patch 链路本身只产出 UTF-8 文本） |
 
+### 1.5 CodeService `workspace.symbols`
+
+| 项 | 结果 |
+|---|---|
+| 工具 | `workspace.symbols`，`workspace.read` 能力位，T1；只读、主线程、无确认门 |
+| 输入 | `paths[]`（空=整个项目）、`include`/`exclude`、`query`、`kinds[]`、`max_results`、`cursor` |
+| 扫描 | 只扫描 `.gd`；跳过 `.git`、`.godot`、`dist`、`node_modules`、`__pycache__`、`.venv` 与符号链接 |
+| 解析 | `GDScriptParser::parse`，不跑 `GDScriptAnalyzer`、不执行脚本 |
+| 符号 | 脚本自身、顶层 `class_name`、嵌套 `class`、`func`、`var`、`signal`、`const`、`enum`、`enum_value` |
+| `container` | 顶层 `G2Symbols`；嵌套 `G2Symbols.Inner`；枚举值 `G2Symbols.State` |
+| 缓存 | `CodeService` 内存 `HashMap`，键 `mtime + size`；命中 `cached_files` 增加、`parsed_files=0` |
+| 上限 | 单文件 1 MiB；单次 2000 文件、256 路径；`max_results` 1–1000 |
+| 解析失败 | 跳过文件并计入 `parse_error_count`，不返回部分符号；诊断由 `workspace.diagnostics` 负责 |
+| 计数 | `scanned_files` / `parsed_files` / `cached_files` / `skipped_*` / `scan_truncated` / `count` / `matched` / `truncated` / `next_cursor` / `scanned_dirs` |
+| 分页 | `cursor` 是已跳过的匹配数；`next_cursor = cursor + symbols.size()`；`truncated` 时返回 |
+| 边界 | 缓存不落盘；`mtime + size` 相同但内容变化会命中旧缓存；只做符号索引，不提供修改事务 |
+
 ## 2. 代码改动
 
 ### 2.1 `workspace.apply_patch` 只认信封 `dry_run`
@@ -98,7 +115,8 @@ dry-run，出现“确认门按写路径签票、工具按读路径不落盘”�
 
 新增 `engine/modules/agent/workspace/search_tool.h` / `.cpp`，并在
 `specs/tools/workspace.toml` 增加契约；`tools/gen-tool-specs.py` 重新生成
-`engine/modules/agent/register_tools.cpp`，产品工具从 5 个变为 6 个。
+`engine/modules/agent/register_tools.cpp`，产品工具从 5 个变为 6 个（后续 diagnostics、
+Git、CodeService 依次到 9 个）。
 
 搜索每次从项目根遍历，按目录名和扩展名跳过默认目录与二进制文件；
 `include`/`exclude` 只做轻量 glob，不引入第三方依赖。正则先做保守的
@@ -131,7 +149,7 @@ dry-run，出现“确认门按写路径签票、工具按读路径不落盘”�
   触发 `UNUSED_VARIABLE`）、`g2_diag_error.gd`（第 4 行缺表达式）、
   `g2_diag_invalid_utf8.bin`（`FF FE` 两字节，触发 `decode_failed`）；
 - `tests/fixtures/g1-project/addons/g1_probe/plugin.gd`：按新工具面把探针计数改为
-  默认 10 / 只读 4 / 写档 6 / 危险档 10。
+  默认 11 / 只读 5 / 写档 7 / 危险档 11（search 切片时曾是 10/4/6/10）。
 
 ### 2.7 Git 检查点：不碰用户 index
 
@@ -156,14 +174,38 @@ dry-run，出现“确认门按写路径签票、工具按读路径不落盘”�
 Git 可执行文件优先读环境变量 `GIT_EXECUTABLE`，否则用 `git` 走 PATH。
 本机 PATH 没有 Git，G2 驱动显式把 `D:\Dev\Git\cmd\git.exe` 写进子进程环境。
 
+### 2.8 CodeService：只读 GDScript AST 符号索引
+
+新增 `engine/modules/agent/workspace/code_service.h` / `.cpp`，在 `AgentHost` 里持有
+`CodeService` 并在 `initialize()` 时传入项目根。`CodeService` 不复制 `workspace.apply_patch`
+的写路径，也不执行脚本；写事务仍只由 `workspace.apply_patch` 负责。
+
+1. 文件扫描复用 `DirAccess`：只收 `.gd`，默认目录与符号链接跳过；显式文件与目录
+   都走 `PathSandbox::resolve`，`res://../` 与 `user://` 返回 `path_denied`；
+2. 单文件读成 UTF-8 文本，超过 1 MiB 记 `skipped_large`；解码失败记 `skipped_decode`；
+3. `GDScriptParser::parse` 成功后才遍历 AST：`ClassNode::members` 给类/函数/变量/
+   信号/常量/枚举，嵌套 `ClassNode` 递归；命名枚举的值不在 `members` 里，单独遍历
+   `EnumNode::values` 补 `enum_value`；
+4. 每个文件缓存 `mtime + size` 与解析结果；命中缓存不重新 parse，直接复用符号；
+   缓存不落盘，编辑器重启后首次查询重新解析；
+5. 查询阶段做 `kinds` 校验、`query` 大小写不敏感子串过滤、路径 `include`/`exclude`，
+   再按 `cursor` / `max_results` 切片；计数在切片前统计。
+
+真机第一次 G2 是 180 秒超时，根因不在 C++：`g2_probe/plugin.gd` 新符号分页变量
+`page_one_data` 与 search 分页变量重名，GDScript 整个插件脚本解析失败，探针不执行、
+编辑器不退出。改名后第一次得到 100/1：命名枚举的值没有进 `ClassNode::members`，
+`symbols_enum` 只看到 `State`、看不到 `IDLE`。补 `EnumNode::values` 遍历后 101/0。
+随后新增目录路径检查 `symbols_directory`，发现 `paths=["."]` 被 `PathSandbox::resolve`
+判为空路径；改为 `paths=["addons"]` 验证目录遍历，最终 103/0 连续 3 次。
+
 ## 3. 验收
 
-### 3.1 G2 真机（84 项，连续 3 次）
+### 3.1 G2 真机（103 项，连续 3 次）
 
 ```powershell
 cd E:\GitHub\我的项目\godot-agent-v2-wt
 $env:GIT_EXECUTABLE="D:\Dev\Git\cmd\git.exe"
-D:\Dev\Python315\python.exe tests\g2_smoke.py --exe D:\godot-master\godot-master\bin\godot.windows.editor.x86_64.console.exe --log %TEMP%\g2-smoke-git-final-1.log
+D:\Dev\Python315\python.exe tests\g2_smoke.py --exe D:\godot-master\godot-master\bin\godot.windows.editor.x86_64.console.exe --log %TEMP%\g2-smoke-code-8.log
 ```
 
 | 阶段 | 轮次 | 编辑器退出 | checks | failed | 结果 | 日志 |
@@ -182,6 +224,9 @@ D:\Dev\Python315\python.exe tests\g2_smoke.py --exe D:\godot-master\godot-master
 | 加 Git（84 项） | 1 | 0（8.0 s） | 84 | 0 | PASS | `%TEMP%\g2-smoke-git-final-1.log` |
 | 加 Git（84 项） | 2 | 0（5.3 s） | 84 | 0 | PASS | `%TEMP%\g2-smoke-git-final-2.log` |
 | 加 Git（84 项） | 3 | 0（5.1 s） | 84 | 0 | PASS | `%TEMP%\g2-smoke-git-final-3.log` |
+| 加 CodeService（103 项） | 1 | 0（10.0 s） | 103 | 0 | PASS | `%TEMP%\g2-smoke-code-8.log` |
+| 加 CodeService（103 项） | 2 | 0（5.9 s） | 103 | 0 | PASS | `%TEMP%\g2-smoke-code-9.log` |
+| 加 CodeService（103 项） | 3 | 0（5.2 s） | 103 | 0 | PASS | `%TEMP%\g2-smoke-code-10.log` |
 
 诊断第一次运行（`g2-smoke-diag-1.log`）是 **66 passed / 1 failed**：
 `diag_warning_detected` 收到 `warning_count=0`、`diagnostics=[]`。按 §2.5 定位到
@@ -208,6 +253,12 @@ search 第一次运行（`search-1.log`）是 **50 passed / 6 failed**，原因�
 关键 diagnostics 断言：`diag_clean_zero`、`diag_clean_no_reason`、`diag_error_detected`、
 `diag_error_location`、`diag_warning_detected`、`diag_missing_not_found`、`diag_user_path_denied`、
 `diag_traversal_denied`、`diag_invalid_utf8`、`diag_no_active_scene`。
+
+关键 CodeService 断言：`symbols_visible`、`symbols_ok`、`symbols_script`、`symbols_class`、
+`symbols_signal`、`symbols_enum`、`symbols_const_var`、`symbols_nested`、`symbols_function`、
+`symbols_kind_filter`、`symbols_query`、`symbols_pagination`、`symbols_directory`、
+`symbols_cache_hit`、`symbols_cache_invalidate`、`symbols_invalid_kind`、`symbols_missing`、
+`symbols_path_denied`、`symbols_user_path_denied`。
 
 关键 Git 断言：`git_checkpoint_visible`、`git_restore_visible`、`git_checkpoint_no_changes`、
 `git_checkpoint_message_empty`、`git_checkpoint_path_denied`、`git_checkpoint_dry_run`、
@@ -236,8 +287,8 @@ D:\Dev\Python315\python.exe tests\g1_contract.py        # G1 L2 PASS: 32 checks
 D:\Dev\Python315\python.exe tests\g1_smoke.py           # 79 passed / 0 failed
 ```
 
-新工具面下 G1 探针计数为默认 10 / 只读 4 / 写档 6 / 危险档 10；Git 切片后重跑
-L2 32/0、L3 79/0，日志 `%TEMP%\g1-smoke-git-3.log`。
+新工具面下 G1 探针计数为默认 11 / 只读 5 / 写档 7 / 危险档 11；CodeService 切片后重跑
+L2 32/0、L3 79/0，日志 `%TEMP%\g1-smoke-code-2.log`。
 早前 search 切片曾出现一次启动在 `AGENT_DOCK_READY` 前退出（`editor exit=4294967295`，
 0 checks），重启后 79/0；这是与 G0 同类的启动抖动，不是工具面断言失败
 （`%TEMP%\g1-smoke-search-1.log` 启动失败、`%TEMP%\g1-smoke-search-2.log` 79/0）。
@@ -285,9 +336,11 @@ G0 的“3 轮通过”按 3 次完整通过计，不按 6 次尝试全绿计。
 9. **诊断已覆盖 10 项真机，但上限未做**：语法通过后跑 `GDScriptAnalyzer`，
    语义错误也统一 `code=parse_error`，没有更细的稳定错误码；`truncated` 当前恒 `false`，
    没有文件数/诊断数上限。分析器会解析依赖以完成类型与继承解析，但不执行 `_init` / `_ready`。
-10. **G2 其余项未做：CodeService**；Git checkpoint/restore 已在本切片完成并验收，
-    `specs/` 工具契约生成器见 [specs/README.md](../specs/README.md)。CodeService
-    目前只有名称，没有独立契约；在它定义清楚前不凭空补工具面。
+10. **CodeService 只做符号索引**：不提供单独“项目摘要”工具，摘要由
+    `workspace.symbols` + `workspace.search/read` 组合；不跑 `GDScriptAnalyzer`，
+    不返回类型/签名；只接受项目内 `res://` 或裸相对路径，`user://` 返回 `path_denied`；
+    解析失败的文件直接跳过，不返回部分符号；缓存不落盘，
+    以 `mtime + size` 失效，编辑器重启后首次查询重新解析。
 11. **Git journal 只在内存**：`workspace.apply_patch` 记录的待检查点路径不落盘，
     编辑器重启后无法检查点重启前的修改；检查点提交/ref/元数据落盘。
 12. **Git 只覆盖文本路径**：`workspace.apply_patch` 本身只写 UTF-8 文本，检查点沿用
@@ -323,5 +376,6 @@ D:\Dev\Python315\python.exe tests\g1_smoke.py
 
 编译日志：`%TEMP%\agent-build-g2-3.log`（W6 前）、`%TEMP%\agent-build-specs-1.log`
 （契约生成器后）、`%TEMP%\agent-build-search-2.log`（搜索切片后）、
-`%TEMP%\agent-build-diag-final.log`（诊断分析器后）与 `%TEMP%\agent-build-git-7.log`
-（Git 检查点 + id 修复后），末尾均为 `scons: done building targets.`。
+`%TEMP%\agent-build-diag-final.log`（诊断分析器后）、`%TEMP%\agent-build-git-7.log`
+（Git 检查点 + id 修复后）与 `%TEMP%\agent-build-code-5.log`（CodeService 符号索引后），
+末尾均为 `scons: done building targets.`。

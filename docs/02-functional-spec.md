@@ -1,6 +1,6 @@
 # 02 · v2 功能规格：按职能域拆解
 
-> 状态：**G0 已实现并验收；G1 内核已实现并验收（L2 32 + L3 79）；G2 patch 边界、`workspace.search`、`workspace.diagnostics` 与 Git 检查点切片已实现并验收（84 项真机）；CodeService 未做**。本文回答“每个职能域负责什么、接口是什么、状态归谁、
+> 状态：**G0 已实现并验收；G1 内核已实现并验收（L2 32 + L3 79）；G2 patch 边界、`workspace.search`、`workspace.diagnostics`、CodeService 符号索引与 Git 检查点切片已实现并验收（103 项真机）**。本文回答“每个职能域负责什么、接口是什么、状态归谁、
 > 失败怎么表现、怎么验收”。实现顺序和阶段见 [00-plan.md](00-plan.md)，G0 的最小切片见
 > [01-g0-contracts.md](01-g0-contracts.md)，G1 证据见 [05-g1-acceptance.md](05-g1-acceptance.md)，G2 切片证据见
 > [06-g2-patch-acceptance.md](06-g2-patch-acceptance.md)。三份文档冲突时：01 管 G0 参数，本文管长期职责，
@@ -359,7 +359,7 @@ ToolResult {
 
 - 文件读取、搜索、索引；
 - 统一 Diff 的解析、预览、冲突检测、原子落盘；
-- GDScript 诊断；
+- GDScript 诊断与只读符号索引；
 - Git 检查点与恢复（G2 起）；
 - 为模型提供“项目里有什么”的结构化摘要。
 
@@ -418,7 +418,35 @@ workspace.search {
 长期仍需要索引缓存（mtime + size 为键，增量失效）与完整 `**` glob；
 当前实现是**无索引的正确性优先版本**，不作为大项目性能结论。
 
-### 5.6 统一 Diff 与 patch
+### 5.6 CodeService 符号索引（G2 已实现）
+
+```text
+workspace.symbols {
+  paths: string[], include: glob[], exclude: glob[],
+  query, kinds: script|class|function|variable|signal|constant|enum|enum_value[],
+  max_results, cursor
+}
+→ symbols[] {path, name, kind, container, line, column, end_line, preview},
+  scanned_files, parsed_files, cached_files, parse_error_count,
+  skipped_large, skipped_decode, skipped_missing, scan_truncated,
+  count, matched, truncated, next_cursor, scanned_dirs
+```
+
+- 只读工具，`workspace.read` 能力位，T1；不执行脚本、不跑 `GDScriptAnalyzer`；
+- 只扫描 `.gd`，用 `GDScriptParser::parse` 取 AST，提取脚本自身、顶层
+  `class_name`、嵌套 `class`、`func`、`var`、`signal`、`const`、`enum`、`enum_value`；
+- `container` 用点号链：顶层 `G2Symbols`，嵌套类 `G2Symbols.Inner`，枚举值
+  `G2Symbols.State`；`line`/`column`/`end_line` 都是 1-based；
+- `paths=[]` 表示整个项目；目录参数按目录遍历；只接受 `res://` 或裸相对路径，
+  `user://` 返回 `path_denied`；默认排除 `.git`、`.godot`、`dist`、
+  `node_modules`、`__pycache__`、`.venv` 与符号链接；
+- 单文件 1 MiB；单次最多 2000 个文件、256 个路径；`max_results` 1–1000；
+- 以 `mtime + size` 做内存缓存：命中时 `cached_files` 增加、`parsed_files=0`；
+  直接写文件（不经过 `workspace.apply_patch`）也会触发重新解析；缓存不落盘；
+- 解析失败的文件跳过并计入 `parse_error_count`，不返回部分符号；诊断仍由
+  `workspace.diagnostics` 负责。
+
+### 5.7 统一 Diff 与 patch
 
 G0 的详细参数见 [01-g0-contracts.md](01-g0-contracts.md) §3.2。长期规则：
 
@@ -430,14 +458,14 @@ G0 的详细参数见 [01-g0-contracts.md](01-g0-contracts.md) §3.2。长期规
 6. 同一 patch 第二次应用：目标已是新内容 → `already_applied`；既非旧也非新 → `conflict`；
 7. 不做“模糊匹配”；上下文不匹配就失败，让模型重读后重生成。
 
-### 5.7 诊断
+### 5.8 诊断
 
 - 使用引擎 GDScript 解析器 + 分析器（`GDScriptParser` + `GDScriptAnalyzer`），不执行 `_init`/`_ready`；
 - 返回 1-based 行列、severity、稳定 code、message；
 - 解析失败也返回结构化 `parse_error`，不只回一段字符串；
 - 单文件上限 4 MiB；空路径且无活动场景 → 空结果 + `reason`。
 
-### 5.8 Git 检查点（G2）
+### 5.9 Git 检查点（G2）
 
 ```text
 git.checkpoint { message, paths[]? }
@@ -463,12 +491,13 @@ git.restore { checkpoint_id, paths[]?, force? }
 6. `force` 写失败按已写路径逆序回滚；没有 Git 仓库/项目根不是仓库根/无 `HEAD`
    返回 `unsupported`，不自动 `git init`；`GIT_EXECUTABLE` 优先，否则用 `git`。
 
-### 5.9 验收
+### 5.10 验收
 
 - patch 1 MB 文本 ≤30 ms（不含磁盘 flush；G0 无通用 fsync）；
 - 冲突测试：外部改一个字节 → 整批不写；
 - dry-run 不产生 `.godot/agent/backup`；
 - 诊断覆盖 clean/error/warning/missing/路径越界/非 UTF-8 等 10 项，行列准确；
+- 符号索引覆盖脚本/类/信号/枚举/常量/变量/嵌套类/函数，含过滤、查询、分页与缓存失效；
 - Git 检查点不改变用户已有暂存内容，提交只含 agent 改过的路径。
 
 ---

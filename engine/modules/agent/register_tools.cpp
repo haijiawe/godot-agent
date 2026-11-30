@@ -4,6 +4,7 @@
 
 #include "runtime/runtime_tool.h"
 #include "scene/scene_query.h"
+#include "workspace/code_service.h"
 #include "workspace/diagnostics.h"
 #include "workspace/git_tool.h"
 #include "workspace/patch_tool.h"
@@ -96,6 +97,25 @@ void register_g0_tools(ToolRegistry &r_registry) {
 			ParamSpec("limit", ParamType::INT, false).with_default(12000).with_range(1, 64000),
 		};
 		def.fn = tool_workspace_read;
+		r_registry.add(def);
+	}
+	{
+		ToolDef def;
+		def.name = "workspace.symbols";
+		def.summary = "List GDScript declarations from a cached AST symbol index";
+		def.capability = "workspace.read";
+		def.tier = "T1";
+		def.thread = "main";
+		def.params = {
+			ParamSpec("paths", ParamType::ARRAY_STRING, false).with_default(Array()),
+			ParamSpec("include", ParamType::ARRAY_STRING, false).with_default(Array()),
+			ParamSpec("exclude", ParamType::ARRAY_STRING, false).with_default(Array()),
+			ParamSpec("query", ParamType::STRING, false).with_default(""),
+			ParamSpec("kinds", ParamType::ARRAY_STRING, false).with_default(Array()),
+			ParamSpec("max_results", ParamType::INT, false).with_default(200).with_range(1, 1000),
+			ParamSpec("cursor", ParamType::INT, false).with_default(0).with_range(0, 1000000),
+		};
+		def.fn = tool_workspace_symbols;
 		r_registry.add(def);
 	}
 	{

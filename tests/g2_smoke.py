@@ -64,6 +64,25 @@ REQUIRED_CHECKS = {
     "w6_replace_failed",
     "w6_rolled_back",
     "search_visible",
+    "symbols_visible",
+    "symbols_ok",
+    "symbols_script",
+    "symbols_class",
+    "symbols_signal",
+    "symbols_enum",
+    "symbols_const_var",
+    "symbols_nested",
+    "symbols_function",
+    "symbols_kind_filter",
+    "symbols_query",
+    "symbols_pagination",
+    "symbols_directory",
+    "symbols_cache_hit",
+    "symbols_cache_invalidate",
+    "symbols_invalid_kind",
+    "symbols_missing",
+    "symbols_path_denied",
+    "symbols_user_path_denied",
     "search_text_finds",
     "search_case_insensitive",
     "search_case_sensitive",
@@ -257,7 +276,7 @@ def main() -> int:
         require(result == "PASS", f"probe result was {result!r}")
         require(failures_count == 0, f"probe reported {failures_count} failures")
         require(len(failed) == 0, "probe printed G2_FAIL lines")
-        require(len(passed) >= 84, f"only {len(passed)} checks passed")
+        require(len(passed) >= 103, f"only {len(passed)} checks passed")
         missing = REQUIRED_CHECKS - set(passed)
         require(not missing, "required checks missing: " + ", ".join(sorted(missing)))
         check_repo_state(git, project, baseline_head, text)

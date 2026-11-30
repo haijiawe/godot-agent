@@ -10,16 +10,16 @@
 | 项 | 状态 |
 |---|---|
 | v1 | **冻结**，tag `v1-final`；`main` 只保留 v1 参考，不再加 114 工具面的新功能 |
-| v2 | 分支 `v2`；G0 与 G1 内核已实现并验收；G2 patch、search、diagnostics 与 Git 检查点已验收；CodeService 未做；文档见 `docs/00`–`06` |
+| v2 | 分支 `v2`；G0 与 G1 内核已实现并验收；G2 patch、search、diagnostics、CodeService 符号索引与 Git 检查点已验收；文档见 `docs/00`–`06` |
 | G0 实现 | `engine/modules/agent/` C++ 模块、原生 `AgentDock`、G0 的 5 个产品工具、runtime 进程管理、编辑器插件探针、Python 验收驱动 |
 | G0 验收 | G0 当时连续 3 轮 10/10；无头截图 `unsupported`；120 帧空闲 p50=0 µs、max=1 µs |
 | G1 实现 | 会话、12 能力位、`requires[]`、确认门 token、取消、软超时、写串行、512 条审计；G1 当时 5 个产品工具 |
-| G1 验收 | L1 原生单测 5 组/99 断言；L2 假服务端 32 条；L3 真机 79 条连续 3 次 0 失败；G2 新工具面下按 10/4/6/10 重新通过 |
-| G2 实现 | `workspace.apply_patch` 支持 update/delete、`base_hashes`、批量原子性、幂等重放、W6 回滚；`sha256_hex` 修复为固定 64 位；新增 `workspace.search` 的 text/regex/symbol、include/exclude、上下文、游标分页；`workspace.diagnostics` 接入 `GDScriptAnalyzer`；`git.checkpoint/restore` 用临时 index + 独立 ref 快照 agent 改过的路径 |
-| G2 验收 | patch 44 项 + search 13 项 + diagnostics 10 项 + Git 17 项，合计 84 项连续 3 次 0 失败（含 W6/W9）；G1 L2 32 / L3 79；G0 累计 3 轮 10/10（窗口态启动有抖动） |
-| G2 契约 | `specs/capabilities.toml` + `specs/tools/*.toml` 为单一来源；`tools/gen-tool-specs.py` 生成 `register_tools.cpp`；`tools/check.py` 无引擎门通过（8 工具 / 12 能力位 / 6 个 Python 文件） |
+| G1 验收 | L1 原生单测 5 组/99 断言；L2 假服务端 32 条；L3 真机 79 条连续 3 次 0 失败；G2 新工具面下按 11/5/7/11 重新通过 |
+| G2 实现 | `workspace.apply_patch` 支持 update/delete、`base_hashes`、批量原子性、幂等重放、W6 回滚；`sha256_hex` 修复为固定 64 位；新增 `workspace.search` 的 text/regex/symbol、include/exclude、上下文、游标分页；`workspace.diagnostics` 接入 `GDScriptAnalyzer`；`workspace.symbols` 用 `GDScriptParser` AST 做只读符号索引、过滤、分页与 `mtime + size` 缓存；`git.checkpoint/restore` 用临时 index + 独立 ref 快照 agent 改过的路径 |
+| G2 验收 | patch 44 项 + search 13 项 + diagnostics 10 项 + CodeService 19 项 + Git 17 项，合计 103 项连续 3 次 0 失败（含 W6/W9 与符号缓存）；G1 L2 32 / L3 79；G0 累计 3 轮 10/10（窗口态启动有抖动） |
+| G2 契约 | `specs/capabilities.toml` + `specs/tools/*.toml` 为单一来源；`tools/gen-tool-specs.py` 生成 `register_tools.cpp`；`tools/check.py` 无引擎门通过（9 工具 / 12 能力位 / 6 个 Python 文件） |
 | 当前二进制 | `D:\godot-master\godot-master\bin\godot.windows.editor.x86_64.console.exe`，v2-only |
-| 推送 | 本地 `v2` 领先 `origin/v2` 3 个提交（`8a1de85` Git 工具、`01c3dc2` 文档、当前 HEAD 推送状态）。2026-11-30 推送失败：GitHub 443 TLS 握手/连接超时（直连与系统代理均失败）；恢复网络后执行 `git push origin v2`。此前诊断 `5862c17`、`ca1b08f` 与更早 G2 提交已推送 |
+| 推送 | 本地 `v2` 领先 `origin/v2` 4 个提交（`8a1de85` Git 工具、`01c3dc2` Git 文档、`9022d57` 推送状态、`9aeec58` CodeService）。2026-11-30 推送失败：GitHub 443 TLS 握手/连接超时（直连与系统代理均失败）；恢复网络后执行 `git push origin v2`。此前诊断 `5862c17`、`ca1b08f` 与更早 G2 提交已推送 |
 
 ## 2. 已定决策（不要反复推翻）
 
@@ -51,7 +51,7 @@
 - [x] 真实任务：创建 `Player` 场景 + 移动脚本 → 运行 → 截图。
 - [x] dispatch、RTT、帧、patch、scene 原始数据写入 [docs/04-g0-acceptance.md](docs/04-g0-acceptance.md)。
 
-> G0 的工具面是历史快照（5 个）；G2 增加 search、diagnostics 与 Git 后当前为 8 个产品工具。
+> G0 的工具面是历史快照（5 个）；G2 增加 search、diagnostics、symbols 与 Git 后当前为 9 个产品工具。
 
 ### 3.1 验收入口
 
@@ -99,10 +99,10 @@ G1 证据与已知边界见 [docs/05-g1-acceptance.md](docs/05-g1-acceptance.md)
 1. ~~建 L1 原生单测入口（参数收敛、能力位、token 摘要、tier 截断）~~ → 已完成：`engine/modules/agent/tests/test_agent.h`，5 组 / 99 断言；
 2. ~~补 `workspace.apply_patch` 的 update/delete、`base_hashes`、批量冲突~~ → 已完成，证据在 06；
 3. ~~建 `specs/` 与工具契约生成器，让 `ToolDef`/错误码/文档同源~~ → 已完成：`specs/README.md`、`tools/gen-tool-specs.py`、`tools/check.py`；
-4. ~~补多文件“已替换后失败”的故障注入，证明 W6 回滚~~ → 已完成，84 项 G2（patch 44 + search 13 + diagnostics 10 + Git 17）连续 3 次通过；
+4. ~~补多文件“已替换后失败”的故障注入，证明 W6 回滚~~ → 已完成，103 项 G2（patch 44 + search 13 + diagnostics 10 + CodeService 19 + Git 17）连续 3 次通过；
 5. ~~实现 `workspace.search`~~ → 已完成：text/regex/symbol、include/exclude、`max_results`、`context_lines`、`cursor`，真机 12 项 + 可见性 1 项；
 6. ~~Git checkpoint/restore~~ → 已完成：临时 git dir + alternates、`hash-object --no-filters`、独立 `refs/agent/checkpoints/<id>`、冲突门与 force；17 项真机，W9 由驱动独立检查暂存区。
-7. **CodeService 仍未定义契约**：先写清它是符号索引、项目摘要还是修改事务，再决定是否新增工具；不要凭空补工具面。
+7. ~~CodeService~~ → 已完成：只读 GDScript AST 符号索引 `workspace.symbols`，19 项真机（含目录、分页、缓存命中/失效、错误路径）；不造第二条写路径。
 
 G2 通过前不要做完整 Workbench、不要做场景批量 mutate、不要接 MCP。
 
@@ -140,5 +140,5 @@ G2 通过前不要做完整 Workbench、不要做场景批量 mutate、不要接
 
 ## 7. 下一步的唯一动作
 
-L1 原生单测已建（5 组 / 99 断言）；G2 诊断 10 项与 Git 检查点 17 项已落地；下一步只剩 CodeService（先定契约）。G1/G2 已实现细节只改 bug，不扩新工具面。
+L1 原生单测已建（5 组 / 99 断言）；G2 诊断 10 项、CodeService 19 项与 Git 检查点 17 项已落地，G2 工作区切片完成。下一步在 G3 场景/资源与 C6 游戏模式之间拍板；G1/G2 已实现细节只改 bug，不扩新工具面。
 任何新工具都要先改 `specs/tools/*.toml` 并跑生成器；任何“通过”都要附命令、通过数和原始日志路径。

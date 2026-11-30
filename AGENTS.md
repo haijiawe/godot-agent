@@ -4,11 +4,11 @@
 
 ## 当前阶段
 
-**G0 已实现并真机验收；G1 内核已实现并验收（L1 5 组/99 断言 + L2 32 + L3 79）；G2 已实现 patch 边界、`workspace.search`、`workspace.diagnostics` 与 Git `checkpoint/restore`，共 84 项真机连续 3 次通过（含 W6 回滚与 W9），工具契约已收口到 `specs/` 生成器**：v2 分支已有
-`engine/modules/agent/`、可运行构建、8 个产品工具与 G1 会话/能力位/确认门内核。
+**G0 已实现并真机验收；G1 内核已实现并验收（L1 5 组/99 断言 + L2 32 + L3 79）；G2 已实现 patch 边界、`workspace.search`、`workspace.diagnostics`、CodeService `workspace.symbols` 与 Git `checkpoint/restore`，共 103 项真机连续 3 次通过（含 W6 回滚、W9 与符号缓存），工具契约已收口到 `specs/` 生成器**：v2 分支已有
+`engine/modules/agent/`、可运行构建、9 个产品工具与 G1 会话/能力位/确认门内核。
 G1 证据见 `docs/05-g1-acceptance.md`；G2 切片证据见 `docs/06-g2-patch-acceptance.md`。
 L1 已覆盖参数收敛、能力位/可见性、token 参数摘要、tier 截断、patch 文本与解析。
-G2 的 CodeService 与游戏模式 C6 仍是待补项；Git 检查点已完成，不写成未做。
+G2 工作区切片完成；游戏模式 C6 仍是待补项，不写成已完成。
 不要把文档里的 G2–G7 计划写成“已实现”，也不要引用 v1 的测试结果冒充 v2。
 
 ## 硬规则
@@ -28,7 +28,7 @@ G2 的 CodeService 与游戏模式 C6 仍是待补项；Git 检查点已完成�
 ## 先读
 
 1. [HANDOFF.md](HANDOFF.md) — 当前状态、已定决策、G0 防忘清单
-2. [docs/01-g0-contracts.md](docs/01-g0-contracts.md) — G0 的 Tool ABI 与 5 个工具契约（G0 历史快照；当前 6 个含 `workspace.search`）
+2. [docs/01-g0-contracts.md](docs/01-g0-contracts.md) — G0 的 Tool ABI 与 5 个工具契约（G0 历史快照；当前 9 个含 search/diagnostics/symbols/Git）
 3. [docs/02-functional-spec.md](docs/02-functional-spec.md) — 按职能域拆的长期接口与不变量
 4. [docs/03-quality-gates.md](docs/03-quality-gates.md) — 测试矩阵、性能口径、阶段门、RACI
 5. [docs/00-plan.md](docs/00-plan.md) — v2 目标、工具面、阶段与验收
@@ -60,7 +60,7 @@ D:\Dev\Python315\python.exe -c "import sys; from SCons.Script import main; sys.e
 
 ```text
 python tests/g1_smoke.py       # G1 L3 79 条
-python tests/g2_smoke.py       # G2 patch + search + diagnostics + Git 84 条
+python tests/g2_smoke.py       # G2 patch + search + diagnostics + CodeService + Git 103 条
 ```
 
 G2 需要 Git；PATH 里没有时设 `GIT_EXECUTABLE` 指向 `git.exe`（本机

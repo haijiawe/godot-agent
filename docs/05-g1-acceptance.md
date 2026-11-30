@@ -4,9 +4,9 @@
 > 游戏进程 C6 仍列为 G1 已知边界（§6），不写成“全部完成”；
 > specs 生成器已在 G2 建成，§6.9 保留的是 G1 当时的缺口记录。
 > 验收对象：`E:\GitHub\我的项目\godot-agent-v2-wt` 工作树（分支 `v2`），引擎 `D:\godot-master\godot-master`。
-> G1 验收时工具面是 G0 的 5 个产品工具；G2 增加 `workspace.search`、`workspace.diagnostics`
-> 与 `git.checkpoint/restore` 后当前为 8 个，G1 探针在新工具面下按默认 10 / 只读 4 / 写档 6 /
-> 危险档 10 重新通过。`probe.*` 只在 `--agent-contract-probe` 下注册，不是产品工具。
+> G1 验收时工具面是 G0 的 5 个产品工具；G2 增加 `workspace.search`、`workspace.diagnostics`、
+> `workspace.symbols` 与 `git.checkpoint/restore` 后当前为 9 个，G1 探针在新工具面下按默认 11 /
+> 只读 5 / 写档 7 / 危险档 11 重新通过。`probe.*` 只在 `--agent-contract-probe` 下注册，不是产品工具。
 
 ## 1. 本阶段交付
 
@@ -152,7 +152,7 @@ D:\Dev\Python315\python.exe tests\g0_smoke.py --runs 3
    `specs/tools/*.toml` + `tools/gen-tool-specs.py`，工具元数据以生成器为准。
 10. **`get_session()` 不返回 `capped`**：只有 `create_session()` 返回；权威字段是 `max_tier`。
 11. **patch 的 update/delete、`base_hashes`、批量冲突、W6 回滚与 Git 检查点已由 G2 覆盖**：见 [06-g2-patch-acceptance.md](06-g2-patch-acceptance.md)；
-    搜索、诊断与 Git 切片已实现并验收（84 项 G2 真机）。
+    搜索、诊断、CodeService 符号索引与 Git 切片已实现并验收（103 项 G2 真机）。
 12. **L1 只覆盖纯逻辑层**：`PathSandbox::init()` 依赖 `ProjectSettings`/`OS`，未在 doctest 中构造；
     路径逃逸仍以 L2/L3 与 `workspace.read` 真机用例为准。
 
@@ -163,5 +163,5 @@ D:\Dev\Python315\python.exe tests\g0_smoke.py --runs 3
 3. ~~建 `specs/` 与工具契约生成器~~ → 已完成；
 4. ~~实现 `workspace.search`~~ → 已完成（text/regex/symbol、过滤、上下文、游标分页）；
 5. 决定 legacy `confirm=true` 的去留，并补“执行中取消”的可测入口；
-6. ~~进入 CodeService、Git checkpoint/restore~~ → Git checkpoint/restore 已完成；
-   **CodeService 仍未定义契约，是 G2 最后一个待办**。
+6. ~~进入 CodeService、Git checkpoint/restore~~ → Git checkpoint/restore 与 CodeService
+   `workspace.symbols` 均已完成；G2 工作区切片 103 项真机通过。
