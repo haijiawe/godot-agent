@@ -1,6 +1,6 @@
 # v2 计划：原生 Agent 工作台
 
-> 状态：**G0 最小闭环已完成并验收；G1 内核已实现并验收（L1 5 组 / 108 断言 + L2 32 + L3 79）；G2 patch 边界、`workspace.search`、`workspace.diagnostics`、CodeService `workspace.symbols` 与 Git 检查点切片已实现并验收（103 项真机），C6 游戏进程 3 档 × 20 断言连续 3 次通过，G3a 场景批量修改/Undo/Redo、`scene.open/save`、节点句柄、`scene_version/base_version`、信号连接、节点组与场景实例化已通过 171 项真机；G3b 资源句柄/属性/保存/挂载与异步导入已通过 97 项真机；工具契约已收口到 `specs/` 生成器**。
+> 状态：**G0 最小闭环已完成并验收；G1 内核已实现并验收（L1 5 组 / 108 断言 + L2 32 + L3 79）；G2 patch 边界、`workspace.search`、`workspace.diagnostics`、CodeService `workspace.symbols` 与 Git 检查点切片已实现并验收（103 项真机），C6 游戏进程 3 档 × 20 断言连续 3 次通过，G3a 场景批量修改/Undo/Redo、`scene.open/save`、节点句柄、按 `UndoRedo` 历史隔离的 `scene_version/base_version`、信号连接与参数签名校验、节点组与场景实例化已通过 184 项真机；G3b 资源句柄/属性/保存/挂载与异步导入（含 8 路径批量导入确认门）已通过 102 项真机；工具契约已收口到 `specs/` 生成器**。
 > 目标不是把 P14 改得更复杂，而是用干净架构做一版真正能开发游戏的
 > 原生 agent。旧仓库保留为 v1 参考，不在旧工具面上继续堆补丁。G1 证据见 [05-g1-acceptance.md](05-g1-acceptance.md)，
 > G2 切片证据见 [06-g2-patch-acceptance.md](06-g2-patch-acceptance.md)，G3 场景与资源切片见 [07-g3-scene.md](07-g3-scene.md)。
@@ -158,7 +158,7 @@ UI 合并刷新、文件索引缓存、场景快照增量更新。
 | G0 走通 | 空项目 + 原生 Dock + 5 个工具 + 一个真实任务 | 生成 Player 场景/脚本、运行、截图 |
 | G1 内核 | 会话、能力位、Tool ABI、确认门、取消/超时、审计 | L1 5 组 / 108 断言 + L2 假服务端 32 + L3 真机 79 通过；C6 游戏进程三档 × 20 断言通过（见 05 §5.1） |
 | G2 代码闭环 | Workspace + CodeService + Diff + 诊断 + Git 检查点 | **工作区切片完成**：patch update/delete、`base_hashes`、批量原子性、幂等重放、W6 回滚 + `workspace.search`（text/regex/symbol、过滤、上下文、游标分页）+ `workspace.diagnostics`（parser + analyzer、10 项真机）+ CodeService `workspace.symbols`（AST 符号索引、过滤/分页/缓存，18 项）+ `git.checkpoint/restore`（17 项真机、W9），合计 103 项真机连续 3 次通过；`specs/` 生成器（G2 时 10 工具 / 12 能力位；当前 18 工具） |
-| G3 场景/资源 | 批量查询/修改、Undo/Redo、资源生命周期 | **G3a + G3b 核心完成**：`scene.mutate`、`scene.open/save`、节点句柄租约、`scene_version/base_version` 乐观并发、信号连接、节点组与场景实例化 171 项真机；批量 delete 动态确认门已覆盖；`resource.query/mutate/save/release` 的资源句柄租约、强引用、创建/改属性、保存、挂载与重开，以及 `resource.import/import_status` 的异步队列、失败恢复与 S8，共 97 项真机；独立 `stale_handle` 已覆盖节点与资源 |
+| G3 场景/资源 | 批量查询/修改、Undo/Redo、资源生命周期 | **G3a + G3b 核心完成**：`scene.mutate`、`scene.open/save`、节点句柄租约、按 `UndoRedo` 历史隔离的 `scene_version/base_version` 乐观并发、信号连接与参数签名校验、节点组与场景实例化 184 项真机；批量 delete 动态确认门已覆盖；`resource.query/mutate/save/release` 的资源句柄租约、强引用、创建/改属性、保存、挂载与重开，以及 `resource.import/import_status` 的异步队列、8 路径批量导入确认门、失败恢复与 S8，共 102 项真机；独立 `stale_handle` 已覆盖节点与资源 |
 | G4 游戏控制 | 起停、输入、时间、截图、日志、游戏命令桥 | 游戏模式真机；命令未注册不可见 |
 | G5 Agent 循环 | LLM 流式、工具调用、上下文、失败修复 | 10 个真实任务 ≥9 成功 |
 | G6 Workbench | 聊天/轨迹/Diff/Problems/文件跳转 | UI 不阻塞；Diff 可接受/拒绝 |

@@ -1,6 +1,6 @@
 # 07 · G3 场景与资源切片验收：`scene.*` + `resource.*`
 
-> 状态：**G3a 场景批量修改（含节点组、场景实例化与批量 delete 动态确认门）、`scene.open/save`、节点句柄租约、`scene_version`/`base_version` 乐观并发、信号连接、G3b 资源生命周期与异步导入均已实现并真机验收**。
+> 状态：**G3a 场景批量修改（含节点组、场景实例化、按 `UndoRedo` 历史隔离的场景版本、信号连接与参数签名校验、批量 delete 动态确认门）、`scene.open/save`、节点句柄租约、`scene_version`/`base_version` 乐观并发、G3b 资源生命周期与异步导入（含 8 路径批量导入动态确认门）均已实现并真机验收**。
 > 代码没跑过就不能写“通过”；本文每个数字都附命令与日志路径。
 
 ## 1. 范围
@@ -36,15 +36,18 @@ G3a 还提供场景版本乐观并发校验：
 - `scene.query` 对当前编辑场景返回顶层 `scene_version`；
 - `scene.mutate` 可带顶层 `base_version`；版本不匹配返回 `conflict`，
   `data.reason=scene_version_mismatch`，不改场景；
-- 版本 token 由 `AgentHost` 维护，是全局编辑历史单调 epoch：已连接的
-  `UndoRedo::version_changed` 每次提交、undo、redo 都使 token 增长；
-  **不是** `UndoRedo::get_version()`（后者 undo 时会回退）。
+- 版本 token 由 `AgentHost` 按当前场景对应的 `UndoRedo` 历史对象隔离维护：
+  每个历史第一次被查询时从 1 开始，已连接的 `UndoRedo::version_changed`
+  每次提交、undo、redo 都使该场景的 token 增长；**不是**
+  `UndoRedo::get_version()`（后者 undo 时会回退）。切换到别的场景再切回，
+  原场景的 token 保持不变；其它场景的编辑不会使当前场景的 `base_version` 冲突。
 
 G3a 还提供信号连接：
 
 - `connect` 用 `node`/`handle` 指定源节点，`target`/`target_handle` 指定目标节点，
-  `signal` 与 `method` 必须存在；连接进入同一个 `EditorUndoRedoManager` action，
-  undo 断开、redo 恢复；
+  `signal` 与 `method` 必须存在，且目标方法必须能接收信号的参数签名（参数个数、
+  默认参数、Variant 类型、Object 继承关系）；连接进入同一个
+  `EditorUndoRedoManager` action，undo 断开、redo 恢复；
 - `persistent` 默认 true，使用 `CONNECT_PERSIST`，保存场景后重开仍保留连接；
   传 false 时只建立运行期连接，不进场景文件；
 - 已连接或同一批重复连接返回 `conflict` + `reason=already_connected`；
@@ -138,8 +141,8 @@ G3b 已补：资源按路径加载、会话内句柄租约、创建/改实例属
   `current_version`、`scene_path`、`fix`，不进入操作校验、不创建 action；
 - `base_version` 必须是正整数，`0`/负数返回 `invalid_params`；
 - `dry_run` 返回当前 `scene_version` 且不改变 token；提交成功后返回新 token；
-- token 是全局编辑历史 epoch，任何已连接场景历史的提交/undo/redo 都会使 token 增长；
-  跨场景变化因此可能造成保守冲突，但不会漏掉同场景的过期写；
+- token 按当前场景对应的 `UndoRedo` 历史隔离，该历史的提交/undo/redo 会使 token 增长；
+  其它场景的编辑不会推进当前场景的 token，切换场景再切回保持原值；
 - 版本 token 不持久化，重启或重开编辑器后从头计数。
 
 ## 3. 语义与失败边界
@@ -200,15 +203,15 @@ D:\Dev\Python315\python.exe -c "import sys; from SCons.Script import main; sys.e
 
 | 门 | 命令 | 结果 | 日志 |
 |---|---|---|---|
-| 构建 | 上面的 scons | `BUILD_EXIT=0`，30.52 s | `%TEMP%\agent-build-groups-3.log` |
-| L1 | `godot.windows.editor.x86_64.console.exe --test --test-case="[Agent]*"` | 5 cases / 108 assertions，0 failed（节点句柄切片的 `tests=yes` 构建，本切片未重跑） | `%TEMP%\l1-node-handle-2.log` |
-| G3a | `D:\Dev\Python315\python.exe tests\g3_smoke.py` | 171 passes / 0 fails，`G3_RESULT=PASS` | `%TEMP%\g3-groups-9.out` |
-| G3b | `python tests\g3b_smoke.py --timeout 180` | 97 passes / 0 fails，`G3B_RESULT=PASS` | `%TEMP%\g3b-groups-final2.out` |
-| G1 回归 | `python tests\g1_smoke.py` | 83 passed / 0 failed | `%TEMP%\g1-groups-final2.out` |
-| G2 回归 | `python tests\g2_smoke.py` | 103 passed / 0 failed | `%TEMP%\g2-groups-final2.out` |
-| C6 回归 | `python tests\c6_game.py` | 3/3；只读 7 / 写 10 / 危险 13 | `%TEMP%\c6-groups-final2.out` |
-| 契约门 | `python tools\check.py` | 18 tools / 12 capabilities / 9 Python files | `%TEMP%\check-groups-final2.log` |
-| G1 L2 | `python tests\g1_contract.py` | 32 checks | `%TEMP%\g1-contract-groups-final2.out` |
+| 构建 | 上面的 scons | `BUILD_EXIT=0`，174.03 s | `%TEMP%\agent-build-final-ordinary-1.log` |
+| L1 | `godot.windows.editor.x86_64.console.exe --test --test-case="[Agent]*"` | 5 cases / 108 assertions，0 failed | `%TEMP%\l1-remaining-1.out` |
+| G3a | `D:\Dev\Python315\python.exe tests\g3_smoke.py` | 184 passes / 0 fails，`G3_RESULT=PASS` | `%TEMP%\g3-final-ordinary-1.out` |
+| G3b | `python tests\g3b_smoke.py --timeout 180` | 102 passes / 0 fails，`G3B_RESULT=PASS` | `%TEMP%\g3b-final-ordinary-1.out` |
+| G1 回归 | `python tests\g1_smoke.py` | 83 passed / 0 failed | `%TEMP%\g1-final.out` |
+| G2 回归 | `python tests\g2_smoke.py` | 103 passed / 0 failed | `%TEMP%\g2-final.out` |
+| C6 回归 | `python tests\c6_game.py` | 3/3；只读 7 / 写 10 / 危险 13 | `%TEMP%\c6-final.out` |
+| 契约门 | `python tools\check.py` | 18 tools / 12 capabilities / 9 Python files | `%TEMP%\check-final-1.log` |
+| G1 L2 | `python tests\g1_contract.py` | 32 checks | `%TEMP%\g1-contract-final.out` |
 
 G3 真机断言覆盖：
 
@@ -220,8 +223,13 @@ G3 真机断言覆盖：
   `conflict` + `scene_version_mismatch`，场景保持原值；
 - 直接 `UndoRedo.undo()` 后节点恢复、`scene_version` 继续增长；用 undo 前的 token
   再写返回 `conflict`；
+- 在 g3_saved 写入使版本增长；切到 g3_scene 写入后切回 g3_saved，版本与切走前一致，
+  证明版本按 `UndoRedo` 历史隔离，不被其它场景的提交推进；
 - `connect` dry-run 不建立连接；真实连接后 emit 信号到达目标方法；重复连接返回
   `conflict` + `already_connected`；未知信号/方法返回 `invalid_params`；
+- `connect` 拒绝参数类型不匹配、参数个数不足、必填参数过多的方法；带默认参数的方法
+  可连接且 emit 后默认值生效，undo 后断开；Object 参数要求信号声明类兼容方法声明类
+  （`Node` 信号不能连 `Node2D` 方法，`Node` 方法可以）；
 - `connect` undo 后断开且不再投递，redo 恢复投递；`persistent=true` 的 `probe_signal`
   连接写入 save-as 后的场景文件；`persistent=false` 的 `runtime_signal` 不写入文件
   （断言从磁盘重新加载 `PackedScene.get_state()`，而不是读同会话里仍打开的 tab）；
@@ -266,11 +274,13 @@ G3 真机断言覆盖：
 - `scene.open` 切回旧场景后读到磁盘旧状态，再打开保存后的场景能读回 `Batch0`；
 - `scene.query` 返回当前编辑场景的真实 `scene_path`。
 
-**已知未覆盖**：G0 本轮没有作为 G3 门禁重跑；最近一次 G0 重跑出现 patch 门限/退出码波动，
-需要单独归因，不能把 G0 写成当前全绿。G3b 的 `resource.mutate` 只改内存，不写盘、不进 Undo。
-L1 本切片未重跑（最近一次是节点句柄切片的 `tests=yes` 构建）；G1/G2/G3a/G3b/C6 已在同一份普通
-v2-only 构建上重跑通过（见上表）。场景版本是全局 epoch，跨场景的精确版本隔离未做；
-组名只校验 strip 后非空，未限制字符集；`connect` 仍未校验信号参数与目标方法签名。
+**已知未覆盖**：G0 本轮重跑失败（`1 MB patch p50=58.407 ms > 30 ms`）；同一台机器上切回
+HEAD 基线二进制重测为 `80.651 ms`，说明失败来自当前主机负载而非本切片改动，
+不能把 G0 写成当前全绿。G3b 的 `resource.mutate` 只改内存，不写盘、不进 Undo。
+L1 已在 `tests=yes` 构建上重跑（5 组 / 108 断言，0 失败）；G1/G2/G3a/G3b/C6 已在同一份
+普通 v2-only 构建上重跑通过（见上表）。场景版本已按 `UndoRedo` 历史隔离；
+组名只校验 strip 后非空，未限制字符集；`connect` 已校验参数个数、默认参数、
+Variant 类型与 Object 继承关系。
 
 ## 5. 复现步骤
 
@@ -316,7 +326,7 @@ L1 需要 `tests=yes` 构建；跑完后建议重新做一次普通构建，避�
 
 ### 6.2 真机证据
 
-`tests/g3b_smoke.py` 97 项断言覆盖：
+`tests/g3b_smoke.py` 102 项断言覆盖：
 
 - 只读档可见 `resource.query/release/import_status`，写档可见
   `resource.mutate/save/import`，危险档不扩权；
@@ -329,6 +339,9 @@ L1 需要 `tests=yes` 构建；跑完后建议重新做一次普通构建，避�
 - 缺失资源查询不改 base 资源 sha256；
 - `resource.import` dry-run 不建任务；异步成功任务从 `queued` 到 `done`，
   成功导入生成 `.import` 且源文件 sha256 不变；
+- 单任务路径数达到 8 时，非 dry-run 未确认请求返回 `confirmation_required`，
+  `data.reason=bulk_import`、`path_count=8`、`path_threshold=8` 且不建任务；
+  带 `confirm_token` 重试后任务受理，8 条路径全部 `done`；
 - 同时提交 8 个任务全部受理，第 9 个返回 `busy`；8 个任务随后全部 `done`；
 - 损坏 PNG 导入任务 `failed` 且带 `error`，源文件 sha256 不变；同步导入返回
   `process_failed` 且 `failed=1`；
@@ -355,11 +368,15 @@ L1 需要 `tests=yes` 构建；跑完后建议重新做一次普通构建，避�
   旧句柄返回 `stale_handle`；undo 恢复节点不会复活旧句柄，需重新查询；
 - 没有独立的 `scene.release` 工具；句柄随会话关闭释放，超过 4096 上限时先清理
   已失效条目，仍满则返回 `too_large`；
-- `scene_version` 是 `AgentHost` 的全局编辑历史 epoch，不是单场景版本；其它场景历史
-  的提交/undo/redo 也可能让当前场景的 `base_version` 冲突。这是保守失败，不会放过
-  同场景的过期写；按场景分别计数留给后续切片；
-- `connect` 只校验源信号和目标方法存在，不校验信号参数与目标方法的完整类型签名；
-  真正 emit 时仍由引擎按 GDScript/C++ 规则处理参数不匹配。
+- `resource.import` 单任务路径数达到 8 时触发动态确认门（`reason=bulk_import`）；
+  这是性能/误操作保护，不是安全边界；阈值是固定常量，不随项目规模自适应；
+- `scene_version` 按当前场景对应的 `UndoRedo` 历史对象隔离计数；切换场景再切回，
+  原场景 token 保持，其它场景编辑不会造成当前场景的保守冲突。历史对象销毁后
+  对应条目随 `AgentHost` 反初始化清理，不持久化；
+- `connect` 按编辑器连接对话框的规则校验目标方法签名：信号参数个数必须落在
+  目标方法的 `[必填参数, 总参数]` 区间，双方类型都非 NIL 时必须一致，
+  Object 类型要求信号声明类是方法声明类的父类；脚本方法的同名重载取
+  `ClassDB`/脚本方法表中的最后一项（最派生实现）。运行期仍以引擎实际调用为准。
 - 动态确认门只对“工具主动返回 `confirmation_required`”生效；静态确认工具仍由
   `request_confirmation` 直接签发。客户端不能预先为动态门申请 token，必须先拿到首次
   工具回包里的 `confirm_token`。
@@ -367,7 +384,8 @@ L1 需要 `tests=yes` 构建；跑完后建议重新做一次普通构建，避�
 
 ## 7. 下一步
 
-1. 如需要，补按场景隔离的版本计数；评估把动态确认门扩展到其它批量写工具；
+1. 场景句柄 4096 上限目前由 `SceneNodeStore` 强制，但单次 `scene.query` 最多返回
+   2000 个节点，专门的 4096+ 节点真机压测尚未加入常规回归；
 2. 资源导入后续：按需把状态接到统一事件流（当前轮询），并补多文件/大批量压测；
 3. L1 在每次代码改动后用 `tests=yes` 构建重跑，随后恢复普通构建；
 4. 单独归因 G0 patch 门限/退出码波动，不把 G0 写成当前全绿。

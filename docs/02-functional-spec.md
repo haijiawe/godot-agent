@@ -1,6 +1,6 @@
 # 02 · v2 功能规格：按职能域拆解
 
-> 状态：**G0 已实现并验收；G1 内核已实现并验收（L2 32 + L3 79）；G2 patch 边界、`workspace.search`、`workspace.diagnostics`、CodeService 符号索引与 Git 检查点切片已实现并验收（103 项真机）；C6 游戏进程已补齐（3 档 × 20 断言，连续 3 次）；G3a 场景 `scene.mutate/open/save`、节点句柄、`scene_version/base_version`、信号连接、节点组与场景实例化 171 项、G3b 资源生命周期与异步导入 97 项已通过**。本文回答“每个职能域负责什么、接口是什么、状态归谁、
+> 状态：**G0 已实现并验收；G1 内核已实现并验收（L2 32 + L3 79）；G2 patch 边界、`workspace.search`、`workspace.diagnostics`、CodeService 符号索引与 Git 检查点切片已实现并验收（103 项真机）；C6 游戏进程已补齐（3 档 × 20 断言，连续 3 次）；G3a 场景 `scene.mutate/open/save`、节点句柄、按 `UndoRedo` 历史隔离的 `scene_version/base_version`、信号连接与参数签名校验、节点组与场景实例化 184 项、G3b 资源生命周期与异步导入（含 8 路径批量导入确认门）102 项已通过**。本文回答“每个职能域负责什么、接口是什么、状态归谁、
 > 失败怎么表现、怎么验收”。实现顺序和阶段见 [00-plan.md](00-plan.md)，G0 的最小切片见
 > [01-g0-contracts.md](01-g0-contracts.md)，G1 证据见 [05-g1-acceptance.md](05-g1-acceptance.md)，G2 切片证据见
 > [06-g2-patch-acceptance.md](06-g2-patch-acceptance.md)。三份文档冲突时：01 管 G0 参数，本文管长期职责，
@@ -529,10 +529,10 @@ git.restore { checkpoint_id, paths[]?, force? }
 - 句柄不持久化，不跨会话复用；同一会话对同一节点复用同一句柄；句柄上限 4096；
 - 查询默认不带句柄；`include_handles=true` 时给返回的每个节点发 `handle`。
   写操作优先用逻辑路径，批量时可用句柄减少重复解析；
-- 场景版本 token 由 `AgentHost` 维护，是单调全局编辑历史 epoch；`scene.query` 只在
-  当前编辑场景返回 `scene_version`，`scene.mutate` 的 `base_version` 必须与当前 token
-  相等才继续，否则返回 `conflict` + `scene_version_mismatch`。token 不持久化，
-  任何已连接场景历史的提交/undo/redo 都会使其增长。
+- 场景版本 token 由 `AgentHost` 按当前场景对应的 `UndoRedo` 历史隔离维护，是单调计数；
+  `scene.query` 只在当前编辑场景返回 `scene_version`，`scene.mutate` 的 `base_version`
+  必须与当前 token 相等才继续，否则返回 `conflict` + `scene_version_mismatch`。
+  token 不持久化；该历史对象的提交/undo/redo 会使其增长，其它场景的编辑不会。
 
 ### 6.4 查询
 
@@ -567,10 +567,12 @@ scene.mutate {
 → { applied, undo_seq, scene_version, steps[], warnings[], removed?, removed_subtree? }
 ```
 
-G3a 已落地以上操作、`scene.open` / `scene.save`、节点句柄租约、`base_version`
-乐观并发校验、信号连接、节点组与场景实例化；`create` 的 `type` 与 `scene_path`
-必须恰好一个。批量 delete 超过阈值（2 个 delete 操作或 10 个节点）时返回
-`confirmation_required`，由 host 签发一次性 `confirm_token`，携带后重试才提交。
+G3a 已落地以上操作、`scene.open` / `scene.save`、节点句柄租约、按 `UndoRedo` 历史
+隔离的 `base_version` 乐观并发校验、信号连接与参数签名校验、节点组与场景实例化；
+`create` 的 `type` 与 `scene_path` 必须恰好一个。批量 delete 超过阈值（2 个 delete
+操作或 10 个节点）时返回 `confirmation_required`，由 host 签发一次性 `confirm_token`，
+携带后重试才提交。`resource.import` 单任务达到 8 条路径时同样走动态确认门
+（`reason=bulk_import`）。
 G3b 已补 `OBJECT` 属性值：接受 `{"handle": N}`，`null` 清空；资源句柄必须属于当前会话且通过
 `PROPERTY_HINT_RESOURCE_TYPE` 的类型校验，否则返回 `invalid_params`。
 
@@ -583,7 +585,9 @@ G3b 已补 `OBJECT` 属性值：接受 `{"handle": N}`，`null` 清空；资源�
 - 删除父节点后，整棵子树的句柄都失效；undo 恢复节点也不会复活旧句柄，需重新查询；
 - `base_version` 与当前 `scene_version` 不等返回 `conflict` + `scene_version_mismatch`，
   不修改场景；传 `0` 或负数返回 `invalid_params`；`dry_run` 返回当前版本但不改变它；
-- `connect` 校验源信号与目标方法存在；重复连接返回 `conflict` + `already_connected`；
+  版本按当前场景对应的 `UndoRedo` 历史隔离，切场景/切回不会串版本；
+- `connect` 校验源信号与目标方法存在，并校验参数个数、默认参数、Variant 类型与
+  Object 继承关系；重复连接返回 `conflict` + `already_connected`；
   `persistent` 默认 true，连接/断开进 Undo，保存场景时保留持久连接。
 
 规则：
