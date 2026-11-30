@@ -4,10 +4,11 @@
 
 ## 当前阶段
 
-**G0 已实现并真机验收；G1 内核已实现并验收（L2 32 + L3 79）；G2 已开始：patch 边界 44 项 + `workspace.search` 搜索切片 13 项，共 57 项真机连续 3 次通过（含 W6 回滚），工具契约已收口到 `specs/` 生成器**：v2 分支已有
+**G0 已实现并真机验收；G1 内核已实现并验收（L1 5 组/99 断言 + L2 32 + L3 79）；G2 已开始：patch 边界 44 项 + `workspace.search` 搜索切片 13 项，共 57 项真机连续 3 次通过（含 W6 回滚），工具契约已收口到 `specs/` 生成器**：v2 分支已有
 `engine/modules/agent/`、可运行构建、6 个产品工具与 G1 会话/能力位/确认门内核。
 G1 证据见 `docs/05-g1-acceptance.md`；G2 切片证据见 `docs/06-g2-patch-acceptance.md`。
-L1 原生单测、G2 的 CodeService/Git 与游戏模式 C6 仍是待补项。
+L1 已覆盖参数收敛、能力位/可见性、token 参数摘要、tier 截断、patch 文本与解析。
+G2 的 CodeService/Git 与游戏模式 C6 仍是待补项。
 不要把文档里的 G2–G7 计划写成“已实现”，也不要引用 v1 的测试结果冒充 v2。
 
 ## 硬规则
@@ -39,6 +40,18 @@ L1 原生单测、G2 的 CodeService/Git 与游戏模式 C6 仍是待补项。
 ```text
 python tools/check.py          # 工具契约 + Python 语法；每次改工具/脚本后跑
 python tests/g1_contract.py    # G1 L2 假服务端 32 条
+```
+
+原生单测（Godot `tests=yes` 测试二进制，不建工程、不启动场景）：
+
+```powershell
+cd D:\godot-master\godot-master
+$env:PYTHONPATH="$env:TEMP\scons_pkg"
+D:\Dev\Python315\python.exe -c "import sys; from SCons.Script import main; sys.exit(main())" `
+  platform=windows target=editor accesskit=no d3d12=no `
+  module_agenthost_enabled=no module_agent_enabled=yes tests=yes -j6
+.\bin\godot.windows.editor.x86_64.console.exe --test --test-case="*[Agent]*"
+# [doctest] test cases: 5 | 5 passed | 0 failed
 ```
 
 真机回归（需要 `bin/godot.windows.editor.x86_64.console.exe`）：

@@ -2,6 +2,7 @@
 
 #include "core/capability.h"
 #include "core/error/error_macros.h"
+#include "core/io/json.h"
 #include "core/os/os.h"
 #include "core/session.h"
 #include "core/string/print_string.h"
@@ -220,13 +221,6 @@ bool ToolRegistry::validate_args(const ToolDef &p_def, const Dictionary &p_args,
 			continue;
 		}
 		const Variant value = p_args[key];
-		if (!variant_matches(spec.type, value)) {
-			r_param = key;
-			r_expected = param_type_name(spec.type);
-			r_got = Variant::get_type_name(value.get_type());
-			r_reason = "expected " + r_expected + ", got " + r_got;
-			return false;
-		}
 		if (spec.type == ParamType::INT) {
 			int64_t iv = 0;
 			if (!coerce_integer(value, iv)) {
@@ -244,7 +238,16 @@ bool ToolRegistry::validate_args(const ToolDef &p_def, const Dictionary &p_args,
 				return false;
 			}
 			r_out[key] = iv;
-		} else if (spec.type == ParamType::ARRAY_STRING) {
+			continue;
+		}
+		if (!variant_matches(spec.type, value)) {
+			r_param = key;
+			r_expected = param_type_name(spec.type);
+			r_got = Variant::get_type_name(value.get_type());
+			r_reason = "expected " + r_expected + ", got " + r_got;
+			return false;
+		}
+		if (spec.type == ParamType::ARRAY_STRING) {
 			Array normalized;
 			if (value.get_type() == Variant::PACKED_STRING_ARRAY) {
 				const PackedStringArray packed = value;
@@ -261,6 +264,20 @@ bool ToolRegistry::validate_args(const ToolDef &p_def, const Dictionary &p_args,
 		}
 	}
 	return true;
+}
+
+String args_digest(const Dictionary &p_args) {
+	return JSON::stringify(normalize_json_value(p_args), "", true).sha256_text();
+}
+
+bool tool_visible(const CapabilitySet &p_capabilities, int p_max_tier, const ToolDef &p_def) {
+	if (p_max_tier < CapabilitySet::tier_rank(p_def.tier)) {
+		return false;
+	}
+	if (!p_capabilities.has_name(p_def.capability)) {
+		return false;
+	}
+	return p_capabilities.has_all(p_def.requires);
 }
 
 } // namespace agent

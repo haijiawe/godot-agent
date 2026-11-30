@@ -14,7 +14,7 @@
 | G0 实现 | `engine/modules/agent/` C++ 模块、原生 `AgentDock`、G0 的 5 个产品工具、runtime 进程管理、编辑器插件探针、Python 验收驱动 |
 | G0 验收 | G0 当时连续 3 轮 10/10；无头截图 `unsupported`；120 帧空闲 p50=0 µs、max=1 µs |
 | G1 实现 | 会话、12 能力位、`requires[]`、确认门 token、取消、软超时、写串行、512 条审计；G1 当时 5 个产品工具 |
-| G1 验收 | L2 假服务端 32 条；L3 真机 79 条连续 3 次 0 失败；G2 加 `workspace.search` 后按 8/4/6/8 重新通过一次 |
+| G1 验收 | L1 原生单测 5 组/99 断言；L2 假服务端 32 条；L3 真机 79 条连续 3 次 0 失败；G2 加 `workspace.search` 后按 8/4/6/8 重新通过一次 |
 | G2 实现 | `workspace.apply_patch` 支持 update/delete、`base_hashes`、批量原子性、幂等重放、W6 回滚；`sha256_hex` 修复为固定 64 位；新增 `workspace.search` 的 text/regex/symbol、include/exclude、上下文、游标分页 |
 | G2 验收 | patch 44 项 + search 切片 13 项，合计 57 项连续 3 次 0 失败（含 W6）；G1 L2 32 / L3 79；G0 累计 3 轮 10/10（窗口态启动有抖动） |
 | G2 契约 | `specs/capabilities.toml` + `specs/tools/*.toml` 为单一来源；`tools/gen-tool-specs.py` 生成 `register_tools.cpp`；`tools/check.py` 无引擎门通过（6 工具 / 12 能力位 / 6 个 Python 文件） |
@@ -84,17 +84,18 @@ G1 只做**协议与权限地基**，没有扩工具面、没有接模型：
 - [x] 同会话写串行：第二个写 `busy`；
 - [x] 审计：`call_id` 可追到 session/tool/args_sha256/code/elapsed_ms/undo_seq/at_ms；
 - [x] 稳定错误码补 `cancelled` / `timeout` / `busy` / `unknown_token`；
+- [x] L1 原生单测 `engine/modules/agent/tests/test_agent.h`（5 组 / 99 断言）：参数收敛、能力位/可见性、token 参数摘要、tier 截断、patch 文本与解析；
 - [x] L2 假服务端 `tests/g1_contract.py`（32 条）；
 - [x] L3 真机探针 `tests/g1_smoke.py` + `tests/fixtures/g1-project`（79 条）。
 
 G1 证据与已知边界见 [docs/05-g1-acceptance.md](docs/05-g1-acceptance.md)。**G1 未覆盖**：
-L1 原生单测、游戏模式 C6、执行中取消、60 s TTL 真实等待、legacy
+游戏模式 C6、执行中取消、60 s TTL 真实等待、legacy
 `confirm=true` 去留。`workspace.apply_patch` 的 update/delete、`base_hashes`、批量冲突与幂等重放
 已由 G2 切片补上，见 [docs/06-g2-patch-acceptance.md](docs/06-g2-patch-acceptance.md)；W6 已用“第二个目标只读 → rename 失败 → 回滚第一个”真机覆盖。
 
 ## 4.1 下一步：G2
 
-1. 建 L1 原生单测入口（参数收敛、能力位、token 摘要、tier 截断）；
+1. ~~建 L1 原生单测入口（参数收敛、能力位、token 摘要、tier 截断）~~ → 已完成：`engine/modules/agent/tests/test_agent.h`，5 组 / 99 断言；
 2. ~~补 `workspace.apply_patch` 的 update/delete、`base_hashes`、批量冲突~~ → 已完成，证据在 06；
 3. ~~建 `specs/` 与工具契约生成器，让 `ToolDef`/错误码/文档同源~~ → 已完成：`specs/README.md`、`tools/gen-tool-specs.py`、`tools/check.py`；
 4. ~~补多文件“已替换后失败”的故障注入，证明 W6 回滚~~ → 已完成，57 项 G2（patch 44 + search 13）连续 3 次通过；
@@ -137,6 +138,6 @@ G2 通过前不要做完整 Workbench、不要做场景批量 mutate、不要接
 
 ## 7. 下一步的唯一动作
 
-先建 L1 原生单测入口，再进入 CodeService / 诊断 10 例 / Git 检查点；`workspace.search` 已完成。
+L1 原生单测已建（5 组 / 99 断言）；下一步进入 CodeService / 诊断 10 例 / Git 检查点。
 G1/G2 已实现细节只改 bug，不扩新工具面。
 任何新工具都要先改 `specs/tools/*.toml` 并跑生成器；任何“通过”都要附命令、通过数和原始日志路径。

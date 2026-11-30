@@ -151,7 +151,7 @@ AgentSession *AgentHost::_create_session(const String &p_tier, bool p_default) {
 	session->tier = p_tier;
 	session->mode = _mode_name();
 	session->capabilities = requested.intersect(capabilities);
-	session->max_tier = MIN(CapabilitySet::tier_rank(p_tier), CapabilitySet::tier_rank(host_tier));
+	session->max_tier = CapabilitySet::effective_tier_rank(p_tier, host_tier);
 	session->created_ms = OS::get_singleton()->get_ticks_msec();
 	sessions[session->id] = session;
 	if (p_default) {
@@ -187,13 +187,7 @@ void AgentHost::_destroy_session(AgentSession *p_session) {
 }
 
 bool AgentHost::_tool_visible(const AgentSession &p_session, const ToolDef &p_def) const {
-	if (p_session.max_tier < CapabilitySet::tier_rank(p_def.tier)) {
-		return false;
-	}
-	if (!p_session.capabilities.has_name(p_def.capability)) {
-		return false;
-	}
-	return p_session.capabilities.has_all(p_def.requires);
+	return agent::tool_visible(p_session.capabilities, p_session.max_tier, p_def);
 }
 
 bool AgentHost::_is_write_tool(const ToolDef &p_def) const {
@@ -574,7 +568,7 @@ Dictionary AgentHost::request_confirmation(const String &p_session_id, const Str
 		return ToolResult::failure(err::INVALID_PARAMS, reason, data).to_dictionary();
 	}
 	_prune_confirmations();
-	const String digest = JSON::stringify(normalize_json_value(validated), "", true).sha256_text();
+	const String digest = args_digest(validated);
 	Confirmation *confirmation = memnew(Confirmation);
 	confirmation->session_id = session->id;
 	confirmation->tool = String(p_name);
@@ -672,7 +666,7 @@ ToolResult AgentHost::_call_tool_in_session(const String &p_session_id, const St
 				data["fix"] = "request_confirmation() again; tokens are single-use and bound to one session";
 				return ToolResult::failure(err::UNKNOWN_TOKEN, "confirmation token is unknown, expired or already used", data);
 			}
-			const String digest = JSON::stringify(normalize_json_value(validated), "", true).sha256_text();
+			const String digest = args_digest(validated);
 			if (confirmation->args_sha256 != digest) {
 				Dictionary data;
 				data["tool"] = String(p_name);
@@ -780,7 +774,7 @@ ToolResult AgentHost::_call_tool_in_session(const String &p_session_id, const St
 	audit_entry["call_id"] = call_id;
 	audit_entry["session_id"] = session->id;
 	audit_entry["tool"] = String(p_name);
-	audit_entry["args_sha256"] = JSON::stringify(normalize_json_value(validated), "", true).sha256_text();
+	audit_entry["args_sha256"] = args_digest(validated);
 	audit_entry["ok"] = result.ok;
 	audit_entry["code"] = result.code;
 	audit_entry["elapsed_ms"] = elapsed_us / 1000;

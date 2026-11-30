@@ -1,8 +1,8 @@
 # 05 · G1 内核验收：会话、能力位、ABI 与确认门
 
-> 状态：**G1 内核已实现并验收**。L2 假服务端 32 条、L3 真机 79 条通过；G0 在 G1 代码上三轮 10/10 无退化。
-> L1 原生单测与游戏进程 C6 仍列为 G1 已知边界（§6），不写成“全部完成”；
-> specs 生成器已在 G2 建成，§6.10 保留的是 G1 当时的缺口记录。
+> 状态：**G1 内核已实现并验收**。L1 原生单测 5 组 / 99 断言、L2 假服务端 32 条、L3 真机 79 条通过；G0 在 G1 代码上三轮 10/10 无退化。
+> 游戏进程 C6 仍列为 G1 已知边界（§6），不写成“全部完成”；
+> specs 生成器已在 G2 建成，§6.9 保留的是 G1 当时的缺口记录。
 > 验收对象：`E:\GitHub\我的项目\godot-agent-v2-wt` 工作树（分支 `v2`），引擎 `D:\godot-master\godot-master`。
 > G1 验收时工具面是 G0 的 5 个产品工具；G2 增加 `workspace.search` 后当前为 6 个，G1 探针在
 > 新工具面下按默认 8 / 只读 4 / 写档 6 / 危险档 8 重新通过。`probe.*` 只在 `--agent-contract-probe` 下注册，不是产品工具。
@@ -33,6 +33,36 @@ D:\Dev\Python315\python.exe -c "import sys; from SCons.Script import main; sys.e
 
 结果：`%TEMP%\agent-build-30.log` 末尾 `scons: done building targets.`，耗时 14.35 s；
 产出 `bin\godot.windows.editor.x86_64.exe` / `.console.exe`，版本 `4.8.beta.custom_build`。
+
+## 2.1 L1：原生单测
+
+`engine/modules/agent/tests/test_agent.h` 走 Godot 模块 doctest 入口（`tests=yes` + `--test`），
+不建工程、不启动场景。覆盖 5 组：
+
+| 组 | 断言重点 |
+|---|---|
+| 能力位 | 12 位掩码、`read_only/write/danger/full`、`intersect`、`tier_rank` |
+| 可见性 | tier 上限、capability、`requires[]` 三者同时满足才可见 |
+| 参数收敛 | 默认值、整数值 FLOAT → INT、范围拒绝、ARRAY_STRING 归一化、unknown/missing/type |
+| token 参数摘要 | 键序无关、整数值 FLOAT 归一化、变更后摘要变化、64 位 |
+| patch | CRLF 行拆分、末尾换行、unified diff 解析、空 patch/rename 拒绝 |
+
+```powershell
+cd D:\godot-master\godot-master
+$env:PYTHONPATH="$env:TEMP\scons_pkg"
+D:\Dev\Python315\python.exe -c "import sys; from SCons.Script import main; sys.exit(main())" `
+  platform=windows target=editor accesskit=no d3d12=no `
+  module_agenthost_enabled=no module_agent_enabled=yes tests=yes -j6
+.\bin\godot.windows.editor.x86_64.console.exe --test --test-case="*[Agent]*"
+```
+
+结果：`%TEMP%\agent-tests-build-5.log` 构建 exit 0；
+`%TEMP%\agent-tests-run-2.log` 为 `test cases: 5 | 5 passed | 0 failed`、
+`assertions: 99 | 99 passed | 0 failed`、`Status: SUCCESS!`。
+
+首轮 `agent-tests-run-1.log` 为 95/99，抓到一个真实缺陷：`INT` 参数的整数值 `FLOAT`（`2.0`）
+在 `variant_matches()` 阶段被拒，根本到不了 `coerce_integer()`。已把 `INT` 收敛分支前置，
+并让 `AgentHost` 的可见性、tier 截断、参数摘要复用 `tool_visible` / `effective_tier_rank` / `args_digest`。
 
 ## 3. L2：无引擎假服务端
 
@@ -101,31 +131,31 @@ D:\Dev\Python315\python.exe tests\g0_smoke.py --runs 3
 
 ## 6. 已知边界（不得当成已完成）
 
-1. **L1 原生单测未建**：`engine/modules/agent/tests/` 仍为空；当前用 L2 参考实现 + L3 真机覆盖。
-   G1 出口因此记为“L2+L3 通过”，不记“单测全绿”。
-2. **超时是软截止**：`timeout_ms` 只在工具开始前/结束后判定；`workspace.apply_patch` 有取消检查点，
+1. **超时是软截止**：`timeout_ms` 只在工具开始前/结束后判定；`workspace.apply_patch` 有取消检查点，
    没有 deadline 检查点；1 MB patch 的验收就是“执行后超时但结果成功、副作用如实报告”。
-3. **60 s TTL 未真实等待**：只验证 TTL 字段、篡改、复用、跨会话；未做 sleep 60 s 的过期测试。
-4. **legacy 布尔确认仍在**：`call_tool(..., confirm=true)` 不经过 token，为 G0 兼容保留；
+2. **60 s TTL 未真实等待**：只验证 TTL 字段、篡改、复用、跨会话；未做 sleep 60 s 的过期测试。
+3. **legacy 布尔确认仍在**：`call_tool(..., confirm=true)` 不经过 token，为 G0 兼容保留；
    新产品路径应使用 `request_confirmation` + `call_tool_ex(confirm_token)`。是否废弃尚未拍板。
-5. **取消只测“调用前”**：同步主线程没有自然的“执行中取消”入口；未构造在 patch 原子替换期间取消的用例。
+4. **取消只测“调用前”**：同步主线程没有自然的“执行中取消”入口；未构造在 patch 原子替换期间取消的用例。
    已验证取消后不再派发、`call_count` 不增、runtime 子进程被停止。
-6. **关闭会话不立即清 token**：已签发未使用的 token 依赖下一次请求的 `_prune_confirmations()` 清理。
-7. **探针工具不是产品面**：`probe.requires_git` / `probe.reenter_write` 只在 `--agent-contract-probe` 注册；
+5. **关闭会话不立即清 token**：已签发未使用的 token 依赖下一次请求的 `_prune_confirmations()` 清理。
+6. **探针工具不是产品面**：`probe.requires_git` / `probe.reenter_write` 只在 `--agent-contract-probe` 注册；
    生产启动不出现。`requires[]` 与 `busy` 的验收依赖它们，需在后续用真实工具替代或保留为测试入口。
-8. **C6 游戏模式未在 G1 套件覆盖**：G1 探针跑的是 headless 编辑器；`editor.*` 隐藏与游戏进程不崩
+7. **C6 游戏模式未在 G1 套件覆盖**：G1 探针跑的是 headless 编辑器；`editor.*` 隐藏与游戏进程不崩
    仍由后续 G4 回归负责。
-9. **`session.mode` 只断言 headless**：G1 探针检查 `mode=="headless"`；真窗口/游戏进程的模式
+8. **`session.mode` 只断言 headless**：G1 探针检查 `mode=="headless"`；真窗口/游戏进程的模式
    与 `editor.*` 隐藏仍由后续 G4 回归负责。
-10. **G1 当时没有 specs 生成器**：`docs/03` 说 G1 建立后生效；G2 已建
-    `specs/tools/*.toml` + `tools/gen-tool-specs.py`，工具元数据以生成器为准。
-11. **`get_session()` 不返回 `capped`**：只有 `create_session()` 返回；权威字段是 `max_tier`。
-12. **patch 的 update/delete、`base_hashes`、批量冲突与 W6 回滚已由 G2 覆盖**：见 [06-g2-patch-acceptance.md](06-g2-patch-acceptance.md)；
+9. **G1 当时没有 specs 生成器**：`docs/03` 说 G1 建立后生效；G2 已建
+   `specs/tools/*.toml` + `tools/gen-tool-specs.py`，工具元数据以生成器为准。
+10. **`get_session()` 不返回 `capped`**：只有 `create_session()` 返回；权威字段是 `max_tier`。
+11. **patch 的 update/delete、`base_hashes`、批量冲突与 W6 回滚已由 G2 覆盖**：见 [06-g2-patch-acceptance.md](06-g2-patch-acceptance.md)；
     搜索切片也已实现并验收（57 项 G2 真机）。
+12. **L1 只覆盖纯逻辑层**：`PathSandbox::init()` 依赖 `ProjectSettings`/`OS`，未在 doctest 中构造；
+    路径逃逸仍以 L2/L3 与 `workspace.read` 真机用例为准。
 
 ## 7. 下一步（G2）
 
-1. 建 L1 原生单测入口（至少参数收敛、能力位、token 摘要、tier 截断）；
+1. ~~建 L1 原生单测入口（至少参数收敛、能力位、token 摘要、tier 截断）~~ → 已完成：`engine/modules/agent/tests/test_agent.h`，5 组 / 99 断言；
 2. **patch 边界已补**：update/delete、`base_hashes`、批量原子性、幂等重放、W6 回滚见 [06-g2-patch-acceptance.md](06-g2-patch-acceptance.md)；
 3. ~~建 `specs/` 与工具契约生成器~~ → 已完成；
 4. ~~实现 `workspace.search`~~ → 已完成（text/regex/symbol、过滤、上下文、游标分页）；

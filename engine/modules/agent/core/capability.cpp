@@ -120,6 +120,12 @@ int CapabilitySet::tier_rank(const String &p_tier) {
 	return 0;
 }
 
+int CapabilitySet::effective_tier_rank(const String &p_requested, const String &p_host) {
+	const int requested = tier_rank(p_requested);
+	const int host = tier_rank(p_host);
+	return requested < host ? requested : host;
+}
+
 CapabilitySet CapabilitySet::from_tier(const String &p_tier) {
 	if (p_tier == "read-only") {
 		return read_only();

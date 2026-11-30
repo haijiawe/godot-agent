@@ -39,6 +39,7 @@ struct CapabilitySet {
 	static bool valid_name(const String &p_name);
 	static bool has_name_static(const String &p_name);
 	static int tier_rank(const String &p_tier);
+	static int effective_tier_rank(const String &p_requested, const String &p_host);
 	static CapabilitySet from_tier(const String &p_tier);
 	static CapabilitySet read_only();
 	static CapabilitySet write();

@@ -178,7 +178,8 @@ G0 的“3 轮通过”按 3 次完整通过计，不按 6 次尝试全绿计。
 6. **`symbol` 只覆盖 GDScript 声明关键字**：不覆盖 C++、C#、JSON、`.tscn` 引用等跨语言符号。
 7. **正则防护是保守启发式**：拒绝嵌套量词、反向引用和递归模式，但不能证明所有正则
    都不会回溯爆炸；单文件 1 MiB 上限是第二道约束。
-8. **L1 原生单测仍未建**：本切片用 L2 参考实现 + L3 真机覆盖，不记“单测全绿”。
+8. **L1 原生单测已补（2026-11-30）**：`engine/modules/agent/tests/test_agent.h` 5 组 / 99 断言，
+   覆盖参数收敛、能力位/可见性、token 参数摘要、tier 截断、patch 文本与解析；证据见 [05-g1-acceptance.md](05-g1-acceptance.md) §2.1。
 9. **G2 其余项未做**：CodeService、诊断 10 例、Git checkpoint/restore；
    `specs/` 工具契约生成器已完成，见 [specs/README.md](../specs/README.md)。
 10. **G0 窗口态启动抖动**：见 §3.3；后续若要用 G0 做门，需先把启动稳定性单独归因。

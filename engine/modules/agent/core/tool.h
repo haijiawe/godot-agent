@@ -15,6 +15,7 @@ namespace agent {
 
 class AgentHost;
 class CancelToken;
+struct CapabilitySet;
 struct AgentSession;
 
 enum class ParamType {
@@ -150,5 +151,7 @@ public:
 String param_type_name(ParamType p_type);
 bool variant_matches(ParamType p_type, const Variant &p_value);
 Variant normalize_json_value(const Variant &p_value);
+String args_digest(const Dictionary &p_args);
+bool tool_visible(const CapabilitySet &p_capabilities, int p_max_tier, const ToolDef &p_def);
 
 } // namespace agent
