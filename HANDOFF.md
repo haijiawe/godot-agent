@@ -10,14 +10,14 @@
 | 项 | 状态 |
 |---|---|
 | v1 | **冻结**，tag `v1-final`；`main` 只保留 v1 参考，不再加 114 工具面的新功能 |
-| v2 | 分支 `v2`；G0 与 G1 内核已实现并验收；G2 patch、search、diagnostics、CodeService 符号索引与 Git 检查点已验收；文档见 `docs/00`–`06` |
+| v2 | 分支 `v2`；G0 与 G1 内核已实现并验收；G2 patch、search、diagnostics、CodeService 符号索引与 Git 检查点已验收；C6 游戏进程三档已验收；文档见 `docs/00`–`06` |
 | G0 实现 | `engine/modules/agent/` C++ 模块、原生 `AgentDock`、G0 的 5 个产品工具、runtime 进程管理、编辑器插件探针、Python 验收驱动 |
 | G0 验收 | G0 当时连续 3 轮 10/10；无头截图 `unsupported`；120 帧空闲 p50=0 µs、max=1 µs |
 | G1 实现 | 会话、12 能力位、`requires[]`、确认门 token、取消、软超时、写串行、512 条审计；G1 当时 5 个产品工具 |
-| G1 验收 | L1 原生单测 5 组/99 断言；L2 假服务端 32 条；L3 真机 79 条连续 3 次 0 失败；G2 新工具面下按 11/5/7/11 重新通过 |
-| G2 实现 | `workspace.apply_patch` 支持 update/delete、`base_hashes`、批量原子性、幂等重放、W6 回滚；`sha256_hex` 修复为固定 64 位；新增 `workspace.search` 的 text/regex/symbol、include/exclude、上下文、游标分页；`workspace.diagnostics` 接入 `GDScriptAnalyzer`；`workspace.symbols` 用 `GDScriptParser` AST 做只读符号索引、过滤、分页与 `mtime + size` 缓存；`git.checkpoint/restore` 用临时 index + 独立 ref 快照 agent 改过的路径 |
+| G1 验收 | L1 原生单测 5 组/99 断言；L2 假服务端 32 条；L3 真机 79 条连续 3 次 0 失败；G2 新工具面下按 11/5/7/11 重新通过 || G2 实现 | `workspace.apply_patch` 支持 update/delete、`base_hashes`、批量原子性、幂等重放、W6 回滚；`sha256_hex` 修复为固定 64 位；新增 `workspace.search` 的 text/regex/symbol、include/exclude、上下文、游标分页；`workspace.diagnostics` 接入 `GDScriptAnalyzer`；`workspace.symbols` 用 `GDScriptParser` AST 做只读符号索引、过滤、分页与 `mtime + size` 缓存；`git.checkpoint/restore` 用临时 index + 独立 ref 快照 agent 改过的路径 |
 | G2 验收 | patch 44 项 + search 13 项 + diagnostics 10 项 + CodeService 19 项 + Git 17 项，合计 103 项连续 3 次 0 失败（含 W6/W9 与符号缓存）；G1 L2 32 / L3 79；G0 累计 3 轮 10/10（窗口态启动有抖动） |
-| G2 契约 | `specs/capabilities.toml` + `specs/tools/*.toml` 为单一来源；`tools/gen-tool-specs.py` 生成 `register_tools.cpp`；`tools/check.py` 无引擎门通过（9 工具 / 12 能力位 / 6 个 Python 文件） |
+| C6 验收 | 无 `--editor` 游戏进程三档：只读 5 / 写档 6 / 危险 9 个产品工具，每档 20 项断言，连续 3 次 3/3；`editor.*` 为零、`scene.query` 无 `scene_path` 返回 `unsupported`、不崩溃；真窗口危险档一次通过（`tests/c6_game.py`，见 `docs/05` §5.1） |
+| G2 契约 | `specs/capabilities.toml` + `specs/tools/*.toml` 为单一来源；`tools/gen-tool-specs.py` 生成 `register_tools.cpp`；`tools/check.py` 无引擎门通过（9 工具 / 12 能力位 / 7 个 Python 文件） |
 | 当前二进制 | `D:\godot-master\godot-master\bin\godot.windows.editor.x86_64.console.exe`，v2-only |
 | 推送 | 本地 `v2` 与 `origin/v2` 已同步（CodeService 提交 `60a9785`，其后只有文档提交）。2026-11-30 网络恢复后 `git push origin v2` 成功；此前诊断 `5862c17`、`ca1b08f` 与更早 G2 提交已推送 |
 
@@ -90,8 +90,9 @@ G1 只做**协议与权限地基**，没有扩工具面、没有接模型：
 - [x] L3 真机探针 `tests/g1_smoke.py` + `tests/fixtures/g1-project`（79 条）。
 
 G1 证据与已知边界见 [docs/05-g1-acceptance.md](docs/05-g1-acceptance.md)。**G1 未覆盖**：
-游戏模式 C6、执行中取消、60 s TTL 真实等待、legacy
-`confirm=true` 去留。`workspace.apply_patch` 的 update/delete、`base_hashes`、批量冲突与幂等重放
+执行中取消、60 s TTL 真实等待、legacy
+`confirm=true` 去留。游戏模式 C6 已由 `tests/c6_game.py` 补齐（三档 × 20 断言，见 05 §5.1）。
+`workspace.apply_patch` 的 update/delete、`base_hashes`、批量冲突与幂等重放
 已由 G2 切片补上，见 [docs/06-g2-patch-acceptance.md](docs/06-g2-patch-acceptance.md)；W6 已用“第二个目标只读 → rename 失败 → 回滚第一个”真机覆盖。
 
 ## 4.1 下一步：G2
@@ -136,9 +137,10 @@ G2 通过前不要做完整 Workbench、不要做场景批量 mutate、不要接
 - G1 fixture：`tests/fixtures/g1-project`；驱动：`tests/g1_smoke.py`
 - G1 证据：`docs/05-g1-acceptance.md`
 - G2 驱动：`tests/g2_smoke.py`；夹具：`tests/fixtures/g2-project`；证据：`docs/06-g2-patch-acceptance.md`
+- C6 驱动：`tests/c6_game.py`；夹具：`tests/fixtures/g1-project/c6_game.gd` / `c6_game.tscn`；证据：`docs/05-g1-acceptance.md` §5.1
 - GitHub：`https://github.com/haijiawe/godot-agent`
 
 ## 7. 下一步的唯一动作
 
-L1 原生单测已建（5 组 / 99 断言）；G2 诊断 10 项、CodeService 19 项与 Git 检查点 17 项已落地，G2 工作区切片完成。下一步在 G3 场景/资源与 C6 游戏模式之间拍板；G1/G2 已实现细节只改 bug，不扩新工具面。
+L1 原生单测已建（5 组 / 99 断言）；G2 诊断 10 项、CodeService 19 项与 Git 检查点 17 项已落地，G2 工作区切片完成；C6 游戏进程三档已补齐。下一步进入 G3 场景/资源（句柄、批量查询/修改、Undo/Redo），不再在 G1/G2 工具面上加新功能。
 任何新工具都要先改 `specs/tools/*.toml` 并跑生成器；任何“通过”都要附命令、通过数和原始日志路径。

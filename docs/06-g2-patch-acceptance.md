@@ -372,10 +372,15 @@ D:\Dev\Python315\python.exe tests\g2_smoke.py --exe D:\godot-master\godot-master
 # G1
 D:\Dev\Python315\python.exe tests\g1_contract.py
 D:\Dev\Python315\python.exe tests\g1_smoke.py
+
+# C6（无 --editor 的真游戏进程）
+D:\Dev\Python315\python.exe tests\c6_game.py `
+  --exe D:\godot-master\godot-master\bin\godot.windows.editor.x86_64.console.exe --timeout 90
 ```
 
 编译日志：`%TEMP%\agent-build-g2-3.log`（W6 前）、`%TEMP%\agent-build-specs-1.log`
 （契约生成器后）、`%TEMP%\agent-build-search-2.log`（搜索切片后）、
 `%TEMP%\agent-build-diag-final.log`（诊断分析器后）、`%TEMP%\agent-build-git-7.log`
-（Git 检查点 + id 修复后）与 `%TEMP%\agent-build-code-5.log`（CodeService 符号索引后），
+（Git 检查点 + id 修复后）、`%TEMP%\agent-build-code-5.log`（CodeService 符号索引后）与
+`%TEMP%\agent-build-c6-2.log`（C6 模式判断 + `scene.query` 游戏守卫后），
 末尾均为 `scons: done building targets.`。

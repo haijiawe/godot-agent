@@ -1,6 +1,6 @@
 # 02 · v2 功能规格：按职能域拆解
 
-> 状态：**G0 已实现并验收；G1 内核已实现并验收（L2 32 + L3 79）；G2 patch 边界、`workspace.search`、`workspace.diagnostics`、CodeService 符号索引与 Git 检查点切片已实现并验收（103 项真机）**。本文回答“每个职能域负责什么、接口是什么、状态归谁、
+> 状态：**G0 已实现并验收；G1 内核已实现并验收（L2 32 + L3 79）；G2 patch 边界、`workspace.search`、`workspace.diagnostics`、CodeService 符号索引与 Git 检查点切片已实现并验收（103 项真机）；C6 游戏进程已补齐（3 档 × 20 断言，连续 3 次）**。本文回答“每个职能域负责什么、接口是什么、状态归谁、
 > 失败怎么表现、怎么验收”。实现顺序和阶段见 [00-plan.md](00-plan.md)，G0 的最小切片见
 > [01-g0-contracts.md](01-g0-contracts.md)，G1 证据见 [05-g1-acceptance.md](05-g1-acceptance.md)，G2 切片证据见
 > [06-g2-patch-acceptance.md](06-g2-patch-acceptance.md)。三份文档冲突时：01 管 G0 参数，本文管长期职责，
@@ -103,7 +103,8 @@ workspace ─────> core + 引擎 FileAccess/ResourceLoader
 | `headless` | `--headless` 编辑器 | 除截图/视口注入外的编辑器域 | 只读 |
 
 模式由 `Engine::is_editor_hint()` 和启动参数共同决定，不用 `EditorInterface` 单例是否为空判断
-（v1 已踩过：游戏进程里该单例非空但转发会崩）。
+（v1 已踩过：游戏进程里该单例非空但转发会崩）。`headless` 只描述**编辑器**；无 `--editor`
+的游戏进程即使带 `--headless` 也报 `game`。
 
 ---
 
@@ -530,6 +531,8 @@ G0 参数见 01 §3.4。长期规则：
 
 - `scene_path` 给出时只读加载 PackedScene，用 `PackedScene::get_state()` 遍历，不实例化、
   不执行脚本、不切换编辑器当前场景；需要实例化才能拿到的运行期状态不属于查询；
+- `scene_path` 为空时只在编辑器进程读取当前编辑场景；游戏进程返回 `unsupported`，
+  不调用 `EditorInterface`；
 - 属性序列化安全：基础类型原样，数学类型转数组/字符串，Object 只回类型 + 路径；
 - 节点上限 2000，分页；不静默截断；
 - 快照带 `scene_version`；写操作后版本递增，旧快照不可用于写。

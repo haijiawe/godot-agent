@@ -1,7 +1,7 @@
 # 05 · G1 内核验收：会话、能力位、ABI 与确认门
 
 > 状态：**G1 内核已实现并验收**。L1 原生单测 5 组 / 99 断言、L2 假服务端 32 条、L3 真机 79 条通过；G0 在 G1 代码上三轮 10/10 无退化。
-> 游戏进程 C6 仍列为 G1 已知边界（§6），不写成“全部完成”；
+> C6 游戏进程已于 2026-11-30 补齐：`tests/c6_game.py` 三档 × 20 断言，连续 3 次 3/3；真窗口危险档一次通过（§5.1）。
 > specs 生成器已在 G2 建成，§6.9 保留的是 G1 当时的缺口记录。
 > 验收对象：`E:\GitHub\我的项目\godot-agent-v2-wt` 工作树（分支 `v2`），引擎 `D:\godot-master\godot-master`。
 > G1 验收时工具面是 G0 的 5 个产品工具；G2 增加 `workspace.search`、`workspace.diagnostics`、
@@ -132,6 +132,37 @@ D:\Dev\Python315\python.exe tests\g0_smoke.py --runs 3
 一次在系统高负载下的单轮曾出现 scene p50=10.2 ms 的假超预算，空闲重跑 1.8 ms 通过；
 本表三轮均为空闲环境结果，原始日志 `%TEMP%\g0-final-3.log`。
 
+## 5.1 C6 游戏进程（2026-11-30 补齐）
+
+不带 `--editor` 启动真实游戏进程，加载 `tests/fixtures/g1-project/c6_game.tscn`，由游戏内脚本
+`Engine.get_singleton("AgentHost")` 驱动断言；探针不依赖编辑器插件。
+
+```powershell
+cd E:\GitHub\我的项目\godot-agent-v2-wt
+D:\Dev\Python315\python.exe tests\c6_game.py `
+  --exe D:\godot-master\godot-master\bin\godot.windows.editor.x86_64.console.exe --timeout 90
+```
+
+| 档位 | 启动参数 | 产品工具 | 关键断言 | 结果 |
+|---|---|---|---|---|
+| 只读 | 无 | 5 | `mode=="game"`；写/危险工具与 `editor.*` 均不可见；读工具可用 | PASS |
+| 写档 | `--agent-write` | 6 | 写工具可见；`runtime.run` 与 `git.*` 不可见 | PASS |
+| 危险档 | `--agent-allow-danger` | 9 | `runtime.run`、`git.*` 可见；`editor.*` 仍为零 | PASS |
+
+三档每档 20 项断言，连续 3 次 `3/3`；原始日志 `%TEMP%\c6-driver-2.log`、
+`%TEMP%\c6-driver-3.log`、`%TEMP%\c6-driver-4.log`。真窗口危险档另跑一次
+`C6_RESULT=PASS`（日志 `%TEMP%\c6-game-window-1.log`）。
+
+实现上同时收口两处游戏进程风险：
+
+- `AgentHost::_mode_name()` 改为“非编辑器进程一律 `game`”；headless 只作为编辑器子态，
+  所以 G1 的 headless 编辑器仍断言 `headless`，headless 游戏报 `game`；
+- `scene.query` 在无 `scene_path` 时先判 `Engine::is_editor_hint()`，游戏进程返回
+  `unsupported`，不再触碰 `EditorInterface`；带 `scene_path` 的 PackedScene 查询仍可用。
+
+构建 `%TEMP%\agent-build-c6-2.log`（`BUILD_EXIT=0`，只有既有 ANGLE 依赖警告）。
+回归：G1 `79/0`（`%TEMP%\g1-smoke-c6-1.log`）、G2 `103/0`（`%TEMP%\g2-smoke-c6-1.log`）。
+
 ## 6. 已知边界（不得当成已完成）
 
 1. **超时是软截止**：`timeout_ms` 只在工具开始前/结束后判定；`workspace.apply_patch` 有取消检查点，
@@ -144,10 +175,10 @@ D:\Dev\Python315\python.exe tests\g0_smoke.py --runs 3
 5. **关闭会话不立即清 token**：已签发未使用的 token 依赖下一次请求的 `_prune_confirmations()` 清理。
 6. **探针工具不是产品面**：`probe.requires_git` / `probe.reenter_write` 只在 `--agent-contract-probe` 注册；
    生产启动不出现。`requires[]` 与 `busy` 的验收依赖它们，需在后续用真实工具替代或保留为测试入口。
-7. **C6 游戏模式未在 G1 套件覆盖**：G1 探针跑的是 headless 编辑器；`editor.*` 隐藏与游戏进程不崩
-   仍由后续 G4 回归负责。
-8. **`session.mode` 只断言 headless**：G1 探针检查 `mode=="headless"`；真窗口/游戏进程的模式
-   与 `editor.*` 隐藏仍由后续 G4 回归负责。
+7. ~~**C6 游戏模式未在 G1 套件覆盖**~~ → 已补齐：`tests/c6_game.py` 在真实游戏进程跑
+   只读/写档/危险档三档，断言 `editor.*` 不可见且不崩溃（§5.1）。
+8. ~~**`session.mode` 只断言 headless**~~ → 已补齐：headless 编辑器仍为 `headless`；
+   无 `--editor` 的游戏进程（含 `--headless`）为 `game`，见 §5.1。
 9. **G1 当时没有 specs 生成器**：`docs/03` 说 G1 建立后生效；G2 已建
    `specs/tools/*.toml` + `tools/gen-tool-specs.py`，工具元数据以生成器为准。
 10. **`get_session()` 不返回 `capped`**：只有 `create_session()` 返回；权威字段是 `max_tier`。

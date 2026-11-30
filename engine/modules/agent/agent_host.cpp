@@ -199,10 +199,10 @@ bool AgentHost::_is_write_tool(const ToolDef &p_def) const {
 }
 
 String AgentHost::_mode_name() const {
-	if (headless_mode) {
-		return "headless";
+	if (!editor_mode) {
+		return "game";
 	}
-	return editor_mode ? "editor" : "game";
+	return headless_mode ? "headless" : "editor";
 }
 
 String AgentHost::_next_call_id() {

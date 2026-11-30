@@ -1,6 +1,7 @@
 #include "scene/scene_query.h"
 
 #include "agent_host.h"
+#include "core/config/engine.h"
 #include "core/io/file_access.h"
 #include "core/io/resource.h"
 #include "core/io/resource_loader.h"
@@ -351,6 +352,9 @@ ToolResult tool_scene_query(ToolContext &p_ctx) {
 	}
 
 #ifdef TOOLS_ENABLED
+	if (!Engine::get_singleton()->is_editor_hint()) {
+		return ToolResult::failure("unsupported", "the current scene is only available in the editor; pass scene_path");
+	}
 	EditorInterface *ei = EditorInterface::get_singleton();
 	Node *scene_root = ei != nullptr ? ei->get_edited_scene_root() : nullptr;
 	if (scene_root == nullptr) {

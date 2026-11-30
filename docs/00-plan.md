@@ -1,6 +1,6 @@
 # v2 计划：原生 Agent 工作台
 
-> 状态：**G0 最小闭环已完成并验收；G1 内核已实现并验收（L1 5 组 / 99 断言 + L2 32 + L3 79）；G2 patch 边界、`workspace.search`、`workspace.diagnostics`、CodeService `workspace.symbols` 与 Git 检查点切片已实现并验收（103 项真机），工具契约已收口到 `specs/` 生成器；G2 工作区切片完成**。
+> 状态：**G0 最小闭环已完成并验收；G1 内核已实现并验收（L1 5 组 / 99 断言 + L2 32 + L3 79）；G2 patch 边界、`workspace.search`、`workspace.diagnostics`、CodeService `workspace.symbols` 与 Git 检查点切片已实现并验收（103 项真机），C6 游戏进程 3 档 × 20 断言连续 3 次通过，工具契约已收口到 `specs/` 生成器；G2 工作区切片完成**。
 > 目标不是把 P14 改得更复杂，而是用干净架构做一版真正能开发游戏的
 > 原生 agent。旧仓库保留为 v1 参考，不在旧工具面上继续堆补丁。G1 证据见 [05-g1-acceptance.md](05-g1-acceptance.md)，
 > G2 切片证据见 [06-g2-patch-acceptance.md](06-g2-patch-acceptance.md)。
@@ -156,7 +156,7 @@ UI 合并刷新、文件索引缓存、场景快照增量更新。
 | 阶段 | 目标 | 验收 |
 |---|---|---|
 | G0 走通 | 空项目 + 原生 Dock + 5 个工具 + 一个真实任务 | 生成 Player 场景/脚本、运行、截图 |
-| G1 内核 | 会话、能力位、Tool ABI、确认门、取消/超时、审计 | L1 5 组 / 99 断言 + L2 假服务端 32 + L3 真机 79 通过（见 05） |
+| G1 内核 | 会话、能力位、Tool ABI、确认门、取消/超时、审计 | L1 5 组 / 99 断言 + L2 假服务端 32 + L3 真机 79 通过；C6 游戏进程三档 × 20 断言通过（见 05 §5.1） |
 | G2 代码闭环 | Workspace + CodeService + Diff + 诊断 + Git 检查点 | **工作区切片完成**：patch update/delete、`base_hashes`、批量原子性、幂等重放、W6 回滚 + `workspace.search`（text/regex/symbol、过滤、上下文、游标分页）+ `workspace.diagnostics`（parser + analyzer、10 项真机）+ CodeService `workspace.symbols`（AST 符号索引、过滤/分页/缓存，18 项）+ `git.checkpoint/restore`（17 项真机、W9），合计 103 项真机连续 3 次通过；`specs/` 生成器 9 工具 / 12 能力位 |
 | G3 场景/资源 | 批量查询/修改、Undo/Redo、资源生命周期 | 场景/资源回归全绿 |
 | G4 游戏控制 | 起停、输入、时间、截图、日志、游戏命令桥 | 游戏模式真机；命令未注册不可见 |
