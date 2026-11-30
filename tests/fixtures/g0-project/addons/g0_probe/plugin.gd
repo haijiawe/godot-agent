@@ -69,6 +69,8 @@ func _run() -> void:
 		var big_result = host.call_tool("workspace.apply_patch", {"patch": big_patch, "dry_run": false}, false, true)
 		big_times.append((Time.get_ticks_usec() - big_started) / 1000.0)
 		big_ok = big_ok and bool(big_result.get("ok", false))
+		var big_preview := String(big_result.get("data", {}).get("preview", ""))
+		big_ok = big_ok and big_preview.ends_with("...")
 		var cleanup_dir := DirAccess.open("res://")
 		if cleanup_dir != null:
 			cleanup_dir.remove(target)

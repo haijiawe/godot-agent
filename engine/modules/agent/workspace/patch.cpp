@@ -271,7 +271,18 @@ bool split_text_lines(const String &p_text, Vector<String> &r_lines, bool &r_fin
 }
 
 String join_lines(const Vector<String> &p_lines, bool p_final_newline) {
+	int64_t total = 0;
+	for (int i = 0; i < p_lines.size(); i++) {
+		total += p_lines[i].length();
+	}
+	if (p_lines.size() > 1) {
+		total += p_lines.size() - 1;
+	}
+	if (p_final_newline && !p_lines.is_empty()) {
+		total++;
+	}
 	String out;
+	out.reserve(total);
 	for (int i = 0; i < p_lines.size(); i++) {
 		if (i > 0) {
 			out += "\n";

@@ -134,19 +134,31 @@ static Vector<uint8_t> text_to_bytes(const String &p_text, bool p_bom) {
 }
 
 static String preview_of(const String &p_patch) {
-	Vector<String> lines;
-	bool final_newline = false;
-	split_text_lines(p_patch, lines, final_newline);
 	String preview;
-	const int count = MIN(200, lines.size());
-	for (int i = 0; i < count; i++) {
-		if (i > 0) {
+	int line_start = 0;
+	int count = 0;
+	const int length = p_patch.length();
+	for (int i = 0; i <= length; i++) {
+		if (i != length && p_patch[i] != '\n') {
+			continue;
+		}
+		if (i == length && line_start == length) {
+			break;
+		}
+		if (count >= 200) {
+			preview += "\n...";
+			return preview;
+		}
+		if (count > 0) {
 			preview += "\n";
 		}
-		preview += lines[i];
-	}
-	if (lines.size() > 200) {
-		preview += "\n...";
+		int line_end = i;
+		if (line_end > line_start && p_patch[line_end - 1] == '\r') {
+			line_end--;
+		}
+		preview += p_patch.substr(line_start, line_end - line_start);
+		count++;
+		line_start = i + 1;
 	}
 	return preview;
 }

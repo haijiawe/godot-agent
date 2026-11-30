@@ -175,6 +175,7 @@ def check_contract_run(markers: dict[str, object], run_index: int) -> dict[str, 
     require(snapshot.get("dock") is True and snapshot.get("dock_visible") is True, "native Dock is not visible")
 
     patch = markers.get("PATCH_1MB")
+    print(f"  patch_1mb={patch}")
     require(isinstance(patch, dict) and patch.get("ok") is True and patch.get("p50_ms", 9999) <= 30.0, "1 MB patch p50 exceeds 30 ms")
     scene_bench = markers.get("SCENE_1000")
     require(isinstance(scene_bench, dict) and scene_bench.get("ok") is True, "1000 node query failed")
