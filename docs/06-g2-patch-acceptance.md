@@ -1,9 +1,11 @@
-# 06 · G2 工作区切片验收（patch + search + diagnostics）
+# 06 · G2 工作区切片验收（patch + search + diagnostics + Git）
 
-> 状态：**G2 前三个切片（patch 边界、`workspace.search`、`workspace.diagnostics`）已实现并验收；
-> G2 整体未完成**。本文记录 `workspace.apply_patch` 的 update/delete、`base_hashes`、批量原子性、
+> 状态：**G2 的 patch 边界、`workspace.search`、`workspace.diagnostics` 与
+> Git `checkpoint/restore` 已实现并验收；CodeService 仍未做，G2 整体未完成**。
+> 本文记录 `workspace.apply_patch` 的 update/delete、`base_hashes`、批量原子性、
 > dry-run、幂等重放、W6 回滚，`workspace.search` 的文本/正则/符号搜索、过滤、上下文与游标分页，
-> 以及 `workspace.diagnostics` 的 10 项真机诊断。不把 CodeService / Git 检查点写成已完成。
+> `workspace.diagnostics` 的 10 项真机诊断，以及 Git 检查点/恢复的 17 项真机断言。
+> 不把 CodeService 写成已完成。
 
 ## 1. 范围
 
@@ -52,6 +54,21 @@
 | 计数 | `error_count` / `warning_count` 与 `diagnostics[]` 一致 |
 | 缺失/无场景 | 不存在的路径 `not_found`；空 paths 且无编辑场景返回空数组 + `reason="no_active_scene"` |
 | 截断 | `truncated` 字段保留，当前恒 `false`（无文件数/诊断数上限） |
+
+### 1.4 Git `checkpoint` / `restore`
+
+| 项 | 结果 |
+|---|---|
+| `git.checkpoint { message, paths[]? }` | 只接受本会话 `workspace.apply_patch` 成功写过的路径；`paths` 为空表示全部待检查点路径 |
+| 存储 | 悬空提交 + `refs/agent/checkpoints/<id>`；不移动 `HEAD`、不切换分支、不写用户 index |
+| 快照 | 临时 git dir + alternates 复用对象库；`hash-object --no-filters` 逐文件写 blob，`update-index --cacheinfo` 只替换目标路径 |
+| 提交 | `commit-tree` 以当前 `HEAD` 为父，提交信息固定带 `[agent]` 前缀；树上只有目标路径与 HEAD 不同 |
+| 元数据 | `.godot/agent/checkpoints/<id>.json` 记录 `commit`、`created_at`、路径与快照 sha256 |
+| `git.restore { checkpoint_id, paths[]?, force }` | 默认逐路径比较当前内容与检查点 blob；任一冲突且未 `force` → 整批 `conflict`，不写盘 |
+| 冲突 | 检查点有文件但当前缺失/内容不同，或检查点没有文件但当前存在，都算冲突 |
+| `force` | 需确认门 token；覆盖冲突并把 `forced=true` 写进冲突项；写失败按已写路径逆序回滚 |
+| 无仓库 | `unsupported`，不自动 `git init`；项目根不是仓库根也 `unsupported` |
+| 边界 | 单文件 16 MiB、单次 256 路径；只适合文本（patch 链路本身只产出 UTF-8 文本） |
 
 ## 2. 代码改动
 
@@ -114,15 +131,39 @@ dry-run，出现“确认门按写路径签票、工具按读路径不落盘”�
   触发 `UNUSED_VARIABLE`）、`g2_diag_error.gd`（第 4 行缺表达式）、
   `g2_diag_invalid_utf8.bin`（`FF FE` 两字节，触发 `decode_failed`）；
 - `tests/fixtures/g1-project/addons/g1_probe/plugin.gd`：按新工具面把探针计数改为
-  默认 8 / 只读 4 / 写档 6 / 危险档 8。
+  默认 10 / 只读 4 / 写档 6 / 危险档 10。
+
+### 2.7 Git 检查点：不碰用户 index
+
+`engine/modules/agent/workspace/git_service.*` 没有用 `git add` 或 `git stash`，而是：
+
+1. `git init` 一个 `.godot/agent/git-tmp/<id>` 临时仓库，在 `objects/info/alternates`
+   指向真实 `.git/objects`；
+2. `read-tree HEAD` 把基线树填进临时 index；
+3. 对每个 agent 改过的路径，`hash-object -w --no-filters` 读取磁盘字节，
+   `update-index --add --replace --cacheinfo` 只替换这一条；
+4. `write-tree` + `commit-tree` 生成只含目标路径差异的提交；
+5. `fetch` 回真实仓库并写 `refs/agent/checkpoints/<id>`，最后删除临时仓库。
+
+这样用户暂存区、`HEAD`、分支都不动；测试在编辑器启动前把一个新文件 `git add` 进
+暂存区，G2 结束后仍能读到 `git diff --cached --name-only == ["user_staged.txt"]`，
+且检查点提交的 diff 只有 `g2_update.txt`。
+
+`workspace.apply_patch` 成功写盘后只把 `planned[i].changed == true` 的逻辑路径记入
+会话内 journal；`git.checkpoint` 成功后清掉对应路径。journal 不落盘，编辑器重启后
+无法检查点重启前的修改，这是当前边界。
+
+Git 可执行文件优先读环境变量 `GIT_EXECUTABLE`，否则用 `git` 走 PATH。
+本机 PATH 没有 Git，G2 驱动显式把 `D:\Dev\Git\cmd\git.exe` 写进子进程环境。
 
 ## 3. 验收
 
-### 3.1 G2 真机（67 项，连续 3 次）
+### 3.1 G2 真机（84 项，连续 3 次）
 
 ```powershell
 cd E:\GitHub\我的项目\godot-agent-v2-wt
-D:\Dev\Python315\python.exe tests\g2_smoke.py --log %TEMP%\g2-smoke-diag-final-1.log
+$env:GIT_EXECUTABLE="D:\Dev\Git\cmd\git.exe"
+D:\Dev\Python315\python.exe tests\g2_smoke.py --exe D:\godot-master\godot-master\bin\godot.windows.editor.x86_64.console.exe --log %TEMP%\g2-smoke-git-final-1.log
 ```
 
 | 阶段 | 轮次 | 编辑器退出 | checks | failed | 结果 | 日志 |
@@ -138,6 +179,9 @@ D:\Dev\Python315\python.exe tests\g2_smoke.py --log %TEMP%\g2-smoke-diag-final-1
 | 加 diagnostics（67 项） | 1 | 0（4.0 s） | 67 | 0 | PASS | `%TEMP%\g2-smoke-diag-final-1.log` |
 | 加 diagnostics（67 项） | 2 | 0（3.7 s） | 67 | 0 | PASS | `%TEMP%\g2-smoke-diag-final-2.log` |
 | 加 diagnostics（67 项） | 3 | 0（3.6 s） | 67 | 0 | PASS | `%TEMP%\g2-smoke-diag-final-3.log` |
+| 加 Git（84 项） | 1 | 0（8.0 s） | 84 | 0 | PASS | `%TEMP%\g2-smoke-git-final-1.log` |
+| 加 Git（84 项） | 2 | 0（5.3 s） | 84 | 0 | PASS | `%TEMP%\g2-smoke-git-final-2.log` |
+| 加 Git（84 项） | 3 | 0（5.1 s） | 84 | 0 | PASS | `%TEMP%\g2-smoke-git-final-3.log` |
 
 诊断第一次运行（`g2-smoke-diag-1.log`）是 **66 passed / 1 failed**：
 `diag_warning_detected` 收到 `warning_count=0`、`diagnostics=[]`。按 §2.5 定位到
@@ -165,6 +209,22 @@ search 第一次运行（`search-1.log`）是 **50 passed / 6 failed**，原因�
 `diag_error_location`、`diag_warning_detected`、`diag_missing_not_found`、`diag_user_path_denied`、
 `diag_traversal_denied`、`diag_invalid_utf8`、`diag_no_active_scene`。
 
+关键 Git 断言：`git_checkpoint_visible`、`git_restore_visible`、`git_checkpoint_no_changes`、
+`git_checkpoint_message_empty`、`git_checkpoint_path_denied`、`git_checkpoint_dry_run`、
+`git_checkpoint_creates`、`git_checkpoint_files`、`git_restore_dry_conflict`、
+`git_restore_requires_force`、`git_restore_force`、`git_restore_force_content`、
+`git_restore_missing`、`git_restore_invalid_id`、`git_restore_subset_rejected`、
+`git_restore_no_conflict`、`git_checkpoint_journal_cleared`。
+驱动还在编辑器退出后独立检查：`HEAD` 未移动、`user_staged.txt` 仍在暂存区且内容未变、
+检查点 ref 存在、提交 diff 只有 `g2_update.txt`。这是 W9 的证据，不靠工具自述。
+
+Git 切片第一次真机是 **73/10**：编辑器子进程 PATH 里没有 Git，`OS::execute("git")`
+直接失败；改用 `GIT_EXECUTABLE` 指向绝对路径后，又暴露 checkpoint id 里含空格
+（`workspace_util::txn_id()` 的日期时间带空格），`fetch refspec` 非法。修法是 id
+只保留字母/数字/`-`/`_`。随后一次 **82/1** 是断言写错：检查点成功后 journal 已清空，
+再对同一路径建检查点应 `precondition_failed`；把断言改为
+`git_checkpoint_journal_cleared` 后，84/0 连续 3 次。
+
 W6 的注入方式：把第二个目标文件设为 Windows 只读属性，使第一次 `rename`
 成功后、第二次 `rename` 返回失败；探针随后读回两个文件，确认第一个被事务备份
 恢复、第二个未被改写，最后清除只读属性。这是真实的替换失败，不是测试桩分支。
@@ -176,8 +236,8 @@ D:\Dev\Python315\python.exe tests\g1_contract.py        # G1 L2 PASS: 32 checks
 D:\Dev\Python315\python.exe tests\g1_smoke.py           # 79 passed / 0 failed
 ```
 
-新工具面下 G1 探针计数为默认 8 / 只读 4 / 写档 6 / 危险档 8；诊断切片后重跑
-L2 32/0、L3 79/0，日志 `%TEMP%\g1-smoke-diag-1.log`。
+新工具面下 G1 探针计数为默认 10 / 只读 4 / 写档 6 / 危险档 10；Git 切片后重跑
+L2 32/0、L3 79/0，日志 `%TEMP%\g1-smoke-git-3.log`。
 早前 search 切片曾出现一次启动在 `AGENT_DOCK_READY` 前退出（`editor exit=4294967295`，
 0 checks），重启后 79/0；这是与 G0 同类的启动抖动，不是工具面断言失败
 （`%TEMP%\g1-smoke-search-1.log` 启动失败、`%TEMP%\g1-smoke-search-2.log` 79/0）。
@@ -225,9 +285,17 @@ G0 的“3 轮通过”按 3 次完整通过计，不按 6 次尝试全绿计。
 9. **诊断已覆盖 10 项真机，但上限未做**：语法通过后跑 `GDScriptAnalyzer`，
    语义错误也统一 `code=parse_error`，没有更细的稳定错误码；`truncated` 当前恒 `false`，
    没有文件数/诊断数上限。分析器会解析依赖以完成类型与继承解析，但不执行 `_init` / `_ready`。
-10. **G2 其余项未做**：CodeService、Git checkpoint/restore；
-    `specs/` 工具契约生成器已完成，见 [specs/README.md](../specs/README.md)。
-11. **G0 窗口态启动抖动**：见 §3.3；后续若要用 G0 做门，需先把启动稳定性单独归因。
+10. **G2 其余项未做：CodeService**；Git checkpoint/restore 已在本切片完成并验收，
+    `specs/` 工具契约生成器见 [specs/README.md](../specs/README.md)。CodeService
+    目前只有名称，没有独立契约；在它定义清楚前不凭空补工具面。
+11. **Git journal 只在内存**：`workspace.apply_patch` 记录的待检查点路径不落盘，
+    编辑器重启后无法检查点重启前的修改；检查点提交/ref/元数据落盘。
+12. **Git 只覆盖文本路径**：`workspace.apply_patch` 本身只写 UTF-8 文本，检查点沿用
+    这条链路；二进制文件不会被 journal 记录。单文件 16 MiB、单次 256 路径；
+    快照统一以 `100644` 写入，不恢复可执行位。
+13. **Git 未自动触发**：`workspace.apply_patch` 的 `checkpoint_id` 仍恒为空；
+    当前是显式 `git.checkpoint`。是否在危险写前自动建检查点需要策略拍板，不能默认替用户决定。
+14. **G0 窗口态启动抖动**：见 §3.3；后续若要用 G0 做门，需先把启动稳定性单独归因。
 
 ## 5. 复现命令
 
@@ -245,7 +313,8 @@ D:\Dev\Python315\python.exe tools\check.py
 D:\Dev\Python315\python.exe tools\gen-tool-specs.py --check
 
 # G2
-D:\Dev\Python315\python.exe tests\g2_smoke.py
+$env:GIT_EXECUTABLE="D:\Dev\Git\cmd\git.exe"
+D:\Dev\Python315\python.exe tests\g2_smoke.py --exe D:\godot-master\godot-master\bin\godot.windows.editor.x86_64.console.exe
 
 # G1
 D:\Dev\Python315\python.exe tests\g1_contract.py
@@ -253,6 +322,6 @@ D:\Dev\Python315\python.exe tests\g1_smoke.py
 ```
 
 编译日志：`%TEMP%\agent-build-g2-3.log`（W6 前）、`%TEMP%\agent-build-specs-1.log`
-（契约生成器后）、`%TEMP%\agent-build-search-2.log`（搜索切片后）与
-`%TEMP%\agent-build-diag-final.log`（诊断分析器后），末尾均为
-`scons: done building targets.`。
+（契约生成器后）、`%TEMP%\agent-build-search-2.log`（搜索切片后）、
+`%TEMP%\agent-build-diag-final.log`（诊断分析器后）与 `%TEMP%\agent-build-git-7.log`
+（Git 检查点 + id 修复后），末尾均为 `scons: done building targets.`。

@@ -1,6 +1,6 @@
 # 02 · v2 功能规格：按职能域拆解
 
-> 状态：**G0 已实现并验收；G1 内核已实现并验收（L2 32 + L3 79）；G2 patch 边界、`workspace.search` 与 `workspace.diagnostics` 切片已实现并验收（67 项真机）**。本文回答“每个职能域负责什么、接口是什么、状态归谁、
+> 状态：**G0 已实现并验收；G1 内核已实现并验收（L2 32 + L3 79）；G2 patch 边界、`workspace.search`、`workspace.diagnostics` 与 Git 检查点切片已实现并验收（84 项真机）；CodeService 未做**。本文回答“每个职能域负责什么、接口是什么、状态归谁、
 > 失败怎么表现、怎么验收”。实现顺序和阶段见 [00-plan.md](00-plan.md)，G0 的最小切片见
 > [01-g0-contracts.md](01-g0-contracts.md)，G1 证据见 [05-g1-acceptance.md](05-g1-acceptance.md)，G2 切片证据见
 > [06-g2-patch-acceptance.md](06-g2-patch-acceptance.md)。三份文档冲突时：01 管 G0 参数，本文管长期职责，
@@ -114,7 +114,8 @@ workspace ─────> core + 引擎 FileAccess/ResourceLoader
 - 把用户目标转成可执行步骤，维护任务状态；
 - 在每一步记录“做了什么、证据是什么、下一步是什么”；
 - 失败时区分“工具失败 / 验收失败 / 外部阻塞”，不把失败写成成功；
-- 在危险修改前触发 Git 检查点（G2 起）。
+- 在危险修改前触发 Git 检查点（G2 起；当前由 agent 显式调用 `git.checkpoint`，
+  自动在 patch 前触发尚未拍板）；
 
 ### 2.2 不负责
 
@@ -184,7 +185,7 @@ v2 按“域 + 读/写/控制”命名，不沿用 v1 的 `fs.*` 细碎命名：
 | 能力位 | 允许 | 默认 |
 |---|---|---|
 | `workspace.read` | 读文件、搜索、诊断 | 只读档授予 |
-| `workspace.write` | patch、创建/删除文件、Git 检查点 | 写档授予 |
+| `workspace.write` | patch、创建/删除文件 | 写档授予 |
 | `scene.read` | 查询场景/节点/属性 | 只读档授予 |
 | `scene.write` | 创建/删除/改属性/信号/保存 | 写档授予 |
 | `resource.read` | 查询/加载资源 | 只读档授予 |
@@ -193,7 +194,7 @@ v2 按“域 + 读/写/控制”命名，不沿用 v1 的 `fs.*` 细碎命名：
 | `editor.control` | 切屏、选中、命令、撤销/重做 | 写档或危险档 |
 | `runtime.read` | 运行状态、日志、截图读取 | 游戏/只读档 |
 | `runtime.control` | 起停游戏、注入输入、时间、命令 | 危险档 |
-| `git.write` | checkpoint/restore | 写档（G2 起） |
+| `git.write` | checkpoint/restore | 危险档（G2 起） |
 | `task.write` | 计划/状态写入 | 会话内授予 |
 
 规则：
@@ -440,25 +441,35 @@ G0 的详细参数见 [01-g0-contracts.md](01-g0-contracts.md) §3.2。长期规
 
 ```text
 git.checkpoint { message, paths[]? }
-→ { checkpoint_id, commit, files[], created_at }
+→ { checkpoint_id, commit, files[], created_at, created }
 
-git.restore { checkpoint_id, paths[]? , dry_run }
-→ { restored[], conflicts[], applied }
+git.restore { checkpoint_id, paths[]?, force? }
+→ { checkpoint_id, applied, restored[], conflicts[], forced }
 ```
 
-- 检查点只提交 agent 改过的路径，不 `git add -A`；
-- 不动用户暂存区；使用临时 index 或 `git stash create` 风格，避免污染；
-- 恢复前要求工作区干净或显式 `force`；冲突不覆盖；
-- 提交信息带 `[agent]` 前缀，便于撤销和审计；
-- 没有 Git 仓库时返回 `unsupported`，不自动 `git init`。
+`dry_run` 是 `tools.call` 的信封参数，不在工具 `args` 里；两个工具都声明
+`dry_run=true`。`git.restore` 声明 `requires_confirmation=true`，`force` 走确认门。
+
+1. 检查点不 `git add`、不 `git stash`，也不移动 `HEAD` / 当前分支 / 用户 index；
+2. 在 `.godot/agent/git-tmp/<id>` 建临时仓库，`objects/info/alternates` 指向真实
+   `.git/objects`，`read-tree HEAD` 填基线树；
+3. 只对 agent 经 `workspace.apply_patch` 改过的路径做
+   `hash-object -w --no-filters` + `update-index --cacheinfo`，再 `write-tree`；
+4. `commit-tree` 的父提交是当前 `HEAD`，提交信息带 `[agent]` 前缀；`fetch` 回真实
+   仓库后写 `refs/agent/checkpoints/<id>`，元数据写
+   `.godot/agent/checkpoints/<id>.json`，最后删除临时目录；
+5. 恢复逐路径比较当前内容与检查点 blob：检查点有文件但当前缺失/内容不同，或
+   检查点没有文件但当前存在，都算冲突；未 `force` 时整批 `conflict` 不写盘；
+6. `force` 写失败按已写路径逆序回滚；没有 Git 仓库/项目根不是仓库根/无 `HEAD`
+   返回 `unsupported`，不自动 `git init`；`GIT_EXECUTABLE` 优先，否则用 `git`。
 
 ### 5.9 验收
 
 - patch 1 MB 文本 ≤30 ms（不含磁盘 flush；G0 无通用 fsync）；
 - 冲突测试：外部改一个字节 → 整批不写；
 - dry-run 不产生 `.godot/agent/backup`；
-- 诊断对合法/非法 GDScript 各 10 例，行列准确；
-- Git 检查点不改变用户已有暂存内容。
+- 诊断覆盖 clean/error/warning/missing/路径越界/非 UTF-8 等 10 项，行列准确；
+- Git 检查点不改变用户已有暂存内容，提交只含 agent 改过的路径。
 
 ---
 

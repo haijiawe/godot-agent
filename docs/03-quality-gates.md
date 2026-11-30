@@ -1,6 +1,6 @@
 # 03 · 质量闸门与实施分工
 
-> 状态：**G0 已验收；G1 内核已实现并验收（L1 原生单测 5 组 / 99 断言 + L2 假服务端 32 + L3 真机 79）；G2 patch 边界、`workspace.search` 与 `workspace.diagnostics` 切片 67 项通过（含 W6 回滚），工具契约生成器已建**。本文把 [02-functional-spec.md](02-functional-spec.md) 的职责
+> 状态：**G0 已验收；G1 内核已实现并验收（L1 原生单测 5 组 / 99 断言 + L2 假服务端 32 + L3 真机 79）；G2 patch 边界、`workspace.search`、`workspace.diagnostics` 与 Git 检查点切片 84 项通过（含 W6 回滚与 W9），工具契约生成器已建；CodeService 未做**。本文把 [02-functional-spec.md](02-functional-spec.md) 的职责
 > 变成可执行的验收、分工和阶段门。代码没跑过就不能写“通过”；测试替身通过不等于真机通过。
 
 ## 1. 测试分层
