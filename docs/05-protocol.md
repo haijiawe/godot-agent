@@ -137,9 +137,9 @@ minor 不同 → 接受，按 `min(双方minor)` 的字段子集通信（新字�
 | `$/…` | 协议扩展 | cancel / progress（通知方向） |
 
 **方法级的权威清单是 `specs/protocol.toml` 的 `[[method]]`（当前 14 条）**；
-工具级清单是 `specs/tools/*.toml`（**规格 105 个**：`scene.*` 19、`resource.*` 16、
+工具级清单是 `specs/tools/*.toml`（**规格 108 个**：`scene.*` 22、`resource.*` 16、
 `editor_ui.*` 28、`runtime.*` 6、`logs.*` 2、`script.*` 5、`animation.*` 11、
-`tilemap.*` / `gridmap.*` 6、`audio.*` 9、`material.*` 3；**105 个全部已实现**，其中 13 个 T3 工具：
+`tilemap.*` / `gridmap.*` 6、`audio.*` 9、`material.*` 3；**108 个全部已实现**，其中 13 个 T3 工具：
 11 个在 `--agent-allow-danger` 启动档可见（6 个 `editor_ui.*`，调用还要过确认门，见 docs/14；
 外加 `engine.classdb.create` + `engine.script.eval` / `engine.settings.set` / `editor.run.scene` / `engine.quit`），
 `engine.classdb.call` / `set` 只在 full 档）。
@@ -538,7 +538,7 @@ MCP 是 JSON-RPC 2.0 的一个子集 + 约定。映射是机械的：
 解码后仍走引擎的路径沙箱；`..`、反斜杠、绝对路径一律在 MCP 层就拒绝。
 
 所以引擎**不需要知道 MCP**。控制面是唯一知道两边的地方。
-这也是为什么引擎侧的工具名（当前 spec 已登记 105 个）在 MCP 侧看起来"就是 MCP"。
+这也是为什么引擎侧的工具名（当前 spec 已登记 108 个）在 MCP 侧看起来"就是 MCP"。
 
 ## 8. 二进制帧（大块数据）
 

@@ -641,6 +641,132 @@ flags（比如 ONE_SHOT），行为完全不同。所以如实报冲突，让调
 同一件事"，agent 会去重试并永远失败。
 """
 
+# ---------------------------------------------------------------------------
+
+[[tool]]
+name       = "scene.node.rename"
+summary    = "重命名节点。可撤销；与兄弟重名时引擎自动加序号并在 warnings 里报告"
+capability = "scene.write"
+tier       = "T1"
+undo       = true
+dry_run    = true
+async      = false
+errors     = ["stale_handle", "not_found", "invalid_params", "conflict", "precondition_failed"]
+
+[[tool.params]]
+name        = "handle"
+type        = "handle"
+required    = true
+description = "要改名的节点"
+
+[[tool.params]]
+name        = "name"
+type        = "string"
+required    = true
+description = "新名字。含 . : @ / \" % 会被拒绝；与兄弟重名时自动加序号（结果以 returns.name 为准）"
+
+[[tool.returns]]
+fields = ["handle", "old_name", "name", "renamed", "warnings"]
+
+notes = """
+改名与移动一样是场景结构操作，走 UndoRedo：一次调用一个 `[agent] ` 步骤，
+`editor.undo(agent_only=true)` 能撤。
+
+`returns.renamed=false` 表示新旧名字相同，没有登记任何撤销步骤（不是失败）。
+名字冲突不报错：Godot 的 `set_name` 会按父节点的规则自动加序号，真实名字
+放在 `returns.name`；若与请求不同，另给一条 `warnings[].kind="renamed"`。
+"""
+
+# ---------------------------------------------------------------------------
+
+[[tool]]
+name       = "scene.node.duplicate"
+summary    = "复制节点及其整棵子树（保留信号/组/脚本，嵌套场景按实例化复制）。可撤销"
+capability = "scene.write"
+tier       = "T1"
+undo       = true
+dry_run    = true
+async      = false
+errors     = ["stale_handle", "not_found", "invalid_params", "conflict", "precondition_failed"]
+
+[[tool.params]]
+name        = "handle"
+type        = "handle"
+required    = true
+description = "要复制的节点（含整棵子树）"
+
+[[tool.params]]
+name        = "name"
+type        = "string"
+required    = false
+description = "复制出的根节点名。省略沿用原名；与兄弟重名时自动加序号"
+
+[[tool.params]]
+name        = "parent"
+type        = "handle"
+required    = false
+description = "新父节点。省略 = 与原节点同父；目标必须在当前编辑场景里"
+
+[[tool.returns]]
+fields = ["handle", "path", "name", "node_count", "warnings"]
+
+notes = """
+复制使用编辑器的 `duplicate_from_editor`：信号、组、脚本与嵌套场景实例一起复制；
+复制出的节点 owner 统一指向当前编辑场景根（与编辑器 Duplicate 的保存行为一致）。
+只允许复制当前编辑场景内的非根节点；场景根没有父节点，不能作为兄弟复制。
+
+`dry_run` 会真的构造一份临时副本再丢弃（为了给出准确的 `node_count` 和计划），
+但不会把它挂进场景、不会发句柄、不会改任何现有节点。
+"""
+
+# ---------------------------------------------------------------------------
+
+[[tool]]
+name       = "scene.signal.disconnect"
+summary    = "断开一条已存在的信号连接。可撤销：undo 会按原 flags 重连"
+capability = "scene.write"
+tier       = "T2"
+undo       = true
+dry_run    = true
+async      = false
+errors     = ["stale_handle", "not_found", "invalid_params", "conflict", "precondition_failed"]
+
+[[tool.params]]
+name        = "handle"
+type        = "handle"
+required    = true
+description = "发出信号的节点"
+
+[[tool.params]]
+name        = "signal"
+type        = "string"
+required    = true
+description = "信号名，如 pressed、body_entered"
+
+[[tool.params]]
+name        = "target"
+type        = "handle"
+required    = true
+description = "接收方法所在的对象"
+
+[[tool.params]]
+name        = "method"
+type        = "string"
+required    = true
+description = "目标方法名。必须与连接时的 target/method 完全一致"
+
+[[tool.returns]]
+fields = ["connection"]
+
+notes = """
+`flags` 不由调用方传入：工具从引擎当前的连接表里读原 flags，undo 才能原样重连
+（ONE_SHOT / DEFERRED / PERSIST 都不会丢）。
+
+连接不存在时回 `conflict`(-32014)，`data.reason="not_connected"`。只支持无 bind
+参数的方法连接；`is_connected` 为真但连接表里找不到同一个 Callable 时同样回
+`not_connected`，并在 hint 里说明原因。
+"""
+
 # ===========================================================================
 # 编辑器状态（T1，不进 undo 的部分单独标注）
 # ===========================================================================

@@ -343,6 +343,11 @@ extern const int kSceneReadToolCount;
 extern const ToolDef kSceneWriteTools[];
 extern const int kSceneWriteToolCount;
 
+// P13：场景身份与信号生命周期（rename / duplicate / disconnect）。
+// 单独一张表，避免 scene_write.cpp 再长一截；registry 在 scene_tools.cpp 里统一注册。
+extern const ToolDef kSceneIdentityTools[];
+extern const int kSceneIdentityToolCount;
+
 } // namespace scene_detail
 
 } // namespace agenthost

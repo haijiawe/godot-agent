@@ -36,12 +36,13 @@ from m3_helpers import (  # noqa: E402
     E_PRECONDITION,
     E_STALE_HANDLE,
     Checker,
+    _describe,
     call_tool,
 )
 from ws_client import PROTOCOL_VERSION, JsonRpcClient, WSClient  # noqa: E402
 
-# 写档（--agent-write）在编辑器里可见的总数：P12 后 87（P11 的 85 + create/release 2）。
-WRITE_TOOLS = 87
+# 写档（--agent-write）在编辑器里可见的总数：P13 后 90（P12 的 87 + rename/duplicate/disconnect 3）。
+WRITE_TOOLS = 90
 
 P5_TOOLS = (
     "animation.list",
@@ -99,7 +100,7 @@ def _group_surface(c, rpc):
     listing = rpc.call("tools.list", {})
     tools = listing.get("tools") or []
     names = [t.get("name") for t in tools]
-    c.eq(len(tools), WRITE_TOOLS, "A1 写档工具总数 = 87")
+    c.eq(len(tools), WRITE_TOOLS, "A1 写档工具总数 = 90")
     c.eq(listing.get("count"), len(tools), "A2 tools.list 的 count 与数组长度一致")
     missing = [n for n in P5_TOOLS if n not in names]
     c.eq(missing, [], "A3 P5 二十六个工具全部在写档可见")
@@ -1080,6 +1081,105 @@ def _group_resource_create_release(c, rpc):
          "J10 重复 release 回 -32006")
 
 
+def _group_scene_identity(c, rpc):
+    """scene.node.rename / duplicate / signal.disconnect：改完读回来、撤销再重做。"""
+
+    def find_handle(path, label):
+        ok, res = call_tool(rpc, "scene.node.find", {"path": path})
+        body = _result(res)
+        matches = body.get("matches") or []
+        handle = matches[0].get("handle") if matches else None
+        c.ok(ok and isinstance(handle, int) and handle > 0, label,
+             "handle>0", body)
+        return handle if isinstance(handle, int) and handle > 0 else None
+
+    tiles = find_handle("/root/Main/Tiles", "K1 找到 Tiles 句柄")
+    if tiles is None:
+        return
+
+    ok, res = call_tool(rpc, "scene.node.rename", {
+        "handle": tiles, "name": "TilesRenamed"}, dry_run=True)
+    c.ok(ok and (res or {}).get("dry_run") is True,
+         "K2 rename dry_run 返回计划", True, _result(res))
+
+    ok, res = call_tool(rpc, "scene.node.find", {"path": "/root/Main/Tiles"})
+    c.ok(ok, "K3 dry_run 没有真的改名", "旧路径仍可查", _describe(ok, res))
+
+    ok, res = call_tool(rpc, "scene.node.rename", {
+        "handle": tiles, "name": "TilesRenamed"})
+    body = _result(res)
+    c.ok(ok and body.get("old_name") == "Tiles" and body.get("name") == "TilesRenamed"
+         and body.get("renamed") is True,
+         "K4 rename 回包 old_name/name/renamed 正确", True, body)
+
+    ok, res = call_tool(rpc, "scene.node.find", {"path": "/root/Main/Tiles"})
+    c.eq(None if ok else res.code, E_NOT_FOUND, "K5 改名后旧路径查不到")
+
+    renamed = find_handle("/root/Main/TilesRenamed", "K6 新路径能查到")
+    if renamed is None:
+        return
+
+    ok, res = call_tool(rpc, "editor.undo", {"steps": 1, "agent_only": True})
+    c.ok(ok, "K7 undo 撤掉 rename", True, _describe(ok, res))
+    ok, res = call_tool(rpc, "scene.node.find", {"path": "/root/Main/Tiles"})
+    c.ok(ok, "K8 undo 后旧名字恢复", "旧路径可查", _describe(ok, res))
+    ok, res = call_tool(rpc, "scene.node.find", {"path": "/root/Main/TilesRenamed"})
+    c.eq(None if ok else res.code, E_NOT_FOUND, "K9 undo 后新名字消失")
+
+    ok, res = call_tool(rpc, "editor.redo", {"steps": 1, "agent_only": True})
+    c.ok(ok, "K10 redo 重新改名", True, _describe(ok, res))
+    find_handle("/root/Main/TilesRenamed", "K11 redo 后新路径可查")
+    ok, res = call_tool(rpc, "editor.undo", {"steps": 1, "agent_only": True})
+    c.ok(ok, "K12 收尾再 undo", True, _describe(ok, res))
+
+    ok, res = call_tool(rpc, "scene.node.duplicate", {
+        "handle": tiles, "name": "TilesCopy"})
+    body = _result(res)
+    copy_handle = body.get("handle")
+    c.ok(ok and isinstance(copy_handle, int) and copy_handle > 0,
+         "K13 duplicate 返回新句柄", "handle>0", body)
+    c.eq(body.get("path"), "/root/Main/TilesCopy", "K14 duplicate 路径正确")
+    c.ok(int(body.get("node_count") or 0) >= 1,
+         "K15 duplicate 回 node_count", ">=1", body.get("node_count"))
+
+    ok, res = call_tool(rpc, "scene.node.find", {"path": "/root/Main/TilesCopy"})
+    c.ok(ok, "K16 复制出的节点在场景里", "路径可查", _describe(ok, res))
+
+    ok, res = call_tool(rpc, "editor.undo", {"steps": 1, "agent_only": True})
+    c.ok(ok, "K17 undo 撤掉 duplicate", True, _describe(ok, res))
+    ok, res = call_tool(rpc, "scene.node.find", {"path": "/root/Main/TilesCopy"})
+    c.eq(None if ok else res.code, E_NOT_FOUND, "K18 undo 后复制节点消失")
+
+    ok, res = call_tool(rpc, "editor.redo", {"steps": 1, "agent_only": True})
+    c.ok(ok, "K19 redo 重新复制", True, _describe(ok, res))
+    find_handle("/root/Main/TilesCopy", "K20 redo 后复制节点回来")
+    ok, res = call_tool(rpc, "editor.undo", {"steps": 1, "agent_only": True})
+    c.ok(ok, "K21 收尾再 undo duplicate", True, _describe(ok, res))
+
+    main = find_handle("/root/Main", "K22 找到 Main 句柄")
+    if main is None:
+        return
+    connect_args = {"handle": main, "signal": "renamed",
+                    "target": tiles, "method": "queue_free"}
+    ok, res = call_tool(rpc, "scene.signal.connect", connect_args)
+    c.ok(ok, "K23 先建立一条连接", True, _describe(ok, res))
+
+    ok, res = call_tool(rpc, "scene.signal.disconnect", connect_args)
+    body = _result(res)
+    c.ok(ok and (body.get("connection") or {}).get("flags") == 0,
+         "K24 disconnect 回原 flags", 0, body)
+
+    ok, res = call_tool(rpc, "scene.signal.disconnect", connect_args)
+    c.eq(None if ok else res.code, E_CONFLICT, "K25 重复断开回 conflict")
+    c.eq((getattr(res, "data", None) or {}).get("reason"), "not_connected",
+         "K26 重复断开的 reason=not_connected")
+
+    ok, res = call_tool(rpc, "scene.signal.connect", connect_args)
+    c.ok(ok, "K27 断开后可以重新连接（证明真的断了）", True, _describe(ok, res))
+    ok, res = call_tool(rpc, "scene.signal.disconnect", connect_args)
+    c.ok(ok, "K28 收尾断开连接", True, _describe(ok, res))
+
+
 GROUPS = [
     ("A 工具面", _group_surface),
     ("B animation", _group_animation),
@@ -1091,6 +1191,7 @@ GROUPS = [
     ("F material", _group_material),
     ("I resource lifecycle", _group_resource_lifecycle),
     ("J resource create/release", _group_resource_create_release),
+    ("K scene identity", _group_scene_identity),
 ]
 
 
@@ -1124,7 +1225,7 @@ def run_self_test():
     c = Checker("P5 域宽度自检", real=False)
     c.eq(len(P5_TOOLS), 26, "P5 工具名有 26 个")
     c.eq(len(set(P5_TOOLS)), 26, "P5 工具名无重复")
-    c.ok(WRITE_TOOLS == 87, "写档工具数常量是 87", 87, WRITE_TOOLS)
+    c.ok(WRITE_TOOLS == 90, "写档工具数常量是 90", 90, WRITE_TOOLS)
     c.ok(MATERIAL.startswith("res://") and MATERIAL.endswith(".tres"),
          "材质夹具是 res:// 下的 .tres", "res://*.tres", MATERIAL)
     return c.summary()

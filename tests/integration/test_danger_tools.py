@@ -43,7 +43,8 @@ NEW_TOOLS = (
     "engine.classdb.set",
 )
 
-FULL_TOOLS = 101  # full 档在编辑器里可见 101 个：危险档 99 + engine.classdb.call/set
+FULL_TOOLS = 104  # full 档在编辑器里可见 104 个：危险档 102 + engine.classdb.call/set
+DANGER_TOOLS = 102  # 危险档在编辑器里可见 102 个（P13 新增 3 个 T1/T2 写工具）
 FIXTURES = Path(__file__).resolve().parent.parent / "fixtures"
 DELETE_DIR = FIXTURES / "p1_delete_dir"
 
@@ -73,7 +74,7 @@ def _preamble(c, rpc):
     listing = rpc.call("tools.list", {})
     tools = listing.get("tools") or []
     names = [t.get("name") for t in tools]
-    c.eq(len(tools), FULL_TOOLS, "full 档工具总数 = 101")
+    c.eq(len(tools), FULL_TOOLS, "full 档工具总数 = 104")
     missing = [n for n in NEW_TOOLS if n not in names]
     c.eq(missing, [], "P1 七个工具全部可见")
     by_name = {t.get("name"): t for t in tools}
@@ -430,7 +431,7 @@ def run_self_test():
     c.eq(len(NEW_TOOLS), 7, "P1 工具清单是 7 个")
     c.eq(len(set(NEW_TOOLS)), 7, "P1 工具清单无重复")
     c.ok(all("." in n for n in NEW_TOOLS), "工具名都是点分")
-    c.eq(FULL_TOOLS - 61, 2, "full 比危险档多 2 个（classdb.call/set）")
+    c.eq(FULL_TOOLS - DANGER_TOOLS, 2, "full 比危险档多 2 个（classdb.call/set）")
     return c.summary()
 
 
