@@ -20,6 +20,7 @@ forbidden: []
 | `package.py` | 自检"引擎源码 + 模块挂载 + 二进制"三条链路，然后打出 `dist/` 分发包 | 发版、给别人试用、换机器 | 
 | `rebase-check.py` | 浅克隆上游，验证模块名不冲突、`engine/patches/*.patch` 都能干净应用 | 上游更新后、发版前 |
 | `pre-commit.py` | 提交前机械检查：目录规则 + 两份生成物 + Python 语法 + 禁用文件 + cargo test | 每次提交前（可装成 git hook） |
+| `onboarding-check.py` | 起真引擎，按 `examples/demo-project/README` 回放三条新手任务（读/改/建+撤销） | 改 README/示例/工具面后，验证陌生人照文档能跑通 |
 
 ```powershell
 python tools\check-layout.py              # 报告；有 ERROR 退出码 1
@@ -35,6 +36,25 @@ python tools\pre-commit.py --quiet        # 只打印失败项
 如果经常报假警报，人就会开始无视它。它的目标只是"几秒内证明结构没漂"——真机行为
 由 `tests/integration/run_engine.py` 守，那需要 Windows + 自建引擎二进制，所以
 **不在 CI 里跑**（理由写在 `.github/workflows/ci.yml` 的头部注释里）。
+
+```powershell
+python tools\onboarding-check.py --exe <console.exe> --port 4341
+python tools\onboarding-check.py --exe <console.exe> --quiet   # 只回显子进程尾部
+```
+
+它只做三件事：拼 `tests/integration/run_engine.py --tests onboarding` 的命令、
+传给 demo-project、把子进程退出码原样返回。起引擎/收尸/找 exe 都不在这里复制，
+否则两份实现迟早分叉。当前真机：18 PASS / 0 FAIL / 1 WARN（headless 截图预期），
+端到端约 8 秒（含引擎启动 2.3 秒与收尸）。
+
+```powershell
+python tests\unit\run.py                  # 纯 Python 单测，不启动引擎，秒级
+python tests\unit\run.py test_paths.py    # 只跑一个文件
+```
+
+`tests/unit/` 的断言覆盖路径归一、JSON-RPC 数字类型、WebSocket 帧头、schema
+生成器；它不能替代真机集成测试，只负责把"改动规则/编码时的即时反馈"从几十秒
+压到一秒内。
 
 ```powershell
 python tools\gen-protocol.py              # 生成/覆盖 engine\modules\agenthost\protocol\errors.gen.h

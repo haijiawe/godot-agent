@@ -129,8 +129,9 @@ layer       = 0
 depends     = []
 forbidden   = ["engine", "control-plane"]
 file_types  = [".md", ".png", ".svg"]
-max_files   = 22
-max_width   = 20
+# 20-onboarding 之后编号系列到 20；直接子项含 INDEX/README。再涨就按主题分组。
+max_files   = 24
+max_width   = 24
 status      = "active"
 
 [[dir]]
@@ -536,14 +537,14 @@ status      = "active"
 
 [[dir]]
 path        = "tests/unit"
-purpose     = "C++ 单测（doctest），路径镜像 engine/modules/agenthost/ 的结构"
+purpose     = "纯 Python 单测（不启动引擎）：路径规则、协议帧、schema 与 JSON 数字归一"
 owner       = "root"
 layer       = 5
-depends     = ["engine"]
+depends     = ["engine", "tools", "tests/integration"]
 forbidden   = []
-file_types  = [".cpp", ".h", ".md"]
+file_types  = [".py", ".md"]
 max_files   = 60
-status      = "planned"
+status      = "active"
 
 # 九套集成测试（m1/m3/ui/t3/m4/game/runtime/batch/script/logs 的文件各自独立）+ 共享 helper
 # = 17 个直接子项。测试套件按"一条命令一套断言"拆文件，合并反而让单文件超行数上限，
@@ -558,7 +559,8 @@ forbidden   = []
 file_types  = [".rs", ".py", ".md", ".gd", ".tscn"]
 max_files   = 40
 status      = "planned"
-max_width   = 20
+# 十三个 suite + 客户端/助手/运行器；到 20 是历史上限，onboarding 是第 21 个。
+max_width   = 24
 
 [[dir]]
 path        = "tests/llm"
@@ -610,6 +612,17 @@ layer       = 5
 depends     = []
 forbidden   = []
 file_types  = [".godot", ".tscn", ".md", ".import", ".svg"]
+max_files   = 20
+status      = "active"
+
+[[dir]]
+path        = "examples/plugin-prototype"
+purpose     = "最小 GDScript 编辑器插件原型：只做能力位核对与 tools.call 的 dry_run"
+owner       = "root"
+layer       = 5
+depends     = []
+forbidden   = []
+file_types  = [".godot", ".tscn", ".md", ".cfg", ".gd", ".uid"]
 max_files   = 20
 status      = "active"
 

@@ -106,14 +106,16 @@ python run_engine.py --tests all --agent-write
 |---|---|---|
 | 引擎内模块（C++） | ✅ | 78 个工具 / 202 个参数，编译进引擎；构建 30 秒（增量） |
 | 工具面 | ✅ | 规格里的每一个都真机可见可用；三档 **28 / 60 / 72**（编辑器进程内的可见数，full 档 74，游戏进程只读 21 / 写档 32） |
-| 端到端集成测试 | ✅ | M1 331 / M3 134 / UI 113 / T3 138 / P1 96 / M4 79 / game 62 / runtime 64 / batch 81 / logs 39 / script 87 / P5 109，全 0 失败 |
+| 端到端集成测试 | ✅ | M1 331 / M3 134 / UI 113 / T3 138 / P1 96 / M4 79 / game 62 / runtime 64 / batch 81 / logs 39 / script 87 / P5 109 / onboarding 18，全 0 失败（4 条环境性 WARN） |
+| 纯 Python 单测 / 基准 | ✅ | `tests/unit` 23/0（秒级）；`b1_idle` 空闲 p50 1 / p95 3 / max 159 µs；`b4_undo_cycle` 3 轮、每事务 6–8 ms |
+| 上手与插件原型 | ✅ | `onboarding-check.py` 18 PASS / 1 WARN / 约 8 s；`examples/plugin-prototype` 真机 `PLUGIN_PROBE_PASS` |
 | 真模型验收 | ✅ | `llm_e2e.py` 9/9；`llm_bigscene.py`（400 兄弟 + 12 层）3/3 |
 | 引擎内 LLM 循环 | ✅ | `agent.llm.*` + 停靠面板，真机跑通"建 Crate 三步" |
 | 引擎内视觉 | ✅ | 截图 `base64` → `image_url` 内容块（模型只看一轮）；P3 加 4 固定视角 + `save_to` + `vision_mode` 路由；`llm_vision.py` 14/14，auto `images_sent=1`、never `images_sent=0` |
 | 脚本工具链 | ✅ | `script.create` / `script.patch` / `script.test_run`；真机 `--tests script` 87/87 |
 | 控制面（Rust） | ✅ | `cargo test --workspace --offline` 全绿 |
 | 协议 / 工具契约生成物 | ✅ | `gen-protocol.py --check`、`gen-schema.py --check` 双侧最新 |
-| 目录规则校验 | ✅ | `check-layout.py` **50 条登记 / 49 目录** / error 0 warn 0 |
+| 目录规则校验 | ✅ | `check-layout.py` **51 条登记 / 51 目录** / error 0 warn 0 |
 | 交付门面 | ✅ | [examples/demo-project](examples/demo-project/README.md) + `tools/pre-commit.py` + CI |
 | 分发包 | ✅ | `tools/package.py` 产出 `dist/`，`--check` 八项全绿 |
 | 二进制旁路 `__bin__` | ✅ | `tools.call` 的 `blob=true` 走 `__bin__` + 二进制帧；M4/T3 真机验过，默认仍 base64 |

@@ -33,6 +33,8 @@ forbidden: [engine, control-plane]
 | 16 | [16-gotchas.md](16-gotchas.md) | 踩过哪些坑 |
 | 17 | [17-events.md](17-events.md) | 世界变了 agent 怎么知道、哪些变化它收不到 |
 | 18 | [18-competitive-analysis.md](18-competitive-analysis.md) | 别人做到哪一步、我们强在哪、弱在哪 |
+| 19 | [19-plugin-prototype.md](19-plugin-prototype.md) | 薄插件能做什么、替代不了 fork 的四件事 |
+| 20 | [20-onboarding.md](20-onboarding.md) | 从零起引擎跑通三条任务的完整路径 |
 
 ## 写作规则
 

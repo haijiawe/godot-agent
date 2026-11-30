@@ -11,15 +11,17 @@
 你要在 **Godot 4.8 引擎** 里做 **agent 的工具能力**。性能优先。
 
 ```
-engine/godot/            ← 上游 Godot 源码。本机实测是 junction 指向 D:\Godot 的真实检出，
-                           钉住 commit。除 patches 外【禁止手改】
+engine/godot/            ← 上游 Godot 源码的挂载点。本机 engine/godot 不存在：
+                           实际是 D:\godot-master\godot-master 反向 junction 本仓库的模块。
+                           除 patches 外【禁止手改】
 engine/modules/agenthost/← 我们写的 C++ 引擎内模块，编译进引擎。这里是主战场
 control-plane/           ← Rust 侧车：MCP server / LLM 编排 / 策略。独立进程
-docs/                    ← 设计文档，编号 00–17，INDEX.md 是地图
+docs/                    ← 设计文档，编号 00–20，INDEX.md 是地图
 specs/                   ← 机器可读契约（toml）。改行为必须同步改这里
 tools/                   ← 校验与生成脚本（Python，无第三方依赖）
-tests/                   ← 端到端测试（纯标准库 Python + 真引擎）
-examples/                ← 给人照抄的示例工程（demo-project，三条新手任务）
+tests/unit/              ← 纯 Python 单测（不启动引擎，秒级）
+tests/integration/       ← 端到端测试（纯标准库 Python + 真引擎）
+examples/                ← 给人照抄的示例工程（demo-project / plugin-prototype）
 benchmarks/              ← 基准设施
 ```
 
@@ -64,9 +66,11 @@ python tools/check-layout.py
 # 协议生成物是否最新（改了 specs/protocol.toml 或 capabilities 相关后必跑）
 python tools/gen-protocol.py --check
 
-# 引擎。必须在 D:\Godot 里跑（那是真实的 Godot 检出，本仓库用 junction 接进去）
-cd D:\Godot
-python -m SCons platform=windows target=editor accesskit=no d3d12=no -j14
+# 引擎。必须在 D:\godot-master\godot-master 里跑（那是真实的 Godot 检出，本仓库反向 junction 模块）
+cd D:\godot-master\godot-master
+$env:PYTHONPATH="$env:TEMP\scons_pkg"
+& D:\Dev\Python315\python.exe -c "import sys; from SCons.Script import main; sys.exit(main())" `
+  platform=windows target=editor accesskit=no d3d12=no -j6
 ```
 
 **构建树必须先打 `engine/patches/*.patch`**：补丁 0002 不应用时，
@@ -74,8 +78,8 @@ python -m SCons platform=windows target=editor accesskit=no d3d12=no -j14
 （4.8 beta 只有 setter，`freeze_time_scale` 是 protected）。
 
 三个参数不是可选的：`accesskit=no`（本机缺 accesskit 依赖，否则 configure 阶段直接报错）、
-`d3d12=no`（缺 d3d12 SDK）、`-j14` 而不是 `-j20`（每个 cl.exe 实例约 1.2–1.8GB，
-20 并发在 32GB 上会抖动；实测 14 并发全量 12.5 分钟、增量 40 秒）。
+`d3d12=no`（缺 d3d12 SDK）、`-j6` 而不是 `-j20`（每个 cl.exe 实例约 1.2–1.8GB；
+本机 `-j14` 会随机出现无输出的 `Error 1`，疑似内存压力，`-j6` 稳定）。
 
 **构建前必须杀掉残留引擎进程**，否则链接失败 `拒绝访问` 会被 SCons 掩盖成假错误：
 
@@ -87,8 +91,8 @@ Get-Process godot.windows.editor* -ErrorAction SilentlyContinue | Stop-Process -
 
 ```powershell
 # 控制面
-cd D:\GodotAgent\control-plane
-cargo test --workspace --offline   # 当前：173 passed（protocol 12 + schema 18 + client 58 + mcp 45+2 + agentctl 17 + 其它）
+cd E:\GitHub\我的项目\godot-agent-main\control-plane
+cargo test --workspace --offline   # 当前：181 passed（protocol 12 + schema 18 + client 58 + mcp 53+2 + agentctl 20 + 其它）
 cargo clippy --all-targets
 ```
 
@@ -96,20 +100,25 @@ cargo clippy --all-targets
 
 ```powershell
 # 一次跑完：起引擎 → 握手 → 读场景 → 收尸（CI 用这条）
-python D:\GodotAgent\tests\integration\run_engine.py `
-  --exe D:\Godot\bin\godot.windows.editor.x86_64.console.exe --port 4141
+python E:\GitHub\我的项目\godot-agent-main\tests\integration\run_engine.py `
+  --exe D:\godot-master\godot-master\bin\godot.windows.editor.x86_64.console.exe --port 4141
 # 写操作 + 撤销那条链路（必须带 --agent-write，否则写工具在 tools.list 里根本不出现）
-python D:\GodotAgent\tests\integration\run_engine.py `
-  --exe D:\Godot\bin\godot.windows.editor.x86_64.console.exe --port 4141 --agent-write
+python E:\GitHub\我的项目\godot-agent-main\tests\integration\run_engine.py `
+  --exe D:\godot-master\godot-master\bin\godot.windows.editor.x86_64.console.exe --port 4141 --agent-write
 # 危险档（T3 输入注入 + dialog.accept）。选 t3 会自动追加 --agent-allow-danger
-python D:\GodotAgent\tests\integration\run_engine.py `
-  --exe D:\Godot\bin\godot.windows.editor.x86_64.console.exe --tests t3
+python E:\GitHub\我的项目\godot-agent-main\tests\integration\run_engine.py `
+  --exe D:\godot-master\godot-master\bin\godot.windows.editor.x86_64.console.exe --tests t3
 # 不需要引擎的回归网（假服务端，秒级，改断言时跑这个）
-python D:\GodotAgent\tests\integration\run_all.py --self-test-only
+python E:\GitHub\我的项目\godot-agent-main\tests\integration\run_all.py --self-test-only
+# 纯 Python 单测（不启动引擎，秒级；路径/帧/schema/JSON 数字）
+python E:\GitHub\我的项目\godot-agent-main\tests\unit\run.py
+# 上手流程回放（起真引擎，按 demo-project README 跑三条任务）
+python E:\GitHub\我的项目\godot-agent-main\tools\onboarding-check.py `
+  --exe D:\godot-master\godot-master\bin\godot.windows.editor.x86_64.console.exe --port 4341
 # 真模型端到端（可选，要 API key + 网络；判据由脚本走 RPC 独立核对，不看模型自述）
-python D:\GodotAgent\tests\integration\llm_e2e.py --key sk-xxx
+python E:\GitHub\我的项目\godot-agent-main\tests\integration\llm_e2e.py --key sk-xxx
 # 大场景（400 兄弟 + 12 层深链），压上下文与 depth 上限
-python D:\GodotAgent\tests\integration\llm_bigscene.py --key sk-xxx --nodes 400
+python E:\GitHub\我的项目\godot-agent-main\tests\integration\llm_bigscene.py --key sk-xxx --nodes 400
 ```
 
 手工起引擎调试时注意：`--agent-write` 开写档（默认只读）；收尸必须
@@ -119,8 +128,8 @@ python D:\GodotAgent\tests\integration\llm_bigscene.py --key sk-xxx --nodes 400
 **提交前跑一次**（几秒，不需要引擎；装了 hook 的话 git 会自动跑）：
 
 ```powershell
-python D:\GodotAgent\tools\pre-commit.py          # 目录规则 + 两份生成物 + Python 语法 + 禁用文件 + cargo test
-python D:\GodotAgent\tools\pre-commit.py --skip-rust   # 只跑不需要 Rust 的部分（约 2 秒）
+python E:\GitHub\我的项目\godot-agent-main\tools\pre-commit.py          # 目录规则 + 两份生成物 + Python 语法 + 禁用文件 + cargo test
+python E:\GitHub\我的项目\godot-agent-main\tools\pre-commit.py --skip-rust   # 只跑不需要 Rust 的部分（约 2 秒）
 ```
 
 想让它每次提交自动跑：往 `.git/hooks/pre-commit` 放两行（`#!/bin/sh` + `exec python tools/pre-commit.py`）。
@@ -135,10 +144,10 @@ Python 语法、`cargo test`。真机集成测试**不在** CI 上跑——托�
 想先看"这东西到底能干什么"，起 `examples/demo-project`：三条新手任务的完整请求体
 与真实回包都写在它的 README 里，不用先读 docs。
 
-环境（实测值）：Windows / MSVC 19.51.36263（`D:\Visual Studio\VC\Tools\MSVC\14.51.36231`）/
-Python 3.14.5（`C:\Users\Administrator\AppData\Local\Python\pythoncore-3.14-64\python.exe`；
-注意本机 `py -3.12` 指向的 uv 解释器是僵尸条目、路径不存在）/ SCons 4.11.1（Godot 要求 ≥4.4）/
-rustc 1.96.0（`D:\Rust\.cargo\bin`）。机器：i5-14600KF 20 线程 / 32GB。
+环境（实测值）：Windows / MSVC 14.44（`D:\Dev\VSBuildTools`）/
+Python 3.15.2（`D:\Dev\Python315\python.exe`；PATH 里的 `python` 是沙箱 3.13，别用它跑仓库脚本）/
+SCons 4.11.1（`pip --isolated install --target %TEMP%\scons_pkg`，Godot 要求 ≥4.4）/
+rustc 1.100.0（`D:\Dev\cargo\bin`）。机器：i5-14600KF 20 线程 / 32GB。
 
 ## 4. 常见任务该改哪里
 
@@ -177,7 +186,7 @@ rustc 1.96.0（`D:\Rust\.cargo\bin`）。机器：i5-14600KF 20 线程 / 32GB。
 
 ## 7. 已踩过的坑
 
-七十三个条目，每条都真实发生过一次，**别再踩**。全文在 [docs/16-gotchas.md](docs/16-gotchas.md)，
+七十六个条目，每条都真实发生过一次，**别再踩**。全文在 [docs/16-gotchas.md](docs/16-gotchas.md)，
 编号沿用 §7.x（代码注释与测试里有大量 `AGENTS §7.20` 这样的引用，重编号会让它们全部失效）。
 
 改代码前扫一眼这张表，碰到相关的再去读那一条的过程。
@@ -187,7 +196,7 @@ rustc 1.96.0（`D:\Rust\.cargo\bin`）。机器：i5-14600KF 20 线程 / 32GB。
 | 7.1 | Godot 的 JSON 解析器把所有数字变成 FLOAT → 解码后必须递归归一化 |
 | 7.2 | `#include "dispatch/x.h"` 要自己 `Prepend(CPPPATH=["#modules/agenthost"])`，且在 `add_source_files` 之前 |
 | 7.3 | 引擎进程没杀干净 → 链接"拒绝访问"，被 SCons 掩盖成 `AttributeError`；`.console.exe` 会派生子进程，`taskkill /T` 才算清 |
-| 7.4 | 单 TU 验证的 `cl` 命令：`/utf-8` 与 `/I D:\Godot\platform\windows` 都不可省 |
+| 7.4 | 单 TU 验证的 `cl` 命令：`/utf-8` 与 `/I D:\godot-master\godot-master\platform\windows` 都不可省 |
 | 7.5 | 4.8 API 差异表（`Array::make` 不存在、`callable_mp.h`、`ObjectDB::get_instance`…） |
 | 7.6 | 握手状态归 dispatch（`peer_handshaked`），不归 io 猜 |
 | 7.7 | 契约里的值会被生成器当真（`wire = "2.0"` 事故） |
@@ -250,6 +259,9 @@ rustc 1.96.0（`D:\Rust\.cargo\bin`）。机器：i5-14600KF 20 线程 / 32GB。
 | 7.70 | `HashMap::get(key)` 对不存在的键是 `ERR_PRINT` + 崩溃，不是返回空；查键先 `getptr()` 判空或 `has()` 守卫 |
 | 7.71 | `editor.undo(agent_only=true)` 只认 `[agent] ` 前缀：新写工具只要 `undo=true` 就要套 `_agent_action()`，否则撤销撤不到且返回 precondition_failed |
 | 7.72 | 工具里的静态强引用缓存在模块反初始化时必须清掉：静态析构晚于引擎析构，正常退出会从 0 变 0xC000013A；判据是 `--quit-after` 后 `ExitCode == 0`，`taskkill` 测不到 |
+| 7.73 | 插件 `WebSocketPeer` 在 `STATE_CLOSED` 且 `state=="retry"` 时是重连前兆，不是失败；先处理 retry 再判失败 |
+| 7.74 | headless 的位置参数不保证成为 edited scene；要撤销先显式 `editor.scene.open`，不要靠命令行最后一个参数 |
+| 7.75 | `RpcError` 不是 `RuntimeError` 子类；收尾清理捕 `Exception`，否则 `nothing_to_undo` 会逃逸成整轮失败 |
 
 ## 8. 当前状态（改之前先看这里）
 
@@ -257,7 +269,9 @@ rustc 1.96.0（`D:\Rust\.cargo\bin`）。机器：i5-14600KF 20 线程 / 32GB。
 |---|---|
 | 引擎模块（C++） | 构建通过；`bin\godot.windows.editor.x86_64.exe` 可用 |
 | 工具面 | 规格 78 个，**全部已实现**（scene 18 / resource 12 / editor_ui 25 / runtime 6 / logs 2 / script 4 / animation 3 / tilemap+gridmap 4 / audio 2 / material 2；其中 11 个 T3 在危险档可见、`engine.classdb.call/set` 只在 full 档；runtime 的控制/注入/步进 4 个只在游戏进程 + 危险档可见） |
-| 端到端 | `tests/integration/` 十二组真引擎：M1 331 / M3 134 / UI 113 / T3 138 / P1 96 / M4 79 / game 62 / runtime 64 / batch 81 / logs 39 / script 87 / P5 109，全 0 失败（T3 / logs / script 各 1 条已知 WARN，见下） |
+| 端到端 | `tests/integration/` 十三组真引擎：M1 331 / M3 134 / UI 113 / T3 138 / P1 96 / M4 79 / game 62 / runtime 64 / batch 81 / logs 39 / script 87 / P5 109 / onboarding 18，全 0 失败（T3 / logs / script / onboarding 各 1 条已知 WARN，见下） |
+| 单测 / 基准 | `tests/unit/run.py` 23 条纯 Python，秒级；`benchmarks/b1_idle.py` 空闲帧预算 p50 1 / p95 3 / max 159 µs，`b4_undo_cycle.py` 3 轮 6–8 ms/事务 |
+| 上手 / 插件 | `tools/onboarding-check.py` 真机 18 PASS / 1 WARN / 约 8 s；`examples/plugin-prototype` 打印 `PLUGIN_PROBE_PASS`（能力位 4、工具 19、dry_run 未改状态） |
 | 真模型（外部） | `llm_e2e.py` 九条任务连跑 9/9 通过（52 次工具调用，其中 4 次失败是任务故意设的障碍；确认门签字重试 1 次）；t8/t9 是负向能力（撞墙能不能自己绕、做不成会不会胡来），判据由脚本走 RPC 独立核对，不看模型自述。另有 `llm_bigscene.py` 用 400 兄弟节点 + 12 层深链压上下文与深度上限，3/3 通过 |
 | 引擎内 LLM 循环 | `agent.llm.{config,start,state,cancel}` + 面板输入框；HTTP/SSE 用 `HTTPClient`+`TLSOptions`（零新增依赖），每帧推一步；真机跑通「在 Main 下建 Crate」三步，`scene.node.find` 独立核对；配置住 `EditorSettings` 的 `agenthost/llm/*`（api_key 明文，不进仓库）。**视觉闭环已通**：截图 `base64` 转 `image_url` 内容块（tool 消息只收文本，图片走随后 user 消息），模型看过即移除；P3 加 4 固定视角（`view=top/front/right/back`，截完恢复相机）、`save_to` 落 PNG、`vision_mode=auto|always|never` + 每步图片预算；`llm_vision.py` 14/14、auto `images_sent=1`、never `images_sent=0` |
 | 控制面（Rust） | `cargo test --workspace --offline` 全绿 |
@@ -269,8 +283,9 @@ rustc 1.96.0（`D:\Rust\.cargo\bin`）。机器：i5-14600KF 20 线程 / 32GB。
 **判断"有哪些工具"只认两处**：`specs/tools/*.toml`（定过规格的）与真机 `tools.list`（当前可达的）。
 两者数目不同是正常的（T3 危险工具需要危险档）。
 
-**上表那 3 条已知 WARN 的原因**（是 WARN 不是失败，但别当成"已验证"）：
+**上表那 4 条已知 WARN 的原因**（是 WARN 不是失败，但别当成"已验证"）：
 
 - T3：headless 没有 gizmo，`gizmo_drag` 无法验证，只断言工具在场；
 - logs：日志里没有 ERROR 行时 `level="error"` 的过滤结果为空，该断言**空过**；
-- script：超预算执行只如实回报耗时，工具**不掐断**已经开始的脚本（`timeout_ms` 只在开始前校验）。
+- script：超预算执行只如实回报耗时，工具**不掐断**已经开始的脚本（`timeout_ms` 只在开始前校验）；
+- onboarding：headless 没有渲染输出，截图回 `-32011`，真窗口下才会返回 base64。

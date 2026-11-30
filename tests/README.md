@@ -12,13 +12,14 @@ forbidden: []
 
 | 目录 | 层级 | 跑多久 | 证明什么 |
 |---|---|---|---|
-| `unit/` | C++ 单测（doctest） | 秒级 | 纯逻辑对：句柄、编解码、逆操作表 |
+| `unit/` | 纯 Python 单测（不启动引擎） | 秒级 | 路径规则、帧编码、schema 生成、JSON 数字类型 |
 | `integration/` | 端到端（真起引擎） | 十秒~分钟 | 真能说话、真能改场景、真能撤销 |
 | `fixtures/` | 测试用 Godot 项目与场景 | — | 给上面两层提供最小输入 |
 
-## 路径镜像规则
+## 路径镜像规则（将来加 C++ doctest 时）
 
-`tests/unit/` 的目录结构**镜像** `engine/modules/agenthost/`：
+C++ doctest 目前**没有**接进构建；`tests/unit/` 现在只收 Python。
+将来加 C++ 单测时，目录结构镜像 `engine/modules/agenthost/`：
 
 ```
 engine/modules/agenthost/handle/handle_table.cpp
@@ -49,9 +50,8 @@ tests/unit/handle/test_handle_table.cpp          ← 对应关系一目了然
 ## 命令
 
 ```powershell
-# C++ 单测（需要先编出带 tests 的编辑器）
-python -m SCons platform=windows target=editor_... tests=yes
-# 见 docs/09：tests=yes 会额外编出一个可跑单测的目标
+# 纯 Python 单测（不启动引擎、不编译）
+python tests\unit\run.py
 
 # 端到端
 python tests\integration\run_all.py
@@ -64,9 +64,10 @@ python tests\integration\run_all.py --strict
 
 | 目录 | 状态 |
 |---|---|
-| `integration/` | ✅ M1 端到端可用：`test_m1.py`（契约断言）+ `run_engine.py`（起引擎/收尸）+ `ws_client.py`（纯标准库 WebSocket/JSON-RPC 客户端） |
+| `unit/` | ✅ 纯 Python 单测 23 条（路径/帧/schema/JSON 数字），`python tests\unit\run.py` 秒级 |
+| `integration/` | ✅ 十三套端到端可用：M1/M3/UI/T3/P1/M4/game/runtime/batch/logs/script/P5/onboarding；`run_engine.py` 管起引擎/收尸 |
 | `fixtures/` | ✅ 最小 Godot 项目（`project.godot` + `main.tscn`，6 节点三层） |
-| `unit/` | ⬜ 尚未创建（见 [../docs/11-roadmap.md](../docs/11-roadmap.md)） |
+| C++ doctest | ⬜ 尚未接进构建（`tests=yes` 分支未启用） |
 
 ## 先跑不需要引擎的那一半
 

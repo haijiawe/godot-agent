@@ -1,4 +1,4 @@
-# 16 已踩过的坑（§7.1 – §7.72，73 条）
+# 16 已踩过的坑（§7.1 – §7.75，76 条）
 
 > 编号**沿用 `AGENTS.md` 的 §7.x**，不要重新编号：代码注释、`tests/`、`README.md` 里已有大量
 > `AGENTS §7.20`、`AGENTS §7.9` 这样的引用，改了编号它们全部失效。
@@ -953,3 +953,22 @@ Godot 的 `HashMap::get(key)` 内部 `ERR_FAIL_MSG("HashMap key not found.")`，
 修法：`clear_material_cache()` 在 `uninitialize_agenthost_module()` 里、`memdelete(_agenthost)`
 之前显式调用；静态析构时表已空，不会再碰引擎对象。判据不是"进程没打印崩溃"，
 而是 **`--quit-after` 自然退出后 `ExitCode == 0`**；`taskkill` 永远测不到这条。
+
+## 7.73 `EditorPlugin` 的 `WebSocketPeer` 在 `STATE_CLOSED` 时先看 `state=="retry"`
+
+插件状态机最初把 `STATE_CLOSED` 一律当失败：服务端正常关闭、或握手还没完成时，
+`WebSocketPeer` 会先进入 `closed` 并带 `state=="retry"`，下一帧才重连。判据要放在
+**先处理 retry** 之后，否则 `PLUGIN_PROBE_FAIL` 会在真正重试前就打印。
+
+## 7.74 headless 的位置参数**不保证**成为 edited scene
+
+`godot --headless --editor --path <proj> <scene.tscn>` 能打开窗口里的场景，但
+`editor.undo` / `editor.scene` 读的是 `EditorNode` 的 edited scene；headless 下它可能仍是空。
+凡是要撤销的脚本/基准，先显式 `tools.call editor.scene.open {path:"res://main.tscn"}`，
+再看 `editor.undo` 的返回，不要靠命令行位置参数。
+
+## 7.75 收尾清理要捕 `Exception`，不是 `RuntimeError`
+
+`ws_client.RpcError` 不是 `RuntimeError` 的子类。b4 收尾时想"撤销到干净状态，忽略
+`nothing_to_undo`"，只写 `except RuntimeError` 会让 `RpcError` 直接逃逸、整轮报红。
+清理路径一律 `except Exception`，并把预期错误码写进注释，别顺手吞掉真正的失败。

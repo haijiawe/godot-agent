@@ -25,6 +25,7 @@ agent 真的读到了场景、真的改了东西。
 | 工程 | 演示什么 |
 |---|---|
 | [`demo-project`](demo-project/README.md) | 最小 3D 场景 + 三条新手任务：读场景树、改节点、建节点并截图 |
+| [`plugin-prototype`](plugin-prototype/README.md) | 薄 GDScript 插件：能力位核对 + `dry_run` 信封，并列出插件替代不了 fork 的四件事 |
 
 ## 想自己加一个示例？
 

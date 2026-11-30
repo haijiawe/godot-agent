@@ -11,9 +11,9 @@
 | 阶段 | 当前状态 |
 |---|---|
 | M0–M3 | ✅ 已落地：引擎模块、WS 协议、读工具、写工具 + UndoRedo |
-| M4 | ✅ 批量/取消/事件/任务队列/直方图已落地；⬜ Tracy 集成、b1_idle/b4_undo_cycle 基准 |
-| M5 | ✅ stdio MCP、schema 生成、agentctl 已落地；⬜ SSE、事件转发、`resources/*` |
-| M6 | ✅ 文档/CI/示例/pre-commit 已落地；⬜ 真人陌生人盲测 |
+| M4 | ✅ 批量/取消/事件/任务队列/直方图已落地；✅ `b1_idle` / `b4_undo_cycle` 已跑真机；⬜ Tracy 集成 |
+| M5 | ✅ stdio MCP、schema 生成、agentctl、SSE、事件转发、`resources/*` 全部已落地 |
+| M6 | ✅ 文档/CI/示例/pre-commit/自动上手回放已落地；⬜ 真人陌生人盲测（需外部参与者） |
 
 ## 总览
 

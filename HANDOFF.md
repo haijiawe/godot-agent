@@ -11,7 +11,7 @@ forbidden: []
 这份文件是**给下一个会话（人或 agent）的第一份读物**。它只写"现在真实是什么样、
 从哪继续、怎么验证"。设计理由在 `docs/`，硬规则在 `AGENTS.md`，这里不复述。
 
-最后更新：2026-11-30（P4：runtime.step / 句柄属性 / classdb.create 属性包落地后）。当前提交见 `git log -1`；本文件随每次功能提交一起改。
+最后更新：2026-11-30（P7：单测 / 基准 / 插件原型 / 上手流程落地后）。当前提交见 `git log -1`；本文件随每次功能提交一起改。
 
 ---
 
@@ -20,8 +20,11 @@ forbidden: []
 引擎内模块（C++）+ Rust 控制面 + Python 验证脚本，**全部已落地并在真机上跑通**：
 
 - 工具面 **78 个 / 202 个参数**，规格里的每一个都真机可见、可用。
-- 十二套真机集成测试全绿：**M1 331 / M3 134 / UI 113 / T3 138 / P1 96 / M4 79 / game 62 / runtime 64
-  / batch 81 / logs 39 / script 87 / P5 109**，0 失败（T3 / logs / script 各 1 条已知 WARN）。
+- 十三套真机集成测试全绿：**M1 331 / M3 134 / UI 113 / T3 138 / P1 96 / M4 79 / game 62 / runtime 64
+  / batch 81 / logs 39 / script 87 / P5 109 / onboarding 18**，0 失败（T3 / logs / script / onboarding 各 1 条已知 WARN）。
+- 纯 Python 单测 **23 条**（`tests/unit`，秒级）；基准 `b1_idle` p50 1 / p95 3 / max 159 µs，
+  `b4_undo_cycle` 3 轮、每事务 6–8 ms；薄插件原型 `PLUGIN_PROBE_PASS`；
+  上手回放 `tools/onboarding-check.py` 18 PASS / 1 WARN / 约 8 s。
 - 真模型验收：`llm_e2e.py` 九条 9/9；`llm_bigscene.py` 400 兄弟 + 12 层深链 3/3。
 - 引擎内 LLM 循环（`agent.llm.*` + 停靠面板）真机跑通。
 - **视觉闭环真机跑通**：截图工具的 base64 转成 `image_url` 内容块发给模型；
@@ -37,9 +40,9 @@ forbidden: []
 - 工作树干净，`main` 一支（提交数见 `git rev-list --count HEAD`）；
   当前仓库没配 remote、未 push。
 
-**还没做的一块**：单测/基准/薄插件原型/上手流程（P7）；
-真人盲测需要外部参与者。P5 的四类域宽度已落地（animation / tilemap+gridmap / audio / material，
-11 个工具，`--tests p5` 109/0），P6 的 MCP SSE/事件/resources 已落地（见 §4）。
+**P7 也已落地**：单测 / 基准 / 薄插件原型 / 上手流程（见 §4）；
+**真人盲测尚未执行**，需要外部参与者（方法写在 `docs/20` §6，未伪造结果）。
+P5 的四类域宽度、P6 的 MCP SSE/事件/resources 均已落地（见 §4）。
 
 ### 0.1 开发到哪了（2026-11-24 快照；2026-11-30 补 script 三件）
 
@@ -54,22 +57,23 @@ forbidden: []
 | — 补：游戏运行模式必然崩溃（`EditorNode` 裸解引用） | ✅ 提交 `e848893`，并有常驻回归 `--tests game` |
 | — 补：P4 运行时步进 / 句柄属性 / `classdb.create` 属性包 | ✅ `runtime.step`（帧门控 async）、`resource.get/set`、`engine.classdb.create { properties? }`；P1 96/0、runtime 64/0、game 62/0 |
 
-**下一步从这里接**（P0–P6 已完成；以下都还没做）：
+**下一步从这里接**（P0–P7 已完成；以下只剩已知边界，不是未开工）：
 
 1. **③ 视觉**：✅ P3 完成。单视角→4 固定视角、`save_to`、`vision_mode` 路由与预算；
    真机 `llm_vision.py` 14/14。仍缺 hi-godot 的 `game` / `cinematic` 视角。
 2. **④ 域宽度**：✅ P5 完成（animation 3 / tilemap+gridmap 4 / audio 2 / material 2，
    `--tests p5` 109/0）；仍缺动画队列/混合、TileMap 批量、音频效果器。
-3. **⑤ 可选**：薄插件原型，量"深 fork 到底比插件多拿了什么"（docs/18 §5，P7）。
+3. **⑤ 薄插件原型**：✅ P7 完成（`examples/plugin-prototype`，`PLUGIN_PROBE_PASS`）；
+   结论与替代不了的边界见 `docs/19`。
 4. **P6 MCP**：✅ 已完成。stdio + SSE、事件转发、`resources/list|read`；`cargo test -p agenthost-mcp` 55 条（含 SSE 端到端与 resources 沙箱）。
+5. **P7 工程化**：✅ 单测 23 / `b1_idle` + `b4_undo_cycle` / 插件原型 / `onboarding-check.py`
+   18 PASS + 1 WARN。**真人盲测未做**，需要用户安排外部参与者，方法见 `docs/20` §6。
 
-### 0.2 这台验证机（2026-11-29，与 §1 的开发机不同）
-
-这台机器上 **没有** `D:\Godot` / `D:\GodotAgent` / `.git`，视觉闭环是在下面这套上验证的：
+### 0.2 这台验证机的工具链（2026-11-29，路径以 §1 为准）
 
 | 东西 | 路径 |
 |---|---|
-| 引擎源码树 | `D:\godot-master\godot-master`（4.8 beta，`version.py` major 4 minor 8，无 `.git`、无 `bin`） |
+| 引擎源码树 | `D:\godot-master\godot-master`（4.8 beta，`version.py` major 4 minor 8；无 `.git`，有 `bin`） |
 | 模块挂载 | `D:\godot-master\godot-master\modules\agenthost` → 本仓库 `engine\modules\agenthost`（junction） |
 | 引擎产物 | `D:\godot-master\godot-master\bin\godot.windows.editor.x86_64.exe`（及 `.console.exe`） |
 | 工具链 | VS BuildTools `D:\Dev\VSBuildTools`（MSVC 14.44）/ Python `D:\Dev\Python315` / SCons 4.11.1（`pip --isolated install --target %TEMP%\scons_pkg`） |
@@ -86,18 +90,19 @@ forbidden: []
 
 | 东西 | 在哪 | 说明 |
 |---|---|---|
-| 本仓库（git） | `D:\GodotAgent` | 我们写的全部东西在这里 |
-| 引擎源码 + 构建树 | `D:\Godot` | 上游 `godotengine/godot` 浅克隆，HEAD `4d0d43b77d`，**只读**，不要在里面写我们的代码 |
-| 模块挂载 | `D:\Godot\modules\agenthost` → `D:\GodotAgent\engine\modules\agenthost` | **Junction**：改本仓库的文件立刻在构建树可见，不需要拷贝 |
-| 构建产物 | `D:\Godot\bin\godot.windows.editor.x86_64.exe`（+ `.console.exe`） | 测试用 `.console.exe`（日志进标准输出，出问题看得见） |
-| 分发包 | `D:\GodotAgent\dist\`（gitignore） | `tools/package.py` 产出 |
+| 本仓库（git） | `E:\GitHub\我的项目\godot-agent-main` | 我们写的全部东西在这里；`main`、无 remote |
+| 引擎源码 + 构建树 | `D:\godot-master\godot-master` | Godot 4.8 beta（无 `.git`），**只读**，不要在里面写我们的代码 |
+| 模块挂载 | `D:\godot-master\godot-master\modules\agenthost` → `E:\GitHub\我的项目\godot-agent-main\engine\modules\agenthost` | **Junction**：改本仓库的文件立刻在构建树可见，不需要拷贝 |
+| 构建产物 | `D:\godot-master\godot-master\bin\godot.windows.editor.x86_64.exe`（+ `.console.exe`） | 测试用 `.console.exe`（日志进标准输出，出问题看得见） |
+| 分发包 | `E:\GitHub\我的项目\godot-agent-main\dist\`（gitignore） | `tools/package.py` 产出 |
 
 **这台机器上 `engine/godot/` 并不存在**：`README.md` 里"挂成 `engine\godot`"写的是通用做法，
 我们实际用的是**反向挂载**——把我们的模块 Junction 进上游构建树（上一行那一条）。
 所以：`engine/godot/` 下没有源码是对的，不要为此刻意建一个；
-要在上游源码里找东西，直接去 `D:\Godot`（`docs/09` 里的行号引用都是相对 `D:\Godot` 的）。
+要在上游源码里找东西，直接去 `D:\godot-master\godot-master`（`docs/09` 里的行号引用都是相对它）。
 
-改代码的**唯一**方式是在 `D:\GodotAgent` 下改；`D:\Godot\modules\agenthost` 里看到的同一批文件是同一个文件，
+改代码的**唯一**方式是在 `E:\GitHub\我的项目\godot-agent-main` 下改；
+`D:\godot-master\godot-master\modules\agenthost` 里看到的同一批文件是同一个文件，
 不要以为有两份。
 
 ---
@@ -110,24 +115,32 @@ Get-Process godot.windows.editor* -ErrorAction SilentlyContinue | Stop-Process -
 Start-Sleep -Seconds 2
 
 # 构建（增量约 30 秒 ~ 2 分钟）。accesskit/d3d12 必须关；不要加 dev_build=yes
-Set-Location 'D:\Godot'
+Set-Location 'D:\godot-master\godot-master'
 $env:PYTHONIOENCODING='utf-8'
-python -m SCons platform=windows target=editor accesskit=no d3d12=no -j20
+$env:PYTHONPATH="$env:TEMP\scons_pkg"
+& D:\Dev\Python315\python.exe -c "import sys; from SCons.Script import main; sys.exit(main())" `
+  platform=windows target=editor accesskit=no d3d12=no -j6
 
 # 单 TU 编译检查（改完一个 .cpp 先跑它，比整体构建快得多）
-pwsh -File "$env:TEMP\tu.ps1" -File 'D:\GodotAgent\engine\modules\agenthost\<改的文件>'
+pwsh -File "$env:TEMP\tu.ps1" -File 'E:\GitHub\我的项目\godot-agent-main\engine\modules\agenthost\<改的文件>'
 
 # 真机集成测试（all = m1+m3+ui+m4，不含 t3；t3 隐含 --agent-allow-danger）
-Set-Location 'D:\GodotAgent\tests\integration'
-$exe = 'D:\Godot\bin\godot.windows.editor.x86_64.console.exe'
+Set-Location 'E:\GitHub\我的项目\godot-agent-main\tests\integration'
+$exe = 'D:\godot-master\godot-master\bin\godot.windows.editor.x86_64.console.exe'
 python run_engine.py --tests all --agent-write --exe $exe
 python run_engine.py --tests t3 --exe $exe
 
-# 十条客户端自检（不需要引擎）
+# 纯 Python 单测（不启动引擎，秒级）
+python ..\unit\run.py
+
+# 上手流程回放（起真引擎，按 demo-project README 跑三条任务）
+python ..\..\tools\onboarding-check.py --exe $exe --port 4341
+
+# 客户端自检（不需要引擎）
 python run_all.py --self-test-only
 
 # 提交前机械检查（几秒，不需要引擎）
-Set-Location 'D:\GodotAgent'
+Set-Location 'E:\GitHub\我的项目\godot-agent-main'
 python tools/pre-commit.py
 ```
 
@@ -146,10 +159,11 @@ python tools/pre-commit.py
 | 工具规格 | 78 个工具 / 202 个参数（scene 18/55、resource 12/27、editor_ui 25/58、runtime 6/9、logs 2/3、script 4/11、animation 3/6、tilemap+gridmap 4/22、audio 2/3、material 2/8） |
 | 分层 | T1 33 / T2 32 / T3 13 |
 | 启动档可见数 | 只读 **7 能力位 / 28 工具**；写档 **15 / 60**；危险档 **23 / 72**；full 档编辑器内 **74**（runtime 控制/注入/步进 4 个不出现）；游戏进程只读 **21** / 写档 **32** |
-| 集成测试 | M1 331 / M3 134 / UI 113 / T3 138（1 已知 WARN）/ P1 96 / M4 79 / game 62 / runtime 64 / batch 81 / logs 39（1 WARN）/ script 87（1 WARN）/ P5 109 |
-| 目录规则 | 50 条登记 / 49 目录 / error 0 warn 0 |
-| 坑清单 | `docs/16-gotchas.md` §7.1 – §7.72（73 条，每条都真实发生过） |
-| 二进制 | 构建于 2026-11-18 04:54:34，sha256 前 16 位 `059ebd4d601730fd` |
+| 集成测试 | M1 331 / M3 134 / UI 113 / T3 138（1 已知 WARN）/ P1 96 / M4 79 / game 62 / runtime 64 / batch 81 / logs 39（1 WARN）/ script 87（1 WARN）/ P5 109 / onboarding 18（1 WARN） |
+| 单测 / 基准 / 上手 | `tests/unit` 23/0；b1 空闲 p50 1 / p95 3 / max 159 µs；b4 3 轮、事务 6–8 ms；`onboarding-check.py` 18 PASS / 1 WARN / 约 8 s；plugin `PLUGIN_PROBE_PASS` |
+| 目录规则 | 51 条登记 / 51 目录 / error 0 warn 0 |
+| 坑清单 | `docs/16-gotchas.md` §7.1 – §7.75（76 条，每条都真实发生过） |
+| 二进制 | 构建于 2026-11-30 10:44:01，sha256 前 16 位 `20d4dce18ab4a840` |
 
 写进代码的断言与这些数字绑定（`control-plane/crates/schema/src/lib.rs` 的
 `tool_count_is_78` / `param_count_is_stable` / `tier_counts_are_stable`）。
@@ -303,7 +317,7 @@ python tools/pre-commit.py
 
 ## 6. 不要做的事
 
-- 不要改 `D:\Godot` 里的上游文件（除 `engine/patches/` 里已登记的中文界面补丁）。
+- 不要改 `D:\godot-master\godot-master` 里的上游文件（除 `engine/patches/` 里已登记的中文界面补丁）。
 - 不要在仓库里写 `*.log`（构建日志写 `%TEMP%`，`check-layout.py` 会 error）。
 - 不要为让检查变绿而放宽检查（放宽过一次，下一个坑就抓不到了）。
 - 不要在 `tools/builtin/` 下**直接**加第 17 个文件：直接子项已经顶到 `specs/layout.toml`

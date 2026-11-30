@@ -54,6 +54,8 @@ python benchmarks\run.py --clean
 | `gen_scene.py` | `--nodes 1000 --depth 8 --verify` | 生成压力夹具 `.tscn` 并可用真引擎自查 |
 | `bench_rtt.py` | `--samples 300 --warmup 30`、`--io-thread off\|on\|both`、`--ab-rounds N`、`--compare A B` | 往返时延 p50/p95/p99/max + 帧地板 + 批量摊薄 + A/B 判定 |
 | `bench_tree.py` | `--depths 0,2,4,8 --limits 100,500,5000` | `scene.tree.get` 矩阵，含节点数/truncated |
+| `b1_idle.py` | `--start --exe … --seconds 3`、`--json`、`--check` | 空闲每帧 agent 占用（`engine.stats.agent.metrics.frame_budget`），对 docs/08 的 20/50/100 µs 预算 |
+| `b4_undo_cycle.py` | `--start --exe … --rounds 3`、`--json` | 一次 create→set→delete→undo(+重做等价) 的引擎自报与客户端 trip |
 | `baseline.py` | `--compare`、`--threshold 20`、`--label` | 汇总成基线 / 判退化 |
 | `common.py` | —（被 import） | 连引擎、起停引擎、分位数、二进制指纹、异常兜底 |
 
@@ -235,5 +237,8 @@ VERIFY_LOAD_US=9464        # 引擎自报加载耗时 9.5 ms
 `baseline.json` 是首份基线（**suite=full**）。A/B 的三道闸门（变体生效 / 二进制指纹 / 交替池化）
 都已实现并被真实运行验证过。
 
-尚未覆盖（等对应能力出现后再加）：`b1_idle` 空闲每帧开销、`b4_undo_cycle` 撤销周期
-（M3 才有撤销）、`dispatch_bench`（引擎内 C++ 直测，不经过网络）。
+2026-11-30 补上 `b1_idle.py`（空闲帧预算）与 `b4_undo_cycle.py`（撤销周期）：
+前者在 demo-project 上空闲 3 秒拿到 p50 1 µs / p95 3 µs / p99 127 µs / max 159 µs
+（p50/p95 达标，max 超 100 µs，见 docs/08 §2.3）；后者 3 轮 create/set/delete/undo
+全过，引擎自报均为 0 ms（<1 ms 分辨率），客户端 trip p50 6–8 ms 仍是帧地板。
+仍未覆盖：`dispatch_bench`（引擎内 C++ 直测，不经过网络）。

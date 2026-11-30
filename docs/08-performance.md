@@ -137,6 +137,40 @@ p50 达标 → **`--agent-io-thread` 自 2026-11-16 起默认开**（`--agent-no
 用"引擎有没有回显该参数"判断生效是不可靠的：默认不回显，日志里没有它既可能"不认识"
 也可能"没打印"，这是两件事。
 
+### 2.3 空闲帧预算与撤销周期（2026-11-30 实测）
+
+**b1_idle.py**（demo-project，headless，空闲 3 秒，无并发构建）：
+
+| 指标 | 实测 | docs/08 预算 | 判定 |
+|---|---|---|---|
+| `frame_budget` p50 | **1 µs** | ≤ 20 µs | ✅ |
+| `frame_budget` p95 | **3 µs** | ≤ 50 µs | ✅ |
+| `frame_budget` p99 | 127 µs | — | 记录 |
+| `frame_budget` max | **159 µs** | ≤ 100 µs | ❌ 超 59 µs |
+
+这 3 秒里走了 437 帧（145.7 fps）。p50/p95 说明空闲时确实只做一次排空检查；
+max 159 µs 与 p99 127 µs 同量级，但**没有做逐帧归因**，不能断言它只出现在启动残余帧。
+口径是 `engine.stats.agent.metrics.frame_budget` 的**累计直方图**，包含 dispatcher
+每帧排空与超时扫描，因此是上界；要把 max 压进 100 µs，需要先定位长帧来源，
+而不是继续抠空闲路径。
+
+**b4_undo_cycle.py**（3 轮 create → set → delete → undo → 重做等价 → undo）：
+
+| 操作 | 引擎自报 p50 | 客户端 trip p50 | 客户端 trip p95 |
+|---|---|---|---|
+| create | 0 ms（<1 ms） | 7.95 ms | 7.99 ms |
+| set | 0 ms | 6.03 ms | 6.05 ms |
+| delete | 0 ms | 8.03 ms | 8.13 ms |
+| undo（删除） | 0 ms | 6.01 ms | 7.32 ms |
+| 重做等价（再 delete） | 0 ms | 7.95 ms | 7.97 ms |
+| undo2 | 0 ms | 6.06 ms | 6.10 ms |
+
+`undo_seq` 逐轮递增（1,3,5,7,9,11；set 的 2/4/6 未收集），三轮状态断言全过：
+undo 删除后 `position` 仍是 `(1,2,3)`。引擎自报全部落在 1 ms 分辨率以下，
+**trip 6–8 ms 仍是主循环帧地板**，与 §2.1/§2.2 的结论一致。
+注意：当前没有 `editor.redo` 工具，"重做"是再执行一次 delete 的新动作，
+`b4` 结果里字段叫 `redo_equiv`，不冒充 redo 栈。
+
 ## 3. 线程模型对性能的影响
 
 | 决策 | 为什么这样 | 替代方案的代价 |
@@ -318,6 +352,9 @@ void Dispatcher::execute(const ToolCall &c) {
 | 文件 | 量什么 | 状态 |
 |---|---|---|
 | `bench_rtt.py` | 全链路往返时延（方法 `agent.stats`），出 p50/p95/p99/max + 引擎自报对比 | ✅ 可跑，已有基线（见 §2.1） |
+| `bench_tree.py` | `scene.tree.get` 在 100/500/5000 节点/深度下的矩阵 | ✅ 可跑（§7.1） |
+| `b1_idle.py` | 空闲每帧 agent 占用（`frame_budget` 累计直方图） | ✅ §2.3 |
+| `b4_undo_cycle.py` | create/set/delete/undo 的引擎自报与 trip | ✅ §2.3 |
 | `common.py` | 引擎发现、连接、握手、分位数、JSON 落盘等公共件 | ✅ 复用中 |
 | `gen_scene.py` | 生成压测场景 | ✅ |
 | `.work/` | 中间产物（`project.godot`、`stress.tscn`、`rtt.json`），已在 `layout.toml` 的 `skip_dirs` 里 | 构建产物，不进版本库 |
@@ -332,10 +369,8 @@ python benchmarks\bench_rtt.py --port 4161 --samples 300 --warmup 30
 
 | 基准 | 量什么 | 依赖 |
 |---|---|---|
-| `bench_tree.py` | `scene.tree.get` 在 100/1000/10000 节点下的耗时 | 需要 `gen_scene.py` 产的多规模场景 |
 | `bench_tools_list.py` | `tools.list` 冷/热（`detail=params` vs `schema`）与 etag 命中率 | — |
 | `bench_batch.py` | 1 vs 16 vs 64 批量 | 需要 batch 真实现（当前未测） |
-| `bench_idle.py` | 空闲每帧开销（最重要的回归指标） | 需要 `Main::iteration` 内打点 |
 | `dispatch_bench.cpp` | 纯分发开销（隔离传输，放进引擎 doctest） | `SCsub` 的 `if env["tests"]` 分支还没接 |
 
 回归门槛：**任一指标退化 > 20% 则 CI 失败。** 在 M4 之前 `trip_us` 这条会一直红，

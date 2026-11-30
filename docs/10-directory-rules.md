@@ -130,9 +130,10 @@ tests/unit/agenthost/undo/transaction_test.cpp     ← 镜像路径
 - 构建脚本用 `__file__` 推导根，不用 `D:\...`
 - 环境相关的绝对路径只允许出现在 `.env.local`（git 忽略）
 
-所以 `D:\GodotAgent` 只是**当前**的根。改名为 `D:\AgentForge` 或移到 `E:\` 都不影响任何东西。
-唯一需要重新指定的外部路径是 `engine/godot/` 指向的上游源码位置（见 `docs/02`），
-那也必须写成"相对根或环境变量"。
+所以 `E:\GitHub\我的项目\godot-agent-main` 只是**当前**的根。改名或换盘都不影响任何东西。
+本机唯一的外部路径是 `D:\godot-master\godot-master`（上游源码/构建树），
+用**反向 junction** 把本仓库的 `engine/modules/agenthost` 挂进去（见 `HANDOFF.md` §1）；
+`engine/godot/` 目录不存在，不是缺文件。
 
 ## 3. 固定格式：每个目录的 README 头部机器可读块
 
@@ -203,14 +204,14 @@ max_files: 40
 │       └── editor_ui.toml    （规格已定，实现未开始）
 ├── docs/                     📖 人读文档（layer 0）
 │   ├── INDEX.md              读的顺序
-│   ├── 00-vision.md … 14-ux-operations.md
+│   ├── 00-vision.md … 20-onboarding.md
 ├── adr/                      🧾 决策记录（layer 0）
 │   ├── 0001-fork-not-rewrite.md
 │   ├── 0002-gdextension-vs-module.md
 │   ├── 0003-jsonrpc-over-websocket.md
 │   └── 0004-rust-control-plane.md
 ├── engine/                   ⚙ 引擎侧，全部是我们写的代码
-│   ├── godot → (链接到上游源码)   ← 见 docs/02，用 junction/submodule
+│   ├── godot/                本机不存在：反向 junction 见 HANDOFF §1（不要建）
 │   ├── modules/agenthost/    ✅ 我们唯一会编进引擎的目录
 │   │   ├── config.py         SCons 发现入口
 │   │   ├── SCsub
@@ -224,7 +225,7 @@ max_files: 40
 │   │   ├── tools/builtin/    工具实现（只读与写分文件：scene_tools / scene_write / …）
 │   │   └── metrics/          直方图
 │   └── patches/              🩹 对上游的最小补丁，一文件一 patch
-│       └── README.md         打/退/重做流程（当前为空：纯模块方案还没打过补丁）
+│       └── README.md         打/退/重做流程（0001 中文界面补丁已应用）
 ├── control-plane/            🦀 Rust：把协议变成 LLM 能用的工具
 │   ├── crates/
 │   │   ├── protocol/         镜像 specs/protocol.toml 的类型
@@ -232,16 +233,19 @@ max_files: 40
 │   │   ├── mcp/              MCP server 适配（stdio/SSE）
 │   │   └── schema/           工具 schema → LLM function-calling
 │   └── Cargo.toml
-├── tests/                    ✅ 镜像上层结构
+├── tests/                    ✅ 单测 + 端到端
+│   ├── unit/                 纯 Python 单测（不启动引擎，秒级）
 │   ├── integration/          Python：真起引擎、真说话（run_engine / test_m1 / ws_client）
 │   └── fixtures/             小测试项目（project.godot + 嵌套 main.tscn）
 ├── examples/                 📖 给人看的示例工程（能跑，可以随便改）
-│   └── demo-project/         最小 3D 场景 + 三条新手任务
-├── benchmarks/               📊 性能基准（有回归门槛）
+│   ├── demo-project/         最小 3D 场景 + 三条新手任务
+│   └── plugin-prototype/     薄插件能/不能做什么（PLUGIN_PROBE_PASS）
+├── benchmarks/               📊 性能基准（有回归门槛；b1 空闲 / b4 撤销环）
 └── tools/                    🔧 仓库自身的工具（不进产物）
     ├── check-layout.py       校验规则 1–4
     ├── gen-protocol.py       specs/protocol.toml → 两侧常量
     ├── gen-schema.py         specs/tools/*.toml → C++ + Rust（--check 双向幂等）
+    ├── onboarding-check.py   起真引擎回放 demo-project 三条任务
     └── pre-commit.py         提交前把上面几条串起来跑（可装成 git hook）
 ```
 
@@ -249,11 +253,11 @@ max_files: 40
 夹具的约束是"结构已知，改场景就得改测试期望"，示例的约束是"陌生人能上手，可以随便改"。
 合在一起会把"这个场景能不能动"这个最关键的差别抹掉。
 
-这份树里**只剩三处与最初设想不同**，都是"还没做"而不是"忘记了"，写在这里免得
-下一个人照着空目录去找东西：
+这份树里**还有三处与最初设想不同**，写在这里免得下一个人照着空目录去找东西：
 
-- `tests/unit/` **不存在**：C++ 侧目前靠"单 TU 编译 + 真机端到端"验证，
-  没引入 doctest 单测；端到端测试是 Python，在 `tests/integration/`。
+- `tests/unit/` 已有**纯 Python 单测**（`run.py`，不启动引擎）；C++ 侧仍靠
+  "单 TU 编译 + 真机端到端"验证，没引入 doctest。端到端测试是 Python，
+  在 `tests/integration/`。
 - `tools/attach-engine.ps1` **不存在**：与引擎的连接现在是手工 `mklink /J`
   （见 §9 的实际命令）。
 - `engine/patches/` 里只有中文界面补丁（`0001-editor-zh-hans-supplement.patch`），
@@ -274,7 +278,7 @@ max_files: 40
 | 一个新错误码 | `specs/protocol.toml`（只这里） | 跑 `tools/gen-protocol.py` | 0 |
 | 一个新方法名 | `specs/protocol.toml` | 同上 | 0 |
 | 一个新事件类型 | `specs/protocol.toml` | 同上 + `event/` 实现 | 2 |
-| 修改撤销语义 | `.../undo/` | `docs/07` + `tests/unit/.../undo/` | 2 |
+| 修改撤销语义 | `.../undo/` | `docs/07` + `tests/integration/test_m3.py` | 2 |
 | 一个新的能力位 | `specs/capabilities.toml` | 工具定义里引用 | 0 |
 | 一个新的第三方协议特性 | `.../protocol/` | `docs/05` + `specs/protocol.toml` | 2 |
 | 换 socket 实现 | `.../io/` | 只这一层，别动协议 | 2 |

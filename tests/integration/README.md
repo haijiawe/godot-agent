@@ -27,6 +27,7 @@ forbidden: []
 | `test_batch.py` | `tools.batch` 断言（fail-fast 停在下标、原子回滚走撤销栈、`undo=false` 的工具让整次回滚被否决、批内元素没有 `confirm` 键）。两种跑法，见 `--tests batch`。 |
 | `test_logs.py` | `logs.list` / `logs.read` 断言（两个来源写死、文件不存在不是错误也不创建、`total_lines` 是文件总行数、`level` 是文本匹配）。两种跑法，见 `--tests logs`。 |
 | `test_script.py` | `script.create` / `script.patch` / `script.test_run` 断言（覆盖确认门、唯一匹配、dry_run 不落盘、write-then-run 看见新内容、越界回 `-32602`、三相位失败回 `-32011` 带 `phase`、日志捕获与截断）。真引擎侧还会另起一台验失败路径，见 `--tests script`。 |
+| `test_onboarding.py` | 按 `examples/demo-project/README` 回放三条新手任务（读树 / dry_run+真改+回读 / 建节点+撤销+信封保护）；headless 截图预期失败记 WARN。见 `--tests onboarding`。 |
 | `run_engine.py` | 预检（清残留 + 端口 + 文件锁）→ 起引擎 → 等端口 → 跑测试 → 收尸（杀整棵进程树并轮询确认）。 |
 | `llm_bigscene.py` | **大场景真模型验收**：造 400 兄弟节点 + 12 层深链，压上下文与深度上限。需要 API key，不进 `run_all.py` |
 | `llm_e2e.py` | **真 LLM 端到端**：把 78 个工具交给真模型，让它自己决定调什么，再由脚本走 RPC 独立核对结果。需要 API key 与网络，不进 `run_all.py`。 |
@@ -71,6 +72,7 @@ python tests\integration\run_engine.py --port 4141 --tests batch                
 python tests\integration\run_engine.py --port 4141 --tests logs                 # 日志读取（只读档即可）
 python tests\integration\run_engine.py --port 4141 --tests script               # 引擎内跑 GDScript（自动带 --agent-allow-danger）
 python tests\integration\run_engine.py --port 4141 --tests p5                   # 域宽度：animation/tilemap/gridmap/audio/material（自动写档 + p5.tscn）
+python tests\integration\run_engine.py --port 4141 --tests onboarding           # 按 demo-project README 回放三条新手任务（自动切工程 + 写档）
 
 # 4. 一步到底
 python tests\integration\run_all.py --strict
@@ -119,8 +121,9 @@ script 危险档、p1 full 档、p5 写档 + 专用场景），混进 `all` 就�
 | logs | 39 | 1 | 只读档；WARN 是日志里没有 ERROR 行时过滤为空，断言空过 |
 | script | 87 | 1 | 危险档；WARN 是超预算只如实回报耗时，工具不掐断已开始的脚本 |
 | P5 | 109 | 0 | 写档 + `p5.tscn`；animation / tilemap / gridmap / audio / material |
+| ONBOARDING | 18 | 1 | 写档 + `examples/demo-project`；按 README 回放，截图 WARN 是 headless 预期 |
 
-十二套**全 0 失败**。三条 WARN 都是环境或语义限制，不是放宽断言。
+十三套**全 0 失败**。四条 WARN 都是环境或语义限制，不是放宽断言。
 
 ## 真 LLM 端到端（`llm_e2e.py`）
 

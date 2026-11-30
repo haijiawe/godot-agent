@@ -26,6 +26,8 @@
 | 16 | [16-gotchas.md](16-gotchas.md) | **已踩过的坑（§7.1–§7.63 全文）**：从 `AGENTS.md` 拆出，编号不变；每条都真实发生过一次 | 已完成 |
 | 17 | [17-events.md](17-events.md) | **事件流**：9 条事件的字段与信号源、合并与丢弃的确切数字、收不到的情况、怎么调试 | 已完成 |
 | 18 | [18-competitive-analysis.md](18-competitive-analysis.md) | **竞品调研**：Godot 的 agent 生态里谁在做什么、我们哪六维领先、哪三处落后、深 fork vs 薄插件的开放问题 | 已完成 |
+| 19 | [19-plugin-prototype.md](19-plugin-prototype.md) | **薄插件原型**：可运行的能力位/dry_run 核对，以及插件替代不了 fork 的四件事 | 已完成 |
+| 20 | [20-onboarding.md](20-onboarding.md) | **上手流程**：从零起引擎、回放三条任务、失败排查与真人盲测方法 | 已完成 |
 
 ## 决策记录（ADR）
 

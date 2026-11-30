@@ -44,9 +44,9 @@ Get-Process godot.windows.editor* -ErrorAction SilentlyContinue | Stop-Process -
 
 | 参数 | 授予什么 | 可见工具数 | 用来做什么 |
 |---|---|---|---|
-| （不传） | 只读能力位 | 20 | 读场景树、读资源、读引擎状态 |
-| `--agent-write` | 加写能力位 | 45 | 改场景、写文件、撤销 |
-| `--agent-allow-danger` | 加危险能力位（含 T3） | 59 | 输入注入、对话框签字、反射实例化、删目录、改设置 |
+| （不传） | 只读能力位 | 28 | 读场景树、读资源、读引擎状态 |
+| `--agent-write` | 加写能力位 | 60 | 改场景、写文件、撤销 |
+| `--agent-allow-danger` | 加危险能力位（含 T3） | 72 | 输入注入、对话框签字、反射实例化、删目录、改设置 |
 
 `--agent-write` 是**启动档**，不是会话参数：会话能申请的能力位必须是启动档的子集，
 申请超了会回 `-32003`（文案里报各档实得数）。工具能不能被看见由能力位决定，
@@ -205,7 +205,8 @@ headless 下实测会如实报错——这是**正确行为**，不是 bug：
 ```
 
 真窗口下 `result` 里有 `base64`（PNG 字节串）、`width`、`height`、`bytes`、`downscaled`。
-`__bin__` 现在是空串：二进制旁路（docs/05 §12）还没接上，截图仍走 base64。
+`tools.call` 加 `"blob": true` 时大图走二进制旁路：结果是 `{"__bin__": <stream_id>, "bytes": …}`，
+随后按 64 KiB 收 `blob_start/chunk/end` 帧（`docs/05 §12`）。base64 旧路径保留。
 图太大时会自动缩到 `max_width`，缩到下限仍然超限才报 `-32009 quota_exceeded`。
 
 ## 六、两个"看起来像 bug 其实是对的"的回包

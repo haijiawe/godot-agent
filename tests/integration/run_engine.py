@@ -65,7 +65,9 @@ TEST_LOGS = HERE / "test_logs.py"
 TEST_SCRIPT = HERE / "test_script.py"
 TEST_DANGER = HERE / "test_danger_tools.py"
 TEST_P5 = HERE / "test_p5_domains.py"
+TEST_ONBOARDING = HERE / "test_onboarding.py"
 RUNTIME_PROJECT = HERE.parent / "fixtures_runtime"
+EXAMPLE_PROJECT = HERE.parent.parent / "examples" / "demo-project"
 
 
 def _suites(choice: str):
@@ -103,6 +105,9 @@ def _suites(choice: str):
              # （scene.write / resource.write 与撤销栈），并且打开 p5.tscn 而不是
              # main.tscn；工具本身不需要危险档。
              "p5": [("p5", TEST_P5)],
+             # onboarding 按 examples/demo-project/README 的三条新手任务跑一遍；
+             # 它是给人复现上手流程的，不属于任何里程碑套件，也不进 all。
+             "onboarding": [("onboarding", TEST_ONBOARDING)],
              # all 刻意不含 t3：t3 要求引擎带 --agent-allow-danger 启动，
              # 和 m1/m3/ui 的启动档不同，混在一起要么白跑一遍引擎、
              # 要么让 all 悄悄多拿一组危险能力位（那会掩盖降档失效的回归）。
@@ -603,7 +608,7 @@ def main() -> int:
     p.add_argument("--engine-args", default="",
                    help="追加给引擎的原始参数（空格分隔），例：--engine-args \"--agent-io-thread\"")
     p.add_argument("--tests", default="m1",
-                   choices=("m1", "m3", "ui", "t3", "m4", "game", "runtime", "batch", "logs", "script", "p1", "p5", "all"),
+                   choices=("m1", "m3", "ui", "t3", "m4", "game", "runtime", "batch", "logs", "script", "p1", "p5", "onboarding", "all"),
                    help="跑哪套契约测试：m1（只读）/ m3（写+撤销）/ "
                         "ui（editor_ui 界面，需 --agent-write）/ t3（危险工具族，需 "
                         "--agent-allow-danger）/ m4（事件流）/ game（游戏模式，不带 --editor）"
@@ -611,6 +616,7 @@ def main() -> int:
                         "/ script（引擎内跑 GDScript 测试脚本，需危险档）"
                         "/ p1（P1 危险/反射工具族，full 档启动）"
                         "/ p5（P5 域宽度：animation/tilemap/audio/material，自动打开 p5.tscn）"
+                        "/ onboarding（按 examples/demo-project/README 跑三条新手任务）"
                         "/ all（m1+m3+ui+m4，"
                         "不含 t3 与 game：两者启动档不同；m4 排最后因为它会退出引擎）")
     args = p.parse_args()
@@ -630,6 +636,9 @@ def main() -> int:
         # runtime 套件要一个"自己在跑、会响应输入"的项目；默认换成专用夹具，
         # 显式 --project 仍然优先（便于拿别的项目做手工验证）。
         project = RUNTIME_PROJECT.resolve()
+    if args.tests == "onboarding" and str(Path(args.project).resolve()) == str(DEFAULT_PROJECT.resolve()):
+        # onboarding 验的是 README 里那个示例，不是测试夹具。
+        project = EXAMPLE_PROJECT.resolve()
     if not (project / "project.godot").is_file():
         print(f"项目目录里没有 project.godot：{project}", file=sys.stderr)
         return 2
@@ -674,7 +683,7 @@ def main() -> int:
         cmd += ["--path", str(project)]
     if not args.no_agent_args:
         cmd += ["--agent-port", str(args.port), "--agent-token", "dev"]
-    if args.agent_write or game_mode or args.tests in ("batch", "m4", "p5"):
+    if args.agent_write or game_mode or args.tests in ("batch", "m4", "p5", "onboarding"):
         # 写能力位靠这个开关授予；只读档下写工具在 tools.list 里根本不出现，
         # 所以 M3 的 A 组（写档可见性）在没这个开关时会整体红——那不是实现错。
         # game 套件要验确认门与 fs.write，自动补上。
