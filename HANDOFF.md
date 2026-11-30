@@ -19,7 +19,7 @@
 | G2 验收 | patch 44 项 + search 13 项 + diagnostics 10 项 + CodeService 19 项 + Git 17 项，合计 103 项连续 3 次 0 失败（含 W6/W9 与符号缓存）；G1 L2 32 / L3 79；G0 累计 3 轮 10/10（窗口态启动有抖动） |
 | G2 契约 | `specs/capabilities.toml` + `specs/tools/*.toml` 为单一来源；`tools/gen-tool-specs.py` 生成 `register_tools.cpp`；`tools/check.py` 无引擎门通过（9 工具 / 12 能力位 / 6 个 Python 文件） |
 | 当前二进制 | `D:\godot-master\godot-master\bin\godot.windows.editor.x86_64.console.exe`，v2-only |
-| 推送 | 本地 `v2` 领先 `origin/v2` 4 个提交（`8a1de85` Git 工具、`01c3dc2` Git 文档、`9022d57` 推送状态、`9aeec58` CodeService）。2026-11-30 推送失败：GitHub 443 TLS 握手/连接超时（直连与系统代理均失败）；恢复网络后执行 `git push origin v2`。此前诊断 `5862c17`、`ca1b08f` 与更早 G2 提交已推送 |
+| 推送 | 本地 `v2` 与 `origin/v2` 已同步于 `60a9785`（`8a1de85` Git 工具、`01c3dc2` Git 文档、`9022d57` 推送状态、`60a9785` CodeService）。2026-11-30 网络恢复后 `git push origin v2` 成功；此前诊断 `5862c17`、`ca1b08f` 与更早 G2 提交已推送 |
 
 ## 2. 已定决策（不要反复推翻）
 
