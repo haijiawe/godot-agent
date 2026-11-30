@@ -485,7 +485,7 @@ status      = "active"
 
 [[dir]]
 path        = "control-plane/crates/mcp"
-purpose     = "MCP 适配层：tools/list、tools/call；stdio 已实现，SSE 未实现"
+purpose     = "MCP 适配层：tools/list、tools/call、resources、事件转发；stdio + SSE 已实现"
 owner       = "control-plane"
 layer       = 4
 depends     = ["protocol", "client", "schema"]
@@ -499,7 +499,7 @@ status      = "active"
 # 头部块没法同时说清两件事。
 [[dir]]
 path        = "control-plane/crates/mcp/src"
-purpose     = "MCP 服务端实现：stdio 传输、工具名映射、JSON Schema 生成"
+purpose     = "MCP 服务端实现：stdio/SSE 传输、工具名映射、JSON Schema 生成、resources 与事件转发"
 owner       = "control-plane"
 layer       = 4
 depends     = ["protocol", "client", "schema"]

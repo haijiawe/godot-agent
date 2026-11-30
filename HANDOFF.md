@@ -37,9 +37,9 @@ forbidden: []
 - 工作树干净，`main` 一支（提交数见 `git rev-list --count HEAD`）；
   当前仓库没配 remote、未 push。
 
-**还没做的两块**：MCP SSE/事件/resources（P6）、单测/基准/薄插件原型/上手流程（P7）；
+**还没做的一块**：单测/基准/薄插件原型/上手流程（P7）；
 真人盲测需要外部参与者。P5 的四类域宽度已落地（animation / tilemap+gridmap / audio / material，
-11 个工具，`--tests p5` 109/0）。见 §4。
+11 个工具，`--tests p5` 109/0），P6 的 MCP SSE/事件/resources 已落地（见 §4）。
 
 ### 0.1 开发到哪了（2026-11-24 快照；2026-11-30 补 script 三件）
 
@@ -54,14 +54,14 @@ forbidden: []
 | — 补：游戏运行模式必然崩溃（`EditorNode` 裸解引用） | ✅ 提交 `e848893`，并有常驻回归 `--tests game` |
 | — 补：P4 运行时步进 / 句柄属性 / `classdb.create` 属性包 | ✅ `runtime.step`（帧门控 async）、`resource.get/set`、`engine.classdb.create { properties? }`；P1 96/0、runtime 64/0、game 62/0 |
 
-**下一步从这里接**（P0–P5 已完成；以下都还没做）：
+**下一步从这里接**（P0–P6 已完成；以下都还没做）：
 
 1. **③ 视觉**：✅ P3 完成。单视角→4 固定视角、`save_to`、`vision_mode` 路由与预算；
    真机 `llm_vision.py` 14/14。仍缺 hi-godot 的 `game` / `cinematic` 视角。
 2. **④ 域宽度**：✅ P5 完成（animation 3 / tilemap+gridmap 4 / audio 2 / material 2，
    `--tests p5` 109/0）；仍缺动画队列/混合、TileMap 批量、音频效果器。
 3. **⑤ 可选**：薄插件原型，量"深 fork 到底比插件多拿了什么"（docs/18 §5，P7）。
-4. 散落：MCP SSE/事件/resources（P6）；单测与基准缺口（P7）。
+4. **P6 MCP**：✅ 已完成。stdio + SSE、事件转发、`resources/list|read`；`cargo test -p agenthost-mcp` 55 条（含 SSE 端到端与 resources 沙箱）。
 
 ### 0.2 这台验证机（2026-11-29，与 §1 的开发机不同）
 

@@ -1,5 +1,5 @@
 <!-- dir
-purpose: MCP 适配层：tools/list、tools/call；stdio 已实现，SSE 未实现
+purpose: MCP 适配层：tools/list、tools/call、resources、事件转发；stdio + SSE 已实现
 owner: control-plane
 layer: 4
 depends: [protocol, client, schema]
@@ -32,14 +32,14 @@ LLM 客户端 ──stdio 逐行 JSON──▶ agenthost-mcp ──WebSocket JSO
 | 项 | 状态 | 说明 |
 |---|---|---|
 | stdio 传输 | ✅ 已实现 | `src/stdio.rs`，一行一条 JSON，日志全部走 stderr |
-| `initialize` | ✅ | 回 `serverInfo` + `capabilities.tools`，不转发引擎握手（MCP 进程启动时已连好） |
+| SSE 传输 | ✅ 已实现 | `src/sse.rs`：`GET /sse` 建流、`POST /messages?session_id=…` 收请求；标准库 HTTP/1.1，不引 tokio |
+| `initialize` | ✅ | 回 `serverInfo` + `capabilities.tools` + `capabilities.resources`（只读，不支持 subscribe） |
 | `tools/list` | ✅ | 调引擎 `tools.list{detail:"params"}`，etag 命中时用本地缓存 |
 | `tools/call` | ✅ | MCP 名反查点分名 → 引擎 `tools.call` → 信封整段序列化成文本 |
 | 结果截断 | ✅ | 在 JSON 结构上压缩（截长字符串 → 裁长数组 → 兜底包裹），不切半截 JSON |
 | 断线重连 | ✅ | `ClientEngine` 最多重连 5 次，指数退避，日志写 stderr |
-| SSE 传输 | ❌ 未实现 | `specs/layout.toml` 的 purpose 里写了 SSE，但 M5 只交付 stdio |
-| 事件转发 | ❌ 未实现 | 引擎的 `scene.changed` 等事件没有 MCP 对应概念 |
-| `resources/*` | ❌ 未实现 | `resource.list` 的映射已在 `docs/05-protocol.md` §7 定义，等 M2 工具补齐 |
+| 事件转发 | ✅ | 独立引擎连接订阅；`scene.changed` / `log` / `task.*` 等映射成 `notifications/message`，按已授予能力位过滤 |
+| `resources/*` | ✅ | `resources/list` → `resource.list`；`resources/read` → `fs.read`；只读，uri 为 `godot://res/...`，拒绝 `..` 穿越 |
 
 ## 为什么错误不塞进 JSON-RPC error
 
@@ -74,9 +74,16 @@ godot --editor --path <项目目录> --agent-port 4141
 cd control-plane
 cargo build -p agenthost-mcp --release
 
-# 3. 让 MCP 客户端跑它（command 必须是本机可执行文件的绝对路径）
+# 3a. stdio（Claude Desktop 等）
 control-plane/target/release/agenthost-mcp.exe --addr 127.0.0.1:4141
+
+# 3b. SSE（浏览器/远程 MCP 客户端）
+control-plane/target/release/agenthost-mcp.exe --addr 127.0.0.1:4141 --sse 127.0.0.1:8765
+# 客户端先 GET http://127.0.0.1:8765/sse 拿 endpoint，再 POST /messages?session_id=…
 ```
+
+SSE 模式下每个客户端会话有独立的 `McpServer`（工具名表/etag/统计各自一份），
+底层 WebSocket 共享一条；事件用第二条引擎连接订阅，不跟工具调用抢读循环。
 
 排查顺序（按出问题概率排）：
 

@@ -8,6 +8,7 @@
 //! 引擎有 10 个方法和 9 个事件，但 MCP 只需要这两类调用；
 //! 把整个 `Client` 泄给上层的结果是"适配层里出现了 transport 细节"。
 
+use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
 use agenthost_client::json::Json;
@@ -52,7 +53,7 @@ pub struct ToolsPage {
 }
 
 /// 引擎能做的三件事。
-pub trait EngineLike {
+pub trait EngineLike: Send {
     /// 拉工具清单；`etag` 命中时引擎回 `unchanged: true`（省一次全量传输）。
     fn tools(&mut self, etag: Option<&str>) -> Result<ToolsPage, RpcError>;
     /// 按点分名调用工具，返回引擎的完整 `tools.call` 结果信封。
@@ -141,6 +142,24 @@ impl ClientEngine {
         })
     }
 
+    /// 为事件转发开**第二条**连接：工具调用与事件读取不能抢同一个
+    /// `Client` 的读循环（一次 `tools.call` 会 pump 到响应对应为止，
+    /// 这期间到达的事件只能先进 inbox）。SSE 服务端用独立连接订阅，
+    /// 工具连接保持"一问一答"的干净语义。
+    pub fn connect_event_client(&self, events: &[&str]) -> Result<Client, ClientError> {
+        let mut client = Client::connect(&self.addr, &self.hello)?;
+        client.subscribe(events).map_err(ClientError::Rpc)?;
+        Ok(client)
+    }
+
+    /// 握手时拿到的能力位。SSE 侧用它决定转发哪些事件、是否暴露 resources。
+    pub fn granted_capabilities(&self) -> Vec<String> {
+        self.client
+            .server()
+            .map(|s| s.capabilities.clone())
+            .unwrap_or_default()
+    }
+
     /// 握手返回的引擎信息（版本、模式、工具数）。日志与 `initialize` 会用到。
     pub fn server_info(&self) -> Option<&agenthost_client::ServerInfo> {
         self.client.server()
@@ -221,6 +240,57 @@ impl EngineLike for ClientEngine {
 
     fn label(&self) -> String {
         self.addr.clone()
+    }
+}
+
+/// 多线程共享的引擎句柄。
+///
+/// SSE 的每个会话需要一个 `McpServer`（名字表、etag、统计各自独立），
+/// 但底层 WebSocket 只有一条——用一把锁把 `ClientEngine` 串起来。
+/// 锁的粒度是"一次引擎调用"，不是整个会话；MCP 的 stdio 本来就是串行的，
+/// 这里不会比它更慢。
+#[derive(Clone)]
+pub struct SharedEngine {
+    inner: Arc<Mutex<ClientEngine>>,
+}
+
+impl SharedEngine {
+    pub fn new(engine: ClientEngine) -> SharedEngine {
+        SharedEngine {
+            inner: Arc::new(Mutex::new(engine)),
+        }
+    }
+
+    pub fn server_info(&self) -> Option<agenthost_client::ServerInfo> {
+        self.inner
+            .lock()
+            .ok()
+            .and_then(|e| e.client.server().cloned())
+    }
+}
+
+impl EngineLike for SharedEngine {
+    fn tools(&mut self, etag: Option<&str>) -> Result<ToolsPage, RpcError> {
+        let mut guard = self
+            .inner
+            .lock()
+            .map_err(|_| RpcError::local_closed("tools.list", "引擎锁被 poisoned"))?;
+        guard.tools(etag)
+    }
+
+    fn call(&mut self, dotted_name: &str, args: &Json) -> Result<Json, RpcError> {
+        let mut guard = self
+            .inner
+            .lock()
+            .map_err(|_| RpcError::local_closed("tools.call", "引擎锁被 poisoned"))?;
+        guard.call(dotted_name, args)
+    }
+
+    fn label(&self) -> String {
+        self.inner
+            .lock()
+            .map(|e| e.label())
+            .unwrap_or_else(|_| "<poisoned>".to_string())
     }
 }
 

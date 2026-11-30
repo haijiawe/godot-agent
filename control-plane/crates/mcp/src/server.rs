@@ -54,6 +54,9 @@ pub struct ServerConfig {
     pub max_result_chars: usize,
     /// 日志级别：0 = 只报错，1 = 关键事件，2 = 每条调用（调试）。
     pub log_level: u8,
+    /// 引擎握手实际授予的能力位。resources/* 与事件过滤只看这里，
+    /// 不看命令行"申请了什么"——申请被拒时不能假装有。
+    pub capabilities: Vec<String>,
 }
 
 impl Default for ServerConfig {
@@ -64,6 +67,7 @@ impl Default for ServerConfig {
             // 与 specs/protocol.toml [mcp] max_result_chars 一致。
             max_result_chars: 200_000,
             log_level: 1,
+            capabilities: Vec::new(),
         }
     }
 }
@@ -163,10 +167,12 @@ impl McpServer {
             "ping" => Ok(Json::object()),
             "tools/list" => self.m_tools_list(msg),
             "tools/call" => self.m_tools_call(msg),
+            "resources/list" => self.m_resources_list(msg),
+            "resources/read" => self.m_resources_read(msg),
             other => Err(McpError::rpc(
                 ErrorCode::MethodNotFound.wire_code(),
                 format!("不认识的方法：{other}"),
-                Some("MCP 侧支持 initialize / tools/list / tools/call / ping"),
+                Some("MCP 侧支持 initialize / tools/list / tools/call / resources/list / resources/read / ping"),
             )),
         };
 
@@ -213,6 +219,13 @@ impl McpServer {
 
         let mut caps = Json::object();
         caps.set("tools", tools_cap);
+        // resources 只读：列 res:// 文件 + 按 uri 读文本/二进制。
+        // 不支持 subscribe（引擎事件走 notifications/message，不走 resources 订阅），
+        // listChanged=false 与工具清单同理：能力位握手后固定。
+        let mut resources_cap = Json::object();
+        resources_cap.set("subscribe", Json::bool(false));
+        resources_cap.set("listChanged", Json::bool(false));
+        caps.set("resources", resources_cap);
 
         let mut info = Json::object();
         info.set("name", Json::string(self.cfg.server_name.clone()));
@@ -251,6 +264,113 @@ impl McpServer {
         }
         let mut result = Json::object();
         result.set("tools", Json::Arr(arr));
+        Ok(result)
+    }
+
+    // ---------------------------------------------------------------- resources/*
+    //
+    // 只读。`resources/list` 走引擎的 `resource.list`（路径沙箱与类型识别都在
+    // 引擎侧，MCP 不自己扫盘）；`resources/read` 走 `fs.read`（文本/二进制分流
+    // 也由引擎做）。MCP 的 uri 用 `godot://res/...`，不把 `res://` 直接当 scheme
+    // ——MCP 客户端会把未知 scheme 当普通 URI 透传，不会去猜引擎的虚拟路径。
+
+    fn has_cap(&self, name: &str) -> bool {
+        self.cfg.capabilities.iter().any(|c| c == name)
+    }
+
+    /// 调用一个引擎工具并取出 `result` 字段；业务失败转成 MCP 层错误。
+    fn engine_result(&mut self, tool: &str, args: &Json) -> Result<Json, McpError> {
+        let env = self.engine.call(tool, args).map_err(McpError::engine)?;
+        if env.get_bool("ok") == Some(false) {
+            let msg = env
+                .get("error")
+                .and_then(|e| e.get_str("message"))
+                .unwrap_or("引擎工具执行失败");
+            return Err(McpError::rpc(
+                ErrorCode::InternalError.wire_code(),
+                format!("{tool} 执行失败：{msg}"),
+                Some("引擎回了 ok=false；看引擎返回的 error/tool 字段"),
+            ));
+        }
+        Ok(env.get("result").cloned().unwrap_or(Json::Null))
+    }
+
+    fn m_resources_list(&mut self, _msg: &Json) -> Result<Json, McpError> {
+        let mut resources: Vec<Json> = Vec::new();
+        if self.has_cap("resource.read") {
+            let args = Json::obj([
+                ("path", Json::string("res://")),
+                ("recursive", Json::bool(true)),
+                ("limit", Json::int(500)),
+            ]);
+            let body = self.engine_result("resource.list", &args)?;
+            for entry in body.get_array("entries").into_iter().flatten() {
+                let Some(path) = entry.get_str("path") else {
+                    continue;
+                };
+                let Some(uri) = resource_uri(path) else {
+                    continue;
+                };
+                let mut item = Json::object();
+                item.set("uri", Json::string(uri));
+                item.set(
+                    "name",
+                    Json::string(path.rsplit('/').next().unwrap_or(path).to_string()),
+                );
+                item.set("mimeType", Json::string(mime_type(path)));
+                if let Some(ty) = entry.get_str("type") {
+                    item.set("description", Json::string(format!("Godot 资源（{ty}）")));
+                }
+                resources.push(item);
+            }
+        }
+        let mut result = Json::object();
+        result.set("resources", Json::Arr(resources));
+        Ok(result)
+    }
+
+    fn m_resources_read(&mut self, msg: &Json) -> Result<Json, McpError> {
+        let uri = msg
+            .get("params")
+            .and_then(|p| p.get_str("uri"))
+            .ok_or_else(|| {
+                McpError::rpc(
+                    ErrorCode::InvalidParams.wire_code(),
+                    "resources/read 缺少 params.uri".into(),
+                    Some("uri 形如 godot://res/icon.svg；先调 resources/list"),
+                )
+            })?;
+        if !self.has_cap("fs.read") {
+            return Err(McpError::rpc(
+                ErrorCode::ToolNotVisible.wire_code(),
+                "当前会话没有 fs.read 能力位".into(),
+                Some("重新握手并申请 fs.read；resources/read 只读，不会改文件"),
+            ));
+        }
+        let path = path_from_uri(uri).ok_or_else(|| {
+            McpError::rpc(
+                ErrorCode::InvalidParams.wire_code(),
+                format!("不支持的资源 uri：{uri}"),
+                Some("只接受 godot://res/<path> 与 godot://user/<path>"),
+            )
+        })?;
+
+        let args = Json::obj([("path", Json::string(path.clone()))]);
+        let body = self.engine_result("fs.read", &args)?;
+        let encoding = body.get_str("encoding").unwrap_or("utf8");
+        let content = body.get_str("content").unwrap_or("");
+        let mut item = Json::object();
+        item.set("uri", Json::string(uri.to_string()));
+        item.set("mimeType", Json::string(mime_type(&path)));
+        if encoding == "base64" {
+            // MCP 的二进制内容放 blob（base64），不放 text；文本客户端不会去
+            // 解码 text 里的 base64，那会把 PNG 当乱码显示。
+            item.set("blob", Json::string(content.to_string()));
+        } else {
+            item.set("text", Json::string(content.to_string()));
+        }
+        let mut result = Json::object();
+        result.set("contents", Json::Arr(vec![item]));
         Ok(result)
     }
 
@@ -426,6 +546,87 @@ impl McpServer {
         result.set("content", Json::Arr(vec![content_item]));
         result.set("isError", Json::bool(true));
         result
+    }
+}
+
+// ===========================================================================
+// resources 的 URI 编解码
+// ===========================================================================
+
+/// `res://a/b c.png` → `godot://res/a/b%20c.png`。
+fn resource_uri(path: &str) -> Option<String> {
+    let (scheme, rest) = if let Some(r) = path.strip_prefix("res://") {
+        ("res", r)
+    } else {
+        ("user", path.strip_prefix("user://")?)
+    };
+    Some(format!("godot://{scheme}/{}", percent_encode(rest)))
+}
+
+/// URI → 引擎路径。只接受 `godot://res/` / `godot://user/`，拒绝穿越。
+fn path_from_uri(uri: &str) -> Option<String> {
+    let (prefix, scheme) = if let Some(r) = uri.strip_prefix("godot://res/") {
+        (r, "res://")
+    } else {
+        (uri.strip_prefix("godot://user/")?, "user://")
+    };
+    let decoded = percent_decode(prefix)?;
+    if decoded.contains("..")
+        || decoded.contains('\\')
+        || decoded.contains('\0')
+        || decoded.starts_with('/')
+    {
+        return None;
+    }
+    Some(format!("{scheme}{decoded}"))
+}
+
+fn percent_encode(s: &str) -> String {
+    let mut out = String::with_capacity(s.len());
+    for b in s.bytes() {
+        if b.is_ascii_alphanumeric() || matches!(b, b'-' | b'_' | b'.' | b'~' | b'/') {
+            out.push(b as char);
+        } else {
+            out.push_str(&format!("%{b:02X}"));
+        }
+    }
+    out
+}
+
+fn percent_decode(s: &str) -> Option<String> {
+    let bytes = s.as_bytes();
+    let mut out: Vec<u8> = Vec::with_capacity(bytes.len());
+    let mut i = 0;
+    while i < bytes.len() {
+        if bytes[i] == b'%' {
+            if i + 2 >= bytes.len() {
+                return None;
+            }
+            let hi = (bytes[i + 1] as char).to_digit(16)?;
+            let lo = (bytes[i + 2] as char).to_digit(16)?;
+            out.push((hi * 16 + lo) as u8);
+            i += 3;
+        } else {
+            out.push(bytes[i]);
+            i += 1;
+        }
+    }
+    String::from_utf8(out).ok()
+}
+
+fn mime_type(path: &str) -> &'static str {
+    let ext = path.rsplit('.').next().unwrap_or("").to_ascii_lowercase();
+    match ext.as_str() {
+        "png" => "image/png",
+        "jpg" | "jpeg" => "image/jpeg",
+        "webp" => "image/webp",
+        "svg" => "image/svg+xml",
+        "json" => "application/json",
+        "tres" | "tscn" | "gd" | "cfg" | "toml" | "txt" | "md" => "text/plain",
+        "wav" => "audio/wav",
+        "ogg" => "audio/ogg",
+        "mp3" => "audio/mpeg",
+        _ => "application/octet-stream",
     }
 }
 
@@ -607,6 +808,70 @@ mod tests {
         )
     }
 
+    /// resources 专用假引擎：不碰 WebSocket，只回 resource.list / fs.read。
+    struct ResourceEngine;
+
+    impl EngineLike for ResourceEngine {
+        fn tools(&mut self, _etag: Option<&str>) -> Result<ToolsPage, RpcError> {
+            Ok(ToolsPage::default())
+        }
+
+        fn call(&mut self, dotted: &str, args: &Json) -> Result<Json, RpcError> {
+            let mut result = Json::object();
+            match dotted {
+                "resource.list" => {
+                    let mut a = Json::object();
+                    a.set("path", Json::string("res://art/a b.png"));
+                    a.set("type", Json::string("Texture2D"));
+                    let mut b = Json::object();
+                    b.set("path", Json::string("res://notes.txt"));
+                    b.set("type", Json::string("TextFile"));
+                    result.set("entries", Json::Arr(vec![a, b]));
+                    result.set("count", Json::int(2));
+                }
+                "fs.read" => {
+                    let path = args.get_str("path").unwrap_or("");
+                    if path.ends_with(".png") {
+                        result.set("content", Json::string("iVBORw0KGgo="));
+                        result.set("encoding", Json::string("base64"));
+                    } else {
+                        result.set("content", Json::string("hello resources"));
+                        result.set("encoding", Json::string("utf8"));
+                    }
+                }
+                other => {
+                    return Err(RpcError {
+                        code: ErrorCode::MethodNotFound.wire_code(),
+                        message: format!("假引擎不认识 {other}"),
+                        hint: None,
+                        data: None,
+                        local: false,
+                        needs_handshake: false,
+                    })
+                }
+            }
+            let mut env = Json::object();
+            env.set("ok", Json::bool(true));
+            env.set("result", result);
+            Ok(env)
+        }
+
+        fn label(&self) -> String {
+            "resource-fake".into()
+        }
+    }
+
+    fn resource_server(caps: &[&str]) -> McpServer {
+        McpServer::new(
+            Box::new(ResourceEngine),
+            ServerConfig {
+                log_level: 0,
+                capabilities: caps.iter().map(|s| s.to_string()).collect(),
+                ..Default::default()
+            },
+        )
+    }
+
     fn req(id: i64, method: &str, params: Json) -> Json {
         let mut m = Json::object();
         m.set("jsonrpc", Json::string("2.0"));
@@ -780,7 +1045,7 @@ mod tests {
     #[test]
     fn unknown_method_is_method_not_found() {
         let mut s = server();
-        let out = s.handle(&req(8, "resources/list", Json::object())).unwrap();
+        let out = s.handle(&req(8, "prompts/list", Json::object())).unwrap();
         assert_eq!(out.get("error").unwrap().get_i64("code"), Some(-32601)); // allow-error-literal: 测试断言
     }
 
@@ -859,6 +1124,97 @@ mod tests {
         let parsed = Json::parse(text).unwrap();
         assert_eq!(parsed.get_bool("truncated_by_mcp"), Some(true));
         assert_eq!(s.truncations_total, 1);
+    }
+
+    #[test]
+    fn resources_list_maps_res_paths_to_godot_uris() {
+        let mut s = resource_server(&["resource.read"]);
+        let out = s.handle(&req(11, "resources/list", Json::object())).unwrap();
+        let arr = out
+            .get("result")
+            .unwrap()
+            .get_array("resources")
+            .unwrap();
+        assert_eq!(arr.len(), 2);
+        assert_eq!(arr[0].get_str("uri"), Some("godot://res/art/a%20b.png"));
+        assert_eq!(arr[0].get_str("name"), Some("a b.png"));
+        assert_eq!(arr[0].get_str("mimeType"), Some("image/png"));
+        assert_eq!(arr[1].get_str("uri"), Some("godot://res/notes.txt"));
+    }
+
+    #[test]
+    fn resources_read_returns_text_and_blob() {
+        let mut s = resource_server(&["fs.read"]);
+
+        let mut p = Json::object();
+        p.set("uri", Json::string("godot://res/notes.txt"));
+        let out = s.handle(&req(12, "resources/read", p)).unwrap();
+        let item = &out.get("result").unwrap().get_array("contents").unwrap()[0];
+        assert_eq!(item.get_str("text"), Some("hello resources"));
+        assert!(item.get("blob").is_none());
+
+        let mut p = Json::object();
+        p.set("uri", Json::string("godot://res/art/a%20b.png"));
+        let out = s.handle(&req(13, "resources/read", p)).unwrap();
+        let item = &out.get("result").unwrap().get_array("contents").unwrap()[0];
+        assert_eq!(item.get_str("blob"), Some("iVBORw0KGgo="));
+        assert!(item.get("text").is_none());
+    }
+
+    #[test]
+    fn resources_are_empty_without_capability_and_read_is_denied() {
+        let mut s = resource_server(&[]);
+        let out = s.handle(&req(14, "resources/list", Json::object())).unwrap();
+        assert_eq!(
+            out.get("result")
+                .unwrap()
+                .get_array("resources")
+                .unwrap()
+                .len(),
+            0
+        );
+
+        let mut p = Json::object();
+        p.set("uri", Json::string("godot://res/notes.txt"));
+        let out = s.handle(&req(15, "resources/read", p)).unwrap();
+        assert_eq!(
+            out.get("error").unwrap().get_i64("code"),
+            Some(ErrorCode::ToolNotVisible.wire_code() as i64)
+        );
+    }
+
+    #[test]
+    fn resources_uri_rejects_traversal() {
+        let mut s = resource_server(&["fs.read"]);
+        for uri in [
+            "godot://res/../secret",
+            "godot://res/%2e%2e/secret",
+            "godot://res/a%5c..%5cb",
+            "file:///etc/passwd",
+        ] {
+            let mut p = Json::object();
+            p.set("uri", Json::string(uri));
+            let out = s.handle(&req(16, "resources/read", p)).unwrap();
+            assert!(
+                out.get("error").is_some(),
+                "uri {uri} 应被拒绝，实际 {}",
+                out.stringify()
+            );
+        }
+    }
+
+    #[test]
+    fn initialize_advertises_resources_capability() {
+        let mut s = server();
+        let out = s.handle(&req(17, "initialize", Json::object())).unwrap();
+        let resources = out
+            .get("result")
+            .unwrap()
+            .get("capabilities")
+            .unwrap()
+            .get("resources")
+            .expect("initialize 应声明 resources 能力");
+        assert_eq!(resources.get_bool("subscribe"), Some(false));
     }
 
     #[test]

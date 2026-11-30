@@ -1,5 +1,5 @@
 <!-- dir
-purpose: MCP 服务端实现：stdio 传输、工具名映射、JSON Schema 生成
+purpose: MCP 服务端实现：stdio/SSE 传输、工具名映射、JSON Schema 生成、resources 与事件转发
 owner: control-plane
 layer: 4
 depends: [protocol, client, schema]
@@ -18,6 +18,7 @@ max_files: 20
 | `truncate.rs` | 结果长度管理 | `fit()`、`Truncation` |
 | `server.rs` | MCP 方法分发（与传输无关） | `McpServer`、`ServerConfig`、`McpError` |
 | `stdio.rs` | stdio 传输 | `serve_stdio()` |
+| `sse.rs` | SSE 传输（HTTP/1.1 手写） | `serve_sse()`、`start_sse()`、`subscribed_events()` |
 | `main.rs` | 命令行入口 | `Args`、`parse_args()` |
 
 拆分理由：`server.rs` 是唯一知道"MCP 有哪些方法"的文件，其余都是**被它调用、可单独测试**的纯函数或小类型。

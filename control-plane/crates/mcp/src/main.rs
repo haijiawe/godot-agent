@@ -23,11 +23,16 @@
 //! （只读会话）或加 `--agent-write`（写会话）。
 
 use std::process::ExitCode;
+use std::sync::mpsc;
+use std::thread;
+use std::time::Duration;
 
-use agenthost_client::{ClientError, HelloParams};
-use agenthost_protocol::PROTOCOL_VERSION;
+use agenthost_client::json::Json;
+use agenthost_client::{Client, ClientError, HelloParams};
+use agenthost_protocol::{ErrorCode, PROTOCOL_VERSION};
 use agenthost_mcp::engine::ClientEngine;
 use agenthost_mcp::server::{McpServer, ServerConfig};
+use agenthost_mcp::sse::{serve_sse, subscribed_events};
 use agenthost_mcp::stdio::serve_stdio;
 
 /// 命令行参数。手写解析（不引 clap）：参数就 6 个，多一个依赖不值得。
@@ -39,6 +44,8 @@ struct Args {
     max_result_chars: usize,
     log_level: u8,
     client_name: String,
+    /// Some = 起 SSE HTTP 服务；None = stdio。
+    sse: Option<String>,
 }
 
 impl Default for Args {
@@ -53,12 +60,13 @@ impl Default for Args {
             max_result_chars: 200_000,
             log_level: 1,
             client_name: "agenthost-mcp".to_string(),
+            sse: None,
         }
     }
 }
 
 const HELP: &str = "\
-agenthost-mcp — 把 Godot 编辑器的 agent 工具面暴露成 MCP（stdio）
+agenthost-mcp — 把 Godot 编辑器的 agent 工具面暴露成 MCP（stdio / SSE）
 
 选项：
   --addr <host:port>          引擎地址，默认 127.0.0.1:4141
@@ -66,6 +74,7 @@ agenthost-mcp — 把 Godot 编辑器的 agent 工具面暴露成 MCP（stdio）
   --capabilities <a,b>        申请的能力位，逗号分隔
                               默认 scene.read,resource.read,fs.read,render.read,script.read,engine.read
   --max-result-chars <n>      单个结果的最大字符数，默认 200000，超出按 JSON 结构压缩
+  --sse <host:port>           起 SSE 传输（GET /sse + POST /messages），不给则走 stdio
   --log <off|error|info|debug>  stderr 日志级别，默认 info
   --client-name <name>        握手时自报的名字，默认 agenthost-mcp
   -h, --help                  显示本帮助
@@ -74,7 +83,8 @@ agenthost-mcp — 把 Godot 编辑器的 agent 工具面暴露成 MCP（stdio）
   AGENTHOST_ADDR              同 --addr
   AGENTHOST_TOKEN             同 --token
 
-注意：stdout 是 MCP 协议通道，所有日志都走 stderr。
+注意：stdio 模式下 stdout 是 MCP 协议通道，所有日志都走 stderr。
+SSE 模式下没有 stdout 协议通道，日志同样只走 stderr。
 写工具（scene.node.create 之类）要引擎以 --agent-write 启动才可见，本程序不替你打开。
 ";
 
@@ -124,6 +134,7 @@ fn parse_args() -> Result<Option<Args>, String> {
                     .parse()
                     .map_err(|_| format!("--max-result-chars 要正整数，实际 {v:?}"))?;
             }
+            "--sse" => args.sse = Some(next("--sse")?),
             "--log" => {
                 let v = next("--log")?;
                 args.log_level = match v.as_str() {
@@ -214,16 +225,48 @@ fn main() -> ExitCode {
         }
     }
 
-    let mut server = McpServer::new(
-        Box::new(engine),
-        ServerConfig {
-            server_name: args.client_name.clone(),
-            server_version: env!("CARGO_PKG_VERSION").to_string(),
-            max_result_chars: args.max_result_chars,
-            log_level: args.log_level,
-        },
-    );
+    let granted = engine.granted_capabilities();
+    // stdio 没有向客户端推事件的通道；SSE 才有必要单开一条订阅连接。
+    let event_client = if args.sse.is_some() {
+        let subscribed = subscribed_events(&granted);
+        match engine.connect_event_client(&subscribed) {
+            Ok(c) => Some(c),
+            Err(e) => {
+                // 事件是增强，不是工具面的一部分：连不上事件连接时工具仍可用。
+                // 但必须吼一声，否则客户端会以为"订阅了却永远没事件"是引擎 bug。
+                eprintln!("[agenthost-mcp] 事件订阅失败（工具仍可用）：{e}");
+                None
+            }
+        }
+    } else {
+        None
+    };
 
+    let cfg = ServerConfig {
+        server_name: args.client_name.clone(),
+        server_version: env!("CARGO_PKG_VERSION").to_string(),
+        max_result_chars: args.max_result_chars,
+        log_level: args.log_level,
+        capabilities: granted,
+    };
+
+    if let Some(bind) = &args.sse {
+        let (tx, rx) = mpsc::channel();
+        if let Some(client) = event_client {
+            spawn_event_reader(client, tx);
+        }
+        let shared = agenthost_mcp::engine::SharedEngine::new(engine);
+        return match serve_sse(bind, shared, cfg, rx) {
+            Ok(()) => ExitCode::SUCCESS,
+            Err(e) => {
+                eprintln!("[agenthost-mcp] SSE 监听失败（{bind}）：{e}");
+                ExitCode::from(1)
+            }
+        };
+    }
+
+    let shared = agenthost_mcp::engine::SharedEngine::new(engine);
+    let mut server = McpServer::new(Box::new(shared), cfg);
     match serve_stdio(&mut server) {
         Ok(()) => ExitCode::SUCCESS,
         Err(e) => {
@@ -231,6 +274,23 @@ fn main() -> ExitCode {
             ExitCode::from(1)
         }
     }
+}
+
+fn spawn_event_reader(mut client: Client, tx: mpsc::Sender<Json>) {
+    thread::spawn(move || loop {
+        match client.recv_notification(Duration::from_secs(1)) {
+            Ok(note) => {
+                if tx.send(note).is_err() {
+                    return;
+                }
+            }
+            Err(e) if e.local && e.code == ErrorCode::Timeout.wire_code() => continue,
+            Err(e) => {
+                eprintln!("[agenthost-mcp] 事件连接结束：{e}");
+                return;
+            }
+        }
+    });
 }
 
 #[cfg(test)]

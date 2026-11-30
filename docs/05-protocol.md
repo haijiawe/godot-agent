@@ -526,14 +526,19 @@ MCP 是 JSON-RPC 2.0 的一个子集 + 约定。映射是机械的：
 
 | MCP | 引擎侧 |
 |---|---|
-| `initialize` | `agent.hello` |
-| `tools/list` | `tools.list {detail:"params"}`，再对需要 JSON Schema 的工具逐个 `tools.schema {name}` |
+| `initialize` | `agent.hello`（stdio 在进程启动时已握手；SSE 每个 MCP 会话复用同一条已握手连接） |
+| `tools/list` | `tools.list {detail:"params"}`，参数数组直接转 JSON Schema；带 etag 时用本地缓存 |
 | `tools/call {name, arguments}` | `tools.call {name, args}` |
-| `notifications/message` | `$/progress`、`log`、`task.*` 等事件 |
-| `resources/list` | `resource.list` |
+| `notifications/message` | `scene.changed` / `scene.file_changed` / `editor.selection_changed` / `editor.state_changed` / `log` / `task.*` 等事件，按已授予能力位过滤 |
+| `resources/list` | `resource.list {path:"res://", recursive:true, limit:500}` |
+| `resources/read {uri}` | `fs.read {path}`；文本进 `contents[].text`，二进制进 `contents[].blob`（base64） |
+
+传输有两种：stdio（一行一条 JSON）与 SSE（`GET /sse` 建流、`POST /messages?session_id=…`
+送请求、结果与事件从流里回）。SSE 的 uri 用 `godot://res/...` / `godot://user/...`，
+解码后仍走引擎的路径沙箱；`..`、反斜杠、绝对路径一律在 MCP 层就拒绝。
 
 所以引擎**不需要知道 MCP**。控制面是唯一知道两边的地方。
-这也是为什么引擎侧只有 60–90 个目标工具名（当前 spec 已登记 20 个）而 MCP 侧看起来"就是 MCP"。
+这也是为什么引擎侧的工具名（当前 spec 已登记 78 个）在 MCP 侧看起来"就是 MCP"。
 
 ## 8. 二进制帧（大块数据）
 

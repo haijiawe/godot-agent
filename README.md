@@ -121,7 +121,7 @@ python run_engine.py --tests all --agent-write
 | 视觉增强 | ✅ | 4 固定视角（截完恢复相机）、`save_to`、`vision_mode` + 每步图片预算；`llm_vision.py` 14/14 |
 | 运行时步进 | ✅ | `runtime.*` 八个工具（含 `runtime.step` 帧门控异步步进）；`--tests runtime` 64/0 |
 | 域宽度 | ✅ | script 四件 + animation 3 / tilemap+gridmap 4 / audio 2 / material 2（P5，109/0） |
-| MCP 扩展 | ⬜ | stdio 已实现；SSE、事件转发、`resources/*` 未做 |
+| MCP 扩展 | ✅ | stdio + SSE、事件转发、`resources/list|read` 均已实现（P6） |
 
 **接手会话请先读 [HANDOFF.md](HANDOFF.md)**：现状、下一步、环境路径、会重复踩的坑都在那里。
 

@@ -30,6 +30,7 @@
 //! | [`truncate`] | 结果长度管理（在 JSON 结构上压缩，绝不切出半截 JSON） |
 //! | [`server`] | MCP 方法分发（与传输无关，全部可单测） |
 //! | [`stdio`] | stdio 传输：读行、写行、错误不污染协议 |
+//! | [`sse`] | SSE 传输：`GET /sse` + `POST /messages` + 事件转发 |
 //!
 //! # 为什么依赖只有三个本地 crate
 //!
@@ -41,12 +42,14 @@ pub mod engine;
 pub mod names;
 pub mod schema;
 pub mod server;
+pub mod sse;
 pub mod stdio;
 pub mod truncate;
 
-pub use engine::{ClientEngine, EngineLike, RawParam, RawTool, ToolsPage};
+pub use engine::{ClientEngine, EngineLike, RawParam, RawTool, SharedEngine, ToolsPage};
 pub use names::{NameMap, to_mcp};
 pub use server::{McpServer, McpTool, ServerConfig, SUPPORTED_PROTOCOL_VERSIONS};
+pub use sse::{serve_sse, start_sse, subscribed_events};
 pub use truncate::{Truncation, fit};
 
 /// 默认申请的能力位：六个只读能力，**绝不申请写能力**。
