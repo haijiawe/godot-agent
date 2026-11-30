@@ -11,4 +11,4 @@ Godot 4.8 编辑器内的原生 Agent 工作台。目标不是继续堆 v1 的 1
 - 工程工具：Python（生成器、检查、打包、真机测试）
 - 用户项目：GDScript / C# / shader，不作为 agent 热路径
 
-当前状态：**G0 启动**。完整计划见 [docs/00-plan.md](docs/00-plan.md)，接手先读 [HANDOFF.md](HANDOFF.md)。
+当前状态：**G0 启动**。完整计划见 [docs/00-plan.md](docs/00-plan.md)，G0 工具契约见 [docs/01-g0-contracts.md](docs/01-g0-contracts.md)，接手先读 [HANDOFF.md](HANDOFF.md)。

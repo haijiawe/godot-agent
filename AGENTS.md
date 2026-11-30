@@ -18,5 +18,6 @@
 ## 先读
 
 1. [HANDOFF.md](HANDOFF.md) — 当前状态、已定决策、G0 防忘清单
-2. [docs/00-plan.md](docs/00-plan.md) — v2 目标、工具面、阶段与验收
-3. [docs/INDEX.md](docs/INDEX.md) — 文档地图
+2. [docs/01-g0-contracts.md](docs/01-g0-contracts.md) — G0 的 Tool ABI 与 5 个工具契约
+3. [docs/00-plan.md](docs/00-plan.md) — v2 目标、工具面、阶段与验收
+4. [docs/INDEX.md](docs/INDEX.md) — 文档地图

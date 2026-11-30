@@ -8,7 +8,7 @@
 | 项 | 状态 |
 |---|---|
 | v1 | **冻结**，tag `v1-final`；`main` 只保留 v1 参考与文档，不再加 114 工具面的新功能 |
-| v2 | GitHub 分支 `v2` 已建立，根提交 `6841e20`，目前只有 README / AGENTS / HANDOFF / `.gitignore` / `docs/00-plan.md` / `docs/INDEX.md` |
+| v2 | GitHub 分支 `v2` 已建立，根提交 `6841e20`；分支内已有 README / AGENTS / HANDOFF / `.gitignore` / `docs/00-plan.md` / `docs/01-g0-contracts.md` / `docs/INDEX.md` |
 | v2 实现 | **尚未开始**；没有 C++ 模块、没有工具、没有 UI |
 | GitHub | `origin` 已配置；`main` 与 `v2` 均已推送 |
 | 本地备份 | `v1-final` 标签 + `dist/backup-*.bundle` 保留 |
@@ -30,6 +30,7 @@
 ## 3. G0 下一阶段（最小纵向切片）
 
 目标：空项目里完成“生成 → 改代码 → 运行 → 截图”的闭环，不接真模型也可以先手工触发。
+精确参数、返回和验收见 [docs/01-g0-contracts.md](docs/01-g0-contracts.md)。
 
 - [ ] 在 `v2` 分支建立 `engine/modules/agent/` C++ 模块骨架（`config.py`、`SCsub`、`register_types`）。
 - [ ] 原生 `AgentDock`：端点状态、prompt 输入、最近调用；只读快照，不阻塞主线程。
