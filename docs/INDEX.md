@@ -29,6 +29,7 @@
 | 19 | [19-plugin-prototype.md](19-plugin-prototype.md) | **薄插件原型**：可运行的能力位/dry_run 核对，以及插件替代不了 fork 的四件事 | 已完成 |
 | 20 | [20-onboarding.md](20-onboarding.md) | **上手流程**：从零起引擎、回放三条任务、失败排查与真人盲测方法 | 已完成 |
 | 21 | [21-native-workbench.md](21-native-workbench.md) | **原生 Agent 工作台重构**：目标架构、Tool ABI v2、代码编辑、性能验收与 P15–P20 分期 | 方案 |
+| 22 | [22-greenfield-v2.md](22-greenfield-v2.md) | **v2 从零重构**：原生 C++ Agent、约 20 个高层工具、游戏命令桥、性能预算与 G0–G7 | 方案 |
 
 ## 决策记录（ADR）
 
