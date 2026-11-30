@@ -56,6 +56,61 @@ name = "base_hashes"
 type = "object"
 
 [[tool]]
+name = "workspace.search"
+summary = "Search UTF-8 project text with text, regex or symbol mode"
+capability = "workspace.read"
+tier = "T1"
+thread = "main"
+header = "workspace/search_tool.h"
+impl = "tool_workspace_search"
+
+[[tool.params]]
+name = "query"
+type = "string"
+required = true
+
+[[tool.params]]
+name = "mode"
+type = "string"
+default = "text"
+
+[[tool.params]]
+name = "case_sensitive"
+type = "bool"
+default = false
+
+[[tool.params]]
+name = "include"
+type = "array_string"
+default = []
+
+[[tool.params]]
+name = "exclude"
+type = "array_string"
+default = []
+
+[[tool.params]]
+name = "max_results"
+type = "int"
+default = 100
+min = 1
+max = 500
+
+[[tool.params]]
+name = "context_lines"
+type = "int"
+default = 0
+min = 0
+max = 3
+
+[[tool.params]]
+name = "cursor"
+type = "int"
+default = 0
+min = 0
+max = 1000000
+
+[[tool]]
 name = "workspace.diagnostics"
 summary = "Parse GDScript files and return static diagnostics"
 capability = "workspace.read"

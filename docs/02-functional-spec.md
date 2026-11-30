@@ -1,6 +1,6 @@
 # 02 · v2 功能规格：按职能域拆解
 
-> 状态：**G0 已实现并验收；G1 内核已实现并验收（L2 32 + L3 79）；G2 patch 边界切片 38 项通过**。本文回答“每个职能域负责什么、接口是什么、状态归谁、
+> 状态：**G0 已实现并验收；G1 内核已实现并验收（L2 32 + L3 79）；G2 patch 边界与 `workspace.search` 切片已实现并验收（57 项真机）**。本文回答“每个职能域负责什么、接口是什么、状态归谁、
 > 失败怎么表现、怎么验收”。实现顺序和阶段见 [00-plan.md](00-plan.md)，G0 的最小切片见
 > [01-g0-contracts.md](01-g0-contracts.md)，G1 证据见 [05-g1-acceptance.md](05-g1-acceptance.md)，G2 切片证据见
 > [06-g2-patch-acceptance.md](06-g2-patch-acceptance.md)。三份文档冲突时：01 管 G0 参数，本文管长期职责，
@@ -392,21 +392,30 @@ ToolResult {
 - 返回 `bytes`（磁盘）、`text`（解码后）、`truncated`、`next_offset`；
 - 不静默替换非法字符；不把二进制当文本。
 
-### 5.5 搜索与索引（G2）
+### 5.5 搜索（G2 已实现）
 
 ```text
 workspace.search {
   query, mode: text|regex|symbol,
-  include: glob[], exclude: glob[],
-  max_results, context_lines
+  case_sensitive, include: glob[], exclude: glob[],
+  max_results, context_lines, cursor
 }
-→ matches[] {path, line, column, preview}, truncated, next_cursor
+→ matches[] {path, line, column, preview, before?, after?},
+  truncated, next_cursor, scanned_files, scanned_dirs,
+  skipped_large, skipped_non_text
 ```
 
-- 默认排除 `.git/`、`.godot/`、`dist/`、`node_modules/`；
-- 正则必须限制复杂度和结果数，避免灾难性回溯；
-- 索引缓存以 mtime + size 为键；文件变更时增量失效；
-- 搜索结果只回必要上下文，不回整文件。
+- 默认排除 `.git/`、`.godot/`、`dist/`、`node_modules/`、`__pycache__/`、`.venv/`；
+  不跟随符号链接；
+- 单文件上限 1 MiB，最多扫描 4000 个文件；`max_results` 1–500，`context_lines` 0–3；
+- 正则 query 最长 256 字符，拒绝嵌套量词、反向引用和递归模式；
+  `symbol` 只接受合法标识符，匹配 GDScript 声明关键字后的符号名；
+- `cursor` 是已跳过的匹配数，`next_cursor = cursor + matches.size()`；
+  没有索引缓存，每页重新遍历；超过文件上限后翻页不能越过该上限；
+- 搜索结果只回必要上下文，不回整文件；`preview` 截断到 240 字符。
+
+长期仍需要索引缓存（mtime + size 为键，增量失效）与完整 `**` glob；
+当前实现是**无索引的正确性优先版本**，不作为大项目性能结论。
 
 ### 5.6 统一 Diff 与 patch
 

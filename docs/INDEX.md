@@ -8,5 +8,5 @@
 | 03 | [03-quality-gates.md](03-quality-gates.md) | 测试分层、按域验收矩阵、性能口径、阶段门与 RACI |
 | 04 | [04-g0-acceptance.md](04-g0-acceptance.md) | G0 真机验收证据：10 项契约、三轮性能、无头与帧、已知边界 |
 | 05 | [05-g1-acceptance.md](05-g1-acceptance.md) | G1 内核验收：会话/能力位/确认门/取消/超时/审计，L2 32 + L3 79、G0 回归与已知边界 |
-| 06 | [06-g2-patch-acceptance.md](06-g2-patch-acceptance.md) | G2 工作区 patch 切片验收：update/delete、base_hashes、批量原子性、幂等重放，38 项真机 |
+| 06 | [06-g2-patch-acceptance.md](06-g2-patch-acceptance.md) | G2 工作区切片验收：patch update/delete、base_hashes、批量原子性、幂等重放 + search，57 项真机 |
 | — | [../specs/README.md](../specs/README.md) | 工具与能力位的机器可读契约；`register_tools.cpp` 由它生成 |

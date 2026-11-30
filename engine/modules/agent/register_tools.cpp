@@ -6,6 +6,7 @@
 #include "scene/scene_query.h"
 #include "workspace/diagnostics.h"
 #include "workspace/patch_tool.h"
+#include "workspace/search_tool.h"
 #include "workspace/workspace_read.h"
 
 namespace agent {
@@ -80,6 +81,26 @@ void register_g0_tools(ToolRegistry &r_registry) {
 			ParamSpec("base_hashes", ParamType::OBJECT, false),
 		};
 		def.fn = tool_workspace_apply_patch;
+		r_registry.add(def);
+	}
+	{
+		ToolDef def;
+		def.name = "workspace.search";
+		def.summary = "Search UTF-8 project text with text, regex or symbol mode";
+		def.capability = "workspace.read";
+		def.tier = "T1";
+		def.thread = "main";
+		def.params = {
+			ParamSpec("query", ParamType::STRING, true),
+			ParamSpec("mode", ParamType::STRING, false).with_default("text"),
+			ParamSpec("case_sensitive", ParamType::BOOL, false).with_default(false),
+			ParamSpec("include", ParamType::ARRAY_STRING, false).with_default(Array()),
+			ParamSpec("exclude", ParamType::ARRAY_STRING, false).with_default(Array()),
+			ParamSpec("max_results", ParamType::INT, false).with_default(100).with_range(1, 500),
+			ParamSpec("context_lines", ParamType::INT, false).with_default(0).with_range(0, 3),
+			ParamSpec("cursor", ParamType::INT, false).with_default(0).with_range(0, 1000000),
+		};
+		def.fn = tool_workspace_search;
 		r_registry.add(def);
 	}
 	{

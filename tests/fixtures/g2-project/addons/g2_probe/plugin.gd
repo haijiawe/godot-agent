@@ -52,6 +52,21 @@ func _file_info(result: Dictionary, index: int) -> Dictionary:
 		return files[index]
 	return {}
 
+func _has_tool(tools: Array, name: String) -> bool:
+	for item in tools:
+		if String(item.get("name", "")) == name:
+			return true
+	return false
+
+func _tool_names(tools: Array) -> Array:
+	var names: Array = []
+	for item in tools:
+		names.append(String(item.get("name", "")))
+	return names
+
+func _search(args: Dictionary) -> Dictionary:
+	return host.call_tool_ex(sid, "workspace.search", args, {"dry_run": true})
+
 func _apply(patch_text: String, base_hashes: Dictionary = {}) -> Dictionary:
 	var args: Dictionary = {"patch": patch_text}
 	if not base_hashes.is_empty():
@@ -87,7 +102,8 @@ func _run() -> void:
 	_check("default_session_exists", sid != "", snapshot)
 	_check("write_tier", String(snapshot.get("tier", "")) == "write", snapshot)
 	var tools: Array = host.list_tools_for_session(sid)
-	_check("product_tool_count", tools.size() == 4, tools)
+	_check("product_tool_count", tools.size() == 5, tools)
+	_check("search_visible", _has_tool(tools, "workspace.search"), _tool_names(tools))
 
 	_check("fixture_update", _text("g2_update.txt") == "alpha\nbeta\ngamma\n")
 	_check("fixture_delete", _text("g2_delete.txt") == "obsolete line\n")
@@ -223,6 +239,70 @@ diff --git a/g2_multi_b.txt b/g2_multi_b.txt
 	_check("w6_second_untouched", _text("g2_multi_b.txt") == w6_b_before, {"before": w6_b_before, "after": _text("g2_multi_b.txt")})
 	var readonly_clear := FileAccess.set_read_only_attribute("res://g2_multi_b.txt", false)
 	_check("w6_readonly_cleared", readonly_clear == OK and not FileAccess.get_read_only_attribute("res://g2_multi_b.txt"), readonly_clear)
+
+	var text_search := _search({"query": "beta3", "include": ["g2_update.txt"]})
+	var text_matches: Array = text_search.get("data", {}).get("matches", [])
+	_check("search_text_finds", text_search.get("code", "") == "ok" and text_matches.size() == 1 and String(text_matches[0].get("path", "")).ends_with("g2_update.txt") and int(text_matches[0].get("line", 0)) == 2, text_search)
+
+	var insensitive := _search({"query": "BETA3", "include": ["g2_update.txt"]})
+	var insensitive_matches: Array = insensitive.get("data", {}).get("matches", [])
+	_check("search_case_insensitive", insensitive.get("code", "") == "ok" and insensitive_matches.size() == 1, insensitive)
+
+	var sensitive := _search({"query": "BETA3", "include": ["g2_update.txt"], "case_sensitive": true})
+	var sensitive_matches: Array = sensitive.get("data", {}).get("matches", [])
+	_check("search_case_sensitive", sensitive.get("code", "") == "ok" and sensitive_matches.is_empty(), sensitive)
+
+	var contextual := _search({"query": "beta3", "include": ["g2_update.txt"], "context_lines": 1})
+	var contextual_matches: Array = contextual.get("data", {}).get("matches", [])
+	var before: Array = contextual_matches[0].get("before", []) if contextual_matches.size() > 0 else []
+	var after: Array = contextual_matches[0].get("after", []) if contextual_matches.size() > 0 else []
+	_check("search_context_lines", contextual.get("code", "") == "ok" and before == ["alpha"] and after == ["gamma"], contextual)
+
+	var included := _search({"query": "right changed", "include": ["g2_multi_b.txt"]})
+	var included_matches: Array = included.get("data", {}).get("matches", [])
+	var excluded_include := _search({"query": "right changed", "include": ["g2_multi_a.txt"]})
+	var excluded_include_matches: Array = excluded_include.get("data", {}).get("matches", [])
+	_check("search_include_filter", included.get("code", "") == "ok" and included_matches.size() == 1 and excluded_include_matches.is_empty(), {"included": included, "excluded": excluded_include})
+
+	var excluded := _search({"query": "right changed", "include": ["g2_multi_*.txt"], "exclude": ["g2_multi_b.txt"]})
+	var excluded_matches: Array = excluded.get("data", {}).get("matches", [])
+	_check("search_exclude_filter", excluded.get("code", "") == "ok" and excluded_matches.is_empty(), excluded)
+
+	var regex_search := _search({"query": "beta[0-9]", "include": ["g2_update.txt"], "mode": "regex"})
+	var regex_matches: Array = regex_search.get("data", {}).get("matches", [])
+	_check("search_regex", regex_search.get("code", "") == "ok" and regex_matches.size() == 1, regex_search)
+
+	var symbol_search := _search({"query": "_run", "mode": "symbol"})
+	var symbol_matches: Array = symbol_search.get("data", {}).get("matches", [])
+	var symbol_ok := false
+	if symbol_matches.size() > 0:
+		symbol_ok = String(symbol_matches[0].get("path", "")).ends_with("addons/g2_probe/plugin.gd") and String(symbol_matches[0].get("preview", "")).contains("func _run")
+	_check("search_symbol", symbol_search.get("code", "") == "ok" and symbol_ok, symbol_search)
+
+	var page_one := _search({"query": "a", "max_results": 2})
+	var page_one_data: Dictionary = page_one.get("data", {})
+	var page_one_matches: Array = page_one_data.get("matches", [])
+	var page_two := _search({"query": "a", "max_results": 2, "cursor": int(page_one_data.get("next_cursor", 0))})
+	var page_two_matches: Array = page_two.get("data", {}).get("matches", [])
+	var page_ok := page_one_matches.size() == 2 and bool(page_one_data.get("truncated", false)) and page_two_matches.size() > 0
+	if page_ok:
+		page_ok = String(page_one_matches[0].get("path", "")) != String(page_two_matches[0].get("path", "")) or int(page_one_matches[0].get("line", 0)) != int(page_two_matches[0].get("line", 0))
+	_check("search_pagination", page_ok, {"page1": page_one, "page2": page_two})
+
+	var bad_regex := _search({"query": "(", "mode": "regex"})
+	_check("search_invalid_regex", bad_regex.get("code", "") == "invalid_params", bad_regex)
+
+	var catastrophic := _search({"query": "(a+)+", "mode": "regex"})
+	_check("search_catastrophic_rejected", catastrophic.get("code", "") == "invalid_params", catastrophic)
+
+	var root_dir := DirAccess.open("res://")
+	if root_dir != null:
+		root_dir.make_dir_recursive("dist")
+	var hidden_token := "needle_" + "search_only"
+	_write("dist/search_hidden.txt", hidden_token + "\n")
+	var hidden := _search({"query": hidden_token})
+	var hidden_matches: Array = hidden.get("data", {}).get("matches", [])
+	_check("search_default_excludes", hidden.get("code", "") == "ok" and hidden_matches.is_empty(), hidden)
 
 	var create_existing := """diff --git a/g2_update.txt b/g2_update.txt
 new file mode 100644

@@ -4,10 +4,10 @@
 
 ## 当前阶段
 
-**G0 已实现并真机验收；G1 内核已实现并验收（L2 32 + L3 79）；G2 已开始，patch 边界切片 44 项通过（含 W6 回滚），工具契约已收口到 `specs/` 生成器**：v2 分支已有
-`engine/modules/agent/`、可运行构建、5 个产品工具与 G1 会话/能力位/确认门内核。
+**G0 已实现并真机验收；G1 内核已实现并验收（L2 32 + L3 79）；G2 已开始：patch 边界 44 项 + `workspace.search` 搜索切片 13 项，共 57 项真机连续 3 次通过（含 W6 回滚），工具契约已收口到 `specs/` 生成器**：v2 分支已有
+`engine/modules/agent/`、可运行构建、6 个产品工具与 G1 会话/能力位/确认门内核。
 G1 证据见 `docs/05-g1-acceptance.md`；G2 切片证据见 `docs/06-g2-patch-acceptance.md`。
-L1 原生单测、G2 的 search/CodeService/Git 与游戏模式 C6 仍是待补项。
+L1 原生单测、G2 的 CodeService/Git 与游戏模式 C6 仍是待补项。
 不要把文档里的 G2–G7 计划写成“已实现”，也不要引用 v1 的测试结果冒充 v2。
 
 ## 硬规则
@@ -27,7 +27,7 @@ L1 原生单测、G2 的 search/CodeService/Git 与游戏模式 C6 仍是待补�
 ## 先读
 
 1. [HANDOFF.md](HANDOFF.md) — 当前状态、已定决策、G0 防忘清单
-2. [docs/01-g0-contracts.md](docs/01-g0-contracts.md) — G0 的 Tool ABI 与 5 个工具契约
+2. [docs/01-g0-contracts.md](docs/01-g0-contracts.md) — G0 的 Tool ABI 与 5 个工具契约（G0 历史快照；当前 6 个含 `workspace.search`）
 3. [docs/02-functional-spec.md](docs/02-functional-spec.md) — 按职能域拆的长期接口与不变量
 4. [docs/03-quality-gates.md](docs/03-quality-gates.md) — 测试矩阵、性能口径、阶段门、RACI
 5. [docs/00-plan.md](docs/00-plan.md) — v2 目标、工具面、阶段与验收
@@ -45,5 +45,5 @@ python tests/g1_contract.py    # G1 L2 假服务端 32 条
 
 ```text
 python tests/g1_smoke.py       # G1 L3 79 条
-python tests/g2_smoke.py       # G2 patch 切片 38 条
+python tests/g2_smoke.py       # G2 patch + search 切片 57 条
 ```

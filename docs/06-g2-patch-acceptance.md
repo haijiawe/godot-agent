@@ -1,12 +1,15 @@
-# 06 · G2 工作区 patch 边界（切片验收）
+# 06 · G2 工作区切片验收（patch + search）
 
-> 状态：**G2 第一个切片已实现并验收；G2 整体未完成**。
-> 本文只记录 `workspace.apply_patch` 的 update/delete、`base_hashes`、批量原子性、
-> dry-run 与幂等重放，不把 Workspace search / CodeService / Git 检查点写成已完成。
+> 状态：**G2 第一个切片（patch 边界）与第二个切片（`workspace.search`）已实现并验收；G2 整体未完成**。
+> 本文记录 `workspace.apply_patch` 的 update/delete、`base_hashes`、批量原子性、
+> dry-run、幂等重放、W6 回滚，以及 `workspace.search` 的文本/正则/符号搜索、
+> 过滤、上下文与游标分页。不把 CodeService / Git 检查点写成已完成。
 
 ## 1. 范围
 
-本切片不扩工具面，只把 G0 已有的 `workspace.apply_patch` 从“能创建文件”补到
+### 1.1 patch 边界
+
+本切片把 G0 已有的 `workspace.apply_patch` 从“能创建文件”补到
 “能改、能删、能锁基线、能整批拒绝、能识别已应用”。
 
 | 项 | 结果 |
@@ -20,6 +23,21 @@
 | dry-run | 不改文件、不产生备份目录 |
 | 幂等重放 | 目标已是新内容 → `already_applied=true`，不报 conflict |
 | rename | 明确拒绝，不静默降级为 create+delete |
+
+### 1.2 `workspace.search`
+
+| 项 | 结果 |
+|---|---|
+| `mode=text` | `find` / `findn`；默认大小写不敏感 |
+| `mode=regex` | `RegEx`；query 最长 256 字符；拒绝嵌套量词/反向引用/递归模式 |
+| `mode=symbol` | query 必须是合法标识符；匹配 `func` / `class_name` / `signal` / `const` / `var` / `enum` 后的符号名 |
+| `include` / `exclude` | 简单 `*` / `?` glob，同时匹配相对路径与文件名；支持 `**/` 前缀（剥离后匹配） |
+| 默认排除 | `.git`、`.godot`、`dist`、`node_modules`、`__pycache__`、`.venv`；符号链接不跟随 |
+| 结果 | `matches[]`（`path`、`line`、`column`、`preview`，可选 `before`/`after`）、`truncated`、`next_cursor`、扫描计数 |
+| 分页 | `cursor` 是已跳过的匹配数；`next_cursor = cursor + matches.size()`；`truncated` 时返回 |
+| 上下文 | `context_lines` 0–3；`before`/`after` 按匹配行切片 |
+| 上限 | 单文件 1 MiB；最多扫描 4000 个文件；`max_results` 1–500 |
+| 取消/超时 | 每处理一个文件检查 `is_cancelled()` / `is_past_deadline()`，返回 `cancelled` / `timeout` 并带部分结果 |
 
 ## 2. 代码改动
 
@@ -45,35 +63,66 @@ dry-run，出现“确认门按写路径签票、工具按读路径不落盘”�
 
 改为按半字节查表输出，固定 64 个小写十六进制字符。
 
-### 2.4 测试夹具
+### 2.4 `workspace.search` 实现
+
+新增 `engine/modules/agent/workspace/search_tool.h` / `.cpp`，并在
+`specs/tools/workspace.toml` 增加契约；`tools/gen-tool-specs.py` 重新生成
+`engine/modules/agent/register_tools.cpp`，产品工具从 5 个变为 6 个。
+
+搜索每次从项目根遍历，按目录名和扩展名跳过默认目录与二进制文件；
+`include`/`exclude` 只做轻量 glob，不引入第三方依赖。正则先做保守的
+灾难性回溯检查，再编译；编译失败返回 `invalid_params`。
+
+### 2.5 测试夹具
 
 - 新增 `tests/fixtures/g2-project/`：4 个文本夹具 + `addons/g2_probe/plugin.gd`；
 - 新增 `tests/g2_smoke.py`：复制夹具、起真实 headless 编辑器、解析 `G2_PASS/G2_FAIL/G2_FAILURES/G2_RESULT`；
 - `tests/fixtures/g0-project/addons/g0_probe/plugin.gd`：1 MB patch 与 1000 节点场景
-  改用 `PackedStringArray` + `join`，避免 2 万次 `+=` 的 O(n²) 字符串复制。
+  改用 `PackedStringArray` + `join`，避免 2 万次 `+=` 的 O(n²) 字符串复制；
+- `tests/fixtures/g2-project/addons/g2_probe/plugin.gd`：新增 `_has_tool` / `_tool_names` /
+  `_search` helper 与 13 项搜索检查；搜索检查在 W6 之后执行，并创建 `dist/search_hidden.txt`
+  验证默认排除；
+- `tests/fixtures/g1-project/addons/g1_probe/plugin.gd`：按新工具面把探针计数改为
+  默认 8 / 只读 4 / 写档 6 / 危险档 8。
 
 ## 3. 验收
 
-### 3.1 G2 真机（38 → 44 项，各连续 3 次）
+### 3.1 G2 真机（57 项，连续 3 次）
 
 ```powershell
 cd E:\GitHub\我的项目\godot-agent-v2-wt
-D:\Dev\Python315\python.exe tests\g2_smoke.py --log %TEMP%\g2-smoke-w6-1.log
+D:\Dev\Python315\python.exe tests\g2_smoke.py --log %TEMP%\g2-smoke-search-6.log
 ```
-
-加入 W6 故障注入前，38 项连续 3 次通过；加入后扩到 44 项，又连续 3 次通过：
 
 | 阶段 | 轮次 | 编辑器退出 | checks | failed | 结果 | 日志 |
 |---|---|---|---|---|---|---|
 | W6 前 | 1–3 | 0（约 2.8 s） | 38 | 0 | PASS | `%TEMP%\g2-smoke-final-1..3.log` |
-| W6 后 | 1 | 0（3.1 s） | 44 | 0 | PASS | `%TEMP%\g2-smoke-w6-1.log` |
-| W6 后 | 2 | 0（2.9 s） | 44 | 0 | PASS | `%TEMP%\g2-smoke-w6-2.log` |
-| W6 后 | 3 | 0（3.3 s） | 44 | 0 | PASS | `%TEMP%\g2-smoke-w6-3.log` |
+| W6 后 | 1–3 | 0（2.9–3.3 s） | 44 | 0 | PASS | `%TEMP%\g2-smoke-w6-1..3.log` |
+| search 后（56 项） | 1 | 0（7.4 s） | 56 | 0 | PASS | `%TEMP%\g2-smoke-search-2.log` |
+| search 后（56 项） | 2 | 0（7.2 s） | 56 | 0 | PASS | `%TEMP%\g2-smoke-search-3.log` |
+| search 后（56 项） | 3 | 0（7.3 s） | 56 | 0 | PASS | `%TEMP%\g2-smoke-search-4.log` |
+| 加 case_sensitive（57 项） | 1 | 0（4.9 s） | 57 | 0 | PASS | `%TEMP%\g2-smoke-search-6.log` |
+| 加 case_sensitive（57 项） | 2 | 0（3.5 s） | 57 | 0 | PASS | `%TEMP%\g2-smoke-search-7.log` |
+| 加 case_sensitive（57 项） | 3 | 0（3.6 s） | 57 | 0 | PASS | `%TEMP%\g2-smoke-search-8.log` |
 
-关键断言：`update_applies`、`update_idempotent`、`base_hash_mismatch_conflict`、
+第一次 search 运行（`search-1.log`）是 **50 passed / 6 failed**，原因不是产品代码：
+探针夹具自身含有 `beta3`、`right changed` 等查询词，导致默认全项目搜索把
+`plugin.gd` 也算进结果；`search_default_excludes` 的测试词也直接出现在夹具里。
+修正方式是给文本/正则/上下文断言加 `include: ["g2_update.txt"]`，给排除断言加
+`include: ["g2_multi_*.txt"]`，并用运行时拼接的 token 验证 `dist/` 默认排除。
+修正后连续 3 次 56/0；再补 `case_sensitive=true` 的反向断言（`BETA3` 在
+`g2_update.txt` 中应为 0 命中）与 `symbol` 的 `func _run` 声明断言，扩到 57 项，
+又在 `search-6..8.log` 连续 3 次 57/0。
+
+关键 patch 断言：`update_applies`、`update_idempotent`、`base_hash_mismatch_conflict`、
 `base_hash_match_applies`、`delete_applies`、`delete_idempotent`、`multi_conflict_atomic`、
 `multi_applies`、`rename_rejected`、`batch_failure_atomic`、`dry_create_no_backup`、
 `w6_replace_failed`、`w6_rolled_back`、`w6_first_restored`、`w6_second_untouched`。
+
+关键 search 断言：`search_visible`、`search_text_finds`、`search_case_insensitive`、
+`search_case_sensitive`、`search_context_lines`、`search_include_filter`、`search_exclude_filter`、`search_regex`、
+`search_symbol`、`search_pagination`、`search_invalid_regex`、
+`search_catastrophic_rejected`、`search_default_excludes`。
 
 W6 的注入方式：把第二个目标文件设为 Windows 只读属性，使第一次 `rename`
 成功后、第二次 `rename` 返回失败；探针随后读回两个文件，确认第一个被事务备份
@@ -86,7 +135,10 @@ D:\Dev\Python315\python.exe tests\g1_contract.py        # G1 L2 PASS: 32 checks
 D:\Dev\Python315\python.exe tests\g1_smoke.py           # 79 passed / 0 failed
 ```
 
-本次改动后两者各通过一次；G1 历史基线仍是连续 3×79。
+新工具面下 G1 探针计数为默认 8 / 只读 4 / 写档 6 / 危险档 8；L3 通过一次。
+第一次启动在 `AGENT_DOCK_READY` 前退出（`editor exit=4294967295`，0 checks），
+重启后 79/0；这是与 G0 同类的启动抖动，不是工具面断言失败。日志：
+`%TEMP%\g1-smoke-search-1.log`（启动失败）、`%TEMP%\g1-smoke-search-2.log`（79/0）。
 
 ### 3.3 G0 回归
 
@@ -108,7 +160,8 @@ patch p50 均在 30 ms 内；p99 只记录，不是 G0 门槛。
 
 **G0 窗口态启动抖动**：6 次尝试中 3 次完整通过，其余 3 次中 1 次在主契约
 `AGENT_DOCK_READY` 前退出、2 次在 frame smoke 启动阶段退出；同一夹具手工启动可正常完成。
-这是窗口态编辑器启动的环境抖动，不是本切片代码路径；headless 的 G1/G2 连续运行稳定。
+这是窗口态编辑器启动的环境抖动，不是本切片代码路径；headless 的 G1/G2 在完成启动后的
+断言稳定，但 headless 也偶发启动阶段退出（见 §3.2 的一次 0-check 启动）。
 G0 的“3 轮通过”按 3 次完整通过计，不按 6 次尝试全绿计。
 
 ## 4. 已知边界
@@ -117,10 +170,18 @@ G0 的“3 轮通过”按 3 次完整通过计，不按 6 次尝试全绿计。
    不是代码注入的假分支，但仍是 Windows 文件属性相关的用例，Linux/macOS 未跑。
 2. **rename 不支持**：`old_path != new_path` 返回 `invalid_patch`，不自动拆成 create+delete。
 3. **`base_hashes` 只在变更文件上校验**：已 `already_applied` 的文件不校验基线。
-4. **L1 原生单测仍未建**：本切片用 L2 参考实现 + L3 真机覆盖，不记“单测全绿”。
-5. **G2 其余项未做**：`workspace.search`、CodeService、诊断 10 例、Git checkpoint/restore；
+4. **搜索没有索引缓存**：每页都从项目根重新遍历并重新读文件；`cursor` 只跳过匹配数，
+   不保存文件游标。超过 4000 个文件时 `truncated=true`，但继续翻页仍会从同一批文件开始，
+   无法越过文件上限。
+5. **搜索的 glob 是轻量实现**：只支持 `*` / `?`，`**/` 前缀会被剥离；没有完整的
+   `**` 跨目录语义，也没有 `.gitignore` 解析。
+6. **`symbol` 只覆盖 GDScript 声明关键字**：不覆盖 C++、C#、JSON、`.tscn` 引用等跨语言符号。
+7. **正则防护是保守启发式**：拒绝嵌套量词、反向引用和递归模式，但不能证明所有正则
+   都不会回溯爆炸；单文件 1 MiB 上限是第二道约束。
+8. **L1 原生单测仍未建**：本切片用 L2 参考实现 + L3 真机覆盖，不记“单测全绿”。
+9. **G2 其余项未做**：CodeService、诊断 10 例、Git checkpoint/restore；
    `specs/` 工具契约生成器已完成，见 [specs/README.md](../specs/README.md)。
-6. **G0 窗口态启动抖动**：见 §3.3；后续若要用 G0 做门，需先把启动稳定性单独归因。
+10. **G0 窗口态启动抖动**：见 §3.3；后续若要用 G0 做门，需先把启动稳定性单独归因。
 
 ## 5. 复现命令
 
@@ -132,8 +193,12 @@ D:\Dev\Python315\python.exe -c "import sys; from SCons.Script import main; sys.e
   platform=windows target=editor accesskit=no d3d12=no `
   module_agenthost_enabled=no module_agent_enabled=yes -j6
 
-# G2
+# 无引擎契约门
 cd E:\GitHub\我的项目\godot-agent-v2-wt
+D:\Dev\Python315\python.exe tools\check.py
+D:\Dev\Python315\python.exe tools\gen-tool-specs.py --check
+
+# G2
 D:\Dev\Python315\python.exe tests\g2_smoke.py
 
 # G1
@@ -141,5 +206,6 @@ D:\Dev\Python315\python.exe tests\g1_contract.py
 D:\Dev\Python315\python.exe tests\g1_smoke.py
 ```
 
-编译日志：`%TEMP%\agent-build-g2-3.log`（W6 前）与 `%TEMP%\agent-build-specs-1.log`
-（契约生成器后），末尾均为 `scons: done building targets.`。
+编译日志：`%TEMP%\agent-build-g2-3.log`（W6 前）、`%TEMP%\agent-build-specs-1.log`
+（契约生成器后）与 `%TEMP%\agent-build-search-2.log`（搜索切片后），末尾均为
+`scons: done building targets.`。

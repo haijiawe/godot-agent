@@ -1,9 +1,11 @@
 # 05 · G1 内核验收：会话、能力位、ABI 与确认门
 
 > 状态：**G1 内核已实现并验收**。L2 假服务端 32 条、L3 真机 79 条通过；G0 在 G1 代码上三轮 10/10 无退化。
-> L1 原生单测、specs 生成器与游戏进程 C6 仍列为 G1 已知边界（§6），不写成“全部完成”。
+> L1 原生单测与游戏进程 C6 仍列为 G1 已知边界（§6），不写成“全部完成”；
+> specs 生成器已在 G2 建成，§6.10 保留的是 G1 当时的缺口记录。
 > 验收对象：`E:\GitHub\我的项目\godot-agent-v2-wt` 工作树（分支 `v2`），引擎 `D:\godot-master\godot-master`。
-> 工具面仍保持 G0 的 5 个产品工具；`probe.*` 只在 `--agent-contract-probe` 下注册，不是产品工具。
+> G1 验收时工具面是 G0 的 5 个产品工具；G2 增加 `workspace.search` 后当前为 6 个，G1 探针在
+> 新工具面下按默认 8 / 只读 4 / 写档 6 / 危险档 8 重新通过。`probe.*` 只在 `--agent-contract-probe` 下注册，不是产品工具。
 
 ## 1. 本阶段交付
 
@@ -64,7 +66,7 @@ D:\Dev\Python315\python.exe tests\g1_smoke.py `
 单次约 4.4 s；驱动同时断言 `G1_FAILURES=0`、无 `G1_FAIL` 行、关键检查名齐全
 （`REQUIRED_CHECKS` 26 项），不再只数总数。完整输出在 `%TEMP%\g1-smoke-stab-{1,2,3}.log`。
 
-覆盖的断言组：
+覆盖的断言组（下表计数是 G1 当时的 5 产品工具基线；G2 加 `workspace.search` 后的新计数见文首注）：
 
 | 组 | 代表断言 |
 |---|---|
@@ -115,17 +117,17 @@ D:\Dev\Python315\python.exe tests\g0_smoke.py --runs 3
    仍由后续 G4 回归负责。
 9. **`session.mode` 只断言 headless**：G1 探针检查 `mode=="headless"`；真窗口/游戏进程的模式
    与 `editor.*` 隐藏仍由后续 G4 回归负责。
-10. **没有 specs 生成器 / `docs/06-tool-surface.md`**：`docs/03` 说 G1 建立后生效，当前尚未建立；
-    工具元数据仍以 `ToolDef` + 本文件为准。
+10. **G1 当时没有 specs 生成器**：`docs/03` 说 G1 建立后生效；G2 已建
+    `specs/tools/*.toml` + `tools/gen-tool-specs.py`，工具元数据以生成器为准。
 11. **`get_session()` 不返回 `capped`**：只有 `create_session()` 返回；权威字段是 `max_tier`。
-12. **patch 的 update/delete、`base_hashes`、批量冲突已由 G2 切片覆盖**：见 [06-g2-patch-acceptance.md](06-g2-patch-acceptance.md)；
-    但多文件“第一个已替换、第二个替换失败”的回滚仍未做故障注入，W6 不能记全绿。
+12. **patch 的 update/delete、`base_hashes`、批量冲突与 W6 回滚已由 G2 覆盖**：见 [06-g2-patch-acceptance.md](06-g2-patch-acceptance.md)；
+    搜索切片也已实现并验收（57 项 G2 真机）。
 
 ## 7. 下一步（G2）
 
 1. 建 L1 原生单测入口（至少参数收敛、能力位、token 摘要、tier 截断）；
-2. **patch 边界已补**：update/delete、`base_hashes`、批量原子性、幂等重放见 [06-g2-patch-acceptance.md](06-g2-patch-acceptance.md)；
-   多文件替换失败回滚仍未做故障注入。
-3. 建 `specs/` 与工具契约生成器，让 `ToolDef`/错误码/文档同源；
-4. 决定 legacy `confirm=true` 的去留，并补“执行中取消”的可测入口；
-5. 再进入 G2 的 Workspace/CodeService/Diff/诊断/Git 检查点。
+2. **patch 边界已补**：update/delete、`base_hashes`、批量原子性、幂等重放、W6 回滚见 [06-g2-patch-acceptance.md](06-g2-patch-acceptance.md)；
+3. ~~建 `specs/` 与工具契约生成器~~ → 已完成；
+4. ~~实现 `workspace.search`~~ → 已完成（text/regex/symbol、过滤、上下文、游标分页）；
+5. 决定 legacy `confirm=true` 的去留，并补“执行中取消”的可测入口；
+6. 再进入 CodeService、诊断 10 例、Git checkpoint/restore。

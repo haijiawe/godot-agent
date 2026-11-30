@@ -2,7 +2,7 @@
 """G2 patch-boundary acceptance driver for the v2 agent workspace.
 
 Runs a real (headless) Godot editor with the G2 probe plugin and checks
-update/delete, base hashes, batch atomicity, dry-run and idempotent replay.
+patch boundaries plus workspace.search (text/regex/symbol, filters, pagination).
 Standard library only.
 """
 
@@ -45,6 +45,19 @@ REQUIRED_CHECKS = {
     "dry_create_no_backup",
     "w6_replace_failed",
     "w6_rolled_back",
+    "search_visible",
+    "search_text_finds",
+    "search_case_insensitive",
+    "search_case_sensitive",
+    "search_context_lines",
+    "search_include_filter",
+    "search_exclude_filter",
+    "search_regex",
+    "search_symbol",
+    "search_pagination",
+    "search_invalid_regex",
+    "search_catastrophic_rejected",
+    "search_default_excludes",
 }
 
 
@@ -152,7 +165,7 @@ def main() -> int:
         require(result == "PASS", f"probe result was {result!r}")
         require(failures_count == 0, f"probe reported {failures_count} failures")
         require(len(failed) == 0, "probe printed G2_FAIL lines")
-        require(len(passed) >= 44, f"only {len(passed)} patch checks passed")
+        require(len(passed) >= 57, f"only {len(passed)} patch/search checks passed")
         missing = REQUIRED_CHECKS - set(passed)
         require(not missing, "required checks missing: " + ", ".join(sorted(missing)))
         print(f"G2 PASS: {len(passed)} checks")
