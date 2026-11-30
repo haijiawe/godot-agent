@@ -46,6 +46,7 @@
 #include "core/io/file_access.h"
 #include "core/io/resource.h"
 #include "core/io/resource_loader.h"
+#include "core/io/resource_saver.h"
 #include "core/io/resource_uid.h"
 #include "core/templates/list.h"
 #include "core/variant/array.h"
@@ -481,6 +482,142 @@ ToolOutcome _tool_resource_set(ToolContext &p_ctx) {
 	result["old_value"] = scene_detail::_jsonable(old_value, false, 0);
 	result["new_value"] = scene_detail::_jsonable(res->get(StringName(property)), false, 0);
 	result["changed"] = true;
+	return ToolOutcome::success(result);
+}
+
+// ---------------------------------------------------------------------------
+// resource.load / resource.save：路径 ↔ 句柄的生命周期两端
+//
+// resource.get/set 只处理"已经有句柄"的资源；engine.classdb.create 能造新资源，
+// 但打不开磁盘上已有的 .tres/.res/.tscn。这两个工具把最后一跳补上：
+//   load(path) → handle；改完之后 save(handle, path) 落盘。
+//
+// load 用 ResourceLoader::load 的引用计数对象，必须通过 HandleTable::adopt_ref
+// 接管，而不是 acquire_owned（后者假定初始引用=1，会 init_ref 失败并丢所有权）。
+// save 是直接写盘、不进撤销栈，所以沿用 fs.write / resource.set 的确认门。
+// ---------------------------------------------------------------------------
+
+ToolOutcome _tool_resource_load(ToolContext &p_ctx) {
+	const Dictionary &args = *p_ctx.args;
+	const String input = args["path"];
+	const String type_hint = args.has("type") ? String(args["type"]) : String();
+
+	ResolvedPath rp;
+	String reason;
+	if (!_resolve_path(input, true, rp, reason)) {
+		return _path_failure(input, reason);
+	}
+
+	Ref<Resource> loaded = ResourceLoader::load(rp.localized, type_hint, ResourceLoader::CACHE_MODE_REUSE);
+	if (loaded.is_null()) {
+		Dictionary data;
+		data["path"] = rp.localized;
+		data["type"] = type_hint;
+		data["fix"] = String::utf8("确认路径存在且能被 ResourceLoader 识别；resource.list 可查目录里有什么");
+		return ToolOutcome::failure(rpc::ErrorCode::NotFound,
+				vformat(String::utf8("加载不到资源 \"%s\""), rp.localized), data);
+	}
+	if (!type_hint.is_empty() && !loaded->is_class(type_hint)) {
+		Dictionary data;
+		data["path"] = rp.localized;
+		data["expected"] = type_hint;
+		data["got"] = loaded->get_class();
+		return ToolOutcome::failure(rpc::ErrorCode::InvalidParams,
+				vformat(String::utf8("资源 \"%s\" 是 %s，不是请求的 %s"), rp.localized, loaded->get_class(), type_hint), data);
+	}
+
+	const int handle = p_ctx.handles->adopt_ref(loaded, p_ctx.peer_id);
+	if (handle == 0) {
+		Dictionary data;
+		data["path"] = rp.localized;
+		data["limit"] = p_ctx.handles->max_leases();
+		data["leases"] = p_ctx.handles->lease_count();
+		data["fix"] = String::utf8("断开重连可释放本会话的租约，或减少同时持有的资源数量");
+		return ToolOutcome::failure(rpc::ErrorCode::QuotaExceeded,
+				String::utf8("句柄租约配额已满，无法登记加载到的资源"), data);
+	}
+
+	Dictionary result;
+	result["handle"] = handle;
+	result["class"] = loaded->get_class();
+	result["path"] = loaded->get_path().is_empty() ? rp.localized : loaded->get_path();
+	result["requested_path"] = rp.localized;
+	result["is_resource"] = true;
+	return ToolOutcome::success(result);
+}
+
+ToolOutcome _tool_resource_save(ToolContext &p_ctx) {
+	const Dictionary &args = *p_ctx.args;
+	const int handle = int(args["handle"]);
+	const bool overwrite = args.has("overwrite") ? bool(args["overwrite"]) : false;
+
+	Resource *res = nullptr;
+	ToolOutcome failure;
+	if (!_resolve_resource(p_ctx, handle, res, failure)) {
+		return failure;
+	}
+
+	const String input = args["path"];
+	ResolvedPath rp;
+	String reason;
+	if (!_resolve_path(input, true, rp, reason)) {
+		return _path_failure(input, reason);
+	}
+
+	const bool exists = FileAccess::exists(rp.absolute);
+	if (exists && !overwrite) {
+		Dictionary data;
+		data["path"] = rp.localized;
+		data["class"] = res->get_class();
+		data["reason"] = "already_exists";
+		data["fix"] = String::utf8("要覆盖就传 overwrite=true（仍需确认），或换一个目标路径");
+		return ToolOutcome::failure(rpc::ErrorCode::Conflict,
+				vformat(String::utf8("目标已存在：%s"), rp.localized), data);
+	}
+
+	if (p_ctx.dry_run) {
+		Dictionary result;
+		result["handle"] = handle;
+		result["class"] = res->get_class();
+		result["path"] = rp.localized;
+		result["exists"] = exists;
+		result["overwrite"] = overwrite;
+		result["would_save"] = true;
+		return ToolOutcome::success(result);
+	}
+
+	if (!p_ctx.confirmed) {
+		Dictionary data;
+		data["handle"] = handle;
+		data["class"] = res->get_class();
+		data["path"] = rp.localized;
+		data["exists"] = exists;
+		data["overwrite"] = overwrite;
+		data["confirm_request"] = vformat(String::utf8("把 %s 保存到 %s（%s，直接写盘，不进撤销栈）"),
+				res->get_class(), rp.localized, exists ? String::utf8("覆盖已有文件") : String::utf8("新建文件"));
+		data["fix"] = String::utf8("确认要写盘，就按协议把 data.confirm_token 原样放进下一次 tools.call 的 params.confirm（30 秒内有效，参数不能改）");
+		return ToolOutcome::failure(rpc::ErrorCode::ConfirmationRequired,
+				vformat(String::utf8("保存资源到 %s 需要确认"), rp.localized), data);
+	}
+
+	const Error save_err = ResourceSaver::save(res, rp.localized);
+	if (save_err != OK) {
+		Dictionary data;
+		data["handle"] = handle;
+		data["class"] = res->get_class();
+		data["path"] = rp.localized;
+		data["save_error"] = int(save_err);
+		data["fix"] = String::utf8("确认扩展名是 ResourceSaver 支持的（.tres/.res 等），且目标目录可写");
+		return ToolOutcome::failure(rpc::ErrorCode::PreconditionFailed,
+				vformat(String::utf8("保存资源失败（错误码 %d）"), int(save_err)), data);
+	}
+
+	Dictionary result;
+	result["handle"] = handle;
+	result["class"] = res->get_class();
+	result["path"] = rp.localized;
+	result["saved"] = true;
+	result["overwrote"] = exists;
 	return ToolOutcome::success(result);
 }
 
@@ -1027,6 +1164,22 @@ const ParamSpec kResourceSetParams[] = {
 			"auto = 按字面量猜类型；json = 按 JSON 字面量解析（数组/对象）" },
 };
 
+const ParamSpec kResourceLoadParams[] = {
+	{ "path", "path", true, dv_none(), INT64_MIN, INT64_MAX, false, nullptr,
+			"要加载的资源路径（res:// 或 user://，如 res://art/player.png）" },
+	{ "type", "string", false, dv_none(), INT64_MIN, INT64_MAX, false, nullptr,
+			"可选的类型提示/校验（如 Texture2D、Material）；不匹配回 invalid_params" },
+};
+
+const ParamSpec kResourceSaveParams[] = {
+	{ "handle", "handle", true, dv_none(), INT64_MIN, INT64_MAX, false, nullptr,
+			"要保存的资源句柄（resource.load 或 engine.classdb.create 返回）" },
+	{ "path", "path", true, dv_none(), INT64_MIN, INT64_MAX, false, nullptr,
+			"目标路径（res:// 或 user://），扩展名要能被 ResourceSaver 识别" },
+	{ "overwrite", "bool", false, dv_bool(false), INT64_MIN, INT64_MAX, false, nullptr,
+			"目标已存在时必须为 true；仍会经过确认门" },
+};
+
 const ParamSpec kFsReadParams[] = {
 	{ "path", "path", true, dv_none(), INT64_MIN, INT64_MAX, false, nullptr,
 			"res:// 或 user:// 下的路径" },
@@ -1061,6 +1214,12 @@ const ToolDef kResourceFsTools[] = {
 	{ "resource.set", "resource", "resource.write",
 			"按句柄设置资源实例的一个可写属性。直接改资源、不进撤销栈；每次写入都要确认",
 			"T2", false, true, false, kResourceSetParams, 4, &_tool_resource_set },
+	{ "resource.load", "resource", "resource.read",
+			"从磁盘加载资源并返回句柄。资源由句柄表强引用保活，可接着用 resource.get/set 改属性",
+			"T1", false, false, false, kResourceLoadParams, 2, &_tool_resource_load },
+	{ "resource.save", "resource", "resource.write",
+			"把资源句柄保存到磁盘。直接写盘、不进撤销栈；覆盖已有文件需确认",
+			"T2", false, true, false, kResourceSaveParams, 3, &_tool_resource_save },
 	{ "fs.read", "resource", "fs.read",
 			"读项目内文件。文本返回原文（encoding=utf8），二进制返回 base64（encoding=base64，完整返回不截断）",
 			"T1", false, false, false, kFsReadParams, 2, &_tool_fs_read },

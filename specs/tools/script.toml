@@ -221,7 +221,7 @@ notes  = "只走 core/math/Expression：没有语句、循环、函数定义，�
 
 [[tool]]
 name       = "script.check"
-summary    = "解析/分析/编译一个 .gd 脚本（不执行），返回 ok/失败、引擎错误码与逐条 (行/列/消息)"
+summary    = "检查 .gd 脚本（不执行），返回结构化错误"
 capability = "script.read"
 tier       = "T1"
 undo       = false

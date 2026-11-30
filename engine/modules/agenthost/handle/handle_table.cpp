@@ -87,6 +87,22 @@ int HandleTable::acquire_owned(Object *p_object, int p_peer_id) {
 	return handle;
 }
 
+int HandleTable::adopt_ref(const Ref<RefCounted> &p_ref, int p_peer_id) {
+	if (p_ref.is_null()) {
+		return 0;
+	}
+
+	const bool already_tracked = by_object_.has((uint64_t)p_ref->get_instance_id());
+	const int handle = acquire(p_ref.ptr(), p_peer_id);
+	if (handle == 0 || already_tracked) {
+		return handle;
+	}
+
+	// 拷贝一份 Ref：表与调用方的局部 Ref 各持一份，调用方析构后对象仍活着。
+	owned_refs_.insert(handle, p_ref);
+	return handle;
+}
+
 Object *HandleTable::resolve(int p_handle, int p_peer_id, HandleStatus &r_status) {
 	HashMap<int, uint64_t>::Iterator it = entries_.find(p_handle);
 	if (!it) {

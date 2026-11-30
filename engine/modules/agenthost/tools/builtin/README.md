@@ -136,7 +136,7 @@ void register_scene_tools(ToolRegistry &r) { for (const ToolDef &d : kMyTools) {
 
 六个 T3（`viewport.click_at`、`viewport.drag`、`viewport.gizmo_drag`、
 `viewport.box_select`、`dialog.accept`、`control.press`）都**只在 `--agent-allow-danger` 启动档下注册**
-（24 个能力位 / 95 个工具；只读档 7/31、写档 16/83）。理由不是安全剧场，而是这些
+（24 个能力位 / 97 个工具；只读档 7/32、写档 16/85）。理由不是安全剧场，而是这些
 动作的共同点到今天仍然成立：
 
 1. **会碰到用户正在进行的输入状态。** `push_input` 注入的按下事件必须配对着抬起，

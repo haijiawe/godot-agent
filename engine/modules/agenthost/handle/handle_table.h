@@ -54,6 +54,13 @@ public:
 	// （例如树上的节点），只补租约、不接管所有权：它的生命周期归原主，接管会双重释放。
 	int acquire_owned(Object *p_object, int p_peer_id);
 
+	// 接管一个已经由 Ref 持有的对象（典型是 ResourceLoader::load 的返回值）。
+	// 与 acquire_owned 的区别：后者的对象必须是"初始引用=1"的新对象，Ref 构造时
+	// init_ref() 会消费它；已持有 Ref 的对象引用计数至少为 1，再 init_ref() 会失败，
+	// 所以这里直接保存一份 Ref 副本，让表成为共同所有者。对象若已在表里有号，
+	// 只补租约、不重复接管。
+	int adopt_ref(const Ref<RefCounted> &p_ref, int p_peer_id);
+
 	// 解析句柄。r_status 必填：调用方必须区分 STALE 与 UNKNOWN 才能选对错误码。
 	//
 	// p_peer_id >= 0 时额外校验"这个号是不是发给该会话的"：句柄存在但没发给他，

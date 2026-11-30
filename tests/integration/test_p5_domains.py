@@ -39,8 +39,8 @@ from m3_helpers import (  # noqa: E402
 )
 from ws_client import PROTOCOL_VERSION, JsonRpcClient, WSClient  # noqa: E402
 
-# 写档（--agent-write）在编辑器里可见的总数：P9 后 83（P8 的 72 + 11 个新工具）。
-WRITE_TOOLS = 83
+# 写档（--agent-write）在编辑器里可见的总数：P11 后 85（P9 的 83 + load/save 2）。
+WRITE_TOOLS = 85
 
 P5_TOOLS = (
     "animation.list",
@@ -65,6 +65,8 @@ P5_TOOLS = (
     "resource.material.get",
     "resource.material.set",
     "resource.material.texture",
+    "resource.load",
+    "resource.save",
 )
 
 MATERIAL = "res://p5_material.tres"
@@ -94,10 +96,10 @@ def _group_surface(c, rpc):
     listing = rpc.call("tools.list", {})
     tools = listing.get("tools") or []
     names = [t.get("name") for t in tools]
-    c.eq(len(tools), WRITE_TOOLS, "A1 写档工具总数 = 83")
+    c.eq(len(tools), WRITE_TOOLS, "A1 写档工具总数 = 85")
     c.eq(listing.get("count"), len(tools), "A2 tools.list 的 count 与数组长度一致")
     missing = [n for n in P5_TOOLS if n not in names]
-    c.eq(missing, [], "A3 P5 二十二个工具全部在写档可见")
+    c.eq(missing, [], "A3 P5 二十四个工具全部在写档可见")
 
     by_name = {t.get("name"): t for t in tools}
     expected = {
@@ -944,6 +946,92 @@ def _group_material(c, rpc):
         c.ok(ok, "F40 清理临时材质副本", "成功", getattr(res, "message", ""))
 
 
+def _group_resource_lifecycle(c, rpc):
+    """resource.load / resource.save：路径 → 句柄 → 再落盘。"""
+    ok, res = call_tool(rpc, "resource.load", {"path": MATERIAL})
+    body = _result(res)
+    handle = body.get("handle")
+    c.ok(ok and isinstance(handle, int) and handle > 0,
+         "I1 resource.load 返回句柄", "handle>0", body)
+    c.eq(body.get("class"), "StandardMaterial3D", "I2 load 回包类名正确")
+    c.eq(body.get("path"), MATERIAL, "I3 load 回包路径正确")
+
+    ok2, res2 = call_tool(rpc, "resource.load", {"path": MATERIAL})
+    body2 = _result(res2)
+    c.eq(None if not ok2 else body2.get("handle"), handle,
+         "I4 同一路径重复 load 复用同一个句柄")
+
+    ok, res = call_tool(rpc, "resource.get", {
+        "handle": handle, "properties": ["albedo_color"]})
+    props = _result(res).get("properties") or {}
+    c.ok(ok and props.get("albedo_color") is not None,
+         "I5 resource.get 能读 load 出来的句柄", "albedo_color 非空", props)
+
+    save_path = f"user://p11_resource_{uuid.uuid4().hex[:8]}.tres"
+    ok, res = call_tool(rpc, "resource.save", {
+        "handle": handle, "path": save_path}, dry_run=True)
+    body = _result(res)
+    c.ok(ok and body.get("would_save") is True and body.get("exists") is False,
+         "I6a resource.save dry_run 回 would_save 且 exists=false", True, body)
+    ok, res = call_tool(rpc, "fs.read", {"path": save_path})
+    c.eq(None if ok else res.code, E_NOT_FOUND,
+         "I6b dry_run 没有落盘")
+
+    ok, res = call_tool(rpc, "resource.save", {
+        "handle": handle, "path": save_path})
+    c.eq(None if ok else res.code, E_CONFIRM,
+         "I6 resource.save 不带票回 -32012")
+    token = (getattr(res, "data", None) or {}).get("confirm_token")
+    if token:
+        ok, res = call_tool(rpc, "resource.save", {
+            "handle": handle, "path": save_path}, confirm=token)
+        body = _result(res)
+        c.ok(ok and body.get("saved") is True,
+             "I7 resource.save 带票落盘", "saved=true", body)
+    else:
+        c.ok(False, "I7 resource.save 回包带 confirm_token", "非空", token)
+
+    ok, res = call_tool(rpc, "fs.read", {"path": save_path})
+    content = _result(res).get("content", "") if ok else ""
+    c.ok('[gd_resource type="StandardMaterial3D"' in content and "albedo_color" in content,
+         "I8 落盘文件是材质资源且含 albedo_color", "gd_resource + albedo_color", content[:160])
+
+    ok, res = call_tool(rpc, "resource.save", {
+        "handle": handle, "path": save_path})
+    c.eq(None if ok else res.code, E_CONFLICT,
+         "I9 已存在且 overwrite=false 回 -32014")
+
+    ok, res = call_tool(rpc, "resource.save", {
+        "handle": handle, "path": save_path, "overwrite": True})
+    c.eq(None if ok else res.code, E_CONFIRM,
+         "I9a overwrite=true 仍要确认")
+    token = (getattr(res, "data", None) or {}).get("confirm_token")
+    if token:
+        ok, res = call_tool(rpc, "resource.save", {
+            "handle": handle, "path": save_path, "overwrite": True}, confirm=token)
+        body = _result(res)
+        c.ok(ok and body.get("saved") is True and body.get("overwrote") is True,
+             "I9b 带票覆盖成功且 overwrote=true", True, body)
+    else:
+        c.ok(False, "I9b 覆盖回包带 confirm_token", "非空", token)
+
+    ok, res = call_tool(rpc, "resource.load", {
+        "path": MATERIAL, "type": "Texture2D"})
+    c.eq(None if ok else res.code, E_INVALID_PARAMS,
+         "I10 类型提示不匹配回 -32602")
+
+    ok, res = call_tool(rpc, "resource.load", {
+        "path": "res://p11_does_not_exist.tres"})
+    c.eq(None if ok else res.code, E_NOT_FOUND,
+         "I11 加载不存在的资源回 -32007")
+
+    ok, res = call_tool(rpc, "fs.delete", {"path": save_path})
+    token = (getattr(res, "data", None) or {}).get("confirm_token")
+    if token:
+        ok, res = call_tool(rpc, "fs.delete", {"path": save_path}, confirm=token)
+    c.ok(ok, "I12 清理临时资源文件", "成功", getattr(res, "message", ""))
+
+
 GROUPS = [
     ("A 工具面", _group_surface),
     ("B animation", _group_animation),
@@ -953,6 +1041,7 @@ GROUPS = [
     ("E audio", _group_audio),
     ("H audio layout", _group_audio_layout),
     ("F material", _group_material),
+    ("I resource lifecycle", _group_resource_lifecycle),
 ]
 
 
@@ -984,9 +1073,9 @@ def run_against_engine(host, port):
 
 def run_self_test():
     c = Checker("P5 域宽度自检", real=False)
-    c.eq(len(P5_TOOLS), 22, "P5 工具名有 22 个")
-    c.eq(len(set(P5_TOOLS)), 22, "P5 工具名无重复")
-    c.ok(WRITE_TOOLS == 83, "写档工具数常量是 83", 83, WRITE_TOOLS)
+    c.eq(len(P5_TOOLS), 24, "P5 工具名有 24 个")
+    c.eq(len(set(P5_TOOLS)), 24, "P5 工具名无重复")
+    c.ok(WRITE_TOOLS == 85, "写档工具数常量是 85", 85, WRITE_TOOLS)
     c.ok(MATERIAL.startswith("res://") and MATERIAL.endswith(".tres"),
          "材质夹具是 res:// 下的 .tres", "res://*.tres", MATERIAL)
     return c.summary()

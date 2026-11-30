@@ -97,6 +97,8 @@ GAME_TOOLS = (
     "resource.list",
     "resource.get",
     "resource.set",
+    "resource.load",
+    "resource.save",
     "resource.material.get",
     "resource.material.set",
     "resource.material.texture",
@@ -136,7 +138,7 @@ GAME_TOOLS = (
 
 # 写档比只读档多出来的（capability 属于写能力位，且 undo=false）。
 GAME_WRITE_ONLY = ("fs.write", "fs.delete", "script.create", "script.patch",
-                   "resource.set", "resource.material.set", "resource.material.texture",
+                   "resource.set", "resource.save", "resource.material.set", "resource.material.texture",
                    "resource.reimport", "resource.reimport_all",
                    "audio.layout.save", "audio.layout.load",
                    "animation.play", "animation.seek", "animation.stop",
@@ -398,7 +400,7 @@ def run_self_test():
     """不连引擎的自检：常量自洽 + 名单本身没有矛盾。"""
     c = Checker("游戏模式自检", real=False)
 
-    c.ok(len(GAME_TOOLS) == 45, "写档名单是 45 个工具", 45, len(GAME_TOOLS))
+    c.ok(len(GAME_TOOLS) == 47, "写档名单是 47 个工具", 47, len(GAME_TOOLS))
     c.eq(len(set(GAME_TOOLS)), len(GAME_TOOLS), "名单无重复")
 
     for n in GAME_WRITE_ONLY:

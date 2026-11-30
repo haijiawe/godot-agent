@@ -259,7 +259,7 @@ while (running) {
 **冷启动成本**：`tools.list` 本身不反射任何类——`detail=schema` 目前也**不在**列表里塞
 schema（与 `params` 同形），完整 schema 要逐工具调 `tools.schema {name}` 才生成。
 所以首次拉全量 schema 的成本是 N 次 `tools.schema` 各反射一次该工具涉及的类
-（~101 个工具，实测预期 5–20 ms/工具），之后全缓存。
+（~103 个工具，实测预期 5–20 ms/工具），之后全缓存。
 
 ### 5.3 allocation 纪律
 

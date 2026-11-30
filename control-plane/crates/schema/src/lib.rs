@@ -2,7 +2,7 @@
 //!
 //! 这个 crate 的职责只有两件，别的都不该进来：
 //!
-//! 1. **承载体**：`tools_gen`（生成物，`tools/gen-schema.py` 产出）把 101 个工具的契约
+//! 1. **承载体**：`tools_gen`（生成物，`tools/gen-schema.py` 产出）把 103 个工具的契约
 //!    变成静态表。要改契约改 toml，不要改生成物。
 //! 2. **渲染**：把契约渲染成 MCP 的 `inputSchema`（JSON Schema draft-07 片段）。
 //!
@@ -47,7 +47,7 @@ pub fn namespaces() -> Vec<&'static str> {
     v
 }
 
-/// 工具总数（101 是 specs 的现状，不是硬编码的期望值 —— 测试里才对账）。
+/// 工具总数（103 是 specs 的现状，不是硬编码的期望值 —— 测试里才对账）。
 pub fn count() -> usize {
     TOOLS.len()
 }
@@ -174,7 +174,7 @@ mod tests {
     const NO_PARAM_GOLDEN: [&str; 4] = ["audio.bus.list", "editor.selection.get", "engine.info", "logs.list"];
 
     #[test]
-    fn tool_count_is_101() {        // 44 -> 46：新增 editor_ui.control.press（按控件名按下编辑器按钮）与
+    fn tool_count_is_103() {        // 44 -> 46：新增 editor_ui.control.press（按控件名按下编辑器按钮）与
         // resource.reimport_all（全工程强制重导入，TaskQueue 的第二个生产者）。
         // 46 -> 47：新增 engine.classdb.create（ClassDB 反射实例化任意可实例化类，
         //           返回句柄；材质/网格等子资源的创建入口，capability engine.reflect.create，
@@ -203,7 +203,8 @@ mod tests {
         // 90 -> 101：P9 补 editor_ui 3（menu.run/control.list/control.select）、
         //           animation 5（clip.create/track.add/keyframe.list/set/remove）、
         //           audio 2（layout.save/load）、script 1（script.check）。
-        assert_eq!(count(), 101, "specs/tools/*.toml 里的工具数变了（不是 101）");
+        // 101 -> 103：P11 补 resource 生命周期 2（load/save）。
+        assert_eq!(count(), 103, "specs/tools/*.toml 里的工具数变了（不是 103）");
     }
 
     #[test]
@@ -458,8 +459,9 @@ mod tests {
         // 90 -> 101：P9 +3 T1（control.list、keyframe.list、script.check）
         //           +8 T2（menu.run、control.select、clip.create、track.add、
         //           keyframe.set、keyframe.remove、audio.layout.save/load）。
-        assert_eq!(by_tier("T1").len(), 37);
-        assert_eq!(by_tier("T2").len(), 51);
+        // 101 -> 103：P11 +1 T1（resource.load）、+1 T2（resource.save）。
+        assert_eq!(by_tier("T1").len(), 38);
+        assert_eq!(by_tier("T2").len(), 52);
         assert_eq!(by_tier("T3").len(), 13);
     }
 
@@ -518,6 +520,8 @@ mod tests {
         //   235 -> 277：P9 新增 11 个工具的参数（editor_ui 6、animation 24、
         //               audio 3、script 1）。
         //   277 -> 280：material set/texture 的 save、audio.layout.save 的 set_default。
-        assert_eq!(n, 280, "参数总数变了（原 235）");
+        //   280 -> 285：P11 新增 resource.load 2（path/type）、resource.save 3
+        //               （handle/path/overwrite）。
+        assert_eq!(n, 285, "参数总数变了（原 235）");
     }
 }

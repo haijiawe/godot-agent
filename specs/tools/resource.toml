@@ -153,6 +153,69 @@ description = "auto = 按字面量猜类型；json = 按 JSON 字面量解析（
 fields = ["handle", "property", "old_value", "new_value", "changed"]
 notes  = "只接受 Resource 句柄；属性不存在 → not_found（data.class/data.property）；只读属性/类型不兼容 → invalid_params（data.property/data.expected/data.got）；对象属性用句柄整数（null/0 清空），句柄无效 → stale_handle/not_found。每次真写入前都要 confirmation_required（-32012），dry_run 返回 {handle, property, old_value, new_value, would_set=true} 不写入。写入直接改资源，不进 UndoRedo"
 
+# ---------------------------------------------------------------------------
+
+[[tool]]
+name       = "resource.load"
+summary    = "从磁盘加载资源并返回句柄；资源由句柄表强引用保活，可接着用 resource.get/set 改属性"
+capability = "resource.read"
+tier       = "T1"
+undo       = false
+dry_run    = false
+async      = false
+errors     = ["path_denied", "not_found", "invalid_params", "quota_exceeded"]
+
+[[tool.params]]
+name        = "path"
+type        = "path"
+required    = true
+description = "要加载的资源路径（res:// 或 user://），如 res://art/player.png"
+
+[[tool.params]]
+name        = "type"
+type        = "string"
+required    = false
+description = "可选的类型提示/校验（如 Texture2D、Material）；结果不是该类时回 invalid_params"
+
+[[tool.returns]]
+fields = ["handle", "class", "path", "requested_path", "is_resource"]
+notes  = "返回的句柄由句柄表保活，可直接传给 resource.get/resource.set/resource.save；同一路径重复加载会复用已有句柄。只加载资源，不实例化 PackedScene、不执行脚本。配额满回 quota_exceeded（data.limit/data.leases）"
+
+# ---------------------------------------------------------------------------
+
+[[tool]]
+name       = "resource.save"
+summary    = "把资源句柄保存到磁盘。直接写盘、不进撤销栈；覆盖已有文件需确认"
+capability = "resource.write"
+tier       = "T2"
+undo       = false
+dry_run    = true
+async      = false
+errors     = ["path_denied", "stale_handle", "not_found", "conflict", "invalid_params", "confirmation_required", "precondition_failed"]
+
+[[tool.params]]
+name        = "handle"
+type        = "handle"
+required    = true
+description = "要保存的资源句柄（resource.load 或 engine.classdb.create 返回）"
+
+[[tool.params]]
+name        = "path"
+type        = "path"
+required    = true
+description = "目标路径（res:// 或 user://），扩展名要能被 ResourceSaver 识别"
+
+[[tool.params]]
+name        = "overwrite"
+type        = "bool"
+required    = false
+default     = false
+description = "目标已存在时必须为 true；仍会经过确认门"
+
+[[tool.returns]]
+fields = ["handle", "class", "path", "saved", "overwrote"]
+notes  = "目标已存在且 overwrite=false → conflict（data.reason=already_exists）；真写入前必须 confirmation_required（-32012），dry_run 返回 {would_save=true, exists, overwrite} 且不落盘；保存失败回 precondition_failed（data.save_error 是引擎错误码）"
+
 # ===========================================================================
 # 文件（需要 fs.write 的是危险操作，不进 undo）
 # ===========================================================================
