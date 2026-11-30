@@ -249,12 +249,13 @@ python tools/pre-commit.py
 1. **机制维度我们领先，而且是插件形态拿不到的**：真 `UndoRedo` 栈、权限三层（启动档 ∩
    会话档 ∩ 工具内）、`dry_run` 预演、确认门、生成式契约、句柄生命周期。前四项要求
    "拥有事务边界与进程级开关"，GDScript 插件只能包一层。
-2. **三处明确落后，且都是"能在引擎里干活"的门槛**：
-   - **运行时自证**：[satelliteoflove/godot-mcp](https://github.com/satelliteoflove/godot-mcp)
-     有冻结时钟 / 精确步进 / 真输入注入 / 读运行时实体状态；我们只有编辑器内。
-   - **视觉**：✅ 2026-11-29 已补 `image_url` 闭环 + 按类型截断（见 §4.2）；仍缺
-     多视角、`save_to` 与 vision routing，外部客户端的二进制旁路也还没接。
-   - **域宽度**：57 vs hi-godot 120+ ops / tug 157（动画、TileMap、GridMap、音频总线）。
+2. **三处仍未收口，但已不是“全无”**：
+   - **运行时自证**：`runtime.*` 五个工具已落地（冻结/注入/读状态），真机
+     `--tests runtime` 47 条；仍缺“步进 N 帧”和 `editor.run.scene` 起停入口。
+   - **视觉**：✅ 2026-11-29 已补单视角 `image_url` 闭环 + 按类型截断（见 §4.2）；
+     仍缺多视角、`save_to`、vision routing，外部客户端的二进制旁路也还没接。
+   - **域宽度**：57 vs hi-godot 120+ ops / tug 157；script 三件已补，仍缺
+     animation、TileMap/GridMap、音频总线、材质树。
 3. **快赢三件已经做完**（对标 hi-godot）：`tools.batch`（原子回滚，批处理）、
    `script.test_run`（跑 GDScript 套件）、`logs.list` / `logs.read`（日志分源）。
    —— 这三件落地后工具面从 44 涨到 55；script.create / patch 再补到 57，见 §3。

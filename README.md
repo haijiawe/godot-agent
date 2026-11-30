@@ -99,7 +99,7 @@ python run_engine.py --tests all --agent-write
 
 ## 当前状态
 
-**全部里程碑已落地并且在真机上验证过**（下面每一行都有可复跑的证据）。
+**核心里程碑已落地并在真机上验证过**；规格外扩展与已知缺口在表尾单独列出。
 
 | 项 | 状态 | 证据 |
 |---|---|---|
@@ -117,6 +117,10 @@ python run_engine.py --tests all --agent-write
 | 分发包 | ✅ | `tools/package.py` 产出 `dist/`，`--check` 八项全绿 |
 | 二进制旁路 `__bin__` | ⬜ | 规格已定死（`specs/protocol.toml [binary]`），服务端还没有出口；截图仍走 base64 |
 | 危险/反射工具族 后半 | ⬜ | `fs.delete` / `engine.settings.set` / `editor.run.scene` 等能力位已授予但工具未实现，见 [HANDOFF.md](HANDOFF.md) §4.1 |
+| 视觉增强 | ⬜ | 单视角 `image_url` 已通；多视角、`save_to`、vision routing 未做 |
+| 运行时步进 | ⬜ | `runtime.*` 五个工具已通；`step N frames` 需要任务队列，尚未做 |
+| 域宽度 | ⬜ | script 三件已补；animation、TileMap/GridMap、音频总线、材质树未做 |
+| MCP 扩展 | ⬜ | stdio 已实现；SSE、事件转发、`resources/*` 未做 |
 
 **接手会话请先读 [HANDOFF.md](HANDOFF.md)**：现状、下一步、环境路径、会重复踩的坑都在那里。
 

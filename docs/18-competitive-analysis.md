@@ -16,7 +16,7 @@ agent）与 GDLLM（in-editor harness）。
 | 生态形状 | 三类东西，不是一类：① MCP 通道（遥控器）② 提示词技能（教 agent 写代码，**零引擎接口**）③ 引擎内 agent（把能力沉进引擎） |
 | star 数不代表水平 | 榜首 39,985★ 的 Claude-Code-Game-Studios 与 9,348★ 的 awesome-gamedev-agent-skills **完全没有任何引擎接口**，是纯 markdown 工作流。star 数衡量的是传播，不是工程深度 |
 | 我们的机制优势成立 | 撤销真栈、权限三层、`dry_run`、确认门、生成式契约、句柄生命周期——这六项里前四项**插件形态做不到**，不是自我安慰 |
-| 但我们有三处明确落后 | **运行时自证**（agent 改完无法证明跑得对）、**视觉**（已补截图→`image_url` 闭环，但无 4 视角/`save_to`/vision routing）、**域宽度**（57 vs 120+ ops / 157） |
+| 但我们仍有两处半落后 | **运行时自证**（已有冻结/注入/读状态 5 个工具，缺“步进 N 帧”和编辑器起停入口）、**视觉**（已补截图→`image_url` 闭环，但无 4 视角/`save_to`/vision routing）、**域宽度**（57 vs 120+ ops / 157；script 三件已补，animation/TileMap/GridMap/音频仍缺） |
 | 同位置竞品 | [Solers](https://github.com/brandlll-lee/SolersEngine)（38★，Godot 4.7.1 fork，"AI 成为引擎内一等操作者"）、[GDLLM](https://github.com/Exonfang/gdllm-godot-agentic-harness)（40★，in-editor harness）。两者都**规模很小**，Solers 仍是架构文档阶段 |
 | 最该认真对待的一句 | Solers 的设计原则第 7 条：「能用插件验证的，不急着深 fork。只有当公开插件 API 阻碍稳定性、用户体验、性能或安全时，才把能力下沉到 C++ fork 层。」这是对**我们的核心选择**最有力的反论，见 §5 |
 
@@ -181,32 +181,34 @@ Solers 明写：
 | 确认门 | destructive 必须签字 + token + 参数绑定 | 无 | **我们** |
 | 契约 | `specs/*.toml` 生成三侧常量 + CI 校验 | 手写 schema | **我们** |
 | 对象生命周期 | 句柄表 + 租约 + STALE + 引用保活 | revision / stale 检查 | **我们** |
-| 批量原子 | 无 | hi-godot `batch_execute` 首错回滚 | **他们** |
-| 测试运行 | 无 | hi-godot `test_run` + `McpTestSuite` | **他们** |
-| 日志回灌 | 事件流里能收 `log`（ERR_PRINT 走 `agent.subscribe`） | hi-godot `logs_read` 四路分源 | **部分相当**（我们只有一路、无分源） |
-| **运行时闭环** | **无**（只有编辑器内） | satelliteoflove：冻结时钟 / 步进 / 注入 / 读运行时状态 | **他们** |
+| 批量原子 | 有 `tools.batch`（首错回滚） | hi-godot `batch_execute` 首错回滚 | **相当** |
+| 测试运行 | 有 `script.test_run`（真机 87 条） | hi-godot `test_run` + `McpTestSuite` | **相当** |
+| 日志回灌 | `logs.list` / `logs.read` 分 editor/game 两路；事件流里也能收 `log` | hi-godot `logs_read` 四路分源 | **部分相当**（我们两路，够当前） |
+| **运行时闭环** | `runtime.*` 5 个工具：冻结/注入/读状态；缺步进 N 帧与编辑器起停入口 | satelliteoflove：冻结时钟 / 步进 / 注入 / 读运行时状态 | **部分相当**（步进仍他们） |
 | **视觉** | 有 `image_url` 闭环（截图 → 图片块，模型只看一轮）；无 4 视角 / `save_to` / vision routing | hi-godot：4 视角截图 + `save_to` + vision routing | **部分相当**（单视角够用，多视角仍他们） |
-| 脚本编辑 | 只有 `script.read` | 双方都有 `script.create/patch`（hi-godot 还带 GDScript 校验） | **他们** |
+| 脚本编辑 | `script.create` / `script.patch` / `script.test_run`；无 GDScript 语法/类型检查 | 双方都有 `script.create/patch`（hi-godot 还带 GDScript 校验） | **部分相当**（校验仍他们） |
 | 域宽度 | 57（scene 13 / resource 9 / editor_ui 25 / runtime 5 / logs 2 / script 3） | 157（tug）/ 120+ ops（hi-godot）：动画、TileMap、GridMap、音频总线、材质树 | **他们** |
 | 分发 | 需自建引擎二进制 | AssetLib 一键装 | 他们 |
 
-**一句话解读**：我们的**机制深度**领先所有开源对手，**宽度与"跑起来"能力**落后；
-落后的三处（运行时自证、视觉、域宽度）恰好是"真正能在游戏引擎里做游戏"的门槛，
-不是加分项。
+**一句话解读**：我们的**机制深度**领先所有开源对手，**视觉与域宽度**仍有差距；
+运行时自证已有主体，只缺步进 N 帧与起停入口；这三处恰好是“真正能在游戏引擎里做游戏”
+的门槛，不是加分项。
 
 ---
 
 ## 7. 由这份调研推出的下一步（按"能在引擎里干活"排序）
 
-1. **运行时闭环**（对标 satelliteoflove）：跑游戏 + 冻结/步进时钟 + 注入命名 action +
-   读运行时实体状态。当前 agent 改完场景**无法自证跑得对**，这是最大缺口。
-2. **快赢三件**（对标 hi-godot，一两天内可追平）：`batch_execute`（原子回滚）、
-   `test_run`（跑 GDScript 套件）、`logs_read`（日志分源读取）。
-3. **视觉**：✅ 2026-11-29 已落地——工具的 `base64` 截图转成 `image_url` 内容块
+1. **运行时闭环**（对标 satelliteoflove）：✅ 主体已落地（`runtime.state.get` /
+   `runtime.action.list` / `runtime.time.set` / `runtime.action.press|release`）。
+   仍缺“步进 N 帧”和 `editor.run.scene` 起停入口；这两项是下一步 P1/P4 的范围。
+2. **快赢三件**（对标 hi-godot）：✅ 已全部落地——`tools.batch`（原子回滚）、
+   `script.test_run`（跑 GDScript 套件）、`logs.list` / `logs.read`（日志分源）。
+3. **视觉**：✅ 单视角已落地——工具 `base64` 转 `image_url` 内容块
    （`dispatch/llm_protocol.cpp` 按类型截断：文本 6000 字符、图片不截断），真机
-   `llm_vision.py` 4/4。仍缺的是多视角、`save_to` 与 vision routing。
-4. **域宽度**：✅ 2026-11-30 已补 `script.create/patch`；仍缺 animation、TileMap/GridMap。
-5. **可选验证**：薄插件原型（量"深 fork 到底多拿了什么"），见 §5。
+   `llm_vision.py` 4/4。仍缺多视角、`save_to`、vision routing 与外部客户端二进制旁路。
+4. **域宽度**：✅ 2026-11-30 已补 `script.create/patch`；仍缺 animation、TileMap/GridMap、
+   音频总线与材质树。
+5. **可选验证**：薄插件原型（量“深 fork 到底多拿了什么”），见 §5，目前**未做**。
 
 ---
 
