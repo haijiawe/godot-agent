@@ -1,6 +1,6 @@
 # 07 · G3 场景与资源切片验收：`scene.*` + `resource.*`
 
-> 状态：**G3a 场景批量修改、`scene.open/save`、节点句柄租约、G3b 资源生命周期与异步导入均已实现并真机验收**。
+> 状态：**G3a 场景批量修改、`scene.open/save`、节点句柄租约、`scene_version`/`base_version` 乐观并发、G3b 资源生命周期与异步导入均已实现并真机验收**。
 > 代码没跑过就不能写“通过”；本文每个数字都附命令与日志路径。
 
 ## 1. 范围
@@ -24,9 +24,17 @@ G3a 还提供场景节点句柄租约：
 - 句柄绑定节点 `ObjectID` 与当前场景根 `ObjectID`，不持强引用；节点/子树删除、
   场景切换或重载后返回独立错误码 `stale_handle`。
 
+G3a 还提供场景版本乐观并发校验：
+
+- `scene.query` 对当前编辑场景返回顶层 `scene_version`；
+- `scene.mutate` 可带顶层 `base_version`；版本不匹配返回 `conflict`，
+  `data.reason=scene_version_mismatch`，不改场景；
+- 版本 token 由 `AgentHost` 维护，是全局编辑历史单调 epoch：已连接的
+  `UndoRedo::version_changed` 每次提交、undo、redo 都使 token 增长；
+  **不是** `UndoRedo::get_version()`（后者 undo 时会回退）。
+
 明确不做（G3b 已补一部分，剩余留给后续切片）：
 
-- `base_version` 乐观并发校验；
 - `signal_connect`、组、场景实例化；
 - batch 内“先 create 再引用新节点”。
 
@@ -47,7 +55,7 @@ G3b 已补：资源按路径加载、会话内句柄租约、创建/改实例属
 | dry-run | `dry_run=true`，只返回计划 |
 | 可见性 | `editor_only=true`；游戏进程不可见（C6 三档为 7/10/13 工具） |
 | 确认门 | 当前 `requires_confirmation=false`；靠 UndoRedo 回退，是否对批量 delete 加确认门未拍板 |
-| 参数 | `scene_path?`（string）、`operations`（required array） |
+| 参数 | `scene_path?`（string）、`operations`（required array）、`base_version?`（int，≥1） |
 | 批量上限 | 单批最多 256 个操作，超过返回 `too_large` |
 
 场景文件工具：
@@ -83,6 +91,19 @@ G3b 已补：资源按路径加载、会话内句柄租约、创建/改实例属
 - 每个节点引用只能给路径或句柄之一，两个都给 `invalid_params`；
 - 句柄上限 4096；会话关闭时释放该会话全部租约；没有独立的 `scene.release` 工具。
 
+场景版本规则：
+
+- `scene_version` 只对当前编辑场景返回；`scene_path` 查询 PackedScene 不返回版本，
+  也不发节点句柄；
+- `scene.mutate` 传 `base_version` 时先比较当前 token；不匹配返回
+  `code="conflict"`、`data.reason="scene_version_mismatch"`、`base_version`、
+  `current_version`、`scene_path`、`fix`，不进入操作校验、不创建 action；
+- `base_version` 必须是正整数，`0`/负数返回 `invalid_params`；
+- `dry_run` 返回当前 `scene_version` 且不改变 token；提交成功后返回新 token；
+- token 是全局编辑历史 epoch，任何已连接场景历史的提交/undo/redo 都会使 token 增长；
+  跨场景变化因此可能造成保守冲突，但不会漏掉同场景的过期写；
+- 版本 token 不持久化，重启或重开编辑器后从头计数。
+
 ## 3. 语义与失败边界
 
 - **先校验后提交**：类型存在且可实例化、父/节点存在、父子环、重名、属性存在且可按目标类型收敛、
@@ -97,6 +118,8 @@ G3b 已补：资源按路径加载、会话内句柄租约、创建/改实例属
   **包含被删节点本身**（删 Parent + Child 时为 2）。
 - **dry-run**：返回 `steps`（每步计划）、`warnings`；`applied=false`，`undo_seq=0`，
   不创建 action，不改节点。
+- **版本校验先于操作校验**：`base_version` 不匹配或非正整数时，`operations` 尚未解析、
+  场景未改动；`current_version` 不会因 dry-run 增长。
 - **undo_seq**：当前是模块内单调计数器，不是 `EditorUndoRedoManager` 的 history/action id；
   会话/重启后不保证与撤销栈编号一一对应。
 - **action 内容**：create 记录 `add_child` + `set_owner`，undo 记录 `remove_child` + 引用；
@@ -119,19 +142,25 @@ D:\Dev\Python315\python.exe -c "import sys; from SCons.Script import main; sys.e
 
 | 门 | 命令 | 结果 | 日志 |
 |---|---|---|---|
-| 构建 | 上面的 scons | `BUILD_EXIT=0` | `%TEMP%\agent-build-node-handle-final.log` |
-| L1 | `godot.windows.editor.x86_64.console.exe --test --test-case="[Agent]*"` | 5 cases / 108 assertions，0 failed | `%TEMP%\l1-node-handle-2.log` |
-| G3a | `D:\Dev\Python315\python.exe tests\g3_smoke.py` | 101 passes / 0 fails，`G3_RESULT=PASS` | `%TEMP%\g3-node-handle-final.out` |
-| G3b | `python tests\g3b_smoke.py --timeout 180` | 97 passes / 0 fails，`G3B_RESULT=PASS` | `%TEMP%\g3b-node-handle-final.out` |
-| G1 回归 | `python tests\g1_smoke.py` | 83 passed / 0 failed | `%TEMP%\g1-node-handle-final-2.out` |
-| G2 回归 | `python tests\g2_smoke.py` | 103 passed / 0 failed | `%TEMP%\g2-node-handle-final.out` |
-| C6 回归 | `python tests\c6_game.py` | 3/3；只读 7 / 写 10 / 危险 13 | `%TEMP%\c6-node-handle-final.out` |
-| 契约门 | `python tools\check.py` | 18 tools / 12 capabilities / 9 Python files | `%TEMP%\check-node-handle-3.log` |
+| 构建 | 上面的 scons | `BUILD_EXIT=0`，14.08 s | `%TEMP%\agent-build-base-version-final.log` |
+| L1 | `godot.windows.editor.x86_64.console.exe --test --test-case="[Agent]*"` | 5 cases / 108 assertions，0 failed（节点句柄切片的 `tests=yes` 构建，本切片未重跑） | `%TEMP%\l1-node-handle-2.log` |
+| G3a | `D:\Dev\Python315\python.exe tests\g3_smoke.py` | 111 passes / 0 fails，`G3_RESULT=PASS` | `%TEMP%\g3-base-version-final.out` |
+| G3b | `python tests\g3b_smoke.py --timeout 180` | 97 passes / 0 fails，`G3B_RESULT=PASS` | `%TEMP%\g3b-base-version-final2.out` |
+| G1 回归 | `python tests\g1_smoke.py` | 83 passed / 0 failed | `%TEMP%\g1-base-version-final2.out` |
+| G2 回归 | `python tests\g2_smoke.py` | 103 passed / 0 failed | `%TEMP%\g2-base-version-final2.out` |
+| C6 回归 | `python tests\c6_game.py` | 3/3；只读 7 / 写 10 / 危险 13 | `%TEMP%\c6-base-version-final2.out` |
+| 契约门 | `python tools\check.py` | 18 tools / 12 capabilities / 9 Python files | `%TEMP%\check-base-version-final.log` |
 
 G3 真机断言覆盖：
 
 - 编辑器写档 `scene.mutate` 与 `scene.open/save` 可见（15 个产品工具），只读档见
   `scene.open` 但不见 `scene.save`（9 个），danger 会话受 host 写档封顶（15 个且两者可见）；
+- `scene.query` 返回正整数 `scene_version`；`base_version=0`/负数被
+  `invalid_params` 拒绝；
+- 传当前 `base_version` 的 set 成功且返回更大 token；用旧 token 再写返回
+  `conflict` + `scene_version_mismatch`，场景保持原值；
+- 直接 `UndoRedo.undo()` 后节点恢复、`scene_version` 继续增长；用 undo 前的 token
+  再写返回 `conflict`；
 - `include_handles=true` 给根与 Marker 发句柄；重复查询复用同一句柄；
   路径+句柄同时给被拒，未知句柄 `not_found`，跨会话句柄不可用；
 - 用句柄 set 生效并可 undo；100 节点 create 的 undo/redo 后 Marker 句柄不变；
@@ -159,7 +188,8 @@ G3 真机断言覆盖：
 
 **已知未覆盖**：G0 本轮没有作为 G3 门禁重跑；最近一次 G0 重跑出现 patch 门限/退出码波动，
 需要单独归因，不能把 G0 写成当前全绿。G3b 的 `resource.mutate` 只改内存，不写盘、不进 Undo。
-G1/G2/G3a/G3b/C6 已在同一份普通 v2-only 构建上重跑通过（见上表）。
+L1 本切片未重跑（最近一次是节点句柄切片的 `tests=yes` 构建）；G1/G2/G3a/G3b/C6 已在同一份普通
+v2-only 构建上重跑通过（见上表）。场景版本是全局 epoch，跨场景的精确版本隔离未做。
 
 ## 5. 复现步骤
 
@@ -243,11 +273,15 @@ L1 需要 `tests=yes` 构建；跑完后建议重新做一次普通构建，避�
 - 场景节点句柄不持 Node 强引用；节点被删除/移出树、场景根变化或会话关闭后，
   旧句柄返回 `stale_handle`；undo 恢复节点不会复活旧句柄，需重新查询；
 - 没有独立的 `scene.release` 工具；句柄随会话关闭释放，超过 4096 上限时先清理
-  已失效条目，仍满则返回 `too_large`。
+  已失效条目，仍满则返回 `too_large`；
+- `scene_version` 是 `AgentHost` 的全局编辑历史 epoch，不是单场景版本；其它场景历史
+  的提交/undo/redo 也可能让当前场景的 `base_version` 冲突。这是保守失败，不会放过
+  同场景的过期写；按场景分别计数留给后续切片。
 
 ## 7. 下一步
 
-1. 评估 `base_version`、`signal_connect`、组、实例化与批量 delete 的确认门；
+1. 评估 `signal_connect`、组、实例化与批量 delete 的确认门；如需要再补按场景隔离的
+   版本计数；
 2. 资源导入后续：按需把状态接到统一事件流（当前轮询），并补多文件/大批量压测；
 3. L1 在每次代码改动后用 `tests=yes` 构建重跑，随后恢复普通构建；
 4. 单独归因 G0 patch 门限/退出码波动，不把 G0 写成当前全绿。

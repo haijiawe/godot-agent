@@ -4,12 +4,15 @@
 #include "core/object/object.h"
 #include "core/path_sandbox.h"
 #include "core/session.h"
+#include "core/templates/hash_set.h"
 #include "core/tool.h"
 #include "resource/resource_import.h"
 #include "resource/resource_store.h"
 #include "scene/scene_node_store.h"
 #include "workspace/code_service.h"
 #include "workspace/git_service.h"
+
+class Node;
 
 namespace agent {
 
@@ -45,6 +48,8 @@ class AgentHost : public Object {
 	bool contract_probe = false;
 	bool frame_hooked = false;
 	bool initialized = false;
+	uint64_t scene_version_epoch = 1;
+	HashSet<uint64_t> scene_version_histories;
 	String project_root;
 	String host_tier = "read-only";
 
@@ -71,6 +76,8 @@ class AgentHost : public Object {
 	void _read_cmdline();
 	void _deferred_attach();
 	void _on_process_frame();
+	void _on_scene_version_changed();
+	void _ensure_scene_version_connected(Node *p_scene_root);
 #ifdef TOOLS_ENABLED
 	void _ensure_dock();
 	void _refresh_dock();
@@ -123,6 +130,7 @@ public:
 	const ResourceStore &get_resource_store() const { return resource_store; }
 	SceneNodeStore &get_scene_node_store() { return scene_node_store; }
 	const SceneNodeStore &get_scene_node_store() const { return scene_node_store; }
+	uint64_t get_scene_version(Node *p_scene_root);
 	ResourceImportQueue &get_import_queue() { return import_queue; }
 	const ResourceImportQueue &get_import_queue() const { return import_queue; }
 	const CapabilitySet &get_capabilities() const { return capabilities; }

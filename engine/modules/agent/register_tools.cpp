@@ -196,6 +196,7 @@ void register_g0_tools(ToolRegistry &r_registry) {
 		def.params = {
 			ParamSpec("scene_path", ParamType::STRING, false),
 			ParamSpec("operations", ParamType::ARRAY, true),
+			ParamSpec("base_version", ParamType::INT, false).with_range(1, 9223372036854775807),
 		};
 		def.fn = tool_scene_mutate;
 		r_registry.add(def);

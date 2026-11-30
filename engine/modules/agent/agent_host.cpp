@@ -7,6 +7,7 @@
 #include "core/object/callable_mp.h"
 #include "core/object/class_db.h"
 #include "core/object/message_queue.h"
+#include "core/object/undo_redo.h"
 #include "core/os/os.h"
 #include "core/os/time.h"
 #include "core/variant/array.h"
@@ -19,6 +20,7 @@
 
 #ifdef TOOLS_ENABLED
 #include "editor/docks/editor_dock_manager.h"
+#include "editor/editor_undo_redo_manager.h"
 #include "ui/agent_dock.h"
 #endif
 
@@ -28,6 +30,39 @@ AgentHost *AgentHost::singleton = nullptr;
 
 AgentHost *AgentHost::get_singleton() {
 	return singleton;
+}
+
+void AgentHost::_on_scene_version_changed() {
+	scene_version_epoch++;
+}
+
+void AgentHost::_ensure_scene_version_connected(Node *p_scene_root) {
+#ifdef TOOLS_ENABLED
+	if (p_scene_root == nullptr) {
+		return;
+	}
+	EditorUndoRedoManager *manager = EditorUndoRedoManager::get_singleton();
+	if (manager == nullptr) {
+		return;
+	}
+	const int history_id = manager->get_history_id_for_object(p_scene_root);
+	UndoRedo *undo_redo = manager->get_history_undo_redo(history_id);
+	if (undo_redo == nullptr) {
+		return;
+	}
+	const uint64_t history_object_id = uint64_t(undo_redo->get_instance_id());
+	if (scene_version_histories.has(history_object_id)) {
+		return;
+	}
+	if (undo_redo->connect("version_changed", callable_mp(this, &AgentHost::_on_scene_version_changed)) == OK) {
+		scene_version_histories.insert(history_object_id);
+	}
+#endif
+}
+
+uint64_t AgentHost::get_scene_version(Node *p_scene_root) {
+	_ensure_scene_version_connected(p_scene_root);
+	return scene_version_epoch;
 }
 
 AgentHost *AgentHost::create_singleton() {
@@ -111,6 +146,16 @@ void AgentHost::deinitialize() {
 		SceneTree::get_singleton()->disconnect("process_frame", callable_mp(this, &AgentHost::_on_process_frame));
 		frame_hooked = false;
 	}
+#ifdef TOOLS_ENABLED
+	for (const uint64_t history_id : scene_version_histories) {
+		Object *object = ObjectDB::get_instance(ObjectID(history_id));
+		UndoRedo *undo_redo = Object::cast_to<UndoRedo>(object);
+		if (undo_redo != nullptr) {
+			undo_redo->disconnect("version_changed", callable_mp(this, &AgentHost::_on_scene_version_changed));
+		}
+	}
+	scene_version_histories.clear();
+#endif
 
 	Vector<String> session_ids;
 	for (const KeyValue<String, AgentSession *> &E : sessions) {

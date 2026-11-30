@@ -472,6 +472,7 @@ ToolResult tool_scene_query(ToolContext &p_ctx) {
 	Dictionary data;
 	data["scene_path"] = scene_root->get_scene_file_path();
 	data["source"] = "edited_scene";
+	data["scene_version"] = int64_t(p_ctx.host->get_scene_version(scene_root));
 	data["nodes"] = nodes;
 	data["truncated"] = false;
 	data["next_cursor"] = Variant();

@@ -1,6 +1,6 @@
 # 02 · v2 功能规格：按职能域拆解
 
-> 状态：**G0 已实现并验收；G1 内核已实现并验收（L2 32 + L3 79）；G2 patch 边界、`workspace.search`、`workspace.diagnostics`、CodeService 符号索引与 Git 检查点切片已实现并验收（103 项真机）；C6 游戏进程已补齐（3 档 × 20 断言，连续 3 次）；G3a 场景 `scene.mutate/open/save` 与节点句柄 101 项、G3b 资源生命周期与异步导入 97 项已通过**。本文回答“每个职能域负责什么、接口是什么、状态归谁、
+> 状态：**G0 已实现并验收；G1 内核已实现并验收（L2 32 + L3 79）；G2 patch 边界、`workspace.search`、`workspace.diagnostics`、CodeService 符号索引与 Git 检查点切片已实现并验收（103 项真机）；C6 游戏进程已补齐（3 档 × 20 断言，连续 3 次）；G3a 场景 `scene.mutate/open/save`、节点句柄与 `scene_version/base_version` 111 项、G3b 资源生命周期与异步导入 97 项已通过**。本文回答“每个职能域负责什么、接口是什么、状态归谁、
 > 失败怎么表现、怎么验收”。实现顺序和阶段见 [00-plan.md](00-plan.md)，G0 的最小切片见
 > [01-g0-contracts.md](01-g0-contracts.md)，G1 证据见 [05-g1-acceptance.md](05-g1-acceptance.md)，G2 切片证据见
 > [06-g2-patch-acceptance.md](06-g2-patch-acceptance.md)。三份文档冲突时：01 管 G0 参数，本文管长期职责，
@@ -528,7 +528,11 @@ git.restore { checkpoint_id, paths[]?, force? }
   从未签发过的句柄返回 `not_found` + `data.reason=unknown_handle`；
 - 句柄不持久化，不跨会话复用；同一会话对同一节点复用同一句柄；句柄上限 4096；
 - 查询默认不带句柄；`include_handles=true` 时给返回的每个节点发 `handle`。
-  写操作优先用逻辑路径，批量时可用句柄减少重复解析。
+  写操作优先用逻辑路径，批量时可用句柄减少重复解析；
+- 场景版本 token 由 `AgentHost` 维护，是单调全局编辑历史 epoch；`scene.query` 只在
+  当前编辑场景返回 `scene_version`，`scene.mutate` 的 `base_version` 必须与当前 token
+  相等才继续，否则返回 `conflict` + `scene_version_mismatch`。token 不持久化，
+  任何已连接场景历史的提交/undo/redo 都会使其增长。
 
 ### 6.4 查询
 
@@ -541,13 +545,15 @@ G0 参数见 01 §3.4。长期规则：
 - 属性序列化安全：基础类型原样，数学类型转数组/字符串，Object 只回类型 + 路径；
 - `include_handles=true` 只对当前编辑场景生效；PackedScene 查询不实例化，不能发节点句柄；
 - 节点上限 2000，分页；不静默截断；
-- 当前快照不带 `scene_version`，也没有 `base_version` 写校验（后续切片）；
+- 当前编辑场景快照返回顶层 `scene_version`（正整数）；PackedScene 查询不返回版本；
+- 调用方可把上次 `scene_version` 作为 `scene.mutate` 的 `base_version`，避免基于过期快照写入。
 
 ### 6.5 修改（G3）
 
 ```text
 scene.mutate {
   scene_path?,
+  base_version?,
   operations: [
     {op:"create", parent? | parent_handle?, type, name, properties?},
     {op:"delete", node? | handle?},
@@ -556,12 +562,12 @@ scene.mutate {
   ],
   dry_run, confirm
 }
-→ { applied, undo_seq, steps[], warnings[], removed?, removed_subtree? }
+→ { applied, undo_seq, scene_version, steps[], warnings[], removed?, removed_subtree? }
 ```
 
-G3a 已落地以上四种操作、`scene.open` / `scene.save` 与节点句柄租约；`base_version`、
-`signal_connect`、组、实例化仍是后续切片，未声明为参数就不会被静默接受。G3b 已补
-`OBJECT` 属性值：接受 `{"handle": N}`，`null` 清空；资源句柄必须属于当前会话且通过
+G3a 已落地以上四种操作、`scene.open` / `scene.save`、节点句柄租约与 `base_version`
+乐观并发校验；`signal_connect`、组、实例化仍是后续切片，未声明为参数就不会被静默接受。
+G3b 已补 `OBJECT` 属性值：接受 `{"handle": N}`，`null` 清空；资源句柄必须属于当前会话且通过
 `PROPERTY_HINT_RESOURCE_TYPE` 的类型校验，否则返回 `invalid_params`。
 
 节点句柄规则：
@@ -570,7 +576,9 @@ G3a 已落地以上四种操作、`scene.open` / `scene.save` 与节点句柄租
 - 每个节点引用（`node` / `parent`）只能给路径或句柄之一，给两个返回 `invalid_params`；
 - 曾签发但已失效的句柄返回独立错误码 `stale_handle`，`data.reason=stale_handle`；
 - 从未签发或属于其他会话的句柄返回 `not_found`，`data.reason=unknown_handle`；
-- 删除父节点后，整棵子树的句柄都失效；undo 恢复节点也不会复活旧句柄，需重新查询。
+- 删除父节点后，整棵子树的句柄都失效；undo 恢复节点也不会复活旧句柄，需重新查询；
+- `base_version` 与当前 `scene_version` 不等返回 `conflict` + `scene_version_mismatch`，
+  不修改场景；传 `0` 或负数返回 `invalid_params`；`dry_run` 返回当前版本但不改变它。
 
 规则：
 

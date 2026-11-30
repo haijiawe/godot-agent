@@ -628,6 +628,26 @@ ToolResult tool_scene_mutate(ToolContext &p_ctx) {
 		return ToolResult::failure("precondition_failed", "scene_path does not match the edited scene", data);
 	}
 
+	const uint64_t current_version = p_ctx.host->get_scene_version(scene_root);
+	if (p_ctx.args.has("base_version")) {
+		if (p_ctx.args["base_version"].get_type() != Variant::INT) {
+			return ToolResult::failure("invalid_params", "base_version must be an integer");
+		}
+		const int64_t base_version = int64_t(p_ctx.args["base_version"]);
+		if (base_version <= 0) {
+			return ToolResult::failure("invalid_params", "base_version must be positive");
+		}
+		if (uint64_t(base_version) != current_version) {
+			Dictionary data;
+			data["reason"] = "scene_version_mismatch";
+			data["base_version"] = base_version;
+			data["current_version"] = int64_t(current_version);
+			data["scene_path"] = scene_root->get_scene_file_path();
+			data["fix"] = "run scene.query again and pass the returned scene_version as base_version";
+			return ToolResult::failure("conflict", "scene changed since base_version was read", data);
+		}
+	}
+
 	MutationPlan plan;
 	Vector<CreateStep> creates;
 	Vector<SetStep> sets;
@@ -864,6 +884,7 @@ ToolResult tool_scene_mutate(ToolContext &p_ctx) {
 	data["removed"] = removed_total;
 	data["removed_subtree"] = removed_subtree_total;
 	if (p_ctx.dry_run) {
+		data["scene_version"] = int64_t(current_version);
 		return ToolResult::success(data, warnings);
 	}
 
@@ -921,6 +942,7 @@ ToolResult tool_scene_mutate(ToolContext &p_ctx) {
 	static uint64_t mutate_sequence = 0;
 	const uint64_t sequence = ++mutate_sequence;
 	data["undo_seq"] = int64_t(sequence);
+	data["scene_version"] = int64_t(p_ctx.host->get_scene_version(scene_root));
 	ToolResult result = ToolResult::success(data, warnings);
 	result.undo_seq = sequence;
 	return result;

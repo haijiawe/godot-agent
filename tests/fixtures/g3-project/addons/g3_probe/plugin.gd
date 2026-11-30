@@ -51,10 +51,12 @@ func _count_prefix(prefix: String) -> int:
 			count += 1
 	return count
 
-func _mutate(operations: Array, dry_run: bool = true, scene_path: String = "") -> Dictionary:
+func _mutate(operations: Array, dry_run: bool = true, scene_path: String = "", base_version: int = 0) -> Dictionary:
 	var args := {"operations": operations}
 	if not scene_path.is_empty():
 		args["scene_path"] = scene_path
+	if base_version > 0:
+		args["base_version"] = base_version
 	return _call("scene.mutate", args, {"dry_run": dry_run})
 
 func _data(result: Dictionary) -> Dictionary:
@@ -160,6 +162,32 @@ func _run() -> void:
 
 	var handle_query_again: Dictionary = _call("scene.query", {"root": "/root/G3Root", "depth": 2, "include_handles": true})
 	_check(_handle_for(_data(handle_query_again), "/root/G3Root") == root_handle and _handle_for(_data(handle_query_again), "/root/G3Root/Marker") == marker_handle, "node_handle_reused", handle_query_again)
+
+	var version_query: Dictionary = _call("scene.query", {"depth": 1})
+	var version_before := int(_data(version_query).get("scene_version", 0))
+	_check(String(version_query.get("code", "")) == "ok" and version_before > 0, "scene_version_present", version_query)
+
+	var zero_base: Dictionary = _call("scene.mutate", {"operations": [{"op": "set", "node": "Marker", "properties": {"position": [0, 0]}}], "base_version": 0}, {"dry_run": true})
+	_check(String(zero_base.get("code", "")) == "invalid_params", "base_version_zero_rejected", zero_base)
+	var negative_base: Dictionary = _call("scene.mutate", {"operations": [{"op": "set", "node": "Marker", "properties": {"position": [0, 0]}}], "base_version": -1}, {"dry_run": true})
+	_check(String(negative_base.get("code", "")) == "invalid_params", "base_version_negative_rejected", negative_base)
+
+	var version_set: Dictionary = _mutate([{"op": "set", "node": "Marker", "properties": {"position": [3, 4]}}], false, "", version_before)
+	var version_after_accept := int(_data(version_set).get("scene_version", 0))
+	_check(String(version_set.get("code", "")) == "ok" and version_after_accept > version_before, "base_version_current_accepted", version_set)
+	_check(_node("Marker").position == Vector2(3, 4), "base_version_set_applied")
+
+	var stale_version: Dictionary = _mutate([{"op": "set", "node": "Marker", "properties": {"position": [9, 9]}}], false, "", version_before)
+	_check(String(stale_version.get("code", "")) == "conflict" and String(_data(stale_version).get("reason", "")) == "scene_version_mismatch" and int(_data(stale_version).get("current_version", 0)) == version_after_accept, "base_version_stale_rejected", stale_version)
+	_check(_node("Marker").position == Vector2(3, 4), "base_version_conflict_no_write")
+
+	_undo()
+	await _await_frames()
+	_check(_node("Marker").position == Vector2(1, 2), "base_version_undo_restores")
+	var version_after_undo := int(_data(_call("scene.query", {"depth": 1})).get("scene_version", 0))
+	_check(version_after_undo > version_after_accept, "scene_version_tracks_undo", str(version_after_undo))
+	var stale_after_undo: Dictionary = _mutate([{"op": "set", "node": "Marker", "properties": {"position": [5, 5]}}], false, "", version_after_accept)
+	_check(String(stale_after_undo.get("code", "")) == "conflict" and int(_data(stale_after_undo).get("current_version", 0)) == version_after_undo, "base_version_undo_conflict", stale_after_undo)
 
 	var handle_set: Dictionary = _mutate([{"op": "set", "handle": marker_handle, "properties": {"position": [7, 8]}}], false)
 	_check(String(handle_set.get("code", "")) == "ok", "handle_set_ok", handle_set)
