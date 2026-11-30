@@ -96,6 +96,16 @@ func _handle_for(data: Dictionary, path: String) -> int:
 			return int(node.get("handle", 0))
 	return 0
 
+func _saved_connection_signals(path: String) -> Array:
+	var packed = ResourceLoader.load(path, "", ResourceLoader.CACHE_MODE_IGNORE)
+	var signals: Array = []
+	if packed == null:
+		return signals
+	var state = packed.get_state()
+	for i in range(state.get_connection_count()):
+		signals.append(String(state.get_connection_signal(i)))
+	return signals
+
 var root_session := ""
 
 func _run() -> void:
@@ -188,6 +198,33 @@ func _run() -> void:
 	_check(version_after_undo > version_after_accept, "scene_version_tracks_undo", str(version_after_undo))
 	var stale_after_undo: Dictionary = _mutate([{"op": "set", "node": "Marker", "properties": {"position": [5, 5]}}], false, "", version_after_accept)
 	_check(String(stale_after_undo.get("code", "")) == "conflict" and int(_data(stale_after_undo).get("current_version", 0)) == version_after_undo, "base_version_undo_conflict", stale_after_undo)
+
+	var connect_args := {"op": "connect", "node": ".", "signal": "probe_signal", "target": ".", "method": "on_probe_signal"}
+	var connect_dry: Dictionary = _mutate([connect_args], true)
+	_check(String(connect_dry.get("code", "")) == "ok" and not root.is_connected("probe_signal", Callable(root, "on_probe_signal")), "connect_dry_run_ok", connect_dry)
+	var bad_signal: Dictionary = _mutate([{"op": "connect", "node": ".", "signal": "missing_signal", "target": ".", "method": "on_probe_signal"}], false)
+	_check(String(bad_signal.get("code", "")) == "invalid_params", "connect_invalid_signal_rejected", bad_signal)
+	var bad_method: Dictionary = _mutate([{"op": "connect", "node": ".", "signal": "probe_signal", "target": ".", "method": "missing_method"}], false)
+	_check(String(bad_method.get("code", "")) == "invalid_params", "connect_invalid_method_rejected", bad_method)
+	var connected: Dictionary = _mutate([connect_args], false)
+	_check(String(connected.get("code", "")) == "ok" and root.is_connected("probe_signal", Callable(root, "on_probe_signal")), "signal_connect_ok", connected)
+	root.emit_signal("probe_signal", 7)
+	_check(int(root.get("probe_value")) == 7, "signal_connect_delivers", str(root.get("probe_value")))
+	var duplicate_connect: Dictionary = _mutate([connect_args], false)
+	_check(String(duplicate_connect.get("code", "")) == "conflict" and String(_data(duplicate_connect).get("reason", "")) == "already_connected", "signal_connect_duplicate_rejected", duplicate_connect)
+	_undo()
+	await _await_frames()
+	_check(not root.is_connected("probe_signal", Callable(root, "on_probe_signal")), "signal_connect_undone")
+	root.set("probe_value", 0)
+	root.emit_signal("probe_signal", 11)
+	_check(int(root.get("probe_value")) == 0, "signal_connect_undo_stops_delivery", str(root.get("probe_value")))
+	_redo()
+	await _await_frames()
+	_check(root.is_connected("probe_signal", Callable(root, "on_probe_signal")), "signal_connect_redo_restores")
+	root.emit_signal("probe_signal", 12)
+	_check(int(root.get("probe_value")) == 12, "signal_connect_redo_delivers", str(root.get("probe_value")))
+	var runtime_connect: Dictionary = _mutate([{"op": "connect", "node": ".", "signal": "runtime_signal", "target": ".", "method": "on_runtime_signal", "persistent": false}], false)
+	_check(String(runtime_connect.get("code", "")) == "ok" and root.is_connected("runtime_signal", Callable(root, "on_runtime_signal")), "signal_connect_runtime_ok", runtime_connect)
 
 	var handle_set: Dictionary = _mutate([{"op": "set", "handle": marker_handle, "properties": {"position": [7, 8]}}], false)
 	_check(String(handle_set.get("code", "")) == "ok", "handle_set_ok", handle_set)
@@ -375,6 +412,7 @@ func _run() -> void:
 	await _await_frames(8)
 	_check(root != null and String(root.name) == "G3Root", "open_original_root", original_query)
 	_check(not _query_has_node(original_query, "/root/G3Root/Batch0"), "open_original_is_disk_state", original_query)
+	_check(not root.is_connected("probe_signal", Callable(root, "on_probe_signal")), "open_original_without_connection")
 
 	var original_handles: Dictionary = _call("scene.query", {"depth": 1, "include_handles": true})
 	var original_root_handle := _handle_for(_data(original_handles), "/root/G3Root")
@@ -395,6 +433,9 @@ func _run() -> void:
 	await _await_frames(8)
 	_check(_query_has_node(reopened, "/root/G3Root/Batch0"), "open_saved_has_batch0", reopened)
 	_check(_node("Batch0") != null, "open_saved_tree_has_batch0")
+	var saved_connection_signals := _saved_connection_signals("res://g3_saved.tscn")
+	_check(saved_connection_signals.has("probe_signal"), "signal_connection_persisted", saved_connection_signals)
+	_check(not saved_connection_signals.has("runtime_signal"), "runtime_connection_not_persisted", saved_connection_signals)
 
 	var stale_scene_handle: Dictionary = _mutate([{"op": "set", "handle": original_root_handle, "properties": {"position": [0, 0]}}], false)
 	_check(String(stale_scene_handle.get("code", "")) == "stale_handle" and String(_data(stale_scene_handle).get("reason", "")) == "stale_handle", "scene_switch_invalidates_handle", stale_scene_handle)

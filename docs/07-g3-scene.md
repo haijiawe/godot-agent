@@ -1,6 +1,6 @@
 # 07 · G3 场景与资源切片验收：`scene.*` + `resource.*`
 
-> 状态：**G3a 场景批量修改、`scene.open/save`、节点句柄租约、`scene_version`/`base_version` 乐观并发、G3b 资源生命周期与异步导入均已实现并真机验收**。
+> 状态：**G3a 场景批量修改、`scene.open/save`、节点句柄租约、`scene_version`/`base_version` 乐观并发、信号连接、G3b 资源生命周期与异步导入均已实现并真机验收**。
 > 代码没跑过就不能写“通过”；本文每个数字都附命令与日志路径。
 
 ## 1. 范围
@@ -10,7 +10,8 @@ G3a 做**当前编辑场景内的批量节点修改**，一次调用是一个 `E
 - `create`：在已有父节点下实例化一个 Node 类，设置属性；
 - `delete`：删除节点及其子树；
 - `set`：修改已有节点属性；
-- `reparent`：移动节点到新父节点，可指定 index。
+- `reparent`：移动节点到新父节点，可指定 index；
+- `connect`：把源节点的信号连接到目标节点的方法，连接与断开都进同一个 Undo 事务。
 
 G3a 还提供场景文件打开与保存：
 
@@ -33,9 +34,19 @@ G3a 还提供场景版本乐观并发校验：
   `UndoRedo::version_changed` 每次提交、undo、redo 都使 token 增长；
   **不是** `UndoRedo::get_version()`（后者 undo 时会回退）。
 
+G3a 还提供信号连接：
+
+- `connect` 用 `node`/`handle` 指定源节点，`target`/`target_handle` 指定目标节点，
+  `signal` 与 `method` 必须存在；连接进入同一个 `EditorUndoRedoManager` action，
+  undo 断开、redo 恢复；
+- `persistent` 默认 true，使用 `CONNECT_PERSIST`，保存场景后重开仍保留连接；
+  传 false 时只建立运行期连接，不进场景文件；
+- 已连接或同一批重复连接返回 `conflict` + `reason=already_connected`；
+  源/目标在同一批被 delete 时拒绝整批。
+
 明确不做（G3b 已补一部分，剩余留给后续切片）：
 
-- `signal_connect`、组、场景实例化；
+- 组、场景实例化；
 - batch 内“先 create 再引用新节点”。
 
 G3b 已补：资源按路径加载、会话内句柄租约、创建/改实例属性、保存到项目文件、
@@ -75,6 +86,7 @@ G3b 已补：资源按路径加载、会话内句柄租约、创建/改实例属
 {op:"delete",   node?  | handle?}
 {op:"set",      node?  | handle?, properties}
 {op:"reparent", node?  | handle?, parent? | parent_handle?, index?}
+{op:"connect",  node?  | handle?, signal, target? | target_handle?, method, persistent?}
 ```
 
 节点路径接受场景根相对路径（如 `Marker`、`Parent/Child`）、逻辑路径（`/root/G3Root/Marker`）
@@ -120,6 +132,10 @@ G3b 已补：资源按路径加载、会话内句柄租约、创建/改实例属
   不创建 action，不改节点。
 - **版本校验先于操作校验**：`base_version` 不匹配或非正整数时，`operations` 尚未解析、
   场景未改动；`current_version` 不会因 dry-run 增长。
+- **信号连接**：先校验源信号、目标方法、重复连接与同批 delete 冲突，全部通过才创建
+  action；连接与断开都进 Undo，保存时只写 `persistent=true` 的连接。
+- **delete 与 connect 的交互**：同一批里源或目标位于被删子树时整批拒绝，避免先连接后删除
+  产生不可保存的连接。
 - **undo_seq**：当前是模块内单调计数器，不是 `EditorUndoRedoManager` 的 history/action id；
   会话/重启后不保证与撤销栈编号一一对应。
 - **action 内容**：create 记录 `add_child` + `set_owner`，undo 记录 `remove_child` + 引用；
@@ -142,14 +158,14 @@ D:\Dev\Python315\python.exe -c "import sys; from SCons.Script import main; sys.e
 
 | 门 | 命令 | 结果 | 日志 |
 |---|---|---|---|
-| 构建 | 上面的 scons | `BUILD_EXIT=0`，14.08 s | `%TEMP%\agent-build-base-version-final.log` |
+| 构建 | 上面的 scons | `BUILD_EXIT=0`，18.98 s | `%TEMP%\agent-build-connect-final.log` |
 | L1 | `godot.windows.editor.x86_64.console.exe --test --test-case="[Agent]*"` | 5 cases / 108 assertions，0 failed（节点句柄切片的 `tests=yes` 构建，本切片未重跑） | `%TEMP%\l1-node-handle-2.log` |
-| G3a | `D:\Dev\Python315\python.exe tests\g3_smoke.py` | 111 passes / 0 fails，`G3_RESULT=PASS` | `%TEMP%\g3-base-version-final.out` |
-| G3b | `python tests\g3b_smoke.py --timeout 180` | 97 passes / 0 fails，`G3B_RESULT=PASS` | `%TEMP%\g3b-base-version-final2.out` |
-| G1 回归 | `python tests\g1_smoke.py` | 83 passed / 0 failed | `%TEMP%\g1-base-version-final2.out` |
-| G2 回归 | `python tests\g2_smoke.py` | 103 passed / 0 failed | `%TEMP%\g2-base-version-final2.out` |
-| C6 回归 | `python tests\c6_game.py` | 3/3；只读 7 / 写 10 / 危险 13 | `%TEMP%\c6-base-version-final2.out` |
-| 契约门 | `python tools\check.py` | 18 tools / 12 capabilities / 9 Python files | `%TEMP%\check-base-version-final.log` |
+| G3a | `D:\Dev\Python315\python.exe tests\g3_smoke.py` | 125 passes / 0 fails，`G3_RESULT=PASS` | `%TEMP%\g3-connect-final.out` |
+| G3b | `python tests\g3b_smoke.py --timeout 180` | 97 passes / 0 fails，`G3B_RESULT=PASS` | `%TEMP%\g3b-connect-final2.out` |
+| G1 回归 | `python tests\g1_smoke.py` | 83 passed / 0 failed | `%TEMP%\g1-connect-final2.out` |
+| G2 回归 | `python tests\g2_smoke.py` | 103 passed / 0 failed | `%TEMP%\g2-connect-final2.out` |
+| C6 回归 | `python tests\c6_game.py` | 3/3；只读 7 / 写 10 / 危险 13 | `%TEMP%\c6-connect-final2.out` |
+| 契约门 | `python tools\check.py` | 18 tools / 12 capabilities / 9 Python files | `%TEMP%\check-connect-final2.log` |
 
 G3 真机断言覆盖：
 
@@ -161,6 +177,12 @@ G3 真机断言覆盖：
   `conflict` + `scene_version_mismatch`，场景保持原值；
 - 直接 `UndoRedo.undo()` 后节点恢复、`scene_version` 继续增长；用 undo 前的 token
   再写返回 `conflict`；
+- `connect` dry-run 不建立连接；真实连接后 emit 信号到达目标方法；重复连接返回
+  `conflict` + `already_connected`；未知信号/方法返回 `invalid_params`；
+- `connect` undo 后断开且不再投递，redo 恢复投递；`persistent=true` 的 `probe_signal`
+  连接写入 save-as 后的场景文件；`persistent=false` 的 `runtime_signal` 不写入文件
+  （断言从磁盘重新加载 `PackedScene.get_state()`，而不是读同会话里仍打开的 tab）；
+  原场景文件重开后没有该连接；
 - `include_handles=true` 给根与 Marker 发句柄；重复查询复用同一句柄；
   路径+句柄同时给被拒，未知句柄 `not_found`，跨会话句柄不可用；
 - 用句柄 set 生效并可 undo；100 节点 create 的 undo/redo 后 Marker 句柄不变；
@@ -276,11 +298,13 @@ L1 需要 `tests=yes` 构建；跑完后建议重新做一次普通构建，避�
   已失效条目，仍满则返回 `too_large`；
 - `scene_version` 是 `AgentHost` 的全局编辑历史 epoch，不是单场景版本；其它场景历史
   的提交/undo/redo 也可能让当前场景的 `base_version` 冲突。这是保守失败，不会放过
-  同场景的过期写；按场景分别计数留给后续切片。
+  同场景的过期写；按场景分别计数留给后续切片；
+- `connect` 只校验源信号和目标方法存在，不校验信号参数与目标方法的完整类型签名；
+  真正 emit 时仍由引擎按 GDScript/C++ 规则处理参数不匹配。
 
 ## 7. 下一步
 
-1. 评估 `signal_connect`、组、实例化与批量 delete 的确认门；如需要再补按场景隔离的
+1. 评估组、场景实例化与批量 delete 的确认门；如需要再补按场景隔离的
    版本计数；
 2. 资源导入后续：按需把状态接到统一事件流（当前轮询），并补多文件/大批量压测；
 3. L1 在每次代码改动后用 `tests=yes` 构建重跑，随后恢复普通构建；

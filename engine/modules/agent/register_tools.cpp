@@ -186,7 +186,7 @@ void register_g0_tools(ToolRegistry &r_registry) {
 	{
 		ToolDef def;
 		def.name = "scene.mutate";
-		def.summary = "Apply a batch of scene node changes as one editor undo action";
+		def.summary = "Apply a batch of scene node changes and signal connections as one editor undo action";
 		def.capability = "scene.write";
 		def.tier = "T2";
 		def.undo = true;

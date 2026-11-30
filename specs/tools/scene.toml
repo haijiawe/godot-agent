@@ -37,7 +37,7 @@ type = "string"
 
 [[tool]]
 name = "scene.mutate"
-summary = "Apply a batch of scene node changes as one editor undo action"
+summary = "Apply a batch of scene node changes and signal connections as one editor undo action"
 capability = "scene.write"
 tier = "T2"
 thread = "main"

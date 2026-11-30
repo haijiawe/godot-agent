@@ -57,6 +57,17 @@ struct ReparentStep {
 	int new_index = 0;
 };
 
+struct ConnectStep {
+	Node *source = nullptr;
+	Node *target = nullptr;
+	String source_path;
+	String target_path;
+	String signal;
+	String method;
+	bool persistent = true;
+	int operation_index = 0;
+};
+
 struct MutationPlan {
 	Vector<Node *> owned;
 	bool keep = false;
@@ -653,6 +664,7 @@ ToolResult tool_scene_mutate(ToolContext &p_ctx) {
 	Vector<SetStep> sets;
 	Vector<DeleteStep> deletes;
 	Vector<ReparentStep> reparents;
+	Vector<ConnectStep> connects;
 	Vector<String> target_paths;
 	Array steps;
 	Array warnings;
@@ -864,8 +876,94 @@ ToolResult tool_scene_mutate(ToolContext &p_ctx) {
 			plan_step["parent"] = step.new_parent_path;
 			plan_step["index"] = new_index;
 			steps.push_back(plan_step);
+		} else if (op_name == "connect") {
+			Node *source = nullptr;
+			Node *target = nullptr;
+			ToolResult source_failure;
+			ToolResult target_failure;
+			if (!resolve_node_argument(p_ctx, scene_root, op, "node", "handle", "connect node", i, source, source_failure)) {
+				return source_failure;
+			}
+			if (!resolve_node_argument(p_ctx, scene_root, op, "target", "target_handle", "connect target", i, target, target_failure)) {
+				return target_failure;
+			}
+			String signal_name;
+			String method_name;
+			if (!get_operation_string(op, "signal", signal_name) || signal_name.is_empty() || !signal_name.is_valid_identifier()) {
+				return invalid_op("connect signal must be an identifier", i, "signal", "non-empty identifier", op.has("signal") ? String(op["signal"]) : String("missing"));
+			}
+			if (!get_operation_string(op, "method", method_name) || method_name.is_empty() || !method_name.is_valid_identifier()) {
+				return invalid_op("connect method must be an identifier", i, "method", "non-empty identifier", op.has("method") ? String(op["method"]) : String("missing"));
+			}
+			if (!source->has_signal(StringName(signal_name))) {
+				return invalid_op("connect signal is not declared by the source node", i, "signal", "signal declared by the source node", signal_name);
+			}
+			if (!target->has_method(StringName(method_name))) {
+				return invalid_op("connect method is not declared by the target node", i, "method", "method declared by the target node", method_name);
+			}
+			bool persistent = true;
+			if (op.has("persistent")) {
+				if (op["persistent"].get_type() != Variant::BOOL) {
+					return invalid_op("connect persistent must be a bool", i, "persistent", "bool", Variant::get_type_name(op["persistent"].get_type()));
+				}
+				persistent = bool(op["persistent"]);
+			}
+			const String source_path = logical_path(scene_root, source);
+			const String target_path = logical_path(scene_root, target);
+			const Callable callable(target, StringName(method_name));
+			if (source->is_connected(StringName(signal_name), callable)) {
+				Dictionary data;
+				data["operation_index"] = i;
+				data["reason"] = "already_connected";
+				data["node"] = source_path;
+				data["signal"] = signal_name;
+				data["target"] = target_path;
+				data["method"] = method_name;
+				return ToolResult::failure("conflict", "signal is already connected", data);
+			}
+			for (int j = 0; j < connects.size(); j++) {
+				if (connects[j].source == source && connects[j].target == target && connects[j].signal == signal_name && connects[j].method == method_name) {
+					Dictionary data;
+					data["operation_index"] = i;
+					data["reason"] = "already_connected";
+					data["node"] = source_path;
+					data["signal"] = signal_name;
+					data["target"] = target_path;
+					data["method"] = method_name;
+					return ToolResult::failure("conflict", "signal is already connected in this batch", data);
+				}
+			}
+			ConnectStep step;
+			step.source = source;
+			step.target = target;
+			step.source_path = source_path;
+			step.target_path = target_path;
+			step.signal = signal_name;
+			step.method = method_name;
+			step.persistent = persistent;
+			step.operation_index = i;
+			connects.push_back(step);
+			Dictionary plan_step;
+			plan_step["op"] = "connect";
+			plan_step["node"] = source_path;
+			plan_step["signal"] = signal_name;
+			plan_step["target"] = target_path;
+			plan_step["method"] = method_name;
+			plan_step["persistent"] = persistent;
+			steps.push_back(plan_step);
 		} else {
-			return invalid_op("unknown scene operation", i, "op", "create|set|delete|reparent", op_name);
+			return invalid_op("unknown scene operation", i, "op", "create|set|delete|reparent|connect", op_name);
+		}
+	}
+
+	for (int i = 0; i < connects.size(); i++) {
+		const ConnectStep &step = connects[i];
+		for (int j = 0; j < deletes.size(); j++) {
+			const DeleteStep &deleted = deletes[j];
+			if (is_ancestor_path(deleted.node_path, step.source_path) || is_ancestor_path(deleted.node_path, step.target_path)) {
+				return invalid_op("connect cannot reference a node deleted in the same batch", step.operation_index, "node",
+						"node outside the deleted subtree", step.source_path);
+			}
 		}
 	}
 
@@ -935,6 +1033,13 @@ ToolResult tool_scene_mutate(ToolContext &p_ctx) {
 				undo_redo->add_undo_method(step.node, "set_owner", step.owner);
 			}
 		}
+	}
+	for (int i = 0; i < connects.size(); i++) {
+		const ConnectStep &step = connects[i];
+		const Callable callable(step.target, StringName(step.method));
+		const int flags = step.persistent ? Object::CONNECT_PERSIST : 0;
+		undo_redo->add_do_method(step.source, "connect", StringName(step.signal), callable, flags);
+		undo_redo->add_undo_method(step.source, "disconnect", StringName(step.signal), callable);
 	}
 	undo_redo->commit_action(true);
 	plan.keep = true;
