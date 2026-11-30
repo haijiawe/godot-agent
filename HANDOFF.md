@@ -19,7 +19,7 @@
 | C6 验收 | 无 `--editor` 游戏进程三档：只读 5 / 写档 6 / 危险 9 个产品工具，每档 20 项断言，连续 3 次 3/3；`editor.*` 为零、`scene.query` 无 `scene_path` 返回 `unsupported`、不崩溃；真窗口危险档一次通过（`tests/c6_game.py`，见 `docs/05` §5.1） |
 | G2 契约 | `specs/capabilities.toml` + `specs/tools/*.toml` 为单一来源；`tools/gen-tool-specs.py` 生成 `register_tools.cpp`；`tools/check.py` 无引擎门通过（9 工具 / 12 能力位 / 7 个 Python 文件） |
 | 当前二进制 | `D:\godot-master\godot-master\bin\godot.windows.editor.x86_64.console.exe`，v2-only |
-| 推送 | 本地 `v2` 与 `origin/v2` 已同步（CodeService 提交 `60a9785`，其后只有文档提交）。2026-11-30 网络恢复后 `git push origin v2` 成功；此前诊断 `5862c17`、`ca1b08f` 与更早 G2 提交已推送 |
+| 推送 | 本地 `v2` 领先 `origin/v2` 2 个提交：C6 提交 `529136b` 与其推送记录。2026-11-30 多次推送均 `Recv failure: Connection was reset` / `Could not connect to server`，待网络恢复后执行 `git push origin v2`；此前 CodeService `60a9785` 与更早 G2 提交已推送 |
 
 ## 2. 已定决策（不要反复推翻）
 
