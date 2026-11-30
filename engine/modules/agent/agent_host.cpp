@@ -32,37 +32,48 @@ AgentHost *AgentHost::get_singleton() {
 	return singleton;
 }
 
-void AgentHost::_on_scene_version_changed() {
-	scene_version_epoch++;
+void AgentHost::_on_scene_version_changed(uint64_t p_history_object_id) {
+	HashMap<uint64_t, uint64_t>::Iterator it = scene_versions.find(p_history_object_id);
+	if (it) {
+		it->value++;
+	} else {
+		scene_versions.insert(p_history_object_id, 2);
+	}
 }
 
-void AgentHost::_ensure_scene_version_connected(Node *p_scene_root) {
+uint64_t AgentHost::_ensure_scene_version_connected(Node *p_scene_root) {
 #ifdef TOOLS_ENABLED
 	if (p_scene_root == nullptr) {
-		return;
+		return 0;
 	}
 	EditorUndoRedoManager *manager = EditorUndoRedoManager::get_singleton();
 	if (manager == nullptr) {
-		return;
+		return 0;
 	}
 	const int history_id = manager->get_history_id_for_object(p_scene_root);
 	UndoRedo *undo_redo = manager->get_history_undo_redo(history_id);
 	if (undo_redo == nullptr) {
-		return;
+		return 0;
 	}
 	const uint64_t history_object_id = uint64_t(undo_redo->get_instance_id());
-	if (scene_version_histories.has(history_object_id)) {
-		return;
+	if (scene_versions.has(history_object_id)) {
+		return history_object_id;
 	}
-	if (undo_redo->connect("version_changed", callable_mp(this, &AgentHost::_on_scene_version_changed)) == OK) {
-		scene_version_histories.insert(history_object_id);
+	if (undo_redo->connect("version_changed", callable_mp(this, &AgentHost::_on_scene_version_changed).bind(history_object_id)) == OK) {
+		scene_versions.insert(history_object_id, 1);
+		return history_object_id;
 	}
 #endif
+	return 0;
 }
 
 uint64_t AgentHost::get_scene_version(Node *p_scene_root) {
-	_ensure_scene_version_connected(p_scene_root);
-	return scene_version_epoch;
+	const uint64_t history_object_id = _ensure_scene_version_connected(p_scene_root);
+	HashMap<uint64_t, uint64_t>::Iterator it = scene_versions.find(history_object_id);
+	if (it) {
+		return it->value;
+	}
+	return 1;
 }
 
 AgentHost *AgentHost::create_singleton() {
@@ -147,14 +158,14 @@ void AgentHost::deinitialize() {
 		frame_hooked = false;
 	}
 #ifdef TOOLS_ENABLED
-	for (const uint64_t history_id : scene_version_histories) {
-		Object *object = ObjectDB::get_instance(ObjectID(history_id));
+	for (const KeyValue<uint64_t, uint64_t> &E : scene_versions) {
+		Object *object = ObjectDB::get_instance(ObjectID(E.key));
 		UndoRedo *undo_redo = Object::cast_to<UndoRedo>(object);
 		if (undo_redo != nullptr) {
-			undo_redo->disconnect("version_changed", callable_mp(this, &AgentHost::_on_scene_version_changed));
+			undo_redo->disconnect("version_changed", callable_mp(this, &AgentHost::_on_scene_version_changed).bind(E.key));
 		}
 	}
-	scene_version_histories.clear();
+	scene_versions.clear();
 #endif
 
 	Vector<String> session_ids;

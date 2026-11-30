@@ -58,6 +58,9 @@ func _call_confirmed(tool: String, args: Dictionary) -> Dictionary:
 	var token := String(_data(request).get("token", ""))
 	return _call(tool, args, {"dry_run": false, "confirm_token": token})
 
+func _call_token(tool: String, args: Dictionary, token: String) -> Dictionary:
+	return _call(tool, args, {"dry_run": false, "confirm_token": token})
+
 func _await_frames(count: int = 4) -> void:
 	for i in range(count):
 		await get_tree().process_frame
@@ -170,6 +173,21 @@ func _run() -> void:
 	_check(int(import_status.get("done", 0)) == 1, "import_task_done_count", import_status)
 	_check(FileAccess.file_exists("res://g3b_import_ok.svg.import"), "import_sidecar_exists")
 	_check(FileAccess.get_sha256("res://g3b_import_ok.svg") == import_hash, "import_does_not_change_source_hash")
+
+	var bulk_paths: Array = []
+	for i in range(8):
+		bulk_paths.append("res://g3b_import_ok.svg")
+	var bulk_gate := _call("resource.import", {"paths": bulk_paths}, {"dry_run": false})
+	var bulk_gate_data := _data(bulk_gate)
+	var bulk_token := String(bulk_gate_data.get("confirm_token", ""))
+	_check(String(bulk_gate.get("code", "")) == "confirmation_required", "bulk_import_gate_required", bulk_gate)
+	_check(String(bulk_gate_data.get("reason", "")) == "bulk_import" and int(bulk_gate_data.get("path_count", 0)) == 8, "bulk_import_gate_metadata", bulk_gate)
+	_check(not bulk_token.is_empty() and not bulk_gate_data.has("task_id"), "bulk_import_gate_no_task", bulk_gate)
+	var bulk_start := _call_token("resource.import", {"paths": bulk_paths}, bulk_token)
+	var bulk_task := String(_data(bulk_start).get("task_id", ""))
+	_check(String(bulk_start.get("code", "")) == "ok" and not bulk_task.is_empty(), "bulk_import_confirmed_starts", bulk_start)
+	var bulk_status := await _poll_import(bulk_task)
+	_check(String(bulk_status.get("status", "")) == "done" and int(bulk_status.get("done", 0)) == 8, "bulk_import_confirmed_done", bulk_status)
 
 	var burst: Array = []
 	var burst_ids_ok := true

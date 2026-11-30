@@ -14,6 +14,8 @@ namespace agent {
 
 namespace {
 
+constexpr int RESOURCE_BULK_IMPORT_PATH_THRESHOLD = 8;
+
 ToolResult import_failure(const String &p_code, const String &p_message, const Dictionary &p_data) {
 	return ToolResult::failure(p_code, p_message, p_data);
 }
@@ -127,6 +129,16 @@ ToolResult tool_resource_import(ToolContext &p_ctx) {
 		data["dry_run"] = true;
 		data["async"] = async;
 		return ToolResult::success(data);
+	}
+
+	if (int(paths.size()) >= RESOURCE_BULK_IMPORT_PATH_THRESHOLD && !p_ctx.confirmed) {
+		Dictionary data;
+		data["reason"] = "bulk_import";
+		data["path_count"] = int(paths.size());
+		data["path_threshold"] = RESOURCE_BULK_IMPORT_PATH_THRESHOLD;
+		data["confirm_request"] = vformat("import %d file(s) in one task", paths.size());
+		data["fix"] = "retry with the confirm_token returned by this response";
+		return import_failure(err::CONFIRMATION_REQUIRED, "bulk import requires confirmation", data);
 	}
 
 	ResourceImportQueue &queue = p_ctx.host->get_import_queue();

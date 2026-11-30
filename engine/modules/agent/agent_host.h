@@ -48,8 +48,7 @@ class AgentHost : public Object {
 	bool contract_probe = false;
 	bool frame_hooked = false;
 	bool initialized = false;
-	uint64_t scene_version_epoch = 1;
-	HashSet<uint64_t> scene_version_histories;
+	HashMap<uint64_t, uint64_t> scene_versions;
 	String project_root;
 	String host_tier = "read-only";
 
@@ -76,8 +75,8 @@ class AgentHost : public Object {
 	void _read_cmdline();
 	void _deferred_attach();
 	void _on_process_frame();
-	void _on_scene_version_changed();
-	void _ensure_scene_version_connected(Node *p_scene_root);
+	void _on_scene_version_changed(uint64_t p_history_object_id);
+	uint64_t _ensure_scene_version_connected(Node *p_scene_root);
 #ifdef TOOLS_ENABLED
 	void _ensure_dock();
 	void _refresh_dock();

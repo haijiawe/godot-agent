@@ -49,6 +49,14 @@ REQUIRED_CHECKS = {
     "connect_dry_run_ok",
     "connect_invalid_signal_rejected",
     "connect_invalid_method_rejected",
+    "connect_signature_type_rejected",
+    "connect_signature_arity_rejected",
+    "connect_signature_required_extra_rejected",
+    "connect_signature_object_rejected",
+    "connect_signature_default_extra_ok",
+    "connect_signature_default_extra_value",
+    "connect_signature_default_extra_undone",
+    "connect_signature_object_ok",
     "signal_connect_ok",
     "signal_connect_delivers",
     "signal_connect_duplicate_rejected",
@@ -199,6 +207,11 @@ REQUIRED_CHECKS = {
     "open_saved_has_batch0",
     "open_saved_tree_has_batch0",
     "scene_switch_invalidates_handle",
+    "scene_version_isolated_initial_increase",
+    "scene_version_isolation_open_other",
+    "scene_version_isolated_other_scene_increase",
+    "scene_version_isolation_reopen_a",
+    "scene_version_isolated_across_scenes",
 }
 
 

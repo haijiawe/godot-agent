@@ -1,5 +1,7 @@
 #include "scene/scene_mutate.h"
 
+#include <climits>
+
 #include "agent_host.h"
 #include "core/config/engine.h"
 #include "core/errors.h"
@@ -568,6 +570,47 @@ static bool group_info(Node *p_node, const StringName &p_group, Node::GroupInfo 
 	return false;
 }
 
+static bool find_method_info(const List<MethodInfo> &p_list, const StringName &p_name, MethodInfo &r_info) {
+	bool found = false;
+	// Class methods are listed before script methods; the later entry is the
+	// most derived override, which is also what Object::call() resolves.
+	for (const MethodInfo &info : p_list) {
+		if (info.name == p_name) {
+			r_info = info;
+			found = true;
+		}
+	}
+	return found;
+}
+
+static bool signal_accepts_method(const MethodInfo &p_signal, const MethodInfo &p_method, String &r_reason) {
+	const int signal_argc = int(p_signal.arguments.size());
+	const int min_argc = int(p_method.arguments.size()) - int(p_method.default_arguments.size());
+	const int max_argc = (p_method.flags & METHOD_FLAG_VARARG) ? INT_MAX : int(p_method.arguments.size());
+	if (signal_argc < min_argc || signal_argc > max_argc) {
+		r_reason = vformat("signal passes %d argument(s), method accepts %d..%d", signal_argc, min_argc, max_argc);
+		return false;
+	}
+	for (int i = 0; i < signal_argc && i < int(p_method.arguments.size()); i++) {
+		const Variant::Type signal_type = p_signal.arguments[i].type;
+		const Variant::Type method_type = p_method.arguments[i].type;
+		if (signal_type != Variant::NIL && method_type != Variant::NIL && signal_type != method_type) {
+			r_reason = vformat("argument %d is %s in the signal but %s in the method", i,
+					Variant::get_type_name(signal_type), Variant::get_type_name(method_type));
+			return false;
+		}
+		if (signal_type == Variant::OBJECT && method_type == Variant::OBJECT) {
+			const StringName signal_class = p_signal.arguments[i].class_name;
+			const StringName method_class = p_method.arguments[i].class_name;
+			if (!signal_class.is_empty() && !method_class.is_empty() && !ClassDB::is_parent_class(signal_class, method_class)) {
+				r_reason = vformat("argument %d is %s in the signal but %s in the method", i, signal_class, method_class);
+				return false;
+			}
+		}
+	}
+	return true;
+}
+
 static ToolResult stale_handle_result(int p_handle, int p_index) {
 	Dictionary data;
 	data["operation_index"] = p_index;
@@ -1095,6 +1138,23 @@ ToolResult tool_scene_mutate(ToolContext &p_ctx) {
 			}
 			if (!target->has_method(StringName(method_name))) {
 				return invalid_op("connect method is not declared by the target node", i, "method", "method declared by the target node", method_name);
+			}
+			List<MethodInfo> signal_list;
+			source->get_signal_list(&signal_list);
+			MethodInfo signal_info;
+			if (!find_method_info(signal_list, StringName(signal_name), signal_info)) {
+				return invalid_op("connect signal signature is unavailable", i, "signal", "declared signal", signal_name);
+			}
+			List<MethodInfo> method_list;
+			target->get_method_list(&method_list);
+			MethodInfo method_info;
+			if (!find_method_info(method_list, StringName(method_name), method_info)) {
+				return invalid_op("connect method signature is unavailable", i, "method", "declared method", method_name);
+			}
+			String signature_error;
+			if (!signal_accepts_method(signal_info, method_info, signature_error)) {
+				return invalid_op("connect method is not compatible with the signal signature: " + signature_error, i, "method",
+						"method accepting the signal arguments", method_name);
 			}
 			bool persistent = true;
 			if (op.has("persistent")) {
