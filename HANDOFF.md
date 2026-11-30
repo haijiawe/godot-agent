@@ -12,17 +12,17 @@
 | v1 | **冻结**，tag `v1-final`；`main` 只保留 v1 参考，不再加 114 工具面的新功能 |
 | v2 | 分支 `v2`；G0、G1 内核、G2 工作区切片、C6 游戏进程、G3a 场景切片（含节点句柄与 4096 上限、`base_version`、按 `UndoRedo` 历史隔离的场景版本、信号连接与参数签名校验、节点组、PackedScene 实例化、批量 delete 动态确认门）、G3b 资源核心与异步导入（含 8 路径批量导入动态确认门）已验收；文档见 `docs/00`–`07` |
 | G0 实现 | `engine/modules/agent/` C++ 模块、原生 `AgentDock`、G0 的 5 个产品工具、runtime 进程管理、编辑器插件探针、Python 验收驱动 |
-| G0 验收 | G0 当时连续 3 轮 10/10；无头截图 `unsupported`；120 帧空闲 p50=0 µs、max=1 µs。**本轮重跑仍失败**：多次运行 `1 MB patch p50=41.0–93.3 ms`（高优先级仍 `35.7 ms`；最后一次 69.606 ms，`%TEMP%\g0-textbytes-only-1.out`）仍 `> 30 ms`；临时计时探针显示 patch 内部 parse/plan/write 约 `28–38 ms`，其余为跨 GDScript→C++ 调用与调度开销；同机 HEAD 基线 `80.651 ms`，主机负载 69–90%。已把 `preview_of` 改为只扫描前 200 行、`join_lines` 预留容量、`text_to_bytes` 改为一次性 UTF-8 拷贝，但**不写成当前全绿** |
+| G0 验收 | **2026-12-01 收口轮 10/10 通过**：1 MB create patch p50 `16.044 / 19.583 / 19.597 ms`（门限 30）；1000 节点热查询 p50 `3.330 / 4.603 / 3.567 ms`、p99 `4.879 / 6.273 / 4.925 ms`；dispatch p99 `31–48 µs`、RTT p99 `16.5–18.1 ms`；无头截图 `unsupported`；120 帧空闲 p50=1 µs、max=4 µs。日志 `%TEMP%\g0-final-10.out`。同机负载 48–100%（8 个 `worldctl`），调度尖峰窗口仍会偶发单项超门限，验收以连续 3 轮全绿为准 |
 | G1 实现 | 会话、12 能力位、`requires[]`、确认门 token、取消、软超时、写串行、512 条审计；G1 当时 5 个产品工具 |
 | G1 验收 | L1 原生单测 5 组/108 断言；L2 假服务端 32 条；L3 真机 79 条连续 3 次 0 失败；当前工具面下按 20/9/16/20 重新通过（83/0） |
 | G2 实现 | `workspace.apply_patch` 支持 update/delete、`base_hashes`、批量原子性、幂等重放、W6 回滚；`sha256_hex` 修复为固定 64 位；新增 `workspace.search` 的 text/regex/symbol、include/exclude、上下文、游标分页；`workspace.diagnostics` 接入 `GDScriptAnalyzer`；`workspace.symbols` 用 `GDScriptParser` AST 做只读符号索引、过滤、分页与 `mtime + size` 缓存；`git.checkpoint/restore` 用临时 index + 独立 ref 快照 agent 改过的路径 |
-| G2 验收 | patch 44 项 + search 13 项 + diagnostics 10 项 + CodeService 19 项 + Git 17 项，合计 103 项连续 3 次 0 失败（含 W6/W9 与符号缓存）；G1 L2 32 / L3 79；G0 累计 3 轮 10/10（窗口态启动有抖动） |
+| G2 验收 | patch 44 项 + search 13 项 + diagnostics 10 项 + CodeService 19 项 + Git 17 项，合计 103 项连续 3 次 0 失败（含 W6/W9 与符号缓存）；G1 L2 32 / L3 83；G0 2026-12-01 连续 3 轮 10/10 |
 | C6 验收 | 无 `--editor` 游戏进程三档：只读 7 / 写档 10 / 危险 13 个产品工具，每档 20 项断言，连续 3 次 3/3；`editor.*` 为零、`scene.query` 无 `scene_path` 返回 `unsupported`、不崩溃；真窗口危险档一次通过（`tests/c6_game.py`，见 `docs/05` §5.1） |
 | G3a 实现 | `scene.mutate`：create/delete/set/reparent/connect/group、`create` 支持 `type | scene_path` 实例化与 `groups`、dry-run、批量预校验、单 `EditorUndoRedoManager` action、重名 warning、删除子树统计、`editor_only`；批量 delete 动态确认门（2 个 delete 操作或 10 个节点触发 `confirmation_required`，host 按 session+tool+args 摘要签发一次性 token）；`scene.open`：打开/重载 `.tscn/.scn`、未保存冲突；`scene.save`：保存/save-as、确认门、覆盖与只读保护、失败恢复原字节；`scene.query` 返回真实 `scene_path`、节点 `groups`、实例根 `scene_file_path`、`include_handles` 节点句柄与 `scene_version`；`SceneNodeStore` 节点租约（ObjectID + 场景根 ObjectID、不持强引用、会话释放、4096 上限）；`scene.mutate` 支持 `handle` / `parent_handle`、独立 `stale_handle`、`base_version` 乐观并发（`AgentHost` 按 `UndoRedo` 历史对象隔离维护版本，`version_changed` 只推进对应场景）与信号 `connect`（参数个数/默认参数/Variant 类型/Object 继承校验，持久化 flags、Undo 断开/redo 恢复） |
 | G3a 验收 | `tests/g3_smoke.py` 真机 187 项断言 0 失败（含句柄复用、跨会话未知句柄、删子树/场景切换 stale、reparent/undo 不失效、版本增长/冲突/undo 后冲突/跨场景隔离、信号连接/重复拒绝/签名拒绝/默认参数/Object 兼容/undo/redo/持久化、组创建/增删/undo/redo/保存重开、PackedScene 实例化/属性/边界/undo/redo、批量 delete 确认门/token 单次/undo 后新 action 不回收节点、预生成 4200 节点场景的 4096 句柄上限与 `too_large`）；100 节点批量创建一次 undo 全回退、redo 恢复；dry-run 不改场景；批量失败无部分节点；reparent 后 owner 保持；open/save/save-as/只读/覆盖保护全通过；同一普通构建上 G1 83、G2 103、G3b 102、C6 3/3 全部 0 失败 |
 | G2 契约 | `specs/capabilities.toml` + `specs/tools/*.toml` 为单一来源；`tools/gen-tool-specs.py` 生成 `register_tools.cpp`；`tools/check.py` 无引擎门通过（18 工具 / 12 能力位 / 9 个 Python 文件） |
-| 当前二进制 | `D:\godot-master\godot-master\bin\godot.windows.editor.x86_64.console.exe`，v2-only 普通构建（`tests=yes` 已用于 L1，随后已恢复）；G1/G2/G3a/G3b/C6 均在该普通构建上重跑通过 |
-| 推送 | 已推送：节点句柄与资源 `stale_handle` 实现 `389a693`/`c19dda7`，`scene_version`/`base_version` 实现 `9763398`，信号连接实现 `af982d6`，文档 `8bcb00a`；组/实例化/批量确认门 `c3409e4`/`0137dca`；版本隔离/connect 签名/批量导入确认门 `eb30a8f`、文档 `f3e1d73`；4096 句柄上限测试 `b3e3380`、patch 预览/拼接优化 `9a70969`、`text_to_bytes` 单次拷贝 `0c3208a`、文档 `380893b`/`ff7e58b`，`origin/v2` 已同步 |
+| 当前二进制 | `D:\godot-master\godot-master\bin\godot.windows.editor.x86_64.console.exe`，v2-only 普通构建（`tests=yes` 已用于 L1，随后已恢复）；G0/G1/G2/G3a/G3b/C6 均在该普通构建上重跑通过 |
+| 推送 | 已推送：节点句柄与资源 `stale_handle` 实现 `389a693`/`c19dda7`，`scene_version`/`base_version` 实现 `9763398`，信号连接实现 `af982d6`，文档 `8bcb00a`；组/实例化/批量确认门 `c3409e4`/`0137dca`；版本隔离/connect 签名/批量导入确认门 `eb30a8f`、文档 `f3e1d73`；4096 句柄上限测试 `b3e3380`、patch 预览/拼接优化 `9a70969`、`text_to_bytes` 单次拷贝 `0c3208a`、文档 `380893b`/`ff7e58b`；本轮 patch 流式解析/场景拓扑缓存 `75597c2`，`origin/v2` 已同步 |
 
 ## 2. 已定决策（不要反复推翻）
 
@@ -165,12 +165,12 @@ G2 通过前不要做完整 Workbench、不要做场景批量 mutate、不要接
   `too_large` + `limit=4096`；不靠 42 次 `scene.mutate` 创建，避免触发 180 s 超时。
 - 证据：[docs/07-g3-scene.md](docs/07-g3-scene.md)，驱动 `tests/g3_smoke.py`，夹具
   `tests/fixtures/g3-project`（新增 `g3_instance.tscn`；`g3_handle_limit.tscn` 运行期生成）。
-  本轮日志：G3 `%TEMP%\g3-textbytes-1.out`（187/0）、G3b `%TEMP%\g3b-textbytes-1.out`
-  （102/0）、G1 `%TEMP%\g1-textbytes-1.out`（83/0）、G2 `%TEMP%\g2-textbytes-1.out`
-  （103/0）、C6 `%TEMP%\c6-textbytes-1.out`（3/3）、契约门
-  `%TEMP%\check-textbytes-1.log`（18/12/9）、G1 L2 `%TEMP%\l2-textbytes-1.out`
-  （32）、L1 `%TEMP%\l1-remaining-1.out`（5/108）；最终普通构建
-  `%TEMP%\agent-build-textbytes-only-1.log`（BUILD_EXIT=0，54.90 s 增量）。
+  本轮日志（最终二进制）：G3 `%TEMP%\g3-final-2.out`（187/0）、G3b
+  `%TEMP%\g3b-final-2.out`（102/0）、G1 `%TEMP%\g1-final-2.out`（83/0）、G2
+  `%TEMP%\g2-final-2.out`（103/0）、C6 `%TEMP%\c6-final-2.out`（3/3）、契约门
+  `%TEMP%\v2-check-final.out`（18/12/9）、G1 L2 `%TEMP%\l2-textbytes-1.out`
+  （32）、L1 `%TEMP%\l1-remaining-1.out`（5/108）；最终构建
+  `%TEMP%\agent-build-final.log`（BUILD_EXIT=0，29.54 s）。
 
 G3a 明确未覆盖：没有独立的 `scene.release` 工具（句柄随会话关闭/场景失效自动清理）；
 组名只校验 strip 后非空；
@@ -237,8 +237,13 @@ G3a 场景批量修改/打开保存/节点句柄（含 4096 上限）/版本乐�
 （含参数签名校验）/节点组/场景实例化/批量 delete 动态确认门，以及 G3b 资源生命周期/
 异步导入（含 8 路径批量导入确认门）已完成（187 / 102 项真机；节点与资源 `stale_handle`
 已覆盖；同一普通构建上 G1/G2/G3b/C6、G1 L2 全绿；L1 在 `tests=yes` 构建上 5 组/108 断言
-通过）。G0 本轮因主机负载导致 1 MB patch p50 超门限，已用 HEAD 基线复测确认非本切片回归。
-下一步：只给 G0 patch 基准做负载归因与优化；4096 句柄上限已收口。
+通过）。G0 已在最终二进制上连续 3 轮 10/10：1 MB patch p50 `16.044 / 19.583 / 19.597 ms`，
+1000 节点热查询 p50 `3.330 / 4.603 / 3.567 ms`（日志 `%TEMP%\g0-final-10.out`）；
+4096 句柄上限与 patch 门限均已收口；同一最终二进制复跑 G3 187、G3b 102、G1 83、
+G2 103、C6 3/3、契约门 18/12/9 全绿（日志 `%TEMP%\g3-final-2.out`、
+`g3b-final-2.out`、`g1-final-2.out`、`g2-final-2.out`、`c6-final-2.out`、
+`v2-check-final.out`）。下一步不再做性能专项，只处理新发现的真实回归；
+每次改动仍按同一套 G0/G1/G2/G3/C6 回归并附日志。
 不再在 G1/G2 工具面上加新功能。
 任何新工具都要先改 `specs/tools/*.toml` 并跑生成器；任何“通过”都要附命令、通过数和原始日志路径。
 

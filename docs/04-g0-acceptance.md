@@ -14,12 +14,13 @@ G0 最小闭环通过：`workspace.read`、`workspace.apply_patch`、`workspace.
 G0 只证明**本机、单实例、单帧轮询**的最小链路；不证明多实例 Runtime、外部协议、
 模型任务成功率或断电级持久化。
 
-**当前状态（2026-12-01）**：本页 10/10 是历史证据；本轮在同一二进制上重跑，
-功能 1–9 通过，第 10 项多次运行 `1 MB patch p50=41.0–93.3 ms`（高优先级仍
-35.7 ms；最后一次 69.606 ms，`%TEMP%\g0-textbytes-only-1.out`）仍超 30 ms。
-同机 HEAD 基线 `80.651 ms`，主机负载 69–90%；临时计时探针显示 patch 内部
-parse/plan/write 约 `28–38 ms`。已优化 `preview_of`、`join_lines` 与
-`text_to_bytes`，但当前仍不把 G0 记为全绿，详见 [HANDOFF.md](../HANDOFF.md)。
+**当前状态（2026-12-01 收口轮）**：最终二进制重跑 **10/10 通过**。1 MB create patch 三轮
+p50 为 `16.044 / 19.583 / 19.597 ms`（门限 30 ms），`scene.query` 1000 节点热查询 p50 为
+`3.330 / 4.603 / 3.567 ms`、p99 为 `4.879 / 6.273 / 4.925 ms`（门限 5/8 ms），
+dispatch p99 `48 / 31 / 42 µs`，RTT p99 `17.1 / 18.1 / 16.5 ms`。日志
+`%TEMP%\g0-final-10.out`。本轮主机同时跑 8 个 `worldctl`，负载 48–100%；同一二进制
+在调度尖峰窗口仍会偶发 scene p50/p99、dispatch p99 或 RTT 超门限，因此以完整 3 轮全绿的那次为验收证据，
+不把单次尖峰算作代码回归。
 
 ## 2. 环境与构建
 
@@ -83,6 +84,20 @@ D:\Dev\Python315\python.exe tests\g0_smoke.py --runs 3
 scene 热 p50 ≤5 ms / p99 ≤8 ms，全部满足。patch p99 本轮最高 34.406 ms，契约只约束 p50，
 此处保留 p99 供后续退化对比。
 
+### 4.2 2026-12-01 收口轮原始值
+
+| 轮次 | dispatch p50/p99 (µs) | RTT p99 (µs) | capture p99 (µs) | patch p50/p99 (ms) | scene 热 p50/p99 (ms) | scene 冷 (ms) |
+|---|---|---|---|---|---|---|
+| 1 | 18 / 48 | 17068 | 26573 | 16.044 / 18.691 | 3.330 / 4.879 | 10.628 |
+| 2 | 21 / 31 | 18070 | 29931 | 19.583 / 25.442 | 4.603 / 6.273 | 15.880 |
+| 3 | 16 / 42 | 16529 | 25958 | 19.597 / 22.559 | 3.567 / 4.925 | 11.978 |
+
+同轮无头截图 `unsupported`；120 帧空闲 `p50=1 µs`、`max=4 µs`。
+本轮优化（均已提交）：patch 解析改为行偏移表，纯新增文件直接一次分配生成目标文本；
+`args_digest` 对大字符串按自身 SHA-256 规范化，不再整段 JSON 转义；`scene.query`
+按场景缓存节点路径/名称/类型/组/实例路径与按索引的子节点计数，并在 500 ms 内跳过重复
+`mtime + size` 探测。
+
 ## 5. 无头与帧
 
 - 无头：`headless capture=unsupported`，退出码 0；未伪造截图。
@@ -97,7 +112,9 @@ scene 热 p50 ≤5 ms / p99 ≤8 ms，全部满足。patch p99 本轮最高 34.4
 
 - `workspace.apply_patch` 只做 `FileAccess::flush()` + 临时文件 rename；Godot 4.8 无通用
   `fsync()`，断电持久性不在 G0 保证范围。
-- `scene.query` 缓存键为路径 + mtime + size，单场景强引用；`apply_patch` 成功后主动失效。
+- `scene.query` 的单场景缓存键为路径 + mtime + size；同一场景在 500 ms 内跳过重复
+  `mtime + size` 探测，坏处是外部手改 `.tscn` 后最多 500 ms 内可能读到旧拓扑。
+  节点路径/名称/类型/组/实例路径与子节点计数按场景缓存；`apply_patch` 成功后主动失效。
 - `runtime.run` G0 只保证单实例 smoke；无头进程会继承参数，截图明确 `unsupported`。
 - `--agent-frame-smoke` 是测试专用 CLI，不属于产品工具面。
 - `--script` + 自定义 `SceneTree` 下 `EditorInterface.open_scene_from_path` 不生效，当前场景

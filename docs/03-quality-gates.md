@@ -1,6 +1,6 @@
 # 03 · 质量闸门与实施分工
 
-> 状态：**G0 历史验收通过；当前主机负载下 1 MB patch p50 超门限（见 HANDOFF）；G1 内核已实现并验收（L1 原生单测 5 组 / 108 断言 + L2 假服务端 32 + L3 真机 79）；G2 patch 边界、`workspace.search`、`workspace.diagnostics`、CodeService 符号索引与 Git 检查点切片 103 项通过（含 W6 回滚、W9 与符号缓存）；C6 游戏进程 3 档 × 20 断言连续 3 次通过；G3a 场景批量修改/Undo/Redo、`scene.open/save`、节点句柄（含 4096 上限）、按 `UndoRedo` 历史隔离的 `scene_version/base_version`、信号连接与参数签名校验、节点组与场景实例化 187 项通过；G3b 资源句柄/属性/保存/挂载与异步导入（含 8 路径批量导入确认门）102 项通过；工具契约生成器已建（18 工具）**。本文把 [02-functional-spec.md](02-functional-spec.md) 的职责
+> 状态：**G0 最终二进制连续 3 轮 10/10（1 MB patch p50 16.044 / 19.583 / 19.597 ms；1000 节点热查询 p50 3.330 / 4.603 / 3.567 ms；日志 `%TEMP%\g0-final-10.out`）；G1 内核已实现并验收（L1 原生单测 5 组 / 108 断言 + L2 假服务端 32 + L3 真机 83）；G2 patch 边界、`workspace.search`、`workspace.diagnostics`、CodeService 符号索引与 Git 检查点切片 103 项通过（含 W6 回滚、W9 与符号缓存）；C6 游戏进程 3 档 × 20 断言连续 3 次通过；G3a 场景批量修改/Undo/Redo、`scene.open/save`、节点句柄（含 4096 上限）、按 `UndoRedo` 历史隔离的 `scene_version/base_version`、信号连接与参数签名校验、节点组与场景实例化 187 项通过；G3b 资源句柄/属性/保存/挂载与异步导入（含 8 路径批量导入确认门）102 项通过；工具契约生成器已建（18 工具）**。本文把 [02-functional-spec.md](02-functional-spec.md) 的职责
 > 变成可执行的验收、分工和阶段门。代码没跑过就不能写“通过”；测试替身通过不等于真机通过。
 
 ## 1. 测试分层

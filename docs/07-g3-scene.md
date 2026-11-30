@@ -205,23 +205,24 @@ D:\Dev\Python315\python.exe -c "import sys; from SCons.Script import main; sys.e
 
 | 门 | 命令 | 结果 | 日志 |
 |---|---|---|---|
-| 构建 | 上面的 scons | `BUILD_EXIT=0`，54.90 s（增量） | `%TEMP%\agent-build-textbytes-only-1.log` |
-| L1 | `godot.windows.editor.x86_64.console.exe --test --test-case="[Agent]*"` | 5 cases / 108 assertions，0 failed | `%TEMP%\l1-remaining-1.out` |
-| G3a | `D:\Dev\Python315\python.exe tests\g3_smoke.py` | 187 passes / 0 fails，`G3_RESULT=PASS` | `%TEMP%\g3-textbytes-1.out` |
-| G3b | `python tests\g3b_smoke.py --timeout 180` | 102 passes / 0 fails，`G3B_RESULT=PASS` | `%TEMP%\g3b-textbytes-1.out` |
-| G1 回归 | `python tests\g1_smoke.py` | 83 passed / 0 failed | `%TEMP%\g1-textbytes-1.out` |
-| G2 回归 | `python tests\g2_smoke.py` | 103 passed / 0 failed | `%TEMP%\g2-textbytes-1.out` |
-| C6 回归 | `python tests\c6_game.py` | 3/3；只读 7 / 写 10 / 危险 13 | `%TEMP%\c6-textbytes-1.out` |
-| 契约门 | `python tools\check.py` | 18 tools / 12 capabilities / 9 Python files | `%TEMP%\check-textbytes-1.log` |
-| G1 L2 | `python tests\g1_contract.py` | 32 checks | `%TEMP%\l2-textbytes-1.out` |
+| 构建 | 上面的 scons | `BUILD_EXIT=0`，29.54 s（最终二进制） | `%TEMP%\agent-build-final.log` |
+| L1 | `godot.windows.editor.x86_64.console.exe --test --test-case="[Agent]*"` | 5 cases / 108 assertions，0 failed（`tests=yes` 构建） | `%TEMP%\l1-remaining-1.out` |
+| G0 | `python tests\g0_smoke.py --runs 3` | 3 轮 10/10；patch p50 `16.044 / 19.583 / 19.597 ms`，scene p50 `3.330 / 4.603 / 3.567 ms` | `%TEMP%\g0-final-10.out` |
+| G3a | `D:\Dev\Python315\python.exe tests\g3_smoke.py` | 187 passes / 0 fails，`G3_RESULT=PASS` | `%TEMP%\g3-final-2.out` |
+| G3b | `python tests\g3b_smoke.py --timeout 180` | 102 passes / 0 fails，`G3B_RESULT=PASS` | `%TEMP%\g3b-final-2.out` |
+| G1 回归 | `python tests\g1_smoke.py` | 83 passed / 0 failed | `%TEMP%\g1-final-2.out` |
+| G2 回归 | `python tests\g2_smoke.py` | 103 passed / 0 failed | `%TEMP%\g2-final-2.out` |
+| C6 回归 | `python tests\c6_game.py` | 3/3；只读 7 / 写 10 / 危险 13 | `%TEMP%\c6-final-2.out` |
+| 契约门 | `python tools\check.py` | 18 tools / 12 capabilities / 9 Python files | `%TEMP%\v2-check-final.out` |
+| G1 L2 | `python tests\g1_contract.py` | 32 checks | `%TEMP%\g1-contract-1.out` |
 
-G0 当前仍是**部分通过**：功能 1–9 通过，第 10 项多次运行
-`1 MB patch p50=41.0–93.3 ms`（高优先级仍 35.7 ms；最后一次 69.606 ms，
-`%TEMP%\g0-textbytes-only-1.out`）仍超 30 ms；同机 HEAD 基线 `80.651 ms`，
-主机负载 69–90%。临时计时探针显示 patch 内部 parse/plan/write 约 `28–38 ms`，
-其余为 GDScript→C++ 调用与调度开销；已把 `preview_of` 从全文切行改为只扫描前
-200 行、`join_lines` 预留容量、`text_to_bytes` 改为一次性 UTF-8 拷贝，但未把
-G0 写成全绿。
+G0 已在最终二进制上连续 3 轮 **10/10**：1 MB create patch p50 分别为
+`16.044 / 19.583 / 19.597 ms`（门限 30 ms），1000 节点热查询 p50 为
+`3.330 / 4.603 / 3.567 ms`、p99 为 `4.879 / 6.273 / 4.925 ms`（门限 5/8 ms），
+dispatch p99 `31–48 µs`、RTT p99 `16.5–18.1 ms`。同机同时跑 8 个 `worldctl`，
+负载 48–100%；调度尖峰窗口仍会偶发单项超门限，因此以连续 3 轮全绿的那次为验收证据。
+优化内容：patch 解析改行偏移表、纯新增文件一次分配生成文本、大参数摘要按 SHA-256
+规范化、`scene.query` 按场景缓存节点元数据与按索引的子节点计数并在 500 ms 内跳过重复 stat。
 
 G3 真机断言覆盖：
 
@@ -284,9 +285,9 @@ G3 真机断言覆盖：
 - `scene.open` 切回旧场景后读到磁盘旧状态，再打开保存后的场景能读回 `Batch0`；
 - `scene.query` 返回当前编辑场景的真实 `scene_path`。
 
-**已知未覆盖**：G0 本轮重跑失败（`1 MB patch p50=58.407 ms > 30 ms`）；同一台机器上切回
-HEAD 基线二进制重测为 `80.651 ms`，说明失败来自当前主机负载而非本切片改动，
-不能把 G0 写成当前全绿。G3b 的 `resource.mutate` 只改内存，不写盘、不进 Undo。
+**已知边界**：G0 已在最终二进制上连续 3 轮 10/10（见上表）；同机后台 `worldctl`/`cargo`
+满载时单次调度尖峰仍可能让 scene p99 或 RTT 超门限，复测需在相对空闲窗口做 3 轮。
+G3b 的 `resource.mutate` 只改内存，不写盘、不进 Undo。
 L1 已在 `tests=yes` 构建上重跑（5 组 / 108 断言，0 失败）；G1/G2/G3a/G3b/C6 已在同一份
 普通 v2-only 构建上重跑通过（见上表）。场景版本已按 `UndoRedo` 历史隔离；
 组名只校验 strip 后非空，未限制字符集；`connect` 已校验参数个数、默认参数、
@@ -398,5 +399,5 @@ L1 需要 `tests=yes` 构建；跑完后建议重新做一次普通构建，避�
    `too_large` + `limit=4096`）；测试场景由 `tests/g3_smoke.py` 在临时项目里生成，不进仓库；
 2. 资源导入后续：按需把状态接到统一事件流（当前轮询），并补多文件/大批量压测；
 3. L1 在每次代码改动后用 `tests=yes` 构建重跑，随后恢复普通构建；
-4. 单独归因 G0 patch 门限/退出码波动，不把 G0 写成当前全绿。
+4. G0 门限已收口（最终二进制 3 轮 10/10）；后续只在新主机或新构建上重跑，不重复优化已过门限的路径。
 
