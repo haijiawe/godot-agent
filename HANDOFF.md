@@ -22,7 +22,7 @@
 | G3a 验收 | `tests/g3_smoke.py` 真机 171 项断言 0 失败（含句柄复用、跨会话未知句柄、删子树/场景切换 stale、reparent/undo 不失效、版本增长/冲突/undo 后冲突、信号连接/重复拒绝/undo/redo/持久化、组创建/增删/undo/redo/保存重开、PackedScene 实例化/属性/边界/undo/redo、批量 delete 确认门/token 单次/undo 后新 action 不回收节点）；100 节点批量创建一次 undo 全回退、redo 恢复；dry-run 不改场景；批量失败无部分节点；reparent 后 owner 保持；open/save/save-as/只读/覆盖保护全通过；同一普通构建上 G1 83、G2 103、G3b 97、C6 3/3 全部 0 失败 |
 | G2 契约 | `specs/capabilities.toml` + `specs/tools/*.toml` 为单一来源；`tools/gen-tool-specs.py` 生成 `register_tools.cpp`；`tools/check.py` 无引擎门通过（18 工具 / 12 能力位 / 9 个 Python 文件） |
 | 当前二进制 | `D:\godot-master\godot-master\bin\godot.windows.editor.x86_64.console.exe`，v2-only 普通构建（`tests=yes` 已用于 L1，随后已恢复）；G1/G2/G3a/G3b/C6 均在该普通构建上重跑通过 |
-| 推送 | 已推送：节点句柄与资源 `stale_handle` 实现 `389a693`/`c19dda7`，`scene_version`/`base_version` 实现 `9763398`，信号连接实现 `af982d6`，文档 `8bcb00a`。**本轮组/实例化/批量确认门改动尚未提交、未推送** |
+| 推送 | 已推送：节点句柄与资源 `stale_handle` 实现 `389a693`/`c19dda7`，`scene_version`/`base_version` 实现 `9763398`，信号连接实现 `af982d6`，文档 `8bcb00a`；本轮组/实例化/批量确认门实现 `c3409e4`、文档 `0137dca`，`origin/v2` 已同步，工作树干净 |
 
 ## 2. 已定决策（不要反复推翻）
 
@@ -226,7 +226,8 @@ G3b 未覆盖：`resource.mutate` 不进 Undo，落盘只走确认后的 `resour
 
 G3a 场景批量修改/打开保存/节点句柄/版本乐观并发/信号连接/节点组/场景实例化/批量 delete
 动态确认门与 G3b 资源生命周期/异步导入已完成（171 / 97 项真机；节点与资源 `stale_handle`
-已覆盖；同一普通构建上 G1/G2/G3b/C6 全绿）。
-下一步：提交并推送本轮改动；再评估按场景隔离版本计数、动态确认门是否扩展到其它批量写工具。
+已覆盖；同一普通构建上 G1/G2/G3b/C6 全绿）。本轮已提交并推送：实现 `c3409e4`、
+文档 `0137dca`，`origin/v2` 已同步，工作树干净。
+下一步：评估按场景隔离版本计数、动态确认门是否扩展到其它批量写工具。
 不再在 G1/G2 工具面上加新功能。
 任何新工具都要先改 `specs/tools/*.toml` 并跑生成器；任何“通过”都要附命令、通过数和原始日志路径。
