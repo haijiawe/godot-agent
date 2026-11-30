@@ -27,6 +27,10 @@ struct PatchFile {
 	int removed = 0;
 	bool create = false;
 	bool remove = false;
+	// A pure-addition file can be materialized straight from the patch text
+	// without building one PatchLine per added line.
+	String created_text;
+	bool has_created_text = false;
 };
 
 struct PatchParseResult {

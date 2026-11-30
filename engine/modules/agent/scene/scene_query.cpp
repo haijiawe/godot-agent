@@ -6,6 +6,7 @@
 #include "core/io/file_access.h"
 #include "core/io/resource.h"
 #include "core/io/resource_loader.h"
+#include "core/os/time.h"
 #include "core/templates/hash_map.h"
 #include "scene/main/node.h"
 #include "scene/resources/packed_scene.h"
@@ -21,6 +22,13 @@ Ref<PackedScene> cached_scene;
 String cached_scene_path;
 uint64_t cached_scene_mtime = 0;
 int64_t cached_scene_size = -1;
+uint64_t cached_scene_checked_msec = 0;
+Vector<String> cached_node_paths;
+Vector<String> cached_node_names;
+Vector<String> cached_node_types;
+Vector<Vector<StringName>> cached_node_groups;
+Vector<String> cached_node_instances;
+Vector<int> cached_child_counts;
 } // namespace
 
 void invalidate_scene_cache(const String &p_path) {
@@ -29,6 +37,13 @@ void invalidate_scene_cache(const String &p_path) {
 		cached_scene_path = String();
 		cached_scene_mtime = 0;
 		cached_scene_size = -1;
+		cached_scene_checked_msec = 0;
+		cached_node_paths.clear();
+		cached_node_names.clear();
+		cached_node_types.clear();
+		cached_node_groups.clear();
+		cached_node_instances.clear();
+		cached_child_counts.clear();
 	}
 }
 
@@ -170,6 +185,7 @@ static Variant sanitize_value(const Variant &p_value, Array &r_warnings, int p_d
 
 static Dictionary node_dictionary(const String &p_path, const String &p_name, const String &p_type, int p_children, const Dictionary &p_properties = Dictionary(), int p_handle = 0, const Array &p_groups = Array(), const String &p_scene_file_path = String()) {
 	Dictionary d;
+	d.reserve(8);
 	d["path"] = p_path;
 	d["name"] = p_name;
 	d["type"] = p_type;
@@ -194,19 +210,33 @@ static ToolResult query_packed_scene(ToolContext &p_ctx, const String &p_scene_p
 	if (!resolved.ok) {
 		return ToolResult::failure(resolved.error_code, resolved.error_message);
 	}
-	const uint64_t mtime = FileAccess::get_modified_time(resolved.absolute);
-	const int64_t file_size = FileAccess::get_size(resolved.absolute);
+	const uint64_t now_ms = Time::get_singleton()->get_ticks_msec();
+	const bool cache_fresh = cached_scene.is_valid() && cached_scene_path == resolved.logical && cached_scene_checked_msec != 0 && now_ms >= cached_scene_checked_msec && now_ms - cached_scene_checked_msec <= 500;
 	Ref<PackedScene> packed;
-	if (cached_scene.is_valid() && cached_scene_path == resolved.logical && cached_scene_mtime == mtime && cached_scene_size == file_size) {
+	if (cache_fresh) {
 		packed = cached_scene;
 	} else {
-		const Ref<Resource> loaded = ResourceLoader::load(resolved.logical, "", ResourceLoader::CACHE_MODE_IGNORE);
-		packed = loaded;
-		if (packed.is_valid()) {
-			cached_scene = packed;
-			cached_scene_path = resolved.logical;
-			cached_scene_mtime = mtime;
-			cached_scene_size = file_size;
+		const uint64_t mtime = FileAccess::get_modified_time(resolved.absolute);
+		const int64_t file_size = FileAccess::get_size(resolved.absolute);
+		if (cached_scene.is_valid() && cached_scene_path == resolved.logical && cached_scene_mtime == mtime && cached_scene_size == file_size) {
+			packed = cached_scene;
+			cached_scene_checked_msec = now_ms;
+		} else {
+			const Ref<Resource> loaded = ResourceLoader::load(resolved.logical, "", ResourceLoader::CACHE_MODE_IGNORE);
+			packed = loaded;
+			if (packed.is_valid()) {
+				cached_scene = packed;
+				cached_scene_path = resolved.logical;
+				cached_scene_mtime = mtime;
+				cached_scene_size = file_size;
+				cached_scene_checked_msec = now_ms;
+				cached_node_paths.clear();
+				cached_node_names.clear();
+				cached_node_types.clear();
+				cached_node_groups.clear();
+				cached_node_instances.clear();
+				cached_child_counts.clear();
+			}
 		}
 	}
 	if (packed.is_null()) {
@@ -236,26 +266,45 @@ static ToolResult query_packed_scene(ToolContext &p_ctx, const String &p_scene_p
 	const String root_name = String(state->get_node_name(root_index));
 	const String base_path = "/root/" + root_name;
 
-	Vector<String> paths;
-	paths.resize(node_count);
-	HashMap<String, int> child_counts;
-	Dictionary path_to_index;
-	for (int i = 0; i < node_count; i++) {
-		const String rel = relative_node_path(state->get_node_path(i));
-		const String path = rel.is_empty() ? base_path : base_path + "/" + rel;
-		paths.write[i] = path;
-		if (!p_root.is_empty()) {
-			path_to_index[path] = i;
+	if (cached_node_paths.size() != node_count) {
+		cached_node_paths.resize(node_count);
+		cached_node_names.resize(node_count);
+		cached_node_types.resize(node_count);
+		cached_node_groups.resize(node_count);
+		cached_node_instances.resize(node_count);
+		cached_child_counts.resize(node_count);
+		HashMap<String, int> path_index;
+		path_index.reserve(node_count);
+		for (int i = 0; i < node_count; i++) {
+			const String rel = relative_node_path(state->get_node_path(i));
+			const String path = rel.is_empty() ? base_path : base_path + "/" + rel;
+			cached_node_paths.write[i] = path;
+			cached_node_names.write[i] = String(state->get_node_name(i));
+			cached_node_types.write[i] = String(state->get_node_type(i));
+			cached_node_groups.write[i] = state->get_node_groups(i);
+			const Ref<PackedScene> instance = state->get_node_instance(i);
+			cached_node_instances.write[i] = instance.is_valid() ? instance->get_path() : String();
+			cached_child_counts.write[i] = 0;
+			path_index.insert(path, i);
 		}
-		if (i != root_index) {
+		for (int i = 0; i < node_count; i++) {
+			if (i == root_index) {
+				continue;
+			}
 			const String parent_rel = relative_node_path(state->get_node_path(i, true));
 			const String parent_path = parent_rel.is_empty() ? base_path : (parent_rel == root_name ? base_path : base_path + "/" + parent_rel);
-			int *count = child_counts.getptr(parent_path);
-			if (count == nullptr) {
-				child_counts.insert(parent_path, 1);
-			} else {
-				(*count)++;
+			const int *parent_index = path_index.getptr(parent_path);
+			if (parent_index != nullptr) {
+				cached_child_counts.write[*parent_index]++;
 			}
+		}
+	}
+	const Vector<String> &paths = cached_node_paths;
+	const Vector<int> &child_counts = cached_child_counts;
+	Dictionary path_to_index;
+	if (!p_root.is_empty()) {
+		for (int i = 0; i < node_count; i++) {
+			path_to_index[paths[i]] = i;
 		}
 	}
 
@@ -276,20 +325,25 @@ static ToolResult query_packed_scene(ToolContext &p_ctx, const String &p_scene_p
 	}
 
 	Array nodes;
+	nodes.reserve(node_count);
 	Array warnings;
+	const String target_prefix = target_path + "/";
 	for (int i = 0; i < node_count; i++) {
-		if (!(paths[i] == target_path || paths[i].begins_with(target_path + "/"))) {
+		if (!(paths[i] == target_path || paths[i].begins_with(target_prefix))) {
 			continue;
 		}
-		const int depth = paths[i] == target_path ? 0 : int(paths[i].substr(target_path.length()).count("/"));
+		int depth = 0;
+		if (paths[i] != target_path) {
+			for (int c = target_path.length(); c < paths[i].length(); c++) {
+				if (paths[i][c] == '/') {
+					depth++;
+				}
+			}
+		}
 		if (depth > p_depth) {
 			continue;
 		}
-		int children = 0;
-		const int *count = child_counts.getptr(paths[i]);
-		if (count != nullptr) {
-			children = *count;
-		}
+		const int children = child_counts[i];
 		Dictionary properties;
 		if (p_include_properties) {
 			const int prop_count = state->get_node_property_count(i);
@@ -302,16 +356,12 @@ static ToolResult query_packed_scene(ToolContext &p_ctx, const String &p_scene_p
 			}
 		}
 		Array groups;
-		const Vector<StringName> node_groups = state->get_node_groups(i);
+		const Vector<StringName> &node_groups = cached_node_groups[i];
 		for (int j = 0; j < node_groups.size(); j++) {
 			groups.push_back(String(node_groups[j]));
 		}
-		String instance_path;
-		const Ref<PackedScene> instance = state->get_node_instance(i);
-		if (instance.is_valid()) {
-			instance_path = instance->get_path();
-		}
-		nodes.push_back(node_dictionary(paths[i], String(state->get_node_name(i)), String(state->get_node_type(i)), children, properties, 0, groups, instance_path));
+		const String &instance_path = cached_node_instances[i];
+		nodes.push_back(node_dictionary(paths[i], cached_node_names[i], cached_node_types[i], children, properties, 0, groups, instance_path));
 	}
 
 	Dictionary data;

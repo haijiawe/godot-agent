@@ -81,11 +81,109 @@ static bool parse_hunk_header(const String &p_line, PatchHunk &r_hunk) {
 	return pos <= p_line.length();
 }
 
+struct LineSpan {
+	int start = 0;
+	int end = 0;
+};
+
+struct CreateSpanLine {
+	char kind = ' ';
+	LineSpan span;
+};
+
+// Split without allocating one String per line. The patch body can be 20k
+// lines; headers are materialized on demand and pure additions are copied
+// straight out of the original text.
+static void build_line_spans(const String &p_text, Vector<LineSpan> &r_spans) {
+	r_spans.clear();
+	int start = 0;
+	for (int i = 0; i < p_text.length(); i++) {
+		if (p_text[i] == '\n') {
+			int end = i;
+			if (end > start && p_text[end - 1] == '\r') {
+				end--;
+			}
+			LineSpan span;
+			span.start = start;
+			span.end = end;
+			r_spans.push_back(span);
+			start = i + 1;
+		}
+	}
+	if (start < p_text.length()) {
+		int end = p_text.length();
+		if (end > start && p_text[end - 1] == '\r') {
+			end--;
+		}
+		LineSpan span;
+		span.start = start;
+		span.end = end;
+		r_spans.push_back(span);
+	}
+}
+
+static bool span_is_empty(const LineSpan &p_span) {
+	return p_span.start == p_span.end;
+}
+
+static bool span_starts_with(const String &p_text, const LineSpan &p_span, const char *p_prefix) {
+	int len = 0;
+	while (p_prefix[len] != 0) {
+		len++;
+	}
+	if (p_span.end - p_span.start < len) {
+		return false;
+	}
+	for (int i = 0; i < len; i++) {
+		if (p_text[p_span.start + i] != (char32_t)p_prefix[i]) {
+			return false;
+		}
+	}
+	return true;
+}
+
+static String span_substr(const String &p_text, const LineSpan &p_span, int p_from) {
+	const int len = p_span.end - p_span.start;
+	if (p_from >= len) {
+		return String();
+	}
+	return p_text.substr(p_span.start + p_from, len - p_from);
+}
+
+// A create patch has old_count 0 in every hunk, so all body lines must be
+// additions. Build the final text in one allocation instead of one PatchLine
+// (and one String) per added line.
+static String build_created_text(const String &p_patch, const Vector<LineSpan> &p_spans) {
+	int64_t total = 0;
+	for (int i = 0; i < p_spans.size(); i++) {
+		const int len = p_spans[i].end - p_spans[i].start;
+		total += len > 0 ? len - 1 : 0; // drop the '+' marker
+	}
+	if (!p_spans.is_empty()) {
+		total += p_spans.size(); // n-1 separators plus the trailing newline
+	}
+	if (total == 0) {
+		return String();
+	}
+	String out;
+	out.resize_uninitialized(total + 1);
+	char32_t *dst = out.ptrw();
+	int64_t pos = 0;
+	for (int i = 0; i < p_spans.size(); i++) {
+		const int from = span_is_empty(p_spans[i]) ? p_spans[i].start : p_spans[i].start + 1;
+		for (int c = from; c < p_spans[i].end; c++) {
+			dst[pos++] = p_patch[c];
+		}
+		dst[pos++] = '\n';
+	}
+	dst[pos] = 0;
+	return out;
+}
+
 bool parse_unified_diff(const String &p_patch, PatchParseResult &r_result) {
 	r_result = PatchParseResult();
-	Vector<String> lines;
-	bool final_newline = false;
-	split_text_lines(p_patch, lines, final_newline);
+	Vector<LineSpan> lines;
+	build_line_spans(p_patch, lines);
 	if (lines.is_empty()) {
 		r_result.code = "invalid_patch";
 		r_result.message = "patch is empty";
@@ -94,28 +192,32 @@ bool parse_unified_diff(const String &p_patch, PatchParseResult &r_result) {
 
 	int i = 0;
 	while (i < lines.size()) {
-		const String line = lines[i];
-		if (line.is_empty() || line.begins_with("diff --git ") || line.begins_with("index ") ||
-				line.begins_with("new file mode ") || line.begins_with("deleted file mode ") ||
-				line.begins_with("similarity index ") || line.begins_with("rename from ") ||
-				line.begins_with("rename to ") || line.begins_with("GIT binary patch")) {
+		const LineSpan line = lines[i];
+		if (span_is_empty(line) || span_starts_with(p_patch, line, "diff --git ") ||
+				span_starts_with(p_patch, line, "index ") ||
+				span_starts_with(p_patch, line, "new file mode ") ||
+				span_starts_with(p_patch, line, "deleted file mode ") ||
+				span_starts_with(p_patch, line, "similarity index ") ||
+				span_starts_with(p_patch, line, "rename from ") ||
+				span_starts_with(p_patch, line, "rename to ") ||
+				span_starts_with(p_patch, line, "GIT binary patch")) {
 			i++;
 			continue;
 		}
-		if (!line.begins_with("--- ")) {
+		if (!span_starts_with(p_patch, line, "--- ")) {
 			r_result.code = "invalid_patch";
 			r_result.message = vformat("expected a file header at line %d", i + 1);
 			return false;
 		}
-		if (i + 1 >= lines.size() || !lines[i + 1].begins_with("+++ ")) {
+		if (i + 1 >= lines.size() || !span_starts_with(p_patch, lines[i + 1], "+++ ")) {
 			r_result.code = "invalid_patch";
 			r_result.message = vformat("missing +++ header at line %d", i + 2);
 			return false;
 		}
 
 		PatchFile file;
-		file.old_path = strip_diff_path(line.substr(4));
-		file.new_path = strip_diff_path(lines[i + 1].substr(4));
+		file.old_path = strip_diff_path(span_substr(p_patch, line, 4));
+		file.new_path = strip_diff_path(span_substr(p_patch, lines[i + 1], 4));
 		if (file.old_path.is_empty() && file.new_path.is_empty()) {
 			r_result.code = "invalid_patch";
 			r_result.message = "both sides of a file patch are /dev/null";
@@ -136,16 +238,20 @@ bool parse_unified_diff(const String &p_patch, PatchParseResult &r_result) {
 			return false;
 		}
 
+		Vector<Vector<CreateSpanLine>> created_hunks;
 		i += 2;
 		while (i < lines.size()) {
-			const String hline = lines[i];
-			if (hline.begins_with("--- ") || hline.begins_with("diff --git ")) {
+			const LineSpan hline = lines[i];
+			if (span_starts_with(p_patch, hline, "--- ") || span_starts_with(p_patch, hline, "diff --git ")) {
 				break;
 			}
-			if (!hline.begins_with("@@ -")) {
-				if (hline.is_empty() || hline.begins_with("index ") || hline.begins_with("new file mode ") ||
-						hline.begins_with("deleted file mode ") || hline.begins_with("similarity index ") ||
-						hline.begins_with("rename from ") || hline.begins_with("rename to ")) {
+			if (!span_starts_with(p_patch, hline, "@@ -")) {
+				if (span_is_empty(hline) || span_starts_with(p_patch, hline, "index ") ||
+						span_starts_with(p_patch, hline, "new file mode ") ||
+						span_starts_with(p_patch, hline, "deleted file mode ") ||
+						span_starts_with(p_patch, hline, "similarity index ") ||
+						span_starts_with(p_patch, hline, "rename from ") ||
+						span_starts_with(p_patch, hline, "rename to ")) {
 					i++;
 					continue;
 				}
@@ -155,7 +261,7 @@ bool parse_unified_diff(const String &p_patch, PatchParseResult &r_result) {
 				return false;
 			}
 			PatchHunk hunk;
-			if (!parse_hunk_header(hline, hunk)) {
+			if (!parse_hunk_header(span_substr(p_patch, hline, 0), hunk)) {
 				r_result.code = "invalid_patch";
 				r_result.message = vformat("malformed hunk header at patch line %d", i + 1);
 				r_result.data_param = file.target_path;
@@ -164,33 +270,27 @@ bool parse_unified_diff(const String &p_patch, PatchParseResult &r_result) {
 			i++;
 			int old_seen = 0;
 			int new_seen = 0;
+			Vector<CreateSpanLine> hunk_spans;
 			while (i < lines.size() && (old_seen < hunk.old_count || new_seen < hunk.new_count)) {
-				if (i >= lines.size()) {
-					break;
-				}
-				const String body = lines[i];
-				if (body.begins_with("\\ No newline at end of file")) {
+				const LineSpan body = lines[i];
+				if (span_starts_with(p_patch, body, "\\ No newline at end of file")) {
 					i++;
 					continue;
 				}
-				PatchLine pl;
-				if (body.is_empty()) {
-					pl.kind = ' ';
-					pl.text = "";
-				} else {
-					pl.kind = body[0];
-					pl.text = body.substr(1);
+				char kind = ' ';
+				if (!span_is_empty(body)) {
+					kind = p_patch[body.start];
 				}
-				if (pl.kind == ' ') {
+				if (kind == ' ') {
 					old_seen++;
 					new_seen++;
-				} else if (pl.kind == '-') {
+				} else if (kind == '-') {
 					old_seen++;
 					file.removed++;
-				} else if (pl.kind == '+') {
+				} else if (kind == '+') {
 					new_seen++;
 					file.added++;
-				} else if (pl.kind == '\\') {
+				} else if (kind == '\\') {
 					i++;
 					continue;
 				} else {
@@ -205,7 +305,17 @@ bool parse_unified_diff(const String &p_patch, PatchParseResult &r_result) {
 					r_result.data_param = file.target_path;
 					return false;
 				}
-				hunk.lines.push_back(pl);
+				if (file.create) {
+					CreateSpanLine sl;
+					sl.kind = kind;
+					sl.span = body;
+					hunk_spans.push_back(sl);
+				} else {
+					PatchLine pl;
+					pl.kind = kind;
+					pl.text = span_is_empty(body) ? String() : span_substr(p_patch, body, 1);
+					hunk.lines.push_back(pl);
+				}
 				i++;
 				if (old_seen == hunk.old_count && new_seen == hunk.new_count) {
 					break;
@@ -217,8 +327,11 @@ bool parse_unified_diff(const String &p_patch, PatchParseResult &r_result) {
 				r_result.data_param = file.target_path;
 				return false;
 			}
+			if (file.create) {
+				created_hunks.push_back(hunk_spans);
+			}
 			file.hunks.push_back(hunk);
-			while (i < lines.size() && lines[i].begins_with("\\ No newline at end of file")) {
+			while (i < lines.size() && span_starts_with(p_patch, lines[i], "\\ No newline at end of file")) {
 				i++;
 			}
 		}
@@ -227,6 +340,39 @@ bool parse_unified_diff(const String &p_patch, PatchParseResult &r_result) {
 			r_result.message = "file patch contains no hunks";
 			r_result.data_param = file.target_path;
 			return false;
+		}
+		if (file.create) {
+			bool pure_add = true;
+			for (int h = 0; h < file.hunks.size(); h++) {
+				if (file.hunks[h].old_count != 0) {
+					pure_add = false;
+					break;
+				}
+			}
+			if (pure_add) {
+				Vector<LineSpan> spans;
+				for (int h = 0; h < created_hunks.size(); h++) {
+					const Vector<CreateSpanLine> &hunk_spans = created_hunks[h];
+					for (int l = 0; l < hunk_spans.size(); l++) {
+						spans.push_back(hunk_spans[l].span);
+					}
+				}
+				file.created_text = build_created_text(p_patch, spans);
+				file.has_created_text = true;
+			} else {
+				// Malformed create patches can declare old lines; keep the line
+				// model so planning reports the same conflict as before.
+				for (int h = 0; h < created_hunks.size(); h++) {
+					const Vector<CreateSpanLine> &hunk_spans = created_hunks[h];
+					for (int l = 0; l < hunk_spans.size(); l++) {
+						const CreateSpanLine &sl = hunk_spans[l];
+						PatchLine pl;
+						pl.kind = sl.kind;
+						pl.text = span_is_empty(sl.span) ? String() : span_substr(p_patch, sl.span, 1);
+						file.hunks.write[h].lines.push_back(pl);
+					}
+				}
+			}
 		}
 		r_result.files.push_back(file);
 	}

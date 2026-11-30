@@ -270,8 +270,62 @@ bool ToolRegistry::validate_args(const ToolDef &p_def, const Dictionary &p_args,
 	return true;
 }
 
+static String _digest_value(const Variant &p_value) {
+	switch (p_value.get_type()) {
+		case Variant::NIL:
+			return "n";
+		case Variant::BOOL:
+			return bool(p_value) ? "b1" : "b0";
+		case Variant::INT:
+			return "i" + itos(int64_t(p_value));
+		case Variant::FLOAT: {
+			int64_t iv = 0;
+			if (coerce_integer(p_value, iv)) {
+				return "i" + itos(iv);
+			}
+			return "f" + String::num(double(p_value), 17);
+		}
+		case Variant::STRING: {
+			const String text = p_value;
+			if (text.length() <= 4096) {
+				return "s" + itos(text.length()) + ":" + text;
+			}
+			return "s" + itos(text.length()) + ":" + text.sha256_text();
+		}
+		case Variant::ARRAY: {
+			const Array array = p_value;
+			String out = "a" + itos(array.size()) + "[";
+			for (int i = 0; i < array.size(); i++) {
+				out += _digest_value(array[i]);
+				out += "|";
+			}
+			out += "]";
+			return out;
+		}
+		case Variant::DICTIONARY: {
+			const Dictionary dict = p_value;
+			Array keys = dict.keys();
+			keys.sort();
+			String out = "d" + itos(keys.size()) + "{";
+			for (int i = 0; i < keys.size(); i++) {
+				out += _digest_value(keys[i]);
+				out += ":";
+				out += _digest_value(dict[keys[i]]);
+				out += "|";
+			}
+			out += "}";
+			return out;
+		}
+		default:
+			return "x" + JSON::stringify(p_value);
+	}
+}
+
 String args_digest(const Dictionary &p_args) {
-	return JSON::stringify(normalize_json_value(p_args), "", true).sha256_text();
+	// Hash large string arguments by their own SHA-256. Stringifying the whole
+	// dictionary as JSON would copy a 1 MB patch several times just to fingerprint
+	// it; the canonical form below keeps the digest stable and collision-resistant.
+	return _digest_value(p_args).sha256_text();
 }
 
 bool tool_visible(const CapabilitySet &p_capabilities, int p_max_tier, const ToolDef &p_def, bool p_editor_mode) {

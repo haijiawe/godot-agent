@@ -258,7 +258,22 @@ ToolResult tool_workspace_apply_patch(ToolContext &p_ctx) {
 
 		if (pf.patch.create && pf.exists) {
 			// A create against an existing file can only be a no-op if the exact
-			// generated content is already on disk.
+			// generated content is already on disk. Creation is pure addition, so
+			// the parser already materialized the target text in one pass.
+			if (pf.patch.has_created_text) {
+				pf.new_text = pf.patch.created_text;
+				if (pf.current == pf.new_text) {
+					pf.already = true;
+					pf.action = "create";
+					planned.push_back(pf);
+					continue;
+				}
+				Dictionary c;
+				c["path"] = pf.resolved.logical;
+				c["reason"] = "file already exists with different content";
+				conflicts.push_back(c);
+				continue;
+			}
 			Vector<String> old_lines;
 			bool old_newline = false;
 			split_text_lines(String(), old_lines, old_newline);
@@ -301,40 +316,45 @@ ToolResult tool_workspace_apply_patch(ToolContext &p_ctx) {
 			continue;
 		}
 
-		Vector<String> old_lines;
-		bool old_newline = false;
-		split_text_lines(pf.current, old_lines, old_newline);
-		Vector<String> new_lines;
-		bool new_newline = false;
-		String conflict;
-		int conflict_line = 0;
-		if (!apply_hunks(pf.patch, old_lines, old_newline, new_lines, new_newline, conflict, conflict_line)) {
-			// The forward hunk failed. The patch may already have been applied:
-			// reverse it against the current content to recover the old baseline,
-			// then verify that applying it forward reproduces the current bytes.
-			Vector<String> reverse_old_lines;
-			bool reverse_old_newline = false;
-			String reverse_conflict;
-			int reverse_line = 0;
-			Vector<String> verify_lines;
-			bool verify_newline = false;
-			if (apply_hunks_reverse(pf.patch, old_lines, old_newline, reverse_old_lines, reverse_old_newline, reverse_conflict, reverse_line) &&
-					apply_hunks(pf.patch, reverse_old_lines, reverse_old_newline, verify_lines, verify_newline, reverse_conflict, reverse_line) &&
-					join_lines(verify_lines, verify_newline) == pf.current) {
-				pf.new_text = pf.current;
-				pf.already = true;
-				pf.action = pf.patch.remove ? "delete" : (pf.patch.create ? "create" : "update");
-				planned.push_back(pf);
+		if (pf.patch.create && pf.patch.has_created_text) {
+			// Pure-addition file: the parser already built the exact target text.
+			pf.new_text = pf.patch.created_text;
+		} else {
+			Vector<String> old_lines;
+			bool old_newline = false;
+			split_text_lines(pf.current, old_lines, old_newline);
+			Vector<String> new_lines;
+			bool new_newline = false;
+			String conflict;
+			int conflict_line = 0;
+			if (!apply_hunks(pf.patch, old_lines, old_newline, new_lines, new_newline, conflict, conflict_line)) {
+				// The forward hunk failed. The patch may already have been applied:
+				// reverse it against the current content to recover the old baseline,
+				// then verify that applying it forward reproduces the current bytes.
+				Vector<String> reverse_old_lines;
+				bool reverse_old_newline = false;
+				String reverse_conflict;
+				int reverse_line = 0;
+				Vector<String> verify_lines;
+				bool verify_newline = false;
+				if (apply_hunks_reverse(pf.patch, old_lines, old_newline, reverse_old_lines, reverse_old_newline, reverse_conflict, reverse_line) &&
+						apply_hunks(pf.patch, reverse_old_lines, reverse_old_newline, verify_lines, verify_newline, reverse_conflict, reverse_line) &&
+						join_lines(verify_lines, verify_newline) == pf.current) {
+					pf.new_text = pf.current;
+					pf.already = true;
+					pf.action = pf.patch.remove ? "delete" : "update";
+					planned.push_back(pf);
+					continue;
+				}
+				Dictionary c;
+				c["path"] = pf.resolved.logical;
+				c["reason"] = conflict;
+				c["line"] = conflict_line;
+				conflicts.push_back(c);
 				continue;
 			}
-			Dictionary c;
-			c["path"] = pf.resolved.logical;
-			c["reason"] = conflict;
-			c["line"] = conflict_line;
-			conflicts.push_back(c);
-			continue;
+			pf.new_text = join_lines(new_lines, new_newline);
 		}
-		pf.new_text = join_lines(new_lines, new_newline);
 
 		if (pf.current == pf.new_text) {
 			pf.already = true;
