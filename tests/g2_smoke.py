@@ -43,6 +43,8 @@ REQUIRED_CHECKS = {
     "rename_rejected",
     "batch_failure_atomic",
     "dry_create_no_backup",
+    "w6_replace_failed",
+    "w6_rolled_back",
 }
 
 
@@ -150,7 +152,7 @@ def main() -> int:
         require(result == "PASS", f"probe result was {result!r}")
         require(failures_count == 0, f"probe reported {failures_count} failures")
         require(len(failed) == 0, "probe printed G2_FAIL lines")
-        require(len(passed) >= 36, f"only {len(passed)} patch checks passed")
+        require(len(passed) >= 44, f"only {len(passed)} patch checks passed")
         missing = REQUIRED_CHECKS - set(passed)
         require(not missing, "required checks missing: " + ", ".join(sorted(missing)))
         print(f"G2 PASS: {len(passed)} checks")

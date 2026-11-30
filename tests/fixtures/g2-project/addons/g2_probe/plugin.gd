@@ -194,6 +194,36 @@ diff --git a/g2_multi_b.txt b/g2_multi_b.txt
 	var success_again: Dictionary = _apply(success_batch)
 	_check("multi_idempotent", success_again.get("code", "") == "ok" and bool(success_again.get("data", {}).get("already_applied", false)) and bool(success_again.get("data", {}).get("applied", true)) == false, success_again)
 
+	# W6: force the second replacement to fail after the first file was already
+	# replaced, then prove the first file is restored from its transaction backup.
+	var w6_a_before := _text("g2_multi_a.txt")
+	var w6_b_before := _text("g2_multi_b.txt")
+	var readonly_set := FileAccess.set_read_only_attribute("res://g2_multi_b.txt", true)
+	_check("w6_readonly_set", readonly_set == OK and FileAccess.get_read_only_attribute("res://g2_multi_b.txt"), readonly_set)
+	var w6_patch := """diff --git a/g2_multi_a.txt b/g2_multi_a.txt
+--- a/g2_multi_a.txt
++++ b/g2_multi_a.txt
+@@ -1,2 +1,2 @@
+ left one
+-left changed
++left rolled back probe
+diff --git a/g2_multi_b.txt b/g2_multi_b.txt
+--- a/g2_multi_b.txt
++++ b/g2_multi_b.txt
+@@ -1,2 +1,2 @@
+ right one
+-right changed
++right should not land
+"""
+	var w6_result: Dictionary = _apply(w6_patch)
+	var w6_data: Dictionary = w6_result.get("data", {})
+	_check("w6_replace_failed", w6_result.get("code", "") == "write_failed", w6_result)
+	_check("w6_rolled_back", bool(w6_data.get("rolled_back", false)), w6_data)
+	_check("w6_first_restored", _text("g2_multi_a.txt") == w6_a_before, {"before": w6_a_before, "after": _text("g2_multi_a.txt")})
+	_check("w6_second_untouched", _text("g2_multi_b.txt") == w6_b_before, {"before": w6_b_before, "after": _text("g2_multi_b.txt")})
+	var readonly_clear := FileAccess.set_read_only_attribute("res://g2_multi_b.txt", false)
+	_check("w6_readonly_cleared", readonly_clear == OK and not FileAccess.get_read_only_attribute("res://g2_multi_b.txt"), readonly_clear)
+
 	var create_existing := """diff --git a/g2_update.txt b/g2_update.txt
 new file mode 100644
 --- /dev/null

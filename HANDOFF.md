@@ -15,11 +15,11 @@
 | G0 验收 | G0 当时连续 3 轮 10/10；无头截图 `unsupported`；120 帧空闲 p50=0 µs、max=1 µs |
 | G1 实现 | 会话、12 能力位、`requires[]`、确认门 token、取消、软超时、写串行、512 条审计；工具面仍 5 个产品工具 |
 | G1 验收 | L2 假服务端 32 条；L3 真机 79 条连续 3 次 0 失败；G0 在 G1 当时代码上三轮 10/10 |
-| G2 实现 | `workspace.apply_patch` 支持 update/delete、`base_hashes`、批量原子性、幂等重放；`sha256_hex` 修复为固定 64 位 |
-| G2 验收 | `tests/g2_smoke.py` 38 项连续 3 次 0 失败；G1 L2/L3 回归通过；G0 累计 3 轮 10/10（窗口态启动有抖动） |
+| G2 实现 | `workspace.apply_patch` 支持 update/delete、`base_hashes`、批量原子性、幂等重放、W6 回滚；`sha256_hex` 修复为固定 64 位 |
+| G2 验收 | `tests/g2_smoke.py` 38 项连续 3 次 0 失败，扩到 44 项后再次连续 3 次 0 失败（含 W6）；G1 L2/L3 回归通过；G0 累计 3 轮 10/10（窗口态启动有抖动） |
 | G2 契约 | `specs/capabilities.toml` + `specs/tools/*.toml` 为单一来源；`tools/gen-tool-specs.py` 生成 `register_tools.cpp`；`tools/check.py` 无引擎门通过（5 工具 / 12 能力位 / 6 个 Python 文件） |
 | 当前二进制 | `D:\godot-master\godot-master\bin\godot.windows.editor.x86_64.console.exe`，v2-only |
-| GitHub | `origin` 已配置；推送状态以 `git rev-parse HEAD` 与 `origin/v2` 是否相等为准 |
+| 推送 | 本地 `3090b30`；`origin/v2` 仍为 `26ba3e7`；GitHub 443 连接失败，网络恢复后执行 `git push origin v2` |
 
 ## 2. 已定决策（不要反复推翻）
 
@@ -88,14 +88,14 @@ G1 只做**协议与权限地基**，没有扩工具面、没有接模型：
 G1 证据与已知边界见 [docs/05-g1-acceptance.md](docs/05-g1-acceptance.md)。**G1 未覆盖**：
 L1 原生单测、游戏模式 C6、执行中取消、60 s TTL 真实等待、legacy
 `confirm=true` 去留。`workspace.apply_patch` 的 update/delete、`base_hashes`、批量冲突与幂等重放
-已由 G2 切片补上，见 [docs/06-g2-patch-acceptance.md](docs/06-g2-patch-acceptance.md)；多文件替换失败回滚仍未做故障注入。
+已由 G2 切片补上，见 [docs/06-g2-patch-acceptance.md](docs/06-g2-patch-acceptance.md)；W6 已用“第二个目标只读 → rename 失败 → 回滚第一个”真机覆盖。
 
 ## 4.1 下一步：G2
 
 1. 建 L1 原生单测入口（参数收敛、能力位、token 摘要、tier 截断）；
 2. ~~补 `workspace.apply_patch` 的 update/delete、`base_hashes`、批量冲突~~ → 已完成，证据在 06；
 3. ~~建 `specs/` 与工具契约生成器，让 `ToolDef`/错误码/文档同源~~ → 已完成：`specs/README.md`、`tools/gen-tool-specs.py`、`tools/check.py`；
-4. 补多文件“已替换后失败”的故障注入，证明 W6 回滚；
+4. ~~补多文件“已替换后失败”的故障注入，证明 W6 回滚~~ → 已完成，44 项 G2 连续 3 次通过；
 5. 再进入 Workspace `search`、CodeService、诊断 10 例、Git checkpoint/restore。
 
 G2 通过前不要做完整 Workbench、不要做场景批量 mutate、不要接 MCP。
@@ -134,6 +134,6 @@ G2 通过前不要做完整 Workbench、不要做场景批量 mutate、不要接
 
 ## 7. 下一步的唯一动作
 
-先建 L1 原生单测入口，再补多文件替换失败回滚（W6）；之后才做 Workspace `search` /
-CodeService / 诊断 10 例 / Git 检查点。G1/G2 已实现细节只改 bug，不扩新工具面。
+先建 L1 原生单测入口，再进入 Workspace `search` / CodeService / 诊断 10 例 / Git 检查点。
+G1/G2 已实现细节只改 bug，不扩新工具面。
 任何新工具都要先改 `specs/tools/*.toml` 并跑生成器；任何“通过”都要附命令、通过数和原始日志路径。

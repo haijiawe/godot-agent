@@ -4,7 +4,7 @@
 
 ## 当前阶段
 
-**G0 已实现并真机验收；G1 内核已实现并验收（L2 32 + L3 79）；G2 已开始，patch 边界切片 38 项通过，工具契约已收口到 `specs/` 生成器**：v2 分支已有
+**G0 已实现并真机验收；G1 内核已实现并验收（L2 32 + L3 79）；G2 已开始，patch 边界切片 44 项通过（含 W6 回滚），工具契约已收口到 `specs/` 生成器**：v2 分支已有
 `engine/modules/agent/`、可运行构建、5 个产品工具与 G1 会话/能力位/确认门内核。
 G1 证据见 `docs/05-g1-acceptance.md`；G2 切片证据见 `docs/06-g2-patch-acceptance.md`。
 L1 原生单测、G2 的 search/CodeService/Git 与游戏模式 C6 仍是待补项。
