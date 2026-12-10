@@ -3153,7 +3153,7 @@ void AgentDock::_update_team_columns() {
 
 AgentDock::AgentDock() {
 	set_name("Agent");
-	set_title(String::utf8("智能体"));
+	set_title(TTR("Agent"));
 	set_icon_name("Node3D");
 	// The agent is part of the editor, not a popup tool. Keep it in the
 	// right-hand dock stack; no floating window, no auto-promoted sidecar.
@@ -3200,7 +3200,7 @@ AgentDock::AgentDock() {
 	new_chat_button->set_text(String::utf8("＋"));
 	new_chat_button->set_flat(true);
 	new_chat_button->set_focus_mode(Control::FOCUS_ALL);
-	new_chat_button->set_tooltip_text(String::utf8("新建会话"));
+	new_chat_button->set_tooltip_text(TTR("New Chat"));
 	new_chat_button->add_theme_font_size_override("font_size", 13);
 	new_chat_button->connect("pressed", callable_mp(this, &AgentDock::_reset_chat));
 	header_row->add_child(new_chat_button);
@@ -3216,7 +3216,7 @@ AgentDock::AgentDock() {
 
 	session_title_label = memnew(Label);
 	session_title_label->set_name("ChatSessionTitle");
-	session_title_label->set_text(String::utf8("新会话"));
+	session_title_label->set_text(TTR("New Chat"));
 	// A shrunken Label reports almost no minimum width once ellipsis is enabled,
 	// so the title was allocated 21 px and the overrun trimmer erased the text.
 	// Reserve a real column and clip at the end instead.
@@ -3233,7 +3233,7 @@ AgentDock::AgentDock() {
 	// intentionally sits on the session title line instead of consuming a row.
 	chat_team_badge = memnew(Button);
 	chat_team_badge->set_name("ChatTeamBadge");
-	chat_team_badge->set_text(String::utf8("团队 —"));
+	chat_team_badge->set_text(TTR("Team —"));
 	chat_team_badge->set_flat(true);
 	chat_team_badge->set_focus_mode(Control::FOCUS_NONE);
 	chat_team_badge->set_tooltip_text(String::utf8("当前团队的运行与排队状态；点击打开工作台"));
@@ -3246,14 +3246,14 @@ AgentDock::AgentDock() {
 
 	status_label = memnew(Label);
 	status_label->set_name("AgentStatus");
-	status_label->set_text(String::utf8("智能体宿主初始化中…"));
+	status_label->set_text(TTR("Agent host initializing…"));
 	status_label->set_autowrap_mode(TextServer::AUTOWRAP_OFF);
 	status_label->set_text_overrun_behavior(TextServer::OVERRUN_TRIM_ELLIPSIS);
 	status_label->set_h_size_flags(Control::SIZE_EXPAND_FILL);
 	status_label->set_horizontal_alignment(HORIZONTAL_ALIGNMENT_RIGHT);
 	status_label->add_theme_font_size_override("font_size", 8);
 	status_label->add_theme_color_override("font_color", kAgentMuted);
-	status_label->set_tooltip_text(String::utf8("智能体宿主状态"));
+	status_label->set_tooltip_text(TTR("Agent host status"));
 	title_line->add_child(status_label);
 
 	// The second line is the design's "where am I" line: current scene plus the
@@ -3261,7 +3261,7 @@ AgentDock::AgentDock() {
 	// the title and the running state stay the primary scan targets.
 	session_meta_label = memnew(Label);
 	session_meta_label->set_name("ChatSessionMeta");
-	session_meta_label->set_text(String::utf8("未打开场景 · 尚无改动"));
+	session_meta_label->set_text(TTR("No scene open · No changes"));
 	session_meta_label->set_clip_text(true);
 	session_meta_label->set_text_overrun_behavior(TextServer::OVERRUN_TRIM_ELLIPSIS);
 	session_meta_label->add_theme_font_size_override("font_size", 8);
@@ -3273,7 +3273,7 @@ AgentDock::AgentDock() {
 	// existing status refreshes, but do not spend header space on them.
 	Label *brand = memnew(Label);
 	brand->set_name("AgentBrand");
-	brand->set_text(String::utf8("智能体"));
+	brand->set_text(TTR("Agent"));
 	brand->add_theme_font_size_override("font_size", 15);
 	brand->add_theme_color_override("font_color", kAgentText);
 	brand->set_visible(false);
@@ -3301,7 +3301,7 @@ AgentDock::AgentDock() {
 	header_settings->set_text(String::utf8("⚙"));
 	header_settings->set_flat(true);
 	header_settings->set_focus_mode(Control::FOCUS_ALL);
-	header_settings->set_tooltip_text(String::utf8("设置"));
+	header_settings->set_tooltip_text(TTR("Settings"));
 	header_settings->add_theme_font_size_override("font_size", 12);
 	header_settings->connect("pressed", callable_mp(this, &AgentDock::_open_settings));
 	header_meta->add_child(header_settings);
@@ -3311,24 +3311,24 @@ AgentDock::AgentDock() {
 	header_more->set_text(String::utf8("⋯"));
 	header_more->set_flat(true);
 	header_more->set_focus_mode(Control::FOCUS_ALL);
-	header_more->set_tooltip_text(String::utf8("更多"));
+	header_more->set_tooltip_text(TTR("More"));
 	header_more->add_theme_font_size_override("font_size", 13);
 	PopupMenu *header_popup = header_more->get_popup();
 	header_popup->set_name("AgentHeaderMorePopup");
-	header_popup->add_item(String::utf8("新会话"), 0);
-	header_popup->add_item(String::utf8("会话历史"), 1);
+	header_popup->add_item(TTR("New Chat"), 0);
+	header_popup->add_item(TTR("Session History"), 1);
 	header_popup->add_separator();
-	header_popup->add_item(String::utf8("工作台"), 9);
-	header_popup->add_item(String::utf8("团队"), 2);
-	header_popup->add_item(String::utf8("审阅变更"), 3);
-	header_popup->add_item(String::utf8("审批偏好"), 8);
-	header_popup->add_item(String::utf8("只读锁定"), 10);
-	header_popup->add_item(String::utf8("问题"), 4);
+	header_popup->add_item(TTR("Workbench"), 9);
+	header_popup->add_item(TTR("Team"), 2);
+	header_popup->add_item(TTR("Review Changes"), 3);
+	header_popup->add_item(TTR("Approval Preferences"), 8);
+	header_popup->add_item(TTR("Read-only Lock"), 10);
+	header_popup->add_item(TTR("Problems"), 4);
 	header_popup->add_separator();
-	header_popup->add_item(String::utf8("上下文"), 6);
-	header_popup->add_item(String::utf8("原文"), 7);
+	header_popup->add_item(TTR("Context"), 6);
+	header_popup->add_item(TTR("Source Text"), 7);
 	header_popup->add_separator();
-	header_popup->add_item(String::utf8("设置"), 5);
+	header_popup->add_item(TTR("Settings"), 5);
 	header_popup->connect("id_pressed", callable_mp(this, &AgentDock::_on_header_more_pressed));
 	header_meta->add_child(header_more);
 
@@ -3363,14 +3363,14 @@ AgentDock::AgentDock() {
 	workbench_nav->add_theme_constant_override("v_separation", 0);
 	nav_box->add_child(workbench_nav);
 
-	const char *nav_titles[] = { "对话", "团队", "审批", "资源", "任务", "活动", "问题", "差异" };
+	const char *nav_titles[] = { "Chat", "Team", "Approvals", "Assets", "Tasks", "Activity", "Problems", "Diff" };
 	const char *nav_icons[] = { "Output", "Groups", "StatusWarning", "Folder", "FileList", "History", "StatusError", "Edit" };
 	Ref<ButtonGroup> nav_group;
 	nav_group.instantiate();
 	for (int i = 0; i < 8; i++) {
 		Button *nav_button = memnew(Button);
 		nav_button->set_name("WorkbenchNavButton" + itos(i));
-		nav_button->set_text(String::utf8(nav_titles[i]));
+		nav_button->set_text(TTR(nav_titles[i]));
 		Ref<Texture2D> nav_icon = _editor_icon(nav_icons[i]);
 		if (nav_icon.is_valid()) {
 			nav_button->set_button_icon(nav_icon);
@@ -3411,7 +3411,7 @@ AgentDock::AgentDock() {
 
 	workbench_context_text = memnew(Label);
 	workbench_context_text->set_name("WorkbenchContextText");
-	workbench_context_text->set_text(String::utf8("最近对话：当前会话还没有消息。"));
+	workbench_context_text->set_text(TTR("Recent chat: no messages in this session yet."));
 	workbench_context_text->set_h_size_flags(Control::SIZE_EXPAND_FILL);
 	workbench_context_text->set_autowrap_mode(TextServer::AUTOWRAP_WORD_SMART);
 	workbench_context_text->set_max_lines_visible(3);
@@ -3424,11 +3424,11 @@ AgentDock::AgentDock() {
 
 	Button *context_action = memnew(Button);
 	context_action->set_name("WorkbenchContextAction");
-	context_action->set_text(String::utf8("对话"));
+	context_action->set_text(TTR("Chat"));
 	context_action->set_focus_mode(Control::FOCUS_ALL);
 	context_action->set_custom_minimum_size(Size2(34, 0));
 	context_action->add_theme_font_size_override("font_size", 9);
-	context_action->set_tooltip_text(String::utf8("回到对话页，查看完整上下文"));
+	context_action->set_tooltip_text(TTR("Back to Chat to see the full context"));
 	context_action->connect("pressed", callable_mp(this, &AgentDock::_select_workbench_tab).bind(0));
 	context_row->add_child(context_action);
 
@@ -3472,7 +3472,7 @@ AgentDock::AgentDock() {
 
 	Label *sidebar_title = memnew(Label);
 	sidebar_title->set_name("ChatSessionStripTitle");
-	sidebar_title->set_text(String::utf8("会话历史"));
+	sidebar_title->set_text(TTR("Session History"));
 	sidebar_title->set_h_size_flags(Control::SIZE_EXPAND_FILL);
 	sidebar_title->add_theme_font_size_override("font_size", 11);
 	sidebar_title->add_theme_color_override("font_color", kAgentText);
@@ -3483,7 +3483,7 @@ AgentDock::AgentDock() {
 	history_new->set_text(String::utf8("＋"));
 	history_new->set_flat(true);
 	history_new->set_focus_mode(Control::FOCUS_ALL);
-	history_new->set_tooltip_text(String::utf8("新建会话"));
+	history_new->set_tooltip_text(TTR("New Chat"));
 	history_new->add_theme_font_size_override("font_size", 12);
 	history_new->connect("pressed", callable_mp(this, &AgentDock::_reset_chat));
 	chat_session_row->add_child(history_new);
@@ -3494,7 +3494,7 @@ AgentDock::AgentDock() {
 	chat_select->set_fit_to_longest_item(false);
 	chat_select->set_clip_text(true);
 	chat_select->set_tooltip_text(String::utf8("切换历史会话；其他会话可在后台继续运行，当前会话忙碌时仍可切换"));
-	chat_select->add_item(String::utf8("新会话"));
+	chat_select->add_item(TTR("New Chat"));
 	chat_select->connect("item_selected", callable_mp(this, &AgentDock::_select_chat));
 	chat_session_row->add_child(chat_select);
 	// The dropdown remains the data + signal bridge for existing flows, but the
@@ -3503,25 +3503,25 @@ AgentDock::AgentDock() {
 
 	chat_search = memnew(LineEdit);
 	chat_search->set_name("ChatSearch");
-	chat_search->set_placeholder(String::utf8("搜索…"));
+	chat_search->set_placeholder(TTR("Search…"));
 	chat_search->set_custom_minimum_size(Size2(92, 0));
-	chat_search->set_tooltip_text(String::utf8("按标题过滤会话；当前会话始终保留"));
+	chat_search->set_tooltip_text(TTR("Filter sessions by title; the current session is always kept"));
 	chat_search->connect("text_changed", callable_mp(this, &AgentDock::_on_chat_search_changed));
 	chat_session_row->add_child(chat_search);
 
 	chat_rename = memnew(Button);
 	chat_rename->set_name("ChatRename");
-	chat_rename->set_text(String::utf8("改名"));
+	chat_rename->set_text(TTR("Rename"));
 	chat_rename->set_focus_mode(Control::FOCUS_ALL);
-	chat_rename->set_tooltip_text(String::utf8("修改当前会话标题"));
+	chat_rename->set_tooltip_text(TTR("Rename the current session"));
 	chat_rename->connect("pressed", callable_mp(this, &AgentDock::_open_rename_chat));
 	chat_session_row->add_child(chat_rename);
 
 	chat_delete = memnew(Button);
 	chat_delete->set_name("ChatDelete");
-	chat_delete->set_text(String::utf8("删除"));
+	chat_delete->set_text(TTR("Delete"));
 	chat_delete->set_focus_mode(Control::FOCUS_ALL);
-	chat_delete->set_tooltip_text(String::utf8("删除当前会话；至少保留一个会话"));
+	chat_delete->set_tooltip_text(TTR("Delete the current session; at least one session must remain"));
 	chat_delete->connect("pressed", callable_mp(this, &AgentDock::_open_delete_chat));
 	chat_session_row->add_child(chat_delete);
 
@@ -4468,7 +4468,7 @@ AgentDock::AgentDock() {
 
 	chat_send = memnew(Button);
 	chat_send->set_name("ChatSend");
-	chat_send->set_text(String::utf8("发送"));
+	chat_send->set_text(TTR("Send"));
 	chat_send->set_focus_mode(Control::FOCUS_ALL);
 	chat_send->connect("pressed", callable_mp(this, &AgentDock::_send_chat));
 	chat_row->add_child(chat_send);
@@ -4547,7 +4547,7 @@ AgentDock::AgentDock() {
 
 	chat_cancel = memnew(Button);
 	chat_cancel->set_name("ChatCancel");
-	chat_cancel->set_text(String::utf8("取消"));
+	chat_cancel->set_text(TTR("Cancel"));
 	chat_cancel->set_focus_mode(Control::FOCUS_ALL);
 	chat_cancel->connect("pressed", callable_mp(this, &AgentDock::_cancel_chat));
 	composer_toolbar->add_child(chat_cancel);
@@ -4602,7 +4602,7 @@ AgentDock::AgentDock() {
 
 	chat_settings = memnew(Button);
 	chat_settings->set_name("ChatSettings");
-	chat_settings->set_text(String::utf8("设置"));
+	chat_settings->set_text(TTR("Settings"));
 	chat_settings->set_focus_mode(Control::FOCUS_ALL);
 	chat_settings->connect("pressed", callable_mp(this, &AgentDock::_open_settings));
 	chat_actions->add_child(chat_settings);
@@ -5005,16 +5005,16 @@ AgentDock::AgentDock() {
 			String::utf8("先看本会话写入的文件；需要精确控制时再粘贴补丁。"),
 			"Diff"));
 
-	// Node names stay stable for tests and code, while every user-visible title
-	// is Chinese-only.
-	tabs->set_tab_title(0, String::utf8("对话"));
-	tabs->set_tab_title(1, String::utf8("团队"));
-	tabs->set_tab_title(2, String::utf8("审批"));
-	tabs->set_tab_title(3, String::utf8("资源"));
-	tabs->set_tab_title(4, String::utf8("任务"));
-	tabs->set_tab_title(5, String::utf8("活动"));
-	tabs->set_tab_title(6, String::utf8("问题"));
-	tabs->set_tab_title(7, String::utf8("审阅"));
+	// Node names stay stable for tests and code, while user-visible titles go
+	// through the editor translation domain (English msgid + zh_Hans.po).
+	tabs->set_tab_title(0, TTR("Chat"));
+	tabs->set_tab_title(1, TTR("Team"));
+	tabs->set_tab_title(2, TTR("Approvals"));
+	tabs->set_tab_title(3, TTR("Assets"));
+	tabs->set_tab_title(4, TTR("Tasks"));
+	tabs->set_tab_title(5, TTR("Activity"));
+	tabs->set_tab_title(6, TTR("Problems"));
+	tabs->set_tab_title(7, TTR("Review"));
 
 	review_banner = memnew(PanelContainer);
 	review_banner->set_name("ReviewBanner");
@@ -6223,7 +6223,7 @@ AgentDock::AgentDock() {
 
 	Button *retry_submit = memnew(Button);
 	retry_submit->set_name("ToolRetrySubmit");
-	retry_submit->set_text(String::utf8("重试"));
+	retry_submit->set_text(TTR("Retry"));
 	retry_submit->set_focus_mode(Control::FOCUS_ALL);
 	retry_submit->connect("pressed", callable_mp(this, &AgentDock::_submit_retry_args));
 	retry_box->add_child(retry_submit);
@@ -8788,7 +8788,7 @@ void AgentDock::_update_workbench_surface(AgentHost *p_host, const Dictionary &p
 				if (status == "running" || status == "pausing" || status == "paused") {
 					Button *stop = memnew(Button);
 					stop->set_name(vformat("WorkbenchMemberStop%d", i + 1));
-					stop->set_text(String::utf8("停止"));
+					stop->set_text(TTR("Stop"));
 					stop->set_flat(true);
 					stop->set_focus_mode(Control::FOCUS_ALL);
 					stop->set_tooltip_text(String::utf8("停止这个成员的当前任务"));

@@ -24654,3 +24654,92 @@ msgstr "视频流播放器"
 msgid "SubViewport"
 msgstr "子视口"
 
+
+# Agent workbench (modules/agent)
+
+msgid "Agent"
+msgstr "智能体"
+
+msgid "New Chat"
+msgstr "新会话"
+
+msgid "Team —"
+msgstr "团队 —"
+
+msgid "Agent host initializing…"
+msgstr "智能体宿主初始化中…"
+
+msgid "Agent host status"
+msgstr "智能体宿主状态"
+
+msgid "No scene open · No changes"
+msgstr "未打开场景 · 尚无改动"
+
+msgid "More"
+msgstr "更多"
+
+msgid "Session History"
+msgstr "会话历史"
+
+msgid "Workbench"
+msgstr "工作台"
+
+msgid "Team"
+msgstr "团队"
+
+msgid "Review Changes"
+msgstr "审阅变更"
+
+msgid "Approval Preferences"
+msgstr "审批偏好"
+
+msgid "Read-only Lock"
+msgstr "只读锁定"
+
+msgid "Problems"
+msgstr "问题"
+
+msgid "Context"
+msgstr "上下文"
+
+msgid "Source Text"
+msgstr "原文"
+
+msgid "Chat"
+msgstr "对话"
+
+msgid "Approvals"
+msgstr "审批"
+
+msgid "Assets"
+msgstr "资源"
+
+msgid "Tasks"
+msgstr "任务"
+
+msgid "Activity"
+msgstr "活动"
+
+msgid "Diff"
+msgstr "差异"
+
+msgid "Review"
+msgstr "审阅"
+
+msgid "Recent chat: no messages in this session yet."
+msgstr "最近对话：当前会话还没有消息。"
+
+msgid "Back to Chat to see the full context"
+msgstr "回到对话页，查看完整上下文"
+
+msgid "Search…"
+msgstr "搜索…"
+
+msgid "Filter sessions by title; the current session is always kept"
+msgstr "按标题过滤会话；当前会话始终保留"
+
+msgid "Rename the current session"
+msgstr "修改当前会话标题"
+
+msgid "Delete the current session; at least one session must remain"
+msgstr "删除当前会话；至少保留一个会话"

@@ -12,7 +12,7 @@ modules/agent/                     # 模块本体 + 研发资产，全部在这�
 ├─ localization/ debug/ runtime/ llm/ external/ ui/
 ├─ tests/                          # C++ 单测 + Python 驱动 + fixtures
 ├─ specs/  tools/  benchmarks/  docs/  qa/  patches/
-├─ README.md  AGENTS.md  HANDOFF.md  PATCHES.md  VERSION
+├─ README.md  AGENTS.md  HANDOFF.md  PATCHES.md  VERSION  I18N.md
 ```
 
 `modules/agent` 是 Godot 模块系统唯一认的位置：`modules/SCsub` 会自动遍历 `modules/*/config.py`，生成 `MODULE_AGENT_ENABLED`、`initialize_agent_module()` 和 `module_agent_enabled` 开关。放到 `addons/`、`editor/plugins/` 或顶层目录都不会被编译进引擎。
@@ -40,13 +40,53 @@ cd D:\godot-master\godot-master
 - 已改路径的 3 个工具：`tools/gen-tool-specs.py`、`tools/check-team-scopes.py`、`tools/check.py` 的布局门。
 - 14 个引擎补丁已落地，清单见 `PATCHES.md`；`g193` 被 `g194` 取代。
 
+## Git 路线
+
+仓库已经 `git init`，基线是 `main` 上的 `8d834b38`，tag 为
+`baseline-4.8-beta-agent-v2`。不再跟 Godot 上游合并；以后手动升级按
+仓库根目录 `BRANCHING.md` 的“供应商导入”流程走。
+
+## 打包
+
+单仓库后，两个脚本的职责分开：
+
+```powershell
+cd D:\godot-master\godot-master\modules\agent
+
+# 便携编辑器：exe + 文档 + G78R 发布测试 + install/uninstall，不含模块源码
+python tools\installer.py --check
+python tools\installer.py --out dist\godot-agent-v2-setup.zip
+
+# 源码快照：modules/agent/ + specs/tools/tests/benchmarks/docs，不含 docs/evidence
+python tools\package.py --check
+python tools\package.py --out dist\godot-agent-v2-source.zip
+```
+
+`installer.py` 的包根是 `godot-agent-v2/`，里面是 `bin/`、`docs/`、`tests/`、
+`benchmarks/`、`install.ps1`、`uninstall.ps1`、`manifest.json`。`package.py` 的
+包根也是 `godot-agent-v2/`，但内容在 `modules/agent/` 下，是给引擎树用的源码
+快照。两者都不再引用 `engine/modules/agent` 或 `.github/workflows/ci.yml`。
+
+## 翻译
+
+编辑器 UI 文案走 Godot 标准链路：英文 msgid + `TTR()` +
+`editor/translations/editor/zh_Hans.po`。当前只迁移了工作台外壳（48 处调用、
+29 条 PO），详细规范、当前覆盖率和迁移顺序见 `I18N.md`。
+
+```powershell
+python tools\i18n_audit.py --report
+python tools\i18n_audit.py --check
+```
+
 ## 还没迁的
 
-- `tools/package.py`、`tools/installer.py` 仍按旧双仓布局找 `engine/modules/agent`，打包前需要改一版。
 - `editor/` 下还留着 11 个 `.bak` 手工备份，可清理。
 - `AGENTS.md`、`HANDOFF.md` 里的 E: 路径是历史记录，不再作为实际路径使用。
+- 翻译还有约 1,707 条中文 `String::utf8`，其中大量是模型提示词/工具描述，
+  需要按 `I18N.md` 的分类逐步处理，不能一次性全改。
 
 ## 规则
 
 - 引擎改动只允许落在 `modules/agent/**` 和 `PATCHES.md` 记录的补丁文件里，不再散改 `editor/`。
+- 编辑器 UI 新文案必须用英文 msgid + `TTR()`，并补 `editor/translations/editor/zh_Hans.po`；不要新增中文 `String::utf8` UI 文案。
 - `E:\GitHub\我的项目\godot-agent-v2-wt` 冻结为历史来源，不再从那里同步。

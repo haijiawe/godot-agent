@@ -19,6 +19,7 @@
 | `g194-editor-hover-zh.patch` | `editor/scene/gui/font_config_plugin.cpp`、`theme_editor_preview.cpp`、`editor/scene/scene_tree_editor.cpp` | 场景树/主题/字体族中文悬停与回退表 |
 | `g195-font-family-menu-zh.patch` | `editor/scene/gui/font_config_plugin.cpp` | 字体族菜单中文（带英文 metadata） |
 | `g196-font-menu-pure-zh.patch` | `editor/scene/gui/font_config_plugin.cpp` | 字体族菜单纯中文 |
+| `g197-agent-dock-i18n.patch` | `editor/translations/editor/zh_Hans.po` | Agent 工作台外壳 29 条 UI 词条（英文 msgid + 中文 msgstr） |
 
 ## 未应用
 
@@ -28,4 +29,4 @@
 
 ## 对齐上游时的顺序
 
-`g124 → g181 → g182 → g183×2 → g188 → g189 → g190 → g191 → g192 → g194 → g195 → g196`；`g193` 跳过。每个补丁应用后单独提交，升级 Godot 时按 commit 逐个 rebase，冲突只可能落在这 12 个文件族里。
+`g124 → g181 → g182 → g183×2 → g188 → g189 → g190 → g191 → g192 → g194 → g195 → g196 → g197`；`g193` 跳过。每个补丁应用后单独提交，升级 Godot 时按 commit 逐个 rebase，冲突只可能落在这 13 个文件族里。

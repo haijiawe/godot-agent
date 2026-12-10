@@ -1,15 +1,16 @@
 #!/usr/bin/env python3
-"""Build and validate a portable Windows release installer for godot-agent v2.
+"""Build and validate a portable Windows release for the single-repo agent.
 
 The package is a zip with one ``godot-agent-v2/`` root containing the editor
-binary, the agent module source, specs, tools, the G78R release drivers and a
-PowerShell installer. It intentionally does not use a registry or a system-wide
-service: ``install.ps1`` copies to ``%LOCALAPPDATA%\\GodotAgentV2`` and creates
-a desktop shortcut. ``uninstall.ps1`` reverses it.
+binary, the agent docs, the G78R release driver, its fixtures and a PowerShell
+installer.  It intentionally does not include the module source tree: the
+binary already contains the module, and the source lives in the engine repo.
+``install.ps1`` copies to ``%LOCALAPPDATA%\\GodotAgentV2`` and creates a desktop
+shortcut. ``uninstall.ps1`` reverses it.
 
 Usage:
-  python tools/installer.py --check --exe <engine>
-  python tools/installer.py --out dist/godot-agent-v2-setup.zip --exe <engine>
+  python modules/agent/tools/installer.py --check --exe <engine>
+  python modules/agent/tools/installer.py --out dist/godot-agent-v2-setup.zip --exe <engine>
 """
 
 from __future__ import annotations
@@ -25,8 +26,9 @@ import tomllib
 import zipfile
 from pathlib import Path
 
-ROOT = Path(__file__).resolve().parents[1]
-DEFAULT_EXE = Path(r"D:\godot-master\godot-master\bin\godot.windows.editor.x86_64.console.exe")
+ROOT = Path(__file__).resolve().parents[1]  # modules/agent
+ENGINE_ROOT = ROOT.parents[1]  # repository root
+DEFAULT_EXE = ENGINE_ROOT / "bin" / "godot.windows.editor.x86_64.console.exe"
 PREFIX = "godot-agent-v2"
 EXCLUDE_NAMES = {".git", ".godot", "__pycache__", "dist", ".pytest_cache", ".mypy_cache"}
 EXCLUDE_SUFFIXES = {".log", ".pyc", ".uid"}
@@ -92,6 +94,7 @@ README = """# godot-agent-v2 portable release
 - commit: `{commit}`
 - tools: {tools}
 - built: {built}
+- layout: single-repo (`modules/agent` is linked into the editor binary)
 - installer: portable PowerShell (no registry, no service)
 
 ## Install
@@ -121,9 +124,11 @@ until the matching template is installed.
 ## Verify
 
 ```powershell
-python tools/check.py
 python tests/g78r_release.py --exe bin/godot.windows.editor.x86_64.console.exe
 ```
+
+The package intentionally does not ship `modules/agent` source or the module
+test suite. Use the engine repository for source-level checks and G1/G6/G7.
 """
 
 
@@ -139,7 +144,7 @@ def _tool_count() -> int:
 def _commit() -> str:
     try:
         out = subprocess.run(
-            ["git", "rev-parse", "HEAD"], cwd=ROOT, capture_output=True, text=True, check=False
+            ["git", "rev-parse", "HEAD"], cwd=ENGINE_ROOT, capture_output=True, text=True, check=False
         )
         return out.stdout.strip() if out.returncode == 0 else "unknown"
     except OSError:
@@ -174,14 +179,19 @@ def _stage(stage: Path, exe: Path) -> None:
     if not exe.exists():
         raise RuntimeError(f"engine binary not found: {exe}")
     stage.mkdir(parents=True, exist_ok=True)
-    _copy_file(ROOT / "README.md", stage, Path("README.md"))
-    _copy_file(ROOT / "HANDOFF.md", stage, Path("HANDOFF.md"))
-    _copy_file(ROOT / "AGENTS.md", stage, Path("AGENTS.md"))
+    for name in (
+        "README.md",
+        "HANDOFF.md",
+        "AGENTS.md",
+        "INTEGRATION.md",
+        "PATCHES.md",
+        "I18N.md",
+        "VERSION",
+    ):
+        _copy_file(ROOT / name, stage, Path(name))
     _copy_tree(ROOT / "docs", stage, Path("docs"), {".md"})
     _copy_tree(ROOT / "docs" / "evidence" / "g78r", stage, Path("docs/evidence/g78r"))
-    _copy_tree(ROOT / "engine" / "modules" / "agent", stage, Path("engine/modules/agent"))
     _copy_tree(ROOT / "specs", stage, Path("specs"), {".toml"})
-    _copy_tree(ROOT / "tools", stage, Path("tools"), {".py"})
     _copy_file(ROOT / "tests" / "g78r_release.py", stage, Path("tests/g78r_release.py"))
     _copy_tree(ROOT / "tests" / "fixtures" / "g78r-project", stage, Path("tests/fixtures/g78r-project"))
     _copy_tree(ROOT / "tests" / "fixtures" / "g7-project", stage, Path("tests/fixtures/g7-project"))
@@ -189,7 +199,9 @@ def _stage(stage: Path, exe: Path) -> None:
         ROOT / "benchmarks" / "g78r_release_perf.py", stage, Path("benchmarks/g78r_release_perf.py")
     )
     _copy_file(ROOT / "benchmarks" / "g11_v2.py", stage, Path("benchmarks/g11_v2.py"))
-    _copy_file(ROOT / ".github" / "workflows" / "ci.yml", stage, Path(".github/workflows/ci.yml"))
+    _copy_tree(
+        ROOT / "benchmarks" / "fixtures" / "g11-project", stage, Path("benchmarks/fixtures/g11-project")
+    )
     _copy_file(exe, stage, Path("bin") / exe.name)
     windowed = exe.with_name(exe.name.replace(".console.exe", ".exe"))
     if windowed.exists() and windowed != exe:
@@ -202,6 +214,8 @@ def _stage(stage: Path, exe: Path) -> None:
         "commit": _commit(),
         "tools": _tool_count(),
         "with_engine": True,
+        "layout": "single-repo",
+        "module": "modules/agent",
         "installer": "portable-powershell",
         "created": time.strftime("%Y-%m-%dT%H:%M:%S%z"),
     }
@@ -260,6 +274,7 @@ def check(exe: Path, out: Path | None = None) -> int:
             checks.append(("release test", f"{PREFIX}/tests/g78r_release.py" in names, "g78r_release.py"))
             checks.append(("fixture", any("/tests/fixtures/g78r-project/project.godot" in n for n in names), "fixture"))
             checks.append(("perf fixture", any("/tests/fixtures/g7-project/project.godot" in n for n in names), "g7"))
+            checks.append(("no module source", not any("/modules/agent/" in n for n in names), "binary-only"))
             checks.append(("no absolute", not any(":" in n or n.startswith("/") for n in names), "relative"))
             checks.append(("no cache", not any("/.godot/" in n or n.endswith(".log") for n in names), "clean"))
             checks.append(("size", archive.stat().st_size > 20_000_000, f"{archive.stat().st_size} bytes"))
@@ -374,6 +389,8 @@ def _manifest_ok(raw: bytes) -> bool:
         and isinstance(data.get("commit"), str)
         and int(data.get("tools", 0)) >= 40
         and data.get("installer") == "portable-powershell"
+        and data.get("layout") == "single-repo"
+        and data.get("module") == "modules/agent"
     )
 
 
