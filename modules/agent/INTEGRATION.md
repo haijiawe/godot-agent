@@ -38,7 +38,7 @@ cd D:\godot-master\godot-master
 - 移除 `modules/agenthost`（v1）junction，构建不再需要 `module_agenthost_enabled=no`。
 - `specs/tools/tests/benchmarks/docs/qa/patches` 收进 `modules/agent`；174 个 Python 测试的 `ROOT = parents[1]` 正好指向 `modules/agent`，测试路径不用改。
 - 已改路径的 3 个工具：`tools/gen-tool-specs.py`、`tools/check-team-scopes.py`、`tools/check.py` 的布局门。
-- 14 个引擎补丁已落地，清单见 `PATCHES.md`；`g193` 被 `g194` 取代。
+- 14 个引擎补丁已落地，清单见 `PATCHES.md`；`g193` 被 `g194` 取代。另有 `g197` 把 Agent 工作台外壳的 29 条 UI 词条写进 `zh_Hans.po`。
 
 ## Git 路线
 
