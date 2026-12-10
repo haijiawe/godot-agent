@@ -19,7 +19,7 @@
 | `g194-editor-hover-zh.patch` | `editor/scene/gui/font_config_plugin.cpp`、`theme_editor_preview.cpp`、`editor/scene/scene_tree_editor.cpp` | 场景树/主题/字体族中文悬停与回退表 |
 | `g195-font-family-menu-zh.patch` | `editor/scene/gui/font_config_plugin.cpp` | 字体族菜单中文（带英文 metadata） |
 | `g196-font-menu-pure-zh.patch` | `editor/scene/gui/font_config_plugin.cpp` | 字体族菜单纯中文 |
-| `g197-agent-dock-i18n.patch` | `editor/translations/editor/zh_Hans.po` | Agent 工作台外壳 29 条 UI 词条（英文 msgid + 中文 msgstr） |
+| `g197-agent-dock-i18n.patch` | `editor/translations/editor/zh_Hans.po` | Agent 工作台外壳 + 模型配置对话框 142 条 UI 词条（英文 msgid + 中文 msgstr） |
 
 ## 未应用
 

@@ -551,7 +551,7 @@ static String _session_display_label(const String &p_session_id) {
 
 static String _format_context_window(int p_tokens) {
 	if (p_tokens <= 0) {
-		return String::utf8("未知");
+		return TTR("Unknown");
 	}
 	if (p_tokens >= 1000000) {
 		return String::num(p_tokens / 1000000.0, 1) + "M";
@@ -786,15 +786,15 @@ String AgentDock::_status_label(const String &p_status) {
 
 static String _tier_label(const String &p_tier) {
 	if (p_tier == "write") {
-		return String::utf8("始终询问");
+		return TTR("Ask Every Time");
 	}
 	if (p_tier == "danger") {
-		return String::utf8("自动审批");
+		return TTR("Auto Approve");
 	}
 	if (p_tier == "full") {
-		return String::utf8("全部允许");
+		return TTR("Allow All");
 	}
-	return String::utf8("只读锁定");
+	return TTR("Read-only Lock");
 }
 
 static Color _tier_color(const String &p_tier) {
@@ -1212,7 +1212,7 @@ String AgentDock::_team_name(const String &p_preset) {
 static String _capability_summary(const Dictionary &p_described) {
 	const Variant caps_value = p_described.get("capabilities", Variant());
 	if (caps_value.get_type() != Variant::DICTIONARY) {
-		return String::utf8("模型能力：未声明");
+		return TTR("Model capabilities: not declared");
 	}
 	const Dictionary caps = caps_value;
 	const bool tools = bool(caps.get("tools", true));
@@ -1223,19 +1223,19 @@ static String _capability_summary(const Dictionary &p_described) {
 
 	String origin;
 	if (source == "builtin") {
-		origin = String::utf8("来源：内置");
+		origin = TTR("Source: built-in");
 		if (!matched.is_empty()) {
-			origin += String::utf8("（") + _provider_display_label(matched) + String::utf8("）");
+			origin += " (" + _provider_display_label(matched) + ")";
 		}
 	} else if (source == "override") {
-		origin = String::utf8("来源：手动覆盖");
+		origin = TTR("Source: manual override");
 	} else {
-		origin = String::utf8("来源：未收录（按兼容处理）");
+		origin = TTR("Source: not catalogued (treated as compatible)");
 	}
-	return String::utf8("模型能力：工具") + (tools ? String::utf8("支持") : String::utf8("不支持")) +
-			String::utf8(" · 视觉") + (vision ? String::utf8("支持") : String::utf8("不支持")) +
-			String::utf8(" · 上下文") + _format_context_window(context_window) +
-			String::utf8(" · ") + origin;
+	return vformat(TTR("Model capabilities: tools %s | vision %s | context %s | %s"),
+			tools ? TTR("supported") : TTR("not supported"),
+			vision ? TTR("supported") : TTR("not supported"),
+			_format_context_window(context_window), origin);
 }
 
 static Color _role_color(const String &p_role) {
@@ -3233,7 +3233,7 @@ AgentDock::AgentDock() {
 	// intentionally sits on the session title line instead of consuming a row.
 	chat_team_badge = memnew(Button);
 	chat_team_badge->set_name("ChatTeamBadge");
-	chat_team_badge->set_text(TTR("Team —"));
+	chat_team_badge->set_text(TTR("Team -"));
 	chat_team_badge->set_flat(true);
 	chat_team_badge->set_focus_mode(Control::FOCUS_NONE);
 	chat_team_badge->set_tooltip_text(String::utf8("当前团队的运行与排队状态；点击打开工作台"));
@@ -3246,7 +3246,7 @@ AgentDock::AgentDock() {
 
 	status_label = memnew(Label);
 	status_label->set_name("AgentStatus");
-	status_label->set_text(TTR("Agent host initializing…"));
+	status_label->set_text(TTR("Agent host initializing..."));
 	status_label->set_autowrap_mode(TextServer::AUTOWRAP_OFF);
 	status_label->set_text_overrun_behavior(TextServer::OVERRUN_TRIM_ELLIPSIS);
 	status_label->set_h_size_flags(Control::SIZE_EXPAND_FILL);
@@ -3261,7 +3261,7 @@ AgentDock::AgentDock() {
 	// the title and the running state stay the primary scan targets.
 	session_meta_label = memnew(Label);
 	session_meta_label->set_name("ChatSessionMeta");
-	session_meta_label->set_text(TTR("No scene open · No changes"));
+	session_meta_label->set_text(TTR("No scene open | No changes"));
 	session_meta_label->set_clip_text(true);
 	session_meta_label->set_text_overrun_behavior(TextServer::OVERRUN_TRIM_ELLIPSIS);
 	session_meta_label->add_theme_font_size_override("font_size", 8);
@@ -3503,7 +3503,7 @@ AgentDock::AgentDock() {
 
 	chat_search = memnew(LineEdit);
 	chat_search->set_name("ChatSearch");
-	chat_search->set_placeholder(TTR("Search…"));
+	chat_search->set_placeholder(TTR("Search..."));
 	chat_search->set_custom_minimum_size(Size2(92, 0));
 	chat_search->set_tooltip_text(TTR("Filter sessions by title; the current session is always kept"));
 	chat_search->connect("text_changed", callable_mp(this, &AgentDock::_on_chat_search_changed));
@@ -5634,9 +5634,9 @@ AgentDock::AgentDock() {
 	// Settings dialog.
 	settings_dialog = memnew(AcceptDialog);
 	settings_dialog->set_name("LLMSettings");
-	settings_dialog->set_title(String::utf8("模型配置"));
-	settings_dialog->get_ok_button()->set_text(String::utf8("保存"));
-	settings_dialog->add_cancel_button(String::utf8("取消"));
+	settings_dialog->set_title(TTR("Model Settings"));
+	settings_dialog->get_ok_button()->set_text(TTR("Save"));
+	settings_dialog->add_cancel_button(TTR("Cancel"));
 	settings_dialog->connect("confirmed", callable_mp(this, &AgentDock::_save_settings));
 	add_child(settings_dialog);
 
@@ -5673,12 +5673,12 @@ AgentDock::AgentDock() {
 		return page;
 	};
 
-	VBoxContainer *model_box = make_settings_page(String::utf8("模型"));
-	VBoxContainer *chat_box = make_settings_page(String::utf8("对话"));
-	VBoxContainer *advanced_box = make_settings_page(String::utf8("模式与缓存"));
+	VBoxContainer *model_box = make_settings_page(TTR("Model"));
+	VBoxContainer *chat_box = make_settings_page(TTR("Chat"));
+	VBoxContainer *advanced_box = make_settings_page(TTR("Mode & Cache"));
 
 	Label *model_hint = memnew(Label);
-	model_hint->set_text(String::utf8("内置提供商目录，或“自定义接口”接入任意 OpenAI / Anthropic 兼容服务。"));
+	model_hint->set_text(TTR("Built-in provider catalog, or Custom Endpoint for any OpenAI / Anthropic-compatible service."));
 	model_hint->set_autowrap_mode(TextServer::AUTOWRAP_WORD_SMART);
 	model_hint->add_theme_font_size_override("font_size", 11);
 	model_hint->set_modulate(Color(1, 1, 1, 0.65f));
@@ -5688,7 +5688,7 @@ AgentDock::AgentDock() {
 	provider_row->set_name("LLMProviderRow");
 	provider_row->add_theme_constant_override("separation", 8);
 	Label *provider_label = memnew(Label);
-	provider_label->set_text(String::utf8("提供商"));
+	provider_label->set_text(TTR("Provider"));
 	provider_label->set_custom_minimum_size(Size2(48, 0));
 	provider_row->add_child(provider_label);
 
@@ -5700,34 +5700,34 @@ AgentDock::AgentDock() {
 		provider_select->add_item(providers[i].label);
 		provider_select->set_item_metadata(i, providers[i].id);
 	}
-	provider_select->add_item(String::utf8("自定义接口"));
+	provider_select->add_item(TTR("Custom Endpoint"));
 	provider_select->set_item_metadata(provider_select->get_item_count() - 1, "custom");
 	provider_select->connect("item_selected", callable_mp(this, &AgentDock::_on_provider_changed));
 	provider_row->add_child(provider_select);
 
 	Label *style_label = memnew(Label);
-	style_label->set_text(String::utf8("协议"));
+	style_label->set_text(TTR("Protocol"));
 	style_label->set_custom_minimum_size(Size2(40, 0));
 	provider_row->add_child(style_label);
 	provider_api_style_select = memnew(OptionButton);
 	provider_api_style_select->set_name("LLMProviderApiStyle");
-	provider_api_style_select->add_item(String::utf8("OpenAI 兼容"));
-	provider_api_style_select->add_item(String::utf8("Anthropic 消息协议"));
+	provider_api_style_select->add_item(TTR("OpenAI Compatible"));
+	provider_api_style_select->add_item(TTR("Anthropic Messages"));
 	provider_api_style_select->set_custom_minimum_size(Size2(180, 0));
-	provider_api_style_select->set_tooltip_text(String::utf8("内置提供商的协议固定；自定义接口可选择 OpenAI 兼容或 Anthropic 消息协议。"));
+	provider_api_style_select->set_tooltip_text(TTR("The protocol is fixed for built-in providers; Custom Endpoint can use OpenAI-compatible or Anthropic Messages."));
 	provider_api_style_select->connect("item_selected", callable_mp(this, &AgentDock::_on_provider_style_changed));
 	provider_row->add_child(provider_api_style_select);
 	model_box->add_child(provider_row);
 
 	Label *provider_endpoint_label = memnew(Label);
-	provider_endpoint_label->set_text(String::utf8("接口地址（基础地址或完整地址均可）"));
-	provider_endpoint_label->set_tooltip_text(String::utf8("只填到 /v1 也可以；粘贴 /chat/completions 或 /messages 全文时保存会自动还原。"));
+	provider_endpoint_label->set_text(TTR("Endpoint (base URL or full URL)"));
+	provider_endpoint_label->set_tooltip_text(TTR("A base URL ending at /v1 is enough; pasting a full /chat/completions or /messages URL is normalized on save."));
 	model_box->add_child(provider_endpoint_label);
 
 	provider_endpoint_edit = memnew(LineEdit);
 	provider_endpoint_edit->set_name("LLMProviderEndpoint");
 	provider_endpoint_edit->set_placeholder("https://api.openai.com/v1");
-	provider_endpoint_edit->set_tooltip_text(String::utf8("程序会自动拼接对话路径和模型目录路径；粘贴完整对话地址也会自动还原为基础地址。"));
+	provider_endpoint_edit->set_tooltip_text(TTR("The editor appends the chat and model-catalog paths automatically; pasting a full chat URL is normalized back to the base URL."));
 	provider_endpoint_edit->connect("text_changed", callable_mp(this, &AgentDock::_on_provider_endpoint_changed));
 	model_box->add_child(provider_endpoint_edit);
 
@@ -5739,7 +5739,7 @@ AgentDock::AgentDock() {
 	model_box->add_child(provider_endpoint_hint);
 
 	Label *provider_key_label = memnew(Label);
-	provider_key_label->set_text(String::utf8("接口密钥"));
+	provider_key_label->set_text(TTR("API Key"));
 	model_box->add_child(provider_key_label);
 
 	provider_key_edit = memnew(LineEdit);
@@ -5758,8 +5758,8 @@ AgentDock::AgentDock() {
 
 	provider_key_required_check = memnew(CheckButton);
 	provider_key_required_check->set_name("LLMKeyRequired");
-	provider_key_required_check->set_text(String::utf8("此接口不需要接口密钥（本机服务）"));
-	provider_key_required_check->set_tooltip_text(String::utf8("仅自定义接口显示；内置提供商的密钥要求由目录决定。"));
+	provider_key_required_check->set_text(TTR("This endpoint does not require an API key (local service)"));
+	provider_key_required_check->set_tooltip_text(TTR("Only shown for Custom Endpoint; built-in provider key requirements come from the catalog."));
 	provider_key_required_check->set_visible(false);
 	provider_key_required_check->connect("toggled", callable_mp(this, &AgentDock::_on_provider_key_required_toggled));
 	model_box->add_child(provider_key_required_check);
@@ -5773,8 +5773,8 @@ AgentDock::AgentDock() {
 
 	provider_advanced_toggle = memnew(CheckButton);
 	provider_advanced_toggle->set_name("LLMProviderAdvancedToggle");
-	provider_advanced_toggle->set_text(String::utf8("高级设置"));
-	provider_advanced_toggle->set_tooltip_text(String::utf8("降级模型与重试策略；大多数用户保持默认即可"));
+	provider_advanced_toggle->set_text(TTR("Advanced Settings"));
+	provider_advanced_toggle->set_tooltip_text(TTR("Fallback model and retry policy; most users can keep the defaults"));
 	provider_advanced_toggle->connect("toggled", callable_mp(this, &AgentDock::_toggle_provider_advanced));
 	model_box->add_child(provider_advanced_toggle);
 
@@ -5785,24 +5785,24 @@ AgentDock::AgentDock() {
 	model_box->add_child(provider_advanced_box);
 
 	Label *fallback_label = memnew(Label);
-	fallback_label->set_text(String::utf8("降级模型（可选）"));
+	fallback_label->set_text(TTR("Fallback Model (optional)"));
 	provider_advanced_box->add_child(fallback_label);
 	fallback_edit = memnew(LineEdit);
 	fallback_edit->set_name("LLMFallbackModel");
-	fallback_edit->set_placeholder(String::utf8("主模型连接/请求失败时自动重试一次"));
-	fallback_edit->set_tooltip_text(String::utf8("同一个接口地址下的备用模型名；留空表示不降级"));
+	fallback_edit->set_placeholder(TTR("Retry once if the primary model connection/request fails"));
+	fallback_edit->set_tooltip_text(TTR("Fallback model name under the same endpoint; leave empty to disable fallback"));
 	provider_advanced_box->add_child(fallback_edit);
 
 	Label *retry_label = memnew(Label);
-	retry_label->set_text(String::utf8("重试策略"));
+	retry_label->set_text(TTR("Retry Policy"));
 	provider_advanced_box->add_child(retry_label);
 
 	retry_policy_select = memnew(OptionButton);
 	retry_policy_select->set_name("LLMRetryPolicy");
-	retry_policy_select->add_item(String::utf8("默认（仅临时错误）"), 0);
-	retry_policy_select->add_item(String::utf8("总是（同模型或降级模型重试）"), 1);
-	retry_policy_select->add_item(String::utf8("关闭（失败不重试）"), 2);
-	retry_policy_select->set_tooltip_text(String::utf8("只影响首包前的连接/流式响应失败；已经收到正文后不会重放请求"));
+	retry_policy_select->add_item(TTR("Default (transient errors only)"), 0);
+	retry_policy_select->add_item(TTR("Always (retry same or fallback model)"), 1);
+	retry_policy_select->add_item(TTR("Off (no retry on failure)"), 2);
+	retry_policy_select->set_tooltip_text(TTR("Only affects connection/streaming failures before the first chunk; requests are not replayed after content arrives"));
 	provider_advanced_box->add_child(retry_policy_select);
 
 	HSeparator *provider_separator = memnew(HSeparator);
@@ -5812,26 +5812,26 @@ AgentDock::AgentDock() {
 	model_summary->set_name("LLMModelSummary");
 	model_summary->add_theme_constant_override("separation", 6);
 	Label *default_model_caption = memnew(Label);
-	default_model_caption->set_text(String::utf8("默认模型"));
+	default_model_caption->set_text(TTR("Default Model"));
 	model_summary->add_child(default_model_caption);
 	default_model_label = memnew(Label);
 	default_model_label->set_name("LLMDefaultModel");
-	default_model_label->set_text(String::utf8("未配置"));
+	default_model_label->set_text(TTR("Not configured"));
 	default_model_label->set_h_size_flags(Control::SIZE_EXPAND_FILL);
 	default_model_label->set_text_overrun_behavior(TextServer::OVERRUN_TRIM_ELLIPSIS);
-	default_model_label->set_tooltip_text(String::utf8("聊天区可以从当前提供商的模型目录为单个会话切换模型"));
+	default_model_label->set_tooltip_text(TTR("Chat view can switch models per session from the current provider's catalog."));
 	default_model_label->add_theme_color_override("font_color", kAgentMuted);
 	model_summary->add_child(default_model_label);
 	manage_models_button = memnew(Button);
 	manage_models_button->set_name("LLMManageModels");
-	manage_models_button->set_text(String::utf8("管理模型…"));
-	manage_models_button->set_tooltip_text(String::utf8("获取服务端模型、手动添加模型标识、测试对话"));
+	manage_models_button->set_text(TTR("Manage Models..."));
+	manage_models_button->set_tooltip_text(TTR("Fetch server models, add model IDs manually, test chat"));
 	manage_models_button->connect("pressed", callable_mp(this, &AgentDock::_open_models_dialog));
 	model_summary->add_child(manage_models_button);
 	model_box->add_child(model_summary);
 
 	Label *model_summary_hint = memnew(Label);
-	model_summary_hint->set_text(String::utf8("设置只负责接入；日常切换在聊天输入框上方，按会话生效。"));
+	model_summary_hint->set_text(TTR("Settings only handle connectivity; switch models per chat above the composer."));
 	model_summary_hint->set_autowrap_mode(TextServer::AUTOWRAP_WORD_SMART);
 	model_summary_hint->add_theme_font_size_override("font_size", 10);
 	model_summary_hint->add_theme_color_override("font_color", kAgentMuted);
@@ -5839,9 +5839,9 @@ AgentDock::AgentDock() {
 
 	models_dialog = memnew(AcceptDialog);
 	models_dialog->set_name("LLMModelsDialog");
-	models_dialog->set_title(String::utf8("管理模型"));
+	models_dialog->set_title(TTR("Manage Models"));
 	models_dialog->set_wrap_controls(false);
-	models_dialog->get_ok_button()->set_text(String::utf8("关闭"));
+	models_dialog->get_ok_button()->set_text(TTR("Close"));
 	models_dialog->set_min_size(Size2i(560, 480));
 	add_child(models_dialog);
 
@@ -5851,7 +5851,7 @@ AgentDock::AgentDock() {
 	models_dialog->add_child(models_box);
 
 	Label *models_hint = memnew(Label);
-	models_hint->set_text(String::utf8("获取模型会用服务端目录替换列表；手动添加的标识会保留。选择后保存设置即成为默认模型。"));
+	models_hint->set_text(TTR("Fetching models replaces the list with the server catalog; manually added IDs are kept. Save settings to make the selected model the default."));
 	models_hint->set_autowrap_mode(TextServer::AUTOWRAP_WORD_SMART);
 	models_hint->add_theme_font_size_override("font_size", 10);
 	models_hint->add_theme_color_override("font_color", kAgentMuted);
@@ -5860,20 +5860,20 @@ AgentDock::AgentDock() {
 	HBoxContainer *model_header = memnew(HBoxContainer);
 	model_header->set_name("LLMModelHeader");
 	Label *model_catalog_label = memnew(Label);
-	model_catalog_label->set_text(String::utf8("模型目录"));
+	model_catalog_label->set_text(TTR("Model Catalog"));
 	model_catalog_label->set_h_size_flags(Control::SIZE_EXPAND_FILL);
 	model_header->add_child(model_catalog_label);
 	provider_fetch_models = memnew(Button);
 	provider_fetch_models->set_name("LLMFetchModels");
-	provider_fetch_models->set_text(String::utf8("获取模型"));
-	provider_fetch_models->set_tooltip_text(String::utf8("用当前基础地址和密钥请求 /models，成功后用服务端模型替换目录"));
+	provider_fetch_models->set_text(TTR("Fetch Models"));
+	provider_fetch_models->set_tooltip_text(TTR("Request /models with the current base URL and key; on success, replace the catalog with server models"));
 	provider_fetch_models->set_flat(true);
 	provider_fetch_models->connect("pressed", callable_mp(this, &AgentDock::_fetch_provider_models));
 	model_header->add_child(provider_fetch_models);
 	provider_test_chat = memnew(Button);
 	provider_test_chat->set_name("LLMTestChat");
-	provider_test_chat->set_text(String::utf8("测试对话"));
-	provider_test_chat->set_tooltip_text(String::utf8("向当前对话地址发送一条最小请求，验证地址、密钥和模型是否真的可用"));
+	provider_test_chat->set_text(TTR("Test Chat"));
+	provider_test_chat->set_tooltip_text(TTR("Send a minimal request to the current chat endpoint to verify the URL, key, and model"));
 	provider_test_chat->set_flat(true);
 	provider_test_chat->connect("pressed", callable_mp(this, &AgentDock::_test_provider_chat));
 	model_header->add_child(provider_test_chat);
@@ -5881,7 +5881,7 @@ AgentDock::AgentDock() {
 
 	provider_model_status = memnew(Label);
 	provider_model_status->set_name("LLMModelStatus");
-	provider_model_status->set_text(String::utf8("选择模型，或直接输入模型标识"));
+	provider_model_status->set_text(TTR("Select a model, or enter a model ID"));
 	provider_model_status->set_autowrap_mode(TextServer::AUTOWRAP_WORD_SMART);
 	provider_model_status->add_theme_font_size_override("font_size", 11);
 	provider_model_status->set_modulate(Color(1, 1, 1, 0.65f));
@@ -5904,7 +5904,7 @@ AgentDock::AgentDock() {
 	provider_model_list->set_custom_minimum_size(Size2(0, 190));
 	provider_model_list->set_select_mode(ItemList::SELECT_SINGLE);
 	provider_model_list->set_allow_reselect(true);
-	provider_model_list->set_tooltip_text(String::utf8("选择模型；没有选中时使用下面输入的模型标识"));
+	provider_model_list->set_tooltip_text(TTR("Select a model; when none is selected, the model ID below is used"));
 	provider_model_list->connect("item_selected", callable_mp(this, &AgentDock::_on_provider_model_selected));
 	model_panel->add_child(provider_model_list);
 
@@ -5912,17 +5912,17 @@ AgentDock::AgentDock() {
 	add_model_row->set_name("LLMAddModelRow");
 	add_model_row->add_theme_constant_override("separation", 6);
 	Label *model_id_label = memnew(Label);
-	model_id_label->set_text(String::utf8("模型标识"));
+	model_id_label->set_text(TTR("Model ID"));
 	add_model_row->add_child(model_id_label);
 	provider_new_model_edit = memnew(LineEdit);
 	provider_new_model_edit->set_name("LLMNewModel");
-	provider_new_model_edit->set_placeholder(String::utf8("选择列表，或直接输入例如 gpt-4o"));
+	provider_new_model_edit->set_placeholder(TTR("Select from the list, or enter e.g. gpt-4o"));
 	provider_new_model_edit->set_h_size_flags(Control::SIZE_EXPAND_FILL);
 	add_model_row->add_child(provider_new_model_edit);
 	provider_add_model_confirm = memnew(Button);
 	provider_add_model_confirm->set_name("LLMAddModelConfirm");
-	provider_add_model_confirm->set_text(String::utf8("使用"));
-	provider_add_model_confirm->set_tooltip_text(String::utf8("把输入的模型标识加入目录并选中"));
+	provider_add_model_confirm->set_text(TTR("Use"));
+	provider_add_model_confirm->set_tooltip_text(TTR("Add the entered model ID to the catalog and select it"));
 	provider_add_model_confirm->connect("pressed", callable_mp(this, &AgentDock::_add_provider_model));
 	add_model_row->add_child(provider_add_model_confirm);
 	models_box->add_child(add_model_row);
@@ -5930,7 +5930,7 @@ AgentDock::AgentDock() {
 	VBoxContainer *settings_box = chat_box;
 
 	Label *steps_label = memnew(Label);
-	steps_label->set_text(String::utf8("最大步数"));
+	steps_label->set_text(TTR("Max Steps"));
 	settings_box->add_child(steps_label);
 	steps_spin = memnew(SpinBox);
 	steps_spin->set_name("LLMSteps");
@@ -5941,7 +5941,7 @@ AgentDock::AgentDock() {
 	settings_box->add_child(steps_spin);
 
 	Label *context_label = memnew(Label);
-	context_label->set_text(String::utf8("上下文预算（词元）"));
+	context_label->set_text(TTR("Context Budget (tokens)"));
 	settings_box->add_child(context_label);
 	context_spin = memnew(SpinBox);
 	context_spin->set_name("LLMContextBudget");
@@ -5952,26 +5952,26 @@ AgentDock::AgentDock() {
 	settings_box->add_child(context_spin);
 
 	Label *vision_label = memnew(Label);
-	vision_label->set_text(String::utf8("视觉证据"));
+	vision_label->set_text(TTR("Visual Evidence"));
 	settings_box->add_child(vision_label);
 
 	vision_select = memnew(OptionButton);
 	vision_select->set_name("LLMVision");
-	vision_select->add_item(String::utf8("自动（按模型能力表发送工具截图）"), 0);
-	vision_select->add_item(String::utf8("总是（即使能力表未声明视觉也发送）"), 1);
-	vision_select->add_item(String::utf8("关闭（不向模型发送图片）"), 2);
-	vision_select->set_tooltip_text(String::utf8("控制工具截图是否作为图片内容发给模型；关闭可省词元，但模型看不到画面"));
+	vision_select->add_item(TTR("Auto (send tool screenshots per model capabilities)"), 0);
+	vision_select->add_item(TTR("Always (send even if capabilities do not declare vision)"), 1);
+	vision_select->add_item(TTR("Off (do not send images to the model)"), 2);
+	vision_select->set_tooltip_text(TTR("Controls whether tool screenshots are sent as image content; off saves tokens but the model cannot see the screen"));
 	settings_box->add_child(vision_select);
 
 	Label *vision_hint = memnew(Label);
-	vision_hint->set_text(String::utf8("自动模式遵守模型能力表；总是模式会忽略视觉能力标记；开关只控制发送策略。"));
+	vision_hint->set_text(TTR("Auto follows the model capability table; Always ignores the vision flag; this switch only controls the send policy."));
 	vision_hint->set_autowrap_mode(TextServer::AUTOWRAP_WORD_SMART);
 	vision_hint->add_theme_font_size_override("font_size", 11);
 	vision_hint->set_modulate(Color(1, 1, 1, 0.65f));
 	settings_box->add_child(vision_hint);
 
 	Label *images_label = memnew(Label);
-	images_label->set_text(String::utf8("每步最多发送图片"));
+	images_label->set_text(TTR("Max Images per Step"));
 	settings_box->add_child(images_label);
 	images_spin = memnew(SpinBox);
 	images_spin->set_name("LLMMaxImages");
@@ -5979,11 +5979,11 @@ AgentDock::AgentDock() {
 	images_spin->set_max(8);
 	images_spin->set_step(1);
 	images_spin->set_value(4);
-	images_spin->set_tooltip_text(String::utf8("单步最多附带几张工具截图；0 表示不发送图片，不改视觉开关"));
+	images_spin->set_tooltip_text(TTR("Maximum tool screenshots attached to one step; 0 disables images without changing the vision switch"));
 	settings_box->add_child(images_spin);
 
 	Label *turn_images_label = memnew(Label);
-	turn_images_label->set_text(String::utf8("每轮最多发送图片"));
+	turn_images_label->set_text(TTR("Max Images per Turn"));
 	settings_box->add_child(turn_images_label);
 	turn_images_spin = memnew(SpinBox);
 	turn_images_spin->set_name("LLMImagesPerTurn");
@@ -5991,11 +5991,11 @@ AgentDock::AgentDock() {
 	turn_images_spin->set_max(64);
 	turn_images_spin->set_step(1);
 	turn_images_spin->set_value(0);
-	turn_images_spin->set_tooltip_text(String::utf8("一次提问的所有步骤合计最多发送几张工具截图；0 表示不限，只受每步上限约束"));
+	turn_images_spin->set_tooltip_text(TTR("Maximum tool screenshots across all steps of one prompt; 0 means unlimited, bounded only by the per-step limit"));
 	settings_box->add_child(turn_images_spin);
 
 	Label *rate_label = memnew(Label);
-	rate_label->set_text(String::utf8("每分钟最多请求"));
+	rate_label->set_text(TTR("Max Requests per Minute"));
 	settings_box->add_child(rate_label);
 	rate_spin = memnew(SpinBox);
 	rate_spin->set_name("LLMMaxRequests");
@@ -6003,11 +6003,11 @@ AgentDock::AgentDock() {
 	rate_spin->set_max(120);
 	rate_spin->set_step(1);
 	rate_spin->set_value(0);
-	rate_spin->set_tooltip_text(String::utf8("每个会话每分钟最多发起几次模型请求；0 表示不限；超限时停在限流状态，不发出请求"));
+	rate_spin->set_tooltip_text(TTR("Maximum model requests per session per minute; 0 means unlimited; over the limit the request waits in a rate-limited state"));
 	settings_box->add_child(rate_spin);
 
 	Label *budget_label = memnew(Label);
-	budget_label->set_text(String::utf8("会话成本预算（美元，0 表示不限）"));
+	budget_label->set_text(TTR("Session Cost Budget (USD, 0 = unlimited)"));
 	settings_box->add_child(budget_label);
 	session_budget_spin = memnew(SpinBox);
 	session_budget_spin->set_name("LLMSessionBudget");
@@ -6015,23 +6015,23 @@ AgentDock::AgentDock() {
 	session_budget_spin->set_max(1000);
 	session_budget_spin->set_step(0.01);
 	session_budget_spin->set_value(0);
-	session_budget_spin->set_tooltip_text(String::utf8("按输入/输出单价累计估算成本；达到上限后阻止下一次模型请求，不丢弃已经收到的回答"));
+	session_budget_spin->set_tooltip_text(TTR("Estimates cost from input/output prices; once the limit is reached, the next request is blocked without discarding received answers"));
 	settings_box->add_child(session_budget_spin);
 
 	settings_box = advanced_box;
 
 	Label *cache_label = memnew(Label);
-	cache_label->set_text(String::utf8("模型响应缓存"));
+	cache_label->set_text(TTR("Model Response Cache"));
 	settings_box->add_child(cache_label);
 
 	cache_check = memnew(CheckBox);
 	cache_check->set_name("LLMCacheEnabled");
-	cache_check->set_text(String::utf8("启用精确请求缓存"));
-	cache_check->set_tooltip_text(String::utf8("只缓存无工具调用、无图片的最终回答；相同接口地址、密钥和请求体才会命中"));
+	cache_check->set_text(TTR("Enable exact-request cache"));
+	cache_check->set_tooltip_text(TTR("Only caches final answers with no tool calls and no images; hits require the same endpoint, key, and request body"));
 	settings_box->add_child(cache_check);
 
 	Label *cache_ttl_label = memnew(Label);
-	cache_ttl_label->set_text(String::utf8("缓存有效期（秒，0 表示不过期）"));
+	cache_ttl_label->set_text(TTR("Cache TTL (seconds, 0 = never expires)"));
 	settings_box->add_child(cache_ttl_label);
 	cache_ttl_spin = memnew(SpinBox);
 	cache_ttl_spin->set_name("LLMCacheTTL");
@@ -6042,7 +6042,7 @@ AgentDock::AgentDock() {
 	settings_box->add_child(cache_ttl_spin);
 
 	Label *cache_entries_label = memnew(Label);
-	cache_entries_label->set_text(String::utf8("缓存最多保留条数"));
+	cache_entries_label->set_text(TTR("Max Cache Entries"));
 	settings_box->add_child(cache_entries_label);
 	cache_entries_spin = memnew(SpinBox);
 	cache_entries_spin->set_name("LLMCacheEntries");
@@ -6054,7 +6054,7 @@ AgentDock::AgentDock() {
 
 	cache_status = memnew(Label);
 	cache_status->set_name("LLMCacheStats");
-	cache_status->set_text(String::utf8("缓存：未启用"));
+	cache_status->set_text(TTR("Cache: disabled"));
 	cache_status->set_autowrap_mode(TextServer::AUTOWRAP_WORD_SMART);
 	cache_status->add_theme_font_size_override("font_size", 11);
 	cache_status->set_modulate(Color(1, 1, 1, 0.72f));
@@ -6062,70 +6062,70 @@ AgentDock::AgentDock() {
 
 	Button *cache_clear = memnew(Button);
 	cache_clear->set_name("LLMCacheClear");
-	cache_clear->set_text(String::utf8("清空响应缓存"));
-	cache_clear->set_tooltip_text(String::utf8("立即丢弃所有缓存回答；不会修改模型配置"));
+	cache_clear->set_text(TTR("Clear Response Cache"));
+	cache_clear->set_tooltip_text(TTR("Discard all cached answers immediately; model settings are unchanged"));
 	cache_clear->connect("pressed", callable_mp(this, &AgentDock::_clear_llm_cache));
 	settings_box->add_child(cache_clear);
 
 	capability_status = memnew(Label);
 	capability_status->set_name("LLMCapabilities");
-	capability_status->set_text(String::utf8("模型能力：未声明"));
+	capability_status->set_text(TTR("Model capabilities: not declared"));
 	capability_status->set_autowrap_mode(TextServer::AUTOWRAP_WORD_SMART);
 	capability_status->add_theme_font_size_override("font_size", 11);
 	capability_status->set_modulate(Color(1, 1, 1, 0.72f));
-	capability_status->set_tooltip_text(String::utf8("来自模型能力表；工具能力关闭时请求不携带工具描述"));
+	capability_status->set_tooltip_text(TTR("From the model capability table; when tool capability is off, requests omit tool descriptions"));
 	settings_box->add_child(capability_status);
 
 	Label *work_mode_label = memnew(Label);
-	work_mode_label->set_text(String::utf8("工作模式（团队与职责）"));
+	work_mode_label->set_text(TTR("Work Mode (team and roles)"));
 	settings_box->add_child(work_mode_label);
 
 	work_mode_select = memnew(OptionButton);
 	work_mode_select->set_name("WorkMode");
-	work_mode_select->add_item(String::utf8("游戏开发（玩法·关卡·叙事·美术·测试）"), 0);
-	work_mode_select->add_item(String::utf8("引擎开发（源码·渲染·物理·构建·补丁）"), 1);
-	work_mode_select->add_item(String::utf8("项目策略（跟随 .agent/team_policy.json）"), 2);
+	work_mode_select->add_item(TTR("Game Development (gameplay, levels, narrative, art, QA)"), 0);
+	work_mode_select->add_item(TTR("Engine Development (source, rendering, physics, build, patches)"), 1);
+	work_mode_select->add_item(TTR("Project Policy (follow .agent/team_policy.json)"), 2);
 	settings_box->add_child(work_mode_select);
 
 	Label *work_mode_hint = memnew(Label);
-	work_mode_hint->set_text(String::utf8("模式决定团队角色、职责和工作提示；权限档位单独决定能不能写。切模式会把所有会话的当前角色重置为该模式的默认负责人。"));
+	work_mode_hint->set_text(TTR("Mode determines team roles, responsibilities, and work prompts; the tier separately controls write access. Switching modes resets every session's current role to that mode's default lead."));
 	work_mode_hint->set_autowrap_mode(TextServer::AUTOWRAP_WORD_SMART);
 	work_mode_hint->add_theme_font_size_override("font_size", 11);
 	work_mode_hint->set_modulate(Color(1, 1, 1, 0.65f));
 	settings_box->add_child(work_mode_hint);
 
 	Label *tier_label = memnew(Label);
-	tier_label->set_text(String::utf8("本次编辑器的智能体权限"));
+	tier_label->set_text(TTR("Agent permissions for this editor session"));
 	settings_box->add_child(tier_label);
 
 	tier_select = memnew(OptionButton);
 	tier_select->set_name("LLMTier");
-	tier_select->add_item(String::utf8("只读"), 0);
-	tier_select->add_item(String::utf8("可写（工具写入需逐次批准）"), 1);
-	tier_select->add_item(String::utf8("危险（运行时控制/输入注入）"), 2);
-	tier_select->add_item(String::utf8("全权（不确认；子代理同样全权）"), 3);
+	tier_select->add_item(TTR("Read-only"), 0);
+	tier_select->add_item(TTR("Writable (each tool write needs approval)"), 1);
+	tier_select->add_item(TTR("Dangerous (runtime control / input injection)"), 2);
+	tier_select->add_item(TTR("Full (no confirmation; subagents also full)"), 3);
 	settings_box->add_child(tier_select);
 
 	Label *tier_hint = memnew(Label);
-	tier_hint->set_text(String::utf8("全权模式会跳过写入确认和团队审批，并让子代理直接使用全部工具；只对本次编辑器进程生效。"));
+	tier_hint->set_text(TTR("Full mode skips write confirmation and team approval and gives subagents all tools; applies only to this editor process."));
 	tier_hint->set_autowrap_mode(TextServer::AUTOWRAP_WORD_SMART);
 	tier_hint->add_theme_font_size_override("font_size", 11);
 	tier_hint->set_modulate(Color(1, 1, 1, 0.65f));
 	settings_box->add_child(tier_hint);
 
 	Label *team_label = memnew(Label);
-	team_label->set_text(String::utf8("团队策略（项目级）"));
+	team_label->set_text(TTR("Team Policy (project-level)"));
 	settings_box->add_child(team_label);
 
 	team_policy_reload = memnew(Button);
 	team_policy_reload->set_name("TeamPolicyReload");
-	team_policy_reload->set_text(String::utf8("重载项目策略（切到项目策略模式）"));
-	team_policy_reload->set_tooltip_text(String::utf8("读取 .agent/team_policy.json 并把工作模式切到项目策略；文件无效时全部工具被拒绝"));
+	team_policy_reload->set_text(TTR("Reload Project Policy (switch to Project Policy mode)"));
+	team_policy_reload->set_tooltip_text(TTR("Read .agent/team_policy.json and switch work mode to Project Policy; if the file is invalid, all tools are denied"));
 	team_policy_reload->connect("pressed", callable_mp(this, &AgentDock::_reload_team_policy));
 	settings_box->add_child(team_policy_reload);
 
 	Label *team_hint = memnew(Label);
-	team_hint->set_text(String::utf8("工作模式选“项目策略”时，角色决定本会话可见和可执行的工具；拒绝优先于允许，未匹配允许规则的工具默认拒绝。"));
+	team_hint->set_text(TTR("When Work Mode is Project Policy, roles decide which tools this session can see and run; deny overrides allow, and tools not matched by an allow rule are denied by default."));
 	team_hint->set_autowrap_mode(TextServer::AUTOWRAP_WORD_SMART);
 	team_hint->add_theme_font_size_override("font_size", 11);
 	team_hint->set_modulate(Color(1, 1, 1, 0.65f));
@@ -6135,8 +6135,8 @@ AgentDock::AgentDock() {
 	// Workbench stays usable from the keyboard.
 	rename_dialog = memnew(AcceptDialog);
 	rename_dialog->set_name("ChatRenameDialog");
-	rename_dialog->set_title(String::utf8("重命名会话"));
-	rename_dialog->get_ok_button()->set_text(String::utf8("保存"));
+	rename_dialog->set_title(TTR("Rename Session"));
+	rename_dialog->get_ok_button()->set_text(TTR("Save"));
 	rename_dialog->connect("confirmed", callable_mp(this, &AgentDock::_apply_rename_chat));
 	add_child(rename_dialog);
 
@@ -6145,33 +6145,33 @@ AgentDock::AgentDock() {
 	rename_dialog->add_child(rename_box);
 
 	Label *rename_label = memnew(Label);
-	rename_label->set_text(String::utf8("会话标题"));
+	rename_label->set_text(TTR("Session Title"));
 	rename_box->add_child(rename_label);
 
 	rename_edit = memnew(LineEdit);
 	rename_edit->set_name("ChatRenameInput");
-	rename_edit->set_placeholder(String::utf8("输入会话标题"));
+	rename_edit->set_placeholder(TTR("Enter a session title"));
 	rename_edit->connect("text_submitted", callable_mp(this, &AgentDock::_apply_rename_chat).unbind(1));
 	rename_box->add_child(rename_edit);
 
 	delete_dialog = memnew(ConfirmationDialog);
 	delete_dialog->set_name("ChatDeleteDialog");
-	delete_dialog->set_title(String::utf8("删除会话"));
-	delete_dialog->get_ok_button()->set_text(String::utf8("删除"));
+	delete_dialog->set_title(TTR("Delete Session"));
+	delete_dialog->get_ok_button()->set_text(TTR("Delete"));
 	delete_dialog->connect("confirmed", callable_mp(this, &AgentDock::_apply_delete_chat));
 	add_child(delete_dialog);
 
 	clear_finished_dialog = memnew(ConfirmationDialog);
 	clear_finished_dialog->set_name("ChatClearFinishedDialog");
-	clear_finished_dialog->set_title(String::utf8("清空已结束的会话"));
-	clear_finished_dialog->get_ok_button()->set_text(String::utf8("清空"));
+	clear_finished_dialog->set_title(TTR("Clear Finished Sessions"));
+	clear_finished_dialog->get_ok_button()->set_text(TTR("Clear All"));
 	clear_finished_dialog->connect("confirmed", callable_mp(this, &AgentDock::_apply_clear_finished_chats));
 	add_child(clear_finished_dialog);
 
 	card_dialog = memnew(AcceptDialog);
 	card_dialog->set_name("CardDetailsDialog");
-	card_dialog->set_title(String::utf8("卡片详情"));
-	card_dialog->get_ok_button()->set_text(String::utf8("关闭"));
+	card_dialog->set_title(TTR("Card Details"));
+	card_dialog->get_ok_button()->set_text(TTR("Close"));
 	add_child(card_dialog);
 
 	VBoxContainer *card_box = memnew(VBoxContainer);
@@ -6187,17 +6187,17 @@ AgentDock::AgentDock() {
 
 	card_retry_edit = memnew(Button);
 	card_retry_edit->set_name("CardRetryEdit");
-	card_retry_edit->set_text(String::utf8("编辑参数并重试"));
+	card_retry_edit->set_text(TTR("Edit Arguments and Retry"));
 	card_retry_edit->set_focus_mode(Control::FOCUS_ALL);
-	card_retry_edit->set_tooltip_text(String::utf8("修改这次失败调用的参数后再执行"));
+	card_retry_edit->set_tooltip_text(TTR("Edit the arguments of this failed call and run it again"));
 	card_retry_edit->set_visible(false);
 	card_retry_edit->connect("pressed", callable_mp(this, &AgentDock::_open_retry_editor));
 	card_box->add_child(card_retry_edit);
 
 	retry_dialog = memnew(AcceptDialog);
 	retry_dialog->set_name("ToolRetryDialog");
-	retry_dialog->set_title(String::utf8("编辑工具参数"));
-	retry_dialog->get_ok_button()->set_text(String::utf8("关闭"));
+	retry_dialog->set_title(TTR("Edit Tool Arguments"));
+	retry_dialog->get_ok_button()->set_text(TTR("Close"));
 	add_child(retry_dialog);
 
 	VBoxContainer *retry_box = memnew(VBoxContainer);
@@ -6205,7 +6205,7 @@ AgentDock::AgentDock() {
 	retry_dialog->add_child(retry_box);
 
 	Label *retry_hint = memnew(Label);
-	retry_hint->set_text(String::utf8("参数必须是对象。只改参数，不改工具名和调用标识。"));
+	retry_hint->set_text(TTR("Arguments must be an object. Only edit the arguments, not the tool name or call ID."));
 	retry_hint->set_autowrap_mode(TextServer::AUTOWRAP_WORD_SMART);
 	retry_box->add_child(retry_hint);
 
@@ -10489,7 +10489,7 @@ void AgentDock::_open_settings() {
 		const Dictionary cache_reply = host->llm_cache_stats();
 		const Dictionary cache_stats = cache_reply.get("cache", Dictionary());
 		cache_status->set_text(vformat(
-				String::utf8("缓存条目 %d，命中 %d，未命中 %d，写入 %d，淘汰 %d，过期 %d"),
+				TTR("Cache entries %d, hits %d, misses %d, stores %d, evictions %d, expired %d"),
 				int(cache_stats.get("entries", 0)), int(cache_stats.get("hits", 0)),
 				int(cache_stats.get("misses", 0)), int(cache_stats.get("stores", 0)),
 				int(cache_stats.get("evictions", 0)), int(cache_stats.get("expired", 0))));
@@ -10529,7 +10529,7 @@ void AgentDock::_refresh_tier_button(const String &p_tier) {
 	tier_button->set_text(label + String::utf8(" ▾"));
 	tier_button->add_theme_color_override("font_color", _tier_color(p_tier));
 	tier_button->set_tooltip_text(vformat(
-			String::utf8("当前智能体权限：%s。读取自动执行，写入按所选策略确认。"), label));
+			TTR("Current agent permission: %s. Reads run automatically; writes follow the selected policy."), label));
 	if (tier_select != nullptr) {
 		int tier_index = 0;
 		if (p_tier == "write") {
@@ -10572,7 +10572,7 @@ void AgentDock::_apply_tier(int p_id) {
 	const Dictionary result = host->set_host_tier(tier_names[p_id]);
 	if (!bool(result.get("ok", false))) {
 		if (chat_status != nullptr) {
-			chat_status->set_text(vformat(String::utf8("权限切换失败：%s"),
+			chat_status->set_text(vformat(TTR("Failed to change permission: %s"),
 					_error_message_label(String(result.get("message", "")))));
 		}
 		return;
@@ -10580,7 +10580,7 @@ void AgentDock::_apply_tier(int p_id) {
 	const String applied = String(result.get("tier", tier_names[p_id]));
 	_refresh_tier_button(applied);
 	if (chat_status != nullptr) {
-		chat_status->set_text(vformat(String::utf8("已切换到%s权限。"), _tier_label(applied)));
+		chat_status->set_text(vformat(TTR("Switched to %s permission."), _tier_label(applied)));
 	}
 	refresh(host->get_snapshot());
 }
@@ -10595,7 +10595,7 @@ void AgentDock::_save_settings() {
 	const String api_style = _selected_provider_style();
 	String base = _provider_base_url();
 	if (base.is_empty() || (!base.begins_with("http://") && !base.begins_with("https://"))) {
-		chat_status->set_text(String::utf8("接口基础地址不能为空，且必须以 http:// 或 https:// 开头。"));
+		chat_status->set_text(TTR("The API base URL cannot be empty and must start with http:// or https://."));
 		return;
 	}
 	const String endpoint = llm_chat_endpoint(base, api_style);
@@ -10610,7 +10610,7 @@ void AgentDock::_save_settings() {
 		model = provider->default_model;
 	}
 	if (model.is_empty()) {
-		chat_status->set_text(String::utf8("模型标识不能为空；请从列表选择或直接输入。"));
+		chat_status->set_text(TTR("Model ID cannot be empty; select one from the list or enter it."));
 		return;
 	}
 	const String fallback_model = fallback_edit != nullptr ? fallback_edit->get_text().strip_edges() : String();
@@ -10681,7 +10681,7 @@ void AgentDock::_save_settings() {
 		if (String(before.get("mode", "project")) != mode) {
 			const Dictionary mode_result = host->set_work_mode(mode);
 			if (!bool(mode_result.get("ok", false))) {
-				chat_status->set_text(vformat(String::utf8("工作模式切换失败：%s"), _error_message_label(String(mode_result.get("message", "")))));
+				chat_status->set_text(vformat(TTR("Failed to switch work mode: %s"), _error_message_label(String(mode_result.get("message", "")))));
 			}
 		}
 	}
@@ -10690,7 +10690,7 @@ void AgentDock::_save_settings() {
 	const String tier = tier_names[CLAMP(tier_index, 0, 3)];
 	const Dictionary tier_result = host->set_host_tier(tier);
 	if (!bool(tier_result.get("ok", false))) {
-		chat_status->set_text(vformat(String::utf8("权限切换失败：%s"), _error_message_label(String(tier_result.get("message", "")))));
+		chat_status->set_text(vformat(TTR("Failed to change permission: %s"), _error_message_label(String(tier_result.get("message", "")))));
 	} else {
 		_refresh_tier_button(String(tier_result.get("tier", tier)));
 	}

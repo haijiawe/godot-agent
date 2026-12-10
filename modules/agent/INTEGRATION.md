@@ -28,7 +28,7 @@ cd D:\godot-master\godot-master
 ## 验证
 
 ```powershell
-.\verify.ps1             # check.py + G1 83 项 + G7 外部桥
+.\verify.ps1             # check.py + i18n_audit + G1 83 项 + G7 外部桥
 .\verify.ps1 -Full       # 追加 G6 Workbench
 ```
 
@@ -38,7 +38,7 @@ cd D:\godot-master\godot-master
 - 移除 `modules/agenthost`（v1）junction，构建不再需要 `module_agenthost_enabled=no`。
 - `specs/tools/tests/benchmarks/docs/qa/patches` 收进 `modules/agent`；174 个 Python 测试的 `ROOT = parents[1]` 正好指向 `modules/agent`，测试路径不用改。
 - 已改路径的 3 个工具：`tools/gen-tool-specs.py`、`tools/check-team-scopes.py`、`tools/check.py` 的布局门。
-- 14 个引擎补丁已落地，清单见 `PATCHES.md`；`g193` 被 `g194` 取代。另有 `g197` 把 Agent 工作台外壳的 29 条 UI 词条写进 `zh_Hans.po`。
+- 15 个引擎补丁已落地，清单见 `PATCHES.md`；`g193` 被 `g194` 取代。`g197` 把 Agent 工作台外壳和模型配置对话框的 142 条 UI 词条写进 `zh_Hans.po`。
 
 ## Git 路线
 
@@ -70,8 +70,9 @@ python tools\package.py --out dist\godot-agent-v2-source.zip
 ## 翻译
 
 编辑器 UI 文案走 Godot 标准链路：英文 msgid + `TTR()` +
-`editor/translations/editor/zh_Hans.po`。当前只迁移了工作台外壳（48 处调用、
-29 条 PO），详细规范、当前覆盖率和迁移顺序见 `I18N.md`。
+`editor/translations/editor/zh_Hans.po`。目前迁移了工作台外壳和模型配置对话框，
+静态 `TTR` 173 处、142 条新 PO；审计基线为 1,578 条中文
+`String::utf8`、覆盖率 9.9%。详细规范、覆盖率和迁移顺序见 `I18N.md`。
 
 ```powershell
 python tools\i18n_audit.py --report
@@ -82,7 +83,7 @@ python tools\i18n_audit.py --check
 
 - `editor/` 下还留着 11 个 `.bak` 手工备份，可清理。
 - `AGENTS.md`、`HANDOFF.md` 里的 E: 路径是历史记录，不再作为实际路径使用。
-- 翻译还有约 1,707 条中文 `String::utf8`，其中大量是模型提示词/工具描述，
+- 翻译还有约 1,578 条中文 `String::utf8`，其中大量是模型提示词/工具描述，
   需要按 `I18N.md` 的分类逐步处理，不能一次性全改。
 
 ## 规则

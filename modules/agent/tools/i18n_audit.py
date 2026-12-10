@@ -4,7 +4,9 @@
 The engine's editor language pack is ``editor/translations/editor/zh_Hans.po``.
 Editor UI strings use English msgids wrapped in ``TTR("...")``; this tool
 reports how many static ``TTR`` msgids are present in the PO and how many
-Chinese ``String::utf8`` literals remain to migrate.
+Chinese ``String::utf8`` literals remain to migrate. TTR msgids must be ASCII:
+the narrow literal is decoded as Latin-1, so a non-ASCII msgid can never match
+the UTF-8 PO entry at runtime.
 
 Usage:
   python tools/i18n_audit.py --report
@@ -48,11 +50,53 @@ def _po_msgids() -> set[str]:
     return ids
 
 
-def _scan() -> tuple[Counter[str], Counter[str], list[tuple[str, int, str]]]:
+def _po_translations() -> dict[str, list[str]]:
+    """Map each msgid to every msgstr that follows it.
+
+    A minimal PO reader: enough for the editor catalog, including multi-line
+    msgid/msgstr. Duplicate msgids are kept as separate values so an empty
+    earlier entry cannot hide a translated later one.
+    """
+    if not PO.is_file():
+        raise SystemExit(f"missing PO: {PO}")
+    result: dict[str, list[str]] = {}
+    msgid = ""
+    msgstr = ""
+    field = ""
+    for line in PO.read_text(encoding="utf-8").splitlines() + [""]:
+        if line.startswith('msgid "'):
+            msgid = _decode(line[7:-1])
+            msgstr = ""
+            field = "id"
+        elif line.startswith('msgstr "'):
+            msgstr = _decode(line[8:-1])
+            field = "str"
+        elif line.startswith('"') and field == "id":
+            msgid += _decode(line[1:-1])
+        elif line.startswith('"') and field == "str":
+            msgstr += _decode(line[1:-1])
+        elif not line.strip() and field:
+            result.setdefault(msgid, []).append(msgstr)
+            msgid = ""
+            msgstr = ""
+            field = ""
+    return result
+
+
+def _scan() -> tuple[
+    Counter[str],
+    Counter[str],
+    list[tuple[str, int, str]],
+    list[tuple[str, int, str]],
+    list[tuple[str, int, str]],
+]:
     zh_by_file: Counter[str] = Counter()
     ttr_by_file: Counter[str] = Counter()
     missing: list[tuple[str, int, str]] = []
+    non_ascii: list[tuple[str, int, str]] = []
+    untranslated: list[tuple[str, int, str]] = []
     po_ids = _po_msgids()
+    po_translations = _po_translations()
     for path in sorted(ROOT.rglob("*")):
         if path.suffix not in {".cpp", ".h"} or not path.is_file():
             continue
@@ -64,9 +108,19 @@ def _scan() -> tuple[Counter[str], Counter[str], list[tuple[str, int, str]]]:
         for match in TTR_STATIC.finditer(text):
             ttr_by_file[rel] += 1
             msgid = _decode(match.group(1))
+            line = text[: match.start()].count("\n") + 1
             if msgid not in po_ids:
-                missing.append((rel, text[: match.start()].count("\n") + 1, msgid))
-    return zh_by_file, ttr_by_file, missing
+                missing.append((rel, line, msgid))
+            if any(ord(ch) > 127 for ch in msgid):
+                # TTR takes a String built from the narrow literal, which is
+                # decoded as Latin-1. Non-ASCII source characters therefore
+                # never match the UTF-8 PO msgid at runtime.
+                non_ascii.append((rel, line, msgid))
+            if msgid in po_translations and not any(
+                value.strip() for value in po_translations[msgid]
+            ):
+                untranslated.append((rel, line, msgid))
+    return zh_by_file, ttr_by_file, missing, non_ascii, untranslated
 
 
 def main() -> int:
@@ -76,7 +130,7 @@ def main() -> int:
     parser.add_argument("--json", type=Path, help="write the audit as JSON")
     args = parser.parse_args()
 
-    zh_by_file, ttr_by_file, missing = _scan()
+    zh_by_file, ttr_by_file, missing, non_ascii, untranslated = _scan()
     zh_total = sum(zh_by_file.values())
     ttr_total = sum(ttr_by_file.values())
     coverage = 100.0 * ttr_total / (ttr_total + zh_total) if (ttr_total + zh_total) else 100.0
@@ -98,6 +152,20 @@ def main() -> int:
         if len(missing) > 20:
             print(f"  ... and {len(missing) - 20} more")
 
+    if non_ascii:
+        print(f"non-ASCII TTR msgids: {len(non_ascii)}")
+        for rel, line, msgid in non_ascii[:20]:
+            print(f"  {rel}:{line}: {msgid!r}")
+        if len(non_ascii) > 20:
+            print(f"  ... and {len(non_ascii) - 20} more")
+
+    if untranslated:
+        print(f"empty PO msgstr: {len(untranslated)}")
+        for rel, line, msgid in untranslated[:20]:
+            print(f"  {rel}:{line}: {msgid}")
+        if len(untranslated) > 20:
+            print(f"  ... and {len(untranslated) - 20} more")
+
     if args.json:
         args.json.parent.mkdir(parents=True, exist_ok=True)
         args.json.write_text(
@@ -113,6 +181,12 @@ def main() -> int:
                     "missing_po": [
                         {"file": rel, "line": line, "msgid": msgid} for rel, line, msgid in missing
                     ],
+                    "non_ascii_ttr": [
+                        {"file": rel, "line": line, "msgid": msgid} for rel, line, msgid in non_ascii
+                    ],
+                    "empty_msgstr": [
+                        {"file": rel, "line": line, "msgid": msgid} for rel, line, msgid in untranslated
+                    ],
                 },
                 indent=2,
                 ensure_ascii=False,
@@ -122,8 +196,11 @@ def main() -> int:
         )
 
     if args.check:
-        ok = not missing
-        print(f"I18N_CHECK={'PASS' if ok else 'FAIL'} (missing={len(missing)})")
+        ok = not missing and not non_ascii and not untranslated
+        print(
+            f"I18N_CHECK={'PASS' if ok else 'FAIL'} "
+            f"(missing={len(missing)}, non_ascii={len(non_ascii)}, empty={len(untranslated)})"
+        )
         return 0 if ok else 1
     return 0
 

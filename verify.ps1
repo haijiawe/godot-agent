@@ -20,6 +20,9 @@ if (-not (Test-Path -LiteralPath $exe)) {
 & $python 'modules\agent\tools\check.py'
 if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
 
+& $python 'modules\agent\tools\i18n_audit.py' --check
+if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+
 & $python 'modules\agent\tests\g1_smoke.py' --exe $exe
 if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
 

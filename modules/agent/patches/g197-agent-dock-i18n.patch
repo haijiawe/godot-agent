@@ -1,8 +1,8 @@
 diff --git a/editor/translations/editor/zh_Hans.po b/editor/translations/editor/zh_Hans.po
-index f73cdd57..93a1d841 100644
+index f73cdd57..d3cb4e25 100644
 --- a/editor/translations/editor/zh_Hans.po
 +++ b/editor/translations/editor/zh_Hans.po
-@@ -24654,3 +24654,92 @@ msgstr "视频流播放器"
+@@ -24654,3 +24654,437 @@ msgstr "视频流播放器"
  msgid "SubViewport"
  msgstr "子视口"
  
@@ -15,16 +15,16 @@ index f73cdd57..93a1d841 100644
 +msgid "New Chat"
 +msgstr "新会话"
 +
-+msgid "Team —"
++msgid "Team -"
 +msgstr "团队 —"
 +
-+msgid "Agent host initializing…"
++msgid "Agent host initializing..."
 +msgstr "智能体宿主初始化中…"
 +
 +msgid "Agent host status"
 +msgstr "智能体宿主状态"
 +
-+msgid "No scene open · No changes"
++msgid "No scene open | No changes"
 +msgstr "未打开场景 · 尚无改动"
 +
 +msgid "More"
@@ -84,7 +84,7 @@ index f73cdd57..93a1d841 100644
 +msgid "Back to Chat to see the full context"
 +msgstr "回到对话页，查看完整上下文"
 +
-+msgid "Search…"
++msgid "Search..."
 +msgstr "搜索…"
 +
 +msgid "Filter sessions by title; the current session is always kept"
@@ -95,3 +95,348 @@ index f73cdd57..93a1d841 100644
 +
 +msgid "Delete the current session; at least one session must remain"
 +msgstr "删除当前会话；至少保留一个会话"
++
++# Agent model settings (modules/agent)
++
++msgid "Model Settings"
++msgstr "模型配置"
++
++msgid "Model"
++msgstr "模型"
++
++msgid "Mode & Cache"
++msgstr "模式与缓存"
++
++msgid "Built-in provider catalog, or Custom Endpoint for any OpenAI / Anthropic-compatible service."
++msgstr "内置提供商目录，或“自定义接口”接入任意 OpenAI / Anthropic 兼容服务。"
++
++msgid "Provider"
++msgstr "提供商"
++
++msgid "Custom Endpoint"
++msgstr "自定义接口"
++
++msgid "Protocol"
++msgstr "协议"
++
++msgid "OpenAI Compatible"
++msgstr "OpenAI 兼容"
++
++msgid "Anthropic Messages"
++msgstr "Anthropic 消息协议"
++
++msgid "The protocol is fixed for built-in providers; Custom Endpoint can use OpenAI-compatible or Anthropic Messages."
++msgstr "内置提供商的协议固定；自定义接口可选择 OpenAI 兼容或 Anthropic 消息协议。"
++
++msgid "Endpoint (base URL or full URL)"
++msgstr "接口地址（基础地址或完整地址均可）"
++
++msgid "A base URL ending at /v1 is enough; pasting a full /chat/completions or /messages URL is normalized on save."
++msgstr "只填到 /v1 也可以；粘贴 /chat/completions 或 /messages 全文时保存会自动还原。"
++
++msgid "The editor appends the chat and model-catalog paths automatically; pasting a full chat URL is normalized back to the base URL."
++msgstr "程序会自动拼接对话路径和模型目录路径；粘贴完整对话地址也会自动还原为基础地址。"
++
++msgid "API Key"
++msgstr "接口密钥"
++
++msgid "This endpoint does not require an API key (local service)"
++msgstr "此接口不需要接口密钥（本机服务）"
++
++msgid "Only shown for Custom Endpoint; built-in provider key requirements come from the catalog."
++msgstr "仅自定义接口显示；内置提供商的密钥要求由目录决定。"
++
++msgid "Fallback model and retry policy; most users can keep the defaults"
++msgstr "降级模型与重试策略；大多数用户保持默认即可"
++
++msgid "Fallback Model (optional)"
++msgstr "降级模型（可选）"
++
++msgid "Retry once if the primary model connection/request fails"
++msgstr "主模型连接/请求失败时自动重试一次"
++
++msgid "Fallback model name under the same endpoint; leave empty to disable fallback"
++msgstr "同一个接口地址下的备用模型名；留空表示不降级"
++
++msgid "Retry Policy"
++msgstr "重试策略"
++
++msgid "Default (transient errors only)"
++msgstr "默认（仅临时错误）"
++
++msgid "Always (retry same or fallback model)"
++msgstr "总是（同模型或降级模型重试）"
++
++msgid "Off (no retry on failure)"
++msgstr "关闭（失败不重试）"
++
++msgid "Only affects connection/streaming failures before the first chunk; requests are not replayed after content arrives"
++msgstr "只影响首包前的连接/流式响应失败；已经收到正文后不会重放请求"
++
++msgid "Default Model"
++msgstr "默认模型"
++
++msgid "Not configured"
++msgstr "未配置"
++
++msgid "Manage Models..."
++msgstr "管理模型…"
++
++msgid "Fetch server models, add model IDs manually, test chat"
++msgstr "获取服务端模型、手动添加模型标识、测试对话"
++
++msgid "Settings only handle connectivity; switch models per chat above the composer."
++msgstr "设置只负责接入；日常切换在聊天输入框上方，按会话生效。"
++
++msgid "Manage Models"
++msgstr "管理模型"
++
++msgid "Fetching models replaces the list with the server catalog; manually added IDs are kept. Save settings to make the selected model the default."
++msgstr "获取模型会用服务端目录替换列表；手动添加的标识会保留。选择后保存设置即成为默认模型。"
++
++msgid "Model Catalog"
++msgstr "模型目录"
++
++msgid "Fetch Models"
++msgstr "获取模型"
++
++msgid "Request /models with the current base URL and key; on success, replace the catalog with server models"
++msgstr "用当前基础地址和密钥请求 /models，成功后用服务端模型替换目录"
++
++msgid "Test Chat"
++msgstr "测试对话"
++
++msgid "Send a minimal request to the current chat endpoint to verify the URL, key, and model"
++msgstr "向当前对话地址发送一条最小请求，验证地址、密钥和模型是否真的可用"
++
++msgid "Select a model, or enter a model ID"
++msgstr "选择模型，或直接输入模型标识"
++
++msgid "Model ID"
++msgstr "模型标识"
++
++msgid "Select from the list, or enter e.g. gpt-4o"
++msgstr "选择列表，或直接输入例如 gpt-4o"
++
++msgid "Use"
++msgstr "使用"
++
++msgid "Add the entered model ID to the catalog and select it"
++msgstr "把输入的模型标识加入目录并选中"
++
++msgid "Max Steps"
++msgstr "最大步数"
++
++msgid "Context Budget (tokens)"
++msgstr "上下文预算（词元）"
++
++msgid "Visual Evidence"
++msgstr "视觉证据"
++
++msgid "Auto (send tool screenshots per model capabilities)"
++msgstr "自动（按模型能力表发送工具截图）"
++
++msgid "Always (send even if capabilities do not declare vision)"
++msgstr "总是（即使能力表未声明视觉也发送）"
++
++msgid "Off (do not send images to the model)"
++msgstr "关闭（不向模型发送图片）"
++
++msgid "Controls whether tool screenshots are sent as image content; off saves tokens but the model cannot see the screen"
++msgstr "控制工具截图是否作为图片内容发给模型；关闭可省词元，但模型看不到画面"
++
++msgid "Auto follows the model capability table; Always ignores the vision flag; this switch only controls the send policy."
++msgstr "自动模式遵守模型能力表；总是模式会忽略视觉能力标记；开关只控制发送策略。"
++
++msgid "Max Images per Step"
++msgstr "每步最多发送图片"
++
++msgid "Maximum tool screenshots attached to one step; 0 disables images without changing the vision switch"
++msgstr "单步最多附带几张工具截图；0 表示不发送图片，不改视觉开关"
++
++msgid "Max Images per Turn"
++msgstr "每轮最多发送图片"
++
++msgid "Maximum tool screenshots across all steps of one prompt; 0 means unlimited, bounded only by the per-step limit"
++msgstr "一次提问的所有步骤合计最多发送几张工具截图；0 表示不限，只受每步上限约束"
++
++msgid "Max Requests per Minute"
++msgstr "每分钟最多请求"
++
++msgid "Maximum model requests per session per minute; 0 means unlimited; over the limit the request waits in a rate-limited state"
++msgstr "每个会话每分钟最多发起几次模型请求；0 表示不限；超限时停在限流状态，不发出请求"
++
++msgid "Session Cost Budget (USD, 0 = unlimited)"
++msgstr "会话成本预算（美元，0 表示不限）"
++
++msgid "Estimates cost from input/output prices; once the limit is reached, the next request is blocked without discarding received answers"
++msgstr "按输入/输出单价累计估算成本；达到上限后阻止下一次模型请求，不丢弃已经收到的回答"
++
++msgid "Model Response Cache"
++msgstr "模型响应缓存"
++
++msgid "Enable exact-request cache"
++msgstr "启用精确请求缓存"
++
++msgid "Only caches final answers with no tool calls and no images; hits require the same endpoint, key, and request body"
++msgstr "只缓存无工具调用、无图片的最终回答；相同接口地址、密钥和请求体才会命中"
++
++msgid "Cache TTL (seconds, 0 = never expires)"
++msgstr "缓存有效期（秒，0 表示不过期）"
++
++msgid "Max Cache Entries"
++msgstr "缓存最多保留条数"
++
++msgid "Cache: disabled"
++msgstr "缓存：未启用"
++
++msgid "Clear Response Cache"
++msgstr "清空响应缓存"
++
++msgid "Discard all cached answers immediately; model settings are unchanged"
++msgstr "立即丢弃所有缓存回答；不会修改模型配置"
++
++msgid "Model capabilities: not declared"
++msgstr "模型能力：未声明"
++
++msgid "From the model capability table; when tool capability is off, requests omit tool descriptions"
++msgstr "来自模型能力表；工具能力关闭时请求不携带工具描述"
++
++msgid "Work Mode (team and roles)"
++msgstr "工作模式（团队与职责）"
++
++msgid "Game Development (gameplay, levels, narrative, art, QA)"
++msgstr "游戏开发（玩法·关卡·叙事·美术·测试）"
++
++msgid "Engine Development (source, rendering, physics, build, patches)"
++msgstr "引擎开发（源码·渲染·物理·构建·补丁）"
++
++msgid "Project Policy (follow .agent/team_policy.json)"
++msgstr "项目策略（跟随 .agent/team_policy.json）"
++
++msgid "Mode determines team roles, responsibilities, and work prompts; the tier separately controls write access. Switching modes resets every session's current role to that mode's default lead."
++msgstr "模式决定团队角色、职责和工作提示；权限档位单独决定能不能写。切模式会把所有会话的当前角色重置为该模式的默认负责人。"
++
++msgid "Agent permissions for this editor session"
++msgstr "本次编辑器的智能体权限"
++
++msgid "Read-only"
++msgstr "只读"
++
++msgid "Writable (each tool write needs approval)"
++msgstr "可写（工具写入需逐次批准）"
++
++msgid "Dangerous (runtime control / input injection)"
++msgstr "危险（运行时控制/输入注入）"
++
++msgid "Full (no confirmation; subagents also full)"
++msgstr "全权（不确认；子代理同样全权）"
++
++msgid "Full mode skips write confirmation and team approval and gives subagents all tools; applies only to this editor process."
++msgstr "全权模式会跳过写入确认和团队审批，并让子代理直接使用全部工具；只对本次编辑器进程生效。"
++
++msgid "Team Policy (project-level)"
++msgstr "团队策略（项目级）"
++
++msgid "Reload Project Policy (switch to Project Policy mode)"
++msgstr "重载项目策略（切到项目策略模式）"
++
++msgid "Read .agent/team_policy.json and switch work mode to Project Policy; if the file is invalid, all tools are denied"
++msgstr "读取 .agent/team_policy.json 并把工作模式切到项目策略；文件无效时全部工具被拒绝"
++
++msgid "When Work Mode is Project Policy, roles decide which tools this session can see and run; deny overrides allow, and tools not matched by an allow rule are denied by default."
++msgstr "工作模式选“项目策略”时，角色决定本会话可见和可执行的工具；拒绝优先于允许，未匹配允许规则的工具默认拒绝。"
++
++msgid "Rename Session"
++msgstr "重命名会话"
++
++msgid "Session Title"
++msgstr "会话标题"
++
++msgid "Enter a session title"
++msgstr "输入会话标题"
++
++msgid "Delete Session"
++msgstr "删除会话"
++
++msgid "Clear Finished Sessions"
++msgstr "清空已结束的会话"
++
++msgid "Card Details"
++msgstr "卡片详情"
++
++msgid "Edit Arguments and Retry"
++msgstr "编辑参数并重试"
++
++msgid "Edit the arguments of this failed call and run it again"
++msgstr "修改这次失败调用的参数后再执行"
++
++msgid "Edit Tool Arguments"
++msgstr "编辑工具参数"
++
++msgid "Arguments must be an object. Only edit the arguments, not the tool name or call ID."
++msgstr "参数必须是对象。只改参数，不改工具名和调用标识。"
++
++msgid "Drop a node / file / resource / property onto the agent"
++msgstr "把节点 / 文件 / 资源 / 参数交给智能体"
++
++msgid "Release to insert it into the composer; it will not send automatically"
++msgstr "松开后填入输入框，不会自动发送"
++
++# Agent model settings tooltips (modules/agent)
++
++msgid "Chat view can switch models per session from the current provider's catalog."
++msgstr "聊天区可以从当前提供商的模型目录为单个会话切换模型"
++
++msgid "Select a model; when none is selected, the model ID below is used"
++msgstr "选择模型；没有选中时使用下面输入的模型标识"
++
++# Agent model settings status (modules/agent)
++
++msgid "Ask Every Time"
++msgstr "始终询问"
++
++msgid "Auto Approve"
++msgstr "自动审批"
++
++msgid "Allow All"
++msgstr "全部允许"
++
++msgid "Source: built-in"
++msgstr "来源：内置"
++
++msgid "Source: manual override"
++msgstr "来源：手动覆盖"
++
++msgid "Source: not catalogued (treated as compatible)"
++msgstr "来源：未收录（按兼容处理）"
++
++msgid "Model capabilities: tools %s | vision %s | context %s | %s"
++msgstr "模型能力：工具 %s · 视觉 %s · 上下文 %s · %s"
++
++msgid "supported"
++msgstr "支持"
++
++msgid "not supported"
++msgstr "不支持"
++
++msgid "Cache entries %d, hits %d, misses %d, stores %d, evictions %d, expired %d"
++msgstr "缓存条目 %d，命中 %d，未命中 %d，写入 %d，淘汰 %d，过期 %d"
++
++msgid "Current agent permission: %s. Reads run automatically; writes follow the selected policy."
++msgstr "当前智能体权限：%s。读取自动执行，写入按所选策略确认。"
++
++msgid "Failed to change permission: %s"
++msgstr "权限切换失败：%s"
++
++msgid "Switched to %s permission."
++msgstr "已切换到%s权限。"
++
++msgid "The API base URL cannot be empty and must start with http:// or https://."
++msgstr "接口基础地址不能为空，且必须以 http:// 或 https:// 开头。"
++
++msgid "Model ID cannot be empty; select one from the list or enter it."
++msgstr "模型标识不能为空；请从列表选择或直接输入。"
++
++msgid "Failed to switch work mode: %s"
++msgstr "工作模式切换失败：%s"
