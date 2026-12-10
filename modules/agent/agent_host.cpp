@@ -1,0 +1,6671 @@
+#include "agent_host.h"
+
+#include <cstring>
+
+#include "core/config/engine.h"
+#include "core/config/project_settings.h"
+#include "core/core_bind.h"
+#include "core/error/error_macros.h"
+#include "core/io/dir_access.h"
+#include "core/io/file_access.h"
+#include "core/io/image.h"
+#include "core/io/json.h"
+#include "core/object/callable_mp.h"
+#include "core/object/class_db.h"
+#include "core/object/message_queue.h"
+#include "core/object/undo_redo.h"
+#include "core/os/os.h"
+#include "core/os/time.h"
+#include "core/variant/array.h"
+#include "core/errors.h"
+#include "external/external_server.h"
+#include "logs/log_tail.h"
+#include "llm/llm_providers.h"
+#include "project/acceptance.h"
+#include "register_tools.h"
+#include "runtime/runtime_manager.h"
+#include "scene/scene_query.h"
+#include "visual/execution_presentation.h"
+#include "visual/preview_service.h"
+#include "scene/main/node.h"
+#include "scene/main/scene_tree.h"
+#include "servers/display/display_server.h"
+#include "workspace/text.h"
+
+#ifdef TOOLS_ENABLED
+#include "editor/docks/editor_dock_manager.h"
+#include "editor/editor_data.h"
+#include "editor/editor_interface.h"
+#include "editor/editor_node.h"
+#include "editor/file_system/editor_file_system.h"
+#include "editor/scene/editor_scene_tabs.h"
+#include "editor/script/script_editor_plugin.h"
+#include "editor/settings/editor_settings.h"
+#include "editor/editor_undo_redo_manager.h"
+#include "ui/agent_dock.h"
+#endif
+
+namespace agent {
+
+AgentHost *AgentHost::singleton = nullptr;
+
+namespace {
+
+String _user_attachment_mime(const String &p_path) {
+	const String ext = p_path.get_extension().to_lower();
+	if (ext == "png") {
+		return "image/png";
+	}
+	if (ext == "jpg" || ext == "jpeg") {
+		return "image/jpeg";
+	}
+	if (ext == "webp") {
+		return "image/webp";
+	}
+	if (ext == "pdf") {
+		return "application/pdf";
+	}
+	if (ext == "wav") {
+		return "audio/wav";
+	}
+	if (ext == "mp3") {
+		return "audio/mpeg";
+	}
+	if (ext == "mp4" || ext == "m4v") {
+		return "video/mp4";
+	}
+	if (ext == "webm") {
+		return "video/webm";
+	}
+	if (ext == "mov") {
+		return "video/quicktime";
+	}
+	return String();
+}
+
+String _user_attachment_kind(const String &p_mime, const String &p_path, const String &p_hint) {
+	if (p_hint == "image" || p_hint == "audio" || p_hint == "pdf" || p_hint == "video") {
+		return p_hint;
+	}
+	if (p_mime.begins_with("image/")) {
+		return "image";
+	}
+	if (p_mime.begins_with("audio/")) {
+		return "audio";
+	}
+	if (p_mime == "application/pdf") {
+		return "pdf";
+	}
+	if (p_mime.begins_with("video/")) {
+		return "video";
+	}
+	return String();
+}
+
+String _user_audio_format(const String &p_mime, const String &p_path) {
+	const String ext = p_path.get_extension().to_lower();
+	if (ext == "wav" || p_mime == "audio/wav") {
+		return "wav";
+	}
+	if (ext == "mp3" || p_mime == "audio/mpeg") {
+		return "mp3";
+	}
+	return String();
+}
+
+Array _normalize_user_attachment_args(const Array &p_attachments) {
+	Array out;
+	for (int i = 0; i < p_attachments.size() && out.size() < 8; i++) {
+		String path;
+		String base64;
+		String mime;
+		String kind_hint;
+		String filename;
+		String format;
+		int width = 0;
+		int height = 0;
+		if (p_attachments[i].get_type() == Variant::STRING) {
+			path = String(p_attachments[i]).strip_edges();
+		} else if (p_attachments[i].get_type() == Variant::DICTIONARY) {
+			const Dictionary raw = p_attachments[i];
+			path = String(raw.get("path", "")).strip_edges();
+			base64 = String(raw.get("base64", "")).strip_edges();
+			mime = String(raw.get("mime", "")).strip_edges().to_lower();
+			filename = String(raw.get("filename", "")).strip_edges();
+			format = String(raw.get("format", "")).strip_edges().to_lower();
+			kind_hint = String(raw.get("kind", "")).strip_edges().to_lower();
+			const String type_value = String(raw.get("type", "")).strip_edges().to_lower();
+			if (!type_value.is_empty()) {
+				if (type_value.contains("/")) {
+					if (mime.is_empty()) {
+						mime = type_value;
+					}
+				} else if (kind_hint.is_empty()) {
+					kind_hint = type_value;
+				}
+			}
+			width = int(raw.get("width", 0));
+			height = int(raw.get("height", 0));
+		} else {
+			continue;
+		}
+		if (path.begins_with("res://") || path.begins_with("user://")) {
+			path = path.simplify_path();
+		} else if (!path.is_empty() && !path.contains(":")) {
+			path = "res://" + path;
+		}
+		if (mime.is_empty() && !path.is_empty()) {
+			mime = _user_attachment_mime(path);
+		}
+		String kind = _user_attachment_kind(mime, path, kind_hint);
+		if (kind.is_empty()) {
+			continue;
+		}
+		if (mime.is_empty()) {
+			if (kind == "image") {
+				mime = "image/png";
+			} else if (kind == "audio") {
+				mime = "audio/wav";
+			} else if (kind == "pdf") {
+				mime = "application/pdf";
+			} else if (kind == "video") {
+				mime = "video/mp4";
+			}
+		}
+		if (kind == "audio") {
+			if (format.is_empty()) {
+				format = _user_audio_format(mime, path);
+			}
+			if (format != "wav" && format != "mp3") {
+				continue;
+			}
+		}
+		if (filename.is_empty() && !path.is_empty()) {
+			filename = path.get_file();
+		}
+		const int64_t raw_limit = kind == "image" ? 8 * 1024 * 1024 : 16 * 1024 * 1024;
+		const int64_t base64_limit = kind == "image" ? 12 * 1024 * 1024 : 24 * 1024 * 1024;
+		if (base64.is_empty()) {
+			if (path.is_empty()) {
+				continue;
+			}
+			Error error = OK;
+			const Vector<uint8_t> bytes = FileAccess::get_file_as_bytes(path, &error);
+			if (error != OK || bytes.is_empty() || int64_t(bytes.size()) > raw_limit) {
+				continue;
+			}
+			base64 = CoreBind::Marshalls::get_singleton()->raw_to_base64(bytes);
+			if (kind == "image" && (width <= 0 || height <= 0)) {
+				const Ref<Image> image = Image::load_from_file(path);
+				if (image.is_valid()) {
+					width = image->get_width();
+					height = image->get_height();
+				}
+			}
+		}
+		if (base64.is_empty() || int64_t(base64.length()) > base64_limit) {
+			continue;
+		}
+		Dictionary item;
+		item["kind"] = kind;
+		item["path"] = path;
+		item["mime"] = mime;
+		item["base64"] = base64;
+		if (!filename.is_empty()) {
+			item["filename"] = filename;
+		}
+		if (!format.is_empty()) {
+			item["format"] = format;
+		}
+		if (kind == "image" && width > 0 && height > 0) {
+			item["width"] = width;
+			item["height"] = height;
+		}
+		out.push_back(item);
+	}
+	return out;
+}
+
+} // namespace
+
+namespace {
+
+String _team_name_for_preset(const String &p_preset) {
+	if (p_preset == "godot-engine-team") {
+		return String::utf8("引擎研发团队");
+	}
+	if (p_preset == "godot-game-team") {
+		return String::utf8("游戏研发团队");
+	}
+	if (p_preset == "godot-team") {
+		return String::utf8("游戏制作团队");
+	}
+	return p_preset.is_empty() ? String::utf8("项目团队") : p_preset;
+}
+
+String _team_status_label(const String &p_status) {
+	if (p_status == "running") {
+		return String::utf8("运行中");
+	}
+	if (p_status == "done") {
+		return String::utf8("完成");
+	}
+	if (p_status == "failed") {
+		return String::utf8("失败");
+	}
+	if (p_status == "timeout") {
+		return String::utf8("超时");
+	}
+	if (p_status == "cancelled") {
+		return String::utf8("已取消");
+	}
+	if (p_status == "interrupted") {
+		return String::utf8("已中断");
+	}
+	return p_status.is_empty() ? String::utf8("待命") : p_status;
+}
+
+String _normalize_write_prefix(const String &p_path) {
+	String prefix = p_path.strip_edges().replace("\\", "/");
+	if (prefix == "res://" || prefix == "user://") {
+		return prefix;
+	}
+	if (!prefix.ends_with("/")) {
+		prefix += "/";
+	}
+	return prefix;
+}
+
+bool _path_inside_write_scope(const String &p_path, const Array &p_scope) {
+	const String normalized_path = p_path.replace("\\", "/");
+	// A lexical prefix check alone would let `res://scope/../outside` pass.
+	// Reject parent segments before comparing prefixes; the path resolver would
+	// otherwise normalize the token to a path outside the granted scope.
+	const Vector<String> segments = normalized_path.split("/");
+	for (int i = 0; i < segments.size(); i++) {
+		if (segments[i] == "..") {
+			return false;
+		}
+	}
+	for (int i = 0; i < p_scope.size(); i++) {
+		if (p_scope[i].get_type() != Variant::STRING) {
+			continue;
+		}
+		if (normalized_path.begins_with(_normalize_write_prefix(String(p_scope[i])))) {
+			return true;
+		}
+	}
+	return false;
+}
+
+bool _args_inside_write_scope(const Variant &p_value, const Array &p_scope, String &r_bad_path) {
+	if (p_value.get_type() == Variant::STRING) {
+		const String text = String(p_value);
+		int cursor = 0;
+		while (cursor < text.length()) {
+			const int res_at = text.find("res://", cursor);
+			const int user_at = text.find("user://", cursor);
+			int start = -1;
+			if (res_at >= 0 && user_at >= 0) {
+				start = MIN(res_at, user_at);
+			} else if (res_at >= 0) {
+				start = res_at;
+			} else if (user_at >= 0) {
+				start = user_at;
+			}
+			if (start < 0) {
+				break;
+			}
+			int end = start;
+			while (end < text.length()) {
+				const char32_t c = text[end];
+				if (c == ' ' || c == '\t' || c == '\r' || c == '\n' || c == '"' ||
+						c == '\'' || c == ')' || c == ']' || c == '}' || c == ',' || c == ';') {
+					break;
+				}
+				end++;
+			}
+			const String token = text.substr(start, end - start);
+			if (!_path_inside_write_scope(token, p_scope)) {
+				r_bad_path = token;
+				return false;
+			}
+			cursor = MAX(end, start + 1);
+		}
+		return true;
+	}
+	if (p_value.get_type() == Variant::ARRAY) {
+		const Array array = p_value;
+		for (int i = 0; i < array.size(); i++) {
+			if (!_args_inside_write_scope(array[i], p_scope, r_bad_path)) {
+				return false;
+			}
+		}
+		return true;
+	}
+	if (p_value.get_type() == Variant::DICTIONARY) {
+		const Dictionary dictionary = p_value;
+		for (const KeyValue<Variant, Variant> &E : dictionary) {
+			if (!_args_inside_write_scope(E.value, p_scope, r_bad_path)) {
+				return false;
+			}
+		}
+		return true;
+	}
+	return true;
+}
+
+String _read_memory_text(const String &p_path, int p_max_chars, bool &r_present, bool &r_truncated) {
+	r_present = FileAccess::exists(p_path);
+	r_truncated = false;
+	if (!r_present) {
+		return String();
+	}
+	Ref<FileAccess> file = FileAccess::open(p_path, FileAccess::READ);
+	if (file.is_null()) {
+		r_present = false;
+		return String();
+	}
+	String text = file->get_as_utf8_string();
+	if (text.length() > p_max_chars) {
+		text = text.substr(0, p_max_chars);
+		r_truncated = true;
+	}
+	return text;
+}
+
+Dictionary _memory_file(const String &p_path, int p_max_chars) {
+	bool present = false;
+	bool truncated = false;
+	String text = _read_memory_text(p_path, p_max_chars, present, truncated);
+	Dictionary info;
+	info["present"] = present;
+	info["path"] = p_path.get_file();
+	info["chars"] = text.length();
+	info["truncated"] = truncated;
+	info["content"] = text;
+	return info;
+}
+
+// Client token file: either [{"id":"alice","token":"..."}] or
+// {"alice":"...","bob":"..."}. Tokens are never logged.
+Error _load_external_clients_file(const String &p_path, Dictionary &r_clients, String &r_error) {
+	r_clients.clear();
+	r_error = String();
+	if (p_path.is_empty()) {
+		r_error = "empty clients file path";
+		return ERR_INVALID_PARAMETER;
+	}
+	Ref<FileAccess> file = FileAccess::open(p_path, FileAccess::READ);
+	if (file.is_null()) {
+		r_error = "cannot open " + p_path;
+		return ERR_FILE_CANT_OPEN;
+	}
+	JSON json;
+	const Error parse_error = json.parse(file->get_as_utf8_string());
+	file->close();
+	if (parse_error != OK) {
+		r_error = "invalid JSON: " + json.get_error_message();
+		return ERR_PARSE_ERROR;
+	}
+	const Variant data = json.get_data();
+	Array entries;
+	if (data.get_type() == Variant::ARRAY) {
+		entries = data;
+	} else if (data.get_type() == Variant::DICTIONARY) {
+		const Dictionary mapped = data;
+		const Array ids = mapped.keys();
+		for (int i = 0; i < ids.size(); i++) {
+			Dictionary entry;
+			entry["id"] = ids[i];
+			const Variant mapped_value = mapped[ids[i]];
+			if (mapped_value.get_type() == Variant::DICTIONARY) {
+				entry = mapped_value;
+				entry["id"] = ids[i];
+			} else {
+				entry["token"] = mapped_value;
+			}
+			entries.push_back(entry);
+		}
+	} else {
+		r_error = "clients file must be a JSON array or object";
+		return ERR_INVALID_DATA;
+	}
+	HashSet<String> seen_ids;
+	HashSet<String> seen_tokens;
+	for (int i = 0; i < entries.size(); i++) {
+		if (entries[i].get_type() != Variant::DICTIONARY) {
+			r_error = "client entry " + itos(i) + " is not an object";
+			return ERR_INVALID_DATA;
+		}
+		const Dictionary entry = entries[i];
+		const String client_id = String(entry.get("id", "")).strip_edges();
+		const String client_token = String(entry.get("token", ""));
+		if (client_id.is_empty() || client_token.is_empty()) {
+			r_error = "client entry " + itos(i) + " needs non-empty id and token";
+			return ERR_INVALID_DATA;
+		}
+		if (seen_tokens.has(client_token)) {
+			r_error = "duplicate token for client " + client_id;
+			return ERR_INVALID_DATA;
+		}
+		if (seen_ids.has(client_id)) {
+			r_error = "duplicate client id " + client_id;
+			return ERR_INVALID_DATA;
+		}
+		seen_ids.insert(client_id);
+		seen_tokens.insert(client_token);
+		// Keep optional policy fields (allow_tools/quota_limit/expires_at) for
+		// ExternalServer; tokens are still never logged.
+		Dictionary policy = entry;
+		policy["token"] = client_token;
+		r_clients[client_id] = policy;
+	}
+	if (r_clients.is_empty()) {
+		r_error = "clients file contains no clients";
+		return ERR_INVALID_DATA;
+	}
+	return OK;
+}
+
+} // namespace
+
+AgentHost *AgentHost::get_singleton() {
+	return singleton;
+}
+
+void AgentHost::_on_scene_version_changed(uint64_t p_history_object_id) {
+	uint64_t version = 2;
+	HashMap<uint64_t, uint64_t>::Iterator it = scene_versions.find(p_history_object_id);
+	if (it) {
+		it->value++;
+		version = it->value;
+	} else {
+		scene_versions.insert(p_history_object_id, 2);
+	}
+	Dictionary data;
+	data["history_object_id"] = int64_t(p_history_object_id);
+	data["scene_version"] = int64_t(version);
+	emit_event("scene", data);
+}
+
+void AgentHost::emit_event(const String &p_type, const Dictionary &p_data) {
+	constexpr int kMaxEventLog = 1024;
+	EventRecord record;
+	record.seq = next_event_seq++;
+	record.type = p_type;
+	record.data = p_data;
+	record.at_ms = OS::get_singleton() != nullptr ? uint64_t(OS::get_singleton()->get_ticks_msec()) : 0;
+	event_log.push_back(record);
+	if (event_log.size() > kMaxEventLog) {
+		event_log.remove_at(0);
+	}
+
+	if (event_file.is_null()) {
+		event_file = FileAccess::open(event_file_path, FileAccess::WRITE_READ);
+		if (event_file.is_valid()) {
+			event_file->seek_end();
+		}
+	}
+	if (event_file.is_null()) {
+		return;
+	}
+	if (event_file->get_length() > 8 * 1024 * 1024) {
+		event_file->close();
+		event_file = Ref<FileAccess>();
+		DirAccess::rename_absolute(event_file_path, event_file_path + ".1");
+		event_file = FileAccess::open(event_file_path, FileAccess::WRITE_READ);
+		if (event_file.is_null()) {
+			return;
+		}
+		event_file->seek_end();
+	}
+	Dictionary item;
+	item["seq"] = int64_t(record.seq);
+	item["type"] = record.type;
+	item["at_ms"] = int64_t(record.at_ms);
+	item["data"] = record.data;
+	event_file->store_line(JSON::stringify(item));
+	event_file->flush();
+}
+
+Array AgentHost::get_persisted_events(uint64_t p_since_seq, int p_limit) const {
+	Array out;
+	const int limit = CLAMP(p_limit, 1, 256);
+	bool truncated = false;
+	Array lines;
+	if (event_file.is_valid()) {
+		lines = read_last_lines(event_file, limit + 16, 8 * 1024 * 1024, truncated);
+	} else {
+		bool exists = false;
+		lines = read_last_lines(event_file_path, limit + 16, 8 * 1024 * 1024, truncated, exists);
+	}
+	if (lines.is_empty()) {
+		return out;
+	}
+	for (int i = lines.size() - 1; i >= 0 && out.size() < limit; i--) {
+		const String line = String(lines[i]).strip_edges();
+		if (line.is_empty()) {
+			continue;
+		}
+		JSON json;
+		const Error error = json.parse(line);
+		if (error != OK || json.get_data().get_type() != Variant::DICTIONARY) {
+			continue;
+		}
+		const Dictionary item = json.get_data();
+		if (uint64_t(int64_t(item.get("seq", 0))) <= p_since_seq) {
+			continue;
+		}
+		out.push_back(item);
+	}
+	// The file is read backwards to keep the newest events; reverse the page
+	// back into sequence order before returning it to a subscriber.
+	for (int i = 0; i < out.size() / 2; i++) {
+		Variant swap = out[i];
+		out[i] = out[out.size() - 1 - i];
+		out[out.size() - 1 - i] = swap;
+	}
+	return out;
+}
+
+uint64_t AgentHost::get_oldest_event_seq() const {
+	return event_log.is_empty() ? next_event_seq : event_log[0].seq;
+}
+
+Array AgentHost::get_events(uint64_t p_since_seq, int p_limit) const {
+	Array out;
+	const int limit = CLAMP(p_limit, 1, 256);
+	for (int i = 0; i < event_log.size(); i++) {
+		const EventRecord &record = event_log[i];
+		if (record.seq <= p_since_seq) {
+			continue;
+		}
+		if (out.size() >= limit) {
+			break;
+		}
+		Dictionary item;
+		item["seq"] = int64_t(record.seq);
+		item["type"] = record.type;
+		item["at_ms"] = int64_t(record.at_ms);
+		item["data"] = record.data;
+		out.push_back(item);
+	}
+	return out;
+}
+
+uint64_t AgentHost::_ensure_scene_version_connected(Node *p_scene_root) {
+#ifdef TOOLS_ENABLED
+	if (p_scene_root == nullptr) {
+		return 0;
+	}
+	EditorUndoRedoManager *manager = EditorUndoRedoManager::get_singleton();
+	if (manager == nullptr) {
+		return 0;
+	}
+	const int history_id = manager->get_history_id_for_object(p_scene_root);
+	UndoRedo *undo_redo = manager->get_history_undo_redo(history_id);
+	if (undo_redo == nullptr) {
+		return 0;
+	}
+	const uint64_t history_object_id = uint64_t(undo_redo->get_instance_id());
+	if (scene_versions.has(history_object_id)) {
+		return history_object_id;
+	}
+	if (undo_redo->connect("version_changed", callable_mp(this, &AgentHost::_on_scene_version_changed).bind(history_object_id)) == OK) {
+		scene_versions.insert(history_object_id, 1);
+		return history_object_id;
+	}
+#endif
+	return 0;
+}
+
+uint64_t AgentHost::get_scene_version(Node *p_scene_root) {
+	const uint64_t history_object_id = _ensure_scene_version_connected(p_scene_root);
+	HashMap<uint64_t, uint64_t>::Iterator it = scene_versions.find(history_object_id);
+	if (it) {
+		return it->value;
+	}
+	return 1;
+}
+
+AgentHost *AgentHost::create_singleton() {
+	if (singleton == nullptr) {
+		singleton = memnew(AgentHost);
+	}
+	return singleton;
+}
+
+void AgentHost::destroy_singleton() {
+	if (singleton != nullptr) {
+		singleton->deinitialize();
+		memdelete(singleton);
+		singleton = nullptr;
+	}
+}
+
+void AgentHost::_read_cmdline() {
+	const List<String> args = OS::get_singleton()->get_cmdline_args();
+	bool read_only_requested = false;
+	for (const String &arg : args) {
+		if (arg == "--agent-read-only") {
+			read_only_requested = true;
+		} else if (arg == "--agent-write") {
+			write_requested = true;
+		} else if (arg == "--agent-full") {
+			write_requested = true;
+			danger_requested = true;
+			full_requested = true;
+		} else if (arg == "--agent-allow-danger") {
+			write_requested = true;
+			danger_requested = true;
+		} else if (arg == "--agent-frame-smoke") {
+			frame_smoke = true;
+		} else if (arg == "--agent-contract-probe") {
+			contract_probe = true;
+		} else if (arg.begins_with("--agent-external-port=")) {
+			external_port = arg.substr(String("--agent-external-port=").length()).to_int();
+		} else if (arg.begins_with("--agent-external-bind=")) {
+			external_bind = arg.substr(String("--agent-external-bind=").length()).strip_edges();
+		} else if (arg.begins_with("--agent-external-token=")) {
+			external_token = arg.substr(String("--agent-external-token=").length());
+		} else if (arg.begins_with("--agent-external-clients-file=")) {
+			external_clients_file = arg.substr(String("--agent-external-clients-file=").length()).strip_edges();
+		} else if (arg.begins_with("--agent-external-tls-cert=")) {
+			external_tls_cert = arg.substr(String("--agent-external-tls-cert=").length());
+		} else if (arg.begins_with("--agent-external-tls-key=")) {
+			external_tls_key = arg.substr(String("--agent-external-tls-key=").length());
+		} else if (arg.begins_with("--agent-external-tls-client-ca=")) {
+			external_tls_client_ca = arg.substr(String("--agent-external-tls-client-ca=").length());
+		} else if (arg.begins_with("--agent-external-quota-file=")) {
+			external_quota_file = arg.substr(String("--agent-external-quota-file=").length());
+		} else if (arg.begins_with("--agent-external-quota-per-minute=")) {
+			external_quota_limit = arg.substr(String("--agent-external-quota-per-minute=").length()).to_int();
+		} else if (arg.begins_with("--agent-external-quota-window-seconds=")) {
+			external_quota_window_seconds = arg.substr(String("--agent-external-quota-window-seconds=").length()).to_int();
+		} else if (arg.begins_with("--agent-team-policy=")) {
+			team_policy_path = arg.substr(String("--agent-team-policy=").length()).strip_edges();
+		}
+	}
+	// An interactive editor is a working tool, not a spectator: start writable
+	// and keep every state-changing call behind the confirmation gate. Headless
+	// automation and exported games still start read-only unless a flag raises
+	// the tier. --agent-read-only is the explicit escape hatch for tests/CI.
+	host_tier = (editor_mode && !headless_mode) ? "write" : "read-only";
+	if (write_requested) {
+		host_tier = "write";
+	}
+	if (danger_requested) {
+		host_tier = "danger";
+	}
+	if (full_requested) {
+		host_tier = "full";
+	}
+	if (read_only_requested) {
+		host_tier = "read-only";
+	}
+	capabilities = CapabilitySet::from_tier(host_tier);
+}
+
+LlmAgent *AgentHost::_llm_for_chat(const String &p_chat_id, bool p_create) {
+	for (const KeyValue<String, LlmAgent *> &E : llm_agents) {
+		if (E.key == p_chat_id && E.value != nullptr) {
+			return E.value;
+		}
+	}
+	if (!p_create || p_chat_id.is_empty()) {
+		return nullptr;
+	}
+	if (llm_config_cache.is_empty()) {
+		// The host can be constructed before EditorSettings is ready. Retry here
+		// so a chat created later still inherits the saved endpoint/key instead
+		// of silently starting from provider defaults.
+		_load_llm_settings();
+	}
+	LlmAgent *agent = memnew(LlmAgent(this, &llm_cache));
+	llm_agents[p_chat_id] = agent;
+	if (!llm_config_cache.is_empty()) {
+		agent->configure(llm_config_cache);
+	}
+	// G173: the conversation owns its model choice. New chats start empty and
+	// inherit the global default (which is updated to the last explicit pick),
+	// while an existing chat restores its own model across editor restarts.
+	const String chat_model = chat_store.model_of(p_chat_id);
+	if (!chat_model.is_empty()) {
+		Dictionary model_option;
+		model_option["model"] = chat_model;
+		agent->configure(model_option);
+	}
+	agent->load_messages(chat_store.messages_of(p_chat_id), chat_store.approvals_of(p_chat_id), p_chat_id);
+	return agent;
+}
+
+LlmAgent *AgentHost::_llm_for_chat(const String &p_chat_id) const {
+	for (const KeyValue<String, LlmAgent *> &E : llm_agents) {
+		if (E.key == p_chat_id && E.value != nullptr) {
+			return E.value;
+		}
+	}
+	return nullptr;
+}
+
+bool AgentHost::_chat_exists(const String &p_chat_id) const {
+	if (p_chat_id.is_empty()) {
+		return false;
+	}
+	const Array chats = chat_store.list_chats();
+	for (int i = 0; i < chats.size(); i++) {
+		if (chats[i].get_type() != Variant::DICTIONARY) {
+			continue;
+		}
+		if (String(Dictionary(chats[i]).get("id", "")) == p_chat_id) {
+			return true;
+		}
+	}
+	return false;
+}
+
+void AgentHost::_ensure_active_llm() {
+	const String chat_id = chat_store.active_id();
+	llm = _llm_for_chat(chat_id, true);
+	if (llm != nullptr && llm_config_cache.is_empty()) {
+		// EditorSettings may not have existed when the agent was first created.
+		// Retry before the first turn so a saved endpoint/key is not lost.
+		_load_llm_settings();
+		if (!llm_config_cache.is_empty()) {
+			llm->configure(llm_config_cache);
+		}
+	}
+}
+
+void AgentHost::_destroy_llm_agent(const String &p_chat_id) {
+	LlmAgent *agent = _llm_for_chat(p_chat_id);
+	if (agent == nullptr) {
+		return;
+	}
+	if (llm == agent) {
+		llm = nullptr;
+	}
+	llm_agents.erase(p_chat_id);
+	memdelete(agent);
+}
+
+uint64_t AgentHost::_llm_revision_sum() const {
+	uint64_t sum = chat_preferences_revision + subagent_revision;
+	for (const KeyValue<String, LlmAgent *> &E : llm_agents) {
+		if (E.value != nullptr) {
+			sum += E.value->get_revision();
+		}
+	}
+	return sum;
+}
+
+void AgentHost::initialize() {
+	if (initialized) {
+		return;
+	}
+	recent_calls.clear();
+	initialized = true;
+	next_event_seq = 1;
+	const Array persisted = get_persisted_events(0, 256);
+	for (int i = 0; i < persisted.size(); i++) {
+		const Dictionary item = persisted[i];
+		const uint64_t seq = uint64_t(int64_t(item.get("seq", 0)));
+		if (seq >= next_event_seq) {
+			next_event_seq = seq + 1;
+		}
+	}
+	editor_mode = Engine::get_singleton()->is_editor_hint();
+	const DisplayServer *display_server = DisplayServer::get_singleton();
+	headless_mode = display_server != nullptr && display_server->get_name() == "headless";
+	_read_cmdline();
+	path_sandbox.init();
+	project_root = path_sandbox.project_root_path();
+	PreviewService::set_project_root(project_root);
+	_load_team_policy();
+	chat_store.initialize(project_root);
+	_load_visual_history(chat_store.active_id());
+	const Dictionary project_prefs = chat_store.project_preferences();
+	const String saved_mode = String(project_prefs.get("work_mode", "")).strip_edges();
+	if (saved_mode == "game" || saved_mode == "engine") {
+		const String preset = saved_mode == "game" ? String("godot-game-team") : String("godot-engine-team");
+		String preset_error;
+		if (team_policy.apply_builtin_preset(preset, preset_error)) {
+			work_mode = saved_mode;
+		} else {
+			print_line("AGENT_WORK_MODE_RESTORE_ERROR " + preset_error);
+			work_mode = team_policy.get_preset() == "godot-engine-team" ? "engine" : (team_policy.get_preset() == "godot-game-team" ? "game" : "project");
+		}
+	} else if (saved_mode == "project") {
+		work_mode = "project";
+	} else if (team_policy.get_preset() == "godot-game-team") {
+		work_mode = "game";
+	} else if (team_policy.get_preset() == "godot-engine-team") {
+		work_mode = "engine";
+	} else {
+		work_mode = "project";
+	}
+	_restore_team_history();
+	code_service.initialize(project_root);
+	git_service.initialize(project_root);
+	runtime = memnew(RuntimeManager(this));
+	if (runtime != nullptr) {
+		runtime->initialize();
+	}
+	llm = nullptr;
+	_ensure_active_llm();
+	_load_llm_settings();
+	register_g0_tools(registry);
+	if (contract_probe) {
+		register_probe_tools(registry);
+	}
+	default_session_id = String();
+	AgentSession *default_session = _create_session(host_tier, true);
+	if (default_session != nullptr) {
+		default_session_id = default_session->id;
+	}
+	if (external_port > 0) {
+		// The same localhost bridge serves editor and exported games. Tool
+		// visibility still follows the host tier and editor_mode, so a game
+		// process only exposes runtime tools.
+		Dictionary external_clients;
+		bool clients_ok = true;
+		if (!external_clients_file.is_empty()) {
+			if (!external_token.is_empty()) {
+				print_line("AGENT_EXTERNAL_CLIENTS_ERROR clients file and single token are mutually exclusive");
+				clients_ok = false;
+			} else {
+				String clients_error;
+				if (_load_external_clients_file(external_clients_file, external_clients, clients_error) != OK) {
+					print_line("AGENT_EXTERNAL_CLIENTS_ERROR " + clients_error);
+					clients_ok = false;
+				}
+			}
+		}
+		if (clients_ok) {
+			external = memnew(ExternalServer(this));
+			if (external->start(external_port, external_token, external_tls_cert, external_tls_key,
+						external_tls_client_ca, external_quota_file, external_quota_limit, external_quota_window_seconds,
+						external_bind, external_clients)) {
+				print_line("AGENT_EXTERNAL_LISTENING port=" + itos(external_port) +
+						" bind=" + external_bind +
+						" tls=" + (external_tls_cert.is_empty() ? "0" : "1") +
+						" mtls=" + (external_tls_client_ca.is_empty() ? "0" : "1") +
+						" quota=" + (external_quota_file.is_empty() ? "connection" : "persistent") +
+						" clients=" + itos(external_clients.size()) +
+						" limit=" + itos(external_quota_limit));
+			} else {
+				print_line("AGENT_EXTERNAL_LISTEN_FAILED port=" + itos(external_port));
+				memdelete(external);
+				external = nullptr;
+			}
+		}
+	}
+	if (MessageQueue::get_singleton() != nullptr) {
+		MessageQueue::get_singleton()->push_callable(callable_mp(this, &AgentHost::_deferred_attach));
+	} else {
+		_deferred_attach();
+	}
+}
+
+void AgentHost::deinitialize() {
+	if (!initialized) {
+		return;
+	}
+	initialized = false;
+	_save_visual_history();
+	chat_store.save();
+	if (event_file.is_valid()) {
+		event_file->flush();
+		event_file->close();
+		event_file = Ref<FileAccess>();
+	}
+	if (frame_hooked && SceneTree::get_singleton() != nullptr) {
+		SceneTree::get_singleton()->disconnect("process_frame", callable_mp(this, &AgentHost::_on_process_frame));
+		frame_hooked = false;
+	}
+#ifdef TOOLS_ENABLED
+	for (const KeyValue<uint64_t, uint64_t> &E : scene_versions) {
+		Object *object = ObjectDB::get_instance(ObjectID(E.key));
+		UndoRedo *undo_redo = Object::cast_to<UndoRedo>(object);
+		if (undo_redo != nullptr) {
+			undo_redo->disconnect("version_changed", callable_mp(this, &AgentHost::_on_scene_version_changed).bind(E.key));
+		}
+	}
+	scene_versions.clear();
+#endif
+
+	if (external != nullptr) {
+		memdelete(external);
+		external = nullptr;
+	}
+
+	Vector<String> session_ids;
+	for (const KeyValue<String, AgentSession *> &E : sessions) {
+		session_ids.push_back(E.key);
+	}
+	for (int i = 0; i < session_ids.size(); i++) {
+		AgentSession *session = _find_session(session_ids[i]);
+		if (session != nullptr) {
+			_destroy_session(session);
+		}
+	}
+	sessions.clear();
+	default_session_id = String();
+	game_commands.clear();
+
+	// Resource refs must be dropped while the ResourceLoader / ObjectDB are
+	// still alive; doing it after engine teardown turns a clean quit into a
+	// shutdown crash.
+	import_queue.clear();
+	resource_store.clear();
+	scene_node_store.clear();
+	engine_object_store.clear();
+
+	for (const KeyValue<String, Confirmation *> &E : confirmations) {
+		memdelete(E.value);
+	}
+	confirmations.clear();
+	audit.clear();
+	audit_order.clear();
+
+	registry = ToolRegistry();
+	call_times_us.clear();
+	frame_times_us.clear();
+	clear_scene_cache();
+	Vector<String> subagent_ids;
+	for (const KeyValue<String, Subagent *> &E : subagents) {
+		subagent_ids.push_back(E.key);
+	}
+	for (int i = 0; i < subagent_ids.size(); i++) {
+		_destroy_subagent(subagent_ids[i]);
+	}
+	subagents.clear();
+	subagent_roles.clear();
+	team_dispatch_pending.clear();
+	for (const KeyValue<String, LlmAgent *> &E : llm_agents) {
+		if (E.value != nullptr) {
+			memdelete(E.value);
+		}
+	}
+	llm_agents.clear();
+	llm = nullptr;
+	llm_config_cache.clear();
+	recent_calls.clear();
+	if (runtime != nullptr) {
+		runtime->shutdown();
+		memdelete(runtime);
+		runtime = nullptr;
+	}
+}
+
+AgentSession *AgentHost::_create_session(const String &p_tier, bool p_default) {
+	const CapabilitySet requested = CapabilitySet::from_tier(p_tier);
+	if (requested.is_empty()) {
+		return nullptr;
+	}
+	AgentSession *session = memnew(AgentSession);
+	session->id = "s" + itos(int64_t(++session_counter));
+	session->tier = p_tier;
+	session->mode = _mode_name();
+	session->capabilities = requested.intersect(capabilities);
+	session->max_tier = CapabilitySet::effective_tier_rank(p_tier, host_tier);
+	session->created_ms = OS::get_singleton()->get_ticks_msec();
+	sessions[session->id] = session;
+	if (p_default) {
+		default_session_id = session->id;
+	}
+	return session;
+}
+
+AgentSession *AgentHost::_find_session(const String &p_id) const {
+	HashMap<String, AgentSession *>::ConstIterator it = sessions.find(p_id);
+	if (!it) {
+		return nullptr;
+	}
+	return it->value;
+}
+
+void AgentHost::_destroy_session(AgentSession *p_session) {
+	if (p_session == nullptr) {
+		return;
+	}
+	if (p_session->write_active) {
+		p_session->write_active = false;
+		p_session->write_tool = String();
+	}
+	if (runtime != nullptr) {
+		runtime->stop_session_runs(p_session->id);
+	}
+	import_queue.release_session(p_session->id);
+	task_store.release_session(p_session->id);
+	resource_store.release_session(p_session->id);
+	scene_node_store.release_session(p_session->id);
+	engine_object_store.release_session(p_session->id);
+	discard_staged_files(p_session->id);
+	sessions.erase(p_session->id);
+	if (default_session_id == p_session->id) {
+		default_session_id = String();
+	}
+	_invalidate_tool_cache();
+	memdelete(p_session);
+}
+
+String AgentHost::_canonical_stage_path(const String &p_path) const {
+	String path = p_path.replace("\\", "/").strip_edges();
+	if (path.begins_with("res://") || path.begins_with("user://")) {
+		return path.simplify_path();
+	}
+	if (path.is_absolute_path()) {
+		const String root_path = path_sandbox.project_root_path();
+		if (!root_path.is_empty()) {
+			const String root = root_path.replace("\\", "/").trim_suffix("/");
+			if (path == root) {
+				return "res://";
+			}
+			if (path.begins_with(root + "/")) {
+				return "res://" + path.substr(root.length() + 1);
+			}
+		}
+		return path;
+	}
+	return ("res://" + path.trim_prefix("./")).simplify_path();
+}
+
+String AgentHost::_staged_key(const String &p_session_id, const String &p_logical) const {
+	return p_session_id + "|" + _canonical_stage_path(p_logical);
+}
+
+bool AgentHost::stage_text_file(const String &p_session_id, const String &p_logical, const String &p_absolute,
+		const String &p_before_text, bool p_before_exists, bool p_before_bom, const String &p_after_text,
+		bool p_after_exists, bool p_bom, String &r_error) {
+	if (p_session_id.is_empty()) {
+		r_error = "session is required";
+		return false;
+	}
+	const String logical = _canonical_stage_path(p_logical);
+	if (logical.is_empty() || p_absolute.is_empty()) {
+		r_error = "staged file needs a logical and absolute path";
+		return false;
+	}
+	const String key = _staged_key(p_session_id, logical);
+	StagedFile *existing = staged_files.getptr(key);
+	if (existing != nullptr) {
+		// Keep the original before-image: the review page and undo must go back
+		// to the first pre-agent state, not the intermediate staged state.
+		existing->absolute = p_absolute;
+		existing->after_text = p_after_text;
+		existing->after_exists = p_after_exists;
+		existing->bom = p_bom;
+		return true;
+	}
+	StagedFile staged;
+	staged.logical = logical;
+	staged.absolute = p_absolute;
+	staged.before_text = p_before_text;
+	staged.before_exists = p_before_exists;
+	staged.before_bom = p_before_bom;
+	staged.after_text = p_after_text;
+	staged.after_exists = p_after_exists;
+	staged.bom = p_bom;
+	staged_files.insert(key, staged);
+	return true;
+}
+
+bool AgentHost::get_staged_text(const String &p_session_id, const String &p_path, String &r_text,
+		bool &r_exists, bool *r_bom) const {
+	const String key = _staged_key(p_session_id, p_path);
+	const StagedFile *staged = staged_files.getptr(key);
+	if (staged == nullptr) {
+		return false;
+	}
+	r_exists = staged->after_exists;
+	r_text = staged->after_exists ? staged->after_text : String();
+	if (r_bom != nullptr) {
+		*r_bom = staged->bom;
+	}
+	return true;
+}
+
+bool AgentHost::has_staged_file(const String &p_session_id, const String &p_path) const {
+	return staged_files.has(_staged_key(p_session_id, p_path));
+}
+
+void AgentHost::stage_resource_save(const String &p_session_id, const String &p_logical, int p_handle,
+		const String &p_path) {
+	if (p_session_id.is_empty() || p_handle <= 0 || p_path.is_empty()) {
+		return;
+	}
+	StagedResourceSave pending;
+	pending.handle = p_handle;
+	pending.path = p_path;
+	staged_resource_saves[_staged_key(p_session_id, p_logical)] = pending;
+}
+
+void AgentHost::discard_staged_resource_saves(const String &p_session_id, const String &p_path) {
+	Vector<String> keys;
+	if (p_path.is_empty()) {
+		const String prefix = p_session_id + "|";
+		for (const KeyValue<String, StagedResourceSave> &entry : staged_resource_saves) {
+			if (entry.key.begins_with(prefix)) {
+				keys.push_back(entry.key);
+			}
+		}
+	} else {
+		const String key = _staged_key(p_session_id, p_path);
+		if (staged_resource_saves.has(key)) {
+			keys.push_back(key);
+		}
+	}
+	for (int i = 0; i < keys.size(); i++) {
+		staged_resource_saves.erase(keys[i]);
+	}
+}
+
+void AgentHost::stage_scene_save(const String &p_session_id, const String &p_logical, int p_scene_index,
+		int p_history_id, uint64_t p_version, const String &p_previous_path) {
+	if (p_session_id.is_empty() || p_logical.is_empty() || p_scene_index < 0) {
+		return;
+	}
+	StagedSceneSave pending;
+	pending.scene_index = p_scene_index;
+	pending.history_id = p_history_id;
+	pending.version = p_version;
+	pending.previous_path = p_previous_path;
+	pending.path = p_logical;
+	staged_scene_saves[_staged_key(p_session_id, p_logical)] = pending;
+}
+
+void AgentHost::discard_staged_scene_saves(const String &p_session_id, const String &p_path) {
+	Vector<String> keys;
+	if (p_path.is_empty()) {
+		const String prefix = p_session_id + "|";
+		for (const KeyValue<String, StagedSceneSave> &entry : staged_scene_saves) {
+			if (entry.key.begins_with(prefix)) {
+				keys.push_back(entry.key);
+			}
+		}
+	} else {
+		const String key = _staged_key(p_session_id, p_path);
+		if (staged_scene_saves.has(key)) {
+			keys.push_back(key);
+		}
+	}
+	for (int i = 0; i < keys.size(); i++) {
+		staged_scene_saves.erase(keys[i]);
+	}
+}
+
+Array AgentHost::list_staged_files(const String &p_session_id) const {
+	Array out;
+	const String prefix = p_session_id + "|";
+	Vector<String> keys;
+	for (const KeyValue<String, StagedFile> &entry : staged_files) {
+		if (entry.key.begins_with(prefix)) {
+			keys.push_back(entry.key);
+		}
+	}
+	keys.sort();
+	for (int i = 0; i < keys.size(); i++) {
+		const StagedFile *staged = staged_files.getptr(keys[i]);
+		if (staged != nullptr) {
+			out.push_back(staged->logical);
+		}
+	}
+	return out;
+}
+
+Dictionary AgentHost::discard_staged_files(const String &p_session_id, const String &p_path) {
+	Vector<String> keys;
+	if (p_path.is_empty()) {
+		const String prefix = p_session_id + "|";
+		for (const KeyValue<String, StagedFile> &entry : staged_files) {
+			if (entry.key.begins_with(prefix)) {
+				keys.push_back(entry.key);
+			}
+		}
+	} else {
+		const String key = _staged_key(p_session_id, p_path);
+		if (staged_files.has(key)) {
+			keys.push_back(key);
+		}
+	}
+	for (int i = 0; i < keys.size(); i++) {
+		staged_files.erase(keys[i]);
+	}
+	discard_staged_resource_saves(p_session_id, p_path);
+	discard_staged_scene_saves(p_session_id, p_path);
+	Dictionary out;
+	out["ok"] = true;
+	out["discarded"] = keys.size();
+	return out;
+}
+
+namespace {
+Vector<uint8_t> _stage_text_bytes(const String &p_text, bool p_bom) {
+	const CharString utf8 = p_text.utf8();
+	Vector<uint8_t> bytes;
+	const int offset = p_bom ? 3 : 0;
+	bytes.resize(offset + utf8.length());
+	uint8_t *write = bytes.ptrw();
+	if (p_bom) {
+		write[0] = 0xEF;
+		write[1] = 0xBB;
+		write[2] = 0xBF;
+		write += 3;
+	}
+	if (utf8.length() > 0) {
+		memcpy(write, utf8.get_data(), utf8.length());
+	}
+	return bytes;
+}
+
+bool _stage_write_disk(const String &p_absolute, const String &p_text, bool p_bom, String &r_error) {
+	const String dir = p_absolute.get_base_dir();
+	if (!dir.is_empty()) {
+		const Error dir_error = DirAccess::make_dir_recursive_absolute(dir);
+		if (dir_error != OK) {
+			r_error = vformat("cannot create directory %s (error %d)", dir, int(dir_error));
+			return false;
+		}
+	}
+	const String temp = p_absolute + ".agent-stage.tmp";
+	Ref<FileAccess> file = FileAccess::open(temp, FileAccess::WRITE);
+	if (file.is_null()) {
+		r_error = "cannot open staged temporary file " + temp;
+		return false;
+	}
+	file->store_buffer(_stage_text_bytes(p_text, p_bom));
+	file->close();
+	Ref<DirAccess> da = DirAccess::create(DirAccess::ACCESS_FILESYSTEM);
+	if (da.is_null() || da->rename(temp, p_absolute) != OK) {
+		DirAccess::remove_absolute(temp);
+		r_error = "cannot replace " + p_absolute;
+		return false;
+	}
+	return true;
+}
+} // namespace
+
+Dictionary AgentHost::apply_staged_files(const String &p_session_id) {
+	Array files;
+	Array conflicts;
+	Vector<String> keys;
+	const String prefix = p_session_id + "|";
+	for (const KeyValue<String, StagedFile> &entry : staged_files) {
+		if (entry.key.begins_with(prefix)) {
+			keys.push_back(entry.key);
+		}
+	}
+	keys.sort();
+	bool has_resource_saves = false;
+	for (const KeyValue<String, StagedResourceSave> &entry : staged_resource_saves) {
+		if (entry.key.begins_with(prefix)) {
+			has_resource_saves = true;
+			break;
+		}
+	}
+	bool has_scene_saves = false;
+	for (const KeyValue<String, StagedSceneSave> &entry : staged_scene_saves) {
+		if (entry.key.begins_with(prefix)) {
+			has_scene_saves = true;
+			break;
+		}
+	}
+	if (keys.is_empty() && !has_resource_saves && !has_scene_saves) {
+		Dictionary out;
+		out["ok"] = true;
+		out["applied"] = 0;
+		out["files"] = files;
+		out["conflicts"] = conflicts;
+		return out;
+	}
+
+	// A staged scene save is bound to one edited scene and one undo version.
+	// Switching scenes or editing after the snapshot invalidates the whole
+	// apply instead of silently marking newer editor state as saved.
+#ifdef TOOLS_ENABLED
+	for (const KeyValue<String, StagedSceneSave> &entry : staged_scene_saves) {
+		if (!entry.key.begins_with(prefix)) {
+			continue;
+		}
+		const StagedSceneSave &pending = entry.value;
+		EditorNode *editor = EditorNode::get_singleton();
+		if (editor == nullptr) {
+			Dictionary conflict;
+			conflict["path"] = pending.path;
+			conflict["reason"] = "editor is not available";
+			conflicts.push_back(conflict);
+			continue;
+		}
+		EditorData &editor_data = EditorNode::get_editor_data();
+		if (pending.scene_index < 0 || pending.scene_index >= editor_data.get_edited_scene_count()) {
+			Dictionary conflict;
+			conflict["path"] = pending.path;
+			conflict["reason"] = "the edited scene was closed";
+			conflicts.push_back(conflict);
+			continue;
+		}
+		Node *scene_root = editor_data.get_edited_scene_root(pending.scene_index);
+		if (scene_root == nullptr || scene_root->get_scene_file_path() != pending.previous_path) {
+			Dictionary conflict;
+			conflict["path"] = pending.path;
+			conflict["reason"] = "the edited scene changed before apply";
+			conflicts.push_back(conflict);
+			continue;
+		}
+		EditorUndoRedoManager *undo_manager = EditorUndoRedoManager::get_singleton();
+		UndoRedo *undo_redo = undo_manager != nullptr
+				? undo_manager->get_history_undo_redo(pending.history_id)
+				: nullptr;
+		if (undo_redo == nullptr || uint64_t(undo_redo->get_version()) != pending.version) {
+			Dictionary conflict;
+			conflict["path"] = pending.path;
+			conflict["reason"] = "the scene was edited after the save was staged";
+			conflicts.push_back(conflict);
+		}
+	}
+#else
+	for (const KeyValue<String, StagedSceneSave> &entry : staged_scene_saves) {
+		if (!entry.key.begins_with(prefix)) {
+			continue;
+		}
+		Dictionary conflict;
+		conflict["path"] = entry.value.path;
+		conflict["reason"] = "scene.save staging requires an editor build";
+		conflicts.push_back(conflict);
+	}
+#endif
+
+	// Validate every baseline before touching any file. A staged apply is a
+	// batch: one stale disk file must leave the whole set pending.
+	for (int i = 0; i < keys.size(); i++) {
+		const StagedFile *staged = staged_files.getptr(keys[i]);
+		if (staged == nullptr) {
+			continue;
+		}
+		bool disk_exists = false;
+		bool disk_bom = false;
+		String disk_text;
+		if (FileAccess::exists(staged->absolute)) {
+			TextFile now;
+			String read_code;
+			String read_message;
+			if (!read_text_file(staged->absolute, 4 * 1024 * 1024, now, read_code, read_message)) {
+				Dictionary conflict;
+				conflict["path"] = staged->logical;
+				conflict["reason"] = read_message;
+				conflicts.push_back(conflict);
+				continue;
+			}
+			disk_exists = true;
+			disk_bom = now.bom;
+			disk_text = now.text;
+		}
+		if (disk_exists != staged->before_exists || disk_text != staged->before_text ||
+				(disk_exists && disk_bom != staged->before_bom)) {
+			Dictionary conflict;
+			conflict["path"] = staged->logical;
+			conflict["reason"] = "file changed while the change was staged";
+			conflicts.push_back(conflict);
+		}
+	}
+	if (!conflicts.is_empty()) {
+		Dictionary out;
+		out["ok"] = false;
+		out["code"] = "conflict";
+		out["message"] = "staged changes no longer match the project files";
+		out["applied"] = 0;
+		out["files"] = files;
+		out["conflicts"] = conflicts;
+		return out;
+	}
+
+	Vector<String> written_paths;
+	Vector<bool> written_existed;
+	Vector<bool> written_boms;
+	Vector<String> written_before;
+	String failure;
+	for (int i = 0; i < keys.size(); i++) {
+		const StagedFile *staged = staged_files.getptr(keys[i]);
+		if (staged == nullptr) {
+			continue;
+		}
+		bool write_ok = true;
+		if (staged->after_exists) {
+			write_ok = _stage_write_disk(staged->absolute, staged->after_text, staged->bom, failure);
+		} else if (FileAccess::exists(staged->absolute)) {
+			Ref<DirAccess> da = DirAccess::create(DirAccess::ACCESS_FILESYSTEM);
+			write_ok = da.is_valid() && da->remove(staged->absolute) == OK;
+			if (!write_ok) {
+				failure = "cannot remove " + staged->absolute;
+			}
+		}
+		if (!write_ok) {
+			for (int j = written_paths.size() - 1; j >= 0; j--) {
+				if (written_existed[j]) {
+					String ignored;
+					_stage_write_disk(written_paths[j], written_before[j], written_boms[j], ignored);
+				} else {
+					DirAccess::remove_absolute(written_paths[j]);
+				}
+			}
+			Dictionary out;
+			out["ok"] = false;
+			out["code"] = "write_failed";
+			out["message"] = failure;
+			out["applied"] = 0;
+			out["files"] = files;
+			out["conflicts"] = conflicts;
+			return out;
+		}
+		written_paths.push_back(staged->absolute);
+		written_existed.push_back(staged->before_exists);
+		written_boms.push_back(staged->before_bom);
+		written_before.push_back(staged->before_text);
+		Dictionary item;
+		item["path"] = staged->logical;
+		item["ok"] = true;
+		files.push_back(item);
+		git_service.record_change(staged->logical);
+	}
+
+	// G230: the file is on disk now; only now may the resource handle claim the
+	// saved path. A released/stale handle is ignored rather than resurrected.
+	Vector<String> resource_keys;
+	for (const KeyValue<String, StagedResourceSave> &entry : staged_resource_saves) {
+		if (entry.key.begins_with(prefix)) {
+			resource_keys.push_back(entry.key);
+		}
+	}
+	for (int i = 0; i < resource_keys.size(); i++) {
+		const StagedResourceSave *pending = staged_resource_saves.getptr(resource_keys[i]);
+		if (pending == nullptr) {
+			continue;
+		}
+		ResourceHandleStatus status = ResourceHandleStatus::UNKNOWN;
+		Resource *resource = resource_store.resolve(pending->handle, p_session_id, status);
+		if (resource != nullptr) {
+			resource_store.assign_path(pending->handle, pending->path);
+			resource_store.bump_revision(pending->handle);
+		}
+		staged_resource_saves.erase(resource_keys[i]);
+	}
+
+	// G231: the scene file is now on disk; mark the editor tab clean and
+	// refresh the editor filesystem without re-running the scene save.
+#ifdef TOOLS_ENABLED
+	Vector<String> scene_keys;
+	for (const KeyValue<String, StagedSceneSave> &entry : staged_scene_saves) {
+		if (entry.key.begins_with(prefix)) {
+			scene_keys.push_back(entry.key);
+		}
+	}
+	for (int i = 0; i < scene_keys.size(); i++) {
+		const StagedSceneSave *pending = staged_scene_saves.getptr(scene_keys[i]);
+		if (pending == nullptr) {
+			continue;
+		}
+		EditorData &editor_data = EditorNode::get_editor_data();
+		Node *scene_root = pending->scene_index >= 0 && pending->scene_index < editor_data.get_edited_scene_count()
+				? editor_data.get_edited_scene_root(pending->scene_index)
+				: nullptr;
+		if (scene_root != nullptr && scene_root->get_scene_file_path() == pending->path) {
+			const String absolute = ProjectSettings::get_singleton()->globalize_path(pending->path);
+			editor_data.set_scene_modified_time(pending->scene_index, FileAccess::get_modified_time(absolute));
+			editor_data.set_scene_as_saved(pending->scene_index);
+			if (EditorFileSystem *file_system = EditorFileSystem::get_singleton()) {
+				file_system->update_file(pending->path);
+			}
+			if (EditorSceneTabs::get_singleton() != nullptr) {
+				EditorSceneTabs::get_singleton()->update_scene_tabs();
+			}
+			invalidate_scene_cache(pending->path);
+		}
+		staged_scene_saves.erase(scene_keys[i]);
+	}
+#endif
+
+	// G292: applying a staged text file writes bytes the editor filesystem has
+	// never seen. Without update_file() the next resource.query answers not_found
+	// for a script that is already on disk, so the model concludes its write
+	// failed even though the bytes landed.
+#ifdef TOOLS_ENABLED
+	if (EditorFileSystem *file_system = EditorFileSystem::get_singleton()) {
+		const int prefix_len = prefix.length();
+		for (int i = 0; i < keys.size(); i++) {
+			file_system->update_file(keys[i].substr(prefix_len));
+		}
+	}
+#endif
+
+	for (int i = 0; i < keys.size(); i++) {
+		staged_files.erase(keys[i]);
+	}
+	Dictionary out;
+	out["ok"] = true;
+	out["applied"] = files.size();
+	out["files"] = files;
+	out["conflicts"] = conflicts;
+	return out;
+}
+
+bool AgentHost::_tool_visible(const AgentSession &p_session, const ToolDef &p_def) const {
+	return agent::tool_visible(p_session.capabilities, p_session.max_tier, p_def, editor_mode);
+}
+
+bool AgentHost::_is_write_tool(const ToolDef &p_def) const {
+	return p_def.capability == "workspace.write" || p_def.capability == "scene.write" ||
+			p_def.capability == "resource.write" || p_def.capability == "git.write" ||
+			p_def.capability == "editor.control" || p_def.capability == "runtime.control";
+}
+
+bool AgentHost::_captures_visual_preview(const ToolDef &p_def) const {
+	// Text/resource-only tools have no interesting viewport frame. Keep the
+	// auto-capture narrow: scene and visual resource mutations only.
+	return p_def.capability == "scene.write" || p_def.capability == "resource.write";
+}
+
+Array AgentHost::_visual_history_snapshot(const String &p_chat_id) const {
+	Array out;
+	if (p_chat_id.is_empty() || visual_history_chat != p_chat_id) {
+		return out;
+	}
+	for (int i = 0; i < visual_history.size(); i++) {
+		out.push_back(visual_history[i].duplicate(true));
+	}
+	return out;
+}
+
+void AgentHost::_load_visual_history(const String &p_chat_id) {
+	visual_pending = Dictionary();
+	visual_after_frame = 0;
+	visual_state = Dictionary();
+	visual_history.clear();
+	visual_chat_id = p_chat_id;
+	visual_history_chat = p_chat_id;
+	if (p_chat_id.is_empty()) {
+		return;
+	}
+	const Dictionary persisted = PreviewService::load_execution_history(p_chat_id);
+	const Dictionary state = persisted.get("state", Dictionary());
+	if (!state.is_empty()) {
+		visual_state = state.duplicate(true);
+	}
+	const Array history = persisted.get("history", Array());
+	for (int i = 0; i < history.size(); i++) {
+		if (history[i].get_type() == Variant::DICTIONARY) {
+			visual_history.push_back(Dictionary(history[i]).duplicate(true));
+		}
+	}
+}
+
+void AgentHost::_save_visual_history() const {
+	if (visual_chat_id.is_empty() || visual_history_chat != visual_chat_id) {
+		return;
+	}
+	PreviewService::save_execution_history(visual_chat_id, visual_state, _visual_history_snapshot(visual_chat_id));
+}
+
+Dictionary AgentHost::_execution_snapshot() const {
+	const String chat = chat_store.active_id();
+	if (visual_chat_id != chat || visual_state.is_empty()) {
+		return Dictionary();
+	}
+	Dictionary out = visual_state.duplicate(true);
+	out["history"] = _visual_history_snapshot(chat);
+	return out;
+}
+
+void AgentHost::_poll_visual_preview() {
+	Engine *engine = Engine::get_singleton();
+	const uint64_t frame = engine != nullptr ? engine->get_process_frames() : 0;
+	if (visual_baseline_pending) {
+		if (frame < visual_baseline_frame) {
+			return;
+		}
+		Dictionary baseline = PreviewService::capture_editor(visual_baseline_chat, "baseline", "before");
+		if (String(baseline.get("status", "")) == "ok") {
+			visual_baseline = baseline;
+		}
+		visual_baseline_pending = false;
+	}
+	if (visual_pending.is_empty()) {
+		return;
+	}
+	if (frame < visual_after_frame) {
+		return;
+	}
+	const String chat_id = String(visual_pending.get("chat_id", ""));
+	const String call_id = String(visual_pending.get("call_id", ""));
+	Dictionary after = PreviewService::capture_editor(chat_id, call_id, "after");
+	const bool ok = String(after.get("status", "")) == "ok";
+	if (!ok && frame < visual_after_frame + 30) {
+		return; // let the editor redraw once more before giving up
+	}
+	after["undo_seq"] = visual_pending.get("undo_seq", 0);
+	if (visual_chat_id == chat_id && !visual_state.is_empty()) {
+		visual_state["after"] = after;
+		visual_state["after_call_id"] = call_id;
+		if (ok) {
+			visual_baseline = after;
+			visual_baseline_chat = chat_id;
+		}
+	}
+	for (int i = visual_history.size() - 1; i >= 0; i--) {
+		if (String(visual_history[i].get("call_id", "")) != call_id) {
+			continue;
+		}
+		visual_history.write[i]["after"] = after;
+		visual_history.write[i]["status"] = ok ? "ok" : "missing";
+		visual_history.write[i]["undo_seq"] = visual_pending.get("undo_seq", 0);
+		break;
+	}
+	_save_visual_history();
+	visual_pending = Dictionary();
+	visual_after_frame = 0;
+}
+
+String AgentHost::_mode_name() const {
+	if (!editor_mode) {
+		return "game";
+	}
+	return headless_mode ? "headless" : "editor";
+}
+
+String AgentHost::_next_call_id() {
+	return allocate_call_id();
+}
+
+String AgentHost::allocate_call_id() {
+	return "call-" + itos(int64_t(call_counter.fetch_add(1, std::memory_order_relaxed) + 1));
+}
+
+bool AgentHost::validate_tool_args_for_fast_path(const StringName &p_name, const Dictionary &p_args, Dictionary &r_validated) const {
+	const ToolDef *def = registry.find(p_name);
+	if (def == nullptr) {
+		return false;
+	}
+	String param;
+	String expected;
+	String got;
+	String reason;
+	return registry.validate_args(*def, p_args, r_validated, param, expected, got, reason);
+}
+
+bool AgentHost::is_tool_visible_default(const StringName &p_name) const {
+	const AgentSession *session = _find_session(default_session_id);
+	const ToolDef *def = registry.find(p_name);
+	return session != nullptr && def != nullptr && _tool_visible(*session, *def) &&
+			(is_full_access() || !team_policy.is_loaded() || team_policy.allows(team_policy.get_default_role(), String(p_name)));
+}
+
+void AgentHost::_prune_confirmations() {
+	const uint64_t now = OS::get_singleton()->get_ticks_msec();
+	Vector<String> expired;
+	for (const KeyValue<String, Confirmation *> &E : confirmations) {
+		if (E.value->expires_ms <= now) {
+			expired.push_back(E.key);
+		}
+	}
+	for (int i = 0; i < expired.size(); i++) {
+		Confirmation *item = nullptr;
+		HashMap<String, Confirmation *>::Iterator it = confirmations.find(expired[i]);
+		if (it) {
+			item = it->value;
+			confirmations.erase(expired[i]);
+		}
+		if (item != nullptr) {
+			memdelete(item);
+		}
+	}
+}
+
+void AgentHost::_record_audit(const Dictionary &p_entry) {
+	const String call_id = p_entry.get("call_id", "");
+	if (call_id.is_empty()) {
+		return;
+	}
+	audit[call_id] = p_entry;
+	audit_order.push_back(call_id);
+	while (audit_order.size() > 512) {
+		const String oldest = audit_order[0];
+		audit_order.remove_at(0);
+		audit.erase(oldest);
+	}
+}
+
+Dictionary AgentHost::_session_to_dict(const AgentSession &p_session) const {
+	Dictionary d;
+	d["ok"] = true;
+	d["id"] = p_session.id;
+	d["tier"] = p_session.tier;
+	d["mode"] = p_session.mode;
+	d["max_tier"] = p_session.max_tier;
+	d["capabilities"] = p_session.capabilities.names();
+	d["created_ms"] = int64_t(p_session.created_ms);
+	d["cancelled"] = p_session.cancel.is_cancelled();
+	d["cancel_reason"] = p_session.cancel.get_reason();
+	d["write_active"] = p_session.write_active;
+	d["write_tool"] = p_session.write_tool;
+	d["default"] = p_session.id == default_session_id;
+	return d;
+}
+
+#ifdef TOOLS_ENABLED
+void AgentHost::_ensure_dock() {
+	if (dock != nullptr || !editor_mode) {
+		return;
+	}
+	EditorDockManager *manager = EditorDockManager::get_singleton();
+	if (manager == nullptr) {
+		return;
+	}
+	dock = memnew(AgentDock);
+	manager->add_dock(dock);
+	dock->make_visible();
+	_refresh_dock();
+	print_line("AGENT_DOCK_READY");
+}
+
+void AgentHost::_refresh_dock() {
+	if (dock != nullptr) {
+		dock->refresh(get_snapshot());
+		dock_call_count = call_count;
+		dock_llm_revision = _llm_revision_sum();
+	}
+}
+#endif
+
+void AgentHost::_load_team_policy() {
+	String path = team_policy_path;
+	if (path.is_empty()) {
+		path = ".agent/team_policy.json";
+	}
+	if (path.begins_with("res://") || path.begins_with("user://")) {
+		ProjectSettings *settings = ProjectSettings::get_singleton();
+		if (settings != nullptr) {
+			path = settings->globalize_path(path);
+		}
+	} else if (!path.is_absolute_path()) {
+		path = project_root.path_join(path);
+	}
+	const Error err = team_policy.load_from_file(path);
+	if (!team_policy.is_loaded()) {
+		print_line("AGENT_TEAM_POLICY loaded=0 path=" + path);
+		return;
+	}
+	print_line(vformat("AGENT_TEAM_POLICY loaded=1 valid=%d roles=%d default=%s path=%s",
+			team_policy.is_valid() ? 1 : 0, team_policy.get_roles().size(),
+			team_policy.get_default_role(), path));
+	if (err != OK) {
+		print_line("AGENT_TEAM_POLICY_ERROR " + team_policy.get_error());
+	}
+}
+
+void AgentHost::_load_llm_settings() {
+#ifdef TOOLS_ENABLED
+	EditorSettings *settings = EditorSettings::get_singleton();
+	if (settings == nullptr) {
+		return;
+	}
+	Dictionary options;
+	const char *keys[] = { "endpoint", "model", "fallback_model", "api_key", "provider", "api_style", "api_key_env", "retry_policy" };
+	for (int i = 0; i < 8; i++) {
+		const String key = String("agent/llm/") + keys[i];
+		if (settings->has_setting(key)) {
+			const Variant value = settings->get_setting(key);
+			if (value.get_type() == Variant::STRING && !String(value).is_empty()) {
+				options[keys[i]] = value;
+			}
+		}
+	}
+	if (settings->has_setting("agent/llm/api_key_required")) {
+		options["api_key_required"] = settings->get_setting("agent/llm/api_key_required");
+	} else {
+		String provider_id = String(options.get("provider", "")).strip_edges();
+		if (provider_id.is_empty() || provider_id == "custom") {
+			provider_id = infer_llm_provider_id(String(options.get("endpoint", "")));
+		}
+		const LlmProviderInfo *provider = find_llm_provider(provider_id);
+		if (provider != nullptr) {
+			options["api_key_required"] = provider->requires_key;
+		}
+	}
+	if (settings->has_setting("agent/llm/max_steps")) {
+		options["max_steps"] = settings->get_setting("agent/llm/max_steps");
+	}
+	if (settings->has_setting("agent/llm/context_tokens")) {
+		options["context_tokens"] = settings->get_setting("agent/llm/context_tokens");
+	}
+	if (settings->has_setting("agent/llm/vision_mode")) {
+		options["vision_mode"] = settings->get_setting("agent/llm/vision_mode");
+	}
+	if (settings->has_setting("agent/llm/max_images_per_step")) {
+		options["max_images_per_step"] = settings->get_setting("agent/llm/max_images_per_step");
+	}
+	if (settings->has_setting("agent/llm/max_images_per_turn")) {
+		options["max_images_per_turn"] = settings->get_setting("agent/llm/max_images_per_turn");
+	}
+	if (settings->has_setting("agent/llm/max_requests_per_minute")) {
+		options["max_requests_per_minute"] = settings->get_setting("agent/llm/max_requests_per_minute");
+	}
+	if (settings->has_setting("agent/llm/max_session_cost_usd")) {
+		options["max_session_cost_usd"] = settings->get_setting("agent/llm/max_session_cost_usd");
+	}
+	if (settings->has_setting("agent/llm/cache_enabled")) {
+		options["cache_enabled"] = settings->get_setting("agent/llm/cache_enabled");
+	}
+	if (settings->has_setting("agent/llm/cache_ttl_sec")) {
+		options["cache_ttl_sec"] = settings->get_setting("agent/llm/cache_ttl_sec");
+	}
+	if (settings->has_setting("agent/llm/cache_max_entries")) {
+		options["cache_max_entries"] = settings->get_setting("agent/llm/cache_max_entries");
+	}
+	if (!options.is_empty()) {
+		llm_config_cache = options;
+		if (llm != nullptr) {
+			llm->configure(options);
+		}
+	}
+#endif
+}
+
+void AgentHost::_deferred_attach() {
+	if (frame_hooked) {
+		return;
+	}
+	SceneTree *tree = SceneTree::get_singleton();
+	if (tree == nullptr) {
+		return;
+	}
+	tree->connect("process_frame", callable_mp(this, &AgentHost::_on_process_frame));
+	frame_hooked = true;
+#ifdef TOOLS_ENABLED
+	_ensure_dock();
+#endif
+}
+
+void AgentHost::_on_process_frame() {
+	const uint64_t frame_started = Time::get_singleton()->get_ticks_usec();
+	if (runtime != nullptr) {
+		runtime->on_frame();
+	}
+	if (llm != nullptr) {
+		llm->poll();
+	}
+	for (const KeyValue<String, LlmAgent *> &E : llm_agents) {
+		if (E.value != nullptr && E.value != llm) {
+			E.value->poll();
+		}
+	}
+	_resume_deferred_team_writes();
+	_poll_subagents();
+	_poll_visual_preview();
+	_dispatch_team_queues();
+	if (external != nullptr) {
+		external->poll();
+	}
+	import_queue.tick();
+#ifdef TOOLS_ENABLED
+	_ensure_dock();
+	if (dock != nullptr) {
+		const uint64_t llm_revision = _llm_revision_sum();
+		if ((++dock_tick % 30) == 0 && (call_count != dock_call_count || llm_revision != dock_llm_revision)) {
+			_refresh_dock();
+		}
+	}
+#endif
+	frame_times_us.push_back(int64_t(Time::get_singleton()->get_ticks_usec() - frame_started));
+	if (frame_times_us.size() > 512) {
+		frame_times_us.remove_at(0);
+	}
+	if (frame_smoke && frame_times_us.size() == 120) {
+		print_line("AGENT_FRAME_SMOKE=" + JSON::stringify(get_snapshot()));
+		if (SceneTree::get_singleton() != nullptr) {
+			SceneTree::get_singleton()->quit(0);
+		}
+	}
+}
+
+void AgentHost::_bind_methods() {
+	ClassDB::bind_method(D_METHOD("call_tool", "name", "args", "dry_run", "confirm"), &AgentHost::call_tool_bind, DEFVAL(Dictionary()), DEFVAL(true), DEFVAL(false));
+	ClassDB::bind_method(D_METHOD("call_tool_ex", "session_id", "name", "args", "options"), &AgentHost::call_tool_ex, DEFVAL(Dictionary()));
+	ClassDB::bind_method(D_METHOD("create_session", "tier"), &AgentHost::create_session);
+	ClassDB::bind_method(D_METHOD("close_session", "session_id"), &AgentHost::close_session);
+	ClassDB::bind_method(D_METHOD("cancel_session", "session_id", "reason"), &AgentHost::cancel_session, DEFVAL(String()));
+	ClassDB::bind_method(D_METHOD("get_session", "session_id"), &AgentHost::get_session);
+	ClassDB::bind_method(D_METHOD("list_sessions"), &AgentHost::list_sessions);
+	ClassDB::bind_method(D_METHOD("set_host_tier", "tier"), &AgentHost::set_host_tier);
+	ClassDB::bind_method(D_METHOD("request_confirmation", "session_id", "name", "args", "dry_run"), &AgentHost::request_confirmation, DEFVAL(Dictionary()), DEFVAL(false));
+	ClassDB::bind_method(D_METHOD("get_call", "call_id"), &AgentHost::get_call);
+	ClassDB::bind_method(D_METHOD("get_snapshot"), &AgentHost::get_snapshot);
+	ClassDB::bind_method(D_METHOD("export_execution_evidence", "chat_id"), &AgentHost::export_execution_evidence, DEFVAL(String()));
+	ClassDB::bind_method(D_METHOD("visual_chat_dir", "chat_id"), &AgentHost::visual_chat_dir, DEFVAL(String()));
+	ClassDB::bind_method(D_METHOD("list_tools"), &AgentHost::list_tools);
+	ClassDB::bind_method(D_METHOD("list_tools_for_session", "session_id"), &AgentHost::list_tools_for_session);
+	ClassDB::bind_method(D_METHOD("register_command", "name", "schema", "handler"), &AgentHost::register_game_command);
+	ClassDB::bind_method(D_METHOD("unregister_command", "name"), &AgentHost::unregister_game_command);
+	ClassDB::bind_method(D_METHOD("list_commands"), &AgentHost::list_game_commands);
+	ClassDB::bind_method(D_METHOD("llm_configure", "options"), &AgentHost::llm_configure);
+	ClassDB::bind_method(D_METHOD("llm_describe"), &AgentHost::llm_describe);
+	ClassDB::bind_method(D_METHOD("llm_reload_settings"), &AgentHost::llm_reload_settings);
+	ClassDB::bind_method(D_METHOD("llm_cache_stats"), &AgentHost::llm_cache_stats);
+	ClassDB::bind_method(D_METHOD("llm_cache_clear"), &AgentHost::llm_cache_clear);
+	ClassDB::bind_method(D_METHOD("llm_ask", "prompt", "session_id", "images"), &AgentHost::llm_ask, DEFVAL(String()), DEFVAL(Array()));
+	ClassDB::bind_method(D_METHOD("llm_retry"), &AgentHost::llm_retry);
+	ClassDB::bind_method(D_METHOD("llm_fork", "chat_id", "message_index", "prompt", "images"), &AgentHost::llm_fork, DEFVAL(Array()));
+	ClassDB::bind_method(D_METHOD("llm_retry_failed_tools", "chat_id"), &AgentHost::llm_retry_failed_tools, DEFVAL(String()));
+	ClassDB::bind_method(D_METHOD("llm_retry_tool", "call_id", "args", "override_args"), &AgentHost::llm_retry_tool, DEFVAL(Dictionary()), DEFVAL(false));
+	ClassDB::bind_method(D_METHOD("llm_retry_chat", "chat_id"), &AgentHost::llm_retry_chat);
+	ClassDB::bind_method(D_METHOD("llm_retry_tool_chat", "chat_id", "call_id", "args", "override_args"), &AgentHost::llm_retry_tool_chat, DEFVAL(Dictionary()), DEFVAL(false));
+	ClassDB::bind_method(D_METHOD("llm_approve", "approve", "reason", "remember", "preference"), &AgentHost::llm_approve, DEFVAL(String()), DEFVAL(false), DEFVAL(String()));
+	ClassDB::bind_method(D_METHOD("llm_approve_chat", "chat_id", "approve", "reason", "remember", "preference"), &AgentHost::llm_approve_chat, DEFVAL(String()), DEFVAL(false), DEFVAL(String()));
+	ClassDB::bind_method(D_METHOD("llm_approve_all", "approve", "reason", "remember", "preference"), &AgentHost::llm_approve_all, DEFVAL(String()), DEFVAL(false), DEFVAL(String()));
+	ClassDB::bind_method(D_METHOD("llm_pending_approvals"), &AgentHost::llm_pending_approvals);
+	ClassDB::bind_method(D_METHOD("llm_state"), &AgentHost::llm_state);
+	ClassDB::bind_method(D_METHOD("llm_state_chat", "chat_id"), &AgentHost::llm_state_chat);
+	ClassDB::bind_method(D_METHOD("llm_set_chat_model", "chat_id", "model"), &AgentHost::llm_set_chat_model);
+	ClassDB::bind_method(D_METHOD("llm_forget_preference", "tool", "chat_id"), &AgentHost::llm_forget_preference, DEFVAL(String()));
+	ClassDB::bind_method(D_METHOD("llm_clear_preferences", "chat_id"), &AgentHost::llm_clear_preferences, DEFVAL(String()));
+	ClassDB::bind_method(D_METHOD("chat_tool_preferences", "chat_id"), &AgentHost::chat_tool_preferences, DEFVAL(String()));
+	ClassDB::bind_method(D_METHOD("chat_store_tool_preferences", "chat_id", "preferences"), &AgentHost::chat_store_tool_preferences);
+	ClassDB::bind_method(D_METHOD("llm_cards"), &AgentHost::llm_cards);
+	ClassDB::bind_method(D_METHOD("llm_context"), &AgentHost::llm_context);
+	ClassDB::bind_method(D_METHOD("design_memory"), &AgentHost::design_memory);
+	ClassDB::bind_method(D_METHOD("llm_cancel"), &AgentHost::llm_cancel);
+	ClassDB::bind_method(D_METHOD("llm_cancel_chat", "chat_id"), &AgentHost::llm_cancel_chat);
+	ClassDB::bind_method(D_METHOD("llm_history"), &AgentHost::llm_history);
+	ClassDB::bind_method(D_METHOD("llm_resources"), &AgentHost::llm_resources);
+	ClassDB::bind_method(D_METHOD("llm_revert_writes"), &AgentHost::llm_revert_writes);
+	ClassDB::bind_method(D_METHOD("llm_keep_writes"), &AgentHost::llm_keep_writes);
+	ClassDB::bind_method(D_METHOD("llm_reset"), &AgentHost::llm_reset);
+	ClassDB::bind_method(D_METHOD("llm_chats"), &AgentHost::llm_chats);
+	ClassDB::bind_method(D_METHOD("llm_new_chat", "title"), &AgentHost::llm_new_chat, DEFVAL(String()));
+	ClassDB::bind_method(D_METHOD("llm_set_role", "chat_id", "role"), &AgentHost::llm_set_role);
+	ClassDB::bind_method(D_METHOD("llm_set_roles", "chat_id", "roles"), &AgentHost::llm_set_roles);
+	ClassDB::bind_method(D_METHOD("team_policy"), &AgentHost::team_policy_state);
+	ClassDB::bind_method(D_METHOD("team_policy_reload"), &AgentHost::team_policy_reload);
+	ClassDB::bind_method(D_METHOD("work_mode_state"), &AgentHost::work_mode_state);
+	ClassDB::bind_method(D_METHOD("set_work_mode", "mode"), &AgentHost::set_work_mode);
+	ClassDB::bind_method(D_METHOD("work_mode_prompt"), &AgentHost::work_mode_prompt);
+	ClassDB::bind_method(D_METHOD("team_policy_allows", "role", "tool"), &AgentHost::team_policy_allows);
+	ClassDB::bind_method(D_METHOD("team_policy_allows_roles", "roles", "tool"), &AgentHost::team_policy_allows_roles);
+	ClassDB::bind_method(D_METHOD("chat_team_role", "chat_id"), &AgentHost::chat_team_role);
+	ClassDB::bind_method(D_METHOD("chat_team_roles", "chat_id"), &AgentHost::chat_team_roles);
+	ClassDB::bind_method(D_METHOD("list_tools_for_role", "session_id", "role"), &AgentHost::list_tools_for_role);
+	ClassDB::bind_method(D_METHOD("list_tools_for_roles", "session_id", "roles", "read_only"), &AgentHost::list_tools_for_roles, DEFVAL(false));
+	ClassDB::bind_method(D_METHOD("is_tool_read_only", "tool"), &AgentHost::is_tool_read_only);
+	ClassDB::bind_method(D_METHOD("llm_subagent_spawn", "chat_id", "session_id", "task", "roles", "max_steps", "timeout_ms", "team_mode", "write_enabled", "write_tools", "write_paths"), &AgentHost::llm_subagent_spawn, DEFVAL(Array()), DEFVAL(12), DEFVAL(300000), DEFVAL(false), DEFVAL(false), DEFVAL(Array()), DEFVAL(Array()));
+	ClassDB::bind_method(D_METHOD("llm_subagent_wait", "chat_id", "child_id"), &AgentHost::llm_subagent_wait);
+	ClassDB::bind_method(D_METHOD("llm_subagent_wait_for", "chat_id", "child_id", "timeout_ms"), &AgentHost::llm_subagent_wait_for, DEFVAL(0));
+	ClassDB::bind_method(D_METHOD("llm_subagent_cancel", "chat_id", "child_id", "reason"), &AgentHost::llm_subagent_cancel, DEFVAL(String()));
+	ClassDB::bind_method(D_METHOD("llm_subagent_pause", "chat_id", "child_id"), &AgentHost::llm_subagent_pause);
+	ClassDB::bind_method(D_METHOD("llm_subagent_resume", "chat_id", "child_id"), &AgentHost::llm_subagent_resume);
+	ClassDB::bind_method(D_METHOD("llm_subagents", "chat_id"), &AgentHost::llm_subagents);
+	ClassDB::bind_method(D_METHOD("llm_team_roster", "chat_id"), &AgentHost::llm_team_roster);
+	ClassDB::bind_method(D_METHOD("llm_team_spawn", "chat_id", "session_id", "tasks", "max_steps", "timeout_ms"), &AgentHost::llm_team_spawn, DEFVAL(12), DEFVAL(300000));
+	ClassDB::bind_method(D_METHOD("llm_team_enqueue", "chat_id", "session_id", "tasks", "max_steps", "timeout_ms"), &AgentHost::llm_team_enqueue, DEFVAL(12), DEFVAL(300000));
+	ClassDB::bind_method(D_METHOD("llm_team_auto_resume", "chat_id", "enabled"), &AgentHost::llm_team_auto_resume);
+	ClassDB::bind_method(D_METHOD("llm_team_status", "chat_id"), &AgentHost::llm_team_status);
+	ClassDB::bind_method(D_METHOD("llm_team_report", "chat_id"), &AgentHost::llm_team_report);
+	ClassDB::bind_method(D_METHOD("llm_team_approve", "chat_id", "child_id", "approve", "reason", "actor"), &AgentHost::llm_team_approve, DEFVAL(String()), DEFVAL(String("team_lead")));
+	ClassDB::bind_method(D_METHOD("llm_team_cancel", "chat_id", "child_id", "task_id"), &AgentHost::llm_team_cancel, DEFVAL(String()), DEFVAL(String()));
+	ClassDB::bind_method(D_METHOD("llm_team_queue_move", "chat_id", "task_id", "delta"), &AgentHost::llm_team_queue_move);
+	ClassDB::bind_method(D_METHOD("apply_file_state_for_undo", "path", "exists", "text"), &AgentHost::apply_file_state_for_undo);
+	ClassDB::bind_method(D_METHOD("is_tool_visible_default", "name"), &AgentHost::is_tool_visible_default);
+	ClassDB::bind_method(D_METHOD("llm_select_chat", "chat_id"), &AgentHost::llm_select_chat);
+	ClassDB::bind_method(D_METHOD("llm_rename_chat", "chat_id", "title"), &AgentHost::llm_rename_chat);
+	ClassDB::bind_method(D_METHOD("llm_delete_chat", "chat_id"), &AgentHost::llm_delete_chat);
+	ClassDB::bind_method(D_METHOD("ui_state"), &AgentHost::ui_state);
+	ClassDB::bind_method(D_METHOD("preview_cache_stats"), &AgentHost::preview_cache_stats);
+	ClassDB::bind_method(D_METHOD("ui_command", "params"), &AgentHost::ui_command);
+}
+
+static Dictionary tool_to_dict(const ToolDef &p_def) {
+	Dictionary d;
+	d["name"] = String(p_def.name);
+	d["summary"] = p_def.summary;
+	d["capability"] = p_def.capability;
+	Array requires;
+	for (int i = 0; i < p_def.requires.size(); i++) {
+		requires.push_back(p_def.requires[i]);
+	}
+	d["requires"] = requires;
+	d["tier"] = p_def.tier;
+	d["undo"] = p_def.undo;
+	d["dry_run"] = p_def.dry_run;
+	d["requires_confirmation"] = p_def.requires_confirmation;
+	d["async"] = p_def.async;
+	d["editor_only"] = p_def.editor_only;
+	d["thread"] = p_def.thread;
+	Array params;
+	for (int i = 0; i < p_def.params.size(); i++) {
+		const ParamSpec &p = p_def.params[i];
+		Dictionary pd;
+		pd["name"] = String(p.name);
+		pd["type"] = p.type == ParamType::FLOAT ? String("number") : param_type_name(p.type);
+		pd["required"] = p.required;
+		if (!p.description.is_empty()) {
+			pd["description"] = p.description;
+		}
+		if (p.has_default) {
+			pd["default"] = p.default_value;
+		}
+		if (p.type == ParamType::INT) {
+			pd["min"] = p.min_value;
+			pd["max"] = p.max_value;
+		}
+		if (!p.enum_values.is_empty()) {
+			Array values;
+			for (int j = 0; j < p.enum_values.size(); j++) {
+				values.push_back(p.enum_values[j]);
+			}
+			pd["enum"] = values;
+		}
+		params.push_back(pd);
+	}
+	d["params"] = params;
+	return d;
+}
+
+Array AgentHost::list_tools() const {
+	return list_tools_for_session(default_session_id);
+}
+
+Array AgentHost::list_tools_for_session(const String &p_session_id) const {
+	const Array *cached = tool_cache.getptr(p_session_id);
+	if (cached != nullptr) {
+		return *cached;
+	}
+	Array out;
+	const AgentSession *session = _find_session(p_session_id);
+	if (session == nullptr) {
+		return out;
+	}
+	LocalVector<const ToolDef *> defs;
+	registry.list_sorted(defs);
+	for (int i = 0; i < int(defs.size()); i++) {
+		const ToolDef *def = defs[i];
+		if (!_tool_visible(*session, *def)) {
+			continue;
+		}
+		out.push_back(tool_to_dict(*def));
+	}
+	tool_cache[p_session_id] = out;
+	return out;
+}
+
+Array AgentHost::list_tools_for_role(const String &p_session_id, const String &p_role) const {
+	Array roles;
+	if (!p_role.is_empty()) {
+		roles.push_back(p_role);
+	}
+	return list_tools_for_roles(p_session_id, roles);
+}
+
+Array AgentHost::list_tools_for_roles(const String &p_session_id, const Array &p_roles, bool p_read_only) const {
+	const Array visible = list_tools_for_session(p_session_id);
+	if (is_full_access()) {
+		// G162: full access ignores role policy for both parent and child. The
+		// role remains a UX label and a prompt hint, not a capability boundary.
+		return visible;
+	}
+	if (!team_policy.is_loaded()) {
+		if (!p_read_only) {
+			return visible;
+		}
+		Array filtered;
+		for (int i = 0; i < visible.size(); i++) {
+			if (visible[i].get_type() != Variant::DICTIONARY) {
+				continue;
+			}
+			const Dictionary tool = visible[i];
+			if (String(tool.get("capability", "")).ends_with(".read")) {
+				filtered.push_back(visible[i]);
+			}
+		}
+		return filtered;
+	}
+	Array out;
+	for (int i = 0; i < visible.size(); i++) {
+		if (visible[i].get_type() != Variant::DICTIONARY) {
+			continue;
+		}
+		const Dictionary tool = visible[i];
+		const String tool_name = String(tool.get("name", ""));
+		const String capability = String(tool.get("capability", ""));
+		if (p_read_only && !capability.ends_with(".read")) {
+			continue;
+		}
+		if (team_policy.allows(p_roles, tool_name)) {
+			out.push_back(visible[i]);
+		}
+	}
+	return out;
+}
+
+bool AgentHost::is_tool_read_only(const String &p_tool) const {
+	const ToolDef *def = registry.find(StringName(p_tool));
+	return def != nullptr && def->capability.ends_with(".read");
+}
+
+bool AgentHost::subagent_can_spawn(const String &p_chat_id) const {
+	Subagent *sub = _find_subagent(p_chat_id);
+	if (sub == nullptr || sub->status != "running") {
+		return false;
+	}
+	if (sub->depth >= SUBAGENT_MAX_DEPTH) {
+		return false;
+	}
+	// Only an orchestrator child inherits the lead's orchestration duty. A
+	// normal specialist cannot quietly grow its own team.
+	return sub->roles.has("orchestrator");
+}
+
+bool AgentHost::is_subagent_orchestration_tool(const String &p_chat_id, const String &p_tool) const {
+	if (!subagent_can_spawn(p_chat_id)) {
+		return false;
+	}
+	return p_tool == "agent.spawn" || p_tool == "agent.wait" ||
+			p_tool == "agent.cancel";
+}
+
+Array AgentHost::list_subagent_orchestration_tools(const String &p_session_id, const String &p_chat_id) const {
+	Array out;
+	const Array roles = chat_team_roles(p_chat_id);
+	const Array visible = list_tools_for_session(p_session_id);
+	for (int i = 0; i < visible.size(); i++) {
+		if (visible[i].get_type() != Variant::DICTIONARY) {
+			continue;
+		}
+		const Dictionary tool = visible[i];
+		const String name = String(tool.get("name", ""));
+		if (name != "agent.spawn" && name != "agent.wait" && name != "agent.cancel") {
+			continue;
+		}
+		if (!team_policy.is_loaded() || team_policy.allows(roles, name)) {
+			out.push_back(visible[i]);
+		}
+	}
+	return out;
+}
+
+String AgentHost::get_tools_json() const {
+	if (cached_tools_json.is_empty()) {
+		cached_tools_json = JSON::stringify(list_tools());
+	}
+	return cached_tools_json;
+}
+
+Dictionary AgentHost::get_snapshot() const {
+	Dictionary d;
+	AgentSession *session = _find_session(default_session_id);
+	d["mode"] = _mode_name();
+	d["tier"] = host_tier;
+	d["work_mode"] = work_mode_state();
+	d["project_root"] = project_root;
+	d["session_id"] = default_session_id;
+	d["sessions"] = int64_t(sessions.size());
+	d["capability_names"] = session != nullptr ? session->capabilities.names() : Array();
+	const Array tools = list_tools();
+	d["capabilities"] = tools;
+	d["tools"] = tools;
+	d["call_count"] = int64_t(call_count);
+	d["last_call"] = last_call;
+	d["execution"] = _execution_snapshot();
+	d["task"] = task_store.snapshot(default_session_id);
+	d["runtime"] = runtime != nullptr ? runtime->snapshot() : Dictionary();
+#ifdef TOOLS_ENABLED
+	d["dock"] = dock != nullptr;
+	d["dock_visible"] = dock != nullptr && dock->is_visible();
+#endif
+	Vector<int64_t> sorted = call_times_us;
+	sorted.sort();
+	if (!sorted.is_empty()) {
+		const int p50 = CLAMP(int(sorted.size() * 0.50), 0, int(sorted.size()) - 1);
+		const int p99 = CLAMP(int(sorted.size() * 0.99), 0, int(sorted.size()) - 1);
+		d["dispatch_p50_us"] = sorted[p50];
+		d["dispatch_p99_us"] = sorted[p99];
+	}
+	d["dispatch_samples"] = int64_t(sorted.size());
+	Vector<int64_t> sorted_frames = frame_times_us;
+	sorted_frames.sort();
+	if (!sorted_frames.is_empty()) {
+		const int p50_frame = CLAMP(int(sorted_frames.size() * 0.50), 0, int(sorted_frames.size()) - 1);
+		d["frame_overhead_p50_us"] = sorted_frames[p50_frame];
+		d["frame_overhead_max_us"] = sorted_frames[sorted_frames.size() - 1];
+		d["frame_samples"] = int64_t(sorted_frames.size());
+	}
+	return d;
+}
+
+String AgentHost::visual_chat_dir(const String &p_chat_id) const {
+	const String chat = p_chat_id.is_empty() ? chat_store.active_id() : p_chat_id;
+	if (chat.is_empty() || chat.contains("..") || chat.contains("/") || chat.contains("\\") ||
+			chat.contains(":")) {
+		return String();
+	}
+	return PreviewService::visual_chat_dir(chat);
+}
+
+Dictionary AgentHost::export_execution_evidence(const String &p_chat_id) {
+	const String chat = p_chat_id.is_empty() ? chat_store.active_id() : p_chat_id;
+	// The method is only bound for the editor UI, but keep it from being used
+	// as a path-traversal primitive if a script ever passes a crafted chat id.
+	if (chat.is_empty() || chat.contains("..") || chat.contains("/") || chat.contains("\\") ||
+			chat.contains(":")) {
+		Dictionary data;
+		data["chat_id"] = chat;
+		return ToolResult::failure(err::INVALID_PARAMS, "invalid chat id for evidence export", data)
+				.to_dictionary();
+	}
+	if (visual_state.is_empty() || visual_chat_id != chat) {
+		Dictionary data;
+		data["chat_id"] = chat;
+		data["fix"] = "run a visual write first; the stage has no before/after evidence yet";
+		return ToolResult::failure(err::PRECONDITION_FAILED, "no execution evidence to export", data).to_dictionary();
+	}
+	const int64_t stamp = int64_t(Time::get_singleton()->get_unix_time_from_system());
+	const String dir = PreviewService::visual_chat_dir(chat).path_join("evidence-" + itos(stamp));
+	const String absolute_dir = ProjectSettings::get_singleton()->globalize_path(dir);
+	const Error mkdir_error = DirAccess::make_dir_recursive_absolute(absolute_dir);
+	if (mkdir_error != OK && mkdir_error != ERR_ALREADY_EXISTS) {
+		Dictionary data;
+		data["path"] = dir;
+		data["error"] = int(mkdir_error);
+		return ToolResult::failure("io_error", "cannot create the evidence directory", data).to_dictionary();
+	}
+
+	Array files;
+	Dictionary previews;
+	auto copy_preview = [&](const Dictionary &p_frame, const String &p_name, const String &p_parent,
+							   const String &p_relative) -> bool {
+		const String src = String(p_frame.get("path", ""));
+		if (src.is_empty() || String(p_frame.get("status", "")) != "ok") {
+			return false;
+		}
+		const Vector<uint8_t> bytes = FileAccess::get_file_as_bytes(src);
+		if (bytes.is_empty()) {
+			return false;
+		}
+		const String dst = p_parent.path_join(p_name);
+		Ref<FileAccess> out = FileAccess::open(dst, FileAccess::WRITE);
+		if (out.is_null()) {
+			return false;
+		}
+		out->store_buffer(bytes.ptr(), bytes.size());
+		out->flush();
+		files.push_back(p_relative);
+		previews[p_name.get_basename()] = p_relative;
+		return true;
+	};
+	copy_preview(Dictionary(visual_state.get("before", Dictionary())), "before.png", dir, "before.png");
+	copy_preview(Dictionary(visual_state.get("after", Dictionary())), "after.png", dir, "after.png");
+
+	Array history = _visual_history_snapshot(chat);
+	Array history_payload;
+	if (!history.is_empty()) {
+		const String history_dir = dir.path_join("history");
+		const String absolute_history = ProjectSettings::get_singleton()->globalize_path(history_dir);
+		DirAccess::make_dir_recursive_absolute(absolute_history);
+		for (int i = 0; i < history.size(); i++) {
+			if (history[i].get_type() != Variant::DICTIONARY) {
+				continue;
+			}
+			Dictionary entry = Dictionary(history[i]).duplicate(true);
+			const String call = String(entry.get("call_id", "call"));
+			String safe_call = call.replace("/", "_").replace("\\", "_").replace(":", "_");
+			if (safe_call.is_empty()) {
+				safe_call = "call";
+			}
+			const String before_name = safe_call + "-before.png";
+			const String after_name = safe_call + "-after.png";
+			if (copy_preview(Dictionary(entry.get("before", Dictionary())), before_name, history_dir,
+						"history/" + before_name)) {
+				entry["before_file"] = "history/" + before_name;
+			}
+			if (copy_preview(Dictionary(entry.get("after", Dictionary())), after_name, history_dir,
+						"history/" + after_name)) {
+				entry["after_file"] = "history/" + after_name;
+			}
+			history_payload.push_back(entry);
+		}
+	}
+
+	const Array all_cards = llm_cards();
+	Array cards;
+	const int card_start = all_cards.size() > 64 ? all_cards.size() - 64 : 0;
+	for (int i = card_start; i < all_cards.size(); i++) {
+		cards.push_back(all_cards[i]);
+	}
+	const Array child_agents = llm_subagents(chat);
+	const Array queue = _team_queue_for_chat(chat);
+	const Dictionary task = task_store.snapshot(default_session_id);
+	LlmAgent *agent = _llm_for_chat(chat, false);
+	const Dictionary state = agent != nullptr ? agent->state() : Dictionary();
+
+	Dictionary execution = visual_state.duplicate(true);
+	execution["history"] = history;
+	Dictionary payload;
+	payload["version"] = 1;
+	payload["exported_at"] = stamp;
+	payload["chat_id"] = chat;
+	payload["execution"] = execution;
+	payload["history"] = history_payload;
+	payload["previews"] = previews;
+	payload["task"] = task;
+	payload["cards"] = cards;
+	payload["subagents"] = child_agents;
+	payload["queue"] = queue;
+	payload["stage"] = ExecutionPresentation::build(state, task, cards, child_agents, queue, execution);
+	const String json_path = dir.path_join("evidence.json");
+	const String absolute_json = ProjectSettings::get_singleton()->globalize_path(json_path);
+	Ref<FileAccess> file = FileAccess::open(absolute_json, FileAccess::WRITE);
+	if (file.is_null()) {
+		Dictionary data;
+		data["path"] = dir;
+		return ToolResult::failure("io_error", "cannot write evidence.json", data).to_dictionary();
+	}
+	file->store_string(JSON::stringify(payload, "  "));
+	file->flush();
+
+	Dictionary out;
+	out["ok"] = true;
+	out["path"] = dir;
+	out["absolute_path"] = absolute_dir;
+	out["json"] = json_path;
+	out["files"] = files;
+	return out;
+}
+
+Array AgentHost::get_recent_calls(int p_limit, const String &p_chat_id) const {
+	Array out;
+	if (p_limit <= 0) {
+		return out;
+	}
+	// Walk backwards so the limit applies to the selected chat, then restore
+	// chronological order for the Activity view.
+	for (int i = recent_calls.size() - 1; i >= 0 && out.size() < p_limit; i--) {
+		const Dictionary call = recent_calls[i];
+		if (!p_chat_id.is_empty()) {
+			const String call_chat = String(call.get("chat_id", ""));
+			if (!call_chat.is_empty() && call_chat != p_chat_id) {
+				continue;
+			}
+		}
+		out.push_back(call);
+	}
+	out.reverse();
+	return out;
+}
+
+void AgentHost::apply_file_state_for_undo(const String &p_path, bool p_exists, const String &p_text) {
+	if (p_path.is_empty()) {
+		return;
+	}
+	if (!p_exists) {
+		if (FileAccess::exists(p_path)) {
+			const Error error = DirAccess::remove_absolute(p_path);
+			if (error != OK) {
+				ERR_PRINT(vformat("agent undo could not remove %s (error %d)", p_path, int(error)));
+			}
+		}
+		return;
+	}
+	Ref<FileAccess> file = FileAccess::open(p_path, FileAccess::WRITE);
+	if (file.is_null()) {
+		ERR_PRINT(vformat("agent undo could not open %s for writing", p_path));
+		return;
+	}
+	file->store_string(p_text);
+}
+
+Dictionary AgentHost::create_session(const String &p_tier) {
+	if (CapabilitySet::from_tier(p_tier).is_empty()) {
+		Dictionary data;
+		data["param"] = "tier";
+		data["expected"] = "read-only|write|danger|full";
+		data["got"] = p_tier;
+		data["fix"] = "use one of the documented startup tiers";
+		return ToolResult::failure(err::INVALID_PARAMS, "unknown session tier", data).to_dictionary();
+	}
+	AgentSession *session = _create_session(p_tier, false);
+	if (session == nullptr) {
+		return ToolResult::failure(err::INTERNAL, "could not create session").to_dictionary();
+	}
+	Dictionary out = _session_to_dict(*session);
+	out["capped"] = session->max_tier < CapabilitySet::tier_rank(p_tier);
+	return out;
+}
+
+String AgentHost::create_bridge_session() {
+	AgentSession *session = _create_session(host_tier, false);
+	return session == nullptr ? String() : session->id;
+}
+
+Dictionary AgentHost::set_host_tier(const String &p_tier) {
+	if (!editor_mode) {
+		return ToolResult::failure(err::UNSUPPORTED, "runtime tier changes are editor-only").to_dictionary();
+	}
+	const CapabilitySet requested = CapabilitySet::from_tier(p_tier);
+	if (requested.is_empty()) {
+		Dictionary data;
+		data["param"] = "tier";
+		data["expected"] = "read-only|write|danger|full";
+		data["got"] = p_tier;
+		return ToolResult::failure(err::INVALID_PARAMS, "unknown session tier", data).to_dictionary();
+	}
+	if (llm != nullptr && llm->is_busy()) {
+		return ToolResult::failure(err::BUSY, "cancel the current LLM run before changing the tier").to_dictionary();
+	}
+
+	const int new_rank = CapabilitySet::tier_rank(p_tier);
+	host_tier = p_tier;
+	capabilities = requested;
+	for (HashMap<String, AgentSession *>::Iterator it = sessions.begin(); it; ++it) {
+		AgentSession *session = it->value;
+		if (p_tier == "full") {
+			// Full access is an explicit, process-wide developer mode. Existing
+			// chats must see the same unrestricted surface immediately; otherwise
+			// switching the tier would leave every earlier chat locked down.
+			session->capabilities = requested;
+			session->max_tier = new_rank;
+			session->tier = p_tier;
+			continue;
+		}
+		// Other tier changes never grant capabilities to existing sessions; they
+		// are only clamped when the host moves down.
+		session->capabilities = session->capabilities.intersect(requested);
+		session->max_tier = MIN(session->max_tier, new_rank);
+	}
+	AgentSession *default_session = _find_session(default_session_id);
+	if (default_session != nullptr) {
+		default_session->capabilities = requested;
+		default_session->tier = p_tier;
+		default_session->max_tier = new_rank;
+	}
+	_invalidate_tool_cache();
+
+	Dictionary data;
+	data["tier"] = host_tier;
+	data["capabilities"] = capabilities.names();
+	data["session_id"] = default_session_id;
+	emit_event("agent.tier_changed", data);
+	return ToolResult::success(data).to_dictionary();
+}
+
+Dictionary AgentHost::close_session(const String &p_session_id) {
+	AgentSession *session = _find_session(p_session_id);
+	if (session == nullptr) {
+		Dictionary data;
+		data["session_id"] = p_session_id;
+		data["fix"] = "list_sessions()";
+		return ToolResult::failure(err::NOT_FOUND, "session does not exist", data).to_dictionary();
+	}
+	if (session->id == default_session_id) {
+		Dictionary data;
+		data["session_id"] = p_session_id;
+		data["fix"] = "the default session lives until module shutdown";
+		return ToolResult::failure(err::PRECONDITION_FAILED, "cannot close the default session", data).to_dictionary();
+	}
+	if (session->write_active) {
+		Dictionary data;
+		data["session_id"] = p_session_id;
+		data["active_tool"] = session->write_tool;
+		data["fix"] = "wait for the active write to finish, then close";
+		return ToolResult::failure(err::BUSY, "session has an active write", data).to_dictionary();
+	}
+	const String id = session->id;
+	_destroy_session(session);
+	Dictionary data;
+	data["session_id"] = id;
+	data["closed"] = true;
+	Dictionary out;
+	out["ok"] = true;
+	out["code"] = err::OK;
+	out["data"] = data;
+	return out;
+}
+
+Dictionary AgentHost::cancel_session(const String &p_session_id, const String &p_reason) {
+	AgentSession *session = _find_session(p_session_id);
+	if (session == nullptr) {
+		Dictionary data;
+		data["session_id"] = p_session_id;
+		return ToolResult::failure(err::NOT_FOUND, "session does not exist", data).to_dictionary();
+	}
+	session->cancel.cancel(p_reason.is_empty() ? String("cancelled by caller") : p_reason);
+	if (runtime != nullptr) {
+		runtime->stop_session_runs(session->id);
+	}
+	Dictionary out;
+	out["ok"] = true;
+	out["code"] = err::OK;
+	Dictionary data;
+	data["session_id"] = session->id;
+	data["cancelled"] = true;
+	data["reason"] = session->cancel.get_reason();
+	out["data"] = data;
+	return out;
+}
+
+Dictionary AgentHost::get_session(const String &p_session_id) const {
+	const AgentSession *session = _find_session(p_session_id);
+	if (session == nullptr) {
+		Dictionary data;
+		data["session_id"] = p_session_id;
+		return ToolResult::failure(err::NOT_FOUND, "session does not exist", data).to_dictionary();
+	}
+	return _session_to_dict(*session);
+}
+
+Array AgentHost::list_sessions() const {
+	Array out;
+	Vector<String> ids;
+	for (const KeyValue<String, AgentSession *> &E : sessions) {
+		ids.push_back(E.key);
+	}
+	ids.sort();
+	for (int i = 0; i < ids.size(); i++) {
+		const AgentSession *session = _find_session(ids[i]);
+		if (session != nullptr) {
+			out.push_back(_session_to_dict(*session));
+		}
+	}
+	return out;
+}
+
+Dictionary AgentHost::request_confirmation(const String &p_session_id, const StringName &p_name, const Dictionary &p_args, bool p_dry_run) {
+	AgentSession *session = _find_session(p_session_id);
+	if (session == nullptr) {
+		Dictionary data;
+		data["session_id"] = p_session_id;
+		return ToolResult::failure(err::NOT_FOUND, "session does not exist", data).to_dictionary();
+	}
+	const ToolDef *def = registry.find(p_name);
+	if (def == nullptr || !_tool_visible(*session, *def)) {
+		Dictionary data;
+		data["tool"] = String(p_name);
+		data["fix"] = "request a session with the required capability/tier";
+		return ToolResult::failure(err::NOT_VISIBLE, "tool is unknown or not visible in this session", data).to_dictionary();
+	}
+	if (!def->requires_confirmation || p_dry_run) {
+		Dictionary data;
+		data["tool"] = String(p_name);
+		data["fix"] = "confirmation is only required for a non-dry-run call";
+		return ToolResult::failure(err::PRECONDITION_FAILED, "this call does not need confirmation", data).to_dictionary();
+	}
+	Dictionary validated;
+	String param;
+	String expected;
+	String got;
+	String reason;
+	if (!registry.validate_args(*def, p_args, validated, param, expected, got, reason)) {
+		Dictionary data;
+		data["param"] = param;
+		data["expected"] = expected;
+		data["got"] = got;
+		data["reason"] = reason;
+		data["fix"] = "correct argument '" + param + "' and retry";
+		return ToolResult::failure(err::INVALID_PARAMS, reason, data).to_dictionary();
+	}
+	_prune_confirmations();
+	const String digest = args_digest(validated);
+	const String token = _issue_confirmation(session->id, String(p_name), digest);
+
+	Dictionary out;
+	out["ok"] = true;
+	out["code"] = err::OK;
+	Dictionary data;
+	data["token"] = token;
+	data["tool"] = String(p_name);
+	data["session_id"] = session->id;
+	data["args_sha256"] = digest;
+	data["action"] = String(p_name);
+	data["expires_in_ms"] = 60000;
+	out["data"] = data;
+	return out;
+}
+
+String AgentHost::_issue_confirmation(const String &p_session_id, const String &p_tool, const String &p_args_sha256) {
+	_prune_confirmations();
+	Confirmation *confirmation = memnew(Confirmation);
+	confirmation->session_id = p_session_id;
+	confirmation->tool = p_tool;
+	confirmation->args_sha256 = p_args_sha256;
+	confirmation->expires_ms = OS::get_singleton()->get_ticks_msec() + 60000;
+	const String token = "cfm-" + itos(int64_t(++confirmation_counter)) + "-" + itos(int64_t(OS::get_singleton()->get_ticks_usec()));
+	confirmations[token] = confirmation;
+	return token;
+}
+
+static bool _command_type_matches(const String &p_type, const Variant &p_value) {
+	const String type = p_type.to_lower();
+	if (type == "any" || type.is_empty()) {
+		return true;
+	}
+	if (type == "string" || type == "stringname") {
+		return p_value.get_type() == Variant::STRING || p_value.get_type() == Variant::STRING_NAME;
+	}
+	if (type == "bool") {
+		return p_value.get_type() == Variant::BOOL;
+	}
+	if (type == "int") {
+		if (p_value.get_type() == Variant::INT) {
+			return true;
+		}
+		// Godot's JSON parser turns every number into FLOAT; accept integral
+		// floats so commands registered with an int schema stay callable.
+		if (p_value.get_type() == Variant::FLOAT) {
+			const double number = p_value;
+			return Math::is_finite(number) && Math::floor(number) == number;
+		}
+		return false;
+	}
+	if (type == "float") {
+		return p_value.get_type() == Variant::FLOAT || p_value.get_type() == Variant::INT;
+	}
+	if (type == "array") {
+		return p_value.get_type() == Variant::ARRAY || p_value.get_type() == Variant::PACKED_STRING_ARRAY;
+	}
+	if (type == "dictionary" || type == "object") {
+		return p_value.get_type() == Variant::DICTIONARY;
+	}
+	return false;
+}
+
+static String _command_arg_type(const Variant &p_spec) {
+	if (p_spec.get_type() == Variant::STRING) {
+		return p_spec;
+	}
+	if (p_spec.get_type() == Variant::DICTIONARY) {
+		const Dictionary spec = p_spec;
+		return spec.get("type", "any");
+	}
+	return "any";
+}
+
+bool AgentHost::register_game_command(const StringName &p_name, const Dictionary &p_schema, const Callable &p_handler) {
+	if (p_name == StringName() || !p_handler.is_valid()) {
+		return false;
+	}
+	GameCommand command;
+	command.schema = p_schema;
+	command.handler = p_handler;
+	game_commands[p_name] = command;
+	return true;
+}
+
+bool AgentHost::unregister_game_command(const StringName &p_name) {
+	return game_commands.erase(p_name);
+}
+
+Array AgentHost::list_game_commands() const {
+	Array names;
+	for (const KeyValue<StringName, GameCommand> &E : game_commands) {
+		names.push_back(String(E.key));
+	}
+	names.sort();
+	return names;
+}
+
+Dictionary AgentHost::acceptance_report() const {
+	const String root = project_root.is_empty()
+			? ProjectSettings::get_singleton()->globalize_path("res://")
+			: project_root;
+	return acceptance_check(root);
+}
+
+void AgentHost::record_playtest(const Dictionary &p_record) {
+	playtest_record = p_record.duplicate(true);
+}
+
+Dictionary AgentHost::last_playtest() const {
+	return playtest_record.duplicate(true);
+}
+
+Dictionary AgentHost::acceptance_report_for_chat(const String &p_chat_id) const {
+	Dictionary report = acceptance_report();
+	if (!team_policy.is_loaded() || p_chat_id.is_empty()) {
+		return report;
+	}
+	if (!chat_team_roles(p_chat_id).has("orchestrator")) {
+		return report;
+	}
+	const String root = project_root.is_empty()
+			? ProjectSettings::get_singleton()->globalize_path("res://")
+			: project_root;
+	// Contract commands own the names when a contract exists; otherwise any
+	// register_command the delivered scripts expose is enough to demand proof.
+	Array required = report.get("commands_required", Array());
+	if (required.is_empty()) {
+		required = acceptance_scan_commands(root);
+	}
+	if (required.is_empty()) {
+		// Nothing scriptable to run: static verdict is all we can honestly say.
+		return report;
+	}
+	report["playtest_required"] = required;
+	const Dictionary record = playtest_record;
+	report["last_playtest"] = record.duplicate(true);
+
+	auto add_error = [&](const String &p_code, const String &p_message, const String &p_fix) {
+		Dictionary violation;
+		violation["code"] = p_code;
+		violation["severity"] = "error";
+		violation["message"] = p_message;
+		violation["fix"] = p_fix;
+		Array violations = report.get("violations", Array());
+		violations.push_back(violation);
+		report["violations"] = violations;
+		report["errors"] = int(report.get("errors", 0)) + 1;
+		report["ok"] = false;
+	};
+
+	const bool ran = bool(record.get("ok", false));
+	const Array ran_commands = record.get("commands_ok", Array());
+	Array missing;
+	for (int i = 0; i < required.size(); i++) {
+		if (!ran_commands.has(required[i])) {
+			missing.push_back(required[i]);
+		}
+	}
+	if (!ran || !missing.is_empty()) {
+		const String last_error = String(record.get("message", "")).strip_edges();
+		String names;
+		for (int i = 0; i < required.size() && i < 8; i++) {
+			if (i > 0) {
+				names += ", ";
+			}
+			names += String(required[i]);
+		}
+		add_error("team_playtest_missing",
+				vformat(String::utf8("团队还没有把游戏真正跑起来验证：工程暴露了验收命令 %s，但这次会话里没有一次成功的 playtest.run 读过它们%s"),
+						names,
+						last_error.is_empty() ? String() : vformat(String::utf8("（最后一次试玩失败：%s）"), last_error)),
+				String::utf8("让 qa（或你自己）调 playtest.run：先 wait ≥90 帧，再 command=这些命令；派 qa 时要给 write=true，write_tools 里放 playtest.run（可加 runtime.capture），成员停下来等你 agent.team action=approve 再批准。"));
+		return report;
+	}
+	const double newest = acceptance_newest_source_mtime(root);
+	const double finished = double(record.get("finished_unix", 0.0));
+	if (newest > finished + 2.0 && newest > 0.0) {
+		add_error("team_playtest_stale",
+				vformat(String::utf8("最后一次成功试玩（unix %.0f）之后工程又被改过（最新改动 unix %.0f），当前产物没有经过验证"),
+						finished, newest),
+				String::utf8("改完代码后重新跑一次 playtest.run，等它成功读到验收命令再收尾。"));
+	}
+	return report;
+}
+
+Array AgentHost::describe_game_commands(const String &p_name) const {
+	Array out;
+	for (const KeyValue<StringName, GameCommand> &E : game_commands) {
+		if (!p_name.is_empty() && String(E.key) != p_name) {
+			continue;
+		}
+		Dictionary item;
+		item["name"] = String(E.key);
+		item["schema"] = E.value.schema;
+		out.push_back(item);
+	}
+	return out;
+}
+
+Dictionary AgentHost::call_game_command(const StringName &p_name, const Dictionary &p_args, String &r_code, String &r_message, Array &r_available) {
+	r_code = "ok";
+	r_message = String();
+	r_available = list_game_commands();
+	GameCommand *command = game_commands.getptr(p_name);
+	if (command == nullptr) {
+		r_code = "not_found";
+		r_message = "game command is not registered";
+		return Dictionary();
+	}
+
+	Dictionary schema = command->schema;
+	if (schema.has("args") && schema["args"].get_type() == Variant::DICTIONARY) {
+		schema = schema["args"];
+	}
+	const Array schema_keys = schema.keys();
+	for (int i = 0; i < schema_keys.size(); i++) {
+		const String key = schema_keys[i];
+		if (!p_args.has(key)) {
+			continue;
+		}
+		if (!_command_type_matches(_command_arg_type(schema[key]), p_args[key])) {
+			r_code = "invalid_params";
+			r_message = vformat("argument '%s' has the wrong type", key);
+			Dictionary data;
+			data["param"] = key;
+			data["expected"] = _command_arg_type(schema[key]);
+			return Dictionary();
+		}
+	}
+	const Array arg_keys = p_args.keys();
+	for (int i = 0; i < arg_keys.size(); i++) {
+		if (!schema.has(arg_keys[i])) {
+			r_code = "invalid_params";
+			r_message = vformat("unknown argument '%s'", String(arg_keys[i]));
+			return Dictionary();
+		}
+	}
+	if (command->schema.has("required") && command->schema["required"].get_type() == Variant::ARRAY) {
+		const Array required = command->schema["required"];
+		for (int i = 0; i < required.size(); i++) {
+			if (!p_args.has(required[i])) {
+				r_code = "invalid_params";
+				r_message = vformat("missing required argument '%s'", String(required[i]));
+				return Dictionary();
+			}
+		}
+	}
+
+	const Variant result = command->handler.call(p_args);
+	const Variant::Type type = result.get_type();
+	if (type != Variant::NIL && type != Variant::BOOL && type != Variant::INT && type != Variant::FLOAT && type != Variant::STRING && type != Variant::ARRAY && type != Variant::DICTIONARY) {
+		r_code = "unserializable";
+		r_message = "game command returned a non-JSON value";
+		return Dictionary();
+	}
+	Dictionary data;
+	data["value"] = result;
+	return data;
+}
+
+Dictionary AgentHost::llm_configure(const Dictionary &p_options) {
+	_ensure_active_llm();
+	if (llm == nullptr) {
+		return ToolResult::failure("unsupported", "LLM loop is not initialized").to_dictionary();
+	}
+	Dictionary merged = llm_config_cache.duplicate(true);
+	for (const KeyValue<Variant, Variant> &E : p_options) {
+		merged[E.key] = E.value;
+	}
+	llm_config_cache = merged;
+	for (const KeyValue<String, LlmAgent *> &E : llm_agents) {
+		if (E.value != nullptr) {
+			E.value->configure(merged);
+			const String chat_model = chat_store.model_of(E.key);
+			if (!chat_model.is_empty()) {
+				Dictionary model_option;
+				model_option["model"] = chat_model;
+				E.value->configure(model_option);
+			}
+		}
+	}
+#ifdef TOOLS_ENABLED
+	_refresh_dock();
+#endif
+	return llm->describe();
+}
+
+Dictionary AgentHost::llm_set_chat_model(const String &p_chat_id, const String &p_model) {
+	if (!_chat_exists(p_chat_id)) {
+		Dictionary data;
+		data["chat_id"] = p_chat_id;
+		return ToolResult::failure(err::NOT_FOUND, "chat id was not found", data).to_dictionary();
+	}
+	const String model = p_model.strip_edges();
+	if (model.is_empty()) {
+		return ToolResult::failure("precondition_failed", "model id cannot be empty").to_dictionary();
+	}
+	LlmAgent *agent = _llm_for_chat(p_chat_id, true);
+	if (agent == nullptr) {
+		return ToolResult::failure("unsupported", "LLM loop is not initialized").to_dictionary();
+	}
+	const Dictionary before = agent->state();
+	const String phase = String(before.get("phase", "idle"));
+	if (phase == "streaming" || phase == "waiting_approval") {
+		return ToolResult::failure("precondition_failed", "chat is busy; cancel or wait before switching models").to_dictionary();
+	}
+	if (!chat_store.set_model(p_chat_id, model)) {
+		return ToolResult::failure(err::NOT_FOUND, "chat id was not found").to_dictionary();
+	}
+	Dictionary option;
+	option["model"] = model;
+	agent->configure(option);
+	// The last explicit pick becomes the default for new conversations, but it
+	// never reconfigures agents that are already attached to other chats.
+	llm_config_cache["model"] = model;
+	if (chat_store.active_id() == p_chat_id) {
+		llm = agent;
+	}
+	Dictionary out = agent->state();
+	out["ok"] = true;
+	out["code"] = err::OK;
+	out["chat_id"] = p_chat_id;
+	out["model"] = model;
+#ifdef TOOLS_ENABLED
+	_refresh_dock();
+#endif
+	return out;
+}
+
+Dictionary AgentHost::llm_describe() const {
+	if (llm == nullptr) {
+		return ToolResult::failure("unsupported", "LLM loop is not initialized").to_dictionary();
+	}
+	return llm->describe();
+}
+
+void AgentHost::llm_reload_settings() {
+	_load_llm_settings();
+	if (llm == nullptr) {
+		_ensure_active_llm();
+	}
+	if (llm != nullptr && !llm_config_cache.is_empty()) {
+		llm->configure(llm_config_cache);
+	}
+}
+
+Dictionary AgentHost::llm_cache_stats() const {
+	Dictionary out;
+	out["ok"] = true;
+	out["code"] = "ok";
+	out["cache"] = llm_cache.stats();
+	if (llm != nullptr) {
+		const Dictionary described = llm->describe();
+		out["enabled"] = described.get("cache_enabled", false);
+		out["ttl_sec"] = described.get("cache_ttl_sec", 300);
+		out["max_entries"] = described.get("cache_max_entries", 32);
+	}
+	return out;
+}
+
+Dictionary AgentHost::llm_cache_clear() {
+	llm_cache.clear();
+	return llm_cache_stats();
+}
+
+Dictionary AgentHost::llm_ask(const String &p_prompt, const String &p_session_id, const Array &p_images) {
+	_ensure_active_llm();
+	if (llm == nullptr) {
+		return ToolResult::failure("unsupported", "LLM loop is not initialized").to_dictionary();
+	}
+	const String session = p_session_id.is_empty() ? default_session_id : p_session_id;
+	return llm->ask(p_prompt, session, false, _normalize_user_attachment_args(p_images));
+}
+
+Dictionary AgentHost::llm_retry() {
+	_ensure_active_llm();
+	if (llm == nullptr) {
+		return ToolResult::failure("unsupported", "LLM loop is not initialized").to_dictionary();
+	}
+	return llm->retry(default_session_id);
+}
+
+Dictionary AgentHost::llm_retry_tool(const String &p_call_id, const Dictionary &p_args, bool p_override_args) {
+	_ensure_active_llm();
+	if (llm == nullptr) {
+		return ToolResult::failure("unsupported", "LLM loop is not initialized").to_dictionary();
+	}
+	return llm->retry_tool(p_call_id, p_args, p_override_args);
+}
+
+Dictionary AgentHost::llm_fork(const String &p_chat_id, int p_message_index, const String &p_prompt, const Array &p_images) {
+	_ensure_active_llm();
+	LlmAgent *agent = p_chat_id.is_empty() ? llm : _llm_for_chat(p_chat_id, true);
+	if (agent == nullptr) {
+		return ToolResult::failure("unsupported", "LLM loop is not initialized").to_dictionary();
+	}
+	Dictionary out = agent->fork(p_message_index, p_prompt, default_session_id, _normalize_user_attachment_args(p_images));
+	if (!p_chat_id.is_empty()) {
+		out["chat_id"] = p_chat_id;
+	}
+	return out;
+}
+
+Dictionary AgentHost::llm_retry_failed_tools(const String &p_chat_id) {
+	_ensure_active_llm();
+	LlmAgent *agent = p_chat_id.is_empty() ? llm : _llm_for_chat(p_chat_id, true);
+	if (agent == nullptr) {
+		return ToolResult::failure("unsupported", "LLM loop is not initialized").to_dictionary();
+	}
+	Dictionary out = agent->retry_failed_tools(default_session_id);
+	if (!p_chat_id.is_empty()) {
+		out["chat_id"] = p_chat_id;
+	}
+	return out;
+}
+
+Dictionary AgentHost::llm_retry_chat(const String &p_chat_id) {
+	if (!_chat_exists(p_chat_id)) {
+		return ToolResult::failure("precondition_failed", "unknown chat").to_dictionary();
+	}
+	LlmAgent *agent = _llm_for_chat(p_chat_id, true);
+	if (agent == nullptr) {
+		return ToolResult::failure("unsupported", "LLM loop is not initialized").to_dictionary();
+	}
+	Dictionary out = agent->retry();
+	out["chat_id"] = p_chat_id;
+	return out;
+}
+
+Dictionary AgentHost::llm_retry_tool_chat(const String &p_chat_id, const String &p_call_id, const Dictionary &p_args, bool p_override_args) {
+	if (!_chat_exists(p_chat_id)) {
+		return ToolResult::failure("precondition_failed", "unknown chat").to_dictionary();
+	}
+	LlmAgent *agent = _llm_for_chat(p_chat_id, true);
+	if (agent == nullptr) {
+		return ToolResult::failure("unsupported", "LLM loop is not initialized").to_dictionary();
+	}
+	Dictionary out = agent->retry_tool(p_call_id, p_args, p_override_args);
+	out["chat_id"] = p_chat_id;
+	return out;
+}
+
+Dictionary AgentHost::llm_approve(bool p_approve, const String &p_reason, bool p_remember, const String &p_preference) {
+	_ensure_active_llm();
+	if (llm == nullptr) {
+		return ToolResult::failure("unsupported", "LLM loop is not initialized").to_dictionary();
+	}
+	return llm->approve(p_approve, p_reason, p_remember, p_preference);
+}
+
+Dictionary AgentHost::llm_approve_chat(const String &p_chat_id, bool p_approve, const String &p_reason, bool p_remember, const String &p_preference) {
+	LlmAgent *agent = _llm_for_chat(p_chat_id, false);
+	if (agent == nullptr) {
+		return ToolResult::failure("precondition_failed", "unknown chat").to_dictionary();
+	}
+	return agent->approve(p_approve, p_reason, p_remember, p_preference);
+}
+
+Dictionary AgentHost::llm_approve_all(bool p_approve, const String &p_reason, bool p_remember, const String &p_preference) {
+	Vector<String> chat_ids;
+	for (const KeyValue<String, LlmAgent *> &E : llm_agents) {
+		if (E.value == nullptr) {
+			continue;
+		}
+		const Dictionary state = E.value->state();
+		if (String(state.get("phase", "")) == "waiting_approval") {
+			chat_ids.push_back(E.key);
+		}
+	}
+	Array results;
+	int approved_count = 0;
+	int rejected_count = 0;
+	for (int i = 0; i < chat_ids.size(); i++) {
+		LlmAgent *agent = _llm_for_chat(chat_ids[i], false);
+		if (agent == nullptr) {
+			continue;
+		}
+		Dictionary result = agent->approve(p_approve, p_reason, p_remember, p_preference);
+		Dictionary item;
+		item["chat_id"] = chat_ids[i];
+		item["title"] = chat_store.title_of(chat_ids[i]);
+		item["ok"] = result.get("ok", false);
+		item["approved"] = result.get("approved", false);
+		if (!bool(result.get("ok", false))) {
+			item["code"] = result.get("code", String());
+			item["message"] = result.get("message", String());
+		} else if (p_approve) {
+			approved_count++;
+		} else {
+			rejected_count++;
+		}
+		results.push_back(item);
+	}
+	Dictionary out;
+	out["ok"] = true;
+	out["count"] = results.size();
+	out["approved"] = approved_count;
+	out["rejected"] = rejected_count;
+	out["results"] = results;
+	return out;
+}
+
+Array AgentHost::llm_pending_approvals() const {
+	Array out;
+	for (const KeyValue<String, LlmAgent *> &E : llm_agents) {
+		if (E.value == nullptr) {
+			continue;
+		}
+		const Dictionary state = E.value->state();
+		if (String(state.get("phase", "")) != "waiting_approval") {
+			continue;
+		}
+		const Dictionary pending = state.get("pending_approval", Dictionary());
+		if (pending.is_empty()) {
+			continue;
+		}
+		Dictionary item;
+		item["chat_id"] = E.key;
+		item["title"] = chat_store.title_of(E.key);
+		item["tool"] = pending.get("tool", String());
+		item["args"] = pending.get("args", Dictionary()).duplicate(true);
+		item["call_id"] = pending.get("call_id", String());
+		item["expires_in_ms"] = pending.get("expires_in_ms", 0);
+		out.push_back(item);
+	}
+	return out;
+}
+
+Dictionary AgentHost::llm_state_chat(const String &p_chat_id) const {
+	LlmAgent *agent = _llm_for_chat(p_chat_id);
+	if (agent == nullptr) {
+		return ToolResult::failure("precondition_failed", "unknown chat").to_dictionary();
+	}
+	return agent->state();
+}
+
+Dictionary AgentHost::llm_forget_preference(const String &p_tool, const String &p_chat_id) {
+	const String chat = p_chat_id.is_empty() ? chat_store.active_id() : p_chat_id;
+	if (chat.is_empty()) {
+		return ToolResult::failure("precondition_failed", "no active chat").to_dictionary();
+	}
+	Dictionary preferences = chat_tool_preferences(chat);
+	const bool removed = preferences.erase(p_tool);
+	chat_store_tool_preferences(chat, preferences);
+	Dictionary out;
+	out["ok"] = true;
+	out["chat_id"] = chat;
+	out["tool"] = p_tool;
+	out["removed"] = removed;
+	out["preferences"] = preferences;
+	out["count"] = preferences.size();
+	return out;
+}
+
+Dictionary AgentHost::llm_clear_preferences(const String &p_chat_id) {
+	const String chat = p_chat_id.is_empty() ? chat_store.active_id() : p_chat_id;
+	if (chat.is_empty()) {
+		return ToolResult::failure("precondition_failed", "no active chat").to_dictionary();
+	}
+	const Dictionary before = chat_tool_preferences(chat);
+	Dictionary empty;
+	chat_store_tool_preferences(chat, empty);
+	Dictionary out;
+	out["ok"] = true;
+	out["chat_id"] = chat;
+	out["removed"] = before.size();
+	out["preferences"] = empty;
+	out["count"] = 0;
+	return out;
+}
+
+Dictionary AgentHost::llm_state() const {
+	if (llm == nullptr) {
+		return ToolResult::failure("unsupported", "LLM loop is not initialized").to_dictionary();
+	}
+	return llm->state();
+}
+
+Array AgentHost::llm_cards() const {
+	if (llm == nullptr) {
+		return Array();
+	}
+	return llm->cards();
+}
+
+Dictionary AgentHost::design_memory() const {
+	Dictionary out;
+	out["directory"] = ".agent";
+	out["available"] = false;
+	Dictionary files;
+	const String names[4] = { "design.md", "style.md", "assets.toml", "decisions.log" };
+	const int limits[4] = { 6000, 3000, 3000, 4000 };
+	for (int i = 0; i < 4; i++) {
+		const String path = project_root.path_join(".agent").path_join(names[i]);
+		Dictionary info = _memory_file(path, limits[i]);
+		if (bool(info["present"])) {
+			out["available"] = true;
+		}
+		files[names[i]] = info;
+	}
+	out["files"] = files;
+	return out;
+}
+
+Dictionary AgentHost::llm_context_ambient(const String &p_chat_id) const {
+	Dictionary out;
+	out["project_root"] = project_root;
+	out["mode"] = _mode_name();
+	out["tier"] = host_tier;
+	out["visible_tools"] = list_tools().size();
+	out["chat_title"] = p_chat_id.is_empty() ? chat_store.active_title() : chat_store.title_of(p_chat_id);
+
+	const Dictionary memory = design_memory();
+	if (bool(memory["available"])) {
+		const Dictionary files = memory["files"];
+		Dictionary brief;
+		brief["directory"] = ".agent";
+		const String keys[4] = { "design.md", "style.md", "assets.toml", "decisions.log" };
+		const int clips[4] = { 1400, 800, 900, 800 };
+		for (int i = 0; i < 4; i++) {
+			const Dictionary info = files[keys[i]];
+			if (!bool(info["present"])) {
+				continue;
+			}
+			String content = info["content"];
+			if (content.length() > clips[i]) {
+				content = content.substr(0, clips[i]) + "\n[truncated; read .agent/" + keys[i] + "]";
+			}
+			brief[keys[i]] = content;
+		}
+		out["design_memory"] = brief;
+	}
+
+	const Dictionary task = task_store.snapshot(default_session_id);
+	if (!task.is_empty()) {
+		Dictionary summary;
+		summary["task_id"] = task.get("task_id", "");
+		summary["title"] = task.get("title", "");
+		summary["state"] = task.get("state", "");
+		summary["step_count"] = task.get("step_count", 0);
+		summary["acceptance_count"] = task.get("acceptance_count", 0);
+		summary["acceptance_passed"] = task.get("acceptance_passed", 0);
+		Array failed;
+		const Array steps = task.get("steps", Array());
+		for (int i = 0; i < steps.size() && failed.size() < 8; i++) {
+			if (steps[i].get_type() != Variant::DICTIONARY) {
+				continue;
+			}
+			const Dictionary step = steps[i];
+			if (String(step.get("state", "")) != "failed") {
+				continue;
+			}
+			Dictionary item;
+			item["id"] = step.get("id", "");
+			item["intent"] = step.get("intent", "");
+			item["tool"] = step.get("tool", "");
+			item["error_code"] = step.get("error_code", "");
+			item["attempts"] = step.get("attempts", 0);
+			failed.push_back(item);
+		}
+		summary["failed_steps"] = failed;
+		out["task"] = summary;
+	}
+
+#ifdef TOOLS_ENABLED
+	EditorInterface *editor = EditorInterface::get_singleton();
+	if (editor != nullptr) {
+		Node *root = editor->get_edited_scene_root();
+		out["edited_scene"] = root != nullptr ? root->get_scene_file_path() : String();
+		out["edited_scene_root"] = root != nullptr ? String(root->get_name()) : String();
+
+		EditorSelection *selection = editor->get_selection();
+		Array selected_nodes;
+		int selected_count = 0;
+		if (root != nullptr && selection != nullptr) {
+			const List<Node *> selected = selection->get_full_selected_node_list();
+			selected_count = selected.size();
+			for (Node *node : selected) {
+				if (selected_nodes.size() >= 8) {
+					break;
+				}
+				if (node == nullptr || (node != root && !root->is_ancestor_of(node))) {
+					continue;
+				}
+				Dictionary item;
+				item["name"] = String(node->get_name());
+				item["type"] = node->get_class();
+				item["path"] = node == root ? String(".") : String(root->get_path_to(node));
+				selected_nodes.push_back(item);
+			}
+		}
+		out["selected_nodes"] = selected_nodes;
+		out["selected_count"] = selected_count;
+
+		ScriptEditor *script_editor = ScriptEditor::get_singleton();
+		if (script_editor != nullptr) {
+			ScriptEditorBase *current_editor = script_editor->get_current_editor();
+			if (current_editor != nullptr) {
+				const Ref<Resource> current_resource = current_editor->get_edited_resource();
+				if (current_resource.is_valid() && !current_resource->get_path().is_empty()) {
+					out["open_script"] = current_resource->get_path();
+				}
+			}
+			Array open_scripts;
+			const Vector<Ref<Script>> scripts = script_editor->get_open_scripts();
+			for (const Ref<Script> &script : scripts) {
+				if (script.is_null() || script->get_path().is_empty()) {
+					continue;
+				}
+				open_scripts.push_back(script->get_path());
+				if (open_scripts.size() >= 8) {
+					break;
+				}
+			}
+			out["open_scripts"] = open_scripts;
+		}
+
+		EditorSettings *settings = EditorSettings::get_singleton();
+		if (settings != nullptr) {
+			Array recent_scenes;
+			const Array stored = settings->get_project_metadata("recent_files", "scenes", Array());
+			for (int i = 0; i < stored.size() && recent_scenes.size() < 8; i++) {
+				if (stored[i].get_type() == Variant::STRING && !String(stored[i]).is_empty()) {
+					recent_scenes.push_back(stored[i]);
+				}
+			}
+			out["recent_scenes"] = recent_scenes;
+		}
+	}
+#endif
+	const Array team_history = _team_history_for_chat(p_chat_id.is_empty() ? chat_active_id() : p_chat_id);
+	if (!team_history.is_empty()) {
+		Array recent;
+		for (int i = 0; i < team_history.size() && recent.size() < 6; i++) {
+			if (team_history[i].get_type() != Variant::DICTIONARY) {
+				continue;
+			}
+			const Dictionary task = team_history[i];
+			Dictionary item;
+			item["role"] = task.get("role_label", task.get("role", ""));
+			item["status"] = task.get("status", "");
+			String task_text = String(task.get("task", "")).strip_edges();
+			if (task_text.length() > 240) {
+				task_text = task_text.substr(0, 240) + String::utf8("…");
+			}
+			item["task"] = task_text;
+			String result = String(task.get("text", "")).strip_edges();
+			if (result.length() > 420) {
+				result = result.substr(0, 420) + String::utf8("…");
+			}
+			item["result"] = result;
+			recent.push_back(item);
+		}
+		out["team_history"] = recent;
+	}
+	const String ambient_chat = p_chat_id.is_empty() ? chat_active_id() : p_chat_id;
+	const Array team_queue = _team_queue_for_chat(ambient_chat);
+	if (!team_queue.is_empty()) {
+		Array recent_queue;
+		for (int i = 0; i < team_queue.size() && recent_queue.size() < 6; i++) {
+			if (team_queue[i].get_type() != Variant::DICTIONARY) {
+				continue;
+			}
+			const Dictionary task = team_queue[i];
+			Dictionary item;
+			item["role"] = task.get("role_label", task.get("role", ""));
+			item["status"] = "queued";
+			item["resume_count"] = int(task.get("resume_count", 0));
+			String task_text = String(task.get("task", "")).strip_edges();
+			if (task_text.length() > 240) {
+				task_text = task_text.substr(0, 240) + String::utf8("…");
+			}
+			item["task"] = task_text;
+			recent_queue.push_back(item);
+		}
+		out["team_queue"] = recent_queue;
+		out["team_auto_resume"] = _team_auto_resume_for_chat(ambient_chat);
+	}
+	return out;
+}
+
+Dictionary AgentHost::llm_context() const {
+	if (llm == nullptr) {
+		return ToolResult::failure("unsupported", "LLM loop is not initialized").to_dictionary();
+	}
+	Dictionary out = llm->context_state();
+	out["ok"] = true;
+	out["code"] = "ok";
+	out["ambient"] = llm_context_ambient();
+	return out;
+}
+
+Dictionary AgentHost::llm_cancel() {
+	if (llm == nullptr) {
+		return ToolResult::failure("unsupported", "LLM loop is not initialized").to_dictionary();
+	}
+	_cancel_subagents_for_chat(chat_store.active_id(), "parent request was cancelled");
+	return llm->cancel();
+}
+
+Dictionary AgentHost::llm_cancel_chat(const String &p_chat_id) {
+	LlmAgent *agent = _llm_for_chat(p_chat_id, false);
+	if (agent == nullptr) {
+		return ToolResult::failure("precondition_failed", "unknown chat").to_dictionary();
+	}
+	_cancel_subagents_for_chat(p_chat_id, "parent chat was cancelled");
+	return agent->cancel();
+}
+
+Array AgentHost::llm_history() const {
+	return llm != nullptr ? llm->history() : Array();
+}
+
+Array AgentHost::llm_resources() const {
+	return llm != nullptr ? llm->resources() : Array();
+}
+
+Dictionary AgentHost::llm_revert_writes() {
+	if (llm == nullptr) {
+		return ToolResult::failure("precondition_failed", "LLM loop is not initialized").to_dictionary();
+	}
+	return llm->revert_writes();
+}
+
+Dictionary AgentHost::llm_keep_writes() {
+	if (llm == nullptr) {
+		return ToolResult::failure("precondition_failed", "LLM loop is not initialized").to_dictionary();
+	}
+	return llm->keep_writes();
+}
+
+void AgentHost::llm_reset() {
+	_cancel_subagents_for_chat(chat_store.active_id(), "parent conversation was reset");
+	if (llm != nullptr) {
+		llm->reset();
+	}
+}
+
+Dictionary AgentHost::llm_chats() const {
+	Dictionary out;
+	out["ok"] = true;
+	out["active_id"] = chat_store.active_id();
+	out["active_title"] = chat_store.active_title();
+	Array chats = chat_store.list_chats();
+	for (int i = 0; i < chats.size(); i++) {
+		if (chats[i].get_type() != Variant::DICTIONARY) {
+			continue;
+		}
+		Dictionary chat = chats[i];
+		LlmAgent *agent = _llm_for_chat(String(chat.get("id", "")));
+		const bool busy = agent != nullptr && agent->is_busy();
+		chat["busy"] = busy;
+		chat["phase"] = agent != nullptr ? agent->phase_name() : String("idle");
+		chats[i] = chat;
+	}
+	out["chats"] = chats;
+	out["path"] = chat_store.storage_path();
+	return out;
+}
+
+Dictionary AgentHost::team_policy_state() const {
+	Dictionary out = team_policy.describe();
+	out["ok"] = true;
+	out["code"] = "ok";
+	return out;
+}
+
+Dictionary AgentHost::work_mode_state() const {
+	Dictionary out;
+	out["mode"] = work_mode;
+	out["label"] = work_mode == "game"
+			? String::utf8("游戏开发")
+			: (work_mode == "engine" ? String::utf8("引擎开发") : String::utf8("项目策略"));
+	out["description"] = work_mode == "game"
+			? String::utf8("游戏开发：项目负责人 + 22 个岗位，按项目负责人、主策划、主美术、主程序四条线组织；面向玩法、内容、美术、程序与验收。")
+			: (work_mode == "engine"
+							? String::utf8("引擎开发：编排者 + 引擎核心、渲染、物理、构建、模块、补丁文档；面向引擎改造、性能优化、构建与回归。")
+							: String::utf8("项目策略：跟随 .agent/team_policy.json；没有策略文件时不启用角色白名单。"));
+	out["preset"] = team_policy.get_preset();
+	out["default_role"] = team_policy.get_default_role();
+	out["role_count"] = team_policy.get_roles().size();
+	out["policy_loaded"] = team_policy.is_loaded();
+	out["policy_valid"] = team_policy.is_valid();
+	out["policy_path"] = team_policy.get_path();
+	return out;
+}
+
+String AgentHost::work_mode_prompt() const {
+	if (work_mode == "game") {
+		return String::utf8("当前工作模式：游戏开发。主代理先和用户聊清需求；只读检查可自己做，涉及主策划、战斗、数值、关卡、文案、主美术、原画、3D、场景、UI/UX、动画、特效、技术美术、音频、程序、引擎、服务端、测试、构建发布、本地化等具体工作时，按岗位派给团队子代理；跨岗位任务拆成多个有边界和验收的子任务。不要主动修改 Godot 引擎源码。");
+	}
+	if (work_mode == "engine") {
+		return String::utf8("当前工作模式：引擎开发。目标是改造或优化 Godot 引擎与模块：先读源码和复现，再写补丁/wrapper，编译并跑回归；不要把时间花在无关的游戏内容制作上。");
+	}
+	return String::utf8("当前工作模式：项目策略。团队角色与工具范围跟随项目自己的 .agent/team_policy.json。");
+}
+
+Dictionary AgentHost::set_work_mode(const String &p_mode) {
+	if (!editor_mode) {
+		return ToolResult::failure(err::UNSUPPORTED, "work modes are editor-only").to_dictionary();
+	}
+	if (p_mode != "game" && p_mode != "engine" && p_mode != "project") {
+		Dictionary data;
+		data["param"] = "mode";
+		data["expected"] = "game|engine|project";
+		data["got"] = p_mode;
+		return ToolResult::failure(err::INVALID_PARAMS, "unknown work mode", data).to_dictionary();
+	}
+	if (llm != nullptr && llm->is_busy()) {
+		return ToolResult::failure(err::BUSY, "cancel the current LLM run before changing the work mode").to_dictionary();
+	}
+	for (const KeyValue<String, Subagent *> &E : subagents) {
+		if (E.value != nullptr && E.value->status == "running") {
+			return ToolResult::failure(err::BUSY, "cancel or wait for running team members before changing the work mode").to_dictionary();
+		}
+	}
+	if (p_mode == "project") {
+		_load_team_policy();
+	} else {
+		const String preset = p_mode == "game" ? String("godot-game-team") : String("godot-engine-team");
+		String preset_error;
+		if (!team_policy.apply_builtin_preset(preset, preset_error)) {
+			Dictionary data;
+			data["preset"] = preset;
+			data["error"] = preset_error;
+			return ToolResult::failure(err::INTERNAL, "could not apply the work-mode preset", data).to_dictionary();
+		}
+	}
+	work_mode = p_mode;
+	Dictionary prefs = chat_store.project_preferences();
+	prefs["work_mode"] = p_mode;
+	chat_store.set_project_preferences(prefs);
+	if (team_policy.is_loaded() && team_policy.is_valid() && !team_policy.get_default_role().is_empty()) {
+		Array roles;
+		roles.push_back(team_policy.get_default_role());
+		const Array chats = chat_store.list_chats();
+		for (int i = 0; i < chats.size(); i++) {
+			if (chats[i].get_type() != Variant::DICTIONARY) {
+				continue;
+			}
+			const String chat_id = String(Dictionary(chats[i]).get("id", ""));
+			if (!chat_id.is_empty()) {
+				llm_set_roles(chat_id, roles);
+			}
+		}
+	}
+	Dictionary out = work_mode_state();
+	out["ok"] = true;
+	out["code"] = "ok";
+#ifdef TOOLS_ENABLED
+	_refresh_dock();
+#endif
+	return out;
+}
+
+Dictionary AgentHost::team_policy_reload() {
+	_load_team_policy();
+	Dictionary out = team_policy_state();
+	out["ok"] = team_policy.is_loaded() ? team_policy.is_valid() : true;
+	out["code"] = team_policy.is_loaded() ? (team_policy.is_valid() ? "ok" : "invalid_policy") : "not_configured";
+#ifdef TOOLS_ENABLED
+	_refresh_dock();
+#endif
+	return out;
+}
+
+bool AgentHost::team_policy_allows(const String &p_role, const String &p_tool) const {
+	if (!team_policy.is_loaded()) {
+		return true;
+	}
+	return team_policy.allows(p_role, p_tool);
+}
+
+bool AgentHost::team_policy_allows_roles(const Array &p_roles, const String &p_tool) const {
+	if (!team_policy.is_loaded()) {
+		return true;
+	}
+	return team_policy.allows(p_roles, p_tool);
+}
+
+Array AgentHost::chat_team_roles(const String &p_chat_id) const {
+	HashMap<String, Array>::ConstIterator sub = subagent_roles.find(p_chat_id);
+	if (sub) {
+		return sub->value.duplicate();
+	}
+	if (!team_policy.is_loaded()) {
+		return Array();
+	}
+	return team_policy.resolve_roles(chat_store.roles_of(p_chat_id));
+}
+
+String AgentHost::chat_team_role(const String &p_chat_id) const {
+	const Array roles = chat_team_roles(p_chat_id);
+	return roles.is_empty() ? String() : String(roles[0]);
+}
+
+AgentHost::Subagent *AgentHost::_find_subagent(const String &p_child_id) const {
+	HashMap<String, Subagent *>::ConstIterator it = subagents.find(p_child_id);
+	return it ? it->value : nullptr;
+}
+
+bool AgentHost::_subagent_owned_by_chat(const String &p_chat_id, const Subagent *p_sub) const {
+	if (p_sub == nullptr || p_chat_id.is_empty()) {
+		return false;
+	}
+	// The direct parent owns its child; the real root chat owns every
+	// descendant, so Workbench can show and cancel the whole tree.
+	return p_sub->parent_chat_id == p_chat_id || p_sub->root_chat_id == p_chat_id;
+}
+
+bool AgentHost::_is_subagent_chat(const String &p_chat_id) const {
+	return !p_chat_id.is_empty() && subagents.has(p_chat_id);
+}
+
+void AgentHost::_destroy_subagent(const String &p_child_id) {
+	Subagent *sub = _find_subagent(p_child_id);
+	if (sub == nullptr) {
+		return;
+	}
+	// Destroy descendants first: their parent pointer is about to disappear.
+	Vector<String> children;
+	for (const KeyValue<String, Subagent *> &E : subagents) {
+		if (E.value != nullptr && E.value->parent_chat_id == p_child_id) {
+			children.push_back(E.key);
+		}
+	}
+	for (int i = 0; i < children.size(); i++) {
+		_destroy_subagent(children[i]);
+	}
+	if (sub->agent != nullptr) {
+		_absorb_subagent_usage(sub);
+		sub->agent->cancel();
+		memdelete(sub->agent);
+		sub->agent = nullptr;
+	}
+	subagent_roles.erase(p_child_id);
+	subagents.erase(p_child_id);
+	memdelete(sub);
+	subagent_revision++;
+}
+
+void AgentHost::_cancel_subagents_for_chat(const String &p_chat_id, const String &p_reason) {
+	Vector<String> ids;
+	for (const KeyValue<String, Subagent *> &E : subagents) {
+		if (E.value != nullptr && (E.value->parent_chat_id == p_chat_id || E.value->root_chat_id == p_chat_id) &&
+				(E.value->status == "running" || E.value->status == "pausing" || E.value->status == "paused")) {
+			ids.push_back(E.key);
+		}
+	}
+	for (int i = 0; i < ids.size(); i++) {
+		Subagent *sub = _find_subagent(ids[i]);
+		if (sub == nullptr) {
+			continue;
+		}
+		if (sub->agent != nullptr) {
+			_absorb_subagent_usage(sub);
+			sub->agent->cancel();
+		}
+		sub->status = "cancelled";
+		sub->error = p_reason.is_empty() ? "cancelled by parent" : p_reason;
+		sub->ended_ms = OS::get_singleton() != nullptr ? OS::get_singleton()->get_ticks_msec() : 0;
+		subagent_revision++;
+		_record_team_task_finished(sub);
+	}
+	_cancel_queued_team_tasks(p_chat_id, p_reason);
+	team_dispatch_pending.erase(p_chat_id);
+}
+
+void AgentHost::_absorb_subagent_usage(Subagent *p_sub) {
+	if (p_sub == nullptr || p_sub->agent == nullptr) {
+		return;
+	}
+	Subagent *parent_sub = _find_subagent(p_sub->parent_chat_id);
+	LlmAgent *parent = parent_sub != nullptr ? parent_sub->agent : nullptr;
+	if (parent == nullptr) {
+		LlmAgent **parent_slot = llm_agents.getptr(p_sub->parent_chat_id);
+		parent = parent_slot != nullptr ? *parent_slot : nullptr;
+	}
+	if (parent == nullptr) {
+		return;
+	}
+	const Dictionary state = p_sub->agent->state();
+	const int prompt = int(state.get("session_prompt_tokens", 0));
+	const int completion = int(state.get("session_completion_tokens", 0));
+	const double cost = double(state.get("session_cost_usd", 0.0));
+	const int delta_prompt = prompt - p_sub->reported_prompt_tokens;
+	const int delta_completion = completion - p_sub->reported_completion_tokens;
+	const double delta_cost = cost - p_sub->reported_cost_usd;
+	if (delta_prompt > 0 || delta_completion > 0 || delta_cost > 0.0) {
+		parent->absorb_external_usage(MAX(0, delta_prompt), MAX(0, delta_completion), MAX(0.0, delta_cost));
+	}
+	// A reset child starts a new ledger; sync instead of subtracting from the
+	// parent, which would let a reset erase spend that already happened.
+	p_sub->reported_prompt_tokens = prompt;
+	p_sub->reported_completion_tokens = completion;
+	p_sub->reported_cost_usd = cost;
+}
+
+void AgentHost::_resume_deferred_team_writes() {
+	if (deferred_team_writes.is_empty()) {
+		return;
+	}
+	const Vector<String> pending = deferred_team_writes;
+	deferred_team_writes.clear();
+	for (const String &child_id : pending) {
+		Subagent *sub = _find_subagent(child_id);
+		if (sub == nullptr || sub->agent == nullptr || sub->status != "running") {
+			continue;
+		}
+		sub->agent->resume_team_write();
+		subagent_revision++;
+	}
+}
+
+static uint64_t _wall_ms() {
+	const Time *time = Time::get_singleton();
+	return time == nullptr ? 0 : uint64_t(time->get_unix_time_from_system() * 1000.0);
+}
+
+Dictionary AgentHost::_team_state_for_chat(const String &p_chat_id) const {
+	return chat_store.team_state_of(p_chat_id);
+}
+
+Array AgentHost::_team_history_for_chat(const String &p_chat_id) const {
+	const Dictionary state = _team_state_for_chat(p_chat_id);
+	const Array tasks = state.get("tasks", Array());
+	Array out;
+	const int start = tasks.size() > 32 ? tasks.size() - 32 : 0;
+	for (int i = tasks.size() - 1; i >= start; i--) {
+		if (tasks[i].get_type() == Variant::DICTIONARY) {
+			const Dictionary task = tasks[i];
+			if (String(task.get("status", "")) == "queued") {
+				continue;
+			}
+			out.push_back(task.duplicate(true));
+		}
+	}
+	return out;
+}
+
+Array AgentHost::_team_queue_for_chat(const String &p_chat_id) const {
+	const Dictionary state = _team_state_for_chat(p_chat_id);
+	const Array tasks = state.get("tasks", Array());
+	Array out;
+	for (int i = 0; i < tasks.size(); i++) {
+		if (tasks[i].get_type() != Variant::DICTIONARY) {
+			continue;
+		}
+		const Dictionary task = tasks[i];
+		if (String(task.get("status", "")) == "queued") {
+			out.push_back(task.duplicate(true));
+		}
+	}
+	return out;
+}
+
+bool AgentHost::_team_auto_resume_for_chat(const String &p_chat_id) const {
+	const Dictionary state = _team_state_for_chat(p_chat_id);
+	return bool(state.get("auto_resume", true));
+}
+
+String AgentHost::_new_team_task_id() {
+	team_task_counter++;
+	return "task-" + itos(int64_t(_wall_ms())) + "-" + itos(int64_t(team_task_counter));
+}
+
+void AgentHost::_schedule_team_dispatch(const String &p_chat_id) {
+	if (!p_chat_id.is_empty()) {
+		team_dispatch_pending.insert(p_chat_id);
+	}
+}
+
+String AgentHost::_team_task_prompt(const String &p_role, const String &p_task, bool p_write, const Array &p_write_tools, const Array &p_write_paths) const {
+	const String team_name = _team_name_for_preset(team_policy.get_preset());
+	const String lead_role = team_policy.has_role("orchestrator") ? String("orchestrator") : team_policy.get_default_role();
+	const String lead_label = String(team_policy.role_summary(lead_role).get("label", team_policy.role_label(lead_role)));
+	const Dictionary role_info = team_policy.role_summary(p_role);
+	const String label = String(role_info.get("label", team_policy.role_label(p_role)));
+	String role_description = String(role_info.get("description", "")).strip_edges();
+	const String role_prefix = label + String::utf8("：");
+	if (role_description.begins_with(role_prefix)) {
+		role_description = role_description.substr(role_prefix.length()).strip_edges();
+	} else {
+		// A few descriptions lead with an older short name (for example
+		// "测试：" vs label "测试（QA）"). Drop that one leading label so the
+		// prompt does not repeat the role name twice.
+		const int colon = role_description.find(String::utf8("："));
+		if (colon > 0 && colon <= 20) {
+			role_description = role_description.substr(colon + 1).strip_edges();
+		}
+	}
+	// The template below adds the sentence-ending full stop. Descriptions
+	// already carry one, so trim it here to avoid "职责：……。。".
+	role_description = role_description.trim_suffix(String::utf8("。")).strip_edges();
+	const bool full_access = is_full_access();
+	String mode_text;
+	if (full_access) {
+		mode_text = String::utf8("这是一次全权开发任务：可以直接使用全部工具，不需要逐次确认，也没有角色工具白名单；像项目开发者一样调查、修改、构建和验证。");
+	} else if (p_write) {
+		String tools_text;
+		for (int t = 0; t < p_write_tools.size(); t++) {
+			if (!tools_text.is_empty()) {
+				tools_text += String::utf8("、");
+			}
+			tools_text += String(p_write_tools[t]);
+		}
+		String paths_text;
+		for (int p = 0; p < p_write_paths.size(); p++) {
+			if (!paths_text.is_empty()) {
+				paths_text += String::utf8("、");
+			}
+			paths_text += String(p_write_paths[p]);
+		}
+		mode_text = vformat(String::utf8("这是一次受控写任务：只允许使用白名单写工具（%s），只允许写白名单路径（%s）。每一次写调用都会暂停，必须等负责人批准；被拒绝就停止，不能换工具或路径绕开。完成后必须回读并报告真实落盘证据。"),
+				tools_text.is_empty() ? String::utf8("角色策略允许的写工具") : tools_text,
+				paths_text.is_empty() ? String::utf8("项目沙箱内路径") : paths_text);
+	} else {
+		mode_text = String::utf8("这是一次只读专项任务：不要修改文件，不要执行写工具。");
+	}
+	String standard = team_policy.role_standard(p_role).strip_edges();
+	if (standard.is_empty()) {
+		standard = String::utf8("结论能落到真实工具结果或文件/行；改动最小可回退；区分事实、推断和未验证项。");
+	}
+	standard = standard.trim_suffix(String::utf8("。")).strip_edges();
+	const String action_text = full_access
+			? String::utf8("请直接推进实现与验证，不要停在建议。")
+			: (p_write ? String::utf8("请按白名单完成改动并回读验证，不要越权或绕行。")
+						: String::utf8("请只读检查，结论必须有证据，不要修改文件或执行写工具。"));
+	const String work_mode_text = work_mode_prompt();
+	return work_mode_text + "\n" + vformat(String::utf8("你是“%s”的%s。\n职责：%s。\n完成标准：%s。\n工作方法：先读现状和约束，遵循项目现有结构、命名与风格；不能把“调用了工具”当成“已经生效”。\n%s\n%s\n报告要求：结论先行，列出实际使用的工具证据、改动或发现、验证命令与结果、未验证项和风险；最后给负责人（%s）下一步建议。\n\n任务：\n%s"),
+			team_name, label,
+			role_description.is_empty() ? String::utf8("按角色策略完成本职能") : role_description,
+			standard, mode_text, action_text, lead_label, p_task);
+}
+
+Dictionary AgentHost::_start_queued_team_task(const String &p_chat_id, const String &p_task_id) {
+	Dictionary state = _team_state_for_chat(p_chat_id);
+	Array tasks = state.get("tasks", Array());
+	int index = -1;
+	for (int i = 0; i < tasks.size(); i++) {
+		if (tasks[i].get_type() != Variant::DICTIONARY) {
+			continue;
+		}
+		const Dictionary candidate = tasks[i];
+		if (String(candidate.get("id", "")) == p_task_id && String(candidate.get("status", "")) == "queued") {
+			index = i;
+			break;
+		}
+	}
+	if (index < 0) {
+		Dictionary failure;
+		failure["ok"] = false;
+		failure["code"] = err::NOT_FOUND;
+		failure["message"] = "queued team task was not found";
+		return failure;
+	}
+	Dictionary task = tasks[index];
+	const String role = String(task.get("role", "")).strip_edges();
+	if (role.is_empty() || role == "orchestrator" || role == "admin" || (team_policy.is_loaded() && !team_policy.has_role(role))) {
+		task["status"] = "failed";
+		task["error"] = String::utf8("排队任务的角色已不可用。");
+		task["ended_ms"] = int64_t(_wall_ms());
+		tasks[index] = task;
+		state["tasks"] = tasks;
+		chat_store.set_team_state(p_chat_id, state);
+		Dictionary failure;
+		failure["ok"] = false;
+		failure["code"] = err::POLICY_DENIED;
+		failure["message"] = "queued team task role is unavailable";
+		failure["task_id"] = p_task_id;
+		return failure;
+	}
+	const Array write_tools = task.get("write_tools", Array());
+	const Array write_paths = task.get("write_paths", Array());
+	const bool write = bool(task.get("write", false));
+	const String prompt = _team_task_prompt(role, String(task.get("task", "")), write, write_tools, write_paths);
+	String session_id = String(task.get("session_id", ""));
+	if (_find_session(session_id) == nullptr) {
+		session_id = default_session_id;
+	}
+	Array child_roles;
+	child_roles.push_back(role);
+	Dictionary spawned = llm_subagent_spawn(p_chat_id, session_id, prompt, child_roles,
+			int(task.get("max_steps", 4)), int64_t(task.get("timeout_ms", 60000)), true,
+			write, write_tools, write_paths);
+	if (!bool(spawned.get("ok", false))) {
+		const String code = String(spawned.get("code", err::INTERNAL));
+		const String message = String(spawned.get("message", "queued team task failed to start"));
+		const bool keep_queued = code == err::UNSUPPORTED || message.contains("LLM loop is disabled") || message.contains("host subagent limit");
+		if (keep_queued) {
+			Dictionary failure;
+			failure["ok"] = false;
+			failure["code"] = code;
+			failure["message"] = message;
+			failure["task_id"] = p_task_id;
+			failure["queued"] = true;
+			return failure;
+		}
+		task["status"] = "failed";
+		task["error"] = message;
+		task["ended_ms"] = int64_t(_wall_ms());
+		tasks[index] = task;
+		state["tasks"] = tasks;
+		chat_store.set_team_state(p_chat_id, state);
+		Dictionary failure;
+		failure["ok"] = false;
+		failure["code"] = code;
+		failure["message"] = message;
+		failure["task_id"] = p_task_id;
+		return failure;
+	}
+	task["status"] = "running";
+	task["child_id"] = String(spawned.get("child_id", ""));
+	task["session_id"] = session_id;
+	task["started_ms"] = int64_t(_wall_ms());
+	task["ended_ms"] = 0;
+	task["elapsed_ms"] = 0;
+	task["error"] = String();
+	task["attempts"] = int(task.get("attempts", 0)) + 1;
+	tasks[index] = task;
+	state["tasks"] = tasks;
+	chat_store.set_team_state(p_chat_id, state);
+
+	Dictionary started;
+	started["ok"] = true;
+	started["task_id"] = p_task_id;
+	started["child_id"] = String(spawned.get("child_id", ""));
+	started["role"] = role;
+	started["label"] = String(task.get("role_label", team_policy.role_label(role)));
+	started["task"] = String(task.get("task", ""));
+	started["status"] = "running";
+	return started;
+}
+
+Array AgentHost::_dispatch_team_queue(const String &p_chat_id) {
+	Array started;
+	if (p_chat_id.is_empty() || !_chat_exists(p_chat_id)) {
+		team_dispatch_pending.erase(p_chat_id);
+		return started;
+	}
+	if (!_team_auto_resume_for_chat(p_chat_id)) {
+		team_dispatch_pending.erase(p_chat_id);
+		return started;
+	}
+	if (llm == nullptr || llm_config_cache.is_empty() || !bool(Dictionary(llm_config_cache).get("enabled", true))) {
+		return started;
+	}
+	int running = 0;
+	for (const KeyValue<String, Subagent *> &E : subagents) {
+		if (E.value != nullptr && E.value->parent_chat_id == p_chat_id && E.value->status == "running") {
+			running++;
+		}
+	}
+	while (running < 4) {
+		const Dictionary state = _team_state_for_chat(p_chat_id);
+		const Array tasks = state.get("tasks", Array());
+		String next_id;
+		for (int i = 0; i < tasks.size(); i++) {
+			if (tasks[i].get_type() != Variant::DICTIONARY) {
+				continue;
+			}
+			const Dictionary task = tasks[i];
+			if (String(task.get("status", "")) == "queued") {
+				next_id = String(task.get("id", ""));
+				break;
+			}
+		}
+		if (next_id.is_empty()) {
+			team_dispatch_pending.erase(p_chat_id);
+			break;
+		}
+		const Dictionary result = _start_queued_team_task(p_chat_id, next_id);
+		if (bool(result.get("ok", false))) {
+			started.push_back(result);
+			running++;
+			continue;
+		}
+		if (bool(result.get("queued", false))) {
+			break;
+		}
+	}
+	if (_team_queue_for_chat(p_chat_id).is_empty()) {
+		team_dispatch_pending.erase(p_chat_id);
+	}
+	return started;
+}
+
+void AgentHost::_dispatch_team_queues() {
+	if (team_dispatch_pending.is_empty()) {
+		return;
+	}
+	Vector<String> chats;
+	for (const String &chat_id : team_dispatch_pending) {
+		chats.push_back(chat_id);
+	}
+	for (int i = 0; i < chats.size(); i++) {
+		_dispatch_team_queue(chats[i]);
+	}
+}
+
+int AgentHost::_cancel_queued_team_tasks(const String &p_chat_id, const String &p_reason, const String &p_task_id) {
+	Dictionary state = _team_state_for_chat(p_chat_id);
+	Array tasks = state.get("tasks", Array());
+	int cancelled = 0;
+	bool changed = false;
+	for (int i = 0; i < tasks.size(); i++) {
+		if (tasks[i].get_type() != Variant::DICTIONARY) {
+			continue;
+		}
+		Dictionary task = tasks[i];
+		if (String(task.get("status", "")) != "queued") {
+			continue;
+		}
+		if (!p_task_id.is_empty() && String(task.get("id", "")) != p_task_id) {
+			continue;
+		}
+		task["status"] = "cancelled";
+		task["error"] = p_reason.is_empty() ? String::utf8("排队任务已取消") : p_reason;
+		task["ended_ms"] = int64_t(_wall_ms());
+		tasks[i] = task;
+		cancelled++;
+		changed = true;
+	}
+	if (changed) {
+		state["tasks"] = tasks;
+		chat_store.set_team_state(p_chat_id, state);
+	}
+	if (_team_queue_for_chat(p_chat_id).is_empty()) {
+		team_dispatch_pending.erase(p_chat_id);
+	}
+	return cancelled;
+}
+
+void AgentHost::_record_team_task_started(const String &p_chat_id, const Dictionary &p_child) {
+	const String child_id = String(p_child.get("child_id", ""));
+	if (child_id.is_empty()) {
+		return;
+	}
+	Dictionary state = _team_state_for_chat(p_chat_id);
+	Array tasks = state.get("tasks", Array());
+	Dictionary record;
+	const String record_id = child_id + "-" + itos(int64_t(_wall_ms()));
+	record["id"] = record_id;
+	record["child_id"] = child_id;
+	record["role"] = String(p_child.get("role", ""));
+	record["role_label"] = String(p_child.get("label", ""));
+	record["task"] = String(p_child.get("task", ""));
+	record["status"] = "running";
+	record["steps"] = 0;
+	record["max_steps"] = int(p_child.get("max_steps", 0));
+	record["tool_calls"] = 0;
+	record["recent_tools"] = Array();
+	record["created_ms"] = int64_t(_wall_ms());
+	record["queued_ms"] = 0;
+	record["attempts"] = 1;
+	record["resume_count"] = 0;
+	record["timeout_ms"] = int64_t(p_child.get("timeout_ms", 60000));
+	record["session_id"] = String(p_child.get("session_id", ""));
+	record["write_tools"] = p_child.get("write_tools", Array());
+	record["write_paths"] = p_child.get("write_paths", Array());
+	record["started_ms"] = int64_t(_wall_ms());
+	record["ended_ms"] = 0;
+	record["elapsed_ms"] = 0;
+	record["write"] = bool(p_child.get("write_enabled", false));
+	tasks.push_back(record);
+	state["tasks"] = tasks;
+	chat_store.set_team_state(p_chat_id, state);
+}
+
+void AgentHost::_record_team_task_finished(const Subagent *p_sub) {
+	if (p_sub == nullptr || p_sub->parent_chat_id.is_empty() || p_sub->status == "running") {
+		return;
+	}
+	Dictionary state = _team_state_for_chat(p_sub->parent_chat_id);
+	Array tasks = state.get("tasks", Array());
+	bool changed = false;
+	for (int i = tasks.size() - 1; i >= 0; i--) {
+		if (tasks[i].get_type() != Variant::DICTIONARY) {
+			continue;
+		}
+		Dictionary task = tasks[i];
+		if (String(task.get("child_id", "")) != p_sub->id || String(task.get("status", "")) != "running") {
+			continue;
+		}
+		task["status"] = p_sub->status;
+		task["error"] = p_sub->error;
+		task["steps"] = p_sub->last_steps;
+		task["tool_calls"] = p_sub->last_tool_calls;
+		task["ended_ms"] = int64_t(_wall_ms());
+		task["elapsed_ms"] = int64_t(p_sub->ended_ms > p_sub->started_ms ? p_sub->ended_ms - p_sub->started_ms : 0);
+		if (p_sub->agent != nullptr) {
+			const Dictionary agent_state = p_sub->agent->state();
+			task["text"] = String(agent_state.get("assistant_text", ""));
+			task["steps"] = int(agent_state.get("step_count", task.get("steps", 0)));
+			task["tool_calls"] = int(agent_state.get("tool_call_count", task.get("tool_calls", 0)));
+			task["recent_tools"] = agent_state.get("recent_tool_calls", Array());
+		}
+		tasks[i] = task;
+		changed = true;
+		break;
+	}
+	if (!changed) {
+		return;
+	}
+	state["tasks"] = tasks;
+	chat_store.set_team_state(p_sub->parent_chat_id, state);
+}
+
+void AgentHost::_restore_team_history() {
+	const Array chats = chat_store.list_chats();
+	for (int i = 0; i < chats.size(); i++) {
+		if (chats[i].get_type() != Variant::DICTIONARY) {
+			continue;
+		}
+		const String chat_id = String(Dictionary(chats[i]).get("id", ""));
+		if (chat_id.is_empty()) {
+			continue;
+		}
+		Dictionary state = chat_store.team_state_of(chat_id);
+		const bool auto_resume = bool(state.get("auto_resume", true));
+		Array tasks = state.get("tasks", Array());
+		bool changed = false;
+		bool has_queue = false;
+		for (int t = 0; t < tasks.size(); t++) {
+			if (tasks[t].get_type() != Variant::DICTIONARY) {
+				continue;
+			}
+			Dictionary task = tasks[t];
+			const String status = String(task.get("status", ""));
+			if (status == "queued") {
+				has_queue = true;
+				continue;
+			}
+			if (status != "running" && status != "starting" && status != "waiting_approval") {
+				continue;
+			}
+			const int resume_count = int(task.get("resume_count", 0));
+			const bool can_resume = auto_resume && resume_count < 1 &&
+					!String(task.get("role", "")).strip_edges().is_empty() &&
+					!String(task.get("task", "")).strip_edges().is_empty();
+			if (can_resume) {
+				task["previous_child_id"] = String(task.get("child_id", ""));
+				task["child_id"] = String();
+				task["status"] = "queued";
+				task["resume_count"] = resume_count + 1;
+				task["queued_ms"] = int64_t(_wall_ms());
+				task["started_ms"] = 0;
+				task["ended_ms"] = 0;
+				task["elapsed_ms"] = 0;
+				task["error"] = String::utf8("编辑器重启，任务已自动重新排队（第 1 次）。");
+				has_queue = true;
+			} else {
+				task["status"] = "interrupted";
+				task["error"] = auto_resume
+						? String::utf8("编辑器重启，任务已达到自动续跑上限；可由负责人重新派工。")
+						: String::utf8("编辑器重启，任务已中断；自动续跑已关闭。");
+				task["ended_ms"] = int64_t(_wall_ms());
+			}
+			tasks[t] = task;
+			changed = true;
+		}
+		if (changed) {
+			state["tasks"] = tasks;
+			chat_store.set_team_state(chat_id, state);
+		}
+		if (has_queue && auto_resume) {
+			_schedule_team_dispatch(chat_id);
+		}
+	}
+}
+
+void AgentHost::_poll_subagents() {
+	for (const KeyValue<String, Subagent *> &E : subagents) {
+		_poll_one_subagent(E.value);
+	}
+}
+
+// G296: the body of one child's frame. `_poll_subagents` walks the whole map on
+// a frame; `llm_subagent_wait_for` must pump exactly one child from inside a
+// tool call, because iterating the map there would let a child that spawns or
+// cancels during its own poll invalidate the iterator.
+void AgentHost::_poll_one_subagent(Subagent *sub) {
+	if (sub == nullptr || sub->agent == nullptr) {
+		return;
+	}
+	const uint64_t now_ms = OS::get_singleton() != nullptr ? OS::get_singleton()->get_ticks_msec() : 0;
+	if (sub->status == "paused") {
+		// A paused child keeps its transcript and usage ledger, but it does
+		// not poll, start another request, or age into a timeout.
+		_absorb_subagent_usage(sub);
+		return;
+	}
+	if (sub->status != "running" && sub->status != "pausing") {
+		// A cancelled child may still receive the in-flight response; keep
+		// draining its ledger even after the state machine stopped.
+		_absorb_subagent_usage(sub);
+		return;
+	}
+	sub->agent->poll();
+	_absorb_subagent_usage(sub);
+	if (sub->agent->is_paused()) {
+		if (sub->status != "paused") {
+			sub->status = "paused";
+			sub->paused_at_ms = now_ms;
+			subagent_revision++;
+		}
+		return;
+	}
+	const Dictionary state = sub->agent->state();
+	const int steps = int(state.get("step_count", 0));
+	const int tool_calls = int(state.get("tool_call_count", 0));
+	if (steps != sub->last_steps || tool_calls != sub->last_tool_calls) {
+		sub->last_steps = steps;
+		sub->last_tool_calls = tool_calls;
+		subagent_revision++;
+	}
+	const String phase = String(state.get("phase", sub->agent->phase_name()));
+	if (phase == "done") {
+		sub->status = "done";
+		sub->error = String();
+		sub->ended_ms = now_ms;
+		subagent_revision++;
+		_record_team_task_finished(sub);
+	} else if (phase == "failed") {
+		sub->status = "failed";
+		sub->error = String(state.get("last_error", "subagent failed"));
+		sub->ended_ms = now_ms;
+		subagent_revision++;
+		_record_team_task_finished(sub);
+	} else if (now_ms >= sub->started_ms + sub->timeout_ms) {
+		sub->agent->cancel();
+		sub->status = "timeout";
+		sub->error = "subagent exceeded " + itos(int64_t(sub->timeout_ms)) + " ms";
+		sub->ended_ms = now_ms;
+		subagent_revision++;
+		_record_team_task_finished(sub);
+	}
+}
+
+Dictionary AgentHost::llm_subagent_spawn(const String &p_chat_id, const String &p_session_id, const String &p_task, const Array &p_roles, int p_max_steps, int64_t p_timeout_ms, bool p_team_mode, bool p_write_enabled, const Array &p_write_tools, const Array &p_write_paths) {
+	const String parent_chat = p_chat_id.is_empty() ? chat_active_id() : p_chat_id;
+	Subagent *parent_sub = _find_subagent(parent_chat);
+	// A child chat id is synthetic and never appears in ChatStore. Resolve the
+	// real chat through the tree so a grandchild can still be accounted and
+	// cancelled with the root conversation.
+	const String root_chat = parent_sub != nullptr ? parent_sub->root_chat_id : parent_chat;
+	const int child_depth = parent_sub != nullptr ? parent_sub->depth + 1 : 1;
+	const bool full_access = is_full_access();
+	if (parent_chat.is_empty() || root_chat.is_empty() || !_chat_exists(root_chat)) {
+		return ToolResult::failure(err::PRECONDITION_FAILED, "parent chat was not found").to_dictionary();
+	}
+	if (child_depth > SUBAGENT_MAX_DEPTH) {
+		Dictionary data;
+		data["parent_chat_id"] = parent_chat;
+		data["depth"] = child_depth;
+		data["max_depth"] = SUBAGENT_MAX_DEPTH;
+		data["fix"] = "let the existing child finish and ask the root conversation to spawn a sibling";
+		return ToolResult::failure(err::POLICY_DENIED, "subagent depth limit reached", data).to_dictionary();
+	}
+	if (p_task.strip_edges().is_empty()) {
+		return ToolResult::failure(err::INVALID_PARAMS, "subagent task is empty").to_dictionary();
+	}
+	if (p_task.length() > 8192) {
+		return ToolResult::failure(err::INVALID_PARAMS, "subagent task is longer than 8192 characters").to_dictionary();
+	}
+	if (p_max_steps < 1 || p_max_steps > 32) {
+		return ToolResult::failure(err::INVALID_PARAMS, "max_steps must be between 1 and 32").to_dictionary();
+	}
+	if (p_timeout_ms < 5000 || p_timeout_ms > 600000) {
+		return ToolResult::failure(err::INVALID_PARAMS, "timeout_ms must be between 5000 and 600000").to_dictionary();
+	}
+	int running = 0;
+	for (const KeyValue<String, Subagent *> &E : subagents) {
+		if (E.value != nullptr && E.value->parent_chat_id == parent_chat && E.value->status == "running") {
+			running++;
+		}
+	}
+	if (running >= 4) {
+		return ToolResult::failure(err::BUSY, "at most 4 subagents may run for one parent chat").to_dictionary();
+	}
+	if (subagents.size() >= 32) {
+		return ToolResult::failure(err::BUSY, "the host subagent limit is 32; cancel or wait for old children").to_dictionary();
+	}
+
+	const Array parent_roles = chat_team_roles(parent_chat);
+	const bool team_lead = p_team_mode && parent_roles.has("orchestrator");
+	Array child_roles;
+	if (!full_access && team_policy.is_loaded()) {
+		if (!team_policy.allows(parent_roles, "agent.spawn")) {
+			Dictionary data;
+			data["parent_chat_id"] = parent_chat;
+			data["roles"] = parent_roles;
+			return ToolResult::failure(err::POLICY_DENIED, "parent role set cannot spawn subagents", data).to_dictionary();
+		}
+		if (p_roles.is_empty()) {
+			child_roles = parent_roles.duplicate();
+		} else {
+			for (int i = 0; i < p_roles.size(); i++) {
+				if (p_roles[i].get_type() != Variant::STRING) {
+					continue;
+				}
+				const String role = String(p_roles[i]).strip_edges();
+				if (role.is_empty() || !team_policy.has_role(role)) {
+					Dictionary data;
+					data["role"] = role;
+					data["available"] = team_policy.describe().get("roles", Array());
+					return ToolResult::failure(err::INVALID_PARAMS, "unknown subagent role", data).to_dictionary();
+				}
+				if (!parent_roles.has(role)) {
+					// A team lead may call members that are not selected as its
+					// own session roles, but it can never spawn another lead or
+					// the unrestricted admin role.
+					if (!team_lead || role == "orchestrator" || role == "admin") {
+						Dictionary data;
+						data["role"] = role;
+						data["parent_roles"] = parent_roles;
+						data["team_lead"] = team_lead;
+						return ToolResult::failure(err::POLICY_DENIED, "subagent roles must be a subset of the parent chat roles", data).to_dictionary();
+					}
+				}
+				if (!child_roles.has(role)) {
+					child_roles.push_back(role);
+				}
+			}
+		}
+		if (child_roles.is_empty()) {
+			Dictionary data;
+			data["parent_chat_id"] = parent_chat;
+			data["parent_roles"] = parent_roles;
+			return ToolResult::failure(err::POLICY_DENIED, "parent has no usable role for a subagent", data).to_dictionary();
+		}
+	} else if (full_access && !p_roles.is_empty()) {
+		for (int i = 0; i < p_roles.size(); i++) {
+			if (p_roles[i].get_type() == Variant::STRING) {
+				const String role = String(p_roles[i]).strip_edges();
+				if (!role.is_empty()) {
+					child_roles.push_back(role);
+				}
+			}
+		}
+	} else if (!p_roles.is_empty()) {
+		// No policy means no restriction, but do not pretend the requested
+		// roles were validated. Keep the child unrestricted as well.
+		child_roles.clear();
+	}
+
+	Array normalized_write_tools;
+	Array normalized_write_paths;
+	if (p_write_enabled) {
+		if (!team_lead && !full_access) {
+			Dictionary data;
+			data["parent_roles"] = parent_roles;
+			data["team_mode"] = p_team_mode;
+			data["fix"] = "only an orchestrator-led team may grant child writes";
+			return ToolResult::failure(err::POLICY_DENIED, "write-enabled children require an orchestrator team lead", data).to_dictionary();
+		}
+		for (int i = 0; i < p_write_tools.size(); i++) {
+			if (p_write_tools[i].get_type() != Variant::STRING) {
+				return ToolResult::failure(err::INVALID_PARAMS, "write_tools must contain tool names").to_dictionary();
+			}
+			const String tool_name = String(p_write_tools[i]).strip_edges();
+			const ToolDef *write_def = registry.find(StringName(tool_name));
+			if (tool_name.is_empty() || write_def == nullptr) {
+				Dictionary data;
+				data["tool"] = tool_name;
+				return ToolResult::failure(err::INVALID_PARAMS, "unknown write tool in child scope", data).to_dictionary();
+			}
+			if (tool_name.begins_with("agent.") || !_is_write_tool(*write_def)) {
+				Dictionary data;
+				data["tool"] = tool_name;
+				data["fix"] = "write_tools may only contain workspace/scene/resource/git/editor write tools";
+				return ToolResult::failure(err::POLICY_DENIED, "child scope only accepts write tools", data).to_dictionary();
+			}
+			if (!full_access && team_policy.is_loaded() && !team_policy.allows(child_roles, tool_name)) {
+				Dictionary data;
+				data["tool"] = tool_name;
+				data["roles"] = child_roles;
+				return ToolResult::failure(err::POLICY_DENIED, "child role policy does not allow this write tool", data).to_dictionary();
+			}
+			normalized_write_tools.push_back(tool_name);
+		}
+		for (int i = 0; i < p_write_paths.size(); i++) {
+			if (p_write_paths[i].get_type() != Variant::STRING) {
+				return ToolResult::failure(err::INVALID_PARAMS, "write_paths must contain res:// or user:// prefixes").to_dictionary();
+			}
+			const String path = String(p_write_paths[i]).strip_edges().replace("\\", "/");
+			if (!path.begins_with("res://") && !path.begins_with("user://")) {
+				Dictionary data;
+				data["path"] = path;
+				return ToolResult::failure(err::INVALID_PARAMS, "write_paths must start with res:// or user://", data).to_dictionary();
+			}
+			if (path.contains("..")) {
+				Dictionary data;
+				data["path"] = path;
+				return ToolResult::failure(err::INVALID_PARAMS, "write_paths cannot contain '..'", data).to_dictionary();
+			}
+			normalized_write_paths.push_back(path);
+		}
+	}
+
+	AgentSession *session = _find_session(p_session_id.is_empty() ? default_session_id : p_session_id);
+	if (session == nullptr) {
+		return ToolResult::failure(err::NOT_FOUND, "parent session was not found").to_dictionary();
+	}
+	if (!llm_config_cache.is_empty() && !bool(Dictionary(llm_config_cache).get("enabled", true))) {
+		return ToolResult::failure(err::UNSUPPORTED, "LLM loop is disabled").to_dictionary();
+	}
+
+	const String child_id = "sub-" + itos(int64_t(++subagent_counter));
+	LlmAgent *child = memnew(LlmAgent(this, &llm_cache));
+	Dictionary child_config = llm_config_cache.duplicate(true);
+	child_config["max_steps"] = p_max_steps;
+	LlmAgent *parent_agent = parent_sub != nullptr ? parent_sub->agent : nullptr;
+	if (parent_agent == nullptr) {
+		LlmAgent **parent_slot = llm_agents.getptr(parent_chat);
+		parent_agent = parent_slot != nullptr ? *parent_slot : nullptr;
+	}
+	Dictionary parent_budget;
+	if (parent_agent != nullptr) {
+		parent_budget = parent_agent->remaining_budget();
+		const int session_tokens_left = int(parent_budget.get("session_tokens_remaining", -1));
+		const double session_cost_left = double(parent_budget.get("session_cost_remaining_usd", -1.0));
+		if (session_tokens_left == 0 || session_cost_left == 0.0) {
+			Dictionary data;
+			data["parent_chat_id"] = parent_chat;
+			data["budget"] = parent_budget;
+			data["reason"] = "budget_exhausted";
+			memdelete(child);
+			return ToolResult::failure(err::PRECONDITION_FAILED, "parent session budget is exhausted", data).to_dictionary();
+		}
+		if (session_tokens_left > 0) {
+			const int configured = int(child_config.get("max_session_tokens", 0));
+			child_config["max_session_tokens"] = configured > 0 ? MIN(configured, session_tokens_left) : session_tokens_left;
+		}
+		if (session_cost_left > 0.0) {
+			const double configured = double(child_config.get("max_session_cost_usd", 0.0));
+			child_config["max_session_cost_usd"] = configured > 0.0
+					? MIN(configured, session_cost_left)
+					: session_cost_left;
+		}
+	}
+	child->configure(child_config);
+	const bool child_can_spawn = child_roles.has("orchestrator") && child_depth < SUBAGENT_MAX_DEPTH;
+	child->prepare_subagent(child_id, p_write_enabled, normalized_write_tools, normalized_write_paths, child_depth, child_can_spawn);
+	// Register the child role before the first request: LlmAgent::_build_tools()
+	// resolves the synthetic chat id through subagent_roles, and the initial SSE
+	// request must already carry the requested child role, not the default role.
+	subagent_roles[child_id] = child_roles.duplicate();
+	Dictionary started = child->ask(p_task, session->id, true);
+	if (!bool(started.get("ok", false))) {
+		const String code = String(started.get("code", "subagent_start_failed"));
+		const String message = String(started.get("message", "could not start subagent"));
+		subagent_roles.erase(child_id);
+		child->cancel();
+		memdelete(child);
+		return ToolResult::failure(code, message).to_dictionary();
+	}
+
+	Subagent *sub = memnew(Subagent);
+	sub->id = child_id;
+	sub->parent_chat_id = parent_chat;
+	sub->parent_child_id = parent_sub != nullptr ? parent_sub->id : String();
+	sub->root_chat_id = root_chat;
+	sub->depth = child_depth;
+	sub->session_id = session->id;
+	sub->prompt = p_task;
+	sub->roles = child_roles.duplicate();
+	sub->agent = child;
+	sub->status = "running";
+	sub->started_ms = OS::get_singleton() != nullptr ? OS::get_singleton()->get_ticks_msec() : 0;
+	sub->timeout_ms = uint64_t(p_timeout_ms);
+	sub->max_steps = p_max_steps;
+	sub->write_enabled = p_write_enabled;
+	sub->write_tools = normalized_write_tools.duplicate();
+	sub->write_paths = normalized_write_paths.duplicate();
+	subagents[child_id] = sub;
+	subagent_revision++;
+	_refresh_dock();
+
+	Dictionary out;
+	out["ok"] = true;
+	out["code"] = err::OK;
+	out["child_id"] = child_id;
+	out["parent_chat_id"] = parent_chat;
+	out["parent_child_id"] = sub->parent_child_id;
+	out["root_chat_id"] = root_chat;
+	out["depth"] = child_depth;
+	out["session_id"] = session->id;
+	out["roles"] = child_roles;
+	out["read_only"] = !p_write_enabled;
+	out["write_enabled"] = p_write_enabled;
+	if (p_write_enabled) {
+		out["write_tools"] = normalized_write_tools;
+		out["write_paths"] = normalized_write_paths;
+	}
+	out["team_member"] = team_lead;
+	out["max_steps"] = p_max_steps;
+	out["timeout_ms"] = p_timeout_ms;
+	out["can_spawn"] = child_can_spawn;
+	if (!parent_budget.is_empty()) {
+		out["budget"] = parent_budget.duplicate();
+	}
+	out["status"] = "running";
+	out["message"] = "subagent started; call agent.wait with this child_id until done is true";
+	return out;
+}
+
+Dictionary AgentHost::llm_subagent_wait(const String &p_chat_id, const String &p_child_id) const {
+	const String parent_chat = p_chat_id.is_empty() ? chat_active_id() : p_chat_id;
+	Subagent *sub = _find_subagent(p_child_id);
+	if (!_subagent_owned_by_chat(parent_chat, sub)) {
+		return ToolResult::failure(err::NOT_FOUND, "subagent was not found for this parent chat").to_dictionary();
+	}
+	Dictionary out;
+	out["ok"] = true;
+	out["code"] = err::OK;
+	out["child_id"] = sub->id;
+	out["parent_chat_id"] = sub->parent_chat_id;
+	out["parent_child_id"] = sub->parent_child_id;
+	out["root_chat_id"] = sub->root_chat_id;
+	out["depth"] = sub->depth;
+	out["status"] = sub->status;
+	out["done"] = sub->status != "running" && sub->status != "pausing" && sub->status != "paused";
+	out["paused"] = sub->status == "paused";
+	out["read_only"] = !sub->write_enabled;
+	out["write_enabled"] = sub->write_enabled;
+	out["can_spawn"] = subagent_can_spawn(sub->id);
+	if (sub->write_enabled) {
+		out["write_tools"] = sub->write_tools;
+		out["write_paths"] = sub->write_paths;
+		out["writes_approved"] = sub->writes_approved;
+		out["writes_rejected"] = sub->writes_rejected;
+	}
+	out["roles"] = sub->roles;
+	out["max_steps"] = sub->max_steps;
+	out["task"] = sub->prompt;
+	const uint64_t now_ms = OS::get_singleton() != nullptr ? OS::get_singleton()->get_ticks_msec() : 0;
+	out["elapsed_ms"] = int64_t((sub->ended_ms != 0 ? sub->ended_ms : now_ms) - sub->started_ms);
+	if (!sub->error.is_empty()) {
+		out["error"] = sub->error;
+	}
+	if (sub->agent != nullptr) {
+		const Dictionary state = sub->agent->state();
+		out["text"] = state.get("assistant_text", "");
+		out["steps"] = state.get("step_count", 0);
+		out["tool_call_count"] = state.get("tool_call_count", 0);
+		out["phase"] = state.get("phase", "");
+		const Dictionary pending = state.get("pending_approval", Dictionary());
+		if (!pending.is_empty() && bool(pending.get("parent_approval", false))) {
+			out["pending_write"] = pending.duplicate(true);
+			out["awaiting_approval"] = true;
+			out["message"] = vformat(String::utf8("成员正停在批准门上：%s。用 agent.team action=approve child_id=%s 批准（或 approve=false 拒绝）后它才会继续。"),
+					String(pending.get("tool", "")), sub->id);
+		} else if (sub->status == "running" || sub->status == "pausing") {
+			out["message"] = String::utf8("成员仍在运行；再 wait 一次（可传 timeout_ms 让它阻塞等你，最多 60 秒），不要连环空转。");
+		}
+		if (!sub->error.is_empty()) {
+			out["error"] = sub->error;
+		} else if (String(state.get("last_error", "")).length() > 0) {
+			out["error"] = state.get("last_error", "");
+		}
+	}
+	return out;
+}
+
+Dictionary AgentHost::llm_subagent_wait_for(const String &p_chat_id, const String &p_child_id, int p_timeout_ms) {
+	const String parent_chat = p_chat_id.is_empty() ? chat_active_id() : p_chat_id;
+	Subagent *first = _find_subagent(p_child_id);
+	if (!_subagent_owned_by_chat(parent_chat, first) || first == nullptr) {
+		return llm_subagent_wait(parent_chat, p_child_id);
+	}
+	int budget = CLAMP(p_timeout_ms, 0, 10000);
+	DisplayServer *ds = DisplayServer::get_singleton();
+	const bool headless = ds == nullptr || ds->get_name() == "headless";
+	if (!headless) {
+		// A tool call runs on the main thread; a long stall would freeze the
+		// editor window. Headless runs (CI, tests) may wait the full window.
+		budget = MIN(budget, 2000);
+	}
+	const uint64_t deadline = (OS::get_singleton() != nullptr ? OS::get_singleton()->get_ticks_msec() : 0) + uint64_t(budget);
+	while (true) {
+		const Dictionary snapshot = llm_subagent_wait(parent_chat, p_child_id);
+		Subagent *sub = _find_subagent(p_child_id);
+		if (!_subagent_owned_by_chat(parent_chat, sub) || sub == nullptr) {
+			return snapshot;
+		}
+		const bool done = bool(snapshot.get("done", false));
+		const Dictionary pending = snapshot.get("pending_write", Dictionary());
+		if (done || !pending.is_empty() || budget <= 0) {
+			return snapshot;
+		}
+		const uint64_t now = OS::get_singleton() != nullptr ? OS::get_singleton()->get_ticks_msec() : 0;
+		if (now >= deadline) {
+			return snapshot;
+		}
+		_poll_one_subagent(sub);
+		if (OS::get_singleton() != nullptr) {
+			OS::get_singleton()->delay_usec(20000);
+		}
+	}
+}
+
+Dictionary AgentHost::llm_subagent_cancel(const String &p_chat_id, const String &p_child_id, const String &p_reason) {
+	const String parent_chat = p_chat_id.is_empty() ? chat_active_id() : p_chat_id;
+	Subagent *sub = _find_subagent(p_child_id);
+	if (!_subagent_owned_by_chat(parent_chat, sub)) {
+		return ToolResult::failure(err::NOT_FOUND, "subagent was not found for this parent chat").to_dictionary();
+	}
+	if (sub->status == "running" || sub->status == "pausing" || sub->status == "paused") {
+		_cancel_subagents_for_chat(sub->id, p_reason.is_empty() ? "parent subagent cancelled" : p_reason);
+		if (sub->agent != nullptr) {
+			_absorb_subagent_usage(sub);
+			sub->agent->cancel();
+		}
+		sub->status = "cancelled";
+		sub->error = p_reason.is_empty() ? "cancelled by parent" : p_reason;
+		sub->ended_ms = OS::get_singleton() != nullptr ? OS::get_singleton()->get_ticks_msec() : 0;
+		subagent_revision++;
+		_record_team_task_finished(sub);
+	}
+	Dictionary out;
+	out["ok"] = true;
+	out["code"] = err::OK;
+	out["child_id"] = sub->id;
+	out["status"] = sub->status;
+	out["done"] = true;
+	out["error"] = sub->error;
+	return out;
+}
+
+Dictionary AgentHost::llm_subagent_pause(const String &p_chat_id, const String &p_child_id) {
+	const String parent_chat = p_chat_id.is_empty() ? chat_active_id() : p_chat_id;
+	Subagent *sub = _find_subagent(p_child_id);
+	if (!_subagent_owned_by_chat(parent_chat, sub)) {
+		return ToolResult::failure(err::NOT_FOUND, "subagent was not found for this parent chat").to_dictionary();
+	}
+	if (sub->status == "paused" || sub->status == "pausing") {
+		Dictionary out;
+		out["ok"] = true;
+		out["code"] = err::OK;
+		out["child_id"] = sub->id;
+		out["status"] = sub->status;
+		return out;
+	}
+	if (sub->status != "running" || sub->agent == nullptr) {
+		Dictionary data;
+		data["status"] = sub->status;
+		return ToolResult::failure(err::PRECONDITION_FAILED, "subagent is not running", data).to_dictionary();
+	}
+	const Dictionary result = sub->agent->pause();
+	if (!bool(result.get("ok", false))) {
+		return result;
+	}
+	sub->status = "pausing";
+	subagent_revision++;
+	Dictionary out = result.duplicate(true);
+	out["child_id"] = sub->id;
+	out["status"] = sub->status;
+	return out;
+}
+
+Dictionary AgentHost::llm_subagent_resume(const String &p_chat_id, const String &p_child_id) {
+	const String parent_chat = p_chat_id.is_empty() ? chat_active_id() : p_chat_id;
+	Subagent *sub = _find_subagent(p_child_id);
+	if (!_subagent_owned_by_chat(parent_chat, sub)) {
+		return ToolResult::failure(err::NOT_FOUND, "subagent was not found for this parent chat").to_dictionary();
+	}
+	if (sub->status != "paused" || sub->agent == nullptr) {
+		Dictionary data;
+		data["status"] = sub->status;
+		return ToolResult::failure(err::PRECONDITION_FAILED, "subagent is not paused", data).to_dictionary();
+	}
+	const Dictionary result = sub->agent->resume();
+	if (!bool(result.get("ok", false))) {
+		return result;
+	}
+	const uint64_t now_ms = OS::get_singleton() != nullptr ? OS::get_singleton()->get_ticks_msec() : 0;
+	if (sub->paused_at_ms != 0 && now_ms > sub->paused_at_ms) {
+		// Paused time is not a timeout failure. Shift the deadline window so a
+		// team lead can hold a task for longer than its original timeout.
+		sub->started_ms += now_ms - sub->paused_at_ms;
+	}
+	sub->paused_at_ms = 0;
+	sub->status = "running";
+	subagent_revision++;
+	Dictionary out = result.duplicate(true);
+	out["child_id"] = sub->id;
+	out["status"] = sub->status;
+	return out;
+}
+
+Array AgentHost::llm_subagents(const String &p_chat_id) const {
+	const String parent_chat = p_chat_id.is_empty() ? chat_active_id() : p_chat_id;
+	Array out;
+	for (const KeyValue<String, Subagent *> &E : subagents) {
+		Subagent *sub = E.value;
+		if (!_subagent_owned_by_chat(parent_chat, sub)) {
+			continue;
+		}
+		Dictionary item;
+		item["child_id"] = sub->id;
+		item["parent_chat_id"] = sub->parent_chat_id;
+		item["parent_child_id"] = sub->parent_child_id;
+		item["root_chat_id"] = sub->root_chat_id;
+		item["depth"] = sub->depth;
+		item["status"] = sub->status;
+		item["paused"] = sub->status == "paused";
+		item["roles"] = sub->roles;
+		item["max_steps"] = sub->max_steps;
+		item["timeout_ms"] = int64_t(sub->timeout_ms);
+		item["read_only"] = !sub->write_enabled;
+		item["write_enabled"] = sub->write_enabled;
+		item["can_spawn"] = subagent_can_spawn(sub->id);
+		if (sub->write_enabled) {
+			item["write_tools"] = sub->write_tools;
+			item["write_paths"] = sub->write_paths;
+			item["writes_approved"] = sub->writes_approved;
+			item["writes_rejected"] = sub->writes_rejected;
+			item["last_approval_actor"] = sub->last_approval_actor;
+		}
+		item["task"] = sub->prompt;
+		const uint64_t now_ms = OS::get_singleton() != nullptr ? OS::get_singleton()->get_ticks_msec() : 0;
+		item["elapsed_ms"] = int64_t((sub->ended_ms != 0 ? sub->ended_ms : now_ms) - sub->started_ms);
+		if (sub->agent != nullptr) {
+			const Dictionary state = sub->agent->state();
+			item["steps"] = state.get("step_count", 0);
+			item["tool_call_count"] = state.get("tool_call_count", 0);
+			item["tool_schema_count"] = state.get("tool_schema_count", 0);
+			item["recent_tools"] = state.get("recent_tool_calls", Array());
+			item["text"] = state.get("assistant_text", "");
+			item["session_prompt_tokens"] = state.get("session_prompt_tokens", 0);
+			item["session_completion_tokens"] = state.get("session_completion_tokens", 0);
+			item["session_cost_usd"] = state.get("session_cost_usd", 0.0);
+			const Dictionary pending = state.get("pending_approval", Dictionary());
+			if (!pending.is_empty() && bool(pending.get("parent_approval", false))) {
+				item["pending_write"] = pending.duplicate(true);
+			}
+		}
+		if (!sub->error.is_empty()) {
+			item["error"] = sub->error;
+		}
+		out.push_back(item);
+	}
+	return out;
+}
+
+Array AgentHost::subagent_write_tools(const String &p_child_id) const {
+	Subagent *sub = _find_subagent(p_child_id);
+	return sub == nullptr ? Array() : sub->write_tools.duplicate();
+}
+
+Array AgentHost::subagent_write_paths(const String &p_child_id) const {
+	Subagent *sub = _find_subagent(p_child_id);
+	return sub == nullptr ? Array() : sub->write_paths.duplicate();
+}
+
+Dictionary AgentHost::llm_team_roster(const String &p_chat_id) const {
+	const String parent_chat = p_chat_id.is_empty() ? chat_active_id() : p_chat_id;
+	if (!team_policy.is_loaded()) {
+		Dictionary data;
+		data["fix"] = "create .agent/team_policy.json at the project root";
+		// G294: "unsupported" with no route out made a real model retry team
+		// queries and then spend a whole 16k-token budget thinking about it.
+		// Say plainly that single-agent mode is fine.
+		data["hint"] = String::utf8("这个工程没有团队策略，单人模式不需要选岗位；直接调用具体工具即可，不要再试 agent.team。");
+		return ToolResult::failure(err::UNSUPPORTED, "no team policy is configured for this project", data).to_dictionary();
+	}
+	if (!team_policy.is_valid()) {
+		Dictionary data;
+		data["error"] = team_policy.get_error();
+		data["path"] = team_policy.get_path();
+		return ToolResult::failure(err::PRECONDITION_FAILED, "team policy is invalid", data).to_dictionary();
+	}
+	if (parent_chat.is_empty() || !_chat_exists(parent_chat)) {
+		return ToolResult::failure(err::PRECONDITION_FAILED, "parent chat was not found").to_dictionary();
+	}
+
+	const String lead_role = team_policy.has_role("orchestrator") ? String("orchestrator") : team_policy.get_default_role();
+	Dictionary out;
+	out["ok"] = true;
+	out["code"] = err::OK;
+	out["preset"] = team_policy.get_preset();
+	out["team_name"] = _team_name_for_preset(team_policy.get_preset());
+	out["policy_path"] = team_policy.get_path();
+	out["lead_role"] = lead_role;
+	out["lead"] = team_policy.role_summary(lead_role);
+
+	Array members;
+	const Vector<TeamPolicy::Role> &roles = team_policy.get_roles();
+	for (int i = 0; i < roles.size(); i++) {
+		const String role_name = roles[i].name;
+		if (role_name == lead_role || role_name == "admin") {
+			continue;
+		}
+		members.push_back(team_policy.role_summary(role_name));
+	}
+	out["members"] = members;
+	out["member_count"] = members.size();
+	out["children"] = llm_subagents(parent_chat);
+	const Array history = _team_history_for_chat(parent_chat);
+	const Array queue = _team_queue_for_chat(parent_chat);
+	out["history"] = history;
+	out["queue"] = queue;
+	out["auto_resume"] = _team_auto_resume_for_chat(parent_chat);
+	out["note"] = String::utf8("团队成员默认是只读子代理；负责人可按任务授予写工具和写路径，每一次子代理写入都必须由负责人显式批准。任务历史与待办队列会随会话持久化，重启后仍可查看；自动续跑开启时，排队任务会继续领取。");
+
+	Dictionary summary;
+	int running = 0;
+	int paused = 0;
+	int done = 0;
+	int failed = 0;
+	int cancelled = 0;
+	int write_children = 0;
+	int writes_pending = 0;
+	const Array children = out["children"];
+	for (int i = 0; i < children.size(); i++) {
+		if (children[i].get_type() != Variant::DICTIONARY) {
+			continue;
+		}
+		const Dictionary child = children[i];
+		if (bool(child.get("write_enabled", false))) {
+			write_children++;
+		}
+		if (!Dictionary(child.get("pending_write", Dictionary())).is_empty()) {
+			writes_pending++;
+		}
+		const String status = String(child.get("status", ""));
+		if (status == "running") {
+			running++;
+		} else if (status == "paused" || status == "pausing") {
+			paused++;
+		} else if (status == "done") {
+			done++;
+		} else if (status == "failed" || status == "timeout") {
+			failed++;
+		} else if (status == "cancelled") {
+			cancelled++;
+		}
+	}
+	summary["members"] = members.size();
+	summary["children"] = children.size();
+	summary["running"] = running;
+	summary["paused"] = paused;
+	summary["done"] = done;
+	summary["failed"] = failed;
+	summary["cancelled"] = cancelled;
+	summary["queued"] = queue.size();
+	summary["auto_resume"] = _team_auto_resume_for_chat(parent_chat);
+	summary["write_children"] = write_children;
+	summary["writes_pending"] = writes_pending;
+	summary["read_only"] = write_children == 0;
+	int resumed = 0;
+	for (int i = 0; i < history.size(); i++) {
+		if (history[i].get_type() == Variant::DICTIONARY && int(Dictionary(history[i]).get("resume_count", 0)) > 0) {
+			resumed++;
+		}
+	}
+	for (int i = 0; i < queue.size(); i++) {
+		if (queue[i].get_type() == Variant::DICTIONARY && int(Dictionary(queue[i]).get("resume_count", 0)) > 0) {
+			resumed++;
+		}
+	}
+	summary["resumed"] = resumed;
+	int history_done = 0;
+	int history_failed = 0;
+	int history_interrupted = 0;
+	String last_task_status;
+	String last_task_label;
+	for (int i = 0; i < history.size(); i++) {
+		if (history[i].get_type() != Variant::DICTIONARY) {
+			continue;
+		}
+		const Dictionary task = history[i];
+		if (i == 0) {
+			last_task_status = String(task.get("status", ""));
+			last_task_label = String(task.get("role_label", ""));
+		}
+		const String status = String(task.get("status", ""));
+		if (status == "done") {
+			history_done++;
+		} else if (status == "failed" || status == "timeout") {
+			history_failed++;
+		} else if (status == "interrupted" || status == "cancelled") {
+			history_interrupted++;
+		}
+	}
+	summary["history_tasks"] = history.size();
+	summary["history_done"] = history_done;
+	summary["history_failed"] = history_failed;
+	summary["history_interrupted"] = history_interrupted;
+	summary["last_task_status"] = last_task_status;
+	summary["last_task_label"] = last_task_label;
+	out["summary"] = summary;
+	out["read_only"] = write_children == 0;
+	return out;
+}
+
+Dictionary AgentHost::llm_team_status(const String &p_chat_id) const {
+	return llm_team_roster(p_chat_id);
+}
+
+Dictionary AgentHost::llm_team_approve(const String &p_chat_id, const String &p_child_id, bool p_approve, const String &p_reason, const String &p_actor) {
+	const String parent_chat = p_chat_id.is_empty() ? chat_active_id() : p_chat_id;
+	Subagent *sub = _find_subagent(p_child_id);
+	if (!_subagent_owned_by_chat(parent_chat, sub)) {
+		return ToolResult::failure(err::NOT_FOUND, "subagent was not found for this parent chat").to_dictionary();
+	}
+	const Array parent_roles = chat_team_roles(parent_chat);
+	if (!parent_roles.has("orchestrator")) {
+		Dictionary data;
+		data["parent_roles"] = parent_roles;
+		return ToolResult::failure(err::POLICY_DENIED, "only the orchestrator can approve a child write", data).to_dictionary();
+	}
+	const String actor = p_actor.strip_edges().is_empty() ? String("team_lead") : p_actor.strip_edges();
+	if (sub->agent == nullptr || sub->status != "running") {
+		Dictionary data;
+		data["status"] = sub->status;
+		return ToolResult::failure(err::PRECONDITION_FAILED, "subagent is not running", data).to_dictionary();
+	}
+	const Dictionary state = sub->agent->state();
+	const Dictionary pending = state.get("pending_approval", Dictionary());
+	if (pending.is_empty() || !bool(pending.get("parent_approval", false))) {
+		Dictionary data;
+		data["child_id"] = sub->id;
+		data["phase"] = state.get("phase", "");
+		data["fix"] = "wait for agent.team action=status to show pending_write";
+		return ToolResult::failure(err::PRECONDITION_FAILED, "subagent has no write waiting for team-lead approval", data).to_dictionary();
+	}
+	Dictionary decision = sub->agent->approve(p_approve, p_reason, false, String(), actor);
+	if (bool(decision.get("ok", false))) {
+		if (p_approve) {
+			sub->writes_approved++;
+			deferred_team_writes.push_back(sub->id);
+		} else {
+			sub->writes_rejected++;
+		}
+		sub->last_approval_actor = actor;
+		subagent_revision++;
+	}
+	Dictionary out = decision.duplicate(true);
+	out["child_id"] = sub->id;
+	out["parent_chat_id"] = parent_chat;
+	out["tool"] = pending.get("tool", "");
+	out["args"] = pending.get("args", Dictionary()).duplicate(true);
+	out["actor"] = actor;
+	if (!p_approve) {
+		out["approved"] = false;
+		out["rejected"] = true;
+	}
+	return out;
+}
+
+Dictionary AgentHost::llm_team_report(const String &p_chat_id) const {
+	const Dictionary roster = llm_team_roster(p_chat_id);
+	if (!bool(roster.get("ok", false))) {
+		return roster;
+	}
+	const String team_name = String(roster.get("team_name", String::utf8("项目团队")));
+	const Dictionary lead = roster.get("lead", Dictionary());
+	const String lead_label = String(lead.get("label", String::utf8("编排者")));
+	const Array children = roster.get("children", Array());
+	const Dictionary roster_summary = roster.get("summary", Dictionary());
+	const Array history = roster.get("history", Array());
+	const Array queue = roster.get("queue", Array());
+	const bool auto_resume = bool(roster.get("auto_resume", true));
+
+	int running = 0;
+	int done = 0;
+	int failed = 0;
+	int cancelled = 0;
+	int writes_pending = 0;
+	Array members;
+
+	for (int i = 0; i < children.size(); i++) {
+		if (children[i].get_type() != Variant::DICTIONARY) {
+			continue;
+		}
+		const Dictionary child = children[i];
+		const Array roles = child.get("roles", Array());
+		const String role = roles.is_empty() ? String() : String(roles[0]);
+		const String status = String(child.get("status", ""));
+		if (status == "running") {
+			running++;
+		} else if (status == "done") {
+			done++;
+		} else if (status == "failed" || status == "timeout") {
+			failed++;
+		} else if (status == "cancelled") {
+			cancelled++;
+		}
+		const Dictionary pending_write = child.get("pending_write", Dictionary());
+		if (!pending_write.is_empty()) {
+			writes_pending++;
+		}
+
+		String task = String(child.get("task", ""));
+		if (task.length() > 600) {
+			task = task.substr(0, 600) + String::utf8("…");
+		}
+		String text = String(child.get("text", ""));
+		if (text.length() > 4000) {
+			text = text.substr(0, 4000) + String::utf8("…");
+		}
+		const String error = String(child.get("error", ""));
+		const String label = team_policy.role_label(role);
+
+		Dictionary item;
+		item["child_id"] = child.get("child_id", "");
+		item["role"] = role;
+		item["role_label"] = label;
+		item["status"] = status;
+		item["status_label"] = _team_status_label(status);
+		item["steps"] = int(child.get("steps", 0));
+		item["max_steps"] = int(child.get("max_steps", 0));
+		item["tool_call_count"] = int(child.get("tool_call_count", 0));
+		item["recent_tools"] = child.get("recent_tools", Array());
+		item["elapsed_ms"] = child.get("elapsed_ms", 0);
+		item["task"] = task;
+		item["text"] = text;
+		item["write_enabled"] = child.get("write_enabled", false);
+		if (bool(child.get("write_enabled", false))) {
+			item["write_tools"] = child.get("write_tools", Array());
+			item["write_paths"] = child.get("write_paths", Array());
+			item["writes_approved"] = child.get("writes_approved", 0);
+			item["writes_rejected"] = child.get("writes_rejected", 0);
+		}
+		if (!pending_write.is_empty()) {
+			item["pending_write"] = pending_write.duplicate(true);
+		}
+		if (!error.is_empty()) {
+			item["error"] = error;
+		}
+		members.push_back(item);
+	}
+
+	String report = vformat(String::utf8("团队汇总报告\n团队：%s\n负责人：%s\n成员：%d 人 · 运行中 %d · 完成 %d · 失败 %d · 已取消 %d · 排队 %d · 待批准写入 %d\n"),
+			team_name, lead_label, members.size(), running, done, failed, cancelled, queue.size(), writes_pending);
+	report += auto_resume ? String::utf8("自动续跑：开启（成员空闲后自动领取队列）\n") : String::utf8("自动续跑：关闭（队列保留，等待手动开启）\n");
+	if (members.is_empty()) {
+		report += queue.is_empty()
+				? vformat(String::utf8("\n团队尚未派出成员。让负责人（%s）用 agent.team action=spawn 组队。\n"), lead_label)
+				: vformat(String::utf8("\n团队尚无运行成员，待办队列有 %d 项；开启自动续跑后由负责人领取。\n"), queue.size());
+	} else {
+		for (int i = 0; i < members.size(); i++) {
+			const Dictionary item = members[i];
+			const int elapsed_ms = int(item.get("elapsed_ms", 0));
+			const String elapsed_text = elapsed_ms >= 100 ? vformat(String::utf8("%.1f 秒"), double(elapsed_ms) / 1000.0) : String::utf8("<0.1 秒");
+			const bool write_enabled = bool(item.get("write_enabled", false));
+			report += vformat(String::utf8("\n【%s】%s%s · %d/%d 步 · %d 次工具 · %s\n任务：%s\n结论与证据：%s\n"),
+					String(item.get("role_label", "")),
+					write_enabled ? String::utf8("写权限 · ") : String::utf8("只读 · "),
+					String(item.get("status_label", "")),
+					int(item.get("steps", 0)), int(item.get("max_steps", 0)),
+					int(item.get("tool_call_count", 0)), elapsed_text,
+					String(item.get("task", "")),
+					String(item.get("text", "")).is_empty() ? String::utf8("（还没有报告）") : String(item.get("text", "")));
+			const Dictionary pending_write = item.get("pending_write", Dictionary());
+			if (!pending_write.is_empty()) {
+				report += vformat(String::utf8("待批准写入：%s（调用 %s）；负责人执行 agent.team action=approve 后才会落盘。\n"),
+						String(pending_write.get("tool", "")), String(pending_write.get("call_id", "")));
+			}
+			if (!String(item.get("error", "")).is_empty()) {
+				report += String::utf8("错误：") + String(item.get("error", "")) + "\n";
+			}
+		}
+	}
+	if (!queue.is_empty()) {
+		report += String::utf8("\n待办队列（跨重启保留）：\n");
+		for (int i = 0; i < queue.size() && i < 8; i++) {
+			if (queue[i].get_type() != Variant::DICTIONARY) {
+				continue;
+			}
+			const Dictionary item = queue[i];
+			String task = String(item.get("task", "")).strip_edges();
+			if (task.length() > 180) {
+				task = task.substr(0, 180) + String::utf8("…");
+			}
+			const int resume_count = int(item.get("resume_count", 0));
+			report += vformat(String::utf8("· %s · 排队%s · %s\n"),
+					String(item.get("role_label", item.get("role", ""))),
+					resume_count > 0 ? String::utf8("（重启续跑）") : String(),
+					task);
+		}
+	}
+	if (!history.is_empty()) {
+		report += String::utf8("\n最近团队历史（跨重启保留）：\n");
+		for (int i = 0; i < history.size() && i < 8; i++) {
+			if (history[i].get_type() != Variant::DICTIONARY) {
+				continue;
+			}
+			const Dictionary item = history[i];
+			String task = String(item.get("task", "")).strip_edges();
+			if (task.length() > 180) {
+				task = task.substr(0, 180) + String::utf8("…");
+			}
+			String text = String(item.get("text", "")).strip_edges();
+			if (text.length() > 320) {
+				text = text.substr(0, 320) + String::utf8("…");
+			}
+			report += vformat(String::utf8("· %s · %s · %s%s\n"),
+					String(item.get("role_label", item.get("role", ""))),
+					_team_status_label(String(item.get("status", ""))),
+					task,
+					text.is_empty() ? String() : String::utf8("\n  结论：") + text);
+		}
+	}
+
+	Dictionary summary = roster_summary.duplicate(true);
+	summary["running"] = running;
+	summary["done"] = done;
+	summary["failed"] = failed;
+	summary["cancelled"] = cancelled;
+	summary["writes_pending"] = writes_pending;
+
+	Dictionary out;
+	out["ok"] = true;
+	out["code"] = err::OK;
+	out["team_name"] = team_name;
+	out["lead_role"] = roster.get("lead_role", "");
+	out["lead"] = lead;
+	out["members"] = members;
+	out["member_count"] = members.size();
+	out["summary"] = summary;
+	out["report"] = report;
+	out["note"] = is_full_access()
+			? String::utf8("全权开发模式：成员可直接使用全部工具，不需要逐次批准。")
+			: String::utf8("这是团队成员汇总报告；默认只读，获授权的写操作由负责人逐次批准，负责人负责最终验收。");
+	return out;
+}
+
+Dictionary AgentHost::llm_team_enqueue(const String &p_chat_id, const String &p_session_id, const Array &p_tasks, int p_max_steps, int64_t p_timeout_ms) {
+	const String parent_chat = p_chat_id.is_empty() ? chat_active_id() : p_chat_id;
+	const bool full_access = is_full_access();
+	const Dictionary roster = llm_team_roster(parent_chat);
+	if (!bool(roster.get("ok", false))) {
+		return roster;
+	}
+	if (p_tasks.is_empty() || p_tasks.size() > 16) {
+		return ToolResult::failure(err::INVALID_PARAMS, "team enqueue needs 1..16 tasks").to_dictionary();
+	}
+	if (p_max_steps < 1 || p_max_steps > 32) {
+		return ToolResult::failure(err::INVALID_PARAMS, "max_steps must be between 1 and 32").to_dictionary();
+	}
+	if (p_timeout_ms < 5000 || p_timeout_ms > 600000) {
+		return ToolResult::failure(err::INVALID_PARAMS, "timeout_ms must be between 5000 and 600000").to_dictionary();
+	}
+	const Array parent_roles = chat_team_roles(parent_chat);
+	if (!parent_roles.has("orchestrator")) {
+		Dictionary data;
+		data["parent_roles"] = parent_roles;
+		data["lead_role"] = roster.get("lead_role", "");
+		return ToolResult::failure(err::POLICY_DENIED, "only the orchestrator role can enqueue team tasks", data).to_dictionary();
+	}
+	const int queue_count = _team_queue_for_chat(parent_chat).size();
+	if (queue_count + p_tasks.size() > 32) {
+		Dictionary data;
+		data["queued"] = queue_count;
+		data["requested"] = p_tasks.size();
+		data["max_queued"] = 32;
+		return ToolResult::failure(err::BUSY, "the team queue can hold at most 32 tasks", data).to_dictionary();
+	}
+	Dictionary state = _team_state_for_chat(parent_chat);
+	Array tasks = state.get("tasks", Array());
+	Array accepted;
+	for (int i = 0; i < p_tasks.size(); i++) {
+		if (p_tasks[i].get_type() != Variant::DICTIONARY) {
+			return ToolResult::failure(err::INVALID_PARAMS, "each queued team task must be an object").to_dictionary();
+		}
+		const Dictionary task_dict = p_tasks[i];
+		const String role = String(task_dict.get("role", "")).strip_edges();
+		const String task_text = String(task_dict.get("task", "")).strip_edges();
+		if (role.is_empty() || task_text.is_empty()) {
+			return ToolResult::failure(err::INVALID_PARAMS, "each queued team task needs role and task").to_dictionary();
+		}
+		if (role == "orchestrator" || role == "admin" || !team_policy.has_role(role)) {
+			Dictionary data;
+			data["role"] = role;
+			data["available"] = roster.get("members", Array());
+			return ToolResult::failure(err::INVALID_PARAMS, "unknown or reserved team role", data).to_dictionary();
+		}
+		if (task_text.length() > 8192) {
+			return ToolResult::failure(err::INVALID_PARAMS, "team task is longer than 8192 characters").to_dictionary();
+		}
+		const bool write = bool(task_dict.get("write", false)) || full_access;
+		const Array write_tools = task_dict.get("write_tools", Array());
+		const Array write_paths = task_dict.get("write_paths", Array());
+		if (!write && (!write_tools.is_empty() || !write_paths.is_empty())) {
+			return ToolResult::failure(err::INVALID_PARAMS, "write_tools/write_paths require write=true").to_dictionary();
+		}
+		const Dictionary role_info = team_policy.role_summary(role);
+		Dictionary record;
+		const String task_id = _new_team_task_id();
+		record["id"] = task_id;
+		record["child_id"] = String();
+		record["previous_child_id"] = String();
+		record["role"] = role;
+		record["role_label"] = String(role_info.get("label", team_policy.role_label(role)));
+		record["task"] = task_text;
+		record["text"] = String();
+		record["status"] = "queued";
+		record["error"] = String();
+		record["steps"] = 0;
+		record["max_steps"] = p_max_steps;
+		record["tool_calls"] = 0;
+		record["created_ms"] = int64_t(_wall_ms());
+		record["queued_ms"] = int64_t(_wall_ms());
+		record["started_ms"] = 0;
+		record["ended_ms"] = 0;
+		record["elapsed_ms"] = 0;
+		record["attempts"] = 0;
+		record["resume_count"] = 0;
+		record["timeout_ms"] = p_timeout_ms;
+		record["session_id"] = p_session_id;
+		record["write"] = write;
+		record["write_tools"] = write_tools;
+		record["write_paths"] = write_paths;
+		tasks.push_back(record);
+		accepted.push_back(task_id);
+	}
+	state["tasks"] = tasks;
+	chat_store.set_team_state(parent_chat, state);
+	_schedule_team_dispatch(parent_chat);
+	Array started = _dispatch_team_queue(parent_chat);
+
+	int running = 0;
+	for (const KeyValue<String, Subagent *> &E : subagents) {
+		if (E.value != nullptr && E.value->parent_chat_id == parent_chat && E.value->status == "running") {
+			running++;
+		}
+	}
+	const int remaining = _team_queue_for_chat(parent_chat).size();
+	int write_count = 0;
+	for (int i = 0; i < p_tasks.size(); i++) {
+		if (bool(Dictionary(p_tasks[i]).get("write", false)) || full_access) {
+			write_count++;
+		}
+	}
+	Dictionary out;
+	out["ok"] = true;
+	out["code"] = err::OK;
+	out["team_name"] = roster.get("team_name", "");
+	out["lead_role"] = roster.get("lead_role", "");
+	out["accepted"] = accepted;
+	out["started"] = started;
+	out["count"] = accepted.size();
+	out["started_count"] = started.size();
+	out["queue_count"] = remaining;
+	out["running"] = running;
+	out["auto_resume"] = _team_auto_resume_for_chat(parent_chat);
+	out["read_only"] = write_count == 0;
+	out["write_count"] = write_count;
+	if (started.size() > 0 && remaining > 0) {
+		out["message"] = vformat(String::utf8("已接收 %d 项；立即启动 %d 项，另有 %d 项排队，成员空闲后自动领取。"), accepted.size(), started.size(), remaining);
+	} else if (started.size() > 0) {
+		out["message"] = vformat(String::utf8("已接收 %d 项并启动；用 agent.team action=status 查看进度。"), accepted.size());
+	} else if (!bool(out["auto_resume"])) {
+		out["message"] = String::utf8("已保存到待办队列；自动续跑已关闭，开启后才会领取。");
+	} else {
+		out["message"] = String::utf8("已保存到待办队列；等待模型配置或空闲成员。");
+	}
+	if (write_count > 0) {
+		out["message"] = String(out["message"]) + String::utf8(" 受控写成员每次写入仍需负责人批准。");
+	}
+#ifdef TOOLS_ENABLED
+	// Enqueue starts children through a different path than agent.team spawn;
+	// refresh once the whole batch has settled so the team page does not keep
+	// the transient "N queued" count from the middle of dispatch.
+	_refresh_dock();
+#endif
+	return out;
+}
+
+Dictionary AgentHost::llm_team_auto_resume(const String &p_chat_id, bool p_enabled) {
+	const String parent_chat = p_chat_id.is_empty() ? chat_active_id() : p_chat_id;
+	if (parent_chat.is_empty() || !_chat_exists(parent_chat)) {
+		return ToolResult::failure(err::NOT_FOUND, "team chat was not found").to_dictionary();
+	}
+	Dictionary state = _team_state_for_chat(parent_chat);
+	state["auto_resume"] = p_enabled;
+	chat_store.set_team_state(parent_chat, state);
+	if (p_enabled) {
+		_schedule_team_dispatch(parent_chat);
+	} else {
+		team_dispatch_pending.erase(parent_chat);
+	}
+	Dictionary out;
+	out["ok"] = true;
+	out["code"] = err::OK;
+	out["chat_id"] = parent_chat;
+	out["auto_resume"] = p_enabled;
+	out["queue_count"] = _team_queue_for_chat(parent_chat).size();
+	out["message"] = p_enabled ? String::utf8("自动续跑已开启；空闲成员会自动领取待办队列。") : String::utf8("自动续跑已关闭；队列保留，不再自动领取。");
+#ifdef TOOLS_ENABLED
+	_refresh_dock();
+#endif
+	return out;
+}
+
+Dictionary AgentHost::llm_team_spawn(const String &p_chat_id, const String &p_session_id, const Array &p_tasks, int p_max_steps, int64_t p_timeout_ms) {
+	const String parent_chat = p_chat_id.is_empty() ? chat_active_id() : p_chat_id;
+	const bool full_access = is_full_access();
+	const Dictionary roster = llm_team_roster(parent_chat);
+	if (!bool(roster.get("ok", false))) {
+		return roster;
+	}
+	if (p_tasks.is_empty() || p_tasks.size() > 4) {
+		return ToolResult::failure(err::INVALID_PARAMS, "team spawn needs 1..4 tasks").to_dictionary();
+	}
+	if (p_max_steps < 1 || p_max_steps > 32) {
+		return ToolResult::failure(err::INVALID_PARAMS, "max_steps must be between 1 and 32").to_dictionary();
+	}
+	if (p_timeout_ms < 5000 || p_timeout_ms > 600000) {
+		return ToolResult::failure(err::INVALID_PARAMS, "timeout_ms must be between 5000 and 600000").to_dictionary();
+	}
+	const Array parent_roles = chat_team_roles(parent_chat);
+	if (!parent_roles.has("orchestrator")) {
+		Dictionary data;
+		data["parent_roles"] = parent_roles;
+		data["lead_role"] = roster.get("lead_role", "");
+		return ToolResult::failure(err::POLICY_DENIED, "only the orchestrator role can assemble a team", data).to_dictionary();
+	}
+	int running = 0;
+	for (const KeyValue<String, Subagent *> &E : subagents) {
+		if (E.value != nullptr && E.value->parent_chat_id == parent_chat && E.value->status == "running") {
+			running++;
+		}
+	}
+	if (running + p_tasks.size() > 4) {
+		Dictionary data;
+		data["running"] = running;
+		data["requested"] = p_tasks.size();
+		data["max_running"] = 4;
+		return ToolResult::failure(err::BUSY, "the team can run at most 4 members at a time", data).to_dictionary();
+	}
+	if (subagents.size() + p_tasks.size() > 32) {
+		return ToolResult::failure(err::BUSY, "the host subagent limit is 32; cancel old members first").to_dictionary();
+	}
+
+	struct PendingTask {
+		String role;
+		String task;
+		bool write = false;
+		Array write_tools;
+		Array write_paths;
+	};
+	Vector<PendingTask> pending;
+	for (int i = 0; i < p_tasks.size(); i++) {
+		if (p_tasks[i].get_type() != Variant::DICTIONARY) {
+			return ToolResult::failure(err::INVALID_PARAMS, "each team task must be an object").to_dictionary();
+		}
+		const Dictionary task_dict = p_tasks[i];
+		const String role = String(task_dict.get("role", "")).strip_edges();
+		const String task = String(task_dict.get("task", "")).strip_edges();
+		if (role.is_empty() || task.is_empty()) {
+			return ToolResult::failure(err::INVALID_PARAMS, "each team task needs role and task").to_dictionary();
+		}
+		if (role == "orchestrator" || role == "admin") {
+			Dictionary data;
+			data["role"] = role;
+			return ToolResult::failure(err::POLICY_DENIED, "admin and orchestrator cannot be spawned as team members", data).to_dictionary();
+		}
+		if (!team_policy.has_role(role)) {
+			Dictionary data;
+			data["role"] = role;
+			data["available"] = roster.get("members", Array());
+			return ToolResult::failure(err::INVALID_PARAMS, "unknown team role", data).to_dictionary();
+		}
+		if (task.length() > 8192) {
+			return ToolResult::failure(err::INVALID_PARAMS, "team task is longer than 8192 characters").to_dictionary();
+		}
+		PendingTask item;
+		item.role = role;
+		item.task = task;
+		item.write = bool(task_dict.get("write", false)) || full_access;
+		if (task_dict.get("write_tools", Variant()).get_type() == Variant::ARRAY) {
+			item.write_tools = task_dict.get("write_tools", Array());
+		}
+		if (task_dict.get("write_paths", Variant()).get_type() == Variant::ARRAY) {
+			item.write_paths = task_dict.get("write_paths", Array());
+		}
+		if (!item.write && (!item.write_tools.is_empty() || !item.write_paths.is_empty())) {
+			return ToolResult::failure(err::INVALID_PARAMS, "write_tools/write_paths require write=true").to_dictionary();
+		}
+		pending.push_back(item);
+	}
+
+	const String team_name = String(roster.get("team_name", String::utf8("项目团队")));
+	Array started;
+	for (int i = 0; i < pending.size(); i++) {
+		const Dictionary role_info = team_policy.role_summary(pending[i].role);
+		const String label = String(role_info.get("label", team_policy.role_label(pending[i].role)));
+		const String team_task = _team_task_prompt(pending[i].role, pending[i].task, pending[i].write, pending[i].write_tools, pending[i].write_paths);
+		Array child_role;
+		child_role.push_back(pending[i].role);
+		const Dictionary spawned = llm_subagent_spawn(parent_chat, p_session_id, team_task, child_role, p_max_steps, p_timeout_ms, true, pending[i].write, pending[i].write_tools, pending[i].write_paths);
+		if (!bool(spawned.get("ok", false))) {
+			Array cancelled;
+			for (int j = 0; j < started.size(); j++) {
+				const String child_id = String(Dictionary(started[j]).get("child_id", ""));
+				if (!child_id.is_empty()) {
+					llm_subagent_cancel(parent_chat, child_id, "team spawn was rolled back");
+					cancelled.push_back(child_id);
+				}
+			}
+			Dictionary data;
+			data["started"] = started;
+			data["cancelled"] = cancelled;
+			data["failed_index"] = i;
+			data["role"] = pending[i].role;
+			return ToolResult::failure(String(spawned.get("code", err::INTERNAL)), String(spawned.get("message", "team member failed to start")), data).to_dictionary();
+		}
+		Dictionary item = spawned.duplicate(true);
+		item["role"] = pending[i].role;
+		item["label"] = label;
+		item["task"] = pending[i].task;
+		started.push_back(item);
+		_record_team_task_started(parent_chat, item);
+		subagent_revision++;
+	}
+
+	Dictionary out;
+	out["ok"] = true;
+	out["code"] = err::OK;
+	out["team_name"] = team_name;
+	out["lead_role"] = roster.get("lead_role", "");
+	out["started"] = started;
+	out["count"] = started.size();
+	int write_count = 0;
+	for (int i = 0; i < pending.size(); i++) {
+		if (pending[i].write) {
+			write_count++;
+		}
+	}
+	out["read_only"] = write_count == 0;
+	out["write_count"] = write_count;
+	out["message"] = write_count == 0
+			? String::utf8("团队成员已启动；用 agent.team action=status 查看进度，成员完成后由负责人汇总。")
+			: String::utf8("团队已启动，其中包含受控写成员；写调用会暂停，负责人必须用 agent.team action=approve 逐次批准。");
+	return out;
+}
+
+Dictionary AgentHost::llm_team_cancel(const String &p_chat_id, const String &p_child_id, const String &p_task_id) {
+	const String parent_chat = p_chat_id.is_empty() ? chat_active_id() : p_chat_id;
+	Array cancelled;
+	Array cancelled_tasks;
+	if (!p_task_id.is_empty()) {
+		const int count = _cancel_queued_team_tasks(parent_chat, "cancelled by team lead", p_task_id);
+		if (count == 0) {
+			Dictionary data;
+			data["task_id"] = p_task_id;
+			return ToolResult::failure(err::NOT_FOUND, "queued team task was not found", data).to_dictionary();
+		}
+		cancelled_tasks.push_back(p_task_id);
+	} else if (!p_child_id.is_empty()) {
+		const Dictionary result = llm_subagent_cancel(parent_chat, p_child_id, "cancelled by team lead");
+		if (!bool(result.get("ok", false))) {
+			return result;
+		}
+		cancelled.push_back(p_child_id);
+	} else {
+		Vector<String> ids;
+		for (const KeyValue<String, Subagent *> &E : subagents) {
+			if (E.value != nullptr && E.value->parent_chat_id == parent_chat &&
+					(E.value->status == "running" || E.value->status == "pausing" || E.value->status == "paused")) {
+				ids.push_back(E.key);
+			}
+		}
+		for (int i = 0; i < ids.size(); i++) {
+			const Dictionary result = llm_subagent_cancel(parent_chat, ids[i], "cancelled by team lead");
+			if (bool(result.get("ok", false))) {
+				cancelled.push_back(ids[i]);
+			}
+		}
+		const Array queue = _team_queue_for_chat(parent_chat);
+		for (int i = 0; i < queue.size(); i++) {
+			if (queue[i].get_type() == Variant::DICTIONARY) {
+				cancelled_tasks.push_back(Dictionary(queue[i]).get("id", ""));
+			}
+		}
+		if (!queue.is_empty()) {
+			_cancel_queued_team_tasks(parent_chat, "cancelled by team lead");
+		}
+	}
+	Dictionary out;
+	out["ok"] = true;
+	out["code"] = err::OK;
+	out["cancelled"] = cancelled;
+	out["cancelled_tasks"] = cancelled_tasks;
+	out["count"] = cancelled.size() + cancelled_tasks.size();
+	return out;
+}
+
+Dictionary AgentHost::llm_team_queue_move(const String &p_chat_id, const String &p_task_id, int p_delta) {
+	const String parent_chat = p_chat_id.is_empty() ? chat_active_id() : p_chat_id;
+	if (p_task_id.is_empty() || p_delta == 0) {
+		Dictionary data;
+		data["task_id"] = p_task_id;
+		data["delta"] = p_delta;
+		return ToolResult::failure(err::INVALID_PARAMS, "queue move needs a task id and a non-zero delta", data).to_dictionary();
+	}
+	Dictionary state = _team_state_for_chat(parent_chat);
+	Array tasks = state.get("tasks", Array());
+	int source = -1;
+	for (int i = 0; i < tasks.size(); i++) {
+		if (tasks[i].get_type() != Variant::DICTIONARY) {
+			continue;
+		}
+		const Dictionary task = tasks[i];
+		if (String(task.get("id", "")) == p_task_id && String(task.get("status", "")) == "queued") {
+			source = i;
+			break;
+		}
+	}
+	if (source < 0) {
+		Dictionary data;
+		data["task_id"] = p_task_id;
+		return ToolResult::failure(err::NOT_FOUND, "queued team task was not found", data).to_dictionary();
+	}
+	// Move across the next queued sibling, not the raw array slot: running and
+	// finished records may sit between two queued tasks.
+	int target = -1;
+	const int step = p_delta < 0 ? -1 : 1;
+	for (int i = source + step; i >= 0 && i < tasks.size(); i += step) {
+		if (tasks[i].get_type() != Variant::DICTIONARY) {
+			continue;
+		}
+		if (String(Dictionary(tasks[i]).get("status", "")) == "queued") {
+			target = i;
+			break;
+		}
+	}
+	if (target < 0) {
+		Dictionary data;
+		data["task_id"] = p_task_id;
+		data["delta"] = p_delta;
+		return ToolResult::failure(err::PRECONDITION_FAILED, "queued task is already at the edge", data).to_dictionary();
+	}
+	const Variant moved = tasks[source];
+	tasks[source] = tasks[target];
+	tasks[target] = moved;
+	state["tasks"] = tasks;
+	chat_store.set_team_state(parent_chat, state);
+	subagent_revision++;
+	_schedule_team_dispatch(parent_chat);
+	Dictionary out;
+	out["ok"] = true;
+	out["code"] = err::OK;
+	out["task_id"] = p_task_id;
+	out["from"] = source;
+	out["to"] = target;
+	return out;
+}
+
+Dictionary AgentHost::llm_set_role(const String &p_chat_id, const String &p_role) {
+	Array roles;
+	if (!p_role.strip_edges().is_empty()) {
+		roles.push_back(p_role.strip_edges());
+	}
+	return llm_set_roles(p_chat_id, roles);
+}
+
+Dictionary AgentHost::llm_set_roles(const String &p_chat_id, const Array &p_roles) {
+	if (!team_policy.is_loaded()) {
+		Dictionary data;
+		data["fix"] = "create .agent/team_policy.json at the project root";
+		data["hint"] = String::utf8("这个工程没有团队策略，单人模式不需要选岗位；直接调用具体工具即可。");
+		return ToolResult::failure(err::UNSUPPORTED, "no team policy is configured for this project", data).to_dictionary();
+	}
+	if (!team_policy.is_valid()) {
+		Dictionary data;
+		data["error"] = team_policy.get_error();
+		data["path"] = team_policy.get_path();
+		return ToolResult::failure(err::PRECONDITION_FAILED, "team policy is invalid", data).to_dictionary();
+	}
+	if (p_roles.is_empty()) {
+		Dictionary data;
+		data["fix"] = "select at least one role";
+		return ToolResult::failure(err::INVALID_PARAMS, "at least one role is required", data).to_dictionary();
+	}
+	const Array input = p_roles;
+	if (input.size() > 8) {
+		return ToolResult::failure(err::INVALID_PARAMS, "a session may select at most 8 roles").to_dictionary();
+	}
+	Array roles;
+	for (int i = 0; i < input.size(); i++) {
+		if (input[i].get_type() != Variant::STRING) {
+			return ToolResult::failure(err::INVALID_PARAMS, "role entries must be strings").to_dictionary();
+		}
+		const String role = String(input[i]).strip_edges();
+		if (role.is_empty() || role.length() > 64) {
+			return ToolResult::failure(err::INVALID_PARAMS, "role names must be 1..64 characters").to_dictionary();
+		}
+		if (!team_policy.has_role(role)) {
+			Dictionary data;
+			data["role"] = role;
+			data["default_role"] = team_policy.get_default_role();
+			return ToolResult::failure(err::INVALID_PARAMS, "role is not defined by the project team policy", data).to_dictionary();
+		}
+		bool duplicate = false;
+		for (int r = 0; r < roles.size(); r++) {
+			if (String(roles[r]) == role) {
+				duplicate = true;
+				break;
+			}
+		}
+		if (!duplicate) {
+			roles.push_back(role);
+		}
+	}
+	if (!chat_store.set_roles(p_chat_id, roles)) {
+		Dictionary data;
+		data["chat_id"] = p_chat_id;
+		return ToolResult::failure(err::NOT_FOUND, "chat id was not found", data).to_dictionary();
+	}
+	Dictionary out;
+	out["ok"] = true;
+	out["code"] = "ok";
+	out["chat_id"] = p_chat_id;
+	out["team_roles"] = roles;
+	out["team_role"] = roles.is_empty() ? String() : String(roles[0]);
+#ifdef TOOLS_ENABLED
+	_refresh_dock();
+#endif
+	return out;
+}
+
+Dictionary AgentHost::llm_new_chat(const String &p_title) {
+	_ensure_active_llm();
+	if (llm == nullptr) {
+		return ToolResult::failure("unsupported", "LLM loop is not initialized").to_dictionary();
+	}
+	Array default_roles;
+	if (!team_policy.get_default_role().is_empty()) {
+		default_roles.push_back(team_policy.get_default_role());
+	}
+	const String chat_id = chat_store.create_chat(p_title, default_roles);
+	llm = _llm_for_chat(chat_id, true);
+	_load_visual_history(chat_id);
+	Dictionary out = llm->state();
+	out["ok"] = true;
+	out["code"] = "ok";
+	out["chat_id"] = chat_id;
+	out["messages"] = 0;
+#ifdef TOOLS_ENABLED
+	_refresh_dock();
+#endif
+	return out;
+}
+
+Dictionary AgentHost::llm_select_chat(const String &p_chat_id) {
+	if (!chat_store.select_chat(p_chat_id)) {
+		Dictionary data;
+		data["chat_id"] = p_chat_id;
+		return ToolResult::failure(err::NOT_FOUND, "chat id was not found", data).to_dictionary();
+	}
+	llm = _llm_for_chat(p_chat_id, true);
+	_load_visual_history(p_chat_id);
+	Dictionary out = llm->state();
+	out["ok"] = true;
+	out["code"] = "ok";
+	out["chat_id"] = chat_store.active_id();
+#ifdef TOOLS_ENABLED
+	_refresh_dock();
+#endif
+	return out;
+}
+
+Dictionary AgentHost::llm_rename_chat(const String &p_chat_id, const String &p_title) {
+	if (!chat_store.rename_chat(p_chat_id, p_title)) {
+		Dictionary data;
+		data["chat_id"] = p_chat_id;
+		return ToolResult::failure(err::NOT_FOUND, "chat id was not found", data).to_dictionary();
+	}
+	Dictionary out;
+	out["ok"] = true;
+	out["code"] = err::OK;
+	out["chat_id"] = p_chat_id;
+	out["title"] = chat_store.title_of(p_chat_id);
+	out["chats"] = llm_chats().get("chats", Array());
+	return out;
+}
+
+Dictionary AgentHost::llm_delete_chat(const String &p_chat_id) {
+	_ensure_active_llm();
+	if (llm == nullptr) {
+		return ToolResult::failure("unsupported", "LLM loop is not initialized").to_dictionary();
+	}
+	LlmAgent *target = _llm_for_chat(p_chat_id);
+	if (target != nullptr && target->is_busy()) {
+		return ToolResult::failure(err::BUSY, "finish or cancel this chat before deleting it").to_dictionary();
+	}
+	_cancel_subagents_for_chat(p_chat_id, "parent chat was deleted");
+	Vector<String> child_ids;
+	for (const KeyValue<String, Subagent *> &E : subagents) {
+		if (E.value != nullptr && E.value->parent_chat_id == p_chat_id) {
+			child_ids.push_back(E.key);
+		}
+	}
+	for (int i = 0; i < child_ids.size(); i++) {
+		_destroy_subagent(child_ids[i]);
+	}
+	const Array chats = chat_store.list_chats();
+	bool found = false;
+	for (int i = 0; i < chats.size(); i++) {
+		if (chats[i].get_type() == Variant::DICTIONARY && String(Dictionary(chats[i]).get("id", "")) == p_chat_id) {
+			found = true;
+			break;
+		}
+	}
+	if (!found) {
+		Dictionary data;
+		data["chat_id"] = p_chat_id;
+		return ToolResult::failure(err::NOT_FOUND, "chat id was not found", data).to_dictionary();
+	}
+	if (chats.size() <= 1) {
+		Dictionary data;
+		data["chat_id"] = p_chat_id;
+		return ToolResult::failure(err::PRECONDITION_FAILED, "at least one chat must be kept", data).to_dictionary();
+	}
+	const bool was_active = p_chat_id == chat_store.active_id();
+	if (!chat_store.delete_chat(p_chat_id)) {
+		return ToolResult::failure(err::INTERNAL, "chat deletion failed").to_dictionary();
+	}
+	_destroy_llm_agent(p_chat_id);
+	if (was_active || llm == nullptr) {
+		_ensure_active_llm();
+	}
+	Dictionary out;
+	out["ok"] = true;
+	out["code"] = err::OK;
+	out["deleted_id"] = p_chat_id;
+	out["active_id"] = chat_store.active_id();
+	out["active_title"] = chat_store.active_title();
+	out["chats"] = llm_chats().get("chats", Array());
+	return out;
+}
+
+Dictionary AgentHost::ui_state() const {
+	Dictionary out;
+	out["ok"] = true;
+	out["version"] = 1;
+	out["session_id"] = default_session_id;
+	out["mode"] = _mode_name();
+	out["tier"] = host_tier;
+	out["project_root"] = project_root;
+	out["call_count"] = int64_t(call_count);
+	out["active_chat_id"] = chat_store.active_id();
+	out["active_chat_title"] = chat_store.active_title();
+	Dictionary chats = llm_chats();
+	chats.erase("path");
+	out["chats"] = chats;
+	out["llm"] = llm_state();
+	out["cards"] = llm_cards();
+	out["subagents"] = llm_subagents(chat_store.active_id());
+	out["task"] = task_store.snapshot(default_session_id);
+	out["execution"] = _execution_snapshot();
+	out["last_call"] = last_call;
+	out["runtime"] = runtime != nullptr ? runtime->snapshot() : Dictionary();
+	return out;
+}
+
+Dictionary AgentHost::preview_cache_stats() const {
+#ifdef TOOLS_ENABLED
+	if (dock != nullptr) {
+		return dock->preview_cache_stats();
+	}
+#endif
+	Dictionary out;
+	out["entries"] = 0;
+	out["hits"] = 0;
+	out["misses"] = 0;
+	out["evictions"] = 0;
+	out["resized"] = 0;
+	out["skipped"] = 0;
+	out["last_width"] = 0;
+	out["last_height"] = 0;
+	out["max_entries"] = 24;
+	out["max_dimension"] = 1024;
+	return out;
+}
+
+Dictionary AgentHost::ui_command(const Dictionary &p_params) {
+	Array actions;
+	actions.push_back("new_chat");
+	actions.push_back("select_chat");
+	actions.push_back("rename_chat");
+	actions.push_back("delete_chat");
+	actions.push_back("ask");
+	actions.push_back("fork");
+	actions.push_back("cancel");
+	actions.push_back("retry");
+	actions.push_back("retry_plan");
+	actions.push_back("approve");
+	actions.push_back("reject");
+	actions.push_back("approve_all");
+	actions.push_back("reject_all");
+	actions.push_back("forget_preference");
+	actions.push_back("clear_preferences");
+	actions.push_back("set_tier");
+	actions.push_back("configure");
+	actions.push_back("reload_external_tls");
+	actions.push_back("reload_external_clients");
+	actions.push_back("reload_team_policy");
+	actions.push_back("clear_llm_cache");
+	actions.push_back("llm_cache_stats");
+
+	auto invalid_param = [](const String &p_param, const Variant &p_expected, const Variant &p_got) -> Dictionary {
+		Dictionary data;
+		data["param"] = p_param;
+		data["expected"] = p_expected;
+		data["got"] = p_got;
+		return ToolResult::failure(err::INVALID_PARAMS, "invalid UI command parameter", data).to_dictionary();
+	};
+	auto require_string = [&](const String &p_param, bool p_allow_empty, String &r_value) -> Dictionary {
+		const Variant value = p_params.get(p_param, Variant());
+		if (value.get_type() != Variant::STRING || (!p_allow_empty && String(value).strip_edges().is_empty())) {
+			return invalid_param(p_param, "non-empty string", value);
+		}
+		r_value = String(value).strip_edges();
+		return Dictionary();
+	};
+
+	const String action = String(p_params.get("action", "")).strip_edges().to_lower();
+	if (action.is_empty()) {
+		Dictionary data;
+		data["param"] = "action";
+		data["expected"] = actions;
+		return ToolResult::failure(err::INVALID_PARAMS, "action is required", data).to_dictionary();
+	}
+	if (action == "new_chat") {
+		const Variant title_value = p_params.get("title", String());
+		if (title_value.get_type() != Variant::NIL && title_value.get_type() != Variant::STRING) {
+			return invalid_param("title", "string", title_value);
+		}
+		return llm_new_chat(title_value.get_type() == Variant::STRING ? String(title_value) : String());
+	}
+	if (action == "select_chat" || action == "rename_chat" || action == "delete_chat") {
+		String chat_id;
+		Dictionary error = require_string("chat_id", false, chat_id);
+		if (!error.is_empty()) {
+			return error;
+		}
+		if (action == "select_chat") {
+			return llm_select_chat(chat_id);
+		}
+		if (action == "delete_chat") {
+			return llm_delete_chat(chat_id);
+		}
+		const Variant title_value = p_params.get("title", Variant());
+		if (title_value.get_type() != Variant::STRING) {
+			return invalid_param("title", "string", title_value);
+		}
+		return llm_rename_chat(chat_id, String(title_value));
+	}
+	if (action == "ask") {
+		String prompt;
+		Dictionary error = require_string("prompt", false, prompt);
+		if (!error.is_empty()) {
+			return error;
+		}
+		const Variant session_value = p_params.get("session_id", String());
+		if (session_value.get_type() != Variant::NIL && session_value.get_type() != Variant::STRING) {
+			return invalid_param("session_id", "string", session_value);
+		}
+		const Variant images_value = p_params.has("attachments")
+				? p_params.get("attachments", Array())
+				: p_params.get("images", Array());
+		if (images_value.get_type() != Variant::NIL && images_value.get_type() != Variant::ARRAY) {
+			return invalid_param(p_params.has("attachments") ? "attachments" : "images", "array", images_value);
+		}
+		const Array images = images_value.get_type() == Variant::ARRAY ? Array(images_value) : Array();
+		return llm_ask(prompt, session_value.get_type() == Variant::STRING ? String(session_value) : String(), images);
+	}
+	if (action == "fork") {
+		const Variant chat_value = p_params.get("chat_id", String());
+		if (chat_value.get_type() != Variant::NIL && chat_value.get_type() != Variant::STRING) {
+			return invalid_param("chat_id", "string", chat_value);
+		}
+		const String chat_id = chat_value.get_type() == Variant::STRING ? String(chat_value).strip_edges() : String();
+		const Variant index_value = p_params.get("message_index", Variant());
+		int message_index = -1;
+		if (index_value.get_type() == Variant::INT) {
+			message_index = int(index_value);
+		} else if (index_value.get_type() == Variant::FLOAT) {
+			const double numeric = index_value;
+			message_index = int(numeric);
+			if (!Math::is_equal_approx(numeric, double(message_index))) {
+				return invalid_param("message_index", "integer", index_value);
+			}
+		} else {
+			return invalid_param("message_index", "integer", index_value);
+		}
+		const Variant prompt_value = p_params.get("prompt", String());
+		if (prompt_value.get_type() != Variant::NIL && prompt_value.get_type() != Variant::STRING) {
+			return invalid_param("prompt", "string", prompt_value);
+		}
+		const String prompt = prompt_value.get_type() == Variant::STRING ? String(prompt_value) : String();
+		const Variant images_value = p_params.has("attachments")
+				? p_params.get("attachments", Array())
+				: p_params.get("images", Array());
+		if (images_value.get_type() != Variant::NIL && images_value.get_type() != Variant::ARRAY) {
+			return invalid_param(p_params.has("attachments") ? "attachments" : "images", "array", images_value);
+		}
+		const Array images = images_value.get_type() == Variant::ARRAY ? Array(images_value) : Array();
+		return llm_fork(chat_id, message_index, prompt, images);
+	}
+	if (action == "cancel") {
+		const Variant chat_value = p_params.get("chat_id", String());
+		if (chat_value.get_type() != Variant::NIL && chat_value.get_type() != Variant::STRING) {
+			return invalid_param("chat_id", "string", chat_value);
+		}
+		const String chat_id = chat_value.get_type() == Variant::STRING ? String(chat_value).strip_edges() : String();
+		return chat_id.is_empty() ? llm_cancel() : llm_cancel_chat(chat_id);
+	}
+	if (action == "retry_plan") {
+		const Variant chat_value = p_params.get("chat_id", String());
+		if (chat_value.get_type() != Variant::NIL && chat_value.get_type() != Variant::STRING) {
+			return invalid_param("chat_id", "string", chat_value);
+		}
+		const String chat_id = chat_value.get_type() == Variant::STRING ? String(chat_value).strip_edges() : String();
+		return llm_retry_failed_tools(chat_id);
+	}
+	if (action == "retry") {
+		const Variant call_value = p_params.get("call_id", String());
+		if (call_value.get_type() != Variant::NIL && call_value.get_type() != Variant::STRING) {
+			return invalid_param("call_id", "string", call_value);
+		}
+		const Variant chat_value = p_params.get("chat_id", String());
+		if (chat_value.get_type() != Variant::NIL && chat_value.get_type() != Variant::STRING) {
+			return invalid_param("chat_id", "string", chat_value);
+		}
+		const String call_id = call_value.get_type() == Variant::STRING ? String(call_value).strip_edges() : String();
+		const String chat_id = chat_value.get_type() == Variant::STRING ? String(chat_value).strip_edges() : String();
+		const bool has_args = p_params.has("args");
+		const Variant args_value = p_params.get("args", Variant());
+		if (has_args && args_value.get_type() != Variant::DICTIONARY) {
+			return invalid_param("args", "object", args_value);
+		}
+		const Dictionary retry_args = has_args ? Dictionary(args_value) : Dictionary();
+		const bool override_args = has_args;
+		if (!chat_id.is_empty()) {
+			return call_id.is_empty() ? llm_retry_chat(chat_id) : llm_retry_tool_chat(chat_id, call_id, retry_args, override_args);
+		}
+		return call_id.is_empty() ? llm_retry() : llm_retry_tool(call_id, retry_args, override_args);
+	}
+	if (action == "approve" || action == "reject" || action == "approve_all" || action == "reject_all") {
+		const Variant reason_value = p_params.get("reason", String());
+		if (reason_value.get_type() != Variant::NIL && reason_value.get_type() != Variant::STRING) {
+			return invalid_param("reason", "string", reason_value);
+		}
+		const Variant remember_value = p_params.get("remember", false);
+		if (remember_value.get_type() != Variant::NIL && remember_value.get_type() != Variant::BOOL) {
+			return invalid_param("remember", "bool", remember_value);
+		}
+		const Variant preference_value = p_params.get("preference", String());
+		if (preference_value.get_type() != Variant::NIL && preference_value.get_type() != Variant::STRING) {
+			return invalid_param("preference", "string", preference_value);
+		}
+		const Variant chat_value = p_params.get("chat_id", String());
+		if (chat_value.get_type() != Variant::NIL && chat_value.get_type() != Variant::STRING) {
+			return invalid_param("chat_id", "string", chat_value);
+		}
+		const bool approve = action == "approve" || action == "approve_all";
+		const String reason = reason_value.get_type() == Variant::STRING ? String(reason_value) : String();
+		const bool remember = remember_value.get_type() == Variant::BOOL ? bool(remember_value) : false;
+		const String preference = preference_value.get_type() == Variant::STRING ? String(preference_value) : String();
+		if (action == "approve_all" || action == "reject_all") {
+			return llm_approve_all(approve, reason, remember, preference);
+		}
+		const String chat_id = chat_value.get_type() == Variant::STRING ? String(chat_value).strip_edges() : String();
+		if (!chat_id.is_empty()) {
+			return llm_approve_chat(chat_id, approve, reason, remember, preference);
+		}
+		return llm_approve(approve, reason, remember, preference);
+	}
+	if (action == "forget_preference" || action == "clear_preferences") {
+		const Variant chat_value = p_params.get("chat_id", String());
+		if (chat_value.get_type() != Variant::NIL && chat_value.get_type() != Variant::STRING) {
+			return invalid_param("chat_id", "string", chat_value);
+		}
+		const String chat_id = chat_value.get_type() == Variant::STRING ? String(chat_value).strip_edges() : String();
+		if (action == "clear_preferences") {
+			return llm_clear_preferences(chat_id);
+		}
+		String tool;
+		Dictionary error = require_string("tool", false, tool);
+		if (!error.is_empty()) {
+			return error;
+		}
+		return llm_forget_preference(tool, chat_id);
+	}
+	if (action == "set_tier") {
+		String tier;
+		Dictionary error = require_string("tier", false, tier);
+		if (!error.is_empty()) {
+			return error;
+		}
+		return set_host_tier(tier);
+	}
+	if (action == "configure") {
+		const Variant options_value = p_params.get("options", Variant());
+		if (options_value.get_type() != Variant::DICTIONARY) {
+			return invalid_param("options", "dictionary", options_value);
+		}
+		Dictionary result = llm_configure(Dictionary(options_value));
+		// llm_configure returns describe(), which is a state dictionary rather
+		// than a ToolResult. ui_command promises a uniform ok/code envelope.
+		if (!result.has("ok")) {
+			result["ok"] = true;
+			result["code"] = "ok";
+		}
+		return result;
+	}
+
+	if (action == "clear_llm_cache") {
+		return llm_cache_clear();
+	}
+	if (action == "llm_cache_stats") {
+		return llm_cache_stats();
+	}
+
+	if (action == "reload_team_policy") {
+		return team_policy_reload();
+	}
+
+	if (action == "reload_external_clients") {
+		Dictionary result;
+		if (external == nullptr || !external->is_listening()) {
+			result["ok"] = false;
+			result["code"] = "external_not_listening";
+			return result;
+		}
+		if (external_clients_file.is_empty()) {
+			result["ok"] = false;
+			result["code"] = "not_configured";
+			result["message"] = "start the bridge with --agent-external-clients-file to use per-client tokens";
+			return result;
+		}
+		Dictionary clients;
+		String clients_error;
+		if (_load_external_clients_file(external_clients_file, clients, clients_error) != OK) {
+			result["ok"] = false;
+			result["code"] = "invalid_params";
+			result["message"] = clients_error;
+			return result;
+		}
+		result = external->reload_clients(clients);
+		result["file"] = external_clients_file;
+		return result;
+	}
+
+	if (action == "reload_external_tls") {
+		Dictionary result;
+		if (external == nullptr || !external->is_listening()) {
+			result["ok"] = false;
+			result["code"] = "external_not_listening";
+			return result;
+		}
+		const bool reloaded = external->reload_tls();
+		result["ok"] = reloaded;
+		result["code"] = reloaded ? "ok" : "tls_reload_failed";
+		if (!reloaded) {
+			result["message"] = "could not reload certificate/key/client-CA; previous TLS options are still active";
+		}
+		return result;
+	}
+
+	Dictionary data;
+	data["action"] = action;
+	data["supported"] = actions;
+	return ToolResult::failure(err::INVALID_PARAMS, "unknown UI action", data).to_dictionary();
+}
+
+Array AgentHost::chat_active_messages() const {
+	return chat_store.active_messages();
+}
+
+Array AgentHost::chat_active_approvals() const {
+	return chat_store.active_approvals();
+}
+
+Array AgentHost::chat_messages(const String &p_chat_id) const {
+	return p_chat_id.is_empty() ? chat_store.active_messages() : chat_store.messages_of(p_chat_id);
+}
+
+Array AgentHost::chat_approvals(const String &p_chat_id) const {
+	return p_chat_id.is_empty() ? chat_store.active_approvals() : chat_store.approvals_of(p_chat_id);
+}
+
+Dictionary AgentHost::chat_tool_preferences(const String &p_chat_id) const {
+	return p_chat_id.is_empty() ? chat_store.active_tool_preferences() : chat_store.tool_preferences_of(p_chat_id);
+}
+
+void AgentHost::chat_store_messages(const Array &p_messages) {
+	chat_store.set_active_messages(p_messages);
+}
+
+void AgentHost::chat_store_approvals(const Array &p_approvals) {
+	chat_store.set_active_approvals(p_approvals);
+}
+
+void AgentHost::chat_store_messages(const String &p_chat_id, const Array &p_messages) {
+	if (p_chat_id.is_empty()) {
+		chat_store.set_active_messages(p_messages);
+	} else {
+		chat_store.set_messages(p_chat_id, p_messages);
+	}
+}
+
+void AgentHost::chat_store_approvals(const String &p_chat_id, const Array &p_approvals) {
+	if (p_chat_id.is_empty()) {
+		chat_store.set_active_approvals(p_approvals);
+	} else {
+		chat_store.set_approvals(p_chat_id, p_approvals);
+	}
+}
+
+void AgentHost::chat_store_tool_preferences(const String &p_chat_id, const Dictionary &p_preferences) {
+	if (p_chat_id.is_empty()) {
+		chat_store.set_active_tool_preferences(p_preferences);
+	} else {
+		chat_store.set_tool_preferences(p_chat_id, p_preferences);
+	}
+	chat_preferences_revision++;
+}
+
+void AgentHost::chat_clear_messages() {
+	chat_store.clear_active_messages();
+}
+
+void AgentHost::chat_clear_messages(const String &p_chat_id) {
+	if (p_chat_id.is_empty()) {
+		chat_store.clear_active_messages();
+	} else {
+		chat_store.clear_messages(p_chat_id);
+	}
+}
+
+Dictionary AgentHost::get_call(const String &p_call_id) const {
+	HashMap<String, Dictionary>::ConstIterator it = audit.find(p_call_id);
+	if (!it) {
+		Dictionary data;
+		data["call_id"] = p_call_id;
+		return ToolResult::failure(err::NOT_FOUND, "call id is not in the audit ring", data).to_dictionary();
+	}
+	Dictionary out;
+	out["ok"] = true;
+	out["code"] = err::OK;
+	out["data"] = it->value;
+	return out;
+}
+
+ToolResult AgentHost::_call_tool_in_session(const String &p_session_id, const StringName &p_name, const Dictionary &p_args, bool p_dry_run, bool p_legacy_confirmed, const String &p_confirm_token, int64_t p_timeout_ms, const String &p_call_id, const String &p_external_call_id, const String &p_chat_id, bool p_stage_writes) {
+	const uint64_t started = Time::get_singleton()->get_ticks_usec();
+	const String call_id = p_call_id.is_empty() ? _next_call_id() : p_call_id;
+
+	AgentSession *session = _find_session(p_session_id);
+	if (session == nullptr) {
+		Dictionary data;
+		data["session_id"] = p_session_id;
+		data["call_id"] = call_id;
+		return ToolResult::failure(err::NOT_FOUND, "session does not exist", data);
+	}
+	if (session->cancel.is_cancelled()) {
+		Dictionary data;
+		data["call_id"] = call_id;
+		data["reason"] = session->cancel.get_reason();
+		data["started"] = false;
+		return ToolResult::failure(err::CANCELLED, "session is cancelled", data);
+	}
+
+	const ToolDef *def = registry.find(p_name);
+	if (def == nullptr || !_tool_visible(*session, *def)) {
+		Dictionary data;
+		data["tool"] = String(p_name);
+		data["session_id"] = session->id;
+		data["capability"] = def != nullptr ? def->capability : String();
+		data["fix"] = "the tool is hidden at this tier; use --agent-write/--agent-allow-danger/--agent-full or create a higher-tier session";
+		return ToolResult::failure(err::NOT_VISIBLE, "tool is unknown or not visible in this session", data);
+	}
+
+	const bool full_access = is_full_access();
+	bool subagent_write = false;
+	const bool child_orchestration = !full_access && !p_chat_id.is_empty() &&
+			_is_subagent_chat(p_chat_id) && is_subagent_orchestration_tool(p_chat_id, String(p_name));
+	if (!full_access && !p_chat_id.is_empty() && _is_subagent_chat(p_chat_id) &&
+			!def->capability.ends_with(".read") && !child_orchestration) {
+		Subagent *child = _find_subagent(p_chat_id);
+		if (child == nullptr || !child->write_enabled) {
+			Dictionary data;
+			data["tool"] = String(p_name);
+			data["capability"] = def->capability;
+			data["chat_id"] = p_chat_id;
+			data["fix"] = "spawn the member with write=true from an orchestrator team, or keep it read-only";
+			return ToolResult::failure(err::POLICY_DENIED, "subagent cannot call a non-read-only tool without a write grant", data);
+		}
+		if (String(p_name).begins_with("agent.")) {
+			// A child must never spawn or approve another team; otherwise an empty
+			// write_tools list (which means "the role's write tools") could reopen
+			// nested orchestration even though explicit agent.* entries are rejected
+			// at spawn time.
+			Dictionary data;
+			data["tool"] = String(p_name);
+			data["fix"] = "ask the parent to spawn a sibling or widen this member's scope; child agents cannot call agent.* tools";
+			return ToolResult::failure(err::POLICY_DENIED, "child agents cannot call agent.* tools", data);
+		}
+		if (!child->write_tools.is_empty() && !child->write_tools.has(String(p_name))) {
+			Dictionary data;
+			data["tool"] = String(p_name);
+			data["scope_tools"] = child->write_tools;
+			data["fix"] = "ask the parent to spawn a member whose write_tools include this tool";
+			return ToolResult::failure(err::POLICY_DENIED, "tool is outside the child write-tool scope", data);
+		}
+		if (!child->write_paths.is_empty()) {
+			String bad_path;
+			if (!_args_inside_write_scope(p_args, child->write_paths, bad_path)) {
+				Dictionary data;
+				data["tool"] = String(p_name);
+				data["path"] = bad_path;
+				data["scope_paths"] = child->write_paths;
+				data["fix"] = "stay inside the child write_paths or ask the parent to spawn a wider scope";
+				return ToolResult::failure(err::POLICY_DENIED, "tool arguments are outside the child write-path scope", data);
+			}
+		}
+		subagent_write = true;
+	}
+
+	// G296: the team policy scopes *agent chats*, not the human operator. An
+	// external MCP/bridge call carries no chat id; treating it as the default
+	// role made `scene.open`/`playtest.run` come back policy_denied for every
+	// project that shipped a team preset, so nobody could audit the team's work
+	// (the smoke run hit exactly this). Tier visibility still applies.
+	if (!full_access && team_policy.is_loaded() && !p_chat_id.is_empty()) {
+		const Array roles = chat_team_roles(p_chat_id);
+		if (!team_policy.allows(roles, String(p_name))) {
+			Dictionary data;
+			data["tool"] = String(p_name);
+			data["roles"] = roles;
+			data["role"] = roles.is_empty() ? String() : String(roles[0]);
+			data["policy_path"] = team_policy.get_path();
+			data["valid"] = team_policy.is_valid();
+			data["fix"] = team_policy.is_valid()
+					? "pick a role set that allows this tool, or update .agent/team_policy.json and call ui_command reload_team_policy"
+					: "fix .agent/team_policy.json; an invalid policy denies every tool";
+			return ToolResult::failure(err::POLICY_DENIED, "tool is not allowed by the project team policy", data);
+		}
+		String bad_path;
+		if (!team_policy.allows_args(roles, String(p_name), p_args, bad_path)) {
+			Dictionary data;
+			data["tool"] = String(p_name);
+			data["roles"] = roles;
+			data["path"] = bad_path;
+			data["policy_path"] = team_policy.get_path();
+			data["fix"] = "stay inside the role's allow_paths/deny_paths for this tool argument, or update .agent/team_policy.json";
+			return ToolResult::failure(err::POLICY_DENIED, "tool argument path is outside the project team policy", data);
+		}
+	}
+
+	Dictionary validated;
+	String param;
+	String expected;
+	String got;
+	String reason;
+	if (!registry.validate_args(*def, p_args, validated, param, expected, got, reason)) {
+		Dictionary data;
+		data["param"] = param;
+		data["expected"] = expected;
+		data["got"] = got;
+		data["reason"] = reason;
+		data["fix"] = "correct argument '" + param + "' and retry";
+		return ToolResult::failure(err::INVALID_PARAMS, reason, data);
+	}
+
+	bool effective_dry_run = p_dry_run;
+	if (p_args.has("dry_run")) {
+		effective_dry_run = bool(validated["dry_run"]);
+	}
+	bool confirmation_satisfied = false;
+	if (!p_confirm_token.is_empty() && !effective_dry_run) {
+		_prune_confirmations();
+		HashMap<String, Confirmation *>::Iterator it = confirmations.find(p_confirm_token);
+		Confirmation *confirmation = it ? it->value : nullptr;
+		if (confirmation == nullptr || confirmation->used ||
+				confirmation->session_id != session->id ||
+				confirmation->tool != String(p_name)) {
+			Dictionary data;
+			data["tool"] = String(p_name);
+			data["fix"] = "request_confirmation() again; tokens are single-use and bound to one session";
+			return ToolResult::failure(err::UNKNOWN_TOKEN, "confirmation token is unknown, expired or already used", data);
+		}
+		const String digest = args_digest(validated);
+		if (confirmation->args_sha256 != digest) {
+			Dictionary data;
+			data["tool"] = String(p_name);
+			data["fix"] = "the arguments changed; request a new confirmation token";
+			return ToolResult::failure(err::UNKNOWN_TOKEN, "confirmation token does not match these arguments", data);
+		}
+		confirmation->used = true;
+		confirmation_satisfied = true;
+	}
+	if (!full_access && subagent_write && !effective_dry_run && !confirmation_satisfied && !p_legacy_confirmed) {
+		const String token = _issue_confirmation(session->id, String(p_name), args_digest(validated));
+		Dictionary data;
+		data["tool"] = String(p_name);
+		data["session_id"] = session->id;
+		data["child_id"] = p_chat_id;
+		data["action"] = "team_write";
+		data["confirm_token"] = token;
+		data["expires_in_ms"] = 60000;
+		data["scope_tools"] = subagent_write_tools(p_chat_id);
+		data["scope_paths"] = subagent_write_paths(p_chat_id);
+		data["fix"] = "the team lead must call agent.team action=approve with this child_id before the write runs";
+		return ToolResult::failure(err::CONFIRMATION_REQUIRED, "a child write is waiting for the team lead's approval", data);
+	}
+	const bool needs_confirmation = def->requires_confirmation && !effective_dry_run && !full_access;
+	if (needs_confirmation && !confirmation_satisfied && !p_legacy_confirmed) {
+		Dictionary data;
+		data["tool"] = String(p_name);
+		data["session_id"] = session->id;
+		data["fix"] = "call request_confirmation(), then retry with options.confirm_token";
+		return ToolResult::failure(err::CONFIRMATION_REQUIRED, "this tool changes state and requires confirmation", data);
+	}
+
+	if (session->cancel.is_cancelled()) {
+		Dictionary data;
+		data["call_id"] = call_id;
+		data["reason"] = session->cancel.get_reason();
+		data["started"] = false;
+		return ToolResult::failure(err::CANCELLED, "session was cancelled before execution", data);
+	}
+	const uint64_t now_ms = OS::get_singleton()->get_ticks_msec();
+	const uint64_t deadline_ms = p_timeout_ms > 0 ? now_ms + uint64_t(p_timeout_ms) : 0;
+	if (deadline_ms != 0 && now_ms >= deadline_ms) {
+		Dictionary data;
+		data["timeout_ms"] = p_timeout_ms;
+		data["started"] = false;
+		data["completed"] = false;
+		return ToolResult::failure(err::TIMEOUT, "deadline expired before the tool started", data);
+	}
+
+	const bool write_tool = _is_write_tool(*def) && !effective_dry_run;
+	const String visual_chat = p_chat_id.is_empty() ? chat_store.active_id() : p_chat_id;
+	const bool visual_capture = write_tool && editor_mode && !headless_mode && _captures_visual_preview(*def);
+	if (visual_capture) {
+		// A fast model can dispatch the next write before the deferred after-frame
+		// timer fires. Capture the previous call now instead of dropping its
+		// only "after" evidence, then start the new call with a clean slot.
+		if (!visual_pending.is_empty()) {
+			const String previous_chat = String(visual_pending.get("chat_id", visual_chat));
+			const String previous_call = String(visual_pending.get("call_id", ""));
+			const Dictionary late_after = PreviewService::capture_editor(previous_chat, previous_call, "after");
+			const bool late_ok = String(late_after.get("status", "")) == "ok";
+			for (int i = visual_history.size() - 1; i >= 0; i--) {
+				if (String(visual_history[i].get("call_id", "")) != previous_call) {
+					continue;
+				}
+				visual_history.write[i]["after"] = late_after;
+				visual_history.write[i]["status"] = late_ok ? "ok" : "missing";
+				break;
+			}
+			_save_visual_history();
+			if (late_ok) {
+				// The next write's "before" must be the previous write's result,
+				// not the scene-open baseline.
+				visual_baseline = late_after;
+				visual_baseline_chat = previous_chat;
+			}
+			visual_pending = Dictionary();
+			visual_after_frame = 0;
+		}
+		if (visual_chat_id != visual_chat || visual_history_chat != visual_chat) {
+			_load_visual_history(visual_chat);
+		}
+		visual_chat_id = visual_chat;
+		visual_pending = Dictionary();
+		visual_after_frame = 0;
+		Dictionary before;
+		if (visual_baseline_chat == visual_chat && String(visual_baseline.get("status", "")) == "ok") {
+			before = visual_baseline.duplicate(true);
+		} else {
+			before = PreviewService::capture_editor(visual_chat, call_id, "before");
+		}
+		visual_state["chat_id"] = visual_chat;
+		visual_state["call_id"] = call_id;
+		visual_state["tool"] = String(p_name);
+		visual_state["undo_seq"] = 0;
+		visual_state["before"] = before;
+		visual_state["after"] = Dictionary();
+		Dictionary history_entry;
+		history_entry["chat_id"] = visual_chat;
+		history_entry["call_id"] = call_id;
+		history_entry["tool"] = String(p_name);
+		history_entry["before"] = before;
+		history_entry["after"] = Dictionary();
+		history_entry["status"] = "pending";
+		history_entry["undo_seq"] = 0;
+		history_entry["at"] = int64_t(Time::get_singleton()->get_unix_time_from_system());
+		visual_history.push_back(history_entry);
+		while (visual_history.size() > 12) {
+			visual_history.remove_at(0);
+		}
+		_save_visual_history();
+	}
+	if (write_tool) {
+		if (session->write_active) {
+			Dictionary data;
+			data["session_id"] = session->id;
+			data["active_tool"] = session->write_tool;
+			data["fix"] = "wait for the active write transaction; a session commits one write at a time";
+			return ToolResult::failure(err::BUSY, "session already has an active write transaction", data);
+		}
+		session->write_active = true;
+		session->write_tool = String(p_name);
+		session->write_started_ms = now_ms;
+	}
+
+	ToolContext ctx;
+	ctx.host = this;
+	ctx.session = session;
+	ctx.cancel = &session->cancel;
+	ctx.args = validated;
+	ctx.dry_run = effective_dry_run;
+	ctx.confirmed = p_legacy_confirmed || confirmation_satisfied;
+	ctx.stage_writes = p_stage_writes;
+	ctx.call_id = call_id;
+	ctx.session_id = session->id;
+	ctx.chat_id = p_chat_id;
+	ctx.deadline_ms = deadline_ms;
+
+	const int64_t dispatch_us = int64_t(Time::get_singleton()->get_ticks_usec() - started);
+	ToolResult result = def->fn(ctx);
+
+	if (visual_capture && result.code == err::OK) {
+		visual_pending["chat_id"] = visual_chat;
+		visual_pending["call_id"] = call_id;
+		visual_pending["undo_seq"] = int64_t(result.undo_seq);
+		visual_state["undo_seq"] = int64_t(result.undo_seq);
+		for (int i = visual_history.size() - 1; i >= 0; i--) {
+			if (String(visual_history[i].get("call_id", "")) == call_id) {
+				visual_history.write[i]["undo_seq"] = int64_t(result.undo_seq);
+				break;
+			}
+		}
+		const Engine *engine = Engine::get_singleton();
+		visual_after_frame = (engine != nullptr ? engine->get_process_frames() : 0) + 2;
+	} else if (visual_capture && result.code != err::OK) {
+		for (int i = visual_history.size() - 1; i >= 0; i--) {
+			if (String(visual_history[i].get("call_id", "")) == call_id) {
+				visual_history.write[i]["status"] = "failed";
+				visual_history.write[i]["error"] = String(result.code);
+				break;
+			}
+		}
+	}
+	if (visual_capture) {
+		_save_visual_history();
+	}
+	if (editor_mode && !headless_mode && result.code == err::OK && String(p_name) == "scene.open") {
+		// The scene switch invalidates the previous baseline. Capture immediately
+		// (the viewport usually already holds the old scene) and refresh once the
+		// new scene has drawn.
+		Dictionary baseline = PreviewService::capture_editor(visual_chat, "baseline", "before");
+		if (String(baseline.get("status", "")) == "ok") {
+			visual_baseline = baseline;
+			visual_baseline_chat = visual_chat;
+		}
+		visual_baseline_pending = true;
+		visual_baseline_chat = visual_chat;
+		const Engine *engine = Engine::get_singleton();
+		visual_baseline_frame = (engine != nullptr ? engine->get_process_frames() : 0) + 1;
+	}
+
+	if (write_tool) {
+		session->write_active = false;
+		session->write_tool = String();
+		session->write_started_ms = 0;
+	}
+
+	if (result.code == err::CONFIRMATION_REQUIRED && !effective_dry_run) {
+		const String request = result.data.get("confirm_request", String());
+		if (ctx.confirmed) {
+			Dictionary data;
+			data["tool"] = String(p_name);
+			return ToolResult::failure(err::INTERNAL, "tool requested confirmation after it was already confirmed", data);
+		}
+		if (request.is_empty()) {
+			Dictionary data;
+			data["tool"] = String(p_name);
+			return ToolResult::failure(err::INTERNAL, "tool returned confirmation_required without data.confirm_request", data);
+		}
+		const String token = _issue_confirmation(session->id, String(p_name), args_digest(validated));
+		Dictionary data = result.data;
+		data["tool"] = String(p_name);
+		data["action"] = request;
+		data["confirm_token"] = token;
+		data["expires_in_ms"] = 60000;
+		result = ToolResult::failure(err::CONFIRMATION_REQUIRED, result.message, data);
+	}
+
+	const int64_t elapsed_us = int64_t(Time::get_singleton()->get_ticks_usec() - started);
+	const bool cancelled_after = session->cancel.is_cancelled();
+	const bool timed_out_after = deadline_ms != 0 && OS::get_singleton()->get_ticks_msec() >= deadline_ms;
+	if (cancelled_after) {
+		Dictionary data;
+		data["call_id"] = call_id;
+		data["reason"] = session->cancel.get_reason();
+		data["started"] = true;
+		data["completed"] = true;
+		data["result"] = result.to_dictionary();
+		result = ToolResult::failure(err::CANCELLED, "session was cancelled while the tool was running", data);
+	} else if (timed_out_after && result.ok) {
+		Dictionary data;
+		data["call_id"] = call_id;
+		data["timeout_ms"] = p_timeout_ms;
+		data["started"] = true;
+		data["completed"] = true;
+		data["result"] = result.to_dictionary();
+		result = ToolResult::failure(err::TIMEOUT, "deadline expired while the tool was running", data);
+	}
+
+	result.call_id = call_id;
+	_finalize_tool_call(*session, p_name, validated, result, dispatch_us, elapsed_us, now_ms, effective_dry_run, p_external_call_id, p_chat_id);
+	return result;
+}
+
+void AgentHost::_finalize_tool_call(AgentSession &p_session, const StringName &p_name, const Dictionary &p_args, ToolResult &r_result, int64_t p_dispatch_us, int64_t p_elapsed_us, uint64_t p_started_ms, bool p_dry_run, const String &p_external_call_id, const String &p_chat_id) {
+	r_result.elapsed_ms = p_elapsed_us / 1000;
+	task_store.record_tool_result(p_session.id, String(p_name), p_args, r_result);
+	if (p_name == StringName("workspace.apply_patch") && r_result.ok) {
+		const Variant applied = r_result.data.get("applied", false);
+		if (applied.get_type() == Variant::BOOL && bool(applied)) {
+			invalidate_scene_cache();
+		}
+	}
+
+	call_count++;
+	call_times_us.push_back(p_dispatch_us);
+	if (call_times_us.size() > 512) {
+		call_times_us.remove_at(0);
+	}
+
+	Dictionary audit_entry;
+	audit_entry["call_id"] = r_result.call_id;
+	audit_entry["session_id"] = p_session.id;
+	audit_entry["tool"] = String(p_name);
+	audit_entry["args_sha256"] = args_digest(p_args);
+	audit_entry["ok"] = r_result.ok;
+	audit_entry["code"] = r_result.code;
+	audit_entry["elapsed_ms"] = p_elapsed_us / 1000;
+	audit_entry["undo_seq"] = int64_t(r_result.undo_seq);
+	audit_entry["at_ms"] = int64_t(p_started_ms);
+	_record_audit(audit_entry);
+
+	Dictionary event_data;
+	event_data["call_id"] = r_result.call_id;
+	event_data["session_id"] = p_session.id;
+	event_data["tool"] = String(p_name);
+	event_data["ok"] = r_result.ok;
+	event_data["code"] = r_result.code;
+	event_data["elapsed_ms"] = int64_t(p_elapsed_us / 1000);
+	event_data["undo_seq"] = int64_t(r_result.undo_seq);
+	event_data["dry_run"] = p_dry_run;
+	emit_event("tool", event_data);
+
+	Dictionary call;
+	call["call_id"] = r_result.call_id;
+	call["name"] = String(p_name);
+	call["session_id"] = p_session.id;
+	call["args"] = p_args;
+	call["ok"] = r_result.ok;
+	call["code"] = r_result.code;
+	call["message"] = r_result.message;
+	call["elapsed_ms"] = p_elapsed_us / 1000;
+	call["elapsed_us"] = p_elapsed_us;
+	call["dispatch_us"] = p_dispatch_us;
+	last_call = call;
+
+	Dictionary recent = call;
+	recent.erase("args");
+	String args_preview = JSON::stringify(p_args);
+	if (args_preview.length() > 600) {
+		args_preview = args_preview.substr(0, 600) + String::utf8("…");
+	}
+	recent["args_preview"] = args_preview;
+	recent["at_ms"] = int64_t(p_started_ms);
+	if (!p_chat_id.is_empty()) {
+		recent["chat_id"] = p_chat_id;
+	}
+	if (!p_external_call_id.is_empty()) {
+		recent["external_call_id"] = p_external_call_id;
+	}
+	recent_calls.push_back(recent);
+	if (recent_calls.size() > 64) {
+		recent_calls.remove_at(0);
+	}
+}
+
+void AgentHost::complete_external_read(const Dictionary &p_params) {
+	AgentSession *session = _find_session(default_session_id);
+	if (session == nullptr) {
+		return;
+	}
+	const String call_id = p_params.get("call_id", String());
+	if (call_id.is_empty()) {
+		return;
+	}
+	const Dictionary args = p_params.get("args", Dictionary());
+	const Dictionary raw = p_params.get("result", Dictionary());
+	ToolResult result;
+	result.ok = bool(raw.get("ok", false));
+	result.code = String(raw.get("code", "internal"));
+	result.message = String(raw.get("message", String()));
+	result.data = raw.get("data", Dictionary());
+	result.warnings = raw.get("warnings", Array());
+	result.call_id = call_id;
+	const int64_t dispatch_us = int64_t(p_params.get("dispatch_us", int64_t(0)));
+	const int64_t elapsed_us = int64_t(p_params.get("elapsed_us", int64_t(0)));
+	const uint64_t started_ms = uint64_t(p_params.get("started_ms", int64_t(0)));
+	_finalize_tool_call(*session, StringName("workspace.read"), args, result, dispatch_us, elapsed_us, started_ms, false);
+}
+
+ToolResult AgentHost::call_tool(const StringName &p_name, const Dictionary &p_args, bool p_dry_run, bool p_confirm) {
+	return _call_tool_in_session(default_session_id, p_name, p_args, p_dry_run, p_confirm, String(), 0, String());
+}
+
+Dictionary AgentHost::call_tool_bind(const StringName &p_name, const Dictionary &p_args, bool p_dry_run, bool p_confirm) {
+	return call_tool(p_name, p_args, p_dry_run, p_confirm).to_dictionary();
+}
+
+Dictionary AgentHost::call_tool_ex(const String &p_session_id, const StringName &p_name, const Dictionary &p_args, const Dictionary &p_options) {
+	const String session_id = p_session_id.is_empty() ? default_session_id : p_session_id;
+	AgentSession *session = _find_session(session_id);
+	if (session == nullptr) {
+		Dictionary data;
+		data["session_id"] = session_id;
+		return ToolResult::failure(err::NOT_FOUND, "session does not exist", data).to_dictionary();
+	}
+	const bool dry_run = p_options.has("dry_run") ? bool(p_options["dry_run"]) : true;
+	const String token = p_options.get("confirm_token", "");
+	const int64_t timeout_ms = p_options.has("timeout_ms") ? int64_t(p_options["timeout_ms"]) : 0;
+	const String call_id = p_options.get("call_id", "");
+	const String external_call_id = p_options.get("external_call_id", "");
+	const String chat_id = p_options.get("chat_id", "");
+	const bool stage_writes = p_options.has("stage_writes") ? bool(p_options["stage_writes"]) : false;
+	if (timeout_ms < 0 || timeout_ms > 600000) {
+		Dictionary data;
+		data["param"] = "timeout_ms";
+		data["expected"] = "int in [0, 600000]";
+		data["got"] = itos(timeout_ms);
+		data["fix"] = "use 0 to disable or a value up to 600000";
+		return ToolResult::failure(err::INVALID_PARAMS, "timeout_ms outside allowed range", data).to_dictionary();
+	}
+	return _call_tool_in_session(session_id, p_name, p_args, dry_run, false, token, timeout_ms, call_id, external_call_id, chat_id, stage_writes).to_dictionary();
+}
+
+} // namespace agent

@@ -1,0 +1,11 @@
+; Engine plugin metadata. The test uses headless --editor, no runtime scene.
+config_version=5
+
+[application]
+
+config/name="G155 Engine Team"
+config/features=PackedStringArray("4.4")
+
+[editor_plugins]
+
+enabled=PackedStringArray("res://addons/g155_probe/plugin.cfg")

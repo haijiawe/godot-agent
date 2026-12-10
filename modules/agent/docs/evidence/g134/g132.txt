@@ -1,0 +1,12 @@
+G126_MOCK mode=tool_retry call=call_retry_button has_result=False ok=False
+G126_MOCK mode=tool_retry call=call_retry_button has_result=True ok=False
+G126_MOCK mode=tool_retry call=call_retry_button has_result=True ok=True
+G126_MOCK mode=tool_retry call=call_retry_ui has_result=False ok=False
+G126_MOCK mode=tool_retry call=call_retry_ui has_result=True ok=False
+G126_MOCK mode=tool_retry call=call_retry_ui has_result=True ok=True
+G126_MOCK mode=tool_retry call=call_retry_bg has_result=False ok=False
+G126_MOCK mode=tool_retry call=call_retry_bg has_result=True ok=False
+G126_MOCK mode=tool_retry call=call_retry_bg has_result=True ok=True
+G132_TOOL_RETRY_LOG=C:\Users\MSUser\AppData\Local\Temp\g126-tool_retry-71w4v4h3\g126-tool_retry.log
+G132_TOOL_RETRY=PASS
+G132_RESULT=PASS

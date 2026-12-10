@@ -1,0 +1,240 @@
+{
+  "schema": 1,
+  "root": "E:\\GitHub\\我的项目\\godot-agent-v2-wt\\tests\\fixtures\\g101-project",
+  "ledger": "E:\\GitHub\\我的项目\\godot-agent-v2-wt\\tests\\fixtures\\g101-project\\.agent\\assets.toml",
+  "entries": [
+    {
+      "name": "fonts.orbitron",
+      "path": "assets/fonts/Orbitron.ttf",
+      "exists": true,
+      "kind": "file",
+      "size": 38576,
+      "sha256": "f42db2dd16e642258e35782916eceb1dcdbea06fb958d77ad71dc5963587e8fd",
+      "suffix": ".ttf",
+      "license": "assets/fonts/OFL-Orbitron.txt"
+    },
+    {
+      "name": "fonts.rajdhani",
+      "path": "assets/fonts/Rajdhani-Medium.ttf",
+      "exists": true,
+      "kind": "file",
+      "size": 384348,
+      "sha256": "12ff7dcfe4c206e3875ac53b1762eab57de6a2fa7f5a86c26b97b88d6591eac2",
+      "suffix": ".ttf",
+      "license": "assets/fonts/OFL-Rajdhani.txt"
+    },
+    {
+      "name": "fonts.rajdhani_semibold",
+      "path": "assets/fonts/Rajdhani-SemiBold.ttf",
+      "exists": true,
+      "kind": "file",
+      "size": 390340,
+      "sha256": "94bbd25a18ca665999feb05a537de9fd2b860dcfb78bbe9ca00270825bf235da",
+      "suffix": ".ttf",
+      "license": "assets/fonts/OFL-Rajdhani.txt"
+    },
+    {
+      "name": "sprites.player",
+      "path": "assets/sprites/player.png",
+      "exists": true,
+      "kind": "file",
+      "size": 4456,
+      "sha256": "1f05bab224513d3e9c7d10167491005dda9467205e99e7c13600908844179a4b",
+      "suffix": ".png"
+    },
+    {
+      "name": "sprites.chaser",
+      "path": "assets/sprites/enemy_chaser.png",
+      "exists": true,
+      "kind": "file",
+      "size": 1077,
+      "sha256": "1f3b745aaf9558047ccbc9dcf9e914cbbda044a5c878e936607656efeecd0ff6",
+      "suffix": ".png"
+    },
+    {
+      "name": "sprites.warden",
+      "path": "assets/sprites/enemy_warden.png",
+      "exists": true,
+      "kind": "file",
+      "size": 2247,
+      "sha256": "1373b3a3854b63ef62810bdd527ace461c3d8f74305b8ac206bc4e87e16edde8",
+      "suffix": ".png"
+    },
+    {
+      "name": "sprites.spitter",
+      "path": "assets/sprites/enemy_spitter.png",
+      "exists": true,
+      "kind": "file",
+      "size": 2825,
+      "sha256": "2fcfb3f8068b9ba593f881709c4b1e1a95a6666358412a567d75e6f575e93f5b",
+      "suffix": ".png"
+    },
+    {
+      "name": "sprites.brute",
+      "path": "assets/sprites/enemy_brute.png",
+      "exists": true,
+      "kind": "file",
+      "size": 1640,
+      "sha256": "76a814f6f01fd6946d92315d93b424839fca7727825b2c6d1c9e7870e3a60f1d",
+      "suffix": ".png"
+    },
+    {
+      "name": "sprites.sentinel",
+      "path": "assets/sprites/enemy_sentinel.png",
+      "exists": true,
+      "kind": "file",
+      "size": 1943,
+      "sha256": "bd4e02db8fa16659a7b034d1b539da6724d37d0960f5ccd05bb20538a2091f89",
+      "suffix": ".png"
+    },
+    {
+      "name": "sprites.projectile_player",
+      "path": "assets/sprites/projectile_player.png",
+      "exists": true,
+      "kind": "file",
+      "size": 511,
+      "sha256": "738693fc0c94df1b0bf371ead7fe56e643a2fe524fd417a128403deba3cb3afa",
+      "suffix": ".png"
+    },
+    {
+      "name": "sprites.projectile_enemy",
+      "path": "assets/sprites/projectile_enemy.png",
+      "exists": true,
+      "kind": "file",
+      "size": 524,
+      "sha256": "99c3efd8abc1c4e5ed5f306ad3a018a9e7a30bee69c8afc9bfae283b3d5c5883",
+      "suffix": ".png"
+    },
+    {
+      "name": "sprites.pickup_repair",
+      "path": "assets/sprites/pickup_repair.png",
+      "exists": true,
+      "kind": "file",
+      "size": 1087,
+      "sha256": "494ab867f75aa1a35749be0945bf66260aa57a413ad015f1c29ff9ef2a97a517",
+      "suffix": ".png"
+    },
+    {
+      "name": "sprites.pickup_overdrive",
+      "path": "assets/sprites/pickup_overdrive.png",
+      "exists": true,
+      "kind": "file",
+      "size": 1176,
+      "sha256": "09ddf365535495c513401d7cbc3cec1b255e5d1f8466373fb034bd41773eca06",
+      "suffix": ".png"
+    },
+    {
+      "name": "audio.sfx",
+      "path": "assets/audio/sfx",
+      "exists": true,
+      "kind": "directory",
+      "files": 10
+    },
+    {
+      "name": "audio.music",
+      "path": "assets/audio/music",
+      "exists": true,
+      "enabled": false,
+      "kind": "directory",
+      "files": 3
+    },
+    {
+      "name": "backgrounds.arena",
+      "path": "assets/backgrounds/arena.png",
+      "exists": true,
+      "kind": "file",
+      "size": 160763,
+      "sha256": "196fdff081d93ec8e76f9d75c4285b0cea291303a806729494e3dd0c7a78d636",
+      "suffix": ".png"
+    },
+    {
+      "name": "backgrounds.title",
+      "path": "assets/backgrounds/title.png",
+      "exists": true,
+      "kind": "file",
+      "size": 202462,
+      "sha256": "6a42f009824b67accbcd1408f8dd95b3aff1994176c3ab99eb1b1e9bf6b9be52",
+      "suffix": ".png"
+    },
+    {
+      "name": "ui.panel",
+      "path": "assets/ui/panel.png",
+      "exists": true,
+      "kind": "file",
+      "size": 497,
+      "sha256": "d69b8ec52a423aae680012f8280d30806bc14fbb2e3465cd4ba83455cd56adc9",
+      "suffix": ".png"
+    },
+    {
+      "name": "ui.bar_bg",
+      "path": "assets/ui/bar_bg.png",
+      "exists": true,
+      "kind": "file",
+      "size": 116,
+      "sha256": "1192e6c5abf095dd36ec0a188193d23aefef7a987aeab99ca2088de2773bfede",
+      "suffix": ".png"
+    },
+    {
+      "name": "ui.bar_fill",
+      "path": "assets/ui/bar_fill.png",
+      "exists": true,
+      "kind": "file",
+      "size": 120,
+      "sha256": "803c07278988e79430a3408d6dab6076be56d53fd11ab1f411971b3908c436a9",
+      "suffix": ".png"
+    },
+    {
+      "name": "ui.button_normal",
+      "path": "assets/ui/button_normal.png",
+      "exists": true,
+      "kind": "file",
+      "size": 631,
+      "sha256": "2de2c6d8d64fbb61ffa02c612056670f15180fa7850ade4d14d06ae8997cd36c",
+      "suffix": ".png"
+    },
+    {
+      "name": "ui.button_hover",
+      "path": "assets/ui/button_hover.png",
+      "exists": true,
+      "kind": "file",
+      "size": 587,
+      "sha256": "7d9de5a6dffabf346725fa726cd1bdadd125309a0f8ad1db37774f02fa52c3bc",
+      "suffix": ".png"
+    },
+    {
+      "name": "ui.button_pressed",
+      "path": "assets/ui/button_pressed.png",
+      "exists": true,
+      "kind": "file",
+      "size": 627,
+      "sha256": "8e5b95ad37500212cd4fb11f70f048812fd5a29dc79e3a9bb673930d79a35b37",
+      "suffix": ".png"
+    }
+  ],
+  "actual_assets": 36,
+  "ledger_paths": 23,
+  "errors": [],
+  "warnings": [
+    {
+      "kind": "missing_source",
+      "name": "fonts.orbitron"
+    },
+    {
+      "kind": "missing_source",
+      "name": "fonts.rajdhani"
+    },
+    {
+      "kind": "missing_source",
+      "name": "fonts.rajdhani_semibold"
+    },
+    {
+      "kind": "unregistered_asset",
+      "path": "assets/fonts/OFL-Orbitron.txt"
+    },
+    {
+      "kind": "unregistered_asset",
+      "path": "assets/fonts/OFL-Rajdhani.txt"
+    }
+  ],
+  "ok": true
+}

@@ -1,0 +1,483 @@
+# asset.* 工具契约：资源引用图、安全改名与删除，以及 Image/ArrayMesh 资源域编辑。
+schema = 1
+
+[[tool]]
+name = "image.mutate"
+summary = "Create, inspect, draw on, preview or save an Image resource (strokes, shapes, pixels, fill, resize, PNG/JPG/WebP)"
+capability = "resource.write"
+tier = "T2"
+thread = "main"
+dry_run = true
+header = "resource/resource_mutate_tools.h"
+impl = "tool_image_mutate"
+
+[[tool.params]]
+name = "action"
+type = "string"
+required = true
+enum = ["create", "load", "get", "stroke", "shape", "preview", "undo", "redo", "set_pixels", "fill", "fill_rect", "resize", "flip", "convert", "mipmaps", "texture", "save"]
+description = "create/load return an Image handle; stroke/shape draw with undo; preview returns PNG base64; save writes an image file"
+
+[[tool.params]]
+name = "handle"
+type = "int"
+
+[[tool.params]]
+name = "path"
+type = "string"
+
+[[tool.params]]
+name = "width"
+type = "int"
+min = 1
+max = 4096
+
+[[tool.params]]
+name = "height"
+type = "int"
+min = 1
+max = 4096
+
+[[tool.params]]
+name = "format"
+type = "string"
+enum = ["l8", "la8", "r8", "rg8", "rgb8", "rgba8", "rgba4444", "rgb565", "rf", "rgf", "rgbf", "rgbaf", "rh", "rgh", "rgbh", "rgbah", "rgbe9995"]
+
+[[tool.params]]
+name = "mipmaps"
+type = "bool"
+default = false
+
+[[tool.params]]
+name = "color"
+type = "string"
+description = "Godot color string such as #ff8800ff, or pass an array/object in pixels"
+
+[[tool.params]]
+name = "data_base64"
+type = "string"
+description = "raw image bytes for create; must match width/height/format"
+
+[[tool.params]]
+name = "include_data"
+type = "bool"
+default = false
+
+[[tool.params]]
+name = "region"
+type = "object"
+
+[[tool.params]]
+name = "pixels"
+type = "array"
+description = "up to 4096 {x,y,color} edits"
+
+[[tool.params]]
+name = "rect"
+type = "object"
+
+[[tool.params]]
+name = "points"
+type = "array"
+description = "stroke or polygon points: up to 256 [x,y] arrays or {x,y} objects"
+
+[[tool.params]]
+name = "shape"
+type = "string"
+enum = ["line", "rect", "ellipse", "polygon"]
+description = "shape action: line/polygon use points; rect/ellipse use rect"
+
+[[tool.params]]
+name = "thickness"
+type = "int"
+default = 2
+min = 1
+max = 128
+description = "stroke or line width in pixels"
+
+[[tool.params]]
+name = "closed"
+type = "bool"
+default = false
+description = "close the stroke/line back to the first point"
+
+[[tool.params]]
+name = "fill"
+type = "bool"
+default = false
+description = "fill the shape with color; otherwise color is the outline"
+
+[[tool.params]]
+name = "stroke_width"
+type = "int"
+default = 0
+min = 0
+max = 128
+description = "outline width for filled shapes; 0 means no outline when fill=true"
+
+[[tool.params]]
+name = "stroke_color"
+type = "string"
+description = "outline color for filled shapes; defaults to color"
+
+[[tool.params]]
+name = "include_preview"
+type = "bool"
+default = true
+description = "return a PNG preview after stroke/shape/undo/redo so the model can see the canvas"
+
+[[tool.params]]
+name = "max_size"
+type = "int"
+default = 384
+min = 64
+max = 1024
+description = "longest edge of the returned preview PNG"
+
+[[tool.params]]
+name = "interpolation"
+type = "string"
+default = "bilinear"
+enum = ["nearest", "bilinear", "cubic", "trilinear", "lanczos"]
+
+[[tool.params]]
+name = "axis"
+type = "string"
+enum = ["x", "y", "xy"]
+
+[[tool.params]]
+name = "overwrite"
+type = "bool"
+default = false
+
+[[tool]]
+name = "mesh.mutate"
+summary = "Create, inspect, edit, clear, save or build a trimesh shape from an ArrayMesh resource"
+capability = "resource.write"
+tier = "T2"
+thread = "main"
+dry_run = true
+header = "resource/resource_mutate_tools.h"
+impl = "tool_mesh_mutate"
+
+[[tool.params]]
+name = "action"
+type = "string"
+required = true
+enum = ["create", "load", "get", "add_surface", "remove_surface", "set_material", "clear", "trimesh_shape", "save"]
+description = "create/load return an ArrayMesh handle; add_surface consumes vertices/normals/uvs/indices; remove_surface and set_material address one surface"
+
+[[tool.params]]
+name = "handle"
+type = "int"
+
+[[tool.params]]
+name = "path"
+type = "string"
+
+[[tool.params]]
+name = "primitive"
+type = "string"
+default = "triangles"
+enum = ["points", "lines", "line_strip", "triangles", "triangle_strip"]
+
+[[tool.params]]
+name = "arrays"
+type = "object"
+description = "vertices plus optional normals/tangents/colors/uvs/uv2s/bones/weights/indices"
+
+[[tool.params]]
+name = "flags"
+type = "int"
+default = 0
+min = 0
+max = 2147483647
+
+[[tool.params]]
+name = "surface_name"
+type = "string"
+
+[[tool.params]]
+name = "surface"
+type = "int"
+min = 0
+max = 255
+
+[[tool.params]]
+name = "material_handle"
+type = "int"
+min = 0
+max = 2147483647
+
+[[tool.params]]
+name = "include_arrays"
+type = "bool"
+default = false
+
+[[tool.params]]
+name = "overwrite"
+type = "bool"
+default = false
+
+[[tool]]
+name = "multimesh.mutate"
+summary = "Create, inspect, edit instances of, clear or save a MultiMesh resource"
+capability = "resource.write"
+tier = "T2"
+thread = "main"
+dry_run = true
+header = "resource/resource_mutate_tools.h"
+impl = "tool_multimesh_mutate"
+
+[[tool.params]]
+name = "action"
+type = "string"
+required = true
+enum = ["create", "load", "get", "set", "instances_set", "clear", "save"]
+description = "create/load return a MultiMesh handle; instances_set writes transforms/colors/custom data by index; clear and save need confirmation"
+
+[[tool.params]]
+name = "handle"
+type = "int"
+
+[[tool.params]]
+name = "path"
+type = "string"
+
+[[tool.params]]
+name = "mesh_handle"
+type = "int"
+min = 0
+max = 2147483647
+
+[[tool.params]]
+name = "mesh_path"
+type = "string"
+
+[[tool.params]]
+name = "instance_count"
+type = "int"
+min = 0
+max = 65536
+
+[[tool.params]]
+name = "visible_instance_count"
+type = "int"
+min = -1
+max = 65536
+
+[[tool.params]]
+name = "transform_format"
+type = "string"
+enum = ["2d", "3d"]
+
+[[tool.params]]
+name = "use_colors"
+type = "bool"
+
+[[tool.params]]
+name = "use_custom_data"
+type = "bool"
+
+[[tool.params]]
+name = "include_instances"
+type = "bool"
+default = false
+
+[[tool.params]]
+name = "instance_limit"
+type = "int"
+default = 16
+min = 0
+max = 256
+
+[[tool.params]]
+name = "instances"
+type = "array"
+description = "each item is {index, transform?, color?, custom_data?}; transform is a 3D basis/origin object, a 12-number row-major array, or position/rotation_degrees/scale"
+
+[[tool.params]]
+name = "overwrite"
+type = "bool"
+default = false
+
+[[tool]]
+name = "curve.mutate"
+summary = "Create, inspect, edit points of, sample, clear or save a Curve, Curve2D or Curve3D resource"
+capability = "resource.write"
+tier = "T2"
+thread = "main"
+dry_run = true
+header = "resource/resource_mutate_tools.h"
+impl = "tool_curve_mutate"
+
+[[tool.params]]
+name = "action"
+type = "string"
+required = true
+enum = ["create", "load", "get", "set", "points_set", "point_add", "point_set", "point_remove", "clear", "sample", "save"]
+description = "create/load return a curve handle; point_* edit one point; clear and save need confirmation"
+
+[[tool.params]]
+name = "handle"
+type = "int"
+
+[[tool.params]]
+name = "path"
+type = "string"
+
+[[tool.params]]
+name = "curve_type"
+type = "string"
+enum = ["curve", "curve2d", "curve3d"]
+default = "curve3d"
+description = "create type; load detects the type from the resource"
+
+[[tool.params]]
+name = "bake_interval"
+type = "float"
+
+[[tool.params]]
+name = "bake_resolution"
+type = "int"
+min = 1
+max = 1000
+
+[[tool.params]]
+name = "min_value"
+type = "float"
+
+[[tool.params]]
+name = "max_value"
+type = "float"
+
+[[tool.params]]
+name = "closed"
+type = "bool"
+
+[[tool.params]]
+name = "up_vector_enabled"
+type = "bool"
+
+[[tool.params]]
+name = "include_points"
+type = "bool"
+default = false
+
+[[tool.params]]
+name = "point_limit"
+type = "int"
+default = 64
+min = 0
+max = 256
+
+[[tool.params]]
+name = "points"
+type = "array"
+description = "points_set array; Curve points use time/value, Curve2D/3D use position/in/out (and tilt for 3D)"
+
+[[tool.params]]
+name = "point"
+type = "object"
+description = "one point for point_add/point_set; same shape as the points_set element"
+
+[[tool.params]]
+name = "index"
+type = "int"
+min = 0
+max = 4096
+
+[[tool.params]]
+name = "offsets"
+type = "array"
+description = "sample offsets; Curve uses time, Curve2D/3D use baked distance"
+
+[[tool.params]]
+name = "overwrite"
+type = "bool"
+default = false
+
+[[tool]]
+name = "resource.references"
+summary = "List text assets that reference a resource path, or walk a resource's forward dependencies"
+capability = "resource.read"
+tier = "T1"
+thread = "main"
+header = "asset/resource_ref_tools.h"
+impl = "tool_resource_references"
+
+[[tool.params]]
+name = "path"
+type = "string"
+required = true
+
+[[tool.params]]
+name = "direction"
+type = "string"
+default = "users"
+enum = ["users", "dependencies"]
+description = "users lists assets that reference path; dependencies walks resources referenced by path"
+
+[[tool.params]]
+name = "recursive"
+type = "bool"
+default = false
+
+[[tool.params]]
+name = "depth"
+type = "int"
+default = 1
+min = 1
+max = 8
+
+[[tool]]
+name = "resource.relocate"
+summary = "Move or rename a resource and rewrite text references with rollback"
+capability = "resource.write"
+tier = "T2"
+thread = "main"
+dry_run = true
+requires_confirmation = true
+header = "asset/resource_ref_tools.h"
+impl = "tool_resource_relocate"
+
+[[tool.params]]
+name = "from"
+type = "string"
+required = true
+
+[[tool.params]]
+name = "to"
+type = "string"
+required = true
+
+[[tool.params]]
+name = "update_references"
+type = "bool"
+default = true
+
+[[tool.params]]
+name = "force"
+type = "bool"
+default = false
+
+[[tool]]
+name = "resource.delete"
+summary = "Delete a resource or directory after checking references, with dry-run and confirmation"
+capability = "resource.write"
+tier = "T2"
+thread = "main"
+dry_run = true
+requires_confirmation = true
+header = "asset/resource_ref_tools.h"
+impl = "tool_resource_delete"
+
+[[tool.params]]
+name = "path"
+type = "string"
+required = true
+
+[[tool.params]]
+name = "force"
+type = "bool"
+default = false

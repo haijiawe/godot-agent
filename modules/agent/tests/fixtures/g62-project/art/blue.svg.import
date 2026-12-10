@@ -1,0 +1,13 @@
+[remap]
+
+importer="texture"
+type="CompressedTexture2D"
+
+[deps]
+
+source_file="res://art/blue.svg"
+
+[params]
+
+compress/mode=0
+

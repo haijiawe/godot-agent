@@ -1,0 +1,11 @@
+; G157 team probe fixture. Headless editor only; no runtime scene.
+config_version=5
+
+[application]
+
+config/name="G157 Agent Team"
+config/features=PackedStringArray("4.4")
+
+[editor_plugins]
+
+enabled=PackedStringArray("res://addons/g157_probe/plugin.cfg")

@@ -1,0 +1,206 @@
+--- a/editor/inspector/editor_properties.cpp
++++ b/editor/inspector/editor_properties.cpp
+@@ -76,6 +76,21 @@
+ #include "modules/visual_shader/vs_nodes/visual_shader_nodes.h"
+ #endif // MODULE_VISUAL_SHADER_ENABLED
+ 
++// Enum and flag labels come from property hints, which are authored in English
++// by ClassDB. The inspector disables node auto-translation for these controls
++// (they hold serialized values, not display text), so translate the visible
++// labels here through the editor translation domain instead.
++static String _translate_editor_option_text(const String &p_text) {
++	if (p_text.is_empty()) {
++		return p_text;
++	}
++	const TranslationServer *ts = TranslationServer::get_singleton();
++	if (ts == nullptr) {
++		return p_text;
++	}
++	return String(ts->get_editor_domain()->translate(StringName(p_text), StringName()));
++}
++
+ ///////////////////// NIL /////////////////////////
+ 
+ void EditorPropertyNil::update_property() {
+@@ -520,7 +535,7 @@
+ 		option_button->set_item_metadata(-1, String());
+ 
+ 		for (int i = 0; i < options.size(); i++) {
+-			option_button->add_item(option_names[i], i);
++			option_button->add_item(_translate_editor_option_text(option_names[i]), i);
+ 			option_button->set_item_metadata(-1, options[i]);
+ 			if (options[i] == current_value) {
+ 				option_button->select(option_button->get_item_count() - 1);
+@@ -554,7 +569,7 @@
+ 	}
+ 
+ 	for (int i = 0; i < options.size(); i++) {
+-		option_button->add_item(option_names[i], i);
++		option_button->add_item(_translate_editor_option_text(option_names[i]), i);
+ 		option_button->set_item_metadata(-1, options[i]);
+ 	}
+ 
+@@ -988,7 +1003,12 @@
+ 	}
+ 
+ 	for (const KeyValue<int64_t, Vector<String>> &K : items) {
+-		options->add_item(String(", ").join(K.value));
++		Vector<String> labels;
++		labels.resize(K.value.size());
++		for (int i = 0; i < K.value.size(); i++) {
++			labels.write[i] = _translate_editor_option_text(K.value[i]);
++		}
++		options->add_item(String::utf8("、").join(labels));
+ 		options->set_item_metadata(-1, K.key);
+ 	}
+ }
+@@ -1070,7 +1090,7 @@
+ 
+ 		// Create a CheckBox for the current flag.
+ 		CheckBox *cb = memnew(CheckBox);
+-		cb->set_text(text_split[0]);
++		cb->set_text(_translate_editor_option_text(text_split[0]));
+ 		cb->set_clip_text(true);
+ 		cb->connect(SceneStringName(pressed), callable_mp(this, &EditorPropertyFlags::_flag_toggled).bind(flag_index));
+ 		add_focusable(cb);
+--- a/editor/translations/editor/zh_Hans.po
++++ b/editor/translations/editor/zh_Hans.po
+@@ -22792,3 +22792,138 @@
+ "正在尝试将模型空间的顶点位置 VERTEX 赋值给裁剪空间的顶点位置 POSITION。4.3 版"
+ "本修改了裁剪空间的定义，因此如果这段代码是在 4.3 之前编写的，就会无法继续工"
+ "作。请考虑直接指定裁剪空间的 Z 分量，即使用 `vec4(VERTEX.xy, 1.0, 1.0)`。"
++
++msgid "Bottom"
++msgstr "底部"
++
++msgid "Arbitrary"
++msgstr "按字符"
++
++msgid "Word"
++msgstr "按单词"
++
++msgid "Word Smart"
++msgstr "智能按单词"
++
++msgid "Trim Ellipsis"
++msgstr "修剪省略号"
++
++msgid "Trim Word Ellipsis"
++msgstr "按词修剪省略号"
++
++msgid "Justify"
++msgstr "两端对齐"
++
++msgid "Off"
++msgstr "关闭"
++
++msgid "Trim Spaces"
++msgstr "修剪空格"
++
++msgid "Trim Spaces A"
++msgstr "修剪空格 A"
++
++msgid "Trim Spaces B"
++msgstr "修剪空格 B"
++
++msgid "Justify Only After"
++msgstr "仅在两端对齐后"
++
++msgid "Do Not Skip"
++msgstr "不跳过"
++
++msgid "Skip Last Line"
++msgstr "跳过末行"
++
++msgid "Kashida Justification"
++msgstr "卡西达对齐"
++
++msgid "Word Justification"
++msgstr "按词两端对齐"
++
++msgid "Characters Before Shaping"
++msgstr "塑形前字符"
++
++msgid "Characters After Shaping"
++msgstr "塑形后字符"
++
++msgid "Inherited"
++msgstr "继承"
++
++msgid "Auto"
++msgstr "自动"
++
++msgid "LTR"
++msgstr "从左到右"
++
++msgid "RTL"
++msgstr "从右到左"
++
++msgid "Trim Spaces After Break"
++msgstr "断行后修剪空格"
++
++msgid "Trim Spaces Before Break"
++msgstr "断行前修剪空格"
++
++msgid "Justify Only After Last Tab"
++msgstr "仅在末个制表符后两端对齐"
++
++msgid "Do Not Skip Single Line"
++msgstr "单行不跳过"
++
++msgid "Skip Last Line With Visible"
++msgstr "有可见字符时跳过末行"
++
++msgid "Skip Last Line With Visible Characters"
++msgstr "有可见字符时跳过末行"
++
++msgid "Static"
++msgstr "静态"
++
++msgid "Kinematic"
++msgstr "运动学"
++
++msgid "Rigid"
++msgstr "刚体"
++
++msgid "Character"
++msgstr "角色"
++
++msgid "Subtract"
++msgstr "减去"
++
++msgid "Multiply"
++msgstr "相乘"
++
++msgid "Clamp"
++msgstr "钳制"
++
++msgid "Layer"
++msgstr "层"
++
++msgid "Mask"
++msgstr "遮罩"
++
++msgid "Visible"
++msgstr "可见"
++
++msgid "Hidden"
++msgstr "隐藏"
++
++msgid "When Visible"
++msgstr "可见时"
++
++msgid "When Hidden"
++msgstr "隐藏时"
++
++msgid "Parent"
++msgstr "父级"
++
++msgid "World"
++msgstr "世界"
++
++msgid "Forward"
++msgstr "正向"
++
++msgid "Backward"
++msgstr "反向"

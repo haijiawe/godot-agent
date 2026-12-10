@@ -1,0 +1,92 @@
+Godot Engine v4.8.beta.custom_build - https://godotengine.org
+
+AGENT_TEAM_POLICY loaded=1 valid=1 roles=3 default=viewer path=C:/Users/MSUser/AppData/Local/Temp/g148-team-policy-v9ki2t_0/project/.agent/team_policy.json
+AGENT_DOCK_READY
+[   0% ] [90m[1mfirst_scan_filesystem[22m | Started 项目初始化 (5 steps)[39m[0m
+[   0% ] [90m[1mfirst_scan_filesystem[22m | 正在扫描文件结构……[39m[0m
+[  16% ] [90m[1mfirst_scan_filesystem[22m | 正在加载全局类名……[39m[0m
+[  33% ] [90m[1mfirst_scan_filesystem[22m | 正在校验 GDExtension……[39m[0m
+[  50% ] [90m[1mfirst_scan_filesystem[22m | 正在创建自动加载脚本……[39m[0m
+[  66% ] [90m[1mfirst_scan_filesystem[22m | 正在初始化插件……[39m[0m
+[  83% ] [90m[1mfirst_scan_filesystem[22m | 正在启动文件扫描……[39m[0m
+[92m[ DONE ][39m [1mfirst_scan_filesystem[22m
+[0m
+[   0% ] [90m[1mloading_editor_layout[22m | Started 正在加载编辑器 (5 steps)[39m[0m
+[   0% ] [90m[1mloading_editor_layout[22m | 正在加载编辑器布局……[39m[0m
+[  16% ] [90m[1mloading_editor_layout[22m | 正在加载停靠面板……[39m[0m
+[92m[ DONE ][39m [1mloading_editor_layout[22m
+[0m
+G148_PASS=host_present
+G148_PASS=policy_loaded
+G148_PASS=policy_valid
+G148_PASS=policy_default_viewer
+G148_PASS=policy_role_count
+G148_PASS=policy_path
+G148_PASS=session_present
+G148_PASS=chat_present
+G148_PASS=new_chat_uses_default_role
+G148_PASS=chat_present
+G148_PASS=new_chat_uses_default_role
+G148_PASS=llm_state_role
+G148_PASS=llm_state_policy_loaded
+G148_PASS=viewer_allows_read
+G148_PASS=viewer_denies_write
+G148_PASS=deny_beats_allow
+G148_PASS=editor_allows_other_write
+G148_PASS=admin_allows_write
+G148_PASS=unknown_role_falls_back_to_default
+G148_PASS=viewer_tool_list_has_read
+G148_PASS=viewer_tool_list_hides_write
+G148_PASS=admin_tool_list_has_write
+G148_PASS=editor_tool_list_respects_deny
+G148_PASS=editor_tool_list_has_other_write
+G148_PASS=admin_has_more_tools
+G148_PASS=llm_endpoint
+G148_PASS=llm_configured
+G148_PASS=llm_ask_ok
+G148_PASS=llm_policy_done
+G148_PASS=llm_policy_text
+G148_PASS=llm_policy_no_file
+G148_PASS=llm_policy_tool_closed
+G148_PASS=viewer_call_denied
+G148_PASS=viewer_call_no_file
+G148_PASS=set_editor_ok
+G148_PASS=set_editor_role
+G148_PASS=editor_deny_call
+G148_PASS=set_admin_ok
+G148_PASS=admin_call_reaches_confirmation
+G148_PASS=admin_no_confirmation_no_file
+G148_PASS=invalid_role_rejected
+G148_PASS=new_chat_ok
+G148_PASS=new_chat_state_role
+G148_PASS=new_chat_default_role
+G148_PASS=chat_role_persists
+G148_PASS=selected_chat_state_role
+G148_PASS=default_role_hides_write_fast_path
+G148_PASS=default_role_keeps_read_fast_path
+G148_PASS=default_session_denied
+G148_PASS=policy_file_writable
+AGENT_TEAM_POLICY loaded=1 valid=0 roles=0 default= path=C:/Users/MSUser/AppData/Local/Temp/g148-team-policy-v9ki2t_0/project/.agent/team_policy.json
+AGENT_TEAM_POLICY_ERROR invalid JSON: Expected key
+G148_PASS=invalid_policy_reload_not_ok
+G148_PASS=invalid_policy_code
+G148_PASS=invalid_policy_not_valid
+G148_PASS=invalid_policy_fails_closed
+G148_PASS=invalid_policy_blocks_read
+AGENT_TEAM_POLICY loaded=1 valid=1 roles=3 default=viewer path=C:/Users/MSUser/AppData/Local/Temp/g148-team-policy-v9ki2t_0/project/.agent/team_policy.json
+G148_PASS=policy_restore_ok
+G148_PASS=policy_restore_valid
+G148_PASS=policy_restore_allows_read
+AGENT_TEAM_POLICY loaded=1 valid=1 roles=3 default=viewer path=C:/Users/MSUser/AppData/Local/Temp/g148-team-policy-v9ki2t_0/project/.agent/team_policy.json
+G148_PASS=ui_reload_ok
+G148_PASS=ui_reload_code
+G148_PASS=workbench_role_select_present
+G148_PASS=workbench_role_select_count
+G148_PASS=workbench_role_viewer_item
+G148_PASS=workbench_role_editor_item
+G148_PASS=workbench_role_selected_active
+G148_PASS=workbench_role_switch
+G148_PASS=workbench_role_status_present
+G148_FAILURES=0
+G148_RESULT=PASS
+

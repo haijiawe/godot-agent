@@ -1,0 +1,50 @@
+--- a/editor/docks/editor_dock.h
++++ b/editor/docks/editor_dock.h
+@@ -187,6 +187,11 @@
+ 		return p_slot == default_slot;
+ 	}
+ 
++	// Lets a dock claim files dropped from the operating system instead of
++	// letting EditorNode copy them into the FileSystem dock's current folder.
++	virtual bool can_accept_os_files(const Vector<String> &p_files) { return false; }
++	virtual void accept_os_files(const Vector<String> &p_files) {}
++
+ 	String get_display_title() const;
+ 	String get_effective_layout_key() const;
+ 
+--- a/editor/docks/editor_dock_manager.h
++++ b/editor/docks/editor_dock_manager.h
+@@ -137,6 +137,7 @@
+ 
+ 	DockTabContainer *get_dock_container(int p_slot) const;
+ 	EditorDock *get_dock_by_name(const String &p_name) const;
++	const LocalVector<EditorDock *> &get_docks() const { return all_docks; }
+ 
+ 	void update_docks_menu();
+ 	void update_tab_styles();
+--- a/editor/editor_node.cpp
++++ b/editor/editor_node.cpp
+@@ -7236,6 +7236,23 @@
+ }
+ 
+ void EditorNode::_dropped_files(const Vector<String> &p_files) {
++	EditorDockManager *dock_manager = EditorDockManager::get_singleton();
++	if (dock_manager != nullptr) {
++		for (EditorDock *dock : dock_manager->get_docks()) {
++			if (dock == nullptr || !dock->is_visible_in_tree()) {
++				continue;
++			}
++			Viewport *viewport = dock->get_viewport();
++			if (viewport == nullptr || !dock->get_global_rect().has_point(viewport->get_mouse_position())) {
++				continue;
++			}
++			if (dock->can_accept_os_files(p_files)) {
++				dock->accept_os_files(p_files);
++				return;
++			}
++		}
++	}
++
+ 	String to_path = FileSystemDock::get_singleton()->get_folder_path_at_mouse_position();
+ 	if (to_path.is_empty()) {
+ 		to_path = FileSystemDock::get_singleton()->get_current_directory();

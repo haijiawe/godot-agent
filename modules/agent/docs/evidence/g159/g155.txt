@@ -1,0 +1,3 @@
+G155_LOG=C:\Users\MSUser\AppData\Local\Temp\g155-engine-6v6xov2y\g155.log
+G155_CHECKS=45
+G155_PROJECT=C:\Users\MSUser\AppData\Local\Temp\g155-engine-6v6xov2y\project

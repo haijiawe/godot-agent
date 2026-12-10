@@ -1,0 +1,5 @@
+[1/2] tool contracts
+tool-contracts: OK (121 tools, 12 capabilities)
+[2/2] python syntax
+python syntax: OK (154 files)
+checks: OK

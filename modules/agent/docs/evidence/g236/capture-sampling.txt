@@ -1,0 +1,36 @@
+EDITOR_LOG=C:\Users\MSUser\AppData\Local\Temp\g11-v2-4kh1aloe\engine.log
+PASS runtime.capture is visible in danger tier
+PASS runtime.pick is visible in danger tier
+PASS runtime.wait is visible in danger tier
+PASS game started through runtime.run
+PASS game runtime reached ready
+PASS game command bridge is live
+PASS runtime.pick hits the target
+PASS runtime.pick reports collider path
+PASS runtime.pick reports a miss
+PASS runtime.capture returns a PNG
+PASS runtime.capture wrote a real file
+PASS runtime.capture refreshes to a new path
+PASS runtime.capture honors max_width
+PASS runtime.capture reports a pixel sample
+PASS runtime.capture reports an sRGB color
+PASS runtime.capture requires both sample axes
+PASS runtime.capture rejects out-of-range samples
+PASS runtime.run query capture uses the live path
+PASS runtime.input keys combo succeeds
+PASS combo reaches the game
+PASS hold_ms is scheduled in the game
+PASS runtime.wait milliseconds succeeds
+PASS hold_ms released before wait returned
+PASS hold_ms moved the player
+PASS runtime.wait frames succeeds
+PASS runtime.wait command condition succeeds
+PASS runtime.wait reports timeout
+PASS runtime.wait property condition succeeds
+PASS runtime.input joypad button succeeds
+PASS runtime.input joypad axis succeeds
+PASS joypad events reach the game
+PASS runtime.input path drag succeeds
+PASS path drag motions reach the game
+PASS runtime run stopped
+G68_TOOL_RESULT=PASS checks=34 failed=0

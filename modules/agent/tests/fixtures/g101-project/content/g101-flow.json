@@ -1,0 +1,17 @@
+{
+  "schema": 1,
+  "entry": "title",
+  "nodes": [
+    {"id": "title", "type": "quest", "title": "Title / difficulty select", "next": ["run_start"]},
+    {"id": "run_start", "type": "checkpoint", "title": "New run (HP 200)", "next": ["wave1"]},
+    {"id": "wave1", "type": "encounter", "title": "Wave 1: 8 chasers", "next": ["wave2"]},
+    {"id": "wave2", "type": "encounter", "title": "Wave 2: chasers + spitters", "next": ["wave3"]},
+    {"id": "wave3", "type": "encounter", "title": "Wave 3: first brute pack", "next": ["wave4"]},
+    {"id": "wave4", "type": "encounter", "title": "Wave 4: Sentinel mini-boss", "next": ["wave5"]},
+    {"id": "wave5", "type": "encounter", "title": "Wave 5: density breather", "next": ["wave6"]},
+    {"id": "wave6", "type": "encounter", "title": "Wave 6: resource pressure", "next": ["wave7"]},
+    {"id": "wave7", "type": "encounter", "title": "Wave 7: second Sentinel", "next": ["wave8"]},
+    {"id": "wave8", "type": "encounter", "title": "Wave 8: Warden final boss", "next": ["victory"]},
+    {"id": "victory", "type": "state", "title": "Signal secured / results", "next": []}
+  ]
+}

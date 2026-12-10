@@ -1,0 +1,326 @@
+# workspace.* 工具契约。改这里后运行 tools/gen-tool-specs.py 重新生成注册表。
+schema = 1
+
+[[tool]]
+name = "workspace.read"
+summary = "Read a UTF-8 project file, read binary bytes as base64, or list a project directory tree inside the sandbox, including staged session overlays"
+capability = "workspace.read"
+tier = "T1"
+thread = "main"
+header = "workspace/workspace_read.h"
+impl = "tool_workspace_read"
+
+[[tool.params]]
+name = "path"
+type = "string"
+required = true
+description = "Project-relative logical path inside the sandbox"
+
+[[tool.params]]
+name = "mode"
+type = "string"
+default = "file"
+description = "file reads UTF-8 text; bytes reads base64; tree lists a directory"
+enum = ["file", "bytes", "tree"]
+
+[[tool.params]]
+name = "offset"
+type = "int"
+default = 0
+min = 0
+max = 1073741824
+
+[[tool.params]]
+name = "limit"
+type = "int"
+default = 12000
+min = 1
+max = 64000
+
+[[tool.params]]
+name = "max_bytes"
+type = "int"
+default = 4194304
+min = 1
+max = 4194304
+description = "Maximum binary file size for mode=bytes"
+
+[[tool.params]]
+name = "depth"
+type = "int"
+default = 2
+min = 0
+max = 16
+
+[[tool.params]]
+name = "max_entries"
+type = "int"
+default = 512
+min = 1
+max = 4096
+
+[[tool.params]]
+name = "include_hidden"
+type = "bool"
+default = false
+
+[[tool]]
+name = "workspace.batch"
+summary = "Copy, move, delete, create directories or stage/write base64 files in one confirmed batch; text copy, move, delete and UTF-8 writes join the session review overlay; binary and mkdir execute directly"
+capability = "workspace.write"
+tier = "T2"
+dry_run = true
+requires_confirmation = true
+header = "workspace/workspace_batch.h"
+impl = "tool_workspace_batch"
+
+[[tool.params]]
+name = "operations"
+type = "array"
+required = true
+
+[[tool]]
+name = "workspace.symbols"
+summary = "Search GDScript declarations and navigate by position: hover, definition, references and completion over a cache-backed AST index with staged overlays"
+capability = "workspace.read"
+tier = "T1"
+thread = "main"
+header = "workspace/code_service.h"
+impl = "tool_workspace_symbols"
+
+[[tool.params]]
+name = "action"
+type = "string"
+default = "query"
+description = "query lists declarations; hover/definition/references/completion use path + line + column"
+enum = ["query", "hover", "definition", "references", "completion"]
+
+[[tool.params]]
+name = "path"
+type = "string"
+description = "target .gd file for position-based actions"
+
+[[tool.params]]
+name = "line"
+type = "int"
+default = 1
+min = 1
+max = 1000000
+
+[[tool.params]]
+name = "column"
+type = "int"
+default = 1
+min = 1
+max = 1000000
+
+[[tool.params]]
+name = "scope"
+type = "string"
+default = "project"
+description = "references scope: file or project"
+enum = ["file", "project"]
+
+[[tool.params]]
+name = "paths"
+type = "array_string"
+default = []
+
+[[tool.params]]
+name = "include"
+type = "array_string"
+default = []
+
+[[tool.params]]
+name = "exclude"
+type = "array_string"
+default = []
+
+[[tool.params]]
+name = "query"
+type = "string"
+default = ""
+
+[[tool.params]]
+name = "kinds"
+type = "array_string"
+default = []
+
+[[tool.params]]
+name = "max_results"
+type = "int"
+default = 200
+min = 1
+max = 1000
+
+[[tool.params]]
+name = "cursor"
+type = "int"
+default = 0
+min = 0
+max = 1000000
+
+[[tool]]
+name = "workspace.write"
+summary = "Create or replace a UTF-8 project file through the session review overlay; a simple path + content alternative to unified diff for new files"
+capability = "workspace.write"
+tier = "T2"
+thread = "main"
+dry_run = true
+requires_confirmation = true
+header = "workspace/workspace_write.h"
+impl = "tool_workspace_write"
+
+[[tool.params]]
+name = "path"
+type = "string"
+required = true
+description = "Project-relative logical file path inside the sandbox"
+
+[[tool.params]]
+name = "content"
+type = "string"
+required = true
+description = "Complete UTF-8 file content"
+
+[[tool.params]]
+name = "overwrite"
+type = "bool"
+default = false
+description = "Replace an existing file; default refuses to overwrite"
+
+[[tool.params]]
+name = "create_dirs"
+type = "bool"
+default = true
+description = "Create missing parent directories for direct writes"
+
+# G292: staged writes used to be a dead end for the model — the session overlay
+# only reached disk when a human clicked 保留 in the diff panel, and the
+# workspace.write reply said written=false without naming the way out. These two
+# tools are that way out, and they are the exact API the review buttons call.
+[[tool]]
+name = "changes.keep"
+summary = "Write the session's staged files (workspace.write / apply_patch / scene.save) into the project; the tool form of the review panel's 保留 button"
+capability = "workspace.write"
+tier = "T2"
+thread = "main"
+dry_run = true
+requires_confirmation = true
+header = "workspace/changes_tools.h"
+impl = "tool_changes_keep"
+
+[[tool]]
+name = "changes.revert"
+summary = "Discard the session's staged files and restore what the project files held before this session staged them"
+capability = "workspace.write"
+tier = "T2"
+thread = "main"
+dry_run = true
+requires_confirmation = true
+header = "workspace/changes_tools.h"
+impl = "tool_changes_revert"
+
+[[tool]]
+name = "workspace.apply_patch"
+summary = "Stage a unified diff or a *** Begin Patch block in the session; hunks without line numbers anchor on their context lines"
+capability = "workspace.write"
+requires = ["workspace.read"]
+tier = "T2"
+thread = "main"
+dry_run = true
+requires_confirmation = true
+header = "workspace/patch_tools.h"
+impl = "tool_workspace_apply_patch"
+
+[[tool.params]]
+name = "patch"
+type = "string"
+required = true
+description = "unified diff (---/+++/@@ -a,b +c,d @@) or apply-patch blocks (*** Update File / *** Add File / *** Delete File); @@ without numbers anchors on context"
+
+[[tool.params]]
+name = "dry_run"
+type = "bool"
+default = true
+
+[[tool.params]]
+name = "base_hashes"
+type = "object"
+
+[[tool]]
+name = "workspace.search"
+summary = "Search UTF-8 project text with text, regex or symbol mode, including staged session overlays"
+capability = "workspace.read"
+tier = "T1"
+thread = "main"
+header = "workspace/search_tools.h"
+impl = "tool_workspace_search"
+
+[[tool.params]]
+name = "query"
+type = "string"
+required = true
+
+[[tool.params]]
+name = "mode"
+type = "string"
+default = "text"
+description = "text matches literally; regex uses RegEx; symbol matches a GDScript identifier"
+enum = ["text", "regex", "symbol"]
+
+[[tool.params]]
+name = "case_sensitive"
+type = "bool"
+default = false
+
+[[tool.params]]
+name = "path"
+type = "string"
+description = "alias for include; a single res:// file path or glob, e.g. res://main.tscn"
+
+[[tool.params]]
+name = "include"
+type = "array_string"
+default = []
+description = "file paths or globs; a single string is accepted and wrapped into an array"
+
+[[tool.params]]
+name = "exclude"
+type = "array_string"
+default = []
+
+[[tool.params]]
+name = "max_results"
+type = "int"
+default = 100
+min = 1
+max = 500
+
+[[tool.params]]
+name = "context_lines"
+type = "int"
+default = 0
+min = 0
+max = 3
+
+[[tool.params]]
+name = "cursor"
+type = "int"
+default = 0
+min = 0
+max = 1000000
+
+[[tool]]
+name = "workspace.diagnostics"
+summary = "Parse GDScript files and return static diagnostics, including staged session overlays"
+capability = "workspace.read"
+tier = "T1"
+thread = "main"
+header = "workspace/diagnostics.h"
+impl = "tool_workspace_diagnostics"
+
+[[tool.params]]
+name = "paths"
+type = "array_string"
+default = []

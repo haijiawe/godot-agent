@@ -1,0 +1,15 @@
+; Engine configuration file.
+config_version=5
+
+[application]
+
+config/name="G76 Tools"
+run/main_scene="res://main.tscn"
+
+[internationalization]
+
+locale/translations=PackedStringArray("res://locale/en.tres")
+
+[rendering]
+
+renderer/rendering_method="gl_compatibility"

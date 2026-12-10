@@ -1,0 +1,1188 @@
+# runtime.* 工具契约。
+schema = 1
+
+[[tool]]
+name = "runtime.run"
+summary = "Start, query, capture or stop a separate Godot game process; optionally record the run to AVI or PNG frames with audio"
+capability = "runtime.control"
+requires = ["runtime.read"]
+tier = "T3"
+thread = "main"
+async = true
+header = "runtime/runtime_tools.h"
+impl = "tool_runtime_run"
+
+[[tool.params]]
+name = "action"
+type = "string"
+required = true
+description = "start launches a game; query reads status; stop ends the run (same as query with stop=true)"
+enum = ["start", "query", "stop"]
+
+[[tool.params]]
+name = "scene"
+type = "string"
+
+[[tool.params]]
+name = "timeout_ms"
+type = "int"
+default = 30000
+min = 1000
+max = 600000
+
+[[tool.params]]
+name = "run_id"
+type = "string"
+
+[[tool.params]]
+name = "capture"
+type = "bool"
+default = false
+
+[[tool.params]]
+name = "stop"
+type = "bool"
+default = false
+
+[[tool.params]]
+name = "ready_marker"
+type = "string"
+default = ""
+
+[[tool.params]]
+name = "args"
+type = "array_string"
+default = []
+
+[[tool.params]]
+name = "record_path"
+type = "string"
+default = ""
+
+[[tool.params]]
+name = "record_fps"
+type = "int"
+default = 0
+min = 0
+max = 240
+
+[[tool]]
+name = "runtime.input"
+summary = "Press actions, keys, joypad or mouse buttons, move the pointer, drag, or synthesize touch input in the running game, optionally in a named Viewport or SubViewportContainer"
+capability = "runtime.control"
+requires = ["runtime.read"]
+tier = "T3"
+thread = "main"
+header = "runtime/runtime_tools.h"
+impl = "tool_runtime_input"
+
+[[tool.params]]
+name = "run_id"
+type = "string"
+required = true
+
+[[tool.params]]
+name = "kind"
+type = "string"
+default = "action"
+description = "action, key/keys, joypad, mouse, drag, or touch/touch_drag input"
+enum = ["action", "key", "keys", "joypad_button", "joypad_motion", "mouse_button", "mouse_wheel", "mouse_motion", "drag", "touch", "touch_drag"]
+
+[[tool.params]]
+name = "action"
+type = "string"
+
+[[tool.params]]
+name = "pressed"
+type = "bool"
+default = true
+
+[[tool.params]]
+name = "strength_percent"
+type = "int"
+default = 100
+min = 0
+max = 100
+
+[[tool.params]]
+name = "keycode"
+type = "string"
+default = ""
+
+[[tool.params]]
+name = "button"
+type = "string"
+default = "left"
+
+[[tool.params]]
+name = "position"
+type = "array"
+default = []
+
+[[tool.params]]
+name = "viewport"
+type = "string"
+default = ""
+
+[[tool.params]]
+name = "relative"
+type = "array"
+default = []
+
+[[tool.params]]
+name = "factor"
+type = "float"
+default = 1.0
+
+[[tool.params]]
+name = "from"
+type = "array"
+default = []
+
+[[tool.params]]
+name = "to"
+type = "array"
+default = []
+
+[[tool.params]]
+name = "steps"
+type = "int"
+default = 8
+min = 1
+max = 64
+
+[[tool.params]]
+name = "keys"
+type = "array_string"
+default = []
+
+[[tool.params]]
+name = "joy_button"
+type = "string"
+default = "a"
+
+[[tool.params]]
+name = "joy_axis"
+type = "string"
+default = "left_x"
+
+[[tool.params]]
+name = "axis_value"
+type = "float"
+default = 0.0
+
+[[tool.params]]
+name = "path"
+type = "array"
+default = []
+
+[[tool.params]]
+name = "hold_ms"
+type = "int"
+default = 0
+min = 0
+max = 10000
+
+[[tool.params]]
+name = "index"
+type = "int"
+default = 0
+min = 0
+max = 9
+
+[[tool.params]]
+name = "canceled"
+type = "bool"
+default = false
+
+[[tool.params]]
+name = "double_tap"
+type = "bool"
+default = false
+
+[[tool]]
+name = "runtime.capture"
+summary = "Capture a fresh screenshot of the running game viewport"
+capability = "runtime.control"
+requires = ["runtime.read"]
+tier = "T3"
+editor_only = true
+thread = "main"
+header = "runtime/runtime_tools.h"
+impl = "tool_runtime_capture"
+
+[[tool.params]]
+name = "run_id"
+type = "string"
+required = true
+
+[[tool.params]]
+name = "save_to"
+type = "string"
+default = ""
+description = "optional PNG target; must be a .png path under user://agent/ (res:// and other user:// folders are rejected), e.g. user://agent/shot.png"
+
+[[tool.params]]
+name = "viewport"
+type = "string"
+default = ""
+
+[[tool.params]]
+name = "max_width"
+type = "int"
+default = 0
+min = 0
+max = 4096
+
+[[tool.params]]
+name = "sample_x"
+type = "float"
+default = -1.0
+description = "normalized x in 0..1; with sample_y, return the pixel color at that point"
+
+[[tool.params]]
+name = "sample_y"
+type = "float"
+default = -1.0
+description = "normalized y in 0..1; with sample_x, return the pixel color at that point"
+
+[[tool.params]]
+name = "stats"
+type = "bool"
+default = false
+description = "sample the frame and return non-empty ratio, unique colors, mean luminance and likely_blank"
+
+[[tool]]
+name = "runtime.time"
+summary = "Set Engine time scale or freeze time in the running game"
+capability = "runtime.control"
+requires = ["runtime.read"]
+tier = "T3"
+thread = "main"
+header = "runtime/runtime_tools.h"
+impl = "tool_runtime_time"
+
+[[tool.params]]
+name = "run_id"
+type = "string"
+required = true
+
+[[tool.params]]
+name = "scale_percent"
+type = "int"
+default = 100
+min = 0
+max = 1000
+
+[[tool.params]]
+name = "freeze"
+type = "bool"
+default = false
+
+[[tool]]
+name = "runtime.scene"
+summary = "Read, pause, resume, change or reload the running game's current SceneTree scene"
+capability = "runtime.control"
+requires = ["runtime.read"]
+tier = "T3"
+thread = "main"
+header = "runtime/runtime_tools.h"
+impl = "tool_runtime_scene"
+
+[[tool.params]]
+name = "run_id"
+type = "string"
+required = true
+
+[[tool.params]]
+name = "action"
+type = "string"
+default = "state"
+description = "state reads current scene; pause/resume toggles SceneTree.paused; change/reload swaps the current scene"
+enum = ["state", "pause", "resume", "change", "reload"]
+
+[[tool.params]]
+name = "scene_path"
+type = "string"
+default = ""
+description = "res:// .tscn/.scn path for action=change"
+
+[[tool]]
+name = "runtime.step"
+summary = "Advance the running game by a bounded number of frames"
+capability = "runtime.control"
+requires = ["runtime.read"]
+tier = "T3"
+thread = "main"
+header = "runtime/runtime_tools.h"
+impl = "tool_runtime_step"
+
+[[tool.params]]
+name = "run_id"
+type = "string"
+required = true
+
+[[tool.params]]
+name = "frames"
+type = "int"
+default = 1
+min = 1
+max = 300
+
+[[tool.params]]
+name = "timeout_ms"
+type = "int"
+default = 5000
+min = 1000
+max = 60000
+
+[[tool]]
+name = "runtime.command"
+summary = "List, describe or call a command explicitly registered by the running game"
+capability = "runtime.control"
+requires = ["runtime.read"]
+tier = "T3"
+thread = "main"
+header = "runtime/runtime_tools.h"
+impl = "tool_runtime_command"
+
+[[tool.params]]
+name = "run_id"
+type = "string"
+required = true
+
+[[tool.params]]
+name = "action"
+type = "string"
+default = "call"
+
+[[tool.params]]
+name = "command"
+type = "string"
+
+[[tool.params]]
+name = "args"
+type = "object"
+
+[[tool]]
+name = "runtime.object"
+summary = "Navigate, attach, inspect, read, write, call, add, remove or reparent live game objects"
+capability = "runtime.control"
+requires = ["runtime.read"]
+tier = "T3"
+editor_only = true
+dry_run = true
+thread = "main"
+header = "runtime/runtime_tools.h"
+impl = "tool_runtime_object"
+
+[[tool.params]]
+name = "run_id"
+type = "string"
+required = true
+
+[[tool.params]]
+name = "action"
+type = "string"
+required = true
+
+[[tool.params]]
+name = "kind"
+type = "string"
+default = "auto"
+description = "auto resolves res:// paths to resources and other paths to nodes"
+enum = ["auto", "node", "resource"]
+
+[[tool.params]]
+name = "path"
+type = "string"
+default = ""
+
+[[tool.params]]
+name = "parent"
+type = "string"
+default = ""
+description = "Parent node path for action=add/reparent; /root means the SceneTree root"
+
+[[tool.params]]
+name = "type"
+type = "string"
+default = ""
+description = "Instantiable Node subclass for action=add"
+
+[[tool.params]]
+name = "name"
+type = "string"
+default = ""
+description = "Optional node name for action=add; Godot may append a suffix on collision"
+
+[[tool.params]]
+name = "keep_global_transform"
+type = "bool"
+default = true
+description = "action=reparent keeps the node's global transform"
+
+[[tool.params]]
+name = "handle"
+type = "int"
+default = 0
+min = 0
+max = 1000000
+description = "lease from attach/tree/add; inspect/get/set/call/release also accept path and resolve it first"
+
+[[tool.params]]
+name = "names"
+type = "array_string"
+default = []
+
+[[tool.params]]
+name = "properties"
+type = "object"
+
+[[tool.params]]
+name = "method"
+type = "string"
+default = ""
+
+[[tool.params]]
+name = "args"
+type = "array"
+default = []
+
+[[tool.params]]
+name = "handle_objects"
+type = "bool"
+default = true
+
+[[tool.params]]
+name = "depth"
+type = "int"
+default = 2
+min = 0
+max = 16
+
+[[tool.params]]
+name = "limit"
+type = "int"
+default = 100
+min = 1
+max = 2000
+
+[[tool]]
+name = "runtime.ui"
+summary = "Find, click, focus, type into or scroll live game Control nodes by path"
+capability = "runtime.control"
+requires = ["runtime.read"]
+tier = "T3"
+editor_only = true
+dry_run = true
+thread = "main"
+header = "runtime/runtime_tools.h"
+impl = "tool_runtime_ui"
+
+[[tool.params]]
+name = "run_id"
+type = "string"
+required = true
+
+[[tool.params]]
+name = "action"
+type = "string"
+required = true
+enum = ["query", "click", "focus", "type", "scroll"]
+
+[[tool.params]]
+name = "path"
+type = "string"
+default = ""
+
+[[tool.params]]
+name = "name"
+type = "string"
+default = ""
+
+[[tool.params]]
+name = "text"
+type = "string"
+default = ""
+
+[[tool.params]]
+name = "type"
+type = "string"
+default = ""
+
+[[tool.params]]
+name = "visible_only"
+type = "bool"
+default = true
+
+[[tool.params]]
+name = "depth"
+type = "int"
+default = 8
+min = 0
+max = 16
+
+[[tool.params]]
+name = "limit"
+type = "int"
+default = 50
+min = 1
+max = 500
+
+[[tool.params]]
+name = "button"
+type = "string"
+default = "left"
+
+[[tool.params]]
+name = "clear"
+type = "bool"
+default = false
+
+[[tool.params]]
+name = "submit"
+type = "bool"
+default = false
+
+[[tool.params]]
+name = "child"
+type = "string"
+default = ""
+
+[[tool.params]]
+name = "delta_x"
+type = "float"
+default = 0.0
+
+[[tool.params]]
+name = "delta_y"
+type = "float"
+default = 0.0
+
+[[tool.params]]
+name = "absolute_x"
+type = "float"
+default = -1.0
+
+[[tool.params]]
+name = "absolute_y"
+type = "float"
+default = -1.0
+
+[[tool]]
+name = "runtime.pick"
+summary = "Raycast from a normalized viewport point and report the first 3D physics hit"
+capability = "runtime.control"
+requires = ["runtime.read"]
+tier = "T3"
+editor_only = true
+thread = "main"
+header = "runtime/runtime_tools.h"
+impl = "tool_runtime_pick"
+
+[[tool.params]]
+name = "run_id"
+type = "string"
+required = true
+
+[[tool.params]]
+name = "position"
+type = "array"
+default = []
+
+[[tool.params]]
+name = "viewport"
+type = "string"
+default = ""
+
+[[tool.params]]
+name = "collision_mask"
+type = "int"
+default = 4294967295
+min = 0
+max = 4294967295
+
+[[tool.params]]
+name = "collide_with_areas"
+type = "bool"
+default = false
+
+[[tool.params]]
+name = "collide_with_bodies"
+type = "bool"
+default = true
+
+[[tool.params]]
+name = "exclude"
+type = "array_string"
+default = []
+
+[[tool.params]]
+name = "max_distance"
+type = "float"
+default = 10000.0
+
+[[tool]]
+name = "runtime.wait"
+summary = "Wait for game frames, wall time, a command condition, an object property, or a node signal"
+capability = "runtime.control"
+requires = ["runtime.read"]
+tier = "T3"
+editor_only = true
+thread = "main"
+header = "runtime/runtime_tools.h"
+impl = "tool_runtime_wait"
+
+[[tool.params]]
+name = "run_id"
+type = "string"
+required = true
+
+[[tool.params]]
+name = "mode"
+type = "string"
+default = "frames"
+description = "frames, milliseconds, command, property or signal"
+enum = ["frames", "milliseconds", "command", "property", "signal"]
+
+[[tool.params]]
+name = "frames"
+type = "int"
+default = 1
+min = 1
+max = 100000
+
+[[tool.params]]
+name = "milliseconds"
+type = "int"
+default = 0
+min = 0
+max = 60000
+
+[[tool.params]]
+name = "command"
+type = "string"
+default = ""
+
+[[tool.params]]
+name = "args"
+type = "object"
+
+[[tool.params]]
+name = "expected"
+type = "object"
+
+[[tool.params]]
+name = "path"
+type = "string"
+default = ""
+
+[[tool.params]]
+name = "property"
+type = "string"
+default = ""
+
+[[tool.params]]
+name = "signal"
+type = "string"
+default = ""
+description = "Signal name for mode=signal; the first emission after the wait starts is returned"
+
+[[tool.params]]
+name = "timeout_ms"
+type = "int"
+default = 10000
+min = 100
+max = 60000
+
+[[tool.params]]
+name = "poll_ms"
+type = "int"
+default = 16
+min = 1
+max = 1000
+
+
+[[tool]]
+name = "runtime.stats"
+summary = "Read frame, memory, node, draw-call, physics, navigation, OS, display, audio and rendering counters from a running game; frames>0 aggregates recent per-frame samples; script_start/script_stop sample GDScript function call counts and self/total times"
+capability = "runtime.read"
+tier = "T1"
+thread = "main"
+header = "runtime/runtime_tools.h"
+impl = "tool_runtime_stats"
+
+[[tool.params]]
+name = "run_id"
+type = "string"
+required = true
+
+[[tool.params]]
+name = "action"
+type = "string"
+default = "snapshot"
+description = "snapshot reads counters; frames>0 aggregates frame samples; script_start/script_stop/script sample the script profiler"
+enum = ["snapshot", "script_start", "script_stop", "script"]
+
+[[tool.params]]
+name = "frames"
+type = "int"
+default = 0
+min = 0
+max = 240
+description = "0 returns an immediate snapshot; 1..240 returns the recent per-frame aggregate"
+
+[[tool.params]]
+name = "timeout_ms"
+type = "int"
+default = 1000
+min = 100
+max = 10000
+
+[[tool]]
+name = "runtime.multiplayer"
+summary = "Inspect, host, join, close or RPC over a running game's MultiplayerAPI/ENet or WebSocket peer, and manage UPNP port mappings"
+capability = "runtime.control"
+requires = ["runtime.read"]
+tier = "T3"
+thread = "main"
+header = "runtime/runtime_tools.h"
+impl = "tool_runtime_multiplayer"
+
+[[tool.params]]
+name = "run_id"
+type = "string"
+required = true
+
+[[tool.params]]
+name = "action"
+type = "string"
+default = "state"
+
+[[tool.params]]
+name = "transport"
+type = "string"
+default = "enet"
+
+[[tool.params]]
+name = "url"
+type = "string"
+default = ""
+
+[[tool.params]]
+name = "bind_address"
+type = "string"
+default = "*"
+
+[[tool.params]]
+name = "upnp_action"
+type = "string"
+default = "status"
+
+[[tool.params]]
+name = "discover_timeout_ms"
+type = "int"
+default = 1500
+min = 100
+max = 10000
+
+[[tool.params]]
+name = "query_external_address"
+type = "bool"
+default = false
+
+[[tool.params]]
+name = "internal_port"
+type = "int"
+default = 0
+min = 0
+max = 65535
+
+[[tool.params]]
+name = "protocol"
+type = "string"
+default = "UDP"
+
+[[tool.params]]
+name = "description"
+type = "string"
+default = "godot-agent"
+
+[[tool.params]]
+name = "duration"
+type = "int"
+default = 0
+min = 0
+max = 604800
+
+[[tool.params]]
+name = "port"
+type = "int"
+default = 9000
+min = 1024
+max = 65535
+
+[[tool.params]]
+name = "max_clients"
+type = "int"
+default = 8
+min = 1
+max = 64
+
+[[tool.params]]
+name = "address"
+type = "string"
+default = "127.0.0.1"
+
+[[tool.params]]
+name = "node"
+type = "string"
+default = ""
+
+[[tool.params]]
+name = "method"
+type = "string"
+default = ""
+
+[[tool.params]]
+name = "args"
+type = "array"
+default = []
+
+[[tool.params]]
+name = "target"
+type = "int"
+default = 0
+min = 0
+max = 2147483647
+
+[[tool.params]]
+name = "timeout_ms"
+type = "int"
+default = 6000
+min = 200
+max = 15000
+
+[[tool]]
+name = "runtime.xr"
+summary = "Inspect or control XRServer interfaces, initialization and world scale in a running game"
+capability = "runtime.control"
+requires = ["runtime.read"]
+tier = "T3"
+thread = "main"
+header = "runtime/runtime_tools.h"
+impl = "tool_runtime_xr"
+
+[[tool.params]]
+name = "run_id"
+type = "string"
+required = true
+
+[[tool.params]]
+name = "action"
+type = "string"
+default = "state"
+
+[[tool.params]]
+name = "interface"
+type = "string"
+default = ""
+
+[[tool.params]]
+name = "world_scale"
+type = "float"
+default = 1.0
+
+[[tool.params]]
+name = "timeout_ms"
+type = "int"
+default = 1500
+min = 200
+max = 10000
+
+[[tool]]
+name = "runtime.script"
+summary = "Instantiate a res:// GDScript and call one method in a running debug game"
+capability = "runtime.control"
+requires = ["runtime.read"]
+tier = "T3"
+thread = "main"
+dry_run = true
+header = "runtime/runtime_tools.h"
+impl = "tool_runtime_script"
+
+[[tool.params]]
+name = "run_id"
+type = "string"
+required = true
+
+[[tool.params]]
+name = "path"
+type = "string"
+required = true
+
+[[tool.params]]
+name = "method"
+type = "string"
+default = "run"
+
+[[tool.params]]
+name = "args"
+type = "array"
+default = []
+
+[[tool.params]]
+name = "timeout_ms"
+type = "int"
+default = 3000
+min = 200
+max = 10000
+
+[[tool]]
+name = "runtime.audio"
+summary = "Inspect or control live game audio buses, bus effects and AudioStreamPlayer nodes"
+capability = "runtime.control"
+requires = ["runtime.read"]
+tier = "T3"
+thread = "main"
+dry_run = true
+editor_only = true
+header = "runtime/runtime_tools.h"
+impl = "tool_runtime_audio"
+
+[[tool.params]]
+name = "run_id"
+type = "string"
+required = true
+
+[[tool.params]]
+name = "action"
+type = "string"
+default = "state"
+enum = ["state", "bus", "effect", "play", "stop"]
+
+[[tool.params]]
+name = "bus_op"
+type = "string"
+default = "set"
+enum = ["set", "create", "remove", "move"]
+
+[[tool.params]]
+name = "effect_op"
+type = "string"
+default = "set"
+enum = ["set", "add", "remove", "move"]
+
+[[tool.params]]
+name = "bus"
+type = "string"
+
+[[tool.params]]
+name = "volume_db"
+type = "float"
+
+[[tool.params]]
+name = "mute"
+type = "bool"
+
+[[tool.params]]
+name = "solo"
+type = "bool"
+
+[[tool.params]]
+name = "bypass"
+type = "bool"
+
+[[tool.params]]
+name = "send"
+type = "string"
+
+[[tool.params]]
+name = "effect"
+type = "int"
+default = -1
+
+[[tool.params]]
+name = "effect_class"
+type = "string"
+
+[[tool.params]]
+name = "at_position"
+type = "int"
+default = -1
+
+[[tool.params]]
+name = "to"
+type = "int"
+default = -1
+
+[[tool.params]]
+name = "parameters"
+type = "object"
+
+[[tool.params]]
+name = "parameter"
+type = "string"
+
+[[tool.params]]
+name = "value"
+type = "string"
+
+[[tool.params]]
+name = "enabled"
+type = "bool"
+
+[[tool.params]]
+name = "player"
+type = "string"
+
+[[tool.params]]
+name = "stream"
+type = "string"
+
+[[tool.params]]
+name = "from_position"
+type = "float"
+default = 0.0
+
+[[tool.params]]
+name = "player_bus"
+type = "string"
+
+[[tool.params]]
+name = "timeout_ms"
+type = "int"
+default = 1500
+min = 200
+max = 10000
+
+[[tool]]
+name = "runtime.animation"
+summary = "Inspect or control AnimationPlayer and AnimationTree nodes in a running game"
+capability = "runtime.control"
+requires = ["runtime.read"]
+tier = "T3"
+thread = "main"
+dry_run = true
+editor_only = true
+header = "runtime/runtime_tools.h"
+impl = "tool_runtime_animation"
+
+[[tool.params]]
+name = "run_id"
+type = "string"
+required = true
+
+[[tool.params]]
+name = "action"
+type = "string"
+default = "state"
+enum = ["state", "play", "seek", "stop", "queue", "tree_state", "tree_set", "tree_start", "tree_travel", "tree_next", "tree_stop"]
+
+[[tool.params]]
+name = "player"
+type = "string"
+
+[[tool.params]]
+name = "tree"
+type = "string"
+
+[[tool.params]]
+name = "parameters"
+type = "object"
+
+[[tool.params]]
+name = "active"
+type = "bool"
+
+[[tool.params]]
+name = "state"
+type = "string"
+
+[[tool.params]]
+name = "reset"
+type = "bool"
+default = true
+
+[[tool.params]]
+name = "reset_on_teleport"
+type = "bool"
+default = true
+
+[[tool.params]]
+name = "animation"
+type = "string"
+
+[[tool.params]]
+name = "position"
+type = "float"
+default = 0.0
+
+[[tool.params]]
+name = "speed"
+type = "float"
+
+[[tool.params]]
+name = "blend"
+type = "float"
+default = 0.0
+
+[[tool.params]]
+name = "from_end"
+type = "bool"
+default = false
+
+[[tool.params]]
+name = "keep_state"
+type = "bool"
+default = false
+
+[[tool.params]]
+name = "timeout_ms"
+type = "int"
+default = 1500
+min = 200
+max = 10000
+
+[[tool]]
+name = "playtest.run"
+summary = "Start a game, run a scripted input/capture/assert scenario, and return a deterministic report"
+capability = "runtime.control"
+requires = ["runtime.read"]
+tier = "T3"
+editor_only = true
+dry_run = true
+thread = "main"
+header = "runtime/runtime_tools.h"
+impl = "tool_playtest_run"
+
+[[tool.params]]
+name = "scene"
+type = "string"
+default = ""
+description = "res:// scene to run; empty uses application/run/main_scene"
+
+[[tool.params]]
+name = "ready_marker"
+type = "string"
+default = ""
+
+[[tool.params]]
+name = "timeout_ms"
+type = "int"
+default = 30000
+min = 1000
+max = 120000
+
+[[tool.params]]
+name = "steps"
+type = "array"
+required = true
+description = "Ordered steps; every step has a type. wait: {type:wait, mode:frames|milliseconds|signal, frames?, milliseconds?, timeout_ms?}; input: {type:input, kind:action|key|mouse, action?, keycode?, pressed?, position?, ...}; capture: {type:capture, save_to?}; command: {type:command, command, args?, expect?}; step: {type:step, frames?}. run_id is added by the tool; command.expect is compared with the game's returned value. capture save_to must be a .png under user://agent/ (res:// is rejected)."
+
+[[tool.params]]
+name = "stop"
+type = "bool"
+default = true
+description = "Stop the game process after the scenario"

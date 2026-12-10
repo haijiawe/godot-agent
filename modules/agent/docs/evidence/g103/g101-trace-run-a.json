@@ -1,0 +1,42 @@
+{
+  "schema": 1,
+  "name": "g101-title-to-play",
+  "trace": "g101-title-to-play",
+  "steps": [
+    {
+      "index": 0,
+      "op": "assert",
+      "actual": "title",
+      "ok": true,
+      "data_digest": "f6fe3a53ba4b4070",
+      "elapsed_ms": 13.47
+    },
+    {
+      "index": 1,
+      "op": "call",
+      "method": "runtime.ui",
+      "ok": true,
+      "data_digest": "276d1576fe722a6d",
+      "elapsed_ms": 6.267
+    },
+    {
+      "index": 2,
+      "op": "step",
+      "method": "runtime.step",
+      "ok": true,
+      "data_digest": "9c8dd3ab9b91d283",
+      "elapsed_ms": 14.379
+    },
+    {
+      "index": 3,
+      "op": "assert",
+      "actual": "playing",
+      "ok": true,
+      "data_digest": "8194bf164d7f86b1",
+      "elapsed_ms": 5.694
+    }
+  ],
+  "ok": true,
+  "completed": 4,
+  "total": 4
+}

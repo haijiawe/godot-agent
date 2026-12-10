@@ -1,0 +1,13 @@
+; G211 Workbench real-data fixture.
+config_version=5
+
+[application]
+
+config/name="G211 Workbench Data"
+config/features=PackedStringArray("4.4")
+config/use_custom_user_dir=true
+config/custom_user_dir_name="g211_workbench_data_probe"
+
+[editor_plugins]
+
+enabled=PackedStringArray("res://addons/g211_probe/plugin.cfg")

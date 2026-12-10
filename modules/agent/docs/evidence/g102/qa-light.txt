@@ -1,0 +1,4 @@
+[PASS] design-memory        cmd               108.1 ms
+[PASS] content-flow         cmd                90.6 ms
+
+QA gate PASS -> E:\GitHub\我的项目\godot-agent-v2-wt\tests\fixtures\g101-project\qa\out\qa-gate.json

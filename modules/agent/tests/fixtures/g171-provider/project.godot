@@ -1,0 +1,12 @@
+; Engine configuration file.
+config_version=5
+
+[application]
+
+config/name="G171 Provider Settings"
+config/features=PackedStringArray("4.8")
+config/custom_user_dir_name="g171_provider_probe"
+
+[editor_plugins]
+
+enabled=PackedStringArray("res://addons/g171_probe/plugin.cfg")

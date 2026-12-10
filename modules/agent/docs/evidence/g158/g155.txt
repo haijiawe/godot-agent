@@ -1,0 +1,2 @@
+G155_LOG=C:\Users\MSUser\AppData\Local\Temp\g155-engine-fwrdqstc\g155.log
+G155_CHECKS=45

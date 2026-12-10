@@ -1,0 +1,10 @@
+config_version=5
+
+[application]
+
+config/name="G19 Fixture"
+config/features=PackedStringArray("4.8")
+
+[editor_plugins]
+
+enabled=PackedStringArray("res://addons/g19_probe/plugin.cfg")

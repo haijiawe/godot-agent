@@ -1,0 +1,123 @@
+--- a/editor/docks/editor_dock.h
++++ b/editor/docks/editor_dock.h
+@@ -86,6 +86,7 @@
+ 	bool transient = false;
+ 	bool closable = false;
+ 	bool allow_switch_screen = false;
++	bool side_locked = false;
+ 
+ 	DockLayout current_layout = DOCK_LAYOUT_NONE;
+ 	BitField<DockLayout> available_layouts = DOCK_LAYOUT_VERTICAL | DOCK_LAYOUT_FLOATING;
+@@ -162,6 +163,30 @@
+ 	void set_available_layouts(BitField<DockLayout> p_layouts) { available_layouts = p_layouts; }
+ 	BitField<DockLayout> get_available_layouts() const { return available_layouts; }
+ 
++	void set_side_locked(bool p_locked) { side_locked = p_locked; }
++	bool is_side_locked() const { return side_locked; }
++	bool is_dock_slot_allowed(DockSlot p_slot) const {
++		if (!side_locked || default_slot == DOCK_SLOT_NONE || p_slot == DOCK_SLOT_NONE) {
++			return true;
++		}
++		if (p_slot == default_slot) {
++			return true;
++		}
++		const bool left_side = default_slot >= DOCK_SLOT_LEFT_UL && default_slot <= DOCK_SLOT_LEFT_BR;
++		const bool right_side = default_slot >= DOCK_SLOT_RIGHT_UL && default_slot <= DOCK_SLOT_RIGHT_BR;
++		const bool bottom_side = default_slot >= DOCK_SLOT_BOTTOM && default_slot <= DOCK_SLOT_BOTTOM_R;
++		if (left_side) {
++			return p_slot >= DOCK_SLOT_LEFT_UL && p_slot <= DOCK_SLOT_LEFT_BR;
++		}
++		if (right_side) {
++			return p_slot >= DOCK_SLOT_RIGHT_UL && p_slot <= DOCK_SLOT_RIGHT_BR;
++		}
++		if (bottom_side) {
++			return p_slot >= DOCK_SLOT_BOTTOM && p_slot <= DOCK_SLOT_BOTTOM_R;
++		}
++		return p_slot == default_slot;
++	}
++
+ 	String get_display_title() const;
+ 	String get_effective_layout_key() const;
+ 
+--- a/editor/docks/editor_dock.cpp
++++ b/editor/docks/editor_dock.cpp
+@@ -124,6 +124,11 @@
+ 	ClassDB::bind_method(D_METHOD("get_available_layouts"), &EditorDock::get_available_layouts);
+ 	ADD_PROPERTY(PropertyInfo(Variant::INT, "available_layouts", PROPERTY_HINT_FLAGS, "Vertical:1,Horizontal:2,Floating:4,Main Screen:8"), "set_available_layouts", "get_available_layouts");
+ 
++	ClassDB::bind_method(D_METHOD("set_side_locked", "locked"), &EditorDock::set_side_locked);
++	ClassDB::bind_method(D_METHOD("is_side_locked"), &EditorDock::is_side_locked);
++	ADD_PROPERTY(PropertyInfo(Variant::BOOL, "side_locked"), "set_side_locked", "is_side_locked");
++	ClassDB::bind_method(D_METHOD("is_dock_slot_allowed", "slot"), &EditorDock::is_dock_slot_allowed);
++
+ 	ADD_SIGNAL(MethodInfo("opened"));
+ 	ADD_SIGNAL(MethodInfo("closed"));
+ 	ADD_SIGNAL(MethodInfo("_tab_style_changed"));
+--- a/editor/docks/editor_dock_manager.cpp
++++ b/editor/docks/editor_dock_manager.cpp
+@@ -336,6 +336,11 @@
+ 	ERR_FAIL_NULL(p_dock);
+ 	ERR_FAIL_COND_MSG(!all_docks.has(p_dock), vformat("Cannot move unknown dock '%s'.", p_dock->get_display_title()));
+ 
++	DockTabContainer *target_tabs = Object::cast_to<DockTabContainer>(p_target);
++	if (target_tabs != nullptr && !p_dock->is_dock_slot_allowed((EditorDock::DockSlot)target_tabs->dock_slot)) {
++		return;
++	}
++
+ 	Node *parent = p_dock->get_parent();
+ 	if (parent == p_target) {
+ 		if (parent && p_tab_index >= 0) {
+@@ -1122,7 +1127,7 @@
+ 
+ 				DockTabContainer *dock_slot = EditorDockManager::get_singleton()->dock_slots[i];
+ 				bool is_context_slot = context_tab_container == dock_slot;
+-				bool is_slot_available = context_dock->available_layouts & dock_slot->layout;
++				bool is_slot_available = (context_dock->available_layouts & dock_slot->layout) && context_dock->is_dock_slot_allowed((EditorDock::DockSlot)i);
+ 				int tabs_to_draw = MIN(max_tabs, dock_slot->get_tab_count());
+ 
+ 				if (i == context_dock->dock_slot_index) {
+@@ -1185,7 +1190,8 @@
+ 			}
+ 			hovered_slot = over_dock_slot;
+ 			if (hovered_slot != -1 && hovered_slot != context_dock->dock_slot_index &&
+-					context_dock->available_layouts & EditorDockManager::get_singleton()->dock_slots[hovered_slot]->layout) {
++					(context_dock->available_layouts & EditorDockManager::get_singleton()->dock_slots[hovered_slot]->layout) &&
++					context_dock->is_dock_slot_allowed((EditorDock::DockSlot)hovered_slot)) {
+ 				EditorDockManager::get_singleton()->set_dock_slot_highlighted(hovered_slot, true);
+ 			}
+ 			queue_redraw();
+--- a/editor/docks/dock_tab_container.cpp
++++ b/editor/docks/dock_tab_container.cpp
+@@ -102,7 +102,8 @@
+ 			} else {
+ 				EditorDock *dragged_dock = EditorDockManager::get_singleton()->_get_dock_tab_dragged();
+ 				DockTabContainer *target_container = EditorDockManager::get_singleton()->get_dock_container(mouse_margin_target_slot);
+-				if (!(dragged_dock->get_available_layouts() & target_container->layout)) {
++				if (!(dragged_dock->get_available_layouts() & target_container->layout) ||
++						!dragged_dock->is_dock_slot_allowed((EditorDock::DockSlot)mouse_margin_target_slot)) {
+ 					new_margin_index = -1;
+ 				}
+ 			}
+--- a/editor/inspector/editor_inspector.cpp
++++ b/editor/inspector/editor_inspector.cpp
+@@ -3674,6 +3674,7 @@
+ 	int index = p_from->get_meta("index");
+ 	Dictionary dict;
+ 	dict["type"] = "property_array_element";
++	dict["object"] = object;
+ 	dict["property_array_prefix"] = array_element_prefix;
+ 	dict["index"] = index;
+ 
+--- a/editor/animation/animation_track_editor.cpp
++++ b/editor/animation/animation_track_editor.cpp
+@@ -3527,6 +3527,10 @@
+ 
+ 	Dictionary drag_data;
+ 	drag_data["type"] = "animation_track";
++	Ref<Animation> animation_resource = animation;
++	drag_data["animation"] = animation_resource;
++	drag_data["track_path"] = animation->track_get_path(track);
++	drag_data["track_type"] = int(animation->track_get_type(track));
+ 	String base_path = String(animation->track_get_path(track));
+ 	base_path = base_path.get_slicec(':', 0); // Remove sub-path.
+ 	drag_data["group"] = base_path;

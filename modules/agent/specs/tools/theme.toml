@@ -1,0 +1,56 @@
+# theme.* 工具契约：Theme 资源查询与批量编辑。
+schema = 1
+
+[[tool]]
+name = "theme.query"
+summary = "Read a Theme resource type by type with colors, constants, fonts, sizes and styleboxes"
+capability = "resource.read"
+tier = "T1"
+thread = "main"
+header = "theme/theme_tools.h"
+impl = "tool_theme_query"
+
+[[tool.params]]
+name = "path"
+type = "string"
+required = true
+
+[[tool.params]]
+name = "include_values"
+type = "bool"
+default = true
+
+[[tool.params]]
+name = "include_defaults"
+type = "bool"
+default = true
+
+[[tool]]
+name = "theme.mutate"
+summary = "Batch-edit a Theme resource: colors, constants, fonts, font sizes and StyleBoxFlat styleboxes"
+capability = "resource.write"
+tier = "T2"
+thread = "main"
+dry_run = true
+header = "theme/theme_tools.h"
+impl = "tool_theme_mutate"
+
+[[tool.params]]
+name = "path"
+type = "string"
+required = true
+
+[[tool.params]]
+name = "operations"
+type = "array"
+required = true
+
+[[tool.params]]
+name = "create"
+type = "bool"
+default = false
+
+[[tool.params]]
+name = "save"
+type = "bool"
+default = true

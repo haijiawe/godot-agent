@@ -1,0 +1,96 @@
+diff --git a/editor/scene/scene_tree_editor.cpp b/editor/scene/scene_tree_editor.cpp
+--- a/editor/scene/scene_tree_editor.cpp
++++ b/editor/scene/scene_tree_editor.cpp
+@@ -790,7 +790,12 @@
+ 	}
+ 
+ 	StringName custom_type = EditorNode::get_singleton()->get_object_custom_type_name(p_node);
+-	tooltip += "\n" + TTR("Type:") + " " + (custom_type != StringName() ? String(custom_type) : p_node->get_class());
++	String type_name = custom_type != StringName() ? String(custom_type) : p_node->get_class();
++	if (custom_type == StringName()) {
++		// Display-only localization: keep the real class name for scripts and paths.
++		type_name = TTR(type_name);
++	}
++	tooltip += "\n" + TTR("Type:") + " " + type_name;
+ 
+ 	if (!p_node->get_editor_description().is_empty()) {
+ 		const PackedInt32Array boundaries = TS->string_get_word_breaks(p_node->get_editor_description(), "", 80);
+
+diff --git a/editor/translations/editor/zh_Hans.po b/editor/translations/editor/zh_Hans.po
+--- a/editor/translations/editor/zh_Hans.po
++++ b/editor/translations/editor/zh_Hans.po
+@@ -24584,3 +24584,73 @@
+ msgstr "Vector4 标量"
+ 
+ 
++# G193: scene tree node type names (display-only).
++msgid "Node2D"
++msgstr "2D 节点"
++
++msgid "Node3D"
++msgstr "3D 节点"
++
++msgid "Camera3D"
++msgstr "3D 相机"
++
++msgid "AnimationPlayer"
++msgstr "动画播放器"
++
++msgid "Panel"
++msgstr "面板"
++
++msgid "Label"
++msgstr "标签"
++
++msgid "Control"
++msgstr "控件"
++
++msgid "CanvasLayer"
++msgstr "画布层"
++
++msgid "CharacterBody3D"
++msgstr "3D 角色身体"
++
++msgid "StaticBody3D"
++msgstr "3D 静态身体"
++
++msgid "RigidBody3D"
++msgstr "3D 刚体"
++
++msgid "Area3D"
++msgstr "3D 区域"
++
++msgid "Sprite3D"
++msgstr "3D 精灵"
++
++msgid "MeshInstance3D"
++msgstr "3D 网格实例"
++
++msgid "CollisionShape3D"
++msgstr "3D 碰撞形状"
++
++msgid "Timer"
++msgstr "计时器"
++
++msgid "AudioStreamPlayer"
++msgstr "音频流播放器"
++
++msgid "ColorRect"
++msgstr "颜色矩形"
++
++msgid "TextureRect"
++msgstr "纹理矩形"
++
++msgid "LineEdit"
++msgstr "单行输入框"
++
++msgid "ProgressBar"
++msgstr "进度条"
++
++msgid "VideoStreamPlayer"
++msgstr "视频流播放器"
++
++msgid "SubViewport"
++msgstr "子视口"
++
+

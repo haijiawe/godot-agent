@@ -1,0 +1,56 @@
+# gi.* 工具契约。在已打开的编辑器中烘焙 LightmapGI 或 VoxelGI。
+schema = 1
+
+[[tool]]
+name = "gi.bake"
+summary = "Bake a LightmapGI or VoxelGI in the edited scene, with optional scene save"
+capability = "scene.write"
+tier = "T2"
+thread = "main"
+dry_run = true
+editor_only = true
+header = "world/gi_tools.h"
+impl = "tool_gi_bake"
+
+[[tool.params]]
+name = "node"
+type = "string"
+required = true
+
+[[tool.params]]
+name = "kind"
+type = "string"
+enum = ["lightmap", "voxel"]
+
+[[tool.params]]
+name = "from"
+type = "string"
+description = "scene subtree to bake; defaults to the GI node's parent"
+
+[[tool.params]]
+name = "quality"
+type = "string"
+default = "medium"
+enum = ["low", "medium", "high", "ultra"]
+
+[[tool.params]]
+name = "subdiv"
+type = "int"
+default = 128
+min = 64
+max = 512
+
+[[tool.params]]
+name = "save_path"
+type = "string"
+description = "lightmap only; .lmbake path, defaults to the scene basename"
+
+[[tool.params]]
+name = "overwrite"
+type = "bool"
+default = false
+
+[[tool.params]]
+name = "save_scene"
+type = "bool"
+default = false

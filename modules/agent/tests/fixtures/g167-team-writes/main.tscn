@@ -1,0 +1,52 @@
+[gd_scene load_steps=7 format=3]
+
+[ext_resource type="Environment" path="res://env.tres" id="1_env"]
+
+[sub_resource type="NavigationMesh" id="NavigationMesh_main"]
+
+[sub_resource type="BoxShape3D" id="BoxShape3D_body"]
+size = Vector3(2, 2, 2)
+
+[sub_resource type="BoxShape3D" id="BoxShape3D_probe"]
+size = Vector3(1, 1, 1)
+
+[sub_resource type="BoxMesh" id="BoxMesh_nav"]
+size = Vector3(4, 1, 4)
+
+[node name="Main" type="Node3D"]
+
+[node name="Nav" type="NavigationRegion3D" parent="."]
+navigation_mesh = SubResource("NavigationMesh_main")
+
+[node name="NavFloor" type="MeshInstance3D" parent="Nav"]
+mesh = SubResource("BoxMesh_nav")
+
+[node name="Body" type="StaticBody3D" parent="."]
+collision_layer = 3
+collision_mask = 5
+
+[node name="Shape" type="CollisionShape3D" parent="Body"]
+shape = SubResource("BoxShape3D_body")
+
+[node name="Probe" type="CollisionShape3D" parent="."]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0, 5)
+shape = SubResource("BoxShape3D_probe")
+
+[node name="World" type="WorldEnvironment" parent="."]
+environment = ExtResource("1_env")
+
+[node name="Sun" type="DirectionalLight3D" parent="."]
+light_color = Color(1, 0.95, 0.8, 1)
+light_energy = 1.25
+shadow_enabled = true
+
+[node name="Sparks" type="GPUParticles3D" parent="."]
+emitting = false
+amount = 16
+lifetime = 1.5
+one_shot = true
+
+[node name="Walker" type="NavigationAgent3D" parent="."]
+target_location = Vector3(1, 0, 1)
+
+[node name="AnimationPlayer" type="AnimationPlayer" parent="."]

@@ -1,0 +1,130 @@
+#pragma once
+
+#include "core/io/stream_peer_tcp.h"
+#include "core/io/logger.h"
+#include "core/io/tcp_server.h"
+#include "core/input/input_event.h"
+#include "core/object/object_id.h"
+#include "core/os/mutex.h"
+#include "core/string/ustring.h"
+#include "core/templates/hash_map.h"
+#include "core/templates/hash_set.h"
+#include "core/variant/dictionary.h"
+#include "runtime/game_object_service.h"
+
+class SubViewportContainer;
+class Viewport;
+class Node;
+
+namespace agent {
+
+class AgentHost;
+struct SignalWatch;
+
+// The game process owns stdout; this logger keeps a bounded in-memory tail for
+// runtime.logs without making the editor open the child's log file while it is
+// still being written.
+class GameLog : public Logger {
+	static GameLog *singleton;
+	mutable Mutex mutex;
+	Vector<String> lines;
+	bool truncated = false;
+
+public:
+	static GameLog *ensure_installed();
+	static GameLog *get_singleton() { return singleton; }
+
+	virtual void logv(const char *p_format, va_list p_list, bool p_err) override;
+	Array tail() const;
+};
+
+// The game-side endpoint exposes a narrow set of runtime control methods. It
+// is not a remote tool dispatcher and never touches project files.
+class GameEndpoint {
+	AgentHost *host = nullptr;
+	Ref<TCPServer> server;
+	Ref<StreamPeerTCP> peer;
+	String token;
+	String run_id;
+	Vector<uint8_t> incoming;
+	Vector<uint8_t> outgoing;
+	int outgoing_offset = 0;
+	uint64_t started_ms = 0;
+	uint64_t last_poll_usec = 0;
+	double game_elapsed_ms = 0.0;
+	bool quit_requested = false;
+	bool connected_once = false;
+	int64_t step_target_frame = 0;
+	bool step_pending = false;
+	HashSet<StringName> pressed_actions;
+	GameObjectService objects;
+
+	struct PointerState {
+		Vector2 last_position;
+		BitField<MouseButtonMask> mask = MouseButtonMask::NONE;
+		bool headless_entered = false;
+	};
+	HashMap<String, PointerState> pointer_states;
+
+	struct InputTarget {
+		Viewport *viewport = nullptr;
+		SubViewportContainer *container = nullptr;
+		Size2 coordinate_size;
+	};
+
+	struct TimedRelease {
+		uint64_t due_ms = 0;
+		bool joypad = false;
+		Vector<int> keys;
+		int joy_button = -1;
+		ObjectID viewport_id;
+	};
+	Vector<TimedRelease> timed_releases;
+	Vector<Dictionary> profile_history;
+	bool script_profile_active = false;
+	int64_t script_profile_started_ms = 0;
+	SignalWatch *signal_watch = nullptr;
+
+	void _send(const Dictionary &p_message);
+	void _flush_outgoing(bool p_block = false);
+	void _handle_request(const Dictionary &p_request);
+	Dictionary _capture(const Dictionary &p_params);
+	Dictionary _state();
+	Dictionary _stats();
+	Dictionary _profile(int p_frames) const;
+	Dictionary _script_profile_data() const;
+	bool _handle_script_profile(const Dictionary &p_params, Dictionary &r_data, String &r_code, String &r_message);
+	Dictionary _scene_state();
+	bool _handle_scene(const Dictionary &p_params, Dictionary &r_data, String &r_code, String &r_message);
+	bool _handle_signal(const Dictionary &p_params, Dictionary &r_data, String &r_code, String &r_message);
+	void _clear_signal_watch();
+	Viewport *_resolve_viewport(const Dictionary &p_params, const String &p_tool, Dictionary &r_data, String &r_code, String &r_message, SubViewportContainer **r_container = nullptr);
+	bool _resolve_input_target(const Dictionary &p_params, const String &p_tool, InputTarget &r_target, Dictionary &r_data, String &r_code, String &r_message);
+	bool _map_input_position(const InputTarget &p_target, const Vector2 &p_position, Vector2 &r_viewport_position, String &r_message);
+	void _fill_input_target(Dictionary &r_data, const InputTarget &p_target);
+	PointerState &_pointer_state(Viewport *p_viewport);
+	void _send_input_event(Viewport *p_viewport, const Ref<InputEvent> &p_event);
+	void _send_gui_event(Viewport *p_viewport, const Ref<InputEvent> &p_event);
+	bool _handle_ui(const Dictionary &p_params, bool p_dry_run, Dictionary &r_data, String &r_code, String &r_message);
+	bool _handle_pick(const Dictionary &p_params, Dictionary &r_data, String &r_code, String &r_message);
+	bool _handle_audio(const Dictionary &p_params, bool p_dry_run, Dictionary &r_data, String &r_code, String &r_message);
+	bool _handle_animation(const Dictionary &p_params, bool p_dry_run, Dictionary &r_data, String &r_code, String &r_message);
+	bool _handle_animation_tree(const Dictionary &p_params, bool p_dry_run, Dictionary &r_data, String &r_code, String &r_message);
+	bool _handle_multiplayer(const Dictionary &p_params, Dictionary &r_data, String &r_code, String &r_message);
+	bool _handle_xr(const Dictionary &p_params, Dictionary &r_data, String &r_code, String &r_message);
+	Node *_resolve_rpc_node(const String &p_path, Dictionary &r_data, String &r_code, String &r_message);
+	void _release_actions();
+	void _release_timed();
+	void _poll_peer();
+
+public:
+	GameEndpoint(AgentHost *p_host);
+	~GameEndpoint();
+
+	bool start(int p_port, const String &p_token, const String &p_run_id);
+	void poll();
+	bool is_quit_requested() const { return quit_requested; }
+	const String &get_run_id() const { return run_id; }
+};
+
+} // namespace agent

@@ -1,0 +1,51 @@
+{
+  "schema": 1,
+  "name": "os-human-session",
+  "os_events": [
+    {
+      "type": "key_down",
+      "key": "F24",
+      "vk": 135,
+      "scan": 0,
+      "flags": 16,
+      "injected": true,
+      "t": 5.1925,
+      "window": "Null Signal G101"
+    },
+    {
+      "type": "key_up",
+      "key": "F24",
+      "vk": 135,
+      "scan": 0,
+      "flags": 144,
+      "injected": true,
+      "t": 5.3262,
+      "window": "Null Signal G101"
+    }
+  ],
+  "os_input": {
+    "schema": 1,
+    "count": 2,
+    "duration_s": 0.134,
+    "types": {
+      "key_down": 1,
+      "key_up": 1
+    },
+    "keys": {
+      "F24": 2
+    },
+    "injected_events": 2,
+    "hold_count": 1,
+    "hold_mean_ms": 133.7,
+    "hold_max_ms": 133.7,
+    "unreleased_keys": [],
+    "backend": "windows-low-level-hook",
+    "window_title_filter": "null signal",
+    "dropped": 0
+  },
+  "launch": {
+    "exe": "E:\\GitHub\\我的项目\\godot-agent-v2-wt\\tests\\fixtures\\g101-project\\build\\windows\\NullSignal.exe",
+    "pid": 28872,
+    "exit_code": 1
+  }
+}

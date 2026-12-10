@@ -1,0 +1,27 @@
+{
+  "version": 1,
+  "default_role": "viewer",
+  "roles": {
+    "viewer": {
+      "description": "Read-only project inspection",
+      "allow": [
+        "scene.query",
+        "workspace.read",
+        "workspace.search",
+        "workspace.symbols",
+        "workspace.diagnostics",
+        "resource.query",
+        "editor.view"
+      ]
+    },
+    "editor": {
+      "description": "Can edit, but cannot apply patches",
+      "allow": ["*"],
+      "deny": ["workspace.apply_patch"]
+    },
+    "admin": {
+      "description": "Full project access",
+      "allow": ["*"]
+    }
+  }
+}

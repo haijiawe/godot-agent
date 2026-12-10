@@ -1,0 +1,13 @@
+#!/usr/bin/env python
+import os
+
+godot_cpp = os.environ.get("GODOT_CPP_PATH", "godot-cpp")
+if not os.path.isdir(godot_cpp):
+    raise RuntimeError("set GODOT_CPP_PATH to a godot-cpp checkout")
+
+env = SConscript(os.path.join(godot_cpp, "SConstruct"), {"api_version": "4.8"})
+env.Append(CPPPATH=["src"])
+sources = Glob("src/*.cpp")
+library = env.SharedLibrary("bin/g267_probe{}{}".format(env["suffix"], env["SHLIBSUFFIX"]), source=sources)
+env.NoCache(library)
+Default(library)

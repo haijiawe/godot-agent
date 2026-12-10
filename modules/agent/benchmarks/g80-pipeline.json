@@ -1,0 +1,19 @@
+{
+  "exe": "D:\\godot-master\\godot-master\\bin\\godot.windows.editor.x86_64.console.exe",
+  "batch_size": 20,
+  "batches": 20,
+  "batch_total_us": {
+    "count": 20,
+    "p50_us": 6621.2,
+    "p95_us": 11253.9,
+    "max_us": 12280.1
+  },
+  "per_request_us": {
+    "count": 20,
+    "p50_us": 331.1,
+    "p95_us": 562.7,
+    "max_us": 614.0
+  },
+  "throughput_rps_avg": 2709.1,
+  "throughput_rps_p50": 3020.6
+}

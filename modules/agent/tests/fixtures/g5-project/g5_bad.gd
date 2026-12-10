@@ -1,0 +1,2 @@
+func broken(:
+	return NEEDLE

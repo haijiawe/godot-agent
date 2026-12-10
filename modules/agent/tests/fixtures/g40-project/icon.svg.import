@@ -1,0 +1,13 @@
+[remap]
+
+importer="texture"
+type="CompressedTexture2D"
+
+[deps]
+
+source_file="res://icon.svg"
+
+[params]
+
+compress/mode=0
+svg/scale=1.0

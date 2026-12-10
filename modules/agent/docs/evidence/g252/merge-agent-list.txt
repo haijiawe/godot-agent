@@ -1,0 +1,74 @@
+# G252 证据
+
+## 工具面
+
+```
+tool-contracts: wrote engine\modules\agent\register_tools.cpp (127 tools)
+```
+
+`specs/tools/*.toml`：
+
+```
+{'T1': 41, 'T2': 57, 'T3': 29} 127
+```
+
+## 构建
+
+```
+BUILD_EXIT=0
+Linking Program bin\godot.windows.editor.x86_64.exe ...
+Linking Program bin\godot.windows.editor.x86_64.console.exe ...
+INFO: Time elapsed: 00:01:16.55
+```
+
+## 团队作用域
+
+```
+team scopes: 23 roles, 127 tools, 127 reachable, 60 bundles (54 shared / 6 exclusive)
+team scopes: snapshot OK (tests\fixtures\g250-team-scopes\team_scopes_game.json)
+team scopes: OK
+```
+
+快照 diff（重构后首次检查）：
+
+```
+team scopes: diff orchestrator: +[] -['agent.list']
+team scopes: FAIL snapshot tool_count 128 != 127
+```
+
+只有 `orchestrator` 变化，其余 22 岗不变。
+
+## g150 子代理
+
+```
+G150_REQUESTS=23
+G150_PARENT_TOOLS=127
+G150_CHILD_READ_TOOLS=37
+G150_RESULT=PASS
+```
+
+## g161 游戏团队
+
+```
+G161_MOCK_REQUESTS=23
+G161_CHECKS=250
+```
+
+## g167 团队写审批
+
+```
+G167_MOCK_REQUESTS=47
+G167_CHECKS=190
+```
+
+## g168
+
+```
+G168_CHECKS=63
+```
+
+## tools/check.py
+
+```
+checks: OK
+```

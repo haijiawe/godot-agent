@@ -1,0 +1,89 @@
+# audio.* 工具契约：总线与效果器按“一次查全、一次改一批”设计；布局文件单独走确认门。
+schema = 1
+
+[[tool]]
+name = "audio.query"
+summary = "Read audio buses, per-send gain, effect chains, custom DSP parameters and the project default bus layout; action=save/load writes an AudioBusLayout file"
+capability = "resource.write"
+tier = "T2"
+thread = "main"
+dry_run = true
+header = "audio/audio_tools.h"
+impl = "tool_audio_query"
+
+[[tool.params]]
+name = "action"
+type = "string"
+default = "query"
+description = "query reads buses; save/load read or write an AudioBusLayout file"
+
+[[tool.params]]
+name = "path"
+type = "string"
+
+[[tool.params]]
+name = "overwrite"
+type = "bool"
+default = false
+
+[[tool.params]]
+name = "set_default"
+type = "bool"
+default = false
+
+[[tool.params]]
+name = "include_effects"
+type = "bool"
+default = true
+
+[[tool.params]]
+name = "include_parameters"
+type = "bool"
+default = false
+
+[[tool.params]]
+name = "include_players"
+type = "bool"
+default = false
+
+[[tool]]
+name = "audio.playback"
+summary = "Inspect and control AudioStreamPlayer nodes in the edited scene"
+capability = "scene.write"
+tier = "T2"
+thread = "main"
+dry_run = true
+editor_only = true
+header = "audio/audio_tools.h"
+impl = "tool_audio_playback"
+
+[[tool.params]]
+name = "node"
+type = "string"
+required = true
+
+[[tool.params]]
+name = "action"
+type = "string"
+required = true
+
+[[tool.params]]
+name = "position_ms"
+type = "int"
+min = 0
+max = 86400000
+
+[[tool]]
+name = "audio.mutate"
+summary = "Create, delete or edit audio buses, per-send gain and effect chains (including AudioEffectAgentDSP) as one validated batch"
+capability = "scene.write"
+tier = "T2"
+thread = "main"
+dry_run = true
+header = "audio/audio_tools.h"
+impl = "tool_audio_mutate"
+
+[[tool.params]]
+name = "operations"
+type = "array"
+required = true

@@ -1,0 +1,3 @@
+G7_LOG=C:\Users\MSUser\AppData\Local\Temp\g7-external-lb60g0q1\g7.log
+G7_EXTERNAL=PASS
+G7_RESULT=PASS

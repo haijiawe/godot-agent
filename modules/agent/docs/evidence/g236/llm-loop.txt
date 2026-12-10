@@ -1,0 +1,27 @@
+EDITOR_LOG=C:\Users\MSUser\AppData\Local\Temp\g11-v2-9acwdt8h\engine.log MOCK_ENDPOINT=http://127.0.0.1:63652/v1/chat/completions
+PASS configure succeeds
+PASS ask accepts a user image
+PASS image ask reaches done
+PASS model saw an image_url content block
+PASS ask accepts pdf/audio/video attachments
+PASS attachment ask reaches done
+PASS model saw pdf/audio/video content blocks
+PASS attachment counters report three files
+PASS fork starts from a user message
+PASS fork reaches done
+PASS fork truncates earlier user turns
+PASS retry-plan task starts
+PASS retry-plan first pass done
+PASS retry_plan accepts the failed step
+PASS retry_plan reports one retried call
+PASS retry_plan reaches done
+PASS retry replaces the failed tool result in place
+PASS prune ask starts
+PASS prune ask reaches done
+PASS task.plan ran in the chat session
+PASS task plan narrows the tool schema
+PASS planned family survives pruning
+PASS unplanned write family is hidden
+PASS read tools survive pruning
+PASS orchestration tools survive pruning
+G236_LLM_RESULT=PASS checks=25 failed=0 events=['image_seen', 'attachments=1/1/1', 'fork_user_count=1', 'retry_tool_count=0', 'retry_tool_count=2', 'retry_tool_count=2', 'plan_result={"ok":true,"code":"ok","message":"","data":{"task_id":"task-163","title":"g236 prune","state":"planning","created_at":3296,"updated_at":3296,"step_count":1,"steps":[{"id":"s1","intent":"edit a node property","tool":"scene.mutate","match":{},"state":"pending","args_digest":"","result_digest":"","firs', 'prune_tools=["agent_cancel", "agent_list", "agent_spawn", "agent_team", "agent_wait", "animation_query", "animation_tree_query", "audio_query", "debug_state", "editor_selection", "editor_ui_query", "engine_classdb", "git_diff", "git_log", "git_status", "gridmap_query", "localization_query", "logs_file", "logs_query", "material_query", "navigation_query", "particles_query", "physics_query", "project_query", "resource_import_status", "resource_query", "resource_references", "resource_release", "runtime_profile", "runtime_stats", "scene_batch", "scene_create", "scene_mutate", "scene_open", "scene_query", "scene_save", "scene_signal", "task_cleanup", "task_plan", "task_status", "task_verify", "theme_query", "tilemap_query", "workspace_diagnostics", "workspace_read", "workspace_search", "workspace_symbols", "world_query"]']

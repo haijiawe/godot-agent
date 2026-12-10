@@ -1,0 +1,290 @@
+# project.* 与 export.* 工具契约：工程信息、插件启用、项目创建与导出。
+schema = 1
+
+[[tool]]
+name = "project.query"
+summary = "Read project metadata, autoloads, addons and export preset summaries"
+capability = "editor.read"
+tier = "T1"
+thread = "main"
+header = "project/project_tools.h"
+impl = "tool_project_query"
+
+[[tool.params]]
+name = "include_plugins"
+type = "bool"
+default = true
+
+[[tool.params]]
+name = "include_presets"
+type = "bool"
+default = true
+
+[[tool.params]]
+name = "include_settings"
+type = "bool"
+default = false
+
+[[tool.params]]
+name = "setting_prefix"
+type = "string"
+default = ""
+
+[[tool.params]]
+name = "setting_limit"
+type = "int"
+default = 64
+min = 1
+max = 512
+
+[[tool]]
+name = "project.setting"
+summary = "Set or erase a project setting in project.godot; action=create bootstraps a minimal Godot project at a new path"
+capability = "editor.control"
+tier = "T2"
+thread = "main"
+editor_only = true
+dry_run = true
+requires_confirmation = true
+header = "project/project_tools.h"
+impl = "tool_project_setting"
+
+[[tool.params]]
+name = "action"
+type = "string"
+default = "set"
+description = "set/erase change project.godot; create writes project.godot, the main scene and main.gd at path"
+
+[[tool.params]]
+name = "setting"
+type = "string"
+
+[[tool.params]]
+name = "value"
+type = "object"
+
+[[tool.params]]
+name = "erase"
+type = "bool"
+default = false
+
+[[tool.params]]
+name = "save"
+type = "bool"
+default = true
+
+[[tool.params]]
+name = "path"
+type = "string"
+
+[[tool.params]]
+name = "name"
+type = "string"
+
+[[tool.params]]
+name = "renderer"
+type = "string"
+default = "gl_compatibility"
+
+[[tool.params]]
+name = "main_scene"
+type = "string"
+default = "main.tscn"
+
+[[tool]]
+name = "project.input"
+summary = "List, read, set or erase InputMap actions and their key, mouse and joypad events"
+capability = "editor.control"
+tier = "T2"
+thread = "main"
+editor_only = true
+dry_run = true
+header = "project/project_tools.h"
+impl = "tool_project_input"
+
+[[tool.params]]
+name = "action"
+type = "string"
+default = "list"
+
+[[tool.params]]
+name = "name"
+type = "string"
+default = ""
+
+[[tool.params]]
+name = "deadzone"
+type = "float"
+default = -1.0
+
+[[tool.params]]
+name = "events"
+type = "array"
+
+[[tool.params]]
+name = "merge"
+type = "bool"
+default = false
+
+[[tool.params]]
+name = "include_events"
+type = "bool"
+default = true
+
+[[tool.params]]
+name = "save"
+type = "bool"
+default = true
+
+[[tool]]
+name = "project.autoload"
+summary = "List, read, register or erase project autoload singletons"
+capability = "editor.control"
+tier = "T2"
+thread = "main"
+editor_only = true
+dry_run = true
+header = "project/project_tools.h"
+impl = "tool_project_autoload"
+
+[[tool.params]]
+name = "action"
+type = "string"
+default = "list"
+
+[[tool.params]]
+name = "name"
+type = "string"
+default = ""
+
+[[tool.params]]
+name = "path"
+type = "string"
+default = ""
+
+[[tool.params]]
+name = "enabled"
+type = "bool"
+default = true
+
+[[tool.params]]
+name = "save"
+type = "bool"
+default = true
+
+[[tool]]
+name = "project.plugin"
+summary = "List, enable or disable editor addons by plugin.cfg path, plugin name or addon directory"
+capability = "editor.control"
+tier = "T2"
+thread = "main"
+dry_run = true
+header = "project/project_tools.h"
+impl = "tool_project_plugin"
+
+[[tool.params]]
+name = "action"
+type = "string"
+default = "list"
+
+[[tool.params]]
+name = "plugin"
+type = "string"
+
+[[tool]]
+name = "export.preset"
+summary = "List, upsert or remove export presets in export_presets.cfg"
+capability = "editor.control"
+tier = "T2"
+thread = "main"
+editor_only = true
+dry_run = true
+header = "project/project_tools.h"
+impl = "tool_export_preset"
+
+[[tool.params]]
+name = "action"
+type = "string"
+default = "list"
+
+[[tool.params]]
+name = "name"
+type = "string"
+
+[[tool.params]]
+name = "platform"
+type = "string"
+
+[[tool.params]]
+name = "export_path"
+type = "string"
+
+[[tool.params]]
+name = "export_filter"
+type = "string"
+default = "all_resources"
+
+[[tool.params]]
+name = "include_filter"
+type = "string"
+default = ""
+
+[[tool.params]]
+name = "exclude_filter"
+type = "string"
+default = ""
+
+[[tool.params]]
+name = "runnable"
+type = "bool"
+default = false
+
+[[tool.params]]
+name = "custom_features"
+type = "string"
+default = ""
+
+[[tool.params]]
+name = "options"
+type = "object"
+
+[[tool]]
+name = "export.run"
+summary = "Export a named preset to its configured output path using the editor export platform"
+capability = "editor.control"
+tier = "T3"
+thread = "main"
+editor_only = true
+dry_run = true
+requires_confirmation = true
+header = "project/project_tools.h"
+impl = "tool_export_run"
+
+[[tool.params]]
+name = "name"
+type = "string"
+required = true
+
+[[tool.params]]
+name = "output"
+type = "string"
+
+[[tool.params]]
+name = "debug"
+type = "bool"
+default = false
+
+[[tool]]
+name = "project.acceptance"
+summary = "Read the machine-checkable acceptance contract at res://.agent/acceptance.json, or run its static checks"
+capability = "editor.read"
+tier = "T1"
+thread = "main"
+header = "project/project_tools.h"
+impl = "tool_project_acceptance"
+
+[[tool.params]]
+name = "action"
+type = "string"
+default = "check"
+description = "read returns the contract; check returns violations for files, main scene, register_command names and source rules"

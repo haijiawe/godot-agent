@@ -1,0 +1,190 @@
+# world.* 工具契约：导航、物理、环境/灯光与粒子。
+schema = 1
+
+[[tool]]
+name = "navigation.query"
+summary = "List NavigationRegion2D/3D and NavigationAgent nodes, or query a path through the navigation map"
+capability = "scene.read"
+tier = "T1"
+thread = "main"
+header = "world/world_tools.h"
+impl = "tool_navigation_query"
+
+[[tool.params]]
+name = "action"
+type = "string"
+default = "regions"
+
+[[tool.params]]
+name = "from"
+type = "array"
+
+[[tool.params]]
+name = "to"
+type = "array"
+
+[[tool.params]]
+name = "node"
+type = "string"
+
+[[tool.params]]
+name = "optimize"
+type = "bool"
+default = true
+
+[[tool.params]]
+name = "navigation_layers"
+type = "int"
+default = 1
+min = 0
+max = 4294967295
+
+[[tool]]
+name = "navigation.bake"
+summary = "Bake a NavigationRegion2D/3D mesh synchronously and commit the new resource through UndoRedo"
+capability = "scene.write"
+tier = "T2"
+thread = "main"
+dry_run = true
+header = "world/world_tools.h"
+impl = "tool_navigation_bake"
+
+[[tool.params]]
+name = "node"
+type = "string"
+required = true
+
+[[tool.params]]
+name = "save"
+type = "bool"
+default = false
+
+[[tool]]
+name = "physics.query"
+summary = "List CollisionObject2D/3D nodes, cast a ray/point/shape, or sweep a shape through the edited scene's physics space"
+capability = "scene.read"
+tier = "T1"
+thread = "main"
+header = "world/world_tools.h"
+impl = "tool_physics_query"
+
+[[tool.params]]
+name = "action"
+type = "string"
+default = "bodies"
+
+[[tool.params]]
+name = "dimension"
+type = "string"
+default = "auto"
+
+[[tool.params]]
+name = "from"
+type = "array"
+
+[[tool.params]]
+name = "to"
+type = "array"
+
+[[tool.params]]
+name = "collision_mask"
+type = "int"
+default = 4294967295
+min = 0
+max = 4294967295
+
+[[tool.params]]
+name = "exclude"
+type = "array"
+
+[[tool.params]]
+name = "hit_areas"
+type = "bool"
+default = false
+
+[[tool.params]]
+name = "hit_from_inside"
+type = "bool"
+default = false
+
+[[tool.params]]
+name = "node"
+type = "string"
+
+[[tool.params]]
+name = "position"
+type = "array"
+
+[[tool.params]]
+name = "motion"
+type = "array"
+
+[[tool.params]]
+name = "max_results"
+type = "int"
+default = 16
+min = 1
+max = 64
+
+[[tool]]
+name = "physics.mutate"
+summary = "Batch-set collision layers, masks or shape disabled flags through one UndoRedo action"
+capability = "scene.write"
+tier = "T2"
+thread = "main"
+dry_run = true
+header = "world/world_tools.h"
+impl = "tool_physics_mutate"
+
+[[tool.params]]
+name = "operations"
+type = "array"
+required = true
+
+[[tool]]
+name = "world.query"
+summary = "Read WorldEnvironment and Light3D properties in the edited scene"
+capability = "scene.read"
+tier = "T1"
+thread = "main"
+header = "world/world_tools.h"
+impl = "tool_world_query"
+
+[[tool]]
+name = "world.mutate"
+summary = "Batch-edit environment resources or light properties through one UndoRedo action"
+capability = "scene.write"
+tier = "T2"
+thread = "main"
+dry_run = true
+header = "world/world_tools.h"
+impl = "tool_world_mutate"
+
+[[tool.params]]
+name = "operations"
+type = "array"
+required = true
+
+[[tool]]
+name = "particles.query"
+summary = "List GPUParticles2D/3D and CPUParticles2D/3D nodes with emission settings"
+capability = "scene.read"
+tier = "T1"
+thread = "main"
+header = "world/world_tools.h"
+impl = "tool_particles_query"
+
+[[tool]]
+name = "particles.mutate"
+summary = "Batch-edit particle node properties through one UndoRedo action"
+capability = "scene.write"
+tier = "T2"
+thread = "main"
+dry_run = true
+header = "world/world_tools.h"
+impl = "tool_particles_mutate"
+
+[[tool.params]]
+name = "operations"
+type = "array"
+required = true

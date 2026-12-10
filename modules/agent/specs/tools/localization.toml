@@ -1,0 +1,31 @@
+# localization.* 工具契约：翻译资源、消息与当前 locale。
+schema = 1
+
+[[tool]]
+name = "localization.query"
+summary = "Read the current locale, registered translation resources and optional message keys"
+capability = "resource.read"
+tier = "T1"
+thread = "main"
+header = "localization/localization_tools.h"
+impl = "tool_localization_query"
+
+[[tool.params]]
+name = "include_messages"
+type = "bool"
+default = false
+
+[[tool]]
+name = "localization.mutate"
+summary = "Add or remove translation resources, set or erase messages, and change the active locale"
+capability = "resource.write"
+tier = "T2"
+thread = "main"
+dry_run = true
+header = "localization/localization_tools.h"
+impl = "tool_localization_mutate"
+
+[[tool.params]]
+name = "operations"
+type = "array"
+required = true

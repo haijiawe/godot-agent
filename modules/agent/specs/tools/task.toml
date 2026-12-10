@@ -1,0 +1,123 @@
+# task.* 工具契约。
+schema = 1
+
+[[tool]]
+name = "task.plan"
+summary = "Create or replace the current task plan with steps (optional match args) and acceptance criteria"
+capability = "task.write"
+tier = "T1"
+thread = "main"
+dry_run = true
+header = "task/task_tools.h"
+impl = "tool_task_plan"
+
+[[tool.params]]
+name = "title"
+type = "string"
+required = true
+
+[[tool.params]]
+name = "steps"
+type = "array"
+required = true
+description = "Array of {id?, intent, tool?, match?}; tool must be the exact tool name, match narrows by argument key equality"
+
+[[tool.params]]
+name = "acceptance"
+type = "array_string"
+default = []
+description = "Human-checkable acceptance criteria; task.verify results index into this array"
+
+[[tool.params]]
+name = "task_id"
+type = "string"
+
+[[tool]]
+name = "task.status"
+summary = "Read the current task plan, step states and acceptance criteria"
+capability = "task.write"
+tier = "T1"
+thread = "main"
+header = "task/task_tools.h"
+impl = "tool_task_status"
+
+[[tool.params]]
+name = "task_id"
+type = "string"
+
+[[tool.params]]
+name = "include_steps"
+type = "bool"
+default = true
+
+[[tool]]
+name = "task.verify"
+summary = "Record acceptance evidence from successful tool calls and move a verifying task to done when all criteria pass"
+capability = "task.write"
+tier = "T1"
+thread = "main"
+dry_run = true
+header = "task/task_tools.h"
+impl = "tool_task_verify"
+
+[[tool.params]]
+name = "task_id"
+type = "string"
+
+[[tool.params]]
+name = "results"
+type = "array"
+required = true
+description = "Array of {index:int, passed:bool, evidence_call_ids?:string[], note?:string}; index is the acceptance index, evidence ids are successful call_id values from task.status step.evidence"
+
+[[tool]]
+name = "task.cleanup"
+summary = "Prune, compressed/encrypted archive, or restore task plans under user://agent JSON files with a cross-process write lock"
+capability = "task.write"
+tier = "T1"
+thread = "main"
+dry_run = true
+header = "task/task_tools.h"
+impl = "tool_task_cleanup"
+
+[[tool.params]]
+name = "max_tasks"
+type = "int"
+default = 50
+min = 1
+max = 10000
+
+[[tool.params]]
+name = "older_than_ms"
+type = "int"
+default = 0
+min = 0
+max = 9223372036854775807
+
+[[tool.params]]
+name = "archive_path"
+type = "string"
+
+[[tool.params]]
+name = "restore_path"
+type = "string"
+
+[[tool.params]]
+name = "restore_ids"
+type = "array_string"
+default = []
+
+[[tool.params]]
+name = "archive_compression"
+type = "bool"
+default = false
+
+[[tool.params]]
+name = "archive_password"
+type = "string"
+default = ""
+
+[[tool.params]]
+name = "restore_password"
+type = "string"
+default = ""

@@ -1,0 +1,201 @@
+diff --git a/editor/scene/gui/font_config_plugin.cpp b/editor/scene/gui/font_config_plugin.cpp
+index 28b93c2..c73e917 100644
+--- a/editor/scene/gui/font_config_plugin.cpp
++++ b/editor/scene/gui/font_config_plugin.cpp
+@@ -1022,10 +1022,15 @@ void EditorPropertyFontNamesArray::_add_font(int p_option) {
+ EditorPropertyFontNamesArray::EditorPropertyFontNamesArray() {
+ 	menu = memnew(PopupMenu);
+ 	menu->add_item("Sans-Serif", 0);
++	menu->set_item_tooltip(0, String::utf8("无衬线字体（Sans-Serif）"));
+ 	menu->add_item("Serif", 1);
++	menu->set_item_tooltip(1, String::utf8("衬线字体（Serif）"));
+ 	menu->add_item("Monospace", 2);
++	menu->set_item_tooltip(2, String::utf8("等宽字体（Monospace）"));
+ 	menu->add_item("Fantasy", 3);
++	menu->set_item_tooltip(3, String::utf8("装饰字体（Fantasy）"));
+ 	menu->add_item("Cursive", 4);
++	menu->set_item_tooltip(4, String::utf8("手写字体（Cursive）"));
+ 
+ 	menu->add_separator();
+ 
+diff --git a/editor/scene/gui/theme_editor_preview.cpp b/editor/scene/gui/theme_editor_preview.cpp
+index f17bcac..a82fcb4 100644
+--- a/editor/scene/gui/theme_editor_preview.cpp
++++ b/editor/scene/gui/theme_editor_preview.cpp
+@@ -57,6 +57,10 @@
+ #include "scene/resources/packed_scene.h"
+ #include "scene/theme/theme_db.h"
+ 
++static void _set_theme_preview_tooltip(Control *p_control, const char *p_english, const char *p_chinese) {
++	p_control->set_tooltip_text(String::utf8(p_english) + String::utf8("（") + String::utf8(p_chinese) + String::utf8("）"));
++}
++
+ void ScalableContainer::_notification(int p_what) {
+ 	if (EDSCALE == 1 || p_what != NOTIFICATION_SORT_CHILDREN) {
+ 		return;
+@@ -338,9 +342,13 @@ DefaultThemeEditorPreview::DefaultThemeEditorPreview() {
+ 	first_vb->set_h_size_flags(SIZE_EXPAND_FILL);
+ 	first_vb->add_theme_constant_override("separation", 10);
+ 
+-	first_vb->add_child(memnew(Label("Label")));
++	Label *preview_label = memnew(Label("Label"));
++	_set_theme_preview_tooltip(preview_label, "Label", "标签");
++	first_vb->add_child(preview_label);
+ 
+-	first_vb->add_child(memnew(Button("Button")));
++	Button *preview_button = memnew(Button("Button"));
++	_set_theme_preview_tooltip(preview_button, "Button", "按钮");
++	first_vb->add_child(preview_button);
+ 	Button *bt = memnew(Button);
+ 	bt->set_text(TTRC("Toggle Button"));
+ 	bt->set_toggle_mode(true);
+@@ -353,17 +361,21 @@ DefaultThemeEditorPreview::DefaultThemeEditorPreview() {
+ 	Button *tb = memnew(Button);
+ 	tb->set_flat(true);
+ 	tb->set_text("Flat Button");
++	_set_theme_preview_tooltip(tb, "Flat Button", "扁平按钮");
+ 	first_vb->add_child(tb);
+ 
+ 	CheckButton *cb = memnew(CheckButton);
+ 	cb->set_text("CheckButton");
++	_set_theme_preview_tooltip(cb, "CheckButton", "复选按钮");
+ 	first_vb->add_child(cb);
+ 	CheckBox *cbx = memnew(CheckBox);
+ 	cbx->set_text("CheckBox");
++	_set_theme_preview_tooltip(cbx, "CheckBox", "复选框");
+ 	first_vb->add_child(cbx);
+ 
+ 	MenuButton *test_menu_button = memnew(MenuButton);
+ 	test_menu_button->set_text("MenuButton");
++	_set_theme_preview_tooltip(test_menu_button, "MenuButton", "菜单按钮");
+ 	test_menu_button->get_popup()->add_item(TTRC("Item"));
+ 	test_menu_button->get_popup()->add_item(TTRC("Disabled Item"));
+ 	test_menu_button->get_popup()->set_item_disabled(1, true);
+@@ -385,6 +397,7 @@ DefaultThemeEditorPreview::DefaultThemeEditorPreview() {
+ 
+ 	OptionButton *test_option_button = memnew(OptionButton);
+ 	test_option_button->add_item("OptionButton");
++	_set_theme_preview_tooltip(test_option_button, "OptionButton", "选项按钮");
+ 	test_option_button->add_separator();
+ 	test_option_button->add_item(TTRC("Has"));
+ 	test_option_button->add_item(TTRC("Many"));
+@@ -399,6 +412,7 @@ DefaultThemeEditorPreview::DefaultThemeEditorPreview() {
+ 	second_vb->add_theme_constant_override("separation", 10);
+ 	LineEdit *le = memnew(LineEdit);
+ 	le->set_text("LineEdit");
++	_set_theme_preview_tooltip(le, "LineEdit", "单行输入框");
+ 	second_vb->add_child(le);
+ 	le = memnew(LineEdit);
+ 	le->set_text(TTRC("Disabled LineEdit"));
+@@ -406,6 +420,7 @@ DefaultThemeEditorPreview::DefaultThemeEditorPreview() {
+ 	second_vb->add_child(le);
+ 	TextEdit *te = memnew(TextEdit);
+ 	te->set_text("TextEdit");
++	_set_theme_preview_tooltip(te, "TextEdit", "多行文本");
+ 	te->set_custom_minimum_size(Size2(0, 100));
+ 	second_vb->add_child(te);
+ 	second_vb->add_child(memnew(SpinBox));
+diff --git a/editor/scene/scene_tree_editor.cpp b/editor/scene/scene_tree_editor.cpp
+index ea5fd27..abc8138 100644
+--- a/editor/scene/scene_tree_editor.cpp
++++ b/editor/scene/scene_tree_editor.cpp
+@@ -772,6 +772,82 @@ void SceneTreeEditor::_queue_update_node_tooltip(Node *p_node, TreeItem *p_item)
+ 	update_node_tooltip_delay->start();
+ }
+ 
++static String _get_scene_tree_node_type_zh(const String &p_type) {
++	static const char *const type_names[][2] = {
++		{ "Node2D", "2D 节点" },
++		{ "Node3D", "3D 节点" },
++		{ "Control", "控件" },
++		{ "Panel", "面板" },
++		{ "Label", "标签" },
++		{ "Button", "按钮" },
++		{ "ColorRect", "颜色矩形" },
++		{ "TextureRect", "纹理矩形" },
++		{ "TextureButton", "纹理按钮" },
++		{ "AnimationTree", "动画树" },
++		{ "Camera2D", "2D 相机" },
++		{ "ParallaxBackground", "视差背景" },
++		{ "ParallaxLayer", "视差层" },
++		{ "GPUParticles2D", "GPU 2D 粒子" },
++		{ "CPUParticles2D", "CPU 2D 粒子" },
++		{ "Skeleton2D", "2D 骨骼" },
++		{ "Sprite2D", "2D 精灵" },
++		{ "GPUParticles3D", "GPU 3D 粒子" },
++		{ "CPUParticles3D", "CPU 3D 粒子" },
++		{ "Skeleton3D", "3D 骨骼" },
++		{ "ResourcePreloader", "资源预加载器" },
++		{ "SpriteFrames", "精灵帧" },
++		{ "GridMap", "网格地图" },
++		{ "TileMap", "瓦片地图" },
++		{ "TileMapLayer", "瓦片地图层" },
++		{ "TileSet", "瓦片集" },
++		{ "Marker2D", "2D 标记" },
++		{ "Marker3D", "3D 标记" },
++		{ "RayCast2D", "2D 射线检测" },
++		{ "RayCast3D", "3D 射线检测" },
++		{ "ShapeCast2D", "2D 形状检测" },
++		{ "ShapeCast3D", "3D 形状检测" },
++		{ "NavigationRegion2D", "2D 导航区域" },
++		{ "NavigationRegion3D", "3D 导航区域" },
++		{ "NavigationAgent2D", "2D 导航代理" },
++		{ "NavigationAgent3D", "3D 导航代理" },
++		{ "Path2D", "2D 路径" },
++		{ "Path3D", "3D 路径" },
++		{ "Line2D", "2D 线段" },
++		{ "Polygon2D", "2D 多边形" },
++		{ "WorldEnvironment", "世界环境" },
++		{ "CharacterBody2D", "2D 角色身体" },
++		{ "CharacterBody3D", "3D 角色身体" },
++		{ "RigidBody2D", "2D 刚体" },
++		{ "RigidBody3D", "3D 刚体" },
++		{ "StaticBody2D", "2D 静态身体" },
++		{ "StaticBody3D", "3D 静态身体" },
++		{ "Area2D", "2D 区域" },
++		{ "Area3D", "3D 区域" },
++		{ "CollisionShape2D", "2D 碰撞形状" },
++		{ "CollisionShape3D", "3D 碰撞形状" },
++		{ "CollisionPolygon2D", "2D 碰撞多边形" },
++		{ "CollisionPolygon3D", "3D 碰撞多边形" },
++		{ "MeshInstance3D", "3D 网格实例" },
++		{ "Sprite3D", "3D 精灵" },
++		{ "AnimatedSprite2D", "2D 动画精灵" },
++		{ "AnimatedSprite3D", "3D 动画精灵" },
++		{ "AudioStreamPlayer", "音频播放器" },
++		{ "AudioStreamPlayer2D", "2D 音频播放器" },
++		{ "AudioStreamPlayer3D", "3D 音频播放器" },
++		{ "Timer", "计时器" },
++		{ "CanvasLayer", "画布层" },
++		{ "SubViewport", "子视口" },
++		{ "SubViewportContainer", "子视口容器" },
++	};
++	const int type_count = (int)(sizeof(type_names) / sizeof(type_names[0]));
++	for (int i = 0; i < type_count; i++) {
++		if (p_type == type_names[i][0]) {
++			return String::utf8(type_names[i][1]);
++		}
++	}
++	return String();
++}
++
+ void SceneTreeEditor::_update_node_tooltip(Node *p_node, TreeItem *p_item) {
+ 	// Display the node name in all tooltips so that long node names can be previewed
+ 	// without having to rename them.
+@@ -793,7 +869,15 @@ void SceneTreeEditor::_update_node_tooltip(Node *p_node, TreeItem *p_item) {
+ 	String type_name = custom_type != StringName() ? String(custom_type) : p_node->get_class();
+ 	if (custom_type == StringName()) {
+ 		// Display-only localization: keep the real class name for scripts and paths.
+-		type_name = TTR(type_name);
++		const String translated = TTR(type_name);
++		if (translated != type_name) {
++			type_name = translated;
++		} else {
++			const String zh_name = _get_scene_tree_node_type_zh(type_name);
++			if (!zh_name.is_empty()) {
++				type_name += String::utf8("（") + zh_name + String::utf8("）");
++			}
++		}
+ 	}
+ 	tooltip += "\n" + TTR("Type:") + " " + type_name;
+ 

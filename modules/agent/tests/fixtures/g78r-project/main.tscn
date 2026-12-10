@@ -1,0 +1,56 @@
+[gd_scene load_steps=8 format=3]
+
+[ext_resource type="Script" path="res://scripts/player.gd" id="1_player"]
+[ext_resource type="Material" path="res://materials/ground.tres" id="2_ground"]
+[ext_resource type="Animation" path="res://animations/player_idle.tres" id="3_idle"]
+
+[sub_resource type="AnimationLibrary" id="AnimationLibrary_idle"]
+_data = {
+"idle": ExtResource("3_idle")
+}
+
+[sub_resource type="BoxMesh" id="BoxMesh_body"]
+size = Vector3(0.8, 1.6, 0.8)
+
+[sub_resource type="BoxMesh" id="BoxMesh_ground"]
+size = Vector3(12, 0.2, 12)
+
+[node name="Main" type="Node3D"]
+
+[node name="World" type="Node3D" parent="."]
+
+[node name="Ground" type="MeshInstance3D" parent="World"]
+mesh = SubResource("BoxMesh_ground")
+material_override = ExtResource("2_ground")
+position = Vector3(0, -0.1, 0)
+
+[node name="Player" type="CharacterBody3D" parent="."]
+script = ExtResource("1_player")
+position = Vector3(0, 1.0, 0)
+
+[node name="Body" type="MeshInstance3D" parent="Player"]
+mesh = SubResource("BoxMesh_body")
+
+[node name="AnimationPlayer" type="AnimationPlayer" parent="Player"]
+libraries = {
+"": SubResource("AnimationLibrary_idle")
+}
+
+[node name="Camera3D" type="Camera3D" parent="."]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 2.5, 7)
+current = true
+
+[node name="HUD" type="CanvasLayer" parent="."]
+
+[node name="Panel" type="Panel" parent="HUD"]
+offset_left = 24.0
+offset_top = 24.0
+offset_right = 360.0
+offset_bottom = 96.0
+
+[node name="Title" type="Label" parent="HUD/Panel"]
+offset_left = 16.0
+offset_top = 12.0
+offset_right = 320.0
+offset_bottom = 52.0
+text = "NORTHSTAR // RELEASE"

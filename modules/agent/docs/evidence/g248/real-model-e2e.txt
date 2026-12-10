@@ -1,0 +1,44 @@
+REAL_RUN=1/1
+REAL_LOG=C:\Users\MSUser\AppData\Local\Temp\real-model-e2e-t7rbg8x5\real-model.log
+REAL_CHECK=host_present PASS
+REAL_CHECK=configured PASS
+REAL_CASE=read_project STATE={"error":"","phase":"done","retry_count":0,"status":"done:stop","text":"读取结果（`res://project.godot`，共 528 字节，未截断）中 `[application]` 段为：\n\n```\nconfig/name=\"Real Model Fixture\"\n```\n\n因此 `application/config/name` 的准确值是 **Real Model Fixture**（不含引号，引号是 project.godot 的语法）。本次仅做了只读读取，未修改任何文件。","tool_calls":1}
+REAL_CHECK=read_done PASS
+REAL_CHECK=read_tools PASS
+REAL_CHECK=read_answer PASS
+REAL_CASE=search_needle STATE={"error":"","phase":"done","retry_count":0,"status":"done:stop","text":"我用 `workspace_search` 搜索了 `ORANGE_LANTERN_42`，找到 1 处匹配：\n\n- 文件路径：`res://notes.txt`\n- 位置：第 1 行，第 19 列\n- 内容预览：`REAL_MODEL_MARKER=ORANGE_LANTERN_42`\n\n这次只做了搜索和只读查询，没有修改任何文件。","tool_calls":1}
+REAL_CHECK=search_done PASS
+REAL_CHECK=search_tools PASS
+REAL_CHECK=search_answer PASS
+REAL_CASE=query_scene STATE={"error":"","phase":"done","retry_count":0,"status":"done:stop","text":"已按要求用 `scene_query` 查询 `res://main_scene.tscn`（depth 1），结果如下：\n\n- 根节点：`Main`（类型 `Node3D`）\n- 子节点：`Box`（类型 `MeshInstance3D`）\n\n本次为只读查询，未修改任何工程文件。","tool_calls":1}
+REAL_CHECK=query_done PASS
+REAL_CHECK=query_tools PASS
+REAL_CHECK=query_answer PASS
+REAL_CASE=create_node STATE={"error":"","phase":"done","retry_count":0,"status":"done:stop","text":"已完成，未保存。\n\n执行结果：\n1. `scene_open`：`res://main_scene.tscn` 原本已打开且为当前编辑场景（`currently_open: true`、`currently_edited: true`），根节点为 `/root/Main`（Main，Node3D）。\n2. `scene_mutate`（`scene_path: res://main_scene.tscn`）：创建操作生效，`applied: true`，在 `/root/Main` 下新建 `AgentProbe`（Node3D），`undo_seq: 1`，`scene_version: 2`。\n3. `scene_query`（编辑中场景，depth 2）：节点列表为 `/root/Main`、`/root/Main/Box`（MeshInstance3D）、`/root/Main/AgentProbe`（Node3D），因此 **AgentProbe 确实存在**，是 Main 的子节点，`children_count` 为 0。\n\n按照要求没有调用任何保存操作，该节点仅存在于当前编辑会话中（处于未保存的编辑状态）。另外说明：项目未配置团队策略（`agent_team` 返回 `unsupported`），因此本次改动由我直接执行。需要我撤销或保存时告诉我即可。","tool_calls":4}
+REAL_CHECK=create_done PASS
+REAL_CHECK=create_tools PASS
+REAL_CHECK=create_live_node PASS
+REAL_CHECK=create_answer PASS
+REAL_CHECK=create_undo_removed PASS
+REAL_CASE=rotate_box STATE={"error":"","phase":"done","retry_count":0,"status":"max_steps","text":"","tool_calls":2}
+REAL_CHECK=rotate_done PASS
+REAL_CHECK=rotate_tools PASS
+REAL_CHECK=rotate_applied PASS
+REAL_CHECK=rotate_answer PASS
+REAL_CHECK=rotate_undo_restored PASS
+REAL_CASE=long_horizon STATE={"error":"","phase":"done","retry_count":0,"status":"done:stop","text":"已完成操作。\n\n**做了什么**\n1. 打开 `res://main_scene.tscn`，发现已经处于打开且为当前编辑场景的状态，因此没有重新加载。\n2. 以 `scene_path` 为 `res://main_scene.tscn` 调用一次 `scene_mutate`，共包含 2 个 create 操作，两个节点都创建在 `/root/Main` 下：\n   - `AgentRoot`，类型 `Node3D`，`position = (1, 2, 3)`\n   - `AgentChild`，类型 `Node3D`，`position = (-1, 0, 2)`\n   返回 `applied: true`、`operations: 2`、`undo_seq: 2`，且没有警告。\n3. 用 `scene_query`（`depth: 2`，未指定 `scene_path`，因此查询当前编辑场景）回读，结果为 `source: edited_scene`、`scene_version: 6`、`/root/Main` 的子节点数为 3。\n\n**两个节点的路径**\n- `/root/Main/AgentRoot`\n- `/root/Main/AgentChild`\n\n两者均为 `Node3D`、无子节点；`/root/Main/Box`（`MeshInstance3D`）保持不变。\n\n**注意**\n- 按要求**未保存**：场景仍处于未保存状态（改动已进入编辑器 undo 历史，`undo_seq = 2`，若要回退可用 undo）。\n- 另需说明：我按主代理流程先调用了 `agent_team action=catalog` 想选取能力域，但本项目未配置团队策略（返回 `unsupported: no team policy is configured for this project`），无法派工；当前权限档位为“可写”，所以这一小步改动由我直接执行，没有绕过团队限制。如果你希望后续工程改动改由团队执行，需要为该工程添加 `.agent/team_policy.json`。","tool_calls":5}
+REAL_CHECK=long_done PASS
+REAL_CHECK=long_tools PASS
+REAL_CHECK=long_root PASS
+REAL_CHECK=long_child PASS
+REAL_CHECK=long_answer PASS
+REAL_CHECK=long_undo_removed PASS
+REAL_CASE=chat_chinese STATE={"error":"","phase":"done","retry_count":0,"status":"done:stop","text":"可以，我能用简体中文和你对话。","tool_calls":0}
+REAL_CHECK=chat_done PASS
+REAL_CHECK=chat_no_tools PASS
+REAL_CHECK=chat_chinese PASS
+REAL_FAILURES=0
+REAL_RESULT=PASS
+REAL_RESULT=PASS
+REAL_PROJECT=C:\Users\MSUser\AppData\Local\Temp\real-model-e2e-t7rbg8x5\project
+REAL_RUNS=1 PASSED=1

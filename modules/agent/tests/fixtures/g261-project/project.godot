@@ -1,0 +1,14 @@
+; G261 runtime audio management and level fixture.
+
+config_version=5
+
+[application]
+
+config/name="G261 Audio Management"
+run/main_scene="res://g261_audio.tscn"
+config/features=PackedStringArray("4.8")
+
+[rendering]
+
+renderer/rendering_method="gl_compatibility"
+renderer/rendering_method.mobile="gl_compatibility"

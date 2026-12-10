@@ -1,0 +1,86 @@
+# script.* 工具契约。G19 只暴露一个高层运行入口；写脚本仍走 workspace.apply_patch。
+schema = 1
+
+[[tool]]
+name = "script.run"
+summary = "Instantiate a res:// GDScript and call one method on it in the editor process"
+capability = "editor.control"
+tier = "T3"
+thread = "main"
+editor_only = true
+header = "script/script_tools.h"
+impl = "tool_script_run"
+
+[[tool.params]]
+name = "path"
+type = "string"
+required = true
+
+[[tool.params]]
+name = "method"
+type = "string"
+default = "run"
+
+[[tool.params]]
+name = "args"
+type = "array"
+default = []
+
+[[tool]]
+name = "script.rename_symbol"
+summary = "Rename a GDScript identifier across project .gd files with dry-run, confirmation and rollback"
+capability = "workspace.write"
+tier = "T2"
+thread = "main"
+dry_run = true
+requires_confirmation = true
+header = "script/script_tools.h"
+impl = "tool_script_rename_symbol"
+
+[[tool.params]]
+name = "old"
+type = "string"
+required = true
+
+[[tool.params]]
+name = "new"
+type = "string"
+required = true
+
+[[tool.params]]
+name = "paths"
+type = "array_string"
+default = []
+
+[[tool.params]]
+name = "exclude"
+type = "array_string"
+default = []
+
+[[tool.params]]
+name = "language"
+type = "string"
+default = "gdscript"
+
+[[tool]]
+name = "script.format"
+summary = "Normalize GDScript line endings, trailing whitespace and consecutive blank lines with dry-run, preview, confirmation and rollback"
+capability = "workspace.write"
+tier = "T2"
+thread = "main"
+dry_run = true
+requires_confirmation = true
+header = "script/script_tools.h"
+impl = "tool_script_format"
+
+[[tool.params]]
+name = "paths"
+type = "array_string"
+required = true
+
+[[tool.params]]
+name = "mode"
+type = "string"
+default = "whitespace"
+description = "only whitespace formatting is supported"
+enum = ["whitespace"]

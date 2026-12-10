@@ -1,0 +1,2 @@
+REAL_MODEL_MARKER=ORANGE_LANTERN_42
+project=Real Model Fixture

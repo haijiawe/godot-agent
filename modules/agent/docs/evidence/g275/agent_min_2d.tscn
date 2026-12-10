@@ -1,0 +1,10 @@
+[gd_scene format=3]
+
+[node name="AgentMin2D" type="Node2D" unique_id=957665772]
+
+[node name="Panel" type="ColorRect" parent="." unique_id=95709173]
+offset_left = 80.0
+offset_top = 80.0
+offset_right = 240.0
+offset_bottom = 200.0
+color = Color(0.2, 0.7, 0.9, 1)

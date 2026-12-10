@@ -1,0 +1,16 @@
+G101_PASS=autoplay_victory {"damage_taken": 823.0, "hp": 90.0, "kills": 103, "max_hp": 200.0, "phase": "victory", "run_time": 421.8, "score": 94320, "victory": true, "wave": 8, "waves_cleared": 8}
+G101_PASS=autoplay_phase_victory {"damage_taken": 823.0, "hp": 90.0, "kills": 103, "max_hp": 200.0, "phase": "victory", "run_time": 421.8, "score": 94320, "victory": true, "wave": 8, "waves_cleared": 8}
+G101_PASS=autoplay_wave_eight {"damage_taken": 823.0, "hp": 90.0, "kills": 103, "max_hp": 200.0, "phase": "victory", "run_time": 421.8, "score": 94320, "victory": true, "wave": 8, "waves_cleared": 8}
+G101_PASS=autoplay_hp_positive {"damage_taken": 823.0, "hp": 90.0, "kills": 103, "max_hp": 200.0, "phase": "victory", "run_time": 421.8, "score": 94320, "victory": true, "wave": 8, "waves_cleared": 8}
+G101_PASS=autoplay_score_positive {"damage_taken": 823.0, "hp": 90.0, "kills": 103, "max_hp": 200.0, "phase": "victory", "run_time": 421.8, "score": 94320, "victory": true, "wave": 8, "waves_cleared": 8}
+G101_PASS=autoplay_five_to_eight_minutes {"damage_taken": 823.0, "hp": 90.0, "kills": 103, "max_hp": 200.0, "phase": "victory", "run_time": 421.8, "score": 94320, "victory": true, "wave": 8, "waves_cleared": 8}
+G101_PASS=autoplay_kills_positive {"damage_taken": 823.0, "hp": 90.0, "kills": 103, "max_hp": 200.0, "phase": "victory", "run_time": 421.8, "score": 94320, "victory": true, "wave": 8, "waves_cleared": 8}
+G101_PASS=autoplay_exit_zero {"returncode": 0}
+G101_PASS=autoplay_no_script_errors {"log": "C:\\Users\\MSUser\\AppData\\Local\\Temp\\g101-autoplay.log"}
+G101_PASS=autoplay_no_engine_errors {"log": "C:\\Users\\MSUser\\AppData\\Local\\Temp\\g101-autoplay.log"}
+G101_PASS=autoplay_screenshot {"path": "C:\\Users\\MSUser\\AppData\\Roaming\\Godot\\app_userdata\\Null Signal G101\\g101_autoplay.png"}
+G101_PASS=autoplay_screenshot_copied {"path": "E:\\GitHub\\我的项目\\godot-agent-v2-wt\\docs\\images\\g101-victory.png"}
+G101_AUTOPLAY_RESULT={"damage_taken": 823.0, "hp": 90.0, "kills": 103, "max_hp": 200.0, "phase": "victory", "run_time": 421.8, "score": 94320, "victory": true, "wave": 8, "waves_cleared": 8}
+G101_AUTOPLAY_LOG=C:\Users\MSUser\AppData\Local\Temp\g101-autoplay.log
+G101_AUTOPLAY_SHOT=E:\GitHub\我的项目\godot-agent-v2-wt\docs\images\g101-victory.png
+G101_AUTOPLAY_CHECKS=12 FAILED=0

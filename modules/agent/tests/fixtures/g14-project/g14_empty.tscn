@@ -1,0 +1,6 @@
+[gd_scene format=3]
+
+; G14 empty fixture: AnimationPlayer without an animation library.
+[node name="Main" type="Node2D"]
+
+[node name="AnimationPlayer" type="AnimationPlayer" parent="."]

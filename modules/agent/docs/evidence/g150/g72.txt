@@ -1,0 +1,2 @@
+G72_LOG=C:\Users\MSUser\AppData\Local\Temp\g72-approval-5gajf23i\g72.log
+G72_RESULT=PASS

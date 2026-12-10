@@ -1,0 +1,11 @@
+{
+  "version": 1,
+  "build": {
+    "cwd": ".",
+    "command": ["D:/Dev/Python315/python.exe", "-c", "print('G155_BUILD_OK')"]
+  },
+  "test": {
+    "cwd": ".",
+    "command": ["D:/Dev/Python315/python.exe", "-c", "print('G155_TEST_OK')"]
+  }
+}

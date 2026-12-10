@@ -1,0 +1,7 @@
+G165_PHASE1_CHECKS=26
+G165_PHASE1_REQUESTS=6
+G165_PHASE1_LOG=C:\Users\MSUser\AppData\Local\Temp\g165-team-queue-ghp8ooos\project\g165-phase1.log
+G165_PHASE2_CHECKS=28
+G165_PHASE2_REQUESTS=2
+G165_PHASE2_LOG=C:\Users\MSUser\AppData\Local\Temp\g165-team-queue-ghp8ooos\project\g165-phase2.log
+G165_TOTAL_CHECKS=54

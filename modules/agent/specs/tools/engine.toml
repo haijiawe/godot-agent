@@ -1,0 +1,380 @@
+# engine.* 高层反射工具。ClassDB 读取、一次性调用，以及 engine.object
+# 的持久句柄/统一对象层（游离对象、场景节点、资源、编辑器单例）。
+schema = 1
+
+[[tool]]
+name = "engine.classdb"
+summary = "List or describe ClassDB classes, methods, properties, signals and constants"
+capability = "editor.read"
+tier = "T1"
+thread = "main"
+editor_only = true
+header = "engine/engine_tools.h"
+impl = "tool_engine_classdb"
+
+[[tool.params]]
+name = "action"
+type = "string"
+default = "list"
+
+[[tool.params]]
+name = "query"
+type = "string"
+default = ""
+
+[[tool.params]]
+name = "instantiable_only"
+type = "bool"
+default = false
+
+[[tool.params]]
+name = "limit"
+type = "int"
+default = 200
+min = 1
+max = 1000
+
+[[tool.params]]
+name = "class"
+type = "string"
+default = ""
+
+[[tool.params]]
+name = "include_inherited"
+type = "bool"
+default = true
+
+[[tool.params]]
+name = "include_methods"
+type = "bool"
+default = true
+
+[[tool.params]]
+name = "include_properties"
+type = "bool"
+default = true
+
+[[tool.params]]
+name = "include_signals"
+type = "bool"
+default = true
+
+[[tool.params]]
+name = "include_constants"
+type = "bool"
+default = true
+
+[[tool]]
+name = "engine.call"
+summary = "Instantiate a ClassDB class, optionally set properties, and call one method"
+capability = "editor.control"
+tier = "T3"
+thread = "main"
+editor_only = true
+dry_run = true
+header = "engine/engine_tools.h"
+impl = "tool_engine_call"
+
+[[tool.params]]
+name = "class"
+type = "string"
+required = true
+
+[[tool.params]]
+name = "method"
+type = "string"
+required = true
+
+[[tool.params]]
+name = "args"
+type = "array"
+default = []
+
+[[tool.params]]
+name = "properties"
+type = "object"
+
+[[tool]]
+name = "engine.object"
+summary = "Create, attach, inspect, read, write, call and release persistent engine objects (nodes, resources, editor and server singletons); every handle-taking action also accepts name/path and resolves first"
+capability = "editor.control"
+tier = "T3"
+thread = "main"
+editor_only = true
+dry_run = true
+header = "engine/engine_tools.h"
+impl = "tool_engine_object"
+
+[[tool.params]]
+name = "action"
+type = "string"
+default = "call"
+
+[[tool.params]]
+name = "kind"
+type = "string"
+default = "auto"
+description = "auto resolves node/resource; editor and singleton address engine singletons"
+enum = ["auto", "editor", "node", "resource", "singleton"]
+
+[[tool.params]]
+name = "path"
+type = "string"
+default = ""
+
+[[tool.params]]
+name = "name"
+type = "string"
+default = ""
+
+[[tool.params]]
+name = "handle"
+type = "int"
+description = "handle from create/attach/list; optional for get/set/call/inspect/release when name or path is given"
+
+[[tool.params]]
+name = "class"
+type = "string"
+default = ""
+
+[[tool.params]]
+name = "properties"
+type = "object"
+
+[[tool.params]]
+name = "names"
+type = "array"
+
+[[tool.params]]
+name = "method"
+type = "string"
+default = ""
+
+[[tool.params]]
+name = "args"
+type = "array"
+
+[[tool.params]]
+name = "limit"
+type = "int"
+default = 100
+min = 1
+max = 256
+
+[[tool.params]]
+name = "handle_objects"
+type = "bool"
+default = true
+
+[[tool]]
+name = "engine.quit"
+summary = "Quit the current Godot process with an optional exit code"
+capability = "runtime.control"
+tier = "T3"
+thread = "main"
+dry_run = true
+requires_confirmation = true
+header = "engine/engine_tools.h"
+impl = "tool_engine_quit"
+
+[[tool.params]]
+name = "exit_code"
+type = "int"
+default = 0
+min = 0
+max = 255
+
+[[tool]]
+name = "engine.settings"
+summary = "Read, list or change ProjectSettings or EditorSettings; set is confirmed and can save"
+capability = "editor.control"
+tier = "T3"
+thread = "main"
+dry_run = true
+editor_only = true
+header = "engine/engine_tools.h"
+impl = "tool_engine_settings"
+
+[[tool.params]]
+name = "action"
+type = "string"
+default = "get"
+
+[[tool.params]]
+name = "scope"
+type = "string"
+default = "project"
+description = "project changes ProjectSettings; editor changes editor preferences in the editor process"
+enum = ["project", "editor"]
+
+[[tool.params]]
+name = "key"
+type = "string"
+default = ""
+
+[[tool.params]]
+name = "value"
+type = "string"
+default = ""
+
+[[tool.params]]
+name = "value_type"
+type = "string"
+default = "json"
+
+[[tool.params]]
+name = "save"
+type = "bool"
+default = true
+
+[[tool.params]]
+name = "prefix"
+type = "string"
+default = ""
+
+[[tool.params]]
+name = "limit"
+type = "int"
+default = 100
+min = 1
+max = 512
+
+[[tool.params]]
+name = "include_values"
+type = "bool"
+default = true
+
+[[tool]]
+name = "engine.render"
+summary = "Read or apply live Viewport render settings (MSAA, TAA, 3D scaling, LOD, debanding)"
+capability = "editor.control"
+tier = "T2"
+thread = "main"
+dry_run = true
+header = "engine/engine_tools.h"
+impl = "tool_engine_render"
+
+[[tool.params]]
+name = "action"
+type = "string"
+default = "get"
+
+[[tool.params]]
+name = "viewport"
+type = "string"
+default = "root"
+
+[[tool.params]]
+name = "msaa_2d"
+type = "int"
+default = -1
+min = -1
+max = 3
+
+[[tool.params]]
+name = "msaa_3d"
+type = "int"
+default = -1
+min = -1
+max = 3
+
+[[tool.params]]
+name = "screen_space_aa"
+type = "int"
+default = -1
+min = -1
+max = 2
+
+[[tool.params]]
+name = "use_taa"
+type = "bool"
+
+[[tool.params]]
+name = "use_debanding"
+type = "bool"
+
+[[tool.params]]
+name = "scaling_3d_mode"
+type = "int"
+default = -1
+min = -1
+max = 2
+
+[[tool.params]]
+name = "scaling_3d_scale"
+type = "float"
+default = -1.0
+
+[[tool.params]]
+name = "mesh_lod_threshold"
+type = "float"
+default = -1.0
+
+[[tool]]
+name = "engine.build"
+summary = "Start, poll, log, cancel or detect a configured engine build/test process, C# project, or GDExtension"
+capability = "editor.control"
+tier = "T3"
+thread = "main"
+editor_only = true
+dry_run = true
+header = "engine/engine_tools.h"
+impl = "tool_engine_build"
+
+[[tool.params]]
+name = "action"
+type = "string"
+default = "status"
+description = "detect inspects csproj/gdextension/SConstruct and toolchains; start runs a configured or auto-detected pipeline; status/log/cancel use job_id"
+enum = ["start", "status", "log", "cancel", "config", "detect"]
+
+[[tool.params]]
+name = "pipeline"
+type = "string"
+default = "build"
+description = "build/test read .agent/engine.json; dotnet/gdextension resolve their command from the project without a config file"
+enum = ["build", "test", "dotnet", "gdextension"]
+
+[[tool.params]]
+name = "job_id"
+type = "int"
+default = 0
+description = "job returned by start; 0 means the latest job in this editor process"
+
+[[tool.params]]
+name = "max_lines"
+type = "int"
+default = 80
+min = 1
+max = 300
+
+[[tool]]
+name = "engine.relaunch"
+summary = "Start a new Godot process with explicit startup arguments; optionally quit the current process"
+capability = "runtime.control"
+tier = "T3"
+thread = "main"
+dry_run = true
+requires_confirmation = true
+header = "engine/engine_tools.h"
+impl = "tool_engine_relaunch"
+
+[[tool.params]]
+name = "args"
+type = "array_string"
+default = []
+
+[[tool.params]]
+name = "project_path"
+type = "string"
+default = ""
+
+[[tool.params]]
+name = "quit_current"
+type = "bool"
+default = false
+
+[[tool.params]]
+name = "open_console"
+type = "bool"
+default = false

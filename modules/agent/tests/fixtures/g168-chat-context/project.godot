@@ -1,0 +1,14 @@
+; Engine configuration file.
+
+config_version=5
+
+[application]
+
+config/name="G168 Chat Context"
+config/use_custom_user_dir=true
+config/custom_user_dir_name="g168_chat_context_probe"
+config/features=PackedStringArray("4.8")
+
+[editor_plugins]
+
+enabled=PackedStringArray("res://addons/g168_probe/plugin.cfg")

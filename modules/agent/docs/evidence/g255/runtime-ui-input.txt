@@ -1,0 +1,136 @@
+G255 runtime.ui focus/type/scroll
+
+== build ==
+Ranlib Library bin\obj\modules\module_agent.windows.editor.x86_64.lib ...
+Linking Program bin\godot.windows.editor.x86_64.exe ...
+  正在创建库 bin\godot.windows.editor.x86_64.lib 和对象 bin\godot.windows.editor.x86_64.exp
+Linking Program bin\godot.windows.editor.x86_64.console.exe ...
+scons: done building targets.
+INFO: Time elapsed: 00:01:21.70
+
+== check ==
+[1/4] layout
+layout: OK
+[2/4] tool contracts
+tool-contracts: OK (121 tools, 12 capabilities)
+[3/4] team scopes
+team scopes: animation     9 shared + 14 bundles =  29 tools
+team scopes: art           9 shared + 23 bundles =  45 tools
+team scopes: audio         9 shared + 18 bundles =  34 tools
+team scopes: combat        9 shared + 27 bundles =  59 tools
+team scopes: concept       9 shared + 11 bundles =  25 tools
+team scopes: designer      9 shared + 12 bundles =  28 tools
+team scopes: engine-dev    9 shared + 21 bundles =  44 tools
+team scopes: environment   9 shared + 24 bundles =  52 tools
+team scopes: godot         9 shared + 29 bundles =  63 tools
+team scopes: level         9 shared + 19 bundles =  42 tools
+team scopes: localization  9 shared +  9 bundles =  24 tools
+team scopes: model-3d      9 shared + 18 bundles =  36 tools
+team scopes: narrative     9 shared + 11 bundles =  28 tools
+team scopes: numeric       9 shared + 20 bundles =  39 tools
+team scopes: orchestrator  9 shared + 10 bundles =  26 tools
+team scopes: performance   9 shared + 16 bundles =  40 tools
+team scopes: program-lead  9 shared + 22 bundles =  43 tools
+team scopes: qa            9 shared + 15 bundles =  39 tools
+team scopes: release       9 shared + 11 bundles =  27 tools
+team scopes: server        9 shared + 21 bundles =  51 tools
+team scopes: tech-art      9 shared + 20 bundles =  41 tools
+team scopes: ui            9 shared + 21 bundles =  43 tools
+team scopes: vfx           9 shared + 16 bundles =  35 tools
+team scopes: 23 roles, 121 tools, 121 reachable, 57 bundles (51 shared / 6 exclusive)
+team scopes: snapshot OK (tests\fixtures\g250-team-scopes\team_scopes_game.json)
+team scopes: OK
+[4/4] python syntax
+python syntax: OK (182 files)
+checks: OK
+
+== direct endpoint ==
+G67_PASS=ready
+G67_PASS=ui_query_ok
+G67_PASS=ui_query_finds_controls
+G67_PASS=ui_query_button_class
+G67_PASS=ui_query_button_text
+G67_PASS=ui_query_button_visible
+G67_PASS=ui_query_button_enabled
+G67_PASS=ui_query_button_rect
+G67_PASS=ui_query_button_center
+G67_PASS=ui_query_disabled_flag
+G67_PASS=ui_query_visible_only_hides_hidden
+G67_PASS=ui_query_visible_only_false_includes_hidden
+G67_PASS=ui_query_text_filter
+G67_PASS=ui_query_type_filter
+G67_PASS=ui_focus_ok
+G67_PASS=ui_focus_dry_run
+G67_PASS=ui_focus_dry_run_does_not_focus
+G67_PASS=ui_focus_non_focusable_rejected
+G67_PASS=ui_type_dry_run
+G67_PASS=ui_type_dry_run_keeps_text
+G67_PASS=ui_type_ok
+G67_PASS=ui_type_replaces_text
+G67_PASS=ui_type_submitted
+G67_PASS=ui_type_reaches_text_submitted
+G67_PASS=ui_type_submit_action
+G67_PASS=ui_type_appends_at_caret
+G67_PASS=ui_type_non_text_rejected
+G67_PASS=ui_scroll_initial_position
+G67_PASS=ui_scroll_dry_run
+G67_PASS=ui_scroll_child_into_view
+G67_PASS=ui_scroll_absolute
+G67_PASS=ui_scroll_delta
+G67_PASS=ui_scroll_uses_ancestor_container
+G67_PASS=ui_scroll_rejects_foreign_child
+G67_PASS=ui_query_missing_root
+G67_PASS=ui_click_hidden_rejected
+G67_PASS=ui_click_disabled_rejected
+G67_PASS=ui_click_mouse_filter_ignore_rejected
+G67_PASS=ui_click_zero_size_rejected
+G67_PASS=ui_query_sees_subviewport_control
+G67_PASS=ui_click_subviewport_supported
+G67_PASS=ui_click_non_control_rejected
+G67_PASS=ui_click_missing_target
+G67_PASS=ui_click_dry_run
+G67_PASS=ui_click_dry_run_does_not_click
+G67_PASS=ui_click_dry_run_leaves_game_unchanged
+G67_PASS=ui_click_ok
+G67_PASS=ui_click_left_button
+G67_PASS=ui_click_reached_button
+G67_PASS=ui_click_action_payload
+G67_PASS=ui_click_rejects_wheel
+G67_PASS=drag_ok
+G67_PASS=drag_steps_echo
+G67_PASS=drag_motion_event_count
+G67_PASS=drag_press_release
+G67_PASS=drag_pressed_once
+G67_PASS=drag_sent_motion_steps
+G67_PASS=drag_finished_at_target
+G67_PASS=drag_missing_from_rejected
+G67_PASS=drag_rejects_wheel
+G67_PASS=release_all_preserves_game_state
+G67_PASS=quit_ok
+G67_PASS=game_exit_clean
+G67_RESULT=PASS checks=63 failed=0
+
+== tool layer ==
+EDITOR_LOG=C:\Users\MSUser\AppData\Local\Temp\g11-v2-hy66d2ti\engine.log
+PASS runtime.ui is visible in danger tier
+PASS game started through runtime.run
+PASS game runtime reached ready
+PASS runtime.ui query returns live Controls
+PASS runtime.ui query reports text
+PASS runtime.ui query reports disabled
+PASS runtime.ui dry-run reports would_click
+PASS runtime.ui dry-run does not click
+PASS runtime.ui click succeeds
+PASS runtime.ui click reached Button.pressed
+PASS runtime.ui click action payload
+PASS runtime.ui focus succeeds
+PASS runtime.ui type succeeds
+PASS runtime.ui type reaches text_submitted
+PASS runtime.ui scroll succeeds
+PASS runtime.input drag succeeds
+PASS drag reports press and release
+PASS drag pressed once
+PASS drag delivered motion steps
+PASS drag ended at target
+PASS runtime run stopped
+G67_TOOL_RESULT=PASS checks=21 failed=0

@@ -1,0 +1,494 @@
+{
+  "data": {
+    "action": "query",
+    "controls": [
+      {
+        "center": [
+          640.0,
+          360.0
+        ],
+        "class": "Control",
+        "disabled": false,
+        "focus_mode": 0,
+        "font_color": [
+          0.0,
+          0.0,
+          0.0,
+          1.0
+        ],
+        "font_size": 15,
+        "mouse_filter": 0,
+        "name": "Root",
+        "path": "/root/Game/UI/Root",
+        "rect": [
+          0.0,
+          0.0,
+          1280.0,
+          720.0
+        ],
+        "text": "",
+        "visible": true,
+        "visible_in_tree": true
+      },
+      {
+        "center": [
+          640.0,
+          360.0
+        ],
+        "class": "Control",
+        "disabled": false,
+        "focus_mode": 0,
+        "font_color": [
+          0.0,
+          0.0,
+          0.0,
+          1.0
+        ],
+        "font_size": 15,
+        "mouse_filter": 0,
+        "name": "TitlePanel",
+        "path": "/root/Game/UI/Root/TitlePanel",
+        "rect": [
+          0.0,
+          0.0,
+          1280.0,
+          720.0
+        ],
+        "text": "",
+        "visible": true,
+        "visible_in_tree": true
+      },
+      {
+        "center": [
+          640.0,
+          360.0
+        ],
+        "class": "TextureRect",
+        "disabled": false,
+        "focus_mode": 0,
+        "font_color": [
+          0.0,
+          0.0,
+          0.0,
+          1.0
+        ],
+        "font_size": 15,
+        "mouse_filter": 2,
+        "name": "TitleArt",
+        "path": "/root/Game/UI/Root/TitlePanel/TitleArt",
+        "rect": [
+          0.0,
+          0.0,
+          1280.0,
+          720.0
+        ],
+        "text": "",
+        "visible": true,
+        "visible_in_tree": true
+      },
+      {
+        "center": [
+          640.0,
+          360.0
+        ],
+        "class": "ColorRect",
+        "disabled": false,
+        "focus_mode": 0,
+        "font_color": [
+          0.0,
+          0.0,
+          0.0,
+          1.0
+        ],
+        "font_size": 15,
+        "mouse_filter": 2,
+        "name": "Backdrop",
+        "path": "/root/Game/UI/Root/TitlePanel/Backdrop",
+        "rect": [
+          0.0,
+          0.0,
+          1280.0,
+          720.0
+        ],
+        "text": "",
+        "visible": true,
+        "visible_in_tree": true
+      },
+      {
+        "center": [
+          640.0,
+          360.0
+        ],
+        "class": "CenterContainer",
+        "disabled": false,
+        "focus_mode": 0,
+        "font_color": [
+          0.0,
+          0.0,
+          0.0,
+          1.0
+        ],
+        "font_size": 15,
+        "mouse_filter": 1,
+        "name": "Center",
+        "path": "/root/Game/UI/Root/TitlePanel/Center",
+        "rect": [
+          0.0,
+          0.0,
+          1280.0,
+          720.0
+        ],
+        "text": "",
+        "visible": true,
+        "visible_in_tree": true
+      },
+      {
+        "center": [
+          640.0,
+          360.0
+        ],
+        "class": "VBoxContainer",
+        "disabled": false,
+        "focus_mode": 0,
+        "font_color": [
+          0.0,
+          0.0,
+          0.0,
+          1.0
+        ],
+        "font_size": 15,
+        "mouse_filter": 1,
+        "name": "Box",
+        "path": "/root/Game/UI/Root/TitlePanel/Center/Box",
+        "rect": [
+          380.0,
+          109.0,
+          520.0,
+          502.0
+        ],
+        "text": "",
+        "visible": true,
+        "visible_in_tree": true
+      },
+      {
+        "center": [
+          640.0,
+          148.5
+        ],
+        "class": "Label",
+        "disabled": false,
+        "focus_mode": 0,
+        "font_color": [
+          0.403921574354172,
+          0.909803926944733,
+          0.976470589637756,
+          1.0
+        ],
+        "font_size": 62,
+        "mouse_filter": 2,
+        "name": "Title",
+        "path": "/root/Game/UI/Root/TitlePanel/Center/Box/Title",
+        "rect": [
+          380.0,
+          109.0,
+          520.0,
+          79.0
+        ],
+        "text": "NULL SIGNAL",
+        "visible": true,
+        "visible_in_tree": true
+      },
+      {
+        "center": [
+          640.0,
+          209.0
+        ],
+        "class": "Label",
+        "disabled": false,
+        "focus_mode": 0,
+        "font_color": [
+          0.490196079015732,
+          0.82745099067688,
+          0.988235294818878,
+          1.0
+        ],
+        "font_size": 18,
+        "mouse_filter": 2,
+        "name": "Subtitle",
+        "path": "/root/Game/UI/Root/TitlePanel/Center/Box/Subtitle",
+        "rect": [
+          380.0,
+          197.0,
+          520.0,
+          24.0
+        ],
+        "text": "G101  ·  EIGHT WAVES  ·  TWO BOSSES",
+        "visible": true,
+        "visible_in_tree": true
+      },
+      {
+        "center": [
+          640.0,
+          240.0
+        ],
+        "class": "Label",
+        "disabled": false,
+        "focus_mode": 0,
+        "font_color": [
+          0.580392181873322,
+          0.639215707778931,
+          0.721568644046783,
+          1.0
+        ],
+        "font_size": 15,
+        "mouse_filter": 2,
+        "name": "HighScore",
+        "path": "/root/Game/UI/Root/TitlePanel/Center/Box/HighScore",
+        "rect": [
+          380.0,
+          230.0,
+          520.0,
+          20.0
+        ],
+        "text": "HIGH SCORE 012580",
+        "visible": true,
+        "visible_in_tree": true
+      },
+      {
+        "center": [
+          640.0,
+          266.0
+        ],
+        "class": "Control",
+        "disabled": false,
+        "focus_mode": 0,
+        "font_color": [
+          0.0,
+          0.0,
+          0.0,
+          1.0
+        ],
+        "font_size": 15,
+        "mouse_filter": 0,
+        "name": "@Control@2",
+        "path": "/root/Game/UI/Root/TitlePanel/Center/Box/@Control@2",
+        "rect": [
+          380.0,
+          259.0,
+          520.0,
+          14.0
+        ],
+        "text": "",
+        "visible": true,
+        "visible_in_tree": true
+      },
+      {
+        "center": [
+          640.0,
+          305.0
+        ],
+        "class": "Button",
+        "disabled": false,
+        "focus_mode": 2,
+        "font_color": [
+          0.874509811401367,
+          0.968627452850342,
+          1.0,
+          1.0
+        ],
+        "font_size": 18,
+        "mouse_filter": 0,
+        "name": "ContinueButton",
+        "path": "/root/Game/UI/Root/TitlePanel/Center/Box/ContinueButton",
+        "rect": [
+          490.0,
+          282.0,
+          300.0,
+          46.0
+        ],
+        "text": "CONTINUE CHECKPOINT",
+        "visible": true,
+        "visible_in_tree": true
+      },
+      {
+        "center": [
+          640.0,
+          360.0
+        ],
+        "class": "Button",
+        "disabled": false,
+        "focus_mode": 2,
+        "font_color": [
+          0.874509811401367,
+          0.968627452850342,
+          1.0,
+          1.0
+        ],
+        "font_size": 18,
+        "mouse_filter": 0,
+        "name": "StartButton",
+        "path": "/root/Game/UI/Root/TitlePanel/Center/Box/StartButton",
+        "rect": [
+          490.0,
+          337.0,
+          300.0,
+          46.0
+        ],
+        "text": "START RUN",
+        "visible": true,
+        "visible_in_tree": true
+      },
+      {
+        "center": [
+          640.0,
+          415.0
+        ],
+        "class": "Button",
+        "disabled": false,
+        "focus_mode": 2,
+        "font_color": [
+          0.874509811401367,
+          0.968627452850342,
+          1.0,
+          1.0
+        ],
+        "font_size": 18,
+        "mouse_filter": 0,
+        "name": "DifficultyButton",
+        "path": "/root/Game/UI/Root/TitlePanel/Center/Box/DifficultyButton",
+        "rect": [
+          490.0,
+          392.0,
+          300.0,
+          46.0
+        ],
+        "text": "MODE  HARD",
+        "visible": true,
+        "visible_in_tree": true
+      },
+      {
+        "center": [
+          640.0,
+          470.0
+        ],
+        "class": "Button",
+        "disabled": false,
+        "focus_mode": 2,
+        "font_color": [
+          0.874509811401367,
+          0.968627452850342,
+          1.0,
+          1.0
+        ],
+        "font_size": 18,
+        "mouse_filter": 0,
+        "name": "TitleSettingsButton",
+        "path": "/root/Game/UI/Root/TitlePanel/Center/Box/TitleSettingsButton",
+        "rect": [
+          490.0,
+          447.0,
+          300.0,
+          46.0
+        ],
+        "text": "SETTINGS",
+        "visible": true,
+        "visible_in_tree": true
+      },
+      {
+        "center": [
+          640.0,
+          544.5
+        ],
+        "class": "Label",
+        "disabled": false,
+        "focus_mode": 0,
+        "font_color": [
+          0.486274510622025,
+          0.560784339904785,
+          0.650980412960052,
+          1.0
+        ],
+        "font_size": 14,
+        "mouse_filter": 2,
+        "name": "Controls",
+        "path": "/root/Game/UI/Root/TitlePanel/Center/Box/Controls",
+        "rect": [
+          380.0,
+          502.0,
+          520.0,
+          85.0
+        ],
+        "text": "WASD / STICK      move\nSPACE / SHIFT / A dash (i-frames)\nAUTO-FIRE         locks nearest hostile\nESC / START       pause",
+        "visible": true,
+        "visible_in_tree": true
+      },
+      {
+        "center": [
+          640.0,
+          603.5
+        ],
+        "class": "Label",
+        "disabled": false,
+        "focus_mode": 0,
+        "font_color": [
+          0.439215689897537,
+          0.537254929542542,
+          0.639215707778931,
+          1.0
+        ],
+        "font_size": 11,
+        "mouse_filter": 2,
+        "name": "Version",
+        "path": "/root/Game/UI/Root/TitlePanel/Center/Box/Version",
+        "rect": [
+          380.0,
+          596.0,
+          520.0,
+          15.0
+        ],
+        "text": "G101  ·  BUILD 2026.12  ·  OFL FONTS  ·  PNG/WAV ASSETS",
+        "visible": true,
+        "visible_in_tree": true
+      },
+      {
+        "center": [
+          640.0,
+          360.0
+        ],
+        "class": "ColorRect",
+        "disabled": false,
+        "focus_mode": 0,
+        "font_color": [
+          0.0,
+          0.0,
+          0.0,
+          1.0
+        ],
+        "font_size": 15,
+        "mouse_filter": 2,
+        "name": "Flash",
+        "path": "/root/Game/UI/Root/Flash",
+        "rect": [
+          0.0,
+          0.0,
+          1280.0,
+          720.0
+        ],
+        "text": "",
+        "visible": true,
+        "visible_in_tree": true
+      }
+    ],
+    "count": 17,
+    "depth": 16,
+    "limit": 500,
+    "root": "/root/Game/UI",
+    "truncated": false,
+    "viewport_height": 720.0,
+    "viewport_width": 1280.0,
+    "visible_only": true,
+    "window_height": 720,
+    "window_width": 1280
+  },
+  "ok": true
+}

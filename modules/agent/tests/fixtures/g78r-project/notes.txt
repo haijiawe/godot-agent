@@ -1,0 +1,8 @@
+Northstar release notes
+=======================
+
+The release gate uses a unique search needle: G78R_NEEDLE_731.
+Player speed is tuned for the vertical slice, and the HUD uses the theme
+resource in ui/theme.tres.
+
+Known good path: open main.tscn, inspect Player, then run the release gate.

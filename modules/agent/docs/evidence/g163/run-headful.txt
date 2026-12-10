@@ -1,0 +1,4 @@
+G163_MOCK_REQUESTS=1
+G163_LOG=C:\Users\MSUser\AppData\Local\Temp\g163-modes-7hbtu80x\g163.log
+G163_CHECKS=61
+G163_PROJECT=C:\Users\MSUser\AppData\Local\Temp\g163-modes-7hbtu80x\project

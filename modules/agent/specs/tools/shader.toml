@@ -1,0 +1,87 @@
+# shader.* 工具契约：文本着色器的读取、前端编译校验与写入。
+# 校验使用 ShaderPreprocessor + ShaderLanguage，不创建 GPU 管线。
+schema = 1
+
+[[tool]]
+name = "shader.query"
+summary = "Read a .gdshader or .gdshaderinc file, its shader type and uniform declarations"
+capability = "resource.read"
+tier = "T1"
+thread = "main"
+header = "material/shader_tools.h"
+impl = "tool_shader_query"
+
+[[tool.params]]
+name = "path"
+type = "string"
+required = true
+
+[[tool.params]]
+name = "include_code"
+type = "bool"
+default = false
+
+[[tool.params]]
+name = "include_uniforms"
+type = "bool"
+default = true
+
+[[tool]]
+name = "shader.validate"
+summary = "Validate shader code with Godot's preprocessor and ShaderLanguage front end; returns errors and include locations"
+capability = "resource.read"
+tier = "T1"
+thread = "main"
+header = "material/shader_tools.h"
+impl = "tool_shader_validate"
+
+[[tool.params]]
+name = "path"
+type = "string"
+
+[[tool.params]]
+name = "code"
+type = "string"
+
+[[tool.params]]
+name = "is_include"
+type = "bool"
+default = false
+
+[[tool]]
+name = "shader.mutate"
+summary = "Create or replace a .gdshader/.gdshaderinc file after front-end validation; requires confirmation"
+capability = "resource.write"
+tier = "T2"
+thread = "main"
+editor_only = true
+dry_run = true
+requires_confirmation = true
+header = "material/shader_tools.h"
+impl = "tool_shader_mutate"
+
+[[tool.params]]
+name = "action"
+type = "string"
+default = "save"
+enum = ["create", "save"]
+
+[[tool.params]]
+name = "path"
+type = "string"
+required = true
+
+[[tool.params]]
+name = "code"
+type = "string"
+required = true
+
+[[tool.params]]
+name = "overwrite"
+type = "bool"
+default = false
+
+[[tool.params]]
+name = "validate"
+type = "bool"
+default = true

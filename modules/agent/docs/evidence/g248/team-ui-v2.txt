@@ -1,0 +1,52 @@
+Team UI compact pass — 2026-12-08
+
+Why
+  The 30-role Workbench rendered every role as a 170x52 card in a 2-column grid.
+  On a 560 px dock the first screen was mostly idle cards, while subagent
+  running/done state lived only on the team tab and never in the conversation.
+
+What changed
+  - Team tab: "团队动态" compact rows (running/queued/pending/done/failed) show
+    role, state, steps, and the delegated task or final result.
+  - 30 role cards are now behind the "能力域目录（30）" toggle and default hidden.
+  - Chat transcript ends with one inline "团队活动" card (max 8 rows) whenever
+    subagents are running or recently finished; summary counts and tooltips keep
+    the full detail available.
+  - G161 now asserts the collapsed catalog, active rows, toggle, and inline card.
+
+Build
+  cd D:\godot-master\godot-master
+  PYTHONPATH=%TEMP%\scons_pkg D:\Dev\Python315\python.exe -c "import sys; from SCons.Script import main; sys.exit(main())" platform=windows target=editor accesskit=no d3d12=no module_agenthost_enabled=no module_agent_enabled=yes -j6
+  BUILD_EXIT=0
+
+Checks
+  D:\Dev\Python315\python.exe tools\check.py
+  checks: OK (124 tools, 12 capabilities, 179 Python files)
+
+  D:\Dev\Python315\python.exe tests\g161_game_team.py --exe D:\godot-master\godot-master\bin\godot.windows.editor.x86_64.console.exe
+  G161_CHECKS=120
+  G161_EXIT=0
+
+  ... --headful --shot-chat ...\g161-chat-v2.png --shot-team ...\g161-team-v2.png --shot-report ...\g161-report-v2.png
+  G161_CHECKS=120
+  G161_HEADFUL_EXIT=0
+
+  D:\Dev\Python315\python.exe tests\g163_work_modes.py --exe D:\godot-master\godot-master\bin\godot.windows.editor.x86_64.console.exe
+  G163_CHECKS=61
+  G163_EXIT=0
+
+  ... --headful --shot ...\g163-settings-v2.png --shot-team ...\g163-team-v2.png
+  G163_CHECKS=61
+  G163_HEADFUL_EXIT=0
+
+Screenshots
+  docs/evidence/g248/g161-chat-v2.png    inline team activity card in the chat tab
+  docs/evidence/g248/g161-team-v2.png    compact active rows + collapsed catalog
+  docs/evidence/g248/g161-report-v2.png  team report after all seven members finish
+  docs/evidence/g248/g163-settings-v2.png  game-mode empty team state, no 30-card wall
+  docs/evidence/g248/g163-team-v2.png    engine-mode team tab
+
+Limits
+  G161 uses the mock LLM and direct host calls; the inline card is verified in the
+  same dock refresh path. Real-model team routing remains covered only where a
+  project has .agent/team_policy.json.

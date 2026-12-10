@@ -1,0 +1,15 @@
+PASS stats has G13 fields
+PASS stats starts listening
+PASS stats initial parse clean
+PASS second client accepted
+PASS second client lists tools
+PASS first client survives second client
+PASS multi-client peak counted
+PASS slow reader gets stats
+PASS slow reader drained backlog
+PASS slow reader not disconnected
+PASS slow reader response bytes
+PASS slow client output cap disconnect
+PASS oversized request rejected
+PASS bridge answers after oversized request
+G13_EXTERNAL_ROBUST=PASS PASS=14 FAIL=0

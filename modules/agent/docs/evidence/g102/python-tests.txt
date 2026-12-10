@@ -1,0 +1,40 @@
+test_cycle_is_warning (__main__.GraphTest.test_cycle_is_warning) ... ok
+test_valid_and_invalid (__main__.GraphTest.test_valid_and_invalid) ... ok
+test_invalid_toml_is_reported (__main__.MemoryTest.test_invalid_toml_is_reported) ... ok
+test_read_check_and_context (__main__.MemoryTest.test_read_check_and_context) ... ok
+[FAIL] bad                  cmd                29.4 ms
+       exit 3, expected 0
+
+QA gate FAIL -> C:\Users\MSUser\AppData\Local\Temp\tmpggekxd0g\out\qa-gate.json
+test_failing_command_is_reported (__main__.QaGateTest.test_failing_command_is_reported) ... ok
+[PASS] cmd                  cmd                28.2 ms
+[PASS] visual               visual_diff         1.3 ms
+[PASS] perf                 json_threshold      0.7 ms
+[PASS] keys                 json_keys           0.1 ms
+
+QA gate PASS -> C:\Users\MSUser\AppData\Local\Temp\tmpu3vewveb\out\qa-gate.json
+test_gate_runs_all_check_types (__main__.QaGateTest.test_gate_runs_all_check_types) ... ok
+[low] ok                  56 ms  {'ttk': 90, 'dps': 20}
+[high] ok                  57 ms  {'ttk': 80, 'dps': 40}
+
+2/2 runs ok -> C:\Users\MSUser\AppData\Local\Temp\tmpucinqa72\reports\grid
+  ttk            min=80.0 max=90.0 mean=85.0
+  dps            min=20.0 max=40.0 mean=30.0
+test_parameter_grid (__main__.SimTest.test_parameter_grid) ... ok
+[seed-1] ok                  58 ms  {'run_time': 11, 'hp': 99, 'victory': False}
+[seed-2] ok                  54 ms  {'run_time': 12, 'hp': 98, 'victory': True}
+[seed-3] ok                  67 ms  {'run_time': 13, 'hp': 97, 'victory': False}
+
+3/3 runs ok -> C:\Users\MSUser\AppData\Local\Temp\tmpfeojl1sd\reports\sim
+  run_time       min=11.0 max=13.0 mean=12.0
+  hp             min=97.0 max=99.0 mean=98.0
+  victory        min=None max=None mean=None
+test_seed_sweep_aggregates (__main__.SimTest.test_seed_sweep_aggregates) ... ok
+test_dimension_mismatch (__main__.VisualTest.test_dimension_mismatch) ... ok
+test_identical_and_changed (__main__.VisualTest.test_identical_and_changed) ... ok
+
+----------------------------------------------------------------------
+Ran 10 tests in 0.447s
+
+OK
+G102_PASS=10/10

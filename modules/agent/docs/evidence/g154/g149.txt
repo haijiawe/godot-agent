@@ -1,0 +1,96 @@
+Godot Engine v4.8.beta.custom_build - https://godotengine.org
+
+AGENT_TEAM_POLICY loaded=1 valid=1 roles=3 default=viewer path=C:/Users/MSUser/AppData/Local/Temp/g149-multi-role-yg3332t6/project/.agent/team_policy.json
+AGENT_DOCK_READY
+[   0% ] [90m[1mfirst_scan_filesystem[22m | Started 项目初始化 (5 steps)[39m[0m
+[   0% ] [90m[1mfirst_scan_filesystem[22m | 正在扫描文件结构……[39m[0m
+[  16% ] [90m[1mfirst_scan_filesystem[22m | 正在加载全局类名……[39m[0m
+[  33% ] [90m[1mfirst_scan_filesystem[22m | 正在校验 GDExtension……[39m[0m
+[  50% ] [90m[1mfirst_scan_filesystem[22m | 正在创建自动加载脚本……[39m[0m
+[  66% ] [90m[1mfirst_scan_filesystem[22m | 正在初始化插件……[39m[0m
+[  83% ] [90m[1mfirst_scan_filesystem[22m | 正在启动文件扫描……[39m[0m
+[92m[ DONE ][39m [1mfirst_scan_filesystem[22m
+[0m
+[   0% ] [90m[1mloading_editor_layout[22m | Started 正在加载编辑器 (5 steps)[39m[0m
+[   0% ] [90m[1mloading_editor_layout[22m | 正在加载编辑器布局……[39m[0m
+[  16% ] [90m[1mloading_editor_layout[22m | 正在加载停靠面板……[39m[0m
+[92m[ DONE ][39m [1mloading_editor_layout[22m
+[0m
+G149_PASS=host_present
+G149_PASS=policy_loaded
+G149_PASS=policy_valid
+G149_PASS=policy_role_count
+G149_PASS=session_present
+G149_PASS=union_allows_read
+G149_PASS=union_allows_editor_write
+G149_PASS=union_deny_beats_allow
+G149_PASS=union_two_roles_can_unlock
+G149_PASS=unknown_role_ignored
+G149_PASS=unknown_role_keeps_deny
+G149_PASS=empty_roles_fall_back_to_default_read
+G149_PASS=empty_roles_fall_back_to_default_write
+G149_PASS=union_tool_list_has_read
+G149_PASS=union_tool_list_has_editor_write
+G149_PASS=union_tool_list_respects_deny
+G149_PASS=admin_union_tool_list_has_patch
+G149_PASS=admin_union_has_more_tools
+G149_PASS=new_chat_ok
+G149_PASS=new_chat_default_roles
+G149_PASS=new_chat_legacy_role
+G149_PASS=empty_roles_rejected
+G149_PASS=unknown_role_rejected
+G149_PASS=non_string_role_rejected
+G149_PASS=too_many_roles_rejected
+G149_PASS=set_union_ok
+G149_PASS=set_union_dedup_order
+G149_PASS=chat_meta_has_roles
+G149_PASS=chat_team_roles_size
+G149_PASS=chat_team_role_is_first
+G149_PASS=llm_state_team_roles
+G149_PASS=llm_state_legacy_role
+G149_PASS=reorder_roles_ok
+G149_PASS=reorder_first_role
+G149_PASS=roles_persist_across_select
+G149_PASS=set_role_resets_to_single
+G149_PASS=union_call_denied
+G149_PASS=deny_response_has_roles
+G149_PASS=union_call_no_file
+G149_PASS=admin_union_reaches_confirmation
+G149_PASS=llm_endpoint
+G149_PASS=llm_configured
+G149_PASS=llm_ask_ok
+G149_PASS=llm_union_done
+G149_PASS=llm_union_text
+G149_PASS=llm_union_no_file
+G149_PASS=llm_union_tool_closed
+G149_PASS=workbench_role_select_present
+G149_PASS=workbench_roles_menu_present
+G149_PASS=workbench_role_status_present
+G149_PASS=workbench_role_select_count
+G149_PASS=workbench_role_select_default
+G149_PASS=workbench_roles_menu_count
+G149_PASS=workbench_roles_menu_viewer
+G149_PASS=workbench_roles_menu_editor
+G149_PASS=workbench_roles_menu_checks_active
+G149_PASS=workbench_menu_add_role
+G149_PASS=workbench_status_union
+G149_PASS=workbench_menu_shows_count
+G149_PASS=workbench_menu_editor_checked
+G149_PASS=workbench_menu_remove_role
+G149_PASS=workbench_keep_last_checked
+G149_PASS=workbench_keep_last_role
+G149_PASS=workbench_keep_last_status
+G149_PASS=workbench_single_select_resets
+G149_PASS=workbench_single_select_size
+G149_PASS=policy_file_writable
+AGENT_TEAM_POLICY loaded=1 valid=0 roles=0 default= path=C:/Users/MSUser/AppData/Local/Temp/g149-multi-role-yg3332t6/project/.agent/team_policy.json
+AGENT_TEAM_POLICY_ERROR invalid JSON: Expected key
+G149_PASS=invalid_policy_reload_not_ok
+G149_PASS=workbench_roles_menu_disabled_on_invalid
+G149_PASS=workbench_status_fail_closed
+AGENT_TEAM_POLICY loaded=1 valid=1 roles=3 default=viewer path=C:/Users/MSUser/AppData/Local/Temp/g149-multi-role-yg3332t6/project/.agent/team_policy.json
+G149_PASS=policy_restore_ok
+G149_PASS=workbench_roles_menu_reenabled
+G149_FAILURES=0
+G149_RESULT=PASS
+

@@ -1,0 +1,8 @@
+{
+  "name": "g103-smoke",
+  "checks": [
+    {"name": "assets", "type": "asset_audit", "root": "../tests/fixtures/g101-project"},
+    {"name": "graph", "type": "project_graph", "root": "../tests/fixtures/g101-project", "forbid_orphans": true},
+    {"name": "hud", "type": "ui_audit", "ui": "../docs/evidence/g103/g101-title-ui.json", "min_font": 10}
+  ]
+}

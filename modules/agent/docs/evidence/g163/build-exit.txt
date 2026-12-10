@@ -1,0 +1,5 @@
+G163 incremental build (final status/standby UI)
+command: platform=windows target=editor accesskit=no d3d12=no module_agenthost_enabled=no module_agent_enabled=yes -j6
+BUILD_EXIT=0
+elapsed: 00:01:38.02
+binary: D:\godot-master\godot-master\bin\godot.windows.editor.x86_64.console.exe

@@ -1,0 +1,53 @@
+REAL_RUN=1/1
+REAL_LOG=C:\Users\MSUser\AppData\Local\Temp\real-model-e2e-og36h79m\real-model.log
+REAL_CHECK=host_present PASS
+REAL_CHECK=configured PASS
+REAL_CASE=read_project STATE={"error":"","phase":"done","retry_count":0,"status":"done:stop","text":"application/config/name 的值为：\n\n**Real Model Fixture**\n\n（来源：project.godot 第 7 行 `config/name=\"Real Model Fixture\"`，未做任何修改。）","tool_calls":1}
+REAL_CHECK=read_done PASS
+REAL_CHECK=read_tools PASS
+REAL_CHECK=read_answer PASS
+REAL_CASE=search_needle STATE={"error":"","phase":"done","retry_count":0,"status":"done:stop","text":"搜索结果：\n\n- 文件路径：`res://notes.txt`\n- 位置：第 1 行第 19 列\n- 内容：`REAL_MODEL_MARKER=ORANGE_LANTERN_42`\n\n全项目共扫描 5 个文件、3 个目录，仅此一处匹配，没有其他文件包含该字符串。","tool_calls":1}
+REAL_CHECK=search_done PASS
+REAL_CHECK=search_tools PASS
+REAL_CHECK=search_answer PASS
+REAL_CASE=query_scene STATE={"error":"","phase":"done","retry_count":0,"status":"done:stop","text":"查询完成（只读操作，未修改任何文件）。\n\n`res://main_scene.tscn` 在 depth 1 的节点结构：\n\n- 根节点：`Main`（Node3D，有 1 个子节点）\n- 子节点：`Box`（MeshInstance3D，无子节点）\n\n即 `Main` → `Box`。","tool_calls":1}
+REAL_CHECK=query_done PASS
+REAL_CHECK=query_tools PASS
+REAL_CHECK=query_answer PASS
+REAL_CASE=create_node STATE={"error":"","phase":"done","retry_count":0,"status":"done:stop","text":"已按步骤执行完毕，没有保存。\n\n执行结果：\n1. `scene_open`：`res://main_scene.tscn` 已打开（状态 `already_open`，根节点 `/root/Main`，未修改）。\n2. `scene_mutate`：以 `scene_path=res://main_scene.tscn` 创建 `Node3D` 节点 `AgentProbe`，父节点 `/root/Main`，返回 `applied=true`，`scene_version` 从 1 变为 2。\n3. `scene_query`（不传 `scene_path`，读取当前编辑场景，depth=2）回读确认：\n\n| 路径 | 类型 | 子节点数 |\n|---|---|---|\n| `/root/Main` | Node3D | 2 |\n| `/root/Main/Box` | MeshInstance3D | 0 |\n| `/root/Main/AgentProbe` | Node3D | 0 |\n\n结论：**AgentProbe 存在**，位于 `/root/Main/AgentProbe`，类型 Node3D，无子节点。\n\n补充说明：项目未配置团队岗位策略（`.agent/team_policy.json` 缺失，`agent.team catalog` 返回 `unsupported`），所以本次场景改动由我直接完成，没有派工。场景处于未保存的脏状态，如需保存请告知。","tool_calls":4}
+REAL_CHECK=create_done PASS
+REAL_CHECK=create_tools PASS
+REAL_CHECK=create_live_node PASS
+REAL_CHECK=create_answer PASS
+REAL_CHECK=create_undo_removed PASS
+REAL_CASE=rotate_box STATE={"error":"","phase":"done","retry_count":0,"status":"max_steps","text":"","tool_calls":2}
+REAL_CHECK=rotate_done PASS
+REAL_CHECK=rotate_tools PASS
+REAL_CHECK=rotate_applied PASS
+REAL_CHECK=rotate_answer PASS
+REAL_CHECK=rotate_undo_restored PASS
+REAL_CASE=long_horizon STATE={"error":"","phase":"done","retry_count":0,"status":"done:stop","text":"已完成，未保存场景。\n\n执行内容：\n1. 打开/确认编辑场景为 `res://main_scene.tscn`（根节点 `Main`）。\n2. 调用一次 `scene_mutate`（`scene_path=res://main_scene.tscn`），批量创建两个 `Node3D`，返回 `applied=true`、`operations=2`、`undo_seq=2`、`scene_version` 由 5 变为 6，无警告。\n   - `AgentRoot`：position 确认为 `(1.0, 2.0, 3.0)`\n   - `AgentChild`：position 确认为 `(-1.0, 0.0, 2.0)`\n3. 回读 `scene_query`（depth=2）确认节点已挂到 `/root/Main` 下，`Main.children_count` 由 1 变为 3。\n\n两个节点路径：\n- `/root/Main/AgentRoot`\n- `/root/Main/AgentChild`\n\n（场景中另有原有节点 `/root/Main/Box`，未改动。改动仅在编辑器内存中，未写盘。）\n\n补充说明：项目没有配置 `.agent/team_policy.json`，`agent_team` 返回 `unsupported`（无岗位表），因此本次由我直接执行这次单步场景编辑。","tool_calls":4}
+REAL_CHECK=long_done PASS
+REAL_CHECK=long_tools PASS
+REAL_CHECK=long_root PASS
+REAL_CHECK=long_child PASS
+REAL_CHECK=long_answer PASS
+REAL_CHECK=long_undo_removed PASS
+REAL_CASE=chat_chinese STATE={"error":"","phase":"done","retry_count":0,"status":"done:stop","text":"可以，我能用简体中文和你对话。","tool_calls":0}
+REAL_CHECK=chat_done PASS
+REAL_CHECK=chat_no_tools PASS
+REAL_CHECK=chat_chinese PASS
+REAL_CHECK=team_policy_loaded PASS
+REAL_CASE=team_dispatch STATE={"error":"","phase":"done","retry_count":0,"status":"done:stop","text":"项目名称：**`Real Model Fixture`**\n\n子代理 child_id：`sub-1`（role=designer，已 done=true）\n\n该成员用 `workspace_read` 读取 `project.godot`、用 `project_query` 交叉核对，两处结果一致：`application/config/name` 为 `Real Model Fixture`，`name_localized` 为空字典，无本地化覆盖。本次为只读任务，未做任何修改。","tool_calls":6}
+REAL_CHECK=team_done PASS
+REAL_CHECK=team_parent_tool PASS
+REAL_CHECK=team_answer PASS
+REAL_CHECK=team_history PASS
+REAL_CHECK=team_status PASS
+REAL_CHECK=team_child_answer PASS
+REAL_CHECK=team_child_tools PASS
+REAL_CHECK=team_child_read PASS
+REAL_FAILURES=0
+REAL_RESULT=PASS
+REAL_RESULT=PASS
+REAL_RUNS=1 PASSED=1

@@ -1,0 +1,122 @@
+[gd_scene load_steps=7 format=3]
+
+[ext_resource type="Script" path="res://g68_game.gd" id="1_game"]
+[ext_resource type="Script" path="res://g71_probe.gd" id="2_probe"]
+
+[sub_resource type="BoxShape3D" id="BoxShape_ground"]
+size = Vector3(12, 0.2, 12)
+
+[sub_resource type="BoxMesh" id="BoxMesh_ground"]
+size = Vector3(12, 0.2, 12)
+
+[sub_resource type="BoxShape3D" id="BoxShape_target"]
+size = Vector3(1, 1, 0.2)
+
+[sub_resource type="BoxMesh" id="BoxMesh_target"]
+size = Vector3(1, 1, 0.2)
+
+[node name="G68Game" type="Node3D"]
+script = ExtResource("1_game")
+
+[node name="Ground" type="StaticBody3D" parent="."]
+position = Vector3(0, -0.1, 0)
+
+[node name="CollisionShape3D" type="CollisionShape3D" parent="Ground"]
+shape = SubResource("BoxShape_ground")
+
+[node name="MeshInstance3D" type="MeshInstance3D" parent="Ground"]
+mesh = SubResource("BoxMesh_ground")
+
+[node name="Target" type="StaticBody3D" parent="."]
+position = Vector3(0, 1, -3)
+
+[node name="CollisionShape3D" type="CollisionShape3D" parent="Target"]
+shape = SubResource("BoxShape_target")
+
+[node name="MeshInstance3D" type="MeshInstance3D" parent="Target"]
+mesh = SubResource("BoxMesh_target")
+
+[node name="Camera3D" type="Camera3D" parent="."]
+position = Vector3(0, 2, 4)
+rotation_degrees = Vector3(-8.13, 0, 0)
+current = true
+fov = 70.0
+
+[node name="Player" type="Node3D" parent="."]
+
+[node name="SubViewport" type="SubViewport" parent="."]
+size = Vector2i(160, 90)
+render_target_update_mode = 4
+own_world_3d = true
+
+[node name="SubCamera" type="Camera3D" parent="SubViewport"]
+position = Vector3(0, 1, 3)
+current = true
+fov = 60.0
+
+[node name="SubTarget" type="StaticBody3D" parent="SubViewport"]
+position = Vector3(0, 1, 0)
+
+[node name="CollisionShape3D" type="CollisionShape3D" parent="SubViewport/SubTarget"]
+shape = SubResource("BoxShape_target")
+
+[node name="MeshInstance3D" type="MeshInstance3D" parent="SubViewport/SubTarget"]
+mesh = SubResource("BoxMesh_target")
+
+[node name="SubButton" type="Button" parent="SubViewport"]
+offset_left = 50.0
+offset_top = 20.0
+offset_right = 110.0
+offset_bottom = 50.0
+text = "Sub"
+
+[node name="HUD" type="CanvasLayer" parent="."]
+
+[node name="SubContainer" type="SubViewportContainer" parent="HUD"]
+offset_left = 200.0
+offset_top = 0.0
+offset_right = 400.0
+offset_bottom = 120.0
+stretch = true
+stretch_shrink = 2
+
+[node name="ContainerViewport" type="SubViewport" parent="HUD/SubContainer"]
+size = Vector2i(100, 60)
+render_target_update_mode = 4
+
+[node name="Probe" type="Node" parent="HUD/SubContainer/ContainerViewport"]
+script = ExtResource("2_probe")
+
+[node name="SubContainerRaw" type="SubViewportContainer" parent="HUD"]
+offset_left = 200.0
+offset_top = 130.0
+offset_right = 400.0
+offset_bottom = 250.0
+stretch = false
+
+[node name="RawViewport" type="SubViewport" parent="HUD/SubContainerRaw"]
+size = Vector2i(60, 40)
+render_target_update_mode = 4
+
+[node name="RawProbe" type="Node" parent="HUD/SubContainerRaw/RawViewport"]
+script = ExtResource("2_probe")
+
+[node name="SubContainerEmpty" type="SubViewportContainer" parent="HUD"]
+offset_left = 200.0
+offset_top = 260.0
+offset_right = 400.0
+offset_bottom = 380.0
+
+[node name="SubContainerMulti" type="SubViewportContainer" parent="HUD"]
+offset_left = 200.0
+offset_top = 390.0
+offset_right = 400.0
+offset_bottom = 510.0
+stretch = true
+stretch_shrink = 2
+
+[node name="MultiViewportA" type="SubViewport" parent="HUD/SubContainerMulti"]
+size = Vector2i(100, 60)
+
+[node name="MultiViewportB" type="SubViewport" parent="HUD/SubContainerMulti"]
+size = Vector2i(100, 60)

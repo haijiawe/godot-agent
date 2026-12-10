@@ -1,0 +1,3 @@
+G159_MOCK_REQUESTS=16
+G159_LOG=C:\Users\MSUser\AppData\Local\Temp\g159-team-f0r0f57o\g159.log
+G159_CHECKS=91

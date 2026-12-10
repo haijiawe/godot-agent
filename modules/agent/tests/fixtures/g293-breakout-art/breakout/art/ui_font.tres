@@ -1,0 +1,8 @@
+[gd_resource type="SystemFont" format=3]
+
+[resource]
+font_names = PackedStringArray("Microsoft YaHei", "Microsoft YaHei UI", "Noto Sans CJK SC", "Source Han Sans SC", "SimHei", "PingFang SC", "WenQuanYi Micro Hei")
+font_weight = 700
+antialiasing = 1
+subpixel_positioning = 1
+multichannel_signed_distance_field = false

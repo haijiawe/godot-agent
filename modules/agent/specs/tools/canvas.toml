@@ -1,0 +1,387 @@
+# canvas.* 工具契约：面向 agent 的分层画布，覆盖图形、文字、图层、变换、预览与导出。
+schema = 1
+
+[[tool]]
+name = "canvas.create"
+summary = "Create a layered RGBA canvas for agent-authored sprites, icons and UI art; returns a canvas handle"
+capability = "resource.write"
+tier = "T2"
+thread = "main"
+dry_run = true
+header = "resource/canvas_tools.h"
+impl = "tool_canvas_create"
+
+[[tool.params]]
+name = "width"
+type = "int"
+default = 256
+min = 1
+max = 4096
+description = "canvas width in pixels"
+
+[[tool.params]]
+name = "height"
+type = "int"
+default = 256
+min = 1
+max = 4096
+description = "canvas height in pixels"
+
+[[tool.params]]
+name = "background"
+type = "string"
+default = "#00000000"
+description = "background color in #rrggbbaa; transparent by default"
+
+[[tool.params]]
+name = "source"
+type = "string"
+description = "optional image path to place on a second layer"
+
+[[tool.params]]
+name = "source_fit"
+type = "string"
+default = "contain"
+enum = ["stretch", "contain", "cover", "none"]
+description = "how a source image is fitted into the canvas"
+
+[[tool.params]]
+name = "layer_name"
+type = "string"
+default = "素材"
+description = "name of the source layer"
+
+[[tool]]
+name = "canvas.edit"
+summary = "Draw, write text, manage layers, transform, undo/redo or stamp images on a canvas"
+capability = "resource.write"
+tier = "T2"
+thread = "main"
+dry_run = true
+header = "resource/canvas_tools.h"
+impl = "tool_canvas_edit"
+
+[[tool.params]]
+name = "action"
+type = "string"
+required = true
+enum = ["stroke", "shape", "text", "fill", "flood", "gradient", "clear", "stamp", "add_layer", "select_layer", "set_layer", "duplicate_layer", "remove_layer", "move_layer", "merge_layer", "resize", "crop", "rotate", "flip", "undo", "redo"]
+description = "drawing/layer/transform/history action"
+
+[[tool.params]]
+name = "handle"
+type = "int"
+required = true
+description = "canvas handle returned by canvas.create"
+
+[[tool.params]]
+name = "layer"
+type = "int"
+min = 0
+max = 15
+description = "target layer; defaults to the active layer"
+
+[[tool.params]]
+name = "points"
+type = "array"
+description = "stroke/line/polygon points: up to 256 [x,y] or {x,y}"
+
+[[tool.params]]
+name = "shape"
+type = "string"
+default = "rect"
+enum = ["line", "rect", "ellipse", "polygon"]
+description = "shape action: line/polygon use points; rect/ellipse use rect"
+
+[[tool.params]]
+name = "rect"
+type = "object"
+description = "rect with x/y/width/height for shape, fill, crop or inspect"
+
+[[tool.params]]
+name = "color"
+type = "string"
+description = "Godot color string such as #ff8800ff; drawing/fill/text/layer color"
+
+[[tool.params]]
+name = "color2"
+type = "string"
+description = "gradient end color; defaults to black"
+
+[[tool.params]]
+name = "fill"
+type = "bool"
+default = false
+description = "fill a shape with color; otherwise color is its outline"
+
+[[tool.params]]
+name = "closed"
+type = "bool"
+default = false
+description = "close a stroke/line back to the first point"
+
+[[tool.params]]
+name = "thickness"
+type = "int"
+default = 2
+min = 1
+max = 128
+description = "stroke or line width in pixels"
+
+[[tool.params]]
+name = "stroke_width"
+type = "int"
+default = 0
+min = 0
+max = 128
+description = "outline width for filled shapes; 0 means no outline"
+
+[[tool.params]]
+name = "tolerance"
+type = "int"
+default = 0
+min = 0
+max = 255
+description = "flood fill color tolerance in 0..255; 0 means exact match"
+
+[[tool.params]]
+name = "stroke_color"
+type = "string"
+description = "outline color for filled shapes; defaults to color"
+
+[[tool.params]]
+name = "text"
+type = "string"
+description = "text to draw; supports Chinese, newlines and max_width wrap"
+
+[[tool.params]]
+name = "x"
+type = "int"
+default = 0
+
+[[tool.params]]
+name = "y"
+type = "int"
+default = 0
+
+[[tool.params]]
+name = "font_size"
+type = "int"
+default = 32
+min = 6
+max = 256
+
+[[tool.params]]
+name = "font_names"
+type = "array_string"
+description = "system font fallback list; defaults to Microsoft YaHei/PingFang/Noto Sans CJK"
+
+[[tool.params]]
+name = "font_weight"
+type = "int"
+default = 400
+min = 100
+max = 900
+
+[[tool.params]]
+name = "align"
+type = "string"
+default = "left"
+enum = ["left", "center", "right"]
+
+[[tool.params]]
+name = "line_spacing"
+type = "int"
+default = 4
+min = 0
+max = 256
+
+[[tool.params]]
+name = "letter_spacing"
+type = "int"
+default = 0
+min = -64
+max = 256
+
+[[tool.params]]
+name = "max_width"
+type = "int"
+default = 0
+min = 0
+max = 4096
+description = "wrap text at this width; 0 disables wrapping"
+
+[[tool.params]]
+name = "angle"
+type = "int"
+default = 0
+min = -360
+max = 360
+description = "gradient direction in degrees"
+
+[[tool.params]]
+name = "source_handle"
+type = "int"
+description = "image handle to stamp; alternative to source_path"
+
+[[tool.params]]
+name = "source_path"
+type = "string"
+description = "image path to stamp; alternative to source_handle"
+
+[[tool.params]]
+name = "scale"
+type = "int"
+default = 100
+min = 1
+max = 800
+description = "stamp scale in percent"
+
+[[tool.params]]
+name = "opacity"
+type = "int"
+default = 100
+min = 0
+max = 100
+description = "layer or stamp opacity in percent"
+
+[[tool.params]]
+name = "name"
+type = "string"
+description = "layer name for add_layer or set_layer"
+
+[[tool.params]]
+name = "blend"
+type = "string"
+default = "normal"
+enum = ["normal", "multiply", "screen", "add", "overlay"]
+description = "layer or stamp blend mode"
+
+[[tool.params]]
+name = "visible"
+type = "bool"
+default = true
+
+[[tool.params]]
+name = "to"
+type = "int"
+min = 0
+max = 15
+description = "target index for move_layer"
+
+[[tool.params]]
+name = "width"
+type = "int"
+min = 1
+max = 4096
+description = "new canvas width for resize"
+
+[[tool.params]]
+name = "height"
+type = "int"
+min = 1
+max = 4096
+description = "new canvas height for resize"
+
+[[tool.params]]
+name = "anchor"
+type = "string"
+default = "top_left"
+enum = ["top_left", "center", "bottom_right"]
+description = "where old pixels sit when resizing"
+
+[[tool.params]]
+name = "turn"
+type = "int"
+default = 90
+min = 90
+max = 270
+description = "rotate clockwise by 90/180/270 degrees"
+
+[[tool.params]]
+name = "axis"
+type = "string"
+default = "x"
+enum = ["x", "y", "xy"]
+
+[[tool.params]]
+name = "include_preview"
+type = "bool"
+default = true
+description = "return a PNG preview after edits so the model can see the canvas"
+
+[[tool.params]]
+name = "max_size"
+type = "int"
+default = 384
+min = 64
+max = 1024
+description = "longest edge of the returned preview PNG"
+
+[[tool]]
+name = "canvas.inspect"
+summary = "Inspect canvas metadata, layer state, history, pixel colors or a PNG preview"
+capability = "resource.read"
+tier = "T1"
+thread = "main"
+dry_run = false
+header = "resource/canvas_tools.h"
+impl = "tool_canvas_inspect"
+
+[[tool.params]]
+name = "action"
+type = "string"
+default = "state"
+enum = ["state", "preview", "pixels", "history"]
+
+[[tool.params]]
+name = "handle"
+type = "int"
+required = true
+description = "canvas handle returned by canvas.create"
+
+[[tool.params]]
+name = "max_size"
+type = "int"
+default = 512
+min = 64
+max = 1024
+
+[[tool.params]]
+name = "region"
+type = "object"
+description = "pixel region with x/y/width/height, at most 4096 pixels"
+
+[[tool]]
+name = "canvas.export"
+summary = "Flatten a canvas to PNG/JPG/WebP and return the written image path"
+capability = "resource.write"
+tier = "T2"
+thread = "main"
+dry_run = true
+header = "resource/canvas_tools.h"
+impl = "tool_canvas_export"
+
+[[tool.params]]
+name = "handle"
+type = "int"
+required = true
+
+[[tool.params]]
+name = "path"
+type = "string"
+required = true
+description = "res:// .png/.jpg/.jpeg/.webp output path"
+
+[[tool.params]]
+name = "overwrite"
+type = "bool"
+default = false
+
+[[tool.params]]
+name = "quality"
+type = "int"
+default = 85
+min = 1
+max = 100
+description = "JPG/WebP quality"

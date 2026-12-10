@@ -1,0 +1,100 @@
+diff --git a/Globals/CardTypeManager.gd b/Globals/CardTypeManager.gd
+index d960b32..5296655 100644
+--- a/Globals/CardTypeManager.gd
++++ b/Globals/CardTypeManager.gd
+@@ -3,5 +3,6 @@ extends Node
+ enum CARD_TYPE{
+ 	SunFlower,
+ 	PeaShooter,
+-	Nut
++	Nut,
++	Repeater
+ }
+diff --git a/Scenes/Manager/hand_manager.gd b/Scenes/Manager/hand_manager.gd
+index 907ff9c..aaa5ccd 100644
+--- a/Scenes/Manager/hand_manager.gd
++++ b/Scenes/Manager/hand_manager.gd
+@@ -23,6 +23,7 @@ func _on_card_click(card_res:cardRes):
+ 	if not hand_scene:
+ 		hand_scene = card_res.plant_scene.instantiate()
+ 		hand_scene.health = card_res.max_health
++		hand_scene.shots_per_volley = card_res.shots_per_volley
+ 		UINode.add_child(hand_scene)
+ 		self.card_res = card_res
+ 
+diff --git a/Scenes/Plants/pea_shooter.gd b/Scenes/Plants/pea_shooter.gd
+index c651679..b85759f 100644
+--- a/Scenes/Plants/pea_shooter.gd
++++ b/Scenes/Plants/pea_shooter.gd
+@@ -16,9 +16,10 @@ func _process(delta: float) -> void:
+ 
+ func _on_frame_changed() -> void:
+ 	if animation == "attack" and frame == 11:
+-		var bullet:BulletTemplate = PEA_BULLET_SCENE.instantiate()
+-		bullet.global_position = marker.global_position
+-		get_parent().add_child(bullet)
++		for i in shots_per_volley:
++			var bullet:BulletTemplate = PEA_BULLET_SCENE.instantiate()
++			bullet.global_position = marker.global_position + Vector2(i * 16, 0)
++			get_parent().add_child(bullet)
+ 
+ func _on_animation_finished() -> void:
+ 	if not attack_component.can_attack:
+diff --git a/Scenes/Plants/plant_template.gd b/Scenes/Plants/plant_template.gd
+index acd46cf..5d96fcb 100644
+--- a/Scenes/Plants/plant_template.gd
++++ b/Scenes/Plants/plant_template.gd
+@@ -6,6 +6,7 @@ class_name PlantTemplate
+ 
+ var health
+ var cell:Cell
++var shots_per_volley: int = 1
+ 
+ func _ready() -> void:
+ 	health_component.health = health
+diff --git a/Scenes/levels/level_1.tscn b/Scenes/levels/level_1.tscn
+index 2878dd9..9c56695 100644
+--- a/Scenes/levels/level_1.tscn
++++ b/Scenes/levels/level_1.tscn
+@@ -1,4 +1,4 @@
+-[gd_scene load_steps=24 format=3 uid="uid://dgphm0h17i4qk"]
++[gd_scene load_steps=25 format=3 uid="uid://dgphm0h17i4qk"]
+ 
+ [ext_resource type="Script" path="res://Scenes/Manager/game_manager.gd" id="1_8wljv"]
+ [ext_resource type="Script" path="res://Scenes/Manager/sun_manager.gd" id="1_e2wht"]
+@@ -16,6 +16,7 @@
+ [ext_resource type="Texture2D" uid="uid://cf3fyamrlyv2n" path="res://textures/Images/UI/StartSet.png" id="9_sieke"]
+ [ext_resource type="Texture2D" uid="uid://ck7ie1330dlsi" path="res://textures/Images/UI/ZombiesWon.png" id="10_rpebv"]
+ [ext_resource type="PackedScene" uid="uid://8h5v8vsucsov" path="res://Scenes/Cards/Nut/nut.tscn" id="14_djsaw"]
++[ext_resource type="PackedScene" uid="uid://cqw2z2k5reptr" path="res://Scenes/Cards/Repeater/repeater.tscn" id="15_repeater"]
+ 
+ [sub_resource type="Animation" id="Animation_dpiqq"]
+ length = 0.001
+@@ -178,7 +179,7 @@ expand_mode = 1
+ 
+ [node name="UI" type="CanvasLayer" parent="." node_paths=PackedStringArray("card_list", "ChooseCardBg") groups=["UI"]]
+ script = ExtResource("3_c8psq")
+-card_list = [NodePath("ChooseCardBg/CardUIList/SunFlower"), NodePath("ChooseCardBg/CardUIList/PeaShooter"), NodePath("ChooseCardBg/CardUIList/Nut")]
++card_list = [NodePath("ChooseCardBg/CardUIList/SunFlower"), NodePath("ChooseCardBg/CardUIList/PeaShooter"), NodePath("ChooseCardBg/CardUIList/Nut"), NodePath("ChooseCardBg/CardUIList/Repeater")]
+ ChooseCardBg = NodePath("ChooseCardBg")
+ 
+ [node name="BeginShow" type="Control" parent="UI"]
+@@ -295,6 +296,9 @@ layout_mode = 2
+ [node name="Nut" parent="UI/ChooseCardBg/CardUIList" instance=ExtResource("14_djsaw")]
+ layout_mode = 2
+ 
++[node name="Repeater" parent="UI/ChooseCardBg/CardUIList" instance=ExtResource("15_repeater")]
++layout_mode = 2
++
+ [node name="Sun_Label" type="Label" parent="UI/ChooseCardBg"]
+ layout_mode = 1
+ anchors_preset = 2
+diff --git a/resource/Cards/cardRes.gd b/resource/Cards/cardRes.gd
+index 70d3965..f29aa87 100644
+--- a/resource/Cards/cardRes.gd
++++ b/resource/Cards/cardRes.gd
+@@ -10,3 +10,4 @@ class_name cardRes
+ @export var card_type:CardTypeManager.CARD_TYPE
+ 
+ @export var plant_scene:PackedScene
++@export var shots_per_volley: int = 1		#每次攻击发射的子弹数

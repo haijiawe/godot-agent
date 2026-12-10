@@ -1,0 +1,46 @@
+G167 22 岗位真实写操作验收
+日期：2026-12-08
+命令：D:\Dev\Python315\python.exe tests\g167_team_writes.py --keep --timeout 300
+引擎：D:\godot-master\godot-master\bin\godot.windows.editor.x86_64.console.exe
+夹具：tests/fixtures/g167-team-writes
+模式：mock LLM + 真实 Godot 编辑器；父代理为 orchestrator，逐次审批 22 名成员的写入，再独立回读场景/资源/工程/文件/运行时状态。
+
+结果：
+G167_MOCK_REQUESTS=47
+G167_CHECKS=268（探针）/ 190（Python required）
+G167_FAILURES=0
+G167_RESULT=PASS
+
+关键断言：
+G167_PASS=spawn_batch_ok（6 批：4+4+4+4+4+2）
+G167_PASS=all_children_done
+G167_PASS=all_writes_approved
+G167_PASS=all_pending_tools
+G167_PASS=all_recent_tools_ok
+
+逐岗位回读：
+G167_PASS=verify_qa
+G167_PASS=verify_performance
+G167_PASS=verify_release
+G167_PASS=verify_localization
+G167_PASS=verify_designer
+G167_PASS=verify_combat
+G167_PASS=verify_numeric
+G167_PASS=verify_level
+G167_PASS=verify_narrative
+G167_PASS=verify_art
+G167_PASS=verify_concept
+G167_PASS=verify_model-3d
+G167_PASS=verify_environment
+G167_PASS=verify_ui
+G167_PASS=verify_animation
+G167_PASS=verify_vfx
+G167_PASS=verify_tech-art
+G167_PASS=verify_audio
+G167_PASS=verify_program-lead
+G167_PASS=verify_godot
+G167_PASS=verify_engine-dev
+G167_PASS=verify_server
+
+代表写入：
+qa: task.plan；performance: logs.clear；release/godot/engine-dev: 工程或脚本写入；localization: Translation 条目；designer/narrative/program-lead/server: 工作区文件；combat/level/environment: 场景节点；numeric: Curve 资源；art/ui: Theme；concept: PNG；model-3d: Mesh 资源；animation: AnimationPlayer 动画；vfx: GPUParticles3D.emitting；tech-art: StandardMaterial3D；audio: 音频总线。

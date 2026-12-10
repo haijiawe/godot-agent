@@ -1,0 +1,88 @@
+# G261 runtime.audio management evidence
+
+Date: 2026-12-09
+Workspace: E:\GitHub\我的项目\godot-agent-v2-wt
+Engine: D:\godot-master\godot-master
+Exe: D:\godot-master\godot-master\bin\godot.windows.editor.x86_64.console.exe
+
+## Build
+
+Command:
+
+```powershell
+Get-Process godot.windows.editor* -ErrorAction SilentlyContinue | Stop-Process -Force
+Set-Location D:\godot-master\godot-master
+$env:PYTHONPATH="$env:TEMP\scons_pkg"
+& D:\Dev\Python315\python.exe -c "import sys; from SCons.Script import main; sys.exit(main())" platform=windows target=editor accesskit=no d3d12=no module_agenthost_enabled=no module_agent_enabled=yes -j6
+```
+
+Result: exit 0, `scons: done building targets.`
+
+## Test
+
+Command:
+
+```powershell
+Set-Location E:\GitHub\我的项目\godot-agent-v2-wt
+& D:\Dev\Python315\python.exe tests\g261_audio_management.py --exe D:\godot-master\godot-master\bin\godot.windows.editor.x86_64.console.exe
+```
+
+Output:
+
+```text
+EDITOR_LOG=C:\Users\MSUser\AppData\Local\Temp\g11-v2-fb4yekb3\engine.log
+PASS game starts
+PASS game reaches ready
+PASS SFX bus exists
+PASS SFX has a reverb
+PASS tone reaches SFX peak meter
+PASS tone peak is finite
+PASS batch parameter dry-run previews
+PASS batch parameter dry-run keeps wet
+PASS batch parameter applies wet
+PASS batch parameter applies room_size
+PASS effect add dry-run previews
+PASS effect add dry-run previews parameters
+PASS effect add dry-run does not add
+PASS effect add applies
+PASS effect add returns index
+PASS effect add class is correct
+PASS effect add batch parameter
+PASS amplify effect lowers audible peak
+PASS effect move dry-run previews
+PASS effect move dry-run keeps order
+PASS effect move changes order
+PASS effect move returns new state
+PASS effect remove dry-run previews
+PASS effect remove dry-run keeps count
+PASS effect remove applies
+PASS effect remove updates count
+PASS removing amplify restores audible peak
+PASS mixed batch adds compressor
+PASS mixed batch applies float
+PASS mixed batch applies StringName
+PASS mixed batch applies int
+PASS mixed batch applies pitch float
+PASS bus create dry-run previews
+PASS bus create dry-run does not add
+PASS bus create applies
+PASS bus create names bus
+PASS bus create routes to Master
+PASS bus move dry-run previews
+PASS bus move dry-run keeps order
+PASS bus move applies
+PASS bus move returns new index
+PASS bus move keeps Master at index zero
+PASS bus move places Aux at index one
+PASS bus send applies
+PASS bus remove dry-run previews
+PASS bus remove dry-run keeps bus
+PASS bus remove applies
+PASS bus remove updates count
+PASS bus remove drops name
+PASS Master remove is rejected
+PASS invalid effect class is rejected
+PASS invalid batch parameter is rejected
+PASS batch and single parameter conflict
+RESULT passed=53 failed=0
+```

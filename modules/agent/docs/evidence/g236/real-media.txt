@@ -1,0 +1,18 @@
+EDITOR_LOG=C:\Users\MSUser\AppData\Local\Temp\g11-v2-izvr3khj\engine.log
+PASS editor settings file provides endpoint and model {'endpoint': 'http://127.0.0.1:3425/v1/chat/completions', 'model': 'auto/deepseek-v4.1-flash'}
+PASS model is configured {'configured': True, 'endpoint': 'http://127.0.0.1:3425/v1/chat/completions', 'model': 'auto/deepseek-v4.1-flash', 'status': 'configured', 'last_error': ''}
+PASS pdf ask starts {'cached': False, 'code': 'ok', 'message': '', 'ok': True, 'phase': 'streaming'}
+CASE pdf phase=failed attachments_sent_last=1 text='' last_error='HTTP 400：{"error":{"code":null,"message":"WorkBuddy: Parse message failed: unsupported content type at index 1: file (HTTP 400, 11101, request id d7586934f61c571600103b4d9b7ac4b6)","param":null,"type":"invalid_request_error"}}'
+UNSUPPORTED_BY_MODEL pdf: HTTP 400：{"error":{"code":null,"message":"WorkBuddy: Parse message failed: unsupported content type at index 1: file (HTTP 400, 11101, request id d7586934f61c571600103b4d9b7ac4b6)","param":null,"type":"invalid_request_error"}}
+PASS audio ask starts {'cached': False, 'code': 'ok', 'message': '', 'ok': True, 'phase': 'streaming'}
+CASE audio phase=failed attachments_sent_last=1 text='' last_error='HTTP 400：{"error":{"code":null,"message":"WorkBuddy: Parse message failed: unsupported content type at index 1: input_audio (HTTP 400, 11101, request id 967bed51bbd80ee0cc83ca5db304f621)","param":null,"type":"invalid_request_error"}}'
+UNSUPPORTED_BY_MODEL audio: HTTP 400：{"error":{"code":null,"message":"WorkBuddy: Parse message failed: unsupported content type at index 1: input_audio (HTTP 400, 11101, request id 967bed51bbd80ee0cc83ca5db304f621)","param":null,"type":"invalid_request_error"}}
+PASS video ask starts {'cached': False, 'code': 'ok', 'message': '', 'ok': True, 'phase': 'streaming'}
+CASE video phase=failed attachments_sent_last=1 text='' last_error='HTTP 400：{"error":{"code":null,"message":"model \\"group/auto-deepseek-v4-1-flash\\" does not support video input: no model of the routing group DeepSeek V4.1 Flash takes video. Add a member that takes video, or send frames as images","param"'
+UNSUPPORTED_BY_MODEL video: HTTP 400：{"error":{"code":null,"message":"model \"group/auto-deepseek-v4-1-flash\" does not support video input: no model of the routing group DeepSeek V4.1 Flash takes video. Add a member that takes video, or send frames as images","param"
+G236_REAL_MEDIA_TRANSPORT=3/3
+G236_REAL_MEDIA_UNDERSTANDING=0/3
+G236_REAL_MEDIA_UNSUPPORTED=pdf: gateway/model rejected the input
+G236_REAL_MEDIA_UNSUPPORTED=audio: gateway/model rejected the input
+G236_REAL_MEDIA_UNSUPPORTED=video: gateway/model rejected the input
+G236_REAL_MEDIA_RESULT=REPORT transport=3/3 understanding=0/3 unsupported=3

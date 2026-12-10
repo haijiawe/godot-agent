@@ -1,0 +1,26 @@
+PASS three clients initialized
+PASS client A has isolated session
+PASS client B has isolated session
+PASS foreign session rejected
+PASS wrong token rejected
+PASS authorized client survives bad token
+PASS eight clients accepted
+PASS ninth client rejected
+PASS rejected connection counted
+PASS client A got only A replies
+PASS client B got only B replies
+PASS client A subscribed
+PASS subscribe state is per connection
+PASS client A receives tool event
+PASS client B receives no event
+PASS stats reports three connections
+PASS stats reports peak three
+PASS three isolated sessions
+PASS per-connection rate limit engages
+PASS other client unaffected by A quota
+PASS rate limit counted
+PASS client B survives A disconnect
+PASS primary client survives A disconnect
+PASS connection count drops
+PASS closed client session released
+G115_RESULT=PASS PASS=25 FAIL=0

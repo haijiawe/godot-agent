@@ -1,0 +1,6 @@
+G163_MOCK_REQUESTS=1
+G163_LOG=C:\Users\MSUser\AppData\Local\Temp\g163-modes-wzj44r62\g163.log
+G163_CHECKS=61
+G163_PROJECT=C:\Users\MSUser\AppData\Local\Temp\g163-modes-wzj44r62\project
+G163_FAILURES=0
+G163_RESULT=PASS

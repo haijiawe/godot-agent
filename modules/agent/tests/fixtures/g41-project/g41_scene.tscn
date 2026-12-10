@@ -1,0 +1,47 @@
+[gd_scene format=3]
+
+[sub_resource type="Gradient" id="Gradient_srisw"]
+colors = PackedColorArray(0.9, 0.3, 0.2, 1, 0.2, 0.4, 0.9, 1)
+
+[sub_resource type="GradientTexture2D" id="GradientTexture2D_0lrpk"]
+gradient = SubResource("Gradient_srisw")
+width = 32
+height = 16
+
+[sub_resource type="TileSetAtlasSource" id="TileSetAtlasSource_psiha"]
+texture = SubResource("GradientTexture2D_0lrpk")
+0:0/0 = 0
+1:0/0 = 0
+
+[sub_resource type="TileSet" id="TileSet_6gpmg"]
+sources/0 = SubResource("TileSetAtlasSource_psiha")
+
+[sub_resource type="BoxMesh" id="BoxMesh_t4o41"]
+
+[sub_resource type="SphereMesh" id="SphereMesh_gwh1c"]
+
+[sub_resource type="MeshLibrary" id="MeshLibrary_ek7nw"]
+item/0/name = "box"
+item/0/mesh = SubResource("BoxMesh_t4o41")
+item/1/name = "sphere"
+item/1/mesh = SubResource("SphereMesh_gwh1c")
+
+[node name="Main" type="Node" unique_id=891950711]
+
+[node name="Ground" type="TileMapLayer" parent="." unique_id=35316816]
+tile_map_data = PackedByteArray(0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 2, 0, 1, 0, 0, 0, 1, 0, 0, 0, 0, 0)
+tile_set = SubResource("TileSet_6gpmg")
+
+[node name="Ground2" type="TileMapLayer" parent="." unique_id=35316817]
+tile_set = SubResource("TileSet_6gpmg")
+
+[node name="Blocks" type="GridMap" parent="." unique_id=153021775]
+mesh_library = SubResource("MeshLibrary_ek7nw")
+cell_size = Vector3(1, 1, 1)
+data = {
+"cells": PackedInt32Array(0, 0, 0, 1, 0, 1)
+}
+
+[node name="Blocks2" type="GridMap" parent="." unique_id=153021776]
+mesh_library = SubResource("MeshLibrary_ek7nw")
+cell_size = Vector3(1, 1, 1)

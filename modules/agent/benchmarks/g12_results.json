@@ -1,0 +1,193 @@
+{
+  "suite": "g11_native_compare",
+  "nodes": 100,
+  "rounds": 30,
+  "fixture_sha256": "691c6af642da880f258b4e1d1e627e1e7266892339c419c8ac52fd2c654f7167",
+  "engines": {
+    "v1": {
+      "batch_create": {
+        "count": 30,
+        "min_us": 7641.3,
+        "p50_us": 10191.0,
+        "p95_us": 12213.7,
+        "p99_us": 13563.6,
+        "max_us": 14113.1,
+        "mean_us": 10591.3
+      },
+      "batch_undo": {
+        "count": 30,
+        "min_us": 3812.0,
+        "p50_us": 7900.6,
+        "p95_us": 11907.5,
+        "p99_us": 11931.3,
+        "max_us": 11933.9,
+        "mean_us": 8253.7
+      },
+      "batch_redo": {
+        "count": 30,
+        "min_us": 7097.2,
+        "p50_us": 8152.1,
+        "p95_us": 10108.3,
+        "p99_us": 10138.2,
+        "max_us": 10149.2,
+        "mean_us": 8840.3
+      },
+      "read_dispatch": {
+        "count": 300,
+        "min_us": 3700.3,
+        "p50_us": 6831.1,
+        "p95_us": 8189.2,
+        "p99_us": 16399.4,
+        "max_us": 18581.9,
+        "mean_us": 7276.6
+      },
+      "engine_ms": {
+        "create": {
+          "count": 30,
+          "min_us": 2000.0,
+          "p50_us": 3000.0,
+          "p95_us": 5000.0,
+          "p99_us": 5710.0,
+          "max_us": 6000.0,
+          "mean_us": 3300.0
+        },
+        "undo": {
+          "count": 30,
+          "min_us": 1000.0,
+          "p50_us": 2000.0,
+          "p95_us": 2550.0,
+          "p99_us": 3710.0,
+          "max_us": 4000.0,
+          "mean_us": 1633.3
+        },
+        "redo": {
+          "count": 30,
+          "min_us": 1000.0,
+          "p50_us": 1500.0,
+          "p95_us": 2000.0,
+          "p99_us": 2710.0,
+          "max_us": 3000.0,
+          "mean_us": 1533.3
+        }
+      },
+      "calls": {
+        "create": 1,
+        "undo": 1,
+        "redo": 1
+      },
+      "exe": "godot.windows.editor.x86_64.console.exe",
+      "exe_sha256": "e7a8d5db4ec5ee0bd697ac0975d42da36a081e8806efa02126b256077a314cc7",
+      "exe_bytes": 301056,
+      "commit": "7420875"
+    },
+    "v2": {
+      "batch_create": {
+        "count": 30,
+        "min_us": 9004.6,
+        "p50_us": 10850.1,
+        "p95_us": 12082.6,
+        "p99_us": 12731.0,
+        "max_us": 12947.8,
+        "mean_us": 10826.2
+      },
+      "batch_undo": {
+        "count": 30,
+        "min_us": 3445.4,
+        "p50_us": 6453.9,
+        "p95_us": 10764.0,
+        "p99_us": 11594.8,
+        "max_us": 11699.1,
+        "mean_us": 7028.5
+      },
+      "batch_redo": {
+        "count": 30,
+        "min_us": 6115.3,
+        "p50_us": 7522.5,
+        "p95_us": 8340.6,
+        "p99_us": 8784.6,
+        "max_us": 8849.3,
+        "mean_us": 7477.1
+      },
+      "read_dispatch": {
+        "count": 300,
+        "min_us": 5595.1,
+        "p50_us": 6975.9,
+        "p95_us": 7422.0,
+        "p99_us": 8060.2,
+        "max_us": 8405.7,
+        "mean_us": 6897.3
+      },
+      "engine_ms": {
+        "create": {
+          "count": 30,
+          "min_us": 2000.0,
+          "p50_us": 2000.0,
+          "p95_us": 3550.0,
+          "p99_us": 4000.0,
+          "max_us": 4000.0,
+          "mean_us": 2466.7
+        },
+        "undo": {
+          "count": 30,
+          "min_us": 1000.0,
+          "p50_us": 1000.0,
+          "p95_us": 3000.0,
+          "p99_us": 3000.0,
+          "max_us": 3000.0,
+          "mean_us": 1500.0
+        },
+        "redo": {
+          "count": 30,
+          "min_us": 0.0,
+          "p50_us": 0.0,
+          "p95_us": 1000.0,
+          "p99_us": 1000.0,
+          "max_us": 1000.0,
+          "mean_us": 233.3
+        }
+      },
+      "calls": {
+        "create": 1,
+        "undo": 1,
+        "redo": 1
+      },
+      "external_stats": {
+        "bytes_in": 102260,
+        "bytes_out": 2641365,
+        "connection_id": 1,
+        "dispatch_us_max": 12270,
+        "dispatch_us_total": 404440,
+        "listening": true,
+        "parse_errors": 0,
+        "parse_us_max": 77,
+        "parse_us_total": 11640,
+        "queue_wait_us_max": 2255085,
+        "queue_wait_us_total": 5372423,
+        "queued_requests": 0,
+        "queued_responses": 0,
+        "requests": 643,
+        "responses": 642,
+        "serialize_us_max": 1022,
+        "serialize_us_total": 50025,
+        "write_us_max": 202,
+        "write_us_total": 37777
+      },
+      "exe": "godot.windows.editor.x86_64.console.exe",
+      "exe_sha256": "b428d54cf7cf2216609d917ec4f70e2b036eef44eb5d74d5aad2f649dcd74578",
+      "exe_bytes": 301056,
+      "commit": "ff5dc9f"
+    }
+  },
+  "v2_create_mode": "compact",
+  "ratios_v2_over_v1": {
+    "batch_create_p50": 1.065,
+    "batch_undo_p50": 0.817,
+    "batch_redo_p50": 0.923,
+    "read_dispatch_p50": 1.021
+  },
+  "machine": {
+    "host": "PC-20261125ICGY",
+    "python": "3.15.2",
+    "cpu_count": 20
+  }
+}

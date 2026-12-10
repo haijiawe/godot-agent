@@ -1,0 +1,18 @@
+{
+  "name": "g101-light",
+  "checks": [
+    {
+      "name": "design-memory",
+      "cmd": ["python", "../../../tools/agent_memory.py", "check", "--root", "."],
+      "cwd": "..",
+      "stdout_contains": "agent memory: OK"
+    },
+    {
+      "name": "content-flow",
+      "cmd": ["python", "../../../tools/gameplay_graph.py", "validate", "--graph", "content/g101-flow.json"],
+      "cwd": "..",
+      "stdout_contains": "graph: OK"
+    }
+  ],
+  "out": "out"
+}

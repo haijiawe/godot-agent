@@ -1,0 +1,27 @@
+EDITOR_LOG=C:\Users\MSUser\AppData\Local\Temp\g11-v2-cx9u_ddr\engine.log
+PASS detect finds the csproj
+PASS detect reads the target framework
+PASS detect does not mistake a plain SDK project for Godot.NET.Sdk
+PASS detect finds the gdextension
+PASS detect reads entry_symbol
+PASS detect finds both platform libraries
+PASS detect verifies the debug library exists
+PASS detect verifies the release library is absent
+PASS detect finds dotnet
+PASS detect reports a dotnet version
+PASS detect finds scons
+PASS detect resolves the dotnet profile
+PASS detect resolves the gdextension profile
+PASS dotnet dry-run does not start a job
+PASS dotnet dry-run previews dotnet build
+PASS dotnet dry-run uses an automatic config marker
+PASS dotnet start returns a job id
+PASS dotnet build exits successfully
+PASS dotnet build reports its output DLL
+PASS dotnet build log names the project
+PASS dotnet build log has a completion marker
+PASS gdextension dry-run previews scons
+PASS gdextension dry-run uses the project directory
+PASS config lists the auto dotnet pipeline
+PASS config lists the auto gdextension pipeline
+RESULT passed=25 failed=0

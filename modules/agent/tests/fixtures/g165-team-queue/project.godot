@@ -1,0 +1,13 @@
+; G165 team queue fixture. Headless editor only.
+config_version=5
+
+[application]
+
+config/name="G165 Team Queue"
+config/features=PackedStringArray("4.4")
+config/use_custom_user_dir=true
+config/custom_user_dir_name="g165_team_queue_probe"
+
+[editor_plugins]
+
+enabled=PackedStringArray("res://addons/g165_probe/plugin.cfg")

@@ -1,0 +1,24 @@
+{
+  "name": "breakout",
+  "files": [
+    "breakout/main.tscn"
+  ],
+  "main_scene": "res://breakout/main.tscn",
+  "commands": [
+    "playtest_state"
+  ],
+  "source_regex": [
+    {
+      "file": "**/*.gd",
+      "pattern": "BRICK[_A-Z]*ROWS\\s*(?::\\s*int\\s*)?(?::=|=)\\s*4\\b",
+      "why": "砖块必须 4 行（brief 第 5 条）",
+      "severity": "warn"
+    },
+    {
+      "file": "**/*.gd",
+      "pattern": "BRICK[_A-Z]*COLS\\s*(?::\\s*int\\s*)?(?::=|=)\\s*6\\b",
+      "why": "砖块必须 6 列（brief 第 5 条）",
+      "severity": "warn"
+    }
+  ]
+}

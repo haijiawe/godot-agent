@@ -1,0 +1,366 @@
+# editor.* 工具契约。
+schema = 1
+
+[[tool]]
+name = "editor.open"
+summary = "Open a project script or scene in the editor and jump to a line"
+capability = "editor.control"
+tier = "T2"
+thread = "main"
+dry_run = true
+editor_only = true
+header = "editor/editor_tools.h"
+impl = "tool_editor_open"
+
+[[tool.params]]
+name = "path"
+type = "string"
+required = true
+
+[[tool.params]]
+name = "line"
+type = "int"
+default = 1
+min = 1
+max = 1000000000
+
+[[tool.params]]
+name = "column"
+type = "int"
+default = 1
+min = 1
+max = 1000000000
+
+[[tool.params]]
+name = "focus"
+type = "bool"
+default = true
+
+[[tool]]
+name = "editor.selection"
+summary = "Read or change the current editor node selection"
+capability = "editor.read"
+tier = "T1"
+thread = "main"
+dry_run = true
+editor_only = true
+header = "editor/editor_tools.h"
+impl = "tool_editor_selection"
+
+[[tool.params]]
+name = "paths"
+type = "array_string"
+default = []
+
+[[tool.params]]
+name = "clear"
+type = "bool"
+default = false
+
+[[tool]]
+name = "editor.undo"
+summary = "Undo or redo recent editor actions on the edited scene"
+capability = "editor.control"
+tier = "T2"
+thread = "main"
+dry_run = true
+editor_only = true
+header = "editor/editor_tools.h"
+impl = "tool_editor_undo"
+
+[[tool.params]]
+name = "mode"
+type = "string"
+default = "undo"
+description = "undo or redo the edited scene history"
+enum = ["undo", "redo"]
+
+[[tool.params]]
+name = "steps"
+type = "int"
+default = 1
+min = 1
+max = 20
+
+[[tool.params]]
+name = "agent_only"
+type = "bool"
+default = true
+
+[[tool]]
+name = "editor.ui_query"
+summary = "Find editor controls, menus and dialogs by text, name, type or node path; read their visible state"
+capability = "editor.read"
+tier = "T1"
+thread = "main"
+dry_run = false
+editor_only = true
+header = "editor/editor_ui_tools.h"
+impl = "tool_editor_ui_query"
+
+[[tool.params]]
+name = "action"
+type = "string"
+default = "query"
+
+[[tool.params]]
+name = "query"
+type = "string"
+default = ""
+
+[[tool.params]]
+name = "kind"
+type = "string"
+default = ""
+
+[[tool.params]]
+name = "visible_only"
+type = "bool"
+default = true
+
+[[tool.params]]
+name = "include_menu_items"
+type = "bool"
+default = false
+
+[[tool.params]]
+name = "limit"
+type = "int"
+default = 200
+min = 1
+max = 1000
+
+[[tool]]
+name = "editor.ui_edit"
+summary = "Set text, select an item or focus an editor control by path or unique label; changes UI state only"
+capability = "editor.control"
+tier = "T2"
+thread = "main"
+dry_run = true
+editor_only = true
+header = "editor/editor_ui_tools.h"
+impl = "tool_editor_ui_edit"
+
+[[tool.params]]
+name = "action"
+type = "string"
+default = "set_text"
+
+[[tool.params]]
+name = "target"
+type = "string"
+required = true
+
+[[tool.params]]
+name = "value"
+type = "string"
+default = ""
+
+[[tool]]
+name = "editor.view"
+summary = "Read or change the editor main screen, 3D/2D tool modes (including 3D list select), 3D snap, camera, focus, viewport screenshots, 2D/3D clicks and box selections (optionally additive), free 2D/3D drags (3D deterministic=true hit-tests a translate, rotate or scale gizmo), 2D zoom, 3D axis/plane translation, rotation and scaling on one or more selected nodes, and selection lock/unlock/group/ungroup"
+capability = "editor.control"
+tier = "T2"
+thread = "main"
+dry_run = true
+editor_only = true
+header = "editor/editor_view_tools.h"
+impl = "tool_editor_view"
+
+[[tool.params]]
+name = "action"
+type = "string"
+default = "state"
+
+[[tool.params]]
+name = "space"
+type = "string"
+default = ""
+
+[[tool.params]]
+name = "view"
+type = "string"
+default = "current"
+
+[[tool.params]]
+name = "save_to"
+type = "string"
+default = ""
+
+[[tool.params]]
+name = "max_width"
+type = "int"
+default = 1280
+min = 64
+max = 3840
+
+[[tool.params]]
+name = "include_image"
+type = "bool"
+default = false
+description = "When true, screenshot adds PNG base64 and mime to data so an LLM vision loop can attach it; default false keeps NDJSON replies small"
+
+[[tool.params]]
+name = "agent_stage"
+type = "bool"
+default = false
+description = "For action=screenshot: overlay the projected node boxes of node_paths on the image sent to the model (base64). The PNG written to save_to stays raw; only applies to view=current"
+
+[[tool.params]]
+name = "node_paths"
+type = "array"
+default = []
+description = "For action=screenshot with agent_stage=true: up to 16 scene node paths to project, e.g. /root/Main/Crate. Empty means no overlay; the agent loop fills this from the last visual write"
+
+[[tool.params]]
+name = "x"
+type = "float"
+default = 0.5
+
+[[tool.params]]
+name = "y"
+type = "float"
+default = 0.5
+
+[[tool.params]]
+name = "x2"
+type = "float"
+default = 0.75
+
+[[tool.params]]
+name = "y2"
+type = "float"
+default = 0.75
+
+[[tool.params]]
+name = "name"
+type = "string"
+default = ""
+
+[[tool.params]]
+name = "steps"
+type = "int"
+default = 1
+min = -16
+max = 16
+
+[[tool.params]]
+name = "viewport_index"
+type = "int"
+default = 0
+min = 0
+max = 3
+
+[[tool.params]]
+name = "position"
+type = "array"
+default = []
+
+[[tool.params]]
+name = "x_rotation"
+type = "float"
+default = 0.0
+
+[[tool.params]]
+name = "y_rotation"
+type = "float"
+default = 0.0
+
+[[tool.params]]
+name = "distance"
+type = "float"
+default = 0.0
+
+[[tool.params]]
+name = "axis"
+type = "string"
+default = "x"
+
+[[tool.params]]
+name = "translate_distance"
+type = "float"
+default = 1.0
+
+[[tool.params]]
+name = "scale_factor"
+type = "float"
+
+[[tool.params]]
+name = "rotation_degrees"
+type = "float"
+
+[[tool.params]]
+name = "orthogonal"
+type = "bool"
+default = false
+
+[[tool.params]]
+name = "additive"
+type = "bool"
+default = false
+
+[[tool.params]]
+name = "gizmo"
+type = "string"
+default = "translate"
+enum = ["translate", "rotate", "scale"]
+description = "3D deterministic drag only: which transform gizmo to hit-test; defaults to the translation arrow"
+
+[[tool.params]]
+name = "deterministic"
+type = "bool"
+default = false
+description = "3D drag only: hit-test a translate, rotate or scale gizmo and apply the resulting transform instead of only injecting pointer events"
+
+[[tool.params]]
+name = "drag_distance"
+type = "float"
+default = 0.0
+description = "3D deterministic drag only: world distance to translate; 0 derives it from the drag delta projected onto the hit axis"
+
+[[tool.params]]
+name = "enabled"
+type = "bool"
+default = true
+
+[[tool.params]]
+name = "translate"
+type = "float"
+default = 0.0
+
+[[tool.params]]
+name = "rotate"
+type = "float"
+default = 0.0
+
+[[tool.params]]
+name = "scale"
+type = "float"
+default = 0.0
+
+[[tool]]
+name = "editor.ui_act"
+summary = "Press a button, activate a menu item or answer an editor dialog by path or unique label"
+capability = "editor.control"
+tier = "T3"
+thread = "main"
+dry_run = true
+editor_only = true
+header = "editor/editor_ui_tools.h"
+impl = "tool_editor_ui_act"
+
+[[tool.params]]
+name = "action"
+type = "string"
+default = "press"
+
+[[tool.params]]
+name = "target"
+type = "string"
+required = true
+
+[[tool.params]]
+name = "value"
+type = "string"
+default = ""
+

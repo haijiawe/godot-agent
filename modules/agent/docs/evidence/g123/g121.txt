@@ -1,0 +1,3 @@
+G121_LOG=C:\Users\MSUser\AppData\Local\Temp\g121-tls-6f6tlnse\g121.log
+G121_TLS=PASS
+G121_RESULT=PASS

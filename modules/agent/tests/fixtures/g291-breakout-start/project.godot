@@ -1,0 +1,21 @@
+; Engine configuration file.
+; Deliberately minimal: G291 starts from an empty project so the agent must
+; create the scene, the script and the input map itself.
+
+config_version=5
+
+[application]
+
+config/name="G291 Breakout"
+run/flush_stdout_on_print=true
+
+[display]
+
+window/size/viewport_width=960
+window/size/viewport_height=540
+window/stretch/mode="canvas_items"
+
+[rendering]
+
+renderer/rendering_method="gl_compatibility"
+renderer/rendering_method.mobile="gl_compatibility"

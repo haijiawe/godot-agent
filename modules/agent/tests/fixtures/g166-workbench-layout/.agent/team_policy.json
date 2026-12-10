@@ -1,0 +1,5 @@
+{
+  "version": 1,
+  "preset": "godot-engine-team",
+  "default_role": "orchestrator"
+}

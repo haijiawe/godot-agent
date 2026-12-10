@@ -1,0 +1,303 @@
+# animation.* 工具契约：高层动画编辑，按“一次改一批轨道/关键帧”设计。
+schema = 1
+
+[[tool]]
+name = "animation.query"
+summary = "Read AnimationPlayer clips, tracks and keyframes from the edited scene"
+capability = "scene.read"
+tier = "T1"
+editor_only = true
+header = "animation/animation_tools.h"
+impl = "tool_animation_query"
+
+[[tool.params]]
+name = "node"
+type = "string"
+required = true
+
+[[tool.params]]
+name = "animation"
+type = "string"
+
+[[tool.params]]
+name = "include_keys"
+type = "bool"
+default = true
+
+[[tool]]
+name = "animation.mutate"
+summary = "Create, update or delete an animation and edit its tracks/keyframes as one undoable batch"
+capability = "scene.write"
+tier = "T2"
+undo = true
+dry_run = true
+editor_only = true
+header = "animation/animation_tools.h"
+impl = "tool_animation_mutate"
+
+[[tool.params]]
+name = "node"
+type = "string"
+required = true
+
+[[tool.params]]
+name = "animation"
+type = "string"
+required = true
+
+[[tool.params]]
+name = "operations"
+type = "array"
+required = true
+
+[[tool.params]]
+name = "base_version"
+type = "int"
+min = 1
+max = 9223372036854775807
+
+[[tool]]
+name = "animation.tree_query"
+summary = "Read an AnimationTree root, state machine states/transitions, BlendTree snapshot, playback and writable parameters"
+capability = "scene.read"
+tier = "T1"
+editor_only = true
+header = "animation/animation_tools.h"
+impl = "tool_animation_tree_query"
+
+[[tool.params]]
+name = "node"
+type = "string"
+required = true
+
+[[tool.params]]
+name = "include_parameters"
+type = "bool"
+default = false
+
+[[tool.params]]
+name = "state"
+type = "string"
+
+[[tool.params]]
+name = "machine_path"
+type = "string"
+
+[[tool]]
+name = "animation.tree"
+summary = "Set active/parameters or start, travel, advance and stop an AnimationTree state machine"
+capability = "scene.write"
+tier = "T2"
+editor_only = true
+dry_run = true
+header = "animation/animation_tools.h"
+impl = "tool_animation_tree"
+
+[[tool.params]]
+name = "node"
+type = "string"
+required = true
+
+[[tool.params]]
+name = "action"
+type = "string"
+default = "set"
+
+[[tool.params]]
+name = "active"
+type = "bool"
+
+[[tool.params]]
+name = "parameters"
+type = "object"
+
+[[tool.params]]
+name = "state"
+type = "string"
+
+[[tool.params]]
+name = "reset"
+type = "bool"
+default = true
+
+[[tool.params]]
+name = "reset_on_teleport"
+type = "bool"
+default = true
+
+[[tool]]
+name = "animation.tree_graph"
+summary = "Edit AnimationTree state machines (including nested and grouped state machines) and BlendTree nodes with one undo action"
+capability = "scene.write"
+tier = "T2"
+editor_only = true
+dry_run = true
+header = "animation/animation_tools.h"
+impl = "tool_animation_tree_graph"
+
+[[tool.params]]
+name = "node"
+type = "string"
+required = true
+
+[[tool.params]]
+name = "action"
+type = "string"
+required = true
+
+[[tool.params]]
+name = "machine_path"
+type = "string"
+default = ""
+
+[[tool.params]]
+name = "state_machine_type"
+type = "string"
+default = ""
+
+[[tool.params]]
+name = "kind"
+type = "string"
+default = "animation"
+description = "animation leaf, state_machine or blend_tree node"
+enum = ["animation", "state_machine", "blend_tree"]
+
+[[tool.params]]
+name = "state"
+type = "string"
+
+[[tool.params]]
+name = "name"
+type = "string"
+
+[[tool.params]]
+name = "animation"
+type = "string"
+
+[[tool.params]]
+name = "position"
+type = "array"
+
+[[tool.params]]
+name = "from"
+type = "string"
+
+[[tool.params]]
+name = "to"
+type = "string"
+
+[[tool.params]]
+name = "port"
+type = "int"
+default = 0
+min = 0
+max = 64
+
+[[tool.params]]
+name = "index"
+type = "int"
+
+[[tool.params]]
+name = "switch_mode"
+type = "string"
+
+[[tool.params]]
+name = "advance_mode"
+type = "string"
+
+[[tool.params]]
+name = "advance_condition"
+type = "string"
+
+[[tool.params]]
+name = "advance_expression"
+type = "string"
+
+[[tool.params]]
+name = "xfade_ms"
+type = "int"
+
+[[tool.params]]
+name = "priority"
+type = "int"
+
+[[tool.params]]
+name = "reset"
+type = "bool"
+
+[[tool.params]]
+name = "break_loop_at_end"
+type = "bool"
+
+[[tool]]
+name = "sprite_frames.mutate"
+summary = "Create or edit a SpriteFrames resource: animations, FPS, loop mode and textured frames; optionally bind it to an AnimatedSprite2D"
+capability = "resource.write"
+tier = "T2"
+dry_run = true
+editor_only = true
+header = "animation/sprite_frames_tools.h"
+impl = "tool_sprite_frames_mutate"
+
+[[tool.params]]
+name = "path"
+type = "string"
+required = true
+
+[[tool.params]]
+name = "operations"
+type = "array"
+required = true
+
+[[tool.params]]
+name = "save"
+type = "bool"
+default = true
+
+[[tool.params]]
+name = "node"
+type = "string"
+default = ""
+
+[[tool.params]]
+name = "animation"
+type = "string"
+default = ""
+
+[[tool]]
+name = "animation.playback"
+summary = "Play, seek, stop or queue an AnimationPlayer clip in the edited scene"
+capability = "scene.write"
+tier = "T2"
+editor_only = true
+dry_run = true
+header = "animation/animation_tools.h"
+impl = "tool_animation_playback"
+
+[[tool.params]]
+name = "node"
+type = "string"
+required = true
+
+[[tool.params]]
+name = "action"
+type = "string"
+default = "play"
+
+[[tool.params]]
+name = "animation"
+type = "string"
+
+[[tool.params]]
+name = "position_ms"
+type = "int"
+
+[[tool.params]]
+name = "keep_state"
+type = "bool"
+default = false
+
+[[tool.params]]
+name = "clear"
+type = "bool"
+default = false

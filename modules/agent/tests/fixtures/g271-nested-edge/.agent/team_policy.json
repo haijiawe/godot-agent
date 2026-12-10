@@ -1,0 +1,14 @@
+{
+  "version": 1,
+  "default_role": "orchestrator",
+  "roles": {
+    "orchestrator": {
+      "description": "Plans, spawns bounded read-only children, and verifies their evidence",
+      "allow": ["agent.*", "workspace.read", "workspace.search", "workspace.symbols", "workspace.diagnostics", "scene.query", "resource.query"]
+    },
+    "godot": {
+      "description": "Read-only Godot project inspection",
+      "allow": ["workspace.read", "workspace.search", "scene.query", "resource.query"]
+    }
+  }
+}

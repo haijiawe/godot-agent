@@ -1,0 +1,123 @@
+[gd_scene load_steps=8 format=3]
+
+[ext_resource type="Script" path="res://breakout/main.gd" id="1_main"]
+[ext_resource type="Script" path="res://breakout/trail.gd" id="2_trail"]
+[ext_resource type="Texture2D" path="res://breakout/art/bg_space.png" id="3_bg"]
+[ext_resource type="Texture2D" path="res://breakout/art/glow.png" id="4_glow"]
+[ext_resource type="Texture2D" path="res://breakout/art/paddle.png" id="5_paddle"]
+[ext_resource type="Texture2D" path="res://breakout/art/ball.png" id="6_ball"]
+[ext_resource type="Font" path="res://breakout/art/font_ui.tres" id="7_font"]
+
+[node name="Main" type="Node2D"]
+script = ExtResource("1_main")
+
+[node name="Background" type="Sprite2D" parent="."]
+texture = ExtResource("3_bg")
+centered = false
+
+[node name="World" type="Node2D" parent="."]
+
+[node name="Trail" type="Node2D" parent="World"]
+script = ExtResource("2_trail")
+
+[node name="PaddleGlow" type="Sprite2D" parent="World"]
+position = Vector2(480, 500)
+modulate = Color(0.35, 0.88, 1, 0.45)
+scale = Vector2(1.7, 0.6)
+texture = ExtResource("4_glow")
+
+[node name="Paddle" type="Sprite2D" parent="World"]
+position = Vector2(480, 500)
+texture = ExtResource("5_paddle")
+
+[node name="Ball" type="Sprite2D" parent="World"]
+position = Vector2(480, 483)
+texture = ExtResource("6_ball")
+
+[node name="Bricks" type="Node2D" parent="World"]
+
+[node name="FX" type="Node2D" parent="World"]
+
+[node name="HUD" type="CanvasLayer" parent="."]
+
+[node name="ScoreLabel" type="Label" parent="HUD"]
+offset_left = 26.0
+offset_top = 14.0
+offset_right = 560.0
+offset_bottom = 58.0
+theme_override_colors/font_color = Color(0.87, 0.97, 1, 1)
+theme_override_colors/font_outline_color = Color(0.03, 0.05, 0.14, 1)
+theme_override_colors/font_shadow_color = Color(0, 0, 0, 0.45)
+theme_override_constants/outline_size = 8
+theme_override_constants/shadow_offset_x = 2
+theme_override_constants/shadow_offset_y = 3
+theme_override_fonts/font = ExtResource("7_font")
+theme_override_font_sizes/font_size = 26
+text = "分数 0 · 砖块 24"
+
+[node name="MessageLabel" type="Label" parent="HUD"]
+anchors_preset = 8
+anchor_left = 0.5
+anchor_top = 0.5
+anchor_right = 0.5
+anchor_bottom = 0.5
+offset_left = -260.0
+offset_top = -92.0
+offset_right = 260.0
+offset_bottom = 28.0
+grow_horizontal = 2
+grow_vertical = 2
+pivot_offset = Vector2(260, 60)
+theme_override_colors/font_color = Color(0.62, 1, 0.78, 1)
+theme_override_colors/font_outline_color = Color(0.02, 0.03, 0.09, 1)
+theme_override_colors/font_shadow_color = Color(0, 0, 0, 0.55)
+theme_override_constants/outline_size = 16
+theme_override_constants/shadow_offset_x = 5
+theme_override_constants/shadow_offset_y = 7
+theme_override_fonts/font = ExtResource("7_font")
+theme_override_font_sizes/font_size = 96
+text = "胜利"
+horizontal_alignment = 1
+vertical_alignment = 1
+visible = false
+
+[node name="HintLabel" type="Label" parent="HUD"]
+anchors_preset = 8
+anchor_left = 0.5
+anchor_top = 0.5
+anchor_right = 0.5
+anchor_bottom = 0.5
+offset_left = -300.0
+offset_top = 40.0
+offset_right = 300.0
+offset_bottom = 82.0
+grow_horizontal = 2
+grow_vertical = 2
+theme_override_colors/font_color = Color(0.85, 0.95, 1, 1)
+theme_override_colors/font_outline_color = Color(0.02, 0.03, 0.09, 1)
+theme_override_constants/outline_size = 8
+theme_override_fonts/font = ExtResource("7_font")
+theme_override_font_sizes/font_size = 24
+text = "按 空格 重新开始"
+horizontal_alignment = 1
+vertical_alignment = 1
+visible = false
+
+[node name="ControlHint" type="Label" parent="HUD"]
+anchor_top = 1.0
+anchor_right = 1.0
+anchor_bottom = 1.0
+offset_left = 0.0
+offset_top = -42.0
+offset_right = 0.0
+offset_bottom = -10.0
+grow_horizontal = 2
+grow_vertical = 0
+theme_override_colors/font_color = Color(0.7, 0.85, 1, 0.42)
+theme_override_colors/font_outline_color = Color(0.02, 0.03, 0.09, 0.6)
+theme_override_constants/outline_size = 6
+theme_override_fonts/font = ExtResource("7_font")
+theme_override_font_sizes/font_size = 18
+text = "← →  移动挡板"
+horizontal_alignment = 1
+vertical_alignment = 1

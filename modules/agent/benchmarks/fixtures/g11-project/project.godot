@@ -1,0 +1,7 @@
+; Engine configuration file.
+config_version=5
+
+[application]
+
+config/name="G11 Native Benchmark"
+config/features=PackedStringArray("4.8")

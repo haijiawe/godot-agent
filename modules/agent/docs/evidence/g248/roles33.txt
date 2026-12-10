@@ -1,0 +1,48 @@
+# G248 33-role game team acceptance (2026-12-08)
+
+Scope: `game-ui` / `tech-art` / `performance` added after `theme`; game preset is now
+33 roles = 1 orchestrator + 32 recallable members (7 broad + 25 narrow).
+
+Build:
+- `D:\godot-master\godot-master`
+- `scons platform=windows target=editor accesskit=no d3d12=no module_agenthost_enabled=no module_agent_enabled=yes -j6`
+- `BUILD_EXIT=0`
+- only existing warning: `team_policy.cpp(1417): C4458` variable shadowing (`path`)
+
+Static checks:
+- `python tools/check.py`
+- `layout: OK`
+- `tool-contracts: OK (124 tools, 12 capabilities)`
+- `python syntax: OK (179 files)`
+- `CHECK_EXIT=0`
+
+G161 game-team regression (headless):
+- `python tests/g161_game_team.py --exe ...\godot.windows.editor.x86_64.exe`
+- `G161_CHECKS=131`
+- `G161_EXIT=0`
+- includes `policy_has_game-ui`, `policy_has_tech-art`, `policy_has_performance`,
+  `policy_role_count=33`, `roster_member_count=32`, `team_tool_catalog_count=32`,
+  `workbench_roster_cards=33`, `workbench_role_count=33`.
+
+Headful evidence (same G161 probe, `--headful`, absolute output paths):
+- `docs/evidence/g248/g161-team-roles33.png` (team page, `能力域目录（33）`)
+- `docs/evidence/g248/g161-report-roles33.png` (team summary report)
+
+G163 work-mode regression (headless):
+- `python tests/g163_work_modes.py --exe ...\godot.windows.editor.x86_64.exe`
+- `G163_CHECKS=61`
+- `G163_EXIT=0`
+- game mode expects 32 roster members.
+
+Real-model team acceptance:
+- endpoint `http://127.0.0.1:3425/v1`
+- model `auto/deepseek-v4.1-flash`
+- `python tests/real_model_e2e.py --team --timeout 300`
+- `REAL_FAILURES=0`
+- `REAL_RESULT=PASS`
+- team case: parent loaded the 33-role preset, called `agent_team action=catalog`,
+  spawned a real `designer` child, and the child read `res://project.godot`
+  (`Real Model Fixture`) through the read-only tool path.
+
+Conclusion: adding the three roles does not change the team dispatch contract;
+the 33-role catalog and UI counts pass deterministic and real-model acceptance.

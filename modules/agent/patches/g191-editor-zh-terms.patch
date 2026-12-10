@@ -1,0 +1,220 @@
+diff --git a/editor/translations/editor/zh_Hans.po b/editor/translations/editor/zh_Hans.po
+index bb891ca..6bfcbd9 100644
+--- a/editor/translations/editor/zh_Hans.po
++++ b/editor/translations/editor/zh_Hans.po
+@@ -24371,3 +24371,215 @@ msgstr "Lambert 环绕"
+ msgid "Filmic"
+ msgstr "胶片"
+ 
++
++# G191: shader and technical terms
++msgid "3DOF"
++msgstr "3 自由度"
++
++msgid "6DOFJoint"
++msgstr "6 自由度关节"
++
++msgid "Abs"
++msgstr "绝对值"
++
++msgid "ACos"
++msgstr "反余弦"
++
++msgid "ACosH"
++msgstr "反双曲余弦"
++
++msgid "ASin"
++msgstr "反正弦"
++
++msgid "ASinH"
++msgstr "反双曲正弦"
++
++msgid "AStar"
++msgstr "A* 算法"
++
++msgid "ATan"
++msgstr "反正切"
++
++msgid "ATan2"
++msgstr "双参数反正切"
++
++msgid "ATanH"
++msgstr "反双曲正切"
++
++msgid "Bitwise AND"
++msgstr "按位与"
++
++msgid "Bitwise Left Shift"
++msgstr "左移"
++
++msgid "Bitwise NOT"
++msgstr "按位取反"
++
++msgid "Bitwise OR"
++msgstr "按位或"
++
++msgid "Bitwise Right Shift"
++msgstr "右移"
++
++msgid "Bitwise XOR"
++msgstr "按位异或"
++
++msgid "bool"
++msgstr "布尔"
++
++msgid "Ceil"
++msgstr "向上取整"
++
++msgid "Cos"
++msgstr "余弦"
++
++msgid "CosH"
++msgstr "双曲余弦"
++
++msgid "Degrees"
++msgstr "角度"
++
++msgid "Divide"
++msgstr "相除"
++
++msgid "Exp"
++msgstr "指数"
++
++msgid "Exp2"
++msgstr "2 的幂"
++
++msgid "float"
++msgstr "浮点"
++
++msgid "Floor"
++msgstr "向下取整"
++
++msgid "Fract"
++msgstr "小数部分"
++
++msgid "HSV2RGB"
++msgstr "HSV 转 RGB"
++
++msgid "Inf"
++msgstr "无穷大"
++
++msgid "InverseSqrt"
++msgstr "平方根倒数"
++
++msgid "LINEAR"
++msgstr "线性"
++
++msgid "LinearToSRGB"
++msgstr "线性转 sRGB"
++
++msgid "Log"
++msgstr "对数"
++
++msgid "Log2"
++msgstr "以 2 为底的对数"
++
++msgid "NaN"
++msgstr "非数"
++
++msgid "Negate"
++msgstr "取反"
++
++msgid "Normal3D"
++msgstr "3D 法线"
++
++msgid "Normalize"
++msgstr "归一化"
++
++msgid "NormalMap2D"
++msgstr "2D 法线贴图"
++
++msgid "NormalRoughness"
++msgstr "法线/粗糙度"
++
++msgid "OneMinus"
++msgstr "1 减"
++
++msgid "physics_process"
++msgstr "物理处理"
++
++msgid "pose"
++msgstr "姿态"
++
++msgid "Power"
++msgstr "幂"
++
++msgid "process"
++msgstr "处理"
++
++msgid "Radians"
++msgstr "弧度"
++
++msgid "Reciprocal"
++msgstr "倒数"
++
++msgid "Reflect"
++msgstr "反射"
++
++msgid "Remainder"
++msgstr "余数"
++
++msgid "RGB2HSV"
++msgstr "RGB 转 HSV"
++
++msgid "RoundEven"
++msgstr "银行家舍入"
++
++msgid "SamplerPort"
++msgstr "采样器端口"
++
++msgid "Saturate"
++msgstr "饱和"
++
++msgid "Scalar"
++msgstr "标量"
++
++msgid "Sign"
++msgstr "符号"
++
++msgid "Sin"
++msgstr "正弦"
++
++msgid "SinH"
++msgstr "双曲正弦"
++
++msgid "Sqrt"
++msgstr "平方根"
++
++msgid "SRGBToLinear"
++msgstr "sRGB 转线性"
++
++msgid "Sum"
++msgstr "求和"
++
++msgid "Tan"
++msgstr "正切"
++
++msgid "TanH"
++msgstr "双曲正切"
++
++msgid "Texture2D"
++msgstr "二维纹理"
++
++msgid "Transpose"
++msgstr "转置"
++
++msgid "Trunc"
++msgstr "截断"
++
++msgid "vector2"
++msgstr "二维向量"
++
++msgid "Vector2Scalar"
++msgstr "Vector2 标量"
++
++msgid "Vector3Scalar"
++msgstr "Vector3 标量"
++
++msgid "Vector4Scalar"
++msgstr "Vector4 标量"
++

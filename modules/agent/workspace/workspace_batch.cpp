@@ -1,0 +1,324 @@
+#include "workspace/workspace_batch.h"
+
+#include "agent_host.h"
+#include "core/core_bind.h"
+#include "core/io/dir_access.h"
+#include "core/io/file_access.h"
+#include "workspace/text.h"
+#include "workspace/workspace_util.h"
+
+namespace agent {
+
+namespace {
+
+constexpr int kMaxBatchOperations = 256;
+
+static ToolResult batch_failure(const String &p_code, const String &p_message, const Dictionary &p_data = Dictionary()) {
+	return ToolResult::failure(p_code, p_message, p_data);
+}
+
+struct BatchPath {
+	String logical;
+	String absolute;
+};
+
+static bool resolve_batch_path(ToolContext &p_ctx, const Variant &p_value, BatchPath &r_path, ToolResult &r_failure) {
+	const String logical = String(p_value).strip_edges();
+	if (logical.is_empty()) {
+		r_failure = batch_failure("invalid_params", "path must not be empty");
+		return false;
+	}
+	const PathResolution resolved = p_ctx.host->get_path_sandbox().resolve(logical);
+	if (!resolved.ok) {
+		r_failure = batch_failure(resolved.error_code, resolved.error_message);
+		return false;
+	}
+	r_path.logical = resolved.logical;
+	r_path.absolute = resolved.absolute;
+	return true;
+}
+
+} // namespace
+
+ToolResult tool_workspace_batch(ToolContext &p_ctx) {
+	const Array operations = p_ctx.args.get("operations", Array());
+	if (operations.is_empty()) {
+		return batch_failure("invalid_params", "operations must not be empty");
+	}
+	if (operations.size() > kMaxBatchOperations) {
+		return batch_failure("precondition_failed", "too many operations");
+	}
+
+	const bool dry_run = p_ctx.dry_run;
+	Array planned;
+	Vector<String> staged_targets;
+	int completed = 0;
+	for (int index = 0; index < operations.size(); index++) {
+		if (operations[index].get_type() != Variant::DICTIONARY) {
+			return batch_failure("invalid_params", "operation must be an object");
+		}
+		const Dictionary op = operations[index];
+		const String action = String(op.get("action", "")).strip_edges().to_lower();
+		if (action != "copy" && action != "move" && action != "delete" && action != "mkdir" && action != "write") {
+			return batch_failure("invalid_params", "action must be copy, move, delete, mkdir or write");
+		}
+
+		BatchPath from;
+		BatchPath to;
+		if (action != "mkdir" && action != "write") {
+			if (!op.has("from")) {
+				return batch_failure("invalid_params", "from is required");
+			}
+			ToolResult path_failure;
+			if (!resolve_batch_path(p_ctx, op["from"], from, path_failure)) {
+				return path_failure;
+			}
+		}
+		if (action == "copy" || action == "move" || action == "mkdir" || action == "write") {
+			// G292: mkdir has exactly one meaningful path, so accept `path` as a
+			// synonym of `to`. A model that reads "create a directory" writes
+			// {"action":"mkdir","path":"breakout"} first, and failing that on a
+			// naming technicality costs a whole retry round.
+			Variant destination;
+			if (op.has("to")) {
+				destination = op["to"];
+			} else if (action == "mkdir" && op.has("path")) {
+				destination = op["path"];
+			}
+			if (destination.get_type() == Variant::NIL) {
+				Dictionary fix;
+				fix["param"] = "to";
+				fix["expected"] = "destination path (mkdir also accepts path)";
+				return batch_failure("invalid_params", "to is required", fix);
+			}
+			ToolResult path_failure;
+			if (!resolve_batch_path(p_ctx, destination, to, path_failure)) {
+				return path_failure;
+			}
+		}
+
+		if (!dry_run && p_ctx.stage_writes && p_ctx.host != nullptr && !p_ctx.session_id.is_empty() &&
+				action != "write") {
+			Vector<String> paths;
+			if (!from.logical.is_empty()) {
+				paths.push_back(from.logical);
+			}
+			if (!to.logical.is_empty()) {
+				paths.push_back(to.logical);
+			}
+			for (const String &path : paths) {
+				if (staged_targets.has(path) || p_ctx.host->has_staged_file(p_ctx.session_id, path)) {
+					return batch_failure("staged_conflict",
+							vformat("batch action %s touches a staged file; apply or discard the staged file first, or split the batch",
+									action),
+							Dictionary());
+				}
+			}
+		}
+
+		Dictionary item;
+		item["action"] = action;
+		if (action != "mkdir" && action != "write") {
+			item["from"] = from.logical;
+			if (!FileAccess::exists(from.absolute)) {
+				item["error"] = "not_found";
+				planned.push_back(item);
+				return batch_failure("not_found", "source does not exist", item);
+			}
+			if (DirAccess::dir_exists_absolute(from.absolute)) {
+				item["error"] = "directory_not_supported";
+				planned.push_back(item);
+				return batch_failure("precondition_failed", "batch operations accept files; use resource.relocate/delete for directories", item);
+			}
+		}
+		if (action == "copy" || action == "move" || action == "write") {
+			item["to"] = to.logical;
+			const bool overwrite = bool(op.get("overwrite", false));
+			if (FileAccess::exists(to.absolute) || DirAccess::dir_exists_absolute(to.absolute)) {
+				if (action != "write" || !overwrite) {
+					item["error"] = "destination_exists";
+					planned.push_back(item);
+					return batch_failure("precondition_failed", "destination already exists", item);
+				}
+				if (DirAccess::dir_exists_absolute(to.absolute)) {
+					item["error"] = "destination_is_directory";
+					planned.push_back(item);
+					return batch_failure("precondition_failed", "destination is a directory", item);
+				}
+			}
+		}
+		if (action == "mkdir" && DirAccess::dir_exists_absolute(to.absolute)) {
+			item["to"] = to.logical;
+			item["error"] = "destination_exists";
+			planned.push_back(item);
+			return batch_failure("precondition_failed", "destination already exists", item);
+		}
+
+		Vector<uint8_t> payload;
+		if (action == "write") {
+			if (!op.has("data_base64") || op["data_base64"].get_type() != Variant::STRING) {
+				return batch_failure("invalid_params", "write needs data_base64");
+			}
+			const String encoded = String(op["data_base64"]).strip_edges();
+			payload = CoreBind::Marshalls::get_singleton()->base64_to_raw(encoded);
+			if (CoreBind::Marshalls::get_singleton()->raw_to_base64(payload) != encoded) {
+				return batch_failure("invalid_params", "data_base64 is not valid base64");
+			}
+			if (payload.size() > 16 * 1024 * 1024) {
+				return batch_failure("too_large", "binary payload is larger than 16 MiB");
+			}
+			item["bytes"] = int64_t(payload.size());
+			item["sha256"] = workspace_util::sha256_hex(payload);
+			item["overwrite"] = bool(op.get("overwrite", false));
+			item["create_dirs"] = bool(op.get("create_dirs", false));
+		}
+		planned.push_back(item);
+
+		if (dry_run) {
+			completed++;
+			continue;
+		}
+		if (p_ctx.stage_writes && p_ctx.host != nullptr && !p_ctx.session_id.is_empty() &&
+				(action == "copy" || action == "move" || action == "delete")) {
+			TextFile source_file;
+			String read_code;
+			String read_message;
+			if (read_text_file(from.absolute, 16 * 1024 * 1024, source_file, read_code, read_message)) {
+				String stage_error;
+				if (action == "copy" || action == "move") {
+					if (!p_ctx.host->stage_text_file(p_ctx.session_id, to.logical, to.absolute,
+								String(), false, false, source_file.text, true, source_file.bom, stage_error)) {
+						item["error"] = "staging_failed";
+						item["message"] = stage_error;
+						planned[planned.size() - 1] = item;
+						return batch_failure("write_failed", stage_error, item);
+					}
+				}
+				if (action == "delete" || action == "move") {
+					if (!p_ctx.host->stage_text_file(p_ctx.session_id, from.logical, from.absolute,
+								source_file.text, true, source_file.bom, String(), false, false, stage_error)) {
+						if (action == "move") {
+							p_ctx.host->discard_staged_files(p_ctx.session_id, to.logical);
+						}
+						item["error"] = "staging_failed";
+						item["message"] = stage_error;
+						planned[planned.size() - 1] = item;
+						return batch_failure("write_failed", stage_error, item);
+					}
+				}
+				item["staged"] = true;
+				item["written"] = false;
+				planned[planned.size() - 1] = item;
+				if (!from.logical.is_empty()) {
+					staged_targets.push_back(from.logical);
+				}
+				if (!to.logical.is_empty()) {
+					staged_targets.push_back(to.logical);
+				}
+				completed++;
+				continue;
+			}
+		}
+		Error error = OK;
+		if (action == "copy") {
+			error = DirAccess::copy_absolute(from.absolute, to.absolute);
+		} else if (action == "move") {
+			error = DirAccess::rename_absolute(from.absolute, to.absolute);
+		} else if (action == "delete") {
+			error = DirAccess::remove_absolute(from.absolute);
+		} else if (action == "mkdir") {
+			error = DirAccess::make_dir_recursive_absolute(to.absolute);
+		} else {
+			if (p_ctx.stage_writes && p_ctx.host != nullptr && !p_ctx.session_id.is_empty()) {
+				String text;
+				bool bom = false;
+				String decode_message;
+				if (decode_utf8(payload, text, bom, decode_message)) {
+					bool before_exists = FileAccess::exists(to.absolute);
+					String before_text;
+					bool before_bom = false;
+					bool before_is_text = true;
+					if (before_exists) {
+						TextFile before;
+						String read_code;
+						String read_message;
+						if (!read_text_file(to.absolute, 16 * 1024 * 1024, before, read_code, read_message)) {
+							before_is_text = false;
+						} else {
+							before_text = before.text;
+							before_bom = before.bom;
+						}
+					}
+					if (before_is_text) {
+						String stage_error;
+						if (!p_ctx.host->stage_text_file(p_ctx.session_id, to.logical, to.absolute,
+									before_text, before_exists, before_bom, text, true, bom, stage_error)) {
+							item["error"] = "staging_failed";
+							item["message"] = stage_error;
+							planned[planned.size() - 1] = item;
+							return batch_failure("write_failed", stage_error, item);
+						}
+						item["staged"] = true;
+						item["written"] = false;
+						planned[planned.size() - 1] = item;
+						staged_targets.push_back(to.logical);
+						completed++;
+						continue;
+					}
+				}
+			}
+			const bool create_dirs = bool(op.get("create_dirs", false));
+			const bool overwrite = bool(op.get("overwrite", false));
+			String code;
+			String message;
+			if (create_dirs && !workspace_util::make_dir_recursive(to.absolute.get_base_dir(), code, message)) {
+				item["error"] = code;
+				item["message"] = message;
+				planned[planned.size() - 1] = item;
+				return batch_failure(code, message, item);
+			}
+			const String temp = to.absolute + ".agent-tmp-" + workspace_util::txn_id();
+			if (!workspace_util::write_file_bytes(temp, payload, code, message)) {
+				item["error"] = code;
+				item["message"] = message;
+				planned[planned.size() - 1] = item;
+				return batch_failure(code, message, item);
+			}
+			if (FileAccess::exists(to.absolute) && overwrite) {
+				if (!workspace_util::remove_file(to.absolute, code, message)) {
+					workspace_util::remove_file(temp, code, message);
+					item["error"] = code;
+					item["message"] = message;
+					planned[planned.size() - 1] = item;
+					return batch_failure(code, message, item);
+				}
+			}
+			error = DirAccess::rename_absolute(temp, to.absolute);
+			if (error != OK) {
+				workspace_util::remove_file(temp, code, message);
+			} else {
+				item["written"] = true;
+			}
+		}
+		if (error != OK) {
+			item["error"] = (int)error;
+			planned[planned.size() - 1] = item;
+			Dictionary data;
+			data["completed"] = completed;
+			data["failed_at"] = index;
+			data["operation"] = item;
+			data["planned"] = planned;
+			return batch_failure("write_failed", "batch operation failed", data);
+		}
+		completed++;
+	}
+
+	Dictionary data;
+	data["dry_run"] = dry_run;
+	data["count"] = operations.size();
+	data["completed"] = completed;
+	data["planned"] = planned;
+	return ToolResult::success(data);
+}
+
+} // namespace agent

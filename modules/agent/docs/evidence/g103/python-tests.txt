@@ -1,0 +1,18 @@
+test_assets (__main__.AssetAuditTests.test_assets) ... ok
+test_build_query_search (__main__.DocsTests.test_build_query_search) ... ok
+test_metrics_and_compare (__main__.PlaytestTests.test_metrics_and_compare) ... ok
+test_graph_and_missing (__main__.ProjectGraphTests.test_graph_and_missing) ... ok
+[PASS] assets               asset_audit        42.6 ms
+[PASS] graph                project_graph       7.4 ms
+[PASS] hud                  ui_audit            0.3 ms
+[PASS] play                 telemetry           0.8 ms
+
+QA gate PASS -> C:\Users\MSUser\AppData\Local\Temp\g103-gate-zi897w0i\out\qa-gate.json
+test_new_check_types (__main__.QaGateTests.test_new_check_types) ... ok
+test_trace_execution_and_compare (__main__.TraceTests.test_trace_execution_and_compare) ... ok
+test_issues_and_overlay (__main__.UiAuditTests.test_issues_and_overlay) ... ok
+
+----------------------------------------------------------------------
+Ran 7 tests in 0.100s
+
+OK

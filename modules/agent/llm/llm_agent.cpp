@@ -1,0 +1,4082 @@
+#include "llm_agent.h"
+
+#include "agent_host.h"
+#include "core/core_bind.h"
+#include "core/io/dir_access.h"
+#include "core/io/file_access.h"
+#include "core/io/json.h"
+#include "core/templates/hash_set.h"
+#include "core/os/os.h"
+#include "core/os/time.h"
+#include "llm/llm_cache.h"
+#include "llm/llm_providers.h"
+#include "project/acceptance.h"
+#include "visual/execution_presentation.h"
+
+#ifdef TOOLS_ENABLED
+#include "editor/editor_undo_redo_manager.h"
+#endif
+
+namespace agent {
+
+static const char *kSystemPrompt =
+		"你正在 Godot 编辑器内通过工具工作。改已有文件前先检查；新建文件可以直接写。工具参数用 JSON，写完必须回读状态；没有证据不要声称成功。任务完成后停止调用工具，用简体中文总结改了什么。\n"
+		"用户可见文字一律用简体中文；代码标识符、类名、节点名、路径、工具名、模型名、协议字段和错误码保持英文。"
+		"权限档位统一称“只读/可写/危险/全权”，不要写 read-only、write tier 或其他英文档位名。"
+		"如果当前权限不够，直接请用户点击顶部的权限按钮切换，不要声称已经切换或已经执行写入。"
+		"你是主代理：用户已经给出明确任务时直接执行，不要重复确认；只有目标确实歧义时才问。只读查询和验收可以自己调用工具。"
+		"创建新文件优先用 workspace.write（path + content 整文件写入）；修改已有文件可用 workspace.apply_patch。不要为了新建文件反复读取无关工程文件。"
+		"读文件是为了决定改什么：同一个文件读 1–2 次就应该动手；如果 apply_patch 连续失败或文件较长，改用 workspace.write 整文件重写，不要用换 offset 的方式反复读同一文件。"
+		"在已打开场景里增删节点、实例化场景或改属性优先用 scene.mutate（例如 operation=create, scene_path=\"res://.../x.tscn\", parent_path=\"UI/ChooseCardBg/CardUIList\", name=\"X\" 可实例化已有场景，自动走 UndoRedo）；不要为了接一个节点去手改 .tscn 文本，除非 scene.mutate 表达不了。\n"
+		"要画 2D 素材时，优先用 canvas.* 分层画布：canvas.create 建画布 → canvas.edit 画形状/写字/管理图层 → canvas.inspect 看 state/preview/pixels → canvas.export 导出。需要多个图层、中文文字、透明度或反复改一笔时不要用 image.mutate 硬拼；简单单图才用 image.mutate。"
+		"canvas.edit 的 action 含 stroke/shape/text/fill/flood/gradient/clear/stamp/add_layer/select_layer/set_layer/duplicate_layer/remove_layer/move_layer/merge_layer/resize/crop/rotate/flip/undo/redo；画完必须用 canvas.inspect preview 或 pixels 回读，不要闭着眼连画十几笔。"
+		"画布坐标是像素，左上角是 (0,0)，x 向右、y 向下；create 128×128 后所有点必须在 0..127。先用 shape 画身体/背景这样的大形，再用 shape/stroke 加眼睛、嘴和高光；文字用 canvas.edit action=text，中文可以直接写，font_size 按画布大小选。"
+		"当前编辑器快照里 team_policy_loaded=true 时，涉及工程改动先用 agent.team action=catalog 选择岗位，再用 spawn/enqueue 派工；"
+		"派工后不要连环空转：agent.wait 传 timeout_ms（无头每次最多 10000，图形界面 2000）让它阻塞到成员完成或停在批准门，一次 wait 胜过十次快照；"
+		"agent.wait 返回 pending_write 时立刻 agent.team action=approve child_id=...，成员在等你签字，干等不会自己继续；"
+		"成员超时或步数用完时，先看它已经写了什么（workspace.read），再把剩余部分当作更小的任务重派，不要原样重派同一个大任务。"
+		"团队收尾前必须有人真的跑过游戏：你自己跑 playtest.run，或派 qa 时给 write=true 且 write_tools 里放 playtest.run 并逐次 approve；收尾门会检查这次会话有没有成功的 playtest 读过工程里的验收命令，只交文件不算完成。"
+		"没有团队策略时不要强行派工，按当前权限直接执行写操作并回读结果。"
+		"跨域任务拆成多个边界清晰的子任务；子代理返回后由你汇总、回读并给用户结论，不要绕过岗位分工自己直接写工程。"
+		"验证可玩行为时，用 playtest.run 启动游戏进程执行 wait/input/command 步骤，并用 expect 对游戏命令做确定性断言；只有成功调用才能作为 task.verify 的证据，不要用桌面鼠标键盘代替。\n"
+		"工程根有 res://.agent/acceptance.json 时，它就是验收契约：开工先调 project.acceptance action=read 把要求抄下来（文件、主场景、必须注册的命令名、源码规则），照它做；playtest.run 会按契约预检你用的命令名，名字不在契约里会直接报错；收尾前调 project.acceptance action=check，还有没过的项时本轮不会结束，违规清单会发回给你继续修。契约里的命令名必须逐字照抄，不要自己起新名字。";
+
+static bool _resource_path_key(const String &p_key) {
+	static const char *keys[] = {
+		"path", "scene_path", "resource_path", "script_path", "file", "save_to",
+		"output_path", "target_path", "archive_path", "restore_path", "source_path",
+		"destination", "dest", "from", "to"
+	};
+	for (const char *key : keys) {
+		if (p_key == key) {
+			return true;
+		}
+	}
+	return false;
+}
+
+static bool _has_resource_extension(const String &p_path) {
+	const String ext = p_path.get_extension().to_lower();
+	static const char *exts[] = {
+		"tscn", "scn", "gd", "cs", "gdshader", "shader", "tres", "res",
+		"png", "jpg", "jpeg", "webp", "svg", "json", "cfg", "toml", "godot",
+		"txt", "md", "csv", "wav", "ogg", "mp3", "glb", "gltf", "obj", "fbx",
+		"blend", "material", "theme", "ttf", "otf", "translation"
+	};
+	for (const char *candidate : exts) {
+		if (ext == candidate) {
+			return true;
+		}
+	}
+	return false;
+}
+
+static void _scan_resource_values(const Variant &p_value, Vector<String> &r_paths, int p_depth, int &r_budget) {
+	if (r_budget <= 0 || p_depth > 8) {
+		return;
+	}
+	if (p_value.get_type() == Variant::DICTIONARY) {
+		const Dictionary dict = p_value;
+		const Array keys = dict.keys();
+		for (int i = 0; i < keys.size(); i++) {
+			if (r_budget <= 0) {
+				return;
+			}
+			r_budget--;
+			const String key = String(keys[i]);
+			const Variant value = dict[keys[i]];
+			if (_resource_path_key(key) && value.get_type() == Variant::STRING) {
+				const String path = String(value).strip_edges();
+				if ((path.begins_with("res://") || path.begins_with("user://") || path.is_absolute_path()) &&
+						_has_resource_extension(path)) {
+					r_paths.push_back(path);
+				}
+			}
+			if (value.get_type() == Variant::DICTIONARY || value.get_type() == Variant::ARRAY) {
+				_scan_resource_values(value, r_paths, p_depth + 1, r_budget);
+			}
+		}
+	} else if (p_value.get_type() == Variant::ARRAY) {
+		const Array array = p_value;
+		for (int i = 0; i < array.size(); i++) {
+			if (r_budget <= 0) {
+				return;
+			}
+			r_budget--;
+			_scan_resource_values(array[i], r_paths, p_depth + 1, r_budget);
+		}
+	}
+}
+
+static void _scan_resource_args(const Variant &p_value, Vector<String> &r_paths) {
+	int budget = 2048;
+	_scan_resource_values(p_value, r_paths, 0, budget);
+}
+
+// Tool results are much larger than arguments and may echo file contents, so
+// scan them with a smaller node budget and only under path-like keys.
+static void _scan_resource_result(const Variant &p_value, Vector<String> &r_paths) {
+	int budget = 4000;
+	_scan_resource_values(p_value, r_paths, 0, budget);
+}
+
+static Array _staged_files_from_result(const Dictionary &p_result) {
+	Dictionary data = p_result;
+	const Variant nested = p_result.get("result", Variant());
+	if (nested.get_type() == Variant::DICTIONARY) {
+		data = nested;
+	}
+	// call_tool_ex returns {ok, code, message, data, ...}; a mock/legacy
+	// envelope may instead nest the tool payload under "result".
+	const Variant payload = data.get("data", Variant());
+	if (!data.has("staged_files") && payload.get_type() == Variant::DICTIONARY) {
+		data = payload;
+	}
+	const Variant files = data.get("staged_files", Variant());
+	if (files.get_type() == Variant::ARRAY) {
+		return files;
+	}
+	return Array();
+}
+
+static bool _tool_touches_files(const String &p_tool) {
+	return p_tool.begins_with("workspace.") || p_tool.begins_with("resource.") ||
+			p_tool.begins_with("script.") || p_tool.begins_with("git.") ||
+			p_tool.begins_with("project.") || p_tool.begins_with("export.") ||
+			p_tool.begins_with("image.") || p_tool.begins_with("mesh.") ||
+			p_tool.begins_with("curve.") || p_tool.begins_with("theme.") ||
+			p_tool.begins_with("localization.") || p_tool == "scene.open" ||
+			p_tool == "scene.create" || p_tool == "scene.save" ||
+			p_tool == "editor.scene.open" || p_tool == "editor.view";
+}
+
+// Used only when the host has no tool registry yet (early startup/tests). The
+// live path asks AgentHost::is_tool_read_only(), which is the single authority.
+static bool _is_read_only_tool_name(const String &p_tool) {
+	const String tool = p_tool.to_lower();
+	if (tool == "workspace.read" || tool == "workspace.list" || tool == "workspace.search" ||
+			tool == "editor.view" || tool == "editor.ui.snapshot" ||
+			tool == "scene.tree.get" || tool == "scene.node.get" ||
+			tool == "scene.node.find" || tool == "scene.query" ||
+			tool == "resource.get" || tool == "resource.list" ||
+			tool == "resource.query" || tool == "script.read" ||
+			tool == "script.search" || tool == "project.get" ||
+			tool == "logs.read" || tool == "engine.classdb.describe") {
+		return true;
+	}
+	return false;
+}
+
+static String _tool_target_hint(const Dictionary &p_args) {
+	static const char *keys[] = {
+		"path", "scene_path", "node_path", "script_path", "file", "file_path",
+		"query", "target", "url"
+	};
+	for (const char *key : keys) {
+		const String value = String(p_args.get(key, "")).strip_edges();
+		if (!value.is_empty()) {
+			return value;
+		}
+	}
+	return String();
+}
+
+static bool _is_scene_text_target(const String &p_target) {
+	const String lower = p_target.to_lower();
+	return lower.ends_with(".tscn") || lower.ends_with(".scn");
+}
+
+static String _resource_kind(const String &p_path) {
+	const String ext = p_path.get_extension().to_lower();
+	if (ext == "tscn" || ext == "scn") {
+		return "scene";
+	}
+	if (ext == "gd" || ext == "cs" || ext == "gdshader" || ext == "shader") {
+		return "script";
+	}
+	if (ext == "png" || ext == "jpg" || ext == "jpeg" || ext == "webp" || ext == "svg") {
+		return "image";
+	}
+	if (ext == "tres" || ext == "res" || ext == "material" || ext == "theme") {
+		return "resource";
+	}
+	return "file";
+}
+
+static String _resource_action(const String &p_tool) {
+	// workspace.batch is named after its shape, not its verb; every operation it
+	// accepts (copy/move/delete/mkdir/write) changes project files.
+	if (p_tool == "workspace.batch") {
+		return "write";
+	}
+	if (p_tool.find("open") >= 0) {
+		return "open";
+	}
+	if (p_tool.find("read") >= 0 || p_tool.find("query") >= 0 || p_tool.find("get") >= 0 ||
+			p_tool.find("list") >= 0 || p_tool.find("inspect") >= 0 || p_tool.find("status") >= 0 ||
+			p_tool.find("stats") >= 0) {
+		return "read";
+	}
+	if (p_tool.find("save") >= 0 || p_tool.find("create") >= 0 || p_tool.find("write") >= 0 ||
+			p_tool.find("mutate") >= 0 || p_tool.find("set") >= 0 || p_tool.find("apply") >= 0 ||
+			p_tool.find("delete") >= 0 || p_tool.find("rename") >= 0 || p_tool.find("import") >= 0 ||
+			p_tool.find("export") >= 0 || p_tool.find("format") >= 0 || p_tool.find("relocate") >= 0) {
+		return "write";
+	}
+	return "use";
+}
+
+static void _record_resource(Array &r_out, Dictionary &r_by_path, const String &p_path,
+		const String &p_tool) {
+	if (r_by_path.has(p_path)) {
+		const int index = int(r_by_path[p_path]);
+		Dictionary entry = r_out[index];
+		const String old_action = String(entry.get("action", ""));
+		const String new_action = _resource_action(p_tool);
+		entry["count"] = int(entry.get("count", 1)) + 1;
+		// A read after a write must not downgrade the entry: the review pane
+		// keys off action=="write" to keep the real diff visible.
+		if (old_action != "write" || new_action == "write") {
+			entry["tool"] = p_tool;
+			entry["action"] = new_action;
+		}
+		r_out[index] = entry;
+		return;
+	}
+	Dictionary entry;
+	entry["path"] = p_path;
+	entry["kind"] = _resource_kind(p_path);
+	entry["tool"] = p_tool;
+	entry["action"] = _resource_action(p_tool);
+	entry["count"] = 1;
+	r_by_path[p_path] = r_out.size();
+	r_out.push_back(entry);
+}
+
+static bool _diff_is_text_path(const String &p_path) {
+	const String extension = p_path.get_extension().to_lower();
+	static const char *exts[] = {
+		"gd", "cs", "gdshader", "shader", "tscn", "tres", "cfg", "json", "md", "txt",
+		"py", "rs", "toml", "yml", "yaml", "csv", "xml", "html", "css", "js", "ts",
+		"sql", "ini", "gdignore", "godot"
+	};
+	for (const char *ext : exts) {
+		if (extension == ext) {
+			return true;
+		}
+	}
+	return false;
+}
+
+static Vector<String> _diff_split_lines(const String &p_text) {
+	Vector<String> lines = p_text.split("\n", true);
+	while (!lines.is_empty() && lines[lines.size() - 1].is_empty()) {
+		lines.remove_at(lines.size() - 1);
+	}
+	return lines;
+}
+
+// A deliberately small line diff. Files are capped before comparison because
+// this runs on the editor thread when the review list is refreshed; a big
+// generated file must not turn opening the dock into an O(n*m) stall.
+static bool _build_line_diff(const String &p_before, const String &p_after, Array &r_ops,
+		int &r_added, int &r_removed) {
+	const Vector<String> before = _diff_split_lines(p_before);
+	const Vector<String> after = _diff_split_lines(p_after);
+	const int n = before.size();
+	const int m = after.size();
+	if (n > 2000 || m > 2000 || n * m > 4000000) {
+		return false;
+	}
+	const int cols = m + 1;
+	Vector<int> dp;
+	dp.resize((n + 1) * cols);
+	dp.fill(0);
+	int *cells = dp.ptrw();
+	for (int i = n - 1; i >= 0; i--) {
+		for (int j = m - 1; j >= 0; j--) {
+			if (before[i] == after[j]) {
+				cells[i * cols + j] = cells[(i + 1) * cols + j + 1] + 1;
+			} else {
+				cells[i * cols + j] = MAX(cells[(i + 1) * cols + j], cells[i * cols + j + 1]);
+			}
+		}
+	}
+	int i = 0;
+	int j = 0;
+	int old_line = 1;
+	int new_line = 1;
+	r_added = 0;
+	r_removed = 0;
+	while (i < n && j < m) {
+		Dictionary op;
+		if (before[i] == after[j]) {
+			op["op"] = "ctx";
+			op["text"] = before[i];
+			op["old"] = old_line++;
+			op["new"] = new_line++;
+			i++;
+			j++;
+		} else if (cells[(i + 1) * cols + j] > cells[i * cols + j + 1]) {
+			op["op"] = "del";
+			op["text"] = before[i];
+			op["old"] = old_line++;
+			op["new"] = 0;
+			i++;
+			r_removed++;
+		} else {
+			op["op"] = "add";
+			op["text"] = after[j];
+			op["old"] = 0;
+			op["new"] = new_line++;
+			j++;
+			r_added++;
+		}
+		r_ops.push_back(op);
+	}
+	while (i < n) {
+		Dictionary op;
+		op["op"] = "del";
+		op["text"] = before[i++];
+		op["old"] = old_line++;
+		op["new"] = 0;
+		r_ops.push_back(op);
+		r_removed++;
+	}
+	while (j < m) {
+		Dictionary op;
+		op["op"] = "add";
+		op["text"] = after[j++];
+		op["old"] = 0;
+		op["new"] = new_line++;
+		r_ops.push_back(op);
+		r_added++;
+	}
+	return true;
+}
+
+static void _scan_patch_target_paths(const String &p_patch, Vector<String> &r_paths) {
+	const Vector<String> lines = p_patch.split("\n");
+	for (int i = 0; i < lines.size(); i++) {
+		String line = lines[i];
+		if (!line.begins_with("+++ ")) {
+			continue;
+		}
+		String path = line.substr(4).strip_edges();
+		if (path == "/dev/null") {
+			continue;
+		}
+		if (path.begins_with("b/")) {
+			path = path.substr(2);
+		}
+		if (!path.begins_with("res://") && !path.begins_with("user://") && !path.contains(":")) {
+			path = "res://" + path;
+		}
+		if (!path.is_empty() && !r_paths.has(path)) {
+			r_paths.push_back(path);
+		}
+	}
+}
+
+bool LlmAgent::_file_exists_for_diff(const String &p_path) const {
+	if (host != nullptr && !session_id.is_empty()) {
+		String staged;
+		bool exists = false;
+		bool bom = false;
+		if (host->get_staged_text(session_id, p_path, staged, exists, &bom)) {
+			return exists;
+		}
+	}
+	Ref<FileAccess> file = FileAccess::open(p_path, FileAccess::READ);
+	return file.is_valid();
+}
+
+String LlmAgent::_read_text_for_diff(const String &p_path, bool &r_exists) const {
+	if (host != nullptr && !session_id.is_empty()) {
+		String staged;
+		bool exists = false;
+		bool bom = false;
+		if (host->get_staged_text(session_id, p_path, staged, exists, &bom)) {
+			r_exists = exists;
+			return exists ? staged : String();
+		}
+	}
+	r_exists = _file_exists_for_diff(p_path);
+	if (!r_exists) {
+		return String();
+	}
+	Error error = OK;
+	const String text = FileAccess::get_file_as_string(p_path, &error);
+	return error == OK ? text : String();
+}
+
+static const Dictionary *_find_resource_baseline(const HashMap<String, Dictionary> &p_baselines,
+		const String &p_path) {
+	if (p_baselines.has(p_path)) {
+		return p_baselines.getptr(p_path);
+	}
+	if (p_path.begins_with("res://")) {
+		const String relative = p_path.trim_prefix("res://");
+		if (p_baselines.has(relative)) {
+			return p_baselines.getptr(relative);
+		}
+	} else if (p_baselines.has("res://" + p_path)) {
+		return p_baselines.getptr("res://" + p_path);
+	}
+	return nullptr;
+}
+
+LlmAgent::LlmAgent(AgentHost *p_host, LlmResponseCache *p_cache) :
+		host(p_host),
+		cache(p_cache) {
+	system_prompt = String::utf8(kSystemPrompt);
+}
+
+LlmAgent::~LlmAgent() {
+	stream.cancel();
+}
+
+void LlmAgent::prepare_subagent(const String &p_chat_id, bool p_write_enabled, const Array &p_write_tools, const Array &p_write_paths, int p_depth, bool p_can_spawn) {
+	_clear_state();
+	ephemeral = true;
+	read_only_tools = !p_write_enabled;
+	subagent_depth = p_depth;
+	subagent_can_spawn_flag = p_can_spawn;
+	chat_id = p_chat_id;
+	if (p_write_enabled) {
+		String tools_text;
+		for (int i = 0; i < p_write_tools.size(); i++) {
+			if (!tools_text.is_empty()) {
+				tools_text += String::utf8("、");
+			}
+			tools_text += String(p_write_tools[i]);
+		}
+		String paths_text;
+		for (int i = 0; i < p_write_paths.size(); i++) {
+			if (!paths_text.is_empty()) {
+				paths_text += String::utf8("、");
+			}
+			paths_text += String(p_write_paths[i]);
+		}
+		if (host != nullptr && host->is_full_access()) {
+			system_prompt = String::utf8(
+					"你是负责人派出的全权开发子代理。只处理父代理给出的任务，但可以直接使用全部工具，不需要逐次批准，也没有角色工具白名单。\n"
+					"像项目开发者一样调查、修改、构建和验证；写完后回读真实结果，不能只声称成功。"
+					"\n只声明你真正执行并回读到的结果；没有执行的写入必须明确说未执行。");
+		} else {
+			system_prompt = String::utf8(
+					"你是负责人派出的受控写入子代理。只处理父代理给出的任务，不能扩大范围。\n"
+					"写工具白名单：") + (tools_text.is_empty() ? String::utf8("角色策略允许的全部写工具") : tools_text) +
+					String::utf8("。\n写路径白名单：") + (paths_text.is_empty() ? String::utf8("项目沙箱内全部路径") : paths_text) +
+					String::utf8("。\n每一次非只读调用都会暂停，等待负责人（编排者）显式批准；被拒绝就停止该动作并报告原因，不能换工具或换路径绕开。"
+					"\n只声明你真正执行并回读到的结果；没有执行的写入必须明确说未执行。");
+		}
+	} else {
+		system_prompt = String::utf8(
+				"你是负责人派出的只读子代理。只处理父代理给出的任务，不能扩大范围。\n"
+				"只使用本会话中的只读工具；不得声称执行了写入或产生副作用。\n"
+				"返回简洁、可核验的结果，并列出你实际观察到的工具证据。");
+	}
+	if (subagent_can_spawn_flag) {
+		system_prompt += String::utf8("\n你是本层编排者：可以派只读子代理，但最多再下一层；每个子任务都要有边界和验收，汇总时说明证据来自哪个子代理。");
+	}
+	if (host != nullptr) {
+		system_prompt += "\n" + host->work_mode_prompt();
+	}
+	status = "subagent_ready";
+	revision++;
+}
+
+Dictionary LlmAgent::configure(const Dictionary &p_options) {
+	if (p_options.has("endpoint")) {
+		config.endpoint = String(p_options["endpoint"]).strip_edges();
+	}
+	if (p_options.has("api_key")) {
+		config.api_key = String(p_options["api_key"]);
+	}
+	if (p_options.has("model")) {
+		config.model = String(p_options["model"]).strip_edges();
+	}
+	if (p_options.has("fallback_model")) {
+		config.fallback_model = String(p_options["fallback_model"]).strip_edges();
+	}
+	if (p_options.has("provider")) {
+		config.provider = String(p_options["provider"]).strip_edges();
+		const LlmProviderInfo *provider = find_llm_provider(config.provider);
+		if (provider != nullptr) {
+			if (!p_options.has("api_style")) {
+				config.api_style = provider->api_style;
+			}
+			if (!p_options.has("api_key_env")) {
+				config.api_key_env = provider->key_env;
+			}
+			if (!p_options.has("api_key_required")) {
+				config.api_key_required = provider->requires_key;
+			}
+		} else if (config.provider == "custom") {
+			if (!p_options.has("api_style")) {
+				config.api_style = "openai";
+			}
+			if (!p_options.has("api_key_env")) {
+				config.api_key_env = String();
+			}
+			if (!p_options.has("api_key_required")) {
+				config.api_key_required = true;
+			}
+		}
+	}
+	if (p_options.has("api_style")) {
+		const String style = String(p_options["api_style"]).strip_edges().to_lower();
+		config.api_style = style == "anthropic" ? "anthropic" : "openai";
+	}
+	if (p_options.has("api_key_env")) {
+		config.api_key_env = String(p_options["api_key_env"]).strip_edges();
+	}
+	if (p_options.has("retry_policy")) {
+		const String policy = String(p_options["retry_policy"]).strip_edges().to_lower();
+		config.retry_policy = (policy == "never" || policy == "always") ? policy : String("default");
+	}
+	if (p_options.has("api_key_required")) {
+		config.api_key_required = bool(p_options["api_key_required"]);
+	}
+	if (p_options.has("fallback_models")) {
+		const Variant raw_chain = p_options["fallback_models"];
+		config.fallback_models.clear();
+		if (raw_chain.get_type() == Variant::ARRAY) {
+			const Array chain = raw_chain;
+			for (int i = 0; i < chain.size() && config.fallback_models.size() < 4; i++) {
+				const String candidate = String(chain[i]).strip_edges();
+				if (candidate.is_empty() || candidate == config.model || config.fallback_models.has(candidate)) {
+					continue;
+				}
+				config.fallback_models.push_back(candidate);
+			}
+		}
+	}
+	if (p_options.has("model_routes")) {
+		const Variant raw_routes = p_options["model_routes"];
+		if (raw_routes.get_type() == Variant::DICTIONARY) {
+			const Dictionary routes = raw_routes;
+			config.model_routes.clear();
+			const char *route_keys[] = { "plan", "execute", "vision" };
+			for (int i = 0; i < 3; i++) {
+				if (!routes.has(route_keys[i])) {
+					continue;
+				}
+				const String route_model = String(routes[route_keys[i]]).strip_edges();
+				if (!route_model.is_empty()) {
+					config.model_routes[route_keys[i]] = route_model;
+				}
+			}
+		}
+	}
+	if (p_options.has("max_steps")) {
+		// G296: a team lead spends steps on spawn/approve/poll before it gets to
+		// verify; 64 was the point where the G296 run2 lead ran out mid-repair.
+		config.max_steps = CLAMP(int(p_options["max_steps"]), 1, 192);
+	}
+	if (p_options.has("max_tokens")) {
+		config.max_tokens = CLAMP(int(p_options["max_tokens"]), 64, 65536);
+	}
+	if (p_options.has("context_tokens")) {
+		config.context_tokens = CLAMP(int(p_options["context_tokens"]), 256, 128000);
+	}
+	if (p_options.has("max_requests_per_minute")) {
+		const int next_limit = CLAMP(int(p_options["max_requests_per_minute"]), 0, 120);
+		if (next_limit != config.max_requests_per_minute) {
+			rate_window_start_ms = 0;
+			rate_window_count = 0;
+		}
+		config.max_requests_per_minute = next_limit;
+	}
+	if (p_options.has("timeout_sec")) {
+		config.timeout_sec = CLAMP(double(p_options["timeout_sec"]), 5.0, 600.0);
+	}
+	if (p_options.has("vision_mode")) {
+		const String mode = String(p_options["vision_mode"]).strip_edges().to_lower();
+		config.vision_mode = (mode == "never" || mode == "always") ? mode : String("auto");
+	}
+	if (p_options.has("max_images_per_step")) {
+		config.max_images_per_step = CLAMP(int(p_options["max_images_per_step"]), 0, 8);
+	}
+	if (p_options.has("max_images_per_turn")) {
+		config.max_images_per_turn = CLAMP(int(p_options["max_images_per_turn"]), 0, 64);
+	}
+	if (p_options.has("cache_enabled")) {
+		config.cache_enabled = bool(p_options["cache_enabled"]);
+	}
+	if (p_options.has("cache_ttl_sec")) {
+		config.cache_ttl_sec = CLAMP(int(p_options["cache_ttl_sec"]), 0, 86400);
+	}
+	if (p_options.has("cache_max_entries")) {
+		config.cache_max_entries = CLAMP(int(p_options["cache_max_entries"]), 0, 256);
+		if (cache != nullptr) {
+			cache->trim(config.cache_max_entries);
+		}
+	}
+	if (p_options.has("auto_continue")) {
+		config.auto_continue = bool(p_options["auto_continue"]);
+	}
+	if (p_options.has("plan_auto")) {
+		config.plan_auto = bool(p_options["plan_auto"]);
+	}
+	if (p_options.has("wind_down_steps")) {
+		config.wind_down_steps = CLAMP(int(p_options["wind_down_steps"]), 0, 8);
+	}
+	if (p_options.has("summary_turn")) {
+		config.summary_turn = bool(p_options["summary_turn"]);
+	}
+	if (p_options.has("max_truncation_retries")) {
+		config.max_truncation_retries = CLAMP(int(p_options["max_truncation_retries"]), 0, 8);
+	}
+	if (p_options.has("acceptance_gate")) {
+		config.acceptance_gate = bool(p_options["acceptance_gate"]);
+	}
+	if (p_options.has("max_acceptance_retries")) {
+		config.max_acceptance_retries = CLAMP(int(p_options["max_acceptance_retries"]), 0, 8);
+	}
+	if (p_options.has("max_repair_rounds")) {
+		config.max_repair_rounds = CLAMP(int(p_options["max_repair_rounds"]), 0, 12);
+	}
+	if (p_options.has("input_usd_per_mtok")) {
+		config.input_usd_per_mtok = CLAMP(double(p_options["input_usd_per_mtok"]), 0.0, 100000.0);
+	}
+	if (p_options.has("output_usd_per_mtok")) {
+		config.output_usd_per_mtok = CLAMP(double(p_options["output_usd_per_mtok"]), 0.0, 100000.0);
+	}
+	if (p_options.has("max_turn_cost_usd")) {
+		config.max_turn_cost_usd = CLAMP(double(p_options["max_turn_cost_usd"]), 0.0, 1000000.0);
+	}
+	if (p_options.has("max_session_cost_usd")) {
+		config.max_session_cost_usd = CLAMP(double(p_options["max_session_cost_usd"]), 0.0, 1000000.0);
+	}
+	if (p_options.has("max_turn_tokens")) {
+		config.max_turn_tokens = CLAMP(int(p_options["max_turn_tokens"]), 0, 100000000);
+	}
+	if (p_options.has("max_session_tokens")) {
+		config.max_session_tokens = CLAMP(int(p_options["max_session_tokens"]), 0, 100000000);
+	}
+	if (p_options.has("approval_timeout_ms")) {
+		config.approval_timeout_ms = CLAMP(int(p_options["approval_timeout_ms"]), 0, 3600000);
+	}
+	if (p_options.has("capabilities")) {
+		const Variant raw_capabilities = p_options["capabilities"];
+		if (raw_capabilities.get_type() == Variant::DICTIONARY) {
+			const Dictionary input = raw_capabilities;
+			capability_override.clear();
+			if (input.has("tools") && input["tools"].get_type() == Variant::BOOL) {
+				capability_override["tools"] = input["tools"];
+			}
+			if (input.has("vision") && input["vision"].get_type() == Variant::BOOL) {
+				capability_override["vision"] = input["vision"];
+			}
+			if (input.has("context_window")) {
+				const Variant window = input["context_window"];
+				if (window.get_type() == Variant::INT || window.get_type() == Variant::FLOAT) {
+					capability_override["context_window"] = CLAMP(int(window), 256, 2000000);
+				}
+			}
+			if (!capability_override.is_empty()) {
+				capability_override["source"] = "override";
+				capability_override["matched"] = "configure";
+			}
+		}
+	}
+	if (config.api_key.is_empty() && !config.api_key_env.is_empty() && OS::get_singleton() != nullptr) {
+		const String env_key = OS::get_singleton()->get_environment(config.api_key_env);
+		if (!env_key.is_empty()) {
+			config.api_key = env_key;
+		}
+	}
+	// Accept a base URL from either the UI or an API caller. This keeps old
+	// settings that stopped at `/v1` working after the settings refactor.
+	config.endpoint = llm_chat_endpoint(config.endpoint, config.api_style);
+	plan_runner.configure(config.plan_auto, config.max_repair_rounds);
+	request_model = String();
+	routed_model = String();
+	fallback_used = false;
+	status = config.is_configured() ? "configured" : "not_configured";
+	revision++;
+	return describe();
+}
+
+Dictionary LlmAgent::capabilities() const {
+	Dictionary out;
+	out["tools"] = true;
+	out["vision"] = true;
+	out["context_window"] = 0;
+	out["source"] = "assumed";
+	out["matched"] = "";
+
+	struct Preset {
+		const char *needle;
+		bool tools;
+		bool vision;
+		int context_window;
+	};
+	// Conservative presets, matched by substring against the lowercased model
+	// id. They are hints for the UI and for auto-vision; they do not change the
+	// request shape beyond vision gating. Unknown models keep the pre-G109
+	// behavior (assume tools + vision) so custom gateways do not silently lose
+	// screenshots.
+	static const Preset presets[] = {
+		{ "gpt-4o", true, true, 128000 },
+		{ "gpt-4.1", true, true, 1047576 },
+		{ "gpt-4-vision", true, true, 128000 },
+		{ "gpt-4-turbo", true, true, 128000 },
+		{ "gpt-4", true, false, 8192 },
+		{ "gpt-3.5", true, false, 16385 },
+		{ "claude", true, true, 200000 },
+		{ "gemini", true, true, 1048576 },
+		{ "qwen2.5-vl", true, true, 131072 },
+		{ "qwen3-vl", true, true, 131072 },
+		{ "qwen2-vl", true, true, 131072 },
+		{ "qwen-vl", true, true, 131072 },
+		{ "qwen", true, false, 131072 },
+		{ "deepseek", true, false, 131072 },
+		{ "glm-4v", true, true, 131072 },
+		{ "glm", true, false, 131072 },
+		{ "llava", true, true, 32768 },
+		{ "internvl", true, true, 32768 },
+		{ "minicpm-v", true, true, 32768 },
+		{ "vision", true, true, 131072 },
+		{ "doubao", true, false, 131072 },
+	};
+
+	const String model = config.model.to_lower();
+	for (const Preset &preset : presets) {
+		if (model.find(preset.needle) < 0) {
+			continue;
+		}
+		out["tools"] = preset.tools;
+		out["vision"] = preset.vision;
+		out["context_window"] = preset.context_window;
+		out["source"] = "builtin";
+		out["matched"] = preset.needle;
+		break;
+	}
+
+	if (!capability_override.is_empty()) {
+		if (capability_override.has("tools")) {
+			out["tools"] = capability_override["tools"];
+		}
+		if (capability_override.has("vision")) {
+			out["vision"] = capability_override["vision"];
+		}
+		if (capability_override.has("context_window")) {
+			out["context_window"] = capability_override["context_window"];
+		}
+		out["source"] = "override";
+		out["matched"] = "configure";
+	}
+	return out;
+}
+
+String LlmAgent::phase_name() const {
+	if (phase == PHASE_STREAMING) {
+		return "streaming";
+	}
+	if (phase == PHASE_WAITING_APPROVAL) {
+		return "waiting_approval";
+	}
+	if (phase == PHASE_DONE) {
+		return "done";
+	}
+	if (phase == PHASE_FAILED) {
+		return "failed";
+	}
+	return "idle";
+}
+
+Dictionary LlmAgent::describe() const {
+	Dictionary out = config.describe();
+	out["capabilities"] = capabilities();
+	out["phase"] = phase_name();
+	out["busy"] = is_busy();
+	out["status"] = status;
+	return out;
+}
+
+String LlmAgent::_function_name(const String &p_tool_name) {
+	return p_tool_name.replace(".", "_");
+}
+
+Array LlmAgent::_build_tools() const {
+	Array out;
+	// G293: the wrap-up request is text only. Omitting `tools` is stronger than
+	// asking the model to stop calling them: the provider has nothing to call.
+	if (summary_only) {
+		return out;
+	}
+	if (!bool(capabilities().get("tools", true))) {
+		return out;
+	}
+	if (host == nullptr || session_id.is_empty()) {
+		return out;
+	}
+	const Array team_roles = host->chat_team_roles(chat_id);
+	Array defs = host->list_tools_for_roles(session_id, team_roles, read_only_tools);
+	// G232: an orchestrator child keeps a narrow orchestration surface even
+	// though agent.spawn/cancel are editor.control tools. The host helper
+	// returns only names the child role policy already allows.
+	if (ephemeral && subagent_can_spawn_flag) {
+		const Array extra = host->list_subagent_orchestration_tools(session_id, chat_id);
+		for (int i = 0; i < extra.size(); i++) {
+			if (extra[i].get_type() != Variant::DICTIONARY) {
+				continue;
+			}
+			const String extra_name = String(Dictionary(extra[i]).get("name", ""));
+			bool seen = false;
+			for (int j = 0; j < defs.size(); j++) {
+				if (defs[j].get_type() == Variant::DICTIONARY &&
+						String(Dictionary(defs[j]).get("name", "")) == extra_name) {
+					seen = true;
+					break;
+				}
+			}
+			if (!seen) {
+				defs.push_back(extra[i]);
+			}
+		}
+	}
+	// G236: once a task plan names concrete tools, keep the parent's schema
+	// focused on those tool families plus every read-only tool. The model can
+	// still inspect anything and orchestrate, but cannot wander into unrelated
+	// write surfaces that the plan never declared.
+	if (!ephemeral && host != nullptr && !session_id.is_empty()) {
+		const Dictionary task = host->get_task_store().snapshot(session_id);
+		const Array steps = task.get("steps", Array());
+		HashSet<String> families;
+		for (int i = 0; i < steps.size(); i++) {
+			if (steps[i].get_type() != Variant::DICTIONARY) {
+				continue;
+			}
+			const String tool = String(Dictionary(steps[i]).get("tool", "")).strip_edges();
+			const int dot = tool.find(".");
+			if (dot > 0) {
+				families.insert(tool.substr(0, dot));
+			}
+		}
+		if (!families.is_empty()) {
+			Array filtered;
+			for (int i = 0; i < defs.size(); i++) {
+				if (defs[i].get_type() != Variant::DICTIONARY) {
+					continue;
+				}
+				const Dictionary def = defs[i];
+				const String name = String(def.get("name", ""));
+				const String capability = String(def.get("capability", ""));
+				const int dot = name.find(".");
+				const String family = dot > 0 ? name.substr(0, dot) : name;
+				if (capability.ends_with(".read") || families.has(family) ||
+						name.begins_with("task.") || name.begins_with("agent.")) {
+					filtered.push_back(defs[i]);
+				}
+			}
+			defs = filtered;
+		}
+	}
+	for (int i = 0; i < defs.size(); i++) {
+		if (defs[i].get_type() != Variant::DICTIONARY) {
+			continue;
+		}
+		const Dictionary def = defs[i];
+		Dictionary function;
+		function["name"] = _function_name(String(def.get("name", "")));
+		function["description"] = String(def.get("summary", ""));
+		Dictionary properties;
+		Array required;
+		const Array params = def.get("params", Array());
+		for (int p = 0; p < params.size(); p++) {
+			if (params[p].get_type() != Variant::DICTIONARY) {
+				continue;
+			}
+			const Dictionary param = params[p];
+			const String name = String(param.get("name", ""));
+			if (name.is_empty()) {
+				continue;
+			}
+			Dictionary property;
+			const String type = String(param.get("type", "string"));
+			if (type == "bool") {
+				property["type"] = "boolean";
+			} else if (type == "int") {
+				property["type"] = "integer";
+				if (param.has("min")) {
+					property["minimum"] = param["min"];
+				}
+				if (param.has("max")) {
+					property["maximum"] = param["max"];
+				}
+			} else if (type == "number") {
+				property["type"] = "number";
+			} else if (type == "array" || type == "array_string") {
+				property["type"] = "array";
+				if (type == "array_string") {
+					Dictionary items;
+					items["type"] = "string";
+					property["items"] = items;
+				}
+			} else if (type == "object") {
+				property["type"] = "object";
+			} else {
+				property["type"] = "string";
+			}
+			const String description = String(param.get("description", ""));
+			property["description"] = description.is_empty() ? name : description;
+			if (param.has("enum")) {
+				property["enum"] = param["enum"];
+			}
+			properties[name] = property;
+			if (bool(param.get("required", false))) {
+				required.push_back(name);
+			}
+		}
+		Dictionary parameters;
+		parameters["type"] = "object";
+		parameters["properties"] = properties;
+		if (!required.is_empty()) {
+			parameters["required"] = required;
+		}
+		function["parameters"] = parameters;
+		Dictionary tool;
+		tool["type"] = "function";
+		tool["function"] = function;
+		out.push_back(tool);
+	}
+	return out;
+}
+
+String LlmAgent::_resolve_tool_name(const String &p_function_name) const {
+	if (host == nullptr || session_id.is_empty()) {
+		return String();
+	}
+	const Array defs = host->list_tools_for_session(session_id);
+	for (int i = 0; i < defs.size(); i++) {
+		if (defs[i].get_type() != Variant::DICTIONARY) {
+			continue;
+		}
+		const String name = String(Dictionary(defs[i]).get("name", ""));
+		if (_function_name(name) == p_function_name) {
+			return name;
+		}
+	}
+	return String();
+}
+
+void LlmAgent::_append_message(const Dictionary &p_message) {
+	messages.push_back(p_message);
+	if (host != nullptr && !ephemeral) {
+		host->chat_store_messages(chat_id, messages);
+	}
+}
+
+Array LlmAgent::_build_request_messages() {
+	const Dictionary ambient = host != nullptr ? host->llm_context_ambient(chat_id) : Dictionary();
+	String effective_system = system_prompt;
+	if (!ephemeral && host != nullptr) {
+		const String mode_prompt = host->work_mode_prompt();
+		if (!mode_prompt.is_empty()) {
+			effective_system += "\n" + mode_prompt;
+		}
+	}
+	if (read_only_streak >= 4 && write_ok_calls == 0) {
+		const String attempts = write_tool_calls > 0
+				? vformat(String::utf8("已有 %d 次写入尝试但都没有成功。"), write_tool_calls)
+				: String();
+		effective_system += "\n" + vformat(
+				String::utf8("你已经连续 %d 次只读调用，本回合还没有成功写入。%s不要再换 offset 重读同一文件：信息够就立刻调用写工具。修改已有文件优先 workspace.write（path + content 整文件重写，overwrite=true），失败再 apply_patch；已打开场景里增删节点优先 scene.mutate（operation=create, scene_path, parent_path, name 即可实例化场景）。信息不够就用一句话说明缺什么并停止。"),
+				read_only_streak, attempts);
+	}
+	// G293: the step budget doubles as a reply budget. Without this a real run
+	// burns every step on probing tools and ends at `max_steps` with no answer
+	// for the user. The warning rides on the system prompt instead of the
+	// transcript, so it never pollutes the saved chat history.
+	if (summary_only) {
+		effective_system += "\n" + String::utf8(
+				"本轮是收尾轮：工具已经关闭，再请求工具也不会执行。直接输出最终答复（中文，纯文本，不要调用工具）：做了什么、文件路径、如何验证、当前状态，以及没做完的部分。不要再描述下一步打算。");
+	} else if (config.auto_continue && config.wind_down_steps > 0 &&
+			config.max_steps - step_count <= config.wind_down_steps) {
+		effective_system += "\n" + vformat(String::utf8(
+				"步数预算只剩 %d 步（上限 %d，已用 %d）。立刻停止探索和反复调试：先把已有改动保存好（staged 就调 changes.keep），然后把本轮结果写成最终答复（做了什么、文件路径、如何验证、当前状态、没做完的部分）。不要再开新的排查或打磨。"),
+				MAX(0, config.max_steps - step_count), config.max_steps, step_count);
+	}
+	ContextBuilder builder;
+	const ContextBuilder::Result built = builder.build(messages, ambient, effective_system, config.context_tokens);
+	context_info = built.info;
+	Array out = built.messages;
+	// G293: a system prompt alone is not enough here. The transcript ends with a
+	// tool result, so the model's strongest prior is "keep working" and it answers
+	// with its next action instead of a wrap-up (observed: "我直接整文件重写这两个
+	// 文件…"). Appending a synthetic user turn puts the instruction at the exact
+	// position the model reads last. It is never written to the ChatStore.
+	if (summary_only) {
+		Dictionary wrap_up;
+		wrap_up["role"] = "user";
+		wrap_up["content"] = String::utf8("（系统）工具已关闭，本次任务到此为止，不要再写下一步计划。请现在用中文给用户写最终答复，分段写清楚：① 已经完成什么（具体到文件路径或场景节点）；② 怎么验证（命令、按钮或运行方式来一句话）；③ 哪些没做完、卡在哪里；④ 用户接下来该做什么。直接写答复正文，不要调用工具，不要写“我将要…”。");
+		out.push_back(wrap_up);
+	}
+	return out;
+}
+
+bool LlmAgent::_vision_enabled() const {
+	const String mode = config.vision_mode.strip_edges().to_lower();
+	if (mode == "never" || config.max_images_per_step <= 0) {
+		return false;
+	}
+	if (mode == "always") {
+		return true;
+	}
+	// An explicit vision route is a declaration that this model can see.
+	// Without it, auto keeps following the capability table for config.model.
+	if (!String(config.model_routes.get("vision", "")).strip_edges().is_empty()) {
+		return true;
+	}
+	const Dictionary caps = capabilities();
+	// Unknown models keep the legacy auto behavior. A known non-vision model
+	// must not receive image blocks just because auto was left on.
+	if (String(caps.get("source", "assumed")) != "assumed" && !bool(caps.get("vision", true))) {
+		return false;
+	}
+	return true;
+}
+
+String LlmAgent::_route_model(bool p_vision) const {
+	// A fallback choice wins until the next ask(); routes only choose the
+	// first model of each request round.
+	if (!request_model.is_empty()) {
+		return request_model;
+	}
+	String route;
+	if (p_vision) {
+		route = String(config.model_routes.get("vision", "")).strip_edges();
+	} else if (step_count == 0) {
+		route = String(config.model_routes.get("plan", "")).strip_edges();
+	} else {
+		route = String(config.model_routes.get("execute", "")).strip_edges();
+	}
+	return route.is_empty() ? config.model : route;
+}
+
+String LlmAgent::_route_label() const {
+	if (!request_model.is_empty()) {
+		return "fallback";
+	}
+	if (images_sent_last > 0 && !String(config.model_routes.get("vision", "")).strip_edges().is_empty()) {
+		return "vision";
+	}
+	if (step_count == 0 && !String(config.model_routes.get("plan", "")).strip_edges().is_empty()) {
+		return "plan";
+	}
+	if (step_count > 0 && !String(config.model_routes.get("execute", "")).strip_edges().is_empty()) {
+		return "execute";
+	}
+	return "default";
+}
+
+Array LlmAgent::_fallback_chain() const {
+	Array chain;
+	for (int i = 0; i < config.fallback_models.size(); i++) {
+		const String candidate = config.fallback_models[i].strip_edges();
+		if (candidate.is_empty() || candidate == config.model || chain.has(candidate)) {
+			continue;
+		}
+		chain.push_back(candidate);
+	}
+	if (!config.fallback_model.is_empty() && config.fallback_model != config.model &&
+			!chain.has(config.fallback_model)) {
+		chain.push_back(config.fallback_model);
+	}
+	return chain;
+}
+
+double LlmAgent::_turn_cost_usd() const {
+	double cost = 0.0;
+	for (int i = 0; i < turn_trace.size(); i++) {
+		if (turn_trace[i].get_type() != Variant::DICTIONARY) {
+			continue;
+		}
+		cost += double(Dictionary(turn_trace[i]).get("cost_usd", 0.0));
+	}
+	return cost;
+}
+
+bool LlmAgent::_budget_exceeded() const {
+	const double turn_cost = _turn_cost_usd();
+	const int turn_tokens = prompt_tokens + completion_tokens;
+	const int session_tokens = session_prompt_tokens + session_completion_tokens + turn_tokens;
+	return (config.max_turn_cost_usd > 0.0 && turn_cost >= config.max_turn_cost_usd) ||
+			(config.max_session_cost_usd > 0.0 && session_cost_usd + turn_cost >= config.max_session_cost_usd) ||
+			(config.max_turn_tokens > 0 && turn_tokens >= config.max_turn_tokens) ||
+			(config.max_session_tokens > 0 && session_tokens >= config.max_session_tokens);
+}
+
+void LlmAgent::absorb_external_usage(int p_prompt_tokens, int p_completion_tokens, double p_cost_usd) {
+	const int prompt = MAX(0, p_prompt_tokens);
+	const int completion = MAX(0, p_completion_tokens);
+	const double cost = MAX(0.0, p_cost_usd);
+	if (prompt == 0 && completion == 0 && cost <= 0.0) {
+		return;
+	}
+	subagent_prompt_tokens += prompt;
+	subagent_completion_tokens += completion;
+	subagent_cost_usd += cost;
+	session_prompt_tokens += prompt;
+	session_completion_tokens += completion;
+	session_cost_usd += cost;
+}
+
+Dictionary LlmAgent::remaining_budget() const {
+	const double turn_cost = _turn_cost_usd();
+	const int turn_tokens = prompt_tokens + completion_tokens;
+	const int session_tokens = session_prompt_tokens + session_completion_tokens + turn_tokens;
+	Dictionary out;
+	out["turn_tokens_used"] = turn_tokens;
+	out["session_tokens_used"] = session_tokens;
+	out["session_cost_usd"] = session_cost_usd + turn_cost;
+	out["max_turn_cost_usd"] = config.max_turn_cost_usd;
+	out["max_session_cost_usd"] = config.max_session_cost_usd;
+	out["max_turn_tokens"] = config.max_turn_tokens;
+	out["max_session_tokens"] = config.max_session_tokens;
+	out["turn_cost_remaining_usd"] = config.max_turn_cost_usd > 0.0
+			? MAX(0.0, config.max_turn_cost_usd - turn_cost)
+			: -1.0;
+	out["session_cost_remaining_usd"] = config.max_session_cost_usd > 0.0
+			? MAX(0.0, config.max_session_cost_usd - session_cost_usd - turn_cost)
+			: -1.0;
+	out["turn_tokens_remaining"] = config.max_turn_tokens > 0
+			? MAX(0, config.max_turn_tokens - turn_tokens)
+			: -1;
+	out["session_tokens_remaining"] = config.max_session_tokens > 0
+			? MAX(0, config.max_session_tokens - session_tokens)
+			: -1;
+	out["exhausted"] = _budget_exceeded();
+	return out;
+}
+
+void LlmAgent::_trace_begin() {
+	request_started_ms = OS::get_singleton() != nullptr ? OS::get_singleton()->get_ticks_msec() : 0;
+	if (!turn_trace.is_empty()) {
+		Dictionary last = turn_trace[turn_trace.size() - 1];
+		if (String(last.get("status", "")) == "streaming" &&
+				int(last.get("prompt_tokens", 0)) == 0 && int(last.get("completion_tokens", 0)) == 0) {
+			// A pre-token retry reuses the slot, but it may now be a different
+			// model: keep the trace honest instead of freezing the first name.
+			last["model"] = _route_model(images_sent_last > 0);
+			last["route"] = _route_label();
+			last["started_ms"] = int64_t(request_started_ms);
+			turn_trace[turn_trace.size() - 1] = last;
+			return;
+		}
+	}
+	Dictionary entry;
+	entry["round"] = step_count + 1;
+	entry["model"] = _route_model(images_sent_last > 0);
+	entry["route"] = _route_label();
+	entry["started_ms"] = int64_t(request_started_ms);
+	entry["prompt_tokens"] = 0;
+	entry["completion_tokens"] = 0;
+	entry["total_tokens"] = 0;
+	entry["tool_calls"] = 0;
+	entry["status"] = "streaming";
+	entry["finish_reason"] = String();
+	entry["latency_ms"] = 0;
+	entry["cost_usd"] = 0.0;
+	entry["cache_hit"] = false;
+	entry["saved_prompt_tokens"] = 0;
+	entry["saved_completion_tokens"] = 0;
+	turn_trace.push_back(entry);
+}
+
+void LlmAgent::_trace_finish(const String &p_status) {
+	if (turn_trace.is_empty()) {
+		return;
+	}
+	Dictionary entry = turn_trace[turn_trace.size() - 1];
+	const uint64_t now = OS::get_singleton() != nullptr ? OS::get_singleton()->get_ticks_msec() : 0;
+	entry["status"] = p_status;
+	entry["finish_reason"] = finish_reason;
+	entry["latency_ms"] = int64_t(now >= request_started_ms ? now - request_started_ms : 0);
+	const double cost = (double(int(entry.get("prompt_tokens", 0))) * config.input_usd_per_mtok +
+								double(int(entry.get("completion_tokens", 0))) * config.output_usd_per_mtok) /
+			1000000.0;
+	entry["cost_usd"] = cost;
+	turn_trace[turn_trace.size() - 1] = entry;
+}
+
+Dictionary LlmAgent::_cost_summary() const {
+	Dictionary out;
+	int prompt = 0;
+	int completion = 0;
+	double cost = 0.0;
+	for (int i = 0; i < turn_trace.size(); i++) {
+		if (turn_trace[i].get_type() != Variant::DICTIONARY) {
+			continue;
+		}
+		const Dictionary entry = turn_trace[i];
+		prompt += int(entry.get("prompt_tokens", 0));
+		completion += int(entry.get("completion_tokens", 0));
+		cost += double(entry.get("cost_usd", 0.0));
+	}
+	const int session_prompt = session_prompt_tokens + prompt;
+	const int session_completion = session_completion_tokens + completion;
+	const double session_cost = session_cost_usd + cost;
+	out["prompt_tokens"] = prompt;
+	out["completion_tokens"] = completion;
+	out["total_tokens"] = prompt + completion;
+	out["cost_usd"] = cost;
+	out["turn_cost_usd"] = cost;
+	out["session_prompt_tokens"] = session_prompt;
+	out["session_completion_tokens"] = session_completion;
+	out["session_total_tokens"] = session_prompt + session_completion;
+	out["session_cost_usd"] = session_cost;
+	out["subagent_prompt_tokens"] = subagent_prompt_tokens;
+	out["subagent_completion_tokens"] = subagent_completion_tokens;
+	out["subagent_total_tokens"] = subagent_prompt_tokens + subagent_completion_tokens;
+	out["subagent_cost_usd"] = subagent_cost_usd;
+	out["max_turn_cost_usd"] = config.max_turn_cost_usd;
+	out["max_session_cost_usd"] = config.max_session_cost_usd;
+	out["max_turn_tokens"] = config.max_turn_tokens;
+	out["max_session_tokens"] = config.max_session_tokens;
+	out["turn_cost_remaining_usd"] = config.max_turn_cost_usd > 0.0
+			? MAX(0.0, config.max_turn_cost_usd - cost)
+			: -1.0;
+	out["session_cost_remaining_usd"] = config.max_session_cost_usd > 0.0
+			? MAX(0.0, config.max_session_cost_usd - session_cost)
+			: -1.0;
+	out["turn_tokens_remaining"] = config.max_turn_tokens > 0
+			? MAX(0, config.max_turn_tokens - prompt - completion)
+			: -1;
+	out["session_tokens_remaining"] = config.max_session_tokens > 0
+			? MAX(0, config.max_session_tokens - session_prompt - session_completion)
+			: -1;
+	out["budget_exceeded"] = _budget_exceeded();
+	out["priced"] = config.input_usd_per_mtok > 0.0 || config.output_usd_per_mtok > 0.0;
+	out["input_usd_per_mtok"] = config.input_usd_per_mtok;
+	out["output_usd_per_mtok"] = config.output_usd_per_mtok;
+	return out;
+}
+
+Dictionary LlmAgent::_build_vision_message(const Array &p_images) {
+	Dictionary message;
+	message["role"] = "user";
+	Array content;
+	Dictionary text_part;
+	text_part["type"] = "text";
+	String text = "Visual evidence returned by tools in the previous step. Use the attached image(s) when answering; do not claim to see anything else.";
+	for (int i = 0; i < p_images.size(); i++) {
+		if (p_images[i].get_type() != Variant::DICTIONARY) {
+			continue;
+		}
+		const Dictionary image = p_images[i];
+		const String tool = String(image.get("tool", "tool"));
+		const String call_id = String(image.get("call_id", ""));
+		const String path = String(image.get("path", ""));
+		text += "\n- " + tool;
+		if (!call_id.is_empty()) {
+			text += " (" + call_id + ")";
+		}
+		if (!path.is_empty()) {
+			text += " " + path;
+		}
+		if (image.has("width") && image.has("height")) {
+			text += " " + itos(int(image["width"])) + "x" + itos(int(image["height"]));
+		}
+	}
+	text_part["text"] = text;
+	content.push_back(text_part);
+	for (int i = 0; i < p_images.size(); i++) {
+		if (p_images[i].get_type() != Variant::DICTIONARY) {
+			continue;
+		}
+		const Dictionary image = p_images[i];
+		const String base64 = String(image.get("base64", ""));
+		if (base64.is_empty()) {
+			continue;
+		}
+		const String mime = String(image.get("mime", "image/png"));
+		Dictionary image_part;
+		image_part["type"] = "image_url";
+		Dictionary image_url;
+		image_url["url"] = "data:" + mime + ";base64," + base64;
+		image_part["image_url"] = image_url;
+		content.push_back(image_part);
+	}
+	message["content"] = content;
+	return message;
+}
+
+Dictionary LlmAgent::_build_user_attachment_message(const Array &p_attachments) {
+	Dictionary message;
+	message["role"] = "user";
+	Array content;
+	Dictionary text_part;
+	text_part["type"] = "text";
+	String text = "The user attached the following file(s) to this request. Treat them as user-provided context; do not claim to see or hear anything else.";
+	for (int i = 0; i < p_attachments.size(); i++) {
+		if (p_attachments[i].get_type() != Variant::DICTIONARY) {
+			continue;
+		}
+		const Dictionary attachment = p_attachments[i];
+		const String path = String(attachment.get("path", ""));
+		if (!path.is_empty()) {
+			text += "\n- " + path;
+		}
+		if (attachment.has("width") && attachment.has("height")) {
+			text += " " + itos(int(attachment["width"])) + "x" + itos(int(attachment["height"]));
+		}
+		const String kind = String(attachment.get("kind", "image"));
+		const String mime = String(attachment.get("mime", ""));
+		if (!kind.is_empty()) {
+			text += " (" + kind + (mime.is_empty() ? String() : ", " + mime) + ")";
+		}
+	}
+	text_part["text"] = text;
+	content.push_back(text_part);
+	for (int i = 0; i < p_attachments.size(); i++) {
+		if (p_attachments[i].get_type() != Variant::DICTIONARY) {
+			continue;
+		}
+		const Dictionary attachment = p_attachments[i];
+		const String base64 = String(attachment.get("base64", ""));
+		if (base64.is_empty()) {
+			continue;
+		}
+		const String kind = String(attachment.get("kind", "image"));
+		const String mime = String(attachment.get("mime", "image/png"));
+		const String filename = String(attachment.get("filename", String(attachment.get("path", "attachment")))).get_file();
+		if (kind == "image") {
+			Dictionary image_part;
+			image_part["type"] = "image_url";
+			Dictionary image_url;
+			image_url["url"] = "data:" + mime + ";base64," + base64;
+			image_part["image_url"] = image_url;
+			content.push_back(image_part);
+		} else if (kind == "audio") {
+			Dictionary audio_part;
+			audio_part["type"] = "input_audio";
+			Dictionary input_audio;
+			input_audio["data"] = base64;
+			input_audio["format"] = String(attachment.get("format", "wav"));
+			audio_part["input_audio"] = input_audio;
+			content.push_back(audio_part);
+		} else if (kind == "pdf") {
+			Dictionary file_part;
+			file_part["type"] = "file";
+			Dictionary file;
+			file["filename"] = filename.is_empty() ? "attachment.pdf" : filename;
+			file["file_data"] = "data:application/pdf;base64," + base64;
+			file_part["file"] = file;
+			content.push_back(file_part);
+		} else if (kind == "video") {
+			// OpenAI-compatible gateways differ here; Qwen/GLM style gateways use
+			// video_url, so keep it explicit instead of pretending it is an image.
+			Dictionary video_part;
+			video_part["type"] = "video_url";
+			Dictionary video_url;
+			video_url["url"] = "data:" + mime + ";base64," + base64;
+			video_part["video_url"] = video_url;
+			content.push_back(video_part);
+		}
+	}
+	message["content"] = content;
+	return message;
+}
+
+Dictionary LlmAgent::_start_request() {
+	Dictionary out;
+	if (!config.is_configured()) {
+		phase = PHASE_FAILED;
+		last_error = "LLM is not configured";
+		status = last_error;
+		out["ok"] = false;
+		out["code"] = "not_configured";
+		out["message"] = last_error;
+		return out;
+	}
+	String effective_system = system_prompt;
+	if (!ephemeral && host != nullptr) {
+		const String mode_prompt = host->work_mode_prompt();
+		if (!mode_prompt.is_empty()) {
+			effective_system += "\n" + mode_prompt;
+		}
+	}
+	if (messages.is_empty() || String(Dictionary(messages[0]).get("role", "")) != "system") {
+		Dictionary system;
+		system["role"] = "system";
+		system["content"] = effective_system;
+		messages.push_front(system);
+	} else if (!ephemeral) {
+		// The parent chat may switch work modes without being reset; keep the
+		// first system message aligned with the live mode.
+		Dictionary system = messages[0];
+		system["content"] = effective_system;
+		messages[0] = system;
+	}
+	if (config.max_requests_per_minute > 0) {
+		const uint64_t now_ms = OS::get_singleton() != nullptr ? OS::get_singleton()->get_ticks_msec() : 0;
+		if (rate_window_start_ms == 0 || now_ms < rate_window_start_ms || now_ms - rate_window_start_ms >= 60000) {
+			rate_window_start_ms = now_ms;
+			rate_window_count = 0;
+		}
+	}
+	Array request_messages = _build_request_messages();
+	request_has_tool_result = false;
+	for (int i = 0; i < request_messages.size(); i++) {
+		if (request_messages[i].get_type() == Variant::DICTIONARY &&
+				String(Dictionary(request_messages[i]).get("role", "")) == "tool") {
+			request_has_tool_result = true;
+			break;
+		}
+	}
+	images_sent_last = 0;
+	attachments_sent_last = 0;
+	if (!pending_user_attachments.is_empty()) {
+		Array chosen_user;
+		int image_slots = config.max_images_per_step > 0 ? config.max_images_per_step : 8;
+		if (config.max_images_per_turn > 0) {
+			image_slots = MIN(image_slots, MAX(0, config.max_images_per_turn - images_sent_turn));
+		}
+		for (int i = 0; i < pending_user_attachments.size(); i++) {
+			if (pending_user_attachments[i].get_type() != Variant::DICTIONARY) {
+				continue;
+			}
+			const Dictionary attachment = pending_user_attachments[i];
+			if (String(attachment.get("kind", "image")) == "image") {
+				if (!_vision_enabled()) {
+					images_dropped++;
+					continue;
+				}
+				if (images_sent_last >= image_slots) {
+					images_dropped_budget++;
+					continue;
+				}
+				images_sent_last++;
+				images_sent++;
+				images_sent_turn++;
+			}
+			chosen_user.push_back(attachment);
+			attachments_sent_last++;
+		}
+		if (!chosen_user.is_empty()) {
+			request_messages.push_back(_build_user_attachment_message(chosen_user));
+			attachments_sent += attachments_sent_last;
+		}
+		pending_user_attachments.clear();
+		user_attachments_sent = true;
+	}
+	if (_vision_enabled() && !pending_images.is_empty()) {
+		// pending_images is capped when each tool result arrives, so a retry
+		// of this request cannot count the same overflow twice.
+		Array chosen;
+		for (int i = 0; i < pending_images.size(); i++) {
+			chosen.push_back(pending_images[i]);
+		}
+		if (config.max_images_per_turn > 0) {
+			const int turn_remaining = MAX(0, config.max_images_per_turn - images_sent_turn);
+			if (chosen.size() > turn_remaining) {
+				images_dropped_budget += chosen.size() - turn_remaining;
+				chosen.resize(turn_remaining);
+			}
+		}
+		if (!chosen.is_empty()) {
+			request_messages.push_back(_build_vision_message(chosen));
+			images_sent_last = chosen.size();
+			images_sent += chosen.size();
+			images_sent_turn += chosen.size();
+		}
+	}
+	const Array tools = _build_tools();
+	tool_schema_count = tools.size();
+	LlmConfig request_config = config;
+	routed_model = _route_model(images_sent_last > 0);
+	request_config.model = routed_model;
+	const String body = build_chat_request(request_config, request_messages, tools);
+	const uint64_t now_ms = OS::get_singleton() != nullptr ? OS::get_singleton()->get_ticks_msec() : 0;
+
+	auto reset_request_state = [&]() {
+		phase = PHASE_STREAMING;
+		assistant_text = String();
+		finish_reason = String();
+		pending_tool_calls.clear();
+		pending_tool_index = 0;
+		stream_done_handled = false;
+		pending_approval.clear();
+		pending_confirm_token = String();
+		approval_deadline_ms = 0;
+		approval_timeout_window_ms = 0;
+		accumulator.clear();
+		active_cache_key = String();
+		cache_hit_pending = false;
+		cache_hit_last = false;
+		cache_saved_prompt_tokens = 0;
+		cache_saved_completion_tokens = 0;
+		status = "requesting";
+	};
+
+	String cache_key;
+	if (cache != nullptr && config.cache_enabled && config.cache_max_entries > 0 && images_sent_last == 0 &&
+			!request_has_tool_result) {
+		cache_key = (config.endpoint + "\n" + config.api_key.sha256_text() + "\n" + body).sha256_text();
+		LlmResponseCache::Entry cached;
+		if (cache->get(cache_key, now_ms, config.cache_ttl_sec, cached)) {
+			reset_request_state();
+			assistant_text = cached.text;
+			finish_reason = cached.finish_reason;
+			cache_hit_pending = true;
+			cache_hit_last = true;
+			cache_saved_prompt_tokens = cached.prompt_tokens;
+			cache_saved_completion_tokens = cached.completion_tokens;
+			status = "cache_hit";
+			_trace_begin();
+			if (!turn_trace.is_empty()) {
+				Dictionary entry = turn_trace[turn_trace.size() - 1];
+				entry["cache_hit"] = true;
+				entry["saved_prompt_tokens"] = cache_saved_prompt_tokens;
+				entry["saved_completion_tokens"] = cache_saved_completion_tokens;
+				turn_trace[turn_trace.size() - 1] = entry;
+			}
+			revision++;
+			out["ok"] = true;
+			out["code"] = "cache_hit";
+			out["message"] = String();
+			out["tools"] = tools.size();
+			out["cached"] = true;
+			out["saved_tokens"] = cache_saved_prompt_tokens + cache_saved_completion_tokens;
+			return out;
+		}
+	}
+
+	if (_budget_exceeded()) {
+		const double turn_cost = _turn_cost_usd();
+		const int turn_tokens = prompt_tokens + completion_tokens;
+		const int session_tokens = session_prompt_tokens + session_completion_tokens + turn_tokens;
+		last_error = "LLM budget exhausted (turn: $" + String::num(turn_cost, 6) + " / " +
+				itos(turn_tokens) + " tokens; session: $" + String::num(session_cost_usd + turn_cost, 6) +
+				" / " + itos(session_tokens) + " tokens)";
+		phase = PHASE_FAILED;
+		status = "budget_exceeded";
+		revision++;
+		out["ok"] = false;
+		out["code"] = "budget_exceeded";
+		out["message"] = last_error;
+		out["budget"] = _cost_summary();
+		return out;
+	}
+
+	if (config.max_requests_per_minute > 0 && rate_window_count >= config.max_requests_per_minute) {
+		const uint64_t retry_after_ms = 60000 - (now_ms - rate_window_start_ms);
+		phase = PHASE_FAILED;
+		last_error = "LLM request rate limit reached";
+		status = "rate_limited";
+		revision++;
+		out["ok"] = false;
+		out["code"] = "rate_limited";
+		out["message"] = last_error;
+		out["retry_after_ms"] = int64_t(retry_after_ms);
+		return out;
+	}
+	if (config.max_requests_per_minute > 0) {
+		rate_window_count++;
+	}
+
+	reset_request_state();
+	_trace_begin();
+	active_cache_key = cache_key;
+	PackedStringArray headers;
+	headers.push_back("Content-Type: application/json");
+	headers.push_back("Accept: text/event-stream");
+	LlmStream::Protocol protocol = LlmStream::PROTOCOL_OPENAI;
+	if (config.api_style == "anthropic") {
+		protocol = LlmStream::PROTOCOL_ANTHROPIC;
+		if (!config.api_key.is_empty()) {
+			headers.push_back("x-api-key: " + config.api_key);
+		}
+		headers.push_back("anthropic-version: 2023-06-01");
+	} else if (!config.api_key.is_empty()) {
+		headers.push_back("Authorization: Bearer " + config.api_key);
+	}
+	const Error err = stream.begin(config.endpoint, headers, body, config.timeout_sec, protocol);
+	revision++;
+	out["ok"] = err == OK;
+	out["code"] = err == OK ? "ok" : "stream_begin_failed";
+	out["message"] = err == OK ? String() : String("cannot start HTTP request");
+	out["tools"] = tools.size();
+	return out;
+}
+
+Dictionary LlmAgent::ask(const String &p_prompt, const String &p_session_id, bool p_allow_non_active, const Array &p_images) {
+	Dictionary out;
+	if (is_busy()) {
+		out["ok"] = false;
+		out["code"] = "busy";
+		out["message"] = "an LLM request is already running or waiting for approval";
+		return out;
+	}
+	if (p_prompt.strip_edges().is_empty()) {
+		out["ok"] = false;
+		out["code"] = "invalid_params";
+		out["message"] = "prompt is empty";
+		return out;
+	}
+	session_id = p_session_id;
+	if (session_id.is_empty() && host != nullptr) {
+		const Dictionary snapshot = host->get_snapshot();
+		session_id = String(snapshot.get("session_id", ""));
+	}
+	if (session_id.is_empty()) {
+		out["ok"] = false;
+		out["code"] = "not_found";
+		out["message"] = "no AgentHost session";
+		return out;
+	}
+	if (host != nullptr && !ephemeral) {
+		const String active_chat = host->chat_active_id();
+		if (!p_allow_non_active && !chat_id.is_empty() && chat_id != active_chat) {
+			out["ok"] = false;
+			out["code"] = "precondition_failed";
+			out["message"] = "this chat is no longer the active Workbench conversation";
+			return out;
+		}
+		chat_id = active_chat;
+	}
+	if (messages.is_empty() && host != nullptr && !ephemeral) {
+		const Array stored = host->chat_messages(chat_id);
+		if (!stored.is_empty()) {
+			messages = stored;
+		}
+	}
+	if (messages.is_empty()) {
+		Dictionary system;
+		system["role"] = "system";
+		system["content"] = system_prompt;
+		_append_message(system);
+	}
+	Dictionary user;
+	user["role"] = "user";
+	user["content"] = p_prompt;
+	_append_message(user);
+	// Fold the completed turn into session totals before resetting the
+	// per-turn counters. Budget checks compare session + current turn.
+	session_cost_usd += _turn_cost_usd();
+	session_prompt_tokens += prompt_tokens;
+	session_completion_tokens += completion_tokens;
+	step_count = 0;
+	summary_only = false;
+	summary_turn_used = false;
+	dropped_summary_tool_calls = 0;
+	summary_requested_tools.clear();
+	acceptance_retries = 0;
+	acceptance_ok = -1;
+	acceptance_unmet = false;
+	retry_count = 0;
+	request_model = String();
+	routed_model = String();
+	fallback_used = false;
+	tool_call_count = 0;
+	read_tool_calls = 0;
+	write_tool_calls = 0;
+	write_ok_calls = 0;
+	read_only_streak = 0;
+	read_target_counts.clear();
+	last_tool_name = String();
+	last_tool_target = String();
+	last_tool_ok = false;
+	recent_tool_calls.clear();
+	images_sent = 0;
+	images_sent_last = 0;
+	attachments_sent = 0;
+	attachments_sent_last = 0;
+	images_sent_turn = 0;
+	images_dropped = 0;
+	images_dropped_budget = 0;
+	pending_images.clear();
+	pending_user_attachments = p_images.duplicate(true);
+	user_attachments_sent = false;
+	prompt_tokens = 0;
+	completion_tokens = 0;
+	turn_trace.clear();
+	last_error = String();
+	plan_runner.reset();
+	cache_hit_last = false;
+	cache_saved_prompt_tokens = 0;
+	cache_saved_completion_tokens = 0;
+	revision++;
+	Dictionary started = _start_request();
+	out["ok"] = started.get("ok", false);
+	out["code"] = started.get("code", "ok");
+	out["message"] = started.get("message", String());
+	out["phase"] = bool(started.get("ok", false)) ? String("streaming") : phase_name();
+	out["cached"] = bool(started.get("cached", false));
+	return out;
+}
+
+Dictionary LlmAgent::retry(const String &p_session_id) {
+	Dictionary out;
+	if (is_busy()) {
+		out["ok"] = false;
+		out["code"] = "busy";
+		out["message"] = "an LLM request is already running or waiting for approval";
+		return out;
+	}
+	int last_user = -1;
+	for (int i = messages.size() - 1; i >= 0; i--) {
+		if (messages[i].get_type() != Variant::DICTIONARY) {
+			continue;
+		}
+		const Dictionary message = messages[i];
+		if (String(message.get("role", "")) != "user") {
+			continue;
+		}
+		const Variant content = message.get("content", Variant());
+		if (content.get_type() != Variant::STRING || String(content).strip_edges().is_empty()) {
+			continue;
+		}
+		last_user = i;
+		break;
+	}
+	if (last_user < 0) {
+		out["ok"] = false;
+		out["code"] = "not_found";
+		out["message"] = "no user message to retry";
+		return out;
+	}
+	const String prompt = String(Dictionary(messages[last_user]).get("content", ""));
+	const Array backup = messages.duplicate(true);
+	messages.resize(last_user);
+	if (host != nullptr) {
+		if (chat_id.is_empty()) {
+			host->chat_store_messages(messages);
+		} else {
+			host->chat_store_messages(chat_id, messages);
+		}
+	}
+	Dictionary started = ask(prompt, p_session_id);
+	if (!bool(started.get("ok", false))) {
+		messages = backup;
+		if (host != nullptr) {
+			if (chat_id.is_empty()) {
+				host->chat_store_messages(messages);
+			} else {
+				host->chat_store_messages(chat_id, messages);
+			}
+		}
+	}
+	return started;
+}
+
+Dictionary LlmAgent::fork(int p_message_index, const String &p_prompt, const String &p_session_id, const Array &p_images) {
+	Dictionary out;
+	if (is_busy()) {
+		out["ok"] = false;
+		out["code"] = "busy";
+		out["message"] = "an LLM request is already running or waiting for approval";
+		return out;
+	}
+	if (p_message_index < 0 || p_message_index >= messages.size() ||
+			messages[p_message_index].get_type() != Variant::DICTIONARY) {
+		out["ok"] = false;
+		out["code"] = "invalid_params";
+		out["message"] = "message_index does not point to a message";
+		return out;
+	}
+	const Dictionary source = messages[p_message_index];
+	if (String(source.get("role", "")) != "user") {
+		out["ok"] = false;
+		out["code"] = "invalid_params";
+		out["message"] = "message_index must point to a user message";
+		return out;
+	}
+	String prompt = p_prompt;
+	if (prompt.strip_edges().is_empty()) {
+		const Variant content = source.get("content", Variant());
+		if (content.get_type() == Variant::STRING) {
+			prompt = String(content);
+		} else if (content.get_type() == Variant::ARRAY) {
+			const Array parts = content;
+			for (int i = 0; i < parts.size(); i++) {
+				if (parts[i].get_type() != Variant::DICTIONARY) {
+					continue;
+				}
+				const Dictionary part = parts[i];
+				if (String(part.get("type", "")) == "text") {
+					if (!prompt.is_empty()) {
+						prompt += "\n";
+					}
+					prompt += String(part.get("text", ""));
+				}
+			}
+		}
+	}
+	if (prompt.strip_edges().is_empty()) {
+		out["ok"] = false;
+		out["code"] = "invalid_params";
+		out["message"] = "prompt is empty";
+		return out;
+	}
+
+	const Array backup = messages.duplicate(true);
+	messages.resize(p_message_index);
+	if (messages.is_empty()) {
+		Dictionary system;
+		system["role"] = "system";
+		system["content"] = system_prompt;
+		messages.push_back(system);
+	}
+	if (host != nullptr) {
+		if (chat_id.is_empty()) {
+			host->chat_store_messages(messages);
+		} else {
+			host->chat_store_messages(chat_id, messages);
+		}
+	}
+	Dictionary started = ask(prompt, p_session_id, host != nullptr && !chat_id.is_empty() && chat_id != host->chat_active_id(), p_images);
+	if (!bool(started.get("ok", false))) {
+		messages = backup;
+		if (host != nullptr) {
+			if (chat_id.is_empty()) {
+				host->chat_store_messages(messages);
+			} else {
+				host->chat_store_messages(chat_id, messages);
+			}
+		}
+	}
+	return started;
+}
+
+Dictionary LlmAgent::retry_failed_tools(const String &p_session_id) {
+	Dictionary out;
+	if (is_busy()) {
+		out["ok"] = false;
+		out["code"] = "busy";
+		out["message"] = "an LLM request is already running or waiting for approval";
+		return out;
+	}
+	int assistant_index = -1;
+	for (int i = messages.size() - 1; i >= 0; i--) {
+		if (messages[i].get_type() != Variant::DICTIONARY) {
+			continue;
+		}
+		const Dictionary message = messages[i];
+		if (String(message.get("role", "")) == "assistant" &&
+				message.get("tool_calls", Variant()).get_type() == Variant::ARRAY) {
+			assistant_index = i;
+			break;
+		}
+	}
+	if (assistant_index < 0) {
+		out["ok"] = false;
+		out["code"] = "not_retryable";
+		out["message"] = "no assistant tool round found";
+		return out;
+	}
+	const Array calls = Dictionary(messages[assistant_index]).get("tool_calls", Array());
+	Array failed_calls;
+	HashMap<String, int> slots;
+	for (int c = 0; c < calls.size(); c++) {
+		if (calls[c].get_type() != Variant::DICTIONARY) {
+			continue;
+		}
+		const Dictionary entry = calls[c];
+		const String call_id = String(entry.get("id", ""));
+		if (call_id.is_empty()) {
+			continue;
+		}
+		int result_index = -1;
+		Dictionary result;
+		for (int i = assistant_index + 1; i < messages.size(); i++) {
+			if (messages[i].get_type() != Variant::DICTIONARY) {
+				continue;
+			}
+			const Dictionary message = messages[i];
+			const String role = String(message.get("role", ""));
+			if (role == "assistant") {
+				break;
+			}
+			if (role != "tool" || String(message.get("tool_call_id", "")) != call_id) {
+				continue;
+			}
+			const String raw = String(message.get("content", ""));
+			JSON json;
+			if (json.parse(raw) != OK || json.get_data().get_type() != Variant::DICTIONARY) {
+				break;
+			}
+			result = json.get_data();
+			result_index = i;
+			break;
+		}
+		if (result_index < 0) {
+			continue;
+		}
+		const String code = String(result.get("code", ""));
+		if (bool(result.get("ok", false)) || code == "rejected_by_user" || code == "cancelled") {
+			continue;
+		}
+		Dictionary function = entry.get("function", Dictionary());
+		Dictionary invoke;
+		invoke["id"] = call_id;
+		invoke["name"] = String(function.get("name", ""));
+		Dictionary args;
+		const String args_raw = String(function.get("arguments", ""));
+		if (!args_raw.strip_edges().is_empty()) {
+			JSON args_json;
+			if (args_json.parse(args_raw) == OK && args_json.get_data().get_type() == Variant::DICTIONARY) {
+				args = args_json.get_data();
+			}
+		}
+		invoke["arguments"] = normalize_json_value(args);
+		failed_calls.push_back(invoke);
+		slots[call_id] = result_index;
+	}
+	if (failed_calls.is_empty()) {
+		out["ok"] = false;
+		out["code"] = "not_retryable";
+		out["message"] = "the latest tool round has no retryable failures";
+		return out;
+	}
+
+	const int retry_total = failed_calls.size();
+	retry_result_slots = slots;
+	pending_tool_calls = failed_calls;
+	pending_tool_index = 0;
+	pending_confirm_token = String();
+	pending_approval.clear();
+	approval_deadline_ms = 0;
+	approval_timeout_window_ms = 0;
+	phase = PHASE_STREAMING;
+	status = "retrying_plan";
+	revision++;
+	_run_pending_tool_calls();
+
+	out["ok"] = true;
+	out["code"] = "ok";
+	out["retried"] = retry_total;
+	out["phase"] = phase_name();
+	out["status"] = status;
+	return out;
+}
+
+Dictionary LlmAgent::retry_tool(const String &p_call_id, const Dictionary &p_args, bool p_override_args) {
+	Dictionary out;
+	const String call_id = p_call_id.strip_edges();
+	if (call_id.is_empty()) {
+		out["ok"] = false;
+		out["code"] = "invalid_params";
+		out["message"] = "call_id is required";
+		return out;
+	}
+	if (is_busy()) {
+		out["ok"] = false;
+		out["code"] = "busy";
+		out["message"] = "an LLM request is already running or waiting for approval";
+		return out;
+	}
+	int call_index = -1;
+	Dictionary call;
+	for (int i = messages.size() - 1; i >= 0 && call_index < 0; i--) {
+		if (messages[i].get_type() != Variant::DICTIONARY) {
+			continue;
+		}
+		const Dictionary message = messages[i];
+		if (String(message.get("role", "")) != "assistant") {
+			continue;
+		}
+		if (message.get("tool_calls", Variant()).get_type() != Variant::ARRAY) {
+			continue;
+		}
+		const Array calls = message["tool_calls"];
+		for (int c = 0; c < calls.size(); c++) {
+			if (calls[c].get_type() != Variant::DICTIONARY) {
+				continue;
+			}
+			const Dictionary candidate = calls[c];
+			if (String(candidate.get("id", "")) != call_id) {
+				continue;
+			}
+			call = candidate;
+			call_index = i;
+			break;
+		}
+	}
+	if (call_index < 0) {
+		out["ok"] = false;
+		out["code"] = "not_found";
+		out["message"] = "tool call not found in this chat";
+		return out;
+	}
+	int result_index = -1;
+	for (int i = call_index + 1; i < messages.size(); i++) {
+		if (messages[i].get_type() != Variant::DICTIONARY) {
+			continue;
+		}
+		const Dictionary message = messages[i];
+		if (String(message.get("role", "")) == "tool" && String(message.get("tool_call_id", "")) == call_id) {
+			result_index = i;
+			break;
+		}
+	}
+	if (result_index < 0) {
+		out["ok"] = false;
+		out["code"] = "not_found";
+		out["message"] = "tool result not found in this chat";
+		return out;
+	}
+	const String result_raw = String(Dictionary(messages[result_index]).get("content", ""));
+	JSON json;
+	if (json.parse(result_raw) != OK) {
+		out["ok"] = false;
+		out["code"] = "not_retryable";
+		out["message"] = "tool result is not a JSON object";
+		return out;
+	}
+	const Variant parsed = json.get_data();
+	if (parsed.get_type() != Variant::DICTIONARY) {
+		out["ok"] = false;
+		out["code"] = "not_retryable";
+		out["message"] = "tool result is not a JSON object";
+		return out;
+	}
+	const Dictionary result = parsed;
+	const String code = String(result.get("code", ""));
+	if (bool(result.get("ok", false)) || code == "rejected_by_user" || code == "cancelled") {
+		out["ok"] = false;
+		out["code"] = "not_retryable";
+		out["message"] = "only failed tool calls can be retried";
+		return out;
+	}
+
+	// Remove the old tool message, keep the assistant tool_calls entry, and run
+	// that single call again. The model then continues from the fresh result.
+	messages.remove_at(result_index);
+	Dictionary invoke;
+	invoke["id"] = call_id;
+	Dictionary function = call.get("function", Dictionary());
+	invoke["name"] = String(function.get("name", ""));
+	Dictionary invoke_args;
+	if (p_override_args) {
+		// The caller edited the arguments. Rewrite the assistant tool_calls entry
+		// first so chat history, the activity card and a later retry all see the
+		// same payload that was actually executed. An explicitly empty object is
+		// meaningful here: it clears the previous arguments.
+		invoke_args = p_args;
+		Dictionary assistant = messages[call_index];
+		Array calls = assistant.get("tool_calls", Array());
+		for (int c = 0; c < calls.size(); c++) {
+			if (calls[c].get_type() != Variant::DICTIONARY) {
+				continue;
+			}
+			Dictionary entry = calls[c];
+			if (String(entry.get("id", "")) != call_id) {
+				continue;
+			}
+			function = entry.get("function", Dictionary());
+			function["arguments"] = JSON::stringify(normalize_json_value(invoke_args));
+			entry["function"] = function;
+			calls[c] = entry;
+			break;
+		}
+		assistant["tool_calls"] = calls;
+		messages[call_index] = assistant;
+	} else {
+		const String args_raw = String(function.get("arguments", ""));
+		if (!args_raw.strip_edges().is_empty()) {
+			JSON args_json;
+			if (args_json.parse(args_raw) == OK && args_json.get_data().get_type() == Variant::DICTIONARY) {
+				invoke_args = args_json.get_data();
+			}
+		}
+	}
+	invoke["arguments"] = normalize_json_value(invoke_args);
+	if (host != nullptr) {
+		if (chat_id.is_empty()) {
+			host->chat_store_messages(messages);
+		} else {
+			host->chat_store_messages(chat_id, messages);
+		}
+	}
+	pending_tool_calls.clear();
+	pending_tool_calls.push_back(invoke);
+	pending_tool_index = 0;
+	retry_result_slots.clear();
+	pending_confirm_token = String();
+	pending_approval.clear();
+	approval_deadline_ms = 0;
+	approval_timeout_window_ms = 0;
+	phase = PHASE_STREAMING;
+	status = "retrying_tool";
+	revision++;
+	_run_pending_tool_calls();
+
+	out["ok"] = true;
+	out["code"] = "ok";
+	out["call_id"] = call_id;
+	out["args_edited"] = p_override_args;
+	out["phase"] = phase_name();
+	out["status"] = status;
+	return out;
+}
+
+void LlmAgent::_execute_tool_calls(const Array &p_calls) {
+	Dictionary assistant;
+	assistant["role"] = "assistant";
+	if (!assistant_text.is_empty()) {
+		assistant["content"] = assistant_text;
+	}
+	Array tool_calls;
+	for (int i = 0; i < p_calls.size(); i++) {
+		if (p_calls[i].get_type() != Variant::DICTIONARY) {
+			continue;
+		}
+		const Dictionary call = p_calls[i];
+		Dictionary entry;
+		entry["id"] = String(call.get("id", String("call_") + itos(i)));
+		entry["type"] = "function";
+		Dictionary function;
+		function["name"] = String(call.get("name", ""));
+		const String raw = String(call.get("raw", ""));
+		function["arguments"] = raw.is_empty() ? JSON::stringify(call.get("arguments", Dictionary())) : raw;
+		entry["function"] = function;
+		tool_calls.push_back(entry);
+	}
+	if (!tool_calls.is_empty()) {
+		assistant["tool_calls"] = tool_calls;
+	}
+	_append_message(assistant);
+
+	// Images from the previous round were already sent in the request that
+	// produced this assistant message. Start a fresh visual batch.
+	pending_images.clear();
+	pending_user_attachments.clear();
+	pending_tool_calls = p_calls;
+	pending_tool_index = 0;
+	retry_result_slots.clear();
+	pending_approval.clear();
+	pending_confirm_token = String();
+	approval_deadline_ms = 0;
+	approval_timeout_window_ms = 0;
+	phase = PHASE_STREAMING;
+	status = "executing";
+	revision++;
+	_run_pending_tool_calls();
+}
+
+void LlmAgent::_capture_write_baselines(const String &p_tool_name, const Dictionary &p_args) {
+	if (!_tool_touches_files(p_tool_name) || _resource_action(p_tool_name) != "write") {
+		return;
+	}
+	Vector<String> paths;
+	if (p_tool_name == "workspace.apply_patch" &&
+			p_args.get("patch", Variant()).get_type() == Variant::STRING) {
+		_scan_patch_target_paths(String(p_args["patch"]), paths);
+	} else {
+		_scan_resource_args(p_args, paths);
+	}
+	for (int i = 0; i < paths.size(); i++) {
+		const String path = paths[i];
+		if (path.is_empty()) {
+			continue;
+		}
+		// A new write makes an earlier revert obsolete: the path is again part
+		// of the current pending change set. It also has to leave the applied
+		// set, otherwise the review bar would hide the fresh change.
+		resource_reverted.erase(path);
+		resource_applied.erase(path);
+		if (resource_baselines.has(path)) {
+			continue;
+		}
+		Dictionary baseline;
+		bool exists = false;
+		String text;
+		if (_diff_is_text_path(path)) {
+			text = _read_text_for_diff(path, exists);
+		} else {
+			exists = _file_exists_for_diff(path);
+		}
+		baseline["exists"] = exists;
+		baseline["text"] = text;
+		baseline["text_supported"] = _diff_is_text_path(path);
+		resource_baselines[path] = baseline;
+	}
+}
+
+void LlmAgent::_capture_staged_result(const String &p_tool_name, const Dictionary &p_result) {
+	if (!_tool_touches_files(p_tool_name) || _resource_action(p_tool_name) != "write") {
+		return;
+	}
+	const Array staged_files = _staged_files_from_result(p_result);
+	for (int i = 0; i < staged_files.size(); i++) {
+		if (staged_files[i].get_type() != Variant::DICTIONARY) {
+			continue;
+		}
+		const Dictionary staged = staged_files[i];
+		const String path = String(staged.get("path", "")).strip_edges();
+		if (path.is_empty()) {
+			continue;
+		}
+		resource_reverted.erase(path);
+		resource_applied.erase(path);
+		if (resource_baselines.has(path)) {
+			continue;
+		}
+		Dictionary baseline;
+		baseline["exists"] = bool(staged.get("before_exists", false));
+		baseline["text"] = String(staged.get("before_text", ""));
+		baseline["text_supported"] = _diff_is_text_path(path);
+		resource_baselines[path] = baseline;
+	}
+}
+
+void LlmAgent::_capture_written_state(const String &p_tool_name, const Dictionary &p_args,
+		const Dictionary &p_result) {
+	if (!_tool_touches_files(p_tool_name) || _resource_action(p_tool_name) != "write") {
+		return;
+	}
+	Vector<String> paths;
+	if (p_tool_name == "workspace.apply_patch" &&
+			p_args.get("patch", Variant()).get_type() == Variant::STRING) {
+		_scan_patch_target_paths(String(p_args["patch"]), paths);
+	} else {
+		_scan_resource_args(p_args, paths);
+	}
+	_scan_resource_result(p_result, paths);
+	HashMap<String, bool> seen;
+#ifdef TOOLS_ENABLED
+	EditorUndoRedoManager *undo_redo = EditorUndoRedoManager::get_singleton();
+	bool action_open = false;
+#endif
+	for (int i = 0; i < paths.size(); i++) {
+		const String path = paths[i];
+		if (path.is_empty() || seen.has(path)) {
+			continue;
+		}
+		seen[path] = true;
+		// The immediate "before" state is the previous write's after-image when
+		// this chat wrote the same file twice; the original baseline is only the
+		// first write's before-image. Editor undo needs the former.
+		Dictionary before;
+		const Dictionary *previous = _find_resource_baseline(resource_after, path);
+		if (previous == nullptr) {
+			previous = _find_resource_baseline(resource_baselines, path);
+		}
+		if (previous != nullptr) {
+			before = previous->duplicate(true);
+		}
+		Dictionary state;
+		bool exists = false;
+		String text;
+		const bool text_supported = _diff_is_text_path(path);
+		if (text_supported) {
+			text = _read_text_for_diff(path, exists);
+		} else {
+			exists = _file_exists_for_diff(path);
+		}
+		state["exists"] = exists;
+		state["text"] = text;
+		state["text_supported"] = text_supported;
+		resource_after[path] = state;
+
+#ifdef TOOLS_ENABLED
+		const bool staged = host != nullptr && host->has_staged_file(session_id, path);
+		if (undo_redo != nullptr && host != nullptr && text_supported && !staged && !before.is_empty() &&
+				(bool(before.get("exists", false)) != exists ||
+						String(before.get("text", "")) != text)) {
+			if (!action_open) {
+				undo_redo->create_action(String::utf8("智能体写入：") + p_tool_name,
+						UndoRedo::MERGE_DISABLE, nullptr, false, true);
+				action_open = true;
+			}
+			undo_redo->add_do_method(host, "apply_file_state_for_undo", path, exists, text);
+			undo_redo->add_undo_method(host, "apply_file_state_for_undo", path,
+					bool(before.get("exists", false)), String(before.get("text", "")));
+		}
+#endif
+	}
+#ifdef TOOLS_ENABLED
+	if (action_open) {
+		// The tool already wrote the file, so commit the action without executing
+		// its do-method again. Ctrl+Z now has a real editor transaction to undo.
+		undo_redo->commit_action(false);
+	}
+#endif
+}
+
+Dictionary LlmAgent::revert_writes() {
+	Array files;
+	int reverted = 0;
+	int skipped = 0;
+	int failed = 0;
+	Vector<String> paths;
+	for (const KeyValue<String, Dictionary> &entry : resource_baselines) {
+		paths.push_back(entry.key);
+	}
+	for (int i = 0; i < paths.size(); i++) {
+		const String path = paths[i];
+		const Dictionary *baseline = _find_resource_baseline(resource_baselines, path);
+		Dictionary item;
+		item["path"] = path;
+		if (baseline == nullptr) {
+			item["ok"] = false;
+			item["reason"] = "no_baseline";
+			files.push_back(item);
+			skipped++;
+			continue;
+		}
+		if (host != nullptr && host->has_staged_file(session_id, path)) {
+			// Staged content never touched the project. Dropping the overlay is
+			// the whole revert; do not compare against or rewrite the disk.
+			host->discard_staged_files(session_id, path);
+			item["ok"] = true;
+			item["reason"] = "staged_discarded";
+			files.push_back(item);
+			reverted++;
+			resource_reverted[path] = true;
+			resource_baselines.erase(path);
+			resource_after.erase(path);
+			continue;
+		}
+		if (!bool(baseline->get("text_supported", false))) {
+			item["ok"] = false;
+			item["reason"] = "binary";
+			files.push_back(item);
+			skipped++;
+			continue;
+		}
+		const Dictionary *after = _find_resource_baseline(resource_after, path);
+		if (after == nullptr) {
+			item["ok"] = false;
+			item["reason"] = "no_written_state";
+			files.push_back(item);
+			skipped++;
+			continue;
+		}
+		bool current_exists = false;
+		const String current_text = _read_text_for_diff(path, current_exists);
+		if (current_exists != bool(after->get("exists", false)) ||
+				current_text != String(after->get("text", ""))) {
+			// Do not clobber a file the user or another tool changed after the
+			// agent's write. The bar remains so the user can decide manually.
+			item["ok"] = false;
+			item["reason"] = "changed_after_write";
+			files.push_back(item);
+			skipped++;
+			continue;
+		}
+		bool write_ok = true;
+		if (bool(baseline->get("exists", false))) {
+			Ref<FileAccess> file = FileAccess::open(path, FileAccess::WRITE);
+			if (file.is_valid()) {
+				file->store_string(String(baseline->get("text", "")));
+			} else {
+				write_ok = false;
+			}
+		} else if (current_exists) {
+			write_ok = DirAccess::remove_absolute(path) == OK;
+		}
+		if (!write_ok) {
+			item["ok"] = false;
+			item["reason"] = "write_failed";
+			files.push_back(item);
+			failed++;
+			continue;
+		}
+		item["ok"] = true;
+		files.push_back(item);
+		reverted++;
+		resource_reverted[path] = true;
+		resource_baselines.erase(path);
+		resource_after.erase(path);
+	}
+	Dictionary out;
+	out["ok"] = failed == 0 && skipped == 0;
+	out["reverted"] = reverted;
+	out["skipped"] = skipped;
+	out["failed"] = failed;
+	out["files"] = files;
+	return out;
+}
+
+Dictionary LlmAgent::keep_writes() {
+	Array files;
+	int applied = 0;
+
+	HashMap<String, bool> staged_paths;
+	if (host != nullptr && !session_id.is_empty()) {
+		const Array staged = host->list_staged_files(session_id);
+		for (int i = 0; i < staged.size(); i++) {
+			staged_paths[String(staged[i])] = true;
+		}
+	}
+
+	if (!staged_paths.is_empty()) {
+		const Dictionary stage_result = host->apply_staged_files(session_id);
+		if (!bool(stage_result.get("ok", false))) {
+			Dictionary out = stage_result;
+			out["ok"] = false;
+			out["applied"] = 0;
+			out["files"] = files;
+			return out;
+		}
+#ifdef TOOLS_ENABLED
+		EditorUndoRedoManager *undo_redo = EditorUndoRedoManager::get_singleton();
+		bool action_open = false;
+		if (undo_redo != nullptr) {
+			for (const KeyValue<String, bool> &staged_entry : staged_paths) {
+				const String path = staged_entry.key;
+				const Dictionary *before = _find_resource_baseline(resource_baselines, path);
+				const Dictionary *after = _find_resource_baseline(resource_after, path);
+				if (before == nullptr || after == nullptr || !bool(before->get("text_supported", false))) {
+					continue;
+				}
+				const bool before_exists = bool(before->get("exists", false));
+				const bool after_exists = bool(after->get("exists", false));
+				const String before_text = String(before->get("text", ""));
+				const String after_text = String(after->get("text", ""));
+				if (before_exists == after_exists && before_text == after_text) {
+					continue;
+				}
+				if (!action_open) {
+					undo_redo->create_action(String::utf8("智能体写入：暂存改动"),
+							UndoRedo::MERGE_DISABLE, nullptr, false, true);
+					action_open = true;
+				}
+				undo_redo->add_do_method(host, "apply_file_state_for_undo", path, after_exists, after_text);
+				undo_redo->add_undo_method(host, "apply_file_state_for_undo", path, before_exists, before_text);
+			}
+		}
+		if (action_open) {
+			// The staged files were written by apply_staged_files above. Commit
+			// without running the do-method a second time.
+			undo_redo->commit_action(false);
+		}
+#endif
+	}
+
+	Vector<String> paths;
+	for (const KeyValue<String, Dictionary> &entry : resource_baselines) {
+		paths.push_back(entry.key);
+	}
+	for (int i = 0; i < paths.size(); i++) {
+		const String path = paths[i];
+		Dictionary item;
+		item["path"] = path;
+		item["ok"] = true;
+		item["staged"] = staged_paths.has(path);
+		files.push_back(item);
+		resource_applied[path] = true;
+		resource_baselines.erase(path);
+		applied++;
+	}
+	Dictionary out;
+	out["ok"] = true;
+	out["applied"] = applied;
+	out["files"] = files;
+	return out;
+}
+
+Dictionary LlmAgent::_call_tool(const Dictionary &p_call, const String &p_confirm_token) {
+	const String function_name = String(p_call.get("name", ""));
+	const String tool_name = _resolve_tool_name(function_name);
+	if (tool_name.is_empty()) {
+		Dictionary error;
+		error["ok"] = false;
+		error["code"] = "not_found";
+		error["message"] = "unknown tool " + function_name;
+		return error;
+	}
+	Dictionary args;
+	if (p_call.get("arguments", Variant()).get_type() == Variant::DICTIONARY) {
+		args = p_call["arguments"];
+	}
+	args = normalize_json_value(args);
+	// A model should not have to know the transport-only `include_image`
+	// switch. When vision is enabled, a screenshot requested by the LLM is
+	// assumed to be visual evidence unless the model explicitly opts out.
+	const bool screenshot = tool_name == "editor.view" &&
+			String(args.get("action", "")).to_lower() == "screenshot";
+	if (_vision_enabled() && screenshot) {
+		if (!args.has("include_image")) {
+			args["include_image"] = true;
+		}
+		// Show the same stage boxes the user sees, but only when we know which
+		// nodes the last successful scene write touched. The raw PNG on disk
+		// stays clean for evidence; the overlay is only on the model's copy.
+		if (!last_visual_node_paths.is_empty()) {
+			if (!args.has("agent_stage")) {
+				args["agent_stage"] = true;
+			}
+			if (!args.has("node_paths")) {
+				args["node_paths"] = last_visual_node_paths.duplicate(true);
+			}
+		}
+	}
+	_capture_write_baselines(tool_name, args);
+	Dictionary options;
+	options["dry_run"] = false;
+	options["timeout_ms"] = 600000;
+	options["external_call_id"] = String(p_call.get("id", ""));
+	options["chat_id"] = chat_id;
+	// The user-facing chat writes through the review overlay. Team/subagent
+	// writes are already gated by the parent's explicit approval and synthetic
+	// chats have no review surface, so they land directly.
+	options["stage_writes"] = !ephemeral;
+	if (!p_confirm_token.is_empty()) {
+		options["confirm_token"] = p_confirm_token;
+	}
+	tool_call_count++;
+	const bool read_only = host != nullptr ? host->is_tool_read_only(tool_name)
+			: _is_read_only_tool_name(tool_name);
+	const String read_target = _tool_target_hint(args);
+	const String read_key = read_target.is_empty() ? String() : tool_name + "|" + read_target;
+	const int *read_seen_ptr = read_key.is_empty() ? nullptr : read_target_counts.getptr(read_key);
+	const int read_seen = read_seen_ptr != nullptr ? *read_seen_ptr : 0;
+	const bool scene_text_read = (tool_name == "workspace.read" || tool_name == "workspace_read") &&
+			_is_scene_text_target(read_target);
+	// A .tscn is a scene graph, not a prose file. Let the model read it once for
+	// exact text; a second offset read is almost always "read 60 KB in chunks"
+	// churn. Point it at scene.query/scene.mutate instead.
+	const int repeat_limit = scene_text_read ? 1 : 2;
+	const bool block_repeat_read = read_only && write_ok_calls == 0 && read_seen >= repeat_limit;
+	Dictionary result;
+	if (block_repeat_read) {
+		result["ok"] = false;
+		result["code"] = "precondition_failed";
+		if (scene_text_read) {
+			result["message"] = vformat(
+					String::utf8("场景文件已读取 %d 次，仍没有成功写入。停止按 offset 分段读 .tscn：先用 scene.query（scene_path，include_properties=false）确认节点结构，或直接 scene.mutate 写；要定位单个节点/属性用 workspace.search。若确实缺信息，直接说明缺什么并停止。"),
+					read_seen);
+		} else {
+			result["message"] = vformat(
+					String::utf8("同一目标已读取 %d 次，仍没有成功写入。停止读取。下一步必须调用写工具：修改已有文件优先 workspace.write（path + content 整文件重写，overwrite=true），已打开场景优先 scene.mutate（operation=create, scene_path, parent_path, name）。若确实缺信息，直接说明缺什么并停止。"),
+					read_seen);
+		}
+		Dictionary data;
+		data["blocked"] = true;
+		data["target"] = read_target;
+		data["read_count"] = read_seen;
+		if (scene_text_read) {
+			data["reason"] = "scene_read_budget";
+			data["next_tools"] = "scene.query, scene.mutate, workspace.search";
+		}
+		result["data"] = data;
+	} else {
+		result = host != nullptr ? host->call_tool_ex(session_id, tool_name, args, options) : Dictionary();
+	}
+	Dictionary recent_call;
+	recent_call["name"] = tool_name;
+	recent_call["ok"] = bool(result.get("ok", false));
+	recent_call["code"] = String(result.get("code", ""));
+	recent_call["message"] = String(result.get("message", ""));
+	recent_call["ms"] = int(result.get("elapsed_ms", 0));
+	recent_tool_calls.push_back(recent_call);
+	if (recent_tool_calls.size() > 24) {
+		recent_tool_calls.remove_at(0);
+	}
+	last_tool_name = tool_name;
+	last_tool_ok = bool(result.get("ok", false));
+	last_tool_target = read_target;
+	if (read_only) {
+		read_tool_calls++;
+		if (last_tool_ok) {
+			read_only_streak++;
+			if (!read_key.is_empty()) {
+				read_target_counts[read_key] = read_seen + 1;
+			}
+		}
+	} else {
+		write_tool_calls++;
+		if (last_tool_ok) {
+			write_ok_calls++;
+			read_only_streak = 0;
+			read_target_counts.clear();
+		}
+	}
+	if (bool(result.get("ok", false))) {
+		_capture_staged_result(tool_name, result);
+		_capture_written_state(tool_name, args, result);
+		if (host != nullptr && tool_name.begins_with("scene.") && !host->is_tool_read_only(tool_name)) {
+			const Array written_nodes = ExecutionPresentation::node_paths_for_args(args);
+			if (!written_nodes.is_empty()) {
+				last_visual_node_paths = written_nodes;
+			}
+		}
+	}
+	return result;
+}
+
+void LlmAgent::_append_tool_result(const Dictionary &p_call, const Dictionary &p_result) {
+	if (_vision_enabled() && bool(p_result.get("ok", false))) {
+		Dictionary image = extract_tool_image(p_result);
+		if (bool(image.get("ok", false))) {
+			image["tool"] = _resolve_tool_name(String(p_call.get("name", "")));
+			if (String(image["tool"]).is_empty()) {
+				image["tool"] = String(p_call.get("name", "tool"));
+			}
+			image["call_id"] = String(p_call.get("id", ""));
+			if (config.max_images_per_turn > 0 && images_sent_turn + pending_images.size() >= config.max_images_per_turn) {
+				// The per-turn budget is shared by every step of this ask, so a
+				// long screenshot loop cannot keep paying for new images.
+				images_dropped_budget++;
+			} else {
+				if (pending_images.size() >= config.max_images_per_step) {
+					// Keep the newest images: a later tool call is usually the
+					// evidence the model just asked for. The oldest is reported as
+					// dropped so tests can observe the budget being enforced.
+					pending_images.remove_at(0);
+					images_dropped++;
+				}
+				pending_images.push_back(image);
+			}
+		} else if (String(image.get("reason", "")) == "too_large") {
+			images_dropped++;
+		}
+	}
+	Dictionary tool_message;
+	tool_message["role"] = "tool";
+	tool_message["tool_call_id"] = String(p_call.get("id", String()));
+	tool_message["content"] = tool_result_text(p_result);
+	const String call_id = String(tool_message["tool_call_id"]);
+	if (retry_result_slots.has(call_id)) {
+		const int slot = retry_result_slots[call_id];
+		if (slot >= 0 && slot < messages.size()) {
+			messages[slot] = tool_message;
+			if (host != nullptr && !ephemeral) {
+				host->chat_store_messages(chat_id, messages);
+			}
+		}
+		retry_result_slots.erase(call_id);
+		return;
+	}
+	_append_message(tool_message);
+}
+
+void LlmAgent::_observe_plan(const Dictionary &p_call, const Dictionary &p_result) {
+	if (host == nullptr) {
+		return;
+	}
+	const String tool_name = _resolve_tool_name(String(p_call.get("name", "")));
+	if (tool_name.is_empty()) {
+		return;
+	}
+	const Dictionary task = host->get_task_store().snapshot(session_id);
+	plan_runner.observe(task, tool_name, p_result);
+}
+
+String LlmAgent::_tool_preference(const String &p_tool) const {
+	if (host == nullptr || chat_id.is_empty()) {
+		return String();
+	}
+	const Dictionary preferences = host->chat_tool_preferences(chat_id);
+	const String mode = String(preferences.get(p_tool, "")).strip_edges().to_lower();
+	return (mode == "allow" || mode == "deny") ? mode : String();
+}
+
+bool LlmAgent::_team_allows(const String &p_tool) const {
+	if (host == nullptr) {
+		return true;
+	}
+	if (read_only_tools && !host->is_tool_read_only(p_tool) &&
+			!host->is_subagent_orchestration_tool(chat_id, p_tool)) {
+		return false;
+	}
+	return host->team_policy_allows_roles(host->chat_team_roles(chat_id), p_tool);
+}
+
+bool LlmAgent::_auto_approve(const Dictionary &p_call, String &r_token) {
+	r_token = String();
+	if (host == nullptr) {
+		return false;
+	}
+	const String tool_name = _resolve_tool_name(String(p_call.get("name", "")));
+	if (tool_name.is_empty()) {
+		return false;
+	}
+	Dictionary args;
+	if (p_call.get("arguments", Variant()).get_type() == Variant::DICTIONARY) {
+		args = p_call["arguments"];
+	}
+	args = normalize_json_value(args);
+	const Dictionary request = host->request_confirmation(session_id, tool_name, args, false);
+	if (!bool(request.get("ok", false))) {
+		return false;
+	}
+	const Dictionary data = request.get("data", Dictionary());
+	r_token = String(data.get("token", ""));
+	return true;
+}
+
+void LlmAgent::_run_pending_tool_calls() {
+	while (pending_tool_index < pending_tool_calls.size()) {
+		const Variant call_value = pending_tool_calls[pending_tool_index];
+		if (call_value.get_type() != Variant::DICTIONARY) {
+			pending_tool_index++;
+			continue;
+		}
+		const Dictionary call = call_value;
+		const String tool_name = _resolve_tool_name(String(call.get("name", "")));
+		if (tool_name.is_empty()) {
+			// G293: an unresolvable function name used to fall through to the
+			// team-policy check and come back as `policy_denied`, which blames the
+			// wrong thing. Name the real problem instead.
+			Dictionary rejected;
+			rejected["ok"] = false;
+			rejected["code"] = "unknown_tool";
+			rejected["message"] = vformat(
+					String::utf8("模型调用的工具名 \"%s\" 无法解析；function name 必须是工具名里的点换成下划线（例如 workspace.write -> workspace_write）。"),
+					String(call.get("name", "")));
+			rejected["fix"] = "use one of the function names from the request's tools array";
+			_append_tool_result(call, rejected);
+			_observe_plan(call, rejected);
+			pending_tool_index++;
+			continue;
+		}
+		if (!_team_allows(tool_name)) {
+			Dictionary rejected;
+			rejected["ok"] = false;
+			rejected["code"] = "policy_denied";
+			const Array roles = host != nullptr ? host->chat_team_roles(chat_id) : Array();
+			rejected["roles"] = roles;
+			rejected["message"] = "tool is not allowed by the project team policy for the current role set";
+			_append_tool_result(call, rejected);
+			_observe_plan(call, rejected);
+			pending_tool_index++;
+			continue;
+		}
+		const String preference = _tool_preference(tool_name);
+		const bool child_write = ephemeral && !read_only_tools && host != nullptr && !host->is_tool_read_only(tool_name);
+		if (preference == "deny") {
+			Dictionary rejected;
+			rejected["ok"] = false;
+			rejected["code"] = "rejected_by_preference";
+			rejected["message"] = "tool rejected by the saved per-chat preference";
+			_append_tool_result(call, rejected);
+			_observe_plan(call, rejected);
+			pending_tool_index++;
+			continue;
+		}
+		String auto_token;
+		if (!pending_confirm_token.is_empty()) {
+			// The user (or the per-chat allow preference) already approved this
+			// exact pending call. Reuse that issued token for the retry.
+			auto_token = pending_confirm_token;
+		} else if (preference == "allow" && !child_write) {
+			_auto_approve(call, auto_token);
+		}
+		const Dictionary result = _call_tool(call, auto_token);
+		pending_confirm_token = String();
+
+		if (String(result.get("code", "")) == "confirmation_required") {
+			Dictionary data;
+			if (result.get("data", Variant()).get_type() == Variant::DICTIONARY) {
+				data = result["data"];
+			}
+			String token = String(data.get("confirm_token", ""));
+			if (token.is_empty() && host != nullptr && !tool_name.is_empty()) {
+				Dictionary args;
+				if (call.get("arguments", Variant()).get_type() == Variant::DICTIONARY) {
+					args = call["arguments"];
+				}
+				args = normalize_json_value(args);
+				const Dictionary request = host->request_confirmation(session_id, tool_name, args, false);
+				if (bool(request.get("ok", false)) && request.get("data", Variant()).get_type() == Variant::DICTIONARY) {
+					data = request["data"];
+					token = String(data.get("token", ""));
+				}
+			}
+			if (token.is_empty()) {
+				// Without a token the model cannot retry; report the failure instead
+				// of leaving the loop waiting forever.
+				_append_tool_result(call, result);
+				_observe_plan(call, result);
+				pending_tool_index++;
+				continue;
+			}
+			pending_confirm_token = token;
+			pending_approval.clear();
+			pending_approval["tool"] = tool_name.is_empty() ? String(call.get("name", "")) : tool_name;
+			pending_approval["args"] = call.get("arguments", Dictionary());
+			pending_approval["call_id"] = String(call.get("id", ""));
+			pending_approval["message"] = String(result.get("message", "this tool requires confirmation"));
+			pending_approval["reason"] = String(data.get("action", "write"));
+			if (child_write) {
+				pending_approval["parent_approval"] = true;
+				pending_approval["actor"] = "team_lead";
+				pending_approval["child_id"] = chat_id;
+				pending_approval["scope_tools"] = host->subagent_write_tools(chat_id);
+				pending_approval["scope_paths"] = host->subagent_write_paths(chat_id);
+			}
+			int64_t expires_in_ms = MAX(1, int64_t(data.get("expires_in_ms", 60000)));
+			if (config.approval_timeout_ms > 0) {
+				expires_in_ms = MIN(expires_in_ms, int64_t(config.approval_timeout_ms));
+			}
+			approval_timeout_window_ms = int(expires_in_ms);
+			pending_approval["expires_in_ms"] = expires_in_ms;
+			approval_deadline_ms = (OS::get_singleton() != nullptr ? OS::get_singleton()->get_ticks_msec() : 0) +
+					uint64_t(expires_in_ms);
+			phase = PHASE_WAITING_APPROVAL;
+			status = "waiting_approval";
+			revision++;
+			return;
+		}
+
+		_append_tool_result(call, result);
+		_observe_plan(call, result);
+		pending_tool_index++;
+	}
+
+	pending_approval.clear();
+	pending_confirm_token = String();
+	approval_deadline_ms = 0;
+	approval_timeout_window_ms = 0;
+	_finish_tool_round();
+}
+
+void LlmAgent::_finish_tool_round() {
+	step_count++;
+	// A completed tool round is real progress; the truncation retry budget is
+	// per stuck streak, not per session.
+	truncation_streak = 0;
+	if (!config.auto_continue) {
+		phase = PHASE_DONE;
+		status = "paused";
+		revision++;
+		return;
+	}
+	if (step_count >= config.max_steps) {
+		// G293: one extra request with tools omitted. The step budget bounds
+		// tool rounds, not the user's right to read what happened. The turn is
+		// not counted as a step, so `max_steps` keeps meaning "tool rounds".
+		if (config.summary_turn && !summary_turn_used) {
+			summary_turn_used = true;
+			summary_only = true;
+			revision++;
+			_start_request();
+			return;
+		}
+		phase = PHASE_DONE;
+		status = "max_steps";
+		revision++;
+		return;
+	}
+	if (config.plan_auto && host != nullptr) {
+		const Dictionary task = host->get_task_store().snapshot(session_id);
+		const Dictionary decision = plan_runner.before_continue(task);
+		const String action = String(decision.get("action", "continue"));
+		if (action == "stop") {
+			phase = PHASE_DONE;
+			status = String(decision.get("reason", "plan_stopped"));
+			revision++;
+			return;
+		}
+		if (action == "nudge") {
+			Dictionary message;
+			message["role"] = "system";
+			message["content"] = String(decision.get("message", ""));
+			_append_message(message);
+		}
+	}
+	if (pause_requested) {
+		// Stop between steps, never in the middle of a streamed response or a
+		// partially executed tool round. The transcript is already consistent;
+		// resume can send the next request exactly where this one stopped.
+		pause_requested = false;
+		paused = true;
+		paused_at_ms = OS::get_singleton() != nullptr ? OS::get_singleton()->get_ticks_msec() : 0;
+		phase = PHASE_DONE;
+		status = "paused_by_user";
+		revision++;
+		return;
+	}
+	_start_request();
+}
+
+bool LlmAgent::_approval_expired() const {
+	if (phase != PHASE_WAITING_APPROVAL || approval_deadline_ms == 0) {
+		return false;
+	}
+	const uint64_t now = OS::get_singleton() != nullptr ? OS::get_singleton()->get_ticks_msec() : 0;
+	return now >= approval_deadline_ms;
+}
+
+bool LlmAgent::_expire_pending_approval() {
+	if (phase != PHASE_WAITING_APPROVAL || pending_tool_index >= pending_tool_calls.size() ||
+			pending_approval.is_empty()) {
+		return false;
+	}
+	const Dictionary call = pending_tool_calls[pending_tool_index];
+	const String tool_name = String(pending_approval.get("tool", ""));
+	Dictionary approval_record;
+	approval_record["tool"] = tool_name;
+	approval_record["args"] = pending_approval.get("args", Dictionary()).duplicate(true);
+	approval_record["call_id"] = String(call.get("id", ""));
+	approval_record["approved"] = false;
+	approval_record["expired"] = true;
+	approval_record["reason"] = vformat("approval expired after %d ms", approval_timeout_window_ms);
+	approval_record["at_ms"] = int64_t(OS::get_singleton() != nullptr ? OS::get_singleton()->get_ticks_msec() : 0);
+	const Time *time = Time::get_singleton();
+	approval_record["at_unix_ms"] = time == nullptr ? int64_t(0) : int64_t(time->get_unix_time_from_system() * 1000.0);
+	approvals.push_back(approval_record);
+	if (host != nullptr && !ephemeral) {
+		host->chat_store_approvals(chat_id, approvals);
+	}
+
+	Dictionary expired;
+	expired["ok"] = false;
+	expired["code"] = "approval_expired";
+	expired["message"] = vformat("approval expired after %d ms; tool call rejected", approval_timeout_window_ms);
+	_append_tool_result(call, expired);
+	pending_tool_index++;
+	pending_approval.clear();
+	pending_confirm_token = String();
+	approval_deadline_ms = 0;
+	approval_timeout_window_ms = 0;
+	approval_expired_count++;
+	last_error = String(expired["message"]);
+	phase = PHASE_STREAMING;
+	status = "executing";
+	revision++;
+	_run_pending_tool_calls();
+	return true;
+}
+
+Dictionary LlmAgent::approve(bool p_approve, const String &p_reason, bool p_remember, const String &p_preference, const String &p_actor) {
+	Dictionary out;
+	const String actor = p_actor.strip_edges().is_empty() ? String("user") : p_actor.strip_edges();
+	const String actor_label = actor == "team_lead" ? String::utf8("负责人") : String::utf8("用户");
+	if (_approval_expired()) {
+		const bool expired = _expire_pending_approval();
+		out = state();
+		out["ok"] = false;
+		out["code"] = "approval_expired";
+		out["approved"] = false;
+		out["expired"] = expired;
+		out["message"] = expired ? String("approval expired before decision")
+								: String("no tool call is waiting for approval");
+		return out;
+	}
+	if (phase != PHASE_WAITING_APPROVAL || pending_tool_index >= pending_tool_calls.size()) {
+		out["ok"] = false;
+		out["code"] = "precondition_failed";
+		out["message"] = "no tool call is waiting for approval";
+		return out;
+	}
+	const Dictionary call = pending_tool_calls[pending_tool_index];
+	const String tool_name = String(pending_approval.get("tool", ""));
+	Dictionary approval_record;
+	approval_record["tool"] = tool_name;
+	approval_record["args"] = pending_approval.get("args", Dictionary()).duplicate(true);
+	approval_record["call_id"] = String(call.get("id", ""));
+	approval_record["approved"] = p_approve;
+	approval_record["actor"] = actor;
+	approval_record["reason"] = p_approve
+			? vformat(String::utf8("approved by %s"), actor_label)
+			: (p_reason.is_empty() ? vformat(String::utf8("%s rejected this tool call"), actor_label) : p_reason);
+	approval_record["at_ms"] = int64_t(OS::get_singleton()->get_ticks_msec());
+	const Time *time = Time::get_singleton();
+	approval_record["at_unix_ms"] = time == nullptr ? int64_t(0) : int64_t(time->get_unix_time_from_system() * 1000.0);
+	approvals.push_back(approval_record);
+	if (host != nullptr && !ephemeral) {
+		host->chat_store_approvals(chat_id, approvals);
+		if (p_remember && !tool_name.is_empty()) {
+			const String mode = (p_preference == "allow" || p_preference == "deny")
+					? p_preference
+					: (p_approve ? String("allow") : String("deny"));
+			Dictionary preferences = host->chat_tool_preferences(chat_id);
+			preferences[tool_name] = mode;
+			host->chat_store_tool_preferences(chat_id, preferences);
+			approval_record["preference"] = mode;
+			approvals[approvals.size() - 1] = approval_record;
+			host->chat_store_approvals(chat_id, approvals);
+		}
+	}
+	if (!p_approve) {
+		Dictionary rejected;
+		rejected["ok"] = false;
+		rejected["code"] = actor == "user" ? String("rejected_by_user") : String("rejected_by_parent");
+		rejected["message"] = p_reason.is_empty() ? vformat(String::utf8("%s rejected this tool call"), actor_label) : p_reason;
+		_append_tool_result(call, rejected);
+		pending_tool_index++;
+		pending_approval.clear();
+		pending_confirm_token = String();
+		approval_deadline_ms = 0;
+		approval_timeout_window_ms = 0;
+		phase = PHASE_STREAMING;
+		status = "executing";
+		revision++;
+		_run_pending_tool_calls();
+		out = state();
+		out["ok"] = true;
+		out["approved"] = false;
+		out["remembered"] = p_remember;
+		return out;
+	}
+
+	if (actor == "team_lead") {
+		// The approval arrives inside agent.team, which itself holds the session
+		// write transaction. Defer the actual child write to the next frame so
+		// workspace.batch does not collide with that transaction.
+		team_write_ready = true;
+		phase = PHASE_STREAMING;
+		status = "executing";
+		pending_approval.clear();
+		approval_deadline_ms = 0;
+		approval_timeout_window_ms = 0;
+		revision++;
+		out = state();
+		out["ok"] = true;
+		out["approved"] = true;
+		out["remembered"] = p_remember;
+		out["deferred"] = true;
+		return out;
+	}
+
+	phase = PHASE_STREAMING;
+	status = "executing";
+	approval_deadline_ms = 0;
+	approval_timeout_window_ms = 0;
+	revision++;
+	_run_pending_tool_calls();
+	out = state();
+	out["ok"] = true;
+	out["approved"] = true;
+	out["remembered"] = p_remember;
+	return out;
+}
+
+void LlmAgent::resume_team_write() {
+	if (!team_write_ready) {
+		return;
+	}
+	team_write_ready = false;
+	if (pending_tool_index >= pending_tool_calls.size()) {
+		_finish_tool_round();
+		return;
+	}
+	phase = PHASE_STREAMING;
+	status = "executing";
+	revision++;
+	_run_pending_tool_calls();
+}
+
+void LlmAgent::_finish_stream() {
+	// The SSE phase can remain DONE for more than one poll() while a confirmation
+	// is pending. Without this guard the same tool-call batch is appended again
+	// after approval, which makes OpenAI-compatible providers reject the history.
+	if (stream_done_handled) {
+		return;
+	}
+	stream_done_handled = true;
+	const bool served_from_cache = cache_hit_pending;
+	cache_hit_pending = false;
+	const Array calls = accumulator.finish();
+	if (!calls.is_empty()) {
+		if (summary_only) {
+			// G293: tools were not offered, yet the provider still emitted calls.
+			// Executing them would start another round after the budget check.
+			_finish_wrap_up(calls);
+			return;
+		}
+		if (!turn_trace.is_empty()) {
+			Dictionary entry = turn_trace[turn_trace.size() - 1];
+			entry["tool_calls"] = calls.size();
+			turn_trace[turn_trace.size() - 1] = entry;
+		}
+		_trace_finish("tools");
+		active_cache_key = String();
+		_execute_tool_calls(calls);
+		return;
+	}
+	if (summary_only) {
+		// G293: the wrap-up answer gets its own finish path: strip tool-call
+		// markup, always attach the deterministic budget line, and never let the
+		// transcript end without a message.
+		_finish_wrap_up(Array());
+		return;
+	}
+	if (!served_from_cache && finish_reason == "length") {
+		// G294: `length` means the provider cut the answer at max_tokens. A
+		// reasoning model can spend the entire budget on hidden thinking and
+		// return neither text nor a tool call; ending the turn here persists an
+		// empty assistant message and tells the user the task is done. Retry
+		// with a short "stop thinking, call one tool" nudge instead.
+		truncation_streak++;
+		const String partial = assistant_text.strip_edges();
+		if (!partial.is_empty()) {
+			Dictionary cut;
+			cut["role"] = "assistant";
+			cut["content"] = partial;
+			_append_message(cut);
+			assistant_text = String();
+		}
+		if (truncation_streak <= config.max_truncation_retries) {
+			Dictionary nudge;
+			nudge["role"] = "user";
+			nudge["content"] = _truncation_nudge(partial.is_empty());
+			_append_message(nudge);
+			status = "retrying_truncated";
+			revision++;
+			_start_request();
+			return;
+		}
+		Dictionary notice;
+		notice["role"] = "assistant";
+		notice["content"] = vformat(String::utf8("模型连续 %d 次撞到输出上限（max_tokens=%d），最后一次没有产出可用的工具调用或正文，本轮到此结束。可以让我“继续”，或把任务拆小一点。"), truncation_streak, config.max_tokens);
+		_append_message(notice);
+		assistant_text = String(notice["content"]);
+		phase = PHASE_DONE;
+		status = "done:length";
+		revision++;
+		_trace_finish("truncated");
+		return;
+	}
+	String acceptance_tail;
+	if (!served_from_cache && config.acceptance_gate && host != nullptr && !ephemeral) {
+		// G295: the project's acceptance contract decides whether this answer may
+		// end the turn. The G293 run invented `breakout_state`, self-tested with
+		// it, and never learned the harness wanted `playtest_state`; its own
+		// checks passed and the task ended "green". Feeding the static violations
+		// back before the turn closes removes that blind spot for any model.
+		const Dictionary report = host->acceptance_report_for_chat(chat_id);
+		// G296: a team chat can be gated by the execution clause even when the
+		// project ships no contract, so `present` alone is not the trigger.
+		if (bool(report.get("present", false)) || report.has("playtest_required")) {
+			const bool passed = bool(report.get("ok", true));
+			acceptance_ok = passed ? 1 : 0;
+			if (!passed) {
+				if (acceptance_retries < config.max_acceptance_retries) {
+					acceptance_retries++;
+					if (!assistant_text.strip_edges().is_empty()) {
+						Dictionary partial;
+						partial["role"] = "assistant";
+						partial["content"] = assistant_text;
+						_append_message(partial);
+					}
+					Dictionary nudge;
+					nudge["role"] = "user";
+					nudge["content"] = _acceptance_nudge(report);
+					_append_message(nudge);
+					assistant_text = String();
+					status = "retrying_acceptance";
+					revision++;
+					_start_request();
+					return;
+				}
+				acceptance_unmet = true;
+				const Array violations = report.get("violations", Array());
+				acceptance_tail = String::utf8("\n\n（我没有把没做完的说成完成：本轮结束时验收契约仍未通过，下面这些项还红着。）");
+				int shown = 0;
+				for (int i = 0; i < violations.size() && shown < 8; i++) {
+					if (violations[i].get_type() != Variant::DICTIONARY) {
+						continue;
+					}
+					const Dictionary violation = violations[i];
+					if (String(violation.get("severity", "error")) != "error") {
+						continue;
+					}
+					shown++;
+					acceptance_tail += vformat("\n%d. %s", shown, acceptance_violation_line(violation));
+				}
+			}
+		}
+	}
+	Dictionary assistant;
+	assistant["role"] = "assistant";
+	assistant["content"] = assistant_text;
+	const bool empty_answer = assistant_text.strip_edges().is_empty();
+	if (empty_answer) {
+		// G294: an empty assistant message breaks the next request on most
+		// OpenAI-compatible providers, and it also lies to the user. Record a
+		// deterministic note instead; the turn still ends, but it says why.
+		assistant["content"] = String::utf8("模型这次没有返回任何内容。可以让它“继续”，或者把任务说得更具体一点。");
+		assistant_text = String(assistant["content"]);
+	}
+	if (!acceptance_tail.is_empty()) {
+		assistant["content"] = String(assistant["content"]) + acceptance_tail;
+		assistant_text = String(assistant["content"]);
+	}
+	_append_message(assistant);
+	if (!served_from_cache && cache != nullptr && config.cache_enabled && config.cache_max_entries > 0 &&
+			!request_has_tool_result && !active_cache_key.is_empty() && images_sent_last == 0 &&
+			!empty_answer && !assistant_text.strip_edges().is_empty() &&
+			(finish_reason.is_empty() || finish_reason == "stop")) {
+		int cached_prompt_tokens = 0;
+		int cached_completion_tokens = 0;
+		if (!turn_trace.is_empty()) {
+			const Dictionary trace_entry = turn_trace[turn_trace.size() - 1];
+			cached_prompt_tokens = int(trace_entry.get("prompt_tokens", 0));
+			cached_completion_tokens = int(trace_entry.get("completion_tokens", 0));
+		}
+		LlmResponseCache::Entry entry;
+		entry.text = assistant_text;
+		entry.finish_reason = finish_reason;
+		entry.prompt_tokens = cached_prompt_tokens;
+		entry.completion_tokens = cached_completion_tokens;
+		entry.created_ms = OS::get_singleton() != nullptr ? OS::get_singleton()->get_ticks_msec() : 0;
+		cache->put(active_cache_key, entry, config.cache_max_entries);
+	}
+	active_cache_key = String();
+	pending_images.clear();
+	pending_user_attachments.clear();
+	phase = PHASE_DONE;
+	status = served_from_cache ? "done:cache" : "done";
+	if (!served_from_cache && !finish_reason.is_empty()) {
+		status = "done:" + finish_reason;
+	}
+	if (empty_answer) {
+		status = "done:empty";
+	}
+	if (acceptance_unmet) {
+		status = "done:acceptance_unmet";
+	}
+	// G293: the wrap-up request is a different outcome from a normal answer;
+	// the caller can tell "the model stopped on its own" from "we asked it to
+	// stop because the budget ran out".
+	_trace_finish(served_from_cache ? "cache_hit" : "done");
+}
+
+String LlmAgent::_truncation_nudge(bool p_empty) const {
+	// Deliberately short: the previous request already burned the output budget,
+	// so the retry must not ask the model to re-plan. It asks for one small,
+	// concrete action.
+	if (p_empty) {
+		return String::utf8("上一轮回复把全部输出额度都用在了思考上，最终没有产生任何工具调用或正文。不要再推演，立刻调用一个工具动手：一次只做一件事，单个文件一次写入不超过 200 行，长脚本拆成多次写入。");
+	}
+	return String::utf8("上一轮回复在输出上限处被截断，只写到了中途。接着写剩下的部分，不要重复已经写好的内容；改动小步提交，每次一个文件、不超过 200 行。");
+}
+
+String LlmAgent::_acceptance_nudge(const Dictionary &p_report) const {
+	const Array violations = p_report.get("violations", Array());
+	String lines;
+	int shown = 0;
+	for (int i = 0; i < violations.size() && shown < 8; i++) {
+		if (violations[i].get_type() != Variant::DICTIONARY) {
+			continue;
+		}
+		const Dictionary violation = violations[i];
+		if (String(violation.get("severity", "error")) != "error") {
+			continue;
+		}
+		shown++;
+		lines += vformat("\n%d. %s", shown, acceptance_violation_line(violation));
+	}
+	const int errors = int(p_report.get("errors", 0));
+	const int warnings = int(p_report.get("warnings", 0));
+	return vformat(String::utf8("现在不能收尾：工程里的验收契约（res://.agent/acceptance.json）还有 %d 项没过（另有 %d 条警告）。%s\n\n按每一条的修法改代码，改完先调 project.acceptance action=check，再跑 playtest.run 自测（命令名逐字用契约里的名字，不要自己起名），然后才能总结。"),
+			errors, warnings, lines);
+}
+
+String LlmAgent::_strip_pseudo_tool_markup(const String &p_text, Vector<String> &r_requested) const {
+	// DeepSeek-style gateways fall back to plain-text tool-call markup when the
+	// request carries no `tools` array, e.g. `<|DSML| calls><|DSML| invoke
+	// name="playtest_run">…`. That is not an answer: it must never reach the
+	// transcript as prose, but the requested tool name is worth reporting.
+	// Only obvious tool-call shapes are rewritten, so a stray `<` in normal
+	// Chinese prose is never chopped off.
+	const bool marked = p_text.find("DSML") >= 0 || p_text.find("invoke name=") >= 0 ||
+			p_text.find("<tool_call>") >= 0 || p_text.find("<function=") >= 0 ||
+			p_text.find("\n+++ ") >= 0 || p_text.find("@@ -") >= 0;
+	if (!marked) {
+		return p_text.strip_edges();
+	}
+	String text = p_text;
+	// Collect the requested tool names first: they live inside the markup that
+	// is about to be deleted, and the budget line reports them.
+	int scan = 0;
+	while (scan < text.length()) {
+		const int invoke = text.find("invoke name=\"", scan);
+		if (invoke < 0) {
+			break;
+		}
+		const int quote = text.find("\"", invoke + 13);
+		if (quote < 0) {
+			break;
+		}
+		const String name = text.substr(invoke + 13, quote - (invoke + 13));
+		if (!name.is_empty() && r_requested.find(name) < 0) {
+			r_requested.push_back(name);
+		}
+		scan = quote + 1;
+	}
+	// Line based: a line that is a markup tag or mentions the marker is dropped
+	// whole; anything inline between `<` and `>` is cut out of kept prose. A
+	// model denied tools also likes to print the patch it wanted to apply; from
+	// the first diff header on, nothing is an answer.
+	const PackedStringArray lines = text.split("\n");
+	PackedStringArray kept;
+	bool in_diff = false;
+	for (int i = 0; i < lines.size(); i++) {
+		String line = lines[i];
+		const String stripped = line.strip_edges();
+		if (stripped.begins_with("+++ ") || stripped.begins_with("--- ") ||
+				stripped.begins_with("@@ ") || stripped.begins_with("@@ -")) {
+			in_diff = true;
+		}
+		if (in_diff) {
+			continue;
+		}
+		if (line.find("DSML") >= 0) {
+			continue;
+		}
+		if (stripped.begins_with("<") && stripped.ends_with(">")) {
+			continue;
+		}
+		for (int guard = 0; guard < 16; guard++) {
+			const int open = line.find("<");
+			if (open < 0) {
+				break;
+			}
+			const int close = line.find(">", open + 1);
+			if (close < 0) {
+				line = line.substr(0, open);
+				break;
+			}
+			line = line.substr(0, open) + line.substr(close + 1);
+		}
+		if (!line.strip_edges().is_empty()) {
+			kept.push_back(line);
+		}
+	}
+	return String("\n").join(kept).strip_edges();
+}
+
+String LlmAgent::_stop_summary_text() const {
+	if (status != "max_steps" && status != "done:summary") {
+		return String();
+	}
+	String text = vformat(
+			String::utf8("【步数预算用尽】本回合 %d 次工具调用：读取 %d 次，写入尝试 %d 次（成功 %d 次）；最后一次是 %s。"),
+			tool_call_count, read_tool_calls, write_tool_calls, write_ok_calls,
+			last_tool_name.is_empty() ? String::utf8("无") : last_tool_name);
+	if (!summary_requested_tools.is_empty()) {
+		String names;
+		for (int i = 0; i < summary_requested_tools.size() && i < 4; i++) {
+			if (!names.is_empty()) {
+				names += ", ";
+			}
+			names += summary_requested_tools[i];
+		}
+		text += vformat(String::utf8("模型还想继续调用 %s，已按预算拒绝。"), names);
+	}
+	// A step cut often lands between a staged write and its keep: say so, and
+	// name the tool that resolves it. Applying them here would bypass the
+	// dispatcher's confirmation gate, so this only reports.
+	if (host != nullptr && !session_id.is_empty() && !ephemeral) {
+		const Array staged = host->list_staged_files(session_id);
+		if (!staged.is_empty()) {
+			String names;
+			for (int i = 0; i < staged.size() && i < 3; i++) {
+				const String path = String(staged[i]);
+				if (path.is_empty()) {
+					continue;
+				}
+				if (!names.is_empty()) {
+					names += ", ";
+				}
+				names += path;
+			}
+			text += vformat(String::utf8("另有 %d 个文件仍在会话暂存层、没有落盘（%s）：调用 changes.keep 应用，changes.revert 丢弃。"),
+					staged.size(), names);
+		}
+	}
+	return text;
+}
+
+void LlmAgent::_finish_wrap_up(const Array &p_calls) {
+	// One place decides what the user sees when the budget runs out: stripped
+	// model text if any, then a deterministic budget line. Nothing here invents
+	// model prose.
+	Vector<String> requested;
+	const String cleaned = _strip_pseudo_tool_markup(assistant_text, requested);
+	for (int i = 0; i < requested.size(); i++) {
+		summary_requested_tools.push_back(requested[i]);
+		if (summary_requested_tools.size() >= 8) {
+			break;
+		}
+	}
+	if (!p_calls.is_empty()) {
+		dropped_summary_tool_calls += p_calls.size();
+		for (int i = 0; i < p_calls.size() && summary_requested_tools.size() < 8; i++) {
+			if (p_calls[i].get_type() != Variant::DICTIONARY) {
+				continue;
+			}
+			const String name = String(Dictionary(p_calls[i]).get("name", ""));
+			if (!name.is_empty()) {
+				summary_requested_tools.push_back(name);
+			}
+		}
+	}
+	const bool has_text = !cleaned.is_empty();
+	status = has_text ? "done:summary" : "max_steps";
+	const String budget_line = _stop_summary_text();
+	String content = has_text ? cleaned : String::utf8("（步数预算已用尽，模型没有给出文字总结。）");
+	if (!budget_line.is_empty()) {
+		content += String("\n\n") + budget_line;
+	}
+	// G296: the budget wrap-up is still an ending. A team that ran out of steps
+	// without ever executing its build must not read as done: record the verdict
+	// and say it in the answer instead of letting `done:summary` imply success.
+	if (config.acceptance_gate && host != nullptr && !ephemeral) {
+		const Dictionary report = host->acceptance_report_for_chat(chat_id);
+		if (bool(report.get("present", false)) || report.has("playtest_required")) {
+			const bool passed = bool(report.get("ok", true));
+			acceptance_ok = passed ? 1 : 0;
+			if (!passed) {
+				acceptance_unmet = true;
+				content += String::utf8("\n\n（步数预算用尽，验收仍未通过：");
+				const Array violations = report.get("violations", Array());
+				int shown = 0;
+				for (int i = 0; i < violations.size() && shown < 3; i++) {
+					if (violations[i].get_type() != Variant::DICTIONARY) {
+						continue;
+					}
+					const Dictionary violation = violations[i];
+					if (String(violation.get("severity", "error")) != "error") {
+						continue;
+					}
+					if (shown > 0) {
+						content += String::utf8("；");
+					}
+					content += String(violation.get("message", ""));
+					shown++;
+				}
+				content += String::utf8("。给我继续的步数，我会把它补完。）");
+			}
+		}
+	}
+	assistant_text = content;
+	Dictionary assistant;
+	assistant["role"] = "assistant";
+	assistant["content"] = content;
+	_append_message(assistant);
+	pending_images.clear();
+	pending_user_attachments.clear();
+	phase = PHASE_DONE;
+	summary_only = false;
+	_trace_finish(has_text ? "summary" : "summary_empty");
+}
+
+void LlmAgent::poll() {
+	if (paused) {
+		return;
+	}
+	if (phase == PHASE_WAITING_APPROVAL) {
+		if (_approval_expired()) {
+			_expire_pending_approval();
+		}
+		return;
+	}
+	if (phase != PHASE_STREAMING) {
+		return;
+	}
+	revision++;
+	if (cache_hit_pending) {
+		// The cache already produced the complete answer. Run the normal
+		// finish path on the next frame so UI, trace and message bookkeeping
+		// see exactly one completed request.
+		_finish_stream();
+		return;
+	}
+	stream.poll();
+	const Vector<LlmStreamDelta> deltas = stream.take_deltas();
+	for (int i = 0; i < deltas.size(); i++) {
+		const LlmStreamDelta &delta = deltas[i];
+		if (!delta.text.is_empty()) {
+			assistant_text += delta.text;
+		}
+		if (!delta.tool_calls.is_empty()) {
+			accumulator.ingest(delta.tool_calls);
+		}
+		if (!delta.finish_reason.is_empty()) {
+			finish_reason = delta.finish_reason;
+		}
+		if (delta.has_usage) {
+			prompt_tokens += delta.prompt_tokens;
+			completion_tokens += delta.completion_tokens;
+			if (!turn_trace.is_empty()) {
+				Dictionary entry = turn_trace[turn_trace.size() - 1];
+				entry["prompt_tokens"] = int(entry.get("prompt_tokens", 0)) + delta.prompt_tokens;
+				entry["completion_tokens"] = int(entry.get("completion_tokens", 0)) + delta.completion_tokens;
+				entry["total_tokens"] = int(entry.get("prompt_tokens", 0)) + int(entry.get("completion_tokens", 0));
+				turn_trace[turn_trace.size() - 1] = entry;
+			}
+		}
+	}
+	const LlmStream::Phase stream_phase = stream.get_phase();
+	if (stream_phase == LlmStream::PHASE_DONE) {
+		_finish_stream();
+		return;
+	}
+	if (stream_phase == LlmStream::PHASE_FAILED) {
+		// A transient connect/SSE failure before any token is safe to retry:
+		// no assistant message and no tool call has been committed yet. The
+		// default policy only retries network errors, 408, 429 and 5xx; an
+		// explicit always policy retries auth/parameter failures too. With no
+		// configured fallback a retry still reuses the same model once.
+		const Array fallback_chain = _fallback_chain();
+		const int http_status = stream.get_http_status();
+		// An SSE `error` frame can arrive with HTTP 200 (many compatible
+		// gateways do this). With no assistant text or tool call committed it
+		// is still a pre-content stream failure and the documented G5 contract
+		// retries it once; keep 4xx auth/parameter failures non-retryable.
+		const bool transient_status = http_status == 0 || http_status == 408 || http_status == 429 ||
+				(http_status >= 500 && http_status <= 599) ||
+				(http_status == 200 && !stream.get_error().is_empty());
+		const bool retry_allowed = config.retry_policy == "always" ||
+				(config.retry_policy == "default" && transient_status);
+		const int retry_budget = retry_allowed ? MAX(1, fallback_chain.size()) : 0;
+		if (assistant_text.is_empty() && accumulator.is_empty() && retry_count < retry_budget) {
+			retry_count++;
+			if (retry_count <= fallback_chain.size()) {
+				const String next_model = String(fallback_chain[retry_count - 1]).strip_edges();
+				if (!next_model.is_empty() && next_model != _route_model(false)) {
+					request_model = next_model;
+					fallback_used = true;
+					status = "retrying_fallback";
+				} else {
+					status = "retrying";
+				}
+			} else {
+				status = "retrying";
+			}
+			_start_request();
+			return;
+		}
+		phase = PHASE_FAILED;
+		last_error = stream.get_error();
+		status = "failed";
+		_trace_finish("failed");
+	}
+}
+
+Dictionary LlmAgent::pause() {
+	Dictionary out;
+	if (paused || pause_requested) {
+		out["ok"] = true;
+		out["code"] = "ok";
+		out["paused"] = paused;
+		out["pausing"] = pause_requested;
+		out["phase"] = phase_name();
+		return out;
+	}
+	if (phase != PHASE_STREAMING) {
+		out["ok"] = false;
+		out["code"] = "precondition_failed";
+		out["message"] = "agent has no running step to pause";
+		out["phase"] = phase_name();
+		return out;
+	}
+	pause_requested = true;
+	status = "pausing";
+	revision++;
+	out["ok"] = true;
+	out["code"] = "ok";
+	out["paused"] = false;
+	out["pausing"] = true;
+	out["phase"] = phase_name();
+	return out;
+}
+
+Dictionary LlmAgent::resume() {
+	Dictionary out;
+	if (!paused) {
+		out["ok"] = false;
+		out["code"] = "precondition_failed";
+		out["message"] = "agent is not paused";
+		out["phase"] = phase_name();
+		return out;
+	}
+	paused = false;
+	pause_requested = false;
+	paused_at_ms = 0;
+	phase = PHASE_STREAMING;
+	status = "executing";
+	revision++;
+	_start_request();
+	out["ok"] = true;
+	out["code"] = "ok";
+	out["paused"] = false;
+	out["phase"] = phase_name();
+	out["status"] = status;
+	return out;
+}
+
+Dictionary LlmAgent::cancel() {
+	Dictionary out;
+	const bool was_busy = is_busy();
+	stream.cancel();
+	if (phase == PHASE_WAITING_APPROVAL) {
+		// The assistant message already contains every tool_call. Keep the
+		// transcript valid for the next request by closing the unexecuted calls.
+		for (int i = pending_tool_index; i < pending_tool_calls.size(); i++) {
+			if (pending_tool_calls[i].get_type() != Variant::DICTIONARY) {
+				continue;
+			}
+			Dictionary cancelled;
+			cancelled["ok"] = false;
+			cancelled["code"] = "cancelled";
+			cancelled["message"] = "cancelled before approval";
+			_append_tool_result(pending_tool_calls[i], cancelled);
+		}
+	}
+	phase = PHASE_IDLE;
+	status = "cancelled";
+	pause_requested = false;
+	paused = false;
+	paused_at_ms = 0;
+	_trace_finish("cancelled");
+	pending_tool_calls.clear();
+	pending_tool_index = 0;
+	pending_approval.clear();
+	pending_confirm_token = String();
+	team_write_ready = false;
+	approval_deadline_ms = 0;
+	approval_timeout_window_ms = 0;
+	pending_images.clear();
+	pending_user_attachments.clear();
+	cache_hit_pending = false;
+	revision++;
+	out["ok"] = true;
+	out["cancelled"] = was_busy;
+	return out;
+}
+
+Dictionary LlmAgent::state() const {
+	Dictionary out = describe();
+	out["session_id"] = session_id;
+	out["step_count"] = step_count;
+	out["retry_count"] = retry_count;
+	out["fallback_model"] = config.fallback_model;
+	out["fallback_models"] = _fallback_chain();
+	out["request_model"] = !request_model.is_empty() ? request_model
+			: (!routed_model.is_empty() ? routed_model : config.model);
+	out["fallback_used"] = fallback_used;
+	out["model_routes"] = config.model_routes.duplicate();
+	out["max_steps"] = config.max_steps;
+	out["steps_left"] = MAX(0, config.max_steps - step_count);
+	out["wind_down_steps"] = config.wind_down_steps;
+	out["summary_turn"] = config.summary_turn;
+	out["max_truncation_retries"] = config.max_truncation_retries;
+	out["truncation_streak"] = truncation_streak;
+	out["acceptance_gate"] = config.acceptance_gate;
+	out["acceptance_ok"] = acceptance_ok;
+	out["acceptance_retries"] = acceptance_retries;
+	out["max_acceptance_retries"] = config.max_acceptance_retries;
+	out["acceptance_unmet"] = acceptance_unmet;
+	out["summary_only"] = summary_only;
+	out["dropped_summary_tool_calls"] = dropped_summary_tool_calls;
+	out["max_requests_per_minute"] = config.max_requests_per_minute;
+	if (config.max_requests_per_minute <= 0) {
+		out["rate_limit_remaining"] = -1;
+	} else {
+		const uint64_t now_ms = OS::get_singleton() != nullptr ? OS::get_singleton()->get_ticks_msec() : 0;
+		const bool fresh = rate_window_start_ms == 0 || now_ms < rate_window_start_ms ||
+				now_ms - rate_window_start_ms >= 60000;
+		out["rate_limit_remaining"] = MAX(0, config.max_requests_per_minute - (fresh ? 0 : rate_window_count));
+	}
+	out["tool_call_count"] = tool_call_count;
+	out["read_tool_calls"] = read_tool_calls;
+	out["write_tool_calls"] = write_tool_calls;
+	out["write_ok_calls"] = write_ok_calls;
+	out["read_only_streak"] = read_only_streak;
+	out["last_tool_name"] = last_tool_name;
+	out["last_tool_target"] = last_tool_target;
+	out["last_tool_ok"] = last_tool_ok;
+	if (status == "max_steps" || status == "done:summary") {
+		out["stop_summary"] = _stop_summary_text();
+		out["summary_requested_tools"] = Array();
+		Array requested;
+		for (int i = 0; i < summary_requested_tools.size(); i++) {
+			requested.push_back(summary_requested_tools[i]);
+		}
+		out["summary_requested_tools"] = requested;
+	}
+	out["tool_schema_count"] = tool_schema_count;
+	out["recent_tool_calls"] = recent_tool_calls.duplicate(true);
+	out["max_images_per_step"] = config.max_images_per_step;
+	out["max_images_per_turn"] = config.max_images_per_turn;
+	out["images_sent"] = images_sent;
+	out["images_sent_last"] = images_sent_last;
+	out["attachments_sent"] = attachments_sent;
+	out["attachments_sent_last"] = attachments_sent_last;
+	out["images_sent_turn"] = images_sent_turn;
+	out["images_dropped"] = images_dropped;
+	out["images_dropped_budget"] = images_dropped_budget;
+	out["images_pending"] = pending_images.size();
+	out["visual_node_paths"] = last_visual_node_paths.duplicate(true);
+	out["images_budget_remaining"] = config.max_images_per_turn > 0
+			? MAX(0, config.max_images_per_turn - images_sent_turn - pending_images.size())
+			: -1;
+	out["vision_enabled"] = _vision_enabled();
+	out["prompt_tokens"] = prompt_tokens;
+	out["completion_tokens"] = completion_tokens;
+	out["session_prompt_tokens"] = session_prompt_tokens + prompt_tokens;
+	out["session_completion_tokens"] = session_completion_tokens + completion_tokens;
+	out["session_cost_usd"] = session_cost_usd + _turn_cost_usd();
+	out["subagent_prompt_tokens"] = subagent_prompt_tokens;
+	out["subagent_completion_tokens"] = subagent_completion_tokens;
+	out["subagent_total_tokens"] = subagent_prompt_tokens + subagent_completion_tokens;
+	out["subagent_cost_usd"] = subagent_cost_usd;
+	out["budget_exceeded"] = _budget_exceeded();
+	out["max_turn_cost_usd"] = config.max_turn_cost_usd;
+	out["max_session_cost_usd"] = config.max_session_cost_usd;
+	out["max_turn_tokens"] = config.max_turn_tokens;
+	out["max_session_tokens"] = config.max_session_tokens;
+	out["approval_timeout_ms"] = config.approval_timeout_ms;
+	out["approval_expired_count"] = approval_expired_count;
+	out["paused"] = paused;
+	out["pausing"] = pause_requested;
+	const Array team_roles = host != nullptr ? host->chat_team_roles(chat_id) : Array();
+	out["team_roles"] = team_roles;
+	out["team_role"] = team_roles.is_empty() ? String() : String(team_roles[0]);
+	if (host != nullptr) {
+		const Dictionary policy = host->team_policy_state();
+		out["team_policy_loaded"] = bool(policy.get("loaded", false));
+		out["team_policy_valid"] = bool(policy.get("valid", true));
+		out["team_default_role"] = String(policy.get("default_role", ""));
+	}
+	out["cache_hit_last"] = cache_hit_last;
+	out["cache_saved_prompt_tokens"] = cache_saved_prompt_tokens;
+	out["cache_saved_completion_tokens"] = cache_saved_completion_tokens;
+	if (cache != nullptr) {
+		out["cache"] = cache->stats();
+	}
+	out["finish_reason"] = finish_reason;
+	out["last_error"] = last_error;
+	out["assistant_text"] = assistant_text;
+	out["messages"] = messages.size();
+	out["pending_approval"] = pending_approval.duplicate();
+	if (!pending_approval.is_empty()) {
+		Dictionary pending = out["pending_approval"];
+		pending["timeout_ms"] = approval_timeout_window_ms;
+		pending["expires_in_ms"] = approval_timeout_window_ms;
+		pending["deadline_ms"] = int64_t(approval_deadline_ms);
+		out["pending_approval"] = pending;
+	}
+	out["approvals"] = approvals.duplicate(true);
+	out["trace"] = turn_trace.duplicate(true);
+	out["cost"] = _cost_summary();
+	out["context"] = context_info.duplicate(true);
+	out["resources"] = resources();
+	Dictionary task;
+	if (host != nullptr) {
+		task = host->get_task_store().snapshot(session_id);
+	}
+	out["plan"] = plan_runner.status(task);
+	if (host != nullptr) {
+		out["chat_id"] = chat_id;
+		out["chat_title"] = chat_id.is_empty() ? host->chat_active_title() : host->chat_title(chat_id);
+		out["tool_preferences"] = host->chat_tool_preferences(chat_id);
+	}
+	return out;
+}
+
+Dictionary LlmAgent::context_state() const {
+	Dictionary out = context_info.duplicate(true);
+	out["messages"] = messages.size();
+	out["budget_tokens"] = config.context_tokens;
+	out["configured"] = config.is_configured();
+	return out;
+}
+
+Array LlmAgent::resources() const {
+	Array out;
+	Dictionary by_path;
+	Dictionary call_tools;
+	Dictionary call_paths;
+	for (int i = 0; i < messages.size(); i++) {
+		if (messages[i].get_type() != Variant::DICTIONARY) {
+			continue;
+		}
+		const Dictionary message = messages[i];
+		const String role = String(message.get("role", ""));
+		if (role == "assistant") {
+			if (message.get("tool_calls", Variant()).get_type() != Variant::ARRAY) {
+				continue;
+			}
+			const Array calls = message["tool_calls"];
+			for (int c = 0; c < calls.size(); c++) {
+				if (calls[c].get_type() != Variant::DICTIONARY) {
+					continue;
+				}
+				const Dictionary call = calls[c];
+				const String call_id = String(call.get("id", ""));
+				const Dictionary function = call.get("function", Dictionary());
+				const String function_name = String(function.get("name", ""));
+				String tool_name = _resolve_tool_name(function_name);
+				if (tool_name.is_empty()) {
+					tool_name = function_name;
+				}
+				if (!call_id.is_empty()) {
+					call_tools[call_id] = tool_name;
+				}
+				if (!_tool_touches_files(tool_name)) {
+					continue;
+				}
+				Dictionary args;
+				const Variant raw_args = function.get("arguments", Variant());
+				if (raw_args.get_type() == Variant::DICTIONARY) {
+					args = raw_args;
+				} else if (raw_args.get_type() == Variant::STRING) {
+					JSON json;
+					if (json.parse(String(raw_args)) == OK && json.get_data().get_type() == Variant::DICTIONARY) {
+						args = json.get_data();
+					}
+				}
+				Vector<String> paths;
+				_scan_resource_args(args, paths);
+				Dictionary seen;
+				for (int p = 0; p < paths.size(); p++) {
+					const String path = paths[p];
+					if (seen.has(path)) {
+						continue;
+					}
+					seen[path] = true;
+					_record_resource(out, by_path, path, tool_name);
+				}
+				if (!call_id.is_empty()) {
+					call_paths[call_id] = seen;
+				}
+			}
+			continue;
+		}
+		if (role != "tool") {
+			continue;
+		}
+		const String call_id = String(message.get("tool_call_id", ""));
+		if (call_id.is_empty() || !call_tools.has(call_id)) {
+			continue;
+		}
+		const String tool_name = String(call_tools[call_id]);
+		if (!_tool_touches_files(tool_name)) {
+			continue;
+		}
+		const String content = String(message.get("content", ""));
+		// A result can echo an entire source file; cap what we parse so a large
+		// tool payload never turns a panel refresh into a full-document walk.
+		if (content.is_empty() || content.length() > 2 * 1024 * 1024) {
+			continue;
+		}
+		JSON json;
+		if (json.parse(content) != OK) {
+			continue;
+		}
+		Vector<String> paths;
+		_scan_resource_result(json.get_data(), paths);
+		Dictionary seen;
+		if (call_paths.has(call_id)) {
+			seen = call_paths[call_id];
+		}
+		for (int p = 0; p < paths.size(); p++) {
+			const String path = paths[p];
+			if (seen.has(path)) {
+				continue;
+			}
+			seen[path] = true;
+			_record_resource(out, by_path, path, tool_name);
+		}
+		call_paths[call_id] = seen;
+	}
+	// Attach a real before/after diff to write entries. The baseline was
+	// captured immediately before dispatch, so this is evidence, not a
+	// reconstruction from the current file after the fact.
+	for (int i = 0; i < out.size(); i++) {
+		if (out[i].get_type() != Variant::DICTIONARY) {
+			continue;
+		}
+		Dictionary entry = out[i];
+		if (String(entry.get("action", "")) != "write") {
+			continue;
+		}
+		const String path = String(entry.get("path", ""));
+		if (resource_applied.has(path)) {
+			entry["applied"] = true;
+			out[i] = entry;
+			continue;
+		}
+		if (resource_reverted.has(path)) {
+			entry["reverted"] = true;
+			out[i] = entry;
+			continue;
+		}
+		const Dictionary *baseline = _find_resource_baseline(resource_baselines, path);
+		if (baseline == nullptr) {
+			entry["diff_available"] = false;
+			out[i] = entry;
+			continue;
+		}
+		const bool text_supported = bool(baseline->get("text_supported", false));
+		bool after_exists = false;
+		String after_text;
+		if (text_supported) {
+			after_text = _read_text_for_diff(path, after_exists);
+		} else {
+			after_exists = _file_exists_for_diff(path);
+		}
+		entry["diff_available"] = true;
+		entry["before_exists"] = bool(baseline->get("exists", false));
+		entry["after_exists"] = after_exists;
+		entry["staged"] = host != nullptr && host->has_staged_file(session_id, path);
+		entry["diff_supported"] = false;
+		if (text_supported) {
+			Array ops;
+			int added = 0;
+			int removed = 0;
+			const String before_text = String(baseline->get("text", ""));
+			if (_build_line_diff(before_text, after_text, ops, added, removed)) {
+				entry["diff_supported"] = true;
+				entry["diff"] = ops;
+				entry["added"] = added;
+				entry["removed"] = removed;
+			} else {
+				entry["diff_reason"] = "too_large";
+			}
+		} else {
+			entry["diff_reason"] = "binary";
+		}
+		out[i] = entry;
+	}
+	// Most recently touched first; the panel is a working set, not a log.
+	for (int i = 0, j = out.size() - 1; i < j; i++, j--) {
+		const Variant tmp = out[i];
+		out[i] = out[j];
+		out[j] = tmp;
+	}
+	if (out.size() > 50) {
+		out.resize(50);
+	}
+	return out;
+}
+
+Array LlmAgent::history() const {
+	return messages.duplicate();
+}
+
+Array LlmAgent::cards() const {
+	Dictionary aliases;
+	for (int i = 0; i < messages.size(); i++) {
+		if (messages[i].get_type() != Variant::DICTIONARY) {
+			continue;
+		}
+		const Dictionary message = messages[i];
+		if (message.get("tool_calls", Variant()).get_type() != Variant::ARRAY) {
+			continue;
+		}
+		const Array calls = message["tool_calls"];
+		for (int c = 0; c < calls.size(); c++) {
+			if (calls[c].get_type() != Variant::DICTIONARY) {
+				continue;
+			}
+			const Dictionary function = Dictionary(calls[c]).get("function", Dictionary());
+			const String function_name = String(function.get("name", ""));
+			if (function_name.is_empty()) {
+				continue;
+			}
+			const String tool_name = _resolve_tool_name(function_name);
+			if (!tool_name.is_empty()) {
+				aliases[function_name] = tool_name;
+			}
+		}
+	}
+	Dictionary task;
+	if (host != nullptr) {
+		task = host->get_task_store().snapshot(session_id);
+	}
+	return ChatPresentation::build(messages, state(), task, approvals, aliases);
+}
+
+void LlmAgent::_clear_state() {
+	stream.cancel();
+	phase = PHASE_IDLE;
+	status = "reset";
+	revision++;
+	last_error = String();
+	assistant_text = String();
+	finish_reason = String();
+	messages.clear();
+	approvals.clear();
+	context_info.clear();
+	resource_baselines.clear();
+	resource_after.clear();
+	resource_reverted.clear();
+	resource_applied.clear();
+	pending_tool_calls.clear();
+	pending_tool_index = 0;
+	pending_approval.clear();
+	pending_confirm_token = String();
+	team_write_ready = false;
+	approval_deadline_ms = 0;
+	approval_timeout_window_ms = 0;
+	approval_expired_count = 0;
+	pause_requested = false;
+	paused = false;
+	paused_at_ms = 0;
+	pending_images.clear();
+	pending_user_attachments.clear();
+	last_visual_node_paths.clear();
+	accumulator.clear();
+	step_count = 0;
+	summary_only = false;
+	summary_turn_used = false;
+	dropped_summary_tool_calls = 0;
+	summary_requested_tools.clear();
+	acceptance_retries = 0;
+	acceptance_ok = -1;
+	acceptance_unmet = false;
+	retry_count = 0;
+	request_model = String();
+	routed_model = String();
+	fallback_used = false;
+	rate_window_start_ms = 0;
+	rate_window_count = 0;
+	prompt_tokens = 0;
+	completion_tokens = 0;
+	session_prompt_tokens = 0;
+	session_completion_tokens = 0;
+	session_cost_usd = 0.0;
+	subagent_prompt_tokens = 0;
+	subagent_completion_tokens = 0;
+	subagent_cost_usd = 0.0;
+	turn_trace.clear();
+	tool_call_count = 0;
+	read_tool_calls = 0;
+	write_tool_calls = 0;
+	write_ok_calls = 0;
+	read_only_streak = 0;
+	read_target_counts.clear();
+	last_tool_name = String();
+	last_tool_target = String();
+	last_tool_ok = false;
+	recent_tool_calls.clear();
+	images_sent = 0;
+	images_sent_last = 0;
+	attachments_sent = 0;
+	attachments_sent_last = 0;
+	images_sent_turn = 0;
+	images_dropped = 0;
+	images_dropped_budget = 0;
+	chat_id = String();
+	cache_hit_pending = false;
+	cache_hit_last = false;
+	cache_saved_prompt_tokens = 0;
+	cache_saved_completion_tokens = 0;
+	active_cache_key = String();
+	plan_runner.reset();
+}
+
+void LlmAgent::reset() {
+	const String old_chat = chat_id;
+	_clear_state();
+	if (host != nullptr && !old_chat.is_empty() && !ephemeral) {
+		host->chat_clear_messages(old_chat);
+	}
+}
+
+void LlmAgent::load_messages(const Array &p_messages, const Array &p_approvals, const String &p_chat_id) {
+	_clear_state();
+	chat_id = p_chat_id.is_empty() && host != nullptr ? host->chat_active_id() : p_chat_id;
+	messages = p_messages.duplicate(true);
+	approvals = p_approvals.duplicate(true);
+	status = messages.is_empty() ? "reset" : "restored";
+	revision++;
+}
+
+} // namespace agent

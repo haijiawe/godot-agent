@@ -1,0 +1,15 @@
+EDITOR_LOG=C:\Users\MSUser\AppData\Local\Temp\g11-v2-yi4y506g\engine.log
+PASS websocket host run reaches ready
+PASS runtime.multiplayer rejects unknown transport
+PASS websocket host starts
+PASS websocket host reports transport
+PASS websocket host uses WebSocketMultiplayerPeer
+PASS websocket host is server
+PASS websocket client run reaches ready
+PASS websocket client joins
+PASS websocket server sees the client
+PASS websocket server state reports transport
+PASS upnp status answers
+PASS upnp status reports discovery
+PASS upnp status reports device count
+RESULT passed=13 failed=0

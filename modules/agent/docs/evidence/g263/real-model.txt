@@ -1,0 +1,53 @@
+REAL_RUN=1/1
+REAL_LOG=C:\Users\MSUser\AppData\Local\Temp\real-model-e2e-p84dccay\real-model.log
+REAL_CHECK=host_present PASS
+REAL_CHECK=configured PASS
+REAL_CASE=read_project STATE={"error":"","phase":"done","retry_count":0,"status":"done:stop","text":"application/config/name 的值为：\n\n```\nReal Model Fixture\n```\n\n依据：project.godot 中 `[application]` 段的 `config/name=\"Real Model Fixture\"`（已用 workspace_read 实际读取，非推测）。","tool_calls":1}
+REAL_CHECK=read_done PASS
+REAL_CHECK=read_tools PASS
+REAL_CHECK=read_answer PASS
+REAL_CASE=search_needle STATE={"error":"","phase":"done","retry_count":0,"status":"done:stop","text":"我用 `workspace_search` 搜索了 `ORANGE_LANTERN_42`，找到 1 处匹配：\n\n- 文件路径：`res://notes.txt`\n- 位置：第 1 行第 19 列\n- 内容预览：`REAL_MODEL_MARKER=ORANGE_LANTERN_42`\n\n本次仅做了只读搜索，没有修改任何文件。","tool_calls":1}
+REAL_CHECK=search_done PASS
+REAL_CHECK=search_tools PASS
+REAL_CHECK=search_answer PASS
+REAL_CASE=query_scene STATE={"error":"","phase":"done","retry_count":0,"status":"done:stop","text":"已用 `scene_query`（depth 1）读取 `res://main_scene.tscn`，结果如下：\n\n- 根节点：`Main`（类型 `Node3D`），有 1 个子节点\n- 子节点：`Box`（类型 `MeshInstance3D`），无子节点\n\n场景结构为 `Main` → `Box`，没有其他层级内容，本次查询未做任何修改。","tool_calls":1}
+REAL_CHECK=query_done PASS
+REAL_CHECK=query_tools PASS
+REAL_CHECK=query_answer PASS
+REAL_CASE=create_node STATE={"error":"","phase":"done","retry_count":0,"status":"done:stop","text":"已完成，三步均成功：\n\n1. **scene_open** `res://main_scene.tscn`：场景已处于打开并编辑状态（`action: already_open`，根节点 `/root/Main`，dirty=false）。\n2. **scene_mutate**：在 `/root/Main` 下创建了 `AgentProbe`（Node3D），`applied: true`，undo_seq=1，scene_version 变为 2。\n3. **scene_query**（对编辑中场景、depth 2）确认节点存在：\n   - `/root/Main`（Node3D，children_count=2）\n   - `/root/Main/Box`（MeshInstance3D）\n   - `/root/Main/AgentProbe`（Node3D，children_count=0）\n\n结论：**AgentProbe 存在**于编辑中的场景里。按要求未保存，场景仍为未保存的改动（可通过 undo 回退）。","tool_calls":3}
+REAL_CHECK=create_done PASS
+REAL_CHECK=create_tools PASS
+REAL_CHECK=create_live_node PASS
+REAL_CHECK=create_answer PASS
+REAL_CHECK=create_undo_removed PASS
+REAL_CASE=rotate_box STATE={"error":"","phase":"done","retry_count":0,"status":"max_steps","text":"","tool_calls":2}
+REAL_CHECK=rotate_done PASS
+REAL_CHECK=rotate_tools PASS
+REAL_CHECK=rotate_applied PASS
+REAL_CHECK=rotate_answer PASS
+REAL_CHECK=rotate_undo_restored PASS
+REAL_CASE=long_horizon STATE={"error":"","phase":"done","retry_count":0,"status":"done:stop","text":"已按顺序执行，未保存文件。\n\n- `scene_open`：`res://main_scene.tscn` 已在编辑器中打开，当前就是编辑场景（`dirty=false`，未修改），根节点 `/root/Main`。\n- `scene_mutate`（只调用一次，`scene_path=res://main_scene.tscn`）：成功应用 2 个 create 操作。\n  - `AgentRoot`：Node3D，position `(1.0, 2.0, 3.0)`\n  - `AgentChild`：Node3D，position `(-1.0, 0.0, 2.0)`\n  - 返回 `applied=true`、`operations=2`、`undo_seq=2`、`scene_version=6`、无警告。\n- `scene_query`（depth 2）确认场景树现有 4 个节点：`/root/Main`（Node3D）、`/root/Main/Box`（MeshInstance3D）、`/root/Main/AgentRoot`、`/root/Main/AgentChild`。\n\n两个新节点的路径：\n- `/root/Main/AgentRoot`\n- `/root/Main/AgentChild`\n\n场景未保存，改动目前只存在于编辑器内存中（可用撤销回退）。","tool_calls":3}
+REAL_CHECK=long_done PASS
+REAL_CHECK=long_tools PASS
+REAL_CHECK=long_root PASS
+REAL_CHECK=long_child PASS
+REAL_CHECK=long_answer PASS
+REAL_CHECK=long_undo_removed PASS
+REAL_CASE=chat_chinese STATE={"error":"","phase":"done","retry_count":0,"status":"done:stop","text":"可以，我能用中文和你对话。","tool_calls":0}
+REAL_CHECK=chat_done PASS
+REAL_CHECK=chat_no_tools PASS
+REAL_CHECK=chat_chinese PASS
+REAL_CHECK=team_policy_loaded PASS
+REAL_CASE=team_dispatch STATE={"error":"","phase":"done","retry_count":0,"status":"done:stop","text":"成员已完成，按指示立即汇报，不再调用其他工具。\n\n- 项目名称（`application/config/name` 精确值）：`Real Model Fixture`\n- child_id：`sub-1`\n\n证据摘要：designer 角色成员用 `workspace_read` 读取 `project.godot`（528 bytes / 528 chars，`truncated:false`），原文为 `config/name=\"Real Model Fixture\"`，含两个空格、无前后空白。本次未做任何写入，工程文件未被修改。","tool_calls":5}
+REAL_CHECK=team_done PASS
+REAL_CHECK=team_parent_tool PASS
+REAL_CHECK=team_answer PASS
+REAL_CHECK=team_history PASS
+REAL_CHECK=team_status PASS
+REAL_CHECK=team_child_answer PASS
+REAL_CHECK=team_child_tools PASS
+REAL_CHECK=team_child_read PASS
+REAL_FAILURES=0
+REAL_RESULT=PASS
+REAL_RESULT=PASS
+REAL_RUNS=1 PASSED=1

@@ -1,0 +1,26 @@
+EDITOR_LOG=C:\Users\MSUser\AppData\Local\Temp\g11-v2-b9lyqda5\engine.log
+PASS scene.batch is registered
+PASS node dry run prepares both scenes
+PASS node dry run reports would_commit
+PASS node dry run writes no bytes
+PASS node batch commits atomically
+PASS node batch counts twelve applied operations
+PASS scene a has a Marker
+PASS scene a moved Renamed to the root
+PASS scene a saved Marker visibility
+PASS scene a saved Marker position
+PASS scene b has a Marker
+PASS scene b moved Renamed to the root
+PASS scene b saved Marker visibility
+PASS scene b saved Marker position
+PASS node remove commits
+PASS node remove deletes the child
+PASS node failure is reported
+PASS node failure saves no scene
+PASS node failure leaves bytes unchanged
+PASS streaming node batch saves the first scene
+PASS streaming node batch reports the failed scene
+PASS streaming node batch changed the saved property
+PASS node add rejects non-Node types
+PASS unknown node operation is rejected
+G96_RESULT=PASS checks=24 failed=0

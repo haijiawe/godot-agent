@@ -1,0 +1,25 @@
+; G276 real-model playable slice. The game files under mini_game/ are the
+; unmodified output of auto/deepseek-v4.1-flash; this project file makes the
+; slice directly runnable from the editor.
+
+config_version=5
+
+[application]
+
+config/name="G276 Mini Coin Run"
+run/main_scene="res://mini_game/main.tscn"
+config/features=PackedStringArray("4.8")
+run/flush_stdout_on_print=true
+
+[display]
+
+window/size/viewport_width=640
+window/size/viewport_height=360
+window/size/window_width_override=960
+window/size/window_height_override=540
+window/stretch/mode="canvas_items"
+
+[rendering]
+
+renderer/rendering_method="gl_compatibility"
+renderer/rendering_method.mobile="gl_compatibility"

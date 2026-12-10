@@ -1,0 +1,144 @@
+# agent.* parent/child orchestration contracts.
+schema = 1
+
+[[tool]]
+name = "agent.spawn"
+summary = "Spawn a read-only child agent with an isolated context and a bounded step/timeout budget; returns a child_id to poll"
+capability = "editor.control"
+tier = "T2"
+thread = "main"
+dry_run = true
+header = "llm/subagent_tools.h"
+impl = "tool_agent_spawn"
+
+[[tool.params]]
+name = "task"
+type = "string"
+required = true
+
+[[tool.params]]
+name = "roles"
+type = "array_string"
+default = []
+
+[[tool.params]]
+name = "max_steps"
+type = "int"
+default = 12
+min = 1
+max = 32
+
+[[tool.params]]
+name = "timeout_ms"
+type = "int"
+default = 300000
+min = 5000
+max = 600000
+
+[[tool]]
+name = "agent.wait"
+summary = "Poll a child agent; returns done=false while it is still running, then its final read-only result. Pass timeout_ms to block for real progress instead of burning one step per snapshot"
+capability = "editor.read"
+tier = "T1"
+thread = "main"
+header = "llm/subagent_tools.h"
+impl = "tool_agent_wait"
+
+[[tool.params]]
+name = "child_id"
+type = "string"
+required = true
+
+[[tool.params]]
+name = "timeout_ms"
+type = "int"
+default = 0
+min = 0
+max = 10000
+description = "0 = snapshot. >0 = pump the child until it finishes, stops at an approval gate, or the window elapses (headless capped at 10s; a GUI run at 2s per call so the window stays responsive)"
+
+[[tool]]
+name = "agent.cancel"
+summary = "Cancel one child agent owned by the current parent chat"
+capability = "editor.control"
+tier = "T2"
+thread = "main"
+dry_run = true
+header = "llm/subagent_tools.h"
+impl = "tool_agent_cancel"
+
+[[tool.params]]
+name = "child_id"
+type = "string"
+required = true
+
+[[tool.params]]
+name = "reason"
+type = "string"
+default = ""
+
+[[tool]]
+name = "agent.team"
+summary = "Assemble a specialist team from the project team preset: compact catalog, roster, spawn 1..4 immediately, enqueue up to 16 tasks that idle members pick up automatically, status, aggregate report, approve/reject a child write, cancel, and toggle auto resume"
+capability = "editor.control"
+tier = "T2"
+thread = "main"
+dry_run = true
+header = "llm/subagent_tools.h"
+impl = "tool_agent_team"
+
+[[tool.params]]
+name = "action"
+type = "string"
+default = "status"
+enum = ["roster", "catalog", "spawn", "enqueue", "status", "report", "approve", "cancel", "auto_resume"]
+
+[[tool.params]]
+name = "tasks"
+type = "array"
+default = []
+description = "For action=spawn: 1..4 objects; for action=enqueue: 1..16 objects shaped {role, task, write?, write_tools?, write_paths?}. Enqueued tasks are saved before dispatch, and idle members pick them up automatically. write=true grants a bounded write scope; every child write still waits for action=approve"
+
+[[tool.params]]
+name = "max_steps"
+type = "int"
+default = 12
+min = 1
+max = 32
+
+[[tool.params]]
+name = "timeout_ms"
+type = "int"
+default = 300000
+min = 5000
+max = 600000
+
+[[tool.params]]
+name = "child_id"
+type = "string"
+default = ""
+description = "For action=approve or cancel: one child id; empty cancel means all running team members and queued tasks"
+
+[[tool.params]]
+name = "task_id"
+type = "string"
+default = ""
+description = "For action=cancel: cancel one queued task by task id (the queued list is returned by action=roster as queue[].id)"
+
+[[tool.params]]
+name = "auto_resume"
+type = "bool"
+default = true
+description = "For action=auto_resume: true lets idle members claim queued tasks and re-queues interrupted tasks after an editor restart; false keeps the queue but stops automatic claiming"
+
+[[tool.params]]
+name = "approve"
+type = "bool"
+default = true
+description = "For action=approve: true allows the pending child write, false rejects it"
+
+[[tool.params]]
+name = "reason"
+type = "string"
+default = ""
+description = "For action=approve: recorded reason when the child write is rejected"

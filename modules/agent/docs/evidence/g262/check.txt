@@ -1,0 +1,34 @@
+[1/4] layout
+layout: OK
+[2/4] tool contracts
+tool-contracts: OK (121 tools, 12 capabilities)
+[3/4] team scopes
+team scopes: animation     9 shared + 14 bundles =  29 tools
+team scopes: art           9 shared + 23 bundles =  45 tools
+team scopes: audio         9 shared + 18 bundles =  34 tools
+team scopes: combat        9 shared + 27 bundles =  59 tools
+team scopes: concept       9 shared + 11 bundles =  25 tools
+team scopes: designer      9 shared + 12 bundles =  28 tools
+team scopes: engine-dev    9 shared + 21 bundles =  44 tools
+team scopes: environment   9 shared + 24 bundles =  52 tools
+team scopes: godot         9 shared + 29 bundles =  63 tools
+team scopes: level         9 shared + 19 bundles =  42 tools
+team scopes: localization  9 shared +  9 bundles =  24 tools
+team scopes: model-3d      9 shared + 18 bundles =  36 tools
+team scopes: narrative     9 shared + 11 bundles =  28 tools
+team scopes: numeric       9 shared + 20 bundles =  39 tools
+team scopes: orchestrator  9 shared + 10 bundles =  26 tools
+team scopes: performance   9 shared + 16 bundles =  40 tools
+team scopes: program-lead  9 shared + 22 bundles =  43 tools
+team scopes: qa            9 shared + 15 bundles =  39 tools
+team scopes: release       9 shared + 11 bundles =  27 tools
+team scopes: server        9 shared + 21 bundles =  51 tools
+team scopes: tech-art      9 shared + 20 bundles =  41 tools
+team scopes: ui            9 shared + 21 bundles =  43 tools
+team scopes: vfx           9 shared + 16 bundles =  35 tools
+team scopes: 23 roles, 121 tools, 121 reachable, 57 bundles (51 shared / 6 exclusive)
+team scopes: snapshot OK (tests\fixtures\g250-team-scopes\team_scopes_game.json)
+team scopes: OK
+[4/4] python syntax
+python syntax: OK (185 files)
+checks: OK

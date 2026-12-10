@@ -1,0 +1,12 @@
+; G28 minimal audio project: one generated stream and three player node types.
+config_version=5
+
+[application]
+
+config/name="G28 Audio Playback"
+run/main_scene="res://g28_scene.tscn"
+config/features=PackedStringArray("4.8", "GL Compatibility")
+
+[audio]
+
+driver/driver="Dummy"

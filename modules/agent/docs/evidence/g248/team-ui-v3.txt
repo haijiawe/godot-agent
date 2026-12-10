@@ -1,0 +1,26 @@
+Inline subagent detail pass — 2026-12-08
+
+Change
+  The inline "团队活动" card rows now open a detail panel in place:
+  task, conclusion, steps, tool count, permission and error, with a close button.
+  Clicking the row or the "详情" button toggles it; no tab switch and no separate
+  subagent window. The team tab remains for catalog, approval, queue and history.
+
+Build
+  BUILD_EXIT=0 (module_agent, editor target)
+
+Checks
+  G161 headless: 125 checks, 0 failures (G161_EXIT=0)
+  G161 headful: 125 checks, 0 failures, screenshots written
+  G163 headless: 61 checks, 0 failures (G163_EXIT=0)
+  tools/check.py: OK (124 tools, 12 capabilities, 179 Python files)
+
+Screenshots
+  docs/evidence/g248/g161-chat-detail-v3.png  expanded "系统策划" detail in chat
+  docs/evidence/g248/g161-team-v3.png         compact team tab after the change
+  docs/evidence/g248/g161-report-v3.png       team report after all seven members
+
+Limit
+  G161 uses the mock LLM and direct host calls; the detail panel is verified in the
+  same dock refresh path. Real-model team routing still needs a project with
+  .agent/team_policy.json.

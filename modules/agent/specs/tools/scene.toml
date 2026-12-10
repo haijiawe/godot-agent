@@ -1,0 +1,224 @@
+# scene.* 工具契约。
+schema = 1
+
+[[tool]]
+name = "scene.query"
+summary = "Read a node tree and optional signal connections from the edited scene or a PackedScene"
+capability = "scene.read"
+tier = "T1"
+thread = "main"
+header = "scene/scene_query.h"
+impl = "tool_scene_query"
+
+[[tool.params]]
+name = "root"
+type = "string"
+
+[[tool.params]]
+name = "depth"
+type = "int"
+default = 2
+min = 0
+max = 8
+
+[[tool.params]]
+name = "include_properties"
+type = "bool"
+default = false
+
+[[tool.params]]
+name = "include_handles"
+type = "bool"
+default = false
+
+[[tool.params]]
+name = "include_connections"
+type = "bool"
+default = false
+
+[[tool.params]]
+name = "scene_path"
+type = "string"
+
+[[tool]]
+name = "scene.mutate"
+summary = "Apply a batch of scene node changes, groups, scene instances and signal connections as one editor undo action; with scenes[] apply tilemap/gridmap cell or node-graph operations across multiple res:// scenes"
+capability = "scene.write"
+tier = "T2"
+thread = "main"
+undo = true
+dry_run = true
+editor_only = true
+header = "scene/scene_mutate.h"
+impl = "tool_scene_mutate"
+
+[[tool.params]]
+name = "scene_path"
+type = "string"
+
+[[tool.params]]
+name = "scene"
+type = "string"
+description = "alias for scene_path; e.g. res://Scenes/levels/level_1.tscn"
+
+[[tool.params]]
+name = "operations"
+type = "array"
+required = true
+description = "Array of operation objects. create: {op:'create', parent:'UI/CardList', name:'Repeater', scene_path:'res://Scenes/Cards/Repeater/repeater.tscn'} or use type:'Button'. set: {op:'set', node:'UI', properties:{card_list:[...]}}. Aliases: operation|op, parent_path|parent, scene|scene_path, node_name|name, node_path|node, props|values|properties, property+value shorthand. Resource-valued properties (script, texture, font, theme, ...) take a res:// path string, e.g. properties:{script:'res://breakout/main.gd'}."
+
+[[tool.params]]
+name = "base_version"
+type = "int"
+min = 1
+max = 9223372036854775807
+
+[[tool.params]]
+name = "kind"
+type = "string"
+default = "tilemap"
+description = "with scenes[]: tilemap applies TileMap cells; gridmap applies GridMap items; node applies scene graph operations"
+enum = ["tilemap", "gridmap", "node"]
+
+[[tool.params]]
+name = "scenes"
+type = "array_string"
+description = "1..32 res:// scene paths; when present the call runs the cross-scene batch path"
+
+[[tool.params]]
+name = "node"
+type = "string"
+description = "with scenes[]: base node path inside each scene"
+
+[[tool.params]]
+name = "save"
+type = "bool"
+default = true
+description = "with scenes[]: write the modified scenes back to disk"
+
+[[tool.params]]
+name = "atomic"
+type = "bool"
+default = false
+description = "with scenes[]: prepare every scene in memory and commit only when all succeed; a failed save restores the original bytes"
+
+[[tool]]
+name = "scene.create"
+summary = "Create a new .tscn/.scn scene with a Node-derived root, optionally open it"
+capability = "scene.write"
+tier = "T2"
+thread = "main"
+dry_run = true
+editor_only = true
+header = "scene/scene_create.h"
+impl = "tool_scene_create"
+
+[[tool.params]]
+name = "path"
+type = "string"
+required = true
+
+[[tool.params]]
+name = "root_type"
+type = "string"
+default = "Node3D"
+description = "Node-derived ClassDB type for the scene root"
+
+[[tool.params]]
+name = "root_name"
+type = "string"
+default = ""
+description = "Root node name; defaults to the file basename"
+
+[[tool.params]]
+name = "open"
+type = "bool"
+default = true
+description = "Open the new scene in the editor after creating it"
+
+[[tool.params]]
+name = "overwrite"
+type = "bool"
+default = false
+description = "Replace an existing scene file; requires confirmation"
+
+[[tool]]
+name = "scene.open"
+summary = "Open or reload a .tscn/.scn scene in the editor"
+capability = "scene.read"
+tier = "T1"
+thread = "main"
+dry_run = true
+editor_only = true
+header = "scene/scene_open.h"
+impl = "tool_scene_open"
+
+[[tool.params]]
+name = "path"
+type = "string"
+required = true
+
+[[tool.params]]
+name = "reload"
+type = "bool"
+default = false
+
+[[tool]]
+name = "scene.save"
+summary = "Save the edited scene to its current path, staging current .tscn saves in the review overlay"
+capability = "scene.write"
+tier = "T2"
+thread = "main"
+dry_run = true
+requires_confirmation = true
+editor_only = true
+header = "scene/scene_save.h"
+impl = "tool_scene_save"
+
+[[tool.params]]
+name = "path"
+type = "string"
+
+[[tool.params]]
+name = "overwrite"
+type = "bool"
+default = false
+
+[[tool.params]]
+name = "with_preview"
+type = "bool"
+default = false
+
+[[tool]]
+name = "scene.signal"
+summary = "Emit a signal on an edited scene node for connection and script tests"
+capability = "scene.write"
+tier = "T3"
+thread = "main"
+undo = false
+dry_run = true
+requires_confirmation = true
+editor_only = true
+header = "scene/scene_signal.h"
+impl = "tool_scene_signal"
+
+[[tool.params]]
+name = "node"
+type = "string"
+description = "logical node path such as /root/Main/Button; exactly one of node or handle"
+
+[[tool.params]]
+name = "handle"
+type = "int"
+description = "node handle from scene.query include_handles=true; exactly one of node or handle"
+
+[[tool.params]]
+name = "signal"
+type = "string"
+required = true
+description = "signal name declared by the target node"
+
+[[tool.params]]
+name = "args"
+type = "array"
+description = "signal arguments in declaration order; JSON values are passed as Variants without script type coercion"

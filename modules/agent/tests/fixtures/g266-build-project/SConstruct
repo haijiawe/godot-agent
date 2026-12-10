@@ -1,0 +1,2 @@
+# Minimal SCons entry point used only to prove GDExtension project discovery.
+env = Environment()

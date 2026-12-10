@@ -1,0 +1,266 @@
+#include "subagent_tools.h"
+
+#include "agent_host.h"
+#include "core/errors.h"
+
+namespace agent {
+
+ToolResult tool_agent_spawn(ToolContext &p_ctx) {
+	if (p_ctx.host == nullptr) {
+		return ToolResult::failure(err::UNSUPPORTED, "AgentHost is not available");
+	}
+	const String task = String(p_ctx.args.get("task", "")).strip_edges();
+	Array roles;
+	if (p_ctx.args.get("roles", Variant()).get_type() == Variant::ARRAY) {
+		roles = p_ctx.args["roles"];
+	}
+	const int max_steps = int(p_ctx.args.get("max_steps", 12));
+	const int64_t timeout_ms = int64_t(p_ctx.args.get("timeout_ms", 300000));
+	if (p_ctx.dry_run) {
+		Dictionary preview;
+		preview["would_spawn"] = true;
+		preview["read_only"] = true;
+		preview["roles"] = roles;
+		preview["max_steps"] = max_steps;
+		preview["timeout_ms"] = timeout_ms;
+		preview["task_chars"] = task.length();
+		return ToolResult::success(preview);
+	}
+	const Dictionary result = p_ctx.host->llm_subagent_spawn(p_ctx.chat_id, p_ctx.session_id, task, roles, max_steps, timeout_ms);
+	if (!bool(result.get("ok", false))) {
+		return ToolResult::failure(String(result.get("code", err::INTERNAL)), String(result.get("message", "subagent spawn failed")), result);
+	}
+	return ToolResult::success(result);
+}
+
+ToolResult tool_agent_wait(ToolContext &p_ctx) {
+	if (p_ctx.host == nullptr) {
+		return ToolResult::failure(err::UNSUPPORTED, "AgentHost is not available");
+	}
+	const String child_id = String(p_ctx.args.get("child_id", "")).strip_edges();
+	if (child_id.is_empty()) {
+		return ToolResult::failure(err::INVALID_PARAMS, "child_id is required");
+	}
+	const int wait_ms = int(p_ctx.args.get("timeout_ms", 0));
+	const Dictionary result = wait_ms > 0
+			? p_ctx.host->llm_subagent_wait_for(p_ctx.chat_id, child_id, wait_ms)
+			: p_ctx.host->llm_subagent_wait(p_ctx.chat_id, child_id);
+	if (!bool(result.get("ok", false))) {
+		return ToolResult::failure(String(result.get("code", err::NOT_FOUND)), String(result.get("message", "subagent not found")), result);
+	}
+	return ToolResult::success(result);
+}
+
+ToolResult tool_agent_cancel(ToolContext &p_ctx) {
+	if (p_ctx.host == nullptr) {
+		return ToolResult::failure(err::UNSUPPORTED, "AgentHost is not available");
+	}
+	const String child_id = String(p_ctx.args.get("child_id", "")).strip_edges();
+	if (child_id.is_empty()) {
+		return ToolResult::failure(err::INVALID_PARAMS, "child_id is required");
+	}
+	if (p_ctx.dry_run) {
+		Dictionary preview;
+		preview["would_cancel"] = child_id;
+		return ToolResult::success(preview);
+	}
+	const Dictionary result = p_ctx.host->llm_subagent_cancel(p_ctx.chat_id, child_id, String(p_ctx.args.get("reason", "")));
+	if (!bool(result.get("ok", false))) {
+		return ToolResult::failure(String(result.get("code", err::NOT_FOUND)), String(result.get("message", "subagent not found")), result);
+	}
+	return ToolResult::success(result);
+}
+
+ToolResult tool_agent_team(ToolContext &p_ctx) {
+	if (p_ctx.host == nullptr) {
+		return ToolResult::failure(err::UNSUPPORTED, "AgentHost is not available");
+	}
+	const String action = String(p_ctx.args.get("action", "status")).strip_edges().to_lower();
+	if (action != "roster" && action != "catalog" && action != "spawn" && action != "enqueue" && action != "status" && action != "report" && action != "approve" && action != "cancel" && action != "auto_resume") {
+		Dictionary data;
+		data["action"] = action;
+		data["expected"] = "roster|catalog|spawn|enqueue|status|report|approve|cancel|auto_resume";
+		return ToolResult::failure(err::INVALID_PARAMS, "unknown agent.team action", data);
+	}
+	if (action == "auto_resume") {
+		const bool enabled = bool(p_ctx.args.get("auto_resume", true));
+		if (p_ctx.dry_run) {
+			Dictionary preview;
+			preview["would_set_auto_resume"] = enabled;
+			return ToolResult::success(preview);
+		}
+		const Dictionary result = p_ctx.host->llm_team_auto_resume(p_ctx.chat_id, enabled);
+		if (!bool(result.get("ok", false))) {
+			return ToolResult::failure(String(result.get("code", err::PRECONDITION_FAILED)), String(result.get("message", "team auto resume failed")), result);
+		}
+		return ToolResult::success(result);
+	}
+	if (action == "roster" || action == "status") {
+		const Dictionary result = p_ctx.host->llm_team_status(p_ctx.chat_id);
+		if (!bool(result.get("ok", false))) {
+			return ToolResult::failure(String(result.get("code", err::PRECONDITION_FAILED)), String(result.get("message", "team status failed")), result);
+		}
+		return ToolResult::success(result);
+	}
+	if (action == "catalog") {
+		const Dictionary roster = p_ctx.host->llm_team_status(p_ctx.chat_id);
+		if (!bool(roster.get("ok", false))) {
+			return ToolResult::failure(String(roster.get("code", err::PRECONDITION_FAILED)), String(roster.get("message", "team catalog failed")), roster);
+		}
+		Dictionary out;
+		out["ok"] = true;
+		out["code"] = err::OK;
+		out["preset"] = roster.get("preset", "");
+		out["team_name"] = roster.get("team_name", "");
+		out["lead_role"] = roster.get("lead_role", "");
+		out["lead"] = roster.get("lead", Dictionary());
+		Array members;
+		const Array source = roster.get("members", Array());
+		for (int i = 0; i < source.size(); i++) {
+			if (source[i].get_type() != Variant::DICTIONARY) {
+				continue;
+			}
+			const Dictionary member = source[i];
+			Dictionary item;
+			item["name"] = member.get("name", "");
+			item["label"] = member.get("label", "");
+			item["description"] = member.get("description", "");
+			members.push_back(item);
+		}
+		out["members"] = members;
+		out["member_count"] = members.size();
+		out["note"] = String::utf8("这是精简岗位目录，只含角色名、中文标签和职责；选定角色后再用 spawn/enqueue 派工，roster 才返回完整工具白名单。执行类岗位（qa/performance/level/art/godot 等）要真正跑游戏、截图或写工程，spawn 时必须给 write=true 并把要用的工具放进 write_tools（例如 [\"workspace.write\",\"workspace.apply_patch\",\"changes.keep\"] 或 [\"playtest.run\",\"runtime.capture\"]），否则成员只能静态查看；成员每次写/执行都会停下等 executor agent.team action=approve；agent.wait 传 timeout_ms 可阻塞等真实进展，返回 pending_write 就立刻批准，不要连环空转。");
+		return ToolResult::success(out);
+	}
+	if (action == "report") {
+		const Dictionary result = p_ctx.host->llm_team_report(p_ctx.chat_id);
+		if (!bool(result.get("ok", false))) {
+			return ToolResult::failure(String(result.get("code", err::PRECONDITION_FAILED)), String(result.get("message", "team report failed")), result);
+		}
+		return ToolResult::success(result);
+	}
+	if (action == "approve") {
+		const String child_id = String(p_ctx.args.get("child_id", "")).strip_edges();
+		if (child_id.is_empty()) {
+			return ToolResult::failure(err::INVALID_PARAMS, "child_id is required for agent.team action=approve");
+		}
+		const bool approve = bool(p_ctx.args.get("approve", true));
+		const String reason = String(p_ctx.args.get("reason", ""));
+		if (p_ctx.dry_run) {
+			Dictionary preview;
+			preview["would_approve"] = approve ? child_id : String();
+			preview["would_reject"] = approve ? String() : child_id;
+			preview["actor"] = "team_lead";
+			return ToolResult::success(preview);
+		}
+		const Dictionary result = p_ctx.host->llm_team_approve(p_ctx.chat_id, child_id, approve, reason);
+		if (!bool(result.get("ok", false))) {
+			return ToolResult::failure(String(result.get("code", err::PRECONDITION_FAILED)), String(result.get("message", "team approval failed")), result);
+		}
+		return ToolResult::success(result);
+	}
+	if (action == "cancel") {
+		const String child_id = String(p_ctx.args.get("child_id", "")).strip_edges();
+		const String task_id = String(p_ctx.args.get("task_id", "")).strip_edges();
+		if (p_ctx.dry_run) {
+			Dictionary preview;
+			if (!task_id.is_empty()) {
+				preview["would_cancel_task"] = task_id;
+			} else {
+				preview["would_cancel"] = child_id.is_empty() ? String::utf8("全部运行中成员和待办队列") : child_id;
+			}
+			return ToolResult::success(preview);
+		}
+		const Dictionary result = p_ctx.host->llm_team_cancel(p_ctx.chat_id, child_id, task_id);
+		if (!bool(result.get("ok", false))) {
+			return ToolResult::failure(String(result.get("code", err::NOT_FOUND)), String(result.get("message", "team cancel failed")), result);
+		}
+		return ToolResult::success(result);
+	}
+
+	const Variant tasks_value = p_ctx.args.get("tasks", Variant());
+	if (tasks_value.get_type() != Variant::ARRAY) {
+		return ToolResult::failure(err::INVALID_PARAMS, "tasks must be an array of {role, task} objects");
+	}
+	const Array tasks = tasks_value;
+	const bool enqueue = action == "enqueue";
+	const int max_tasks = enqueue ? 16 : 4;
+	if (tasks.is_empty() || tasks.size() > max_tasks) {
+		return ToolResult::failure(err::INVALID_PARAMS, enqueue ? "tasks must have 1..16 entries for enqueue" : "tasks must have 1..4 entries for spawn");
+	}
+	const int max_steps = int(p_ctx.args.get("max_steps", 12));
+	const int64_t timeout_ms = int64_t(p_ctx.args.get("timeout_ms", 300000));
+	Array roles;
+	int write_count = 0;
+	for (int i = 0; i < tasks.size(); i++) {
+		if (tasks[i].get_type() != Variant::DICTIONARY) {
+			return ToolResult::failure(err::INVALID_PARAMS, "each team task must be an object");
+		}
+		const Dictionary task = tasks[i];
+		const String role = String(task.get("role", "")).strip_edges();
+		const String text = String(task.get("task", "")).strip_edges();
+		if (role.is_empty() || text.is_empty()) {
+			return ToolResult::failure(err::INVALID_PARAMS, "each team task needs role and task");
+		}
+		const bool write = bool(task.get("write", false));
+		if (write) {
+			write_count++;
+		} else if (!Array(task.get("write_tools", Array())).is_empty() || !Array(task.get("write_paths", Array())).is_empty()) {
+			return ToolResult::failure(err::INVALID_PARAMS, "write_tools/write_paths require write=true");
+		}
+		roles.push_back(role);
+	}
+	if (p_ctx.dry_run) {
+		const Dictionary roster = p_ctx.host->llm_team_status(p_ctx.chat_id);
+		if (!bool(roster.get("ok", false))) {
+			return ToolResult::failure(String(roster.get("code", err::PRECONDITION_FAILED)), String(roster.get("message", "team status failed")), roster);
+		}
+		const Array members = roster.get("members", Array());
+		for (int i = 0; i < roles.size(); i++) {
+			const String role = String(roles[i]);
+			if (role == "admin" || role == "orchestrator") {
+				Dictionary data;
+				data["role"] = role;
+				return ToolResult::failure(err::POLICY_DENIED, "admin and orchestrator cannot be spawned as team members", data);
+			}
+			bool known = false;
+			for (int j = 0; j < members.size(); j++) {
+				if (members[j].get_type() == Variant::DICTIONARY && String(Dictionary(members[j]).get("name", "")) == role) {
+					known = true;
+					break;
+				}
+			}
+			if (!known) {
+				Dictionary data;
+				data["role"] = role;
+				data["available"] = members;
+				return ToolResult::failure(err::INVALID_PARAMS, "unknown team role", data);
+			}
+		}
+		Dictionary preview;
+		if (enqueue) {
+			preview["would_enqueue"] = tasks.size();
+			preview["auto_dispatch"] = true;
+		} else {
+			preview["would_spawn"] = tasks.size();
+		}
+		preview["roles"] = roles;
+		preview["max_steps"] = max_steps;
+		preview["timeout_ms"] = timeout_ms;
+		preview["read_only"] = write_count == 0;
+		preview["write_count"] = write_count;
+		if (write_count > 0) {
+			preview["approval"] = String::utf8("负责人必须用 agent.team action=approve 逐次批准写调用");
+		}
+		return ToolResult::success(preview);
+	}
+	const Dictionary result = enqueue
+			? p_ctx.host->llm_team_enqueue(p_ctx.chat_id, p_ctx.session_id, tasks, max_steps, timeout_ms)
+			: p_ctx.host->llm_team_spawn(p_ctx.chat_id, p_ctx.session_id, tasks, max_steps, timeout_ms);
+	if (!bool(result.get("ok", false))) {
+		return ToolResult::failure(String(result.get("code", err::INTERNAL)), String(result.get("message", enqueue ? "team enqueue failed" : "team spawn failed")), result);
+	}
+	return ToolResult::success(result);
+}
+
+} // namespace agent

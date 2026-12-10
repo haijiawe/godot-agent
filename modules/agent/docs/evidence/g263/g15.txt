@@ -1,0 +1,114 @@
+PASS tools list has tilemap.query
+PASS tools list has tilemap.mutate
+PASS tools list has gridmap.query
+PASS tools list has gridmap.mutate
+PASS tools list has at least 59 tools
+PASS scene opens
+PASS tile query class
+PASS tile query logical node
+PASS tile query layer default
+PASS tile query layer count
+PASS tile query used count
+PASS tile query returns two cells
+PASS tile query scene version
+PASS tile cell 0,0 source
+PASS tile cell 0,0 atlas
+PASS tile cell 2,1 atlas
+PASS tile set has one source
+PASS tile set size
+PASS tile set source tiles
+PASS tile set is not truncated
+PASS tile rect filters total
+PASS tile rect keeps 0,0
+PASS tile query rejects overflowing rect
+PASS tile limit truncates cells
+PASS tile limit keeps total
+PASS tile limit flags truncation
+PASS tile limit warns
+PASS tile query can omit tileset
+PASS tile query rejects gridmap
+PASS tile layer query rejects nonzero
+PASS tile dry run reports one set
+PASS tile dry run would change
+PASS tile dry run records no undo
+PASS tile dry run leaves two cells
+PASS tile mutate reports two changes
+PASS tile mutate reports one set
+PASS tile mutate reports one erase
+PASS tile mutate records undo
+PASS tile mutate reports undo sequence
+PASS tile mutation adds 1,0
+PASS tile mutation removes 2,1
+PASS tile undo restores 2,1
+PASS tile undo drops 1,0
+PASS tile redo adds 1,0
+PASS tile redo removes 2,1
+PASS tile fill reports six cells
+PASS tile fill writes six cells
+PASS tile fill atlas
+PASS tile fill undo removes cells
+PASS tile clear reports two erased
+PASS tile clear leaves no cells
+PASS tile clear undo restores cells
+PASS tile set source -1 erases
+PASS tile mutate rejects unknown source
+PASS tile mutate rejects unknown atlas
+PASS tile mutate rejects unknown op
+PASS tile mutate rejects stale base version
+PASS tile mutate caps operation count
+PASS tile mutate caps fill area
+PASS tile mutate rejects overflowing fill coords
+PASS grid query class
+PASS grid query logical node
+PASS grid query cell size
+PASS grid query octant size
+PASS grid query used cells
+PASS grid cell item 0
+PASS grid cell item 1
+PASS grid cell 5,0,5
+PASS grid library has two items
+PASS grid library names
+PASS grid item filter
+PASS grid bounds filter
+PASS grid limit truncates
+PASS grid limit flags truncation
+PASS grid query can omit library
+PASS grid query rejects tilemap
+PASS grid bounds require both ends
+PASS grid dry run reports one set
+PASS grid dry run records no undo
+PASS grid dry run leaves cells
+PASS grid mutate reports two changes
+PASS grid mutate records undo
+PASS grid mutation adds cell
+PASS grid mutation removes cell
+PASS grid undo restores item
+PASS grid undo drops new cell
+PASS grid redo restores new cell
+PASS grid redo removes old cell
+PASS grid fill reports two cells
+PASS grid fill writes two cells
+PASS grid fill writes second cell
+PASS grid fill undo removes cells
+PASS grid clear reports three erased
+PASS grid clear leaves no cells
+PASS grid clear undo restores cells
+PASS grid item -1 erases
+PASS grid mutate rejects orientation
+PASS grid mutate rejects unknown item
+PASS grid mutate rejects stale base version
+PASS grid mutate caps fill volume
+PASS grid mutate rejects out-of-range fill bounds
+PASS saved scene keeps tile count
+PASS saved scene keeps tile 5,5
+PASS saved scene keeps grid count
+PASS saved scene keeps grid 5,0,5
+PASS legacy TileMap class
+PASS legacy layer count
+PASS legacy layer name
+PASS legacy cell
+PASS legacy layer out of range
+PASS legacy mutation records undo
+PASS legacy mutation adds cell
+PASS legacy undo removes cell
+G15 tilemap/gridmap: 113 passed, 0 failed

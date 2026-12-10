@@ -1,0 +1,13 @@
+; G164 persistent team fixture. Headless editor only.
+config_version=5
+
+[application]
+
+config/name="G164 Persistent Team"
+config/features=PackedStringArray("4.4")
+config/use_custom_user_dir=true
+config/custom_user_dir_name="g164_persistent_team_probe"
+
+[editor_plugins]
+
+enabled=PackedStringArray("res://addons/g164_probe/plugin.cfg")

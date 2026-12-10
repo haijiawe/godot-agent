@@ -1,0 +1,16 @@
+PASS initialize
+PASS subscribe enables
+PASS subscribe echoes filters
+PASS scene.open succeeds
+PASS tool event pushed
+PASS scene.mutate succeeds
+PASS scene event pushed
+PASS unsubscribe disables
+PASS unsubscribe stops tool events
+PASS since_seq replays backlog
+PASS replayed events are tool events
+PASS log subscribe works
+PASS script.run succeeds
+PASS log notification pushed
+PASS unknown event rejected
+G43_RESULT passed=15 failed=0

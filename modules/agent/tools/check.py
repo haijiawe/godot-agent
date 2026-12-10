@@ -1,0 +1,190 @@
+#!/usr/bin/env python3
+"""Repository checks that do not need a Godot binary.
+
+Runs the directory-layout gate, the tool-contract drift gate, and byte-compiles
+every Python entry point. The real-engine suites (tests/g1_smoke.py,
+tests/g2_smoke.py, tests/g0_smoke.py) are separate because they need
+bin/godot.windows.editor.x86_64.console.exe.
+"""
+
+from __future__ import annotations
+
+import py_compile
+import re
+import subprocess
+import sys
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parents[1]
+
+ROOT_DIRS = {
+    "benchmarks",
+    "dist",
+    "docs",
+    "patches",
+    "qa",
+    "specs",
+    "tests",
+    "tools",
+}
+ROOT_FILES = {
+    ".gitignore",
+    "AGENTS.md",
+    "HANDOFF.md",
+    "PATCHES.md",
+    "README.md",
+    "SCsub",
+    "VERSION",
+    "config.py",
+}
+
+DOC_NAME_RE = re.compile(r"^(\d{2,3})-[a-z0-9-]+\.md$")
+TEST_NAME_RE = re.compile(
+    r"^(?:g\d+[a-z]?_[a-z0-9_]+|c6_game|harness|real_model_e2e)\.py$"
+)
+FIXTURE_NAME_RE = re.compile(r"^(?:g\d+[a-z]?-[a-z0-9-]+|real-model-project)$")
+EVIDENCE_DIR_RE = re.compile(r"^g\d+[a-z]?$")
+QA_NAME_RE = re.compile(r"^(?:g\d+-[a-z0-9-]+\.json|README\.md)$")
+
+
+def _layout_errors() -> list[str]:
+    errors: list[str] = []
+
+    for entry in ROOT.iterdir():
+        if entry.name == ".git" or entry.name.startswith("."):
+            continue
+        if entry.is_dir():
+            # C++ domain directories live beside the module build files.
+            is_cpp_domain = any(entry.glob("*.cpp")) or any(entry.glob("*.h"))
+            if entry.name not in ROOT_DIRS and not is_cpp_domain:
+                errors.append(f"root: unregistered directory {entry.name}/")
+        elif entry.is_file():
+            if entry.name in ROOT_FILES or entry.suffix in {".cpp", ".h", ".md", ".py"}:
+                continue
+            errors.append(f"root: unregistered file {entry.name}")
+
+    docs = ROOT / "docs"
+    index_text = (docs / "INDEX.md").read_text(encoding="utf-8")
+    seen_doc_numbers: dict[int, str] = {}
+    for entry in docs.iterdir():
+        if entry.is_dir():
+            if entry.name not in {"reference", "evidence", "design"}:
+                errors.append(f"docs: unregistered directory {entry.name}/")
+            continue
+        if entry.name in {"INDEX.md", "README.md"}:
+            continue
+        match = DOC_NAME_RE.match(entry.name)
+        if not match:
+            errors.append(f"docs: expected NNN-<slug>.md, got {entry.name}")
+            continue
+        number = int(match.group(1))
+        if number in seen_doc_numbers:
+            errors.append(
+                f"docs: duplicate document number {number:03d}: "
+                f"{seen_doc_numbers[number]} and {entry.name}"
+            )
+        seen_doc_numbers[number] = entry.name
+        if f"]({entry.name})" not in index_text:
+            errors.append(f"docs: {entry.name} is missing from INDEX.md")
+
+    if (docs / "images").exists():
+        errors.append("docs: images/ is retired; put screenshots under evidence/gMMM/")
+
+    reference = docs / "reference"
+    if reference.exists():
+        for entry in reference.iterdir():
+            if entry.is_dir():
+                errors.append(f"docs/reference: unexpected directory {entry.name}/")
+            elif entry.suffix not in {".md", ".json"}:
+                errors.append(f"docs/reference: unexpected file {entry.name}")
+
+    evidence = docs / "evidence"
+    if evidence.exists():
+        for entry in evidence.iterdir():
+            if entry.is_dir() and not EVIDENCE_DIR_RE.match(entry.name):
+                errors.append(
+                    f"docs/evidence: expected gMMM/ or gMMM<letter>/, got {entry.name}/"
+                )
+            elif entry.is_file():
+                errors.append(f"docs/evidence: files must live under gMMM/, got {entry.name}")
+
+    tests = ROOT / "tests"
+    for entry in tests.iterdir():
+        if entry.is_dir():
+            if entry.name != "fixtures":
+                errors.append(f"tests: unregistered directory {entry.name}/")
+        elif entry.name == "README.md":
+            continue
+        elif entry.suffix in {".cpp", ".h", ".hpp"}:
+            continue
+        elif entry.suffix == ".py":
+            if not TEST_NAME_RE.match(entry.name):
+                errors.append(
+                    f"tests: expected gMMM_<slug>.py or registered entry, got {entry.name}"
+                )
+        else:
+            errors.append(f"tests: unexpected file {entry.name}")
+
+    fixtures = tests / "fixtures"
+    if fixtures.exists():
+        for entry in fixtures.iterdir():
+            if not entry.is_dir():
+                errors.append(f"tests/fixtures: expected directories, got {entry.name}")
+            elif not FIXTURE_NAME_RE.match(entry.name):
+                errors.append(
+                    f"tests/fixtures: expected gMMM-<slug>/ or registered fixture, got {entry.name}/"
+                )
+
+    qa = ROOT / "qa"
+    if qa.exists():
+        for entry in qa.iterdir():
+            if entry.is_dir():
+                errors.append(f"qa: subdirectories are not allowed, got {entry.name}/")
+            elif not QA_NAME_RE.match(entry.name):
+                errors.append(
+                    f"qa: expected gMMM-<slug>.json or README.md, got {entry.name}"
+                )
+
+    return errors
+
+
+def main() -> int:
+    print("[1/4] layout")
+    errors = _layout_errors()
+    if errors:
+        for error in errors:
+            print(f"layout: FAIL {error}", file=sys.stderr)
+        return 1
+    print("layout: OK")
+
+    print("[2/4] tool contracts")
+    result = subprocess.run(
+        [sys.executable, str(ROOT / "tools" / "gen-tool-specs.py"), "--check"],
+        cwd=ROOT,
+    )
+    if result.returncode != 0:
+        return result.returncode
+
+    print("[3/4] team scopes")
+    result = subprocess.run(
+        [sys.executable, str(ROOT / "tools" / "check-team-scopes.py")],
+        cwd=ROOT,
+    )
+    if result.returncode != 0:
+        return result.returncode
+
+    print("[4/4] python syntax")
+    files = sorted((ROOT / "tools").glob("*.py")) + sorted((ROOT / "tests").glob("*.py"))
+    for path in files:
+        try:
+            py_compile.compile(str(path), doraise=True)
+        except py_compile.PyCompileError as exc:
+            print(f"python syntax: FAIL {path.relative_to(ROOT)}: {exc}", file=sys.stderr)
+            return 1
+    print(f"python syntax: OK ({len(files)} files)")
+    print("checks: OK")
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

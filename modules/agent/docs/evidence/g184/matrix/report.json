@@ -1,0 +1,92 @@
+{
+  "exe": "D:\\godot-master\\godot-master\\bin\\godot.windows.editor.x86_64.console.exe",
+  "jobs": 1,
+  "wall_seconds": 47.01,
+  "sum_seconds": 47.01,
+  "passed": 5,
+  "failed": 0,
+  "results": [
+    {
+      "name": "g166-layout",
+      "returncode": 0,
+      "duration": 7.80550889999904,
+      "log": "docs\\evidence\\g184\\matrix\\logs\\g166-layout.log",
+      "command": [
+        "D:\\Dev\\Python315\\python.exe",
+        "E:\\GitHub\\我的项目\\godot-agent-v2-wt\\tests\\g166_workbench_layout.py",
+        "--exe",
+        "D:\\godot-master\\godot-master\\bin\\godot.windows.editor.x86_64.console.exe",
+        "--timeout",
+        "180.0",
+        "--headful",
+        "--evidence-dir",
+        "docs\\evidence\\g184\\matrix\\g166"
+      ]
+    },
+    {
+      "name": "g168-context",
+      "returncode": 0,
+      "duration": 8.33794560000024,
+      "log": "docs\\evidence\\g184\\matrix\\logs\\g168-context.log",
+      "command": [
+        "D:\\Dev\\Python315\\python.exe",
+        "E:\\GitHub\\我的项目\\godot-agent-v2-wt\\tests\\g168_chat_context.py",
+        "--exe",
+        "D:\\godot-master\\godot-master\\bin\\godot.windows.editor.x86_64.console.exe",
+        "--timeout",
+        "180.0",
+        "--headful",
+        "--evidence-dir",
+        "docs\\evidence\\g184\\matrix\\g168"
+      ]
+    },
+    {
+      "name": "g171-provider",
+      "returncode": 0,
+      "duration": 9.809180599999308,
+      "log": "docs\\evidence\\g184\\matrix\\logs\\g171-provider.log",
+      "command": [
+        "D:\\Dev\\Python315\\python.exe",
+        "E:\\GitHub\\我的项目\\godot-agent-v2-wt\\tests\\g171_provider_settings.py",
+        "--exe",
+        "D:\\godot-master\\godot-master\\bin\\godot.windows.editor.x86_64.console.exe",
+        "--timeout",
+        "180.0",
+        "--evidence-dir",
+        "docs\\evidence\\g184\\matrix\\g171"
+      ]
+    },
+    {
+      "name": "g173-picker",
+      "returncode": 0,
+      "duration": 8.858023400000093,
+      "log": "docs\\evidence\\g184\\matrix\\logs\\g173-picker.log",
+      "command": [
+        "D:\\Dev\\Python315\\python.exe",
+        "E:\\GitHub\\我的项目\\godot-agent-v2-wt\\tests\\g173_chat_model_picker.py",
+        "--exe",
+        "D:\\godot-master\\godot-master\\bin\\godot.windows.editor.x86_64.console.exe",
+        "--timeout",
+        "240.0",
+        "--evidence-dir",
+        "docs\\evidence\\g184\\matrix\\g173"
+      ]
+    },
+    {
+      "name": "g179-drop",
+      "returncode": 0,
+      "duration": 12.19702309999957,
+      "log": "docs\\evidence\\g184\\matrix\\logs\\g179-drop.log",
+      "command": [
+        "D:\\Dev\\Python315\\python.exe",
+        "E:\\GitHub\\我的项目\\godot-agent-v2-wt\\tests\\g179_artifact_drop.py",
+        "--exe",
+        "D:\\godot-master\\godot-master\\bin\\godot.windows.editor.x86_64.console.exe",
+        "--timeout",
+        "240.0",
+        "--evidence-dir",
+        "docs\\evidence\\g184\\matrix\\g179"
+      ]
+    }
+  ]
+}

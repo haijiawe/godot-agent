@@ -1,0 +1,31 @@
+diff --git a/editor/scene/gui/font_config_plugin.cpp b/editor/scene/gui/font_config_plugin.cpp
+index 8a6e4a8..96c115d 100644
+--- a/editor/scene/gui/font_config_plugin.cpp
++++ b/editor/scene/gui/font_config_plugin.cpp
+@@ -1030,21 +1030,16 @@ void EditorPropertyFontNamesArray::_add_font(int p_option) {
+ 
+ EditorPropertyFontNamesArray::EditorPropertyFontNamesArray() {
+ 	menu = memnew(PopupMenu);
+-	menu->add_item(String::utf8("无衬线字体（Sans-Serif）"), 0);
++	menu->add_item(String::utf8("无衬线字体"), 0);
+ 	menu->set_item_metadata(0, "Sans-Serif");
+-	menu->set_item_tooltip(0, String::utf8("无衬线字体（Sans-Serif）"));
+-	menu->add_item(String::utf8("衬线字体（Serif）"), 1);
++	menu->add_item(String::utf8("衬线字体"), 1);
+ 	menu->set_item_metadata(1, "Serif");
+-	menu->set_item_tooltip(1, String::utf8("衬线字体（Serif）"));
+-	menu->add_item(String::utf8("等宽字体（Monospace）"), 2);
++	menu->add_item(String::utf8("等宽字体"), 2);
+ 	menu->set_item_metadata(2, "Monospace");
+-	menu->set_item_tooltip(2, String::utf8("等宽字体（Monospace）"));
+-	menu->add_item(String::utf8("装饰字体（Fantasy）"), 3);
++	menu->add_item(String::utf8("装饰字体"), 3);
+ 	menu->set_item_metadata(3, "Fantasy");
+-	menu->set_item_tooltip(3, String::utf8("装饰字体（Fantasy）"));
+-	menu->add_item(String::utf8("手写字体（Cursive）"), 4);
++	menu->add_item(String::utf8("手写字体"), 4);
+ 	menu->set_item_metadata(4, "Cursive");
+-	menu->set_item_tooltip(4, String::utf8("手写字体（Cursive）"));
+ 
+ 	menu->add_separator();
+ 

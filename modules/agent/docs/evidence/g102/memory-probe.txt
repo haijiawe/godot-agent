@@ -1,0 +1,9 @@
+Godot Engine v4.8.beta.custom_build - https://godotengine.org
+
+G102_MEM_AVAILABLE=true
+G102_MEM_KEYS=["design.md", "style.md", "assets.toml", "decisions.log"]
+G102_MEM_DESIGN_PRESENT=true
+G102_MEM_DESIGN_HAS_DASH=true
+G102_MEM_STYLE_HAS_PALETTE=true
+G102_MEM_ASSETS_PRESENT=true
+G102_MEM_DECISIONS_PRESENT=true

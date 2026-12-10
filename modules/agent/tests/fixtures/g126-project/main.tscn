@@ -1,0 +1,28 @@
+[gd_scene load_steps=4 format=3]
+
+[ext_resource type="Script" path="res://main.gd" id="1_main"]
+
+[sub_resource type="SphereMesh" id="SphereMesh_agent"]
+radius = 0.5
+height = 1.0
+radial_segments = 24
+rings = 12
+
+[sub_resource type="BoxMesh" id="BoxMesh_pivot"]
+size = Vector3(1.6, 1.0, 1.0)
+
+[node name="Main" type="Node"]
+script = ExtResource("1_main")
+
+[node name="Target" type="Node" parent="."]
+
+[node name="AgentMeshCrate" type="MeshInstance3D" parent="."]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 2.4, 0.5, 0)
+mesh = SubResource("SphereMesh_agent")
+
+[node name="AgentPivot" type="Node3D" parent="."]
+visible = false
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, -2.4, 0.5, 0)
+
+[node name="AgentPivotMesh" type="MeshInstance3D" parent="AgentPivot"]
+mesh = SubResource("BoxMesh_pivot")

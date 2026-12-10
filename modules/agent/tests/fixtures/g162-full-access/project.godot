@@ -1,0 +1,11 @@
+; G162 full-access fixture. Headless editor only, no rendering dependency.
+config_version=5
+
+[application]
+
+config/name="G162 Full Access"
+config/features=PackedStringArray("4.4")
+
+[editor_plugins]
+
+enabled=PackedStringArray("res://addons/g162_probe/plugin.cfg")

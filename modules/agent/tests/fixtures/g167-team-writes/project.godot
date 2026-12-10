@@ -1,0 +1,20 @@
+; G167 per-role write acceptance fixture. Headless editor only.
+config_version=5
+
+[application]
+
+config/name="G167 Team Writes"
+run/main_scene="res://main.tscn"
+config/features=PackedStringArray("4.4")
+
+[internationalization]
+
+locale/translations=PackedStringArray("res://locale/en.tres")
+
+[rendering]
+
+renderer/rendering_method="gl_compatibility"
+
+[editor_plugins]
+
+enabled=PackedStringArray("res://addons/g167_probe/plugin.cfg")

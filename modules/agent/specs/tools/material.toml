@@ -1,0 +1,97 @@
+# material.* 工具契约：按材质语义读/批改，不把 Material 当任意 Resource。
+# 目标可用 path 或 resource 句柄；shader uniform 可用短名，写入 shader_parameter/<name>。
+schema = 1
+
+[[tool]]
+name = "material.query"
+summary = "Read a Material, its properties, ShaderMaterial uniforms and an optional off-screen PNG preview"
+capability = "resource.read"
+tier = "T1"
+thread = "main"
+header = "material/material_tools.h"
+impl = "tool_material_query"
+
+[[tool.params]]
+name = "path"
+type = "string"
+
+[[tool.params]]
+name = "handle"
+type = "int"
+
+[[tool.params]]
+name = "properties"
+type = "array_string"
+
+[[tool.params]]
+name = "include_properties"
+type = "bool"
+default = true
+
+[[tool.params]]
+name = "include_shader_parameters"
+type = "bool"
+default = true
+
+[[tool.params]]
+name = "preview"
+type = "bool"
+default = false
+
+[[tool.params]]
+name = "preview_size"
+type = "int"
+default = 256
+
+[[tool]]
+name = "material.mutate"
+summary = "Create or batch-edit a Material, including shader uniforms and texture slots"
+capability = "resource.write"
+tier = "T2"
+thread = "main"
+dry_run = true
+header = "material/material_tools.h"
+impl = "tool_material_mutate"
+
+[[tool.params]]
+name = "action"
+type = "string"
+required = true
+
+[[tool.params]]
+name = "handle"
+type = "int"
+
+[[tool.params]]
+name = "path"
+type = "string"
+
+[[tool.params]]
+name = "type"
+type = "string"
+
+[[tool.params]]
+name = "shader"
+type = "string"
+
+[[tool.params]]
+name = "properties"
+type = "object"
+
+[[tool.params]]
+name = "operations"
+type = "array"
+
+[[tool.params]]
+name = "save"
+type = "bool"
+default = false
+
+[[tool.params]]
+name = "save_path"
+type = "string"
+
+[[tool.params]]
+name = "overwrite"
+type = "bool"
+default = false

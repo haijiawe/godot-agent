@@ -1,0 +1,1128 @@
+diff --git a/editor/translations/editor/zh_Hans.po b/editor/translations/editor/zh_Hans.po
+index a9942ae..bb891ca 100644
+--- a/editor/translations/editor/zh_Hans.po
++++ b/editor/translations/editor/zh_Hans.po
+@@ -23251,3 +23251,1123 @@ msgid "Exporting for %s"
+ msgstr "正在导出 %s"
+ msgid "Exporting for %s (Project Files Only)"
+ msgstr "正在导出 %s（仅项目文件）"
++
++# G190: common inspector enum labels
++msgid "100% (Sparse)"
++msgstr "100%（稀疏）"
++
++msgid "1024 (Average)"
++msgstr "1024（均衡）"
++
++msgid "2048 (Slow)"
++msgstr "2048（慢速）"
++
++msgid "256 (Fastest)"
++msgstr "256（最快）"
++
++msgid "4096 (Slower)"
++msgstr "4096（较慢）"
++
++msgid "50% (Compact)"
++msgstr "50%（紧凑）"
++
++msgid "512 (Fast)"
++msgstr "512（快速）"
++
++msgid "75% (Balanced)"
++msgstr "75%（均衡）"
++
++msgid "8192 (Slowest)"
++msgstr "8192（最慢）"
++
++msgid "Absolute"
++msgstr "绝对"
++
++msgid "Accessibility"
++msgstr "无障碍"
++
++msgid "Adaptive"
++msgstr "自适应"
++
++msgid "Add Upward Velocity"
++msgstr "添加上升速度"
++
++msgid "Add Velocity"
++msgstr "添加速度"
++
++msgid "Align to Velocity"
++msgstr "对齐速度"
++
++msgid "Alpha Edge Blend"
++msgstr "Alpha 边缘混合"
++
++msgid "Alpha Edge Clip"
++msgstr "Alpha 边缘裁剪"
++
++msgid "Alpha Hash"
++msgstr "Alpha 哈希"
++
++msgid "Alpha Scissor"
++msgstr "Alpha 裁剪"
++
++msgid "Always (Slow)"
++msgstr "始终（慢速）"
++
++msgid "Always Show"
++msgstr "始终显示"
++
++msgid "Anisotropic"
++msgstr "各向异性"
++
++msgid "Any"
++msgstr "任意"
++
++msgid "Application Menu"
++msgstr "应用程序菜单"
++
++msgid "Assertive"
++msgstr "强提示"
++
++msgid "At Collision"
++msgstr "碰撞时"
++
++msgid "At Least One Walkable"
++msgstr "至少一个可通行"
++
++msgid "At Start"
++msgstr "开始时"
++
++msgid "Basic Grid"
++msgstr "基础网格"
++
++msgid "Begin"
++msgstr "起始"
++
++msgid "Bevel"
++msgstr "斜角"
++
++msgid "Bilinear (Fastest)"
++msgstr "双线性（最快）"
++
++msgid "Billboard"
++msgstr "广告牌"
++
++msgid "Black"
++msgstr "黑色"
++
++msgid "Block"
++msgstr "块"
++
++msgid "Bold"
++msgstr "粗体"
++
++msgid "Both"
++msgstr "两者"
++
++msgid "Bottom and Right"
++msgstr "底部和右侧"
++
++msgid "Boundary"
++msgstr "边界"
++
++msgid "Box (Local)"
++msgstr "盒体（局部）"
++
++msgid "Burn"
++msgstr "燃烧"
++
++msgid "Button Press"
++msgstr "按钮按下"
++
++msgid "Button Release"
++msgstr "按钮释放"
++
++msgid "Carry"
++msgstr "延续"
++
++msgid "Cast Ray"
++msgstr "射线检测"
++
++msgid "Cast Shape"
++msgstr "形状检测"
++
++msgid "Cell Value"
++msgstr "单元值"
++
++msgid "Clamp to Border"
++msgstr "钳制到边框"
++
++msgid "Clamp to Edge"
++msgstr "钳制到边缘"
++
++msgid "Clip"
++msgstr "削波"
++
++msgid "Clip + Draw"
++msgstr "裁剪并绘制"
++
++msgid "Clip Only"
++msgstr "仅裁剪"
++
++msgid "ClockWise"
++msgstr "顺时针"
++
++msgid "Coarse"
++msgstr "粗略"
++
++msgid "Color"
++msgstr "颜色"
++
++msgid "Combine"
++msgstr "合并"
++
++msgid "Combine-Replace"
++msgstr "合并并替换"
++
++msgid "Cone (Local)"
++msgstr "锥体（局部）"
++
++msgid "ConeJoint"
++msgstr "锥形关节"
++
++msgid "Conform to controller"
++msgstr "贴合控制器"
++
++msgid "Conic"
++msgstr "圆锥"
++
++msgid "Constant Color"
++msgstr "固定颜色"
++
++msgid "Constrain Ellipsis"
++msgstr "限制省略号"
++
++msgid "Controller"
++msgstr "控制器"
++
++msgid "Corridorfunnel"
++msgstr "走廊漏斗"
++
++msgid "CounterClockWise"
++msgstr "逆时针"
++
++msgid "Cover"
++msgstr "覆盖"
++
++msgid "Cube"
++msgstr "立方体"
++
++msgid "Custom Rate"
++msgstr "自定义采样率"
++
++msgid "Custom Sky"
++msgstr "自定义天空"
++
++msgid "Cylinder (Local)"
++msgstr "圆柱体（局部）"
++
++msgid "Darken"
++msgstr "变暗"
++
++msgid "Data"
++msgstr "数据"
++
++msgid "Default Additive"
++msgstr "默认叠加"
++
++msgid "Dependencies"
++msgstr "依赖项"
++
++msgid "Depth Pre-Pass"
++msgstr "深度预通道"
++
++msgid "Difference"
++msgstr "差值"
++
++msgid "Directed Points"
++msgstr "定向点"
++
++msgid "Discard All Textures"
++msgstr "丢弃所有纹理"
++
++msgid "Distance"
++msgstr "距离"
++
++msgid "Distance2"
++msgstr "距离 2"
++
++msgid "Distance2Add"
++msgstr "距离 2 加"
++
++msgid "Distance2Div"
++msgstr "距离 2 除"
++
++msgid "Distance2Mul"
++msgstr "距离 2 乘"
++
++msgid "Distance2Sub"
++msgstr "距离 2 减"
++
++msgid "Do Nothing"
++msgstr "不处理"
++
++msgid "Dock"
++msgstr "停靠"
++
++msgid "Dodge"
++msgstr "减淡"
++
++msgid "Dominant"
++msgstr "主导"
++
++msgid "Dots"
++msgstr "点"
++
++msgid "Double-Sided"
++msgstr "双面"
++
++msgid "Dual Paraboloid"
++msgstr "双抛物面"
++
++msgid "Edgecentered"
++msgstr "边缘居中"
++
++msgid "Ellipsis"
++msgstr "省略号"
++
++msgid "Ellipsoid (Local)"
++msgstr "椭球体（局部）"
++
++msgid "Embed as Basis Universal"
++msgstr "嵌入为 Basis Universal"
++
++msgid "Embed as Uncompressed"
++msgstr "嵌入为未压缩"
++
++msgid "Enum"
++msgstr "枚举"
++
++msgid "Environment"
++msgstr "环境"
++
++msgid "Equal"
++msgstr "等于"
++
++msgid "ExternalNode"
++msgstr "外部节点"
++
++msgid "Extract Textures"
++msgstr "提取纹理"
++
++msgid "Face X"
++msgstr "X 面"
++
++msgid "Face Y"
++msgstr "Y 面"
++
++msgid "Face Z"
++msgstr "Z 面"
++
++msgid "Fast"
++msgstr "快速"
++
++msgid "File System"
++msgstr "文件系统"
++
++msgid "Fine"
++msgstr "精细"
++
++msgid "Fit"
++msgstr "适应"
++
++msgid "Fit Content"
++msgstr "适应内容"
++
++msgid "Fit to LineEdit"
++msgstr "适应输入框"
++
++msgid "Fit to Text"
++msgstr "适应文本"
++
++msgid "Fixed"
++msgstr "固定"
++
++msgid "Flat"
++msgstr "平面"
++
++msgid "Floating"
++msgstr "浮动"
++
++msgid "Following"
++msgstr "跟随"
++
++msgid "Force Continuous"
++msgstr "强制连续"
++
++msgid "Force Hide"
++msgstr "强制隐藏"
++
++msgid "Force Show"
++msgstr "强制显示"
++
++msgid "Fractional"
++msgstr "小数"
++
++msgid "Front"
++msgstr "正面"
++
++msgid "Full"
++msgstr "完整"
++
++msgid "Glyphs (Layout Direction)"
++msgstr "字形（布局方向）"
++
++msgid "Glyphs (Left-to-Right)"
++msgstr "字形（从左到右）"
++
++msgid "Glyphs (Right-to-Left)"
++msgstr "字形（从右到左）"
++
++msgid "Grapheme Bound"
++msgstr "字素边界"
++
++msgid "Grayscale"
++msgstr "灰度"
++
++msgid "Greater"
++msgstr "大于"
++
++msgid "Greater Or Equal"
++msgstr "大于等于"
++
++msgid "Grounded"
++msgstr "贴地"
++
++msgid "Group Explicit"
++msgstr "显式组"
++
++msgid "Group With Children"
++msgstr "组及子级"
++
++msgid "Hands"
++msgstr "双手"
++
++msgid "Hard Light"
++msgstr "强光"
++
++msgid "Height Controls Width"
++msgstr "高度控制宽度"
++
++msgid "Help Menu"
++msgstr "帮助菜单"
++
++msgid "Hidden and Collapsed"
++msgstr "隐藏并折叠"
++
++msgid "Hide On Contact"
++msgstr "接触时隐藏"
++
++msgid "High-Quality"
++msgstr "高质量"
++
++msgid "High-Quality Incremental"
++msgstr "高质量增量"
++
++msgid "HingeJoint"
++msgstr "铰链关节"
++
++msgid "HSV Rectangle"
++msgstr "HSV 矩形"
++
++msgid "HSV Rectangle Wheel"
++msgstr "HSV 矩形轮"
++
++msgid "Humanoid"
++msgstr "人形"
++
++msgid "Include Owners"
++msgstr "包含所有者"
++
++msgid "Include RIDs"
++msgstr "包含 RID"
++
++msgid "Include Types"
++msgstr "包含类型"
++
++msgid "InOut"
++msgstr "缓入缓出"
++
++msgid "Instance"
++msgstr "实例"
++
++msgid "Instance + Index"
++msgstr "实例 + 索引"
++
++msgid "Integer"
++msgstr "整数"
++
++msgid "Interpolated"
++msgstr "插值"
++
++msgid "Intersection"
++msgstr "交集"
++
++msgid "Inverse"
++msgstr "反向"
++
++msgid "Inverse Square"
++msgstr "平方反比"
++
++msgid "Inverted"
++msgstr "反转"
++
++msgid "IsometricDown"
++msgstr "等距向下"
++
++msgid "IsometricRight"
++msgstr "等距向右"
++
++msgid "Italic"
++msgstr "斜体"
++
++msgid "Keep Active"
++msgstr "保持活动"
++
++msgid "Keep Aspect"
++msgstr "保持宽高比"
++
++msgid "Keep Aspect Centered"
++msgstr "保持宽高比并居中"
++
++msgid "Keep Aspect Covered"
++msgstr "保持宽高比并覆盖"
++
++msgid "Keep Centered"
++msgstr "保持居中"
++
++msgid "KeepActive"
++msgstr "保持活动"
++
++msgid "LCD Subpixel"
++msgstr "LCD 次像素"
++
++msgid "Left and Right"
++msgstr "左侧和右侧"
++
++msgid "Left Hand"
++msgstr "左手"
++
++msgid "Left Side Bottom-Left"
++msgstr "左侧下左"
++
++msgid "Left Side Bottom-Right"
++msgstr "左侧下右"
++
++msgid "Left Side Upper-Left"
++msgstr "左侧上左"
++
++msgid "Left Side Upper-Right"
++msgstr "左侧上右"
++
++msgid "Left-to-right"
++msgstr "从左到右"
++
++msgid "Length"
++msgstr "长度"
++
++msgid "Less"
++msgstr "小于"
++
++msgid "Less Or Equal"
++msgstr "小于等于"
++
++msgid "Lifetime"
++msgstr "生命周期"
++
++msgid "Lighten"
++msgstr "变亮"
++
++msgid "Linear Mipmap"
++msgstr "线性 Mipmap"
++
++msgid "Linear Mipmap Anisotropic"
++msgstr "线性 Mipmap 各向异性"
++
++msgid "Linear sRGB"
++msgstr "线性 sRGB"
++
++msgid "Lines"
++msgstr "线条"
++
++msgid "List"
++msgstr "列表"
++
++msgid "Local Billboard"
++msgstr "局部广告牌"
++
++msgid "LoFi"
++msgstr "低保真"
++
++msgid "Logarithmic"
++msgstr "对数"
++
++msgid "Lower Body"
++msgstr "下半身"
++
++msgid "Main Screen"
++msgstr "主屏幕"
++
++msgid "Make Static"
++msgstr "转为静态"
++
++msgid "Mandatory"
++msgstr "强制"
++
++msgid "Manual"
++msgstr "手动"
++
++msgid "Maximize First"
++msgstr "优先最大化"
++
++msgid "Mesh Instances"
++msgstr "网格实例"
++
++msgid "Meshes and Static Colliders"
++msgstr "网格和静态碰撞体"
++
++msgid "Mirror Clamp to Edge"
++msgstr "镜像钳制到边缘"
++
++msgid "Mirror Repeat"
++msgstr "镜像重复"
++
++msgid "Mirrored Repeat"
++msgstr "镜像重复"
++
++msgid "Mix"
++msgstr "混合"
++
++msgid "Mouse Left"
++msgstr "鼠标左键"
++
++msgid "Mouse Middle"
++msgstr "鼠标中键"
++
++msgid "Mouse Right"
++msgstr "鼠标右键"
++
++msgid "Named Pipes"
++msgstr "命名管道"
++
++msgid "Nearest (Fastest)"
++msgstr "最近邻（最快）"
++
++msgid "Nearest Mipmap"
++msgstr "最近邻 Mipmap"
++
++msgid "Nearest Mipmap Anisotropic"
++msgstr "最近邻 Mipmap 各向异性"
++
++msgid "Nested"
++msgstr "嵌套"
++
++msgid "Network Shares"
++msgstr "网络共享"
++
++msgid "Never Show"
++msgstr "从不显示"
++
++msgid "No Repeat"
++msgstr "不重复"
++
++msgid "None set"
++msgstr "未设置"
++
++msgid "Normal"
++msgstr "正常"
++
++msgid "Normal Map"
++msgstr "法线贴图"
++
++msgid "Normalized"
++msgstr "归一化"
++
++msgid "Not Equal"
++msgstr "不等于"
++
++msgid "ObjectDither"
++msgstr "对象抖动"
++
++msgid "OK HL Rectangle"
++msgstr "OK HL 矩形"
++
++msgid "OK HS Rectangle"
++msgstr "OK HS 矩形"
++
++msgid "OKHSL Circle"
++msgstr "OKHSL 圆形"
++
++msgid "On Hover"
++msgstr "悬停时"
++
++msgid "Once (Fast)"
++msgstr "一次（快速）"
++
++msgid "One"
++msgstr "一"
++
++msgid "One Half of a Pixel"
++msgstr "半像素"
++
++msgid "One Quarter of a Pixel"
++msgstr "四分之一像素"
++
++msgid "Only If No Obstacles"
++msgstr "仅无障碍时"
++
++msgid "Opaque Only"
++msgstr "仅不透明"
++
++msgid "Opaque Pre-Pass"
++msgstr "不透明预通道"
++
++msgid "Open Any"
++msgstr "打开任意文件"
++
++msgid "Open Files"
++msgstr "打开多个文件"
++
++msgid "Open Folder"
++msgstr "打开文件夹"
++
++msgid "Orientation"
++msgstr "方向"
++
++msgid "Oriented"
++msgstr "定向"
++
++msgid "Original"
++msgstr "原始"
++
++msgid "OutIn"
++msgstr "缓出缓入"
++
++msgid "Outline"
++msgstr "轮廓"
++
++msgid "Overdrive"
++msgstr "过载"
++
++msgid "Overlay"
++msgstr "叠加"
++
++msgid "Panning"
++msgstr "平移"
++
++msgid "Particle Billboard"
++msgstr "粒子广告牌"
++
++msgid "Particles"
++msgstr "粒子"
++
++msgid "PathFollow"
++msgstr "路径跟随"
++
++msgid "Per-Pixel"
++msgstr "逐像素"
++
++msgid "Per-Vertex"
++msgstr "逐顶点"
++
++msgid "Ping-Pong"
++msgstr "乒乓"
++
++msgid "PinJoint"
++msgstr "销钉关节"
++
++msgid "PixelAlpha"
++msgstr "像素 Alpha"
++
++msgid "PixelDither"
++msgstr "像素抖动"
++
++msgid "Point"
++msgstr "点"
++
++msgid "Polite"
++msgstr "弱提示"
++
++msgid "Post Opaque"
++msgstr "不透明后"
++
++msgid "Post Sky"
++msgstr "天空后"
++
++msgid "Post Transparent"
++msgstr "透明后"
++
++msgid "Pre Opaque"
++msgstr "不透明前"
++
++msgid "Pre Transparent"
++msgstr "透明前"
++
++msgid "Prefer Slider"
++msgstr "优先滑块"
++
++msgid "Premultiplied Alpha"
++msgstr "预乘 Alpha"
++
++msgid "Progressive"
++msgstr "渐进"
++
++msgid "Radial"
++msgstr "径向"
++
++msgid "Random"
++msgstr "随机"
++
++msgid "Random (Avoid Repeats)"
++msgstr "随机（避免重复）"
++
++msgid "Range"
++msgstr "范围"
++
++msgid "Range + Step"
++msgstr "范围 + 步长"
++
++msgid "Range+Step"
++msgstr "范围 + 步长"
++
++msgid "Read"
++msgstr "读取"
++
++msgid "Real-Time"
++msgstr "实时"
++
++msgid "Recessive"
++msgstr "从属"
++
++msgid "Rect"
++msgstr "矩形"
++
++msgid "Rectangle"
++msgstr "矩形"
++
++msgid "Relative"
++msgstr "相对"
++
++msgid "Reliable"
++msgstr "可靠"
++
++msgid "Replace-Combine"
++msgstr "替换并合并"
++
++msgid "Reserve"
++msgstr "预留"
++
++msgid "ReturnToHold"
++msgstr "返回保持"
++
++msgid "Reverse Lifetime"
++msgstr "反向生命周期"
++
++msgid "Right Hand"
++msgstr "右手"
++
++msgid "Right Side Bottom-Left"
++msgstr "右侧下左"
++
++msgid "Right Side Bottom-Right"
++msgstr "右侧下右"
++
++msgid "Right Side Upper-Left"
++msgstr "右侧上左"
++
++msgid "Right Side Upper-Right"
++msgstr "右侧上右"
++
++msgid "Right-to-left"
++msgstr "从右到左"
++
++msgid "Ring"
++msgstr "环"
++
++msgid "Roomscale"
++msgstr "房间规模"
++
++msgid "Root Node Children"
++msgstr "根节点子级"
++
++msgid "Rotation Only"
++msgstr "仅旋转"
++
++msgid "RotScale"
++msgstr "旋转/缩放"
++
++msgid "Roughness"
++msgstr "粗糙度"
++
++msgid "Sample"
++msgstr "采样"
++
++msgid "Scaling"
++msgstr "缩放"
++
++msgid "Screen"
++msgstr "滤色"
++
++msgid "Scroll Pans"
++msgstr "滚动平移"
++
++msgid "Scroll Zooms"
++msgstr "滚动缩放"
++
++msgid "Segments"
++msgstr "线段"
++
++msgid "Sepia"
++msgstr "棕褐色"
++
++msgid "Sequential"
++msgstr "顺序"
++
++msgid "Setting Default"
++msgstr "默认设置"
++
++msgid "Shadows Only"
++msgstr "仅阴影"
++
++msgid "Sharp"
++msgstr "锐利"
++
++msgid "Show Active Only"
++msgstr "仅显示活动"
++
++msgid "Show Always"
++msgstr "始终显示"
++
++msgid "Show Never"
++msgstr "从不显示"
++
++msgid "Sine"
++msgstr "正弦"
++
++msgid "Sitting"
++msgstr "坐姿"
++
++msgid "SliderJoint"
++msgstr "滑动关节"
++
++msgid "Solids"
++msgstr "实体"
++
++msgid "SpecificBone"
++msgstr "指定骨骼"
++
++msgid "Sphere Surface"
++msgstr "球面"
++
++msgid "Spin"
++msgstr "旋转"
++
++msgid "Stage"
++msgstr "舞台"
++
++msgid "Static Colliders"
++msgstr "静态碰撞体"
++
++msgid "Stereo"
++msgstr "立体声"
++
++msgid "Stream"
++msgstr "流"
++
++msgid "Subdivide"
++msgstr "细分"
++
++msgid "Subtraction"
++msgstr "差集"
++
++msgid "Surround"
++msgstr "环绕声"
++
++msgid "System Input Rate"
++msgstr "系统输入采样率"
++
++msgid "System Output Rate"
++msgstr "系统输出采样率"
++
++msgid "Tangential"
++msgstr "切向"
++
++msgid "Thumbnails"
++msgstr "缩略图"
++
++msgid "Toon"
++msgstr "卡通"
++
++msgid "Top and Bottom"
++msgstr "顶部和底部"
++
++msgid "Top and Left"
++msgstr "顶部和左侧"
++
++msgid "TouchScreen Only"
++msgstr "仅触摸屏"
++
++msgid "Trails"
++msgstr "拖尾"
++
++msgid "Transparent"
++msgstr "透明"
++
++msgid "Trim Edge Spaces After Justification"
++msgstr "两端对齐后修剪边缘空格"
++
++msgid "Ultra"
++msgstr "极高"
++
++msgid "Uniform"
++msgstr "均匀"
++
++msgid "Union"
++msgstr "并集"
++
++msgid "Unobstructed"
++msgstr "无遮挡"
++
++msgid "Unreliable"
++msgstr "不可靠"
++
++msgid "Unreliable Ordered"
++msgstr "不可靠有序"
++
++msgid "Upper Body"
++msgstr "上半身"
++
++msgid "URI"
++msgstr "URI"
++
++msgid "URL"
++msgstr "URL"
++
++msgid "User Data"
++msgstr "用户数据"
++
++msgid "Velocity"
++msgstr "速度"
++
++msgid "VHS Circle"
++msgstr "VHS 圆形"
++
++msgid "View Depth"
++msgstr "视图深度"
++
++msgid "Wave Shape"
++msgstr "波形整形"
++
++msgid "When Moved (Fast)"
++msgstr "移动时（快速）"
++
++msgid "When Touched"
++msgstr "触摸时"
++
++msgid "White"
++msgstr "白色"
++
++msgid "Width Controls Height"
++msgstr "宽度控制高度"
++
++msgid "Window Menu"
++msgstr "窗口菜单"
++
++msgid "Word Bound"
++msgstr "单词边界"
++
++msgid "Word Ellipsis"
++msgstr "单词省略"
++
++msgid "World (Global)"
++msgstr "世界（全局）"
++
++msgid "Write"
++msgstr "写入"
++
++msgid "Write Depth Fail"
++msgstr "写入深度失败"
++
++msgid "X-Ray"
++msgstr "X 射线"
++
++msgid "Y-Billboard"
++msgstr "Y 轴广告牌"
++
++
++# G190: algorithm and tonemap names
++msgid "Perlin"
++msgstr "Perlin 噪声"
++
++msgid "Simplex"
++msgstr "Simplex 噪声"
++
++msgid "Simplex Reduced"
++msgstr "Simplex 简化"
++
++msgid "Simplex Smooth"
++msgstr "Simplex 平滑"
++
++msgid "Cellular"
++msgstr "细胞噪声"
++
++msgid "Value Cubic"
++msgstr "值立方"
++
++msgid "FBM"
++msgstr "分形布朗运动"
++
++msgid "Ridged"
++msgstr "脊状"
++
++msgid "Hybrid"
++msgstr "混合"
++
++msgid "Euclidean"
++msgstr "欧几里得"
++
++msgid "Euclidean Squared"
++msgstr "欧几里得平方"
++
++msgid "Manhattan"
++msgstr "曼哈顿"
++
++msgid "Chebyshev"
++msgstr "切比雪夫"
++
++msgid "Octile"
++msgstr "八方向"
++
++msgid "Watershed"
++msgstr "分水岭"
++
++msgid "Monotone"
++msgstr "单调"
++
++msgid "Convex Partition"
++msgstr "凸分区"
++
++msgid "Triangulate"
++msgstr "三角化"
++
++msgid "Voxel"
++msgstr "体素"
++
++msgid "Tetrahedron"
++msgstr "四面体"
++
++msgid "Lambert Wrap"
++msgstr "Lambert 环绕"
++
++msgid "Filmic"
++msgstr "胶片"
++

@@ -1,0 +1,13 @@
+; G179 artifact drop fixture: drag editor payloads into the AgentDock composer.
+config_version=5
+
+[application]
+
+config/name="G179 Artifact Drop"
+config/features=PackedStringArray("4.4")
+config/use_custom_user_dir=true
+config/custom_user_dir_name="g179_artifact_drop_probe"
+
+[editor_plugins]
+
+enabled=PackedStringArray("res://addons/g179_probe/plugin.cfg")

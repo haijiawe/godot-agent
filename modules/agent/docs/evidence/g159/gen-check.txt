@@ -1,0 +1,1 @@
+tool-contracts: OK (123 tools, 12 capabilities)

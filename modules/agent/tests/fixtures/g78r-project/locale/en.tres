@@ -1,0 +1,8 @@
+[gd_resource type="Translation" format=3]
+
+[resource]
+locale = "en"
+messages = {
+"hello": "Hello Northstar",
+"release_ready": "Release ready"
+}

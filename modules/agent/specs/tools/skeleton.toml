@@ -1,0 +1,82 @@
+# skeleton.* 工具契约。编辑已打开场景中的 Skeleton3D，所有写操作进入编辑器 UndoRedo。
+schema = 1
+
+[[tool]]
+name = "skeleton.mutate"
+summary = "Read or edit Skeleton3D bones, rest/pose transforms and create a Skin from rest poses"
+capability = "scene.write"
+tier = "T2"
+thread = "main"
+undo = true
+dry_run = true
+editor_only = true
+header = "scene/skeleton_tools.h"
+impl = "tool_skeleton_mutate"
+
+[[tool.params]]
+name = "node"
+type = "string"
+required = true
+
+[[tool.params]]
+name = "action"
+type = "string"
+default = "get"
+enum = ["get", "add_bone", "set", "reset", "clear", "skin_create"]
+
+[[tool.params]]
+name = "bone"
+type = "int"
+min = 0
+max = 4095
+
+[[tool.params]]
+name = "bone_name"
+type = "string"
+
+[[tool.params]]
+name = "name"
+type = "string"
+
+[[tool.params]]
+name = "parent"
+type = "int"
+min = -1
+max = 4095
+
+[[tool.params]]
+name = "parent_name"
+type = "string"
+
+[[tool.params]]
+name = "rest"
+type = "object"
+
+[[tool.params]]
+name = "position"
+type = "array"
+
+[[tool.params]]
+name = "rotation"
+type = "array"
+
+[[tool.params]]
+name = "rotation_degrees"
+type = "array"
+
+[[tool.params]]
+name = "scale"
+type = "array"
+
+[[tool.params]]
+name = "enabled"
+type = "bool"
+
+[[tool.params]]
+name = "skin_scale"
+type = "array"
+
+[[tool.params]]
+name = "reset_skin_scale"
+type = "bool"
+default = false

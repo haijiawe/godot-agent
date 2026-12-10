@@ -1,0 +1,11 @@
+; G159 controlled-write team probe fixture. Headless editor only; no runtime scene.
+config_version=5
+
+[application]
+
+config/name="G159 Agent Team Write"
+config/features=PackedStringArray("4.4")
+
+[editor_plugins]
+
+enabled=PackedStringArray("res://addons/g159_probe/plugin.cfg")

@@ -1,0 +1,25 @@
+[gd_scene load_steps=2 format=3]
+
+; G28 fixture: plain, 2D and 3D players plus one player without a stream.
+[ext_resource type="AudioStream" path="res://tone.tres" id="1_tone"]
+
+[node name="Main" type="Node2D"]
+
+[node name="Music" type="AudioStreamPlayer" parent="."]
+stream = ExtResource("1_tone")
+volume_db = -4.0
+pitch_scale = 1.25
+bus = &"Master"
+
+[node name="Ambience" type="AudioStreamPlayer2D" parent="."]
+stream = ExtResource("1_tone")
+volume_db = -8.0
+bus = &"Master"
+
+[node name="Sfx" type="AudioStreamPlayer3D" parent="."]
+stream = ExtResource("1_tone")
+unit_size = 10.0
+bus = &"Master"
+
+[node name="Silent" type="AudioStreamPlayer" parent="."]
+volume_db = -12.0

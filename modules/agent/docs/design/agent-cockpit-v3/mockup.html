@@ -1,0 +1,414 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<title>Agent Cockpit — UI 设计方案</title>
+<style>
+  :root{
+    --bg:#17191d; --panel:#1e2126; --panel2:#22262c; --panel3:#272c33;
+    --border:#30353d; --border2:#3a404a;
+    --text:#d8dde5; --muted:#8d96a3; --dim:#69717d;
+    --blue:#4da3ff; --blue2:#1f6feb; --green:#3fb950; --amber:#d29922;
+    --red:#f85149; --purple:#bc8cff; --mono:"Cascadia Mono","Consolas",monospace;
+  }
+  *{box-sizing:border-box}
+  html,body{margin:0;padding:0;background:#101216;color:var(--text);
+    font-family:"Microsoft YaHei UI","Segoe UI",sans-serif;font-size:11px}
+  body{width:1800px}
+  .frame{width:1800px;height:1040px;padding:20px 20px 16px;position:relative;overflow:hidden}
+  .frame + .frame{border-top:1px solid #262b33}
+  .artboard{display:flex;align-items:baseline;gap:10px;margin:0 0 10px 2px}
+  .artboard b{font-size:14px;font-weight:600;letter-spacing:.2px}
+  .artboard span{font-size:10px;color:var(--muted)}
+  .tag{font-size:9px;color:#9fc7ff;border:1px solid #2d4d75;background:#17263a;
+    padding:2px 6px;border-radius:3px;letter-spacing:.3px}
+  .app{width:1760px;height:962px;background:var(--bg);border:1px solid #08090b;
+    border-radius:6px;overflow:hidden;box-shadow:0 16px 50px rgba(0,0,0,.35)}
+  .topbar{height:34px;background:#202329;border-bottom:1px solid #101216;
+    display:flex;align-items:center;padding:0 12px;gap:18px;color:#c6ccd5}
+  .topbar .brand{font-size:11px;font-weight:600;color:#eef2f7;letter-spacing:.3px}
+  .topbar .menu{display:flex;gap:14px;font-size:10.5px;color:#b8bfca}
+  .topbar .center{flex:1;display:flex;justify-content:center;gap:6px;align-items:center}
+  .topbar .pill{font-size:9.5px;padding:3px 7px;border-radius:3px;background:#2a3038;color:#c7ced8}
+  .topbar .pills{display:flex;gap:4px}
+  .topbar .right{margin-left:auto;display:flex;gap:9px;color:#9ca5b1;font-size:10px}
+  .workspace{display:flex;height:928px}
+  .scene{width:286px;background:#1d2025;border-right:1px solid #101216;display:flex;flex-direction:column}
+  .scene-head{height:31px;display:flex;align-items:center;gap:10px;padding:0 10px;border-bottom:1px solid #2a2f36;background:#23272d}
+  .scene-head b{font-size:10.5px;font-weight:600}
+  .scene-head .muted{color:var(--muted);font-size:10px}
+  .scene-tools{height:31px;display:flex;align-items:center;gap:4px;padding:0 7px;border-bottom:1px solid #292e35}
+  .icon-btn{width:24px;height:22px;display:flex;align-items:center;justify-content:center;border-radius:3px;color:#bdc6d2}
+  .icon-btn:hover{background:#30363f}
+  .search{flex:1;height:22px;border:1px solid #343b45;background:#181b20;border-radius:3px;
+    color:#7e8793;font-size:9.5px;padding:0 7px;display:flex;align-items:center}
+  .create-root{padding:8px 9px 6px;color:#b6bfca;font-size:10px}
+  .create-btn{height:27px;background:#252a31;border:1px solid #343b44;border-radius:3px;
+    display:flex;align-items:center;gap:7px;padding:0 8px;margin-bottom:4px;color:#cbd3dd;font-size:10px}
+  .create-btn .dot{width:6px;height:6px;border-radius:50%;border:1px solid var(--blue)}
+  .create-btn.primary{background:#26364a;border-color:#31597e;color:#dcecff}
+  .scene-tree{flex:1;padding:6px 5px;font-size:10px;color:#c1c9d4}
+  .tree-row{height:22px;display:flex;align-items:center;gap:5px;padding:0 6px;border-radius:3px}
+  .tree-row.sel{background:#2b3c50;color:#eaf4ff}
+  .tree-row .caret{width:8px;color:#7e8793;font-size:8px}
+  .tree-row .ico{color:#8fb7ea;font-size:10px}
+  .tree-row .type{margin-left:auto;color:#6f7987;font-size:8.5px}
+  .scene-bottom{height:170px;border-top:1px solid #2b3038;background:#1b1e23}
+  .tabstrip{height:27px;display:flex;align-items:center;gap:13px;padding:0 10px;border-bottom:1px solid #2a2f36;color:#9ca6b2;font-size:9.5px}
+  .tabstrip .on{color:#eef3f8;border-bottom:1px solid var(--blue);height:27px;display:flex;align-items:center}
+  .file-row{height:20px;display:flex;align-items:center;padding:0 12px;color:#aeb8c3;font-size:9.5px;gap:6px}
+  .file-row .fold{color:#75808d}
+  .viewport{flex:1;position:relative;overflow:hidden;background:
+    radial-gradient(ellipse at 50% 70%,#303844 0,#20252c 46%,#1a1e23 100%)}
+  .viewport .toolbar{position:absolute;left:10px;top:9px;right:10px;height:27px;display:flex;align-items:center;gap:4px;z-index:2}
+  .vpbtn{height:22px;padding:0 8px;background:#252b33cc;border:1px solid #3a424e;border-radius:3px;color:#b8c2ce;font-size:9.5px;display:flex;align-items:center}
+  .vpbtn.on{background:#2b4f73;border-color:#4a7ead;color:#eaf5ff}
+  .viewport .grid{position:absolute;inset:0;background-image:linear-gradient(rgba(140,160,190,.15) 1px,transparent 1px),linear-gradient(90deg,rgba(140,160,190,.15) 1px,transparent 1px);background-size:52px 52px;transform:perspective(500px) rotateX(58deg) scale(1.8);transform-origin:50% 82%;opacity:.7}
+  .viewport .axis-x{position:absolute;left:-6%;top:62%;width:112%;height:1px;background:#c94f4f;transform:rotate(-22deg);opacity:.8}
+  .viewport .axis-z{position:absolute;left:50%;top:8%;width:1px;height:78%;background:#4f8ed0;transform:rotate(24deg);opacity:.65}
+  .viewport .origin{position:absolute;left:49.5%;top:59%;width:7px;height:7px;border-radius:50%;background:#d8e8ff;box-shadow:0 0 0 3px #4da3ff33}
+  .gizmo{position:absolute;right:28px;top:28px;width:72px;height:72px;border:1px solid #536071;border-radius:50%;background:#1c222acc}
+  .gizmo:before,.gizmo:after{content:"";position:absolute;left:50%;top:50%;width:52px;height:1px;background:#6c7b8d;transform-origin:left}
+  .gizmo:before{transform:rotate(-28deg)}
+  .gizmo:after{width:1px;height:52px;transform:translate(-50%,-50%) rotate(28deg);left:50%;top:50%}
+  .gizmo .x{position:absolute;right:18px;top:31px;color:#e96969;font-size:10px;font-weight:700}
+  .gizmo .y{position:absolute;left:33px;top:8px;color:#71d47b;font-size:10px;font-weight:700}
+  .gizmo .z{position:absolute;left:11px;bottom:16px;color:#71aef5;font-size:10px;font-weight:700}
+  .viewport .bottombar{position:absolute;left:0;right:0;bottom:0;height:26px;background:#1c2026dd;border-top:1px solid #303844;display:flex;align-items:center;gap:18px;padding:0 12px;color:#8f9aa7;font-size:9px}
+  .agent{width:560px;background:#1b1e23;border-left:1px solid #0c0e11;display:flex;flex-direction:column;position:relative}
+  .agent-head{height:40px;background:#22262d;border-bottom:1px solid #30363f;display:flex;align-items:center;padding:0 10px;gap:8px;flex:none}
+  .agent-head .live{width:7px;height:7px;border-radius:50%;background:var(--green);box-shadow:0 0 0 3px #3fb95022}
+  .agent-head .name{font-size:12px;font-weight:650;color:#f0f4f9;letter-spacing:.2px}
+  .agent-head .kicker{font-size:8px;letter-spacing:1.2px;color:#77a9e8;margin-left:1px}
+  .agent-head .grow{flex:1}
+  .chip{height:21px;display:inline-flex;align-items:center;gap:4px;padding:0 6px;border:1px solid #39414b;background:#2a3038;border-radius:3px;color:#c4ccd6;font-size:9px;white-space:nowrap}
+  .chip.blue{color:#8fc7ff;border-color:#335a80;background:#1d3044}
+  .chip.amber{color:#efc36b;border-color:#5b4622;background:#2d2618}
+  .chip.purple{color:#d3b0ff;border-color:#4f3c69;background:#2a2037}
+  .agent-context{height:42px;border-bottom:1px solid #2d333b;background:#1f2329;display:flex;align-items:center;gap:0;padding:0 8px;flex:none}
+  .ctxcell{display:flex;flex-direction:column;gap:1px;padding:0 8px;border-right:1px solid #303641;min-width:0}
+  .ctxcell:first-child{padding-left:2px}
+  .ctxcell .k{font-size:8px;color:#707b88;letter-spacing:.4px}
+  .ctxcell .v{font-size:9.5px;color:#c9d2dd;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+  .ctxcell .v b{color:#e7eef7;font-weight:500}
+  .ctxcell .v .node{color:#8fc7ff}
+  .ctxcell.script{flex:1}
+  .ctxcell.script .v{font-family:var(--mono);font-size:9px;color:#aab7c6}
+  .ctx-action{margin-left:auto;display:flex;gap:3px;padding-left:4px}
+  .mini-btn{height:22px;padding:0 7px;border:1px solid #3a434e;background:#272d35;border-radius:3px;color:#b8c3cf;font-size:9px;display:flex;align-items:center;gap:3px}
+  .mini-btn.primary{background:#24527c;border-color:#3e78a8;color:#e9f4ff}
+  .modes{height:34px;display:flex;align-items:stretch;border-bottom:1px solid #30363e;background:#20242a;flex:none;padding:0 5px}
+  .mode{flex:1;display:flex;align-items:center;justify-content:center;gap:5px;color:#8e99a6;font-size:10px;border-bottom:2px solid transparent;position:relative}
+  .mode .mi{font-size:11px;color:#7f8c9b}
+  .mode.on{color:#e9f4ff;border-bottom-color:var(--blue);background:#1b2836}
+  .mode.on .mi{color:#77b7ff}
+  .mode .badge{min-width:13px;height:13px;padding:0 3px;border-radius:7px;background:#3a4653;color:#c8d2de;font-size:8px;display:flex;align-items:center;justify-content:center}
+  .mode .badge.amber{background:#553f1c;color:#ffd27a}
+  .agent-body{flex:1;min-height:0;overflow:hidden;display:flex;flex-direction:column;background:#1b1e23}
+  .subnav{height:27px;display:flex;align-items:center;gap:14px;padding:0 12px;border-bottom:1px solid #2a3038;background:#1d2127;color:#7f8996;font-size:9.5px;flex:none}
+  .subnav .on{color:#dce9f8;border-bottom:1px solid #4da3ff;height:27px;display:flex;align-items:center;gap:4px}
+  .subnav .num{font-size:8px;color:#8b98a7;background:#2b323b;border-radius:6px;padding:0 4px}
+  .stream{padding:10px 12px 6px;overflow:hidden;flex:1}
+  .msg{display:flex;gap:7px;margin-bottom:9px}
+  .avatar{width:16px;height:16px;border-radius:3px;background:#2d4f70;color:#a9d4ff;font-size:8px;display:flex;align-items:center;justify-content:center;flex:none;margin-top:1px}
+  .avatar.user{background:#3b3f7a;color:#c9d1ff}
+  .bubble{min-width:0;font-size:10.5px;line-height:1.55;color:#c7d0db}
+  .bubble b{color:#edf4fc;font-weight:600}
+  .bubble .meta{font-size:8.5px;color:#707b88;margin-bottom:2px}
+  .bubble.user{color:#b8c5d5}
+  .bubble.user .meta{text-align:right}
+  .msg.user{justify-content:flex-end}
+  .msg.user .bubble{background:#232b37;border:1px solid #323c49;border-radius:4px;padding:5px 8px;max-width:82%}
+  .toolcard{border:1px solid #333b45;background:#20252b;border-radius:4px;margin:5px 0 9px 23px;overflow:hidden}
+  .toolhead{height:27px;display:flex;align-items:center;gap:6px;padding:0 8px;background:#252b33;border-bottom:1px solid #303844;color:#b7c5d5;font-size:9px}
+  .toolhead .pulse{width:5px;height:5px;border-radius:50%;background:var(--green)}
+  .toolhead .time{margin-left:auto;color:#707c8a;font-family:var(--mono);font-size:8.5px}
+  .toolrow{height:23px;display:flex;align-items:center;gap:6px;padding:0 8px;color:#9da9b7;font-size:9px;border-bottom:1px solid #2a3037}
+  .toolrow:last-child{border-bottom:0}
+  .toolrow .ok{color:var(--green);font-size:9px;width:9px}
+  .toolrow .path{font-family:var(--mono);font-size:8.5px;color:#89a8c6}
+  .toolrow .out{margin-left:auto;color:#c7d5e4;font-size:8.5px}
+  .quick{margin:4px 0 0 23px;border:1px dashed #343d48;border-radius:4px;padding:7px 8px;background:#1c2026}
+  .quick .qt{font-size:9px;color:#8c98a6;margin-bottom:5px}
+  .quickgrid{display:grid;grid-template-columns:1fr 1fr;gap:4px}
+  .quickitem{height:25px;display:flex;align-items:center;gap:5px;padding:0 7px;border:1px solid #303944;background:#222830;border-radius:3px;color:#b9c7d6;font-size:9px}
+  .quickitem .qico{color:#7fb9f5;font-size:10px}
+  .quickitem .kbd{margin-left:auto;font-family:var(--mono);font-size:8px;color:#687482}
+  .approval{flex:none;border-top:1px solid #5b4622;border-bottom:1px solid #30363e;background:#282418;padding:7px 9px;display:flex;align-items:center;gap:7px}
+  .approval .bar{width:2px;align-self:stretch;background:var(--amber);border-radius:1px}
+  .approval .txt{flex:1;min-width:0}
+  .approval .t{font-size:9.5px;color:#f0d394;font-weight:600}
+  .approval .d{font-size:8.5px;color:#aa9270;margin-top:1px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+  .approval .acts{display:flex;gap:3px}
+  .abtn{height:21px;padding:0 6px;border:1px solid #4e4128;background:#332d20;color:#dbc391;border-radius:3px;font-size:8.5px}
+  .abtn.allow{background:#2e4b2d;border-color:#416b3d;color:#bfe3b9}
+  .abtn.deny{background:#3a2525;border-color:#674040;color:#e7b8b4}
+  .composer{flex:none;background:#1f2329;border-top:1px solid #30363e;padding:7px 9px 6px}
+  .attach{display:flex;gap:4px;margin-bottom:4px}
+  .att{height:20px;display:flex;align-items:center;gap:4px;padding:0 6px;border:1px solid #35506b;background:#1d3042;border-radius:3px;color:#9bc9f5;font-size:8.5px}
+  .att .x{color:#6786a5}
+  .inputrow{border:1px solid #3d4855;background:#171b20;border-radius:4px;padding:7px 8px 6px;min-height:50px;display:flex;flex-direction:column;justify-content:space-between}
+  .inputrow .hint{color:#707c8b;font-size:9.5px;line-height:1.45}
+  .inputrow .hint .slash{color:#8fc7ff;font-family:var(--mono);font-size:9px}
+  .composerfoot{display:flex;align-items:center;gap:7px;margin-top:4px;color:#687482;font-size:8px}
+  .composerfoot .send{margin-left:auto;height:23px;padding:0 10px;background:#2f6ea8;border:1px solid #4b8bc7;border-radius:3px;color:#eff8ff;font-size:9px;display:flex;align-items:center;gap:4px}
+  .composerfoot .stop{height:23px;padding:0 7px;border:1px solid #3b434e;background:#262c33;border-radius:3px;color:#aeb9c5;font-size:8.5px}
+  .agent-status{height:21px;flex:none;background:#171a1f;border-top:1px solid #2b3139;display:flex;align-items:center;gap:10px;padding:0 9px;color:#6f7a87;font-size:8px}
+  .agent-status .ok{color:var(--green)}
+  .agent-status .sp{flex:1}
+  .agent-status .path{font-family:var(--mono);color:#778696}
+  /* work screen */
+  .work-body{padding:8px 10px;overflow:hidden;flex:1}
+  .section-head{display:flex;align-items:center;gap:6px;margin:2px 0 6px;color:#d6dee8;font-size:10px;font-weight:600}
+  .section-head .muted{font-weight:400;color:#717d8b;font-size:8.5px}
+  .section-head .right{margin-left:auto;display:flex;align-items:center;gap:5px;font-weight:400;color:#8493a3;font-size:8.5px}
+  .toggle{width:24px;height:13px;background:#365d85;border-radius:7px;position:relative}
+  .toggle:after{content:"";position:absolute;right:1px;top:1px;width:11px;height:11px;background:#d9ecff;border-radius:50%}
+  .roster{display:grid;grid-template-columns:1fr 1fr;gap:4px}
+  .role{border:1px solid #333c46;background:#20262d;border-radius:3px;padding:6px 7px;min-height:47px}
+  .role.active{border-color:#35618b;background:#1e2c3b}
+  .role .rtop{display:flex;align-items:center;gap:5px}
+  .role .dot{width:5px;height:5px;border-radius:50%;background:#596574}
+  .role.active .dot{background:var(--green);box-shadow:0 0 0 2px #3fb95022}
+  .role .rn{font-size:9.5px;color:#d7e1ec;font-weight:600}
+  .role .rs{margin-left:auto;color:#7f8d9d;font-size:7.5px}
+  .role .rt{font-size:8.5px;color:#8593a2;margin-top:3px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+  .role .progress{height:2px;background:#2e3741;margin-top:5px;border-radius:2px;overflow:hidden}
+  .role .progress span{display:block;height:100%;background:#4da3ff;width:44%}
+  .queue{margin-top:9px;border-top:1px solid #2b323b;padding-top:6px}
+  .qitem{display:flex;gap:6px;padding:5px 0;border-bottom:1px solid #292f37}
+  .qitem .qdot{width:5px;height:5px;border-radius:50%;background:#4da3ff;margin-top:5px;flex:none}
+  .qitem.done .qdot{background:#4a5562}
+  .qitem .qbody{flex:1;min-width:0}
+  .qitem .qt{font-size:9px;color:#c9d4df}
+  .qitem .qd{font-size:8px;color:#788593;margin-top:1px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+  .qitem .qs{font-size:7.5px;color:#667382;font-family:var(--mono)}
+  .review-body{display:flex;flex:1;min-height:0;overflow:hidden}
+  .filelist{width:142px;border-right:1px solid #2c333c;background:#1d2127;padding:6px 0;flex:none}
+  .fitem{height:24px;display:flex;align-items:center;gap:5px;padding:0 8px;color:#9ca9b8;font-size:8.5px}
+  .fitem.on{background:#26384a;color:#dbeafb;border-left:2px solid #4da3ff;padding-left:6px}
+  .fitem .stat{margin-left:auto;font-family:var(--mono);font-size:7.5px;color:#78b98d}
+  .diff{flex:1;overflow:hidden;background:#1b1e23;font-family:var(--mono);font-size:8.5px}
+  .diff-head{height:27px;display:flex;align-items:center;gap:7px;padding:0 8px;border-bottom:1px solid #2c333c;background:#20252b;color:#aebbc9;font-family:"Microsoft YaHei UI",sans-serif;font-size:9px}
+  .diff-head .badge{font-size:7.5px;color:#93c5a1;border:1px solid #365a40;background:#1e3025;padding:1px 4px;border-radius:2px;font-family:"Microsoft YaHei UI",sans-serif}
+  .code{padding:5px 0}
+  .ln{display:flex;height:17px;line-height:17px;color:#adb8c6;white-space:pre}
+  .ln .n{width:28px;text-align:right;color:#596574;padding-right:7px;flex:none}
+  .ln .c{white-space:pre}
+  .ln.add{background:#1c3324;color:#b9e6c2}.ln.add .c:before{content:"+ ";color:#62c977}
+  .ln.del{background:#382222;color:#ecc0bd}.ln.del .c:before{content:"- ";color:#e06c67}
+  .ln .kw{color:#c792ea}.ln .str{color:#c3e88d}.ln .fn{color:#82aaff}.ln .num{color:#f78c6c}
+  .review-foot{height:38px;border-top:1px solid #303740;background:#1f242a;display:flex;align-items:center;gap:6px;padding:0 9px;flex:none}
+  .review-foot .note{font-size:8px;color:#7c8896;flex:1}
+  .review-foot .btn{height:22px;padding:0 8px;border:1px solid #3c4652;background:#272e36;border-radius:3px;color:#b7c3d0;font-size:8.5px}
+  .review-foot .btn.apply{background:#285d39;border-color:#3a7950;color:#d9f5df}
+  .legend{position:absolute;left:20px;bottom:12px;display:flex;gap:14px;color:#5f6a78;font-size:8px}
+  .legend b{color:#9aa7b6;font-weight:500}
+</style>
+</head>
+<body>
+<!-- ================= FRAME 1: CHAT ================= -->
+<section class="frame" id="chat">
+  <div class="artboard"><b>智能体驾驶舱 · 对话</b><span>固定右栏 · 520–560 px · 高密度游戏控制台</span><span class="tag">01 / 对话</span></div>
+  <div class="app">
+    <div class="topbar">
+      <div class="brand">Godot</div>
+      <div class="menu"><span>场景</span><span>项目</span><span>调试</span><span>编辑器</span><span>帮助</span></div>
+      <div class="center"><span class="pill">2D</span><span class="pill">3D</span><span class="pill">脚本</span><span class="pill">游戏</span><span class="pill">资源商店</span></div>
+      <div class="right"><span>▶</span><span>Ⅱ</span><span>■</span><span>◫</span><span>⚙</span></div>
+    </div>
+    <div class="workspace">
+      <aside class="scene">
+        <div class="scene-head"><b>场景</b><span class="muted">导入</span><span style="margin-left:auto;color:#8e99a6">⋮</span></div>
+        <div class="scene-tools"><span class="icon-btn">＋</span><span class="icon-btn">⌁</span><div class="search">筛选节点</div><span class="icon-btn">⌕</span></div>
+        <div class="create-root">创建根节点：</div>
+        <div style="padding:0 8px">
+          <div class="create-btn"><span class="dot"></span>2D 场景</div>
+          <div class="create-btn"><span class="dot" style="border-color:#d29922"></span>3D 场景</div>
+          <div class="create-btn primary"><span class="dot" style="border-color:#3fb950"></span>用户界面</div>
+          <div class="create-btn"><span class="dot" style="border-color:#8d96a3"></span>其他节点</div>
+        </div>
+        <div class="scene-tree">
+          <div class="tree-row sel"><span class="caret">▾</span><span class="ico">◈</span><span>Main</span><span class="type">Node3D</span></div>
+          <div class="tree-row"><span class="caret">▾</span><span class="ico">◈</span><span>Player</span><span class="type">CharacterBody3D</span></div>
+          <div class="tree-row"><span class="caret"> </span><span class="ico">◻</span><span>Camera2D</span><span class="type">Camera2D</span></div>
+          <div class="tree-row"><span class="caret"> </span><span class="ico">◻</span><span>HUD</span><span class="type">CanvasLayer</span></div>
+          <div class="tree-row"><span class="caret"> </span><span class="ico">◻</span><span>World</span><span class="type">Node3D</span></div>
+        </div>
+        <div class="scene-bottom">
+          <div class="tabstrip"><span class="on">文件系统</span><span>历史记录</span><span style="margin-left:auto">⋮</span></div>
+          <div class="file-row"><span class="fold">▾</span><span style="color:#8fb7ea">◈</span><span>res://</span></div>
+          <div class="file-row" style="padding-left:24px"><span class="fold">▸</span><span style="color:#c9a96a">▣</span><span>scenes</span></div>
+          <div class="file-row" style="padding-left:24px"><span class="fold">▾</span><span style="color:#c9a96a">▣</span><span>scripts</span></div>
+          <div class="file-row" style="padding-left:38px"><span style="color:#8fb7ea">≣</span><span>player.gd</span></div>
+          <div class="file-row" style="padding-left:24px"><span class="fold">▸</span><span style="color:#c9a96a">▣</span><span>assets</span></div>
+        </div>
+      </aside>
+      <main class="viewport">
+        <div class="toolbar"><span class="vpbtn on">◈</span><span class="vpbtn">⬚</span><span class="vpbtn">⌖</span><span class="vpbtn">↗</span><span style="flex:1"></span><span class="vpbtn">透视</span><span class="vpbtn">视图</span></div>
+        <div class="grid"></div><div class="axis-x"></div><div class="axis-z"></div><div class="origin"></div>
+        <div class="gizmo"><span class="x">X</span><span class="y">Y</span><span class="z">Z</span></div>
+        <div class="bottombar"><span>输出</span><span>调试器</span><span>音频</span><span>动画</span><span>着色器编辑器</span><span style="margin-left:auto">4.8.beta</span></div>
+      </main>
+      <aside class="agent">
+        <header class="agent-head">
+          <span class="live"></span><span class="name">智能体</span><span class="kicker">游戏开发</span>
+          <span class="grow"></span>
+          <span class="chip blue">DeepSeek V4 · Flash</span>
+          <span class="chip amber">可写 ▾</span>
+          <span class="chip">工具 123</span>
+          <span class="chip" style="padding:0 5px">⚙</span>
+        </header>
+        <div class="agent-context">
+          <div class="ctxcell"><span class="k">场景</span><span class="v"><b>main.tscn</b></span></div>
+          <div class="ctxcell"><span class="k">选中</span><span class="v"><span class="node">玩家</span> +2</span></div>
+          <div class="ctxcell script"><span class="k">脚本</span><span class="v">player.gd</span></div>
+          <div class="ctx-action"><span class="mini-btn">⟳</span><span class="mini-btn primary">带入 ↗</span></div>
+        </div>
+        <nav class="modes">
+          <div class="mode on"><span class="mi">◉</span><span>对话</span></div>
+          <div class="mode"><span class="mi">▤</span><span>工作</span><span class="badge amber">2</span></div>
+          <div class="mode"><span class="mi">◇</span><span>审阅</span><span class="badge">1</span></div>
+          <div class="mode"><span class="mi">▦</span><span>资源</span></div>
+        </nav>
+        <div class="agent-body">
+          <div class="stream">
+            <div class="msg"><div class="avatar">A</div><div class="bubble"><div class="meta">智能体 · 刚刚</div>当前场景是 <b>main.tscn</b>，选中了 <b>玩家</b> 和相机。需要我先看玩家控制器，还是直接跑一轮场景诊断？</div></div>
+            <div class="msg user"><div class="bubble"><div class="meta">你 · 刚刚</div>先看玩家控制器。移动时贴墙会抖，顺便检查一下相机跟随。</div></div>
+            <div class="msg"><div class="avatar">A</div><div class="bubble"><div class="meta">智能体 · 正在执行</div>我先定位移动与碰撞的处理链，再复现贴墙抖动。</div></div>
+            <div class="toolcard">
+              <div class="toolhead"><span class="pulse"></span><span>运行 3 个工具</span><span class="time">1.8s</span><span style="margin-left:auto;color:#7d8b9b">⌄</span></div>
+              <div class="toolrow"><span class="ok">✓</span><span>读取脚本</span><span class="path">scripts/player.gd</span><span class="out">128 行</span></div>
+              <div class="toolrow"><span class="ok">✓</span><span>读取场景</span><span class="path">scenes/main.tscn</span><span class="out">12 节点</span></div>
+              <div class="toolrow"><span class="ok">✓</span><span>检查碰撞</span><span class="path">Player/CollisionShape3D</span><span class="out">胶囊 · 正常</span></div>
+            </div>
+            <div class="msg"><div class="avatar">A</div><div class="bubble"><div class="meta">智能体 · 结论</div>找到两个问题：<b>move_and_slide()</b> 前没有更新 <b>velocity.y</b>，贴墙时水平速度被反复归零；相机 <b>position_smoothing</b> 开着但死区太小。要我先修脚本，还是先给一个最小复现？</div></div>
+            <div class="quick">
+              <div class="qt">下一步 · 选择动作直接填入输入框</div>
+              <div class="quickgrid">
+                <div class="quickitem"><span class="qico">✎</span><span>修脚本</span><span class="kbd">1</span></div>
+                <div class="quickitem"><span class="qico">▶</span><span>跑 10 秒</span><span class="kbd">2</span></div>
+                <div class="quickitem"><span class="qico">◈</span><span>看场景</span><span class="kbd">3</span></div>
+                <div class="quickitem"><span class="qico">＋</span><span>补回归</span><span class="kbd">4</span></div>
+              </div>
+            </div>
+          </div>
+          <div class="approval">
+            <div class="bar"></div>
+            <div class="txt"><div class="t">写入请求 · 1 个文件</div><div class="d">scripts/player.gd · 修改 6 行 · 撤销点已创建</div></div>
+            <div class="acts"><span class="abtn allow">允许一次</span><span class="abtn">总是允许</span><span class="abtn deny">拒绝</span></div>
+          </div>
+        </div>
+        <div class="composer">
+          <div class="attach"><span class="att">◈ 玩家 <span class="x">×</span></span><span class="att">≣ player.gd <span class="x">×</span></span></div>
+          <div class="inputrow">
+            <div class="hint">描述要做什么，或拖入节点 / 脚本 / 资源…<br><span class="slash">/</span> 唤起动作 · <span class="slash">@</span> 引用场景节点</div>
+            <div class="composerfoot"><span>Enter 发送 · Shift+Enter 换行</span><span class="stop">■ 停止</span><span class="send">发送 ↵</span></div>
+          </div>
+        </div>
+        <div class="agent-status"><span class="ok">●</span><span>就绪</span><span>上下文 28%</span><span>队列 1</span><span class="sp"></span><span class="path">GDScript · main.tscn</span></div>
+      </aside>
+    </div>
+  </div>
+</section>
+
+<!-- ================= FRAME 2: WORK ================= -->
+<section class="frame" id="work">
+  <div class="artboard"><b>智能体驾驶舱 · 工作与团队</b><span>团队、任务队列、活动在同一条工作线里</span><span class="tag">02 / 工作</span></div>
+  <div class="app">
+    <div class="topbar">
+      <div class="brand">Godot</div><div class="menu"><span>场景</span><span>项目</span><span>调试</span><span>编辑器</span><span>帮助</span></div>
+      <div class="center"><span class="pill">2D</span><span class="pill">3D</span><span class="pill">脚本</span><span class="pill">游戏</span><span class="pill">资源商店</span></div>
+      <div class="right"><span>▶</span><span>Ⅱ</span><span>■</span><span>◫</span><span>⚙</span></div>
+    </div>
+    <div class="workspace">
+      <aside class="scene">
+        <div class="scene-head"><b>场景</b><span class="muted">导入</span><span style="margin-left:auto;color:#8e99a6">⋮</span></div>
+        <div class="scene-tools"><span class="icon-btn">＋</span><span class="icon-btn">⌁</span><div class="search">筛选节点</div><span class="icon-btn">⌕</span></div>
+        <div class="create-root">创建根节点：</div>
+        <div style="padding:0 8px"><div class="create-btn"><span class="dot"></span>2D 场景</div><div class="create-btn"><span class="dot" style="border-color:#d29922"></span>3D 场景</div><div class="create-btn primary"><span class="dot" style="border-color:#3fb950"></span>用户界面</div><div class="create-btn"><span class="dot" style="border-color:#8d96a3"></span>其他节点</div></div>
+        <div class="scene-tree"><div class="tree-row sel"><span class="caret">▾</span><span class="ico">◈</span><span>Main</span><span class="type">Node3D</span></div><div class="tree-row"><span class="caret">▾</span><span class="ico">◈</span><span>Player</span><span class="type">CharacterBody3D</span></div><div class="tree-row"><span class="caret"> </span><span class="ico">◻</span><span>Camera2D</span><span class="type">Camera2D</span></div><div class="tree-row"><span class="caret"> </span><span class="ico">◻</span><span>HUD</span><span class="type">CanvasLayer</span></div></div>
+        <div class="scene-bottom"><div class="tabstrip"><span class="on">文件系统</span><span>历史记录</span><span style="margin-left:auto">⋮</span></div><div class="file-row"><span class="fold">▾</span><span style="color:#8fb7ea">◈</span><span>res://</span></div><div class="file-row" style="padding-left:24px"><span class="fold">▸</span><span style="color:#c9a96a">▣</span><span>scenes</span></div><div class="file-row" style="padding-left:24px"><span class="fold">▾</span><span style="color:#c9a96a">▣</span><span>scripts</span></div><div class="file-row" style="padding-left:38px"><span style="color:#8fb7ea">≣</span><span>player.gd</span></div></div>
+      </aside>
+      <main class="viewport"><div class="toolbar"><span class="vpbtn on">◈</span><span class="vpbtn">⬚</span><span class="vpbtn">⌖</span><span class="vpbtn">↗</span><span style="flex:1"></span><span class="vpbtn">透视</span><span class="vpbtn">视图</span></div><div class="grid"></div><div class="axis-x"></div><div class="axis-z"></div><div class="origin"></div><div class="gizmo"><span class="x">X</span><span class="y">Y</span><span class="z">Z</span></div><div class="bottombar"><span>输出</span><span>调试器</span><span>音频</span><span>动画</span><span>着色器编辑器</span><span style="margin-left:auto">4.8.beta</span></div></main>
+      <aside class="agent">
+        <header class="agent-head"><span class="live"></span><span class="name">智能体</span><span class="kicker">游戏开发</span><span class="grow"></span><span class="chip blue">DeepSeek V4 · Flash</span><span class="chip amber">可写 ▾</span><span class="chip">工具 123</span><span class="chip" style="padding:0 5px">⚙</span></header>
+        <div class="agent-context"><div class="ctxcell"><span class="k">场景</span><span class="v"><b>main.tscn</b></span></div><div class="ctxcell"><span class="k">选中</span><span class="v"><span class="node">玩家</span> +2</span></div><div class="ctxcell script"><span class="k">脚本</span><span class="v">player.gd</span></div><div class="ctx-action"><span class="mini-btn">⟳</span><span class="mini-btn primary">带入 ↗</span></div></div>
+        <nav class="modes"><div class="mode"><span class="mi">◉</span><span>对话</span></div><div class="mode on"><span class="mi">▤</span><span>工作</span><span class="badge amber">2</span></div><div class="mode"><span class="mi">◇</span><span>审阅</span><span class="badge">1</span></div><div class="mode"><span class="mi">▦</span><span>资源</span></div></nav>
+        <div class="agent-body">
+          <div class="subnav"><span class="on">团队 <span class="num">4</span></span><span>任务 <span class="num">2</span></span><span>活动</span></div>
+          <div class="work-body">
+            <div class="section-head">当前班组 <span class="muted">负责人统一编排 · 成员独立上下文</span><span class="right">自动续跑 <span class="toggle"></span></span></div>
+            <div class="roster">
+              <div class="role active"><div class="rtop"><span class="dot"></span><span class="rn">编排者</span><span class="rs">运行中</span></div><div class="rt">定位贴墙抖动 · 脚本</div><div class="progress"><span></span></div></div>
+              <div class="role active"><div class="rtop"><span class="dot"></span><span class="rn">场景工程</span><span class="rs">执行</span></div><div class="rt">检查 Camera2D 跟随</div><div class="progress"><span style="width:68%"></span></div></div>
+              <div class="role"><div class="rtop"><span class="dot"></span><span class="rn">渲染</span><span class="rs">待命</span></div><div class="rt">等待编排者派工</div><div class="progress"><span style="width:0"></span></div></div>
+              <div class="role"><div class="rtop"><span class="dot"></span><span class="rn">测试</span><span class="rs">待命</span></div><div class="rt">准备 10 秒试玩回归</div><div class="progress"><span style="width:0"></span></div></div>
+            </div>
+            <div class="queue">
+              <div class="section-head">任务队列 <span class="muted">2 个活动任务</span><span class="right" style="color:#7fb9f5">查看全部 ›</span></div>
+              <div class="qitem"><span class="qdot"></span><div class="qbody"><div class="qt">修复玩家贴墙抖动</div><div class="qd">编排者 · 脚本修改 + 场景验证 · 等待写入批准</div></div><span class="qs">02:14</span></div>
+              <div class="qitem"><span class="qdot"></span><div class="qbody"><div class="qt">相机跟随死区调整</div><div class="qd">场景工程 · 修改 Camera2D 参数 · 执行中</div></div><span class="qs">01:37</span></div>
+              <div class="qitem done"><span class="qdot"></span><div class="qbody"><div class="qt">场景引用体检</div><div class="qd">测试 · 0 个丢失引用 · 已完成</div></div><span class="qs">00:48</span></div>
+            </div>
+            <div class="queue">
+              <div class="section-head">最近活动 <span class="muted">工具与审批记录</span><span class="right" style="color:#7fb9f5">全部 ›</span></div>
+              <div class="qitem done"><span class="qdot"></span><div class="qbody"><div class="qt">读取 player.gd · 128 行</div></div><span class="qs">02:18</span></div>
+              <div class="qitem done"><span class="qdot"></span><div class="qbody"><div class="qt">检查 Player/CollisionShape3D · 正常</div></div><span class="qs">02:17</span></div>
+              <div class="qitem"><span class="qdot" style="background:#d29922"></span><div class="qbody"><div class="qt">等待写入批准 · 1 个文件</div></div><span class="qs">02:14</span></div>
+            </div>
+          </div>
+        </div>
+        <div class="composer"><div class="inputrow"><div class="hint">给团队追加目标，或拖入节点 / 脚本 / 资源…<br><span class="slash">/</span> 指派 · <span class="slash">@</span> 引用已有任务</div><div class="composerfoot"><span>Enter 发送 · Shift+Enter 换行</span><span class="send">发送 ↵</span></div></div></div>
+        <div class="agent-status"><span class="ok">●</span><span>2 个成员运行中</span><span>队列 2</span><span class="sp"></span><span class="path">自动续跑开启</span></div>
+      </aside>
+    </div>
+  </div>
+</section>
+
+<!-- ================= FRAME 3: REVIEW ================= -->
+<section class="frame" id="review">
+  <div class="artboard"><b>智能体驾驶舱 · 审阅与批准</b><span>差异、问题、审批共用一套审阅工作面</span><span class="tag">03 / 审阅</span></div>
+  <div class="app">
+    <div class="topbar"><div class="brand">Godot</div><div class="menu"><span>场景</span><span>项目</span><span>调试</span><span>编辑器</span><span>帮助</span></div><div class="center"><span class="pill">2D</span><span class="pill">3D</span><span class="pill">脚本</span><span class="pill">游戏</span><span class="pill">资源商店</span></div><div class="right"><span>▶</span><span>Ⅱ</span><span>■</span><span>◫</span><span>⚙</span></div></div>
+    <div class="workspace">
+      <aside class="scene"><div class="scene-head"><b>场景</b><span class="muted">导入</span><span style="margin-left:auto;color:#8e99a6">⋮</span></div><div class="scene-tools"><span class="icon-btn">＋</span><span class="icon-btn">⌁</span><div class="search">筛选节点</div><span class="icon-btn">⌕</span></div><div class="create-root">创建根节点：</div><div style="padding:0 8px"><div class="create-btn"><span class="dot"></span>2D 场景</div><div class="create-btn"><span class="dot" style="border-color:#d29922"></span>3D 场景</div><div class="create-btn primary"><span class="dot" style="border-color:#3fb950"></span>用户界面</div><div class="create-btn"><span class="dot" style="border-color:#8d96a3"></span>其他节点</div></div><div class="scene-tree"><div class="tree-row sel"><span class="caret">▾</span><span class="ico">◈</span><span>Main</span><span class="type">Node3D</span></div><div class="tree-row"><span class="caret">▾</span><span class="ico">◈</span><span>Player</span><span class="type">CharacterBody3D</span></div><div class="tree-row"><span class="caret"> </span><span class="ico">◻</span><span>Camera2D</span><span class="type">Camera2D</span></div><div class="tree-row"><span class="caret"> </span><span class="ico">◻</span><span>HUD</span><span class="type">CanvasLayer</span></div></div><div class="scene-bottom"><div class="tabstrip"><span class="on">文件系统</span><span>历史记录</span><span style="margin-left:auto">⋮</span></div><div class="file-row"><span class="fold">▾</span><span style="color:#8fb7ea">◈</span><span>res://</span></div><div class="file-row" style="padding-left:24px"><span class="fold">▸</span><span style="color:#c9a96a">▣</span><span>scenes</span></div><div class="file-row" style="padding-left:24px"><span class="fold">▾</span><span style="color:#c9a96a">▣</span><span>scripts</span></div><div class="file-row" style="padding-left:38px"><span style="color:#8fb7ea">≣</span><span>player.gd</span></div></div></aside>
+      <main class="viewport"><div class="toolbar"><span class="vpbtn on">◈</span><span class="vpbtn">⬚</span><span class="vpbtn">⌖</span><span class="vpbtn">↗</span><span style="flex:1"></span><span class="vpbtn">透视</span><span class="vpbtn">视图</span></div><div class="grid"></div><div class="axis-x"></div><div class="axis-z"></div><div class="origin"></div><div class="gizmo"><span class="x">X</span><span class="y">Y</span><span class="z">Z</span></div><div class="bottombar"><span>输出</span><span>调试器</span><span>音频</span><span>动画</span><span>着色器编辑器</span><span style="margin-left:auto">4.8.beta</span></div></main>
+      <aside class="agent">
+        <header class="agent-head"><span class="live"></span><span class="name">智能体</span><span class="kicker">游戏开发</span><span class="grow"></span><span class="chip blue">DeepSeek V4 · Flash</span><span class="chip amber">可写 ▾</span><span class="chip">工具 123</span><span class="chip" style="padding:0 5px">⚙</span></header>
+        <div class="agent-context"><div class="ctxcell"><span class="k">场景</span><span class="v"><b>main.tscn</b></span></div><div class="ctxcell"><span class="k">选中</span><span class="v"><span class="node">玩家</span> +2</span></div><div class="ctxcell script"><span class="k">脚本</span><span class="v">player.gd</span></div><div class="ctx-action"><span class="mini-btn">⟳</span><span class="mini-btn primary">带入 ↗</span></div></div>
+        <nav class="modes"><div class="mode"><span class="mi">◉</span><span>对话</span></div><div class="mode"><span class="mi">▤</span><span>工作</span><span class="badge amber">2</span></div><div class="mode on"><span class="mi">◇</span><span>审阅</span><span class="badge">1</span></div><div class="mode"><span class="mi">▦</span><span>资源</span></div></nav>
+        <div class="agent-body">
+          <div class="subnav"><span>审批 <span class="num">1</span></span><span>问题 <span class="num">0</span></span><span class="on">差异</span></div>
+          <div class="review-body">
+            <div class="filelist"><div style="padding:2px 8px 5px;color:#6c7886;font-size:8px">待审文件</div><div class="fitem on"><span style="color:#8fb7ea">≣</span><span>player.gd</span><span class="stat">+6</span></div><div class="fitem"><span style="color:#8fb7ea">◈</span><span>main.tscn</span><span class="stat">0</span></div><div class="fitem"><span style="color:#c9a96a">▣</span><span>camera.gd</span><span class="stat">+2</span></div></div>
+            <div class="diff">
+              <div class="diff-head"><span class="badge">已生成</span><span>player.gd</span><span style="color:#697685;font-family:var(--mono)">scripts/player.gd</span><span style="margin-left:auto;color:#7d8a98">@@ -42,7 +42,9 @@</span></div>
+              <div class="code">
+                <div class="ln"><span class="n">42</span><span class="c">func _physics_process(delta):</span></div>
+                <div class="ln"><span class="n">43</span><span class="c">    <span class="kw">var</span> input = Input.get_vector(<span class="str">"left"</span>, <span class="str">"right"</span>, <span class="str">"up"</span>, <span class="str">"down"</span>)</span></div>
+                <div class="ln"><span class="n">44</span><span class="c">    velocity.x = input.x * speed</span></div>
+                <div class="ln"><span class="n">45</span><span class="c">    velocity.z = input.y * speed</span></div>
+                <div class="ln del"><span class="n">46</span><span class="c">    velocity.y -= gravity * delta</span></div>
+                <div class="ln add"><span class="n">46</span><span class="c">    <span class="kw">if</span> not is_on_floor():</span></div>
+                <div class="ln add"><span class="n">47</span><span class="c">        velocity.y -= gravity * delta</span></div>
+                <div class="ln add"><span class="n">48</span><span class="c">    <span class="kw">else</span>:</span></div>
+                <div class="ln add"><span class="n">49</span><span class="c">        velocity.y = 0.0</span></div>
+                <div class="ln"><span class="n">50</span><span class="c">    move_and_slide()</span></div>
+                <div class="ln"><span class="n">51</span><span class="c">    <span class="kw">if</span> is_on_wall():</span></div>
+                <div class="ln add"><span class="n">52</span><span class="c">        velocity = velocity.slide(get_wall_normal())</span></div>
+              </div>
+            </div>
+          </div>
+          <div class="review-foot"><span class="note">撤销点已创建 · 影响 1 个脚本 · 不改变场景结构</span><span class="btn">拒绝</span><span class="btn apply">应用补丁 ↵</span></div>
+        </div>
+        <div class="composer"><div class="inputrow"><div class="hint">对差异提问，或拖入节点 / 脚本 / 资源…<br><span class="slash">/</span> 解释这段 · <span class="slash">@</span> 引用行号</div><div class="composerfoot"><span>Enter 发送 · Shift+Enter 换行</span><span class="send">发送 ↵</span></div></div></div>
+        <div class="agent-status"><span class="ok">●</span><span>审阅中</span><span>1 个待批准</span><span class="sp"></span><span class="path">player.gd · +6 / -1</span></div>
+      </aside>
+    </div>
+  </div>
+</section>
+
+<div class="legend"><span><b>视觉口径</b> 11px 基准 / 4px 圆角 / 1px 边框</span><span><b>强调色</b> #4da3ff</span><span><b>状态色</b> 成功 #3fb950 · 等待 #d29922 · 危险 #f85149</span><span><b>固定右栏</b> 560px · 无浮动窗口</span></div>
+</body>
+</html>

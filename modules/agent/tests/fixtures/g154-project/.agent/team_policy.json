@@ -1,0 +1,5 @@
+{
+  "version": 1,
+  "preset": "godot-team",
+  "default_role": "viewer"
+}

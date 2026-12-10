@@ -1,0 +1,2 @@
+G5_LOG=C:\Users\MSUser\AppData\Local\Temp\g5-llm-ylssbnof\g5.log
+G5_RESULT=PASS

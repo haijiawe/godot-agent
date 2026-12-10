@@ -1,0 +1,15 @@
+[gd_scene format=3]
+
+[node name="Main" type="Node3D"]
+
+[node name="Root" type="Node3D" parent="."]
+
+[node name="Box" type="MeshInstance3D" parent="Root" groups=["dup_group"]]
+position = Vector3(1, 2, 3)
+
+[node name="Child" type="Node3D" parent="Root/Box"]
+position = Vector3(0, 1, 0)
+
+[node name="Marker" type="Node3D" parent="Root/Box/Child"]
+
+[node name="Other" type="Node3D" parent="."]

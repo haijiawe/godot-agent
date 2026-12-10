@@ -1,0 +1,2 @@
+G168_CHECKS=63
+G168_LOG=C:\Users\MSUser\AppData\Local\Temp\g168-tool-gaps-bhe5p3mw\g168.log

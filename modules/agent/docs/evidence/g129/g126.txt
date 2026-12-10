@@ -1,0 +1,15 @@
+G126_MOCK mode=repair tool_count=0
+G126_MOCK mode=repair tool_count=1
+G126_MOCK mode=repair tool_count=2
+G126_MOCK mode=repair tool_count=3
+G126_MOCK mode=repair tool_count=4
+G126_REPAIR_LOG=C:\Users\MSUser\AppData\Local\Temp\g126-repair-9b13cqy0\g126-repair.log
+G126_MOCK mode=budget tool_count=0
+G126_MOCK mode=budget tool_count=1
+G126_MOCK mode=budget tool_count=2
+G126_MOCK mode=budget tool_count=3
+G126_MOCK mode=budget tool_count=4
+G126_BUDGET_LOG=C:\Users\MSUser\AppData\Local\Temp\g126-budget-v_ju050y\g126-budget.log
+G126_PLAN_REPAIR=PASS
+G126_PLAN_BUDGET=PASS
+G126_RESULT=PASS

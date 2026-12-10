@@ -1,0 +1,35 @@
+G126_MOCK mode=budget tool_count=0
+G126_MOCK mode=budget tool_count=1
+G126_MOCK mode=budget tool_count=2
+G126_MOCK mode=budget tool_count=3
+G126_MOCK mode=budget tool_count=4
+G126_MOCK mode=budget tool_count=0
+----------------------------------------
+Exception occurred during processing of request from ('127.0.0.1', 56547)
+Traceback (most recent call last):
+  File "D:\Dev\Python315\Lib\socketserver.py", line 694, in process_request_thread
+    self.finish_request(request, client_address)
+    ~~~~~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "D:\Dev\Python315\Lib\socketserver.py", line 359, in finish_request
+    self.RequestHandlerClass(request, client_address, self)
+    ~~~~~~~~~~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "D:\Dev\Python315\Lib\socketserver.py", line 763, in __init__
+    self.handle()
+    ~~~~~~~~~~~^^
+  File "D:\Dev\Python315\Lib\http\server.py", line 474, in handle
+    self.handle_one_request()
+    ~~~~~~~~~~~~~~~~~~~~~~~^^
+  File "D:\Dev\Python315\Lib\http\server.py", line 462, in handle_one_request
+    method()
+    ~~~~~~^^
+  File "E:\GitHub\我的项目\godot-agent-v2-wt\tests\g126_plan_repair.py", line 227, in do_POST
+    self.wfile.write(data)
+    ~~~~~~~~~~~~~~~~^^^^^^
+  File "D:\Dev\Python315\Lib\socketserver.py", line 842, in write
+    self._sock.sendall(b)
+    ~~~~~~~~~~~~~~~~~~^^^
+ConnectionAbortedError: [WinError 10053] 你的主机中的软件中止了一个已建立的连接。
+----------------------------------------
+G127_RETRY_LOG=C:\Users\MSUser\AppData\Local\Temp\g127-retry-1u6yku31\g127-retry.log
+G127_RETRY=PASS
+G127_RESULT=PASS

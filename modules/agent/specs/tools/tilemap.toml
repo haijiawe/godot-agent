@@ -1,0 +1,203 @@
+# tilemap.* / gridmap.* 工具契约：按“一次查一片、一次改一批”设计。
+schema = 1
+
+[[tool]]
+name = "tilemap.query"
+summary = "Read used cells, layers and TileSet sources, including terrain, physics, navigation, occlusion and custom-data layer summaries"
+capability = "scene.read"
+tier = "T1"
+editor_only = true
+header = "tilemap/tilemap_tools.h"
+impl = "tool_tilemap_query"
+
+[[tool.params]]
+name = "node"
+type = "string"
+required = true
+
+[[tool.params]]
+name = "layer"
+type = "int"
+default = 0
+min = 0
+max = 63
+
+[[tool.params]]
+name = "rect"
+type = "array"
+
+[[tool.params]]
+name = "limit"
+type = "int"
+default = 512
+min = 1
+max = 4096
+
+[[tool.params]]
+name = "include_tileset"
+type = "bool"
+default = true
+
+[[tool]]
+name = "tilemap.mutate"
+summary = "Set, erase, fill, randomly fill or terrain-paint TileMap cells as one editor undo action"
+capability = "scene.write"
+tier = "T2"
+undo = true
+dry_run = true
+editor_only = true
+header = "tilemap/tilemap_tools.h"
+impl = "tool_tilemap_mutate"
+
+[[tool.params]]
+name = "node"
+type = "string"
+
+[[tool.params]]
+name = "nodes"
+type = "array_string"
+
+[[tool.params]]
+name = "operations"
+type = "array"
+
+[[tool.params]]
+name = "targets"
+type = "array"
+
+[[tool.params]]
+name = "layer"
+type = "int"
+default = 0
+min = 0
+max = 63
+
+[[tool.params]]
+name = "base_version"
+type = "int"
+min = 1
+max = 9223372036854775807
+
+[[tool]]
+name = "tileset.mutate"
+summary = "Create or edit a TileSet: atlas sources, tiles, alternatives, terrain sets, physics/navigation/occlusion layers and polygons, animation metadata and custom data"
+capability = "resource.write"
+tier = "T2"
+dry_run = true
+editor_only = true
+header = "tilemap/tilemap_tools.h"
+impl = "tool_tileset_mutate"
+
+[[tool.params]]
+name = "path"
+type = "string"
+required = true
+
+[[tool.params]]
+name = "operations"
+type = "array"
+required = true
+
+[[tool.params]]
+name = "save"
+type = "bool"
+default = true
+
+[[tool]]
+name = "mesh_library.mutate"
+summary = "Create or edit a MeshLibrary: add or remove named items with meshes and transforms"
+capability = "resource.write"
+tier = "T2"
+dry_run = true
+editor_only = true
+header = "tilemap/tilemap_tools.h"
+impl = "tool_mesh_library_mutate"
+
+[[tool.params]]
+name = "path"
+type = "string"
+required = true
+
+[[tool.params]]
+name = "operations"
+type = "array"
+required = true
+
+[[tool.params]]
+name = "save"
+type = "bool"
+default = true
+
+[[tool]]
+name = "gridmap.query"
+summary = "Read used cells and MeshLibrary items from a GridMap"
+capability = "scene.read"
+tier = "T1"
+editor_only = true
+header = "tilemap/tilemap_tools.h"
+impl = "tool_gridmap_query"
+
+[[tool.params]]
+name = "node"
+type = "string"
+required = true
+
+[[tool.params]]
+name = "min"
+type = "array"
+
+[[tool.params]]
+name = "max"
+type = "array"
+
+[[tool.params]]
+name = "item"
+type = "int"
+min = -1
+max = 65535
+
+[[tool.params]]
+name = "limit"
+type = "int"
+default = 512
+min = 1
+max = 4096
+
+[[tool.params]]
+name = "include_library"
+type = "bool"
+default = true
+
+[[tool]]
+name = "gridmap.mutate"
+summary = "Set, erase, fill or randomly fill GridMap cells as one editor undo action"
+capability = "scene.write"
+tier = "T2"
+undo = true
+dry_run = true
+editor_only = true
+header = "tilemap/tilemap_tools.h"
+impl = "tool_gridmap_mutate"
+
+[[tool.params]]
+name = "node"
+type = "string"
+
+[[tool.params]]
+name = "nodes"
+type = "array_string"
+
+[[tool.params]]
+name = "operations"
+type = "array"
+
+[[tool.params]]
+name = "targets"
+type = "array"
+
+[[tool.params]]
+name = "base_version"
+type = "int"
+min = 1
+max = 9223372036854775807
+

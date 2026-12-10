@@ -1,0 +1,50 @@
+G254–G258 工具入口合并验收记录
+日期：2026-12-08
+仓库：E:\GitHub\我的项目\godot-agent-v2-wt
+分支：v2
+
+1. 构建
+命令目录：D:\godot-master\godot-master
+参数：platform=windows target=editor accesskit=no d3d12=no module_agenthost_enabled=no module_agent_enabled=yes -j6
+结果：BUILD_EXIT=0
+日志：%TEMP%\g254-258-build.log
+
+2. 仓库闸门
+python tools/check.py
+结果：
+layout: OK
+tool-contracts: OK (121 tools, 12 capabilities)
+team scopes: 23 roles, 121 tools, 121 reachable, 57 bundles (51 shared / 6 exclusive)
+team scopes: snapshot OK (tests\fixtures\g250-team-scopes\team_scopes_game.json)
+python syntax: OK (182 files)
+checks: OK
+
+3. 工具分级
+T1=38 T2=54 T3=29，总计 121。
+
+4. 真机测试
+g62_import_all.py                         23 passed / 0 failed
+g96_scene_batch_nodes.py                  G96_RESULT=PASS checks=24 failed=0
+g16_audio.py                              RESULT 106 PASS / 0 FAIL
+g24_audio_effects.py                      RESULT 79 PASS / 0 FAIL
+g40_import_settings.py                    G40_RESULT passed=24 failed=0
+g64_fourteen_capabilities.py              53 passed / 0 failed
+g76_tools.py                              RESULT passed=167 failed=0
+g126_plan_repair.py                       G126_PLAN_REPAIR=PASS / G126_PLAN_BUDGET=PASS / G126_PLAN_BATCH=PASS / G126_RESULT=PASS
+g150_subagents.py                         G150_PARENT_TOOLS=121 / G150_CHILD_READ_TOOLS=34 / G150_RESULT=PASS
+g161_game_team.py                         G161_CHECKS=250
+g167_team_writes.py                       G167_CHECKS=190
+g168_tool_gaps.py                         G168_CHECKS=63 / PASS
+
+5. 岗位工具数
+animation 29, art 45, audio 34, combat 59, concept 25, designer 28,
+engine-dev 44, environment 52, godot 63, level 42, localization 24,
+model-3d 36, narrative 28, numeric 39, orchestrator 26, performance 40,
+program-lead 43, qa 39, release 27, server 51, tech-art 41, ui 43, vfx 35。
+
+6. 关键语义
+- resource.import → resource.import_settings action=import
+- scene.batch → scene.mutate scenes[]
+- project.create → project.setting action=create
+- runtime.profile → runtime.stats frames>0
+- audio.layout → audio.query action=save|load

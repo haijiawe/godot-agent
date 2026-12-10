@@ -1,0 +1,9 @@
+; Engine configuration file.
+; G16 audio fixture: no main scene is required; audio buses are process state.
+
+config_version=5
+
+[application]
+
+config/name="G16 Fixture"
+config/features=PackedStringArray("4.8")

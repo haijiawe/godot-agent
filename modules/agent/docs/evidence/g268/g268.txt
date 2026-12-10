@@ -1,0 +1,14 @@
+EDITOR_LOG=C:\Users\MSUser\AppData\Local\Temp\g11-v2-4dv3xg_6\engine.log
+PASS MCP initialize returns the requested protocol version
+PASS MCP initialize advertises tools
+PASS MCP tools/list returns the editor tool surface
+PASS MCP tools/list includes workspace.read
+PASS MCP tools/list includes scene.query
+PASS MCP tools/list keeps JSON Schema objects
+PASS MCP tools/call forwards a successful read
+PASS MCP tools/call preserves structuredContent
+PASS MCP unknown tool is surfaced as a tool error
+PASS MCP _meta.dry_run reaches a write tool without creating files
+PASS MCP ping returns an empty result
+PASS MCP server exits cleanly
+RESULT passed=12 failed=0

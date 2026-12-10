@@ -1,0 +1,11 @@
+; G161 professional game-development team fixture. Headless editor only.
+config_version=5
+
+[application]
+
+config/name="G161 Game Development Team"
+config/features=PackedStringArray("4.4")
+
+[editor_plugins]
+
+enabled=PackedStringArray("res://addons/g161_probe/plugin.cfg")

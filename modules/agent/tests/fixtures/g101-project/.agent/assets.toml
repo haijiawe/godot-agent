@@ -1,0 +1,116 @@
+# Asset ledger: every runtime asset has a source and a license.
+# Paths are relative to the project root.  Generated assets are reproducible.
+
+[project]
+name = "Null Signal"
+resolution = "1280x720"
+generator = "tools/generate_assets.py"
+
+[fonts.orbitron]
+path = "assets/fonts/Orbitron.ttf"
+source = "google-fonts/ofl"
+license = "assets/fonts/OFL-Orbitron.txt"
+
+[fonts.orbitron_license]
+path = "assets/fonts/OFL-Orbitron.txt"
+source = "google-fonts/ofl"
+license = "assets/fonts/OFL-Orbitron.txt"
+
+[fonts.rajdhani]
+path = "assets/fonts/Rajdhani-Medium.ttf"
+source = "google-fonts/ofl"
+license = "assets/fonts/OFL-Rajdhani.txt"
+
+[fonts.rajdhani_license]
+path = "assets/fonts/OFL-Rajdhani.txt"
+source = "google-fonts/ofl"
+license = "assets/fonts/OFL-Rajdhani.txt"
+
+[sprites.player]
+path = "assets/sprites/player.png"
+source = "generated"
+
+[sprites.chaser]
+path = "assets/sprites/enemy_chaser.png"
+source = "generated"
+
+[sprites.warden]
+path = "assets/sprites/enemy_warden.png"
+source = "generated"
+
+[audio.sfx]
+path = "assets/audio/sfx"
+source = "generated"
+count = 10
+
+[audio.music]
+path = "assets/audio/music"
+source = "generated"
+count = 3
+enabled = true
+reason = "WAV native LOOP_FORWARD; release build stable (152.8s soak); editor debug audio still unstable"
+
+[fonts.rajdhani_semibold]
+path = "assets/fonts/Rajdhani-SemiBold.ttf"
+source = "google-fonts/ofl"
+license = "assets/fonts/OFL-Rajdhani.txt"
+
+[backgrounds.arena]
+path = "assets/backgrounds/arena.png"
+source = "generated"
+
+[backgrounds.title]
+path = "assets/backgrounds/title.png"
+source = "generated"
+
+[sprites.spitter]
+path = "assets/sprites/enemy_spitter.png"
+source = "generated"
+
+[sprites.brute]
+path = "assets/sprites/enemy_brute.png"
+source = "generated"
+
+[sprites.sentinel]
+path = "assets/sprites/enemy_sentinel.png"
+source = "generated"
+
+[sprites.projectile_player]
+path = "assets/sprites/projectile_player.png"
+source = "generated"
+
+[sprites.projectile_enemy]
+path = "assets/sprites/projectile_enemy.png"
+source = "generated"
+
+[sprites.pickup_repair]
+path = "assets/sprites/pickup_repair.png"
+source = "generated"
+
+[sprites.pickup_overdrive]
+path = "assets/sprites/pickup_overdrive.png"
+source = "generated"
+
+[ui.panel]
+path = "assets/ui/panel.png"
+source = "generated"
+
+[ui.bar_bg]
+path = "assets/ui/bar_bg.png"
+source = "generated"
+
+[ui.bar_fill]
+path = "assets/ui/bar_fill.png"
+source = "generated"
+
+[ui.button_normal]
+path = "assets/ui/button_normal.png"
+source = "generated"
+
+[ui.button_hover]
+path = "assets/ui/button_hover.png"
+source = "generated"
+
+[ui.button_pressed]
+path = "assets/ui/button_pressed.png"
+source = "generated"

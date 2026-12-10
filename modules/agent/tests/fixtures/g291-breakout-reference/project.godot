@@ -1,0 +1,21 @@
+; Engine configuration file.
+; Reference product for G291's acceptance chain (not an agent deliverable).
+
+config_version=5
+
+[application]
+
+config/name="G291 Breakout Reference"
+run/main_scene="res://breakout/main.tscn"
+run/flush_stdout_on_print=true
+
+[display]
+
+window/size/viewport_width=960
+window/size/viewport_height=540
+window/stretch/mode="canvas_items"
+
+[rendering]
+
+renderer/rendering_method="gl_compatibility"
+renderer/rendering_method.mobile="gl_compatibility"

@@ -1,0 +1,42 @@
+{
+  "version": 1,
+  "default_role": "viewer",
+  "roles": {
+    "viewer": {
+      "description": "Read-only project inspection",
+      "allow": [
+        "scene.query",
+        "workspace.read",
+        "workspace.search",
+        "workspace.symbols",
+        "workspace.diagnostics",
+        "resource.query",
+        "editor.view"
+      ]
+    },
+    "editor": {
+      "description": "Can edit, but cannot apply patches",
+      "allow": ["*"],
+      "deny": ["workspace.apply_patch"]
+    },
+    "orchestrator": {
+      "description": "Plans, spawns bounded read-only children, and verifies their evidence",
+      "allow": ["agent.*", "workspace.read", "workspace.search", "workspace.symbols", "workspace.diagnostics", "scene.query", "resource.query"]
+    },
+    "path_guard": {
+      "description": "Read-only role whose file reads are limited to project.godot",
+      "allow": ["workspace.read", "workspace.search"],
+      "rules": [
+        {
+          "tool": "workspace.read",
+          "path_args": ["path"],
+          "allow_paths": ["res://project.godot"]
+        }
+      ]
+    },
+    "admin": {
+      "description": "Full project access",
+      "allow": ["*"]
+    }
+  }
+}

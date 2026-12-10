@@ -1,0 +1,41 @@
+{
+  "engine": "D:\\godot-master\\godot-master\\bin\\godot.windows.editor.x86_64.console.exe",
+  "at": "2026-12-03T00:41:21+0800",
+  "tool_count": 105,
+  "tools_list": {
+    "roundtrip": {
+      "count": 300,
+      "p50_us": 7004.9,
+      "p95_us": 9254.5,
+      "max_us": 14431.4
+    },
+    "dispatch_us_per_call": 2946.8,
+    "serialize_us_per_call": 938.9,
+    "response_bytes": 39408,
+    "requests": 299
+  },
+  "agent_snapshot": {
+    "roundtrip": {
+      "count": 150,
+      "p50_us": 12089.5,
+      "p95_us": 15394.4,
+      "max_us": 26642.5
+    },
+    "dispatch_us_per_call": 5122.4,
+    "serialize_us_per_call": 3800.1,
+    "response_bytes": 139529,
+    "requests": 149
+  },
+  "workspace_read": {
+    "roundtrip": {
+      "count": 150,
+      "p50_us": 6994.0,
+      "p95_us": 7862.3,
+      "max_us": 8865.0
+    },
+    "dispatch_us_per_call": 482.9,
+    "serialize_us_per_call": 31.1,
+    "response_bytes": 500,
+    "requests": 149
+  }
+}

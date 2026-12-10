@@ -1,0 +1,13 @@
+; Engine configuration file.
+; G148 team-policy fixture.
+
+config_version=5
+
+[application]
+
+config/name="g148-team-policy"
+config/features=PackedStringArray("4.4")
+
+[editor_plugins]
+
+enabled=PackedStringArray("res://addons/g148_probe/plugin.cfg")

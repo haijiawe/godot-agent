@@ -1,0 +1,38 @@
+{
+  "schema": 1,
+  "name": "g101-title-to-play",
+  "steps": [
+    {
+      "op": "assert",
+      "method": "runtime.command",
+      "params": {
+        "command": "g101_state",
+        "args": {}
+      },
+      "path": "data.value.phase",
+      "equals": "title"
+    },
+    {
+      "op": "call",
+      "method": "runtime.ui",
+      "params": {
+        "action": "click",
+        "path": "/root/Game/UI/Root/TitlePanel/Center/Box/StartButton"
+      }
+    },
+    {
+      "op": "step",
+      "frames": 3
+    },
+    {
+      "op": "assert",
+      "method": "runtime.command",
+      "params": {
+        "command": "g101_state",
+        "args": {}
+      },
+      "path": "data.value.phase",
+      "equals": "playing"
+    }
+  ]
+}

@@ -1,0 +1,289 @@
+{
+  "name": "g103-smoke",
+  "ok": true,
+  "config": "E:\\GitHub\\我的项目\\godot-agent-v2-wt\\qa\\g103-smoke.json",
+  "generated_at": "2026-12-04T00:18:21+0800",
+  "duration_ms": 59.524,
+  "checks": [
+    {
+      "status": "ok",
+      "errors": [],
+      "assets": {
+        "actual_assets": 36,
+        "ledger_paths": 23
+      },
+      "name": "assets",
+      "type": "asset_audit",
+      "duration_ms": 50.574,
+      "required": true
+    },
+    {
+      "status": "ok",
+      "errors": [],
+      "graph": {
+        "nodes": [
+          {
+            "kind": "tscn",
+            "path": "main.tscn"
+          },
+          {
+            "kind": "gd",
+            "path": "scripts/enemy.gd"
+          },
+          {
+            "kind": "gd",
+            "path": "scripts/game.gd"
+          },
+          {
+            "kind": "gd",
+            "path": "scripts/hud.gd"
+          },
+          {
+            "kind": "gd",
+            "path": "scripts/pickup.gd"
+          },
+          {
+            "kind": "gd",
+            "path": "scripts/player.gd"
+          },
+          {
+            "kind": "gd",
+            "path": "scripts/projectile.gd"
+          }
+        ],
+        "edges": [
+          {
+            "from": "main.tscn",
+            "to": "scripts/game.gd",
+            "kind": "ext_resource"
+          },
+          {
+            "from": "scripts/game.gd",
+            "to": "scripts/player.gd",
+            "kind": "script_ref"
+          },
+          {
+            "from": "scripts/game.gd",
+            "to": "scripts/enemy.gd",
+            "kind": "script_ref"
+          },
+          {
+            "from": "scripts/game.gd",
+            "to": "scripts/projectile.gd",
+            "kind": "script_ref"
+          },
+          {
+            "from": "scripts/game.gd",
+            "to": "scripts/pickup.gd",
+            "kind": "script_ref"
+          },
+          {
+            "from": "scripts/game.gd",
+            "to": "scripts/hud.gd",
+            "kind": "script_ref"
+          },
+          {
+            "from": "scripts/game.gd",
+            "to": "assets/sprites/player.png",
+            "kind": "script_ref"
+          },
+          {
+            "from": "scripts/game.gd",
+            "to": "assets/sprites/enemy_chaser.png",
+            "kind": "script_ref"
+          },
+          {
+            "from": "scripts/game.gd",
+            "to": "assets/sprites/enemy_spitter.png",
+            "kind": "script_ref"
+          },
+          {
+            "from": "scripts/game.gd",
+            "to": "assets/sprites/enemy_brute.png",
+            "kind": "script_ref"
+          },
+          {
+            "from": "scripts/game.gd",
+            "to": "assets/sprites/enemy_warden.png",
+            "kind": "script_ref"
+          },
+          {
+            "from": "scripts/game.gd",
+            "to": "assets/sprites/enemy_sentinel.png",
+            "kind": "script_ref"
+          },
+          {
+            "from": "scripts/game.gd",
+            "to": "assets/sprites/projectile_player.png",
+            "kind": "script_ref"
+          },
+          {
+            "from": "scripts/game.gd",
+            "to": "assets/sprites/projectile_enemy.png",
+            "kind": "script_ref"
+          },
+          {
+            "from": "scripts/game.gd",
+            "to": "assets/sprites/pickup_repair.png",
+            "kind": "script_ref"
+          },
+          {
+            "from": "scripts/game.gd",
+            "to": "assets/sprites/pickup_overdrive.png",
+            "kind": "script_ref"
+          },
+          {
+            "from": "scripts/game.gd",
+            "to": "assets/backgrounds/arena.png",
+            "kind": "script_ref"
+          },
+          {
+            "from": "scripts/game.gd",
+            "to": "assets/backgrounds/title.png",
+            "kind": "script_ref"
+          },
+          {
+            "from": "scripts/game.gd",
+            "to": "assets/ui/panel.png",
+            "kind": "script_ref"
+          },
+          {
+            "from": "scripts/game.gd",
+            "to": "assets/ui/button_normal.png",
+            "kind": "script_ref"
+          },
+          {
+            "from": "scripts/game.gd",
+            "to": "assets/ui/button_hover.png",
+            "kind": "script_ref"
+          },
+          {
+            "from": "scripts/game.gd",
+            "to": "assets/ui/button_pressed.png",
+            "kind": "script_ref"
+          },
+          {
+            "from": "scripts/game.gd",
+            "to": "assets/ui/bar_bg.png",
+            "kind": "script_ref"
+          },
+          {
+            "from": "scripts/game.gd",
+            "to": "assets/ui/bar_fill.png",
+            "kind": "script_ref"
+          },
+          {
+            "from": "scripts/game.gd",
+            "to": "assets/fonts/Orbitron.ttf",
+            "kind": "script_ref"
+          },
+          {
+            "from": "scripts/game.gd",
+            "to": "assets/fonts/Rajdhani-Medium.ttf",
+            "kind": "script_ref"
+          },
+          {
+            "from": "scripts/game.gd",
+            "to": "assets/fonts/Rajdhani-SemiBold.ttf",
+            "kind": "script_ref"
+          },
+          {
+            "from": "scripts/game.gd",
+            "to": "assets/audio/sfx/shoot.wav",
+            "kind": "script_ref"
+          },
+          {
+            "from": "scripts/game.gd",
+            "to": "assets/audio/sfx/hit.wav",
+            "kind": "script_ref"
+          },
+          {
+            "from": "scripts/game.gd",
+            "to": "assets/audio/sfx/hurt.wav",
+            "kind": "script_ref"
+          },
+          {
+            "from": "scripts/game.gd",
+            "to": "assets/audio/sfx/dash.wav",
+            "kind": "script_ref"
+          },
+          {
+            "from": "scripts/game.gd",
+            "to": "assets/audio/sfx/pickup.wav",
+            "kind": "script_ref"
+          },
+          {
+            "from": "scripts/game.gd",
+            "to": "assets/audio/sfx/wave.wav",
+            "kind": "script_ref"
+          },
+          {
+            "from": "scripts/game.gd",
+            "to": "assets/audio/sfx/ui.wav",
+            "kind": "script_ref"
+          },
+          {
+            "from": "scripts/game.gd",
+            "to": "assets/audio/sfx/boss_phase.wav",
+            "kind": "script_ref"
+          },
+          {
+            "from": "scripts/game.gd",
+            "to": "assets/audio/sfx/victory.wav",
+            "kind": "script_ref"
+          },
+          {
+            "from": "scripts/game.gd",
+            "to": "assets/audio/sfx/defeat.wav",
+            "kind": "script_ref"
+          },
+          {
+            "from": "scripts/game.gd",
+            "to": "assets/audio/music/title.wav",
+            "kind": "script_ref"
+          },
+          {
+            "from": "scripts/game.gd",
+            "to": "assets/audio/music/combat.wav",
+            "kind": "script_ref"
+          },
+          {
+            "from": "scripts/game.gd",
+            "to": "assets/audio/music/boss.wav",
+            "kind": "script_ref"
+          }
+        ],
+        "signals": [],
+        "missing": [],
+        "cycles": [],
+        "orphan_scenes": []
+      },
+      "name": "graph",
+      "type": "project_graph",
+      "duration_ms": 8.297,
+      "required": true
+    },
+    {
+      "status": "ok",
+      "errors": [],
+      "ui": {
+        "schema": 1,
+        "viewport": [
+          520.0,
+          447.0
+        ],
+        "controls": 16,
+        "visible_controls": 16,
+        "text_controls": 8,
+        "hud_ratio": 0.2404,
+        "issues": [],
+        "ok": true
+      },
+      "name": "hud",
+      "type": "ui_audit",
+      "duration_ms": 0.547,
+      "required": true
+    }
+  ],
+  "failed": []
+}

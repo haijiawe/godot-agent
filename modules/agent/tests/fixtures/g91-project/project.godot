@@ -1,0 +1,13 @@
+; Engine configuration file.
+; G91 MultiMesh tool fixture.
+
+config_version=5
+
+[application]
+
+config/name="G91 MultiMesh"
+config/features=PackedStringArray("4.8")
+
+[rendering]
+
+renderer/rendering_method="gl_compatibility"

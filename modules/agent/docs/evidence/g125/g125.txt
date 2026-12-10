@@ -1,0 +1,3 @@
+G125_LOG=C:\Users\MSUser\AppData\Local\Temp\g125-quota-fkmt4_ns\run1.log
+G125_QUOTA_DURABILITY=PASS
+G125_RESULT=PASS

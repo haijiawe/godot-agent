@@ -1,0 +1,570 @@
+@tool
+extends EditorPlugin
+
+# G166 layout probe: the Workbench must read as an agent workspace, not a stack
+# of form rows. The TabContainer stays as the stable node contract, but its tab
+# bar is hidden and a two-row workspace switcher drives it.
+
+var failures: Array = []
+var base: Control
+
+const EXPECTED_TITLES := ["对话", "团队", "审批", "资源", "任务", "活动", "问题", "审阅"]
+const PAGE_KEYS := ["Approvals", "Resources", "Tasks", "Activity", "Problems", "Diff", "Team"]
+
+
+func _check(condition: bool, name: String, detail: Variant = {}) -> void:
+	if condition:
+		print("G166_PASS=", name)
+	else:
+		failures.append(name)
+		print("G166_FAIL=", name, " ", JSON.stringify(detail))
+
+
+func _cmdline_value(prefix: String) -> String:
+	for arg in OS.get_cmdline_args():
+		if arg.begins_with(prefix):
+			return arg.substr(prefix.length())
+	return ""
+
+
+func _find_control(root: Node, name: String) -> Control:
+	if root == null:
+		return null
+	var control := root as Control
+	if control != null and String(control.name) == name:
+		return control
+	for child in root.get_children():
+		var found := _find_control(child, name)
+		if found != null:
+			return found
+	return null
+
+
+func _find_class_owner(root: Node, type_name: String) -> Node:
+	if root == null:
+		return null
+	if root.get_class() == type_name:
+		return root
+	for child in root.get_children():
+		var found := _find_class_owner(child, type_name)
+		if found != null:
+			return found
+	return null
+
+
+func _finish(code: int) -> void:
+	print("G166_FAILURES=", failures.size())
+	print("G166_RESULT=", "PASS" if failures.is_empty() else "FAIL")
+	get_tree().quit(code if failures.is_empty() else 2)
+
+
+func _save_shot(prefix: String, check_name: String) -> void:
+	var shot := _cmdline_value(prefix)
+	if shot.is_empty():
+		return
+	var image := base.get_viewport().get_texture().get_image()
+	var error := image.save_png(shot)
+	_check(error == OK, check_name, error)
+
+
+func _save_window_shot(prefix: String, check_name: String, window: Window) -> void:
+	var shot := _cmdline_value(prefix)
+	if shot.is_empty() or window == null:
+		return
+	var image := window.get_texture().get_image()
+	var error := image.save_png(shot)
+	_check(error == OK, check_name, error)
+
+
+func _enter_tree() -> void:
+	call_deferred("_run")
+
+
+func _run() -> void:
+	var fs = EditorInterface.get_resource_filesystem()
+	var waited := 0
+	while fs != null and fs.is_scanning() and waited < 600:
+		await get_tree().process_frame
+		waited += 1
+	for i in range(30):
+		await get_tree().process_frame
+
+	base = EditorInterface.get_base_control()
+	var host = Engine.get_singleton("AgentHost")
+	_check(host != null, "host_present")
+	if host == null:
+		_finish(2)
+		return
+	var mode: Dictionary = host.set_work_mode("engine")
+	_check(bool(mode.get("ok", false)), "engine_mode_set", mode)
+	for i in range(40):
+		await get_tree().process_frame
+
+	var brand := _find_control(base, "AgentBrand") as Label
+	_check(brand != null and brand.text == "智能体", "brand_chinese", brand.text if brand != null else "missing")
+	var float_button := _find_control(base, "WorkbenchFloat") as Button
+	_check(float_button == null, "float_button_removed", float_button.text if float_button != null else "removed")
+
+	var tabs := _find_control(base, "WorkbenchTabs") as TabContainer
+	_check(tabs != null, "tabs_present")
+	if tabs == null:
+		_finish(2)
+		return
+	_check(not tabs.are_tabs_visible(), "tabs_bar_hidden")
+	var titles: Array = []
+	for i in range(tabs.get_tab_count()):
+		titles.append(tabs.get_tab_title(i))
+	_check(titles == EXPECTED_TITLES, "tabs_chinese_titles", titles)
+
+	var nav := _find_control(base, "WorkbenchNav") as GridContainer
+	_check(nav != null, "nav_present")
+	if nav == null:
+		_finish(2)
+		return
+	_check(nav.get_child_count() == 8, "nav_button_count", nav.get_child_count())
+	_check(nav.columns == 8, "nav_single_row", nav.columns)
+	_check(nav.size.y < 40.0, "nav_compact_height", nav.size)
+	var nav_chat := nav.get_child(0) as Button
+	var nav_team := nav.get_child(1) as Button
+	_check(nav_chat != null and nav_chat.button_pressed, "nav_starts_on_chat")
+	_check(tabs.current_tab == 0, "tabs_start_on_chat", tabs.current_tab)
+
+	if nav_team != null:
+		nav_team.emit_signal("pressed")
+	for i in range(4):
+		await get_tree().process_frame
+	_check(tabs.current_tab == 1, "nav_switches_team", tabs.current_tab)
+	_check(nav_team != null and nav_team.button_pressed, "nav_team_selected")
+
+	var context_bar := _find_control(base, "WorkbenchContextBar")
+	var context_text := _find_control(base, "WorkbenchContextText") as Label
+	_check(context_bar != null and context_bar.visible, "team_context_bar_visible")
+	if context_bar != null:
+		_check(context_bar.size.x > 300.0, "team_context_bar_full_width", context_bar.size)
+	if context_text != null:
+		_check(context_text.text.find("最近对话") >= 0, "team_context_text_present", context_text.text)
+		_check(context_text.size.x > 200.0, "team_context_text_width", context_text.size)
+	var team_badge := _find_control(base, "ChatTeamBadge") as Button
+	_check(team_badge != null, "team_badge_present")
+
+	var sidebar := _find_control(base, "ChatSidebar") as Control
+	_check(sidebar != null, "chat_sidebar_present")
+	_check(_find_control(base, "ChatComposer") != null, "chat_composer_present")
+	var header_panel := _find_control(base, "AgentHeader") as Control
+	_check(header_panel != null and header_panel.size.y >= 40.0 and header_panel.size.y <= 54.0,
+			"g199_header_compact", header_panel.size if header_panel != null else "missing")
+	var session_title := _find_control(base, "ChatSessionTitle") as Label
+	print("G166_TITLE size=", session_title.size if session_title != null else "missing",
+			" text=[", session_title.text if session_title != null else "missing", "]")
+	_check(session_title != null and not session_title.text.strip_edges().is_empty(),
+			"g199_session_title", session_title.text if session_title != null else "missing")
+	# A shrunken Label with ellipsis can collapse to an empty glyph run; a real
+	# column is what keeps the session title actually painted in the header.
+	_check(session_title != null and session_title.size.x >= 100.0,
+			"g210_session_title_visible", session_title.size if session_title != null else "missing")
+	var header_more := _find_control(base, "AgentHeaderMore") as MenuButton
+	var preference_item := false
+	if header_more != null:
+		var more_popup := header_more.get_popup()
+		for i in range(more_popup.item_count):
+			if more_popup.get_item_text(i) == "审批偏好":
+				preference_item = true
+				break
+	_check(preference_item, "g205_preference_menu_item")
+	# G218: the preference entry must produce a real, sized popup, not only a
+	# menu label. Close it before the workbench menu assertion below.
+	if header_more != null:
+		header_more.get_popup().id_pressed.emit(8)
+		for i in range(3):
+			await get_tree().process_frame
+		var preference_popup := base.find_child("PreferencePopup", true, false) as PopupPanel
+		_check(preference_popup != null and preference_popup.visible,
+				"g218_preference_popup_visible")
+		if preference_popup != null:
+			print("G218_PREF_SIZE=", preference_popup.size)
+			var headless := DisplayServer.get_name() == "headless"
+			_check(headless or (preference_popup.size.x >= 380.0 and preference_popup.size.y >= 240.0),
+					"g218_preference_popup_sized", preference_popup.size)
+			var preference_body := preference_popup.find_child("PreferencePopupBody", true, false) as Control
+			if preference_body != null:
+				print("G218_PREF_BODY size=", preference_body.size, " min=", preference_body.get_combined_minimum_size())
+				for child in preference_body.get_children():
+					print("G218_PREF_CHILD ", child.name, " min=", child.get_combined_minimum_size(), " size=", child.size)
+			_check(preference_body != null and preference_body.size.x >= 340.0,
+					"g218_preference_popup_body", preference_body.size if preference_body != null else "missing")
+			_save_window_shot("--g166-shot-preference=", "g218_preference_shot_saved", preference_popup)
+			preference_popup.hide()
+			for i in range(2):
+				await get_tree().process_frame
+	# G208: one vertical workbench surface replaces the ninth-tab instinct.
+	var workbench_surface := _find_control(base, "WorkbenchSurface") as Control
+	_check(workbench_surface != null and not workbench_surface.visible, "g208_workbench_surface_present")
+	var workbench_auto := _find_control(base, "WorkbenchAutoResume") as CheckButton
+	_check(workbench_auto != null and workbench_auto.button_pressed, "g208_workbench_auto_resume")
+	_check(_find_control(base, "WorkbenchTaskProgress") != null, "g209_workbench_progress_present")
+	_check(_find_control(base, "WorkbenchQueueCardAction") != null, "g209_workbench_queue_action")
+	_check(_find_control(base, "WorkbenchTeamRows") != null, "g212_team_rows_present")
+	var workbench_next := _find_control(base, "WorkbenchNextAction") as Button
+	_check(workbench_next != null and workbench_next.visible and workbench_next.text == "运行",
+			"g209_workbench_next_present")
+	if header_more != null and workbench_surface != null:
+		header_more.get_popup().id_pressed.emit(9)
+		for i in range(2):
+			await get_tree().process_frame
+		_check(workbench_surface.visible and not tabs.visible, "g208_workbench_opens_context_view")
+		_save_shot("--g166-shot-workbench=", "g208_workbench_shot_saved")
+		var workbench_back := _find_control(workbench_surface, "WorkbenchBack") as Button
+		_check(workbench_back != null, "g208_workbench_back_present")
+		if workbench_back != null:
+			workbench_back.pressed.emit()
+			for i in range(2):
+				await get_tree().process_frame
+			_check(not workbench_surface.visible and tabs.visible and tabs.current_tab == 0,
+					"g208_workbench_back_returns_to_chat")
+	var nav_panel := _find_control(base, "WorkbenchNavPanel") as Control
+	_check(nav_panel != null and not nav_panel.visible, "g199_nav_visual_hidden")
+	var sidebar_probe := _find_control(base, "ChatSidebar") as Control
+	_check(sidebar_probe != null and not sidebar_probe.visible, "g199_history_starts_hidden")
+	var history_overlay := _find_control(base, "ChatHistoryOverlay") as Control
+	var history_drawer := _find_control(base, "ChatHistoryDrawer") as Control
+	_check(history_overlay != null and not history_overlay.visible, "g199_history_overlay_hidden")
+	_check(_find_control(base, "ChatHistoryScrim") != null, "g199_history_scrim_present")
+	var history_probe := _find_control(base, "ChatHistoryButton") as Button
+	_check(history_probe != null, "g199_history_button_present")
+	if history_probe != null and sidebar_probe != null:
+		history_probe.emit_signal("pressed")
+		for i in range(4):
+			await get_tree().process_frame
+		_check(sidebar_probe.visible, "g199_history_toggle_shows")
+		_check(history_drawer != null and history_drawer.size.x > 300.0
+				and history_drawer.size.y > 400.0, "g199_history_drawer_size",
+				history_drawer.size if history_drawer != null else "missing")
+		var history_items := _find_control(base, "ChatHistoryList") as Control
+		_check(history_items != null and history_items.get_child_count() > 0,
+				"g199_history_list_items",
+				history_items.get_child_count() if history_items != null else "missing")
+		_save_shot("--g166-shot-history=", "shot_history_saved")
+		history_probe.emit_signal("pressed")
+		for i in range(4):
+			await get_tree().process_frame
+		_check(not sidebar_probe.visible, "g199_history_toggle_hides")
+	var model_probe := _find_control(base, "ChatModelButton") as Button
+	var toolbar_probe := _find_control(base, "ChatComposerToolbar") as HBoxContainer
+	var tier_probe := _find_control(base, "AgentTierButton") as MenuButton
+	_check(toolbar_probe != null, "g199_composer_toolbar_present")
+	var pending_probe := _find_control(base, "PendingChangesBar") as Control
+	_check(pending_probe != null and not pending_probe.visible, "g199_pending_bar_hidden")
+	var changes_probe := _find_control(base, "ChatChangesBar") as Control
+	_check(changes_probe != null and not changes_probe.visible, "g199_changes_bar_hidden")
+	if toolbar_probe != null:
+		_check(tier_probe != null and tier_probe.get_parent() == toolbar_probe,
+				"g199_tier_in_composer")
+		_check(model_probe != null and model_probe.get_parent() == toolbar_probe,
+				"g199_model_in_composer")
+		_check(model_probe != null and model_probe.visible and model_probe.size.x > 60.0,
+				"g199_model_visible", model_probe.size if model_probe != null else "missing")
+	print("G166_MODEL vis=", model_probe.visible if model_probe != null else "missing",
+			" text=", model_probe.text if model_probe != null else "missing",
+			" rect=", model_probe.get_global_rect() if model_probe != null else "missing",
+			" toolbar_children=", toolbar_probe.get_child_count() if toolbar_probe != null else "missing")
+	var game_context := _find_control(base, "GameContextBar") as Control
+	_check(game_context != null and game_context.visible and game_context.size.x > 300.0,
+			"game_context_bar_present", game_context.size if game_context != null else "missing")
+	var game_scene := _find_control(base, "GameContextScene") as Label
+	var game_selection := _find_control(base, "GameContextSelection") as Label
+	var game_script := _find_control(base, "GameContextScript") as Label
+	_check(game_scene != null and not game_scene.text.strip_edges().is_empty()
+			and game_selection != null and not game_selection.text.strip_edges().is_empty()
+			and game_script != null and not game_script.text.strip_edges().is_empty(),
+			"game_context_labels", [game_scene.text if game_scene != null else "missing",
+			game_selection.text if game_selection != null else "missing",
+			game_script.text if game_script != null else "missing"])
+	var context_chips := 0
+	for chip_name in ["GameContextSceneChip", "GameContextSelectionChip", "GameContextScriptChip"]:
+		if _find_control(base, chip_name) != null:
+			context_chips += 1
+	_check(context_chips == 3, "game_context_chip_count", context_chips)
+	var action_menu := _find_control(base, "ChatActionMenu") as MenuButton
+	_check(action_menu != null and action_menu.get_popup().item_count == 6,
+			"game_action_count", action_menu.get_popup().item_count if action_menu != null else "missing")
+	var chat_input := _find_control(base, "ChatInput") as TextEdit
+	_check(chat_input != null and chat_input.custom_minimum_size.y >= 44,
+			"g199_chat_input_multiline", chat_input.custom_minimum_size.y if chat_input != null else "missing")
+	if chat_input != null:
+		print("G231_INPUT_RECT=", chat_input.get_global_rect(), " visible=", chat_input.is_visible_in_tree())
+		# G231: a long draft grows the composer instead of hiding its first lines,
+		# but stops at a ceiling so the transcript keeps usable height.
+		var draft := ""
+		for i in range(8):
+			draft += "line %d\n" % i
+		chat_input.text = draft
+		for i in range(4):
+			await get_tree().process_frame
+		var grown := chat_input.size.y
+		_check(grown > 60.0 and grown <= 181.0, "g231_composer_grows", grown)
+		draft = ""
+		for i in range(40):
+			draft += "line %d\n" % i
+		chat_input.text = draft
+		for i in range(4):
+			await get_tree().process_frame
+		var capped := chat_input.size.y
+		_check(capped <= 181.0 and capped >= 140.0, "g231_composer_capped", capped)
+		chat_input.text = ""
+		for i in range(2):
+			await get_tree().process_frame
+	var session_meta := _find_control(base, "ChatSessionMeta") as Label
+	_check(session_meta != null and not session_meta.text.strip_edges().is_empty(),
+			"g199_session_meta_present", session_meta.text if session_meta != null else "missing")
+	_check(action_menu != null and action_menu.get_popup().item_count == 6,
+			"g199_action_menu_present", action_menu.get_popup().item_count if action_menu != null else "missing")
+	var composer_hint := _find_control(base, "ComposerHint") as Label
+	_check(composer_hint != null and composer_hint.text.find("Enter") >= 0,
+			"g199_composer_hint_present", composer_hint.text if composer_hint != null else "missing")
+	var changes_detail := _find_control(base, "ChatChangesDetail") as Label
+	_check(changes_detail != null, "g199_changes_detail_present",
+			"present" if changes_detail != null else "missing")
+	var revert_all := _find_control(base, "ChatChangesRevertAll") as Button
+	_check(revert_all != null and revert_all.text == "全部撤销", "g207_revert_button_present")
+	var team_strip := _find_control(base, "ChatTeamStrip") as PanelContainer
+	_check(team_strip != null and not team_strip.visible,
+			"g199_team_strip_present", "hidden" if team_strip != null else "missing")
+	var approval_card := _find_control(base, "ApprovalCard") as PanelContainer
+	_check(approval_card != null and not approval_card.visible,
+			"g199_approval_card_present", "hidden" if approval_card != null else "missing")
+	var chat_main_box := _find_control(base, "ChatMain") as Control
+	_check(approval_card != null and chat_main_box != null and approval_card.get_parent() == chat_main_box,
+			"g207_approval_pinned")
+	var action_two := action_menu.get_popup() if action_menu != null else null
+	if chat_input != null and action_two != null:
+		chat_input.text = ""
+		action_two.emit_signal("id_pressed", 2)
+		_check(chat_input.text.find("工程上下文") >= 0 and chat_input.text.find("可玩") >= 0,
+				"game_action_prompt", chat_input.text)
+		chat_input.text = ""
+	var chat_status := _find_control(base, "ChatStatus") as Label
+	if chat_status != null:
+		chat_status.text = ""
+	var attach := _find_control(base, "GameContextAttach") as Button
+	if chat_input != null and attach != null:
+		chat_input.text = ""
+		attach.emit_signal("pressed")
+		_check(chat_input.text.find("工程上下文") >= 0, "game_context_attach", chat_input.text)
+		chat_input.text = ""
+	var empty_grid := _find_control(base, "ChatEmptyGrid") as GridContainer
+	_check(empty_grid != null and empty_grid.get_child_count() == 4, "chat_empty_capability_cards",
+			empty_grid.get_child_count() if empty_grid != null else "missing")
+	var chat_main_size := _find_control(base, "ChatMain") as Control
+	var chat_empty_size := _find_control(base, "ChatEmpty") as Control
+	var composer_control := _find_control(base, "ChatComposer") as Control
+	if chat_main_size != null and chat_empty_size != null and composer_control != null:
+		print("G166_SIZE chat_main=", chat_main_size.size, " empty=", chat_empty_size.size,
+				" composer=", composer_control.size, " pos=", composer_control.position)
+
+	var headers_ok := true
+	for key in PAGE_KEYS:
+		var title := _find_control(base, "PageTitle_" + key) as Label
+		if title == null or title.text.strip_edges().is_empty():
+			headers_ok = false
+			print("G166_HEADER_MISSING=", key)
+	_check(headers_ok, "page_headers_present", PAGE_KEYS)
+
+	tabs.current_tab = 1
+	for i in range(24):
+		await get_tree().process_frame
+	var cards := _find_control(base, "AgentsRosterCards") as GridContainer
+	_check(cards != null, "team_cards_present")
+	if cards != null:
+		_check(cards.columns == 2, "team_cards_two_columns", cards.columns)
+		_check(cards.get_child_count() >= 6, "team_cards_roster", cards.get_child_count())
+		print("G166_SIZE cards=", cards.size, " first=", (cards.get_child(0) as Control).size)
+		var engine_card: Control = null
+		for card in cards.get_children():
+			if String(card.get_meta("role", "")) == "engine-core":
+				engine_card = card as Control
+				break
+		_check(engine_card != null, "team_engine_core_card")
+		if engine_card != null:
+			var role_name := engine_card.get_node_or_null("CardBody/RoleName") as Label
+			var role_task := engine_card.get_node_or_null("CardBody/RoleTask") as Label
+			_check(role_name != null and role_name.text == "引擎核心", "team_card_role_chinese",
+					role_name.text if role_name != null else "missing")
+			_check(role_task != null and not role_task.text.is_empty(), "team_card_task_line",
+					role_task.text if role_task != null else "missing")
+
+	# Screenshots are taken only in headful runs. Chat first; team second so the
+	# evidence has both the conversation empty state and the roster layout.
+	tabs.current_tab = 0
+	for i in range(26):
+		await get_tree().process_frame
+	var body_scroll := _find_control(base, "ChatBodyScroll") as ScrollContainer
+	var body_box := _find_control(base, "ChatBody") as Control
+	var cards_box := _find_control(base, "ChatCards") as Control
+	var cards_host := cards_box.get_parent() if cards_box != null else null
+	var cards_under_body := body_box != null and (cards_host == body_box or
+			(cards_host != null and cards_host.get_name() == "ChatCardsMargin" and cards_host.get_parent() == body_box))
+	_check(cards_box != null and body_box != null and cards_under_body,
+			"g206_single_scroll")
+	var empty_box := _find_control(base, "ChatEmpty") as Control
+	var status_label := _find_control(base, "ChatStatus") as Control
+	var status_bar := _find_control(base, "ChatStatusBar") as Control
+	var composer_box := _find_control(base, "ChatComposer") as Control
+	var shell_box := _find_control(base, "ChatShell") as Control
+	var tab_box := _find_control(base, "Chat") as Control
+	var main_box := _find_control(base, "ChatMain") as Control
+	print("G166_CHATBOX tabs=", tabs.size, " tab=", tab_box.size if tab_box != null else "missing",
+			" shell=", shell_box.size if shell_box != null else "missing",
+			" main=", main_box.size if main_box != null else "missing",
+			" sidebar=", sidebar.size if sidebar != null else "missing")
+	print("G166_CHATBODY scroll=", body_scroll.size if body_scroll != null else "missing",
+			" pos=", body_scroll.position if body_scroll != null else "missing",
+			" body=", body_box.size if body_box != null else "missing",
+			" empty_vis=", empty_box.visible if empty_box != null else "missing",
+			" empty=", empty_box.size if empty_box != null else "missing",
+			" status_vis=", status_label.visible if status_label != null else "missing",
+			" status_pos=", status_label.position if status_label != null else "missing",
+			" composer_pos=", composer_box.position if composer_box != null else "missing")
+
+	if body_scroll != null and composer_box != null:
+		var chat_bar := body_scroll.get_v_scroll_bar()
+		var chat_content := body_scroll.get_child(0) as Control
+		var chat_overflow := chat_content != null and chat_content.size.y > body_scroll.size.y + 1.0
+		_check(not chat_overflow or chat_bar.max_value > chat_bar.page + 1.0, "chat_body_scrolls",
+				{"max": chat_bar.max_value, "page": chat_bar.page, "overflow": chat_overflow})
+		var visible_rect := tabs.get_global_rect()
+		var composer_rect := composer_box.get_global_rect()
+		_check(composer_rect.position.y >= visible_rect.position.y - 1.0
+				and composer_rect.end.y <= visible_rect.end.y + 2.0,
+				"chat_composer_visible", {"composer": composer_rect, "viewport": visible_rect})
+		_check(status_bar != null and status_bar.visible, "chat_statusbar_present")
+		var status_meta := _find_control(base, "ChatStatusMeta") as Label
+		_check(status_meta != null and status_meta.visible and status_meta.text.find("上下文") >= 0
+				and status_meta.text.find("个文件") >= 0, "chat_status_meta_present",
+				status_meta.text if status_meta != null else "missing")
+		if status_bar != null:
+			var status_rect := status_bar.get_global_rect()
+			_check(status_rect.position.y >= composer_rect.end.y - 1.0,
+					"chat_status_below_composer", {"status": status_rect, "composer": composer_rect})
+
+	_save_shot("--g166-shot-chat=", "shot_chat_saved")
+
+	tabs.current_tab = 7
+	for i in range(8):
+		await get_tree().process_frame
+	var review_list := _find_control(base, "ReviewFiles") as ItemList
+	_check(review_list != null, "g199_review_files_present")
+	_check(_find_control(base, "ReviewStatus") != null, "g199_review_status_present")
+	var review_split := _find_control(base, "ReviewSplit") as HSplitContainer
+	_check(review_split != null and review_split.get_child_count() == 2,
+			"g199_review_split_present", review_split.get_child_count() if review_split != null else "missing")
+	var review_selected := _find_control(base, "ReviewSelected") as Label
+	_check(review_selected != null and not review_selected.text.strip_edges().is_empty(),
+			"g199_review_selected_present", review_selected.text if review_selected != null else "missing")
+	var review_keep := _find_control(base, "ReviewKeep") as Button
+	_check(review_keep != null and review_keep.text.begins_with("应用") and review_keep.disabled,
+			"g220_review_apply_state",
+			{"text": review_keep.text if review_keep != null else "missing",
+			"disabled": review_keep.disabled if review_keep != null else "missing"})
+	var review_ask := _find_control(base, "ReviewAsk") as Button
+	_check(review_ask != null and review_ask.text == "对差异提问" and review_ask.disabled,
+			"g221_review_ask_state",
+			{"text": review_ask.text if review_ask != null else "missing",
+			"disabled": review_ask.disabled if review_ask != null else "missing"})
+	_save_shot("--g166-shot-review=", "shot_review_saved")
+
+	tabs.current_tab = 1
+	for i in range(26):
+		await get_tree().process_frame
+	var team_scroll := _find_control(base, "TeamScroll") as ScrollContainer
+	var team_log := _find_control(base, "AgentsLog") as Control
+	if team_scroll != null and team_log != null:
+		var team_bar := team_scroll.get_v_scroll_bar()
+		var team_content := team_scroll.get_child(0) as Control
+		var team_overflow := team_content != null and team_content.size.y > team_scroll.size.y + 1.0
+		if team_overflow:
+			team_scroll.scroll_vertical = int(team_bar.max_value - team_bar.page)
+			for i in range(4):
+				await get_tree().process_frame
+		_check(not team_overflow or team_scroll.scroll_vertical > 0, "team_scrolls",
+				{"max": team_bar.max_value, "page": team_bar.page, "scroll": team_scroll.scroll_vertical, "overflow": team_overflow})
+		var team_rect := team_scroll.get_global_rect()
+		var log_rect := team_log.get_global_rect()
+		_check(log_rect.position.y < team_rect.end.y and log_rect.end.y > team_rect.position.y,
+				"team_log_reachable", {"log": log_rect, "viewport": team_rect})
+		team_scroll.scroll_vertical = 0
+		for i in range(2):
+			await get_tree().process_frame
+	_save_shot("--g166-shot-team=", "shot_team_saved")
+
+	# G180: the workbench is part of the editor dock, not a floating window.
+	_check(_find_control(base, "WorkbenchSidecar") == null, "sidecar_removed")
+	var dock := _find_class_owner(base, "AgentDock")
+	print("G166_DOCK class=", dock.get_class() if dock != null else "missing",
+			" side=", dock.call("is_side_locked") if dock != null else "missing",
+			" slot=", dock.get("default_slot") if dock != null else "missing")
+	_check(dock != null and dock.get("side_locked") == true, "dock_side_locked")
+	_check(dock != null and dock.call("is_dock_slot_allowed", 1) == false, "dock_left_slot_blocked")
+	_check(dock != null and dock.call("is_dock_slot_allowed", 4) == true, "dock_right_slot_allowed")
+	_check(base.get_window() == tabs.get_window(), "dock_same_window")
+	var base_rect := base.get_global_rect()
+	var tabs_rect := tabs.get_global_rect()
+	_check(tabs_rect.get_center().x > base_rect.get_center().x, "dock_on_right_side",
+			{"dock_center": tabs_rect.get_center().x, "editor_center": base_rect.get_center().x})
+
+	# G199: permission uses outcome language in the composer toolbar. Three
+	# primary choices stay on the menu; read-only is an advanced footer item.
+	var tier_button := _find_control(base, "AgentTierButton") as MenuButton
+	_check(tier_button != null, "tier_button_present")
+	if tier_button != null:
+		var tier_popup := tier_button.get_popup()
+		var tier_labels: Array = []
+		for i in range(tier_popup.get_item_count()):
+			tier_labels.append(tier_popup.get_item_text(i))
+		_check(tier_popup.get_item_count() == 3 and tier_labels == [
+			"始终询问", "自动审批", "全部允许"
+		], "tier_chinese_menu", tier_labels)
+		var initial_tier := String(host.get_snapshot().get("tier", ""))
+		_check(initial_tier == "danger", "tier_initial_danger", initial_tier)
+		_check(tier_button.text.begins_with("自动审批"), "tier_badge_danger", tier_button.text)
+
+		header_more.get_popup().id_pressed.emit(10)
+		for i in range(6):
+			await get_tree().process_frame
+		var read_tier := String(host.get_snapshot().get("tier", ""))
+		var read_tools := (host.get_snapshot().get("tools", []) as Array).size()
+		_check(read_tier == "read-only", "tier_switch_readonly", read_tier)
+		_check(tier_button.text.begins_with("只读"), "tier_badge_readonly", tier_button.text)
+
+		tier_popup.emit_signal("id_pressed", 1)
+		for i in range(6):
+			await get_tree().process_frame
+		var write_tier := String(host.get_snapshot().get("tier", ""))
+		var write_tools := (host.get_snapshot().get("tools", []) as Array).size()
+		_check(write_tier == "write", "tier_switch_write", write_tier)
+		_check(tier_button.text.begins_with("始终询问"), "tier_badge_write", tier_button.text)
+		_check(write_tools > read_tools, "tier_write_tools_expand",
+				{"read_only": read_tools, "write": write_tools})
+
+		var full_dialog := base.find_child("FullTierDialog", true, false) as ConfirmationDialog
+		_check(full_dialog != null, "tier_full_confirm_present")
+		if full_dialog != null:
+			tier_popup.emit_signal("id_pressed", 3)
+			for i in range(4):
+				await get_tree().process_frame
+			_check(String(host.get_snapshot().get("tier", "")) == "write",
+					"tier_full_waits_for_confirm", host.get_snapshot().get("tier", ""))
+			full_dialog.confirmed.emit()
+			for i in range(4):
+				await get_tree().process_frame
+			_check(String(host.get_snapshot().get("tier", "")) == "full",
+					"tier_full_confirmed", host.get_snapshot().get("tier", ""))
+			full_dialog.hide()
+
+		header_more.get_popup().id_pressed.emit(10)
+		for i in range(6):
+			await get_tree().process_frame
+		_check(String(host.get_snapshot().get("tier", "")) == "read-only",
+				"tier_switch_readonly_again", host.get_snapshot().get("tier", ""))
+		_check(tier_button.text.begins_with("只读"), "tier_badge_readonly_again", tier_button.text)
+
+	_finish(0)

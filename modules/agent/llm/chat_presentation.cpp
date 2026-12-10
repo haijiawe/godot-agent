@@ -1,0 +1,521 @@
+#include "llm/chat_presentation.h"
+
+#include "core/io/json.h"
+
+namespace agent {
+
+namespace {
+
+Dictionary _card(const String &p_kind, const String &p_role, const String &p_title, const String &p_content, const String &p_status) {
+	Dictionary card;
+	card["kind"] = p_kind;
+	card["role"] = p_role;
+	card["title"] = p_title;
+	card["content"] = p_content;
+	card["status"] = p_status;
+	card["tool"] = String();
+	card["args"] = Dictionary();
+	card["call_id"] = String();
+	card["collapsed"] = false;
+	return card;
+}
+
+String _trim_text(const String &p_text, int p_limit) {
+	const String text = p_text.strip_edges();
+	if (text.length() <= p_limit) {
+		return text;
+	}
+	return text.substr(0, p_limit) + String::utf8("\n…（已截断，共 ") + itos(text.length()) + String::utf8(" 字符）");
+}
+
+// Tool messages and engine errors are English by contract. The card is the
+// user-facing surface, so only Chinese payloads pass through unchanged; known
+// error codes get a Chinese label and everything else falls back to a generic
+// Chinese sentence. Raw JSON stays available in the card detail view.
+bool _has_cjk(const String &p_text) {
+	for (int i = 0; i < p_text.length(); i++) {
+		const char32_t c = p_text[i];
+		if ((c >= 0x3400 && c <= 0x4DBF) || (c >= 0x4E00 && c <= 0x9FFF) ||
+				(c >= 0x3000 && c <= 0x303F) || (c >= 0xFF00 && c <= 0xFFEF)) {
+			return true;
+		}
+	}
+	return false;
+}
+
+String _error_code_label(const String &p_code) {
+	if (p_code == "invalid_params") {
+		return String::utf8("参数不正确");
+	}
+	if (p_code == "not_found") {
+		return String::utf8("未找到目标");
+	}
+	if (p_code == "precondition_failed") {
+		return String::utf8("前置条件不满足");
+	}
+	if (p_code == "conflict") {
+		return String::utf8("操作冲突");
+	}
+	if (p_code == "permission_denied" || p_code == "policy_denied") {
+		return String::utf8("权限不足");
+	}
+	if (p_code == "not_visible") {
+		return String::utf8("当前权限不可见");
+	}
+	if (p_code == "unsupported") {
+		return String::utf8("当前模式不支持");
+	}
+	if (p_code == "timeout") {
+		return String::utf8("执行超时");
+	}
+	if (p_code == "busy") {
+		return String::utf8("资源正忙");
+	}
+	if (p_code == "confirmation_required") {
+		return String::utf8("需要确认");
+	}
+	if (p_code == "cancelled") {
+		return String::utf8("已取消");
+	}
+	if (p_code == "path_denied") {
+		return String::utf8("路径不允许");
+	}
+	if (p_code == "stale_handle") {
+		return String::utf8("句柄已失效");
+	}
+	if (p_code == "no_session") {
+		return String::utf8("没有可用会话");
+	}
+	if (p_code == "internal") {
+		return String::utf8("内部错误");
+	}
+	return String();
+}
+
+String _error_card_text(const String &p_text) {
+	const String text = p_text.strip_edges();
+	if (text.is_empty() || _has_cjk(text)) {
+		return text;
+	}
+	if (text.begins_with("LLM is not configured")) {
+		return String::utf8("模型尚未配置，请先在设置中填写接口地址、模型和密钥。");
+	}
+	if (text.begins_with("LLM budget exhausted")) {
+		return String::utf8("模型预算已用尽；请提高预算或新建会话后重试。");
+	}
+	if (text.begins_with("LLM request rate limit reached")) {
+		return String::utf8("模型请求过于频繁，已触发限流；请稍后重试。");
+	}
+	if (text.findn("http") >= 0 || text.findn("request") >= 0 ||
+			text.findn("connect") >= 0 || text.findn("timeout") >= 0 ||
+			text.findn("stream") >= 0) {
+		return String::utf8("模型请求失败，请检查接口地址、密钥和网络后重试。");
+	}
+	return String::utf8("请求失败，请查看运行日志后重试。");
+}
+
+String _terminal_status_message(const Dictionary &p_state) {
+	const String status = String(p_state.get("status", ""));
+	if (status == "repair_budget_exhausted") {
+		return String::utf8("计划修复轮预算已用尽，任务仍未通过验收。请检查失败项后重试。");
+	}
+	if (status == "budget_exceeded") {
+		return String::utf8("模型预算已用尽，下一次模型请求已被阻止。请提高会话预算、降低图片/步数消耗，或新建会话后重试。");
+	}
+	if (status == "max_steps") {
+		const int max_steps = int(p_state.get("max_steps", 0));
+		return vformat(String::utf8("已达到最大步数（%d），对话已停止。请检查当前结果；未完成的部分可缩小请求后重试。"), max_steps);
+	}
+	return String();
+}
+
+bool _has_retryable_user(const Array &p_history) {
+	for (int i = p_history.size() - 1; i >= 0; i--) {
+		if (p_history[i].get_type() != Variant::DICTIONARY) {
+			continue;
+		}
+		const Dictionary message = p_history[i];
+		if (String(message.get("role", "")) != "user") {
+			continue;
+		}
+		const Variant content = message.get("content", Variant());
+		if (content.get_type() == Variant::STRING && !String(content).strip_edges().is_empty()) {
+			return true;
+		}
+	}
+	return false;
+}
+
+Dictionary _parse_object(const String &p_text) {
+	const Variant parsed = JSON::parse_string(p_text);
+	return parsed.get_type() == Variant::DICTIONARY ? Dictionary(parsed) : Dictionary();
+}
+
+Dictionary _parse_call_args(const Dictionary &p_function) {
+	const Variant raw = p_function.get("arguments", Variant());
+	if (raw.get_type() == Variant::DICTIONARY) {
+		return raw;
+	}
+	if (raw.get_type() == Variant::STRING) {
+		return _parse_object(raw);
+	}
+	return Dictionary();
+}
+
+bool _is_image_path(const String &p_path) {
+	const String extension = p_path.get_extension().to_lower();
+	return extension == "png" || extension == "jpg" || extension == "jpeg" || extension == "webp";
+}
+
+String _result_image_path(const Dictionary &p_result) {
+	if (!bool(p_result.get("ok", false))) {
+		return String();
+	}
+	if (p_result.get("data", Variant()).get_type() != Variant::DICTIONARY) {
+		return String();
+	}
+	const Dictionary data = p_result["data"];
+	String path = String(data.get("absolute_path", ""));
+	if (path.is_empty()) {
+		path = String(data.get("path", ""));
+	}
+	if (path.is_empty() && data.get("preview", Variant()).get_type() == Variant::DICTIONARY) {
+		path = String(Dictionary(data["preview"]).get("path", ""));
+	}
+	if (path.is_empty() && data.get("screenshot", Variant()).get_type() == Variant::DICTIONARY) {
+		const Dictionary shot = data["screenshot"];
+		path = String(shot.get("absolute_path", ""));
+		if (path.is_empty()) {
+			path = String(shot.get("path", ""));
+		}
+	}
+	return _is_image_path(path) ? path : String();
+}
+
+String _result_status(const Dictionary &p_result) {
+	if (p_result.is_empty()) {
+		return "pending";
+	}
+	const String code = String(p_result.get("code", ""));
+	if (code == "rejected_by_user") {
+		return "rejected";
+	}
+	if (code == "approval_expired") {
+		return "expired";
+	}
+	if (code == "cancelled") {
+		return "failed";
+	}
+	return bool(p_result.get("ok", false)) ? "ok" : "failed";
+}
+
+String _result_summary(const Dictionary &p_result) {
+	if (p_result.is_empty()) {
+		return String::utf8("等待工具结果…");
+	}
+	const String message = String(p_result.get("message", ""));
+	const String code = String(p_result.get("code", ""));
+	if (!message.is_empty() && _has_cjk(message)) {
+		return message;
+	}
+	if (code == "rejected_by_user") {
+		return String::utf8("已拒绝执行");
+	}
+	if (code == "approval_expired") {
+		return String::utf8("批准已过期，工具未执行");
+	}
+	if (code == "cancelled") {
+		return String::utf8("已取消");
+	}
+	if (bool(p_result.get("ok", false))) {
+		return String::utf8("已完成");
+	}
+	const String label = _error_code_label(code);
+	return label.is_empty() ? String::utf8("执行失败") : label;
+}
+
+String _step_state_icon(const String &p_state) {
+	if (p_state == "done") {
+		return String::utf8("✓");
+	}
+	if (p_state == "failed" || p_state == "skipped") {
+		return String::utf8("✗");
+	}
+	if (p_state == "running") {
+		return String::utf8("…");
+	}
+	return String::utf8("·");
+}
+
+String _task_state_label(const String &p_state) {
+	if (p_state == "planning") {
+		return String::utf8("规划中");
+	}
+	if (p_state == "queued") {
+		return String::utf8("排队中");
+	}
+	if (p_state == "executing" || p_state == "running") {
+		return String::utf8("执行中");
+	}
+	if (p_state == "verifying") {
+		return String::utf8("验收中");
+	}
+	if (p_state == "repairing") {
+		return String::utf8("修复中");
+	}
+	if (p_state == "done") {
+		return String::utf8("完成");
+	}
+	if (p_state == "failed" || p_state == "error") {
+		return String::utf8("失败");
+	}
+	if (p_state == "skipped") {
+		return String::utf8("已跳过");
+	}
+	if (p_state == "pending") {
+		return String::utf8("待执行");
+	}
+	if (p_state == "paused") {
+		return String::utf8("已暂停");
+	}
+	if (p_state == "stopped") {
+		return String::utf8("已停止");
+	}
+	return String::utf8("未知状态");
+}
+
+Array _plan_steps_text(const Dictionary &p_task) {
+	Array lines;
+	const Array steps = p_task.get("steps", Array());
+	for (int i = 0; i < steps.size(); i++) {
+		if (steps[i].get_type() != Variant::DICTIONARY) {
+			continue;
+		}
+		const Dictionary step = steps[i];
+		const String state = String(step.get("state", "pending"));
+		const String intent = String(step.get("intent", ""));
+		const String tool = String(step.get("tool", ""));
+		String line = vformat(String::utf8("  %s %d. [%s] %s"),
+				_step_state_icon(state), i + 1, _task_state_label(state), intent);
+		if (!tool.is_empty()) {
+			line += String::utf8(" · ") + tool;
+		}
+		if (!String(step.get("error_code", "")).is_empty()) {
+			line += String::utf8(" · ") + String(step.get("error_code", ""));
+		}
+		lines.push_back(line);
+	}
+	const Array acceptance = p_task.get("acceptance", Array());
+	for (int i = 0; i < acceptance.size(); i++) {
+		if (acceptance[i].get_type() != Variant::DICTIONARY) {
+			continue;
+		}
+		const Dictionary item = acceptance[i];
+		const bool passed = bool(item.get("passed", false));
+		lines.push_back(vformat(String::utf8("  %s 验收：%s"),
+				passed ? String::utf8("✓") : String::utf8("·"),
+				String(item.get("text", item.get("id", "")))));
+	}
+	return lines;
+}
+
+} // namespace
+
+Array ChatPresentation::build(const Array &p_history, const Dictionary &p_state, const Dictionary &p_task, const Array &p_approvals, const Dictionary &p_tool_aliases) {
+	Array cards;
+
+	// Tool results are separate messages in the provider transcript. Merge them
+	// back into the assistant tool call that produced them.
+	Dictionary tool_results;
+	for (int i = 0; i < p_history.size(); i++) {
+		if (p_history[i].get_type() != Variant::DICTIONARY) {
+			continue;
+		}
+		const Dictionary message = p_history[i];
+		if (String(message.get("role", "")) != "tool") {
+			continue;
+		}
+		const String call_id = String(message.get("tool_call_id", ""));
+		if (!call_id.is_empty()) {
+			tool_results[call_id] = message;
+		}
+	}
+
+	const Dictionary pending_approval = p_state.get("pending_approval", Dictionary());
+	const String pending_call = String(pending_approval.get("call_id", ""));
+	const String phase = String(p_state.get("phase", "idle"));
+
+	for (int i = 0; i < p_history.size(); i++) {
+		if (p_history[i].get_type() != Variant::DICTIONARY) {
+			continue;
+		}
+		const Dictionary message = p_history[i];
+		const String role = String(message.get("role", ""));
+		if (role == "system") {
+			if (i == 0) {
+				continue;
+			}
+			const String content = String(message.get("content", ""));
+			if (!content.is_empty()) {
+				Dictionary card = _card("note", "system", String::utf8("运行提示"), _trim_text(content, 1600), "info");
+				card["collapsed"] = true;
+				cards.push_back(card);
+			}
+			continue;
+		}
+		if (role == "tool") {
+			continue;
+		}
+		if (role == "user") {
+			Dictionary card = _card("message", "user", String::utf8("你"), _trim_text(String(message.get("content", "")), 6000), "info");
+			card["message_index"] = i;
+			cards.push_back(card);
+			continue;
+		}
+		if (role != "assistant") {
+			continue;
+		}
+
+		const String content = String(message.get("content", ""));
+		if (!content.is_empty()) {
+			cards.push_back(_card("message", "assistant", String::utf8("智能体"), _trim_text(content, 6000), "info"));
+		}
+
+		if (message.get("tool_calls", Variant()).get_type() != Variant::ARRAY) {
+			continue;
+		}
+		const Array calls = message["tool_calls"];
+		for (int c = 0; c < calls.size(); c++) {
+			if (calls[c].get_type() != Variant::DICTIONARY) {
+				continue;
+			}
+			const Dictionary call = calls[c];
+			const Dictionary function = call.get("function", Dictionary());
+			const String function_name = String(function.get("name", "?"));
+			const String call_id = String(call.get("id", ""));
+			const String tool_name = String(p_tool_aliases.get(function_name, function_name));
+			const Dictionary args = _parse_call_args(function);
+			Dictionary result;
+			if (!call_id.is_empty() && tool_results.has(call_id)) {
+				const Dictionary tool_message = tool_results[call_id];
+				result = _parse_object(String(tool_message.get("content", "")));
+			}
+			String status = _result_status(result);
+			if (result.is_empty() && call_id == pending_call && phase == "waiting_approval") {
+				status = "pending";
+			}
+
+			Dictionary card = _card("tool", "assistant", tool_name, _result_summary(result), status);
+			card["tool"] = tool_name;
+			card["args"] = args.duplicate(true);
+			card["call_id"] = call_id;
+			card["collapsed"] = true;
+			card["function"] = function_name;
+			// Consecutive calls from the same assistant message form one tool
+			// run. The UI groups them, but the API still exposes one card per
+			// call so existing retry/detail callers stay compatible.
+			card["group_id"] = vformat("assistant:%d", i);
+			const int result_ms = int(result.get("ms", result.get("duration_ms", 0)));
+			if (result_ms > 0) {
+				card["ms"] = result_ms;
+			}
+			const String result_code = String(result.get("code", ""));
+			card["retryable"] = status == "failed" && !call_id.is_empty() &&
+					result_code != "rejected_by_user" && result_code != "cancelled" &&
+					result_code != "confirmation_required";
+			const String image_path = _result_image_path(result);
+			if (!image_path.is_empty()) {
+				card["image_path"] = image_path;
+			}
+			cards.push_back(card);
+		}
+	}
+
+	// Approval history: decisions are not provider messages, so LlmAgent records
+	// them separately and the Workbench renders them next to tool cards.
+	for (int i = 0; i < p_approvals.size(); i++) {
+		if (p_approvals[i].get_type() != Variant::DICTIONARY) {
+			continue;
+		}
+		const Dictionary approval = p_approvals[i];
+		const bool approved = bool(approval.get("approved", false));
+		const bool expired = bool(approval.get("expired", false));
+		Dictionary card = _card("approval", "approval",
+				String(approval.get("tool", "?")),
+				expired ? String::utf8("批准已过期，工具未执行")
+						: (approved ? String::utf8("已允许执行")
+									: String(approval.get("reason", String::utf8("已拒绝执行")))),
+				expired ? "expired" : (approved ? "approved" : "rejected"));
+		card["tool"] = String(approval.get("tool", ""));
+		card["args"] = approval.get("args", Dictionary()).duplicate(true);
+		card["call_id"] = String(approval.get("call_id", ""));
+		card["at_ms"] = approval.get("at_ms", 0);
+		card["at_unix_ms"] = approval.get("at_unix_ms", 0);
+		cards.push_back(card);
+	}
+
+	const Dictionary plan = p_state.get("plan", Dictionary());
+	if (!p_task.is_empty()) {
+		const String state = String(p_task.get("state", "planning"));
+		const String title = String(p_task.get("title", String::utf8("任务计划")));
+		const Array plan_steps = p_task.get("steps", Array());
+		String content = vformat(String::utf8("状态 %s · %d/%d 步 · 验收 %d/%d"),
+				_task_state_label(state),
+				int(p_task.get("step_count", 0)), plan_steps.size(),
+				int(p_task.get("acceptance_passed", 0)), int(p_task.get("acceptance_count", 0)));
+		const Array lines = _plan_steps_text(p_task);
+		if (!lines.is_empty()) {
+			content += "\n";
+			for (int i = 0; i < lines.size(); i++) {
+				content += String(lines[i]) + "\n";
+			}
+		}
+		Dictionary card = _card("plan", "plan", title, content, state);
+		card["task_id"] = String(p_task.get("task_id", ""));
+		card["steps"] = p_task.get("steps", Array()).duplicate(true);
+		card["acceptance"] = p_task.get("acceptance", Array()).duplicate(true);
+		card["plan_state"] = plan.duplicate(true);
+		// Point the card's locate button at the step the UI should reveal:
+		// the running step first, then the first unfinished/failed one.
+		String focus_step;
+		for (int i = 0; i < plan_steps.size(); i++) {
+			if (plan_steps[i].get_type() != Variant::DICTIONARY) {
+				continue;
+			}
+			const Dictionary step = plan_steps[i];
+			if (String(step.get("state", "")) == "running") {
+				focus_step = String(step.get("id", ""));
+				break;
+			}
+			if (focus_step.is_empty() && String(step.get("state", "")) != "done") {
+				focus_step = String(step.get("id", ""));
+			}
+		}
+		card["call_id"] = focus_step;
+		card["focus_step"] = focus_step;
+		cards.push_back(card);
+	}
+
+	const bool can_retry = _has_retryable_user(p_history) && bool(p_state.get("configured", false));
+	const String last_error = String(p_state.get("last_error", ""));
+	if (!last_error.is_empty()) {
+		Dictionary card = _card("error", "system", String::utf8("错误"), _trim_text(_error_card_text(last_error), 3000), "failed");
+		card["retryable"] = can_retry;
+		cards.push_back(card);
+	}
+	const String terminal_message = _terminal_status_message(p_state);
+	if (!terminal_message.is_empty()) {
+		Dictionary card = _card("error", "system", String::utf8("任务已停止"), terminal_message, "failed");
+		card["code"] = String(p_state.get("status", ""));
+		card["retryable"] = can_retry;
+		cards.push_back(card);
+	}
+
+	const int max_cards = 160;
+	while (cards.size() > max_cards) {
+		cards.remove_at(0);
+	}
+	return cards;
+}
+
+} // namespace agent

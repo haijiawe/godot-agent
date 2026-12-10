@@ -1,0 +1,1484 @@
+#include "team_policy.h"
+
+#include "core/error/error_macros.h"
+#include "core/io/file_access.h"
+#include "core/io/json.h"
+
+namespace agent {
+
+String TeamPolicy::_label_for(const String &p_name) {
+	// Role ids stay stable for policy files and tool calls; the UI shows these
+	// Chinese labels instead of exposing the English ids.
+	if (p_name == "viewer") {
+		return String::utf8("巡检员");
+	}
+	if (p_name == "orchestrator") {
+		return String::utf8("编排者");
+	}
+	if (p_name == "engine-core") {
+		return String::utf8("引擎核心");
+	}
+	if (p_name == "renderer") {
+		return String::utf8("渲染");
+	}
+	if (p_name == "physics") {
+		return String::utf8("物理");
+	}
+	if (p_name == "build") {
+		return String::utf8("构建");
+	}
+	if (p_name == "module") {
+		return String::utf8("模块");
+	}
+	if (p_name == "patch-docs") {
+		return String::utf8("补丁文档");
+	}
+	if (p_name == "designer") {
+		return String::utf8("主策划");
+	}
+	if (p_name == "level") {
+		return String::utf8("关卡策划");
+	}
+	if (p_name == "narrative") {
+		return String::utf8("文案策划");
+	}
+	if (p_name == "art") {
+		return String::utf8("主美术");
+	}
+	if (p_name == "audio") {
+		return String::utf8("音频设计");
+	}
+	if (p_name == "engineer") {
+		return String::utf8("主程序");
+	}
+	if (p_name == "scene") {
+		return String::utf8("场景");
+	}
+	if (p_name == "script") {
+		return String::utf8("脚本");
+	}
+	if (p_name == "resource") {
+		return String::utf8("资源");
+	}
+	if (p_name == "ui") {
+		return String::utf8("UI 与 UX 设计");
+	}
+	if (p_name == "qa") {
+		return String::utf8("测试（QA）");
+	}
+	if (p_name == "docs") {
+		return String::utf8("文档");
+	}
+	if (p_name == "combat") {
+		return String::utf8("战斗策划");
+	}
+	if (p_name == "numeric") {
+		return String::utf8("数值策划");
+	}
+	if (p_name == "concept") {
+		return String::utf8("原画（概念设计）");
+	}
+	if (p_name == "model-3d") {
+		return String::utf8("3D 角色");
+	}
+	if (p_name == "environment") {
+		return String::utf8("3D 场景与地编");
+	}
+	if (p_name == "animation") {
+		return String::utf8("动画");
+	}
+	if (p_name == "vfx") {
+		return String::utf8("特效（VFX）");
+	}
+	if (p_name == "tech-art") {
+		return String::utf8("技术美术（TA）");
+	}
+	if (p_name == "performance") {
+		return String::utf8("性能与兼容性测试");
+	}
+	if (p_name == "release") {
+		return String::utf8("构建与发布");
+	}
+	if (p_name == "localization") {
+		return String::utf8("本地化");
+	}
+	if (p_name == "program-lead") {
+		return String::utf8("主程序");
+	}
+	if (p_name == "godot") {
+		return String::utf8("Godot 游戏开发");
+	}
+	if (p_name == "engine-dev") {
+		return String::utf8("引擎与图形渲染开发");
+	}
+	if (p_name == "server") {
+		return String::utf8("服务端开发");
+	}
+	if (p_name == "admin") {
+		return String::utf8("管理员");
+	}
+	return p_name;
+}
+
+void TeamPolicy::clear() {
+	loaded = false;
+	valid = true;
+	path = String();
+	preset = String();
+	default_role = String();
+	error = String();
+	roles.clear();
+}
+
+const TeamPolicy::Role *TeamPolicy::_find_role(const String &p_name) const {
+	for (int i = 0; i < roles.size(); i++) {
+		if (roles[i].name == p_name) {
+			return &roles[i];
+		}
+	}
+	return nullptr;
+}
+
+bool TeamPolicy::_matches(const String &p_pattern, const String &p_tool) {
+	if (p_pattern == "*") {
+		return true;
+	}
+	if (p_pattern.ends_with("*")) {
+		return p_tool.begins_with(p_pattern.substr(0, p_pattern.length() - 1));
+	}
+	return p_pattern == p_tool;
+}
+
+bool TeamPolicy::_read_patterns(const Variant &p_value, Vector<String> &r_out, String &r_error) {
+	if (p_value.get_type() != Variant::ARRAY) {
+		r_error = "allow/deny must be an array of tool-name patterns";
+		return false;
+	}
+	const Array patterns = p_value;
+	for (int i = 0; i < patterns.size(); i++) {
+		if (patterns[i].get_type() != Variant::STRING) {
+			r_error = "allow/deny entries must be strings";
+			return false;
+		}
+		const String pattern = String(patterns[i]).strip_edges();
+		if (pattern.is_empty()) {
+			r_error = "allow/deny entries must not be empty";
+			return false;
+		}
+		if (pattern.find(" ") >= 0 || pattern.find("\t") >= 0) {
+			r_error = "allow/deny patterns must not contain whitespace";
+			return false;
+		}
+		r_out.push_back(pattern);
+	}
+	return true;
+}
+
+bool TeamPolicy::_read_rules(const Variant &p_value, Vector<Rule> &r_out, String &r_error) {
+	if (p_value.get_type() != Variant::ARRAY) {
+		r_error = "rules must be an array";
+		return false;
+	}
+	const Array rules = p_value;
+	for (int i = 0; i < rules.size(); i++) {
+		if (rules[i].get_type() != Variant::DICTIONARY) {
+			r_error = "rule entries must be objects";
+			return false;
+		}
+		const Dictionary rule_dict = rules[i];
+		Rule rule;
+		const Variant tool_value = rule_dict.get("tool", Variant());
+		if (tool_value.get_type() != Variant::STRING) {
+			r_error = "rule tool must be a string";
+			return false;
+		}
+		rule.tool = String(tool_value).strip_edges();
+		if (rule.tool.is_empty() || rule.tool.find(" ") >= 0 || rule.tool.find("\t") >= 0) {
+			r_error = "rule tool must be a non-empty pattern without whitespace";
+			return false;
+		}
+
+		const Variant path_args_value = rule_dict.get("path_args", Variant());
+		if (path_args_value.get_type() != Variant::ARRAY) {
+			r_error = "rule path_args must be an array of argument names";
+			return false;
+		}
+		const Array path_args = path_args_value;
+		for (int a = 0; a < path_args.size(); a++) {
+			if (path_args[a].get_type() != Variant::STRING) {
+				r_error = "rule path_args entries must be strings";
+				return false;
+			}
+			const String arg = String(path_args[a]).strip_edges();
+			if (arg.is_empty() || arg.find(" ") >= 0 || arg.find("\t") >= 0) {
+				r_error = "rule path_args entries must be non-empty without whitespace";
+				return false;
+			}
+			rule.path_args.push_back(arg);
+		}
+		if (rule.path_args.is_empty()) {
+			r_error = "rule path_args must not be empty";
+			return false;
+		}
+
+		const char *path_keys[2] = { "allow_paths", "deny_paths" };
+		Vector<String> *path_lists[2] = { &rule.allow_paths, &rule.deny_paths };
+		for (int k = 0; k < 2; k++) {
+			const Variant paths_value = rule_dict.get(path_keys[k], Variant());
+			if (paths_value.get_type() == Variant::NIL) {
+				continue;
+			}
+			if (paths_value.get_type() != Variant::ARRAY) {
+				r_error = String("rule ") + path_keys[k] + " must be an array";
+				return false;
+			}
+			const Array paths = paths_value;
+			for (int p = 0; p < paths.size(); p++) {
+				if (paths[p].get_type() != Variant::STRING) {
+					r_error = String("rule ") + path_keys[k] + " entries must be strings";
+					return false;
+				}
+				String path = String(paths[p]).strip_edges().replace("\\", "/");
+				if (path.is_empty() || path.find(" ") >= 0 || path.find("\t") >= 0) {
+					r_error = String("rule ") + path_keys[k] + " entries must be non-empty without whitespace";
+					return false;
+				}
+				if (path != "*" && !path.begins_with("res://") && !path.begins_with("user://")) {
+					r_error = String("rule ") + path_keys[k] + " entries must start with res:// or user:// (or be *)";
+					return false;
+				}
+				if (path.contains("..")) {
+					r_error = String("rule ") + path_keys[k] + " entries must not contain '..'";
+					return false;
+				}
+				path_lists[k]->push_back(path);
+			}
+		}
+		if (rule.allow_paths.is_empty() && rule.deny_paths.is_empty()) {
+			r_error = "rule must declare allow_paths or deny_paths";
+			return false;
+		}
+		r_out.push_back(rule);
+	}
+	return true;
+}
+
+void TeamPolicy::_upsert_role(Vector<Role> &r_roles, const Role &p_role) {
+	for (int i = 0; i < r_roles.size(); i++) {
+		if (r_roles[i].name == p_role.name) {
+			r_roles.write[i] = p_role;
+			return;
+		}
+	}
+	r_roles.push_back(p_role);
+}
+
+bool TeamPolicy::_load_preset(const String &p_name, Vector<Role> &r_out, String &r_error) {
+	if (p_name == "godot-engine-team") {
+		if (!_load_engine_preset(r_out)) {
+			r_error = "could not load preset 'godot-engine-team'";
+			return false;
+		}
+		return true;
+	}
+	if (p_name == "godot-game-team") {
+		if (!_load_game_preset(r_out)) {
+			r_error = "could not load preset 'godot-game-team'";
+			return false;
+		}
+		return true;
+	}
+	if (p_name != "godot-team") {
+		r_error = "unknown preset '" + p_name + "'";
+		return false;
+	}
+	r_out.clear();
+
+	Role viewer;
+	viewer.name = "viewer";
+	viewer.description = String::utf8("只读巡检：查场景、资源、日志和工程状态，不改任何东西。");
+	viewer.allow.push_back("scene.query");
+	viewer.allow.push_back("workspace.read");
+	viewer.allow.push_back("workspace.search");
+	viewer.allow.push_back("workspace.symbols");
+	viewer.allow.push_back("workspace.diagnostics");
+	viewer.allow.push_back("resource.query");
+	viewer.allow.push_back("resource.references");
+	viewer.allow.push_back("resource.import_status");
+	viewer.allow.push_back("logs.query");
+	viewer.allow.push_back("editor.view");
+	viewer.allow.push_back("project.query");
+	viewer.allow.push_back("git.status");
+	viewer.allow.push_back("git.diff");
+	viewer.allow.push_back("git.log");
+	r_out.push_back(viewer);
+
+	Role orchestrator;
+	orchestrator.name = "orchestrator";
+	orchestrator.description = String::utf8("编排：拆任务、派子代理、汇总验收；只读检查，不直接改工程。");
+	orchestrator.allow.push_back("agent.*");
+	orchestrator.allow.push_back("task.*");
+	orchestrator.allow.push_back("scene.query");
+	orchestrator.allow.push_back("workspace.read");
+	orchestrator.allow.push_back("workspace.search");
+	orchestrator.allow.push_back("workspace.symbols");
+	orchestrator.allow.push_back("workspace.diagnostics");
+	orchestrator.allow.push_back("resource.query");
+	orchestrator.allow.push_back("resource.references");
+	orchestrator.allow.push_back("resource.import_status");
+	orchestrator.allow.push_back("logs.query");
+	orchestrator.allow.push_back("editor.open");
+	orchestrator.allow.push_back("editor.view");
+	orchestrator.allow.push_back("project.query");
+	orchestrator.allow.push_back("git.status");
+	orchestrator.allow.push_back("git.diff");
+	orchestrator.allow.push_back("git.log");
+	r_out.push_back(orchestrator);
+
+	Role scene;
+	scene.name = "scene";
+	scene.description = String::utf8("场景与关卡：节点树、场景保存、动画、瓦片、导航、物理和环境。");
+	scene.allow.push_back("scene.*");
+	scene.allow.push_back("editor.open");
+	scene.allow.push_back("editor.undo");
+	scene.allow.push_back("editor.selection");
+	scene.allow.push_back("editor.view");
+	scene.allow.push_back("animation.*");
+	scene.allow.push_back("curve.mutate");
+	scene.allow.push_back("tilemap.*");
+	scene.allow.push_back("gridmap.*");
+	scene.allow.push_back("navigation.*");
+	scene.allow.push_back("physics.*");
+	scene.allow.push_back("particles.*");
+	scene.allow.push_back("world.*");
+	scene.allow.push_back("audio.query");
+	scene.allow.push_back("material.query");
+	scene.allow.push_back("resource.query");
+	scene.allow.push_back("resource.references");
+	scene.allow.push_back("resource.import_status");
+	scene.allow.push_back("workspace.read");
+	scene.allow.push_back("workspace.search");
+	scene.allow.push_back("workspace.symbols");
+	scene.allow.push_back("workspace.diagnostics");
+	scene.allow.push_back("logs.query");
+	r_out.push_back(scene);
+
+	Role script;
+	script.name = "script";
+	script.description = String::utf8("脚本与工程代码：读写补丁、脚本运行/格式化/重命名、工程配置与测试。");
+	script.allow.push_back("workspace.*");
+	script.allow.push_back("script.*");
+	script.allow.push_back("editor.open");
+	script.allow.push_back("editor.undo");
+	script.allow.push_back("editor.selection");
+	script.allow.push_back("editor.view");
+	script.allow.push_back("project.*");
+	script.allow.push_back("test.run");
+	script.allow.push_back("logs.*");
+	script.allow.push_back("git.*");
+	script.allow.push_back("engine.classdb");
+	script.allow.push_back("task.*");
+	script.allow.push_back("resource.query");
+	script.allow.push_back("resource.import_status");
+	r_out.push_back(script);
+
+	Role resource;
+	resource.name = "resource";
+	resource.description = String::utf8("资源与资产：导入/保存/迁移、图像、网格、材质、主题、音频和本地化。");
+	resource.allow.push_back("resource.*");
+	resource.allow.push_back("image.*");
+	resource.allow.push_back("mesh.*");
+	resource.allow.push_back("mesh_library.mutate");
+	resource.allow.push_back("multimesh.mutate");
+	resource.allow.push_back("material.*");
+	resource.allow.push_back("theme.*");
+	resource.allow.push_back("localization.*");
+	resource.allow.push_back("audio.*");
+	resource.allow.push_back("animation.*");
+	resource.allow.push_back("curve.mutate");
+	resource.allow.push_back("skeleton.mutate");
+	resource.allow.push_back("particles.*");
+	resource.allow.push_back("workspace.read");
+	resource.allow.push_back("workspace.search");
+	resource.allow.push_back("editor.open");
+	resource.allow.push_back("editor.undo");
+	resource.allow.push_back("editor.selection");
+	resource.allow.push_back("editor.view");
+	resource.allow.push_back("project.query");
+	resource.allow.push_back("logs.query");
+	r_out.push_back(resource);
+
+	Role ui;
+	ui.name = "ui";
+	ui.description = String::utf8("界面与交互：编辑器 UI 查询/操作、主题、Control 场景搭建和本地化。");
+	ui.allow.push_back("editor.ui_query");
+	ui.allow.push_back("editor.ui_edit");
+	ui.allow.push_back("editor.ui_act");
+	ui.allow.push_back("editor.open");
+	ui.allow.push_back("editor.undo");
+	ui.allow.push_back("editor.selection");
+	ui.allow.push_back("editor.view");
+	ui.allow.push_back("theme.*");
+	ui.allow.push_back("localization.*");
+	ui.allow.push_back("scene.create");
+	ui.allow.push_back("scene.mutate");
+	ui.allow.push_back("scene.query");
+	ui.allow.push_back("scene.save");
+	ui.allow.push_back("scene.open");
+	ui.allow.push_back("resource.query");
+	ui.allow.push_back("resource.references");
+	ui.allow.push_back("resource.import_status");
+	ui.allow.push_back("workspace.read");
+	ui.allow.push_back("workspace.search");
+	ui.allow.push_back("workspace.symbols");
+	ui.allow.push_back("workspace.diagnostics");
+	ui.allow.push_back("logs.query");
+	r_out.push_back(ui);
+
+	Role qa;
+	qa.name = "qa";
+	qa.description = String::utf8("质量与运行：测试、日志、运行时控制/捕获、调试和只读核查。");
+	qa.allow.push_back("test.run");
+	qa.allow.push_back("logs.*");
+	qa.allow.push_back("runtime.*");
+	qa.allow.push_back("debug.*");
+	qa.allow.push_back("scene.query");
+	qa.allow.push_back("resource.query");
+	qa.allow.push_back("resource.import_status");
+	qa.allow.push_back("workspace.read");
+	qa.allow.push_back("workspace.search");
+	qa.allow.push_back("workspace.symbols");
+	qa.allow.push_back("workspace.diagnostics");
+	qa.allow.push_back("editor.view");
+	qa.allow.push_back("project.query");
+	qa.allow.push_back("task.plan");
+	qa.allow.push_back("task.status");
+	qa.allow.push_back("task.verify");
+	qa.allow.push_back("task.cleanup");
+	qa.allow.push_back("git.status");
+	qa.allow.push_back("git.diff");
+	qa.allow.push_back("git.log");
+	r_out.push_back(qa);
+
+	Role admin;
+	admin.name = "admin";
+	admin.description = String::utf8("完整项目权限：所有工具；仅用于管理员或受信会话。");
+	admin.allow.push_back("*");
+	r_out.push_back(admin);
+
+	return true;
+}
+
+
+static String _builtin_role_standard(const String &p_name) {
+	if (p_name == "orchestrator") {
+		return String::utf8("派工单写清目标、输入、工具边界、交付物和验收命令；自己不越权改工程；最终用回读、构建或测试证据验收，不把成员自述当完成。");
+	}
+	if (p_name == "qa") {
+		return String::utf8("每条结论带环境、复现步骤、日志/截图或工具证据；覆盖正常、边界和失败路径；不以“用例跑过”代替可复现证据。");
+	}
+	if (p_name == "performance") {
+		return String::utf8("先定预算和基线，固定场景、分辨率、设备采样；报告 p50/p95、峰值、瓶颈证据和回归对比，不凭感觉优化。");
+	}
+	if (p_name == "release") {
+		return String::utf8("导出预设、版本号、包体、签名/权限和平台限制逐项核对；用真实导出产物、安装/启动结果验收。");
+	}
+	if (p_name == "localization") {
+		return String::utf8("术语表先定，翻译键与上下文一致；导入后回读，检查缺键、占位符和换行；不硬编码剧情逻辑。");
+	}
+	if (p_name == "designer") {
+		return String::utf8("规则写成可执行状态、公式和验收；范围、优先级、失败态与平衡目标明确；拆分给战斗/数值/关卡/文案时不越权。");
+	}
+	if (p_name == "combat") {
+		return String::utf8("技能、命中、伤害、状态有公式和边界；手感用帧数/时序描述；用运行时战斗用例验证，不只看配置。");
+	}
+	if (p_name == "numeric") {
+		return String::utf8("公式、单位、取整、上下限、曲线和产出消耗闭环；用脚本复算并给敏感性和极端值；不改表现层。");
+	}
+	if (p_name == "level") {
+		return String::utf8("白盒先通再美化；动线、视线、掩体和节奏有截图/路径证据；导航与碰撞真实烘焙后再验收。");
+	}
+	if (p_name == "narrative") {
+		return String::utf8("人物动机、冲突、信息释放和分支后果一致；文本进资源可回读；术语和语气统一，不写无法实现的剧情。");
+	}
+	if (p_name == "art") {
+		return String::utf8("先定风格板、资源规范和预算；命名、尺寸、材质、LOD 与导入设置可回读；截图对比验收，不写玩法脚本。");
+	}
+	if (p_name == "concept") {
+		return String::utf8("概念图服务玩法与镜头，不只好看；给出色板、轮廓、材质和关键道具说明；按游戏内视角验收。");
+	}
+	if (p_name == "model-3d") {
+		return String::utf8("拓扑、UV、材质、骨骼、蒙皮、碰撞和 LOD 规格明确；导入后检查缩放、朝向、材质槽和面数。");
+	}
+	if (p_name == "environment") {
+		return String::utf8("布局服务动线与战斗；资产密度、光照、雾效和性能预算受控；用游戏内截图和帧数据验收。");
+	}
+	if (p_name == "ui") {
+		return String::utf8("信息层级、焦点顺序、键鼠/手柄可达、缩放和本地化长度都验证；用运行时截图和输入路径验收。");
+	}
+	if (p_name == "animation") {
+		return String::utf8("时间轴、循环、过渡、根运动和事件标记清楚；在引擎里看混合、打断和结束态，不只看曲线。");
+	}
+	if (p_name == "vfx") {
+		return String::utf8("先定节奏、层级、颜色和性能预算；粒子数量、过绘制和材质可查；用游戏内截图和帧时间验收。");
+	}
+	if (p_name == "tech-art") {
+		return String::utf8("Shader、材质、粒子、LOD 有性能预算和平台约束；给出截图、帧时间、变体/编译成本；不写玩法逻辑。");
+	}
+	if (p_name == "audio") {
+		return String::utf8("总线、效果器、衰减、优先级和触发时序明确；用峰值、总线状态和实际播放验证，不只看资源属性。");
+	}
+	if (p_name == "program-lead") {
+		return String::utf8("先定接口、数据流、失败态和回滚；最小 diff 实现并跑构建、测试和真实运行；Code Review 指出风险而不是重写。");
+	}
+	if (p_name == "godot") {
+		return String::utf8("按 Godot 场景/节点/资源习惯实现；改动可运行、可回读、可回滚；用 playtest 或构建验证，不留半成品。");
+	}
+	if (p_name == "engine-dev") {
+		return String::utf8("先复现并定位到模块/调用链；补丁最小可回退，编译 0 错误并跑相关回归；不把游戏内容工作混进来。");
+	}
+	if (p_name == "server") {
+		return String::utf8("协议、权威状态、幂等/重试、延迟和断线重连说清楚；用多客户端或运行时用例验证，不假设网络可靠。");
+	}
+	if (p_name == "viewer") {
+		return String::utf8("只读；结论必须能落到文件、符号、日志或工具结果，禁止声称执行了写操作。");
+	}
+	if (p_name == "engine-core") {
+		return String::utf8("先复现并定位调用链；补丁最小可回退；编译 0 错误，跑相关引擎回归并报告未覆盖项。");
+	}
+	if (p_name == "renderer") {
+		return String::utf8("固定场景、分辨率、驱动和采样；用截图、帧时间与视觉回归对比，不凭肉眼单帧下结论。");
+	}
+	if (p_name == "physics") {
+		return String::utf8("先定确定性/性能口径；用固定步长、边界场景和游戏内回归验证，不只看单元测试。");
+	}
+	if (p_name == "build") {
+		return String::utf8("构建/测试命令、退出码、耗时和日志齐全；失败要定位到第一处真实错误，不把环境问题当代码问题。");
+	}
+	if (p_name == "module") {
+		return String::utf8("模块注册、插件生命周期和 EditorSettings 变更可回读；编译并验证编辑器启动/关闭，不留下悬挂单例。");
+	}
+	if (p_name == "patch-docs") {
+		return String::utf8("补丁与说明同名同源，记录基线、冲突点和 rebase 依据；文档命令可复现。");
+	}
+	return String();
+}
+
+bool TeamPolicy::_load_engine_preset(Vector<Role> &r_out) {
+	r_out.clear();
+
+	Role viewer;
+	viewer.name = "viewer";
+	viewer.description = String::utf8("引擎只读巡检：读 C++/模块源码、符号、日志、ClassDB 与 Git 状态，不改文件。");
+	viewer.allow.push_back("workspace.read");
+	viewer.allow.push_back("workspace.search");
+	viewer.allow.push_back("workspace.symbols");
+	viewer.allow.push_back("workspace.diagnostics");
+	viewer.allow.push_back("engine.classdb");
+	viewer.allow.push_back("logs.query");
+	viewer.allow.push_back("project.query");
+	viewer.allow.push_back("git.status");
+	viewer.allow.push_back("git.diff");
+	viewer.allow.push_back("git.log");
+	viewer.allow.push_back("editor.open");
+	viewer.allow.push_back("editor.view");
+	r_out.push_back(viewer);
+
+	Role orchestrator;
+	orchestrator.name = "orchestrator";
+	orchestrator.description = String::utf8("引擎编排：拆任务、派子代理、跑构建/测试并验收；不直接改引擎源码。");
+	orchestrator.allow.push_back("agent.*");
+	orchestrator.allow.push_back("task.*");
+	orchestrator.allow.push_back("engine.build");
+	orchestrator.allow.push_back("test.run");
+	orchestrator.allow.push_back("workspace.read");
+	orchestrator.allow.push_back("workspace.search");
+	orchestrator.allow.push_back("workspace.symbols");
+	orchestrator.allow.push_back("workspace.diagnostics");
+	orchestrator.allow.push_back("engine.classdb");
+	orchestrator.allow.push_back("logs.query");
+	orchestrator.allow.push_back("project.query");
+	orchestrator.allow.push_back("git.status");
+	orchestrator.allow.push_back("git.diff");
+	orchestrator.allow.push_back("git.log");
+	orchestrator.allow.push_back("editor.open");
+	orchestrator.allow.push_back("editor.view");
+	r_out.push_back(orchestrator);
+
+	Role engine_core;
+	engine_core.name = "engine-core";
+	engine_core.description = String::utf8("引擎核心：改 core/object/scene/servers 与模块 C++，编译并跑回归。");
+	engine_core.allow.push_back("workspace.*");
+	engine_core.allow.push_back("git.*");
+	engine_core.allow.push_back("logs.*");
+	engine_core.allow.push_back("editor.open");
+	engine_core.allow.push_back("editor.undo");
+	engine_core.allow.push_back("editor.selection");
+	engine_core.allow.push_back("editor.view");
+	engine_core.allow.push_back("engine.classdb");
+	engine_core.allow.push_back("engine.build");
+	engine_core.allow.push_back("test.run");
+	engine_core.allow.push_back("project.query");
+	engine_core.allow.push_back("resource.query");
+	engine_core.allow.push_back("task.*");
+	engine_core.allow.push_back("debug.*");
+	r_out.push_back(engine_core);
+
+	Role renderer;
+	renderer.name = "renderer";
+	renderer.description = String::utf8("渲染：改渲染后端/Shader/视觉参数，用截图与帧分析做视觉回归。");
+	renderer.allow.push_back("workspace.*");
+	renderer.allow.push_back("git.*");
+	renderer.allow.push_back("logs.*");
+	renderer.allow.push_back("editor.open");
+	renderer.allow.push_back("editor.undo");
+	renderer.allow.push_back("editor.selection");
+	renderer.allow.push_back("editor.view");
+	renderer.allow.push_back("engine.classdb");
+	renderer.allow.push_back("engine.build");
+	renderer.allow.push_back("engine.render");
+	renderer.allow.push_back("runtime.capture");
+	renderer.allow.push_back("runtime.wait");
+	renderer.allow.push_back("runtime.stats");
+	renderer.allow.push_back("scene.query");
+	renderer.allow.push_back("resource.query");
+	renderer.allow.push_back("resource.references");
+	renderer.allow.push_back("test.run");
+	renderer.allow.push_back("task.*");
+	r_out.push_back(renderer);
+
+	Role physics;
+	physics.name = "physics";
+	physics.description = String::utf8("物理：改物理服务器/节点行为，做确定性、性能与游戏内回归。");
+	physics.allow.push_back("workspace.*");
+	physics.allow.push_back("git.*");
+	physics.allow.push_back("logs.*");
+	physics.allow.push_back("editor.open");
+	physics.allow.push_back("editor.undo");
+	physics.allow.push_back("editor.selection");
+	physics.allow.push_back("editor.view");
+	physics.allow.push_back("engine.classdb");
+	physics.allow.push_back("engine.build");
+	physics.allow.push_back("physics.*");
+	physics.allow.push_back("scene.query");
+	physics.allow.push_back("runtime.*");
+	physics.allow.push_back("debug.*");
+	physics.allow.push_back("test.run");
+	physics.allow.push_back("task.*");
+	r_out.push_back(physics);
+
+	Role build;
+	build.name = "build";
+	build.description = String::utf8("构建与测试：按项目 .agent/engine.json 起受控编译/测试进程，读日志和退出码。");
+	build.allow.push_back("engine.build");
+	build.allow.push_back("engine.relaunch");
+	build.allow.push_back("test.run");
+	build.allow.push_back("workspace.read");
+	build.allow.push_back("workspace.search");
+	build.allow.push_back("workspace.symbols");
+	build.allow.push_back("workspace.diagnostics");
+	build.allow.push_back("logs.*");
+	build.allow.push_back("project.query");
+	build.allow.push_back("git.status");
+	build.allow.push_back("git.diff");
+	build.allow.push_back("git.log");
+	build.allow.push_back("task.plan");
+	build.allow.push_back("task.status");
+	build.allow.push_back("task.verify");
+	build.allow.push_back("task.cleanup");
+	r_out.push_back(build);
+
+	Role module;
+	module.name = "module";
+	module.description = String::utf8("模块与编辑器插件：改模块注册/编辑器扩展，处理 EditorSettings 与插件生命周期。");
+	module.allow.push_back("workspace.*");
+	module.allow.push_back("script.*");
+	module.allow.push_back("project.*");
+	module.allow.push_back("engine.classdb");
+	module.allow.push_back("engine.build");
+	module.allow.push_back("engine.settings");
+	module.allow.push_back("editor.open");
+	module.allow.push_back("editor.undo");
+	module.allow.push_back("editor.selection");
+	module.allow.push_back("editor.view");
+	module.allow.push_back("test.run");
+	module.allow.push_back("logs.*");
+	module.allow.push_back("git.*");
+	module.allow.push_back("resource.query");
+	module.allow.push_back("resource.import_status");
+	module.allow.push_back("task.*");
+	r_out.push_back(module);
+
+	Role patch_docs;
+	patch_docs.name = "patch-docs";
+	patch_docs.description = String::utf8("补丁与文档：维护 engine/patches、同名说明和 ADR，补齐 rebase 依据。");
+	patch_docs.allow.push_back("workspace.read");
+	patch_docs.allow.push_back("workspace.search");
+	patch_docs.allow.push_back("workspace.symbols");
+	patch_docs.allow.push_back("workspace.diagnostics");
+	patch_docs.allow.push_back("workspace.apply_patch");
+	patch_docs.allow.push_back("workspace.batch");
+	patch_docs.allow.push_back("git.status");
+	patch_docs.allow.push_back("git.diff");
+	patch_docs.allow.push_back("git.log");
+	patch_docs.allow.push_back("project.query");
+	patch_docs.allow.push_back("logs.query");
+	patch_docs.allow.push_back("editor.open");
+	patch_docs.allow.push_back("task.plan");
+	patch_docs.allow.push_back("task.status");
+	patch_docs.allow.push_back("task.verify");
+	patch_docs.allow.push_back("task.cleanup");
+	r_out.push_back(patch_docs);
+
+	Role admin;
+	admin.name = "admin";
+	admin.description = String::utf8("完整引擎权限：所有工具；仅用于管理员或受信会话。");
+	admin.allow.push_back("*");
+	r_out.push_back(admin);
+
+	for (int i = 0; i < r_out.size(); i++) {
+		r_out.write[i].standard = _builtin_role_standard(r_out.write[i].name);
+	}
+	return true;
+}
+
+bool TeamPolicy::_load_game_preset(Vector<Role> &r_out) {
+	r_out.clear();
+	bool ok = true;
+
+	// Shared baseline: every game-team job gets these eyes and planning
+	// tools. They are composed here, once, instead of being copied into
+	// all 23 role lists.
+	static const char *const shared_tools[] = {
+		"editor.view",
+		"project.query",
+		"project.acceptance",
+		"task.plan",
+		"task.status",
+		"task.verify",
+		"workspace.diagnostics",
+		"workspace.read",
+		"workspace.search",
+		"workspace.symbols"
+	};
+	const int shared_count = int(sizeof(shared_tools) / sizeof(shared_tools[0]));
+
+	// Named bundles are the only place a tool is declared. A bundle with
+	// an owner is exclusive: no other job may reference it.
+	struct BundleDef {
+		const char *name;
+		const char *owner;
+		const char *tools;
+	};
+	static const BundleDef bundles[] = {
+		{ "read.git", "", "git.diff,git.log,git.status" },
+		{ "read.logs", "", "logs.query" },
+		{ "read.asset", "", "resource.query,resource.references" },
+		{ "read.asset.import", "", "resource.import_status" },
+		{ "read.scene", "", "scene.query" },
+		{ "read.animation", "", "animation.query" },
+		{ "editor.open", "", "editor.open" },
+		{ "editor.selection", "", "editor.selection" },
+		{ "editor.undo", "", "editor.undo" },
+		{ "write.asset", "", "resource.mutate,resource.save" },
+		{ "write.workspace", "", "workspace.apply_patch,workspace.batch,workspace.write,changes.keep,changes.revert" },
+		{ "write.git", "", "git.checkpoint,git.commit,git.restore" },
+		{ "write.script", "", "script.format,script.rename_symbol,script.run" },
+		{ "write.project", "", "project.input,project.setting" },
+		{ "write.scene", "", "scene.create,scene.open,scene.save" },
+		{ "runtime.control", "", "runtime.command,runtime.multiplayer,runtime.object,runtime.pick,runtime.run,runtime.scene,runtime.script,runtime.step,runtime.time,runtime.xr" },
+		{ "runtime.capture", "", "runtime.capture,runtime.wait" },
+		{ "runtime.stats", "", "runtime.stats" },
+		{ "runtime.animation", "", "runtime.animation" },
+		{ "runtime.audio", "", "runtime.audio" },
+		{ "runtime.input", "", "runtime.input,runtime.ui" },
+		{ "test.run", "", "test.run" },
+		{ "playtest", "", "playtest.run" },
+		{ "engine.build", "", "engine.build" },
+		{ "engine.render", "", "engine.render" },
+		{ "engine.classdb", "", "engine.classdb" },
+		{ "engine.call", "", "engine.call,engine.object,engine.relaunch" },
+		{ "engine.settings", "", "engine.settings" },
+		{ "asset.visual", "", "material.mutate,material.query,mesh.mutate" },
+		{ "asset.import", "", "resource.import_settings" },
+		{ "asset.release", "", "resource.release" },
+		{ "asset.delete", "", "resource.delete,resource.relocate" },
+		{ "particles", "", "particles.mutate,particles.query" },
+		{ "mesh", "", "mesh_library.mutate,multimesh.mutate" },
+		{ "shader", "", "shader.mutate,shader.query,shader.validate" },
+		{ "skeleton", "", "skeleton.mutate" },
+		{ "image.mutate", "", "image.mutate" },
+		{ "canvas", "", "canvas.create,canvas.edit,canvas.export,canvas.inspect" },
+		{ "theme", "", "theme.mutate,theme.query" },
+		{ "tilemap", "", "gridmap.mutate,gridmap.query,navigation.bake,navigation.query,physics.query,tilemap.mutate,tilemap.query,tileset.mutate" },
+		{ "localization", "", "localization.mutate,localization.query" },
+		{ "world", "", "world.mutate,world.query" },
+		{ "physics", "", "physics.mutate" },
+		{ "scene.mutate", "", "scene.mutate" },
+		{ "scene.signal", "", "scene.signal" },
+		{ "animation.playback", "", "animation.playback" },
+		{ "curve", "", "curve.mutate" },
+		{ "project.autoload", "", "project.autoload" },
+		{ "project.plugin", "", "project.plugin" },
+		{ "logs.clear", "", "logs.clear" },
+		{ "debug", "", "debug.control,debug.state" },
+		{ "exclusive.agent", "orchestrator", "agent.cancel,agent.spawn,agent.team,agent.wait,task.cleanup" },
+		{ "exclusive.animation", "animation", "animation.mutate,animation.tree,animation.tree_graph,animation.tree_query,sprite_frames.mutate" },
+		{ "audio", "", "audio.query" },
+		{ "exclusive.audio", "audio", "audio.mutate,audio.playback" },
+		{ "exclusive.editor.ui", "engine-dev", "editor.ui_act,editor.ui_edit,editor.ui_query,engine.quit" },
+		{ "exclusive.export", "release", "export.preset,export.run" },
+		{ "exclusive.gi", "tech-art", "gi.bake" },
+	};
+	const int bundle_count = int(sizeof(bundles) / sizeof(bundles[0]));
+
+	auto find_bundle = [&](const String &p_name) -> const BundleDef * {
+		for (int i = 0; i < bundle_count; i++) {
+			if (p_name == bundles[i].name) {
+				return &bundles[i];
+			}
+		}
+		return nullptr;
+	};
+	auto append_unique = [](Vector<String> &r_list, const String &p_value) {
+		for (int i = 0; i < r_list.size(); i++) {
+			if (r_list[i] == p_value) {
+				return;
+			}
+		}
+		r_list.push_back(p_value);
+	};
+
+	auto add_job = [&](const char *p_name, const char *p_label, const char *p_description, const Vector<String> &p_bundles) {
+		Role role;
+		role.name = p_name;
+		role.label = String::utf8(p_label);
+		role.description = String::utf8(p_description);
+		role.standard = _builtin_role_standard(role.name);
+		for (int i = 0; i < shared_count; i++) {
+			role.shared.push_back(shared_tools[i]);
+			append_unique(role.allow, shared_tools[i]);
+		}
+		for (int b = 0; b < p_bundles.size(); b++) {
+			const BundleDef *bundle = find_bundle(p_bundles[b]);
+			if (bundle == nullptr) {
+				ERR_PRINT(String("team policy: unknown bundle ") + p_bundles[b] + " in role " + role.name);
+				ok = false;
+				continue;
+			}
+			const String owner = String(bundle->owner);
+			if (!owner.is_empty() && owner != role.name) {
+				ERR_PRINT(String("team policy: bundle ") + p_bundles[b] + " is exclusive to " + owner);
+				ok = false;
+				continue;
+			}
+			role.bundles.push_back(p_bundles[b]);
+			const Vector<String> bundle_tools = String(bundle->tools).split(",");
+			for (int t = 0; t < bundle_tools.size(); t++) {
+				const String tool = bundle_tools[t].strip_edges();
+				if (tool.is_empty()) {
+					continue;
+				}
+				append_unique(role.allow, tool);
+				if (!owner.is_empty()) {
+					append_unique(role.exclusive, tool);
+				}
+			}
+		}
+		r_out.push_back(role);
+	};
+
+	// Four reporting lines, 23 delivery jobs. Each job names shared
+	// bundles plus its exclusive bundles; no tool is repeated by hand.
+	add_job("orchestrator", "项目负责人", "项目负责人/BOSS：对用户和交付负责。澄清目标、拆范围、按岗位派工、审批写入并做最终验收；简单只读检查自己做，不直接改工程。", { "read.git",
+		"read.logs", "read.asset", "read.asset.import", "read.scene", "editor.open", "test.run", "playtest", "engine.build",
+		"exclusive.agent" });
+	add_job("qa", "测试（QA）", "测试：设计并执行功能/回归/玩法用例，读日志和运行时状态，复现问题并给出证据；不直接改工程。", { "read.git", "read.logs", "read.asset",
+		"read.asset.import", "read.scene", "runtime.control", "runtime.capture", "runtime.stats",
+		"runtime.animation", "runtime.audio", "runtime.input", "test.run", "playtest", "logs.clear", "debug" });
+	add_job("performance", "性能与兼容性测试", "性能与兼容性：定位帧率、CPU/GPU、内存、加载与目标设备瓶颈，给出预算、复现步骤和验收命令；只读，不直接改工程。", { "read.git",
+		"read.logs", "read.asset", "read.scene", "editor.open", "runtime.control", "runtime.capture", "runtime.stats",
+		"runtime.animation", "runtime.audio", "runtime.input", "test.run", "playtest", "engine.classdb",
+		"logs.clear", "debug" });
+	add_job("release", "构建与发布", "构建与发布：处理 Godot 导出预设、包体/版本/签名、平台要求与构建日志；用真实导出和工程检查验收。", { "read.git", "read.logs",
+		"editor.open", "write.workspace", "write.git", "write.project", "test.run", "engine.build", "project.plugin",
+		"logs.clear", "exclusive.export" });
+	add_job("localization", "本地化", "本地化：维护翻译表、术语、导入导出与回读；不写剧情逻辑、不搭场景，验收以导入后的文本和资源为准。", { "read.git", "read.asset",
+		"read.asset.import", "editor.open", "write.asset", "write.workspace", "asset.import", "asset.release",
+		"localization" });
+	add_job("designer", "主策划", "主策划：负责系统框架、玩法规则、版本范围与设计验收；把任务拆给战斗/数值/关卡/文案，并维护设计数据。系统策划与任务策划并入本岗位。", { "read.git",
+		"read.logs", "read.asset", "read.asset.import", "read.scene", "editor.open", "editor.selection", "editor.undo",
+		"write.asset", "write.workspace", "write.git", "playtest" });
+	add_job("combat", "战斗策划", "战斗策划：技能、命中、伤害、状态、敌我行为与战斗节奏；用运行时试玩和脚本验收；不做美术/UI。", { "read.git", "read.logs", "read.asset",
+		"read.asset.import", "read.scene", "read.animation", "editor.open", "editor.selection", "editor.undo",
+		"write.asset", "write.workspace", "write.git", "write.script", "write.scene", "runtime.control", "runtime.capture",
+		"runtime.stats", "runtime.animation", "runtime.audio", "runtime.input", "test.run", "playtest",
+		"engine.classdb", "physics", "scene.mutate", "scene.signal", "debug" });
+	add_job("numeric", "数值策划", "数值策划：成长曲线、掉落、消耗产出、平衡仿真与数值验收；用脚本/资源回读验证；不写界面和战斗表现。", { "read.git", "read.logs",
+		"read.asset", "read.asset.import", "read.scene", "read.animation", "editor.open", "editor.selection", "editor.undo",
+		"write.asset", "write.workspace", "write.git", "write.script", "runtime.stats", "test.run",
+		"playtest", "engine.classdb", "asset.release", "curve", "debug" });
+	add_job("level", "关卡策划", "关卡策划：搭场景、白盒、瓦片/网格地图、导航与光照氛围；用运行时截图验证可走性与节奏。", { "read.git", "read.logs", "read.asset",
+		"read.asset.import", "read.scene", "read.animation", "editor.open", "editor.selection", "editor.undo",
+		"write.scene", "runtime.capture", "playtest", "engine.render", "tilemap", "world", "physics", "scene.mutate",
+		"scene.signal", "audio" });
+	add_job("narrative", "文案策划", "文案策划：写主线/支线、对白、世界观与本地化文本；维护对话资源和术语表，保证文本可回读。", { "read.git", "read.logs", "read.asset",
+		"read.asset.import", "read.scene", "editor.open", "editor.selection", "write.asset", "write.workspace", "write.git",
+		"localization" });
+	add_job("art", "主美术", "主美术：守视觉风格、资源规范和美术验收；统筹图像、材质、着色器、网格、骨骼、粒子与主题，用截图做视觉验收；不写玩法脚本。", { "read.git", "read.logs",
+		"read.asset", "read.asset.import", "read.scene", "read.animation", "editor.open", "editor.selection", "editor.undo",
+		"write.asset", "runtime.capture", "engine.render", "asset.visual", "asset.import", "asset.release", "asset.delete",
+		"particles", "mesh", "shader", "skeleton", "image.mutate", "canvas", "theme", "animation.playback" });
+	add_job("concept", "原画（概念设计）", "原画/概念设计：把文字需求转成可执行的视觉方案，产出概念图、色稿和资源规范；用图像回读验收，不搭场景、不写脚本。", { "read.git", "read.logs",
+		"read.asset", "read.asset.import", "read.scene", "editor.open", "editor.selection", "write.asset",
+		"write.workspace", "asset.release", "image.mutate", "canvas" });
+	add_job("model-3d", "3D 角色", "3D 角色：角色高模/低模、UV、材质、骨骼与蒙皮，导入引擎并检查资源规格；用截图和资源回读验收。", { "read.git", "read.logs",
+		"read.asset", "read.asset.import", "read.scene", "read.animation", "editor.open", "editor.selection", "editor.undo",
+		"write.asset", "runtime.capture", "asset.visual", "asset.import", "asset.release", "asset.delete", "mesh",
+		"skeleton", "image.mutate", "canvas" });
+	add_job("environment", "3D 场景与地编", "3D 场景与地编：制作场景资产，在 Godot 里搭建、布光、摆放与性能检查；不写玩法脚本、不做 UI。", { "read.git", "read.logs",
+		"read.asset", "read.asset.import", "read.scene", "read.animation", "editor.open", "editor.selection", "editor.undo",
+		"write.asset", "write.scene", "runtime.capture", "playtest", "engine.render", "asset.visual", "asset.import",
+		"asset.release", "asset.delete", "particles", "tilemap", "world", "physics", "scene.mutate", "scene.signal", "canvas" });
+	add_job("ui", "UI 与 UX 设计", "UI/UX：HUD、菜单、控件布局、焦点、输入映射与可访问性；在 Godot 里实现并用运行时截图验收；不搭 3D 关卡。", { "read.git",
+		"read.logs", "read.asset", "read.asset.import", "read.scene", "editor.open", "editor.selection", "editor.undo",
+		"write.asset", "write.workspace", "write.script", "write.project", "write.scene", "runtime.capture",
+		"runtime.input", "playtest", "image.mutate", "canvas", "theme", "scene.mutate", "scene.signal", "project.autoload" });
+	add_job("animation", "动画", "动画：动画资源、播放/混合、AnimationTree、骨骼与时间轴；用运行时状态和截图验收；不写玩法脚本。", { "read.logs", "read.asset",
+		"read.asset.import", "read.scene", "read.animation", "editor.open", "write.asset", "runtime.capture",
+		"runtime.animation", "skeleton", "scene.mutate", "animation.playback", "curve", "exclusive.animation" });
+	add_job("vfx", "特效（VFX）", "特效（VFX）：粒子、材质、着色器、网格特效、后处理与场景氛围；用截图和运行时状态验收；不写玩法逻辑。", { "read.git", "read.logs",
+		"read.asset", "read.asset.import", "read.scene", "read.animation", "editor.open", "editor.selection", "editor.undo",
+		"write.asset", "runtime.capture", "engine.render", "asset.visual", "particles", "shader", "image.mutate", "canvas" });
+	add_job("tech-art", "技术美术（TA）", "技术美术（TA）：Shader、材质、粒子、LOD、后处理与渲染预算；用截图和性能数据验收；不写玩法逻辑。", { "read.git", "read.logs",
+		"read.asset", "read.asset.import", "read.animation", "editor.open", "editor.selection", "editor.undo",
+		"write.asset", "runtime.capture", "runtime.stats", "engine.render", "asset.visual", "particles",
+		"mesh", "shader", "skeleton", "image.mutate", "canvas", "world", "exclusive.gi" });
+	add_job("audio", "音频设计", "音频设计：音频总线、播放器、效果器与交互触发；用运行时音频状态验证混音和触发；不改编排逻辑。", { "read.git", "read.logs", "read.asset",
+		"read.asset.import", "read.scene", "read.animation", "editor.open", "editor.selection", "editor.undo",
+		"write.asset", "runtime.capture", "runtime.stats", "runtime.audio", "asset.import", "asset.release", "asset.delete",
+		"audio", "exclusive.audio" });
+	add_job("program-lead", "主程序", "主程序：技术方案、程序排期、架构与 Code Review；实现玩法脚本、工程配置、构建与测试，能读 ClassDB 并修底层问题。", { "read.git",
+		"read.logs", "read.asset", "read.asset.import", "read.scene", "editor.open", "editor.selection", "editor.undo",
+		"write.workspace", "write.git", "write.script", "write.project", "test.run", "playtest", "engine.build",
+		"engine.classdb", "engine.call", "engine.settings", "project.autoload", "project.plugin",
+		"logs.clear", "debug" });
+	add_job("godot", "Godot 游戏开发", "Godot 游戏开发：从场景/脚本到可运行构建，实现玩法、UI 接入、输入、资源和工程配置；用 playtest 和构建验收。", { "read.git",
+		"read.logs", "read.asset", "read.asset.import", "read.scene", "editor.open", "editor.selection", "editor.undo",
+		"write.workspace", "write.git", "write.script", "write.project", "write.scene", "runtime.control",
+		"runtime.capture", "runtime.stats", "runtime.animation", "runtime.audio", "runtime.input",
+		"test.run", "playtest", "engine.build", "engine.classdb", "engine.call", "scene.mutate", "project.autoload",
+		"project.plugin", "logs.clear", "debug" });
+	add_job("engine-dev", "引擎与图形渲染开发", "引擎与图形渲染开发：ClassDB、渲染管线、编辑器扩展、项目配置、构建/重载与底层问题；不写玩法内容。", { "read.git", "read.logs",
+		"read.asset", "read.scene", "editor.open", "editor.selection", "editor.undo", "write.workspace", "write.git",
+		"write.script", "write.project", "test.run", "engine.build", "engine.render", "engine.classdb", "engine.call",
+		"engine.settings", "project.autoload", "project.plugin", "logs.clear",
+		"exclusive.editor.ui" });
+	add_job("server", "服务端开发", "服务端开发：RPC、状态同步、权威服务器、延迟/重连与多人测试；当前以脚本/工程/运行时验收为主，不改美术。", { "read.git", "read.logs",
+		"read.asset", "read.scene", "editor.open", "write.workspace", "write.git", "write.script", "write.project",
+		"runtime.control", "runtime.capture", "runtime.stats", "runtime.animation", "runtime.audio",
+		"runtime.input", "test.run", "engine.classdb", "project.autoload", "project.plugin", "logs.clear",
+		"debug" });
+
+	return ok;
+}
+
+bool TeamPolicy::apply_builtin_preset(const String &p_name, String &r_error) {
+	Vector<Role> parsed;
+	if (!_load_preset(p_name, parsed, r_error)) {
+		return false;
+	}
+	loaded = true;
+	valid = true;
+	path = String();
+	preset = p_name;
+	default_role = (p_name == "godot-game-team" || p_name == "godot-engine-team")
+			? String("orchestrator")
+			: String("viewer");
+	roles = parsed;
+	error = String();
+	return true;
+}
+
+Error TeamPolicy::load_from_file(const String &p_path) {
+	clear();
+	path = p_path;
+	if (path.is_empty() || !FileAccess::exists(path)) {
+		return OK;
+	}
+	loaded = true;
+	const String text = FileAccess::get_file_as_string(path);
+	if (text.strip_edges().is_empty()) {
+		valid = false;
+		error = "policy file is empty";
+		return ERR_PARSE_ERROR;
+	}
+	JSON json;
+	if (json.parse(text) != OK) {
+		valid = false;
+		error = "invalid JSON: " + json.get_error_message();
+		return ERR_PARSE_ERROR;
+	}
+	const Variant data = json.get_data();
+	if (data.get_type() != Variant::DICTIONARY) {
+		valid = false;
+		error = "policy root must be an object";
+		return ERR_PARSE_ERROR;
+	}
+	const Dictionary root = data;
+
+	const Variant version_value = root.get("version", 1);
+	if (version_value.get_type() != Variant::INT && version_value.get_type() != Variant::FLOAT) {
+		valid = false;
+		error = "version must be a number";
+		return ERR_PARSE_ERROR;
+	}
+	const int version = int(version_value);
+	if (version != 1) {
+		valid = false;
+		error = vformat("unsupported policy version %d (expected 1)", version);
+		return ERR_PARSE_ERROR;
+	}
+
+	Vector<Role> parsed_roles;
+
+	const Variant preset_value = root.get("preset", Variant());
+	if (preset_value.get_type() == Variant::STRING) {
+		preset = String(preset_value).strip_edges();
+		if (preset.is_empty()) {
+			valid = false;
+			error = "preset must not be empty";
+			return ERR_PARSE_ERROR;
+		}
+	} else if (preset_value.get_type() != Variant::NIL) {
+		valid = false;
+		error = "preset must be a string";
+		return ERR_PARSE_ERROR;
+	}
+	if (!preset.is_empty()) {
+		String preset_error;
+		if (!_load_preset(preset, parsed_roles, preset_error)) {
+			valid = false;
+			error = preset_error;
+			return ERR_PARSE_ERROR;
+		}
+	}
+
+	const Variant roles_value = root.get("roles", Variant());
+	if (roles_value.get_type() == Variant::DICTIONARY) {
+		const Dictionary roles_dict = roles_value;
+		if (roles_dict.is_empty() && parsed_roles.is_empty()) {
+			valid = false;
+			error = "roles must not be empty";
+			return ERR_PARSE_ERROR;
+		}
+		for (const KeyValue<Variant, Variant> &E : roles_dict) {
+			const String role_name = String(E.key).strip_edges();
+			if (role_name.is_empty()) {
+				valid = false;
+				error = "role names must not be empty";
+				return ERR_PARSE_ERROR;
+			}
+			if (role_name.find(" ") >= 0 || role_name.find("\t") >= 0) {
+				valid = false;
+				error = "role names must not contain whitespace";
+				return ERR_PARSE_ERROR;
+			}
+			Role role;
+			role.name = role_name;
+			role.label = _label_for(role_name);
+			const Variant role_value = E.value;
+			if (role_value.get_type() == Variant::ARRAY) {
+				// Shorthand: a bare array is the allow list.
+				String patterns_error;
+				if (!_read_patterns(role_value, role.allow, patterns_error)) {
+					valid = false;
+					error = "role '" + role_name + "': " + patterns_error;
+					return ERR_PARSE_ERROR;
+				}
+			} else if (role_value.get_type() == Variant::DICTIONARY) {
+				const Dictionary role_dict = role_value;
+				if (role_dict.has("label")) {
+					if (role_dict["label"].get_type() != Variant::STRING) {
+						valid = false;
+						error = "role '" + role_name + "': label must be a string";
+						return ERR_PARSE_ERROR;
+					}
+					const String label = String(role_dict["label"]).strip_edges();
+					if (!label.is_empty()) {
+						role.label = label;
+					}
+				}
+				if (role_dict.has("description")) {
+					if (role_dict["description"].get_type() != Variant::STRING) {
+						valid = false;
+						error = "role '" + role_name + "': description must be a string";
+						return ERR_PARSE_ERROR;
+					}
+					role.description = String(role_dict["description"]).strip_edges();
+				}
+				if (role_dict.has("standard")) {
+					if (role_dict["standard"].get_type() != Variant::STRING) {
+						valid = false;
+						error = "role '" + role_name + "': standard must be a string";
+						return ERR_PARSE_ERROR;
+					}
+					role.standard = String(role_dict["standard"]).strip_edges();
+				}
+				if (role_dict.has("allow")) {
+					String patterns_error;
+					if (!_read_patterns(role_dict["allow"], role.allow, patterns_error)) {
+						valid = false;
+						error = "role '" + role_name + "': " + patterns_error;
+						return ERR_PARSE_ERROR;
+					}
+				}
+				if (role_dict.has("deny")) {
+					String patterns_error;
+					if (!_read_patterns(role_dict["deny"], role.deny, patterns_error)) {
+						valid = false;
+						error = "role '" + role_name + "': " + patterns_error;
+						return ERR_PARSE_ERROR;
+					}
+				}
+				if (role_dict.has("rules")) {
+					String rules_error;
+					if (!_read_rules(role_dict["rules"], role.rules, rules_error)) {
+						valid = false;
+						error = "role '" + role_name + "': " + rules_error;
+						return ERR_PARSE_ERROR;
+					}
+				}
+			} else {
+				valid = false;
+				error = "role '" + role_name + "' must be an array or an object";
+				return ERR_PARSE_ERROR;
+			}
+			_upsert_role(parsed_roles, role);
+		}
+	} else if (roles_value.get_type() != Variant::NIL) {
+		valid = false;
+		error = "roles must be an object";
+		return ERR_PARSE_ERROR;
+	}
+
+	if (parsed_roles.is_empty()) {
+		valid = false;
+		error = preset.is_empty() ? "roles must be an object" : "roles must not be empty";
+		return ERR_PARSE_ERROR;
+	}
+	roles = parsed_roles;
+
+	const Variant default_value = root.get("default_role", Variant());
+	if (default_value.get_type() == Variant::STRING) {
+		default_role = String(default_value).strip_edges();
+	} else if (default_value.get_type() != Variant::NIL) {
+		valid = false;
+		error = "default_role must be a string";
+		return ERR_PARSE_ERROR;
+	}
+	if (default_role.is_empty()) {
+		default_role = roles[0].name;
+	} else if (_find_role(default_role) == nullptr) {
+		valid = false;
+		error = "default_role '" + default_role + "' is not defined";
+		return ERR_PARSE_ERROR;
+	}
+
+	valid = true;
+	return OK;
+}
+
+Dictionary TeamPolicy::describe() const {
+	Dictionary out;
+	out["loaded"] = loaded;
+	out["valid"] = valid;
+	out["path"] = path;
+	out["preset"] = preset;
+	out["error"] = error;
+	out["default_role"] = default_role;
+	out["role_count"] = roles.size();
+	Array role_list;
+	for (int i = 0; i < roles.size(); i++) {
+		role_list.push_back(role_summary(roles[i].name));
+	}
+	out["roles"] = role_list;
+	return out;
+}
+
+Dictionary TeamPolicy::role_summary(const String &p_role) const {
+	Dictionary out;
+	const Role *role = _find_role(p_role);
+	if (role == nullptr) {
+		out["name"] = p_role;
+		out["label"] = _label_for(p_role);
+		out["found"] = false;
+		out["allow"] = Array();
+		out["shared"] = Array();
+		out["bundles"] = Array();
+		out["exclusive"] = Array();
+		out["deny"] = Array();
+		out["standard"] = String();
+		out["allow_count"] = 0;
+		out["tool_count"] = 0;
+		out["shared_count"] = 0;
+		out["bundle_count"] = 0;
+		out["exclusive_count"] = 0;
+		out["deny_count"] = 0;
+		out["rules"] = Array();
+		return out;
+	}
+	Array allow;
+	for (int i = 0; i < role->allow.size(); i++) {
+		allow.push_back(role->allow[i]);
+	}
+	Array shared;
+	for (int i = 0; i < role->shared.size(); i++) {
+		shared.push_back(role->shared[i]);
+	}
+	Array bundles;
+	for (int i = 0; i < role->bundles.size(); i++) {
+		bundles.push_back(role->bundles[i]);
+	}
+	Array exclusive;
+	for (int i = 0; i < role->exclusive.size(); i++) {
+		exclusive.push_back(role->exclusive[i]);
+	}
+	Array deny;
+	for (int i = 0; i < role->deny.size(); i++) {
+		deny.push_back(role->deny[i]);
+	}
+	out["name"] = role->name;
+	out["label"] = role->label.is_empty() ? _label_for(role->name) : role->label;
+	out["found"] = true;
+	out["description"] = role->description;
+	out["standard"] = role->standard;
+	out["allow"] = allow;
+	out["shared"] = shared;
+	out["bundles"] = bundles;
+	out["exclusive"] = exclusive;
+	out["deny"] = deny;
+	out["allow_count"] = role->allow.size();
+	out["tool_count"] = role->allow.size();
+	out["shared_count"] = role->shared.size();
+	out["bundle_count"] = role->bundles.size();
+	out["exclusive_count"] = role->exclusive.size();
+	out["deny_count"] = role->deny.size();
+	Array rules;
+	for (int i = 0; i < role->rules.size(); i++) {
+		Dictionary rule;
+		rule["tool"] = role->rules[i].tool;
+		Array path_args;
+		for (int a = 0; a < role->rules[i].path_args.size(); a++) {
+			path_args.push_back(role->rules[i].path_args[a]);
+		}
+		Array allow_paths;
+		for (int a = 0; a < role->rules[i].allow_paths.size(); a++) {
+			allow_paths.push_back(role->rules[i].allow_paths[a]);
+		}
+		Array deny_paths;
+		for (int a = 0; a < role->rules[i].deny_paths.size(); a++) {
+			deny_paths.push_back(role->rules[i].deny_paths[a]);
+		}
+		rule["path_args"] = path_args;
+		rule["allow_paths"] = allow_paths;
+		rule["deny_paths"] = deny_paths;
+		rules.push_back(rule);
+	}
+	out["rules"] = rules;
+	out["rule_count"] = rules.size();
+	out["is_default"] = role->name == default_role;
+	return out;
+}
+
+String TeamPolicy::resolve_role(const String &p_role) const {
+	if (!loaded) {
+		return String();
+	}
+	if (_find_role(p_role) != nullptr) {
+		return p_role;
+	}
+	return default_role;
+}
+
+Array TeamPolicy::resolve_roles(const Array &p_roles) const {
+	Array out;
+	if (!loaded) {
+		return out;
+	}
+	for (int i = 0; i < p_roles.size(); i++) {
+		if (p_roles[i].get_type() != Variant::STRING) {
+			continue;
+		}
+		const String role_name = String(p_roles[i]).strip_edges();
+		if (role_name.is_empty() || _find_role(role_name) == nullptr) {
+			continue;
+		}
+		bool duplicate = false;
+		for (int r = 0; r < out.size(); r++) {
+			if (String(out[r]) == role_name) {
+				duplicate = true;
+				break;
+			}
+		}
+		if (!duplicate) {
+			out.push_back(role_name);
+		}
+	}
+	if (out.is_empty() && !default_role.is_empty()) {
+		out.push_back(default_role);
+	}
+	return out;
+}
+
+bool TeamPolicy::has_role(const String &p_role) const {
+	return loaded && _find_role(p_role) != nullptr;
+}
+
+String TeamPolicy::role_label(const String &p_role) const {
+	const Role *role = _find_role(p_role);
+	if (role == nullptr) {
+		return _label_for(p_role);
+	}
+	return role->label.is_empty() ? _label_for(role->name) : role->label;
+}
+
+String TeamPolicy::role_standard(const String &p_role) const {
+	const Role *role = _find_role(p_role);
+	if (role == nullptr) {
+		return String();
+	}
+	return role->standard.strip_edges();
+}
+
+bool TeamPolicy::allows(const Array &p_roles, const String &p_tool) const {
+	if (!loaded) {
+		return true;
+	}
+	if (!valid) {
+		return false;
+	}
+	const Array resolved = resolve_roles(p_roles);
+	if (resolved.is_empty()) {
+		return false;
+	}
+	// A deny from any selected role wins, even if another role allows the tool.
+	for (int i = 0; i < resolved.size(); i++) {
+		const Role *role = _find_role(String(resolved[i]));
+		if (role == nullptr) {
+			continue;
+		}
+		for (int d = 0; d < role->deny.size(); d++) {
+			if (_matches(role->deny[d], p_tool)) {
+				return false;
+			}
+		}
+	}
+	for (int i = 0; i < resolved.size(); i++) {
+		const Role *role = _find_role(String(resolved[i]));
+		if (role == nullptr) {
+			continue;
+		}
+		for (int a = 0; a < role->allow.size(); a++) {
+			if (_matches(role->allow[a], p_tool)) {
+				return true;
+			}
+		}
+	}
+	return false;
+}
+
+bool TeamPolicy::allows(const String &p_role, const String &p_tool) const {
+	Array selected;
+	if (!p_role.is_empty()) {
+		selected.push_back(p_role);
+	}
+	return allows(selected, p_tool);
+}
+
+bool TeamPolicy::allows_args(const Array &p_roles, const String &p_tool, const Dictionary &p_args, String &r_bad_path) const {
+	r_bad_path = String();
+	if (!loaded || !valid) {
+		return loaded ? false : true;
+	}
+	const Array resolved = resolve_roles(p_roles);
+	if (resolved.is_empty()) {
+		return false;
+	}
+	Vector<const Rule *> matching;
+	bool has_allow_rule = false;
+	for (int i = 0; i < resolved.size(); i++) {
+		const Role *role = _find_role(String(resolved[i]));
+		if (role == nullptr) {
+			continue;
+		}
+		for (int r = 0; r < role->rules.size(); r++) {
+			const Rule &rule = role->rules[r];
+			if (!_matches(rule.tool, p_tool)) {
+				continue;
+			}
+			matching.push_back(&rule);
+			if (!rule.allow_paths.is_empty()) {
+				has_allow_rule = true;
+			}
+		}
+	}
+	if (matching.is_empty()) {
+		return true;
+	}
+
+	Vector<String> paths;
+	for (int i = 0; i < matching.size(); i++) {
+		const Rule *rule = matching[i];
+		for (int a = 0; a < rule->path_args.size(); a++) {
+			const Variant value = p_args.get(rule->path_args[a], Variant());
+			if (value.get_type() == Variant::STRING) {
+				paths.push_back(String(value).replace("\\", "/"));
+			} else if (value.get_type() == Variant::ARRAY) {
+				const Array values = value;
+				for (int v = 0; v < values.size(); v++) {
+					if (values[v].get_type() == Variant::STRING) {
+						paths.push_back(String(values[v]).replace("\\", "/"));
+					}
+				}
+			}
+		}
+	}
+	if (paths.is_empty()) {
+		// Missing path arguments are a tool-schema problem, not a path-policy
+		// violation; validate_args will reject them with a precise field name.
+		return true;
+	}
+
+	for (int p = 0; p < paths.size(); p++) {
+		const String &path = paths[p];
+		bool denied = false;
+		bool allowed = !has_allow_rule;
+		for (int i = 0; i < matching.size(); i++) {
+			const Rule *rule = matching[i];
+			for (int d = 0; d < rule->deny_paths.size(); d++) {
+				if (_matches(rule->deny_paths[d], path)) {
+					denied = true;
+					break;
+				}
+			}
+			if (denied) {
+				break;
+			}
+			for (int a = 0; a < rule->allow_paths.size(); a++) {
+				if (_matches(rule->allow_paths[a], path)) {
+					allowed = true;
+					break;
+				}
+			}
+		}
+		if (denied || !allowed) {
+			r_bad_path = path;
+			return false;
+		}
+	}
+	return true;
+}
+
+
+} // namespace agent

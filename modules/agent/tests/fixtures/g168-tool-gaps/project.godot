@@ -1,0 +1,16 @@
+; G168 tool-gap acceptance fixture. Headless editor only.
+config_version=5
+
+[application]
+
+config/name="G168 Tool Gaps"
+run/main_scene="res://main.tscn"
+config/features=PackedStringArray("4.4")
+
+[rendering]
+
+renderer/rendering_method="gl_compatibility"
+
+[editor_plugins]
+
+enabled=PackedStringArray("res://addons/g168_probe/plugin.cfg")

@@ -1,0 +1,14 @@
+; G259 debugger variable fixture.
+
+config_version=5
+
+[application]
+
+config/name="G259 Debug Fixture"
+run/main_scene="res://g259_debug.tscn"
+config/features=PackedStringArray("4.8")
+
+[rendering]
+
+renderer/rendering_method="gl_compatibility"
+renderer/rendering_method.mobile="gl_compatibility"

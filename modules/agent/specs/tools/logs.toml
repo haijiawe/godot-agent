@@ -1,0 +1,67 @@
+# logs.* 工具契约。
+schema = 1
+
+[[tool]]
+name = "logs.query"
+summary = "Read the editor process log tail, or one/more log file tails when source=file, with severity, sequence, substring and directory filters"
+capability = "editor.read"
+tier = "T1"
+thread = "main"
+editor_only = true
+header = "logs/log_tools.h"
+impl = "tool_logs_query"
+
+[[tool.params]]
+name = "source"
+type = "string"
+default = "memory"
+description = "memory reads the in-process log ring; file reads log file tails"
+
+[[tool.params]]
+name = "lines"
+type = "int"
+default = 200
+min = 1
+max = 2000
+
+[[tool.params]]
+name = "level"
+type = "string"
+default = "all"
+
+[[tool.params]]
+name = "since_seq"
+type = "int"
+default = 0
+min = 0
+max = 1000000000
+
+[[tool.params]]
+name = "contains"
+type = "string"
+default = ""
+
+[[tool.params]]
+name = "paths"
+type = "array_string"
+
+[[tool.params]]
+name = "scan"
+type = "bool"
+default = false
+
+[[tool.params]]
+name = "directory"
+type = "string"
+default = "user://logs"
+
+[[tool]]
+name = "logs.clear"
+summary = "Clear the editor in-memory log tail without resetting sequence numbers"
+capability = "editor.control"
+tier = "T2"
+thread = "main"
+dry_run = true
+editor_only = true
+header = "logs/log_tools.h"
+impl = "tool_logs_clear"

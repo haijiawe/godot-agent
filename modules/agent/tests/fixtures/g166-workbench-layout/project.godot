@@ -1,0 +1,13 @@
+; G166 Workbench layout fixture. Headless editor first, headful for screenshots.
+config_version=5
+
+[application]
+
+config/name="G166 Workbench Layout"
+config/features=PackedStringArray("4.4")
+config/use_custom_user_dir=true
+config/custom_user_dir_name="g166_workbench_layout_probe"
+
+[editor_plugins]
+
+enabled=PackedStringArray("res://addons/g166_probe/plugin.cfg")

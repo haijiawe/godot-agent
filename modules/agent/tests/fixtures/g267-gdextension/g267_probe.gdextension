@@ -1,0 +1,8 @@
+[configuration]
+
+entry_symbol = "g267_probe_init"
+compatibility_minimum = "4.8"
+
+[libraries]
+
+windows.editor.x86_64 = "res://bin/g267_probe.windows.editor.x86_64.dll"

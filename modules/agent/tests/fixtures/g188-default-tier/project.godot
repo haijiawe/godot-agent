@@ -1,0 +1,12 @@
+; G188 default-tier fixture. Headful editor only; verifies the interactive
+; editor starts writable while --agent-read-only restores the old default.
+config_version=5
+
+[application]
+
+config/name="G188 Default Tier"
+config/features=PackedStringArray("4.4")
+
+[editor_plugins]
+
+enabled=PackedStringArray("res://addons/g188_probe/plugin.cfg")

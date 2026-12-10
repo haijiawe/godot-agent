@@ -1,0 +1,13 @@
+; G163 work-mode fixture. Headless editor only.
+config_version=5
+
+[application]
+
+config/name="G163 Work Modes"
+config/features=PackedStringArray("4.4")
+config/use_custom_user_dir=true
+config/custom_user_dir_name="g163_work_mode_probe"
+
+[editor_plugins]
+
+enabled=PackedStringArray("res://addons/g163_probe/plugin.cfg")

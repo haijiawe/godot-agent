@@ -1,0 +1,4 @@
+G157_MOCK_REQUESTS=2
+G157_LOG=C:\Users\MSUser\AppData\Local\Temp\g157-team-_kb80kyc\g157.log
+G157_CHECKS=53
+EXIT=0

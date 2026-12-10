@@ -1,0 +1,2 @@
+G75_LOG=C:\Users\MSUser\AppData\Local\Temp\g75-cards-f4yiirux\g75.log
+G75_RESULT=PASS

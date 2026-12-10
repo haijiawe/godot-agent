@@ -1,0 +1,4 @@
+[application]
+
+config/name="G40 Fixture"
+config/features=PackedStringArray("4.8")

@@ -1,0 +1,23 @@
+{
+  "engine": "D:\\godot-master\\godot-master\\bin\\godot.windows.editor.x86_64.console.exe",
+  "transport": "ndjson-jsonrpc-tcp-127.0.0.1",
+  "tools_list": {
+    "count": 200,
+    "p50_us": 1439.5,
+    "p95_us": 2215.9,
+    "max_us": 24494.1
+  },
+  "agent_snapshot": {
+    "count": 100,
+    "p50_us": 6967.4,
+    "p95_us": 8193.1,
+    "max_us": 10138.1
+  },
+  "workspace_read": {
+    "count": 50,
+    "p50_us": 6982.3,
+    "p95_us": 7969.3,
+    "max_us": 9136.6
+  },
+  "at": "2026-12-03T08:37:14+0800"
+}

@@ -1,0 +1,617 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<title>智能体工作台 · 主流布局改造方案</title>
+<style>
+  :root{
+    --bg:#15171b; --panel:#1b1f25; --panel2:#20252c; --panel3:#252b33;
+    --border:#303740; --border2:#3b4450;
+    --text:#d7dde6; --muted:#8994a2; --dim:#66717e;
+    --blue:#4c9aff; --blue-bg:#1c2d42; --blue-line:#335b83;
+    --green:#3fb950; --amber:#d29922; --red:#f85149; --purple:#bc8cff;
+    --mono:"Cascadia Mono","Consolas",monospace;
+  }
+  *{box-sizing:border-box}
+  html,body{margin:0;padding:0;background:#0e1014;color:var(--text);
+    font-family:"Microsoft YaHei UI","Segoe UI",sans-serif;font-size:11px}
+  body{width:1800px}
+  svg{display:block}
+  .sprite{display:none}
+  .icon{width:14px;height:14px;flex:none;color:currentColor}
+  .icon.sm{width:12px;height:12px}
+  .icon.xs{width:10px;height:10px}
+  .frame{width:1800px;height:1040px;padding:20px 20px 16px;position:relative;overflow:hidden;display:none}
+  .frame.active{display:block}
+  .artboard{display:flex;align-items:baseline;gap:10px;margin:0 0 10px 2px}
+  .artboard b{font-size:14px;font-weight:600;letter-spacing:.2px}
+  .artboard span{font-size:10px;color:var(--muted)}
+  .tag{font-size:9px;color:#9fc7ff;border:1px solid #2d4d75;background:#17263a;
+    padding:2px 6px;border-radius:3px;letter-spacing:.3px}
+  .app{width:1760px;height:962px;background:var(--bg);border:1px solid #08090b;
+    border-radius:6px;overflow:hidden;box-shadow:0 16px 50px rgba(0,0,0,.35)}
+  .topbar{height:34px;background:#202329;border-bottom:1px solid #101216;
+    display:flex;align-items:center;padding:0 12px;gap:18px;color:#c6ccd5}
+  .topbar .brand{font-size:11px;font-weight:600;color:#eef2f7;letter-spacing:.3px}
+  .topbar .menu{display:flex;gap:14px;font-size:10.5px;color:#b8bfca}
+  .topbar .center{flex:1;display:flex;justify-content:center;gap:6px;align-items:center}
+  .topbar .pill{font-size:9.5px;padding:3px 7px;border-radius:3px;background:#2a3038;color:#c7ced8}
+  .topbar .pills{display:flex;gap:4px}
+  .topbar .right{margin-left:auto;display:flex;gap:9px;color:#9ca5b1;font-size:10px}
+  .workspace{display:flex;height:928px}
+  .scene{width:286px;background:#1d2025;border-right:1px solid #101216;display:flex;flex-direction:column}
+  .scene-head{height:31px;display:flex;align-items:center;gap:10px;padding:0 10px;border-bottom:1px solid #2a2f36;background:#23272d}
+  .scene-head b{font-size:10.5px;font-weight:600}
+  .scene-head .muted{color:var(--muted);font-size:10px}
+  .scene-tools{height:31px;display:flex;align-items:center;gap:4px;padding:0 7px;border-bottom:1px solid #292e35}
+  .icon-btn{width:24px;height:22px;display:flex;align-items:center;justify-content:center;border-radius:3px;color:#bdc6d2}
+  .icon-btn:hover{background:#30363f}
+  .search{flex:1;height:22px;border:1px solid #343b45;background:#181b20;border-radius:3px;
+    color:#7e8793;font-size:9.5px;padding:0 7px;display:flex;align-items:center}
+  .create-root{padding:8px 9px 6px;color:#b6bfca;font-size:10px}
+  .create-btn{height:27px;background:#252a31;border:1px solid #343b44;border-radius:3px;
+    display:flex;align-items:center;gap:7px;padding:0 8px;margin-bottom:4px;color:#cbd3dd;font-size:10px}
+  .create-btn .dot{width:6px;height:6px;border-radius:50%;border:1px solid var(--blue)}
+  .create-btn.primary{background:#26364a;border-color:#31597e;color:#dcecff}
+  .scene-tree{flex:1;padding:6px 5px;font-size:10px;color:#c1c9d4}
+  .tree-row{height:22px;display:flex;align-items:center;gap:5px;padding:0 6px;border-radius:3px}
+  .tree-row.sel{background:#2b3c50;color:#eaf4ff}
+  .tree-row .caret{width:8px;color:#7e8793;font-size:8px}
+  .tree-row .ico{color:#8fb7ea;font-size:10px}
+  .tree-row .type{margin-left:auto;color:#6f7987;font-size:8.5px}
+  .scene-bottom{height:170px;border-top:1px solid #2b3038;background:#1b1e23}
+  .tabstrip{height:27px;display:flex;align-items:center;gap:13px;padding:0 10px;border-bottom:1px solid #2a2f36;color:#9ca6b2;font-size:9.5px}
+  .tabstrip .on{color:#eef3f8;border-bottom:1px solid var(--blue);height:27px;display:flex;align-items:center}
+  .file-row{height:20px;display:flex;align-items:center;padding:0 12px;color:#aeb8c3;font-size:9.5px;gap:6px}
+  .file-row .fold{color:#75808d}
+  .viewport{flex:1;position:relative;overflow:hidden;background:
+    radial-gradient(ellipse at 50% 70%,#303844 0,#20252c 46%,#1a1e23 100%)}
+  .viewport .toolbar{position:absolute;left:10px;top:9px;right:10px;height:27px;display:flex;align-items:center;gap:4px;z-index:2}
+  .vpbtn{height:22px;padding:0 8px;background:#252b33cc;border:1px solid #3a424e;border-radius:3px;color:#b8c2ce;font-size:9.5px;display:flex;align-items:center}
+  .vpbtn.on{background:#2b4f73;border-color:#4a7ead;color:#eaf5ff}
+  .viewport .grid{position:absolute;inset:0;background-image:linear-gradient(rgba(140,160,190,.15) 1px,transparent 1px),linear-gradient(90deg,rgba(140,160,190,.15) 1px,transparent 1px);background-size:52px 52px;transform:perspective(500px) rotateX(58deg) scale(1.8);transform-origin:50% 82%;opacity:.7}
+  .viewport .axis-x{position:absolute;left:-6%;top:62%;width:112%;height:1px;background:#c94f4f;transform:rotate(-22deg);opacity:.8}
+  .viewport .axis-z{position:absolute;left:50%;top:8%;width:1px;height:78%;background:#4f8ed0;transform:rotate(24deg);opacity:.65}
+  .viewport .origin{position:absolute;left:49.5%;top:59%;width:7px;height:7px;border-radius:50%;background:#d8e8ff;box-shadow:0 0 0 3px #4da3ff33}
+  .gizmo{position:absolute;right:28px;top:28px;width:72px;height:72px;border:1px solid #536071;border-radius:50%;background:#1c222acc}
+  .gizmo:before,.gizmo:after{content:"";position:absolute;left:50%;top:50%;width:52px;height:1px;background:#6c7b8d;transform-origin:left}
+  .gizmo:before{transform:rotate(-28deg)}
+  .gizmo:after{width:1px;height:52px;transform:translate(-50%,-50%) rotate(28deg);left:50%;top:50%}
+  .gizmo .x{position:absolute;right:18px;top:31px;color:#e96969;font-size:10px;font-weight:700}
+  .gizmo .y{position:absolute;left:33px;top:8px;color:#71d47b;font-size:10px;font-weight:700}
+  .gizmo .z{position:absolute;left:11px;bottom:16px;color:#71aef5;font-size:10px;font-weight:700}
+  .viewport .bottombar{position:absolute;left:0;right:0;bottom:0;height:26px;background:#1c2026dd;border-top:1px solid #303844;display:flex;align-items:center;gap:18px;padding:0 12px;color:#8f9aa7;font-size:9px}
+
+  /* ---------- agent shell ---------- */
+  .agent{width:560px;background:#171a1f;border-left:1px solid #0c0e11;display:flex;flex-direction:column;position:relative;overflow:hidden}
+  .agent-head{height:44px;background:#1d2127;border-bottom:1px solid #303740;display:flex;align-items:center;padding:0 8px;gap:5px;flex:none}
+  .head-actions{display:flex;align-items:center;gap:1px;flex:none}
+  .iconbtn{width:24px;height:24px;display:flex;align-items:center;justify-content:center;border:0;background:transparent;border-radius:4px;color:#98a3b0;padding:0;cursor:pointer}
+  .iconbtn:hover{background:#2b313a;color:#e2e9f2}
+  .titleblock{min-width:0;flex:1;padding-left:2px}
+  .titleline{display:flex;align-items:center;gap:5px;min-width:0}
+  .live{width:6px;height:6px;border-radius:50%;background:var(--green);box-shadow:0 0 0 2px #3fb95020;flex:none}
+  .name{font-size:12.5px;font-weight:650;color:#eef3f9;letter-spacing:.2px;white-space:nowrap}
+  .mode{font-size:9px;color:#8fc7ff;background:#1b2e43;border:1px solid #2f5378;padding:0 4px;border-radius:3px;white-space:nowrap}
+  .subtitle{font-size:9.3px;color:#74808d;margin-top:2px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+  .head-meta{display:flex;align-items:center;gap:3px;flex:none}
+  .modelbtn,.permission{height:23px;display:flex;align-items:center;gap:3px;border:1px solid #343c47;background:#242a32;border-radius:4px;color:#c8d3df;font-size:9px;padding:0 5px;white-space:nowrap;cursor:pointer}
+  .permission{color:#e4bf78;border-color:#52452a;background:#2a261c}
+  .modelbtn .chev{color:#7f8b99}
+  .status{font-size:8px;color:#8fce9d;border:1px solid #31543a;background:#1d2c23;padding:0 4px;border-radius:3px;white-space:nowrap}
+  .modelbtn.ghost{height:20px;border:0;background:transparent;padding:0 3px;color:#9fadbc;font-size:8.5px;max-width:108px;overflow:hidden;text-overflow:ellipsis}
+  .modelbtn.ghost .icon{color:#66727f;flex:none}
+
+  .contextbar{height:32px;border-bottom:1px solid #2d333b;background:#1a1e24;display:flex;align-items:center;gap:4px;padding:0 8px;flex:none}
+  .ctx{height:22px;display:flex;align-items:center;gap:4px;padding:0 6px;border:1px solid #303944;background:#222831;border-radius:3px;min-width:0;cursor:pointer}
+  .ctx .k{font-size:8px;color:#687482;white-space:nowrap}
+  .ctx .v{font-size:9.5px;color:#c7d2df;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+  .ctx .v.code{font-family:var(--mono);font-size:8.5px;color:#9fb7cd}
+  .ctx .plus{font-family:var(--mono);font-size:8px;color:#7fa9d4}
+  .ctx-actions{margin-left:auto;display:flex;gap:1px;flex:none}
+
+  .chatbody{flex:1;min-height:0;overflow:hidden;padding:10px 12px 6px;background:#171a1f}
+  .taskcard{border:1px solid #303944;background:#1d2229;border-radius:4px;padding:8px 9px;margin-bottom:9px}
+  .tasktop{display:flex;align-items:center;gap:6px}
+  .tasktop .sv{width:6px;height:6px;border-radius:50%;background:var(--blue);box-shadow:0 0 0 2px #4c9aff20;flex:none}
+  .tasktop b{font-size:10.5px;color:#e7eef7;font-weight:600}
+  .tasktop .state{margin-left:auto;font-size:8px;color:#8fc7ff;border:1px solid #2f5378;background:#1b2e43;padding:1px 4px;border-radius:2px}
+  .steps{display:flex;align-items:center;gap:4px;margin-top:7px;flex-wrap:wrap}
+  .step{display:flex;align-items:center;gap:3px;height:20px;padding:0 5px;border:1px solid #2f3742;background:#20262e;border-radius:3px;font-size:8px;color:#808c99;white-space:nowrap}
+  .step.done{color:#9fc8aa;border-color:#304638;background:#1d2922}
+  .step.active{color:#a9d1ff;border-color:#31557a;background:#1c2d40}
+  .step .ti{font-size:8px}
+  .progress{height:2px;background:#2b333d;border-radius:2px;margin-top:7px;overflow:hidden}
+  .progress span{display:block;height:100%;background:linear-gradient(90deg,#3c7fc4,#4c9aff);width:62%}
+
+  .msg{display:flex;gap:7px;margin-bottom:8px}
+  .msg.user{justify-content:flex-end}
+  .avatar{width:18px;height:18px;border-radius:4px;background:#24496b;color:#b8ddff;font-size:8px;display:flex;align-items:center;justify-content:center;flex:none;margin-top:1px;border:1px solid #34648d}
+  .avatar.user{background:#383d72;color:#d2d8ff;border-color:#4b518d}
+  .bubble{min-width:0;font-size:11.2px;line-height:1.58;color:#c4ceda}
+  .bubble b{color:#edf4fc;font-weight:600}
+  .bubble code{font-family:var(--mono);font-size:9px;color:#9fc8ee;background:#202833;border:1px solid #2d3947;padding:0 3px;border-radius:2px}
+  .meta{font-size:8.5px;color:#6d7885;margin-bottom:2px}
+  .msg.user .bubble{max-width:84%;background:#232b36;border:1px solid #334050;border-radius:4px;padding:5px 8px;color:#bac7d6}
+  .msg.user .meta{text-align:right}
+
+  .toolgroup{border:1px solid #303944;background:#1e232a;border-radius:4px;margin:3px 0 8px 25px;overflow:hidden}
+  .toolhead{height:26px;display:flex;align-items:center;gap:6px;padding:0 8px;background:#242a32;border-bottom:1px solid #303944;color:#b7c5d5;font-size:9.3px}
+  .toolhead .pulse{width:5px;height:5px;border-radius:50%;background:var(--green);box-shadow:0 0 0 2px #3fb95020}
+  .toolhead .time{margin-left:auto;color:#6d7987;font-family:var(--mono);font-size:8px}
+  .toolrow{height:22px;display:flex;align-items:center;gap:6px;padding:0 8px;color:#9aa7b5;font-size:9.2px;border-bottom:1px solid #293039}
+  .toolrow:last-child{border-bottom:0}
+  .toolrow .ok{color:var(--green);width:9px;font-size:9px}
+  .toolrow .path{font-family:var(--mono);font-size:8.2px;color:#87a8c7}
+  .toolrow .out{margin-left:auto;color:#c3d2e2;font-size:8px;white-space:nowrap}
+
+  .changecard{border:1px solid #31506d;background:#1a2838;border-left:2px solid #4c9aff;border-radius:4px;margin:3px 0 8px 25px;overflow:hidden}
+  .changehead{height:27px;display:flex;align-items:center;gap:6px;padding:0 8px;border-bottom:1px solid #2b4055;color:#d6e7f8;font-size:9px}
+  .changehead .fc{color:#7fbcff}
+  .changehead b{font-weight:600}
+  .changehead .stat{margin-left:auto;font-family:var(--mono);font-size:8px;color:#8bcf9a}
+  .reviewbtn{height:20px;padding:0 6px;border:1px solid #3d6b96;background:#22476b;border-radius:3px;color:#d9edff;font-size:8px;margin-left:5px;cursor:pointer}
+  .changerow{height:21px;display:flex;align-items:center;gap:6px;padding:0 8px;color:#a8b7c7;font-size:9px;border-bottom:1px solid #24384a}
+  .changerow:last-child{border-bottom:0}
+  .changerow code{font-family:var(--mono);font-size:8.2px;color:#8fb6d7}
+  .changerow .delta{margin-left:auto;font-family:var(--mono);font-size:8px;color:#83c792}
+
+  .teamstrip{height:28px;display:flex;align-items:center;gap:5px;margin:0 0 8px 25px;padding:0 6px;border:1px solid #38304a;background:#211d2b;border-radius:3px;color:#a99ac0;font-size:8.5px}
+  .teamstrip .avatars{display:flex;gap:-3px}
+  .teamstrip .ta{width:13px;height:13px;border-radius:50%;background:#5b4380;border:1px solid #7b5ca8;margin-left:-3px;color:#e1d0ff;font-size:6.5px;display:flex;align-items:center;justify-content:center}
+  .teamstrip .ta:first-child{margin-left:0}
+  .teamstrip b{color:#d8c4f5;font-weight:500}
+  .teamstrip .open{margin-left:auto;color:#9a86b7;font-size:8px}
+
+  .approvalcard{border:1px solid #594723;background:#252116;border-left:2px solid var(--amber);border-radius:4px;margin:0 0 8px 25px;padding:7px 8px}
+  .approvaltop{display:flex;align-items:center;gap:5px;color:#f0d394;font-size:9.5px;font-weight:600}
+  .approvaltop .dot{width:5px;height:5px;border-radius:50%;background:var(--amber)}
+  .approvaltop .undo{margin-left:auto;color:#8f7a56;font-size:7.5px;font-weight:400}
+  .approvaldesc{font-size:8.5px;color:#a8906a;margin:2px 0 6px 10px}
+  .approvalacts{display:flex;gap:4px;margin-left:10px}
+  .abtn{height:21px;padding:0 7px;border:1px solid #4e4128;background:#332d20;color:#dbc391;border-radius:3px;font-size:8.5px;cursor:pointer}
+  .abtn.allow{background:#2c4b2d;border-color:#416b3d;color:#c7e9c1}
+  .abtn.deny{background:#3a2525;border-color:#674040;color:#e7b8b4}
+  .nextline{display:flex;align-items:center;gap:5px;margin:1px 0 0 25px;color:#6f7d8b;font-size:7.8px}
+  .nextline .nx{color:#8fc7ff}
+
+  .pendingbar{flex:none;height:36px;background:#1c2128;border-top:1px solid #303740;display:flex;align-items:center;gap:6px;padding:0 9px}
+  .pendingbar .pico{color:#8fc7ff;display:flex;flex:none}
+  .pfile{min-width:0;display:flex;align-items:center;gap:5px;border:0;background:transparent;color:#c7d3df;font-size:8.5px;padding:0;cursor:pointer;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+  .pfile b{color:#e7eef7;font-weight:500}
+  .pfile code{font-family:var(--mono);font-size:8px;color:#91a7bc}
+  .pfile .pdelta{font-family:var(--mono);font-size:7.5px;color:#8bcf9a}
+  .pfile .chev{color:#697583}
+  .pendingbar .grow{flex:1}
+  .pbtn{height:21px;padding:0 7px;border:1px solid #3c4652;background:#272e36;border-radius:3px;color:#b7c3d0;font-size:8px;cursor:pointer;white-space:nowrap}
+  .pbtn.primary{background:#285d39;border-color:#3a7950;color:#d9f5df}
+  .composer{flex:none;background:#1b1f25;border-top:1px solid #303740;padding:6px 9px 5px}
+  .composerbox{border:1px solid #3a4552;background:#14181d;border-radius:5px;padding:6px 8px 5px}
+  .placeholder{font-size:10.2px;color:#6b7784;min-height:24px;line-height:1.5}
+  .placeholder .kbd{font-family:var(--mono);color:#8fc7ff;font-size:9px}
+  .composertools{display:flex;align-items:center;gap:4px;margin-top:3px}
+  .toolbtn{height:20px;display:flex;align-items:center;gap:3px;border:1px solid #343d48;background:#20262e;border-radius:3px;color:#a9b6c4;font-size:8.5px;padding:0 5px;cursor:pointer}
+  .toolbtn .k{color:#7fb9f5;font-family:var(--mono);font-size:8px}
+  .composertools .grow{flex:1}
+  .tierbtn{color:#aebbc9;border-color:#343d48;background:#20262e;padding:0 5px;gap:4px}
+  .tierbtn .icon{color:#9aabba}
+  .tierbtn:hover{background:#2b333d;color:#e2e9f2}
+  .tierbtn .chev{color:#66727f}
+  .sendbtn{height:22px;display:flex;align-items:center;gap:4px;border:1px solid #3e78a8;background:#24527c;border-radius:3px;color:#ecf7ff;font-size:9px;padding:0 8px;cursor:pointer}
+  .sendbtn .k{font-family:var(--mono);font-size:8px;color:#b9dcff}
+  .composerhint{font-size:7.5px;color:#5e6975;margin-top:3px;padding-left:2px}
+  .agent-status{height:20px;flex:none;background:#14171b;border-top:1px solid #292f37;display:flex;align-items:center;gap:9px;padding:0 9px;color:#687481;font-size:8px}
+  .agent-status .ok{color:var(--green)}
+  .agent-status .amber{color:var(--amber)}
+  .agent-status .sp{flex:1}
+  .agent-status .path{font-family:var(--mono);color:#748596}
+
+  /* ---------- history drawer ---------- */
+  .scrim{position:absolute;left:0;right:0;top:44px;bottom:0;background:rgba(6,8,11,.58);z-index:4}
+  .history{position:absolute;left:0;top:44px;bottom:0;width:476px;background:#1b1f25;border-right:1px solid #303740;z-index:5;display:flex;flex-direction:column;box-shadow:12px 0 30px rgba(0,0,0,.35)}
+  .history-head{height:42px;display:flex;align-items:center;gap:6px;padding:0 10px;border-bottom:1px solid #303740}
+  .history-head b{font-size:12px;color:#edf3fa;font-weight:600}
+  .history-head .count{font-size:8px;color:#7d8996;border:1px solid #333c47;background:#252b33;border-radius:8px;padding:0 5px}
+  .history-head .new{margin-left:auto;height:23px;display:flex;align-items:center;gap:3px;border:1px solid #3e78a8;background:#24527c;border-radius:3px;color:#e9f5ff;font-size:8.5px;padding:0 6px}
+  .history-search{height:34px;display:flex;align-items:center;gap:6px;padding:0 10px;border-bottom:1px solid #292f37}
+  .history-search .box{flex:1;height:22px;display:flex;align-items:center;gap:5px;border:1px solid #343d48;background:#15191e;border-radius:3px;padding:0 6px;color:#697582;font-size:8.5px}
+  .history-list{flex:1;overflow:hidden;padding:7px 7px 0}
+  .hgroup{font-size:7.5px;color:#65717e;letter-spacing:.4px;padding:7px 5px 4px}
+  .hrow{height:48px;display:flex;align-items:center;gap:7px;padding:0 7px;border-radius:4px;margin-bottom:2px;border-left:2px solid transparent;color:#b9c5d2}
+  .hrow.active{background:#223247;border-left-color:#4c9aff}
+  .hrow.running{background:#1f242b}
+  .hdot{width:6px;height:6px;border-radius:50%;background:#4b5663;flex:none;margin-top:1px}
+  .hrow.active .hdot{background:var(--blue);box-shadow:0 0 0 2px #4c9aff20}
+  .hrow.running .hdot{background:var(--green);box-shadow:0 0 0 2px #3fb95020}
+  .hbody{min-width:0;flex:1}
+  .htitle{font-size:9.5px;color:#d6e1ec;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+  .hrow.active .htitle{color:#eef6ff}
+  .hmeta{font-size:8px;color:#74808d;margin-top:2px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+  .htime{font-family:var(--mono);font-size:7.5px;color:#697583;flex:none}
+  .history-foot{height:34px;border-top:1px solid #303740;display:flex;align-items:center;gap:10px;padding:0 10px;color:#788491;font-size:8px}
+  .history-foot .danger{margin-left:auto;color:#b9827e}
+
+  /* ---------- review ---------- */
+  .review-head{height:44px;background:#1d2127;border-bottom:1px solid #303740;display:flex;align-items:center;gap:5px;padding:0 8px;flex:none}
+  .review-head .titleblock{flex:1}
+  .review-head .count{font-size:8px;color:#9fc7ff;background:#1c2d42;border:1px solid #31557a;border-radius:8px;padding:0 5px}
+  .review-banner{height:38px;background:#252116;border-bottom:1px solid #514321;display:flex;align-items:center;gap:6px;padding:0 10px;flex:none}
+  .review-banner .adot{width:5px;height:5px;border-radius:50%;background:var(--amber)}
+  .review-banner b{font-size:9.5px;color:#f0d394;font-weight:600}
+  .review-banner .meta{font-size:8.5px;color:#9c855f;margin-left:2px}
+  .review-banner .delta{margin-left:auto;font-family:var(--mono);font-size:8px;color:#9fc7a8}
+  .filebar{height:30px;background:#1b1f25;border-bottom:1px solid #303740;display:flex;align-items:center;gap:4px;padding:0 8px;flex:none}
+  .ftab{height:24px;display:flex;align-items:center;gap:4px;padding:0 7px;border:1px solid #31557a;background:#1c2d40;border-radius:3px;color:#cfe6fb;font-size:8.5px}
+  .ftab .d{font-family:var(--mono);font-size:7.5px;color:#8bcf9a}
+  .filebar .add{margin-left:auto;color:#71808e;font-size:8px}
+  .diffwrap{flex:1;min-height:0;display:flex;flex-direction:column;background:#1a1d22;overflow:hidden}
+  .diffhead{height:29px;background:#20252b;border-bottom:1px solid #2c333c;display:flex;align-items:center;gap:6px;padding:0 9px;color:#b6c3d1;font-size:8.5px}
+  .diffhead code{font-family:var(--mono);font-size:8px;color:#708293}
+  .diffhead .hunk{margin-left:auto;font-family:var(--mono);font-size:7.5px;color:#697685}
+  .diff{flex:1;overflow:hidden;padding:4px 0;font-family:var(--mono);font-size:8.5px}
+  .ln{display:flex;height:18px;line-height:18px;white-space:pre;color:#aeb9c6}
+  .ln .n{width:28px;text-align:right;color:#596574;padding-right:7px;flex:none}
+  .ln .c{white-space:pre}
+  .ln.add{background:#1b3222;color:#b9e6c2}.ln.add .c:before{content:"+ ";color:#62c977}
+  .ln.del{background:#382222;color:#ecc0bd}.ln.del .c:before{content:"- ";color:#e06c67}
+  .ln .kw{color:#c792ea}.ln .str{color:#c3e88d}.ln .fn{color:#82aaff}.ln .num{color:#f78c6c}
+  .diffnote{margin:4px 8px 6px;border:1px solid #30445a;background:#1b2835;border-left:2px solid #4c9aff;border-radius:3px;padding:5px 7px;color:#9fb7cd;font-family:"Microsoft YaHei UI",sans-serif;font-size:8px}
+  .diffnote b{color:#cfe8ff;font-weight:500}
+  .reviewmeta{margin:0 9px;border-top:1px solid #2a3139;padding-top:6px}
+  .metarow{height:21px;display:flex;align-items:center;gap:6px;color:#7d8b99;font-size:8px}
+  .metarow b{color:#b9c7d5;font-weight:500;margin-left:auto}
+  .metarow .warn{color:#d3ad65}
+  .metarow .link{color:#8fc7ff;font-size:7.8px;margin-left:4px}
+  .review-foot{height:54px;border-top:1px solid #303740;background:#1b1f25;display:flex;align-items:center;gap:5px;padding:0 9px;flex:none}
+  .review-foot .note{flex:1;font-size:7.8px;color:#74818e;line-height:1.4}
+  .review-foot .btn{height:23px;padding:0 8px;border:1px solid #3c4652;background:#272e36;border-radius:3px;color:#b7c3d0;font-size:8.5px}
+  .review-foot .btn.apply{background:#285d39;border-color:#3a7950;color:#d9f5df}
+  .review-foot .ask{height:23px;padding:0 7px;border:1px dashed #3b4652;background:transparent;border-radius:3px;color:#8fa2b4;font-size:8px}
+
+  /* ---------- workbench ---------- */
+  .work-head{height:44px;background:#1d2127;border-bottom:1px solid #303740;display:flex;align-items:center;gap:5px;padding:0 8px;flex:none}
+  .work-head .titleblock{flex:1}
+  .work-head .toggle{display:flex;align-items:center;gap:4px;color:#8794a2;font-size:8px;white-space:nowrap}
+  .switch{width:22px;height:12px;border-radius:7px;background:#365d85;position:relative;flex:none}
+  .switch:after{content:"";position:absolute;right:1px;top:1px;width:10px;height:10px;border-radius:50%;background:#d9ecff}
+  .workbody{flex:1;min-height:0;overflow:hidden;padding:9px 11px 8px}
+  .summary{border:1px solid #303944;background:#1d2229;border-radius:4px;padding:8px 9px;margin-bottom:8px}
+  .summarytop{display:flex;align-items:center;gap:6px}
+  .summarytop b{font-size:10.5px;color:#e7eef7;font-weight:600}
+  .summarytop .state{margin-left:auto;font-size:8px;color:#8fc7ff}
+  .summary .sub{font-size:8px;color:#7c8895;margin-top:2px}
+  .summary .bar{height:3px;background:#2b333d;border-radius:2px;margin-top:7px;overflow:hidden}
+  .summary .bar span{display:block;height:100%;background:linear-gradient(90deg,#3c7fc4,#4c9aff);width:62%}
+  .sec{display:flex;align-items:center;gap:5px;margin:8px 0 5px;color:#d4dde7;font-size:9px;font-weight:600}
+  .sec .muted{font-weight:400;color:#6f7b88;font-size:7.8px}
+  .sec .right{margin-left:auto;font-weight:400;color:#7d8b99;font-size:7.8px}
+  .member{height:43px;display:flex;align-items:center;gap:6px;border-bottom:1px solid #272e36;padding:0 2px}
+  .member:last-child{border-bottom:0}
+  .member .ma{width:18px;height:18px;border-radius:50%;background:#3d2f55;border:1px solid #664d84;color:#dcc8ff;font-size:7px;display:flex;align-items:center;justify-content:center;flex:none}
+  .member .mb{min-width:0;flex:1}
+  .member .mt{display:flex;align-items:center;gap:4px}
+  .member .mn{font-size:9px;color:#d1dce8;font-weight:500}
+  .member .ms{font-size:7.5px;color:#788593}
+  .member .mw{margin-left:auto;font-size:7.5px;color:#7e8b99;white-space:nowrap}
+  .member .task{font-size:8px;color:#8593a1;margin-top:2px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+  .member .p{height:2px;background:#2b333d;border-radius:2px;margin-top:4px;overflow:hidden}
+  .member .p span{display:block;height:100%;background:#4c9aff;width:62%}
+  .member.idle .ma{background:#2b3038;border-color:#3b444f;color:#8d99a7}
+  .member.idle .p span{width:0}
+  .taskrow{height:36px;display:flex;align-items:center;gap:6px;border-bottom:1px solid #272e36}
+  .taskrow:last-child{border-bottom:0}
+  .taskrow .td{width:5px;height:5px;border-radius:50%;background:#4c9aff;flex:none}
+  .taskrow.done .td{background:#4b5663}
+  .taskrow .tb{min-width:0;flex:1}
+  .taskrow .tt{font-size:8.8px;color:#c5d1de}
+  .taskrow .ts{font-size:7.5px;color:#74818e;margin-top:1px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+  .taskrow .tm{font-family:var(--mono);font-size:7.5px;color:#667382;white-space:nowrap}
+  .activity{height:24px;display:flex;align-items:center;gap:6px;color:#8b98a6;font-size:8px;border-bottom:1px solid #242a31}
+  .activity:last-child{border-bottom:0}
+  .activity .ad{width:4px;height:4px;border-radius:50%;background:#4b5663}
+  .activity .at{margin-left:auto;font-family:var(--mono);font-size:7px;color:#5f6b77}
+  .nextcard{margin-top:8px;border:1px solid #30445a;background:#1b2835;border-left:2px solid #4c9aff;border-radius:3px;padding:7px 8px;display:flex;align-items:center;gap:6px}
+  .nextcard .nt{font-size:7.5px;color:#7f93a6;white-space:nowrap}
+  .nextcard b{font-size:8.5px;color:#cfe4f8;font-weight:500;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+  .nextcard .nb{margin-left:auto;height:20px;padding:0 6px;border:1px solid #3d6b96;background:#22476b;border-radius:3px;color:#d9edff;font-size:7.8px;white-space:nowrap}
+  .work-foot{height:34px;border-top:1px solid #303740;background:#1b1f25;display:flex;align-items:center;gap:5px;padding:0 9px;color:#7b8794;font-size:8px}
+  .work-foot .btn{margin-left:auto;height:21px;padding:0 7px;border:1px solid #3c4652;background:#272e36;border-radius:3px;color:#b7c3d0;font-size:8px}
+
+  /* ---------- permission sheet ---------- */
+  .permstage{width:1760px;height:962px;display:flex;align-items:center;justify-content:center;background:#0f1216;border:1px solid #08090b;border-radius:6px;box-shadow:0 16px 50px rgba(0,0,0,.35)}
+  .permdemo{width:820px;background:#171a1f;border:1px solid #303740;border-radius:6px;box-shadow:0 18px 50px rgba(0,0,0,.45);overflow:hidden}
+  .permdemo-head{height:48px;display:flex;align-items:center;gap:8px;padding:0 16px;border-bottom:1px solid #2b323b;color:#8e9ba9;font-size:10px}
+  .permdemo-head b{color:#dbe5f0;font-size:12px;font-weight:600;margin-right:2px}
+  .permdemo-body{padding:18px}
+  .permtrigger{height:32px;display:inline-flex;align-items:center;gap:6px;border:1px solid #3b4a5a;background:#232b34;border-radius:4px;color:#c7d6e4;font-size:11px;padding:0 10px;margin-bottom:12px}
+  .permtrigger .icon{color:#9fb6ca}
+  .permpop{width:100%;background:#1e232a;border:1px solid #3a424d;border-radius:6px;padding:8px;box-shadow:0 8px 24px rgba(0,0,0,.35)}
+  .perm-item{width:100%;display:flex;align-items:flex-start;gap:11px;text-align:left;border:0;background:transparent;border-radius:5px;padding:12px 10px;color:#cbd6e1;cursor:pointer}
+  .perm-item:hover{background:#262d36}
+  .perm-item.selected{background:#243143}
+  .perm-ic{width:22px;height:22px;flex:none;display:flex;align-items:center;justify-content:center;color:#aab8c6;margin-top:1px}
+  .perm-item.selected .perm-ic{color:#8fc7ff}
+  .perm-txt{min-width:0;flex:1}
+  .perm-txt b{display:block;font-size:14px;color:#e7eef7;font-weight:600;line-height:1.2}
+  .perm-txt small{display:block;font-size:11px;color:#7f8b98;line-height:1.45;margin-top:4px}
+  .perm-check{width:20px;height:20px;flex:none;color:#8fc7ff;display:flex;align-items:center;justify-content:center;margin-top:1px}
+  .perm-foot{border-top:1px solid #303740;margin-top:6px;padding:10px 8px 3px;font-size:10px;color:#6f7c8a}
+  .perm-foot b{color:#9fb0c1;font-weight:500}
+  .legend{position:absolute;left:20px;bottom:10px;display:flex;gap:14px;color:#5f6a78;font-size:8px}
+  .legend b{color:#9aa7b6;font-weight:500}
+</style>
+</head>
+<body>
+<svg class="sprite" xmlns="http://www.w3.org/2000/svg">
+  <symbol id="i-menu" viewBox="0 0 24 24"><path d="M4 7h16M4 12h16M4 17h16" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/></symbol>
+  <symbol id="i-plus" viewBox="0 0 24 24"><path d="M12 5v14M5 12h14" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/></symbol>
+  <symbol id="i-chev" viewBox="0 0 24 24"><path d="M7 10l5 5 5-5" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></symbol>
+  <symbol id="i-more" viewBox="0 0 24 24"><circle cx="6" cy="12" r="1.4" fill="currentColor"/><circle cx="12" cy="12" r="1.4" fill="currentColor"/><circle cx="18" cy="12" r="1.4" fill="currentColor"/></symbol>
+  <symbol id="i-shield" viewBox="0 0 24 24"><path d="M12 3l7 3v6c0 4-3 7-7 9-4-2-7-5-7-9V6l7-3z" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linejoin="round"/><path d="M9 12l2 2 4-4" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/></symbol>
+  <symbol id="i-hand" viewBox="0 0 24 24"><path d="M8 11V6.5a1.5 1.5 0 0 1 3 0V11M11 10V5.5a1.5 1.5 0 0 1 3 0V11M14 10V6.5a1.5 1.5 0 0 1 3 0V12M17 9.5a1.5 1.5 0 0 1 3 0V14c0 4-2.5 7-6.5 7H12c-2 0-3.5-1-4.5-3L5 13.5a1.6 1.6 0 0 1 2.6-1.8L9 13" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/></symbol>
+  <symbol id="i-check-circle" viewBox="0 0 24 24"><circle cx="12" cy="12" r="8.5" fill="none" stroke="currentColor" stroke-width="1.5"/><path d="M8 12l2.5 2.5L16 9" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"/></symbol>
+  <symbol id="i-alert-circle" viewBox="0 0 24 24"><circle cx="12" cy="12" r="8.5" fill="none" stroke="currentColor" stroke-width="1.5"/><path d="M12 7.5v5M12 16v.5" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round"/></symbol>
+  <symbol id="i-settings" viewBox="0 0 24 24"><path d="M19.14 12.94c.04-.31.06-.62.06-.94s-.02-.63-.06-.94l2.03-1.58a.5.5 0 0 0 .12-.64l-1.92-3.32a.5.5 0 0 0-.61-.22l-2.39.96a7.03 7.03 0 0 0-1.62-.94l-.36-2.54A.5.5 0 0 0 13.9 2h-3.8a.5.5 0 0 0-.5.42l-.36 2.54c-.58.24-1.12.55-1.62.94l-2.39-.96a.5.5 0 0 0-.61.22L2.7 8.48a.5.5 0 0 0 .12.64l2.03 1.58c-.04.31-.06.62-.06.94 0 .32.02.63.06.94L2.82 14.16a.5.5 0 0 0-.12.64l1.92 3.32c.14.24.42.34.61.22l2.39-.96c.5.39 1.04.7 1.62.94l.36 2.54c.04.24.25.42.5.42h3.8c.25 0 .46-.18.5-.42l.36-2.54c.58-.24 1.12-.55 1.62-.94l2.39.96c.19.12.47.02.61-.22l1.92-3.32a.5.5 0 0 0-.12-.64l-2.03-1.58zM12 15.5A3.5 3.5 0 1 1 12 8.5a3.5 3.5 0 0 1 0 7z" fill="none" stroke="currentColor" stroke-width="1.3" stroke-linejoin="round"/></symbol>
+  <symbol id="i-refresh" viewBox="0 0 24 24"><path d="M20 12a8 8 0 1 1-2.3-5.6M20 4v5h-5" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"/></symbol>
+  <symbol id="i-close" viewBox="0 0 24 24"><path d="M6 6l12 12M18 6L6 18" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/></symbol>
+  <symbol id="i-search" viewBox="0 0 24 24"><circle cx="11" cy="11" r="6.5" fill="none" stroke="currentColor" stroke-width="1.7"/><path d="M16 16l4 4" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round"/></symbol>
+  <symbol id="i-send" viewBox="0 0 24 24"><path d="M4 12l16-7-5 16-3-7-8-2z" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round"/></symbol>
+  <symbol id="i-stop" viewBox="0 0 24 24"><rect x="7" y="7" width="10" height="10" rx="1" fill="currentColor"/></symbol>
+  <symbol id="i-scene" viewBox="0 0 24 24"><path d="M12 3l8 5-8 5-8-5 8-5zM4 12l8 5 8-5M4 16l8 5 8-5" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linejoin="round"/></symbol>
+  <symbol id="i-node" viewBox="0 0 24 24"><rect x="5" y="5" width="14" height="14" rx="2" fill="none" stroke="currentColor" stroke-width="1.5"/><path d="M9 9h6v6H9z" fill="none" stroke="currentColor" stroke-width="1.2"/></symbol>
+  <symbol id="i-script" viewBox="0 0 24 24"><path d="M8 7l-4 5 4 5M16 7l4 5-4 5M13 5l-2 14" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/></symbol>
+  <symbol id="i-check" viewBox="0 0 24 24"><path d="M5 12l4 4L19 6" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"/></symbol>
+  <symbol id="i-arrow-left" viewBox="0 0 24 24"><path d="M19 12H5M11 6l-6 6 6 6" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></symbol>
+  <symbol id="i-team" viewBox="0 0 24 24"><circle cx="9" cy="9" r="3" fill="none" stroke="currentColor" stroke-width="1.5"/><path d="M3.5 19c.5-3 2.5-4.5 5.5-4.5S14 16 14.5 19M16 6.5a3 3 0 0 1 0 6M18 14.5c2 .4 3.2 1.8 3.5 4.5" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"/></symbol>
+  <symbol id="i-play" viewBox="0 0 24 24"><path d="M8 5l11 7-11 7V5z" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linejoin="round"/></symbol>
+  <symbol id="i-diff" viewBox="0 0 24 24"><path d="M6 5v14M18 5v14M12 8v8M8 12h8" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round"/></symbol>
+  <symbol id="i-file" viewBox="0 0 24 24"><path d="M7 3h7l4 4v14H7V3zM14 3v5h5" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linejoin="round"/></symbol>
+  <symbol id="i-at" viewBox="0 0 24 24"><circle cx="12" cy="12" r="4" fill="none" stroke="currentColor" stroke-width="1.5"/><path d="M16 12v2a3 3 0 0 0 6 0v-2a10 10 0 1 0-4 8" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"/></symbol>
+  <symbol id="i-slash" viewBox="0 0 24 24"><path d="M15 4L9 20" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/></symbol>
+  <symbol id="i-paper" viewBox="0 0 24 24"><path d="M20 11l-8 8a5 5 0 0 1-7-7l8-8a3.5 3.5 0 0 1 5 5l-8 8a2 2 0 0 1-3-3l7-7" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/></symbol>
+  <symbol id="i-warning" viewBox="0 0 24 24"><path d="M12 4l9 16H3L12 4z" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linejoin="round"/><path d="M12 9v4M12 16.5v.5" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round"/></symbol>
+  <symbol id="i-history" viewBox="0 0 24 24"><path d="M4 12a8 8 0 1 0 2-5.3M4 4v4h4M12 8v4l3 2" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/></symbol>
+</svg>
+
+<!-- ================= 01 CHAT ================= -->
+<section class="frame screen active" data-screen="chat">
+  <div class="artboard"><b>智能体工作台 · 对话</b><span>主流 Agent 布局：历史在抽屉，任务/团队/变更回到对话内</span><span class="tag">01 / 默认</span></div>
+  <div class="app">
+    <div class="topbar"><div class="brand">Godot</div><div class="menu"><span>场景</span><span>项目</span><span>调试</span><span>编辑器</span><span>帮助</span></div><div class="center"><span class="pill">2D</span><span class="pill">3D</span><span class="pill">脚本</span><span class="pill">游戏</span><span class="pill">资源商店</span></div><div class="right"><span>▶</span><span>Ⅱ</span><span>■</span><span>◫</span><span>⚙</span></div></div>
+    <div class="workspace">
+      <aside class="scene">
+        <div class="scene-head"><b>场景</b><span class="muted">导入</span><span style="margin-left:auto;color:#8e99a6">⋮</span></div>
+        <div class="scene-tools"><span class="icon-btn">＋</span><span class="icon-btn">⌁</span><div class="search">筛选节点</div><span class="icon-btn">⌕</span></div>
+        <div class="create-root">创建根节点：</div>
+        <div style="padding:0 8px"><div class="create-btn"><span class="dot"></span>2D 场景</div><div class="create-btn"><span class="dot" style="border-color:#d29922"></span>3D 场景</div><div class="create-btn primary"><span class="dot" style="border-color:#3fb950"></span>用户界面</div><div class="create-btn"><span class="dot" style="border-color:#8d96a3"></span>其他节点</div></div>
+        <div class="scene-tree"><div class="tree-row sel"><span class="caret">▾</span><span class="ico">◈</span><span>Main</span><span class="type">Node3D</span></div><div class="tree-row"><span class="caret">▾</span><span class="ico">◈</span><span>Player</span><span class="type">CharacterBody3D</span></div><div class="tree-row"><span class="caret"> </span><span class="ico">◻</span><span>Camera2D</span><span class="type">Camera2D</span></div><div class="tree-row"><span class="caret"> </span><span class="ico">◻</span><span>HUD</span><span class="type">CanvasLayer</span></div><div class="tree-row"><span class="caret"> </span><span class="ico">◻</span><span>World</span><span class="type">Node3D</span></div></div>
+        <div class="scene-bottom"><div class="tabstrip"><span class="on">文件系统</span><span>历史记录</span><span style="margin-left:auto">⋮</span></div><div class="file-row"><span class="fold">▾</span><span style="color:#8fb7ea">◈</span><span>res://</span></div><div class="file-row" style="padding-left:24px"><span class="fold">▸</span><span style="color:#c9a96a">▣</span><span>scenes</span></div><div class="file-row" style="padding-left:24px"><span class="fold">▾</span><span style="color:#c9a96a">▣</span><span>scripts</span></div><div class="file-row" style="padding-left:38px"><span style="color:#8fb7ea">≣</span><span>player.gd</span></div><div class="file-row" style="padding-left:24px"><span class="fold">▸</span><span style="color:#c9a96a">▣</span><span>assets</span></div></div>
+      </aside>
+      <main class="viewport"><div class="toolbar"><span class="vpbtn on">◈</span><span class="vpbtn">⬚</span><span class="vpbtn">⌖</span><span class="vpbtn">↗</span><span style="flex:1"></span><span class="vpbtn">透视</span><span class="vpbtn">视图</span></div><div class="grid"></div><div class="axis-x"></div><div class="axis-z"></div><div class="origin"></div><div class="gizmo"><span class="x">X</span><span class="y">Y</span><span class="z">Z</span></div><div class="bottombar"><span>输出</span><span>调试器</span><span>音频</span><span>动画</span><span>着色器编辑器</span><span style="margin-left:auto">4.8.beta</span></div></main>
+      <aside class="agent">
+        <header class="agent-head">
+          <div class="head-actions"><button class="iconbtn" title="会话历史"><svg class="icon"><use href="#i-menu"/></svg></button><button class="iconbtn" title="新建会话"><svg class="icon"><use href="#i-plus"/></svg></button></div>
+          <div class="titleblock"><div class="titleline"><span class="live"></span><span class="name">修复玩家贴墙抖动</span><span class="status">进行中</span></div><div class="subtitle">main.tscn · 1 个文件待审</div></div>
+          <div class="head-meta"><button class="iconbtn" title="设置"><svg class="icon"><use href="#i-settings"/></svg></button><button class="iconbtn" title="更多"><svg class="icon"><use href="#i-more"/></svg></button></div>
+        </header>
+        <div class="contextbar">
+          <div class="ctx"><span class="k">场景</span><span class="v">main.tscn</span></div>
+          <div class="ctx"><span class="k">选中</span><span class="v">玩家 <span class="plus">+2</span></span></div>
+          <div class="ctx"><span class="k">脚本</span><span class="v code">player.gd</span></div>
+          <div class="ctx-actions"><button class="iconbtn" title="添加上下文"><svg class="icon sm"><use href="#i-plus"/></svg></button><button class="iconbtn" title="刷新上下文"><svg class="icon sm"><use href="#i-refresh"/></svg></button></div>
+        </div>
+        <div class="chatbody">
+          <div class="taskcard">
+            <div class="tasktop"><span class="sv"></span><b>修复玩家贴墙抖动</b><span class="state">进行中</span></div>
+            <div class="steps"><span class="step done"><svg class="icon xs"><use href="#i-check"/></svg>读取脚本</span><span class="step done"><svg class="icon xs"><use href="#i-check"/></svg>复现抖动</span><span class="step active"><span class="ti">●</span>修复移动</span><span class="step">○ 运行验证</span></div>
+            <div class="progress"><span></span></div>
+          </div>
+          <div class="msg"><div class="avatar">A</div><div class="bubble"><div class="meta">智能体 · 刚刚</div>当前场景是 <b>main.tscn</b>，选中了 <b>玩家</b> 和相机。我先看玩家控制器，再复现贴墙抖动。</div></div>
+          <div class="msg user"><div class="bubble"><div class="meta">你 · 刚刚</div>先看玩家控制器，别动相机。</div></div>
+          <div class="msg"><div class="avatar">A</div><div class="bubble"><div class="meta">智能体 · 正在执行</div>定位到移动与碰撞的处理链，先跑 3 个只读检查。</div></div>
+          <div class="toolgroup">
+            <div class="toolhead"><span class="pulse"></span><span>运行 3 个工具</span><span class="time">1.8s</span><span style="margin-left:auto;color:#7d8b9b">⌄</span></div>
+            <div class="toolrow"><span class="ok">✓</span><span>读取脚本</span><span class="path">scripts/player.gd</span><span class="out">128 行</span></div>
+            <div class="toolrow"><span class="ok">✓</span><span>读取场景</span><span class="path">scenes/main.tscn</span><span class="out">12 节点</span></div>
+            <div class="toolrow"><span class="ok">✓</span><span>检查碰撞</span><span class="path">Player/CollisionShape3D</span><span class="out">胶囊 · 正常</span></div>
+          </div>
+          <div class="msg"><div class="avatar">A</div><div class="bubble"><div class="meta">智能体 · 结论</div>贴墙时 <code>velocity.y</code> 没有先归零，水平速度被反复抵消。已生成最小补丁，只改移动段，相机参数没有动。</div></div>
+          <div class="teamstrip"><div class="avatars"><span class="ta">场</span><span class="ta">测</span></div><span><b>2 名成员</b>正在协助</span><span style="color:#7e6b98">场景工程 · 测试</span><span class="open">工作台 ›</span></div>
+          <div class="approvalcard">
+            <div class="approvaltop"><span class="dot"></span><span>等待你的批准</span><span class="undo">撤销点已创建</span></div>
+            <div class="approvaldesc">写入 1 个文件 · 修改 7 行 · 仅影响脚本，不改场景结构</div>
+            <div class="approvalacts"><button class="abtn allow">允许一次</button><button class="abtn">总是允许</button><button class="abtn deny">拒绝</button></div>
+          </div>
+          <div class="nextline"><span class="nx">→</span><span>批准后：运行 10 秒试玩 → 回读帧率 → 生成回归</span></div>
+        </div>
+        <div class="pendingbar">
+          <span class="pico"><svg class="icon sm"><use href="#i-file"/></svg></span>
+          <button class="pfile" title="打开审阅"><b>1 个文件待审</b><code>scripts/player.gd</code><span class="pdelta">+6 −1</span><svg class="icon xs chev"><use href="#i-chev"/></svg></button>
+          <span class="grow"></span>
+          <button class="pbtn">全部撤销</button>
+          <button class="pbtn primary">全部保留</button>
+        </div>
+        <div class="composer">
+          <div class="composerbox"><div class="placeholder">继续说明，或 <span class="kbd">@</span> 引用节点 / 脚本…</div><div class="composertools"><button class="toolbtn"><svg class="icon xs"><use href="#i-plus"/></svg></button><button class="toolbtn"><span class="k">@</span> 上下文</button><button class="toolbtn"><span class="k">/</span> 动作</button><span class="grow"></span><button class="toolbtn tierbtn" title="权限：自动审批，点击切换"><svg class="icon xs"><use href="#i-shield"/></svg><span>自动审批</span><svg class="icon xs chev"><use href="#i-chev"/></svg></button><button class="modelbtn ghost">DeepSeek V4 Flash <svg class="icon xs"><use href="#i-chev"/></svg></button><button class="sendbtn">发送 <span class="k">↵</span></button></div></div>
+          <div class="composerhint">Enter 发送 · Shift+Enter 换行</div>
+        </div>
+        <div class="agent-status"><span class="amber">●</span><span>等待批准</span><span>上下文 28%</span><span>1 个文件</span><span class="sp"></span><span class="path">main.tscn</span></div>
+      </aside>
+    </div>
+  </div>
+  <div class="legend"><span><b>布局</b> 对话优先 · 无一级页签</span><span><b>历史</b> 左侧抽屉</span><span><b>变更</b> 汇总贴输入框，点文件名进入全宽</span><span><b>团队</b> 对话内状态条</span></div>
+</section>
+
+<!-- ================= 02 HISTORY ================= -->
+<section class="frame screen" data-screen="history">
+  <div class="artboard"><b>智能体工作台 · 会话历史</b><span>大厂通用做法：会话列表是抽屉，不占常驻宽度</span><span class="tag">02 / 历史</span></div>
+  <div class="app">
+    <div class="topbar"><div class="brand">Godot</div><div class="menu"><span>场景</span><span>项目</span><span>调试</span><span>编辑器</span><span>帮助</span></div><div class="center"><span class="pill">2D</span><span class="pill">3D</span><span class="pill">脚本</span><span class="pill">游戏</span><span class="pill">资源商店</span></div><div class="right"><span>▶</span><span>Ⅱ</span><span>■</span><span>◫</span><span>⚙</span></div></div>
+    <div class="workspace">
+      <aside class="scene"><div class="scene-head"><b>场景</b><span class="muted">导入</span><span style="margin-left:auto;color:#8e99a6">⋮</span></div><div class="scene-tools"><span class="icon-btn">＋</span><span class="icon-btn">⌁</span><div class="search">筛选节点</div><span class="icon-btn">⌕</span></div><div class="create-root">创建根节点：</div><div style="padding:0 8px"><div class="create-btn"><span class="dot"></span>2D 场景</div><div class="create-btn"><span class="dot" style="border-color:#d29922"></span>3D 场景</div><div class="create-btn primary"><span class="dot" style="border-color:#3fb950"></span>用户界面</div><div class="create-btn"><span class="dot" style="border-color:#8d96a3"></span>其他节点</div></div><div class="scene-tree"><div class="tree-row sel"><span class="caret">▾</span><span class="ico">◈</span><span>Main</span><span class="type">Node3D</span></div><div class="tree-row"><span class="caret">▾</span><span class="ico">◈</span><span>Player</span><span class="type">CharacterBody3D</span></div><div class="tree-row"><span class="caret"> </span><span class="ico">◻</span><span>Camera2D</span><span class="type">Camera2D</span></div><div class="tree-row"><span class="caret"> </span><span class="ico">◻</span><span>HUD</span><span class="type">CanvasLayer</span></div></div><div class="scene-bottom"><div class="tabstrip"><span class="on">文件系统</span><span>历史记录</span><span style="margin-left:auto">⋮</span></div><div class="file-row"><span class="fold">▾</span><span style="color:#8fb7ea">◈</span><span>res://</span></div><div class="file-row" style="padding-left:24px"><span class="fold">▸</span><span style="color:#c9a96a">▣</span><span>scenes</span></div><div class="file-row" style="padding-left:24px"><span class="fold">▾</span><span style="color:#c9a96a">▣</span><span>scripts</span></div><div class="file-row" style="padding-left:38px"><span style="color:#8fb7ea">≣</span><span>player.gd</span></div></div></aside>
+      <main class="viewport"><div class="toolbar"><span class="vpbtn on">◈</span><span class="vpbtn">⬚</span><span class="vpbtn">⌖</span><span class="vpbtn">↗</span><span style="flex:1"></span><span class="vpbtn">透视</span><span class="vpbtn">视图</span></div><div class="grid"></div><div class="axis-x"></div><div class="axis-z"></div><div class="origin"></div><div class="gizmo"><span class="x">X</span><span class="y">Y</span><span class="z">Z</span></div><div class="bottombar"><span>输出</span><span>调试器</span><span>音频</span><span>动画</span><span>着色器编辑器</span><span style="margin-left:auto">4.8.beta</span></div></main>
+      <aside class="agent">
+        <header class="agent-head"><div class="head-actions"><button class="iconbtn" title="会话历史"><svg class="icon"><use href="#i-menu"/></svg></button><button class="iconbtn" title="新建会话"><svg class="icon"><use href="#i-plus"/></svg></button></div><div class="titleblock"><div class="titleline"><span class="live"></span><span class="name">修复玩家贴墙抖动</span><span class="status">进行中</span></div><div class="subtitle">main.tscn · 1 个文件待审</div></div><div class="head-meta"><button class="iconbtn" title="设置"><svg class="icon"><use href="#i-settings"/></svg></button><button class="iconbtn" title="更多"><svg class="icon"><use href="#i-more"/></svg></button></div></header>
+        <div class="contextbar"><div class="ctx"><span class="k">场景</span><span class="v">main.tscn</span></div><div class="ctx"><span class="k">选中</span><span class="v">玩家 <span class="plus">+2</span></span></div><div class="ctx"><span class="k">脚本</span><span class="v code">player.gd</span></div><div class="ctx-actions"><button class="iconbtn"><svg class="icon sm"><use href="#i-plus"/></svg></button><button class="iconbtn"><svg class="icon sm"><use href="#i-refresh"/></svg></button></div></div>
+        <div class="chatbody" style="filter:blur(1px);opacity:.55"><div class="taskcard"><div class="tasktop"><span class="sv"></span><b>修复玩家贴墙抖动</b><span class="state">进行中</span></div><div class="steps"><span class="step done">✓ 读取脚本</span><span class="step done">✓ 复现抖动</span><span class="step active">● 修复移动</span><span class="step">○ 运行验证</span></div><div class="progress"><span></span></div></div><div class="msg"><div class="avatar">A</div><div class="bubble"><div class="meta">智能体 · 刚刚</div>当前场景是 main.tscn，选中了玩家和相机。我先看玩家控制器，再复现贴墙抖动。</div></div><div class="msg user"><div class="bubble"><div class="meta">你 · 刚刚</div>先看玩家控制器，别动相机。</div></div><div class="msg"><div class="avatar">A</div><div class="bubble"><div class="meta">智能体 · 结论</div>已生成最小补丁，只改移动段。</div></div></div>
+        <div class="composer"><div class="composerbox"><div class="placeholder">继续说明，或 @ 引用节点 / 脚本…</div><div class="composertools"><button class="toolbtn">＋</button><button class="toolbtn">@ 上下文</button><button class="toolbtn">/ 动作</button><span class="grow"></span><button class="toolbtn tierbtn"><svg class="icon xs"><use href="#i-shield"/></svg><span>自动审批</span><svg class="icon xs chev"><use href="#i-chev"/></svg></button><button class="modelbtn ghost">DeepSeek V4 Flash <svg class="icon xs"><use href="#i-chev"/></svg></button><button class="sendbtn">发送 ↵</button></div></div></div>
+        <div class="agent-status"><span class="amber">●</span><span>等待批准</span><span>上下文 28%</span><span class="sp"></span><span class="path">main.tscn</span></div>
+        <div class="scrim"></div>
+        <aside class="history">
+          <div class="history-head"><b>会话</b><span class="count">6</span><button class="new"><svg class="icon xs"><use href="#i-plus"/></svg>新建</button><button class="iconbtn" title="关闭"><svg class="icon sm"><use href="#i-close"/></svg></button></div>
+          <div class="history-search"><div class="box"><svg class="icon xs"><use href="#i-search"/></svg>搜索会话</div><button class="iconbtn" title="筛选"><svg class="icon sm"><use href="#i-more"/></svg></button></div>
+          <div class="history-list">
+            <div class="hgroup">今天</div>
+            <div class="hrow active"><span class="hdot"></span><div class="hbody"><div class="htitle">修复玩家贴墙抖动</div><div class="hmeta">main.tscn · 1 个文件待审</div></div><span class="htime">02:14</span></div>
+            <div class="hrow running"><span class="hdot"></span><div class="hbody"><div class="htitle">给 HUD 加血条</div><div class="hmeta">hud.tscn · 正在运行</div></div><span class="htime">01:32</span></div>
+            <div class="hrow"><span class="hdot"></span><div class="hbody"><div class="htitle">检查导出模板</div><div class="hmeta">project.godot · 已完成</div></div><span class="htime">00:48</span></div>
+            <div class="hgroup">昨天</div>
+            <div class="hrow"><span class="hdot"></span><div class="hbody"><div class="htitle">重构玩家状态机</div><div class="hmeta">player.gd · 已完成</div></div><span class="htime">18:20</span></div>
+            <div class="hrow"><span class="hdot"></span><div class="hbody"><div class="htitle">音频总线命名</div><div class="hmeta">default_bus_layout.tres · 已完成</div></div><span class="htime">16:05</span></div>
+            <div class="hgroup">更早</div>
+            <div class="hrow"><span class="hdot"></span><div class="hbody"><div class="htitle">场景光照体检</div><div class="hmeta">main.tscn · 已完成</div></div><span class="htime">12/04</span></div>
+          </div>
+          <div class="history-foot"><span>当前工程</span><span style="color:#5f6b77">6 个会话</span><span class="danger">清空已结束</span></div>
+        </aside>
+      </aside>
+    </div>
+  </div>
+  <div class="legend"><span><b>抽屉宽度</b> 476px · 覆盖对话，不改变右栏宽度</span><span><b>入口</b> 左上角历史按钮</span><span><b>新建</b> 抽屉内主按钮</span></div>
+</section>
+
+<!-- ================= 03 REVIEW ================= -->
+<section class="frame screen" data-screen="review">
+  <div class="artboard"><b>智能体工作台 · 审阅变更</b><span>从对话里的“变更卡”进入，审批与差异同屏；没有一级“审阅”页签</span><span class="tag">03 / 审阅</span></div>
+  <div class="app">
+    <div class="topbar"><div class="brand">Godot</div><div class="menu"><span>场景</span><span>项目</span><span>调试</span><span>编辑器</span><span>帮助</span></div><div class="center"><span class="pill">2D</span><span class="pill">3D</span><span class="pill">脚本</span><span class="pill">游戏</span><span class="pill">资源商店</span></div><div class="right"><span>▶</span><span>Ⅱ</span><span>■</span><span>◫</span><span>⚙</span></div></div>
+    <div class="workspace">
+      <aside class="scene"><div class="scene-head"><b>场景</b><span class="muted">导入</span><span style="margin-left:auto;color:#8e99a6">⋮</span></div><div class="scene-tools"><span class="icon-btn">＋</span><span class="icon-btn">⌁</span><div class="search">筛选节点</div><span class="icon-btn">⌕</span></div><div class="create-root">创建根节点：</div><div style="padding:0 8px"><div class="create-btn"><span class="dot"></span>2D 场景</div><div class="create-btn"><span class="dot" style="border-color:#d29922"></span>3D 场景</div><div class="create-btn primary"><span class="dot" style="border-color:#3fb950"></span>用户界面</div><div class="create-btn"><span class="dot" style="border-color:#8d96a3"></span>其他节点</div></div><div class="scene-tree"><div class="tree-row sel"><span class="caret">▾</span><span class="ico">◈</span><span>Main</span><span class="type">Node3D</span></div><div class="tree-row"><span class="caret">▾</span><span class="ico">◈</span><span>Player</span><span class="type">CharacterBody3D</span></div><div class="tree-row"><span class="caret"> </span><span class="ico">◻</span><span>Camera2D</span><span class="type">Camera2D</span></div><div class="tree-row"><span class="caret"> </span><span class="ico">◻</span><span>HUD</span><span class="type">CanvasLayer</span></div></div><div class="scene-bottom"><div class="tabstrip"><span class="on">文件系统</span><span>历史记录</span><span style="margin-left:auto">⋮</span></div><div class="file-row"><span class="fold">▾</span><span style="color:#8fb7ea">◈</span><span>res://</span></div><div class="file-row" style="padding-left:24px"><span class="fold">▸</span><span style="color:#c9a96a">▣</span><span>scenes</span></div><div class="file-row" style="padding-left:24px"><span class="fold">▾</span><span style="color:#c9a96a">▣</span><span>scripts</span></div><div class="file-row" style="padding-left:38px"><span style="color:#8fb7ea">≣</span><span>player.gd</span></div></div></aside>
+      <main class="viewport"><div class="toolbar"><span class="vpbtn on">◈</span><span class="vpbtn">⬚</span><span class="vpbtn">⌖</span><span class="vpbtn">↗</span><span style="flex:1"></span><span class="vpbtn">透视</span><span class="vpbtn">视图</span></div><div class="grid"></div><div class="axis-x"></div><div class="axis-z"></div><div class="origin"></div><div class="gizmo"><span class="x">X</span><span class="y">Y</span><span class="z">Z</span></div><div class="bottombar"><span>输出</span><span>调试器</span><span>音频</span><span>动画</span><span>着色器编辑器</span><span style="margin-left:auto">4.8.beta</span></div></main>
+      <aside class="agent">
+        <header class="review-head"><button class="iconbtn" title="返回对话"><svg class="icon"><use href="#i-arrow-left"/></svg></button><div class="titleblock"><div class="titleline"><span class="name">审阅变更</span><span class="count">1 个文件</span></div><div class="subtitle">修复玩家贴墙抖动 · 等待批准</div></div><button class="iconbtn" title="更多"><svg class="icon"><use href="#i-more"/></svg></button></header>
+        <div class="review-banner"><span class="adot"></span><b>等待你的批准</b><span class="meta">撤销点已创建 · 影响 1 个脚本</span><span class="delta">+6 −1</span></div>
+        <div class="filebar"><div class="ftab"><svg class="icon xs"><use href="#i-script"/></svg><span>player.gd</span><span class="d">+6 −1</span></div><span class="add">仅脚本</span></div>
+        <div class="diffwrap">
+          <div class="diffhead"><svg class="icon xs"><use href="#i-file"/></svg><b>scripts/player.gd</b><code>玩家移动</code><span class="hunk">@@ -44,5 +44,9 @@</span></div>
+          <div class="diff">
+            <div class="ln"><span class="n">44</span><span class="c">    velocity.x = input.x * speed</span></div>
+            <div class="ln"><span class="n">45</span><span class="c">    velocity.z = input.y * speed</span></div>
+            <div class="ln del"><span class="n">46</span><span class="c">    velocity.y -= gravity * delta</span></div>
+            <div class="ln add"><span class="n">46</span><span class="c">    <span class="kw">if</span> not is_on_floor():</span></div>
+            <div class="ln add"><span class="n">47</span><span class="c">        velocity.y -= gravity * delta</span></div>
+            <div class="ln add"><span class="n">48</span><span class="c">    <span class="kw">else</span>:</span></div>
+            <div class="ln add"><span class="n">49</span><span class="c">        velocity.y = 0.0</span></div>
+            <div class="ln"><span class="n">50</span><span class="c">    move_and_slide()</span></div>
+            <div class="ln"><span class="n">51</span><span class="c">    <span class="kw">if</span> is_on_wall():</span></div>
+            <div class="ln add"><span class="n">52</span><span class="c">        velocity = velocity.slide(get_wall_normal())</span></div>
+            <div class="ln"><span class="n">53</span><span class="c">    _update_camera(delta)</span></div>
+          </div>
+          <div class="diffnote"><b>智能体：</b>补了落地归零和贴墙滑动，避免水平速度被反复抵消；相机参数未改。</div>
+          <div class="reviewmeta">
+            <div class="metarow"><span>影响范围</span><b>1 个脚本 · 0 个场景</b></div>
+            <div class="metarow"><span>验证状态</span><b class="warn">未运行</b><span class="link">运行 10 秒试玩</span></div>
+            <div class="metarow"><span>审批</span><b>写入需批准 · 可撤销</b></div>
+          </div>
+        </div>
+        <div class="review-foot"><div class="note">撤销点已创建<br>影响 1 个脚本 · 不改变场景结构</div><button class="btn">拒绝</button><button class="ask">对差异提问</button><button class="btn apply">应用 1 个文件</button></div>
+        <div class="agent-status"><span class="amber">●</span><span>审阅中</span><span>1 个待批准</span><span class="sp"></span><span class="path">player.gd · +6 / −1</span></div>
+      </aside>
+    </div>
+  </div>
+  <div class="legend"><span><b>入口</b> 输入框上方待审文件</span><span><b>返回</b> 左上角返回对话</span><span><b>审批</b> 与差异同屏，无二级页签</span></div>
+</section>
+
+<!-- ================= 04 WORKBENCH ================= -->
+<section class="frame screen" data-screen="work">
+  <div class="artboard"><b>智能体工作台 · 工作台</b><span>团队、任务、活动是一条纵向工作线；不设“工作”一级页签</span><span class="tag">04 / 工作</span></div>
+  <div class="app">
+    <div class="topbar"><div class="brand">Godot</div><div class="menu"><span>场景</span><span>项目</span><span>调试</span><span>编辑器</span><span>帮助</span></div><div class="center"><span class="pill">2D</span><span class="pill">3D</span><span class="pill">脚本</span><span class="pill">游戏</span><span class="pill">资源商店</span></div><div class="right"><span>▶</span><span>Ⅱ</span><span>■</span><span>◫</span><span>⚙</span></div></div>
+    <div class="workspace">
+      <aside class="scene"><div class="scene-head"><b>场景</b><span class="muted">导入</span><span style="margin-left:auto;color:#8e99a6">⋮</span></div><div class="scene-tools"><span class="icon-btn">＋</span><span class="icon-btn">⌁</span><div class="search">筛选节点</div><span class="icon-btn">⌕</span></div><div class="create-root">创建根节点：</div><div style="padding:0 8px"><div class="create-btn"><span class="dot"></span>2D 场景</div><div class="create-btn"><span class="dot" style="border-color:#d29922"></span>3D 场景</div><div class="create-btn primary"><span class="dot" style="border-color:#3fb950"></span>用户界面</div><div class="create-btn"><span class="dot" style="border-color:#8d96a3"></span>其他节点</div></div><div class="scene-tree"><div class="tree-row sel"><span class="caret">▾</span><span class="ico">◈</span><span>Main</span><span class="type">Node3D</span></div><div class="tree-row"><span class="caret">▾</span><span class="ico">◈</span><span>Player</span><span class="type">CharacterBody3D</span></div><div class="tree-row"><span class="caret"> </span><span class="ico">◻</span><span>Camera2D</span><span class="type">Camera2D</span></div><div class="tree-row"><span class="caret"> </span><span class="ico">◻</span><span>HUD</span><span class="type">CanvasLayer</span></div></div><div class="scene-bottom"><div class="tabstrip"><span class="on">文件系统</span><span>历史记录</span><span style="margin-left:auto">⋮</span></div><div class="file-row"><span class="fold">▾</span><span style="color:#8fb7ea">◈</span><span>res://</span></div><div class="file-row" style="padding-left:24px"><span class="fold">▸</span><span style="color:#c9a96a">▣</span><span>scenes</span></div><div class="file-row" style="padding-left:24px"><span class="fold">▾</span><span style="color:#c9a96a">▣</span><span>scripts</span></div><div class="file-row" style="padding-left:38px"><span style="color:#8fb7ea">≣</span><span>player.gd</span></div></div></aside>
+      <main class="viewport"><div class="toolbar"><span class="vpbtn on">◈</span><span class="vpbtn">⬚</span><span class="vpbtn">⌖</span><span class="vpbtn">↗</span><span style="flex:1"></span><span class="vpbtn">透视</span><span class="vpbtn">视图</span></div><div class="grid"></div><div class="axis-x"></div><div class="axis-z"></div><div class="origin"></div><div class="gizmo"><span class="x">X</span><span class="y">Y</span><span class="z">Z</span></div><div class="bottombar"><span>输出</span><span>调试器</span><span>音频</span><span>动画</span><span>着色器编辑器</span><span style="margin-left:auto">4.8.beta</span></div></main>
+      <aside class="agent">
+        <header class="work-head"><button class="iconbtn" title="返回对话"><svg class="icon"><use href="#i-arrow-left"/></svg></button><div class="titleblock"><div class="titleline"><span class="name">工作台</span><span class="mode">2 名成员运行中</span></div><div class="subtitle">修复玩家贴墙抖动 · 1 个任务等待批准</div></div><div class="toggle">自动续跑 <span class="switch"></span></div><button class="iconbtn" title="更多"><svg class="icon"><use href="#i-more"/></svg></button></header>
+        <div class="workbody">
+          <div class="summary"><div class="summarytop"><b>修复玩家贴墙抖动</b><span class="state">进行中</span></div><div class="sub">编排者统一调度 · 场景工程与测试并行 · 修改 1 个脚本</div><div class="bar"><span></span></div></div>
+          <div class="sec">当前班组 <span class="muted">负责人统一编排 · 成员独立上下文</span><span class="right">2 人运行</span></div>
+          <div class="member"><div class="ma">编</div><div class="mb"><div class="mt"><span class="mn">编排者</span><span class="ms">负责人</span><span class="mw" style="color:#8fc7ff">运行中</span></div><div class="task">协调修复 · 等待写入批准</div><div class="p"><span style="width:62%"></span></div></div></div>
+          <div class="member"><div class="ma">场</div><div class="mb"><div class="mt"><span class="mn">场景工程</span><span class="ms">成员</span><span class="mw" style="color:#8fc7ff">执行中</span></div><div class="task">检查相机跟随 · 只读</div><div class="p"><span style="width:68%"></span></div></div></div>
+          <div class="member idle"><div class="ma">测</div><div class="mb"><div class="mt"><span class="mn">测试</span><span class="ms">成员</span><span class="mw">待命</span></div><div class="task">准备 10 秒试玩回归</div><div class="p"><span></span></div></div></div>
+          <div class="member idle"><div class="ma">渲</div><div class="mb"><div class="mt"><span class="mn">渲染</span><span class="ms">成员</span><span class="mw">待命</span></div><div class="task">等待派工</div><div class="p"><span></span></div></div></div>
+          <div class="sec">任务队列 <span class="muted">3 个任务</span><span class="right">查看全部 ›</span></div>
+          <div class="taskrow"><span class="td"></span><div class="tb"><div class="tt">修复玩家贴墙抖动</div><div class="ts">编排者 · 等待写入批准</div></div><span class="tm">02:14</span></div>
+          <div class="taskrow"><span class="td" style="background:#d29922"></span><div class="tb"><div class="tt">相机跟随死区调整</div><div class="ts">场景工程 · 执行中 · 只读检查</div></div><span class="tm">01:37</span></div>
+          <div class="taskrow done"><span class="td"></span><div class="tb"><div class="tt">场景引用体检</div><div class="ts">测试 · 0 个丢失引用 · 已完成</div></div><span class="tm">00:48</span></div>
+          <div class="sec">最近活动 <span class="muted">工具与审批记录</span><span class="right">全部 ›</span></div>
+          <div class="activity"><span class="ad"></span><span>读取 player.gd · 128 行</span><span class="at">02:18</span></div>
+          <div class="activity"><span class="ad"></span><span>检查 Player/CollisionShape3D · 正常</span><span class="at">02:17</span></div>
+          <div class="activity"><span class="ad" style="background:#d29922"></span><span>等待写入批准 · 1 个文件</span><span class="at">02:14</span></div>
+          <div class="nextcard"><span class="nt">下一步</span><b>运行 10 秒试玩，确认贴墙不再抖动</b><button class="nb">运行</button></div>
+        </div>
+        <div class="work-foot"><span>团队与任务的状态都来自当前会话</span><button class="btn">回到对话追加目标</button></div>
+        <div class="agent-status"><span class="ok">●</span><span>2 个成员运行中</span><span>队列 2</span><span class="sp"></span><span class="path">自动续跑开启</span></div>
+      </aside>
+    </div>
+  </div>
+  <div class="legend"><span><b>入口</b> 对话内团队状态条</span><span><b>结构</b> 单列汇总，不再分“团队/任务/活动”页签</span><span><b>自动续跑</b> 顶部开关</span></div>
+</section>
+
+<!-- ================= 05 PERMISSION ================= -->
+<section class="frame screen" data-screen="permission">
+  <div class="artboard"><b>智能体工作台 · 权限</b><span>三档结果语言：用户不用理解“可写/危险/全权”也能选对</span><span class="tag">05 / 权限</span></div>
+  <div class="permstage">
+    <div class="permdemo">
+      <div class="permdemo-head"><b>权限</b><span>点击输入框的「自动审批」打开</span></div>
+      <div class="permdemo-body">
+        <div class="permtrigger"><svg class="icon sm"><use href="#i-shield"/></svg><span>自动审批</span><svg class="icon xs"><use href="#i-chev"/></svg></div>
+        <div class="permpop">
+          <button class="perm-item">
+            <span class="perm-ic"><svg class="icon"><use href="#i-hand"/></svg></span>
+            <span class="perm-txt"><b>始终询问</b><small>每次改场景、写脚本、运行游戏或联网前都询问</small></span>
+          </button>
+          <button class="perm-item selected">
+            <span class="perm-ic"><svg class="icon"><use href="#i-check-circle"/></svg></span>
+            <span class="perm-txt"><b>自动审批</b><small>只对高风险操作询问，其余直接执行</small></span>
+            <span class="perm-check"><svg class="icon sm"><use href="#i-check"/></svg></span>
+          </button>
+          <button class="perm-item">
+            <span class="perm-ic"><svg class="icon"><use href="#i-alert-circle"/></svg></span>
+            <span class="perm-txt"><b>全部允许</b><small>不再询问，可直接改场景、运行游戏和联网</small></span>
+          </button>
+          <div class="perm-foot">只读锁定在 <b>⋯</b> 菜单；切到只读后所有写入工具隐藏</div>
+        </div>
+      </div>
+    </div>
+  </div>
+  <div class="legend"><span><b>入口</b> 输入框右侧 · 盾牌 + 自动审批</span><span><b>默认</b> 自动审批</span><span><b>只读</b> 收进 ⋯，避免日常误触</span></div>
+</section>
+
+<script>
+  const screen = location.hash.slice(1) || new URLSearchParams(location.search).get('screen') || 'chat';
+  document.querySelectorAll('.screen').forEach(el => {
+    el.classList.toggle('active', el.dataset.screen === screen);
+  });
+</script>
+</body>
+</html>
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+

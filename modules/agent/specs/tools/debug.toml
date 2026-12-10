@@ -1,0 +1,88 @@
+# debug.* / test.* 工具契约。测试运行器执行 GDScript 的 run 方法并解释 {passed, failed} 报告。
+schema = 1
+
+[[tool]]
+name = "test.run"
+summary = "Run a GDScript test entry point and report passed, failed and failure details"
+capability = "editor.control"
+tier = "T3"
+thread = "main"
+editor_only = true
+header = "debug/debug_tools.h"
+impl = "tool_test_run"
+
+[[tool.params]]
+name = "path"
+type = "string"
+required = true
+
+[[tool.params]]
+name = "method"
+type = "string"
+default = "run"
+
+[[tool.params]]
+name = "args"
+type = "array"
+default = []
+
+[[tool]]
+name = "debug.state"
+summary = "Read the editor debugger server URI, active session, break state, current stack location, error counters and optional paused variable snapshot"
+capability = "editor.read"
+tier = "T1"
+thread = "main"
+editor_only = true
+header = "debug/debug_tools.h"
+impl = "tool_debug_state"
+
+[[tool.params]]
+name = "include_variables"
+type = "bool"
+default = false
+
+[[tool]]
+name = "debug.control"
+summary = "Start or stop the editor debugger server, set or clear script breakpoints, request paused variables or expression evaluation, and continue, step, step out or break an active debug session"
+capability = "editor.control"
+tier = "T3"
+thread = "main"
+editor_only = true
+dry_run = true
+header = "debug/debug_tools.h"
+impl = "tool_debug_control"
+
+[[tool.params]]
+name = "action"
+type = "string"
+required = true
+
+[[tool.params]]
+name = "uri"
+type = "string"
+default = "tcp://127.0.0.1:6010"
+
+[[tool.params]]
+name = "path"
+type = "string"
+default = ""
+
+[[tool.params]]
+name = "lines"
+type = "array"
+default = []
+
+[[tool.params]]
+name = "expression"
+type = "string"
+default = ""
+
+[[tool.params]]
+name = "expressions"
+type = "array"
+default = []
+
+[[tool.params]]
+name = "frame"
+type = "int"
+default = -1

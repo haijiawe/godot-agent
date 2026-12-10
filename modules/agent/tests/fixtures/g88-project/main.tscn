@@ -1,0 +1,20 @@
+[gd_scene load_steps=3 format=3]
+
+[sub_resource type="BoxMesh" id="BoxMesh_1"]
+size = Vector3(2, 1, 2)
+add_uv2 = true
+
+[node name="Main" type="Node3D"]
+
+[node name="Ground" type="MeshInstance3D" parent="."]
+mesh = SubResource("BoxMesh_1")
+gi_mode = 1
+
+[node name="Sun" type="DirectionalLight3D" parent="."]
+rotation_degrees = Vector3(-45, 30, 0)
+light_energy = 1.5
+
+[node name="Lightmap" type="LightmapGI" parent="."]
+
+[node name="Voxel" type="VoxelGI" parent="."]
+size = Vector3(4, 4, 4)

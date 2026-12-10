@@ -1,0 +1,2 @@
+G9_LOG=C:\Users\MSUser\AppData\Local\Temp\g9-task-loop-6z_jj67t\g9.log
+G9_RESULT=PASS

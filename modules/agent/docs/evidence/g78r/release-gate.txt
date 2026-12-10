@@ -1,0 +1,108 @@
+
+=== static-check ===
+$ D:\Dev\Python315\python.exe tools/check.py
+[1/2] tool contracts
+tool-contracts: OK (117 tools, 12 capabilities)
+[2/2] python syntax
+python syntax: OK (150 files)
+checks: OK
+--- static-check: exit=0 elapsed=1.52s
+
+=== cargo-test: SKIPPED (no control-plane in this worktree) ===
+
+=== g78r-20-tasks ===
+$ D:\Dev\Python315\python.exe tests/g78r_release.py --exe D:\godot-master\godot-master\bin\godot.windows.editor.x86_64.console.exe --keep
+G78R_LOG=C:\Users\MSUser\AppData\Local\Temp\g78r-release-c4vicy90\g78r.log
+G78R_ELAPSED_SEC=5.5
+G78R_TASK=read_project PASS
+G78R_TASK=search_needle PASS
+G78R_TASK=symbols PASS
+G78R_TASK=scene_query PASS
+G78R_TASK=diagnostics PASS
+G78R_TASK=create_node PASS
+G78R_TASK=set_position PASS
+G78R_TASK=rename_node PASS
+G78R_TASK=duplicate_player PASS
+G78R_TASK=reparent_clone PASS
+G78R_TASK=remove_clone PASS
+G78R_TASK=query_material PASS
+G78R_TASK=query_theme PASS
+G78R_TASK=query_locale PASS
+G78R_TASK=project_query PASS
+G78R_TASK=project_input PASS
+G78R_TASK=animation_query PASS
+G78R_TASK=plan PASS
+G78R_TASK=scene_create PASS
+G78R_TASK=scene_save PASS
+G78R_TASK=fault_after_malformed PASS
+G78R_APPROVALS=1
+G78R_FAILURES=0
+G78R_RESULT=PASS
+G78R_TASKS=20
+G78R_RECOVERY_TASKS=1
+G78R_APPROVALS=1
+G78R_RESULT=PASS
+G78R_PROJECT=C:\Users\MSUser\AppData\Local\Temp\g78r-release-c4vicy90\project
+--- g78r-20-tasks: exit=0 elapsed=6.02s
+
+=== g78r-performance ===
+$ D:\Dev\Python315\python.exe benchmarks/g78r_release_perf.py --exe D:\godot-master\godot-master\bin\godot.windows.editor.x86_64.console.exe --out E:\GitHub\我的项目\godot-agent-v2-wt\docs\evidence\g78r\perf.json
+{
+  "engine": "D:\\godot-master\\godot-master\\bin\\godot.windows.editor.x86_64.console.exe",
+  "fixture": "E:\\GitHub\\\u6211\u7684\u9879\u76ee\\godot-agent-v2-wt\\tests\\fixtures\\g7-project",
+  "budget_p95_us": 20000.0,
+  "at": "2026-12-04T20:01:08+0800",
+  "tools_list": {
+    "count": 60,
+    "p50_us": 2062.6,
+    "p95_us": 3125.5,
+    "max_us": 3781.8
+  },
+  "workspace_read": {
+    "count": 40,
+    "p50_us": 7088.8,
+    "p95_us": 8426.5,
+    "max_us": 18524.5
+  },
+  "agent_snapshot": {
+    "count": 30,
+    "p50_us": 1997.8,
+    "p95_us": 3104.0,
+    "max_us": 3922.8
+  },
+  "tool_count": 117,
+  "requests": 147,
+  "dispatch_us_total": 30026,
+  "serialize_us_total": 1834,
+  "ok": true,
+  "failures": []
+}
+G78R_PERF=PASS
+--- g78r-performance: exit=0 elapsed=3.31s
+
+=== installer ===
+$ D:\Dev\Python315\python.exe tools/installer.py --check --out E:\GitHub\我的项目\godot-agent-v2-wt\dist\godot-agent-v2-setup.zip --exe D:\godot-master\godot-master\bin\godot.windows.editor.x86_64.console.exe
+[OK] zip readable: 378 entries
+[OK] single root: godot-agent-v2
+[OK] manifest: manifest.json
+[OK] installer: install.ps1
+[OK] uninstaller: uninstall.ps1
+[OK] engine: godot.windows.editor.x86_64.console.exe
+[OK] release test: g78r_release.py
+[OK] fixture: fixture
+[OK] perf fixture: g7
+[OK] no absolute: relative
+[OK] no cache: clean
+[OK] size: 91055877 bytes
+[OK] manifest json: fields
+[OK] engine smoke: 4.8.beta.custom_build
+[OK] install dry-run: INSTALL_DRYRUN=C:\Users\MSUser\.g78r-check\dryrun-target
+[OK] dry-run creates nothing: C:\Users\MSUser\.g78r-check\dryrun-target
+[OK] install copy: INSTALLED=C:\Users\MSUser\.g78r-check\installed
+[OK] installed engine: 4.8.beta.custom_build
+[OK] uninstall: UNINSTALLED=C:\Users\MSUser\.g78r-check\installed
+INSTALLER_CHECK=PASS (19 checks)
+--- installer: exit=0 elapsed=10.28s
+
+RELEASE_EVIDENCE=E:\GitHub\我的项目\godot-agent-v2-wt\docs\evidence\g78r\release-gate.json
+RELEASE_GATE=PASS

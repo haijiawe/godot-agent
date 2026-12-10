@@ -1,0 +1,420 @@
+#include "acceptance.h"
+
+#include "core/config/project_settings.h"
+#include "core/io/dir_access.h"
+#include "core/io/file_access.h"
+#include "core/io/json.h"
+#include "core/string/regex.h"
+#include "core/variant/array.h"
+
+namespace agent {
+
+namespace {
+
+const char *CONTRACT_REL = ".agent/acceptance.json";
+
+Dictionary _violation(const String &p_code, const String &p_severity, const String &p_message, const String &p_fix, const String &p_file = String()) {
+	Dictionary item;
+	item["code"] = p_code;
+	item["severity"] = p_severity;
+	item["message"] = p_message;
+	item["fix"] = p_fix;
+	if (!p_file.is_empty()) {
+		item["file"] = p_file;
+	}
+	return item;
+}
+
+bool _skip_dir(const String &p_name) {
+	return p_name.begins_with(".") || p_name == "addons" || p_name == "__pycache__";
+}
+
+void _collect_files(const String &p_root, const String &p_rel, const String &p_suffix, Vector<String> &r_out, int p_depth = 0) {
+	if (p_depth > 12 || r_out.size() > 2000) {
+		return;
+	}
+	Ref<DirAccess> dir = DirAccess::open(p_root.path_join(p_rel));
+	if (dir.is_null()) {
+		return;
+	}
+	dir->list_dir_begin();
+	String name = dir->get_next();
+	while (!name.is_empty()) {
+		if (name == "." || name == "..") {
+			name = dir->get_next();
+			continue;
+		}
+		const String rel = p_rel.is_empty() ? name : p_rel.path_join(name);
+		if (dir->current_is_dir()) {
+			if (!_skip_dir(name)) {
+				_collect_files(p_root, rel, p_suffix, r_out, p_depth + 1);
+			}
+		} else if (name.get_extension().to_lower() == p_suffix) {
+			r_out.push_back(rel);
+		}
+		name = dir->get_next();
+	}
+	dir->list_dir_end();
+}
+
+String _read_text(const String &p_abs) {
+	Ref<FileAccess> file = FileAccess::open(p_abs, FileAccess::READ);
+	if (file.is_null()) {
+		return String();
+	}
+	return file->get_as_text();
+}
+
+// "breakout/*.gd" -> "^breakout/[^/]*\.gd$". "**" crosses directories, "*"
+// stays inside one segment; everything else is escaped literally. A contract
+// should never be able to smuggle a regex through the glob field.
+bool _is_regex_special(char32_t p_c) {
+	switch (p_c) {
+		case U'\\':
+		case U'^':
+		case U'$':
+		case U'.':
+		case U'|':
+		case U'+':
+		case U'(':
+		case U')':
+		case U'[':
+		case U']':
+		case U'{':
+		case U'}':
+			return true;
+		default:
+			return false;
+	}
+}
+
+String _glob_to_regex(const String &p_glob) {
+	String out = "^";
+	for (int i = 0; i < p_glob.length(); i++) {
+		const char32_t c = p_glob[i];
+		if (c == U'*') {
+			if (i + 1 < p_glob.length() && p_glob[i + 1] == U'*') {
+				out += ".*";
+				i++;
+			} else {
+				out += "[^/]*";
+			}
+		} else if (c == U'?') {
+			out += "[^/]";
+		} else if (_is_regex_special(c)) {
+			out += String("\\") + String::chr(c);
+		} else {
+			out += String::chr(c);
+		}
+	}
+	return out + "$";
+}
+
+bool _regex_matches(const String &p_subject, const String &p_pattern, Vector<String> &r_groups) {
+	Ref<RegEx> re;
+	re.instantiate();
+	if (re->compile(p_pattern, false) != OK) {
+		return false;
+	}
+	const Array matches = re->search_all(p_subject);
+	if (matches.is_empty()) {
+		return false;
+	}
+	RegExMatch *match = Object::cast_to<RegExMatch>(matches[0]);
+	if (match != nullptr && match->get_group_count() > 0) {
+		r_groups.push_back(match->get_string(1));
+	}
+	return true;
+}
+
+String _join_names(const Array &p_names) {
+	if (p_names.is_empty()) {
+		return String::utf8("（一个都没有）");
+	}
+	String out;
+	for (int i = 0; i < p_names.size() && i < 8; i++) {
+		if (i > 0) {
+			out += ", ";
+		}
+		out += String(p_names[i]);
+	}
+	return out;
+}
+
+} // namespace
+
+Dictionary acceptance_load_contract(const String &p_project_root) {
+	Dictionary out;
+	const String abs = p_project_root.path_join(CONTRACT_REL);
+	out["path"] = abs;
+	out["present"] = false;
+	out["contract"] = Dictionary();
+	out["error"] = String();
+	Ref<FileAccess> file = FileAccess::open(abs, FileAccess::READ);
+	if (file.is_null()) {
+		return out;
+	}
+	out["present"] = true;
+	const String text = file->get_as_text();
+	JSON json;
+	const Error err = json.parse(text);
+	if (err != OK || json.get_data().get_type() != Variant::DICTIONARY) {
+		out["error"] = vformat(String::utf8("验收契约不是合法的 JSON 对象（第 %d 行：%s）"), json.get_error_line(), json.get_error_message());
+		return out;
+	}
+	out["contract"] = json.get_data();
+	return out;
+}
+
+Dictionary acceptance_check(const String &p_project_root) {
+	Dictionary out;
+	out["project_root"] = p_project_root;
+	const Dictionary loaded = acceptance_load_contract(p_project_root);
+	out["present"] = loaded.get("present", false);
+	out["path"] = loaded.get("path", String());
+	out["ok"] = true;
+	out["violations"] = Array();
+	out["errors"] = 0;
+	out["warnings"] = 0;
+	out["commands_required"] = Array();
+	out["commands_found"] = Array();
+	if (!bool(loaded.get("present", false))) {
+		return out;
+	}
+
+	Array violations;
+	int errors = 0;
+	int warnings = 0;
+	auto push = [&](const Dictionary &p_item) {
+		if (violations.size() >= 32) {
+			return;
+		}
+		violations.push_back(p_item);
+		if (String(p_item.get("severity", "error")) == "error") {
+			errors++;
+		} else {
+			warnings++;
+		}
+	};
+
+	const String contract_error = loaded.get("error", String());
+	if (!contract_error.is_empty()) {
+		push(_violation("contract_invalid", "error", contract_error,
+				String::utf8("修好这个文件；如果你不想要验收门，直接删掉它（删掉就没有契约检查了）"),
+				String(loaded.get("path", String()))));
+		out["violations"] = violations;
+		out["errors"] = errors;
+		out["warnings"] = warnings;
+		out["ok"] = errors == 0;
+		return out;
+	}
+
+	const Dictionary contract = loaded.get("contract", Dictionary());
+	const Array files = contract.get("files", Array());
+
+	// Every .gd in the project, plus the register_command names found inside.
+	Vector<String> scripts;
+	_collect_files(p_project_root, String(), "gd", scripts);
+	Array found_commands;
+	String all_source;
+	for (int i = 0; i < scripts.size(); i++) {
+		const String text = _read_text(p_project_root.path_join(scripts[i]));
+		all_source += text + "\n";
+		Ref<RegEx> re;
+		re.instantiate();
+		if (re->compile("register_command\\s*\\(\\s*[\"']([^\"']+)[\"']", false) != OK) {
+			continue;
+		}
+		const Array matches = re->search_all(text);
+		for (int m = 0; m < matches.size(); m++) {
+			RegExMatch *match = Object::cast_to<RegExMatch>(matches[m]);
+			if (match == nullptr) {
+				continue;
+			}
+			const String name = match->get_string(1);
+			if (!name.is_empty() && !found_commands.has(name)) {
+				found_commands.push_back(name);
+			}
+		}
+	}
+	out["commands_found"] = found_commands;
+
+	for (int i = 0; i < files.size(); i++) {
+		const String rel = String(files[i]).trim_prefix("res://");
+		const String abs = p_project_root.path_join(rel);
+		if (!FileAccess::exists(abs)) {
+			push(_violation("file_missing", "error",
+					vformat(String::utf8("契约要求工程里有 %s，但它不存在"), rel),
+					String::utf8("先用 workspace.write / project.setting / scene.save 生成这个文件"), rel));
+		}
+	}
+
+	const String want_scene = String(contract.get("main_scene", "")).strip_edges();
+	if (!want_scene.is_empty()) {
+		String current = acceptance_project_main_scene(p_project_root);
+		if (current.is_empty()) {
+			// Fall back to the editor's in-memory copy only when project.godot is
+			// absent or has no value; the file is what the game process reads.
+			current = String(ProjectSettings::get_singleton()->get_setting("application/run/main_scene", ""));
+		}
+		if (current != want_scene) {
+			push(_violation("main_scene_mismatch", "error",
+					vformat(String::utf8("契约要求主场景是 %s，当前 project.godot 里是 %s"), want_scene,
+							current.is_empty() ? String::utf8("（空）") : current),
+					vformat(String::utf8("调 project.setting 设 application/run/main_scene=\"%s\""), want_scene)));
+		}
+	}
+
+	const Array commands = contract.get("commands", Array());
+	Array required;
+	for (int i = 0; i < commands.size(); i++) {
+		const String name = String(commands[i]).strip_edges();
+		if (name.is_empty()) {
+			continue;
+		}
+		required.push_back(name);
+		if (found_commands.has(name)) {
+			continue;
+		}
+		push(_violation("command_missing", "error",
+				vformat(String::utf8("契约要求注册验收命令 \"%s\"，但没有任何 .gd 调用 register_command(\"%s\", ...)"),
+						name, name),
+				vformat(String::utf8("在游戏根脚本的 _ready 里注册这个命令（Engine.has_singleton(\"AgentHost\") 时）。当前已注册：%s"),
+						_join_names(found_commands))));
+	}
+	out["commands_required"] = required;
+
+	const Array rules = contract.get("source_regex", Array());
+	for (int i = 0; i < rules.size(); i++) {
+		if (rules[i].get_type() != Variant::DICTIONARY) {
+			continue;
+		}
+		const Dictionary rule = rules[i];
+		const String pattern = String(rule.get("pattern", "")).strip_edges();
+		if (pattern.is_empty()) {
+			continue;
+		}
+		const String severity = String(rule.get("severity", "error")) == "warn" ? "warn" : "error";
+		const String why = String(rule.get("why", pattern));
+		const String glob = String(rule.get("file", "**/*.gd"));
+		Vector<String> groups;
+		Ref<RegEx> glob_re;
+		glob_re.instantiate();
+		if (glob_re->compile(_glob_to_regex(glob), false) != OK) {
+			continue;
+		}
+		bool matched = false;
+		bool any_file = false;
+		for (int f = 0; f < scripts.size(); f++) {
+			if (glob_re->search(scripts[f]).is_valid() == false) {
+				continue;
+			}
+			any_file = true;
+			const String text = _read_text(p_project_root.path_join(scripts[f]));
+			if (_regex_matches(text, pattern, groups)) {
+				matched = true;
+				break;
+			}
+		}
+		if (!any_file) {
+			push(_violation("source_glob_empty", severity,
+					vformat(String::utf8("契约规则的文件范围 %s 没匹配到任何脚本"), glob),
+					vformat(String::utf8("把脚本放到 %s 下，或修正契约里的 file 范围"), glob)));
+			continue;
+		}
+		if (!matched) {
+			push(_violation("source_rule_unmatched", severity,
+					vformat(String::utf8("契约规则没满足：%s"), why),
+					vformat(String::utf8("按契约改代码，让 %s 里出现匹配 /%s/ 的内容"), glob, pattern)));
+		}
+	}
+
+	out["violations"] = violations;
+	out["errors"] = errors;
+	out["warnings"] = warnings;
+	out["ok"] = errors == 0;
+	return out;
+}
+
+String acceptance_violation_line(const Dictionary &p_violation) {
+	const String severity = String(p_violation.get("severity", "error"));
+	const String message = String(p_violation.get("message", ""));
+	const String fix = String(p_violation.get("fix", ""));
+	return vformat(String::utf8("[%s] %s → 修法：%s"),
+			severity == "warn" ? String::utf8("警告") : String::utf8("必须修"), message, fix);
+}
+
+String acceptance_project_main_scene(const String &p_project_root) {
+	const String path = p_project_root.path_join("project.godot");
+	if (!FileAccess::exists(path)) {
+		return String();
+	}
+	const String text = _read_text(path);
+	Ref<RegEx> re;
+	re.instantiate();
+	if (re->compile("application/run/main_scene\\s*=\\s*\"([^\"]*)\"", false) != OK) {
+		return String();
+	}
+	const Array matches = re->search_all(text);
+	if (matches.is_empty()) {
+		return String();
+	}
+	RegExMatch *match = Object::cast_to<RegExMatch>(matches[0]);
+	return match == nullptr ? String() : match->get_string(1).strip_edges();
+}
+
+Array acceptance_scan_commands(const String &p_project_root) {
+	Array out;
+	Vector<String> scripts;
+	_collect_files(p_project_root, String(), "gd", scripts);
+	if (scripts.is_empty()) {
+		return out;
+	}
+	Ref<RegEx> re;
+	re.instantiate();
+	if (re->compile("register_command\\s*\\(\\s*[\"']([^\"']+)[\"']", false) != OK) {
+		return out;
+	}
+	for (int i = 0; i < scripts.size(); i++) {
+		const String text = _read_text(p_project_root.path_join(scripts[i]));
+		const Array matches = re->search_all(text);
+		for (int m = 0; m < matches.size(); m++) {
+			RegExMatch *match = Object::cast_to<RegExMatch>(matches[m]);
+			if (match == nullptr) {
+				continue;
+			}
+			const String name = match->get_string(1);
+			if (!name.is_empty() && !out.has(name)) {
+				out.push_back(name);
+			}
+		}
+	}
+	return out;
+}
+
+double acceptance_newest_source_mtime(const String &p_project_root) {
+	double newest = 0.0;
+	auto touch = [&](const String &p_abs) {
+		if (!FileAccess::exists(p_abs)) {
+			return;
+		}
+		const uint64_t modified = FileAccess::get_modified_time(p_abs);
+		if (double(modified) > newest) {
+			newest = double(modified);
+		}
+	};
+	touch(p_project_root.path_join("project.godot"));
+	Vector<String> gd;
+	_collect_files(p_project_root, String(), "gd", gd);
+	for (int i = 0; i < gd.size(); i++) {
+		touch(p_project_root.path_join(gd[i]));
+	}
+	Vector<String> tscn;
+	_collect_files(p_project_root, String(), "tscn", tscn);
+	for (int i = 0; i < tscn.size(); i++) {
+		touch(p_project_root.path_join(tscn[i]));
+	}
+	return newest;
+}
+
+} // namespace agent

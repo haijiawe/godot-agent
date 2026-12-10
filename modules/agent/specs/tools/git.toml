@@ -1,0 +1,117 @@
+# git.* 工具契约。改这里后运行 tools/gen-tool-specs.py 重新生成注册表。
+schema = 1
+
+[[tool]]
+name = "git.checkpoint"
+summary = "Snapshot agent-changed files into a Git checkpoint ref"
+capability = "git.write"
+tier = "T2"
+thread = "main"
+dry_run = true
+header = "workspace/git_tools.h"
+impl = "tool_git_checkpoint"
+
+[[tool.params]]
+name = "message"
+type = "string"
+required = true
+
+[[tool.params]]
+name = "paths"
+type = "array_string"
+default = []
+
+[[tool]]
+name = "git.restore"
+summary = "Restore files from an agent Git checkpoint"
+capability = "git.write"
+tier = "T2"
+thread = "main"
+dry_run = true
+requires_confirmation = true
+header = "workspace/git_tools.h"
+impl = "tool_git_restore"
+
+[[tool.params]]
+name = "checkpoint_id"
+type = "string"
+required = true
+
+[[tool.params]]
+name = "paths"
+type = "array_string"
+default = []
+
+[[tool.params]]
+name = "force"
+type = "bool"
+default = false
+
+[[tool]]
+name = "git.status"
+summary = "Read the current branch, ahead/behind and porcelain worktree entries"
+capability = "workspace.read"
+tier = "T1"
+thread = "main"
+editor_only = true
+header = "workspace/git_tools.h"
+impl = "tool_git_status"
+
+[[tool]]
+name = "git.diff"
+summary = "Read a bounded git diff for the project or selected paths"
+capability = "workspace.read"
+tier = "T1"
+thread = "main"
+editor_only = true
+header = "workspace/git_tools.h"
+impl = "tool_git_diff"
+
+[[tool.params]]
+name = "paths"
+type = "array_string"
+default = []
+
+[[tool.params]]
+name = "stat"
+type = "bool"
+default = false
+
+[[tool]]
+name = "git.log"
+summary = "Read recent one-line commits"
+capability = "workspace.read"
+tier = "T1"
+thread = "main"
+editor_only = true
+header = "workspace/git_tools.h"
+impl = "tool_git_log"
+
+[[tool.params]]
+name = "limit"
+type = "int"
+default = 20
+min = 1
+max = 200
+
+[[tool]]
+name = "git.commit"
+summary = "Stage explicit paths and create a local git commit after confirmation"
+capability = "workspace.write"
+tier = "T2"
+thread = "main"
+editor_only = true
+dry_run = true
+requires_confirmation = true
+header = "workspace/git_tools.h"
+impl = "tool_git_commit"
+
+[[tool.params]]
+name = "message"
+type = "string"
+required = true
+
+[[tool.params]]
+name = "paths"
+type = "array_string"
+required = true

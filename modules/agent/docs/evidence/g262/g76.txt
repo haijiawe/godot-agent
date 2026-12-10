@@ -1,0 +1,192 @@
+EDITOR_LOG=C:\Users\MSUser\AppData\Local\Temp\g11-v2-o2ox2ego\engine.log
+PASS all G76 tools are registered
+PASS tool count is 121
+PASS debug.state sees the debugger
+PASS debug.state starts without a session
+PASS debug.control dry-run does not apply
+PASS debug.control sets breakpoints
+PASS debug.control clears breakpoints
+PASS debug.control starts the debug server
+PASS debug.control reports the server uri
+PASS debug.control stops the debug server
+PASS main scene opens
+PASS project.input lists the map
+PASS project.input dry-run previews a new action
+PASS project.input dry-run leaves the map
+PASS project.input creates an action
+PASS project.input reads the action back
+PASS project.input reads the event back
+PASS project.input keeps the key name
+PASS project.input persists to project.godot
+PASS project.input merge appends an event
+PASS project.input erases the action
+PASS project.input reports a missing action
+PASS project.autoload dry-run previews
+PASS project.autoload registers a singleton
+PASS project.autoload reads it back
+PASS project.autoload persists to project.godot
+PASS project.autoload rejects a missing path
+PASS project.autoload erases the singleton
+PASS scene.mutate connects a signal for the query
+PASS scene.query returns live connections
+PASS scene.query names the signal and target
+PASS scene.save persists the connection
+PASS scene.query reads packed connections
+PASS scene.query maps the packed target
+PASS project.query reads name
+PASS project.query sees the addon
+PASS project.plugin enables the addon
+PASS project.plugin asks for restart
+PASS export.preset starts empty
+PASS export.preset writes a preset
+PASS export.preset writes export_presets.cfg
+PASS project.query sees the export preset
+PASS export.preset dry-run previews the change
+PASS export.preset dry-run leaves the live preset
+PASS export.run dry-run resolves the preset
+PASS export.run asks for confirmation
+PASS project.setting action=create writes a project
+PASS project.setting action=create writes project.godot
+PASS project.setting action=create honors main_scene
+PASS project.setting action=create points at main_scene
+PASS project.setting action=create output starts as a game
+PASS tileset.mutate dry-run does not save
+PASS tileset.mutate dry-run previews one source
+PASS tileset.mutate creates and saves an atlas
+PASS tileset.mutate writes the resource file
+PASS tileset.mutate edits an existing tileset
+PASS mesh_library.mutate creates an item
+PASS mesh_library.mutate reports the item id
+PASS mesh_library.mutate writes the resource file
+PASS workspace.read lists a project tree
+PASS workspace.read tree finds the scene
+PASS workspace.read tree marks directories
+PASS workspace.batch dry-run plans a copy
+PASS workspace.batch dry-run leaves the file
+PASS workspace.batch copies a file
+PASS workspace.batch moves a file
+PASS workspace.batch deletes a file
+PASS resource.references finds main.tscn
+PASS resource.references walks forward dependencies
+PASS dependency walk reports the source edge
+PASS recursive dependency walk covers the project
+PASS resource.references rejects an unknown direction
+PASS resource.relocate refuses unreviewed references
+PASS resource.relocate guard leaves the asset
+PASS resource.delete refuses a referenced asset
+PASS resource.delete guard leaves the asset
+PASS resource.relocate moves a referenced asset
+PASS resource.relocate rewrites the scene reference
+PASS resource.references follows the moved path
+PASS resource.relocate reverses the move
+PASS resource.relocate restores the scene reference
+PASS resource.relocate moves the file
+PASS resource.relocate removes the old path
+PASS resource.relocate creates the new path
+PASS resource.delete removes the moved file
+PASS resource.delete removes it from disk
+PASS navigation.query finds the region
+PASS navigation.query reports a 3D region
+PASS navigation.query finds the agent
+PASS navigation.bake dry-run plans a bake
+PASS navigation.bake commits a baked mesh
+PASS navigation.bake produces polygons
+PASS navigation.query reads the baked polygons
+PASS navigation.query returns a path
+PASS navigation.query reaches the target
+PASS physics.query finds the body
+PASS physics.query reads layer
+PASS physics.query reads the shape
+PASS physics.query ray hits the body
+PASS physics.query ray names the collider
+PASS physics.query ray reports the hit point
+PASS physics.query point finds the body
+PASS physics.query shape finds the body
+PASS physics.query cast_motion hits the body
+PASS physics.query cast_motion reports a safe fraction
+PASS physics.mutate commits changes
+PASS physics.mutate changed the layer
+PASS physics.mutate changed the shape flag
+PASS 2D scene opens
+PASS navigation.query finds the 2D region
+PASS navigation.query reports a 2D region
+PASS navigation.query reads the 2D polygons
+PASS navigation.query returns a 2D path
+PASS navigation.query reaches the 2D target
+PASS physics.query 2D ray hits the body
+PASS physics.query 2D ray names the collider
+PASS physics.query 2D ray reports the hit point
+PASS physics.query 2D point finds the body
+PASS physics.query 2D shape finds the body
+PASS physics.query 2D cast_motion hits the body
+PASS physics.query 2D cast_motion reports a safe fraction
+PASS 3D scene reopens after 2D checks
+PASS world.query finds the environment
+PASS world.query finds the light
+PASS world.mutate dry-run reports one light change
+PASS world.mutate commits a light change
+PASS world.mutate changes light energy
+PASS particles.query finds the emitter
+PASS particles.query reads amount
+PASS particles.mutate dry-run plans one change
+PASS particles.mutate commits the change
+PASS particles.mutate changes emitting
+PASS theme.query sees the Button type
+PASS theme.mutate applies an operation
+PASS theme.mutate saves the resource
+PASS theme.mutate is visible on readback
+PASS theme.mutate persists the color
+PASS localization.query sees a locale
+PASS localization.query sees one translation
+PASS localization.mutate dry-run reports the message
+PASS localization.mutate writes a message
+PASS localization.query reads the new message
+PASS test.run reports a pass
+PASS test.run reports a failure
+PASS test.run keeps failure details
+PASS script.rename_symbol dry-run finds code identifiers
+PASS script.rename_symbol writes files
+PASS script.rename_symbol replaces code
+PASS script.rename_symbol replaces every file
+PASS script.rename_symbol leaves strings alone
+PASS script.rename_symbol leaves comments alone
+PASS script.format dry-run reports a change
+PASS script.format dry-run keeps the source
+PASS script.format asks for confirmation
+PASS script.format writes the source
+PASS script.format removes trailing whitespace
+PASS script.format collapses blank lines
+PASS script.format keeps one final newline
+warning: in the working copy of '.gitignore', LF will be replaced by CRLF the next time Git touches it
+warning: in the working copy of 'addons/g76_probe/plugin.cfg', LF will be replaced by CRLF the next time Git touches it
+warning: in the working copy of 'addons/g76_probe/plugin.gd', LF will be replaced by CRLF the next time Git touches it
+warning: in the working copy of 'env.tres', LF will be replaced by CRLF the next time Git touches it
+warning: in the working copy of 'export_presets.cfg', LF will be replaced by CRLF the next time Git touches it
+warning: in the working copy of 'locale/en.tres', LF will be replaced by CRLF the next time Git touches it
+warning: in the working copy of 'main.tscn', LF will be replaced by CRLF the next time Git touches it
+warning: in the working copy of 'main2d.tscn', LF will be replaced by CRLF the next time Git touches it
+warning: in the working copy of 'network_main.tscn', LF will be replaced by CRLF the next time Git touches it
+warning: in the working copy of 'network_probe.gd', LF will be replaced by CRLF the next time Git touches it
+warning: in the working copy of 'probe_meshlib.tres', LF will be replaced by CRLF the next time Git touches it
+warning: in the working copy of 'probe_tileset.tres', LF will be replaced by CRLF the next time Git touches it
+warning: in the working copy of 'project.godot', LF will be replaced by CRLF the next time Git touches it
+warning: in the working copy of 'scripts/actor.gd', LF will be replaced by CRLF the next time Git touches it
+warning: in the working copy of 'scripts/format_sample.gd', LF will be replaced by CRLF the next time Git touches it
+warning: in the working copy of 'scripts/helper.gd', LF will be replaced by CRLF the next time Git touches it
+warning: in the working copy of 'scripts/test_fail.gd', LF will be replaced by CRLF the next time Git touches it
+warning: in the working copy of 'scripts/test_sample.gd', LF will be replaced by CRLF the next time Git touches it
+warning: in the working copy of 'ui/theme.tres', LF will be replaced by CRLF the next time Git touches it
+PASS git.status reads a clean tree
+PASS git.log reads the fixture commit
+PASS git.diff reports the change
+PASS git.commit creates a commit
+PASS git.status is clean after commit
+PASS runtime.run starts a game
+PASS runtime.stats answers
+PASS runtime.stats reports nodes
+PASS runtime.stats reports multiplayer identity
+PASS runtime.stats reports XR interfaces
+PASS runtime.stats frames>0 answers
+PASS runtime.stats frames>0 samples frames
+PASS runtime.stats frames>0 aggregates fps
+RESULT passed=171 failed=0

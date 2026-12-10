@@ -1,0 +1,37 @@
+REAL_LOG=C:\Users\MSUser\AppData\Local\Temp\real-model-e2e-q4rfym5e\real-model.log
+REAL_CHECK=host_present PASS
+REAL_CHECK=configured PASS
+REAL_CASE=read_project STATE={"error":"","phase":"done","retry_count":0,"status":"done:stop","text":"`Real Model Fixture`","tool_calls":1}
+REAL_CHECK=read_done PASS
+REAL_CHECK=read_tools PASS
+REAL_CHECK=read_answer PASS
+REAL_CASE=search_needle STATE={"error":"","phase":"done","retry_count":0,"status":"done:stop","text":"Found it: **`res://notes.txt`** — line 1, column 19 contains `REAL_MODEL_MARKER=ORANGE_LANTERN_42`.\n\n(Only one match across 5 scanned files.)","tool_calls":1}
+REAL_CHECK=search_done PASS
+REAL_CHECK=search_tools PASS
+REAL_CHECK=search_answer PASS
+REAL_CASE=query_scene STATE={"error":"","phase":"done","retry_count":0,"status":"done:stop","text":"From `res://main_scene.tscn` (depth 1):\n\n- **Root:** `Main` (Node3D)\n- **Children:** `Box` (MeshInstance3D) — 1 child, no further children\n\nNo changes were made; this was a read-only query.","tool_calls":1}
+REAL_CHECK=query_done PASS
+REAL_CHECK=query_tools PASS
+REAL_CHECK=query_answer PASS
+REAL_CASE=create_node STATE={"error":"","phase":"done","retry_count":0,"status":"done:stop","text":"All three steps completed:\n\n1. **scene_open** — `res://main_scene.tscn` was already open and is the currently edited scene (root `/root/Main`, not dirty).\n2. **scene_mutate** — created `AgentProbe` (Node3D) under `/root/Main`; 1 operation applied, no warnings, `undo_seq` 1, `scene_version` 2.\n3. **scene_query** (edited scene, depth 2) — **`AgentProbe` exists** at `/root/Main/AgentProbe`, type `Node3D`, 0 children. Siblings: `/root/Main` (Node3D, 2 children) and `/root/Main/Box` (MeshInstance3D).\n\nAs instructed, nothing was saved — the scene remains in memory with the unsaved change (still marked dirty), and the creation is undoable via `editor_undo`.","tool_calls":3}
+REAL_CHECK=create_done PASS
+REAL_CHECK=create_tools PASS
+REAL_CHECK=create_live_node PASS
+REAL_CHECK=create_answer PASS
+REAL_CHECK=create_undo_removed PASS
+REAL_CASE=rotate_box STATE={"error":"","phase":"done","retry_count":0,"status":"max_steps","text":"","tool_calls":2}
+REAL_CHECK=rotate_done PASS
+REAL_CHECK=rotate_tools PASS
+REAL_CHECK=rotate_applied PASS
+REAL_CHECK=rotate_answer PASS
+REAL_CHECK=rotate_undo_restored PASS
+REAL_CASE=long_horizon STATE={"error":"","phase":"done","retry_count":0,"status":"done:stop","text":"Done — one `scene_mutate` call created both nodes, and the edited scene now contains them.\n\n**Node paths created**\n- `/root/Main/AgentRoot` — `Node3D`, position `(1, 2, 3)`\n- `/root/Main/AgentChild` — `Node3D`, position `(-1, 0, 2)`\n\nBoth were added as direct children of `Main` (the requested `parent` was `/root/Main`), so `AgentChild` is a **sibling** of `AgentRoot`, not nested under it. `Main` now reports `children_count: 3` (`Box`, `AgentRoot`, `AgentChild`).\n\nOne note on verification worth flagging: my first `scene_query` included `scene_path`, which read the **packed scene from disk** (`source: \"packed_scene\"`) and showed only the original `Box` — it did not reflect the unsaved edit. Re-querying without `scene_path` returned the live **edited scene** (`source: \"edited_scene\"`, `scene_version: 6`), which is the authoritative view above. So the disk snapshot and the in-memory state currently disagree, as expected for an unsaved change.\n\n**Not saved**, per your instruction — the scene is still dirty and `res://main_scene.tscn` on disk is unchanged. The mutation is recorded as `undo_seq: 2` if you want to revert it.","tool_calls":4}
+REAL_CHECK=long_done PASS
+REAL_CHECK=long_tools PASS
+REAL_CHECK=long_root PASS
+REAL_CHECK=long_child PASS
+REAL_CHECK=long_answer PASS
+REAL_CHECK=long_undo_removed PASS
+REAL_FAILURES=0
+REAL_RESULT=PASS
+REAL_RESULT=PASS
