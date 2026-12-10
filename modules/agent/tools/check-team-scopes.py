@@ -30,7 +30,7 @@ SHARED_RE = re.compile(r"static const char \*const shared_tools\[\] = \{(.*?)\};
 BUNDLE_BLOCK_RE = re.compile(r"static const BundleDef bundles\[\] = \{(.*?)\n\t\};", re.S)
 BUNDLE_RE = re.compile(r'\{\s*"([^"]+)",\s*"([^"]*)",\s*"([^"]*)"\s*\}')
 ROLE_RE = re.compile(
-    r'add_job\("([^"]+)",\s*"(?:[^"\\]|\\.)*",\s*"(?:[^"\\]|\\.)*",\s*\{(.*?)\}\);',
+    r'add_job\("([^"]+)",\s*(?:TTR\()?"(?:[^"\\]|\\.)*"\)?,\s*(?:TTR\()?"(?:[^"\\]|\\.)*"\)?,\s*\{(.*?)\}\);',
     re.S,
 )
 PATTERN_RE = re.compile(r'"([^"]+)"')

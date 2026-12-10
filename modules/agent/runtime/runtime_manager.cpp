@@ -693,7 +693,7 @@ ToolResult RuntimeManager::run(const Dictionary &p_args, const String &p_session
 	Dictionary data;
 	data["action"] = action;
 	data["allowed"] = Array{ "start", "query", "stop" };
-	data["fix"] = String::utf8("action=stop 等价于 query 加 stop=true；query 只读状态");
+	data["fix"] = TTR("action=stop is equivalent to query plus stop=true; query only reads state");
 	return ToolResult::failure("unsupported_action", "action must be start, query or stop", data);
 }
 

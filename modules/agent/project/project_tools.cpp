@@ -1932,9 +1932,9 @@ ToolResult tool_project_acceptance(ToolContext &p_ctx) {
 		const String error = loaded.get("error", String());
 		if (!error.is_empty()) {
 			data["error"] = error;
-			data["fix"] = String::utf8("契约文件不是合法 JSON：按 error 修好它，或删掉它（删掉就没有验收门）");
+			data["fix"] = TTR("The contract file is not valid JSON: fix it according to error, or delete it (deleting removes the acceptance gate)");
 		} else if (!bool(loaded.get("present", false))) {
-			data["hint"] = String::utf8("这个工程没有 res://.agent/acceptance.json：按用户 brief 做，收尾前用 playtest.run 自测即可。");
+			data["hint"] = TTR("This project has no res://.agent/acceptance.json: follow the user brief and self-test with playtest.run before finishing.");
 		}
 		return ToolResult::success(data);
 	}
@@ -1945,10 +1945,10 @@ ToolResult tool_project_acceptance(ToolContext &p_ctx) {
 				? p_ctx.host->acceptance_report_for_chat(p_ctx.chat_id)
 				: acceptance_check(root);
 		if (!bool(data.get("present", false))) {
-			data["hint"] = String::utf8("没有验收契约，检查视为通过。如果用户给了硬性验收要求，可以把它写成 res://.agent/acceptance.json，让 playtest.run 和收尾门都来检查它。");
+			data["hint"] = TTR("No acceptance contract; the check passes. If the user gave hard acceptance requirements, write them to res://.agent/acceptance.json so playtest.run and the finish gate can check them.");
 		}
 		if (!bool(data.get("ok", true))) {
-			data["fix"] = String::utf8("按 violations 里每一条的 fix 改完，再调一次 project.acceptance action=check；全部通过再用 playtest.run 自测。");
+			data["fix"] = TTR("Fix every item in violations using its fix, then call project.acceptance action=check again; after all pass, self-test with playtest.run.");
 		}
 		return ToolResult::success(data);
 	}
@@ -1957,7 +1957,7 @@ ToolResult tool_project_acceptance(ToolContext &p_ctx) {
 	allowed.push_back("check");
 	Dictionary data;
 	data["allowed"] = allowed;
-	data["fix"] = String::utf8("action 只能是 read（读契约）或 check（按契约静态检查），默认 check");
+	data["fix"] = TTR("action must be read (read the contract) or check (static check against the contract); default is check");
 	return project_failure("invalid_params", vformat("unknown action \"%s\"", action), data);
 }
 

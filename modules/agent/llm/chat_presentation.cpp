@@ -25,7 +25,7 @@ String _trim_text(const String &p_text, int p_limit) {
 	if (text.length() <= p_limit) {
 		return text;
 	}
-	return text.substr(0, p_limit) + String::utf8("\n…（已截断，共 ") + itos(text.length()) + TTR(" characters)");
+	return text.substr(0, p_limit) + vformat(TTR("\n... (truncated, %d characters total)"), text.length());
 }
 
 // Tool messages and engine errors are English by contract. The card is the

@@ -2781,19 +2781,19 @@ Dictionary AgentHost::acceptance_report_for_chat(const String &p_chat_id) const 
 			names += String(required[i]);
 		}
 		add_error("team_playtest_missing",
-				vformat(String::utf8("团队还没有把游戏真正跑起来验证：工程暴露了验收命令 %s，但这次会话里没有一次成功的 playtest.run 读过它们%s"),
+				vformat(TTR("The team has not actually run the game to verify it: the project exposes acceptance commands %s, but no successful playtest.run in this session read them%s"),
 						names,
-						last_error.is_empty() ? String() : vformat(String::utf8("（最后一次试玩失败：%s）"), last_error)),
-				String::utf8("让 qa（或你自己）调 playtest.run：先 wait ≥90 帧，再 command=这些命令；派 qa 时要给 write=true，write_tools 里放 playtest.run（可加 runtime.capture），成员停下来等你 agent.team action=approve 再批准。"));
+						last_error.is_empty() ? String() : vformat(TTR(" (last playtest failed: %s)"), last_error)),
+				TTR("Have qa (or yourself) call playtest.run: wait at least 90 frames, then use command=these commands; when spawning qa set write=true and put playtest.run in write_tools (optionally runtime.capture), and approve when the member stops for agent.team action=approve."));
 		return report;
 	}
 	const double newest = acceptance_newest_source_mtime(root);
 	const double finished = double(record.get("finished_unix", 0.0));
 	if (newest > finished + 2.0 && newest > 0.0) {
 		add_error("team_playtest_stale",
-				vformat(String::utf8("最后一次成功试玩（unix %.0f）之后工程又被改过（最新改动 unix %.0f），当前产物没有经过验证"),
+				vformat(TTR("The project changed after the last successful playtest (unix %.0f; latest change unix %.0f), so the current artifact is unverified"),
 						finished, newest),
-				String::utf8("改完代码后重新跑一次 playtest.run，等它成功读到验收命令再收尾。"));
+				TTR("Run playtest.run again after changing code, and wait until it successfully reads the acceptance commands before finishing."));
 	}
 	return report;
 }
@@ -3354,7 +3354,7 @@ Dictionary AgentHost::llm_context_ambient(const String &p_chat_id) const {
 			Dictionary item;
 			item["role"] = task.get("role_label", task.get("role", ""));
 			item["status"] = task.get("status", "");
-			String task_text = String(task.get("task", "")).strip_edges();
+			String task_text = String(task.get("display_task", task.get("task", ""))).strip_edges();
 			if (task_text.length() > 240) {
 				task_text = task_text.substr(0, 240) + String::utf8("…");
 			}
@@ -3381,7 +3381,7 @@ Dictionary AgentHost::llm_context_ambient(const String &p_chat_id) const {
 			item["role"] = task.get("role_label", task.get("role", ""));
 			item["status"] = "queued";
 			item["resume_count"] = int(task.get("resume_count", 0));
-			String task_text = String(task.get("task", "")).strip_edges();
+			String task_text = String(task.get("display_task", task.get("task", ""))).strip_edges();
 			if (task_text.length() > 240) {
 				task_text = task_text.substr(0, 240) + String::utf8("…");
 			}
@@ -3873,7 +3873,7 @@ Dictionary AgentHost::_start_queued_team_task(const String &p_chat_id, const Str
 	const String role = String(task.get("role", "")).strip_edges();
 	if (role.is_empty() || role == "orchestrator" || role == "admin" || (team_policy.is_loaded() && !team_policy.has_role(role))) {
 		task["status"] = "failed";
-		task["error"] = String::utf8("排队任务的角色已不可用。");
+		task["error"] = TTR("The role for this queued task is no longer available.");
 		task["ended_ms"] = int64_t(_wall_ms());
 		tasks[index] = task;
 		state["tasks"] = tasks;
@@ -3888,7 +3888,8 @@ Dictionary AgentHost::_start_queued_team_task(const String &p_chat_id, const Str
 	const Array write_tools = task.get("write_tools", Array());
 	const Array write_paths = task.get("write_paths", Array());
 	const bool write = bool(task.get("write", false));
-	const String prompt = _team_task_prompt(role, String(task.get("task", "")), write, write_tools, write_paths);
+	const String display_task = String(task.get("display_task", task.get("task", "")));
+	const String prompt = _team_task_prompt(role, display_task, write, write_tools, write_paths);
 	String session_id = String(task.get("session_id", ""));
 	if (_find_session(session_id) == nullptr) {
 		session_id = default_session_id;
@@ -3897,7 +3898,7 @@ Dictionary AgentHost::_start_queued_team_task(const String &p_chat_id, const Str
 	child_roles.push_back(role);
 	Dictionary spawned = llm_subagent_spawn(p_chat_id, session_id, prompt, child_roles,
 			int(task.get("max_steps", 4)), int64_t(task.get("timeout_ms", 60000)), true,
-			write, write_tools, write_paths);
+			write, write_tools, write_paths, display_task);
 	if (!bool(spawned.get("ok", false))) {
 		const String code = String(spawned.get("code", err::INTERNAL));
 		const String message = String(spawned.get("message", "queued team task failed to start"));
@@ -3943,6 +3944,7 @@ Dictionary AgentHost::_start_queued_team_task(const String &p_chat_id, const Str
 	started["role"] = role;
 	started["label"] = String(task.get("role_label", team_policy.role_label(role)));
 	started["task"] = String(task.get("task", ""));
+	started["display_task"] = display_task;
 	started["status"] = "running";
 	return started;
 }
@@ -4030,7 +4032,7 @@ int AgentHost::_cancel_queued_team_tasks(const String &p_chat_id, const String &
 			continue;
 		}
 		task["status"] = "cancelled";
-		task["error"] = p_reason.is_empty() ? String::utf8("排队任务已取消") : p_reason;
+		task["error"] = p_reason.is_empty() ? TTR("Queued task cancelled") : p_reason;
 		task["ended_ms"] = int64_t(_wall_ms());
 		tasks[i] = task;
 		cancelled++;
@@ -4060,6 +4062,7 @@ void AgentHost::_record_team_task_started(const String &p_chat_id, const Diction
 	record["role"] = String(p_child.get("role", ""));
 	record["role_label"] = String(p_child.get("label", ""));
 	record["task"] = String(p_child.get("task", ""));
+	record["display_task"] = String(p_child.get("display_task", record["task"]));
 	record["status"] = "running";
 	record["steps"] = 0;
 	record["max_steps"] = int(p_child.get("max_steps", 0));
@@ -4162,13 +4165,13 @@ void AgentHost::_restore_team_history() {
 				task["started_ms"] = 0;
 				task["ended_ms"] = 0;
 				task["elapsed_ms"] = 0;
-				task["error"] = String::utf8("编辑器重启，任务已自动重新排队（第 1 次）。");
+				task["error"] = TTR("The editor restarted; the task was automatically requeued (attempt 1).");
 				has_queue = true;
 			} else {
 				task["status"] = "interrupted";
 				task["error"] = auto_resume
-						? String::utf8("编辑器重启，任务已达到自动续跑上限；可由负责人重新派工。")
-						: String::utf8("编辑器重启，任务已中断；自动续跑已关闭。");
+						? TTR("The editor restarted and the task reached the auto-resume limit; the lead can dispatch it again.")
+						: TTR("The editor restarted and the task was interrupted; auto-resume is off.");
 				task["ended_ms"] = int64_t(_wall_ms());
 			}
 			tasks[t] = task;
@@ -4252,7 +4255,7 @@ void AgentHost::_poll_one_subagent(Subagent *sub) {
 	}
 }
 
-Dictionary AgentHost::llm_subagent_spawn(const String &p_chat_id, const String &p_session_id, const String &p_task, const Array &p_roles, int p_max_steps, int64_t p_timeout_ms, bool p_team_mode, bool p_write_enabled, const Array &p_write_tools, const Array &p_write_paths) {
+Dictionary AgentHost::llm_subagent_spawn(const String &p_chat_id, const String &p_session_id, const String &p_task, const Array &p_roles, int p_max_steps, int64_t p_timeout_ms, bool p_team_mode, bool p_write_enabled, const Array &p_write_tools, const Array &p_write_paths, const String &p_display_task) {
 	const String parent_chat = p_chat_id.is_empty() ? chat_active_id() : p_chat_id;
 	Subagent *parent_sub = _find_subagent(parent_chat);
 	// A child chat id is synthetic and never appears in ChatStore. Resolve the
@@ -4479,6 +4482,7 @@ Dictionary AgentHost::llm_subagent_spawn(const String &p_chat_id, const String &
 	sub->depth = child_depth;
 	sub->session_id = session->id;
 	sub->prompt = p_task;
+	sub->display_task = p_display_task.is_empty() ? p_task : p_display_task;
 	sub->roles = child_roles.duplicate();
 	sub->agent = child;
 	sub->status = "running";
@@ -4516,6 +4520,7 @@ Dictionary AgentHost::llm_subagent_spawn(const String &p_chat_id, const String &
 		out["budget"] = parent_budget.duplicate();
 	}
 	out["status"] = "running";
+	out["display_task"] = sub->display_task;
 	out["message"] = "subagent started; call agent.wait with this child_id until done is true";
 	return out;
 }
@@ -4549,6 +4554,7 @@ Dictionary AgentHost::llm_subagent_wait(const String &p_chat_id, const String &p
 	out["roles"] = sub->roles;
 	out["max_steps"] = sub->max_steps;
 	out["task"] = sub->prompt;
+	out["display_task"] = sub->display_task;
 	const uint64_t now_ms = OS::get_singleton() != nullptr ? OS::get_singleton()->get_ticks_msec() : 0;
 	out["elapsed_ms"] = int64_t((sub->ended_ms != 0 ? sub->ended_ms : now_ms) - sub->started_ms);
 	if (!sub->error.is_empty()) {
@@ -4564,10 +4570,10 @@ Dictionary AgentHost::llm_subagent_wait(const String &p_chat_id, const String &p
 		if (!pending.is_empty() && bool(pending.get("parent_approval", false))) {
 			out["pending_write"] = pending.duplicate(true);
 			out["awaiting_approval"] = true;
-			out["message"] = vformat(String::utf8("成员正停在批准门上：%s。用 agent.team action=approve child_id=%s 批准（或 approve=false 拒绝）后它才会继续。"),
+			out["message"] = vformat(TTR("The member is waiting at the approval gate: %s. Approve with agent.team action=approve child_id=%s (or reject with approve=false) before it continues."),
 					String(pending.get("tool", "")), sub->id);
 		} else if (sub->status == "running" || sub->status == "pausing") {
-			out["message"] = String::utf8("成员仍在运行；再 wait 一次（可传 timeout_ms 让它阻塞等你，最多 60 秒），不要连环空转。");
+			out["message"] = TTR("The member is still running; wait again (pass timeout_ms to block for up to 60 seconds) instead of spinning.");
 		}
 		if (!sub->error.is_empty()) {
 			out["error"] = sub->error;
@@ -4734,6 +4740,7 @@ Array AgentHost::llm_subagents(const String &p_chat_id) const {
 			item["last_approval_actor"] = sub->last_approval_actor;
 		}
 		item["task"] = sub->prompt;
+		item["display_task"] = sub->display_task;
 		const uint64_t now_ms = OS::get_singleton() != nullptr ? OS::get_singleton()->get_ticks_msec() : 0;
 		item["elapsed_ms"] = int64_t((sub->ended_ms != 0 ? sub->ended_ms : now_ms) - sub->started_ms);
 		if (sub->agent != nullptr) {
@@ -4777,7 +4784,7 @@ Dictionary AgentHost::llm_team_roster(const String &p_chat_id) const {
 		// G294: "unsupported" with no route out made a real model retry team
 		// queries and then spend a whole 16k-token budget thinking about it.
 		// Say plainly that single-agent mode is fine.
-		data["hint"] = String::utf8("这个工程没有团队策略，单人模式不需要选岗位；直接调用具体工具即可，不要再试 agent.team。");
+		data["hint"] = TTR("This project has no team policy; single-agent mode does not need role selection. Call the concrete tools directly and do not retry agent.team.");
 		return ToolResult::failure(err::UNSUPPORTED, "no team policy is configured for this project", data).to_dictionary();
 	}
 	if (!team_policy.is_valid()) {
@@ -4817,7 +4824,7 @@ Dictionary AgentHost::llm_team_roster(const String &p_chat_id) const {
 	out["history"] = history;
 	out["queue"] = queue;
 	out["auto_resume"] = _team_auto_resume_for_chat(parent_chat);
-	out["note"] = String::utf8("团队成员默认是只读子代理；负责人可按任务授予写工具和写路径，每一次子代理写入都必须由负责人显式批准。任务历史与待办队列会随会话持久化，重启后仍可查看；自动续跑开启时，排队任务会继续领取。");
+	out["note"] = TTR("Team members are read-only subagents by default; the lead can grant write tools and paths per task, and every subagent write must be explicitly approved by the lead. Task history and the pending queue persist with the session and survive restarts; when auto-resume is on, queued tasks keep being picked up.");
 
 	Dictionary summary;
 	int running = 0;
@@ -4970,9 +4977,9 @@ Dictionary AgentHost::llm_team_report(const String &p_chat_id) const {
 	if (!bool(roster.get("ok", false))) {
 		return roster;
 	}
-	const String team_name = String(roster.get("team_name", String::utf8("项目团队")));
+	const String team_name = String(roster.get("team_name", TTR("Project Team")));
 	const Dictionary lead = roster.get("lead", Dictionary());
-	const String lead_label = String(lead.get("label", String::utf8("编排者")));
+	const String lead_label = String(lead.get("label", TTR("Organizer")));
 	const Array children = roster.get("children", Array());
 	const Dictionary roster_summary = roster.get("summary", Dictionary());
 	const Array history = roster.get("history", Array());
@@ -5012,6 +5019,10 @@ Dictionary AgentHost::llm_team_report(const String &p_chat_id) const {
 		if (task.length() > 600) {
 			task = task.substr(0, 600) + String::utf8("…");
 		}
+		String display_task = String(child.get("display_task", task));
+		if (display_task.length() > 240) {
+			display_task = display_task.substr(0, 240) + String::utf8("…");
+		}
 		String text = String(child.get("text", ""));
 		if (text.length() > 4000) {
 			text = text.substr(0, 4000) + String::utf8("…");
@@ -5031,6 +5042,7 @@ Dictionary AgentHost::llm_team_report(const String &p_chat_id) const {
 		item["recent_tools"] = child.get("recent_tools", Array());
 		item["elapsed_ms"] = child.get("elapsed_ms", 0);
 		item["task"] = task;
+		item["display_task"] = display_task;
 		item["text"] = text;
 		item["write_enabled"] = child.get("write_enabled", false);
 		if (bool(child.get("write_enabled", false))) {
@@ -5048,63 +5060,63 @@ Dictionary AgentHost::llm_team_report(const String &p_chat_id) const {
 		members.push_back(item);
 	}
 
-	String report = vformat(String::utf8("团队汇总报告\n团队：%s\n负责人：%s\n成员：%d 人 · 运行中 %d · 完成 %d · 失败 %d · 已取消 %d · 排队 %d · 待批准写入 %d\n"),
+	String report = vformat(TTR("Team summary\nTeam: %s\nLead: %s\nMembers: %d | running %d | done %d | failed %d | cancelled %d | queued %d | writes pending %d\n"),
 			team_name, lead_label, members.size(), running, done, failed, cancelled, queue.size(), writes_pending);
-	report += auto_resume ? String::utf8("自动续跑：开启（成员空闲后自动领取队列）\n") : String::utf8("自动续跑：关闭（队列保留，等待手动开启）\n");
+	report += auto_resume ? TTR("Auto-resume: on (idle members pick up the queue)\n") : TTR("Auto-resume: off (the queue is kept until enabled)\n");
 	if (members.is_empty()) {
 		report += queue.is_empty()
-				? vformat(String::utf8("\n团队尚未派出成员。让负责人（%s）用 agent.team action=spawn 组队。\n"), lead_label)
-				: vformat(String::utf8("\n团队尚无运行成员，待办队列有 %d 项；开启自动续跑后由负责人领取。\n"), queue.size());
+				? vformat(TTR("\nThe team has no members yet. Have the lead (%s) form one with agent.team action=spawn.\n"), lead_label)
+				: vformat(TTR("\nThe team has no running members and %d queued task(s); the lead picks them up when auto-resume is on.\n"), queue.size());
 	} else {
 		for (int i = 0; i < members.size(); i++) {
 			const Dictionary item = members[i];
 			const int elapsed_ms = int(item.get("elapsed_ms", 0));
-			const String elapsed_text = elapsed_ms >= 100 ? vformat(String::utf8("%.1f 秒"), double(elapsed_ms) / 1000.0) : String::utf8("<0.1 秒");
+			const String elapsed_text = elapsed_ms >= 100 ? vformat(TTR("%.1f s"), double(elapsed_ms) / 1000.0) : TTR("<0.1 s");
 			const bool write_enabled = bool(item.get("write_enabled", false));
-			report += vformat(String::utf8("\n【%s】%s%s · %d/%d 步 · %d 次工具 · %s\n任务：%s\n结论与证据：%s\n"),
+			report += vformat(TTR("\n[%s] %s%s | %d/%d steps | %d tool calls | %s\nTask: %s\nResult and evidence: %s\n"),
 					String(item.get("role_label", "")),
-					write_enabled ? String::utf8("写权限 · ") : String::utf8("只读 · "),
+					write_enabled ? TTR("write access | ") : TTR("read-only | "),
 					String(item.get("status_label", "")),
 					int(item.get("steps", 0)), int(item.get("max_steps", 0)),
 					int(item.get("tool_call_count", 0)), elapsed_text,
-					String(item.get("task", "")),
-					String(item.get("text", "")).is_empty() ? String::utf8("（还没有报告）") : String(item.get("text", "")));
+					String(item.get("display_task", item.get("task", ""))),
+					String(item.get("text", "")).is_empty() ? TTR("(no report yet)") : String(item.get("text", "")));
 			const Dictionary pending_write = item.get("pending_write", Dictionary());
 			if (!pending_write.is_empty()) {
-				report += vformat(String::utf8("待批准写入：%s（调用 %s）；负责人执行 agent.team action=approve 后才会落盘。\n"),
+				report += vformat(TTR("Pending write: %s (call %s); it is written only after the lead runs agent.team action=approve.\n"),
 						String(pending_write.get("tool", "")), String(pending_write.get("call_id", "")));
 			}
 			if (!String(item.get("error", "")).is_empty()) {
-				report += String::utf8("错误：") + String(item.get("error", "")) + "\n";
+				report += TTR("Error: ") + String(item.get("error", "")) + "\n";
 			}
 		}
 	}
 	if (!queue.is_empty()) {
-		report += String::utf8("\n待办队列（跨重启保留）：\n");
+		report += TTR("\nPending queue (persisted across restarts):\n");
 		for (int i = 0; i < queue.size() && i < 8; i++) {
 			if (queue[i].get_type() != Variant::DICTIONARY) {
 				continue;
 			}
 			const Dictionary item = queue[i];
-			String task = String(item.get("task", "")).strip_edges();
+			String task = String(item.get("display_task", item.get("task", ""))).strip_edges();
 			if (task.length() > 180) {
 				task = task.substr(0, 180) + String::utf8("…");
 			}
 			const int resume_count = int(item.get("resume_count", 0));
-			report += vformat(String::utf8("· %s · 排队%s · %s\n"),
+			report += vformat(TTR("- %s | queued%s | %s\n"),
 					String(item.get("role_label", item.get("role", ""))),
-					resume_count > 0 ? String::utf8("（重启续跑）") : String(),
+					resume_count > 0 ? TTR(" (resumed after restart)") : String(),
 					task);
 		}
 	}
 	if (!history.is_empty()) {
-		report += String::utf8("\n最近团队历史（跨重启保留）：\n");
+		report += TTR("\nRecent team history (persisted across restarts):\n");
 		for (int i = 0; i < history.size() && i < 8; i++) {
 			if (history[i].get_type() != Variant::DICTIONARY) {
 				continue;
 			}
 			const Dictionary item = history[i];
-			String task = String(item.get("task", "")).strip_edges();
+			String task = String(item.get("display_task", item.get("task", ""))).strip_edges();
 			if (task.length() > 180) {
 				task = task.substr(0, 180) + String::utf8("…");
 			}
@@ -5112,11 +5124,11 @@ Dictionary AgentHost::llm_team_report(const String &p_chat_id) const {
 			if (text.length() > 320) {
 				text = text.substr(0, 320) + String::utf8("…");
 			}
-			report += vformat(String::utf8("· %s · %s · %s%s\n"),
+			report += vformat(TTR("- %s | %s | %s%s\n"),
 					String(item.get("role_label", item.get("role", ""))),
 					_team_status_label(String(item.get("status", ""))),
 					task,
-					text.is_empty() ? String() : String::utf8("\n  结论：") + text);
+					text.is_empty() ? String() : TTR("\n  Conclusion: ") + text);
 		}
 	}
 
@@ -5138,8 +5150,8 @@ Dictionary AgentHost::llm_team_report(const String &p_chat_id) const {
 	out["summary"] = summary;
 	out["report"] = report;
 	out["note"] = is_full_access()
-			? String::utf8("全权开发模式：成员可直接使用全部工具，不需要逐次批准。")
-			: String::utf8("这是团队成员汇总报告；默认只读，获授权的写操作由负责人逐次批准，负责人负责最终验收。");
+			? TTR("Full-access development mode: members can use all tools without per-call approval.")
+			: TTR("This is the team member summary report; members are read-only by default, the lead approves each authorized write, and the lead owns final acceptance.");
 	return out;
 }
 
@@ -5211,6 +5223,7 @@ Dictionary AgentHost::llm_team_enqueue(const String &p_chat_id, const String &p_
 		record["role"] = role;
 		record["role_label"] = String(role_info.get("label", team_policy.role_label(role)));
 		record["task"] = task_text;
+		record["display_task"] = task_text;
 		record["text"] = String();
 		record["status"] = "queued";
 		record["error"] = String();
@@ -5265,16 +5278,16 @@ Dictionary AgentHost::llm_team_enqueue(const String &p_chat_id, const String &p_
 	out["read_only"] = write_count == 0;
 	out["write_count"] = write_count;
 	if (started.size() > 0 && remaining > 0) {
-		out["message"] = vformat(String::utf8("已接收 %d 项；立即启动 %d 项，另有 %d 项排队，成员空闲后自动领取。"), accepted.size(), started.size(), remaining);
+		out["message"] = vformat(TTR("Accepted %d task(s); started %d immediately and queued %d for idle members."), accepted.size(), started.size(), remaining);
 	} else if (started.size() > 0) {
-		out["message"] = vformat(String::utf8("已接收 %d 项并启动；用 agent.team action=status 查看进度。"), accepted.size());
+		out["message"] = vformat(TTR("Accepted and started %d task(s); use agent.team action=status to check progress."), accepted.size());
 	} else if (!bool(out["auto_resume"])) {
-		out["message"] = String::utf8("已保存到待办队列；自动续跑已关闭，开启后才会领取。");
+		out["message"] = TTR("Saved to the pending queue; auto-resume is off, so nothing is picked up until it is enabled.");
 	} else {
-		out["message"] = String::utf8("已保存到待办队列；等待模型配置或空闲成员。");
+		out["message"] = TTR("Saved to the pending queue; waiting for model configuration or an idle member.");
 	}
 	if (write_count > 0) {
-		out["message"] = String(out["message"]) + String::utf8(" 受控写成员每次写入仍需负责人批准。");
+		out["message"] = String(out["message"]) + TTR(" Controlled-write members still need lead approval for every write.");
 	}
 #ifdef TOOLS_ENABLED
 	// Enqueue starts children through a different path than agent.team spawn;
@@ -5304,7 +5317,7 @@ Dictionary AgentHost::llm_team_auto_resume(const String &p_chat_id, bool p_enabl
 	out["chat_id"] = parent_chat;
 	out["auto_resume"] = p_enabled;
 	out["queue_count"] = _team_queue_for_chat(parent_chat).size();
-	out["message"] = p_enabled ? String::utf8("自动续跑已开启；空闲成员会自动领取待办队列。") : String::utf8("自动续跑已关闭；队列保留，不再自动领取。");
+	out["message"] = p_enabled ? TTR("Auto-resume enabled; idle members will pick up the pending queue.") : TTR("Auto-resume disabled; the queue is kept but nothing is picked up automatically.");
 #ifdef TOOLS_ENABLED
 	_refresh_dock();
 #endif
@@ -5399,7 +5412,7 @@ Dictionary AgentHost::llm_team_spawn(const String &p_chat_id, const String &p_se
 		pending.push_back(item);
 	}
 
-	const String team_name = String(roster.get("team_name", String::utf8("项目团队")));
+	const String team_name = String(roster.get("team_name", TTR("Project Team")));
 	Array started;
 	for (int i = 0; i < pending.size(); i++) {
 		const Dictionary role_info = team_policy.role_summary(pending[i].role);
@@ -5407,7 +5420,7 @@ Dictionary AgentHost::llm_team_spawn(const String &p_chat_id, const String &p_se
 		const String team_task = _team_task_prompt(pending[i].role, pending[i].task, pending[i].write, pending[i].write_tools, pending[i].write_paths);
 		Array child_role;
 		child_role.push_back(pending[i].role);
-		const Dictionary spawned = llm_subagent_spawn(parent_chat, p_session_id, team_task, child_role, p_max_steps, p_timeout_ms, true, pending[i].write, pending[i].write_tools, pending[i].write_paths);
+		const Dictionary spawned = llm_subagent_spawn(parent_chat, p_session_id, team_task, child_role, p_max_steps, p_timeout_ms, true, pending[i].write, pending[i].write_tools, pending[i].write_paths, pending[i].task);
 		if (!bool(spawned.get("ok", false))) {
 			Array cancelled;
 			for (int j = 0; j < started.size(); j++) {
@@ -5428,6 +5441,7 @@ Dictionary AgentHost::llm_team_spawn(const String &p_chat_id, const String &p_se
 		item["role"] = pending[i].role;
 		item["label"] = label;
 		item["task"] = pending[i].task;
+		item["display_task"] = pending[i].task;
 		started.push_back(item);
 		_record_team_task_started(parent_chat, item);
 		subagent_revision++;
@@ -5449,8 +5463,8 @@ Dictionary AgentHost::llm_team_spawn(const String &p_chat_id, const String &p_se
 	out["read_only"] = write_count == 0;
 	out["write_count"] = write_count;
 	out["message"] = write_count == 0
-			? String::utf8("团队成员已启动；用 agent.team action=status 查看进度，成员完成后由负责人汇总。")
-			: String::utf8("团队已启动，其中包含受控写成员；写调用会暂停，负责人必须用 agent.team action=approve 逐次批准。");
+			? TTR("Team members started; use agent.team action=status to check progress and the lead summarizes when they finish.")
+			: TTR("Team started with controlled-write members; writes pause and the lead must approve each one with agent.team action=approve.");
 	return out;
 }
 
@@ -5578,7 +5592,7 @@ Dictionary AgentHost::llm_set_roles(const String &p_chat_id, const Array &p_role
 	if (!team_policy.is_loaded()) {
 		Dictionary data;
 		data["fix"] = "create .agent/team_policy.json at the project root";
-		data["hint"] = String::utf8("这个工程没有团队策略，单人模式不需要选岗位；直接调用具体工具即可。");
+		data["hint"] = TTR("This project has no team policy; single-agent mode does not need role selection. Call the concrete tools directly.");
 		return ToolResult::failure(err::UNSUPPORTED, "no team policy is configured for this project", data).to_dictionary();
 	}
 	if (!team_policy.is_valid()) {

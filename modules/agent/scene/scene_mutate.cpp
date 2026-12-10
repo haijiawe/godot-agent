@@ -515,14 +515,14 @@ static bool coerce_scene_value(const Variant &p_value, const PropertyInfo &p_inf
 					return false;
 				}
 				if (!ResourceLoader::exists(path)) {
-					r_expected = vformat(String::utf8("%s 还不在磁盘上（先 workspace.write 再 changes.keep）"), path);
+					r_expected = vformat(TTR("%s is not on disk yet (write it with workspace.write, then changes.keep)"), path);
 					return false;
 				}
 				// Fresh load: a script written one step ago must not come back from
 				// the legacy cache with the previous bytes (AGENTS §7.65).
 				const Ref<Resource> loaded = ResourceLoader::load(path, String(), ResourceLoader::CACHE_MODE_IGNORE);
 				if (loaded.is_null()) {
-					r_expected = vformat(String::utf8("%s 无法加载"), path);
+					r_expected = vformat(TTR("%s could not be loaded"), path);
 					return false;
 				}
 				if (p_info.hint == PROPERTY_HINT_RESOURCE_TYPE && !p_info.hint_string.is_empty()) {
@@ -535,7 +535,7 @@ static bool coerce_scene_value(const Variant &p_value, const PropertyInfo &p_inf
 						}
 					}
 					if (!matches) {
-						r_expected = vformat(String::utf8("%s 的类型是 %s，这个属性要 %s"), path, loaded->get_class(), p_info.hint_string);
+						r_expected = vformat(TTR("%s is of type %s, but this property expects %s"), path, loaded->get_class(), p_info.hint_string);
 						return false;
 					}
 				}

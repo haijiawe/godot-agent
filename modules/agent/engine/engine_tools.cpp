@@ -2247,7 +2247,7 @@ ToolResult tool_engine_object(ToolContext &p_ctx) {
 			data["param"] = "handle";
 			data["action"] = action;
 			data["accepted"] = Array{ "handle", "name (engine singleton)", "path (scene node or res:// resource)" };
-			data["fix"] = String::utf8("先 engine.object action=attach 拿 handle，或直接带 name/path 让工具自己解析");
+			data["fix"] = TTR("Call engine.object action=attach to get a handle first, or pass name/path and let the tool resolve it");
 			return _classdb_failure("invalid_params",
 					"this action needs a handle, a singleton name or a node/resource path", data);
 		}
@@ -2262,7 +2262,7 @@ ToolResult tool_engine_object(ToolContext &p_ctx) {
 		if (handle <= 0) {
 			Dictionary data = attached.data;
 			data["action"] = action;
-			data["fix"] = String::utf8("这次解析没有拿到 handle，先显式 action=attach 再重试");
+			data["fix"] = TTR("This resolution returned no handle; call action=attach explicitly and retry");
 			return _classdb_failure("precondition_failed", "the selector did not resolve to an engine object handle", data);
 		}
 	}

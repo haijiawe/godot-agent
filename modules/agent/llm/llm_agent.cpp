@@ -20,9 +20,8 @@
 namespace agent {
 
 static const char *kSystemPrompt =
-		"你正在 Godot 编辑器内通过工具工作。改已有文件前先检查；新建文件可以直接写。工具参数用 JSON，写完必须回读状态；没有证据不要声称成功。任务完成后停止调用工具，用简体中文总结改了什么。\n"
-		"用户可见文字一律用简体中文；代码标识符、类名、节点名、路径、工具名、模型名、协议字段和错误码保持英文。"
-		"权限档位统一称“只读/可写/危险/全权”，不要写 read-only、write tier 或其他英文档位名。"
+		"你正在 Godot 编辑器内通过工具工作。改已有文件前先检查；新建文件可以直接写。工具参数用 JSON，写完必须回读状态；没有证据不要声称成功。任务完成后停止调用工具，按界面语言总结改了什么。\n"
+		"权限档位统一使用界面上的名称，不要自造 read-only、write tier 等其他档位名。"
 		"如果当前权限不够，直接请用户点击顶部的权限按钮切换，不要声称已经切换或已经执行写入。"
 		"你是主代理：用户已经给出明确任务时直接执行，不要重复确认；只有目标确实歧义时才问。只读查询和验收可以自己调用工具。"
 		"创建新文件优先用 workspace.write（path + content 整文件写入）；修改已有文件可用 workspace.apply_patch。不要为了新建文件反复读取无关工程文件。"
@@ -40,6 +39,19 @@ static const char *kSystemPrompt =
 		"跨域任务拆成多个边界清晰的子任务；子代理返回后由你汇总、回读并给用户结论，不要绕过岗位分工自己直接写工程。"
 		"验证可玩行为时，用 playtest.run 启动游戏进程执行 wait/input/command 步骤，并用 expect 对游戏命令做确定性断言；只有成功调用才能作为 task.verify 的证据，不要用桌面鼠标键盘代替。\n"
 		"工程根有 res://.agent/acceptance.json 时，它就是验收契约：开工先调 project.acceptance action=read 把要求抄下来（文件、主场景、必须注册的命令名、源码规则），照它做；playtest.run 会按契约预检你用的命令名，名字不在契约里会直接报错；收尾前调 project.acceptance action=check，还有没过的项时本轮不会结束，违规清单会发回给你继续修。契约里的命令名必须逐字照抄，不要自己起新名字。";
+
+// The model writes prose for the user, so its output language follows the
+// editor UI language. This is separate from code identifiers and protocol
+// fields, which must stay English in every locale.
+static String _output_language_directive() {
+	return TTR("Write all user-visible text in the editor's UI language; keep code identifiers, class names, node names, paths, tool names, model names, protocol fields, and error codes in English.");
+}
+
+// Permission tier names are UI vocabulary. Let the model read them from the
+// same locale as the rest of the editor instead of hardcoding Chinese labels.
+static String _permission_label_directive() {
+	return TTR("Use the permission tier names shown in the editor UI; do not invent aliases such as read-only or write tier.");
+}
 
 static bool _resource_path_key(const String &p_key) {
 	static const char *keys[] = {
@@ -429,7 +441,7 @@ static const Dictionary *_find_resource_baseline(const HashMap<String, Dictionar
 LlmAgent::LlmAgent(AgentHost *p_host, LlmResponseCache *p_cache) :
 		host(p_host),
 		cache(p_cache) {
-	system_prompt = String::utf8(kSystemPrompt);
+	system_prompt = String::utf8(kSystemPrompt) + "\n" + _output_language_directive() + "\n" + _permission_label_directive();
 }
 
 LlmAgent::~LlmAgent() {
@@ -483,6 +495,7 @@ void LlmAgent::prepare_subagent(const String &p_chat_id, bool p_write_enabled, c
 	if (host != nullptr) {
 		system_prompt += "\n" + host->work_mode_prompt();
 	}
+	system_prompt += "\n" + _output_language_directive() + "\n" + _permission_label_directive();
 	status = "subagent_ready";
 	revision++;
 }
@@ -1013,7 +1026,7 @@ Array LlmAgent::_build_request_messages() {
 	if (summary_only) {
 		Dictionary wrap_up;
 		wrap_up["role"] = "user";
-		wrap_up["content"] = String::utf8("（系统）工具已关闭，本次任务到此为止，不要再写下一步计划。请现在用中文给用户写最终答复，分段写清楚：① 已经完成什么（具体到文件路径或场景节点）；② 怎么验证（命令、按钮或运行方式来一句话）；③ 哪些没做完、卡在哪里；④ 用户接下来该做什么。直接写答复正文，不要调用工具，不要写“我将要…”。");
+		wrap_up["content"] = String::utf8("（系统）工具已关闭，本次任务到此为止，不要再写下一步计划。请现在按当前界面语言给用户写最终答复，分段写清楚：① 已经完成什么（具体到文件路径或场景节点）；② 怎么验证（命令、按钮或运行方式来一句话）；③ 哪些没做完、卡在哪里；④ 用户接下来该做什么。直接写答复正文，不要调用工具，不要写“我将要…”。");
 		out.push_back(wrap_up);
 	}
 	return out;
@@ -2281,7 +2294,7 @@ void LlmAgent::_capture_written_state(const String &p_tool_name, const Dictionar
 				(bool(before.get("exists", false)) != exists ||
 						String(before.get("text", "")) != text)) {
 			if (!action_open) {
-				undo_redo->create_action(String::utf8("智能体写入：") + p_tool_name,
+				undo_redo->create_action(TTR("Agent write: ") + p_tool_name,
 						UndoRedo::MERGE_DISABLE, nullptr, false, true);
 				action_open = true;
 			}
@@ -2435,7 +2448,7 @@ Dictionary LlmAgent::keep_writes() {
 					continue;
 				}
 				if (!action_open) {
-					undo_redo->create_action(String::utf8("智能体写入：暂存改动"),
+					undo_redo->create_action(TTR("Agent write: staged changes"),
 							UndoRedo::MERGE_DISABLE, nullptr, false, true);
 					action_open = true;
 				}
@@ -2542,11 +2555,11 @@ Dictionary LlmAgent::_call_tool(const Dictionary &p_call, const String &p_confir
 		result["code"] = "precondition_failed";
 		if (scene_text_read) {
 			result["message"] = vformat(
-					String::utf8("场景文件已读取 %d 次，仍没有成功写入。停止按 offset 分段读 .tscn：先用 scene.query（scene_path，include_properties=false）确认节点结构，或直接 scene.mutate 写；要定位单个节点/属性用 workspace.search。若确实缺信息，直接说明缺什么并停止。"),
+					TTR("The scene file was read %d times without a successful write. Stop reading the .tscn in offset chunks: use scene.query (scene_path, include_properties=false) to inspect the node structure, or write directly with scene.mutate; use workspace.search to locate a node/property. If information is truly missing, say what is missing and stop."),
 					read_seen);
 		} else {
 			result["message"] = vformat(
-					String::utf8("同一目标已读取 %d 次，仍没有成功写入。停止读取。下一步必须调用写工具：修改已有文件优先 workspace.write（path + content 整文件重写，overwrite=true），已打开场景优先 scene.mutate（operation=create, scene_path, parent_path, name）。若确实缺信息，直接说明缺什么并停止。"),
+					TTR("The same target was read %d times without a successful write. Stop reading. The next step must call a write tool: for existing files prefer workspace.write (path + content whole-file rewrite, overwrite=true); for open scenes prefer scene.mutate (operation=create, scene_path, parent_path, name). If information is truly missing, say what is missing and stop."),
 					read_seen);
 		}
 		Dictionary data;
@@ -2721,7 +2734,7 @@ void LlmAgent::_run_pending_tool_calls() {
 			rejected["ok"] = false;
 			rejected["code"] = "unknown_tool";
 			rejected["message"] = vformat(
-					String::utf8("模型调用的工具名 \"%s\" 无法解析；function name 必须是工具名里的点换成下划线（例如 workspace.write -> workspace_write）。"),
+					TTR("The model called an unresolvable tool name \"%s\"; the function name must be the tool name with dots replaced by underscores (for example workspace.write -> workspace_write)."),
 					String(call.get("name", "")));
 			rejected["fix"] = "use one of the function names from the request's tools array";
 			_append_tool_result(call, rejected);
@@ -2941,7 +2954,7 @@ bool LlmAgent::_expire_pending_approval() {
 Dictionary LlmAgent::approve(bool p_approve, const String &p_reason, bool p_remember, const String &p_preference, const String &p_actor) {
 	Dictionary out;
 	const String actor = p_actor.strip_edges().is_empty() ? String("user") : p_actor.strip_edges();
-	const String actor_label = actor == "team_lead" ? String::utf8("负责人") : String::utf8("用户");
+	const String actor_label = actor == "team_lead" ? TTR("Lead") : TTR("User");
 	if (_approval_expired()) {
 		const bool expired = _expire_pending_approval();
 		out = state();
@@ -2968,8 +2981,8 @@ Dictionary LlmAgent::approve(bool p_approve, const String &p_reason, bool p_reme
 	approval_record["approved"] = p_approve;
 	approval_record["actor"] = actor;
 	approval_record["reason"] = p_approve
-			? vformat(String::utf8("approved by %s"), actor_label)
-			: (p_reason.is_empty() ? vformat(String::utf8("%s rejected this tool call"), actor_label) : p_reason);
+			? vformat(TTR("Approved by %s"), actor_label)
+			: (p_reason.is_empty() ? vformat(TTR("%s rejected this tool call"), actor_label) : p_reason);
 	approval_record["at_ms"] = int64_t(OS::get_singleton()->get_ticks_msec());
 	const Time *time = Time::get_singleton();
 	approval_record["at_unix_ms"] = time == nullptr ? int64_t(0) : int64_t(time->get_unix_time_from_system() * 1000.0);
@@ -2992,7 +3005,7 @@ Dictionary LlmAgent::approve(bool p_approve, const String &p_reason, bool p_reme
 		Dictionary rejected;
 		rejected["ok"] = false;
 		rejected["code"] = actor == "user" ? String("rejected_by_user") : String("rejected_by_parent");
-		rejected["message"] = p_reason.is_empty() ? vformat(String::utf8("%s rejected this tool call"), actor_label) : p_reason;
+		rejected["message"] = p_reason.is_empty() ? vformat(TTR("%s rejected this tool call"), actor_label) : p_reason;
 		_append_tool_result(call, rejected);
 		pending_tool_index++;
 		pending_approval.clear();
@@ -3119,7 +3132,7 @@ void LlmAgent::_finish_stream() {
 		}
 		Dictionary notice;
 		notice["role"] = "assistant";
-		notice["content"] = vformat(String::utf8("模型连续 %d 次撞到输出上限（max_tokens=%d），最后一次没有产出可用的工具调用或正文，本轮到此结束。可以让我“继续”，或把任务拆小一点。"), truncation_streak, config.max_tokens);
+		notice["content"] = vformat(TTR("The model hit the output limit %d times in a row (max_tokens=%d), and the last response produced no usable tool call or text. This turn ends here. Ask me to \"continue\", or split the task into smaller pieces."), truncation_streak, config.max_tokens);
 		_append_message(notice);
 		assistant_text = String(notice["content"]);
 		phase = PHASE_DONE;
@@ -3162,7 +3175,7 @@ void LlmAgent::_finish_stream() {
 				}
 				acceptance_unmet = true;
 				const Array violations = report.get("violations", Array());
-				acceptance_tail = String::utf8("\n\n（我没有把没做完的说成完成：本轮结束时验收契约仍未通过，下面这些项还红着。）");
+				acceptance_tail = TTR("\n\n(I am not presenting unfinished work as done: the acceptance contract still fails at the end of this turn, and the items below are still red.)");
 				int shown = 0;
 				for (int i = 0; i < violations.size() && shown < 8; i++) {
 					if (violations[i].get_type() != Variant::DICTIONARY) {
@@ -3186,7 +3199,7 @@ void LlmAgent::_finish_stream() {
 		// G294: an empty assistant message breaks the next request on most
 		// OpenAI-compatible providers, and it also lies to the user. Record a
 		// deterministic note instead; the turn still ends, but it says why.
-		assistant["content"] = String::utf8("模型这次没有返回任何内容。可以让它“继续”，或者把任务说得更具体一点。");
+		assistant["content"] = TTR("The model returned no content this time. Ask it to \"continue\", or make the task more specific.");
 		assistant_text = String(assistant["content"]);
 	}
 	if (!acceptance_tail.is_empty()) {
@@ -3238,9 +3251,9 @@ String LlmAgent::_truncation_nudge(bool p_empty) const {
 	// so the retry must not ask the model to re-plan. It asks for one small,
 	// concrete action.
 	if (p_empty) {
-		return String::utf8("上一轮回复把全部输出额度都用在了思考上，最终没有产生任何工具调用或正文。不要再推演，立刻调用一个工具动手：一次只做一件事，单个文件一次写入不超过 200 行，长脚本拆成多次写入。");
+		return TTR("The previous response spent the entire output budget on reasoning and produced no tool call or text. Stop deliberating and call one tool now: do one thing at a time, write at most 200 lines per file, and split long scripts into multiple writes.");
 	}
-	return String::utf8("上一轮回复在输出上限处被截断，只写到了中途。接着写剩下的部分，不要重复已经写好的内容；改动小步提交，每次一个文件、不超过 200 行。");
+	return TTR("The previous response was truncated at the output limit and stopped midway. Continue with the remaining part without repeating what is already written; commit changes in small steps, one file and at most 200 lines at a time.");
 }
 
 String LlmAgent::_acceptance_nudge(const Dictionary &p_report) const {
@@ -3260,7 +3273,7 @@ String LlmAgent::_acceptance_nudge(const Dictionary &p_report) const {
 	}
 	const int errors = int(p_report.get("errors", 0));
 	const int warnings = int(p_report.get("warnings", 0));
-	return vformat(String::utf8("现在不能收尾：工程里的验收契约（res://.agent/acceptance.json）还有 %d 项没过（另有 %d 条警告）。%s\n\n按每一条的修法改代码，改完先调 project.acceptance action=check，再跑 playtest.run 自测（命令名逐字用契约里的名字，不要自己起名），然后才能总结。"),
+	return vformat(TTR("You cannot wrap up yet: the project acceptance contract (res://.agent/acceptance.json) still has %d failing item(s) (plus %d warning(s)).%s\n\nFix the code according to the fix for each item, then call project.acceptance action=check, run playtest.run to self-test (use the contract command names verbatim, do not invent names), and only then summarize."),
 			errors, warnings, lines);
 }
 
@@ -3343,9 +3356,9 @@ String LlmAgent::_stop_summary_text() const {
 		return String();
 	}
 	String text = vformat(
-			String::utf8("【步数预算用尽】本回合 %d 次工具调用：读取 %d 次，写入尝试 %d 次（成功 %d 次）；最后一次是 %s。"),
+			TTR("[Step budget exhausted] This turn made %d tool calls: %d reads, %d write attempts (%d succeeded); the last was %s."),
 			tool_call_count, read_tool_calls, write_tool_calls, write_ok_calls,
-			last_tool_name.is_empty() ? String::utf8("无") : last_tool_name);
+			last_tool_name.is_empty() ? TTR("none") : last_tool_name);
 	if (!summary_requested_tools.is_empty()) {
 		String names;
 		for (int i = 0; i < summary_requested_tools.size() && i < 4; i++) {
@@ -3354,7 +3367,7 @@ String LlmAgent::_stop_summary_text() const {
 			}
 			names += summary_requested_tools[i];
 		}
-		text += vformat(String::utf8("模型还想继续调用 %s，已按预算拒绝。"), names);
+		text += vformat(TTR("The model wanted to call %s next, but the budget rejected it."), names);
 	}
 	// A step cut often lands between a staged write and its keep: say so, and
 	// name the tool that resolves it. Applying them here would bypass the
@@ -3373,7 +3386,7 @@ String LlmAgent::_stop_summary_text() const {
 				}
 				names += path;
 			}
-			text += vformat(String::utf8("另有 %d 个文件仍在会话暂存层、没有落盘（%s）：调用 changes.keep 应用，changes.revert 丢弃。"),
+			text += vformat(TTR("%d file(s) are still in the session staging layer and not on disk (%s): call changes.keep to apply them, or changes.revert to discard them."),
 					staged.size(), names);
 		}
 	}
@@ -3407,7 +3420,7 @@ void LlmAgent::_finish_wrap_up(const Array &p_calls) {
 	const bool has_text = !cleaned.is_empty();
 	status = has_text ? "done:summary" : "max_steps";
 	const String budget_line = _stop_summary_text();
-	String content = has_text ? cleaned : String::utf8("（步数预算已用尽，模型没有给出文字总结。）");
+	String content = has_text ? cleaned : TTR("(The step budget is exhausted and the model gave no text summary.)");
 	if (!budget_line.is_empty()) {
 		content += String("\n\n") + budget_line;
 	}
@@ -3421,7 +3434,7 @@ void LlmAgent::_finish_wrap_up(const Array &p_calls) {
 			acceptance_ok = passed ? 1 : 0;
 			if (!passed) {
 				acceptance_unmet = true;
-				content += String::utf8("\n\n（步数预算用尽，验收仍未通过：");
+				content += TTR("\n\n(The step budget is exhausted and acceptance still fails: ");
 				const Array violations = report.get("violations", Array());
 				int shown = 0;
 				for (int i = 0; i < violations.size() && shown < 3; i++) {
@@ -3433,12 +3446,12 @@ void LlmAgent::_finish_wrap_up(const Array &p_calls) {
 						continue;
 					}
 					if (shown > 0) {
-						content += String::utf8("；");
+						content += TTR("; ");
 					}
 					content += String(violation.get("message", ""));
 					shown++;
 				}
-				content += String::utf8("。给我继续的步数，我会把它补完。）");
+				content += TTR(". Give me more steps and I will finish it.)");
 			}
 		}
 	}

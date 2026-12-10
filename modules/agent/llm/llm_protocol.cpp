@@ -579,7 +579,7 @@ String tool_result_text(const Dictionary &p_tool_result, int p_max_chars) {
 	envelope["ok"] = bool(result.get("ok", false));
 	envelope["truncated"] = true;
 	envelope["original_chars"] = text.length();
-	envelope["note"] = String::utf8("工具结果过长，结构化字段已省略；请缩小参数范围后重试");
+	envelope["note"] = TTR("Tool result is too long; structured fields were omitted. Narrow the arguments and retry.");
 	const int preview_chars = p_max_chars > 512 ? p_max_chars - 320 : p_max_chars / 2;
 	envelope["preview"] = text.substr(0, preview_chars);
 	return JSON::stringify(envelope, "", false);

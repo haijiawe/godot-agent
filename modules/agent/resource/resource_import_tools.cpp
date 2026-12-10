@@ -134,7 +134,7 @@ bool read_import_paths(ToolContext &p_ctx, Vector<String> &r_paths, ToolResult &
 					Dictionary data;
 					data["path"] = resolved.logical;
 					data["index"] = i;
-					data["fix"] = String::utf8("该目录里没有可导入的源文件（png/svg/wav/ogg/ttf 等）；直接写文件后重试");
+					data["fix"] = TTR("This directory has no importable source files (png/svg/wav/ogg/ttf, etc.); write files first and retry");
 					r_failure = import_failure(err::NOT_FOUND, "import directory holds no importable source", data);
 					return false;
 				}
@@ -150,7 +150,7 @@ bool read_import_paths(ToolContext &p_ctx, Vector<String> &r_paths, ToolResult &
 			Dictionary data;
 			data["path"] = resolved.logical;
 			data["index"] = i;
-			data["fix"] = String::utf8("这个路径既不是文件也不是目录；先 workspace.write 落盘，再 import");
+			data["fix"] = TTR("This path is neither a file nor a directory; write it with workspace.write first, then import");
 			r_failure = import_failure(err::NOT_FOUND, "import source path does not exist", data);
 			return false;
 		}
@@ -177,7 +177,7 @@ bool read_import_paths(ToolContext &p_ctx, Vector<String> &r_paths, ToolResult &
 	if (expanded_truncated) {
 		Dictionary data;
 		data["max"] = ResourceImportQueue::kMaxPathsPerTask;
-		data["fix"] = String::utf8("目录里可导入的文件超过单个任务上限：分批传子目录，或改用 all=true 全项目扫描");
+		data["fix"] = TTR("The directory has more importable files than a single task allows: pass subdirectories in batches, or use all=true to scan the whole project");
 		r_failure = import_failure(err::TOO_LARGE, "directory holds more importable files than one task allows", data);
 		return false;
 	}

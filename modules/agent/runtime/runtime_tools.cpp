@@ -318,10 +318,10 @@ ToolResult tool_playtest_run(ToolContext &p_ctx) {
 			data["required_commands"] = contract_commands;
 			data["requested_commands"] = requested;
 			data["unknown_commands"] = unknown;
-			data["fix"] = vformat(String::utf8("这个工程的验收契约只承认这些命令：%s。把 playtest 步骤里的 command 改成契约里的名字；如果游戏里还没注册，就在根脚本 _ready 里 register_command 同名命令。"),
+			data["fix"] = vformat(TTR("This project's acceptance contract only accepts these commands: %s. Change the playtest step command to a contract name; if the game has not registered it, register the same name in the root script's _ready."),
 					contract_commands);
 			return ToolResult::failure("invalid_params",
-					vformat(String::utf8("playtest.run 用了契约里没有的命令：%s"), unknown), data);
+					vformat(TTR("playtest.run used a command that is not in the contract: %s"), unknown), data);
 		}
 	}
 	if (p_ctx.dry_run) {

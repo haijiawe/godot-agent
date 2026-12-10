@@ -673,6 +673,11 @@ Dictionary ChatStore::_sanitize_team(const Dictionary &p_team) {
 			text = text.substr(0, kMaxTeamTaskChars) + String::utf8("\n…[truncated]");
 		}
 		task["task"] = text;
+		String display_task = String(input.get("display_task", text));
+		if (display_task.length() > kMaxTeamTaskChars) {
+			display_task = display_task.substr(0, kMaxTeamTaskChars) + String::utf8("\n…[truncated]");
+		}
+		task["display_task"] = display_task;
 		String result = String(input.get("text", ""));
 		if (result.length() > kMaxTeamTaskChars) {
 			result = result.substr(0, kMaxTeamTaskChars) + String::utf8("\n…[truncated]");

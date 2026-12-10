@@ -1194,7 +1194,7 @@ ToolResult tool_canvas_create(ToolContext &p_ctx) {
 	document->height = height;
 	document->background = background;
 	CanvasDocument::Layer base;
-	base.name = String::utf8("背景");
+	base.name = TTR("Background");
 	base.image = new_layer_image(width, height);
 	document->layers.push_back(base);
 	document->active_layer = 0;
@@ -1242,7 +1242,7 @@ ToolResult tool_canvas_create(ToolContext &p_ctx) {
 				}
 			}
 			CanvasDocument::Layer source_layer;
-			source_layer.name = p_ctx.args.has("layer_name") ? String(p_ctx.args["layer_name"]) : String::utf8("素材");
+			source_layer.name = p_ctx.args.has("layer_name") ? String(p_ctx.args["layer_name"]) : TTR("Assets");
 			source_layer.image = placed;
 			document->layers.push_back(source_layer);
 			document->active_layer = 1;
@@ -1726,7 +1726,7 @@ ToolResult tool_canvas_edit(ToolContext &p_ctx) {
 	if (action == "add_layer") {
 		String name = args.has("name") && args["name"].get_type() == Variant::STRING
 				? String(args["name"])
-				: vformat(String::utf8("图层 %d"), document->layers.size() + 1);
+				: vformat(TTR("Layer %d"), document->layers.size() + 1);
 		Color fill(0, 0, 0, 0);
 		if (args.has("color")) {
 			String reason;
@@ -1857,7 +1857,7 @@ ToolResult tool_canvas_edit(ToolContext &p_ctx) {
 		}
 		document->push_undo(action);
 		CanvasDocument::Layer copy = document->layers[index];
-		copy.name += String::utf8(" 副本");
+		copy.name += " " + TTR("Copy");
 		copy.image = document->duplicate_image(copy.image);
 		document->layers.insert(index + 1, copy);
 		document->active_layer = index + 1;
@@ -2272,7 +2272,7 @@ ToolResult tool_canvas_export(ToolContext &p_ctx) {
 		data["imported"] = imported;
 		if (!imported) {
 			data["import_error"] = import_error;
-			data["fix"] = vformat(String::utf8("素材已写盘但导入失败：调 resource.import_settings {action:\"import\", paths:[\"%s\"]} 重试"), logical);
+			data["fix"] = vformat(TTR("Asset was written but import failed: call resource.import_settings {action:\"import\", paths:[\"%s\"]} to retry"), logical);
 		}
 	}
 	return ToolResult::success(data);

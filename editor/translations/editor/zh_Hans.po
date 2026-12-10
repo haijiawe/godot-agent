@@ -28476,3 +28476,517 @@ msgstr "引擎开发：编排者 + 引擎核心、渲染、物理、构建、模
 
 msgid "Project Policy: follows .agent/team_policy.json; role allowlists are disabled when no policy file exists."
 msgstr "项目策略：跟随 .agent/team_policy.json；没有策略文件时不启用角色白名单。"
+
+# Agent module: user-visible feedback, team report, and role catalog.
+msgid "Call engine.object action=attach to get a handle first, or pass name/path and let the tool resolve it"
+msgstr "先 engine.object action=attach 拿 handle，或直接带 name/path 让工具自己解析"
+
+msgid "This resolution returned no handle; call action=attach explicitly and retry"
+msgstr "这次解析没有拿到 handle，先显式 action=attach 再重试"
+
+msgid "\n... (truncated, %d characters total)"
+msgstr "\\n…（已截断，共 %d 个字符）"
+
+msgid "Tool result is too long; structured fields were omitted. Narrow the arguments and retry."
+msgstr "工具结果过长，结构化字段已省略；请缩小参数范围后重试"
+
+msgid "This is a condensed role catalog with role names, labels, and responsibilities; pick a role, then use spawn/enqueue. roster returns the full tool allowlist. Execution roles (qa/performance/level/art/godot, etc.) must actually run the game, capture screenshots, or write the project; when spawning them, set write=true and put the needed tools in write_tools (for example [\"workspace.write\",\"workspace.apply_patch\",\"changes.keep\"] or [\"playtest.run\",\"runtime.capture\"]), otherwise the member can only inspect statically. Every write/execution by a member pauses for lead approval via agent.team action=approve; pass timeout_ms to agent.wait to block for real progress, approve immediately when it returns pending_write, and do not spin."
+msgstr "这是精简岗位目录，只含角色名、中文标签和职责；选定角色后再用 spawn/enqueue 派工，roster 才返回完整工具白名单。执行类岗位（qa/performance/level/art/godot 等）要真正跑游戏、截图或写工程，spawn 时必须给 write=true 并把要用的工具放进 write_tools（例如 [\"workspace.write\",\"workspace.apply_patch\",\"changes.keep\"] 或 [\"playtest.run\",\"runtime.capture\"]），否则成员只能静态查看；成员每次写/执行都会停下等 executor agent.team action=approve；agent.wait 传 timeout_ms 可阻塞等真实进展，返回 pending_write 就立刻批准，不要连环空转。"
+
+msgid "All running members and the pending queue"
+msgstr "全部运行中成员和待办队列"
+
+msgid "The lead must approve each write with agent.team action=approve"
+msgstr "负责人必须用 agent.team action=approve 逐次批准写调用"
+
+msgid "Acceptance contract is not a valid JSON object (line %d: %s)"
+msgstr "验收契约不是合法的 JSON 对象（第 %d 行：%s）"
+
+msgid "Fix this file; if you do not want an acceptance gate, delete it (deleting removes contract checks)"
+msgstr "修好这个文件；如果你不想要验收门，直接删掉它（删掉就没有契约检查了）"
+
+msgid "The contract requires %s to exist, but it is missing"
+msgstr "契约要求工程里有 %s，但它不存在"
+
+msgid "Create this file with workspace.write / project.setting / scene.save first"
+msgstr "先用 workspace.write / project.setting / scene.save 生成这个文件"
+
+msgid "The contract requires main scene %s, but project.godot has %s"
+msgstr "契约要求主场景是 %s，当前 project.godot 里是 %s"
+
+msgid "Call project.setting to set application/run/main_scene=\"%s\""
+msgstr "调 project.setting 设 application/run/main_scene=\"%s\""
+
+msgid "The contract requires acceptance command \"%s\", but no .gd calls register_command(\"%s\", ...)"
+msgstr "契约要求注册验收命令 \"%s\"，但没有任何 .gd 调用 register_command(\"%s\", ...)"
+
+msgid "Register this command in the game root script's _ready (when Engine.has_singleton(\"AgentHost\")). Currently registered: %s"
+msgstr "在游戏根脚本的 _ready 里注册这个命令（Engine.has_singleton(\"AgentHost\") 时）。当前已注册：%s"
+
+msgid "The contract rule's file scope %s matched no scripts"
+msgstr "契约规则的文件范围 %s 没匹配到任何脚本"
+
+msgid "Put scripts under %s, or fix the contract's file scope"
+msgstr "把脚本放到 %s 下，或修正契约里的 file 范围"
+
+msgid "Contract rule is not satisfied: %s"
+msgstr "契约规则没满足：%s"
+
+msgid "Change the code according to the contract so %s contains content matching /%s/"
+msgstr "按契约改代码，让 %s 里出现匹配 /%s/ 的内容"
+
+msgid "[%s] %s -> fix: %s"
+msgstr "[%s] %s → 修法：%s"
+
+msgid "Must fix"
+msgstr "必须修"
+
+msgid "The contract file is not valid JSON: fix it according to error, or delete it (deleting removes the acceptance gate)"
+msgstr "契约文件不是合法 JSON：按 error 修好它，或删掉它（删掉就没有验收门）"
+
+msgid "This project has no res://.agent/acceptance.json: follow the user brief and self-test with playtest.run before finishing."
+msgstr "这个工程没有 res://.agent/acceptance.json：按用户 brief 做，收尾前用 playtest.run 自测即可。"
+
+msgid "No acceptance contract; the check passes. If the user gave hard acceptance requirements, write them to res://.agent/acceptance.json so playtest.run and the finish gate can check them."
+msgstr "没有验收契约，检查视为通过。如果用户给了硬性验收要求，可以把它写成 res://.agent/acceptance.json，让 playtest.run 和收尾门都来检查它。"
+
+msgid "Fix every item in violations using its fix, then call project.acceptance action=check again; after all pass, self-test with playtest.run."
+msgstr "按 violations 里每一条的 fix 改完，再调一次 project.acceptance action=check；全部通过再用 playtest.run 自测。"
+
+msgid "action must be read (read the contract) or check (static check against the contract); default is check"
+msgstr "action 只能是 read（读契约）或 check（按契约静态检查），默认 check"
+
+msgid "Asset was written but import failed: call resource.import_settings {action:\"import\", paths:[\"%s\"]} to retry"
+msgstr "素材已写盘但导入失败：调 resource.import_settings {action:\"import\", paths:[\"%s\"]} 重试"
+
+msgid "This directory has no importable source files (png/svg/wav/ogg/ttf, etc.); write files first and retry"
+msgstr "该目录里没有可导入的源文件（png/svg/wav/ogg/ttf 等）；直接写文件后重试"
+
+msgid "This path is neither a file nor a directory; write it with workspace.write first, then import"
+msgstr "这个路径既不是文件也不是目录；先 workspace.write 落盘，再 import"
+
+msgid "The directory has more importable files than a single task allows: pass subdirectories in batches, or use all=true to scan the whole project"
+msgstr "目录里可导入的文件超过单个任务上限：分批传子目录，或改用 all=true 全项目扫描"
+
+msgid "Call runtime.object action=attach path=/root/Node to get a handle first, or pass path directly"
+msgstr "先 runtime.object action=attach path=/root/节点 拿句柄，或直接带 path"
+
+msgid "Call action=attach explicitly to see the detailed reason"
+msgstr "显式 action=attach 看具体原因"
+
+msgid "action=stop is equivalent to query plus stop=true; query only reads state"
+msgstr "action=stop 等价于 query 加 stop=true；query 只读状态"
+
+msgid "This project's acceptance contract only accepts these commands: %s. Change the playtest step command to a contract name; if the game has not registered it, register the same name in the root script's _ready."
+msgstr "这个工程的验收契约只承认这些命令：%s。把 playtest 步骤里的 command 改成契约里的名字；如果游戏里还没注册，就在根脚本 _ready 里 register_command 同名命令。"
+
+msgid "playtest.run used a command that is not in the contract: %s"
+msgstr "playtest.run 用了契约里没有的命令：%s"
+
+msgid "%s is not on disk yet (write it with workspace.write, then changes.keep)"
+msgstr "%s 还不在磁盘上（先 workspace.write 再 changes.keep）"
+
+msgid "%s could not be loaded"
+msgstr "%s 无法加载"
+
+msgid "%s is of type %s, but this property expects %s"
+msgstr "%s 的类型是 %s，这个属性要 %s"
+
+msgid "Inspect the current scene's node tree, script attachments, signal connections, collision/navigation/material references. Report only issues that cause runtime errors, broken references, or obvious performance problems, and give directly actionable fixes."
+msgstr "检查当前场景的节点树、脚本挂载、信号连接、碰撞/导航/材质引用。只报告会导致运行时报错、断引用或明显性能问题的点，并给出可直接执行的修复。"
+
+msgid "Check the current script and scene for compile/runtime errors. Reproduce first, find the root cause and fix it, then run the relevant tests or launch the game to verify."
+msgstr "检查当前脚本与场景的编译/运行错误。先复现，再定位根因并修复，最后运行相关测试或启动游戏验证。"
+
+msgid "Build a minimal playable slice in the current scene: player control, collision, goal, win/lose conditions, restart. Modify the scene and scripts directly and make it work in the running game."
+msgstr "在当前场景做一个最小可玩切片：玩家控制、碰撞、目标、胜负条件、重开。直接修改场景和脚本，并在游戏进程里跑通。"
+
+msgid "Run the main/current scene and collect console errors, warnings, frame time, and screenshots. Run for 10 seconds, then list the problems and suggest fixes."
+msgstr "运行主场景/当前场景，收集控制台错误、警告、帧时间和截图。先跑 10 秒，再给出问题清单和修复建议。"
+
+msgid "Scan project resources for missing references, unused resources, abnormal import settings, and circular dependencies. List them by severity and give fix actions."
+msgstr "扫描项目资源：丢失引用、未使用资源、导入设置异常、循环依赖。按严重程度列出并给出修复操作。"
+
+msgid "Check the export preset and build a Windows executable. Launch it once in a clean directory and confirm there are no missing resources, script errors, or startup crashes."
+msgstr "检查导出预设，构建 Windows 可执行包。在干净目录启动一次，确认没有缺失资源、脚本错误或启动崩溃。"
+
+msgid "Read the current project and scene first, then tell me the three most important issues to address."
+msgstr "先读当前工程和场景，再告诉我最值得处理的三个问题。"
+
+msgid "User rejected this tool call in the agent workbench"
+msgstr "用户在智能体工作台中拒绝了此工具调用"
+
+msgid "User permanently rejected this tool in the agent workbench"
+msgstr "用户在智能体工作台中永久拒绝了此工具"
+
+msgid "User rejected all pending tools in the agent workbench"
+msgstr "用户在智能体工作台中批量拒绝了待办工具"
+
+msgid "User rejected the member write on the Team page"
+msgstr "用户在团队页拒绝了成员写入"
+
+msgid "Cancelled in the agent workbench"
+msgstr "在智能体工作台中取消"
+
+msgid "User rejected this tool call in the approval inbox"
+msgstr "用户在审批收件箱中拒绝了此工具调用"
+
+msgid "The team has not actually run the game to verify it: the project exposes acceptance commands %s, but no successful playtest.run in this session read them%s"
+msgstr "团队还没有把游戏真正跑起来验证：工程暴露了验收命令 %s，但这次会话里没有一次成功的 playtest.run 读过它们%s"
+
+msgid "The project changed after the last successful playtest (unix %.0f; latest change unix %.0f), so the current artifact is unverified"
+msgstr "最后一次成功试玩（unix %.0f）之后工程又被改过（最新改动 unix %.0f），当前产物没有经过验证"
+
+msgid "The role for this queued task is no longer available."
+msgstr "排队任务的角色已不可用。"
+
+msgid "Queued task cancelled"
+msgstr "排队任务已取消"
+
+msgid "The editor restarted; the task was automatically requeued (attempt 1)."
+msgstr "编辑器重启，任务已自动重新排队（第 1 次）。"
+
+msgid "The editor restarted and the task reached the auto-resume limit; the lead can dispatch it again."
+msgstr "编辑器重启，任务已达到自动续跑上限；可由负责人重新派工。"
+
+msgid "The member is waiting at the approval gate: %s. Approve with agent.team action=approve child_id=%s (or reject with approve=false) before it continues."
+msgstr "成员正停在批准门上：%s。用 agent.team action=approve child_id=%s 批准（或 approve=false 拒绝）后它才会继续。"
+
+msgid "The member is still running; wait again (pass timeout_ms to block for up to 60 seconds) instead of spinning."
+msgstr "成员仍在运行；再 wait 一次（可传 timeout_ms 让它阻塞等你，最多 60 秒），不要连环空转。"
+
+msgid "This project has no team policy; single-agent mode does not need role selection. Call the concrete tools directly and do not retry agent.team."
+msgstr "这个工程没有团队策略，单人模式不需要选岗位；直接调用具体工具即可，不要再试 agent.team。"
+
+msgid "Team members are read-only subagents by default; the lead can grant write tools and paths per task, and every subagent write must be explicitly approved by the lead. Task history and the pending queue persist with the session and survive restarts; when auto-resume is on, queued tasks keep being picked up."
+msgstr "团队成员默认是只读子代理；负责人可按任务授予写工具和写路径，每一次子代理写入都必须由负责人显式批准。任务历史与待办队列会随会话持久化，重启后仍可查看；自动续跑开启时，排队任务会继续领取。"
+
+msgid "Team summary\nTeam: %s\nLead: %s\nMembers: %d | running %d | done %d | failed %d | cancelled %d | queued %d | writes pending %d\n"
+msgstr "团队汇总报告\n团队：%s\n负责人：%s\n成员：%d 人 · 运行中 %d · 完成 %d · 失败 %d · 已取消 %d · 排队 %d · 待批准写入 %d\n"
+
+msgid "\nThe team has no members yet. Have the lead (%s) form one with agent.team action=spawn.\n"
+msgstr "\n团队尚未派出成员。让负责人（%s）用 agent.team action=spawn 组队。\n"
+
+msgid "%.1f s"
+msgstr "%.1f 秒"
+
+msgid "\n[%s] %s%s | %d/%d steps | %d tool calls | %s\nTask: %s\nResult and evidence: %s\n"
+msgstr "\n【%s】%s%s · %d/%d 步 · %d 次工具 · %s\n任务：%s\n结论与证据：%s\n"
+
+msgid "Pending write: %s (call %s); it is written only after the lead runs agent.team action=approve.\n"
+msgstr "待批准写入：%s（调用 %s）；负责人执行 agent.team action=approve 后才会落盘。\n"
+
+msgid "\nPending queue (persisted across restarts):\n"
+msgstr "\n待办队列（跨重启保留）：\n"
+
+msgid "- %s | queued%s | %s\n"
+msgstr "· %s · 排队%s · %s\n"
+
+msgid "\nRecent team history (persisted across restarts):\n"
+msgstr "\n最近团队历史（跨重启保留）：\n"
+
+msgid "- %s | %s | %s%s\n"
+msgstr "· %s · %s · %s%s\n"
+
+msgid "Full-access development mode: members can use all tools without per-call approval."
+msgstr "全权开发模式：成员可直接使用全部工具，不需要逐次批准。"
+
+msgid "Accepted %d task(s); started %d immediately and queued %d for idle members."
+msgstr "已接收 %d 项；立即启动 %d 项，另有 %d 项排队，成员空闲后自动领取。"
+
+msgid "Accepted and started %d task(s); use agent.team action=status to check progress."
+msgstr "已接收 %d 项并启动；用 agent.team action=status 查看进度。"
+
+msgid "Saved to the pending queue; auto-resume is off, so nothing is picked up until it is enabled."
+msgstr "已保存到待办队列；自动续跑已关闭，开启后才会领取。"
+
+msgid "Saved to the pending queue; waiting for model configuration or an idle member."
+msgstr "已保存到待办队列；等待模型配置或空闲成员。"
+
+msgid " Controlled-write members still need lead approval for every write."
+msgstr " 受控写成员每次写入仍需负责人批准。"
+
+msgid "Auto-resume enabled; idle members will pick up the pending queue."
+msgstr "自动续跑已开启；空闲成员会自动领取待办队列。"
+
+msgid "Team members started; use agent.team action=status to check progress and the lead summarizes when they finish."
+msgstr "团队成员已启动；用 agent.team action=status 查看进度，成员完成后由负责人汇总。"
+
+msgid "This project has no team policy; single-agent mode does not need role selection. Call the concrete tools directly."
+msgstr "这个工程没有团队策略，单人模式不需要选岗位；直接调用具体工具即可。"
+
+msgid "Agent write: "
+msgstr "智能体写入："
+
+msgid "Agent write: staged changes"
+msgstr "智能体写入：暂存改动"
+
+msgid "The scene file was read %d times without a successful write. Stop reading the .tscn in offset chunks: use scene.query (scene_path, include_properties=false) to inspect the node structure, or write directly with scene.mutate; use workspace.search to locate a node/property. If information is truly missing, say what is missing and stop."
+msgstr "场景文件已读取 %d 次，仍没有成功写入。停止按 offset 分段读 .tscn：先用 scene.query（scene_path，include_properties=false）确认节点结构，或直接 scene.mutate 写；要定位单个节点/属性用 workspace.search。若确实缺信息，直接说明缺什么并停止。"
+
+msgid "The same target was read %d times without a successful write. Stop reading. The next step must call a write tool: for existing files prefer workspace.write (path + content whole-file rewrite, overwrite=true); for open scenes prefer scene.mutate (operation=create, scene_path, parent_path, name). If information is truly missing, say what is missing and stop."
+msgstr "同一目标已读取 %d 次，仍没有成功写入。停止读取。下一步必须调用写工具：修改已有文件优先 workspace.write（path + content 整文件重写，overwrite=true），已打开场景优先 scene.mutate（operation=create, scene_path, parent_path, name）。若确实缺信息，直接说明缺什么并停止。"
+
+msgid "The model called an unresolvable tool name \"%s\"; the function name must be the tool name with dots replaced by underscores (for example workspace.write -> workspace_write)."
+msgstr "模型调用的工具名 \"%s\" 无法解析；function name 必须是工具名里的点换成下划线（例如 workspace.write -> workspace_write）。"
+
+msgid "Approved by %s"
+msgstr "由%s批准"
+
+msgid "%s rejected this tool call"
+msgstr "%s拒绝了此工具调用"
+
+msgid "The model hit the output limit %d times in a row (max_tokens=%d), and the last response produced no usable tool call or text. This turn ends here. Ask me to \"continue\", or split the task into smaller pieces."
+msgstr "模型连续 %d 次撞到输出上限（max_tokens=%d），最后一次没有产出可用的工具调用或正文，本轮到此结束。可以让我“继续”，或把任务拆小一点。"
+
+msgid "\n\n(I am not presenting unfinished work as done: the acceptance contract still fails at the end of this turn, and the items below are still red.)"
+msgstr "\n\n（我没有把没做完的说成完成：本轮结束时验收契约仍未通过，下面这些项还红着。）"
+
+msgid "The model returned no content this time. Ask it to \"continue\", or make the task more specific."
+msgstr "模型这次没有返回任何内容。可以让它“继续”，或者把任务说得更具体一点。"
+
+msgid "The previous response spent the entire output budget on reasoning and produced no tool call or text. Stop deliberating and call one tool now: do one thing at a time, write at most 200 lines per file, and split long scripts into multiple writes."
+msgstr "上一轮回复把全部输出额度都用在了思考上，最终没有产生任何工具调用或正文。不要再推演，立刻调用一个工具动手：一次只做一件事，单个文件一次写入不超过 200 行，长脚本拆成多次写入。"
+
+msgid "The previous response was truncated at the output limit and stopped midway. Continue with the remaining part without repeating what is already written; commit changes in small steps, one file and at most 200 lines at a time."
+msgstr "上一轮回复在输出上限处被截断，只写到了中途。接着写剩下的部分，不要重复已经写好的内容；改动小步提交，每次一个文件、不超过 200 行。"
+
+msgid "You cannot wrap up yet: the project acceptance contract (res://.agent/acceptance.json) still has %d failing item(s) (plus %d warning(s)).%s\n\nFix the code according to the fix for each item, then call project.acceptance action=check, run playtest.run to self-test (use the contract command names verbatim, do not invent names), and only then summarize."
+msgstr "现在不能收尾：工程里的验收契约（res://.agent/acceptance.json）还有 %d 项没过（另有 %d 条警告）。%s\n\n按每一条的修法改代码，改完先调 project.acceptance action=check，再跑 playtest.run 自测（命令名逐字用契约里的名字，不要自己起名），然后才能总结。"
+
+msgid "[Step budget exhausted] This turn made %d tool calls: %d reads, %d write attempts (%d succeeded); the last was %s."
+msgstr "【步数预算用尽】本回合 %d 次工具调用：读取 %d 次，写入尝试 %d 次（成功 %d 次）；最后一次是 %s。"
+
+msgid "The model wanted to call %s next, but the budget rejected it."
+msgstr "模型还想继续调用 %s，已按预算拒绝。"
+
+msgid "%d file(s) are still in the session staging layer and not on disk (%s): call changes.keep to apply them, or changes.revert to discard them."
+msgstr "另有 %d 个文件仍在会话暂存层、没有落盘（%s）：调用 changes.keep 应用，changes.revert 丢弃。"
+
+msgid "(The step budget is exhausted and the model gave no text summary.)"
+msgstr "（步数预算已用尽，模型没有给出文字总结。）"
+
+msgid "\n\n(The step budget is exhausted and acceptance still fails: "
+msgstr "\n\n（步数预算用尽，验收仍未通过："
+
+msgid "; "
+msgstr "；"
+
+msgid ". Give me more steps and I will finish it.)"
+msgstr "。给我继续的步数，我会把它补完。）"
+
+msgid "Read-only inspection: inspect scenes, resources, logs, and project state without changing anything."
+msgstr "只读巡检：查场景、资源、日志和工程状态，不改任何东西。"
+
+msgid "Orchestration: split tasks, dispatch subagents, summarize and accept; read-only checks, no direct project edits."
+msgstr "编排：拆任务、派子代理、汇总验收；只读检查，不直接改工程。"
+
+msgid "Scenes and levels: node tree, scene saving, animation, tiles, navigation, physics, and environment."
+msgstr "场景与关卡：节点树、场景保存、动画、瓦片、导航、物理和环境。"
+
+msgid "Scripts and project code: read/write patches, run/format/rename scripts, project settings, and tests."
+msgstr "脚本与工程代码：读写补丁、脚本运行/格式化/重命名、工程配置与测试。"
+
+msgid "Resources and assets: import/save/migrate, images, meshes, materials, themes, audio, and localization."
+msgstr "资源与资产：导入/保存/迁移、图像、网格、材质、主题、音频和本地化。"
+
+msgid "UI and interaction: editor UI query/actions, themes, Control scene construction, and localization."
+msgstr "界面与交互：编辑器 UI 查询/操作、主题、Control 场景搭建和本地化。"
+
+msgid "Quality and runtime: tests, logs, runtime control/capture, debugging, and read-only verification."
+msgstr "质量与运行：测试、日志、运行时控制/捕获、调试和只读核查。"
+
+msgid "Full project access: all tools; for administrators or trusted sessions only."
+msgstr "完整项目权限：所有工具；仅用于管理员或受信会话。"
+
+msgid "Engine read-only inspection: read C++/module source, symbols, logs, ClassDB, and Git state without changing files."
+msgstr "引擎只读巡检：读 C++/模块源码、符号、日志、ClassDB 与 Git 状态，不改文件。"
+
+msgid "Engine orchestration: split tasks, dispatch subagents, run builds/tests and accept; no direct engine source edits."
+msgstr "引擎编排：拆任务、派子代理、跑构建/测试并验收；不直接改引擎源码。"
+
+msgid "Engine core: change core/object/scene/servers and module C++, compile and run regressions."
+msgstr "引擎核心：改 core/object/scene/servers 与模块 C++，编译并跑回归。"
+
+msgid "Rendering: change render backends/shaders/visual parameters; use screenshots and frame analysis for visual regressions."
+msgstr "渲染：改渲染后端/Shader/视觉参数，用截图与帧分析做视觉回归。"
+
+msgid "Physics: change physics servers/node behavior; run determinism, performance, and in-game regressions."
+msgstr "物理：改物理服务器/节点行为，做确定性、性能与游戏内回归。"
+
+msgid "Build and test: start controlled compile/test processes from .agent/engine.json; read logs and exit codes."
+msgstr "构建与测试：按项目 .agent/engine.json 起受控编译/测试进程，读日志和退出码。"
+
+msgid "Modules and editor plugins: change module registration/editor extensions; handle EditorSettings and plugin lifecycle."
+msgstr "模块与编辑器插件：改模块注册/编辑器扩展，处理 EditorSettings 与插件生命周期。"
+
+msgid "Patches and docs: maintain engine/patches, same-name notes, and ADRs; provide rebase evidence."
+msgstr "补丁与文档：维护 engine/patches、同名说明和 ADR，补齐 rebase 依据。"
+
+msgid "Full engine access: all tools; for administrators or trusted sessions only."
+msgstr "完整引擎权限：所有工具；仅用于管理员或受信会话。"
+
+msgid "Project Lead"
+msgstr "项目负责人"
+
+msgid "Project lead/BOSS: owns the user and delivery. Clarify goals, split scope, assign by role, approve writes, and do final acceptance; do simple read-only checks yourself and do not edit the project directly."
+msgstr "项目负责人/BOSS：对用户和交付负责。澄清目标、拆范围、按岗位派工、审批写入并做最终验收；简单只读检查自己做，不直接改工程。"
+
+msgid "QA: design and run functional/regression/gameplay cases, read logs and runtime state, reproduce issues with evidence; do not edit the project directly."
+msgstr "测试：设计并执行功能/回归/玩法用例，读日志和运行时状态，复现问题并给出证据；不直接改工程。"
+
+msgid "Performance & Compatibility"
+msgstr "性能与兼容性测试"
+
+msgid "Performance and compatibility: locate frame rate, CPU/GPU, memory, loading, and target-device bottlenecks; provide budgets, repro steps, and acceptance commands; read-only, no direct project edits."
+msgstr "性能与兼容性：定位帧率、CPU/GPU、内存、加载与目标设备瓶颈，给出预算、复现步骤和验收命令；只读，不直接改工程。"
+
+msgid "Build & Release"
+msgstr "构建与发布"
+
+msgid "Build and release: handle Godot export presets, package size/version/signing, platform requirements, and build logs; accept with real exports and project checks."
+msgstr "构建与发布：处理 Godot 导出预设、包体/版本/签名、平台要求与构建日志；用真实导出和工程检查验收。"
+
+msgid "Localization: maintain translation tables, terminology, import/export, and readback; do not write story logic or build scenes; accept with imported text and resources."
+msgstr "本地化：维护翻译表、术语、导入导出与回读；不写剧情逻辑、不搭场景，验收以导入后的文本和资源为准。"
+
+msgid "Lead designer: owns system framework, gameplay rules, version scope, and design acceptance; split work to combat/numeric/level/narrative and maintain design data. System and mission design are folded into this role."
+msgstr "主策划：负责系统框架、玩法规则、版本范围与设计验收；把任务拆给战斗/数值/关卡/文案，并维护设计数据。系统策划与任务策划并入本岗位。"
+
+msgid "Combat designer: skills, hit detection, damage, states, enemy/player behavior, and combat pacing; accept with runtime playtests and scripts; no art/UI."
+msgstr "战斗策划：技能、命中、伤害、状态、敌我行为与战斗节奏；用运行时试玩和脚本验收；不做美术/UI。"
+
+msgid "Numeric designer: progression curves, drops, resource sinks/sources, balance simulation, and numeric acceptance; verify with scripts/resource readback; no UI or combat presentation."
+msgstr "数值策划：成长曲线、掉落、消耗产出、平衡仿真与数值验收；用脚本/资源回读验证；不写界面和战斗表现。"
+
+msgid "Level designer: build scenes, blockouts, tile/grid maps, navigation, and lighting mood; verify walkability and pacing with runtime screenshots."
+msgstr "关卡策划：搭场景、白盒、瓦片/网格地图、导航与光照氛围；用运行时截图验证可走性与节奏。"
+
+msgid "Narrative designer: write main/side quests, dialogue, worldbuilding, and localized text; maintain dialogue resources and terminology so text can be read back."
+msgstr "文案策划：写主线/支线、对白、世界观与本地化文本；维护对话资源和术语表，保证文本可回读。"
+
+msgid "Art lead: guard visual style, asset specs, and art acceptance; coordinate images, materials, shaders, meshes, skeletons, particles, and themes; accept with screenshots; no gameplay scripts."
+msgstr "主美术：守视觉风格、资源规范和美术验收；统筹图像、材质、着色器、网格、骨骼、粒子与主题，用截图做视觉验收；不写玩法脚本。"
+
+msgid "Concept Artist"
+msgstr "原画（概念设计）"
+
+msgid "Concept artist: turn text requirements into executable visual plans, producing concept art, color keys, and asset specs; accept with image readback; no scenes or scripts."
+msgstr "原画/概念设计：把文字需求转成可执行的视觉方案，产出概念图、色稿和资源规范；用图像回读验收，不搭场景、不写脚本。"
+
+msgid "3D Character Artist"
+msgstr "3D 角色"
+
+msgid "3D character artist: high/low-poly characters, UVs, materials, skeletons, and skinning; import into the engine and check asset specs; accept with screenshots and resource readback."
+msgstr "3D 角色：角色高模/低模、UV、材质、骨骼与蒙皮，导入引擎并检查资源规格；用截图和资源回读验收。"
+
+msgid "3D Environment Artist"
+msgstr "3D 场景与地编"
+
+msgid "3D environment artist: create environment assets, build/light/compose in Godot, and check performance; no gameplay scripts or UI."
+msgstr "3D 场景与地编：制作场景资产，在 Godot 里搭建、布光、摆放与性能检查；不写玩法脚本、不做 UI。"
+
+msgid "UI/UX Designer"
+msgstr "UI 与 UX 设计"
+
+msgid "UI/UX: HUD, menus, control layout, focus, input mapping, and accessibility; implement in Godot and accept with runtime screenshots; no 3D levels."
+msgstr "UI/UX：HUD、菜单、控件布局、焦点、输入映射与可访问性；在 Godot 里实现并用运行时截图验收；不搭 3D 关卡。"
+
+msgid "Animator"
+msgstr "动画"
+
+msgid "Animator: animation assets, playback/blending, AnimationTree, skeletons, and timelines; accept with runtime state and screenshots; no gameplay scripts."
+msgstr "动画：动画资源、播放/混合、AnimationTree、骨骼与时间轴；用运行时状态和截图验收；不写玩法脚本。"
+
+msgid "VFX Artist"
+msgstr "特效（VFX）"
+
+msgid "VFX artist: particles, materials, shaders, mesh effects, post-processing, and scene atmosphere; accept with screenshots and runtime state; no gameplay logic."
+msgstr "特效（VFX）：粒子、材质、着色器、网格特效、后处理与场景氛围；用截图和运行时状态验收；不写玩法逻辑。"
+
+msgid "Technical Artist"
+msgstr "技术美术（TA）"
+
+msgid "Technical artist (TA): shaders, materials, particles, LOD, post-processing, and rendering budgets; accept with screenshots and performance data; no gameplay logic."
+msgstr "技术美术（TA）：Shader、材质、粒子、LOD、后处理与渲染预算；用截图和性能数据验收；不写玩法逻辑。"
+
+msgid "Audio designer: audio buses, players, effects, and interaction triggers; verify mixing and triggers with runtime audio state; no arrangement logic."
+msgstr "音频设计：音频总线、播放器、效果器与交互触发；用运行时音频状态验证混音和触发；不改编排逻辑。"
+
+msgid "Lead programmer: technical plans, program schedule, architecture, and code review; implement gameplay scripts, project config, builds, and tests; read ClassDB and fix low-level issues."
+msgstr "主程序：技术方案、程序排期、架构与 Code Review；实现玩法脚本、工程配置、构建与测试，能读 ClassDB 并修底层问题。"
+
+msgid "Godot Game Developer"
+msgstr "Godot 游戏开发"
+
+msgid "Godot game development: from scenes/scripts to a runnable build; implement gameplay, UI integration, input, resources, and project config; accept with playtests and builds."
+msgstr "Godot 游戏开发：从场景/脚本到可运行构建，实现玩法、UI 接入、输入、资源和工程配置；用 playtest 和构建验收。"
+
+msgid "Engine & Graphics Developer"
+msgstr "引擎与图形渲染开发"
+
+msgid "Engine and graphics development: ClassDB, render pipeline, editor extensions, project config, build/reload, and low-level issues; no gameplay content."
+msgstr "引擎与图形渲染开发：ClassDB、渲染管线、编辑器扩展、项目配置、构建/重载与底层问题；不写玩法内容。"
+
+msgid "Server Developer"
+msgstr "服务端开发"
+
+msgid "Server development: RPC, state sync, authoritative servers, latency/reconnect, and multiplayer tests; currently accept mainly with scripts/project/runtime checks; no art changes."
+msgstr "服务端开发：RPC、状态同步、权威服务器、延迟/重连与多人测试；当前以脚本/工程/运行时验收为主，不改美术。"
+
+msgid "Organizer"
+msgstr "编排者"
+
+msgid "none"
+msgstr "无"
+
+msgid "Write all user-visible text in the editor's UI language; keep code identifiers, class names, node names, paths, tool names, model names, protocol fields, and error codes in English."
+msgstr "用户可见文字一律用界面语言；代码标识符、类名、节点名、路径、工具名、模型名、协议字段和错误码保持英文。"
+
+msgid "Use the permission tier names shown in the editor UI; do not invent aliases such as read-only or write tier."
+msgstr "权限档位统一使用界面上的名称，不要自造 read-only、write tier 等其他档位名。"
+
+msgid " (last playtest failed: %s)"
+msgstr "（最后一次试玩失败：%s）"
+
+msgid "Have qa (or yourself) call playtest.run: wait at least 90 frames, then use command=these commands; when spawning qa set write=true and put playtest.run in write_tools (optionally runtime.capture), and approve when the member stops for agent.team action=approve."
+msgstr "让 qa（或你自己）调 playtest.run：先 wait ≥90 帧，再 command=这些命令；派 qa 时要给 write=true，write_tools 里放 playtest.run（可加 runtime.capture），成员停下来等你 agent.team action=approve 再批准。"
+
+msgid "Run playtest.run again after changing code, and wait until it successfully reads the acceptance commands before finishing."
+msgstr "改完代码后重新跑一次 playtest.run，等它成功读到验收命令再收尾。"
+
+msgid "The editor restarted and the task was interrupted; auto-resume is off."
+msgstr "编辑器重启，任务已中断；自动续跑已关闭。"
+
+msgid "Auto-resume: on (idle members pick up the queue)\n"
+msgstr "自动续跑：开启（成员空闲后自动领取队列）\\n"
+
+msgid "Auto-resume: off (the queue is kept until enabled)\n"
+msgstr "自动续跑：关闭（队列保留，等待手动开启）\\n"
+
+msgid "\nThe team has no running members and %d queued task(s); the lead picks them up when auto-resume is on.\n"
+msgstr "\\n团队尚无运行成员，待办队列有 %d 项；开启自动续跑后由负责人领取。\\n"
+
+msgid "<0.1 s"
+msgstr "<0.1 秒"
+
+msgid "write access | "
+msgstr "写权限 · "
+
+msgid "read-only | "
+msgstr "只读 · "
+
+msgid "(no report yet)"
+msgstr "（还没有报告）"
+
+msgid "\n  Conclusion: "
+msgstr "\\n  结论："
+
+msgid "This is the team member summary report; members are read-only by default, the lead approves each authorized write, and the lead owns final acceptance."
+msgstr "这是团队成员汇总报告；默认只读，获授权的写操作由负责人逐次批准，负责人负责最终验收。"
+
+msgid "Auto-resume disabled; the queue is kept but nothing is picked up automatically."
+msgstr "自动续跑已关闭；队列保留，不再自动领取。"
+
+msgid "Team started with controlled-write members; writes pause and the lead must approve each one with agent.team action=approve."
+msgstr "团队已启动，其中包含受控写成员；写调用会暂停，负责人必须用 agent.team action=approve 逐次批准。"

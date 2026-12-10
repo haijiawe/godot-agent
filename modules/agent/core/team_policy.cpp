@@ -296,7 +296,7 @@ bool TeamPolicy::_load_preset(const String &p_name, Vector<Role> &r_out, String 
 
 	Role viewer;
 	viewer.name = "viewer";
-	viewer.description = String::utf8("只读巡检：查场景、资源、日志和工程状态，不改任何东西。");
+	viewer.description = TTR("Read-only inspection: inspect scenes, resources, logs, and project state without changing anything.");
 	viewer.allow.push_back("scene.query");
 	viewer.allow.push_back("workspace.read");
 	viewer.allow.push_back("workspace.search");
@@ -315,7 +315,7 @@ bool TeamPolicy::_load_preset(const String &p_name, Vector<Role> &r_out, String 
 
 	Role orchestrator;
 	orchestrator.name = "orchestrator";
-	orchestrator.description = String::utf8("编排：拆任务、派子代理、汇总验收；只读检查，不直接改工程。");
+	orchestrator.description = TTR("Orchestration: split tasks, dispatch subagents, summarize and accept; read-only checks, no direct project edits.");
 	orchestrator.allow.push_back("agent.*");
 	orchestrator.allow.push_back("task.*");
 	orchestrator.allow.push_back("scene.query");
@@ -337,7 +337,7 @@ bool TeamPolicy::_load_preset(const String &p_name, Vector<Role> &r_out, String 
 
 	Role scene;
 	scene.name = "scene";
-	scene.description = String::utf8("场景与关卡：节点树、场景保存、动画、瓦片、导航、物理和环境。");
+	scene.description = TTR("Scenes and levels: node tree, scene saving, animation, tiles, navigation, physics, and environment.");
 	scene.allow.push_back("scene.*");
 	scene.allow.push_back("editor.open");
 	scene.allow.push_back("editor.undo");
@@ -365,7 +365,7 @@ bool TeamPolicy::_load_preset(const String &p_name, Vector<Role> &r_out, String 
 
 	Role script;
 	script.name = "script";
-	script.description = String::utf8("脚本与工程代码：读写补丁、脚本运行/格式化/重命名、工程配置与测试。");
+	script.description = TTR("Scripts and project code: read/write patches, run/format/rename scripts, project settings, and tests.");
 	script.allow.push_back("workspace.*");
 	script.allow.push_back("script.*");
 	script.allow.push_back("editor.open");
@@ -384,7 +384,7 @@ bool TeamPolicy::_load_preset(const String &p_name, Vector<Role> &r_out, String 
 
 	Role resource;
 	resource.name = "resource";
-	resource.description = String::utf8("资源与资产：导入/保存/迁移、图像、网格、材质、主题、音频和本地化。");
+	resource.description = TTR("Resources and assets: import/save/migrate, images, meshes, materials, themes, audio, and localization.");
 	resource.allow.push_back("resource.*");
 	resource.allow.push_back("image.*");
 	resource.allow.push_back("mesh.*");
@@ -410,7 +410,7 @@ bool TeamPolicy::_load_preset(const String &p_name, Vector<Role> &r_out, String 
 
 	Role ui;
 	ui.name = "ui";
-	ui.description = String::utf8("界面与交互：编辑器 UI 查询/操作、主题、Control 场景搭建和本地化。");
+	ui.description = TTR("UI and interaction: editor UI query/actions, themes, Control scene construction, and localization.");
 	ui.allow.push_back("editor.ui_query");
 	ui.allow.push_back("editor.ui_edit");
 	ui.allow.push_back("editor.ui_act");
@@ -437,7 +437,7 @@ bool TeamPolicy::_load_preset(const String &p_name, Vector<Role> &r_out, String 
 
 	Role qa;
 	qa.name = "qa";
-	qa.description = String::utf8("质量与运行：测试、日志、运行时控制/捕获、调试和只读核查。");
+	qa.description = TTR("Quality and runtime: tests, logs, runtime control/capture, debugging, and read-only verification.");
 	qa.allow.push_back("test.run");
 	qa.allow.push_back("logs.*");
 	qa.allow.push_back("runtime.*");
@@ -462,7 +462,7 @@ bool TeamPolicy::_load_preset(const String &p_name, Vector<Role> &r_out, String 
 
 	Role admin;
 	admin.name = "admin";
-	admin.description = String::utf8("完整项目权限：所有工具；仅用于管理员或受信会话。");
+	admin.description = TTR("Full project access: all tools; for administrators or trusted sessions only.");
 	admin.allow.push_back("*");
 	r_out.push_back(admin);
 
@@ -569,7 +569,7 @@ bool TeamPolicy::_load_engine_preset(Vector<Role> &r_out) {
 
 	Role viewer;
 	viewer.name = "viewer";
-	viewer.description = String::utf8("引擎只读巡检：读 C++/模块源码、符号、日志、ClassDB 与 Git 状态，不改文件。");
+	viewer.description = TTR("Engine read-only inspection: read C++/module source, symbols, logs, ClassDB, and Git state without changing files.");
 	viewer.allow.push_back("workspace.read");
 	viewer.allow.push_back("workspace.search");
 	viewer.allow.push_back("workspace.symbols");
@@ -586,7 +586,7 @@ bool TeamPolicy::_load_engine_preset(Vector<Role> &r_out) {
 
 	Role orchestrator;
 	orchestrator.name = "orchestrator";
-	orchestrator.description = String::utf8("引擎编排：拆任务、派子代理、跑构建/测试并验收；不直接改引擎源码。");
+	orchestrator.description = TTR("Engine orchestration: split tasks, dispatch subagents, run builds/tests and accept; no direct engine source edits.");
 	orchestrator.allow.push_back("agent.*");
 	orchestrator.allow.push_back("task.*");
 	orchestrator.allow.push_back("engine.build");
@@ -607,7 +607,7 @@ bool TeamPolicy::_load_engine_preset(Vector<Role> &r_out) {
 
 	Role engine_core;
 	engine_core.name = "engine-core";
-	engine_core.description = String::utf8("引擎核心：改 core/object/scene/servers 与模块 C++，编译并跑回归。");
+	engine_core.description = TTR("Engine core: change core/object/scene/servers and module C++, compile and run regressions.");
 	engine_core.allow.push_back("workspace.*");
 	engine_core.allow.push_back("git.*");
 	engine_core.allow.push_back("logs.*");
@@ -626,7 +626,7 @@ bool TeamPolicy::_load_engine_preset(Vector<Role> &r_out) {
 
 	Role renderer;
 	renderer.name = "renderer";
-	renderer.description = String::utf8("渲染：改渲染后端/Shader/视觉参数，用截图与帧分析做视觉回归。");
+	renderer.description = TTR("Rendering: change render backends/shaders/visual parameters; use screenshots and frame analysis for visual regressions.");
 	renderer.allow.push_back("workspace.*");
 	renderer.allow.push_back("git.*");
 	renderer.allow.push_back("logs.*");
@@ -649,7 +649,7 @@ bool TeamPolicy::_load_engine_preset(Vector<Role> &r_out) {
 
 	Role physics;
 	physics.name = "physics";
-	physics.description = String::utf8("物理：改物理服务器/节点行为，做确定性、性能与游戏内回归。");
+	physics.description = TTR("Physics: change physics servers/node behavior; run determinism, performance, and in-game regressions.");
 	physics.allow.push_back("workspace.*");
 	physics.allow.push_back("git.*");
 	physics.allow.push_back("logs.*");
@@ -669,7 +669,7 @@ bool TeamPolicy::_load_engine_preset(Vector<Role> &r_out) {
 
 	Role build;
 	build.name = "build";
-	build.description = String::utf8("构建与测试：按项目 .agent/engine.json 起受控编译/测试进程，读日志和退出码。");
+	build.description = TTR("Build and test: start controlled compile/test processes from .agent/engine.json; read logs and exit codes.");
 	build.allow.push_back("engine.build");
 	build.allow.push_back("engine.relaunch");
 	build.allow.push_back("test.run");
@@ -690,7 +690,7 @@ bool TeamPolicy::_load_engine_preset(Vector<Role> &r_out) {
 
 	Role module;
 	module.name = "module";
-	module.description = String::utf8("模块与编辑器插件：改模块注册/编辑器扩展，处理 EditorSettings 与插件生命周期。");
+	module.description = TTR("Modules and editor plugins: change module registration/editor extensions; handle EditorSettings and plugin lifecycle.");
 	module.allow.push_back("workspace.*");
 	module.allow.push_back("script.*");
 	module.allow.push_back("project.*");
@@ -711,7 +711,7 @@ bool TeamPolicy::_load_engine_preset(Vector<Role> &r_out) {
 
 	Role patch_docs;
 	patch_docs.name = "patch-docs";
-	patch_docs.description = String::utf8("补丁与文档：维护 engine/patches、同名说明和 ADR，补齐 rebase 依据。");
+	patch_docs.description = TTR("Patches and docs: maintain engine/patches, same-name notes, and ADRs; provide rebase evidence.");
 	patch_docs.allow.push_back("workspace.read");
 	patch_docs.allow.push_back("workspace.search");
 	patch_docs.allow.push_back("workspace.symbols");
@@ -732,7 +732,7 @@ bool TeamPolicy::_load_engine_preset(Vector<Role> &r_out) {
 
 	Role admin;
 	admin.name = "admin";
-	admin.description = String::utf8("完整引擎权限：所有工具；仅用于管理员或受信会话。");
+	admin.description = TTR("Full engine access: all tools; for administrators or trusted sessions only.");
 	admin.allow.push_back("*");
 	r_out.push_back(admin);
 
@@ -849,11 +849,11 @@ bool TeamPolicy::_load_game_preset(Vector<Role> &r_out) {
 		r_list.push_back(p_value);
 	};
 
-	auto add_job = [&](const char *p_name, const char *p_label, const char *p_description, const Vector<String> &p_bundles) {
+	auto add_job = [&](const char *p_name, const String &p_label, const String &p_description, const Vector<String> &p_bundles) {
 		Role role;
 		role.name = p_name;
-		role.label = String::utf8(p_label);
-		role.description = String::utf8(p_description);
+		role.label = p_label;
+		role.description = p_description;
 		role.standard = _builtin_role_standard(role.name);
 		for (int i = 0; i < shared_count; i++) {
 			role.shared.push_back(shared_tools[i]);
@@ -890,91 +890,91 @@ bool TeamPolicy::_load_game_preset(Vector<Role> &r_out) {
 
 	// Four reporting lines, 23 delivery jobs. Each job names shared
 	// bundles plus its exclusive bundles; no tool is repeated by hand.
-	add_job("orchestrator", "项目负责人", "项目负责人/BOSS：对用户和交付负责。澄清目标、拆范围、按岗位派工、审批写入并做最终验收；简单只读检查自己做，不直接改工程。", { "read.git",
+	add_job("orchestrator", TTR("Project Lead"), TTR("Project lead/BOSS: owns the user and delivery. Clarify goals, split scope, assign by role, approve writes, and do final acceptance; do simple read-only checks yourself and do not edit the project directly."), { "read.git",
 		"read.logs", "read.asset", "read.asset.import", "read.scene", "editor.open", "test.run", "playtest", "engine.build",
 		"exclusive.agent" });
-	add_job("qa", "测试（QA）", "测试：设计并执行功能/回归/玩法用例，读日志和运行时状态，复现问题并给出证据；不直接改工程。", { "read.git", "read.logs", "read.asset",
+	add_job("qa", TTR("QA"), TTR("QA: design and run functional/regression/gameplay cases, read logs and runtime state, reproduce issues with evidence; do not edit the project directly."), { "read.git", "read.logs", "read.asset",
 		"read.asset.import", "read.scene", "runtime.control", "runtime.capture", "runtime.stats",
 		"runtime.animation", "runtime.audio", "runtime.input", "test.run", "playtest", "logs.clear", "debug" });
-	add_job("performance", "性能与兼容性测试", "性能与兼容性：定位帧率、CPU/GPU、内存、加载与目标设备瓶颈，给出预算、复现步骤和验收命令；只读，不直接改工程。", { "read.git",
+	add_job("performance", TTR("Performance & Compatibility"), TTR("Performance and compatibility: locate frame rate, CPU/GPU, memory, loading, and target-device bottlenecks; provide budgets, repro steps, and acceptance commands; read-only, no direct project edits."), { "read.git",
 		"read.logs", "read.asset", "read.scene", "editor.open", "runtime.control", "runtime.capture", "runtime.stats",
 		"runtime.animation", "runtime.audio", "runtime.input", "test.run", "playtest", "engine.classdb",
 		"logs.clear", "debug" });
-	add_job("release", "构建与发布", "构建与发布：处理 Godot 导出预设、包体/版本/签名、平台要求与构建日志；用真实导出和工程检查验收。", { "read.git", "read.logs",
+	add_job("release", TTR("Build & Release"), TTR("Build and release: handle Godot export presets, package size/version/signing, platform requirements, and build logs; accept with real exports and project checks."), { "read.git", "read.logs",
 		"editor.open", "write.workspace", "write.git", "write.project", "test.run", "engine.build", "project.plugin",
 		"logs.clear", "exclusive.export" });
-	add_job("localization", "本地化", "本地化：维护翻译表、术语、导入导出与回读；不写剧情逻辑、不搭场景，验收以导入后的文本和资源为准。", { "read.git", "read.asset",
+	add_job("localization", TTR("Localization"), TTR("Localization: maintain translation tables, terminology, import/export, and readback; do not write story logic or build scenes; accept with imported text and resources."), { "read.git", "read.asset",
 		"read.asset.import", "editor.open", "write.asset", "write.workspace", "asset.import", "asset.release",
 		"localization" });
-	add_job("designer", "主策划", "主策划：负责系统框架、玩法规则、版本范围与设计验收；把任务拆给战斗/数值/关卡/文案，并维护设计数据。系统策划与任务策划并入本岗位。", { "read.git",
+	add_job("designer", TTR("Lead Designer"), TTR("Lead designer: owns system framework, gameplay rules, version scope, and design acceptance; split work to combat/numeric/level/narrative and maintain design data. System and mission design are folded into this role."), { "read.git",
 		"read.logs", "read.asset", "read.asset.import", "read.scene", "editor.open", "editor.selection", "editor.undo",
 		"write.asset", "write.workspace", "write.git", "playtest" });
-	add_job("combat", "战斗策划", "战斗策划：技能、命中、伤害、状态、敌我行为与战斗节奏；用运行时试玩和脚本验收；不做美术/UI。", { "read.git", "read.logs", "read.asset",
+	add_job("combat", TTR("Combat Designer"), TTR("Combat designer: skills, hit detection, damage, states, enemy/player behavior, and combat pacing; accept with runtime playtests and scripts; no art/UI."), { "read.git", "read.logs", "read.asset",
 		"read.asset.import", "read.scene", "read.animation", "editor.open", "editor.selection", "editor.undo",
 		"write.asset", "write.workspace", "write.git", "write.script", "write.scene", "runtime.control", "runtime.capture",
 		"runtime.stats", "runtime.animation", "runtime.audio", "runtime.input", "test.run", "playtest",
 		"engine.classdb", "physics", "scene.mutate", "scene.signal", "debug" });
-	add_job("numeric", "数值策划", "数值策划：成长曲线、掉落、消耗产出、平衡仿真与数值验收；用脚本/资源回读验证；不写界面和战斗表现。", { "read.git", "read.logs",
+	add_job("numeric", TTR("Numeric Designer"), TTR("Numeric designer: progression curves, drops, resource sinks/sources, balance simulation, and numeric acceptance; verify with scripts/resource readback; no UI or combat presentation."), { "read.git", "read.logs",
 		"read.asset", "read.asset.import", "read.scene", "read.animation", "editor.open", "editor.selection", "editor.undo",
 		"write.asset", "write.workspace", "write.git", "write.script", "runtime.stats", "test.run",
 		"playtest", "engine.classdb", "asset.release", "curve", "debug" });
-	add_job("level", "关卡策划", "关卡策划：搭场景、白盒、瓦片/网格地图、导航与光照氛围；用运行时截图验证可走性与节奏。", { "read.git", "read.logs", "read.asset",
+	add_job("level", TTR("Level Designer"), TTR("Level designer: build scenes, blockouts, tile/grid maps, navigation, and lighting mood; verify walkability and pacing with runtime screenshots."), { "read.git", "read.logs", "read.asset",
 		"read.asset.import", "read.scene", "read.animation", "editor.open", "editor.selection", "editor.undo",
 		"write.scene", "runtime.capture", "playtest", "engine.render", "tilemap", "world", "physics", "scene.mutate",
 		"scene.signal", "audio" });
-	add_job("narrative", "文案策划", "文案策划：写主线/支线、对白、世界观与本地化文本；维护对话资源和术语表，保证文本可回读。", { "read.git", "read.logs", "read.asset",
+	add_job("narrative", TTR("Narrative Designer"), TTR("Narrative designer: write main/side quests, dialogue, worldbuilding, and localized text; maintain dialogue resources and terminology so text can be read back."), { "read.git", "read.logs", "read.asset",
 		"read.asset.import", "read.scene", "editor.open", "editor.selection", "write.asset", "write.workspace", "write.git",
 		"localization" });
-	add_job("art", "主美术", "主美术：守视觉风格、资源规范和美术验收；统筹图像、材质、着色器、网格、骨骼、粒子与主题，用截图做视觉验收；不写玩法脚本。", { "read.git", "read.logs",
+	add_job("art", TTR("Art Lead"), TTR("Art lead: guard visual style, asset specs, and art acceptance; coordinate images, materials, shaders, meshes, skeletons, particles, and themes; accept with screenshots; no gameplay scripts."), { "read.git", "read.logs",
 		"read.asset", "read.asset.import", "read.scene", "read.animation", "editor.open", "editor.selection", "editor.undo",
 		"write.asset", "runtime.capture", "engine.render", "asset.visual", "asset.import", "asset.release", "asset.delete",
 		"particles", "mesh", "shader", "skeleton", "image.mutate", "canvas", "theme", "animation.playback" });
-	add_job("concept", "原画（概念设计）", "原画/概念设计：把文字需求转成可执行的视觉方案，产出概念图、色稿和资源规范；用图像回读验收，不搭场景、不写脚本。", { "read.git", "read.logs",
+	add_job("concept", TTR("Concept Artist"), TTR("Concept artist: turn text requirements into executable visual plans, producing concept art, color keys, and asset specs; accept with image readback; no scenes or scripts."), { "read.git", "read.logs",
 		"read.asset", "read.asset.import", "read.scene", "editor.open", "editor.selection", "write.asset",
 		"write.workspace", "asset.release", "image.mutate", "canvas" });
-	add_job("model-3d", "3D 角色", "3D 角色：角色高模/低模、UV、材质、骨骼与蒙皮，导入引擎并检查资源规格；用截图和资源回读验收。", { "read.git", "read.logs",
+	add_job("model-3d", TTR("3D Character Artist"), TTR("3D character artist: high/low-poly characters, UVs, materials, skeletons, and skinning; import into the engine and check asset specs; accept with screenshots and resource readback."), { "read.git", "read.logs",
 		"read.asset", "read.asset.import", "read.scene", "read.animation", "editor.open", "editor.selection", "editor.undo",
 		"write.asset", "runtime.capture", "asset.visual", "asset.import", "asset.release", "asset.delete", "mesh",
 		"skeleton", "image.mutate", "canvas" });
-	add_job("environment", "3D 场景与地编", "3D 场景与地编：制作场景资产，在 Godot 里搭建、布光、摆放与性能检查；不写玩法脚本、不做 UI。", { "read.git", "read.logs",
+	add_job("environment", TTR("3D Environment Artist"), TTR("3D environment artist: create environment assets, build/light/compose in Godot, and check performance; no gameplay scripts or UI."), { "read.git", "read.logs",
 		"read.asset", "read.asset.import", "read.scene", "read.animation", "editor.open", "editor.selection", "editor.undo",
 		"write.asset", "write.scene", "runtime.capture", "playtest", "engine.render", "asset.visual", "asset.import",
 		"asset.release", "asset.delete", "particles", "tilemap", "world", "physics", "scene.mutate", "scene.signal", "canvas" });
-	add_job("ui", "UI 与 UX 设计", "UI/UX：HUD、菜单、控件布局、焦点、输入映射与可访问性；在 Godot 里实现并用运行时截图验收；不搭 3D 关卡。", { "read.git",
+	add_job("ui", TTR("UI/UX Designer"), TTR("UI/UX: HUD, menus, control layout, focus, input mapping, and accessibility; implement in Godot and accept with runtime screenshots; no 3D levels."), { "read.git",
 		"read.logs", "read.asset", "read.asset.import", "read.scene", "editor.open", "editor.selection", "editor.undo",
 		"write.asset", "write.workspace", "write.script", "write.project", "write.scene", "runtime.capture",
 		"runtime.input", "playtest", "image.mutate", "canvas", "theme", "scene.mutate", "scene.signal", "project.autoload" });
-	add_job("animation", "动画", "动画：动画资源、播放/混合、AnimationTree、骨骼与时间轴；用运行时状态和截图验收；不写玩法脚本。", { "read.logs", "read.asset",
+	add_job("animation", TTR("Animator"), TTR("Animator: animation assets, playback/blending, AnimationTree, skeletons, and timelines; accept with runtime state and screenshots; no gameplay scripts."), { "read.logs", "read.asset",
 		"read.asset.import", "read.scene", "read.animation", "editor.open", "write.asset", "runtime.capture",
 		"runtime.animation", "skeleton", "scene.mutate", "animation.playback", "curve", "exclusive.animation" });
-	add_job("vfx", "特效（VFX）", "特效（VFX）：粒子、材质、着色器、网格特效、后处理与场景氛围；用截图和运行时状态验收；不写玩法逻辑。", { "read.git", "read.logs",
+	add_job("vfx", TTR("VFX Artist"), TTR("VFX artist: particles, materials, shaders, mesh effects, post-processing, and scene atmosphere; accept with screenshots and runtime state; no gameplay logic."), { "read.git", "read.logs",
 		"read.asset", "read.asset.import", "read.scene", "read.animation", "editor.open", "editor.selection", "editor.undo",
 		"write.asset", "runtime.capture", "engine.render", "asset.visual", "particles", "shader", "image.mutate", "canvas" });
-	add_job("tech-art", "技术美术（TA）", "技术美术（TA）：Shader、材质、粒子、LOD、后处理与渲染预算；用截图和性能数据验收；不写玩法逻辑。", { "read.git", "read.logs",
+	add_job("tech-art", TTR("Technical Artist"), TTR("Technical artist (TA): shaders, materials, particles, LOD, post-processing, and rendering budgets; accept with screenshots and performance data; no gameplay logic."), { "read.git", "read.logs",
 		"read.asset", "read.asset.import", "read.animation", "editor.open", "editor.selection", "editor.undo",
 		"write.asset", "runtime.capture", "runtime.stats", "engine.render", "asset.visual", "particles",
 		"mesh", "shader", "skeleton", "image.mutate", "canvas", "world", "exclusive.gi" });
-	add_job("audio", "音频设计", "音频设计：音频总线、播放器、效果器与交互触发；用运行时音频状态验证混音和触发；不改编排逻辑。", { "read.git", "read.logs", "read.asset",
+	add_job("audio", TTR("Audio Designer"), TTR("Audio designer: audio buses, players, effects, and interaction triggers; verify mixing and triggers with runtime audio state; no arrangement logic."), { "read.git", "read.logs", "read.asset",
 		"read.asset.import", "read.scene", "read.animation", "editor.open", "editor.selection", "editor.undo",
 		"write.asset", "runtime.capture", "runtime.stats", "runtime.audio", "asset.import", "asset.release", "asset.delete",
 		"audio", "exclusive.audio" });
-	add_job("program-lead", "主程序", "主程序：技术方案、程序排期、架构与 Code Review；实现玩法脚本、工程配置、构建与测试，能读 ClassDB 并修底层问题。", { "read.git",
+	add_job("program-lead", TTR("Lead Programmer"), TTR("Lead programmer: technical plans, program schedule, architecture, and code review; implement gameplay scripts, project config, builds, and tests; read ClassDB and fix low-level issues."), { "read.git",
 		"read.logs", "read.asset", "read.asset.import", "read.scene", "editor.open", "editor.selection", "editor.undo",
 		"write.workspace", "write.git", "write.script", "write.project", "test.run", "playtest", "engine.build",
 		"engine.classdb", "engine.call", "engine.settings", "project.autoload", "project.plugin",
 		"logs.clear", "debug" });
-	add_job("godot", "Godot 游戏开发", "Godot 游戏开发：从场景/脚本到可运行构建，实现玩法、UI 接入、输入、资源和工程配置；用 playtest 和构建验收。", { "read.git",
+	add_job("godot", TTR("Godot Game Developer"), TTR("Godot game development: from scenes/scripts to a runnable build; implement gameplay, UI integration, input, resources, and project config; accept with playtests and builds."), { "read.git",
 		"read.logs", "read.asset", "read.asset.import", "read.scene", "editor.open", "editor.selection", "editor.undo",
 		"write.workspace", "write.git", "write.script", "write.project", "write.scene", "runtime.control",
 		"runtime.capture", "runtime.stats", "runtime.animation", "runtime.audio", "runtime.input",
 		"test.run", "playtest", "engine.build", "engine.classdb", "engine.call", "scene.mutate", "project.autoload",
 		"project.plugin", "logs.clear", "debug" });
-	add_job("engine-dev", "引擎与图形渲染开发", "引擎与图形渲染开发：ClassDB、渲染管线、编辑器扩展、项目配置、构建/重载与底层问题；不写玩法内容。", { "read.git", "read.logs",
+	add_job("engine-dev", TTR("Engine & Graphics Developer"), TTR("Engine and graphics development: ClassDB, render pipeline, editor extensions, project config, build/reload, and low-level issues; no gameplay content."), { "read.git", "read.logs",
 		"read.asset", "read.scene", "editor.open", "editor.selection", "editor.undo", "write.workspace", "write.git",
 		"write.script", "write.project", "test.run", "engine.build", "engine.render", "engine.classdb", "engine.call",
 		"engine.settings", "project.autoload", "project.plugin", "logs.clear",
 		"exclusive.editor.ui" });
-	add_job("server", "服务端开发", "服务端开发：RPC、状态同步、权威服务器、延迟/重连与多人测试；当前以脚本/工程/运行时验收为主，不改美术。", { "read.git", "read.logs",
+	add_job("server", TTR("Server Developer"), TTR("Server development: RPC, state sync, authoritative servers, latency/reconnect, and multiplayer tests; currently accept mainly with scripts/project/runtime checks; no art changes."), { "read.git", "read.logs",
 		"read.asset", "read.scene", "editor.open", "write.workspace", "write.git", "write.script", "write.project",
 		"runtime.control", "runtime.capture", "runtime.stats", "runtime.animation", "runtime.audio",
 		"runtime.input", "test.run", "engine.classdb", "project.autoload", "project.plugin", "logs.clear",
@@ -1249,9 +1249,9 @@ Dictionary TeamPolicy::role_summary(const String &p_role) const {
 		deny.push_back(role->deny[i]);
 	}
 	out["name"] = role->name;
-	out["label"] = role->label.is_empty() ? _label_for(role->name) : role->label;
+	out["label"] = TTR(role->label.is_empty() ? _label_for(role->name) : role->label);
 	out["found"] = true;
-	out["description"] = role->description;
+	out["description"] = TTR(role->description);
 	out["standard"] = role->standard;
 	out["allow"] = allow;
 	out["shared"] = shared;
@@ -1340,7 +1340,7 @@ String TeamPolicy::role_label(const String &p_role) const {
 	if (role == nullptr) {
 		return _label_for(p_role);
 	}
-	return role->label.is_empty() ? _label_for(role->name) : role->label;
+	return TTR(role->label.is_empty() ? _label_for(role->name) : role->label);
 }
 
 String TeamPolicy::role_standard(const String &p_role) const {

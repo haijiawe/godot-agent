@@ -129,7 +129,7 @@ bool _regex_matches(const String &p_subject, const String &p_pattern, Vector<Str
 
 String _join_names(const Array &p_names) {
 	if (p_names.is_empty()) {
-		return String::utf8("（一个都没有）");
+		return TTR("(none)");
 	}
 	String out;
 	for (int i = 0; i < p_names.size() && i < 8; i++) {
@@ -159,7 +159,7 @@ Dictionary acceptance_load_contract(const String &p_project_root) {
 	JSON json;
 	const Error err = json.parse(text);
 	if (err != OK || json.get_data().get_type() != Variant::DICTIONARY) {
-		out["error"] = vformat(String::utf8("验收契约不是合法的 JSON 对象（第 %d 行：%s）"), json.get_error_line(), json.get_error_message());
+		out["error"] = vformat(TTR("Acceptance contract is not a valid JSON object (line %d: %s)"), json.get_error_line(), json.get_error_message());
 		return out;
 	}
 	out["contract"] = json.get_data();
@@ -200,7 +200,7 @@ Dictionary acceptance_check(const String &p_project_root) {
 	const String contract_error = loaded.get("error", String());
 	if (!contract_error.is_empty()) {
 		push(_violation("contract_invalid", "error", contract_error,
-				String::utf8("修好这个文件；如果你不想要验收门，直接删掉它（删掉就没有契约检查了）"),
+				TTR("Fix this file; if you do not want an acceptance gate, delete it (deleting removes contract checks)"),
 				String(loaded.get("path", String()))));
 		out["violations"] = violations;
 		out["errors"] = errors;
@@ -244,8 +244,8 @@ Dictionary acceptance_check(const String &p_project_root) {
 		const String abs = p_project_root.path_join(rel);
 		if (!FileAccess::exists(abs)) {
 			push(_violation("file_missing", "error",
-					vformat(String::utf8("契约要求工程里有 %s，但它不存在"), rel),
-					String::utf8("先用 workspace.write / project.setting / scene.save 生成这个文件"), rel));
+					vformat(TTR("The contract requires %s to exist, but it is missing"), rel),
+					TTR("Create this file with workspace.write / project.setting / scene.save first"), rel));
 		}
 	}
 
@@ -259,9 +259,9 @@ Dictionary acceptance_check(const String &p_project_root) {
 		}
 		if (current != want_scene) {
 			push(_violation("main_scene_mismatch", "error",
-					vformat(String::utf8("契约要求主场景是 %s，当前 project.godot 里是 %s"), want_scene,
-							current.is_empty() ? String::utf8("（空）") : current),
-					vformat(String::utf8("调 project.setting 设 application/run/main_scene=\"%s\""), want_scene)));
+					vformat(TTR("The contract requires main scene %s, but project.godot has %s"), want_scene,
+							current.is_empty() ? TTR("(empty)") : current),
+					vformat(TTR("Call project.setting to set application/run/main_scene=\"%s\""), want_scene)));
 		}
 	}
 
@@ -277,9 +277,9 @@ Dictionary acceptance_check(const String &p_project_root) {
 			continue;
 		}
 		push(_violation("command_missing", "error",
-				vformat(String::utf8("契约要求注册验收命令 \"%s\"，但没有任何 .gd 调用 register_command(\"%s\", ...)"),
+				vformat(TTR("The contract requires acceptance command \"%s\", but no .gd calls register_command(\"%s\", ...)"),
 						name, name),
-				vformat(String::utf8("在游戏根脚本的 _ready 里注册这个命令（Engine.has_singleton(\"AgentHost\") 时）。当前已注册：%s"),
+				vformat(TTR("Register this command in the game root script's _ready (when Engine.has_singleton(\"AgentHost\")). Currently registered: %s"),
 						_join_names(found_commands))));
 	}
 	out["commands_required"] = required;
@@ -318,14 +318,14 @@ Dictionary acceptance_check(const String &p_project_root) {
 		}
 		if (!any_file) {
 			push(_violation("source_glob_empty", severity,
-					vformat(String::utf8("契约规则的文件范围 %s 没匹配到任何脚本"), glob),
-					vformat(String::utf8("把脚本放到 %s 下，或修正契约里的 file 范围"), glob)));
+					vformat(TTR("The contract rule's file scope %s matched no scripts"), glob),
+					vformat(TTR("Put scripts under %s, or fix the contract's file scope"), glob)));
 			continue;
 		}
 		if (!matched) {
 			push(_violation("source_rule_unmatched", severity,
-					vformat(String::utf8("契约规则没满足：%s"), why),
-					vformat(String::utf8("按契约改代码，让 %s 里出现匹配 /%s/ 的内容"), glob, pattern)));
+					vformat(TTR("Contract rule is not satisfied: %s"), why),
+					vformat(TTR("Change the code according to the contract so %s contains content matching /%s/"), glob, pattern)));
 		}
 	}
 
@@ -340,8 +340,8 @@ String acceptance_violation_line(const Dictionary &p_violation) {
 	const String severity = String(p_violation.get("severity", "error"));
 	const String message = String(p_violation.get("message", ""));
 	const String fix = String(p_violation.get("fix", ""));
-	return vformat(String::utf8("[%s] %s → 修法：%s"),
-			severity == "warn" ? String::utf8("警告") : String::utf8("必须修"), message, fix);
+	return vformat(TTR("[%s] %s -> fix: %s"),
+			severity == "warn" ? TTR("Warning") : TTR("Must fix"), message, fix);
 }
 
 String acceptance_project_main_scene(const String &p_project_root) {

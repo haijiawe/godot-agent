@@ -129,7 +129,7 @@ ToolResult tool_agent_team(ToolContext &p_ctx) {
 		}
 		out["members"] = members;
 		out["member_count"] = members.size();
-		out["note"] = String::utf8("这是精简岗位目录，只含角色名、中文标签和职责；选定角色后再用 spawn/enqueue 派工，roster 才返回完整工具白名单。执行类岗位（qa/performance/level/art/godot 等）要真正跑游戏、截图或写工程，spawn 时必须给 write=true 并把要用的工具放进 write_tools（例如 [\"workspace.write\",\"workspace.apply_patch\",\"changes.keep\"] 或 [\"playtest.run\",\"runtime.capture\"]），否则成员只能静态查看；成员每次写/执行都会停下等 executor agent.team action=approve；agent.wait 传 timeout_ms 可阻塞等真实进展，返回 pending_write 就立刻批准，不要连环空转。");
+		out["note"] = TTR("This is a condensed role catalog with role names, labels, and responsibilities; pick a role, then use spawn/enqueue. roster returns the full tool allowlist. Execution roles (qa/performance/level/art/godot, etc.) must actually run the game, capture screenshots, or write the project; when spawning them, set write=true and put the needed tools in write_tools (for example [\"workspace.write\",\"workspace.apply_patch\",\"changes.keep\"] or [\"playtest.run\",\"runtime.capture\"]), otherwise the member can only inspect statically. Every write/execution by a member pauses for lead approval via agent.team action=approve; pass timeout_ms to agent.wait to block for real progress, approve immediately when it returns pending_write, and do not spin.");
 		return ToolResult::success(out);
 	}
 	if (action == "report") {
@@ -167,7 +167,7 @@ ToolResult tool_agent_team(ToolContext &p_ctx) {
 			if (!task_id.is_empty()) {
 				preview["would_cancel_task"] = task_id;
 			} else {
-				preview["would_cancel"] = child_id.is_empty() ? String::utf8("全部运行中成员和待办队列") : child_id;
+				preview["would_cancel"] = child_id.is_empty() ? TTR("All running members and the pending queue") : child_id;
 			}
 			return ToolResult::success(preview);
 		}
@@ -250,7 +250,7 @@ ToolResult tool_agent_team(ToolContext &p_ctx) {
 		preview["read_only"] = write_count == 0;
 		preview["write_count"] = write_count;
 		if (write_count > 0) {
-			preview["approval"] = String::utf8("负责人必须用 agent.team action=approve 逐次批准写调用");
+			preview["approval"] = TTR("The lead must approve each write with agent.team action=approve");
 		}
 		return ToolResult::success(preview);
 	}

@@ -1300,7 +1300,7 @@ bool GameObjectService::handle(const Dictionary &p_args, Dictionary &r_data, Str
 			r_data["action"] = action;
 			r_data["param"] = "handle";
 			r_data["accepted"] = Array{ "handle", "path" };
-			r_data["fix"] = String::utf8("先 runtime.object action=attach path=/root/节点 拿句柄，或直接带 path");
+			r_data["fix"] = TTR("Call runtime.object action=attach path=/root/Node to get a handle first, or pass path directly");
 			r_code = "invalid_params";
 			r_message = "this action needs a handle or a path";
 			return false;
@@ -1321,7 +1321,7 @@ bool GameObjectService::handle(const Dictionary &p_args, Dictionary &r_data, Str
 		const int resolved = int(attach_data.get("handle", 0));
 		if (resolved <= 0) {
 			r_data = attach_data;
-			r_data["fix"] = String::utf8("显式 action=attach 看具体原因");
+			r_data["fix"] = TTR("Call action=attach explicitly to see the detailed reason");
 			r_code = "precondition_failed";
 			r_message = "the path did not resolve to a game object handle";
 			return false;

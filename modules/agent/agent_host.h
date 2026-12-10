@@ -64,6 +64,9 @@ class AgentHost : public Object {
 		int depth = 1;
 		String session_id;
 		String prompt;
+		// Raw task shown in the team report. The prompt prepends role and
+		// work-mode instructions and must not leak into user-facing summaries.
+		String display_task;
 		Array roles;
 		LlmAgent *agent = nullptr;
 		String status = "running";
@@ -450,7 +453,7 @@ public:
 	// Parent/child agent tree. Direct children are read-only by default; an
 	// orchestrator child may spawn one more read-only level. The parent must
 	// poll with llm_subagent_wait() until done=true.
-	Dictionary llm_subagent_spawn(const String &p_chat_id, const String &p_session_id, const String &p_task, const Array &p_roles = Array(), int p_max_steps = 12, int64_t p_timeout_ms = 300000, bool p_team_mode = false, bool p_write_enabled = false, const Array &p_write_tools = Array(), const Array &p_write_paths = Array());
+	Dictionary llm_subagent_spawn(const String &p_chat_id, const String &p_session_id, const String &p_task, const Array &p_roles = Array(), int p_max_steps = 12, int64_t p_timeout_ms = 300000, bool p_team_mode = false, bool p_write_enabled = false, const Array &p_write_tools = Array(), const Array &p_write_paths = Array(), const String &p_display_task = String());
 	Dictionary llm_subagent_wait(const String &p_chat_id, const String &p_child_id) const;
 	// G296: a poll-until-done wait. The chat loop runs one model step per tool
 	// call, so a snapshot-only wait makes a lead burn its whole budget polling

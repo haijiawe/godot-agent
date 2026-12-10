@@ -1676,25 +1676,25 @@ String AgentDock::_game_action_prompt(int p_index) const {
 	String prompt;
 	switch (p_index) {
 		case 0:
-			prompt = String::utf8("检查当前场景的节点树、脚本挂载、信号连接、碰撞/导航/材质引用。只报告会导致运行时报错、断引用或明显性能问题的点，并给出可直接执行的修复。");
+			prompt = TTR("Inspect the current scene's node tree, script attachments, signal connections, collision/navigation/material references. Report only issues that cause runtime errors, broken references, or obvious performance problems, and give directly actionable fixes.");
 			break;
 		case 1:
-			prompt = String::utf8("检查当前脚本与场景的编译/运行错误。先复现，再定位根因并修复，最后运行相关测试或启动游戏验证。");
+			prompt = TTR("Check the current script and scene for compile/runtime errors. Reproduce first, find the root cause and fix it, then run the relevant tests or launch the game to verify.");
 			break;
 		case 2:
-			prompt = String::utf8("在当前场景做一个最小可玩切片：玩家控制、碰撞、目标、胜负条件、重开。直接修改场景和脚本，并在游戏进程里跑通。");
+			prompt = TTR("Build a minimal playable slice in the current scene: player control, collision, goal, win/lose conditions, restart. Modify the scene and scripts directly and make it work in the running game.");
 			break;
 		case 3:
-			prompt = String::utf8("运行主场景/当前场景，收集控制台错误、警告、帧时间和截图。先跑 10 秒，再给出问题清单和修复建议。");
+			prompt = TTR("Run the main/current scene and collect console errors, warnings, frame time, and screenshots. Run for 10 seconds, then list the problems and suggest fixes.");
 			break;
 		case 4:
-			prompt = String::utf8("扫描项目资源：丢失引用、未使用资源、导入设置异常、循环依赖。按严重程度列出并给出修复操作。");
+			prompt = TTR("Scan project resources for missing references, unused resources, abnormal import settings, and circular dependencies. List them by severity and give fix actions.");
 			break;
 		case 5:
-			prompt = String::utf8("检查导出预设，构建 Windows 可执行包。在干净目录启动一次，确认没有缺失资源、脚本错误或启动崩溃。");
+			prompt = TTR("Check the export preset and build a Windows executable. Launch it once in a clean directory and confirm there are no missing resources, script errors, or startup crashes.");
 			break;
 		default:
-			prompt = String::utf8("先读当前工程和场景，再告诉我最值得处理的三个问题。");
+			prompt = TTR("Read the current project and scene first, then tell me the three most important issues to address.");
 			break;
 	}
 	return prompt + " " + _game_context_block();
@@ -6704,7 +6704,7 @@ void AgentDock::_reject_chat() {
 	if (host == nullptr) {
 		return;
 	}
-	const Dictionary out = host->llm_approve(false, String::utf8("用户在智能体工作台中拒绝了此工具调用"));
+	const Dictionary out = host->llm_approve(false, TTR("User rejected this tool call in the agent workbench"));
 	if (!bool(out.get("ok", false))) {
 		chat_status->set_text(vformat(TTR("Rejection failed: %s"), _error_message_label(String(out.get("message", "")))));
 	}
@@ -6726,7 +6726,7 @@ void AgentDock::_reject_chat_always() {
 	if (host == nullptr) {
 		return;
 	}
-	const Dictionary out = host->llm_approve(false, String::utf8("用户在智能体工作台中永久拒绝了此工具"), true, "deny");
+	const Dictionary out = host->llm_approve(false, TTR("User permanently rejected this tool in the agent workbench"), true, "deny");
 	if (!bool(out.get("ok", false))) {
 		chat_status->set_text(vformat(TTR("Rejection failed: %s"), _error_message_label(String(out.get("message", "")))));
 	}
@@ -6750,7 +6750,7 @@ void AgentDock::_reject_all_chats() {
 	if (host == nullptr) {
 		return;
 	}
-	const Dictionary out = host->llm_approve_all(false, String::utf8("用户在智能体工作台中批量拒绝了待办工具"));
+	const Dictionary out = host->llm_approve_all(false, TTR("User rejected all pending tools in the agent workbench"));
 	if (!bool(out.get("ok", false))) {
 		chat_status->set_text(vformat(TTR("Bulk rejection failed: %s"), _error_message_label(String(out.get("message", "")))));
 	} else {
@@ -7517,7 +7517,7 @@ void AgentDock::_render_agents_roster(AgentHost *p_host) {
 		state["max_steps"] = int(task.get("max_steps", 0));
 		state["tool_call_count"] = 0;
 		state["elapsed_ms"] = 0;
-		state["task"] = String(task.get("task", ""));
+		state["task"] = String(task.get("display_task", task.get("task", "")));
 		state["write_enabled"] = bool(task.get("write", false));
 		state["history"] = false;
 		state["queued"] = true;
@@ -7540,7 +7540,7 @@ void AgentDock::_render_agents_roster(AgentHost *p_host) {
 		state["max_steps"] = int(task.get("max_steps", 0));
 		state["tool_call_count"] = int(task.get("tool_calls", 0));
 		state["elapsed_ms"] = int(task.get("elapsed_ms", 0));
-		state["task"] = String(task.get("task", ""));
+		state["task"] = String(task.get("display_task", task.get("task", "")));
 		state["write_enabled"] = bool(task.get("write", false));
 		state["history"] = true;
 		state["count"] = 1;
@@ -7577,7 +7577,7 @@ void AgentDock::_render_agents_roster(AgentHost *p_host) {
 			state["max_steps"] = int(child.get("max_steps", 0));
 			state["tool_call_count"] = int(child.get("tool_call_count", 0));
 			state["elapsed_ms"] = int(child.get("elapsed_ms", 0));
-			state["task"] = String(child.get("task", ""));
+			state["task"] = String(child.get("display_task", child.get("task", "")));
 			state["write_enabled"] = bool(child.get("write_enabled", false));
 			state["pending_write"] = child.get("pending_write", Dictionary()).duplicate(true);
 		}
@@ -8035,7 +8035,7 @@ void AgentDock::_decide_team_write(bool p_approve) {
 	}
 	const Dictionary out = host->llm_team_approve(
 			chat_id, child_id, p_approve,
-			p_approve ? String() : String::utf8("用户在团队页拒绝了成员写入"),
+			p_approve ? String() : TTR("User rejected the member write on the Team page"),
 			"user");
 	if (bool(out.get("ok", false))) {
 		if (agents_status != nullptr) {
@@ -9218,7 +9218,7 @@ void AgentDock::_cancel_selected_subagent() {
 		return;
 	}
 	const Dictionary result = host->llm_subagent_cancel(
-			host->chat_active_id(), selected_subagent_id, String::utf8("在智能体工作台中取消"));
+			host->chat_active_id(), selected_subagent_id, TTR("Cancelled in the agent workbench"));
 	if (!bool(result.get("ok", false))) {
 		if (agents_status != nullptr) {
 			agents_status->set_text(vformat(TTR("Cancel failed: %s"), _error_message_label(String(result.get("message", "unknown")))));
@@ -9312,7 +9312,7 @@ void AgentDock::_reject_selected_approval() {
 	if (host == nullptr || chat_id.is_empty()) {
 		return;
 	}
-	const Dictionary out = host->llm_approve_chat(chat_id, false, String::utf8("用户在审批收件箱中拒绝了此工具调用"));
+	const Dictionary out = host->llm_approve_chat(chat_id, false, TTR("User rejected this tool call in the approval inbox"));
 	if (!bool(out.get("ok", false))) {
 		approval_tray_status->set_text(vformat(TTR("Rejection failed: %s"), _error_message_label(String(out.get("message", "")))));
 		return;
