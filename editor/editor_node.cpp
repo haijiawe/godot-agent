@@ -149,6 +149,7 @@
 #include "editor/shader/editor_native_shader_source_visualizer.h"
 #include "editor/shader/shader_editor_plugin.h"
 #include "editor/shader/shader_text_editor.h"
+#include "editor/themes/editor_atmosphere.h"
 #include "editor/themes/editor_color_map.h"
 #include "editor/themes/editor_scale.h"
 #include "editor/themes/editor_theme_manager.h"
@@ -179,6 +180,8 @@
 #include "scene/resources/image_texture.h"
 #include "scene/resources/packed_scene.h"
 #include "scene/resources/portable_compressed_texture.h"
+#include "scene/resources/style_box.h"
+#include "scene/resources/style_box_flat.h"
 #include "scene/theme/theme_db.h"
 #include "servers/audio/audio_server.h"
 #include "servers/audio/audio_server_enums.h"
@@ -797,8 +800,37 @@ void EditorNode::_update_theme(bool p_skip_creation) {
 	// Update styles.
 	{
 		bool dark_mode = DisplayServer::get_singleton()->is_dark_mode_supported() && DisplayServer::get_singleton()->is_dark_mode();
+		const String atmosphere_style = EditorAtmosphere::current_style();
+		const bool theme_is_dark = !theme->has_color(SNAME("background"), SNAME("Editor")) ||
+				theme->get_color(SNAME("background"), SNAME("Editor")).get_luminance() <= 0.55f;
+		const bool has_atmosphere = atmosphere_style != "graphite" && theme_is_dark &&
+				String(EDITOR_GET("interface/theme/custom_theme")).is_empty();
+		if (editor_atmosphere != nullptr) {
+			editor_atmosphere->set_style(has_atmosphere ? atmosphere_style : "graphite");
+		}
+		if (Node3DEditor::get_singleton() != nullptr) {
+			Node3DEditor::get_singleton()->update_atmosphere_preview_sky();
+		}
 
-		gui_base->add_theme_style_override(SceneStringName(panel), theme->get_stylebox(SNAME("Background"), EditorStringName(EditorStyles)));
+		if (has_atmosphere) {
+			Ref<StyleBoxEmpty> transparent_panel;
+			transparent_panel.instantiate();
+			gui_base->add_theme_style_override(SceneStringName(panel), transparent_panel);
+
+			const EditorAtmosphere::Palette palette = EditorAtmosphere::get_palette(atmosphere_style);
+			Ref<StyleBoxFlat> main_frame;
+			main_frame.instantiate();
+			main_frame->set_bg_color(Color(0, 0, 0, 0));
+			main_frame->set_border_width_all(2);
+			main_frame->set_border_color(Color(palette.accent.r, palette.accent.g, palette.accent.b, 0.38f));
+			main_frame->set_corner_radius_all(8);
+			main_frame->set_shadow_color(Color(palette.accent.r, palette.accent.g, palette.accent.b, 0.14f));
+			main_frame->set_shadow_size(8);
+			editor_main_screen->add_theme_style_override(SceneStringName(panel), main_frame);
+		} else {
+			gui_base->add_theme_style_override(SceneStringName(panel), theme->get_stylebox(SNAME("Background"), EditorStringName(EditorStyles)));
+			editor_main_screen->add_theme_style_override(SceneStringName(panel), theme->get_stylebox(SNAME("Content"), EditorStringName(EditorStyles)));
+		}
 		main_vbox->set_anchors_and_offsets_preset(Control::PRESET_FULL_RECT, Control::PRESET_MODE_MINSIZE, theme->get_constant(SNAME("window_border_margin"), EditorStringName(Editor)));
 		main_vbox->add_theme_constant_override("separation", theme->get_constant(SNAME("top_bar_separation"), EditorStringName(Editor)));
 
@@ -806,7 +838,6 @@ void EditorNode::_update_theme(bool p_skip_creation) {
 			main_menu_button->set_button_icon(theme->get_icon(SNAME("TripleBar"), EditorStringName(EditorIcons)));
 		}
 
-		editor_main_screen->add_theme_style_override(SceneStringName(panel), theme->get_stylebox(SNAME("Content"), EditorStringName(EditorStyles)));
 		bottom_panel->_theme_changed();
 		distraction_free->set_button_icon(theme->get_icon(SNAME("DistractionFree"), EditorStringName(EditorIcons)));
 		update_distraction_free_button_theme();
@@ -8918,6 +8949,13 @@ EditorNode::EditorNode() {
 
 	gui_base = memnew(Panel);
 	add_child(gui_base);
+
+	// The ambient layer is the first child of the editor shell, so it sits
+	// behind every dock and menu. The shell panel is made transparent by
+	// _update_theme() when an animated style is active.
+	editor_atmosphere = memnew(EditorAtmosphere);
+	gui_base->add_child(editor_atmosphere);
+	editor_atmosphere->set_anchors_and_offsets_preset(Control::PRESET_FULL_RECT);
 
 	icon_manager = memnew(EditorIconManager);
 	gui_base->add_child(icon_manager);

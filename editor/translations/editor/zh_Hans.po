@@ -24758,6 +24758,9 @@ msgstr "模式与缓存"
 msgid "Appearance"
 msgstr "外观"
 
+msgid "Atmosphere"
+msgstr "氛围主题"
+
 msgid "Graphite"
 msgstr "石墨"
 
@@ -24770,8 +24773,8 @@ msgstr "深海"
 msgid "Sakura Night"
 msgstr "樱夜"
 
-msgid "Graphite keeps the dock static; the other themes add a slow animated backdrop behind the conversation."
-msgstr "石墨保持静态；其他主题会在对话背后加入缓慢流动的动态背景。"
+msgid "Applies to the entire editor: docks, menus, the main workspace and this panel. Graphite keeps the static neutral theme."
+msgstr "作用于整个编辑器：停靠面板、菜单、主工作区和本面板。石墨保持静态中性主题。"
 
 msgid "Theme changes apply immediately."
 msgstr "主题切换会立即生效。"

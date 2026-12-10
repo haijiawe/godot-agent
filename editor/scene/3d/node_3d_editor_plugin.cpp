@@ -89,6 +89,7 @@
 #include "editor/scene/3d/node_3d_editor_gizmos.h"
 #include "editor/scene/3d/node_3d_editor_viewport.h"
 #include "editor/settings/editor_settings.h"
+#include "editor/themes/editor_atmosphere.h"
 #include "editor/translations/editor_translation_preview_menu.h"
 #include "scene/3d/camera_3d.h"
 #include "scene/3d/light_3d.h"
@@ -2573,6 +2574,11 @@ void Node3DEditor::_notification(int p_what) {
 
 			_update_preview_environment();
 
+			if (EditorNode::get_singleton() != nullptr) {
+				EditorNode::get_singleton()->connect("scene_changed", callable_mp(this, &Node3DEditor::update_atmosphere_preview_sky));
+			}
+			update_atmosphere_preview_sky();
+
 #ifdef MODULE_TEXTURE_STREAMING_ENABLED
 			_textures_button_update_state();
 #endif
@@ -3089,6 +3095,57 @@ void Node3DEditor::_sun_direction_draw() {
 	sun_direction_material->set_shader_parameter("sun_color", Vector3(color.r, color.g, color.b));
 }
 
+void Node3DEditor::_apply_atmosphere_preview_sky() {
+	if (!sky_material.is_valid()) {
+		return;
+	}
+	sky_material->set_sky_top_color(atmosphere_sky_top);
+	sky_material->set_sky_horizon_color(atmosphere_sky_horizon);
+	sky_material->set_ground_bottom_color(atmosphere_sky_ground);
+	sky_material->set_ground_horizon_color(atmosphere_sky_horizon);
+}
+
+void Node3DEditor::update_atmosphere_preview_sky() {
+	if (!sky_material.is_valid()) {
+		return;
+	}
+
+	EditorNode *editor = EditorNode::get_singleton();
+	const String style = EditorAtmosphere::current_style();
+	const bool use_atmosphere = editor != nullptr && editor->get_edited_scene() == nullptr && style != "graphite";
+
+	if (!use_atmosphere) {
+		if (atmosphere_sky_active) {
+			// Restore whatever preview colors the user had before the theme was
+			// applied. This keeps the neutral editor usable after switching back
+			// to Graphite or opening a scene.
+			sky_material->set_sky_top_color(atmosphere_saved_sky_top);
+			sky_material->set_sky_horizon_color(atmosphere_saved_sky_horizon);
+			sky_material->set_ground_bottom_color(atmosphere_saved_ground_bottom);
+			sky_material->set_ground_horizon_color(atmosphere_saved_ground_horizon);
+			atmosphere_sky_active = false;
+		}
+		return;
+	}
+
+	if (!atmosphere_sky_active) {
+		atmosphere_saved_sky_top = sky_material->get_sky_top_color();
+		atmosphere_saved_sky_horizon = sky_material->get_sky_horizon_color();
+		atmosphere_saved_ground_bottom = sky_material->get_ground_bottom_color();
+		atmosphere_saved_ground_horizon = sky_material->get_ground_horizon_color();
+		atmosphere_sky_active = true;
+	}
+
+	const EditorAtmosphere::Palette palette = EditorAtmosphere::get_palette(style);
+	atmosphere_sky_top = palette.top;
+	// Keep the horizon close to the dock surfaces: the preview environment has
+	// glow enabled, so a saturated sky color would bleed across the viewport and
+	// overpower the grid and the scene preview.
+	atmosphere_sky_horizon = palette.surface_alt.lerp(palette.accent, 0.12f);
+	atmosphere_sky_ground = palette.bottom;
+	_apply_atmosphere_preview_sky();
+}
+
 void Node3DEditor::_preview_settings_changed() {
 	if (sun_environ_updating) {
 		return;
@@ -3115,6 +3172,9 @@ void Node3DEditor::_preview_settings_changed() {
 		sky_material->set_sky_horizon_color(hz_color);
 		sky_material->set_ground_bottom_color(environ_ground_color->get_pick_color());
 		sky_material->set_ground_horizon_color(hz_color);
+		if (atmosphere_sky_active) {
+			_apply_atmosphere_preview_sky();
+		}
 
 		environment->set_ssao_enabled(environ_ao_button->is_pressed());
 		environment->set_glow_enabled(environ_glow_button->is_pressed());

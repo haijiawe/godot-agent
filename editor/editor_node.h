@@ -75,6 +75,7 @@ class DependencyErrorDialog;
 class DockSplitContainer;
 class DynamicFontImportSettingsDialog;
 class EditorAbout;
+class EditorAtmosphere;
 class EditorBuildProfileManager;
 class EditorBottomPanel;
 class EditorCommandPalette;
@@ -295,6 +296,7 @@ private:
 	HashMap<ObjectID, HashSet<EditorPlugin *>> active_plugins;
 
 	Control *gui_base = nullptr;
+	EditorAtmosphere *editor_atmosphere = nullptr;
 	VBoxContainer *main_vbox = nullptr;
 	OptionButton *renderer = nullptr;
 

@@ -34,6 +34,7 @@
 #include "editor/script/script_editor_base.h"
 #include "editor/script/script_editor_plugin.h"
 #include "editor/settings/editor_settings.h"
+#include "editor/themes/editor_atmosphere.h"
 #include "scene/gui/box_container.h"
 #include "scene/gui/button.h"
 #include "scene/gui/center_container.h"
@@ -1196,18 +1197,6 @@ static String _agent_theme_id(int p_index) {
 	return kAgentThemeIds[CLAMP(p_index, 0, 3)];
 }
 
-static Color _agent_theme_accent(int p_index) {
-	switch (p_index) {
-		case 1:
-			return Color(0.66f, 0.52f, 1.0f);
-		case 2:
-			return Color(0.20f, 0.84f, 0.78f);
-		case 3:
-			return Color(1.0f, 0.58f, 0.78f);
-		default:
-			return kAgentAccent;
-	}
-}
 // Semantic colors from the cockpit mockup. The empty state and composer use
 // them to break up the neutral editor chrome; they are deliberately brighter
 // than the panel surfaces so a glance finds the next action.
@@ -1358,7 +1347,7 @@ static PanelContainer *_make_context_chip(const String &p_caption, const String 
 	return chip;
 }
 
-static Ref<Theme> _make_agent_theme() {
+static Ref<Theme> _make_agent_theme(const String &p_style_id = String()) {
 	Ref<Theme> theme;
 	theme.instantiate();
 
@@ -1444,6 +1433,17 @@ static Ref<Theme> _make_agent_theme() {
 	theme->set_stylebox("panel", "PopupPanel", _agent_stylebox(kAgentPanel, kAgentBorder, 10, 8, 1));
 	theme->set_stylebox("panel", "AcceptDialog", _agent_stylebox(kAgentPanel, kAgentBorder, 10, 10, 1));
 	theme->set_color("font_color", "AcceptDialog", kAgentText);
+
+	const String style_id = p_style_id.is_empty() ? EditorAtmosphere::current_style() :
+			EditorAtmosphere::normalize_style(p_style_id);
+	EditorAtmosphere::apply_to_theme(theme, style_id);
+	if (style_id != "graphite") {
+		const EditorAtmosphere::Palette palette = EditorAtmosphere::get_palette(style_id);
+		theme->set_color("caret_color", "LineEdit", palette.accent);
+		theme->set_color("caret_color", "TextEdit", palette.accent);
+		theme->set_color("font_selected_color", "ItemList", Color(1, 1, 1));
+		theme->set_color("font_selected_color", "TabContainer", Color(1, 1, 1));
+	}
 	return theme;
 }
 
@@ -1502,12 +1502,12 @@ private:
 				Color(0.72f, 0.62f, 1.0f),
 				Color(0.88f, 0.96f, 1.0f),
 			};
-			for (int i = 0; i < 76; i++) {
+			for (int i = 0; i < 128; i++) {
 				Star star;
 				star.position = Vector2(_hash01(i, 1), _hash01(i, 2));
 				star.phase = _hash01(i, 3) * float(Math::TAU);
 				star.speed = 0.45f + _hash01(i, 4) * 1.35f;
-				star.radius = 0.6f + _hash01(i, 5) * 1.5f;
+				star.radius = 0.5f + _hash01(i, 5) * 1.4f;
 				star.color = palette[i % 4];
 				stars.push_back(star);
 			}
@@ -1521,7 +1521,7 @@ private:
 				bubbles.push_back(bubble);
 			}
 		} else if (mode == MODE_SAKURA) {
-			for (int i = 0; i < 32; i++) {
+			for (int i = 0; i < 48; i++) {
 				Petal petal;
 				petal.x = _hash01(i, 21);
 				petal.phase = _hash01(i, 22) * 1.4f;
@@ -1556,13 +1556,19 @@ private:
 		if (s.x <= 0 || s.y <= 0) {
 			return;
 		}
-		_draw_vertical_gradient(Color(0.035f, 0.030f, 0.095f, 0.48f),
-				Color(0.075f, 0.045f, 0.145f, 0.10f));
+		_draw_vertical_gradient(Color(0.025f, 0.030f, 0.105f, 0.92f),
+				Color(0.060f, 0.040f, 0.150f, 0.62f));
+		// Layered, low-contrast glows keep the panel from reading as a flat
+		// black rectangle while leaving the chat text in front of it crisp.
+		const Vector2 moon(s.x * 0.78f, s.y * 0.13f);
+		draw_circle(moon, s.x * 0.30f, Color(0.34f, 0.28f, 0.78f, 0.055f));
+		draw_circle(moon, s.x * 0.16f, Color(0.52f, 0.48f, 1.0f, 0.055f));
+		draw_circle(moon, s.x * 0.075f, Color(0.82f, 0.86f, 1.0f, 0.08f));
 		// Two soft nebulae keep the upper half from reading as a flat tint.
 		draw_circle(Vector2(s.x * 0.76f, s.y * 0.18f), s.x * 0.36f,
-				Color(0.33f, 0.20f, 0.62f, 0.055f));
+				Color(0.33f, 0.20f, 0.62f, 0.075f));
 		draw_circle(Vector2(s.x * 0.22f, s.y * 0.74f), s.x * 0.30f,
-				Color(0.10f, 0.22f, 0.58f, 0.045f));
+				Color(0.10f, 0.22f, 0.58f, 0.060f));
 
 		for (int i = 0; i < stars.size(); i++) {
 			const Star &star = stars[i];
@@ -1589,12 +1595,12 @@ private:
 				continue;
 			}
 			const float k = cycle / 0.055f;
-			const Vector2 start = Vector2(s.x * (0.74f - i * 0.24f) - s.x * 0.16f * k,
-					s.y * (0.08f + i * 0.15f) - s.y * 0.08f * k);
-			const Vector2 end = start + Vector2(-s.x * 0.30f, s.y * 0.28f);
-			draw_line(start, end, Color(0.78f, 0.88f, 1.0f, (1.0f - k) * 0.55f), 1.2f, true);
-			draw_line(start, start + (end - start) * 0.30f,
-					Color(1.0f, 1.0f, 1.0f, (1.0f - k) * 0.82f), 2.0f, true);
+			const Vector2 start = Vector2(s.x * (0.74f - i * 0.24f) - s.x * 0.12f * k,
+					s.y * (0.08f + i * 0.15f) - s.y * 0.06f * k);
+			const Vector2 end = start + Vector2(-s.x * 0.20f, s.y * 0.18f);
+			draw_line(start, end, Color(0.78f, 0.88f, 1.0f, (1.0f - k) * 0.22f), 1.0f, true);
+			draw_line(start, start + (end - start) * 0.26f,
+					Color(1.0f, 1.0f, 1.0f, (1.0f - k) * 0.48f), 1.4f, true);
 		}
 	}
 
@@ -1603,8 +1609,8 @@ private:
 		if (s.x <= 0 || s.y <= 0) {
 			return;
 		}
-		_draw_vertical_gradient(Color(0.015f, 0.105f, 0.175f, 0.52f),
-				Color(0.005f, 0.045f, 0.075f, 0.12f));
+		_draw_vertical_gradient(Color(0.010f, 0.085f, 0.145f, 0.90f),
+				Color(0.003f, 0.035f, 0.060f, 0.58f));
 
 		// Caustic shafts fan down from the surface and drift independently.
 		for (int i = 0; i < 5; i++) {
@@ -1675,12 +1681,13 @@ private:
 		if (s.x <= 0 || s.y <= 0) {
 			return;
 		}
-		_draw_vertical_gradient(Color(0.150f, 0.055f, 0.135f, 0.48f),
-				Color(0.060f, 0.025f, 0.075f, 0.10f));
+		_draw_vertical_gradient(Color(0.135f, 0.045f, 0.120f, 0.90f),
+				Color(0.052f, 0.020f, 0.065f, 0.58f));
 		const Vector2 moon(s.x * 0.78f, s.y * 0.16f);
-		const float moon_radius = MIN(s.x, s.y) * 0.13f;
-		draw_circle(moon, moon_radius, Color(1.0f, 0.76f, 0.84f, 0.075f));
-		draw_circle(moon, moon_radius * 0.72f, Color(1.0f, 0.86f, 0.90f, 0.060f));
+		const float moon_radius = MIN(s.x, s.y) * 0.060f;
+		draw_circle(moon, moon_radius * 2.4f, Color(1.0f, 0.55f, 0.75f, 0.10f));
+		draw_circle(moon, moon_radius * 1.45f, Color(1.0f, 0.76f, 0.84f, 0.22f));
+		draw_circle(moon, moon_radius, Color(1.0f, 0.92f, 0.94f, 0.55f));
 
 		for (int i = 0; i < petals.size(); i++) {
 			const Petal &petal = petals[i];
@@ -3354,6 +3361,28 @@ void AgentDock::_notification(int p_what) {
 	}
 	if (p_what == NOTIFICATION_DRAG_END) {
 		_show_artifact_drop_overlay(false);
+	}
+	if (p_what == EditorSettings::NOTIFICATION_EDITOR_SETTINGS_CHANGED) {
+		EditorSettings *settings = EditorSettings::get_singleton();
+		if (settings != nullptr &&
+				settings->check_changed_settings_in_group("interface/theme/atmosphere")) {
+			// Changing the global theme in Editor Settings must also release the
+			// legacy agent-only key, otherwise the migration fallback would keep
+			// restoring the old animated theme on the next launch.
+			const String global_style = EditorAtmosphere::normalize_style(
+					String(settings->get_setting("interface/theme/atmosphere")));
+			if (global_style == "graphite") {
+				settings->set_setting("agent/ui/theme", "graphite");
+			}
+		}
+		if (settings != nullptr &&
+				(settings->check_changed_settings_in_group("interface/theme/atmosphere") ||
+						settings->check_changed_settings_in_group("agent/ui/theme"))) {
+			const String style_id = EditorAtmosphere::current_style();
+			if (_agent_theme_id(ui_theme_id) != style_id) {
+				_apply_ui_theme(_agent_theme_index(style_id), false);
+			}
+		}
 	}
 }
 
@@ -5944,7 +5973,7 @@ AgentDock::AgentDock() {
 	VBoxContainer *appearance_box = make_settings_page(TTR("Appearance"));
 
 	Label *theme_hint = memnew(Label);
-	theme_hint->set_text(TTR("Graphite keeps the dock static; the other themes add a slow animated backdrop behind the conversation."));
+	theme_hint->set_text(TTR("Applies to the entire editor: docks, menus, the main workspace and this panel. Graphite keeps the static neutral theme."));
 	theme_hint->set_autowrap_mode(TextServer::AUTOWRAP_WORD_SMART);
 	theme_hint->add_theme_font_size_override("font_size", 12);
 	theme_hint->add_theme_color_override("font_color", kAgentMuted);
@@ -6623,11 +6652,12 @@ AgentDock::AgentDock() {
 	artifact_drop_preview->hide();
 	drop_box->add_child(artifact_drop_preview);
 
-	// Atmosphere sits above the page stack but below the history drawer, which
-	// is added later. Keeping it inside the content root preserves the dock's
-	// minimum size and avoids a separate top-level canvas item.
+	// Atmosphere sits behind the page stack but inside the content root. Keeping
+	// it behind the pages lets the translucent dock surfaces act as glass over
+	// the moving scene instead of painting particles across labels and cards.
 	atmosphere = memnew(AgentAtmosphere);
 	content_root->add_child(atmosphere);
+	content_root->move_child(atmosphere, 0);
 	_sync_theme_from_settings();
 
 	// G199 history drawer: a real left overlay instead of a strip that pushes
@@ -10793,30 +10823,22 @@ void AgentDock::_render_chat_model(AgentHost *p_host) {
 }
 
 void AgentDock::_sync_theme_from_settings() {
-	String theme_id;
-	if (OS::get_singleton() != nullptr) {
-		theme_id = OS::get_singleton()->get_environment("AGENT_UI_THEME");
-		if (theme_id.is_empty()) {
-			const List<String> args = OS::get_singleton()->get_cmdline_user_args();
-			for (const String &arg : args) {
-				if (arg.begins_with("--agent-ui-theme=")) {
-					theme_id = arg.get_slice("=", 1);
-					break;
-				}
-			}
-		}
-	}
-	EditorSettings *settings = EditorSettings::get_singleton();
-	if (theme_id.is_empty() && settings != nullptr && settings->has_setting("agent/ui/theme")) {
-		theme_id = String(settings->get_setting("agent/ui/theme"));
-	}
+	const String theme_id = EditorAtmosphere::current_style();
 	_apply_ui_theme(_agent_theme_index(theme_id), false);
 }
 
 void AgentDock::_apply_ui_theme(int p_theme, bool p_persist) {
 	ui_theme_id = CLAMP(p_theme, 0, 3);
+	const String style_id = _agent_theme_id(ui_theme_id);
 	const bool custom = ui_theme_id != 0;
-	const Color accent = _agent_theme_accent(ui_theme_id);
+	const EditorAtmosphere::Palette palette = EditorAtmosphere::get_palette(style_id);
+	const Color accent = custom ? palette.accent : kAgentAccent;
+	const Color surface = custom ? palette.surface : kAgentPanel;
+	const Color surface_alt = custom ? palette.surface_alt : kAgentPanel2;
+
+	// Rebuild the dock theme so every inherited surface, not only the header
+	// and composer, follows the same palette as the rest of the editor.
+	set_theme(_make_agent_theme(style_id));
 
 	if (atmosphere != nullptr) {
 		atmosphere->set_mode(ui_theme_id);
@@ -10829,7 +10851,7 @@ void AgentDock::_apply_ui_theme(int p_theme, bool p_persist) {
 	}
 	if (theme_preview_panel != nullptr) {
 		Ref<StyleBoxFlat> preview_style = _agent_stylebox(
-				custom ? _agent_tinted_surface(accent, 0.42f) : kAgentPanel2,
+				custom ? surface_alt : kAgentPanel2,
 				custom ? Color(accent.r, accent.g, accent.b, 0.62f) : kAgentBorder,
 				10, 0, 1);
 		theme_preview_panel->add_theme_style_override("panel", preview_style);
@@ -10868,9 +10890,13 @@ void AgentDock::_apply_ui_theme(int p_theme, bool p_persist) {
 	}
 
 	if (header_panel != nullptr) {
+		Color header_bg = custom ? surface : kAgentPanel;
+		if (custom) {
+			header_bg.a = 0.80f;
+		}
 		Ref<StyleBoxFlat> header_style = _agent_stylebox(
-				custom ? _agent_tinted_surface(accent, 0.12f) : kAgentPanel,
-				kAgentBorder, 0, 2, 0);
+				header_bg,
+				custom ? Color(accent.r, accent.g, accent.b, 0.36f) : kAgentBorder, 0, 2, 0);
 		header_style->set_border_width(SIDE_BOTTOM, 1);
 		header_style->set_border_color(custom
 				? Color(accent.r, accent.g, accent.b, 0.58f) : kAgentBorder);
@@ -10878,8 +10904,12 @@ void AgentDock::_apply_ui_theme(int p_theme, bool p_persist) {
 	}
 
 	if (chat_composer != nullptr) {
+		Color composer_bg = custom ? surface_alt : kAgentPanel;
+		if (custom) {
+			composer_bg.a = 0.82f;
+		}
 		Ref<StyleBoxFlat> composer_style = _agent_stylebox(
-				custom ? _agent_tinted_surface(accent, 0.14f) : kAgentPanel,
+				composer_bg,
 				custom ? Color(accent.r, accent.g, accent.b, 0.42f) : kAgentBorder,
 				10, 12, 1);
 		composer_style->set_shadow_color(custom
@@ -10916,7 +10946,10 @@ void AgentDock::_apply_ui_theme(int p_theme, bool p_persist) {
 	if (p_persist) {
 		EditorSettings *settings = EditorSettings::get_singleton();
 		if (settings != nullptr) {
-			settings->set_setting("agent/ui/theme", _agent_theme_id(ui_theme_id));
+			// The global key is authoritative; publish it first so the settings
+			// notification sees a consistent style before the legacy key follows.
+			settings->set_setting("interface/theme/atmosphere", EditorAtmosphere::display_name(style_id));
+			settings->set_setting("agent/ui/theme", style_id);
 		}
 	}
 }

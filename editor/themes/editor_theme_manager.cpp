@@ -37,6 +37,7 @@
 #include "editor/editor_string_names.h"
 #include "editor/file_system/editor_paths.h"
 #include "editor/settings/editor_settings.h"
+#include "editor/themes/editor_atmosphere.h"
 #include "editor/themes/editor_color_map.h"
 #include "editor/themes/editor_fonts.h"
 #include "editor/themes/editor_icons.h"
@@ -391,6 +392,14 @@ EditorThemeManager::ThemeConfiguration EditorThemeManager::_create_theme_config(
 
 	// Handle theme spacing preset.
 	{
+		// An animated atmosphere owns the accent as well as the backdrop; this
+		// keeps selected tabs, focus rings, sliders and icons in the same family
+		// as the ambient scene instead of leaving a default blue accent behind.
+		const String atmosphere_style = EditorAtmosphere::current_style();
+		if (atmosphere_style != "graphite" && String(EDITOR_GET("interface/theme/custom_theme")).is_empty()) {
+			config.accent_color = EditorAtmosphere::get_palette(atmosphere_style).accent;
+		}
+
 		if (config.spacing_preset != "Custom") {
 			int preset_base_spacing = 0;
 			int preset_extra_spacing = 0;
@@ -699,6 +708,8 @@ Ref<EditorTheme> EditorThemeManager::generate_theme(const Ref<EditorTheme> &p_ol
 		if (custom_theme.is_valid()) {
 			theme->merge_with(custom_theme);
 		}
+	} else {
+		EditorAtmosphere::apply_to_theme(theme, EditorAtmosphere::current_style());
 	}
 
 	OS::get_singleton()->benchmark_end_measure(get_benchmark_key(), "Merge Custom Theme");

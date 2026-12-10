@@ -404,6 +404,18 @@ private:
 	Ref<CameraAttributesPractical> camera_attributes;
 	Ref<ProceduralSkyMaterial> sky_material;
 
+	// The empty-editor preview sky follows the animated editor atmosphere.
+	// Colors are restored as soon as a scene is opened, so scene lighting and
+	// color judgement are never affected by the theme.
+	bool atmosphere_sky_active = false;
+	Color atmosphere_sky_top;
+	Color atmosphere_sky_horizon;
+	Color atmosphere_sky_ground;
+	Color atmosphere_saved_sky_top;
+	Color atmosphere_saved_sky_horizon;
+	Color atmosphere_saved_ground_bottom;
+	Color atmosphere_saved_ground_horizon;
+
 	bool sun_environ_updating = false;
 
 	void _sun_direction_draw();
@@ -424,6 +436,7 @@ private:
 
 	void _load_default_preview_settings();
 	void _update_preview_environment();
+	void _apply_atmosphere_preview_sky();
 
 	void _preview_settings_changed();
 	void _sun_environ_settings_pressed();
@@ -442,6 +455,11 @@ protected:
 
 public:
 	static Node3DEditor *get_singleton() { return singleton; }
+
+	// Tint the empty-scene preview sky to match the active editor atmosphere.
+	// Scenes with their own environment, and sessions editing a scene, keep the
+	// regular neutral preview environment.
+	void update_atmosphere_preview_sky();
 
 	static Size2i get_camera_viewport_size(Camera3D *p_camera);
 
