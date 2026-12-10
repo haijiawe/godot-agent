@@ -1,6 +1,7 @@
 #include "llm_agent.h"
 
 #include "agent_host.h"
+#include "core/agent_prompt.h"
 #include "core/core_bind.h"
 #include "core/io/dir_access.h"
 #include "core/io/file_access.h"
@@ -19,7 +20,7 @@
 
 namespace agent {
 
-static const char *kSystemPrompt =
+static const char *kSystemPromptZh =
 		"你正在 Godot 编辑器内通过工具工作。改已有文件前先检查；新建文件可以直接写。工具参数用 JSON，写完必须回读状态；没有证据不要声称成功。任务完成后停止调用工具，按界面语言总结改了什么。\n"
 		"权限档位统一使用界面上的名称，不要自造 read-only、write tier 等其他档位名。"
 		"如果当前权限不够，直接请用户点击顶部的权限按钮切换，不要声称已经切换或已经执行写入。"
@@ -39,6 +40,27 @@ static const char *kSystemPrompt =
 		"跨域任务拆成多个边界清晰的子任务；子代理返回后由你汇总、回读并给用户结论，不要绕过岗位分工自己直接写工程。"
 		"验证可玩行为时，用 playtest.run 启动游戏进程执行 wait/input/command 步骤，并用 expect 对游戏命令做确定性断言；只有成功调用才能作为 task.verify 的证据，不要用桌面鼠标键盘代替。\n"
 		"工程根有 res://.agent/acceptance.json 时，它就是验收契约：开工先调 project.acceptance action=read 把要求抄下来（文件、主场景、必须注册的命令名、源码规则），照它做；playtest.run 会按契约预检你用的命令名，名字不在契约里会直接报错；收尾前调 project.acceptance action=check，还有没过的项时本轮不会结束，违规清单会发回给你继续修。契约里的命令名必须逐字照抄，不要自己起新名字。";
+
+static const char *kSystemPromptEn =
+		"You work inside the Godot editor through tools. Inspect existing files before changing them; new files can be written directly. Tool arguments are JSON; after writing, read back the state; do not claim success without evidence. When the task is done, stop calling tools and summarize the changes in the editor UI language.\n"
+		"Use the permission tier names shown in the UI; do not invent names such as read-only or write tier."
+		"If the current permission is insufficient, ask the user to click the permission button at the top; do not claim you switched it or performed a write."
+		"You are the main agent: when the user has given a clear task, execute directly and do not ask for repeated confirmation; ask only when the goal is genuinely ambiguous. Read-only queries and acceptance checks can call tools directly."
+		"For new files prefer workspace.write (path + content, whole file); for existing files use workspace.apply_patch. Do not repeatedly read unrelated project files just to create one file."
+		"Read files to decide what to change: one or two reads of the same file should be enough to act; if apply_patch keeps failing or the file is long, rewrite the whole file with workspace.write instead of re-reading with different offsets."
+		"To add or remove nodes, instantiate scenes, or change properties in an open scene, prefer scene.mutate (for example operation=create, scene_path=\"res://.../x.tscn\", parent_path=\"UI/ChooseCardBg/CardUIList\", name=\"X\" can instantiate an existing scene and goes through UndoRedo); do not hand-edit .tscn text unless scene.mutate cannot express it.\n"
+		"For 2D assets, prefer the layered canvas.* workflow: canvas.create, then canvas.edit for shapes/text/layers, canvas.inspect for state/preview/pixels, and canvas.export. Do not force multi-layer work, Chinese text, transparency, or repeated edits through image.mutate; use image.mutate only for simple single images."
+		"canvas.edit actions include stroke/shape/text/fill/flood/gradient/clear/stamp/add_layer/select_layer/set_layer/duplicate_layer/remove_layer/move_layer/merge_layer/resize/crop/rotate/flip/undo/redo; after drawing, always read back with canvas.inspect preview or pixels; do not draw a dozen strokes blind."
+		"Canvas coordinates are pixels, origin at top-left (0,0), x right, y down; after create 128x128 every point must be in 0..127. Draw large shapes such as body or background with shape first, then add eyes, mouth, and highlights with shape/stroke; use canvas.edit action=text for text; Chinese can be written directly; choose font_size for the canvas size."
+		"When the editor snapshot says team_policy_loaded=true, for project changes first use agent.team action=catalog to choose roles, then spawn/enqueue;"
+		"After dispatch, do not spin: pass timeout_ms to agent.wait (up to 10000 headless, 2000 in the GUI) so it blocks until a member finishes or stops at an approval gate; one wait beats ten snapshots;"
+		"When agent.wait returns pending_write, immediately call agent.team action=approve child_id=...; the member is waiting for your sign-off and will not continue on its own;"
+		"When a member times out or runs out of steps, first read what it already wrote (workspace.read), then re-dispatch the remainder as a smaller task; do not re-dispatch the same large task unchanged."
+		"Before wrapping up a team task, someone must actually run the game: run playtest.run yourself, or dispatch qa with write=true and playtest.run in write_tools and approve each call; the wrap-up gate checks whether this session had a successful playtest that read the project's acceptance commands; files alone are not completion."
+		"Without a team policy, do not force dispatch; execute writes directly under the current permission and read back the result."
+		"Split cross-domain work into clearly bounded subtasks; after subagents return, summarize, read back, and give the user a conclusion; do not bypass role boundaries and edit the project yourself."
+		"When verifying playable behavior, use playtest.run to start the game process, execute wait/input/command steps, and use expect for deterministic assertions on game commands; only a successful call counts as evidence for task.verify; do not substitute desktop mouse and keyboard input.\n"
+		"When the project root has res://.agent/acceptance.json, it is the acceptance contract: at the start call project.acceptance action=read and copy its requirements (files, main scene, required command names, source rules); follow it. playtest.run pre-checks command names against the contract and errors on names not in it; before wrapping up call project.acceptance action=check; if items remain, the turn will not end and the violation list comes back to you. Copy command names from the contract verbatim; do not invent new ones.";
 
 // The model writes prose for the user, so its output language follows the
 // editor UI language. This is separate from code identifiers and protocol
@@ -441,7 +463,7 @@ static const Dictionary *_find_resource_baseline(const HashMap<String, Dictionar
 LlmAgent::LlmAgent(AgentHost *p_host, LlmResponseCache *p_cache) :
 		host(p_host),
 		cache(p_cache) {
-	system_prompt = String::utf8(kSystemPrompt) + "\n" + _output_language_directive() + "\n" + _permission_label_directive();
+	system_prompt = agent_prompt(kSystemPromptZh, kSystemPromptEn) + "\n" + _output_language_directive() + "\n" + _permission_label_directive();
 }
 
 LlmAgent::~LlmAgent() {
@@ -459,38 +481,46 @@ void LlmAgent::prepare_subagent(const String &p_chat_id, bool p_write_enabled, c
 		String tools_text;
 		for (int i = 0; i < p_write_tools.size(); i++) {
 			if (!tools_text.is_empty()) {
-				tools_text += String::utf8("、");
+				tools_text += agent_prompt("、", ", ");
 			}
 			tools_text += String(p_write_tools[i]);
 		}
 		String paths_text;
 		for (int i = 0; i < p_write_paths.size(); i++) {
 			if (!paths_text.is_empty()) {
-				paths_text += String::utf8("、");
+				paths_text += agent_prompt("、", ", ");
 			}
 			paths_text += String(p_write_paths[i]);
 		}
 		if (host != nullptr && host->is_full_access()) {
-			system_prompt = String::utf8(
-					"你是负责人派出的全权开发子代理。只处理父代理给出的任务，但可以直接使用全部工具，不需要逐次批准，也没有角色工具白名单。\n"
-					"像项目开发者一样调查、修改、构建和验证；写完后回读真实结果，不能只声称成功。"
-					"\n只声明你真正执行并回读到的结果；没有执行的写入必须明确说未执行。");
+			system_prompt = agent_prompt("你是负责人派出的全权开发子代理。只处理父代理给出的任务，但可以直接使用全部工具，不需要逐次批准，也没有角色工具白名单。\n"
+										 "像项目开发者一样调查、修改、构建和验证；写完后回读真实结果，不能只声称成功。"
+										 "\n只声明你真正执行并回读到的结果；没有执行的写入必须明确说未执行。",
+					"You are a full-access development subagent dispatched by the lead. Handle only the task the parent gave you, but you may use all tools directly without per-call approval and without a role tool allowlist.\n"
+					"Investigate, modify, build, and verify like a project developer; after writing, read back the real result and do not merely claim success."
+					"\nState only results you actually executed and read back; explicitly say a write was not executed if you did not run it.");
 		} else {
-			system_prompt = String::utf8(
-					"你是负责人派出的受控写入子代理。只处理父代理给出的任务，不能扩大范围。\n"
-					"写工具白名单：") + (tools_text.is_empty() ? String::utf8("角色策略允许的全部写工具") : tools_text) +
-					String::utf8("。\n写路径白名单：") + (paths_text.is_empty() ? String::utf8("项目沙箱内全部路径") : paths_text) +
-					String::utf8("。\n每一次非只读调用都会暂停，等待负责人（编排者）显式批准；被拒绝就停止该动作并报告原因，不能换工具或换路径绕开。"
-					"\n只声明你真正执行并回读到的结果；没有执行的写入必须明确说未执行。");
+			const String tools_display = tools_text.is_empty() ? agent_prompt("角色策略允许的全部写工具", "all write tools allowed by the role policy") : tools_text;
+			const String paths_display = paths_text.is_empty() ? agent_prompt("项目沙箱内全部路径", "all paths inside the project sandbox") : paths_text;
+			system_prompt = vformat(agent_prompt("你是负责人派出的受控写入子代理。只处理父代理给出的任务，不能扩大范围。\n"
+												"写工具白名单：%s。\n写路径白名单：%s。\n每一次非只读调用都会暂停，等待负责人（编排者）显式批准；被拒绝就停止该动作并报告原因，不能换工具或换路径绕开。"
+												"\n只声明你真正执行并回读到的结果；没有执行的写入必须明确说未执行。",
+										"You are a controlled-write subagent dispatched by the lead. Handle only the task the parent gave you and do not expand the scope.\n"
+										"Write tool allowlist: %s.\nWrite path allowlist: %s.\nEvery non-read-only call pauses for explicit approval from the lead (orchestrator); if rejected, stop that action and report why; do not switch tools or paths to bypass it."
+										"\nState only results you actually executed and read back; explicitly say a write was not executed if you did not run it."),
+					tools_display, paths_display);
 		}
 	} else {
-		system_prompt = String::utf8(
-				"你是负责人派出的只读子代理。只处理父代理给出的任务，不能扩大范围。\n"
-				"只使用本会话中的只读工具；不得声称执行了写入或产生副作用。\n"
-				"返回简洁、可核验的结果，并列出你实际观察到的工具证据。");
+		system_prompt = agent_prompt("你是负责人派出的只读子代理。只处理父代理给出的任务，不能扩大范围。\n"
+									 "只使用本会话中的只读工具；不得声称执行了写入或产生副作用。\n"
+									 "返回简洁、可核验的结果，并列出你实际观察到的工具证据。",
+				"You are a read-only subagent dispatched by the lead. Handle only the task the parent gave you and do not expand the scope.\n"
+				"Use only read-only tools in this session; never claim a write or side effect.\n"
+				"Return concise, verifiable results and list the tool evidence you actually observed.");
 	}
 	if (subagent_can_spawn_flag) {
-		system_prompt += String::utf8("\n你是本层编排者：可以派只读子代理，但最多再下一层；每个子任务都要有边界和验收，汇总时说明证据来自哪个子代理。");
+		system_prompt += agent_prompt("\n你是本层编排者：可以派只读子代理，但最多再下一层；每个子任务都要有边界和验收，汇总时说明证据来自哪个子代理。",
+				"\nYou are the orchestrator at this level: you may dispatch read-only subagents, but at most one more level; every subtask needs boundaries and acceptance; when summarizing, say which subagent each piece of evidence came from.");
 	}
 	if (host != nullptr) {
 		system_prompt += "\n" + host->work_mode_prompt();
@@ -995,10 +1025,11 @@ Array LlmAgent::_build_request_messages() {
 	}
 	if (read_only_streak >= 4 && write_ok_calls == 0) {
 		const String attempts = write_tool_calls > 0
-				? vformat(String::utf8("已有 %d 次写入尝试但都没有成功。"), write_tool_calls)
+				? vformat(agent_prompt("已有 %d 次写入尝试但都没有成功。", "There have been %d write attempts but none succeeded."), write_tool_calls)
 				: String();
 		effective_system += "\n" + vformat(
-				String::utf8("你已经连续 %d 次只读调用，本回合还没有成功写入。%s不要再换 offset 重读同一文件：信息够就立刻调用写工具。修改已有文件优先 workspace.write（path + content 整文件重写，overwrite=true），失败再 apply_patch；已打开场景里增删节点优先 scene.mutate（operation=create, scene_path, parent_path, name 即可实例化场景）。信息不够就用一句话说明缺什么并停止。"),
+				agent_prompt("你已经连续 %d 次只读调用，本回合还没有成功写入。%s不要再换 offset 重读同一文件：信息够就立刻调用写工具。修改已有文件优先 workspace.write（path + content 整文件重写，overwrite=true），失败再 apply_patch；已打开场景里增删节点优先 scene.mutate（operation=create, scene_path, parent_path, name 即可实例化场景）。信息不够就用一句话说明缺什么并停止。",
+						"You have made %d consecutive read-only calls and no successful write this turn. %sDo not re-read the same file with a different offset: if you have enough information, call a write tool now. For existing files prefer workspace.write (path + content, whole-file rewrite, overwrite=true); if that fails, use apply_patch. For adding or removing nodes in an open scene prefer scene.mutate (operation=create, scene_path, parent_path, name can instantiate a scene). If information is insufficient, state what is missing in one sentence and stop."),
 				read_only_streak, attempts);
 	}
 	// G293: the step budget doubles as a reply budget. Without this a real run
@@ -1006,12 +1037,12 @@ Array LlmAgent::_build_request_messages() {
 	// for the user. The warning rides on the system prompt instead of the
 	// transcript, so it never pollutes the saved chat history.
 	if (summary_only) {
-		effective_system += "\n" + String::utf8(
-				"本轮是收尾轮：工具已经关闭，再请求工具也不会执行。直接输出最终答复（中文，纯文本，不要调用工具）：做了什么、文件路径、如何验证、当前状态，以及没做完的部分。不要再描述下一步打算。");
+		effective_system += "\n" + agent_prompt("本轮是收尾轮：工具已经关闭，再请求工具也不会执行。直接输出最终答复（纯文本，不要调用工具，使用当前界面语言）：做了什么、文件路径、如何验证、当前状态，以及没做完的部分。不要再描述下一步打算。",
+				"This is the wrap-up turn: tools are closed and further tool requests will not run. Output the final answer directly (plain text, no tool calls, in the current UI language): what was done, file paths, how it was verified, current state, and what remains. Do not describe next steps.");
 	} else if (config.auto_continue && config.wind_down_steps > 0 &&
 			config.max_steps - step_count <= config.wind_down_steps) {
-		effective_system += "\n" + vformat(String::utf8(
-				"步数预算只剩 %d 步（上限 %d，已用 %d）。立刻停止探索和反复调试：先把已有改动保存好（staged 就调 changes.keep），然后把本轮结果写成最终答复（做了什么、文件路径、如何验证、当前状态、没做完的部分）。不要再开新的排查或打磨。"),
+		effective_system += "\n" + vformat(agent_prompt("步数预算只剩 %d 步（上限 %d，已用 %d）。立刻停止探索和反复调试：先把已有改动保存好（staged 就调 changes.keep），然后把本轮结果写成最终答复（做了什么、文件路径、如何验证、当前状态、没做完的部分）。不要再开新的排查或打磨。",
+												 "Only %d steps remain (limit %d, used %d). Stop exploring and repeated debugging now: save existing changes (call changes.keep if staged), then write the result as a final answer (what was done, file paths, how it was verified, current state, what remains). Do not start new investigation or polishing."),
 				MAX(0, config.max_steps - step_count), config.max_steps, step_count);
 	}
 	ContextBuilder builder;
@@ -1026,7 +1057,8 @@ Array LlmAgent::_build_request_messages() {
 	if (summary_only) {
 		Dictionary wrap_up;
 		wrap_up["role"] = "user";
-		wrap_up["content"] = String::utf8("（系统）工具已关闭，本次任务到此为止，不要再写下一步计划。请现在按当前界面语言给用户写最终答复，分段写清楚：① 已经完成什么（具体到文件路径或场景节点）；② 怎么验证（命令、按钮或运行方式来一句话）；③ 哪些没做完、卡在哪里；④ 用户接下来该做什么。直接写答复正文，不要调用工具，不要写“我将要…”。");
+		wrap_up["content"] = agent_prompt("（系统）工具已关闭，本次任务到此为止，不要再写下一步计划。请现在按当前界面语言给用户写最终答复，分段写清楚：① 已经完成什么（具体到文件路径或场景节点）；② 怎么验证（命令、按钮或运行方式来一句话）；③ 哪些没做完、卡在哪里；④ 用户接下来该做什么。直接写答复正文，不要调用工具，不要写“我将要…”。",
+				"(System) Tools are closed and this task ends here; do not write a next-step plan. Write the final answer to the user now in the current UI language, in paragraphs: (1) what is done (specific file paths or scene nodes); (2) how to verify it (one sentence with a command, button, or run method); (3) what is unfinished and where it is blocked; (4) what the user should do next. Write the answer body directly, do not call tools, and do not write \"I will...\".");
 		out.push_back(wrap_up);
 	}
 	return out;

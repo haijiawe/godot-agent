@@ -1,5 +1,6 @@
 #include "team_policy.h"
 
+#include "core/agent_prompt.h"
 #include "core/error/error_macros.h"
 #include "core/io/file_access.h"
 #include "core/io/json.h"
@@ -472,94 +473,94 @@ bool TeamPolicy::_load_preset(const String &p_name, Vector<Role> &r_out, String 
 
 static String _builtin_role_standard(const String &p_name) {
 	if (p_name == "orchestrator") {
-		return String::utf8("派工单写清目标、输入、工具边界、交付物和验收命令；自己不越权改工程；最终用回读、构建或测试证据验收，不把成员自述当完成。");
+		return agent_prompt("派工单写清目标、输入、工具边界、交付物和验收命令；自己不越权改工程；最终用回读、构建或测试证据验收，不把成员自述当完成。", "Write the work order with goal, inputs, tool boundaries, deliverables, and acceptance commands; do not exceed your own authority to edit the project; accept only with read-back, build, or test evidence, not member self-reports.");
 	}
 	if (p_name == "qa") {
-		return String::utf8("每条结论带环境、复现步骤、日志/截图或工具证据；覆盖正常、边界和失败路径；不以“用例跑过”代替可复现证据。");
+		return agent_prompt("每条结论带环境、复现步骤、日志/截图或工具证据；覆盖正常、边界和失败路径；不以“用例跑过”代替可复现证据。", "Every conclusion carries environment, repro steps, logs/screenshots, or tool evidence; cover normal, boundary, and failure paths; a passing test case is not a substitute for reproducible evidence.");
 	}
 	if (p_name == "performance") {
-		return String::utf8("先定预算和基线，固定场景、分辨率、设备采样；报告 p50/p95、峰值、瓶颈证据和回归对比，不凭感觉优化。");
+		return agent_prompt("先定预算和基线，固定场景、分辨率、设备采样；报告 p50/p95、峰值、瓶颈证据和回归对比，不凭感觉优化。", "Set the budget and baseline first; fix scene, resolution, and device sampling; report p50/p95, peaks, bottleneck evidence, and regression comparisons; do not optimize by feel.");
 	}
 	if (p_name == "release") {
-		return String::utf8("导出预设、版本号、包体、签名/权限和平台限制逐项核对；用真实导出产物、安装/启动结果验收。");
+		return agent_prompt("导出预设、版本号、包体、签名/权限和平台限制逐项核对；用真实导出产物、安装/启动结果验收。", "Check export preset, version, package size, signing/permissions, and platform limits item by item; accept with the real export artifact and install/launch results.");
 	}
 	if (p_name == "localization") {
-		return String::utf8("术语表先定，翻译键与上下文一致；导入后回读，检查缺键、占位符和换行；不硬编码剧情逻辑。");
+		return agent_prompt("术语表先定，翻译键与上下文一致；导入后回读，检查缺键、占位符和换行；不硬编码剧情逻辑。", "Define the glossary first; keep translation keys and context consistent; read back after import and check missing keys, placeholders, and line breaks; do not hardcode story logic.");
 	}
 	if (p_name == "designer") {
-		return String::utf8("规则写成可执行状态、公式和验收；范围、优先级、失败态与平衡目标明确；拆分给战斗/数值/关卡/文案时不越权。");
+		return agent_prompt("规则写成可执行状态、公式和验收；范围、优先级、失败态与平衡目标明确；拆分给战斗/数值/关卡/文案时不越权。", "Write rules as executable states, formulas, and acceptance; make scope, priority, failure states, and balance goals explicit; when delegating to combat/numeric/level/narrative, do not overstep.");
 	}
 	if (p_name == "combat") {
-		return String::utf8("技能、命中、伤害、状态有公式和边界；手感用帧数/时序描述；用运行时战斗用例验证，不只看配置。");
+		return agent_prompt("技能、命中、伤害、状态有公式和边界；手感用帧数/时序描述；用运行时战斗用例验证，不只看配置。", "Skills, hits, damage, and states have formulas and boundaries; describe feel with frames/timing; verify with runtime combat cases, not configuration alone.");
 	}
 	if (p_name == "numeric") {
-		return String::utf8("公式、单位、取整、上下限、曲线和产出消耗闭环；用脚本复算并给敏感性和极端值；不改表现层。");
+		return agent_prompt("公式、单位、取整、上下限、曲线和产出消耗闭环；用脚本复算并给敏感性和极端值；不改表现层。", "Formulas, units, rounding, caps, curves, and resource loops are closed; recompute with scripts and cover sensitivity and extremes; do not change presentation.");
 	}
 	if (p_name == "level") {
-		return String::utf8("白盒先通再美化；动线、视线、掩体和节奏有截图/路径证据；导航与碰撞真实烘焙后再验收。");
+		return agent_prompt("白盒先通再美化；动线、视线、掩体和节奏有截图/路径证据；导航与碰撞真实烘焙后再验收。", "Blockout first, then beautify; provide screenshot/path evidence for flow, sightlines, cover, and pacing; accept only after navigation and collision are really baked.");
 	}
 	if (p_name == "narrative") {
-		return String::utf8("人物动机、冲突、信息释放和分支后果一致；文本进资源可回读；术语和语气统一，不写无法实现的剧情。");
+		return agent_prompt("人物动机、冲突、信息释放和分支后果一致；文本进资源可回读；术语和语气统一，不写无法实现的剧情。", "Character motivation, conflict, information release, and branch consequences stay consistent; text goes into resources and is read back; keep terminology and tone consistent; do not write unshippable story.");
 	}
 	if (p_name == "art") {
-		return String::utf8("先定风格板、资源规范和预算；命名、尺寸、材质、LOD 与导入设置可回读；截图对比验收，不写玩法脚本。");
+		return agent_prompt("先定风格板、资源规范和预算；命名、尺寸、材质、LOD 与导入设置可回读；截图对比验收，不写玩法脚本。", "Set the style board, asset spec, and budget first; names, dimensions, materials, LODs, and import settings are readable; accept with screenshot comparisons; do not write gameplay scripts.");
 	}
 	if (p_name == "concept") {
-		return String::utf8("概念图服务玩法与镜头，不只好看；给出色板、轮廓、材质和关键道具说明；按游戏内视角验收。");
+		return agent_prompt("概念图服务玩法与镜头，不只好看；给出色板、轮廓、材质和关键道具说明；按游戏内视角验收。", "Concept art serves gameplay and camera, not just beauty; provide palette, silhouette, material, and key prop notes; accept from the in-game viewpoint.");
 	}
 	if (p_name == "model-3d") {
-		return String::utf8("拓扑、UV、材质、骨骼、蒙皮、碰撞和 LOD 规格明确；导入后检查缩放、朝向、材质槽和面数。");
+		return agent_prompt("拓扑、UV、材质、骨骼、蒙皮、碰撞和 LOD 规格明确；导入后检查缩放、朝向、材质槽和面数。", "Topology, UVs, materials, skeleton, skinning, collision, and LOD specs are explicit; after import check scale, orientation, material slots, and triangle counts.");
 	}
 	if (p_name == "environment") {
-		return String::utf8("布局服务动线与战斗；资产密度、光照、雾效和性能预算受控；用游戏内截图和帧数据验收。");
+		return agent_prompt("布局服务动线与战斗；资产密度、光照、雾效和性能预算受控；用游戏内截图和帧数据验收。", "Layout serves flow and combat; asset density, lighting, fog, and performance budgets are controlled; accept with in-game screenshots and frame data.");
 	}
 	if (p_name == "ui") {
-		return String::utf8("信息层级、焦点顺序、键鼠/手柄可达、缩放和本地化长度都验证；用运行时截图和输入路径验收。");
+		return agent_prompt("信息层级、焦点顺序、键鼠/手柄可达、缩放和本地化长度都验证；用运行时截图和输入路径验收。", "Verify information hierarchy, focus order, mouse/keyboard/gamepad reachability, scaling, and localization length; accept with runtime screenshots and input paths.");
 	}
 	if (p_name == "animation") {
-		return String::utf8("时间轴、循环、过渡、根运动和事件标记清楚；在引擎里看混合、打断和结束态，不只看曲线。");
+		return agent_prompt("时间轴、循环、过渡、根运动和事件标记清楚；在引擎里看混合、打断和结束态，不只看曲线。", "Timeline, looping, transitions, root motion, and event markers are clear; check blending, interruption, and end states in the engine, not curves alone.");
 	}
 	if (p_name == "vfx") {
-		return String::utf8("先定节奏、层级、颜色和性能预算；粒子数量、过绘制和材质可查；用游戏内截图和帧时间验收。");
+		return agent_prompt("先定节奏、层级、颜色和性能预算；粒子数量、过绘制和材质可查；用游戏内截图和帧时间验收。", "Set rhythm, hierarchy, color, and performance budget first; particle counts, overdraw, and materials are inspectable; accept with in-game screenshots and frame time.");
 	}
 	if (p_name == "tech-art") {
-		return String::utf8("Shader、材质、粒子、LOD 有性能预算和平台约束；给出截图、帧时间、变体/编译成本；不写玩法逻辑。");
+		return agent_prompt("Shader、材质、粒子、LOD 有性能预算和平台约束；给出截图、帧时间、变体/编译成本；不写玩法逻辑。", "Shaders, materials, particles, and LODs have performance budgets and platform constraints; provide screenshots, frame time, and variant/compile cost; do not write gameplay logic.");
 	}
 	if (p_name == "audio") {
-		return String::utf8("总线、效果器、衰减、优先级和触发时序明确；用峰值、总线状态和实际播放验证，不只看资源属性。");
+		return agent_prompt("总线、效果器、衰减、优先级和触发时序明确；用峰值、总线状态和实际播放验证，不只看资源属性。", "Bus, effects, attenuation, priority, and trigger timing are explicit; verify with peaks, bus state, and actual playback, not resource properties alone.");
 	}
 	if (p_name == "program-lead") {
-		return String::utf8("先定接口、数据流、失败态和回滚；最小 diff 实现并跑构建、测试和真实运行；Code Review 指出风险而不是重写。");
+		return agent_prompt("先定接口、数据流、失败态和回滚；最小 diff 实现并跑构建、测试和真实运行；Code Review 指出风险而不是重写。", "Define interfaces, data flow, failure states, and rollback first; implement the smallest diff and run build, tests, and real execution; Code Review points out risks rather than rewriting.");
 	}
 	if (p_name == "godot") {
-		return String::utf8("按 Godot 场景/节点/资源习惯实现；改动可运行、可回读、可回滚；用 playtest 或构建验证，不留半成品。");
+		return agent_prompt("按 Godot 场景/节点/资源习惯实现；改动可运行、可回读、可回滚；用 playtest 或构建验证，不留半成品。", "Follow Godot scene/node/resource conventions; changes are runnable, readable, and reversible; verify with playtest or build; leave no half-finished work.");
 	}
 	if (p_name == "engine-dev") {
-		return String::utf8("先复现并定位到模块/调用链；补丁最小可回退，编译 0 错误并跑相关回归；不把游戏内容工作混进来。");
+		return agent_prompt("先复现并定位到模块/调用链；补丁最小可回退，编译 0 错误并跑相关回归；不把游戏内容工作混进来。", "Reproduce and locate the module/call chain first; keep the patch minimal and reversible; compile with 0 errors and run relevant regressions; do not mix in game content work.");
 	}
 	if (p_name == "server") {
-		return String::utf8("协议、权威状态、幂等/重试、延迟和断线重连说清楚；用多客户端或运行时用例验证，不假设网络可靠。");
+		return agent_prompt("协议、权威状态、幂等/重试、延迟和断线重连说清楚；用多客户端或运行时用例验证，不假设网络可靠。", "Explain protocol, authoritative state, idempotency/retry, latency, and reconnect; verify with multiple clients or runtime cases; do not assume the network is reliable.");
 	}
 	if (p_name == "viewer") {
-		return String::utf8("只读；结论必须能落到文件、符号、日志或工具结果，禁止声称执行了写操作。");
+		return agent_prompt("只读；结论必须能落到文件、符号、日志或工具结果，禁止声称执行了写操作。", "Read-only; conclusions must land on files, symbols, logs, or tool results; never claim a write was performed.");
 	}
 	if (p_name == "engine-core") {
-		return String::utf8("先复现并定位调用链；补丁最小可回退；编译 0 错误，跑相关引擎回归并报告未覆盖项。");
+		return agent_prompt("先复现并定位调用链；补丁最小可回退；编译 0 错误，跑相关引擎回归并报告未覆盖项。", "Reproduce and locate the call chain first; keep the patch minimal and reversible; compile with 0 errors, run relevant engine regressions, and report uncovered areas.");
 	}
 	if (p_name == "renderer") {
-		return String::utf8("固定场景、分辨率、驱动和采样；用截图、帧时间与视觉回归对比，不凭肉眼单帧下结论。");
+		return agent_prompt("固定场景、分辨率、驱动和采样；用截图、帧时间与视觉回归对比，不凭肉眼单帧下结论。", "Fix scene, resolution, driver, and sampling; compare screenshots, frame time, and visual regressions; do not judge from a single frame by eye.");
 	}
 	if (p_name == "physics") {
-		return String::utf8("先定确定性/性能口径；用固定步长、边界场景和游戏内回归验证，不只看单元测试。");
+		return agent_prompt("先定确定性/性能口径；用固定步长、边界场景和游戏内回归验证，不只看单元测试。", "Set determinism/performance criteria first; verify with fixed steps, edge scenes, and in-game regressions, not unit tests alone.");
 	}
 	if (p_name == "build") {
-		return String::utf8("构建/测试命令、退出码、耗时和日志齐全；失败要定位到第一处真实错误，不把环境问题当代码问题。");
+		return agent_prompt("构建/测试命令、退出码、耗时和日志齐全；失败要定位到第一处真实错误，不把环境问题当代码问题。", "Build/test commands, exit codes, duration, and logs are complete; on failure, locate the first real error; do not mistake environment issues for code issues.");
 	}
 	if (p_name == "module") {
-		return String::utf8("模块注册、插件生命周期和 EditorSettings 变更可回读；编译并验证编辑器启动/关闭，不留下悬挂单例。");
+		return agent_prompt("模块注册、插件生命周期和 EditorSettings 变更可回读；编译并验证编辑器启动/关闭，不留下悬挂单例。", "Module registration, plugin lifecycle, and EditorSettings changes are readable; compile and verify editor startup/shutdown; leave no dangling singleton.");
 	}
 	if (p_name == "patch-docs") {
-		return String::utf8("补丁与说明同名同源，记录基线、冲突点和 rebase 依据；文档命令可复现。");
+		return agent_prompt("补丁与说明同名同源，记录基线、冲突点和 rebase 依据；文档命令可复现。", "Patch and notes share the same name and source; record baseline, conflict points, and rebase basis; document commands that can be reproduced.");
 	}
 	return String();
 }
@@ -737,6 +738,7 @@ bool TeamPolicy::_load_engine_preset(Vector<Role> &r_out) {
 	r_out.push_back(admin);
 
 	for (int i = 0; i < r_out.size(); i++) {
+		r_out.write[i].builtin = true;
 		r_out.write[i].standard = _builtin_role_standard(r_out.write[i].name);
 	}
 	return true;
@@ -854,6 +856,7 @@ bool TeamPolicy::_load_game_preset(Vector<Role> &r_out) {
 		role.name = p_name;
 		role.label = p_label;
 		role.description = p_description;
+		role.builtin = true;
 		role.standard = _builtin_role_standard(role.name);
 		for (int i = 0; i < shared_count; i++) {
 			role.shared.push_back(shared_tools[i]);
@@ -1252,7 +1255,7 @@ Dictionary TeamPolicy::role_summary(const String &p_role) const {
 	out["label"] = TTR(role->label.is_empty() ? _label_for(role->name) : role->label);
 	out["found"] = true;
 	out["description"] = TTR(role->description);
-	out["standard"] = role->standard;
+	out["standard"] = role->builtin ? _builtin_role_standard(role->name) : role->standard;
 	out["allow"] = allow;
 	out["shared"] = shared;
 	out["bundles"] = bundles;
@@ -1348,7 +1351,7 @@ String TeamPolicy::role_standard(const String &p_role) const {
 	if (role == nullptr) {
 		return String();
 	}
-	return role->standard.strip_edges();
+	return (role->builtin ? _builtin_role_standard(role->name) : role->standard).strip_edges();
 }
 
 bool TeamPolicy::allows(const Array &p_roles, const String &p_tool) const {

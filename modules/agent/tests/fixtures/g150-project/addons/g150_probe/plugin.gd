@@ -118,6 +118,8 @@ func _run() -> void:
 	_check(not viewer_tools.has("agent.spawn"), "spawn_tool_viewer_hidden", viewer_tools)
 
 	var caps := _tool_capabilities(host, session_id, ["admin"], true)
+	var admin_readonly := _tool_names(host, session_id, ["admin"], true)
+	print("G150_ADMIN_READONLY_TOOL_NAMES=", JSON.stringify(admin_readonly))
 	var all_read_only := true
 	for name in caps:
 		if not String(caps[name]).ends_with(".read"):

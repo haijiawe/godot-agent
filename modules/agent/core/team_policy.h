@@ -61,6 +61,10 @@ public:
 		// so child prompts say what a finished deliverable must contain, not
 		// only which area the role owns. Custom JSON policies may set it too.
 		String standard;
+		// Built-in pack roles keep their standard as a bilingual prompt pair and
+		// resolve it on every read, because the editor locale may initialize
+		// after the policy is loaded. Custom JSON roles store literal text.
+		bool builtin = false;
 		// `allow` is the composed runtime whitelist. The three fields below keep
 		// the authoring layers visible: every game-team job gets `shared`, then
 		// the bundles it named, and `exclusive` lists tools its owned bundles

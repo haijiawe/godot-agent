@@ -2,6 +2,7 @@
 
 #include <cstring>
 
+#include "core/agent_prompt.h"
 #include "core/config/engine.h"
 #include "core/config/project_settings.h"
 #include "core/core_bind.h"
@@ -1996,7 +1997,7 @@ void AgentHost::_bind_methods() {
 	ClassDB::bind_method(D_METHOD("list_tools_for_role", "session_id", "role"), &AgentHost::list_tools_for_role);
 	ClassDB::bind_method(D_METHOD("list_tools_for_roles", "session_id", "roles", "read_only"), &AgentHost::list_tools_for_roles, DEFVAL(false));
 	ClassDB::bind_method(D_METHOD("is_tool_read_only", "tool"), &AgentHost::is_tool_read_only);
-	ClassDB::bind_method(D_METHOD("llm_subagent_spawn", "chat_id", "session_id", "task", "roles", "max_steps", "timeout_ms", "team_mode", "write_enabled", "write_tools", "write_paths"), &AgentHost::llm_subagent_spawn, DEFVAL(Array()), DEFVAL(12), DEFVAL(300000), DEFVAL(false), DEFVAL(false), DEFVAL(Array()), DEFVAL(Array()));
+	ClassDB::bind_method(D_METHOD("llm_subagent_spawn", "chat_id", "session_id", "task", "roles", "max_steps", "timeout_ms", "team_mode", "write_enabled", "write_tools", "write_paths", "display_task"), &AgentHost::llm_subagent_spawn, DEFVAL(Array()), DEFVAL(12), DEFVAL(300000), DEFVAL(false), DEFVAL(false), DEFVAL(Array()), DEFVAL(Array()), DEFVAL(String()));
 	ClassDB::bind_method(D_METHOD("llm_subagent_wait", "chat_id", "child_id"), &AgentHost::llm_subagent_wait);
 	ClassDB::bind_method(D_METHOD("llm_subagent_wait_for", "chat_id", "child_id", "timeout_ms"), &AgentHost::llm_subagent_wait_for, DEFVAL(0));
 	ClassDB::bind_method(D_METHOD("llm_subagent_cancel", "chat_id", "child_id", "reason"), &AgentHost::llm_subagent_cancel, DEFVAL(String()));
@@ -3502,12 +3503,15 @@ Dictionary AgentHost::work_mode_state() const {
 
 String AgentHost::work_mode_prompt() const {
 	if (work_mode == "game") {
-		return String::utf8("当前工作模式：游戏开发。主代理先和用户聊清需求；只读检查可自己做，涉及主策划、战斗、数值、关卡、文案、主美术、原画、3D、场景、UI/UX、动画、特效、技术美术、音频、程序、引擎、服务端、测试、构建发布、本地化等具体工作时，按岗位派给团队子代理；跨岗位任务拆成多个有边界和验收的子任务。不要主动修改 Godot 引擎源码。");
+		return agent_prompt("当前工作模式：游戏开发。主代理先和用户聊清需求；只读检查可自己做，涉及主策划、战斗、数值、关卡、文案、主美术、原画、3D、场景、UI/UX、动画、特效、技术美术、音频、程序、引擎、服务端、测试、构建发布、本地化等具体工作时，按岗位派给团队子代理；跨岗位任务拆成多个有边界和验收的子任务。不要主动修改 Godot 引擎源码。",
+				"Current work mode: game development. The main agent clarifies requirements with the user first; read-only inspection can be done directly. For concrete work in design, combat, numeric, level, narrative, art, concept, 3D, environment, UI/UX, animation, VFX, technical art, audio, programming, engine, server, QA, build/release, or localization, dispatch to team subagents by role; split cross-role work into bounded subtasks with acceptance criteria. Do not modify Godot engine source unless asked.");
 	}
 	if (work_mode == "engine") {
-		return String::utf8("当前工作模式：引擎开发。目标是改造或优化 Godot 引擎与模块：先读源码和复现，再写补丁/wrapper，编译并跑回归；不要把时间花在无关的游戏内容制作上。");
+		return agent_prompt("当前工作模式：引擎开发。目标是改造或优化 Godot 引擎与模块：先读源码和复现，再写补丁/wrapper，编译并跑回归；不要把时间花在无关的游戏内容制作上。",
+				"Current work mode: engine development. The goal is to change or optimize the Godot engine and modules: read the source and reproduce first, then write a patch/wrapper, compile, and run regressions; do not spend time on unrelated game content.");
 	}
-	return String::utf8("当前工作模式：项目策略。团队角色与工具范围跟随项目自己的 .agent/team_policy.json。");
+	return agent_prompt("当前工作模式：项目策略。团队角色与工具范围跟随项目自己的 .agent/team_policy.json。",
+			"Current work mode: project policy. Team roles and tool scopes follow the project's .agent/team_policy.json.");
 }
 
 Dictionary AgentHost::set_work_mode(const String &p_mode) {
@@ -3792,59 +3796,64 @@ String AgentHost::_team_task_prompt(const String &p_role, const String &p_task, 
 	const Dictionary role_info = team_policy.role_summary(p_role);
 	const String label = String(role_info.get("label", team_policy.role_label(p_role)));
 	String role_description = String(role_info.get("description", "")).strip_edges();
-	const String role_prefix = label + String::utf8("：");
+	const String role_prefix = label + agent_prompt("：", ": ");
 	if (role_description.begins_with(role_prefix)) {
 		role_description = role_description.substr(role_prefix.length()).strip_edges();
 	} else {
 		// A few descriptions lead with an older short name (for example
 		// "测试：" vs label "测试（QA）"). Drop that one leading label so the
 		// prompt does not repeat the role name twice.
-		const int colon = role_description.find(String::utf8("："));
+		const int colon = role_description.find(agent_prompt("：", ": "));
 		if (colon > 0 && colon <= 20) {
 			role_description = role_description.substr(colon + 1).strip_edges();
 		}
 	}
 	// The template below adds the sentence-ending full stop. Descriptions
 	// already carry one, so trim it here to avoid "职责：……。。".
-	role_description = role_description.trim_suffix(String::utf8("。")).strip_edges();
+	role_description = role_description.trim_suffix(agent_prompt("。", ".")).strip_edges();
 	const bool full_access = is_full_access();
 	String mode_text;
 	if (full_access) {
-		mode_text = String::utf8("这是一次全权开发任务：可以直接使用全部工具，不需要逐次确认，也没有角色工具白名单；像项目开发者一样调查、修改、构建和验证。");
+		mode_text = agent_prompt("这是一次全权开发任务：可以直接使用全部工具，不需要逐次确认，也没有角色工具白名单；像项目开发者一样调查、修改、构建和验证。",
+				"This is a full-access development task: all tools are available without per-call confirmation, and there is no role tool allowlist; investigate, modify, build, and verify like a project developer.");
 	} else if (p_write) {
 		String tools_text;
 		for (int t = 0; t < p_write_tools.size(); t++) {
 			if (!tools_text.is_empty()) {
-				tools_text += String::utf8("、");
+				tools_text += agent_prompt("、", ", ");
 			}
 			tools_text += String(p_write_tools[t]);
 		}
 		String paths_text;
 		for (int p = 0; p < p_write_paths.size(); p++) {
 			if (!paths_text.is_empty()) {
-				paths_text += String::utf8("、");
+				paths_text += agent_prompt("、", ", ");
 			}
 			paths_text += String(p_write_paths[p]);
 		}
-		mode_text = vformat(String::utf8("这是一次受控写任务：只允许使用白名单写工具（%s），只允许写白名单路径（%s）。每一次写调用都会暂停，必须等负责人批准；被拒绝就停止，不能换工具或路径绕开。完成后必须回读并报告真实落盘证据。"),
-				tools_text.is_empty() ? String::utf8("角色策略允许的写工具") : tools_text,
-				paths_text.is_empty() ? String::utf8("项目沙箱内路径") : paths_text);
+		mode_text = vformat(agent_prompt("这是一次受控写任务：只允许使用白名单写工具（%s），只允许写白名单路径（%s）。每一次写调用都会暂停，必须等负责人批准；被拒绝就停止，不能换工具或路径绕开。完成后必须回读并报告真实落盘证据。",
+									 "This is a controlled-write task: only the allowlisted write tools (%s) and allowlisted paths (%s) may be used. Every write call pauses for lead approval; if rejected, stop and do not switch tools or paths to bypass it. After finishing, read back and report real on-disk evidence."),
+				tools_text.is_empty() ? agent_prompt("角色策略允许的写工具", "write tools allowed by the role policy") : tools_text,
+				paths_text.is_empty() ? agent_prompt("项目沙箱内路径", "paths inside the project sandbox") : paths_text);
 	} else {
-		mode_text = String::utf8("这是一次只读专项任务：不要修改文件，不要执行写工具。");
+		mode_text = agent_prompt("这是一次只读专项任务：不要修改文件，不要执行写工具。",
+				"This is a read-only inspection task: do not modify files and do not run write tools.");
 	}
 	String standard = team_policy.role_standard(p_role).strip_edges();
 	if (standard.is_empty()) {
-		standard = String::utf8("结论能落到真实工具结果或文件/行；改动最小可回退；区分事实、推断和未验证项。");
+		standard = agent_prompt("结论能落到真实工具结果或文件/行；改动最小可回退；区分事实、推断和未验证项。",
+				"Conclusions must land on real tool results or file/line evidence; keep changes minimal and reversible; separate facts, inferences, and unverified items.");
 	}
-	standard = standard.trim_suffix(String::utf8("。")).strip_edges();
+	standard = standard.trim_suffix(agent_prompt("。", ".")).strip_edges();
 	const String action_text = full_access
-			? String::utf8("请直接推进实现与验证，不要停在建议。")
-			: (p_write ? String::utf8("请按白名单完成改动并回读验证，不要越权或绕行。")
-						: String::utf8("请只读检查，结论必须有证据，不要修改文件或执行写工具。"));
+			? agent_prompt("请直接推进实现与验证，不要停在建议。", "Proceed directly with implementation and verification; do not stop at suggestions.")
+			: (p_write ? agent_prompt("请按白名单完成改动并回读验证，不要越权或绕行。", "Complete the change within the whitelist and read it back to verify; do not exceed or bypass it.")
+						: agent_prompt("请只读检查，结论必须有证据，不要修改文件或执行写工具。", "Perform a read-only inspection; every conclusion needs evidence; do not modify files or run write tools."));
 	const String work_mode_text = work_mode_prompt();
-	return work_mode_text + "\n" + vformat(String::utf8("你是“%s”的%s。\n职责：%s。\n完成标准：%s。\n工作方法：先读现状和约束，遵循项目现有结构、命名与风格；不能把“调用了工具”当成“已经生效”。\n%s\n%s\n报告要求：结论先行，列出实际使用的工具证据、改动或发现、验证命令与结果、未验证项和风险；最后给负责人（%s）下一步建议。\n\n任务：\n%s"),
+	return work_mode_text + "\n" + vformat(agent_prompt("你是“%s”的%s。\n职责：%s。\n完成标准：%s。\n工作方法：先读现状和约束，遵循项目现有结构、命名与风格；不能把“调用了工具”当成“已经生效”。\n%s\n%s\n报告要求：结论先行，列出实际使用的工具证据、改动或发现、验证命令与结果、未验证项和风险；最后给负责人（%s）下一步建议。\n\n任务：\n%s",
+												 "You are %2$s on \"%1$s\".\nRole: %3$s.\nDefinition of done: %4$s.\nMethod: read the current state and constraints first; follow the project's existing structure, naming, and style; do not treat \"I called a tool\" as \"it took effect\".\n%5$s\n%6$s\nReport: lead with the conclusion; list the tool evidence actually used, changes or findings, verification commands and results, unverified items and risks; end with next steps for the lead (%7$s).\n\nTask:\n%8$s"),
 			team_name, label,
-			role_description.is_empty() ? String::utf8("按角色策略完成本职能") : role_description,
+			role_description.is_empty() ? agent_prompt("按角色策略完成本职能", "Fulfill this function according to the role policy.") : role_description,
 			standard, mode_text, action_text, lead_label, p_task);
 }
 

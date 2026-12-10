@@ -299,10 +299,26 @@ def run(exe: Path, keep: bool, timeout: float) -> None:
             raise RuntimeError(f"child lost workspace_read: {child_tools}")
         if "workspace_apply_patch" in child_tools or "agent_spawn" in child_tools:
             raise RuntimeError(f"child tool list leaked a write/orchestration tool: {child_tools}")
-        # Admin's read-only subset is 34 tools in this fixture. A smaller list
-        # means the first request fell back to default_role (viewer, 7 tools).
-        if len(child_tools) != 34:
-            raise RuntimeError(f"child tool list is not admin's read-only subset: {len(child_tools)} {child_tools}")
+        # Compare against the live admin read-only list instead of a hardcoded
+        # count: the tool registry grows over time, and a stale number turns a
+        # correct child into a false failure.
+        expected_tools = None
+        for line in output.splitlines():
+            if line.startswith("G150_ADMIN_READONLY_TOOL_NAMES="):
+                expected_tools = json.loads(line.split("=", 1)[1])
+                break
+        if not isinstance(expected_tools, list):
+            raise RuntimeError("probe did not report the admin read-only tool list")
+        # The host registry uses dotted names; the OpenAI request schema uses
+        # underscore names. Normalize before comparing the two surfaces.
+        expected_tools = [name.replace(".", "_") for name in expected_tools]
+        if set(child_tools) != set(expected_tools):
+            missing = sorted(set(expected_tools) - set(child_tools))
+            extra = sorted(set(child_tools) - set(expected_tools))
+            raise RuntimeError(
+                f"child tool list is not admin's read-only subset: "
+                f"child={len(child_tools)} admin={len(expected_tools)} missing={missing} extra={extra}"
+            )
 
         child_write = _request_for("G150_CHILD_WRITE")
         write_tools = _tool_names(child_write)

@@ -116,6 +116,8 @@ REQUIRED = [
     "workbench_role_select_present",
     "workbench_role_ids_hidden",
     "workbench_role_labels_chinese",
+    "work_mode_prompt_locale",
+    "role_standard_locale",
 ]
 
 

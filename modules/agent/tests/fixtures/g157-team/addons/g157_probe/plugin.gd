@@ -17,6 +17,14 @@ func _check(condition: bool, name: String, detail: Variant = {}) -> void:
 		print("G157_FAIL=", name, " ", JSON.stringify(detail))
 
 
+func _has_cjk(text: String) -> bool:
+	for i in text.length():
+		var code := text.unicode_at(i)
+		if code >= 0x4E00 and code <= 0x9FFF:
+			return true
+	return false
+
+
 func _find_control(node: Node, wanted: String) -> Node:
 	if node == null:
 		return null
@@ -159,6 +167,15 @@ func _run() -> void:
 	probe_chat_id = String(host.llm_chats().get("active_id", ""))
 	_check(not probe_session_id.is_empty(), "session_present", snapshot)
 	_check(not probe_chat_id.is_empty(), "chat_present")
+	var ui_is_chinese := String(TranslationServer.get_tool_locale()).begins_with("zh")
+	var mode_prompt: String = host.work_mode_prompt()
+	_check(_has_cjk(mode_prompt) == ui_is_chinese, "work_mode_prompt_locale", mode_prompt)
+	var engine_standard := ""
+	for row in policy.get("roles", []):
+		if String(row.get("name", "")) == "engine-core":
+			engine_standard = String(row.get("standard", ""))
+	_check(not engine_standard.is_empty() and _has_cjk(engine_standard) == ui_is_chinese,
+			"role_standard_locale", engine_standard)
 	if probe_session_id.is_empty() or probe_chat_id.is_empty():
 		_finish(2)
 		return

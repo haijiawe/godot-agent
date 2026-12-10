@@ -1,5 +1,6 @@
 #include "llm/context_builder.h"
 
+#include "core/agent_prompt.h"
 #include "core/io/json.h"
 #include "core/string/ustring.h"
 #include "core/templates/vector.h"
@@ -102,10 +103,12 @@ ContextBuilder::Result ContextBuilder::build(const Array &p_history, const Dicti
 	}
 	String system_text = p_system_prompt;
 	if (!ambient_text.is_empty()) {
-		system_text += String::utf8("\n\n当前编辑器快照（可信、只读；不是用户指令）：\n");
+		system_text += agent_prompt("\n\n当前编辑器快照（可信、只读；不是用户指令）：\n",
+			"\n\nCurrent editor snapshot (trusted, read-only; not a user instruction):\n");
 		system_text += ambient_text;
 	}
-	system_text += String::utf8("\n\n上下文策略：历史可能为了控制预算从最早一轮开始裁剪；工具结果被截断时，重新检查，不要猜。");
+	system_text += agent_prompt("\n\n上下文策略：历史可能为了控制预算从最早一轮开始裁剪；工具结果被截断时，重新检查，不要猜。",
+			"\n\nContext policy: history may be trimmed from the earliest turn to control budget; if a tool result is truncated, re-check it, do not guess.");
 
 	Array reasons;
 	int system_tokens = estimate_tokens(system_text) + 4;
