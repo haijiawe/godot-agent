@@ -24755,6 +24755,42 @@ msgstr "模型"
 msgid "Mode & Cache"
 msgstr "模式与缓存"
 
+msgid "Appearance"
+msgstr "外观"
+
+msgid "Graphite"
+msgstr "石墨"
+
+msgid "Starry Night"
+msgstr "星野"
+
+msgid "Deep Ocean"
+msgstr "深海"
+
+msgid "Sakura Night"
+msgstr "樱夜"
+
+msgid "Graphite keeps the dock static; the other themes add a slow animated backdrop behind the conversation."
+msgstr "石墨保持静态；其他主题会在对话背后加入缓慢流动的动态背景。"
+
+msgid "Theme changes apply immediately."
+msgstr "主题切换会立即生效。"
+
+msgid "Live theme preview"
+msgstr "主题实时预览"
+
+msgid "Static surfaces for long editing sessions; the action accent stays blue."
+msgstr "长时间编辑也保持静态的中性面板，操作强调色仍为蓝色。"
+
+msgid "An indigo sky with twinkling stars, soft nebulae and a slow meteor."
+msgstr "靛蓝夜空、闪烁星点、柔和星云，偶尔有一道缓慢划过的流星。"
+
+msgid "Deep teal water with caustic light, rising bubbles and slow waves."
+msgstr "深青海水、摇曳水光、上浮气泡，以及缓缓起伏的波浪。"
+
+msgid "A plum dusk with a pale moon and drifting sakura petals."
+msgstr "梅紫色黄昏、淡月，以及随风飘落的樱花瓣。"
+
 msgid "Built-in provider catalog, or Custom Endpoint for any OpenAI / Anthropic-compatible service."
 msgstr "内置提供商目录，或“自定义接口”接入任意 OpenAI / Anthropic 兼容服务。"
 

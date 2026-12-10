@@ -48,6 +48,7 @@ namespace agent {
 
 class AgentHost;
 class AgentExecutionOverlay;
+class AgentAtmosphere;
 struct LlmProviderInfo;
 
 // The Workbench is intentionally a thin view: it owns no tool registry, no HTTP
@@ -110,6 +111,9 @@ class AgentDock : public EditorDock {
 	Button *new_chat_button = nullptr;
 	Button *header_settings = nullptr;
 	MenuButton *header_more = nullptr;
+	PanelContainer *header_panel = nullptr;
+	AgentAtmosphere *atmosphere = nullptr;
+	int ui_theme_id = 0;
 
 	RichTextLabel *chat_view = nullptr;
 	ScrollContainer *chat_body_scroll = nullptr;
@@ -340,6 +344,11 @@ class AgentDock : public EditorDock {
 	AcceptDialog *settings_dialog = nullptr;
 	AcceptDialog *models_dialog = nullptr;
 	TabContainer *settings_tabs = nullptr;
+	OptionButton *ui_theme_select = nullptr;
+	PanelContainer *theme_preview_panel = nullptr;
+	AgentAtmosphere *theme_preview_atmosphere = nullptr;
+	Label *theme_preview_title = nullptr;
+	Label *theme_preview_desc = nullptr;
 	OptionButton *provider_select = nullptr;
 	OptionButton *provider_api_style_select = nullptr;
 	LineEdit *provider_key_edit = nullptr;
@@ -556,6 +565,9 @@ private:
 	void _toggle_context();
 	void _render_context(AgentHost *p_host);
 	void _open_settings();
+	void _sync_theme_from_settings();
+	void _apply_ui_theme(int p_theme, bool p_persist);
+	void _on_ui_theme_selected(int p_index);
 	void _open_models_dialog();
 	void _open_chat_model_popup();
 	void _populate_chat_model_list(const String &p_filter);

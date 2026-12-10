@@ -45,6 +45,7 @@
 #include "scene/gui/item_list.h"
 #include "scene/gui/label.h"
 #include "scene/gui/line_edit.h"
+#include "scene/gui/margin_container.h"
 #include "scene/gui/menu_button.h"
 #include "scene/gui/option_button.h"
 #include "scene/gui/panel_container.h"
@@ -1177,6 +1178,36 @@ static const Color kAgentBorder(0.224f, 0.238f, 0.263f);
 static const Color kAgentText(0.905f, 0.914f, 0.933f);
 static const Color kAgentMuted(0.615f, 0.647f, 0.705f);
 static const Color kAgentAccent(0.392f, 0.654f, 1.0f);
+
+// The atmosphere themes keep the neutral editor surfaces readable and only
+// shift the live accent. Graphite is the same static dock users already know.
+static const char *kAgentThemeIds[] = { "graphite", "starry", "ocean", "sakura" };
+
+static int _agent_theme_index(const String &p_id) {
+	for (int i = 0; i < 4; i++) {
+		if (p_id == kAgentThemeIds[i]) {
+			return i;
+		}
+	}
+	return 0;
+}
+
+static String _agent_theme_id(int p_index) {
+	return kAgentThemeIds[CLAMP(p_index, 0, 3)];
+}
+
+static Color _agent_theme_accent(int p_index) {
+	switch (p_index) {
+		case 1:
+			return Color(0.66f, 0.52f, 1.0f);
+		case 2:
+			return Color(0.20f, 0.84f, 0.78f);
+		case 3:
+			return Color(1.0f, 0.58f, 0.78f);
+		default:
+			return kAgentAccent;
+	}
+}
 // Semantic colors from the cockpit mockup. The empty state and composer use
 // them to break up the neutral editor chrome; they are deliberately brighter
 // than the panel surfaces so a glance finds the next action.
@@ -1415,6 +1446,306 @@ static Ref<Theme> _make_agent_theme() {
 	theme->set_color("font_color", "AcceptDialog", kAgentText);
 	return theme;
 }
+
+// The dock's animated atmosphere is deliberately a separate Control: it owns
+// no layout and never takes input. The dock inserts it into the content stack
+// after the page box, while the history drawer and native popups are added
+// later and therefore stay above it.
+class AgentAtmosphere : public Control {
+public:
+	enum Mode {
+		MODE_NONE = 0,
+		MODE_STARRY = 1,
+		MODE_OCEAN = 2,
+		MODE_SAKURA = 3,
+	};
+
+private:
+	struct Star {
+		Vector2 position;
+		float phase = 0.0f;
+		float speed = 1.0f;
+		float radius = 1.0f;
+		Color color;
+	};
+	struct Bubble {
+		float x = 0.0f;
+		float phase = 0.0f;
+		float speed = 0.1f;
+		float radius = 2.0f;
+	};
+	struct Petal {
+		float x = 0.0f;
+		float phase = 0.0f;
+		float speed = 0.1f;
+		float size = 4.0f;
+	};
+
+	int mode = MODE_NONE;
+	float elapsed = 0.0f;
+	Vector<Star> stars;
+	Vector<Bubble> bubbles;
+	Vector<Petal> petals;
+
+	static float _hash01(int p_index, int p_salt) {
+		return float(Math::fposmod(Math::sin(p_index * 12.9898f + p_salt * 78.233f) * 43758.5453f, 1.0f));
+	}
+
+	void _regenerate() {
+		stars.clear();
+		bubbles.clear();
+		petals.clear();
+		if (mode == MODE_STARRY) {
+			const Color palette[4] = {
+				Color(0.78f, 0.86f, 1.0f),
+				Color(1.0f, 0.88f, 0.70f),
+				Color(0.72f, 0.62f, 1.0f),
+				Color(0.88f, 0.96f, 1.0f),
+			};
+			for (int i = 0; i < 76; i++) {
+				Star star;
+				star.position = Vector2(_hash01(i, 1), _hash01(i, 2));
+				star.phase = _hash01(i, 3) * float(Math::TAU);
+				star.speed = 0.45f + _hash01(i, 4) * 1.35f;
+				star.radius = 0.6f + _hash01(i, 5) * 1.5f;
+				star.color = palette[i % 4];
+				stars.push_back(star);
+			}
+		} else if (mode == MODE_OCEAN) {
+			for (int i = 0; i < 24; i++) {
+				Bubble bubble;
+				bubble.x = _hash01(i, 11);
+				bubble.phase = _hash01(i, 12) * 1.3f;
+				bubble.speed = 0.035f + _hash01(i, 13) * 0.085f;
+				bubble.radius = 1.2f + _hash01(i, 14) * 3.4f;
+				bubbles.push_back(bubble);
+			}
+		} else if (mode == MODE_SAKURA) {
+			for (int i = 0; i < 32; i++) {
+				Petal petal;
+				petal.x = _hash01(i, 21);
+				petal.phase = _hash01(i, 22) * 1.4f;
+				petal.speed = 0.025f + _hash01(i, 23) * 0.06f;
+				petal.size = 2.4f + _hash01(i, 24) * 3.6f;
+				petals.push_back(petal);
+			}
+		}
+		queue_redraw();
+	}
+
+	void _draw_vertical_gradient(const Color &p_top, const Color &p_bottom) {
+		const Size2 s = get_size();
+		if (s.x <= 0 || s.y <= 0) {
+			return;
+		}
+		PackedVector2Array points;
+		points.push_back(Vector2(0, 0));
+		points.push_back(Vector2(s.x, 0));
+		points.push_back(Vector2(s.x, s.y));
+		points.push_back(Vector2(0, s.y));
+		PackedColorArray colors;
+		colors.push_back(p_top);
+		colors.push_back(p_top);
+		colors.push_back(p_bottom);
+		colors.push_back(p_bottom);
+		draw_polygon(points, colors);
+	}
+
+	void _draw_stars() {
+		const Size2 s = get_size();
+		if (s.x <= 0 || s.y <= 0) {
+			return;
+		}
+		_draw_vertical_gradient(Color(0.035f, 0.030f, 0.095f, 0.48f),
+				Color(0.075f, 0.045f, 0.145f, 0.10f));
+		// Two soft nebulae keep the upper half from reading as a flat tint.
+		draw_circle(Vector2(s.x * 0.76f, s.y * 0.18f), s.x * 0.36f,
+				Color(0.33f, 0.20f, 0.62f, 0.055f));
+		draw_circle(Vector2(s.x * 0.22f, s.y * 0.74f), s.x * 0.30f,
+				Color(0.10f, 0.22f, 0.58f, 0.045f));
+
+		for (int i = 0; i < stars.size(); i++) {
+			const Star &star = stars[i];
+			const Vector2 p = star.position * s;
+			const float twinkle = 0.5f + 0.5f * float(Math::sin(elapsed * star.speed + star.phase));
+			Color c = star.color;
+			c.a = 0.12f + 0.58f * twinkle;
+			draw_circle(p, star.radius, c);
+			if (star.radius > 1.55f) {
+				Color flare = c;
+				flare.a *= 0.30f;
+				draw_line(p - Vector2(star.radius * 3.0f, 0), p + Vector2(star.radius * 3.0f, 0),
+						flare, 0.8f, true);
+				draw_line(p - Vector2(0, star.radius * 3.0f), p + Vector2(0, star.radius * 3.0f),
+						flare, 0.8f, true);
+			}
+		}
+
+		// A single slow meteor. The second one is offset so the sky does not
+		// pulse in lockstep with the first.
+		for (int i = 0; i < 2; i++) {
+			const float cycle = Math::fposmod(elapsed * 0.11f + i * 0.43f, 1.0f);
+			if (cycle > 0.055f) {
+				continue;
+			}
+			const float k = cycle / 0.055f;
+			const Vector2 start = Vector2(s.x * (0.74f - i * 0.24f) - s.x * 0.16f * k,
+					s.y * (0.08f + i * 0.15f) - s.y * 0.08f * k);
+			const Vector2 end = start + Vector2(-s.x * 0.30f, s.y * 0.28f);
+			draw_line(start, end, Color(0.78f, 0.88f, 1.0f, (1.0f - k) * 0.55f), 1.2f, true);
+			draw_line(start, start + (end - start) * 0.30f,
+					Color(1.0f, 1.0f, 1.0f, (1.0f - k) * 0.82f), 2.0f, true);
+		}
+	}
+
+	void _draw_ocean() {
+		const Size2 s = get_size();
+		if (s.x <= 0 || s.y <= 0) {
+			return;
+		}
+		_draw_vertical_gradient(Color(0.015f, 0.105f, 0.175f, 0.52f),
+				Color(0.005f, 0.045f, 0.075f, 0.12f));
+
+		// Caustic shafts fan down from the surface and drift independently.
+		for (int i = 0; i < 5; i++) {
+			const float base = s.x * (0.08f + i * 0.21f) +
+					float(Math::sin(elapsed * 0.22f + i * 1.7f)) * s.x * 0.03f;
+			PackedVector2Array ray;
+			ray.push_back(Vector2(base - s.x * 0.025f, 0));
+			ray.push_back(Vector2(base + s.x * 0.060f, 0));
+			ray.push_back(Vector2(base + s.x * 0.180f, s.y * 0.72f));
+			ray.push_back(Vector2(base + s.x * 0.105f, s.y * 0.72f));
+			draw_colored_polygon(ray, Color(0.36f, 0.88f, 0.94f, 0.035f));
+		}
+
+		for (int i = 0; i < bubbles.size(); i++) {
+			const Bubble &bubble = bubbles[i];
+			const float cycle = Math::fposmod(bubble.phase + elapsed * bubble.speed, 1.25f);
+			const Vector2 p(s.x * (bubble.x + float(Math::sin(elapsed * 0.8f + bubble.phase * 6.0f)) * 0.018f),
+					s.y * (1.10f - cycle));
+			if (p.y < -8.0f || p.y > s.y + 8.0f) {
+				continue;
+			}
+			draw_circle(p, bubble.radius, Color(0.55f, 0.94f, 1.0f, 0.14f));
+			draw_arc(p, bubble.radius, 0, float(Math::TAU), 12,
+					Color(0.78f, 1.0f, 1.0f, 0.30f), 0.9f, true);
+		}
+
+		// Two distant fish silhouettes give the upper half a readable scale.
+		for (int i = 0; i < 2; i++) {
+			const float x = s.x * (Math::fposmod(elapsed * 0.016f + i * 0.47f, 1.2f) - 0.10f);
+			const float y = s.y * (0.58f + i * 0.14f) + float(Math::sin(elapsed * 0.55f + i)) * 7.0f;
+			PackedVector2Array body;
+			body.push_back(Vector2(x - 14, y));
+			body.push_back(Vector2(x - 2, y - 6));
+			body.push_back(Vector2(x + 13, y));
+			body.push_back(Vector2(x - 2, y + 6));
+			draw_colored_polygon(body, Color(0.45f, 0.90f, 0.88f, 0.09f));
+			PackedVector2Array tail;
+			tail.push_back(Vector2(x - 12, y));
+			tail.push_back(Vector2(x - 22, y - 7));
+			tail.push_back(Vector2(x - 22, y + 7));
+			draw_colored_polygon(tail, Color(0.45f, 0.90f, 0.88f, 0.08f));
+		}
+
+		// Three overlapping bands read as waves without covering the composer.
+		for (int band = 0; band < 3; band++) {
+			PackedVector2Array wave;
+			PackedVector2Array crest;
+			const int segments = 32;
+			for (int i = 0; i <= segments; i++) {
+				const float x = s.x * float(i) / float(segments);
+				const float y = s.y * (0.905f + band * 0.028f) +
+						float(Math::sin(x * 0.020f + elapsed * (0.65f + band * 0.18f) + band * 1.4f)) *
+								(4.0f + band * 2.0f);
+				Vector2 point(x, y);
+				wave.push_back(point);
+				crest.push_back(point);
+			}
+			wave.push_back(Vector2(s.x, s.y));
+			wave.push_back(Vector2(0, s.y));
+			draw_colored_polygon(wave, Color(0.06f + band * 0.02f, 0.44f + band * 0.05f, 0.55f,
+					0.07f + band * 0.02f));
+			draw_polyline(crest, Color(0.40f, 0.92f, 0.92f, 0.14f - band * 0.03f), 1.0f, true);
+		}
+	}
+
+	void _draw_sakura() {
+		const Size2 s = get_size();
+		if (s.x <= 0 || s.y <= 0) {
+			return;
+		}
+		_draw_vertical_gradient(Color(0.150f, 0.055f, 0.135f, 0.48f),
+				Color(0.060f, 0.025f, 0.075f, 0.10f));
+		const Vector2 moon(s.x * 0.78f, s.y * 0.16f);
+		const float moon_radius = MIN(s.x, s.y) * 0.13f;
+		draw_circle(moon, moon_radius, Color(1.0f, 0.76f, 0.84f, 0.075f));
+		draw_circle(moon, moon_radius * 0.72f, Color(1.0f, 0.86f, 0.90f, 0.060f));
+
+		for (int i = 0; i < petals.size(); i++) {
+			const Petal &petal = petals[i];
+			const float cycle = Math::fposmod(petal.phase + elapsed * petal.speed, 1.25f);
+			const Vector2 center(
+					s.x * (petal.x + float(Math::sin(elapsed * 0.55f + petal.phase * 5.0f)) * 0.035f),
+					s.y * (cycle - 0.12f));
+			if (center.y < -20.0f || center.y > s.y + 20.0f) {
+				continue;
+			}
+			const float angle = elapsed * 0.7f + petal.phase * 4.0f;
+			const Vector2 dir(Math::cos(angle), Math::sin(angle));
+			const Vector2 perp(-dir.y, dir.x);
+			PackedVector2Array shape;
+			shape.push_back(center + dir * petal.size);
+			shape.push_back(center + perp * petal.size * 0.62f);
+			shape.push_back(center - dir * petal.size * 0.80f);
+			shape.push_back(center - perp * petal.size * 0.62f);
+			Color c(1.0f, 0.58f, 0.74f, 0.20f + 0.10f * (0.5f + 0.5f * float(Math::sin(elapsed + i))));
+			draw_colored_polygon(shape, c);
+		}
+	}
+
+	void _draw_atmosphere() {
+		switch (mode) {
+			case MODE_STARRY:
+				_draw_stars();
+				break;
+			case MODE_OCEAN:
+				_draw_ocean();
+				break;
+			case MODE_SAKURA:
+				_draw_sakura();
+				break;
+			default:
+				break;
+		}
+	}
+
+protected:
+	void _notification(int p_what) {
+		if (p_what == NOTIFICATION_PROCESS && mode != MODE_NONE && is_visible_in_tree()) {
+			elapsed += float(get_process_delta_time());
+			queue_redraw();
+		}
+	}
+
+public:
+	AgentAtmosphere() {
+		set_name("AgentAtmosphere");
+		set_mouse_filter(Control::MOUSE_FILTER_IGNORE);
+		set_clip_contents(true);
+		set_process(true);
+		set_visible(false);
+		connect("draw", callable_mp(this, &AgentAtmosphere::_draw_atmosphere));
+	}
+
+	void set_mode(int p_mode) {
+		mode = CLAMP(p_mode, int(MODE_NONE), int(MODE_SAKURA));
+		elapsed = 0.0f;
+		_regenerate();
+		set_visible(mode != MODE_NONE);
+		queue_redraw();
+	}
+};
 
 static void _collect_gd_files(const String &p_dir, const String &p_relative, Vector<String> &r_paths, int p_limit) {
 	if (r_paths.size() >= p_limit) {
@@ -3058,9 +3389,17 @@ AgentDock::AgentDock() {
 	box->set_h_size_flags(Control::SIZE_EXPAND_FILL);
 	box->set_v_size_flags(Control::SIZE_EXPAND_FILL);
 	box->add_theme_constant_override("separation", 0);
-	add_child(box);
 
-	PanelContainer *header_panel = memnew(PanelContainer);
+	// Keep the page stack and the animated atmosphere in one regular child of
+	// the dock. The atmosphere is painted above the box but below the artifact
+	// drop and history overlays that are added later, so opening those layers
+	// never leaves particles floating on top of their controls.
+	MarginContainer *content_root = memnew(MarginContainer);
+	content_root->set_name("AgentContentRoot");
+	add_child(content_root);
+	content_root->add_child(box);
+
+	header_panel = memnew(PanelContainer);
 	header_panel->set_name("AgentHeader");
 	Ref<StyleBoxFlat> header_style = _agent_stylebox(kAgentPanel, kAgentBorder, 0, 2, 0);
 	header_style->set_border_width(SIDE_BOTTOM, 1);
@@ -5602,6 +5941,73 @@ AgentDock::AgentDock() {
 	VBoxContainer *model_box = make_settings_page(TTR("Model"));
 	VBoxContainer *chat_box = make_settings_page(TTR("Chat"));
 	VBoxContainer *advanced_box = make_settings_page(TTR("Mode & Cache"));
+	VBoxContainer *appearance_box = make_settings_page(TTR("Appearance"));
+
+	Label *theme_hint = memnew(Label);
+	theme_hint->set_text(TTR("Graphite keeps the dock static; the other themes add a slow animated backdrop behind the conversation."));
+	theme_hint->set_autowrap_mode(TextServer::AUTOWRAP_WORD_SMART);
+	theme_hint->add_theme_font_size_override("font_size", 12);
+	theme_hint->add_theme_color_override("font_color", kAgentMuted);
+	appearance_box->add_child(theme_hint);
+
+	Label *theme_label = memnew(Label);
+	theme_label->set_text(TTR("Theme"));
+	theme_label->set_tooltip_text(TTR("Theme changes apply immediately."));
+	appearance_box->add_child(theme_label);
+
+	ui_theme_select = memnew(OptionButton);
+	ui_theme_select->set_name("AgentUiTheme");
+	ui_theme_select->set_tooltip_text(TTR("Theme changes apply immediately."));
+	ui_theme_select->add_item(TTR("Graphite"), 0);
+	ui_theme_select->add_item(TTR("Starry Night"), 1);
+	ui_theme_select->add_item(TTR("Deep Ocean"), 2);
+	ui_theme_select->add_item(TTR("Sakura Night"), 3);
+	ui_theme_select->connect("item_selected", callable_mp(this, &AgentDock::_on_ui_theme_selected));
+	appearance_box->add_child(ui_theme_select);
+
+	theme_preview_panel = memnew(PanelContainer);
+	theme_preview_panel->set_name("AgentUiThemePreview");
+	theme_preview_panel->set_custom_minimum_size(Size2(0, 190));
+	appearance_box->add_child(theme_preview_panel);
+
+	Control *theme_preview_canvas = memnew(Control);
+	theme_preview_canvas->set_clip_contents(true);
+	theme_preview_panel->add_child(theme_preview_canvas);
+
+	theme_preview_atmosphere = memnew(AgentAtmosphere);
+	theme_preview_atmosphere->set_z_index(0);
+	theme_preview_atmosphere->set_anchors_and_offsets_preset(Control::PRESET_FULL_RECT);
+	theme_preview_canvas->add_child(theme_preview_atmosphere);
+
+	MarginContainer *theme_preview_margin = memnew(MarginContainer);
+	theme_preview_margin->set_anchors_and_offsets_preset(Control::PRESET_FULL_RECT);
+	theme_preview_margin->add_theme_constant_override("margin_left", 16);
+	theme_preview_margin->add_theme_constant_override("margin_right", 16);
+	theme_preview_margin->add_theme_constant_override("margin_top", 14);
+	theme_preview_margin->add_theme_constant_override("margin_bottom", 14);
+	theme_preview_canvas->add_child(theme_preview_margin);
+
+	VBoxContainer *theme_preview_text = memnew(VBoxContainer);
+	theme_preview_text->add_theme_constant_override("separation", 5);
+	theme_preview_margin->add_child(theme_preview_text);
+
+	Label *theme_preview_kicker = memnew(Label);
+	theme_preview_kicker->set_text(TTR("Live theme preview"));
+	theme_preview_kicker->add_theme_font_size_override("font_size", 10);
+	theme_preview_kicker->add_theme_color_override("font_color", kAgentMuted);
+	theme_preview_text->add_child(theme_preview_kicker);
+
+	theme_preview_title = memnew(Label);
+	theme_preview_title->set_name("AgentUiThemePreviewTitle");
+	theme_preview_title->add_theme_font_size_override("font_size", 24);
+	theme_preview_text->add_child(theme_preview_title);
+
+	theme_preview_desc = memnew(Label);
+	theme_preview_desc->set_name("AgentUiThemePreviewDescription");
+	theme_preview_desc->set_autowrap_mode(TextServer::AUTOWRAP_WORD_SMART);
+	theme_preview_desc->add_theme_font_size_override("font_size", 12);
+	theme_preview_desc->add_theme_color_override("font_color", kAgentMuted);
+	theme_preview_text->add_child(theme_preview_desc);
 
 	Label *model_hint = memnew(Label);
 	model_hint->set_text(TTR("Built-in provider catalog, or Custom Endpoint for any OpenAI / Anthropic-compatible service."));
@@ -6216,6 +6622,13 @@ AgentDock::AgentDock() {
 			Color(kAgentText.r, kAgentText.g, kAgentText.b, 0.78f));
 	artifact_drop_preview->hide();
 	drop_box->add_child(artifact_drop_preview);
+
+	// Atmosphere sits above the page stack but below the history drawer, which
+	// is added later. Keeping it inside the content root preserves the dock's
+	// minimum size and avoids a separate top-level canvas item.
+	atmosphere = memnew(AgentAtmosphere);
+	content_root->add_child(atmosphere);
+	_sync_theme_from_settings();
 
 	// G199 history drawer: a real left overlay instead of a strip that pushes
 	// the conversation down. The scrim closes on click; the drawer keeps the
@@ -10379,6 +10792,139 @@ void AgentDock::_render_chat_model(AgentHost *p_host) {
 	chat_model_button->set_disabled(phase == "streaming" || phase == "waiting_approval");
 }
 
+void AgentDock::_sync_theme_from_settings() {
+	String theme_id;
+	if (OS::get_singleton() != nullptr) {
+		theme_id = OS::get_singleton()->get_environment("AGENT_UI_THEME");
+		if (theme_id.is_empty()) {
+			const List<String> args = OS::get_singleton()->get_cmdline_user_args();
+			for (const String &arg : args) {
+				if (arg.begins_with("--agent-ui-theme=")) {
+					theme_id = arg.get_slice("=", 1);
+					break;
+				}
+			}
+		}
+	}
+	EditorSettings *settings = EditorSettings::get_singleton();
+	if (theme_id.is_empty() && settings != nullptr && settings->has_setting("agent/ui/theme")) {
+		theme_id = String(settings->get_setting("agent/ui/theme"));
+	}
+	_apply_ui_theme(_agent_theme_index(theme_id), false);
+}
+
+void AgentDock::_apply_ui_theme(int p_theme, bool p_persist) {
+	ui_theme_id = CLAMP(p_theme, 0, 3);
+	const bool custom = ui_theme_id != 0;
+	const Color accent = _agent_theme_accent(ui_theme_id);
+
+	if (atmosphere != nullptr) {
+		atmosphere->set_mode(ui_theme_id);
+	}
+	if (ui_theme_select != nullptr && ui_theme_select->get_selected() != ui_theme_id) {
+		ui_theme_select->select(ui_theme_id);
+	}
+	if (theme_preview_atmosphere != nullptr) {
+		theme_preview_atmosphere->set_mode(ui_theme_id);
+	}
+	if (theme_preview_panel != nullptr) {
+		Ref<StyleBoxFlat> preview_style = _agent_stylebox(
+				custom ? _agent_tinted_surface(accent, 0.42f) : kAgentPanel2,
+				custom ? Color(accent.r, accent.g, accent.b, 0.62f) : kAgentBorder,
+				10, 0, 1);
+		theme_preview_panel->add_theme_style_override("panel", preview_style);
+	}
+	if (theme_preview_title != nullptr) {
+		switch (ui_theme_id) {
+			case 1:
+				theme_preview_title->set_text(TTR("Starry Night"));
+				break;
+			case 2:
+				theme_preview_title->set_text(TTR("Deep Ocean"));
+				break;
+			case 3:
+				theme_preview_title->set_text(TTR("Sakura Night"));
+				break;
+			default:
+				theme_preview_title->set_text(TTR("Graphite"));
+				break;
+		}
+	}
+	if (theme_preview_desc != nullptr) {
+		switch (ui_theme_id) {
+			case 1:
+				theme_preview_desc->set_text(TTR("An indigo sky with twinkling stars, soft nebulae and a slow meteor."));
+				break;
+			case 2:
+				theme_preview_desc->set_text(TTR("Deep teal water with caustic light, rising bubbles and slow waves."));
+				break;
+			case 3:
+				theme_preview_desc->set_text(TTR("A plum dusk with a pale moon and drifting sakura petals."));
+				break;
+			default:
+				theme_preview_desc->set_text(TTR("Static surfaces for long editing sessions; the action accent stays blue."));
+				break;
+		}
+	}
+
+	if (header_panel != nullptr) {
+		Ref<StyleBoxFlat> header_style = _agent_stylebox(
+				custom ? _agent_tinted_surface(accent, 0.12f) : kAgentPanel,
+				kAgentBorder, 0, 2, 0);
+		header_style->set_border_width(SIDE_BOTTOM, 1);
+		header_style->set_border_color(custom
+				? Color(accent.r, accent.g, accent.b, 0.58f) : kAgentBorder);
+		header_panel->add_theme_style_override("panel", header_style);
+	}
+
+	if (chat_composer != nullptr) {
+		Ref<StyleBoxFlat> composer_style = _agent_stylebox(
+				custom ? _agent_tinted_surface(accent, 0.14f) : kAgentPanel,
+				custom ? Color(accent.r, accent.g, accent.b, 0.42f) : kAgentBorder,
+				10, 12, 1);
+		composer_style->set_shadow_color(custom
+				? Color(accent.r, accent.g, accent.b, 0.12f) : Color(0, 0, 0, 0.28f));
+		composer_style->set_shadow_size(6);
+		chat_composer->add_theme_style_override("panel", composer_style);
+	}
+
+	if (chat_send != nullptr) {
+		const Color send_bg = custom ? accent.darkened(0.52f) : Color(0.20f, 0.38f, 0.62f);
+		const Color send_bg_hover = custom ? accent.darkened(0.34f) : Color(0.26f, 0.47f, 0.75f);
+		const Color send_bg_pressed = custom ? accent.darkened(0.64f) : Color(0.16f, 0.31f, 0.52f);
+		const Color send_border = custom ? accent.lightened(0.12f) : Color(0.36f, 0.62f, 0.94f);
+		Ref<StyleBoxFlat> send_normal = _agent_stylebox(send_bg, send_border, 8, 10, 1);
+		send_normal->set_shadow_color(Color(accent.r, accent.g, accent.b, 0.16f));
+		send_normal->set_shadow_size(3);
+		Ref<StyleBoxFlat> send_hover = _agent_stylebox(send_bg_hover, send_border.lightened(0.15f), 8, 10, 1);
+		send_hover->set_shadow_color(Color(accent.r, accent.g, accent.b, 0.24f));
+		send_hover->set_shadow_size(4);
+		Ref<StyleBoxFlat> send_pressed = _agent_stylebox(send_bg_pressed, send_border.darkened(0.12f), 8, 10, 1);
+		Ref<StyleBoxFlat> send_disabled = _agent_stylebox(
+				Color(0.125f, 0.135f, 0.150f), Color(0.20f, 0.21f, 0.23f), 8, 10, 1);
+		chat_send->add_theme_style_override("normal", send_normal);
+		chat_send->add_theme_style_override("hover", send_hover);
+		chat_send->add_theme_style_override("pressed", send_pressed);
+		chat_send->add_theme_style_override("disabled", send_disabled);
+	}
+
+	if (chat_team_badge != nullptr) {
+		chat_team_badge->add_theme_color_override("font_color",
+				custom ? accent.lightened(0.42f) : Color(0.55f, 0.76f, 1.0f));
+	}
+
+	if (p_persist) {
+		EditorSettings *settings = EditorSettings::get_singleton();
+		if (settings != nullptr) {
+			settings->set_setting("agent/ui/theme", _agent_theme_id(ui_theme_id));
+		}
+	}
+}
+
+void AgentDock::_on_ui_theme_selected(int p_index) {
+	_apply_ui_theme(p_index, true);
+}
+
 void AgentDock::_open_settings() {
 	AgentHost *host = AgentHost::get_singleton();
 	if (host == nullptr || settings_dialog == nullptr) {
@@ -10449,6 +10995,9 @@ void AgentDock::_open_settings() {
 	}
 	if (settings_tabs != nullptr) {
 		settings_tabs->set_current_tab(0);
+	}
+	if (ui_theme_select != nullptr) {
+		ui_theme_select->select(ui_theme_id);
 	}
 	settings_dialog->popup_centered(Vector2i(760, 760));
 }
