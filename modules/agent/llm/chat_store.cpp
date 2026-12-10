@@ -192,9 +192,9 @@ bool ChatStore::_load_from(const String &p_path) {
 			if (duplicate) {
 				continue;
 			}
-			chat.title = String(item.get("title", String::utf8("新会话"))).strip_edges();
+			chat.title = String(item.get("title", TTR("New Chat"))).strip_edges();
 			if (chat.title.is_empty()) {
-				chat.title = String::utf8("新会话");
+				chat.title = TTR("New Chat");
 			}
 			chat.model = String(item.get("model", String())).strip_edges();
 			if (chat.model.length() > kMaxModelChars) {
@@ -259,7 +259,7 @@ void ChatStore::_ensure_active() {
 	if (chats.is_empty()) {
 		Chat chat;
 		chat.id = _next_id();
-		chat.title = String::utf8("新会话");
+		chat.title = TTR("New Chat");
 		chat.created_ms = _now_ms();
 		chat.updated_ms = chat.created_ms;
 		chats.push_back(chat);
@@ -405,11 +405,11 @@ String ChatStore::_title_from_messages(const Array &p_messages) {
 		}
 		text = text.strip_edges().replace("\r", " ").replace("\n", " ");
 		if (text.is_empty()) {
-			return String::utf8("新会话");
+			return TTR("New Chat");
 		}
 		return text.length() > 36 ? text.substr(0, 36) : text;
 	}
-	return String::utf8("新会话");
+	return TTR("New Chat");
 }
 
 bool ChatStore::_has_tool_result(const Array &p_messages, int p_assistant_index, const String &p_call_id) {
@@ -595,7 +595,7 @@ Array ChatStore::_sanitize_messages(const Array &p_messages) {
 					Dictionary recovered;
 					recovered["ok"] = false;
 					recovered["recovered"] = true;
-					recovered["note"] = String::utf8("历史工具结果在保存时被截断，已保留开头预览；请重新执行该工具获取完整结果");
+					recovered["note"] = TTR("Historical tool result was truncated when saved; the beginning is kept as a preview. Re-run the tool for the full result.");
 					recovered["preview"] = content.substr(0, 2000);
 					message["content"] = JSON::stringify(recovered, "", false);
 				}
@@ -837,7 +837,7 @@ Dictionary ChatStore::active_chat() const {
 
 String ChatStore::active_title() const {
 	const Chat *chat = _find_active();
-	return chat == nullptr ? String::utf8("新会话") : chat->title;
+	return chat == nullptr ? TTR("New Chat") : chat->title;
 }
 
 String ChatStore::title_of(const String &p_id) const {
@@ -912,7 +912,7 @@ Dictionary ChatStore::project_preferences() const {
 String ChatStore::create_chat(const String &p_title, const Array &p_roles) {
 	Chat chat;
 	chat.id = _next_id();
-	chat.title = p_title.strip_edges().is_empty() ? String::utf8("新会话") : p_title.strip_edges();
+	chat.title = p_title.strip_edges().is_empty() ? TTR("New Chat") : p_title.strip_edges();
 	if (chat.title.length() > 48) {
 		chat.title = chat.title.substr(0, 48);
 	}
@@ -942,7 +942,7 @@ bool ChatStore::rename_chat(const String &p_id, const String &p_title) {
 	}
 	String title = p_title.strip_edges().replace("\r", " ").replace("\n", " ");
 	if (title.is_empty()) {
-		title = String::utf8("新会话");
+		title = TTR("New Chat");
 	}
 	if (title.length() > 48) {
 		title = title.substr(0, 48);
@@ -1034,7 +1034,7 @@ void ChatStore::set_messages(const String &p_id, const Array &p_messages) {
 	}
 	const String derived_title = _title_from_messages(p_messages);
 	chat->messages = _sanitize_messages(p_messages);
-	if (chat->title.is_empty() || chat->title == String::utf8("新会话")) {
+	if (chat->title.is_empty() || chat->title == TTR("New Chat")) {
 		chat->title = derived_title;
 	}
 	_touch(*chat);
@@ -1089,7 +1089,7 @@ void ChatStore::clear_messages(const String &p_id) {
 	chat->approvals.clear();
 	chat->tool_preferences.clear();
 	chat->team.clear();
-	chat->title = String::utf8("新会话");
+	chat->title = TTR("New Chat");
 	_touch(*chat);
 	save();
 }

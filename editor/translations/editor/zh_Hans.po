@@ -25088,3 +25088,3391 @@ msgstr "模型标识不能为空；请从列表选择或直接输入。"
 
 msgid "Failed to switch work mode: %s"
 msgstr "工作模式切换失败：%s"
+
+msgid "Approval failed: %s"
+msgstr "批准失败：%s"
+
+msgid "Rejection failed: %s"
+msgstr "拒绝失败：%s"
+
+msgid "Bulk approval failed: %s"
+msgstr "批量批准失败：%s"
+
+msgid "Approved pending tools in %d chats."
+msgstr "已批准 %d 个会话的待办工具。"
+
+msgid "Bulk rejection failed: %s"
+msgstr "批量拒绝失败：%s"
+
+msgid "Rejected pending tools in %d chats."
+msgstr "已拒绝 %d 个会话的待办工具。"
+
+msgid "Select a tool preference first."
+msgstr "先选中一条工具偏好。"
+
+msgid "Failed to remove preference: %s"
+msgstr "移除偏好失败：%s"
+
+msgid "Removed the approval preference for %s."
+msgstr "已移除 %s 的审批偏好。"
+
+msgid "Failed to clear preferences: %s"
+msgstr "清空偏好失败：%s"
+
+msgid "Cleared %d tool preferences."
+msgstr "已清空 %d 条工具偏好。"
+
+msgid "%d approval preferences in this chat"
+msgstr "本会话审批偏好 %d 条"
+
+msgid "No approval preferences in this chat yet."
+msgstr "本会话还没有审批偏好。"
+
+msgid "Execute"
+msgstr "执行"
+
+msgid " %d files"
+msgstr " %d 个文件"
+
+msgid "Manual Patch (up)"
+msgstr "手动补丁 ▴"
+
+msgid "Manual Patch (down)"
+msgstr "手动补丁 ▾"
+
+msgid "No changed files"
+msgstr "暂无改动文件"
+
+
+msgid " | applied"
+msgstr " · 已应用"
+
+msgid "This chat has not touched any files yet."
+msgstr "这个会话还没有触碰文件。"
+
+msgid "%d files; double-click to reveal in the file system."
+msgstr "%d 个文件；双击在文件系统中定位。"
+
+
+msgid "Staged"
+msgstr "已暂存"
+
+msgid "Written"
+msgstr "已写入"
+
+msgid "No pending changes in this chat; applied or reverted files no longer need review."
+msgstr "本会话没有待审改动；已应用或已撤销的文件不再占用审阅。"
+
+msgid "%d files | +%d -%d | changes staged"
+msgstr "%d 个文件 · +%d −%d · 改动暂存中"
+
+msgid "%d files | +%d -%d | written to disk"
+msgstr "%d 个文件 · +%d −%d · 已写入磁盘"
+
+msgid "%d files | +%d -%d | %d staged / %d written"
+msgstr "%d 个文件 · +%d −%d · %d 暂存 / %d 已写入"
+
+msgid "Changes in this chat"
+msgstr "本会话改动"
+
+msgid "%d tool calls awaiting approval"
+msgstr "%d 个工具调用等待批准"
+
+msgid "No pending changes; this clears after you apply or revert."
+msgstr "没有待审改动；应用或撤销后这里会清空。"
+
+msgid "Changes are staged; they are written to project files only after Apply. Revert discards the staging."
+msgstr "改动已暂存；应用后才会写入项目文件，撤销只丢弃暂存。"
+
+msgid "Changes were written directly to project files; Revert tries to restore the previous content and keeps them pending if it cannot."
+msgstr "改动已直接写入项目文件；撤销会尝试恢复写入前内容，无法恢复时保留待审。"
+
+msgid "Staged changes are written only after Apply; written changes are already on disk, and Revert tries to restore the previous content."
+msgstr "暂存改动应用后才写入项目文件；已写入的改动在磁盘上，撤销会尝试恢复写入前内容。"
+
+msgid "Apply 0 files"
+msgstr "应用 0 个文件"
+
+msgid "Keep %d written files"
+msgstr "保留 %d 个已写入文件"
+
+msgid "Apply %d files"
+msgstr "应用 %d 个文件"
+
+msgid "Apply %d staged files"
+msgstr "应用 %d 个暂存文件"
+
+msgid "%d files pending review"
+msgstr "%d 个文件待审"
+
+msgid "Files touched by this chat; staged changes need Apply, written changes can be kept or reverted"
+msgstr "本会话触碰的文件；暂存改动需应用，已写入的改动可直接保留或尝试撤销"
+
+msgid "%s and %d more"
+msgstr "%s 等 %d 个"
+
+msgid "Select a file to show its path"
+msgstr "选中文件后显示路径"
+
+msgid "%s is outside the project resource directory and cannot be revealed in the file system."
+msgstr "%s 不在项目资源目录内，无法在文件系统中定位。"
+
+msgid "The FileSystem panel is unavailable."
+msgstr "文件系统面板不可用。"
+
+msgid "Revealed %s"
+msgstr "已定位 %s"
+
+msgid "No file selected"
+msgstr "未选择文件"
+
+
+
+
+
+
+
+
+msgid "Team policy is unavailable; create .agent/team_policy.json at the project root and retry."
+msgstr "团队策略不可用；请在项目根创建 .agent/team_policy.json 后重试。"
+
+msgid "Team policy is unavailable."
+msgstr "团队策略不可用。"
+
+msgid "Member"
+msgstr "成员"
+
+msgid "Write pending: %s | %s (call %s)"
+msgstr "写入待批：%s · %s（调用 %s）"
+
+msgid " | %d more"
+msgstr " · 另有 %d 个"
+
+msgid "After you approve or reject, the member continues; the write lands on the next frame."
+msgstr "点击批准或拒绝后，成员会继续执行；写入在下一帧落盘。"
+
+msgid "Standby"
+msgstr "待命"
+
+msgid "Lead"
+msgstr "负责人"
+
+msgid "Orchestration | Write approval | Result summary"
+msgstr "统一编排 · 批准写入 · 汇总结果"
+
+msgid "Awaiting approval | %s"
+msgstr "等待批准 · %s"
+
+msgid "Queued"
+msgstr "排队中"
+
+msgid "Running | %d/%d"
+msgstr "运行中 · %d/%d"
+
+msgid "Done | %.1f s"
+msgstr "完成 · %.1f 秒"
+
+msgid "Done"
+msgstr "完成"
+
+msgid "Cancelled"
+msgstr "已取消"
+
+msgid "Interrupted"
+msgstr "已中断"
+
+
+
+
+
+
+msgid "..."
+msgstr "…"
+
+
+msgid "Standby | "
+msgstr "待命 · "
+
+msgid "Team activity | running %d | done %d%s"
+msgstr "团队动态 · 运行 %d · 完成 %d%s"
+
+msgid " | failed %d"
+msgstr " · 失败 %d"
+
+msgid "Pending approval"
+msgstr "待批准"
+
+msgid "Running %d/%d"
+msgstr "运行中 %d/%d"
+
+msgid "Done %.1fs"
+msgstr "完成 %.1fs"
+
+
+msgid "No running members; ask the project lead to dispatch work in chat, or expand the role catalog."
+msgstr "暂无运行中的成员；在对话里让项目负责人派工，或展开岗位目录查看角色。"
+
+msgid "%d more roles on standby; expand the role catalog to view them"
+msgstr "另有 %d 个角色待命，展开岗位目录查看"
+
+msgid "Collapse roles"
+msgstr "收起岗位"
+
+msgid "Role catalog (%d)"
+msgstr "岗位目录（%d）"
+
+
+
+
+msgid "Role catalog"
+msgstr "岗位目录"
+
+msgid "Auto-resume is on."
+msgstr "自动续跑已开启。"
+
+msgid "Auto-resume is off."
+msgstr "自动续跑已关闭。"
+
+msgid "No member writes are awaiting approval."
+msgstr "当前没有等待批准的成员写入。"
+
+msgid "Approved member write | %s; it runs on the next frame."
+msgstr "已批准成员写入 · %s；下一帧执行。"
+
+msgid "Rejected member write | %s; it will not be written."
+msgstr "已拒绝成员写入 · %s；不会落盘。"
+
+msgid "Write approval failed; refresh the team page and retry."
+msgstr "写入审批失败，请刷新团队页后重试。"
+
+msgid "Write approval failed (%s); refresh the team page and retry."
+msgstr "写入审批失败（%s），请刷新团队页后重试。"
+
+msgid "Summary failed: team policy or chat is unavailable."
+msgstr "汇总失败：团队策略或会话不可用。"
+
+msgid "Team summary | done %d | running %d | queued %d | failed %d"
+msgstr "团队汇总报告 · 完成 %d · 运行中 %d · 排队 %d · 失败 %d"
+
+msgid " | pending writes %d"
+msgstr " · 待批准写入 %d"
+
+msgid "Summary report"
+msgstr "汇总报告"
+
+msgid "Back to members"
+msgstr "返回成员"
+
+msgid "This chat has no messages yet."
+msgstr "当前会话还没有消息。"
+
+msgid "User: "
+msgstr "用户："
+
+msgid "Agent: "
+msgstr "智能体："
+
+msgid "Workbench details"
+msgstr "工作台详情"
+
+msgid "Queued task"
+msgstr "队列任务"
+
+msgid "Queued task cancelled."
+msgstr "已取消排队任务。"
+
+msgid "Queued task moved up."
+msgstr "排队任务已上移。"
+
+msgid "Queued task moved down."
+msgstr "排队任务已下移。"
+
+msgid "Queue operation failed: %s"
+msgstr "队列操作失败：%s"
+
+msgid "The member pauses after the current step."
+msgstr "成员会在当前步骤结束后暂停。"
+
+msgid "Failed to pause member: %s"
+msgstr "暂停成员失败：%s"
+
+msgid "Member resumed."
+msgstr "成员已继续执行。"
+
+msgid "Failed to resume member: %s"
+msgstr "继续成员失败：%s"
+
+msgid "Stopped the current task of one team member."
+msgstr "已停止一个团队成员的当前任务。"
+
+msgid "Failed to stop member: %s"
+msgstr "停止成员失败：%s"
+
+msgid "%d members running"
+msgstr "%d 名成员运行中"
+
+msgid "%d members paused"
+msgstr "%d 名成员已暂停"
+
+msgid "Standby | queued %d"
+msgstr "待命 · 排队 %d"
+
+msgid " | %d paused"
+msgstr " · %d 暂停"
+
+msgid " | %d awaiting approval"
+msgstr " · %d 个待批准"
+
+msgid "%d tasks awaiting approval"
+msgstr "%d 个任务等待批准"
+
+msgid "%d/%d steps"
+msgstr "%d/%d 步"
+
+msgid "Team, task, and activity form one vertical work line."
+msgstr "团队、任务、活动是一条纵向工作线。"
+
+msgid "%d roles | running %d | queued %d"
+msgstr "%d 个角色 · 运行 %d · 排队 %d"
+
+msgid "Current task"
+msgstr "当前任务"
+
+msgid "No task plan yet"
+msgstr "还没有任务计划"
+
+
+msgid "Plan this task first, then start executing."
+msgstr "先帮我规划这个任务，再开始执行。"
+
+msgid "%s | %d/%d steps"
+msgstr "%s · %d/%d 步"
+
+msgid "Collapse"
+msgstr "收起"
+
+msgid "Steps"
+msgstr "步骤"
+
+msgid "Untitled task"
+msgstr "未命名任务"
+
+
+
+
+msgid "Continue with the next step: "
+msgstr "继续执行下一步："
+
+msgid "This task is complete; review the result and suggest the next step."
+msgstr "这个任务已经完成，帮我检查结果并给出下一步建议。"
+
+msgid "%d running | %d paused"
+msgstr "%d 人运行 · %d 暂停"
+
+msgid "%d running"
+msgstr "%d 人运行"
+
+
+
+
+msgid "Available roles: "
+msgstr "可用角色："
+
+msgid "Details"
+msgstr "详情"
+
+msgid "View member task, steps, and recent output"
+msgstr "查看成员任务、步骤与最近输出"
+
+msgid "Member details"
+msgstr "成员详情"
+
+msgid "Pause"
+msgstr "暂停"
+
+msgid "Pause after the current step without losing the chat or step progress"
+msgstr "当前步骤结束后暂停，不丢对话与步骤进度"
+
+msgid "Resume"
+msgstr "继续"
+
+msgid "Resume from the paused step"
+msgstr "从暂停的步骤继续"
+
+msgid "Stop this member's current task"
+msgstr "停止这个成员的当前任务"
+
+msgid "Queued %d"
+msgstr "排队 %d"
+
+msgid "View all"
+msgstr "查看全部"
+
+
+
+msgid " (resumed after restart)"
+msgstr "（重启续跑）"
+
+msgid "Click for task details; right-click for queue actions"
+msgstr "点击查看任务详情，右键打开队列操作"
+
+msgid "%s | queued%s"
+msgstr "%s · 排队%s"
+
+msgid " | resumed after restart"
+msgstr " · 重启续跑"
+
+msgid "Just now"
+msgstr "刚刚"
+
+msgid "Last %d calls"
+msgstr "最近 %d 次"
+
+
+msgid "Success"
+msgstr "成功"
+
+
+msgid "Click for call details"
+msgstr "点击查看调用详情"
+
+msgid "Tool call details"
+msgstr "工具调用详情"
+
+msgid "%s | %s | %d ms"
+msgstr "%s · %s · %d 毫秒"
+
+
+msgid "Team state comes from the current chat; return to chat to add more goals."
+msgstr "团队状态来自当前会话；返回对话可继续追加目标。"
+
+msgid "Running %d | paused %d | queued %d | auto-resume %s"
+msgstr "运行 %d · 暂停 %d · 排队 %d · 自动续跑%s"
+
+msgid "Recent chat | "
+msgstr "最近对话 · "
+
+
+msgid "Current chat"
+msgstr "当前会话"
+
+msgid "Team %d | running %d"
+msgstr "团队 %d · 运行 %d"
+
+msgid " | queued %d"
+msgstr " · 排队 %d"
+
+msgid "[%s] %s\n%s | %s | %d times%s"
+msgstr "[%s] %s\n%s · %s · %d 次%s"
+
+msgid "%s\n%s | %s | %d times | %s"
+msgstr "%s\n%s · %s · %d 次 · %s"
+
+msgid "No pre-write baseline; new writes record real diffs starting with this version.\n"
+msgstr "没有写入前基线；从本版本起，新的写入会记录真实差异。\n"
+
+msgid "New file\n"
+msgstr "新建文件\n"
+
+msgid "Deleted file\n"
+msgstr "删除文件\n"
+
+msgid "File too large; no line-by-line diff was generated.\n"
+msgstr "文件过大，未生成逐行差异。\n"
+
+msgid "Binary file; text diff is not shown.\n"
+msgstr "二进制文件，不显示文本差异。\n"
+
+msgid "Content is identical to the pre-write version.\n"
+msgstr "内容与写入前一致。\n"
+
+msgid "... diff too long; truncated.\n"
+msgstr "… 差异过长，已截断。\n"
+
+msgid "\nStatus: %s | %d/%d steps | %d tool calls | %.1f s | %d dispatches"
+msgstr "\n状态：%s · %d/%d 步 · %d 次工具 · %.1f 秒 · %d 次派出"
+
+msgid "\nAwaiting approval: %s (call %s)"
+msgstr "\n等待批准：%s（调用 %s）"
+
+msgid "\nPermission: controlled write (each write is approved by the lead)"
+msgstr "\n权限：受控写入（每次写由负责人批准）"
+
+msgid "\nPermission: read-only"
+msgstr "\n权限：只读"
+
+msgid "\nTask: "
+msgstr "\n任务："
+
+msgid "\nStatus: standby, not dispatched"
+msgstr "\n状态：待命，尚未派出"
+
+msgid "%s | %s\nTask: %s\nSteps %d/%d | tools %d | %.1f s"
+msgstr "%s · %s\n任务：%s\n步数 %d/%d · 工具 %d 次 · %.1f 秒"
+
+msgid "\nAwaiting approval: %d member writes"
+msgstr "\n等待批准：%d 个成员写入"
+
+msgid "\nLast: %s | %s%s"
+msgstr "\n上次：%s · %s%s"
+
+msgid "Team: %s | Lead: %s\nMembers (%d): %s%s%s"
+msgstr "团队：%s · 负责人：%s\n成员（%d）：%s%s%s"
+
+msgid "After the agent calls task.plan, the current task and steps appear here.\n"
+msgstr "让智能体调用 task.plan 后，当前任务与步骤会显示在这里。\n"
+
+msgid "Next: %s  %s\n"
+msgstr "下一步：%s  %s\n"
+
+msgid "All steps are complete\n"
+msgstr "全部步骤已完成\n"
+
+msgid "%d steps | %d done\n"
+msgstr "共 %d 步 · 已完成 %d\n"
+
+msgid "Queue is paused; turn on auto-resume to start.\n"
+msgstr "队列已暂停：打开自动续跑后开始执行。\n"
+
+msgid "Claiming a queued task...\n"
+msgstr "正在领取队列任务…\n"
+
+msgid "No members are running.\n"
+msgstr "还没有运行中的成员。\n"
+
+msgid "No queued tasks.\n"
+msgstr "没有排队任务。\n"
+
+msgid "- %s\n  %s%s | queued%s\n"
+msgstr "· %s\n  %s%s · 排队%s\n"
+
+msgid "No tool calls yet.\n"
+msgstr "还没有工具调用。\n"
+
+msgid "%s %s | %s | %d ms%s\n"
+msgstr "%s %s · %s · %d 毫秒%s\n"
+
+msgid "No clear next step right now.\n"
+msgstr "当前没有明确的下一步。\n"
+
+msgid "Recent chat\n"
+msgstr "最近对话\n"
+
+msgid "Team %d people | running %d | queued %d | auto-resume %s\nClick to open the team workbench"
+msgstr "团队 %d 人 · 运行 %d · 排队 %d · 自动续跑%s\n点击打开团队工作台"
+msgid "Stopped: repair budget exhausted"
+msgstr "已停止：修复轮预算用尽"
+
+msgid "Stopped: step limit reached"
+msgstr "已停止：达到步数上限"
+
+msgid "Inspector Role"
+msgstr "巡检员"
+
+msgid "Orchestrator"
+msgstr "编排者"
+
+msgid "Engine Core"
+msgstr "引擎核心"
+
+msgid "Build"
+msgstr "构建"
+
+msgid "Modules"
+msgstr "模块"
+
+msgid "Patch Docs"
+msgstr "补丁文档"
+
+msgid "Lead Designer"
+msgstr "主策划"
+
+msgid "Level Designer"
+msgstr "关卡策划"
+
+msgid "Narrative Designer"
+msgstr "文案策划"
+
+msgid "Art Lead"
+msgstr "主美术"
+
+msgid "Audio Designer"
+msgstr "音频设计"
+
+msgid "Lead Programmer"
+msgstr "主程序"
+
+msgid "UI and UX Design"
+msgstr "UI 与 UX 设计"
+
+msgid "QA"
+msgstr "测试（QA）"
+
+msgid "Docs"
+msgstr "文档"
+
+msgid "Combat Designer"
+msgstr "战斗策划"
+
+msgid "Numeric Designer"
+msgstr "数值策划"
+
+msgid "Concept Art"
+msgstr "原画（概念设计）"
+
+msgid "3D Character"
+msgstr "3D 角色"
+
+msgid "3D Environment"
+msgstr "3D 场景与地编"
+
+msgid "VFX"
+msgstr "特效（VFX）"
+
+msgid "Technical Art (TA)"
+msgstr "技术美术（TA）"
+
+msgid "Performance and Compatibility QA"
+msgstr "性能与兼容性测试"
+
+msgid "Build and Release"
+msgstr "构建与发布"
+
+msgid "Godot Game Development"
+msgstr "Godot 游戏开发"
+
+msgid "Engine and Graphics Development"
+msgstr "引擎与图形渲染开发"
+
+msgid "Server Development"
+msgstr "服务端开发"
+
+msgid "Admin"
+msgstr "管理员"
+
+msgid "Editor Role"
+msgstr "编辑"
+
+msgid "Running"
+msgstr "运行中"
+
+msgid "Planning"
+msgstr "规划中"
+
+msgid "Executing"
+msgstr "执行中"
+
+msgid "Verifying"
+msgstr "验收中"
+
+msgid "Repairing"
+msgstr "修复中"
+
+msgid "Streaming"
+msgstr "生成中"
+
+msgid "Pausing"
+msgstr "暂停中"
+
+msgid "Paused"
+msgstr "已暂停"
+
+msgid "Retrying"
+msgstr "重试中"
+
+msgid "Rate Limited"
+msgstr "已限流"
+
+msgid "Starting"
+msgstr "启动中"
+
+msgid "Exited"
+msgstr "已退出"
+
+msgid "Stopped"
+msgstr "已停止"
+
+msgid "Timed Out"
+msgstr "超时"
+
+msgid "Waiting"
+msgstr "等待中"
+
+msgid "Waiting for Approval"
+msgstr "等待批准"
+
+msgid "Pending"
+msgstr "待执行"
+
+msgid "Approved"
+msgstr "已批准"
+
+msgid "Rejected"
+msgstr "已拒绝"
+
+msgid "Expired"
+msgstr "已过期"
+
+msgid "Skipped"
+msgstr "已跳过"
+
+msgid "Blocked"
+msgstr "已阻塞"
+
+msgid "Info"
+msgstr "提示"
+
+msgid "Message"
+msgstr "消息"
+
+msgid "Tool"
+msgstr "工具"
+
+msgid "Approval"
+msgstr "审批"
+
+msgid "Plan"
+msgstr "计划"
+
+msgid "Other"
+msgstr "其他"
+
+msgid "Read File"
+msgstr "读取文件"
+
+msgid "List Directory"
+msgstr "浏览目录"
+
+msgid "Apply Patch"
+msgstr "写入补丁"
+
+msgid "Write File"
+msgstr "写入文件"
+
+msgid "Mutate Scene"
+msgstr "修改场景"
+
+msgid "Query Scene"
+msgstr "查询场景"
+
+msgid "Batch Scene"
+msgstr "批量修改场景"
+
+msgid "Read Scene"
+msgstr "读取场景"
+
+msgid "Read Node"
+msgstr "读取节点"
+
+msgid "Find Node"
+msgstr "查找节点"
+
+msgid "Update Plan"
+msgstr "更新计划"
+
+msgid "Verify Task"
+msgstr "验证任务"
+
+msgid "Run Playtest"
+msgstr "运行试玩"
+
+msgid "Read Logs"
+msgstr "读取日志"
+
+msgid "Model budget is exhausted; raise the budget or start a new chat"
+msgstr "模型预算已用尽；请提高预算或新建会话"
+
+msgid "Operation failed; check the run log"
+msgstr "操作失败，请查看运行日志"
+
+msgid "System prompt truncated"
+msgstr "系统提示截断"
+
+msgid "Newest turn truncated"
+msgstr "最新回合截断"
+
+msgid "Context budget"
+msgstr "上下文预算"
+
+msgid "Turn truncated"
+msgstr "回合截断"
+
+msgid "Context adjusted"
+msgstr "上下文调整"
+
+msgid "Editor snapshot was shortened to fit the context budget"
+msgstr "编辑器快照为适配上下文预算已缩短"
+
+msgid "The newest turn alone exceeded the budget and was shortened"
+msgstr "最新回合本身超出预算，已被缩短"
+
+msgid "Oldest turns omitted"
+msgstr "已省略最早的对话"
+
+msgid "Tool output or assistant text was shortened"
+msgstr "工具输出或助手文本已缩短"
+
+msgid "Context was adjusted automatically"
+msgstr "上下文已自动调整"
+
+msgid "Image"
+msgstr "图片"
+
+msgid "Warning"
+msgstr "警告"
+
+msgid "Godot Engine Team"
+msgstr "引擎研发团队"
+
+msgid "Game R&D Team"
+msgstr "游戏研发团队"
+
+msgid "Game Production Team"
+msgstr "游戏制作团队"
+
+msgid "Project Team"
+msgstr "项目团队"
+
+msgid "LLM loop is not initialized"
+msgstr "模型循环尚未初始化"
+
+msgid "LLM loop is disabled"
+msgstr "模型循环已禁用"
+
+msgid "LLM is not configured"
+msgstr "模型尚未配置"
+
+msgid "cannot start HTTP request"
+msgstr "无法发起模型请求"
+
+msgid "no AgentHost session"
+msgstr "没有可用的智能体会话"
+
+msgid "approval expired before decision"
+msgstr "批准在操作前已过期"
+
+msgid "subagent failed"
+msgstr "子代理失败"
+
+msgid "chat id was not found"
+msgstr "会话不存在"
+
+msgid "unknown chat"
+msgstr "会话不存在"
+
+msgid "no active chat"
+msgstr "没有活动会话"
+
+msgid "session does not exist"
+msgstr "会话不存在"
+
+msgid "parent chat was not found"
+msgstr "父会话不存在"
+
+msgid "team chat was not found"
+msgstr "团队会话不存在"
+
+msgid "parent session was not found"
+msgstr "父会话不存在"
+
+msgid "model id cannot be empty"
+msgstr "模型标识不能为空"
+
+msgid "chat is busy; cancel or wait before switching models"
+msgstr "当前会话正忙，请先取消或等待完成后再切换模型"
+
+msgid "an LLM request is already running or waiting for approval"
+msgstr "模型请求正在运行或等待批准"
+
+msgid "this chat is no longer the active Workbench conversation"
+msgstr "此会话已不是当前工作台会话"
+
+msgid "finish or cancel this chat before deleting it"
+msgstr "请先结束或取消此会话再删除"
+
+msgid "at least one chat must be kept"
+msgstr "至少保留一个会话"
+
+msgid "cannot close the default session"
+msgstr "不能关闭默认会话"
+
+msgid "chat deletion failed"
+msgstr "删除会话失败"
+
+msgid "unknown session tier"
+msgstr "未知的权限档位"
+
+msgid "could not create session"
+msgstr "无法创建会话"
+
+msgid "runtime tier changes are editor-only"
+msgstr "权限档位只能在编辑器内切换"
+
+msgid "cancel the current LLM run before changing the tier"
+msgstr "请先取消当前模型运行再切换权限档位"
+
+msgid "session has an active write"
+msgstr "会话仍有写入进行中"
+
+msgid "session already has an active write transaction"
+msgstr "会话已有进行中的写入事务"
+
+msgid "work modes are editor-only"
+msgstr "工作模式只能在编辑器内切换"
+
+msgid "unknown work mode"
+msgstr "未知的工作模式"
+
+msgid "cancel the current LLM run before changing the work mode"
+msgstr "请先取消当前模型运行再切换工作模式"
+
+msgid "cancel or wait for running team members before changing the work mode"
+msgstr "请先取消或等待团队成员完成再切换工作模式"
+
+msgid "could not apply the work-mode preset"
+msgstr "无法应用工作模式预设"
+
+msgid "no team policy is configured for this project"
+msgstr "项目未配置团队策略"
+
+msgid "team policy is invalid"
+msgstr "团队策略无效"
+
+msgid "team policy was not loaded"
+msgstr "团队策略尚未加载"
+
+msgid "only the orchestrator role can enqueue team tasks"
+msgstr "只有编排者可以加入团队任务"
+
+msgid "only the orchestrator role can assemble a team"
+msgstr "只有编排者可以组建团队"
+
+msgid "only the orchestrator can approve a child write"
+msgstr "只有编排者可以批准子代理写入"
+
+msgid "admin and orchestrator cannot be spawned as team members"
+msgstr "管理员和编排者不能作为团队成员派出"
+
+msgid "team enqueue needs 1..16 tasks"
+msgstr "团队队列需要 1 到 16 项任务"
+
+msgid "team spawn needs 1..4 tasks"
+msgstr "团队派出需要 1 到 4 项任务"
+
+msgid "the team queue can hold at most 32 tasks"
+msgstr "团队队列最多保留 32 项任务"
+
+msgid "the team can run at most 4 members at a time"
+msgstr "团队最多同时运行 4 名成员"
+
+msgid "each queued team task must be an object"
+msgstr "每项排队任务必须是对象"
+
+msgid "each queued team task needs role and task"
+msgstr "每项排队任务都需要角色和任务内容"
+
+msgid "each team task must be an object"
+msgstr "每项团队任务必须是对象"
+
+msgid "each team task needs role and task"
+msgstr "每项团队任务都需要角色和任务内容"
+
+msgid "unknown or reserved team role"
+msgstr "未知或保留的团队角色"
+
+msgid "unknown team role"
+msgstr "未知的团队角色"
+
+msgid "team task is longer than 8192 characters"
+msgstr "团队任务不能超过 8192 个字符"
+
+msgid "queued team task was not found"
+msgstr "找不到排队的团队任务"
+
+msgid "team member failed to start"
+msgstr "团队成员启动失败"
+
+msgid "subagent was not found for this parent chat"
+msgstr "此父会话下找不到子代理"
+
+msgid "subagent is not running"
+msgstr "子代理未在运行"
+
+msgid "subagent has no write waiting for team-lead approval"
+msgstr "子代理没有等待负责人批准的写入"
+
+msgid "subagent task is empty"
+msgstr "子代理任务为空"
+
+msgid "subagent task is longer than 8192 characters"
+msgstr "子代理任务不能超过 8192 个字符"
+
+msgid "at most 4 subagents may run for one parent chat"
+msgstr "一个父会话最多同时运行 4 个子代理"
+
+msgid "the host subagent limit is 32; cancel or wait for old children"
+msgstr "宿主最多保留 32 个子代理，请先取消或等待旧子代理"
+
+msgid "the host subagent limit is 32; cancel old members first"
+msgstr "宿主最多保留 32 个子代理，请先取消旧成员"
+
+msgid "parent role set cannot spawn subagents"
+msgstr "父角色集合不能派生子代理"
+
+msgid "unknown subagent role"
+msgstr "未知的子代理角色"
+
+msgid "subagent roles must be a subset of the parent chat roles"
+msgstr "子代理角色必须是父会话角色的子集"
+
+msgid "parent has no usable role for a subagent"
+msgstr "父会话没有可用于子代理的角色"
+
+msgid "write-enabled children require an orchestrator team lead"
+msgstr "可写子代理需要编排者作为负责人"
+
+msgid "write_tools must contain tool names"
+msgstr "write_tools 必须包含工具名"
+
+msgid "unknown write tool in child scope"
+msgstr "子代理范围内有未知写入工具"
+
+msgid "child scope only accepts write tools"
+msgstr "子代理范围只接受写入工具"
+
+msgid "child role policy does not allow this write tool"
+msgstr "子代理角色策略不允许此写入工具"
+
+msgid "write_paths must contain res:// or user:// prefixes"
+msgstr "write_paths 必须包含 res:// 或 user:// 前缀"
+
+msgid "write_paths must start with res:// or user://"
+msgstr "write_paths 必须以 res:// 或 user:// 开头"
+
+msgid "write_paths cannot contain '..'"
+msgstr "write_paths 不能包含 '..'"
+
+msgid "write_tools/write_paths require write=true"
+msgstr "write_tools/write_paths 需要 write=true"
+
+msgid "parent session budget is exhausted"
+msgstr "父会话预算已用尽"
+
+msgid "at least one role is required"
+msgstr "至少需要一个角色"
+
+msgid "a session may select at most 8 roles"
+msgstr "一个会话最多选择 8 个角色"
+
+msgid "role entries must be strings"
+msgstr "角色项必须是字符串"
+
+msgid "role names must be 1..64 characters"
+msgstr "角色名长度必须为 1 到 64 个字符"
+
+msgid "role is not defined by the project team policy"
+msgstr "项目团队策略没有定义此角色"
+
+msgid "tool is unknown or not visible in this session"
+msgstr "工具未知或在当前会话不可见"
+
+msgid "tool is not allowed by the project team policy"
+msgstr "项目团队策略不允许此工具"
+
+msgid "tool is outside the child write-tool scope"
+msgstr "工具不在子代理写入范围内"
+
+msgid "tool arguments are outside the child write-path scope"
+msgstr "工具参数超出子代理写入路径范围"
+
+msgid "subagent cannot call a non-read-only tool without a write grant"
+msgstr "子代理没有写入授权，不能调用非只读工具"
+
+msgid "child agents cannot call agent.* tools"
+msgstr "子代理不能调用 agent.* 工具"
+
+msgid "this call does not need confirmation"
+msgstr "此调用不需要确认"
+
+msgid "confirmation token is unknown, expired or already used"
+msgstr "确认令牌未知、过期或已使用"
+
+msgid "confirmation token does not match these arguments"
+msgstr "确认令牌与当前参数不匹配"
+
+msgid "a child write is waiting for the team lead's approval"
+msgstr "子代理写入正在等待负责人批准"
+
+msgid "this tool changes state and requires confirmation"
+msgstr "此工具会修改状态，需要确认"
+
+msgid "session is cancelled"
+msgstr "会话已取消"
+
+msgid "session was cancelled before execution"
+msgstr "会话在执行前已取消"
+
+msgid "session was cancelled while the tool was running"
+msgstr "会话在工具运行期间被取消"
+
+msgid "deadline expired before the tool started"
+msgstr "工具启动前已超时"
+
+msgid "deadline expired while the tool was running"
+msgstr "工具运行期间已超时"
+
+msgid "timeout_ms outside allowed range"
+msgstr "timeout_ms 超出允许范围"
+
+msgid "tool requested confirmation after it was already confirmed"
+msgstr "工具在确认后再次请求确认"
+
+msgid "tool returned confirmation_required without data.confirm_request"
+msgstr "工具返回确认要求但缺少确认请求数据"
+
+msgid "no tool call is waiting for approval"
+msgstr "没有等待批准的工具调用"
+
+msgid "no user message to retry"
+msgstr "没有可重试的用户消息"
+
+msgid "only failed tool calls can be retried"
+msgstr "只能重试失败的工具调用"
+
+msgid "prompt is empty"
+msgstr "提示词为空"
+
+msgid "call_id is required"
+msgstr "缺少调用标识"
+
+msgid "tool call not found in this chat"
+msgstr "本会话中找不到该工具调用"
+
+msgid "tool result is not a JSON object"
+msgstr "工具结果不是有效对象"
+
+msgid "tool result not found in this chat"
+msgstr "本会话中找不到该工具结果"
+
+msgid "invalid UI command parameter"
+msgstr "界面命令参数无效"
+
+msgid "action is required"
+msgstr "缺少操作类型"
+
+msgid "unknown UI action"
+msgstr "未知的界面操作"
+
+msgid "call id is not in the audit ring"
+msgstr "调用记录不在审计环中"
+
+msgid "LLM request rate limit reached"
+msgstr "模型请求触发限流"
+
+msgid "unknown"
+msgstr "未知错误"
+
+msgid "error"
+msgstr "未知错误"
+
+msgid "Added %d attachments; add your request and press Enter to send."
+msgstr "已加入 %d 个附件；补充要求后按回车发送。"
+
+msgid "Action inserted into the input; add your request and press Enter to send."
+msgstr "已把动作填入输入框；补充要求后按回车发送。"
+
+msgid "Chat History"
+msgstr "会话历史"
+
+msgid "Team running and queue status; click to open the workbench"
+msgstr "当前团队的运行与排队状态；点击打开工作台"
+
+msgid "Game Development"
+msgstr "游戏开发"
+
+msgid "Switch chats; other chats keep running in the background, and you can switch even while this chat is busy"
+msgstr "切换历史会话；其他会话可在后台继续运行，当前会话忙碌时仍可切换"
+
+msgid "Close Chat History"
+msgstr "关闭会话历史"
+
+msgid "Role"
+msgstr "角色"
+
+msgid "Role assigned to this chat by the project team policy; affects tool visibility and execution permission only"
+msgstr "项目团队策略分配给当前会话的角色；只影响工具可见性与执行许可"
+
+msgid "Multi-role"
+msgstr "多角色"
+
+msgid "Select multiple project roles for this chat; tool permissions are combined, and any role can deny"
+msgstr "为当前会话勾选多个项目角色；工具允许取并集，任一角色拒绝即拒绝"
+
+msgid "Clear Finished"
+msgstr "清空已结束"
+
+msgid "Delete all chats that are not running or current; confirmation required"
+msgstr "删除所有不在运行且非当前的会话；需确认"
+
+msgid "Project Policy"
+msgstr "项目策略"
+
+msgid "Current work mode: sets team roles, duties, and work hints; the permission tier controls tool scope separately"
+msgstr "当前工作模式：决定团队角色、职责与工作提示；权限档位单独控制工具范围"
+
+msgid "View token budget, truncation, and project snapshot for this request"
+msgstr "查看本轮请求的词元预算、裁剪和工程快照"
+
+msgid "Raw"
+msgstr "原文"
+
+msgid "Switch between card view and the raw transcript"
+msgstr "在卡片视图和原始逐字记录之间切换"
+
+msgid "Current edited scene"
+msgstr "当前编辑场景"
+
+msgid "Node selected in the scene tree"
+msgstr "场景树当前选中的节点"
+
+msgid "File open in the script editor"
+msgstr "脚本编辑器当前打开的文件"
+
+msgid "Attach the current scene, selected node, and script to the input"
+msgstr "把当前场景、选中节点和脚本带入输入框"
+
+msgid "Refresh the current scene, selected node, and open script"
+msgstr "重新读取当前场景、选中节点和打开的脚本"
+
+msgid "Selection — | Script —"
+msgstr "选中 — · 脚本 —"
+
+msgid "@ Context"
+msgstr "@ 上下文"
+
+msgid "Context has not been built yet."
+msgstr "上下文尚未构建。"
+
+msgid "Start with the Current Project"
+msgstr "从当前工程开始"
+
+msgid "I can read scenes, edit scripts, run the game, and leave changes and verification as cards."
+msgstr "我会读场景、改脚本、跑游戏，并把改动和验证留成卡片。"
+
+msgid "Ready | Pick an action or describe the gameplay you want."
+msgstr "就绪 · 先选一个动作，或直接描述你要做的玩法。"
+
+msgid "Fill in a request with the current project context"
+msgstr "填入一条带当前工程上下文的请求"
+
+msgid "Waiting for Your Approval"
+msgstr "等待你的批准"
+
+msgid "Runs after approval; write tools write directly to project files."
+msgstr "批准后执行；写入型工具会直接写入项目文件。"
+
+msgid "Allow Once"
+msgstr "允许一次"
+
+msgid "Always Allow"
+msgstr "总是允许"
+
+msgid "Remember this tool for this chat and skip approval next time"
+msgstr "当前会话记住此工具，后续调用不再弹批准"
+
+msgid "Reject"
+msgstr "拒绝"
+
+msgid "No model configured. Open Settings to set the endpoint, model name, and API key."
+msgstr "未配置模型。点“设置”填写接口地址、模型名和接口密钥。"
+
+msgid "Allow"
+msgstr "允许"
+
+msgid "Always Reject"
+msgstr "总是拒绝"
+
+msgid "Remember this tool for this chat and reject it automatically next time"
+msgstr "当前会话记住此工具，后续调用直接拒绝"
+
+msgid "Remove Selected"
+msgstr "移除选中"
+
+msgid "Remove this tool's allow or deny preference in this chat"
+msgstr "删除当前会话中该工具的允许/拒绝偏好"
+
+msgid "Clear Preferences"
+msgstr "清空偏好"
+
+msgid "Clear all tool preferences in this chat"
+msgstr "清空当前会话的所有工具偏好"
+
+msgid "Tool-level allow or deny preferences for this chat; the permission tier is unchanged."
+msgstr "当前会话记住的工具级允许 / 拒绝，不改变权限档位。"
+
+msgid "Approve all pending tool calls in every chat"
+msgstr "批准所有会话当前等待中的工具调用"
+
+msgid "Reject All"
+msgstr "全部拒绝"
+
+msgid "Reject all pending tool calls in every chat"
+msgstr "拒绝所有会话当前等待中的工具调用"
+
+msgid "Model: Not Configured"
+msgstr "模型：未配置"
+
+msgid "Switch the model for this chat; new chats reuse the last choice"
+msgstr "为当前会话切换模型；新会话沿用最近一次选择"
+
+msgid "Switch Model for This Chat"
+msgstr "切换当前会话模型"
+
+msgid "Choose from the current provider's catalog."
+msgstr "从当前提供商的目录选择。"
+
+msgid "Search models..."
+msgstr "搜索模型…"
+
+msgid "Open provider settings to fetch the model catalog or add a model id manually"
+msgstr "打开提供商设置，拉取模型目录或手动添加模型标识"
+
+msgid "Pending Review"
+msgstr "待审"
+
+msgid "Open the review page to inspect files written in this chat"
+msgstr "打开审阅页，查看本会话写入的文件"
+
+msgid "Revert All"
+msgstr "全部撤销"
+
+msgid "Restore files written in this chat to their pre-write state; files changed afterward are skipped"
+msgstr "把本会话写入的文件恢复到写入前；写入后又改过的文件会跳过"
+
+msgid "Keep All"
+msgstr "全部保留"
+
+msgid "Confirm this round of changes is kept; you can still review them later"
+msgstr "确认本轮改动已经保留；之后仍可在审阅页查看"
+
+msgid "1 patch pending review"
+msgstr "1 个补丁待审"
+
+msgid "Reject the current patch without writing to disk"
+msgstr "拒绝当前补丁，不写盘"
+
+msgid "Accept the current patch and write it to disk"
+msgstr "接受当前补丁并写盘"
+
+msgid "Workbench >"
+msgstr "工作台 ›"
+
+msgid "Describe the gameplay you want, or drag in nodes / files / resources / parameters..."
+msgstr "描述要做的玩法，或把节点 / 文件 / 资源 / 参数拖进来…"
+
+msgid "/ Actions"
+msgstr "/ 动作"
+
+msgid "Insert a common action; you can still edit it before sending"
+msgstr "插入一个常用动作；发送前仍可修改"
+
+msgid "Inspect the current scene's node tree, script attachments, signals, and resource references"
+msgstr "检查当前场景的节点树、脚本挂载、信号与资源引用"
+
+msgid "Reproduce script compile or runtime errors, locate the root cause, and fix it"
+msgstr "复现脚本编译或运行错误，定位根因并修复"
+
+msgid "Build a minimal playable slice in the current scene"
+msgstr "在当前场景做一个可玩的最小切片"
+
+msgid "Run the game and collect logs, warnings, frame times, and screenshots"
+msgstr "运行游戏，收集日志、警告、帧时间与截图"
+
+msgid "Scan for missing references, unused resources, and import settings"
+msgstr "扫描丢失引用、未使用资源和导入设置"
+
+msgid "Check export presets and build an executable package"
+msgstr "检查导出预设并构建可执行包"
+
+msgid "Current agent permission; click to switch. Reads run automatically; writes follow the selected policy."
+msgstr "当前智能体权限；点击切换。读取自动执行，写入按所选策略确认。"
+
+msgid "Ask before changing scenes, writing scripts, or running the game; reads run automatically."
+msgstr "改场景、写脚本、运行游戏前都会询问；读取自动执行。"
+
+msgid "Ask only for high-risk operations; routine changes run automatically."
+msgstr "只对高风险操作询问；常规改动自动执行。"
+
+msgid "No more confirmations; recommended only for controlled local projects."
+msgstr "不再弹确认；只建议用于受控的本地工程。"
+
+msgid "Allow All?"
+msgstr "全部允许？"
+
+msgid "The agent will no longer ask before writing scenes, editing scripts, or running the game.\nUse this only in controlled local projects."
+msgstr "智能体将不再为写场景、改脚本或运行游戏弹确认。\n只建议在受控的本地工程里使用。"
+
+msgid "Enter to send | Shift+Enter for a new line"
+msgstr "Enter 发送 · Shift+Enter 换行"
+
+msgid "Context 0% | 0 files | No scene"
+msgstr "上下文 0% · 0 个文件 · 无场景"
+
+msgid "Team Workbench"
+msgstr "团队工作台"
+
+msgid "Lead orchestrates | members have separate contexts | every write is approved"
+msgstr "负责人统一编排 · 成员独立上下文 · 写入逐次批准"
+
+msgid "Team is not ready yet."
+msgstr "团队尚未就绪。"
+
+msgid "Auto-resume"
+msgstr "自动续跑"
+
+msgid "When enabled, idle members automatically pick up queued tasks; after an editor restart, interrupted tasks are requeued. Turning it off only stops automatic pickup; existing queues are kept."
+msgstr "开启后，成员空闲会自动领取待办队列；编辑器重启后，中断的任务会重新排队续跑。关闭只停止自动领取，已有队列不会丢。"
+
+msgid "By default only running or recently finished members are shown; expand to see all roles"
+msgstr "默认只显示正在运行或最近完成的成员；展开后查看全部岗位角色"
+
+msgid "Summarize team conclusions, evidence, and errors; read-only, no files changed"
+msgstr "汇总团队成员的结论、证据与错误；只读，不改任何文件"
+
+msgid "Cancel Selected"
+msgstr "取消选中"
+
+msgid "Cancel the selected running team member; the lead and finished members are unaffected"
+msgstr "取消选中的运行中团队成员；负责人和已结束的成员不受影响"
+
+msgid "Approve Write"
+msgstr "批准写入"
+
+msgid "Approve this member's pending write as the current user; affects one call only"
+msgstr "以当前用户身份批准这个成员的待办写入；只影响一条调用"
+
+msgid "Reject Write"
+msgstr "拒绝写入"
+
+msgid "Reject this member's pending write as the current user; the member continues but nothing is written"
+msgstr "以当前用户身份拒绝这个成员的待办写入；成员会继续完成任务，但不会落盘"
+
+msgid "Approval Inbox"
+msgstr "审批收件箱"
+
+msgid "Handle write requests from background chats here without switching back."
+msgstr "后台会话的写入请求集中在这里处理，不必切回对话。"
+
+msgid "No calls waiting for approval."
+msgstr "没有等待批准的调用。"
+
+msgid "Approve the selected chat's pending call without switching chats"
+msgstr "批准选中会话的等待调用，不切换当前会话"
+
+msgid "Reject the selected chat's pending call without switching chats"
+msgstr "拒绝选中会话的等待调用，不切换当前会话"
+
+msgid "Open Chat"
+msgstr "打开会话"
+
+msgid "Switch to the selected chat and return to the conversation"
+msgstr "切换到选中会话并回到对话页"
+
+msgid "Chat Resources"
+msgstr "本会话资源"
+
+msgid "Files read, written, opened, or exported by tools, sorted by recent use."
+msgstr "工具读过、写过、打开或导出的文件，按最近使用排序。"
+
+msgid "Task Plan"
+msgstr "任务计划"
+
+msgid "Plan, execution steps, and verification evidence; a read-only projection, not a replacement for the conversation."
+msgstr "计划、执行步骤与验收证据；只读投影，不替代对话。"
+
+msgid "No task plan yet."
+msgstr "还没有任务计划。"
+
+msgid "Review tool calls, results, and key state changes over time."
+msgstr "按时间回看工具调用、结果与关键状态变化。"
+
+msgid "Project Check"
+msgstr "工程体检"
+
+msgid "Scan scripts in the current scene for errors; click an item to jump to it."
+msgstr "扫描当前场景脚本的报错；点条目可直接定位。"
+
+msgid "Scan Current Scene Scripts"
+msgstr "扫描当前场景脚本"
+
+msgid "Start with files written in this chat; paste a patch when you need precise control."
+msgstr "先看本会话写入的文件；需要精确控制时再粘贴补丁。"
+
+msgid "No files have been written in this chat yet."
+msgstr "本会话还没有写入文件。"
+
+msgid "Changed Files"
+msgstr "改动文件"
+
+msgid "Files written or modified in this chat; double-click to reveal in the file system"
+msgstr "本会话写入或修改的文件；双击在文件系统中定位"
+
+msgid "Select a file above to see the real diff; changes are staged and only written to project files after you apply them."
+msgstr "选中上方文件查看真实差异；改动已暂存，应用后才会写入项目文件。"
+
+msgid "Paste a patch to preview, then accept or reject it"
+msgstr "需要精确控制时，粘贴补丁预览再接受或拒绝"
+
+msgid "Paste a patch diff"
+msgstr "粘贴补丁差异"
+
+msgid "Back to Chat"
+msgstr "← 对话"
+
+msgid "Return to the chat and keep the input draft"
+msgstr "回到对话，保留输入草稿"
+
+msgid "Automatically resume queued team tasks after a restart"
+msgstr "重启后自动续跑排队中的团队任务"
+
+msgid "More Workbench Actions"
+msgstr "工作台更多操作"
+
+msgid "View Chat History"
+msgstr "查看对话历史"
+
+msgid "Refresh Workbench"
+msgstr "刷新工作台"
+
+msgid "Back to Chat and Add a Goal"
+msgstr "回到对话追加目标"
+
+msgid "Team, tasks, and activity form one vertical work line | state comes from the current chat"
+msgstr "团队、任务、活动是一条纵向工作线 · 状态来自当前会话"
+
+msgid "Expand or collapse all steps"
+msgstr "展开或收起全部步骤"
+
+msgid "Current Team"
+msgstr "当前班组"
+
+msgid "Task Queue"
+msgstr "任务队列"
+
+msgid "Recent Activity"
+msgstr "最近活动"
+
+msgid "Next Step"
+msgstr "下一步"
+
+msgid "Send this suggestion now and start executing"
+msgstr "立即发送这条建议并开始执行"
+
+msgid "View Details"
+msgstr "查看详情"
+
+msgid "Cancel Task"
+msgstr "取消任务"
+
+msgid "Hand Nodes / Files / Resources / Parameters to the Agent"
+msgstr "把节点 / 文件 / 资源 / 参数交给智能体"
+
+msgid "Drop to insert into the input; it will not send automatically"
+msgstr "松开后填入输入框，不会自动发送"
+
+msgid "Unsupported attachment format; nothing was sent. Supported: images, PDF, WAV/MP3, MP4/WEBM/MOV."
+msgstr "附件格式不支持，未发送；仅支持图片、PDF、WAV/MP3、MP4/WEBM/MOV。"
+
+msgid "Configure a model first: open Settings and enter the endpoint, model name, and API key."
+msgstr "先配置模型：点“设置”填接口地址、模型名和接口密钥。"
+
+msgid "Sent; ignored %d unsupported attachments."
+msgstr "已发送；忽略 %d 个不支持的附件。"
+
+msgid "Edit and Resend"
+msgstr "编辑并重发"
+
+msgid "Resend from Here"
+msgstr "从这条重发"
+
+msgid "The edited message cannot be empty."
+msgstr "编辑后的消息不能为空。"
+
+msgid "Resend from here failed: %s: %s"
+msgstr "从这条重发失败：%s: %s"
+
+msgid "Retrying the failed step failed: %s: %s"
+msgstr "重试失败步骤失败：%s: %s"
+
+msgid "Retry failed: %s: %s"
+msgstr "重试失败：%s: %s"
+
+msgid "Retried the previous request."
+msgstr "已重试上一条请求。"
+
+msgid "Retrying the tool failed: %s: %s"
+msgstr "重试工具失败：%s: %s"
+
+msgid "Re-ran the failed tool."
+msgstr "已重新执行失败的工具。"
+
+msgid "Arguments cannot be empty; use at least {}."
+msgstr "参数不能为空，至少写 {}。"
+
+msgid "Failed to parse arguments: %s"
+msgstr "参数解析失败：%s"
+
+msgid "Arguments must be a JSON object value."
+msgstr "参数必须是对象，例如 {\"path\": \"res://main.gd\"}。"
+
+msgid "Re-ran the failed tool with the edited arguments."
+msgstr "已用编辑后的参数重新执行失败的工具。"
+
+msgid "Failed to create chat: %s"
+msgstr "新建会话失败：%s"
+
+msgid "Failed to switch chat: %s"
+msgstr "切换会话失败：%s"
+
+msgid "Rename failed: %s"
+msgstr "重命名失败：%s"
+
+msgid "Chat renamed to %s"
+msgstr "会话已重命名为“%s”"
+
+msgid "Keep at least one chat; create a new chat before deleting this one."
+msgstr "至少保留一个会话；请先新建会话再删除。"
+
+msgid "Delete chat %s? This cannot be undone."
+msgstr "删除会话“%s”？此操作不可撤销。"
+
+msgid "Delete failed: %s"
+msgstr "删除失败：%s"
+
+msgid "Chat deleted."
+msgstr "会话已删除。"
+
+msgid "No finished chats to clear."
+msgstr "没有可清空的已结束会话。"
+
+msgid "Delete %d chats that are not running or current? This cannot be undone."
+msgstr "删除 %d 个不在运行且非当前的会话？此操作不可撤销。"
+
+msgid "Cleared %d finished chats."
+msgstr "已清空 %d 个已结束会话。"
+
+msgid "History | %d team tasks (kept across restarts)"
+msgstr "历史汇总 · %d 项团队任务（跨重启保留）"
+
+msgid "No running team members | waiting for %s to assign work"
+msgstr "没有运行中的团队成员 · 等待%s派工"
+
+msgid "No running team members | %d queued"
+msgstr "没有运行中的团队成员 · 排队 %d 项"
+
+msgid " | history %d (kept across restarts)"
+msgstr " · 历史 %d 项（跨重启保留）"
+
+msgid "Selection - | Script -"
+msgstr "选中 — · 脚本 —"
+
+msgid "\n[Startup Failed] %s: %s\n"
+msgstr "\n[启动失败] %s: %s\n"
+
+msgid "What Is Wrong with the Scene"
+msgstr "场景怎么了"
+
+msgid "Script Error"
+msgstr "脚本报错"
+
+msgid "Add Gameplay"
+msgstr "加个玩法"
+
+msgid "Run and See"
+msgstr "跑起来看"
+
+msgid "Nodes / Signals / References"
+msgstr "节点 / 信号 / 引用"
+
+msgid "Reproduce / Locate / Fix"
+msgstr "复现 / 定位 / 修复"
+
+msgid "Player / Goal / Win Condition"
+msgstr "玩家 / 目标 / 胜负"
+
+msgid "Logs / FPS / Screenshots"
+msgstr "日志 / 帧率 / 截图"
+
+msgid "Scene Diagnosis"
+msgstr "场景诊断"
+
+msgid "Fix Script"
+msgstr "修复脚本"
+
+msgid "Generate Gameplay"
+msgstr "生成玩法"
+
+msgid "Asset Check"
+msgstr "资源体检"
+
+msgid "Export Build"
+msgstr "导出构建"
+
+msgid "No scene open"
+msgstr "未打开场景"
+
+msgid "No scene is currently open"
+msgstr "当前没有打开的场景"
+
+msgid "Unsaved scene: "
+msgstr "未保存场景："
+
+msgid "No node selected"
+msgstr "没有选中节点"
+
+msgid "No script open"
+msgstr "未打开脚本"
+
+msgid "Selection %s | Script %s"
+msgstr "选中 %s · 脚本 %s"
+
+msgid "Selected node: %s\nCurrent script: %s"
+msgstr "选中节点：%s\n当前脚本：%s"
+
+msgid "No changes yet"
+msgstr "尚无改动"
+
+msgid "(Project context: "
+msgstr "（工程上下文："
+
+msgid "Project %s; "
+msgstr "工程 %s；"
+
+msgid "Scene %s; %s)"
+msgstr "场景 %s；%s）"
+
+msgid "Dropped data"
+msgstr "拖入数据"
+
+msgid "Scene nodes"
+msgstr "场景节点"
+
+msgid "%d nodes"
+msgstr "%d 个节点"
+
+msgid "Local folder"
+msgstr "本机文件夹"
+
+msgid "Local file"
+msgstr "本机文件"
+
+msgid " | frame %d"
+msgstr " · 第 %d 帧"
+
+msgid "Inspector property"
+msgstr "检查器属性"
+
+msgid "Item %d"
+msgstr "第 %d 项"
+
+msgid "Audio effect"
+msgstr "音频效果"
+
+msgid "Audio bus"
+msgstr "音频总线"
+
+msgid "Animation track"
+msgstr "动画轨道"
+
+msgid "Bone"
+msgstr "骨骼"
+
+msgid "Input map"
+msgstr "输入映射"
+
+msgid "Translation entry"
+msgstr "翻译条目"
+
+msgid "Translation"
+msgstr "翻译"
+
+msgid "Translation template"
+msgstr "翻译模板"
+
+msgid "Export preset"
+msgstr "导出预设"
+
+msgid "Patch %d"
+msgstr "补丁 %d"
+
+msgid "Export patch"
+msgstr "导出补丁"
+
+msgid "Create node"
+msgstr "创建节点"
+
+msgid "Node %d"
+msgstr "节点 %d"
+
+msgid "Visual shader"
+msgstr "可视化着色器"
+
+msgid "Scene root"
+msgstr "场景根"
+
+msgid "Remote node"
+msgstr "远程节点"
+
+msgid "Remote scene node"
+msgstr "远程场景节点"
+
+msgid "%d items"
+msgstr "%d 项数据"
+
+msgid "%d files are not supported; supported: images, PDF, WAV/MP3, MP4/WEBM/MOV"
+msgstr "不支持 %d 个文件；仅支持图片、PDF、WAV/MP3、MP4/WEBM/MOV"
+
+msgid "Remove attachment"
+msgstr "移除附件"
+
+msgid "Attachment removed."
+msgstr "已移除附件。"
+
+msgid "Unknown object"
+msgstr "未知对象"
+
+msgid "Cannot read"
+msgstr "无法读取"
+
+msgid ", frame %d"
+msgstr "，第 %d 帧"
+
+msgid ", animation %s"
+msgstr "，动画 %s"
+
+msgid "Empty object"
+msgstr "空对象"
+
+msgid "Node %s (%s)"
+msgstr "节点 %s（%s）"
+
+msgid "Resource %s (%s)"
+msgstr "资源 %s（%s）"
+
+msgid "Tree item"
+msgstr "树项"
+
+msgid "%s object"
+msgstr "%s 对象"
+
+msgid "Unknown script"
+msgstr "未知脚本"
+
+msgid "Bus %d"
+msgstr "总线 %d"
+
+msgid "%s (bus %d)"
+msgstr "%s（总线 %d）"
+
+msgid "%s effect %d"
+msgstr "%s 第 %d 个效果"
+
+msgid "Unknown effect"
+msgstr "未知效果"
+
+msgid "%s effect %d: %s"
+msgstr "%s 第 %d 个效果：%s"
+
+msgid "Property value"
+msgstr "属性值"
+
+msgid "Position 3D"
+msgstr "位置 3D"
+
+msgid "Rotation 3D"
+msgstr "旋转 3D"
+
+msgid "Scale 3D"
+msgstr "缩放 3D"
+
+msgid "Blend shape"
+msgstr "混合形状"
+
+msgid "Unknown (%d)"
+msgstr "未知（%d）"
+
+msgid "Input event"
+msgstr "输入事件"
+
+msgid "Input action"
+msgstr "输入动作"
+
+msgid "Event %s"
+msgstr "事件 %s"
+
+msgid "Event %s (action %s)"
+msgstr "事件 %s（动作 %s）"
+
+msgid " (%d events)"
+msgstr "（%d 个事件）"
+
+msgid "Unknown node"
+msgstr "未知节点"
+
+msgid ", scene root"
+msgstr "，场景根"
+
+msgid ", script %s"
+msgstr "，脚本 %s"
+
+msgid "Node "
+msgstr "节点 "
+
+msgid "%d more nodes"
+msgstr "另 %d 个节点"
+
+msgid "Node: "
+msgstr "节点："
+
+msgid "Nodes (scene %s):"
+msgstr "节点（场景 %s）："
+
+msgid "Local folder "
+msgstr "本机目录 "
+
+msgid "Local file "
+msgstr "本机文件 "
+
+msgid " (from %s)"
+msgstr "（来自 %s）"
+
+msgid "%d more local files"
+msgstr "另 %d 个本机文件"
+
+msgid "Folder "
+msgstr "目录 "
+
+msgid "File "
+msgstr "文件 "
+
+msgid "Favorite: "
+msgstr "收藏："
+
+msgid "Sprite frame: "
+msgstr "精灵帧："
+
+msgid "Resource: "
+msgstr "资源："
+
+msgid " (scene %s)"
+msgstr "（场景 %s）"
+
+msgid "Property: "
+msgstr "属性："
+
+msgid "Array element: "
+msgstr "数组元素："
+
+msgid "Audio effect: "
+msgstr "音频效果："
+
+msgid "Audio bus: "
+msgstr "音频总线："
+
+msgid "Index %d"
+msgstr "索引 %d"
+
+msgid "%s (index %d)"
+msgstr "%s（索引 %d）"
+
+msgid " (index "
+msgstr "（索引 "
+
+msgid ")"
+msgstr "）"
+
+msgid ", type %s"
+msgstr "，类型 %s"
+
+msgid "Animation track: "
+msgstr "动画轨道："
+
+msgid "Unknown bone"
+msgstr "未知骨骼"
+
+msgid "Bone: "
+msgstr "骨骼："
+
+msgid "Script: "
+msgstr "脚本："
+
+msgid "%d more autoloads"
+msgstr "另 %d 个自动加载"
+
+msgid "Autoload: "
+msgstr "自动加载："
+
+msgid "Unknown entry"
+msgstr "未知条目"
+
+msgid " (item %d)"
+msgstr "（第 %d 项）"
+
+msgid "Translation: "
+msgstr "翻译："
+
+msgid "Translation template: "
+msgstr "翻译模板："
+
+msgid "Preset %d"
+msgstr "第 %d 个预设"
+
+msgid "Export preset: "
+msgstr "导出预设："
+
+msgid "Export patch: "
+msgstr "导出补丁："
+
+msgid "Input map: "
+msgstr "输入映射："
+
+msgid "Unknown node type"
+msgstr "未知节点类型"
+
+msgid "Create node: "
+msgstr "创建节点："
+
+msgid "ID %d"
+msgstr "编号 %d"
+
+msgid " (ID %d)"
+msgstr "（编号 %d）"
+
+msgid "Visual shader node: "
+msgstr "可视化着色器节点："
+
+msgid "Data %s"
+msgstr "数据 %s"
+
+msgid "Remote scene node: "
+msgstr "远程场景节点："
+
+msgid "Object: "
+msgstr "对象："
+
+msgid "%d more items"
+msgstr "另 %d 项"
+
+msgid "Files: "
+msgstr "文件："
+
+msgid "Data: "
+msgstr "数据："
+
+msgid "(Dropped data: "
+msgstr "（拖入数据："
+
+msgid "The key is stored only on this machine; local services can enable the option below."
+msgstr "密钥只保存在本机；本机服务可勾选下方“不需要接口密钥”。"
+
+msgid "Local service; no API key needed."
+msgstr "本机服务，无需接口密钥。"
+
+msgid "You can also provide it with the environment variable %s."
+msgstr "也可通过环境变量 %s 提供。"
+
+msgid "Local service does not need a key"
+msgstr "本机服务不需要密钥"
+
+msgid "Leave empty to use the environment variable %s"
+msgstr "留空使用环境变量 %s"
+
+msgid "Paste the API key; local services can enable the option below"
+msgstr "粘贴接口密钥；本机服务可勾选下方不需要密钥"
+
+msgid "Current model: %s"
+msgstr "当前模型：%s"
+
+msgid "No default model yet; open Manage Models to choose or enter an id"
+msgstr "还没有默认模型；打开“管理模型”选择或输入标识"
+
+msgid "Default model: %s\nChats can switch models per conversation"
+msgstr "默认模型：%s\n聊天区可为单个会话切换模型"
+
+msgid "Default model: %s; you can also enter an id outside the catalog."
+msgstr "默认模型：%s；也可以直接输入目录外标识。"
+
+msgid "Custom endpoint: enter a model id directly, or fetch models first."
+msgstr "自定义接口：直接输入模型标识，或先获取模型。"
+
+msgid "After you enter a base URL, the actual chat and model catalog URLs appear here."
+msgstr "填写基础地址后，这里会显示实际对话请求和模型目录地址。"
+
+msgid "Chat request: %s\nModel catalog: %s"
+msgstr "对话请求：%s\n模型目录：%s"
+
+msgid "Marked as not requiring an API key."
+msgstr "已标记为不需要接口密钥。"
+
+msgid "The API key entered here will be used."
+msgstr "将使用这次填写的接口密钥。"
+
+msgid "A key is saved; leave empty to reuse it."
+msgstr "已保存密钥，留空沿用。"
+
+msgid "Enter an API key; local services can enable No API Key."
+msgstr "请填写接口密钥；本机服务可勾选“不需要接口密钥”。"
+
+msgid "Detected the environment variable %s."
+msgstr "已检测到环境变量 %s。"
+
+msgid "Local service does not need an API key."
+msgstr "本机服务不需要接口密钥。"
+
+msgid "Environment variable not found. Enter an API key or set %s."
+msgstr "未检测到环境变量。请填写接口密钥，或设置环境变量 %s。"
+
+msgid "Fetching models..."
+msgstr "正在获取模型，请稍候…"
+
+msgid "Enter the API base URL first (http:// or https://)."
+msgstr "请先填写接口基础地址（http:// 或 https://）。"
+
+msgid "Fetching models requires an API key: enter one or set %s."
+msgstr "获取模型需要接口密钥：请填写密钥，或设置环境变量 %s。"
+
+msgid "Fetching models requires an API key; local services can enable No API Key."
+msgstr "获取模型需要接口密钥；本机服务请勾选“不需要接口密钥”。"
+
+msgid "Could not start the model request (error %d)."
+msgstr "无法发起模型请求（错误码 %d）。"
+
+msgid "Fetching models from %s..."
+msgstr "正在从 %s 获取模型…"
+
+msgid "Failed to fetch models: network error (%d)."
+msgstr "获取模型失败：网络错误（%d）。"
+
+msgid "Failed to fetch models: request returned %d %s"
+msgstr "获取模型失败：请求返回 %d %s"
+
+msgid "Failed to fetch models: the server returned an invalid object."
+msgstr "获取模型失败：服务端返回的不是有效对象。"
+
+msgid "The server returned no models; check the URL, key, and permissions."
+msgstr "服务端没有返回任何模型；请检查地址、密钥和权限。"
+
+msgid "Fetched %d models; save to write them to the configuration."
+msgstr "已从服务端获取 %d 个模型；保存后写入配置。"
+
+msgid "Enter a model id first, or choose a model from the list above."
+msgstr "先输入模型标识，或从上面的列表选择一个模型。"
+
+msgid "Testing the chat..."
+msgstr "正在测试对话，请稍候…"
+
+msgid "Choose or enter a model id before testing the chat."
+msgstr "先选择或输入模型标识，再测试对话。"
+
+msgid "Testing the chat requires an API key; local services can enable No API Key."
+msgstr "测试对话需要接口密钥；本机服务请勾选“不需要接口密钥”。"
+
+msgid "Could not start the test request (error %d)."
+msgstr "无法发起测试请求（错误码 %d）。"
+
+msgid "Testing %s (model %s)..."
+msgstr "正在测试 %s（模型 %s）…"
+
+msgid "Chat test failed: network error (%d)."
+msgstr "测试对话失败：网络错误（%d）。"
+
+msgid "Test failed: request returned %d; URL %s; %s"
+msgstr "测试失败：请求返回 %d；请求地址 %s；%s"
+
+msgid "(server returned a streaming response)"
+msgstr "(服务端返回流式响应)"
+
+msgid "(the model returned an empty body)"
+msgstr "(模型返回空正文)"
+
+msgid "Connected: returned %d; model reply: %s"
+msgstr "连接成功：返回 %d；模型返回：%s"
+
+msgid "This provider has no model catalog yet; open Manage Models... to fetch or enter one."
+msgstr "当前提供商还没有模型目录；打开“管理模型…”获取或手动输入。"
+
+msgid "No matching models."
+msgstr "没有匹配的模型。"
+
+msgid "This chat has no model configured; the choice affects only this chat."
+msgstr "当前会话尚未配置模型；选择后只影响这个会话。"
+
+msgid "This chat uses %s | provider %s"
+msgstr "当前会话使用 %s · 提供商 %s"
+
+msgid "Switch failed: "
+msgstr "切换失败："
+
+msgid "Current chat model: %s\nClick to switch"
+msgstr "当前会话模型：%s\n点击切换"
+
+msgid "Switched this chat to %s"
+msgstr "已把当前会话切换到 %s"
+
+msgid "Model: %s"
+msgstr "模型：%s  ▾"
+
+msgid "No default model yet; click to choose or open Manage Models to add a provider"
+msgstr "还没有默认模型；点击选择，或打开“管理模型”接入提供商"
+
+msgid "Current chat model: %s\nClick to switch; new chats reuse the last choice"
+msgstr "当前会话模型：%s\n点击切换；新会话沿用最近一次选择"
+
+msgid "Model configured: %s / %s."
+msgstr "模型已配置：%s / %s。"
+
+msgid "Configuration saved, but an API key or model is still missing; complete it to start chatting."
+msgstr "配置已保存，但还缺少接口密钥或模型；补齐后即可对话。"
+
+msgid "Failed to switch work mode"
+msgstr "工作模式切换失败"
+
+msgid "Team policy is invalid"
+msgstr "团队策略无效"
+
+msgid "Team policy reloaded: %d roles, default %s."
+msgstr "团队策略已重载：%d 个角色，默认 %s。"
+
+msgid "Team policy reload failed: %s"
+msgstr "团队策略重载失败：%s"
+
+msgid "Cache cleared: %d entries, %d hits, %d misses"
+msgstr "缓存已清空：条目 %d，命中 %d，未命中 %d"
+
+msgid "Scan failed: %s"
+msgstr "扫描失败：%s"
+
+msgid "%d errors / %d warnings"
+msgstr "%d 个错误 / %d 个警告"
+
+msgid "No diagnostics. If no scene is open, open one first."
+msgstr "没有诊断。若当前没有打开场景，先打开一个场景。"
+
+msgid "Jumped to %s:%d"
+msgstr "已跳转 %s:%d"
+
+msgid "Jump failed: %s"
+msgstr "跳转失败 %s"
+
+msgid "Opened scene %s"
+msgstr "已打开场景 %s"
+
+msgid "Cannot jump to %s"
+msgstr "无法跳转 %s"
+
+msgid "The diff is empty."
+msgstr "差异为空。"
+
+msgid "Preview failed: %s"
+msgstr "预览失败：%s"
+
+msgid "Preview passed; nothing has been written."
+msgstr "预览通过，尚未写盘。"
+
+msgid "Accept failed: %s"
+msgstr "接受失败：%s"
+
+msgid "Accepted and written to disk."
+msgstr "已接受并写盘。"
+
+msgid "Rejected; nothing was written."
+msgstr "已拒绝，未写盘。"
+
+msgid "No changes were applied."
+msgstr "未应用任何改动。"
+
+msgid "This round of changes is kept; you can still review it later."
+msgstr "已保留本轮改动；之后仍可在审阅页查看。"
+
+msgid "Explain the changes in the current review and point out the risks."
+msgstr "请解释当前审阅里的改动，并指出风险。"
+
+msgid "Explain the changes in %s and point out the risks."
+msgstr "请解释 %s 的改动，并指出风险。"
+
+msgid "Apply failed"
+msgstr "应用失败"
+
+msgid "Apply failed; no files were written: %s"
+msgstr "应用失败，文件未写入：%s"
+
+msgid "Applied %d files; pending records cleared."
+msgstr "已应用 %d 个文件；待审记录已清空。"
+
+msgid "No files to apply."
+msgstr "没有待应用的文件。"
+
+msgid "Reverted %d files to their pre-write state."
+msgstr "已撤销 %d 个文件，恢复到本轮写入前。"
+
+msgid "Reverted %d files; %d skipped (changed after writing or not text) and remain pending."
+msgstr "已撤销 %d 个文件；%d 个跳过（写入后又被修改或不是文本），仍留在待审条。"
+
+msgid "No files were reverted; %d skipped (changed after writing, not text, or no pre-write baseline)."
+msgstr "没有文件被撤销；%d 个跳过（写入后又被修改、不是文本，或没有写入前基线）。"
+
+msgid "\nThe patch was already applied; nothing changed this time.\n"
+msgstr "\n补丁已在此前应用，本次没有变化。\n"
+
+msgid " | Running"
+msgstr " · 运行中"
+
+msgid "Today"
+msgstr "今天"
+
+msgid "Yesterday"
+msgstr "昨天"
+
+msgid "Earlier"
+msgstr "更早"
+
+msgid "%02d:%02d | %d messages"
+msgstr "%02d:%02d · %d 条消息"
+
+msgid " | %d approvals"
+msgstr " · %d 次审批"
+
+msgid "Running | "
+msgstr "运行中 · "
+
+msgid "No chats yet"
+msgstr "还没有会话"
+
+msgid "No matching chats"
+msgstr "没有匹配的会话"
+
+msgid "No finished chats to clear"
+msgstr "没有可清空的已结束会话"
+
+msgid "Delete %d chats that are not running or current; confirmation required"
+msgstr "删除 %d 个不在运行且非当前的会话；需确认"
+
+msgid "No team policy configured"
+msgstr "未配置团队策略"
+
+msgid "The project root has no .agent/team_policy.json; tools are not restricted by role"
+msgstr "项目根目录没有 .agent/team_policy.json；当前不按角色限制工具"
+
+msgid "Unrestricted"
+msgstr "不限制"
+
+msgid "Invalid policy (deny all)"
+msgstr "策略无效（全部拒绝）"
+
+msgid "Deny All"
+msgstr "全部拒绝"
+
+msgid "Shared %d | domain %d | exclusive %d"
+msgstr "共享 %d · 域包 %d · 专属 %d"
+
+msgid "Allow %d / deny %d"
+msgstr "允许 %d / 拒绝 %d"
+
+msgid " (default)"
+msgstr "（默认）"
+
+msgid "%d tools; shared %d, domain %d, exclusive %d; %d deny rules"
+msgstr "共 %d 个工具；共享 %d，域包 %d，专属 %d；拒绝 %d 条规则"
+
+msgid "%d allow rules; %d deny rules; deny wins"
+msgstr "允许 %d 条规则；拒绝 %d 条规则；拒绝优先"
+
+msgid "%d tools; shared %d, domain %d, exclusive %d"
+msgstr "共 %d 个工具；共享 %d，域包 %d，专属 %d"
+
+msgid "Allow %d / deny %d; deny wins"
+msgstr "允许 %d / 拒绝 %d；拒绝优先"
+
+msgid "Current %s (%d roles)"
+msgstr "当前 %s（%d 个角色）"
+
+msgid "Current %s"
+msgstr "当前 %s"
+
+msgid "Primary role: %s\nPolicy file: %s\nDefault role: %s\nSwitching the primary role clears additional roles; use the Multi-role menu to add them"
+msgstr "主角色：%s\n策略文件：%s\n默认角色：%s\n切换主角色会清空附加角色；用“多角色”菜单叠加"
+
+msgid "Multi-role (%d)"
+msgstr "多角色（%d）"
+
+msgid "Current: %s\nPolicy: %s\nAllow sets are combined; any role can deny"
+msgstr "当前：%s\n策略：%s\n允许取并集；任一角色拒绝即拒绝"
+
+msgid "Switch failed: %s"
+msgstr "切换失败：%s"
+
+msgid "Chat primary role switched to %s; additional roles cleared."
+msgstr "会话主角色已切换为 %s；已清空附加角色。"
+
+msgid "Keep at least one role"
+msgstr "至少保留一个角色"
+
+msgid "Chat roles set to %s; the next tool surface uses the combined set, with deny taking priority."
+msgstr "会话角色已设为 %s；下一轮工具面按并集生成，拒绝优先。"
+
+msgid "Cards"
+msgstr "卡片"
+
+msgid "Type: %s    Status: %s\n"
+msgstr "类型：%s    状态：%s\n"
+
+msgid "Tool: %s\n"
+msgstr "工具：%s\n"
+
+msgid "Call: %s\n"
+msgstr "调用：%s\n"
+
+msgid "\nArguments\n"
+msgstr "\n参数\n"
+
+msgid "\nContent\n"
+msgstr "\n内容\n"
+
+msgid "Card Details | "
+msgstr "卡片详情 · "
+
+msgid "Running %d tools"
+msgstr "运行 %d 个工具"
+
+msgid "Consecutive tool calls; click any row to see arguments and results"
+msgstr "连续工具调用；点任一行查看参数与结果"
+
+msgid "%d failed"
+msgstr "%d 个失败"
+
+msgid "All Done"
+msgstr "全部完成"
+
+msgid " | writes 0"
+msgstr " · 写入 0"
+
+msgid "Grouped by tool type; writes 0 means this round only checked and changed nothing"
+msgstr "按工具类型统计；写入 0 表示这一轮只有检查，没有改动工程"
+
+msgid "Collapse tool details"
+msgstr "收起工具详情"
+
+msgid "Expand tool details"
+msgstr "展开工具详情"
+
+msgid "%s\n%s\n\nArguments\n%s\n\nResult\n%s"
+msgstr "%s\n%s\n\n参数\n%s\n\n结果\n%s"
+
+msgid "No path argument"
+msgstr "无路径参数"
+
+msgid "Re-run this failed tool call with the same arguments"
+msgstr "用相同参数重新执行这次失败的工具调用"
+
+msgid "Arguments %s\n%s"
+msgstr "参数 %s\n%s"
+
+msgid "Execution Stage"
+msgstr "执行舞台"
+
+msgid "Chat and watch: a read-only view of the current tool, target, effect, and latest frame; not a replacement for the conversation"
+msgstr "边聊边看：这里只读展示当前工具、目标、效果和最新画面，不替代对话"
+
+msgid "Event Stage"
+msgstr "事件舞台"
+
+msgid "Waiting for your request"
+msgstr "等待你说要做什么"
+
+msgid "Evidence Pack"
+msgstr "证据包"
+
+msgid "Export before/after screenshots and read-only execution JSON; no tools are called"
+msgstr "导出当前改前/改后截图和只读执行 JSON；不调用任何工具"
+
+msgid "Compare"
+msgstr "对比"
+
+msgid "Switch between before and after; only swaps textures, does not undo or run tools"
+msgstr "在改前 / 改后之间切换；只换纹理，不撤销、不执行任何工具"
+
+msgid "Collapse the execution stage to a single status line; the conversation grows immediately"
+msgstr "收起执行舞台，只保留一条状态；对话会立即变高"
+
+msgid "Click to view the full screenshot"
+msgstr "点击查看完整截图"
+
+msgid "No tool calls yet"
+msgstr "还没有工具调用"
+
+msgid "The target node, resource, or script appears here."
+msgstr "目标节点、资源或脚本会显示在这里。"
+
+msgid "After a screenshot tool runs, the latest frame appears here."
+msgstr "执行截图类工具后，这里会显示最新画面。"
+
+msgid "Recent call: none"
+msgstr "最近调用：—"
+
+msgid "Open Execution Theater"
+msgstr "打开执行剧场"
+
+msgid "View the large frame, evidence, timeline, and team lanes in a separate window; read-only and does not steal editor input"
+msgstr "在独立窗口里看大画面、证据、时间线和团队泳道；只读，不抢编辑器输入"
+
+msgid "Read-only replay: switch through before/after frames from this chat without re-running tools"
+msgstr "只读回放：切换查看这次会话里历次改前/改后画面，不重跑工具"
+
+msgid "Frame"
+msgstr "画面"
+
+msgid "Tracks"
+msgstr "轨道"
+
+msgid "Select Changes"
+msgstr "选中改动"
+
+msgid "Select the nodes involved in this write in the scene tree; does not change the scene or undo"
+msgstr "在场景树中选中这次写操作涉及的节点；不改场景、不撤销"
+
+msgid "Focus Changes"
+msgstr "定位改动"
+
+msgid "Select these nodes in the scene tree and frame them in the 2D/3D editor"
+msgstr "在场景树中选中并让 2D/3D 编辑器镜头框住这些节点"
+
+msgid "Execution Theater"
+msgstr "执行剧场"
+
+msgid "While the theater is open, captures the editor viewport at about 8 fps; no disk writes or tool calls"
+msgstr "执行剧场打开时按约 8fps 抓取当前编辑器视口；不写盘、不调工具"
+
+msgid "Pause Live"
+msgstr "暂停实时"
+
+msgid "Pause or resume the live view; automatically pauses during history replay and approval freezes"
+msgstr "暂停/恢复实时画面；历史回放和审批冻结时自动暂停"
+
+msgid "View Before"
+msgstr "看改前"
+
+msgid "Switch between before and after; only swaps textures, no tool calls"
+msgstr "在改前 / 改后之间切换；只换纹理，不调用工具"
+
+msgid "Export the current before/after frames and evidence JSON read-only"
+msgstr "只读导出当前改前/改后与证据 JSON"
+
+msgid "History Replay"
+msgstr "历史回放"
+
+msgid "Read-only replay: switch the large frame between past calls; does not execute or undo"
+msgstr "只读回放：切换历史调用的大画面，不执行、不撤销"
+
+msgid "Read-only view: no tools run here and editor input is not taken over."
+msgstr "只读画面：这里不会执行工具，也不会抢编辑器输入。"
+
+msgid "Select these nodes in the scene tree and frame them in the 2D/3D editor; does not change the scene or undo"
+msgstr "在场景树中选中并让 2D/3D 编辑器镜头框住这些节点；不改场景、不撤销"
+
+msgid "Expand the execution stage to see the target, effect, and latest frame"
+msgstr "展开执行舞台，查看目标、效果和最新画面"
+
+msgid "Click the frame to view it larger | "
+msgstr "点击画面查看大图 · "
+
+msgid "Before"
+msgstr "改前"
+
+msgid "After"
+msgstr "改后"
+
+msgid "View After"
+msgstr "看改后"
+
+msgid "Frozen"
+msgstr "冻结"
+
+msgid "Resume Live"
+msgstr "恢复实时"
+
+msgid "History replay is a static read-only frame; switch back to Latest Frame to resume live"
+msgstr "历史回放是只读静态画面；切回“最新画面”后恢复实时"
+
+msgid "Stays on the before frame while approval is pending; resumes live after approval"
+msgstr "审批冻结期间停在改前帧；批准后恢复实时"
+
+msgid "The before comparison is a static frame; click View After to resume live"
+msgstr "改前对比是静态帧；点“看改后”恢复实时"
+
+msgid "Pause or resume the live view; no disk writes or tool calls"
+msgstr "暂停/恢复实时画面；不写盘、不调工具"
+
+msgid "LIVE waiting for frame"
+msgstr "LIVE 等待画面"
+
+msgid "Evidence pack exported: "
+msgstr "证据包已导出："
+
+msgid "Evidence pack not exported: "
+msgstr "证据包未导出："
+
+msgid "Selected %d changed nodes in the scene tree."
+msgstr "已在场景树中选中 %d 个改动节点。"
+
+msgid "Selection only changes the editor selection; does not change the scene or undo"
+msgstr "选中只改变编辑器选择，不改场景、不撤销"
+
+msgid "No changed nodes to focus: "
+msgstr "没有可定位的改动节点："
+
+msgid "Selected %d changed nodes and focused them in the editor view."
+msgstr "已选中 %d 个改动节点，并定位到编辑器视图。"
+
+msgid "Selection and camera movement do not change the scene or undo"
+msgstr "选中和镜头移动都不改场景、不撤销"
+
+msgid "Selected %d changed nodes; could not focus: %s"
+msgstr "已选中 %d 个改动节点；未能定位：%s"
+
+msgid "Latest Frame"
+msgstr "最新画面"
+
+msgid "History Replay | "
+msgstr "历史回放 · "
+
+msgid "History Before"
+msgstr "历史改前"
+
+msgid "History After"
+msgstr "历史改后"
+
+msgid "Undo #%d"
+msgstr "撤销 #%d"
+
+msgid "No usable frame was captured for this call; the record is kept."
+msgstr "这次调用没有捕获到可用画面；记录仍然保留。"
+
+msgid "%d steps"
+msgstr "%d 步"
+
+msgid " | team %d"
+msgstr " · 团队 %d 人"
+
+msgid " | %d writes"
+msgstr " · 写入 %d 次"
+
+msgid " | %d reads | no writes"
+msgstr " · 读取 %d 次 · 未写入"
+
+msgid "Click to select "
+msgstr "单击在场景树中选中 "
+
+msgid " in the scene tree; double-click to focus the view"
+msgstr "；双击定位到视图"
+
+msgid "Task:\n"
+msgstr "任务：\n"
+
+msgid "Chat "
+msgstr "会话 "
+
+msgid "Ask About the Diff"
+msgstr "对差异提问"
+
+msgid " | auto-resume on"
+msgstr " · 自动续跑 开"
+
+msgid " | auto-resume off"
+msgstr " · 自动续跑 关"
+
+msgid "After %s calls agent.team to form a team, members appear here.\nMembers have separate contexts and are read-only by default; the lead can grant controlled writes per task, and every write pauses for approval.\n"
+msgstr "让%s调用 agent.team 组建团队后，成员会出现在这里。\n成员拥有独立上下文，默认只读；负责人可按任务授权受控写入，每次写都会暂停等待负责人批准。\n"
+
+msgid "\nTask Queue (kept across restarts)\n"
+msgstr "\n待办队列（跨重启保留）\n"
+
+msgid "- %s | queued %s\n  Task: %s\n"
+msgstr "· %s · 排队%s\n  任务：%s\n"
+
+msgid "\nRecent Team History (kept across restarts)\n"
+msgstr "\n最近团队历史（跨重启保留）\n"
+
+msgid "- %s | %s\n  Task: %s\n%s\n"
+msgstr "· %s · %s\n  任务：%s\n%s\n"
+
+msgid "  Result: "
+msgstr "  结论："
+
+msgid "Member %d | %s | %s%s | %d/%d steps | %d tool calls"
+msgstr "成员 %d · %s · %s%s · %d/%d 步 · %d 次工具"
+
+msgid " | waiting for approval"
+msgstr " · 等待批准"
+
+msgid " | controlled write"
+msgstr " · 受控写"
+
+msgid " | read-only"
+msgstr " · 只读"
+
+msgid "Dispatched %d | running %d | queued %d | %s %d | auto-resume %s"
+msgstr "已派出 %d · 运行 %d · 排队 %d · %s %d 项 · 自动续跑%s"
+
+msgid " | %d writes waiting for approval"
+msgstr " · %d 个写入等待批准"
+
+msgid "Team member %s\nStatus %s | role %s | %s\nSteps %d/%d | tool calls %d | %.1f s\n\nTask\n%s\n\nResult\n%s\n"
+msgstr "团队成员 %s\n状态 %s · 角色 %s · %s\n步数 %d/%d · 工具调用 %d 次 · 耗时 %.1f 秒\n\n任务\n%s\n\n结果\n%s\n"
+
+msgid "Controlled Write"
+msgstr "受控写入"
+
+msgid "(no result yet)"
+msgstr "（还没有结果）"
+
+msgid "\nWaiting for approval\nTool %s | call %s\n%s\nThe lead must run agent.team action=approve before it executes.\n"
+msgstr "\n等待批准\n工具 %s · 调用 %s\n%s\n负责人执行 agent.team action=approve 后才会执行。\n"
+
+msgid "\nError\n"
+msgstr "\n错误\n"
+
+msgid "Cancel failed: %s"
+msgstr "取消失败：%s"
+
+msgid "valid for %d seconds"
+msgstr "%d 秒内有效"
+
+msgid "%s\nTool: %s\nArguments: %s\nCall: %s\nValid: %s; denied automatically on timeout"
+msgstr "%s\n工具：%s\n参数：%s\n调用：%s\n有效期：%s，超时自动拒绝"
+
+msgid "Not set"
+msgstr "未设置"
+
+msgid "%d chats are waiting for approval; allow/deny does not switch chats; denied automatically on timeout."
+msgstr "%d 个会话等待批准；允许/拒绝不会切换当前会话；超时自动拒绝。"
+
+msgid "Context unavailable: %s"
+msgstr "上下文不可用：%s"
+
+msgid "Budget %d tokens | %d history entries | waiting for the first request"
+msgstr "预算 %d 词元 · 历史 %d 条 · 等待首次请求"
+
+msgid "Budget %d tokens | used about %d | messages %d/%d | dropped %d"
+msgstr "预算 %d 词元 · 已用约 %d · 消息 %d/%d · 丢弃 %d"
+
+msgid "System prompt and project snapshot: about %d tokens\n"
+msgstr "系统提示与工程快照：约 %d 词元\n"
+
+msgid "Editor Context\n"
+msgstr "编辑器上下文\n"
+
+msgid "  | selected %s (%s)\n"
+msgstr "  · 选中 %s（%s）\n"
+
+msgid "  | %d more selected nodes not expanded\n"
+msgstr "  · 另有 %d 个选中节点未展开\n"
+
+msgid "  | current script %s\n"
+msgstr "  · 当前脚本 %s\n"
+
+msgid "  | recent scene %s\n"
+msgstr "  · 最近场景 %s\n"
+
+msgid "Project Snapshot\n"
+msgstr "工程快照\n"
+
+msgid "Truncation Reasons\n"
+msgstr "裁剪理由\n"
+
+msgid "Some content was truncated this round; the model saw a shortened version.\n"
+msgstr "本轮有内容被截断；模型看到的是缩短后的版本。\n"
+
+msgid "Waiting for a scene, resource, or script target."
+msgstr "等待场景、资源或脚本目标。"
+
+msgid "Evidence: "
+msgstr "证据："
+
+msgid "Latest Evidence"
+msgstr "最新证据"
+
+msgid "The narrow column is small; click Open Execution Theater for a larger view."
+msgstr "窄栏画面较小；点“打开执行剧场”看大图。"
+
+msgid " | before/after available"
+msgstr " · 可对比改前/改后"
+
+msgid "The image file is temporarily unreadable, but the execution record remains below."
+msgstr "图片文件暂时不可读，但执行记录仍在下方。"
+
+msgid " %d reads this round; no writes yet."
+msgstr " 本轮已读 %d 次，还没有写入。"
+
+msgid "Recent call: "
+msgstr "最近调用："
+
+msgid "Team lanes:\n"
+msgstr "团队泳道：\n"
+
+msgid "Main Agent"
+msgstr "主代理"
+
+msgid " %d/%d steps"
+msgstr " %d/%d 步"
+
+msgid "Execution Theater | "
+msgstr "执行剧场 · "
+
+msgid "This chat has no execution steps to show yet."
+msgstr "当前会话还没有可展示的执行步骤。"
+
+msgid "When the agent reads scenes, edits nodes, or runs the game, frames and evidence appear here."
+msgstr "让 Agent 读场景、改节点或跑运行时，画面和证据会出现在这里。"
+
+msgid "History replay is read-only; switch back to Latest Frame to select changed nodes"
+msgstr "历史回放只读；切回“最新画面”后可选中改动节点"
+
+msgid "This call has no nodes to focus"
+msgstr "这次调用没有可定位的节点"
+
+msgid "Select the %d nodes involved in this write in the scene tree"
+msgstr "在场景树中选中这次写操作涉及的 %d 个节点"
+
+msgid "History replay is read-only; switch back to Latest Frame to focus changed nodes"
+msgstr "历史回放只读；切回“最新画面”后可定位改动节点"
+
+msgid "Select and frame the %d nodes involved in this write"
+msgstr "选中并让编辑器镜头框住这次写操作涉及的 %d 个节点"
+
+msgid "Live view: "
+msgstr "实时画面："
+
+msgid "Read-only view: "
+msgstr "只读画面："
+
+msgid ". No tools run here."
+msgstr "。这里不会执行工具。"
+
+msgid "Sub-agents dispatched by the main agent; running, queued, and recently finished appear here"
+msgstr "主代理派出的子代理；运行、排队和最近完成都显示在这里"
+
+msgid "Team Activity"
+msgstr "团队活动"
+
+msgid "Needs Attention"
+msgstr "需处理"
+
+msgid "In Progress"
+msgstr "进行中"
+
+msgid "Finished"
+msgstr "已收口"
+
+msgid "%s | %s\nClick to view sub-agent details\nTask: %s\nSteps %d/%d | tools %d | %.1f s"
+msgstr "%s · %s\n点击查看子代理详情\n任务：%s\n步数 %d/%d · 工具 %d 次 · %.1f 秒"
+
+msgid "Collapse this sub-agent's details"
+msgstr "收起这个子代理的详情"
+
+msgid "Expand this sub-agent's task and result"
+msgstr "展开这个子代理的任务和结论"
+
+msgid "Sub-agent | %s"
+msgstr "子代理 · %s"
+
+msgid "Task"
+msgstr "任务"
+
+msgid "(no task text)"
+msgstr "（没有任务文本）"
+
+msgid "Result"
+msgstr "结论"
+
+msgid "Still running; the result appears when it finishes."
+msgstr "还在执行，完成后显示结论。"
+
+msgid "Queued; not started yet."
+msgstr "排队中，尚未开始。"
+
+msgid "Write Access"
+msgstr "写权限"
+
+msgid "%s | %d/%d steps | %d tools | %.1f s"
+msgstr "%s · %d/%d 步 · %d 次工具 · %.1f 秒"
+
+msgid "Recent Tools"
+msgstr "最近工具"
+
+msgid "Recent Tools (latest %d of %d)"
+msgstr "最近工具（显示最近 %d 次，共 %d 次）"
+
+msgid "Recent Tools (%d)"
+msgstr "最近工具（%d 次）"
+
+msgid "No tools called yet."
+msgstr "还没有调用工具。"
+
+msgid "Queued; no tools called yet."
+msgstr "排队中，尚未调用工具。"
+
+msgid "No tool calls."
+msgstr "没有工具调用。"
+
+msgid "\nError code: "
+msgstr "\n错误码："
+
+msgid "%d more members; see the Team tab in the workbench"
+msgstr "另有 %d 个成员，见工作台团队页"
+
+msgid "Current Step"
+msgstr "当前步"
+
+msgid "Jump to the Task tab"
+msgstr "跳到任务页"
+
+msgid "Jump to the Task tab and focus the current step"
+msgstr "跳到任务页并定位当前步骤"
+
+msgid "Jump to the Activity tab and focus this call"
+msgstr "跳到活动页并定位本次调用"
+
+msgid "%d/%d steps | verification %d/%d"
+msgstr "%d/%d 步 · 验收 %d/%d"
+
+msgid "Expand or collapse this section"
+msgstr "展开或收起这部分内容"
+
+msgid "View full arguments and result"
+msgstr "查看完整参数和结果"
+
+msgid "Retry Tool"
+msgstr "重试工具"
+
+msgid "Resend the previous user request"
+msgstr "重新发送上一条用户请求"
+
+msgid "Retry Failed Step"
+msgstr "重试失败步骤"
+
+msgid "Keep successful results and re-run only the failed tool calls from the previous round"
+msgstr "保留成功结果，只重新执行上一轮失败的工具调用"
+
+msgid "The call did not succeed; expand to see details"
+msgstr "调用未成功，展开可查看详情"
+
+msgid "Arguments "
+msgstr "参数 "
+
+msgid "Branch from this message, keep the earlier context, and resend the edited content"
+msgstr "从这条消息分叉，保留之前的上下文，重发编辑后的内容"
+
+msgid "Click to view the full screenshot\n"
+msgstr "点击查看完整截图\n"
+
+msgid "Team Activity | %d members | running %d | done %d"
+msgstr "团队活动 · %d 名成员 · 运行 %d · 完成 %d"
+
+msgid "A team activity card appears at the end of the chat; the workbench Team tab has the full roster, approvals, and history."
+msgstr "对话末尾有团队活动卡；工作台团队页可看完整目录、审批和历史。"
+
+msgid "No Scene"
+msgstr "无场景"
+
+msgid "Context %d%% | %d files | %s"
+msgstr "上下文 %d%% · %d 个文件 · %s"
+
+msgid "Context %d/%d tokens | %d files pending review | %s"
+msgstr "上下文 %d/%d 词元 · %d 个待审文件 · %s"
+
+msgid "Completed"
+msgstr "已完成"
+
+msgid "Agent | Streaming"
+msgstr "智能体 · 生成中"
+
+msgid "Running %d | done %d%s%s"
+msgstr "运行 %d · 完成 %d%s%s"
+
+msgid "User"
+msgstr "用户"
+
+msgid "[Agent | Streaming]\n"
+msgstr "[智能体 · 生成中]\n"
+
+msgid " auto-deny after %d seconds."
+msgstr " %d 秒后自动拒绝。"
+
+msgid " | runs after approval"
+msgstr " · 批准后执行"
+
+msgid "Runs after approval; this tool writes directly to project files."
+msgstr "批准后执行；该工具会直接写入项目文件。"
+
+msgid " | staged after approval"
+msgstr " · 批准后暂存"
+
+msgid "After approval it is staged; project files are written when applied."
+msgstr "批准后先进入暂存；应用时才写入项目文件。"
+
+msgid " | text changes staged"
+msgstr " · 文本改动暂存"
+
+msgid "Text writes, copies, moves, and deletes are staged; binary writes and directory creation run directly."
+msgstr "文本写入/复制/移动/删除先进入暂存；二进制与建目录直接执行。"
+
+msgid " | text resources staged"
+msgstr " · 文本资源暂存"
+
+msgid "Text resources are staged; binary resources and compressed saves write directly to project files."
+msgstr "文本资源先进入暂存；二进制资源与压缩保存直接写入项目文件。"
+
+msgid " | current scene text staged"
+msgstr " · 当前场景文本暂存"
+
+msgid "The current .tscn is staged; Save As, .scn, preview thumbnails, or externally edited resources write directly."
+msgstr "当前 .tscn 先进入暂存；另存为、.scn、预览缩略图或存在外部已编辑资源时直接写入。"
+
+msgid " | project configuration"
+msgstr " · 项目配置"
+
+msgid "For new projects, the three text files are staged; settings changes and erases write directly to project files."
+msgstr "新建项目时三份文本文件先进入暂存；改设置/擦除设置直接写入项目文件。"
+
+msgid "Pending approval: %s"
+msgstr "待批准：%s"
+
+msgid "%d chats pending approval: %s"
+msgstr "%d 个会话待批准：%s"
+
+msgid "[Error] "
+msgstr "[错误] "
+
+msgid "%s | step %d | %d tools | tokens %d/%d"
+msgstr "%s · 第 %d 步 · 工具 %d 次 · 词元 %d/%d"
+
+msgid " | retries %d"
+msgstr " · 重试 %d"
+
+msgid "After the agent calls task.plan, plan steps, failure reasons, and acceptance items appear here.\n"
+msgstr "让智能体调用 task.plan 后，这里会显示计划步骤、失败原因和验收项。\n"
+
+msgid "Task %s | %s | %d/%d steps | verification %d/%d"
+msgstr "任务 %s · %s · %d/%d 步 · 验收 %d/%d"
+
+msgid "Status %s"
+msgstr "状态 %s"
+
+msgid " | failed steps %d"
+msgstr " · 失败步骤 %d"
+
+msgid "Steps\n"
+msgstr "步骤\n"
+
+msgid "     %s | %s | attempt %d"
+msgstr "     %s · %s · 尝试 %d"
+
+msgid "(no tool)"
+msgstr "（无工具）"
+
+msgid " | match "
+msgstr " · 匹配 "
+
+msgid "     Error %s | first %s\n"
+msgstr "     错误 %s · 首次 %s\n"
+
+msgid "\nVerification\n"
+msgstr "\n验收\n"
+
+msgid "\nRecent tools %s | %s | %s\n"
+msgstr "\n最近工具 %s · %s · %s\n"
+
+msgid "Unknown Mode"
+msgstr "未知模式"
+
+msgid "Online | %s | %s"
+msgstr "● 在线 · %s · %s"
+
+msgid "Tools %d"
+msgstr "工具 %d"
+
+msgid "Turn Trace | %d turns | tokens %d/%d | cost $%.6f\n"
+msgstr "逐轮轨迹 · %d 轮 · 词元 %d/%d · 成本 %.6f 美元\n"
+
+msgid "  Turn %d | %s | %d/%d tokens | tools %d | %d ms | $%.6f\n"
+msgstr "  第%d轮 · %s · %d/%d 词元 · 工具%d · %d 毫秒 · %.6f 美元\n"
+
+msgid "%s | calls %d | recent %d\n\n"
+msgstr "%s · 调用 %d · 最近 %d\n\n"
+
+msgid "%s | %s | %s | %s | %d ms\n"
+msgstr "%s · %s · %s · %s · %d 毫秒\n"
+
+msgid "No tool calls yet.\n\n"
+msgstr "还没有工具调用。\n\n"
+
+msgid "Running %s | %s | process %d\n"
+msgstr "运行 %s · %s · 进程 %d\n"
+
+msgid "unknown error"
+msgstr "未知错误"
+
+msgid "%s: %s"
+msgstr "%s：%s"
+
+msgid "+%d added"
+msgstr "+%d 个新增"
+
+msgid "~%d modified"
+msgstr "~%d 处修改"
+
+msgid "-%d removed"
+msgstr "-%d 个删除"
+
+msgid "Property "
+msgstr "属性 "
+
+msgid "Scene Stage"
+msgstr "场景舞台"
+
+msgid "Animation Stage"
+msgstr "动画舞台"
+
+msgid "Audio Stage"
+msgstr "音频舞台"
+
+msgid "UI Stage"
+msgstr "界面舞台"
+
+msgid "Code Stage"
+msgstr "代码舞台"
+
+msgid "Runtime Stage"
+msgstr "运行舞台"
+
+msgid "Team Stage"
+msgstr "团队舞台"
+
+msgid "Text Stage"
+msgstr "文本舞台"
+
+msgid "Tool Failed"
+msgstr "工具失败"
+
+msgid "Current frame | approval frozen"
+msgstr "当前画面 · 审批冻结"
+
+msgid "Before | approval frozen"
+msgstr "改前 · 审批冻结"
+
+msgid "No visual evidence yet. Run editor.view screenshot or runtime.capture to show it here."
+msgstr "还没有画面证据。执行 editor.view screenshot 或 runtime.capture 后会显示在这里。"
+
+msgid "Will write %s"
+msgstr "将写入 %s"
+
+msgid "\n... (truncated, "
+msgstr "\n…（已截断，共 "
+
+msgid " characters)"
+msgstr " 字符）"
+
+msgid "Invalid arguments"
+msgstr "参数不正确"
+
+msgid "Target not found"
+msgstr "未找到目标"
+
+msgid "Preconditions not met"
+msgstr "前置条件不满足"
+
+msgid "Operation conflict"
+msgstr "操作冲突"
+
+msgid "Permission denied"
+msgstr "权限不足"
+
+msgid "Not visible at current permission"
+msgstr "当前权限不可见"
+
+msgid "Not supported in current mode"
+msgstr "当前模式不支持"
+
+msgid "Execution timed out"
+msgstr "执行超时"
+
+msgid "Resource busy"
+msgstr "资源正忙"
+
+msgid "Confirmation required"
+msgstr "需要确认"
+
+msgid "Canceled"
+msgstr "已取消"
+
+msgid "Path not allowed"
+msgstr "路径不允许"
+
+msgid "Handle expired"
+msgstr "句柄已失效"
+
+msgid "No available chat"
+msgstr "没有可用会话"
+
+msgid "Internal error"
+msgstr "内部错误"
+
+msgid "Model is not configured. Set the endpoint, model, and key in Settings first."
+msgstr "模型尚未配置，请先在设置中填写接口地址、模型和密钥。"
+
+msgid "Model budget exhausted; raise the budget or start a new chat and retry."
+msgstr "模型预算已用尽；请提高预算或新建会话后重试。"
+
+msgid "Model requests are too frequent and have been rate limited; retry later."
+msgstr "模型请求过于频繁，已触发限流；请稍后重试。"
+
+msgid "Model request failed; check the endpoint, key, and network, then retry."
+msgstr "模型请求失败，请检查接口地址、密钥和网络后重试。"
+
+msgid "Request failed; check the run log and retry."
+msgstr "请求失败，请查看运行日志后重试。"
+
+msgid "Repair-round budget is exhausted and the task still fails acceptance. Check the failures and retry."
+msgstr "计划修复轮预算已用尽，任务仍未通过验收。请检查失败项后重试。"
+
+msgid "Model budget exhausted; the next model request is blocked. Raise the chat budget, reduce image/step usage, or start a new chat and retry."
+msgstr "模型预算已用尽，下一次模型请求已被阻止。请提高会话预算、降低图片/步数消耗，或新建会话后重试。"
+
+msgid "Reached the maximum step count (%d); the chat stopped. Check the current result, or narrow the request and retry unfinished parts."
+msgstr "已达到最大步数（%d），对话已停止。请检查当前结果；未完成的部分可缩小请求后重试。"
+
+msgid "Waiting for tool result..."
+msgstr "等待工具结果…"
+
+msgid "Execution denied"
+msgstr "已拒绝执行"
+
+msgid "Approval expired; the tool did not run"
+msgstr "批准已过期，工具未执行"
+
+msgid "Execution failed"
+msgstr "执行失败"
+
+msgid "Unknown status"
+msgstr "未知状态"
+
+msgid "  %s verification: %s"
+msgstr "  %s 验收：%s"
+
+msgid "Run Note"
+msgstr "运行提示"
+
+msgid "You"
+msgstr "你"
+
+msgid "Execution allowed"
+msgstr "已允许执行"
+
+msgid "Status %s | %d/%d steps | verification %d/%d"
+msgstr "状态 %s · %d/%d 步 · 验收 %d/%d"
+
+msgid "Task Stopped"
+msgstr "任务已停止"
+
+msgid "Official Chat Completions endpoint; tool calls and vision use the standard OpenAI protocol."
+msgstr "官方 Chat Completions 接口，工具调用与视觉走标准 OpenAI 协议。"
+
+msgid "Official Messages endpoint; tool calls use tool_use; headers and SSE events differ from OpenAI."
+msgstr "官方 Messages 接口，工具调用走 tool_use；请求头和 SSE 事件与 OpenAI 不同。"
+
+msgid "Uses Gemini's OpenAI-compatible layer; the native generateContent protocol is not implemented."
+msgstr "走 Gemini 的 OpenAI 兼容层；原生 generateContent 协议未实现。"
+
+msgid "OpenAI-compatible endpoint; switch to deepseek-chat if the reasoning model does not support tool calls."
+msgstr "OpenAI 兼容接口；推理模型不支持工具调用时请换 deepseek-chat。"
+
+msgid "OpenAI-compatible endpoint; choose a model name for long context."
+msgstr "OpenAI 兼容接口，长上下文按模型名选择。"
+
+msgid "Gateway; model IDs use the provider/model form."
+msgstr "聚合网关，模型 ID 使用 provider/model 形式。"
+
+msgid "OpenAI-compatible endpoint; use the model ID shown in the console."
+msgstr "OpenAI 兼容接口，模型 ID 以实际控制台为准。"
+
+msgid "OpenAI-compatible endpoint; low-latency inference."
+msgstr "OpenAI 兼容接口，低延迟推理。"
+
+msgid "OpenAI-compatible endpoint."
+msgstr "OpenAI 兼容接口。"
+
+msgid "Ollama (Local)"
+msgstr "Ollama（本机）"
+
+msgid "Local service; no API key needed. Run ollama serve first."
+msgstr "本机服务，不需要 API 密钥；先运行 ollama serve。"
+
+msgid "LM Studio (Local)"
+msgstr "LM Studio（本机）"
+
+msgid "Local service; no API key needed. Start the local server in LM Studio first."
+msgstr "本机服务，不需要 API 密钥；先在 LM Studio 启动本地服务器。"
+
+msgid "Not a valid http(s) URL: "
+msgstr "不是可用的 http(s) URL："
+
+msgid "Failed to create HTTPClient (is this build missing a network driver?)"
+msgstr "创建 HTTPClient 失败（这个构建没有网络驱动？）"
+
+msgid "Failed to connect to %s:%d (error %d)"
+msgstr "连接 %s:%d 失败（错误码 %d）"
+
+msgid "Failed to start the LLM network thread"
+msgstr "启动 LLM 网络线程失败"
+
+msgid "Request timed out (no completion after %.0f seconds)"
+msgstr "请求超时（超过 %.0f 秒没有完成）"
+
+msgid "Failed to send request (error "
+msgstr "发送请求失败（错误码 "
+
+msgid "DNS resolution failed: cannot reach this address"
+msgstr "域名解析失败：连不上这个地址"
+
+msgid "Connection failed: refused or unreachable"
+msgstr "连接失败：对端拒绝或网络不可达"
+
+msgid "TLS handshake failed: certificate validation failed or the peer is not TLS"
+msgstr "TLS 握手失败：证书校验没过或对端不是 TLS 服务"
+
+msgid "Connection error during request"
+msgstr "请求过程中连接错误"
+
+msgid "The server ended the response without any content"
+msgstr "服务端结束了响应但没有任何内容"
+
+msgid "Connection lost while reading the response"
+msgstr "读取响应时连接中断"
+
+msgid "Model service returned an error"
+msgstr "模型服务返回错误"
+
+msgid "Historical tool result was truncated when saved; the beginning is kept as a preview. Re-run the tool for the full result."
+msgstr "历史工具结果在保存时被截断，已保留开头预览；请重新执行该工具获取完整结果"
+
+msgid "Engine Development"
+msgstr "引擎开发"
+
+msgid "Game Development: project lead + 22 roles, organized across project lead, lead designer, art lead, and lead programmer; covers gameplay, content, art, programming, and verification."
+msgstr "游戏开发：项目负责人 + 22 个岗位，按项目负责人、主策划、主美术、主程序四条线组织；面向玩法、内容、美术、程序与验收。"
+
+msgid "Engine Development: orchestrator + engine core, rendering, physics, build, modules, and patch docs; covers engine changes, performance, builds, and regression."
+msgstr "引擎开发：编排者 + 引擎核心、渲染、物理、构建、模块、补丁文档；面向引擎改造、性能优化、构建与回归。"
+
+msgid "Project Policy: follows .agent/team_policy.json; role allowlists are disabled when no policy file exists."
+msgstr "项目策略：跟随 .agent/team_policy.json；没有策略文件时不启用角色白名单。"

@@ -37,7 +37,7 @@ const Vector<LlmProviderInfo> &llm_provider_catalog() {
 		_add_provider(providers, "openai", "OpenAI",
 				"https://api.openai.com/v1/chat/completions", "gpt-4o-mini",
 				"OPENAI_API_KEY", "openai",
-				String::utf8("官方 Chat Completions 接口，工具调用与视觉走标准 OpenAI 协议。"),
+				TTR("Official Chat Completions endpoint; tool calls and vision use the standard OpenAI protocol."),
 				true, _models(models, 4));
 	}
 	{
@@ -45,7 +45,7 @@ const Vector<LlmProviderInfo> &llm_provider_catalog() {
 		_add_provider(providers, "anthropic", "Anthropic",
 				"https://api.anthropic.com/v1/messages", "claude-sonnet-4-5",
 				"ANTHROPIC_API_KEY", "anthropic",
-				String::utf8("官方 Messages 接口，工具调用走 tool_use；请求头和 SSE 事件与 OpenAI 不同。"),
+				TTR("Official Messages endpoint; tool calls use tool_use; headers and SSE events differ from OpenAI."),
 				true, _models(models, 3));
 	}
 	{
@@ -53,7 +53,7 @@ const Vector<LlmProviderInfo> &llm_provider_catalog() {
 		_add_provider(providers, "gemini", "Google Gemini",
 				"https://generativelanguage.googleapis.com/v1beta/openai/chat/completions", "gemini-2.5-flash",
 				"GEMINI_API_KEY", "openai",
-				String::utf8("走 Gemini 的 OpenAI 兼容层；原生 generateContent 协议未实现。"),
+				TTR("Uses Gemini's OpenAI-compatible layer; the native generateContent protocol is not implemented."),
 				true, _models(models, 3));
 	}
 	{
@@ -61,7 +61,7 @@ const Vector<LlmProviderInfo> &llm_provider_catalog() {
 		_add_provider(providers, "deepseek", "DeepSeek",
 				"https://api.deepseek.com/chat/completions", "deepseek-chat",
 				"DEEPSEEK_API_KEY", "openai",
-				String::utf8("OpenAI 兼容接口；推理模型不支持工具调用时请换 deepseek-chat。"),
+				TTR("OpenAI-compatible endpoint; switch to deepseek-chat if the reasoning model does not support tool calls."),
 				true, _models(models, 2));
 	}
 	{
@@ -69,7 +69,7 @@ const Vector<LlmProviderInfo> &llm_provider_catalog() {
 		_add_provider(providers, "kimi", String::utf8("Kimi（Moonshot）"),
 				"https://api.moonshot.cn/v1/chat/completions", "moonshot-v1-8k",
 				"MOONSHOT_API_KEY", "openai",
-				String::utf8("OpenAI 兼容接口，长上下文按模型名选择。"),
+				TTR("OpenAI-compatible endpoint; choose a model name for long context."),
 				true, _models(models, 4));
 	}
 	{
@@ -77,7 +77,7 @@ const Vector<LlmProviderInfo> &llm_provider_catalog() {
 		_add_provider(providers, "openrouter", "OpenRouter",
 				"https://openrouter.ai/api/v1/chat/completions", "openai/gpt-4o-mini",
 				"OPENROUTER_API_KEY", "openai",
-				String::utf8("聚合网关，模型 ID 使用 provider/model 形式。"),
+				TTR("Gateway; model IDs use the provider/model form."),
 				true, _models(models, 3));
 	}
 	{
@@ -85,7 +85,7 @@ const Vector<LlmProviderInfo> &llm_provider_catalog() {
 		_add_provider(providers, "siliconflow", "SiliconFlow",
 				"https://api.siliconflow.cn/v1/chat/completions", "Qwen/Qwen2.5-7B-Instruct",
 				"SILICONFLOW_API_KEY", "openai",
-				String::utf8("OpenAI 兼容接口，模型 ID 以实际控制台为准。"),
+				TTR("OpenAI-compatible endpoint; use the model ID shown in the console."),
 				true, _models(models, 3));
 	}
 	{
@@ -93,7 +93,7 @@ const Vector<LlmProviderInfo> &llm_provider_catalog() {
 		_add_provider(providers, "groq", "Groq",
 				"https://api.groq.com/openai/v1/chat/completions", "llama-3.3-70b-versatile",
 				"GROQ_API_KEY", "openai",
-				String::utf8("OpenAI 兼容接口，低延迟推理。"),
+				TTR("OpenAI-compatible endpoint; low-latency inference."),
 				true, _models(models, 3));
 	}
 	{
@@ -101,7 +101,7 @@ const Vector<LlmProviderInfo> &llm_provider_catalog() {
 		_add_provider(providers, "mistral", "Mistral",
 				"https://api.mistral.ai/v1/chat/completions", "mistral-small-latest",
 				"MISTRAL_API_KEY", "openai",
-				String::utf8("OpenAI 兼容接口。"),
+				TTR("OpenAI-compatible endpoint."),
 				true, _models(models, 3));
 	}
 	{
@@ -109,23 +109,23 @@ const Vector<LlmProviderInfo> &llm_provider_catalog() {
 		_add_provider(providers, "xai", "xAI",
 				"https://api.x.ai/v1/chat/completions", "grok-2-latest",
 				"XAI_API_KEY", "openai",
-				String::utf8("OpenAI 兼容接口。"),
+				TTR("OpenAI-compatible endpoint."),
 				true, _models(models, 2));
 	}
 	{
 		static const char *models[] = { "llama3.2", "qwen2.5-coder", "deepseek-r1" };
-		_add_provider(providers, "ollama", String::utf8("Ollama（本机）"),
+		_add_provider(providers, "ollama", TTR("Ollama (Local)"),
 				"http://127.0.0.1:11434/v1/chat/completions", "llama3.2",
 				"", "openai",
-				String::utf8("本机服务，不需要 API 密钥；先运行 ollama serve。"),
+				TTR("Local service; no API key needed. Run ollama serve first."),
 				false, _models(models, 3));
 	}
 	{
 		static const char *models[] = { "local-model" };
-		_add_provider(providers, "lmstudio", String::utf8("LM Studio（本机）"),
+		_add_provider(providers, "lmstudio", TTR("LM Studio (Local)"),
 				"http://127.0.0.1:1234/v1/chat/completions", "local-model",
 				"", "openai",
-				String::utf8("本机服务，不需要 API 密钥；先在 LM Studio 启动本地服务器。"),
+				TTR("Local service; no API key needed. Start the local server in LM Studio first."),
 				false, _models(models, 1));
 	}
 	return providers;

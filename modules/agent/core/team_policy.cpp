@@ -10,112 +10,112 @@ String TeamPolicy::_label_for(const String &p_name) {
 	// Role ids stay stable for policy files and tool calls; the UI shows these
 	// Chinese labels instead of exposing the English ids.
 	if (p_name == "viewer") {
-		return String::utf8("巡检员");
+		return TTR("Inspector Role");
 	}
 	if (p_name == "orchestrator") {
-		return String::utf8("编排者");
+		return TTR("Orchestrator");
 	}
 	if (p_name == "engine-core") {
-		return String::utf8("引擎核心");
+		return TTR("Engine Core");
 	}
 	if (p_name == "renderer") {
-		return String::utf8("渲染");
+		return TTR("Rendering");
 	}
 	if (p_name == "physics") {
-		return String::utf8("物理");
+		return TTR("Physics");
 	}
 	if (p_name == "build") {
-		return String::utf8("构建");
+		return TTR("Build");
 	}
 	if (p_name == "module") {
-		return String::utf8("模块");
+		return TTR("Modules");
 	}
 	if (p_name == "patch-docs") {
-		return String::utf8("补丁文档");
+		return TTR("Patch Docs");
 	}
 	if (p_name == "designer") {
-		return String::utf8("主策划");
+		return TTR("Lead Designer");
 	}
 	if (p_name == "level") {
-		return String::utf8("关卡策划");
+		return TTR("Level Designer");
 	}
 	if (p_name == "narrative") {
-		return String::utf8("文案策划");
+		return TTR("Narrative Designer");
 	}
 	if (p_name == "art") {
-		return String::utf8("主美术");
+		return TTR("Art Lead");
 	}
 	if (p_name == "audio") {
-		return String::utf8("音频设计");
+		return TTR("Audio Designer");
 	}
 	if (p_name == "engineer") {
-		return String::utf8("主程序");
+		return TTR("Lead Programmer");
 	}
 	if (p_name == "scene") {
-		return String::utf8("场景");
+		return TTR("Scene");
 	}
 	if (p_name == "script") {
-		return String::utf8("脚本");
+		return TTR("Script");
 	}
 	if (p_name == "resource") {
-		return String::utf8("资源");
+		return TTR("Resource");
 	}
 	if (p_name == "ui") {
-		return String::utf8("UI 与 UX 设计");
+		return TTR("UI and UX Design");
 	}
 	if (p_name == "qa") {
-		return String::utf8("测试（QA）");
+		return TTR("QA");
 	}
 	if (p_name == "docs") {
-		return String::utf8("文档");
+		return TTR("Docs");
 	}
 	if (p_name == "combat") {
-		return String::utf8("战斗策划");
+		return TTR("Combat Designer");
 	}
 	if (p_name == "numeric") {
-		return String::utf8("数值策划");
+		return TTR("Numeric Designer");
 	}
 	if (p_name == "concept") {
-		return String::utf8("原画（概念设计）");
+		return TTR("Concept Art");
 	}
 	if (p_name == "model-3d") {
-		return String::utf8("3D 角色");
+		return TTR("3D Character");
 	}
 	if (p_name == "environment") {
-		return String::utf8("3D 场景与地编");
+		return TTR("3D Environment");
 	}
 	if (p_name == "animation") {
-		return String::utf8("动画");
+		return TTR("Animation");
 	}
 	if (p_name == "vfx") {
-		return String::utf8("特效（VFX）");
+		return TTR("VFX");
 	}
 	if (p_name == "tech-art") {
-		return String::utf8("技术美术（TA）");
+		return TTR("Technical Art (TA)");
 	}
 	if (p_name == "performance") {
-		return String::utf8("性能与兼容性测试");
+		return TTR("Performance and Compatibility QA");
 	}
 	if (p_name == "release") {
-		return String::utf8("构建与发布");
+		return TTR("Build and Release");
 	}
 	if (p_name == "localization") {
-		return String::utf8("本地化");
+		return TTR("Localization");
 	}
 	if (p_name == "program-lead") {
-		return String::utf8("主程序");
+		return TTR("Lead Programmer");
 	}
 	if (p_name == "godot") {
-		return String::utf8("Godot 游戏开发");
+		return TTR("Godot Game Development");
 	}
 	if (p_name == "engine-dev") {
-		return String::utf8("引擎与图形渲染开发");
+		return TTR("Engine and Graphics Development");
 	}
 	if (p_name == "server") {
-		return String::utf8("服务端开发");
+		return TTR("Server Development");
 	}
 	if (p_name == "admin") {
-		return String::utf8("管理员");
+		return TTR("Admin");
 	}
 	return p_name;
 }

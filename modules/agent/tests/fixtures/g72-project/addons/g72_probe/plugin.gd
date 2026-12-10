@@ -61,6 +61,14 @@ func _find_by_class(root: Node, cls: String):
 
 
 func _click_button(button: Button) -> void:
+	# Headless editor runs with a 2x2 root viewport, so synthesized mouse events
+	# cannot hit controls. Emit the pressed signal instead to exercise the same
+	# button wiring and handler path without depending on window geometry.
+	var viewport_size := get_viewport().get_visible_rect().size
+	if viewport_size.x < 16.0 or viewport_size.y < 16.0:
+		button.pressed.emit()
+		await get_tree().process_frame
+		return
 	button.grab_focus()
 	var center := button.get_global_rect().get_center()
 	var motion := InputEventMouseMotion.new()

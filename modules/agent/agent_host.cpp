@@ -232,37 +232,37 @@ namespace {
 
 String _team_name_for_preset(const String &p_preset) {
 	if (p_preset == "godot-engine-team") {
-		return String::utf8("引擎研发团队");
+		return TTR("Godot Engine Team");
 	}
 	if (p_preset == "godot-game-team") {
-		return String::utf8("游戏研发团队");
+		return TTR("Game R&D Team");
 	}
 	if (p_preset == "godot-team") {
-		return String::utf8("游戏制作团队");
+		return TTR("Game Production Team");
 	}
-	return p_preset.is_empty() ? String::utf8("项目团队") : p_preset;
+	return p_preset.is_empty() ? TTR("Project Team") : p_preset;
 }
 
 String _team_status_label(const String &p_status) {
 	if (p_status == "running") {
-		return String::utf8("运行中");
+		return TTR("Running");
 	}
 	if (p_status == "done") {
-		return String::utf8("完成");
+		return TTR("Done");
 	}
 	if (p_status == "failed") {
-		return String::utf8("失败");
+		return TTR("Failed");
 	}
 	if (p_status == "timeout") {
-		return String::utf8("超时");
+		return TTR("Timed Out");
 	}
 	if (p_status == "cancelled") {
-		return String::utf8("已取消");
+		return TTR("Canceled");
 	}
 	if (p_status == "interrupted") {
-		return String::utf8("已中断");
+		return TTR("Interrupted");
 	}
-	return p_status.is_empty() ? String::utf8("待命") : p_status;
+	return p_status.is_empty() ? TTR("Standby") : p_status;
 }
 
 String _normalize_write_prefix(const String &p_path) {
@@ -3484,13 +3484,13 @@ Dictionary AgentHost::work_mode_state() const {
 	Dictionary out;
 	out["mode"] = work_mode;
 	out["label"] = work_mode == "game"
-			? String::utf8("游戏开发")
-			: (work_mode == "engine" ? String::utf8("引擎开发") : String::utf8("项目策略"));
+			? TTR("Game Development")
+			: (work_mode == "engine" ? TTR("Engine Development") : TTR("Project Policy"));
 	out["description"] = work_mode == "game"
-			? String::utf8("游戏开发：项目负责人 + 22 个岗位，按项目负责人、主策划、主美术、主程序四条线组织；面向玩法、内容、美术、程序与验收。")
+			? TTR("Game Development: project lead + 22 roles, organized across project lead, lead designer, art lead, and lead programmer; covers gameplay, content, art, programming, and verification.")
 			: (work_mode == "engine"
-							? String::utf8("引擎开发：编排者 + 引擎核心、渲染、物理、构建、模块、补丁文档；面向引擎改造、性能优化、构建与回归。")
-							: String::utf8("项目策略：跟随 .agent/team_policy.json；没有策略文件时不启用角色白名单。"));
+							? TTR("Engine Development: orchestrator + engine core, rendering, physics, build, modules, and patch docs; covers engine changes, performance, builds, and regression.")
+							: TTR("Project Policy: follows .agent/team_policy.json; role allowlists are disabled when no policy file exists."));
 	out["preset"] = team_policy.get_preset();
 	out["default_role"] = team_policy.get_default_role();
 	out["role_count"] = team_policy.get_roles().size();

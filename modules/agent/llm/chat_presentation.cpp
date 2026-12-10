@@ -25,7 +25,7 @@ String _trim_text(const String &p_text, int p_limit) {
 	if (text.length() <= p_limit) {
 		return text;
 	}
-	return text.substr(0, p_limit) + String::utf8("\n…（已截断，共 ") + itos(text.length()) + String::utf8(" 字符）");
+	return text.substr(0, p_limit) + String::utf8("\n…（已截断，共 ") + itos(text.length()) + TTR(" characters)");
 }
 
 // Tool messages and engine errors are English by contract. The card is the
@@ -45,49 +45,49 @@ bool _has_cjk(const String &p_text) {
 
 String _error_code_label(const String &p_code) {
 	if (p_code == "invalid_params") {
-		return String::utf8("参数不正确");
+		return TTR("Invalid arguments");
 	}
 	if (p_code == "not_found") {
-		return String::utf8("未找到目标");
+		return TTR("Target not found");
 	}
 	if (p_code == "precondition_failed") {
-		return String::utf8("前置条件不满足");
+		return TTR("Preconditions not met");
 	}
 	if (p_code == "conflict") {
-		return String::utf8("操作冲突");
+		return TTR("Operation conflict");
 	}
 	if (p_code == "permission_denied" || p_code == "policy_denied") {
-		return String::utf8("权限不足");
+		return TTR("Permission denied");
 	}
 	if (p_code == "not_visible") {
-		return String::utf8("当前权限不可见");
+		return TTR("Not visible at current permission");
 	}
 	if (p_code == "unsupported") {
-		return String::utf8("当前模式不支持");
+		return TTR("Not supported in current mode");
 	}
 	if (p_code == "timeout") {
-		return String::utf8("执行超时");
+		return TTR("Execution timed out");
 	}
 	if (p_code == "busy") {
-		return String::utf8("资源正忙");
+		return TTR("Resource busy");
 	}
 	if (p_code == "confirmation_required") {
-		return String::utf8("需要确认");
+		return TTR("Confirmation required");
 	}
 	if (p_code == "cancelled") {
-		return String::utf8("已取消");
+		return TTR("Canceled");
 	}
 	if (p_code == "path_denied") {
-		return String::utf8("路径不允许");
+		return TTR("Path not allowed");
 	}
 	if (p_code == "stale_handle") {
-		return String::utf8("句柄已失效");
+		return TTR("Handle expired");
 	}
 	if (p_code == "no_session") {
-		return String::utf8("没有可用会话");
+		return TTR("No available chat");
 	}
 	if (p_code == "internal") {
-		return String::utf8("内部错误");
+		return TTR("Internal error");
 	}
 	return String();
 }
@@ -98,33 +98,33 @@ String _error_card_text(const String &p_text) {
 		return text;
 	}
 	if (text.begins_with("LLM is not configured")) {
-		return String::utf8("模型尚未配置，请先在设置中填写接口地址、模型和密钥。");
+		return TTR("Model is not configured. Set the endpoint, model, and key in Settings first.");
 	}
 	if (text.begins_with("LLM budget exhausted")) {
-		return String::utf8("模型预算已用尽；请提高预算或新建会话后重试。");
+		return TTR("Model budget exhausted; raise the budget or start a new chat and retry.");
 	}
 	if (text.begins_with("LLM request rate limit reached")) {
-		return String::utf8("模型请求过于频繁，已触发限流；请稍后重试。");
+		return TTR("Model requests are too frequent and have been rate limited; retry later.");
 	}
 	if (text.findn("http") >= 0 || text.findn("request") >= 0 ||
 			text.findn("connect") >= 0 || text.findn("timeout") >= 0 ||
 			text.findn("stream") >= 0) {
-		return String::utf8("模型请求失败，请检查接口地址、密钥和网络后重试。");
+		return TTR("Model request failed; check the endpoint, key, and network, then retry.");
 	}
-	return String::utf8("请求失败，请查看运行日志后重试。");
+	return TTR("Request failed; check the run log and retry.");
 }
 
 String _terminal_status_message(const Dictionary &p_state) {
 	const String status = String(p_state.get("status", ""));
 	if (status == "repair_budget_exhausted") {
-		return String::utf8("计划修复轮预算已用尽，任务仍未通过验收。请检查失败项后重试。");
+		return TTR("Repair-round budget is exhausted and the task still fails acceptance. Check the failures and retry.");
 	}
 	if (status == "budget_exceeded") {
-		return String::utf8("模型预算已用尽，下一次模型请求已被阻止。请提高会话预算、降低图片/步数消耗，或新建会话后重试。");
+		return TTR("Model budget exhausted; the next model request is blocked. Raise the chat budget, reduce image/step usage, or start a new chat and retry.");
 	}
 	if (status == "max_steps") {
 		const int max_steps = int(p_state.get("max_steps", 0));
-		return vformat(String::utf8("已达到最大步数（%d），对话已停止。请检查当前结果；未完成的部分可缩小请求后重试。"), max_steps);
+		return vformat(TTR("Reached the maximum step count (%d); the chat stopped. Check the current result, or narrow the request and retry unfinished parts."), max_steps);
 	}
 	return String();
 }
@@ -211,7 +211,7 @@ String _result_status(const Dictionary &p_result) {
 
 String _result_summary(const Dictionary &p_result) {
 	if (p_result.is_empty()) {
-		return String::utf8("等待工具结果…");
+		return TTR("Waiting for tool result...");
 	}
 	const String message = String(p_result.get("message", ""));
 	const String code = String(p_result.get("code", ""));
@@ -219,19 +219,19 @@ String _result_summary(const Dictionary &p_result) {
 		return message;
 	}
 	if (code == "rejected_by_user") {
-		return String::utf8("已拒绝执行");
+		return TTR("Execution denied");
 	}
 	if (code == "approval_expired") {
-		return String::utf8("批准已过期，工具未执行");
+		return TTR("Approval expired; the tool did not run");
 	}
 	if (code == "cancelled") {
-		return String::utf8("已取消");
+		return TTR("Canceled");
 	}
 	if (bool(p_result.get("ok", false))) {
-		return String::utf8("已完成");
+		return TTR("Completed");
 	}
 	const String label = _error_code_label(code);
-	return label.is_empty() ? String::utf8("执行失败") : label;
+	return label.is_empty() ? TTR("Execution failed") : label;
 }
 
 String _step_state_icon(const String &p_state) {
@@ -249,39 +249,39 @@ String _step_state_icon(const String &p_state) {
 
 String _task_state_label(const String &p_state) {
 	if (p_state == "planning") {
-		return String::utf8("规划中");
+		return TTR("Planning");
 	}
 	if (p_state == "queued") {
-		return String::utf8("排队中");
+		return TTR("Queued");
 	}
 	if (p_state == "executing" || p_state == "running") {
-		return String::utf8("执行中");
+		return TTR("Executing");
 	}
 	if (p_state == "verifying") {
-		return String::utf8("验收中");
+		return TTR("Verifying");
 	}
 	if (p_state == "repairing") {
-		return String::utf8("修复中");
+		return TTR("Repairing");
 	}
 	if (p_state == "done") {
-		return String::utf8("完成");
+		return TTR("Done");
 	}
 	if (p_state == "failed" || p_state == "error") {
-		return String::utf8("失败");
+		return TTR("Failed");
 	}
 	if (p_state == "skipped") {
-		return String::utf8("已跳过");
+		return TTR("Skipped");
 	}
 	if (p_state == "pending") {
-		return String::utf8("待执行");
+		return TTR("Pending");
 	}
 	if (p_state == "paused") {
-		return String::utf8("已暂停");
+		return TTR("Paused");
 	}
 	if (p_state == "stopped") {
-		return String::utf8("已停止");
+		return TTR("Stopped");
 	}
-	return String::utf8("未知状态");
+	return TTR("Unknown status");
 }
 
 Array _plan_steps_text(const Dictionary &p_task) {
@@ -312,7 +312,7 @@ Array _plan_steps_text(const Dictionary &p_task) {
 		}
 		const Dictionary item = acceptance[i];
 		const bool passed = bool(item.get("passed", false));
-		lines.push_back(vformat(String::utf8("  %s 验收：%s"),
+		lines.push_back(vformat(TTR("  %s verification: %s"),
 				passed ? String::utf8("✓") : String::utf8("·"),
 				String(item.get("text", item.get("id", "")))));
 	}
@@ -357,7 +357,7 @@ Array ChatPresentation::build(const Array &p_history, const Dictionary &p_state,
 			}
 			const String content = String(message.get("content", ""));
 			if (!content.is_empty()) {
-				Dictionary card = _card("note", "system", String::utf8("运行提示"), _trim_text(content, 1600), "info");
+				Dictionary card = _card("note", "system", TTR("Run Note"), _trim_text(content, 1600), "info");
 				card["collapsed"] = true;
 				cards.push_back(card);
 			}
@@ -367,7 +367,7 @@ Array ChatPresentation::build(const Array &p_history, const Dictionary &p_state,
 			continue;
 		}
 		if (role == "user") {
-			Dictionary card = _card("message", "user", String::utf8("你"), _trim_text(String(message.get("content", "")), 6000), "info");
+			Dictionary card = _card("message", "user", TTR("You"), _trim_text(String(message.get("content", "")), 6000), "info");
 			card["message_index"] = i;
 			cards.push_back(card);
 			continue;
@@ -378,7 +378,7 @@ Array ChatPresentation::build(const Array &p_history, const Dictionary &p_state,
 
 		const String content = String(message.get("content", ""));
 		if (!content.is_empty()) {
-			cards.push_back(_card("message", "assistant", String::utf8("智能体"), _trim_text(content, 6000), "info"));
+			cards.push_back(_card("message", "assistant", TTR("Agent"), _trim_text(content, 6000), "info"));
 		}
 
 		if (message.get("tool_calls", Variant()).get_type() != Variant::ARRAY) {
@@ -442,9 +442,9 @@ Array ChatPresentation::build(const Array &p_history, const Dictionary &p_state,
 		const bool expired = bool(approval.get("expired", false));
 		Dictionary card = _card("approval", "approval",
 				String(approval.get("tool", "?")),
-				expired ? String::utf8("批准已过期，工具未执行")
-						: (approved ? String::utf8("已允许执行")
-									: String(approval.get("reason", String::utf8("已拒绝执行")))),
+				expired ? TTR("Approval expired; the tool did not run")
+						: (approved ? TTR("Execution allowed")
+									: String(approval.get("reason", TTR("Execution denied")))),
 				expired ? "expired" : (approved ? "approved" : "rejected"));
 		card["tool"] = String(approval.get("tool", ""));
 		card["args"] = approval.get("args", Dictionary()).duplicate(true);
@@ -457,9 +457,9 @@ Array ChatPresentation::build(const Array &p_history, const Dictionary &p_state,
 	const Dictionary plan = p_state.get("plan", Dictionary());
 	if (!p_task.is_empty()) {
 		const String state = String(p_task.get("state", "planning"));
-		const String title = String(p_task.get("title", String::utf8("任务计划")));
+		const String title = String(p_task.get("title", TTR("Task Plan")));
 		const Array plan_steps = p_task.get("steps", Array());
-		String content = vformat(String::utf8("状态 %s · %d/%d 步 · 验收 %d/%d"),
+		String content = vformat(TTR("Status %s | %d/%d steps | verification %d/%d"),
 				_task_state_label(state),
 				int(p_task.get("step_count", 0)), plan_steps.size(),
 				int(p_task.get("acceptance_passed", 0)), int(p_task.get("acceptance_count", 0)));
@@ -499,13 +499,13 @@ Array ChatPresentation::build(const Array &p_history, const Dictionary &p_state,
 	const bool can_retry = _has_retryable_user(p_history) && bool(p_state.get("configured", false));
 	const String last_error = String(p_state.get("last_error", ""));
 	if (!last_error.is_empty()) {
-		Dictionary card = _card("error", "system", String::utf8("错误"), _trim_text(_error_card_text(last_error), 3000), "failed");
+		Dictionary card = _card("error", "system", TTR("Error"), _trim_text(_error_card_text(last_error), 3000), "failed");
 		card["retryable"] = can_retry;
 		cards.push_back(card);
 	}
 	const String terminal_message = _terminal_status_message(p_state);
 	if (!terminal_message.is_empty()) {
-		Dictionary card = _card("error", "system", String::utf8("任务已停止"), terminal_message, "failed");
+		Dictionary card = _card("error", "system", TTR("Task Stopped"), terminal_message, "failed");
 		card["code"] = String(p_state.get("status", ""));
 		card["retryable"] = can_retry;
 		cards.push_back(card);

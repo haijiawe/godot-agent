@@ -38,7 +38,7 @@ Error LlmStream::begin(const String &p_url, const PackedStringArray &p_headers, 
 	if (!_parse_url(p_url, host, port, path, tls)) {
 		std::lock_guard<std::recursive_mutex> lock(state_mutex);
 		phase = PHASE_FAILED;
-		error = String::utf8("不是可用的 http(s) URL：") + p_url;
+		error = TTR("Not a valid http(s) URL: ") + p_url;
 		return ERR_INVALID_PARAMETER;
 	}
 
@@ -46,7 +46,7 @@ Error LlmStream::begin(const String &p_url, const PackedStringArray &p_headers, 
 	if (client.is_null()) {
 		std::lock_guard<std::recursive_mutex> lock(state_mutex);
 		phase = PHASE_FAILED;
-		error = String::utf8("创建 HTTPClient 失败（这个构建没有网络驱动？）");
+		error = TTR("Failed to create HTTPClient (is this build missing a network driver?)");
 		return ERR_UNAVAILABLE;
 	}
 	client->set_read_chunk_size(kReadChunkSize);
@@ -61,7 +61,7 @@ Error LlmStream::begin(const String &p_url, const PackedStringArray &p_headers, 
 	Error err = client->connect_to_host(host, port, tls_options);
 	if (err != OK) {
 		std::lock_guard<std::recursive_mutex> lock(state_mutex);
-		_fail(String::utf8("连接 %s:%d 失败（错误码 %d）").replace("%s", host).replace("%d", itos(port)).replace("%d", itos(err)));
+		_fail(TTR("Failed to connect to %s:%d (error %d)").replace("%s", host).replace("%d", itos(port)).replace("%d", itos(err)));
 		return err;
 	}
 
@@ -87,7 +87,7 @@ Error LlmStream::begin(const String &p_url, const PackedStringArray &p_headers, 
 	const Thread::ID id = thread.start(_thread_entry, this);
 	if (id == Thread::UNASSIGNED_ID) {
 		std::lock_guard<std::recursive_mutex> lock(state_mutex);
-		_fail(String::utf8("启动 LLM 网络线程失败"));
+		_fail(TTR("Failed to start the LLM network thread"));
 		return ERR_CANT_CREATE;
 	}
 	return OK;
@@ -183,7 +183,7 @@ void LlmStream::_poll_once() {
 	}
 
 	if (deadline_usec != 0 && OS::get_singleton()->get_ticks_usec() > deadline_usec) {
-		_fail(String::utf8("请求超时（超过 %.0f 秒没有完成）").replace("%.0f", String::num(timeout_sec, 0)));
+		_fail(TTR("Request timed out (no completion after %.0f seconds)").replace("%.0f", String::num(timeout_sec, 0)));
 		return;
 	}
 
@@ -200,22 +200,22 @@ void LlmStream::_poll_once() {
 				if (status == HTTPClient::STATUS_CONNECTED) {
 					const Error err = client->request(HTTPClient::METHOD_POST, request_path, request_headers, (const uint8_t *)body.utf8().get_data(), int(body.utf8().length()));
 					if (err != OK) {
-						_fail(String::utf8("发送请求失败（错误码 ") + itos(err) + String::utf8("）"));
+						_fail(TTR("Failed to send request (error ") + itos(err) + TTR(")"));
 						return;
 					}
 					phase = PHASE_REQUESTING;
 					continue;
 				}
 				if (status == HTTPClient::STATUS_CANT_RESOLVE) {
-					_fail(String::utf8("域名解析失败：连不上这个地址"));
+					_fail(TTR("DNS resolution failed: cannot reach this address"));
 					return;
 				}
 				if (status == HTTPClient::STATUS_CANT_CONNECT || status == HTTPClient::STATUS_CONNECTION_ERROR) {
-					_fail(String::utf8("连接失败：对端拒绝或网络不可达"));
+					_fail(TTR("Connection failed: refused or unreachable"));
 					return;
 				}
 				if (status == HTTPClient::STATUS_TLS_HANDSHAKE_ERROR) {
-					_fail(String::utf8("TLS 握手失败：证书校验没过或对端不是 TLS 服务"));
+					_fail(TTR("TLS handshake failed: certificate validation failed or the peer is not TLS"));
 					return;
 				}
 				return; // 还在连，等下一帧
@@ -223,7 +223,7 @@ void LlmStream::_poll_once() {
 
 			case PHASE_REQUESTING: {
 				if (status == HTTPClient::STATUS_CONNECTION_ERROR) {
-					_fail(String::utf8("请求过程中连接错误"));
+					_fail(TTR("Connection error during request"));
 					return;
 				}
 				if (!client->has_response()) {
@@ -271,7 +271,7 @@ void LlmStream::_poll_once() {
 					} else if (body_seen) {
 						phase = PHASE_DONE;
 					} else {
-						_fail(String::utf8("服务端结束了响应但没有任何内容"));
+						_fail(TTR("The server ended the response without any content"));
 					}
 					client->close();
 					return;
@@ -289,7 +289,7 @@ void LlmStream::_poll_once() {
 				if (status == HTTPClient::STATUS_CONNECTION_ERROR) {
 					// 读一半断了：已经收到的增量仍然有效（调用方自己判断
 					// 是否可用），但这一轮算失败，让上层决定重试。
-					_fail(String::utf8("读取响应时连接中断"));
+					_fail(TTR("Connection lost while reading the response"));
 				}
 				return;
 			}
@@ -356,7 +356,7 @@ void LlmStream::_consume_line(const String &p_line, Vector<LlmStreamDelta> &r_ou
 	}
 
 	if (dict.has("error")) {
-		String message = String::utf8("模型服务返回错误");
+		String message = TTR("Model service returned an error");
 		const Variant err_value = dict["error"];
 		if (err_value.get_type() == Variant::DICTIONARY) {
 			const Dictionary err_dict = err_value;
@@ -441,7 +441,7 @@ void LlmStream::_consume_anthropic_event(const Dictionary &p_event, Vector<LlmSt
 	const String type = String(p_event.get("type", ""));
 
 	if (type == "error") {
-		String message = String::utf8("模型服务返回错误");
+		String message = TTR("Model service returned an error");
 		const Variant error_value = p_event.get("error", Variant());
 		if (error_value.get_type() == Variant::DICTIONARY) {
 			const Dictionary error_dict = error_value;

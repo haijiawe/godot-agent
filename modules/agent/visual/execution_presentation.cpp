@@ -54,24 +54,24 @@ bool _is_read_tool(const String &p_tool) {
 
 String _status_label(const String &p_phase, bool p_has_cards) {
 	if (p_phase == "waiting_approval") {
-		return String::utf8("等待批准");
+		return TTR("Waiting for Approval");
 	}
 	if (p_phase == "streaming") {
-		return String::utf8("执行中");
+		return TTR("Executing");
 	}
 	if (p_phase == "paused") {
-		return String::utf8("已暂停");
+		return TTR("Paused");
 	}
 	if (p_phase == "failed" || p_phase == "error") {
-		return String::utf8("失败");
+		return TTR("Failed");
 	}
 	if (p_phase == "done" || p_phase == "completed") {
-		return String::utf8("已完成");
+		return TTR("Completed");
 	}
 	if (p_has_cards) {
-		return String::utf8("最近执行");
+		return TTR("Recent Activity");
 	}
-	return String::utf8("待命");
+	return TTR("Standby");
 }
 
 String _status_kind(const String &p_phase, bool p_has_cards) {
@@ -130,19 +130,19 @@ Array _effects_for_args(const Dictionary &p_args) {
 	if (added > 0) {
 		Dictionary effect;
 		effect["kind"] = "added";
-		effect["label"] = vformat(String::utf8("+%d 个新增"), added);
+		effect["label"] = vformat(TTR("+%d added"), added);
 		effects.push_back(effect);
 	}
 	if (modified > 0) {
 		Dictionary effect;
 		effect["kind"] = "modified";
-		effect["label"] = vformat(String::utf8("~%d 处修改"), modified);
+		effect["label"] = vformat(TTR("~%d modified"), modified);
 		effects.push_back(effect);
 	}
 	if (removed > 0) {
 		Dictionary effect;
 		effect["kind"] = "removed";
-		effect["label"] = vformat(String::utf8("-%d 个删除"), removed);
+		effect["label"] = vformat(TTR("-%d removed"), removed);
 		effects.push_back(effect);
 	}
 	return effects;
@@ -158,7 +158,7 @@ Array _nodes_for_args(const Dictionary &p_args) {
 	if (properties_value.get_type() == Variant::DICTIONARY) {
 		const Array keys = Dictionary(properties_value).keys();
 		for (int i = 0; i < keys.size() && nodes.size() < 4; i++) {
-			nodes.push_back(String::utf8("属性 ") + String(keys[i]));
+			nodes.push_back(TTR("Property ") + String(keys[i]));
 		}
 	}
 	const Array operations = _array(p_args.get("operations", Variant()));
@@ -378,30 +378,30 @@ String _stage_kind_for(const String &p_role, const String &p_tool) {
 
 String _stage_label_for(const String &p_kind) {
 	if (p_kind == "scene") {
-		return String::utf8("场景舞台");
+		return TTR("Scene Stage");
 	}
 	if (p_kind == "motion") {
-		return String::utf8("动画舞台");
+		return TTR("Animation Stage");
 	}
 	if (p_kind == "audio") {
-		return String::utf8("音频舞台");
+		return TTR("Audio Stage");
 	}
 	if (p_kind == "interface") {
-		return String::utf8("界面舞台");
+		return TTR("UI Stage");
 	}
 	if (p_kind == "code") {
-		return String::utf8("代码舞台");
+		return TTR("Code Stage");
 	}
 	if (p_kind == "runtime") {
-		return String::utf8("运行舞台");
+		return TTR("Runtime Stage");
 	}
 	if (p_kind == "team") {
-		return String::utf8("团队舞台");
+		return TTR("Team Stage");
 	}
 	if (p_kind == "text") {
-		return String::utf8("文本舞台");
+		return TTR("Text Stage");
 	}
-	return String::utf8("事件舞台");
+	return TTR("Event Stage");
 }
 
 String _last_recent_tool(const Dictionary &p_row) {
@@ -496,10 +496,10 @@ Dictionary ExecutionPresentation::build(const Dictionary &p_state, const Diction
 	}
 	if (!pending.is_empty()) {
 		out["status"] = "waiting";
-		out["status_label"] = String::utf8("等待批准");
+		out["status_label"] = TTR("Waiting for Approval");
 	} else if (String(current.get("status", "")) == "failed") {
 		out["status"] = "failed";
-		out["status_label"] = String::utf8("工具失败");
+		out["status_label"] = TTR("Tool Failed");
 	}
 
 	Dictionary last_write;
@@ -542,27 +542,27 @@ Dictionary ExecutionPresentation::build(const Dictionary &p_state, const Diction
 
 	String preview_path;
 	Dictionary preview_card;
-	String preview_label = String::utf8("最新证据");
+	String preview_label = TTR("Latest Evidence");
 	if (!pending.is_empty() && after_ok) {
 		// Approval happens before dispatch, so the last completed "after" frame
 		// is the world the user is being asked to change. Freeze on it instead
 		// of showing the older "before" frame of that previous write.
 		preview_path = after_path;
-		preview_label = String::utf8("当前画面 · 审批冻结");
+		preview_label = TTR("Current frame | approval frozen");
 	} else if (!pending.is_empty() && before_ok) {
 		preview_path = before_path;
-		preview_label = String::utf8("改前 · 审批冻结");
+		preview_label = TTR("Before | approval frozen");
 	} else if (card_is_newer) {
 		const Dictionary card = p_cards[image_index];
 		preview_path = String(card.get("image_path", ""));
 		preview_card = card;
-		preview_label = String::utf8("最新证据");
+		preview_label = TTR("Latest Evidence");
 	} else if (after_ok) {
 		preview_path = after_path;
-		preview_label = String::utf8("改后");
+		preview_label = TTR("After");
 	} else if (before_ok) {
 		preview_path = before_path;
-		preview_label = String::utf8("改前");
+		preview_label = TTR("Before");
 	} else {
 		for (int i = p_cards.size() - 1; i >= 0; i--) {
 			if (p_cards[i].get_type() != Variant::DICTIONARY) {
@@ -624,7 +624,7 @@ Dictionary ExecutionPresentation::build(const Dictionary &p_state, const Diction
 	out["preview_tool"] = preview_card.is_empty() ? String() : String(preview_card.get("tool", ""));
 	out["preview_status"] = preview_card.is_empty() ? String() : String(preview_card.get("status", ""));
 	out["preview_missing"] = preview_path.is_empty()
-			? String::utf8("还没有画面证据。执行 editor.view screenshot 或 runtime.capture 后会显示在这里。")
+			? TTR("No visual evidence yet. Run editor.view screenshot or runtime.capture to show it here.")
 			: String();
 
 	const String stage_role = String(p_state.get("team_role", String()));
@@ -659,14 +659,14 @@ Dictionary ExecutionPresentation::build(const Dictionary &p_state, const Diction
 	if (before_ok) {
 		Dictionary item;
 		item["kind"] = "screenshot";
-		item["label"] = String::utf8("改前");
+		item["label"] = TTR("Before");
 		item["path"] = before_path;
 		evidence.push_back(item);
 	}
 	if (after_ok) {
 		Dictionary item;
 		item["kind"] = "screenshot";
-		item["label"] = String::utf8("改后");
+		item["label"] = TTR("After");
 		item["path"] = after_path;
 		evidence.push_back(item);
 	}
@@ -674,7 +674,7 @@ Dictionary ExecutionPresentation::build(const Dictionary &p_state, const Diction
 	if (undo_seq > 0) {
 		Dictionary item;
 		item["kind"] = "undo";
-		item["label"] = vformat(String::utf8("撤销 #%d"), int(undo_seq));
+		item["label"] = vformat(TTR("Undo #%d"), int(undo_seq));
 		item["undo_seq"] = undo_seq;
 		evidence.push_back(item);
 	}
@@ -689,7 +689,7 @@ Dictionary ExecutionPresentation::build(const Dictionary &p_state, const Diction
 
 	out["approval_target"] = _target_for_args(_dict(pending.get("args", Variant())));
 	out["approval_summary"] = pending.is_empty() ? String()
-			: vformat(String::utf8("将写入 %s"),
+			: vformat(TTR("Will write %s"),
 					String(out["approval_target"]).is_empty() ? String(pending.get("tool", "")) : String(out["approval_target"]));
 	Dictionary actions;
 	actions["compare"] = bool(out["compare_available"]);
