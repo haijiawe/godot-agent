@@ -124,6 +124,11 @@ Agent 源码在 `E:\GitHub\我的项目\godot-agent-v2-wt` 的 `engine/modules/a
 `%TEMP%\agent-sync-*`。日常开发 Agent 时在源仓改、跑 `pull`、再编译引擎；
 引擎侧临时修 UI 时用 `push` 把当前模块推回源仓，避免两边越走越远。
 
+当前 `v2` worktree 已同步到 `19be09e9`，两棵树都是 2503 个文件、0 差异。
+同步前的旧工作快照在 tag `pre-engine-sync`，同步结果在 tag
+`engine-sync-19be09e9`；需要回退时直接切 tag。注意旧仓的 `engine/` 主体仍是
+当时的 Godot 版本，模块同步不等于整棵引擎同步。
+
 ### 工具插件热加载
 
 `plugin.list` / `plugin.call` 见 `modules/agent/docs/296-plugin-tools.md`。
