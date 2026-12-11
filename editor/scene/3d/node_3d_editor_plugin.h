@@ -58,6 +58,8 @@ class Node3DEditorViewportContainer;
 class OptionButton;
 class PanelContainer;
 class ProceduralSkyMaterial;
+class ShaderMaterial;
+class Sky;
 class SpinBox;
 class VSeparator;
 class VSplitContainer;
@@ -405,16 +407,12 @@ private:
 	Ref<ProceduralSkyMaterial> sky_material;
 
 	// The empty-editor preview sky follows the animated editor atmosphere.
-	// Colors are restored as soon as a scene is opened, so scene lighting and
-	// color judgement are never affected by the theme.
+	// Scenes with their own environment, and sessions editing a scene, keep the
+	// regular neutral preview environment.
 	bool atmosphere_sky_active = false;
-	Color atmosphere_sky_top;
-	Color atmosphere_sky_horizon;
-	Color atmosphere_sky_ground;
-	Color atmosphere_saved_sky_top;
-	Color atmosphere_saved_sky_horizon;
-	Color atmosphere_saved_ground_bottom;
-	Color atmosphere_saved_ground_horizon;
+	Ref<Sky> atmosphere_sky;
+	Ref<ShaderMaterial> atmosphere_sky_material;
+	Ref<Sky> atmosphere_saved_sky;
 
 	bool sun_environ_updating = false;
 
@@ -436,7 +434,6 @@ private:
 
 	void _load_default_preview_settings();
 	void _update_preview_environment();
-	void _apply_atmosphere_preview_sky();
 
 	void _preview_settings_changed();
 	void _sun_environ_settings_pressed();

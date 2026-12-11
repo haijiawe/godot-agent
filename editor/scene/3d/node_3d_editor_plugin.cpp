@@ -111,6 +111,9 @@
 #include "scene/gui/split_container.h"
 #include "scene/main/scene_tree.h"
 #include "scene/resources/3d/sky_material.h"
+#include "scene/resources/environment.h"
+#include "scene/resources/material.h"
+#include "scene/resources/shader.h"
 #include "scene/resources/sky.h"
 #include "scene/resources/surface_tool.h"
 #include "servers/physics_3d/physics_server_3d_types.h"
@@ -3095,18 +3098,8 @@ void Node3DEditor::_sun_direction_draw() {
 	sun_direction_material->set_shader_parameter("sun_color", Vector3(color.r, color.g, color.b));
 }
 
-void Node3DEditor::_apply_atmosphere_preview_sky() {
-	if (!sky_material.is_valid()) {
-		return;
-	}
-	sky_material->set_sky_top_color(atmosphere_sky_top);
-	sky_material->set_sky_horizon_color(atmosphere_sky_horizon);
-	sky_material->set_ground_bottom_color(atmosphere_sky_ground);
-	sky_material->set_ground_horizon_color(atmosphere_sky_horizon);
-}
-
 void Node3DEditor::update_atmosphere_preview_sky() {
-	if (!sky_material.is_valid()) {
+	if (preview_environment == nullptr || preview_environment->get_environment().is_null()) {
 		return;
 	}
 
@@ -3114,36 +3107,117 @@ void Node3DEditor::update_atmosphere_preview_sky() {
 	const String style = EditorAtmosphere::current_style();
 	const bool use_atmosphere = editor != nullptr && editor->get_edited_scene() == nullptr && style != "graphite";
 
+	Ref<Environment> env = preview_environment->get_environment();
 	if (!use_atmosphere) {
 		if (atmosphere_sky_active) {
-			// Restore whatever preview colors the user had before the theme was
-			// applied. This keeps the neutral editor usable after switching back
-			// to Graphite or opening a scene.
-			sky_material->set_sky_top_color(atmosphere_saved_sky_top);
-			sky_material->set_sky_horizon_color(atmosphere_saved_sky_horizon);
-			sky_material->set_ground_bottom_color(atmosphere_saved_ground_bottom);
-			sky_material->set_ground_horizon_color(atmosphere_saved_ground_horizon);
+			env->set_sky(atmosphere_saved_sky);
 			atmosphere_sky_active = false;
 		}
 		return;
 	}
 
 	if (!atmosphere_sky_active) {
-		atmosphere_saved_sky_top = sky_material->get_sky_top_color();
-		atmosphere_saved_sky_horizon = sky_material->get_sky_horizon_color();
-		atmosphere_saved_ground_bottom = sky_material->get_ground_bottom_color();
-		atmosphere_saved_ground_horizon = sky_material->get_ground_horizon_color();
+		atmosphere_saved_sky = env->get_sky();
+		if (atmosphere_sky.is_null()) {
+			Ref<Shader> shader;
+			shader.instantiate();
+			shader->set_code(R"SKY(shader_type sky;
+render_mode use_debanding;
+
+uniform vec3 top_color : source_color;
+uniform vec3 bottom_color : source_color;
+uniform vec3 accent_color : source_color;
+uniform int style; // 0 starry, 1 ocean, 2 sakura
+
+float hash21(vec2 p) {
+	p = fract(p * vec2(123.34, 456.21));
+	p += dot(p, p + 45.32);
+	return fract(p.x * p.y);
+}
+
+void sky() {
+	float h = clamp(EYEDIR.y * 0.5 + 0.5, 0.0, 1.0);
+	vec3 col = mix(bottom_color, top_color, pow(h, 0.85));
+
+	if (style == 0) {
+		float sky_mask = smoothstep(-0.08, 0.15, EYEDIR.y);
+		float nebula = sin(EYEDIR.x * 2.2 + TIME * 0.03) * sin(EYEDIR.y * 2.8 - TIME * 0.025);
+		col += accent_color * smoothstep(0.15, 0.9, nebula) * 0.045 * sky_mask;
+
+		vec2 sph = vec2(atan(EYEDIR.z, EYEDIR.x), asin(clamp(EYEDIR.y, -1.0, 1.0)));
+		vec2 grid = sph * vec2(64.0, 40.0);
+		vec2 cell = floor(grid);
+		vec2 f = fract(grid) - 0.5;
+		float rnd = hash21(cell);
+		vec2 off = vec2(hash21(cell + 13.7), hash21(cell + 41.3)) - 0.5;
+		float d = length(f - off * 0.65);
+		float star = 1.0 - smoothstep(0.02, 0.10, d);
+		star *= step(0.84, rnd);
+		float twinkle = 0.55 + 0.45 * sin(TIME * 1.4 + rnd * 37.0);
+		col += accent_color * star * twinkle * 1.6 * sky_mask;
+		float bright = step(0.965, rnd);
+		col += vec3(0.95, 0.92, 1.0) * (1.0 - smoothstep(0.0, 0.045, d)) * bright * twinkle * 1.2 * sky_mask;
+	} else if (style == 1) {
+		float caustic = sin(EYEDIR.x * 11.0 + TIME * 0.55) * sin(EYEDIR.z * 9.0 - TIME * 0.42);
+		caustic = smoothstep(0.25, 0.95, caustic);
+		col += accent_color * caustic * smoothstep(0.0, 0.25, h) * 0.05;
+
+		vec2 bubble_sph = vec2(atan(EYEDIR.z, EYEDIR.x), asin(clamp(EYEDIR.y, -1.0, 1.0)));
+		vec2 bubble_grid = bubble_sph * vec2(46.0, 32.0);
+		bubble_grid.y += TIME * 0.02;
+		vec2 bubble_cell = floor(bubble_grid);
+		vec2 bubble_f = fract(bubble_grid) - 0.5;
+		float bubble_rnd = hash21(bubble_cell + 17.0);
+		vec2 bubble_off = vec2(hash21(bubble_cell + 29.0), hash21(bubble_cell + 47.0)) - 0.5;
+		float bubble_d = length(bubble_f - bubble_off * 0.6);
+		float bubble = 1.0 - smoothstep(0.006, 0.012, abs(bubble_d - 0.05));
+		col += accent_color * bubble * step(0.86, bubble_rnd) * 0.32 * smoothstep(0.0, 0.2, h);
+	} else if (style == 2) {
+		vec2 sph = vec2(atan(EYEDIR.z, EYEDIR.x), asin(clamp(EYEDIR.y, -1.0, 1.0)));
+		float sky_mask = smoothstep(-0.08, 0.15, EYEDIR.y);
+		col += accent_color * (1.0 - h) * 0.035 * sky_mask;
+
+		vec2 grid = sph * vec2(50.0, 34.0);
+		vec2 cell = floor(grid);
+		vec2 f = fract(grid) - 0.5;
+		float rnd = hash21(cell + 5.0);
+		vec2 off = vec2(hash21(cell + 7.0), hash21(cell + 23.0)) - 0.5;
+		float d = length(f - off * 0.6);
+		col += vec3(1.0, 0.78, 0.86) * (1.0 - smoothstep(0.01, 0.06, d)) * step(0.88, rnd) * 0.55 * sky_mask;
+
+		vec2 petal_grid = sph * vec2(70.0, 48.0);
+		petal_grid.y += TIME * 0.04;
+		vec2 petal_cell = floor(petal_grid);
+		vec2 petal_f = fract(petal_grid) - 0.5;
+		float petal_rnd = hash21(petal_cell + 31.0);
+		vec2 petal_off = vec2(hash21(petal_cell + 43.0), hash21(petal_cell + 59.0)) - 0.5;
+		float petal_angle = hash21(petal_cell + 71.0) * 6.283;
+		mat2 petal_rot = mat2(vec2(cos(petal_angle), -sin(petal_angle)), vec2(sin(petal_angle), cos(petal_angle)));
+		vec2 petal_q = petal_rot * (petal_f - petal_off * 0.7);
+		float petal = 1.0 - smoothstep(0.01, 0.055, length(petal_q * vec2(1.0, 2.4)));
+		// The equirectangular grid stretches into giant blobs near the poles.
+		// Fade petals out there so the sky keeps small, readable flakes.
+		petal *= 1.0 - smoothstep(0.55, 0.9, abs(EYEDIR.y));
+		col += vec3(1.0, 0.64, 0.76) * petal * step(0.78, petal_rnd) * 0.50 * sky_mask;
+	}
+
+	COLOR = col;
+}
+)SKY");
+			atmosphere_sky_material.instantiate();
+			atmosphere_sky_material->set_shader(shader);
+			atmosphere_sky.instantiate();
+			atmosphere_sky->set_material(atmosphere_sky_material);
+		}
+		env->set_sky(atmosphere_sky);
 		atmosphere_sky_active = true;
 	}
 
 	const EditorAtmosphere::Palette palette = EditorAtmosphere::get_palette(style);
-	atmosphere_sky_top = palette.top;
-	// Keep the horizon close to the dock surfaces: the preview environment has
-	// glow enabled, so a saturated sky color would bleed across the viewport and
-	// overpower the grid and the scene preview.
-	atmosphere_sky_horizon = palette.surface_alt.lerp(palette.accent, 0.12f);
-	atmosphere_sky_ground = palette.bottom;
-	_apply_atmosphere_preview_sky();
+	atmosphere_sky_material->set_shader_parameter("top_color", palette.top);
+	atmosphere_sky_material->set_shader_parameter("bottom_color", palette.bottom);
+	atmosphere_sky_material->set_shader_parameter("accent_color", palette.accent);
+	atmosphere_sky_material->set_shader_parameter("style", style == "ocean" ? 1 : (style == "sakura" ? 2 : 0));
 }
 
 void Node3DEditor::_preview_settings_changed() {
@@ -3172,9 +3246,6 @@ void Node3DEditor::_preview_settings_changed() {
 		sky_material->set_sky_horizon_color(hz_color);
 		sky_material->set_ground_bottom_color(environ_ground_color->get_pick_color());
 		sky_material->set_ground_horizon_color(hz_color);
-		if (atmosphere_sky_active) {
-			_apply_atmosphere_preview_sky();
-		}
 
 		environment->set_ssao_enabled(environ_ao_button->is_pressed());
 		environment->set_glow_enabled(environ_glow_button->is_pressed());

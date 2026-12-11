@@ -617,6 +617,7 @@ private:
 	void _ask_about_review_diff();
 	void _revert_changes();
 	void _render_chat(AgentHost *p_host);
+	void _refresh_cards_after_theme();
 	void _build_execution_stage(VBoxContainer *p_parent);
 	void _build_execution_theater();
 	void _update_execution_stage_layout();

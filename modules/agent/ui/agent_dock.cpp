@@ -1206,6 +1206,11 @@ static const Color kAgentPurple(0.67f, 0.54f, 1.0f);
 static const Color kAgentRed(0.95f, 0.45f, 0.45f);
 
 static Color _agent_tinted_surface(const Color &p_accent, float p_strength = 0.10f) {
+	const String style = EditorAtmosphere::current_style();
+	if (style != "graphite") {
+		const EditorAtmosphere::Palette palette = EditorAtmosphere::get_palette(style);
+		return palette.surface_alt.lerp(p_accent, p_strength);
+	}
 	return Color(0.118f + p_accent.r * p_strength * 0.45f,
 			0.126f + p_accent.g * p_strength * 0.45f,
 			0.141f + p_accent.b * p_strength * 0.45f);
@@ -1213,6 +1218,70 @@ static Color _agent_tinted_surface(const Color &p_accent, float p_strength = 0.1
 
 static Color _agent_tinted_border(const Color &p_accent, float p_alpha = 0.55f) {
 	return Color(p_accent.r, p_accent.g, p_accent.b, p_alpha);
+}
+
+// Card, chip and bubble accents follow the editor atmosphere. Semantic status
+// colors stay visible, but they are mixed into the theme surface instead of
+// becoming a flat gray block that ignores the rest of the editor.
+static Color _agent_chip_accent(int p_index) {
+	static const Color defaults[] = { kAgentAccent, kAgentAmber, kAgentGreen, kAgentPurple };
+	const int index = CLAMP(p_index, 0, 3);
+	const String style = EditorAtmosphere::current_style();
+	if (style == "graphite") {
+		return defaults[index];
+	}
+	const EditorAtmosphere::Palette palette = EditorAtmosphere::get_palette(style);
+	switch (index) {
+		case 0:
+			return palette.accent;
+		case 1:
+			return palette.accent.lerp(kAgentAmber, 0.34f);
+		case 2:
+			return palette.accent.lerp(kAgentGreen, 0.34f);
+		default:
+			return palette.accent.lerp(kAgentPurple, 0.34f);
+	}
+}
+
+static Color _agent_card_surface(const String &p_kind, const String &p_status) {
+	const Color neutral = _card_color(p_kind, p_status);
+	const String style = EditorAtmosphere::current_style();
+	if (style == "graphite") {
+		return neutral;
+	}
+	const EditorAtmosphere::Palette palette = EditorAtmosphere::get_palette(style);
+	const bool quiet = p_kind == "tool" || p_kind == "note";
+	Color surface = quiet ? palette.surface_alt : palette.surface_alt.lerp(palette.surface, 0.35f);
+	Color tinted = surface.lerp(neutral, 0.26f);
+	if (p_status == "failed" || p_status == "rejected" || p_status == "expired" || p_kind == "error") {
+		tinted = surface.lerp(kAgentRed, 0.18f);
+	} else if (p_status == "ok" || p_status == "approved" || p_status == "done") {
+		tinted = surface.lerp(kAgentGreen, 0.14f);
+	} else if (p_kind == "approval") {
+		tinted = surface.lerp(kAgentAmber, 0.18f);
+	}
+	tinted.a = 0.84f;
+	return tinted;
+}
+
+static Color _agent_user_surface() {
+	const String style = EditorAtmosphere::current_style();
+	if (style == "graphite") {
+		return Color(0.172f, 0.270f, 0.415f);
+	}
+	const EditorAtmosphere::Palette palette = EditorAtmosphere::get_palette(style);
+	Color surface = palette.surface_alt.lerp(palette.accent, 0.38f);
+	surface.a = 0.78f;
+	return surface;
+}
+
+static Color _agent_user_border() {
+	const String style = EditorAtmosphere::current_style();
+	if (style == "graphite") {
+		return Color(0.38f, 0.60f, 0.88f, 0.52f);
+	}
+	const EditorAtmosphere::Palette palette = EditorAtmosphere::get_palette(style);
+	return Color(palette.accent.r, palette.accent.g, palette.accent.b, 0.52f);
 }
 
 static Ref<StyleBoxFlat> _agent_stylebox(const Color &p_bg, const Color &p_border, int p_radius = 8,
@@ -1521,12 +1590,12 @@ private:
 				bubbles.push_back(bubble);
 			}
 		} else if (mode == MODE_SAKURA) {
-			for (int i = 0; i < 48; i++) {
+			for (int i = 0; i < 64; i++) {
 				Petal petal;
 				petal.x = _hash01(i, 21);
 				petal.phase = _hash01(i, 22) * 1.4f;
-				petal.speed = 0.025f + _hash01(i, 23) * 0.06f;
-				petal.size = 2.4f + _hash01(i, 24) * 3.6f;
+				petal.speed = 0.022f + _hash01(i, 23) * 0.055f;
+				petal.size = 3.0f + _hash01(i, 24) * 5.0f;
 				petals.push_back(petal);
 			}
 		}
@@ -1683,11 +1752,29 @@ private:
 		}
 		_draw_vertical_gradient(Color(0.135f, 0.045f, 0.120f, 0.90f),
 				Color(0.052f, 0.020f, 0.065f, 0.58f));
-		const Vector2 moon(s.x * 0.78f, s.y * 0.16f);
-		const float moon_radius = MIN(s.x, s.y) * 0.060f;
-		draw_circle(moon, moon_radius * 2.4f, Color(1.0f, 0.55f, 0.75f, 0.10f));
-		draw_circle(moon, moon_radius * 1.45f, Color(1.0f, 0.76f, 0.84f, 0.22f));
-		draw_circle(moon, moon_radius, Color(1.0f, 0.92f, 0.94f, 0.55f));
+		const Vector2 moon(s.x * 0.86f, s.y * 0.20f);
+		const float moon_radius = MIN(s.x, s.y) * 0.030f;
+		const float moon_start = -1.18f;
+		const float moon_end = 1.18f;
+		// A small crescent, not a solid disc: it should sit behind the chat as
+		// a quiet accent instead of competing with the session header.
+		draw_arc(moon, moon_radius, moon_start, moon_end, 32,
+				Color(1.0f, 0.60f, 0.78f, 0.10f), moon_radius * 0.60f, true);
+		draw_arc(moon, moon_radius, moon_start, moon_end, 32,
+				Color(1.0f, 0.91f, 0.94f, 0.62f), moon_radius * 0.34f, true);
+		const float moon_cap = moon_radius * 0.17f;
+		const Color moon_tip(1.0f, 0.91f, 0.94f, 0.62f);
+		draw_circle(moon + Vector2(Math::cos(moon_start), Math::sin(moon_start)) * moon_radius,
+				moon_cap, moon_tip);
+		draw_circle(moon + Vector2(Math::cos(moon_end), Math::sin(moon_end)) * moon_radius,
+				moon_cap, moon_tip);
+		const Vector2 spark = moon + Vector2(-moon_radius * 1.25f, -moon_radius * 1.05f);
+		draw_line(spark - Vector2(moon_radius * 0.22f, 0.0f),
+				spark + Vector2(moon_radius * 0.22f, 0.0f),
+				Color(1.0f, 0.86f, 0.92f, 0.42f), 1.0f, true);
+		draw_line(spark - Vector2(0.0f, moon_radius * 0.22f),
+				spark + Vector2(0.0f, moon_radius * 0.22f),
+				Color(1.0f, 0.86f, 0.92f, 0.42f), 1.0f, true);
 
 		for (int i = 0; i < petals.size(); i++) {
 			const Petal &petal = petals[i];
@@ -1706,8 +1793,14 @@ private:
 			shape.push_back(center + perp * petal.size * 0.62f);
 			shape.push_back(center - dir * petal.size * 0.80f);
 			shape.push_back(center - perp * petal.size * 0.62f);
-			Color c(1.0f, 0.58f, 0.74f, 0.20f + 0.10f * (0.5f + 0.5f * float(Math::sin(elapsed + i))));
+			Color c(1.0f, 0.58f, 0.74f, 0.30f + 0.16f * (0.5f + 0.5f * float(Math::sin(elapsed + i))));
 			draw_colored_polygon(shape, c);
+			PackedVector2Array inner;
+			inner.push_back(center + dir * petal.size * 0.58f);
+			inner.push_back(center + perp * petal.size * 0.34f);
+			inner.push_back(center - dir * petal.size * 0.42f);
+			inner.push_back(center - perp * petal.size * 0.34f);
+			draw_colored_polygon(inner, Color(1.0f, 0.82f, 0.90f, c.a * 0.82f));
 		}
 	}
 
@@ -3322,11 +3415,19 @@ void AgentDock::_set_chat_empty_chip_hover(Control *p_chip, bool p_hover, int p_
 	if (p_chip == nullptr) {
 		return;
 	}
-	static const Color chip_accents[] = { kAgentAccent, kAgentAmber, kAgentGreen, kAgentPurple };
-	const Color accent = chip_accents[CLAMP(p_index, 0, 3)];
-	const Color bg = p_hover
-			? Color(0.095f + accent.r * 0.16f, 0.110f + accent.g * 0.16f, 0.140f + accent.b * 0.16f)
-			: _agent_tinted_surface(accent);
+	const Color accent = _agent_chip_accent(p_index);
+	Color bg;
+	if (p_hover) {
+		const String style = EditorAtmosphere::current_style();
+		if (style != "graphite") {
+			const EditorAtmosphere::Palette palette = EditorAtmosphere::get_palette(style);
+			bg = palette.surface_alt.lerp(accent, 0.20f);
+		} else {
+			bg = Color(0.095f + accent.r * 0.16f, 0.110f + accent.g * 0.16f, 0.140f + accent.b * 0.16f);
+		}
+	} else {
+		bg = _agent_tinted_surface(accent, 0.14f);
+	}
 	const Color border = p_hover ? accent : _agent_tinted_border(accent);
 	p_chip->add_theme_style_override("panel", _agent_stylebox(bg, border, 5, 7, 1));
 }
@@ -3351,6 +3452,13 @@ void AgentDock::_notification(int p_what) {
 	}
 	if (p_what == NOTIFICATION_RESIZED) {
 		_update_execution_stage_layout();
+		if (chat_empty != nullptr) {
+			Node *grid_node = chat_empty->find_child("ChatEmptyGrid", true, false);
+			GridContainer *empty_grid = Object::cast_to<GridContainer>(grid_node);
+			if (empty_grid != nullptr) {
+				empty_grid->set_columns(get_size().x < 460 ? 1 : 2);
+			}
+		}
 		if (artifact_drop_overlay != nullptr && artifact_drop_overlay->is_visible()) {
 			_update_artifact_drop_overlay();
 		}
@@ -3409,7 +3517,7 @@ AgentDock::AgentDock() {
 	set_closable(false);
 	set_side_locked(true);
 	set_available_layouts(EditorDock::DOCK_LAYOUT_VERTICAL | EditorDock::DOCK_LAYOUT_HORIZONTAL);
-	set_custom_minimum_size(Size2(560, 300));
+	set_custom_minimum_size(Size2(360, 300));
 	set_theme(_make_agent_theme());
 	set_process_unhandled_key_input(true);
 	set_process(true);
@@ -4107,8 +4215,8 @@ AgentDock::AgentDock() {
 	GridContainer *empty_grid = memnew(GridContainer);
 	empty_grid->set_name("ChatEmptyGrid");
 	empty_grid->set_columns(2);
-	empty_grid->set_h_size_flags(Control::SIZE_SHRINK_CENTER);
-	empty_grid->set_custom_minimum_size(Size2(420, 0));
+	empty_grid->set_h_size_flags(Control::SIZE_EXPAND_FILL);
+	empty_grid->set_custom_minimum_size(Size2(0, 0));
 	empty_grid->add_theme_constant_override("h_separation", 10);
 	empty_grid->add_theme_constant_override("v_separation", 10);
 	chat_empty->add_child(empty_grid);
@@ -4116,16 +4224,15 @@ AgentDock::AgentDock() {
 	const String chip_titles[] = { TTR("What Is Wrong with the Scene"), TTR("Script Error"), TTR("Add Gameplay"), TTR("Run and See") };
 	const String chip_hints[] = { TTR("Nodes / Signals / References"), TTR("Reproduce / Locate / Fix"), TTR("Player / Goal / Win Condition"), TTR("Logs / FPS / Screenshots") };
 	const char *chip_icons[] = { "Node3D", "Script", "Play", "Camera3D" };
-	const Color chip_accents[] = { kAgentAccent, kAgentAmber, kAgentGreen, kAgentPurple };
 	for (int i = 0; i < 4; i++) {
-		const Color accent = chip_accents[i];
+		const Color accent = _agent_chip_accent(i);
 		PanelContainer *chip = memnew(PanelContainer);
 		chip->set_name("ChatEmptyChip" + itos(i));
 		chip->set_h_size_flags(Control::SIZE_EXPAND_FILL);
 		chip->set_custom_minimum_size(Size2(0, 64));
 		chip->add_theme_style_override("panel",
-				_agent_stylebox(_agent_tinted_surface(accent, 0.14f),
-						_agent_tinted_border(accent, 0.30f), 8, 10, 1));
+				_agent_stylebox(_agent_tinted_surface(accent, 0.22f),
+						_agent_tinted_border(accent, 0.34f), 8, 10, 1));
 		chip->set_mouse_filter(Control::MOUSE_FILTER_STOP);
 		chip->set_focus_mode(Control::FOCUS_ALL);
 		chip->set_tooltip_text(TTR("Fill in a request with the current project context"));
@@ -10828,7 +10935,9 @@ void AgentDock::_sync_theme_from_settings() {
 }
 
 void AgentDock::_apply_ui_theme(int p_theme, bool p_persist) {
-	ui_theme_id = CLAMP(p_theme, 0, 3);
+	const int next_theme = CLAMP(p_theme, 0, 3);
+	const bool style_changed = next_theme != ui_theme_id;
+	ui_theme_id = next_theme;
 	const String style_id = _agent_theme_id(ui_theme_id);
 	const bool custom = ui_theme_id != 0;
 	const EditorAtmosphere::Palette palette = EditorAtmosphere::get_palette(style_id);
@@ -10950,6 +11059,35 @@ void AgentDock::_apply_ui_theme(int p_theme, bool p_persist) {
 			// notification sees a consistent style before the legacy key follows.
 			settings->set_setting("interface/theme/atmosphere", EditorAtmosphere::display_name(style_id));
 			settings->set_setting("agent/ui/theme", style_id);
+		}
+	}
+
+	if (style_changed) {
+		// Cards carry per-instance styleboxes, so they must be rebuilt after the
+		// new palette is fully published, not while the old theme is still current.
+		callable_mp(this, &AgentDock::_refresh_cards_after_theme).call_deferred();
+	}
+}
+
+void AgentDock::_refresh_cards_after_theme() {
+	AgentHost *host = AgentHost::get_singleton();
+	if (chat_cards != nullptr) {
+		last_cards_signature = String();
+		if (host != nullptr) {
+			_render_chat(host);
+		}
+	}
+	if (chat_empty != nullptr) {
+		for (int i = 0; i < 4; i++) {
+			Node *chip_node = chat_empty->find_child("ChatEmptyChip" + itos(i), true, false);
+			PanelContainer *chip = Object::cast_to<PanelContainer>(chip_node);
+			if (chip == nullptr) {
+				continue;
+			}
+			const Color accent = _agent_chip_accent(i);
+			chip->add_theme_style_override("panel",
+					_agent_stylebox(_agent_tinted_surface(accent, 0.22f),
+							_agent_tinted_border(accent, 0.34f), 8, 10, 1));
 		}
 	}
 }
@@ -12236,10 +12374,14 @@ void AgentDock::_render_tool_group(const Array &p_cards, int p_start, int p_coun
 	panel->set_meta("kind", "tool_group");
 	panel->set_meta("group_key", group_key);
 	const bool all_done = failed == 0 && pending == 0;
-	const Color group_accent = failed > 0 ? kAgentRed : all_done ? kAgentGreen : kAgentAccent;
+	const String tool_style = EditorAtmosphere::current_style();
+	Color group_accent = failed > 0 ? kAgentRed : all_done ? kAgentGreen : kAgentAccent;
+	if (tool_style != "graphite" && failed == 0) {
+		group_accent = EditorAtmosphere::get_palette(tool_style).accent;
+	}
 	Ref<StyleBoxFlat> style;
 	style.instantiate();
-	style->set_bg_color(_card_color("tool", failed > 0 ? "failed" : "ok"));
+	style->set_bg_color(_agent_card_surface("tool", failed > 0 ? "failed" : "ok"));
 	style->set_border_width_all(1);
 	style->set_border_width(SIDE_LEFT, 3);
 	style->set_border_color(Color(group_accent.r, group_accent.g, group_accent.b, 0.52f));
@@ -14016,8 +14158,17 @@ void AgentDock::_render_cards(const Array &p_cards) {
 			PanelContainer *team_panel = memnew(PanelContainer);
 			team_panel->set_name("TeamActivity");
 			team_panel->set_h_size_flags(Control::SIZE_EXPAND_FILL);
+			Color team_bg = _agent_tinted_surface(kAgentPurple, 0.08f);
+			Color team_border = Color(0.28f, 0.24f, 0.42f);
+			const String team_style_id = EditorAtmosphere::current_style();
+			if (team_style_id != "graphite") {
+				const EditorAtmosphere::Palette team_palette = EditorAtmosphere::get_palette(team_style_id);
+				team_bg = team_palette.surface_alt.lerp(team_palette.accent, 0.10f);
+				team_bg.a = 0.74f;
+				team_border = Color(team_palette.accent.r, team_palette.accent.g, team_palette.accent.b, 0.32f);
+			}
 			Ref<StyleBoxFlat> team_style = _agent_stylebox(
-					_agent_tinted_surface(kAgentPurple, 0.08f), Color(0.28f, 0.24f, 0.42f), 6, 7, 1);
+					team_bg, team_border, 6, 7, 1);
 			team_style->set_border_width(SIDE_LEFT, 3);
 			team_panel->add_theme_style_override("panel", team_style);
 			team_panel->set_tooltip_text(TTR("Sub-agents dispatched by the main agent; running, queued, and recently finished appear here"));
@@ -14407,9 +14558,9 @@ void AgentDock::_render_cards(const Array &p_cards) {
 		if (is_user_message) {
 			panel->set_custom_minimum_size(Size2(CLAMP(180 + content.length() * 7, 220,
 					MAX(220, int(available_width * 0.82f))), 0));
-			style->set_bg_color(Color(0.172f, 0.270f, 0.415f));
+			style->set_bg_color(_agent_user_surface());
 			style->set_border_width_all(1);
-			style->set_border_color(Color(0.38f, 0.60f, 0.88f, 0.52f));
+			style->set_border_color(_agent_user_border());
 			style->set_corner_radius_all(14);
 			style->set_content_margin_all(11);
 			style->set_content_margin(SIDE_LEFT, 14);
@@ -14422,11 +14573,15 @@ void AgentDock::_render_cards(const Array &p_cards) {
 			style->set_corner_radius_all(0);
 			style->set_content_margin_all(4);
 		} else {
-			style->set_bg_color(_card_color(kind, status));
+			style->set_bg_color(_agent_card_surface(kind, status));
 			Color accent = Color(0.42f, 0.66f, 1.0f);
+			const String card_style = EditorAtmosphere::current_style();
+			if (card_style != "graphite") {
+				accent = EditorAtmosphere::get_palette(card_style).accent;
+			}
 			if (status == "failed" || status == "rejected" || status == "expired" || kind == "error") {
 				accent = kAgentRed;
-			} else if (status == "ok" || status == "approved" || status == "done") {
+			} else if ((status == "ok" || status == "approved" || status == "done") && kind != "tool") {
 				accent = Color(0.48f, 0.86f, 0.58f);
 			} else if (kind == "approval") {
 				accent = Color(1.0f, 0.76f, 0.32f);

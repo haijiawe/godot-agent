@@ -131,9 +131,9 @@ float sakura_petals(vec2 p, float t) {
 	float drift = sin(t * 0.55 + h * 6.283) * 0.28;
 	vec2 q = rotate2(f - vec2(drift, 0.0), t * (0.35 + h * 0.35) + h * 6.283);
 	float d = length(q * vec2(1.0, 2.25));
-	float shape = smoothstep(0.085, 0.038, d);
-	float vein = smoothstep(0.008, 0.0, abs(q.x)) * 0.28;
-	return (shape - vein) * step(0.56, h);
+	float shape = smoothstep(0.068, 0.030, d);
+	float vein = smoothstep(0.006, 0.0, abs(q.x)) * 0.24;
+	return (shape - vein) * step(0.58, h);
 }
 
 void fragment() {
@@ -175,13 +175,25 @@ void fragment() {
 		float n = fbm(p * 1.8 + vec2(t * 0.010, 0.0));
 		col += glow_color.rgb * smoothstep(0.38, 0.88, n) * 0.13;
 
-		vec2 moon_pos = vec2(aspect * 0.78, 0.16);
+		// A small crescent reads as a moon; the previous full disc looked like
+		// a planet and overpowered the dock chrome. Keep the halo soft and let
+		// the dark side disappear into the sky.
+		vec2 moon_pos = vec2(aspect * 0.83, 0.10);
 		float moon_d = length(p - moon_pos);
-		col += vec3(1.0, 0.82, 0.86) * exp(-moon_d * 7.0) * 0.20;
-		col = mix(col, vec3(1.0, 0.89, 0.91), smoothstep(0.105, 0.095, moon_d) * 0.72);
-		col -= vec3(0.08, 0.04, 0.05) * smoothstep(0.085, 0.075, length((p - moon_pos) * vec2(0.75, 1.0)));
+		float moon_r = 0.036;
+		float outer = 1.0 - smoothstep(moon_r - 0.005, moon_r, moon_d);
+		float cut = 1.0 - smoothstep(moon_r * 0.92 - 0.005, moon_r * 0.92,
+				length(p - (moon_pos + vec2(-0.017, 0.004))));
+		float crescent = clamp(outer - cut, 0.0, 1.0);
+		col += vec3(1.0, 0.58, 0.76) * exp(-moon_d * 11.0) * 0.022;
+		col = mix(col, vec3(1.0, 0.90, 0.93), crescent * 0.72);
 
-		col += vec3(1.0, 0.52, 0.72) * sakura_petals(p, t) * 0.52;
+		float stars = 0.0;
+		stars += star_layer(p, 41.0, 0.20, 5.0, t) * 0.55;
+		stars += star_layer(p, 87.0, 0.16, 13.0, t) * 0.28;
+		col += stars * mix(vec3(1.0), accent_color.rgb, 0.30);
+
+		col += vec3(1.0, 0.52, 0.72) * sakura_petals(p, t) * 0.46;
 	}
 
 	// Dither to keep the large gradients from banding on 8-bit displays.
@@ -259,12 +271,12 @@ EditorAtmosphere::Palette EditorAtmosphere::get_palette(const String &p_style) {
 		palette.surface_alt = Color(0.082f, 0.098f, 0.175f);
 		palette.border = Color(0.30f, 0.37f, 0.64f);
 	} else if (style == "ocean") {
-		palette.top = Color(0.003f, 0.032f, 0.058f);
-		palette.bottom = Color(0.014f, 0.118f, 0.135f);
+		palette.top = Color(0.006f, 0.045f, 0.075f);
+		palette.bottom = Color(0.018f, 0.132f, 0.148f);
 		palette.glow = Color(0.08f, 0.74f, 0.68f);
 		palette.accent = Color(0.46f, 0.94f, 0.86f);
-		palette.surface = Color(0.026f, 0.080f, 0.092f);
-		palette.surface_alt = Color(0.048f, 0.125f, 0.134f);
+		palette.surface = Color(0.032f, 0.092f, 0.104f);
+		palette.surface_alt = Color(0.056f, 0.142f, 0.150f);
 		palette.border = Color(0.18f, 0.46f, 0.47f);
 	} else if (style == "sakura") {
 		palette.top = Color(0.052f, 0.016f, 0.060f);
@@ -374,8 +386,50 @@ void EditorAtmosphere::apply_to_theme(const Ref<Theme> &p_theme, const String &p
 			const Color bg = flat->get_bg_color();
 			const String type_name = String(type);
 			const String style_name = String(name);
+			const bool list_selected = (type_name == "Tree" || type_name == "ItemList") &&
+					style_name.begins_with("selected");
+			const bool bottom_tab = type_name == "BottomPanel" &&
+					(style_name == "tab_selected" || style_name == "tab_hovered" || style_name == "pressed");
+			const bool menu_hover = (type_name == "MenuButton" || type_name == "PopupMenu") &&
+					(style_name == "hover" || style_name == "pressed");
 			const bool tab_active = type_name.contains("Tab") &&
 					(style_name == "tab_selected" || style_name == "tab_hovered" || style_name == "button_pressed");
+
+			if (list_selected) {
+				// A neutral gray row was the last obvious "default theme" remnant
+				// in the scene tree and item lists. Keep it dark enough for white
+				// text, but let the selected row carry the scene accent.
+				Color tinted = palette.surface.lerp(palette.accent, 0.24f);
+				tinted.a = 0.92f;
+				flat->set_bg_color(tinted);
+				flat->set_border_color(Color(palette.accent.r, palette.accent.g, palette.accent.b, 0.32f));
+				continue;
+			}
+
+			if (bottom_tab) {
+				// Bottom-panel tabs use their own style type, so they need the
+				// same treatment as dock tabs rather than falling through as a
+				// semantic fill.
+				const bool selected_tab = style_name == "tab_selected";
+				Color tinted = palette.surface.lerp(palette.accent, selected_tab ? 0.26f : 0.12f);
+				tinted.a = selected_tab ? 0.94f : 0.82f;
+				flat->set_bg_color(tinted);
+				flat->set_border_color(Color(palette.accent.r, palette.accent.g, palette.accent.b,
+						selected_tab ? 0.46f : 0.24f));
+				continue;
+			}
+
+			if (menu_hover) {
+				// Menu items live on the top bar and in popups; without this they
+				// stay default gray even though the shell around them is themed.
+				const bool pressed = style_name == "pressed";
+				const float amount = pressed ? 0.24f : 0.16f;
+				Color tinted = palette.surface.lerp(palette.accent, amount);
+				tinted.a = pressed ? 0.28f : 0.20f;
+				flat->set_bg_color(tinted);
+				flat->set_border_color(Color(palette.accent.r, palette.accent.g, palette.accent.b, 0.24f));
+				continue;
+			}
 
 			if (tab_active) {
 				// Active tabs are the clearest orientation cue in a dense editor.
@@ -422,4 +476,13 @@ void EditorAtmosphere::apply_to_theme(const Ref<Theme> &p_theme, const String &p
 			}
 		}
 	}
+
+	// Text colors are separate from styleboxes. Keep the top menu and bottom
+	// panel tabs legible while letting their hover/selected states share the
+	// same accent as the rest of the shell.
+	p_theme->set_color("font_hover_color", "MenuButton", palette.accent.lightened(0.24f));
+	p_theme->set_color("font_pressed_color", "MenuButton", palette.accent.lightened(0.32f));
+	p_theme->set_color("font_hover_color", "PopupMenu", palette.accent.lightened(0.24f));
+	p_theme->set_color("font_hovered_color", "BottomPanel", palette.accent.lightened(0.20f));
+	p_theme->set_color("font_selected_color", "BottomPanel", palette.accent.lightened(0.30f));
 }
