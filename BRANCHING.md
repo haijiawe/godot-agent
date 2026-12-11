@@ -74,3 +74,10 @@ python modules/agent/tools/package.py --out dist/godot-agent-v2-source.zip
 ```
 
 发布前在 `main` 上打 tag，例如 `v2.1.0-4.8beta`；不要把 `dist/` 提交进仓库。
+
+## 增量更新
+
+`update.ps1` 负责引擎/Agent 两条更新通道的打包、校验、备份、安装和回滚；
+`UPDATES.md` 说明边界：当前 Agent 仍编译在 exe 里，更新需要重启，C++ 代码
+不能运行时热替换。发 Agent 修复走 `-Component agent`，发引擎同步走
+`-Component engine`，两边各自记录版本和回滚点。

@@ -396,3 +396,10 @@ $RECYCLE.BIN/
 *.msp
 *.lnk
 *.generated.props
+
+# Agent update runtime data
+updates/backups/
+updates/build/
+updates/downloads/
+updates/staging/
+updates/state.json

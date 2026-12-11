@@ -1,0 +1,17 @@
+{
+  "schema": 1,
+  "channel": "stable",
+  "published_at": "2026-12-11T00:00:00+08:00",
+  "engine": {
+    "version": "4.8.stable.custom_build.7b5bd4405",
+    "package": "godot-engine-7b5bd4405.zip",
+    "sha256": "REPLACE_WITH_PACKAGE_SHA256",
+    "restart_required": true
+  },
+  "agent": {
+    "version": "agent-1aa462b-7b5bd4405",
+    "package": "godot-agent-1aa462b-7b5bd4405.zip",
+    "sha256": "REPLACE_WITH_PACKAGE_SHA256",
+    "restart_required": true
+  }
+}

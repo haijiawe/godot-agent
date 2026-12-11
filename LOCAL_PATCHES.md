@@ -1,8 +1,8 @@
 # 本地补丁与上游同步清单
 
-当前引擎版本：`4.8.stable.custom_build.<commit>`（每次提交后由 `build.ps1` 重新生成）  
+当前引擎版本：`4.8.stable.custom_build.7b5bd4405`  
 当前同步提交：`c2ace0e6`  
-最近补丁恢复提交：`c9c4b5c9`（编辑器中文 hook）、待提交（g181/g182/g192/g124）  
+最近补丁恢复提交：`c9c4b5c9`（编辑器中文 hook）、`7b5bd440`（g181/g182/g192/g124）  
 上游目标：Godot `4.8-stable`
 
 ## 本地独有、不会被上游覆盖
