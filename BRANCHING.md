@@ -1,7 +1,11 @@
 # Git 路线
 
-这个仓库从 2026-12-10 起是**独立产品线**：Godot 4.8 beta + Agent v2 单仓库。
+这个仓库从 2026-12-10 起是**独立产品线**：Godot + Agent v2 单仓库。
 不再把 `E:\GitHub\我的项目\godot-agent-v2-wt` 当作上游，也不做双仓库同步。
+
+> 2026-12-11：已按差异同步到 Godot `4.8-stable`，提交 `c2ace0e6`。
+> 本地 hook、历史补丁和未同步项见根目录 `LOCAL_PATCHES.md`；主题移植包在
+> `..\theme-port\`，升级时作为 overlay 使用。
 
 ## 基线
 
@@ -33,14 +37,15 @@ git switch -c feature/agent-i18n
 
 ## 上游 Godot 升级
 
-不跟上游更新，但以后要手动升级时按“供应商导入”处理，不做 `git merge upstream/master`：
+跟随 `stable` tag 做差异同步，不做 `git merge upstream/master`：
 
 1. 新开 `vendor/upstream-4.9`，导入官方源码；
-2. 按 `modules/agent/PATCHES.md` 的 14 个落点重放补丁；
+2. 按根目录 `LOCAL_PATCHES.md` 的 hook 清单和历史补丁状态逐条合并；
 3. 把 `modules/agent` 作为整体目录覆盖/对比，不拆散模块；
-4. 跑 `build.ps1`、`verify.ps1`、`verify.ps1 -Full`；
-5. 通过后把 `vendor/upstream-4.9` 的差异 cherry-pick/合并到 `main`，并更新
-   `modules/agent/VERSION` 和 `PATCHES.md`。
+4. 主题用 `..\theme-port\` 的 overlay，不把旧 `editor_node.cpp` 整文件复制过去；
+5. 跑 `build.ps1`、`verify.ps1`、`verify.ps1 -Full`、G166/G157/G161；
+6. 通过后把 `vendor/upstream-4.9` 的差异 cherry-pick/合并到 `main`，并更新
+   `modules/agent/VERSION`、`LOCAL_PATCHES.md` 和 `PATCHES.md`。
 
 不要在 `main` 上直接改 `editor/`、`core/`、`modules/mbedtls/` 等上游文件；
 所有引擎侧改动必须能对应到 `PATCHES.md` 的一条补丁。
