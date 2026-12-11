@@ -1,8 +1,8 @@
 # 本地补丁与上游同步清单
 
-当前引擎版本：`4.8.stable.custom_build.7b5bd4405`  
+当前引擎版本：`4.8.stable.custom_build.19be09e9e`  
 当前同步提交：`c2ace0e6`  
-最近补丁恢复提交：`c9c4b5c9`（编辑器中文 hook）、`7b5bd440`（g181/g182/g192/g124）  
+最近补丁恢复提交：`c9c4b5c9`（编辑器中文 hook）、`7b5bd440`（g181/g182/g192/g124）、`19be09e9`（Agent 工具插件热加载）  
 上游目标：Godot `4.8-stable`
 
 ## 本地独有、不会被上游覆盖
@@ -10,6 +10,8 @@
 | 内容 | 位置 | 说明 |
 |---|---|---|
 | Agent 模块 | `modules/agent/` | 上游没有，整目录保留 |
+| Agent 工具插件热加载 | `modules/agent/plugins/`、`modules/agent/docs/296-plugin-tools.md` | 上游没有；扫描 `.agent/plugins`，加工具不重编译 |
+| 更新器 | `update.ps1`、`UPDATES.md`、`agent-sync.ps1` | 引擎/Agent 二进制原子替换、回滚、延迟更新与仓库同步 |
 | 氛围主题 | `editor/themes/editor_atmosphere.cpp/.h` | 新增文件 |
 | 中文翻译 | `editor/translations/editor/zh_Hans.po` | 保留本地完整版，不跟随上游删除 |
 | 主题移植包 | `..\theme-port\` | 引擎仓库外，升级时 overlay |
