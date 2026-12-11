@@ -45,13 +45,13 @@
 ```powershell
 # 引擎包：当前 bin 下的两个 exe
 .\update.ps1 -Action pack -Component engine `
-  -Version 4.8.stable.custom_build.19be09e9e `
-  -Out updates\godot-engine-19be09e9e.zip
+  -Version 4.8.stable.custom_build.616ed8269 `
+  -Out updates\godot-engine-616ed8269.zip
 
 # Agent 包：当前 exe + modules/agent/VERSION
 .\update.ps1 -Action pack -Component agent `
-  -Version agent-1aa462b-19be09e9e `
-  -Out updates\godot-agent-1aa462b-19be09e9e.zip
+  -Version agent-1aa462b-616ed8269 `
+  -Out updates\godot-agent-1aa462b-616ed8269.zip
 ```
 
 命令会输出 SHA-256，把它和包文件名写进 `updates/manifest.json`。可以从
@@ -72,7 +72,7 @@ bin/godot.windows.editor.x86_64.console.exe
 {
   "schema": 1,
   "component": "engine",
-  "version": "4.8.stable.custom_build.19be09e9e",
+  "version": "4.8.stable.custom_build.616ed8269",
   "delivery": "binary",
   "restart_required": true,
   "files": [
@@ -163,4 +163,5 @@ Agent 源码在 `E:\GitHub\我的项目\godot-agent-v2-wt` 的 `engine/modules/a
 - 更新器拒绝绝对路径和 `..` 路径，避免 zip 解压越界。
 - 更新前检测编辑器进程；`-Force` 只跳过检测，不绕过 Windows 文件锁。
 - 回滚只回滚 `state.json` 里记录的最近一次安装，长期保留备份目录以便手工恢复。
+
 

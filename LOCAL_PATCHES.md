@@ -1,7 +1,7 @@
 # 本地补丁与上游同步清单
 
-当前引擎版本：`4.8.stable.custom_build.19be09e9e`  
-当前同步提交：`c2ace0e6`  
+当前引擎版本：`4.8.stable.custom_build.616ed8269`  
+当前上游同步：`8e9b4c79`（Godot 4.8-stable `doc/`，833 个类文档 + 20 个翻译）  
 最近补丁恢复提交：`c9c4b5c9`（编辑器中文 hook）、`7b5bd440`（g181/g182/g192/g124）、`19be09e9`（Agent 工具插件热加载）  
 上游目标：Godot `4.8-stable`
 
@@ -72,3 +72,4 @@
 ## 教训
 
 `8d834b38` 基线里已经包含历史补丁，所以“相对基线没改动”不等于“上游原样”。同步时如果直接拿 stable 覆盖，会把这些基线补丁一起冲掉。以后判断是否覆盖，必须同时看 `modules/agent/patches/` 和本清单，不能只看 `git diff baseline..HEAD`。
+
