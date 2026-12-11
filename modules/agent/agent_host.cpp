@@ -23,6 +23,7 @@
 #include "logs/log_tail.h"
 #include "llm/llm_providers.h"
 #include "project/acceptance.h"
+#include "plugins/plugin_tools.h"
 #include "register_tools.h"
 #include "runtime/runtime_manager.h"
 #include "scene/scene_query.h"
@@ -857,6 +858,7 @@ void AgentHost::initialize() {
 	_ensure_active_llm();
 	_load_llm_settings();
 	register_g0_tools(registry);
+	register_plugin_tools(registry);
 	if (contract_probe) {
 		register_probe_tools(registry);
 	}

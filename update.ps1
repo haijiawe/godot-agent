@@ -21,6 +21,16 @@ param(
     # Output .zip for pack.
     [string]$Out,
 
+    # Wait for this editor PID to exit before replacing files. Use it from a
+    # helper process when the editor starts the update and then quits.
+    [int]$WaitForProcessId = 0,
+
+    # After a successful apply, start the new editor.
+    [switch]$Relaunch,
+
+    # Project passed to the relaunched editor as --path.
+    [string]$RelaunchProject,
+
     [switch]$Force
 )
 
@@ -148,6 +158,38 @@ function Assert-EditorClosed {
     }
 }
 
+function Wait-ForEditorExit {
+    if ($WaitForProcessId -le 0) {
+        return
+    }
+    Write-Step "等待编辑器进程 $WaitForProcessId 退出"
+    $deadline = (Get-Date).AddMinutes(2)
+    while (Get-Process -Id $WaitForProcessId -ErrorAction SilentlyContinue) {
+        if ((Get-Date) -gt $deadline) {
+            throw "等待编辑器退出超时：$WaitForProcessId"
+        }
+        Start-Sleep -Milliseconds 250
+    }
+    Write-Host '编辑器已退出，开始替换文件。'
+}
+
+function Start-UpdatedEditor {
+    if (-not $Relaunch) {
+        return
+    }
+    $exe = Join-Path $Root 'bin\godot.windows.editor.x86_64.exe'
+    if (-not (Test-Path -LiteralPath $exe)) {
+        Write-Host '找不到新的编辑器 exe，跳过重启。' -ForegroundColor Yellow
+        return
+    }
+    $args = @('--editor')
+    if ($RelaunchProject) {
+        $args += @('--path', $RelaunchProject)
+    }
+    Write-Step '重启编辑器'
+    Start-Process -FilePath $exe -ArgumentList $args | Out-Null
+}
+
 function Read-PackageManifest([string]$StageDir) {
     $candidates = @(
         (Join-Path $StageDir 'update.json'),
@@ -224,6 +266,7 @@ function Install-FileSet([string]$StageDir, $Files, [string]$BackupDir, [string]
 }
 
 function Invoke-Apply {
+    Wait-ForEditorExit
     $state = Read-JsonFile (Get-StatePath)
     if ($null -eq $state) {
         $state = [pscustomobject]@{ schema = 1 }
@@ -322,7 +365,12 @@ function Invoke-Apply {
         Write-JsonFile (Get-StatePath) $state
         Write-Host ("{0} 已更新到 {1}，备份：{2}" -f $name, $meta.version, $backupDir) -ForegroundColor Green
     }
-    Write-Host '完成。若更新了 exe，请重新启动编辑器。'
+    if ($Relaunch) {
+        Write-Host '完成，准备重启编辑器。'
+    } else {
+        Write-Host '完成。若更新了 exe，请重新启动编辑器。'
+    }
+    Start-UpdatedEditor
 }
 
 function Invoke-Rollback {

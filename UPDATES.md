@@ -29,6 +29,10 @@
 # 更新离线包
 .\update.ps1 -Action apply -Component engine -Package D:\pkg\godot-engine.zip
 
+# 从编辑器发起的延迟更新：等 PID 退出后替换，再自动重启
+.\update.ps1 -Action apply -Component agent -Package D:\pkg\agent.zip `
+  -WaitForProcessId 12345 -Relaunch -RelaunchProject D:\my-game
+
 # 回滚最近一次更新
 .\update.ps1 -Action rollback -Component engine
 ```
@@ -82,6 +86,10 @@ bin/godot.windows.editor.x86_64.console.exe
 写入 `updates/state.json`。任何一步失败都会保留原文件并给出错误；已经替换成功
 的文件可以用 `-Action rollback` 还原。
 
+`-WaitForProcessId` 是给“编辑器自己发起更新”用的：编辑器把当前 PID 交给
+`update.ps1` 后退出，脚本等待进程消失再替换 exe，最后用 `-Relaunch` 启动新
+版本。这样用户只需要在面板里点一次更新，重启由脚本完成，不需要手工关窗口。
+
 ## 为什么 Agent 还不能真正热替换
 
 Agent 的工具注册、编辑器 UI、LLM 循环都是 C++，和引擎在同一个进程、同一份
@@ -93,7 +101,35 @@ Agent 的工具注册、编辑器 UI、LLM 循环都是 C++，和引擎在同一
 | 引擎 C++ / Agent C++ / Agent UI | 替换 exe | 是 |
 | 团队策略 `.agent/team_policy.json` | 面板“重新加载项目策略” | 否 |
 | LLM provider/model/步数等设置 | 设置面板保存后 `llm_reload_settings()` | 否 |
+| 新增/修改工具插件 | 放到 `.agent/plugins/`，调用 `plugin.list` / `plugin.call` | 否 |
 | 翻译 `.po` | 重新编译进二进制 | 是 |
+
+### Agent 仓库与引擎仓库
+
+Agent 源码在 `E:\GitHub\我的项目\godot-agent-v2-wt` 的 `engine/modules/agent`。
+两边用 `agent-sync.ps1` 对齐：
+
+```powershell
+# 只比较，不改文件；有差异时返回 1
+.\agent-sync.ps1 -Action check
+
+# Agent 源仓 -> 引擎（会镜像并备份引擎侧到临时目录）
+.\agent-sync.ps1 -Action pull -Force
+
+# 引擎 -> Agent 源仓（默认不提交）
+.\agent-sync.ps1 -Action push -Force
+```
+
+`pull`/`push` 都是镜像操作，会删除目标侧多余文件；脚本会先备份到
+`%TEMP%\agent-sync-*`。日常开发 Agent 时在源仓改、跑 `pull`、再编译引擎；
+引擎侧临时修 UI 时用 `push` 把当前模块推回源仓，避免两边越走越远。
+
+### 工具插件热加载
+
+`plugin.list` / `plugin.call` 见 `modules/agent/docs/296-plugin-tools.md`。
+插件放在项目的 `.agent/plugins/<id>/` 或用户目录的 `user://agent/plugins/<id>/`，
+改完 `plugin.json` 或 Python 脚本后下一次调用就生效，不需要重启编辑器。插件
+进程 30 秒超时；`plugin.call` 是 T2 写工具，默认仍走确认门。
 
 所以现在说“引擎和 Agent 可以独立更新”，准确含义是：**两条独立的发布通道、
 两套版本记录和回滚点**，而不是两个进程各自热替换。日常发 Agent 修复时走

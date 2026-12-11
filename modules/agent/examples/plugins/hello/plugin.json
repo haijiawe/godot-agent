@@ -1,0 +1,19 @@
+{
+  "id": "hello",
+  "name": "Hello Plugin",
+  "version": "1.0.0",
+  "description": "Minimal hot-loaded Agent tool example.",
+  "runtime": "python",
+  "entry": "main.py",
+  "tools": [
+    {
+      "name": "hello.echo",
+      "summary": "Echo a string through the plugin process.",
+      "capability": "workspace.read",
+      "tier": "T1",
+      "params": [
+        { "name": "text", "type": "string", "required": true }
+      ]
+    }
+  ]
+}

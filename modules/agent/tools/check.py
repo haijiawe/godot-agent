@@ -21,6 +21,7 @@ ROOT_DIRS = {
     "benchmarks",
     "dist",
     "docs",
+    "examples",
     "patches",
     "qa",
     "specs",

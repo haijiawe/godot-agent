@@ -406,3 +406,6 @@ updates/state.json
 
 # Shell artifact (PowerShell null redirect residue)
 /$null
+
+# Agent runtime project identity (generated when the editor opens this repo)
+/.agent/
