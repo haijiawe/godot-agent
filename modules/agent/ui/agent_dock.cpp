@@ -1235,11 +1235,11 @@ static Color _agent_chip_accent(int p_index) {
 		case 0:
 			return palette.accent;
 		case 1:
-			return palette.accent.lerp(kAgentAmber, 0.34f);
+			return palette.glow.lerp(palette.accent, 0.18f);
 		case 2:
-			return palette.accent.lerp(kAgentGreen, 0.34f);
+			return palette.accent.lerp(Color(0.48f, 1.0f, 0.72f), 0.55f);
 		default:
-			return palette.accent.lerp(kAgentPurple, 0.34f);
+			return palette.accent.lerp(Color(0.72f, 0.50f, 1.0f), 0.55f);
 	}
 }
 
@@ -1625,17 +1625,43 @@ private:
 		if (s.x <= 0 || s.y <= 0) {
 			return;
 		}
-		_draw_vertical_gradient(Color(0.025f, 0.030f, 0.105f, 0.92f),
-				Color(0.060f, 0.040f, 0.150f, 0.62f));
-		// Layered, low-contrast glows keep the panel from reading as a flat
-		// black rectangle while leaving the chat text in front of it crisp.
-		const Vector2 moon(s.x * 0.78f, s.y * 0.13f);
-		draw_circle(moon, s.x * 0.30f, Color(0.34f, 0.28f, 0.78f, 0.055f));
-		draw_circle(moon, s.x * 0.16f, Color(0.52f, 0.48f, 1.0f, 0.055f));
-		draw_circle(moon, s.x * 0.075f, Color(0.82f, 0.86f, 1.0f, 0.08f));
-		// Two soft nebulae keep the upper half from reading as a flat tint.
-		draw_circle(Vector2(s.x * 0.76f, s.y * 0.18f), s.x * 0.36f,
-				Color(0.33f, 0.20f, 0.62f, 0.075f));
+		_draw_vertical_gradient(Color(0.010f, 0.012f, 0.055f, 0.94f),
+				Color(0.035f, 0.022f, 0.105f, 0.64f));
+
+		// Broad, slow aurora ribbons echo the full-window shader without
+		// competing with the chat text. Two widths per band make the falloff
+		// read as a curtain instead of a hard line.
+		for (int band = 0; band < 3; band++) {
+			PackedVector2Array ribbon;
+			PackedVector2Array glow_ribbon;
+			for (int i = 0; i <= 28; i++) {
+				const float x = s.x * float(i) / 28.0f;
+				const float y = s.y * (0.20f + band * 0.055f) +
+						float(Math::sin(x * 0.011f + elapsed * (0.24f + band * 0.05f) + band * 1.9f)) * s.y * 0.030f;
+				ribbon.push_back(Vector2(x, y));
+				glow_ribbon.push_back(Vector2(x, y + s.y * 0.012f));
+			}
+			const Color ribbon_color = band == 1
+					? Color(0.55f, 0.82f, 1.0f, 0.050f)
+					: Color(0.72f, 0.48f, 1.0f, 0.045f);
+			draw_polyline(ribbon, ribbon_color, 7.0f, true);
+			draw_polyline(glow_ribbon, Color(ribbon_color.r, ribbon_color.g, ribbon_color.b, 0.020f), 18.0f, true);
+		}
+
+		// A tiny spiral of arcs reads as a distant galaxy rather than a moon.
+		const Vector2 galaxy(s.x * 0.18f, s.y * 0.24f);
+		for (int i = 0; i < 5; i++) {
+			const float radius = MIN(s.x, s.y) * (0.025f + i * 0.018f);
+			draw_arc(galaxy, radius, -0.8f + i * 0.35f, 2.2f + i * 0.30f, 24,
+					Color(0.62f, 0.52f, 1.0f, 0.050f - i * 0.007f), 1.2f, true);
+		}
+
+		// Soft asymmetric nebulae give the panel depth without a moon disc:
+		// the galaxy arcs above are the only bright focal shape.
+		draw_circle(Vector2(s.x * 0.78f, s.y * 0.14f), s.x * 0.34f,
+				Color(0.30f, 0.22f, 0.72f, 0.055f));
+		draw_circle(Vector2(s.x * 0.68f, s.y * 0.08f), s.x * 0.18f,
+				Color(0.42f, 0.54f, 1.0f, 0.045f));
 		draw_circle(Vector2(s.x * 0.22f, s.y * 0.74f), s.x * 0.30f,
 				Color(0.10f, 0.22f, 0.58f, 0.060f));
 
@@ -1678,8 +1704,18 @@ private:
 		if (s.x <= 0 || s.y <= 0) {
 			return;
 		}
-		_draw_vertical_gradient(Color(0.010f, 0.085f, 0.145f, 0.90f),
-				Color(0.003f, 0.035f, 0.060f, 0.58f));
+		_draw_vertical_gradient(Color(0.005f, 0.055f, 0.075f, 0.92f),
+				Color(0.002f, 0.020f, 0.040f, 0.62f));
+
+		// Bioluminescent plankton drifts upward at different speeds. It gives
+		// the abyss a sense of depth without adding a bright focal object.
+		for (int i = 0; i < 42; i++) {
+			const float x = s.x * _hash01(i, 31);
+			const float y = s.y * Math::fposmod(_hash01(i, 32) + elapsed * (0.008f + _hash01(i, 33) * 0.012f), 1.0f);
+			const float twinkle = 0.35f + 0.65f * (0.5f + 0.5f * float(Math::sin(elapsed * (0.8f + _hash01(i, 34) * 1.6f) + i)));
+			draw_circle(Vector2(x, y), 0.7f + _hash01(i, 35) * 1.1f,
+					Color(0.62f, 1.0f, 0.92f, 0.10f + twinkle * 0.12f));
+		}
 
 		// Caustic shafts fan down from the surface and drift independently.
 		for (int i = 0; i < 5; i++) {
@@ -1723,6 +1759,29 @@ private:
 			draw_colored_polygon(tail, Color(0.45f, 0.90f, 0.88f, 0.08f));
 		}
 
+		// Two translucent jellyfish hang in the middle distance. The bell is a
+		// soft arc and the tentacles are polylines, so they stay readable at
+		// dock width without becoming clip art.
+		const float half_tau = float(Math::TAU) * 0.5f;
+		for (int i = 0; i < 2; i++) {
+			const Vector2 center(s.x * (0.24f + i * 0.52f),
+					s.y * (0.34f + i * 0.17f) + float(Math::sin(elapsed * 0.5f + i * 2.0f)) * 6.0f);
+			const float bell = 11.0f + i * 4.0f;
+			draw_circle(center, bell, Color(0.55f, 1.0f, 0.95f, 0.035f));
+			draw_arc(center, bell, half_tau, float(Math::TAU), 24,
+					Color(0.62f, 1.0f, 0.95f, 0.22f), 1.6f, true);
+			for (int tentacle = 0; tentacle < 5; tentacle++) {
+				PackedVector2Array line;
+				for (int j = 0; j <= 7; j++) {
+					const float yy = center.y + j * bell * 0.24f;
+					const float xx = center.x + (tentacle - 2) * bell * 0.28f +
+							float(Math::sin(elapsed * 0.9f + tentacle * 1.4f + j * 0.7f)) * bell * 0.10f;
+					line.push_back(Vector2(xx, yy));
+				}
+				draw_polyline(line, Color(0.55f, 1.0f, 0.92f, 0.09f), 1.0f, true);
+			}
+		}
+
 		// Three overlapping bands read as waves without covering the composer.
 		for (int band = 0; band < 3; band++) {
 			PackedVector2Array wave;
@@ -1750,31 +1809,57 @@ private:
 		if (s.x <= 0 || s.y <= 0) {
 			return;
 		}
-		_draw_vertical_gradient(Color(0.135f, 0.045f, 0.120f, 0.90f),
-				Color(0.052f, 0.020f, 0.065f, 0.58f));
-		const Vector2 moon(s.x * 0.86f, s.y * 0.20f);
-		const float moon_radius = MIN(s.x, s.y) * 0.030f;
-		const float moon_start = -1.18f;
-		const float moon_end = 1.18f;
-		// A small crescent, not a solid disc: it should sit behind the chat as
-		// a quiet accent instead of competing with the session header.
-		draw_arc(moon, moon_radius, moon_start, moon_end, 32,
-				Color(1.0f, 0.60f, 0.78f, 0.10f), moon_radius * 0.60f, true);
-		draw_arc(moon, moon_radius, moon_start, moon_end, 32,
-				Color(1.0f, 0.91f, 0.94f, 0.62f), moon_radius * 0.34f, true);
-		const float moon_cap = moon_radius * 0.17f;
-		const Color moon_tip(1.0f, 0.91f, 0.94f, 0.62f);
-		draw_circle(moon + Vector2(Math::cos(moon_start), Math::sin(moon_start)) * moon_radius,
-				moon_cap, moon_tip);
-		draw_circle(moon + Vector2(Math::cos(moon_end), Math::sin(moon_end)) * moon_radius,
-				moon_cap, moon_tip);
-		const Vector2 spark = moon + Vector2(-moon_radius * 1.25f, -moon_radius * 1.05f);
-		draw_line(spark - Vector2(moon_radius * 0.22f, 0.0f),
-				spark + Vector2(moon_radius * 0.22f, 0.0f),
-				Color(1.0f, 0.86f, 0.92f, 0.42f), 1.0f, true);
-		draw_line(spark - Vector2(0.0f, moon_radius * 0.22f),
-				spark + Vector2(0.0f, moon_radius * 0.22f),
-				Color(1.0f, 0.86f, 0.92f, 0.42f), 1.0f, true);
+		_draw_vertical_gradient(Color(0.075f, 0.025f, 0.115f, 0.94f),
+				Color(0.028f, 0.008f, 0.050f, 0.62f));
+
+		// Two broad diagonal color slashes establish the anime key-art look.
+		PackedVector2Array pink_slash;
+		pink_slash.push_back(Vector2(0, s.y * 0.08f));
+		pink_slash.push_back(Vector2(s.x * 0.58f, 0));
+		pink_slash.push_back(Vector2(s.x * 0.82f, 0));
+		pink_slash.push_back(Vector2(0, s.y * 0.34f));
+		draw_colored_polygon(pink_slash, Color(1.0f, 0.45f, 0.75f, 0.050f));
+
+		PackedVector2Array cyan_slash;
+		cyan_slash.push_back(Vector2(s.x * 0.46f, s.y));
+		cyan_slash.push_back(Vector2(s.x, s.y * 0.62f));
+		cyan_slash.push_back(Vector2(s.x, s.y * 0.80f));
+		cyan_slash.push_back(Vector2(s.x * 0.24f, s.y));
+		draw_colored_polygon(cyan_slash, Color(0.30f, 0.90f, 1.0f, 0.042f));
+
+		// Radial speed lines are the clearest anime signifier after petals.
+		// Keep them very faint so the chat copy still owns the contrast.
+		const Vector2 focus(s.x * 0.10f, s.y * 0.06f);
+		const float reach = MAX(s.x, s.y) * 1.45f;
+		for (int i = 0; i < 22; i++) {
+			const float angle = 0.08f + i * 0.062f +
+					float(Math::sin(elapsed * 0.12f + i * 0.7f)) * 0.012f;
+			const Vector2 end = focus + Vector2(Math::cos(angle), Math::sin(angle)) * reach;
+			const bool pink = (i % 3) != 1;
+			const Color line_color = pink
+					? Color(1.0f, 0.46f, 0.76f, 0.044f + (i % 2) * 0.016f)
+					: Color(0.36f, 0.92f, 1.0f, 0.038f);
+			draw_line(focus, end, line_color, 1.0f, true);
+		}
+
+		// A sparse halftone patch in the lower-right corner adds print texture
+		// without turning into a full-screen dot grid.
+		for (int gy = 0; gy < 7; gy++) {
+			for (int gx = 0; gx < 7; gx++) {
+				const Vector2 dot_pos(s.x * (0.68f + gx * 0.045f), s.y * (0.70f + gy * 0.042f));
+				draw_circle(dot_pos, 1.2f, Color(0.90f, 0.55f, 0.95f, 0.080f));
+			}
+		}
+
+		// A compact four-point spark keeps the upper-right corner lively
+		// without the old crescent moon silhouette.
+		const Vector2 spark(s.x * 0.82f, s.y * 0.17f);
+		const float spark_radius = MIN(s.x, s.y) * 0.035f;
+		draw_line(spark - Vector2(spark_radius, 0), spark + Vector2(spark_radius, 0),
+				Color(1.0f, 0.78f, 0.90f, 0.48f), 1.0f, true);
+		draw_line(spark - Vector2(0, spark_radius), spark + Vector2(0, spark_radius),
+				Color(1.0f, 0.78f, 0.90f, 0.48f), 1.0f, true);
+		draw_circle(spark, spark_radius * 0.22f, Color(1.0f, 0.92f, 0.96f, 0.62f));
 
 		for (int i = 0; i < petals.size(); i++) {
 			const Petal &petal = petals[i];
@@ -1793,14 +1878,14 @@ private:
 			shape.push_back(center + perp * petal.size * 0.62f);
 			shape.push_back(center - dir * petal.size * 0.80f);
 			shape.push_back(center - perp * petal.size * 0.62f);
-			Color c(1.0f, 0.58f, 0.74f, 0.30f + 0.16f * (0.5f + 0.5f * float(Math::sin(elapsed + i))));
+			Color c(1.0f, 0.50f, 0.72f, 0.26f + 0.18f * (0.5f + 0.5f * float(Math::sin(elapsed + i))));
 			draw_colored_polygon(shape, c);
 			PackedVector2Array inner;
 			inner.push_back(center + dir * petal.size * 0.58f);
 			inner.push_back(center + perp * petal.size * 0.34f);
 			inner.push_back(center - dir * petal.size * 0.42f);
 			inner.push_back(center - perp * petal.size * 0.34f);
-			draw_colored_polygon(inner, Color(1.0f, 0.82f, 0.90f, c.a * 0.82f));
+			draw_colored_polygon(inner, Color(1.0f, 0.80f, 0.90f, c.a * 0.82f));
 		}
 	}
 
@@ -10997,13 +11082,13 @@ void AgentDock::_apply_ui_theme(int p_theme, bool p_persist) {
 	if (theme_preview_desc != nullptr) {
 		switch (ui_theme_id) {
 			case 1:
-				theme_preview_desc->set_text(TTR("An indigo sky with twinkling stars, soft nebulae and a slow meteor."));
+				theme_preview_desc->set_text(TTR("Deep-space indigo with aurora ribbons, a spiral galaxy, layered stars and meteor showers."));
 				break;
 			case 2:
-				theme_preview_desc->set_text(TTR("Deep teal water with caustic light, rising bubbles and slow waves."));
+				theme_preview_desc->set_text(TTR("Abyssal teal water with caustic webs, rising plankton, jellyfish and luminous waves."));
 				break;
 			case 3:
-				theme_preview_desc->set_text(TTR("A plum dusk with a pale moon and drifting sakura petals."));
+				theme_preview_desc->set_text(TTR("An anime plum sky with radial speed lines, halftone texture, neon sparks and drifting petals."));
 				break;
 			default:
 				theme_preview_desc->set_text(TTR("Static surfaces for long editing sessions; the action accent stays blue."));

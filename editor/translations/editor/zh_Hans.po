@@ -29029,3 +29029,12 @@ msgstr "自动续跑已关闭；队列保留，不再自动领取。"
 
 msgid "Team started with controlled-write members; writes pause and the lead must approve each one with agent.team action=approve."
 msgstr "团队已启动，其中包含受控写成员；写调用会暂停，负责人必须用 agent.team action=approve 逐次批准。"
+
+msgid "Deep-space indigo with aurora ribbons, a spiral galaxy, layered stars and meteor showers."
+msgstr "深空靛蓝，极光丝带、螺旋星系、层叠星点与流星雨。"
+
+msgid "Abyssal teal water with caustic webs, rising plankton, jellyfish and luminous waves."
+msgstr "深海青绿，焦散光网、上浮浮游生物、水母与发光波浪。"
+
+msgid "An anime plum sky with radial speed lines, halftone texture, neon sparks and drifting petals."
+msgstr "二次元梅紫天空，放射速度线、网点纹理、霓虹火花与飘落花瓣。"

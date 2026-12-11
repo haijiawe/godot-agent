@@ -111,6 +111,35 @@ float shooting_star(vec2 p, float t) {
 	return (tail * 0.7 + head_glow) * smoothstep(0.0, 0.12, local) * smoothstep(1.0, 0.56, local);
 }
 
+float star_flare(vec2 p, vec2 center, float scale, float t) {
+	vec2 d = p - center;
+	float pulse = 0.65 + 0.35 * sin(t * 1.3 + center.x * 9.0);
+	float core = exp(-length(d) * 58.0 / scale);
+	float horizontal = exp(-abs(d.x) * 92.0 / scale) * exp(-abs(d.y) * 10.0 / scale);
+	float vertical = exp(-abs(d.y) * 92.0 / scale) * exp(-abs(d.x) * 10.0 / scale);
+	return (core + (horizontal + vertical) * 0.26) * pulse;
+}
+
+float aurora_band(vec2 p, float t, float seed) {
+	float wobble = sin(p.x * 1.9 + t * 0.10 + seed * 4.0) * 0.060
+			+ sin(p.x * 4.7 - t * 0.075 + seed * 2.0) * 0.024;
+	float ridge = 0.18 + seed * 0.10 + wobble + p.y * 0.03;
+	float band = exp(-abs(p.y - ridge) * 25.0);
+	float curtain = smoothstep(0.30, 0.74, fbm(vec2(p.x * 2.4 + t * 0.03, seed * 7.0)));
+	return band * curtain;
+}
+
+float galaxy_glow(vec2 p, float t) {
+	vec2 q = p - vec2(aspect * 0.18, 0.24);
+	q = rotate2(q, 0.55);
+	float r = length(q);
+	float angle = atan(q.y, q.x);
+	float spiral = 0.5 + 0.5 * sin(r * 34.0 - angle * 3.0 + t * 0.12);
+	float arms = smoothstep(0.55, 0.95, spiral) * smoothstep(0.55, 0.08, r);
+	float core = exp(-r * 9.0);
+	return core * 0.55 + arms * 0.35;
+}
+
 float ocean_bubbles(vec2 p, float t) {
 	vec2 grid = vec2(p.x * 12.0, p.y * 7.0 + t * 0.38);
 	vec2 id = floor(grid);
@@ -121,6 +150,22 @@ float ocean_bubbles(vec2 p, float t) {
 	float radius = 0.055 + h * 0.10;
 	float ring = smoothstep(radius, radius - 0.012, d) - smoothstep(radius * 0.66, radius * 0.54, d) * 0.58;
 	return ring * step(0.90, h);
+}
+
+float caustic_web(vec2 p, float t) {
+	float n = fbm(p * 2.1 + vec2(t * 0.04, -t * 0.02));
+	float a = sin(p.x * 5.2 + n * 3.4 + t * 0.30);
+	float b = sin(p.y * 6.8 - n * 2.6 - t * 0.24);
+	return pow(max(0.0, 1.0 - abs(a + b) * 0.55), 10.0);
+}
+
+float plankton(vec2 p, float t) {
+	vec2 grid = p * vec2(58.0, 36.0) + vec2(0.0, t * 0.55);
+	vec2 id = floor(grid);
+	vec2 f = fract(grid) - 0.5;
+	float h = hash21(id + 4.7);
+	float twinkle = 0.35 + 0.65 * (0.5 + 0.5 * sin(t * (0.8 + h * 2.2) + h * 6.283));
+	return smoothstep(0.18, 0.0, length(f)) * twinkle * step(0.88, h);
 }
 
 float sakura_petals(vec2 p, float t) {
@@ -136,64 +181,89 @@ float sakura_petals(vec2 p, float t) {
 	return (shape - vein) * step(0.58, h);
 }
 
+float halftone(vec2 p, float scale) {
+	vec2 g = fract(p * scale) - 0.5;
+	return smoothstep(0.40, 0.16, length(g));
+}
+
+float speed_lines(vec2 p, float t) {
+	vec2 focus = vec2(aspect * 0.20, 0.18);
+	vec2 d = p - focus;
+	float r = length(d);
+	float a = atan(d.y, d.x);
+	float lanes = pow(max(0.0, sin(a * 34.0 + sin(a * 4.0 + t * 0.15) * 1.6)), 26.0);
+	float fade = smoothstep(0.10, 0.55, r) * smoothstep(1.55, 0.55, r);
+	return lanes * fade;
+}
+
 void fragment() {
 	vec2 uv = UV;
 	vec2 p = vec2(uv.x * aspect, uv.y);
 	float t = TIME;
 
 	vec3 col = mix(top_color.rgb, bottom_color.rgb, smoothstep(0.0, 1.0, uv.y));
-	col += glow_color.rgb * exp(-length(p - vec2(aspect * 0.82, 0.02)) * 3.4) * 0.08;
-	col += accent_color.rgb * exp(-length(p - vec2(0.0, 0.0)) * 4.2) * 0.045;
-	col *= 1.0 - 0.20 * smoothstep(0.58, 1.25, length((uv - 0.5) * vec2(1.2, 1.0)));
+	col += glow_color.rgb * exp(-length(p - vec2(aspect * 0.80, 0.02)) * 3.2) * 0.075;
+	col += accent_color.rgb * exp(-length(p - vec2(0.0, 0.15)) * 4.0) * 0.035;
+	col *= 1.0 - 0.18 * smoothstep(0.55, 1.25, length((uv - 0.5) * vec2(1.2, 1.0)));
 
 	if (style == 1) {
-		float n1 = fbm(p * 1.55 + vec2(t * 0.012, 0.0));
-		float n2 = fbm(p * 3.30 - vec2(t * 0.018, 0.035));
-		float nebula = smoothstep(0.42, 0.86, n1) * 0.24 + smoothstep(0.48, 0.92, n2) * 0.12;
+		float n1 = fbm(p * 1.2 + vec2(t * 0.010, 0.0));
+		float n2 = fbm(p * 2.7 - vec2(t * 0.016, 0.035));
+		float nebula = smoothstep(0.36, 0.88, n1) * 0.30 + smoothstep(0.44, 0.94, n2) * 0.16;
 		col += mix(glow_color.rgb, accent_color.rgb, n2) * nebula;
 
+		col += mix(accent_color.rgb, vec3(1.0, 0.42, 0.82), 0.35) * aurora_band(p, t, 0.0) * 0.11;
+		col += mix(glow_color.rgb, vec3(0.35, 0.92, 1.0), 0.55) * aurora_band(p, t, 0.52) * 0.08;
+		col += glow_color.rgb * galaxy_glow(p, t) * 0.42;
+
 		float stars = 0.0;
-		stars += star_layer(p, 21.0, 0.30, 1.0, t) * 1.2;
-		stars += star_layer(p, 47.0, 0.24, 8.0, t) * 0.75;
-		stars += star_layer(p, 93.0, 0.18, 19.0, t) * 0.42;
-		col += stars * mix(vec3(1.0), accent_color.rgb, 0.48);
-		col += accent_color.rgb * shooting_star(p, t) * 0.65;
+		stars += star_layer(p, 24.0, 0.34, 1.0, t) * 1.2;
+		stars += star_layer(p, 52.0, 0.26, 8.0, t) * 0.75;
+		stars += star_layer(p, 96.0, 0.18, 19.0, t) * 0.44;
+		col += stars * mix(vec3(1.0), accent_color.rgb, 0.42);
+		col += accent_color.rgb * shooting_star(p, t) * 0.75;
+		col += vec3(1.0, 0.72, 0.92) * shooting_star(p + vec2(0.42, 0.26), t * 0.83 + 4.0) * 0.35;
+
+		col += vec3(0.92, 0.96, 1.0) * star_flare(p, vec2(aspect * 0.22, 0.19), 1.0, t) * 0.30;
+		col += accent_color.rgb * star_flare(p, vec2(aspect * 0.74, 0.60), 0.8, t) * 0.22;
 	} else if (style == 2) {
-		float n = fbm(p * 2.8 + vec2(t * 0.06, -t * 0.03));
-		float bands = sin((p.x * 7.5 + p.y * 2.2) + n * 4.8 + t * 0.45);
-		float caustic = pow(max(0.0, 1.0 - abs(bands)), 8.0);
-		col += accent_color.rgb * caustic * 0.17 * smoothstep(0.0, 0.75, uv.y);
+		float n = fbm(p * 2.0 + vec2(t * 0.05, -t * 0.02));
+		float web = caustic_web(p, t);
+		col += accent_color.rgb * web * 0.18 * smoothstep(0.0, 0.65, uv.y);
 
-		float shafts = pow(max(0.0, sin(p.x * 10.0 + n * 3.0 - t * 0.10)), 10.0);
-		col += glow_color.rgb * shafts * (1.0 - uv.y) * 0.10;
-		col += accent_color.rgb * ocean_bubbles(p, t) * 0.30;
+		float shafts = pow(max(0.0, sin(p.x * 8.0 + n * 2.8 - t * 0.09)), 14.0);
+		col += glow_color.rgb * shafts * (1.0 - uv.y) * 0.12;
+		col += accent_color.rgb * ocean_bubbles(p, t) * 0.28;
+		col += vec3(0.55, 1.0, 0.92) * plankton(p, t) * 0.20;
 
-		float wave = sin(p.x * 5.8 + t * 0.75 + sin(p.x * 2.7 - t * 0.32) * 1.2);
-		float wave_band = smoothstep(0.91, 0.87, uv.y - wave * 0.010);
-		col += accent_color.rgb * wave_band * 0.06;
+		float surface = smoothstep(0.09, 0.0, uv.y) * (0.55 + 0.45 * sin(p.x * 4.5 + t * 0.8));
+		col += accent_color.rgb * surface * 0.055;
+
+		float current = sin(p.x * 3.0 + p.y * 7.0 + n * 4.2 + t * 0.32);
+		col += glow_color.rgb * pow(max(0.0, 1.0 - abs(current)), 12.0) * 0.035 * smoothstep(0.15, 1.0, uv.y);
+
+		float wave = sin(p.x * 4.6 + t * 0.55 + sin(p.x * 2.2 - t * 0.25) * 1.3);
+		float wave_line = smoothstep(0.016, 0.0, abs(uv.y - (0.90 + wave * 0.007)));
+		col += accent_color.rgb * wave_line * 0.09;
 	} else if (style == 3) {
-		float n = fbm(p * 1.8 + vec2(t * 0.010, 0.0));
-		col += glow_color.rgb * smoothstep(0.38, 0.88, n) * 0.13;
+		float n = fbm(p * 1.6 + vec2(t * 0.012, 0.0));
+		col += glow_color.rgb * smoothstep(0.35, 0.90, n) * 0.14;
 
-		// A small crescent reads as a moon; the previous full disc looked like
-		// a planet and overpowered the dock chrome. Keep the halo soft and let
-		// the dark side disappear into the sky.
-		vec2 moon_pos = vec2(aspect * 0.83, 0.10);
-		float moon_d = length(p - moon_pos);
-		float moon_r = 0.036;
-		float outer = 1.0 - smoothstep(moon_r - 0.005, moon_r, moon_d);
-		float cut = 1.0 - smoothstep(moon_r * 0.92 - 0.005, moon_r * 0.92,
-				length(p - (moon_pos + vec2(-0.017, 0.004))));
-		float crescent = clamp(outer - cut, 0.0, 1.0);
-		col += vec3(1.0, 0.58, 0.76) * exp(-moon_d * 11.0) * 0.022;
-		col = mix(col, vec3(1.0, 0.90, 0.93), crescent * 0.72);
+		float diag = sin((p.x * 0.85 + p.y * 1.35) * 5.0 + t * 0.06);
+		col += mix(glow_color.rgb, accent_color.rgb, 0.55) * smoothstep(0.86, 0.98, diag) * 0.055;
 
-		float stars = 0.0;
-		stars += star_layer(p, 41.0, 0.20, 5.0, t) * 0.55;
-		stars += star_layer(p, 87.0, 0.16, 13.0, t) * 0.28;
-		col += stars * mix(vec3(1.0), accent_color.rgb, 0.30);
+		float ht = halftone(p + vec2(t * 0.008, 0.0), 82.0);
+		float ht_mask = smoothstep(0.55, 1.10, length(uv - vec2(0.82, 0.18))) * 0.55
+				+ smoothstep(0.30, 0.95, length(uv - vec2(0.12, 0.84))) * 0.45;
+		col += accent_color.rgb * ht * ht_mask * 0.10;
 
-		col += vec3(1.0, 0.52, 0.72) * sakura_petals(p, t) * 0.46;
+		col += mix(accent_color.rgb, vec3(1.0), 0.35) * speed_lines(p, t) * 0.12;
+		col += accent_color.rgb * star_layer(p, 58.0, 0.20, 7.0, t) * 0.38;
+		col += vec3(1.0, 0.92, 0.96) * star_layer(p, 94.0, 0.14, 21.0, t) * 0.22;
+		col += vec3(1.0, 0.42, 0.70) * sakura_petals(p, t) * 0.52;
+
+		col += accent_color.rgb * star_flare(p, vec2(aspect * 0.18, 0.25), 0.85, t) * 0.30;
+		col += glow_color.rgb * star_flare(p, vec2(aspect * 0.70, 0.16), 0.70, t) * 0.22;
 	}
 
 	// Dither to keep the large gradients from banding on 8-bit displays.
@@ -201,6 +271,7 @@ void fragment() {
 	COLOR = vec4(col, 1.0);
 }
 )";
+
 
 String EditorAtmosphere::normalize_style(const String &p_style) {
 	const String value = p_style.strip_edges().to_lower().replace(" ", "_").replace("-", "_");
@@ -263,29 +334,29 @@ EditorAtmosphere::Palette EditorAtmosphere::get_palette(const String &p_style) {
 	const String style = normalize_style(p_style);
 	Palette palette;
 	if (style == "starry") {
-		palette.top = Color(0.012f, 0.018f, 0.060f);
-		palette.bottom = Color(0.052f, 0.058f, 0.155f);
-		palette.glow = Color(0.48f, 0.30f, 1.0f);
-		palette.accent = Color(0.66f, 0.56f, 1.0f);
-		palette.surface = Color(0.050f, 0.064f, 0.125f);
-		palette.surface_alt = Color(0.082f, 0.098f, 0.175f);
-		palette.border = Color(0.30f, 0.37f, 0.64f);
+		palette.top = Color(0.008f, 0.010f, 0.045f);
+		palette.bottom = Color(0.035f, 0.028f, 0.125f);
+		palette.glow = Color(0.55f, 0.32f, 1.0f);
+		palette.accent = Color(0.55f, 0.90f, 1.0f);
+		palette.surface = Color(0.030f, 0.040f, 0.100f);
+		palette.surface_alt = Color(0.060f, 0.070f, 0.160f);
+		palette.border = Color(0.28f, 0.38f, 0.78f);
 	} else if (style == "ocean") {
-		palette.top = Color(0.006f, 0.045f, 0.075f);
-		palette.bottom = Color(0.018f, 0.132f, 0.148f);
-		palette.glow = Color(0.08f, 0.74f, 0.68f);
-		palette.accent = Color(0.46f, 0.94f, 0.86f);
-		palette.surface = Color(0.032f, 0.092f, 0.104f);
-		palette.surface_alt = Color(0.056f, 0.142f, 0.150f);
-		palette.border = Color(0.18f, 0.46f, 0.47f);
+		palette.top = Color(0.002f, 0.018f, 0.030f);
+		palette.bottom = Color(0.010f, 0.105f, 0.115f);
+		palette.glow = Color(0.0f, 0.85f, 0.78f);
+		palette.accent = Color(0.45f, 1.0f, 0.90f);
+		palette.surface = Color(0.020f, 0.072f, 0.085f);
+		palette.surface_alt = Color(0.035f, 0.120f, 0.130f);
+		palette.border = Color(0.12f, 0.48f, 0.48f);
 	} else if (style == "sakura") {
-		palette.top = Color(0.052f, 0.016f, 0.060f);
-		palette.bottom = Color(0.155f, 0.048f, 0.105f);
-		palette.glow = Color(1.0f, 0.42f, 0.68f);
-		palette.accent = Color(1.0f, 0.72f, 0.84f);
-		palette.surface = Color(0.095f, 0.040f, 0.072f);
-		palette.surface_alt = Color(0.140f, 0.060f, 0.100f);
-		palette.border = Color(0.48f, 0.25f, 0.38f);
+		palette.top = Color(0.055f, 0.020f, 0.085f);
+		palette.bottom = Color(0.150f, 0.040f, 0.180f);
+		palette.glow = Color(0.30f, 0.90f, 1.0f);
+		palette.accent = Color(1.0f, 0.45f, 0.75f);
+		palette.surface = Color(0.080f, 0.028f, 0.110f);
+		palette.surface_alt = Color(0.120f, 0.045f, 0.150f);
+		palette.border = Color(0.50f, 0.24f, 0.55f);
 	} else {
 		palette.top = Color(0.10f, 0.10f, 0.10f);
 		palette.bottom = Color(0.10f, 0.10f, 0.10f);

@@ -823,7 +823,10 @@ void EditorNode::_update_theme(bool p_skip_creation) {
 			main_frame->set_bg_color(Color(0, 0, 0, 0));
 			main_frame->set_border_width_all(2);
 			main_frame->set_border_color(Color(palette.accent.r, palette.accent.g, palette.accent.b, 0.38f));
-			main_frame->set_corner_radius_all(8);
+			// Anime reads sharper, ocean slightly softer; the frame follows the
+			// same silhouette language as the rest of the theme.
+			const int frame_radius = atmosphere_style == "sakura" ? 2 : (atmosphere_style == "ocean" ? 10 : 8);
+			main_frame->set_corner_radius_all(frame_radius);
 			main_frame->set_shadow_color(Color(palette.accent.r, palette.accent.g, palette.accent.b, 0.14f));
 			main_frame->set_shadow_size(8);
 			editor_main_screen->add_theme_style_override(SceneStringName(panel), main_frame);
