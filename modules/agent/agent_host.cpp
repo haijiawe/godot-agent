@@ -1814,12 +1814,12 @@ void AgentHost::_load_llm_settings() {
 		return;
 	}
 	Dictionary options;
-	const char *keys[] = { "endpoint", "model", "fallback_model", "api_key", "provider", "api_style", "api_key_env", "retry_policy" };
+	const char *keys[] = { "endpoint", "model", "fallback_model", "api_key", "provider", "api_style", "api_key_env", "retry_policy", "reasoning_effort" };
 	// Older editor builds wrote the same provider settings under agenthost/llm.
 	// Prefer the current namespace, but keep reading the legacy one so a saved
 	// key is not lost just because the new namespace was never re-registered.
 	const char *prefixes[] = { "agent/llm/", "agenthost/llm/" };
-	for (int i = 0; i < 8; i++) {
+	for (int i = 0; i < 9; i++) {
 		for (int p = 0; p < 2; p++) {
 			const String key = String(prefixes[p]) + keys[i];
 			if (!settings->has_setting(key)) {

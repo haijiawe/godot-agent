@@ -579,6 +579,12 @@ Dictionary LlmAgent::configure(const Dictionary &p_options) {
 		const String policy = String(p_options["retry_policy"]).strip_edges().to_lower();
 		config.retry_policy = (policy == "never" || policy == "always") ? policy : String("default");
 	}
+	if (p_options.has("reasoning_effort")) {
+		const String effort = String(p_options["reasoning_effort"]).strip_edges().to_lower();
+		config.reasoning_effort = (effort == "low" || effort == "medium" || effort == "high")
+				? effort
+				: String("auto");
+	}
 	if (p_options.has("api_key_required")) {
 		config.api_key_required = bool(p_options["api_key_required"]);
 	}

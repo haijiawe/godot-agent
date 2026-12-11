@@ -21,6 +21,10 @@ struct LlmConfig {
 	// this endpoint speaks OpenAI chat/completions or Anthropic Messages.
 	String provider = "custom";
 	String api_style = "openai";
+	// UI-facing thinking budget: auto keeps the provider default; low/medium/
+	// high map to reasoning_effort for OpenAI-compatible APIs and to an
+	// extended-thinking budget for Anthropic Messages.
+	String reasoning_effort = "auto";
 	String api_key_env;
 	String retry_policy = "default";
 	bool api_key_required = true;

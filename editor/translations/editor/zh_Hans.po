@@ -29117,3 +29117,45 @@ msgstr "打开模型服务设置；需要填写端点、模型和 API Key。"
 msgid "Files touched by this run; staged changes need Apply, written changes can be kept or reverted"
 msgstr "本轮触及的文件；暂存改动需应用，已写入改动可保留或撤销。"
 
+msgid "Reasoning Effort"
+msgstr "思考强度"
+
+msgid "How much the model may deliberate before it answers or calls a tool. Automatic follows the provider default."
+msgstr "模型在回答或调用工具前可以思考多少。自动会跟随服务商默认值。"
+
+msgid "Automatic"
+msgstr "自动"
+
+msgid "Fast"
+msgstr "快速"
+
+msgid "Standard"
+msgstr "标准"
+
+msgid "Deep"
+msgstr "深入"
+
+msgid "Automatic uses the provider default; manual levels are sent as reasoning effort."
+msgstr "自动跟随服务商默认值；手动档位会作为思考强度发送。"
+
+msgid "Current: %s. Automatic follows the provider default."
+msgstr "当前：%s。自动会跟随服务商默认值。"
+
+msgid "Reasoning effort: %s"
+msgstr "思考强度：%s"
+
+msgid "Current chat model: %s | thinking %s\nClick to switch; new chats reuse the last choice"
+msgstr "当前会话模型：%s ｜ 思考：%s\n点击切换；新会话会沿用上次选择"
+
+msgid "Show the image at full panel height; the conversation returns when you collapse it"
+msgstr "让图片占满面板高度；收起后回到对话"
+
+msgid "Back to Chat"
+msgstr "回到对话"
+
+msgid "Expand"
+msgstr "放大"
+
+msgid "Cannot preview %s"
+msgstr "无法预览 %s"
+

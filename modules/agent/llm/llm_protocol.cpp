@@ -13,6 +13,7 @@ Dictionary LlmConfig::describe() const {
 	out["api_style"] = api_style;
 	out["api_key_env"] = api_key_env;
 	out["retry_policy"] = retry_policy;
+	out["reasoning_effort"] = reasoning_effort;
 	out["api_key_required"] = api_key_required;
 	Array fallback_chain;
 	for (int i = 0; i < fallback_models.size(); i++) {
@@ -316,6 +317,19 @@ static String _build_anthropic_request(const LlmConfig &p_config, const Array &p
 	body["model"] = p_config.model;
 	body["max_tokens"] = p_config.max_tokens > 0 ? p_config.max_tokens : 4096;
 	body["stream"] = true;
+	const String effort = p_config.reasoning_effort.strip_edges().to_lower();
+	if (!effort.is_empty() && effort != "auto") {
+		// Claude expects an explicit extended-thinking budget, not the OpenAI
+		// reasoning_effort enum. Keep enough room for the visible answer too.
+		const int budget = effort == "low" ? 1024 : effort == "high" ? 4096 : 2048;
+		Dictionary thinking;
+		thinking["type"] = "enabled";
+		thinking["budget_tokens"] = budget;
+		body["thinking"] = thinking;
+		if (int(body["max_tokens"]) <= budget) {
+			body["max_tokens"] = budget + 1024;
+		}
+	}
 	if (!system.is_empty()) {
 		body["system"] = system;
 	}
@@ -358,6 +372,10 @@ String build_chat_request(const LlmConfig &p_config, const Array &p_messages, co
 	body["stream_options"] = stream_options;
 	if (p_config.max_tokens > 0) {
 		body["max_tokens"] = p_config.max_tokens;
+	}
+	const String effort = p_config.reasoning_effort.strip_edges().to_lower();
+	if (!effort.is_empty() && effort != "auto") {
+		body["reasoning_effort"] = effort;
 	}
 	if (!p_tools.is_empty()) {
 		body["tools"] = p_tools;

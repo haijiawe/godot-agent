@@ -67,6 +67,7 @@
 #include "scene/main/node.h"
 #include "scene/main/scene_tree.h"
 #include "scene/main/http_request.h"
+#include "scene/main/canvas_layer.h"
 #include "scene/resources/animation.h"
 #include "scene/resources/image_texture.h"
 #include "scene/resources/style_box_flat.h"
@@ -1313,6 +1314,91 @@ static Ref<StyleBoxFlat> _agent_stylebox(const Color &p_bg, const Color &p_borde
 	style->set_content_margin_all(p_margin);
 	return style;
 }
+
+static String _artifact_code_for_path(const String &p_path) {
+	const String ext = p_path.get_extension().to_lower();
+	if (ext == "png" || ext == "jpg" || ext == "jpeg" || ext == "webp" || ext == "svg") {
+		return "IMG";
+	}
+	if (ext == "tscn" || ext == "scn") {
+		return "SCN";
+	}
+	if (ext == "gd" || ext == "cs" || ext == "shader" || ext == "gdshader") {
+		return "GD";
+	}
+	if (ext == "tres" || ext == "res") {
+		return "RES";
+	}
+	if (ext == "txt" || ext == "md" || ext == "json" || ext == "cfg" || ext == "ini") {
+		return "TXT";
+	}
+	return "FILE";
+}
+
+static Color _artifact_color_for_path(const String &p_path) {
+	const String code = _artifact_code_for_path(p_path);
+	if (code == "IMG") {
+		return Color(0.94f, 0.58f, 0.78f);
+	}
+	if (code == "SCN") {
+		return Color(0.70f, 0.58f, 1.0f);
+	}
+	if (code == "GD") {
+		return Color(0.42f, 0.68f, 1.0f);
+	}
+	if (code == "RES") {
+		return Color(0.92f, 0.72f, 0.36f);
+	}
+	if (code == "TXT") {
+		return Color(0.42f, 0.82f, 0.74f);
+	}
+	return kAgentMuted;
+}
+
+static void _apply_artifact_badge(PanelContainer *p_badge, const String &p_path) {
+	if (p_badge == nullptr) {
+		return;
+	}
+	Label *label = p_badge->get_child_count() > 0
+			? Object::cast_to<Label>(p_badge->get_child(0))
+			: nullptr;
+	if (label == nullptr) {
+		label = memnew(Label);
+		label->set_horizontal_alignment(HORIZONTAL_ALIGNMENT_CENTER);
+		label->set_vertical_alignment(VERTICAL_ALIGNMENT_CENTER);
+		label->add_theme_font_size_override("font_size", 9);
+		p_badge->add_child(label);
+	}
+	const Color color = _artifact_color_for_path(p_path);
+	label->set_text(_artifact_code_for_path(p_path));
+	label->add_theme_color_override("font_color", Color(color.r, color.g, color.b, 0.95f));
+	p_badge->set_custom_minimum_size(Size2(38, 19));
+	p_badge->add_theme_style_override("panel",
+			_agent_stylebox(Color(color.r, color.g, color.b, 0.12f),
+					Color(color.r, color.g, color.b, 0.34f), 4, 4, 1));
+}
+
+static PanelContainer *_make_artifact_badge(const String &p_path) {
+	PanelContainer *badge = memnew(PanelContainer);
+	badge->set_mouse_filter(Control::MOUSE_FILTER_IGNORE);
+	_apply_artifact_badge(badge, p_path);
+	return badge;
+}
+
+static String _reasoning_label(const String &p_effort) {
+	const String effort = p_effort.strip_edges().to_lower();
+	if (effort == "low") {
+		return TTR("Fast");
+	}
+	if (effort == "medium") {
+		return TTR("Standard");
+	}
+	if (effort == "high") {
+		return TTR("Deep");
+	}
+	return TTR("Automatic");
+}
+
 
 // Shared by the inline stage and the floating theater so effect pills keep the
 // same visual language without rebuilding the same labels twice.
@@ -3447,6 +3533,9 @@ void AgentDock::_notification(int p_what) {
 		if (artifact_drop_overlay != nullptr && artifact_drop_overlay->is_visible()) {
 			_update_artifact_drop_overlay();
 		}
+		if (chat_model_popup != nullptr && chat_model_popup->is_visible()) {
+			callable_mp(this, &AgentDock::_place_chat_model_popup).call_deferred();
+		}
 	}
 	if (p_what == NOTIFICATION_DRAG_BEGIN) {
 		const Variant drag_data = get_viewport() != nullptr ? get_viewport()->gui_get_drag_data() : Variant();
@@ -4346,44 +4435,79 @@ AgentDock::AgentDock() {
 	chat_cards_margin->set_visible(false);
 	chat_body->add_child(chat_cards_margin);
 
-	// Image artifacts expand in the conversation stream itself. Keeping the
-	// preview here means the transcript above stays readable and scrollable;
-	// it is not a modal and it does not replace the whole Agent panel.
+	// The preview is a compact inspector below the transcript: type badge,
+	// one metadata line, then a framed image stage. It never replaces the
+	// conversation, and the splitter above it can be dragged for a larger view.
 	artifact_preview = memnew(PanelContainer);
 	artifact_preview->set_name("ArtifactPreviewPanel");
 	artifact_preview->set_h_size_flags(Control::SIZE_EXPAND_FILL);
 	artifact_preview->set_v_size_flags(Control::SIZE_EXPAND_FILL);
 	artifact_preview->set_visible(false);
 	Ref<StyleBoxFlat> artifact_preview_style = _agent_stylebox(
-			Color(0.075f, 0.105f, 0.16f), Color(0.24f, 0.46f, 0.76f), 8, 10, 1);
+			Color(0.055f, 0.075f, 0.112f), Color(0.28f, 0.52f, 0.82f, 0.48f), 8, 9, 1);
 	artifact_preview_style->set_border_width(SIDE_LEFT, 3);
 	artifact_preview->add_theme_style_override("panel", artifact_preview_style);
 	chat_split->add_child(artifact_preview);
 
 	VBoxContainer *artifact_preview_box = memnew(VBoxContainer);
-	artifact_preview_box->add_theme_constant_override("separation", 5);
+	artifact_preview_box->add_theme_constant_override("separation", 4);
 	artifact_preview->add_child(artifact_preview_box);
 
 	HBoxContainer *artifact_preview_head = memnew(HBoxContainer);
-	artifact_preview_head->add_theme_constant_override("separation", 8);
+	artifact_preview_head->add_theme_constant_override("separation", 7);
 	artifact_preview_box->add_child(artifact_preview_head);
+
+	artifact_preview_kind = _make_artifact_badge(String());
+	artifact_preview_head->add_child(artifact_preview_kind);
 
 	artifact_preview_title = memnew(Label);
 	artifact_preview_title->set_name("ArtifactPreviewTitle");
 	artifact_preview_title->set_h_size_flags(Control::SIZE_EXPAND_FILL);
 	artifact_preview_title->set_clip_text(true);
 	artifact_preview_title->set_text_overrun_behavior(TextServer::OVERRUN_TRIM_ELLIPSIS);
-	artifact_preview_title->add_theme_font_size_override("font_size", 13);
-	artifact_preview_title->add_theme_color_override("font_color", Color(0.78f, 0.90f, 1.0f));
+	artifact_preview_title->add_theme_font_size_override("font_size", 14);
+	artifact_preview_title->add_theme_color_override("font_color", Color(0.82f, 0.92f, 1.0f));
 	artifact_preview_head->add_child(artifact_preview_title);
+
+	artifact_preview_reveal = memnew(Button);
+	artifact_preview_reveal->set_name("ArtifactPreviewReveal");
+	artifact_preview_reveal->set_text(TTR("Reveal"));
+	artifact_preview_reveal->set_focus_mode(Control::FOCUS_ALL);
+	artifact_preview_reveal->set_flat(true);
+	artifact_preview_reveal->add_theme_font_size_override("font_size", 10);
+	artifact_preview_reveal->add_theme_color_override("font_color", kAgentMuted);
+	artifact_preview_reveal->set_tooltip_text(TTR("Reveal this file in the FileSystem panel"));
+	artifact_preview_reveal->connect("pressed", callable_mp(this, &AgentDock::_reveal_current_artifact));
+	artifact_preview_head->add_child(artifact_preview_reveal);
+
+	artifact_preview_expand = memnew(Button);
+	artifact_preview_expand->set_name("ArtifactPreviewExpand");
+	artifact_preview_expand->set_text(TTR("Expand"));
+	artifact_preview_expand->set_focus_mode(Control::FOCUS_ALL);
+	artifact_preview_expand->set_flat(true);
+	artifact_preview_expand->add_theme_font_size_override("font_size", 10);
+	artifact_preview_expand->add_theme_color_override("font_color", kAgentMuted);
+	artifact_preview_expand->set_tooltip_text(TTR("Show the image at full panel height; the conversation returns when you collapse it"));
+	artifact_preview_expand->connect("pressed", callable_mp(this, &AgentDock::_toggle_artifact_expanded));
+	artifact_preview_head->add_child(artifact_preview_expand);
 
 	Button *artifact_preview_close = memnew(Button);
 	artifact_preview_close->set_name("ArtifactPreviewClose");
 	artifact_preview_close->set_text(TTR("Close"));
 	artifact_preview_close->set_focus_mode(Control::FOCUS_ALL);
 	artifact_preview_close->set_flat(true);
+	artifact_preview_close->add_theme_font_size_override("font_size", 10);
+	artifact_preview_close->add_theme_color_override("font_color", kAgentMuted);
 	artifact_preview_close->connect("pressed", callable_mp(this, &AgentDock::_hide_artifact_preview));
 	artifact_preview_head->add_child(artifact_preview_close);
+
+	artifact_preview_meta = memnew(Label);
+	artifact_preview_meta->set_name("ArtifactPreviewMeta");
+	artifact_preview_meta->set_clip_text(true);
+	artifact_preview_meta->set_text_overrun_behavior(TextServer::OVERRUN_TRIM_ELLIPSIS);
+	artifact_preview_meta->add_theme_font_size_override("font_size", 10);
+	artifact_preview_meta->add_theme_color_override("font_color", kAgentMuted);
+	artifact_preview_box->add_child(artifact_preview_meta);
 
 	artifact_preview_path = memnew(Label);
 	artifact_preview_path->set_name("ArtifactPreviewPath");
@@ -4393,13 +4517,24 @@ AgentDock::AgentDock() {
 	artifact_preview_path->add_theme_color_override("font_color", kAgentMuted);
 	artifact_preview_box->add_child(artifact_preview_path);
 
+	PanelContainer *artifact_preview_stage = memnew(PanelContainer);
+	artifact_preview_stage->set_name("ArtifactPreviewStage");
+	artifact_preview_stage->set_h_size_flags(Control::SIZE_EXPAND_FILL);
+	artifact_preview_stage->set_v_size_flags(Control::SIZE_EXPAND_FILL);
+	Ref<StyleBoxFlat> artifact_stage_style = _agent_stylebox(
+			Color(0.022f, 0.032f, 0.052f), Color(0.26f, 0.42f, 0.64f, 0.28f), 6, 4, 1);
+	artifact_preview_stage->add_theme_style_override("panel", artifact_stage_style);
+	artifact_preview_stage->set_custom_minimum_size(Size2(0, 104));
+	artifact_preview_box->add_child(artifact_preview_stage);
+
 	Control *artifact_preview_image_frame = memnew(Control);
 	artifact_preview_image_frame->set_name("ArtifactPreviewImageFrame");
-	artifact_preview_image_frame->set_custom_minimum_size(Size2(0, 80));
+	artifact_preview_image_frame->set_custom_minimum_size(Size2(0, 96));
 	artifact_preview_image_frame->set_h_size_flags(Control::SIZE_EXPAND_FILL);
+	artifact_preview_image_frame->set_v_size_flags(Control::SIZE_EXPAND_FILL);
 	artifact_preview_image_frame->set_clip_contents(true);
 	artifact_preview_image_frame->set_mouse_filter(Control::MOUSE_FILTER_IGNORE);
-	artifact_preview_box->add_child(artifact_preview_image_frame);
+	artifact_preview_stage->add_child(artifact_preview_image_frame);
 
 	artifact_preview_image = memnew(TextureRect);
 	artifact_preview_image->set_name("ArtifactPreviewImage");
@@ -4701,22 +4836,46 @@ AgentDock::AgentDock() {
 	// exists, then the button is reparented and the row hidden.
 	chat_model_bar->set_visible(false);
 
-	chat_model_popup = memnew(PopupPanel);
+	chat_model_popup = memnew(PanelContainer);
 	chat_model_popup->set_name("ChatModelPopup");
-	chat_model_popup->set_wrap_controls(false);
+	chat_model_popup->set_visible(false);
+	chat_model_popup->set_z_index(100);
+	chat_model_popup->set_clip_contents(true);
+	Ref<StyleBoxFlat> model_popup_style = _agent_stylebox(
+			Color(0.048f, 0.065f, 0.098f), Color(0.34f, 0.56f, 0.88f, 0.52f), 10, 10, 1);
+	model_popup_style->set_shadow_color(Color(0, 0, 0, 0.45f));
+	model_popup_style->set_shadow_size(10);
+	chat_model_popup->add_theme_style_override("panel", model_popup_style);
 	VBoxContainer *model_popup_box = memnew(VBoxContainer);
 	model_popup_box->add_theme_constant_override("separation", 6);
 	chat_model_popup->add_child(model_popup_box);
 
+	HBoxContainer *model_popup_head = memnew(HBoxContainer);
+	model_popup_head->add_theme_constant_override("separation", 6);
+	model_popup_box->add_child(model_popup_head);
+
 	Label *model_popup_title = memnew(Label);
 	model_popup_title->set_text(TTR("Switch Model for This Chat"));
+	model_popup_title->set_h_size_flags(Control::SIZE_EXPAND_FILL);
 	model_popup_title->add_theme_font_size_override("font_size", 13);
-	model_popup_box->add_child(model_popup_title);
+	model_popup_head->add_child(model_popup_title);
+
+	Button *model_popup_close = memnew(Button);
+	model_popup_close->set_name("ChatModelClose");
+	model_popup_close->set_text(String::utf8("×"));
+	model_popup_close->set_flat(true);
+	model_popup_close->set_focus_mode(Control::FOCUS_ALL);
+	model_popup_close->add_theme_font_size_override("font_size", 16);
+	model_popup_close->add_theme_color_override("font_color", kAgentMuted);
+	model_popup_close->set_tooltip_text(TTR("Close"));
+	model_popup_close->connect("pressed", callable_mp(this, &AgentDock::_close_chat_model_popup));
+	model_popup_head->add_child(model_popup_close);
 
 	chat_model_status = memnew(Label);
 	chat_model_status->set_name("ChatModelStatus");
 	chat_model_status->set_text(TTR("Choose from the current provider's catalog."));
 	chat_model_status->set_autowrap_mode(TextServer::AUTOWRAP_WORD_SMART);
+	chat_model_status->set_custom_minimum_size(Size2(300, 0));
 	chat_model_status->add_theme_font_size_override("font_size", 11);
 	chat_model_status->add_theme_color_override("font_color", kAgentMuted);
 	model_popup_box->add_child(chat_model_status);
@@ -4730,11 +4889,49 @@ AgentDock::AgentDock() {
 
 	chat_model_list = memnew(ItemList);
 	chat_model_list->set_name("ChatModelList");
-	chat_model_list->set_custom_minimum_size(Size2(320, 200));
+	chat_model_list->set_custom_minimum_size(Size2(320, 160));
 	chat_model_list->set_select_mode(ItemList::SELECT_SINGLE);
 	chat_model_list->set_allow_reselect(true);
 	chat_model_list->connect("item_selected", callable_mp(this, &AgentDock::_on_chat_model_selected));
 	model_popup_box->add_child(chat_model_list);
+
+	HSeparator *reasoning_separator = memnew(HSeparator);
+	model_popup_box->add_child(reasoning_separator);
+
+	HBoxContainer *reasoning_row = memnew(HBoxContainer);
+	reasoning_row->set_name("ChatReasoningRow");
+	reasoning_row->add_theme_constant_override("separation", 8);
+	model_popup_box->add_child(reasoning_row);
+
+	Label *reasoning_caption = memnew(Label);
+	reasoning_caption->set_text(TTR("Reasoning Effort"));
+	reasoning_caption->set_tooltip_text(TTR("How much the model may deliberate before it answers or calls a tool. Automatic follows the provider default."));
+	reasoning_caption->add_theme_font_size_override("font_size", 11);
+	reasoning_caption->add_theme_color_override("font_color", kAgentMuted);
+	reasoning_row->add_child(reasoning_caption);
+
+	chat_reasoning_select = memnew(OptionButton);
+	chat_reasoning_select->set_name("ChatReasoningSelect");
+	chat_reasoning_select->set_h_size_flags(Control::SIZE_EXPAND_FILL);
+	chat_reasoning_select->add_item(TTR("Automatic"), 0);
+	chat_reasoning_select->set_item_metadata(0, "auto");
+	chat_reasoning_select->add_item(TTR("Fast"), 1);
+	chat_reasoning_select->set_item_metadata(1, "low");
+	chat_reasoning_select->add_item(TTR("Standard"), 2);
+	chat_reasoning_select->set_item_metadata(2, "medium");
+	chat_reasoning_select->add_item(TTR("Deep"), 3);
+	chat_reasoning_select->set_item_metadata(3, "high");
+	chat_reasoning_select->connect("item_selected", callable_mp(this, &AgentDock::_on_chat_reasoning_selected));
+	reasoning_row->add_child(chat_reasoning_select);
+
+	chat_reasoning_hint = memnew(Label);
+	chat_reasoning_hint->set_name("ChatReasoningHint");
+	chat_reasoning_hint->set_autowrap_mode(TextServer::AUTOWRAP_WORD_SMART);
+	chat_reasoning_hint->set_custom_minimum_size(Size2(300, 0));
+	chat_reasoning_hint->set_text(TTR("Automatic uses the provider default; manual levels are sent as reasoning effort."));
+	chat_reasoning_hint->add_theme_font_size_override("font_size", 10);
+	chat_reasoning_hint->add_theme_color_override("font_color", kAgentMuted);
+	model_popup_box->add_child(chat_reasoning_hint);
 
 	chat_manage_models = memnew(Button);
 	chat_manage_models->set_name("ChatManageModels");
@@ -4742,7 +4939,13 @@ AgentDock::AgentDock() {
 	chat_manage_models->set_tooltip_text(TTR("Open provider settings to fetch the model catalog or add a model id manually"));
 	chat_manage_models->connect("pressed", callable_mp(this, &AgentDock::_open_models_from_chat));
 	model_popup_box->add_child(chat_manage_models);
-	chat_main->add_child(chat_model_popup);
+	// A CanvasLayer keeps this overlay out of the dock's MarginContainer
+	// layout, so it stays a compact floating card instead of stretching to
+	// the full dock height.
+	CanvasLayer *model_popup_layer = memnew(CanvasLayer);
+	model_popup_layer->set_layer(100);
+	add_child(model_popup_layer);
+	model_popup_layer->add_child(chat_model_popup);
 
 	// G199 changes summary: files the model has actually written in this chat.
 	// It points at the review view; it does not pretend to be a revertable
@@ -11109,6 +11312,21 @@ void AgentDock::_populate_chat_model_list(const String &p_filter) {
 		chat_model_status->set_text(vformat(TTR("This chat uses %s | provider %s"),
 				current, _provider_display_label(provider)));
 	}
+	EditorSettings *settings = EditorSettings::get_singleton();
+	const String effort = settings != nullptr && settings->has_setting("agent/llm/reasoning_effort")
+			? String(settings->get_setting("agent/llm/reasoning_effort"))
+			: String("auto");
+	if (chat_reasoning_select != nullptr) {
+		for (int i = 0; i < chat_reasoning_select->get_item_count(); i++) {
+			if (String(chat_reasoning_select->get_item_metadata(i)) == effort) {
+				chat_reasoning_select->select(i);
+				break;
+			}
+		}
+	}
+	if (chat_reasoning_hint != nullptr) {
+		chat_reasoning_hint->set_text(vformat(TTR("Current: %s. Automatic follows the provider default."), _reasoning_label(effort)));
+	}
 }
 
 void AgentDock::_open_chat_model_popup() {
@@ -11122,22 +11340,66 @@ void AgentDock::_open_chat_model_popup() {
 		chat_model_search->set_text(String());
 	}
 	_populate_chat_model_list(String());
-	const Vector2 screen = chat_model_button->get_screen_position();
-	const Vector2 button_size = chat_model_button->get_size();
-	const int width = MAX(340, int(button_size.x));
-	const int height = 380;
-	Vector2 popup_pos(screen.x, screen.y - height - 4);
-	if (popup_pos.y < 0) {
-		popup_pos.y = screen.y + button_size.y + 4;
-	}
-	chat_model_popup->popup(Rect2i(Vector2i(int(popup_pos.x), int(popup_pos.y)), Size2i(width, height)));
+	chat_model_popup->set_visible(true);
+	chat_model_popup->move_to_front();
+	_place_chat_model_popup();
 	if (chat_model_search != nullptr) {
 		chat_model_search->grab_focus();
 	}
 }
 
+void AgentDock::_place_chat_model_popup() {
+	if (chat_model_popup == nullptr || chat_model_button == nullptr) {
+		return;
+	}
+	const Rect2 viewport_rect = get_viewport_rect();
+	const int width = 350;
+	const int height = MIN(470, MAX(300, int(viewport_rect.size.y) - 24));
+	const Vector2 button_pos = chat_model_button->get_global_transform().get_origin();
+	const Size2 button_size = chat_model_button->get_size();
+	Vector2 popup_pos(button_pos.x + button_size.x - width, button_pos.y - height - 6);
+	popup_pos.x = CLAMP(popup_pos.x, 8.0f, MAX(8.0f, viewport_rect.size.x - width - 8));
+	if (popup_pos.y < 8) {
+		popup_pos.y = button_pos.y + button_size.y + 6;
+	}
+	chat_model_popup->set_position(popup_pos);
+	chat_model_popup->set_size(Size2(width, height));
+}
+
+void AgentDock::_close_chat_model_popup() {
+	if (chat_model_popup != nullptr) {
+		chat_model_popup->hide();
+	}
+}
+
 void AgentDock::_on_chat_model_search_changed(const String &p_text) {
 	_populate_chat_model_list(p_text);
+}
+
+void AgentDock::_on_chat_reasoning_selected(int p_index) {
+	if (chat_reasoning_select == nullptr || p_index < 0) {
+		return;
+	}
+	const String effort = String(chat_reasoning_select->get_item_metadata(p_index)).strip_edges();
+	if (effort.is_empty()) {
+		return;
+	}
+	EditorSettings *settings = EditorSettings::get_singleton();
+	if (settings != nullptr) {
+		settings->set_setting("agent/llm/reasoning_effort", effort);
+	}
+	AgentHost *host = AgentHost::get_singleton();
+	if (host != nullptr) {
+		Dictionary options;
+		options["reasoning_effort"] = effort;
+		host->llm_configure(options);
+	}
+	if (chat_reasoning_hint != nullptr) {
+		chat_reasoning_hint->set_text(vformat(TTR("Current: %s. Automatic follows the provider default."), _reasoning_label(effort)));
+	}
+	if (chat_status != nullptr) {
+		chat_status->set_text(vformat(TTR("Reasoning effort: %s"), _reasoning_label(effort)));
+	}
 }
 
 void AgentDock::_on_chat_model_selected(int p_index) {
@@ -11189,12 +11451,14 @@ void AgentDock::_render_chat_model(AgentHost *p_host) {
 	if (model.is_empty()) {
 		model = String(described.get("model", "")).strip_edges();
 	}
+	const String effort = String(described.get("reasoning_effort", "auto")).strip_edges();
+	const String effort_label = _reasoning_label(effort);
 	chat_model_button->set_text(model.is_empty()
 			? TTR("Model: Not Configured")
 			: vformat(TTR("Model: %s"), model));
 	chat_model_button->set_tooltip_text(model.is_empty()
 			? TTR("No default model yet; click to choose or open Manage Models to add a provider")
-			: vformat(TTR("Current chat model: %s\nClick to switch; new chats reuse the last choice"), model));
+			: vformat(TTR("Current chat model: %s | thinking %s\nClick to switch; new chats reuse the last choice"), model, effort_label));
 	const String phase = String(state.get("phase", "idle"));
 	chat_model_button->set_disabled(phase == "streaming" || phase == "waiting_approval");
 }
@@ -12434,7 +12698,25 @@ void AgentDock::_show_artifact_preview(const String &p_path) {
 		}
 		return;
 	}
-	artifact_preview_title->set_text(vformat(TTR("Artifact Preview: %s"), p_path.get_file()));
+	artifact_preview_current_path = p_path;
+	_apply_artifact_badge(artifact_preview_kind, p_path);
+	const String extension = p_path.get_extension().to_upper();
+	const int64_t size = int64_t(FileAccess::get_size(p_path));
+	String meta = size > 0 ? String::humanize_size(uint64_t(size)) : String();
+	if (texture->get_width() > 0 && texture->get_height() > 0) {
+		if (!meta.is_empty()) {
+			meta += String::utf8("  ·  ");
+		}
+		meta += vformat("%d × %d", texture->get_width(), texture->get_height());
+	}
+	if (!extension.is_empty()) {
+		if (!meta.is_empty()) {
+			meta += String::utf8("  ·  ");
+		}
+		meta += extension;
+	}
+	artifact_preview_title->set_text(p_path.get_file());
+	artifact_preview_meta->set_text(meta);
 	artifact_preview_path->set_text(p_path);
 	artifact_preview->set_tooltip_text(p_path);
 	artifact_preview_image->set_texture(texture);
@@ -12446,7 +12728,7 @@ void AgentDock::_show_artifact_preview(const String &p_path) {
 	}
 	if (chat_split != nullptr) {
 		// Bias the split toward the transcript. The preview gets a stable
-		// thumbnail-sized pane while the conversation keeps the majority.
+		// inspector-sized pane while the conversation keeps the majority.
 		chat_split->call_deferred("set_split_offset", 0);
 	}
 }
@@ -12458,7 +12740,36 @@ void AgentDock::_hide_artifact_preview() {
 	if (artifact_receipt_card != nullptr) {
 		artifact_receipt_card->set_visible(true);
 	}
+	if (artifact_preview_expanded) {
+		artifact_preview_expanded = false;
+		if (chat_body_scroll != nullptr) {
+			chat_body_scroll->set_visible(true);
+		}
+		if (artifact_preview_expand != nullptr) {
+			artifact_preview_expand->set_text(TTR("Expand"));
+		}
+	}
 	chat_follow_bottom = true;
+}
+
+void AgentDock::_toggle_artifact_expanded() {
+	if (artifact_preview == nullptr || artifact_preview_expand == nullptr) {
+		return;
+	}
+	artifact_preview_expanded = !artifact_preview_expanded;
+	if (chat_body_scroll != nullptr) {
+		chat_body_scroll->set_visible(!artifact_preview_expanded);
+	}
+	artifact_preview_expand->set_text(artifact_preview_expanded ? TTR("Back to Chat") : TTR("Expand"));
+	if (chat_split != nullptr) {
+		chat_split->call_deferred("set_split_offset", 0);
+	}
+}
+
+void AgentDock::_reveal_current_artifact() {
+	if (!artifact_preview_current_path.is_empty()) {
+		_reveal_artifact(artifact_preview_current_path);
+	}
 }
 
 void AgentDock::_open_card_details(Dictionary p_card) {
@@ -14797,20 +15108,39 @@ void AgentDock::_render_cards(const Array &p_cards) {
 			artifact_panel->add_child(artifact_box);
 
 			HBoxContainer *artifact_head = memnew(HBoxContainer);
-			artifact_head->add_theme_constant_override("separation", 8);
+			artifact_head->add_theme_constant_override("separation", 7);
 			artifact_box->add_child(artifact_head);
+
+			Label *artifact_mark = memnew(Label);
+			artifact_mark->set_text(String::utf8("◆"));
+			artifact_mark->add_theme_font_size_override("font_size", 10);
+			artifact_mark->add_theme_color_override("font_color", Color(kAgentAccent.r, kAgentAccent.g, kAgentAccent.b, 0.92f));
+			artifact_mark->set_mouse_filter(Control::MOUSE_FILTER_IGNORE);
+			artifact_head->add_child(artifact_mark);
+
 			Label *artifact_title = memnew(Label);
 			artifact_title->set_text(String(card.get("title", TTR("Artifacts from this run"))));
-			artifact_title->add_theme_font_size_override("font_size", 13);
-			artifact_title->add_theme_color_override("font_color", Color(kAgentAccent.r, kAgentAccent.g, kAgentAccent.b, 0.96f));
+			artifact_title->set_h_size_flags(Control::SIZE_EXPAND_FILL);
+			artifact_title->set_clip_text(true);
+			artifact_title->set_text_overrun_behavior(TextServer::OVERRUN_TRIM_ELLIPSIS);
+			artifact_title->add_theme_font_size_override("font_size", 12);
+			artifact_title->add_theme_color_override("font_color", kAgentText);
 			artifact_head->add_child(artifact_title);
+
+			PanelContainer *artifact_summary_badge = memnew(PanelContainer);
+			artifact_summary_badge->set_mouse_filter(Control::MOUSE_FILTER_IGNORE);
+			artifact_summary_badge->set_custom_minimum_size(Size2(108, 0));
+			artifact_summary_badge->add_theme_style_override("panel",
+					_agent_stylebox(Color(kAgentAccent.r, kAgentAccent.g, kAgentAccent.b, 0.10f),
+							Color(kAgentAccent.r, kAgentAccent.g, kAgentAccent.b, 0.24f), 9, 5, 1));
 			Label *artifact_summary = memnew(Label);
 			artifact_summary->set_text(String(card.get("summary", "")));
-			artifact_summary->set_h_size_flags(Control::SIZE_EXPAND_FILL);
 			artifact_summary->set_horizontal_alignment(HORIZONTAL_ALIGNMENT_RIGHT);
-			artifact_summary->add_theme_font_size_override("font_size", 11);
-			artifact_summary->add_theme_color_override("font_color", kAgentMuted);
-			artifact_head->add_child(artifact_summary);
+			artifact_summary->set_clip_text(true);
+			artifact_summary->add_theme_font_size_override("font_size", 10);
+			artifact_summary->add_theme_color_override("font_color", Color(kAgentAccent.r, kAgentAccent.g, kAgentAccent.b, 0.94f));
+			artifact_summary_badge->add_child(artifact_summary);
+			artifact_head->add_child(artifact_summary_badge);
 
 			const Array files = card.get("files", Array());
 			for (int f = 0; f < files.size(); f++) {
@@ -14820,25 +15150,35 @@ void AgentDock::_render_cards(const Array &p_cards) {
 				const Dictionary file = files[f];
 				const String path = String(file.get("path", ""));
 				HBoxContainer *file_row = memnew(HBoxContainer);
-				file_row->add_theme_constant_override("separation", 6);
+				file_row->add_theme_constant_override("separation", 7);
 				artifact_box->add_child(file_row);
 
-				Label *kind = memnew(Label);
-				kind->set_text(String(file.get("kind", TTR("File"))));
-				kind->set_custom_minimum_size(Size2(34, 0));
-				kind->add_theme_font_size_override("font_size", 11);
-				kind->add_theme_color_override("font_color", Color(kAgentAccent.r, kAgentAccent.g, kAgentAccent.b, 0.82f));
+				PanelContainer *kind = _make_artifact_badge(path);
 				file_row->add_child(kind);
 
+				VBoxContainer *file_copy = memnew(VBoxContainer);
+				file_copy->set_h_size_flags(Control::SIZE_EXPAND_FILL);
+				file_copy->add_theme_constant_override("separation", 0);
+				file_row->add_child(file_copy);
+
 				Label *path_label = memnew(Label);
-				path_label->set_text(path.trim_prefix("res://"));
+				path_label->set_text(path.get_file());
 				path_label->set_tooltip_text(path);
-				path_label->set_h_size_flags(Control::SIZE_EXPAND_FILL);
 				path_label->set_clip_text(true);
 				path_label->set_text_overrun_behavior(TextServer::OVERRUN_TRIM_ELLIPSIS);
 				path_label->add_theme_font_size_override("font_size", 12);
-				path_label->add_theme_color_override("font_color", Color(1, 1, 1, 0.88f));
-				file_row->add_child(path_label);
+				path_label->add_theme_color_override("font_color", Color(1, 1, 1, 0.90f));
+				file_copy->add_child(path_label);
+
+				Label *dir_label = memnew(Label);
+				const String directory = path.get_base_dir().trim_prefix("res://");
+				dir_label->set_text(directory.is_empty() ? String("res://") : directory);
+				dir_label->set_tooltip_text(path.get_base_dir());
+				dir_label->set_clip_text(true);
+				dir_label->set_text_overrun_behavior(TextServer::OVERRUN_TRIM_ELLIPSIS);
+				dir_label->add_theme_font_size_override("font_size", 9);
+				dir_label->add_theme_color_override("font_color", Color(kAgentMuted.r, kAgentMuted.g, kAgentMuted.b, 0.78f));
+				file_copy->add_child(dir_label);
 
 				String detail;
 				if (bool(file.get("staged", false))) {
@@ -14855,8 +15195,9 @@ void AgentDock::_render_cards(const Array &p_cards) {
 				if (!detail.is_empty()) {
 					Label *detail_label = memnew(Label);
 					detail_label->set_text(detail);
-					detail_label->add_theme_font_size_override("font_size", 11);
-					detail_label->add_theme_color_override("font_color", kAgentMuted);
+					detail_label->add_theme_font_size_override("font_size", 9);
+					detail_label->add_theme_color_override("font_color",
+							bool(file.get("staged", false)) ? kAgentAmber : kAgentMuted);
 					file_row->add_child(detail_label);
 				}
 
@@ -14865,7 +15206,9 @@ void AgentDock::_render_cards(const Array &p_cards) {
 				open->set_flat(true);
 				open->set_focus_mode(Control::FOCUS_ALL);
 				open->set_tooltip_text(TTR("Open scenes, scripts, and text files in the editor; preview images in this panel"));
-				open->add_theme_font_size_override("font_size", 11);
+				open->add_theme_font_size_override("font_size", 10);
+				open->add_theme_color_override("font_color", Color(0.62f, 0.80f, 1.0f));
+				open->set_custom_minimum_size(Size2(34, 0));
 				open->connect("pressed", callable_mp(this, &AgentDock::_open_artifact).bind(path));
 				file_row->add_child(open);
 
@@ -14874,9 +15217,19 @@ void AgentDock::_render_cards(const Array &p_cards) {
 				reveal->set_flat(true);
 				reveal->set_focus_mode(Control::FOCUS_ALL);
 				reveal->set_tooltip_text(TTR("Reveal this file in the FileSystem panel"));
-				reveal->add_theme_font_size_override("font_size", 11);
+				reveal->add_theme_font_size_override("font_size", 10);
+				reveal->add_theme_color_override("font_color", kAgentMuted);
+				reveal->set_custom_minimum_size(Size2(34, 0));
 				reveal->connect("pressed", callable_mp(this, &AgentDock::_reveal_artifact).bind(path));
 				file_row->add_child(reveal);
+
+				if (f + 1 < files.size()) {
+					ColorRect *divider = memnew(ColorRect);
+					divider->set_custom_minimum_size(Size2(0, 1));
+					divider->set_color(Color(1, 1, 1, 0.055f));
+					divider->set_mouse_filter(Control::MOUSE_FILTER_IGNORE);
+					artifact_box->add_child(divider);
+				}
 			}
 			continue;
 		}
