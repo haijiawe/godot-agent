@@ -79,8 +79,8 @@ function Compare-Trees {
 function Backup-Tree([string]$Root, [string]$Label) {
     $backup = Join-Path ([System.IO.Path]::GetTempPath()) ("agent-sync-{0}-{1}" -f $Label, (Get-Date -Format 'yyyyMMdd-HHmmss'))
     Write-Step "备份到 $backup"
-    $args = @($Root, $backup, '/E', '/COPY:DAT', '/R:1', '/W:1', '/NFL', '/NDL', '/NJH', '/NJS')
-    & robocopy @args | Out-Null
+    $copyArgs = @($Root, $backup, '/E', '/COPY:DAT', '/R:1', '/W:1', '/NFL', '/NDL', '/NJH', '/NJS')
+    & robocopy @copyArgs | Out-Null
     if ($LASTEXITCODE -ge 8) {
         throw "备份失败：robocopy exit $LASTEXITCODE"
     }
@@ -88,7 +88,7 @@ function Backup-Tree([string]$Root, [string]$Label) {
 }
 
 function Mirror-Tree([string]$From, [string]$To) {
-    $args = @(
+    $mirrorArgs = @(
         $From, $To,
         '/MIR',
         '/XD', '.git', '.godot', '__pycache__', '.pytest_cache', '.mypy_cache',
@@ -96,7 +96,7 @@ function Mirror-Tree([string]$From, [string]$To) {
         '/R:1', '/W:1',
         '/NFL', '/NDL', '/NJH', '/NJS'
     )
-    & robocopy @args | Out-Null
+    & robocopy @mirrorArgs | Out-Null
     if ($LASTEXITCODE -ge 8) {
         throw "镜像失败：robocopy exit $LASTEXITCODE"
     }
