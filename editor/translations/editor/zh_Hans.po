@@ -27580,6 +27580,12 @@ msgstr "\n内容\n"
 msgid "Card Details | "
 msgstr "卡片详情 · "
 
+msgid "Artifact Preview: %s"
+msgstr "产物预览 · %s"
+
+msgid "Artifact"
+msgstr "产物"
+
 msgid "Running %d tools"
 msgstr "运行 %d 个工具"
 
@@ -29066,8 +29072,14 @@ msgstr "%d 个文件 · %d 个待审阅"
 msgid "%d files written"
 msgstr "已写入 %d 个文件"
 
-msgid "Open this scene, script, or text file in the editor; images open in the system viewer"
-msgstr "在编辑器中打开场景、脚本或文本文件；图片用系统查看器打开"
+msgid "Open scenes, scripts, and text files in the editor; preview images in this panel"
+msgstr "在编辑器中打开场景、脚本和文本文件；图片在本面板预览"
+
+msgid "Files written by this run. Open scenes/scripts/text in the editor, preview images here, or reveal any resource in the FileSystem panel."
+msgstr "本轮写入的文件。场景、脚本和文本在编辑器中打开，图片在这里预览，其他资源可在文件系统面板中定位。"
+
+msgid "Previewing %s"
+msgstr "正在预览 %s"
 
 msgid "Reveal this file in the FileSystem panel"
 msgstr "在文件系统面板中定位此文件"

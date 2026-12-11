@@ -831,6 +831,9 @@ static String _card_kind_label(const String &p_kind) {
 	if (p_kind == "note") {
 		return TTR("Info");
 	}
+	if (p_kind == "artifact") {
+		return TTR("Artifact");
+	}
 	return TTR("Other");
 }
 
@@ -8007,6 +8010,22 @@ void AgentDock::_open_artifact(const String &p_path) {
 		}
 		return;
 	}
+	// Images stay in the Agent panel instead of bouncing the user to a desktop
+	// image viewer. The same drawer that shows tool evidence can host the
+	// artifact preview, keeping review inside the editor.
+	if (extension == "png" || extension == "jpg" || extension == "jpeg" || extension == "webp") {
+		Dictionary preview;
+		preview["kind"] = "artifact";
+		preview["status"] = "ok";
+		preview["title"] = p_path.get_file();
+		preview["image_path"] = p_path;
+		preview["content"] = p_path;
+		_open_card_details(preview);
+		if (chat_status != nullptr) {
+			chat_status->set_text(vformat(TTR("Previewing %s"), p_path));
+		}
+		return;
+	}
 	const String absolute = ProjectSettings::get_singleton()->globalize_path(p_path);
 	const Error opened = OS::get_singleton()->shell_open(absolute);
 	if (chat_status != nullptr) {
@@ -12378,7 +12397,9 @@ void AgentDock::_open_card_details(Dictionary p_card) {
 			card_detail->add_newline();
 		}
 	}
-	card_detail_title->set_text(TTR("Card Details | ") + _shorten(card_title, 40));
+	card_detail_title->set_text(kind == "artifact" && !image_path.is_empty()
+			? vformat(TTR("Artifact Preview: %s"), _shorten(card_title, 40))
+			: TTR("Card Details | ") + _shorten(card_title, 40));
 	const bool can_edit_args = kind == "tool" && bool(p_card.get("retryable", false)) && !call_id.is_empty();
 	if (card_retry_edit != nullptr) {
 		card_retry_edit->set_visible(can_edit_args);
@@ -14634,7 +14655,7 @@ void AgentDock::_render_cards(const Array &p_cards) {
 					Color(kAgentAccent.r, kAgentAccent.g, kAgentAccent.b, 0.22f), 6, 9, 1);
 			artifact_style->set_border_width(SIDE_LEFT, 3);
 			artifact_panel->add_theme_style_override("panel", artifact_style);
-			artifact_panel->set_tooltip_text(TTR("Files written by this run. Open a scene/script, or reveal any resource in the FileSystem panel."));
+			artifact_panel->set_tooltip_text(TTR("Files written by this run. Open scenes/scripts/text in the editor, preview images here, or reveal any resource in the FileSystem panel."));
 			chat_cards->add_child(artifact_panel);
 
 			VBoxContainer *artifact_box = memnew(VBoxContainer);
@@ -14709,7 +14730,7 @@ void AgentDock::_render_cards(const Array &p_cards) {
 				open->set_text(TTR("Open"));
 				open->set_flat(true);
 				open->set_focus_mode(Control::FOCUS_ALL);
-				open->set_tooltip_text(TTR("Open this scene, script, or text file in the editor; images open in the system viewer"));
+				open->set_tooltip_text(TTR("Open scenes, scripts, and text files in the editor; preview images in this panel"));
 				open->add_theme_font_size_override("font_size", 11);
 				open->connect("pressed", callable_mp(this, &AgentDock::_open_artifact).bind(path));
 				file_row->add_child(open);
