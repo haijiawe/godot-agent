@@ -137,7 +137,6 @@ public:
 
 	DockTabContainer *get_dock_container(int p_slot) const;
 	EditorDock *get_dock_by_name(const String &p_name) const;
-	const LocalVector<EditorDock *> &get_docks() const { return all_docks; }
 
 	void update_docks_menu();
 	void update_tab_styles();

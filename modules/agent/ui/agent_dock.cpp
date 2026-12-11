@@ -1873,6 +1873,10 @@ static void _collect_gd_files(const String &p_dir, const String &p_relative, Vec
 
 void AgentDock::_bind_methods() {
 	ClassDB::bind_method(D_METHOD("refresh", "snapshot"), &AgentDock::refresh);
+	ClassDB::bind_method(D_METHOD("is_side_locked"), &AgentDock::is_side_locked);
+	ClassDB::bind_method(D_METHOD("get_side_locked"), &AgentDock::get_side_locked);
+	ClassDB::bind_method(D_METHOD("is_dock_slot_allowed", "slot"), &AgentDock::is_dock_slot_allowed);
+	ADD_PROPERTY(PropertyInfo(Variant::BOOL, "side_locked"), "", "get_side_locked");
 }
 
 void AgentDock::_select_workbench_tab(int p_index) {
@@ -3451,6 +3455,17 @@ void AgentDock::_notification(int p_what) {
 		_tick_theater_live(now_ms);
 	}
 	if (p_what == NOTIFICATION_RESIZED) {
+		const bool compact = get_size().x < 320;
+		if (chat_model_button != nullptr) {
+			chat_model_button->set_visible(!compact);
+		}
+		if (game_context_bar != nullptr) {
+			game_context_bar->set_visible(!compact);
+		}
+		Control *action_menu = Object::cast_to<Control>(find_child("ChatActionMenu", true, false));
+		if (action_menu != nullptr) {
+			action_menu->set_visible(!compact);
+		}
 		_update_execution_stage_layout();
 		if (chat_empty != nullptr) {
 			Node *grid_node = chat_empty->find_child("ChatEmptyGrid", true, false);
@@ -3515,9 +3530,8 @@ AgentDock::AgentDock() {
 	// right-hand dock stack; no floating window, no auto-promoted sidecar.
 	set_default_slot(EditorDock::DOCK_SLOT_RIGHT_UL);
 	set_closable(false);
-	set_side_locked(true);
 	set_available_layouts(EditorDock::DOCK_LAYOUT_VERTICAL | EditorDock::DOCK_LAYOUT_HORIZONTAL);
-	set_custom_minimum_size(Size2(360, 300));
+	set_custom_minimum_size(Size2(320, 300));
 	set_theme(_make_agent_theme());
 	set_process_unhandled_key_input(true);
 	set_process(true);
@@ -4200,7 +4214,7 @@ AgentDock::AgentDock() {
 	empty_hint->set_text(TTR("I can read scenes, edit scripts, run the game, and leave changes and verification as cards."));
 	empty_hint->set_horizontal_alignment(HORIZONTAL_ALIGNMENT_CENTER);
 	empty_hint->set_autowrap_mode(TextServer::AUTOWRAP_WORD_SMART);
-	empty_hint->set_custom_minimum_size(Size2(400, 0));
+	empty_hint->set_custom_minimum_size(Size2(0, 0));
 	empty_hint->add_theme_font_size_override("font_size", 12);
 	empty_hint->add_theme_color_override("font_color", Color(0.70f, 0.74f, 0.80f));
 	chat_empty->add_child(empty_hint);
@@ -4208,6 +4222,8 @@ AgentDock::AgentDock() {
 	Label *empty_examples = memnew(Label);
 	empty_examples->set_text(TTR("Ready | Pick an action or describe the gameplay you want."));
 	empty_examples->set_horizontal_alignment(HORIZONTAL_ALIGNMENT_CENTER);
+	empty_examples->set_autowrap_mode(TextServer::AUTOWRAP_WORD_SMART);
+	empty_examples->set_custom_minimum_size(Size2(0, 0));
 	empty_examples->add_theme_font_size_override("font_size", 10);
 	empty_examples->add_theme_color_override("font_color", Color(0.48f, 0.78f, 0.56f));
 	chat_empty->add_child(empty_examples);

@@ -439,8 +439,11 @@ class AgentDock : public EditorDock {
 
 public:
 	Dictionary preview_cache_stats() const;
-	bool can_accept_os_files(const Vector<String> &p_files) override;
-	void accept_os_files(const Vector<String> &p_files) override;
+	bool is_side_locked() const { return true; }
+	bool get_side_locked() const { return true; }
+	bool is_dock_slot_allowed(int p_slot) const { return p_slot >= 4 && p_slot < 8; }
+	bool can_accept_os_files(const Vector<String> &p_files);
+	void accept_os_files(const Vector<String> &p_files);
 
 private:
 

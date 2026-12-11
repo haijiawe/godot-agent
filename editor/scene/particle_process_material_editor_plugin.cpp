@@ -239,8 +239,8 @@ void ParticleProcessMaterialMinMaxPropertyEditor::_update_mode() {
 
 	switch (slider_mode) {
 		case Mode::RANGE: {
-			min_edit->set_label(TTR("min"));
-			max_edit->set_label(TTR("max"));
+			min_edit->set_label("min");
+			max_edit->set_label("max");
 			max_edit->set_block_signals(true);
 			max_edit->set_min(max_range->get_min());
 			max_edit->set_max(max_range->get_max());
@@ -253,7 +253,7 @@ void ParticleProcessMaterialMinMaxPropertyEditor::_update_mode() {
 		} break;
 
 		case Mode::MIDPOINT: {
-			min_edit->set_label(TTR("val"));
+			min_edit->set_label("val");
 			max_edit->set_label(U"±");
 			max_edit->set_block_signals(true);
 			max_edit->set_min(0);

@@ -667,7 +667,7 @@ void VisualShaderGraphPlugin::show_port_preview(VisualShader::Type p_type, int p
 			vbox->add_child(offset);
 
 			VisualShaderNodePortPreview *port_preview = memnew(VisualShaderNodePortPreview);
-			port_preview->setup(editor->get_shader_graph(), editor->preview_material, links[p_node_id].output_ports[p_port_id].type == VisualShaderNode::PORT_TYPE_VECTOR_4D, p_node_id, p_port_id, p_is_valid);
+			port_preview->setup(editor, editor->preview_material, links[p_node_id].output_ports[p_port_id].type == VisualShaderNode::PORT_TYPE_VECTOR_4D, p_node_id, p_port_id, p_is_valid);
 			port_preview->set_h_size_flags(Control::SIZE_SHRINK_CENTER);
 			vbox->add_child(port_preview);
 			link.preview_visible = true;
@@ -1059,10 +1059,6 @@ void VisualShaderGraphPlugin::add_node(VisualShader::Type p_type, int p_id, bool
 	} else {
 		VSGraphNode *gnode = memnew(VSGraphNode);
 		gnode->set_title(vsnode->get_caption());
-		const String node_tooltip = editor->_get_node_tooltip(vsnode);
-		if (!node_tooltip.is_empty()) {
-			gnode->set_tooltip_text(node_tooltip);
-		}
 		node = gnode;
 
 		if (is_group) {
@@ -2609,6 +2605,14 @@ bool VisualShaderEditor::_is_editing_group() const {
 	return !group_edit_stack.is_empty() || visual_shader_group.is_valid();
 }
 
+String VisualShaderEditor::generate_preview_shader(int p_node, int p_port, Vector<ShaderGraph::DefaultTextureParam> &r_default_tex_params) const {
+	if (group_edit_stack.is_empty()) {
+		return visual_shader->generate_preview_shader(current_type, p_node, p_port, r_default_tex_params);
+	}
+	const Ref<VisualShaderGroup> &group = group_edit_stack.back()->get();
+	return group->generate_preview_shader(p_node, p_port, ShaderGraph::TYPE_MAX, visual_shader->get_mode(), r_default_tex_params);
+}
+
 Shader::Mode VisualShaderEditor::_get_validation_shader_mode() const {
 	return visual_shader.is_valid() ? visual_shader->get_mode() : Shader::MODE_MAX;
 }
@@ -2895,27 +2899,6 @@ String VisualShaderEditor::_get_description(int p_idx) {
 	return add_options[p_idx].description;
 }
 
-String VisualShaderEditor::_get_node_tooltip(const Ref<VisualShaderNode> &p_node) {
-	if (p_node.is_null()) {
-		return String();
-	}
-	const String caption = p_node->get_caption();
-	String fallback;
-	for (int i = 0; i < add_options.size(); i++) {
-		const AddOption &op = add_options[i];
-		if (op.is_custom || op.type.is_empty() || op.type != p_node->get_class_name()) {
-			continue;
-		}
-		if (op.name == caption && !op.description.is_empty()) {
-			return op.description;
-		}
-		if (fallback.is_empty() && !op.description.is_empty()) {
-			fallback = op.description;
-		}
-	}
-	return fallback;
-}
-
 void VisualShaderEditor::_update_options_menu() {
 	node_desc->set_text("");
 	highend_label->set_visible(false);
@@ -3085,9 +3068,6 @@ void VisualShaderEditor::_update_options_menu() {
 			item->set_custom_color(0, supported_color);
 		}
 		item->set_text(0, options[i].name);
-		if (!options[i].description.is_empty()) {
-			item->set_tooltip_text(0, options[i].description);
-		}
 		if (is_first_item && use_filter) {
 			item->select(0);
 			node_desc->set_text(options[i].description);
@@ -7531,8 +7511,6 @@ Variant VisualShaderEditor::get_drag_data_fw(const Point2 &p_point, Control *p_f
 
 		Dictionary d;
 		d["id"] = id;
-		d["name"] = op.name;
-		d["category"] = op.category;
 
 		Label *label = memnew(Label);
 		label->set_focus_mode(Control::FOCUS_ACCESSIBILITY);
@@ -9654,7 +9632,7 @@ void VisualShaderNodePortPreview::_shader_changed() {
 	}
 
 	Vector<ShaderGraph::DefaultTextureParam> default_textures;
-	String shader_code = shader_graph->generate_preview_shader(node, port, default_textures);
+	String shader_code = editor->generate_preview_shader(node, port, default_textures);
 
 	Ref<Shader> preview_shader;
 	preview_shader.instantiate();
@@ -9681,7 +9659,7 @@ void VisualShaderNodePortPreview::_shader_changed() {
 	set_material(mat);
 }
 
-void VisualShaderNodePortPreview::setup(const Ref<ShaderGraph> &p_shader_graph, Ref<ShaderMaterial> &p_preview_material, bool p_has_transparency, int p_node, int p_port, bool p_is_valid) {
+void VisualShaderNodePortPreview::setup(VisualShaderEditor *p_editor, Ref<ShaderMaterial> &p_preview_material, bool p_has_transparency, int p_node, int p_port, bool p_is_valid) {
 	if (p_has_transparency) {
 		checkerboard = memnew(TextureRect);
 		checkerboard->set_stretch_mode(TextureRect::STRETCH_TILE);
@@ -9691,7 +9669,8 @@ void VisualShaderNodePortPreview::setup(const Ref<ShaderGraph> &p_shader_graph, 
 	}
 
 	set_mouse_filter(MOUSE_FILTER_PASS);
-	shader_graph = p_shader_graph;
+	editor = p_editor;
+	shader_graph = editor->get_shader_graph();
 	shader_graph->connect("graph_changed", callable_mp(this, &VisualShaderNodePortPreview::_shader_changed), CONNECT_DEFERRED);
 	preview_mat = p_preview_material;
 	port = p_port;

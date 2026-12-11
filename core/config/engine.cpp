@@ -433,10 +433,6 @@ void Engine::set_freeze_time_scale(bool p_frozen) {
 	freeze_time_scale = p_frozen;
 }
 
-bool Engine::is_frozen_time_scale() const {
-	return freeze_time_scale;
-}
-
 void Engine::set_embedded_in_editor(bool p_enabled) {
 	embedded_in_editor = p_enabled;
 }

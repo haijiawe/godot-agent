@@ -108,22 +108,8 @@ Error TLSContextMbedTLS::init_server(int p_transport, Ref<TLSOptions> p_options,
 	certs = p_options->get_own_certificate();
 	ERR_FAIL_COND_V(pkey.is_null() || certs.is_null(), ERR_INVALID_PARAMETER);
 
-	const bool mtls = p_options->requires_client_auth();
-	Ref<X509Certificate> client_ca;
-	if (mtls) {
-		client_ca = p_options->get_trusted_ca_chain();
-		ERR_FAIL_COND_V(client_ca.is_null(), ERR_INVALID_PARAMETER);
-	}
-
-	Error err = _setup(MBEDTLS_SSL_IS_SERVER, p_transport,
-			mtls ? MBEDTLS_SSL_VERIFY_REQUIRED : MBEDTLS_SSL_VERIFY_NONE);
+	Error err = _setup(MBEDTLS_SSL_IS_SERVER, p_transport, MBEDTLS_SSL_VERIFY_NONE); // TODO client auth.
 	ERR_FAIL_COND_V(err != OK, err);
-	if (mtls) {
-		// mbedtls 3.x accepts a TLS 1.3 client that sends no certificate even
-		// with VERIFY_REQUIRED; pin mTLS listeners to TLS 1.2 so client auth
-		// cannot be skipped.
-		mbedtls_ssl_conf_max_tls_version(&conf, MBEDTLS_SSL_VERSION_TLS1_2);
-	}
 
 	// Locking key and certificate(s)
 	certs->lock();
@@ -139,13 +125,8 @@ Error TLSContextMbedTLS::init_server(int p_transport, Ref<TLSOptions> p_options,
 		clear();
 		ERR_FAIL_V_MSG(ERR_INVALID_PARAMETER, "Invalid cert/key combination " + itos(ret));
 	}
-	// Client certificate auth: trust exactly the configured client CA.
-	if (mtls) {
-		client_cas = client_ca;
-		client_cas->lock();
-		mbedtls_ssl_conf_ca_chain(&conf, client_cas->get_context(), nullptr);
-	} else if (certs->get_context()->next) {
-		// Server chain (non-mTLS): advertise intermediates.
+	// Adding CA chain if available.
+	if (certs->get_context()->next) {
 		mbedtls_ssl_conf_ca_chain(&conf, certs->get_context()->next, nullptr);
 	}
 	// DTLS Cookies
@@ -245,10 +226,6 @@ void TLSContextMbedTLS::clear() {
 		certs->unlock();
 	}
 	certs = Ref<X509Certificate>();
-	if (client_cas.is_valid()) {
-		client_cas->unlock();
-	}
-	client_cas = Ref<X509CertificateMbedTLS>();
 	cookies = Ref<CookieContextMbedTLS>();
 	inited = false;
 }

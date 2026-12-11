@@ -64,7 +64,6 @@ private:
 	bool inited = false;
 	mbedtls_pk_context pk;
 	Ref<X509CertificateMbedTLS> certs;
-	Ref<X509CertificateMbedTLS> client_cas;
 	Ref<CookieContextMbedTLS> cookies;
 	mbedtls_ssl_context tls;
 	mbedtls_ssl_config conf;

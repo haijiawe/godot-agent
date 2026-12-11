@@ -93,24 +93,12 @@ Ref<TLSOptions> TLSOptions::server(Ref<CryptoKey> p_own_key, Ref<X509Certificate
 	return opts;
 }
 
-Ref<TLSOptions> TLSOptions::server_mtls(Ref<CryptoKey> p_own_key, Ref<X509Certificate> p_own_certificate, Ref<X509Certificate> p_client_ca) {
-	Ref<TLSOptions> opts;
-	opts.instantiate();
-	opts->mode = MODE_SERVER_MTLS;
-	opts->own_certificate = p_own_certificate;
-	opts->private_key = p_own_key;
-	opts->trusted_ca_chain = p_client_ca;
-	return opts;
-}
-
 void TLSOptions::_bind_methods() {
 	ClassDB::bind_static_method("TLSOptions", D_METHOD("client", "trusted_chain", "common_name_override"), &TLSOptions::client, DEFVAL(Ref<X509Certificate>()), DEFVAL(String()));
 	ClassDB::bind_static_method("TLSOptions", D_METHOD("client_unsafe", "trusted_chain"), &TLSOptions::client_unsafe, DEFVAL(Ref<X509Certificate>()));
 	ClassDB::bind_static_method("TLSOptions", D_METHOD("server", "key", "certificate"), &TLSOptions::server);
-	ClassDB::bind_static_method("TLSOptions", D_METHOD("server_mtls", "key", "certificate", "client_ca"), &TLSOptions::server_mtls);
 
 	ClassDB::bind_method(D_METHOD("is_server"), &TLSOptions::is_server);
-	ClassDB::bind_method(D_METHOD("requires_client_auth"), &TLSOptions::requires_client_auth);
 	ClassDB::bind_method(D_METHOD("is_unsafe_client"), &TLSOptions::is_unsafe_client);
 	ClassDB::bind_method(D_METHOD("get_common_name_override"), &TLSOptions::get_common_name_override);
 	ClassDB::bind_method(D_METHOD("get_trusted_ca_chain"), &TLSOptions::get_trusted_ca_chain);

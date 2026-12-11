@@ -322,6 +322,9 @@ private:
 	DockSplitContainer *right_l_vsplit = nullptr;
 	DockSplitContainer *right_r_vsplit = nullptr;
 	DockSplitContainer *center_split = nullptr;
+	int saved_left_split_offset = 0;
+	bool narrow_dock_layout = false;
+	void _update_narrow_dock_layout();
 
 	// Main tabs.
 	EditorSceneTabs *scene_tabs = nullptr;
@@ -951,7 +954,6 @@ public:
 	HashMap<int, SceneModificationsEntry> scenes_modification_table;
 	List<String> scenes_reimported;
 	List<String> resources_reimported;
-	List<String> uninstanced_scenes_reimported;
 
 	void update_node_from_node_modification_entry(Node *p_node, ModificationNodeEntry &p_node_modification);
 
@@ -1032,7 +1034,6 @@ public:
 	void find_all_instances_inheriting_path_in_node(Node *p_root, Node *p_node, const String &p_instance_path, HashSet<Node *> &p_instance_list);
 	void preload_reimporting_with_path_in_edited_scenes(const List<String> &p_scenes);
 	void reload_instances_with_path_in_edited_scenes();
-	void reload_uninstanced_scenes();
 
 	bool is_exiting() const { return exiting; }
 

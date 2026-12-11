@@ -74,7 +74,6 @@ private:
 		MODE_CLIENT = 0,
 		MODE_CLIENT_UNSAFE = 1,
 		MODE_SERVER = 2,
-		MODE_SERVER_MTLS = 3,
 	};
 
 	Mode mode = MODE_CLIENT;
@@ -90,14 +89,12 @@ public:
 	static Ref<TLSOptions> client(Ref<X509Certificate> p_trusted_chain = Ref<X509Certificate>(), const String &p_common_name_override = String());
 	static Ref<TLSOptions> client_unsafe(Ref<X509Certificate> p_trusted_chain);
 	static Ref<TLSOptions> server(Ref<CryptoKey> p_own_key, Ref<X509Certificate> p_own_certificate);
-	static Ref<TLSOptions> server_mtls(Ref<CryptoKey> p_own_key, Ref<X509Certificate> p_own_certificate, Ref<X509Certificate> p_client_ca);
 
 	String get_common_name_override() const { return common_name; }
 	Ref<X509Certificate> get_trusted_ca_chain() const { return trusted_ca_chain; }
 	Ref<X509Certificate> get_own_certificate() const { return own_certificate; }
 	Ref<CryptoKey> get_private_key() const { return private_key; }
-	bool is_server() const { return mode == MODE_SERVER || mode == MODE_SERVER_MTLS; }
-	bool requires_client_auth() const { return mode == MODE_SERVER_MTLS; }
+	bool is_server() const { return mode == MODE_SERVER; }
 	bool is_unsafe_client() const { return mode == MODE_CLIENT_UNSAFE; }
 };
 

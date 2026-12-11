@@ -1117,6 +1117,7 @@ void EditorNode::_notification(int p_what) {
 			DisplayServer::get_singleton()->screen_set_keep_on(EDITOR_GET("interface/editor/display/keep_screen_on"));
 
 			feature_profile_manager->notify_changed();
+			callable_mp(this, &EditorNode::_update_narrow_dock_layout).call_deferred();
 
 			// Save the project after opening to mark it as last modified, except in headless mode.
 			// Also use this opportunity to ensure default settings are applied to new projects created from the command line
@@ -1535,7 +1536,6 @@ void EditorNode::_resources_reimporting(const Vector<String> &p_resources) {
 	scenes_modification_table.clear();
 	scenes_reimported.clear();
 	resources_reimported.clear();
-	uninstanced_scenes_reimported.clear();
 	EditorFileSystem *editor_file_system = EditorFileSystem::get_singleton();
 	for (const String &res_path : p_resources) {
 		// It's faster to use EditorFileSystem::get_file_type than fetching the resource type from disk.
@@ -1591,7 +1591,6 @@ void EditorNode::_resources_reimported(const Vector<String> &p_resources) {
 	}
 
 	reload_instances_with_path_in_edited_scenes();
-	reload_uninstanced_scenes();
 
 	scenes_modification_table.clear();
 	scenes_reimported.clear();
@@ -1750,6 +1749,43 @@ void EditorNode::_viewport_resized() {
 	Window *w = get_window();
 	if (w) {
 		was_window_windowed_last = w->get_mode() == Window::MODE_WINDOWED;
+	}
+	// The editor shell is a root Control anchored to the viewport. On some
+	// per-monitor-DPI window resizes the anchor update lands a frame late and
+	// the whole dock layout keeps the old (larger) width, pushing the right
+	// dock off-screen. Sync it before recomputing the narrow layout.
+	if (gui_base) {
+		gui_base->set_size(get_viewport()->get_visible_rect().size);
+	}
+	_update_narrow_dock_layout();
+	callable_mp(this, &EditorNode::_update_narrow_dock_layout).call_deferred();
+}
+
+void EditorNode::_update_narrow_dock_layout() {
+	if (main_hsplit == nullptr) {
+		return;
+	}
+	const int width = main_hsplit->get_size().x;
+	if (width <= 0) {
+		return;
+	}
+
+	// Below this width the saved left-dock width and the Agent dock minimum
+	// no longer fit together. Collapse the left dock to its default minimum
+	// and give the space back to the center and the Agent dock. Restore the
+	// user's saved width once the window is wide again.
+	const int narrow_threshold = 1680 * EDSCALE;
+	if (width < narrow_threshold) {
+		if (!narrow_dock_layout) {
+			saved_left_split_offset = main_hsplit->get_split_offset(0);
+			narrow_dock_layout = true;
+		}
+		if (main_hsplit->get_split_offset(0) != 0) {
+			main_hsplit->set_split_offset(0, 0);
+		}
+	} else if (narrow_dock_layout) {
+		main_hsplit->set_split_offset(saved_left_split_offset, 0);
+		narrow_dock_layout = false;
 	}
 }
 
@@ -7267,23 +7303,6 @@ PopupMenu *EditorNode::get_export_as_menu() {
 }
 
 void EditorNode::_dropped_files(const Vector<String> &p_files) {
-	EditorDockManager *dock_manager = EditorDockManager::get_singleton();
-	if (dock_manager != nullptr) {
-		for (EditorDock *dock : dock_manager->get_docks()) {
-			if (dock == nullptr || !dock->is_visible_in_tree()) {
-				continue;
-			}
-			Viewport *viewport = dock->get_viewport();
-			if (viewport == nullptr || !dock->get_global_rect().has_point(viewport->get_mouse_position())) {
-				continue;
-			}
-			if (dock->can_accept_os_files(p_files)) {
-				dock->accept_os_files(p_files);
-				return;
-			}
-		}
-	}
-
 	String to_path = FileSystemDock::get_singleton()->get_folder_path_at_mouse_position();
 	if (to_path.is_empty()) {
 		to_path = FileSystemDock::get_singleton()->get_current_directory();
@@ -7483,8 +7502,6 @@ void EditorNode::preload_reimporting_with_path_in_edited_scenes(const List<Strin
 
 					// Search the scene to find nodes that references the nodes will be recreated.
 					get_preload_modifications_reference_to_nodes(edited_scene_root, edited_scene_root, instances_to_reimport, instance_list_with_children, scene_modifications.other_instances_modifications);
-				} else {
-					uninstanced_scenes_reimported.push_back(instance_path);
 				}
 			}
 
@@ -7869,20 +7886,6 @@ void EditorNode::reload_instances_with_path_in_edited_scenes() {
 	editor_data.restore_edited_scene_state(editor_selection, &editor_history);
 
 	progress.step(TTR("Reloading done."), editor_data.get_edited_scene_count());
-}
-
-void EditorNode::reload_uninstanced_scenes() {
-	if (uninstanced_scenes_reimported.is_empty()) {
-		return;
-	}
-	// Reloads resources stored in memory (cached in undo history for example).
-	for (String &scene_path : uninstanced_scenes_reimported) {
-		Error err;
-		Ref<PackedScene> instance_scene_packed_scene = ResourceLoader::load(scene_path, "", ResourceFormatLoader::CACHE_MODE_REPLACE, &err);
-
-		ERR_FAIL_COND(err != OK);
-		ERR_FAIL_COND(instance_scene_packed_scene.is_null());
-	}
 }
 
 void EditorNode::_remove_all_not_owned_children(Node *p_node, Node *p_owner) {

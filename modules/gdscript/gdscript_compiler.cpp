@@ -2485,31 +2485,33 @@ GDScriptFunction *GDScriptCompiler::_parse_function(Error &r_error, GDScript *p_
 	}
 
 #ifdef DEBUG_ENABLED
-	String signature;
-	// Path.
-	if (!p_script->get_script_path().is_empty()) {
-		signature += p_script->get_script_path();
-	}
-	// Location.
-	if (p_func) {
-		signature += "::" + itos(p_func->body->start_line);
-	} else {
-		signature += "::0";
-	}
+	if (EngineDebugger::is_active()) {
+		String signature;
+		// Path.
+		if (!p_script->get_script_path().is_empty()) {
+			signature += p_script->get_script_path();
+		}
+		// Location.
+		if (p_func) {
+			signature += "::" + itos(p_func->body->start_line);
+		} else {
+			signature += "::0";
+		}
 
-	// Function and class.
+		// Function and class.
 
-	if (p_class->identifier) {
-		signature += "::" + String(p_class->identifier->name) + "." + String(func_name);
-	} else {
-		signature += "::" + String(func_name);
+		if (p_class->identifier) {
+			signature += "::" + String(p_class->identifier->name) + "." + String(func_name);
+		} else {
+			signature += "::" + String(func_name);
+		}
+
+		if (p_for_lambda) {
+			signature += "(lambda)";
+		}
+
+		codegen.generator->set_signature(signature);
 	}
-
-	if (p_for_lambda) {
-		signature += "(lambda)";
-	}
-
-	codegen.generator->set_signature(signature);
 #endif
 
 	if (p_func) {
@@ -2647,23 +2649,25 @@ GDScriptFunction *GDScriptCompiler::_make_static_initializer(Error &r_error, GDS
 	}
 
 #ifdef DEBUG_ENABLED
-	String signature;
-	// Path.
-	if (!p_script->get_script_path().is_empty()) {
-		signature += p_script->get_script_path();
+	if (EngineDebugger::is_active()) {
+		String signature;
+		// Path.
+		if (!p_script->get_script_path().is_empty()) {
+			signature += p_script->get_script_path();
+		}
+		// Location.
+		signature += "::0";
+
+		// Function and class.
+
+		if (p_class->identifier) {
+			signature += "::" + String(p_class->identifier->name) + "." + String(func_name);
+		} else {
+			signature += "::" + String(func_name);
+		}
+
+		codegen.generator->set_signature(signature);
 	}
-	// Location.
-	signature += "::0";
-
-	// Function and class.
-
-	if (p_class->identifier) {
-		signature += "::" + String(p_class->identifier->name) + "." + String(func_name);
-	} else {
-		signature += "::" + String(func_name);
-	}
-
-	codegen.generator->set_signature(signature);
 #endif
 
 	codegen.generator->set_initial_line(p_class->start_line);

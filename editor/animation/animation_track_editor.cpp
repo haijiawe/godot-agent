@@ -3527,10 +3527,6 @@ Variant AnimationTrackEdit::get_drag_data(const Point2 &p_point) {
 
 	Dictionary drag_data;
 	drag_data["type"] = "animation_track";
-	Ref<Animation> animation_resource = animation;
-	drag_data["animation"] = animation_resource;
-	drag_data["track_path"] = animation->track_get_path(track);
-	drag_data["track_type"] = int(animation->track_get_type(track));
 	String base_path = String(animation->track_get_path(track));
 	base_path = base_path.get_slicec(':', 0); // Remove sub-path.
 	drag_data["group"] = base_path;

@@ -270,7 +270,7 @@ void BoneMapper::create_editor() {
 
 	profile_selector = memnew(EditorPropertyResource);
 	profile_selector->setup(bone_map.ptr(), "profile", "SkeletonProfile");
-	profile_selector->set_label(TTR("Profile"));
+	profile_selector->set_label("Profile");
 	profile_selector->set_selectable(false);
 	profile_selector->set_object_and_property(bone_map.ptr(), "profile");
 	profile_selector->update_property();

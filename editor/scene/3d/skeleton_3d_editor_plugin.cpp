@@ -61,7 +61,7 @@ void BonePropertiesEditor::create_editors() {
 	add_child(section);
 
 	enabled_checkbox = memnew(EditorPropertyCheck());
-	enabled_checkbox->set_label(TTR("Pose Enabled"));
+	enabled_checkbox->set_label("Pose Enabled");
 	enabled_checkbox->set_selectable(false);
 	enabled_checkbox->connect("property_changed", callable_mp(this, &BonePropertiesEditor::_value_changed));
 	section->get_vbox()->add_child(enabled_checkbox);

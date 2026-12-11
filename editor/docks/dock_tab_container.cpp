@@ -102,8 +102,7 @@ void EditorDockDragHint::gui_input(const Ref<InputEvent> &p_event) {
 			} else {
 				EditorDock *dragged_dock = EditorDockManager::get_singleton()->_get_dock_tab_dragged();
 				DockTabContainer *target_container = EditorDockManager::get_singleton()->get_dock_container(mouse_margin_target_slot);
-				if (!(dragged_dock->get_available_layouts() & target_container->layout) ||
-						!dragged_dock->is_dock_slot_allowed((EditorDock::DockSlot)mouse_margin_target_slot)) {
+				if (!(dragged_dock->get_available_layouts() & target_container->layout)) {
 					new_margin_index = -1;
 				}
 			}

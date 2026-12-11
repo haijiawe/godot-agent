@@ -1595,7 +1595,7 @@ Dictionary GameEndpoint::_state() {
 	if (engine != nullptr) {
 		data["time_scale"] = engine->get_time_scale();
 		data["effective_time_scale"] = engine->get_effective_time_scale();
-		data["frozen"] = engine->is_frozen_time_scale();
+		data["frozen"] = Math::is_zero_approx(engine->get_effective_time_scale());
 	}
 	Array pressed;
 	for (const StringName &action : pressed_actions) {
