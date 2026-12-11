@@ -20,6 +20,84 @@ Dictionary _card(const String &p_kind, const String &p_role, const String &p_tit
 	return card;
 }
 
+// dsh ui-deliverables decides what counts as a produced file by render intent —
+// a diff card, or a generic card whose kind is "edit" — never by tool name:
+// a read looked, a delete removed, a terminal ran, and a failed call did nothing.
+// This projection carries the same declaration on the tool card itself: the
+// capability the tool registered says what the call does, so a new mutation tool
+// joins the produced row by declaring a write capability instead of being
+// name-matched in the UI.
+String _tool_intent(const String &p_tool, const String &p_capability) {
+	if (p_capability == "workspace.write" || p_capability == "scene.write" || p_capability == "resource.write") {
+		// A git commit stages paths but writes no artifact of its own; it is the
+		// local analogue of the terminal calls dsh deliberately excludes.
+		if (!p_tool.begins_with("git.")) {
+			return "edit";
+		}
+	}
+	if (p_capability.ends_with(".read")) {
+		return "read";
+	}
+	return "run";
+}
+
+void _add_location(Array &r_out, Array &r_seen, const String &p_path) {
+	String path = p_path.strip_edges();
+	if (path.is_empty()) {
+		return;
+	}
+	if (!path.begins_with("res://") && !path.begins_with("user://")) {
+		path = String("res://") + path.trim_prefix("./");
+	}
+	if (r_seen.has(path)) {
+		return;
+	}
+	r_seen.push_back(path);
+	r_out.push_back(path);
+}
+
+// Paths a call reports having created or changed, first-seen order and deduped.
+// The source is the call's own arguments and result, never the closing prose: a
+// produced file must be listed whether or not the model remembered to name it.
+// A call that reports no path contributes nothing to open.
+Array _tool_locations(const String &p_tool, const Dictionary &p_args, const Dictionary &p_result) {
+	Array out;
+	Array seen;
+	_add_location(out, seen, String(p_args.get("path", "")));
+	_add_location(out, seen, String(p_args.get("scene_path", "")));
+	_add_location(out, seen, String(p_result.get("path", "")));
+	_add_location(out, seen, String(p_result.get("scene_path", "")));
+	const String patch = String(p_args.get("patch", ""));
+	if (!patch.is_empty()) {
+		const PackedStringArray lines = patch.split("\n");
+		for (int i = 0; i < lines.size(); i++) {
+			const String line = lines[i].strip_edges();
+			if (line.begins_with("*** Update File: ")) {
+				_add_location(out, seen, line.trim_prefix("*** Update File: "));
+			} else if (line.begins_with("*** Add File: ")) {
+				_add_location(out, seen, line.trim_prefix("*** Add File: "));
+			}
+		}
+	}
+	if (p_tool == "workspace.batch") {
+		// Batch operations keep their outputs in an array; each destination the
+		// call names is a file the turn produced.
+		for (const String &key : { String("operations"), String("ops"), String("items") }) {
+			const Array operations = p_args.get(key, Array());
+			for (int i = 0; i < operations.size(); i++) {
+				if (operations[i].get_type() != Variant::DICTIONARY) {
+					continue;
+				}
+				const Dictionary operation = operations[i];
+				for (const String &field : { String("destination"), String("dest"), String("path"), String("target"), String("to") }) {
+					_add_location(out, seen, String(operation.get(field, "")));
+				}
+			}
+		}
+	}
+	return out;
+}
+
 String _trim_text(const String &p_text, int p_limit) {
 	const String text = p_text.strip_edges();
 	if (text.length() <= p_limit) {
@@ -321,7 +399,7 @@ Array _plan_steps_text(const Dictionary &p_task) {
 
 } // namespace
 
-Array ChatPresentation::build(const Array &p_history, const Dictionary &p_state, const Dictionary &p_task, const Array &p_approvals, const Dictionary &p_tool_aliases) {
+Array ChatPresentation::build(const Array &p_history, const Dictionary &p_state, const Dictionary &p_task, const Array &p_approvals, const Dictionary &p_tool_aliases, const Dictionary &p_tool_capabilities) {
 	Array cards;
 
 	// Tool results are separate messages in the provider transcript. Merge them
@@ -411,6 +489,20 @@ Array ChatPresentation::build(const Array &p_history, const Dictionary &p_state,
 			card["call_id"] = call_id;
 			card["collapsed"] = true;
 			card["function"] = function_name;
+			// The call declares what it does; the produced row reads that
+			// declaration instead of matching tool names. Only a successful edit
+			// reports locations — a failed call produced nothing to open, and a
+			// read or a delete has no artifact to keep.
+			const String capability = String(p_tool_capabilities.get(tool_name, ""));
+			const String intent = _tool_intent(tool_name, capability);
+			card["capability"] = capability;
+			card["intent"] = intent;
+			if (intent == "edit" && status == "ok") {
+				const Array locations = _tool_locations(tool_name, args, result);
+				if (!locations.is_empty()) {
+					card["locations"] = locations;
+				}
+			}
 			// Consecutive calls from the same assistant message form one tool
 			// run. The UI groups them, but the API still exposes one card per
 			// call so existing retry/detail callers stay compatible.

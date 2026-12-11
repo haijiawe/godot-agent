@@ -358,6 +358,12 @@ public:
 	uint64_t get_next_event_seq() const { return next_event_seq; }
 	Array list_tools() const;
 	Array list_tools_for_session(const String &p_session_id) const;
+	// dsh ui-deliverables recognizes a produced file by what the call declared,
+	// not by its name: a diff card, or a card whose kind is "edit". The projection
+	// layer needs that declaration to decide which tool cards carry locations, so
+	// expose the registry's capability table instead of letting the UI guess from
+	// tool names. Keys are canonical tool names; values are capability strings.
+	Dictionary tool_capabilities() const;
 	String get_tools_json() const;
 	uint64_t get_tool_cache_generation() const { return tool_cache_generation.load(std::memory_order_acquire); }
 
@@ -409,6 +415,21 @@ public:
 	Dictionary llm_state() const;
 	Dictionary llm_state_chat(const String &p_chat_id) const;
 	Dictionary llm_set_chat_model(const String &p_chat_id, const String &p_model);
+	Dictionary llm_set_chat_effort(const String &p_chat_id, const String &p_effort);
+	// G-DSH2: provider profiles, the dsh "providers.<route>" model. One active
+	// route plus any number of saved routes; a conversation may pin its own.
+	Dictionary llm_providers() const;
+	Dictionary llm_upsert_provider(const Dictionary &p_profile);
+	Dictionary llm_delete_provider(const String &p_route);
+	Dictionary llm_set_active_route(const String &p_route);
+	Dictionary llm_select_chat_selection(const String &p_chat_id, const Dictionary &p_selection);
+	// DSH ui-plan: the conversation's plan state is a host projection, so the
+	// chip only mirrors it. `pending` stays false here because the local host
+	// commits the toggle synchronously.
+	Dictionary llm_plan_state(const String &p_chat_id) const;
+	Dictionary llm_set_chat_plan_mode(const String &p_chat_id, bool p_enabled);
+	bool chat_plan_mode(const String &p_chat_id) const;
+	Dictionary llm_route_status(const String &p_route) const;
 	Dictionary llm_forget_preference(const String &p_tool, const String &p_chat_id = String());
 	Dictionary llm_clear_preferences(const String &p_chat_id = String());
 	Array llm_cards() const;

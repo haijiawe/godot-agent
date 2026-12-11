@@ -263,13 +263,53 @@ class AgentDock : public EditorDock {
 	TextEdit *edit_message_input = nullptr;
 	int edit_message_index = -1;
 	Button *chat_model_button = nullptr;
+	Label *chat_model_chip_name = nullptr;
+	Label *chat_model_chip_effort = nullptr;
 	PanelContainer *chat_model_popup = nullptr;
 	LineEdit *chat_model_search = nullptr;
 	ItemList *chat_model_list = nullptr;
 	Label *chat_model_status = nullptr;
+	Control *chat_model_menu_root = nullptr;
+	Control *chat_model_menu_models = nullptr;
+	Control *chat_model_menu_efforts = nullptr;
+	// DSH ui-commands keeps one slash catalogue and one popupSelect shell per
+	// session; every '/name' resolves through it instead of a send-path branch.
+	PanelContainer *chat_command_popup = nullptr;
+	VBoxContainer *chat_command_rows = nullptr;
+	Label *chat_command_hint = nullptr;
+	Array chat_command_catalog;
+	Array chat_command_filtered;
+	int chat_command_selected = 0;
+	String chat_command_query;
+	// DSH ui-reference: one '@' source over workspace files and sessions.
+	PanelContainer *chat_reference_popup = nullptr;
+	VBoxContainer *chat_reference_rows = nullptr;
+	Array chat_reference_catalog;
+	Array chat_reference_filtered;
+	int chat_reference_selected = 0;
+	String chat_reference_query;
+	int chat_reference_anchor = -1;
+	VBoxContainer *chat_model_group_list = nullptr;
+	VBoxContainer *chat_model_effort_list = nullptr;
+	Label *chat_model_menu_model_value = nullptr;
+	Label *chat_model_menu_effort_value = nullptr;
 	OptionButton *chat_reasoning_select = nullptr;
 	Label *chat_reasoning_hint = nullptr;
 	Button *chat_manage_models = nullptr;
+	// DSH ui-jobs: a header row that mirrors live background work and hides
+	// itself when nothing is running.
+	Button *chat_jobs_button = nullptr;
+	PanelContainer *chat_jobs_popup = nullptr;
+	VBoxContainer *chat_jobs_rows = nullptr;
+	Array chat_jobs_items;
+	void _refresh_chat_jobs(AgentHost *p_host);
+	void _toggle_chat_jobs_popup();
+	void _rebuild_chat_jobs_rows();
+	void _place_chat_jobs_popup();
+	// DSH ui-plan seat: visible only while the chat is in plan mode.
+	Button *chat_plan_chip = nullptr;
+	void _refresh_chat_plan_chip();
+	void _on_chat_plan_chip_pressed();
 	Button *chat_send = nullptr;
 	Button *chat_cancel = nullptr;
 	Button *chat_reset = nullptr;
@@ -387,6 +427,25 @@ class AgentDock : public EditorDock {
 	Label *provider_env_hint = nullptr;
 	OptionButton *retry_policy_select = nullptr;
 	ItemList *provider_model_list = nullptr;
+	// G-DSH2: dsh's CustomProviderCard. Saved routes are listed above the form;
+	// the form edits one route and writes it through llm_upsert_provider.
+	VBoxContainer *profiles_rows_box = nullptr;
+	VBoxContainer *profile_form = nullptr;
+	LineEdit *profile_route_edit = nullptr;
+	LineEdit *profile_name_edit = nullptr;
+	LineEdit *profile_endpoint_edit = nullptr;
+	OptionButton *profile_style_select = nullptr;
+	LineEdit *profile_key_edit = nullptr;
+	LineEdit *profile_model_edit = nullptr;
+	Button *profile_save_button = nullptr;
+	Button *profile_delete_button = nullptr;
+	Label *profile_status_label = nullptr;
+	String profile_editing_route;
+	// DSH renders the catalog as borderless 38px rows, not a sunken ItemList.
+	// The ItemList stays in the tree (hidden) because the probes and the
+	// add-model path still drive it by item index.
+	ScrollContainer *provider_model_rows = nullptr;
+	VBoxContainer *provider_model_rows_box = nullptr;
 	Label *provider_model_status = nullptr;
 	Label *default_model_label = nullptr;
 	Button *manage_models_button = nullptr;
@@ -442,6 +501,11 @@ class AgentDock : public EditorDock {
 	bool chat_raw_visible = false;
 	String last_cards_signature;
 	Dictionary expanded_cards;
+	// dsh chatFileMentions: an inline-code token in the closing answer opens the
+	// produced file it names. The bbcode carries an index instead of the path so
+	// no path character can break the markup; this is the index table for the
+	// current render pass.
+	Vector<String> chat_mention_targets;
 	String last_llm_signature;
 	String last_task_signature;
 	String last_chat_list_signature;
@@ -599,9 +663,36 @@ private:
 	void _apply_ui_theme(int p_theme, bool p_persist);
 	void _on_ui_theme_selected(int p_index);
 	void _open_models_dialog();
+	void _on_chat_input_changed();
+	bool _handle_chat_command_key(const Ref<InputEvent> &p_event);
+	void _open_chat_command_popup(const String &p_query);
+	void _close_chat_command_popup();
+	void _place_chat_command_popup();
+	void _filter_chat_commands(const String &p_query);
+	void _move_chat_command(int p_step);
+	void _run_chat_command(int p_index);
+	void _apply_chat_command_selection();
+	void _on_chat_command_row_input(const Ref<InputEvent> &p_event, int p_index);
+	void _hover_chat_command(int p_index);
+	bool _handle_composer_popup_key(const Ref<InputEvent> &p_event);
+	void _on_chat_reference_trigger();
+	void _open_chat_reference_popup(const String &p_query, int p_anchor);
+	void _close_chat_reference_popup();
+	void _place_chat_reference_popup();
+	void _filter_chat_references(const String &p_query);
+	void _move_chat_reference(int p_step);
+	void _apply_chat_reference_selection();
+	void _on_chat_reference_row_input(const Ref<InputEvent> &p_event, int p_index);
+	void _hover_chat_reference(int p_index);
+	void _run_chat_reference(int p_index);
+	Array _chat_reference_candidates();
+	String _chat_reference_mention(const String &p_path, bool p_directory) const;
 	void _open_chat_model_popup();
 	void _close_chat_model_popup();
 	void _place_chat_model_popup();
+	void _set_chat_model_menu_pane(int p_pane);
+	void _rebuild_chat_model_menu();
+	void _rebuild_chat_model_effort_menu();
 	void _populate_chat_model_list(const String &p_filter);
 	Array _chat_model_catalog(const Dictionary &p_described) const;
 	void _on_chat_model_selected(int p_index);
@@ -638,6 +729,13 @@ private:
 	void _on_provider_chat_tested(int p_result, int p_code, const PackedStringArray &p_headers, const PackedByteArray &p_body);
 	void _save_provider_model_lists();
 	Dictionary _load_provider_model_lists() const;
+	void _rebuild_provider_model_rows(const String &p_selected);
+	void _rebuild_profile_rows();
+	void _on_profile_row_pressed(const String &p_route);
+	void _on_profile_new_pressed();
+	void _on_profile_save_pressed();
+	void _on_profile_delete_pressed();
+	void _fill_profile_form(const String &p_route);
 	void _clear_llm_cache();
 	void _reload_team_policy();
 	void _scan_problems();
@@ -683,7 +781,9 @@ private:
 	void _toggle_role(int p_index);
 	void _render_cards(const Array &p_cards);
 	void _render_tool_group(const Array &p_cards, int p_start, int p_count, int p_ui_index);
-	String _markdown_to_bbcode(const String &p_text) const;
+	String _markdown_to_bbcode(const String &p_text, const Array &p_mentions = Array());
+	int _mention_target(const String &p_token, const Array &p_paths) const;
+	void _on_chat_mention_clicked(const Variant &p_meta);
 	String _first_content_line(const String &p_text) const;
 	void _toggle_card_expanded(const String &p_key);
 	void _scroll_chat_to_bottom();

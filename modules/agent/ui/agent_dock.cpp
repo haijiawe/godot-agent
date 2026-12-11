@@ -92,8 +92,15 @@ class AgentComposerInput : public TextEdit {
 	static constexpr int MAX_HEIGHT = 180;
 
 	Callable submit_callable;
+	// The slash menu owns Arrow/Enter/Escape while it is open. The composer
+	// still owns plain typing, so the dock only sees keys it asked to intercept.
+	Callable command_callable;
 
 public:
+	void set_command_callable(const Callable &p_callable) {
+		command_callable = p_callable;
+	}
+
 	// Grow with the draft up to a comfortable ceiling, then let TextEdit own the
 	// overflow scroll. Without this the composer stayed at one line and the top
 	// of a long prompt disappeared as soon as it wrapped.
@@ -108,6 +115,10 @@ public:
 	}
 
 	void gui_input(const Ref<InputEvent> &p_event) override {
+		if (command_callable.is_valid() && bool(command_callable.call(p_event))) {
+			accept_event();
+			return;
+		}
 		const Ref<InputEventKey> key = p_event;
 		if (key.is_valid() && key->is_pressed() && !key->is_echo() &&
 				key->get_keycode() == Key::ENTER && !key->is_shift_pressed()) {
@@ -1315,6 +1326,117 @@ static Ref<StyleBoxFlat> _agent_stylebox(const Color &p_bg, const Color &p_borde
 	return style;
 }
 
+// DSH's composer and model menu are built from quiet, borderless rows: the
+// surface supplies the card, a row only lights up under the pointer. Keeping
+// that vocabulary in one helper is what stops the picker from drifting back
+// into a stack of native buttons with mismatched paddings.
+static Ref<StyleBoxFlat> _agent_menu_row_style(const Color &p_bg, int p_radius = 9) {
+	Ref<StyleBoxFlat> style = _agent_stylebox(p_bg, Color(0, 0, 0, 0), p_radius, 0, 0);
+	return style;
+}
+
+static Button *_make_agent_menu_row(const String &p_title, const String &p_value, bool p_chevron, Label **r_value) {
+	Button *row = memnew(Button);
+	row->set_text(String());
+	row->set_flat(false);
+	row->set_focus_mode(Control::FOCUS_ALL);
+	row->set_custom_minimum_size(Size2(0, 40));
+	row->add_theme_style_override("normal", _agent_menu_row_style(Color(0, 0, 0, 0)));
+	row->add_theme_style_override("hover", _agent_menu_row_style(Color(1, 1, 1, 0.055f)));
+	row->add_theme_style_override("pressed", _agent_menu_row_style(Color(1, 1, 1, 0.09f)));
+	row->add_theme_style_override("focus", _agent_menu_row_style(Color(0, 0, 0, 0)));
+
+	MarginContainer *pad = memnew(MarginContainer);
+	pad->set_anchors_and_offsets_preset(Control::PRESET_FULL_RECT);
+	pad->set_mouse_filter(Control::MOUSE_FILTER_IGNORE);
+	pad->add_theme_constant_override("margin_left", 10);
+	pad->add_theme_constant_override("margin_right", 8);
+	row->add_child(pad);
+
+	HBoxContainer *line = memnew(HBoxContainer);
+	line->set_mouse_filter(Control::MOUSE_FILTER_IGNORE);
+	line->add_theme_constant_override("separation", 8);
+	pad->add_child(line);
+
+	Label *title = memnew(Label);
+	title->set_text(p_title);
+	title->set_mouse_filter(Control::MOUSE_FILTER_IGNORE);
+	title->add_theme_font_size_override("font_size", 13);
+	title->add_theme_color_override("font_color", kAgentText);
+	line->add_child(title);
+
+	Label *value = memnew(Label);
+	value->set_text(p_value);
+	value->set_h_size_flags(Control::SIZE_EXPAND_FILL);
+	value->set_horizontal_alignment(HORIZONTAL_ALIGNMENT_RIGHT);
+	value->set_clip_text(true);
+	value->set_text_overrun_behavior(TextServer::OVERRUN_TRIM_ELLIPSIS);
+	value->set_mouse_filter(Control::MOUSE_FILTER_IGNORE);
+	value->add_theme_font_size_override("font_size", 12);
+	value->add_theme_color_override("font_color", kAgentMuted);
+	line->add_child(value);
+	if (r_value != nullptr) {
+		*r_value = value;
+	}
+
+	if (p_chevron) {
+		Label *chevron = memnew(Label);
+		chevron->set_text(String::utf8("›"));
+		chevron->set_mouse_filter(Control::MOUSE_FILTER_IGNORE);
+		chevron->add_theme_font_size_override("font_size", 15);
+		chevron->add_theme_color_override("font_color", kAgentMuted);
+		line->add_child(chevron);
+	}
+	return row;
+}
+
+static Button *_make_agent_menu_model_row(const String &p_name, bool p_selected) {
+	Button *row = memnew(Button);
+	row->set_text(String());
+	row->set_flat(false);
+	row->set_focus_mode(Control::FOCUS_ALL);
+	row->set_custom_minimum_size(Size2(0, 38));
+	row->set_tooltip_text(p_name);
+	// DSH's option row carries no selected fill: selection is signalled by the
+	// 18px check on the right, and only the pointer paints a background.
+	row->add_theme_style_override("normal", _agent_menu_row_style(Color(0, 0, 0, 0)));
+	row->add_theme_style_override("hover", _agent_menu_row_style(Color(1, 1, 1, 0.065f)));
+	row->add_theme_style_override("pressed", _agent_menu_row_style(Color(1, 1, 1, 0.10f)));
+	row->add_theme_style_override("focus", _agent_menu_row_style(Color(0, 0, 0, 0)));
+
+	MarginContainer *pad = memnew(MarginContainer);
+	pad->set_anchors_and_offsets_preset(Control::PRESET_FULL_RECT);
+	pad->set_mouse_filter(Control::MOUSE_FILTER_IGNORE);
+	pad->add_theme_constant_override("margin_left", 8);
+	pad->add_theme_constant_override("margin_right", 8);
+	row->add_child(pad);
+
+	HBoxContainer *line = memnew(HBoxContainer);
+	line->set_mouse_filter(Control::MOUSE_FILTER_IGNORE);
+	line->add_theme_constant_override("separation", 8);
+	pad->add_child(line);
+
+	Label *name = memnew(Label);
+	name->set_text(p_name);
+	name->set_h_size_flags(Control::SIZE_EXPAND_FILL);
+	name->set_clip_text(true);
+	name->set_text_overrun_behavior(TextServer::OVERRUN_TRIM_ELLIPSIS);
+	name->set_mouse_filter(Control::MOUSE_FILTER_IGNORE);
+	name->add_theme_font_size_override("font_size", 14);
+	name->add_theme_color_override("font_color", kAgentText);
+	line->add_child(name);
+
+	Label *check = memnew(Label);
+	check->set_text(p_selected ? String::utf8("✓") : String());
+	check->set_custom_minimum_size(Size2(18, 0));
+	check->set_horizontal_alignment(HORIZONTAL_ALIGNMENT_CENTER);
+	check->set_mouse_filter(Control::MOUSE_FILTER_IGNORE);
+	check->add_theme_font_size_override("font_size", 12);
+	check->add_theme_color_override("font_color", kAgentText);
+	line->add_child(check);
+	return row;
+}
+
 static String _artifact_code_for_path(const String &p_path) {
 	const String ext = p_path.get_extension().to_lower();
 	if (ext == "png" || ext == "jpg" || ext == "jpeg" || ext == "webp" || ext == "svg") {
@@ -1397,6 +1519,20 @@ static String _reasoning_label(const String &p_effort) {
 		return TTR("Deep");
 	}
 	return TTR("Automatic");
+}
+
+static String _reasoning_description(const String &p_effort) {
+	const String effort = p_effort.strip_edges().to_lower();
+	if (effort == "low") {
+		return TTR("Less deliberation; fastest response");
+	}
+	if (effort == "medium") {
+		return TTR("Balanced speed and reasoning depth");
+	}
+	if (effort == "high") {
+		return TTR("More deliberation for complex tasks");
+	}
+	return TTR("Use the provider default");
 }
 
 
@@ -3679,7 +3815,12 @@ AgentDock::AgentDock() {
 	chat_team_badge->set_tooltip_text(TTR("Team running and queue status; click to open the workbench"));
 	chat_team_badge->add_theme_font_size_override("font_size", 10);
 	chat_team_badge->add_theme_color_override("font_color", Color(0.55f, 0.76f, 1.0f));
-	chat_team_badge->set_custom_minimum_size(Size2(0, 20));
+	chat_team_badge->set_custom_minimum_size(Size2(64, 20));
+	// The badge sits on the same line as the title and the header meta group, so
+	// it keeps a fixed column and clips instead of claiming its full text width
+	// and pushing the jobs chip off the dock's right edge.
+	chat_team_badge->set_clip_text(true);
+	chat_team_badge->set_text_overrun_behavior(TextServer::OVERRUN_TRIM_ELLIPSIS);
 	chat_team_badge->set_visible(false);
 	chat_team_badge->connect("pressed", callable_mp(this, &AgentDock::_open_workbench));
 	title_line->add_child(chat_team_badge);
@@ -3689,6 +3830,10 @@ AgentDock::AgentDock() {
 	status_label->set_text(TTR("Agent host initializing..."));
 	status_label->set_autowrap_mode(TextServer::AUTOWRAP_OFF);
 	status_label->set_text_overrun_behavior(TextServer::OVERRUN_TRIM_ELLIPSIS);
+	// A clipped Label reports almost no minimum width, so the header meta group
+	// (jobs, settings, more) keeps its own column instead of being pushed past
+	// the dock's right edge when the title and team badge are wide.
+	status_label->set_clip_text(true);
 	status_label->set_h_size_flags(Control::SIZE_EXPAND_FILL);
 	status_label->set_horizontal_alignment(HORIZONTAL_ALIGNMENT_RIGHT);
 	status_label->add_theme_font_size_override("font_size", 9);
@@ -3707,7 +3852,13 @@ AgentDock::AgentDock() {
 	session_meta_label->add_theme_font_size_override("font_size", 9);
 	session_meta_label->add_theme_constant_override("line_spacing", -4);
 	session_meta_label->add_theme_color_override("font_color", kAgentMuted);
-	title_box->add_child(session_meta_label);
+	// The second line owns the whole width, so the background-work chip lives
+	// here instead of competing with the title line for the header's right edge.
+	HBoxContainer *meta_line = memnew(HBoxContainer);
+	meta_line->add_theme_constant_override("separation", 6);
+	session_meta_label->set_h_size_flags(Control::SIZE_EXPAND_FILL);
+	meta_line->add_child(session_meta_label);
+	title_box->add_child(meta_line);
 
 	// Keep the old brand/tool labels for compatibility with layout probes and
 	// existing status refreshes, but do not spend header space on them.
@@ -3733,8 +3884,14 @@ AgentDock::AgentDock() {
 
 	HBoxContainer *header_meta = memnew(HBoxContainer);
 	header_meta->set_alignment(BoxContainer::ALIGNMENT_CENTER);
+	header_meta->set_h_size_flags(Control::SIZE_SHRINK_END);
 	header_meta->add_theme_constant_override("separation", 2);
 	header_row->add_child(header_meta);
+
+	// DSH ui-jobs trigger. dsh puts it on the session header; the local header is
+	// already at its minimum width, so the chip lives in the composer toolbar
+	// where the running count stays visible instead of being clipped.
+	chat_jobs_button = nullptr;
 
 	header_settings = memnew(Button);
 	header_settings->set_name("AgentHeaderSettings");
@@ -4842,77 +4999,165 @@ AgentDock::AgentDock() {
 	chat_model_popup->set_z_index(100);
 	chat_model_popup->set_clip_contents(true);
 	Ref<StyleBoxFlat> model_popup_style = _agent_stylebox(
-			Color(0.048f, 0.065f, 0.098f), Color(0.34f, 0.56f, 0.88f, 0.52f), 10, 10, 1);
-	model_popup_style->set_shadow_color(Color(0, 0, 0, 0.45f));
-	model_popup_style->set_shadow_size(10);
+			Color(0.052f, 0.060f, 0.075f, 0.985f), Color(0.34f, 0.48f, 0.66f, 0.45f), 12, 4, 1);
+	model_popup_style->set_corner_radius_all(12);
+	model_popup_style->set_shadow_color(Color(0, 0, 0, 0.52f));
+	model_popup_style->set_shadow_size(14);
 	chat_model_popup->add_theme_style_override("panel", model_popup_style);
 	VBoxContainer *model_popup_box = memnew(VBoxContainer);
-	model_popup_box->add_theme_constant_override("separation", 6);
+	model_popup_box->add_theme_constant_override("separation", 2);
 	chat_model_popup->add_child(model_popup_box);
 
-	HBoxContainer *model_popup_head = memnew(HBoxContainer);
-	model_popup_head->add_theme_constant_override("separation", 6);
-	model_popup_box->add_child(model_popup_head);
+	// DSH ModelSelect root: two drill-in rows (Model / Effort). The model and
+	// effort lists are panes in the same card, never separate popups.
+	chat_model_menu_root = memnew(VBoxContainer);
+	chat_model_menu_root->set_name("ChatModelMenuRoot");
+	chat_model_menu_root->add_theme_constant_override("separation", 2);
+	model_popup_box->add_child(chat_model_menu_root);
 
-	Label *model_popup_title = memnew(Label);
-	model_popup_title->set_text(TTR("Switch Model for This Chat"));
-	model_popup_title->set_h_size_flags(Control::SIZE_EXPAND_FILL);
-	model_popup_title->add_theme_font_size_override("font_size", 13);
-	model_popup_head->add_child(model_popup_title);
+	Button *chat_model_menu_model = _make_agent_menu_row(TTR("Model"), TTR("Select model"), true, &chat_model_menu_model_value);
+	chat_model_menu_model->set_name("ChatModelMenuModel");
+	chat_model_menu_model->connect("pressed", callable_mp(this, &AgentDock::_set_chat_model_menu_pane).bind(1));
+	chat_model_menu_root->add_child(chat_model_menu_model);
 
-	Button *model_popup_close = memnew(Button);
-	model_popup_close->set_name("ChatModelClose");
-	model_popup_close->set_text(String::utf8("×"));
-	model_popup_close->set_flat(true);
-	model_popup_close->set_focus_mode(Control::FOCUS_ALL);
-	model_popup_close->add_theme_font_size_override("font_size", 16);
-	model_popup_close->add_theme_color_override("font_color", kAgentMuted);
-	model_popup_close->set_tooltip_text(TTR("Close"));
-	model_popup_close->connect("pressed", callable_mp(this, &AgentDock::_close_chat_model_popup));
-	model_popup_head->add_child(model_popup_close);
+	Button *chat_model_menu_effort = _make_agent_menu_row(TTR("Reasoning Effort"), TTR("Automatic"), true, &chat_model_menu_effort_value);
+	chat_model_menu_effort->set_name("ChatModelMenuEffort");
+	chat_model_menu_effort->connect("pressed", callable_mp(this, &AgentDock::_set_chat_model_menu_pane).bind(2));
+	chat_model_menu_root->add_child(chat_model_menu_effort);
 
-	chat_model_status = memnew(Label);
-	chat_model_status->set_name("ChatModelStatus");
-	chat_model_status->set_text(TTR("Choose from the current provider's catalog."));
-	chat_model_status->set_autowrap_mode(TextServer::AUTOWRAP_WORD_SMART);
-	chat_model_status->set_custom_minimum_size(Size2(300, 0));
-	chat_model_status->add_theme_font_size_override("font_size", 11);
-	chat_model_status->add_theme_color_override("font_color", kAgentMuted);
-	model_popup_box->add_child(chat_model_status);
+	HSeparator *model_menu_separator = memnew(HSeparator);
+	chat_model_menu_root->add_child(model_menu_separator);
+
+	chat_manage_models = memnew(Button);
+	chat_manage_models->set_name("ChatManageModels");
+	chat_manage_models->set_text(TTR("Manage Models..."));
+	chat_manage_models->set_flat(false);
+	chat_manage_models->set_focus_mode(Control::FOCUS_ALL);
+	chat_manage_models->set_custom_minimum_size(Size2(0, 34));
+	chat_manage_models->add_theme_style_override("normal", _agent_menu_row_style(Color(0, 0, 0, 0)));
+	chat_manage_models->add_theme_style_override("hover", _agent_menu_row_style(Color(1, 1, 1, 0.055f)));
+	chat_manage_models->add_theme_style_override("pressed", _agent_menu_row_style(Color(1, 1, 1, 0.09f)));
+	chat_manage_models->add_theme_font_size_override("font_size", 12);
+	chat_manage_models->add_theme_color_override("font_color", kAgentMuted);
+	chat_manage_models->set_tooltip_text(TTR("Open provider settings to fetch the model catalog or add a model id manually"));
+	chat_manage_models->connect("pressed", callable_mp(this, &AgentDock::_open_models_from_chat));
+	chat_model_menu_root->add_child(chat_manage_models);
+
+	// Model pane: a back row, a compact search, then provider-grouped models.
+	chat_model_menu_models = memnew(VBoxContainer);
+	chat_model_menu_models->set_name("ChatModelMenuModels");
+	chat_model_menu_models->set_visible(false);
+	chat_model_menu_models->add_theme_constant_override("separation", 4);
+	model_popup_box->add_child(chat_model_menu_models);
+
+	HBoxContainer *model_pane_head = memnew(HBoxContainer);
+	model_pane_head->add_theme_constant_override("separation", 4);
+	chat_model_menu_models->add_child(model_pane_head);
+
+	Button *model_pane_back = memnew(Button);
+	model_pane_back->set_name("ChatModelMenuBack");
+	model_pane_back->set_text(String::utf8("‹"));
+	model_pane_back->set_flat(true);
+	model_pane_back->set_focus_mode(Control::FOCUS_ALL);
+	model_pane_back->set_custom_minimum_size(Size2(26, 26));
+	model_pane_back->add_theme_font_size_override("font_size", 18);
+	model_pane_back->add_theme_color_override("font_color", kAgentMuted);
+	model_pane_back->set_tooltip_text(TTR("Back"));
+	model_pane_back->connect("pressed", callable_mp(this, &AgentDock::_set_chat_model_menu_pane).bind(0));
+	model_pane_head->add_child(model_pane_back);
+
+	Label *model_pane_title = memnew(Label);
+	model_pane_title->set_text(TTR("Models"));
+	model_pane_title->set_h_size_flags(Control::SIZE_EXPAND_FILL);
+	model_pane_title->add_theme_font_size_override("font_size", 13);
+	model_pane_title->add_theme_color_override("font_color", kAgentText);
+	model_pane_head->add_child(model_pane_title);
 
 	chat_model_search = memnew(LineEdit);
 	chat_model_search->set_name("ChatModelSearch");
 	chat_model_search->set_placeholder(TTR("Search models..."));
 	chat_model_search->set_clear_button_enabled(true);
+	chat_model_search->set_custom_minimum_size(Size2(0, 30));
+	chat_model_search->add_theme_font_size_override("font_size", 12);
 	chat_model_search->connect("text_changed", callable_mp(this, &AgentDock::_on_chat_model_search_changed));
-	model_popup_box->add_child(chat_model_search);
+	chat_model_menu_models->add_child(chat_model_search);
 
+	chat_model_status = memnew(Label);
+	chat_model_status->set_name("ChatModelStatus");
+	chat_model_status->set_text(TTR("Choose from the current provider's catalog."));
+	chat_model_status->set_autowrap_mode(TextServer::AUTOWRAP_OFF);
+	chat_model_status->set_clip_text(true);
+	chat_model_status->set_text_overrun_behavior(TextServer::OVERRUN_TRIM_ELLIPSIS);
+	chat_model_status->set_custom_minimum_size(Size2(240, 0));
+	chat_model_status->add_theme_font_size_override("font_size", 10);
+	chat_model_status->add_theme_color_override("font_color", kAgentMuted);
+	chat_model_menu_models->add_child(chat_model_status);
+
+	ScrollContainer *model_menu_scroll = memnew(ScrollContainer);
+	model_menu_scroll->set_name("ChatModelMenuScroll");
+	model_menu_scroll->set_custom_minimum_size(Size2(0, 224));
+	model_menu_scroll->set_h_size_flags(Control::SIZE_EXPAND_FILL);
+	model_menu_scroll->set_horizontal_scroll_mode(ScrollContainer::SCROLL_MODE_DISABLED);
+	model_menu_scroll->set_vertical_scroll_mode(ScrollContainer::SCROLL_MODE_AUTO);
+	chat_model_menu_models->add_child(model_menu_scroll);
+
+	chat_model_group_list = memnew(VBoxContainer);
+	chat_model_group_list->set_name("ChatModelGroupList");
+	chat_model_group_list->set_h_size_flags(Control::SIZE_EXPAND_FILL);
+	chat_model_group_list->add_theme_constant_override("separation", 1);
+	model_menu_scroll->add_child(chat_model_group_list);
+
+	// Compatibility mirror for older probes and for the selection callbacks:
+	// it is never shown, but it still owns the filtered catalog indices.
 	chat_model_list = memnew(ItemList);
 	chat_model_list->set_name("ChatModelList");
-	chat_model_list->set_custom_minimum_size(Size2(320, 160));
+	chat_model_list->set_visible(false);
 	chat_model_list->set_select_mode(ItemList::SELECT_SINGLE);
-	chat_model_list->set_allow_reselect(true);
 	chat_model_list->connect("item_selected", callable_mp(this, &AgentDock::_on_chat_model_selected));
-	model_popup_box->add_child(chat_model_list);
+	chat_model_menu_models->add_child(chat_model_list);
 
-	HSeparator *reasoning_separator = memnew(HSeparator);
-	model_popup_box->add_child(reasoning_separator);
+	// Effort pane: the same drill-in geometry, with descriptions because
+	// "auto / low / medium / high" alone does not tell a user what changes.
+	chat_model_menu_efforts = memnew(VBoxContainer);
+	chat_model_menu_efforts->set_name("ChatModelMenuEfforts");
+	chat_model_menu_efforts->set_visible(false);
+	chat_model_menu_efforts->add_theme_constant_override("separation", 2);
+	model_popup_box->add_child(chat_model_menu_efforts);
 
-	HBoxContainer *reasoning_row = memnew(HBoxContainer);
-	reasoning_row->set_name("ChatReasoningRow");
-	reasoning_row->add_theme_constant_override("separation", 8);
-	model_popup_box->add_child(reasoning_row);
+	HBoxContainer *effort_pane_head = memnew(HBoxContainer);
+	effort_pane_head->add_theme_constant_override("separation", 4);
+	chat_model_menu_efforts->add_child(effort_pane_head);
 
-	Label *reasoning_caption = memnew(Label);
-	reasoning_caption->set_text(TTR("Reasoning Effort"));
-	reasoning_caption->set_tooltip_text(TTR("How much the model may deliberate before it answers or calls a tool. Automatic follows the provider default."));
-	reasoning_caption->add_theme_font_size_override("font_size", 11);
-	reasoning_caption->add_theme_color_override("font_color", kAgentMuted);
-	reasoning_row->add_child(reasoning_caption);
+	Button *effort_pane_back = memnew(Button);
+	effort_pane_back->set_name("ChatEffortMenuBack");
+	effort_pane_back->set_text(String::utf8("‹"));
+	effort_pane_back->set_flat(true);
+	effort_pane_back->set_focus_mode(Control::FOCUS_ALL);
+	effort_pane_back->set_custom_minimum_size(Size2(26, 26));
+	effort_pane_back->add_theme_font_size_override("font_size", 18);
+	effort_pane_back->add_theme_color_override("font_color", kAgentMuted);
+	effort_pane_back->set_tooltip_text(TTR("Back"));
+	effort_pane_back->connect("pressed", callable_mp(this, &AgentDock::_set_chat_model_menu_pane).bind(0));
+	effort_pane_head->add_child(effort_pane_back);
 
+	Label *effort_pane_title = memnew(Label);
+	effort_pane_title->set_text(TTR("Reasoning Effort"));
+	effort_pane_title->set_h_size_flags(Control::SIZE_EXPAND_FILL);
+	effort_pane_title->add_theme_font_size_override("font_size", 13);
+	effort_pane_title->add_theme_color_override("font_color", kAgentText);
+	effort_pane_head->add_child(effort_pane_title);
+
+	chat_model_effort_list = memnew(VBoxContainer);
+	chat_model_effort_list->set_name("ChatModelEffortList");
+	chat_model_effort_list->set_h_size_flags(Control::SIZE_EXPAND_FILL);
+	chat_model_effort_list->add_theme_constant_override("separation", 1);
+	chat_model_menu_efforts->add_child(chat_model_effort_list);
+
+	// Backing controls kept for existing settings/callback code. The visible
+	// effort rows forward their index here; programmatic select() emits nothing.
 	chat_reasoning_select = memnew(OptionButton);
 	chat_reasoning_select->set_name("ChatReasoningSelect");
-	chat_reasoning_select->set_h_size_flags(Control::SIZE_EXPAND_FILL);
+	chat_reasoning_select->set_visible(false);
 	chat_reasoning_select->add_item(TTR("Automatic"), 0);
 	chat_reasoning_select->set_item_metadata(0, "auto");
 	chat_reasoning_select->add_item(TTR("Fast"), 1);
@@ -4922,23 +5167,18 @@ AgentDock::AgentDock() {
 	chat_reasoning_select->add_item(TTR("Deep"), 3);
 	chat_reasoning_select->set_item_metadata(3, "high");
 	chat_reasoning_select->connect("item_selected", callable_mp(this, &AgentDock::_on_chat_reasoning_selected));
-	reasoning_row->add_child(chat_reasoning_select);
+	chat_model_menu_efforts->add_child(chat_reasoning_select);
 
 	chat_reasoning_hint = memnew(Label);
 	chat_reasoning_hint->set_name("ChatReasoningHint");
-	chat_reasoning_hint->set_autowrap_mode(TextServer::AUTOWRAP_WORD_SMART);
-	chat_reasoning_hint->set_custom_minimum_size(Size2(300, 0));
+	chat_reasoning_hint->set_visible(false);
 	chat_reasoning_hint->set_text(TTR("Automatic uses the provider default; manual levels are sent as reasoning effort."));
+	chat_reasoning_hint->set_autowrap_mode(TextServer::AUTOWRAP_WORD_SMART);
+	chat_reasoning_hint->set_custom_minimum_size(Size2(240, 0));
 	chat_reasoning_hint->add_theme_font_size_override("font_size", 10);
 	chat_reasoning_hint->add_theme_color_override("font_color", kAgentMuted);
-	model_popup_box->add_child(chat_reasoning_hint);
+	chat_model_menu_efforts->add_child(chat_reasoning_hint);
 
-	chat_manage_models = memnew(Button);
-	chat_manage_models->set_name("ChatManageModels");
-	chat_manage_models->set_text(TTR("Manage Models..."));
-	chat_manage_models->set_tooltip_text(TTR("Open provider settings to fetch the model catalog or add a model id manually"));
-	chat_manage_models->connect("pressed", callable_mp(this, &AgentDock::_open_models_from_chat));
-	model_popup_box->add_child(chat_manage_models);
 	// A CanvasLayer keeps this overlay out of the dock's MarginContainer
 	// layout, so it stays a compact floating card instead of stretching to
 	// the full dock height.
@@ -4946,6 +5186,117 @@ AgentDock::AgentDock() {
 	model_popup_layer->set_layer(100);
 	add_child(model_popup_layer);
 	model_popup_layer->add_child(chat_model_popup);
+
+	// DSH ui-commands popupSelect: one card anchored to the composer that lists
+	// the '/' catalogue, filters it locally (the provider is never re-queried),
+	// ranks plain-prefix matches first, and closes on Escape.
+	chat_command_popup = memnew(PanelContainer);
+	chat_command_popup->set_name("ChatCommandPopup");
+	chat_command_popup->set_visible(false);
+	chat_command_popup->set_z_index(120);
+	chat_command_popup->set_clip_contents(true);
+	Ref<StyleBoxFlat> command_style = _agent_stylebox(
+			Color(0.052f, 0.060f, 0.075f, 0.985f), Color(0.34f, 0.48f, 0.66f, 0.45f), 12, 6, 1);
+	command_style->set_corner_radius_all(12);
+	command_style->set_shadow_color(Color(0, 0, 0, 0.52f));
+	command_style->set_shadow_size(14);
+	chat_command_popup->add_theme_style_override("panel", command_style);
+	VBoxContainer *command_box = memnew(VBoxContainer);
+	command_box->add_theme_constant_override("separation", 3);
+	chat_command_popup->add_child(command_box);
+
+	Label *command_title = memnew(Label);
+	command_title->set_name("ChatCommandTitle");
+	command_title->set_text(TTR("Commands"));
+	command_title->add_theme_font_size_override("font_size", 11);
+	command_title->add_theme_color_override("font_color", kAgentMuted);
+	command_box->add_child(command_title);
+
+	chat_command_rows = memnew(VBoxContainer);
+	chat_command_rows->set_name("ChatCommandRows");
+	chat_command_rows->add_theme_constant_override("separation", 1);
+	command_box->add_child(chat_command_rows);
+
+	chat_command_hint = memnew(Label);
+	chat_command_hint->set_name("ChatCommandHint");
+	chat_command_hint->set_text(TTR("Up/Down move, Enter run, Esc close"));
+	chat_command_hint->set_clip_text(true);
+	chat_command_hint->add_theme_font_size_override("font_size", 10);
+	chat_command_hint->add_theme_color_override("font_color", kAgentMuted);
+	command_box->add_child(chat_command_hint);
+
+	model_popup_layer->add_child(chat_command_popup);
+
+	// DSH ui-reference: one '@' popup with a files section and a sessions
+	// section. Picking a file inserts an '@path' mention at the caret; a folder
+	// keeps the quote open so completion can descend one level.
+	chat_reference_popup = memnew(PanelContainer);
+	chat_reference_popup->set_name("ChatReferencePopup");
+	chat_reference_popup->set_visible(false);
+	chat_reference_popup->set_z_index(120);
+	chat_reference_popup->set_clip_contents(true);
+	Ref<StyleBoxFlat> reference_style = _agent_stylebox(
+			Color(0.052f, 0.060f, 0.075f, 0.985f), Color(0.34f, 0.48f, 0.66f, 0.45f), 12, 6, 1);
+	reference_style->set_corner_radius_all(12);
+	reference_style->set_shadow_color(Color(0, 0, 0, 0.52f));
+	reference_style->set_shadow_size(14);
+	chat_reference_popup->add_theme_style_override("panel", reference_style);
+	VBoxContainer *reference_box = memnew(VBoxContainer);
+	reference_box->add_theme_constant_override("separation", 3);
+	chat_reference_popup->add_child(reference_box);
+
+	Label *reference_title = memnew(Label);
+	reference_title->set_name("ChatReferenceTitle");
+	reference_title->set_text(TTR("Reference"));
+	reference_title->add_theme_font_size_override("font_size", 11);
+	reference_title->add_theme_color_override("font_color", kAgentMuted);
+	reference_box->add_child(reference_title);
+
+	chat_reference_rows = memnew(VBoxContainer);
+	chat_reference_rows->set_name("ChatReferenceRows");
+	chat_reference_rows->add_theme_constant_override("separation", 1);
+	reference_box->add_child(chat_reference_rows);
+
+	Label *reference_hint = memnew(Label);
+	reference_hint->set_name("ChatReferenceHint");
+	reference_hint->set_text(TTR("Up/Down move, Enter insert, Esc close"));
+	reference_hint->set_clip_text(true);
+	reference_hint->add_theme_font_size_override("font_size", 10);
+	reference_hint->add_theme_color_override("font_color", kAgentMuted);
+	reference_box->add_child(reference_hint);
+
+	model_popup_layer->add_child(chat_reference_popup);
+
+	// DSH ui-jobs panel: one row per live job with a status dot, its label, the
+	// status word and its progress. Local jobs are subagents, so progress is
+	// steps taken rather than wall-clock time.
+	chat_jobs_popup = memnew(PanelContainer);
+	chat_jobs_popup->set_name("ChatJobsPopup");
+	chat_jobs_popup->set_visible(false);
+	chat_jobs_popup->set_z_index(120);
+	chat_jobs_popup->set_clip_contents(true);
+	Ref<StyleBoxFlat> jobs_style = _agent_stylebox(
+			Color(0.052f, 0.060f, 0.075f, 0.985f), Color(0.34f, 0.48f, 0.66f, 0.45f), 12, 6, 1);
+	jobs_style->set_corner_radius_all(12);
+	jobs_style->set_shadow_color(Color(0, 0, 0, 0.52f));
+	jobs_style->set_shadow_size(14);
+	chat_jobs_popup->add_theme_style_override("panel", jobs_style);
+	VBoxContainer *jobs_box = memnew(VBoxContainer);
+	jobs_box->add_theme_constant_override("separation", 3);
+	chat_jobs_popup->add_child(jobs_box);
+
+	Label *jobs_title = memnew(Label);
+	jobs_title->set_text(TTR("Background work"));
+	jobs_title->add_theme_font_size_override("font_size", 11);
+	jobs_title->add_theme_color_override("font_color", kAgentMuted);
+	jobs_box->add_child(jobs_title);
+
+	chat_jobs_rows = memnew(VBoxContainer);
+	chat_jobs_rows->set_name("ChatJobsRows");
+	chat_jobs_rows->add_theme_constant_override("separation", 1);
+	jobs_box->add_child(chat_jobs_rows);
+
+	model_popup_layer->add_child(chat_jobs_popup);
 
 	// G199 changes summary: files the model has actually written in this chat.
 	// It points at the review view; it does not pretend to be a revertable
@@ -5119,14 +5470,19 @@ AgentDock::AgentDock() {
 
 	chat_composer = memnew(PanelContainer);
 	chat_composer->set_name("ChatComposer");
-	Ref<StyleBoxFlat> composer_style = _agent_stylebox(kAgentPanel, kAgentBorder, 10, 12, 1);
-	composer_style->set_shadow_color(Color(0, 0, 0, 0.28f));
-	composer_style->set_shadow_size(6);
+	Ref<StyleBoxFlat> composer_style = _agent_stylebox(kAgentPanel, kAgentBorder, 22, 9, 1);
+	// The composer is the one surface whose silhouette is part of the input
+	// contract, not decoration: DSH's soft 22px card must survive themes that
+	// cut every other panel square.
+	composer_style->set_corner_radius_all(22);
+	composer_style->set_shadow_color(Color(0, 0, 0, 0.30f));
+	composer_style->set_shadow_size(8);
+	composer_style->set_shadow_offset(Vector2(0, 3));
 	chat_composer->add_theme_style_override("panel", composer_style);
 	chat_main->add_child(chat_composer);
 
 	VBoxContainer *composer_box = memnew(VBoxContainer);
-	composer_box->add_theme_constant_override("separation", 8);
+	composer_box->add_theme_constant_override("separation", 6);
 	chat_composer->add_child(composer_box);
 
 	composer_attachments = memnew(VBoxContainer);
@@ -5135,49 +5491,93 @@ AgentDock::AgentDock() {
 	composer_attachments->set_visible(false);
 	composer_box->add_child(composer_attachments);
 
-	HBoxContainer *chat_row = memnew(HBoxContainer);
-	chat_row->add_theme_constant_override("separation", 8);
-	composer_box->add_child(chat_row);
-
 	AgentComposerInput *composer_input = memnew(AgentComposerInput);
 	chat_input = composer_input;
 	chat_input->set_name("ChatInput");
-	chat_input->set_placeholder(TTR("Describe the gameplay you want, or drag in nodes / files / resources / parameters..."));
+	chat_input->set_placeholder(TTR("Describe a gameplay task, / for actions, @ to reference nodes..."));
 	chat_input->set_h_size_flags(Control::SIZE_EXPAND_FILL);
-	chat_input->set_custom_minimum_size(Size2(0, 54));
+	chat_input->set_custom_minimum_size(Size2(0, 52));
 	chat_input->set_fit_content_height_enabled(true);
 	chat_input->set_line_wrapping_mode(TextEdit::LINE_WRAPPING_BOUNDARY);
+	chat_input->add_theme_font_size_override("font_size", 14);
+	Ref<StyleBoxEmpty> composer_input_style;
+	composer_input_style.instantiate();
+	composer_input_style->set_content_margin(SIDE_LEFT, 6);
+	composer_input_style->set_content_margin(SIDE_RIGHT, 6);
+	composer_input_style->set_content_margin(SIDE_TOP, 4);
+	composer_input_style->set_content_margin(SIDE_BOTTOM, 0);
+	chat_input->add_theme_style_override("normal", composer_input_style);
+	chat_input->add_theme_style_override("focus", composer_input_style);
+	chat_input->add_theme_style_override("read_only", composer_input_style);
 	composer_input->set_submit_callable(callable_mp(this, &AgentDock::_send_chat));
-	chat_row->add_child(chat_input);
+	composer_input->set_command_callable(callable_mp(this, &AgentDock::_handle_composer_popup_key));
+	chat_input->connect("text_changed", callable_mp(this, &AgentDock::_on_chat_input_changed));
+	composer_box->add_child(chat_input);
 
-	chat_send = memnew(Button);
-	chat_send->set_name("ChatSend");
-	chat_send->set_text(TTR("Send"));
-	chat_send->set_focus_mode(Control::FOCUS_ALL);
-	chat_send->connect("pressed", callable_mp(this, &AgentDock::_send_chat));
-	chat_row->add_child(chat_send);
-
-	// G199 composer toolbar: context, permission and model sit on the same line
-	// as send, so the top of the dock stays a conversation header rather than a
-	// settings form. Read-only is an advanced item; the three main choices use
-	// outcome language, not internal tier names.
+	// DSH composer: the textarea is the card; a single bottom row carries the
+	// tools on the left and the model / send cluster on the right. Anything
+	// that reads like a settings form above the input is deliberately gone.
 	HBoxContainer *composer_toolbar = memnew(HBoxContainer);
 	composer_toolbar->set_name("ChatComposerToolbar");
-	composer_toolbar->add_theme_constant_override("separation", 6);
+	composer_toolbar->add_theme_constant_override("separation", 4);
 	composer_box->add_child(composer_toolbar);
 
-	game_context_attach->set_text(TTR("@ Context"));
-	game_context_attach->set_custom_minimum_size(Size2(64, 28));
+	// DSH ui-plan seat: a pill that exists only while the conversation plans,
+	// and whose click is exactly the '/plan off' command.
+	chat_plan_chip = memnew(Button);
+	chat_plan_chip->set_name("ChatPlanChip");
+	chat_plan_chip->set_visible(false);
+	chat_plan_chip->set_text("Plan");
+	chat_plan_chip->set_tooltip_text(TTR("Plan mode is on - click to turn off (/plan off)"));
+	chat_plan_chip->set_focus_mode(Control::FOCUS_ALL);
+	chat_plan_chip->set_custom_minimum_size(Size2(0, 22));
+	chat_plan_chip->add_theme_font_size_override("font_size", 12);
+	chat_plan_chip->add_theme_color_override("font_color", Color(0.98f, 0.80f, 0.42f));
+	chat_plan_chip->add_theme_color_override("font_hover_color", Color(1.0f, 0.90f, 0.64f));
+	Ref<StyleBoxFlat> plan_normal = _agent_stylebox(Color(0.36f, 0.26f, 0.09f, 0.55f), Color(0.76f, 0.55f, 0.22f, 0.60f), 999, 8, 1);
+	plan_normal->set_corner_radius_all(999);
+	chat_plan_chip->add_theme_style_override("normal", plan_normal);
+	Ref<StyleBoxFlat> plan_hover = _agent_stylebox(Color(0.46f, 0.33f, 0.11f, 0.70f), Color(0.88f, 0.64f, 0.26f, 0.75f), 999, 8, 1);
+	plan_hover->set_corner_radius_all(999);
+	chat_plan_chip->add_theme_style_override("hover", plan_hover);
+	Ref<StyleBoxFlat> plan_pressed = _agent_stylebox(Color(0.30f, 0.22f, 0.08f, 0.80f), Color(0.76f, 0.55f, 0.22f, 0.85f), 999, 8, 1);
+	plan_pressed->set_corner_radius_all(999);
+	chat_plan_chip->add_theme_style_override("pressed", plan_pressed);
+	chat_plan_chip->connect("pressed", callable_mp(this, &AgentDock::_on_chat_plan_chip_pressed));
+	composer_toolbar->add_child(chat_plan_chip);
+
+	// dsh ui-jobs trigger, same tertiary treatment as the plan pill: it only
+	// exists while this conversation has running or queued background work.
+	chat_jobs_button = memnew(Button);
+	chat_jobs_button->set_name("ChatJobsButton");
+	chat_jobs_button->set_visible(false);
+	chat_jobs_button->set_flat(true);
+	chat_jobs_button->set_focus_mode(Control::FOCUS_ALL);
+	chat_jobs_button->set_custom_minimum_size(Size2(0, 22));
+	chat_jobs_button->add_theme_font_size_override("font_size", 11);
+	chat_jobs_button->add_theme_color_override("font_color", Color(0.62f, 0.80f, 1.0f));
+	chat_jobs_button->add_theme_color_override("font_hover_color", Color(0.78f, 0.89f, 1.0f));
+	chat_jobs_button->set_tooltip_text(TTR("Background work in this conversation"));
+	chat_jobs_button->connect("pressed", callable_mp(this, &AgentDock::_toggle_chat_jobs_popup));
+	composer_toolbar->add_child(chat_jobs_button);
+
+
+	game_context_attach->set_text(String::utf8("@"));
+	game_context_attach->set_button_icon(Ref<Texture2D>());
+	game_context_attach->set_custom_minimum_size(Size2(28, 28));
+	game_context_attach->set_flat(true);
+	game_context_attach->add_theme_font_size_override("font_size", 15);
+	game_context_attach->set_tooltip_text(TTR("Attach the current scene, selected node, and script to the input"));
 	game_context_attach->reparent(composer_toolbar);
 
 	MenuButton *action_menu = memnew(MenuButton);
 	action_menu->set_name("ChatActionMenu");
-	action_menu->set_text(TTR("/ Actions"));
+	action_menu->set_text(String::utf8("+"));
 	action_menu->set_flat(true);
 	action_menu->set_focus_mode(Control::FOCUS_ALL);
 	action_menu->set_tooltip_text(TTR("Insert a common action; you can still edit it before sending"));
-	action_menu->set_custom_minimum_size(Size2(0, 28));
-	action_menu->add_theme_font_size_override("font_size", 11);
+	action_menu->set_custom_minimum_size(Size2(28, 28));
+	action_menu->add_theme_font_size_override("font_size", 17);
 	PopupMenu *action_popup = action_menu->get_popup();
 	const String action_titles[] = { TTR("Scene Diagnosis"), TTR("Fix Script"), TTR("Generate Gameplay"), TTR("Run Playtest"), TTR("Asset Check"), TTR("Export Build") };
 	const String action_tooltips[] = {
@@ -5203,7 +5603,7 @@ AgentDock::AgentDock() {
 	tier_button->set_tooltip_text(TTR("Current agent permission; click to switch. Reads run automatically; writes follow the selected policy."));
 	tier_button->set_custom_minimum_size(Size2(0, 28));
 	tier_button->add_theme_font_size_override("font_size", 11);
-	tier_button->add_theme_color_override("font_color", Color(0.92f, 0.72f, 0.38f));
+	tier_button->add_theme_color_override("font_color", Color(0.80f, 0.82f, 0.86f));
 	PopupMenu *tier_popup = tier_button->get_popup();
 	tier_popup->set_name("AgentTierPopup");
 	tier_popup->add_item(TTR("Ask Every Time"), 1);
@@ -5228,54 +5628,131 @@ AgentDock::AgentDock() {
 	composer_toolbar->add_child(composer_spacer);
 
 	chat_model_button->reparent(composer_toolbar);
-	chat_model_button->set_h_size_flags(Control::SIZE_SHRINK_END);
-	chat_model_button->set_custom_minimum_size(Size2(132, 28));
-	chat_model_button->add_theme_font_size_override("font_size", 11);
+	chat_model_button->set_text(String());
+	chat_model_button->set_h_size_flags(Control::SIZE_EXPAND_FILL);
+	chat_model_button->set_stretch_ratio(0.5f);
+	chat_model_button->set_custom_minimum_size(Size2(170, 28));
+	chat_model_button->set_v_size_flags(Control::SIZE_SHRINK_CENTER);
+	chat_model_button->set_clip_text(true);
+	chat_model_button->add_theme_font_size_override("font_size", 12);
+	Ref<StyleBoxFlat> model_chip_normal = _agent_stylebox(Color(0, 0, 0, 0), Color(0, 0, 0, 0), 14, 0, 0);
+	model_chip_normal->set_corner_radius_all(14);
+	model_chip_normal->set_content_margin(SIDE_LEFT, 8);
+	model_chip_normal->set_content_margin(SIDE_RIGHT, 6);
+	model_chip_normal->set_content_margin(SIDE_TOP, 3);
+	model_chip_normal->set_content_margin(SIDE_BOTTOM, 3);
+	Ref<StyleBoxFlat> model_chip_hover = _agent_stylebox(Color(1, 1, 1, 0.065f), Color(0, 0, 0, 0), 14, 0, 0);
+	model_chip_hover->set_corner_radius_all(14);
+	model_chip_hover->set_content_margin(SIDE_LEFT, 8);
+	model_chip_hover->set_content_margin(SIDE_RIGHT, 6);
+	model_chip_hover->set_content_margin(SIDE_TOP, 3);
+	model_chip_hover->set_content_margin(SIDE_BOTTOM, 3);
+	chat_model_button->add_theme_style_override("normal", model_chip_normal);
+	chat_model_button->add_theme_style_override("hover", model_chip_hover);
+	chat_model_button->add_theme_style_override("pressed", model_chip_hover);
+	chat_model_button->add_theme_style_override("focus", model_chip_normal);
+
+	// DSH's model seat is one 28px trigger: the model label ellipsizes, the
+	// effort sits beside it as a non-shrinking caption, and a chevron closes
+	// the line. Stacking the two lines doubled the seat height in a dock.
+	MarginContainer *model_chip_pad = memnew(MarginContainer);
+	model_chip_pad->set_anchors_and_offsets_preset(Control::PRESET_FULL_RECT);
+	model_chip_pad->set_mouse_filter(Control::MOUSE_FILTER_IGNORE);
+	model_chip_pad->add_theme_constant_override("margin_left", 4);
+	model_chip_pad->add_theme_constant_override("margin_right", 2);
+	model_chip_pad->add_theme_constant_override("margin_top", 0);
+	model_chip_pad->add_theme_constant_override("margin_bottom", 0);
+	chat_model_button->add_child(model_chip_pad);
+
+	HBoxContainer *model_chip_line = memnew(HBoxContainer);
+	model_chip_line->set_mouse_filter(Control::MOUSE_FILTER_IGNORE);
+	model_chip_line->add_theme_constant_override("separation", 4);
+	model_chip_pad->add_child(model_chip_line);
+
+	chat_model_chip_name = memnew(Label);
+	chat_model_chip_name->set_name("ChatModelChipName");
+	chat_model_chip_name->set_text(TTR("Select model"));
+	chat_model_chip_name->set_h_size_flags(Control::SIZE_EXPAND_FILL);
+	chat_model_chip_name->set_v_size_flags(Control::SIZE_SHRINK_CENTER);
+	chat_model_chip_name->set_clip_text(true);
+	chat_model_chip_name->set_text_overrun_behavior(TextServer::OVERRUN_TRIM_ELLIPSIS);
+	chat_model_chip_name->set_mouse_filter(Control::MOUSE_FILTER_IGNORE);
+	chat_model_chip_name->set_vertical_alignment(VERTICAL_ALIGNMENT_CENTER);
+	chat_model_chip_name->add_theme_font_size_override("font_size", 12);
+	chat_model_chip_name->add_theme_color_override("font_color", Color(0.82f, 0.85f, 0.90f));
+	model_chip_line->add_child(chat_model_chip_name);
+
+	chat_model_chip_effort = memnew(Label);
+	chat_model_chip_effort->set_name("ChatModelChipEffort");
+	chat_model_chip_effort->set_text(TTR("Automatic"));
+	chat_model_chip_effort->set_mouse_filter(Control::MOUSE_FILTER_IGNORE);
+	chat_model_chip_effort->set_vertical_alignment(VERTICAL_ALIGNMENT_CENTER);
+	chat_model_chip_effort->set_h_size_flags(Control::SIZE_SHRINK_END);
+	chat_model_chip_effort->set_v_size_flags(Control::SIZE_SHRINK_CENTER);
+	chat_model_chip_effort->add_theme_font_size_override("font_size", 10);
+	chat_model_chip_effort->add_theme_color_override("font_color", Color(0.55f, 0.59f, 0.66f));
+	model_chip_line->add_child(chat_model_chip_effort);
+
+	Label *model_chip_chevron = memnew(Label);
+	model_chip_chevron->set_text(String::utf8("⌄"));
+	model_chip_chevron->set_vertical_alignment(VERTICAL_ALIGNMENT_CENTER);
+	model_chip_chevron->set_mouse_filter(Control::MOUSE_FILTER_IGNORE);
+	model_chip_chevron->add_theme_font_size_override("font_size", 10);
+	model_chip_chevron->add_theme_color_override("font_color", Color(0.55f, 0.59f, 0.66f));
+	model_chip_line->add_child(model_chip_chevron);
 
 	chat_cancel = memnew(Button);
 	chat_cancel->set_name("ChatCancel");
-	chat_cancel->set_text(TTR("Cancel"));
+	chat_cancel->set_text(TTR("Stop"));
+	chat_cancel->set_flat(true);
 	chat_cancel->set_focus_mode(Control::FOCUS_ALL);
-	chat_cancel->set_custom_minimum_size(Size2(56, 28));
+	chat_cancel->set_custom_minimum_size(Size2(40, 28));
 	chat_cancel->add_theme_font_size_override("font_size", 11);
 	chat_cancel->connect("pressed", callable_mp(this, &AgentDock::_cancel_chat));
+	chat_cancel->set_visible(false);
 	composer_toolbar->add_child(chat_cancel);
 
-	chat_send->reparent(composer_toolbar);
+	chat_send = memnew(Button);
+	chat_send->set_name("ChatSend");
+	chat_send->set_text(String::utf8("↑"));
+	chat_send->set_focus_mode(Control::FOCUS_ALL);
+	chat_send->set_tooltip_text(TTR("Send message"));
+	chat_send->connect("pressed", callable_mp(this, &AgentDock::_send_chat));
+	composer_toolbar->add_child(chat_send);
 
-	// Give the composer a readable hierarchy: context is blue, actions are
-	// purple, permission is amber, and send is the only filled primary button.
-	// Without this the toolbar collapsed into four identical gray words.
-	game_context_attach->add_theme_color_override("font_color", Color(0.58f, 0.78f, 1.0f));
-	game_context_attach->add_theme_color_override("icon_normal_color", Color(0.58f, 0.78f, 1.0f));
-	action_menu->add_theme_color_override("font_color", Color(0.76f, 0.62f, 1.0f));
-	action_menu->add_theme_color_override("icon_normal_color", Color(0.76f, 0.62f, 1.0f));
-	tier_button->add_theme_color_override("font_color", Color(0.95f, 0.72f, 0.32f));
-	chat_model_button->add_theme_color_override("font_color", Color(0.60f, 0.76f, 0.95f));
-	chat_cancel->add_theme_color_override("font_color", Color(0.86f, 0.70f, 0.70f));
+	// The left tools are quiet glyphs, not a row of colored settings labels.
+	game_context_attach->add_theme_color_override("font_color", Color(0.78f, 0.81f, 0.86f));
+	game_context_attach->add_theme_color_override("font_hover_color", kAgentText);
+	action_menu->add_theme_color_override("font_color", Color(0.78f, 0.81f, 0.86f));
+	action_menu->add_theme_color_override("font_hover_color", kAgentText);
+	chat_model_button->add_theme_color_override("font_color", Color(0, 0, 0, 0));
+	chat_model_button->add_theme_color_override("font_hover_color", Color(0, 0, 0, 0));
+	chat_cancel->add_theme_color_override("font_color", Color(0.88f, 0.68f, 0.68f));
 
+	// DSH's send control is a 34px circle with a single upward arrow. It stays
+	// the only filled control in the composer, so the eye lands there.
 	Ref<StyleBoxFlat> send_normal = _agent_stylebox(
-			Color(0.20f, 0.38f, 0.62f), Color(0.36f, 0.62f, 0.94f), 8, 10, 1);
-	send_normal->set_shadow_color(Color(0.42f, 0.66f, 1.0f, 0.16f));
-	send_normal->set_shadow_size(3);
+			Color(0.2549f, 0.4431f, 0.9020f), Color(0.4157f, 0.6000f, 0.9647f, 0.55f), 17, 0, 1);
 	Ref<StyleBoxFlat> send_hover = _agent_stylebox(
-			Color(0.26f, 0.47f, 0.75f), Color(0.50f, 0.76f, 1.0f), 8, 10, 1);
-	send_hover->set_shadow_color(Color(0.42f, 0.66f, 1.0f, 0.24f));
-	send_hover->set_shadow_size(4);
+			Color(0.3451f, 0.5333f, 0.9608f), Color(0.5176f, 0.6784f, 1.0f, 0.65f), 17, 0, 0);
 	Ref<StyleBoxFlat> send_pressed = _agent_stylebox(
-			Color(0.16f, 0.31f, 0.52f), Color(0.30f, 0.60f, 0.90f), 8, 10, 1);
+			Color(0.1922f, 0.3569f, 0.7608f), Color(0.3529f, 0.5216f, 0.8784f, 0.60f), 17, 0, 0);
 	Ref<StyleBoxFlat> send_disabled = _agent_stylebox(
-			Color(0.125f, 0.135f, 0.150f), Color(0.20f, 0.21f, 0.23f), 8, 10, 1);
+			Color(0.2000f, 0.2196f, 0.2588f), Color(0.2392f, 0.2588f, 0.3098f), 17, 0, 0);
+	send_normal->set_corner_radius_all(17);
+	send_hover->set_corner_radius_all(17);
+	send_pressed->set_corner_radius_all(17);
+	send_disabled->set_corner_radius_all(17);
 	chat_send->add_theme_style_override("normal", send_normal);
 	chat_send->add_theme_style_override("hover", send_hover);
 	chat_send->add_theme_style_override("pressed", send_pressed);
 	chat_send->add_theme_style_override("disabled", send_disabled);
-	chat_send->add_theme_color_override("font_color", Color(0.96f, 0.98f, 1.0f));
+	chat_send->add_theme_color_override("font_color", Color(0.98f, 0.99f, 1.0f));
 	chat_send->add_theme_color_override("font_hover_color", Color(1, 1, 1));
 	chat_send->add_theme_color_override("font_pressed_color", Color(1, 1, 1));
-	chat_send->add_theme_color_override("font_disabled_color", kAgentMuted);
-	chat_send->add_theme_font_size_override("font_size", 12);
-	chat_send->set_custom_minimum_size(Size2(72, 32));
+	chat_send->add_theme_color_override("font_disabled_color", Color(0.55f, 0.58f, 0.64f));
+	chat_send->add_theme_font_size_override("font_size", 18);
+	chat_send->set_custom_minimum_size(Size2(34, 34));
 
 	HBoxContainer *chat_actions = memnew(HBoxContainer);
 	chat_actions->set_name("ChatActions");
@@ -5303,6 +5780,9 @@ AgentDock::AgentDock() {
 	composer_hint->set_horizontal_alignment(HORIZONTAL_ALIGNMENT_RIGHT);
 	composer_hint->add_theme_font_size_override("font_size", 10);
 	composer_hint->add_theme_color_override("font_color", kAgentMuted);
+	// DSH keeps the composer to one card. The hint remains in the tree for
+	// keyboard discoverability and probes, but it does not add a second row.
+	composer_hint->set_visible(false);
 	composer_box->add_child(composer_hint);
 
 	// G202: the run state belongs below the composer, like a status bar in a
@@ -6344,7 +6824,7 @@ AgentDock::AgentDock() {
 	// Settings dialog.
 	settings_dialog = memnew(AcceptDialog);
 	settings_dialog->set_name("LLMSettings");
-	settings_dialog->set_title(TTR("Model Settings"));
+	settings_dialog->set_title(TTR("Models"));
 	settings_dialog->get_ok_button()->set_text(TTR("Save"));
 	settings_dialog->add_cancel_button(TTR("Cancel"));
 	settings_dialog->connect("confirmed", callable_mp(this, &AgentDock::_save_settings));
@@ -6383,7 +6863,8 @@ AgentDock::AgentDock() {
 		return page;
 	};
 
-	VBoxContainer *model_box = make_settings_page(TTR("Model"));
+	VBoxContainer *model_page = make_settings_page(TTR("Model"));
+	VBoxContainer *model_box = model_page;
 	VBoxContainer *chat_box = make_settings_page(TTR("Chat"));
 	VBoxContainer *advanced_box = make_settings_page(TTR("Mode & Cache"));
 	VBoxContainer *appearance_box = make_settings_page(TTR("Appearance"));
@@ -6454,12 +6935,147 @@ AgentDock::AgentDock() {
 	theme_preview_desc->add_theme_color_override("font_color", kAgentMuted);
 	theme_preview_text->add_child(theme_preview_desc);
 
+	Label *model_page_title = memnew(Label);
+	model_page_title->set_name("LLMModelsPageTitle");
+	model_page_title->set_text(TTR("Models"));
+	model_page_title->add_theme_font_size_override("font_size", 22);
+	model_page_title->add_theme_color_override("font_color", kAgentText);
+	model_page->add_child(model_page_title);
+
 	Label *model_hint = memnew(Label);
-	model_hint->set_text(TTR("Built-in provider catalog, or Custom Endpoint for any OpenAI / Anthropic-compatible service."));
+	model_hint->set_text(TTR("Connect a provider once, then switch models and reasoning effort right above the composer."));
 	model_hint->set_autowrap_mode(TextServer::AUTOWRAP_WORD_SMART);
 	model_hint->add_theme_font_size_override("font_size", 12);
-	model_hint->set_modulate(Color(1, 1, 1, 0.65f));
-	model_box->add_child(model_hint);
+	model_hint->add_theme_color_override("font_color", kAgentMuted);
+	model_page->add_child(model_hint);
+
+	// DSH Models page: one provider card owns connection details. The model
+	// catalog is a second surface, not another wall of labels on this page.
+	PanelContainer *provider_card = memnew(PanelContainer);
+	provider_card->set_name("LLMProviderCard");
+	Ref<StyleBoxFlat> provider_card_style = _agent_stylebox(
+			Color(0.070f, 0.082f, 0.104f, 0.94f), Color(1, 1, 1, 0.075f), 12, 12, 1);
+	provider_card_style->set_corner_radius_all(12);
+	provider_card->add_theme_style_override("panel", provider_card_style);
+	model_page->add_child(provider_card);
+
+	VBoxContainer *provider_card_box = memnew(VBoxContainer);
+	provider_card_box->set_name("LLMProviderCardBody");
+	provider_card_box->add_theme_constant_override("separation", 7);
+	provider_card->add_child(provider_card_box);
+
+	HBoxContainer *provider_card_head = memnew(HBoxContainer);
+	provider_card_head->add_theme_constant_override("separation", 8);
+	provider_card_box->add_child(provider_card_head);
+
+	Label *provider_card_title = memnew(Label);
+	provider_card_title->set_text(TTR("Connection"));
+	provider_card_title->set_h_size_flags(Control::SIZE_EXPAND_FILL);
+	provider_card_title->add_theme_font_size_override("font_size", 14);
+	provider_card_title->add_theme_color_override("font_color", kAgentText);
+	provider_card_head->add_child(provider_card_title);
+
+	Label *provider_card_badge = memnew(Label);
+	provider_card_badge->set_text(TTR("ACTIVE PROVIDER"));
+	provider_card_badge->add_theme_font_size_override("font_size", 9);
+	provider_card_badge->add_theme_color_override("font_color", Color(0.55f, 0.76f, 1.0f));
+	provider_card_head->add_child(provider_card_badge);
+
+	model_box = provider_card_box;
+
+	// G-DSH2: the dsh CustomProviderCard surface. Saved routes are rows above a
+	// single shared form; editing a row loads it, saving writes a fresh profile.
+	Label *profiles_title = memnew(Label);
+	profiles_title->set_text(TTR("Saved providers"));
+	profiles_title->add_theme_font_size_override("font_size", 11);
+	profiles_title->add_theme_color_override("font_color", kAgentMuted);
+	model_box->add_child(profiles_title);
+
+	profiles_rows_box = memnew(VBoxContainer);
+	profiles_rows_box->set_name("LLMProfiles");
+	profiles_rows_box->add_theme_constant_override("separation", 2);
+	model_box->add_child(profiles_rows_box);
+
+	HBoxContainer *profiles_actions = memnew(HBoxContainer);
+	profiles_actions->add_theme_constant_override("separation", 8);
+	Button *profiles_new_button = memnew(Button);
+	profiles_new_button->set_name("LLMProfileNew");
+	profiles_new_button->set_text(TTR("Add provider"));
+	profiles_new_button->connect("pressed", callable_mp(this, &AgentDock::_on_profile_new_pressed));
+	profiles_actions->add_child(profiles_new_button);
+	model_box->add_child(profiles_actions);
+
+	profile_form = memnew(VBoxContainer);
+	profile_form->set_name("LLMProfileForm");
+	profile_form->set_visible(false);
+	profile_form->add_theme_constant_override("separation", 6);
+	model_box->add_child(profile_form);
+
+	auto add_profile_row = [&](const String &p_label, Control *p_field) {
+		HBoxContainer *row = memnew(HBoxContainer);
+		row->add_theme_constant_override("separation", 8);
+		Label *label = memnew(Label);
+		label->set_text(p_label);
+		label->set_custom_minimum_size(Size2(76, 0));
+		row->add_child(label);
+		p_field->set_h_size_flags(Control::SIZE_EXPAND_FILL);
+		row->add_child(p_field);
+		profile_form->add_child(row);
+	};
+
+	profile_route_edit = memnew(LineEdit);
+	profile_route_edit->set_name("LLMProfileRoute");
+	profile_route_edit->set_placeholder("my-gateway");
+	profile_route_edit->set_tooltip_text(TTR("Lowercase letters, digits and single dashes: ^[a-z][a-z0-9]*(-[a-z0-9]+)*$"));
+	add_profile_row(TTR("Route"), profile_route_edit);
+
+	profile_name_edit = memnew(LineEdit);
+	profile_name_edit->set_name("LLMProfileName");
+	profile_name_edit->set_placeholder(TTR("Display name"));
+	add_profile_row(TTR("Name"), profile_name_edit);
+
+	profile_endpoint_edit = memnew(LineEdit);
+	profile_endpoint_edit->set_name("LLMProfileEndpoint");
+	profile_endpoint_edit->set_placeholder("https://api.example.com/v1");
+	add_profile_row(TTR("Endpoint"), profile_endpoint_edit);
+
+	profile_style_select = memnew(OptionButton);
+	profile_style_select->set_name("LLMProfileStyle");
+	profile_style_select->add_item(TTR("OpenAI Compatible"));
+	profile_style_select->add_item(TTR("Anthropic Messages"));
+	add_profile_row(TTR("Protocol"), profile_style_select);
+
+	profile_key_edit = memnew(LineEdit);
+	profile_key_edit->set_name("LLMProfileKey");
+	profile_key_edit->set_secret(true);
+	profile_key_edit->set_placeholder(TTR("API key (or leave empty to inherit the key env var)"));
+	add_profile_row(TTR("API key"), profile_key_edit);
+
+	profile_model_edit = memnew(LineEdit);
+	profile_model_edit->set_name("LLMProfileModel");
+	profile_model_edit->set_placeholder(TTR("Default model id"));
+	add_profile_row(TTR("Model"), profile_model_edit);
+
+	HBoxContainer *profile_buttons = memnew(HBoxContainer);
+	profile_buttons->add_theme_constant_override("separation", 8);
+	profile_save_button = memnew(Button);
+	profile_save_button->set_name("LLMProfileSave");
+	profile_save_button->set_text(TTR("Save provider"));
+	profile_save_button->connect("pressed", callable_mp(this, &AgentDock::_on_profile_save_pressed));
+	profile_buttons->add_child(profile_save_button);
+	profile_delete_button = memnew(Button);
+	profile_delete_button->set_name("LLMProfileDelete");
+	profile_delete_button->set_text(TTR("Delete"));
+	profile_delete_button->connect("pressed", callable_mp(this, &AgentDock::_on_profile_delete_pressed));
+	profile_buttons->add_child(profile_delete_button);
+	profile_status_label = memnew(Label);
+	profile_status_label->set_name("LLMProfileStatus");
+	profile_status_label->set_h_size_flags(Control::SIZE_EXPAND_FILL);
+	profile_status_label->set_autowrap_mode(TextServer::AUTOWRAP_WORD_SMART);
+	profile_status_label->add_theme_font_size_override("font_size", 10);
+	profile_status_label->add_theme_color_override("font_color", kAgentMuted);
+	profile_buttons->add_child(profile_status_label);
+	profile_form->add_child(profile_buttons);
 
 	HBoxContainer *provider_row = memnew(HBoxContainer);
 	provider_row->set_name("LLMProviderRow");
@@ -6583,7 +7199,8 @@ AgentDock::AgentDock() {
 	provider_advanced_box->add_child(retry_policy_select);
 
 	HSeparator *provider_separator = memnew(HSeparator);
-	model_box->add_child(provider_separator);
+	model_page->add_child(provider_separator);
+	model_box = model_page;
 
 	HBoxContainer *model_summary = memnew(HBoxContainer);
 	model_summary->set_name("LLMModelSummary");
@@ -6616,19 +7233,34 @@ AgentDock::AgentDock() {
 
 	models_dialog = memnew(AcceptDialog);
 	models_dialog->set_name("LLMModelsDialog");
-	models_dialog->set_title(TTR("Manage Models"));
+	models_dialog->set_title(TTR("Model Catalog"));
 	models_dialog->set_wrap_controls(false);
 	models_dialog->get_ok_button()->set_text(TTR("Close"));
-	models_dialog->set_min_size(Size2i(560, 480));
+	models_dialog->set_min_size(Size2i(620, 560));
 	add_child(models_dialog);
 
+	MarginContainer *models_margin = memnew(MarginContainer);
+	models_margin->set_name("LLMModelsMargin");
+	models_margin->add_theme_constant_override("margin_left", 18);
+	models_margin->add_theme_constant_override("margin_right", 18);
+	models_margin->add_theme_constant_override("margin_top", 16);
+	models_margin->add_theme_constant_override("margin_bottom", 14);
+	models_dialog->add_child(models_margin);
+
 	VBoxContainer *models_box = memnew(VBoxContainer);
-	models_box->set_custom_minimum_size(Size2(520, 410));
-	models_box->add_theme_constant_override("separation", 6);
-	models_dialog->add_child(models_box);
+	models_box->set_custom_minimum_size(Size2(570, 470));
+	models_box->add_theme_constant_override("separation", 8);
+	models_margin->add_child(models_box);
+
+	Label *models_page_title = memnew(Label);
+	models_page_title->set_name("LLMModelsPageTitle");
+	models_page_title->set_text(TTR("Model Catalog"));
+	models_page_title->add_theme_font_size_override("font_size", 20);
+	models_page_title->add_theme_color_override("font_color", kAgentText);
+	models_box->add_child(models_page_title);
 
 	Label *models_hint = memnew(Label);
-	models_hint->set_text(TTR("Fetching models replaces the list with the server catalog; manually added IDs are kept. Save settings to make the selected model the default."));
+	models_hint->set_text(TTR("A catalog belongs to the current provider. Fetching replaces server entries and keeps ids you added by hand."));
 	models_hint->set_autowrap_mode(TextServer::AUTOWRAP_WORD_SMART);
 	models_hint->add_theme_font_size_override("font_size", 11);
 	models_hint->add_theme_color_override("font_color", kAgentMuted);
@@ -6636,15 +7268,19 @@ AgentDock::AgentDock() {
 
 	HBoxContainer *model_header = memnew(HBoxContainer);
 	model_header->set_name("LLMModelHeader");
+	model_header->add_theme_constant_override("separation", 6);
 	Label *model_catalog_label = memnew(Label);
-	model_catalog_label->set_text(TTR("Model Catalog"));
+	model_catalog_label->set_text(TTR("Available Models"));
 	model_catalog_label->set_h_size_flags(Control::SIZE_EXPAND_FILL);
+	model_catalog_label->add_theme_font_size_override("font_size", 13);
+	model_catalog_label->add_theme_color_override("font_color", kAgentText);
 	model_header->add_child(model_catalog_label);
 	provider_fetch_models = memnew(Button);
 	provider_fetch_models->set_name("LLMFetchModels");
 	provider_fetch_models->set_text(TTR("Fetch Models"));
 	provider_fetch_models->set_tooltip_text(TTR("Request /models with the current base URL and key; on success, replace the catalog with server models"));
 	provider_fetch_models->set_flat(true);
+	provider_fetch_models->add_theme_font_size_override("font_size", 11);
 	provider_fetch_models->connect("pressed", callable_mp(this, &AgentDock::_fetch_provider_models));
 	model_header->add_child(provider_fetch_models);
 	provider_test_chat = memnew(Button);
@@ -6652,6 +7288,7 @@ AgentDock::AgentDock() {
 	provider_test_chat->set_text(TTR("Test Chat"));
 	provider_test_chat->set_tooltip_text(TTR("Send a minimal request to the current chat endpoint to verify the URL, key, and model"));
 	provider_test_chat->set_flat(true);
+	provider_test_chat->add_theme_font_size_override("font_size", 11);
 	provider_test_chat->connect("pressed", callable_mp(this, &AgentDock::_test_provider_chat));
 	model_header->add_child(provider_test_chat);
 	models_box->add_child(model_header);
@@ -6660,45 +7297,85 @@ AgentDock::AgentDock() {
 	provider_model_status->set_name("LLMModelStatus");
 	provider_model_status->set_text(TTR("Select a model, or enter a model ID"));
 	provider_model_status->set_autowrap_mode(TextServer::AUTOWRAP_WORD_SMART);
-	provider_model_status->add_theme_font_size_override("font_size", 12);
-	provider_model_status->set_modulate(Color(1, 1, 1, 0.65f));
+	provider_model_status->add_theme_font_size_override("font_size", 11);
+	provider_model_status->add_theme_color_override("font_color", kAgentMuted);
 	models_box->add_child(provider_model_status);
 
 	PanelContainer *model_panel = memnew(PanelContainer);
 	model_panel->set_name("LLMModelPanel");
 	Ref<StyleBoxFlat> model_panel_style;
 	model_panel_style.instantiate();
-	model_panel_style->set_bg_color(Color(0.12f, 0.13f, 0.16f, 0.55f));
-	model_panel_style->set_border_color(Color(1, 1, 1, 0.16f));
-	model_panel_style->set_border_width_all(1);
-	model_panel_style->set_corner_radius_all(3);
-	model_panel_style->set_content_margin_all(4);
+	model_panel_style->set_bg_color(Color(0, 0, 0, 0));
+	model_panel_style->set_border_width_all(0);
+	model_panel_style->set_content_margin_all(0);
 	model_panel->add_theme_style_override("panel", model_panel_style);
 	models_box->add_child(model_panel);
 
 	provider_model_list = memnew(ItemList);
 	provider_model_list->set_name("LLMModelList");
-	provider_model_list->set_custom_minimum_size(Size2(0, 190));
+	provider_model_list->set_custom_minimum_size(Size2(0, 268));
 	provider_model_list->set_select_mode(ItemList::SELECT_SINGLE);
 	provider_model_list->set_allow_reselect(true);
+	provider_model_list->add_theme_font_size_override("font_size", 13);
+	provider_model_list->add_theme_constant_override("v_separation", 8);
+	provider_model_list->add_theme_constant_override("item_margin", 12);
+	Ref<StyleBoxFlat> model_list_style = _agent_stylebox(
+			Color(0.045f, 0.054f, 0.070f, 0.92f), Color(1, 1, 1, 0.10f), 9, 5, 1);
+	model_list_style->set_corner_radius_all(9);
+	provider_model_list->add_theme_style_override("panel", model_list_style);
+	Ref<StyleBoxFlat> model_selected_style = _agent_stylebox(Color(1, 1, 1, 0.07f), Color(0, 0, 0, 0), 6, 6, 0);
+	model_selected_style->set_corner_radius_all(6);
+	model_selected_style->set_border_width(SIDE_LEFT, 2);
+	model_selected_style->set_border_color(kAgentAccent);
+	provider_model_list->add_theme_style_override("selected", model_selected_style);
+	provider_model_list->add_theme_style_override("selected_focus", model_selected_style);
+	provider_model_list->add_theme_color_override("font_selected_color", Color(0.96f, 0.97f, 1.0f));
 	provider_model_list->set_tooltip_text(TTR("Select a model; when none is selected, the model ID below is used"));
 	provider_model_list->connect("item_selected", callable_mp(this, &AgentDock::_on_provider_model_selected));
+	provider_model_list->set_visible(false);
 	model_panel->add_child(provider_model_list);
+
+	// DSH's catalog surface: borderless rows inside the card, a 10px hover wash
+	// and an 18px check for the current entry. The native ItemList above is kept
+	// hidden only as the index-addressable model the tests and dialogs drive.
+	PanelContainer *model_rows_panel = memnew(PanelContainer);
+	model_rows_panel->set_name("LLMModelRowsPanel");
+	Ref<StyleBoxFlat> rows_panel_style = _agent_stylebox(
+			Color(0.045f, 0.054f, 0.070f, 0.92f), Color(1, 1, 1, 0.10f), 9, 5, 1);
+	rows_panel_style->set_corner_radius_all(9);
+	model_rows_panel->add_theme_style_override("panel", rows_panel_style);
+	model_panel->add_child(model_rows_panel);
+
+	provider_model_rows = memnew(ScrollContainer);
+	provider_model_rows->set_name("LLMModelRows");
+	provider_model_rows->set_custom_minimum_size(Size2(0, 268));
+	provider_model_rows->set_horizontal_scroll_mode(ScrollContainer::SCROLL_MODE_DISABLED);
+	model_rows_panel->add_child(provider_model_rows);
+
+	provider_model_rows_box = memnew(VBoxContainer);
+	provider_model_rows_box->set_name("LLMModelRowsBox");
+	provider_model_rows_box->set_h_size_flags(Control::SIZE_EXPAND_FILL);
+	provider_model_rows_box->add_theme_constant_override("separation", 0);
+	provider_model_rows->add_child(provider_model_rows_box);
 
 	HBoxContainer *add_model_row = memnew(HBoxContainer);
 	add_model_row->set_name("LLMAddModelRow");
-	add_model_row->add_theme_constant_override("separation", 6);
+	add_model_row->add_theme_constant_override("separation", 8);
 	Label *model_id_label = memnew(Label);
 	model_id_label->set_text(TTR("Model ID"));
+	model_id_label->add_theme_font_size_override("font_size", 11);
+	model_id_label->add_theme_color_override("font_color", kAgentMuted);
 	add_model_row->add_child(model_id_label);
 	provider_new_model_edit = memnew(LineEdit);
 	provider_new_model_edit->set_name("LLMNewModel");
 	provider_new_model_edit->set_placeholder(TTR("Select from the list, or enter e.g. gpt-4o"));
 	provider_new_model_edit->set_h_size_flags(Control::SIZE_EXPAND_FILL);
+	provider_new_model_edit->set_custom_minimum_size(Size2(0, 34));
 	add_model_row->add_child(provider_new_model_edit);
 	provider_add_model_confirm = memnew(Button);
 	provider_add_model_confirm->set_name("LLMAddModelConfirm");
-	provider_add_model_confirm->set_text(TTR("Use"));
+	provider_add_model_confirm->set_text(TTR("Add"));
+	provider_add_model_confirm->set_custom_minimum_size(Size2(52, 34));
 	provider_add_model_confirm->set_tooltip_text(TTR("Add the entered model ID to the catalog and select it"));
 	provider_add_model_confirm->connect("pressed", callable_mp(this, &AgentDock::_add_provider_model));
 	add_model_row->add_child(provider_add_model_confirm);
@@ -7173,6 +7850,33 @@ void AgentDock::_send_chat() {
 	}
 	_hide_artifact_preview();
 	const String typed_prompt = chat_input->get_text().strip_edges();
+	// dsh routes every '/' command through the popupSelect catalogue, so the
+	// send path must not special-case one name. A bare leading token opens the
+	// same card the composer already showed, and Enter picks the highlight.
+	// '/plan off' is the one command that takes an argument: it is the exact
+	// line the plan chip submits, so it must resolve without the menu.
+	if (typed_prompt == "/plan off") {
+		AgentHost *plan_host = AgentHost::get_singleton();
+		const Dictionary plan_out = plan_host->llm_set_chat_plan_mode(plan_host->chat_active_id(), false);
+		chat_input->set_text(String());
+		_close_chat_command_popup();
+		_refresh_chat_plan_chip();
+		if (chat_status != nullptr) {
+			chat_status->set_text(bool(plan_out.get("ok", false))
+					? TTR("Plan mode off. The next message executes.")
+					: vformat(TTR("Could not exit plan mode: %s"), _error_message_label(String(plan_out.get("message", "")))));
+		}
+		return;
+	}
+	if (typed_prompt.begins_with("/") && !typed_prompt.contains(" ") && !typed_prompt.contains("\n")) {
+		const String command_body = typed_prompt.substr(1);
+		chat_input->set_text(String());
+		_open_chat_command_popup(command_body);
+		if (chat_status != nullptr) {
+			chat_status->set_text(TTR("Pick a command, or press Enter to run the highlighted one."));
+		}
+		return;
+	}
 	const String attachment_context = _composer_attachment_context();
 	const Array attachment_files = _composer_attachment_files();
 	const int rejected = _composer_attachment_rejected_count();
@@ -7197,6 +7901,13 @@ void AgentDock::_send_chat() {
 		// 不要打断对话：只在输入框上方提示，让用户自己点“设置”。
 		// 自动弹出整页配置窗会遮住聊天，也让人不知道哪些是必填。
 		chat_status->set_text(TTR("Configure a model first: open Settings and enter the endpoint, model name, and API key."));
+		return;
+	}
+	// dsh blocks a conversation whose route cannot route; sending anyway would
+	// only produce a guaranteed failure the user has to decode.
+	const Dictionary route_state = host->llm_route_status(String(described.get("provider", "")));
+	if (bool(route_state.get("ok", false)) && !bool(route_state.get("routable", true))) {
+		chat_status->set_text(vformat(TTR("This provider cannot send requests: %s"), String(route_state.get("reason", ""))));
 		return;
 	}
 	// Snapshot write counts before the run so the receipt below the final answer
@@ -10046,6 +10757,7 @@ void AgentDock::_render_subagents(AgentHost *p_host) {
 		return;
 	}
 	_render_agents_roster(p_host);
+	_refresh_chat_jobs(p_host);
 	const Array items = p_host->llm_subagents(p_host->chat_active_id());
 	const Dictionary roster = p_host->llm_team_roster(p_host->chat_active_id());
 	const Array team_history = roster.get("history", Array());
@@ -10607,6 +11319,8 @@ void AgentDock::_on_provider_model_selected(int p_index) {
 	if (default_model_label != nullptr) {
 		default_model_label->set_text(model);
 	}
+	provider_model_list->select(p_index);
+	_rebuild_provider_model_rows(model);
 }
 
 void AgentDock::_sync_provider_ui(const Dictionary &p_described) {
@@ -10777,6 +11491,234 @@ void AgentDock::_load_provider_models(const String &p_provider_id, const String 
 					: TTR("Custom endpoint: enter a model id directly, or fetch models first."));
 		}
 	}
+	_rebuild_provider_model_rows(selected);
+}
+
+void AgentDock::_rebuild_provider_model_rows(const String &p_selected) {
+	if (provider_model_rows_box == nullptr || provider_model_list == nullptr) {
+		return;
+	}
+	while (provider_model_rows_box->get_child_count() > 0) {
+		Node *child = provider_model_rows_box->get_child(0);
+		provider_model_rows_box->remove_child(child);
+		child->queue_free();
+	}
+	for (int i = 0; i < provider_model_list->get_item_count(); i++) {
+		const String model = provider_model_list->get_item_text(i);
+		const bool selected = model == p_selected;
+		Button *row = _make_agent_menu_model_row(model, selected);
+		row->set_name("LLMModelRow" + itos(i));
+		row->connect("pressed", callable_mp(this, &AgentDock::_on_provider_model_selected).bind(i));
+		provider_model_rows_box->add_child(row);
+	}
+}
+
+void AgentDock::_rebuild_profile_rows() {
+	if (profiles_rows_box == nullptr) {
+		return;
+	}
+	while (profiles_rows_box->get_child_count() > 0) {
+		Node *child = profiles_rows_box->get_child(0);
+		profiles_rows_box->remove_child(child);
+		child->queue_free();
+	}
+	AgentHost *host = AgentHost::get_singleton();
+	if (host == nullptr) {
+		return;
+	}
+	const Dictionary info = host->llm_providers();
+	const Array routes = info.get("routes", Array());
+	const String active = String(info.get("active", String())).strip_edges();
+	if (routes.is_empty()) {
+		Label *empty = memnew(Label);
+		empty->set_name("LLMProfilesEmpty");
+		empty->set_text(TTR("No providers saved yet; add one below or keep using the form underneath."));
+		empty->add_theme_font_size_override("font_size", 10);
+		empty->add_theme_color_override("font_color", kAgentMuted);
+		profiles_rows_box->add_child(empty);
+		return;
+	}
+	for (int i = 0; i < routes.size(); i++) {
+		if (routes[i].get_type() != Variant::DICTIONARY) {
+			continue;
+		}
+		const Dictionary route = routes[i];
+		const String route_id = String(route.get("route", "")).strip_edges();
+		if (route_id.is_empty()) {
+			continue;
+		}
+		const bool routable = bool(route.get("routable", false));
+		const bool is_active = route_id == active;
+		Button *row = memnew(Button);
+		row->set_name("LLMProfileRow" + itos(i));
+		row->set_flat(false);
+		// A narrow-string "·" would render as Â·; keep the separator UTF-8.
+		const String marker = is_active ? String::utf8("● ") : String();
+		const String separator = String::utf8("  ·  ");
+		row->set_text(marker + String(route.get("display_name", route_id)) + separator + route_id);
+		row->set_tooltip_text(routable ? String(route.get("endpoint", "")) : String(route.get("reason", "")));
+		row->add_theme_style_override("normal", _agent_menu_row_style(is_active ? Color(1, 1, 1, 0.04f) : Color(0, 0, 0, 0)));
+		row->add_theme_style_override("hover", _agent_menu_row_style(Color(1, 1, 1, 0.065f)));
+		row->add_theme_style_override("pressed", _agent_menu_row_style(Color(1, 1, 1, 0.10f)));
+		row->set_custom_minimum_size(Size2(0, 32));
+		row->set_text_alignment(HORIZONTAL_ALIGNMENT_LEFT);
+		if (!routable) {
+			row->add_theme_color_override("font_color", Color(1.0f, 0.72f, 0.45f));
+		}
+		row->connect("pressed", callable_mp(this, &AgentDock::_on_profile_row_pressed).bind(route_id));
+		profiles_rows_box->add_child(row);
+	}
+}
+
+void AgentDock::_fill_profile_form(const String &p_route) {
+	profile_editing_route = p_route;
+	AgentHost *host = AgentHost::get_singleton();
+	if (host == nullptr) {
+		return;
+	}
+	if (p_route.is_empty()) {
+		if (profile_route_edit != nullptr) {
+			profile_route_edit->set_text(String());
+			profile_route_edit->set_editable(true);
+		}
+		if (profile_name_edit != nullptr) {
+			profile_name_edit->set_text(String());
+		}
+		if (profile_endpoint_edit != nullptr) {
+			profile_endpoint_edit->set_text(String());
+		}
+		if (profile_style_select != nullptr) {
+			profile_style_select->select(0);
+		}
+		if (profile_key_edit != nullptr) {
+			profile_key_edit->set_text(String());
+		}
+		if (profile_model_edit != nullptr) {
+			profile_model_edit->set_text(String());
+		}
+		if (profile_delete_button != nullptr) {
+			profile_delete_button->set_visible(false);
+		}
+		return;
+	}
+	const Dictionary status = host->llm_route_status(p_route);
+	if (!bool(status.get("ok", false))) {
+		return;
+	}
+	if (profile_route_edit != nullptr) {
+		profile_route_edit->set_text(p_route);
+		// Route is the identity of a saved profile; renaming it would fork the
+		// conversation pins that point at it, so it stays read-only once saved.
+		profile_route_edit->set_editable(false);
+	}
+	if (profile_name_edit != nullptr) {
+		profile_name_edit->set_text(String(status.get("display_name", p_route)));
+	}
+	if (profile_endpoint_edit != nullptr) {
+		profile_endpoint_edit->set_text(String(status.get("endpoint", String())));
+	}
+	if (profile_style_select != nullptr) {
+		profile_style_select->select(String(status.get("api_style", "openai")) == "anthropic" ? 1 : 0);
+	}
+	if (profile_key_edit != nullptr) {
+		profile_key_edit->set_text(String());
+		profile_key_edit->set_placeholder(bool(status.get("has_key", false))
+				? TTR("Key already saved; leave empty to keep it")
+				: TTR("API key"));
+	}
+	if (profile_model_edit != nullptr) {
+		profile_model_edit->set_text(String(status.get("model", String())));
+	}
+	if (profile_delete_button != nullptr) {
+		profile_delete_button->set_visible(true);
+	}
+}
+
+void AgentDock::_on_profile_row_pressed(const String &p_route) {
+	AgentHost *host = AgentHost::get_singleton();
+	if (host == nullptr) {
+		return;
+	}
+	const Dictionary applied = host->llm_set_active_route(p_route);
+	if (profile_status_label != nullptr) {
+		profile_status_label->set_text(bool(applied.get("ok", false))
+				? vformat(TTR("Current provider: %s"), p_route)
+				: String(applied.get("message", TTR("Could not switch provider"))));
+	}
+	if (profile_form != nullptr) {
+		profile_form->set_visible(true);
+	}
+	_fill_profile_form(p_route);
+	_rebuild_profile_rows();
+	_sync_provider_ui(host->llm_describe());
+}
+
+void AgentDock::_on_profile_new_pressed() {
+	profile_editing_route = String();
+	_fill_profile_form(String());
+	if (profile_form != nullptr) {
+		profile_form->set_visible(true);
+	}
+	if (profile_status_label != nullptr) {
+		profile_status_label->set_text(TTR("Fill in the route and endpoint, then save."));
+	}
+	if (profile_route_edit != nullptr) {
+		profile_route_edit->grab_focus();
+	}
+}
+
+void AgentDock::_on_profile_save_pressed() {
+	AgentHost *host = AgentHost::get_singleton();
+	if (host == nullptr || profile_status_label == nullptr) {
+		return;
+	}
+	Dictionary profile;
+	profile["route"] = profile_route_edit != nullptr ? profile_route_edit->get_text().strip_edges().to_lower() : profile_editing_route;
+	profile["display_name"] = profile_name_edit != nullptr ? profile_name_edit->get_text().strip_edges() : String();
+	profile["endpoint"] = profile_endpoint_edit != nullptr ? profile_endpoint_edit->get_text().strip_edges() : String();
+	profile["api_style"] = profile_style_select != nullptr && profile_style_select->get_selected() == 1 ? String("anthropic") : String("openai");
+	if (profile_key_edit != nullptr && !profile_key_edit->get_text().strip_edges().is_empty()) {
+		profile["api_key"] = profile_key_edit->get_text().strip_edges();
+	}
+	profile["model"] = profile_model_edit != nullptr ? profile_model_edit->get_text().strip_edges() : String();
+	profile["activate"] = true;
+	const Dictionary saved = host->llm_upsert_provider(profile);
+	if (!bool(saved.get("ok", false))) {
+		profile_status_label->set_text(String(saved.get("message", TTR("Could not save this provider."))));
+		return;
+	}
+	const String route = String(saved.get("route", profile["route"]));
+	profile_editing_route = route;
+	profile_status_label->set_text(bool(saved.get("routable", false))
+			? vformat(TTR("Saved %s"), route)
+			: vformat(TTR("Saved %s, but it cannot route yet: %s"), route, String(saved.get("reason", ""))));
+	_fill_profile_form(route);
+	_rebuild_profile_rows();
+	provider_model_lists = _load_provider_model_lists();
+	_sync_provider_ui(host->llm_describe());
+}
+
+void AgentDock::_on_profile_delete_pressed() {
+	AgentHost *host = AgentHost::get_singleton();
+	if (host == nullptr || profile_status_label == nullptr) {
+		return;
+	}
+	if (profile_editing_route.is_empty()) {
+		profile_status_label->set_text(TTR("Select a saved provider first."));
+		return;
+	}
+	const Dictionary removed = host->llm_delete_provider(profile_editing_route);
+	profile_status_label->set_text(bool(removed.get("ok", false))
+			? vformat(TTR("Deleted %s"), profile_editing_route)
+			: String(removed.get("message", TTR("Could not delete this provider"))));
+	profile_editing_route = String();
+	_fill_profile_form(String());
+	if (profile_form != nullptr) {
+		profile_form->set_visible(false);
+	}
+	_rebuild_profile_rows();
+	provider_model_lists = _load_provider_model_lists();
+	_sync_provider_ui(host->llm_describe());
 }
 
 void AgentDock::_update_provider_endpoint_hint() {
@@ -11195,6 +12137,26 @@ void AgentDock::_on_provider_chat_tested(int p_result, int p_code, const PackedS
 
 Dictionary AgentDock::_load_provider_model_lists() const {
 	Dictionary out;
+	AgentHost *host = AgentHost::get_singleton();
+	if (host != nullptr) {
+		const Dictionary info = host->llm_providers();
+		const Array groups = info.get("groups", Array());
+		for (int i = 0; i < groups.size(); i++) {
+			if (groups[i].get_type() != Variant::DICTIONARY) {
+				continue;
+			}
+			const Dictionary group = groups[i];
+			const String route = String(group.get("route", "")).strip_edges();
+			if (route.is_empty()) {
+				continue;
+			}
+			out[route] = Array(group.get("models", Array())).duplicate(true);
+		}
+		if (!out.is_empty()) {
+			return out;
+		}
+	}
+	// Pre-migration fallback: the legacy provider_models dictionary.
 	EditorSettings *settings = EditorSettings::get_singleton();
 	if (settings != nullptr && settings->has_setting("agent/llm/provider_models")) {
 		const Variant value = settings->get_setting("agent/llm/provider_models");
@@ -11220,6 +12182,16 @@ void AgentDock::_save_provider_model_lists() {
 	}
 	provider_model_lists[provider_id] = models;
 	settings->set_setting("agent/llm/provider_models", provider_model_lists);
+	// G-DSH2: keep the profile store in sync so the cross-provider picker sees
+	// the same catalog the manager dialog just saved.
+	AgentHost *host = AgentHost::get_singleton();
+	if (host != nullptr) {
+		Dictionary profile;
+		profile["route"] = provider_id;
+		profile["models"] = models;
+		profile["activate"] = false;
+		host->llm_upsert_provider(profile);
+	}
 }
 
 void AgentDock::_open_models_dialog() {
@@ -11229,7 +12201,7 @@ void AgentDock::_open_models_dialog() {
 	if (provider_model_lists.is_empty()) {
 		provider_model_lists = _load_provider_model_lists();
 	}
-	models_dialog->popup_centered(Size2i(560, 480));
+	models_dialog->popup_centered(Size2i(640, 600));
 }
 
 Array AgentDock::_chat_model_catalog(const Dictionary &p_described) const {
@@ -11280,22 +12252,72 @@ void AgentDock::_populate_chat_model_list(const String &p_filter) {
 	const Dictionary state = host->llm_state_chat(host->chat_active_id());
 	const String current = String(state.get("model", described.get("model", ""))).strip_edges();
 	const String provider = String(state.get("provider", described.get("provider", ""))).strip_edges();
-	Array models = _chat_model_catalog(described);
-	if (!current.is_empty() && !models.has(current)) {
-		models.push_back(current);
-	}
 	const String filter = p_filter.strip_edges().to_lower();
 	int selected_index = -1;
-	for (int i = 0; i < models.size(); i++) {
-		const String model = String(models[i]);
-		if (!filter.is_empty() && !model.to_lower().contains(filter)) {
-			continue;
+	// G-DSH2: dsh's ModelDirectory is cross-provider: it renders every route's
+	// models in one list, each entry carrying its provider. Doing the same here
+	// makes one click a complete {provider, model} choice.
+	const Dictionary providers_info = host->llm_providers();
+	Array provider_groups = providers_info.get("groups", Array());
+	int group_count = 0;
+	Array counted_routes;
+	if (!provider_groups.is_empty()) {
+		for (int g = 0; g < provider_groups.size(); g++) {
+			if (provider_groups[g].get_type() != Variant::DICTIONARY) {
+				continue;
+			}
+			const Dictionary group = provider_groups[g];
+			const String route = String(group.get("route", "")).strip_edges();
+			if (route.is_empty()) {
+				continue;
+			}
+			const Array models = group.get("models", Array());
+			for (int i = 0; i < models.size(); i++) {
+				if (models[i].get_type() != Variant::STRING) {
+					continue;
+				}
+				const String model = String(models[i]).strip_edges();
+				if (model.is_empty() || (!filter.is_empty() && !model.to_lower().contains(filter))) {
+					continue;
+				}
+				// Only providers that actually contribute a visible model count,
+				// so an empty migrated profile does not inflate the header.
+				if (!counted_routes.has(route)) {
+					counted_routes.push_back(route);
+					group_count++;
+				}
+				Dictionary meta;
+				meta["provider"] = route;
+				meta["model"] = model;
+				const int index = chat_model_list->add_item(model);
+				chat_model_list->set_item_tooltip(index, vformat("%s | %s", String(group.get("display_name", route)), model));
+				chat_model_list->set_item_metadata(index, meta);
+				if (model == current && route == provider) {
+					selected_index = index;
+				}
+			}
 		}
-		const int index = chat_model_list->add_item(model);
-		chat_model_list->set_item_tooltip(index, model);
-		chat_model_list->set_item_metadata(index, model);
-		if (model == current) {
-			selected_index = index;
+	} else {
+		// No saved profiles yet (first run before migration): fall back to the
+		// single active provider's catalog so the picker never comes up empty.
+		Array models = _chat_model_catalog(described);
+		if (!current.is_empty() && !models.has(current)) {
+			models.push_back(current);
+		}
+		for (int i = 0; i < models.size(); i++) {
+			const String model = String(models[i]);
+			if (!filter.is_empty() && !model.to_lower().contains(filter)) {
+				continue;
+			}
+			Dictionary meta;
+			meta["provider"] = provider;
+			meta["model"] = model;
+			const int index = chat_model_list->add_item(model);
+			chat_model_list->set_item_tooltip(index, model);
+			chat_model_list->set_item_metadata(index, meta);
+			if (model == current) {
+				selected_index = index;
+			}
 		}
 	}
 	if (selected_index >= 0) {
@@ -11306,16 +12328,27 @@ void AgentDock::_populate_chat_model_list(const String &p_filter) {
 		chat_model_status->set_text(filter.is_empty()
 				? TTR("This provider has no model catalog yet; open Manage Models... to fetch or enter one.")
 				: TTR("No matching models."));
-	} else if (current.is_empty()) {
-		chat_model_status->set_text(TTR("This chat has no model configured; the choice affects only this chat."));
+	} else if (filter.is_empty()) {
+		chat_model_status->set_text(group_count > 1
+				? vformat(TTR("%d models across %d providers"), chat_model_list->get_item_count(), group_count)
+				: vformat("%s | %s", _provider_display_label(provider), vformat(TTR("%d models"), chat_model_list->get_item_count())));
 	} else {
-		chat_model_status->set_text(vformat(TTR("This chat uses %s | provider %s"),
-				current, _provider_display_label(provider)));
+		chat_model_status->set_text(vformat(TTR("%d matching models"), chat_model_list->get_item_count()));
 	}
+	// G-DSH: the composer menu shows the conversation's own effort first and
+	// only falls back to the saved global default for chats that never picked.
 	EditorSettings *settings = EditorSettings::get_singleton();
-	const String effort = settings != nullptr && settings->has_setting("agent/llm/reasoning_effort")
+	String effort = settings != nullptr && settings->has_setting("agent/llm/reasoning_effort")
 			? String(settings->get_setting("agent/llm/reasoning_effort"))
 			: String("auto");
+	AgentHost *effort_host = AgentHost::get_singleton();
+	if (effort_host != nullptr) {
+		const Dictionary chat_state = effort_host->llm_state_chat(effort_host->chat_active_id());
+		const String chat_effort = String(chat_state.get("reasoning_effort", String())).strip_edges();
+		if (!chat_effort.is_empty()) {
+			effort = chat_effort;
+		}
+	}
 	if (chat_reasoning_select != nullptr) {
 		for (int i = 0; i < chat_reasoning_select->get_item_count(); i++) {
 			if (String(chat_reasoning_select->get_item_metadata(i)) == effort) {
@@ -11326,6 +12359,170 @@ void AgentDock::_populate_chat_model_list(const String &p_filter) {
 	}
 	if (chat_reasoning_hint != nullptr) {
 		chat_reasoning_hint->set_text(vformat(TTR("Current: %s. Automatic follows the provider default."), _reasoning_label(effort)));
+	}
+	_rebuild_chat_model_menu();
+	_rebuild_chat_model_effort_menu();
+}
+
+void AgentDock::_rebuild_chat_model_menu() {
+	if (chat_model_group_list == nullptr || chat_model_list == nullptr) {
+		return;
+	}
+	while (chat_model_group_list->get_child_count() > 0) {
+		Node *child = chat_model_group_list->get_child(0);
+		chat_model_group_list->remove_child(child);
+		child->queue_free();
+	}
+	AgentHost *host = AgentHost::get_singleton();
+	if (host == nullptr) {
+		return;
+	}
+	const Dictionary described = host->llm_describe();
+	const Dictionary state = host->llm_state_chat(host->chat_active_id());
+	const String current = String(state.get("model", described.get("model", ""))).strip_edges();
+	const String provider = String(state.get("provider", described.get("provider", ""))).strip_edges();
+
+	Dictionary route_meta;
+	const Array routes = host->llm_providers().get("routes", Array());
+	for (int i = 0; i < routes.size(); i++) {
+		if (routes[i].get_type() == Variant::DICTIONARY) {
+			const Dictionary route = routes[i];
+			route_meta[String(route.get("route", ""))] = route;
+		}
+	}
+
+	String last_provider = String();
+	for (int i = 0; i < chat_model_list->get_item_count(); i++) {
+		const Variant meta = chat_model_list->get_item_metadata(i);
+		String item_provider = provider;
+		String model = String(meta);
+		if (meta.get_type() == Variant::DICTIONARY) {
+			const Dictionary dict = meta;
+			item_provider = String(dict.get("provider", provider)).strip_edges();
+			model = String(dict.get("model", "")).strip_edges();
+		}
+		if (i == 0 || item_provider != last_provider) {
+			MarginContainer *group_head = memnew(MarginContainer);
+			group_head->set_custom_minimum_size(Size2(0, 26));
+			group_head->add_theme_constant_override("margin_left", 8);
+			group_head->add_theme_constant_override("margin_right", 8);
+			group_head->add_theme_constant_override("margin_top", 5);
+			chat_model_group_list->add_child(group_head);
+
+			Label *group_title = memnew(Label);
+			group_title->set_name("ChatModelGroupTitle" + itos(i));
+			group_title->set_text(_provider_display_label(item_provider).to_upper());
+			group_title->add_theme_font_size_override("font_size", 11);
+			group_title->add_theme_color_override("font_color", kAgentMuted);
+			group_title->set_vertical_alignment(VERTICAL_ALIGNMENT_CENTER);
+			group_head->add_child(group_title);
+
+			// dsh blocks a conversation whose route is not routable instead of
+			// letting the picker pretend the entry works.
+			const Dictionary route = route_meta.get(item_provider, Dictionary());
+			if (!route.is_empty() && !bool(route.get("routable", true))) {
+				Label *blocked = memnew(Label);
+				blocked->set_name("ChatModelGroupBlocked" + itos(i));
+				blocked->set_text(String(route.get("reason", TTR("This provider is not routable."))));
+				blocked->set_autowrap_mode(TextServer::AUTOWRAP_WORD_SMART);
+				blocked->add_theme_font_size_override("font_size", 10);
+				blocked->add_theme_color_override("font_color", Color(1.0f, 0.72f, 0.45f));
+				chat_model_group_list->add_child(blocked);
+			}
+			last_provider = item_provider;
+		}
+		Button *row = _make_agent_menu_model_row(model, model == current && (!last_provider.is_empty() ? last_provider == provider : true));
+		row->set_name("ChatModelMenuItem" + itos(i));
+		row->connect("pressed", callable_mp(this, &AgentDock::_on_chat_model_selected).bind(i));
+		chat_model_group_list->add_child(row);
+	}
+	if (chat_model_list->get_item_count() == 0) {
+		Label *empty = memnew(Label);
+		empty->set_text(TTR("No models to show"));
+		empty->set_custom_minimum_size(Size2(0, 48));
+		empty->set_horizontal_alignment(HORIZONTAL_ALIGNMENT_CENTER);
+		empty->set_vertical_alignment(VERTICAL_ALIGNMENT_CENTER);
+		empty->add_theme_font_size_override("font_size", 11);
+		empty->add_theme_color_override("font_color", kAgentMuted);
+		chat_model_group_list->add_child(empty);
+	}
+
+	if (chat_model_menu_model_value != nullptr) {
+		chat_model_menu_model_value->set_text(current.is_empty() ? TTR("Select model") : current);
+	}
+}
+
+void AgentDock::_rebuild_chat_model_effort_menu() {
+	if (chat_model_effort_list == nullptr || chat_reasoning_select == nullptr) {
+		return;
+	}
+	while (chat_model_effort_list->get_child_count() > 0) {
+		Node *child = chat_model_effort_list->get_child(0);
+		chat_model_effort_list->remove_child(child);
+		child->queue_free();
+	}
+	const String current = String(chat_reasoning_select->get_item_metadata(MAX(0, chat_reasoning_select->get_selected()))).strip_edges();
+	for (int i = 0; i < chat_reasoning_select->get_item_count(); i++) {
+		const String effort = String(chat_reasoning_select->get_item_metadata(i)).strip_edges();
+		const bool selected = effort == current;
+		Button *row = memnew(Button);
+		row->set_name("ChatEffortMenuItem" + itos(i));
+		row->set_text(String());
+		row->set_flat(false);
+		row->set_focus_mode(Control::FOCUS_ALL);
+		row->set_custom_minimum_size(Size2(0, 44));
+		row->add_theme_style_override("normal", _agent_menu_row_style(selected ? Color(1, 1, 1, 0.04f) : Color(0, 0, 0, 0)));
+		row->add_theme_style_override("hover", _agent_menu_row_style(Color(1, 1, 1, 0.065f)));
+		row->add_theme_style_override("pressed", _agent_menu_row_style(Color(1, 1, 1, 0.10f)));
+		row->add_theme_style_override("focus", _agent_menu_row_style(Color(0, 0, 0, 0)));
+
+		MarginContainer *pad = memnew(MarginContainer);
+		pad->set_anchors_and_offsets_preset(Control::PRESET_FULL_RECT);
+		pad->set_mouse_filter(Control::MOUSE_FILTER_IGNORE);
+		pad->add_theme_constant_override("margin_left", 10);
+		pad->add_theme_constant_override("margin_right", 8);
+		row->add_child(pad);
+
+		HBoxContainer *line = memnew(HBoxContainer);
+		line->set_mouse_filter(Control::MOUSE_FILTER_IGNORE);
+		line->add_theme_constant_override("separation", 8);
+		pad->add_child(line);
+
+		VBoxContainer *copy = memnew(VBoxContainer);
+		copy->set_h_size_flags(Control::SIZE_EXPAND_FILL);
+		copy->set_mouse_filter(Control::MOUSE_FILTER_IGNORE);
+		copy->add_theme_constant_override("separation", 0);
+		line->add_child(copy);
+
+		Label *option_title = memnew(Label);
+		option_title->set_text(_reasoning_label(effort));
+		option_title->set_mouse_filter(Control::MOUSE_FILTER_IGNORE);
+		option_title->add_theme_font_size_override("font_size", 13);
+		option_title->add_theme_color_override("font_color", kAgentText);
+		copy->add_child(option_title);
+
+		Label *desc = memnew(Label);
+		desc->set_text(_reasoning_description(effort));
+		desc->set_mouse_filter(Control::MOUSE_FILTER_IGNORE);
+		desc->add_theme_font_size_override("font_size", 10);
+		desc->add_theme_color_override("font_color", kAgentMuted);
+		copy->add_child(desc);
+
+		Label *check = memnew(Label);
+		check->set_text(selected ? String::utf8("✓") : String());
+		check->set_custom_minimum_size(Size2(16, 0));
+		check->set_horizontal_alignment(HORIZONTAL_ALIGNMENT_CENTER);
+		check->set_vertical_alignment(VERTICAL_ALIGNMENT_CENTER);
+		check->set_mouse_filter(Control::MOUSE_FILTER_IGNORE);
+		check->add_theme_font_size_override("font_size", 12);
+		check->add_theme_color_override("font_color", Color(0.55f, 0.76f, 1.0f));
+		line->add_child(check);
+
+		row->connect("pressed", callable_mp(this, &AgentDock::_on_chat_reasoning_selected).bind(i));
+		chat_model_effort_list->add_child(row);
+	}
+	if (chat_model_menu_effort_value != nullptr) {
+		chat_model_menu_effort_value->set_text(_reasoning_label(current));
 	}
 }
 
@@ -11340,12 +12537,24 @@ void AgentDock::_open_chat_model_popup() {
 		chat_model_search->set_text(String());
 	}
 	_populate_chat_model_list(String());
+	_set_chat_model_menu_pane(0);
 	chat_model_popup->set_visible(true);
 	chat_model_popup->move_to_front();
 	_place_chat_model_popup();
-	if (chat_model_search != nullptr) {
+	callable_mp(this, &AgentDock::_place_chat_model_popup).call_deferred();
+}
+
+void AgentDock::_set_chat_model_menu_pane(int p_pane) {
+	if (chat_model_menu_root == nullptr || chat_model_menu_models == nullptr || chat_model_menu_efforts == nullptr) {
+		return;
+	}
+	chat_model_menu_root->set_visible(p_pane == 0);
+	chat_model_menu_models->set_visible(p_pane == 1);
+	chat_model_menu_efforts->set_visible(p_pane == 2);
+	if (p_pane == 1 && chat_model_search != nullptr) {
 		chat_model_search->grab_focus();
 	}
+	callable_mp(this, &AgentDock::_place_chat_model_popup).call_deferred();
 }
 
 void AgentDock::_place_chat_model_popup() {
@@ -11353,22 +12562,813 @@ void AgentDock::_place_chat_model_popup() {
 		return;
 	}
 	const Rect2 viewport_rect = get_viewport_rect();
-	const int width = 350;
-	const int height = MIN(470, MAX(300, int(viewport_rect.size.y) - 24));
+	// DSH sizes the menu at min(240px, 100vw-32px) with a 360px ceiling. Godot's
+	// editor font and the gateway's `route/model` ids both run wider than the
+	// browser's plain model names, so the card is laid out at 320px and still
+	// keeps DSH's 8px gap above the trigger.
+	int width = 320;
+	int height = 136;
+	if (chat_model_menu_models != nullptr && chat_model_menu_models->is_visible()) {
+		height = 344;
+	} else if (chat_model_menu_efforts != nullptr && chat_model_menu_efforts->is_visible()) {
+		height = 268;
+	}
+	height = MIN(height, MAX(120, int(viewport_rect.size.y) - 24));
 	const Vector2 button_pos = chat_model_button->get_global_transform().get_origin();
 	const Size2 button_size = chat_model_button->get_size();
-	Vector2 popup_pos(button_pos.x + button_size.x - width, button_pos.y - height - 6);
+	Vector2 popup_pos(button_pos.x + button_size.x - width, button_pos.y - height - 8);
 	popup_pos.x = CLAMP(popup_pos.x, 8.0f, MAX(8.0f, viewport_rect.size.x - width - 8));
 	if (popup_pos.y < 8) {
-		popup_pos.y = button_pos.y + button_size.y + 6;
+		popup_pos.y = button_pos.y + button_size.y + 8;
 	}
 	chat_model_popup->set_position(popup_pos);
 	chat_model_popup->set_size(Size2(width, height));
 }
 
+void AgentDock::_refresh_chat_plan_chip() {
+	if (chat_plan_chip == nullptr) {
+		return;
+	}
+	AgentHost *host = AgentHost::get_singleton();
+	const bool active = host != nullptr && bool(host->llm_plan_state(host->chat_active_id()).get("active", false));
+	chat_plan_chip->set_visible(active);
+	chat_plan_chip->set_text(active ? String::utf8("Plan  ✕") : String("Plan"));
+}
+
+void AgentDock::_on_chat_plan_chip_pressed() {
+	AgentHost *host = AgentHost::get_singleton();
+	if (host == nullptr) {
+		return;
+	}
+	const Dictionary out = host->llm_set_chat_plan_mode(host->chat_active_id(), false);
+	if (!bool(out.get("ok", false)) && chat_status != nullptr) {
+		chat_status->set_text(vformat(TTR("Could not exit plan mode: %s"), _error_message_label(String(out.get("message", "")))));
+		return;
+	}
+	_refresh_chat_plan_chip();
+	if (chat_status != nullptr) {
+		chat_status->set_text(TTR("Plan mode off. The next message executes."));
+	}
+}
+
+void AgentDock::_refresh_chat_jobs(AgentHost *p_host) {
+	if (chat_jobs_button == nullptr || p_host == nullptr) {
+		return;
+	}
+	const Array items = p_host->llm_subagents(p_host->chat_active_id());
+	chat_jobs_items.clear();
+	for (int i = 0; i < items.size(); i++) {
+		if (items[i].get_type() != Variant::DICTIONARY) {
+			continue;
+		}
+		const Dictionary item = items[i];
+		const String status = String(item.get("status", ""));
+		// dsh counts running and stopping as live; local subagents settle
+		// straight to a terminal status, so 'running' is the live set.
+		if (status != "running") {
+			continue;
+		}
+		Dictionary entry = item.duplicate(true);
+		entry["group"] = "running";
+		chat_jobs_items.push_back(entry);
+	}
+	const int running = chat_jobs_items.size();
+	// dsh ui-schedule reads a durable catalog in the header; the local durable
+	// catalog is the team dispatch queue, so it rides the same panel instead of
+	// inventing a scheduler the editor cannot honour while closed.
+	const Dictionary roster = p_host->llm_team_roster(p_host->chat_active_id());
+	const Array queue = roster.get("queue", Array());
+	for (int i = 0; i < queue.size() && i < 8; i++) {
+		if (queue[i].get_type() != Variant::DICTIONARY) {
+			continue;
+		}
+		Dictionary entry = Dictionary(queue[i]).duplicate(true);
+		entry["group"] = "queued";
+		if (!entry.has("status") || String(entry.get("status", "")).is_empty()) {
+			entry["status"] = "queued";
+		}
+		chat_jobs_items.push_back(entry);
+	}
+	const int queued = chat_jobs_items.size() - running;
+	chat_jobs_button->set_visible(!chat_jobs_items.is_empty());
+	if (!chat_jobs_items.is_empty()) {
+		if (running > 0 && queued > 0) {
+			chat_jobs_button->set_text(vformat(TTR("%d running, %d queued"), running, queued));
+		} else if (running > 0) {
+			chat_jobs_button->set_text(vformat(TTR("%d running"), running));
+		} else {
+			chat_jobs_button->set_text(vformat(TTR("%d queued"), queued));
+		}
+	} else if (chat_jobs_popup != nullptr) {
+		chat_jobs_popup->hide();
+	}
+	_rebuild_chat_jobs_rows();
+}
+
+void AgentDock::_rebuild_chat_jobs_rows() {
+	if (chat_jobs_rows == nullptr) {
+		return;
+	}
+	while (chat_jobs_rows->get_child_count() > 0) {
+		Node *child = chat_jobs_rows->get_child(0);
+		chat_jobs_rows->remove_child(child);
+		child->queue_free();
+	}
+	for (int i = 0; i < chat_jobs_items.size(); i++) {
+		const Dictionary item = chat_jobs_items[i];
+		const String group = String(item.get("group", "running"));
+		const String previous_group = i == 0 ? String() : String(Dictionary(chat_jobs_items[i - 1]).get("group", "running"));
+		if (group != previous_group) {
+			Label *divider = memnew(Label);
+			divider->set_name(vformat("ChatJobsGroup%d", i));
+			divider->set_text(group == "queued" ? TTR("Queued") : TTR("Running"));
+			divider->add_theme_font_size_override("font_size", 10);
+			divider->add_theme_color_override("font_color", kAgentMuted);
+			chat_jobs_rows->add_child(divider);
+		}
+		HBoxContainer *line = memnew(HBoxContainer);
+		line->set_name(vformat("ChatJobRow%d", i));
+		line->add_theme_constant_override("separation", 7);
+		chat_jobs_rows->add_child(line);
+
+		Label *dot = memnew(Label);
+		dot->set_text(String::utf8("●"));
+		dot->set_custom_minimum_size(Size2(10, 0));
+		dot->add_theme_font_size_override("font_size", 9);
+		dot->add_theme_color_override("font_color",
+				String(item.get("group", "running")) == "queued"
+						? Color(0.52f, 0.72f, 1.0f)
+						: Color(0.42f, 0.86f, 0.62f));
+		dot->set_mouse_filter(Control::MOUSE_FILTER_IGNORE);
+		line->add_child(dot);
+
+		Label *label = memnew(Label);
+		const String child_id = String(item.get("child_id", ""));
+		label->set_text(vformat(TTR("Member %d"), i + 1));
+		label->set_tooltip_text(child_id);
+		label->set_custom_minimum_size(Size2(72, 0));
+		label->add_theme_font_size_override("font_size", 11);
+		label->add_theme_color_override("font_color", kAgentText);
+		label->set_mouse_filter(Control::MOUSE_FILTER_IGNORE);
+		line->add_child(label);
+
+		Label *status = memnew(Label);
+		status->set_text(_status_label(String(item.get("status", ""))));
+		status->add_theme_font_size_override("font_size", 10);
+		status->add_theme_color_override("font_color", kAgentMuted);
+		status->set_mouse_filter(Control::MOUSE_FILTER_IGNORE);
+		line->add_child(status);
+
+		Label *progress = memnew(Label);
+		if (String(item.get("group", "running")) == "queued") {
+			progress->set_text(String(item.get("task", String(item.get("key", "")))).strip_edges().replace("\n", " "));
+			progress->set_tooltip_text(progress->get_text());
+		} else {
+			progress->set_text(vformat(TTR("%d/%d steps"), int(item.get("steps", 0)), int(item.get("max_steps", 0))));
+		}
+		progress->set_h_size_flags(Control::SIZE_EXPAND_FILL);
+		progress->set_horizontal_alignment(HORIZONTAL_ALIGNMENT_RIGHT);
+		progress->add_theme_font_size_override("font_size", 10);
+		progress->add_theme_color_override("font_color", kAgentMuted);
+		progress->set_mouse_filter(Control::MOUSE_FILTER_IGNORE);
+		line->add_child(progress);
+	}
+}
+
+void AgentDock::_toggle_chat_jobs_popup() {
+	if (chat_jobs_popup == nullptr) {
+		return;
+	}
+	if (chat_jobs_popup->is_visible()) {
+		chat_jobs_popup->hide();
+		return;
+	}
+	_rebuild_chat_jobs_rows();
+	chat_jobs_popup->set_visible(true);
+	chat_jobs_popup->move_to_front();
+	_place_chat_jobs_popup();
+	callable_mp(this, &AgentDock::_place_chat_jobs_popup).call_deferred();
+}
+
+void AgentDock::_place_chat_jobs_popup() {
+	if (chat_jobs_popup == nullptr || chat_jobs_button == nullptr) {
+		return;
+	}
+	const Rect2 viewport_rect = get_viewport_rect();
+	const int rows = MAX(1, chat_jobs_items.size());
+	int width = 300;
+	int height = 30 + rows * 24 + 14;
+	height = MIN(height, MAX(90, int(viewport_rect.size.y) - 24));
+	const Vector2 button_pos = chat_jobs_button->get_global_transform().get_origin();
+	const Size2 button_size = chat_jobs_button->get_size();
+	Vector2 popup_pos(button_pos.x + button_size.x - width, button_pos.y + button_size.y + 6);
+	popup_pos.x = CLAMP(popup_pos.x, 8.0f, MAX(8.0f, viewport_rect.size.x - width - 8));
+	// The chip sits in the composer toolbar at the bottom of the dock, so a panel
+	// that always opens downward would be cut off by the window edge. Flip above
+	// the chip when the space below is too small.
+	if (popup_pos.y + height > viewport_rect.size.y - 8.0f) {
+		popup_pos.y = MAX(8.0f, button_pos.y - height - 6.0f);
+	}
+	chat_jobs_popup->set_position(popup_pos);
+	chat_jobs_popup->set_size(Size2(width, height));
+}
+
 void AgentDock::_close_chat_model_popup() {
 	if (chat_model_popup != nullptr) {
 		chat_model_popup->hide();
+	}
+}
+
+void AgentDock::_on_chat_input_changed() {
+	if (chat_input == nullptr) {
+		return;
+	}
+	// dsh inputTriggers work on the token under the caret, not the whole draft:
+	// a leading '/' is a command, a leading '@' is a reference, and the first
+	// whitespace ends either candidate.
+	const String text = chat_input->get_text();
+	int cut = MAX(text.rfind(" "), MAX(text.rfind("\t"), text.rfind("\n")));
+	const String tail = cut >= 0 ? text.substr(cut + 1) : text;
+	const int tail_start = cut + 1;
+	if (tail.begins_with("/")) {
+		_close_chat_reference_popup();
+		_open_chat_command_popup(tail.substr(1));
+		return;
+	}
+	if (tail.begins_with("@")) {
+		_close_chat_command_popup();
+		_open_chat_reference_popup(tail.substr(1), tail_start);
+		return;
+	}
+	_close_chat_command_popup();
+	_close_chat_reference_popup();
+}
+
+String AgentDock::_chat_reference_mention(const String &p_path, bool p_directory) const {
+	// dsh formatFileMention: a plain '@path', quoted only when the path holds
+	// whitespace; a quoted folder keeps the quote open for deeper completion.
+	const String path = p_directory ? p_path + "/" : p_path;
+	if (!path.contains(" ") && !path.contains("\t")) {
+		return p_directory ? "@" + path : "@" + path;
+	}
+	return p_directory ? "@\"" + path : "@\"" + path + "\"";
+}
+
+Array AgentDock::_chat_reference_candidates() {
+	Array candidates;
+	// Workspace files: the editor grammar is a path, so res:// is the root.
+	// Depth and count are capped because a popup must open in one frame.
+	Vector<String> pending;
+	pending.push_back("res://");
+	int files = 0;
+	while (!pending.is_empty() && files < 400) {
+		const String dir_path = pending[pending.size() - 1];
+		pending.remove_at(pending.size() - 1);
+		const int depth = dir_path.count("/") - 1;
+		if (depth > 4) {
+			continue;
+		}
+		Ref<DirAccess> dir = DirAccess::open(dir_path);
+		if (dir.is_null()) {
+			continue;
+		}
+		dir->list_dir_begin();
+		Vector<String> entries;
+		String entry = dir->get_next();
+		while (entry != "") {
+			if (!entry.begins_with(".")) {
+				entries.push_back(entry);
+			}
+			entry = dir->get_next();
+		}
+		dir->list_dir_end();
+		entries.sort();
+		for (int e = 0; e < entries.size(); e++) {
+			const String path = dir_path.path_join(entries[e]);
+			if (dir->dir_exists(path)) {
+				Dictionary folder;
+				folder["kind"] = "folder";
+				folder["path"] = path;
+				folder["label"] = String(path).get_file();
+				candidates.push_back(folder);
+				pending.push_back(path);
+			} else if (files < 400) {
+				Dictionary file;
+				file["kind"] = "file";
+				file["path"] = path;
+				file["label"] = String(path).get_file();
+				candidates.push_back(file);
+				files++;
+			}
+		}
+	}
+	AgentHost *host = AgentHost::get_singleton();
+	if (host != nullptr) {
+		const Dictionary chats = host->llm_chats();
+		const Array list = chats.get("chats", Array());
+		for (int i = 0; i < list.size() && i < 60; i++) {
+			if (list[i].get_type() != Variant::DICTIONARY) {
+				continue;
+			}
+			const Dictionary chat = list[i];
+			const String id = String(chat.get("id", ""));
+			if (id.is_empty()) {
+				continue;
+			}
+			Dictionary session;
+			session["kind"] = "session";
+			session["path"] = "@session:" + id;
+			session["label"] = String(chat.get("title", id));
+			candidates.push_back(session);
+		}
+	}
+	return candidates;
+}
+
+void AgentDock::_open_chat_reference_popup(const String &p_query, int p_anchor) {
+	if (chat_reference_popup == nullptr || chat_reference_rows == nullptr) {
+		return;
+	}
+	chat_reference_query = p_query;
+	chat_reference_anchor = p_anchor;
+	chat_reference_selected = 0;
+	if (chat_reference_catalog.is_empty()) {
+		chat_reference_catalog = _chat_reference_candidates();
+	}
+	_filter_chat_references(p_query);
+	chat_reference_popup->set_visible(true);
+	chat_reference_popup->move_to_front();
+	_place_chat_reference_popup();
+	callable_mp(this, &AgentDock::_place_chat_reference_popup).call_deferred();
+}
+
+void AgentDock::_close_chat_reference_popup() {
+	if (chat_reference_popup != nullptr) {
+		chat_reference_popup->hide();
+	}
+}
+
+void AgentDock::_place_chat_reference_popup() {
+	if (chat_reference_popup == nullptr || chat_input == nullptr) {
+		return;
+	}
+	const Rect2 viewport_rect = get_viewport_rect();
+	const int rows = MIN(8, MAX(1, chat_reference_filtered.size()));
+	int width = 400;
+	int height = 34 + rows * 33 + 20;
+	height = MIN(height, MAX(120, int(viewport_rect.size.y) - 24));
+	const Vector2 input_pos = chat_input->get_global_transform().get_origin();
+	const Size2 input_size = chat_input->get_size();
+	Vector2 popup_pos(input_pos.x, input_pos.y - height - 8);
+	popup_pos.x = CLAMP(popup_pos.x, 8.0f, MAX(8.0f, viewport_rect.size.x - width - 8));
+	if (popup_pos.y < 8) {
+		popup_pos.y = input_pos.y + input_size.y + 8;
+	}
+	chat_reference_popup->set_position(popup_pos);
+	chat_reference_popup->set_size(Size2(width, height));
+}
+
+void AgentDock::_filter_chat_references(const String &p_query) {
+	if (chat_reference_rows == nullptr) {
+		return;
+	}
+	while (chat_reference_rows->get_child_count() > 0) {
+		Node *child = chat_reference_rows->get_child(0);
+		chat_reference_rows->remove_child(child);
+		child->queue_free();
+	}
+	chat_reference_filtered.clear();
+	const String query = p_query.strip_edges().to_lower();
+	// dsh concatenates the file candidates then the session candidates, so the
+	// two sections keep their order and only the query narrows them.
+	for (int pass = 0; pass < 2; pass++) {
+		for (int i = 0; i < chat_reference_catalog.size(); i++) {
+			if (chat_reference_catalog[i].get_type() != Variant::DICTIONARY) {
+				continue;
+			}
+			const Dictionary candidate = chat_reference_catalog[i];
+			const String kind = String(candidate.get("kind", ""));
+			const bool wants_session = kind == "session";
+			if (wants_session != (pass == 1)) {
+				continue;
+			}
+			const String path = String(candidate.get("path", ""));
+			const String label = String(candidate.get("label", ""));
+			if (!query.is_empty() && !path.to_lower().contains(query) && !label.to_lower().contains(query)) {
+				continue;
+			}
+			chat_reference_filtered.push_back(candidate);
+			if (chat_reference_filtered.size() >= 8) {
+				break;
+			}
+		}
+		if (chat_reference_filtered.size() >= 8) {
+			break;
+		}
+	}
+	chat_reference_selected = CLAMP(chat_reference_selected, 0, MAX(0, chat_reference_filtered.size() - 1));
+
+	for (int i = 0; i < chat_reference_filtered.size(); i++) {
+		const Dictionary candidate = chat_reference_filtered[i];
+		const String kind = String(candidate.get("kind", "file"));
+		PanelContainer *row = memnew(PanelContainer);
+		row->set_name(vformat("ChatReferenceRow%d", i));
+		HBoxContainer *line = memnew(HBoxContainer);
+		line->add_theme_constant_override("separation", 8);
+		row->add_child(line);
+
+		Label *kind_label = memnew(Label);
+		kind_label->set_text(kind == "folder" ? TTR("Folder") : (kind == "session" ? TTR("Session") : TTR("File")));
+		kind_label->set_custom_minimum_size(Size2(44, 0));
+		kind_label->add_theme_font_size_override("font_size", 10);
+		kind_label->add_theme_color_override("font_color", kAgentMuted);
+		kind_label->set_mouse_filter(Control::MOUSE_FILTER_IGNORE);
+		line->add_child(kind_label);
+
+		Label *name_label = memnew(Label);
+		const String label = String(candidate.get("label", ""));
+		name_label->set_text(kind == "folder" ? label + "/" : label);
+		name_label->set_custom_minimum_size(Size2(110, 0));
+		name_label->set_clip_text(true);
+		name_label->set_text_overrun_behavior(TextServer::OVERRUN_TRIM_ELLIPSIS);
+		name_label->add_theme_font_size_override("font_size", 12);
+		name_label->add_theme_color_override("font_color", kAgentText);
+		name_label->set_mouse_filter(Control::MOUSE_FILTER_IGNORE);
+		line->add_child(name_label);
+
+		Label *path_label = memnew(Label);
+		path_label->set_text(String(candidate.get("path", "")));
+		path_label->set_h_size_flags(Control::SIZE_EXPAND_FILL);
+		path_label->set_clip_text(true);
+		path_label->set_text_overrun_behavior(TextServer::OVERRUN_TRIM_ELLIPSIS);
+		path_label->add_theme_font_size_override("font_size", 10);
+		path_label->add_theme_color_override("font_color", kAgentMuted);
+		path_label->set_mouse_filter(Control::MOUSE_FILTER_IGNORE);
+		line->add_child(path_label);
+
+		row->set_mouse_filter(Control::MOUSE_FILTER_STOP);
+		row->connect("gui_input", callable_mp(this, &AgentDock::_on_chat_reference_row_input).bind(i));
+		row->connect("mouse_entered", callable_mp(this, &AgentDock::_hover_chat_reference).bind(i));
+		chat_reference_rows->add_child(row);
+	}
+	_apply_chat_reference_selection();
+	if (chat_reference_popup != nullptr && chat_reference_popup->is_visible()) {
+		_place_chat_reference_popup();
+	}
+}
+
+void AgentDock::_apply_chat_reference_selection() {
+	if (chat_reference_rows == nullptr) {
+		return;
+	}
+	for (int i = 0; i < chat_reference_rows->get_child_count(); i++) {
+		PanelContainer *row = Object::cast_to<PanelContainer>(chat_reference_rows->get_child(i));
+		if (row == nullptr) {
+			continue;
+		}
+		const bool selected = i == chat_reference_selected;
+		Ref<StyleBoxFlat> style = _agent_stylebox(
+				selected ? Color(0.14f, 0.22f, 0.34f, 0.72f) : Color(0, 0, 0, 0),
+				selected ? Color(0.42f, 0.62f, 0.9f, 0.5f) : Color(0, 0, 0, 0),
+				8, 7, selected ? 1 : 0);
+		row->add_theme_style_override("panel", style);
+	}
+}
+
+void AgentDock::_move_chat_reference(int p_step) {
+	if (chat_reference_filtered.is_empty()) {
+		return;
+	}
+	const int count = chat_reference_filtered.size();
+	chat_reference_selected = (chat_reference_selected + p_step + count) % count;
+	_apply_chat_reference_selection();
+}
+
+void AgentDock::_hover_chat_reference(int p_index) {
+	if (p_index < 0 || p_index >= chat_reference_filtered.size() || p_index == chat_reference_selected) {
+		return;
+	}
+	chat_reference_selected = p_index;
+	_apply_chat_reference_selection();
+}
+
+void AgentDock::_on_chat_reference_row_input(const Ref<InputEvent> &p_event, int p_index) {
+	const Ref<InputEventMouseButton> button = p_event;
+	if (button.is_valid() && button->is_pressed() && button->get_button_index() == MouseButton::LEFT) {
+		_run_chat_reference(p_index);
+	}
+}
+
+void AgentDock::_run_chat_reference(int p_index) {
+	if (p_index < 0 || p_index >= chat_reference_filtered.size() || chat_input == nullptr) {
+		return;
+	}
+	const Dictionary candidate = chat_reference_filtered[p_index];
+	const String kind = String(candidate.get("kind", "file"));
+	const String path = String(candidate.get("path", ""));
+	const bool directory = kind == "folder";
+	const String mention = kind == "session" ? path : _chat_reference_mention(path, directory);
+	const String text = chat_input->get_text();
+	const int anchor = chat_reference_anchor >= 0 ? chat_reference_anchor : text.rfind("@");
+	// Replace the in-progress '@query' token with the mention; a folder keeps
+	// the popup open so the next level can be picked.
+	const String replaced = anchor >= 0 ? text.substr(0, anchor) + mention : text + mention;
+	chat_input->set_text(replaced);
+	chat_input->set_caret_column(replaced.length());
+	chat_input->grab_focus();
+	if (directory) {
+		_close_chat_reference_popup();
+		_open_chat_reference_popup(String(), replaced.length());
+		return;
+	}
+	_close_chat_reference_popup();
+}
+
+void AgentDock::_open_chat_command_popup(const String &p_query) {
+	if (chat_command_popup == nullptr || chat_command_rows == nullptr) {
+		return;
+	}
+	if (chat_command_catalog.is_empty()) {
+		Dictionary model_command;
+		model_command["name"] = "model";
+		model_command["detail"] = TTR("Choose model and reasoning effort");
+		chat_command_catalog.push_back(model_command);
+
+		Dictionary models_command;
+		models_command["name"] = "models";
+		models_command["detail"] = TTR("Manage the provider model catalog");
+		chat_command_catalog.push_back(models_command);
+
+		Dictionary settings_command;
+		settings_command["name"] = "settings";
+		settings_command["detail"] = TTR("Open provider connection settings");
+		chat_command_catalog.push_back(settings_command);
+
+		Dictionary new_command;
+		new_command["name"] = "new";
+		new_command["detail"] = TTR("Start a new conversation");
+		chat_command_catalog.push_back(new_command);
+
+		Dictionary plan_command;
+		plan_command["name"] = "plan";
+		plan_command["detail"] = TTR("Toggle plan mode: plan first, execute after");
+		chat_command_catalog.push_back(plan_command);
+	}
+	chat_command_query = p_query;
+	chat_command_selected = 0;
+	_filter_chat_commands(p_query);
+	chat_command_popup->set_visible(true);
+	chat_command_popup->move_to_front();
+	_place_chat_command_popup();
+	callable_mp(this, &AgentDock::_place_chat_command_popup).call_deferred();
+}
+
+void AgentDock::_close_chat_command_popup() {
+	if (chat_command_popup != nullptr) {
+		chat_command_popup->hide();
+	}
+}
+
+void AgentDock::_place_chat_command_popup() {
+	if (chat_command_popup == nullptr || chat_input == nullptr) {
+		return;
+	}
+	const Rect2 viewport_rect = get_viewport_rect();
+	const int rows = MAX(1, chat_command_filtered.size());
+	int width = 360;
+	int height = 34 + rows * 33 + 20;
+	height = MIN(height, MAX(120, int(viewport_rect.size.y) - 24));
+	const Vector2 input_pos = chat_input->get_global_transform().get_origin();
+	const Size2 input_size = chat_input->get_size();
+	Vector2 popup_pos(input_pos.x, input_pos.y - height - 8);
+	popup_pos.x = CLAMP(popup_pos.x, 8.0f, MAX(8.0f, viewport_rect.size.x - width - 8));
+	if (popup_pos.y < 8) {
+		popup_pos.y = input_pos.y + input_size.y + 8;
+	}
+	chat_command_popup->set_position(popup_pos);
+	chat_command_popup->set_size(Size2(width, height));
+}
+
+void AgentDock::_filter_chat_commands(const String &p_query) {
+	if (chat_command_rows == nullptr) {
+		return;
+	}
+	while (chat_command_rows->get_child_count() > 0) {
+		// Detach first so the row count tracks the filtered list immediately;
+		// queue_free alone leaves the old rows in the tree until the next frame.
+		// Always take index 0: removing a child shifts later indices down, so a
+		// forward counting loop would leave half of the stale rows behind.
+		Node *child = chat_command_rows->get_child(0);
+		chat_command_rows->remove_child(child);
+		child->queue_free();
+	}
+	chat_command_filtered.clear();
+
+	const String query = p_query.strip_edges().to_lower();
+	// dsh filterOptions matches on label and detail with a case-insensitive
+	// substring test; fuzzyCandidates then ranks plain prefix hits first and
+	// keeps equal scores in catalogue order.
+	Array prefix_hits;
+	Array other_hits;
+	for (int i = 0; i < chat_command_catalog.size(); i++) {
+		if (chat_command_catalog[i].get_type() != Variant::DICTIONARY) {
+			continue;
+		}
+		const Dictionary command = chat_command_catalog[i];
+		const String name = String(command.get("name", "")).to_lower();
+		const String detail = String(command.get("detail", "")).to_lower();
+		if (!query.is_empty() && !name.contains(query) && !detail.contains(query)) {
+			continue;
+		}
+		if (!query.is_empty() && name.begins_with(query)) {
+			prefix_hits.push_back(chat_command_catalog[i]);
+		} else {
+			other_hits.push_back(chat_command_catalog[i]);
+		}
+	}
+	for (int i = 0; i < prefix_hits.size(); i++) {
+		chat_command_filtered.push_back(prefix_hits[i]);
+	}
+	for (int i = 0; i < other_hits.size(); i++) {
+		chat_command_filtered.push_back(other_hits[i]);
+	}
+
+	if (chat_command_selected >= chat_command_filtered.size()) {
+		chat_command_selected = 0;
+	}
+	if (chat_command_hint != nullptr) {
+		chat_command_hint->set_visible(!chat_command_filtered.is_empty());
+	}
+
+	for (int i = 0; i < chat_command_filtered.size(); i++) {
+		const Dictionary command = chat_command_filtered[i];
+		PanelContainer *row = memnew(PanelContainer);
+		row->set_name(vformat("ChatCommandRow%d", i));
+		HBoxContainer *line = memnew(HBoxContainer);
+		line->add_theme_constant_override("separation", 8);
+		row->add_child(line);
+
+		Label *name_label = memnew(Label);
+		name_label->set_text("/" + String(command.get("name", "")));
+		name_label->set_custom_minimum_size(Size2(76, 0));
+		name_label->add_theme_font_size_override("font_size", 13);
+		name_label->add_theme_color_override("font_color", kAgentText);
+		name_label->set_mouse_filter(Control::MOUSE_FILTER_IGNORE);
+		line->add_child(name_label);
+
+		Label *detail_label = memnew(Label);
+		detail_label->set_text(String(command.get("detail", "")));
+		detail_label->set_h_size_flags(Control::SIZE_EXPAND_FILL);
+		detail_label->set_clip_text(true);
+		detail_label->set_text_overrun_behavior(TextServer::OVERRUN_TRIM_ELLIPSIS);
+		detail_label->add_theme_font_size_override("font_size", 11);
+		detail_label->add_theme_color_override("font_color", kAgentMuted);
+		detail_label->set_mouse_filter(Control::MOUSE_FILTER_IGNORE);
+		line->add_child(detail_label);
+
+		row->set_mouse_filter(Control::MOUSE_FILTER_STOP);
+		row->connect("gui_input", callable_mp(this, &AgentDock::_on_chat_command_row_input).bind(i));
+		row->connect("mouse_entered", callable_mp(this, &AgentDock::_hover_chat_command).bind(i));
+		chat_command_rows->add_child(row);
+	}
+	_apply_chat_command_selection();
+	if (chat_command_popup != nullptr && chat_command_popup->is_visible()) {
+		_place_chat_command_popup();
+	}
+}
+
+void AgentDock::_apply_chat_command_selection() {
+	if (chat_command_rows == nullptr) {
+		return;
+	}
+	for (int i = 0; i < chat_command_rows->get_child_count(); i++) {
+		PanelContainer *row = Object::cast_to<PanelContainer>(chat_command_rows->get_child(i));
+		if (row == nullptr) {
+			continue;
+		}
+		const bool selected = i == chat_command_selected;
+		Ref<StyleBoxFlat> style = _agent_stylebox(
+				selected ? Color(0.14f, 0.22f, 0.34f, 0.72f) : Color(0, 0, 0, 0),
+				selected ? Color(0.42f, 0.62f, 0.9f, 0.5f) : Color(0, 0, 0, 0),
+				8, 7, selected ? 1 : 0);
+		row->add_theme_style_override("panel", style);
+	}
+}
+
+void AgentDock::_move_chat_command(int p_step) {
+	if (chat_command_filtered.is_empty()) {
+		return;
+	}
+	const int count = chat_command_filtered.size();
+	chat_command_selected = (chat_command_selected + p_step + count) % count;
+	_apply_chat_command_selection();
+}
+
+void AgentDock::_hover_chat_command(int p_index) {
+	if (p_index < 0 || p_index >= chat_command_filtered.size() || p_index == chat_command_selected) {
+		return;
+	}
+	chat_command_selected = p_index;
+	_apply_chat_command_selection();
+}
+
+void AgentDock::_on_chat_command_row_input(const Ref<InputEvent> &p_event, int p_index) {
+	const Ref<InputEventMouseButton> button = p_event;
+	if (button.is_valid() && button->is_pressed() && button->get_button_index() == MouseButton::LEFT) {
+		_run_chat_command(p_index);
+	}
+}
+
+bool AgentDock::_handle_composer_popup_key(const Ref<InputEvent> &p_event) {
+	// Reference wins when both are somehow up: it was opened last by typing.
+	if (chat_reference_popup != nullptr && chat_reference_popup->is_visible()) {
+		const Ref<InputEventKey> key = p_event;
+		if (!key.is_valid() || !key->is_pressed() || key->is_echo()) {
+			return false;
+		}
+		switch (key->get_keycode()) {
+			case Key::UP:
+				_move_chat_reference(-1);
+				return true;
+			case Key::DOWN:
+				_move_chat_reference(1);
+				return true;
+			case Key::ESCAPE:
+				_close_chat_reference_popup();
+				return true;
+			case Key::ENTER:
+			case Key::KP_ENTER:
+			case Key::TAB:
+				_run_chat_reference(chat_reference_selected);
+				return true;
+			default:
+				return false;
+		}
+	}
+	return _handle_chat_command_key(p_event);
+}
+
+bool AgentDock::_handle_chat_command_key(const Ref<InputEvent> &p_event) {
+	if (chat_command_popup == nullptr || !chat_command_popup->is_visible()) {
+		return false;
+	}
+	const Ref<InputEventKey> key = p_event;
+	if (!key.is_valid() || !key->is_pressed() || key->is_echo()) {
+		return false;
+	}
+	switch (key->get_keycode()) {
+		case Key::UP:
+			_move_chat_command(-1);
+			return true;
+		case Key::DOWN:
+			_move_chat_command(1);
+			return true;
+		case Key::ESCAPE:
+			_close_chat_command_popup();
+			return true;
+		case Key::ENTER:
+		case Key::KP_ENTER:
+		case Key::TAB:
+			_run_chat_command(chat_command_selected);
+			return true;
+		default:
+			return false;
+	}
+}
+
+void AgentDock::_run_chat_command(int p_index) {
+	if (p_index < 0 || p_index >= chat_command_filtered.size()) {
+		return;
+	}
+	const Dictionary command = chat_command_filtered[p_index];
+	const String name = String(command.get("name", ""));
+	if (chat_input != nullptr) {
+		chat_input->set_text(String());
+	}
+	_close_chat_command_popup();
+	if (name == "model") {
+		_open_chat_model_popup();
+	} else if (name == "models") {
+		_open_models_dialog();
+	} else if (name == "settings") {
+		_open_settings();
+	} else if (name == "new") {
+		_reset_chat();
+	} else if (name == "plan") {
+		AgentHost *host = AgentHost::get_singleton();
+		if (host != nullptr) {
+			const bool active = bool(host->llm_plan_state(host->chat_active_id()).get("active", false));
+			const Dictionary out = host->llm_set_chat_plan_mode(host->chat_active_id(), !active);
+			if (bool(out.get("ok", false))) {
+				_refresh_chat_plan_chip();
+				if (chat_status != nullptr) {
+					chat_status->set_text(active ? TTR("Plan mode off. The next message executes.")
+												 : TTR("Plan mode on. The next message only plans."));
+				}
+			} else if (chat_status != nullptr) {
+				chat_status->set_text(vformat(TTR("Could not toggle plan mode: %s"), _error_message_label(String(out.get("message", "")))));
+			}
+		}
 	}
 }
 
@@ -11384,15 +13384,25 @@ void AgentDock::_on_chat_reasoning_selected(int p_index) {
 	if (effort.is_empty()) {
 		return;
 	}
+	AgentHost *host = AgentHost::get_singleton();
+	if (host == nullptr) {
+		return;
+	}
+	// G-DSH: pick effort the way dsh does it — as part of one conversation's
+	// model selection. Other chats keep their own choice instead of being
+	// silently reconfigured.
+	const Dictionary applied = host->llm_set_chat_effort(host->chat_active_id(), effort);
+	if (!bool(applied.get("ok", false))) {
+		if (chat_status != nullptr) {
+			chat_status->set_text(String(applied.get("message", TTR("Could not change reasoning effort"))));
+		}
+		return;
+	}
 	EditorSettings *settings = EditorSettings::get_singleton();
 	if (settings != nullptr) {
+		// Remember the last pick so fresh conversations start from it; the
+		// conversation itself already owns the value applied above.
 		settings->set_setting("agent/llm/reasoning_effort", effort);
-	}
-	AgentHost *host = AgentHost::get_singleton();
-	if (host != nullptr) {
-		Dictionary options;
-		options["reasoning_effort"] = effort;
-		host->llm_configure(options);
 	}
 	if (chat_reasoning_hint != nullptr) {
 		chat_reasoning_hint->set_text(vformat(TTR("Current: %s. Automatic follows the provider default."), _reasoning_label(effort)));
@@ -11400,6 +13410,12 @@ void AgentDock::_on_chat_reasoning_selected(int p_index) {
 	if (chat_status != nullptr) {
 		chat_status->set_text(vformat(TTR("Reasoning effort: %s"), _reasoning_label(effort)));
 	}
+	_rebuild_chat_model_effort_menu();
+	if (chat_model_menu_effort_value != nullptr) {
+		chat_model_menu_effort_value->set_text(_reasoning_label(effort));
+	}
+	_close_chat_model_popup();
+	_render_chat_model(host);
 }
 
 void AgentDock::_on_chat_model_selected(int p_index) {
@@ -11410,11 +13426,25 @@ void AgentDock::_on_chat_model_selected(int p_index) {
 	if (host == nullptr) {
 		return;
 	}
-	const String model = String(chat_model_list->get_item_metadata(p_index)).strip_edges();
+	String model = String(chat_model_list->get_item_metadata(p_index)).strip_edges();
+	String route;
+	const Variant raw_meta = chat_model_list->get_item_metadata(p_index);
+	if (raw_meta.get_type() == Variant::DICTIONARY) {
+		const Dictionary meta = raw_meta;
+		route = String(meta.get("provider", "")).strip_edges();
+		model = String(meta.get("model", "")).strip_edges();
+	}
 	if (model.is_empty()) {
 		return;
 	}
-	const Dictionary reply = host->llm_set_chat_model(host->chat_active_id(), model);
+	// One commit per click: provider + model (+ the conversation's effort), the
+	// way dsh's select({provider, model, reasoningEffort}) behaves.
+	Dictionary selection;
+	selection["model"] = model;
+	if (!route.is_empty()) {
+		selection["provider"] = route;
+	}
+	const Dictionary reply = host->llm_select_chat_selection(host->chat_active_id(), selection);
 	if (!bool(reply.get("ok", false))) {
 		chat_model_status->set_text(TTR("Switch failed: ") + _error_message_label(String(reply.get("message", "unknown error"))));
 		return;
@@ -11426,11 +13456,13 @@ void AgentDock::_on_chat_model_selected(int p_index) {
 	if (default_model_label != nullptr) {
 		default_model_label->set_text(model);
 	}
-	if (chat_model_popup != nullptr) {
-		chat_model_popup->hide();
+	_close_chat_model_popup();
+	_rebuild_chat_model_menu();
+	if (chat_model_menu_model_value != nullptr) {
+		chat_model_menu_model_value->set_text(model);
 	}
-	chat_model_button->set_tooltip_text(vformat(TTR("Current chat model: %s\nClick to switch"), model));
 	chat_status->set_text(vformat(TTR("Switched this chat to %s"), model));
+	_render_chat_model(host);
 }
 
 void AgentDock::_open_models_from_chat() {
@@ -11442,6 +13474,7 @@ void AgentDock::_open_models_from_chat() {
 }
 
 void AgentDock::_render_chat_model(AgentHost *p_host) {
+	_refresh_chat_plan_chip();
 	if (p_host == nullptr || chat_model_button == nullptr) {
 		return;
 	}
@@ -11451,16 +13484,42 @@ void AgentDock::_render_chat_model(AgentHost *p_host) {
 	if (model.is_empty()) {
 		model = String(described.get("model", "")).strip_edges();
 	}
-	const String effort = String(described.get("reasoning_effort", "auto")).strip_edges();
+	// G-DSH: effort is per conversation, so the live chat state wins over the
+	// global default and only the latter is used as a fallback.
+	const String effort = String(state.get("reasoning_effort", described.get("reasoning_effort", "auto"))).strip_edges();
 	const String effort_label = _reasoning_label(effort);
-	chat_model_button->set_text(model.is_empty()
-			? TTR("Model: Not Configured")
-			: vformat(TTR("Model: %s"), model));
+	String chip_model = model;
+	const int chip_slash = chip_model.rfind("/");
+	if (chip_slash >= 0 && chip_slash + 1 < chip_model.length()) {
+		chip_model = chip_model.substr(chip_slash + 1);
+	}
+	const String model_label = chip_model.is_empty() ? TTR("Select model") : _shorten(chip_model, 22);
+	chat_model_button->set_text(model);
+	if (chat_model_chip_name != nullptr) {
+		chat_model_chip_name->set_text(model_label);
+	}
+	if (chat_model_chip_effort != nullptr) {
+		chat_model_chip_effort->set_text(effort_label);
+	}
 	chat_model_button->set_tooltip_text(model.is_empty()
 			? TTR("No default model yet; click to choose or open Manage Models to add a provider")
 			: vformat(TTR("Current chat model: %s | thinking %s\nClick to switch; new chats reuse the last choice"), model, effort_label));
+	if (chat_model_menu_model_value != nullptr) {
+		chat_model_menu_model_value->set_text(model.is_empty() ? TTR("Select model") : model);
+	}
+	if (chat_model_menu_effort_value != nullptr) {
+		chat_model_menu_effort_value->set_text(effort_label);
+	}
 	const String phase = String(state.get("phase", "idle"));
 	chat_model_button->set_disabled(phase == "streaming" || phase == "waiting_approval");
+	// dsh surfaces an unroutable route right where the user would read it, and
+	// keeps the seat clickable so the fix is one click away.
+	const String active_route = String(state.get("provider", described.get("provider", ""))).strip_edges();
+	const Dictionary route_state = p_host->llm_route_status(active_route);
+	if (bool(route_state.get("ok", false)) && !bool(route_state.get("routable", true)) && chat_status != nullptr) {
+		chat_status->set_text(vformat(TTR("Provider %s is not routable: %s"),
+				String(route_state.get("display_name", active_route)), String(route_state.get("reason", ""))));
+	}
 }
 
 void AgentDock::_sync_theme_from_settings() {
@@ -11550,27 +13609,32 @@ void AgentDock::_apply_ui_theme(int p_theme, bool p_persist) {
 		Ref<StyleBoxFlat> composer_style = _agent_stylebox(
 				composer_bg,
 				custom ? Color(accent.r, accent.g, accent.b, 0.42f) : kAgentBorder,
-				10, 12, 1);
+				22, 9, 1);
+		composer_style->set_corner_radius_all(22);
 		composer_style->set_shadow_color(custom
-				? Color(accent.r, accent.g, accent.b, 0.12f) : Color(0, 0, 0, 0.28f));
-		composer_style->set_shadow_size(6);
+				? Color(accent.r, accent.g, accent.b, 0.12f) : Color(0, 0, 0, 0.30f));
+		composer_style->set_shadow_size(8);
 		chat_composer->add_theme_style_override("panel", composer_style);
 	}
 
 	if (chat_send != nullptr) {
-		const Color send_bg = custom ? accent.darkened(0.52f) : Color(0.20f, 0.38f, 0.62f);
-		const Color send_bg_hover = custom ? accent.darkened(0.34f) : Color(0.26f, 0.47f, 0.75f);
-		const Color send_bg_pressed = custom ? accent.darkened(0.64f) : Color(0.16f, 0.31f, 0.52f);
-		const Color send_border = custom ? accent.lightened(0.12f) : Color(0.36f, 0.62f, 0.94f);
-		Ref<StyleBoxFlat> send_normal = _agent_stylebox(send_bg, send_border, 8, 10, 1);
+		const Color send_bg = custom ? accent.darkened(0.52f) : Color(0.2549f, 0.4431f, 0.9020f);
+		const Color send_bg_hover = custom ? accent.darkened(0.34f) : Color(0.3451f, 0.5333f, 0.9608f);
+		const Color send_bg_pressed = custom ? accent.darkened(0.64f) : Color(0.1922f, 0.3569f, 0.7608f);
+		const Color send_border = custom ? accent.lightened(0.12f) : Color(0.4157f, 0.6000f, 0.9647f, 0.55f);
+		Ref<StyleBoxFlat> send_normal = _agent_stylebox(send_bg, send_border, 17, 0, 1);
 		send_normal->set_shadow_color(Color(accent.r, accent.g, accent.b, 0.16f));
 		send_normal->set_shadow_size(3);
-		Ref<StyleBoxFlat> send_hover = _agent_stylebox(send_bg_hover, send_border.lightened(0.15f), 8, 10, 1);
+		Ref<StyleBoxFlat> send_hover = _agent_stylebox(send_bg_hover, send_border.lightened(0.15f), 17, 0, 1);
 		send_hover->set_shadow_color(Color(accent.r, accent.g, accent.b, 0.24f));
 		send_hover->set_shadow_size(4);
-		Ref<StyleBoxFlat> send_pressed = _agent_stylebox(send_bg_pressed, send_border.darkened(0.12f), 8, 10, 1);
+		Ref<StyleBoxFlat> send_pressed = _agent_stylebox(send_bg_pressed, send_border.darkened(0.12f), 17, 0, 1);
 		Ref<StyleBoxFlat> send_disabled = _agent_stylebox(
-				Color(0.125f, 0.135f, 0.150f), Color(0.20f, 0.21f, 0.23f), 8, 10, 1);
+				Color(0.20f, 0.22f, 0.26f), Color(0.24f, 0.26f, 0.31f), 17, 0, 1);
+		send_normal->set_corner_radius_all(17);
+		send_hover->set_corner_radius_all(17);
+		send_pressed->set_corner_radius_all(17);
+		send_disabled->set_corner_radius_all(17);
 		chat_send->add_theme_style_override("normal", send_normal);
 		chat_send->add_theme_style_override("hover", send_hover);
 		chat_send->add_theme_style_override("pressed", send_pressed);
@@ -11652,6 +13716,7 @@ void AgentDock::_open_settings() {
 	const Dictionary described = host->llm_describe();
 	provider_model_lists = _load_provider_model_lists();
 	_sync_provider_ui(described);
+	_rebuild_profile_rows();
 	steps_spin->set_value(int(described.get("max_steps", 8)));
 	if (context_spin != nullptr) {
 		context_spin->set_value(int(described.get("context_tokens", 12000)));
@@ -12878,7 +14943,7 @@ String AgentDock::_first_content_line(const String &p_text) const {
 	return String();
 }
 
-String AgentDock::_markdown_to_bbcode(const String &p_text) const {
+String AgentDock::_markdown_to_bbcode(const String &p_text, const Array &p_mentions) {
 	const String text = p_text.replace("\r\n", "\n");
 	const PackedStringArray lines = text.split("\n");
 	String out;
@@ -12912,11 +14977,36 @@ String AgentDock::_markdown_to_bbcode(const String &p_text) const {
 		String formatted;
 		bool bold = false;
 		bool code = false;
+		bool mention = false;
 		for (int i = 0; i < line.length(); i++) {
 			const char32_t ch = line[i];
 			if (ch == '`') {
-				formatted += code ? String("[/code]") : String("[code]");
-				code = !code;
+				if (!code && !p_mentions.is_empty()) {
+					// dsh ui-deliverables resolves an inline-code token only when
+					// it is exactly a produced path, or exactly the basename of
+					// exactly one produced path; a shared basename stays inert
+					// rather than opening the wrong file. The bbcode carries an
+					// index so no path character can break the markup.
+					const int close = line.find(String("`"), i + 1);
+					const String token = close > i ? line.substr(i + 1, close - i - 1) : String();
+					const int target = _mention_target(token, p_mentions);
+					if (target >= 0) {
+						const int index = chat_mention_targets.size();
+						chat_mention_targets.push_back(String(p_mentions[target]));
+						formatted += "[url=" + itos(index) + "]";
+						mention = true;
+						code = true;
+						continue;
+					}
+				}
+				if (mention) {
+					formatted += "[/url]";
+					mention = false;
+					code = false;
+				} else {
+					formatted += code ? String("[/code]") : String("[code]");
+					code = !code;
+				}
 				continue;
 			}
 			if (!code && ch == '*' && i + 1 < line.length() && line[i + 1] == '*') {
@@ -12934,7 +15024,9 @@ String AgentDock::_markdown_to_bbcode(const String &p_text) const {
 		if (bold) {
 			formatted += "[/b]";
 		}
-		if (code) {
+		if (mention) {
+			formatted += "[/url]";
+		} else if (code) {
 			formatted += "[/code]";
 		}
 		out += formatted + "\n";
@@ -12943,6 +15035,37 @@ String AgentDock::_markdown_to_bbcode(const String &p_text) const {
 		out += "[/code]\n";
 	}
 	return out.strip_edges();
+}
+
+int AgentDock::_mention_target(const String &p_token, const Array &p_paths) const {
+	if (p_token.is_empty()) {
+		return -1;
+	}
+	const int exact = p_paths.find(p_token);
+	if (exact >= 0) {
+		return exact;
+	}
+	int basename_match = -1;
+	for (int i = 0; i < p_paths.size(); i++) {
+		if (String(p_paths[i]).get_file() != p_token) {
+			continue;
+		}
+		if (basename_match >= 0) {
+			// Two produced paths share this basename; a mention that guessed
+			// between them could open the wrong file, so it stays inert.
+			return -1;
+		}
+		basename_match = i;
+	}
+	return basename_match;
+}
+
+void AgentDock::_on_chat_mention_clicked(const Variant &p_meta) {
+	const int index = int(p_meta);
+	if (index < 0 || index >= chat_mention_targets.size()) {
+		return;
+	}
+	_open_artifact(chat_mention_targets[index]);
 }
 
 void AgentDock::_on_team_activity_input(const Ref<InputEvent> &p_event, const String &p_key) {
@@ -14977,17 +17100,22 @@ Dictionary AgentDock::_artifact_receipt(const Dictionary &p_state, const Array &
 				item["size"] = String::humanize_size(uint64_t(size));
 			}
 			files.push_back(item);
-			if (files.size() >= 6) {
-				break;
-			}
 		}
 		if (files.is_empty()) {
 			return out;
 		}
+		// The row under the answer lists six and counts the rest. The receipt
+		// card keeps the same six rows so it cannot bury the answer, but its
+		// badge states the true total so the two never disagree.
+		const int total_files = files.size();
+		Array shown_files;
+		for (int i = 0; i < MIN(6, total_files); i++) {
+			shown_files.push_back(files[i]);
+		}
 		out["kind"] = "artifacts";
 		out["title"] = TTR("Artifacts from this run");
-		out["files"] = files;
-		out["summary"] = vformat(TTR("%d files written"), files.size());
+		out["files"] = shown_files;
+		out["summary"] = vformat(TTR("%d files written"), total_files);
 		return out;
 	}
 	for (int i = 0; i < resources.size(); i++) {
@@ -15031,9 +17159,6 @@ Dictionary AgentDock::_artifact_receipt(const Dictionary &p_state, const Array &
 			}
 		}
 		files.push_back(item);
-		if (files.size() >= 6) {
-			break;
-		}
 	}
 	if (files.is_empty()) {
 		return out;
@@ -15044,12 +17169,18 @@ Dictionary AgentDock::_artifact_receipt(const Dictionary &p_state, const Array &
 			staged_count++;
 		}
 	}
+	// Same rule as the row below the answer: six rows, true count in the badge.
+	const int total_files = files.size();
+	Array shown_files;
+	for (int i = 0; i < MIN(6, total_files); i++) {
+		shown_files.push_back(files[i]);
+	}
 	out["kind"] = "artifacts";
 	out["title"] = TTR("Artifacts from this run");
-	out["files"] = files;
+	out["files"] = shown_files;
 	out["summary"] = staged_count > 0
-			? vformat(TTR("%d files | %d waiting for review"), files.size(), staged_count)
-			: vformat(TTR("%d files written"), files.size());
+			? vformat(TTR("%d files | %d waiting for review"), total_files, staged_count)
+			: vformat(TTR("%d files written"), total_files);
 	return out;
 }
 
@@ -15077,6 +17208,70 @@ void AgentDock::_render_cards(const Array &p_cards) {
 		child->queue_free();
 	}
 	artifact_receipt_card = nullptr;
+	// dsh ui-deliverables closes the answer with one scannable row of the files
+	// this turn produced, separate from the receipt card. The declaration rides
+	// each tool card (intent + locations), so a read, a delete and a failed call
+	// contribute nothing, and a file written and then edited is one entry.
+	Array produced_paths;
+	Vector<String> produced_seen;
+	for (int i = 0; i < p_cards.size(); i++) {
+		if (p_cards[i].get_type() != Variant::DICTIONARY) {
+			continue;
+		}
+		const Dictionary card = p_cards[i];
+		if (String(card.get("kind", "")) != "tool" || String(card.get("intent", "")) != "edit" ||
+				String(card.get("status", "")) != "ok") {
+			continue;
+		}
+		const Array locations = card.get("locations", Array());
+		for (int location_index = 0; location_index < locations.size(); location_index++) {
+			const String path = String(locations[location_index]);
+			if (path.is_empty() || produced_seen.has(path) || !FileAccess::exists(path)) {
+				continue;
+			}
+			produced_seen.push_back(path);
+			produced_paths.push_back(path);
+		}
+	}
+	// Transcripts written before the declaration existed carry no intent or
+	// locations. Rebuilding a receipt from the artifact card keeps those turns
+	// readable instead of dropping the only evidence that files were produced.
+	chat_mention_targets.clear();
+	// dsh resolves a mention inside one turn's closing answer against that turn
+	// only, so a token cannot open a file a different turn wrote. A user card
+	// opens the group here.
+	HashMap<int, Array> turn_produced;
+	{
+		int turn = 0;
+		for (int i = 0; i < p_cards.size(); i++) {
+			if (p_cards[i].get_type() != Variant::DICTIONARY) {
+				continue;
+			}
+			const Dictionary card = p_cards[i];
+			const String kind = String(card.get("kind", ""));
+			if (kind == "message" && String(card.get("role", "")) == "user") {
+				turn++;
+				continue;
+			}
+			if (kind != "tool" || String(card.get("intent", "")) != "edit" ||
+					String(card.get("status", "")) != "ok") {
+				continue;
+			}
+			const Array locations = card.get("locations", Array());
+			if (locations.is_empty()) {
+				continue;
+			}
+			Array &bucket = turn_produced[turn];
+			for (int location_index = 0; location_index < locations.size(); location_index++) {
+				const String path = String(locations[location_index]);
+				if (!path.is_empty() && !bucket.has(path) && FileAccess::exists(path)) {
+					bucket.push_back(path);
+				}
+			}
+		}
+	}
+	Array receipt_paths;
+	int render_turn = 0;
 	for (int i = 0; i < p_cards.size(); i++) {
 		if (p_cards[i].get_type() != Variant::DICTIONARY) {
 			continue;
@@ -15090,6 +17285,9 @@ void AgentDock::_render_cards(const Array &p_cards) {
 		const Dictionary args = card.get("args", Dictionary());
 		const String call_id = String(card.get("call_id", ""));
 		const bool collapsed = bool(card.get("collapsed", false));
+		if (kind == "message" && role == "user") {
+			render_turn++;
+		}
 		if (kind == "artifacts") {
 			PanelContainer *artifact_panel = memnew(PanelContainer);
 			artifact_panel->set_name("ArtifactReceipt");
@@ -15149,6 +17347,9 @@ void AgentDock::_render_cards(const Array &p_cards) {
 				}
 				const Dictionary file = files[f];
 				const String path = String(file.get("path", ""));
+				if (!path.is_empty() && !receipt_paths.has(path)) {
+					receipt_paths.push_back(path);
+				}
 				HBoxContainer *file_row = memnew(HBoxContainer);
 				file_row->add_theme_constant_override("separation", 7);
 				artifact_box->add_child(file_row);
@@ -15905,7 +18106,19 @@ void AgentDock::_render_cards(const Array &p_cards) {
 					content_label->add_theme_style_override("normal", rich_style);
 					content_label->add_theme_style_override("focus", rich_style);
 					content_label->set_use_bbcode(true);
-					content_label->set_text(_markdown_to_bbcode(body));
+					// dsh chatFileMentions: an inline-code token in the closing
+					// answer opens the file it names. Only assistant prose
+					// resolves mentions, and only against this turn's files.
+					Array turn_mentions;
+					if (is_assistant_message) {
+						const Array *bucket = turn_produced.getptr(render_turn);
+						if (bucket != nullptr) {
+							turn_mentions = *bucket;
+						}
+					}
+					content_label->set_text(_markdown_to_bbcode(body, turn_mentions));
+					content_label->set_meta_underline(false);
+					content_label->connect("meta_clicked", callable_mp(this, &AgentDock::_on_chat_mention_clicked));
 					content_label->set_fit_content(true);
 					content_label->set_scroll_active(false);
 					content_label->set_selection_enabled(true);
@@ -15957,6 +18170,72 @@ void AgentDock::_render_cards(const Array &p_cards) {
 				preview->connect("pressed", callable_mp(this, &AgentDock::_open_card_details).bind(card));
 				inner->add_child(preview);
 			}
+		}
+	}
+	if (produced_paths.is_empty()) {
+		produced_paths = receipt_paths;
+	}
+	// DSH ui-deliverables turn tail: "Produced" plus one chip per file, capped
+	// at six with an overflow count, each chip opening the file like the card
+	// rows do.
+	if (!produced_paths.is_empty() && !chat_raw_visible) {
+		HBoxContainer *deliverable_row = memnew(HBoxContainer);
+		deliverable_row->set_name("ChatDeliverablesRow");
+		deliverable_row->add_theme_constant_override("separation", 8);
+		deliverable_row->set_alignment(BoxContainer::ALIGNMENT_BEGIN);
+		chat_cards->add_child(deliverable_row);
+
+		Label *deliverable_label = memnew(Label);
+		deliverable_label->set_name("ChatDeliverablesLabel");
+		deliverable_label->set_text(TTR("Produced"));
+		deliverable_label->add_theme_font_size_override("font_size", 12);
+		deliverable_label->add_theme_color_override("font_color", kAgentMuted);
+		deliverable_label->set_vertical_alignment(VERTICAL_ALIGNMENT_CENTER);
+		deliverable_row->add_child(deliverable_label);
+
+		HBoxContainer *chip_row = memnew(HBoxContainer);
+		chip_row->add_theme_constant_override("separation", 6);
+		deliverable_row->add_child(chip_row);
+
+		const int shown = MIN(6, produced_paths.size());
+		for (int p = 0; p < shown; p++) {
+			const String path = String(produced_paths[p]);
+			Button *chip = memnew(Button);
+			chip->set_name(vformat("ChatDeliverable%d", p));
+			// dsh caps each chip at 320px and ellipsizes the tail, so one long
+			// filename cannot push the row past the dock. Buttons have no max
+			// width here, so the same cap is applied to the text.
+			const String file_name = path.get_file();
+			const int kChipChars = 34;
+			chip->set_text(file_name.length() > kChipChars
+					? file_name.substr(0, kChipChars - 1) + String::utf8("…")
+					: file_name);
+			chip->set_tooltip_text(path);
+			chip->set_clip_text(true);
+			chip->set_text_overrun_behavior(TextServer::OVERRUN_TRIM_ELLIPSIS);
+			chip->set_flat(true);
+			chip->set_focus_mode(Control::FOCUS_ALL);
+			chip->set_custom_minimum_size(Size2(0, 22));
+			chip->add_theme_font_size_override("font_size", 11);
+			chip->add_theme_color_override("font_color", kAgentMuted);
+			chip->add_theme_color_override("font_hover_color", kAgentText);
+			Ref<StyleBoxFlat> chip_style = _agent_stylebox(Color(0.16f, 0.20f, 0.26f, 0.55f),
+					Color(0.30f, 0.40f, 0.52f, 0.30f), 6, 6, 1);
+			chip->add_theme_style_override("normal", chip_style);
+			Ref<StyleBoxFlat> chip_hover = _agent_stylebox(Color(0.22f, 0.28f, 0.36f, 0.75f),
+					Color(0.42f, 0.56f, 0.72f, 0.50f), 6, 6, 1);
+			chip->add_theme_style_override("hover", chip_hover);
+			chip->connect("pressed", callable_mp(this, &AgentDock::_open_artifact).bind(path));
+			chip_row->add_child(chip);
+		}
+		if (produced_paths.size() > shown) {
+			Label *more = memnew(Label);
+			more->set_name("ChatDeliverablesMore");
+			more->set_text(vformat(TTR("+%d more"), produced_paths.size() - shown));
+			more->add_theme_font_size_override("font_size", 11);
+			more->add_theme_color_override("font_color", kAgentMuted);
+			more->set_vertical_alignment(VERTICAL_ALIGNMENT_CENTER);
+			chip_row->add_child(more);
 		}
 	}
 	_scroll_chat_to_bottom();
@@ -16362,6 +18641,7 @@ void AgentDock::_render_chat(AgentHost *p_host) {
 	const bool busy = phase == "streaming" || phase == "waiting_approval";
 	chat_send->set_disabled(busy);
 	chat_cancel->set_disabled(!busy);
+	chat_cancel->set_visible(busy);
 	chat_select->set_disabled(false);
 	chat_reset->set_disabled(false);
 	if (chat_delete != nullptr) {

@@ -206,6 +206,10 @@ private:
 	bool summary_only = false;
 	bool summary_turn_used = false;
 	int dropped_summary_tool_calls = 0;
+	// DSH plan mode: while the chat is planning, the request carries no tools at
+	// all (stronger than a deny preference, and it leaves the user's saved
+	// preferences untouched). Prompt text still asks for a plan, not execution.
+	bool plan_only = false;
 	// Consecutive turns that died on max_tokens without a usable answer. Reset by
 	// every completed tool round, because that is real progress.
 	int truncation_streak = 0;

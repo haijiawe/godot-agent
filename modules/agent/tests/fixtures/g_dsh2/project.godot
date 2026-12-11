@@ -1,0 +1,6 @@
+[application]
+config/name="g-dsh2"
+config/features=PackedStringArray("4.8")
+
+[editor_plugins]
+enabled=PackedStringArray("res://addons/probe/plugin.cfg")

@@ -65,6 +65,15 @@ func _save_shot(window: Window, path: String, marker: String) -> void:
 	_check(image != null and image.save_png(path) == OK, marker, path)
 
 
+func _save_view_shot(path: String, marker: String) -> void:
+	if path.is_empty():
+		return
+	await get_tree().process_frame
+	await get_tree().process_frame
+	var image := base.get_viewport().get_texture().get_image()
+	_check(image != null and image.save_png(path) == OK, marker, path)
+
+
 func _active_chat(host: Object) -> String:
 	return String(host.llm_chats().get("active_id", ""))
 
@@ -122,6 +131,11 @@ func _run() -> void:
 	_check(models_dialog != null, "models_dialog_present")
 	_check(model_list != null, "model_list_present")
 	_check(not model_list.is_visible_in_tree(), "model_list_hidden_in_settings")
+	# The dsh-style manager renders rows in a scroll panel; the legacy ItemList
+	# stays in the tree as the indexable model source but is intentionally hidden.
+	await get_tree().process_frame
+	var model_rows := models_dialog.find_child("LLMModelRowsBox", true, false) as Control
+	_check(model_rows != null and model_rows.get_child_count() > 0, "model_list_visible_in_dialog", model_rows.get_child_count() if model_rows != null else -1)
 	_check(manage_button != null and manage_button.is_visible_in_tree(), "settings_access_only")
 
 	if key_edit != null:
@@ -133,7 +147,6 @@ func _run() -> void:
 	await get_tree().process_frame
 	await get_tree().process_frame
 	_check(models_dialog.visible, "models_dialog_opened")
-	_check(model_list.is_visible_in_tree(), "model_list_visible_in_dialog")
 
 	fetch_models.pressed.emit()
 	var fetched_status := await _wait_fetch(model_status)
@@ -174,13 +187,13 @@ func _run() -> void:
 	chat_button.pressed.emit()
 	for i in range(3):
 		await get_tree().process_frame
-	var popup := base.find_child("ChatModelPopup", true, false) as PopupPanel
+	var popup := base.find_child("ChatModelPopup", true, false) as Control
 	var search := base.find_child("ChatModelSearch", true, false) as LineEdit
 	var chat_list := base.find_child("ChatModelList", true, false) as ItemList
 	_check(popup != null and popup.visible, "chat_popup_visible")
 	_check(search != null and chat_list != null, "chat_popup_controls")
 	_check(chat_list.get_item_count() >= 3, "chat_popup_catalog", chat_list.get_item_count())
-	await _save_shot(popup, _cmdline_value("--g173-chat-shot="), "chat_shot_saved")
+	await _save_view_shot(_cmdline_value("--g173-chat-shot="), "chat_shot_saved")
 
 	search.text = "model-c"
 	search.text_changed.emit(search.text)
@@ -214,6 +227,34 @@ func _run() -> void:
 			_check(String(item.get("model", "")) == "g173-model-c", "chat_metadata_first", item)
 		if String(item.get("id", "")) == second_chat:
 			_check(String(item.get("model", "")) == "g173-model-b", "chat_metadata_second", item)
+
+	# G-DSH: reasoning effort is a per-conversation choice, the same way dsh
+	# submits {provider, model, reasoningEffort} together per session. Changing
+	# one conversation must never reconfigure another.
+	var effort_first: Dictionary = host.llm_set_chat_effort(first_chat, "high")
+	_check(bool(effort_first.get("ok", false)), "effort_set_first", effort_first)
+	_check(String(host.llm_state_chat(first_chat).get("reasoning_effort", "")) == "high", "effort_first_high")
+	var effort_second: Dictionary = host.llm_set_chat_effort(second_chat, "low")
+	_check(bool(effort_second.get("ok", false)), "effort_set_second", effort_second)
+	_check(String(host.llm_state_chat(first_chat).get("reasoning_effort", "")) == "high", "effort_first_isolated")
+	_check(String(host.llm_state_chat(second_chat).get("reasoning_effort", "")) == "low", "effort_second_low")
+	for i in range(3):
+		await get_tree().process_frame
+	var chip_effort := base.find_child("ChatModelChipEffort", true, false) as Label
+	var chip_text := chip_effort.get_text() if chip_effort != null else ""
+	_check([TranslationServer.translate("Fast"), "Fast", "快速"].has(chip_text), "composer_chip_shows_chat_effort", chip_text)
+	var switched: Dictionary = host.llm_select_chat(first_chat)
+	_check(bool(switched.get("ok", false)), "chat_switch_back", switched)
+	for i in range(3):
+		await get_tree().process_frame
+	chip_effort = base.find_child("ChatModelChipEffort", true, false) as Label
+	chip_text = chip_effort.get_text() if chip_effort != null else ""
+	_check([TranslationServer.translate("Deep"), "Deep", "深入"].has(chip_text), "composer_chip_follows_chat", chip_text)
+	var effort_meta := {}
+	for item in host.llm_chats().get("chats", []):
+		if String(item.get("id", "")) == first_chat:
+			effort_meta = item
+	_check(String(effort_meta.get("reasoning_effort", "")) == "high", "effort_metadata_first", effort_meta)
 
 	_finish(0 if failures.is_empty() else 1)
 

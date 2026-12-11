@@ -21,12 +21,24 @@ class ChatStore {
 		// agent/llm/model default", which is also what new conversations start
 		// with until the user picks a model in the composer.
 		String model;
+		// G-DSH2: the route (provider profile) that supplies this conversation's
+		// model. Empty means "the editor's active route". Model and provider are
+		// chosen together, the way dsh selects {provider, model} per session.
+		String provider;
+		// G-DSH: reasoning effort belongs to the conversation, exactly like the
+		// model. Empty means "inherit agent/llm/reasoning_effort".
+		String reasoning_effort;
 		Array roles;
 		uint64_t created_ms = 0;
 		uint64_t updated_ms = 0;
 		Array messages;
 		Array approvals;
 		Dictionary tool_preferences;
+		// DSH plan mode: the conversation plans without executing. The stored
+		// preferences are the ones to restore when the mode is turned off, so a
+		// deny-all sweep never becomes the user's permanent preference set.
+		bool plan_mode = false;
+		Dictionary plan_mode_preferences;
 		// G164: durable team memory for this conversation. It stores a bounded
 		// task history; live subagent objects are never serialized.
 		Dictionary team;
@@ -57,6 +69,7 @@ class ChatStore {
 	static bool _archive_chats(const Array &p_chats);
 	static String _title_from_messages(const Array &p_messages);
 	static Array _sanitize_roles(const Array &p_roles);
+	static String _sanitize_effort(const String &p_effort);
 	static Array _sanitize_messages(const Array &p_messages);
 	static Array _sanitize_approvals(const Array &p_approvals);
 	static Dictionary _sanitize_tool_preferences(const Dictionary &p_preferences);
@@ -76,6 +89,10 @@ public:
 	String active_title() const;
 	String title_of(const String &p_id) const;
 	String model_of(const String &p_id) const;
+	String provider_of(const String &p_id) const;
+	String reasoning_effort_of(const String &p_id) const;
+	bool plan_mode_of(const String &p_id) const;
+	void set_plan_mode(const String &p_id, bool p_enabled);
 	String role_of(const String &p_id) const;
 	Array roles_of(const String &p_id) const;
 	String active_role() const;
@@ -92,6 +109,9 @@ public:
 	bool select_chat(const String &p_id);
 	bool rename_chat(const String &p_id, const String &p_title);
 	bool set_model(const String &p_id, const String &p_model);
+	bool set_provider(const String &p_id, const String &p_provider);
+	bool set_selection(const String &p_id, const String &p_provider, const String &p_model, const String &p_effort);
+	bool set_reasoning_effort(const String &p_id, const String &p_effort);
 	bool set_role(const String &p_id, const String &p_role);
 	bool set_roles(const String &p_id, const Array &p_roles);
 	bool delete_chat(const String &p_id);

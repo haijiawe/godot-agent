@@ -200,6 +200,11 @@ bool ChatStore::_load_from(const String &p_path) {
 			if (chat.model.length() > kMaxModelChars) {
 				chat.model = chat.model.substr(0, kMaxModelChars);
 			}
+			chat.reasoning_effort = _sanitize_effort(String(item.get("reasoning_effort", String())));
+			chat.provider = String(item.get("provider", String())).strip_edges();
+			if (chat.provider.length() > 64) {
+				chat.provider = chat.provider.substr(0, 64);
+			}
 			const Variant raw_roles = item.get("roles", Variant());
 			if (raw_roles.get_type() == Variant::ARRAY) {
 				const Array stored_roles = raw_roles;
@@ -230,6 +235,11 @@ bool ChatStore::_load_from(const String &p_path) {
 			const Variant raw_team = item.get("team", Variant());
 			if (raw_team.get_type() == Variant::DICTIONARY) {
 				chat.team = _sanitize_team(raw_team);
+			}
+			chat.plan_mode = bool(item.get("plan_mode", false));
+			const Variant raw_plan_preferences = item.get("plan_mode_preferences", Variant());
+			if (raw_plan_preferences.get_type() == Variant::DICTIONARY) {
+				chat.plan_mode_preferences = _sanitize_tool_preferences(raw_plan_preferences);
 			}
 			chats.push_back(chat);
 		}
@@ -561,6 +571,16 @@ Array ChatStore::_sanitize_roles(const Array &p_roles) {
 	return out;
 }
 
+String ChatStore::_sanitize_effort(const String &p_effort) {
+	const String effort = p_effort.strip_edges().to_lower();
+	if (effort == "low" || effort == "medium" || effort == "high" || effort == "auto") {
+		return effort;
+	}
+	// Unknown values fall back to "inherit the global default" instead of
+	// persisting a typo that would silently pin the wrong effort.
+	return String();
+}
+
 Array ChatStore::_sanitize_messages(const Array &p_messages) {
 	Array out;
 	bool system_seen = false;
@@ -805,6 +825,8 @@ Dictionary ChatStore::_chat_meta(const Chat &p_chat) const {
 	out["id"] = p_chat.id;
 	out["title"] = p_chat.title;
 	out["model"] = p_chat.model;
+	out["reasoning_effort"] = p_chat.reasoning_effort;
+	out["provider"] = p_chat.provider;
 	out["role"] = p_chat.roles.is_empty() ? String() : String(p_chat.roles[0]);
 	out["roles"] = p_chat.roles.duplicate(true);
 	out["created"] = int64_t(p_chat.created_ms);
@@ -812,6 +834,7 @@ Dictionary ChatStore::_chat_meta(const Chat &p_chat) const {
 	out["message_count"] = p_chat.messages.size();
 	out["approval_count"] = p_chat.approvals.size();
 	out["preference_count"] = p_chat.tool_preferences.size();
+	out["plan_mode"] = p_chat.plan_mode;
 	const Variant team_tasks = p_chat.team.get("tasks", Variant());
 	out["team_task_count"] = team_tasks.get_type() == Variant::ARRAY ? Array(team_tasks).size() : 0;
 	out["active"] = p_chat.id == active_chat_id;
@@ -823,6 +846,8 @@ Dictionary ChatStore::_chat_public(const Chat &p_chat) const {
 	out["messages"] = p_chat.messages.duplicate(true);
 	out["approvals"] = p_chat.approvals.duplicate(true);
 	out["tool_preferences"] = p_chat.tool_preferences.duplicate(true);
+	out["plan_mode"] = p_chat.plan_mode;
+	out["plan_mode_preferences"] = p_chat.plan_mode_preferences.duplicate(true);
 	out["team"] = p_chat.team.duplicate(true);
 	return out;
 }
@@ -855,8 +880,44 @@ String ChatStore::model_of(const String &p_id) const {
 	return chat == nullptr ? String() : chat->model;
 }
 
-String ChatStore::role_of(const String &p_id) const {
+String ChatStore::provider_of(const String &p_id) const {
 	const Chat *chat = _find(p_id);
+	return chat == nullptr ? String() : chat->provider;
+}
+
+String ChatStore::reasoning_effort_of(const String &p_id) const {
+	const Chat *chat = _find(p_id);
+	return chat == nullptr ? String() : chat->reasoning_effort;
+}
+
+bool ChatStore::plan_mode_of(const String &p_id) const {
+	const Chat *chat = _find(p_id);
+	return chat != nullptr && chat->plan_mode;
+}
+
+void ChatStore::set_plan_mode(const String &p_id, bool p_enabled) {
+	Chat *chat = _find(p_id);
+	if (chat == nullptr) {
+		return;
+	}
+	if (p_enabled) {
+		if (!chat->plan_mode) {
+			// Remember what the user had before the sweep, once per entry.
+			chat->plan_mode_preferences = chat->tool_preferences.duplicate(true);
+		}
+		chat->plan_mode = true;
+	} else {
+		if (chat->plan_mode) {
+			chat->tool_preferences = chat->plan_mode_preferences.duplicate(true);
+			chat->plan_mode_preferences = Dictionary();
+		}
+		chat->plan_mode = false;
+	}
+	chat->updated_ms = _now_ms();
+	save();
+}
+
+String ChatStore::role_of(const String &p_id) const {	const Chat *chat = _find(p_id);
 	return chat == nullptr || chat->roles.is_empty() ? String() : String(chat->roles[0]);
 }
 
@@ -971,6 +1032,65 @@ bool ChatStore::set_model(const String &p_id, const String &p_model) {
 		return true;
 	}
 	chat->model = model;
+	_touch(*chat);
+	save();
+	return true;
+}
+
+bool ChatStore::set_reasoning_effort(const String &p_id, const String &p_effort) {
+	Chat *chat = _find(p_id);
+	if (chat == nullptr) {
+		return false;
+	}
+	const String effort = _sanitize_effort(p_effort);
+	if (chat->reasoning_effort == effort) {
+		return true;
+	}
+	chat->reasoning_effort = effort;
+	_touch(*chat);
+	save();
+	return true;
+}
+
+bool ChatStore::set_provider(const String &p_id, const String &p_provider) {
+	Chat *chat = _find(p_id);
+	if (chat == nullptr) {
+		return false;
+	}
+	String provider = p_provider.strip_edges();
+	if (provider.length() > 64) {
+		provider = provider.substr(0, 64);
+	}
+	if (chat->provider == provider) {
+		return true;
+	}
+	chat->provider = provider;
+	_touch(*chat);
+	save();
+	return true;
+}
+
+bool ChatStore::set_selection(const String &p_id, const String &p_provider, const String &p_model, const String &p_effort) {
+	Chat *chat = _find(p_id);
+	if (chat == nullptr) {
+		return false;
+	}
+	String provider = p_provider.strip_edges();
+	if (provider.length() > 64) {
+		provider = provider.substr(0, 64);
+	}
+	String model = p_model.strip_edges();
+	if (model.length() > kMaxModelChars) {
+		model = model.substr(0, kMaxModelChars);
+	}
+	const String effort = _sanitize_effort(p_effort);
+	if (chat->provider == provider && chat->model == model && chat->reasoning_effort == effort) {
+		return true;
+	}
+	// One write for the whole triple, the way dsh commits a selection atomically.
+	chat->provider = provider;
+	chat->model = model;
+	chat->reasoning_effort = effort;
 	_touch(*chat);
 	save();
 	return true;

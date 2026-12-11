@@ -64,6 +64,15 @@ MARKERS = (
     "first_chat_isolated",
     "chat_metadata_first",
     "chat_metadata_second",
+    "effort_set_first",
+    "effort_first_high",
+    "effort_set_second",
+    "effort_first_isolated",
+    "effort_second_low",
+    "composer_chip_shows_chat_effort",
+    "chat_switch_back",
+    "composer_chip_follows_chat",
+    "effort_metadata_first",
 )
 
 

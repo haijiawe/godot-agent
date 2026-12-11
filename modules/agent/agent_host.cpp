@@ -709,6 +709,17 @@ void AgentHost::_read_cmdline() {
 	capabilities = CapabilitySet::from_tier(host_tier);
 }
 
+#ifdef TOOLS_ENABLED
+// Forward declarations for the provider-profile helpers defined further down.
+namespace {
+bool _route_id_valid(const String &p_route);
+Dictionary _providers_storage_dup(EditorSettings *p_settings);
+Array _profile_models(const Dictionary &p_profile);
+Dictionary _profile_status(const Dictionary &p_profile, const String &p_route);
+Dictionary _profile_options(const Dictionary &p_profile, const String &p_route);
+} // namespace
+#endif
+
 LlmAgent *AgentHost::_llm_for_chat(const String &p_chat_id, bool p_create) {
 	for (const KeyValue<String, LlmAgent *> &E : llm_agents) {
 		if (E.key == p_chat_id && E.value != nullptr) {
@@ -729,6 +740,24 @@ LlmAgent *AgentHost::_llm_for_chat(const String &p_chat_id, bool p_create) {
 	if (!llm_config_cache.is_empty()) {
 		agent->configure(llm_config_cache);
 	}
+	// G-DSH2: a conversation may pin its own provider route. Re-applying the
+	// route profile here is what lets two chats talk to two different endpoints
+	// in the same editor session.
+#ifdef TOOLS_ENABLED
+	const String chat_provider = chat_store.provider_of(p_chat_id);
+	if (!chat_provider.is_empty()) {
+		EditorSettings *settings = EditorSettings::get_singleton();
+		if (settings != nullptr) {
+			const Dictionary storage = _providers_storage_dup(settings);
+			if (storage.has(chat_provider) && storage[chat_provider].get_type() == Variant::DICTIONARY) {
+				Dictionary route_options = _profile_options(Dictionary(storage[chat_provider]), chat_provider);
+				if (!route_options.is_empty()) {
+					agent->configure(route_options);
+				}
+			}
+		}
+	}
+#endif
 	// G173: the conversation owns its model choice. New chats start empty and
 	// inherit the global default (which is updated to the last explicit pick),
 	// while an existing chat restores its own model across editor restarts.
@@ -737,6 +766,12 @@ LlmAgent *AgentHost::_llm_for_chat(const String &p_chat_id, bool p_create) {
 		Dictionary model_option;
 		model_option["model"] = chat_model;
 		agent->configure(model_option);
+	}
+	const String chat_effort = chat_store.reasoning_effort_of(p_chat_id);
+	if (!chat_effort.is_empty()) {
+		Dictionary effort_option;
+		effort_option["reasoning_effort"] = chat_effort;
+		agent->configure(effort_option);
 	}
 	agent->load_messages(chat_store.messages_of(p_chat_id), chat_store.approvals_of(p_chat_id), p_chat_id);
 	return agent;
@@ -1807,6 +1842,125 @@ void AgentHost::_load_team_policy() {
 	}
 }
 
+namespace {
+
+// G-DSH2: dsh stores provider profiles under providers.<route> and validates
+// the route with ^[a-z][a-z0-9]*(-[a-z0-9]+)*$. The same rule is enforced here
+// so a saved profile is addressable from settings, the menu, and the CLI alike.
+bool _route_id_valid(const String &p_route) {
+	if (p_route.is_empty() || p_route.length() > 40) {
+		return false;
+	}
+	if (p_route[0] < 'a' || p_route[0] > 'z') {
+		return false;
+	}
+	bool prev_dash = false;
+	for (int i = 1; i < p_route.length(); i++) {
+		const char32_t c = p_route[i];
+		if ((c >= 'a' && c <= 'z') || (c >= '0' && c <= '9')) {
+			prev_dash = false;
+			continue;
+		}
+		if (c == '-' && !prev_dash) {
+			prev_dash = true;
+			continue;
+		}
+		return false;
+	}
+	return !prev_dash;
+}
+
+Dictionary _providers_storage_dup(EditorSettings *p_settings) {
+	if (p_settings == nullptr || !p_settings->has_setting("agent/llm/providers")) {
+		return Dictionary();
+	}
+	const Variant value = p_settings->get_setting("agent/llm/providers");
+	if (value.get_type() != Variant::DICTIONARY) {
+		return Dictionary();
+	}
+	return Dictionary(value).duplicate(true);
+}
+
+String _active_route_of(EditorSettings *p_settings) {
+	if (p_settings == nullptr || !p_settings->has_setting("agent/llm/active_route")) {
+		return String();
+	}
+	return String(p_settings->get_setting("agent/llm/active_route")).strip_edges();
+}
+
+Array _profile_models(const Dictionary &p_profile) {
+	Array out;
+	const Variant raw = p_profile.get("models", Variant());
+	if (raw.get_type() == Variant::ARRAY) {
+		const Array models = raw;
+		for (int i = 0; i < models.size(); i++) {
+			if (models[i].get_type() != Variant::STRING) {
+				continue;
+			}
+			const String model = String(models[i]).strip_edges();
+			if (!model.is_empty()) {
+				out.push_back(model);
+			}
+		}
+	}
+	return out;
+}
+
+// A profile is routable when a request could actually leave the machine: a
+// concrete http(s) endpoint, a model, and whatever credential the provider needs.
+Dictionary _profile_status(const Dictionary &p_profile, const String &p_route) {
+	Dictionary out;
+	const String endpoint = String(p_profile.get("endpoint", "")).strip_edges();
+	const String model = String(p_profile.get("model", "")).strip_edges();
+	const String key = String(p_profile.get("api_key", "")).strip_edges();
+	const String key_env = String(p_profile.get("api_key_env", "")).strip_edges();
+	const bool key_required = bool(p_profile.get("api_key_required", true));
+	Array models = _profile_models(p_profile);
+	if (!model.is_empty() && !models.has(model)) {
+		models.push_front(model);
+	}
+	String reason;
+	if (endpoint.is_empty() || (!endpoint.begins_with("http://") && !endpoint.begins_with("https://"))) {
+		reason = TTR("Set an http(s) API base URL for this provider.");
+	} else if (model.is_empty()) {
+		reason = TTR("Pick a model for this provider.");
+	} else if (key_required && key.is_empty() && key_env.is_empty()) {
+		reason = TTR("Add an API key (or a key environment variable) for this provider.");
+	}
+	out["route"] = p_route;
+	out["display_name"] = String(p_profile.get("display_name", p_route));
+	out["endpoint"] = endpoint;
+	out["api_style"] = String(p_profile.get("api_style", "openai"));
+	out["model"] = model;
+	out["models"] = models;
+	out["has_key"] = !key.is_empty() || !key_env.is_empty();
+	out["key_required"] = key_required;
+	out["routable"] = reason.is_empty();
+	out["reason"] = reason;
+	return out;
+}
+
+Dictionary _profile_options(const Dictionary &p_profile, const String &p_route) {
+	Dictionary out;
+	if (!p_route.is_empty()) {
+		out["provider"] = p_route;
+		out["route"] = p_route;
+	}
+	const char *keys[] = { "endpoint", "api_style", "api_key", "api_key_env", "model", "fallback_model", "reasoning_effort" };
+	for (int i = 0; i < 7; i++) {
+		const String value = String(p_profile.get(keys[i], "")).strip_edges();
+		if (!value.is_empty()) {
+			out[keys[i]] = value;
+		}
+	}
+	if (p_profile.has("api_key_required")) {
+		out["api_key_required"] = p_profile["api_key_required"];
+	}
+	return out;
+}
+
+} // namespace
+
 void AgentHost::_load_llm_settings() {
 #ifdef TOOLS_ENABLED
 	EditorSettings *settings = EditorSettings::get_singleton();
@@ -1814,36 +1968,72 @@ void AgentHost::_load_llm_settings() {
 		return;
 	}
 	Dictionary options;
-	const char *keys[] = { "endpoint", "model", "fallback_model", "api_key", "provider", "api_style", "api_key_env", "retry_policy", "reasoning_effort" };
-	// Older editor builds wrote the same provider settings under agenthost/llm.
-	// Prefer the current namespace, but keep reading the legacy one so a saved
-	// key is not lost just because the new namespace was never re-registered.
-	const char *prefixes[] = { "agent/llm/", "agenthost/llm/" };
-	for (int i = 0; i < 9; i++) {
-		for (int p = 0; p < 2; p++) {
-			const String key = String(prefixes[p]) + keys[i];
-			if (!settings->has_setting(key)) {
-				continue;
-			}
-			const Variant value = settings->get_setting(key);
-			if (value.get_type() == Variant::STRING && !String(value).is_empty()) {
-				options[keys[i]] = value;
-				break;
+	Dictionary storage = _providers_storage_dup(settings);
+	String active = _active_route_of(settings);
+	if (storage.is_empty()) {
+		// First run of the multi-provider model (G-DSH2): fold the legacy flat
+		// keys into one route so an existing key/endpoint keeps working.
+		Dictionary legacy;
+		const char *keys[] = { "endpoint", "model", "fallback_model", "api_key", "provider", "api_style", "api_key_env", "reasoning_effort" };
+		const char *prefixes[] = { "agent/llm/", "agenthost/llm/" };
+		for (int i = 0; i < 8; i++) {
+			for (int p = 0; p < 2; p++) {
+				const String key = String(prefixes[p]) + keys[i];
+				if (!settings->has_setting(key)) {
+					continue;
+				}
+				const Variant value = settings->get_setting(key);
+				if (value.get_type() == Variant::STRING && !String(value).is_empty()) {
+					legacy[keys[i]] = value;
+					break;
+				}
 			}
 		}
+		String route = String(legacy.get("provider", "")).strip_edges().to_lower();
+		if (!_route_id_valid(route)) {
+			route = "custom";
+		}
+		Dictionary profile;
+		profile["display_name"] = route == "custom" ? TTR("Custom endpoint") : route;
+		profile["endpoint"] = legacy.get("endpoint", String());
+		profile["api_style"] = legacy.get("api_style", String("openai"));
+		profile["api_key"] = legacy.get("api_key", String());
+		profile["api_key_env"] = legacy.get("api_key_env", String());
+		profile["model"] = legacy.get("model", String());
+		profile["fallback_model"] = legacy.get("fallback_model", String());
+		if (legacy.has("reasoning_effort")) {
+			profile["reasoning_effort"] = legacy["reasoning_effort"];
+		}
+		if (settings->has_setting("agent/llm/api_key_required")) {
+			profile["api_key_required"] = settings->get_setting("agent/llm/api_key_required");
+		}
+		Array models;
+		if (settings->has_setting("agent/llm/provider_models")) {
+			const Variant saved = settings->get_setting("agent/llm/provider_models");
+			if (saved.get_type() == Variant::DICTIONARY) {
+				const Dictionary lists = saved;
+				const Variant list = lists.get(String(legacy.get("provider", route)), Variant());
+				if (list.get_type() == Variant::ARRAY) {
+					models = list;
+				}
+			}
+		}
+		profile["models"] = models;
+		storage[route] = profile;
+		settings->set_setting("agent/llm/providers", storage);
+		settings->set_setting("agent/llm/active_route", route);
+		active = route;
 	}
-	if (settings->has_setting("agent/llm/api_key_required")) {
-		options["api_key_required"] = settings->get_setting("agent/llm/api_key_required");
-	} else if (settings->has_setting("agenthost/llm/api_key_required")) {
-		options["api_key_required"] = settings->get_setting("agenthost/llm/api_key_required");
-	} else {
-		String provider_id = String(options.get("provider", "")).strip_edges();
-		if (provider_id.is_empty() || provider_id == "custom") {
-			provider_id = infer_llm_provider_id(String(options.get("endpoint", "")));
-		}
-		const LlmProviderInfo *provider = find_llm_provider(provider_id);
-		if (provider != nullptr) {
-			options["api_key_required"] = provider->requires_key;
+	if (active.is_empty() || !storage.has(active)) {
+		active = storage.is_empty() ? String() : String(storage.keys()[0]);
+	}
+	if (!active.is_empty() && storage.has(active) && storage[active].get_type() == Variant::DICTIONARY) {
+		options = _profile_options(storage[active], active);
+		if (!options.has("api_key_required")) {
+			const LlmProviderInfo *provider = find_llm_provider(active);
+			if (provider != nullptr) {
+				options["api_key_required"] = provider->requires_key;
+			}
 		}
 	}
 	if (settings->has_setting("agent/llm/max_steps")) {
@@ -1996,6 +2186,15 @@ void AgentHost::_bind_methods() {
 	ClassDB::bind_method(D_METHOD("llm_state"), &AgentHost::llm_state);
 	ClassDB::bind_method(D_METHOD("llm_state_chat", "chat_id"), &AgentHost::llm_state_chat);
 	ClassDB::bind_method(D_METHOD("llm_set_chat_model", "chat_id", "model"), &AgentHost::llm_set_chat_model);
+	ClassDB::bind_method(D_METHOD("llm_set_chat_effort", "chat_id", "effort"), &AgentHost::llm_set_chat_effort);
+	ClassDB::bind_method(D_METHOD("llm_providers"), &AgentHost::llm_providers);
+	ClassDB::bind_method(D_METHOD("llm_route_status", "route"), &AgentHost::llm_route_status, DEFVAL(String()));
+	ClassDB::bind_method(D_METHOD("llm_upsert_provider", "profile"), &AgentHost::llm_upsert_provider);
+	ClassDB::bind_method(D_METHOD("llm_delete_provider", "route"), &AgentHost::llm_delete_provider);
+	ClassDB::bind_method(D_METHOD("llm_set_active_route", "route"), &AgentHost::llm_set_active_route);
+	ClassDB::bind_method(D_METHOD("llm_select_chat_selection", "chat_id", "selection"), &AgentHost::llm_select_chat_selection);
+	ClassDB::bind_method(D_METHOD("llm_plan_state", "chat_id"), &AgentHost::llm_plan_state, DEFVAL(String()));
+	ClassDB::bind_method(D_METHOD("llm_set_chat_plan_mode", "chat_id", "enabled"), &AgentHost::llm_set_chat_plan_mode);
 	ClassDB::bind_method(D_METHOD("llm_forget_preference", "tool", "chat_id"), &AgentHost::llm_forget_preference, DEFVAL(String()));
 	ClassDB::bind_method(D_METHOD("llm_clear_preferences", "chat_id"), &AgentHost::llm_clear_preferences, DEFVAL(String()));
 	ClassDB::bind_method(D_METHOD("chat_tool_preferences", "chat_id"), &AgentHost::chat_tool_preferences, DEFVAL(String()));
@@ -2101,6 +2300,16 @@ static Dictionary tool_to_dict(const ToolDef &p_def) {
 
 Array AgentHost::list_tools() const {
 	return list_tools_for_session(default_session_id);
+}
+
+Dictionary AgentHost::tool_capabilities() const {
+	Dictionary out;
+	LocalVector<const ToolDef *> defs;
+	registry.list_sorted(defs);
+	for (int i = 0; i < int(defs.size()); i++) {
+		out[String(defs[i]->name)] = defs[i]->capability;
+	}
+	return out;
 }
 
 Array AgentHost::list_tools_for_session(const String &p_session_id) const {
@@ -2913,6 +3122,52 @@ Dictionary AgentHost::llm_configure(const Dictionary &p_options) {
 		merged[E.key] = E.value;
 	}
 	llm_config_cache = merged;
+#ifdef TOOLS_ENABLED
+	// G-DSH2: the profile store is the source of truth. Settings-style calls
+	// (tests, CLI, the settings page before it writes a profile) must not drift
+	// away from it, or the picker would list a route whose endpoint is empty.
+	{
+		EditorSettings *settings = EditorSettings::get_singleton();
+		if (settings != nullptr) {
+			Dictionary storage = _providers_storage_dup(settings);
+			String route = String(merged.get("provider", String())).strip_edges().to_lower();
+			if (route.is_empty()) {
+				route = _active_route_of(settings).to_lower();
+			}
+			if (!_route_id_valid(route)) {
+				route = "custom";
+			}
+			Dictionary profile;
+			if (storage.has(route) && storage[route].get_type() == Variant::DICTIONARY) {
+				profile = Dictionary(storage[route]).duplicate(true);
+			}
+			bool touched = false;
+			const char *fields[] = { "endpoint", "api_style", "api_key", "api_key_env", "model", "fallback_model" };
+			for (int i = 0; i < 6; i++) {
+				if (!p_options.has(fields[i])) {
+					continue;
+				}
+				profile[fields[i]] = String(p_options[fields[i]]).strip_edges();
+				touched = true;
+			}
+			if (p_options.has("api_key_required")) {
+				profile["api_key_required"] = p_options["api_key_required"];
+				touched = true;
+			}
+			if (touched) {
+				if (String(profile.get("display_name", "")).strip_edges().is_empty()) {
+					profile["display_name"] = route;
+				}
+				if (!profile.has("models")) {
+					profile["models"] = Array();
+				}
+				storage[route] = profile;
+				settings->set_setting("agent/llm/providers", storage);
+				settings->set_setting("agent/llm/active_route", route);
+			}
+		}
+	}
+#endif
 	for (const KeyValue<String, LlmAgent *> &E : llm_agents) {
 		if (E.value != nullptr) {
 			E.value->configure(merged);
@@ -2921,6 +3176,14 @@ Dictionary AgentHost::llm_configure(const Dictionary &p_options) {
 				Dictionary model_option;
 				model_option["model"] = chat_model;
 				E.value->configure(model_option);
+			}
+			// G-DSH: a conversation that picked its own reasoning effort keeps it;
+			// the global setting only seeds conversations that never picked.
+			const String chat_effort = chat_store.reasoning_effort_of(E.key);
+			if (!chat_effort.is_empty()) {
+				Dictionary effort_option;
+				effort_option["reasoning_effort"] = chat_effort;
+				E.value->configure(effort_option);
 			}
 		}
 	}
@@ -2972,8 +3235,420 @@ Dictionary AgentHost::llm_set_chat_model(const String &p_chat_id, const String &
 	return out;
 }
 
-Dictionary AgentHost::llm_describe() const {
-	if (llm == nullptr) {
+Dictionary AgentHost::llm_set_chat_effort(const String &p_chat_id, const String &p_effort) {
+	if (!_chat_exists(p_chat_id)) {
+		Dictionary data;
+		data["chat_id"] = p_chat_id;
+		return ToolResult::failure(err::NOT_FOUND, "chat id was not found", data).to_dictionary();
+	}
+	LlmAgent *agent = _llm_for_chat(p_chat_id, true);
+	if (agent == nullptr) {
+		return ToolResult::failure("unsupported", "LLM loop is not initialized").to_dictionary();
+	}
+	const Dictionary before = agent->state();
+	const String phase = String(before.get("phase", "idle"));
+	if (phase == "streaming" || phase == "waiting_approval") {
+		return ToolResult::failure("precondition_failed", "chat is busy; cancel or wait before changing reasoning effort").to_dictionary();
+	}
+	if (!chat_store.set_reasoning_effort(p_chat_id, p_effort)) {
+		return ToolResult::failure(err::NOT_FOUND, "chat id was not found").to_dictionary();
+	}
+	Dictionary option;
+	option["reasoning_effort"] = p_effort;
+	agent->configure(option);
+	// Mirrors the model path: the last explicit pick seeds new conversations but
+	// never rewrites agents bound to conversations that chose differently.
+	llm_config_cache["reasoning_effort"] = p_effort;
+	if (chat_store.active_id() == p_chat_id) {
+		llm = agent;
+	}
+	Dictionary out = agent->state();
+	out["ok"] = true;
+	out["code"] = err::OK;
+	out["chat_id"] = p_chat_id;
+	out["reasoning_effort"] = chat_store.reasoning_effort_of(p_chat_id);
+#ifdef TOOLS_ENABLED
+	_refresh_dock();
+#endif
+	return out;
+}
+
+Dictionary AgentHost::llm_providers() const {
+#ifdef TOOLS_ENABLED
+	EditorSettings *settings = EditorSettings::get_singleton();
+	if (settings == nullptr) {
+		return ToolResult::failure("unsupported", "EditorSettings is not ready").to_dictionary();
+	}
+	const Dictionary storage = _providers_storage_dup(settings);
+	const String active = String(settings->get_setting("agent/llm/active_route")).strip_edges();
+	Dictionary out;
+	out["ok"] = true;
+	out["code"] = err::OK;
+	out["active"] = active;
+	Array routes;
+	Array groups;
+	for (const KeyValue<Variant, Variant> &E : storage) {
+		if (E.value.get_type() != Variant::DICTIONARY) {
+			continue;
+		}
+		const String route = String(E.key);
+		const Dictionary profile = E.value;
+		const Dictionary status = _profile_status(profile, route);
+		routes.push_back(status);
+		Dictionary group;
+		group["route"] = route;
+		group["display_name"] = status.get("display_name", route);
+		group["routable"] = status.get("routable", false);
+		group["reason"] = status.get("reason", String());
+		group["models"] = status.get("models", Array());
+		group["active"] = route == active;
+		groups.push_back(group);
+	}
+	out["routes"] = routes;
+	out["groups"] = groups;
+	out["count"] = routes.size();
+	return out;
+#else
+	return ToolResult::failure("unsupported", "provider profiles need the editor build").to_dictionary();
+#endif
+}
+
+Dictionary AgentHost::llm_route_status(const String &p_route) const {
+#ifdef TOOLS_ENABLED
+	EditorSettings *settings = EditorSettings::get_singleton();
+	if (settings == nullptr) {
+		return ToolResult::failure("unsupported", "EditorSettings is not ready").to_dictionary();
+	}
+	const Dictionary storage = _providers_storage_dup(settings);
+	const String route = p_route.strip_edges().is_empty()
+			? _active_route_of(settings)
+			: p_route.strip_edges();
+	if (!storage.has(route) || storage[route].get_type() != Variant::DICTIONARY) {
+		Dictionary data;
+		data["route"] = route;
+		return ToolResult::failure(err::NOT_FOUND, "provider route was not found", data).to_dictionary();
+	}
+	Dictionary out = _profile_status(Dictionary(storage[route]), route);
+	out["ok"] = true;
+	out["code"] = err::OK;
+	return out;
+#else
+	return ToolResult::failure("unsupported", "provider profiles need the editor build").to_dictionary();
+#endif
+}
+
+Dictionary AgentHost::llm_upsert_provider(const Dictionary &p_profile) {
+#ifdef TOOLS_ENABLED
+	EditorSettings *settings = EditorSettings::get_singleton();
+	if (settings == nullptr) {
+		return ToolResult::failure("unsupported", "EditorSettings is not ready").to_dictionary();
+	}
+	const String route = String(p_profile.get("route", "")).strip_edges().to_lower();
+	if (!_route_id_valid(route)) {
+		Dictionary data;
+		data["route"] = route;
+		return ToolResult::failure("precondition_failed", "route must match ^[a-z][a-z0-9]*(-[a-z0-9]+)*$", data).to_dictionary();
+	}
+	Dictionary storage = _providers_storage_dup(settings);
+	Dictionary profile;
+	if (storage.has(route) && storage[route].get_type() == Variant::DICTIONARY) {
+		profile = Dictionary(storage[route]).duplicate(true);
+	}
+	const char *fields[] = { "display_name", "endpoint", "api_style", "api_key", "api_key_env", "model", "fallback_model", "reasoning_effort" };
+	for (int i = 0; i < 8; i++) {
+		if (!p_profile.has(fields[i])) {
+			continue;
+		}
+		const Variant value = p_profile[fields[i]];
+		if (value.get_type() == Variant::STRING) {
+			profile[fields[i]] = String(value).strip_edges();
+		} else {
+			profile[fields[i]] = value;
+		}
+	}
+	if (p_profile.has("api_key_required")) {
+		profile["api_key_required"] = p_profile["api_key_required"];
+	}
+	if (p_profile.has("models")) {
+		const Variant raw_models = p_profile["models"];
+		Array models;
+		if (raw_models.get_type() == Variant::ARRAY) {
+			const Array list = raw_models;
+			for (int i = 0; i < list.size(); i++) {
+				if (list[i].get_type() != Variant::STRING) {
+					continue;
+				}
+				const String model = String(list[i]).strip_edges();
+				if (!model.is_empty() && !models.has(model)) {
+					models.push_back(model);
+				}
+			}
+		}
+		profile["models"] = models;
+	}
+	if (!profile.has("display_name") || String(profile.get("display_name", "")).strip_edges().is_empty()) {
+		profile["display_name"] = route;
+	}
+	if (!profile.has("api_style")) {
+		profile["api_style"] = "openai";
+	}
+	storage[route] = profile;
+	settings->set_setting("agent/llm/providers", storage);
+	const bool activate = !p_profile.has("activate") || bool(p_profile.get("activate", false));
+	if (activate) {
+		settings->set_setting("agent/llm/active_route", route);
+		Dictionary options = _profile_options(profile, route);
+		Dictionary merged = llm_config_cache.duplicate(true);
+		for (const KeyValue<Variant, Variant> &E : options) {
+			merged[E.key] = E.value;
+		}
+		llm_config_cache = merged;
+		for (const KeyValue<String, LlmAgent *> &E : llm_agents) {
+			if (E.value == nullptr) {
+				continue;
+			}
+			const String chat_provider = chat_store.provider_of(E.key);
+			if (chat_provider.is_empty() || chat_provider == route) {
+				E.value->configure(options);
+				const String chat_model = chat_store.model_of(E.key);
+				if (!chat_model.is_empty()) {
+					Dictionary model_option;
+					model_option["model"] = chat_model;
+					E.value->configure(model_option);
+				}
+			}
+		}
+	}
+	Dictionary status = _profile_status(profile, route);
+	status["ok"] = true;
+	status["code"] = err::OK;
+#ifdef TOOLS_ENABLED
+	_refresh_dock();
+#endif
+	return status;
+#else
+	return ToolResult::failure("unsupported", "provider profiles need the editor build").to_dictionary();
+#endif
+}
+
+Dictionary AgentHost::llm_delete_provider(const String &p_route) {
+#ifdef TOOLS_ENABLED
+	EditorSettings *settings = EditorSettings::get_singleton();
+	if (settings == nullptr) {
+		return ToolResult::failure("unsupported", "EditorSettings is not ready").to_dictionary();
+	}
+	const String route = p_route.strip_edges();
+	Dictionary storage = _providers_storage_dup(settings);
+	if (!storage.has(route)) {
+		Dictionary data;
+		data["route"] = route;
+		return ToolResult::failure(err::NOT_FOUND, "provider route was not found", data).to_dictionary();
+	}
+	storage.erase(route);
+	settings->set_setting("agent/llm/providers", storage);
+	const String active = String(settings->get_setting("agent/llm/active_route")).strip_edges();
+	if (active == route) {
+		const String next = storage.is_empty() ? String() : String(storage.keys()[0]);
+		settings->set_setting("agent/llm/active_route", next);
+	}
+	Dictionary out;
+	out["ok"] = true;
+	out["code"] = err::OK;
+	out["route"] = route;
+	out["count"] = storage.size();
+#ifdef TOOLS_ENABLED
+	_refresh_dock();
+#endif
+	return out;
+#else
+	return ToolResult::failure("unsupported", "provider profiles need the editor build").to_dictionary();
+#endif
+}
+
+Dictionary AgentHost::llm_set_active_route(const String &p_route) {
+#ifdef TOOLS_ENABLED
+	EditorSettings *settings = EditorSettings::get_singleton();
+	if (settings == nullptr) {
+		return ToolResult::failure("unsupported", "EditorSettings is not ready").to_dictionary();
+	}
+	const String route = p_route.strip_edges();
+	Dictionary storage = _providers_storage_dup(settings);
+	if (!storage.has(route) || storage[route].get_type() != Variant::DICTIONARY) {
+		Dictionary data;
+		data["route"] = route;
+		return ToolResult::failure(err::NOT_FOUND, "provider route was not found", data).to_dictionary();
+	}
+	settings->set_setting("agent/llm/active_route", route);
+	Dictionary options = _profile_options(Dictionary(storage[route]), route);
+	Dictionary merged = llm_config_cache.duplicate(true);
+	for (const KeyValue<Variant, Variant> &E : options) {
+		merged[E.key] = E.value;
+	}
+	llm_config_cache = merged;
+	for (const KeyValue<String, LlmAgent *> &E : llm_agents) {
+		if (E.value == nullptr) {
+			continue;
+		}
+		const String chat_provider = chat_store.provider_of(E.key);
+		if (chat_provider.is_empty() || chat_provider == route) {
+			E.value->configure(options);
+			const String chat_model = chat_store.model_of(E.key);
+			if (!chat_model.is_empty()) {
+				Dictionary model_option;
+				model_option["model"] = chat_model;
+				E.value->configure(model_option);
+			}
+			const String chat_effort = chat_store.reasoning_effort_of(E.key);
+			if (!chat_effort.is_empty()) {
+				Dictionary effort_option;
+				effort_option["reasoning_effort"] = chat_effort;
+				E.value->configure(effort_option);
+			}
+		}
+	}
+	Dictionary status = _profile_status(Dictionary(storage[route]), route);
+	status["ok"] = true;
+	status["code"] = err::OK;
+	status["active"] = route;
+#ifdef TOOLS_ENABLED
+	_refresh_dock();
+#endif
+	return status;
+#else
+	return ToolResult::failure("unsupported", "provider profiles need the editor build").to_dictionary();
+#endif
+}
+
+Dictionary AgentHost::llm_select_chat_selection(const String &p_chat_id, const Dictionary &p_selection) {
+#ifdef TOOLS_ENABLED
+	if (!_chat_exists(p_chat_id)) {
+		Dictionary data;
+		data["chat_id"] = p_chat_id;
+		return ToolResult::failure(err::NOT_FOUND, "chat id was not found", data).to_dictionary();
+	}
+	LlmAgent *agent = _llm_for_chat(p_chat_id, true);
+	if (agent == nullptr) {
+		return ToolResult::failure("unsupported", "LLM loop is not initialized").to_dictionary();
+	}
+	const Dictionary before = agent->state();
+	const String phase = String(before.get("phase", "idle"));
+	if (phase == "streaming" || phase == "waiting_approval") {
+		return ToolResult::failure("precondition_failed", "chat is busy; cancel or wait before switching models").to_dictionary();
+	}
+	EditorSettings *settings = EditorSettings::get_singleton();
+	if (settings == nullptr) {
+		return ToolResult::failure("unsupported", "EditorSettings is not ready").to_dictionary();
+	}
+	Dictionary storage = _providers_storage_dup(settings);
+	const String active = String(settings->get_setting("agent/llm/active_route")).strip_edges();
+	String route = String(p_selection.get("provider", p_selection.get("route", String()))).strip_edges();
+	if (route.is_empty()) {
+		route = chat_store.provider_of(p_chat_id);
+	}
+	if (route.is_empty()) {
+		route = active;
+	}
+	if (route.is_empty() || !storage.has(route) || storage[route].get_type() != Variant::DICTIONARY) {
+		Dictionary data;
+		data["route"] = route;
+		return ToolResult::failure(err::NOT_FOUND, "provider route was not found", data).to_dictionary();
+	}
+	const Dictionary profile = storage[route];
+	const String model = String(p_selection.get("model", profile.get("model", String()))).strip_edges();
+	if (model.is_empty()) {
+		return ToolResult::failure("precondition_failed", "model id cannot be empty").to_dictionary();
+	}
+	const String effort = p_selection.has("reasoning_effort")
+			? String(p_selection["reasoning_effort"]).strip_edges()
+			: chat_store.reasoning_effort_of(p_chat_id);
+	if (!chat_store.set_selection(p_chat_id, route, model, effort)) {
+		return ToolResult::failure(err::NOT_FOUND, "chat id was not found").to_dictionary();
+	}
+	Dictionary options = _profile_options(profile, route);
+	options["model"] = model;
+	if (!effort.is_empty()) {
+		options["reasoning_effort"] = effort;
+	}
+	agent->configure(options);
+	Dictionary merged = llm_config_cache.duplicate(true);
+	for (const KeyValue<Variant, Variant> &E : options) {
+		merged[E.key] = E.value;
+	}
+	llm_config_cache = merged;
+	settings->set_setting("agent/llm/active_route", route);
+	// Remember the pick inside the profile too, so reopening the editor restores
+	// the same selection and a fresh conversation starts from it.
+	Dictionary updated = profile.duplicate(true);
+	updated["model"] = model;
+	if (!effort.is_empty()) {
+		updated["reasoning_effort"] = effort;
+	}
+	storage[route] = updated;
+	settings->set_setting("agent/llm/providers", storage);
+	if (chat_store.active_id() == p_chat_id) {
+		llm = agent;
+	}
+	Dictionary status = _profile_status(updated, route);
+	Dictionary out = agent->state();
+	for (const KeyValue<Variant, Variant> &E : status) {
+		out[E.key] = E.value;
+	}
+	out["ok"] = true;
+	out["code"] = err::OK;
+	out["chat_id"] = p_chat_id;
+	out["provider"] = route;
+	out["model"] = model;
+#ifdef TOOLS_ENABLED
+	_refresh_dock();
+#endif
+	return out;
+#else
+	return ToolResult::failure("unsupported", "provider profiles need the editor build").to_dictionary();
+#endif
+}
+
+Dictionary AgentHost::llm_plan_state(const String &p_chat_id) const {
+	Dictionary out;
+	out["ok"] = true;
+	out["code"] = "ok";
+	const String chat = p_chat_id.is_empty() ? chat_store.active_id() : p_chat_id;
+	out["chat_id"] = chat;
+	out["active"] = chat_store.plan_mode_of(chat);
+	// Folded host value, not client optimism: the toggle is committed before
+	// this runs, so a request never sees a half-applied plan mode.
+	out["pending"] = false;
+	return out;
+}
+
+bool AgentHost::chat_plan_mode(const String &p_chat_id) const {
+	return chat_store.plan_mode_of(p_chat_id);
+}
+
+Dictionary AgentHost::llm_set_chat_plan_mode(const String &p_chat_id, bool p_enabled) {
+#ifdef TOOLS_ENABLED
+	if (!_chat_exists(p_chat_id)) {
+		Dictionary data;
+		data["chat_id"] = p_chat_id;
+		return ToolResult::failure(err::NOT_FOUND, "chat id was not found", data).to_dictionary();
+	}
+	LlmAgent *agent = _llm_for_chat(p_chat_id, false);
+	if (agent != nullptr) {
+		const String phase = String(agent->state().get("phase", "idle"));
+		if (phase == "streaming" || phase == "waiting_approval") {
+			return ToolResult::failure("precondition_failed", "chat is busy; cancel or wait before toggling plan mode").to_dictionary();
+		}
+	}
+	chat_store.set_plan_mode(p_chat_id, p_enabled);
+	_refresh_dock();
+	return llm_plan_state(p_chat_id);
+#else
+	(void)p_chat_id;
+	(void)p_enabled;
+	return ToolResult::failure("unsupported", "plan mode needs the editor build").to_dictionary();
+#endif
+}
+
+Dictionary AgentHost::llm_describe() const {	if (llm == nullptr) {
 		return ToolResult::failure("unsupported", "LLM loop is not initialized").to_dictionary();
 	}
 	return llm->describe();

@@ -25509,7 +25509,7 @@ msgid "%d running | %d paused"
 msgstr "%d 人运行 · %d 暂停"
 
 msgid "%d running"
-msgstr "%d 人运行"
+msgstr "%d 运行"
 
 
 
@@ -26508,6 +26508,9 @@ msgstr "工作台 ›"
 
 msgid "Describe the gameplay you want, or drag in nodes / files / resources / parameters..."
 msgstr "描述要做的玩法，或把节点 / 文件 / 资源 / 参数拖进来…"
+
+msgid "Describe a gameplay task, / for actions, @ to reference nodes..."
+msgstr "描述要做玩法，输入 / 选动作，@ 引用节点…"
 
 msgid "/ Actions"
 msgstr "/ 动作"
@@ -29144,8 +29147,56 @@ msgstr "当前：%s。自动会跟随服务商默认值。"
 msgid "Reasoning effort: %s"
 msgstr "思考强度：%s"
 
+msgid "Could not change reasoning effort"
+msgstr "无法切换思考强度"
+
 msgid "Current chat model: %s | thinking %s\nClick to switch; new chats reuse the last choice"
 msgstr "当前会话模型：%s ｜ 思考：%s\n点击切换；新会话会沿用上次选择"
+
+msgid "Models"
+msgstr "模型"
+
+msgid "Select model"
+msgstr "选择模型"
+
+msgid "%d models"
+msgstr "%d 个模型"
+
+msgid "%d matching models"
+msgstr "%d 个匹配模型"
+
+msgid "No models to show"
+msgstr "没有可显示的模型"
+
+msgid "Use the provider default"
+msgstr "跟随服务商默认值"
+
+msgid "Less deliberation; fastest response"
+msgstr "思考更少，响应最快"
+
+msgid "Balanced speed and reasoning depth"
+msgstr "速度与推理深度平衡"
+
+msgid "More deliberation for complex tasks"
+msgstr "复杂任务使用更深入的思考"
+
+msgid "ACTIVE PROVIDER"
+msgstr "当前提供方"
+
+msgid "Connection"
+msgstr "连接"
+
+msgid "Connect a provider once, then switch models and reasoning effort right above the composer."
+msgstr "连接一次模型服务，之后直接在输入框上方切换模型与思考强度。"
+
+msgid "Available Models"
+msgstr "可用模型"
+
+msgid "A catalog belongs to the current provider. Fetching replaces server entries and keeps ids you added by hand."
+msgstr "模型目录属于当前提供方。获取目录会替换服务端条目，并保留手动添加的 ID。"
+
+msgid "Send message"
+msgstr "发送消息"
 
 msgid "Show the image at full panel height; the conversation returns when you collapse it"
 msgstr "让图片占满面板高度；收起后回到对话"
@@ -29158,4 +29209,166 @@ msgstr "放大"
 
 msgid "Cannot preview %s"
 msgstr "无法预览 %s"
+
+msgid "Set an http(s) API base URL for this provider."
+msgstr "请为该提供方填写 http(s) 接口地址。"
+
+msgid "Pick a model for this provider."
+msgstr "请为该提供方选择一个模型。"
+
+msgid "Add an API key (or a key environment variable) for this provider."
+msgstr "请为该提供方填写 API 密钥（或密钥环境变量）。"
+
+msgid "Custom endpoint"
+msgstr "自定义接口"
+
+msgid "Saved providers"
+msgstr "已保存的提供方"
+
+msgid "Add provider"
+msgstr "添加提供方"
+
+msgid "Lowercase letters, digits and single dashes: ^[a-z][a-z0-9]*(-[a-z0-9]+)*$"
+msgstr "小写字母、数字和单个连字符：^[a-z][a-z0-9]*(-[a-z0-9]+)*$"
+
+msgid "Route"
+msgstr "路由"
+
+msgid "Display name"
+msgstr "显示名称"
+
+msgid "Endpoint"
+msgstr "接口地址"
+
+msgid "API key (or leave empty to inherit the key env var)"
+msgstr "API 密钥（留空则沿用密钥环境变量）"
+
+msgid "API key"
+msgstr "API 密钥"
+
+msgid "Default model id"
+msgstr "默认模型 ID"
+
+msgid "Save provider"
+msgstr "保存提供方"
+
+msgid "Choose a provider and model in the menu above."
+msgstr "在上方菜单里选择提供方和模型。"
+
+msgid "This provider cannot send requests: %s"
+msgstr "该提供方无法发送请求：%s"
+
+msgid "No providers saved yet; add one below or keep using the form underneath."
+msgstr "还没有保存的提供方；点下方添加，或继续用下面的表单。"
+
+msgid "Key already saved; leave empty to keep it"
+msgstr "密钥已保存；留空则保持不变"
+
+msgid "API key"
+msgstr "API 密钥"
+
+msgid "Current provider: %s"
+msgstr "当前提供方：%s"
+
+msgid "Could not switch provider"
+msgstr "无法切换提供方"
+
+msgid "Fill in the route and endpoint, then save."
+msgstr "填写路由和接口地址后保存。"
+
+msgid "Could not save this provider."
+msgstr "无法保存该提供方。"
+
+msgid "Saved %s"
+msgstr "已保存 %s"
+
+msgid "Saved %s, but it cannot route yet: %s"
+msgstr "已保存 %s，但暂时无法路由：%s"
+
+msgid "Select a saved provider first."
+msgstr "请先选择一个已保存的提供方。"
+
+msgid "Deleted %s"
+msgstr "已删除 %s"
+
+msgid "Could not delete this provider"
+msgstr "无法删除该提供方"
+
+msgid "%d models across %d providers"
+msgstr "%d 个模型来自 %d 个提供方"
+
+msgid "This provider is not routable."
+msgstr "该提供方无法路由。"
+
+msgid "Provider %s is not routable: %s"
+msgstr "提供方 %s 无法路由：%s"
+
+msgid "Commands"
+msgstr "命令"
+
+msgid "Up/Down move, Enter run, Esc close"
+msgstr "上下切换，回车执行，Esc 关闭"
+
+msgid "Choose model and reasoning effort"
+msgstr "选择模型与思考强度"
+
+msgid "Manage the provider model catalog"
+msgstr "管理提供方的模型目录"
+
+msgid "Open provider connection settings"
+msgstr "打开提供方连接设置"
+
+msgid "Start a new conversation"
+msgstr "新建一个会话"
+
+msgid "Pick a command, or press Enter to run the highlighted one."
+msgstr "选择一条命令，或回车执行高亮的那条。"
+
+msgid "Reference"
+msgstr "引用"
+
+msgid "Up/Down move, Enter insert, Esc close"
+msgstr "上下切换，回车插入，Esc 关闭"
+
+msgid "Session"
+msgstr "会话"
+
+msgid "Plan mode is on - click to turn off (/plan off)"
+msgstr "计划模式已开启 — 点击关闭（/plan off）"
+
+msgid "Plan mode off. The next message executes."
+msgstr "计划模式已关闭，下一条消息会直接执行。"
+
+msgid "Plan mode on. The next message only plans."
+msgstr "计划模式已开启，下一条消息只出计划。"
+
+msgid "Could not exit plan mode: %s"
+msgstr "无法退出计划模式：%s"
+
+msgid "Could not toggle plan mode: %s"
+msgstr "无法切换计划模式：%s"
+
+msgid "Toggle plan mode: plan first, execute after"
+msgstr "切换计划模式：先出计划，再执行"
+
+msgid "Background work in this conversation"
+msgstr "本会话的后台工作"
+
+msgid "Background work"
+msgstr "后台工作"
+
+msgid "Member %d"
+msgstr "成员 %d"
+
+msgid "%d running, %d queued"
+msgstr "%d 个运行中，%d 个排队"
+
+msgid "%d queued"
+msgstr "%d 个排队"
+
+msgid "Produced"
+msgstr "产物"
+
+msgid "+%d more"
+msgstr "还有 %d 个"
 

@@ -857,6 +857,11 @@ Array LlmAgent::_build_tools() const {
 	if (summary_only) {
 		return out;
 	}
+	// DSH plan mode: no tool definitions go out, so a planner cannot act even
+	// if it ignores the prompt instruction.
+	if (plan_only) {
+		return out;
+	}
 	if (!bool(capabilities().get("tools", true))) {
 		return out;
 	}
@@ -1703,9 +1708,15 @@ Dictionary LlmAgent::ask(const String &p_prompt, const String &p_session_id, boo
 		system["content"] = system_prompt;
 		_append_message(system);
 	}
+	// DSH plan mode is folded into the request, not nannied after the fact: the
+	// tools array is empty and the prompt states the contract, so the planner
+	// answers with steps instead of starting any work.
+	plan_only = host != nullptr && !chat_id.is_empty() && host->chat_plan_mode(chat_id);
 	Dictionary user;
 	user["role"] = "user";
-	user["content"] = p_prompt;
+	user["content"] = plan_only
+			? String::utf8("（计划模式已开启。只输出一份可以照着执行的计划：分步骤、点明要改的文件与验证方式；不要调用任何工具，也不要假装已经执行。）\n\n") + p_prompt
+			: p_prompt;
 	_append_message(user);
 	// Fold the completed turn into session totals before resetting the
 	// per-turn counters. Budget checks compare session + current turn.
@@ -1759,6 +1770,7 @@ Dictionary LlmAgent::ask(const String &p_prompt, const String &p_session_id, boo
 	out["message"] = started.get("message", String());
 	out["phase"] = bool(started.get("ok", false)) ? String("streaming") : phase_name();
 	out["cached"] = bool(started.get("cached", false));
+	out["tool_surface"] = started.get("tools", -1);
 	return out;
 }
 
@@ -4028,10 +4040,12 @@ Array LlmAgent::cards() const {
 		}
 	}
 	Dictionary task;
+	Dictionary tool_capabilities;
 	if (host != nullptr) {
 		task = host->get_task_store().snapshot(session_id);
+		tool_capabilities = host->tool_capabilities();
 	}
-	return ChatPresentation::build(messages, state(), task, approvals, aliases);
+	return ChatPresentation::build(messages, state(), task, approvals, aliases, tool_capabilities);
 }
 
 void LlmAgent::_clear_state() {
