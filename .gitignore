@@ -403,3 +403,6 @@ updates/build/
 updates/downloads/
 updates/staging/
 updates/state.json
+
+# Shell artifact (PowerShell null redirect residue)
+/$null
