@@ -29030,11 +29030,11 @@ msgstr "自动续跑已关闭；队列保留，不再自动领取。"
 msgid "Team started with controlled-write members; writes pause and the lead must approve each one with agent.team action=approve."
 msgstr "团队已启动，其中包含受控写成员；写调用会暂停，负责人必须用 agent.team action=approve 逐次批准。"
 
-msgid "Deep-space indigo with aurora ribbons, a spiral galaxy, layered stars and meteor showers."
-msgstr "深空靛蓝，极光丝带、螺旋星系、层叠星点与流星雨。"
+msgid "Quiet midnight chrome, a sparse star field and one cool accent. Opaque docks keep every label readable."
+msgstr "安静的午夜灰蓝界面，稀疏星点与单一冷色强调；停靠面板不透明，文字始终清晰。"
 
-msgid "A sunlit cobalt surface over a deep blue trench, with god rays, a whale, jellyfish and rising bubbles."
-msgstr "阳光照亮的钴蓝海面与深蓝海沟，光柱、鲸影、水母和上浮气泡。"
+msgid "Deep-water slate with a soft surface line, faint caustics and sparse bubbles. Opaque docks keep labels readable."
+msgstr "深水石板色，柔和水面线、微弱焦散与稀疏气泡；停靠面板不透明，文字始终清晰。"
 
-msgid "Ink-black manga panels with electric cyan and hot magenta, speed lines, screentone, comic bursts and drifting petals."
-msgstr "墨黑漫画分格、电光青与荧光洋红、速度线、网点、爆发框和飘落花瓣。"
+msgid "Ink-black manga paper with a hot-magenta accent, a hard panel edge, sparse screentone and drifting petals."
+msgstr "墨黑漫画纸，荧光洋红强调线、硬边分格、少量网点与飘落花瓣。"

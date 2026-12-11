@@ -276,155 +276,68 @@ void fragment() {
 	float t = TIME;
 
 	vec3 col = mix(top_color.rgb, bottom_color.rgb, smoothstep(0.0, 1.0, uv.y));
-	col += glow_color.rgb * exp(-length(p - vec2(aspect * 0.80, 0.02)) * 3.2) * 0.075;
-	col += accent_color.rgb * exp(-length(p - vec2(0.0, 0.15)) * 4.0) * 0.035;
-	col *= 1.0 - 0.18 * smoothstep(0.55, 1.25, length((uv - 0.5) * vec2(1.2, 1.0)));
+	col += glow_color.rgb * exp(-length(p - vec2(aspect * 0.80, 0.02)) * 3.2) * 0.022;
+	col += accent_color.rgb * exp(-length(p - vec2(0.0, 0.15)) * 4.0) * 0.014;
+	col *= 1.0 - 0.10 * smoothstep(0.55, 1.25, length((uv - 0.5) * vec2(1.2, 1.0)));
 
 	if (style == 1) {
-		float n1 = fbm(p * 1.2 + vec2(t * 0.010, 0.0));
-		float n2 = fbm(p * 2.7 - vec2(t * 0.016, 0.035));
-		float nebula = smoothstep(0.36, 0.88, n1) * 0.30 + smoothstep(0.44, 0.94, n2) * 0.16;
-		col += mix(glow_color.rgb, accent_color.rgb, n2) * nebula;
-
-		col += mix(accent_color.rgb, vec3(1.0, 0.42, 0.82), 0.35) * aurora_band(p, t, 0.0) * 0.11;
-		col += mix(glow_color.rgb, vec3(0.35, 0.92, 1.0), 0.55) * aurora_band(p, t, 0.52) * 0.08;
-		col += glow_color.rgb * galaxy_glow(p, t) * 0.42;
+		// A quiet night sky. The chrome is opaque, so stars only need to carry
+		// the open canvas; a dense nebula here would compete with the 3D grid.
+		float haze = fbm(p * 1.1 + vec2(t * 0.006, 0.0));
+		col += glow_color.rgb * smoothstep(0.58, 0.92, haze) * 0.040;
+		col += mix(glow_color.rgb, accent_color.rgb, 0.55) * aurora_band(p, t, 0.0) * 0.022;
 
 		float stars = 0.0;
-		stars += star_layer(p, 24.0, 0.34, 1.0, t) * 1.2;
-		stars += star_layer(p, 52.0, 0.26, 8.0, t) * 0.75;
-		stars += star_layer(p, 96.0, 0.18, 19.0, t) * 0.44;
-		col += stars * mix(vec3(1.0), accent_color.rgb, 0.42);
-		col += accent_color.rgb * shooting_star(p, t) * 0.75;
-		col += vec3(1.0, 0.72, 0.92) * shooting_star(p + vec2(0.42, 0.26), t * 0.83 + 4.0) * 0.35;
-
-		col += vec3(0.92, 0.96, 1.0) * star_flare(p, vec2(aspect * 0.22, 0.19), 1.0, t) * 0.30;
-		col += accent_color.rgb * star_flare(p, vec2(aspect * 0.74, 0.60), 0.8, t) * 0.22;
+		stars += star_layer(p, 34.0, 0.16, 1.0, t) * 0.52;
+		stars += star_layer(p, 78.0, 0.10, 8.0, t) * 0.26;
+		col += mix(vec3(1.0), accent_color.rgb, 0.35) * stars;
+		col += accent_color.rgb * shooting_star(p, t) * 0.22;
 	} else if (style == 2) {
-		// Deep water: a bright, living surface above a cobalt abyss. The old
-		// version was a teal fog; this one has a readable horizon, god rays,
-		// rising bubble columns and a whale silhouette so it reads as ocean
-		// before the user parses a single UI label.
+		// Deep water as an abstract field: a soft surface line, faint shafts
+		// and sparse plankton. No whale or jellyfish under the docks; the
+		// editor is a tool, not an aquarium poster.
 		vec3 water_top = top_color.rgb;
-		vec3 water_mid = mix(top_color.rgb, glow_color.rgb, 0.20);
+		vec3 water_mid = mix(top_color.rgb, glow_color.rgb, 0.14);
 		vec3 water_deep = bottom_color.rgb;
-		col = mix(water_top, water_mid, smoothstep(0.02, 0.42, uv.y));
-		col = mix(col, water_deep, smoothstep(0.30, 1.0, uv.y));
+		col = mix(water_top, water_mid, smoothstep(0.02, 0.38, uv.y));
+		col = mix(col, water_deep, smoothstep(0.32, 1.0, uv.y));
 
 		float surface_y = 0.100 + sin(p.x * 2.8 + t * 0.72) * 0.005
 				+ sin(p.x * 7.0 - t * 0.90) * 0.002;
 		float surface = 1.0 - smoothstep(0.0, 0.0028, abs(uv.y - surface_y));
-		col += vec3(0.66, 1.0, 1.0) * surface * 0.30;
-		col += accent_color.rgb * (1.0 - smoothstep(0.0, 0.17, uv.y)) * 0.055;
-
-		float foam_noise = fbm(vec2(p.x * 8.0, t * 0.18));
-		float foam = surface * smoothstep(0.40, 0.86, foam_noise);
-		col += vec3(0.90, 1.0, 1.0) * foam * 0.26;
-
-		float caustic_a = caustic_web(p * 1.45 + vec2(0.0, t * 0.02), t * 1.15);
-		float caustic_b = caustic_web(rotate2(p, 0.40) * 1.03 + 3.7, t * 0.80);
-		col += mix(accent_color.rgb, vec3(0.55, 1.0, 0.92), 0.45)
-				* (caustic_a * 0.24 + caustic_b * 0.13)
-				* smoothstep(0.05, 0.60, uv.y);
+		col += vec3(0.55, 0.92, 0.95) * surface * 0.16;
 
 		float shafts = 0.0;
-		for (int i = 0; i < 5; i++) {
+		for (int i = 0; i < 3; i++) {
 			float fi = float(i);
-			float sx = aspect * (0.07 + fi * 0.21) + sin(t * 0.10 + fi * 1.9) * 0.055;
-			float width = 0.028 + fi * 0.010;
+			float sx = aspect * (0.12 + fi * 0.32) + sin(t * 0.08 + fi * 1.9) * 0.045;
+			float width = 0.034 + fi * 0.012;
 			float d = abs(p.x - sx - (p.y - 0.10) * 0.34);
-			shafts += (1.0 - smoothstep(width * 0.18, width, d))
-					* smoothstep(0.95, 0.12, p.y)
-					* (0.65 + 0.35 * sin(t * 0.28 + fi * 2.0));
+			shafts += (1.0 - smoothstep(width * 0.20, width, d))
+					* smoothstep(0.95, 0.12, p.y);
 		}
-		col += mix(glow_color.rgb, vec3(0.55, 0.95, 1.0), 0.60) * shafts * 0.038;
-
-		col += vec3(0.72, 0.98, 1.0)
-				* (bubble_stream(p, 0.13, t, 0.13)
-						+ bubble_stream(p, 0.50, t, 0.47)
-						+ bubble_stream(p, 0.84, t, 0.81))
-				* 0.28;
-		col += accent_color.rgb * star_layer(p * 0.9, 54.0, 0.10, 4.0, t) * 0.24;
-
-		vec2 whale_center = vec2(aspect * (0.66 + 0.025 * sin(t * 0.045)),
-				0.245 + 0.012 * sin(t * 0.09));
-		float whale = whale_silhouette(p, whale_center, 1.05, -1.0);
-		float whale_back = whale_silhouette(p - vec2(0.0, 0.006), whale_center, 1.05, -1.0);
-		vec3 whale_body = mix(vec3(0.003, 0.038, 0.075), glow_color.rgb * 0.14, 0.38);
-		col = mix(col, whale_body, whale * 0.68);
-		col += accent_color.rgb * max(whale - whale_back, 0.0) * 0.34;
-		// A single cyan eye turns the dark back into a readable animal instead
-		// of an anonymous hill when only the strip above the docks is visible.
-		vec2 eye_center = whale_center + vec2(-0.365, -0.015);
-		float eye = solid_ellipse(p, eye_center, vec2(0.009, 0.009), 0.25);
-		col += vec3(0.72, 1.0, 1.0) * eye * 0.70;
-
-		col += mix(glow_color.rgb, vec3(0.75, 1.0, 1.0), 0.55)
-				* jellyfish(p, vec2(aspect * 0.22, 0.36 + 0.015 * sin(t * 0.35)), 0.13, t) * 0.34;
-		col += mix(accent_color.rgb, vec3(0.90, 1.0, 1.0), 0.60)
-				* jellyfish(p, vec2(aspect * 0.78, 0.60 + 0.012 * sin(t * 0.42 + 2.0)), 0.09, t) * 0.22;
-
-		// A small school gives scale to the open water and makes the upper half
-		// move even when the whale is behind a dock.
-		for (int i = 0; i < 7; i++) {
-			float fi = float(i);
-			vec2 fish_center = vec2(
-					aspect * (0.20 + fi * 0.070) + sin(t * 0.12 + fi * 1.3) * 0.030,
-					0.50 + sin(fi * 1.7) * 0.035 + sin(t * 0.30 + fi) * 0.008);
-			vec2 fish_q = rotate2(p - fish_center, 0.12 + sin(fi) * 0.10);
-			float body = solid_ellipse(fish_q, vec2(0.0), vec2(0.026, 0.0075), 0.22);
-			float tail = solid_ellipse(fish_q, vec2(-0.030, 0.0), vec2(0.010, 0.0045), 0.18);
-			col += accent_color.rgb * max(body, tail) * 0.16;
-		}
-
-		for (int band = 0; band < 3; band++) {
-			float fi = float(band);
-			float base = 0.900 + fi * 0.026;
-			float wave_y = base + sin(p.x * (3.2 + fi * 0.7) + t * (0.60 + fi * 0.14) + fi * 1.7)
-					* (0.006 + fi * 0.003);
-			float crest = 1.0 - smoothstep(0.0, 0.0024, abs(uv.y - wave_y));
-			col += mix(accent_color.rgb, vec3(0.70, 1.0, 1.0), 0.50) * crest * (0.12 - fi * 0.025);
-			float fill = step(wave_y, uv.y);
-			col = mix(col, mix(bottom_color.rgb, glow_color.rgb, 0.08 - fi * 0.02),
-					fill * (0.11 - fi * 0.025));
-		}
+		col += mix(glow_color.rgb, vec3(0.55, 0.95, 1.0), 0.55) * shafts * 0.014;
+		col += accent_color.rgb * plankton(p, t) * 0.09;
+		col += vec3(0.72, 0.98, 1.0) * bubble_stream(p, 0.18, t, 0.13) * 0.10;
 	} else if (style == 3) {
-		// Anime key art: ink-black panels, cyan/magenta misregistration, a
-		// harsh diagonal panel cut, screentone and a comic burst. This is
-		// intentionally a graphic language, not a purple recolor of the sky.
-		col = mix(top_color.rgb, bottom_color.rgb, smoothstep(0.0, 1.0, pow(uv.y, 0.82)));
-		col += glow_color.rgb * exp(-length((p - vec2(aspect * 0.88, 0.86)) * vec2(1.0, 1.1)) * 2.3) * 0.13;
-		col += accent_color.rgb * exp(-length((p - vec2(aspect * 0.10, 0.05)) * vec2(1.2, 1.0)) * 3.0) * 0.07;
+		// Manga paper, not a neon poster. The canvas gets one hard diagonal,
+		// a whisper of screentone and a few petals; the chrome carries the
+		// magenta accent through selection and focus instead.
+		col = mix(top_color.rgb, bottom_color.rgb, smoothstep(0.0, 1.0, pow(uv.y, 0.90)));
+		col += glow_color.rgb * exp(-length((p - vec2(aspect * 0.92, 0.06)) * vec2(1.0, 1.2)) * 3.0) * 0.045;
+		col += accent_color.rgb * exp(-length((p - vec2(0.0, 0.92)) * vec2(1.2, 1.0)) * 3.0) * 0.022;
 
-		float cut_a = p.y - (0.155 + p.x * 0.17);
-		float cut_b = p.y - (0.540 - p.x * 0.10);
-		float ink_a = 1.0 - smoothstep(0.0, 0.006, abs(cut_a));
-		float ink_b = 1.0 - smoothstep(0.0, 0.005, abs(cut_b));
-		col = mix(col, vec3(0.006, 0.004, 0.015), ink_a * 0.55 + ink_b * 0.35);
-		col += glow_color.rgb * (1.0 - smoothstep(0.0, 0.0025, abs(cut_a - 0.014))) * 0.22;
-		col += accent_color.rgb * (1.0 - smoothstep(0.0, 0.0022, abs(cut_b - 0.012))) * 0.12;
-		col = mix(col, col * 0.72, step(0.0, cut_a) * 0.35);
+		float cut = p.y - (0.085 + p.x * 0.075);
+		float ink = 1.0 - smoothstep(0.0, 0.004, abs(cut));
+		col = mix(col, vec3(0.006, 0.004, 0.010), ink * 0.20);
+		col += glow_color.rgb * (1.0 - smoothstep(0.0, 0.0018, abs(cut - 0.010))) * 0.07;
 
-		float ht = halftone(p + vec2(t * 0.006, 0.0), 108.0);
-		float ht_mask = smoothstep(0.62, 0.05, length((uv - vec2(0.23, 0.26)) * vec2(1.15, 1.0)))
-				+ 0.70 * smoothstep(0.58, 0.05, length((uv - vec2(0.78, 0.72)) * vec2(1.0, 1.2)));
-		col += mix(glow_color.rgb, accent_color.rgb, 0.38) * ht * min(ht_mask, 1.0) * 0.075;
+		float ht = halftone(p + vec2(t * 0.004, 0.0), 120.0);
+		float ht_mask = smoothstep(0.30, 0.02, length((uv - vec2(0.06, 0.92)) * vec2(1.0, 1.4)));
+		col += mix(glow_color.rgb, accent_color.rgb, 0.35) * ht * ht_mask * 0.028;
 
-		col += mix(glow_color.rgb, vec3(1.0), 0.40) * speed_lines(p, t) * 0.16;
-		col += accent_color.rgb * speed_lines(p + vec2(1.4, -0.4), t * 0.80 + 3.0) * 0.08;
-		col += mix(glow_color.rgb, vec3(1.0), 0.55)
-				* comic_burst(p, vec2(aspect * 0.80, 0.10), t) * 0.14;
-
-		col += accent_color.rgb * star_layer(p, 58.0, 0.22, 7.0, t) * 0.40;
-		col += vec3(1.0, 0.92, 0.98) * star_layer(p, 94.0, 0.16, 21.0, t) * 0.26;
-		col += mix(vec3(1.0, 0.45, 0.72), vec3(1.0), 0.28) * sakura_petals(p, t) * 0.58;
-
-		col += accent_color.rgb * star_flare(p, vec2(aspect * 0.18, 0.22), 0.90, t) * 0.34;
-		col += glow_color.rgb * star_flare(p, vec2(aspect * 0.72, 0.16), 0.75, t) * 0.28;
-
-		float streak = pow(max(0.0, sin(p.y * 46.0 - t * 0.22)), 36.0)
-				* smoothstep(0.20, 0.90, sin(p.x * 2.4 + t * 0.50));
-		col += accent_color.rgb * streak * 0.030;
+		col += mix(vec3(1.0, 0.45, 0.72), vec3(1.0), 0.28) * sakura_petals(p, t) * 0.20;
+		col += accent_color.rgb * star_flare(p, vec2(aspect * 0.88, 0.12), 0.80, t) * 0.08;
 	}
 
 	// Dither to keep the large gradients from banding on 8-bit displays.
@@ -495,33 +408,35 @@ EditorAtmosphere::Palette EditorAtmosphere::get_palette(const String &p_style) {
 	const String style = normalize_style(p_style);
 	Palette palette;
 	if (style == "starry") {
-		palette.top = Color(0.008f, 0.010f, 0.045f);
-		palette.bottom = Color(0.035f, 0.028f, 0.125f);
-		palette.glow = Color(0.55f, 0.32f, 1.0f);
-		palette.accent = Color(0.55f, 0.90f, 1.0f);
-		palette.surface = Color(0.030f, 0.040f, 0.100f);
-		palette.surface_alt = Color(0.060f, 0.070f, 0.160f);
-		palette.border = Color(0.28f, 0.38f, 0.78f);
+		// Near-neutral midnight chrome with one cool accent. The sky is allowed
+		// to be expressive only in the open canvas; docks stay opaque and quiet.
+		palette.top = Color(0.016f, 0.022f, 0.045f);
+		palette.bottom = Color(0.035f, 0.045f, 0.078f);
+		palette.glow = Color(0.30f, 0.26f, 0.55f);
+		palette.accent = Color(0.55f, 0.78f, 1.0f);
+		palette.surface = Color(0.055f, 0.066f, 0.094f);
+		palette.surface_alt = Color(0.082f, 0.098f, 0.137f);
+		palette.border = Color(0.22f, 0.27f, 0.35f);
 	} else if (style == "ocean") {
-		// Sunlit cobalt surface falling into an ink-blue trench. The previous
-		// palette was almost green-black, which read as fog rather than water.
-		palette.top = Color(0.035f, 0.300f, 0.430f);
-		palette.bottom = Color(0.003f, 0.025f, 0.060f);
-		palette.glow = Color(0.00f, 0.78f, 0.92f);
-		palette.accent = Color(0.48f, 0.98f, 1.0f);
-		palette.surface = Color(0.012f, 0.095f, 0.145f);
-		palette.surface_alt = Color(0.030f, 0.180f, 0.235f);
-		palette.border = Color(0.10f, 0.48f, 0.60f);
+		// Deep slate-teal water, not a bright aquarium. The surface light is
+		// confined to the canvas so labels never sit on a glowing wave.
+		palette.top = Color(0.018f, 0.075f, 0.100f);
+		palette.bottom = Color(0.005f, 0.028f, 0.040f);
+		palette.glow = Color(0.00f, 0.52f, 0.62f);
+		palette.accent = Color(0.35f, 0.85f, 0.92f);
+		palette.surface = Color(0.031f, 0.066f, 0.078f);
+		palette.surface_alt = Color(0.051f, 0.105f, 0.122f);
+		palette.border = Color(0.14f, 0.30f, 0.35f);
 	} else if (style == "sakura") {
-		// Ink-black manga paper with electric cyan and hot magenta. Keep the
-		// surfaces genuinely dark so the neon graphic layer can stay loud.
-		palette.top = Color(0.010f, 0.008f, 0.030f);
-		palette.bottom = Color(0.090f, 0.012f, 0.070f);
-		palette.glow = Color(1.0f, 0.12f, 0.52f);
-		palette.accent = Color(0.10f, 0.90f, 1.0f);
-		palette.surface = Color(0.035f, 0.028f, 0.090f);
-		palette.surface_alt = Color(0.090f, 0.045f, 0.150f);
-		palette.border = Color(0.38f, 0.16f, 0.46f);
+		// Ink-black manga paper with a single hot-magenta accent and a cyan
+		// secondary hairline. No rainbow card fills, no comic art under text.
+		palette.top = Color(0.030f, 0.025f, 0.040f);
+		palette.bottom = Color(0.070f, 0.030f, 0.060f);
+		palette.glow = Color(1.0f, 0.16f, 0.48f);
+		palette.accent = Color(0.14f, 0.86f, 1.0f);
+		palette.surface = Color(0.052f, 0.043f, 0.062f);
+		palette.surface_alt = Color(0.080f, 0.060f, 0.092f);
+		palette.border = Color(0.26f, 0.17f, 0.30f);
 	} else {
 		palette.top = Color(0.10f, 0.10f, 0.10f);
 		palette.bottom = Color(0.10f, 0.10f, 0.10f);
@@ -606,7 +521,6 @@ void EditorAtmosphere::apply_to_theme(const Ref<Theme> &p_theme, const String &p
 	}
 
 	const Palette palette = get_palette(style);
-	const bool ocean = style == "ocean";
 	const bool anime = style == "sakura";
 	const Color ui_accent = anime ? palette.glow : palette.accent;
 	Ref<StyleBoxFlat> base_style = p_theme->get_stylebox(SNAME("Background"), SNAME("EditorStyles"));
@@ -641,102 +555,93 @@ void EditorAtmosphere::apply_to_theme(const Ref<Theme> &p_theme, const String &p
 					type_name == "TooltipPanel" || type_name == "BottomPanel" || type_name == "SpinBox" ||
 					type_name == "OptionButton" || type_name == "CheckBox" || type_name == "CheckButton";
 
-			if (panel_like && (ocean || anime)) {
-				// Ocean is glassy and soft; anime is deliberately cut from
-				// paper with square corners. Shape is now part of the theme,
-				// not just a hue shift.
-				flat->set_corner_radius_all(anime ? 0 : 10);
+			if (panel_like) {
+				// Docked tools use a tight, professional radius. Anime cuts the
+				// paper square; the other two atmospheres stay softly rounded.
+				flat->set_corner_radius_all(anime ? 0 : 6);
 			}
 
 			if (list_selected) {
-				// A neutral gray row was the last obvious "default theme" remnant
-				// in the scene tree and item lists. Keep it dark enough for white
-				// text, but let the selected row carry the scene accent.
+				// Selection is a dark accent-tinted row with a thin left rule,
+				// not a saturated fill that swallows the label.
 				const Color selection = anime ? palette.glow : palette.accent;
-				Color tinted = palette.surface.lerp(selection, anime ? 0.38f : 0.24f);
-				tinted.a = 0.94f;
+				Color tinted = palette.surface_alt.lerp(selection, anime ? 0.16f : 0.14f);
+				tinted.a = 1.0f;
 				flat->set_bg_color(tinted);
-				flat->set_border_color(Color(selection.r, selection.g, selection.b, anime ? 0.72f : 0.34f));
+				flat->set_border_width(SIDE_LEFT, 2);
+				flat->set_border_color(Color(selection.r, selection.g, selection.b, 0.66f));
 				continue;
 			}
 
 			if (bottom_tab) {
-				// Bottom-panel tabs use their own style type, so they need the
-				// same treatment as dock tabs rather than falling through as a
-				// semantic fill.
+				// The selected bottom tab is a quiet raised surface with an
+				// accent underline, matching the active dock tabs above.
 				const bool selected_tab = style_name == "tab_selected";
 				const Color selection = anime ? palette.glow : palette.accent;
-				Color tinted = palette.surface.lerp(selection, selected_tab ? (anime ? 0.58f : 0.30f) : 0.12f);
-				tinted.a = selected_tab ? 0.96f : 0.84f;
+				Color tinted = selected_tab ? palette.surface_alt : palette.surface;
+				tinted.a = 1.0f;
 				flat->set_bg_color(tinted);
+				flat->set_border_width_all(0);
+				flat->set_border_width(SIDE_TOP, selected_tab ? 2 : 1);
 				flat->set_border_color(Color(selection.r, selection.g, selection.b,
-						selected_tab ? 0.72f : 0.28f));
+						selected_tab ? 0.88f : 0.14f));
 				continue;
 			}
 
 			if (menu_hover) {
-				// Menu items live on the top bar and in popups; without this they
-				// stay default gray even though the shell around them is themed.
+				// Menus highlight with a neutral raised surface and an accent
+				// label; the row itself must not become a glowing blue pill.
 				const bool pressed = style_name == "pressed";
-				const float amount = pressed ? 0.32f : 0.20f;
-				Color tinted = palette.surface.lerp(ui_accent, amount);
-				tinted.a = pressed ? 0.38f : 0.28f;
+				Color tinted = palette.surface_alt.lerp(ui_accent, pressed ? 0.08f : 0.04f);
+				tinted.a = 1.0f;
 				flat->set_bg_color(tinted);
-				flat->set_border_color(Color(ui_accent.r, ui_accent.g, ui_accent.b, 0.42f));
+				flat->set_border_width_all(0);
 				continue;
 			}
 
 			if (tab_active) {
-				// Active tabs are the clearest orientation cue in a dense editor.
-				// Tint them with the scene accent while keeping the text contrast
-				// intact, instead of leaving one default-blue tab in every dock.
-				// Their source stylebox is often transparent, so set an absolute
-				// alpha rather than scaling the (zero) source alpha.
+				// Active tabs read as the current document, not as a button.
+				// The accent is a 2 px underline; the surface stays neutral.
 				const bool selected_tab = style_name == "tab_selected" || style_name == "button_pressed";
 				const Color selection = anime ? palette.glow : palette.accent;
-				const float amount = selected_tab ? (anime ? 0.58f : 0.34f) : 0.14f;
-				Color tinted = palette.surface.lerp(selection, amount);
-				tinted.a = selected_tab ? 0.96f : 0.84f;
+				Color tinted = selected_tab ? palette.surface_alt : palette.surface;
+				tinted.a = 1.0f;
 				flat->set_bg_color(tinted);
-				flat->set_border_color(Color(anime ? palette.accent.r : selection.r,
-						anime ? palette.accent.g : selection.g,
-						anime ? palette.accent.b : selection.b,
-						selected_tab ? 0.78f : 0.30f));
+				flat->set_border_width_all(0);
+				flat->set_border_width(SIDE_TOP, selected_tab ? 2 : 1);
+				flat->set_border_color(Color(selection.r, selection.g, selection.b,
+						selected_tab ? 0.90f : 0.10f));
 				continue;
 			}
 
-			if (bg.a < 0.02f || bg.get_luminance() > 0.72f) {
-				continue;
-			}
-
-			const bool text_surface = type_name == "TextEdit" || type_name == "CodeEdit" ||
-					type_name == "LineEdit" || type_name == "Tree" || type_name == "ItemList" ||
-					type_name == "RichTextLabel";
-			const bool popup_surface = type_name.contains("Popup") || type_name == "AcceptDialog" ||
-					type_name == "Window" || type_name == "TooltipPanel";
 			const bool accent_surface = style_name.contains("selected") || style_name.contains("pressed") ||
 					style_name.contains("hover") || style_name.contains("focus") ||
 					style_name.contains("cursor") || style_name.contains("progress");
 			const bool semantic_fill = type_name == "ProgressBar" || type_name.contains("Slider");
 
-			if (!accent_surface && !semantic_fill) {
-				const float delta = (bg.get_luminance() - base_lum) * 0.78f;
-				const float target_lum = CLAMP(palette.surface.get_luminance() + delta, 0.018f, 0.24f);
+			if (bg.a >= 0.02f && bg.get_luminance() <= 0.72f && !accent_surface && !semantic_fill) {
+				// Opaque surfaces are the core of the redesign: the animated
+				// canvas must never show through a label or a tree row.
+				const float delta = (bg.get_luminance() - base_lum) * 0.72f;
+				const float target_lum = CLAMP(palette.surface.get_luminance() + delta, 0.018f, 0.22f);
 				Color tinted = palette.surface * (target_lum / MAX(palette.surface.get_luminance(), 0.001f));
-				const float surface_alpha = popup_surface ? 0.97f
-						: (text_surface ? (anime ? 0.84f : (ocean ? 0.80f : 0.87f))
-								: (anime ? 0.66f : (ocean ? 0.62f : 0.68f)));
-				tinted.a = bg.a * surface_alpha;
+				tinted.a = 1.0f;
 				flat->set_bg_color(tinted);
 			}
 
 			const Color border = flat->get_border_color();
-			if (border.a > 0.0f) {
-				const Color edge = anime ? palette.glow : palette.accent;
-				const bool neutral_border = border.get_s() < 0.18f;
-				if (neutral_border || ((ocean || anime) && panel_like)) {
-					flat->set_border_color(Color(edge.r, edge.g, edge.b,
-							MIN(anime ? 0.46f : 0.32f, MAX(border.a, anime ? 0.24f : 0.16f))));
+			const bool accent_border = style_name.contains("focus") || style_name.contains("pressed");
+			if (border.a > 0.0f || accent_border) {
+				if (accent_border) {
+					flat->set_border_color(Color(ui_accent.r, ui_accent.g, ui_accent.b, 0.68f));
+				} else {
+					const bool neutral_border = border.get_s() < 0.18f;
+					if (neutral_border || panel_like) {
+						// One neutral hairline for structure. Accent borders are
+						// reserved for selection, focus and the active tab.
+						flat->set_border_color(Color(palette.border.r, palette.border.g, palette.border.b,
+								MIN(0.62f, MAX(border.a, 0.20f))));
+					}
 				}
 			}
 		}
