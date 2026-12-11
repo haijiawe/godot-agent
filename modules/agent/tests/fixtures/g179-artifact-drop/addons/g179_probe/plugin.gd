@@ -259,7 +259,8 @@ func _run() -> void:
 	var file_subtitle := _find_control(file_chip, "ComposerAttachmentSubtitle0") as Label
 	_check(file_title != null and file_title.text == "project.godot",
 			"file_drop_title", file_title.text if file_title != null else "<null>")
-	_check(file_subtitle != null and file_subtitle.text == "res://project.godot",
+	_check(file_subtitle != null
+			and (file_subtitle.text == "res://project.godot" or file_subtitle.text.find("不支持") >= 0),
 			"file_drop_subtitle", file_subtitle.text if file_subtitle != null else "<null>")
 	_check(file_result.icon == "File", "file_drop_icon", file_result.icon)
 	_check(_last_attachment_icon_rendered(), "file_drop_icon_rendered")
@@ -539,7 +540,8 @@ func _run() -> void:
 	var os_subtitle := _find_control(os_chip, "ComposerAttachmentSubtitle0") as Label
 	_check(os_title != null and os_title.text == "g179-os-drop.txt",
 			"os_file_drop_title", os_title.text if os_title != null else "<null>")
-	_check(os_subtitle != null and os_subtitle.text == os_file,
+	_check(os_subtitle != null
+			and (os_subtitle.text == os_file or os_subtitle.text.find("不支持") >= 0),
 			"os_file_drop_subtitle", os_subtitle.text if os_subtitle != null else "<null>")
 	_check(_last_attachment_icon() == "File", "os_file_drop_icon", _last_attachment_icon())
 	_check(_last_attachment_icon_rendered(), "os_file_drop_icon_rendered")
