@@ -1180,8 +1180,9 @@ static const Color kAgentText(0.905f, 0.914f, 0.933f);
 static const Color kAgentMuted(0.615f, 0.647f, 0.705f);
 static const Color kAgentAccent(0.392f, 0.654f, 1.0f);
 
-// The atmosphere themes keep the neutral editor surfaces readable and only
-// shift the live accent. Graphite is the same static dock users already know.
+// The atmosphere themes keep the neutral editor surfaces readable while also
+// changing the shape language and animated art. Graphite is the same static
+// dock users already know; sakura is the legacy id for the anime theme.
 static const char *kAgentThemeIds[] = { "graphite", "starry", "ocean", "sakura" };
 
 static int _agent_theme_index(const String &p_id) {
@@ -1209,7 +1210,15 @@ static Color _agent_tinted_surface(const Color &p_accent, float p_strength = 0.1
 	const String style = EditorAtmosphere::current_style();
 	if (style != "graphite") {
 		const EditorAtmosphere::Palette palette = EditorAtmosphere::get_palette(style);
-		return palette.surface_alt.lerp(p_accent, p_strength);
+		// Colored glass needs a little more accent than the neutral editor
+		// surfaces. Without this the warm ocean/anime accents muddy into brown
+		// as soon as they are blended over a dark teal/indigo panel.
+		if (style == "ocean") {
+			p_strength *= 1.55f;
+		} else if (style == "sakura") {
+			p_strength *= 1.45f;
+		}
+		return palette.surface_alt.lerp(p_accent, MIN(p_strength, 0.62f));
 	}
 	return Color(0.118f + p_accent.r * p_strength * 0.45f,
 			0.126f + p_accent.g * p_strength * 0.45f,
@@ -1225,10 +1234,28 @@ static Color _agent_tinted_border(const Color &p_accent, float p_alpha = 0.55f) 
 // becoming a flat gray block that ignores the rest of the editor.
 static Color _agent_chip_accent(int p_index) {
 	static const Color defaults[] = { kAgentAccent, kAgentAmber, kAgentGreen, kAgentPurple };
+	static const Color ocean_accent[] = {
+		Color(0.48f, 0.98f, 1.0f),
+		Color(0.38f, 0.72f, 1.0f),
+		Color(1.0f, 0.66f, 0.46f),
+		Color(0.45f, 1.0f, 0.78f),
+	};
+	static const Color anime_accent[] = {
+		Color(0.10f, 0.90f, 1.0f),
+		Color(1.0f, 0.20f, 0.58f),
+		Color(1.0f, 0.82f, 0.24f),
+		Color(0.62f, 0.42f, 1.0f),
+	};
 	const int index = CLAMP(p_index, 0, 3);
 	const String style = EditorAtmosphere::current_style();
 	if (style == "graphite") {
 		return defaults[index];
+	}
+	if (style == "ocean") {
+		return ocean_accent[index];
+	}
+	if (style == "sakura") {
+		return anime_accent[index];
 	}
 	const EditorAtmosphere::Palette palette = EditorAtmosphere::get_palette(style);
 	switch (index) {
@@ -1252,15 +1279,16 @@ static Color _agent_card_surface(const String &p_kind, const String &p_status) {
 	const EditorAtmosphere::Palette palette = EditorAtmosphere::get_palette(style);
 	const bool quiet = p_kind == "tool" || p_kind == "note";
 	Color surface = quiet ? palette.surface_alt : palette.surface_alt.lerp(palette.surface, 0.35f);
-	Color tinted = surface.lerp(neutral, 0.26f);
+	const float neutral_mix = style == "sakura" ? 0.38f : (style == "ocean" ? 0.32f : 0.26f);
+	Color tinted = surface.lerp(neutral, neutral_mix);
 	if (p_status == "failed" || p_status == "rejected" || p_status == "expired" || p_kind == "error") {
-		tinted = surface.lerp(kAgentRed, 0.18f);
+		tinted = surface.lerp(kAgentRed, 0.22f);
 	} else if (p_status == "ok" || p_status == "approved" || p_status == "done") {
-		tinted = surface.lerp(kAgentGreen, 0.14f);
+		tinted = surface.lerp(kAgentGreen, 0.18f);
 	} else if (p_kind == "approval") {
-		tinted = surface.lerp(kAgentAmber, 0.18f);
+		tinted = surface.lerp(kAgentAmber, 0.22f);
 	}
-	tinted.a = 0.84f;
+	tinted.a = 0.88f;
 	return tinted;
 }
 
@@ -1291,6 +1319,14 @@ static Ref<StyleBoxFlat> _agent_stylebox(const Color &p_bg, const Color &p_borde
 	style->set_bg_color(p_bg);
 	style->set_border_width_all(p_border_width);
 	style->set_border_color(p_border);
+	const String atmosphere = EditorAtmosphere::current_style();
+	if (atmosphere == "ocean") {
+		p_radius = MAX(p_radius, 9);
+	} else if (atmosphere == "sakura") {
+		// Anime panels are cut paper: almost no rounding, even when a call site
+		// asked for the generic soft card radius.
+		p_radius = MIN(p_radius, 2);
+	}
 	style->set_corner_radius_all(p_radius);
 	style->set_content_margin_all(p_margin);
 	return style;
@@ -1704,29 +1740,62 @@ private:
 		if (s.x <= 0 || s.y <= 0) {
 			return;
 		}
-		_draw_vertical_gradient(Color(0.005f, 0.055f, 0.075f, 0.92f),
-				Color(0.002f, 0.020f, 0.040f, 0.62f));
+		_draw_vertical_gradient(Color(0.020f, 0.220f, 0.330f, 0.94f),
+				Color(0.002f, 0.016f, 0.040f, 0.72f));
 
-		// Bioluminescent plankton drifts upward at different speeds. It gives
-		// the abyss a sense of depth without adding a bright focal object.
-		for (int i = 0; i < 42; i++) {
-			const float x = s.x * _hash01(i, 31);
-			const float y = s.y * Math::fposmod(_hash01(i, 32) + elapsed * (0.008f + _hash01(i, 33) * 0.012f), 1.0f);
-			const float twinkle = 0.35f + 0.65f * (0.5f + 0.5f * float(Math::sin(elapsed * (0.8f + _hash01(i, 34) * 1.6f) + i)));
-			draw_circle(Vector2(x, y), 0.7f + _hash01(i, 35) * 1.1f,
-					Color(0.62f, 1.0f, 0.92f, 0.10f + twinkle * 0.12f));
+		// The lit underside of the surface: a broad glow with three crisp wave
+		// lines makes the dock read as water even before the content loads.
+		draw_circle(Vector2(s.x * 0.55f, -s.y * 0.15f), s.x * 0.62f,
+				Color(0.10f, 0.62f, 0.72f, 0.13f));
+		for (int band = 0; band < 3; band++) {
+			PackedVector2Array wave;
+			for (int i = 0; i <= 28; i++) {
+				const float x = s.x * float(i) / 28.0f;
+				const float y = s.y * (0.132f + band * 0.020f) +
+						float(Math::sin(x * 0.030f + elapsed * (0.90f + band * 0.18f) + band * 1.6f)) *
+								(2.0f + band * 1.2f);
+				wave.push_back(Vector2(x, y));
+			}
+			draw_polyline(wave, Color(0.60f, 1.0f, 1.0f, 0.24f - band * 0.055f),
+					band == 0 ? 1.7f : 1.0f, true);
 		}
 
-		// Caustic shafts fan down from the surface and drift independently.
+		// Long caustic ribbons slide across the upper half. They are wider and
+		// softer than the shader's web, so the dock and the window agree without
+		// looking like the same texture tiled twice.
+		for (int ribbon = 0; ribbon < 4; ribbon++) {
+			PackedVector2Array line;
+			for (int i = 0; i <= 30; i++) {
+				const float x = s.x * float(i) / 30.0f;
+				const float y = s.y * (0.115f + ribbon * 0.072f) +
+						float(Math::sin(x * 0.017f + elapsed * (0.18f + ribbon * 0.03f) + ribbon * 2.3f)) *
+								(8.0f + ribbon * 3.0f);
+				line.push_back(Vector2(x, y));
+			}
+			draw_polyline(line, Color(0.46f, 0.96f, 1.0f, 0.055f), 4.0f, true);
+		}
+
+		// God rays fan down from the surface. Faster and brighter than the old
+		// version so the theme has a visible pulse.
 		for (int i = 0; i < 5; i++) {
-			const float base = s.x * (0.08f + i * 0.21f) +
-					float(Math::sin(elapsed * 0.22f + i * 1.7f)) * s.x * 0.03f;
+			const float base = s.x * (0.03f + i * 0.23f) +
+					float(Math::sin(elapsed * 0.22f + i * 1.7f)) * s.x * 0.045f;
 			PackedVector2Array ray;
-			ray.push_back(Vector2(base - s.x * 0.025f, 0));
-			ray.push_back(Vector2(base + s.x * 0.060f, 0));
-			ray.push_back(Vector2(base + s.x * 0.180f, s.y * 0.72f));
-			ray.push_back(Vector2(base + s.x * 0.105f, s.y * 0.72f));
-			draw_colored_polygon(ray, Color(0.36f, 0.88f, 0.94f, 0.035f));
+			ray.push_back(Vector2(base - s.x * 0.045f, 0));
+			ray.push_back(Vector2(base + s.x * 0.085f, 0));
+			ray.push_back(Vector2(base + s.x * 0.260f, s.y * 0.78f));
+			ray.push_back(Vector2(base + s.x * 0.130f, s.y * 0.78f));
+			draw_colored_polygon(ray, Color(0.40f, 0.92f, 1.0f, 0.045f));
+		}
+
+		// Marine snow drifts down; it is the inverse of the bubbles and keeps
+		// the background alive when the dock is tall.
+		for (int i = 0; i < 58; i++) {
+			const float x = s.x * _hash01(i, 41);
+			const float y = s.y * Math::fposmod(_hash01(i, 42) + elapsed * (0.004f + _hash01(i, 43) * 0.009f), 1.0f);
+			const float a = 0.06f + 0.12f * (0.5f + 0.5f * float(Math::sin(elapsed * 0.6f + i)));
+			draw_circle(Vector2(x, y), 0.5f + _hash01(i, 44) * 0.9f,
+					Color(0.78f, 0.98f, 1.0f, a));
 		}
 
 		for (int i = 0; i < bubbles.size(); i++) {
@@ -1737,70 +1806,98 @@ private:
 			if (p.y < -8.0f || p.y > s.y + 8.0f) {
 				continue;
 			}
-			draw_circle(p, bubble.radius, Color(0.55f, 0.94f, 1.0f, 0.14f));
-			draw_arc(p, bubble.radius, 0, float(Math::TAU), 12,
-					Color(0.78f, 1.0f, 1.0f, 0.30f), 0.9f, true);
-		}
-
-		// Two distant fish silhouettes give the upper half a readable scale.
-		for (int i = 0; i < 2; i++) {
-			const float x = s.x * (Math::fposmod(elapsed * 0.016f + i * 0.47f, 1.2f) - 0.10f);
-			const float y = s.y * (0.58f + i * 0.14f) + float(Math::sin(elapsed * 0.55f + i)) * 7.0f;
-			PackedVector2Array body;
-			body.push_back(Vector2(x - 14, y));
-			body.push_back(Vector2(x - 2, y - 6));
-			body.push_back(Vector2(x + 13, y));
-			body.push_back(Vector2(x - 2, y + 6));
-			draw_colored_polygon(body, Color(0.45f, 0.90f, 0.88f, 0.09f));
-			PackedVector2Array tail;
-			tail.push_back(Vector2(x - 12, y));
-			tail.push_back(Vector2(x - 22, y - 7));
-			tail.push_back(Vector2(x - 22, y + 7));
-			draw_colored_polygon(tail, Color(0.45f, 0.90f, 0.88f, 0.08f));
-		}
-
-		// Two translucent jellyfish hang in the middle distance. The bell is a
-		// soft arc and the tentacles are polylines, so they stay readable at
-		// dock width without becoming clip art.
-		const float half_tau = float(Math::TAU) * 0.5f;
-		for (int i = 0; i < 2; i++) {
-			const Vector2 center(s.x * (0.24f + i * 0.52f),
-					s.y * (0.34f + i * 0.17f) + float(Math::sin(elapsed * 0.5f + i * 2.0f)) * 6.0f);
-			const float bell = 11.0f + i * 4.0f;
-			draw_circle(center, bell, Color(0.55f, 1.0f, 0.95f, 0.035f));
-			draw_arc(center, bell, half_tau, float(Math::TAU), 24,
-					Color(0.62f, 1.0f, 0.95f, 0.22f), 1.6f, true);
-			for (int tentacle = 0; tentacle < 5; tentacle++) {
-				PackedVector2Array line;
-				for (int j = 0; j <= 7; j++) {
-					const float yy = center.y + j * bell * 0.24f;
-					const float xx = center.x + (tentacle - 2) * bell * 0.28f +
-							float(Math::sin(elapsed * 0.9f + tentacle * 1.4f + j * 0.7f)) * bell * 0.10f;
-					line.push_back(Vector2(xx, yy));
-				}
-				draw_polyline(line, Color(0.55f, 1.0f, 0.92f, 0.09f), 1.0f, true);
+			draw_circle(p, bubble.radius, Color(0.55f, 0.94f, 1.0f, 0.10f));
+			draw_arc(p, bubble.radius, 0, float(Math::TAU), 14,
+					Color(0.80f, 1.0f, 1.0f, 0.30f), 0.9f, true);
+			if (bubble.radius > 3.2f) {
+				draw_circle(p + Vector2(-bubble.radius * 0.28f, -bubble.radius * 0.28f),
+						bubble.radius * 0.22f, Color(1.0f, 1.0f, 1.0f, 0.24f));
 			}
 		}
 
-		// Three overlapping bands read as waves without covering the composer.
+		// Two extra bubble columns at the edges frame the cards and lead the eye
+		// upward without crossing the center column of text.
+		for (int stream = 0; stream < 2; stream++) {
+			const float bx = s.x * (0.075f + stream * 0.85f);
+			for (int i = 0; i < 8; i++) {
+				const float cycle = Math::fposmod(_hash01(i, 51 + stream) + elapsed * (0.035f + _hash01(i, 53) * 0.025f), 1.2f);
+				const Vector2 p(bx + float(Math::sin(elapsed * 0.75f + i * 1.8f + stream)) * s.x * 0.018f,
+						s.y * (1.08f - cycle));
+				if (p.y < -6.0f || p.y > s.y + 6.0f) {
+					continue;
+				}
+				const float radius = 1.0f + _hash01(i, 55 + stream) * 2.8f;
+				draw_circle(p, radius, Color(0.55f, 0.95f, 1.0f, 0.10f));
+				draw_arc(p, radius, 0, float(Math::TAU), 10,
+						Color(0.82f, 1.0f, 1.0f, 0.24f), 0.8f, true);
+			}
+		}
+
+		// A small school near the surface gives the open water a sense of scale.
+		for (int i = 0; i < 5; i++) {
+			const float x = s.x * (Math::fposmod(elapsed * 0.022f + i * 0.21f, 1.16f) - 0.08f);
+			const float y = s.y * (0.185f + i * 0.024f) +
+					float(Math::sin(elapsed * 0.55f + i * 1.3f)) * 5.0f;
+			PackedVector2Array body;
+			body.push_back(Vector2(x - 9, y));
+			body.push_back(Vector2(x - 1, y - 4));
+			body.push_back(Vector2(x + 8, y));
+			body.push_back(Vector2(x - 1, y + 4));
+			draw_colored_polygon(body, Color(0.55f, 0.94f, 1.0f, 0.12f));
+			PackedVector2Array tail;
+			tail.push_back(Vector2(x - 8, y));
+			tail.push_back(Vector2(x - 15, y - 5));
+			tail.push_back(Vector2(x - 15, y + 5));
+			draw_colored_polygon(tail, Color(0.55f, 0.94f, 1.0f, 0.10f));
+		}
+
+		// Jellyfish are the signature shape of this theme. A translucent bell,
+		// a bright rim and animated tentacles stay readable at dock width.
+		auto draw_jelly = [&](const Vector2 &center, float bell, float alpha, float phase) {
+			draw_circle(center, bell * 1.05f, Color(0.45f, 1.0f, 0.95f, alpha * 0.10f));
+			draw_circle(center + Vector2(0, -bell * 0.30f), bell * 0.55f,
+					Color(0.60f, 1.0f, 1.0f, alpha * 0.16f));
+			draw_arc(center, bell, float(Math::PI), float(Math::TAU), 30,
+					Color(0.66f, 1.0f, 1.0f, alpha * 0.62f), 1.7f, true);
+			draw_arc(center + Vector2(0, bell * 0.17f), bell * 0.74f,
+					float(Math::PI), float(Math::TAU), 24,
+					Color(0.48f, 0.94f, 1.0f, alpha * 0.26f), 1.0f, true);
+			for (int tentacle = 0; tentacle < 6; tentacle++) {
+				PackedVector2Array line;
+				for (int j = 0; j <= 9; j++) {
+					const float t = float(j) / 9.0f;
+					const float x = center.x + (tentacle - 2.5f) * bell * 0.24f +
+							float(Math::sin(elapsed * 0.9f + tentacle * 1.4f + t * 4.2f + phase)) * bell * (0.10f + t * 0.12f);
+					const float y = center.y + bell * 0.10f + t * bell * 2.25f;
+					line.push_back(Vector2(x, y));
+				}
+				draw_polyline(line, Color(0.52f, 1.0f, 0.95f, alpha * 0.24f), 1.0f, true);
+			}
+		};
+		draw_jelly(Vector2(s.x * 0.19f, s.y * 0.30f + float(Math::sin(elapsed * 0.42f)) * 7.0f),
+				20.0f, 1.35f, 0.0f);
+		draw_jelly(Vector2(s.x * 0.82f, s.y * 0.57f + float(Math::sin(elapsed * 0.50f + 2.0f)) * 5.0f),
+				12.5f, 0.92f, 2.1f);
+
+		// Layered swells close the lower edge. The composer covers most of this,
+		// but the corners still read as water rather than a flat panel.
 		for (int band = 0; band < 3; band++) {
 			PackedVector2Array wave;
 			PackedVector2Array crest;
-			const int segments = 32;
+			const int segments = 34;
 			for (int i = 0; i <= segments; i++) {
 				const float x = s.x * float(i) / float(segments);
-				const float y = s.y * (0.905f + band * 0.028f) +
+				const float y = s.y * (0.890f + band * 0.030f) +
 						float(Math::sin(x * 0.020f + elapsed * (0.65f + band * 0.18f) + band * 1.4f)) *
-								(4.0f + band * 2.0f);
-				Vector2 point(x, y);
-				wave.push_back(point);
-				crest.push_back(point);
+								(4.0f + band * 2.5f);
+				wave.push_back(Vector2(x, y));
+				crest.push_back(Vector2(x, y));
 			}
 			wave.push_back(Vector2(s.x, s.y));
 			wave.push_back(Vector2(0, s.y));
-			draw_colored_polygon(wave, Color(0.06f + band * 0.02f, 0.44f + band * 0.05f, 0.55f,
-					0.07f + band * 0.02f));
-			draw_polyline(crest, Color(0.40f, 0.92f, 0.92f, 0.14f - band * 0.03f), 1.0f, true);
+			draw_colored_polygon(wave, Color(0.015f + band * 0.010f, 0.12f + band * 0.04f, 0.19f,
+					0.13f + band * 0.025f));
+			draw_polyline(crest, Color(0.55f, 1.0f, 1.0f, 0.20f - band * 0.045f), 1.1f, true);
 		}
 	}
 
@@ -1809,63 +1906,136 @@ private:
 		if (s.x <= 0 || s.y <= 0) {
 			return;
 		}
-		_draw_vertical_gradient(Color(0.075f, 0.025f, 0.115f, 0.94f),
-				Color(0.028f, 0.008f, 0.050f, 0.62f));
+		_draw_vertical_gradient(Color(0.012f, 0.010f, 0.032f, 0.95f),
+				Color(0.075f, 0.006f, 0.060f, 0.72f));
 
-		// Two broad diagonal color slashes establish the anime key-art look.
-		PackedVector2Array pink_slash;
-		pink_slash.push_back(Vector2(0, s.y * 0.08f));
-		pink_slash.push_back(Vector2(s.x * 0.58f, 0));
-		pink_slash.push_back(Vector2(s.x * 0.82f, 0));
-		pink_slash.push_back(Vector2(0, s.y * 0.34f));
-		draw_colored_polygon(pink_slash, Color(1.0f, 0.45f, 0.75f, 0.050f));
+		// Hard-edged comic panels. Unlike the ocean's soft caustics, these are
+		// straight cuts and flat fills, which is the visual grammar of manga.
+		PackedVector2Array magenta_panel;
+		magenta_panel.push_back(Vector2(0, 0));
+		magenta_panel.push_back(Vector2(s.x * 0.72f, 0));
+		magenta_panel.push_back(Vector2(0, s.y * 0.58f));
+		draw_colored_polygon(magenta_panel, Color(1.0f, 0.10f, 0.48f, 0.075f));
 
-		PackedVector2Array cyan_slash;
-		cyan_slash.push_back(Vector2(s.x * 0.46f, s.y));
-		cyan_slash.push_back(Vector2(s.x, s.y * 0.62f));
-		cyan_slash.push_back(Vector2(s.x, s.y * 0.80f));
-		cyan_slash.push_back(Vector2(s.x * 0.24f, s.y));
-		draw_colored_polygon(cyan_slash, Color(0.30f, 0.90f, 1.0f, 0.042f));
+		PackedVector2Array cyan_panel;
+		cyan_panel.push_back(Vector2(s.x, s.y * 0.55f));
+		cyan_panel.push_back(Vector2(s.x, s.y));
+		cyan_panel.push_back(Vector2(s.x * 0.38f, s.y));
+		draw_colored_polygon(cyan_panel, Color(0.10f, 0.88f, 1.0f, 0.060f));
 
-		// Radial speed lines are the clearest anime signifier after petals.
-		// Keep them very faint so the chat copy still owns the contrast.
-		const Vector2 focus(s.x * 0.10f, s.y * 0.06f);
-		const float reach = MAX(s.x, s.y) * 1.45f;
-		for (int i = 0; i < 22; i++) {
-			const float angle = 0.08f + i * 0.062f +
-					float(Math::sin(elapsed * 0.12f + i * 0.7f)) * 0.012f;
+		PackedVector2Array ink_corner;
+		ink_corner.push_back(Vector2(s.x * 0.68f, s.y));
+		ink_corner.push_back(Vector2(s.x, s.y));
+		ink_corner.push_back(Vector2(s.x, s.y * 0.72f));
+		draw_colored_polygon(ink_corner, Color(0.010f, 0.004f, 0.018f, 0.38f));
+
+		// The heavy ink slash with offset neon edges is the manga panel border.
+		// It sits behind the cards, so it adds structure without cutting text.
+		const Vector2 slash_a(-s.x * 0.08f, s.y * 0.20f);
+		const Vector2 slash_b(s.x * 1.08f, s.y * 0.44f);
+		draw_line(slash_a, slash_b, Color(0.008f, 0.004f, 0.014f, 0.50f), 11.0f, true);
+		draw_line(slash_a - Vector2(0, 4), slash_b - Vector2(0, 4),
+				Color(1.0f, 0.18f, 0.58f, 0.34f), 1.3f, true);
+		draw_line(slash_a + Vector2(0, 5), slash_b + Vector2(0, 5),
+				Color(0.10f, 0.90f, 1.0f, 0.30f), 1.1f, true);
+
+		const Vector2 lower_slash_a(-s.x * 0.10f, s.y * 0.71f);
+		const Vector2 lower_slash_b(s.x * 1.10f, s.y * 0.60f);
+		draw_line(lower_slash_a, lower_slash_b, Color(0.008f, 0.004f, 0.014f, 0.34f), 7.0f, true);
+		draw_line(lower_slash_a - Vector2(0, 3), lower_slash_b - Vector2(0, 3),
+				Color(0.10f, 0.90f, 1.0f, 0.24f), 1.0f, true);
+
+		// Screentone is applied in two asymmetric patches instead of a full
+		// grid, so it reads as deliberate print texture.
+		for (int gy = 0; gy < 13; gy++) {
+			for (int gx = 0; gx < 12; gx++) {
+				const float px = s.x * (0.015f + gx * 0.041f) +
+						float(Math::sin(gy * 0.9f + elapsed * 0.20f)) * 1.2f;
+				const float py = s.y * (0.075f + gy * 0.043f);
+				const float radius = 0.8f + 0.7f * float(0.5f + 0.5f * Math::sin(gx * 0.8f + gy * 1.1f));
+				draw_circle(Vector2(px, py), radius, Color(1.0f, 0.30f, 0.66f, 0.105f));
+			}
+		}
+		for (int gy = 0; gy < 8; gy++) {
+			for (int gx = 0; gx < 9; gx++) {
+				const float px = s.x * (0.58f + gx * 0.047f);
+				const float py = s.y * (0.58f + gy * 0.042f) +
+						float(Math::sin(gx * 0.7f + elapsed * 0.16f)) * 1.0f;
+				draw_circle(Vector2(px, py), 1.0f, Color(0.12f, 0.90f, 1.0f, 0.085f));
+			}
+		}
+
+		// Radial speed lines from the off-screen upper-left corner. A second
+		// cyan set is shorter and offset to create chromatic separation.
+		const Vector2 focus(-s.x * 0.06f, -s.y * 0.03f);
+		const float reach = MAX(s.x, s.y) * 1.55f;
+		for (int i = 0; i < 32; i++) {
+			const float angle = 0.03f + i * 0.047f +
+					float(Math::sin(elapsed * 0.12f + i * 0.7f)) * 0.008f;
 			const Vector2 end = focus + Vector2(Math::cos(angle), Math::sin(angle)) * reach;
-			const bool pink = (i % 3) != 1;
-			const Color line_color = pink
-					? Color(1.0f, 0.46f, 0.76f, 0.044f + (i % 2) * 0.016f)
-					: Color(0.36f, 0.92f, 1.0f, 0.038f);
+			const Color line_color = (i % 3) != 1
+					? Color(1.0f, 0.28f, 0.66f, 0.060f + (i % 2) * 0.020f)
+					: Color(0.12f, 0.90f, 1.0f, 0.052f);
 			draw_line(focus, end, line_color, 1.0f, true);
 		}
 
-		// A sparse halftone patch in the lower-right corner adds print texture
-		// without turning into a full-screen dot grid.
-		for (int gy = 0; gy < 7; gy++) {
-			for (int gx = 0; gx < 7; gx++) {
-				const Vector2 dot_pos(s.x * (0.68f + gx * 0.045f), s.y * (0.70f + gy * 0.042f));
-				draw_circle(dot_pos, 1.2f, Color(0.90f, 0.55f, 0.95f, 0.080f));
-			}
+		// A comic burst behind the header. Alternating wedges give the theme a
+		// sharp, graphic focal point that a plain radial glow cannot.
+		const Vector2 burst_focus(s.x * 0.86f, s.y * 0.075f);
+		for (int i = 0; i < 18; i++) {
+			const float angle = float(i) * 0.36f + elapsed * 0.025f;
+			const float half_width = 0.020f + (i % 3) * 0.008f;
+			const float length = s.x * (0.20f + (i % 4) * 0.045f);
+			PackedVector2Array wedge;
+			wedge.push_back(burst_focus);
+			wedge.push_back(burst_focus + Vector2(Math::cos(angle - half_width), Math::sin(angle - half_width)) * length);
+			wedge.push_back(burst_focus + Vector2(Math::cos(angle + half_width), Math::sin(angle + half_width)) * length);
+			const Color wedge_color = (i % 2) == 0
+					? Color(1.0f, 0.24f, 0.64f, 0.070f)
+					: Color(0.16f, 0.92f, 1.0f, 0.055f);
+			draw_colored_polygon(wedge, wedge_color);
 		}
 
 		// A compact four-point spark keeps the upper-right corner lively
 		// without the old crescent moon silhouette.
 		const Vector2 spark(s.x * 0.82f, s.y * 0.17f);
-		const float spark_radius = MIN(s.x, s.y) * 0.035f;
+		const float spark_radius = MIN(s.x, s.y) * 0.040f;
 		draw_line(spark - Vector2(spark_radius, 0), spark + Vector2(spark_radius, 0),
-				Color(1.0f, 0.78f, 0.90f, 0.48f), 1.0f, true);
+				Color(1.0f, 0.80f, 0.92f, 0.62f), 1.2f, true);
 		draw_line(spark - Vector2(0, spark_radius), spark + Vector2(0, spark_radius),
-				Color(1.0f, 0.78f, 0.90f, 0.48f), 1.0f, true);
-		draw_circle(spark, spark_radius * 0.22f, Color(1.0f, 0.92f, 0.96f, 0.62f));
+				Color(1.0f, 0.80f, 0.92f, 0.62f), 1.2f, true);
+		draw_line(spark - Vector2(spark_radius * 0.48f, spark_radius * 0.48f),
+				spark + Vector2(spark_radius * 0.48f, spark_radius * 0.48f),
+				Color(0.22f, 0.94f, 1.0f, 0.40f), 0.9f, true);
+		draw_circle(spark, spark_radius * 0.20f, Color(1.0f, 0.94f, 0.98f, 0.78f));
+
+		// Small anime sparkles, each with a one-pixel cross flare.
+		const Vector2 sparks[] = {
+			Vector2(s.x * 0.14f, s.y * 0.48f),
+			Vector2(s.x * 0.66f, s.y * 0.36f),
+			Vector2(s.x * 0.44f, s.y * 0.78f),
+		};
+		for (int i = 0; i < 3; i++) {
+			const float r = 2.0f + i * 1.2f;
+			draw_line(sparks[i] - Vector2(r, 0), sparks[i] + Vector2(r, 0),
+					Color(0.22f, 0.94f, 1.0f, 0.42f), 0.8f, true);
+			draw_line(sparks[i] - Vector2(0, r), sparks[i] + Vector2(0, r),
+					Color(1.0f, 0.52f, 0.78f, 0.42f), 0.8f, true);
+		}
+
+		// Scanlines are barely visible but stop the large flat panels from
+		// looking like a static gradient on high-density displays.
+		for (float y = 3.0f; y < s.y; y += 26.0f) {
+			draw_line(Vector2(0, y), Vector2(s.x, y), Color(0.16f, 0.90f, 1.0f, 0.012f), 1.0f);
+		}
+
+		draw_line(Vector2(0, 1), Vector2(s.x, 1), Color(1.0f, 0.18f, 0.58f, 0.32f), 2.0f);
 
 		for (int i = 0; i < petals.size(); i++) {
 			const Petal &petal = petals[i];
 			const float cycle = Math::fposmod(petal.phase + elapsed * petal.speed, 1.25f);
 			const Vector2 center(
-					s.x * (petal.x + float(Math::sin(elapsed * 0.55f + petal.phase * 5.0f)) * 0.035f),
+					s.x * (petal.x + float(Math::sin(elapsed * 0.55f + petal.phase * 5.0f)) * 0.045f),
 					s.y * (cycle - 0.12f));
 			if (center.y < -20.0f || center.y > s.y + 20.0f) {
 				continue;
@@ -1878,14 +2048,14 @@ private:
 			shape.push_back(center + perp * petal.size * 0.62f);
 			shape.push_back(center - dir * petal.size * 0.80f);
 			shape.push_back(center - perp * petal.size * 0.62f);
-			Color c(1.0f, 0.50f, 0.72f, 0.26f + 0.18f * (0.5f + 0.5f * float(Math::sin(elapsed + i))));
+			Color c(1.0f, 0.44f, 0.68f, 0.32f + 0.20f * (0.5f + 0.5f * float(Math::sin(elapsed + i))));
 			draw_colored_polygon(shape, c);
 			PackedVector2Array inner;
 			inner.push_back(center + dir * petal.size * 0.58f);
 			inner.push_back(center + perp * petal.size * 0.34f);
 			inner.push_back(center - dir * petal.size * 0.42f);
 			inner.push_back(center - perp * petal.size * 0.34f);
-			draw_colored_polygon(inner, Color(1.0f, 0.80f, 0.90f, c.a * 0.82f));
+			draw_colored_polygon(inner, Color(1.0f, 0.84f, 0.92f, c.a * 0.82f));
 		}
 	}
 
@@ -11085,10 +11255,10 @@ void AgentDock::_apply_ui_theme(int p_theme, bool p_persist) {
 				theme_preview_desc->set_text(TTR("Deep-space indigo with aurora ribbons, a spiral galaxy, layered stars and meteor showers."));
 				break;
 			case 2:
-				theme_preview_desc->set_text(TTR("Abyssal teal water with caustic webs, rising plankton, jellyfish and luminous waves."));
+				theme_preview_desc->set_text(TTR("A sunlit cobalt surface over a deep blue trench, with god rays, a whale, jellyfish and rising bubbles."));
 				break;
 			case 3:
-				theme_preview_desc->set_text(TTR("An anime plum sky with radial speed lines, halftone texture, neon sparks and drifting petals."));
+				theme_preview_desc->set_text(TTR("Ink-black manga panels with electric cyan and hot magenta, speed lines, screentone, comic bursts and drifting petals."));
 				break;
 			default:
 				theme_preview_desc->set_text(TTR("Static surfaces for long editing sessions; the action accent stays blue."));

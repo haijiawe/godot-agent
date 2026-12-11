@@ -822,13 +822,23 @@ void EditorNode::_update_theme(bool p_skip_creation) {
 			main_frame.instantiate();
 			main_frame->set_bg_color(Color(0, 0, 0, 0));
 			main_frame->set_border_width_all(2);
-			main_frame->set_border_color(Color(palette.accent.r, palette.accent.g, palette.accent.b, 0.38f));
-			// Anime reads sharper, ocean slightly softer; the frame follows the
-			// same silhouette language as the rest of the theme.
-			const int frame_radius = atmosphere_style == "sakura" ? 2 : (atmosphere_style == "ocean" ? 10 : 8);
+			const bool anime_frame = atmosphere_style == "sakura";
+			const Color frame_color = anime_frame ? palette.glow : palette.accent;
+			main_frame->set_border_color(Color(frame_color.r, frame_color.g, frame_color.b,
+					anime_frame ? 0.82f : 0.42f));
+			// Ocean is a rounded porthole; anime is a hard printed panel with a
+			// cyan misregistered edge. Shape now carries the theme identity.
+			const int frame_radius = anime_frame ? 0 : (atmosphere_style == "ocean" ? 14 : 8);
 			main_frame->set_corner_radius_all(frame_radius);
-			main_frame->set_shadow_color(Color(palette.accent.r, palette.accent.g, palette.accent.b, 0.14f));
-			main_frame->set_shadow_size(8);
+			if (anime_frame) {
+				main_frame->set_shadow_color(Color(palette.accent.r, palette.accent.g, palette.accent.b, 0.34f));
+				main_frame->set_shadow_size(2);
+				main_frame->set_shadow_offset(Vector2(5, 5));
+			} else {
+				main_frame->set_shadow_color(Color(palette.glow.r, palette.glow.g, palette.glow.b,
+						atmosphere_style == "ocean" ? 0.22f : 0.14f));
+				main_frame->set_shadow_size(atmosphere_style == "ocean" ? 22 : 8);
+			}
 			editor_main_screen->add_theme_style_override(SceneStringName(panel), main_frame);
 		} else {
 			gui_base->add_theme_style_override(SceneStringName(panel), theme->get_stylebox(SNAME("Background"), EditorStringName(EditorStyles)));

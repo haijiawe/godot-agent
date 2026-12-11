@@ -24771,7 +24771,7 @@ msgid "Deep Ocean"
 msgstr "深海"
 
 msgid "Sakura Night"
-msgstr "樱夜"
+msgstr "霓虹二次元"
 
 msgid "Applies to the entire editor: docks, menus, the main workspace and this panel. Graphite keeps the static neutral theme."
 msgstr "作用于整个编辑器：停靠面板、菜单、主工作区和本面板。石墨保持静态中性主题。"
@@ -29033,8 +29033,8 @@ msgstr "团队已启动，其中包含受控写成员；写调用会暂停，负
 msgid "Deep-space indigo with aurora ribbons, a spiral galaxy, layered stars and meteor showers."
 msgstr "深空靛蓝，极光丝带、螺旋星系、层叠星点与流星雨。"
 
-msgid "Abyssal teal water with caustic webs, rising plankton, jellyfish and luminous waves."
-msgstr "深海青绿，焦散光网、上浮浮游生物、水母与发光波浪。"
+msgid "A sunlit cobalt surface over a deep blue trench, with god rays, a whale, jellyfish and rising bubbles."
+msgstr "阳光照亮的钴蓝海面与深蓝海沟，光柱、鲸影、水母和上浮气泡。"
 
-msgid "An anime plum sky with radial speed lines, halftone texture, neon sparks and drifting petals."
-msgstr "二次元梅紫天空，放射速度线、网点纹理、霓虹火花与飘落花瓣。"
+msgid "Ink-black manga panels with electric cyan and hot magenta, speed lines, screentone, comic bursts and drifting petals."
+msgstr "墨黑漫画分格、电光青与荧光洋红、速度线、网点、爆发框和飘落花瓣。"
