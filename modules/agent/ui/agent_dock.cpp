@@ -4529,7 +4529,7 @@ AgentDock::AgentDock() {
 
 	Control *artifact_preview_image_frame = memnew(Control);
 	artifact_preview_image_frame->set_name("ArtifactPreviewImageFrame");
-	artifact_preview_image_frame->set_custom_minimum_size(Size2(0, 96));
+	artifact_preview_image_frame->set_custom_minimum_size(Size2(0, 144));
 	artifact_preview_image_frame->set_h_size_flags(Control::SIZE_EXPAND_FILL);
 	artifact_preview_image_frame->set_v_size_flags(Control::SIZE_EXPAND_FILL);
 	artifact_preview_image_frame->set_clip_contents(true);
