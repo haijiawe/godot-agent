@@ -31,6 +31,9 @@ if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
 
 if ($Full) {
     & $python 'modules\agent\tests\g6_workbench.py' --exe $exe
+    if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+
+    & $python 'modules\agent\tests\g284_plugin_tools.py' --exe $exe
     exit $LASTEXITCODE
 }
 
