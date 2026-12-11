@@ -1,7 +1,8 @@
 # 本地补丁与上游同步清单
 
-当前引擎版本：`4.8.stable.custom_build.41f66bb58`  
+当前引擎版本：`4.8.stable.custom_build.c9c4b5c9b`  
 当前同步提交：`c2ace0e6`  
+最近补丁恢复提交：`c9c4b5c9`  
 上游目标：Godot `4.8-stable`
 
 ## 本地独有、不会被上游覆盖
@@ -36,17 +37,17 @@
 | `g124-mtls.patch` | 未重放 | 上游删了 mTLS 字段，外部桥暂时普通 TLS + 警告 |
 | `g181-dock-side-lock.patch` | 未重放 | 上游删了 `EditorDock` 侧边锁定 API，仅保留兼容查询 |
 | `g182-os-file-drop.patch` | 未重放 | 上游删了 `can_accept_os_files` 虚函数，需按新 API 适配 |
-| `g183-sprite-frame-animation.patch` | 未重放 | 拖拽元数据，需重放 |
-| `g183-visual-shader-drag.patch` | 未重放 | 拖拽节点名/分类，需重放 |
-| `g188-editor-zh-options.patch` | 代码 hook 未重放 | PO 词条还在，检查器枚举翻译需恢复 |
-| `g189-editor-zh-pack.patch` | 需逐条核对 | PO 词条还在，部分引擎文件已被 stable 覆盖 |
+| `g183-sprite-frame-animation.patch` | 已重放 | 拖拽元数据，`c9c4b5c9` |
+| `g183-visual-shader-drag.patch` | 已重放 | 拖拽节点名/分类，`c9c4b5c9` |
+| `g188-editor-zh-options.patch` | 已重放 | 检查器枚举/标志中文，`c9c4b5c9` |
+| `g189-editor-zh-pack.patch` | 代码已重放 | 导出/骨骼/检查器中文，`c9c4b5c9` |
 | `g190-editor-zh-pack2.patch` | PO 词条已保留 | 纯翻译补丁，无需重放代码 |
 | `g191-editor-zh-terms.patch` | PO 词条已保留 | 纯翻译补丁 |
 | `g192-shader-node-tooltip.patch` | 未重放 | 上游 VisualShader 结构变化，需手工适配 |
 | `g193-scene-tree-node-type.patch` | 已废弃 | 由 g194 的 fallback 表取代 |
-| `g194-editor-hover-zh.patch` | 未重放 | 场景树/主题/字体中文悬停丢失 |
-| `g195-font-family-menu-zh.patch` | 未重放 | 字体族菜单已回英文 |
-| `g196-font-menu-pure-zh.patch` | 未重放 | 同上 |
+| `g194-editor-hover-zh.patch` | 已重放 | 场景树/主题/字体中文悬停，`c9c4b5c9` |
+| `g195-font-family-menu-zh.patch` | 已重放 | 字体族菜单中文，`c9c4b5c9` |
+| `g196-font-menu-pure-zh.patch` | 已重放 | 字体族菜单纯中文，`c9c4b5c9` |
 | `g197-agent-dock-i18n.patch` | PO 词条已保留 | Agent UI 1,800 条翻译仍在 PO 中 |
 
 ## 未同步的数据
