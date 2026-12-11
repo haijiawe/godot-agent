@@ -1039,7 +1039,11 @@ void ChatStore::set_messages(const String &p_id, const Array &p_messages) {
 	}
 	const String derived_title = _title_from_messages(p_messages);
 	chat->messages = _sanitize_messages(p_messages);
-	if (chat->title.is_empty() || chat->title == TTR("New Chat")) {
+	// The placeholder is stored in English, while TTR may return the localized
+	// label. Treat both (and the legacy Chinese value) as "unnamed" so a real
+	// request replaces the header/history title on every locale.
+	if (chat->title.is_empty() || chat->title == "New Chat" ||
+			chat->title == TTR("New Chat") || chat->title == "新会话") {
 		chat->title = derived_title;
 	}
 	_touch(*chat);

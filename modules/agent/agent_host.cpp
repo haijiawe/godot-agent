@@ -857,6 +857,7 @@ void AgentHost::initialize() {
 	llm = nullptr;
 	_ensure_active_llm();
 	_load_llm_settings();
+	MessageQueue::get_singleton()->push_callable(callable_mp(this, &AgentHost::_deferred_load_llm_settings));
 	register_g0_tools(registry);
 	register_plugin_tools(registry);
 	if (contract_probe) {
@@ -1814,17 +1815,27 @@ void AgentHost::_load_llm_settings() {
 	}
 	Dictionary options;
 	const char *keys[] = { "endpoint", "model", "fallback_model", "api_key", "provider", "api_style", "api_key_env", "retry_policy" };
+	// Older editor builds wrote the same provider settings under agenthost/llm.
+	// Prefer the current namespace, but keep reading the legacy one so a saved
+	// key is not lost just because the new namespace was never re-registered.
+	const char *prefixes[] = { "agent/llm/", "agenthost/llm/" };
 	for (int i = 0; i < 8; i++) {
-		const String key = String("agent/llm/") + keys[i];
-		if (settings->has_setting(key)) {
+		for (int p = 0; p < 2; p++) {
+			const String key = String(prefixes[p]) + keys[i];
+			if (!settings->has_setting(key)) {
+				continue;
+			}
 			const Variant value = settings->get_setting(key);
 			if (value.get_type() == Variant::STRING && !String(value).is_empty()) {
 				options[keys[i]] = value;
+				break;
 			}
 		}
 	}
 	if (settings->has_setting("agent/llm/api_key_required")) {
 		options["api_key_required"] = settings->get_setting("agent/llm/api_key_required");
+	} else if (settings->has_setting("agenthost/llm/api_key_required")) {
+		options["api_key_required"] = settings->get_setting("agenthost/llm/api_key_required");
 	} else {
 		String provider_id = String(options.get("provider", "")).strip_edges();
 		if (provider_id.is_empty() || provider_id == "custom") {
@@ -1872,6 +1883,22 @@ void AgentHost::_load_llm_settings() {
 		}
 	}
 #endif
+}
+
+void AgentHost::_deferred_load_llm_settings() {
+	if (!llm_config_cache.is_empty()) {
+		return;
+	}
+	_load_llm_settings();
+	if (llm_config_cache.is_empty()) {
+		return;
+	}
+	if (llm == nullptr) {
+		llm = _llm_for_chat(chat_store.active_id(), true);
+	}
+	if (llm != nullptr) {
+		llm->configure(llm_config_cache);
+	}
 }
 
 void AgentHost::_deferred_attach() {

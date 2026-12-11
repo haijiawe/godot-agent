@@ -1846,6 +1846,9 @@ void AgentDock::_select_workbench_tab(int p_index) {
 	if (tabs == nullptr || p_index < 0 || p_index >= tabs->get_tab_count()) {
 		return;
 	}
+	if (card_dialog != nullptr) {
+		card_dialog->hide();
+	}
 	tabs->set_current_tab(p_index);
 }
 
@@ -3393,9 +3396,9 @@ void AgentDock::_set_chat_empty_chip_hover(Control *p_chip, bool p_hover, int p_
 			bg = Color(0.095f + accent.r * 0.16f, 0.110f + accent.g * 0.16f, 0.140f + accent.b * 0.16f);
 		}
 	} else {
-		bg = _agent_tinted_surface(accent, 0.14f);
+		bg = _agent_tinted_surface(accent, 0.05f);
 	}
-	const Color border = p_hover ? accent : _agent_tinted_border(accent);
+	const Color border = p_hover ? accent : _agent_tinted_border(accent, 0.18f);
 	p_chip->add_theme_style_override("panel", _agent_stylebox(bg, border, 5, 7, 1));
 }
 
@@ -4105,6 +4108,10 @@ AgentDock::AgentDock() {
 	chat_body_scroll->set_v_size_flags(Control::SIZE_EXPAND_FILL);
 	chat_body_scroll->set_horizontal_scroll_mode(ScrollContainer::SCROLL_MODE_DISABLED);
 	chat_main->add_child(chat_body_scroll);
+	if (chat_body_scroll->get_v_scroll_bar() != nullptr) {
+		chat_body_scroll->get_v_scroll_bar()->connect("changed", callable_mp(this, &AgentDock::_on_chat_scroll_changed));
+		chat_body_scroll->get_v_scroll_bar()->connect("value_changed", callable_mp(this, &AgentDock::_on_chat_scroll_value_changed));
+	}
 
 	VBoxContainer *chat_body = memnew(VBoxContainer);
 	chat_body->set_name("ChatBody");
@@ -4135,6 +4142,48 @@ AgentDock::AgentDock() {
 	context_view->set_scroll_active(false);
 	context_view->set_autowrap_mode(TextServer::AUTOWRAP_WORD_SMART);
 	context_panel->add_child(context_view);
+
+	// First-run readiness is a task-level state, not a status-bar footnote.
+	// Keep one clear action here; the full provider form stays in Settings.
+	model_setup_banner = memnew(PanelContainer);
+	model_setup_banner->set_name("ModelSetupBanner");
+	model_setup_banner->set_visible(false);
+	Ref<StyleBoxFlat> model_setup_style = _agent_stylebox(
+			_agent_tinted_surface(Color(0.85f, 0.65f, 0.32f), 0.05f),
+			Color(0.85f, 0.65f, 0.32f, 0.34f), 6, 9, 1);
+	model_setup_style->set_border_width(SIDE_LEFT, 3);
+	model_setup_banner->add_theme_style_override("panel", model_setup_style);
+	chat_body->add_child(model_setup_banner);
+
+	HBoxContainer *model_setup_row = memnew(HBoxContainer);
+	model_setup_row->add_theme_constant_override("separation", 10);
+	model_setup_banner->add_child(model_setup_row);
+
+	VBoxContainer *model_setup_copy = memnew(VBoxContainer);
+	model_setup_copy->set_h_size_flags(Control::SIZE_EXPAND_FILL);
+	model_setup_copy->add_theme_constant_override("separation", 1);
+	model_setup_row->add_child(model_setup_copy);
+
+	Label *model_setup_title = memnew(Label);
+	model_setup_title->set_text(TTR("Connect a model to start"));
+	model_setup_title->add_theme_font_size_override("font_size", 13);
+	model_setup_title->add_theme_color_override("font_color", Color(0.96f, 0.86f, 0.66f));
+	model_setup_copy->add_child(model_setup_title);
+
+	model_setup_detail = memnew(Label);
+	model_setup_detail->set_text(TTR("No API key is configured yet. Add an endpoint, model, and key once; the Agent will remember them for this editor."));
+	model_setup_detail->set_autowrap_mode(TextServer::AUTOWRAP_WORD_SMART);
+	model_setup_detail->add_theme_font_size_override("font_size", 12);
+	model_setup_detail->add_theme_color_override("font_color", kAgentMuted);
+	model_setup_copy->add_child(model_setup_detail);
+
+	model_setup_action = memnew(Button);
+	model_setup_action->set_name("ModelSetupAction");
+	model_setup_action->set_text(TTR("Configure Model"));
+	model_setup_action->set_focus_mode(Control::FOCUS_ALL);
+	model_setup_action->set_tooltip_text(TTR("Open provider settings; endpoint, model, and API key are required"));
+	model_setup_action->connect("pressed", callable_mp(this, &AgentDock::_open_settings));
+	model_setup_row->add_child(model_setup_action);
 
 	chat_empty = memnew(VBoxContainer);
 	chat_empty->set_name("ChatEmpty");
@@ -4205,8 +4254,8 @@ AgentDock::AgentDock() {
 	const String chip_hints[] = { TTR("Nodes / Signals / References"), TTR("Reproduce / Locate / Fix"), TTR("Player / Goal / Win Condition"), TTR("Logs / FPS / Screenshots") };
 	const char *chip_icons[] = { "Node3D", "Script", "Play", "Camera3D" };
 	const bool custom_atmosphere = EditorAtmosphere::current_style() != "graphite";
-	const float chip_tint = custom_atmosphere ? 0.03f : 0.22f;
-	const float chip_border = custom_atmosphere ? 0.16f : 0.34f;
+	const float chip_tint = custom_atmosphere ? 0.03f : 0.05f;
+	const float chip_border = custom_atmosphere ? 0.16f : 0.16f;
 	for (int i = 0; i < 4; i++) {
 		const Color accent = _agent_chip_accent(i);
 		PanelContainer *chip = memnew(PanelContainer);
@@ -6619,20 +6668,52 @@ AgentDock::AgentDock() {
 	clear_finished_dialog->connect("confirmed", callable_mp(this, &AgentDock::_apply_clear_finished_chats));
 	add_child(clear_finished_dialog);
 
-	card_dialog = memnew(AcceptDialog);
+	card_dialog = memnew(PanelContainer);
 	card_dialog->set_name("CardDetailsDialog");
-	card_dialog->set_title(TTR("Card Details"));
-	card_dialog->get_ok_button()->set_text(TTR("Close"));
+	card_dialog->set_z_index(100);
+	card_dialog->set_visible(false);
+	card_dialog->set_mouse_filter(Control::MOUSE_FILTER_STOP);
+	card_dialog->add_theme_style_override("panel",
+			_agent_stylebox(Color(kAgentPanel.r, kAgentPanel.g, kAgentPanel.b, 0.985f),
+					Color(kAgentBorder.r, kAgentBorder.g, kAgentBorder.b, 0.95f), 8, 10, 1));
 	add_child(card_dialog);
+	card_dialog->set_anchors_preset(Control::PRESET_BOTTOM_WIDE);
+	card_dialog->set_offset(SIDE_LEFT, 6);
+	card_dialog->set_offset(SIDE_RIGHT, -6);
+	card_dialog->set_offset(SIDE_TOP, -310);
+	card_dialog->set_offset(SIDE_BOTTOM, -6);
 
 	VBoxContainer *card_box = memnew(VBoxContainer);
-	card_box->add_theme_constant_override("separation", 4);
+	card_box->add_theme_constant_override("separation", 6);
 	card_dialog->add_child(card_box);
+
+	HBoxContainer *card_head = memnew(HBoxContainer);
+	card_head->add_theme_constant_override("separation", 6);
+	card_box->add_child(card_head);
+
+	card_detail_title = memnew(Label);
+	card_detail_title->set_name("CardDetailsTitle");
+	card_detail_title->set_text(TTR("Card Details"));
+	card_detail_title->set_h_size_flags(Control::SIZE_EXPAND_FILL);
+	card_detail_title->set_clip_text(true);
+	card_detail_title->set_text_overrun_behavior(TextServer::OVERRUN_TRIM_ELLIPSIS);
+	card_detail_title->add_theme_font_size_override("font_size", 12);
+	card_detail_title->add_theme_color_override("font_color", kAgentText);
+	card_head->add_child(card_detail_title);
+
+	Button *card_close = memnew(Button);
+	card_close->set_name("CardDetailsClose");
+	card_close->set_text(TTR("Close"));
+	card_close->set_flat(true);
+	card_close->set_focus_mode(Control::FOCUS_ALL);
+	card_close->connect("pressed", callable_mp(this, &AgentDock::_close_card_details));
+	card_head->add_child(card_close);
 
 	card_detail = memnew(RichTextLabel);
 	card_detail->set_name("CardDetailsText");
 	card_detail->set_selection_enabled(true);
-	card_detail->set_custom_minimum_size(Size2(520, 320));
+	card_detail->set_scroll_active(true);
+	card_detail->set_custom_minimum_size(Size2(0, 210));
 	card_detail->set_v_size_flags(Control::SIZE_EXPAND_FILL);
 	card_box->add_child(card_detail);
 
@@ -6794,6 +6875,20 @@ AgentDock::AgentDock() {
 	}
 }
 
+void AgentDock::_capture_run_resource_baseline(const Dictionary &p_state) {
+	run_resource_baseline.clear();
+	const Array resources = p_state.get("resources", Array());
+	for (int i = 0; i < resources.size(); i++) {
+		if (resources[i].get_type() != Variant::DICTIONARY) {
+			continue;
+		}
+		const Dictionary resource = resources[i];
+		if (String(resource.get("action", "")) == "write") {
+			run_resource_baseline[String(resource.get("path", ""))] = int(resource.get("count", 1));
+		}
+	}
+}
+
 void AgentDock::_send_chat() {
 	AgentHost *host = AgentHost::get_singleton();
 	if (host == nullptr || chat_input == nullptr) {
@@ -6812,13 +6907,23 @@ void AgentDock::_send_chat() {
 	const String prompt = typed_prompt.is_empty()
 			? attachment_context
 			: (attachment_context.is_empty() ? typed_prompt : typed_prompt + "\n\n" + attachment_context);
-	const Dictionary described = host->llm_describe();
+	Dictionary described = host->llm_describe();
+	if (!bool(described.get("configured", false))) {
+		// The host may have been created before EditorSettings was ready. Retry
+		// the saved endpoint/key on the first send instead of rejecting a user
+		// who already configured the model in a previous editor session.
+		host->llm_reload_settings();
+		described = host->llm_describe();
+	}
 	if (!bool(described.get("configured", false))) {
 		// 不要打断对话：只在输入框上方提示，让用户自己点“设置”。
 		// 自动弹出整页配置窗会遮住聊天，也让人不知道哪些是必填。
 		chat_status->set_text(TTR("Configure a model first: open Settings and enter the endpoint, model name, and API key."));
 		return;
 	}
+	// Snapshot write counts before the run so the receipt below the final answer
+	// only lists files touched by this request, not every file in the session.
+	_capture_run_resource_baseline(host->llm_state());
 	const Dictionary out = host->llm_ask(prompt, String(), attachment_files);
 	if (!bool(out.get("ok", false))) {
 		chat_view->push_color(Color(1, 0.45f, 0.45f));
@@ -6826,6 +6931,21 @@ void AgentDock::_send_chat() {
 				String(out.get("code", "error")), _error_message_label(String(out.get("message", "")))));
 		chat_view->pop();
 		return;
+	}
+	// A substantial run should not stay labelled "New Chat" in the header and
+	// history drawer. Name it from the first request, but never overwrite a
+	// title the user already chose.
+	const String active_chat = host->chat_active_id();
+	const String current_title = host->chat_title(active_chat);
+	if (!active_chat.is_empty() && (current_title.is_empty() ||
+			current_title == TTR("New Chat") || current_title == "New Chat" || current_title == "新会话")) {
+		String derived = typed_prompt.strip_edges().replace("\r", " ").replace("\n", " ");
+		if (derived.length() > 24) {
+			derived = derived.substr(0, 24) + String::utf8("…");
+		}
+		if (!derived.is_empty()) {
+			host->llm_rename_chat(active_chat, derived);
+		}
 	}
 	if (rejected > 0) {
 		chat_status->set_text(vformat(TTR("Sent; ignored %d unsupported attachments."), rejected));
@@ -7637,6 +7757,9 @@ void AgentDock::_render_resources(AgentHost *p_host) {
 		int staged_written = 0;
 		int total_added = 0;
 		int total_removed = 0;
+		int current_run_written = 0;
+		String current_run_first_path;
+		String current_run_signature;
 		String first_written_path;
 		int first_added = 0;
 		int first_removed = 0;
@@ -7659,6 +7782,15 @@ void AgentDock::_render_resources(AgentHost *p_host) {
 			const String path = String(item.get("path", ""));
 			if (path.is_empty()) {
 				continue;
+			}
+			const bool in_current_run = !run_resource_baseline.has(path) ||
+					int(item.get("count", 1)) > int(run_resource_baseline[path]);
+			if (in_current_run) {
+				current_run_written++;
+				if (current_run_first_path.is_empty()) {
+					current_run_first_path = path;
+				}
+				current_run_signature += vformat(String::utf8("%s|%d;"), path, int(item.get("count", 1)));
 			}
 			if (first_written_path.is_empty()) {
 				first_written_path = path;
@@ -7751,32 +7883,32 @@ void AgentDock::_render_resources(AgentHost *p_host) {
 		}
 		_update_review_file_bar();
 		if (changes_bar != nullptr) {
-			if (write_signature != changes_ack_signature) {
-				changes_ack_signature = write_signature;
+			if (current_run_signature != changes_ack_signature) {
+				changes_ack_signature = current_run_signature;
 				changes_acknowledged = false;
 			}
-			changes_bar->set_visible(written > 0 && !changes_acknowledged);
+			changes_bar->set_visible(current_run_written > 0 && !changes_acknowledged);
 		}
 		if (changes_label != nullptr) {
-			changes_label->set_text(written > 0
-					? vformat(TTR("%d files pending review"), written)
+			changes_label->set_text(current_run_written > 0
+					? vformat(TTR("%d files pending review"), current_run_written)
 					: String());
-			changes_label->set_tooltip_text(written > 0
-					? TTR("Files touched by this chat; staged changes need Apply, written changes can be kept or reverted")
+			changes_label->set_tooltip_text(current_run_written > 0
+					? TTR("Files touched by this run; staged changes need Apply, written changes can be kept or reverted")
 					: String());
 		}
 		if (changes_keep != nullptr) {
-			changes_keep->set_disabled(written == 0);
+			changes_keep->set_disabled(current_run_written == 0);
 		}
 		if (changes_revert != nullptr) {
-			changes_revert->set_disabled(written == 0);
+			changes_revert->set_disabled(current_run_written == 0);
 		}
 		if (changes_detail != nullptr) {
 			String detail;
-			if (written == 1) {
-				detail = first_written_path.trim_prefix("res://");
-			} else if (written > 1) {
-				detail = vformat(TTR("%s and %d more"), first_written_path.trim_prefix("res://"), written);
+			if (current_run_written == 1) {
+				detail = current_run_first_path.trim_prefix("res://");
+			} else if (current_run_written > 1) {
+				detail = vformat(TTR("%s and %d more"), current_run_first_path.trim_prefix("res://"), current_run_written);
 			}
 			if (written > 0 && first_diff_supported) {
 				detail += vformat(String::utf8("  +%d −%d"), first_added, first_removed);
@@ -7830,6 +7962,59 @@ void AgentDock::_render_resources(AgentHost *p_host) {
 			}
 		}
 		_refresh_session_meta();
+	}
+}
+
+void AgentDock::_open_artifact(const String &p_path) {
+	if (p_path.is_empty()) {
+		return;
+	}
+	EditorInterface *ei = EditorInterface::get_singleton();
+	if (ei == nullptr) {
+		return;
+	}
+	const String extension = p_path.get_extension().to_lower();
+	if (extension == "tscn" || extension == "scn") {
+		ei->open_scene_from_path(p_path);
+		if (chat_status != nullptr) {
+			chat_status->set_text(vformat(TTR("Opened scene %s"), p_path));
+		}
+		return;
+	}
+	if (extension == "gd" || extension == "cs" || extension == "shader" || extension == "gdshader") {
+		const Ref<Resource> resource = ResourceLoader::load(p_path);
+		const Ref<Script> script = Ref<Script>(Object::cast_to<Script>(resource.ptr()));
+		if (script.is_valid()) {
+			ei->edit_script(script, 0, 0, true);
+			if (chat_status != nullptr) {
+				chat_status->set_text(vformat(TTR("Opened script %s"), p_path));
+			}
+			return;
+		}
+	}
+	const String absolute = ProjectSettings::get_singleton()->globalize_path(p_path);
+	const Error opened = OS::get_singleton()->shell_open(absolute);
+	if (chat_status != nullptr) {
+		chat_status->set_text(opened == OK
+				? vformat(TTR("Opened %s"), p_path)
+				: vformat(TTR("Cannot open %s"), p_path));
+	}
+}
+
+void AgentDock::_reveal_artifact(const String &p_path) {
+	if (p_path.is_empty()) {
+		return;
+	}
+	FileSystemDock *dock = EditorInterface::get_singleton()->get_file_system_dock();
+	if (dock == nullptr) {
+		if (chat_status != nullptr) {
+			chat_status->set_text(TTR("The FileSystem panel is unavailable."));
+		}
+		return;
+	}
+	dock->navigate_to_path(p_path);
+	if (chat_status != nullptr) {
+		chat_status->set_text(vformat(TTR("Revealed %s"), p_path));
 	}
 }
 
@@ -8752,6 +8937,7 @@ void AgentDock::_open_workbench() {
 	if (workbench_surface == nullptr || tabs == nullptr) {
 		return;
 	}
+	_close_card_details();
 	_close_chat_history();
 	tabs->set_visible(false);
 	if (workbench_context_bar != nullptr) {
@@ -12130,6 +12316,12 @@ void AgentDock::_toggle_chat_raw() {
 	}
 }
 
+void AgentDock::_close_card_details() {
+	if (card_dialog != nullptr) {
+		card_dialog->hide();
+	}
+}
+
 void AgentDock::_open_card_details(Dictionary p_card) {
 	if (card_dialog == nullptr || card_detail == nullptr) {
 		return;
@@ -12171,13 +12363,14 @@ void AgentDock::_open_card_details(Dictionary p_card) {
 			card_detail->add_newline();
 		}
 	}
-	card_dialog->set_title(TTR("Card Details | ") + _shorten(card_title, 40));
+	card_detail_title->set_text(TTR("Card Details | ") + _shorten(card_title, 40));
 	const bool can_edit_args = kind == "tool" && bool(p_card.get("retryable", false)) && !call_id.is_empty();
 	if (card_retry_edit != nullptr) {
 		card_retry_edit->set_visible(can_edit_args);
 	}
 	card_retry_payload = can_edit_args ? p_card : Dictionary();
-	card_dialog->popup_centered(Size2i(620, 460));
+	card_dialog->set_visible(true);
+	card_dialog->move_to_front();
 }
 
 void AgentDock::_apply_scroll(RichTextLabel *p_view, int p_line, const String &p_meta_key, const String &p_meta_value) {
@@ -12318,10 +12511,62 @@ void AgentDock::_toggle_card_expanded(const String &p_key) {
 	}
 }
 
+void AgentDock::_on_chat_scroll_value_changed(double p_value) {
+	if (chat_scroll_guard || chat_body_scroll == nullptr) {
+		return;
+	}
+	VScrollBar *bar = chat_body_scroll->get_v_scroll_bar();
+	if (bar == nullptr) {
+		return;
+	}
+	const double max_scroll = bar->get_max() - bar->get_page();
+	chat_follow_bottom = max_scroll <= 0.0 || p_value >= max_scroll - 4.0;
+}
+
+void AgentDock::_on_chat_scroll_changed() {
+	if (chat_body_scroll == nullptr) {
+		return;
+	}
+	VScrollBar *bar = chat_body_scroll->get_v_scroll_bar();
+	if (bar == nullptr) {
+		return;
+	}
+	const int max_value = int(bar->get_max());
+	const int page = int(bar->get_page());
+	if (max_value == chat_scroll_last_max && page == chat_scroll_last_page) {
+		return;
+	}
+	chat_scroll_last_max = max_value;
+	chat_scroll_last_page = page;
+	if (chat_follow_bottom) {
+		_snap_chat_to_bottom();
+	}
+}
+
+void AgentDock::_snap_chat_to_bottom() {
+	if (chat_body_scroll == nullptr) {
+		return;
+	}
+	VScrollBar *bar = chat_body_scroll->get_v_scroll_bar();
+	if (bar == nullptr) {
+		return;
+	}
+	const int target = MAX(0, int(bar->get_max() - bar->get_page()));
+	chat_scroll_guard = true;
+	chat_body_scroll->set_v_scroll(target);
+	chat_scroll_guard = false;
+}
+
 void AgentDock::_scroll_chat_to_bottom() {
 	if (chat_body_scroll == nullptr) {
 		return;
 	}
+	// Keep following layout changes until the new receipt/approval rows are
+	// sized. If the user scrolls up, value_changed turns following off.
+	chat_follow_bottom = true;
+	chat_scroll_last_max = -1;
+	chat_scroll_last_page = -1;
+	_snap_chat_to_bottom();
 	chat_body_scroll->set_deferred("scroll_vertical", 1000000);
 }
 
@@ -12396,7 +12641,9 @@ void AgentDock::_render_tool_group(const Array &p_cards, int p_start, int p_coun
 
 	Label *group_title = memnew(Label);
 	group_title->set_name("ToolGroupTitle");
-	group_title->set_text(vformat(TTR("Running %d tools"), p_count));
+	group_title->set_text(pending > 0
+			? vformat(TTR("Running %d tools"), p_count)
+			: vformat(TTR("%d tool calls"), p_count));
 	group_title->set_h_size_flags(Control::SIZE_EXPAND_FILL);
 	group_title->set_tooltip_text(TTR("Consecutive tool calls; click any row to see arguments and results"));
 	group_title->add_theme_font_size_override("font_size", 13);
@@ -12411,7 +12658,7 @@ void AgentDock::_render_tool_group(const Array &p_cards, int p_start, int p_coun
 			: TTR("All Done"));
 	summary->add_theme_font_size_override("font_size", 10);
 	summary->add_theme_color_override("font_color",
-			failed > 0 ? kAgentRed : all_done ? kAgentGreen : kAgentAmber);
+			failed > 0 ? kAgentRed : pending > 0 ? kAgentAmber : kAgentGreen);
 	head->add_child(summary);
 
 	if (total_ms > 0) {
@@ -12433,16 +12680,17 @@ void AgentDock::_render_tool_group(const Array &p_cards, int p_start, int p_coun
 			breakdown += vformat(String::utf8("%s %d"), label, int(tool_counts.get(label, 0)));
 		}
 		if (write_count == 0) {
-			breakdown += TTR(" | writes 0");
+			breakdown += String::utf8(" · ") + TTR("read-only");
+		} else {
+			breakdown += String::utf8(" · ") + vformat(TTR("%d writes"), write_count);
 		}
 		Label *breakdown_label = memnew(Label);
 		breakdown_label->set_name("ToolGroupBreakdown");
 		breakdown_label->set_text(breakdown);
 		breakdown_label->set_autowrap_mode(TextServer::AUTOWRAP_WORD_SMART);
 		breakdown_label->add_theme_font_size_override("font_size", 10);
-		breakdown_label->add_theme_color_override("font_color",
-				write_count == 0 ? kAgentAmber : kAgentMuted);
-		breakdown_label->set_tooltip_text(TTR("Grouped by tool type; writes 0 means this round only checked and changed nothing"));
+		breakdown_label->add_theme_color_override("font_color", kAgentMuted);
+		breakdown_label->set_tooltip_text(TTR("Grouped by tool type; read-only means this round checked the project without changing it"));
 		inner->add_child(breakdown_label);
 	}
 
@@ -12453,6 +12701,12 @@ void AgentDock::_render_tool_group(const Array &p_cards, int p_start, int p_coun
 	toggle->set_tooltip_text(expanded ? TTR("Collapse tool details") : TTR("Expand tool details"));
 	toggle->connect("pressed", callable_mp(this, &AgentDock::_toggle_card_expanded).bind(group_key));
 	head->add_child(toggle);
+
+	VBoxContainer *group_rows = memnew(VBoxContainer);
+	group_rows->set_name("ToolGroupRows");
+	group_rows->add_theme_constant_override("separation", 2);
+	group_rows->set_visible(expanded);
+	inner->add_child(group_rows);
 
 	for (int i = 0; i < p_count; i++) {
 		if (p_cards[p_start + i].get_type() != Variant::DICTIONARY) {
@@ -12470,7 +12724,7 @@ void AgentDock::_render_tool_group(const Array &p_cards, int p_start, int p_coun
 		row->set_name("ToolGroupRow" + itos(p_start + i));
 		row->add_theme_constant_override("separation", 4);
 		row->set_custom_minimum_size(Size2(0, 26));
-		inner->add_child(row);
+		group_rows->add_child(row);
 
 		Button *row_button = memnew(Button);
 		// Keep the established detail-button name and call metadata so existing
@@ -12532,7 +12786,7 @@ void AgentDock::_render_tool_group(const Array &p_cards, int p_start, int p_coun
 			detail_label->set_autowrap_mode(TextServer::AUTOWRAP_WORD_SMART);
 			detail_label->add_theme_font_size_override("font_size", 11);
 			detail_label->add_theme_color_override("font_color", kAgentMuted);
-			inner->add_child(detail_label);
+			group_rows->add_child(detail_label);
 		}
 	}
 }
@@ -12615,10 +12869,10 @@ void AgentDock::_build_execution_stage(VBoxContainer *p_parent) {
 
 	execution_stage_toggle = memnew(Button);
 	execution_stage_toggle->set_name("ExecutionStageToggle");
-	execution_stage_toggle->set_text(TTR("Collapse"));
+	execution_stage_toggle->set_text(TTR("Expand"));
 	execution_stage_toggle->set_flat(true);
 	execution_stage_toggle->set_focus_mode(Control::FOCUS_ALL);
-	execution_stage_toggle->set_tooltip_text(TTR("Collapse the execution stage to a single status line; the conversation grows immediately"));
+	execution_stage_toggle->set_tooltip_text(TTR("Expand the execution stage to see the target, effect, and latest frame"));
 	execution_stage_toggle->connect("pressed", callable_mp(this, &AgentDock::_toggle_execution_stage));
 	stage_head->add_child(execution_stage_toggle);
 
@@ -12626,6 +12880,7 @@ void AgentDock::_build_execution_stage(VBoxContainer *p_parent) {
 	execution_stage_body->set_name("ExecutionStageBody");
 	execution_stage_body->set_h_size_flags(Control::SIZE_EXPAND_FILL);
 	execution_stage_body->add_theme_constant_override("separation", 6);
+	execution_stage_body->set_visible(execution_stage_expanded);
 	stage_box->add_child(execution_stage_body);
 
 	execution_stage_content = memnew(HBoxContainer);
@@ -13195,6 +13450,7 @@ void AgentDock::_build_execution_theater() {
 
 void AgentDock::_toggle_execution_stage() {
 	execution_stage_expanded = !execution_stage_expanded;
+	execution_stage_manual_toggle = true;
 	if (execution_stage_body != nullptr) {
 		execution_stage_body->set_visible(execution_stage_expanded);
 	}
@@ -13639,15 +13895,52 @@ void AgentDock::_render_execution_stage(AgentHost *p_host, const Dictionary &p_s
 	if (execution_stage == nullptr || p_host == nullptr) {
 		return;
 	}
-	execution_last_state = p_state;
-	execution_last_cards = p_cards;
 	const Dictionary snapshot = p_host->get_snapshot();
 	const Dictionary task = snapshot.get("task", Dictionary());
 	const Dictionary roster = p_host->llm_team_roster(p_host->chat_active_id());
 	const Array queue = roster.get("queue", Array());
 	const Array subagents = p_host->llm_subagents(p_host->chat_active_id());
 	const Dictionary execution = snapshot.get("execution", Dictionary());
-	execution_stage_model = ExecutionPresentation::build(p_state, task, p_cards, subagents, queue, execution);
+	// The stage describes the current request, not the whole transcript. Without
+	// this cut, a screenshot from an earlier run becomes the "latest evidence"
+	// of a later text-only write and opens a misleading stage.
+	int stage_card_start = 0;
+	for (int i = 0; i < p_cards.size(); i++) {
+		if (p_cards[i].get_type() != Variant::DICTIONARY) {
+			continue;
+		}
+		const Dictionary card = p_cards[i];
+		if (String(card.get("kind", "")) == "message" && String(card.get("role", "")) == "user") {
+			stage_card_start = i + 1;
+		}
+	}
+	Array stage_cards;
+	for (int i = stage_card_start; i < p_cards.size(); i++) {
+		stage_cards.push_back(p_cards[i]);
+	}
+	execution_last_state = p_state;
+	execution_last_cards = stage_cards;
+	execution_stage_model = ExecutionPresentation::build(p_state, task, stage_cards, subagents, queue, execution);
+	// Keep the conversation as the primary surface. The stage opens when a run
+	// starts so the work is visible, then folds back to one status line when the
+	// run finishes; an explicit user toggle always wins until the next run.
+	const String stage_phase = String(p_state.get("phase", "idle"));
+	const bool stage_has_visual = !String(execution_stage_model.get("target", "")).is_empty() &&
+			!String(execution_stage_model.get("preview_path", "")).is_empty();
+	if (stage_phase != execution_stage_auto_phase) {
+		const bool stage_active = stage_phase == "streaming" || stage_phase == "waiting_approval";
+		const bool stage_finished = stage_phase == "done" || stage_phase == "failed" ||
+				stage_phase == "cancelled" || stage_phase == "idle";
+		if (stage_active) {
+			// A progress-only run keeps the stage as one compact line. Opening
+			// the body is reserved for runs with a concrete target and frame.
+			execution_stage_expanded = stage_has_visual;
+			execution_stage_manual_toggle = false;
+		} else if (stage_finished && !execution_stage_manual_toggle) {
+			execution_stage_expanded = false;
+		}
+		execution_stage_auto_phase = stage_phase;
+	}
 	_sync_execution_history_controls();
 	_apply_execution_history_to_model();
 
@@ -14114,6 +14407,173 @@ void AgentDock::_render_execution_theater() {
 	_update_theater_live_controls();
 }
 
+Dictionary AgentDock::_artifact_receipt(const Dictionary &p_state, const Array &p_cards) const {
+	Dictionary out;
+	const String phase = String(p_state.get("phase", "idle"));
+	if (phase != "done" && phase != "completed" && phase != "idle") {
+		return out;
+	}
+	const Array resources = p_state.get("resources", Array());
+	Array files;
+	Vector<String> seen;
+	if (resources.is_empty()) {
+		// The live resource list is intentionally transient. After reopening a
+		// chat, rebuild the latest run's receipt from its tool cards instead of
+		// dropping the only durable evidence that files were produced.
+		int last_user = -1;
+		for (int i = 0; i < p_cards.size(); i++) {
+			if (p_cards[i].get_type() != Variant::DICTIONARY) {
+				continue;
+			}
+			const Dictionary card = p_cards[i];
+			if (String(card.get("kind", "")) == "message" && String(card.get("role", "")) == "user") {
+				last_user = i;
+			}
+		}
+		for (int i = last_user + 1; i < p_cards.size(); i++) {
+			if (p_cards[i].get_type() != Variant::DICTIONARY) {
+				continue;
+			}
+			const Dictionary card = p_cards[i];
+			if (String(card.get("kind", "")) != "tool" || String(card.get("status", "")) != "ok") {
+				continue;
+			}
+			const String tool = String(card.get("tool", card.get("function", "")));
+			const bool write_tool = tool.find("write") >= 0 || tool.find("create") >= 0 ||
+					tool.find("save") >= 0 || tool.find("apply") >= 0 ||
+					tool.find("mutate") >= 0 || tool.find("import") >= 0 ||
+					tool.find("export") >= 0 || tool == "workspace.batch";
+			if (!write_tool) {
+				continue;
+			}
+			const Dictionary args = card.get("args", Dictionary());
+			String path = String(args.get("path", ""));
+			if (path.is_empty()) {
+				path = String(args.get("scene_path", ""));
+			}
+			if (path.is_empty()) {
+				const String patch = String(args.get("patch", ""));
+				const PackedStringArray lines = patch.split("\n");
+				for (int line_index = 0; line_index < lines.size(); line_index++) {
+					const String line = lines[line_index].strip_edges();
+					if (line.begins_with("*** Update File: ")) {
+						path = line.trim_prefix("*** Update File: ").strip_edges();
+						break;
+					}
+					if (line.begins_with("*** Add File: ")) {
+						path = line.trim_prefix("*** Add File: ").strip_edges();
+						break;
+					}
+				}
+			}
+			if (path.is_empty()) {
+				continue;
+			}
+			if (!path.begins_with("res://") && !path.begins_with("user://")) {
+				path = String("res://") + path.trim_prefix("./");
+			}
+			if (!path.begins_with("res://") || seen.has(path) || !FileAccess::exists(path)) {
+				continue;
+			}
+			seen.push_back(path);
+			const String extension = path.get_extension().to_lower();
+			String kind_label = TTR("File");
+			if (extension == "tscn" || extension == "scn") {
+				kind_label = TTR("Scene");
+			} else if (extension == "gd" || extension == "cs" || extension == "shader" || extension == "gdshader") {
+				kind_label = TTR("Script");
+			} else if (extension == "png" || extension == "jpg" || extension == "jpeg" || extension == "webp" || extension == "svg") {
+				kind_label = TTR("Image");
+			} else if (extension == "tres" || extension == "res") {
+				kind_label = TTR("Resource");
+			}
+			Dictionary item;
+			item["path"] = path;
+			item["kind"] = kind_label;
+			item["staged"] = false;
+			item["added"] = 0;
+			item["removed"] = 0;
+			const int64_t size = int64_t(FileAccess::get_size(path));
+			if (size > 0) {
+				item["size"] = String::humanize_size(uint64_t(size));
+			}
+			files.push_back(item);
+			if (files.size() >= 6) {
+				break;
+			}
+		}
+		if (files.is_empty()) {
+			return out;
+		}
+		out["kind"] = "artifacts";
+		out["title"] = TTR("Artifacts from this run");
+		out["files"] = files;
+		out["summary"] = vformat(TTR("%d files written"), files.size());
+		return out;
+	}
+	for (int i = 0; i < resources.size(); i++) {
+		if (resources[i].get_type() != Variant::DICTIONARY) {
+			continue;
+		}
+		const Dictionary resource = resources[i];
+		if (String(resource.get("action", "")) != "write" || bool(resource.get("reverted", false))) {
+			continue;
+		}
+		const String path = String(resource.get("path", ""));
+		if (!path.begins_with("res://") || seen.has(path)) {
+			continue;
+		}
+		if (run_resource_baseline.has(path) &&
+				int(resource.get("count", 1)) <= int(run_resource_baseline[path])) {
+			continue;
+		}
+		seen.push_back(path);
+		const String extension = path.get_extension().to_lower();
+		String kind_label = TTR("File");
+		if (extension == "tscn" || extension == "scn") {
+			kind_label = TTR("Scene");
+		} else if (extension == "gd" || extension == "cs" || extension == "shader" || extension == "gdshader") {
+			kind_label = TTR("Script");
+		} else if (extension == "png" || extension == "jpg" || extension == "jpeg" || extension == "webp" || extension == "svg") {
+			kind_label = TTR("Image");
+		} else if (extension == "tres" || extension == "res") {
+			kind_label = TTR("Resource");
+		}
+		Dictionary item;
+		item["path"] = path;
+		item["kind"] = kind_label;
+		item["staged"] = bool(resource.get("staged", false));
+		item["added"] = int(resource.get("added", 0));
+		item["removed"] = int(resource.get("removed", 0));
+		if (!bool(item["staged"]) && bool(resource.get("after_exists", false))) {
+			const int64_t size = int64_t(FileAccess::get_size(path));
+			if (size > 0) {
+				item["size"] = String::humanize_size(uint64_t(size));
+			}
+		}
+		files.push_back(item);
+		if (files.size() >= 6) {
+			break;
+		}
+	}
+	if (files.is_empty()) {
+		return out;
+	}
+	int staged_count = 0;
+	for (int i = 0; i < files.size(); i++) {
+		if (bool(Dictionary(files[i]).get("staged", false))) {
+			staged_count++;
+		}
+	}
+	out["kind"] = "artifacts";
+	out["title"] = TTR("Artifacts from this run");
+	out["files"] = files;
+	out["summary"] = staged_count > 0
+			? vformat(TTR("%d files | %d waiting for review"), files.size(), staged_count)
+			: vformat(TTR("%d files written"), files.size());
+	return out;
+}
+
 void AgentDock::_render_cards(const Array &p_cards) {
 	if (chat_cards == nullptr) {
 		return;
@@ -14150,6 +14610,106 @@ void AgentDock::_render_cards(const Array &p_cards) {
 		const Dictionary args = card.get("args", Dictionary());
 		const String call_id = String(card.get("call_id", ""));
 		const bool collapsed = bool(card.get("collapsed", false));
+		if (kind == "artifacts") {
+			PanelContainer *artifact_panel = memnew(PanelContainer);
+			artifact_panel->set_name("ArtifactReceipt");
+			artifact_panel->set_h_size_flags(Control::SIZE_EXPAND_FILL);
+			Ref<StyleBoxFlat> artifact_style = _agent_stylebox(
+					_agent_tinted_surface(kAgentAccent, 0.045f),
+					Color(kAgentAccent.r, kAgentAccent.g, kAgentAccent.b, 0.22f), 6, 9, 1);
+			artifact_style->set_border_width(SIDE_LEFT, 3);
+			artifact_panel->add_theme_style_override("panel", artifact_style);
+			artifact_panel->set_tooltip_text(TTR("Files written by this run. Open a scene/script, or reveal any resource in the FileSystem panel."));
+			chat_cards->add_child(artifact_panel);
+
+			VBoxContainer *artifact_box = memnew(VBoxContainer);
+			artifact_box->add_theme_constant_override("separation", 3);
+			artifact_panel->add_child(artifact_box);
+
+			HBoxContainer *artifact_head = memnew(HBoxContainer);
+			artifact_head->add_theme_constant_override("separation", 8);
+			artifact_box->add_child(artifact_head);
+			Label *artifact_title = memnew(Label);
+			artifact_title->set_text(String(card.get("title", TTR("Artifacts from this run"))));
+			artifact_title->add_theme_font_size_override("font_size", 13);
+			artifact_title->add_theme_color_override("font_color", Color(kAgentAccent.r, kAgentAccent.g, kAgentAccent.b, 0.96f));
+			artifact_head->add_child(artifact_title);
+			Label *artifact_summary = memnew(Label);
+			artifact_summary->set_text(String(card.get("summary", "")));
+			artifact_summary->set_h_size_flags(Control::SIZE_EXPAND_FILL);
+			artifact_summary->set_horizontal_alignment(HORIZONTAL_ALIGNMENT_RIGHT);
+			artifact_summary->add_theme_font_size_override("font_size", 11);
+			artifact_summary->add_theme_color_override("font_color", kAgentMuted);
+			artifact_head->add_child(artifact_summary);
+
+			const Array files = card.get("files", Array());
+			for (int f = 0; f < files.size(); f++) {
+				if (files[f].get_type() != Variant::DICTIONARY) {
+					continue;
+				}
+				const Dictionary file = files[f];
+				const String path = String(file.get("path", ""));
+				HBoxContainer *file_row = memnew(HBoxContainer);
+				file_row->add_theme_constant_override("separation", 6);
+				artifact_box->add_child(file_row);
+
+				Label *kind = memnew(Label);
+				kind->set_text(String(file.get("kind", TTR("File"))));
+				kind->set_custom_minimum_size(Size2(34, 0));
+				kind->add_theme_font_size_override("font_size", 11);
+				kind->add_theme_color_override("font_color", Color(kAgentAccent.r, kAgentAccent.g, kAgentAccent.b, 0.82f));
+				file_row->add_child(kind);
+
+				Label *path_label = memnew(Label);
+				path_label->set_text(path.trim_prefix("res://"));
+				path_label->set_tooltip_text(path);
+				path_label->set_h_size_flags(Control::SIZE_EXPAND_FILL);
+				path_label->set_clip_text(true);
+				path_label->set_text_overrun_behavior(TextServer::OVERRUN_TRIM_ELLIPSIS);
+				path_label->add_theme_font_size_override("font_size", 12);
+				path_label->add_theme_color_override("font_color", Color(1, 1, 1, 0.88f));
+				file_row->add_child(path_label);
+
+				String detail;
+				if (bool(file.get("staged", false))) {
+					detail = TTR("waiting for review");
+				} else {
+					const int added = int(file.get("added", 0));
+					const int removed = int(file.get("removed", 0));
+					if (added > 0 || removed > 0) {
+						detail = vformat(String::utf8("+%d −%d"), added, removed);
+					} else {
+						detail = String(file.get("size", ""));
+					}
+				}
+				if (!detail.is_empty()) {
+					Label *detail_label = memnew(Label);
+					detail_label->set_text(detail);
+					detail_label->add_theme_font_size_override("font_size", 11);
+					detail_label->add_theme_color_override("font_color", kAgentMuted);
+					file_row->add_child(detail_label);
+				}
+
+				Button *open = memnew(Button);
+				open->set_text(TTR("Open"));
+				open->set_flat(true);
+				open->set_focus_mode(Control::FOCUS_ALL);
+				open->set_tooltip_text(TTR("Open this scene/script, or open the file with the system viewer"));
+				open->add_theme_font_size_override("font_size", 11);
+				open->connect("pressed", callable_mp(this, &AgentDock::_open_artifact).bind(path));
+				file_row->add_child(open);
+
+				Button *reveal = memnew(Button);
+				reveal->set_text(TTR("Reveal"));
+				reveal->set_flat(true);
+				reveal->set_focus_mode(Control::FOCUS_ALL);
+				reveal->set_tooltip_text(TTR("Reveal this file in the FileSystem panel"));
+				reveal->add_theme_font_size_override("font_size", 11);
+				reveal->connect("pressed", callable_mp(this, &AgentDock::_reveal_artifact).bind(path));
+				file_row->add_child(reveal);
+			}
+			continue;
+		}
 		if (kind == "team") {
 			PanelContainer *team_panel = memnew(PanelContainer);
 			team_panel->set_name("TeamActivity");
@@ -14511,28 +15071,27 @@ void AgentDock::_render_cards(const Array &p_cards) {
 			continue;
 		}
 		if (kind == "tool") {
-			const String group_id = String(card.get("group_id", ""));
-			if (!group_id.is_empty()) {
-				int group_count = 1;
-				while (i + group_count < p_cards.size()) {
-					if (p_cards[i + group_count].get_type() != Variant::DICTIONARY) {
-						break;
-					}
-					const Dictionary next = p_cards[i + group_count];
-					// Merge adjacent tool cards even when they came from separate
-					// assistant turns. A message card between them still breaks the
-					// run, so separate requests never collapse together.
-					if (String(next.get("kind", "")) != "tool" ||
-							String(next.get("group_id", "")).is_empty()) {
-						break;
-					}
-					group_count++;
+			// Group any adjacent tool calls, including conversations restored
+			// from disk. Older stored cards may not carry group_id, and a model
+			// can split one logical run across several assistant messages; the
+			// transcript should still collapse into one quiet run row.
+			int group_count = 1;
+			while (i + group_count < p_cards.size()) {
+				if (p_cards[i + group_count].get_type() != Variant::DICTIONARY) {
+					break;
 				}
-				if (group_count >= 2) {
-					_render_tool_group(p_cards, i, group_count, i);
-					i += group_count - 1;
-					continue;
+				const Dictionary next = p_cards[i + group_count];
+				// A message card between tool calls still breaks the run, so
+				// separate requests never collapse together.
+				if (String(next.get("kind", "")) != "tool") {
+					break;
 				}
+				group_count++;
+			}
+			if (group_count >= 2) {
+				_render_tool_group(p_cards, i, group_count, i);
+				i += group_count - 1;
+				continue;
 			}
 		}
 		const bool is_user_message = kind == "message" && role == "user";
@@ -14925,6 +15484,19 @@ void AgentDock::_render_chat(AgentHost *p_host) {
 	_render_roles(p_host);
 	_refresh_chat_team_strip(p_host);
 	const Dictionary state = p_host->llm_state();
+	if (model_setup_banner != nullptr) {
+		const bool model_ready = bool(state.get("configured", false));
+		model_setup_banner->set_visible(!model_ready);
+		if (!model_ready && model_setup_detail != nullptr) {
+			const bool has_endpoint = !String(state.get("endpoint", "")).is_empty();
+			const bool has_key = bool(state.get("api_key_set", false));
+			if (has_endpoint && !has_key) {
+				model_setup_detail->set_text(TTR("The endpoint is saved, but no API key is set. Add the key once to start a conversation."));
+			} else {
+				model_setup_detail->set_text(TTR("No API key is configured yet. Add an endpoint, model, and key once; the Agent will remember them for this editor."));
+			}
+		}
+	}
 	if (chat_status_meta != nullptr) {
 		const Dictionary context = state.get("context", Dictionary());
 		const int budget_tokens = int(context.get("budget_tokens", 0));
@@ -14951,6 +15523,13 @@ void AgentDock::_render_chat(AgentHost *p_host) {
 				used_tokens, budget_tokens, pending_files, edited_scene));
 	}
 	const String phase = String(state.get("phase", "idle"));
+	if (phase == "streaming" &&
+			(last_render_phase.is_empty() || last_render_phase == "idle" ||
+					last_render_phase == "done" || last_render_phase == "completed" ||
+					last_render_phase == "failed" || last_render_phase == "error")) {
+		_capture_run_resource_baseline(state);
+	}
+	last_render_phase = phase;
 	if (chat_phase != nullptr) {
 		String phase_text = TTR("Idle");
 		Color phase_color = kAgentMuted;
@@ -15084,6 +15663,27 @@ void AgentDock::_render_chat(AgentHost *p_host) {
 		team_card["members"] = team_activity;
 		team_card["collapsed"] = false;
 		cards.push_back(team_card);
+	}
+	// Resolved approvals are history, not live conversation. Keeping them in the
+	// transcript pushes the actual result and the artifact receipt below the
+	// fold; the Approvals workbench still holds the full decision log.
+	Array visible_cards;
+	for (int i = 0; i < cards.size(); i++) {
+		if (cards[i].get_type() != Variant::DICTIONARY) {
+			continue;
+		}
+		const Dictionary card = cards[i];
+		if (String(card.get("kind", "")) == "approval" &&
+				String(card.get("status", "")) != "pending" &&
+				String(card.get("status", "")) != "waiting") {
+			continue;
+		}
+		visible_cards.push_back(card);
+	}
+	cards = visible_cards;
+	const Dictionary artifact_receipt = _artifact_receipt(state, cards);
+	if (!artifact_receipt.is_empty()) {
+		cards.push_back(artifact_receipt);
 	}
 	_render_cards(cards);
 	_render_execution_stage(p_host, state, cards);

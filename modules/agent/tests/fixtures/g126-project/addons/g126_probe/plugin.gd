@@ -805,7 +805,7 @@ func _run_tool_group(host: Object, endpoint: String) -> void:
 	if row_button != null:
 		row_button.pressed.emit()
 		await get_tree().process_frame
-		var dialog := root.find_child("CardDetailsDialog", true, false) as AcceptDialog
+		var dialog := root.find_child("CardDetailsDialog", true, false) as Control
 		_tool_group_check(dialog != null and dialog.visible, "ui_row_dialog")
 		if dialog != null:
 			dialog.hide()
@@ -1187,7 +1187,7 @@ func _run_image(host: Object, endpoint: String) -> void:
 	if details != null:
 		details.pressed.emit()
 		await get_tree().process_frame
-		var dialog := base.find_child("CardDetailsDialog", true, false) as AcceptDialog
+		var dialog := base.find_child("CardDetailsDialog", true, false) as Control
 		_image_check(dialog != null and dialog.visible, "image_details", image_card.get("call_id", ""))
 
 
@@ -1359,7 +1359,7 @@ func _run_visual(host: Object, endpoint: String) -> void:
 		preview.pressed.emit()
 		for i in range(4):
 			await get_tree().process_frame
-		var dialog := base.find_child("CardDetailsDialog", true, false) as AcceptDialog
+		var dialog := base.find_child("CardDetailsDialog", true, false) as Control
 		_visual_check(dialog != null and dialog.visible, "visual_stage_details", image_card.get("call_id", ""))
 		if dialog != null:
 			dialog.hide()

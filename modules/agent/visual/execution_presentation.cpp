@@ -497,7 +497,11 @@ Dictionary ExecutionPresentation::build(const Dictionary &p_state, const Diction
 	if (!pending.is_empty()) {
 		out["status"] = "waiting";
 		out["status_label"] = TTR("Waiting for Approval");
-	} else if (String(current.get("status", "")) == "failed") {
+	} else if (String(current.get("status", "")) == "failed" &&
+			phase != "done" && phase != "completed") {
+		// A failed tool from an earlier step must not keep the whole finished
+		// run looking broken. Completed runs keep their completion status; the
+		// failed call remains visible in the timeline and evidence.
 		out["status"] = "failed";
 		out["status_label"] = TTR("Tool Failed");
 	}

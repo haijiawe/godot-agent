@@ -254,6 +254,7 @@ class AgentHost : public Object {
 	void _deferred_attach();
 	void _on_process_frame();
 	void _load_llm_settings();
+	void _deferred_load_llm_settings();
 	void _load_team_policy();
 	void _poll_subagents();
 	void _poll_one_subagent(Subagent *p_sub);

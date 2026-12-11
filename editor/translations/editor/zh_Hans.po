@@ -29038,3 +29038,67 @@ msgstr "深水石板色，柔和水面线、微弱焦散与稀疏气泡；停靠
 
 msgid "Ink-black manga paper with a hot-magenta accent, a hard panel edge, sparse screentone and drifting petals."
 msgstr "墨黑漫画纸，荧光洋红强调线、硬边分格、少量网点与飘落花瓣。"
+
+msgid "Connect a model to start"
+msgstr "连接模型后开始"
+
+msgid "No API key is configured yet. Add an endpoint, model, and key once; the Agent will remember them for this editor."
+msgstr "尚未配置 API Key。补一次端点、模型与密钥，Agent 会为当前编辑器记住。"
+
+msgid "The endpoint is saved, but no API key is set. Add the key once to start a conversation."
+msgstr "端点已保存，但还没有 API Key。补上密钥即可开始对话。"
+
+msgid "Configure Model"
+msgstr "配置模型"
+
+msgid "Artifacts from this run"
+msgstr "本次产物"
+
+msgid "Files written by this run. Open a scene/script, or reveal any resource in the FileSystem panel."
+msgstr "本轮写入的文件。场景/脚本可直接打开，其他资源可在文件系统中定位。"
+
+msgid "waiting for review"
+msgstr "待审阅"
+
+msgid "%d files | %d waiting for review"
+msgstr "%d 个文件 · %d 个待审阅"
+
+msgid "%d files written"
+msgstr "已写入 %d 个文件"
+
+msgid "Open this scene/script, or open the file with the system viewer"
+msgstr "打开场景/脚本，或用系统查看器打开文件"
+
+msgid "Reveal this file in the FileSystem panel"
+msgstr "在文件系统面板中定位此文件"
+
+msgid "Reveal"
+msgstr "定位"
+
+msgid "Opened script %s"
+msgstr "已打开脚本 %s"
+
+msgid "Opened %s"
+msgstr "已打开 %s"
+
+msgid "Cannot open %s"
+msgstr "无法打开 %s"
+
+msgid "%d tool calls"
+msgstr "%d 次工具调用"
+
+msgid "read-only"
+msgstr "只读检查"
+
+msgid "%d writes"
+msgstr "写入 %d"
+
+msgid "Grouped by tool type; read-only means this round checked the project without changing it"
+msgstr "按工具类型分组；只读检查表示本轮查看过项目但没有修改"
+
+msgid "Open provider settings; endpoint, model, and API key are required"
+msgstr "打开模型服务设置；需要填写端点、模型和 API Key。"
+
+msgid "Files touched by this run; staged changes need Apply, written changes can be kept or reverted"
+msgstr "本轮触及的文件；暂存改动需应用，已写入改动可保留或撤销。"
+
