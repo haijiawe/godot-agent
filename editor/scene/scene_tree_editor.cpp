@@ -772,6 +772,82 @@ void SceneTreeEditor::_queue_update_node_tooltip(Node *p_node, TreeItem *p_item)
 	update_node_tooltip_delay->start();
 }
 
+static String _get_scene_tree_node_type_zh(const String &p_type) {
+	static const char *const type_names[][2] = {
+		{ "Node2D", "2D 节点" },
+		{ "Node3D", "3D 节点" },
+		{ "Control", "控件" },
+		{ "Panel", "面板" },
+		{ "Label", "标签" },
+		{ "Button", "按钮" },
+		{ "ColorRect", "颜色矩形" },
+		{ "TextureRect", "纹理矩形" },
+		{ "TextureButton", "纹理按钮" },
+		{ "AnimationTree", "动画树" },
+		{ "Camera2D", "2D 相机" },
+		{ "ParallaxBackground", "视差背景" },
+		{ "ParallaxLayer", "视差层" },
+		{ "GPUParticles2D", "GPU 2D 粒子" },
+		{ "CPUParticles2D", "CPU 2D 粒子" },
+		{ "Skeleton2D", "2D 骨骼" },
+		{ "Sprite2D", "2D 精灵" },
+		{ "GPUParticles3D", "GPU 3D 粒子" },
+		{ "CPUParticles3D", "CPU 3D 粒子" },
+		{ "Skeleton3D", "3D 骨骼" },
+		{ "ResourcePreloader", "资源预加载器" },
+		{ "SpriteFrames", "精灵帧" },
+		{ "GridMap", "网格地图" },
+		{ "TileMap", "瓦片地图" },
+		{ "TileMapLayer", "瓦片地图层" },
+		{ "TileSet", "瓦片集" },
+		{ "Marker2D", "2D 标记" },
+		{ "Marker3D", "3D 标记" },
+		{ "RayCast2D", "2D 射线检测" },
+		{ "RayCast3D", "3D 射线检测" },
+		{ "ShapeCast2D", "2D 形状检测" },
+		{ "ShapeCast3D", "3D 形状检测" },
+		{ "NavigationRegion2D", "2D 导航区域" },
+		{ "NavigationRegion3D", "3D 导航区域" },
+		{ "NavigationAgent2D", "2D 导航代理" },
+		{ "NavigationAgent3D", "3D 导航代理" },
+		{ "Path2D", "2D 路径" },
+		{ "Path3D", "3D 路径" },
+		{ "Line2D", "2D 线段" },
+		{ "Polygon2D", "2D 多边形" },
+		{ "WorldEnvironment", "世界环境" },
+		{ "CharacterBody2D", "2D 角色身体" },
+		{ "CharacterBody3D", "3D 角色身体" },
+		{ "RigidBody2D", "2D 刚体" },
+		{ "RigidBody3D", "3D 刚体" },
+		{ "StaticBody2D", "2D 静态身体" },
+		{ "StaticBody3D", "3D 静态身体" },
+		{ "Area2D", "2D 区域" },
+		{ "Area3D", "3D 区域" },
+		{ "CollisionShape2D", "2D 碰撞形状" },
+		{ "CollisionShape3D", "3D 碰撞形状" },
+		{ "CollisionPolygon2D", "2D 碰撞多边形" },
+		{ "CollisionPolygon3D", "3D 碰撞多边形" },
+		{ "MeshInstance3D", "3D 网格实例" },
+		{ "Sprite3D", "3D 精灵" },
+		{ "AnimatedSprite2D", "2D 动画精灵" },
+		{ "AnimatedSprite3D", "3D 动画精灵" },
+		{ "AudioStreamPlayer", "音频播放器" },
+		{ "AudioStreamPlayer2D", "2D 音频播放器" },
+		{ "AudioStreamPlayer3D", "3D 音频播放器" },
+		{ "Timer", "计时器" },
+		{ "CanvasLayer", "画布层" },
+		{ "SubViewport", "子视口" },
+		{ "SubViewportContainer", "子视口容器" },
+	};
+	const int type_count = (int)(sizeof(type_names) / sizeof(type_names[0]));
+	for (int i = 0; i < type_count; i++) {
+		if (p_type == type_names[i][0]) {
+			return String::utf8(type_names[i][1]);
+		}
+	}
+	return String();
+}
+
 void SceneTreeEditor::_update_node_tooltip(Node *p_node, TreeItem *p_item) {
 	// Display the node name in all tooltips so that long node names can be previewed
 	// without having to rename them.
@@ -790,7 +866,20 @@ void SceneTreeEditor::_update_node_tooltip(Node *p_node, TreeItem *p_item) {
 	}
 
 	StringName custom_type = EditorNode::get_singleton()->get_object_custom_type_name(p_node);
-	tooltip += "\n" + TTR("Type:") + " " + (custom_type != StringName() ? String(custom_type) : p_node->get_class());
+	String type_name = custom_type != StringName() ? String(custom_type) : p_node->get_class();
+	if (custom_type == StringName()) {
+		// Display-only localization: keep the real class name for scripts and paths.
+		const String translated = TTR(type_name);
+		if (translated != type_name) {
+			type_name = translated;
+		} else {
+			const String zh_name = _get_scene_tree_node_type_zh(type_name);
+			if (!zh_name.is_empty()) {
+				type_name += String::utf8("（") + zh_name + String::utf8("）");
+			}
+		}
+	}
+	tooltip += "\n" + TTR("Type:") + " " + type_name;
 
 	if (!p_node->get_editor_description().is_empty()) {
 		const PackedInt32Array boundaries = TS->string_get_word_breaks(p_node->get_editor_description(), "", 80);

@@ -76,6 +76,21 @@
 #include "modules/visual_shader/vs_nodes/visual_shader_nodes.h"
 #endif // MODULE_VISUAL_SHADER_ENABLED
 
+// Enum and flag labels come from property hints, which are authored in English
+// by ClassDB. The inspector disables node auto-translation for these controls
+// (they hold serialized values, not display text), so translate the visible
+// labels here through the editor translation domain instead.
+static String _translate_editor_option_text(const String &p_text) {
+	if (p_text.is_empty()) {
+		return p_text;
+	}
+	const TranslationServer *ts = TranslationServer::get_singleton();
+	if (ts == nullptr) {
+		return p_text;
+	}
+	return String(ts->get_editor_domain()->translate(StringName(p_text), StringName()));
+}
+
 ///////////////////// NIL /////////////////////////
 
 void EditorPropertyNil::update_property() {
@@ -520,7 +535,7 @@ void EditorPropertyTextEnum::update_property() {
 		option_button->set_item_metadata(-1, String());
 
 		for (int i = 0; i < options.size(); i++) {
-			option_button->add_item(option_names[i], i);
+			option_button->add_item(_translate_editor_option_text(option_names[i]), i);
 			option_button->set_item_metadata(-1, options[i]);
 			if (options[i] == current_value) {
 				option_button->select(option_button->get_item_count() - 1);
@@ -554,7 +569,7 @@ void EditorPropertyTextEnum::setup(const Vector<String> &p_options, const Vector
 	}
 
 	for (int i = 0; i < options.size(); i++) {
-		option_button->add_item(option_names[i], i);
+		option_button->add_item(_translate_editor_option_text(option_names[i]), i);
 		option_button->set_item_metadata(-1, options[i]);
 	}
 
@@ -988,7 +1003,12 @@ void EditorPropertyEnum::setup(const Vector<String> &p_options) {
 	}
 
 	for (const KeyValue<int64_t, Vector<String>> &K : items) {
-		options->add_item(String(", ").join(K.value));
+		Vector<String> labels;
+		labels.resize(K.value.size());
+		for (int i = 0; i < K.value.size(); i++) {
+			labels.write[i] = _translate_editor_option_text(K.value[i]);
+		}
+		options->add_item(String::utf8("、").join(labels));
 		options->set_item_metadata(-1, K.key);
 	}
 }
@@ -1070,7 +1090,7 @@ void EditorPropertyFlags::setup(const Vector<String> &p_options) {
 
 		// Create a CheckBox for the current flag.
 		CheckBox *cb = memnew(CheckBox);
-		cb->set_text(text_split[0]);
+		cb->set_text(_translate_editor_option_text(text_split[0]));
 		cb->set_clip_text(true);
 		cb->connect(SceneStringName(pressed), callable_mp(this, &EditorPropertyFlags::_flag_toggled).bind(flag_index));
 		add_focusable(cb);
@@ -1716,7 +1736,7 @@ void EditorPropertySignal::_edit_pressed() {
 void EditorPropertySignal::update_property() {
 	Signal signal = get_edited_property_value();
 
-	edit->set_text("Signal: " + signal.get_name());
+	edit->set_text(TTR("Signal: ") + signal.get_name());
 	edit->set_disabled(false);
 	edit->set_button_icon(get_editor_theme_icon(SNAME("Signals")));
 }

@@ -57,6 +57,10 @@
 #include "scene/resources/packed_scene.h"
 #include "scene/theme/theme_db.h"
 
+static void _set_theme_preview_tooltip(Control *p_control, const char *p_english, const char *p_chinese) {
+	p_control->set_tooltip_text(String::utf8(p_english) + String::utf8("（") + String::utf8(p_chinese) + String::utf8("）"));
+}
+
 void ScalableContainer::_notification(int p_what) {
 	if (EDSCALE == 1 || p_what != NOTIFICATION_SORT_CHILDREN) {
 		return;
@@ -338,9 +342,13 @@ DefaultThemeEditorPreview::DefaultThemeEditorPreview() {
 	first_vb->set_h_size_flags(SIZE_EXPAND_FILL);
 	first_vb->add_theme_constant_override("separation", 10);
 
-	first_vb->add_child(memnew(Label("Label")));
+	Label *preview_label = memnew(Label("Label"));
+	_set_theme_preview_tooltip(preview_label, "Label", "标签");
+	first_vb->add_child(preview_label);
 
-	first_vb->add_child(memnew(Button("Button")));
+	Button *preview_button = memnew(Button("Button"));
+	_set_theme_preview_tooltip(preview_button, "Button", "按钮");
+	first_vb->add_child(preview_button);
 	Button *bt = memnew(Button);
 	bt->set_text(TTRC("Toggle Button"));
 	bt->set_toggle_mode(true);
@@ -353,17 +361,21 @@ DefaultThemeEditorPreview::DefaultThemeEditorPreview() {
 	Button *tb = memnew(Button);
 	tb->set_flat(true);
 	tb->set_text("Flat Button");
+	_set_theme_preview_tooltip(tb, "Flat Button", "扁平按钮");
 	first_vb->add_child(tb);
 
 	CheckButton *cb = memnew(CheckButton);
 	cb->set_text("CheckButton");
+	_set_theme_preview_tooltip(cb, "CheckButton", "复选按钮");
 	first_vb->add_child(cb);
 	CheckBox *cbx = memnew(CheckBox);
 	cbx->set_text("CheckBox");
+	_set_theme_preview_tooltip(cbx, "CheckBox", "复选框");
 	first_vb->add_child(cbx);
 
 	MenuButton *test_menu_button = memnew(MenuButton);
 	test_menu_button->set_text("MenuButton");
+	_set_theme_preview_tooltip(test_menu_button, "MenuButton", "菜单按钮");
 	test_menu_button->get_popup()->add_item(TTRC("Item"));
 	test_menu_button->get_popup()->add_item(TTRC("Disabled Item"));
 	test_menu_button->get_popup()->set_item_disabled(1, true);
@@ -385,6 +397,7 @@ DefaultThemeEditorPreview::DefaultThemeEditorPreview() {
 
 	OptionButton *test_option_button = memnew(OptionButton);
 	test_option_button->add_item("OptionButton");
+	_set_theme_preview_tooltip(test_option_button, "OptionButton", "选项按钮");
 	test_option_button->add_separator();
 	test_option_button->add_item(TTRC("Has"));
 	test_option_button->add_item(TTRC("Many"));
@@ -399,6 +412,7 @@ DefaultThemeEditorPreview::DefaultThemeEditorPreview() {
 	second_vb->add_theme_constant_override("separation", 10);
 	LineEdit *le = memnew(LineEdit);
 	le->set_text("LineEdit");
+	_set_theme_preview_tooltip(le, "LineEdit", "单行输入框");
 	second_vb->add_child(le);
 	le = memnew(LineEdit);
 	le->set_text(TTRC("Disabled LineEdit"));
@@ -406,6 +420,7 @@ DefaultThemeEditorPreview::DefaultThemeEditorPreview() {
 	second_vb->add_child(le);
 	TextEdit *te = memnew(TextEdit);
 	te->set_text("TextEdit");
+	_set_theme_preview_tooltip(te, "TextEdit", "多行文本");
 	te->set_custom_minimum_size(Size2(0, 100));
 	second_vb->add_child(te);
 	second_vb->add_child(memnew(SpinBox));

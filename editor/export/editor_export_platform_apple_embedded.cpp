@@ -1747,7 +1747,7 @@ Error EditorExportPlatformAppleEmbedded::_export_project_helper(const Ref<Editor
 		export_project_only = false; // Skip for remote deploy.
 	}
 
-	EditorProgress ep("export", export_project_only ? TTR("Exporting for " + get_name() + " (Project Files Only)") : TTR("Exporting for " + get_name() + ""), export_project_only ? 2 : 5, true);
+	EditorProgress ep("export", export_project_only ? vformat(TTR("Exporting for %s (Project Files Only)"), get_name()) : vformat(TTR("Exporting for %s"), get_name()), export_project_only ? 2 : 5, true);
 
 	String team_id = p_preset->get("application/app_store_team_id");
 	ERR_FAIL_COND_V_MSG(team_id.length() == 0, ERR_CANT_OPEN, "App Store Team ID not specified - cannot configure the project.");

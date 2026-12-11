@@ -1010,9 +1010,18 @@ void EditorPropertyFontNamesArray::_add_font(int p_option) {
 
 	Variant array = object->get_array();
 	int previous_size = array.call("size");
+	int item_index = menu->get_item_index(p_option);
+	if (item_index < 0) {
+		return;
+	}
 
 	array.call("resize", previous_size + 1);
-	array.set(previous_size, menu->get_item_text(p_option));
+	Variant value = menu->get_item_metadata(item_index);
+	String font_name = menu->get_item_text(item_index);
+	if (value.get_type() == Variant::STRING) {
+		font_name = value;
+	}
+	array.set(previous_size, font_name);
 
 	emit_changed(get_edited_property(), array, "", false);
 	object->set_array(array);
@@ -1021,11 +1030,16 @@ void EditorPropertyFontNamesArray::_add_font(int p_option) {
 
 EditorPropertyFontNamesArray::EditorPropertyFontNamesArray() {
 	menu = memnew(PopupMenu);
-	menu->add_item("Sans-Serif", 0);
-	menu->add_item("Serif", 1);
-	menu->add_item("Monospace", 2);
-	menu->add_item("Fantasy", 3);
-	menu->add_item("Cursive", 4);
+	menu->add_item(String::utf8("无衬线字体"), 0);
+	menu->set_item_metadata(0, "Sans-Serif");
+	menu->add_item(String::utf8("衬线字体"), 1);
+	menu->set_item_metadata(1, "Serif");
+	menu->add_item(String::utf8("等宽字体"), 2);
+	menu->set_item_metadata(2, "Monospace");
+	menu->add_item(String::utf8("装饰字体"), 3);
+	menu->set_item_metadata(3, "Fantasy");
+	menu->add_item(String::utf8("手写字体"), 4);
+	menu->set_item_metadata(4, "Cursive");
 
 	menu->add_separator();
 
@@ -1034,6 +1048,7 @@ EditorPropertyFontNamesArray::EditorPropertyFontNamesArray() {
 		fonts.sort();
 		for (int i = 0; i < fonts.size(); i++) {
 			menu->add_item(fonts[i], i + 6);
+			menu->set_item_metadata(i + 6, fonts[i]);
 		}
 	}
 	add_child(menu);

@@ -7511,6 +7511,8 @@ Variant VisualShaderEditor::get_drag_data_fw(const Point2 &p_point, Control *p_f
 
 		Dictionary d;
 		d["id"] = id;
+		d["name"] = op.name;
+		d["category"] = op.category;
 
 		Label *label = memnew(Label);
 		label->set_focus_mode(Control::FOCUS_ACCESSIBILITY);
