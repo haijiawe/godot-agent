@@ -42,6 +42,7 @@ class Texture2D;
 class TextureButton;
 class TextureRect;
 class VBoxContainer;
+class VSplitContainer;
 class Window;
 
 namespace agent {
@@ -117,9 +118,15 @@ class AgentDock : public EditorDock {
 
 	RichTextLabel *chat_view = nullptr;
 	ScrollContainer *chat_body_scroll = nullptr;
+	VSplitContainer *chat_split = nullptr;
 	VBoxContainer *chat_cards = nullptr;
 	MarginContainer *chat_cards_margin = nullptr;
 	VBoxContainer *chat_empty = nullptr;
+	PanelContainer *artifact_preview = nullptr;
+	Label *artifact_preview_title = nullptr;
+	Label *artifact_preview_path = nullptr;
+	TextureRect *artifact_preview_image = nullptr;
+	Control *artifact_receipt_card = nullptr;
 	bool chat_follow_bottom = true;
 	bool chat_scroll_guard = false;
 	int chat_scroll_last_max = -1;
@@ -674,6 +681,8 @@ private:
 	void _on_chat_scroll_value_changed(double p_value);
 	void _capture_run_resource_baseline(const Dictionary &p_state);
 	void _open_card_details(Dictionary p_card);
+	void _show_artifact_preview(const String &p_path);
+	void _hide_artifact_preview();
 	void _close_card_details();
 	void _locate_card(const String &p_kind, const String &p_call_id);
 	void _apply_scroll(RichTextLabel *p_view, int p_line, const String &p_meta_key, const String &p_meta_value);

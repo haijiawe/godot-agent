@@ -1852,6 +1852,7 @@ void AgentDock::_select_workbench_tab(int p_index) {
 	if (card_dialog != nullptr) {
 		card_dialog->hide();
 	}
+	_hide_artifact_preview();
 	tabs->set_current_tab(p_index);
 }
 
@@ -4105,12 +4106,19 @@ AgentDock::AgentDock() {
 	// The thread and its status strips scroll as one page; the composer stays
 	// pinned to the bottom. This keeps the primary input visible at any dock
 	// height and avoids a second nested scroll area around the cards.
+	chat_split = memnew(VSplitContainer);
+	chat_split->set_name("ChatSplit");
+	chat_split->set_h_size_flags(Control::SIZE_EXPAND_FILL);
+	chat_split->set_v_size_flags(Control::SIZE_EXPAND_FILL);
+	chat_main->add_child(chat_split);
+
 	chat_body_scroll = memnew(ScrollContainer);
 	chat_body_scroll->set_name("ChatBodyScroll");
 	chat_body_scroll->set_h_size_flags(Control::SIZE_EXPAND_FILL);
 	chat_body_scroll->set_v_size_flags(Control::SIZE_EXPAND_FILL);
+	chat_body_scroll->set_custom_minimum_size(Size2(0, 120));
 	chat_body_scroll->set_horizontal_scroll_mode(ScrollContainer::SCROLL_MODE_DISABLED);
-	chat_main->add_child(chat_body_scroll);
+	chat_split->add_child(chat_body_scroll);
 	if (chat_body_scroll->get_v_scroll_bar() != nullptr) {
 		chat_body_scroll->get_v_scroll_bar()->connect("changed", callable_mp(this, &AgentDock::_on_chat_scroll_changed));
 		chat_body_scroll->get_v_scroll_bar()->connect("value_changed", callable_mp(this, &AgentDock::_on_chat_scroll_value_changed));
@@ -4337,6 +4345,69 @@ AgentDock::AgentDock() {
 	chat_cards_margin->add_theme_constant_override("margin_bottom", 0);
 	chat_cards_margin->set_visible(false);
 	chat_body->add_child(chat_cards_margin);
+
+	// Image artifacts expand in the conversation stream itself. Keeping the
+	// preview here means the transcript above stays readable and scrollable;
+	// it is not a modal and it does not replace the whole Agent panel.
+	artifact_preview = memnew(PanelContainer);
+	artifact_preview->set_name("ArtifactPreviewPanel");
+	artifact_preview->set_h_size_flags(Control::SIZE_EXPAND_FILL);
+	artifact_preview->set_v_size_flags(Control::SIZE_EXPAND_FILL);
+	artifact_preview->set_visible(false);
+	Ref<StyleBoxFlat> artifact_preview_style = _agent_stylebox(
+			Color(0.075f, 0.105f, 0.16f), Color(0.24f, 0.46f, 0.76f), 8, 10, 1);
+	artifact_preview_style->set_border_width(SIDE_LEFT, 3);
+	artifact_preview->add_theme_style_override("panel", artifact_preview_style);
+	chat_split->add_child(artifact_preview);
+
+	VBoxContainer *artifact_preview_box = memnew(VBoxContainer);
+	artifact_preview_box->add_theme_constant_override("separation", 5);
+	artifact_preview->add_child(artifact_preview_box);
+
+	HBoxContainer *artifact_preview_head = memnew(HBoxContainer);
+	artifact_preview_head->add_theme_constant_override("separation", 8);
+	artifact_preview_box->add_child(artifact_preview_head);
+
+	artifact_preview_title = memnew(Label);
+	artifact_preview_title->set_name("ArtifactPreviewTitle");
+	artifact_preview_title->set_h_size_flags(Control::SIZE_EXPAND_FILL);
+	artifact_preview_title->set_clip_text(true);
+	artifact_preview_title->set_text_overrun_behavior(TextServer::OVERRUN_TRIM_ELLIPSIS);
+	artifact_preview_title->add_theme_font_size_override("font_size", 13);
+	artifact_preview_title->add_theme_color_override("font_color", Color(0.78f, 0.90f, 1.0f));
+	artifact_preview_head->add_child(artifact_preview_title);
+
+	Button *artifact_preview_close = memnew(Button);
+	artifact_preview_close->set_name("ArtifactPreviewClose");
+	artifact_preview_close->set_text(TTR("Close"));
+	artifact_preview_close->set_focus_mode(Control::FOCUS_ALL);
+	artifact_preview_close->set_flat(true);
+	artifact_preview_close->connect("pressed", callable_mp(this, &AgentDock::_hide_artifact_preview));
+	artifact_preview_head->add_child(artifact_preview_close);
+
+	artifact_preview_path = memnew(Label);
+	artifact_preview_path->set_name("ArtifactPreviewPath");
+	artifact_preview_path->set_visible(false);
+	artifact_preview_path->set_autowrap_mode(TextServer::AUTOWRAP_WORD_SMART);
+	artifact_preview_path->add_theme_font_size_override("font_size", 10);
+	artifact_preview_path->add_theme_color_override("font_color", kAgentMuted);
+	artifact_preview_box->add_child(artifact_preview_path);
+
+	Control *artifact_preview_image_frame = memnew(Control);
+	artifact_preview_image_frame->set_name("ArtifactPreviewImageFrame");
+	artifact_preview_image_frame->set_custom_minimum_size(Size2(0, 80));
+	artifact_preview_image_frame->set_h_size_flags(Control::SIZE_EXPAND_FILL);
+	artifact_preview_image_frame->set_clip_contents(true);
+	artifact_preview_image_frame->set_mouse_filter(Control::MOUSE_FILTER_IGNORE);
+	artifact_preview_box->add_child(artifact_preview_image_frame);
+
+	artifact_preview_image = memnew(TextureRect);
+	artifact_preview_image->set_name("ArtifactPreviewImage");
+	artifact_preview_image->set_anchors_and_offsets_preset(Control::PRESET_FULL_RECT);
+	artifact_preview_image->set_expand_mode(TextureRect::EXPAND_IGNORE_SIZE);
+	artifact_preview_image->set_stretch_mode(TextureRect::STRETCH_KEEP_ASPECT_CENTERED);
+	artifact_preview_image->set_mouse_filter(Control::MOUSE_FILTER_IGNORE);
+	artifact_preview_image_frame->add_child(artifact_preview_image);
 
 	chat_cards = memnew(VBoxContainer);
 	chat_cards->set_name("ChatCards");
@@ -6897,6 +6968,7 @@ void AgentDock::_send_chat() {
 	if (host == nullptr || chat_input == nullptr) {
 		return;
 	}
+	_hide_artifact_preview();
 	const String typed_prompt = chat_input->get_text().strip_edges();
 	const String attachment_context = _composer_attachment_context();
 	const Array attachment_files = _composer_attachment_files();
@@ -7187,6 +7259,7 @@ void AgentDock::_select_chat_by_id(const String &p_chat_id) {
 		return;
 	}
 	_close_chat_history();
+	_hide_artifact_preview();
 	last_chat_list_signature = String();
 	composer_attachment_data.clear();
 	_rebuild_composer_attachments();
@@ -8010,17 +8083,10 @@ void AgentDock::_open_artifact(const String &p_path) {
 		}
 		return;
 	}
-	// Images stay in the Agent panel instead of bouncing the user to a desktop
-	// image viewer. The same drawer that shows tool evidence can host the
-	// artifact preview, keeping review inside the editor.
+	// Images expand inline in the conversation, so the user never loses the
+	// surrounding chat or gets sent to a desktop image viewer.
 	if (extension == "png" || extension == "jpg" || extension == "jpeg" || extension == "webp") {
-		Dictionary preview;
-		preview["kind"] = "artifact";
-		preview["status"] = "ok";
-		preview["title"] = p_path.get_file();
-		preview["image_path"] = p_path;
-		preview["content"] = p_path;
-		_open_card_details(preview);
+		_show_artifact_preview(p_path);
 		if (chat_status != nullptr) {
 			chat_status->set_text(vformat(TTR("Previewing %s"), p_path));
 		}
@@ -8972,6 +9038,7 @@ void AgentDock::_open_workbench() {
 		return;
 	}
 	_close_card_details();
+	_hide_artifact_preview();
 	_close_chat_history();
 	tabs->set_visible(false);
 	if (workbench_context_bar != nullptr) {
@@ -12356,6 +12423,44 @@ void AgentDock::_close_card_details() {
 	}
 }
 
+void AgentDock::_show_artifact_preview(const String &p_path) {
+	if (artifact_preview == nullptr || artifact_preview_image == nullptr) {
+		return;
+	}
+	const Ref<Texture2D> texture = _load_preview_texture_cached(p_path);
+	if (texture.is_null()) {
+		if (chat_status != nullptr) {
+			chat_status->set_text(vformat(TTR("Cannot preview %s"), p_path));
+		}
+		return;
+	}
+	artifact_preview_title->set_text(vformat(TTR("Artifact Preview: %s"), p_path.get_file()));
+	artifact_preview_path->set_text(p_path);
+	artifact_preview->set_tooltip_text(p_path);
+	artifact_preview_image->set_texture(texture);
+	artifact_preview->set_visible(true);
+	if (artifact_receipt_card != nullptr) {
+		// The receipt repeats what the preview already shows; hiding it frees
+		// transcript space while the image is open.
+		artifact_receipt_card->set_visible(false);
+	}
+	if (chat_split != nullptr) {
+		// Bias the split toward the transcript. The preview gets a stable
+		// thumbnail-sized pane while the conversation keeps the majority.
+		chat_split->call_deferred("set_split_offset", 0);
+	}
+}
+
+void AgentDock::_hide_artifact_preview() {
+	if (artifact_preview != nullptr) {
+		artifact_preview->set_visible(false);
+	}
+	if (artifact_receipt_card != nullptr) {
+		artifact_receipt_card->set_visible(true);
+	}
+	chat_follow_bottom = true;
+}
+
 void AgentDock::_open_card_details(Dictionary p_card) {
 	if (card_dialog == nullptr || card_detail == nullptr) {
 		return;
@@ -14487,6 +14592,33 @@ Dictionary AgentDock::_artifact_receipt(const Dictionary &p_state, const Array &
 			if (path.is_empty()) {
 				path = String(args.get("scene_path", ""));
 			}
+			if (path.is_empty() && tool == "workspace.batch") {
+				// Batch operations keep their outputs in an array. The receipt
+				// only needs one representative destination, so use the first
+				// copy/move target instead of dropping the whole run.
+				for (const String &key : { String("operations"), String("ops"), String("items") }) {
+					const Array operations = args.get(key, Array());
+					for (int op_index = 0; op_index < operations.size(); op_index++) {
+						if (operations[op_index].get_type() != Variant::DICTIONARY) {
+							continue;
+						}
+						const Dictionary operation = operations[op_index];
+						for (const String &field : { String("destination"), String("dest"), String("path"), String("target"), String("to") }) {
+							const String candidate = String(operation.get(field, ""));
+							if (!candidate.is_empty()) {
+								path = candidate;
+								break;
+							}
+						}
+						if (!path.is_empty()) {
+							break;
+						}
+					}
+					if (!path.is_empty()) {
+						break;
+					}
+				}
+			}
 			if (path.is_empty()) {
 				const String patch = String(args.get("patch", ""));
 				const PackedStringArray lines = patch.split("\n");
@@ -14633,6 +14765,7 @@ void AgentDock::_render_cards(const Array &p_cards) {
 		chat_cards->remove_child(child);
 		child->queue_free();
 	}
+	artifact_receipt_card = nullptr;
 	for (int i = 0; i < p_cards.size(); i++) {
 		if (p_cards[i].get_type() != Variant::DICTIONARY) {
 			continue;
@@ -14657,6 +14790,7 @@ void AgentDock::_render_cards(const Array &p_cards) {
 			artifact_panel->add_theme_style_override("panel", artifact_style);
 			artifact_panel->set_tooltip_text(TTR("Files written by this run. Open scenes/scripts/text in the editor, preview images here, or reveal any resource in the FileSystem panel."));
 			chat_cards->add_child(artifact_panel);
+			artifact_receipt_card = artifact_panel;
 
 			VBoxContainer *artifact_box = memnew(VBoxContainer);
 			artifact_box->add_theme_constant_override("separation", 3);
