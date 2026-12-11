@@ -336,6 +336,11 @@ void EditorDockManager::_move_dock(EditorDock *p_dock, Control *p_target, int p_
 	ERR_FAIL_NULL(p_dock);
 	ERR_FAIL_COND_MSG(!all_docks.has(p_dock), vformat("Cannot move unknown dock '%s'.", p_dock->get_display_title()));
 
+	DockTabContainer *target_tabs = Object::cast_to<DockTabContainer>(p_target);
+	if (target_tabs != nullptr && !p_dock->is_dock_slot_allowed((EditorDock::DockSlot)target_tabs->dock_slot)) {
+		return;
+	}
+
 	Node *parent = p_dock->get_parent();
 	if (parent == p_target) {
 		if (parent && p_tab_index >= 0) {
@@ -1122,7 +1127,7 @@ void DockSlotGrid::_notification(int p_what) {
 
 				DockTabContainer *dock_slot = EditorDockManager::get_singleton()->dock_slots[i];
 				bool is_context_slot = context_tab_container == dock_slot;
-				bool is_slot_available = context_dock->available_layouts & dock_slot->layout;
+				bool is_slot_available = (context_dock->available_layouts & dock_slot->layout) && context_dock->is_dock_slot_allowed((EditorDock::DockSlot)i);
 				int tabs_to_draw = MIN(max_tabs, dock_slot->get_tab_count());
 
 				if (i == context_dock->dock_slot_index) {
@@ -1185,7 +1190,8 @@ void DockSlotGrid::gui_input(const Ref<InputEvent> &p_event) {
 			}
 			hovered_slot = over_dock_slot;
 			if (hovered_slot != -1 && hovered_slot != context_dock->dock_slot_index &&
-					context_dock->available_layouts & EditorDockManager::get_singleton()->dock_slots[hovered_slot]->layout) {
+					(context_dock->available_layouts & EditorDockManager::get_singleton()->dock_slots[hovered_slot]->layout) &&
+					context_dock->is_dock_slot_allowed((EditorDock::DockSlot)hovered_slot)) {
 				EditorDockManager::get_singleton()->set_dock_slot_highlighted(hovered_slot, true);
 			}
 			queue_redraw();

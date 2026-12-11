@@ -124,6 +124,11 @@ void EditorDock::_bind_methods() {
 	ClassDB::bind_method(D_METHOD("get_available_layouts"), &EditorDock::get_available_layouts);
 	ADD_PROPERTY(PropertyInfo(Variant::INT, "available_layouts", PROPERTY_HINT_FLAGS, "Vertical:1,Horizontal:2,Floating:4,Main Screen:8"), "set_available_layouts", "get_available_layouts");
 
+	ClassDB::bind_method(D_METHOD("set_side_locked", "locked"), &EditorDock::set_side_locked);
+	ClassDB::bind_method(D_METHOD("is_side_locked"), &EditorDock::is_side_locked);
+	ADD_PROPERTY(PropertyInfo(Variant::BOOL, "side_locked"), "set_side_locked", "is_side_locked");
+	ClassDB::bind_method(D_METHOD("is_dock_slot_allowed", "slot"), &EditorDock::is_dock_slot_allowed);
+
 	ADD_SIGNAL(MethodInfo("opened"));
 	ADD_SIGNAL(MethodInfo("closed"));
 	ADD_SIGNAL(MethodInfo("_tab_style_changed"));

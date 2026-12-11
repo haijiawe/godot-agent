@@ -543,6 +543,7 @@ class VisualShaderEditor : public ScriptEditorBase {
 	// TODO: Move to ShaderGraph!
 	void _get_next_nodes_recursively(VisualShader::Type p_type, int p_node_id, LocalVector<int> &r_nodes) const;
 	String _get_description(int p_idx);
+	String _get_node_tooltip(const Ref<VisualShaderNode> &p_node);
 
 	void _show_shader_preview();
 

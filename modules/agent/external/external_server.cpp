@@ -367,17 +367,19 @@ bool ExternalServer::_configure_tls(const String &p_cert, const String &p_key, c
 		print_line("AGENT_EXTERNAL_TLS_CONFIG_ERROR cannot load certificate or private key");
 		return false;
 	}
+	Ref<X509Certificate> client_ca;
 	if (!p_client_ca.is_empty()) {
-		Ref<X509Certificate> client_ca = Ref<X509Certificate>(X509Certificate::create());
+		client_ca = Ref<X509Certificate>(X509Certificate::create());
 		if (client_ca.is_null() || client_ca->load(p_client_ca) != OK) {
 			print_line("AGENT_EXTERNAL_TLS_CONFIG_ERROR cannot load client CA certificate");
 			return false;
 		}
-		// Godot 4.8 removed TLSOptions::server_mtls; keep serving TLS and
-		// surface the downgrade instead of failing to start the server.
-		print_line("AGENT_EXTERNAL_TLS_WARNING client certificate authentication is unavailable in this engine build");
 	}
-	r_options = TLSOptions::server(key, cert);
+	if (client_ca.is_valid()) {
+		r_options = TLSOptions::server_mtls(key, cert, client_ca);
+	} else {
+		r_options = TLSOptions::server(key, cert);
+	}
 	if (r_options.is_null()) {
 		print_line("AGENT_EXTERNAL_TLS_CONFIG_ERROR cannot create server TLS options");
 		return false;
@@ -2241,7 +2243,7 @@ Dictionary ExternalServer::stats() const {
 	}
 	Ref<TLSOptions> options = _current_tls_options();
 	out["tls"] = options.is_valid();
-	out["mtls"] = false;
+	out["mtls"] = options.is_valid() && options->requires_client_auth();
 	out["persistent_quota"] = !quota_file.is_empty();
 	out["quota_limit"] = quota_limit;
 	out["quota_window_seconds"] = quota_window_seconds;

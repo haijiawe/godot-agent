@@ -1873,10 +1873,6 @@ static void _collect_gd_files(const String &p_dir, const String &p_relative, Vec
 
 void AgentDock::_bind_methods() {
 	ClassDB::bind_method(D_METHOD("refresh", "snapshot"), &AgentDock::refresh);
-	ClassDB::bind_method(D_METHOD("is_side_locked"), &AgentDock::is_side_locked);
-	ClassDB::bind_method(D_METHOD("get_side_locked"), &AgentDock::get_side_locked);
-	ClassDB::bind_method(D_METHOD("is_dock_slot_allowed", "slot"), &AgentDock::is_dock_slot_allowed);
-	ADD_PROPERTY(PropertyInfo(Variant::BOOL, "side_locked"), "", "get_side_locked");
 }
 
 void AgentDock::_select_workbench_tab(int p_index) {
@@ -3529,6 +3525,7 @@ AgentDock::AgentDock() {
 	// The agent is part of the editor, not a popup tool. Keep it in the
 	// right-hand dock stack; no floating window, no auto-promoted sidecar.
 	set_default_slot(EditorDock::DOCK_SLOT_RIGHT_UL);
+	set_side_locked(true);
 	set_closable(false);
 	set_available_layouts(EditorDock::DOCK_LAYOUT_VERTICAL | EditorDock::DOCK_LAYOUT_HORIZONTAL);
 	set_custom_minimum_size(Size2(320, 300));

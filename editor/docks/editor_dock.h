@@ -86,6 +86,7 @@ private:
 	bool transient = false;
 	bool closable = false;
 	bool allow_switch_screen = false;
+	bool side_locked = false;
 
 	DockLayout current_layout = DOCK_LAYOUT_NONE;
 	BitField<DockLayout> available_layouts = DOCK_LAYOUT_VERTICAL | DOCK_LAYOUT_FLOATING;
@@ -161,6 +162,35 @@ public:
 
 	void set_available_layouts(BitField<DockLayout> p_layouts) { available_layouts = p_layouts; }
 	BitField<DockLayout> get_available_layouts() const { return available_layouts; }
+
+	void set_side_locked(bool p_locked) { side_locked = p_locked; }
+	bool is_side_locked() const { return side_locked; }
+	bool is_dock_slot_allowed(DockSlot p_slot) const {
+		if (!side_locked || default_slot == DOCK_SLOT_NONE || p_slot == DOCK_SLOT_NONE) {
+			return true;
+		}
+		if (p_slot == default_slot) {
+			return true;
+		}
+		const bool left_side = default_slot >= DOCK_SLOT_LEFT_UL && default_slot <= DOCK_SLOT_LEFT_BR;
+		const bool right_side = default_slot >= DOCK_SLOT_RIGHT_UL && default_slot <= DOCK_SLOT_RIGHT_BR;
+		const bool bottom_side = default_slot >= DOCK_SLOT_BOTTOM && default_slot <= DOCK_SLOT_BOTTOM_R;
+		if (left_side) {
+			return p_slot >= DOCK_SLOT_LEFT_UL && p_slot <= DOCK_SLOT_LEFT_BR;
+		}
+		if (right_side) {
+			return p_slot >= DOCK_SLOT_RIGHT_UL && p_slot <= DOCK_SLOT_RIGHT_BR;
+		}
+		if (bottom_side) {
+			return p_slot >= DOCK_SLOT_BOTTOM && p_slot <= DOCK_SLOT_BOTTOM_R;
+		}
+		return p_slot == default_slot;
+	}
+
+	// Lets a dock claim files dropped from the operating system instead of
+	// letting EditorNode copy them into the FileSystem dock's current folder.
+	virtual bool can_accept_os_files(const Vector<String> &p_files) { return false; }
+	virtual void accept_os_files(const Vector<String> &p_files) {}
 
 	String get_display_title() const;
 	String get_effective_layout_key() const;

@@ -3674,6 +3674,7 @@ Variant EditorInspectorArray::get_drag_data_fw(const Point2 &p_point, Control *p
 	int index = p_from->get_meta("index");
 	Dictionary dict;
 	dict["type"] = "property_array_element";
+	dict["object"] = object;
 	dict["property_array_prefix"] = array_element_prefix;
 	dict["index"] = index;
 

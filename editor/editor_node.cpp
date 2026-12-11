@@ -7303,6 +7303,23 @@ PopupMenu *EditorNode::get_export_as_menu() {
 }
 
 void EditorNode::_dropped_files(const Vector<String> &p_files) {
+	EditorDockManager *dock_manager = EditorDockManager::get_singleton();
+	if (dock_manager != nullptr) {
+		for (EditorDock *dock : dock_manager->get_docks()) {
+			if (dock == nullptr || !dock->is_visible_in_tree()) {
+				continue;
+			}
+			Viewport *viewport = dock->get_viewport();
+			if (viewport == nullptr || !dock->get_global_rect().has_point(viewport->get_mouse_position())) {
+				continue;
+			}
+			if (dock->can_accept_os_files(p_files)) {
+				dock->accept_os_files(p_files);
+				return;
+			}
+		}
+	}
+
 	String to_path = FileSystemDock::get_singleton()->get_folder_path_at_mouse_position();
 	if (to_path.is_empty()) {
 		to_path = FileSystemDock::get_singleton()->get_current_directory();
