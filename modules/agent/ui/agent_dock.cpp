@@ -7992,6 +7992,21 @@ void AgentDock::_open_artifact(const String &p_path) {
 			return;
 		}
 	}
+	// Text-like artifacts belong in the editor too. Godot's script editor can
+	// host TextFile tabs for .txt/.md/.json and other editable text formats, so
+	// do not send the user to an external app just because the file is not a
+	// .gd script. The OS viewer remains the fallback for images and binaries.
+	ScriptEditor *script_editor = ei->get_script_editor();
+	DocumentEditorContainer *document_editor = script_editor != nullptr ? script_editor->get_script_container() : nullptr;
+	if (document_editor != nullptr && document_editor->can_open_file(p_path)) {
+		ei->set_main_screen_editor("Script");
+		document_editor->open_file(p_path);
+		script_editor->focus_editor();
+		if (chat_status != nullptr) {
+			chat_status->set_text(vformat(TTR("Opened in editor: %s"), p_path));
+		}
+		return;
+	}
 	const String absolute = ProjectSettings::get_singleton()->globalize_path(p_path);
 	const Error opened = OS::get_singleton()->shell_open(absolute);
 	if (chat_status != nullptr) {
@@ -14694,7 +14709,7 @@ void AgentDock::_render_cards(const Array &p_cards) {
 				open->set_text(TTR("Open"));
 				open->set_flat(true);
 				open->set_focus_mode(Control::FOCUS_ALL);
-				open->set_tooltip_text(TTR("Open this scene/script, or open the file with the system viewer"));
+				open->set_tooltip_text(TTR("Open this scene, script, or text file in the editor; images open in the system viewer"));
 				open->add_theme_font_size_override("font_size", 11);
 				open->connect("pressed", callable_mp(this, &AgentDock::_open_artifact).bind(path));
 				file_row->add_child(open);

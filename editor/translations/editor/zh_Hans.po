@@ -29066,14 +29066,17 @@ msgstr "%d 个文件 · %d 个待审阅"
 msgid "%d files written"
 msgstr "已写入 %d 个文件"
 
-msgid "Open this scene/script, or open the file with the system viewer"
-msgstr "打开场景/脚本，或用系统查看器打开文件"
+msgid "Open this scene, script, or text file in the editor; images open in the system viewer"
+msgstr "在编辑器中打开场景、脚本或文本文件；图片用系统查看器打开"
 
 msgid "Reveal this file in the FileSystem panel"
 msgstr "在文件系统面板中定位此文件"
 
 msgid "Reveal"
 msgstr "定位"
+
+msgid "Opened in editor: %s"
+msgstr "已在编辑器中打开：%s"
 
 msgid "Opened script %s"
 msgstr "已打开脚本 %s"
