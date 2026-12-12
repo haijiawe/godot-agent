@@ -444,6 +444,7 @@ struct UiTarget {
 	Node *node = nullptr;
 	bool ambiguous = false;
 	int matches = 0;
+	int tab_index = -1;
 	Array candidates;
 };
 
@@ -459,6 +460,34 @@ UiTarget _find_node(const LocalVector<Node *> &p_nodes, const String &p_target) 
 		return result;
 	}
 	const String target = p_target.strip_edges();
+	// A tab is a title owned by a TabBar, not a node of its own. Matching it here
+	// lets "editor.ui_edit select target=Debugger" work in one call, and remembers
+	// the index so the caller never has to re-query for it.
+	for (Node *node : p_nodes) {
+		TabBar *tab_bar = Object::cast_to<TabBar>(node);
+		if (tab_bar == nullptr) {
+			continue;
+		}
+		for (int i = 0; i < tab_bar->get_tab_count(); i++) {
+			if (tab_bar->get_tab_title(i) == target) {
+				if (result.node == nullptr) {
+					result.node = node;
+					result.tab_index = i;
+				}
+				result.matches++;
+				_add_candidate(result, node);
+				break;
+			}
+		}
+	}
+	if (result.matches == 1) {
+		return result;
+	}
+	if (result.matches > 1) {
+		// More than one bar owns that title; fall through to the ordinary node
+		// match so a uniquely labelled button can still be addressed by name.
+		result = UiTarget();
+	}
 	for (Node *node : p_nodes) {
 		if (_target_exact(node, target)) {
 			result.matches++;
@@ -598,6 +627,29 @@ PopupMenu *_popup_for_target(const String &p_target) {
 		}
 		if (PopupMenu *popup = Object::cast_to<PopupMenu>(control_target.node)) {
 			return popup;
+		}
+	}
+	return nullptr;
+}
+
+PopupMenu *_popup_for_menu_item(MenuBar *p_bar, const String &p_item) {
+	if (p_bar == nullptr) {
+		return nullptr;
+	}
+	// A menu bar owns its popups lazily: they only exist as children once the bar
+	// has been laid out, so the item has to be looked up through the bar itself.
+	for (int i = 0; i < p_bar->get_menu_count(); i++) {
+		PopupMenu *popup = p_bar->get_menu_popup(i);
+		if (popup == nullptr) {
+			continue;
+		}
+		for (int j = 0; j < popup->get_item_count(); j++) {
+			if (popup->is_item_separator(j)) {
+				continue;
+			}
+			if (popup->get_item_text(j) == p_item) {
+				return popup;
+			}
 		}
 	}
 	return nullptr;
@@ -770,7 +822,10 @@ ToolResult tool_editor_ui_edit(ToolContext &p_ctx) {
 			data["selected"] = index;
 			data["selected_text"] = item_list->get_item_text(index);
 		} else if (TabBar *tab_bar = Object::cast_to<TabBar>(control)) {
-			const int index = _tab_index(tab_bar, value);
+			int index = target.tab_index;
+			if (index < 0) {
+				index = _tab_index(tab_bar, value);
+			}
 			if (index < 0) {
 				Dictionary error;
 				error["target"] = target_text;
@@ -807,11 +862,12 @@ ToolResult tool_editor_ui_act(ToolContext &p_ctx) {
 	const String action = String(p_ctx.args.get("action", "press")).strip_edges();
 	const String target_text = String(p_ctx.args.get("target", "")).strip_edges();
 	const String value = String(p_ctx.args.get("value", "")).strip_edges();
-	if (action != "press" && action != "menu" && action != "dialog") {
+	if (action != "press" && action != "menu" && action != "menubar" && action != "dialog") {
 		Dictionary data;
 		Array supported;
 		supported.push_back("press");
 		supported.push_back("menu");
+		supported.push_back("menubar");
 		supported.push_back("dialog");
 		data["supported"] = supported;
 		return _invalid("unknown editor.ui_act action", data);
@@ -859,6 +915,16 @@ ToolResult tool_editor_ui_act(ToolContext &p_ctx) {
 	if (action == "menu") {
 		PopupMenu *popup = _popup_for_target(target_text);
 		if (popup == nullptr) {
+			// The editor's top menu bar is a MenuBar, not a MenuButton: its popups
+			// are reachable only through the bar, and the item text says which one.
+			UiTarget bar_target = _find_control_target(target_text);
+			if (bar_target.node != nullptr && !bar_target.ambiguous) {
+				if (MenuBar *menu_bar = Object::cast_to<MenuBar>(bar_target.node)) {
+					popup = _popup_for_menu_item(menu_bar, value);
+				}
+			}
+		}
+		if (popup == nullptr) {
 			Dictionary data;
 			data["target"] = target_text;
 			data["fix"] = "target a MenuButton or PopupMenu from editor.ui_query";
@@ -882,6 +948,65 @@ ToolResult tool_editor_ui_act(ToolContext &p_ctx) {
 		Dictionary data;
 		data["action"] = action;
 		data["target"] = String(popup->get_path());
+		data["index"] = index;
+		data["text"] = popup->get_item_text(index);
+		data["id"] = popup->get_item_id(index);
+		if (p_ctx.dry_run) {
+			data["dry_run"] = true;
+			data["would_activate"] = true;
+			return ToolResult::success(data);
+		}
+		popup->activate_item(index);
+		data["applied"] = true;
+		return ToolResult::success(data);
+	}
+
+	if (action == "menubar") {
+		// The title bar menu owns popups that are not tree nodes, so they cannot be
+		// reached by path. The menu title ("场景", "项目", "编辑器") is the handle the
+		// user actually clicks, and that is what the caller passes here.
+		LocalVector<Control *> controls;
+		_collect_all_controls(controls);
+		PopupMenu *popup = nullptr;
+		Array menus;
+		for (Control *control : controls) {
+			MenuBar *bar = Object::cast_to<MenuBar>(control);
+			if (bar == nullptr) {
+				continue;
+			}
+			for (int i = 0; i < bar->get_menu_count(); i++) {
+				const String title = bar->get_menu_title(i);
+				menus.push_back(title);
+				if (popup == nullptr && title == target_text) {
+					popup = bar->get_menu_popup(i);
+				}
+			}
+		}
+		if (popup == nullptr) {
+			Dictionary data;
+			data["target"] = target_text;
+			data["menus"] = menus;
+			data["fix"] = "pass one of the menu titles above as target";
+			return ToolResult::failure("not_found", "no menu bar has that menu title", data);
+		}
+		const int index = _popup_index(popup, value);
+		if (index < 0) {
+			Dictionary data;
+			data["target"] = target_text;
+			data["value"] = value;
+			data["items"] = _popup_items(popup);
+			return ToolResult::failure("not_found", "no menu item with that text", data);
+		}
+		if (popup->is_item_disabled(index) || popup->is_item_separator(index)) {
+			Dictionary data;
+			data["target"] = target_text;
+			data["index"] = index;
+			data["text"] = popup->get_item_text(index);
+			return ToolResult::failure("precondition_failed", "the menu item is disabled or a separator", data);
+		}
+		Dictionary data;
+		data["action"] = action;
+		data["target"] = target_text;
 		data["index"] = index;
 		data["text"] = popup->get_item_text(index);
 		data["id"] = popup->get_item_id(index);
