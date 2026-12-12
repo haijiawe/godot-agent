@@ -162,6 +162,20 @@ bool sandbox_path_is_within(const String &p_path, const String &p_root) {
 #endif
 }
 
+static String _sandbox_alias_denial(const String &p_path) {
+	// NTFS hard links and their POSIX equivalent give one file object several
+	// paths. The fence is lexical, so a link inside the workspace could alias
+	// bytes that live outside it: refuse instead of guessing which name was
+	// meant. Directories report a link count too, but only files with more than
+	// one name are ambiguous.
+	const int links = sandbox_file_link_count(p_path);
+	if (links > 1) {
+		return vformat("[sandbox: write denied, %s has %d hard links so the same bytes are reachable outside the fence]",
+				p_path, links);
+	}
+	return String();
+}
+
 String sandbox_path_denial(const SandboxPolicy &p_policy, const String &p_path, bool p_for_write) {
 	if (!p_policy.is_confined()) {
 		return String();
@@ -173,11 +187,11 @@ String sandbox_path_denial(const SandboxPolicy &p_policy, const String &p_path, 
 		return String();
 	}
 	if (sandbox_path_is_within(p_path, p_policy.workspace_root)) {
-		return String();
+		return _sandbox_alias_denial(p_path);
 	}
 	for (int i = 0; i < p_policy.additional_writable_roots.size(); i++) {
 		if (sandbox_path_is_within(p_path, p_policy.additional_writable_roots[i])) {
-			return String();
+			return _sandbox_alias_denial(p_path);
 		}
 	}
 	return vformat("[sandbox: write denied under %s mode] %s", sandbox_mode_name(p_policy.mode), p_path);
@@ -279,6 +293,12 @@ String sandbox_engine_denial(const SandboxPolicy &p_policy, const String &p_tool
 }
 
 #ifndef WINDOWS_ENABLED
+
+int sandbox_file_link_count(const String &p_path) {
+	(void)p_path;
+	// No backend on this platform, so no identity question can be answered.
+	return -1;
+}
 
 SandboxCaps sandbox_caps() {
 	SandboxCaps caps;

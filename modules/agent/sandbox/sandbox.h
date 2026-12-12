@@ -114,6 +114,11 @@ bool sandbox_path_is_within(const String &p_path, const String &p_root);
 // denial reason to surface to the caller.
 String sandbox_path_denial(const SandboxPolicy &p_policy, const String &p_path, bool p_for_write);
 
+// How many directory entries point at the same file object. A second name is a
+// path the lexical fence cannot see, so the write guard refuses those. Returns
+// -1 when the backend cannot answer, 0 for a missing path.
+int sandbox_file_link_count(const String &p_path);
+
 // Engine surfaces that are not file writes but still decide how the project
 // boots, builds or exports: project settings, autoloads, plugin switches,
 // export presets and script or build execution. read_only freezes them, the

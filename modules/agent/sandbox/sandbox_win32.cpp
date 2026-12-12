@@ -345,6 +345,24 @@ bool _file_identity(const String &p_path, DWORD &r_volume, DWORD64 &r_index) {
 
 } // namespace
 
+int sandbox_file_link_count(const String &p_path) {
+	const std::wstring wide = _wide(p_path);
+	HANDLE handle = CreateFileW(wide.c_str(), 0,
+			FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE,
+			nullptr, OPEN_EXISTING, FILE_FLAG_BACKUP_SEMANTICS, nullptr);
+	if (handle == INVALID_HANDLE_VALUE) {
+		// A missing file is a new write target, not an aliased one.
+		return GetLastError() == ERROR_FILE_NOT_FOUND || GetLastError() == ERROR_PATH_NOT_FOUND ? 0 : -1;
+	}
+	BY_HANDLE_FILE_INFORMATION info;
+	const BOOL ok = GetFileInformationByHandle(handle, &info);
+	CloseHandle(handle);
+	if (!ok) {
+		return -1;
+	}
+	return int(info.nNumberOfLinks);
+}
+
 SandboxCaps sandbox_caps() {
 	SandboxCaps caps;
 	caps.available = true;

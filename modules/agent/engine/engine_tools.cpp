@@ -1,6 +1,7 @@
 #include "engine/engine_tools.h"
 
 #include "agent_host.h"
+#include "sandbox/sandbox.h"
 #include "core/config/engine.h"
 #include "core/config/project_settings.h"
 #include "core/io/dir_access.h"
@@ -254,15 +255,27 @@ bool _find_class_property(const StringName &p_class, const String &p_name, Prope
 	return false;
 }
 
-bool _class_is_blocked(const StringName &p_class, bool p_full_access) {
+bool _class_is_blocked(const StringName &p_class, bool p_full_access, bool p_unbounded_writes) {
+	// Classes that reach the filesystem through their own path arguments. Even
+	// with --agent-full they stay blocked unless the sandbox itself is unbounded,
+	// otherwise a fenced workspace could be written around through engine.call.
+	static const char *filesystem_classes[] = {
+		"FileAccess", "DirAccess", "ConfigFile", "Image", "AudioStreamWAV", "VideoStream",
+		"PCKPacker", "ZIPReader", "ZIPPacker", "ResourceSaver", "ResourceLoader", "OS",
+		"ProjectSettings", "ResourceFormatLoader", "ResourceFormatSaver"
+	};
+	for (const char *name : filesystem_classes) {
+		if (p_class == StringName(name)) {
+			return !p_unbounded_writes;
+		}
+	}
 	if (p_full_access) {
 		return false;
 	}
 	static const char *blocked[] = {
-		"SceneTree", "MainLoop", "Engine", "OS", "ProjectSettings", "ResourceLoader", "ResourceSaver",
-		"ClassDB", "EditorInterface", "DisplayServer", "RenderingServer", "AudioServer",
-		"PhysicsServer2D", "PhysicsServer3D", "NavigationServer2D", "NavigationServer3D",
-		"WorkerThreadPool", "Thread", "Mutex", "Semaphore", "FileAccess", "DirAccess"
+		"SceneTree", "MainLoop", "Engine", "ClassDB", "EditorInterface", "DisplayServer",
+		"RenderingServer", "AudioServer", "PhysicsServer2D", "PhysicsServer3D",
+		"NavigationServer2D", "NavigationServer3D", "WorkerThreadPool", "Thread", "Mutex", "Semaphore"
 	};
 	for (const char *name : blocked) {
 		if (p_class == StringName(name)) {
@@ -766,10 +779,12 @@ ToolResult _engine_object_create(ToolContext &p_ctx) {
 		return _classdb_failure("invalid_params", "create needs a class", data);
 	}
 	const StringName cls(class_name);
-	if (_class_is_blocked(cls, p_ctx.host != nullptr && p_ctx.host->is_full_access())) {
+	const bool unbounded_writes = sandbox_policy_from_settings().mode == SANDBOX_MODE_DANGER_FULL_ACCESS;
+	if (_class_is_blocked(cls, p_ctx.host != nullptr && p_ctx.host->is_full_access(), unbounded_writes)) {
 		Dictionary data;
 		data["class"] = class_name;
-		data["reason"] = "global singleton or process-wide class";
+		data["reason"] = "class is a global singleton or process-wide class";
+		data["fix"] = "use workspace.* / resource.* / project.* tools, which carry the mode fence";
 		return _classdb_failure("precondition_failed", "class is not allowed for engine.object", data);
 	}
 	if (!ClassDB::class_exists(cls)) {
@@ -2107,6 +2122,17 @@ ToolResult tool_engine_call(ToolContext &p_ctx) {
 		data["class"] = class_name;
 		data["fix"] = "engine.classdb describe reports instantiable=false; use a concrete subclass";
 		return _classdb_failure("precondition_failed", "class cannot be instantiated", data);
+	}
+	// engine.call instantiates a class and calls one method on it. Without this
+	// gate a single call could open a FileAccess on any path and write around
+	// the mode fence that workspace.write respects.
+	if (_class_is_blocked(cls, full_access, sandbox_policy_from_settings().mode == SANDBOX_MODE_DANGER_FULL_ACCESS)) {
+		Dictionary data;
+		data["class"] = class_name;
+		data["method"] = method;
+		data["reason"] = "class reaches the filesystem or global process state";
+		data["fix"] = "use the workspace.* or resource.* tools, which carry the mode fence";
+		return _classdb_failure("precondition_failed", "class is not allowed for engine.call", data);
 	}
 
 	if (p_ctx.dry_run) {
