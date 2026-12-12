@@ -70,6 +70,11 @@ def main() -> int:
             titles2 = [n.get("title") for n in dialogs2.get("data", {}).get("nodes", [])]
             checks.append(("export_dialog_visible", any("Export" in (t or "") for t in titles2), titles2))
 
+            imported = tool(engine, "resource.import_settings", {"action": "import", "all": True}, confirm=True)
+            acts = [a.get("kind") for a in imported.get("data", {}).get("editor_actions", [])]
+            checks.append(("import_rescans_filesystem", "filesystem_rescan" in acts,
+                           {"code": imported.get("code"), "actions": acts}))
+
             # The file behind it must really carry the value, otherwise the dialog
             # is just decoration.
             text = (project / "project.godot").read_text(encoding="utf-8")

@@ -6,6 +6,7 @@
 #include "scene/main/node.h"
 
 #ifdef TOOLS_ENABLED
+#include "editor/file_system/editor_file_system.h"
 #include "editor/editor_interface.h"
 #include "editor/editor_node.h"
 #include "editor/gui/editor_bottom_panel.h"
@@ -142,6 +143,23 @@ Array apply(const String &p_tool, const Dictionary &p_args, const Dictionary &p_
 		const String preset = _string(p_args, "preset", _string(p_args, "name"));
 		EditorNode::get_singleton()->open_export_dialog();
 		actions.push_back(_action("export_dialog", preset, true));
+	}
+
+	// Imports and git restores change files without touching the open scene. The
+	// file system dock has to rescan and the changed file has to be highlighted,
+	// otherwise the run reads as "nothing happened" while the disk did change.
+	if (p_tool == "resource.import_settings" || p_tool == "git.checkpoint" ||
+			p_tool == "git.commit" || p_tool == "git.restore") {
+		EditorFileSystem *file_system = EditorFileSystem::get_singleton();
+		if (file_system != nullptr) {
+			file_system->scan_changes();
+			actions.push_back(_action("filesystem_rescan", "res://", true));
+		}
+		const String path = _string(data, "path", _string(p_args, "path"));
+		if (!path.is_empty()) {
+			editor->select_file(path);
+			actions.push_back(_action("file_reveal", path, true));
+		}
 	}
 
 	// Script and scene writes: the file must be open in the matching tab, not just
