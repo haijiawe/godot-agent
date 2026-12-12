@@ -328,7 +328,6 @@ ToolResult tool_workspace_batch(ToolContext &p_ctx) {
 				}
 			}
 			const bool create_dirs = bool(op.get("create_dirs", false));
-			const bool overwrite = bool(op.get("overwrite", false));
 			// A batch that writes straight to disk has no overlay pass to catch a
 			// broken scene later, so it gets the same parse check here.
 			const String extension = to.logical.get_extension().to_lower();
@@ -367,21 +366,19 @@ ToolResult tool_workspace_batch(ToolContext &p_ctx) {
 				planned[planned.size() - 1] = item;
 				return batch_failure(code, message, item);
 			}
-			if (FileAccess::exists(to.absolute) && overwrite) {
-				if (!workspace_util::remove_file(to.absolute, code, message)) {
-					workspace_util::remove_file(temp, code, message);
-					item["error"] = code;
-					item["message"] = message;
-					planned[planned.size() - 1] = item;
-					return batch_failure(code, message, item);
-				}
-			}
-			error = DirAccess::rename_absolute(temp, to.absolute);
-			if (error != OK) {
+			if (!workspace_util::replace_file_atomic(temp, to.absolute, code, message)) {
 				workspace_util::remove_file(temp, code, message);
-			} else {
-				item["written"] = true;
+				item["error"] = "write_failed";
+				item["message"] = message;
+				planned[planned.size() - 1] = item;
+				Dictionary data;
+				data["completed"] = completed;
+				data["failed_at"] = index;
+				data["operation"] = item;
+				data["planned"] = planned;
+				return batch_failure("write_failed", message, data);
 			}
+			item["written"] = true;
 		}
 		if (error != OK) {
 			item["error"] = (int)error;

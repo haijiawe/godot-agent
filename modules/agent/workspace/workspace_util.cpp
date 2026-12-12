@@ -9,6 +9,16 @@
 #include "core/io/resource_loader.h"
 #include "core/variant/variant.h"
 
+#ifdef WINDOWS_ENABLED
+#ifndef WIN32_LEAN_AND_MEAN
+#define WIN32_LEAN_AND_MEAN
+#endif
+#ifndef NOMINMAX
+#define NOMINMAX
+#endif
+#include <windows.h>
+#endif
+
 #ifdef TOOLS_ENABLED
 #include "editor/file_system/editor_file_system.h"
 #endif
@@ -150,6 +160,40 @@ bool remove_file(const String &p_absolute, String &r_code, String &r_message) {
 		return false;
 	}
 	return true;
+}
+
+bool replace_file_atomic(const String &p_source_absolute, const String &p_target_absolute, String &r_code, String &r_message) {
+#ifdef WINDOWS_ENABLED
+	Char16String source = p_source_absolute.utf16();
+	Char16String target = p_target_absolute.utf16();
+	if (FileAccess::exists(p_target_absolute)) {
+		// ReplaceFileW swaps contents in one metadata operation and leaves the
+		// original untouched when it fails, so there is no instant at which the
+		// file is missing.
+		if (ReplaceFileW((LPCWSTR)target.get_data(), (LPCWSTR)source.get_data(), nullptr,
+					REPLACEFILE_IGNORE_MERGE_ERRORS, nullptr, nullptr) == 0) {
+			r_code = "io_error";
+			r_message = vformat("cannot replace file (win32 error %d)", int(GetLastError()));
+			return false;
+		}
+		return true;
+	}
+	if (MoveFileW((LPCWSTR)source.get_data(), (LPCWSTR)target.get_data()) == 0) {
+		r_code = "io_error";
+		r_message = vformat("cannot move file into place (win32 error %d)", int(GetLastError()));
+		return false;
+	}
+	return true;
+#else
+	// POSIX rename is already an atomic replace.
+	const Error err = DirAccess::rename_absolute(p_source_absolute, p_target_absolute);
+	if (err != OK) {
+		r_code = "io_error";
+		r_message = vformat("cannot move file into place (error %d)", int(err));
+		return false;
+	}
+	return true;
+#endif
 }
 
 void refresh_engine_files(const Vector<String> &p_logical_paths) {

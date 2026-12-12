@@ -20,6 +20,12 @@ bool file_exists(const String &p_absolute);
 bool dir_exists(const String &p_absolute);
 bool remove_file(const String &p_absolute, String &r_code, String &r_message);
 
+// Puts p_source where p_target lives in a single metadata operation. Godot's
+// DirAccess::rename deletes the target first on Windows (MoveFileW does not
+// overwrite), so a crash between the delete and the move costs the user the
+// original file with nothing left to recover from.
+bool replace_file_atomic(const String &p_source_absolute, const String &p_target_absolute, String &r_code, String &r_message);
+
 // Bytes that bypass the review overlay land on disk without the editor having
 // watched them arrive. Every such write reports its logical paths here so the
 // filesystem tree, the import queue and the open resource caches agree with the
