@@ -781,13 +781,6 @@ type = "string"
 default = "status"
 
 [[tool.params]]
-name = "discover_timeout_ms"
-type = "int"
-default = 1500
-min = 100
-max = 10000
-
-[[tool.params]]
 name = "query_external_address"
 type = "bool"
 default = false

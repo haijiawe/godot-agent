@@ -115,7 +115,7 @@ def main() -> int:
             check("websocket server state reports transport", state.get("transport") == "websocket", state)
 
             upnp = raw_tool(engine, "runtime.multiplayer", {
-                "run_id": host_id, "action": "upnp", "upnp_action": "status", "discover_timeout_ms": 200,
+                "run_id": host_id, "action": "upnp", "upnp_action": "status",
             })
             check("upnp status answers", upnp.get("ok") is True, upnp)
             upnp_data = upnp.get("data", {})

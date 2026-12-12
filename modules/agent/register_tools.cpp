@@ -1704,7 +1704,6 @@ void register_g0_tools(ToolRegistry &r_registry) {
 			ParamSpec("url", ParamType::STRING, false).with_default(""),
 			ParamSpec("bind_address", ParamType::STRING, false).with_default("*"),
 			ParamSpec("upnp_action", ParamType::STRING, false).with_default("status"),
-			ParamSpec("discover_timeout_ms", ParamType::INT, false).with_default(1500).with_range(100, 10000),
 			ParamSpec("query_external_address", ParamType::BOOL, false).with_default(false),
 			ParamSpec("internal_port", ParamType::INT, false).with_default(0).with_range(0, 65535),
 			ParamSpec("protocol", ParamType::STRING, false).with_default("UDP"),

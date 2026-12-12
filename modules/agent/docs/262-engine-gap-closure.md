@@ -165,11 +165,10 @@ runtime.multiplayer(action="upnp", upnp_action="map", port=9000, protocol="UDP")
 runtime.multiplayer(action="upnp", upnp_action="unmap", port=9000, protocol="UDP")
 ```
 
-- `status` 先 `discover`，返回 `discover_result`、`discovered`、`device_count`、`gateway_found`，有网关时带 `gateway_control_url`/`gateway_local_address`/`gateway_status`。
-- `map` 调 `add_port_mapping(port, internal_port, description, protocol, duration)`，返回 `mapping_result`/`mapped`。
+- `status` 只读游戏内已发现的 UPNP 表，返回 `discovered`、`device_count`、`gateway_found`，有网关时带 `gateway_control_url`/`gateway_local_address`/`gateway_status`。工具**不做** discover：`UPNP::discover` 是同步 sweep，按网卡逐个等待且不受 timeout 约束，实测 200 ms 请求即可拖过 15 秒工具超时并卡住游戏进程，因此发现动作由游戏在加载画面自行调用。
+- `map` 调 `add_port_mapping(port, internal_port, description, protocol, duration)`，返回 `mapping_result`/`mapped`；表中没有网关时返回 `upnp_unavailable`，并提示先在游戏内 discover。
 - `unmap` 调 `delete_port_mapping(port, protocol)`，返回 `mapping_result`/`unmapped`。
 - `query_external_address` 默认关闭；打开才查外网地址，避免路由器的 HTTP 查询把工具调用拖过超时。
-- `upnp` 动作默认超时 6 秒，其他 multiplayer 动作仍 1.5 秒级。
 
 边界：没有 IGD 的网络只能验证 `status` 的“无网关”路径；`map/unmap` 需要真实路由器配合，测试环境不擅自改本机端口映射。
 

@@ -816,19 +816,23 @@ void ExternalServer::_io_main() {
 						stat_parse_errors.fetch_add(1, std::memory_order_relaxed);
 						_push_response(_error_text(Variant(), -32700, "request exceeds 4 MiB"), client.id);
 					}
+					// Same offset-consumption as the runtime endpoint: re-slicing the
+					// tail per line makes a burst of N requests quadratic.
+					int consumed = 0;
 					while (true) {
-						const int newline = client.incoming.find(uint8_t('\n'));
+						const int newline = client.incoming.find(uint8_t('\n'), consumed);
 						if (newline < 0) {
 							break;
 						}
-						const Vector<uint8_t> line_bytes = client.incoming.slice(0, newline);
-						client.incoming = client.incoming.slice(newline + 1);
-						if (line_bytes.is_empty()) {
+						const int line_length = newline - consumed;
+						if (line_length == 0) {
+							consumed = newline + 1;
 							continue;
 						}
 						const String line = String::utf8(
-								reinterpret_cast<const char *>(line_bytes.ptr()), line_bytes.size())
+								reinterpret_cast<const char *>(client.incoming.ptr() + consumed), line_length)
 													.strip_edges();
+						consumed = newline + 1;
 						const uint64_t parse_started = _now_us();
 						const Variant parsed = JSON::parse_string(line);
 						_record(stat_parse_us, stat_parse_max_us, _now_us() - parse_started);
@@ -894,6 +898,9 @@ void ExternalServer::_io_main() {
 						} else {
 							stat_requests.fetch_add(1, std::memory_order_relaxed);
 						}
+					}
+					if (consumed > 0) {
+						client.incoming = client.incoming.slice(consumed);
 					}
 				}
 			}

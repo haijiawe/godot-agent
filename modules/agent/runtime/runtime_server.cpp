@@ -3921,11 +3921,15 @@ bool GameEndpoint::_handle_multiplayer(const Dictionary &p_params, Dictionary &r
 		}
 		Ref<RefCounted> upnp(ref_counted);
 		const String upnp_action = p_params.has("upnp_action") ? String(p_params["upnp_action"]).strip_edges().to_lower() : String("status");
-		const int discover_timeout = CLAMP(int(p_params.get("discover_timeout_ms", 1500)), 100, 10000);
-		const int discover_result = int(upnp->call("discover", discover_timeout));
-		r_data["discover_result"] = discover_result;
-		r_data["discovered"] = discover_result == 0;
-		r_data["device_count"] = int(upnp->call("get_device_count"));
+		// UPNP::discover is a blocking miniupnpc sweep: it walks every local
+		// interface and does not honor a wall-clock budget, so on a machine with
+		// VPN/WSL adapters a 200 ms request still hung the caller past a 15 s
+		// tool timeout in testing. It must not run inside this request/response
+		// tool at all. status reports the table the game already discovered;
+		// mapping actions require the game to populate it itself.
+		const int device_count = int(upnp->call("get_device_count"));
+		r_data["discovered"] = device_count > 0;
+		r_data["device_count"] = device_count;
 		Object *gateway = nullptr;
 		const Variant gateway_value = upnp->call("get_gateway");
 		if (gateway_value.get_type() == Variant::OBJECT) {
@@ -3945,7 +3949,8 @@ bool GameEndpoint::_handle_multiplayer(const Dictionary &p_params, Dictionary &r
 		}
 		if (gateway == nullptr) {
 			r_code = "upnp_unavailable";
-			r_message = "no Internet Gateway Device was discovered";
+			r_message = "no gateway in the current table; call UPNP.discover in the game (loading screen) before mapping";
+			r_data["hint"] = "the tool never discovers on the game thread because the sweep can block for seconds";
 			return false;
 		}
 		const int port = CLAMP(int(p_params.get("port", 9000)), 1, 65535);
@@ -5273,9 +5278,13 @@ void GameEndpoint::_poll_peer() {
 		outgoing_offset = 0;
 		return;
 	}
+	// Consume lines by offset and compact once: reassigning incoming inside the
+	// loop copies the whole tail per line, which turns a burst of N lines into
+	// O(N^2) even though the total body is capped.
+	int consumed = 0;
 	while (true) {
 		int newline = -1;
-		for (int i = 0; i < incoming.size(); i++) {
+		for (int i = consumed; i < incoming.size(); i++) {
 			if (incoming[i] == '\n') {
 				newline = i;
 				break;
@@ -5284,9 +5293,10 @@ void GameEndpoint::_poll_peer() {
 		if (newline < 0) {
 			break;
 		}
-		const Vector<uint8_t> line_bytes = incoming.slice(0, newline);
-		incoming = incoming.slice(newline + 1);
-		const String line = String::utf8(reinterpret_cast<const char *>(line_bytes.ptr()), line_bytes.size()).strip_edges();
+		const String line = String::utf8(
+				reinterpret_cast<const char *>(incoming.ptr() + consumed), newline - consumed)
+									.strip_edges();
+		consumed = newline + 1;
 		if (line.is_empty()) {
 			continue;
 		}
@@ -5300,6 +5310,9 @@ void GameEndpoint::_poll_peer() {
 			continue;
 		}
 		_handle_request(parsed);
+	}
+	if (consumed > 0) {
+		incoming = incoming.slice(consumed);
 	}
 }
 
