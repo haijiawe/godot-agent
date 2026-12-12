@@ -341,17 +341,28 @@ def main() -> int:
                         help="evidence directory for the saved ChatStore")
     parser.add_argument("--skip-model", action="store_true", help="only verify an existing product tree")
     parser.add_argument("--product", type=Path, default=None, help="existing project to verify")
+    parser.add_argument("--project-dir", type=Path, default=None,
+                        help="copy the fixture into this directory instead of a temp dir, so the result stays somewhere the user can open")
     parser.add_argument("--brief", choices=sorted(BRIEFS), default="spec",
                         help="spec = original brief (native nodes only); art = same gameplay, art allowed")
     parser.add_argument("--contract", choices=("on", "off"), default="on",
                         help="write res://.agent/acceptance.json before the model runs (G295)")
     args = parser.parse_args()
 
-    root = Path(tempfile.mkdtemp(prefix="g291-breakout-"))
-    project = root / "project"
+    root = None
+    if args.project_dir is not None:
+        project = args.project_dir
+        if project.exists() and any(project.iterdir()):
+            print(f"ERROR project-dir is not empty, refusing to overwrite: {project}", flush=True)
+            return 2
+        project.mkdir(parents=True, exist_ok=True)
+    else:
+        root = Path(tempfile.mkdtemp(prefix="g291-breakout-"))
+        project = root / "project"
     try:
         source = args.product if args.product is not None else REPO / "tests" / "fixtures" / "g291-breakout-start"
-        shutil.copytree(source, project, ignore=shutil.ignore_patterns(".godot", "*.uid", "*.import"))
+        shutil.copytree(source, project, dirs_exist_ok=True,
+                        ignore=shutil.ignore_patterns(".godot", "*.uid", "*.import"))
         if args.contract == "on" and not args.skip_model:
             contract_path = project / ".agent" / "acceptance.json"
             contract_path.parent.mkdir(parents=True, exist_ok=True)
@@ -426,7 +437,7 @@ def main() -> int:
             return 0 if ok else 1
     finally:
         print(f"PROJECT={project}", flush=True)
-        if not args.keep:
+        if root is not None and not args.keep:
             shutil.rmtree(root, ignore_errors=True)
 
 
