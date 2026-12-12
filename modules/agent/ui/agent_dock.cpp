@@ -854,52 +854,52 @@ static String _card_kind_label(const String &p_kind) {
 static String _tool_row_label(const String &p_tool) {
 	const String tool = p_tool.to_lower();
 	if (tool == "workspace.read" || tool == "workspace_read") {
-		return TTR("Read File");
+		return String::utf8("读取文件");
 	}
 	if (tool == "workspace.list" || tool == "workspace_list") {
-		return TTR("List Directory");
+		return String::utf8("列出目录");
 	}
 	if (tool == "workspace.apply_patch" || tool == "workspace_apply_patch") {
-		return TTR("Apply Patch");
+		return String::utf8("应用补丁");
 	}
 	if (tool == "workspace.write" || tool == "workspace_write") {
-		return TTR("Write File");
+		return String::utf8("写入文件");
 	}
 	if (tool == "scene.mutate" || tool == "scene_mutate") {
-		return TTR("Mutate Scene");
+		return String::utf8("修改场景");
 	}
 	if (tool == "scene.query" || tool == "scene_query") {
-		return TTR("Query Scene");
+		return String::utf8("查询场景");
 	}
 	if (tool == "scene.list" || tool == "scene_list") {
-		return TTR("List Scenes");
+		return String::utf8("列出场景");
 	}
 	if (tool == "scene.batch" || tool == "scene_batch") {
-		return TTR("Batch Scene");
+		return String::utf8("批量场景操作");
 	}
 	if (tool == "scene.tree.get" || tool == "scene_tree_get") {
-		return TTR("Read Scene");
+		return String::utf8("读取场景");
 	}
 	if (tool == "scene.node.get" || tool == "scene_node_get") {
-		return TTR("Read Node");
+		return String::utf8("读取节点");
 	}
 	if (tool == "scene.node.find" || tool == "scene_node_find") {
-		return TTR("Find Node");
+		return String::utf8("查找节点");
 	}
 	if (tool == "task.plan" || tool == "task_plan") {
-		return TTR("Update Plan");
+		return String::utf8("更新计划");
 	}
 	if (tool == "task.verify" || tool == "task_verify") {
-		return TTR("Verify Task");
+		return String::utf8("验证任务");
 	}
 	if (tool == "runtime.play" || tool == "runtime_play") {
-		return TTR("Run Playtest");
+		return String::utf8("运行测试");
 	}
 	if (tool == "editor.scene.open" || tool == "editor_scene_open") {
-		return TTR("Open Scene");
+		return String::utf8("打开场景");
 	}
 	if (tool == "logs.read" || tool == "logs_read") {
-		return TTR("Read Logs");
+		return String::utf8("读取日志");
 	}
 	return p_tool;
 }
@@ -15218,57 +15218,49 @@ void AgentDock::_render_tool_group(const Array &p_cards, int p_start, int p_coun
 		tool_counts[label] = int(tool_counts.get(label, 0)) + 1;
 	}
 
-	PanelContainer *panel = memnew(PanelContainer);
+	// Claude Code prints a run of tool calls as one sentence instead of a card:
+	// the transcript keeps its reading rhythm and a thirty-call run still reads
+	// as one line. Details stay one click away.
+	VBoxContainer *panel = memnew(VBoxContainer);
 	panel->set_name("ToolGroup" + itos(p_ui_index));
 	panel->set_h_size_flags(Control::SIZE_EXPAND_FILL);
 	panel->set_meta("kind", "tool_group");
 	panel->set_meta("group_key", group_key);
+	panel->add_theme_constant_override("separation", 2);
 	const bool all_done = failed == 0 && pending == 0;
 	const String tool_style = EditorAtmosphere::current_style();
 	Color group_accent = failed > 0 ? kAgentRed : all_done ? kAgentGreen : kAgentAccent;
 	if (tool_style != "graphite" && failed == 0) {
 		group_accent = EditorAtmosphere::get_palette(tool_style).accent;
 	}
-	Ref<StyleBoxFlat> style;
-	style.instantiate();
-	style->set_bg_color(_agent_card_surface("tool", failed > 0 ? "failed" : "ok"));
-	style->set_border_width_all(1);
-	style->set_border_width(SIDE_LEFT, 3);
-	style->set_border_color(Color(group_accent.r, group_accent.g, group_accent.b, 0.52f));
-	style->set_corner_radius_all(8);
-	style->set_content_margin_all(10);
-	panel->add_theme_style_override("panel", style);
 	chat_cards->add_child(panel);
 
-	VBoxContainer *inner = memnew(VBoxContainer);
-	inner->add_theme_constant_override("separation", 4);
-	panel->add_child(inner);
-
-		HBoxContainer *head = memnew(HBoxContainer);
-		head->add_theme_constant_override("separation", 8);
-		inner->add_child(head);
+	HBoxContainer *head = memnew(HBoxContainer);
+	head->add_theme_constant_override("separation", 6);
+	panel->add_child(head);
 
 	Label *group_title = memnew(Label);
 	group_title->set_name("ToolGroupTitle");
-	group_title->set_text(pending > 0
-			? vformat(TTR("Running %d tools"), p_count)
-			: vformat(TTR("%d tool calls"), p_count));
+	String phrase;
+	for (int i = 0; i < tool_order.size() && i < 3; i++) {
+		if (!phrase.is_empty()) {
+			phrase += String::utf8(" · ");
+		}
+		phrase += String(tool_order[i]);
+	}
+	if (tool_order.size() > 3) {
+		phrase += vformat(String::utf8(" 等 %d 项"), int(tool_order.size()));
+	}
+	if (phrase.is_empty()) {
+		phrase = vformat(String::utf8("%d 次工具调用"), p_count);
+	}
+	const String mark = failed > 0 ? String::utf8("✕ ") : pending > 0 ? String::utf8("… ") : String::utf8("✓ ");
+	group_title->set_text(mark + phrase);
 	group_title->set_h_size_flags(Control::SIZE_EXPAND_FILL);
 	group_title->set_tooltip_text(TTR("Consecutive tool calls; click any row to see arguments and results"));
-	group_title->add_theme_font_size_override("font_size", 13);
-	group_title->add_theme_color_override("font_color", kAgentText);
+	group_title->add_theme_font_size_override("font_size", 12);
+	group_title->add_theme_color_override("font_color", group_accent);
 	head->add_child(group_title);
-
-	Label *summary = memnew(Label);
-	summary->set_name("ToolGroupSummary");
-	summary->set_text(failed > 0
-			? vformat(TTR("%d failed"), failed)
-			: pending > 0 ? TTR("Running")
-			: TTR("All Done"));
-	summary->add_theme_font_size_override("font_size", 10);
-	summary->add_theme_color_override("font_color",
-			failed > 0 ? kAgentRed : pending > 0 ? kAgentAmber : kAgentGreen);
-	head->add_child(summary);
 
 	if (total_ms > 0) {
 		Label *elapsed = memnew(Label);
@@ -15279,34 +15271,26 @@ void AgentDock::_render_tool_group(const Array &p_cards, int p_start, int p_coun
 		head->add_child(elapsed);
 	}
 
-	if (tool_order.size() > 0) {
-		String breakdown;
-		for (int i = 0; i < tool_order.size(); i++) {
-			const String label = String(tool_order[i]);
-			if (!breakdown.is_empty()) {
-				breakdown += String::utf8(" · ");
-			}
-			breakdown += vformat(String::utf8("%s %d"), label, int(tool_counts.get(label, 0)));
-		}
-		if (write_count == 0) {
-			breakdown += String::utf8(" · ") + TTR("read-only");
-		} else {
-			breakdown += String::utf8(" · ") + vformat(TTR("%d writes"), write_count);
-		}
-		Label *breakdown_label = memnew(Label);
-		breakdown_label->set_name("ToolGroupBreakdown");
-		breakdown_label->set_text(breakdown);
-		breakdown_label->set_autowrap_mode(TextServer::AUTOWRAP_WORD_SMART);
-		breakdown_label->add_theme_font_size_override("font_size", 10);
-		breakdown_label->add_theme_color_override("font_color", kAgentMuted);
-		breakdown_label->set_tooltip_text(TTR("Grouped by tool type; read-only means this round checked the project without changing it"));
-		inner->add_child(breakdown_label);
-	}
+	Label *summary = memnew(Label);
+	summary->set_name("ToolGroupSummary");
+	summary->set_text(failed > 0
+			? vformat(String::utf8("%d 失败"), failed)
+			: pending > 0 ? String::utf8("运行中")
+			: write_count > 0 ? vformat(String::utf8("%d 处写入"), write_count)
+			: String::utf8("只读"));
+	summary->add_theme_font_size_override("font_size", 10);
+	summary->add_theme_color_override("font_color",
+			failed > 0 ? kAgentRed : pending > 0 ? kAgentAmber : kAgentMuted);
+	head->add_child(summary);
 
 	Button *toggle = memnew(Button);
 	toggle->set_name("ToolGroupToggle");
-	toggle->set_text(expanded ? TTR("Collapse") : TTR("Expand"));
+	toggle->set_text(expanded ? String::utf8("收起") : String::utf8("详情"));
+	toggle->set_flat(true);
 	toggle->set_focus_mode(Control::FOCUS_ALL);
+	toggle->add_theme_font_size_override("font_size", 10);
+	toggle->add_theme_color_override("font_color", kAgentMuted);
+	toggle->add_theme_color_override("font_hover_color", kAgentText);
 	toggle->set_tooltip_text(expanded ? TTR("Collapse tool details") : TTR("Expand tool details"));
 	toggle->connect("pressed", callable_mp(this, &AgentDock::_toggle_card_expanded).bind(group_key));
 	head->add_child(toggle);
@@ -15315,7 +15299,7 @@ void AgentDock::_render_tool_group(const Array &p_cards, int p_start, int p_coun
 	group_rows->set_name("ToolGroupRows");
 	group_rows->add_theme_constant_override("separation", 2);
 	group_rows->set_visible(expanded);
-	inner->add_child(group_rows);
+	panel->add_child(group_rows);
 
 	for (int i = 0; i < p_count; i++) {
 		if (p_cards[p_start + i].get_type() != Variant::DICTIONARY) {
@@ -15327,7 +15311,13 @@ void AgentDock::_render_tool_group(const Array &p_cards, int p_start, int p_coun
 		const String call_id = String(item.get("call_id", ""));
 		const Dictionary args = item.get("args", Dictionary());
 		const String path = _tool_row_path(args);
-		const String summary_text = _first_content_line(String(item.get("content", "")));
+		const String raw_summary = _first_content_line(String(item.get("content", "")));
+		// "已完成" carries no information the ✓ and the row itself do not already
+		// say; the timeline reads better when a row only adds what it learned.
+		const String summary_probe = raw_summary.strip_edges();
+		const String summary_text = (summary_probe.contains(String::utf8("已完成")) || summary_probe.contains("Done") || summary_probe.contains("done"))
+				? String()
+				: raw_summary;
 
 		HBoxContainer *row = memnew(HBoxContainer);
 		row->set_name("ToolGroupRow" + itos(p_start + i));
@@ -15347,7 +15337,9 @@ void AgentDock::_render_tool_group(const Array &p_cards, int p_start, int p_coun
 		row_button->set_focus_mode(Control::FOCUS_ALL);
 		row_button->set_meta("kind", "tool");
 		row_button->set_meta("call_id", call_id);
-		String line = vformat(String::utf8("%s  %s"), _tool_row_icon(status), _tool_row_label(tool));
+		// The rail glyph is what makes this read as a timeline rather than a list
+		// of buttons; it is plain text so nothing has to be themed.
+		String line = vformat(String::utf8("│ %s  %s"), _tool_row_icon(status), _tool_row_label(tool));
 		if (!path.is_empty()) {
 			line += String::utf8("  ") + path.trim_prefix("res://");
 		}
@@ -15413,13 +15405,15 @@ void AgentDock::_render_tool_group(const Array &p_cards, int p_start, int p_coun
 				args_brief += key + "=" + value_text;
 				shown++;
 			}
-			const String content_head = _shorten(String(item.get("content", "")), 1200);
+			// The row already shows where it pointed; this line only adds the
+			// arguments, and the full result stays in the tooltip and the card
+			// dialog so one expanded group can not fill the whole panel.
 			const String detail = args_brief.is_empty()
-					? content_head
-					: vformat(TTR("Arguments %s\n%s"), args_brief, content_head);
+					? String::utf8("（无参数）")
+					: vformat(String::utf8("参数 %s"), args_brief);
 			Label *detail_label = memnew(Label);
 			detail_label->set_name("ToolGroupDetail" + itos(p_start + i));
-			detail_label->set_text(detail.strip_edges());
+			detail_label->set_text(String::utf8("   ") + detail);
 			detail_label->set_autowrap_mode(TextServer::AUTOWRAP_WORD_SMART);
 			detail_label->add_theme_font_size_override("font_size", 11);
 			detail_label->add_theme_color_override("font_color", kAgentMuted);

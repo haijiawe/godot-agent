@@ -68,7 +68,7 @@ def main() -> int:
         print("[4b] expand the last tool group so the details are visible")
         toggle_state = tool("editor.ui_query", {"query": "ToolGroupToggle", "limit": 10})
         nodes = toggle_state.get("nodes") or []
-        paths = [str(n.get("path", "")) for n in nodes if "放大" in str(n.get("text", "")) or "Expand" in str(n.get("text", ""))]
+        paths = [str(n.get("path", "")) for n in nodes if "详情" in str(n.get("text", "")) or "Expand" in str(n.get("text", ""))]
         print("    expandable paths:", len(paths))
         if paths:
             toggle = tool("editor.ui_act", {"action": "press", "target": paths[-1]})
