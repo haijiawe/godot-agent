@@ -534,6 +534,20 @@ ToolResult tool_workspace_apply_patch(ToolContext &p_ctx) {
 	data["applied"] = false;
 	data["already_applied"] = all_already && !any_changed;
 	data["checkpoint_id"] = "";
+	// Structural resources are all-or-nothing: a patch that leaves a scene
+	// unparseable is rejected here, before any file is touched.
+	for (int i = 0; i < planned.size(); i++) {
+		if (!planned[i].changed || planned[i].action == "delete") {
+			continue;
+		}
+		String validation_error;
+		if (!workspace_util::validate_structured_resource(planned[i].resolved.logical, planned[i].new_text, validation_error)) {
+			data["path"] = planned[i].resolved.logical;
+			data["reason"] = validation_error;
+			data["fix"] = "fix the resource syntax in the patch and retry; nothing was written";
+			return ToolResult::failure("invalid_resource", validation_error, data);
+		}
+	}
 	if (dry_run || !any_changed) {
 		return with_notes(data);
 	}

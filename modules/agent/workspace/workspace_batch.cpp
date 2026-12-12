@@ -262,6 +262,13 @@ ToolResult tool_workspace_batch(ToolContext &p_ctx) {
 						}
 					}
 					if (before_is_text) {
+						String validation_error;
+						if (!workspace_util::validate_structured_resource(to.logical, text, validation_error)) {
+							item["error"] = "invalid_resource";
+							item["message"] = validation_error;
+							planned[planned.size() - 1] = item;
+							return batch_failure("invalid_resource", validation_error, item);
+						}
 						String stage_error;
 						if (!p_ctx.host->stage_text_file(p_ctx.session_id, to.logical, to.absolute,
 									before_text, before_exists, before_bom, text, true, bom, stage_error)) {
@@ -281,6 +288,23 @@ ToolResult tool_workspace_batch(ToolContext &p_ctx) {
 			}
 			const bool create_dirs = bool(op.get("create_dirs", false));
 			const bool overwrite = bool(op.get("overwrite", false));
+			// A batch that writes straight to disk has no overlay pass to catch a
+			// broken scene later, so it gets the same parse check here.
+			const String extension = to.logical.get_extension().to_lower();
+			if (extension == "tscn" || extension == "tres") {
+				String text;
+				bool bom = false;
+				String decode_message;
+				if (decode_utf8(payload, text, bom, decode_message)) {
+					String validation_error;
+					if (!workspace_util::validate_structured_resource(to.logical, text, validation_error)) {
+						item["error"] = "invalid_resource";
+						item["message"] = validation_error;
+						planned[planned.size() - 1] = item;
+						return batch_failure("invalid_resource", validation_error, item);
+					}
+				}
+			}
 			String code;
 			String message;
 			if (create_dirs && !workspace_util::make_dir_recursive(to.absolute.get_base_dir(), code, message)) {

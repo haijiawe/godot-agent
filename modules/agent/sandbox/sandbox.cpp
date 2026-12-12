@@ -213,6 +213,33 @@ bool sandbox_is_engine_mutation(const String &p_tool_name) {
 	return false;
 }
 
+String sandbox_engine_denial(const SandboxPolicy &p_policy, const String &p_tool_name, const Dictionary &p_args) {
+	if (p_policy.allows_project_writes()) {
+		return String();
+	}
+	if (sandbox_is_engine_mutation(p_tool_name)) {
+		return vformat("[sandbox: %s is frozen in %s mode]", p_tool_name, sandbox_mode_name(p_policy.mode));
+	}
+	// The generic engine tools are the broadest surface in the toolset: one name
+	// covers reads and writes. Leave the read actions, refuse the rest.
+	if (p_tool_name == "engine.call") {
+		return vformat("[sandbox: engine.call is frozen in %s mode] an engine call carries no read-only contract; inspect state with engine.object action=inspect or action=get",
+				sandbox_mode_name(p_policy.mode));
+	}
+	if (p_tool_name == "engine.object") {
+		const String action = String(p_args.get("action", "call")).strip_edges().to_lower();
+		static const char *const kReadOnlyActions[] = { "list", "inspect", "get" };
+		for (size_t i = 0; i < sizeof(kReadOnlyActions) / sizeof(kReadOnlyActions[0]); i++) {
+			if (action == kReadOnlyActions[i]) {
+				return String();
+			}
+		}
+		return vformat("[sandbox: engine.object action '%s' is frozen in %s mode] only list, inspect and get are allowed",
+				action, sandbox_mode_name(p_policy.mode));
+	}
+	return String();
+}
+
 #ifndef WINDOWS_ENABLED
 
 SandboxCaps sandbox_caps() {

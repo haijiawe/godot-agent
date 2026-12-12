@@ -1484,6 +1484,20 @@ Dictionary AgentHost::apply_staged_files(const String &p_session_id) {
 			conflicts.push_back(conflict);
 			continue;
 		}
+		// The overlay can also be filled by paths that never validated (a moved
+		// or copied scene), so the last line before bytes land checks again and
+		// reports a per-file conflict instead of failing the whole batch.
+		if (staged->after_exists) {
+			String validation_error;
+			if (!workspace_util::validate_structured_resource(staged->logical, staged->after_text, validation_error)) {
+				Dictionary conflict;
+				conflict["path"] = staged->logical;
+				conflict["reason"] = validation_error;
+				conflict["code"] = "invalid_resource";
+				conflicts.push_back(conflict);
+				continue;
+			}
+		}
 		if (staged->after_exists) {
 			write_ok = _stage_write_disk(staged->absolute, staged->after_text, staged->bom, failure);
 		} else if (FileAccess::exists(staged->absolute)) {
@@ -6956,13 +6970,13 @@ ToolResult AgentHost::_call_tool_in_session(const String &p_session_id, const St
 	// decides how the project boots and builds just as much as a script does.
 	{
 		const SandboxPolicy policy = sandbox_policy_from_settings();
-		if (!policy.allows_project_writes() && sandbox_is_engine_mutation(String(p_name))) {
+		const String engine_denial = sandbox_engine_denial(policy, String(p_name), p_args);
+		if (!engine_denial.is_empty()) {
 			Dictionary data;
 			data["tool"] = String(p_name);
 			data["mode"] = sandbox_mode_name(policy.mode);
 			data["fix"] = "switch agent/sandbox/mode to workspace_write or danger_full_access to change how the project boots, builds or exports";
-			return ToolResult::failure("sandbox_denied",
-					vformat("[sandbox: %s is frozen in %s mode]", String(p_name), sandbox_mode_name(policy.mode)), data);
+			return ToolResult::failure("sandbox_denied", engine_denial, data);
 		}
 	}
 

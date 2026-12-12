@@ -6,6 +6,7 @@
 #include "core/io/file_access.h"
 #include "core/os/os.h"
 #include "core/os/time.h"
+#include "core/io/resource_loader.h"
 #include "core/variant/variant.h"
 
 #ifdef TOOLS_ENABLED
@@ -184,6 +185,43 @@ void refresh_engine_files(const Vector<String> &p_logical_paths) {
 		file_system->scan_changes();
 	}
 #endif
+}
+
+bool validate_structured_resource(const String &p_logical, const String &p_text, String &r_error) {
+	const String extension = p_logical.get_extension().to_lower();
+	if (extension != "tscn" && extension != "tres") {
+		return true;
+	}
+	const String root = ProjectSettings::get_singleton()->globalize_path("res://.godot/agent/validate");
+	String dir_code;
+	String dir_message;
+	if (!make_dir_recursive(root, dir_code, dir_message)) {
+		// No scratch directory means no verdict either. Refusing here would
+		// reject every scene write on a read-only tree, so let it through and
+		// let the author's own checks catch it.
+		return true;
+	}
+	const String stamp = txn_id();
+	const String absolute = root.path_join("validate-" + stamp + "." + extension);
+	Vector<uint8_t> bytes;
+	bytes.resize(p_text.length() + 1);
+	for (int i = 0; i < p_text.length(); i++) {
+		bytes.write[i] = (uint8_t)p_text[i];
+	}
+	bytes.write[p_text.length()] = 0;
+	String write_code;
+	String write_message;
+	if (!write_file_bytes(absolute, bytes, write_code, write_message)) {
+		return true;
+	}
+	Error load_error = OK;
+	Ref<Resource> loaded = ResourceLoader::load(absolute, String(), ResourceLoader::CACHE_MODE_IGNORE, &load_error);
+	remove_file(absolute, write_code, write_message);
+	if (loaded.is_null() || load_error != OK) {
+		r_error = vformat("%s did not parse as a Godot resource (error %d)", p_logical, int(load_error));
+		return false;
+	}
+	return true;
 }
 
 } // namespace workspace_util

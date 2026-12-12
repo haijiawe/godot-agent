@@ -26,6 +26,13 @@ bool remove_file(const String &p_absolute, String &r_code, String &r_message);
 // disk before the next tool call reads them back.
 void refresh_engine_files(const Vector<String> &p_logical_paths);
 
+// Structural resources (.tscn/.tres) are the one file class where a wrong
+// byte is not a style problem: a broken scene drags missing ext_resources and
+// dead uids into every later load. Validate before the write lands, not when
+// the scene is next opened. Returns false with r_error set when the text does
+// not parse; other extensions always pass.
+bool validate_structured_resource(const String &p_logical, const String &p_text, String &r_error);
+
 } // namespace workspace_util
 
 } // namespace agent

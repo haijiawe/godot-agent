@@ -5,6 +5,7 @@
 #include "core/templates/list.h"
 #include "core/templates/vector.h"
 #include "core/typedefs.h"
+#include "core/variant/dictionary.h"
 
 namespace agent {
 
@@ -119,5 +120,10 @@ String sandbox_path_denial(const SandboxPolicy &p_policy, const String &p_path, 
 // same way it freezes bytes on disk.
 const Vector<String> &sandbox_engine_mutations();
 bool sandbox_is_engine_mutation(const String &p_tool_name);
+
+// Denial reason when p_tool is frozen under the current policy, empty when the
+// call may proceed. Argument-aware because the generic engine tools carry both
+// read and write actions behind one name.
+String sandbox_engine_denial(const SandboxPolicy &p_policy, const String &p_tool_name, const Dictionary &p_args);
 
 } // namespace agent

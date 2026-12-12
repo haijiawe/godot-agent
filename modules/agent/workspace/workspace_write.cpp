@@ -131,6 +131,13 @@ ToolResult tool_workspace_write(ToolContext &p_ctx) {
 		return ToolResult::success(data);
 	}
 
+	String validation_error;
+	if (!workspace_util::validate_structured_resource(resolved.logical, content, validation_error)) {
+		data["reason"] = validation_error;
+		data["fix"] = "fix the syntax error and retry; this write did not land";
+		return write_failure("invalid_resource", validation_error, data);
+	}
+
 	if (p_ctx.stage_writes && p_ctx.host != nullptr && !p_ctx.session_id.is_empty()) {
 		String stage_error;
 		if (!p_ctx.host->stage_text_file(p_ctx.session_id, resolved.logical, resolved.absolute,

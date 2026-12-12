@@ -70,6 +70,21 @@ ToolResult tool_sandbox_status(ToolContext &p_ctx) {
 		}
 	}
 	data["frozen_engine_tools"] = frozen;
+	// Tools that are only partially frozen: the read actions survive, the write
+	// actions do not. Spelled out so a model does not retry blind.
+	Dictionary partial;
+	if (!policy.allows_project_writes()) {
+		Array object_actions;
+		object_actions.push_back("create");
+		object_actions.push_back("attach");
+		object_actions.push_back("set");
+		object_actions.push_back("call");
+		Array call;
+		call.push_back("all actions");
+		partial["engine.object"] = object_actions;
+		partial["engine.call"] = call;
+	}
+	data["frozen_engine_actions"] = partial;
 	data["writable"] = policy.allows_project_writes();
 	return ToolResult::success(data);
 }
