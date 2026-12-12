@@ -319,6 +319,15 @@ Dictionary _node_entry(Node *p_node, bool p_include_menu_items) {
 		}
 		entry["items"] = items;
 	}
+	if (Range *range = Object::cast_to<Range>(p_node)) {
+		entry["value"] = range->get_value();
+		entry["min"] = range->get_min();
+		entry["max"] = range->get_max();
+	}
+	if (Tree *tree = Object::cast_to<Tree>(p_node)) {
+		TreeItem *selected = tree->get_selected();
+		entry["selected_text"] = selected != nullptr ? selected->get_text(0) : String();
+	}
 	if (ItemList *item_list = Object::cast_to<ItemList>(p_node)) {
 		entry["item_count"] = item_list->get_item_count();
 		const Vector<int> selected = item_list->get_selected_items();
@@ -452,6 +461,42 @@ void _add_candidate(UiTarget &r_target, Node *p_node) {
 	if (int(r_target.candidates.size()) < 20) {
 		r_target.candidates.push_back(vformat("%s (%s)", _label_for(p_node), String(p_node->get_path())));
 	}
+}
+
+TreeItem *_find_tree_item(TreeItem *p_root, const String &p_text, int p_limit) {
+	if (p_root == nullptr) {
+		return nullptr;
+	}
+	TreeItem *item = p_root->get_first_child();
+	int visited = 0;
+	while (item != nullptr) {
+		if (visited++ > p_limit) {
+			return nullptr;
+		}
+		if (item->get_text(0) == p_text) {
+			return item;
+		}
+		if (TreeItem *nested = _find_tree_item(item, p_text, p_limit)) {
+			return nested;
+		}
+		item = item->get_next();
+	}
+	return nullptr;
+}
+
+TreeItem *_tree_item_at(Tree *p_tree, int p_index) {
+	if (p_tree == nullptr || p_tree->get_root() == nullptr || p_index < 0) {
+		return nullptr;
+	}
+	TreeItem *item = p_tree->get_root()->get_first_child();
+	int index = 0;
+	while (item != nullptr) {
+		if (index++ == p_index) {
+			return item;
+		}
+		item = item->get_next();
+	}
+	return nullptr;
 }
 
 UiTarget _find_node(const LocalVector<Node *> &p_nodes, const String &p_target) {
@@ -741,10 +786,11 @@ ToolResult tool_editor_ui_edit(ToolContext &p_ctx) {
 	const String action = String(p_ctx.args.get("action", "set_text")).strip_edges();
 	const String target_text = String(p_ctx.args.get("target", "")).strip_edges();
 	const String value = String(p_ctx.args.get("value", ""));
-	if (action != "set_text" && action != "select" && action != "focus") {
+	if (action != "set_text" && action != "set_value" && action != "select" && action != "focus") {
 		Dictionary data;
 		Array supported;
 		supported.push_back("set_text");
+		supported.push_back("set_value");
 		supported.push_back("select");
 		supported.push_back("focus");
 		data["supported"] = supported;
@@ -794,6 +840,52 @@ ToolResult tool_editor_ui_edit(ToolContext &p_ctx) {
 			error["supported"] = "LineEdit, TextEdit";
 			return ToolResult::failure("unsupported", "set_text only accepts LineEdit or TextEdit", error);
 		}
+	} else if (action == "set_value") {
+		// Numeric and boolean editor controls: spin sliders, sliders, check boxes
+		// and toggle buttons. This is what the inspector and project settings are
+		// mostly made of, so it is the difference between "can open a panel" and
+		// "can use the panel".
+		if (Range *range = Object::cast_to<Range>(control)) {
+			if (!value.strip_edges().is_valid_float()) {
+				Dictionary error;
+				error["target"] = target_text;
+				error["value"] = value;
+				error["fix"] = "pass a number for a spin slider or slider";
+				return _invalid("set_value needs a numeric value", error);
+			}
+			const double wanted = CLAMP(value.to_float(), range->get_min(), range->get_max());
+			range->set_value(wanted);
+			range->emit_signal(SNAME("value_changed"), wanted);
+			data["value"] = range->get_value();
+			data["min"] = range->get_min();
+			data["max"] = range->get_max();
+		} else if (BaseButton *button = Object::cast_to<BaseButton>(control)) {
+			const String lower = value.strip_edges().to_lower();
+			if (lower != "true" && lower != "false" && lower != "on" && lower != "off" &&
+					lower != "1" && lower != "0") {
+				Dictionary error;
+				error["target"] = target_text;
+				error["value"] = value;
+				error["fix"] = "pass true/false for a toggle button";
+				return _invalid("set_value needs a boolean for this control", error);
+			}
+			const bool wanted = lower == "true" || lower == "on" || lower == "1";
+			if (!button->is_toggle_mode()) {
+				Dictionary error;
+				error["target"] = target_text;
+				error["fix"] = "this button is not a toggle; use editor.ui_act press instead";
+				return ToolResult::failure("unsupported", "set_value needs a toggle button", error);
+			}
+			button->set_pressed(wanted);
+			button->emit_signal(SNAME("toggled"), wanted);
+			data["pressed"] = button->is_pressed();
+		} else {
+			Dictionary error;
+			error["target"] = target_text;
+			error["type"] = control->get_class();
+			error["supported"] = "Range, toggle BaseButton";
+			return ToolResult::failure("unsupported", "set_value does not support this control type", error);
+		}
 	} else if (action == "select") {
 		if (OptionButton *option = Object::cast_to<OptionButton>(control)) {
 			const int index = _option_index(option, value);
@@ -836,6 +928,32 @@ ToolResult tool_editor_ui_edit(ToolContext &p_ctx) {
 			tab_bar->set_current_tab(index);
 			data["current_tab"] = tab_bar->get_current_tab();
 			data["selected_text"] = tab_bar->get_tab_title(index);
+		} else if (Tree *tree = Object::cast_to<Tree>(control)) {
+			// The scene tree and the file system are Trees: the row the user clicks
+			// is not a node, so selection has to be resolved through the item text.
+			const String wanted = value.strip_edges();
+			TreeItem *found = _find_tree_item(tree->get_root(), wanted, 5000);
+			if (found == nullptr && wanted.is_valid_int()) {
+				found = _tree_item_at(tree, wanted.to_int());
+			}
+			if (found == nullptr) {
+				Array visible;
+				for (TreeItem *item = tree->get_root() != nullptr ? tree->get_root()->get_first_child() : nullptr;
+						item != nullptr && visible.size() < 40; item = item->get_next()) {
+					visible.push_back(item->get_text(0));
+				}
+				Dictionary error;
+				error["target"] = target_text;
+				error["value"] = value;
+				error["visible_items"] = visible;
+				error["fix"] = "pass an exact item text or its top-level index";
+				return ToolResult::failure("not_found", "no matching Tree item", error);
+			}
+			tree->set_selected(found, 0);
+			tree->scroll_to_item(found);
+			tree->emit_signal(SNAME("item_selected"));
+			data["selected_text"] = found->get_text(0);
+			data["selected_path"] = found->get_text(0);
 		} else {
 			Dictionary error;
 			error["target"] = target_text;
