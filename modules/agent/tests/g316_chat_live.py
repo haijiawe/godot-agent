@@ -49,9 +49,9 @@ def main() -> int:
         print("    set_text:", typed.get("error") or "ok", "text:", typed.get("text"))
         check("typed text", str(typed.get("text", "")).strip(), prompt)
 
-        print("[3] press the send button")
-        send = tool("editor.ui_act", {"action": "press", "target": "ChatSend"})
-        print("    press:", send.get("error") or "ok")
+        print("[3] press Enter inside the composer")
+        send = tool("editor.ui_act", {"action": "key", "value": "Enter", "target": "ChatInput"})
+        print("    key:", send.get("error") or "ok")
         time.sleep(42.0)
         print("    key:", send.get("error") or "ok")
         time.sleep(26.0)
@@ -60,6 +60,8 @@ def main() -> int:
         cards = tool("editor.ui_query", {"query": "ChatCards", "limit": 20})
         found = cards.get("nodes") or []
         print("    ChatCards nodes:", [(n.get("name"), n.get("children_count")) for n in found])
+        composer = tool("editor.ui_query", {"query": "ChatInput", "limit": 5})
+        print("    composer after send:", [(n.get("name"), n.get("text")) for n in (composer.get("nodes") or [])])
         status = tool("editor.ui_query", {"query": "chat_status", "limit": 20})
         print("    status:", [(n.get("name"), n.get("text")) for n in (status.get("nodes") or [])])
 

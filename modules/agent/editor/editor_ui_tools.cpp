@@ -1111,10 +1111,12 @@ ToolResult tool_editor_ui_act(ToolContext &p_ctx) {
 		}
 		Viewport *viewport = focus != nullptr ? focus->get_viewport() : EditorNode::get_singleton()->get_tree()->get_root();
 		// A popup menu is its own Window: Escape only reaches it through that window,
-		// not through the editor's root viewport.
+		// not through the editor's root viewport. Other keys must still go to the
+		// focused control, otherwise a lingering visible menu silently swallows
+		// Enter and typing into the composer appears dead.
 		LocalVector<PopupMenu *> open_popups;
 		_collect_visible_popups(open_popups);
-		if (!open_popups.is_empty()) {
+		if (keycode == Key::ESCAPE && !open_popups.is_empty()) {
 			viewport = open_popups[0];
 		}
 		Ref<InputEventKey> event;
