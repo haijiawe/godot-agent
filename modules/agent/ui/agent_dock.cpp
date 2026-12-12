@@ -18260,6 +18260,14 @@ void AgentDock::_render_cards(const Array &p_cards) {
 			edit->set_text(TTR("Edit and Resend"));
 			edit->set_focus_mode(Control::FOCUS_ALL);
 			edit->set_tooltip_text(TTR("Branch from this message, keep the earlier context, and resend the edited content"));
+			edit->add_theme_font_size_override("font_size", 11);
+			edit->add_theme_color_override("font_color", kAgentMuted);
+			edit->add_theme_color_override("font_hover_color", kAgentText);
+			edit->add_theme_color_override("font_pressed_color", kAgentText);
+			edit->add_theme_style_override("normal", _agent_stylebox(Color(0, 0, 0, 0), kAgentBorder, 0, 6, 1));
+			edit->add_theme_style_override("hover", _agent_stylebox(Color(1, 1, 1, 0.07f), kAgentAccent, 0, 6, 1));
+			edit->add_theme_style_override("pressed", _agent_stylebox(Color(1, 1, 1, 0.12f), kAgentAccent, 0, 6, 1));
+			edit->set_h_size_flags(Control::SIZE_SHRINK_END);
 			edit->connect("pressed", callable_mp(this, &AgentDock::_open_edit_message).bind(int(card.get("message_index", -1))));
 			inner->add_child(edit);
 		}
