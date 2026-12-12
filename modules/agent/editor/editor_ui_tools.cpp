@@ -24,6 +24,7 @@
 
 #ifdef TOOLS_ENABLED
 #include "editor/editor_node.h"
+#include "editor/editor_interface.h"
 #include "scene/gui/dialogs.h"
 #include "scene/gui/file_dialog.h"
 #endif
@@ -466,6 +467,11 @@ void _add_candidate(UiTarget &r_target, Node *p_node) {
 TreeItem *_find_tree_item(TreeItem *p_root, const String &p_text, int p_limit) {
 	if (p_root == nullptr) {
 		return nullptr;
+	}
+	// The edited scene's root row is the TreeItem returned by get_root() itself,
+	// not one of its children, so it has to be matched before descending.
+	if (p_root->get_text(0) == p_text) {
+		return p_root;
 	}
 	TreeItem *item = p_root->get_first_child();
 	int visited = 0;
@@ -952,6 +958,31 @@ ToolResult tool_editor_ui_edit(ToolContext &p_ctx) {
 			tree->set_selected(found, 0);
 			tree->scroll_to_item(found);
 			tree->emit_signal(SNAME("item_selected"));
+			// Picking a row in the scene tree has to mean "this node is now the
+			// edited node". The row itself is only a TreeItem whose metadata holds a
+			// NodePath relative to the edited scene root, so the selection is
+			// resolved through that instead of trusting the signal alone.
+			const Variant meta = found->get_metadata(0);
+			if (meta.get_type() == Variant::NODE_PATH) {
+				Node *scene_root = EditorInterface::get_singleton() != nullptr
+						? EditorInterface::get_singleton()->get_edited_scene_root()
+						: nullptr;
+				const NodePath relative = meta;
+				Node *node = scene_root != nullptr
+						? (relative.is_empty() ? scene_root : scene_root->get_node_or_null(relative))
+						: nullptr;
+				if (node != nullptr) {
+					EditorInterface::get_singleton()->edit_node(node);
+					// edit_node drives the inspector; the scene tree and the rest of
+					// the editor follow EditorSelection, so update it explicitly.
+					EditorSelection *selection = EditorInterface::get_singleton()->get_selection();
+					if (selection != nullptr) {
+						selection->clear();
+						selection->add_node(node);
+					}
+					data["edited_node"] = relative.is_empty() ? String(".") : String(relative);
+				}
+			}
 			data["selected_text"] = found->get_text(0);
 			data["selected_path"] = found->get_text(0);
 		} else {
