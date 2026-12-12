@@ -73,6 +73,7 @@
 #include "scene/resources/style_box_flat.h"
 #include "scene/resources/theme.h"
 #include "servers/audio/audio_server.h"
+#include "servers/display/display_server.h"
 
 namespace agent {
 
@@ -5715,11 +5716,14 @@ AgentDock::AgentDock() {
 
 	chat_cancel = memnew(Button);
 	chat_cancel->set_name("ChatCancel");
-	chat_cancel->set_text(TTR("Stop"));
-	chat_cancel->set_flat(true);
+	// Same slot and the same circle as the send button: Stream Chat and Vercel
+	// both swap Send for Stop in place, so the eye never has to hunt for a
+	// second control while a run is in flight.
+	chat_cancel->set_text(String::utf8("■"));
 	chat_cancel->set_focus_mode(Control::FOCUS_ALL);
-	chat_cancel->set_custom_minimum_size(Size2(40, 28));
-	chat_cancel->add_theme_font_size_override("font_size", 11);
+	chat_cancel->set_tooltip_text(String::utf8("停止本次运行"));
+	chat_cancel->set_custom_minimum_size(Size2(34, 34));
+	chat_cancel->add_theme_font_size_override("font_size", 12);
 	chat_cancel->connect("pressed", callable_mp(this, &AgentDock::_cancel_chat));
 	chat_cancel->set_visible(false);
 	composer_toolbar->add_child(chat_cancel);
@@ -5765,6 +5769,20 @@ AgentDock::AgentDock() {
 	chat_send->add_theme_color_override("font_disabled_color", Color(0.55f, 0.58f, 0.64f));
 	chat_send->add_theme_font_size_override("font_size", 18);
 	chat_send->set_custom_minimum_size(Size2(34, 34));
+
+	// The stop disc mirrors the send disc in size and shape; only the hue says
+	// "this ends the run instead of starting one".
+	Ref<StyleBoxFlat> stop_normal = _agent_stylebox(
+			Color(0.5647f, 0.2353f, 0.2549f), Color(0.8902f, 0.4549f, 0.4549f, 0.55f), 17, 0, 1);
+	Ref<StyleBoxFlat> stop_hover = _agent_stylebox(
+			Color(0.6941f, 0.2941f, 0.3137f), Color(0.9686f, 0.5333f, 0.5333f, 0.65f), 17, 0, 0);
+	Ref<StyleBoxFlat> stop_pressed = _agent_stylebox(
+			Color(0.4510f, 0.1882f, 0.2039f), Color(0.7608f, 0.3725f, 0.3725f, 0.60f), 17, 0, 0);
+	chat_cancel->add_theme_style_override("normal", stop_normal);
+	chat_cancel->add_theme_style_override("hover", stop_hover);
+	chat_cancel->add_theme_style_override("pressed", stop_pressed);
+	chat_cancel->add_theme_color_override("font_color", Color(1, 0.95f, 0.95f));
+	chat_cancel->add_theme_color_override("font_hover_color", Color(1, 1, 1));
 
 	HBoxContainer *chat_actions = memnew(HBoxContainer);
 	chat_actions->set_name("ChatActions");
@@ -14926,6 +14944,17 @@ void AgentDock::_apply_scroll(RichTextLabel *p_view, int p_line, const String &p
 	p_view->set_meta(p_meta_key, p_meta_value);
 }
 
+void AgentDock::_copy_card_message(Button *p_button, const String &p_content) {
+	// Clipboard is the only place this text is useful after the fact; the
+	// button reports what happened and the next rebuild puts the label back.
+	if (!p_content.is_empty()) {
+		DisplayServer::get_singleton()->clipboard_set(p_content);
+	}
+	if (p_button != nullptr) {
+		p_button->set_text(String::utf8("已复制"));
+	}
+}
+
 void AgentDock::_locate_card(const String &p_kind, const String &p_call_id) {
 	if (tabs == nullptr) {
 		return;
@@ -18081,6 +18110,25 @@ void AgentDock::_render_cards(const Array &p_cards) {
 			head->add_child(locate);
 		}
 
+		if (is_assistant_message) {
+			// Frame and Cline both put copy on the assistant reply itself; a
+			// transcript you can not lift text out of forces a screenshot.
+			Button *copy = memnew(Button);
+			copy->set_name("CardCopy" + itos(i));
+			copy->set_text(String::utf8("复制"));
+			copy->set_focus_mode(Control::FOCUS_ALL);
+			copy->set_tooltip_text(String::utf8("复制这条回复"));
+			copy->add_theme_font_size_override("font_size", 11);
+			copy->add_theme_color_override("font_color", kAgentMuted);
+			copy->add_theme_color_override("font_hover_color", kAgentText);
+			copy->add_theme_color_override("font_pressed_color", kAgentText);
+			copy->add_theme_style_override("normal", _agent_stylebox(Color(0, 0, 0, 0), kAgentBorder, 0, 6, 1));
+			copy->add_theme_style_override("hover", _agent_stylebox(Color(1, 1, 1, 0.07f), kAgentAccent, 0, 6, 1));
+			copy->add_theme_style_override("pressed", _agent_stylebox(Color(1, 1, 1, 0.12f), kAgentAccent, 0, 6, 1));
+			copy->connect("pressed", callable_mp(this, &AgentDock::_copy_card_message).bind(copy, String(card.get("content", ""))));
+			head->add_child(copy);
+		}
+
 		// Plan cards get the design's compact "where is the task" strip: one
 		// glance at the steps and progress, without opening the task page.
 		if (kind == "plan") {
@@ -18792,6 +18840,9 @@ void AgentDock::_render_chat(AgentHost *p_host) {
 	}
 	chat_status->set_text(status);
 	const bool busy = phase == "streaming" || phase == "waiting_approval";
+	// Stream Chat and Vercel both swap Send for Stop in the same slot, so the
+	// controls never sit side by side and the eye never has to move.
+	chat_send->set_visible(!busy);
 	chat_send->set_disabled(busy);
 	chat_cancel->set_disabled(!busy);
 	chat_cancel->set_visible(busy);

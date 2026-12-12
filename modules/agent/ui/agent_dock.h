@@ -798,6 +798,7 @@ private:
 	void _reveal_current_artifact();
 	void _toggle_artifact_expanded();
 	void _close_card_details();
+	void _copy_card_message(Button *p_button, const String &p_content);
 	void _locate_card(const String &p_kind, const String &p_call_id);
 	void _apply_scroll(RichTextLabel *p_view, int p_line, const String &p_meta_key, const String &p_meta_value);
 	void _toggle_chat_raw();
