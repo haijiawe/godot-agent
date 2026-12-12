@@ -15,12 +15,14 @@
 #include "core/io/resource_loader.h"
 #include "core/math/math_funcs.h"
 #include "core/object/script_language.h"
+#include "core/object/worker_thread_pool.h"
 #include "core/os/keyboard.h"
 #include "core/os/os.h"
 #include "core/os/time.h"
 #include "core/templates/hash_set.h"
 #include "core/templates/local_vector.h"
 #include "core/variant/callable.h"
+#include "core/object/callable_mp.h"
 #include "main/performance.h"
 #include "resource/resource_value.h"
 #include "scene/2d/audio_stream_player_2d.h"
@@ -1138,6 +1140,50 @@ public:
 GameEndpoint::GameEndpoint(AgentHost *p_host) :
 		host(p_host),
 		objects(p_host) {
+}
+
+void UpnpDiscovery::run() {
+	{
+		MutexLock<Mutex> lock(mutex);
+		started = true;
+	}
+	int result = -1;
+	int count = 0;
+	Ref<RefCounted> discovered;
+	Object *raw = ClassDB::instantiate("UPNP");
+	RefCounted *ref_counted = Object::cast_to<RefCounted>(raw);
+	if (ref_counted != nullptr) {
+		discovered = Ref<RefCounted>(ref_counted);
+		result = int(discovered->call("discover", 1000));
+		count = int(discovered->call("get_device_count"));
+	} else if (raw != nullptr) {
+		memdelete(raw);
+	}
+	{
+		MutexLock<Mutex> lock(mutex);
+		upnp = discovered;
+		discover_result = result;
+		device_count = count;
+		state = 2;
+	}
+	unreference();
+}
+
+void GameEndpoint::_adopt_upnp_result() {
+	if (upnp_discovery.is_null()) {
+		return;
+	}
+	Ref<RefCounted> discovered;
+	{
+		MutexLock<Mutex> lock(upnp_discovery->mutex);
+		if (upnp_discovery->state != 2) {
+			return;
+		}
+		discovered = upnp_discovery->upnp;
+	}
+	if (discovered.is_valid() && upnp_instance != discovered) {
+		upnp_instance = discovered;
+	}
 }
 
 GameEndpoint::~GameEndpoint() {
@@ -3909,24 +3955,94 @@ bool GameEndpoint::_handle_multiplayer(const Dictionary &p_params, Dictionary &r
 			r_message = "UPNP is not available in this build";
 			return false;
 		}
-		Object *raw = ClassDB::instantiate("UPNP");
-		RefCounted *ref_counted = Object::cast_to<RefCounted>(raw);
-		if (ref_counted == nullptr) {
-			if (raw != nullptr) {
-				memdelete(raw);
-			}
-			r_code = "unsupported";
-			r_message = "UPNP could not be instantiated";
-			return false;
-		}
-		Ref<RefCounted> upnp(ref_counted);
 		const String upnp_action = p_params.has("upnp_action") ? String(p_params["upnp_action"]).strip_edges().to_lower() : String("status");
-		// UPNP::discover is a blocking miniupnpc sweep: it walks every local
-		// interface and does not honor a wall-clock budget, so on a machine with
-		// VPN/WSL adapters a 200 ms request still hung the caller past a 15 s
-		// tool timeout in testing. It must not run inside this request/response
-		// tool at all. status reports the table the game already discovered;
-		// mapping actions require the game to populate it itself.
+		if (upnp_action == "discover") {
+			// Off-thread sweep: this returns immediately and the caller polls
+			// discover_status. UPNP::discover cannot be bounded by a timeout, so a
+			// synchronous call would freeze the game for however long the machine's
+			// adapter set takes.
+			if (upnp_discovery.is_valid() && upnp_discovery->state == 1) {
+				r_data["discovering"] = true;
+				r_data["already_running"] = true;
+				return true;
+			}
+			Ref<UpnpDiscovery> discovery = memnew(UpnpDiscovery);
+			discovery->reference();
+			upnp_discovery = discovery;
+			WorkerThreadPool *pool = WorkerThreadPool::get_singleton();
+			if (pool != nullptr) {
+				upnp_task_id = int64_t(pool->add_task(
+						callable_mp(discovery.ptr(), &UpnpDiscovery::run), false, "agent upnp discover"));
+			}
+			if (upnp_task_id <= 0) {
+				upnp_discovery->unreference();
+				upnp_discovery.unref();
+				r_code = "internal";
+				r_message = "UPNP discovery task could not be queued";
+				return false;
+			}
+			r_data["discovering"] = true;
+			r_data["blocking"] = false;
+			r_data["timeout_ms"] = 1000;
+			return true;
+		}
+		if (upnp_action == "discover_status") {
+			if (upnp_discovery.is_null()) {
+				r_data["discovering"] = false;
+				r_data["discover_state"] = "idle";
+				r_data["discover_result"] = -1;
+				r_data["device_count"] = upnp_instance.is_valid() ? int(upnp_instance->call("get_device_count")) : 0;
+				return true;
+			}
+			int state = 0;
+			int result = -1;
+			int count = 0;
+			bool task_started = false;
+			Ref<RefCounted> discovered;
+			{
+				MutexLock<Mutex> lock(upnp_discovery->mutex);
+				state = upnp_discovery->state;
+				task_started = upnp_discovery->started;
+				result = upnp_discovery->discover_result;
+				count = upnp_discovery->device_count;
+				discovered = upnp_discovery->upnp;
+			}
+			r_data["discovering"] = state == 1;
+			r_data["discover_state"] = state == 2 ? "done" : "running";
+			r_data["task_started"] = task_started;
+			r_data["discover_result"] = result;
+			r_data["device_count"] = count;
+			r_data["gateway_found"] = false;
+			if (discovered.is_valid()) {
+				if (upnp_instance != discovered) {
+					upnp_instance = discovered;
+				}
+				const Variant gateway_value = discovered->call("get_gateway");
+				Object *gateway = gateway_value.get_type() == Variant::OBJECT ? Object::cast_to<Object>(gateway_value) : nullptr;
+				r_data["gateway_found"] = gateway != nullptr;
+				if (gateway != nullptr) {
+					r_data["gateway_control_url"] = gateway->get("igd_control_url");
+					r_data["gateway_local_address"] = gateway->get("igd_our_addr");
+					r_data["gateway_status"] = gateway->get("igd_status");
+				}
+			}
+			return true;
+		}
+		_adopt_upnp_result();
+		if (upnp_instance.is_null()) {
+			Object *raw = ClassDB::instantiate("UPNP");
+			RefCounted *ref_counted = Object::cast_to<RefCounted>(raw);
+			if (ref_counted == nullptr) {
+				if (raw != nullptr) {
+					memdelete(raw);
+				}
+				r_code = "unsupported";
+				r_message = "UPNP could not be instantiated";
+				return false;
+			}
+			upnp_instance = Ref<RefCounted>(ref_counted);
+		}
+		Ref<RefCounted> upnp = upnp_instance;
 		const int device_count = int(upnp->call("get_device_count"));
 		r_data["discovered"] = device_count > 0;
 		r_data["device_count"] = device_count;
@@ -3949,8 +4065,8 @@ bool GameEndpoint::_handle_multiplayer(const Dictionary &p_params, Dictionary &r
 		}
 		if (gateway == nullptr) {
 			r_code = "upnp_unavailable";
-			r_message = "no gateway in the current table; call UPNP.discover in the game (loading screen) before mapping";
-			r_data["hint"] = "the tool never discovers on the game thread because the sweep can block for seconds";
+			r_message = "no gateway in the current table; run upnp_action=discover first and poll discover_status";
+			r_data["hint"] = "discover runs off-thread; poll upnp_action=discover_status until discover_state=done";
 			return false;
 		}
 		const int port = CLAMP(int(p_params.get("port", 9000)), 1, 65535);
@@ -3997,7 +4113,7 @@ bool GameEndpoint::_handle_multiplayer(const Dictionary &p_params, Dictionary &r
 			return true;
 		}
 		r_code = "invalid_params";
-		r_message = "upnp_action must be status, map or unmap";
+		r_message = "upnp_action must be status, discover, discover_status, map or unmap";
 		return false;
 	}
 	if (action == "rpc") {

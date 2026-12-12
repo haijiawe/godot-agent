@@ -5,6 +5,7 @@
 #include "core/io/tcp_server.h"
 #include "core/input/input_event.h"
 #include "core/object/object_id.h"
+#include "core/object/ref_counted.h"
 #include "core/os/mutex.h"
 #include "core/string/ustring.h"
 #include "core/templates/hash_map.h"
@@ -20,6 +21,24 @@ namespace agent {
 
 class AgentHost;
 struct SignalWatch;
+
+// A UPNP sweep that runs off the game thread. UPNP::discover walks every local
+// interface and ignores the requested budget, so it must never run inside a
+// request/response call: a 200 ms request blocked a caller past a 15 s timeout
+// on a machine with VPN/WSL adapters. The task owns its own UPNP instance,
+// runs the sweep to completion, then hands the populated instance to the game
+// thread. It self-references while queued so tearing the run down cannot free
+// it mid-sweep.
+class UpnpDiscovery : public RefCounted {
+public:
+	Mutex mutex;
+	int state = 0; // 1 running, 2 done
+	bool started = false;
+	int discover_result = -1;
+	int device_count = 0;
+	Ref<RefCounted> upnp;
+	void run();
+};
 
 // The game process owns stdout; this logger keeps a bounded in-memory tail for
 // runtime.logs without making the editor open the child's log file while it is
@@ -58,6 +77,9 @@ class GameEndpoint {
 	bool step_pending = false;
 	HashSet<StringName> pressed_actions;
 	GameObjectService objects;
+	Ref<RefCounted> upnp_instance;
+	Ref<UpnpDiscovery> upnp_discovery;
+	int64_t upnp_task_id = -1;
 
 	struct PointerState {
 		Vector2 last_position;
@@ -116,6 +138,7 @@ class GameEndpoint {
 	void _release_actions();
 	void _release_timed();
 	void _poll_peer();
+	void _adopt_upnp_result();
 
 public:
 	GameEndpoint(AgentHost *p_host);

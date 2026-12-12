@@ -165,8 +165,9 @@ runtime.multiplayer(action="upnp", upnp_action="map", port=9000, protocol="UDP")
 runtime.multiplayer(action="upnp", upnp_action="unmap", port=9000, protocol="UDP")
 ```
 
-- `status` 只读游戏内已发现的 UPNP 表，返回 `discovered`、`device_count`、`gateway_found`，有网关时带 `gateway_control_url`/`gateway_local_address`/`gateway_status`。工具**不做** discover：`UPNP::discover` 是同步 sweep，按网卡逐个等待且不受 timeout 约束，实测 200 ms 请求即可拖过 15 秒工具超时并卡住游戏进程，因此发现动作由游戏在加载画面自行调用。
-- `map` 调 `add_port_mapping(port, internal_port, description, protocol, duration)`，返回 `mapping_result`/`mapped`；表中没有网关时返回 `upnp_unavailable`，并提示先在游戏内 discover。
+- `discover` 在游戏侧 `WorkerThreadPool` 后台执行并立即返回（`blocking=false`），结果用 `discover_status` 轮询：`task_started` 表示任务已启动，`discover_state` 为 `running`/`done`，`done` 时带 `discover_result`、`device_count`、`gateway_found`。`UPNP::discover` 按网卡逐个扫描且不接受墙钟预算（miniupnpc 的 delay 是每网卡毫秒），同步执行会冻结游戏数秒到数十秒，所以放到后台任务，完成后把已填充的 UPNP 实例交给游戏主线程。
+- `status` 读当前实例，返回 `discovered`、`device_count`、`gateway_found`，有网关时带 `gateway_control_url`/`gateway_local_address`/`gateway_status`。
+- `map` 需要表中已有网关，否则返回 `upnp_unavailable` 并提示先 `discover` 再 `discover_status`。
 - `unmap` 调 `delete_port_mapping(port, protocol)`，返回 `mapping_result`/`unmapped`。
 - `query_external_address` 默认关闭；打开才查外网地址，避免路由器的 HTTP 查询把工具调用拖过超时。
 

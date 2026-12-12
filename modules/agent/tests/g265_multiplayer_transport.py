@@ -122,6 +122,22 @@ def main() -> int:
             check("upnp status reports discovery", "discovered" in upnp_data and "gateway_found" in upnp_data, upnp_data)
             check("upnp status reports device count", int(upnp_data.get("device_count", -1)) >= 0, upnp_data)
 
+            discover = raw_tool(engine, "runtime.multiplayer", {
+                "run_id": host_id, "action": "upnp", "upnp_action": "discover",
+            })
+            check("upnp discover returns without blocking",
+                  discover.get("ok") is True and discover.get("data", {}).get("blocking") is False, discover)
+            polled = {}
+            discover_deadline = time.monotonic() + 3
+            while time.monotonic() < discover_deadline:
+                polled = raw_tool(engine, "runtime.multiplayer", {
+                    "run_id": host_id, "action": "upnp", "upnp_action": "discover_status",
+                }).get("data", {})
+                if polled.get("task_started"):
+                    break
+                time.sleep(0.1)
+            check("upnp discover task starts off-thread", polled.get("task_started") is True, polled)
+
             engine.tool("runtime.multiplayer", {"run_id": client_id, "action": "close"})
             engine.tool("runtime.multiplayer", {"run_id": host_id, "action": "close"})
             engine.tool("runtime.run", {"action": "query", "run_id": client_id, "stop": True})
