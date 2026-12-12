@@ -786,7 +786,7 @@ private:
 	void _on_chat_mention_clicked(const Variant &p_meta);
 	String _first_content_line(const String &p_text) const;
 	void _toggle_card_expanded(const String &p_key);
-	void _scroll_chat_to_bottom();
+	void _scroll_chat_to_bottom(bool p_force = false);
 	void _snap_chat_to_bottom();
 	void _on_chat_scroll_changed();
 	void _on_chat_scroll_value_changed(double p_value);

@@ -7942,6 +7942,9 @@ void AgentDock::_send_chat() {
 	chat_input->set_text(String());
 	composer_attachment_data.clear();
 	_rebuild_composer_attachments();
+	// A new request always belongs at the tail: re-enable following even if the
+	// user was reading history before pressing send.
+	chat_follow_bottom = true;
 }
 
 void AgentDock::_open_edit_message(int p_index) {
@@ -15132,8 +15135,14 @@ void AgentDock::_snap_chat_to_bottom() {
 	chat_scroll_guard = false;
 }
 
-void AgentDock::_scroll_chat_to_bottom() {
+void AgentDock::_scroll_chat_to_bottom(bool p_force) {
 	if (chat_body_scroll == nullptr) {
+		return;
+	}
+	if (!p_force && !chat_follow_bottom) {
+		// The user scrolled up to read history; a rebuild must not yank the
+		// transcript back to the tail. Only a new turn, an explicit jump or
+		// returning from the artifact preview re-enables following.
 		return;
 	}
 	// Keep following layout changes until the new receipt/approval rows are
@@ -17202,6 +17211,17 @@ void AgentDock::_render_cards(const Array &p_cards) {
 	if (chat_cards_margin != nullptr) {
 		chat_cards_margin->set_visible(!p_cards.is_empty() && !chat_raw_visible);
 	}
+	// Rebuilding every row resets the scroll range, so capture the reader's
+	// position first: a streaming refresh must not move a transcript the user
+	// scrolled up to read.
+	int keep_scroll = 0;
+	if (chat_body_scroll != nullptr) {
+		VScrollBar *keep_bar = chat_body_scroll->get_v_scroll_bar();
+		if (keep_bar != nullptr) {
+			keep_scroll = int(keep_bar->get_value());
+		}
+	}
+	const bool keep_following = chat_follow_bottom;
 	while (chat_cards->get_child_count() > 0) {
 		Node *child = chat_cards->get_child(0);
 		chat_cards->remove_child(child);
@@ -18238,7 +18258,13 @@ void AgentDock::_render_cards(const Array &p_cards) {
 			chip_row->add_child(more);
 		}
 	}
-	_scroll_chat_to_bottom();
+	if (chat_body_scroll != nullptr) {
+		if (keep_following) {
+			_scroll_chat_to_bottom(true);
+		} else {
+			chat_body_scroll->set_deferred("scroll_vertical", keep_scroll);
+		}
+	}
 }
 
 void AgentDock::_refresh_chat_team_strip(AgentHost *p_host) {
@@ -18754,6 +18780,37 @@ void AgentDock::_render_tasks(const Dictionary &p_task) {
 	}
 }
 
+// Folding the whole transcript through JSON on every refresh costs more than the
+// repaint it guards: the cards array carries every message body and tool result.
+// The fields the renderer actually reads collapse into one cheap value instead.
+// An edit that keeps the same length and hash is not visible to the renderer, and
+// the next revision recomputes this anyway.
+static uint64_t _cards_fingerprint(const Array &p_cards) {
+	uint64_t h = 1469598103934665603ULL;
+	const uint64_t prime = 1099511628211ULL;
+	const auto mix = [&h, prime](uint64_t p_value) {
+		h ^= p_value;
+		h *= prime;
+	};
+	mix(uint64_t(p_cards.size()));
+	for (int i = 0; i < p_cards.size(); i++) {
+		if (p_cards[i].get_type() != Variant::DICTIONARY) {
+			continue;
+		}
+		const Dictionary card = p_cards[i];
+		mix(uint64_t(String(card.get("kind", "")).hash()));
+		mix(uint64_t(String(card.get("status", "")).hash()));
+		mix(uint64_t(String(card.get("call_id", "")).hash()));
+		const String text = String(card.get("text", ""));
+		const String result = String(card.get("result", ""));
+		mix(uint64_t(text.length()));
+		mix(uint64_t(text.hash()));
+		mix(uint64_t(result.length()));
+		mix(uint64_t(result.hash()));
+	}
+	return h;
+}
+
 void AgentDock::refresh(const Dictionary &p_snapshot) {
 	if (status_label == nullptr) {
 		return;
@@ -18788,7 +18845,7 @@ void AgentDock::refresh(const Dictionary &p_snapshot) {
 			int(context_state.get("used_tokens", 0)),
 			int(context_state.get("dropped_messages", 0)),
 			int(context_state.get("budget_tokens", 0)),
-			JSON::stringify(cards),
+			String::num_uint64(_cards_fingerprint(cards)),
 			JSON::stringify(llm_state.get("trace", Array())),
 			JSON::stringify(llm_state.get("cost", Dictionary())),
 			JSON::stringify(pending_approvals),
