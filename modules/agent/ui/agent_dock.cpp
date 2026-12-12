@@ -3625,7 +3625,10 @@ void AgentDock::_set_chat_empty_chip_hover(Control *p_chip, bool p_hover, int p_
 		bg = _agent_tinted_surface(accent, 0.05f);
 	}
 	const Color border = p_hover ? accent : _agent_tinted_border(accent, 0.18f);
-	p_chip->add_theme_style_override("panel", _agent_stylebox(bg, border, 5, 7, 1));
+	// Keep the hover style's corner and padding identical to the resting chip:
+	// changing either one on hover makes the label jump under the cursor, which
+	// reads as a broken click.
+	p_chip->add_theme_style_override("panel", _agent_stylebox(bg, border, 0, 10, 1));
 }
 
 void AgentDock::_attach_game_context() {
@@ -4521,7 +4524,7 @@ AgentDock::AgentDock() {
 		chip->set_custom_minimum_size(Size2(0, 64));
 		chip->add_theme_style_override("panel",
 				_agent_stylebox(_agent_tinted_surface(accent, chip_tint),
-						_agent_tinted_border(accent, chip_border), 8, 10, 1));
+						_agent_tinted_border(accent, chip_border), 0, 10, 1));
 		chip->set_mouse_filter(Control::MOUSE_FILTER_STOP);
 		chip->set_focus_mode(Control::FOCUS_ALL);
 		chip->set_tooltip_text(TTR("Fill in a request with the current project context"));
@@ -17933,17 +17936,22 @@ void AgentDock::_render_cards(const Array &p_cards) {
 			style->set_bg_color(_agent_user_surface());
 			style->set_border_width_all(1);
 			style->set_border_color(_agent_user_border());
-			style->set_corner_radius_all(14);
+			style->set_corner_radius_all(0);
 			style->set_content_margin_all(11);
 			style->set_content_margin(SIDE_LEFT, 14);
 			style->set_content_margin(SIDE_RIGHT, 14);
 			style->set_shadow_color(Color(0, 0, 0, 0));
 			style->set_shadow_size(0);
 		} else if (is_assistant_message) {
-			style->set_bg_color(Color(0, 0, 0, 0));
-			style->set_border_width_all(0);
+			style->set_bg_color(kAgentPanel);
+			style->set_border_width_all(1);
+			style->set_border_color(kAgentBorder);
 			style->set_corner_radius_all(0);
-			style->set_content_margin_all(4);
+			style->set_content_margin_all(10);
+			style->set_content_margin(SIDE_LEFT, 12);
+			style->set_content_margin(SIDE_RIGHT, 12);
+			style->set_shadow_color(Color(0, 0, 0, 0));
+			style->set_shadow_size(0);
 		} else {
 			style->set_bg_color(_agent_card_surface(kind, status));
 			Color accent = Color(0.42f, 0.66f, 1.0f);
@@ -17961,7 +17969,7 @@ void AgentDock::_render_cards(const Array &p_cards) {
 			style->set_border_width_all(1);
 			style->set_border_width(SIDE_LEFT, 3);
 			style->set_border_color(Color(accent.r, accent.g, accent.b, 0.55f));
-			style->set_corner_radius_all(8);
+			style->set_corner_radius_all(0);
 			style->set_content_margin_all(10);
 		}
 		panel->add_theme_style_override("panel", style);
@@ -18031,6 +18039,13 @@ void AgentDock::_render_cards(const Array &p_cards) {
 			locate->set_tooltip_text(kind == "plan" ? (call_id.is_empty() ? TTR("Jump to the Task tab") : TTR("Jump to the Task tab and focus the current step")) : TTR("Jump to the Activity tab and focus this call"));
 			locate->set_meta("kind", kind);
 			locate->set_meta("call_id", call_id);
+			locate->add_theme_font_size_override("font_size", 11);
+			locate->add_theme_color_override("font_color", kAgentMuted);
+			locate->add_theme_color_override("font_hover_color", kAgentText);
+			locate->add_theme_color_override("font_pressed_color", kAgentText);
+			locate->add_theme_style_override("normal", _agent_stylebox(Color(0, 0, 0, 0), kAgentBorder, 0, 6, 1));
+			locate->add_theme_style_override("hover", _agent_stylebox(Color(1, 1, 1, 0.07f), kAgentAccent, 0, 6, 1));
+			locate->add_theme_style_override("pressed", _agent_stylebox(Color(1, 1, 1, 0.12f), kAgentAccent, 0, 6, 1));
 			locate->connect("pressed", callable_mp(this, &AgentDock::_locate_card).bind(kind, call_id));
 			head->add_child(locate);
 		}
