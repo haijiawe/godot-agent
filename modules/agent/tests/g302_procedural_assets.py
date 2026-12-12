@@ -14,6 +14,7 @@ import shutil
 import struct
 import sys
 import tempfile
+import time
 from pathlib import Path
 
 REPO = Path(__file__).resolve().parents[1]
@@ -54,6 +55,7 @@ def png_size(path: Path) -> tuple[int, int]:
 def main() -> int:
     parser = argparse.ArgumentParser()
     parser.add_argument("--exe", type=Path, default=DEFAULT_EXE)
+    parser.add_argument("--headful", action="store_true", help="use a windowed editor so the import actually runs")
     args = parser.parse_args()
 
     root = Path(tempfile.mkdtemp(prefix="g302-proc-"))
@@ -66,7 +68,7 @@ def main() -> int:
     bricks = project / "art" / "bricks.png"
 
     try:
-        with V2Engine(exe=args.exe, project=project, token="g302", headless=True) as engine:
+        with V2Engine(exe=args.exe, project=project, token="g302", headless=not args.headful) as engine:
             first = call(engine, "image.generate", {"kind": "bricks", "width": 512, "height": 512, "cell": 32})
             check("image_saved", first["ok"] is True and first["data"].get("saved") is True, first)
             check("image_path_default", first["data"].get("path") == "res://art/bricks.png", first["data"].get("path"))
@@ -77,6 +79,15 @@ def main() -> int:
             check("file_on_disk", bricks.exists())
             check("png_dimensions", png_size(bricks) == (512, 512), png_size(bricks))
             check("png_nonempty", bricks.stat().st_size > 1_000, bricks.stat().st_size)
+            check("png_import_queued", first["data"].get("import_queued") is True, first["data"])
+            if args.headful:
+                # Only a windowed editor actually runs the import pass; in
+                # headless mode the queue is reported but never drained.
+                deadline = time.time() + 10
+                while time.time() < deadline and not (project / "art" / "bricks.png.import").exists():
+                    time.sleep(0.2)
+                check("png_imported", (project / "art" / "bricks.png.import").exists(),
+                      (project / "art" / "bricks.png.import").exists())
 
             loaded = call(engine, "image.mutate", {"action": "load", "path": "res://art/bricks.png"})
             check("engine_decodes_png", loaded["ok"] is True and "handle" in loaded["data"], loaded)

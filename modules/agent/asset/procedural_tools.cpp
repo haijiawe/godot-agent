@@ -10,6 +10,9 @@
 #include "core/math/math_funcs.h"
 #include "core/math/random_number_generator.h"
 #include "scene/resources/audio/audio_stream_wav.h"
+#ifdef TOOLS_ENABLED
+#include "editor/file_system/editor_file_system.h"
+#endif
 
 namespace agent {
 
@@ -358,6 +361,17 @@ ToolResult tool_image_generate(ToolContext &p_ctx) {
 			return proc_failure("failed", vformat("save_png returned %d", int(error)), data);
 		}
 		data["saved"] = true;
+		// A PNG on disk is not a texture: the game loads the imported resource.
+		// The scan is asynchronous by design (one file per frame inside the
+		// editor), so queue it here rather than importing a path the filesystem
+		// has not discovered yet.
+#ifdef TOOLS_ENABLED
+		if (EditorFileSystem *file_system = EditorFileSystem::get_singleton()) {
+			file_system->scan();
+			data["import_queued"] = true;
+			data["import_hint"] = TTR("The editor imports the new texture on its next frames; call resource.import_status before playtest if you need to wait for it");
+		}
+#endif
 	}
 
 	const bool include_preview = p_ctx.args.has("include_preview") ? bool(p_ctx.args["include_preview"]) : true;
@@ -567,6 +581,16 @@ ToolResult tool_audio_generate(ToolContext &p_ctx) {
 			return proc_failure("failed", vformat("save returned %d", int(error)), data);
 		}
 		data["saved"] = true;
+		// A .tres is loaded directly; a .wav is a source asset and must be
+		// imported before the game can play it.
+#ifdef TOOLS_ENABLED
+		if (format == "wav") {
+			if (EditorFileSystem *file_system = EditorFileSystem::get_singleton()) {
+				file_system->scan();
+				data["import_queued"] = true;
+			}
+		}
+#endif
 	}
 	return ToolResult::success(data);
 }
