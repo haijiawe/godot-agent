@@ -101,6 +101,14 @@ def main() -> int:
                            {"open": opened.get("data", {}) if opened else None,
                             "dialogs": [d.get("title") or d.get("name") for d in dialog_nodes]}))
 
+            # A modal lives in its own OS window, so space=screen can capture it but
+            # also picks up whatever the user brought to the front. Keep the default
+            # window shot for the archived evidence and let the assertion above
+            # prove the dialog exists.
+            shot = tool(engine, "editor.view", {"action": "screenshot", "space": "window",
+                                               "save_to": "user://agent/g307.png"})
+            checks.append(("dialog_screenshot", bool(shot.get("ok")), shot.get("data", {}).get("path")))
+
             closed = None
             if dialog_nodes:
                 closed = tool(engine, "editor.ui_act", {"action": "dialog",
