@@ -1319,6 +1319,24 @@ void register_g0_tools(ToolRegistry &r_registry) {
 	}
 	{
 		ToolDef def;
+		def.name = "project.acceptance_scaffold";
+		def.summary = "Generate the GDScript that registers every command the acceptance contract requires, optionally writing it and making it an autoload, so a weaker model does not have to derive the contract wiring";
+		def.capability = "workspace.write";
+		def.tier = "T2";
+		def.dry_run = true;
+		def.thread = "main";
+		def.params = {
+			ParamSpec("path", ParamType::STRING, false).with_default("res://agent_acceptance.gd").with_description("where to write the scaffold; must be a res:// .gd path"),
+			ParamSpec("write", ParamType::BOOL, false).with_default(true).with_description("true writes the file; false returns the text only"),
+			ParamSpec("overwrite", ParamType::BOOL, false).with_default(false).with_description("allow replacing an existing script at path"),
+			ParamSpec("autoload", ParamType::BOOL, false).with_default(false).with_description("also register the script as an autoload so it runs without being attached to a scene"),
+			ParamSpec("autoload_name", ParamType::STRING, false).with_default("AgentAcceptance"),
+		};
+		def.fn = tool_project_acceptance_scaffold;
+		r_registry.add(def);
+	}
+	{
+		ToolDef def;
 		def.name = "resource.query";
 		def.summary = "Load or resolve a resource and read its instance properties";
 		def.capability = "resource.read";

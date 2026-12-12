@@ -288,3 +288,42 @@ name = "action"
 type = "string"
 default = "check"
 description = "read returns the contract; check returns violations for files, main scene, register_command names and source rules"
+
+[[tool]]
+name = "project.acceptance_scaffold"
+summary = "Generate the GDScript that registers every command the acceptance contract requires, optionally writing it and making it an autoload, so a weaker model does not have to derive the contract wiring"
+capability = "workspace.write"
+tier = "T2"
+thread = "main"
+dry_run = true
+header = "project/project_tools.h"
+impl = "tool_project_acceptance_scaffold"
+
+[[tool.params]]
+name = "path"
+type = "string"
+default = "res://agent_acceptance.gd"
+description = "where to write the scaffold; must be a res:// .gd path"
+
+[[tool.params]]
+name = "write"
+type = "bool"
+default = true
+description = "true writes the file; false returns the text only"
+
+[[tool.params]]
+name = "overwrite"
+type = "bool"
+default = false
+description = "allow replacing an existing script at path"
+
+[[tool.params]]
+name = "autoload"
+type = "bool"
+default = false
+description = "also register the script as an autoload so it runs without being attached to a scene"
+
+[[tool.params]]
+name = "autoload_name"
+type = "string"
+default = "AgentAcceptance"
