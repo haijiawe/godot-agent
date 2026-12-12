@@ -4,6 +4,7 @@
 #include "core/core_bind.h"
 #include "core/io/dir_access.h"
 #include "core/io/file_access.h"
+#include "core/os/os.h"
 #include "sandbox/sandbox.h"
 #include "workspace/text.h"
 #include "workspace/workspace_util.h"
@@ -13,6 +14,18 @@ namespace agent {
 namespace {
 
 constexpr int kMaxBatchOperations = 256;
+
+// Opt-in, environment-gated timing. A batch of small files is the one place
+// where a per-file cost becomes visible; this splits it into path resolution,
+// payload validation and everything else without shipping a debug build.
+static bool perf_trace_enabled() {
+	static const bool enabled = OS::get_singleton()->has_environment("AGENT_PERF_TRACE");
+	return enabled;
+}
+
+static uint64_t perf_now() {
+	return OS::get_singleton()->get_ticks_usec();
+}
 
 static ToolResult batch_failure(const String &p_code, const String &p_message, const Dictionary &p_data = Dictionary()) {
 	return ToolResult::failure(p_code, p_message, p_data);
@@ -65,6 +78,17 @@ ToolResult tool_workspace_batch(ToolContext &p_ctx) {
 	Vector<String> staged_targets;
 	Vector<String> touched;
 	int completed = 0;
+	const bool perf_trace = perf_trace_enabled();
+	const uint64_t perf_start = perf_trace ? perf_now() : 0;
+	uint64_t perf_resolve_us = 0;
+	uint64_t perf_payload_us = 0;
+	uint64_t perf_exists_us = 0;
+	uint64_t perf_stage_us = 0;
+	// Both of these used to be per-file: txn_id() formats a fresh system
+	// timestamp and make_dir_recursive re-walks a directory that the previous
+	// operation just created. One batch needs one of each per distinct path.
+	const String batch_txn = workspace_util::txn_id();
+	Vector<String> ensured_dirs;
 	for (int index = 0; index < operations.size(); index++) {
 		if (operations[index].get_type() != Variant::DICTIONARY) {
 			return batch_failure("invalid_params", "operation must be an object");
@@ -104,8 +128,12 @@ ToolResult tool_workspace_batch(ToolContext &p_ctx) {
 				return batch_failure("invalid_params", "to is required", fix);
 			}
 			ToolResult path_failure;
+			const uint64_t t_resolve = perf_trace ? perf_now() : 0;
 			if (!resolve_batch_path(p_ctx, destination, to, path_failure)) {
 				return path_failure;
+			}
+			if (perf_trace) {
+				perf_resolve_us += perf_now() - t_resolve;
 			}
 		}
 
@@ -146,6 +174,7 @@ ToolResult tool_workspace_batch(ToolContext &p_ctx) {
 		if (action == "copy" || action == "move" || action == "write") {
 			item["to"] = to.logical;
 			const bool overwrite = bool(op.get("overwrite", false));
+			const uint64_t t_exists = perf_trace ? perf_now() : 0;
 			if (FileAccess::exists(to.absolute) || DirAccess::dir_exists_absolute(to.absolute)) {
 				if (action != "write" || !overwrite) {
 					item["error"] = "destination_exists";
@@ -158,6 +187,9 @@ ToolResult tool_workspace_batch(ToolContext &p_ctx) {
 					return batch_failure("precondition_failed", "destination is a directory", item);
 				}
 			}
+			if (perf_trace) {
+				perf_exists_us += perf_now() - t_exists;
+			}
 		}
 		if (action == "mkdir" && DirAccess::dir_exists_absolute(to.absolute)) {
 			item["to"] = to.logical;
@@ -167,6 +199,7 @@ ToolResult tool_workspace_batch(ToolContext &p_ctx) {
 		}
 
 		Vector<uint8_t> payload;
+		const uint64_t t_payload = perf_trace ? perf_now() : 0;
 		if (action == "write") {
 			if (!op.has("data_base64") || op["data_base64"].get_type() != Variant::STRING) {
 				return batch_failure("invalid_params", "write needs data_base64");
@@ -183,6 +216,9 @@ ToolResult tool_workspace_batch(ToolContext &p_ctx) {
 			item["sha256"] = workspace_util::sha256_hex(payload);
 			item["overwrite"] = bool(op.get("overwrite", false));
 			item["create_dirs"] = bool(op.get("create_dirs", false));
+		}
+		if (perf_trace) {
+			perf_payload_us += perf_now() - t_payload;
 		}
 		planned.push_back(item);
 
@@ -270,8 +306,13 @@ ToolResult tool_workspace_batch(ToolContext &p_ctx) {
 							return batch_failure("invalid_resource", validation_error, item);
 						}
 						String stage_error;
-						if (!p_ctx.host->stage_text_file(p_ctx.session_id, to.logical, to.absolute,
-									before_text, before_exists, before_bom, text, true, bom, stage_error)) {
+						const uint64_t t_stage = perf_trace ? perf_now() : 0;
+						const bool stage_ok = p_ctx.host->stage_text_file(p_ctx.session_id, to.logical, to.absolute,
+								before_text, before_exists, before_bom, text, true, bom, stage_error);
+						if (perf_trace) {
+							perf_stage_us += perf_now() - t_stage;
+						}
+						if (!stage_ok) {
 							item["error"] = "staging_failed";
 							item["message"] = stage_error;
 							planned[planned.size() - 1] = item;
@@ -307,13 +348,19 @@ ToolResult tool_workspace_batch(ToolContext &p_ctx) {
 			}
 			String code;
 			String message;
-			if (create_dirs && !workspace_util::make_dir_recursive(to.absolute.get_base_dir(), code, message)) {
-				item["error"] = code;
-				item["message"] = message;
-				planned[planned.size() - 1] = item;
-				return batch_failure(code, message, item);
+			if (create_dirs) {
+				const String base_dir = to.absolute.get_base_dir();
+				if (!ensured_dirs.has(base_dir)) {
+					if (!workspace_util::make_dir_recursive(base_dir, code, message)) {
+						item["error"] = code;
+						item["message"] = message;
+						planned[planned.size() - 1] = item;
+						return batch_failure(code, message, item);
+					}
+					ensured_dirs.push_back(base_dir);
+				}
 			}
-			const String temp = to.absolute + ".agent-tmp-" + workspace_util::txn_id();
+			const String temp = to.absolute + ".agent-tmp-" + batch_txn + "-" + itos(index);
 			if (!workspace_util::write_file_bytes(temp, payload, code, message)) {
 				item["error"] = code;
 				item["message"] = message;
@@ -365,6 +412,15 @@ ToolResult tool_workspace_batch(ToolContext &p_ctx) {
 	data["planned"] = planned;
 	if (!dry_run && !touched.is_empty()) {
 		workspace_util::refresh_engine_files(touched);
+	}
+	if (perf_trace) {
+		const uint64_t total = perf_now() - perf_start;
+		const int64_t other = int64_t(total) - int64_t(perf_resolve_us) - int64_t(perf_payload_us) -
+				int64_t(perf_exists_us) - int64_t(perf_stage_us);
+		print_line(vformat(
+				"AGENT_PERF batch count=%d resolve_us=%d payload_us=%d exists_us=%d stage_us=%d other_us=%d total_us=%d",
+				operations.size(), int64_t(perf_resolve_us), int64_t(perf_payload_us),
+				int64_t(perf_exists_us), int64_t(perf_stage_us), other, int64_t(total)));
 	}
 	return ToolResult::success(data);
 }

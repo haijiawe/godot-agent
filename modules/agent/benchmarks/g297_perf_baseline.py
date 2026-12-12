@@ -185,13 +185,30 @@ def summary(samples: list[float]) -> dict:
     }
 
 
-def batch_args(count: int) -> dict:
+def batch_args(count: int, create_dirs: bool = True) -> dict:
     return {
         "operations": [
             {
                 "action": "write",
                 "to": f"res://bench/f{i}.txt",
                 "data_base64": "b29r",
+                "overwrite": True,
+                "create_dirs": create_dirs,
+            }
+            for i in range(count)
+        ]
+    }
+
+
+def batch_binary_args(count: int) -> dict:
+    # 0xFF 0xFE is not valid UTF-8, so this takes the direct-write path instead
+    # of the review overlay. That is what separates refresh cost from staging.
+    return {
+        "operations": [
+            {
+                "action": "write",
+                "to": f"res://bench/b{i}.bin",
+                "data_base64": "//4=",
                 "overwrite": True,
                 "create_dirs": True,
             }
@@ -211,6 +228,17 @@ def measure_mode(
     result: dict = {"mode": mode}
     with Session(exe, project) as session:
         result["startup_ms"] = round(session.startup_ms, 2)
+
+        # The directory must exist before the create_dirs A/B below, otherwise
+        # the false arm would fail for the wrong reason.
+        try:
+            session.measure(
+                "workspace.batch",
+                {"operations": [{"action": "mkdir", "to": "res://bench"}]},
+                confirm=True,
+            )
+        except RuntimeError:
+            pass
 
         reads: list[float] = []
         for _ in range(samples * 4):
@@ -271,6 +299,40 @@ def measure_mode(
                 write_denied += 1
         result["write_single"] = summary(writes) if writes else {"count": 0}
         result["write_single_denied"] = write_denied
+
+        # Same batch size, forced onto the direct-write plus refresh path.
+        binary: list[float] = []
+        for _ in range(samples):
+            try:
+                reply, ms = session.measure(
+                    "workspace.batch", batch_binary_args(batch_sizes[-1]), confirm=True
+                )
+                if reply.get("ok"):
+                    binary.append(ms)
+            except RuntimeError:
+                pass
+        result["batch_binary"] = summary(binary) if binary else {"count": 0}
+        result["batch_binary_size"] = batch_sizes[-1]
+
+        # create_dirs calls make_dir_recursive once per file; this isolates that
+        # cost from the write itself.
+        result["batch_create_dirs"] = []
+        for create_dirs in (True, False):
+            times: list[float] = []
+            for _ in range(samples):
+                try:
+                    reply, ms = session.measure(
+                        "workspace.batch",
+                        batch_args(batch_sizes[-1], create_dirs),
+                        confirm=True,
+                    )
+                    if reply.get("ok"):
+                        times.append(ms)
+                except RuntimeError:
+                    pass
+            entry: dict = {"create_dirs": create_dirs}
+            entry.update(summary(times) if times else {"count": 0})
+            result["batch_create_dirs"].append(entry)
     return result
 
 
@@ -321,7 +383,10 @@ def main() -> int:
                 f"PAYLOAD={entry['scene_query_payload_bytes']} "
                 f"BATCH{largest['size']}_P50_MS={largest.get('p50_ms')} "
                 f"BATCH_DENIED={largest['denied']} "
-                f"WRITE_SINGLE_P50_MS={entry['write_single'].get('p50_ms')}",
+                f"WRITE_SINGLE_P50_MS={entry['write_single'].get('p50_ms')} "
+                f"BATCH_BINARY{entry['batch_binary_size']}_P50_MS={entry['batch_binary'].get('p50_ms')} "
+                f"BATCH_CD_TRUE_MS={entry['batch_create_dirs'][0].get('p50_ms')} "
+                f"BATCH_CD_FALSE_MS={entry['batch_create_dirs'][1].get('p50_ms')}",
                 flush=True,
             )
             for batch_entry in entry["batch"]:
