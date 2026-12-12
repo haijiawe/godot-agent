@@ -370,6 +370,29 @@ bool _matches_query(const Dictionary &p_entry, const String &p_query) {
 			return true;
 		}
 	}
+	// Panel and document tabs are single TabBar nodes whose titles are data, not
+	// child nodes. Without this the bottom dock ("输出/调试器/音频...") and the
+	// main screen tabs were invisible to ui_query even though the user sees them.
+	if (p_entry.has("tabs") && p_entry["tabs"].get_type() == Variant::ARRAY) {
+		const Array tabs = p_entry["tabs"];
+		for (int i = 0; i < tabs.size(); i++) {
+			if (String(tabs[i]).to_lower().contains(needle)) {
+				return true;
+			}
+		}
+	}
+	if (p_entry.has("items") && p_entry["items"].get_type() == Variant::ARRAY) {
+		const Array items = p_entry["items"];
+		for (int i = 0; i < items.size(); i++) {
+			if (items[i].get_type() != Variant::DICTIONARY) {
+				continue;
+			}
+			const Dictionary item = items[i];
+			if (item.has("text") && String(item["text"]).to_lower().contains(needle)) {
+				return true;
+			}
+		}
+	}
 	return false;
 }
 

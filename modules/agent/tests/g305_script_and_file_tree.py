@@ -15,6 +15,7 @@ import json
 import shutil
 import sys
 import tempfile
+import time
 from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
@@ -91,6 +92,9 @@ def main() -> int:
             checks.append(("main_screen_is_script",
                            "cript" in screen.lower() or "脚本" in screen, screen))
 
+            # The FileSystem dock rebuilds from the editor's file scan, not from the
+            # write itself, so give the scan a frame or two before shooting it.
+            time.sleep(2.5)
             capture = tool(engine, "editor.view", {"action": "screenshot", "space": "window",
                                                    "save_to": "user://agent/g305.png"})
             checks.append(("screenshot_ok", capture.get("ok") is True, capture.get("code")))

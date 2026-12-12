@@ -65,6 +65,43 @@ Array apply(const String &p_tool, const Dictionary &p_args, const Dictionary &p_
 		}
 	}
 
+	// Main screens, dock tabs and raw UI automation move whole panels rather than
+	// a scene node, but they are the most visible thing the user can watch happen,
+	// so they belong in the same action stream as the scene edits.
+	if (p_tool == "editor.view") {
+		const String action = _string(p_args, "action");
+		const String current = _string(data, "current", _string(data, "main_screen"));
+		if (action == "main_screen" && !current.is_empty()) {
+			const Variant changed = data.get("changed", Variant(true));
+			actions.push_back(_action("screen_switch", current,
+					changed.get_type() == Variant::BOOL ? bool(changed) : true));
+		}
+	}
+	if (p_tool == "editor.ui_edit" || p_tool == "editor.ui_act") {
+		const String action = _string(p_args, "action", "press");
+		const String label = _string(data, "selected_text", _string(p_args, "value", _string(p_args, "target")));
+		actions.push_back(_action(action == "press" ? "button_press" : "control_edit", label, true));
+	}
+	if (p_tool == "editor.open") {
+		const String path = _string(p_args, "path");
+		if (!path.is_empty()) {
+			actions.push_back(_action("file_open", path, true));
+		}
+	}
+	if (p_tool == "editor.selection") {
+		const Variant picked = data.get("nodes", Variant());
+		if (picked.get_type() == Variant::ARRAY) {
+			const Array paths = picked;
+			if (!paths.is_empty()) {
+				actions.push_back(_action("selection", String(paths[0]), true));
+			}
+		}
+	}
+	if (p_tool == "editor.undo") {
+		const String status = _string(data, "status", "ok");
+		actions.push_back(_action("history_step", status, true));
+	}
+
 	// Script and scene writes: the file must be open in the matching tab, not just
 	// present on disk; a user reading the editor should see the new code.
 	if (p_tool == "workspace.write" || p_tool == "workspace.apply_patch") {
