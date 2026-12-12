@@ -29,6 +29,7 @@ TYPE_TO_CPP = {
     "array": "ARRAY",
     "array_string": "ARRAY_STRING",
     "object": "OBJECT",
+    "any": "ANY",
 }
 
 TOOL_KEYS = {

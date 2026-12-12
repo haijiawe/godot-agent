@@ -1245,7 +1245,7 @@ void register_g0_tools(ToolRegistry &r_registry) {
 		def.params = {
 			ParamSpec("action", ParamType::STRING, false).with_default("set").with_description("set/erase change project.godot; create writes project.godot, the main scene and main.gd at path"),
 			ParamSpec("setting", ParamType::STRING, false),
-			ParamSpec("value", ParamType::OBJECT, false),
+			ParamSpec("value", ParamType::ANY, false).with_description("Scalar (string/number/bool) or {\"type\":\"int\",\"value\":1920} for typed settings"),
 			ParamSpec("erase", ParamType::BOOL, false).with_default(false),
 			ParamSpec("save", ParamType::BOOL, false).with_default(true),
 			ParamSpec("path", ParamType::STRING, false),

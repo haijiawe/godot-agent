@@ -61,7 +61,8 @@ type = "string"
 
 [[tool.params]]
 name = "value"
-type = "object"
+type = "any"
+description = "Scalar (string/number/bool) or {\"type\":\"int\",\"value\":1920} for typed settings"
 
 [[tool.params]]
 name = "erase"

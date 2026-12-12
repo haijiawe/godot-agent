@@ -27,6 +27,10 @@ enum class ParamType {
 	ARRAY,
 	ARRAY_STRING,
 	OBJECT,
+	// Accepts any Variant as given: for settings whose value is a string, a number
+	// or {"type":"int","value":1920}, the shape is decided by the tool, not the
+	// argument schema, so the schema must not reject a scalar up front.
+	ANY,
 };
 
 struct ParamSpec {

@@ -7,6 +7,8 @@
 
 #ifdef TOOLS_ENABLED
 #include "editor/editor_interface.h"
+#include "editor/editor_node.h"
+#include "editor/gui/editor_bottom_panel.h"
 #endif
 
 namespace agent {
@@ -100,6 +102,46 @@ Array apply(const String &p_tool, const Dictionary &p_args, const Dictionary &p_
 	if (p_tool == "editor.undo") {
 		const String status = _string(data, "status", "ok");
 		actions.push_back(_action("history_step", status, true));
+	}
+
+	// Backend settings: project settings live in a dialog, not in the scene tree,
+	// so a write that only touches project.godot is invisible unless the dialog is
+	// brought up on the exact key that changed.
+	if (p_tool == "project.setting" || p_tool == "project.input" || p_tool == "project.autoload" ||
+			p_tool == "engine.settings") {
+		const String scope = _string(p_args, "scope", "project");
+		const String key = _string(p_args, "setting", _string(p_args, "path", _string(p_args, "action_name")));
+		if (!key.is_empty() && (p_tool != "engine.settings" || scope == "project")) {
+			EditorNode::get_singleton()->open_setting_override(key);
+			actions.push_back(_action("project_settings", key, true));
+		}
+	}
+
+	// Backend runs print into the bottom docks. A build or test that only writes
+	// into a buffer looks like nothing happened, so the dock it reports into is
+	// brought forward at the same time.
+	if (p_tool == "engine.build" || p_tool == "test.run" || p_tool == "script.run" ||
+			p_tool == "debug.control" || p_tool == "logs.query") {
+		EditorBottomPanel *panel = EditorNode::get_bottom_panel();
+		if (panel != nullptr) {
+			const String wanted = p_tool == "debug.control" ? String("Debugger") : String("Output");
+			for (int i = 0; i < panel->get_tab_count(); i++) {
+				if (String(panel->get_tab_title(i)).strip_edges() == wanted) {
+					panel->set_current_tab(i);
+					panel->show();
+					actions.push_back(_action("dock_open", wanted, true));
+					break;
+				}
+			}
+		}
+	}
+
+	// Export: the dialog is where presets and output paths live, so it is shown
+	// instead of leaving the run as an invisible file write.
+	if (p_tool == "export.run" || p_tool == "export.preset") {
+		const String preset = _string(p_args, "preset", _string(p_args, "name"));
+		EditorNode::get_singleton()->open_export_dialog();
+		actions.push_back(_action("export_dialog", preset, true));
 	}
 
 	// Script and scene writes: the file must be open in the matching tab, not just

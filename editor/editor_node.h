@@ -1028,6 +1028,9 @@ public:
 	void save_default_environment();
 
 	void open_export_template_manager();
+	// Bring the export dialog forward: an export that only writes a file looks
+	// identical to nothing happening, so the agent reveals the dialog it used.
+	void open_export_dialog();
 
 	void reload_scene(const String &p_path);
 

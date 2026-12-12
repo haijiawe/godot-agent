@@ -34,6 +34,8 @@ String param_type_name(ParamType p_type) {
 			return "array<string>";
 		case ParamType::OBJECT:
 			return "object";
+		case ParamType::ANY:
+			return "any";
 	}
 	return "unknown";
 }
@@ -225,6 +227,10 @@ bool ToolRegistry::validate_args(const ToolDef &p_def, const Dictionary &p_args,
 			continue;
 		}
 		const Variant value = p_args[key];
+		if (spec.type == ParamType::ANY) {
+			r_out[key] = value;
+			continue;
+		}
 		if (spec.type == ParamType::INT) {
 			int64_t iv = 0;
 			if (!coerce_integer(value, iv)) {

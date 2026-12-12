@@ -7997,6 +7997,12 @@ void EditorNode::open_export_template_manager() {
 	export_template_manager->popup_manager();
 }
 
+void EditorNode::open_export_dialog() {
+	if (project_export != nullptr) {
+		project_export->popup_centered();
+	}
+}
+
 void EditorNode::add_resource_conversion_plugin(const Ref<EditorResourceConversionPlugin> &p_plugin) {
 	resource_conversion_plugins.push_back(p_plugin);
 }
