@@ -15531,6 +15531,14 @@ void AgentDock::_build_execution_stage(VBoxContainer *p_parent) {
 	execution_stage_effects->add_theme_constant_override("separation", 3);
 	execution_stage_text->add_child(execution_stage_effects);
 
+	// What the editor itself did for the latest call. Without this row the stage
+	// reads the same whether the agent changed only a file or actually moved the
+	// scene tree, the inspector and the script tab.
+	execution_stage_editor_actions = memnew(HBoxContainer);
+	execution_stage_editor_actions->set_name("ExecutionStageEditorActions");
+	execution_stage_editor_actions->add_theme_constant_override("separation", 8);
+	execution_stage_text->add_child(execution_stage_editor_actions);
+
 	execution_stage_evidence = memnew(Label);
 	execution_stage_evidence->set_name("ExecutionStageEvidence");
 	execution_stage_evidence->set_text(String());
@@ -16652,6 +16660,44 @@ void AgentDock::_render_execution_stage(AgentHost *p_host, const Dictionary &p_s
 
 	Array effects = execution_stage_model.get("effects", Array());
 	_fill_effect_pills(execution_stage_effects, effects, "ExecutionEffect");
+
+	if (execution_stage_editor_actions != nullptr) {
+		for (int i = execution_stage_editor_actions->get_child_count() - 1; i >= 0; i--) {
+			Node *child = execution_stage_editor_actions->get_child(i);
+			execution_stage_editor_actions->remove_child(child);
+			child->queue_free();
+		}
+		const Array editor_actions = execution_stage_model.get("editor_actions", Array());
+		for (int i = 0; i < editor_actions.size() && i < 4; i++) {
+			if (editor_actions[i].get_type() != Variant::DICTIONARY) {
+				continue;
+			}
+			const Dictionary action = editor_actions[i];
+			const String kind = String(action.get("kind", ""));
+			const String target = String(action.get("target", ""));
+			String text;
+			if (kind == "script_open") {
+				text = TTR("Opened script") + String::utf8(" ") + target;
+			} else if (kind == "node_select") {
+				text = TTR("Selected node") + String::utf8(" ") + target;
+			} else if (kind == "file_reveal") {
+				text = TTR("Revealed file") + String::utf8(" ") + target;
+			} else if (kind == "scene_open") {
+				text = TTR("Scene tab") + String::utf8(" ") + target;
+			} else if (kind == "resource_edit") {
+				text = TTR("Opened resource") + String::utf8(" ") + target;
+			} else {
+				text = kind + String::utf8(" ") + target;
+			}
+			Label *action_label = memnew(Label);
+			action_label->set_name("ExecutionEditorAction");
+			action_label->set_text(text);
+			action_label->set_tooltip_text(text);
+			action_label->add_theme_font_size_override("font_size", 9);
+			action_label->add_theme_color_override("font_color", bool(action.get("ok", false)) ? kAgentGreen : kAgentRed);
+			execution_stage_editor_actions->add_child(action_label);
+		}
+	}
 
 	const String preview_missing = String(execution_stage_model.get("preview_missing", ""));
 	const Array evidence = execution_stage_model.get("evidence", Array());

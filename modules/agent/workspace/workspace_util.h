@@ -32,6 +32,19 @@ bool replace_file_atomic(const String &p_source_absolute, const String &p_target
 // disk before the next tool call reads them back.
 void refresh_engine_files(const Vector<String> &p_logical_paths);
 
+// A scene file written straight to disk leaves the editor showing its old
+// in-memory copy: the tree, the viewport and the inspector keep the pre-agent
+// structure while the file on disk already has the new nodes. Reload the tab
+// when the written scene is open, so the editor and the disk agree.
+// Returns true when a reload happened.
+bool reload_open_scene(const String &p_logical);
+
+// Same as above, plus opening the scene when no scene tab is open at all: a
+// brand-new project written by the agent has no tab, and without this the
+// editor keeps showing its start screen while the agent builds the game.
+// Returns "reloaded", "opened", or an empty string when neither happened.
+String sync_scene_after_write(const String &p_logical);
+
 // Structural resources (.tscn/.tres) are the one file class where a wrong
 // byte is not a style problem: a broken scene drags missing ext_resources and
 // dead uids into every later load. Validate before the write lands, not when

@@ -29,6 +29,50 @@ bool _skip_dir(const String &p_name) {
 	return p_name.begins_with(".") || p_name == "addons" || p_name == "__pycache__";
 }
 
+// Node paths declared in a .tscn, as "Root/Child/Grandchild". Only [node] blocks
+// carry structure; instanced sub-scenes keep their inner nodes in another file,
+// so a required path that lives inside an instance is not resolved here.
+Vector<String> _scene_node_paths(const String &p_text) {
+	Vector<String> paths;
+	Ref<RegEx> re;
+	re.instantiate();
+	if (re->compile("\\[node\\s+name=\"([^\"]*)\"([^\\]]*)\\]", false) != OK) {
+		return paths;
+	}
+	const Array matches = re->search_all(p_text);
+	String root_name;
+	for (int m = 0; m < matches.size(); m++) {
+		RegExMatch *match = Object::cast_to<RegExMatch>(matches[m]);
+		if (match == nullptr) {
+			continue;
+		}
+		const String name = match->get_string(1);
+		const String attrs = match->get_string(2);
+		Ref<RegEx> parent_re;
+		parent_re.instantiate();
+		String parent;
+		if (parent_re->compile("parent=\"([^\"]*)\"", false) == OK) {
+			Ref<RegExMatch> parent_match = parent_re->search(attrs);
+			if (parent_match.is_valid()) {
+				parent = parent_match->get_string(1);
+			}
+		}
+		String path;
+		if (parent.is_empty()) {
+			path = name;
+			if (root_name.is_empty()) {
+				root_name = name;
+			}
+		} else if (parent == ".") {
+			path = (root_name.is_empty() ? name : root_name + "/" + name);
+		} else {
+			path = parent + "/" + name;
+		}
+		paths.push_back(path);
+	}
+	return paths;
+}
+
 void _collect_files(const String &p_root, const String &p_rel, const String &p_suffix, Vector<String> &r_out, int p_depth = 0) {
 	if (p_depth > 12 || r_out.size() > 2000) {
 		return;
@@ -262,6 +306,43 @@ Dictionary acceptance_check(const String &p_project_root) {
 					vformat(TTR("The contract requires main scene %s, but project.godot has %s"), want_scene,
 							current.is_empty() ? TTR("(empty)") : current),
 					vformat(TTR("Call project.setting to set application/run/main_scene=\"%s\""), want_scene)));
+		}
+	}
+
+	// Runtime-built objects satisfy a playtest but leave the scene tree empty, so
+	// the project opens with nothing to select or edit. A contract that names
+	// required nodes checks the structure the user actually sees in the editor.
+	const Array want_nodes = contract.get("nodes", Array());
+	if (!want_nodes.is_empty()) {
+		if (want_scene.is_empty()) {
+			push(_violation("contract_invalid", "error",
+					TTR("The contract lists required nodes but has no main_scene to resolve them against"),
+					TTR("Add \"main_scene\" to .agent/acceptance.json, or drop the nodes list"), CONTRACT_REL));
+		} else {
+			const String scene_rel = want_scene.trim_prefix("res://");
+			const String scene_abs = p_project_root.path_join(scene_rel);
+			if (!FileAccess::exists(scene_abs)) {
+				push(_violation("file_missing", "error",
+						vformat(TTR("The main scene %s does not exist"), scene_rel),
+						TTR("Create the scene with scene.save before adding nodes to it"), scene_rel));
+			} else {
+				const Vector<String> actual = _scene_node_paths(_read_text(scene_abs));
+				for (int i = 0; i < want_nodes.size(); i++) {
+					const String want = String(want_nodes[i]).trim_prefix("res://");
+					bool found = false;
+					for (int j = 0; j < actual.size(); j++) {
+						if (actual[j] == want) {
+							found = true;
+							break;
+						}
+					}
+					if (!found) {
+						push(_violation("node_missing", "error",
+								vformat(TTR("The scene tree must contain %s, but %s has no such node"), want, scene_rel),
+								TTR("Create it with scene.mutate (operation=create) so it exists in the scene file, not only at runtime inside _ready()"), scene_rel));
+					}
+				}
+			}
 		}
 	}
 

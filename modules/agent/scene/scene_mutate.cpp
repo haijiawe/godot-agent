@@ -1640,6 +1640,24 @@ ToolResult tool_scene_mutate(ToolContext &p_ctx) {
 	undo_redo->commit_action(true);
 	plan.keep = true;
 
+	// Make the mutation visible in the editor: selecting the node puts it in the
+	// scene tree highlight and shows its properties in the inspector, so a user
+	// watching the editor sees the change instead of only reading the agent log.
+	Node *focus_node = nullptr;
+	if (!creates.is_empty() && creates[0].node != nullptr) {
+		focus_node = creates[0].node;
+	} else if (!sets.is_empty()) {
+		focus_node = sets[0].node;
+	} else if (!group_steps.is_empty()) {
+		focus_node = group_steps[0].node;
+	}
+	if (focus_node != nullptr && editor != nullptr) {
+		editor->edit_node(focus_node);
+		// Report the scene-relative path: an absolute editor path is useless to
+		// the caller, which addresses nodes as "Camera" or "UI/Score".
+		data["editor_focus"] = String(scene_root->get_path_to(focus_node));
+	}
+
 	static uint64_t mutate_sequence = 0;
 	const uint64_t sequence = ++mutate_sequence;
 	data["undo_seq"] = int64_t(sequence);

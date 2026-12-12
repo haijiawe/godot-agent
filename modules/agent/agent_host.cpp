@@ -27,6 +27,7 @@
 #include "register_tools.h"
 #include "runtime/runtime_manager.h"
 #include "scene/scene_query.h"
+#include "visual/editor_presentation.h"
 #include "visual/execution_presentation.h"
 #include "visual/preview_service.h"
 #include "scene/main/node.h"
@@ -1682,6 +1683,15 @@ Dictionary AgentHost::_execution_snapshot() const {
 	}
 	Dictionary out = visual_state.duplicate(true);
 	out["history"] = _visual_history_snapshot(chat);
+	// The editor actions live on the last tool call, not on the visual snapshot:
+	// the snapshot only tracks frames. Copy them through so the stage can show
+	// "opened script / selected node" for the call that just finished.
+	if (!last_call.is_empty()) {
+		const Array last_actions = last_call.get("editor_actions", Array());
+		if (!last_actions.is_empty()) {
+			out["editor_actions"] = last_actions;
+		}
+	}
 	return out;
 }
 
@@ -7327,6 +7337,14 @@ ToolResult AgentHost::_call_tool_in_session(const String &p_session_id, const St
 void AgentHost::_finalize_tool_call(AgentSession &p_session, const StringName &p_name, const Dictionary &p_args, ToolResult &r_result, int64_t p_dispatch_us, int64_t p_elapsed_us, uint64_t p_started_ms, bool p_dry_run, const String &p_external_call_id, const String &p_chat_id) {
 	r_result.elapsed_ms = p_elapsed_us / 1000;
 	task_store.record_tool_result(p_session.id, String(p_name), p_args, r_result);
+
+	// The editor is what the user is actually looking at. Run the visible half of
+	// this call (select the node, open the script, reveal the file) and keep the
+	// result on the tool result so the dock can show what appeared on screen.
+	const Array editor_actions = EditorPresentation::apply(String(p_name), p_args, r_result.to_dictionary());
+	if (!editor_actions.is_empty()) {
+		r_result.data["editor_actions"] = editor_actions;
+	}
 	if (p_name == StringName("workspace.apply_patch") && r_result.ok) {
 		const Variant applied = r_result.data.get("applied", false);
 		if (applied.get_type() == Variant::BOOL && bool(applied)) {
@@ -7374,10 +7392,16 @@ void AgentHost::_finalize_tool_call(AgentSession &p_session, const StringName &p
 	call["elapsed_ms"] = p_elapsed_us / 1000;
 	call["elapsed_us"] = p_elapsed_us;
 	call["dispatch_us"] = p_dispatch_us;
+	if (!editor_actions.is_empty()) {
+		call["editor_actions"] = editor_actions;
+	}
 	last_call = call;
 
 	Dictionary recent = call;
 	recent.erase("args");
+	if (!editor_actions.is_empty()) {
+		recent["editor_actions"] = editor_actions;
+	}
 	String args_preview = JSON::stringify(p_args);
 	if (args_preview.length() > 600) {
 		args_preview = args_preview.substr(0, 600) + String::utf8("…");

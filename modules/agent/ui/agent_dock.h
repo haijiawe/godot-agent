@@ -181,6 +181,7 @@ class AgentDock : public EditorDock {
 	Label *execution_stage_tool = nullptr;
 	Label *execution_stage_detail = nullptr;
 	HBoxContainer *execution_stage_effects = nullptr;
+	HBoxContainer *execution_stage_editor_actions = nullptr;
 	Label *execution_stage_evidence = nullptr;
 	Label *execution_stage_timeline = nullptr;
 	Label *execution_stage_team = nullptr;

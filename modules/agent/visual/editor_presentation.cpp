@@ -1,0 +1,117 @@
+#include "visual/editor_presentation.h"
+
+#include "core/io/resource_loader.h"
+#include "core/object/script_language.h"
+#include "core/variant/variant.h"
+#include "scene/main/node.h"
+
+#ifdef TOOLS_ENABLED
+#include "editor/editor_interface.h"
+#endif
+
+namespace agent {
+namespace EditorPresentation {
+
+namespace {
+
+Dictionary _action(const String &p_kind, const String &p_target, bool p_ok, const String &p_error = String()) {
+	Dictionary item;
+	item["kind"] = p_kind;
+	item["target"] = p_target;
+	item["ok"] = p_ok;
+	if (!p_error.is_empty()) {
+		item["error"] = p_error;
+	}
+	return item;
+}
+
+String _string(const Dictionary &p_values, const char *p_key, const String &p_fallback = String()) {
+	const Variant value = p_values.get(p_key, Variant());
+	return value.get_type() == Variant::STRING ? String(value) : p_fallback;
+}
+
+} // namespace
+
+Array apply(const String &p_tool, const Dictionary &p_args, const Dictionary &p_result) {
+	Array actions;
+#ifdef TOOLS_ENABLED
+	const Variant ok_value = p_result.get("ok", Variant());
+	if (ok_value.get_type() != Variant::BOOL || !bool(ok_value)) {
+		return actions;
+	}
+	EditorInterface *editor = EditorInterface::get_singleton();
+	if (editor == nullptr) {
+		return actions;
+	}
+	const Dictionary data = p_result.get("data", Dictionary());
+
+	// Scene tools: the tab must already show the scene, and the node that just
+	// changed must be the one highlighted with its properties in the inspector.
+	if (p_tool.begins_with("scene.") || p_tool == "tilemap.mutate" || p_tool == "gridmap.mutate") {
+		const String focus = _string(data, "editor_focus");
+		Node *root = editor->get_edited_scene_root();
+		if (!focus.is_empty() && root != nullptr) {
+			Node *node = root->get_node_or_null(NodePath(focus));
+			if (node != nullptr) {
+				editor->edit_node(node);
+				actions.push_back(_action("node_select", focus, true));
+			} else {
+				actions.push_back(_action("node_select", focus, false, "node not found under the edited scene"));
+			}
+		}
+		const String scene_path = _string(p_args, "scene_path");
+		if (!scene_path.is_empty()) {
+			actions.push_back(_action("scene_open", scene_path, true));
+		}
+	}
+
+	// Script and scene writes: the file must be open in the matching tab, not just
+	// present on disk; a user reading the editor should see the new code.
+	if (p_tool == "workspace.write" || p_tool == "workspace.apply_patch") {
+		const String path = _string(p_args, "path");
+		if (path.ends_with(".gd")) {
+			Ref<Resource> loaded = ResourceLoader::load(path);
+			Ref<Script> script = loaded;
+			if (script.is_valid()) {
+				// Switch the main screen first, then open the tab: `edit_script`'s
+				// grab_focus is not enough here, the 2D/3D screen stays in front and
+				// the script editor keeps showing its welcome page.
+				editor->set_main_screen_editor("Script");
+				editor->edit_script(script, -1, 0, true);
+				actions.push_back(_action("script_open", path, true));
+			} else {
+				actions.push_back(_action("script_open", path, false, "script did not load"));
+			}
+		} else if (path.ends_with(".tscn")) {
+			editor->select_file(path);
+			actions.push_back(_action("file_reveal", path, true));
+		}
+	}
+
+	// Generated assets and exports: reveal the file so the tree shows the icon and
+	// the inspector can preview it.
+	if (p_tool.begins_with("image.") || p_tool.begins_with("audio.") || p_tool == "canvas.export") {
+		const String path = _string(data, "path");
+		if (!path.is_empty()) {
+			editor->select_file(path);
+			actions.push_back(_action("file_reveal", path, true));
+		}
+	}
+
+	// Resource-domain edits: open the resource so its properties are inspectable.
+	if (p_tool.begins_with("material.") || p_tool.begins_with("theme.") || p_tool.begins_with("animation.")) {
+		const String path = _string(data, "path");
+		if (!path.is_empty()) {
+			Ref<Resource> resource = ResourceLoader::load(path);
+			if (resource.is_valid()) {
+				editor->edit_resource(resource);
+				actions.push_back(_action("resource_edit", path, true));
+			}
+		}
+	}
+#endif
+	return actions;
+}
+
+} // namespace EditorPresentation
+} // namespace agent

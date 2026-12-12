@@ -171,6 +171,13 @@ ToolResult tool_workspace_write(ToolContext &p_ctx) {
 	Vector<String> written_paths;
 	written_paths.push_back(resolved.logical);
 	workspace_util::refresh_engine_files(written_paths);
+	// A scene written on disk while its tab is open leaves the tree, viewport and
+	// inspector on the old structure. Reloading the tab here is what makes the
+	// agent's work appear in the editor instead of only in the file tree.
+	const String scene_sync = workspace_util::sync_scene_after_write(resolved.logical);
+	if (!scene_sync.is_empty()) {
+		data["scene_sync"] = scene_sync;
+	}
 	return ToolResult::success(data);
 }
 

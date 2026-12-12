@@ -7,6 +7,8 @@
 #include "core/os/os.h"
 #include "core/os/time.h"
 #include "core/io/resource_loader.h"
+#include "core/object/callable_mp.h"
+#include "core/object/message_queue.h"
 #include "core/variant/variant.h"
 
 #ifdef WINDOWS_ENABLED
@@ -21,6 +23,8 @@
 
 #ifdef TOOLS_ENABLED
 #include "editor/file_system/editor_file_system.h"
+#include "editor/editor_node.h"
+#include "editor/editor_interface.h"
 #endif
 
 namespace agent {
@@ -205,7 +209,6 @@ void refresh_engine_files(const Vector<String> &p_logical_paths) {
 	// A directory that appeared or vanished is invisible to update_file(): the
 	// tree only reconciles whole folders during a change scan. Files stay on the
 	// cheap per-file path so a batch of N writes does not rescan the project.
-	bool need_scan = false;
 	Vector<String> files;
 	for (int i = 0; i < p_logical_paths.size(); i++) {
 		String logical = p_logical_paths[i];
@@ -217,7 +220,6 @@ void refresh_engine_files(const Vector<String> &p_logical_paths) {
 		}
 		const String absolute = ProjectSettings::get_singleton()->globalize_path("res://" + logical);
 		if (DirAccess::dir_exists_absolute(absolute)) {
-			need_scan = true;
 			continue;
 		}
 		files.push_back(logical);
@@ -225,10 +227,86 @@ void refresh_engine_files(const Vector<String> &p_logical_paths) {
 	if (!files.is_empty()) {
 		file_system->update_files(files);
 	}
-	if (need_scan) {
-		file_system->scan_changes();
+	// update_files() only refreshes paths the tree can already resolve. A file the
+	// agent just created has no node in the tree yet, so the file system panel
+	// stays empty until a change scan reconciles the folder. That empty panel is
+	// exactly the "agent wrote nothing" impression this is meant to remove.
+	file_system->scan_changes();
+#endif
+}
+
+bool reload_open_scene(const String &p_logical) {
+#ifdef TOOLS_ENABLED
+	EditorNode *editor_node = EditorNode::get_singleton();
+	if (editor_node == nullptr) {
+		return false;
+	}
+	String logical = p_logical;
+	if (!logical.begins_with("res://")) {
+		logical = "res://" + logical;
+	}
+	if (logical.get_extension().to_lower() != "tscn") {
+		return false;
+	}
+	// reload_scene() is a no-op guard-error when the tab is not open; check the
+	// open tabs first so a plain file write never reaches that assert.
+	EditorInterface *editor = EditorInterface::get_singleton();
+	if (editor == nullptr) {
+		return false;
+	}
+	const String local = ProjectSettings::get_singleton()->localize_path(logical);
+	const PackedStringArray open_scenes = editor->get_open_scenes();
+	bool open = false;
+	for (int i = 0; i < open_scenes.size(); i++) {
+		if (open_scenes[i] == local) {
+			open = true;
+			break;
+		}
+	}
+	if (!open) {
+		return false;
+	}
+	// Reload on the next frame: the bytes were just written and the tab may still
+	// hold an unsaved in-memory copy. reload_scene() reopens the file, so doing it
+	// in the same frame as the write races the loader and fails to open it.
+	MessageQueue::get_singleton()->push_callable(callable_mp(editor_node, &EditorNode::reload_scene).bind(logical));
+	return true;
+#else
+	return false;
+#endif
+}
+
+String sync_scene_after_write(const String &p_logical) {
+#ifdef TOOLS_ENABLED
+	EditorInterface *editor = EditorInterface::get_singleton();
+	EditorNode *editor_node = EditorNode::get_singleton();
+	if (editor == nullptr || editor_node == nullptr) {
+		return String();
+	}
+	String logical = p_logical;
+	if (!logical.begins_with("res://")) {
+		logical = "res://" + logical;
+	}
+	if (logical.get_extension().to_lower() != "tscn") {
+		return String();
+	}
+	const String local = ProjectSettings::get_singleton()->localize_path(logical);
+	const PackedStringArray open_scenes = editor->get_open_scenes();
+	for (int i = 0; i < open_scenes.size(); i++) {
+		if (open_scenes[i] == local) {
+			MessageQueue::get_singleton()->push_callable(callable_mp(editor_node, &EditorNode::reload_scene).bind(logical));
+			return "reloaded";
+		}
+	}
+	// Nothing is open: this is a new project the agent is building from scratch.
+	// Opening the scene is what turns the editor from a start screen into the
+	// scene the agent just wrote.
+	if (editor->get_edited_scene_root() == nullptr) {
+		editor->open_scene_from_path(logical);
+		return "opened";
 	}
 #endif
+	return String();
 }
 
 bool validate_structured_resource(const String &p_logical, const String &p_text, String &r_error) {

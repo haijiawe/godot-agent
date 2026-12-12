@@ -605,6 +605,27 @@ Dictionary ExecutionPresentation::build(const Dictionary &p_state, const Diction
 	out["effects"] = _effects_for_args(effect_args);
 	out["nodes"] = _nodes_for_args(effect_args);
 	out["node_paths"] = node_paths_for_args(effect_args);
+	// What the editor actually did on screen for the latest call: opened a script,
+	// selected a node, revealed a file. The dock shows these next to the tool row
+	// so "it only wrote a file" and "the editor moved" stop looking the same.
+	Array editor_actions;
+	const Variant exec_actions = p_execution.get("editor_actions", Variant());
+	if (exec_actions.get_type() == Variant::ARRAY) {
+		editor_actions = Array(exec_actions);
+	}
+	if (editor_actions.is_empty()) {
+		for (int i = p_cards.size() - 1; i >= 0; i--) {
+			if (p_cards[i].get_type() != Variant::DICTIONARY) {
+				continue;
+			}
+			const Variant value = Dictionary(p_cards[i]).get("editor_actions", Variant());
+			if (value.get_type() == Variant::ARRAY && Array(value).size() > 0) {
+				editor_actions = Array(value);
+				break;
+			}
+		}
+	}
+	out["editor_actions"] = editor_actions;
 	out["step"] = int(p_state.get("step_count", 0));
 	out["max_steps"] = int(p_state.get("max_steps", 0));
 	out["read_tool_calls"] = int(p_state.get("read_tool_calls", 0));

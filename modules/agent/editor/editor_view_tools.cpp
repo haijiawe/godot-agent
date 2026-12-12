@@ -995,12 +995,15 @@ ToolResult tool_editor_view(ToolContext &p_ctx) {
 		if (space.is_empty()) {
 			space = _screen_key(_current_main_screen());
 		}
-		if (space != "2d" && space != "3d") {
+		// "window" captures the whole editor frame. The 2D/3D viewport textures
+		// only contain the scene canvas, so an agent that changed the file tree,
+		// the scene tree or the inspector had no way to prove the panels moved.
+		if (space != "2d" && space != "3d" && space != "window") {
 			Dictionary data;
 			data["param"] = "space";
-			data["expected"] = "2d|3d";
+			data["expected"] = "2d|3d|window";
 			data["got"] = space;
-			return _invalid("screenshot needs a 2D or 3D space", data);
+			return _invalid("screenshot needs a 2D, 3D or window space", data);
 		}
 		const String view = p_ctx.args.has("view") ? String(p_ctx.args["view"]).strip_edges().to_lower() : String("current");
 		if (view != "current" && view != "top" && view != "front" && view != "right" && view != "back") {
@@ -1009,6 +1012,12 @@ ToolResult tool_editor_view(ToolContext &p_ctx) {
 			data["expected"] = "current|top|front|right|back";
 			data["got"] = view;
 			return _invalid("unknown screenshot view", data);
+		}
+		if (space == "window" && view != "current") {
+			Dictionary data;
+			data["param"] = "view";
+			data["reason"] = "window_current_only";
+			return _invalid("fixed views are only available in the 3D viewport", data);
 		}
 		if (space == "2d" && view != "current") {
 			Dictionary data;
@@ -1109,11 +1118,18 @@ ToolResult tool_editor_view(ToolContext &p_ctx) {
 				data["reason"] = "viewport_unavailable";
 				return ToolResult::failure("precondition_failed", "the 3D editor viewport is not available", data);
 			}
-		} else {
+		} else if (space == "2d") {
 			viewport = editor_interface->get_editor_viewport_2d();
 			if (viewport == nullptr) {
 				data["reason"] = "viewport_unavailable";
 				return ToolResult::failure("precondition_failed", "the 2D editor viewport is not available", data);
+			}
+		} else {
+			Window *editor_window = EditorNode::get_singleton() != nullptr ? EditorNode::get_singleton()->get_tree()->get_root() : nullptr;
+			viewport = editor_window;
+			if (viewport == nullptr) {
+				data["reason"] = "viewport_unavailable";
+				return ToolResult::failure("precondition_failed", "the editor window is not available", data);
 			}
 		}
 		const Ref<ViewportTexture> texture = viewport->get_texture();
