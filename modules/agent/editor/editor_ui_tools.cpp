@@ -1116,7 +1116,8 @@ ToolResult tool_editor_ui_act(ToolContext &p_ctx) {
 		// Enter and typing into the composer appears dead.
 		LocalVector<PopupMenu *> open_popups;
 		_collect_visible_popups(open_popups);
-		if (keycode == Key::ESCAPE && !open_popups.is_empty()) {
+		const bool popup_takes_key = keycode == Key::ESCAPE && !open_popups.is_empty();
+		if (popup_takes_key) {
 			viewport = open_popups[0];
 		}
 		Ref<InputEventKey> event;
@@ -1131,9 +1132,21 @@ ToolResult tool_editor_ui_act(ToolContext &p_ctx) {
 		if (keycode > Key::NONE && keycode < (Key)128) {
 			event->set_unicode((char32_t)keycode);
 		}
-		viewport->push_input(event);
-		event->set_pressed(false);
-		viewport->push_input(event);
+		if (focus != nullptr && !popup_takes_key) {
+			// A named target is an explicit instruction: deliver the key straight
+			// to that control. Viewport input routing only reaches whatever holds
+			// gui_focus, and the editor focus can sit elsewhere after a card click,
+			// which is exactly how Enter used to vanish while the composer looked
+			// focused.
+			focus->grab_focus();
+			focus->gui_input(event);
+			event->set_pressed(false);
+			focus->gui_input(event);
+		} else {
+			viewport->push_input(event);
+			event->set_pressed(false);
+			viewport->push_input(event);
+		}
 		// Popups consume Escape inside their own window input path, which
 		// Viewport::push_input does not reach, so they are closed explicitly:
 		// Escape has to keep meaning "close the open menu".
