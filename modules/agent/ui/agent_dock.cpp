@@ -871,6 +871,9 @@ static String _tool_row_label(const String &p_tool) {
 	if (tool == "scene.query" || tool == "scene_query") {
 		return TTR("Query Scene");
 	}
+	if (tool == "scene.list" || tool == "scene_list") {
+		return TTR("List Scenes");
+	}
 	if (tool == "scene.batch" || tool == "scene_batch") {
 		return TTR("Batch Scene");
 	}
@@ -927,6 +930,12 @@ static bool _tool_row_is_read_only(const String &p_tool) {
 			tool == "scene.node.get" || tool == "scene_node_get" ||
 			tool == "scene.node.find" || tool == "scene_node_find" ||
 			tool == "scene.query" || tool == "scene_query" ||
+			tool == "scene.list" || tool == "scene_list" ||
+			tool == "editor.ui.query" || tool == "editor_ui_query" ||
+			tool == "editor.ui.snapshot" || tool == "editor_ui_snapshot" ||
+			tool == "ui.query" || tool == "ui_query" ||
+			tool == "font.query" || tool == "font_query" ||
+			tool == "video.query" || tool == "video_query" ||
 			tool == "resource.get" || tool == "resource_get" ||
 			tool == "resource.list" || tool == "resource_list" ||
 			tool == "resource.query" || tool == "resource_query" ||
@@ -15377,9 +15386,37 @@ void AgentDock::_render_tool_group(const Array &p_cards, int p_start, int p_coun
 		}
 
 		if (expanded) {
-			const String detail = vformat(TTR("Arguments %s\n%s"),
-					_shorten(JSON::stringify(args), 900),
-					_shorten(String(item.get("content", "")), 1800));
+			// A raw JSON dump turns one expanded tool group into a wall of text and
+			// buries the result. Show the few scalar arguments that identify the
+			// call, then a bounded head of the result.
+			String args_brief;
+			const Array keys = args.keys();
+			int shown = 0;
+			for (int k = 0; k < keys.size() && shown < 3; k++) {
+				const String key = String(keys[k]);
+				const Variant value = args[keys[k]];
+				if (value.get_type() == Variant::ARRAY || value.get_type() == Variant::DICTIONARY) {
+					continue;
+				}
+				// The model often emits whole numbers as floats; "400.0" reads like a
+				// unit it never had, so integral floats print as integers.
+				String value_text = String(value);
+				if (value.get_type() == Variant::FLOAT) {
+					const double d = value;
+					if (Math::is_equal_approx(d, Math::round(d))) {
+						value_text = itos(int64_t(Math::round(d)));
+					}
+				}
+				if (!args_brief.is_empty()) {
+					args_brief += ", ";
+				}
+				args_brief += key + "=" + value_text;
+				shown++;
+			}
+			const String content_head = _shorten(String(item.get("content", "")), 1200);
+			const String detail = args_brief.is_empty()
+					? content_head
+					: vformat(TTR("Arguments %s\n%s"), args_brief, content_head);
 			Label *detail_label = memnew(Label);
 			detail_label->set_name("ToolGroupDetail" + itos(p_start + i));
 			detail_label->set_text(detail.strip_edges());
