@@ -15558,11 +15558,13 @@ void AgentDock::_build_execution_stage(VBoxContainer *p_parent) {
 
 	execution_stage_timeline = memnew(Label);
 	execution_stage_timeline->set_name("ExecutionStageTimeline");
-	execution_stage_timeline->set_text(TTR("Recent call: none"));
+	execution_stage_timeline->set_text(TTR("Recent calls: none"));
 	execution_stage_timeline->add_theme_font_size_override("font_size", 10);
 	execution_stage_timeline->add_theme_color_override("font_color", kAgentMuted);
-	execution_stage_timeline->set_clip_text(true);
-	execution_stage_timeline->set_text_overrun_behavior(TextServer::OVERRUN_TRIM_ELLIPSIS);
+	// Multi-line on purpose: one row per step, so the run reads as a list of
+	// places the agent went instead of a single truncated line.
+	execution_stage_timeline->set_clip_text(false);
+	execution_stage_timeline->set_autowrap_mode(TextServer::AUTOWRAP_WORD_SMART);
 	execution_stage_body->add_child(execution_stage_timeline);
 
 	execution_stage_theater = memnew(Button);
@@ -16789,8 +16791,11 @@ void AgentDock::_render_execution_stage(AgentHost *p_host, const Dictionary &p_s
 
 	const Array timeline = execution_stage_model.get("timeline", Array());
 	String timeline_text;
-	for (int i = 0; i < timeline.size(); i++) {
-		if (timeline[i].get_type() != Variant::DICTIONARY) {
+	// One row per call, newest last: the tool, where it went and how it ended.
+	// Capped so the stage stays compact, but wide enough to read the whole run.
+	const int shown = MIN(int(timeline.size()), 6);
+	for (int i = int(timeline.size()) - shown; i < timeline.size(); i++) {
+		if (i < 0 || timeline[i].get_type() != Variant::DICTIONARY) {
 			continue;
 		}
 		const Dictionary row = timeline[i];
@@ -16800,18 +16805,24 @@ void AgentDock::_render_execution_stage(AgentHost *p_host, const Dictionary &p_s
 				: row_status == "pending" ? String::utf8("⏳")
 				: row_status == "running" ? TTR("...")
 				: String::utf8("·");
-		if (!timeline_text.is_empty()) {
-			timeline_text += String::utf8("  ");
+		String row_text = String(row.get("label", row.get("tool", "?")));
+		const String row_target = String(row.get("target", ""));
+		if (!row_target.is_empty()) {
+			row_text += String::utf8(" → ") + row_target;
 		}
-		timeline_text += String(row.get("tool", "?")) + String::utf8(" ") + mark;
+		row_text += String::utf8("  ") + mark;
 		const int row_ms = int(row.get("ms", 0));
 		if (row_ms > 0) {
-			timeline_text += String::utf8(" ") + _execution_ms_text(row_ms);
+			row_text += String::utf8(" ") + _execution_ms_text(row_ms);
 		}
+		if (!timeline_text.is_empty()) {
+			timeline_text += String::utf8("\n");
+		}
+		timeline_text += row_text;
 	}
 	execution_stage_timeline->set_text(timeline_text.is_empty()
-			? TTR("Recent call: none")
-			: TTR("Recent call: ") + timeline_text);
+			? TTR("Recent calls: none")
+			: TTR("Steps:") + String::utf8("\n") + timeline_text);
 	execution_stage_timeline->set_tooltip_text(timeline_text);
 
 	const Array lanes = execution_stage_model.get("lanes", Array());

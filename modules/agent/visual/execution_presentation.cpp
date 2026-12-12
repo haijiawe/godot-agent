@@ -225,6 +225,7 @@ String _target_for_args(const Dictionary &p_args) {
 
 Array _timeline_from_cards(const Array &p_cards, const Dictionary &p_pending) {
 	Array timeline;
+	int seq = 0;
 	for (int i = 0; i < p_cards.size(); i++) {
 		if (p_cards[i].get_type() != Variant::DICTIONARY) {
 			continue;
@@ -233,22 +234,37 @@ Array _timeline_from_cards(const Array &p_cards, const Dictionary &p_pending) {
 		if (String(card.get("kind", "")) != "tool") {
 			continue;
 		}
+		seq++;
 		Dictionary row;
+		row["seq"] = seq;
 		row["tool"] = String(card.get("tool", "?"));
 		row["status"] = String(card.get("status", "info"));
 		row["ms"] = int(card.get("ms", 0));
 		row["call_id"] = String(card.get("call_id", ""));
+		// The target answers "where did the agent go", which the tool name alone
+		// cannot: editor.open alone looks identical whether it opened a scene or a
+		// script. It is kept per row so the history stays readable, not just the
+		// latest call.
+		row["target"] = _target_for_args(_dict(card.get("args", Variant())));
+		const Variant actions = card.get("editor_actions", Variant());
+		row["actions"] = actions.get_type() == Variant::ARRAY ? Array(actions) : Array();
+		row["label"] = vformat("#%d %s", seq, String(row["tool"]));
 		timeline.push_back(row);
 	}
 	if (!p_pending.is_empty()) {
+		seq++;
 		Dictionary row;
+		row["seq"] = seq;
 		row["tool"] = String(p_pending.get("tool", "?"));
 		row["status"] = "pending";
 		row["ms"] = 0;
 		row["call_id"] = String(p_pending.get("call_id", ""));
+		row["target"] = _target_for_args(_dict(p_pending.get("args", Variant())));
+		row["actions"] = Array();
+		row["label"] = vformat("#%d %s", seq, String(row["tool"]));
 		timeline.push_back(row);
 	}
-	while (timeline.size() > 5) {
+	while (timeline.size() > 12) {
 		timeline.remove_at(0);
 	}
 	return timeline;
