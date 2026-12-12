@@ -17206,11 +17206,14 @@ Dictionary AgentDock::_artifact_receipt(const Dictionary &p_state, const Array &
 	return out;
 }
 
+static uint64_t _cards_fingerprint(const Array &p_cards);
+
 void AgentDock::_render_cards(const Array &p_cards) {
 	if (chat_cards == nullptr) {
 		return;
 	}
-	const String signature = JSON::stringify(p_cards);
+	// Same fields the refresh guard hashes: see _cards_fingerprint.
+	const String signature = String::num_uint64(_cards_fingerprint(p_cards));
 	if (signature == last_cards_signature) {
 		return;
 	}
@@ -18813,7 +18816,13 @@ static uint64_t _cards_fingerprint(const Array &p_cards) {
 		const Dictionary card = p_cards[i];
 		mix(uint64_t(String(card.get("kind", "")).hash()));
 		mix(uint64_t(String(card.get("status", "")).hash()));
+		mix(uint64_t(String(card.get("intent", "")).hash()));
 		mix(uint64_t(String(card.get("call_id", "")).hash()));
+		const Array locations = card.get("locations", Array());
+		mix(uint64_t(locations.size()));
+		for (int j = 0; j < locations.size(); j++) {
+			mix(uint64_t(String(locations[j]).hash()));
+		}
 		const String text = String(card.get("text", ""));
 		const String result = String(card.get("result", ""));
 		mix(uint64_t(text.length()));
@@ -18821,6 +18830,44 @@ static uint64_t _cards_fingerprint(const Array &p_cards) {
 		mix(uint64_t(result.length()));
 		mix(uint64_t(result.hash()));
 	}
+	return h;
+}
+
+// Chats, subagents, the team policy and the task are folded here only to decide
+// whether anything moved. Subagent items carry each child prompt in full, so
+// serializing them on every streaming refresh is the same cost the cards
+// fingerprint above just removed. Hash the structure instead of the text.
+static void _variant_fingerprint_mix(uint64_t &r_hash, const Variant &p_value, int p_depth) {
+	const uint64_t prime = 1099511628211ULL;
+	const auto mix = [&r_hash, prime](uint64_t p_v) {
+		r_hash ^= p_v;
+		r_hash *= prime;
+	};
+	mix(uint64_t(p_value.get_type()));
+	if (p_depth > 10) {
+		return;
+	}
+	if (p_value.get_type() == Variant::ARRAY) {
+		const Array array = p_value;
+		mix(uint64_t(array.size()));
+		for (int i = 0; i < array.size(); i++) {
+			_variant_fingerprint_mix(r_hash, array[i], p_depth + 1);
+		}
+	} else if (p_value.get_type() == Variant::DICTIONARY) {
+		const Dictionary dict = p_value;
+		mix(uint64_t(dict.size()));
+		for (const KeyValue<Variant, Variant> &E : dict) {
+			_variant_fingerprint_mix(r_hash, E.key, p_depth + 1);
+			_variant_fingerprint_mix(r_hash, E.value, p_depth + 1);
+		}
+	} else {
+		mix(uint64_t(p_value.hash()));
+	}
+}
+
+static uint64_t _variant_fingerprint(const Variant &p_value) {
+	uint64_t h = 1469598103934665603ULL;
+	_variant_fingerprint_mix(h, p_value, 0);
 	return h;
 }
 
@@ -18839,11 +18886,11 @@ void AgentDock::refresh(const Dictionary &p_snapshot) {
 	const Dictionary context_state = llm_state.get("context", Dictionary());
 	const Array cards = host->llm_cards();
 	const Array pending_approvals = host->llm_pending_approvals();
-	const String chats_signature = JSON::stringify(host->llm_chats());
-	const String subagents_signature = JSON::stringify(host->llm_subagents(host->chat_active_id()));
-	const String team_signature = JSON::stringify(host->team_policy_state()) + "|" +
-			JSON::stringify(host->chat_team_roles(host->chat_active_id()));
-	const String work_mode_signature = JSON::stringify(host->work_mode_state());
+	const String chats_signature = String::num_uint64(_variant_fingerprint(host->llm_chats()));
+	const String subagents_signature = String::num_uint64(_variant_fingerprint(host->llm_subagents(host->chat_active_id())));
+	const String team_signature = String::num_uint64(_variant_fingerprint(host->team_policy_state())) + "|" +
+			String::num_uint64(_variant_fingerprint(host->chat_team_roles(host->chat_active_id())));
+	const String work_mode_signature = String::num_uint64(_variant_fingerprint(host->work_mode_state()));
 	const String tier_signature = String(p_snapshot.get("tier", "read-only"));
 	const String signature = vformat("%s|%d|%d|%d|%d|%d|%s|%s|%s|%d|%d|%d|%s|%s|%s|%s|%s|%s|%s|%s",
 			String(llm_state.get("phase", "")),
@@ -18854,21 +18901,21 @@ void AgentDock::refresh(const Dictionary &p_snapshot) {
 			int(llm_state.get("retry_count", 0)),
 			String(llm_state.get("status", "")),
 			String(llm_state.get("chat_id", "")),
-			JSON::stringify(llm_state.get("pending_approval", Dictionary())),
+			String::num_uint64(_variant_fingerprint(llm_state.get("pending_approval", Dictionary()))),
 			int(context_state.get("used_tokens", 0)),
 			int(context_state.get("dropped_messages", 0)),
 			int(context_state.get("budget_tokens", 0)),
 			String::num_uint64(_cards_fingerprint(cards)),
-			JSON::stringify(llm_state.get("trace", Array())),
-			JSON::stringify(llm_state.get("cost", Dictionary())),
-			JSON::stringify(pending_approvals),
+			String::num_uint64(_variant_fingerprint(llm_state.get("trace", Array()))),
+			String::num_uint64(_variant_fingerprint(llm_state.get("cost", Dictionary()))),
+			String::num_uint64(_variant_fingerprint(pending_approvals)),
 			chats_signature,
 			team_signature,
 			subagents_signature,
 			work_mode_signature) + "|" + tier_signature;
 	const uint64_t calls = uint64_t(int64_t(p_snapshot.get("call_count", 0)));
 	const Variant task_value = p_snapshot.get("task", Variant());
-	const String task_signature = task_value.get_type() == Variant::DICTIONARY ? JSON::stringify(task_value) : String();
+	const String task_signature = task_value.get_type() == Variant::DICTIONARY ? String::num_uint64(_variant_fingerprint(task_value)) : String();
 	if (has_snapshot && calls == shown_calls && signature == last_llm_signature && task_signature == last_task_signature) {
 		return;
 	}
