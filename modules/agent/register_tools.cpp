@@ -24,6 +24,7 @@
 #include "runtime/runtime_tools.h"
 #include "sandbox/sandbox_tools.h"
 #include "scene/scene_create.h"
+#include "scene/scene_list.h"
 #include "scene/scene_mutate.h"
 #include "scene/scene_open.h"
 #include "scene/scene_query.h"
@@ -2053,6 +2054,20 @@ void register_g0_tools(ToolRegistry &r_registry) {
 			ParamSpec("args", ParamType::ARRAY, false).with_description("signal arguments in declaration order; JSON values are passed as Variants without script type coercion"),
 		};
 		def.fn = tool_scene_signal;
+		r_registry.add(def);
+	}
+	{
+		ToolDef def;
+		def.name = "scene.list";
+		def.summary = "List project scenes with main/open/unsaved flags so an agent can see the whole scene inventory before deciding what to open";
+		def.capability = "scene.read";
+		def.tier = "T1";
+		def.thread = "main";
+		def.params = {
+			ParamSpec("limit", ParamType::INT, false).with_default(400).with_range(1, 400).with_description("max number of scene files returned"),
+			ParamSpec("include_unsaved", ParamType::BOOL, false).with_default(true).with_description("include the list of scenes with unsaved changes"),
+		};
+		def.fn = tool_scene_list;
 		r_registry.add(def);
 	}
 	{

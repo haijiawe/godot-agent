@@ -222,3 +222,26 @@ description = "signal name declared by the target node"
 name = "args"
 type = "array"
 description = "signal arguments in declaration order; JSON values are passed as Variants without script type coercion"
+
+[[tool]]
+name = "scene.list"
+summary = "List project scenes with main/open/unsaved flags so an agent can see the whole scene inventory before deciding what to open"
+capability = "scene.read"
+tier = "T1"
+thread = "main"
+header = "scene/scene_list.h"
+impl = "tool_scene_list"
+
+[[tool.params]]
+name = "limit"
+type = "int"
+default = 400
+min = 1
+max = 400
+description = "max number of scene files returned"
+
+[[tool.params]]
+name = "include_unsaved"
+type = "bool"
+default = true
+description = "include the list of scenes with unsaved changes"
