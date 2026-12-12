@@ -35,7 +35,10 @@ struct LlmConfig {
 	// G77: ordered fallback chain. The legacy fallback_model is appended by
 	// LlmAgent when present, so old projects keep working.
 	Vector<String> fallback_models;
-	int max_steps = 12;
+	// A real game build is not a one-shot edit. The G291 breakout run needed 71
+	// tool calls to reach "playable": settings, writes, a run, object probes,
+	// commands, playtests. 12 steps ended most turns before the first playtest.
+	int max_steps = 64;
 	int max_tokens = 4096;
 	int context_tokens = 12000;
 	int max_requests_per_minute = 0;
