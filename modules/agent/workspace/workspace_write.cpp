@@ -3,6 +3,7 @@
 #include "agent_host.h"
 #include "core/io/dir_access.h"
 #include "core/io/file_access.h"
+#include "sandbox/sandbox.h"
 #include "workspace/text.h"
 #include "workspace/workspace_util.h"
 
@@ -72,6 +73,18 @@ ToolResult tool_workspace_write(ToolContext &p_ctx) {
 	const PathResolution resolved = p_ctx.host->get_path_sandbox().resolve(raw_path);
 	if (!resolved.ok) {
 		return write_failure(resolved.error_code, resolved.error_message);
+	}
+	// Second boundary, independent of the logical path sandbox: the sandbox mode
+	// decides whether this process may write at all and beyond the workspace.
+	{
+		const String denial = sandbox_path_denial(sandbox_policy_from_settings(), resolved.absolute, true);
+		if (!denial.is_empty()) {
+			Dictionary denied;
+			denied["path"] = resolved.logical;
+			denied["reason"] = denial;
+			denied["fix"] = "switch agent/sandbox/mode to workspace_write or danger_full_access to allow this write";
+			return write_failure("sandbox_denied", denial, denied);
+		}
 	}
 
 	Dictionary data;

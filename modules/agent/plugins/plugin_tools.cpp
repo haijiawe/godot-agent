@@ -1,5 +1,7 @@
 #include "plugins/plugin_tools.h"
 
+#include "sandbox/sandbox.h"
+
 #include "core/capability.h"
 #include "core/config/project_settings.h"
 #include "core/error/error_macros.h"
@@ -245,17 +247,20 @@ static const PluginTool *_find_tool(const Vector<PluginInfo> &p_plugins, const S
 	return nullptr;
 }
 
-static void _remove_run_dir(const String &p_dir, const String &p_request, const String &p_response) {
-	DirAccess::remove_absolute(p_request);
-	DirAccess::remove_absolute(p_response);
-	DirAccess::remove_absolute(p_dir);
-}
-
 static ToolResult _run_plugin(const PluginTool &p_tool, const Dictionary &p_arguments, ToolContext &p_ctx) {
-	const uint64_t now = Time::get_singleton()->get_ticks_usec();
-	const String run_id = vformat("%d_%d", int64_t(now), int(OS::get_singleton()->get_process_id()));
-	const String run_dir = ProjectSettings::get_singleton()->globalize_path("user://agent/plugin_runs/" + run_id);
+	const SandboxPolicy policy = sandbox_policy_from_settings();
+	SandboxTemp temp;
+	String temp_error;
+	if (!sandbox_create_temp(policy, temp, temp_error)) {
+		Dictionary data;
+		data["plugin"] = p_tool.plugin_id;
+		data["tool"] = p_tool.name;
+		data["sandbox_mode"] = sandbox_mode_name(policy.mode);
+		return ToolResult::failure("sandbox_preparation_failed", temp_error, data);
+	}
+	const String run_dir = temp.path.path_join("run");
 	if (DirAccess::make_dir_recursive_absolute(run_dir) != OK) {
+		sandbox_release_temp(temp);
 		return ToolResult::failure("process_failed", "could not create the plugin run directory");
 	}
 	const String request_path = run_dir.path_join("request.json");
@@ -266,17 +271,22 @@ static ToolResult _run_plugin(const PluginTool &p_tool, const Dictionary &p_argu
 	request["plugin"] = p_tool.plugin_id;
 	request["tool"] = p_tool.name;
 	request["arguments"] = p_arguments;
-	request["project_path"] = ProjectSettings::get_singleton()->globalize_path("res://");
+	request["project_path"] = policy.workspace_root;
 	request["session_id"] = p_ctx.session_id;
 	request["call_id"] = p_ctx.call_id;
 	Ref<FileAccess> request_file = FileAccess::open(request_path, FileAccess::WRITE);
 	if (request_file.is_null()) {
+		sandbox_release_temp(temp);
 		return ToolResult::failure("process_failed", "could not write the plugin request");
 	}
 	request_file->store_string(JSON::stringify(request));
 	request_file->close();
 
 	Vector<String> command = p_tool.command;
+	if (command.is_empty()) {
+		sandbox_release_temp(temp);
+		return ToolResult::failure("process_failed", "the plugin declares no command");
+	}
 	const String executable = command[0];
 	List<String> args;
 	for (int i = 1; i < command.size(); i++) {
@@ -287,41 +297,50 @@ static ToolResult _run_plugin(const PluginTool &p_tool, const Dictionary &p_argu
 	args.push_back("--response");
 	args.push_back(response_path);
 
-	ProcessID pid = 0;
-	const Error start_error = OS::get_singleton()->create_process(executable, args, &pid, false);
-	if (start_error != OK || pid == 0) {
-		_remove_run_dir(run_dir, request_path, response_path);
+	SandboxProcess process;
+	String spawn_code;
+	String spawn_message;
+	const Error start_error = sandbox_spawn(policy, temp, executable, args, run_dir, process, spawn_code, spawn_message);
+	if (start_error != OK) {
+		sandbox_release_temp(temp);
 		Dictionary data;
 		data["executable"] = executable;
 		data["error"] = int(start_error);
-		return ToolResult::failure("process_failed", "could not start the plugin process", data);
+		data["sandbox_mode"] = sandbox_mode_name(policy.mode);
+		return ToolResult::failure(spawn_code.is_empty() ? "process_failed" : spawn_code, spawn_message, data);
 	}
 
 	const int timeout_ms = 30000;
 	const uint64_t deadline = Time::get_singleton()->get_ticks_msec() + timeout_ms;
-	while (OS::get_singleton()->is_process_running(pid)) {
+	while (process.is_running()) {
 		if (Time::get_singleton()->get_ticks_msec() >= deadline) {
-			OS::get_singleton()->kill(pid);
-			while (OS::get_singleton()->is_process_running(pid) && Time::get_singleton()->get_ticks_msec() < deadline + 1000) {
+			process.kill();
+			while (process.is_running() && Time::get_singleton()->get_ticks_msec() < deadline + 1000) {
 				OS::get_singleton()->delay_usec(10000);
 			}
+			const SandboxEnforcement timeout_enforcement = process.enforcement;
+			process.close();
+			sandbox_release_temp(temp);
 			Dictionary data;
 			data["plugin"] = p_tool.plugin_id;
 			data["tool"] = p_tool.name;
 			data["timeout_ms"] = timeout_ms;
-			data["run_dir"] = run_dir;
+			data["sandbox_mode"] = sandbox_mode_name(policy.mode);
+			data["enforcement"] = sandbox_enforcement_name(timeout_enforcement);
 			return ToolResult::failure("timeout", "plugin process exceeded its timeout", data);
 		}
 		OS::get_singleton()->delay_usec(10000);
 	}
-	const int exit_code = OS::get_singleton()->get_process_exit_code(pid);
+	const int exit_code = process.exit_code();
+	const SandboxEnforcement enforcement = process.enforcement;
+	process.close();
 
 	String response_text;
 	if (FileAccess::exists(response_path)) {
 		response_text = FileAccess::get_file_as_string(response_path);
 	}
 	if (response_text.strip_edges().is_empty()) {
-		_remove_run_dir(run_dir, request_path, response_path);
+		sandbox_release_temp(temp);
 		Dictionary data;
 		data["plugin"] = p_tool.plugin_id;
 		data["tool"] = p_tool.name;
@@ -333,7 +352,7 @@ static ToolResult _run_plugin(const PluginTool &p_tool, const Dictionary &p_argu
 	JSON json;
 	const Error parse_error = json.parse(response_text);
 	if (parse_error != OK || json.get_data().get_type() != Variant::DICTIONARY) {
-		_remove_run_dir(run_dir, request_path, response_path);
+		sandbox_release_temp(temp);
 		Dictionary data;
 		data["plugin"] = p_tool.plugin_id;
 		data["tool"] = p_tool.name;
@@ -344,7 +363,7 @@ static ToolResult _run_plugin(const PluginTool &p_tool, const Dictionary &p_argu
 	}
 
 	const Dictionary response = json.get_data();
-	_remove_run_dir(run_dir, request_path, response_path);
+	sandbox_release_temp(temp);
 	const bool ok = bool(response.get("ok", false));
 	Dictionary data;
 	const Variant raw_data = response.get("data", Dictionary());
@@ -356,6 +375,8 @@ static ToolResult _run_plugin(const PluginTool &p_tool, const Dictionary &p_argu
 	data["plugin"] = p_tool.plugin_id;
 	data["tool"] = p_tool.name;
 	data["exit_code"] = exit_code;
+	data["sandbox_mode"] = sandbox_mode_name(policy.mode);
+	data["enforcement"] = sandbox_enforcement_name(enforcement);
 	if (!ok) {
 		const String code = String(response.get("code", "process_failed"));
 		const String message = String(response.get("message", "plugin reported a failure"));

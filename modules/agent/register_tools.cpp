@@ -21,6 +21,7 @@
 #include "resource/resource_mutate_tools.h"
 #include "resource/resource_tools.h"
 #include "runtime/runtime_tools.h"
+#include "sandbox/sandbox_tools.h"
 #include "scene/scene_create.h"
 #include "scene/scene_mutate.h"
 #include "scene/scene_open.h"
@@ -1845,6 +1846,32 @@ void register_g0_tools(ToolRegistry &r_registry) {
 			ParamSpec("stop", ParamType::BOOL, false).with_default(true).with_description("Stop the game process after the scenario"),
 		};
 		def.fn = tool_playtest_run;
+		r_registry.add(def);
+	}
+	{
+		ToolDef def;
+		def.name = "sandbox.status";
+		def.summary = "Report the sandbox mode, backend availability and enforcement level used for confined plugin processes";
+		def.capability = "runtime.read";
+		def.tier = "T1";
+		def.thread = "main";
+		def.fn = tool_sandbox_status;
+		r_registry.add(def);
+	}
+	{
+		ToolDef def;
+		def.name = "sandbox.probe";
+		def.summary = "Spawn short probe commands under the sandbox policy and verify that writes inside the workspace succeed while writes outside it are denied";
+		def.capability = "runtime.control";
+		def.requires = { "runtime.read" };
+		def.tier = "T2";
+		def.async = true;
+		def.thread = "main";
+		def.params = {
+			ParamSpec("mode", ParamType::STRING, false).with_description("Override the configured mode for this probe only").with_enum({ "read_only", "workspace_write", "danger_full_access" }),
+			ParamSpec("workspace_root", ParamType::STRING, false).with_default("").with_description("Override the workspace root for this probe only; empty means the configured root"),
+		};
+		def.fn = tool_sandbox_probe;
 		r_registry.add(def);
 	}
 	{

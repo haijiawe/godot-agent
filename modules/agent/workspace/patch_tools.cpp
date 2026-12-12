@@ -6,6 +6,7 @@
 #include "core/io/dir_access.h"
 #include "core/io/file_access.h"
 #include "core/string/print_string.h"
+#include "sandbox/sandbox.h"
 #include "workspace/patch.h"
 #include "workspace/text.h"
 #include "workspace/workspace_util.h"
@@ -289,6 +290,19 @@ ToolResult tool_workspace_apply_patch(ToolContext &p_ctx) {
 			conflict["reason"] = pf.resolved.error_message;
 			conflicts.push_back(conflict);
 			continue;
+		}
+		// Each target crosses the same mode fence as workspace.write; one
+		// denied file rejects that file rather than the whole patch.
+		{
+			const SandboxPolicy fence = sandbox_policy_from_settings();
+			const String denial = sandbox_path_denial(fence, pf.resolved.absolute, true);
+			if (!denial.is_empty()) {
+				Dictionary conflict;
+				conflict["path"] = pf.resolved.logical;
+				conflict["reason"] = denial;
+				conflicts.push_back(conflict);
+				continue;
+			}
 		}
 		if (seen_targets.has(pf.resolved.logical)) {
 			Dictionary data;

@@ -1,0 +1,34 @@
+# sandbox.* 工具契约。
+schema = 1
+
+[[tool]]
+name = "sandbox.status"
+summary = "Report the sandbox mode, backend availability and enforcement level used for confined plugin processes"
+capability = "runtime.read"
+tier = "T1"
+thread = "main"
+header = "sandbox/sandbox_tools.h"
+impl = "tool_sandbox_status"
+
+[[tool]]
+name = "sandbox.probe"
+summary = "Spawn short probe commands under the sandbox policy and verify that writes inside the workspace succeed while writes outside it are denied"
+capability = "runtime.control"
+requires = ["runtime.read"]
+tier = "T2"
+thread = "main"
+async = true
+header = "sandbox/sandbox_tools.h"
+impl = "tool_sandbox_probe"
+
+[[tool.params]]
+name = "mode"
+type = "string"
+enum = ["read_only", "workspace_write", "danger_full_access"]
+description = "Override the configured mode for this probe only"
+
+[[tool.params]]
+name = "workspace_root"
+type = "string"
+default = ""
+description = "Override the workspace root for this probe only; empty means the configured root"

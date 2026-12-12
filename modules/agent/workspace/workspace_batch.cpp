@@ -4,6 +4,7 @@
 #include "core/core_bind.h"
 #include "core/io/dir_access.h"
 #include "core/io/file_access.h"
+#include "sandbox/sandbox.h"
 #include "workspace/text.h"
 #include "workspace/workspace_util.h"
 
@@ -31,6 +32,16 @@ static bool resolve_batch_path(ToolContext &p_ctx, const Variant &p_value, Batch
 	const PathResolution resolved = p_ctx.host->get_path_sandbox().resolve(logical);
 	if (!resolved.ok) {
 		r_failure = batch_failure(resolved.error_code, resolved.error_message);
+		return false;
+	}
+	// Batch operations copy, move and delete, so every operand crosses the mode
+	// fence exactly like a direct write does.
+	const String denial = sandbox_path_denial(sandbox_policy_from_settings(), resolved.absolute, true);
+	if (!denial.is_empty()) {
+		Dictionary data;
+		data["path"] = resolved.logical;
+		data["fix"] = "switch agent/sandbox/mode to workspace_write or danger_full_access to allow this operation";
+		r_failure = batch_failure("sandbox_denied", denial, data);
 		return false;
 	}
 	r_path.logical = resolved.logical;

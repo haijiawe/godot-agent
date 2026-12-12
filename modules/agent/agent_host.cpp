@@ -33,6 +33,7 @@
 #include "scene/main/scene_tree.h"
 #include "servers/display/display_server.h"
 #include "workspace/text.h"
+#include "sandbox/sandbox.h"
 
 #ifdef TOOLS_ENABLED
 #include "editor/docks/editor_dock_manager.h"
@@ -1471,6 +1472,17 @@ Dictionary AgentHost::apply_staged_files(const String &p_session_id) {
 			continue;
 		}
 		bool write_ok = true;
+		// The mode fence is re-checked at apply time: the mode may have been
+		// tightened after the file was staged, and a staged overlay must not
+		// become a way around read_only.
+		const String fence_denial = sandbox_path_denial(sandbox_policy_from_settings(), staged->absolute, true);
+		if (!fence_denial.is_empty()) {
+			Dictionary conflict;
+			conflict["path"] = staged->logical;
+			conflict["reason"] = fence_denial;
+			conflicts.push_back(conflict);
+			continue;
+		}
 		if (staged->after_exists) {
 			write_ok = _stage_write_disk(staged->absolute, staged->after_text, staged->bom, failure);
 		} else if (FileAccess::exists(staged->absolute)) {
