@@ -213,26 +213,64 @@ bool sandbox_is_engine_mutation(const String &p_tool_name) {
 	return false;
 }
 
+static String _engine_action_of(const String &p_tool, const Dictionary &p_args) {
+	if (p_args.has("action")) {
+		return String(p_args["action"]).strip_edges().to_lower();
+	}
+	// Mirror each tool's own default: guessing here would reject a call the tool
+	// would have run as a read.
+	if (p_tool == "project.input" || p_tool == "project.autoload" || p_tool == "project.plugin" ||
+			p_tool == "export.preset") {
+		return "list";
+	}
+	if (p_tool == "engine.settings") {
+		return "get";
+	}
+	if (p_tool == "engine.object") {
+		return "call";
+	}
+	if (p_tool == "project.setting") {
+		return "set";
+	}
+	return String();
+}
+
+static bool _engine_action_is_read(const String &p_tool, const String &p_action) {
+	if (p_tool == "project.input" || p_tool == "project.autoload") {
+		return p_action == "list" || p_action == "get";
+	}
+	if (p_tool == "project.plugin" || p_tool == "export.preset") {
+		return p_action == "list";
+	}
+	if (p_tool == "engine.settings") {
+		return p_action == "get" || p_action == "list";
+	}
+	if (p_tool == "engine.object") {
+		return p_action == "list" || p_action == "inspect" || p_action == "get";
+	}
+	return false;
+}
+
 String sandbox_engine_denial(const SandboxPolicy &p_policy, const String &p_tool_name, const Dictionary &p_args) {
 	if (p_policy.allows_project_writes()) {
 		return String();
 	}
+	const String action = _engine_action_of(p_tool_name, p_args);
 	if (sandbox_is_engine_mutation(p_tool_name)) {
-		return vformat("[sandbox: %s is frozen in %s mode]", p_tool_name, sandbox_mode_name(p_policy.mode));
+		if (_engine_action_is_read(p_tool_name, action)) {
+			return String();
+		}
+		return vformat("[sandbox: %s action '%s' is frozen in %s mode] reading the same surface stays available through its list/get actions",
+				p_tool_name, action, sandbox_mode_name(p_policy.mode));
 	}
-	// The generic engine tools are the broadest surface in the toolset: one name
-	// covers reads and writes. Leave the read actions, refuse the rest.
+	// engine.call has no read variant: every call can change state.
 	if (p_tool_name == "engine.call") {
 		return vformat("[sandbox: engine.call is frozen in %s mode] an engine call carries no read-only contract; inspect state with engine.object action=inspect or action=get",
 				sandbox_mode_name(p_policy.mode));
 	}
 	if (p_tool_name == "engine.object") {
-		const String action = String(p_args.get("action", "call")).strip_edges().to_lower();
-		static const char *const kReadOnlyActions[] = { "list", "inspect", "get" };
-		for (size_t i = 0; i < sizeof(kReadOnlyActions) / sizeof(kReadOnlyActions[0]); i++) {
-			if (action == kReadOnlyActions[i]) {
-				return String();
-			}
+		if (_engine_action_is_read(p_tool_name, action)) {
+			return String();
 		}
 		return vformat("[sandbox: engine.object action '%s' is frozen in %s mode] only list, inspect and get are allowed",
 				action, sandbox_mode_name(p_policy.mode));

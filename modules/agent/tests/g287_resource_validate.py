@@ -176,6 +176,21 @@ def run(exe: Path, timeout: float) -> None:
         engine_call = client.tool("engine.call", {"class": "EditorInterface", "method": "get_editor_theme"})
         check("read_only refuses engine.call", engine_call.get("code") == "sandbox_denied",
               engine_call.get("code"))
+        input_list = client.tool("project.input", {"action": "list"})
+        check("read_only keeps project.input list", input_list.get("code") != "sandbox_denied",
+              input_list.get("code"))
+        input_set = client.tool("project.input", {
+            "action": "set",
+            "name": "g287_jump",
+            "events": [{"type": "key", "key": 32}],
+        })
+        check("read_only refuses project.input set", input_set.get("code") == "sandbox_denied",
+              input_set.get("code"))
+        settings_get = client.tool("engine.settings", {
+            "action": "get", "scope": "project", "key": "application/config/name",
+        })
+        check("read_only keeps engine.settings get", settings_get.get("code") != "sandbox_denied",
+              settings_get.get("code"))
     finally:
         client.close()
         _stop(proc, log)

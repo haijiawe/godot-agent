@@ -70,21 +70,37 @@ ToolResult tool_sandbox_status(ToolContext &p_ctx) {
 		}
 	}
 	data["frozen_engine_tools"] = frozen;
-	// Tools that are only partially frozen: the read actions survive, the write
-	// actions do not. Spelled out so a model does not retry blind.
-	Dictionary partial;
+	// Each guarded tool keeps its read actions. Spelling them out is what stops
+	// a model from believing the whole surface is gone in read_only.
+	Dictionary kept;
 	if (!policy.allows_project_writes()) {
-		Array object_actions;
-		object_actions.push_back("create");
-		object_actions.push_back("attach");
-		object_actions.push_back("set");
-		object_actions.push_back("call");
-		Array call;
-		call.push_back("all actions");
-		partial["engine.object"] = object_actions;
-		partial["engine.call"] = call;
+		Array list_or_get;
+		list_or_get.push_back("list");
+		list_or_get.push_back("get");
+		Array list_only;
+		list_only.push_back("list");
+		Array object_reads;
+		object_reads.push_back("list");
+		object_reads.push_back("inspect");
+		object_reads.push_back("get");
+		kept["project.input"] = list_or_get;
+		kept["project.autoload"] = list_or_get;
+		kept["project.plugin"] = list_only;
+		kept["export.preset"] = list_only;
+		kept["engine.settings"] = list_or_get;
+		kept["engine.object"] = object_reads;
 	}
-	data["frozen_engine_actions"] = partial;
+	data["engine_kept_actions"] = kept;
+	// Tools whose every action is frozen, for the same reason.
+	Array fully_frozen;
+	if (!policy.allows_project_writes()) {
+		fully_frozen.push_back("engine.call");
+		fully_frozen.push_back("project.setting");
+		fully_frozen.push_back("export.run");
+		fully_frozen.push_back("script.run");
+		fully_frozen.push_back("engine.build");
+	}
+	data["frozen_engine_all_actions"] = fully_frozen;
 	data["writable"] = policy.allows_project_writes();
 	return ToolResult::success(data);
 }
