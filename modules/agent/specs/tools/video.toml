@@ -1,0 +1,67 @@
+# video.* 工具契约。
+schema = 1
+
+[[tool]]
+name = "video.query"
+summary = "Read a VideoStreamPlayer in the edited scene: stream path, autoplay, loop, volume, bus, speed and playback state"
+capability = "scene.read"
+tier = "T1"
+thread = "main"
+header = "video/video_tools.h"
+impl = "tool_video_query"
+
+[[tool.params]]
+name = "node"
+type = "string"
+description = "node path relative to the scene root; omit to match the first VideoStreamPlayer"
+
+[[tool]]
+name = "video.mutate"
+summary = "Set the stream and playback properties of a VideoStreamPlayer: autoplay, loop, volume, paused, speed, expand and bus"
+capability = "scene.write"
+tier = "T2"
+thread = "main"
+undo = true
+editor_only = true
+header = "video/video_tools.h"
+impl = "tool_video_mutate"
+
+[[tool.params]]
+name = "node"
+type = "string"
+description = "node path relative to the scene root; omit to match the first VideoStreamPlayer"
+
+[[tool.params]]
+name = "stream"
+type = "string"
+description = "res:// path of a VideoStream resource; empty string clears the stream"
+
+[[tool.params]]
+name = "autoplay"
+type = "bool"
+
+[[tool.params]]
+name = "loop"
+type = "bool"
+
+[[tool.params]]
+name = "volume"
+type = "float"
+description = "0..1 linear volume"
+
+[[tool.params]]
+name = "paused"
+type = "bool"
+
+[[tool.params]]
+name = "speed_scale"
+type = "float"
+
+[[tool.params]]
+name = "expand"
+type = "bool"
+
+[[tool.params]]
+name = "bus"
+type = "string"
+description = "audio bus name, e.g. Master"

@@ -12,6 +12,7 @@
 #include "editor/editor_ui_tools.h"
 #include "editor/editor_view_tools.h"
 #include "engine/engine_tools.h"
+#include "font/font_tools.h"
 #include "llm/subagent_tools.h"
 #include "localization/localization_tools.h"
 #include "logs/log_tools.h"
@@ -35,6 +36,8 @@
 #include "task/task_tools.h"
 #include "theme/theme_tools.h"
 #include "tilemap/tilemap_tools.h"
+#include "ui/ui_layout.h"
+#include "video/video_tools.h"
 #include "workspace/changes_tools.h"
 #include "workspace/code_service.h"
 #include "workspace/diagnostics.h"
@@ -1001,6 +1004,52 @@ void register_g0_tools(ToolRegistry &r_registry) {
 			ParamSpec("open_console", ParamType::BOOL, false).with_default(false),
 		};
 		def.fn = tool_engine_relaunch;
+		r_registry.add(def);
+	}
+	{
+		ToolDef def;
+		def.name = "font.query";
+		def.summary = "Read the import parameters of a font file (.ttf/.otf/.woff) so an agent can inspect antialiasing, hinting, MSDF and oversampling before changing them";
+		def.capability = "resource.read";
+		def.tier = "T1";
+		def.thread = "main";
+		def.params = {
+			ParamSpec("path", ParamType::STRING, true).with_description("res:// path of the font file, without the .import suffix"),
+		};
+		def.fn = tool_font_query;
+		r_registry.add(def);
+	}
+	{
+		ToolDef def;
+		def.name = "font.mutate";
+		def.summary = "Rewrite font import parameters in the .import sidecar and trigger a reimport so antialiasing, hinting, MSDF, oversampling and fallback settings actually take effect";
+		def.capability = "resource.write";
+		def.tier = "T2";
+		def.editor_only = true;
+		def.thread = "main";
+		def.params = {
+			ParamSpec("path", ParamType::STRING, true),
+			ParamSpec("params", ParamType::OBJECT, true).with_description("Import parameters to merge, e.g. {antialiasing:1,hinting:1,multichannel_signed_distance_field:true,msdf_pixel_range:8,msdf_size:128}"),
+		};
+		def.fn = tool_font_mutate;
+		r_registry.add(def);
+	}
+	{
+		ToolDef def;
+		def.name = "font.variant";
+		def.summary = "Create a FontVariation resource that derives from an existing font with embolden, spacing and OpenType feature overrides";
+		def.capability = "resource.write";
+		def.tier = "T2";
+		def.thread = "main";
+		def.params = {
+			ParamSpec("path", ParamType::STRING, true).with_description("res:// .tres path to write"),
+			ParamSpec("base", ParamType::STRING, true).with_description("res:// path of the base font resource"),
+			ParamSpec("embolden", ParamType::FLOAT, false).with_description("variation_embolden, e.g. 0.5 for a heavier look"),
+			ParamSpec("spacing_top", ParamType::INT, false),
+			ParamSpec("spacing_bottom", ParamType::INT, false),
+			ParamSpec("opentype", ParamType::OBJECT, false).with_description("OpenType feature map, e.g. {\"ss01\": true}"),
+		};
+		def.fn = tool_font_variant;
 		r_registry.add(def);
 	}
 	{
@@ -2410,6 +2459,59 @@ void register_g0_tools(ToolRegistry &r_registry) {
 			ParamSpec("base_version", ParamType::INT, false).with_range(1, 9223372036854775807),
 		};
 		def.fn = tool_gridmap_mutate;
+		r_registry.add(def);
+	}
+	{
+		ToolDef def;
+		def.name = "ui.layout";
+		def.summary = "Build a Control layout tree in one call: containers, anchors, sizes, text and resource properties, with parent/child ordering inside the batch";
+		def.capability = "scene.write";
+		def.tier = "T2";
+		def.undo = true;
+		def.dry_run = true;
+		def.editor_only = true;
+		def.thread = "main";
+		def.params = {
+			ParamSpec("parent", ParamType::STRING, false).with_description("existing node path relative to the scene root; omit to attach everything to the root"),
+			ParamSpec("nodes", ParamType::ARRAY, true).with_description("ordered array of {name,type,parent?,anchor?,size?,offset?,text?,properties?}; type is any Control class such as Control/Panel/VBoxContainer/HBoxContainer/GridContainer/MarginContainer/Button/Label; anchor accepts full_rect/top_wide/bottom_wide/left_wide/right_wide/hcenter_wide/vcenter_wide/center/top_left/top_right/bottom_left/bottom_right; parent names an earlier entry in the same array to nest; properties are set verbatim and res:// strings are loaded when the target property is a Resource"),
+		};
+		def.fn = tool_ui_layout;
+		r_registry.add(def);
+	}
+	{
+		ToolDef def;
+		def.name = "video.query";
+		def.summary = "Read a VideoStreamPlayer in the edited scene: stream path, autoplay, loop, volume, bus, speed and playback state";
+		def.capability = "scene.read";
+		def.tier = "T1";
+		def.thread = "main";
+		def.params = {
+			ParamSpec("node", ParamType::STRING, false).with_description("node path relative to the scene root; omit to match the first VideoStreamPlayer"),
+		};
+		def.fn = tool_video_query;
+		r_registry.add(def);
+	}
+	{
+		ToolDef def;
+		def.name = "video.mutate";
+		def.summary = "Set the stream and playback properties of a VideoStreamPlayer: autoplay, loop, volume, paused, speed, expand and bus";
+		def.capability = "scene.write";
+		def.tier = "T2";
+		def.undo = true;
+		def.editor_only = true;
+		def.thread = "main";
+		def.params = {
+			ParamSpec("node", ParamType::STRING, false).with_description("node path relative to the scene root; omit to match the first VideoStreamPlayer"),
+			ParamSpec("stream", ParamType::STRING, false).with_description("res:// path of a VideoStream resource; empty string clears the stream"),
+			ParamSpec("autoplay", ParamType::BOOL, false),
+			ParamSpec("loop", ParamType::BOOL, false),
+			ParamSpec("volume", ParamType::FLOAT, false).with_description("0..1 linear volume"),
+			ParamSpec("paused", ParamType::BOOL, false),
+			ParamSpec("speed_scale", ParamType::FLOAT, false),
+			ParamSpec("expand", ParamType::BOOL, false),
+			ParamSpec("bus", ParamType::STRING, false).with_description("audio bus name, e.g. Master"),
+		};
+		def.fn = tool_video_mutate;
 		r_registry.add(def);
 	}
 	{

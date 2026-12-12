@@ -35,6 +35,8 @@ env_agent.add_source_files(env.modules_sources, "runtime/*.cpp")
 env_agent.add_source_files(env.modules_sources, "llm/*.cpp")
 env_agent.add_source_files(env.modules_sources, "external/*.cpp")
 env_agent.add_source_files(env.modules_sources, "ui/*.cpp")
+env_agent.add_source_files(env.modules_sources, "font/*.cpp")
+env_agent.add_source_files(env.modules_sources, "video/*.cpp")
 env_agent.add_source_files(env.modules_sources, "plugins/*.cpp")
 env_agent.add_source_files(env.modules_sources, "sandbox/*.cpp")
 

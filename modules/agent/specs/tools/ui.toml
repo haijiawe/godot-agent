@@ -1,0 +1,25 @@
+# ui.* 工具契约。
+schema = 1
+
+[[tool]]
+name = "ui.layout"
+summary = "Build a Control layout tree in one call: containers, anchors, sizes, text and resource properties, with parent/child ordering inside the batch"
+capability = "scene.write"
+tier = "T2"
+thread = "main"
+undo = true
+dry_run = true
+editor_only = true
+header = "ui/ui_layout.h"
+impl = "tool_ui_layout"
+
+[[tool.params]]
+name = "parent"
+type = "string"
+description = "existing node path relative to the scene root; omit to attach everything to the root"
+
+[[tool.params]]
+name = "nodes"
+type = "array"
+required = true
+description = "ordered array of {name,type,parent?,anchor?,size?,offset?,text?,properties?}; type is any Control class such as Control/Panel/VBoxContainer/HBoxContainer/GridContainer/MarginContainer/Button/Label; anchor accepts full_rect/top_wide/bottom_wide/left_wide/right_wide/hcenter_wide/vcenter_wide/center/top_left/top_right/bottom_left/bottom_right; parent names an earlier entry in the same array to nest; properties are set verbatim and res:// strings are loaded when the target property is a Resource"

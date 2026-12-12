@@ -1,0 +1,78 @@
+# font.* 工具契约。
+schema = 1
+
+[[tool]]
+name = "font.query"
+summary = "Read the import parameters of a font file (.ttf/.otf/.woff) so an agent can inspect antialiasing, hinting, MSDF and oversampling before changing them"
+capability = "resource.read"
+tier = "T1"
+thread = "main"
+header = "font/font_tools.h"
+impl = "tool_font_query"
+
+[[tool.params]]
+name = "path"
+type = "string"
+required = true
+description = "res:// path of the font file, without the .import suffix"
+
+[[tool]]
+name = "font.mutate"
+summary = "Rewrite font import parameters in the .import sidecar and trigger a reimport so antialiasing, hinting, MSDF, oversampling and fallback settings actually take effect"
+capability = "resource.write"
+tier = "T2"
+thread = "main"
+undo = false
+editor_only = true
+header = "font/font_tools.h"
+impl = "tool_font_mutate"
+
+[[tool.params]]
+name = "path"
+type = "string"
+required = true
+
+[[tool.params]]
+name = "params"
+type = "object"
+required = true
+description = "Import parameters to merge, e.g. {antialiasing:1,hinting:1,multichannel_signed_distance_field:true,msdf_pixel_range:8,msdf_size:128}"
+
+[[tool]]
+name = "font.variant"
+summary = "Create a FontVariation resource that derives from an existing font with embolden, spacing and OpenType feature overrides"
+capability = "resource.write"
+tier = "T2"
+thread = "main"
+header = "font/font_tools.h"
+impl = "tool_font_variant"
+
+[[tool.params]]
+name = "path"
+type = "string"
+required = true
+description = "res:// .tres path to write"
+
+[[tool.params]]
+name = "base"
+type = "string"
+required = true
+description = "res:// path of the base font resource"
+
+[[tool.params]]
+name = "embolden"
+type = "float"
+description = "variation_embolden, e.g. 0.5 for a heavier look"
+
+[[tool.params]]
+name = "spacing_top"
+type = "int"
+
+[[tool.params]]
+name = "spacing_bottom"
+type = "int"
+
+[[tool.params]]
+name = "opentype"
+type = "object"
+description = "OpenType feature map, e.g. {\"ss01\": true}"
