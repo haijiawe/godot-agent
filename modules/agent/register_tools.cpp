@@ -4,6 +4,7 @@
 
 #include "animation/animation_tools.h"
 #include "animation/sprite_frames_tools.h"
+#include "asset/procedural_tools.h"
 #include "asset/resource_ref_tools.h"
 #include "audio/audio_tools.h"
 #include "debug/debug_tools.h"
@@ -434,6 +435,30 @@ void register_g0_tools(ToolRegistry &r_registry) {
 	}
 	{
 		ToolDef def;
+		def.name = "image.generate";
+		def.summary = "Generate a tileable texture procedurally (bricks, checker, gradient, stars, tiles, stripes, clouds, noise) and save it as a PNG the project can import";
+		def.capability = "resource.write";
+		def.tier = "T2";
+		def.dry_run = true;
+		def.thread = "main";
+		def.params = {
+			ParamSpec("kind", ParamType::STRING, false).with_default("bricks").with_enum({ "bricks", "checker", "gradient", "stars", "tiles", "stripes", "clouds", "noise" }),
+			ParamSpec("width", ParamType::INT, false).with_default(512).with_range(8, 2048),
+			ParamSpec("height", ParamType::INT, false).with_default(512).with_range(8, 2048).with_description("defaults to width when omitted"),
+			ParamSpec("cell", ParamType::INT, false).with_default(32).with_range(2, 512).with_description("brick width is 2*cell; brick height and checker/tile size are cell"),
+			ParamSpec("seed", ParamType::INT, false).with_default(0),
+			ParamSpec("colors", ParamType::ARRAY, false).with_description("1..4 color strings such as \"#8a5a44\"; kinds use one or two colors"),
+			ParamSpec("path", ParamType::STRING, false).with_description("res:// .png path; defaults to res://art/<kind>.png"),
+			ParamSpec("save", ParamType::BOOL, false).with_default(true),
+			ParamSpec("overwrite", ParamType::BOOL, false).with_default(false),
+			ParamSpec("include_preview", ParamType::BOOL, false).with_default(true),
+			ParamSpec("max_size", ParamType::INT, false).with_default(384).with_range(64, 1024),
+		};
+		def.fn = tool_image_generate;
+		r_registry.add(def);
+	}
+	{
+		ToolDef def;
 		def.name = "audio.query";
 		def.summary = "Read audio buses, per-send gain, effect chains, custom DSP parameters and the project default bus layout; action=save/load writes an AudioBusLayout file";
 		def.capability = "resource.write";
@@ -481,6 +506,30 @@ void register_g0_tools(ToolRegistry &r_registry) {
 			ParamSpec("operations", ParamType::ARRAY, true),
 		};
 		def.fn = tool_audio_mutate;
+		r_registry.add(def);
+	}
+	{
+		ToolDef def;
+		def.name = "audio.generate";
+		def.summary = "Synthesize a short sound effect (coin, jump, hit, explode, laser, powerup, click, step, wave, noise) into an AudioStreamWAV .tres or a plain .wav";
+		def.capability = "resource.write";
+		def.tier = "T2";
+		def.dry_run = true;
+		def.thread = "main";
+		def.params = {
+			ParamSpec("kind", ParamType::STRING, false).with_default("coin").with_enum({ "coin", "jump", "hit", "explode", "laser", "powerup", "click", "step", "wave", "noise" }),
+			ParamSpec("duration_ms", ParamType::INT, false).with_default(300).with_range(10, 5000),
+			ParamSpec("pitch", ParamType::FLOAT, false).with_default(440.0f).with_description("base frequency in Hz; the kind decides how it sweeps"),
+			ParamSpec("volume", ParamType::FLOAT, false).with_default(0.8f),
+			ParamSpec("mix_rate", ParamType::INT, false).with_default(44100).with_range(8000, 48000),
+			ParamSpec("loop", ParamType::BOOL, false).with_default(false),
+			ParamSpec("format", ParamType::STRING, false).with_default("tres").with_enum({ "tres", "wav" }),
+			ParamSpec("path", ParamType::STRING, false).with_description("res:// path; extension must match format; defaults to res://audio/<kind>.tres"),
+			ParamSpec("seed", ParamType::INT, false).with_default(7),
+			ParamSpec("save", ParamType::BOOL, false).with_default(true),
+			ParamSpec("overwrite", ParamType::BOOL, false).with_default(false),
+		};
+		def.fn = tool_audio_generate;
 		r_registry.add(def);
 	}
 	{

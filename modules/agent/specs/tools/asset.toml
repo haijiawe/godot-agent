@@ -481,3 +481,79 @@ required = true
 name = "force"
 type = "bool"
 default = false
+
+[[tool]]
+name = "image.generate"
+summary = "Generate a tileable texture procedurally (bricks, checker, gradient, stars, tiles, stripes, clouds, noise) and save it as a PNG the project can import"
+capability = "resource.write"
+tier = "T2"
+thread = "main"
+dry_run = true
+header = "asset/procedural_tools.h"
+impl = "tool_image_generate"
+
+[[tool.params]]
+name = "kind"
+type = "string"
+default = "bricks"
+enum = ["bricks", "checker", "gradient", "stars", "tiles", "stripes", "clouds", "noise"]
+
+[[tool.params]]
+name = "width"
+type = "int"
+default = 512
+min = 8
+max = 2048
+
+[[tool.params]]
+name = "height"
+type = "int"
+default = 512
+min = 8
+max = 2048
+description = "defaults to width when omitted"
+
+[[tool.params]]
+name = "cell"
+type = "int"
+default = 32
+min = 2
+max = 512
+description = "brick width is 2*cell; brick height and checker/tile size are cell"
+
+[[tool.params]]
+name = "seed"
+type = "int"
+default = 0
+
+[[tool.params]]
+name = "colors"
+type = "array"
+description = "1..4 color strings such as \"#8a5a44\"; kinds use one or two colors"
+
+[[tool.params]]
+name = "path"
+type = "string"
+description = "res:// .png path; defaults to res://art/<kind>.png"
+
+[[tool.params]]
+name = "save"
+type = "bool"
+default = true
+
+[[tool.params]]
+name = "overwrite"
+type = "bool"
+default = false
+
+[[tool.params]]
+name = "include_preview"
+type = "bool"
+default = true
+
+[[tool.params]]
+name = "max_size"
+type = "int"
+default = 384
+min = 64
+max = 1024

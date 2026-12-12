@@ -87,3 +87,75 @@ impl = "tool_audio_mutate"
 name = "operations"
 type = "array"
 required = true
+
+[[tool]]
+name = "audio.generate"
+summary = "Synthesize a short sound effect (coin, jump, hit, explode, laser, powerup, click, step, wave, noise) into an AudioStreamWAV .tres or a plain .wav"
+capability = "resource.write"
+tier = "T2"
+thread = "main"
+dry_run = true
+header = "asset/procedural_tools.h"
+impl = "tool_audio_generate"
+
+[[tool.params]]
+name = "kind"
+type = "string"
+default = "coin"
+enum = ["coin", "jump", "hit", "explode", "laser", "powerup", "click", "step", "wave", "noise"]
+
+[[tool.params]]
+name = "duration_ms"
+type = "int"
+default = 300
+min = 10
+max = 5000
+
+[[tool.params]]
+name = "pitch"
+type = "float"
+default = 440.0
+description = "base frequency in Hz; the kind decides how it sweeps"
+
+[[tool.params]]
+name = "volume"
+type = "float"
+default = 0.8
+
+[[tool.params]]
+name = "mix_rate"
+type = "int"
+default = 44100
+min = 8000
+max = 48000
+
+[[tool.params]]
+name = "loop"
+type = "bool"
+default = false
+
+[[tool.params]]
+name = "format"
+type = "string"
+default = "tres"
+enum = ["tres", "wav"]
+
+[[tool.params]]
+name = "path"
+type = "string"
+description = "res:// path; extension must match format; defaults to res://audio/<kind>.tres"
+
+[[tool.params]]
+name = "seed"
+type = "int"
+default = 7
+
+[[tool.params]]
+name = "save"
+type = "bool"
+default = true
+
+[[tool.params]]
+name = "overwrite"
+type = "bool"
+default = false
