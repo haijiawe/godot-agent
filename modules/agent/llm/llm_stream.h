@@ -13,10 +13,12 @@
 //   主线程只通过 begin()/cancel() 发命令，通过 poll()/take_deltas()/
 //   get_phase() 读状态；所有共享状态由 state_mutex 保护。这样模型调用
 //   再慢也不会占住编辑器主线程，也不再需要"每帧 poll 一次"来推进网络。
-//   HTTPClient 在 begin() 里由主线程创建并 connect_to_host()，worker 启动后
-//   只由 worker 轮询/读取/关闭；主线程不再访问它，cancel() 也要先 join
-//   worker 才 close()——这是所有权移交，不是跨线程并发访问。
+//   HTTPClient 在 begin() 里由主线程创建；connect_to_host() 与随后的轮询、
+//   读取、关闭全部由 worker 线程负责。慢 DNS 或不可达网关因此不会冻结编辑器。
+//   主线程不再访问它，cancel() 也要先 join worker 才 close()——这是所有权
+//   移交，不是跨线程并发访问。
 
+#include "core/crypto/crypto.h"
 #include "core/io/http_client.h"
 #include "core/os/thread.h"
 #include "core/string/ustring.h"
@@ -101,6 +103,10 @@ private:
 	Phase phase = PHASE_IDLE;
 	Protocol protocol = PROTOCOL_OPENAI;
 	Ref<HTTPClient> client;
+	// connect_to_host() 参数由 begin() 填入，由 worker 线程在 _run() 开头使用。
+	String connect_host;
+	int connect_port = 0;
+	Ref<TLSOptions> connect_options;
 	Vector<LlmStreamDelta> deltas;
 	String error;
 	String body;

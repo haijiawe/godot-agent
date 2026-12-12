@@ -12641,7 +12641,7 @@ void AgentDock::_refresh_chat_jobs(AgentHost *p_host) {
 	// inventing a scheduler the editor cannot honour while closed.
 	const Dictionary roster = p_host->llm_team_roster(p_host->chat_active_id());
 	const Array queue = roster.get("queue", Array());
-	for (int i = 0; i < queue.size() && i < 8; i++) {
+	for (int i = 0; i < queue.size(); i++) {
 		if (queue[i].get_type() != Variant::DICTIONARY) {
 			continue;
 		}
@@ -12650,6 +12650,8 @@ void AgentDock::_refresh_chat_jobs(AgentHost *p_host) {
 		if (!entry.has("status") || String(entry.get("status", "")).is_empty()) {
 			entry["status"] = "queued";
 		}
+		// The chip reports the real backlog; the popup still lists the first
+		// rows only, otherwise a long queue would grow past the screen.
 		chat_jobs_items.push_back(entry);
 	}
 	const int queued = chat_jobs_items.size() - running;
@@ -12677,7 +12679,9 @@ void AgentDock::_rebuild_chat_jobs_rows() {
 		chat_jobs_rows->remove_child(child);
 		child->queue_free();
 	}
-	for (int i = 0; i < chat_jobs_items.size(); i++) {
+	// The chip carries the true backlog; the popup keeps a readable height.
+	const int shown_limit = 12;
+	for (int i = 0; i < MIN(chat_jobs_items.size(), shown_limit); i++) {
 		const Dictionary item = chat_jobs_items[i];
 		const String group = String(item.get("group", "running"));
 		const String previous_group = i == 0 ? String() : String(Dictionary(chat_jobs_items[i - 1]).get("group", "running"));
@@ -12736,6 +12740,15 @@ void AgentDock::_rebuild_chat_jobs_rows() {
 		progress->set_mouse_filter(Control::MOUSE_FILTER_IGNORE);
 		line->add_child(progress);
 	}
+	if (chat_jobs_items.size() > shown_limit) {
+		Label *more = memnew(Label);
+		more->set_name("ChatJobsMore");
+		more->set_text(vformat(TTR("+%d more"), chat_jobs_items.size() - shown_limit));
+		more->add_theme_font_size_override("font_size", 10);
+		more->add_theme_color_override("font_color", kAgentMuted);
+		more->set_mouse_filter(Control::MOUSE_FILTER_IGNORE);
+		chat_jobs_rows->add_child(more);
+	}
 }
 
 void AgentDock::_toggle_chat_jobs_popup() {
@@ -12758,7 +12771,7 @@ void AgentDock::_place_chat_jobs_popup() {
 		return;
 	}
 	const Rect2 viewport_rect = get_viewport_rect();
-	const int rows = MAX(1, chat_jobs_items.size());
+	const int rows = MAX(1, MIN(chat_jobs_items.size(), 12));
 	int width = 300;
 	int height = 30 + rows * 24 + 14;
 	height = MIN(height, MAX(90, int(viewport_rect.size.y) - 24));

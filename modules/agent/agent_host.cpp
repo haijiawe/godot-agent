@@ -3394,7 +3394,12 @@ Dictionary AgentHost::llm_upsert_provider(const Dictionary &p_profile) {
 	}
 	storage[route] = profile;
 	settings->set_setting("agent/llm/providers", storage);
-	const bool activate = !p_profile.has("activate") || bool(p_profile.get("activate", false));
+	Dictionary status = _profile_status(profile, route);
+	const bool requested_active = !p_profile.has("activate") || bool(p_profile.get("activate", false));
+	// Saving a profile that cannot route must not steal the global route: the
+	// next send would be blocked and the user would have to pick the old
+	// provider back by hand.
+	const bool activate = requested_active && bool(status.get("routable", false));
 	if (activate) {
 		settings->set_setting("agent/llm/active_route", route);
 		Dictionary options = _profile_options(profile, route);
@@ -3419,9 +3424,10 @@ Dictionary AgentHost::llm_upsert_provider(const Dictionary &p_profile) {
 			}
 		}
 	}
-	Dictionary status = _profile_status(profile, route);
 	status["ok"] = true;
 	status["code"] = err::OK;
+	status["activated"] = activate;
+	status["activate_requested"] = requested_active;
 #ifdef TOOLS_ENABLED
 	_refresh_dock();
 #endif
@@ -3478,6 +3484,16 @@ Dictionary AgentHost::llm_set_active_route(const String &p_route) {
 		data["route"] = route;
 		return ToolResult::failure(err::NOT_FOUND, "provider route was not found", data).to_dictionary();
 	}
+	Dictionary status = _profile_status(Dictionary(storage[route]), route);
+	// Activating a profile that cannot route would block every unpinned chat on
+	// the next send; refuse here and let the caller explain why.
+	if (!bool(status.get("routable", false))) {
+		status["ok"] = false;
+		status["code"] = "precondition_failed";
+		status["active"] = _active_route_of(settings);
+		status["message"] = status.get("reason", "Provider cannot route yet");
+		return status;
+	}
 	settings->set_setting("agent/llm/active_route", route);
 	Dictionary options = _profile_options(Dictionary(storage[route]), route);
 	Dictionary merged = llm_config_cache.duplicate(true);
@@ -3506,7 +3522,6 @@ Dictionary AgentHost::llm_set_active_route(const String &p_route) {
 			}
 		}
 	}
-	Dictionary status = _profile_status(Dictionary(storage[route]), route);
 	status["ok"] = true;
 	status["code"] = err::OK;
 	status["active"] = route;

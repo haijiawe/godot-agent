@@ -57,13 +57,10 @@ Error LlmStream::begin(const String &p_url, const PackedStringArray &p_headers, 
 		// core/crypto 的 CA 表），所以这里不需要用户提供证书。
 		tls_options = TLSOptions::client();
 	}
-
-	Error err = client->connect_to_host(host, port, tls_options);
-	if (err != OK) {
-		std::lock_guard<std::recursive_mutex> lock(state_mutex);
-		_fail(TTR("Failed to connect to %s:%d (error %d)").replace("%s", host).replace("%d", itos(port)).replace("%d", itos(err)));
-		return err;
-	}
+	// connect_to_host() 在 worker 线程里执行（见 _run），这里只移交参数。
+	connect_host = host;
+	connect_port = port;
+	connect_options = tls_options;
 
 	request_headers.clear();
 	for (int i = 0; i < p_headers.size(); i++) {
@@ -117,6 +114,24 @@ void LlmStream::_thread_entry(void *p_user) {
 }
 
 void LlmStream::_run() {
+	// DNS and the TCP connect block; running them here keeps a slow or
+	// unreachable gateway from freezing the editor while the user waits.
+	Error connect_error = OK;
+	{
+		std::lock_guard<std::recursive_mutex> lock(state_mutex);
+		if (client.is_null()) {
+			_fail(TTR("Failed to create HTTPClient (is this build missing a network driver?)"));
+			connect_error = ERR_UNAVAILABLE;
+		} else {
+			connect_error = client->connect_to_host(connect_host, connect_port, connect_options);
+			if (connect_error != OK) {
+				_fail(vformat(TTR("Failed to connect to %s:%d (error %d)"), connect_host, connect_port, int(connect_error)));
+			}
+		}
+	}
+	if (connect_error != OK) {
+		return;
+	}
 	while (!cancel_requested.load(std::memory_order_relaxed)) {
 		if (!is_active()) {
 			break;
