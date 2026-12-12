@@ -15523,7 +15523,11 @@ void AgentDock::_build_execution_stage(VBoxContainer *p_parent) {
 	stage_style->set_border_width(SIDE_LEFT, 2);
 	stage_style->set_border_color(kAgentBorder);
 	execution_stage->add_theme_style_override("panel", stage_style);
-	p_parent->add_child(execution_stage);
+	// The stage was a recap strip pinned above the transcript. Now that the
+	// agent drives the editor directly, every step is already visible where it
+	// happens, so the strip only cost the chat its height. Keep the nodes alive
+	// (refresh paths still write to them) but leave them out of the tree.
+	(void)p_parent;
 
 	VBoxContainer *stage_box = memnew(VBoxContainer);
 	stage_box->set_name("ExecutionStageBox");
