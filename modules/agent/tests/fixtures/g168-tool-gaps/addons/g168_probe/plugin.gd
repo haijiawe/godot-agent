@@ -115,11 +115,14 @@ func _run() -> void:
 
 	# Layered policy metadata: shared baseline, bundle refs and exclusive owner
 	# tools must survive into team.roles, not only into the static C++ table.
+	# Counts follow the live role table: the shared baseline, bundles and
+	# allow-list grew after this probe was first written (asset lifecycle
+	# bundles, workspace.diagnostics, resource relocation).
 	var art_role := _find_role(policy, "art")
-	_check(int(art_role.get("shared_count", -1)) == 9, "art_shared_count", art_role)
-	_check(Array(art_role.get("shared", [])).size() == 9, "art_shared_list", art_role)
-	_check(int(art_role.get("bundle_count", 0)) == 23, "art_bundle_count", art_role)
-	_check(int(art_role.get("tool_count", 0)) == 45, "art_tool_count", art_role)
+	_check(int(art_role.get("shared_count", -1)) == 10, "art_shared_count", art_role)
+	_check(Array(art_role.get("shared", [])).size() == 10, "art_shared_list", art_role)
+	_check(int(art_role.get("bundle_count", 0)) == 24, "art_bundle_count", art_role)
+	_check(int(art_role.get("tool_count", 0)) == 50, "art_tool_count", art_role)
 	_check(int(art_role.get("exclusive_count", 0)) == 0, "art_exclusive_count", art_role)
 	var orch_role := _find_role(policy, "orchestrator")
 	_check(Array(orch_role.get("exclusive", [])).has("agent.spawn"), "orchestrator_exclusive_agent", orch_role)
