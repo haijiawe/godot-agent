@@ -824,7 +824,7 @@ void register_g0_tools(ToolRegistry &r_registry) {
 	{
 		ToolDef def;
 		def.name = "editor.ui_act";
-		def.summary = "Press a button, activate a menu item or answer an editor dialog by path or unique label";
+		def.summary = "Press a button, activate a menu item, open a context menu, type a key, scroll a list or answer an editor dialog by path or unique label";
 		def.capability = "editor.control";
 		def.tier = "T3";
 		def.dry_run = true;
@@ -832,7 +832,7 @@ void register_g0_tools(ToolRegistry &r_registry) {
 		def.thread = "main";
 		def.params = {
 			ParamSpec("action", ParamType::STRING, false).with_default("press"),
-			ParamSpec("target", ParamType::STRING, true),
+			ParamSpec("target", ParamType::STRING, false),
 			ParamSpec("value", ParamType::STRING, false).with_default(""),
 		};
 		def.fn = tool_editor_ui_act;

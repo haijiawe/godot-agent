@@ -340,7 +340,7 @@ default = 0.0
 
 [[tool]]
 name = "editor.ui_act"
-summary = "Press a button, activate a menu item or answer an editor dialog by path or unique label"
+summary = "Press a button, activate a menu item, open a context menu, type a key, scroll a list or answer an editor dialog by path or unique label"
 capability = "editor.control"
 tier = "T3"
 thread = "main"
@@ -357,7 +357,6 @@ default = "press"
 [[tool.params]]
 name = "target"
 type = "string"
-required = true
 
 [[tool.params]]
 name = "value"

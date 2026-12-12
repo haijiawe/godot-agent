@@ -11,10 +11,16 @@
 #include "scene/gui/item_list.h"
 #include "scene/gui/label.h"
 #include "scene/gui/line_edit.h"
+#include "core/input/input_enums.h"
+#include "core/input/input_event.h"
+#include "core/os/keyboard.h"
+#include "core/os/os.h"
 #include "scene/gui/menu_bar.h"
 #include "scene/gui/menu_button.h"
 #include "scene/gui/option_button.h"
 #include "scene/gui/popup_menu.h"
+#include "scene/gui/scroll_bar.h"
+#include "scene/gui/scroll_container.h"
 #include "scene/gui/tab_bar.h"
 #include "scene/gui/text_edit.h"
 #include "scene/gui/tree.h"
@@ -136,11 +142,23 @@ void _collect_all_controls(LocalVector<Control *> &r_out) {
 	}
 }
 
+void _collect_visible_popups(LocalVector<PopupMenu *> &r_out) {
+	// PopupMenu derives from Window, not Control, so it is reached through the
+	// window pass rather than the control pass.
+	LocalVector<Node *> nodes;
+	_collect_all_ui_nodes(nodes);
+	for (Node *node : nodes) {
+		PopupMenu *popup = Object::cast_to<PopupMenu>(node);
+		if (popup != nullptr && popup->is_visible()) {
+			r_out.push_back(popup);
+		}
+	}
+}
+
 String _node_text(Node *p_node) {
 	if (p_node == nullptr) {
 		return String();
-	}
-	if (Button *button = Object::cast_to<Button>(p_node)) {
+	}	if (Button *button = Object::cast_to<Button>(p_node)) {
 		const String text = button->get_text().strip_edges();
 		if (!text.is_empty()) {
 			return text;
@@ -753,7 +771,7 @@ ToolResult tool_editor_ui_query(ToolContext &p_ctx) {
 	int matched = 0;
 	bool truncated = false;
 	for (Node *node : nodes) {
-		if (action == "dialogs" && Object::cast_to<AcceptDialog>(node) == nullptr) {
+		if (action == "dialogs" && Object::cast_to<AcceptDialog>(node) == nullptr && Object::cast_to<PopupMenu>(node) == nullptr) {
 			continue;
 		}
 		if (visible_only && !_node_visible(node)) {
@@ -1011,21 +1029,301 @@ ToolResult tool_editor_ui_act(ToolContext &p_ctx) {
 	const String action = String(p_ctx.args.get("action", "press")).strip_edges();
 	const String target_text = String(p_ctx.args.get("target", "")).strip_edges();
 	const String value = String(p_ctx.args.get("value", "")).strip_edges();
-	if (action != "press" && action != "menu" && action != "menubar" && action != "dialog") {
+	if (action != "press" && action != "menu" && action != "menubar" && action != "dialog" &&
+			action != "context" && action != "key" && action != "scroll") {
 		Dictionary data;
 		Array supported;
 		supported.push_back("press");
 		supported.push_back("menu");
 		supported.push_back("menubar");
 		supported.push_back("dialog");
+		supported.push_back("context");
+		supported.push_back("key");
+		supported.push_back("scroll");
 		data["supported"] = supported;
 		return _invalid("unknown editor.ui_act action", data);
 	}
+
+	if (action == "key") {
+		// Typed input: editor shortcuts are only reachable through real key events.
+		// The value is a Godot key name, optionally with Ctrl/Shift/Alt/Meta prefixes.
+		if (value.is_empty()) {
+			Dictionary data;
+			data["param"] = "value";
+			data["expected"] = "Return, Escape, Delete, F5, A, Ctrl+S ...";
+			return _invalid("editor.ui_act key needs a value", data);
+		}
+		bool ctrl = false;
+		bool shift = false;
+		bool alt = false;
+		bool meta = false;
+		Key keycode = Key::NONE;
+		const PackedStringArray parts = value.split("+");
+		for (int i = 0; i < parts.size(); i++) {
+			const String part = parts[i].strip_edges();
+			const String lower = part.to_lower();
+			if (lower == "ctrl" || lower == "control") {
+				ctrl = true;
+				continue;
+			}
+			if (lower == "shift") {
+				shift = true;
+				continue;
+			}
+			if (lower == "alt") {
+				alt = true;
+				continue;
+			}
+			if (lower == "meta" || lower == "cmd" || lower == "command") {
+				meta = true;
+				continue;
+			}
+			keycode = find_keycode(part);
+		}
+		if (keycode == Key::NONE && parts.size() == 1 && parts[0].length() == 1) {
+			keycode = (Key)parts[0].to_upper().unicode_at(0);
+		}
+		if (keycode == Key::NONE) {
+			Dictionary data;
+			data["value"] = value;
+			data["fix"] = "use a Godot key name such as Return, Escape, Delete, F1 or a single character";
+			return ToolResult::failure("not_found", "the key spec contains no key", data);
+		}
+		Control *focus = nullptr;
+		if (!target_text.is_empty()) {
+			UiTarget target = _find_control_target(target_text);
+			if (target.node != nullptr && !target.ambiguous) {
+				focus = Object::cast_to<Control>(target.node);
+			}
+		}
+		Dictionary data;
+		data["action"] = action;
+		data["value"] = value;
+		data["keycode"] = int64_t(keycode);
+		if (focus != nullptr) {
+			focus->grab_focus();
+			data["target"] = String(focus->get_path());
+		}
+		if (p_ctx.dry_run) {
+			data["dry_run"] = true;
+			data["would_press"] = true;
+			return ToolResult::success(data);
+		}
+		Viewport *viewport = focus != nullptr ? focus->get_viewport() : EditorNode::get_singleton()->get_tree()->get_root();
+		// A popup menu is its own Window: Escape only reaches it through that window,
+		// not through the editor's root viewport.
+		LocalVector<PopupMenu *> open_popups;
+		_collect_visible_popups(open_popups);
+		if (!open_popups.is_empty()) {
+			viewport = open_popups[0];
+		}
+		Ref<InputEventKey> event;
+		event.instantiate();
+		event->set_keycode(keycode);
+		event->set_physical_keycode(keycode);
+		event->set_ctrl_pressed(ctrl);
+		event->set_shift_pressed(shift);
+		event->set_alt_pressed(alt);
+		event->set_meta_pressed(meta);
+		event->set_pressed(true);
+		if (keycode > Key::NONE && keycode < (Key)128) {
+			event->set_unicode((char32_t)keycode);
+		}
+		viewport->push_input(event);
+		event->set_pressed(false);
+		viewport->push_input(event);
+		// Popups consume Escape inside their own window input path, which
+		// Viewport::push_input does not reach, so they are closed explicitly:
+		// Escape has to keep meaning "close the open menu".
+		if (keycode == Key::ESCAPE) {
+			for (PopupMenu *popup : open_popups) {
+				popup->hide();
+			}
+			data["closed_popups"] = int(open_popups.size());
+		}
+		data["applied"] = true;
+		return ToolResult::success(data);
+	}
+
 	if (target_text.is_empty()) {
 		Dictionary data;
 		data["param"] = "target";
 		data["expected"] = "a node path, control name or unique visible label from editor.ui_query";
 		return _invalid("editor.ui_act needs a target", data);
+	}
+
+	if (action == "context") {
+		// A real right click: the editor builds its context menu from the click
+		// itself, so the menu that opens is exactly the one a user would see.
+		UiTarget target = _find_control_target(target_text);
+		if (target.node == nullptr || target.ambiguous) {
+			return _target_failure(target, action);
+		}
+		Control *control = Object::cast_to<Control>(target.node);
+		if (control == nullptr) {
+			Dictionary data;
+			data["target"] = target_text;
+			data["type"] = target.node->get_class();
+			return ToolResult::failure("unsupported", "context needs a Control target", data);
+		}
+		if (Tree *tree = Object::cast_to<Tree>(control)) {
+			if (!value.is_empty()) {
+				TreeItem *item = _find_tree_item(tree->get_root(), value, 5000);
+				if (item == nullptr) {
+					Dictionary error;
+					error["value"] = value;
+					error["fix"] = "pass an exact row text or its index from editor.ui_query";
+					return ToolResult::failure("not_found", "no tree row matches the value", error);
+				}
+				tree->set_selected(item, 0);
+			}
+		} else if (ItemList *list = Object::cast_to<ItemList>(control)) {
+			if (!value.is_empty()) {
+				const int index = _item_list_index(list, value);
+				if (index >= 0) {
+					list->select(index);
+				}
+			}
+		}
+		Dictionary data;
+		data["action"] = action;
+		data["target"] = String(control->get_path());
+		data["value"] = value;
+		if (p_ctx.dry_run) {
+			data["dry_run"] = true;
+			data["would_right_click"] = true;
+			return ToolResult::success(data);
+		}
+		LocalVector<PopupMenu *> before;
+		_collect_visible_popups(before);
+		const Point2 point = control->get_global_rect().get_center();
+		Viewport *viewport = control->get_viewport();
+		Ref<InputEventMouseButton> press;
+		press.instantiate();
+		press->set_button_index(MouseButton::RIGHT);
+		press->set_pressed(true);
+		press->set_position(point);
+		press->set_global_position(point);
+		viewport->push_input(press);
+		Ref<InputEventMouseButton> release;
+		release.instantiate();
+		release->set_button_index(MouseButton::RIGHT);
+		release->set_pressed(false);
+		release->set_position(point);
+		release->set_global_position(point);
+		viewport->push_input(release);
+		LocalVector<PopupMenu *> after;
+		_collect_visible_popups(after);
+		Array opened;
+		for (PopupMenu *popup : after) {
+			bool existed = false;
+			for (PopupMenu *previous : before) {
+				if (previous == popup) {
+					existed = true;
+					break;
+				}
+			}
+			if (existed) {
+				continue;
+			}
+			Dictionary entry;
+			entry["path"] = String(popup->get_path());
+			entry["item_count"] = popup->get_item_count();
+			entry["items"] = _popup_items(popup);
+			opened.push_back(entry);
+		}
+		data["menus"] = opened;
+		data["applied"] = true;
+		return ToolResult::success(data);
+	}
+
+	if (action == "scroll") {
+		UiTarget target = _find_control_target(target_text);
+		if (target.node == nullptr || target.ambiguous) {
+			return _target_failure(target, action);
+		}
+		Control *control = Object::cast_to<Control>(target.node);
+		ScrollContainer *container = Object::cast_to<ScrollContainer>(control);
+		VScrollBar *scroll_bar = nullptr;
+		if (container != nullptr) {
+			scroll_bar = container->get_v_scroll_bar();
+		} else if (ItemList *list = Object::cast_to<ItemList>(control)) {
+			scroll_bar = list->get_v_scroll_bar();
+		}
+		if (scroll_bar == nullptr) {
+			// A Tree has no scrollbar object to write to; scrolling it means bringing
+			// the next row into view, which is what the wheel does for the user.
+			Tree *tree = Object::cast_to<Tree>(control);
+			if (tree != nullptr) {
+				TreeItem *selected = tree->get_selected();
+				TreeItem *next = selected != nullptr ? selected->get_next() : nullptr;
+				if (next == nullptr && selected != nullptr) {
+					next = selected->get_first_child();
+				}
+				if (next == nullptr && tree->get_root() != nullptr) {
+					next = tree->get_root()->get_first_child();
+				}
+				if (next == nullptr) {
+					Dictionary error;
+					error["target"] = target_text;
+					error["fix"] = "the tree has no rows to scroll through";
+					return ToolResult::failure("precondition_failed", "the tree is empty", error);
+				}
+				Dictionary data;
+				data["action"] = action;
+				data["target"] = String(control->get_path());
+				data["direction"] = value.is_empty() ? String("down") : value;
+				if (p_ctx.dry_run) {
+					data["dry_run"] = true;
+					data["would_scroll_to"] = next->get_text(0);
+					return ToolResult::success(data);
+				}
+				tree->scroll_to_item(next);
+				data["scrolled_to"] = next->get_text(0);
+				data["applied"] = true;
+				return ToolResult::success(data);
+			}
+			Dictionary error;
+			error["target"] = target_text;
+			error["type"] = control != nullptr ? control->get_class() : String();
+			error["supported"] = "ScrollContainer, ItemList";
+			return ToolResult::failure("unsupported", "scroll does not support this control type", error);
+		}
+		const String direction = value.is_empty() ? String("down") : value.strip_edges().to_lower();
+		double page = MAX(1.0, scroll_bar->get_page());
+		double target_value = scroll_bar->get_value();
+		if (direction == "up") {
+			target_value -= page / 4.0;
+		} else if (direction == "down") {
+			target_value += page / 4.0;
+		} else if (direction == "top") {
+			target_value = 0.0;
+		} else if (direction == "bottom") {
+			target_value = scroll_bar->get_max() - page;
+		} else if (direction.is_valid_float()) {
+			target_value += direction.to_float();
+		} else {
+			Dictionary error;
+			error["value"] = value;
+			error["fix"] = "use up, down, top, bottom or a pixel delta";
+			return _invalid("unknown scroll direction", error);
+		}
+		target_value = CLAMP(target_value, scroll_bar->get_min(), scroll_bar->get_max() - page);
+		Dictionary data;
+		data["action"] = action;
+		data["target"] = String(control->get_path());
+		data["direction"] = direction;
+		data["before"] = scroll_bar->get_value();
+		if (p_ctx.dry_run) {
+			data["dry_run"] = true;
+			data["would_set"] = target_value;
+			return ToolResult::success(data);
+		}
+		scroll_bar->set_value(target_value);
+		scroll_bar->emit_signal(SNAME("value_changed"), target_value);
+		data["after"] = scroll_bar->get_value();
+		data["applied"] = true;
+		return ToolResult::success(data);
 	}
 
 	if (action == "press") {
