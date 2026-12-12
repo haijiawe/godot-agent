@@ -855,52 +855,52 @@ static String _card_kind_label(const String &p_kind) {
 static String _tool_row_label(const String &p_tool) {
 	const String tool = p_tool.to_lower();
 	if (tool == "workspace.read" || tool == "workspace_read") {
-		return String::utf8("读取文件");
+		return "Read File";
 	}
 	if (tool == "workspace.list" || tool == "workspace_list") {
-		return String::utf8("列出目录");
+		return "List Directory";
 	}
 	if (tool == "workspace.apply_patch" || tool == "workspace_apply_patch") {
-		return String::utf8("应用补丁");
+		return "Apply Patch";
 	}
 	if (tool == "workspace.write" || tool == "workspace_write") {
-		return String::utf8("写入文件");
+		return "Write File";
 	}
 	if (tool == "scene.mutate" || tool == "scene_mutate") {
-		return String::utf8("修改场景");
+		return "Mutate Scene";
 	}
 	if (tool == "scene.query" || tool == "scene_query") {
-		return String::utf8("查询场景");
+		return "Query Scene";
 	}
 	if (tool == "scene.list" || tool == "scene_list") {
-		return String::utf8("列出场景");
+		return "List Scenes";
 	}
 	if (tool == "scene.batch" || tool == "scene_batch") {
-		return String::utf8("批量场景操作");
+		return "Batch Scene";
 	}
 	if (tool == "scene.tree.get" || tool == "scene_tree_get") {
-		return String::utf8("读取场景");
+		return "Read Scene";
 	}
 	if (tool == "scene.node.get" || tool == "scene_node_get") {
-		return String::utf8("读取节点");
+		return "Read Node";
 	}
 	if (tool == "scene.node.find" || tool == "scene_node_find") {
-		return String::utf8("查找节点");
+		return "Find Node";
 	}
 	if (tool == "task.plan" || tool == "task_plan") {
-		return String::utf8("更新计划");
+		return "Update Plan";
 	}
 	if (tool == "task.verify" || tool == "task_verify") {
-		return String::utf8("验证任务");
+		return "Verify Task";
 	}
 	if (tool == "runtime.play" || tool == "runtime_play") {
-		return String::utf8("运行测试");
+		return "Run Playtest";
 	}
 	if (tool == "editor.scene.open" || tool == "editor_scene_open") {
-		return String::utf8("打开场景");
+		return "Open Scene";
 	}
 	if (tool == "logs.read" || tool == "logs_read") {
-		return String::utf8("读取日志");
+		return "Read Logs";
 	}
 	return p_tool;
 }
@@ -1520,15 +1520,15 @@ static PanelContainer *_make_artifact_badge(const String &p_path) {
 static String _reasoning_label(const String &p_effort) {
 	const String effort = p_effort.strip_edges().to_lower();
 	if (effort == "low") {
-		return TTR("Fast");
+		return "Fast";
 	}
 	if (effort == "medium") {
-		return TTR("Standard");
+		return "Standard";
 	}
 	if (effort == "high") {
-		return TTR("Deep");
+		return "Deep";
 	}
-	return TTR("Automatic");
+	return "Automatic";
 }
 
 static String _reasoning_description(const String &p_effort) {
@@ -3733,6 +3733,11 @@ void AgentDock::_update_team_columns() {
 AgentDock::AgentDock() {
 	set_name("Agent");
 	set_title(TTR("Agent"));
+	// Godot re-translates every Label/Button through the po catalog, which
+	// turned our English labels ("Copy", "Retry", "Details") back into Chinese.
+	// Explicit TTR() calls still translate; bare strings now stay as written so
+	// the transcript chrome reads the same in every locale.
+	set_auto_translate_mode(AUTO_TRANSLATE_MODE_DISABLED);
 	set_icon_name("Node3D");
 	// The agent is part of the editor, not a popup tool. Keep it in the
 	// right-hand dock stack; no floating window, no auto-promoted sidecar.
@@ -5498,6 +5503,29 @@ AgentDock::AgentDock() {
 	composer_box->add_theme_constant_override("separation", 6);
 	chat_composer->add_child(composer_box);
 
+	// Vercel's chat UI only follows new tokens while the reader is already at
+	// the bottom, and floats a way back when they are not. The button lives
+	// just above the composer so it never scrolls out of reach.
+	chat_jump_row = memnew(HBoxContainer);
+	chat_jump_row->set_name("ChatJumpRow");
+	chat_jump_row->set_alignment(BoxContainer::ALIGNMENT_END);
+	chat_jump_row->set_visible(false);
+	composer_box->add_child(chat_jump_row);
+
+	chat_jump_latest = memnew(Button);
+	chat_jump_latest->set_name("ChatJumpLatest");
+	chat_jump_latest->set_text(String::utf8("Jump to latest"));
+	chat_jump_latest->set_focus_mode(Control::FOCUS_ALL);
+	chat_jump_latest->set_tooltip_text(String::utf8("Scroll the transcript to the newest message"));
+	chat_jump_latest->add_theme_font_size_override("font_size", 10);
+	chat_jump_latest->add_theme_color_override("font_color", kAgentMuted);
+	chat_jump_latest->add_theme_color_override("font_hover_color", kAgentText);
+	chat_jump_latest->add_theme_style_override("normal", _agent_stylebox(Color(0, 0, 0, 0), kAgentBorder, 0, 8, 1));
+	chat_jump_latest->add_theme_style_override("hover", _agent_stylebox(Color(1, 1, 1, 0.07f), kAgentAccent, 0, 8, 1));
+	chat_jump_latest->add_theme_style_override("pressed", _agent_stylebox(Color(1, 1, 1, 0.12f), kAgentAccent, 0, 8, 1));
+	chat_jump_latest->connect("pressed", callable_mp(this, &AgentDock::_jump_to_latest));
+	chat_jump_row->add_child(chat_jump_latest);
+
 	composer_attachments = memnew(VBoxContainer);
 	composer_attachments->set_name("ComposerAttachments");
 	composer_attachments->add_theme_constant_override("separation", 4);
@@ -5721,7 +5749,7 @@ AgentDock::AgentDock() {
 	// second control while a run is in flight.
 	chat_cancel->set_text(String::utf8("■"));
 	chat_cancel->set_focus_mode(Control::FOCUS_ALL);
-	chat_cancel->set_tooltip_text(String::utf8("停止本次运行"));
+	chat_cancel->set_tooltip_text("Stop this run");
 	chat_cancel->set_custom_minimum_size(Size2(34, 34));
 	chat_cancel->add_theme_font_size_override("font_size", 12);
 	chat_cancel->connect("pressed", callable_mp(this, &AgentDock::_cancel_chat));
@@ -14944,6 +14972,35 @@ void AgentDock::_apply_scroll(RichTextLabel *p_view, int p_line, const String &p
 	p_view->set_meta(p_meta_key, p_meta_value);
 }
 
+void AgentDock::_retry_last_turn() {
+	AgentHost *host = AgentHost::get_singleton();
+	if (host == nullptr) {
+		return;
+	}
+	const Dictionary out = host->llm_retry_chat(host->chat_active_id());
+	if (!bool(out.get("ok", false)) && chat_status != nullptr) {
+		chat_status->set_text(vformat(String::utf8("Retry failed: %s"),
+				_error_message_label(String(out.get("message", "")))));
+	}
+}
+
+void AgentDock::_jump_to_latest() {
+	if (chat_body_scroll == nullptr) {
+		return;
+	}
+	VScrollBar *bar = chat_body_scroll->get_v_scroll_bar();
+	if (bar == nullptr) {
+		return;
+	}
+	chat_scroll_guard = true;
+	bar->set_value(MAX(0.0, bar->get_max() - bar->get_page()));
+	chat_follow_bottom = true;
+	chat_scroll_guard = false;
+	if (chat_jump_row != nullptr) {
+		chat_jump_row->set_visible(false);
+	}
+}
+
 void AgentDock::_copy_card_message(Button *p_button, const String &p_content) {
 	// Clipboard is the only place this text is useful after the fact; the
 	// button reports what happened and the next rebuild puts the label back.
@@ -14951,7 +15008,7 @@ void AgentDock::_copy_card_message(Button *p_button, const String &p_content) {
 		DisplayServer::get_singleton()->clipboard_set(p_content);
 	}
 	if (p_button != nullptr) {
-		p_button->set_text(String::utf8("已复制"));
+		p_button->set_text("Copied");
 	}
 }
 
@@ -15153,6 +15210,9 @@ void AgentDock::_on_chat_scroll_value_changed(double p_value) {
 	}
 	const double max_scroll = bar->get_max() - bar->get_page();
 	chat_follow_bottom = max_scroll <= 0.0 || p_value >= max_scroll - 4.0;
+	if (chat_jump_row != nullptr) {
+		chat_jump_row->set_visible(!chat_follow_bottom && max_scroll > 0.0);
+	}
 }
 
 void AgentDock::_on_chat_scroll_changed() {
@@ -15278,10 +15338,10 @@ void AgentDock::_render_tool_group(const Array &p_cards, int p_start, int p_coun
 		phrase += String(tool_order[i]);
 	}
 	if (tool_order.size() > 3) {
-		phrase += vformat(String::utf8(" 等 %d 项"), int(tool_order.size()));
+		phrase += vformat(" +%d more", int(tool_order.size()));
 	}
 	if (phrase.is_empty()) {
-		phrase = vformat(String::utf8("%d 次工具调用"), p_count);
+		phrase = vformat("%d tool calls", p_count);
 	}
 	const String mark = failed > 0 ? String::utf8("✕ ") : pending > 0 ? String::utf8("… ") : String::utf8("✓ ");
 	group_title->set_text(mark + phrase);
@@ -15303,10 +15363,10 @@ void AgentDock::_render_tool_group(const Array &p_cards, int p_start, int p_coun
 	Label *summary = memnew(Label);
 	summary->set_name("ToolGroupSummary");
 	summary->set_text(failed > 0
-			? vformat(String::utf8("%d 失败"), failed)
-			: pending > 0 ? String::utf8("运行中")
-			: write_count > 0 ? vformat(String::utf8("%d 处写入"), write_count)
-			: String::utf8("只读"));
+			? vformat("%d failed", failed)
+			: pending > 0 ? "Running"
+			: write_count > 0 ? vformat("%d writes", write_count)
+			: "Read-only");
 	summary->add_theme_font_size_override("font_size", 10);
 	summary->add_theme_color_override("font_color",
 			failed > 0 ? kAgentRed : pending > 0 ? kAgentAmber : kAgentMuted);
@@ -15314,7 +15374,7 @@ void AgentDock::_render_tool_group(const Array &p_cards, int p_start, int p_coun
 
 	Button *toggle = memnew(Button);
 	toggle->set_name("ToolGroupToggle");
-	toggle->set_text(expanded ? String::utf8("收起") : String::utf8("详情"));
+	toggle->set_text(expanded ? "Collapse" : "Details");
 	toggle->set_flat(true);
 	toggle->set_focus_mode(Control::FOCUS_ALL);
 	toggle->add_theme_font_size_override("font_size", 10);
@@ -15438,8 +15498,8 @@ void AgentDock::_render_tool_group(const Array &p_cards, int p_start, int p_coun
 			// arguments, and the full result stays in the tooltip and the card
 			// dialog so one expanded group can not fill the whole panel.
 			const String detail = args_brief.is_empty()
-					? String::utf8("（无参数）")
-					: vformat(String::utf8("参数 %s"), args_brief);
+					? "(no arguments)"
+					: vformat("Arguments %s", args_brief);
 			Label *detail_label = memnew(Label);
 			detail_label->set_name("ToolGroupDetail" + itos(p_start + i));
 			detail_label->set_text(String::utf8("   ") + detail);
@@ -18111,13 +18171,31 @@ void AgentDock::_render_cards(const Array &p_cards) {
 		}
 
 		if (is_assistant_message) {
+			// Frame names Retry as the escape hatch for "the model misread me".
+			// It re-runs the same turn through the host instead of making the
+			// user retype the prompt.
+			Button *retry = memnew(Button);
+			retry->set_name("CardRetryReply" + itos(i));
+			retry->set_text(String::utf8("Retry"));
+			retry->set_focus_mode(Control::FOCUS_ALL);
+			retry->set_tooltip_text(String::utf8("Ask again with the same prompt"));
+			retry->add_theme_font_size_override("font_size", 11);
+			retry->add_theme_color_override("font_color", kAgentMuted);
+			retry->add_theme_color_override("font_hover_color", kAgentText);
+			retry->add_theme_color_override("font_pressed_color", kAgentText);
+			retry->add_theme_style_override("normal", _agent_stylebox(Color(0, 0, 0, 0), kAgentBorder, 0, 6, 1));
+			retry->add_theme_style_override("hover", _agent_stylebox(Color(1, 1, 1, 0.07f), kAgentAccent, 0, 6, 1));
+			retry->add_theme_style_override("pressed", _agent_stylebox(Color(1, 1, 1, 0.12f), kAgentAccent, 0, 6, 1));
+			retry->connect("pressed", callable_mp(this, &AgentDock::_retry_last_turn));
+			head->add_child(retry);
+
 			// Frame and Cline both put copy on the assistant reply itself; a
 			// transcript you can not lift text out of forces a screenshot.
 			Button *copy = memnew(Button);
 			copy->set_name("CardCopy" + itos(i));
-			copy->set_text(String::utf8("复制"));
+			copy->set_text("Copy");
 			copy->set_focus_mode(Control::FOCUS_ALL);
-			copy->set_tooltip_text(String::utf8("复制这条回复"));
+			copy->set_tooltip_text("Copy this reply");
 			copy->add_theme_font_size_override("font_size", 11);
 			copy->add_theme_color_override("font_color", kAgentMuted);
 			copy->add_theme_color_override("font_hover_color", kAgentText);

@@ -118,6 +118,9 @@ class AgentDock : public EditorDock {
 
 	RichTextLabel *chat_view = nullptr;
 	ScrollContainer *chat_body_scroll = nullptr;
+	// Shown only while the reader has scrolled away from the newest message.
+	HBoxContainer *chat_jump_row = nullptr;
+	Button *chat_jump_latest = nullptr;
 	VSplitContainer *chat_split = nullptr;
 	VBoxContainer *chat_cards = nullptr;
 	MarginContainer *chat_cards_margin = nullptr;
@@ -799,6 +802,8 @@ private:
 	void _toggle_artifact_expanded();
 	void _close_card_details();
 	void _copy_card_message(Button *p_button, const String &p_content);
+	void _retry_last_turn();
+	void _jump_to_latest();
 	void _locate_card(const String &p_kind, const String &p_call_id);
 	void _apply_scroll(RichTextLabel *p_view, int p_line, const String &p_meta_key, const String &p_meta_value);
 	void _toggle_chat_raw();
