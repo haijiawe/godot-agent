@@ -60,6 +60,17 @@ ToolResult tool_sandbox_status(ToolContext &p_ctx) {
 		extra.push_back(policy.additional_writable_roots[i]);
 	}
 	data["additional_writable_roots"] = extra;
+	// What the current mode refuses beyond plain bytes, so a model can explain
+	// a denial instead of retrying the same call under a different name.
+	Array frozen;
+	if (!policy.allows_project_writes()) {
+		const Vector<String> &engine_mutations = sandbox_engine_mutations();
+		for (int i = 0; i < engine_mutations.size(); i++) {
+			frozen.push_back(engine_mutations[i]);
+		}
+	}
+	data["frozen_engine_tools"] = frozen;
+	data["writable"] = policy.allows_project_writes();
 	return ToolResult::success(data);
 }
 

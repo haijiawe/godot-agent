@@ -148,6 +148,25 @@ def _run_mode(exe: Path, mode: str, timeout: float) -> dict:
                 },
             )
         )
+        # Engine surfaces are fenced by the same mode even though they never
+        # touch a file path: project.godot decides how the project boots.
+        reply["_setting"] = _structured(
+            client.call(
+                "tools/call",
+                {
+                    "name": "project.setting",
+                    "arguments": {
+                        "action": "set",
+                        "setting": "application/config/name",
+                        "value": {"type": "string", "value": "g286-renamed"},
+                    },
+                    "confirm": True,
+                },
+            )
+        )
+        reply["_status"] = _structured(
+            client.call("tools/call", {"name": "sandbox.status", "arguments": {}})
+        )
         client.close()
         reply["_log"] = str(log_path)
         return reply
@@ -175,6 +194,11 @@ def run(exe: Path, timeout: float) -> None:
           readonly["_batch"].get("code"))
     check("read_only batch denial code",
           readonly["_batch"].get("code") == "sandbox_denied", readonly["_batch"].get("code"))
+    check("read_only project setting refused", readonly["_setting"].get("ok") is False,
+          readonly["_setting"].get("code"))
+    check("read_only status lists frozen engine tools",
+          len(readonly["_status"].get("data", {}).get("frozen_engine_tools", [])) > 0,
+          readonly["_status"].get("data", {}).get("frozen_engine_tools"))
 
     write = _run_mode(exe, "workspace_write", timeout)
     check("workspace_write allowed", write.get("ok") is True, write.get("message"))
@@ -182,6 +206,11 @@ def run(exe: Path, timeout: float) -> None:
             or write.get("data", {}).get("written")), write.get("data"))
     check("workspace_write batch allowed", write["_batch"].get("ok") is True,
           write["_batch"].get("message"))
+    check("workspace_write project setting allowed", write["_setting"].get("ok") is True,
+          write["_setting"].get("message"))
+    check("workspace_write status has no frozen tools",
+          len(write["_status"].get("data", {}).get("frozen_engine_tools", [])) == 0,
+          write["_status"].get("data", {}).get("frozen_engine_tools"))
 
     danger = _run_mode(exe, "danger_full_access", timeout)
     check("danger_full_access allowed", danger.get("ok") is True, danger.get("message"))

@@ -63,6 +63,7 @@ ToolResult tool_workspace_batch(ToolContext &p_ctx) {
 	const bool dry_run = p_ctx.dry_run;
 	Array planned;
 	Vector<String> staged_targets;
+	Vector<String> touched;
 	int completed = 0;
 	for (int index = 0; index < operations.size(); index++) {
 		if (operations[index].get_type() != Variant::DICTIONARY) {
@@ -321,6 +322,15 @@ ToolResult tool_workspace_batch(ToolContext &p_ctx) {
 			data["planned"] = planned;
 			return batch_failure("write_failed", "batch operation failed", data);
 		}
+		// Operations that skip the review overlay write straight to disk, so the
+		// editor's own view of the project has to be told which paths moved.
+		if (action == "delete") {
+			touched.push_back(from.logical);
+		} else if (action == "mkdir" || action == "copy" || action == "move") {
+			touched.push_back(to.logical);
+		} else if (bool(item.get("written", false))) {
+			touched.push_back(to.logical);
+		}
 		completed++;
 	}
 
@@ -329,6 +339,9 @@ ToolResult tool_workspace_batch(ToolContext &p_ctx) {
 	data["count"] = operations.size();
 	data["completed"] = completed;
 	data["planned"] = planned;
+	if (!dry_run && !touched.is_empty()) {
+		workspace_util::refresh_engine_files(touched);
+	}
 	return ToolResult::success(data);
 }
 

@@ -183,6 +183,36 @@ String sandbox_path_denial(const SandboxPolicy &p_policy, const String &p_path, 
 	return vformat("[sandbox: write denied under %s mode] %s", sandbox_mode_name(p_policy.mode), p_path);
 }
 
+const Vector<String> &sandbox_engine_mutations() {
+	// Deliberately a short, named list. Generic engine calls (engine.call,
+	// engine.object) are not here because they are also the only deep read
+	// channel; sandbox.status reports that gap instead of pretending to close it.
+	static const Vector<String> list = []() {
+		Vector<String> out;
+		out.push_back("project.setting");
+		out.push_back("project.input");
+		out.push_back("project.autoload");
+		out.push_back("project.plugin");
+		out.push_back("export.preset");
+		out.push_back("export.run");
+		out.push_back("script.run");
+		out.push_back("engine.build");
+		out.push_back("engine.settings");
+		return out;
+	}();
+	return list;
+}
+
+bool sandbox_is_engine_mutation(const String &p_tool_name) {
+	const Vector<String> &list = sandbox_engine_mutations();
+	for (int i = 0; i < list.size(); i++) {
+		if (p_tool_name == list[i]) {
+			return true;
+		}
+	}
+	return false;
+}
+
 #ifndef WINDOWS_ENABLED
 
 SandboxCaps sandbox_caps() {

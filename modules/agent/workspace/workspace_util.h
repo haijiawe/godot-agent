@@ -20,6 +20,12 @@ bool file_exists(const String &p_absolute);
 bool dir_exists(const String &p_absolute);
 bool remove_file(const String &p_absolute, String &r_code, String &r_message);
 
+// Bytes that bypass the review overlay land on disk without the editor having
+// watched them arrive. Every such write reports its logical paths here so the
+// filesystem tree, the import queue and the open resource caches agree with the
+// disk before the next tool call reads them back.
+void refresh_engine_files(const Vector<String> &p_logical_paths);
+
 } // namespace workspace_util
 
 } // namespace agent

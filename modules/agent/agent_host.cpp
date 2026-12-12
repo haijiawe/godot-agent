@@ -33,6 +33,7 @@
 #include "scene/main/scene_tree.h"
 #include "servers/display/display_server.h"
 #include "workspace/text.h"
+#include "workspace/workspace_util.h"
 #include "sandbox/sandbox.h"
 
 #ifdef TOOLS_ENABLED
@@ -1578,16 +1579,18 @@ Dictionary AgentHost::apply_staged_files(const String &p_session_id) {
 #endif
 
 	// G292: applying a staged text file writes bytes the editor filesystem has
-	// never seen. Without update_file() the next resource.query answers not_found
-	// for a script that is already on disk, so the model concludes its write
-	// failed even though the bytes landed.
+	// never seen. Without this the next resource.query answers not_found for a
+	// script that is already on disk, so the model concludes its write failed
+	// even though the bytes landed.
 #ifdef TOOLS_ENABLED
-	if (EditorFileSystem *file_system = EditorFileSystem::get_singleton()) {
+	Vector<String> refreshed;
+	{
 		const int prefix_len = prefix.length();
 		for (int i = 0; i < keys.size(); i++) {
-			file_system->update_file(keys[i].substr(prefix_len));
+			refreshed.push_back(keys[i].substr(prefix_len));
 		}
 	}
+	workspace_util::refresh_engine_files(refreshed);
 #endif
 
 	for (int i = 0; i < keys.size(); i++) {
@@ -6946,6 +6949,21 @@ ToolResult AgentHost::_call_tool_in_session(const String &p_session_id, const St
 		data["capability"] = def != nullptr ? def->capability : String();
 		data["fix"] = "the tool is hidden at this tier; use --agent-write/--agent-allow-danger/--agent-full or create a higher-tier session";
 		return ToolResult::failure(err::NOT_VISIBLE, "tool is unknown or not visible in this session", data);
+	}
+
+	// read_only also freezes the engine surfaces that are not file writes: a
+	// project setting, an autoload, an enabled plugin or an export preset
+	// decides how the project boots and builds just as much as a script does.
+	{
+		const SandboxPolicy policy = sandbox_policy_from_settings();
+		if (!policy.allows_project_writes() && sandbox_is_engine_mutation(String(p_name))) {
+			Dictionary data;
+			data["tool"] = String(p_name);
+			data["mode"] = sandbox_mode_name(policy.mode);
+			data["fix"] = "switch agent/sandbox/mode to workspace_write or danger_full_access to change how the project boots, builds or exports";
+			return ToolResult::failure("sandbox_denied",
+					vformat("[sandbox: %s is frozen in %s mode]", String(p_name), sandbox_mode_name(policy.mode)), data);
+		}
 	}
 
 	const bool full_access = is_full_access();

@@ -8,6 +8,10 @@
 #include "core/os/time.h"
 #include "core/variant/variant.h"
 
+#ifdef TOOLS_ENABLED
+#include "editor/file_system/editor_file_system.h"
+#endif
+
 namespace agent {
 namespace workspace_util {
 
@@ -145,6 +149,41 @@ bool remove_file(const String &p_absolute, String &r_code, String &r_message) {
 		return false;
 	}
 	return true;
+}
+
+void refresh_engine_files(const Vector<String> &p_logical_paths) {
+#ifdef TOOLS_ENABLED
+	EditorFileSystem *file_system = EditorFileSystem::get_singleton();
+	if (file_system == nullptr) {
+		return;
+	}
+	// A directory that appeared or vanished is invisible to update_file(): the
+	// tree only reconciles whole folders during a change scan. Files stay on the
+	// cheap per-file path so a batch of N writes does not rescan the project.
+	bool need_scan = false;
+	Vector<String> files;
+	for (int i = 0; i < p_logical_paths.size(); i++) {
+		String logical = p_logical_paths[i];
+		if (logical.begins_with("res://")) {
+			logical = logical.substr(6);
+		}
+		if (logical.is_empty()) {
+			continue;
+		}
+		const String absolute = ProjectSettings::get_singleton()->globalize_path("res://" + logical);
+		if (DirAccess::dir_exists_absolute(absolute)) {
+			need_scan = true;
+			continue;
+		}
+		files.push_back(logical);
+	}
+	if (!files.is_empty()) {
+		file_system->update_files(files);
+	}
+	if (need_scan) {
+		file_system->scan_changes();
+	}
+#endif
 }
 
 } // namespace workspace_util

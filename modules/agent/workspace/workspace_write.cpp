@@ -158,6 +158,12 @@ ToolResult tool_workspace_write(ToolContext &p_ctx) {
 	// self-contained and report the real on-disk result.
 	data["staged"] = false;
 	data["written"] = true;
+	// The bytes went straight to disk, so the editor filesystem has not seen
+	// them: without this the next resource.query answers not_found for the
+	// file the model just wrote.
+	Vector<String> written_paths;
+	written_paths.push_back(resolved.logical);
+	workspace_util::refresh_engine_files(written_paths);
 	return ToolResult::success(data);
 }
 

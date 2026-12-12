@@ -39,6 +39,10 @@ struct SandboxPolicy {
 	Vector<String> additional_writable_roots;
 
 	bool is_confined() const { return mode != SANDBOX_MODE_DANGER_FULL_ACCESS; }
+	// project.godot and export_presets.cfg decide how the project boots and
+	// builds, so they follow the file-write gate rather than a separate one:
+	// in read_only they are frozen like everything else on disk.
+	bool allows_project_writes() const { return mode != SANDBOX_MODE_READ_ONLY; }
 };
 
 struct SandboxCaps {
@@ -108,5 +112,12 @@ bool sandbox_path_is_within(const String &p_path, const String &p_root);
 // Empty when the path is allowed for the requested effect; otherwise the
 // denial reason to surface to the caller.
 String sandbox_path_denial(const SandboxPolicy &p_policy, const String &p_path, bool p_for_write);
+
+// Engine surfaces that are not file writes but still decide how the project
+// boots, builds or exports: project settings, autoloads, plugin switches,
+// export presets and script or build execution. read_only freezes them, the
+// same way it freezes bytes on disk.
+const Vector<String> &sandbox_engine_mutations();
+bool sandbox_is_engine_mutation(const String &p_tool_name);
 
 } // namespace agent
