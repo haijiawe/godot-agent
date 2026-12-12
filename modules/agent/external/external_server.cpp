@@ -2051,11 +2051,13 @@ void ExternalServer::poll() {
 			}
 		} else {
 			// Only tool execution can fall back to the default session. A queued
-			// tools/call from a connection that disconnected while waiting must not
-			// run against another client's session. Discovery/heartbeat methods stay
-			// connection-state-free for raw clients.
+			// tool request from a connection that disconnected while waiting must
+			// not run against another client's session. Discovery/heartbeat methods
+			// stay connection-state-free for raw clients. tools/batch is included
+			// because it executes a nested tools/call for every entry.
 			const String request_method = String(request.request.get("method", ""));
-			if ((request_method == "tools/call" || request_method == "tools/call_batch") &&
+			if ((request_method == "tools/call" || request_method == "tools/call_batch" ||
+							request_method == "tools/batch") &&
 					(!connection_state.has(request.connection_id) || !_is_authorized(request.connection_id))) {
 				main_inflight.store(0, std::memory_order_release);
 				continue;
