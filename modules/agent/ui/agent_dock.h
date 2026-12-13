@@ -398,6 +398,9 @@ class AgentDock : public EditorDock {
 	// replaced in storage or in model input.
 	HTTPRequest *cot_translation_request = nullptr;
 	OptionButton *cot_translation_select = nullptr;
+	LineEdit *cot_translation_baidu_appid = nullptr;
+	LineEdit *cot_translation_baidu_key = nullptr;
+	VBoxContainer *cot_translation_baidu_fields = nullptr;
 	Dictionary cot_translation_cache;
 	Dictionary cot_translation_show;
 	String cot_translation_pending_key;
@@ -408,10 +411,12 @@ class AgentDock : public EditorDock {
 	ObjectID cot_translation_pending_body;
 	ObjectID cot_translation_pending_button;
 	bool cot_translation_enabled = false;
-	String cot_translation_provider = "off";
+	String cot_translation_provider = "google";
 	void _toggle_cot_translation(const String &p_text, ObjectID p_body, ObjectID p_button);
 	void _start_cot_translation(const String &p_text, ObjectID p_body, ObjectID p_button);
 	void _on_cot_translation_finished(int p_result, int p_code, const PackedStringArray &p_headers, const PackedByteArray &p_body);
+	void _on_cot_translation_provider_changed(int p_index);
+	void _update_cot_translation_fields();
 	String _cot_translation_language() const;
 	String _cot_translation_target(const String &p_provider) const;
 	String _cot_translation_key(const String &p_text) const;

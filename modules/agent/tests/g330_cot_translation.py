@@ -72,6 +72,10 @@ def main() -> int:
 	for key in ("agenthost/llm/endpoint", "agent/llm/endpoint"):
 		patched = re.sub(rf'({key} = )"[^"]*"', rf'\1"{endpoint}"', patched, count=1)
 	patched = patched.replace('"endpoint": "http://127.0.0.1:3425/v1/chat/completions"', f'"endpoint": "{endpoint}"')
+	# The probe clicks Translate and asserts a successful Chinese result; force
+	# the endpoint that is verified on this machine, then restore the user's
+	# choice (Google) in finally.
+	patched = re.sub(r'(agent/llm/cot_translation = )"[^"]*"', r'\1"bing"', patched, count=1)
 	settings.write_text(patched, encoding="utf-8")
 	ok = True
 

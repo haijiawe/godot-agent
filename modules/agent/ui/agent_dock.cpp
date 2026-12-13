@@ -7514,17 +7514,42 @@ AgentDock::AgentDock() {
 	cot_translation_select = memnew(OptionButton);
 	cot_translation_select->set_name("LLMCotTranslation");
 	cot_translation_select->add_item(TTR("Off (show the original reasoning)"), 0);
-	cot_translation_select->add_item(TTR("Bing (free, international)"), 1);
-	cot_translation_select->add_item(TTR("Google (free, international)"), 2);
-	cot_translation_select->set_tooltip_text(TTR("Choose which anonymous translation endpoint receives the expanded Think text when you press Translate. The original is always kept and model input never changes."));
+	cot_translation_select->add_item(TTR("Google (free, international)"), 1);
+	cot_translation_select->add_item(TTR("Bing (free, international)"), 2);
+	cot_translation_select->add_item(TTR("Baidu (free standard, app ID + key)"), 3);
+	cot_translation_select->set_tooltip_text(TTR("Choose which translation endpoint receives the expanded Think text when you press Translate. The original is always kept and model input never changes."));
+	cot_translation_select->connect("item_selected", callable_mp(this, &AgentDock::_on_cot_translation_provider_changed));
 	settings_box->add_child(cot_translation_select);
 
 	Label *cot_hint = memnew(Label);
-	cot_hint->set_text(TTR("Only the completed, expanded thinking text is sent, and only when you press Translate. Bing is Microsoft's overseas Edge endpoint; Google is often rate-limited or unreachable in mainland China. Domestic APIs such as Baidu, Tencent and Youdao need your own app ID/key, so they are not built in yet."));
+	cot_hint->set_text(TTR("Only the completed, expanded thinking text is sent, and only when you press Translate. Google and Bing are anonymous overseas endpoints; Google is often rate-limited in mainland China. Baidu standard is free with QPS 1 but needs your own app ID and secret key. The original is kept and model input never changes."));
 	cot_hint->set_autowrap_mode(TextServer::AUTOWRAP_WORD_SMART);
 	cot_hint->add_theme_font_size_override("font_size", 12);
 	cot_hint->set_modulate(Color(1, 1, 1, 0.65f));
 	settings_box->add_child(cot_hint);
+
+	cot_translation_baidu_fields = memnew(VBoxContainer);
+	cot_translation_baidu_fields->set_name("CotBaiduFields");
+	cot_translation_baidu_fields->add_theme_constant_override("separation", 6);
+	settings_box->add_child(cot_translation_baidu_fields);
+
+	Label *baidu_appid_label = memnew(Label);
+	baidu_appid_label->set_text(TTR("Baidu App ID"));
+	cot_translation_baidu_fields->add_child(baidu_appid_label);
+	cot_translation_baidu_appid = memnew(LineEdit);
+	cot_translation_baidu_appid->set_name("CotBaiduAppId");
+	cot_translation_baidu_appid->set_placeholder(TTR("appid from the Baidu translation console"));
+	cot_translation_baidu_fields->add_child(cot_translation_baidu_appid);
+
+	Label *baidu_key_label = memnew(Label);
+	baidu_key_label->set_text(TTR("Baidu Secret Key"));
+	cot_translation_baidu_fields->add_child(baidu_key_label);
+	cot_translation_baidu_key = memnew(LineEdit);
+	cot_translation_baidu_key->set_name("CotBaiduKey");
+	cot_translation_baidu_key->set_secret(true);
+	cot_translation_baidu_key->set_placeholder(TTR("secret key from the Baidu translation console"));
+	cot_translation_baidu_fields->add_child(cot_translation_baidu_key);
+	cot_translation_baidu_fields->set_visible(false);
 
 	Label *steps_label = memnew(Label);
 	steps_label->set_text(TTR("Max Steps"));
@@ -12382,6 +12407,14 @@ String AgentDock::_cot_translation_target(const String &p_provider) const {
 			return "zh-TW";
 		}
 	}
+	if (p_provider == "baidu") {
+		if (language == "zh-Hans") {
+			return "zh";
+		}
+		if (language == "zh-Hant") {
+			return "cht";
+		}
+	}
 	return language;
 }
 
@@ -12420,7 +12453,7 @@ void AgentDock::_start_cot_translation(const String &p_text, ObjectID p_body, Ob
 		return;
 	}
 	const String provider = cot_translation_provider;
-	if (provider != "bing" && provider != "google") {
+	if (provider != "bing" && provider != "google" && provider != "baidu") {
 		return;
 	}
 	const String target = _cot_translation_target(provider);
@@ -12446,12 +12479,39 @@ void AgentDock::_start_cot_translation(const String &p_text, ObjectID p_body, Ob
 		headers.push_back("Content-Type: application/json");
 		headers.push_back("Accept: application/json");
 		body = JSON::stringify(payload);
-	} else {
+	} else if (provider == "google") {
 		url = String("https://translate.googleapis.com/translate_a/single?client=gtx&sl=auto&tl=") +
 				target.uri_encode() + String("&dt=t");
 		headers.push_back("Content-Type: application/x-www-form-urlencoded");
 		headers.push_back("Accept: application/json");
 		body = String("q=") + joined.uri_encode();
+	} else {
+		EditorSettings *settings = EditorSettings::get_singleton();
+		const String appid = settings != nullptr && settings->has_setting("agent/llm/cot_translation_baidu_appid")
+				? String(settings->get_setting("agent/llm/cot_translation_baidu_appid")).strip_edges()
+				: String();
+		const String key = settings != nullptr && settings->has_setting("agent/llm/cot_translation_baidu_key")
+				? String(settings->get_setting("agent/llm/cot_translation_baidu_key")).strip_edges()
+				: String();
+		if (appid.is_empty() || key.is_empty()) {
+			cot_translation_failed_key = _cot_translation_key(p_text);
+			if (Button *button = Object::cast_to<Button>(ObjectDB::get_instance(p_button))) {
+				button->set_text("Retry translation");
+				button->set_disabled(false);
+			}
+			if (chat_status != nullptr) {
+				chat_status->set_text(TTR("Baidu translation needs an app ID and secret key in Agent settings."));
+			}
+			return;
+		}
+		const String salt = String::num_int64((int64_t)Time::get_singleton()->get_unix_time_from_system());
+		const String sign = (appid + joined + salt + key).md5_text();
+		url = "https://fanyi-api.baidu.com/api/trans/vip/translate";
+		headers.push_back("Content-Type: application/x-www-form-urlencoded");
+		headers.push_back("Accept: application/json");
+		body = String("q=") + joined.uri_encode() + String("&from=auto&to=") + target.uri_encode() +
+				String("&appid=") + appid.uri_encode() + String("&salt=") + salt.uri_encode() +
+				String("&sign=") + sign;
 	}
 	const Error err = cot_translation_request->request(url, headers, HTTPClient::METHOD_POST, body);
 	if (err != OK) {
@@ -12499,7 +12559,29 @@ void AgentDock::_on_cot_translation_finished(int p_result, int p_code, const Pac
 		JSON json;
 		const String body_text = String::utf8(reinterpret_cast<const char *>(p_body.ptr()), p_body.size());
 		const Error parsed = json.parse(body_text);
-		if (parsed != OK || json.get_data().get_type() != Variant::ARRAY) {
+		if (parsed != OK) {
+			good = false;
+		} else if (provider == "baidu") {
+			const Dictionary root = json.get_data();
+			if (root.has("error_code")) {
+				good = false;
+			} else {
+				const Array rows = root.get("trans_result", Array());
+				for (int i = 0; i < rows.size(); i++) {
+					if (rows[i].get_type() != Variant::DICTIONARY) {
+						continue;
+					}
+					const String text = String(Dictionary(rows[i]).get("dst", ""));
+					if (!text.is_empty()) {
+						if (!translated.is_empty()) {
+							translated += String::utf8("\n");
+						}
+						translated += text;
+					}
+				}
+				good = !translated.strip_edges().is_empty();
+			}
+		} else if (json.get_data().get_type() != Variant::ARRAY) {
 			good = false;
 		} else if (provider == "google") {
 			// Google returns [[["译文", "原文", ...], ...], ...]. The segments
@@ -14254,13 +14336,24 @@ void AgentDock::_open_settings() {
 		const String vision_mode = String(described.get("vision_mode", "auto"));
 		vision_select->select(vision_mode == "always" ? 1 : (vision_mode == "never" ? 2 : 0));
 	}
-	if (cot_translation_select != nullptr) {
-		EditorSettings *settings = EditorSettings::get_singleton();
-		const String mode = settings != nullptr && settings->has_setting("agent/llm/cot_translation")
-				? String(settings->get_setting("agent/llm/cot_translation"))
-				: String("off");
-		cot_translation_select->select(mode == "google" ? 2 : (mode == "bing" ? 1 : 0));
-	}
+		if (cot_translation_select != nullptr) {
+			EditorSettings *settings = EditorSettings::get_singleton();
+			const String mode = settings != nullptr && settings->has_setting("agent/llm/cot_translation")
+					? String(settings->get_setting("agent/llm/cot_translation"))
+					: String("google");
+			cot_translation_select->select(mode == "google" ? 1 : (mode == "bing" ? 2 : (mode == "baidu" ? 3 : 0)));
+			if (cot_translation_baidu_appid != nullptr) {
+				cot_translation_baidu_appid->set_text(settings != nullptr && settings->has_setting("agent/llm/cot_translation_baidu_appid")
+						? String(settings->get_setting("agent/llm/cot_translation_baidu_appid"))
+						: String());
+			}
+			if (cot_translation_baidu_key != nullptr) {
+				cot_translation_baidu_key->set_text(settings != nullptr && settings->has_setting("agent/llm/cot_translation_baidu_key")
+						? String(settings->get_setting("agent/llm/cot_translation_baidu_key"))
+						: String());
+			}
+			_update_cot_translation_fields();
+		}
 	if (images_spin != nullptr) {
 		images_spin->set_value(int(described.get("max_images_per_step", 4)));
 	}
@@ -14383,6 +14476,17 @@ void AgentDock::_apply_tier(int p_id) {
 		chat_status->set_text(vformat(TTR("Switched to %s permission."), _tier_label(applied)));
 	}
 	refresh(host->get_snapshot());
+}
+
+void AgentDock::_on_cot_translation_provider_changed(int p_index) {
+	_update_cot_translation_fields();
+}
+
+void AgentDock::_update_cot_translation_fields() {
+	if (cot_translation_baidu_fields == nullptr || cot_translation_select == nullptr) {
+		return;
+	}
+	cot_translation_baidu_fields->set_visible(cot_translation_select->get_selected() == 3);
 }
 
 void AgentDock::_save_settings() {
@@ -14535,8 +14639,14 @@ void AgentDock::_save_settings() {
 		}
 		if (cot_translation_select != nullptr) {
 			const int choice = cot_translation_select->get_selected();
-			const String cot_mode = choice == 1 ? "bing" : (choice == 2 ? "google" : "off");
+			const String cot_mode = choice == 1 ? "google" : (choice == 2 ? "bing" : (choice == 3 ? "baidu" : "off"));
 			settings->set_setting("agent/llm/cot_translation", cot_mode);
+			if (cot_translation_baidu_appid != nullptr) {
+				settings->set_setting("agent/llm/cot_translation_baidu_appid", cot_translation_baidu_appid->get_text().strip_edges());
+			}
+			if (cot_translation_baidu_key != nullptr) {
+				settings->set_setting("agent/llm/cot_translation_baidu_key", cot_translation_baidu_key->get_text().strip_edges());
+			}
 			cot_translation_provider = cot_mode;
 			cot_translation_enabled = cot_mode != "off";
 			last_cards_signature = String();
@@ -16789,11 +16899,11 @@ void AgentDock::_render_cards(const Array &p_cards) {
 	}
 	if (chat_view_settings != nullptr && chat_view_settings->has_setting("agent/llm/cot_translation")) {
 		const String mode = String(chat_view_settings->get_setting("agent/llm/cot_translation")).strip_edges();
-		cot_translation_provider = (mode == "bing" || mode == "google") ? mode : String("off");
+		cot_translation_provider = (mode == "bing" || mode == "google" || mode == "baidu") ? mode : String("off");
 		cot_translation_enabled = cot_translation_provider != "off";
 	} else {
-		cot_translation_provider = "off";
-		cot_translation_enabled = false;
+		cot_translation_provider = "google";
+		cot_translation_enabled = true;
 	}
 	// Same fields the refresh guard hashes: see _cards_fingerprint.
 	const String signature = String::num_uint64(_cards_fingerprint(p_cards));
@@ -17750,7 +17860,8 @@ void AgentDock::_render_cards(const Array &p_cards) {
 				think_translate->add_theme_font_size_override("font_size", 10);
 				think_translate->add_theme_color_override("font_color", kAgentMuted);
 				think_translate->add_theme_color_override("font_hover_color", kAgentText);
-				const String provider_name = cot_translation_provider == "google" ? String("Google") : String("Bing");
+				const String provider_name = cot_translation_provider == "google" ? String("Google")
+						: (cot_translation_provider == "baidu" ? String("Baidu") : String("Bing"));
 				think_translate->set_tooltip_text(vformat(TTR("Translate this thinking with %s (free, external). The original stays available."), provider_name));
 				think_tools->add_child(think_translate);
 				const bool pending_this = cot_translation_pending_key == translation_key;
