@@ -17,6 +17,7 @@
 #include "core/input/input_event.h"
 #include "core/os/os.h"
 #include "core/os/time.h"
+#include "core/string/translation_server.h"
 #include "core/config/project_settings.h"
 #include "core/object/callable_mp.h"
 #include "core/object/class_db.h"
@@ -6958,6 +6959,13 @@ AgentDock::AgentDock() {
 	provider_chat_request->connect("request_completed", callable_mp(this, &AgentDock::_on_provider_chat_tested));
 	add_child(provider_chat_request);
 
+	cot_translation_request = memnew(HTTPRequest);
+	cot_translation_request->set_name("CotTranslationRequest");
+	cot_translation_request->set_timeout(15.0);
+	cot_translation_request->set_body_size_limit(1048576);
+	cot_translation_request->connect("request_completed", callable_mp(this, &AgentDock::_on_cot_translation_finished));
+	add_child(cot_translation_request);
+
 	settings_tabs = memnew(TabContainer);
 	settings_tabs->set_name("LLMSettingsTabs");
 	settings_tabs->set_v_size_flags(Control::SIZE_EXPAND_FILL);
@@ -7498,6 +7506,24 @@ AgentDock::AgentDock() {
 	models_box->add_child(add_model_row);
 
 	VBoxContainer *settings_box = chat_box;
+
+	Label *cot_label = memnew(Label);
+	cot_label->set_text(TTR("Thinking Translation"));
+	settings_box->add_child(cot_label);
+
+	cot_translation_select = memnew(OptionButton);
+	cot_translation_select->set_name("LLMCotTranslation");
+	cot_translation_select->add_item(TTR("Off (show the original reasoning)"), 0);
+	cot_translation_select->add_item(TTR("Bing (free, external)"), 1);
+	cot_translation_select->set_tooltip_text(TTR("When enabled, an expanded Think row gets a Translate button. Translation is sent to Microsoft Bing only when you press it."));
+	settings_box->add_child(cot_translation_select);
+
+	Label *cot_hint = memnew(Label);
+	cot_hint->set_text(TTR("Only the expanded thinking text is sent to Microsoft's anonymous Edge translation endpoint; the original stays available and the session/model input is never changed. Bing may rate-limit or change this endpoint."));
+	cot_hint->set_autowrap_mode(TextServer::AUTOWRAP_WORD_SMART);
+	cot_hint->add_theme_font_size_override("font_size", 12);
+	cot_hint->set_modulate(Color(1, 1, 1, 0.65f));
+	settings_box->add_child(cot_hint);
 
 	Label *steps_label = memnew(Label);
 	steps_label->set_text(TTR("Max Steps"));
@@ -12308,6 +12334,181 @@ void AgentDock::_test_provider_chat() {
 	provider_model_status->set_text(vformat(TTR("Testing %s (model %s)..."), url, model));
 }
 
+static Vector<String> _cot_translation_chunks(const String &p_text, int p_max_chars = 4000) {
+	Vector<String> chunks;
+	String remaining = p_text.strip_edges();
+	while (remaining.length() > p_max_chars) {
+		int cut = p_max_chars;
+		// End on a paragraph or word boundary when one is reasonably close so a
+		// fragment does not start in the middle of an identifier.
+		const int newline = remaining.rfind("\n", cut);
+		const int space = remaining.rfind(" ", cut);
+		const int boundary = MAX(newline, space);
+		if (boundary > p_max_chars / 2) {
+			cut = boundary;
+		}
+		const String chunk = remaining.substr(0, cut).strip_edges();
+		if (!chunk.is_empty()) {
+			chunks.push_back(chunk);
+		}
+		remaining = remaining.substr(cut).strip_edges();
+	}
+	if (!remaining.is_empty()) {
+		chunks.push_back(remaining);
+	}
+	return chunks;
+}
+
+String AgentDock::_cot_translation_language() const {
+	TranslationServer *server = TranslationServer::get_singleton();
+	const String locale = server != nullptr ? server->get_tool_locale() : String("en");
+	if (locale.begins_with("zh")) {
+		return (locale.contains("TW") || locale.contains("HK") || locale.contains("MO") || locale.contains("Hant"))
+				? String("zh-Hant")
+				: String("zh-Hans");
+	}
+	const String language = locale.get_slice("_", 0);
+	return language.is_empty() ? String("en") : language;
+}
+
+String AgentDock::_cot_translation_key(const String &p_text) const {
+	return p_text.sha256_text() + String::utf8(":") + _cot_translation_language();
+}
+
+void AgentDock::_toggle_cot_translation(const String &p_text, ObjectID p_body, ObjectID p_button) {
+	Label *body = Object::cast_to<Label>(ObjectDB::get_instance(p_body));
+	Button *button = Object::cast_to<Button>(ObjectDB::get_instance(p_button));
+	if (body == nullptr || button == nullptr) {
+		return;
+	}
+	const String key = _cot_translation_key(p_text);
+	const bool showing = bool(cot_translation_show.get(key, false));
+	if (showing) {
+		body->set_text(p_text);
+		cot_translation_show[key] = false;
+		button->set_text("Translate");
+		return;
+	}
+	if (cot_translation_cache.has(key)) {
+		body->set_text(String(cot_translation_cache[key]));
+		cot_translation_show[key] = true;
+		button->set_text("Original");
+		return;
+	}
+	if (!cot_translation_pending_key.is_empty()) {
+		return;
+	}
+	_start_cot_translation(p_text, p_body, p_button);
+}
+
+void AgentDock::_start_cot_translation(const String &p_text, ObjectID p_body, ObjectID p_button) {
+	if (cot_translation_request == nullptr) {
+		return;
+	}
+	const String target = _cot_translation_language();
+	const Vector<String> chunks = _cot_translation_chunks(p_text);
+	if (chunks.is_empty()) {
+		return;
+	}
+	Array payload;
+	for (int i = 0; i < chunks.size(); i++) {
+		payload.push_back(chunks[i]);
+	}
+	const String url = String("https://edge.microsoft.com/translate/translatetext?to=") +
+			target.uri_encode() + String("&isEnterpriseClient=false");
+	PackedStringArray headers;
+	headers.push_back("Content-Type: application/json");
+	headers.push_back("Accept: application/json");
+	const String body = JSON::stringify(payload);
+	const Error err = cot_translation_request->request(url, headers, HTTPClient::METHOD_POST, body);
+	if (err != OK) {
+		cot_translation_failed_key = _cot_translation_key(p_text);
+		if (Button *button = Object::cast_to<Button>(ObjectDB::get_instance(p_button))) {
+			button->set_text("Retry translation");
+			button->set_disabled(false);
+		}
+		if (chat_status != nullptr) {
+			chat_status->set_text(TTR("Thinking translation could not start; the original is unchanged."));
+		}
+		return;
+	}
+	cot_translation_pending_key = _cot_translation_key(p_text);
+	cot_translation_pending_source = p_text;
+	cot_translation_pending_target = target;
+	cot_translation_pending_body = p_body;
+	cot_translation_pending_button = p_button;
+	cot_translation_failed_key = String();
+	if (Button *button = Object::cast_to<Button>(ObjectDB::get_instance(p_button))) {
+		button->set_text("Translating...");
+		button->set_disabled(true);
+	}
+}
+
+void AgentDock::_on_cot_translation_finished(int p_result, int p_code, const PackedStringArray &p_headers, const PackedByteArray &p_body) {
+	const String key = cot_translation_pending_key;
+	const ObjectID body_id = cot_translation_pending_body;
+	const ObjectID button_id = cot_translation_pending_button;
+	cot_translation_pending_key = String();
+	cot_translation_pending_source = String();
+	cot_translation_pending_target = String();
+	cot_translation_pending_body = ObjectID();
+	cot_translation_pending_button = ObjectID();
+	if (key.is_empty()) {
+		return;
+	}
+
+	String translated;
+	bool good = p_result == HTTPRequest::RESULT_SUCCESS && p_code == 200;
+	if (good) {
+		JSON json;
+		const String body_text = String::utf8(reinterpret_cast<const char *>(p_body.ptr()), p_body.size());
+		const Error parsed = json.parse(body_text);
+		if (parsed != OK || json.get_data().get_type() != Variant::ARRAY) {
+			good = false;
+		} else {
+			const Array rows = json.get_data();
+			for (int i = 0; i < rows.size(); i++) {
+				if (rows[i].get_type() != Variant::DICTIONARY) {
+					continue;
+				}
+				const Dictionary row = rows[i];
+				const Array translations = row.get("translations", Array());
+				if (translations.is_empty() || translations[0].get_type() != Variant::DICTIONARY) {
+					continue;
+				}
+				const String text = String(Dictionary(translations[0]).get("text", ""));
+				if (!text.is_empty()) {
+					if (!translated.is_empty()) {
+						translated += String::utf8("\n\n");
+					}
+					translated += text;
+				}
+			}
+			good = !translated.strip_edges().is_empty();
+		}
+	}
+	if (!good) {
+		cot_translation_failed_key = key;
+		if (Button *button = Object::cast_to<Button>(ObjectDB::get_instance(button_id))) {
+			button->set_text("Retry translation");
+			button->set_disabled(false);
+		}
+		if (chat_status != nullptr) {
+			chat_status->set_text(TTR("Thinking translation failed; the original is unchanged."));
+		}
+		return;
+	}
+	cot_translation_cache[key] = translated;
+	cot_translation_show[key] = true;
+	if (Label *body = Object::cast_to<Label>(ObjectDB::get_instance(body_id))) {
+		body->set_text(translated);
+	}
+	if (Button *button = Object::cast_to<Button>(ObjectDB::get_instance(button_id))) {
+		button->set_text("Original");
+		button->set_disabled(false);
+	}
+}
+
 void AgentDock::_on_provider_chat_tested(int p_result, int p_code, const PackedStringArray &p_headers, const PackedByteArray &p_body) {
 	provider_chat_request_busy = false;
 	_update_provider_request_buttons();
@@ -13995,6 +14196,13 @@ void AgentDock::_open_settings() {
 		const String vision_mode = String(described.get("vision_mode", "auto"));
 		vision_select->select(vision_mode == "always" ? 1 : (vision_mode == "never" ? 2 : 0));
 	}
+	if (cot_translation_select != nullptr) {
+		EditorSettings *settings = EditorSettings::get_singleton();
+		const String mode = settings != nullptr && settings->has_setting("agent/llm/cot_translation")
+				? String(settings->get_setting("agent/llm/cot_translation"))
+				: String("off");
+		cot_translation_select->select(mode == "bing" ? 1 : 0);
+	}
 	if (images_spin != nullptr) {
 		images_spin->set_value(int(described.get("max_images_per_step", 4)));
 	}
@@ -14267,6 +14475,12 @@ void AgentDock::_save_settings() {
 		if (cache_entries_spin != nullptr) {
 			settings->set_setting("agent/llm/cache_max_entries", int(cache_entries_spin->get_value()));
 		}
+		if (cot_translation_select != nullptr) {
+			const String cot_mode = cot_translation_select->get_selected() == 1 ? "bing" : "off";
+			settings->set_setting("agent/llm/cot_translation", cot_mode);
+			cot_translation_enabled = cot_mode == "bing";
+			last_cards_signature = String();
+		}
 		if (!key.is_empty()) {
 			// Plain text on disk, same local-only trust boundary as the editor's
 			// other credentials; never written to the project or repository.
@@ -14290,6 +14504,7 @@ void AgentDock::_save_settings() {
 		models_dialog->hide();
 	}
 	settings_dialog->hide();
+	_render_chat(host);
 }
 
 void AgentDock::_reload_team_policy() {
@@ -15609,12 +15824,15 @@ void AgentDock::_toggle_card_expanded(const String &p_key) {
 	}
 }
 
-void AgentDock::_toggle_think_row(const String &p_key, Label *p_body, Label *p_preview, Button *p_toggle) {
+void AgentDock::_toggle_think_row(const String &p_key, Label *p_body, Label *p_preview, Button *p_toggle, Control *p_tools) {
 	if (p_body == nullptr) {
 		return;
 	}
 	const bool open = !p_body->is_visible();
 	p_body->set_visible(open);
+	if (p_tools != nullptr) {
+		p_tools->set_visible(open);
+	}
 	if (p_preview != nullptr) {
 		p_preview->set_visible(!open);
 	}
@@ -16508,6 +16726,9 @@ void AgentDock::_render_cards(const Array &p_cards) {
 		if (!stored_view_mode.is_empty()) {
 			chat_view_mode = stored_view_mode;
 		}
+	}
+	if (chat_view_settings != nullptr && chat_view_settings->has_setting("agent/llm/cot_translation")) {
+		cot_translation_enabled = String(chat_view_settings->get_setting("agent/llm/cot_translation")).strip_edges() == "bing";
 	}
 	// Same fields the refresh guard hashes: see _cards_fingerprint.
 	const String signature = String::num_uint64(_cards_fingerprint(p_cards));
@@ -17444,16 +17665,55 @@ void AgentDock::_render_cards(const Array &p_cards) {
 			think_preview->add_theme_color_override("font_color", kAgentMuted);
 			think_head->add_child(think_preview);
 
+			const String translation_key = _cot_translation_key(think_text);
+			const bool show_translation = cot_translation_cache.has(translation_key) &&
+					bool(cot_translation_show.get(translation_key, false));
+			HBoxContainer *think_tools = nullptr;
+			Button *think_translate = nullptr;
+			if (cot_translation_enabled && !think_live && !think_text.strip_edges().is_empty()) {
+				think_tools = memnew(HBoxContainer);
+				think_tools->set_name("ThinkTools" + itos(i));
+				think_tools->add_theme_constant_override("separation", 8);
+				think_tools->set_h_size_flags(Control::SIZE_SHRINK_END);
+				think_tools->set_visible(think_open);
+				think_head->add_child(think_tools);
+
+				think_translate = memnew(Button);
+				think_translate->set_name("ThinkTranslate" + itos(i));
+				think_translate->set_flat(true);
+				think_translate->set_focus_mode(Control::FOCUS_ALL);
+				think_translate->add_theme_font_size_override("font_size", 10);
+				think_translate->add_theme_color_override("font_color", kAgentMuted);
+				think_translate->add_theme_color_override("font_hover_color", kAgentText);
+				think_translate->set_tooltip_text(TTR("Translate this thinking with Microsoft Bing (free, external). The original stays available."));
+				think_tools->add_child(think_translate);
+				const bool pending_this = cot_translation_pending_key == translation_key;
+				if (pending_this) {
+					think_translate->set_text("Translating...");
+					think_translate->set_disabled(true);
+				} else if (show_translation) {
+					think_translate->set_text("Original");
+				} else if (cot_translation_failed_key == translation_key) {
+					think_translate->set_text("Retry translation");
+				} else {
+					think_translate->set_text("Translate");
+				}
+			}
+
 			Label *think_body = memnew(Label);
 			think_body->set_name("ThinkBody" + itos(i));
-			think_body->set_text(think_text);
+			think_body->set_text(show_translation ? String(cot_translation_cache[translation_key]) : think_text);
 			think_body->set_autowrap_mode(TextServer::AUTOWRAP_WORD_SMART);
 			think_body->set_visible(think_open);
 			think_body->add_theme_font_size_override("font_size", 11);
 			think_body->add_theme_color_override("font_color", kAgentMuted);
 			think_box->add_child(think_body);
 
-			think_toggle->connect("pressed", callable_mp(this, &AgentDock::_toggle_think_row).bind(expand_key, think_body, think_preview, think_toggle));
+			if (think_translate != nullptr) {
+				think_translate->connect("pressed", callable_mp(this, &AgentDock::_toggle_cot_translation).bind(
+						think_text, think_body->get_instance_id(), think_translate->get_instance_id()));
+			}
+			think_toggle->connect("pressed", callable_mp(this, &AgentDock::_toggle_think_row).bind(expand_key, think_body, think_preview, think_toggle, think_tools));
 			continue;
 		}
 		if (kind == "tool") {

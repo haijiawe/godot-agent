@@ -393,6 +393,25 @@ class AgentDock : public EditorDock {
 	Button *provider_test_chat = nullptr;
 	HTTPRequest *provider_model_request = nullptr;
 	HTTPRequest *provider_chat_request = nullptr;
+	// dsh's cot-translation bundle, kept lighter: an opt-in Bing request made
+	// only when the reader presses Translate. The original reasoning is never
+	// replaced in storage or in model input.
+	HTTPRequest *cot_translation_request = nullptr;
+	OptionButton *cot_translation_select = nullptr;
+	Dictionary cot_translation_cache;
+	Dictionary cot_translation_show;
+	String cot_translation_pending_key;
+	String cot_translation_pending_source;
+	String cot_translation_pending_target;
+	String cot_translation_failed_key;
+	ObjectID cot_translation_pending_body;
+	ObjectID cot_translation_pending_button;
+	bool cot_translation_enabled = false;
+	void _toggle_cot_translation(const String &p_text, ObjectID p_body, ObjectID p_button);
+	void _start_cot_translation(const String &p_text, ObjectID p_body, ObjectID p_button);
+	void _on_cot_translation_finished(int p_result, int p_code, const PackedStringArray &p_headers, const PackedByteArray &p_body);
+	String _cot_translation_language() const;
+	String _cot_translation_key(const String &p_text) const;
 	LineEdit *provider_new_model_edit = nullptr;
 	Button *provider_add_model_confirm = nullptr;
 	Dictionary provider_model_lists;
@@ -734,7 +753,7 @@ private:
 	void _toggle_card_expanded(const String &p_key);
 	// Think rows flip their own labels instead of rebuilding the transcript: a
 	// rebuild mid-read would jump the scroll and drop focus from the composer.
-	void _toggle_think_row(const String &p_key, Label *p_body, Label *p_preview, Button *p_toggle);
+	void _toggle_think_row(const String &p_key, Label *p_body, Label *p_preview, Button *p_toggle, Control *p_tools);
 	void _scroll_chat_to_bottom(bool p_force = false);
 	void _snap_chat_to_bottom();
 	void _on_chat_scroll_changed();
