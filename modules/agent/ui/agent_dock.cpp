@@ -679,6 +679,49 @@ static String _tool_row_label(const String &p_tool) {
 	if (tool == "logs.read" || tool == "logs_read") {
 		return "Read Logs";
 	}
+	if (tool == "workspace.search" || tool == "workspace_search") {
+		return "Search Files";
+	}
+	if (tool == "workspace.edit" || tool == "workspace_edit") {
+		return "Edit File";
+	}
+	if (tool == "script.read" || tool == "script_read") {
+		return "Read Script";
+	}
+	if (tool == "script.write" || tool == "script_write") {
+		return "Write Script";
+	}
+	if (tool == "script.edit" || tool == "script_edit") {
+		return "Edit Script";
+	}
+	if (tool == "script.search" || tool == "script_search") {
+		return "Search Scripts";
+	}
+	if (tool == "editor.ui_query" || tool == "editor_ui_query" || tool == "editor.ui.query") {
+		return "Inspect Editor";
+	}
+	if (tool == "editor.ui.snapshot" || tool == "editor_ui_snapshot") {
+		return "Snapshot Editor";
+	}
+	if (tool == "editor.ui_edit" || tool == "editor_ui_edit" ||
+			tool == "editor.ui_act" || tool == "editor_ui_act") {
+		return "Operate Editor";
+	}
+	if (tool == "editor.view" || tool == "editor_view") {
+		return "View Editor";
+	}
+	if (tool == "resource.query" || tool == "resource_query") {
+		return "Query Resource";
+	}
+	if (tool == "resource.list" || tool == "resource_list") {
+		return "List Resources";
+	}
+	if (tool == "resource.get" || tool == "resource_get") {
+		return "Read Resource";
+	}
+	if (tool == "project.get" || tool == "project_get") {
+		return "Read Project";
+	}
 	return p_tool;
 }
 
@@ -709,9 +752,9 @@ static bool _tool_row_is_read_only(const String &p_tool) {
 			tool == "scene.node.find" || tool == "scene_node_find" ||
 			tool == "scene.query" || tool == "scene_query" ||
 			tool == "scene.list" || tool == "scene_list" ||
-			tool == "editor.ui.query" || tool == "editor_ui_query" ||
+			tool == "editor.ui_query" || tool == "editor_ui_query" ||
 			tool == "editor.ui.snapshot" || tool == "editor_ui_snapshot" ||
-			tool == "ui.query" || tool == "ui_query" ||
+			tool == "editor.ui.query" || tool == "ui.query" || tool == "ui_query" ||
 			tool == "font.query" || tool == "font_query" ||
 			tool == "video.query" || tool == "video_query" ||
 			tool == "resource.get" || tool == "resource_get" ||
@@ -748,6 +791,127 @@ static String _tool_row_args_hint(const String &p_tool, const Dictionary &p_args
 		return _shorten(String(p_args.get("scene_path", "")).trim_prefix("res://"), 42);
 	}
 	return String();
+}
+
+// dsh summarizes a run of calls with a category sentence instead of the wire
+// names, because a header is skimmed, not read. The engine needs two categories
+// dsh never had: browsing the editor and operating it — in a game task that is
+// most of what actually happens.
+static String _tool_category(const String &p_tool) {
+	const String tool = p_tool.to_lower().replace(".", "_");
+	if (tool == "editor_ui_query" || tool == "editor_ui_snapshot" || tool == "ui_query" ||
+			tool == "scene_query" || tool == "scene_tree_get" || tool == "scene_node_get" ||
+			tool == "scene_node_find" || tool == "editor_view") {
+		return "inspect";
+	}
+	if (tool == "editor_ui_edit" || tool == "editor_ui_act" || tool == "ui_edit" || tool == "ui_act") {
+		return "operate";
+	}
+	if (tool == "scene_mutate" || tool == "scene_batch" || tool == "scene_node_set") {
+		return "scene";
+	}
+	if (tool == "runtime_play") {
+		return "play";
+	}
+	if (tool == "workspace_read" || tool == "script_read" || tool == "resource_read" ||
+			tool == "logs_read" || tool == "file_read") {
+		return "read";
+	}
+	if (tool == "workspace_list" || tool == "workspace_search" || tool == "script_search" ||
+			tool == "scene_list" || tool == "resource_list") {
+		return "search";
+	}
+	if (tool == "workspace_write" || tool == "script_write" || tool == "file_write") {
+		return "write";
+	}
+	if (tool == "workspace_apply_patch" || tool == "workspace_edit" || tool == "script_edit") {
+		return "edit";
+	}
+	if (tool == "task_plan") {
+		return "plan";
+	}
+	if (tool == "task_verify") {
+		return "verify";
+	}
+	return "tools";
+}
+
+static String _tool_category_phrase(const String &p_category, bool p_running) {
+	if (p_category == "inspect") {
+		return p_running ? "Inspecting editor" : "Inspected editor";
+	}
+	if (p_category == "operate") {
+		return p_running ? "Operating editor" : "Operated editor";
+	}
+	if (p_category == "scene") {
+		return p_running ? "Editing scene" : "Edited scene";
+	}
+	if (p_category == "play") {
+		return p_running ? "Running the game" : "Ran the game";
+	}
+	if (p_category == "read") {
+		return p_running ? "Reading files" : "Read files";
+	}
+	if (p_category == "search") {
+		return p_running ? "Searching project" : "Searched project";
+	}
+	if (p_category == "write") {
+		return p_running ? "Writing files" : "Wrote files";
+	}
+	if (p_category == "edit") {
+		return p_running ? "Editing files" : "Edited files";
+	}
+	if (p_category == "plan") {
+		return p_running ? "Updating plan" : "Updated plan";
+	}
+	if (p_category == "verify") {
+		return p_running ? "Verifying result" : "Verified result";
+	}
+	return p_running ? "Calling tools" : "Called tools";
+}
+
+static String _lower_first_letter(const String &p_text) {
+	if (p_text.is_empty()) {
+		return p_text;
+	}
+	return p_text.substr(0, 1).to_lower() + p_text.substr(1);
+}
+
+// "Read files and searched project": dsh joins the busiest categories, lowercases
+// the tail, and stops at three plus "and more".
+static String _tool_category_summary(const Dictionary &p_counts, const Array &p_order) {
+	Vector<String> cats;
+	for (int i = 0; i < p_order.size(); i++) {
+		cats.push_back(String(p_order[i]));
+	}
+	for (int i = 1; i < cats.size(); i++) {
+		for (int j = i; j > 0; j--) {
+			const int left = int(p_counts.get(cats[j - 1], 0));
+			const int right = int(p_counts.get(cats[j], 0));
+			if (left >= right) {
+				break;
+			}
+			const String tmp = cats[j - 1];
+			cats.write[j - 1] = cats[j];
+			cats.write[j] = tmp;
+		}
+	}
+	String out;
+	const int limit = MIN(3, cats.size());
+	for (int i = 0; i < limit; i++) {
+		const String phrase = _tool_category_phrase(cats[i], false);
+		if (i == 0) {
+			out = phrase;
+		} else if (i == limit - 1 && limit == 2) {
+			out += " and " + _lower_first_letter(phrase);
+		} else {
+			out += ", " + _lower_first_letter(phrase);
+		}
+	}
+	if (cats.size() > 3) {
+		out += " and more";
+	}
+	return out;
 }
 
 static String _tool_row_icon(const String &p_status) {
@@ -15110,8 +15274,11 @@ void AgentDock::_render_tool_group(const Array &p_cards, int p_start, int p_coun
 	int pending = 0;
 	int total_ms = 0;
 	int write_count = 0;
-	Dictionary tool_counts;
-	Array tool_order;
+	Dictionary category_counts;
+	Array category_order;
+	Vector<String> target_paths;
+	String running_category;
+	String running_hint;
 	for (int i = 0; i < p_count; i++) {
 		if (p_cards[p_start + i].get_type() != Variant::DICTIONARY) {
 			continue;
@@ -15128,11 +15295,19 @@ void AgentDock::_render_tool_group(const Array &p_cards, int p_start, int p_coun
 		if (!_tool_row_is_read_only(tool)) {
 			write_count++;
 		}
-		const String label = _tool_row_label(tool);
-		if (!tool_counts.has(label)) {
-			tool_order.push_back(label);
+		const String category = _tool_category(tool);
+		if (!category_counts.has(category)) {
+			category_order.push_back(category);
 		}
-		tool_counts[label] = int(tool_counts.get(label, 0)) + 1;
+		category_counts[category] = int(category_counts.get(category, 0)) + 1;
+		const String path = _tool_row_path(Dictionary(item.get("args", Dictionary())));
+		if (!path.is_empty() && !target_paths.has(path)) {
+			target_paths.push_back(path);
+		}
+		if (status == "running" || status == "streaming" || status == "pending") {
+			running_category = category;
+			running_hint = path;
+		}
 	}
 
 	// Claude Code prints a run of tool calls as one sentence instead of a card:
@@ -15159,17 +15334,19 @@ void AgentDock::_render_tool_group(const Array &p_cards, int p_start, int p_coun
 	Label *group_title = memnew(Label);
 	group_title->set_name("ToolGroupTitle");
 	String phrase;
-	for (int i = 0; i < tool_order.size() && i < 3; i++) {
-		if (!phrase.is_empty()) {
-			phrase += String::utf8(" · ");
-		}
-		phrase += String(tool_order[i]);
-	}
-	if (tool_order.size() > 3) {
-		phrase += vformat(" +%d more", int(tool_order.size()));
-	}
-	if (phrase.is_empty()) {
+	if (pending > 0 && !running_category.is_empty()) {
+		phrase = _tool_category_phrase(running_category, true);
+	} else if (!category_order.is_empty()) {
+		phrase = _tool_category_summary(category_counts, category_order);
+	} else {
 		phrase = vformat("%d tool calls", p_count);
+	}
+	// One target in the run reads as the run's object ("Edited files · player.gd");
+	// several targets would turn the header into a file list, which is what the
+	// expanded rows are for.
+	String target = !running_hint.is_empty() ? running_hint : (target_paths.size() == 1 ? String(target_paths[0]) : String());
+	if (!target.is_empty()) {
+		phrase += String::utf8(" · ") + _shorten(target.trim_prefix("res://"), 38);
 	}
 	const String mark = failed > 0 ? String::utf8("✕ ") : pending > 0 ? String::utf8("… ") : String::utf8("✓ ");
 	group_title->set_text(mark + phrase);
@@ -15232,7 +15409,8 @@ void AgentDock::_render_tool_group(const Array &p_cards, int p_start, int p_coun
 		// "已完成" carries no information the ✓ and the row itself do not already
 		// say; the timeline reads better when a row only adds what it learned.
 		const String summary_probe = raw_summary.strip_edges();
-		const String summary_text = (summary_probe.contains(String::utf8("已完成")) || summary_probe.contains("Done") || summary_probe.contains("done"))
+		const String summary_text = (summary_probe.contains(String::utf8("已完成")) || summary_probe.contains("Completed") ||
+				summary_probe.contains("Done") || summary_probe.contains("done"))
 				? String()
 				: raw_summary;
 
@@ -15344,7 +15522,7 @@ void AgentDock::_render_tool_group(const Array &p_cards, int p_start, int p_coun
 			// dsh reads each tool family by its own fields (path, exit code,
 			// churn); that line belongs under the call it describes.
 			const String card_detail = String(Dictionary(p_cards[p_start + i]).get("detail", ""));
-			if (!card_detail.is_empty()) {
+			if (!card_detail.is_empty() && card_detail != row_detail) {
 				Label *result_label = memnew(Label);
 				result_label->set_name("ToolGroupResult" + itos(p_start + i));
 				result_label->set_text(String::utf8("   ") + card_detail);
@@ -15371,6 +15549,9 @@ void AgentDock::_render_turn_row(int p_turn_id, const Dictionary &p_stats, bool 
 	const int tools = int(p_stats.get("tools", 0));
 	const int tokens = int(p_stats.get("tokens", 0));
 	String line = vformat("Turn %d", p_turn_id);
+	if (p_stats.has("prompt")) {
+		line += String::utf8(" · “") + String(p_stats.get("prompt", "")) + String::utf8("”");
+	}
 	if (steps > 0) {
 		line += String::utf8(" · ") + itos(steps) + (steps == 1 ? " step" : " steps");
 	}
@@ -15731,6 +15912,13 @@ void AgentDock::_render_cards(const Array &p_cards) {
 		// "4 steps" for a run the model finished in 3.
 		if (String(turn_card.get("role", "")) != "user") {
 			stats["steps"] = int(stats.get("steps", 0)) + 1;
+		} else if (!stats.has("prompt")) {
+			// A folded turn is skimmed, so its header carries the ask, not just
+			// numbers: "Turn 2 · "lock the camera" · 3 steps".
+			const String prompt = String(turn_card.get("content", "")).replace("\n", " ").strip_edges();
+			if (!prompt.is_empty()) {
+				stats["prompt"] = _shorten(prompt, 26);
+			}
 		}
 		if (String(turn_card.get("kind", "")) == "tool") {
 			stats["tools"] = int(stats.get("tools", 0)) + 1;
@@ -15742,32 +15930,34 @@ void AgentDock::_render_cards(const Array &p_cards) {
 		turn_stats[tid] = stats;
 	}
 	int folded_turn = 0;
+	bool turn_open = true;
 	for (int i = 0; i < p_cards.size(); i++) {
 		if (p_cards[i].get_type() != Variant::DICTIONARY) {
 			continue;
 		}
 		const Dictionary card = p_cards[i];
 		const int card_turn = int(card.get("turn_id", 0));
+		const String kind = String(card.get("kind", "message"));
+		const String role = String(card.get("role", ""));
 		if (fold_turns && card_turn > 0 && card_turn < max_turn_id) {
-			if (card_turn != folded_turn) {
-				folded_turn = card_turn;
-				const String turn_key = vformat("turn:%d", card_turn);
-				const bool turn_open = expanded_cards.has(turn_key) && bool(expanded_cards[turn_key]);
-				const Dictionary stats = turn_stats.has(card_turn) ? Dictionary(turn_stats[card_turn]) : Dictionary();
-				_render_turn_row(card_turn, stats, turn_open, i);
-				if (!turn_open) {
-					int skip = i + 1;
-					while (skip < p_cards.size() && p_cards[skip].get_type() == Variant::DICTIONARY &&
-							int(Dictionary(p_cards[skip]).get("turn_id", 0)) == card_turn) {
-						skip++;
-					}
-					i = skip - 1;
+			const Dictionary stats = turn_stats.has(card_turn) ? Dictionary(turn_stats[card_turn]) : Dictionary();
+			// dsh keeps failed and stopped turns open: the failure is part of the
+			// answer, and a header cannot summarize a run that did not finish.
+			if (!bool(stats.get("failed", false))) {
+				if (card_turn != folded_turn) {
+					folded_turn = card_turn;
+					const String turn_key = vformat("turn:%d", card_turn);
+					turn_open = expanded_cards.has(turn_key) && bool(expanded_cards[turn_key]);
+					_render_turn_row(card_turn, stats, turn_open, i);
+				}
+				// dsh folds the process, not the replies: the stage answers stay
+				// in the transcript so the reader can follow what the run reported
+				// without opening the turn.
+				if (!turn_open && (kind == "tool" || kind == "tool_group" || kind == "reasoning")) {
 					continue;
 				}
 			}
 		}
-		const String kind = String(card.get("kind", "message"));
-		const String role = String(card.get("role", ""));
 		const String status = String(card.get("status", "info"));
 		const String card_title = String(card.get("title", ""));
 		String content = String(card.get("content", ""));

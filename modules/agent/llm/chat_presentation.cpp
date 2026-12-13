@@ -350,7 +350,7 @@ String _tool_detail_line(const String &p_tool, const Dictionary &p_args, const D
 	} else if (additions > 0 || deletions > 0) {
 		detail = vformat("+%d -%d", additions, deletions);
 	} else if (item_count > 0) {
-		detail = vformat("%d items", item_count);
+		detail = item_count == 1 ? "1 item" : vformat("%d items", item_count);
 	}
 	const String command = String(p_args.get("command", p_args.get("cmd", "")));
 	if (!command.is_empty() && exit_code >= 0) {
