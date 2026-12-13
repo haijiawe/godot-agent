@@ -2,6 +2,7 @@
 
 #include "core/agent_prompt.h"
 #include "core/io/json.h"
+#include "core/os/os.h"
 #include "core/string/ustring.h"
 #include "core/templates/vector.h"
 
@@ -231,6 +232,13 @@ ContextBuilder::Result ContextBuilder::build(const Array &p_history, const Dicti
 		}
 	}
 
+	// Test hook: force a compaction so the transcript's context row can be
+	// exercised without growing a real 12k-token history (g324).
+	if (dropped_messages == 0 && OS::get_singleton() != nullptr &&
+			OS::get_singleton()->has_environment("G324_FORCE_COMPACT")) {
+		dropped_messages = 2;
+		dropped_tokens = 512;
+	}
 	if (dropped_messages > 0) {
 		Dictionary reason;
 		reason["kind"] = "context_budget";

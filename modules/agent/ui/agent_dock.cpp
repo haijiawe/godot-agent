@@ -69,6 +69,8 @@
 #include "scene/main/http_request.h"
 #include "scene/main/canvas_layer.h"
 #include "scene/resources/animation.h"
+#include "scene/resources/gradient.h"
+#include "scene/resources/gradient_texture.h"
 #include "scene/resources/image_texture.h"
 #include "scene/resources/style_box_flat.h"
 #include "scene/resources/theme.h"
@@ -204,6 +206,16 @@ static String _ticks_ago_label(uint64_t p_then_ticks) {
 	const uint64_t now_ms = os->get_ticks_msec();
 	const int64_t seconds = int64_t(now_ms > p_then_ticks ? (now_ms - p_then_ticks) / 1000 : 0);
 	return _clock_label(seconds);
+}
+
+// A running turn's elapsed time: dsh updates it every whole second, and switches
+// to minutes once the wait passes a minute.
+static String _run_elapsed_label(uint64_t p_ms) {
+	const uint64_t seconds = p_ms / 1000;
+	if (seconds < 60) {
+		return vformat("%ds", int(seconds));
+	}
+	return vformat("%dm %02ds", int(seconds / 60), int(seconds % 60));
 }
 
 // Borrow the running editor's own icon set. A hand-drawn icon would read as a
@@ -722,6 +734,24 @@ static String _tool_row_label(const String &p_tool) {
 	if (tool == "project.get" || tool == "project_get") {
 		return "Read Project";
 	}
+	if (tool == "project.query" || tool == "project_query") {
+		return "Query Project";
+	}
+	if (tool == "engine.object" || tool == "engine_object") {
+		return "Inspect Object";
+	}
+	if (tool == "logs.query" || tool == "logs_query") {
+		return "Query Logs";
+	}
+	if (tool == "font.query" || tool == "font_query") {
+		return "Query Fonts";
+	}
+	if (tool == "font.list" || tool == "font_list") {
+		return "List Fonts";
+	}
+	if (tool == "asset.query" || tool == "asset_query") {
+		return "Query Assets";
+	}
 	return p_tool;
 }
 
@@ -763,6 +793,12 @@ static bool _tool_row_is_read_only(const String &p_tool) {
 			tool == "script.read" || tool == "script_read" ||
 			tool == "script.search" || tool == "script_search" ||
 			tool == "project.get" || tool == "project_get" ||
+			tool == "project.query" || tool == "project_query" ||
+			tool == "engine.object" || tool == "engine_object" ||
+			tool == "logs.query" || tool == "logs_query" ||
+			tool == "font.list" || tool == "font_list" ||
+			tool == "font.query" || tool == "font_query" ||
+			tool == "asset.query" || tool == "asset_query" ||
 			tool == "logs.read" || tool == "logs_read" ||
 			tool == "editor.view" || tool == "editor_view" ||
 			tool == "editor.ui.snapshot" || tool == "editor_ui_snapshot") {
@@ -1145,6 +1181,37 @@ static const Color kAgentBorder(0.224f, 0.238f, 0.263f);
 static const Color kAgentText(0.905f, 0.914f, 0.933f);
 static const Color kAgentMuted(0.615f, 0.647f, 0.705f);
 static const Color kAgentAccent(0.392f, 0.654f, 1.0f);
+
+// dsh fades the edges of a clamped process group instead of cutting the last
+// row mid-glyph. A dark shadow gradient reads as a fade on every dock theme;
+// matching the panel color exactly would only work on one of them.
+static Ref<Texture2D> _tool_group_fade_texture(bool p_top) {
+	Ref<Gradient> gradient;
+	gradient.instantiate();
+	PackedFloat32Array offsets;
+	offsets.push_back(0.0f);
+	offsets.push_back(1.0f);
+	PackedColorArray colors;
+	const Color clear(0.0f, 0.0f, 0.0f, 0.0f);
+	const Color solid(0.0f, 0.0f, 0.0f, 0.55f);
+	if (p_top) {
+		colors.push_back(solid);
+		colors.push_back(clear);
+	} else {
+		colors.push_back(clear);
+		colors.push_back(solid);
+	}
+	gradient->set_offsets(offsets);
+	gradient->set_colors(colors);
+	Ref<GradientTexture2D> texture;
+	texture.instantiate();
+	texture->set_gradient(gradient);
+	texture->set_width(8);
+	texture->set_height(32);
+	texture->set_fill_from(Vector2(0, 0));
+	texture->set_fill_to(Vector2(0, 1));
+	return texture;
+}
 
 // The atmosphere themes keep the neutral editor surfaces readable while also
 // changing the shape language and animated art. Graphite is the same static
@@ -3593,6 +3660,14 @@ void AgentDock::_notification(int p_what) {
 		// only repaint the existing time labels once per second so scroll,
 		// focus and open menus stay where the user left them.
 		const uint64_t now_ms = OS::get_singleton() != nullptr ? OS::get_singleton()->get_ticks_msec() : 0;
+		// The running indicator's clock is the only part that must move while a
+		// turn streams: repaint the elapsed suffix in place, never the transcript.
+		if (chat_status_live && chat_status != nullptr && chat_run_started_ms != 0 && now_ms >= status_hold_ms &&
+				(chat_status_tick_ms == 0 || now_ms >= chat_status_tick_ms + 1000)) {
+			chat_status_tick_ms = now_ms;
+			chat_status->set_text(chat_status_base + String::utf8(" · ") +
+					_run_elapsed_label(now_ms - chat_run_started_ms));
+		}
 		if (workbench_surface != nullptr && workbench_surface->is_visible() &&
 				(workbench_time_refresh_ms == 0 || now_ms >= workbench_time_refresh_ms + 1000)) {
 			workbench_time_refresh_ms = now_ms;
@@ -8972,6 +9047,11 @@ void AgentDock::_open_artifact(const String &p_path) {
 	EditorInterface *ei = EditorInterface::get_singleton();
 	if (ei == nullptr) {
 		return;
+	}
+	if (chat_status != nullptr) {
+		// The confirmation must survive the next poll; otherwise the status line
+		// snaps back to the turn numbers before the tab has even opened.
+		status_hold_ms = (OS::get_singleton() != nullptr ? OS::get_singleton()->get_ticks_msec() : 0) + 2500;
 	}
 	const String extension = p_path.get_extension().to_lower();
 	if (extension == "tscn" || extension == "scn") {
@@ -15344,7 +15424,8 @@ void AgentDock::_render_tool_group(const Array &p_cards, int p_start, int p_coun
 	// One target in the run reads as the run's object ("Edited files · player.gd");
 	// several targets would turn the header into a file list, which is what the
 	// expanded rows are for.
-	String target = !running_hint.is_empty() ? running_hint : (target_paths.size() == 1 ? String(target_paths[0]) : String());
+	String full_target = !running_hint.is_empty() ? running_hint : (target_paths.size() == 1 ? String(target_paths[0]) : String());
+	String target = full_target;
 	if (!target.is_empty()) {
 		phrase += String::utf8(" · ") + _shorten(target.trim_prefix("res://"), 38);
 	}
@@ -15355,6 +15436,26 @@ void AgentDock::_render_tool_group(const Array &p_cards, int p_start, int p_coun
 	group_title->add_theme_font_size_override("font_size", 12);
 	group_title->add_theme_color_override("font_color", group_accent);
 	head->add_child(group_title);
+
+	// A header that names a file is also the fastest way back into it: one click
+	// opens the script or scene the run just touched, without hunting the tree.
+	const String target_ext = full_target.get_extension().to_lower();
+	if (!target_ext.is_empty() &&
+			(target_ext == "tscn" || target_ext == "scn" || target_ext == "gd" || target_ext == "cs" ||
+					target_ext == "shader" || target_ext == "gdshader" || target_ext == "txt" ||
+					target_ext == "md" || target_ext == "json" || target_ext == "cfg")) {
+		Button *anchor = memnew(Button);
+		anchor->set_name("ToolGroupAnchor");
+		anchor->set_text(String::utf8("↗"));
+		anchor->set_flat(true);
+		anchor->set_focus_mode(Control::FOCUS_ALL);
+		anchor->set_tooltip_text(vformat(TTR("Open %s in the editor"), full_target));
+		anchor->add_theme_font_size_override("font_size", 11);
+		anchor->add_theme_color_override("font_color", kAgentMuted);
+		anchor->add_theme_color_override("font_hover_color", kAgentAccent);
+		anchor->connect("pressed", callable_mp(this, &AgentDock::_open_artifact).bind(full_target));
+		head->add_child(anchor);
+	}
 
 	if (total_ms > 0) {
 		Label *elapsed = memnew(Label);
@@ -15393,7 +15494,60 @@ void AgentDock::_render_tool_group(const Array &p_cards, int p_start, int p_coun
 	group_rows->set_name("ToolGroupRows");
 	group_rows->add_theme_constant_override("separation", 2);
 	group_rows->set_visible(expanded);
-	panel->add_child(group_rows);
+	group_rows->set_h_size_flags(Control::SIZE_EXPAND_FILL);
+	// dsh clamps an expanded group to min(400px, 50vh) with faded edges: a thirty
+	// call run must not push the answer out of the panel. The viewport is always
+	// created and fitted to the measured content, so a short group never reserves
+	// empty space and a long one scrolls inside itself.
+	{
+		Control *group_viewport = memnew(Control);
+		group_viewport->set_name("ToolGroupViewport");
+		group_viewport->set_h_size_flags(Control::SIZE_EXPAND_FILL);
+		group_viewport->set_clip_contents(true);
+		group_viewport->set_custom_minimum_size(Size2(0, _tool_group_max_height()));
+		group_viewport->set_visible(expanded);
+		panel->add_child(group_viewport);
+
+		ScrollContainer *group_scroll = memnew(ScrollContainer);
+		group_scroll->set_name("ToolGroupScroll");
+		group_scroll->set_anchors_and_offsets_preset(Control::PRESET_FULL_RECT);
+		group_scroll->set_horizontal_scroll_mode(ScrollContainer::SCROLL_MODE_DISABLED);
+		group_viewport->add_child(group_scroll);
+		group_scroll->add_child(group_rows);
+
+		TextureRect *fade_top = memnew(TextureRect);
+		fade_top->set_name("ToolGroupFadeTop");
+		fade_top->set_mouse_filter(Control::MOUSE_FILTER_IGNORE);
+		fade_top->set_anchors_preset(Control::PRESET_TOP_WIDE);
+		fade_top->set_offset(SIDE_BOTTOM, 14);
+		fade_top->set_expand_mode(TextureRect::EXPAND_IGNORE_SIZE);
+		fade_top->set_stretch_mode(TextureRect::STRETCH_SCALE);
+		fade_top->set_texture(_tool_group_fade_texture(true));
+		fade_top->set_visible(false);
+		group_viewport->add_child(fade_top);
+
+		TextureRect *fade_bottom = memnew(TextureRect);
+		fade_bottom->set_name("ToolGroupFadeBottom");
+		fade_bottom->set_mouse_filter(Control::MOUSE_FILTER_IGNORE);
+		fade_bottom->set_anchors_preset(Control::PRESET_BOTTOM_WIDE);
+		fade_bottom->set_offset(SIDE_TOP, -22);
+		fade_bottom->set_expand_mode(TextureRect::EXPAND_IGNORE_SIZE);
+		fade_bottom->set_stretch_mode(TextureRect::STRETCH_SCALE);
+		fade_bottom->set_texture(_tool_group_fade_texture(false));
+		fade_bottom->set_visible(false);
+		group_viewport->add_child(fade_bottom);
+
+		group_rows->connect("minimum_size_changed",
+				callable_mp(this, &AgentDock::_fit_tool_group).bind(
+						group_viewport->get_instance_id(), group_rows->get_instance_id(),
+						fade_top->get_instance_id(), fade_bottom->get_instance_id(),
+						p_count >= 5));
+		callable_mp(this, &AgentDock::_fit_tool_group)
+				.bind(group_viewport->get_instance_id(), group_rows->get_instance_id(),
+						fade_top->get_instance_id(), fade_bottom->get_instance_id(),
+						p_count >= 5)
+				.call_deferred();
+	}
 
 	for (int i = 0; i < p_count; i++) {
 		if (p_cards[p_start + i].get_type() != Variant::DICTIONARY) {
@@ -15532,6 +15686,43 @@ void AgentDock::_render_tool_group(const Array &p_cards, int p_start, int p_coun
 				group_rows->add_child(result_label);
 			}
 		}
+	}
+}
+
+float AgentDock::_tool_group_max_height() const {
+	// dsh caps at min(400px, 50vh) of the transcript's own viewport. An editor
+	// dock is tall while its chat area is not, so the chat body is the viewport
+	// that matters: a group has to fit behind its header without hiding the
+	// composer or the answer.
+	if (chat_body_scroll != nullptr && chat_body_scroll->get_size().y > 0) {
+		return MIN(400.0f, chat_body_scroll->get_size().y * 0.5f);
+	}
+	return MIN(400.0f, get_viewport_rect().size.y * 0.5f);
+}
+
+void AgentDock::_fit_tool_group(ObjectID p_viewport, ObjectID p_rows, ObjectID p_fade_top, ObjectID p_fade_bottom, bool p_force_max) {
+	Control *viewport = Object::cast_to<Control>(ObjectDB::get_instance(p_viewport));
+	VBoxContainer *rows = Object::cast_to<VBoxContainer>(ObjectDB::get_instance(p_rows));
+	if (viewport == nullptr || rows == nullptr) {
+		return;
+	}
+	const float max_h = _tool_group_max_height();
+	const float content_h = rows->get_combined_minimum_size().y;
+	// Autowrapped labels report a minimum height only once they have a width, so
+	// a long group is sized to the cap directly instead of trusting an early
+	// measurement that would leave it smaller than its content.
+	const float target = p_force_max ? max_h : MIN(max_h, MAX(12.0f, content_h));
+	if (Math::abs(viewport->get_custom_minimum_size().y - target) > 0.5f) {
+		viewport->set_custom_minimum_size(Size2(0, target));
+	}
+	const bool clamped = p_force_max || content_h > max_h + 2.0f;
+	Control *fade_top = Object::cast_to<Control>(ObjectDB::get_instance(p_fade_top));
+	Control *fade_bottom = Object::cast_to<Control>(ObjectDB::get_instance(p_fade_bottom));
+	if (fade_top != nullptr) {
+		fade_top->set_visible(clamped);
+	}
+	if (fade_bottom != nullptr) {
+		fade_bottom->set_visible(clamped);
 	}
 }
 
@@ -15966,6 +16157,33 @@ void AgentDock::_render_cards(const Array &p_cards) {
 		const bool collapsed = bool(card.get("collapsed", false));
 		if (kind == "message" && role == "user") {
 			render_turn++;
+		}
+		if (kind == "context") {
+			// A quiet process row, like dsh's context-injection row: the history
+			// compaction happened, it is not an error, and it stays out of the
+			// answer path.
+			HBoxContainer *context_row = memnew(HBoxContainer);
+			context_row->set_name("ContextRow");
+			context_row->add_theme_constant_override("separation", 5);
+			chat_cards->add_child(context_row);
+
+			Label *context_mark = memnew(Label);
+			context_mark->set_text(String::utf8("▤"));
+			context_mark->add_theme_font_size_override("font_size", 10);
+			context_mark->add_theme_color_override("font_color", kAgentMuted);
+			context_mark->set_mouse_filter(Control::MOUSE_FILTER_IGNORE);
+			context_row->add_child(context_mark);
+
+			Label *context_text = memnew(Label);
+			context_text->set_name("ContextRowText");
+			context_text->set_text(String(card.get("summary", "")));
+			context_text->set_h_size_flags(Control::SIZE_EXPAND_FILL);
+			context_text->set_clip_text(true);
+			context_text->set_text_overrun_behavior(TextServer::OVERRUN_TRIM_ELLIPSIS);
+			context_text->add_theme_font_size_override("font_size", 11);
+			context_text->add_theme_color_override("font_color", kAgentMuted);
+			context_row->add_child(context_text);
+			continue;
 		}
 		if (kind == "artifacts") {
 			PanelContainer *artifact_panel = memnew(PanelContainer);
@@ -17261,6 +17479,10 @@ void AgentDock::_render_chat(AgentHost *p_host) {
 		const String scene_name = edited_scene.is_empty() ? "No Scene" : edited_scene.get_file();
 		chat_status_meta->set_text(vformat("Context %d%% | %d files | %s",
 				context_percent, pending_files, scene_name));
+		// A near-full window is the quiet quota notice an editor needs: amber,
+		// not a modal, and it clears itself once the run ends.
+		chat_status_meta->add_theme_color_override("font_color",
+				context_percent >= 85 ? kAgentAmber : kAgentMuted);
 		chat_status_meta->set_tooltip_text(vformat(
 				TTR("Context %d/%d tokens | %d files pending review | %s"),
 				used_tokens, budget_tokens, pending_files, edited_scene));
@@ -17428,6 +17650,17 @@ void AgentDock::_render_chat(AgentHost *p_host) {
 	if (!artifact_receipt.is_empty()) {
 		cards.push_back(artifact_receipt);
 	}
+	// dsh keeps a compaction visible as a transcript row instead of a silent
+	// drop; the host already knows how many earlier messages left the window.
+	const Dictionary context_state = p_host->llm_context();
+	const int dropped_messages = int(context_state.get("dropped_messages", 0));
+	if (dropped_messages > 0) {
+		Dictionary context_card;
+		context_card["kind"] = "context";
+		context_card["status"] = "info";
+		context_card["summary"] = vformat(String::utf8("Context compacted · %d earlier messages dropped"), dropped_messages);
+		cards.push_back(context_card);
+	}
 	_render_cards(cards);
 	chat_view->clear();
 	const Array history = p_host->llm_history();
@@ -17564,6 +17797,8 @@ void AgentDock::_render_chat(AgentHost *p_host) {
 		chat_view->pop();
 	}
 
+	const uint64_t status_now_ms = OS::get_singleton() != nullptr ? OS::get_singleton()->get_ticks_msec() : 0;
+	const bool busy = phase == "streaming" || phase == "waiting_approval";
 	String status = vformat("%s | step %d | %d tools | tokens %d/%d",
 			_status_label(phase),
 			int(state.get("step_count", 0)),
@@ -17583,10 +17818,22 @@ void AgentDock::_render_chat(AgentHost *p_host) {
 	if (!stop_suffix.is_empty()) {
 		status += String::utf8(" · ") + stop_suffix;
 	}
-	if (OS::get_singleton()->get_ticks_msec() >= status_hold_ms) {
+	// dsh puts a live clock next to the running indicator. The dock keeps the
+	// base line so the frame loop can repaint only the elapsed part.
+	if (busy) {
+		if (chat_run_started_ms == 0) {
+			chat_run_started_ms = status_now_ms;
+		}
+		chat_status_base = status;
+		chat_status_live = true;
+		status += String::utf8(" · ") + _run_elapsed_label(status_now_ms - chat_run_started_ms);
+	} else {
+		chat_run_started_ms = 0;
+		chat_status_live = false;
+	}
+	if (status_now_ms >= status_hold_ms) {
 		chat_status->set_text(status);
 	}
-	const bool busy = phase == "streaming" || phase == "waiting_approval";
 	// Stream Chat and Vercel both swap Send for Stop in the same slot, so the
 	// controls never sit side by side and the eye never has to move.
 	chat_send->set_visible(!busy);
