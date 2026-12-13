@@ -403,14 +403,17 @@ class AgentDock : public EditorDock {
 	String cot_translation_pending_key;
 	String cot_translation_pending_source;
 	String cot_translation_pending_target;
+	String cot_translation_pending_provider;
 	String cot_translation_failed_key;
 	ObjectID cot_translation_pending_body;
 	ObjectID cot_translation_pending_button;
 	bool cot_translation_enabled = false;
+	String cot_translation_provider = "off";
 	void _toggle_cot_translation(const String &p_text, ObjectID p_body, ObjectID p_button);
 	void _start_cot_translation(const String &p_text, ObjectID p_body, ObjectID p_button);
 	void _on_cot_translation_finished(int p_result, int p_code, const PackedStringArray &p_headers, const PackedByteArray &p_body);
 	String _cot_translation_language() const;
+	String _cot_translation_target(const String &p_provider) const;
 	String _cot_translation_key(const String &p_text) const;
 	LineEdit *provider_new_model_edit = nullptr;
 	Button *provider_add_model_confirm = nullptr;

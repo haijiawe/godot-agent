@@ -7514,12 +7514,13 @@ AgentDock::AgentDock() {
 	cot_translation_select = memnew(OptionButton);
 	cot_translation_select->set_name("LLMCotTranslation");
 	cot_translation_select->add_item(TTR("Off (show the original reasoning)"), 0);
-	cot_translation_select->add_item(TTR("Bing (free, external)"), 1);
-	cot_translation_select->set_tooltip_text(TTR("When enabled, an expanded Think row gets a Translate button. Translation is sent to Microsoft Bing only when you press it."));
+	cot_translation_select->add_item(TTR("Bing (free, international)"), 1);
+	cot_translation_select->add_item(TTR("Google (free, international)"), 2);
+	cot_translation_select->set_tooltip_text(TTR("Choose which anonymous translation endpoint receives the expanded Think text when you press Translate. The original is always kept and model input never changes."));
 	settings_box->add_child(cot_translation_select);
 
 	Label *cot_hint = memnew(Label);
-	cot_hint->set_text(TTR("Only the expanded thinking text is sent to Microsoft's anonymous Edge translation endpoint; the original stays available and the session/model input is never changed. Bing may rate-limit or change this endpoint."));
+	cot_hint->set_text(TTR("Only the completed, expanded thinking text is sent, and only when you press Translate. Bing is Microsoft's overseas Edge endpoint; Google is often rate-limited or unreachable in mainland China. Domestic APIs such as Baidu, Tencent and Youdao need your own app ID/key, so they are not built in yet."));
 	cot_hint->set_autowrap_mode(TextServer::AUTOWRAP_WORD_SMART);
 	cot_hint->add_theme_font_size_override("font_size", 12);
 	cot_hint->set_modulate(Color(1, 1, 1, 0.65f));
@@ -12371,8 +12372,21 @@ String AgentDock::_cot_translation_language() const {
 	return language.is_empty() ? String("en") : language;
 }
 
+String AgentDock::_cot_translation_target(const String &p_provider) const {
+	const String language = _cot_translation_language();
+	if (p_provider == "google") {
+		if (language == "zh-Hans") {
+			return "zh-CN";
+		}
+		if (language == "zh-Hant") {
+			return "zh-TW";
+		}
+	}
+	return language;
+}
+
 String AgentDock::_cot_translation_key(const String &p_text) const {
-	return p_text.sha256_text() + String::utf8(":") + _cot_translation_language();
+	return p_text.sha256_text() + String::utf8(":") + cot_translation_provider + String::utf8(":") + _cot_translation_target(cot_translation_provider);
 }
 
 void AgentDock::_toggle_cot_translation(const String &p_text, ObjectID p_body, ObjectID p_button) {
@@ -12405,21 +12419,40 @@ void AgentDock::_start_cot_translation(const String &p_text, ObjectID p_body, Ob
 	if (cot_translation_request == nullptr) {
 		return;
 	}
-	const String target = _cot_translation_language();
+	const String provider = cot_translation_provider;
+	if (provider != "bing" && provider != "google") {
+		return;
+	}
+	const String target = _cot_translation_target(provider);
 	const Vector<String> chunks = _cot_translation_chunks(p_text);
 	if (chunks.is_empty()) {
 		return;
 	}
 	Array payload;
+	String joined;
 	for (int i = 0; i < chunks.size(); i++) {
 		payload.push_back(chunks[i]);
+		if (!joined.is_empty()) {
+			joined += String::utf8("\n\n");
+		}
+		joined += chunks[i];
 	}
-	const String url = String("https://edge.microsoft.com/translate/translatetext?to=") +
-			target.uri_encode() + String("&isEnterpriseClient=false");
 	PackedStringArray headers;
-	headers.push_back("Content-Type: application/json");
-	headers.push_back("Accept: application/json");
-	const String body = JSON::stringify(payload);
+	String url;
+	String body;
+	if (provider == "bing") {
+		url = String("https://edge.microsoft.com/translate/translatetext?to=") +
+				target.uri_encode() + String("&isEnterpriseClient=false");
+		headers.push_back("Content-Type: application/json");
+		headers.push_back("Accept: application/json");
+		body = JSON::stringify(payload);
+	} else {
+		url = String("https://translate.googleapis.com/translate_a/single?client=gtx&sl=auto&tl=") +
+				target.uri_encode() + String("&dt=t");
+		headers.push_back("Content-Type: application/x-www-form-urlencoded");
+		headers.push_back("Accept: application/json");
+		body = String("q=") + joined.uri_encode();
+	}
 	const Error err = cot_translation_request->request(url, headers, HTTPClient::METHOD_POST, body);
 	if (err != OK) {
 		cot_translation_failed_key = _cot_translation_key(p_text);
@@ -12435,6 +12468,7 @@ void AgentDock::_start_cot_translation(const String &p_text, ObjectID p_body, Ob
 	cot_translation_pending_key = _cot_translation_key(p_text);
 	cot_translation_pending_source = p_text;
 	cot_translation_pending_target = target;
+	cot_translation_pending_provider = provider;
 	cot_translation_pending_body = p_body;
 	cot_translation_pending_button = p_button;
 	cot_translation_failed_key = String();
@@ -12446,11 +12480,13 @@ void AgentDock::_start_cot_translation(const String &p_text, ObjectID p_body, Ob
 
 void AgentDock::_on_cot_translation_finished(int p_result, int p_code, const PackedStringArray &p_headers, const PackedByteArray &p_body) {
 	const String key = cot_translation_pending_key;
+	const String provider = cot_translation_pending_provider;
 	const ObjectID body_id = cot_translation_pending_body;
 	const ObjectID button_id = cot_translation_pending_button;
 	cot_translation_pending_key = String();
 	cot_translation_pending_source = String();
 	cot_translation_pending_target = String();
+	cot_translation_pending_provider = String();
 	cot_translation_pending_body = ObjectID();
 	cot_translation_pending_button = ObjectID();
 	if (key.is_empty()) {
@@ -12465,7 +12501,27 @@ void AgentDock::_on_cot_translation_finished(int p_result, int p_code, const Pac
 		const Error parsed = json.parse(body_text);
 		if (parsed != OK || json.get_data().get_type() != Variant::ARRAY) {
 			good = false;
-		} else {
+		} else if (provider == "google") {
+			// Google returns [[["译文", "原文", ...], ...], ...]. The segments
+			// already carry their own spacing and punctuation.
+			const Array rows = json.get_data();
+			if (rows.is_empty() || rows[0].get_type() != Variant::ARRAY) {
+				good = false;
+			} else {
+				const Array segments = rows[0];
+				for (int i = 0; i < segments.size(); i++) {
+					if (segments[i].get_type() != Variant::ARRAY) {
+						continue;
+					}
+					const Array piece = segments[i];
+					if (piece.is_empty() || piece[0].get_type() != Variant::STRING) {
+						continue;
+					}
+					translated += String(piece[0]);
+				}
+				good = !translated.strip_edges().is_empty();
+			}
+		} else if (provider == "bing") {
 			const Array rows = json.get_data();
 			for (int i = 0; i < rows.size(); i++) {
 				if (rows[i].get_type() != Variant::DICTIONARY) {
@@ -12485,6 +12541,8 @@ void AgentDock::_on_cot_translation_finished(int p_result, int p_code, const Pac
 				}
 			}
 			good = !translated.strip_edges().is_empty();
+		} else {
+			good = false;
 		}
 	}
 	if (!good) {
@@ -14201,7 +14259,7 @@ void AgentDock::_open_settings() {
 		const String mode = settings != nullptr && settings->has_setting("agent/llm/cot_translation")
 				? String(settings->get_setting("agent/llm/cot_translation"))
 				: String("off");
-		cot_translation_select->select(mode == "bing" ? 1 : 0);
+		cot_translation_select->select(mode == "google" ? 2 : (mode == "bing" ? 1 : 0));
 	}
 	if (images_spin != nullptr) {
 		images_spin->set_value(int(described.get("max_images_per_step", 4)));
@@ -14476,9 +14534,11 @@ void AgentDock::_save_settings() {
 			settings->set_setting("agent/llm/cache_max_entries", int(cache_entries_spin->get_value()));
 		}
 		if (cot_translation_select != nullptr) {
-			const String cot_mode = cot_translation_select->get_selected() == 1 ? "bing" : "off";
+			const int choice = cot_translation_select->get_selected();
+			const String cot_mode = choice == 1 ? "bing" : (choice == 2 ? "google" : "off");
 			settings->set_setting("agent/llm/cot_translation", cot_mode);
-			cot_translation_enabled = cot_mode == "bing";
+			cot_translation_provider = cot_mode;
+			cot_translation_enabled = cot_mode != "off";
 			last_cards_signature = String();
 		}
 		if (!key.is_empty()) {
@@ -16728,7 +16788,12 @@ void AgentDock::_render_cards(const Array &p_cards) {
 		}
 	}
 	if (chat_view_settings != nullptr && chat_view_settings->has_setting("agent/llm/cot_translation")) {
-		cot_translation_enabled = String(chat_view_settings->get_setting("agent/llm/cot_translation")).strip_edges() == "bing";
+		const String mode = String(chat_view_settings->get_setting("agent/llm/cot_translation")).strip_edges();
+		cot_translation_provider = (mode == "bing" || mode == "google") ? mode : String("off");
+		cot_translation_enabled = cot_translation_provider != "off";
+	} else {
+		cot_translation_provider = "off";
+		cot_translation_enabled = false;
 	}
 	// Same fields the refresh guard hashes: see _cards_fingerprint.
 	const String signature = String::num_uint64(_cards_fingerprint(p_cards));
@@ -17685,7 +17750,8 @@ void AgentDock::_render_cards(const Array &p_cards) {
 				think_translate->add_theme_font_size_override("font_size", 10);
 				think_translate->add_theme_color_override("font_color", kAgentMuted);
 				think_translate->add_theme_color_override("font_hover_color", kAgentText);
-				think_translate->set_tooltip_text(TTR("Translate this thinking with Microsoft Bing (free, external). The original stays available."));
+				const String provider_name = cot_translation_provider == "google" ? String("Google") : String("Bing");
+				think_translate->set_tooltip_text(vformat(TTR("Translate this thinking with %s (free, external). The original stays available."), provider_name));
 				think_tools->add_child(think_translate);
 				const bool pending_this = cot_translation_pending_key == translation_key;
 				if (pending_this) {
