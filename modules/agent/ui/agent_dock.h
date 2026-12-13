@@ -117,6 +117,10 @@ class AgentDock : public EditorDock {
 
 	RichTextLabel *chat_view = nullptr;
 	ScrollContainer *chat_body_scroll = nullptr;
+	VBoxContainer *chat_turn_rail = nullptr;
+	// The rail is rebuilt only when the turn list changes; streaming otherwise
+	// recreates its ticks every frame and steals their hover state.
+	String chat_turn_rail_signature;
 	// Shown only while the reader has scrolled away from the newest message.
 	HBoxContainer *chat_jump_row = nullptr;
 	Button *chat_jump_latest = nullptr;
@@ -704,6 +708,9 @@ private:
 	void _select_role(int p_index);
 	void _toggle_role(int p_index);
 	void _render_cards(const Array &p_cards);
+	void _render_turn_rail(const Array &p_cards);
+	void _add_turn_anchor(int p_turn);
+	void _scroll_to_turn(int p_turn);
 	void _render_tool_group(const Array &p_cards, int p_start, int p_count, int p_ui_index);
 	void _render_turn_row(int p_turn_id, const Dictionary &p_stats, bool p_open, int p_index);
 	float _tool_group_max_height() const;

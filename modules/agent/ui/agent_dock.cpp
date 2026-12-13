@@ -4388,13 +4388,35 @@ AgentDock::AgentDock() {
 	chat_split->set_v_size_flags(Control::SIZE_EXPAND_FILL);
 	chat_main->add_child(chat_split);
 
+	HBoxContainer *chat_scroll_row = memnew(HBoxContainer);
+	chat_scroll_row->set_name("ChatScrollRow");
+	chat_scroll_row->set_h_size_flags(Control::SIZE_EXPAND_FILL);
+	chat_scroll_row->set_v_size_flags(Control::SIZE_EXPAND_FILL);
+	chat_scroll_row->add_theme_constant_override("separation", 0);
+	chat_split->add_child(chat_scroll_row);
+
 	chat_body_scroll = memnew(ScrollContainer);
 	chat_body_scroll->set_name("ChatBodyScroll");
 	chat_body_scroll->set_h_size_flags(Control::SIZE_EXPAND_FILL);
 	chat_body_scroll->set_v_size_flags(Control::SIZE_EXPAND_FILL);
 	chat_body_scroll->set_custom_minimum_size(Size2(0, 120));
 	chat_body_scroll->set_horizontal_scroll_mode(ScrollContainer::SCROLL_MODE_DISABLED);
-	chat_split->add_child(chat_body_scroll);
+	chat_scroll_row->add_child(chat_body_scroll);
+
+	// dsh TurnNavigator: a rail of ticks beside the transcript, one per turn,
+	// that jumps back without scrolling through the whole run. It stays hidden
+	// until a thread has more than one turn to navigate.
+	chat_turn_rail = memnew(VBoxContainer);
+	chat_turn_rail->set_name("ChatTurnRail");
+	chat_turn_rail->set_h_size_flags(Control::SIZE_SHRINK_END);
+	chat_turn_rail->set_v_size_flags(Control::SIZE_EXPAND_FILL);
+	chat_turn_rail->set_custom_minimum_size(Size2(12, 0));
+	chat_turn_rail->add_theme_constant_override("separation", 2);
+	chat_turn_rail->set_mouse_filter(Control::MOUSE_FILTER_PASS);
+	chat_turn_rail->set_clip_contents(true);
+	chat_turn_rail->set_visible(false);
+	chat_scroll_row->add_child(chat_turn_rail);
+
 	if (chat_body_scroll->get_v_scroll_bar() != nullptr) {
 		chat_body_scroll->get_v_scroll_bar()->connect("changed", callable_mp(this, &AgentDock::_on_chat_scroll_changed));
 		chat_body_scroll->get_v_scroll_bar()->connect("value_changed", callable_mp(this, &AgentDock::_on_chat_scroll_value_changed));
@@ -15687,6 +15709,22 @@ void AgentDock::_render_tool_group(const Array &p_cards, int p_start, int p_coun
 			failed > 0 ? kAgentRed : pending > 0 ? kAgentAmber : kAgentMuted);
 	head->add_child(summary);
 
+	if (failed > 0) {
+		// The group can recover without the reader hunting the one red row: keep
+		// the successful calls and re-run only the failed ones.
+		Button *retry = memnew(Button);
+		retry->set_name("ToolGroupRetry");
+		retry->set_text("Retry");
+		retry->set_flat(true);
+		retry->set_focus_mode(Control::FOCUS_ALL);
+		retry->set_tooltip_text(TTR("Keep the successful calls and re-run only the failed ones"));
+		retry->add_theme_font_size_override("font_size", 10);
+		retry->add_theme_color_override("font_color", kAgentRed);
+		retry->add_theme_color_override("font_hover_color", kAgentText);
+		retry->connect("pressed", callable_mp(this, &AgentDock::_retry_failed_steps));
+		head->add_child(retry);
+	}
+
 	Button *toggle = memnew(Button);
 	toggle->set_name("ToolGroupToggle");
 	toggle->set_text(expanded ? "Collapse" : "Details");
@@ -15998,8 +16036,103 @@ void AgentDock::_render_turn_row(int p_turn_id, const Dictionary &p_stats, bool 
 	}
 }
 
-Dictionary AgentDock::_artifact_receipt(const Dictionary &p_state, const Array &p_cards) const {
-	Dictionary out;
+void AgentDock::_add_turn_anchor(int p_turn) {
+	if (chat_cards == nullptr) {
+		return;
+	}
+	Control *anchor = memnew(Control);
+	anchor->set_name("TurnAnchor" + itos(p_turn));
+	anchor->set_custom_minimum_size(Size2(0, 0));
+	anchor->set_mouse_filter(Control::MOUSE_FILTER_IGNORE);
+	chat_cards->add_child(anchor);
+}
+
+void AgentDock::_scroll_to_turn(int p_turn) {
+	if (chat_cards == nullptr || chat_body_scroll == nullptr) {
+		return;
+	}
+	Control *anchor = Object::cast_to<Control>(chat_cards->find_child("TurnAnchor" + itos(p_turn), true, false));
+	VScrollBar *bar = chat_body_scroll->get_v_scroll_bar();
+	if (anchor == nullptr || bar == nullptr) {
+		return;
+	}
+	// The anchor's offset inside the scroll content is stable no matter where the
+	// transcript is currently scrolled; screen positions are not.
+	Control *content = Object::cast_to<Control>(chat_body_scroll->find_child("ChatBody", true, false));
+	if (anchor == nullptr || bar == nullptr || content == nullptr) {
+		return;
+	}
+	const double target = anchor->get_global_position().y - content->get_global_position().y;
+	chat_scroll_guard = true;
+	bar->set_value(MAX(0.0, target - 6.0));
+	chat_scroll_guard = false;
+	chat_follow_bottom = false;
+	if (chat_jump_row != nullptr) {
+		chat_jump_row->set_visible(false);
+	}
+}
+
+void AgentDock::_render_turn_rail(const Array &p_cards) {
+	if (chat_turn_rail == nullptr) {
+		return;
+	}
+	Array turn_ids;
+	Array prompts;
+	for (int i = 0; i < p_cards.size(); i++) {
+		if (p_cards[i].get_type() != Variant::DICTIONARY) {
+			continue;
+		}
+		const Dictionary card = p_cards[i];
+		if (String(card.get("kind", "")) != "message" || String(card.get("role", "")) != "user") {
+			continue;
+		}
+		const int tid = int(card.get("turn_id", 0));
+		if (tid <= 0) {
+			continue;
+		}
+		turn_ids.push_back(tid);
+		prompts.push_back(_shorten(String(card.get("content", "")).replace("\n", " ").strip_edges(), 40));
+	}
+	String signature;
+	for (int i = 0; i < turn_ids.size(); i++) {
+		signature += itos(int(turn_ids[i])) + ":" + String(prompts[i]) + "|";
+	}
+	if (signature == chat_turn_rail_signature) {
+		return;
+	}
+	chat_turn_rail_signature = signature;
+	while (chat_turn_rail->get_child_count() > 0) {
+		Node *child = chat_turn_rail->get_child(0);
+		chat_turn_rail->remove_child(child);
+		child->queue_free();
+	}
+	if (turn_ids.size() < 2) {
+		chat_turn_rail->set_visible(false);
+		return;
+	}
+	chat_turn_rail->set_visible(true);
+	for (int i = 0; i < turn_ids.size(); i++) {
+		const int tid = int(turn_ids[i]);
+		Button *tick = memnew(Button);
+		tick->set_name("TurnTick" + itos(tid));
+		tick->set_custom_minimum_size(Size2(0, 2));
+		tick->set_h_size_flags(Control::SIZE_EXPAND_FILL);
+		tick->set_v_size_flags(Control::SIZE_EXPAND_FILL);
+		tick->set_flat(true);
+		tick->set_focus_mode(Control::FOCUS_NONE);
+		tick->set_tooltip_text(vformat("Turn %d · %s", tid, String(prompts[i])));
+		const bool latest = i == turn_ids.size() - 1;
+		const Color accent(kAgentAccent.r, kAgentAccent.g, kAgentAccent.b, latest ? 0.95f : 0.38f);
+		const Color hover(kAgentAccent.r, kAgentAccent.g, kAgentAccent.b, 1.0f);
+		tick->add_theme_style_override("normal", _agent_stylebox(accent, Color(0, 0, 0, 0), 0, 0, 0));
+		tick->add_theme_style_override("hover", _agent_stylebox(hover, Color(0, 0, 0, 0), 0, 0, 0));
+		tick->add_theme_style_override("pressed", _agent_stylebox(hover, Color(0, 0, 0, 0), 0, 0, 0));
+		tick->connect("pressed", callable_mp(this, &AgentDock::_scroll_to_turn).bind(tid));
+		chat_turn_rail->add_child(tick);
+	}
+}
+
+Dictionary AgentDock::_artifact_receipt(const Dictionary &p_state, const Array &p_cards) const {	Dictionary out;
 	const String phase = String(p_state.get("phase", "idle"));
 	if (phase != "done" && phase != "completed" && phase != "idle") {
 		return out;
@@ -16369,6 +16502,7 @@ void AgentDock::_render_cards(const Array &p_cards) {
 	}
 	int folded_turn = 0;
 	bool turn_open = true;
+	HashMap<int, bool> anchored_turns;
 	for (int i = 0; i < p_cards.size(); i++) {
 		if (p_cards[i].get_type() != Variant::DICTIONARY) {
 			continue;
@@ -16386,6 +16520,8 @@ void AgentDock::_render_cards(const Array &p_cards) {
 					folded_turn = card_turn;
 					const String turn_key = vformat("turn:%d", card_turn);
 					turn_open = expanded_cards.has(turn_key) && bool(expanded_cards[turn_key]);
+					_add_turn_anchor(card_turn);
+					anchored_turns[card_turn] = true;
 					_render_turn_row(card_turn, stats, turn_open, i);
 				}
 				// dsh folds the process, not the replies: the stage answers stay
@@ -16395,6 +16531,10 @@ void AgentDock::_render_cards(const Array &p_cards) {
 					continue;
 				}
 			}
+		}
+		if (card_turn > 0 && !anchored_turns.has(card_turn)) {
+			_add_turn_anchor(card_turn);
+			anchored_turns[card_turn] = true;
 		}
 		const String status = String(card.get("status", "info"));
 		const String card_title = String(card.get("title", ""));
@@ -17908,6 +18048,7 @@ void AgentDock::_render_chat(AgentHost *p_host) {
 		cards.push_back(context_card);
 	}
 	_render_cards(cards);
+	_render_turn_rail(cards);
 	chat_view->clear();
 	const Array history = p_host->llm_history();
 	for (int i = 0; i < history.size(); i++) {
