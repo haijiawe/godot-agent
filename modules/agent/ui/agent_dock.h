@@ -708,7 +708,9 @@ private:
 	void _render_turn_row(int p_turn_id, const Dictionary &p_stats, bool p_open, int p_index);
 	float _tool_group_max_height() const;
 	void _fit_tool_group(ObjectID p_viewport, ObjectID p_rows, ObjectID p_fade_top, ObjectID p_fade_bottom, bool p_force_max);
-	String _markdown_to_bbcode(const String &p_text, const Array &p_mentions = Array());
+	Array _markdown_blocks(const String &p_text, const Array &p_mentions);
+	void _render_markdown(RichTextLabel *p_label, const String &p_text, const Array &p_mentions);
+	String _markdown_inline_to_bbcode(const String &p_line, const Array &p_mentions, bool p_bold_all = false);
 	int _mention_target(const String &p_token, const Array &p_paths) const;
 	void _on_chat_mention_clicked(const Variant &p_meta);
 	String _first_content_line(const String &p_text) const;

@@ -15110,11 +15110,95 @@ String AgentDock::_first_content_line(const String &p_text) const {
 	return String();
 }
 
-String AgentDock::_markdown_to_bbcode(const String &p_text, const Array &p_mentions) {
+static bool _md_table_separator(const String &p_line) {
+	// A pipe row only becomes a table when the next line is the markdown
+	// separator (`| --- | :--: |`); prose that happens to contain a pipe stays
+	// prose, and a half-streamed table falls back to text until it is complete.
+	const String line = p_line.strip_edges();
+	if (line.find("|") < 0 || line.find("-") < 0) {
+		return false;
+	}
+	const PackedStringArray cells = line.split("|");
+	int ruled = 0;
+	for (int i = 0; i < cells.size(); i++) {
+		String cell = cells[i].strip_edges();
+		if (cell.is_empty()) {
+			continue;
+		}
+		if (cell.begins_with(":")) {
+			cell = cell.substr(1);
+		}
+		if (cell.ends_with(":")) {
+			cell = cell.substr(0, cell.length() - 1);
+		}
+		if (cell.is_empty()) {
+			return false;
+		}
+		for (int c = 0; c < cell.length(); c++) {
+			if (cell[c] != '-') {
+				return false;
+			}
+		}
+		ruled++;
+	}
+	return ruled >= 1;
+}
+
+static PackedStringArray _md_table_cells(const String &p_line) {
+	String line = p_line.strip_edges();
+	if (line.begins_with("|")) {
+		line = line.substr(1);
+	}
+	if (line.ends_with("|")) {
+		line = line.substr(0, line.length() - 1);
+	}
+	PackedStringArray cells = line.split("|");
+	for (int i = 0; i < cells.size(); i++) {
+		cells.set(i, cells[i].strip_edges());
+	}
+	return cells;
+}
+
+static int _md_widest_token(const String &p_text) {
+	// Column width should fit the longest unbreakable token, not the whole cell:
+	// a column of prose can wrap, an identifier like CharacterBody2D can not.
+	int widest = 0;
+	int run = 0;
+	for (int i = 0; i < p_text.length(); i++) {
+		const char32_t ch = p_text[i];
+		if (ch == ' ' || ch == '\t') {
+			widest = MAX(widest, run);
+			run = 0;
+		} else if (ch >= 0x2E80) {
+			widest = MAX(widest, run);
+			widest = MAX(widest, 2);
+			run = 0;
+		} else {
+			run++;
+		}
+	}
+	return MAX(widest, run);
+}
+
+Array AgentDock::_markdown_blocks(const String &p_text, const Array &p_mentions) {
+	// Prose and tables are separate blocks: a table is built through the
+	// RichTextLabel table API so its columns can claim width by content, which
+	// bbcode's fixed `[table=N]` equal split can not do in a narrow dock.
 	const String text = p_text.replace("\r\n", "\n");
 	const PackedStringArray lines = text.split("\n");
+	Array blocks;
 	String out;
 	bool in_code = false;
+	auto flush_text = [&]() {
+		if (out.is_empty()) {
+			return;
+		}
+		Dictionary block;
+		block["type"] = "text";
+		block["bbcode"] = out;
+		blocks.push_back(block);
+		out = String();
+	};
 	for (int line_index = 0; line_index < lines.size(); line_index++) {
 		const String raw_line = lines[line_index];
 		if (raw_line.strip_edges().begins_with("```")) {
@@ -15131,77 +15215,202 @@ String AgentDock::_markdown_to_bbcode(const String &p_text, const Array &p_menti
 			out += raw_line.replace("[", "[lb]") + "\n";
 			continue;
 		}
+		if (raw_line.find("|") >= 0 && line_index + 1 < lines.size() &&
+				_md_table_separator(lines[line_index + 1])) {
+			const PackedStringArray header = _md_table_cells(raw_line);
+			const int cols = header.size();
+			int end = line_index + 2;
+			while (end < lines.size()) {
+				const String row = lines[end];
+				if (row.strip_edges().is_empty() || row.find("|") < 0) {
+					break;
+				}
+				end++;
+			}
+			if (end > line_index + 2 && cols > 0) {
+				flush_text();
+				Array weights;
+				for (int c = 0; c < cols; c++) {
+					weights.push_back(4);
+				}
+				Array header_cells;
+				for (int c = 0; c < cols; c++) {
+					const String cell = c < header.size() ? header[c] : String();
+					weights.set(c, MIN(28, MAX(int(weights[c]), _md_widest_token(cell))));
+					header_cells.push_back(_markdown_inline_to_bbcode(cell, p_mentions, true));
+				}
+				Array rows;
+				for (int r = line_index + 2; r < end; r++) {
+					const PackedStringArray cells = _md_table_cells(lines[r]);
+					Array row_cells;
+					for (int c = 0; c < cols; c++) {
+						const String cell = c < cells.size() ? cells[c] : String();
+						weights.set(c, MIN(28, MAX(int(weights[c]), _md_widest_token(cell))));
+						row_cells.push_back(_markdown_inline_to_bbcode(cell, p_mentions, false));
+					}
+					rows.push_back(row_cells);
+				}
+				Dictionary table;
+				table["type"] = "table";
+				table["cols"] = cols;
+				table["header"] = header_cells;
+				table["rows"] = rows;
+				table["weights"] = weights;
+				blocks.push_back(table);
+				line_index = end - 1;
+				continue;
+			}
+		}
 		String line = raw_line;
-		if (line.begins_with("### ")) {
-			line = "[b]" + line.substr(4) + "[/b]";
-		} else if (line.begins_with("## ")) {
-			line = "[b]" + line.substr(3) + "[/b]";
-		} else if (line.begins_with("# ")) {
-			line = "[b]" + line.substr(2) + "[/b]";
-		} else if (line.begins_with("- ") || line.begins_with("* ")) {
+		if (line.begins_with("### ") || line.begins_with("## ") || line.begins_with("# ")) {
+			const int prefix = line.begins_with("### ") ? 4 : (line.begins_with("## ") ? 3 : 2);
+			out += _markdown_inline_to_bbcode(line.substr(prefix), p_mentions, true) + "\n";
+			continue;
+		}
+		if (line.begins_with("- ") || line.begins_with("* ")) {
 			line = String::utf8("• ") + line.substr(2);
 		}
-		String formatted;
-		bool bold = false;
-		bool code = false;
-		bool mention = false;
-		for (int i = 0; i < line.length(); i++) {
-			const char32_t ch = line[i];
-			if (ch == '`') {
-				if (!code && !p_mentions.is_empty()) {
-					// dsh ui-deliverables resolves an inline-code token only when
-					// it is exactly a produced path, or exactly the basename of
-					// exactly one produced path; a shared basename stays inert
-					// rather than opening the wrong file. The bbcode carries an
-					// index so no path character can break the markup.
-					const int close = line.find(String("`"), i + 1);
-					const String token = close > i ? line.substr(i + 1, close - i - 1) : String();
-					const int target = _mention_target(token, p_mentions);
-					if (target >= 0) {
-						const int index = chat_mention_targets.size();
-						chat_mention_targets.push_back(String(p_mentions[target]));
-						formatted += "[url=" + itos(index) + "]";
-						mention = true;
-						code = true;
-						continue;
-					}
-				}
-				if (mention) {
-					formatted += "[/url]";
-					mention = false;
-					code = false;
-				} else {
-					formatted += code ? String("[/code]") : String("[code]");
-					code = !code;
-				}
-				continue;
-			}
-			if (!code && ch == '*' && i + 1 < line.length() && line[i + 1] == '*') {
-				formatted += bold ? String("[/b]") : String("[b]");
-				bold = !bold;
-				i++;
-				continue;
-			}
-			if (ch == '[') {
-				formatted += "[lb]";
-				continue;
-			}
-			formatted += String::chr(ch);
-		}
-		if (bold) {
-			formatted += "[/b]";
-		}
-		if (mention) {
-			formatted += "[/url]";
-		} else if (code) {
-			formatted += "[/code]";
-		}
-		out += formatted + "\n";
+		out += _markdown_inline_to_bbcode(line, p_mentions) + "\n";
 	}
 	if (in_code) {
 		out += "[/code]\n";
 	}
-	return out.strip_edges();
+	flush_text();
+	return blocks;
+}
+
+void AgentDock::_render_markdown(RichTextLabel *p_label, const String &p_text, const Array &p_mentions) {
+	const Array blocks = _markdown_blocks(p_text, p_mentions);
+	p_label->clear();
+	for (int b = 0; b < blocks.size(); b++) {
+		if (blocks[b].get_type() != Variant::DICTIONARY) {
+			continue;
+		}
+		const Dictionary block = blocks[b];
+		if (String(block.get("type", "")) == "text") {
+			p_label->append_text(String(block.get("bbcode", "")));
+			continue;
+		}
+		const int cols = int(block.get("cols", 0));
+		if (cols <= 0) {
+			continue;
+		}
+		const Array header = block.get("header", Array());
+		const Array rows = block.get("rows", Array());
+		const int available = chat_body_scroll != nullptr ? int(chat_body_scroll->get_size().x) : 520;
+		if (cols >= 3 && available < 460) {
+			// A three-column CJK table can not keep its columns apart in a narrow
+			// dock; stacking each row as a labelled mini-card stays readable.
+			for (int r = 0; r < rows.size(); r++) {
+				const Array cells = rows[r];
+				for (int c = 0; c < cols; c++) {
+					const String cell = c < cells.size() ? String(cells[c]) : String();
+					if (c == 0) {
+						p_label->append_text(cell.is_empty() ? String("[b]—[/b]") : "[b]" + cell + "[/b]");
+					} else {
+						const String head = c < header.size() ? String(header[c]) : String();
+						if (!head.is_empty()) {
+							p_label->append_text("[color=#" + kAgentMuted.to_html() + "]" + head + "[/color] ");
+						}
+						p_label->append_text(cell);
+					}
+					p_label->add_newline();
+				}
+				p_label->add_newline();
+			}
+			continue;
+		}
+		p_label->push_table(cols);
+		const Array weights = block.get("weights", Array());
+		for (int c = 0; c < cols; c++) {
+			p_label->set_table_column_expand(c, true, c < weights.size() ? MAX(1, int(weights[c])) : 1);
+		}
+		auto draw_cell = [&](const String &p_cell, bool p_header) {
+			p_label->push_cell();
+			p_label->set_cell_padding(Rect2(7, 4, 7, 4));
+			p_label->set_cell_border_color(kAgentBorder);
+			p_label->set_cell_row_background_color(p_header ? Color(1, 1, 1, 0.05f) : Color(1, 1, 1, 0.025f),
+					p_header ? Color(1, 1, 1, 0.05f) : Color(0, 0, 0, 0));
+			p_label->append_text(p_cell);
+			p_label->pop();
+		};
+		for (int c = 0; c < cols; c++) {
+			draw_cell(c < header.size() ? String(header[c]) : String(), true);
+		}
+		for (int r = 0; r < rows.size(); r++) {
+			const Array cells = rows[r];
+			for (int c = 0; c < cols; c++) {
+				draw_cell(c < cells.size() ? String(cells[c]) : String(), false);
+			}
+		}
+		p_label->pop();
+		p_label->add_newline();
+	}
+}
+
+String AgentDock::_markdown_inline_to_bbcode(const String &p_line, const Array &p_mentions, bool p_bold_all) {
+	// Inline escaping is shared by prose and table cells: the model writes
+	// markdown brackets literally, while the bubble speaks bbcode.
+	String line = p_line;
+	String formatted;
+	bool bold = p_bold_all;
+	if (p_bold_all) {
+		formatted += "[b]";
+	}
+	bool code = false;
+	bool mention = false;
+	for (int i = 0; i < line.length(); i++) {
+		const char32_t ch = line[i];
+		if (ch == '`') {
+			if (!code && !p_mentions.is_empty()) {
+				// dsh ui-deliverables resolves an inline-code token only when
+				// it is exactly a produced path, or exactly the basename of
+				// exactly one produced path; a shared basename stays inert
+				// rather than opening the wrong file. The bbcode carries an
+				// index so no path character can break the markup.
+				const int close = line.find(String("`"), i + 1);
+				const String token = close > i ? line.substr(i + 1, close - i - 1) : String();
+				const int target = _mention_target(token, p_mentions);
+				if (target >= 0) {
+					const int index = chat_mention_targets.size();
+					chat_mention_targets.push_back(String(p_mentions[target]));
+					formatted += "[url=" + itos(index) + "]";
+					mention = true;
+					code = true;
+					continue;
+				}
+			}
+			if (mention) {
+				formatted += "[/url]";
+				mention = false;
+				code = false;
+			} else {
+				formatted += code ? String("[/code]") : String("[code]");
+				code = !code;
+			}
+			continue;
+		}
+		if (!code && ch == '*' && i + 1 < line.length() && line[i + 1] == '*') {
+			formatted += bold ? String("[/b]") : String("[b]");
+			bold = !bold;
+			i++;
+			continue;
+		}
+		if (ch == '[') {
+			formatted += "[lb]";
+			continue;
+		}
+		formatted += String::chr(ch);
+	}
+	if (bold) {
+		formatted += "[/b]";
+	}
+	if (mention) {
+		formatted += "[/url]";
+	} else if (code) {
+		formatted += "[/code]";
+	}
+	return formatted;
 }
 
 int AgentDock::_mention_target(const String &p_token, const Array &p_paths) const {
@@ -15752,6 +15961,11 @@ void AgentDock::_render_turn_row(int p_turn_id, const Dictionary &p_stats, bool 
 	if (tokens > 0) {
 		line += String::utf8(" · ") + _format_token_count(tokens) + " tok";
 	}
+	const double started = double(p_stats.get("started", 0.0));
+	const double ended = double(p_stats.get("ended", 0.0));
+	if (started > 0.0 && ended > started) {
+		line += String::utf8(" · ") + _run_elapsed_label(uint64_t((ended - started) * 1000.0));
+	}
 	if (bool(p_stats.get("failed", false))) {
 		line += " · failed";
 	}
@@ -15768,6 +15982,20 @@ void AgentDock::_render_turn_row(int p_turn_id, const Dictionary &p_stats, bool 
 	rule->set_name("TurnRule" + itos(p_turn_id));
 	rule->set_h_size_flags(Control::SIZE_EXPAND_FILL);
 	row->add_child(rule);
+
+	const String copy_text = String(p_stats.get("copy", ""));
+	if (!copy_text.is_empty()) {
+		Button *copy = memnew(Button);
+		copy->set_name("TurnCopy" + itos(p_turn_id));
+		copy->set_text("Copy");
+		copy->set_flat(true);
+		copy->set_focus_mode(Control::FOCUS_NONE);
+		copy->add_theme_font_size_override("font_size", 10);
+		copy->add_theme_color_override("font_color", kAgentMuted);
+		copy->add_theme_color_override("font_hover_color", kAgentText);
+		copy->connect("pressed", callable_mp(this, &AgentDock::_copy_card_message).bind(copy, copy_text));
+		row->add_child(copy);
+	}
 }
 
 Dictionary AgentDock::_artifact_receipt(const Dictionary &p_state, const Array &p_cards) const {
@@ -16110,6 +16338,25 @@ void AgentDock::_render_cards(const Array &p_cards) {
 			if (!prompt.is_empty()) {
 				stats["prompt"] = _shorten(prompt, 26);
 			}
+		}
+		// The settled header also carries the turn's wall time and a one-click
+		// copy of what the turn said, the way dsh's turn footer does.
+		const String card_kind = String(turn_card.get("kind", ""));
+		const String card_role = String(turn_card.get("role", ""));
+		const String card_content = String(turn_card.get("content", ""));
+		if (card_role == "user" && !card_content.is_empty()) {
+			const String prior = String(stats.get("copy", ""));
+			stats["copy"] = prior.is_empty() ? card_content : prior + "\n\n" + card_content;
+		} else if (card_kind == "message" && card_role == "assistant" && !card_content.is_empty()) {
+			const String prior = String(stats.get("copy", ""));
+			stats["copy"] = prior.is_empty() ? card_content : prior + "\n\n" + card_content;
+		}
+		const double card_time = double(turn_card.get("unix_time", 0.0));
+		if (card_time > 0.0) {
+			if (card_role == "user" && !stats.has("started")) {
+				stats["started"] = card_time;
+			}
+			stats["ended"] = MAX(double(stats.get("ended", 0.0)), card_time);
 		}
 		if (String(turn_card.get("kind", "")) == "tool") {
 			stats["tools"] = int(stats.get("tools", 0)) + 1;
@@ -17261,8 +17508,7 @@ void AgentDock::_render_cards(const Array &p_cards) {
 							turn_mentions = *bucket;
 						}
 					}
-					content_label->set_text(_markdown_to_bbcode(body, turn_mentions));
-					content_label->set_meta_underline(false);
+					_render_markdown(content_label, body, turn_mentions);					content_label->set_meta_underline(false);
 					content_label->connect("meta_clicked", callable_mp(this, &AgentDock::_on_chat_mention_clicked));
 					content_label->set_fit_content(true);
 					content_label->set_scroll_active(false);
