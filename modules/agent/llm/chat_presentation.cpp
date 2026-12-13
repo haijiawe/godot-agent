@@ -312,6 +312,56 @@ String _result_summary(const Dictionary &p_result) {
 	return label.is_empty() ? TTR("Execution failed") : label;
 }
 
+// dsh gives each tool family its own reading: a terminal shows the command and
+// its exit code, a read shows the file and its size, a diff shows the churn. A
+// generic "Completed" cannot answer "what did this step actually touch", which
+// is the question the transcript is for.
+String _tool_detail_line(const String &p_tool, const Dictionary &p_args, const Dictionary &p_result) {
+	if (p_result.is_empty()) {
+		return String();
+	}
+	const Dictionary data = p_result.get("data", Dictionary());
+	const String path = String(data.get("path", data.get("file", String(data.get("script_path", "")))));
+	const int line_count = int(data.get("line_count", data.get("lines", 0)));
+	const int exit_code = int(data.get("exit_code", -1));
+	const int additions = int(data.get("additions", 0));
+	const int deletions = int(data.get("deletions", 0));
+	// Any array under `data` is the payload of a query-style tool; its length is
+	// the closest thing to "how much came back" without a per-tool contract.
+	int item_count = 0;
+	const Array data_keys = data.keys();
+	for (int k = 0; k < data_keys.size(); k++) {
+		const Variant value = data[data_keys[k]];
+		if (value.get_type() == Variant::ARRAY) {
+			item_count = MAX(item_count, Array(value).size());
+		}
+	}
+	String detail;
+	if (!path.is_empty()) {
+		detail = path;
+		if (line_count > 0) {
+			detail += vformat(" · %d lines", line_count);
+		}
+	} else if (exit_code >= 0) {
+		detail = vformat("exit %d", exit_code);
+	} else if (additions > 0 || deletions > 0) {
+		detail = vformat("+%d -%d", additions, deletions);
+	} else if (item_count > 0) {
+		detail = vformat("%d items", item_count);
+	}
+	const String command = String(p_args.get("command", p_args.get("cmd", "")));
+	if (!command.is_empty() && exit_code >= 0) {
+		detail = _trim_text(command, 64) + String::utf8("  ·  ") + detail;
+	}
+	const int duration_ms = int(data.get("ms", data.get("duration_ms", 0)));
+	if (duration_ms > 0 && !detail.is_empty()) {
+		detail += String::utf8("  ·  ") + (duration_ms >= 1000
+				? vformat("%.1fs", duration_ms / 1000.0)
+				: vformat("%dms", duration_ms));
+	}
+	return detail;
+}
+
 String _step_state_icon(const String &p_state) {
 	if (p_state == "done") {
 		return String::utf8("✓");
@@ -422,6 +472,9 @@ Array ChatPresentation::build(const Array &p_history, const Dictionary &p_state,
 	const Dictionary pending_approval = p_state.get("pending_approval", Dictionary());
 	const String pending_call = String(pending_approval.get("call_id", ""));
 	const String phase = String(p_state.get("phase", "idle"));
+	// A turn is the span between two user messages. Cards carry its id so the
+	// panel can fold settled turns without re-deriving the grouping itself.
+	int turn_index = 0;
 
 	for (int i = 0; i < p_history.size(); i++) {
 		if (p_history[i].get_type() != Variant::DICTIONARY) {
@@ -445,8 +498,13 @@ Array ChatPresentation::build(const Array &p_history, const Dictionary &p_state,
 			continue;
 		}
 		if (role == "user") {
+			turn_index++;
 			Dictionary card = _card("message", "user", TTR("You"), _trim_text(String(message.get("content", "")), 6000), "info");
 			card["message_index"] = i;
+			card["unix_time"] = message.get("unix_time", 0.0);
+			// The prompt belongs to the turn it opens; without this the request
+			// stayed visible above the folded turn row.
+			card["turn_id"] = turn_index;
 			cards.push_back(card);
 			continue;
 		}
@@ -459,13 +517,21 @@ Array ChatPresentation::build(const Array &p_history, const Dictionary &p_state,
 			// dsh keeps the deliberation as its own disclosure above the answer;
 			// folding it into the reply text would bury both.
 			Dictionary think = _card("reasoning", "assistant", String::utf8("Think"), _trim_text(reasoning, 8000), "info");
+			think["status"] = "info";
 			think["collapsed"] = true;
+			think["turn_id"] = turn_index;
 			cards.push_back(think);
 		}
 
 		const String content = String(message.get("content", ""));
 		if (!content.is_empty()) {
-			cards.push_back(_card("message", "assistant", TTR("Agent"), _trim_text(content, 6000), "info"));
+			Dictionary card = _card("message", "assistant", TTR("Agent"), _trim_text(content, 6000), "info");
+			// The turn-usage pill and the clock live on the message chrome, so the
+			// card carries the step's own numbers instead of the session totals.
+			card["usage"] = message.get("usage", Dictionary());
+			card["unix_time"] = message.get("unix_time", 0.0);
+			card["turn_id"] = turn_index;
+			cards.push_back(card);
 		}
 
 		if (message.get("tool_calls", Variant()).get_type() != Variant::ARRAY) {
@@ -496,6 +562,7 @@ Array ChatPresentation::build(const Array &p_history, const Dictionary &p_state,
 			card["tool"] = tool_name;
 			card["args"] = args.duplicate(true);
 			card["call_id"] = call_id;
+			card["turn_id"] = turn_index;
 			card["collapsed"] = true;
 			card["function"] = function_name;
 			// The call declares what it does; the produced row reads that
@@ -524,6 +591,10 @@ Array ChatPresentation::build(const Array &p_history, const Dictionary &p_state,
 			card["retryable"] = status == "failed" && !call_id.is_empty() &&
 					result_code != "rejected_by_user" && result_code != "cancelled" &&
 					result_code != "confirmation_required";
+			const String detail_line = _tool_detail_line(tool_name, args, result);
+			if (!detail_line.is_empty()) {
+				card["detail"] = detail_line;
+			}
 			const String image_path = _result_image_path(result);
 			if (!image_path.is_empty()) {
 				card["image_path"] = image_path;

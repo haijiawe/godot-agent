@@ -435,6 +435,12 @@ class AgentDock : public EditorDock {
 	bool has_pending_diff = false;
 	bool chat_raw_visible = false;
 	String last_cards_signature;
+	// dsh work-details mode: compact | standard | detailed | verbose. Folded
+	// settled turns, grouped steps and reasoning previews follow from it.
+	String chat_view_mode = "standard";
+	// Command feedback (e.g. /view counting through the modes) must survive the
+	// status line the poll timer rewrites every frame.
+	uint64_t status_hold_ms = 0;
 	Dictionary expanded_cards;
 	// dsh chatFileMentions: an inline-code token in the closing answer opens the
 	// produced file it names. The bbcode carries an index instead of the path so
@@ -606,6 +612,7 @@ private:
 	void _filter_chat_commands(const String &p_query);
 	void _move_chat_command(int p_step);
 	void _run_chat_command(int p_index);
+	void _cycle_chat_view_mode();
 	void _apply_chat_command_selection();
 	void _on_chat_command_row_input(const Ref<InputEvent> &p_event, int p_index);
 	void _hover_chat_command(int p_index);
@@ -691,6 +698,7 @@ private:
 	void _toggle_role(int p_index);
 	void _render_cards(const Array &p_cards);
 	void _render_tool_group(const Array &p_cards, int p_start, int p_count, int p_ui_index);
+	void _render_turn_row(int p_turn_id, const Dictionary &p_stats, bool p_open, int p_index);
 	String _markdown_to_bbcode(const String &p_text, const Array &p_mentions = Array());
 	int _mention_target(const String &p_token, const Array &p_paths) const;
 	void _on_chat_mention_clicked(const Variant &p_meta);

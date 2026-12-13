@@ -226,6 +226,12 @@ private:
 	// the budget line so the user learns what it was about to do.
 	Vector<String> summary_requested_tools;
 	int retry_count = 0;
+	// A retry waits until this deadline instead of restarting inside the failed
+	// frame, so the transcript can show the attempt, the delay and the reason.
+	bool retry_pending = false;
+	uint64_t retry_at_ms = 0;
+	int retry_max = 0;
+	String retry_reason;
 	String request_model;
 	String routed_model;
 	bool fallback_used = false;

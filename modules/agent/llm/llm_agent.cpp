@@ -1730,6 +1730,7 @@ Dictionary LlmAgent::ask(const String &p_prompt, const String &p_session_id, boo
 	user["content"] = plan_only
 			? String::utf8("（计划模式已开启。只输出一份可以照着执行的计划：分步骤、点明要改的文件与验证方式；不要调用任何工具，也不要假装已经执行。）\n\n") + p_prompt
 			: p_prompt;
+	user["unix_time"] = Time::get_singleton() != nullptr ? Time::get_singleton()->get_unix_time_from_system() : 0.0;
 	_append_message(user);
 	// Fold the completed turn into session totals before resetting the
 	// per-turn counters. Budget checks compare session + current turn.
@@ -3262,6 +3263,17 @@ void LlmAgent::_finish_stream() {
 	if (!assistant_reasoning.strip_edges().is_empty()) {
 		assistant["reasoning"] = assistant_reasoning;
 	}
+	// dsh shows the token cost of each reply in the message chrome and stamps
+	// the clock next to it; both facts belong to the message, not the turn, so
+	// a turn with several requests reports each step's own spend.
+	if (prompt_tokens > 0 || completion_tokens > 0) {
+		Dictionary usage;
+		usage["prompt"] = prompt_tokens;
+		usage["completion"] = completion_tokens;
+		usage["total"] = prompt_tokens + completion_tokens;
+		assistant["usage"] = usage;
+	}
+	assistant["unix_time"] = Time::get_singleton() != nullptr ? Time::get_singleton()->get_unix_time_from_system() : 0.0;
 	const bool empty_answer = assistant_text.strip_edges().is_empty();
 	if (empty_answer) {
 		// G294: an empty assistant message breaks the next request on most
@@ -3539,6 +3551,18 @@ void LlmAgent::poll() {
 	if (paused) {
 		return;
 	}
+	// dsh schedules the retry instead of hammering the provider: the row shows
+	// the attempt, the remaining delay and the failure while the agent waits.
+	if (retry_pending) {
+		const uint64_t now_ms = OS::get_singleton() != nullptr ? OS::get_singleton()->get_ticks_msec() : 0;
+		if (now_ms < retry_at_ms) {
+			revision++;
+			return;
+		}
+		retry_pending = false;
+		_start_request();
+		return;
+	}
 	if (phase == PHASE_WAITING_APPROVAL) {
 		if (_approval_expired()) {
 			_expire_pending_approval();
@@ -3621,7 +3645,15 @@ void LlmAgent::poll() {
 			} else {
 				status = "retrying";
 			}
-			_start_request();
+			phase = PHASE_STREAMING;
+			// Wait one beat before retrying so the panel can show what failed
+			// instead of the stream restarting inside the same frame.
+			retry_pending = true;
+			retry_at_ms = (OS::get_singleton() != nullptr ? OS::get_singleton()->get_ticks_msec() : 0) +
+					uint64_t(1000 * retry_count);
+			retry_max = retry_budget;
+			retry_reason = stream.get_error();
+			revision++;
 			return;
 		}
 		phase = PHASE_FAILED;
@@ -3728,6 +3760,16 @@ Dictionary LlmAgent::state() const {
 	out["session_id"] = session_id;
 	out["step_count"] = step_count;
 	out["retry_count"] = retry_count;
+	if (retry_pending) {
+		Dictionary retry;
+		retry["active"] = true;
+		retry["attempt"] = retry_count;
+		retry["max"] = retry_max;
+		retry["reason"] = retry_reason;
+		const uint64_t now_ms = OS::get_singleton() != nullptr ? OS::get_singleton()->get_ticks_msec() : 0;
+		retry["delay_ms"] = retry_at_ms > now_ms ? int(retry_at_ms - now_ms) : 0;
+		out["retry"] = retry;
+	}
 	out["fallback_model"] = config.fallback_model;
 	out["fallback_models"] = _fallback_chain();
 	out["request_model"] = !request_model.is_empty() ? request_model
@@ -4094,6 +4136,23 @@ Array LlmAgent::cards() const {
 			cards.push_back(draft);
 		}
 	}
+	if (retry_pending) {
+		// dsh schedules retries and shows them: attempt, delay and the failure
+		// that caused it, in the transcript instead of a silent wait.
+		const uint64_t now_ms = OS::get_singleton() != nullptr ? OS::get_singleton()->get_ticks_msec() : 0;
+		const int delay_left = retry_at_ms > now_ms ? int((retry_at_ms - now_ms + 999) / 1000) : 0;
+		Dictionary retry;
+		retry["kind"] = "retry";
+		retry["role"] = "system";
+		retry["title"] = String::utf8("Retrying");
+		retry["content"] = vformat("%d/%d", retry_count, retry_max) + String::utf8(" · ") +
+				itos(delay_left) + String::utf8("s · ") +
+				(retry_reason.is_empty() ? String("stream failed") : retry_reason);
+		retry["status"] = "retrying";
+		retry["attempt"] = retry_count;
+		retry["delay_left"] = delay_left;
+		cards.push_back(retry);
+	}
 	if (phase == PHASE_FAILED && !last_error.is_empty()) {
 		// dsh keeps the failure in the transcript, not only in a status line: a
 		// turn that dies mid-run has to say so where the reader is looking.
@@ -4116,6 +4175,11 @@ void LlmAgent::_clear_state() {
 	last_error = String();
 	assistant_text = String();
 	finish_reason = String();
+	retry_pending = false;
+	retry_at_ms = 0;
+	retry_max = 0;
+	retry_reason = String();
+	retry_count = 0;
 	messages.clear();
 	approvals.clear();
 	context_info.clear();

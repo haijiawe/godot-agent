@@ -238,6 +238,20 @@ ContextBuilder::Result ContextBuilder::build(const Array &p_history, const Dicti
 		reason["messages"] = dropped_messages;
 		reason["tokens"] = dropped_tokens;
 		reasons.push_back(reason);
+		// dsh compacts instead of silently dropping: the model is told how much
+		// history fell out of the window and that it must re-read rather than
+		// guess what those turns said.
+		Dictionary compact_note;
+		compact_note["role"] = "user";
+		compact_note["content"] = vformat(
+				String::utf8("(Context compacted: %d earlier messages, about %d tokens, fell outside this window. Re-read a file or re-query the editor instead of guessing what they said.)"),
+				dropped_messages, dropped_tokens);
+		Array rebuilt;
+		rebuilt.push_back(compact_note);
+		for (int m = 0; m < result.messages.size(); m++) {
+			rebuilt.push_back(result.messages[m]);
+		}
+		result.messages = rebuilt;
 	}
 	if (truncated) {
 		Dictionary reason;

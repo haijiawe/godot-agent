@@ -141,6 +141,26 @@ static String _shorten(const String &p_text, int p_limit) {
 	return p_text.substr(0, p_limit) + TTR("...");
 }
 
+// dsh keeps the token cost compact enough to sit in one message header row.
+static String _format_token_count(int p_tokens) {
+	if (p_tokens >= 1000000) {
+		return vformat("%.1fM", p_tokens / 1000000.0);
+	}
+	if (p_tokens >= 1000) {
+		return vformat("%.1fk", p_tokens / 1000.0);
+	}
+	return itos(p_tokens);
+}
+
+// Same clock the transcript chrome shows: local wall time, minutes only.
+static String _format_message_clock(double p_unix_time) {
+	if (p_unix_time <= 0.0 || Time::get_singleton() == nullptr) {
+		return String();
+	}
+	const Dictionary datetime = Time::get_singleton()->get_datetime_dict_from_unix_time((int64_t)p_unix_time);
+	return vformat("%02d:%02d", int(datetime.get("hour", 0)), int(datetime.get("minute", 0)));
+}
+
 // Team members receive a long role brief followed by the actual delegated task.
 // The dock should show the task/result, not the repeated role boilerplate.
 static String _team_task_tail(const String &p_task) {
@@ -12947,6 +12967,11 @@ void AgentDock::_open_chat_command_popup(const String &p_query) {
 		plan_command["name"] = "plan";
 		plan_command["detail"] = TTR("Toggle plan mode: plan first, execute after");
 		chat_command_catalog.push_back(plan_command);
+
+		Dictionary view_command;
+		view_command["name"] = "view";
+		view_command["detail"] = TTR("Transcript detail: compact, standard, detailed, verbose");
+		chat_command_catalog.push_back(view_command);
 	}
 	chat_command_query = p_query;
 	chat_command_selected = 0;
@@ -13036,31 +13061,17 @@ void AgentDock::_filter_chat_commands(const String &p_query) {
 
 	for (int i = 0; i < chat_command_filtered.size(); i++) {
 		const Dictionary command = chat_command_filtered[i];
-		PanelContainer *row = memnew(PanelContainer);
+		// A flat button keeps the row clickable by a mouse and drivable by the
+		// agent's press action, which a bare PanelContainer is not.
+		Button *row = memnew(Button);
 		row->set_name(vformat("ChatCommandRow%d", i));
-		HBoxContainer *line = memnew(HBoxContainer);
-		line->add_theme_constant_override("separation", 8);
-		row->add_child(line);
-
-		Label *name_label = memnew(Label);
-		name_label->set_text("/" + String(command.get("name", "")));
-		name_label->set_custom_minimum_size(Size2(76, 0));
-		name_label->add_theme_font_size_override("font_size", 13);
-		name_label->add_theme_color_override("font_color", kAgentText);
-		name_label->set_mouse_filter(Control::MOUSE_FILTER_IGNORE);
-		line->add_child(name_label);
-
-		Label *detail_label = memnew(Label);
-		detail_label->set_text(String(command.get("detail", "")));
-		detail_label->set_h_size_flags(Control::SIZE_EXPAND_FILL);
-		detail_label->set_clip_text(true);
-		detail_label->set_text_overrun_behavior(TextServer::OVERRUN_TRIM_ELLIPSIS);
-		detail_label->add_theme_font_size_override("font_size", 11);
-		detail_label->add_theme_color_override("font_color", kAgentMuted);
-		detail_label->set_mouse_filter(Control::MOUSE_FILTER_IGNORE);
-		line->add_child(detail_label);
-
+		row->set_flat(true);
+		row->set_focus_mode(Control::FOCUS_NONE);
+		row->set_clip_text(true);
+		row->set_text_overrun_behavior(TextServer::OVERRUN_TRIM_ELLIPSIS);
+		row->set_text(vformat("/%s   %s", String(command.get("name", "")), String(command.get("detail", ""))));
 		row->set_mouse_filter(Control::MOUSE_FILTER_STOP);
+		row->connect("pressed", callable_mp(this, &AgentDock::_run_chat_command).bind(i));
 		row->connect("gui_input", callable_mp(this, &AgentDock::_on_chat_command_row_input).bind(i));
 		row->connect("mouse_entered", callable_mp(this, &AgentDock::_hover_chat_command).bind(i));
 		chat_command_rows->add_child(row);
@@ -13076,7 +13087,7 @@ void AgentDock::_apply_chat_command_selection() {
 		return;
 	}
 	for (int i = 0; i < chat_command_rows->get_child_count(); i++) {
-		PanelContainer *row = Object::cast_to<PanelContainer>(chat_command_rows->get_child(i));
+		BaseButton *row = Object::cast_to<BaseButton>(chat_command_rows->get_child(i));
 		if (row == nullptr) {
 			continue;
 		}
@@ -13085,7 +13096,10 @@ void AgentDock::_apply_chat_command_selection() {
 				selected ? Color(0.14f, 0.22f, 0.34f, 0.72f) : Color(0, 0, 0, 0),
 				selected ? Color(0.42f, 0.62f, 0.9f, 0.5f) : Color(0, 0, 0, 0),
 				8, 7, selected ? 1 : 0);
-		row->add_theme_style_override("panel", style);
+		row->add_theme_style_override("normal", style);
+		row->add_theme_style_override("hover", style);
+		row->add_theme_style_override("pressed", style);
+		row->add_theme_style_override("focus", memnew(StyleBoxEmpty));
 	}
 }
 
@@ -13170,6 +13184,34 @@ bool AgentDock::_handle_chat_command_key(const Ref<InputEvent> &p_event) {
 	}
 }
 
+void AgentDock::_cycle_chat_view_mode() {
+	const char *modes[] = { "compact", "standard", "detailed", "verbose" };
+	int next = 0;
+	for (int i = 0; i < 4; i++) {
+		if (chat_view_mode == String(modes[i])) {
+			next = (i + 1) % 4;
+			break;
+		}
+	}
+	chat_view_mode = String(modes[next]);
+	EditorSettings *settings = EditorSettings::get_singleton();
+	if (settings != nullptr) {
+		settings->set_setting("agent/llm/view_mode", chat_view_mode);
+	}
+	// Fold state belongs to the previous mode; keeping stale turn/step
+	// expansions would show rows the new mode says are closed.
+	expanded_cards.clear();
+	last_cards_signature = String();
+	AgentHost *host = AgentHost::get_singleton();
+	if (host != nullptr) {
+		_render_chat(host);
+	}
+	if (chat_status != nullptr) {
+		status_hold_ms = OS::get_singleton()->get_ticks_msec() + 2000;
+		chat_status->set_text(vformat("Transcript view: %s", chat_view_mode));
+	}
+}
+
 void AgentDock::_run_chat_command(int p_index) {
 	if (p_index < 0 || p_index >= chat_command_filtered.size()) {
 		return;
@@ -13203,6 +13245,8 @@ void AgentDock::_run_chat_command(int p_index) {
 				chat_status->set_text(vformat(TTR("Could not toggle plan mode: %s"), _error_message_label(String(out.get("message", "")))));
 			}
 		}
+	} else if (name == "view") {
+		_cycle_chat_view_mode();
 	}
 }
 
@@ -15048,7 +15092,7 @@ void AgentDock::_scroll_chat_to_bottom(bool p_force) {
 }
 
 void AgentDock::_render_tool_group(const Array &p_cards, int p_start, int p_count, int p_ui_index) {
-	if (chat_cards == nullptr || p_count < 2) {
+	if (chat_cards == nullptr || p_count < 1) {
 		return;
 	}
 	const Dictionary first = p_cards[p_start];
@@ -15218,6 +15262,12 @@ void AgentDock::_render_tool_group(const Array &p_cards, int p_start, int p_coun
 		if (!summary_text.is_empty()) {
 			line += String::utf8("  ·  ") + _shorten(summary_text, 80);
 		}
+		// The result line belongs on the row itself, not only inside the opened
+		// group: a reader scanning the run wants "2 items" without a click.
+		const String row_detail = String(item.get("detail", ""));
+		if (!row_detail.is_empty()) {
+			line += String::utf8("  ·  ") + _shorten(row_detail, 60);
+		}
 		row_button->set_text(line);
 		row_button->add_theme_font_size_override("font_size", 12);
 		row_button->add_theme_color_override("font_color",
@@ -15286,8 +15336,61 @@ void AgentDock::_render_tool_group(const Array &p_cards, int p_start, int p_coun
 			detail_label->add_theme_font_size_override("font_size", 11);
 			detail_label->add_theme_color_override("font_color", kAgentMuted);
 			group_rows->add_child(detail_label);
+			// dsh reads each tool family by its own fields (path, exit code,
+			// churn); that line belongs under the call it describes.
+			const String card_detail = String(Dictionary(p_cards[p_start + i]).get("detail", ""));
+			if (!card_detail.is_empty()) {
+				Label *result_label = memnew(Label);
+				result_label->set_name("ToolGroupResult" + itos(p_start + i));
+				result_label->set_text(String::utf8("   ") + card_detail);
+				result_label->set_autowrap_mode(TextServer::AUTOWRAP_WORD_SMART);
+				result_label->add_theme_font_size_override("font_size", 11);
+				result_label->add_theme_color_override("font_color", kAgentText);
+				group_rows->add_child(result_label);
+			}
 		}
 	}
+}
+
+void AgentDock::_render_turn_row(int p_turn_id, const Dictionary &p_stats, bool p_open, int p_index) {
+	// The folded form of one settled turn: same chrome as the Think row — a
+	// quiet line, the transcript only when the reader opens it.
+	HBoxContainer *row = memnew(HBoxContainer);
+	row->set_name("TurnRow" + itos(p_turn_id));
+	row->add_theme_constant_override("separation", 6);
+	chat_cards->add_child(row);
+
+	Button *toggle = memnew(Button);
+	toggle->set_name("TurnToggle" + itos(p_turn_id));
+	const int steps = int(p_stats.get("steps", 0));
+	const int tools = int(p_stats.get("tools", 0));
+	const int tokens = int(p_stats.get("tokens", 0));
+	String line = vformat("Turn %d", p_turn_id);
+	if (steps > 0) {
+		line += String::utf8(" · ") + itos(steps) + (steps == 1 ? " step" : " steps");
+	}
+	if (tools > 0) {
+		line += String::utf8(" · ") + itos(tools) + (tools == 1 ? " tool" : " tools");
+	}
+	if (tokens > 0) {
+		line += String::utf8(" · ") + _format_token_count(tokens) + " tok";
+	}
+	if (bool(p_stats.get("failed", false))) {
+		line += " · failed";
+	}
+	toggle->set_text((p_open ? String::utf8("▾ ") : String::utf8("▸ ")) + line);
+	toggle->set_flat(true);
+	toggle->set_focus_mode(Control::FOCUS_ALL);
+	toggle->add_theme_font_size_override("font_size", 11);
+	toggle->add_theme_color_override("font_color", kAgentMuted);
+	toggle->add_theme_color_override("font_hover_color", kAgentText);
+	toggle->connect("pressed", callable_mp(this, &AgentDock::_toggle_card_expanded).bind(vformat("turn:%d", p_turn_id)));
+	row->add_child(toggle);
+
+	HSeparator *rule = memnew(HSeparator);
+	rule->set_name("TurnRule" + itos(p_turn_id));
+	rule->set_h_size_flags(Control::SIZE_EXPAND_FILL);
+	row->add_child(rule);
 }
 
 Dictionary AgentDock::_artifact_receipt(const Dictionary &p_state, const Array &p_cards) const {
@@ -15498,6 +15601,15 @@ void AgentDock::_render_cards(const Array &p_cards) {
 	if (chat_cards == nullptr) {
 		return;
 	}
+	// dsh's work-details mode: verbosity is a chat-level preference, so read it
+	// before deciding whether settled turns fold.
+	EditorSettings *chat_view_settings = EditorSettings::get_singleton();
+	if (chat_view_settings != nullptr && chat_view_settings->has_setting("agent/llm/view_mode")) {
+		const String stored_view_mode = String(chat_view_settings->get_setting("agent/llm/view_mode")).strip_edges();
+		if (!stored_view_mode.is_empty()) {
+			chat_view_mode = stored_view_mode;
+		}
+	}
 	// Same fields the refresh guard hashes: see _cards_fingerprint.
 	const String signature = String::num_uint64(_cards_fingerprint(p_cards));
 	if (signature == last_cards_signature) {
@@ -15594,11 +15706,61 @@ void AgentDock::_render_cards(const Array &p_cards) {
 	}
 	Array receipt_paths;
 	int render_turn = 0;
+	// dsh folds settled turns: the live turn stays open, older ones sit behind
+	// one summary row unless the view mode is verbose or the reader opened it.
+	const bool fold_turns = chat_view_mode != "verbose";
+	Dictionary turn_stats;
+	int max_turn_id = 0;
+	for (int t = 0; t < p_cards.size(); t++) {
+		if (p_cards[t].get_type() != Variant::DICTIONARY) {
+			continue;
+		}
+		const Dictionary turn_card = p_cards[t];
+		const int tid = int(turn_card.get("turn_id", 0));
+		if (tid <= 0) {
+			continue;
+		}
+		max_turn_id = MAX(max_turn_id, tid);
+		Dictionary stats = turn_stats.has(tid) ? Dictionary(turn_stats[tid]) : Dictionary();
+		// The prompt opens the turn; counting it as a step would report
+		// "4 steps" for a run the model finished in 3.
+		if (String(turn_card.get("role", "")) != "user") {
+			stats["steps"] = int(stats.get("steps", 0)) + 1;
+		}
+		if (String(turn_card.get("kind", "")) == "tool") {
+			stats["tools"] = int(stats.get("tools", 0)) + 1;
+		}
+		stats["tokens"] = int(stats.get("tokens", 0)) + int(Dictionary(turn_card.get("usage", Dictionary())).get("total", 0));
+		if (String(turn_card.get("status", "")) == "failed" || String(turn_card.get("kind", "")) == "error") {
+			stats["failed"] = true;
+		}
+		turn_stats[tid] = stats;
+	}
+	int folded_turn = 0;
 	for (int i = 0; i < p_cards.size(); i++) {
 		if (p_cards[i].get_type() != Variant::DICTIONARY) {
 			continue;
 		}
 		const Dictionary card = p_cards[i];
+		const int card_turn = int(card.get("turn_id", 0));
+		if (fold_turns && card_turn > 0 && card_turn < max_turn_id) {
+			if (card_turn != folded_turn) {
+				folded_turn = card_turn;
+				const String turn_key = vformat("turn:%d", card_turn);
+				const bool turn_open = expanded_cards.has(turn_key) && bool(expanded_cards[turn_key]);
+				const Dictionary stats = turn_stats.has(card_turn) ? Dictionary(turn_stats[card_turn]) : Dictionary();
+				_render_turn_row(card_turn, stats, turn_open, i);
+				if (!turn_open) {
+					int skip = i + 1;
+					while (skip < p_cards.size() && p_cards[skip].get_type() == Variant::DICTIONARY &&
+							int(Dictionary(p_cards[skip]).get("turn_id", 0)) == card_turn) {
+						skip++;
+					}
+					i = skip - 1;
+					continue;
+				}
+			}
+		}
 		const String kind = String(card.get("kind", "message"));
 		const String role = String(card.get("role", ""));
 		const String status = String(card.get("status", "info"));
@@ -16116,6 +16278,30 @@ void AgentDock::_render_cards(const Array &p_cards) {
 			}
 			continue;
 		}
+		if (kind == "retry") {
+			// dsh's ModelRetryItem: one quiet line that says which attempt is
+			// running, how long until it fires and why the last one died.
+			HBoxContainer *retry_row = memnew(HBoxContainer);
+			retry_row->set_name("RetryRow" + itos(i));
+			retry_row->add_theme_constant_override("separation", 6);
+			chat_cards->add_child(retry_row);
+
+			Label *retry_dot = memnew(Label);
+			retry_dot->set_text(String::utf8("↻"));
+			retry_dot->add_theme_font_size_override("font_size", 11);
+			retry_dot->add_theme_color_override("font_color", Color(1.0f, 0.76f, 0.32f));
+			retry_row->add_child(retry_dot);
+
+			Label *retry_text = memnew(Label);
+			retry_text->set_name("RetryText" + itos(i));
+			retry_text->set_text(String(card.get("content", "")));
+			retry_text->set_h_size_flags(Control::SIZE_EXPAND_FILL);
+			retry_text->set_clip_text(true);
+			retry_text->add_theme_font_size_override("font_size", 11);
+			retry_text->add_theme_color_override("font_color", kAgentMuted);
+			retry_row->add_child(retry_text);
+			continue;
+		}
 		if (kind == "error") {
 			// dsh keeps a dead turn in the transcript with its own error surface
 			// and a retry, instead of leaving only a line in the status bar.
@@ -16262,7 +16448,9 @@ void AgentDock::_render_cards(const Array &p_cards) {
 				}
 				group_count++;
 			}
-			if (group_count >= 2) {
+			// A single call also belongs to the run timeline: one row with the
+			// result line beats a lone card that repeats the same summary.
+			if (group_count >= 1) {
 				_render_tool_group(p_cards, i, group_count, i);
 				i += group_count - 1;
 				continue;
@@ -16375,6 +16563,44 @@ void AgentDock::_render_cards(const Array &p_cards) {
 			avatar->add_child(avatar_text);
 			head->add_child(avatar);
 			head->move_child(avatar, 0);
+		}
+
+		// dsh puts the step's token cost and the clock in the message chrome:
+		// the pill is the spend of this reply (prompt + completion), and the
+		// clock is when the message was written.
+		if (is_assistant_message) {
+			const Dictionary usage = card.get("usage", Dictionary());
+			const int usage_total = int(usage.get("total", 0));
+			if (usage_total > 0) {
+				Label *usage_pill = memnew(Label);
+				usage_pill->set_name("CardUsage" + itos(i));
+				usage_pill->set_text(_format_token_count(usage_total) + " tok");
+				usage_pill->add_theme_font_size_override("font_size", 9);
+				usage_pill->add_theme_color_override("font_color", kAgentMuted);
+				usage_pill->set_vertical_alignment(VERTICAL_ALIGNMENT_CENTER);
+				usage_pill->set_tooltip_text(vformat("%d prompt + %d completion",
+						int(usage.get("prompt", 0)), int(usage.get("completion", 0))));
+				head->add_child(usage_pill);
+			}
+		}
+
+		const double card_unix_time = double(card.get("unix_time", 0.0));
+		if (card_unix_time > 0.0) {
+			Label *clock_label = memnew(Label);
+			clock_label->set_name("CardClock" + itos(i));
+			clock_label->set_text(_format_message_clock(card_unix_time));
+			clock_label->add_theme_font_size_override("font_size", 9);
+			clock_label->add_theme_color_override("font_color", kAgentMuted);
+			clock_label->set_vertical_alignment(VERTICAL_ALIGNMENT_CENTER);
+			clock_label->set_horizontal_alignment(HORIZONTAL_ALIGNMENT_RIGHT);
+			if (is_user_message) {
+				HBoxContainer *clock_row = memnew(HBoxContainer);
+				clock_row->set_alignment(BoxContainer::ALIGNMENT_END);
+				clock_row->add_child(clock_label);
+				inner->add_child(clock_row);
+			} else {
+				head->add_child(clock_label);
+			}
 		}
 
 		Label *status_tag = memnew(Label);
@@ -17149,7 +17375,9 @@ void AgentDock::_render_chat(AgentHost *p_host) {
 	if (!stop_suffix.is_empty()) {
 		status += String::utf8(" · ") + stop_suffix;
 	}
-	chat_status->set_text(status);
+	if (OS::get_singleton()->get_ticks_msec() >= status_hold_ms) {
+		chat_status->set_text(status);
+	}
 	const bool busy = phase == "streaming" || phase == "waiting_approval";
 	// Stream Chat and Vercel both swap Send for Stop in the same slot, so the
 	// controls never sit side by side and the eye never has to move.
