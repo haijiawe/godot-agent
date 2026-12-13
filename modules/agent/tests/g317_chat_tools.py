@@ -59,16 +59,16 @@ def main() -> int:
         for card in cards[:6]:
             print("     ", card.get("name"), "|", str(card.get("text", ""))[:70])
 
-        print("[4] read execution stage timeline")
-        time.sleep(6.0)
-        stage = tool("editor.ui_query", {"query": "ExecutionStageTimeline", "limit": 10})
+        print("[4] read the editor receipts the tool rows carry")
+        time.sleep(3.0)
+        stage = tool("editor.ui_query", {"query": "ToolGroupEditor", "limit": 10})
         for node in (stage.get("nodes") or []):
-            print("    timeline:", str(node.get("text", ""))[:220])
+            print("    editor:", str(node.get("text", ""))[:220])
 
         print("[4b] expand the last tool group so the details are visible")
         toggle_state = tool("editor.ui_query", {"query": "ToolGroupToggle", "limit": 10})
         nodes = toggle_state.get("nodes") or []
-        paths = [str(n.get("path", "")) for n in nodes if "详情" in str(n.get("text", "")) or "Expand" in str(n.get("text", ""))]
+        paths = [str(n.get("path", "")) for n in nodes if "详情" in str(n.get("text", "")) or "Expand" in str(n.get("text", "")) or "Details" in str(n.get("text", ""))]
         print("    expandable paths:", len(paths))
         if paths:
             toggle = tool("editor.ui_act", {"action": "press", "target": paths[-1]})
@@ -77,6 +77,9 @@ def main() -> int:
         rows = tool("editor.ui_query", {"query": "ToolGroupDetail", "limit": 10})
         for node in (rows.get("nodes") or []):
             print("    detail:", str(node.get("text", ""))[:180].replace("\n", " / "))
+        receipts = tool("editor.ui_query", {"query": "ToolGroupEditor", "limit": 10})
+        for node in (receipts.get("nodes") or []):
+            print("    editor:", str(node.get("text", ""))[:220])
 
         print("[5] screenshot")
         # A window grab right after a heavy turn can catch an unrendered frame;

@@ -7721,6 +7721,12 @@ void AgentDock::_send_chat() {
 	_capture_run_resource_baseline(host->llm_state());
 	const Dictionary out = host->llm_ask(prompt, String(), attachment_files);
 	if (!bool(out.get("ok", false))) {
+		// A failed start used to land only in the hidden raw log; the panel then
+		// looked frozen while the user waited for a reply that never came.
+		if (chat_status != nullptr) {
+			chat_status->set_text(vformat(TTR("Send failed: %s: %s"),
+					String(out.get("code", "error")), _error_message_label(String(out.get("message", "")))));
+		}
 		chat_view->push_color(Color(1, 0.45f, 0.45f));
 		chat_view->add_text(vformat(TTR("\n[Startup Failed] %s: %s\n"),
 				String(out.get("code", "error")), _error_message_label(String(out.get("message", "")))));
@@ -7751,6 +7757,12 @@ void AgentDock::_send_chat() {
 	// A new request always belongs at the tail: re-enable following even if the
 	// user was reading history before pressing send.
 	chat_follow_bottom = true;
+	// The transcript is normally rebuilt by the refresh tick. A send must not
+	// wait for it: if the signature guard still matches the previous turn the
+	// panel sits on the old transcript while tokens are already burning.
+	last_cards_signature = String();
+	last_llm_signature = String();
+	_render_chat(host);
 }
 
 void AgentDock::_open_edit_message(int p_index) {
