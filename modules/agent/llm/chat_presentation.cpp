@@ -2,6 +2,9 @@
 
 #include "core/io/json.h"
 
+// Card text is English chrome, never half-translated by the editor locale.
+#define TTR(m_text, ...) String(m_text)
+
 namespace agent {
 
 namespace {
@@ -499,7 +502,7 @@ Array ChatPresentation::build(const Array &p_history, const Dictionary &p_state,
 		}
 		if (role == "user") {
 			turn_index++;
-			Dictionary card = _card("message", "user", TTR("You"), _trim_text(String(message.get("content", "")), 6000), "info");
+			Dictionary card = _card("message", "user", "You", _trim_text(String(message.get("content", "")), 6000), "info");
 			card["message_index"] = i;
 			card["unix_time"] = message.get("unix_time", 0.0);
 			// The prompt belongs to the turn it opens; without this the request
@@ -525,7 +528,7 @@ Array ChatPresentation::build(const Array &p_history, const Dictionary &p_state,
 
 		const String content = String(message.get("content", ""));
 		if (!content.is_empty()) {
-			Dictionary card = _card("message", "assistant", TTR("Agent"), _trim_text(content, 6000), "info");
+			Dictionary card = _card("message", "assistant", "Agent", _trim_text(content, 6000), "info");
 			// The turn-usage pill and the clock live on the message chrome, so the
 			// card carries the step's own numbers instead of the session totals.
 			card["usage"] = message.get("usage", Dictionary());

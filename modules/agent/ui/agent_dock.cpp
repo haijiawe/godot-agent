@@ -75,6 +75,11 @@
 #include "servers/audio/audio_server.h"
 #include "servers/display/display_server.h"
 
+// The agent dock ships English chrome. The editor translation table would turn
+// those strings into Chinese on a zh locale and leave the panel speaking two
+// languages at once, so this translation unit keeps every TTR call literal.
+#define TTR(m_text, ...) String(m_text)
+
 namespace agent {
 
 static bool _is_user_attachment_path(const String &p_path) {
@@ -351,10 +356,10 @@ static String _format_context_window(int p_tokens) {
 
 static String _status_suffix(const String &p_status) {
 	if (p_status == "repair_budget_exhausted") {
-		return TTR("Stopped: repair budget exhausted");
+		return "Stopped: repair budget exhausted";
 	}
 	if (p_status == "max_steps") {
-		return TTR("Stopped: step limit reached");
+		return "Stopped: step limit reached";
 	}
 	return String();
 }
@@ -403,7 +408,7 @@ String AgentDock::_role_label(const String &p_role) {
 		return TTR("Lead Programmer");
 	}
 	if (p_role == "scene") {
-		return TTR("Scene");
+		return "Scene";
 	}
 	if (p_role == "script") {
 		return TTR("Script");
@@ -476,16 +481,16 @@ String AgentDock::_role_label(const String &p_role) {
 
 String AgentDock::_status_label(const String &p_status) {
 	if (p_status == "queued") {
-		return TTR("Queued");
+		return "Queued";
 	}
 	if (p_status == "running") {
-		return TTR("Running");
+		return "Running";
 	}
 	if (p_status == "planning") {
-		return TTR("Planning");
+		return "Planning";
 	}
 	if (p_status == "executing") {
-		return TTR("Executing");
+		return "Executing";
 	}
 	if (p_status == "verifying") {
 		return TTR("Verifying");
@@ -494,7 +499,7 @@ String AgentDock::_status_label(const String &p_status) {
 		return TTR("Repairing");
 	}
 	if (p_status == "streaming") {
-		return TTR("Streaming");
+		return "Streaming";
 	}
 	if (p_status == "pausing") {
 		return TTR("Pausing");
@@ -503,7 +508,7 @@ String AgentDock::_status_label(const String &p_status) {
 		return TTR("Paused");
 	}
 	if (p_status == "retrying") {
-		return TTR("Retrying");
+		return "Retrying";
 	}
 	if (p_status == "rate_limited") {
 		return TTR("Rate Limited");
@@ -518,28 +523,28 @@ String AgentDock::_status_label(const String &p_status) {
 		return TTR("Stopped");
 	}
 	if (p_status == "done" || p_status == "ok" || p_status == "completed") {
-		return TTR("Done");
+		return "Done";
 	}
 	if (p_status == "failed" || p_status == "error") {
-		return TTR("Failed");
+		return "Failed";
 	}
 	if (p_status == "timeout") {
 		return TTR("Timed Out");
 	}
 	if (p_status == "cancelled") {
-		return TTR("Cancelled");
+		return "Cancelled";
 	}
 	if (p_status == "interrupted") {
-		return TTR("Interrupted");
+		return "Interrupted";
 	}
 	if (p_status == "waiting") {
-		return TTR("Waiting");
+		return "Waiting";
 	}
 	if (p_status == "waiting_approval") {
-		return TTR("Waiting for Approval");
+		return "Waiting for Approval";
 	}
 	if (p_status == "idle") {
-		return TTR("Idle");
+		return "Idle";
 	}
 	if (p_status == "pending") {
 		return TTR("Pending");
@@ -831,7 +836,7 @@ static String _context_reason_detail(const String &p_kind, const String &p_detai
 
 static String _resource_kind_label(const String &p_kind) {
 	if (p_kind == "scene") {
-		return TTR("Scene");
+		return "Scene";
 	}
 	if (p_kind == "script") {
 		return TTR("Script");
@@ -850,7 +855,7 @@ static String _resource_kind_label(const String &p_kind) {
 
 static String _resource_action_label(const String &p_action) {
 	if (p_action == "open") {
-		return TTR("Open");
+		return "Open";
 	}
 	if (p_action == "read") {
 		return TTR("Read");
@@ -1971,7 +1976,7 @@ void AgentDock::_refresh_game_context() {
 		return;
 	}
 	String scene_path;
-	String scene_label = TTR("No scene open");
+	String scene_label = "No scene open";
 	String selection_short;
 	String selection_full;
 	String script_path;
@@ -2028,9 +2033,9 @@ void AgentDock::_refresh_game_context() {
 
 	game_context_scene->set_text(scene_label);
 	if (scene_path.is_empty()) {
-		game_context_scene->set_tooltip_text(scene_label == TTR("No scene open")
-				? TTR("No scene is currently open")
-				: TTR("Unsaved scene: ") + scene_label);
+		game_context_scene->set_tooltip_text(scene_label == "No scene open"
+				? "No scene is currently open"
+				: "Unsaved scene: " + scene_label);
 	} else {
 		game_context_scene->set_tooltip_text(scene_path);
 	}
@@ -2058,7 +2063,7 @@ void AgentDock::_refresh_session_meta() {
 	}
 	const String scene = game_context_scene != nullptr
 			? game_context_scene->get_text()
-			: TTR("No scene open");
+			: "No scene open";
 	String changes;
 	if (changes_label != nullptr) {
 		changes = changes_label->get_text().strip_edges();
@@ -2071,10 +2076,10 @@ void AgentDock::_refresh_session_meta() {
 
 String AgentDock::_game_context_block() const {
 	const String project_name = String(ProjectSettings::get_singleton()->get_setting("application/config/name", ""));
-	String scene = game_context_scene != nullptr ? game_context_scene->get_text() : TTR("No scene open");
+	String scene = game_context_scene != nullptr ? game_context_scene->get_text() : "No scene open";
 	if (game_context_scene != nullptr) {
 		const String scene_path = game_context_scene->get_tooltip_text();
-		if (!scene_path.is_empty() && scene_path != TTR("No scene is currently open")) {
+		if (!scene_path.is_empty() && scene_path != "No scene is currently open") {
 			scene = scene_path;
 		}
 	}
@@ -2083,7 +2088,7 @@ String AgentDock::_game_context_block() const {
 	if (!project_name.is_empty()) {
 		block += vformat(TTR("Project %s; "), project_name);
 	}
-	block += vformat(TTR("Scene %s; %s)"), scene, detail);
+	block += vformat("Scene %s; %s)", scene, detail);
 	return block;
 }
 
@@ -2170,7 +2175,7 @@ Dictionary AgentDock::_artifact_attachment_info(const Variant &p_data) const {
 				const String first = String(first_path);
 				attachment_title = first.get_file();
 				if (attachment_title.is_empty()) {
-					attachment_title = TTR("Scene nodes");
+					attachment_title = "Scene nodes";
 				}
 				if (nodes.size() > 1) {
 					attachment_title = vformat(TTR("%d nodes"), nodes.size());
@@ -2193,7 +2198,7 @@ Dictionary AgentDock::_artifact_attachment_info(const Variant &p_data) const {
 					icon_texture = _class_icon(first_node->get_class(), "Node3D");
 				}
 			} else {
-				attachment_title = TTR("Scene nodes");
+				attachment_title = "Scene nodes";
 			}
 			icon = "Node3D";
 		} else if (type == "files" || type == "files_and_dirs") {
@@ -2382,7 +2387,7 @@ Dictionary AgentDock::_artifact_attachment_info(const Variant &p_data) const {
 		if (path.begins_with("\"") && path.ends_with("\"") && path.length() > 1) {
 			path = path.substr(1, path.length() - 2);
 		}
-		attachment_title = path == "." ? TTR("Scene root") : path.get_file();
+		attachment_title = path == "." ? "Scene root" : path.get_file();
 		if (attachment_title.is_empty()) {
 			attachment_title = TTR("Remote node");
 		}
@@ -3198,7 +3203,7 @@ String AgentDock::_artifact_context_text(const Variant &p_data) const {
 		if (path.begins_with("\"") && path.ends_with("\"") && path.length() > 1) {
 			path = path.substr(1, path.length() - 2);
 		}
-		items.push_back(path == "." ? TTR("Scene root") : path);
+		items.push_back(path == "." ? "Scene root" : path);
 		prefix = TTR("Remote scene node: ");
 	} else if (p_data.get_type() == Variant::OBJECT) {
 		Object *object = p_data;
@@ -3563,7 +3568,7 @@ AgentDock::AgentDock() {
 	new_chat_button->set_text(String::utf8("＋"));
 	new_chat_button->set_flat(true);
 	new_chat_button->set_focus_mode(Control::FOCUS_ALL);
-	new_chat_button->set_tooltip_text(TTR("New Chat"));
+	new_chat_button->set_tooltip_text("New Chat");
 	new_chat_button->set_custom_minimum_size(Size2(24, 24));
 	new_chat_button->add_theme_font_size_override("font_size", 16);
 	new_chat_button->connect("pressed", callable_mp(this, &AgentDock::_reset_chat));
@@ -3580,7 +3585,7 @@ AgentDock::AgentDock() {
 
 	session_title_label = memnew(Label);
 	session_title_label->set_name("ChatSessionTitle");
-	session_title_label->set_text(TTR("New Chat"));
+	session_title_label->set_text("New Chat");
 	// A shrunken Label reports almost no minimum width once ellipsis is enabled,
 	// so the title was allocated 21 px and the overrun trimmer erased the text.
 	// Reserve a real column and clip at the end instead.
@@ -3634,7 +3639,7 @@ AgentDock::AgentDock() {
 	// the title and the running state stay the primary scan targets.
 	session_meta_label = memnew(Label);
 	session_meta_label->set_name("ChatSessionMeta");
-	session_meta_label->set_text(TTR("No scene open | No changes"));
+	session_meta_label->set_text("No scene open | No changes");
 	session_meta_label->set_clip_text(true);
 	session_meta_label->set_text_overrun_behavior(TextServer::OVERRUN_TRIM_ELLIPSIS);
 	session_meta_label->add_theme_font_size_override("font_size", 9);
@@ -3702,7 +3707,7 @@ AgentDock::AgentDock() {
 	header_more->add_theme_font_size_override("font_size", 14);
 	PopupMenu *header_popup = header_more->get_popup();
 	header_popup->set_name("AgentHeaderMorePopup");
-	header_popup->add_item(TTR("New Chat"), 0);
+	header_popup->add_item("New Chat", 0);
 	header_popup->add_item(TTR("Session History"), 1);
 	header_popup->add_separator();
 	header_popup->add_item(TTR("Workbench"), 9);
@@ -3870,7 +3875,7 @@ AgentDock::AgentDock() {
 	history_new->set_text(String::utf8("＋"));
 	history_new->set_flat(true);
 	history_new->set_focus_mode(Control::FOCUS_ALL);
-	history_new->set_tooltip_text(TTR("New Chat"));
+	history_new->set_tooltip_text("New Chat");
 	history_new->add_theme_font_size_override("font_size", 13);
 	history_new->connect("pressed", callable_mp(this, &AgentDock::_reset_chat));
 	chat_session_row->add_child(history_new);
@@ -3881,7 +3886,7 @@ AgentDock::AgentDock() {
 	chat_select->set_fit_to_longest_item(false);
 	chat_select->set_clip_text(true);
 	chat_select->set_tooltip_text(TTR("Switch chats; other chats keep running in the background, and you can switch even while this chat is busy"));
-	chat_select->add_item(TTR("New Chat"));
+	chat_select->add_item("New Chat");
 	chat_select->connect("item_selected", callable_mp(this, &AgentDock::_select_chat));
 	chat_session_row->add_child(chat_select);
 	// The dropdown remains the data + signal bridge for existing flows, but the
@@ -4076,7 +4081,7 @@ AgentDock::AgentDock() {
 	game_context_bar->add_child(game_context_row);
 
 	PanelContainer *scene_chip = _make_context_chip(
-			TTR("Scene"), "GameContextSceneChip", "GameContextScene", game_context_scene,
+			"Scene", "GameContextSceneChip", "GameContextScene", game_context_scene,
 			"PackedScene", kAgentAccent);
 	scene_chip->set_tooltip_text(TTR("Current edited scene"));
 	game_context_row->add_child(scene_chip);
@@ -4425,7 +4430,7 @@ AgentDock::AgentDock() {
 
 	artifact_preview_expand = memnew(Button);
 	artifact_preview_expand->set_name("ArtifactPreviewExpand");
-	artifact_preview_expand->set_text(TTR("Expand"));
+	artifact_preview_expand->set_text("Expand");
 	artifact_preview_expand->set_focus_mode(Control::FOCUS_ALL);
 	artifact_preview_expand->set_flat(true);
 	artifact_preview_expand->add_theme_font_size_override("font_size", 10);
@@ -4436,7 +4441,7 @@ AgentDock::AgentDock() {
 
 	Button *artifact_preview_close = memnew(Button);
 	artifact_preview_close->set_name("ArtifactPreviewClose");
-	artifact_preview_close->set_text(TTR("Close"));
+	artifact_preview_close->set_text("Close");
 	artifact_preview_close->set_focus_mode(Control::FOCUS_ALL);
 	artifact_preview_close->set_flat(true);
 	artifact_preview_close->add_theme_font_size_override("font_size", 10);
@@ -5303,7 +5308,7 @@ AgentDock::AgentDock() {
 	AgentComposerInput *composer_input = memnew(AgentComposerInput);
 	chat_input = composer_input;
 	chat_input->set_name("ChatInput");
-	chat_input->set_placeholder(TTR("Describe a gameplay task, / for actions, @ to reference nodes..."));
+	chat_input->set_placeholder("Describe a gameplay task, / for actions, @ to reference nodes...");
 	chat_input->set_h_size_flags(Control::SIZE_EXPAND_FILL);
 	chat_input->set_custom_minimum_size(Size2(0, 52));
 	chat_input->set_fit_content_height_enabled(true);
@@ -5388,7 +5393,7 @@ AgentDock::AgentDock() {
 	action_menu->set_custom_minimum_size(Size2(28, 28));
 	action_menu->add_theme_font_size_override("font_size", 17);
 	PopupMenu *action_popup = action_menu->get_popup();
-	const String action_titles[] = { TTR("Scene Diagnosis"), TTR("Fix Script"), TTR("Generate Gameplay"), TTR("Run Playtest"), TTR("Asset Check"), TTR("Export Build") };
+	const String action_titles[] = { "Scene Diagnosis", "Fix Script", "Generate Gameplay", "Run Playtest", "Asset Check", "Export Build" };
 	const String action_tooltips[] = {
 		TTR("Inspect the current scene's node tree, script attachments, signals, and resource references"),
 		TTR("Reproduce script compile or runtime errors, locate the root cause, and fix it"),
@@ -5588,7 +5593,7 @@ AgentDock::AgentDock() {
 
 	chat_reset = memnew(Button);
 	chat_reset->set_name("ChatReset");
-	chat_reset->set_text(TTR("New Chat"));
+	chat_reset->set_text("New Chat");
 	chat_reset->set_focus_mode(Control::FOCUS_ALL);
 	chat_reset->connect("pressed", callable_mp(this, &AgentDock::_reset_chat));
 	chat_actions->add_child(chat_reset);
@@ -6513,7 +6518,7 @@ AgentDock::AgentDock() {
 	workbench_task_log->get_parent()->move_child(workbench_task_progress, 1);
 	workbench_task_steps = memnew(Button);
 	workbench_task_steps->set_name("WorkbenchTaskSteps");
-	workbench_task_steps->set_text(TTR("Steps"));
+	workbench_task_steps->set_text("Steps");
 	workbench_task_steps->set_flat(true);
 	workbench_task_steps->set_focus_mode(Control::FOCUS_ALL);
 	workbench_task_steps->add_theme_font_size_override("font_size", 10);
@@ -6526,8 +6531,8 @@ AgentDock::AgentDock() {
 	}
 	make_workbench_section("WorkbenchTeamCard", TTR("Current Team"), &workbench_team_status, &workbench_team_log, &workbench_team_rows, nullptr, String());
 	workbench_team_rows->add_theme_constant_override("separation", 2);
-	make_workbench_section("WorkbenchQueueCard", TTR("Task Queue"), &workbench_queue_status, &workbench_queue_log, &workbench_queue_rows, &workbench_queue_all, TTR("View all"));
-	make_workbench_section("WorkbenchActivityCard", TTR("Recent Activity"), &workbench_activity_status, &workbench_activity_log, &workbench_activity_rows, &workbench_activity_all, TTR("View all"));
+	make_workbench_section("WorkbenchQueueCard", TTR("Task Queue"), &workbench_queue_status, &workbench_queue_log, &workbench_queue_rows, &workbench_queue_all, "View all");
+	make_workbench_section("WorkbenchActivityCard", TTR("Recent Activity"), &workbench_activity_status, &workbench_activity_log, &workbench_activity_rows, &workbench_activity_all, "View all");
 	if (workbench_activity_status != nullptr) {
 		workbench_activity_status->set_visible(false);
 	}
@@ -6636,7 +6641,7 @@ AgentDock::AgentDock() {
 	workbench_row_details->set_name("WorkbenchRowDetails");
 	workbench_row_details->set_title(TTR("Workbench details"));
 	workbench_row_details->set_min_size(Size2i(460, 300));
-	workbench_row_details->add_cancel_button(TTR("Close"));
+	workbench_row_details->add_cancel_button("Close");
 	workbench_surface->add_child(workbench_row_details);
 
 	workbench_row_details_text = memnew(RichTextLabel);
@@ -7061,7 +7066,7 @@ AgentDock::AgentDock() {
 	models_dialog->set_name("LLMModelsDialog");
 	models_dialog->set_title(TTR("Model Catalog"));
 	models_dialog->set_wrap_controls(false);
-	models_dialog->get_ok_button()->set_text(TTR("Close"));
+	models_dialog->get_ok_button()->set_text("Close");
 	models_dialog->set_min_size(Size2i(620, 560));
 	add_child(models_dialog);
 
@@ -7483,7 +7488,7 @@ AgentDock::AgentDock() {
 
 	Button *card_close = memnew(Button);
 	card_close->set_name("CardDetailsClose");
-	card_close->set_text(TTR("Close"));
+	card_close->set_text("Close");
 	card_close->set_flat(true);
 	card_close->set_focus_mode(Control::FOCUS_ALL);
 	card_close->connect("pressed", callable_mp(this, &AgentDock::_close_card_details));
@@ -7509,7 +7514,7 @@ AgentDock::AgentDock() {
 	retry_dialog = memnew(AcceptDialog);
 	retry_dialog->set_name("ToolRetryDialog");
 	retry_dialog->set_title(TTR("Edit Tool Arguments"));
-	retry_dialog->get_ok_button()->set_text(TTR("Close"));
+	retry_dialog->get_ok_button()->set_text("Close");
 	add_child(retry_dialog);
 
 	VBoxContainer *retry_box = memnew(VBoxContainer);
@@ -7535,7 +7540,7 @@ AgentDock::AgentDock() {
 
 	Button *retry_submit = memnew(Button);
 	retry_submit->set_name("ToolRetrySubmit");
-	retry_submit->set_text(TTR("Retry"));
+	retry_submit->set_text("Retry");
 	retry_submit->set_focus_mode(Control::FOCUS_ALL);
 	retry_submit->connect("pressed", callable_mp(this, &AgentDock::_submit_retry_args));
 	retry_box->add_child(retry_submit);
@@ -7759,7 +7764,7 @@ void AgentDock::_send_chat() {
 	const String active_chat = host->chat_active_id();
 	const String current_title = host->chat_title(active_chat);
 	if (!active_chat.is_empty() && (current_title.is_empty() ||
-			current_title == TTR("New Chat") || current_title == "New Chat" || current_title == "新会话")) {
+			current_title == "New Chat" || current_title == "New Chat" || current_title == "新会话")) {
 		String derived = typed_prompt.strip_edges().replace("\r", " ").replace("\n", " ");
 		if (derived.length() > 24) {
 			derived = derived.substr(0, 24) + String::utf8("…");
@@ -7793,8 +7798,8 @@ void AgentDock::_open_edit_message(int p_index) {
 	if (edit_message_dialog == nullptr) {
 		edit_message_dialog = memnew(ConfirmationDialog);
 		edit_message_dialog->set_name("EditMessageDialog");
-		edit_message_dialog->set_title(TTR("Edit and Resend"));
-		edit_message_dialog->set_ok_button_text(TTR("Resend from Here"));
+		edit_message_dialog->set_title("Edit and Resend");
+		edit_message_dialog->set_ok_button_text("Resend from Here");
 		edit_message_input = memnew(TextEdit);
 		edit_message_input->set_name("EditMessageInput");
 		edit_message_input->set_custom_minimum_size(Size2(520, 180));
@@ -9425,7 +9430,7 @@ void AgentDock::_render_agents_roster(AgentHost *p_host) {
 			String status_text;
 			Color status_color = kAgentMuted;
 			if (pending) {
-				status_text = TTR("Pending approval");
+				status_text = "Pending approval";
 				status_color = kAgentAmber;
 			} else if (status == "queued") {
 				status_text = TTR("Queued");
@@ -10108,7 +10113,7 @@ void AgentDock::_update_workbench_surface(AgentHost *p_host, const Dictionary &p
 			}
 			if (workbench_task_steps != nullptr) {
 				workbench_task_steps->set_visible(!steps.is_empty());
-				workbench_task_steps->set_text(workbench_task_steps_expanded ? TTR("Collapse") : TTR("Steps"));
+				workbench_task_steps->set_text(workbench_task_steps_expanded ? "Collapse" : "Steps");
 			}
 			if (workbench_task_title != nullptr) {
 				const String task_title_text = String(task.get("title", TTR("Untitled task"))).strip_edges();
@@ -10295,7 +10300,7 @@ void AgentDock::_update_workbench_surface(AgentHost *p_host, const Dictionary &p
 				if (status == "running" || status == "pausing" || status == "paused") {
 					Button *stop = memnew(Button);
 					stop->set_name(vformat("WorkbenchMemberStop%d", i + 1));
-					stop->set_text(TTR("Stop"));
+					stop->set_text("Stop");
 					stop->set_flat(true);
 					stop->set_focus_mode(Control::FOCUS_ALL);
 					stop->set_tooltip_text(TTR("Stop this member's current task"));
@@ -10334,7 +10339,7 @@ void AgentDock::_update_workbench_surface(AgentHost *p_host, const Dictionary &p
 		workbench_queue_log->clear();
 		if (workbench_queue_all != nullptr) {
 			workbench_queue_all->set_visible(queue.size() > 4);
-			workbench_queue_all->set_text(workbench_queue_expanded ? TTR("Collapse") : TTR("View all"));
+			workbench_queue_all->set_text(workbench_queue_expanded ? "Collapse" : "View all");
 		}
 		reset_rows(workbench_queue_rows);
 		if (queue.is_empty()) {
@@ -10428,7 +10433,7 @@ void AgentDock::_update_workbench_surface(AgentHost *p_host, const Dictionary &p
 		workbench_activity_log->clear();
 		if (workbench_activity_all != nullptr) {
 			workbench_activity_all->set_visible(recent_calls.size() > 3);
-			workbench_activity_all->set_text(workbench_activity_expanded ? TTR("Collapse") : TTR("View all"));
+			workbench_activity_all->set_text(workbench_activity_expanded ? "Collapse" : "View all");
 		}
 		reset_rows(workbench_activity_rows);
 		if (recent_calls.is_empty()) {
@@ -10887,7 +10892,7 @@ void AgentDock::_render_approvals(AgentHost *p_host) {
 		if (chat_id.is_empty()) {
 			continue;
 		}
-		const String chat_title = String(item.get("title", TTR("New Chat"))).strip_edges();
+		const String chat_title = String(item.get("title", "New Chat")).strip_edges();
 		const String tool = String(item.get("tool", "?"));
 		const String args = _shorten(JSON::stringify(item.get("args", Dictionary())), 96);
 		const int timeout_ms = int(item.get("expires_in_ms", 0));
@@ -14292,7 +14297,7 @@ void AgentDock::_render_chat_list(AgentHost *p_host) {
 	if (session_title_label != nullptr) {
 		String active_title = String(chats_data.get("active_title", "")).strip_edges();
 		if (active_title.is_empty()) {
-			active_title = TTR("New Chat");
+			active_title = "New Chat";
 		}
 		session_title_label->set_text(active_title);
 	}
@@ -14313,9 +14318,9 @@ void AgentDock::_render_chat_list(AgentHost *p_host) {
 		if (id.is_empty()) {
 			continue;
 		}
-		String chat_title = String(chat.get("title", TTR("New Chat"))).strip_edges();
+		String chat_title = String(chat.get("title", "New Chat")).strip_edges();
 		if (chat_title.is_empty()) {
-			chat_title = TTR("New Chat");
+			chat_title = "New Chat";
 		}
 		// Keep the active chat visible even when it does not match the query, so
 		// filtering never hides which conversation the next turn will use.
@@ -14689,7 +14694,7 @@ void AgentDock::_hide_artifact_preview() {
 			chat_body_scroll->set_visible(true);
 		}
 		if (artifact_preview_expand != nullptr) {
-			artifact_preview_expand->set_text(TTR("Expand"));
+			artifact_preview_expand->set_text("Expand");
 		}
 	}
 	chat_follow_bottom = true;
@@ -14703,7 +14708,7 @@ void AgentDock::_toggle_artifact_expanded() {
 	if (chat_body_scroll != nullptr) {
 		chat_body_scroll->set_visible(!artifact_preview_expanded);
 	}
-	artifact_preview_expand->set_text(artifact_preview_expanded ? TTR("Back to Chat") : TTR("Expand"));
+	artifact_preview_expand->set_text(artifact_preview_expanded ? TTR("Back to Chat") : "Expand");
 	if (chat_split != nullptr) {
 		chat_split->call_deferred("set_split_offset", 0);
 	}
@@ -15286,7 +15291,7 @@ void AgentDock::_render_tool_group(const Array &p_cards, int p_start, int p_coun
 			if (bool(item.get("retryable", false)) && !call_id.is_empty()) {
 				Button *retry = memnew(Button);
 				retry->set_name("CardToolRetry");
-				retry->set_text(TTR("Retry"));
+				retry->set_text("Retry");
 				retry->set_focus_mode(Control::FOCUS_ALL);
 				retry->set_tooltip_text(TTR("Re-run this failed tool call with the same arguments"));
 				retry->set_meta("call_id", call_id);
@@ -15492,7 +15497,7 @@ Dictionary AgentDock::_artifact_receipt(const Dictionary &p_state, const Array &
 			const String extension = path.get_extension().to_lower();
 			String kind_label = TTR("File");
 			if (extension == "tscn" || extension == "scn") {
-				kind_label = TTR("Scene");
+				kind_label = "Scene";
 			} else if (extension == "gd" || extension == "cs" || extension == "shader" || extension == "gdshader") {
 				kind_label = TTR("Script");
 			} else if (extension == "png" || extension == "jpg" || extension == "jpeg" || extension == "webp" || extension == "svg") {
@@ -15549,7 +15554,7 @@ Dictionary AgentDock::_artifact_receipt(const Dictionary &p_state, const Array &
 		const String extension = path.get_extension().to_lower();
 		String kind_label = TTR("File");
 		if (extension == "tscn" || extension == "scn") {
-			kind_label = TTR("Scene");
+			kind_label = "Scene";
 		} else if (extension == "gd" || extension == "cs" || extension == "shader" || extension == "gdshader") {
 			kind_label = TTR("Script");
 		} else if (extension == "png" || extension == "jpg" || extension == "jpeg" || extension == "webp" || extension == "svg") {
@@ -15887,7 +15892,7 @@ void AgentDock::_render_cards(const Array &p_cards) {
 				}
 
 				Button *open = memnew(Button);
-				open->set_text(TTR("Open"));
+				open->set_text("Open");
 				open->set_flat(true);
 				open->set_focus_mode(Control::FOCUS_ALL);
 				open->set_tooltip_text(TTR("Open scenes, scripts, and text files in the editor; preview images in this panel"));
@@ -15988,7 +15993,7 @@ void AgentDock::_render_cards(const Array &p_cards) {
 				String state_text;
 				Color state_color = kAgentMuted;
 				if (pending) {
-					state_text = TTR("Pending approval");
+					state_text = "Pending approval";
 					state_color = kAgentAmber;
 				} else if (member_status == "running") {
 					state_text = vformat(TTR("%d/%d steps"), steps, max_steps);
@@ -16078,7 +16083,7 @@ void AgentDock::_render_cards(const Array &p_cards) {
 
 				Button *team_open = memnew(Button);
 				team_open->set_name("TeamActivityOpen");
-				team_open->set_text(team_expanded ? TTR("Collapse") : TTR("Details"));
+				team_open->set_text(team_expanded ? "Collapse" : TTR("Details"));
 				team_open->set_flat(true);
 				team_open->set_focus_mode(Control::FOCUS_ALL);
 				team_open->set_custom_minimum_size(Size2(34, 0));
@@ -16120,7 +16125,7 @@ void AgentDock::_render_cards(const Array &p_cards) {
 
 					Button *detail_close = memnew(Button);
 					detail_close->set_name("TeamMemberClose");
-					detail_close->set_text(TTR("Close"));
+					detail_close->set_text("Close");
 					detail_close->set_flat(true);
 					detail_close->set_focus_mode(Control::FOCUS_ALL);
 					detail_close->set_tooltip_text(TTR("Collapse this sub-agent's details"));
@@ -16695,7 +16700,7 @@ void AgentDock::_render_cards(const Array &p_cards) {
 					if (!step_line.is_empty()) {
 						step_line += String::utf8("  [color=#596170]›[/color]  ");
 					}
-					String intent = String(step.get("intent", TTR("Steps")));
+					String intent = String(step.get("intent", "Steps"));
 					intent = _shorten(intent, 16);
 					intent = intent.replace("[", "[lb]");
 					step_line += vformat("[color=#%s]●[/color] %s",
@@ -16761,7 +16766,7 @@ void AgentDock::_render_cards(const Array &p_cards) {
 		if (body_has_more) {
 			Button *toggle = memnew(Button);
 			toggle->set_name("CardToggle" + itos(i));
-			toggle->set_text(expanded ? TTR("Collapse") : TTR("Expand"));
+			toggle->set_text(expanded ? "Collapse" : "Expand");
 			toggle->set_focus_mode(Control::FOCUS_ALL);
 			toggle->set_tooltip_text(TTR("Expand or collapse this section"));
 			toggle->connect("pressed", callable_mp(this, &AgentDock::_toggle_card_expanded).bind(expand_key));
@@ -16794,9 +16799,9 @@ void AgentDock::_render_cards(const Array &p_cards) {
 		if (kind == "error" && bool(card.get("retryable", false))) {
 			Button *retry = memnew(Button);
 			retry->set_name("CardRetry");
-			retry->set_text(TTR("Retry"));
+			retry->set_text("Retry");
 			retry->set_focus_mode(Control::FOCUS_ALL);
-			retry->set_tooltip_text(TTR("Resend the previous user request"));
+			retry->set_tooltip_text("Resend the previous user request");
 			retry->connect("pressed", callable_mp(this, &AgentDock::_retry_chat));
 			head->add_child(retry);
 
@@ -16881,7 +16886,7 @@ void AgentDock::_render_cards(const Array &p_cards) {
 		if (is_user_message && card.has("message_index")) {
 			Button *edit = memnew(Button);
 			edit->set_name("CardEditMessage");
-			edit->set_text(TTR("Edit and Resend"));
+			edit->set_text("Edit and Resend");
 			edit->set_focus_mode(Control::FOCUS_ALL);
 			edit->set_tooltip_text(TTR("Branch from this message, keep the earlier context, and resend the edited content"));
 			edit->add_theme_font_size_override("font_size", 11);
@@ -17063,8 +17068,8 @@ void AgentDock::_render_chat(AgentHost *p_host) {
 		}
 		const Dictionary snapshot = p_host->get_snapshot();
 		const String edited_scene = String(snapshot.get("edited_scene", ""));
-		const String scene_name = edited_scene.is_empty() ? TTR("No Scene") : edited_scene.get_file();
-		chat_status_meta->set_text(vformat(TTR("Context %d%% | %d files | %s"),
+		const String scene_name = edited_scene.is_empty() ? "No Scene" : edited_scene.get_file();
+		chat_status_meta->set_text(vformat("Context %d%% | %d files | %s",
 				context_percent, pending_files, scene_name));
 		chat_status_meta->set_tooltip_text(vformat(
 				TTR("Context %d/%d tokens | %d files pending review | %s"),
@@ -17105,7 +17110,7 @@ void AgentDock::_render_chat(AgentHost *p_host) {
 		Dictionary streaming_card;
 		streaming_card["kind"] = "message";
 		streaming_card["role"] = "assistant";
-		streaming_card["title"] = TTR("Agent | Streaming");
+		streaming_card["title"] = "Agent | Streaming";
 		streaming_card["content"] = streaming_text;
 		streaming_card["status"] = "streaming";
 		streaming_card["tool"] = String();
@@ -17365,11 +17370,11 @@ void AgentDock::_render_chat(AgentHost *p_host) {
 	}
 	if (!String(state.get("last_error", "")).is_empty()) {
 		chat_view->push_color(Color(1, 0.45f, 0.45f));
-		chat_view->add_text(TTR("[Error] ") + _error_message_label(String(state.get("last_error", ""))) + "\n");
+		chat_view->add_text("[Error] " + _error_message_label(String(state.get("last_error", ""))) + "\n");
 		chat_view->pop();
 	}
 
-	String status = vformat(TTR("%s | step %d | %d tools | tokens %d/%d"),
+	String status = vformat("%s | step %d | %d tools | tokens %d/%d",
 			_status_label(phase),
 			int(state.get("step_count", 0)),
 			int(state.get("tool_call_count", 0)),

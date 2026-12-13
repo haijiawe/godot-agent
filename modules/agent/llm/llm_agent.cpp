@@ -4138,7 +4138,7 @@ Array LlmAgent::cards() const {
 			Dictionary draft;
 			draft["kind"] = "message";
 			draft["role"] = "assistant";
-			draft["title"] = TTR("Agent");
+			draft["title"] = "Agent";
 			draft["content"] = assistant_text;
 			draft["status"] = "streaming";
 			draft["live"] = true;
@@ -4179,7 +4179,7 @@ Array LlmAgent::cards() const {
 			Dictionary err;
 			err["kind"] = "error";
 			err["role"] = "system";
-			err["title"] = TTR("Turn failed");
+			err["title"] = "Turn failed";
 			err["content"] = last_error;
 			err["status"] = "error";
 			cards.push_back(err);

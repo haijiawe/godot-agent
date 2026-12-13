@@ -10,6 +10,10 @@
 #include <chrono>
 #include <thread>
 
+// Same rule as the dock: network failures surface as English text in the retry
+// row and the failure card, never half-translated.
+#define TTR(m_text, ...) String(m_text)
+
 namespace agent {
 
 // 单帧最多推进几轮 poll：一次 SSE 分片可能带很多行，但每帧的耗时要有个上限，
