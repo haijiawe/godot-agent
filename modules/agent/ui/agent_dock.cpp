@@ -16355,7 +16355,11 @@ void AgentDock::_render_cards(const Array &p_cards) {
 			// the transcript to fold one row moves the reader's scroll and steals
 			// focus from the composer.
 			const String expand_key = vformat("think:%d", i);
-			const bool think_open = expanded_cards.has(expand_key) && bool(expanded_cards[expand_key]);
+			// dsh's verbose mode opens the deliberation by default, compact hides
+			// the preview entirely, and the two middle modes keep it one line.
+			const bool think_open = expanded_cards.has(expand_key)
+					? bool(expanded_cards[expand_key])
+					: chat_view_mode == "verbose";
 			const bool think_live = bool(card.get("live", false)) || String(card.get("status", "")) == "streaming";
 			VBoxContainer *think_box = memnew(VBoxContainer);
 			think_box->set_name("ThinkRow" + itos(i));
@@ -16405,15 +16409,18 @@ void AgentDock::_render_cards(const Array &p_cards) {
 				preview = preview_body.get_slice("\n", 0).strip_edges();
 			}
 			preview = preview.strip_edges();
-			if (preview.length() > 72) {
-				preview = preview.substr(0, 72) + String::utf8("…");
+			// Each transcript mode states its own appetite for deliberation text.
+			const int preview_limit = chat_view_mode == "compact" ? 0
+					: (chat_view_mode == "detailed" || chat_view_mode == "verbose") ? 200 : 72;
+			if (preview_limit > 0 && preview.length() > preview_limit) {
+				preview = preview.substr(0, preview_limit) + String::utf8("…");
 			}
 			Label *think_preview = memnew(Label);
 			think_preview->set_name("ThinkPreview" + itos(i));
 			think_preview->set_text(preview);
 			think_preview->set_h_size_flags(Control::SIZE_EXPAND_FILL);
 			think_preview->set_clip_text(true);
-			think_preview->set_visible(!think_open);
+			think_preview->set_visible(!think_open && preview_limit > 0);
 			think_preview->add_theme_font_size_override("font_size", 10);
 			think_preview->add_theme_color_override("font_color", kAgentMuted);
 			think_head->add_child(think_preview);
@@ -17369,13 +17376,13 @@ void AgentDock::_render_chat(AgentHost *p_host) {
 			int(state.get("prompt_tokens", 0)),
 			int(state.get("completion_tokens", 0)));
 	if (int(state.get("retry_count", 0)) > 0) {
-		status += vformat(TTR(" | retries %d"), int(state.get("retry_count", 0)));
+		status += String::utf8("  ·  retries ") + itos(int(state.get("retry_count", 0)));
 	}
 	const Dictionary retry_state = state.get("retry", Dictionary());
 	if (bool(retry_state.get("active", false))) {
 		const int wait_s = MAX(0, int(retry_state.get("delay_ms", 0)) / 1000);
-		status += vformat("  ·  retrying %d/%d in %ds",
-				int(retry_state.get("attempt", 1)), int(retry_state.get("max", 1)), wait_s);
+		status += String::utf8("  ·  retrying ") +
+				vformat("%d/%d in %ds", int(retry_state.get("attempt", 1)), int(retry_state.get("max", 1)), wait_s);
 	}
 	const String stop_suffix = _status_suffix(String(state.get("status", "")));
 	if (!stop_suffix.is_empty()) {

@@ -752,11 +752,6 @@ Dictionary LlmAgent::configure(const Dictionary &p_options) {
 	// Accept a base URL from either the UI or an API caller. This keeps old
 	// settings that stopped at `/v1` working after the settings refactor.
 	config.endpoint = llm_chat_endpoint(config.endpoint, config.api_style);
-	// Test hook: G321_DEAD_ENDPOINT forces a refused connection so the UI retry
-	// row and error card can be observed without editing the user's settings.
-	if (OS::get_singleton() != nullptr && OS::get_singleton()->has_environment("G321_DEAD_ENDPOINT")) {
-		config.endpoint = "http://127.0.0.1:1/v1/chat/completions";
-	}
 	plan_runner.configure(config.plan_auto, config.max_repair_rounds);
 	request_model = String();
 	routed_model = String();
@@ -1670,7 +1665,16 @@ Dictionary LlmAgent::_start_request() {
 	} else if (!config.api_key.is_empty()) {
 		headers.push_back("Authorization: Bearer " + config.api_key);
 	}
-	const Error err = stream.begin(config.endpoint, headers, body, config.timeout_sec, protocol);
+	// Test hook: G321_DEAD_ENDPOINT forces a refused connection so the UI retry
+	// row and error card can be observed without editing the user's settings.
+	const String effective_endpoint =
+			(OS::get_singleton() != nullptr && OS::get_singleton()->has_environment("G321_DEAD_ENDPOINT"))
+					? "http://127.0.0.1:1/v1/chat/completions"
+					: config.endpoint;
+	if (effective_endpoint != config.endpoint) {
+		print_line("G322 dead endpoint armed");
+	}
+	const Error err = stream.begin(effective_endpoint, headers, body, config.timeout_sec, protocol);
 	revision++;
 	out["ok"] = err == OK;
 	out["code"] = err == OK ? "ok" : "stream_begin_failed";
@@ -4161,13 +4165,25 @@ Array LlmAgent::cards() const {
 	if (phase == PHASE_FAILED && !last_error.is_empty()) {
 		// dsh keeps the failure in the transcript, not only in a status line: a
 		// turn that dies mid-run has to say so where the reader is looking.
-		Dictionary err;
-		err["kind"] = "error";
-		err["role"] = "system";
-		err["title"] = TTR("Turn failed");
-		err["content"] = last_error;
-		err["status"] = "error";
-		cards.push_back(err);
+		// ChatPresentation may already have rendered this turn's failure from
+		// history; appending a second card would show the same red box twice.
+		bool has_error_card = false;
+		for (int i = 0; i < cards.size(); i++) {
+			if (cards[i].get_type() == Variant::DICTIONARY &&
+					String(Dictionary(cards[i]).get("kind", "")) == "error") {
+				has_error_card = true;
+				break;
+			}
+		}
+		if (!has_error_card) {
+			Dictionary err;
+			err["kind"] = "error";
+			err["role"] = "system";
+			err["title"] = TTR("Turn failed");
+			err["content"] = last_error;
+			err["status"] = "error";
+			cards.push_back(err);
+		}
 	}
 	return cards;
 }
