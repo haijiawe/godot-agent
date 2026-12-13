@@ -752,6 +752,11 @@ Dictionary LlmAgent::configure(const Dictionary &p_options) {
 	// Accept a base URL from either the UI or an API caller. This keeps old
 	// settings that stopped at `/v1` working after the settings refactor.
 	config.endpoint = llm_chat_endpoint(config.endpoint, config.api_style);
+	// Test hook: G321_DEAD_ENDPOINT forces a refused connection so the UI retry
+	// row and error card can be observed without editing the user's settings.
+	if (OS::get_singleton() != nullptr && OS::get_singleton()->has_environment("G321_DEAD_ENDPOINT")) {
+		config.endpoint = "http://127.0.0.1:1/v1/chat/completions";
+	}
 	plan_runner.configure(config.plan_auto, config.max_repair_rounds);
 	request_model = String();
 	routed_model = String();

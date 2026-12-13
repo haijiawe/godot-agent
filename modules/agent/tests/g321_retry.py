@@ -1,0 +1,77 @@
+"""G321: a failing endpoint must surface the countdown retry row, then the error card."""
+
+import os
+import sys
+import time
+from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "benchmarks"))
+from g11_v2 import DEFAULT_EXE, V2Engine  # noqa: E402
+
+PROJECT = Path(os.environ["TEMP"]) / "g314_ecology" / "project"
+FAILURES = []
+
+
+def check(label, actual, expected):
+    ok = actual == expected
+    print(f"  {'OK  ' if ok else 'FAIL'} {label}: {actual} (expected {expected})")
+    if not ok:
+        FAILURES.append(label)
+
+
+def main():
+    print("G321 retry chrome")
+    os.environ["G321_DEAD_ENDPOINT"] = "1"
+    with V2Engine(exe=DEFAULT_EXE, project=PROJECT, token="g321retry", headless=False, timeout=240.0) as engine:
+
+        def tool(name, args):
+            reply = engine.call("tools/call", {"name": name, "arguments": args, "confirm": True})
+            result = reply.get("result", {})
+            if result.get("isError"):
+                raise RuntimeError(f"{name} failed: {result}")
+            payload = result.get("structuredContent", {})
+            return payload.get("data", {}) if payload.get("ok") else {"error": payload.get("code")}
+
+        def texts(name, limit=10):
+            payload = tool("editor.ui_query", {"query": name, "limit": limit, "visible_only": False})
+            return [str(node.get("text", "")) for node in (payload.get("nodes") or []) if node.get("text")]
+
+        print("[0] fresh session")
+        tool("editor.ui_act", {"action": "press", "target": "ChatNewButton"})
+        time.sleep(1.0)
+
+        print("[1] send into the dead endpoint")
+        tool("editor.ui_edit", {"action": "focus", "target": "ChatInput"})
+        typed = tool("editor.ui_edit", {"action": "set_text", "target": "ChatInput", "value": "ping"})
+        print("    typed:", str(typed.get("text", ""))[:40])
+        tool("editor.ui_act", {"action": "key", "value": "Enter", "target": "ChatInput"})
+        time.sleep(2.5)
+
+        retry_rows = texts("RetryRow", 6)
+        retry_text = texts("RetryText", 6)
+        status_lines = texts("ChatStatus", 2)
+        for line in retry_text[:4]:
+            print("    retry:", line)
+        for line in status_lines[:2]:
+            print("    status:", line[:110])
+        check("retry row shown", len(retry_rows) >= 1 or any("retrying" in s for s in status_lines), True)
+
+        print("[2] wait for the retries to give up")
+        time.sleep(6.0)
+        errors = texts("ErrorTitle", 6)
+        for line in errors[:4]:
+            print("    error:", line)
+        check("error card after retries", len(errors) >= 1, True)
+
+    print("RESULT:", "PASS" if not FAILURES else "FAIL")
+    if FAILURES and engine is not None:
+        try:
+            print("--- engine log tail ---")
+            print(Path(engine.log_path).read_text(encoding="utf-8", errors="replace")[-3000:])
+        except Exception as exc:  # noqa: BLE001
+            print("log unreadable:", exc)
+    sys.exit(0 if not FAILURES else 1)
+
+
+if __name__ == "__main__":
+    main()

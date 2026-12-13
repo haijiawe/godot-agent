@@ -17371,6 +17371,12 @@ void AgentDock::_render_chat(AgentHost *p_host) {
 	if (int(state.get("retry_count", 0)) > 0) {
 		status += vformat(TTR(" | retries %d"), int(state.get("retry_count", 0)));
 	}
+	const Dictionary retry_state = state.get("retry", Dictionary());
+	if (bool(retry_state.get("active", false))) {
+		const int wait_s = MAX(0, int(retry_state.get("delay_ms", 0)) / 1000);
+		status += vformat("  ·  retrying %d/%d in %ds",
+				int(retry_state.get("attempt", 1)), int(retry_state.get("max", 1)), wait_s);
+	}
 	const String stop_suffix = _status_suffix(String(state.get("status", "")));
 	if (!stop_suffix.is_empty()) {
 		status += String::utf8(" · ") + stop_suffix;
