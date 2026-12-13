@@ -5621,6 +5621,30 @@ AgentDock::AgentDock() {
 	chat_plan_chip->connect("pressed", callable_mp(this, &AgentDock::_on_chat_plan_chip_pressed));
 	composer_toolbar->add_child(chat_plan_chip);
 
+	// The transcript has four detail levels; without a visible chip the reader
+	// never finds the one that shows thinking and every tool step.
+	chat_view_button = memnew(Button);
+	chat_view_button->set_name("ChatViewMode");
+	chat_view_button->set_text("Standard");
+	chat_view_button->set_tooltip_text(TTR("Transcript detail. Click to cycle: Compact, Standard, Detailed, Verbose. Verbose shows thinking and every tool step."));
+	chat_view_button->set_focus_mode(Control::FOCUS_ALL);
+	chat_view_button->set_custom_minimum_size(Size2(0, 22));
+	chat_view_button->add_theme_font_size_override("font_size", 10);
+	chat_view_button->add_theme_color_override("font_color", kAgentMuted);
+	chat_view_button->add_theme_color_override("font_hover_color", kAgentText);
+	chat_view_button->add_theme_color_override("font_pressed_color", kAgentText);
+	Ref<StyleBoxFlat> view_normal = _agent_stylebox(Color(0, 0, 0, 0), kAgentBorder, 999, 8, 1);
+	view_normal->set_corner_radius_all(999);
+	chat_view_button->add_theme_style_override("normal", view_normal);
+	Ref<StyleBoxFlat> view_hover = _agent_stylebox(Color(1, 1, 1, 0.06f), kAgentAccent, 999, 8, 1);
+	view_hover->set_corner_radius_all(999);
+	chat_view_button->add_theme_style_override("hover", view_hover);
+	Ref<StyleBoxFlat> view_pressed = _agent_stylebox(Color(1, 1, 1, 0.10f), kAgentAccent, 999, 8, 1);
+	view_pressed->set_corner_radius_all(999);
+	chat_view_button->add_theme_style_override("pressed", view_pressed);
+	chat_view_button->connect("pressed", callable_mp(this, &AgentDock::_cycle_chat_view_mode));
+	composer_toolbar->add_child(chat_view_button);
+
 	// dsh ui-jobs trigger, same tertiary treatment as the plan pill: it only
 	// exists while this conversation has running or queued background work.
 	chat_jobs_button = memnew(Button);
@@ -15109,6 +15133,10 @@ void AgentDock::_open_card_details(Dictionary p_card) {
 	if (!content.is_empty()) {
 		text += TTR("\nContent\n") + content + "\n";
 	}
+	const String result_text = String(p_card.get("result_text", ""));
+	if (!result_text.is_empty() && result_text != content) {
+		text += TTR("\nResult\n") + result_text + "\n";
+	}
 	card_detail->set_text(text);
 	const String image_path = String(p_card.get("image_path", ""));
 	if (!image_path.is_empty()) {
@@ -15676,7 +15704,9 @@ void AgentDock::_render_tool_group(const Array &p_cards, int p_start, int p_coun
 	const String first_call = String(first.get("call_id", ""));
 	const String group_key = String::utf8("tool_group:") +
 			(first_call.is_empty() ? itos(p_ui_index) : first_call);
-	const bool expanded = expanded_cards.has(group_key) && bool(expanded_cards[group_key]);
+	const bool expanded = expanded_cards.has(group_key)
+			? bool(expanded_cards[group_key])
+			: chat_view_mode == "verbose";
 
 	int failed = 0;
 	int pending = 0;
@@ -15848,7 +15878,8 @@ void AgentDock::_render_tool_group(const Array &p_cards, int p_start, int p_coun
 		group_viewport->set_name("ToolGroupViewport");
 		group_viewport->set_h_size_flags(Control::SIZE_EXPAND_FILL);
 		group_viewport->set_clip_contents(true);
-		group_viewport->set_custom_minimum_size(Size2(0, _tool_group_max_height()));
+		group_viewport->set_custom_minimum_size(Size2(0,
+				chat_view_mode == "verbose" ? 0.0f : _tool_group_max_height()));
 		group_viewport->set_visible(expanded);
 		panel->add_child(group_viewport);
 
@@ -15885,11 +15916,11 @@ void AgentDock::_render_tool_group(const Array &p_cards, int p_start, int p_coun
 				callable_mp(this, &AgentDock::_fit_tool_group).bind(
 						group_viewport->get_instance_id(), group_rows->get_instance_id(),
 						fade_top->get_instance_id(), fade_bottom->get_instance_id(),
-						p_count >= 5));
+						p_count >= 5 && chat_view_mode != "verbose"));
 		callable_mp(this, &AgentDock::_fit_tool_group)
 				.bind(group_viewport->get_instance_id(), group_rows->get_instance_id(),
 						fade_top->get_instance_id(), fade_bottom->get_instance_id(),
-						p_count >= 5)
+						p_count >= 5 && chat_view_mode != "verbose")
 				.call_deferred();
 	}
 
@@ -15959,12 +15990,17 @@ void AgentDock::_render_tool_group(const Array &p_cards, int p_start, int p_coun
 								: kAgentText);
 		row_button->set_tooltip_text(vformat(TTR("%s\n%s\n\nArguments\n%s\n\nResult\n%s"),
 				tool, path.is_empty() ? TTR("No path argument") : path,
-				_shorten(JSON::stringify(args), 600), _shorten(String(item.get("content", "")), 900)));
+				_shorten(JSON::stringify(args), 600),
+				_shorten(String(item.get("result_text", item.get("content", ""))), 900)));
 		row_button->connect("pressed", callable_mp(this, &AgentDock::_open_card_details).bind(item));
 		row->add_child(row_button);
 
 		if (expanded) {
-			if (bool(item.get("retryable", false)) && !call_id.is_empty()) {
+			// One failed call already has a group-level Retry in the header; a
+			// second identical button on the row only adds noise. Multi-failure
+			// runs keep per-row retries because each kind of call may need a
+			// different decision.
+			if (failed > 1 && bool(item.get("retryable", false)) && !call_id.is_empty()) {
 				Button *retry = memnew(Button);
 				retry->set_name("CardToolRetry");
 				retry->set_text("Retry");
@@ -16029,11 +16065,36 @@ void AgentDock::_render_tool_group(const Array &p_cards, int p_start, int p_coun
 				result_label->add_theme_color_override("font_color", kAgentText);
 				group_rows->add_child(result_label);
 			}
+			// Verbose exists to answer "what did it actually do?" A one-line
+			// churn summary cannot answer that for a file read, a diff or a log,
+			// so show the head of the real result in place. It stays bounded and
+			// the card dialog still has the whole payload.
+			if (chat_view_mode == "verbose") {
+				const String result_payload = String(item.get("result_text", item.get("content", "")));
+				String result_body = result_payload.strip_edges();
+				if (result_body.length() > 1600) {
+					result_body = result_body.substr(0, 1600) + String::utf8("\n…");
+				}
+				if (!result_body.is_empty() && result_body != card_detail) {
+					Label *body_label = memnew(Label);
+					body_label->set_name("ToolGroupBody" + itos(p_start + i));
+					body_label->set_text(String::utf8("   ") + result_body);
+					body_label->set_autowrap_mode(TextServer::AUTOWRAP_WORD_SMART);
+					body_label->add_theme_font_size_override("font_size", 11);
+					body_label->add_theme_color_override("font_color", kAgentMuted);
+					group_rows->add_child(body_label);
+				}
+			}
 		}
 	}
 }
 
 float AgentDock::_tool_group_max_height() const {
+	// Verbose is the "show me everything" mode: the group grows to its content
+	// instead of hiding behind a half-screen window with fade edges.
+	if (chat_view_mode == "verbose") {
+		return 100000.0f;
+	}
 	// dsh caps at min(400px, 50vh) of the transcript's own viewport. An editor
 	// dock is tall while its chat area is not, so the chat body is the viewport
 	// that matters: a group has to fit behind its header without hiding the
@@ -18471,6 +18532,16 @@ void AgentDock::_render_chat(AgentHost *p_host) {
 	}
 	if (status_now_ms >= status_hold_ms) {
 		chat_status->set_text(status);
+	}
+	if (chat_view_button != nullptr) {
+		const String view_label = chat_view_mode == "compact" ? String("Compact")
+				: chat_view_mode == "detailed" ? String("Detailed")
+				: chat_view_mode == "verbose" ? String("Verbose")
+												 : String("Standard");
+		chat_view_button->set_text(view_label);
+		chat_view_button->set_tooltip_text(vformat(
+				TTR("Transcript detail: %s. Click to cycle Compact, Standard, Detailed, Verbose. Verbose shows thinking and every tool step."),
+				view_label));
 	}
 	// Stream Chat and Vercel both swap Send for Stop in the same slot, so the
 	// controls never sit side by side and the eye never has to move. A draft

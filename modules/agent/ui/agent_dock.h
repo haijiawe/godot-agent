@@ -247,6 +247,7 @@ class AgentDock : public EditorDock {
 	void _place_chat_jobs_popup();
 	// DSH ui-plan seat: visible only while the chat is in plan mode.
 	Button *chat_plan_chip = nullptr;
+	Button *chat_view_button = nullptr;
 	void _refresh_chat_plan_chip();
 	void _on_chat_plan_chip_pressed();
 	Button *chat_send = nullptr;

@@ -319,6 +319,48 @@ String _result_summary(const Dictionary &p_result) {
 // its exit code, a read shows the file and its size, a diff shows the churn. A
 // generic "Completed" cannot answer "what did this step actually touch", which
 // is the question the transcript is for.
+// The one-line summary says a call finished; the reader still needs the payload
+// to know what it found. Keep a bounded, human-readable head of the result on
+// the card so an expanded group can show the file body, the tree listing or the
+// error text instead of another "Completed".
+String _tool_result_text(const Dictionary &p_result) {
+	const Dictionary data = p_result.get("data", Dictionary());
+	String text;
+	if (!data.is_empty()) {
+		text = String(data.get("text", ""));
+		if (text.is_empty() && data.has("entries")) {
+			const Array entries = data.get("entries", Array());
+			for (int i = 0; i < entries.size() && i < 200; i++) {
+				if (entries[i].get_type() != Variant::DICTIONARY) {
+					continue;
+				}
+				const Dictionary entry = entries[i];
+				if (!text.is_empty()) {
+					text += "\n";
+				}
+				text += String(entry.get("path", entry.get("name", "")));
+			}
+			if (bool(data.get("truncated", false))) {
+				text += String::utf8("\n…");
+			}
+		}
+		if (text.is_empty() && !String(data.get("base64", "")).is_empty()) {
+			text = vformat("base64 · %d bytes", int64_t(data.get("returned_bytes", data.get("bytes", 0))));
+		}
+		if (text.is_empty()) {
+			text = JSON::stringify(data, "\n");
+		}
+	}
+	if (text.is_empty()) {
+		text = String(p_result.get("message", p_result.get("error", "")));
+	}
+	text = text.strip_edges();
+	if (text.length() > 2400) {
+		text = text.substr(0, 2400) + String::utf8("\n…");
+	}
+	return text;
+}
+
 String _tool_detail_line(const String &p_tool, const Dictionary &p_args, const Dictionary &p_result) {
 	if (p_result.is_empty()) {
 		return String();
@@ -603,6 +645,10 @@ Array ChatPresentation::build(const Array &p_history, const Dictionary &p_state,
 			const String detail_line = _tool_detail_line(tool_name, args, result);
 			if (!detail_line.is_empty()) {
 				card["detail"] = detail_line;
+			}
+			const String result_text = _tool_result_text(result);
+			if (!result_text.is_empty()) {
+				card["result_text"] = result_text;
 			}
 			const String image_path = _result_image_path(result);
 			if (!image_path.is_empty()) {
