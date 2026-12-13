@@ -696,6 +696,9 @@ private:
 	void _on_chat_mention_clicked(const Variant &p_meta);
 	String _first_content_line(const String &p_text) const;
 	void _toggle_card_expanded(const String &p_key);
+	// Think rows flip their own labels instead of rebuilding the transcript: a
+	// rebuild mid-read would jump the scroll and drop focus from the composer.
+	void _toggle_think_row(const String &p_key, Label *p_body, Label *p_preview, Button *p_toggle);
 	void _scroll_chat_to_bottom(bool p_force = false);
 	void _snap_chat_to_bottom();
 	void _on_chat_scroll_changed();

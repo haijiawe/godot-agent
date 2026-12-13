@@ -34,6 +34,9 @@ namespace agent {
 struct LlmStreamDelta {
 	// 本片正文增量。可能为空（只有 tool_calls 的片）。
 	String text;
+	// 本片的思考增量（DeepSeek/OpenAI 的 reasoning_content、Anthropic 的
+	// thinking_delta）。与正文分开累积：面板用它渲染 Think 行，正文不混入。
+	String thinking;
 	// 本片的 tool_call 分片，原样保留 OpenAI 的 delta 形状：
 	//   { "index": 0, "id": "call_x", "type": "function",
 	//     "function": { "name": "scene_node_create", "arguments": "{\"path\":" } }

@@ -454,6 +454,15 @@ Array ChatPresentation::build(const Array &p_history, const Dictionary &p_state,
 			continue;
 		}
 
+		const String reasoning = String(message.get("reasoning", ""));
+		if (!reasoning.strip_edges().is_empty()) {
+			// dsh keeps the deliberation as its own disclosure above the answer;
+			// folding it into the reply text would bury both.
+			Dictionary think = _card("reasoning", "assistant", String::utf8("Think"), _trim_text(reasoning, 8000), "info");
+			think["collapsed"] = true;
+			cards.push_back(think);
+		}
+
 		const String content = String(message.get("content", ""));
 		if (!content.is_empty()) {
 			cards.push_back(_card("message", "assistant", TTR("Agent"), _trim_text(content, 6000), "info"));

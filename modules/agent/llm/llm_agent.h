@@ -156,6 +156,9 @@ private:
 	String status;
 	String last_error;
 	String assistant_text;
+	// Reasoning channel of the current stream (reasoning_content / thinking_delta).
+	// Stored on the finished assistant message so the transcript can show "Think".
+	String assistant_reasoning;
 	String finish_reason;
 	Array messages;
 	Array approvals;

@@ -14960,6 +14960,25 @@ void AgentDock::_toggle_card_expanded(const String &p_key) {
 	}
 }
 
+void AgentDock::_toggle_think_row(const String &p_key, Label *p_body, Label *p_preview, Button *p_toggle) {
+	if (p_body == nullptr) {
+		return;
+	}
+	const bool open = !p_body->is_visible();
+	p_body->set_visible(open);
+	if (p_preview != nullptr) {
+		p_preview->set_visible(!open);
+	}
+	if (p_toggle != nullptr) {
+		String text = open ? String::utf8("▾ Think") : String::utf8("▸ Think");
+		if (p_toggle->get_text().contains("thinking")) {
+			text += String::utf8("  ·  thinking");
+		}
+		p_toggle->set_text(text);
+	}
+	expanded_cards[p_key] = open;
+}
+
 void AgentDock::_on_chat_scroll_value_changed(double p_value) {
 	if (chat_scroll_guard || chat_body_scroll == nullptr) {
 		return;
@@ -16097,6 +16116,134 @@ void AgentDock::_render_cards(const Array &p_cards) {
 			}
 			continue;
 		}
+		if (kind == "error") {
+			// dsh keeps a dead turn in the transcript with its own error surface
+			// and a retry, instead of leaving only a line in the status bar.
+			PanelContainer *err_panel = memnew(PanelContainer);
+			err_panel->set_name("ErrorCard" + itos(i));
+			err_panel->set_h_size_flags(Control::SIZE_EXPAND_FILL);
+			Ref<StyleBoxFlat> err_style;
+			err_style.instantiate();
+			err_style->set_bg_color(Color(0.16f, 0.075f, 0.085f));
+			err_style->set_border_width_all(1);
+			err_style->set_border_color(kAgentRed);
+			err_style->set_corner_radius_all(0);
+			err_style->set_content_margin_all(10);
+			err_panel->add_theme_style_override("panel", err_style);
+			chat_cards->add_child(err_panel);
+
+			VBoxContainer *err_box = memnew(VBoxContainer);
+			err_box->add_theme_constant_override("separation", 6);
+			err_panel->add_child(err_box);
+
+			Label *err_title = memnew(Label);
+			err_title->set_name("ErrorTitle" + itos(i));
+			err_title->set_text("Turn failed");
+			err_title->add_theme_font_size_override("font_size", 11);
+			err_title->add_theme_color_override("font_color", kAgentRed);
+			err_box->add_child(err_title);
+
+			Label *err_body = memnew(Label);
+			err_body->set_name("ErrorBody" + itos(i));
+			err_body->set_text(String(card.get("content", "")));
+			err_body->set_autowrap_mode(TextServer::AUTOWRAP_WORD_SMART);
+			err_body->add_theme_font_size_override("font_size", 11);
+			err_body->add_theme_color_override("font_color", kAgentText);
+			err_box->add_child(err_body);
+
+			Button *err_retry = memnew(Button);
+			err_retry->set_name("ErrorRetry" + itos(i));
+			err_retry->set_text("Retry");
+			err_retry->set_h_size_flags(Control::SIZE_SHRINK_BEGIN);
+			err_retry->add_theme_font_size_override("font_size", 10);
+			err_retry->connect("pressed", callable_mp(this, &AgentDock::_retry_last_turn));
+			err_box->add_child(err_retry);
+			continue;
+		}
+		if (kind == "reasoning") {
+			// dsh models the deliberation as a disclosure row above the answer:
+			// a "Think" title, a one-line preview while it is folded, and the full
+			// reasoning only after the reader opens it. It is not a bubble; it
+			// must never compete with the answer for attention. Both labels exist
+			// at all times and the toggle only flips visibility, because rebuilding
+			// the transcript to fold one row moves the reader's scroll and steals
+			// focus from the composer.
+			const String expand_key = vformat("think:%d", i);
+			const bool think_open = expanded_cards.has(expand_key) && bool(expanded_cards[expand_key]);
+			const bool think_live = bool(card.get("live", false)) || String(card.get("status", "")) == "streaming";
+			VBoxContainer *think_box = memnew(VBoxContainer);
+			think_box->set_name("ThinkRow" + itos(i));
+			think_box->set_h_size_flags(Control::SIZE_EXPAND_FILL);
+			think_box->add_theme_constant_override("separation", 2);
+			chat_cards->add_child(think_box);
+
+			HBoxContainer *think_head = memnew(HBoxContainer);
+			think_head->add_theme_constant_override("separation", 6);
+			think_box->add_child(think_head);
+
+			// dsh hangs the deliberation off a quiet rail so it reads as a note
+			// about the answer rather than as another message in the thread.
+			Panel *think_rail = memnew(Panel);
+			think_rail->set_name("ThinkRail" + itos(i));
+			think_rail->set_custom_minimum_size(Size2(2, 0));
+			think_rail->set_h_size_flags(Control::SIZE_SHRINK_BEGIN);
+			Ref<StyleBoxFlat> think_rail_style;
+			think_rail_style.instantiate();
+			think_rail_style->set_bg_color(kAgentBorder);
+			think_rail_style->set_corner_radius_all(0);
+			think_rail->add_theme_style_override("panel", think_rail_style);
+			think_head->add_child(think_rail);
+
+			Button *think_toggle = memnew(Button);
+			think_toggle->set_name("ThinkToggle" + itos(i));
+			think_toggle->set_text((think_open ? String::utf8("▾ Think") : String::utf8("▸ Think")) + (think_live ? String::utf8("  ·  thinking") : String()));
+			think_toggle->set_flat(true);
+			think_toggle->set_focus_mode(Control::FOCUS_ALL);
+			think_toggle->set_tooltip_text("Show the model's reasoning for this turn");
+			think_toggle->add_theme_font_size_override("font_size", 11);
+			think_toggle->add_theme_color_override("font_color", kAgentMuted);
+			think_toggle->add_theme_color_override("font_hover_color", kAgentText);
+			think_head->add_child(think_toggle);
+
+			const String think_text = String(card.get("content", ""));
+			String preview_body = think_text.strip_edges();
+			// dsh shows where the model is right now. Models usually emit the
+			// deliberation as one long line, so a first-line preview froze for
+			// the whole stream; the tail keeps moving as tokens arrive.
+			String preview;
+			if (think_live && preview_body.length() > 72) {
+				preview = preview_body.substr(preview_body.length() - 72);
+			} else if (think_live) {
+				preview = preview_body;
+			} else {
+				preview = preview_body.get_slice("\n", 0).strip_edges();
+			}
+			preview = preview.strip_edges();
+			if (preview.length() > 72) {
+				preview = preview.substr(0, 72) + String::utf8("…");
+			}
+			Label *think_preview = memnew(Label);
+			think_preview->set_name("ThinkPreview" + itos(i));
+			think_preview->set_text(preview);
+			think_preview->set_h_size_flags(Control::SIZE_EXPAND_FILL);
+			think_preview->set_clip_text(true);
+			think_preview->set_visible(!think_open);
+			think_preview->add_theme_font_size_override("font_size", 10);
+			think_preview->add_theme_color_override("font_color", kAgentMuted);
+			think_head->add_child(think_preview);
+
+			Label *think_body = memnew(Label);
+			think_body->set_name("ThinkBody" + itos(i));
+			think_body->set_text(think_text);
+			think_body->set_autowrap_mode(TextServer::AUTOWRAP_WORD_SMART);
+			think_body->set_visible(think_open);
+			think_body->add_theme_font_size_override("font_size", 11);
+			think_body->add_theme_color_override("font_color", kAgentMuted);
+			think_box->add_child(think_body);
+
+			think_toggle->connect("pressed", callable_mp(this, &AgentDock::_toggle_think_row).bind(expand_key, think_body, think_preview, think_toggle));
+			continue;
+		}
 		if (kind == "tool") {
 			// Group any adjacent tool calls, including conversations restored
 			// from disk. Older stored cards may not carry group_id, and a model
@@ -17155,6 +17302,13 @@ static uint64_t _cards_fingerprint(const Array &p_cards) {
 		mix(uint64_t(text.hash()));
 		mix(uint64_t(result.length()));
 		mix(uint64_t(result.hash()));
+		// `content` is the field the transcript actually renders (answer text,
+		// reasoning text, tool output). Leaving it out of the fingerprint made
+		// every streaming update hash the same as the previous frame, so the
+		// panel sat on the old transcript while tokens were already arriving.
+		const String content = String(card.get("content", ""));
+		mix(uint64_t(content.length()));
+		mix(uint64_t(content.hash()));
 	}
 	return h;
 }

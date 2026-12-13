@@ -432,6 +432,15 @@ void LlmStream::_consume_line(const String &p_line, Vector<LlmStreamDelta> &r_ou
 						delta.text = String(content);
 					}
 				}
+				// DeepSeek and the OpenAI-compatible gateways put the visible
+				// deliberation on its own channel; folding it into text would
+				// mix the Think row into the answer.
+				if (delta_dict.has("reasoning_content")) {
+					const Variant reasoning = delta_dict["reasoning_content"];
+					if (reasoning.get_type() == Variant::STRING) {
+						delta.thinking = String(reasoning);
+					}
+				}
 				if (delta_dict.has("tool_calls")) {
 					const Variant calls_value = delta_dict["tool_calls"];
 					if (calls_value.get_type() == Variant::ARRAY) {
@@ -446,7 +455,7 @@ void LlmStream::_consume_line(const String &p_line, Vector<LlmStreamDelta> &r_ou
 			}
 		}
 
-		if (!delta.text.is_empty() || !delta.tool_calls.is_empty() || !delta.finish_reason.is_empty()) {
+		if (!delta.text.is_empty() || !delta.thinking.is_empty() || !delta.tool_calls.is_empty() || !delta.finish_reason.is_empty()) {
 			r_out.push_back(delta);
 		}
 	}
@@ -540,6 +549,15 @@ void LlmStream::_consume_anthropic_event(const Dictionary &p_event, Vector<LlmSt
 			if (!text.is_empty()) {
 				LlmStreamDelta delta;
 				delta.text = text;
+				r_out.push_back(delta);
+			}
+		} else if (delta_type == "thinking_delta") {
+			// Extended thinking arrives as its own block type; keep it on the
+			// thinking channel so the panel can show it under "Think".
+			const String thinking = String(delta_dict.get("thinking", ""));
+			if (!thinking.is_empty()) {
+				LlmStreamDelta delta;
+				delta.thinking = thinking;
 				r_out.push_back(delta);
 			}
 		} else if (delta_type == "input_json_delta") {

@@ -1565,6 +1565,7 @@ Dictionary LlmAgent::_start_request() {
 	auto reset_request_state = [&]() {
 		phase = PHASE_STREAMING;
 		assistant_text = String();
+		assistant_reasoning = String();
 		finish_reason = String();
 		pending_tool_calls.clear();
 		pending_tool_index = 0;
@@ -3256,6 +3257,11 @@ void LlmAgent::_finish_stream() {
 	Dictionary assistant;
 	assistant["role"] = "assistant";
 	assistant["content"] = assistant_text;
+	// Keep the reasoning channel on the message so ChatPresentation can emit the
+	// Think row; providers that do not stream reasoning simply omit the key.
+	if (!assistant_reasoning.strip_edges().is_empty()) {
+		assistant["reasoning"] = assistant_reasoning;
+	}
 	const bool empty_answer = assistant_text.strip_edges().is_empty();
 	if (empty_answer) {
 		// G294: an empty assistant message breaks the next request on most
@@ -3556,6 +3562,9 @@ void LlmAgent::poll() {
 		const LlmStreamDelta &delta = deltas[i];
 		if (!delta.text.is_empty()) {
 			assistant_text += delta.text;
+		}
+		if (!delta.thinking.is_empty()) {
+			assistant_reasoning += delta.thinking;
 		}
 		if (!delta.tool_calls.is_empty()) {
 			accumulator.ingest(delta.tool_calls);
@@ -4057,7 +4066,46 @@ Array LlmAgent::cards() const {
 		task = host->get_task_store().snapshot(session_id);
 		tool_capabilities = host->tool_capabilities();
 	}
-	return ChatPresentation::build(messages, state(), task, approvals, aliases, tool_capabilities);
+	Array cards = ChatPresentation::build(messages, state(), task, approvals, aliases, tool_capabilities);
+	// A turn in flight has no assistant message yet, so the transcript would sit
+	// still until the stream settles. dsh renders the partial answer and the
+	// reasoning while they arrive; mirror that with two live cards that the
+	// stored message replaces once the turn completes.
+	if (phase == PHASE_STREAMING) {
+		if (!assistant_reasoning.strip_edges().is_empty()) {
+			Dictionary think;
+			think["kind"] = "reasoning";
+			think["role"] = "assistant";
+			think["title"] = String::utf8("Think");
+			think["content"] = assistant_reasoning;
+			think["status"] = "streaming";
+			think["collapsed"] = true;
+			think["live"] = true;
+			cards.push_back(think);
+		}
+		if (!assistant_text.is_empty()) {
+			Dictionary draft;
+			draft["kind"] = "message";
+			draft["role"] = "assistant";
+			draft["title"] = TTR("Agent");
+			draft["content"] = assistant_text;
+			draft["status"] = "streaming";
+			draft["live"] = true;
+			cards.push_back(draft);
+		}
+	}
+	if (phase == PHASE_FAILED && !last_error.is_empty()) {
+		// dsh keeps the failure in the transcript, not only in a status line: a
+		// turn that dies mid-run has to say so where the reader is looking.
+		Dictionary err;
+		err["kind"] = "error";
+		err["role"] = "system";
+		err["title"] = TTR("Turn failed");
+		err["content"] = last_error;
+		err["status"] = "error";
+		cards.push_back(err);
+	}
+	return cards;
 }
 
 void LlmAgent::_clear_state() {
