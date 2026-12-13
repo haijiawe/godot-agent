@@ -74,11 +74,13 @@ static const char *kSystemPromptEn =
 		"Verify playable behaviour only through playtest.run and runtime.*. engine.call is a debug escape hatch and never acceptance evidence; when it returns precondition_failed switch to playtest instead of retrying the same call.\n"
 		"One turn has a bounded step budget: ship the smallest playable loop first and add content piece by piece; do not write dozens of files in one go.";
 
-// The model writes prose for the user, so its output language follows the
-// editor UI language. This is separate from code identifiers and protocol
-// fields, which must stay English in every locale.
+// The model writes replies for the user, so those follow the editor UI
+// language. Deliberation is different: it is the model's own working scratch,
+// shown verbatim in Verbose, and forcing it into the UI locale costs tokens and
+// reads worse. Leave it in the provider's default language. Code identifiers
+// and protocol fields stay English in every locale.
 static String _output_language_directive() {
-	return TTR("Write all user-visible text in the editor's UI language; keep code identifiers, class names, node names, paths, tool names, model names, protocol fields, and error codes in English.");
+	return TTR("Write user-facing replies, summaries, and explanations in the editor's UI language. Keep internal reasoning in the model's default language; do not translate it. Keep code identifiers, class names, node names, paths, tool names, model names, protocol fields, and error codes in English.");
 }
 
 // Permission tier names are UI vocabulary. Let the model read them from the
