@@ -19,6 +19,7 @@
 #include "scene/gui/menu_button.h"
 #include "scene/gui/option_button.h"
 #include "scene/gui/popup_menu.h"
+#include "scene/gui/rich_text_label.h"
 #include "scene/gui/scroll_bar.h"
 #include "scene/gui/scroll_container.h"
 #include "scene/gui/tab_bar.h"
@@ -166,6 +167,11 @@ String _node_text(Node *p_node) {
 	}
 	if (Label *label = Object::cast_to<Label>(p_node)) {
 		return label->get_text();
+	}
+	if (RichTextLabel *rich = Object::cast_to<RichTextLabel>(p_node)) {
+		// The chat renders assistant prose through RichTextLabel. Probes and the
+		// agent itself need the readable sentence, not the BBCode source.
+		return rich->get_parsed_text();
 	}
 	if (LineEdit *line_edit = Object::cast_to<LineEdit>(p_node)) {
 		return line_edit->get_text();

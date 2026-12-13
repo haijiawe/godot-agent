@@ -8002,10 +8002,39 @@ void AgentDock::_send_chat() {
 		chat_status->set_text(vformat(TTR("This provider cannot send requests: %s"), String(route_state.get("reason", ""))));
 		return;
 	}
+	// dsh queues a message typed while a turn is running: the run finishes, then
+	// the queued ask starts without the reader retyping it.
+	const Dictionary live_state = host->llm_state();
+	const String live_phase = String(live_state.get("phase", ""));
+	if (live_phase == "streaming" || live_phase == "waiting_approval") {
+		Dictionary item;
+		item["prompt"] = prompt;
+		item["input"] = typed_prompt;
+		item["attachments"] = attachment_files;
+		chat_queue.push_back(item);
+		chat_input->set_text(String());
+		composer_attachment_data.clear();
+		_rebuild_composer_attachments();
+		if (chat_status != nullptr) {
+			chat_status->set_text(vformat(TTR("Queued · %d waiting. It sends when this turn ends."), chat_queue.size()));
+		}
+		last_cards_signature = String();
+		last_llm_signature = String();
+		_render_chat(host);
+		return;
+	}
+	_start_chat_request(prompt, attachment_files, typed_prompt, rejected);
+}
+
+bool AgentDock::_start_chat_request(const String &p_prompt, const Array &p_attachments, const String &p_title_seed, int p_rejected) {
+	AgentHost *host = AgentHost::get_singleton();
+	if (host == nullptr) {
+		return false;
+	}
 	// Snapshot write counts before the run so the receipt below the final answer
 	// only lists files touched by this request, not every file in the session.
 	_capture_run_resource_baseline(host->llm_state());
-	const Dictionary out = host->llm_ask(prompt, String(), attachment_files);
+	const Dictionary out = host->llm_ask(p_prompt, String(), p_attachments);
 	if (!bool(out.get("ok", false))) {
 		// A failed start used to land only in the hidden raw log; the panel then
 		// looked frozen while the user waited for a reply that never came.
@@ -8017,7 +8046,7 @@ void AgentDock::_send_chat() {
 		chat_view->add_text(vformat(TTR("\n[Startup Failed] %s: %s\n"),
 				String(out.get("code", "error")), _error_message_label(String(out.get("message", "")))));
 		chat_view->pop();
-		return;
+		return false;
 	}
 	// A substantial run should not stay labelled "New Chat" in the header and
 	// history drawer. Name it from the first request, but never overwrite a
@@ -8026,7 +8055,7 @@ void AgentDock::_send_chat() {
 	const String current_title = host->chat_title(active_chat);
 	if (!active_chat.is_empty() && (current_title.is_empty() ||
 			current_title == "New Chat" || current_title == "New Chat" || current_title == "新会话")) {
-		String derived = typed_prompt.strip_edges().replace("\r", " ").replace("\n", " ");
+		String derived = p_title_seed.strip_edges().replace("\r", " ").replace("\n", " ");
 		if (derived.length() > 24) {
 			derived = derived.substr(0, 24) + String::utf8("…");
 		}
@@ -8034,8 +8063,8 @@ void AgentDock::_send_chat() {
 			host->llm_rename_chat(active_chat, derived);
 		}
 	}
-	if (rejected > 0) {
-		chat_status->set_text(vformat(TTR("Sent; ignored %d unsupported attachments."), rejected));
+	if (p_rejected > 0) {
+		chat_status->set_text(vformat(TTR("Sent; ignored %d unsupported attachments."), p_rejected));
 	}
 	chat_input->set_text(String());
 	composer_attachment_data.clear();
@@ -8049,6 +8078,65 @@ void AgentDock::_send_chat() {
 	last_cards_signature = String();
 	last_llm_signature = String();
 	_render_chat(host);
+	return true;
+}
+
+void AgentDock::_flush_chat_queue() {
+	chat_queue_flush_pending = false;
+	AgentHost *host = AgentHost::get_singleton();
+	if (host == nullptr || chat_queue.is_empty()) {
+		return;
+	}
+	const Dictionary state = host->llm_state();
+	const String phase = String(state.get("phase", ""));
+	if (phase == "streaming" || phase == "waiting_approval" || phase == "paused") {
+		return;
+	}
+	const Dictionary item = chat_queue[0];
+	chat_queue.remove_at(0);
+	const bool started = _start_chat_request(String(item.get("prompt", "")), item.get("attachments", Array()),
+			String(item.get("input", "")), 0);
+	if (!started) {
+		chat_queue.insert(0, item);
+	}
+	last_cards_signature = String();
+	last_llm_signature = String();
+	_render_chat(host);
+}
+
+void AgentDock::_cancel_queued(int p_index) {
+	if (p_index < 0 || p_index >= chat_queue.size()) {
+		return;
+	}
+	chat_queue.remove_at(p_index);
+	last_cards_signature = String();
+	last_llm_signature = String();
+	AgentHost *host = AgentHost::get_singleton();
+	if (host != nullptr) {
+		_render_chat(host);
+	}
+	if (chat_status != nullptr) {
+		chat_status->set_text(chat_queue.is_empty()
+				? TTR("Queue cleared.")
+				: vformat(TTR("Queued · %d waiting."), chat_queue.size()));
+	}
+}
+
+void AgentDock::_edit_queued(int p_index) {
+	if (p_index < 0 || p_index >= chat_queue.size() || chat_input == nullptr) {
+		return;
+	}
+	const Dictionary item = chat_queue[p_index];
+	chat_queue.remove_at(p_index);
+	const String input = String(item.get("input", ""));
+	chat_input->set_text(input.is_empty() ? String(item.get("prompt", "")) : input);
+	chat_input->grab_focus();
+	last_cards_signature = String();
+	last_llm_signature = String();
+	AgentHost *host = AgentHost::get_singleton();
+	if (host != nullptr) {
+		_render_chat(host);
+	}
 }
 
 void AgentDock::_open_edit_message(int p_index) {
@@ -16007,6 +16095,9 @@ void AgentDock::_render_turn_row(int p_turn_id, const Dictionary &p_stats, bool 
 	if (bool(p_stats.get("failed", false))) {
 		line += " · failed";
 	}
+	if (bool(p_stats.get("stopped", false))) {
+		line += " · stopped";
+	}
 	toggle->set_text((p_open ? String::utf8("▾ ") : String::utf8("▸ ")) + line);
 	toggle->set_flat(true);
 	toggle->set_focus_mode(Control::FOCUS_ALL);
@@ -16498,6 +16589,9 @@ void AgentDock::_render_cards(const Array &p_cards) {
 		if (String(turn_card.get("status", "")) == "failed" || String(turn_card.get("kind", "")) == "error") {
 			stats["failed"] = true;
 		}
+		if (bool(turn_card.get("interrupted", false))) {
+			stats["stopped"] = true;
+		}
 		turn_stats[tid] = stats;
 	}
 	int folded_turn = 0;
@@ -16515,7 +16609,7 @@ void AgentDock::_render_cards(const Array &p_cards) {
 			const Dictionary stats = turn_stats.has(card_turn) ? Dictionary(turn_stats[card_turn]) : Dictionary();
 			// dsh keeps failed and stopped turns open: the failure is part of the
 			// answer, and a header cannot summarize a run that did not finish.
-			if (!bool(stats.get("failed", false))) {
+			if (!bool(stats.get("failed", false)) && !bool(stats.get("stopped", false))) {
 				if (card_turn != folded_turn) {
 					folded_turn = card_turn;
 					const String turn_key = vformat("turn:%d", card_turn);
@@ -16544,6 +16638,61 @@ void AgentDock::_render_cards(const Array &p_cards) {
 		const bool collapsed = bool(card.get("collapsed", false));
 		if (kind == "message" && role == "user") {
 			render_turn++;
+		}
+		if (kind == "queued") {
+			const int queue_index = int(card.get("queue_index", 0));
+			PanelContainer *queued_row = memnew(PanelContainer);
+			queued_row->set_name("QueuedRow" + itos(queue_index));
+			queued_row->set_h_size_flags(Control::SIZE_EXPAND_FILL);
+			Ref<StyleBoxFlat> queued_style = _agent_stylebox(_agent_tinted_surface(kAgentAmber, 0.05f),
+					Color(kAgentAmber.r, kAgentAmber.g, kAgentAmber.b, 0.28f), 6, 7, 1);
+			queued_style->set_border_width(SIDE_LEFT, 3);
+			queued_row->add_theme_style_override("panel", queued_style);
+			chat_cards->add_child(queued_row);
+
+			HBoxContainer *queued_box = memnew(HBoxContainer);
+			queued_box->add_theme_constant_override("separation", 6);
+			queued_row->add_child(queued_box);
+
+			Label *queued_mark = memnew(Label);
+			queued_mark->set_text(String::utf8("◷"));
+			queued_mark->add_theme_font_size_override("font_size", 10);
+			queued_mark->add_theme_color_override("font_color", kAgentAmber);
+			queued_box->add_child(queued_mark);
+
+			Label *queued_text = memnew(Label);
+			queued_text->set_name("QueuedText" + itos(queue_index));
+			queued_text->set_text(vformat("Queued · %s", String(card.get("summary", ""))));
+			queued_text->set_h_size_flags(Control::SIZE_EXPAND_FILL);
+			queued_text->set_clip_text(true);
+			queued_text->set_text_overrun_behavior(TextServer::OVERRUN_TRIM_ELLIPSIS);
+			queued_text->add_theme_font_size_override("font_size", 11);
+			queued_text->add_theme_color_override("font_color", kAgentMuted);
+			queued_box->add_child(queued_text);
+
+			Button *queued_edit = memnew(Button);
+			queued_edit->set_name("QueuedEdit" + itos(queue_index));
+			queued_edit->set_text("Edit");
+			queued_edit->set_flat(true);
+			queued_edit->set_focus_mode(Control::FOCUS_ALL);
+			queued_edit->add_theme_font_size_override("font_size", 10);
+			queued_edit->add_theme_color_override("font_color", kAgentMuted);
+			queued_edit->add_theme_color_override("font_hover_color", kAgentText);
+			queued_edit->set_visible(!bool(card.get("has_attachments", false)));
+			queued_edit->connect("pressed", callable_mp(this, &AgentDock::_edit_queued).bind(queue_index));
+			queued_box->add_child(queued_edit);
+
+			Button *queued_cancel = memnew(Button);
+			queued_cancel->set_name("QueuedCancel" + itos(queue_index));
+			queued_cancel->set_text("Cancel");
+			queued_cancel->set_flat(true);
+			queued_cancel->set_focus_mode(Control::FOCUS_ALL);
+			queued_cancel->add_theme_font_size_override("font_size", 10);
+			queued_cancel->add_theme_color_override("font_color", kAgentMuted);
+			queued_cancel->add_theme_color_override("font_hover_color", kAgentRed);
+			queued_cancel->connect("pressed", callable_mp(this, &AgentDock::_cancel_queued).bind(queue_index));
+			queued_box->add_child(queued_cancel);
+			continue;
 		}
 		if (kind == "context") {
 			// A quiet process row, like dsh's context-injection row: the history
@@ -17438,6 +17587,18 @@ void AgentDock::_render_cards(const Array &p_cards) {
 		}
 
 		if (is_assistant_message) {
+			const bool streaming_reply = status == "streaming";
+			if (streaming_reply) {
+				// A reply still being written has nothing to retry or copy yet; the
+				// header says so in one quiet word instead of two dead buttons.
+				Label *live_tag = memnew(Label);
+				live_tag->set_name("CardStreamingTag" + itos(i));
+				live_tag->set_text("Streaming");
+				live_tag->add_theme_font_size_override("font_size", 10);
+				live_tag->add_theme_color_override("font_color", kAgentAccent);
+				live_tag->set_vertical_alignment(VERTICAL_ALIGNMENT_CENTER);
+				head->add_child(live_tag);
+			}
 			// Frame names Retry as the escape hatch for "the model misread me".
 			// It re-runs the same turn through the host instead of making the
 			// user retype the prompt.
@@ -17445,6 +17606,7 @@ void AgentDock::_render_cards(const Array &p_cards) {
 			retry->set_name("CardRetryReply" + itos(i));
 			retry->set_text(String::utf8("Retry"));
 			retry->set_focus_mode(Control::FOCUS_ALL);
+			retry->set_visible(!streaming_reply);
 			retry->set_tooltip_text(String::utf8("Ask again with the same prompt"));
 			retry->add_theme_font_size_override("font_size", 11);
 			retry->add_theme_color_override("font_color", kAgentMuted);
@@ -17462,6 +17624,7 @@ void AgentDock::_render_cards(const Array &p_cards) {
 			copy->set_name("CardCopy" + itos(i));
 			copy->set_text("Copy");
 			copy->set_focus_mode(Control::FOCUS_ALL);
+			copy->set_visible(!streaming_reply);
 			copy->set_tooltip_text("Copy this reply");
 			copy->add_theme_font_size_override("font_size", 11);
 			copy->add_theme_color_override("font_color", kAgentMuted);
@@ -17633,6 +17796,10 @@ void AgentDock::_render_cards(const Array &p_cards) {
 			if (!body.strip_edges().is_empty()) {
 				if (is_user_message || is_assistant_message) {
 					RichTextLabel *content_label = memnew(RichTextLabel);
+					// An in-flight answer gets its own name: probes and the stop path
+					// need to tell "the model is still writing" from "the reader just
+					// sent a prompt", and both are CardText once committed.
+					content_label->set_name(String(status == "streaming" ? "CardStream" : "CardText") + itos(i));
 					Ref<StyleBoxEmpty> rich_style;
 					rich_style.instantiate();
 					content_label->add_theme_style_override("normal", rich_style);
@@ -17669,6 +17836,7 @@ void AgentDock::_render_cards(const Array &p_cards) {
 					}
 				} else {
 					Label *content_label = memnew(Label);
+					content_label->set_name("CardText" + itos(i));
 					content_label->set_text(_shorten(body, expanded ? 6000 : 1800));
 					content_label->set_autowrap_mode(TextServer::AUTOWRAP_WORD_SMART);
 					content_label->add_theme_font_size_override("font_size", 12);
@@ -17676,6 +17844,16 @@ void AgentDock::_render_cards(const Array &p_cards) {
 					inner->add_child(content_label);
 				}
 			}
+		}
+		if (is_assistant_message && bool(card.get("interrupted", false))) {
+			// A stop is a state of the answer, not a separate error card: keep the
+			// partial text and say plainly that it was cut short.
+			Label *stopped = memnew(Label);
+			stopped->set_name("CardStopped" + itos(i));
+			stopped->set_text("Stopped by you · this answer is partial");
+			stopped->add_theme_font_size_override("font_size", 10);
+			stopped->add_theme_color_override("font_color", kAgentAmber);
+			inner->add_child(stopped);
 		}
 		if (is_user_message && card.has("message_index")) {
 			Button *edit = memnew(Button);
@@ -17903,19 +18081,72 @@ void AgentDock::_render_chat(AgentHost *p_host) {
 	const String streaming_text = String(state.get("assistant_text", ""));
 	Array cards = p_host->llm_cards();
 	// ChatPresentation builds cards from committed messages, so an in-flight
-	// assistant delta is not in the history yet. Keep it visible in card view.
+	// assistant delta is not in the history yet. Grow the last assistant bubble
+	// in place when the committed text is already a prefix of the delta; only a
+	// genuinely new answer earns its own streaming bubble. Otherwise a step
+	// boundary that reports streaming while the message is on disk paints the
+	// same answer twice.
 	if (phase == "streaming" && !streaming_text.is_empty()) {
-		Dictionary streaming_card;
-		streaming_card["kind"] = "message";
-		streaming_card["role"] = "assistant";
-		streaming_card["title"] = "Agent | Streaming";
-		streaming_card["content"] = streaming_text;
-		streaming_card["status"] = "streaming";
-		streaming_card["tool"] = String();
-		streaming_card["args"] = Dictionary();
-		streaming_card["call_id"] = String();
-		streaming_card["collapsed"] = false;
-		cards.push_back(streaming_card);
+		int last_user_card = -1;
+		for (int i = cards.size() - 1; i >= 0; i--) {
+			if (cards[i].get_type() == Variant::DICTIONARY && String(Dictionary(cards[i]).get("role", "")) == "user") {
+				last_user_card = i;
+				break;
+			}
+		}
+		bool merged = false;
+		for (int i = cards.size() - 1; i > last_user_card; i--) {
+			if (cards[i].get_type() != Variant::DICTIONARY) {
+				continue;
+			}
+			Dictionary card = cards[i];
+			if (String(card.get("kind", "")) != "message" || String(card.get("role", "")) != "assistant") {
+				continue;
+			}
+			const String committed = String(card.get("content", "")).strip_edges();
+			const String live = streaming_text.strip_edges();
+			if (live.begins_with(committed) || committed.begins_with(live)) {
+				if (live.length() > committed.length()) {
+					card["content"] = streaming_text;
+				}
+				card["status"] = "streaming";
+				cards[i] = card;
+				merged = true;
+			}
+			break;
+		}
+		if (!merged) {
+			Dictionary streaming_card;
+			streaming_card["kind"] = "message";
+			streaming_card["role"] = "assistant";
+			streaming_card["title"] = "Agent | Streaming";
+			streaming_card["content"] = streaming_text;
+			streaming_card["status"] = "streaming";
+			streaming_card["tool"] = String();
+			streaming_card["args"] = Dictionary();
+			streaming_card["call_id"] = String();
+			streaming_card["collapsed"] = false;
+			cards.push_back(streaming_card);
+		}
+	}
+	// Messages typed while a run is in flight are not in the host history yet;
+	// they sit here as queued rows until the current turn settles.
+	for (int qi = 0; qi < chat_queue.size(); qi++) {
+		if (chat_queue[qi].get_type() != Variant::DICTIONARY) {
+			continue;
+		}
+		const Dictionary item = chat_queue[qi];
+		String summary = String(item.get("input", ""));
+		if (summary.is_empty()) {
+			summary = String(item.get("prompt", ""));
+		}
+		Dictionary queued;
+		queued["kind"] = "queued";
+		queued["status"] = "queued";
+		queued["summary"] = _shorten(summary.replace("\n", " ").strip_edges(), 90);
+		queued["queue_index"] = qi;
+		queued["has_attachments"] = !Array(item.get("attachments", Array())).is_empty();
+		cards.push_back(queued);
 	}
 	// Subagents are part of the conversation, not a separate dashboard. Show
 	// the currently running roles plus the most recent results as one compact
@@ -18049,6 +18280,14 @@ void AgentDock::_render_chat(AgentHost *p_host) {
 	}
 	_render_cards(cards);
 	_render_turn_rail(cards);
+	if (!chat_queue.is_empty() && !chat_queue_flush_pending) {
+		const String queue_phase = String(state.get("phase", ""));
+		if (queue_phase == "idle" || queue_phase == "done" || queue_phase == "completed" ||
+				queue_phase == "failed" || queue_phase == "cancelled") {
+			chat_queue_flush_pending = true;
+			callable_mp(this, &AgentDock::_flush_chat_queue).call_deferred();
+		}
+	}
 	chat_view->clear();
 	const Array history = p_host->llm_history();
 	for (int i = 0; i < history.size(); i++) {
@@ -18202,6 +18441,9 @@ void AgentDock::_render_chat(AgentHost *p_host) {
 				vformat("%d/%d in %ds", int(retry_state.get("attempt", 1)), int(retry_state.get("max", 1)), wait_s);
 	}
 	const String stop_suffix = _status_suffix(String(state.get("status", "")));
+	if (!chat_queue.is_empty()) {
+		status += String::utf8(" · ") + vformat(TTR("%d queued"), chat_queue.size());
+	}
 	if (!stop_suffix.is_empty()) {
 		status += String::utf8(" · ") + stop_suffix;
 	}
@@ -18222,9 +18464,13 @@ void AgentDock::_render_chat(AgentHost *p_host) {
 		chat_status->set_text(status);
 	}
 	// Stream Chat and Vercel both swap Send for Stop in the same slot, so the
-	// controls never sit side by side and the eye never has to move.
-	chat_send->set_visible(!busy);
-	chat_send->set_disabled(busy);
+	// controls never sit side by side and the eye never has to move. A draft
+	// typed during a run brings Send back: pressing it queues the ask instead of
+	// being a dead button next to Stop.
+	const bool has_draft = chat_input != nullptr && !chat_input->get_text().strip_edges().is_empty();
+	chat_send->set_visible(!busy || has_draft);
+	chat_send->set_disabled(false);
+	chat_send->set_tooltip_text(busy ? TTR("Queue this message for when the run ends") : TTR("Send message"));
 	chat_cancel->set_disabled(!busy);
 	chat_cancel->set_visible(busy);
 	chat_select->set_disabled(false);

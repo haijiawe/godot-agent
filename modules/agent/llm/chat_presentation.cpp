@@ -529,6 +529,12 @@ Array ChatPresentation::build(const Array &p_history, const Dictionary &p_state,
 		const String content = String(message.get("content", ""));
 		if (!content.is_empty()) {
 			Dictionary card = _card("message", "assistant", "Agent", _trim_text(content, 6000), "info");
+			// A stopped run keeps its half-written answer. The flag travels with
+			// the card so the bubble can say it was cut short.
+			card["interrupted"] = message.get("interrupted", false);
+			if (bool(message.get("interrupted", false))) {
+				card["status"] = "interrupted";
+			}
 			// The turn-usage pill and the clock live on the message chrome, so the
 			// card carries the step's own numbers instead of the session totals.
 			card["usage"] = message.get("usage", Dictionary());

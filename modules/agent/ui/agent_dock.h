@@ -445,6 +445,11 @@ class AgentDock : public EditorDock {
 	// Command feedback (e.g. /view counting through the modes) must survive the
 	// status line the poll timer rewrites every frame.
 	uint64_t status_hold_ms = 0;
+	// dsh holds a message typed while a turn is running: it keeps the ask visible
+	// as a queued row and starts it when the current turn settles.
+	Array chat_queue;
+	bool chat_queue_flush_pending = false;
+
 	// dsh shows the running turn's elapsed time next to the running indicator.
 	// The dock stores the base status line and repaints the elapsed part once a
 	// second instead of rebuilding the transcript.
@@ -561,6 +566,10 @@ private:
 	void _update_team_columns();
 
 	void _send_chat();
+	bool _start_chat_request(const String &p_prompt, const Array &p_attachments, const String &p_title_seed, int p_rejected);
+	void _flush_chat_queue();
+	void _cancel_queued(int p_index);
+	void _edit_queued(int p_index);
 	void _retry_chat();
 	void _retry_failed_steps();
 	void _retry_tool(const String &p_call_id);

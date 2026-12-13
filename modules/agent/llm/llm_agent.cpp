@@ -3728,6 +3728,22 @@ Dictionary LlmAgent::cancel() {
 	Dictionary out;
 	const bool was_busy = is_busy();
 	stream.cancel();
+	if (phase == PHASE_STREAMING && !assistant_text.strip_edges().is_empty()) {
+		// dsh keeps the half-written answer when the reader stops a run: dropping
+		// it makes the stop look like the model never replied. Mark it so the
+		// transcript can say it was cut short instead of presenting it as whole.
+		Dictionary partial;
+		partial["role"] = "assistant";
+		partial["content"] = assistant_text;
+		if (!assistant_reasoning.strip_edges().is_empty()) {
+			partial["reasoning"] = assistant_reasoning;
+		}
+		partial["interrupted"] = true;
+		partial["unix_time"] = Time::get_singleton() != nullptr ? Time::get_singleton()->get_unix_time_from_system() : 0.0;
+		_append_message(partial);
+		assistant_text = String();
+		assistant_reasoning = String();
+	}
 	if (phase == PHASE_WAITING_APPROVAL) {
 		// The assistant message already contains every tool_call. Keep the
 		// transcript valid for the next request by closing the unexecuted calls.
