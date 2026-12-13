@@ -61,8 +61,14 @@ class SlowChatHandler(BaseHTTPRequestHandler):
         elif "场景树" in last_user:
             pieces = [SCENE_ANSWER[i : i + 24] for i in range(0, len(SCENE_ANSWER), 24)]
         else:
-            text = "这个项目里目前只有一个场景，它的路径是 res://scenes/ui.tscn，同时也是项目的主场景，当前正处于打开状态。"
-            pieces = [text[i : i + 12] for i in range(0, len(text), 12)]
+            text = (
+                "这个项目里目前只有一个场景，它的路径是 res://scenes/ui.tscn，"
+                "同时也是项目的主场景，当前正处于打开状态。场景根节点是 UI，"
+                "下面挂着若干面板与容器节点，负责标题、日志和底部工具栏的排布。"
+                "这个场景没有运行时脚本，主要是编辑器界面的静态骨架，"
+                "外部资源通过主题与字体配置注入，其他场景可以实例化它复用布局。"
+            )
+            pieces = [text[i : i + 10] for i in range(0, len(text), 10)]
         payloads = [_sse({"choices": [{"delta": {"content": piece}}]}).encode("utf-8") for piece in pieces]
         payloads.append(_sse({"choices": [{"delta": {}, "finish_reason": "stop"}]}).encode("utf-8"))
         payloads.append(_sse({"choices": [], "usage": {"prompt_tokens": 30, "completion_tokens": 40}}).encode("utf-8"))
@@ -77,7 +83,7 @@ class SlowChatHandler(BaseHTTPRequestHandler):
             for payload in payloads[:-3]:
                 self.wfile.write(payload)
                 self.wfile.flush()
-                time.sleep(0.4)
+                time.sleep(0.5)
             for payload in payloads[-3:]:
                 self.wfile.write(payload)
             self.wfile.flush()
@@ -163,6 +169,15 @@ def main() -> int:
                 (shot_dir / "chat-queue.png").write_bytes(shot.read_bytes())
                 print(f"    copied: chat-queue.png {shot.stat().st_size} bytes")
 
+            print("[1b] edit pulls the ask back into the composer and re-queues it")
+            tool("editor.ui_act", {"action": "press", "target": "QueuedEdit"})
+            time.sleep(0.5)
+            check("edit removes the queued row", len(nodes("QueuedRow", 4)) == 0, True)
+            # Do not retype: Send only queues if Edit really put the ask back.
+            tool("editor.ui_act", {"action": "press", "target": "ChatSend"})
+            time.sleep(0.6)
+            check("edited ask is queued again", len(nodes("QueuedRow", 4)) >= 1, True)
+
             print("[2] the queue flushes when the run settles")
             wait_status(lambda s: "Done" in s or "Failed" in s, "turn 1 settled")
             deadline = time.time() + 60.0
@@ -178,10 +193,12 @@ def main() -> int:
             while time.time() < deadline and nodes("QueuedRow", 4):
                 time.sleep(0.5)
             check("queued row left the transcript", len(nodes("QueuedRow", 4)) == 0, True)
+            wait_status(lambda s: "Done" in s or "Idle" in s, "queued turn settled", timeout=30.0)
 
             print("[3] stopping a streaming answer keeps the partial reply")
             tool("editor.ui_act", {"action": "press", "target": "ChatNewButton"})
             time.sleep(1.5)
+            check("a fresh chat starts empty", len(texts("CardText", 20)) == 0, True)
             send("请用三百字介绍 Godot 的场景树结构，不要调用任何工具。")
             wait_status(lambda s: "Streaming" in s, "stop turn streaming")
             deadline = time.time() + 40.0

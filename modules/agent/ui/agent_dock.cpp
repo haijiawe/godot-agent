@@ -8131,6 +8131,9 @@ void AgentDock::_edit_queued(int p_index) {
 	const String input = String(item.get("input", ""));
 	chat_input->set_text(input.is_empty() ? String(item.get("prompt", "")) : input);
 	chat_input->grab_focus();
+	if (chat_status != nullptr) {
+		chat_status->set_text(TTR("Editing a queued message. Send again to put it back."));
+	}
 	last_cards_signature = String();
 	last_llm_signature = String();
 	AgentHost *host = AgentHost::get_singleton();
@@ -8322,6 +8325,12 @@ void AgentDock::_cancel_chat() {
 	AgentHost *host = AgentHost::get_singleton();
 	if (host != nullptr) {
 		host->llm_cancel();
+		// The cancelled run is already idle, but the panel repaints on the next
+		// host event. Without this the Stop button looks ignored and the sliding
+		// answer keeps saying Streaming until something else happens.
+		last_cards_signature = String();
+		last_llm_signature = String();
+		_render_chat(host);
 	}
 }
 
