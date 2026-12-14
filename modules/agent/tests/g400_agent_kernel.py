@@ -836,6 +836,16 @@ func _run_compact(host) -> void:
 	var state: Dictionary = host.llm_journal_state()
 	_check(int(state.get("compacted_through", 0)) > 0, "compact_boundary", state)
 	_check(int(state.get("sync_failures", -1)) == 0, "compact_fsync", state)
+	var projection: Dictionary = host.llm_journal_projection()
+	var projected_summary := false
+	var projected: Array = projection.get("messages", Array())
+	for message in projected:
+		if typeof(message) == TYPE_DICTIONARY and String(message.get("content", "")).find("<compacted-history>") >= 0:
+			projected_summary = true
+			break
+	_check(projected_summary, "compact_projection_summary", [projected.size(), projection.keys()])
+	var checkpoints := _journal_records(host, "session/snapshot")
+	_check(checkpoints.size() >= 1, "compact_snapshot_checkpoint", checkpoints)
 	# The model summarizer waits for the main turn to go idle, then upgrades
 	# the digest for the same replaced range.
 	await get_tree().create_timer(2.5).timeout
@@ -843,6 +853,31 @@ func _run_compact(host) -> void:
 	_check(model_events.size() >= 1, "compact_model_summary", model_events)
 	var model_failed := _journal_records(host, "compaction/model_failed")
 	_check(model_failed.is_empty(), "compact_model_no_failure", model_failed)
+	var chat_file := FileAccess.open("res://g400_compact_chat.txt", FileAccess.WRITE)
+	if chat_file != null:
+		chat_file.store_string(String(state.get("chat_id", "")))
+		chat_file.close()
+	_check(FileAccess.file_exists("res://g400_compact_chat.txt"), "compact_chat_handoff", state.get("chat_id", ""))
+
+func _run_compact_reload(host) -> void:
+	var chat_file := FileAccess.open("res://g400_compact_chat.txt", FileAccess.READ)
+	_check(chat_file != null, "compact_reload_handoff", "missing")
+	if chat_file == null:
+		return
+	var chat_id := chat_file.get_as_text().strip_edges()
+	chat_file.close()
+	var restored: Dictionary = host.llm_select_chat(chat_id)
+	_check(bool(restored.get("ok", false)), "compact_reload_select", restored)
+	for i in range(20):
+		await get_tree().process_frame
+	var reloaded_summary := false
+	var reload_trace: Array = []
+	for message in host.llm_history():
+		if typeof(message) == TYPE_DICTIONARY:
+			reload_trace.append([String(message.get("role", "")), String(message.get("content", "")).substr(0, 80)])
+			if String(message.get("content", "")).find("<compacted-history>") >= 0:
+				reloaded_summary = true
+	_check(reloaded_summary, "compact_reload_summary", reload_trace)
 
 
 func _run_mcp(host) -> void:
@@ -992,6 +1027,8 @@ func _run() -> void:
 		await _run_kernel(host)
 	elif phase == "compact":
 		await _run_compact(host)
+	elif phase == "compact_reload":
+		await _run_compact_reload(host)
 	elif phase == "mcp":
 		await _run_mcp(host)
 	elif phase == "mcp_llm":
@@ -1145,6 +1182,7 @@ def run(exe: Path, keep: bool) -> None:
         case_id = craft_store(store_path)
         run_phase(exe, project, endpoint := f"http://127.0.0.1:{port}/v1/chat/completions", "store", tmp / "store.log", {"G400_CASE_ID": case_id})
         run_phase(exe, project, endpoint, "compact", tmp / "compact.log", {"G324_FORCE_COMPACT": "1"})
+        run_phase(exe, project, endpoint, "compact_reload", tmp / "compact_reload.log", {})
         run_phase(exe, project, endpoint, "mcp", tmp / "mcp.log", {})
         run_phase(exe, project, endpoint, "mcp_llm", tmp / "mcp_llm.log", {})
         print(f"G400_TMP={tmp}")

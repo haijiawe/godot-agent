@@ -45,6 +45,7 @@ public:
 	// 1 = fsync every append; 0 = OS flush only. Values >1 batch appends.
 	void set_fsync_every(int p_every) { fsync_every = p_every < 0 ? 0 : p_every; }
 	int64_t compacted_through() const { return compacted_through_seq; }
+	String compaction_summary() const { return compacted_summary_text; }
 	bool has_lock() const { return lock_held; }
 	Dictionary integrity() const;
 	bool has_user_message() const;
@@ -107,6 +108,7 @@ private:
 	void *sync_handle = nullptr;
 	int sync_fd = -1;
 	int64_t compacted_through_seq = 0;
+	String compacted_summary_text;
 	static const int MAX_RECORDS = 4000;
 	static const int ROTATE_BYTES = 8 * 1024 * 1024;
 };

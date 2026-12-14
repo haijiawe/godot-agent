@@ -195,8 +195,8 @@ pre-content 失败统一走 `_retry_decision()`：
 
 - `TurnJournal::compact_to(summary, keep_turns)` 从最新 turn 往前找 `latest_turn - keep_turns` 之前最后一个 `turn/end`，只在这个完整边界切；
 - 旧日志不重写、不截断；`compacted_through_seq` 防止同一范围重复压缩；
-- `project_messages()` 在没有 `session/import`/`session/snapshot` 基线时，按 `replaces.from/to` 跳过旧事件并插入 `<compacted-history>` system 消息；
-- 有 snapshot/import 基线的会话仍以基线为准，这是有意限制，避免双基线互相覆盖。
+- `project_messages()` 按 `replaces.from/to` 跳过旧事件并插入 `<compacted-history>` system 消息，无论当前是否存在 `session/import`/`session/snapshot` 基线；
+- 每次 `compact_to()` 切出新边界后追加一个 `session/snapshot` 压缩检查点：基线 payload 带 `compacted.through/summary`，消息列表从摘要边界开始，并重新保留原始 user 请求，避免快照把已压缩的整段历史又塞回上下文。
 
 ### 14.4 预算计入工具 schema 与图片
 
@@ -245,7 +245,8 @@ pre-content 失败统一走 `_retry_decision()`：
 - `TurnJournal::replace_compaction(summary)` 不重写旧日志，只追加一条相同 `replaces.from/to` 的 `compaction/summary`，投影取最新一条；
 - 摘要请求由一个 detached、ephemeral 子 `LlmAgent` 发起：复制父配置、`max_steps=1`、`summary_only=true`、`model_summarizer=false` 防递归、host 为空，不写 ChatStore/journal；
 - 父 Agent 空闲 800ms 后才启动摘要，避免和主请求抢 provider 配额；失败或超时写 `compaction/model_failed`，保留 digest，不影响主流程；
-- 只有 `compact_to()` 真正切出边界后才启动；若目标范围在完成前变化，摘要被丢弃，不会覆盖新范围。
+- 只有 `compact_to()` 真正切出边界后才启动；若目标范围在完成前变化，摘要被丢弃，不会覆盖新范围；
+- 压缩检查点用 `ContextBuilder` 报告的 `dropped_messages` 截断快照基线，跳过 runtime 快照，并把第一条原始 user 请求重新钉在基线里；重启后 `load_messages()` 从该基线恢复摘要和边界后的消息，不再恢复压缩前整段。
 
 ### 14.9 MCP 客户端
 
@@ -267,6 +268,8 @@ pre-content 失败统一走 `_retry_decision()`：
 `g400_agent_kernel.py` 新增：
 
 - `compact_model_summary/compact_model_no_failure`：等待摘要子 Agent 完成后，`compaction/model` 至少一条且无 `model_failed`；
+- `compact_projection_summary/compact_snapshot_checkpoint`：投影里有 `<compacted-history>`，且日志新增 `session/snapshot` 检查点；
+- 新增 `compact_reload` 阶段：压缩阶段把 chat id 写到 fixture，另起一个编辑器进程重新 `llm_select_chat`，断言恢复出的历史里仍有 `<compacted-history>`，证明不是同进程缓存而是日志投影恢复；
 - 第四个 `mcp` 阶段：真实启动 Python stdio server、普通 HTTP server、SSE HTTP server，断言 `servers=3/tools=8`、read/write 能力位、stdio/HTTP/SSE 三次真实 `tools/call`、写工具在只读会话不可见、`resources/list`/`resources/read`/`prompts/list`/`prompts/get` 四条真实调用，以及 `mcp_reload` 后工具数不变。
 - 第五个 `mcp_llm` 阶段：走完整模型路径，模型先 `tool_search("mcp.g400")` 发现 MCP 工具，下一轮直接调用 `mcp.g400.echo`，断言工具结果 `echo:mcp-llm` 与最终回答 `MCP_LLM_OK`，证明 MCP 工具能经函数名映射被模型真实调用。
 

@@ -471,6 +471,7 @@ bool TurnJournal::_known_event_type(const String &p_type) {
 
 void TurnJournal::_update_compaction_state() {
 	int64_t max_to = 0;
+	String latest_summary;
 	for (int i = 0; i < records.size(); i++) {
 		if (String(records[i].get("type", "")) != "compaction/summary") {
 			continue;
@@ -480,9 +481,14 @@ void TurnJournal::_update_compaction_state() {
 		if (replaces.get_type() != Variant::DICTIONARY) {
 			continue;
 		}
-		max_to = MAX(max_to, int64_t(Dictionary(replaces).get("to", 0)));
+		const int64_t to = int64_t(Dictionary(replaces).get("to", 0));
+		if (to >= max_to) {
+			max_to = to;
+			latest_summary = String(payload.get("summary", ""));
+		}
 	}
 	compacted_through_seq = max_to;
+	compacted_summary_text = latest_summary;
 }
 
 bool TurnJournal::compact_to(const String &p_summary, int p_keep_turns) {
@@ -690,22 +696,31 @@ Array TurnJournal::project_messages() const {
 	}
 	int64_t compacted_to = 0;
 	String compacted_summary;
-	if (baseline_index < 0) {
-		for (int i = 0; i < records.size(); i++) {
-			if (String(records[i].get("type", "")) != "compaction/summary") {
-				continue;
-			}
-			const Dictionary payload = _payload_of(records[i]);
-			const Variant replaces = payload.get("replaces", Variant());
-			if (replaces.get_type() != Variant::DICTIONARY) {
-				continue;
-			}
-			const int64_t from = int64_t(Dictionary(replaces).get("from", 0));
-			const int64_t to = int64_t(Dictionary(replaces).get("to", 0));
-			if (from <= 1 && to > compacted_to) {
-				compacted_to = to;
-				compacted_summary = String(payload.get("summary", ""));
-			}
+	// A compacted checkpoint stores the summary in its baseline payload, because
+	// the compaction/summary row may predate the snapshot and would otherwise be
+	// hidden by the baseline rule.
+	if (baseline_index >= 0) {
+		const Dictionary payload = _payload_of(records[baseline_index]);
+		const Variant compacted = payload.get("compacted", Variant());
+		if (compacted.get_type() == Variant::DICTIONARY) {
+			compacted_to = int64_t(Dictionary(compacted).get("through", 0));
+			compacted_summary = String(Dictionary(compacted).get("summary", ""));
+		}
+	}
+	for (int i = 0; i < records.size(); i++) {
+		if (String(records[i].get("type", "")) != "compaction/summary") {
+			continue;
+		}
+		const Dictionary payload = _payload_of(records[i]);
+		const Variant replaces = payload.get("replaces", Variant());
+		if (replaces.get_type() != Variant::DICTIONARY) {
+			continue;
+		}
+		const int64_t from = int64_t(Dictionary(replaces).get("from", 0));
+		const int64_t to = int64_t(Dictionary(replaces).get("to", 0));
+		if (from <= 1 && to >= compacted_to) {
+			compacted_to = to;
+			compacted_summary = String(payload.get("summary", ""));
 		}
 	}
 	if (compacted_to > 0 && !compacted_summary.is_empty()) {

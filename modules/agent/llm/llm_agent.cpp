@@ -1205,16 +1205,65 @@ Array LlmAgent::_persist_attachments(const Array &p_images) {
 }
 
 Array LlmAgent::_snapshot_messages() {
-	Array out = messages.duplicate(true);
-	for (int i = 0; i < out.size(); i++) {
-		if (out[i].get_type() != Variant::DICTIONARY) {
+	if (compaction_message_offset <= 0) {
+		Array plain = messages.duplicate(true);
+		for (int i = 0; i < plain.size(); i++) {
+			if (plain[i].get_type() != Variant::DICTIONARY) {
+				continue;
+			}
+			Dictionary message = plain[i];
+			const Variant images = message.get("images", Variant());
+			if (images.get_type() == Variant::ARRAY && !Array(images).is_empty()) {
+				message["images"] = _persist_attachments(images);
+				plain[i] = message;
+			}
+		}
+		return plain;
+	}
+	// A compacted session must not snapshot the full transcript back into the
+	// baseline: that would resurrect the turns the summary already replaces.
+	// Drop exactly the non-runtime prefix that ContextBuilder folded, then pin
+	// the original request so a restart still knows the session objective.
+	Array out;
+	int remaining = compaction_message_offset;
+	Dictionary pinned;
+	bool has_pinned = false;
+	for (int i = 0; i < messages.size(); i++) {
+		if (messages[i].get_type() != Variant::DICTIONARY) {
 			continue;
 		}
-		Dictionary message = out[i];
+		Dictionary message = messages[i];
+		const String role = String(message.get("role", ""));
+		if (ContextBuilder::is_runtime_context(message)) {
+			continue;
+		}
+		if (i == 0 && role == "system") {
+			out.push_back(message);
+			continue;
+		}
+		if (remaining > 0) {
+			if (!has_pinned && role == "user") {
+				pinned = message.duplicate(true);
+				has_pinned = true;
+			}
+			remaining--;
+			continue;
+		}
 		const Variant images = message.get("images", Variant());
 		if (images.get_type() == Variant::ARRAY && !Array(images).is_empty()) {
 			message["images"] = _persist_attachments(images);
-			out[i] = message;
+		}
+		out.push_back(message);
+	}
+	if (has_pinned) {
+		if (out.size() > 0 && out[0].get_type() == Variant::DICTIONARY && String(Dictionary(out[0]).get("role", "")) == "system") {
+			pinned["pinned"] = true;
+			pinned["pinned_reason"] = "original_request";
+			out.insert(1, pinned);
+		} else {
+			pinned["pinned"] = true;
+			pinned["pinned_reason"] = "original_request";
+			out.insert(0, pinned);
 		}
 	}
 	return out;
@@ -1228,6 +1277,12 @@ void LlmAgent::_journal_snapshot(const String &p_reason) {
 	Dictionary payload;
 	payload["messages"] = _snapshot_messages();
 	payload["reason"] = p_reason;
+	if (journal.compacted_through() > 0 && !journal.compaction_summary().is_empty()) {
+		Dictionary compacted;
+		compacted["through"] = journal.compacted_through();
+		compacted["summary"] = journal.compaction_summary();
+		payload["compacted"] = compacted;
+	}
 	journal.append("session/snapshot", payload, turn_sequence, step_count);
 }
 
@@ -1564,6 +1619,11 @@ Array LlmAgent::_build_request_messages() {
 			_stop_summarizer();
 		}
 		if (folded) {
+			// Record the compacted view as a fresh baseline. Without it, a later
+			// retry snapshot would restore the pre-compaction transcript and the
+			// summary row would be hidden by the snapshot rule.
+			compaction_message_offset = MAX(compaction_message_offset, int(context_info.get("dropped_messages", 0)));
+			_journal_snapshot("compaction_checkpoint");
 			_start_summarizer(messages);
 		}
 	}

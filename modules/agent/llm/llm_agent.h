@@ -195,6 +195,9 @@ private:
 	String last_runtime_context_hash;
 	String last_runtime_context_text;
 	String last_compaction_signature;
+	// Number of message rows folded into the latest compaction. Snapshots use it
+	// to keep a compacted baseline instead of resurrecting the full transcript.
+	int compaction_message_offset = 0;
 	Phase phase = PHASE_IDLE;
 	String session_id;
 	String chat_id;
