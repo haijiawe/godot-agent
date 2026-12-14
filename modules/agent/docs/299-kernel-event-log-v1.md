@@ -393,3 +393,37 @@ pre-content 失败统一走 `_retry_decision()`：
 ### 17.5 验证
 
 `g406_exec_run.py` 29 项 0 失败：注册与描述、`echo` 正常输出与退出码、真实工作目录、`sandbox enforced`、stdout/stderr 分离（`echo out & echo err 1>&2`）、非零退出码（`exit /b 7`）与 stderr 保留、`cwd` 生效与三种越界拒绝、超时被 kill（`Start-Sleep 8` + `timeout_sec=1`，`duration_ms<6000`）、1 MiB 输出截断与 warning、子进程能读到 `project.godot`；另起 `--agent-allow-danger` 断言不带 `confirm` 返回 `confirmation_required`、带 `confirm` 能跑；再起 `--agent-write` 断言 `exec.run` 不可见、直调 `not_visible`。同轮回归：`g285_sandbox` 16/16（环境块改动没有打断探针与插件路径）、`g404` 41/0、`g405` 31/0。
+
+
+## 18. 目标能力：`goal.start` / `goal.status` / `goal.end`
+
+上游 `crates/goal`（domain / fold / runtime 三层）在 C++ 侧落成 `modules/agent/goal/goal_model.*`，工具是 `goal.start`、`goal.status`、`goal.end`。新增能力位 `goal.write`（bit 16，`write()` 及以上授予，所以严格只读运行里起目标会被隐藏）；`goal.status` 只读，走 `workspace.read`。
+
+### 18.1 状态在日志里，不在内存里
+
+三条事件就是状态：`goal/created`（goalId / text / maxRounds / revision）、`goal/continued`（round / revision）、`goal/ended`（reason / revision）。`goal_fold()` 是状态机，`goal_next_action()` 是决策，两者都只吃一个事件数组，没有锁、没有定时器、没有成员变量，因此整条生命周期可以在一段日志上推演，也可以在重启后从同一个文件恢复。
+
+折叠规则和上游一致：**最近一个 `goal/created` 胜出**；名字对不上的行一律忽略（旧目标的尾行不能结束新目标）；无法解析的载荷跳过而不是报错；`revision` 缺失读作 0 且只增不减（`max`），所以老日志能直接续上。
+
+### 18.2 预算按“回合”算
+
+`rounds` 记的是日志里已开的续轮数，所以已花回合是 `rounds + 1`（第一回合随 `goal/created` 就花了）。`max_rounds` 是回合预算而不是续轮预算：`max_rounds = 3` 一共 3 个回合，第 3 个回合结束后 `rounds + 1 = 3 >= 3` → `exhausted`。默认 10 回合，工具上限 50。
+
+### 18.3 驱动点在回合结束
+
+`LlmAgent::_finish_stream()` 收尾（写完 `turn/end`）之后调用 `_goal_after_turn()`：
+
+- 目标不活跃 / 子代理 / 只读代理 / 关闭 `auto_continue` / 命中缓存 → 不驱动；
+- 还有预算 → 追加 `goal/continued`（round = rounds + 1，revision + 1），把续轮提示词塞进 next-step 队列、领取成一条 user 消息、`_start_request()` 立刻开下一回合；
+- 预算用完 → 追加 `goal/ended{reason:"exhausted"}`，不留一个永远没人继续的活跃目标。
+
+续轮提示词是常量（`继续推进目标：{goal}…`），不是拼计数器的字符串：同一段日志跑两次必须得到逐字节相同的提示词，否则日志不足以解释自己。
+
+### 18.4 验证
+
+`g407_goal.py` 两阶段 33 项 0 失败，真实编辑器 + 真实回合循环 + mock provider：
+
+- `main`：初始无目标；空文本 / 0 预算被拒；`goal.start{text,max_rounds:3}` 后 rounds=0、revision=0、next_round=1、提示词带目标文本；`goal.status` 立刻读回同样数字；配好 mock 后 `llm_ask` 一个回合，驱动自己续了两轮（mock 恰好收到 3 次请求），状态变 `exhausted`、rounds=2、turns_used=3、decision=`stop: exhausted`；日志里 1 条 `goal/created`、2 条 `goal/continued`、`goal/ended{reason:"exhausted"}`；随后起第二个目标，`goal.end{reason:"exhausted"}` 被拒（那是驱动器写的词），`goal.end{reason:"blocked"}` 生效。
+- `resume`：**同一个项目、新进程、不配模型、不跑回合**，`goal.status` 仍报 `blocked` 与 `second goal` —— 状态确实只从磁盘日志折叠出来。
+
+同轮回归：`g162` 全权模式（工具面 158、能力位 17，全权下角色策略被绕过、子代理无需批准即可写文件）。

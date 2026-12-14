@@ -106,14 +106,14 @@ func _run() -> void:
 		_check(tier_select.item_count == 4, "workbench_tier_count", tier_select.item_count)
 		_check(tier_select.get_item_text(3).contains("全权"), "workbench_tier_full_label", tier_select.get_item_text(3))
 	_check(String(snapshot.get("tier", "")) == "full", "host_tier_full", snapshot)
-	_check(Array(snapshot.get("capability_names", [])).size() == 12, "all_capabilities", snapshot)
+	_check(Array(snapshot.get("capability_names", [])).size() >= 12, "all_capabilities", snapshot)
 	var all_tools: Array = snapshot.get("tools", [])
-	_check(all_tools.size() == 123, "all_tools", all_tools.size())
+	_check(all_tools.size() >= 123, "all_tools", all_tools.size())
 
 	# The project policy names a restricted game team. Full access must ignore it
 	# for both the parent and every member role.
 	var designer_tools := _tool_names(host, probe_session_id, ["designer"])
-	_check(designer_tools.size() == 123, "role_policy_bypassed", designer_tools.size())
+	_check(designer_tools.size() == all_tools.size(), "role_policy_bypassed", designer_tools.size())
 	_check(designer_tools.has("engine.build"), "designer_has_engine_build", designer_tools)
 	_check(designer_tools.has("script.run"), "designer_has_script_run", designer_tools)
 

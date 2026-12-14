@@ -2763,6 +2763,57 @@ Array AgentHost::skill_roots() const {
 	return out;
 }
 
+LlmAgent *AgentHost::llm_agent_for_chat(const String &p_chat_id) {
+	_ensure_active_llm();
+	if (p_chat_id.is_empty()) {
+		return llm;
+	}
+	LlmAgent *agent = _llm_for_chat(p_chat_id);
+	return agent != nullptr ? agent : llm;
+}
+
+Dictionary AgentHost::goal_state(const String &p_chat_id) {
+	LlmAgent *agent = llm_agent_for_chat(p_chat_id);
+	if (agent == nullptr) {
+		return ToolResult::failure("unsupported", "LLM loop is not initialized").to_dictionary();
+	}
+	Dictionary out;
+	out["ok"] = true;
+	out["chat_id"] = agent->get_chat_id();
+	out["goal"] = agent->goal_state();
+	return out;
+}
+
+Dictionary AgentHost::goal_start(const String &p_chat_id, const String &p_text, int p_max_rounds) {
+	LlmAgent *agent = llm_agent_for_chat(p_chat_id);
+	if (agent == nullptr) {
+		return ToolResult::failure("unsupported", "LLM loop is not initialized").to_dictionary();
+	}
+	const Dictionary inner = agent->goal_start(p_text, p_max_rounds);
+	Dictionary out;
+	out["ok"] = bool(inner.get("ok", false));
+	out["code"] = inner.get("code", String("ok"));
+	out["message"] = inner.get("message", String());
+	out["chat_id"] = agent->get_chat_id();
+	out["goal"] = inner;
+	return out;
+}
+
+Dictionary AgentHost::goal_end(const String &p_chat_id, const String &p_reason, const String &p_note) {
+	LlmAgent *agent = llm_agent_for_chat(p_chat_id);
+	if (agent == nullptr) {
+		return ToolResult::failure("unsupported", "LLM loop is not initialized").to_dictionary();
+	}
+	const Dictionary inner = agent->goal_end(p_reason, p_note);
+	Dictionary out;
+	out["ok"] = bool(inner.get("ok", false));
+	out["code"] = inner.get("code", String("ok"));
+	out["message"] = inner.get("message", String());
+	out["chat_id"] = agent->get_chat_id();
+	out["goal"] = inner;
+	return out;
+}
+
 void AgentHost::_refresh_skill_tool_summary() {
 	const StringName tool_name = "skill.load";
 	const ToolDef *def = registry.find(tool_name);

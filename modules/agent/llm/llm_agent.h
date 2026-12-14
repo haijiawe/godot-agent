@@ -104,6 +104,13 @@ public:
 	// into the parent. Used by the host's real fork path (new chat, new log).
 	void note_fork(const String &p_parent_chat, int p_message_index);
 
+	// Goal state for this chat. The three `goal/*` rows in the journal are the
+	// state, so every entry point below re-folds the log instead of trusting a
+	// member: a restart resumes from the same file the driver reads.
+	Dictionary goal_state() const;
+	Dictionary goal_start(const String &p_text, int p_max_rounds);
+	Dictionary goal_end(const String &p_reason, const String &p_note);
+
 	bool is_busy() const { return phase == PHASE_STREAMING || phase == PHASE_WAITING_APPROVAL; }
 	String phase_name() const;
 	uint64_t get_revision() const { return revision; }
@@ -111,6 +118,9 @@ public:
 private:
 	void _clear_state();
 	void _journal(const String &p_type, const Dictionary &p_data = Dictionary());
+	// The goal driver: after a turn closes, append the next round and start it,
+	// or record why the goal stopped. Returns true when a round was opened.
+	bool _goal_after_turn(bool p_served_from_cache);
 	void _journal_repair_notice();
 	void _initialize_journal();
 	void _restore_inbox_from_journal();

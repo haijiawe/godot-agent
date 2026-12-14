@@ -402,6 +402,13 @@ public:
 	Dictionary skills_status();
 	Dictionary skills_reload();
 	Array skill_roots() const;
+
+	// Goal state is per chat: the rows live in that chat's journal, and the turn
+	// loop of that chat is what continues them.
+	LlmAgent *llm_agent_for_chat(const String &p_chat_id);
+	Dictionary goal_state(const String &p_chat_id);
+	Dictionary goal_start(const String &p_chat_id, const String &p_text, int p_max_rounds);
+	Dictionary goal_end(const String &p_chat_id, const String &p_reason, const String &p_note);
 	// dsh ui-deliverables recognizes a produced file by what the call declared,
 	// not by its name: a diff card, or a card whose kind is "edit". The projection
 	// layer needs that declaration to decide which tool cards carry locations, so

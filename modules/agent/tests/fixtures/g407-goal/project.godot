@@ -1,0 +1,11 @@
+; G407 goal fixture. Headless editor only, no rendering dependency.
+config_version=5
+
+[application]
+
+config/name="G407 Goal"
+config/features=PackedStringArray("4.4")
+
+[editor_plugins]
+
+enabled=PackedStringArray("res://addons/g407_probe/plugin.cfg")

@@ -1,0 +1,55 @@
+# Goal state: "keep going until this is done", bounded by a turn budget.
+schema = 1
+
+[[tool]]
+name = "goal.start"
+summary = "Set the goal for this chat and let the turn loop continue toward it on its own: after each turn ends another round starts with a continuation prompt, up to max_rounds turns, until the goal is ended"
+capability = "goal.write"
+tier = "T2"
+thread = "main"
+header = "goal/goal_tools.h"
+impl = "tool_goal_start"
+
+[[tool.params]]
+name = "text"
+type = "string"
+required = true
+description = "What to keep working on, in the operator's words"
+
+[[tool.params]]
+name = "max_rounds"
+type = "int"
+default = 10
+min = 1
+max = 50
+description = "Turn budget, counting the turn that started the goal"
+
+[[tool]]
+name = "goal.status"
+summary = "Read the live goal of this chat: text, status, turns used against the budget, revision and whether the loop will open another round"
+capability = "workspace.read"
+tier = "T1"
+thread = "main"
+header = "goal/goal_tools.h"
+impl = "tool_goal_status"
+
+[[tool]]
+name = "goal.end"
+summary = "End the live goal of this chat with a reason, which stops the continuation loop"
+capability = "goal.write"
+tier = "T2"
+thread = "main"
+header = "goal/goal_tools.h"
+impl = "tool_goal_end"
+
+[[tool.params]]
+name = "reason"
+type = "string"
+default = "complete"
+description = "complete when the work is done, blocked when something outside the loop stops it, cancelled when the operator changed their mind"
+
+[[tool.params]]
+name = "note"
+type = "string"
+default = ""
+description = "One line explaining the reason; kept in the log"

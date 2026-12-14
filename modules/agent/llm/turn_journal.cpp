@@ -459,6 +459,7 @@ bool TurnJournal::_known_event_type(const String &p_type) {
 		"step/end", "turn/start", "turn/end", "request/header", "request/start",
 		"llm/call", "error", "hook/rewrite", "hook/failed", "hook_recursion",
 		"context/compacted", "context/runtime", "agent/inbox", "agent/goal",
+		"goal/created", "goal/continued", "goal/ended",
 		"agent/schedule", "compaction/summary", nullptr
 	};
 	for (int i = 0; types[i] != nullptr; i++) {

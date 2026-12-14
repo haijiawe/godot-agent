@@ -15,6 +15,7 @@
 #include "engine/engine_tools.h"
 #include "exec/exec_tools.h"
 #include "font/font_tools.h"
+#include "goal/goal_tools.h"
 #include "llm/subagent_tools.h"
 #include "localization/localization_tools.h"
 #include "logs/log_tools.h"
@@ -1295,6 +1296,44 @@ void register_g0_tools(ToolRegistry &r_registry) {
 			ParamSpec("paths", ParamType::ARRAY_STRING, true),
 		};
 		def.fn = tool_git_commit;
+		r_registry.add(def);
+	}
+	{
+		ToolDef def;
+		def.name = "goal.start";
+		def.summary = "Set the goal for this chat and let the turn loop continue toward it on its own: after each turn ends another round starts with a continuation prompt, up to max_rounds turns, until the goal is ended";
+		def.capability = "goal.write";
+		def.tier = "T2";
+		def.thread = "main";
+		def.params = {
+			ParamSpec("text", ParamType::STRING, true).with_description("What to keep working on, in the operator's words"),
+			ParamSpec("max_rounds", ParamType::INT, false).with_default(10).with_range(1, 50).with_description("Turn budget, counting the turn that started the goal"),
+		};
+		def.fn = tool_goal_start;
+		r_registry.add(def);
+	}
+	{
+		ToolDef def;
+		def.name = "goal.status";
+		def.summary = "Read the live goal of this chat: text, status, turns used against the budget, revision and whether the loop will open another round";
+		def.capability = "workspace.read";
+		def.tier = "T1";
+		def.thread = "main";
+		def.fn = tool_goal_status;
+		r_registry.add(def);
+	}
+	{
+		ToolDef def;
+		def.name = "goal.end";
+		def.summary = "End the live goal of this chat with a reason, which stops the continuation loop";
+		def.capability = "goal.write";
+		def.tier = "T2";
+		def.thread = "main";
+		def.params = {
+			ParamSpec("reason", ParamType::STRING, false).with_default("complete").with_description("complete when the work is done, blocked when something outside the loop stops it, cancelled when the operator changed their mind"),
+			ParamSpec("note", ParamType::STRING, false).with_default("").with_description("One line explaining the reason; kept in the log"),
+		};
+		def.fn = tool_goal_end;
 		r_registry.add(def);
 	}
 	{

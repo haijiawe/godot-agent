@@ -13,6 +13,7 @@
 #include "core/object/worker_thread_pool.h"
 #include "llm/llm_cache.h"
 #include "llm/llm_providers.h"
+#include "goal/goal_model.h"
 #include "project/acceptance.h"
 #include "visual/execution_presentation.h"
 
@@ -2714,6 +2715,133 @@ void LlmAgent::note_fork(const String &p_parent_chat, int p_message_index) {
 	_journal("session/fork", event);
 }
 
+namespace {
+
+// The live goal folded out of this chat's journal.
+Goal _fold_goal(const TurnJournal &p_journal, bool &r_found) {
+	r_found = false;
+	// 4000 is the journal's own record cap, so this reads every goal row a
+	// session can hold without needing a second index.
+	return goal_fold(p_journal.events(4000, 0), r_found);
+}
+
+Dictionary _goal_to_dict(const Goal &p_goal, bool p_present) {
+	Dictionary out;
+	out["present"] = p_present;
+	if (!p_present) {
+		return out;
+	}
+	const GoalDecision decision = goal_next_action(p_goal);
+	out["id"] = p_goal.id;
+	out["text"] = p_goal.text;
+	out["status"] = goal_status_name(p_goal.status);
+	out["max_rounds"] = p_goal.max_rounds;
+	out["rounds"] = p_goal.rounds;
+	out["turns_used"] = p_goal.rounds + 1;
+	out["revision"] = int(p_goal.revision);
+	out["summary"] = goal_describe(p_goal);
+	out["decision"] = goal_decision_name(decision);
+	if (decision.keep_going) {
+		out["next_round"] = decision.round;
+		out["prompt"] = goal_continuation_prompt(p_goal);
+	} else {
+		out["stop_reason"] = goal_stop_reason_name(decision.stop_reason);
+	}
+	return out;
+}
+
+} // namespace
+
+Dictionary LlmAgent::goal_state() const {
+	bool found = false;
+	const Goal goal = _fold_goal(journal, found);
+	return _goal_to_dict(goal, found);
+}
+
+Dictionary LlmAgent::goal_start(const String &p_text, int p_max_rounds) {
+	Goal goal = goal_new(
+			"g" + itos(int64_t(Time::get_singleton()->get_unix_time_from_system())) + "_" + itos(journal.size() + 1),
+			p_text, p_max_rounds);
+	String error;
+	if (!goal_validate(goal, error)) {
+		Dictionary out;
+		out["ok"] = false;
+		out["code"] = "goal_invalid";
+		out["message"] = error;
+		return out;
+	}
+	// A newer goal supersedes the old one: the fold takes the most recent
+	// `goal/created`, so the previous goal simply stops being live.
+	journal.append("goal/created", goal_created_payload(goal), 0, 0);
+	Dictionary out = _goal_to_dict(goal, true);
+	out["ok"] = true;
+	revision++;
+	return out;
+}
+
+Dictionary LlmAgent::goal_end(const String &p_reason, const String &p_note) {
+	bool found = false;
+	Goal goal = _fold_goal(journal, found);
+	Dictionary out;
+	if (!found) {
+		out["ok"] = false;
+		out["code"] = "goal_missing";
+		out["message"] = "no goal exists in this chat";
+		return out;
+	}
+	GoalStopReason reason = GoalStopReason::Complete;
+	if (!goal_stop_reason_parse(p_reason, reason)) {
+		out["ok"] = false;
+		out["code"] = "goal_bad_reason";
+		out["message"] = "reason must be complete, blocked or cancelled";
+		return out;
+	}
+	journal.append("goal/ended", goal_ended_payload(goal, reason, p_note), 0, 0);
+	goal.status = goal_status_of(reason);
+	out = _goal_to_dict(goal, true);
+	out["ok"] = true;
+	revision++;
+	return out;
+}
+
+bool LlmAgent::_goal_after_turn(bool p_served_from_cache) {
+	// A subagent or a read-only agent has no goal of its own: the operator's
+	// goal belongs to the chat they typed it into.
+	if (ephemeral || is_read_only() || !config.auto_continue || p_served_from_cache) {
+		return false;
+	}
+	bool found = false;
+	const Goal goal = _fold_goal(journal, found);
+	if (!found || !goal.is_open()) {
+		return false;
+	}
+	const GoalDecision decision = goal_next_action(goal);
+	if (!decision.keep_going) {
+		// The budget is spent: write the row that says so instead of leaving an
+		// active goal nobody will ever continue.
+		journal.append("goal/ended", goal_ended_payload(goal, decision.stop_reason, String()), 0, 0);
+		_journal("agent/goal", goal_ended_payload(goal, decision.stop_reason, String()));
+		revision++;
+		return false;
+	}
+	journal.append("goal/continued", goal_continued_payload(goal, decision.round), 0, 0);
+	_journal("agent/goal", goal_continued_payload(goal, decision.round));
+
+	{
+		std::lock_guard<std::mutex> lock(next_step_mutex);
+		Dictionary message;
+		message["role"] = "user";
+		message["content"] = goal_continuation_prompt(goal);
+		message["goal_round"] = decision.round;
+		message["created_at"] = Time::get_singleton()->get_datetime_string_from_system(true);
+		next_step_queue.push_back(message);
+	}
+	_claim_next_step_input();
+	revision++;
+	_start_request();
+	return true;
+}
+
 Dictionary LlmAgent::retry_failed_tools(const String &p_session_id) {	Dictionary out;
 	if (is_busy()) {
 		out["ok"] = false;
@@ -4666,6 +4794,10 @@ void LlmAgent::_finish_stream() {
 	// the caller can tell "the model stopped on its own" from "we asked it to
 	// stop because the budget ran out".
 	_trace_finish(served_from_cache ? "cache_hit" : "done");
+	// A goal is the operator saying "keep going until this is done", so the turn
+	// end is where the next round is opened. The driver re-folds the log it just
+	// wrote, so a restart between two rounds resumes at the same count.
+	_goal_after_turn(served_from_cache);
 }
 
 String LlmAgent::_truncation_nudge(bool p_empty) const {

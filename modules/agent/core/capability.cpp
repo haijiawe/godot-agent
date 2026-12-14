@@ -28,6 +28,7 @@ const CapabilityInfo CAPABILITIES[] = {
 	{ Capability::MCP_WRITE, "mcp.write" },
 	{ Capability::NET_READ, "net.read" },
 	{ Capability::EXEC_RUN, "exec.run" },
+	{ Capability::GOAL_WRITE, "goal.write" },
 };
 
 const CapabilityInfo *_find_capability(const String &p_name) {
@@ -144,6 +145,9 @@ CapabilitySet CapabilitySet::write() {
 	// Network egress is granted from the write tier up: a strict read-only run
 	// must never be able to send project content out.
 	s.grant(Capability::NET_READ);
+	// The goal tools only write journal rows, but a goal is the operator handing
+	// the loop a spending budget, so it still needs a write-tier session.
+	s.grant(Capability::GOAL_WRITE);
 	s.grant(Capability::SCENE_WRITE);
 	s.grant(Capability::RESOURCE_WRITE);
 	s.grant(Capability::EDITOR_CONTROL);
@@ -163,7 +167,7 @@ CapabilitySet CapabilitySet::danger() {
 
 CapabilitySet CapabilitySet::full() {
 	CapabilitySet s = danger();
-	s.bits = (1u << 16) - 1u;
+	s.bits = (1u << 17) - 1u;
 	return s;
 }
 

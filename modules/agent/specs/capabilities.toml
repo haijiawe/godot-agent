@@ -1,6 +1,6 @@
 schema = 1
 
-# 16 个能力位。名字必须与 engine/modules/agent/core/capability.cpp 完全一致；
+# 17 个能力位。名字必须与 engine/modules/agent/core/capability.cpp 完全一致；
 # tools/gen-tool-specs.py --check 会同时校验这里和 C++ 的 has_name_static()。
 [[capability]]
 name = "workspace.read"
@@ -64,3 +64,7 @@ summary = "Fetch an http(s) URL and read its text"
 [[capability]]
 name = "exec.run"
 summary = "Run a shell command in the project sandbox"
+
+[[capability]]
+name = "goal.write"
+summary = "Set or end the goal of a chat"
