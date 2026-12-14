@@ -51,6 +51,8 @@ TEST_NAME_RE = re.compile(
     r"^(?:g\d+[a-z]?_[a-z0-9_]+|c6_game|harness|real_model_e2e)\.py$"
 )
 FIXTURE_NAME_RE = re.compile(r"^(?:g\d+[a-z]?-[a-z0-9-]+|real-model-project)$")
+# Support files under tests/ that are not probes and therefore carry no milestone.
+TESTS_SUPPORT_FILES = {"run_all.py", "timings.json"}
 EVIDENCE_DIR_RE = re.compile(r"^g\d+[a-z]?$")
 QA_NAME_RE = re.compile(r"^(?:g\d+-[a-z0-9-]+\.json|README\.md)$")
 
@@ -190,6 +192,10 @@ def _layout_errors() -> list[str]:
             if entry.name != "fixtures":
                 errors.append(f"tests: unregistered directory {entry.name}/")
         elif entry.name == "README.md":
+            continue
+        elif entry.name in TESTS_SUPPORT_FILES:
+            # The aggregate runner and the recorded timings are shared support
+            # files, not probes: they do not carry a gMMM milestone number.
             continue
         elif entry.suffix in {".cpp", ".h", ".hpp"}:
             continue

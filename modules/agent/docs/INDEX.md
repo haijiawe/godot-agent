@@ -16,6 +16,12 @@
 > 另见 [304-tool-surface-review.md](304-tool-surface-review.md)：工具面与岗位面复核（重复行为 10 组、真缺口 6 项、网同类工具对比、岗位增删建议），不含代码改动。
 >
 > 另见 [305-g414-tool-roles.md](305-g414-tool-roles.md)：G414 落地记录（三个新工具、四个探针扩展、描述层收敛、`tools`/`security` 两岗、踩坑与遗留）。
+>
+> 另见 [306-test-suite-review.md](306-test-suite-review.md)：`modules/agent/tests` 只读审查（无聚合入口、探针不隔离污染真实 `app_userdata`、19 个工具零覆盖）与后续落地记录。
+>
+> 另见 [307-probe-baseline.md](307-probe-baseline.md)：250 个探针的全量基线（153 过 / 97 红）、四类根因、完整红名单与实测时长表。
+>
+> 另见 [308-editor-write-sync.md](308-editor-write-sync.md)：G275 修「文件已在 Godot 外部被修改」弹窗——进程内写入即时重打编辑器时间戳，进程外写 `project.godot` 静默重载。
 
 ## 全部文档
 

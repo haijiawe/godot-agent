@@ -1,5 +1,7 @@
 #include "workspace/workspace_util.h"
 
+#include "workspace/editor_file_sync.h"
+
 #include "core/config/project_settings.h"
 #include "core/crypto/crypto_core.h"
 #include "core/io/dir_access.h"
@@ -102,6 +104,7 @@ bool write_file_bytes(const String &p_absolute, const Vector<uint8_t> &p_bytes, 
 		r_message = vformat("write failed (error %d)", int(close_err));
 		return false;
 	}
+	note_written_file(p_absolute);
 	return true;
 }
 
@@ -180,6 +183,7 @@ bool replace_file_atomic(const String &p_source_absolute, const String &p_target
 			r_message = vformat("cannot replace file (win32 error %d)", int(GetLastError()));
 			return false;
 		}
+		note_written_file(p_target_absolute);
 		return true;
 	}
 	if (MoveFileW((LPCWSTR)source.get_data(), (LPCWSTR)target.get_data()) == 0) {
@@ -187,6 +191,7 @@ bool replace_file_atomic(const String &p_source_absolute, const String &p_target
 		r_message = vformat("cannot move file into place (win32 error %d)", int(GetLastError()));
 		return false;
 	}
+	note_written_file(p_target_absolute);
 	return true;
 #else
 	// POSIX rename is already an atomic replace.
@@ -196,6 +201,7 @@ bool replace_file_atomic(const String &p_source_absolute, const String &p_target
 		r_message = vformat("cannot move file into place (error %d)", int(err));
 		return false;
 	}
+	note_written_file(p_target_absolute);
 	return true;
 #endif
 }

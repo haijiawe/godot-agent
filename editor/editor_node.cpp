@@ -1704,6 +1704,17 @@ void EditorNode::_scan_external_changes() {
 	}
 
 	if (need_reload) {
+		// A newer project.godot on its own is a settings write, not a conflict:
+		// the editor holds no unsaved copy of it, and agents rewrite it while
+		// working. Asking "reload or ignore?" every time makes the tool look
+		// broken, so reload silently. Scenes keep the modal, because reloading one
+		// can throw away edits made in the editor.
+		if (disk_changed_project && disk_changed_scenes.is_empty()) {
+			disk_changed_project = false;
+			disk_changed_list->clear();
+			_reload_project_settings();
+			return;
+		}
 		callable_mp((Window *)disk_changed, &Window::popup_centered_ratio).call_deferred(0.3);
 	}
 }

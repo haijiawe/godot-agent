@@ -4,6 +4,7 @@
 #include "core/io/dir_access.h"
 #include "core/io/file_access.h"
 #include "sandbox/sandbox.h"
+#include "workspace/editor_file_sync.h"
 #include "workspace/text.h"
 #include "workspace/workspace_util.h"
 
@@ -42,6 +43,8 @@ static bool _write_text_disk(const String &p_absolute, const String &p_text, boo
 		r_message = "write failed with error " + itos(error);
 		return false;
 	}
+	file.unref();
+	note_written_file(p_absolute);
 	return true;
 }
 

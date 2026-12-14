@@ -13,6 +13,7 @@
 #include "core/templates/hash_set.h"
 #include "core/variant/typed_array.h"
 #include "core/variant/variant_utility.h"
+#include "workspace/editor_file_sync.h"
 #ifdef TOOLS_ENABLED
 #include "editor/export/editor_export.h"
 #include "editor/export/editor_export_platform.h"
@@ -132,6 +133,7 @@ bool write_text_file(const String &p_path, const String &p_text, String &r_error
 	}
 	file->store_string(p_text);
 	file->close();
+	note_written_file(p_path);
 	return true;
 }
 

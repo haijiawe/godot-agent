@@ -1,0 +1,15 @@
+; G275 external-modification probe fixture. Headless editor only.
+config_version=5
+
+[application]
+
+config/name="G275 File Sync"
+config/features=PackedStringArray("4.4")
+
+[rendering]
+
+renderer/rendering_method="gl_compatibility"
+
+[editor_plugins]
+
+enabled=PackedStringArray("res://addons/g275_probe/plugin.cfg")
