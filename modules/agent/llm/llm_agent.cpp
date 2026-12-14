@@ -537,9 +537,11 @@ void LlmAgent::prepare_subagent(const String &p_chat_id, bool p_write_enabled, c
 	} else {
 		system_prompt = agent_prompt("你是负责人派出的只读子代理。只处理父代理给出的任务，不能扩大范围。\n"
 									 "只使用本会话中的只读工具；不得声称执行了写入或产生副作用。\n"
+									 "如果任务实际需要改文件、跑构建或跑验收命令而你只有只读工具：不要用只读勘察冒充完成，明确回报“该任务需要写权限（write=true 与 write_tools）”，并列出你已经核实的现状与还差哪一步。\n"
 									 "返回简洁、可核验的结果，并列出你实际观察到的工具证据。",
 				"You are a read-only subagent dispatched by the lead. Handle only the task the parent gave you and do not expand the scope.\n"
 				"Use only read-only tools in this session; never claim a write or side effect.\n"
+				"If the task really needs file edits, a build, or an acceptance command and you only have read tools: do not pass inspection off as completion. Say the task needs write access (write=true plus write_tools), and list what you verified and what is still missing.\n"
 				"Return concise, verifiable results and list the tool evidence you actually observed.");
 	}
 	if (subagent_can_spawn_flag) {

@@ -31,6 +31,8 @@
 
 另见 [312-resume-endpoint-and-handshake-timeout.md](312-resume-endpoint-and-handshake-timeout.md)：g165 的 20 秒静默超时是"恢复的成员用上个进程的端点 + 握手没有独立超时"；`llm_configure` 现在把配置推给运行中的子代理，`LlmStream` 握手独立 8 秒预算；另修 g165 写死文案、g150 只看最后一条 user 的两处假红。
 
+另见 [313-child-write-scope.md](313-child-write-scope.md)：g296 的团队空产出定位到两个真 bug —— `write_paths=["res://.agent/acceptance.json"]` 被补成目录前缀，授权了这个文件却写不了它；路径守卫又把**内容**里的 `res://` 当成第二个写入目标，于是任何引用工程资源的脚本/场景/契约都写不进去。改为"按参数名认目标 + diff 头解析 + 文件级精确匹配"，g159 扩到 102 检查并做过回退补丁的 A/B 对照。
+
 ## 全部文档
 
 | 编号 | 文件 | 一句话 |

@@ -70,6 +70,30 @@ def _last_user(messages: list[dict]) -> str:
     return text
 
 
+def _last_tool_text(messages: list[dict]) -> str:
+    text = ""
+    for message in messages:
+        if message.get("role") == "tool":
+            text = str(message.get("content", ""))
+    return text
+
+
+def _write_file_op(path: str) -> dict:
+    return {
+        "path": path,
+        "content": f"# mentions {MENTIONED_PATH} on purpose\nvalue = 1\n",
+        "overwrite": True,
+        "create_dirs": True,
+    }
+
+
+# G296: a real contract file names the project's own resources inside its body
+# ("scene": "res://breakout/main.tscn"). The probe proves that a write_paths
+# entry naming one file is enough to write that file even when its content
+# mentions paths outside the scope.
+MENTIONED_PATH = "res://forbidden/mention.txt"
+
+
 def _write_op(path: str) -> dict:
     return {
         "operations": [
@@ -95,7 +119,23 @@ class _Handler(BaseHTTPRequestHandler):
         has_tool_result = any(message.get("role") == "tool" for message in messages)
         CALL_SEQ += 1
 
-        if "G159_TEAM_HUMAN_REJECT" in prompt:
+        if "G159_TEAM_FILE_ESCAPE" in prompt:
+            # Scope grants one file; the member writes another one. The write
+            # must still be denied, so the fix above cannot degrade into "any
+            # path passes as long as some argument names a scoped file".
+            payload = _final("g159_fileescape_report") if has_tool_result else _tool_response(
+                f"call_g159_fileescape_{CALL_SEQ}", "workspace_write", _write_file_op("res://g159_out/other.txt")
+            )
+        elif "G159_TEAM_FILE_SCOPE" in prompt:
+            if not has_tool_result:
+                payload = _tool_response(
+                    f"call_g159_filescope_{CALL_SEQ}", "workspace_write", _write_file_op("res://g159_out/only.txt")
+                )
+            elif "changes.keep" in _last_tool_text(messages):
+                payload = _tool_response(f"call_g159_filescope_keep_{CALL_SEQ}", "changes_keep", {})
+            else:
+                payload = _final("g159_filescope_report")
+        elif "G159_TEAM_HUMAN_REJECT" in prompt:
             payload = _final("g159_human_reject_report") if has_tool_result else _tool_response(
                 f"call_g159_human_reject_{CALL_SEQ}", "workspace_batch", _write_op("res://g159_out/human_reject.txt")
             )
@@ -225,6 +265,17 @@ REQUIRED = [
     "traverse_never_pending",
     "traverse_child_report",
     "traverse_file_absent",
+    "fileescape_spawn_ok",
+    "fileescape_never_pending",
+    "fileescape_child_done",
+    "fileescape_file_absent",
+    "fileescape_report",
+    "filescope_spawn_ok",
+    "filescope_pending_present",
+    "filescope_pending_args_content",
+    "filescope_child_done",
+    "filescope_file_content",
+    "filescope_report",
     "team_report_ok",
     "team_report_write_member",
     "team_report_rejected_member",

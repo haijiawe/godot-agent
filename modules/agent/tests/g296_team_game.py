@@ -121,8 +121,21 @@ def run(engine: V2Engine, brief: str, timeout: float, approve_grace: float) -> d
     main_approvals = 0
     fallback_approvals = 0
     last: dict = {}
+    stalls = 0
     while time.monotonic() < deadline:
-        snap = state(engine)
+        try:
+            snap = state(engine)
+        except (TimeoutError, OSError) as exc:
+            # The bridge answers one request at a time, and a long tool call
+            # (exec.run on a whole build) keeps the editor busy past the socket
+            # timeout. Treat that as "still working", not as a probe failure.
+            stalls += 1
+            if stalls >= 8:
+                raise RuntimeError(f"editor stopped answering the bridge: {exc}") from exc
+            print(f"SNAPSHOT_RETRY {stalls} {exc}", flush=True)
+            time.sleep(1.0)
+            continue
+        stalls = 0
         last = snap.get("llm", {}) if isinstance(snap, dict) else {}
         if not isinstance(last, dict):
             last = {}
@@ -130,7 +143,14 @@ def run(engine: V2Engine, brief: str, timeout: float, approve_grace: float) -> d
         pending = last.get("pending_approval", {})
         if pending:
             print(f"APPROVE_MAIN {pending.get('tool', '?')}", flush=True)
-            ui(engine, {"action": "approve", "chat_id": chat_id, "remember": False})
+            try:
+                ui(engine, {"action": "approve", "chat_id": chat_id, "remember": False})
+            except (TimeoutError, OSError) as exc:
+                # The click is queued even when the reply is late; retrying the
+                # same approval is harmless (the host ignores an empty tray).
+                print(f"APPROVE_MAIN_RETRY {exc}", flush=True)
+                time.sleep(1.0)
+                continue
             main_approvals += 1
             time.sleep(0.2)
             continue
@@ -151,7 +171,12 @@ def run(engine: V2Engine, brief: str, timeout: float, approve_grace: float) -> d
                     # Human fallback: the operator sees a stalled write and signs
                     # it. A lead that approves its own team is recorded separately
                     # through `last_approval_actor` / writes_approved.
-                    reply = raw(engine, "agent.team", {"action": "approve", "child_id": cid, "approve": True})
+                    try:
+                        reply = raw(engine, "agent.team", {"action": "approve", "child_id": cid, "approve": True})
+                    except (TimeoutError, OSError) as exc:
+                        print(f"HUMAN_FALLBACK_RETRY {cid} {exc}", flush=True)
+                        time.sleep(1.0)
+                        continue
                     print(f"HUMAN_FALLBACK_APPROVE {cid} {tool} ok={reply.get('ok')} "
                           f"code={reply.get('code', '')} waited={waited:.1f}s", flush=True)
                     fallback_approvals += 1

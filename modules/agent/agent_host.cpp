@@ -301,66 +301,149 @@ bool _path_inside_write_scope(const String &p_path, const Array &p_scope) {
 		if (p_scope[i].get_type() != Variant::STRING) {
 			continue;
 		}
-		if (normalized_path.begins_with(_normalize_write_prefix(String(p_scope[i])))) {
+		const String scope_path = String(p_scope[i]).strip_edges().replace("\\", "/");
+		// G296: a scope entry may name exactly one file. The lead grants
+		// write_paths=["res://.agent/acceptance.json"] to allow that file and
+		// nothing else, but the prefix form always appended "/", so the granted
+		// file itself never matched its own scope and every write was denied.
+		if (normalized_path == scope_path) {
+			return true;
+		}
+		if (normalized_path.begins_with(_normalize_write_prefix(scope_path))) {
 			return true;
 		}
 	}
 	return false;
 }
 
-bool _args_inside_write_scope(const Variant &p_value, const Array &p_scope, String &r_bad_path) {
-	if (p_value.get_type() == Variant::STRING) {
-		const String text = String(p_value);
-		int cursor = 0;
-		while (cursor < text.length()) {
-			const int res_at = text.find("res://", cursor);
-			const int user_at = text.find("user://", cursor);
-			int start = -1;
-			if (res_at >= 0 && user_at >= 0) {
-				start = MIN(res_at, user_at);
-			} else if (res_at >= 0) {
-				start = res_at;
-			} else if (user_at >= 0) {
-				start = user_at;
-			}
-			if (start < 0) {
-				break;
-			}
-			int end = start;
-			while (end < text.length()) {
-				const char32_t c = text[end];
-				if (c == ' ' || c == '\t' || c == '\r' || c == '\n' || c == '"' ||
-						c == '\'' || c == ')' || c == ']' || c == '}' || c == ',' || c == ';') {
-					break;
-				}
-				end++;
-			}
-			const String token = text.substr(start, end - start);
-			if (!_path_inside_write_scope(token, p_scope)) {
-				r_bad_path = token;
-				return false;
-			}
-			cursor = MAX(end, start + 1);
-		}
+// G296: write_paths describes which files a child may write. It is not a rule
+// about every `res://` string an argument happens to contain. The old version
+// scanned the whole argument dictionary, so
+// workspace.write(path="res://.agent/acceptance.json",
+//                 content="{... \"scene\": \"res://breakout/main.tscn\" ...}")
+// came back as "tool arguments are outside the child write-path scope": the
+// member could not write the scene, the script, or an acceptance contract that
+// names any other file of the same project - it could not do the job at all.
+// Only arguments that name a file are checked now; content arguments are opaque.
+bool _is_write_target_arg(const String &p_key) {
+	const String key = p_key.to_lower();
+	if (key == "path" || key == "paths" || key == "file" || key == "files" ||
+			key == "dir" || key == "directory" || key == "folder" ||
+			key == "from" || key == "to" || key == "target" ||
+			key == "output" || key == "save_to") {
 		return true;
+	}
+	return key.ends_with("_path") || key.ends_with("_paths") || key.ends_with("_file") || key.ends_with("_dir");
+}
+
+void _collect_write_target_values(const Variant &p_value, Vector<String> &r_paths) {
+	if (p_value.get_type() == Variant::STRING) {
+		const String text = String(p_value).strip_edges();
+		if (!text.is_empty()) {
+			r_paths.push_back(text);
+		}
+		return;
 	}
 	if (p_value.get_type() == Variant::ARRAY) {
 		const Array array = p_value;
 		for (int i = 0; i < array.size(); i++) {
-			if (!_args_inside_write_scope(array[i], p_scope, r_bad_path)) {
-				return false;
-			}
+			_collect_write_target_values(array[i], r_paths);
 		}
-		return true;
 	}
-	if (p_value.get_type() == Variant::DICTIONARY) {
-		const Dictionary dictionary = p_value;
-		for (const KeyValue<Variant, Variant> &E : dictionary) {
-			if (!_args_inside_write_scope(E.value, p_scope, r_bad_path)) {
-				return false;
+}
+
+void _collect_write_targets(const Variant &p_value, Vector<String> &r_paths) {
+	if (p_value.get_type() != Variant::DICTIONARY) {
+		return;
+	}
+	const Dictionary dictionary = p_value;
+	for (const KeyValue<Variant, Variant> &E : dictionary) {
+		if (E.key.get_type() != Variant::STRING) {
+			continue;
+		}
+		if (_is_write_target_arg(String(E.key))) {
+			_collect_write_target_values(E.value, r_paths);
+			continue;
+		}
+		// workspace.batch / scene.mutate style payloads keep their targets in
+		// nested objects, so descend by key name instead of by string content.
+		if (E.value.get_type() == Variant::DICTIONARY) {
+			_collect_write_targets(E.value, r_paths);
+		} else if (E.value.get_type() == Variant::ARRAY) {
+			const Array array = E.value;
+			for (int i = 0; i < array.size(); i++) {
+				_collect_write_targets(array[i], r_paths);
 			}
 		}
-		return true;
+	}
+}
+
+void _collect_patch_targets(const String &p_patch, Vector<String> &r_paths) {
+	// workspace.apply_patch names its files in the diff headers, not in an
+	// argument, so the payload is the only place where the real targets exist.
+	const Vector<String> lines = p_patch.split("\n");
+	const char *prefixes[5] = { "*** Update File:", "*** Add File:", "*** Delete File:", "+++ ", "--- " };
+	for (int i = 0; i < lines.size(); i++) {
+		const String line = lines[i].strip_edges();
+		for (int p = 0; p < 5; p++) {
+			const String prefix = prefixes[p];
+			if (!line.begins_with(prefix)) {
+				continue;
+			}
+			String target = line.substr(prefix.length()).strip_edges();
+			if (target.begins_with("a/") || target.begins_with("b/")) {
+				target = target.substr(2);
+			}
+			if (target.begins_with("res://") || target.begins_with("user://")) {
+				r_paths.push_back(target);
+			}
+		}
+	}
+}
+
+bool _path_tokens_inside_write_scope(const String &p_text, const Array &p_scope, String &r_bad_path) {
+	int cursor = 0;
+	while (cursor < p_text.length()) {
+		const int res_at = p_text.find("res://", cursor);
+		const int user_at = p_text.find("user://", cursor);
+		int start = -1;
+		if (res_at >= 0 && user_at >= 0) {
+			start = MIN(res_at, user_at);
+		} else if (res_at >= 0) {
+			start = res_at;
+		} else if (user_at >= 0) {
+			start = user_at;
+		}
+		if (start < 0) {
+			break;
+		}
+		int end = start;
+		while (end < p_text.length()) {
+			const char32_t c = p_text[end];
+			if (c == ' ' || c == '\t' || c == '\r' || c == '\n' || c == '"' ||
+					c == '\'' || c == ')' || c == ']' || c == '}' || c == ',' || c == ';') {
+				break;
+			}
+			end++;
+		}
+		const String token = p_text.substr(start, end - start);
+		if (!_path_inside_write_scope(token, p_scope)) {
+			r_bad_path = token;
+			return false;
+		}
+		cursor = MAX(end, start + 1);
+	}
+	return true;
+}
+
+bool _targets_inside_write_scope(const Vector<String> &p_targets, const Array &p_scope, String &r_bad_path) {
+	for (int i = 0; i < p_targets.size(); i++) {
+		// A target without a res:// or user:// token is outside the scoped
+		// namespace (an absolute OS path, or a project-relative one); the
+		// workspace sandbox owns those, not write_paths.
+		if (!_path_tokens_inside_write_scope(p_targets[i], p_scope, r_bad_path)) {
+			return false;
+		}
 	}
 	return true;
 }
@@ -6424,6 +6507,13 @@ Dictionary AgentHost::llm_subagent_spawn(const String &p_chat_id, const String &
 	if (p_write_enabled) {
 		out["write_tools"] = normalized_write_tools;
 		out["write_paths"] = normalized_write_paths;
+	} else {
+		// g296: the lead handed an implementation task to a read-only member, the
+		// member inspected the files and reported "done", and nothing was ever
+		// written. Put the reminder where the lead actually reads it - the spawn
+		// result - instead of trusting the brief alone.
+		out["write_hint"] = agent_prompt("这个成员是只读的：如果任务的完成标准需要改文件、跑构建或跑验收命令，只读勘察不算完成，需要用 write=true 加 write_tools 重新派这个任务。",
+				"This member is read-only: if the task's definition of done needs file edits, a build, or an acceptance command, inspection alone does not complete it. Dispatch the task again with write=true plus write_tools.");
 	}
 	out["team_member"] = team_lead;
 	out["max_steps"] = p_max_steps;
@@ -6434,7 +6524,11 @@ Dictionary AgentHost::llm_subagent_spawn(const String &p_chat_id, const String &
 	}
 	out["status"] = "running";
 	out["display_task"] = sub->display_task;
-	out["message"] = "subagent started; call agent.wait with this child_id until done is true";
+	out["message"] = p_write_enabled
+			? String("subagent started; call agent.wait with this child_id until done is true")
+			: String("subagent started read-only; call agent.wait with this child_id until done is true") +
+					agent_prompt("；如果这个任务的完成标准需要写文件，只读结果不算完成，要用 write=true 重派。",
+							"; if the definition of done needs file edits, a read-only result is not completion - dispatch again with write=true.");
 	return out;
 }
 
@@ -8194,8 +8288,13 @@ ToolResult AgentHost::_call_tool_in_session(const String &p_session_id, const St
 			return ToolResult::failure(err::POLICY_DENIED, "tool is outside the child write-tool scope", data);
 		}
 		if (!child->write_paths.is_empty()) {
+			Vector<String> targets;
+			_collect_write_targets(p_args, targets);
+			if (String(p_name) == "workspace.apply_patch") {
+				_collect_patch_targets(String(p_args.get("patch", String())), targets);
+			}
 			String bad_path;
-			if (!_args_inside_write_scope(p_args, child->write_paths, bad_path)) {
+			if (!_targets_inside_write_scope(targets, child->write_paths, bad_path)) {
 				Dictionary data;
 				data["tool"] = String(p_name);
 				data["path"] = bad_path;

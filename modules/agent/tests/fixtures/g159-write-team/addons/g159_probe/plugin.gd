@@ -98,7 +98,7 @@ func _spawn_write(host, role: String, task: String, tools: Array, paths: Array) 
 		"write_tools": tools,
 		"write_paths": paths,
 	}]
-	return host.llm_team_spawn(probe_chat_id, probe_session_id, tasks, 3, 30000)
+	return host.llm_team_spawn(probe_chat_id, probe_session_id, tasks, 5, 30000)
 
 
 func _call_team_raw(host, args: Dictionary, dry_run: bool = true) -> Dictionary:
@@ -380,6 +380,57 @@ func _run() -> void:
 	_check(_pending_of(traverse_done).is_empty(), "traverse_never_pending", traverse_done)
 	_check(String(traverse_done.get("text", "")).contains("g159_traverse_report"), "traverse_child_report", traverse_done)
 	_check(not FileAccess.file_exists("res://forbidden/traverse.txt"), "traverse_file_absent")
+
+	# --- file-level scope: one granted file, content mentions other paths ---
+	# G296: the lead grants write_paths=["res://g159_out/only.txt"] and the
+	# member writes exactly that file with a body that mentions another project
+	# path. Both used to fail: the prefix check turned a file grant into
+	# "res://g159_out/only.txt/", and the scope scan read the content string as a
+	# second target. A team that cannot write a scene, a script or an acceptance
+	# contract that names its own resources cannot do the job at all.
+	var filescope_spawn := _spawn_write(host, "engine-core", "G159_TEAM_FILE_SCOPE 单文件授权写入",
+			["workspace.write"], ["res://g159_out/only.txt"])
+	_check(bool(filescope_spawn.get("ok", false)), "filescope_spawn_ok", filescope_spawn)
+	var filescope_id := _first_child_id(filescope_spawn.get("started", []))
+	var filescope_pending := await _wait_child(host, filescope_id, true)
+	var filescope_pending_write: Dictionary = filescope_pending.get("pending_write", {})
+	_check(not filescope_pending_write.is_empty(), "filescope_pending_present", filescope_pending)
+	_check(JSON.stringify(filescope_pending_write.get("args", {})).contains("res://forbidden/mention.txt"),
+			"filescope_pending_args_content", filescope_pending_write)
+	await _call_team_raw(host, {"action": "approve", "child_id": filescope_id, "approve": true}, false)
+	# workspace.write stages the file; the member then has to call changes.keep,
+	# which is itself a child write and stops for a second approval.
+	for i in range(240):
+		await get_tree().create_timer(0.05).timeout
+		var keep_child := _find_child(host.llm_subagents(probe_chat_id), filescope_id)
+		if keep_child.is_empty():
+			break
+		var keep_pending_write := _pending_of(keep_child)
+		if String(keep_pending_write.get("tool", "")) == "changes.keep":
+			await _call_team_raw(host, {"action": "approve", "child_id": filescope_id, "approve": true}, false)
+			break
+		if String(keep_child.get("status", "")) != "running":
+			break
+	var filescope_done := await _wait_child(host, filescope_id, false)
+	_check(not filescope_done.is_empty() and String(filescope_done.get("status", "")) == "done",
+			"filescope_child_done", filescope_done)
+	_check(FileAccess.get_file_as_string("res://g159_out/only.txt").contains("res://forbidden/mention.txt"),
+			"filescope_file_content", FileAccess.get_file_as_string("res://g159_out/only.txt"))
+	_check(String(filescope_done.get("text", "")).contains("g159_filescope_report"),
+			"filescope_report", filescope_done)
+
+	# --- file-level scope still denies a different file -------------------
+	var fileescape_spawn := _spawn_write(host, "engine-core", "G159_TEAM_FILE_ESCAPE 单文件越界",
+			["workspace.write"], ["res://g159_out/only.txt"])
+	_check(bool(fileescape_spawn.get("ok", false)), "fileescape_spawn_ok", fileescape_spawn)
+	var fileescape_id := _first_child_id(fileescape_spawn.get("started", []))
+	var fileescape_done := await _wait_child(host, fileescape_id, false)
+	_check(_pending_of(fileescape_done).is_empty(), "fileescape_never_pending", fileescape_done)
+	_check(not fileescape_done.is_empty() and String(fileescape_done.get("status", "")) == "done",
+			"fileescape_child_done", fileescape_done)
+	_check(not FileAccess.file_exists("res://g159_out/other.txt"), "fileescape_file_absent")
+	_check(String(fileescape_done.get("text", "")).contains("g159_fileescape_report"),
+			"fileescape_report", fileescape_done)
 
 	# --- report and UI after completion --------------------------------
 	var final_report: Dictionary = host.llm_team_report(probe_chat_id)
