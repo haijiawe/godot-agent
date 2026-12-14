@@ -1,0 +1,11 @@
+; G410 playbook fixture. Headless editor: the playbooks are text and a registry.
+config_version=5
+
+[application]
+
+config/name="G410 Playbooks"
+config/features=PackedStringArray("4.4")
+
+[editor_plugins]
+
+enabled=PackedStringArray("res://addons/g410_probe/plugin.cfg")

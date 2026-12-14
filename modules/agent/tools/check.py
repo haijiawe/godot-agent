@@ -23,6 +23,9 @@ ROOT_DIRS = {
     "docs",
     "examples",
     "patches",
+    # Markdown-only: the reviewable playbook sources compiled into
+    # playbook/playbook_builtin.cpp.
+    "playbooks",
     "qa",
     "specs",
     "tests",
@@ -167,7 +170,7 @@ def main() -> int:
     if result.returncode != 0:
         return result.returncode
 
-    print("[3/4] team scopes")
+    print("[3/5] team scopes")
     result = subprocess.run(
         [sys.executable, str(ROOT / "tools" / "check-team-scopes.py")],
         cwd=ROOT,
@@ -175,7 +178,31 @@ def main() -> int:
     if result.returncode != 0:
         return result.returncode
 
-    print("[4/4] python syntax")
+    print("[4/5] playbooks")
+    # The compiled table must match the Markdown sources: a stale table means the
+    # model reads a procedure the author already replaced.
+    import importlib.util
+
+    spec = importlib.util.spec_from_file_location(
+        "gen_playbooks", str(ROOT / "tools" / "gen-playbooks.py")
+    )
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    rendered = module.render()
+    target = ROOT / "playbook" / "playbook_builtin.cpp"
+    if not target.exists():
+        print("playbooks: FAIL playbook/playbook_builtin.cpp is missing", file=sys.stderr)
+        return 1
+    if target.read_text(encoding="utf-8") != rendered:
+        print(
+            "playbooks: FAIL playbook_builtin.cpp is stale; run python tools/gen-playbooks.py",
+            file=sys.stderr,
+        )
+        return 1
+    count = len(list((ROOT / "playbooks").glob("*.md")))
+    print(f"playbooks: OK ({count} builtin)")
+
+    print("[5/5] python syntax")
     files = sorted((ROOT / "tools").glob("*.py")) + sorted((ROOT / "tests").glob("*.py"))
     for path in files:
         try:

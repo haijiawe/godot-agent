@@ -23,6 +23,7 @@
 #include "material/material_tools.h"
 #include "material/shader_tools.h"
 #include "net/net_fetch.h"
+#include "playbook/playbook_tools.h"
 #include "project/project_tools.h"
 #include "resource/canvas_tools.h"
 #include "resource/resource_mutate_tools.h"
@@ -1512,6 +1513,50 @@ void register_g0_tools(ToolRegistry &r_registry) {
 			ParamSpec("timeout_sec", ParamType::INT, false).with_default(30).with_range(5, 60),
 		};
 		def.fn = tool_net_fetch;
+		r_registry.add(def);
+	}
+	{
+		ToolDef def;
+		def.name = "playbook.list";
+		def.summary = "List the shipped and project playbooks (name, title, one-line summary, when to load it), optionally filtered by role or substring";
+		def.capability = "workspace.read";
+		def.tier = "T1";
+		def.parallel_safe = true;
+		def.thread = "main";
+		def.params = {
+			ParamSpec("role", ParamType::STRING, false).with_default("").with_description("Team role, e.g. \"qa\"; playbooks that name no role apply to everyone"),
+			ParamSpec("query", ParamType::STRING, false).with_default("").with_description("Case-insensitive substring over name, title, summary and when"),
+			ParamSpec("limit", ParamType::INT, false).with_default(24).with_range(1, 64),
+		};
+		def.fn = tool_playbook_list;
+		r_registry.add(def);
+	}
+	{
+		ToolDef def;
+		def.name = "playbook.load";
+		def.summary = "Load one playbook's procedure text verbatim; this is what makes the agent work like a domain expert instead of guessing";
+		def.capability = "workspace.read";
+		def.tier = "T1";
+		def.parallel_safe = true;
+		def.thread = "main";
+		def.params = {
+			ParamSpec("name", ParamType::STRING, true).with_description("Playbook slug from playbook.list, e.g. \"runtime-verification\""),
+		};
+		def.fn = tool_playbook_load;
+		r_registry.add(def);
+	}
+	{
+		ToolDef def;
+		def.name = "playbook.check";
+		def.summary = "Verify playbooks against the live tool registry and the active team policy: every named tool must exist, every named role must be defined";
+		def.capability = "workspace.read";
+		def.tier = "T1";
+		def.parallel_safe = true;
+		def.thread = "main";
+		def.params = {
+			ParamSpec("name", ParamType::STRING, false).with_default("").with_description("Check one playbook; empty checks every scanned playbook"),
+		};
+		def.fn = tool_playbook_check;
 		r_registry.add(def);
 	}
 	{

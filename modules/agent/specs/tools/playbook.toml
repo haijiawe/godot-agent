@@ -1,0 +1,64 @@
+# 领域手册（playbook）：把"专家怎么用这套工具"写成可审查、可覆盖、可校验的文件。
+# 内置手册编译进二进制；项目可用 .agent/playbooks/<slug>.md 覆盖同名手册。
+schema = 1
+
+[[tool]]
+name = "playbook.list"
+summary = "List the shipped and project playbooks (name, title, one-line summary, when to load it), optionally filtered by role or substring"
+capability = "workspace.read"
+tier = "T1"
+thread = "main"
+parallel_safe = true
+header = "playbook/playbook_tools.h"
+impl = "tool_playbook_list"
+
+[[tool.params]]
+name = "role"
+type = "string"
+default = ""
+description = "Team role, e.g. \"qa\"; playbooks that name no role apply to everyone"
+
+[[tool.params]]
+name = "query"
+type = "string"
+default = ""
+description = "Case-insensitive substring over name, title, summary and when"
+
+[[tool.params]]
+name = "limit"
+type = "int"
+default = 24
+min = 1
+max = 64
+
+[[tool]]
+name = "playbook.load"
+summary = "Load one playbook's procedure text verbatim; this is what makes the agent work like a domain expert instead of guessing"
+capability = "workspace.read"
+tier = "T1"
+thread = "main"
+parallel_safe = true
+header = "playbook/playbook_tools.h"
+impl = "tool_playbook_load"
+
+[[tool.params]]
+name = "name"
+type = "string"
+required = true
+description = "Playbook slug from playbook.list, e.g. \"runtime-verification\""
+
+[[tool]]
+name = "playbook.check"
+summary = "Verify playbooks against the live tool registry and the active team policy: every named tool must exist, every named role must be defined"
+capability = "workspace.read"
+tier = "T1"
+thread = "main"
+parallel_safe = true
+header = "playbook/playbook_tools.h"
+impl = "tool_playbook_check"
+
+[[tool.params]]
+name = "name"
+type = "string"
+default = ""
+description = "Check one playbook; empty checks every scanned playbook"

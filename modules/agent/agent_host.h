@@ -17,6 +17,7 @@
 #include "llm/llm_agent.h"
 #include "llm/llm_cache.h"
 #include "mcp/mcp_client.h"
+#include "playbook/playbook_scan.h"
 #include "resource/resource_import.h"
 #include "resource/resource_store.h"
 #include "scene/scene_node_store.h"
@@ -203,6 +204,12 @@ class AgentHost : public Object {
 	SkillScan skill_scan_cache;
 	bool skill_scan_valid = false;
 	void _refresh_skill_tool_summary();
+
+	// Last successful playbook scan. The index is folded into the `playbook.load`
+	// description so the model sees which expert procedures exist before spending
+	// a call; the bodies stay on disk (or in the compiled table) until loaded.
+	PlaybookScan playbook_scan_cache;
+	void _refresh_playbook_tool_summary();
 
 	HashMap<String, Dictionary> audit;
 	Vector<String> audit_order;
@@ -406,6 +413,11 @@ public:
 	Dictionary skills_reload();
 	Array skill_roots() const;
 
+	// Domain playbooks: the "how an expert does it" text for a game domain.
+	// Rescanning is cheap and idempotent; the index lands in the tool description.
+	Dictionary playbooks_reload();
+	Array playbook_roots() const;
+
 	// Goal state is per chat: the rows live in that chat's journal, and the turn
 	// loop of that chat is what continues them.
 	LlmAgent *llm_agent_for_chat(const String &p_chat_id);
@@ -424,6 +436,11 @@ public:
 	// expose the registry's capability table instead of letting the UI guess from
 	// tool names. Keys are canonical tool names; values are capability strings.
 	Dictionary tool_capabilities() const;
+	// Read-only views for tools that must verify a name against the live
+	// authorities: the registry (does this tool exist) and the policy (is this a
+	// real role). Both are cheap and neither lets the caller mutate state.
+	bool has_registered_tool(const StringName &p_name) const { return registry.find(p_name) != nullptr; }
+	const TeamPolicy &get_team_policy() const { return team_policy; }
 	String get_tools_json() const;
 	uint64_t get_tool_cache_generation() const { return tool_cache_generation.load(std::memory_order_acquire); }
 

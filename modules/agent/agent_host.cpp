@@ -1108,6 +1108,9 @@ void AgentHost::initialize() {
 	// The roster is folded into the `skill.load` description during startup so the
 	// first model request already advertises installed skills.
 	skills_reload();
+	// Same reason for playbooks: the shipped procedure index must be visible in
+	// the first model request, not after a discovery round trip.
+	playbooks_reload();
 	if (contract_probe) {
 		register_probe_tools(registry);
 	}
@@ -2957,6 +2960,87 @@ Dictionary AgentHost::skills_reload() {
 
 Dictionary AgentHost::skills_status() {
 	return skills_reload();
+}
+
+namespace {
+
+// One line per playbook, slug first so the model can copy it verbatim into
+// `playbook.load`. Capped because a long index is worse than a short one: the
+// full list is one `playbook.list` call away.
+String _playbook_index_line(const PlaybookScan &p_scan, int p_max) {
+	String text;
+	int shown = 0;
+	for (int i = 0; i < p_scan.books.size() && shown < p_max; i++) {
+		const Playbook &book = p_scan.books[i];
+		if (!text.is_empty()) {
+			text += "; ";
+		}
+		text += book.slug + " — " + book.when;
+		shown++;
+	}
+	if (p_scan.books.size() > shown) {
+		text += vformat("; (+%d more via playbook.list)", p_scan.books.size() - shown);
+	}
+	return text;
+}
+
+} // namespace
+
+void AgentHost::_refresh_playbook_tool_summary() {
+	const StringName tool_name = "playbook.load";
+	const ToolDef *def = registry.find(tool_name);
+	if (def == nullptr) {
+		return;
+	}
+	String base = def->summary;
+	const int marker = base.find(" Available playbooks:");
+	if (marker >= 0) {
+		base = base.substr(0, marker);
+	}
+	const String index = _playbook_index_line(playbook_scan_cache, 10);
+	registry.set_summary(tool_name, index.is_empty() ? base : base + " Available playbooks: " + index);
+	// Asserted by the G410 driver: the index has to be in the description before
+	// the first request, not only after a discovery call.
+	print_line(vformat("AGENT_PLAYBOOK_INDEX_LEN=%d", (base + " Available playbooks: " + index).length()));
+}
+
+Dictionary AgentHost::playbooks_reload() {
+	playbook_scan_cache = scan_playbooks(default_playbook_roots(project_root));
+	_refresh_playbook_tool_summary();
+	_invalidate_tool_cache();
+
+	Array names;
+	for (int i = 0; i < playbook_scan_cache.books.size(); i++) {
+		names.push_back(playbook_scan_cache.books[i].slug);
+	}
+	Array problems;
+	for (int i = 0; i < playbook_scan_cache.problems.size(); i++) {
+		problems.push_back(playbook_scan_cache.problems[i]);
+	}
+	Array overrides;
+	for (int i = 0; i < playbook_scan_cache.overrides.size(); i++) {
+		overrides.push_back(playbook_scan_cache.overrides[i]);
+	}
+	// Printed so a headless probe can assert the shipped set without a tool call,
+	// the same way AGENT_SKILLS_LOADED does for skills.
+	print_line(vformat("AGENT_PLAYBOOKS_LOADED playbooks=%d problems=%d overrides=%d", names.size(), problems.size(), overrides.size()));
+	Dictionary out;
+	out["ok"] = true;
+	out["count"] = names.size();
+	out["names"] = names;
+	out["problems"] = problems;
+	out["overrides"] = overrides;
+	out["roots"] = playbook_roots();
+	return out;
+}
+
+Array AgentHost::playbook_roots() const {
+	const Vector<String> roots = default_playbook_roots(project_root);
+	Array out;
+	for (int i = 0; i < roots.size(); i++) {
+		out.push_back(roots[i]);
+	}
+	return out;
 }
 
 Dictionary AgentHost::tool_capabilities() const {
