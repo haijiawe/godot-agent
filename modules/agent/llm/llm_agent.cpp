@@ -5995,6 +5995,18 @@ void LlmAgent::load_messages(const Array &p_messages, const Array &p_approvals, 
 	approvals = p_approvals.duplicate(true);
 	status = messages.is_empty() ? "reset" : "restored";
 	_initialize_journal();
+	// An empty cache is an explicit state, not a crash: the user cleared this
+	// conversation, or a reset handed us the same chat id with nothing in it. If
+	// the event log still holds the old turns the projection below would bring
+	// them back, so the stale log is dropped instead of resurrecting messages the
+	// user deleted. A store that failed to load arrives here with a fresh chat id,
+	// which never matches an old journal, so crash recovery is unaffected.
+	if (messages.is_empty() && journal.is_open() && journal.has_user_message()) {
+		journal.clear();
+		_initialize_journal();
+		revision++;
+		return;
+	}
 	if (journal.is_open() && journal.has_user_message()) {
 		Array projected = journal.project_messages();
 		if (!projected.is_empty()) {

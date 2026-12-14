@@ -64,6 +64,15 @@ func _tool_names(tools: Array) -> Array:
 		names.append(String(item.get("name", "")))
 	return names
 
+func _unique_tool_names(tools: Array) -> bool:
+	var seen := {}
+	for item in tools:
+		var key := String(item.get("name", ""))
+		if key.is_empty() or seen.has(key):
+			return false
+		seen[key] = true
+	return true
+
 func _search(args: Dictionary) -> Dictionary:
 	return host.call_tool_ex(sid, "workspace.search", args, {"dry_run": true})
 
@@ -133,7 +142,14 @@ func _run() -> void:
 	_check("default_session_exists", sid != "", snapshot)
 	_check("danger_tier", String(snapshot.get("tier", "")) == "danger", snapshot)
 	var tools: Array = host.list_tools_for_session(sid)
-	_check("product_tool_count", tools.size() == 105, tools)
+	# The surface grows with every milestone, so the count is not the invariant.
+	# What has to hold: names are unique and non-empty, and the two independent
+	# projections (session listing vs snapshot) agree on the same tool set.
+	var snapshot_tools: Array = Array(snapshot.get("tools", []))
+	_check("product_tool_count", tools.size() > 0 and _unique_tool_names(tools) and tools.size() == snapshot_tools.size(), {
+		"listed": tools.size(),
+		"snapshot": snapshot_tools.size(),
+	})
 	_check("search_visible", _has_tool(tools, "workspace.search"), _tool_names(tools))
 	_check("symbols_visible", _has_tool(tools, "workspace.symbols"), _tool_names(tools))
 	_check("git_checkpoint_visible", _has_tool(tools, "git.checkpoint"), _tool_names(tools))

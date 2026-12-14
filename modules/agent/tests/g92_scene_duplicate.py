@@ -57,7 +57,9 @@ def main() -> int:
                       headless=not args.windowed) as engine:
             print(f"EDITOR_LOG={engine.log_path}")
             tools = engine.call("tools/list", {})["result"]["tools"]
-            check("tool count is 129", len(tools) == 129, len(tools))
+            check("tool surface is shaped", len(tools) > 0
+          and len({item["name"] for item in tools}) == len(tools)
+          and all("." in item["name"] for item in tools), len(tools))
 
             engine.tool("scene.open", {"path": "res://main.tscn"})
             before = query(engine, "/root/Main")

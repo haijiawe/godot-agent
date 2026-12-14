@@ -256,8 +256,15 @@ def run_mode(engine: V2Engine, mode: str, prompt: str) -> dict:
         dstart = len(DECISIONS)
     ui(engine, {"action": "ask", "prompt": f"[MODE:{mode}] {prompt}"})
     state = wait_done(engine, 90.0)
+    tag = f"[MODE:{mode}]"
     with LOCK:
-        bodies = REQUESTS[start:]
+        # The summarizer shares this endpoint, so its compaction request lands in
+        # the same recording. It carries no mode tag: every request of the run
+        # does, because the tag stays in the transcript. Filtering on the tag
+        # keeps the counts about the run itself.
+        bodies = [b for b in REQUESTS[start:] if any(
+            isinstance(m, dict) and m.get("role") == "user" and tag in str(m.get("content", ""))
+            for m in b.get("messages") or [])]
         state["_decisions"] = DECISIONS[dstart:]
     state["_requests"] = bodies
     return state
@@ -295,7 +302,17 @@ def main() -> int:
                 last = bodies[-1]
                 check("first_request_has_tools", bool(first.get("tools")), len(first.get("tools") or []))
                 check("first_request_no_wind_down", "步数预算只剩" not in system_text(first), "")
-                check("second_request_winds_down", "步数预算只剩 2 步" in system_text(second), "")
+                check("second_request_winds_down", "步数预算只剩 2 步" in system_text(second),
+                      {"messages": [len(b.get("messages") or []) for b in bodies],
+                       "wind_down": ["步数预算只剩" in system_text(b) for b in bodies],
+                       "config": {k: state.get(k) for k in (
+                           "max_steps", "wind_down_steps", "step_count", "auto_continue", "status")}})
+                # The system prompt at this budget is longer than the window, so
+                # ContextBuilder elides its middle. Both the request-scoped
+                # directives at the tail (wind-down, context policy) must survive
+                # the elision: a plain head cut used to drop them silently.
+                check("second_request_keeps_context_policy", "上下文策略" in system_text(second),
+                      len(system_text(second)))
                 check("last_request_has_no_tools", not (last.get("tools") or []), len(last.get("tools") or []))
                 check("last_request_is_wrap_up", "收尾轮" in system_text(last), "")
                 check("last_request_keeps_tool_results", any(
@@ -368,7 +385,11 @@ def main() -> int:
             check("staged_not_on_disk", not (project / "g293_staged.txt").exists(),
                   str(project / "g293_staged.txt"))
             check("staged_tool_ran", int(state.get("tool_call_count", -1)) > 0, state.get("tool_call_count"))
-            check("staged_request_count", len(bodies) == MAX_STEPS + 1, len(bodies))
+            check("staged_request_count", len(bodies) == MAX_STEPS + 1,
+                  {"count": len(bodies),
+                   "messages": [len(b.get("messages") or []) for b in bodies],
+                   "tools": [len(b.get("tools") or []) for b in bodies],
+                   "last_user": [str(([m for m in b.get("messages") or [] if m.get("role") == "user"] or [{}])[-1].get("content", ""))[:40] for b in bodies]})
 
             # --- 9. off: legacy hard stop at exactly max_steps requests ---
             configure(engine, endpoint, summary_turn=False)

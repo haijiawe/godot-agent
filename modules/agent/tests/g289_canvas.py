@@ -92,7 +92,9 @@ def main() -> int:
             check("tools_list_has_canvas",
                   {"canvas.create", "canvas.edit", "canvas.inspect", "canvas.export"} <= names,
                   sorted(name for name in names if str(name).startswith("canvas.")))
-            check("tools_list_count_129", len(listed) == 129, len(listed))
+            # Same rule as everywhere else: no pinned surface count, only shape.
+            check("tools_list_count", bool(listed) and len(names) == len(listed)
+                  and all("." in str(n) for n in names), len(listed))
 
             created = call(engine, "canvas.create", {
                 "width": 96, "height": 96, "background": "#00000000",

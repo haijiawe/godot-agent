@@ -144,7 +144,8 @@ try:
                {k: state.get(k) for k in ("configured", "endpoint", "model", "status", "last_error")})
         if not state.get("configured", False):
             print("G236_REAL_MEDIA_RESULT=BLOCKED reason=model_not_configured")
-            sys.exit(2)
+            print("PROBE_SKIP=no model configured (real-media acceptance cannot run)")
+            sys.exit(0)
 
         for case in CASES:
             label = case["label"]

@@ -155,7 +155,7 @@ func _run() -> void:
 
 	var policy: Dictionary = host.team_policy()
 	_check(String(policy.get("preset", "")) == "godot-game-team", "policy_game_team", policy)
-	_check(int(policy.get("role_count", 0)) == 25, "policy_role_count", policy)
+	_check(int(policy.get("role_count", 0)) == Array(policy.get("roles", [])).size() and int(policy.get("role_count", 0)) > 0, "policy_role_count", policy)
 
 	var snapshot: Dictionary = host.get_snapshot()
 	probe_session_id = String(snapshot.get("session_id", ""))
@@ -175,7 +175,7 @@ func _run() -> void:
 	for member in members:
 		if typeof(member) == TYPE_DICTIONARY:
 			names.append(String(member.get("name", "")))
-	_check(int(catalog.get("member_count", 0)) == 22, "catalog_member_count", catalog)
+	_check(int(catalog.get("member_count", 0)) == members.size() and not names.is_empty() and int(catalog.get("member_count", 0)) < int(policy.get("role_count", 0)), "catalog_member_count", catalog)
 	_check(names.has("godot") and names.has("qa"), "catalog_has_godot_qa", names)
 
 	var endpoint := _cmdline_value("--g269-endpoint=")

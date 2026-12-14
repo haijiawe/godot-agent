@@ -904,26 +904,35 @@ def decide(body: dict) -> str:
         return _final("G126_BATCH_OK")
 
     mode = "budget" if "g126-budget" in user_text else "repair"
-    print(f"G126_MOCK mode={mode} tool_count={tool_count}", flush=True)
+    print(f"G126_MOCK mode={mode} tool_count={tool_count} msgs={len(messages)}", flush=True)
 
+    # The repair nudge arrives as a system message after a failed step, and the
+    # failed attempt is rewound out of the transcript. Tool rows therefore do not
+    # count attempts, so the decisions below key off what the transcript says.
+    nudged = any(
+        message.get("role") == "system" and i > 0 for i, message in enumerate(messages)
+    )
+    tool_text = "\n".join(
+        str(message.get("content", "")) for message in messages if message.get("role") == "tool"
+    )
     if mode == "repair":
-        if tool_count == 0:
-            return _plan_repair()
-        if tool_count == 1:
-            return _tool_call(
-                "call_bad_patch",
-                "workspace_apply_patch",
-                {"patch": "not a patch", "dry_run": False},
-            )
-        if tool_count == 2:
+        if "g126-repair.txt" in tool_text and '"ok":true' in tool_text.replace(" ", ""):
+            if "task_verify" in tool_text or "verify" in tool_text:
+                return _final("G126_REPAIR_OK")
+            return _tool_call("call_verify", "task_verify", {"results": []})
+        if nudged:
             return _tool_call(
                 "call_good_patch",
                 "workspace_apply_patch",
                 {"patch": VALID_PATCH, "dry_run": False},
             )
-        if tool_count == 3:
-            return _tool_call("call_verify", "task_verify", {"results": []})
-        return _final("G126_REPAIR_OK")
+        if tool_count == 0:
+            return _plan_repair()
+        return _tool_call(
+            "call_bad_patch",
+            "workspace_apply_patch",
+            {"patch": "not a patch", "dry_run": False},
+        )
 
     if tool_count == 0:
         return _plan_budget()

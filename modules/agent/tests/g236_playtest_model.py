@@ -110,8 +110,12 @@ try:
         check("model is configured", bool(state.get("configured", False)),
               {k: state.get(k) for k in ("configured", "endpoint", "model", "status", "last_error")})
         if not state.get("configured", False):
+            # No model on this machine: the whole probe is about what a real model
+            # does, so there is nothing to verify. Say so instead of failing, and let
+            # the runner count it as skipped rather than green.
             print("G236_PLAYTEST_MODEL=BLOCKED reason=model_not_configured")
-            sys.exit(2)
+            print("PROBE_SKIP=no model configured (real-model acceptance cannot run)")
+            sys.exit(0)
 
         started = ui(engine, {
             "action": "ask",

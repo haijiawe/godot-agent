@@ -69,6 +69,23 @@ class Result:
     error: str = ""
     log: Path | None = None
     output: str = field(default="", repr=False)
+    skip: str = ""
+
+
+SKIP_PREFIX = "PROBE_SKIP="
+
+
+def skip_reason(output: str) -> str:
+    """A probe that cannot run here says so with PROBE_SKIP=<why>, not with a pass.
+
+    The distinction matters: a skipped probe proves nothing, so the summary has to
+    count it apart from both green and red instead of quietly inflating the pass
+    count.
+    """
+    for line in output.splitlines():
+        if line.startswith(SKIP_PREFIX):
+            return line[len(SKIP_PREFIX):].strip() or "unspecified"
+    return ""
 
 
 def discover(pattern: str | None) -> list[Path]:
@@ -222,6 +239,7 @@ def run_one(path: Path, exe: Path, timeout: float, isolate: bool, log_dir: Path)
         error="" if code == 0 else first_error(output),
         log=log_path,
         output=output,
+        skip=skip_reason(output) if code == 0 else "",
     )
 
 
@@ -240,6 +258,10 @@ def main() -> int:
     parser.add_argument("--report", type=Path, default=None, help="write the JSON summary here")
     parser.add_argument("--fail-fast", action="store_true")
     args = parser.parse_args()
+    # Probes run in their own project directories and with a rewritten environment,
+    # so a relative --exe would resolve against the wrong cwd and surface as a
+    # bare FileNotFoundError. Pin it to an absolute path once, here.
+    args.exe = args.exe.expanduser().resolve()
 
     probes = discover(args.filter)
     if args.fast:
@@ -289,7 +311,9 @@ def main() -> int:
         for future in concurrent.futures.as_completed(futures):
             result = future.result()
             results.append(result)
-            if result.code == 0:
+            if result.skip:
+                print(f"RUN_SKIP={result.name} {result.seconds:.1f}s :: {result.skip}", flush=True)
+            elif result.code == 0:
                 print(f"RUN_PASS={result.name} {result.seconds:.1f}s", flush=True)
             else:
                 print(f"RUN_FAIL={result.name} code={result.code} {result.seconds:.1f}s :: {result.error}", flush=True)
@@ -299,26 +323,35 @@ def main() -> int:
                     break
 
     results.sort(key=lambda item: item.name)
+    skipped = [item for item in results if item.skip]
     failed = [item for item in results if item.code != 0]
+    passed = len(results) - len(failed) - len(skipped)
     print("")
+    if skipped:
+        print("SKIPPED (not evidence of anything, listed apart on purpose)")
+        for item in skipped:
+            print(f"  {item.name}: {item.skip}")
     if failed:
         print("RED LIST")
         for item in failed:
             print(f"  {item.name}: code={item.code} {item.seconds:.1f}s")
             print(f"    {item.error}")
             print(f"    log: {item.log}")
-    print(f"RUN_SUMMARY={len(results) - len(failed)}/{len(results)} failed={len(failed)} logs={log_dir}")
+    print(f"RUN_SUMMARY={passed}/{len(results)} failed={len(failed)} skipped={len(skipped)} logs={log_dir}")
 
     if args.report:
         payload = {
-            "passed": len(results) - len(failed),
+            "passed": passed,
             "total": len(results),
+            "failed": len(failed),
+            "skipped": len(skipped),
             "isolated": not args.no_isolate,
             "probes": [
                 {
                     "name": item.name,
                     "code": item.code,
                     "seconds": round(item.seconds, 1),
+                    "skip": item.skip,
                     "error": item.error,
                 }
                 for item in results

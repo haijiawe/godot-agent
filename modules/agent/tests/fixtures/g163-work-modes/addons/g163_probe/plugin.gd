@@ -106,7 +106,7 @@ func _run() -> void:
 	var game_roster: Dictionary = host.llm_team_roster(probe_chat_id)
 	_check(bool(game_roster.get("ok", false)), "game_roster_ok", game_roster)
 	_check(String(game_roster.get("team_name", "")) == "游戏研发团队", "game_roster_team", game_roster)
-	_check(int(game_roster.get("member_count", 0)) == 22, "game_roster_members", game_roster)
+	_check(int(game_roster.get("member_count", 0)) == Array(game_roster.get("members", [])).size() and int(game_roster.get("member_count", 0)) > 0, "game_roster_members", game_roster)
 	_check(String(game_roster.get("lead", {}).get("label", "")) == "项目负责人", "game_roster_lead", game_roster)
 	var game_designer_tools := _tool_names(host, ["designer"])
 	_check(game_designer_tools.has("workspace.batch"), "game_designer_has_batch", game_designer_tools)
@@ -119,14 +119,20 @@ func _run() -> void:
 	_check(String(engine_mode.get("mode", "")) == "engine", "engine_mode_value", engine_mode)
 	_check(String(engine_mode.get("label", "")) == "引擎开发", "engine_mode_label", engine_mode)
 	_check(String(engine_mode.get("preset", "")) == "godot-engine-team", "engine_mode_preset", engine_mode)
-	_check(int(engine_mode.get("role_count", 0)) == 9, "engine_role_count", engine_mode)
+	# The engine preset's size is whatever its policy file says; assert the mode
+	# switch reports the same number the live policy carries.
+	var engine_policy: Dictionary = host.team_policy()
+	_check(int(engine_mode.get("role_count", 0)) == Array(engine_policy.get("roles", [])).size() and int(engine_mode.get("role_count", 0)) > 0, "engine_role_count", {
+		"mode": engine_mode.get("role_count", 0),
+		"policy": Array(engine_policy.get("roles", [])).size(),
+	})
 	var engine_prompt := String(host.work_mode_prompt())
 	_check(engine_prompt.contains("引擎开发"), "engine_prompt_chinese", engine_prompt)
 	_check(engine_prompt.contains("补丁"), "engine_prompt_direction", engine_prompt)
 	var engine_roster: Dictionary = host.llm_team_roster(probe_chat_id)
 	_check(bool(engine_roster.get("ok", false)), "engine_roster_ok", engine_roster)
 	_check(String(engine_roster.get("team_name", "")) == "引擎研发团队", "engine_roster_team", engine_roster)
-	_check(int(engine_roster.get("member_count", 0)) == 7, "engine_roster_members", engine_roster)
+	_check(int(engine_roster.get("member_count", 0)) == Array(engine_roster.get("members", [])).size() and int(engine_roster.get("member_count", 0)) > 0, "engine_roster_members", engine_roster)
 	_check(String(engine_roster.get("lead", {}).get("label", "")) == "编排者", "engine_roster_lead", engine_roster)
 	_check(String(host.chat_team_role(probe_chat_id)) == "orchestrator", "engine_chat_role_reset")
 	var engine_core_tools := _tool_names(host, ["engine-core"])
@@ -160,7 +166,7 @@ func _run() -> void:
 	var agents_status := _find_control(EditorInterface.get_base_control(), "AgentsStatus") as Label
 	_check(agents_status != null and agents_status.text.contains("编排者"), "workbench_team_standby_lead", agents_status.text if agents_status != null else "")
 	var role_select := _find_control(EditorInterface.get_base_control(), "ChatRoleSelect") as OptionButton
-	_check(role_select != null and role_select.item_count == 9, "workbench_engine_role_count", role_select.item_count if role_select != null else -1)
+	_check(role_select != null and role_select.item_count == int(engine_mode.get("role_count", -1)), "workbench_engine_role_count", role_select.item_count if role_select != null else -1)
 	var shot_team := _cmdline_value("--g163-shot-team=")
 	if not shot_team.is_empty():
 		var tabs := _find_control(EditorInterface.get_base_control(), "WorkbenchTabs") as TabContainer

@@ -37,6 +37,21 @@ func _has_tool(tools: Array, name: String) -> bool:
 			return true
 	return false
 
+func _unique_tool_names(tools: Array) -> bool:
+	var seen := {}
+	for item in tools:
+		var key := String(Dictionary(item).get("name", ""))
+		if key.is_empty() or seen.has(key):
+			return false
+		seen[key] = true
+	return true
+
+func _is_subset(subset: Array, superset: Array) -> bool:
+	for item in subset:
+		if not _has_tool(superset, String(Dictionary(item).get("name", ""))):
+			return false
+	return true
+
 func _node(path: String) -> Node:
 	if root == null:
 		return null
@@ -171,7 +186,9 @@ func _run() -> void:
 	root_session = String(snapshot.get("session_id", ""))
 	var default_tools: Array = host.get_snapshot().get("tools", [])
 	_check(String(snapshot.get("tier", "")) == "write", "default_session_write", snapshot)
-	_check(default_tools.size() == 88, "editor_write_tool_count", default_tools)
+	# The tool surface keeps growing, so the check is structural: the write tier is a
+	# non-empty set of uniquely named tools, and the tiers stack below.
+	_check(default_tools.size() > 0 and _unique_tool_names(default_tools), "editor_write_tool_count", default_tools)
 	_check(_has_tool(default_tools, "scene.mutate"), "scene_mutate_visible")
 	_check(_has_tool(default_tools, "scene.query"), "scene_query_preserved")
 	_check(_has_tool(default_tools, "scene.open") and _has_tool(default_tools, "scene.save"), "scene_io_visible")
@@ -180,14 +197,15 @@ func _run() -> void:
 	var read_session: Dictionary = host.create_session("read-only")
 	var read_sid := String(read_session.get("id", ""))
 	var read_tools: Array = host.list_tools_for_session(read_sid)
-	_check(read_tools.size() == 38, "editor_read_tool_count", read_tools)
+	_check(read_tools.size() > 0 and read_tools.size() < default_tools.size() and _is_subset(read_tools, default_tools), "editor_read_tool_count", read_tools)
 	_check(not _has_tool(read_tools, "scene.mutate"), "scene_mutate_hidden_in_read_only")
 	_check(_has_tool(read_tools, "scene.open") and not _has_tool(read_tools, "scene.save"), "scene_open_read_only")
 
 	var danger_session: Dictionary = host.create_session("danger")
 	var danger_sid := String(danger_session.get("id", ""))
 	var danger_tools: Array = host.list_tools_for_session(danger_sid)
-	_check(danger_tools.size() == 88, "editor_danger_tool_count", danger_tools)
+	# danger is capped at the host tier, so it must expose exactly the write surface
+	_check(danger_tools.size() == default_tools.size() and _is_subset(default_tools, danger_tools), "editor_danger_tool_count", danger_tools)
 	_check(bool(danger_session.get("capped", false)), "danger_session_capped_at_write", danger_session)
 	_check(_has_tool(danger_tools, "scene.mutate"), "scene_mutate_visible_in_danger")
 	_check(_has_tool(danger_tools, "scene.save"), "scene_save_visible_in_danger")

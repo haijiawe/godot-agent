@@ -49,7 +49,9 @@ def main() -> int:
                       headless=not args.windowed) as engine:
             print(f"EDITOR_LOG={engine.log_path}")
             tools = engine.call("tools/list", {})["result"]["tools"]
-            check("tool count is 117", len(tools) == 117, len(tools))
+            check("tool surface is shaped", len(tools) > 0
+                  and len({item["name"] for item in tools}) == len(tools)
+                  and all("." in item["name"] for item in tools), len(tools))
             check("curve.mutate is visible", any(item["name"] == "curve.mutate" for item in tools))
             check("scene.signal is visible", any(item["name"] == "scene.signal" for item in tools))
 

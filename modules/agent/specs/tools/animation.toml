@@ -159,8 +159,8 @@ default = ""
 name = "kind"
 type = "string"
 default = "animation"
-description = "animation leaf, state_machine or blend_tree node"
-enum = ["animation", "state_machine", "blend_tree"]
+description = "node kind for action=state.add (animation / state_machine / blend_tree) or action=blend.add (blend2 / blend3 / add2 / add3 / time_scale / time_seek / transition); the per-action list is what the tool actually accepts"
+enum = ["animation", "state_machine", "blend_tree", "blend2", "blend3", "add2", "add3", "time_scale", "time_seek", "transition"]
 
 [[tool.params]]
 name = "state"

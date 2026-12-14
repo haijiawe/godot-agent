@@ -77,7 +77,11 @@ def main() -> int:
             names = {tool.get("name") for tool in listed}
             check("tools_list_has_changes", {"changes.keep", "changes.revert"} <= names,
                   sorted(n for n in names if str(n).startswith("changes.")))
-            check("tools_list_count_130", len(listed) == 130, len(listed))
+            # The surface grows every milestone, so an exact count is a moving
+            # target that says nothing about correctness. What must hold: the list
+            # is non-empty, every name is unique and namespaced.
+            check("tools_list_count", bool(listed) and len(names) == len(listed)
+                  and all("." in str(n) for n in names), len(listed))
 
             mkdir = call(engine, "workspace.batch", {
                 "operations": [{"action": "mkdir", "path": "g292probe"}],

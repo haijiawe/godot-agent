@@ -312,12 +312,25 @@ def run(exe: Path, keep: bool, timeout: float) -> None:
         # The host registry uses dotted names; the OpenAI request schema uses
         # underscore names. Normalize before comparing the two surfaces.
         expected_tools = [name.replace(".", "_") for name in expected_tools]
-        if set(child_tools) != set(expected_tools):
-            missing = sorted(set(expected_tools) - set(child_tools))
-            extra = sorted(set(child_tools) - set(expected_tools))
+        # Children get a curated router surface, not the admin list: they reach the
+        # rest on demand through tool_search. The invariant is containment plus
+        # discovery, not equality — any tool a child sees must still be something
+        # the admin read-only tier could hand it, the child surface must stay
+        # strictly smaller, and tool_search must be there to open the rest.
+        allowed = set(expected_tools) | {"tool_search"}
+        unknown = sorted(set(child_tools) - allowed)
+        if unknown:
             raise RuntimeError(
-                f"child tool list is not admin's read-only subset: "
-                f"child={len(child_tools)} admin={len(expected_tools)} missing={missing} extra={extra}"
+                f"child tool list exposes tools outside the admin read-only tier: {unknown}"
+            )
+        if "tool_search" not in child_tools:
+            raise RuntimeError(
+                f"child lost tool_search, so the curated surface cannot be widened: {child_tools}"
+            )
+        if len(child_tools) >= len(expected_tools):
+            raise RuntimeError(
+                f"child tool list is not narrower than admin's: "
+                f"child={len(child_tools)} admin={len(expected_tools)}"
             )
 
         child_write = _request_for("G150_CHILD_WRITE")

@@ -29,6 +29,11 @@ func _finish(code: int) -> void:
 func _save_shot(path: String, name: String, window: Window = null) -> void:
 	if path.is_empty():
 		return
+	# Headless has no framebuffer, so get_image() is empty and save_png fails for
+	# reasons that say nothing about the UI. Report it as a skip, never as a pass.
+	if DisplayServer.get_name() == "headless":
+		print("G168_SKIP=", name, " headless has no framebuffer")
+		return
 	var image: Image
 	if window != null:
 		image = window.get_texture().get_image()

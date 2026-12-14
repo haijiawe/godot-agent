@@ -17,6 +17,23 @@ String _shorten(const String &p_text, int p_limit) {
 	return p_text.substr(0, p_limit) + String::utf8("…");
 }
 
+// The system prompt is assembled head to tail: stable role rules first, then
+// the directives that only matter for this request (step budget warning,
+// read-only streak, wrap-up turn). A plain head cut would drop exactly the
+// time critical part, so keep both ends and elide the middle instead.
+String _shorten_keeping_tail(const String &p_text, int p_limit) {
+	if (p_text.length() <= p_limit) {
+		return p_text;
+	}
+	const int head_limit = MAX(64, p_limit * 3 / 4);
+	const int tail_limit = MAX(32, p_limit - head_limit - 1);
+	const int tail_start = MAX(0, p_text.length() - tail_limit);
+	if (tail_start <= head_limit) {
+		return _shorten(p_text, p_limit);
+	}
+	return p_text.substr(0, head_limit) + String::utf8("…") + p_text.substr(tail_start);
+}
+
 String _role_of(const Dictionary &p_message) {
 	return String(p_message.get("role", String()));
 }
@@ -336,7 +353,7 @@ ContextBuilder::Result ContextBuilder::build(const Array &p_history, const Strin
 	int system_tokens = estimate_tokens(system_text) + 4;
 	bool system_truncated = false;
 	if (system_tokens > history_budget) {
-		system_text = _shorten(system_text, MAX(256, history_budget - 32));
+		system_text = _shorten_keeping_tail(system_text, MAX(256, history_budget - 32));
 		system_tokens = estimate_tokens(system_text) + 4;
 		system_truncated = true;
 		Dictionary reason;

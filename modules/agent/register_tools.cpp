@@ -219,7 +219,7 @@ void register_g0_tools(ToolRegistry &r_registry) {
 			ParamSpec("action", ParamType::STRING, true),
 			ParamSpec("machine_path", ParamType::STRING, false).with_default(""),
 			ParamSpec("state_machine_type", ParamType::STRING, false).with_default(""),
-			ParamSpec("kind", ParamType::STRING, false).with_default("animation").with_description("animation leaf, state_machine or blend_tree node").with_enum({ "animation", "state_machine", "blend_tree" }),
+			ParamSpec("kind", ParamType::STRING, false).with_default("animation").with_description("node kind for action=state.add (animation / state_machine / blend_tree) or action=blend.add (blend2 / blend3 / add2 / add3 / time_scale / time_seek / transition); the per-action list is what the tool actually accepts").with_enum({ "animation", "state_machine", "blend_tree", "blend2", "blend3", "add2", "add3", "time_scale", "time_seek", "transition" }),
 			ParamSpec("state", ParamType::STRING, false),
 			ParamSpec("name", ParamType::STRING, false),
 			ParamSpec("animation", ParamType::STRING, false),

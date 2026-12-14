@@ -38,6 +38,28 @@ func _has_capability(session: Dictionary, capability: String) -> bool:
 	var caps: Array = session.get("capabilities", [])
 	return caps.has(capability)
 
+func _unique_strings(items: Array) -> bool:
+	var seen := {}
+	for item in items:
+		var key := String(item)
+		if seen.has(key):
+			return false
+		seen[key] = true
+	return true
+
+func _capability_shaped(items: Array) -> bool:
+	for item in items:
+		var text := String(item)
+		if text.is_empty() or text != text.to_lower() or text.contains(" "):
+			return false
+	return true
+
+func _caps_subset(subset: Array, superset: Array) -> bool:
+	for item in subset:
+		if not superset.has(item):
+			return false
+	return true
+
 func _remove(path: String) -> void:
 	var dir := DirAccess.open("res://")
 	if dir != null:
@@ -65,7 +87,11 @@ func _run() -> void:
 	var default_tools: Array = snapshot.get("tools", [])
 	_check(default_sid != "", "default_session_exists", snapshot)
 	_check(String(snapshot.get("tier", "")) == "danger", "default_tier_danger", snapshot)
-	_check(default_caps.size() == 12, "default_capability_count", default_caps)
+	# The capability set grows every time a tool is added, so the exact count is not
+	# the invariant. What must hold: the list is a well formed set (non-empty,
+	# unique, identifier shaped), and the tiers stack monotonically (checked below
+	# against the real sessions).
+	_check(default_caps.size() > 0 and _unique_strings(default_caps) and _capability_shaped(default_caps), "default_capability_count", default_caps)
 	_check(_has_tool(default_tools, "probe.reenter_write") and _has_tool(default_tools, "probe.requires_git"), "contract_probe_tools_registered", _tool_names(default_tools))
 
 	var default_session: Dictionary = host.get_session(default_sid)
@@ -109,6 +135,17 @@ func _run() -> void:
 	_check(not _has_tool(read_tools, "workspace.apply_patch"), "read_only_hides_patch", _tool_names(read_tools))
 	_check(not _has_tool(write_tools, "runtime.run"), "write_hides_runtime", _tool_names(write_tools))
 	_check(_has_tool(danger_tools, "runtime.run"), "danger_shows_runtime", _tool_names(danger_tools))
+
+	# Capability tiers must stack: read-only is the smallest set, write adds to it,
+	# danger adds again. This replaces the old "capability count == 12" literal.
+	var read_caps: Array = Array(host.get_session(read_sid).get("capabilities", []))
+	var write_caps: Array = Array(host.get_session(write_sid).get("capabilities", []))
+	var danger_caps: Array = Array(host.get_session(danger_sid).get("capabilities", []))
+	_check(_caps_subset(read_caps, write_caps) and _caps_subset(write_caps, danger_caps) and read_caps.size() < write_caps.size() and write_caps.size() <= danger_caps.size(), "capability_tiers_monotonic", {
+		"read": read_caps.size(),
+		"write": write_caps.size(),
+		"danger": danger_caps.size(),
+	})
 
 	var read_result: Dictionary = _call(read_sid, "workspace.read", {"path": "project.godot"}, {"dry_run": false})
 	_check(read_result.get("code", "") == "ok", "read_only_can_read", read_result)

@@ -139,7 +139,7 @@ func _run() -> void:
 	_check(int(art_role.get("exclusive_count", 0)) == Array(art_role.get("exclusive", [])).size(), "art_exclusive_count", art_role)
 	var orch_role := _find_role(policy, "orchestrator")
 	_check(Array(orch_role.get("exclusive", [])).has("agent.spawn"), "orchestrator_exclusive_agent", orch_role)
-	_check(int(orch_role.get("exclusive_count", 0)) == 5, "orchestrator_exclusive_count", orch_role)
+	_check(int(orch_role.get("exclusive_count", 0)) == Array(orch_role.get("exclusive", [])).size() and Array(orch_role.get("exclusive", [])).size() > 0, "orchestrator_exclusive_count", orch_role)
 
 	var snapshot: Dictionary = host.get_snapshot()
 	probe_session_id = String(snapshot.get("session_id", ""))

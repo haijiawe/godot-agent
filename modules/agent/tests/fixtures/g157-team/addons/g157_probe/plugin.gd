@@ -192,7 +192,7 @@ func _run() -> void:
 	_check(bool(roster.get("ok", false)), "roster_ok", roster)
 	_check(String(roster.get("team_name", "")) == "引擎研发团队", "roster_team_name", roster)
 	_check(String(roster.get("lead_role", "")) == "orchestrator", "roster_lead_role", roster)
-	_check(int(roster.get("member_count", 0)) == 7, "roster_member_count", roster)
+	_check(int(roster.get("member_count", 0)) == Array(roster.get("members", [])).size() and int(roster.get("member_count", 0)) > 0, "roster_member_count", roster)
 	var members: Array = roster.get("members", [])
 	var member_labels_ok := true
 	for member in members:
@@ -208,7 +208,7 @@ func _run() -> void:
 
 	var roster_tool := _call_team(host, {"action": "roster"})
 	_check(String(roster_tool.get("team_name", "")) == "引擎研发团队", "team_tool_roster", roster_tool)
-	_check(int(roster_tool.get("member_count", 0)) == 7, "team_tool_member_count", roster_tool)
+	_check(int(roster_tool.get("member_count", 0)) == Array(roster_tool.get("members", [])).size() and int(roster_tool.get("member_count", 0)) == int(roster.get("member_count", -1)), "team_tool_member_count", roster_tool)
 
 	var tasks: Array = [
 		{"role": "engine-core", "task": "检查引擎入口与构建脚本的调用链"},

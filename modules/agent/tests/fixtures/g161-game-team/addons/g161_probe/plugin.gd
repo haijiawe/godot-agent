@@ -265,7 +265,14 @@ func _run() -> void:
 	_check(String(roster.get("lead_role", "")) == "orchestrator", "roster_lead_role", roster)
 	var lead: Dictionary = roster.get("lead", {})
 	_check(String(lead.get("label", "")) == "项目负责人", "roster_lead_label", lead)
-	_check(int(roster.get("member_count", 0)) == 24, "roster_member_count", roster)
+	# The roster is "every role except the lead", so the count must follow the live
+	# policy instead of a snapshot of it: member_count == members.size() == roles - 1.
+	var expected_members := int(policy.get("role_count", 0)) - 1
+	_check(int(roster.get("member_count", 0)) == Array(roster.get("members", [])).size() and int(roster.get("member_count", 0)) == expected_members, "roster_member_count", {
+		"member_count": roster.get("member_count", 0),
+		"members": Array(roster.get("members", [])).size(),
+		"role_count": policy.get("role_count", 0),
+	})
 	var member_names: Array = []
 	var member_labels_ok := true
 	for member in roster.get("members", []):
@@ -283,10 +290,10 @@ func _run() -> void:
 
 	var roster_tool := _call_team(host, {"action": "roster"})
 	_check(String(roster_tool.get("team_name", "")) == "游戏研发团队", "team_tool_roster", roster_tool)
-	_check(int(roster_tool.get("member_count", 0)) == 24, "team_tool_member_count", roster_tool)
+	_check(int(roster_tool.get("member_count", 0)) == Array(roster_tool.get("members", [])).size() and int(roster_tool.get("member_count", 0)) == expected_members, "team_tool_member_count", roster_tool)
 
 	var catalog_tool := _call_team(host, {"action": "catalog"})
-	_check(int(catalog_tool.get("member_count", 0)) == 24, "team_tool_catalog_count", catalog_tool)
+	_check(int(catalog_tool.get("member_count", 0)) == Array(catalog_tool.get("members", [])).size() and int(catalog_tool.get("member_count", 0)) == expected_members, "team_tool_catalog_count", catalog_tool)
 	var catalog_job: Dictionary = {}
 	for item in catalog_tool.get("members", []):
 		if typeof(item) == TYPE_DICTIONARY and String(item.get("name", "")) == "designer":
@@ -382,7 +389,7 @@ func _run() -> void:
 
 	var team_report: Dictionary = host.llm_team_report(probe_chat_id)
 	_check(bool(team_report.get("ok", false)), "team_report_ok", team_report)
-	_check(int(team_report.get("member_count", 0)) == 24, "team_report_member_count", team_report)
+	_check(int(team_report.get("member_count", 0)) == expected_members, "team_report_member_count", team_report)
 	var report_text := String(team_report.get("report", ""))
 	var report_contains_all := true
 	for tag in report_names:
@@ -480,7 +487,10 @@ func _run() -> void:
 	var role_select := _find_control(EditorInterface.get_base_control(), "ChatRoleSelect") as OptionButton
 	_check(role_select != null, "workbench_role_select_present")
 	if role_select != null:
-		_check(role_select.get_item_count() == 25, "workbench_role_count", role_select.get_item_count())
+		_check(role_select.get_item_count() == int(policy.get("role_count", 0)), "workbench_role_count", {
+			"items": role_select.get_item_count(),
+			"role_count": policy.get("role_count", 0),
+		})
 		var raw_ids_exposed := false
 		var chinese_labels_exposed := false
 		for i in range(role_select.get_item_count()):

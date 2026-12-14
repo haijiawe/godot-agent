@@ -23,6 +23,8 @@
 >
 > 另见 [308-editor-write-sync.md](308-editor-write-sync.md)：G275 修「文件已在 Godot 外部被修改」弹窗——进程内写入即时重打编辑器时间戳，进程外写 `project.godot` 静默重载。
 
+另见 [309-context-tail-and-empty-chat.md](309-context-tail-and-empty-chat.md)：上下文预算不够时系统提示尾部（步数预算/收尾轮/只读连击提示）不再被截掉；清空过的会话不再被 turn journal 复活。
+
 ## 全部文档
 
 | 编号 | 文件 | 一句话 |

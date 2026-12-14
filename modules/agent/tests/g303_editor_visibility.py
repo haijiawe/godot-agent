@@ -159,11 +159,21 @@ def main() -> int:
             shutil.rmtree(root, ignore_errors=True)
 
     passed = 0
+    needs_window = not args.headful
     for name, ok, detail in checks:
+        if needs_window and name == "viewport_renders_nodes":
+            print(f"SKIP {name}: headless has no framebuffer")
+            continue
         print(f"{'PASS' if ok else 'FAIL'} {name}: {json.dumps(detail, ensure_ascii=False)[:300]}")
         passed += 1 if ok else 0
-    print(f"{passed}/{len(checks)} PASS")
-    return 0 if passed == len(checks) else 1
+    checked = len(checks) - (1 if needs_window else 0)
+    print(f"{passed}/{checked} PASS")
+    if needs_window:
+        # The one thing this probe exists to prove needs pixels on a screen. Running
+        # it headless proves nothing about visibility, so it is a skip, not a pass.
+        print("PROBE_SKIP=headless has no framebuffer; rerun with --headful for the visibility check")
+        return 0 if passed == checked else 1
+    return 0 if passed == checked else 1
 
 
 if __name__ == "__main__":
