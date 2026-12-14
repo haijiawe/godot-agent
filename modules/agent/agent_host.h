@@ -20,6 +20,7 @@
 #include "resource/resource_import.h"
 #include "resource/resource_store.h"
 #include "scene/scene_node_store.h"
+#include "skill/skill_scan.h"
 #include "workspace/code_service.h"
 #include "workspace/git_service.h"
 
@@ -197,6 +198,11 @@ class AgentHost : public Object {
 
 	HashMap<String, Confirmation *> confirmations;
 	uint64_t confirmation_counter = 0;
+
+	// Last successful skill scan, kept only to build the tool description.
+	SkillScan skill_scan_cache;
+	bool skill_scan_valid = false;
+	void _refresh_skill_tool_summary();
 
 	HashMap<String, Dictionary> audit;
 	Vector<String> audit_order;
@@ -390,6 +396,12 @@ public:
 	// reloads so the UI shows the state the new config actually produces.
 	Dictionary mcp_config_text() const;
 	Dictionary mcp_save_config(const String &p_text);
+	// Installed capability packs. `skills_status()` rescans on demand; the roster
+	// is folded into the `skill.load` tool description so a model discovers a
+	// skill without spending a call on `list=true`.
+	Dictionary skills_status();
+	Dictionary skills_reload();
+	Array skill_roots() const;
 	// dsh ui-deliverables recognizes a produced file by what the call declared,
 	// not by its name: a diff card, or a card whose kind is "edit". The projection
 	// layer needs that declaration to decide which tool cards carry locations, so

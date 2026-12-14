@@ -159,6 +159,15 @@ void ToolRegistry::add(const ToolDef &p_def) {
 	defs.push_back(p_def);
 }
 
+bool ToolRegistry::set_summary(const StringName &p_name, const String &p_summary) {
+	const HashMap<StringName, int>::Iterator it = index.find(p_name);
+	if (it == index.end()) {
+		return false;
+	}
+	defs.write[it->value].summary = p_summary;
+	return true;
+}
+
 void ToolRegistry::remove_prefix(const String &p_prefix) {
 	if (p_prefix.is_empty()) {
 		return;

@@ -34,6 +34,7 @@
 #include "scene/scene_signal.h"
 #include "scene/skeleton_tools.h"
 #include "script/script_tools.h"
+#include "skill/skill_tools.h"
 #include "task/task_tools.h"
 #include "theme/theme_tools.h"
 #include "tilemap/tilemap_tools.h"
@@ -2381,6 +2382,21 @@ void register_g0_tools(ToolRegistry &r_registry) {
 			ParamSpec("reset_skin_scale", ParamType::BOOL, false).with_default(false),
 		};
 		def.fn = tool_skeleton_mutate;
+		r_registry.add(def);
+	}
+	{
+		ToolDef def;
+		def.name = "skill.load";
+		def.summary = "Load an installed skill: call with list=true for the roster, with name for the SKILL.md body, or with name+file for one auxiliary file in that skill's directory";
+		def.capability = "workspace.read";
+		def.tier = "T1";
+		def.thread = "main";
+		def.params = {
+			ParamSpec("name", ParamType::STRING, false).with_default("").with_description("Skill name from the roster, e.g. \"godot-scene-authoring\""),
+			ParamSpec("file", ParamType::STRING, false).with_default("").with_description("Optional file name inside that skill's directory; paths outside it are refused"),
+			ParamSpec("list", ParamType::BOOL, false).with_default(false).with_description("Return the installed skill roster instead of a body"),
+		};
+		def.fn = tool_skill_load;
 		r_registry.add(def);
 	}
 	{

@@ -36,6 +36,7 @@
 #include "workspace/text.h"
 #include "workspace/workspace_util.h"
 #include "sandbox/sandbox.h"
+#include "skill/skill_tools.h"
 
 #ifdef TOOLS_ENABLED
 #include "editor/docks/editor_dock_manager.h"
@@ -1102,6 +1103,9 @@ void AgentHost::initialize() {
 	MessageQueue::get_singleton()->push_callable(callable_mp(this, &AgentHost::_deferred_load_llm_settings));
 	register_g0_tools(registry);
 	register_plugin_tools(registry);
+	// The roster is folded into the `skill.load` description during startup so the
+	// first model request already advertises installed skills.
+	skills_reload();
 	if (contract_probe) {
 		register_probe_tools(registry);
 	}
@@ -2512,6 +2516,9 @@ void AgentHost::_bind_methods() {
 	ClassDB::bind_method(D_METHOD("mcp_reload"), &AgentHost::mcp_reload);
 	ClassDB::bind_method(D_METHOD("mcp_config_text"), &AgentHost::mcp_config_text);
 	ClassDB::bind_method(D_METHOD("mcp_save_config", "text"), &AgentHost::mcp_save_config);
+	ClassDB::bind_method(D_METHOD("skills_status"), &AgentHost::skills_status);
+	ClassDB::bind_method(D_METHOD("skills_reload"), &AgentHost::skills_reload);
+	ClassDB::bind_method(D_METHOD("skill_roots"), &AgentHost::skill_roots);
 	ClassDB::bind_method(D_METHOD("register_command", "name", "schema", "handler"), &AgentHost::register_game_command);
 	ClassDB::bind_method(D_METHOD("unregister_command", "name"), &AgentHost::unregister_game_command);
 	ClassDB::bind_method(D_METHOD("list_commands"), &AgentHost::list_game_commands);
@@ -2746,6 +2753,65 @@ Dictionary AgentHost::mcp_save_config(const String &p_text) {
 	return out;
 }
 
+
+Array AgentHost::skill_roots() const {
+	const Vector<String> roots = default_skill_roots(project_root);
+	Array out;
+	for (int i = 0; i < roots.size(); i++) {
+		out.push_back(roots[i]);
+	}
+	return out;
+}
+
+void AgentHost::_refresh_skill_tool_summary() {
+	const StringName tool_name = "skill.load";
+	const ToolDef *def = registry.find(tool_name);
+	if (def == nullptr) {
+		return;
+	}
+	// Keep the authored summary as the base so repeated reloads do not stack
+	// rosters on top of each other.
+	String base = def->summary;
+	const int marker = base.find(" Available skills:");
+	if (marker >= 0) {
+		base = base.substr(0, marker);
+	}
+	const String roster = skill_roster_summary(skill_scan_cache);
+	registry.set_summary(tool_name, roster.is_empty() ? base : base + " " + roster);
+}
+
+Dictionary AgentHost::skills_reload() {
+	skill_scan_cache = scan_skills(default_skill_roots(project_root));
+	skill_scan_valid = true;
+	_refresh_skill_tool_summary();
+	_invalidate_tool_cache();
+
+	Array names;
+	for (int i = 0; i < skill_scan_cache.skills.size(); i++) {
+		names.push_back(skill_scan_cache.skills[i].name);
+	}
+	Array skipped;
+	for (int i = 0; i < skill_scan_cache.skipped.size(); i++) {
+		skipped.push_back(skill_scan_cache.skipped[i]);
+	}
+	Array warnings;
+	for (int i = 0; i < skill_scan_cache.warnings.size(); i++) {
+		warnings.push_back(skill_scan_cache.warnings[i]);
+	}
+	print_line(vformat("AGENT_SKILLS_LOADED skills=%d skipped=%d warnings=%d", names.size(), skipped.size(), warnings.size()));
+	Dictionary out;
+	out["ok"] = true;
+	out["count"] = names.size();
+	out["names"] = names;
+	out["skipped"] = skipped;
+	out["warnings"] = warnings;
+	out["roots"] = skill_roots();
+	return out;
+}
+
+Dictionary AgentHost::skills_status() {
+	return skills_reload();
+}
 
 Dictionary AgentHost::tool_capabilities() const {
 	Dictionary out;

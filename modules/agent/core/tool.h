@@ -183,6 +183,10 @@ class ToolRegistry {
 public:
 	void add(const ToolDef &p_def);
 	void remove_prefix(const String &p_prefix);
+	// Rewrites the advertised summary of a registered tool. Used by the skill
+	// roster so the installed list stays visible in the tool description without
+	// re-registering (and without a duplicate-definition error).
+	bool set_summary(const StringName &p_name, const String &p_summary);
 	const ToolDef *find(const StringName &p_name) const;
 	void list_sorted(LocalVector<const ToolDef *> &r_out) const;
 	bool validate_args(const ToolDef &p_def, const Dictionary &p_args, Dictionary &r_out, String &r_param, String &r_expected, String &r_got, String &r_reason) const;

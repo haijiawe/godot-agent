@@ -40,6 +40,7 @@ env_agent.add_source_files(env.modules_sources, "video/*.cpp")
 env_agent.add_source_files(env.modules_sources, "plugins/*.cpp")
 env_agent.add_source_files(env.modules_sources, "sandbox/*.cpp")
 env_agent.add_source_files(env.modules_sources, "mcp/*.cpp")
+env_agent.add_source_files(env.modules_sources, "skill/*.cpp")
 
 if env["tests"]:
 	env_agent.add_source_files(env.modules_sources, "tests/*.cpp")

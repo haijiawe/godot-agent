@@ -282,3 +282,52 @@ pre-content 失败统一走 `_retry_decision()`：
 `g402_mcp_ui.py` 复用同一份官方 server 配置，在 headless 编辑器里点开设置、切到 `MCP` 页，断言状态摘要为 `1 server(s) / 14 remote tool(s)`、server 行显示 `filesystem · stdio · 14 tool(s) · running`，再按 `Reload MCP servers` 后状态与行仍在；随后打开 `Edit config`，确认配置正文进入编辑器、非法 JSON 被拒绝且磁盘文件不变、把 server 改名为 `filesystem_ui` 后保存会真实重载并显示 14 个工具、`.bak` 存在、再用原文保存能恢复 `filesystem` 行。
 
 `g403_mcp_external.py` 同时启动三个已发布的外部 stdio server：`@modelcontextprotocol/server-filesystem`（14 工具）、`server-memory`（9 工具 + `memory://knowledge-graph` 资源）、`server-everything`（18 工具 + 4 提示词 + 7 个静态文档资源）。断言 3/3 running、42 个远程工具、文件读取正文、memory `read_graph` 与资源读取、everything `echo`/`get_sum`（2+40=42）、`simple-prompt` 渲染、`resources/list` 取首条 URI 后真实 `resources/read`；不依赖 mock server。测试前安装命令写在脚本头部，`G403_MCP_DIR` 指向 `node_modules` 所在目录。
+
+## 15. 能力包：skill 扫描器与 `skill.load`
+
+上游 `crates/skill`（scanner + support）与 `crates/runtime/src/wiring/skills.rs` 在这里对应 `modules/agent/skill/`。
+
+### 15.1 扫描契约
+
+`scan_skills(roots)` 只扫描 `root/<name>/SKILL.md` 一层，从不递归进技能目录，扫描时不读正文：
+
+- 目录里只有 `SKILL.md.disabled` 视为运维主动关停，既不入册也不报错；
+- 没有 `SKILL.md`、`SKILL.md` 是目录、frontmatter 解析失败、名称非法、同名重复都进 `skipped`（带原因）；
+- 正文读取上限 1 MiB，超出截断并记 warning；
+- 名称取 frontmatter.name，缺失回退目录名；`/`、`\`、控制字符、`.`、`..` 一律拒绝，避免技能名变成路径；
+- 两个 root 指向同一目录（符号链接环或重复配置）只收一次；
+- 根目录不存在是正常状态（`skills/`、`user://agent_skills` 常常还没建），静默跳过，避免把真正的告警淹没。
+
+默认 root 是 `<project>/.agent/skills`、`<project>/skills`、`user://agent_skills`，`user://` 在扫描前 globalize。
+
+### 15.2 frontmatter 是标量子集，不是 YAML
+
+`parse_skill_frontmatter()` 只接受：首行 `---`、`key: value` 行、闭合 `---`、其余为正文。
+
+- 缩进续行、`- ` 列表、`|`/`>` 块标量都不支持：**丢弃该 key 并记 warning，绝不猜测**；
+- `#` 注释行跳过；重复 key 保留第一个并告警；非法 key 名忽略并告警；
+- 围栏未闭合是致命错误（该技能进 `skipped`）；
+- 没有 frontmatter 时名称回退目录名并告警；
+- 有 frontmatter 却没有 `description` 的技能直接拒绝：清单里无法展示，模型也就发现不了它。
+
+### 15.3 工具与安全边界
+
+只有一个工具 `skill.load`（`workspace.read` / T1 / 只读）：
+
+- `list=true` 返回清单 + `skipped` + `warnings`；
+- `name` 命中则返回正文，正文后追加 `Files in this skill's directory: …`；
+- `name` 缺失返回 `bad_args`，未知名称返回 `skill_not_found`，两者都把已安装列表带回给模型，让它下一步能自我纠正；
+- `file` 读技能目录内的辅助文件：绝对路径、`..` 越界、盘符一律 `skill_outside_dir`。技能是第三方内容，这一层包含性校验防的是 prompt injection 借 `../../config.json` 把项目外文件读出去；
+- 正文与文件输出分别按 32000 字符 / 512 KiB 截断并标记 `truncated`。
+
+### 15.4 让模型不用先问就知道有哪些技能
+
+`AgentHost::skills_reload()` 在启动时执行一次，把 `Available skills: name (description); …` 折叠进 `skill.load` 的工具描述（`ToolRegistry::set_summary`）。这样清单随每次请求的 `tools` 一起到达模型，不需要先花一次调用探路；技能太多时只列前 24 个并附 `…and N more (call with list=true)`。
+
+`skills_status()` / `skills_reload()` / `skill_roots()` 已绑定到 `AgentHost`，供 UI 与探针使用；`skills_reload()` 会失效工具缓存。
+
+### 15.5 验证
+
+`g404_skills.py`（41 项，0 失败）在真实 headless 编辑器里搭了 9 个技能目录，覆盖：清单与排序、禁用静默、未闭合/缺描述/空目录/重名进 `skipped`、无 frontmatter 回退名、嵌套值丢 key 告警、1 MiB 截断、正文不含 frontmatter、辅助文件读取、`../..` 与绝对路径越界拒绝、未知名称与缺参数带清单、启动日志 `AGENT_SKILLS_LOADED`。
+
+`g404m_skills_model.py`（8 项，0 失败）用真实网关（`127.0.0.1:3425/v1`）验证发现链路：把内核真实 `tools/list` 原样交给模型，模型在 150+ 工具里自己选中 `skill.load`、要求清单、内核真实执行、模型再据结果答出技能名与描述。网关不可达时打印 `G404M_REAL=SKIPPED` 跳过。

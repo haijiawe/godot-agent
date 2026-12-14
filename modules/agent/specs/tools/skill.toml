@@ -1,0 +1,29 @@
+# Installed capability packs (skill/*/SKILL.md), scanned on demand.
+schema = 1
+
+[[tool]]
+name = "skill.load"
+summary = "Load an installed skill: call with list=true for the roster, with name for the SKILL.md body, or with name+file for one auxiliary file in that skill's directory"
+capability = "workspace.read"
+tier = "T1"
+thread = "main"
+header = "skill/skill_tools.h"
+impl = "tool_skill_load"
+
+[[tool.params]]
+name = "name"
+type = "string"
+default = ""
+description = "Skill name from the roster, e.g. \"godot-scene-authoring\""
+
+[[tool.params]]
+name = "file"
+type = "string"
+default = ""
+description = "Optional file name inside that skill's directory; paths outside it are refused"
+
+[[tool.params]]
+name = "list"
+type = "bool"
+default = false
+description = "Return the installed skill roster instead of a body"
