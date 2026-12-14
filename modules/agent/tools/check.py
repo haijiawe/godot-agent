@@ -66,6 +66,22 @@ def _registered_tools() -> set[str]:
     return set(re.findall(r'name = "([a-z0-9_]+\.[a-z0-9_.]+)"', source))
 
 
+def _tool_name_errors(path: Path, text: str, tools: set[str]) -> list[str]:
+    """Backticked identifiers that look like tools must be real tools.
+
+    Tokens whose first segment is not a tool family (`track.add`, `key.insert`)
+    are operation names of a tool, not tools themselves: those are skipped.
+    """
+    errors: list[str] = []
+    families = {tool.split(".")[0] for tool in tools}
+    for token in re.findall(r"`([a-z0-9_]+\.[a-z0-9_.]+)`", text):
+        if token.split(".")[0] not in families:
+            continue
+        if token not in tools:
+            errors.append(f"{path.relative_to(ROOT)} names unknown tool `{token}`")
+    return errors
+
+
 def _role_skill_errors() -> list[str]:
     roles = _engine_roles()
     if not roles:
@@ -92,15 +108,14 @@ def _role_skill_errors() -> list[str]:
                 errors.append(f"{path.relative_to(ROOT)} declares roles {names}, expected exactly ['{role}']")
         if len(body.strip().splitlines()) < 20:
             errors.append(f"{path.relative_to(ROOT)} body is too thin ({len(body.strip().splitlines())} lines)")
-        # Every backticked identifier that looks like a tool must be a real tool.
-        # Tokens whose first segment is not a tool family (`track.add`,
-        # `key.insert`) are operation names of a tool, not tools: skip those.
-        families = {tool.split(".")[0] for tool in tools}
-        for token in re.findall(r"`([a-z0-9_]+\.[a-z0-9_.]+)`", body):
-            if token.split(".")[0] not in families:
-                continue
-            if token not in tools:
-                errors.append(f"{path.relative_to(ROOT)} names unknown tool `{token}`")
+        errors.extend(_tool_name_errors(path, body, tools))
+        # Deep pages are read on demand (`file=reference/<name>.md`), so they get
+        # the same tool gate; a thin page is not worth a load.
+        for page in sorted((path.parent / "reference").glob("*.md")):
+            page_text = page.read_text(encoding="utf-8")
+            if len(page_text.strip().splitlines()) < 20:
+                errors.append(f"{page.relative_to(ROOT)} is too thin")
+            errors.extend(_tool_name_errors(page, page_text, tools))
     shipped = {entry[0] for entry in _load_tool("gen_bundled_skills", "gen-bundled-skills.py").collect()}
     expected = {f"role-{role}" for role in roles}
     for extra in sorted(name for name in shipped if name.startswith("role-") and name not in expected):

@@ -1483,6 +1483,78 @@ Array AgentHost::list_staged_files(const String &p_session_id) const {
 	return out;
 }
 
+void AgentHost::_record_touched_path(const String &p_session_id, const String &p_path) {
+	const String path = p_path.strip_edges();
+	if (p_session_id.is_empty() || path.is_empty()) {
+		return;
+	}
+	// Only project-space paths travel: an absolute temp path from exec.run or a
+	// sandbox probe is noise for the next member and leaks the host layout.
+	if (!path.begins_with("res://") && !path.begins_with("user://")) {
+		return;
+	}
+	Vector<String> &list = session_touched[p_session_id];
+	for (int i = list.size() - 1; i >= 0; i--) {
+		if (list[i] == path) {
+			list.remove_at(i);
+		}
+	}
+	list.push_back(path);
+	const int kMaxTouched = 24;
+	while (list.size() > kMaxTouched) {
+		list.remove_at(0);
+	}
+}
+
+void AgentHost::_record_touched_from_args(const String &p_session_id, const Dictionary &p_args) {
+	static const char *kPathKeys[] = { "path", "scene_path", "resource_path", "file", "output_path", "to_path", "from_path" };
+	for (const char *key : kPathKeys) {
+		const Variant value = p_args.get(key, Variant());
+		if (value.get_type() == Variant::STRING) {
+			_record_touched_path(p_session_id, String(value));
+		} else if (value.get_type() == Variant::ARRAY) {
+			const Array list = value;
+			for (int i = 0; i < list.size(); i++) {
+				if (list[i].get_type() == Variant::STRING) {
+					_record_touched_path(p_session_id, String(list[i]));
+				}
+			}
+		}
+	}
+}
+
+Array AgentHost::session_touched_paths(const String &p_session_id, int p_limit) const {
+	Array out;
+	const Vector<String> *list = session_touched.getptr(p_session_id);
+	if (list == nullptr) {
+		return out;
+	}
+	const int start = p_limit > 0 && list->size() > p_limit ? list->size() - p_limit : 0;
+	for (int i = start; i < list->size(); i++) {
+		out.push_back((*list)[i]);
+	}
+	return out;
+}
+
+Dictionary AgentHost::session_handoff(const String &p_session_id) const {
+	Dictionary handoff;
+	Array changed = list_staged_files(p_session_id);
+	Array touched = session_touched_paths(p_session_id, 12);
+	// A staged file is also a touched file; keep one list authoritative for each
+	// purpose so the reader is not told the same path twice.
+	Array pending_only;
+	for (int i = 0; i < touched.size(); i++) {
+		if (!changed.has(touched[i])) {
+			pending_only.push_back(touched[i]);
+		}
+	}
+	handoff["changed"] = changed;
+	handoff["touched"] = pending_only;
+	handoff["changed_count"] = changed.size();
+	handoff["touched_count"] = pending_only.size();
+	return handoff;
+}
+
 Dictionary AgentHost::discard_staged_files(const String &p_session_id, const String &p_path) {
 	Vector<String> keys;
 	if (p_path.is_empty()) {
@@ -8304,6 +8376,13 @@ ToolResult AgentHost::_call_tool_in_session(const String &p_session_id, const St
 
 	const int64_t dispatch_us = int64_t(Time::get_singleton()->get_ticks_usec() - started);
 	ToolResult result = def->handler ? def->handler(ctx) : def->fn(ctx);
+
+	// G412 handoff: remember the project paths this successful call named, so a
+	// later agent.spawn can pass them to the member instead of having it
+	// rediscover upstream work.
+	if (!effective_dry_run && result.code == err::OK) {
+		_record_touched_from_args(session->id, validated);
+	}
 
 	if (visual_capture && result.code == err::OK) {
 		visual_pending["chat_id"] = visual_chat;

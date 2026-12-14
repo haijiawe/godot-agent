@@ -178,6 +178,9 @@ class AgentHost : public Object {
 	HashMap<String, StagedFile> staged_files;
 	HashMap<String, StagedResourceSave> staged_resource_saves;
 	HashMap<String, StagedSceneSave> staged_scene_saves;
+	// G412 handoff: paths a session named in successful path-shaped tool args,
+	// oldest first, capped at 24 per session.
+	HashMap<String, Vector<String>> session_touched;
 	String host_tier = "read-only";
 
 	HashMap<String, AgentSession *> sessions;
@@ -627,6 +630,15 @@ public:
 			bool &r_exists, bool *r_bom = nullptr) const;
 	bool has_staged_file(const String &p_session_id, const String &p_path) const;
 	Array list_staged_files(const String &p_session_id) const;
+	// G412 handoff: what this session has already produced or touched, so a
+	// spawned member receives upstream artifacts instead of guessing them. Both
+	// lists are derived, never authored: staged-but-unapplied files plus the paths
+	// named in this session's successful path-shaped tool arguments (most recent
+	// last, de-duplicated, capped).
+	Array session_touched_paths(const String &p_session_id, int p_limit = 12) const;
+	Dictionary session_handoff(const String &p_session_id) const;
+	void _record_touched_path(const String &p_session_id, const String &p_path);
+	void _record_touched_from_args(const String &p_session_id, const Dictionary &p_args);
 	Dictionary apply_staged_files(const String &p_session_id);
 	Dictionary discard_staged_files(const String &p_session_id, const String &p_path = String());
 	// G230: defer a resource.save's path/revision commit until its staged file

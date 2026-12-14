@@ -5,6 +5,18 @@
 
 namespace agent {
 
+namespace {
+
+Vector<String> _strings(const Array &p_values) {
+	Vector<String> out;
+	for (int i = 0; i < p_values.size(); i++) {
+		out.push_back(String(p_values[i]));
+	}
+	return out;
+}
+
+} // namespace
+
 ToolResult tool_agent_spawn(ToolContext &p_ctx) {
 	if (p_ctx.host == nullptr) {
 		return ToolResult::failure(err::UNSUPPORTED, "AgentHost is not available");
@@ -16,6 +28,24 @@ ToolResult tool_agent_spawn(ToolContext &p_ctx) {
 	}
 	const int max_steps = int(p_ctx.args.get("max_steps", 12));
 	const int64_t timeout_ms = int64_t(p_ctx.args.get("timeout_ms", 300000));
+	// G412 handoff: the parent's own artifacts travel with the work order. Both
+	// lists are derived from this session (staged writes plus paths named in
+	// successful path-shaped calls), so the member sees what upstream already
+	// produced even when the dispatcher forgot to write it down.
+	const Dictionary handoff = p_ctx.host->session_handoff(p_ctx.session_id);
+	const Array changed = handoff.get("changed", Array());
+	const Array touched = handoff.get("touched", Array());
+	String task_with_handoff = task;
+	if (!changed.is_empty() || !touched.is_empty()) {
+		task_with_handoff += "\n\n[handoff / 上游产物]\n";
+		if (!changed.is_empty()) {
+			task_with_handoff += "written, not yet applied: " + String(", ").join(_strings(changed)) + "\n";
+		}
+		if (!touched.is_empty()) {
+			task_with_handoff += "paths this session used: " + String(", ").join(_strings(touched)) + "\n";
+		}
+		task_with_handoff += "Read these first. Stay inside your role's scope; ask before editing anything else.";
+	}
 	if (p_ctx.dry_run) {
 		Dictionary preview;
 		preview["would_spawn"] = true;
@@ -24,13 +54,17 @@ ToolResult tool_agent_spawn(ToolContext &p_ctx) {
 		preview["max_steps"] = max_steps;
 		preview["timeout_ms"] = timeout_ms;
 		preview["task_chars"] = task.length();
+		preview["handoff"] = handoff;
+		preview["task_chars_with_handoff"] = task_with_handoff.length();
 		return ToolResult::success(preview);
 	}
-	const Dictionary result = p_ctx.host->llm_subagent_spawn(p_ctx.chat_id, p_ctx.session_id, task, roles, max_steps, timeout_ms);
+	const Dictionary result = p_ctx.host->llm_subagent_spawn(p_ctx.chat_id, p_ctx.session_id, task_with_handoff, roles, max_steps, timeout_ms);
+	Dictionary data = result.duplicate();
+	data["handoff"] = handoff;
 	if (!bool(result.get("ok", false))) {
-		return ToolResult::failure(String(result.get("code", err::INTERNAL)), String(result.get("message", "subagent spawn failed")), result);
+		return ToolResult::failure(String(result.get("code", err::INTERNAL)), String(result.get("message", "subagent spawn failed")), data);
 	}
-	return ToolResult::success(result);
+	return ToolResult::success(data);
 }
 
 ToolResult tool_agent_wait(ToolContext &p_ctx) {

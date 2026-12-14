@@ -259,6 +259,12 @@ def run(exe: Path, keep: bool, timeout: float) -> int:
             role_art = client.load(name="role-art")
             art_text = str(role_art.get("data", {}).get("text", ""))
             check("another role pack is distinct", "美术" in art_text and art_text != qa_text, art_text[:80])
+            godot_files = [str(i) for i in by_name.get("role-godot", {}).get("files", [])]
+            check("role pack lists its deep page", "reference/patterns.md" in godot_files, godot_files[:4])
+            deep = client.load(name="role-godot", file="reference/patterns.md")
+            deep_text = str(deep.get("data", {}).get("text", ""))
+            check("role deep page reads", deep.get("ok") is True, deep.get("message"))
+            check("role deep page has body", len(deep_text) > 800, len(deep_text))
         else:
             hidden_all = client.load(list=True, role="narrative")
             hidden_names = [str(row.get("name", "")) for row in hidden_all.get("data", {}).get("skills", [])]
