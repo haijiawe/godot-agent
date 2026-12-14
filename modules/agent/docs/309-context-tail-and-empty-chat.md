@@ -66,7 +66,19 @@ existing `legacy_migration`, `project_move` and `corrupt_backup` scenarios of
   `AgentHost::_finalize_tool_call()`, which is `workspace.apply_patch` — matching
   what `task.plan` stored — so the miss is elsewhere in the session/id or
   argument-match path and needs its own pass.
-- `g291_agent_game` (240 s timeout), `g296_team_game` (`G296_VERIFY=FAIL`),
-  `g81_export_agent` (isolated APPDATA has no `export_templates/4.8.stable/`).
+- `g291_agent_game` (240 s timeout) and `g296_team_game` (`G296_VERIFY=FAIL`) both
+  drive the real local model relay, so neither is a deterministic probe. `g296`
+  now skips when the relay is unreachable; on a machine where it answers the run
+  is real, and the last measured one had `CONFIGURE_OK=True`, three `godot`
+  children that stopped after 4–5 steps with 2–3 tools, none of the breakout
+  files written, and `verify` at 1/8. That is a team-output finding to
+  investigate, not a probe defect, so it stays red.
+- `g81_export_agent` now exports for real up to launching the game, but the
+  `bin/godot.windows.template_debug.x86_64.exe` on this machine predates the
+  external bridge (the binary contains no `AGENT_EXTERNAL_LISTENING` string), so
+  the exported game starts and never listens. The probe detects that and reports
+  `PROBE_SKIP`; it also seeds `export_templates/<version>/` from the custom
+  template, because the console wrapper is resolved from that directory no matter
+  what. Rebuild with `scons target=template_debug` to make it a real test again.
 - `g73_chat` fails with "editor phase one exited 2" on this machine. Verified
   pre-existing: the same failure reproduces with these changes stashed.

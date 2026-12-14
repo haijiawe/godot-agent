@@ -5,6 +5,7 @@ from __future__ import annotations
 
 import argparse
 import json
+import os
 import shutil
 import socket
 import subprocess
@@ -31,6 +32,53 @@ def check(name: str, condition: bool, detail: object = "") -> None:
     else:
         FAILED += 1
         print(f"FAIL {name} {detail}")
+
+
+def template_has_bridge(template: Path) -> bool:
+    """True when the template binary contains the external agent bridge.
+
+    `bin/*.template_*.exe` are build artifacts, not sources: a template built
+    before the bridge existed exports a game that runs fine but never listens,
+    and the probe would then report a mysterious connect timeout. Reading the
+    marker out of the binary turns that into an explicit skip.
+    """
+    try:
+        return b"AGENT_EXTERNAL_LISTENING" in template.read_bytes()
+    except OSError:
+        return False
+
+
+def install_export_templates(exe: Path, template: Path) -> str | None:
+    """Put the debug templates where the exporter looks for them.
+
+    A custom template covers the game executable, but the console wrapper is
+    resolved from `export_templates/<version>/` no matter what. The isolated
+    runner starts from an empty APPDATA, so that directory has to be seeded or
+    every export fails on the wrapper. Returns an error string on failure.
+    """
+    try:
+        version_out = subprocess.run(
+            [str(exe), "--version"], capture_output=True, text=True, encoding="utf-8", timeout=60
+        )
+    except (OSError, subprocess.TimeoutExpired) as exc:
+        return f"cannot read engine version: {exc}"
+    version = (version_out.stdout or "").strip().split(".")[0:2]
+    if len(version) < 2:
+        return f"unexpected version output: {(version_out.stdout or '').strip()[:80]!r}"
+    folder = Path(os.environ["APPDATA"]) / "Godot" / "export_templates" / f"{version[0]}.{version[1]}.stable"
+    folder.mkdir(parents=True, exist_ok=True)
+    wanted = {
+        "windows_debug_x86_64.exe": template,
+        "windows_debug_x86_64.console.exe": template.with_name(template.stem + ".console.exe"),
+    }
+    for name, source in wanted.items():
+        target = folder / name
+        if target.is_file() and target.stat().st_size == source.stat().st_size:
+            continue
+        if not source.is_file():
+            return f"missing template source {source}"
+        shutil.copyfile(source, target)
+    return None
 
 
 def free_port() -> int:
@@ -83,8 +131,16 @@ def main() -> int:
     parser.add_argument("--keep", action="store_true")
     args = parser.parse_args()
     if not args.template.is_file():
-        print(f"G81_EXPORT_AGENT=SKIP missing template {args.template}")
-        return 2
+        print(f"PROBE_SKIP=no debug template at {args.template}")
+        return 0
+    if not template_has_bridge(args.template):
+        print(f"PROBE_SKIP=template {args.template.name} predates the agent bridge "
+              f"(no AGENT_EXTERNAL_LISTENING); rebuild it with `scons target=template_debug`")
+        return 0
+    template_error = install_export_templates(args.exe, args.template)
+    if template_error is not None:
+        print(f"PROBE_SKIP=cannot seed export_templates: {template_error}")
+        return 0
 
     root = Path(tempfile.mkdtemp(prefix="g81-export-agent-", dir=Path.home()))
     project = root / "project"

@@ -19,9 +19,11 @@ from __future__ import annotations
 import argparse
 import json
 import shutil
+import socket
 import sys
 import tempfile
 import time
+import urllib.parse
 from pathlib import Path
 
 sys.stdout.reconfigure(encoding="utf-8")
@@ -168,6 +170,23 @@ def run(engine: V2Engine, brief: str, timeout: float, approve_grace: float) -> d
     return last
 
 
+def _endpoint_error(endpoint: str) -> str | None:
+    """Return a reason string when the model relay cannot be reached.
+
+    This probe drives a real team against a real model; without a reachable
+    relay the run produces an empty project and the verify step fails with no
+    useful signal. Report that as an explicit skip instead of a red result.
+    """
+    parsed = urllib.parse.urlparse(endpoint)
+    host = parsed.hostname or "127.0.0.1"
+    port = parsed.port or (443 if parsed.scheme == "https" else 80)
+    try:
+        with socket.create_connection((host, port), timeout=3.0):
+            return None
+    except OSError as exc:
+        return str(exc)
+
+
 def main() -> int:
     parser = argparse.ArgumentParser()
     parser.add_argument("--exe", type=Path, default=DEFAULT_EXE)
@@ -185,6 +204,12 @@ def main() -> int:
     parser.add_argument("--skip-model", action="store_true")
     parser.add_argument("--product", type=Path, default=None)
     args = parser.parse_args()
+
+    if not args.skip_model:
+        endpoint_error = _endpoint_error(args.endpoint)
+        if endpoint_error is not None:
+            print(f"PROBE_SKIP=no model relay at {args.endpoint} ({endpoint_error})")
+            return 0
 
     root = Path(tempfile.mkdtemp(prefix="g296-team-"))
     project = root / "project"
