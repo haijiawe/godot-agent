@@ -1,0 +1,132 @@
+# Recurring tasks: a rule and a prompt, stored apart from any chat, delivered
+# by the frame tick when the rule comes due.
+schema = 1
+
+[[tool]]
+name = "schedule.add"
+summary = "Create a recurring task from an RFC 5545 subset rule; when it comes due the host delivers its prompt as a user turn. Supported parts: FREQ (SECONDLY..YEARLY), INTERVAL, BYDAY (plain MO..SU, no ordinals), BYHOUR, BYMINUTE, COUNT, UNTIL. The start instant itself is never delivered"
+capability = "task.write"
+tier = "T2"
+thread = "main"
+header = "schedule/schedule_tools.h"
+impl = "tool_schedule_add"
+
+[[tool.params]]
+name = "rule"
+type = "string"
+required = true
+description = "The recurrence, e.g. \"FREQ=DAILY;BYHOUR=9;BYMINUTE=0\" or \"FREQ=WEEKLY;BYDAY=MO,WE,FR;BYHOUR=9\"; a leading RRULE: is accepted"
+
+[[tool.params]]
+name = "prompt"
+type = "string"
+required = true
+description = "The text delivered when the schedule fires: write it as the instruction you would type yourself"
+
+[[tool.params]]
+name = "start"
+type = "int"
+default = 0
+description = "Anchor instant in Unix epoch milliseconds; 0 means now. The recurrence counts from here and this instant is not itself an occurrence"
+
+[[tool.params]]
+name = "target"
+type = "string"
+default = ""
+description = "Chat id to deliver into; empty means the active chat"
+
+[[tool]]
+name = "schedule.list"
+summary = "List every recurring task with its rule, pause state, run count and the next instant it will fire"
+capability = "workspace.read"
+tier = "T1"
+thread = "main"
+header = "schedule/schedule_tools.h"
+impl = "tool_schedule_list"
+
+[[tool]]
+name = "schedule.due"
+summary = "Ask what is owed at an instant: every task whose next occurrence is at or before `now`, oldest first, including a queued run-now"
+capability = "workspace.read"
+tier = "T1"
+thread = "main"
+header = "schedule/schedule_tools.h"
+impl = "tool_schedule_due"
+
+[[tool.params]]
+name = "now"
+type = "int"
+default = 0
+description = "Instant to test against in Unix epoch milliseconds; 0 means the current time. Pass an explicit value to check a rule without waiting for it"
+
+[[tool]]
+name = "schedule.mark_run"
+summary = "Record that an occurrence was delivered, which advances the task past it so the same occurrence is never owed twice"
+capability = "task.write"
+tier = "T2"
+thread = "main"
+header = "schedule/schedule_tools.h"
+impl = "tool_schedule_mark_run"
+
+[[tool.params]]
+name = "id"
+type = "string"
+required = true
+description = "Task id from schedule.list"
+
+[[tool.params]]
+name = "at"
+type = "int"
+default = 0
+description = "The occurrence instant that was delivered, in Unix epoch milliseconds; 0 means now"
+
+[[tool]]
+name = "schedule.run_now"
+summary = "Queue a one-off delivery of a task even if its rule is not due; the next tick delivers it, then clears the request"
+capability = "task.write"
+tier = "T2"
+thread = "main"
+header = "schedule/schedule_tools.h"
+impl = "tool_schedule_run_now"
+
+[[tool.params]]
+name = "id"
+type = "string"
+required = true
+description = "Task id from schedule.list"
+
+[[tool]]
+name = "schedule.pause"
+summary = "Pause or resume a task: a paused task keeps its rule and history but is skipped when the host asks what is due"
+capability = "task.write"
+tier = "T2"
+thread = "main"
+header = "schedule/schedule_tools.h"
+impl = "tool_schedule_pause"
+
+[[tool.params]]
+name = "id"
+type = "string"
+required = true
+description = "Task id from schedule.list"
+
+[[tool.params]]
+name = "paused"
+type = "bool"
+default = true
+description = "true to pause, false to resume"
+
+[[tool]]
+name = "schedule.remove"
+summary = "Delete a recurring task; its history goes with it"
+capability = "task.write"
+tier = "T2"
+thread = "main"
+header = "schedule/schedule_tools.h"
+impl = "tool_schedule_remove"
+
+[[tool.params]]
+name = "id"
+type = "string"
+required = true
+description = "Task id from schedule.list"

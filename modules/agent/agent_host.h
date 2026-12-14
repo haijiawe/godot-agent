@@ -271,6 +271,9 @@ class AgentHost : public Object {
 	void _read_cmdline();
 	void _deferred_attach();
 	void _on_process_frame();
+	// Monotonic milliseconds of the last schedule tick; the tick reads a JSON file
+	// and can open a turn, so it must not run every frame.
+	uint64_t last_schedule_tick_ms = 0;
 	void _load_llm_settings();
 	void _deferred_load_llm_settings();
 	void _load_team_policy();
@@ -409,6 +412,12 @@ public:
 	Dictionary goal_state(const String &p_chat_id);
 	Dictionary goal_start(const String &p_chat_id, const String &p_text, int p_max_rounds);
 	Dictionary goal_end(const String &p_chat_id, const String &p_reason, const String &p_note);
+	// Schedules live apart from any chat (user://agent_schedules.json) because a
+	// schedule outlives the conversation that created it. The frame tick asks what
+	// is due and delivers the oldest owed prompt into its target chat, then
+	// records the occurrence so it is never owed twice. `p_now_ms` exists so a
+	// test can hand it an instant instead of waiting for one.
+	Dictionary schedule_tick(int64_t p_now_ms = 0);
 	// dsh ui-deliverables recognizes a produced file by what the call declared,
 	// not by its name: a diff card, or a card whose kind is "edit". The projection
 	// layer needs that declaration to decide which tool cards carry locations, so

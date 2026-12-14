@@ -36,6 +36,8 @@
 #include "workspace/text.h"
 #include "workspace/workspace_util.h"
 #include "sandbox/sandbox.h"
+#include "schedule/schedule_rule.h"
+#include "schedule/schedule_store.h"
 #include "skill/skill_tools.h"
 
 #ifdef TOOLS_ENABLED
@@ -2454,6 +2456,15 @@ void AgentHost::_on_process_frame() {
 	_poll_subagents();
 	_poll_visual_preview();
 	_dispatch_team_queues();
+	// Recurring tasks are checked on a slow tick, not every frame: the check
+	// reads a JSON file and a delivery opens a whole turn.
+	{
+		const uint64_t tick_ms = OS::get_singleton() != nullptr ? OS::get_singleton()->get_ticks_msec() : 0;
+		if (llm != nullptr && (last_schedule_tick_ms == 0 || tick_ms >= last_schedule_tick_ms + 10000)) {
+			last_schedule_tick_ms = tick_ms;
+			schedule_tick(0);
+		}
+	}
 	if (external != nullptr) {
 		external->poll();
 	}
@@ -2535,6 +2546,7 @@ void AgentHost::_bind_methods() {
 	ClassDB::bind_method(D_METHOD("llm_retry_failed_tools", "chat_id"), &AgentHost::llm_retry_failed_tools, DEFVAL(String()));
 	ClassDB::bind_method(D_METHOD("llm_retry_tool", "call_id", "args", "override_args"), &AgentHost::llm_retry_tool, DEFVAL(Dictionary()), DEFVAL(false));
 	ClassDB::bind_method(D_METHOD("llm_retry_chat", "chat_id"), &AgentHost::llm_retry_chat);
+	ClassDB::bind_method(D_METHOD("schedule_tick", "now_ms"), &AgentHost::schedule_tick, DEFVAL(int64_t(0)));
 	ClassDB::bind_method(D_METHOD("llm_retry_tool_chat", "chat_id", "call_id", "args", "override_args"), &AgentHost::llm_retry_tool_chat, DEFVAL(Dictionary()), DEFVAL(false));
 	ClassDB::bind_method(D_METHOD("llm_approve", "approve", "reason", "remember", "preference"), &AgentHost::llm_approve, DEFVAL(String()), DEFVAL(false), DEFVAL(String()));
 	ClassDB::bind_method(D_METHOD("llm_approve_chat", "chat_id", "approve", "reason", "remember", "preference"), &AgentHost::llm_approve_chat, DEFVAL(String()), DEFVAL(false), DEFVAL(String()));
@@ -2770,6 +2782,89 @@ LlmAgent *AgentHost::llm_agent_for_chat(const String &p_chat_id) {
 	}
 	LlmAgent *agent = _llm_for_chat(p_chat_id);
 	return agent != nullptr ? agent : llm;
+}
+
+Dictionary AgentHost::schedule_tick(int64_t p_now_ms) {
+	if (llm == nullptr) {
+		return ToolResult::failure("unsupported", "LLM loop is not initialized").to_dictionary();
+	}
+	Dictionary out;
+	out["ok"] = true;
+	out["delivered"] = 0;
+	// A turn already in flight owns the chat: deliver on the next tick instead of
+	// stacking a second request behind it.
+	if (llm->is_busy()) {
+		out["reason"] = "busy";
+		return out;
+	}
+	if (llm->is_read_only()) {
+		out["reason"] = "read_only";
+		return out;
+	}
+	const int64_t now = p_now_ms > 0 ? p_now_ms : schedule_now_ms();
+	out["now_iso"] = schedule_format_ms(now);
+
+	ScheduleStore store;
+	Vector<ScheduleStore::DueEntry> due;
+	String error;
+	if (!store.due(now, due, error)) {
+		out["ok"] = false;
+		out["code"] = "schedule_failed";
+		out["message"] = error;
+		return out;
+	}
+	out["pending"] = due.size();
+	if (due.is_empty()) {
+		return out;
+	}
+
+	// One delivery per tick, oldest first: a backlog drains in order rather than
+	// collapsing into the newest prompt.
+	const ScheduleStore::DueEntry entry = due[0];
+	LlmAgent *agent = llm;
+	if (!entry.task.target.is_empty()) {
+		LlmAgent *target = _llm_for_chat(entry.task.target);
+		if (target == nullptr) {
+			out["reason"] = "target_chat_unknown";
+			out["message"] = "no chat " + entry.task.target;
+			return out;
+		}
+		agent = target;
+	}
+	if (agent->is_busy()) {
+		out["reason"] = "target_busy";
+		return out;
+	}
+
+	const Dictionary asked = agent->ask(entry.task.prompt, default_session_id);
+	if (!bool(asked.get("ok", false))) {
+		// Not recorded: a delivery that never opened a turn is still owed, and the
+		// next tick tries again.
+		out["reason"] = "delivery_failed";
+		out["code"] = asked.get("code", String("delivery_failed"));
+		out["message"] = asked.get("message", String());
+		return out;
+	}
+
+	String mark_error;
+	if (!store.mark_run(entry.task.id, entry.at_ms, mark_error)) {
+		out["reason"] = "mark_failed";
+		out["message"] = mark_error;
+		return out;
+	}
+	Dictionary delivered;
+	delivered["id"] = entry.task.id;
+	delivered["at"] = entry.at_ms;
+	delivered["at_iso"] = schedule_format_ms(entry.at_ms);
+	delivered["rule"] = entry.task.rule;
+	delivered["prompt"] = entry.task.prompt;
+	delivered["manual"] = entry.task.has_run_requested;
+	delivered["chat_id"] = agent->get_chat_id();
+	out["delivered"] = 1;
+	out["task"] = delivered;
+	out["pending"] = due.size() - 1;
+	emit_event("schedule_delivered", delivered);
+	return out;
 }
 
 Dictionary AgentHost::goal_state(const String &p_chat_id) {

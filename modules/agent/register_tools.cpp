@@ -36,6 +36,7 @@
 #include "scene/scene_save.h"
 #include "scene/scene_signal.h"
 #include "scene/skeleton_tools.h"
+#include "schedule/schedule_tools.h"
 #include "script/script_tools.h"
 #include "skill/skill_tools.h"
 #include "task/task_tools.h"
@@ -2324,6 +2325,99 @@ void register_g0_tools(ToolRegistry &r_registry) {
 			ParamSpec("include_unsaved", ParamType::BOOL, false).with_default(true).with_description("include the list of scenes with unsaved changes"),
 		};
 		def.fn = tool_scene_list;
+		r_registry.add(def);
+	}
+	{
+		ToolDef def;
+		def.name = "schedule.add";
+		def.summary = "Create a recurring task from an RFC 5545 subset rule; when it comes due the host delivers its prompt as a user turn. Supported parts: FREQ (SECONDLY..YEARLY), INTERVAL, BYDAY (plain MO..SU, no ordinals), BYHOUR, BYMINUTE, COUNT, UNTIL. The start instant itself is never delivered";
+		def.capability = "task.write";
+		def.tier = "T2";
+		def.thread = "main";
+		def.params = {
+			ParamSpec("rule", ParamType::STRING, true).with_description("The recurrence, e.g. \"FREQ=DAILY;BYHOUR=9;BYMINUTE=0\" or \"FREQ=WEEKLY;BYDAY=MO,WE,FR;BYHOUR=9\"; a leading RRULE: is accepted"),
+			ParamSpec("prompt", ParamType::STRING, true).with_description("The text delivered when the schedule fires: write it as the instruction you would type yourself"),
+			ParamSpec("start", ParamType::INT, false).with_default(0).with_description("Anchor instant in Unix epoch milliseconds; 0 means now. The recurrence counts from here and this instant is not itself an occurrence"),
+			ParamSpec("target", ParamType::STRING, false).with_default("").with_description("Chat id to deliver into; empty means the active chat"),
+		};
+		def.fn = tool_schedule_add;
+		r_registry.add(def);
+	}
+	{
+		ToolDef def;
+		def.name = "schedule.list";
+		def.summary = "List every recurring task with its rule, pause state, run count and the next instant it will fire";
+		def.capability = "workspace.read";
+		def.tier = "T1";
+		def.thread = "main";
+		def.fn = tool_schedule_list;
+		r_registry.add(def);
+	}
+	{
+		ToolDef def;
+		def.name = "schedule.due";
+		def.summary = "Ask what is owed at an instant: every task whose next occurrence is at or before `now`, oldest first, including a queued run-now";
+		def.capability = "workspace.read";
+		def.tier = "T1";
+		def.thread = "main";
+		def.params = {
+			ParamSpec("now", ParamType::INT, false).with_default(0).with_description("Instant to test against in Unix epoch milliseconds; 0 means the current time. Pass an explicit value to check a rule without waiting for it"),
+		};
+		def.fn = tool_schedule_due;
+		r_registry.add(def);
+	}
+	{
+		ToolDef def;
+		def.name = "schedule.mark_run";
+		def.summary = "Record that an occurrence was delivered, which advances the task past it so the same occurrence is never owed twice";
+		def.capability = "task.write";
+		def.tier = "T2";
+		def.thread = "main";
+		def.params = {
+			ParamSpec("id", ParamType::STRING, true).with_description("Task id from schedule.list"),
+			ParamSpec("at", ParamType::INT, false).with_default(0).with_description("The occurrence instant that was delivered, in Unix epoch milliseconds; 0 means now"),
+		};
+		def.fn = tool_schedule_mark_run;
+		r_registry.add(def);
+	}
+	{
+		ToolDef def;
+		def.name = "schedule.run_now";
+		def.summary = "Queue a one-off delivery of a task even if its rule is not due; the next tick delivers it, then clears the request";
+		def.capability = "task.write";
+		def.tier = "T2";
+		def.thread = "main";
+		def.params = {
+			ParamSpec("id", ParamType::STRING, true).with_description("Task id from schedule.list"),
+		};
+		def.fn = tool_schedule_run_now;
+		r_registry.add(def);
+	}
+	{
+		ToolDef def;
+		def.name = "schedule.pause";
+		def.summary = "Pause or resume a task: a paused task keeps its rule and history but is skipped when the host asks what is due";
+		def.capability = "task.write";
+		def.tier = "T2";
+		def.thread = "main";
+		def.params = {
+			ParamSpec("id", ParamType::STRING, true).with_description("Task id from schedule.list"),
+			ParamSpec("paused", ParamType::BOOL, false).with_default(true).with_description("true to pause, false to resume"),
+		};
+		def.fn = tool_schedule_pause;
+		r_registry.add(def);
+	}
+	{
+		ToolDef def;
+		def.name = "schedule.remove";
+		def.summary = "Delete a recurring task; its history goes with it";
+		def.capability = "task.write";
+		def.tier = "T2";
+		def.thread = "main";
+		def.params = {
+			ParamSpec("id", ParamType::STRING, true).with_description("Task id from schedule.list"),
+		};
+		def.fn = tool_schedule_remove;
 		r_registry.add(def);
 	}
 	{

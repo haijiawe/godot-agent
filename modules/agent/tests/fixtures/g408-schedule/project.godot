@@ -1,0 +1,11 @@
+; G408 schedule fixture. Headless editor only, no rendering dependency.
+config_version=5
+
+[application]
+
+config/name="G408 Schedule"
+config/features=PackedStringArray("4.4")
+
+[editor_plugins]
+
+enabled=PackedStringArray("res://addons/g408_probe/plugin.cfg")
