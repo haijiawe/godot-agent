@@ -13,6 +13,7 @@
 #include "editor/editor_ui_tools.h"
 #include "editor/editor_view_tools.h"
 #include "engine/engine_tools.h"
+#include "exec/exec_tools.h"
 #include "font/font_tools.h"
 #include "llm/subagent_tools.h"
 #include "localization/localization_tools.h"
@@ -1121,6 +1122,22 @@ void register_g0_tools(ToolRegistry &r_registry) {
 			ParamSpec("open_console", ParamType::BOOL, false).with_default(false),
 		};
 		def.fn = tool_engine_relaunch;
+		r_registry.add(def);
+	}
+	{
+		ToolDef def;
+		def.name = "exec.run";
+		def.summary = "Run one shell command in the project sandbox and return its stdout, stderr and real exit code; cwd stays inside the project, the command is killed at timeout_sec. Windows note: drive-level commands (dir, vol, robocopy, attrib) are denied by the container - list files with \"for %f in (*) do @echo %f\" or a script's own file API instead";
+		def.capability = "exec.run";
+		def.tier = "T3";
+		def.requires_confirmation = true;
+		def.thread = "main";
+		def.params = {
+			ParamSpec("command", ParamType::STRING, true).with_description("Command line, run through cmd /c on Windows and /bin/sh elsewhere"),
+			ParamSpec("cwd", ParamType::STRING, false).with_default("").with_description("Working directory; relative to the project root and never outside it"),
+			ParamSpec("timeout_sec", ParamType::INT, false).with_default(60).with_range(1, 600),
+		};
+		def.fn = tool_exec_run;
 		r_registry.add(def);
 	}
 	{

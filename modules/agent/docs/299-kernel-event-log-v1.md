@@ -356,3 +356,40 @@ pre-content 失败统一走 `_retry_decision()`：
 ### 16.4 验证
 
 `g405_net_fetch.py`（31 项，0 失败）起一个真实 `http.server`：`/doc` 的 HTML 带 script/style/注释/实体/列表/代码块，断言正文保留、脚本与样式不出现、实体解码正确；`/redirect` 断言跟随并回报 `final_url` 与 `redirects=1`；`/loop` 断言 `net_redirect_limit`；`/json` 断言 JSON 原样与 `content_type`；`/missing` 断言 404 走 `net_http_error` 且保留 `status`；`/big` 断言 `max_chars` 与截断标记；另用 `https://example.com/` 走真实 TLS 断言语义提取。第二次以 `--agent-read-only` 启动，断言 `net.fetch` 不可见、`workspace.read` 仍可见、直接调用返回 `not_visible`。
+
+## 17. 命令能力：`exec.run`
+
+上游 `crates/exec`（shell、超时、kill、输出分离）在这里落成 `modules/agent/exec/exec_tools.*`：唯一工具 `exec.run`，能力位 `exec.run`（bit 15，**只在 `danger()` 及以上授予**），tier T3，`requires_confirmation = true`。
+
+### 17.1 参数与边界
+
+- `command`：整条命令行，原样交给嵌套解释器，字符串里的引号不会被我们改写；
+- `cwd`：相对项目根，必须落在工作区内（绝对路径、`..` 越界 → `exec_outside_workspace`；不存在 → `exec_bad_cwd`）；
+- `timeout_sec`：1–600 秒，默认 60；到点 `kill()` 整个作业对象，返回 `timeout`；
+- 非零退出码**仍返回 `ok=true`**（模型需要看到 stderr 自我修正），退出码原样放在 `data.exit_code`；
+- 取消（用户中断）返回 `cancelled`；`data.launch` 保留真实命令行，便于排查。
+
+### 17.2 为什么是嵌套解释器
+
+第一版把命令写成临时目录里的 `run.cmd` 再 `cmd /c "脚本"`，在受限令牌下**永远**只得到 `exit_code=1`、三个捕获文件全空。逐个实验后确认两件事：
+
+1. 容器的 AppContainer 令牌**不能执行批处理**：`cmd /c 某个.cmd` 直接返回 `Access is denied`；
+2. 把 `> out 2> err` 追加在复合命令行尾部，只会作用在最后一段，`echo a & echo b 1>&2` 会被并进同一条流。
+
+现在的形态是 `cmd /c cmd /c "<command>" > out 2> err`（POSIX 用 `sh -c '…'` 一层）：内层解释器重新解析整条命令，外层只负责把两个流各写一个文件，内层的退出码自然成为外层退出码，因此**不需要 status 文件**。
+
+### 17.3 沙箱环境的两个修正
+
+`_build_environment()` 现在显式构造子进程环境块（`CREATE_UNICODE_ENVIRONMENT`）：
+
+- 丢掉名字里带 `KEY`/`TOKEN`/`SECRET`/`PASSWORD`/`AUTH`/`SESSION`/`COOKIE`/`PRIVATE`/`CREDENTIAL` 的变量。之前 `exec.run` 的子进程能读到编辑器继承的全部环境（含网关 key），等于把密钥交给模型；
+- 补上隐藏的 `=<盘符>:` 当前目录项。缺了它，`cmd` 在 D: 上的相对路径解析会错位（实测 `attrib` 报 `Path not found`、`dir` 报 `Access is denied`）。
+
+### 17.4 容器里做不到的事（已知限制，写进工具描述）
+
+- **没有网络**：AppContainer 未授予 `internetClient`，`ping` 直接返回 `Unable to contact IP driver`，`npm install`/`git clone` 这类需要出网的命令会失败；读网页走 `net.fetch`。
+- **盘符级查询被拒**：`dir`、`vol`、`attrib`、`xcopy`、`robocopy` 会因为枚举/卷信息被拒而失败；目录枚举本身是好的（`for %f in (*) do @echo %f`、`PowerShell` 的 `[IO.Directory]::GetFiles()`、以及语言自带的 file API 都正常），`Godot`/`SCons`/`Python` 构建脚本受影响不大。
+
+### 17.5 验证
+
+`g406_exec_run.py` 29 项 0 失败：注册与描述、`echo` 正常输出与退出码、真实工作目录、`sandbox enforced`、stdout/stderr 分离（`echo out & echo err 1>&2`）、非零退出码（`exit /b 7`）与 stderr 保留、`cwd` 生效与三种越界拒绝、超时被 kill（`Start-Sleep 8` + `timeout_sec=1`，`duration_ms<6000`）、1 MiB 输出截断与 warning、子进程能读到 `project.godot`；另起 `--agent-allow-danger` 断言不带 `confirm` 返回 `confirmation_required`、带 `confirm` 能跑；再起 `--agent-write` 断言 `exec.run` 不可见、直调 `not_visible`。同轮回归：`g285_sandbox` 16/16（环境块改动没有打断探针与插件路径）、`g404` 41/0、`g405` 31/0。

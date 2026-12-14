@@ -755,6 +755,7 @@ bool TeamPolicy::_load_game_preset(Vector<Role> &r_out) {
 		"editor.view",
 		"project.query",
 		"project.acceptance",
+		"exec.run",
 		"net.fetch",
 		"skill.load",
 		"task.plan",

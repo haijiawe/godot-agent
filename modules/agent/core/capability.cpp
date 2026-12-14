@@ -27,6 +27,7 @@ const CapabilityInfo CAPABILITIES[] = {
 	{ Capability::MCP_READ, "mcp.read" },
 	{ Capability::MCP_WRITE, "mcp.write" },
 	{ Capability::NET_READ, "net.read" },
+	{ Capability::EXEC_RUN, "exec.run" },
 };
 
 const CapabilityInfo *_find_capability(const String &p_name) {
@@ -154,12 +155,15 @@ CapabilitySet CapabilitySet::danger() {
 	CapabilitySet s = write();
 	s.grant(Capability::RUNTIME_CONTROL);
 	s.grant(Capability::GIT_WRITE);
+	// A shell can do anything the user can, so it is a danger-tier capability,
+	// never something a write session could reach by accident.
+	s.grant(Capability::EXEC_RUN);
 	return s;
 }
 
 CapabilitySet CapabilitySet::full() {
 	CapabilitySet s = danger();
-	s.bits = (1u << 15) - 1u;
+	s.bits = (1u << 16) - 1u;
 	return s;
 }
 

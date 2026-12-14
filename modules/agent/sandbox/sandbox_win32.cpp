@@ -124,6 +124,60 @@ bool _sid_from_text(const String &p_text, PSID *r_sid, String &r_error) {
 	return true;
 }
 
+// Environment block for a confined child. The parent block is reused so PATH,
+// SystemRoot and the toolchain variables still work, but two things are fixed:
+// every name that looks like a credential is dropped (the editor's own tokens
+// must not be readable by a spawned command), and the hidden per-drive
+// `=<letter>:` entry for the working directory is added. Without that entry a
+// child started in `D:\…` resolves relative paths against the wrong drive and
+// both `dir` and `attrib` fail with "Access is denied" / "Path not found".
+std::vector<wchar_t> _build_environment(const std::wstring &p_cwd) {
+	const wchar_t *block = GetEnvironmentStringsW();
+	std::wstring out;
+	if (block != nullptr) {
+		const wchar_t *cursor = block;
+		while (*cursor != 0) {
+			const std::wstring entry = cursor;
+			cursor += entry.size() + 1;
+			if (entry[0] == L'=') {
+				continue;
+			}
+			const size_t split = entry.find(L'=');
+			if (split == std::wstring::npos) {
+				continue;
+			}
+			std::wstring name = entry.substr(0, split);
+			for (size_t i = 0; i < name.size(); i++) {
+				name[i] = (wchar_t)towupper(name[i]);
+			}
+			bool secret = false;
+			const wchar_t *markers[] = { L"KEY", L"TOKEN", L"SECRET", L"PASSWORD", L"PASSWD",
+				L"CREDENTIAL", L"AUTH", L"SESSION", L"COOKIE", L"PRIVATE" };
+			for (const wchar_t *marker : markers) {
+				if (name.find(marker) != std::wstring::npos) {
+					secret = true;
+					break;
+				}
+			}
+			if (secret) {
+				continue;
+			}
+			out += entry;
+			out.push_back(0);
+		}
+		FreeEnvironmentStringsW(const_cast<LPWSTR>(block));
+	}
+	if (p_cwd.size() >= 2 && p_cwd[1] == L':') {
+		out += L'=';
+		out.push_back((wchar_t)towupper(p_cwd[0]));
+		out += L":=";
+		out += p_cwd;
+		out.push_back(0);
+	}
+	out.push_back(0);
+	return std::vector<wchar_t>(out.begin(), out.end());
+}
+
 // Canonical DOS path for an existing object, or a lexically simplified path
 // when the target does not exist yet.
 bool _canonical_name(const String &p_input, String &r_out, String &r_error) {
@@ -526,6 +580,8 @@ Error sandbox_spawn(const SandboxPolicy &p_policy, const SandboxTemp &p_temp,
 	PROCESS_INFORMATION process_info;
 	ZeroMemory(&process_info, sizeof(process_info));
 
+	std::vector<wchar_t> environment = _build_environment(cwd_wide);
+
 	BOOL started = FALSE;
 	DWORD spawn_error = 0;
 	if (package_sid != nullptr) {
@@ -545,7 +601,7 @@ Error sandbox_spawn(const SandboxPolicy &p_policy, const SandboxTemp &p_temp,
 
 		startup.lpAttributeList = attribute_list;
 		started = CreateProcessW(nullptr, command.data(), nullptr, nullptr, FALSE,
-				EXTENDED_STARTUPINFO_PRESENT | CREATE_NO_WINDOW, nullptr, cwd_wide.c_str(),
+				EXTENDED_STARTUPINFO_PRESENT | CREATE_NO_WINDOW | CREATE_UNICODE_ENVIRONMENT, environment.data(), cwd_wide.c_str(),
 				&startup.StartupInfo, &process_info);
 		// Read the error before the cleanup calls below clobber the thread's
 		// last-error slot, which otherwise reports a bogus FILE_NOT_FOUND.
@@ -555,7 +611,7 @@ Error sandbox_spawn(const SandboxPolicy &p_policy, const SandboxTemp &p_temp,
 		attribute_buffer.resize(0);
 	} else {
 		started = CreateProcessW(nullptr, command.data(), nullptr, nullptr, FALSE,
-				CREATE_NO_WINDOW, nullptr, cwd_wide.c_str(), &startup.StartupInfo, &process_info);
+				CREATE_NO_WINDOW | CREATE_UNICODE_ENVIRONMENT, environment.data(), cwd_wide.c_str(), &startup.StartupInfo, &process_info);
 		spawn_error = started ? 0 : GetLastError();
 	}
 

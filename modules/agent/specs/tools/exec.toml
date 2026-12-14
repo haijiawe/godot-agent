@@ -1,0 +1,31 @@
+# One shell command line, run inside the confined-process sandbox.
+schema = 1
+
+[[tool]]
+name = "exec.run"
+summary = "Run one shell command in the project sandbox and return its stdout, stderr and real exit code; cwd stays inside the project, the command is killed at timeout_sec. Windows note: drive-level commands (dir, vol, robocopy, attrib) are denied by the container - list files with \"for %f in (*) do @echo %f\" or a script's own file API instead"
+capability = "exec.run"
+tier = "T3"
+thread = "main"
+requires_confirmation = true
+header = "exec/exec_tools.h"
+impl = "tool_exec_run"
+
+[[tool.params]]
+name = "command"
+type = "string"
+required = true
+description = "Command line, run through cmd /c on Windows and /bin/sh elsewhere"
+
+[[tool.params]]
+name = "cwd"
+type = "string"
+default = ""
+description = "Working directory; relative to the project root and never outside it"
+
+[[tool.params]]
+name = "timeout_sec"
+type = "int"
+default = 60
+min = 1
+max = 600
