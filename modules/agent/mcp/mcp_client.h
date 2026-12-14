@@ -36,6 +36,13 @@ public:
 	String get_name() const { return name; }
 	String get_last_error() const { return last_error; }
 	ToolResult call_tool(const String &p_remote_name, const Dictionary &p_args);
+	// MCP resources/prompts are exposed as read-only agent tools because the
+	// model only understands tools; the client keeps the real MCP method names.
+	ToolResult list_resources();
+	ToolResult read_resource(const String &p_uri);
+	ToolResult list_prompts();
+	ToolResult get_prompt(const String &p_name, const Dictionary &p_arguments);
+	Dictionary get_capabilities() const { return server_capabilities; }
 
 private:
 	bool _start_stdio();
@@ -46,6 +53,7 @@ private:
 	Dictionary _read_stdio_response(int64_t p_id, uint64_t p_deadline_ms);
 	Dictionary _http_request(const Dictionary &p_message, int p_timeout_ms);
 	Dictionary _parse_http_body(const String &p_body, int64_t p_id);
+	ToolResult _meta_tool(const String &p_method, const Dictionary &p_params);
 	static Dictionary _parse_line(const String &p_line, int64_t p_id);
 	static String _schema_or_empty(const Variant &p_schema);
 
@@ -57,6 +65,7 @@ private:
 	Dictionary env;
 	String url;
 	String session_id;
+	Dictionary server_capabilities;
 	double timeout_sec = 30.0;
 	int64_t pid = -1;
 	Ref<FileAccess> stdio;

@@ -287,7 +287,7 @@ def main():
         if method == "initialize":
             send({"jsonrpc": "2.0", "id": request_id, "result": {
                 "protocolVersion": request.get("params", {}).get("protocolVersion", "2024-11-05"),
-                "capabilities": {"tools": {"listChanged": False}},
+                "capabilities": {"tools": {"listChanged": False}, "resources": {"subscribe": False}, "prompts": {"listChanged": False}},
                 "serverInfo": {"name": "g400-echo", "version": "1"}}})
         elif method == "notifications/initialized":
             continue
@@ -313,6 +313,19 @@ def main():
                     "content": [{"type": "text", "text": "write:" + str(args.get("value", ""))}], "isError": False}})
             else:
                 send({"jsonrpc": "2.0", "id": request_id, "error": {"code": -32601, "message": "unknown tool"}})
+        elif method == "resources/list":
+            send({"jsonrpc": "2.0", "id": request_id, "result": {"resources": [
+                {"uri": "g400://note", "name": "note", "mimeType": "text/plain"}]}})
+        elif method == "resources/read":
+            send({"jsonrpc": "2.0", "id": request_id, "result": {"contents": [
+                {"uri": request.get("params", {}).get("uri", ""), "mimeType": "text/plain", "text": "resource-body"}]}})
+        elif method == "prompts/list":
+            send({"jsonrpc": "2.0", "id": request_id, "result": {"prompts": [
+                {"name": "greet", "description": "Greet someone", "arguments": [{"name": "who", "required": True}]}]}})
+        elif method == "prompts/get":
+            who = request.get("params", {}).get("arguments", {}).get("who", "")
+            send({"jsonrpc": "2.0", "id": request_id, "result": {"messages": [
+                {"role": "user", "content": {"type": "text", "text": "hello " + str(who)}}]}})
         else:
             send({"jsonrpc": "2.0", "id": request_id, "error": {"code": -32601, "message": "unknown method"}})
 
@@ -871,6 +884,20 @@ func _run_mcp(host) -> void:
 	var wrote: Dictionary = host.call_tool("mcp.g400.write_dummy", {"value": "mcp-write"}, false, true)
 	_check(bool(wrote.get("ok", false)), "mcp_write_call", wrote)
 	_check(String(wrote.get("message", "")).find("write:mcp-write") >= 0, "mcp_write_content", wrote)
+	# MCP resources and prompts surface as read-only tools, but keep real MCP
+	# method semantics instead of pretending they are ordinary tools.
+	var resources: Dictionary = host.call_tool("mcp.g400.list_resources", {}, false, false)
+	_check(bool(resources.get("ok", false)), "mcp_resources_list", resources)
+	_check(JSON.stringify(resources.get("data", {})).find("g400://note") >= 0, "mcp_resources_content", resources)
+	var resource: Dictionary = host.call_tool("mcp.g400.read_resource", {"uri": "g400://note"}, false, false)
+	_check(bool(resource.get("ok", false)), "mcp_resource_read", resource)
+	_check(JSON.stringify(resource.get("data", {})).find("resource-body") >= 0, "mcp_resource_body", resource)
+	var prompts: Dictionary = host.call_tool("mcp.g400.list_prompts", {}, false, false)
+	_check(bool(prompts.get("ok", false)), "mcp_prompts_list", prompts)
+	_check(JSON.stringify(prompts.get("data", {})).find("greet") >= 0, "mcp_prompts_content", prompts)
+	var prompt: Dictionary = host.call_tool("mcp.g400.get_prompt", {"name": "greet", "arguments": {"who": "agent"}}, false, false)
+	_check(bool(prompt.get("ok", false)), "mcp_prompt_get", prompt)
+	_check(JSON.stringify(prompt.get("data", {})).find("hello agent") >= 0, "mcp_prompt_body", prompt)
 	_check(host.mcp_reload().get("tools", 0) >= 2, "mcp_reload", host.mcp_status())
 
 func _run_mcp_llm(host) -> void:

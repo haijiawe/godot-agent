@@ -90,6 +90,8 @@ bool McpClient::start(const Dictionary &p_config) {
 		stop();
 		return false;
 	}
+	const Dictionary init_result = init.get("result", Dictionary());
+	server_capabilities = init_result.get("capabilities", Dictionary());
 	Dictionary initialized;
 	initialized["jsonrpc"] = "2.0";
 	initialized["method"] = "notifications/initialized";
@@ -116,6 +118,7 @@ void McpClient::stop() {
 	_stop_stdio();
 	running = false;
 	remote_tools.clear();
+	server_capabilities.clear();
 	session_id = String();
 	read_buffer = String();
 }
@@ -463,6 +466,43 @@ ToolResult McpClient::call_tool(const String &p_remote_name, const Dictionary &p
 	return out;
 }
 
+ToolResult McpClient::_meta_tool(const String &p_method, const Dictionary &p_params) {
+	if (!running) {
+		return ToolResult::failure("mcp_not_running", vformat("MCP server %s is not running", name));
+	}
+	const Dictionary response = _request(p_method, p_params, int(timeout_sec * 1000.0));
+	if (!response.has("result")) {
+		Dictionary data;
+		data["server"] = name;
+		data["method"] = p_method;
+		data["error"] = response.get("error", Variant());
+		return ToolResult::failure("mcp_error", vformat("MCP %s failed", p_method), data);
+	}
+	const Dictionary result = response.get("result", Dictionary());
+	return ToolResult::success(result);
+}
+
+ToolResult McpClient::list_resources() {
+	return _meta_tool("resources/list", Dictionary());
+}
+
+ToolResult McpClient::read_resource(const String &p_uri) {
+	Dictionary params;
+	params["uri"] = p_uri;
+	return _meta_tool("resources/read", params);
+}
+
+ToolResult McpClient::list_prompts() {
+	return _meta_tool("prompts/list", Dictionary());
+}
+
+ToolResult McpClient::get_prompt(const String &p_name, const Dictionary &p_arguments) {
+	Dictionary params;
+	params["name"] = p_name;
+	params["arguments"] = p_arguments;
+	return _meta_tool("prompts/get", params);
+}
+
 McpManager::~McpManager() {
 	stop();
 	for (int i = 0; i < owned_clients.size(); i++) {
@@ -604,6 +644,112 @@ Dictionary McpManager::load(const String &p_project_root, ToolRegistry *p_regist
 			};
 			p_registry->add(def);
 			report["tools"] = int(report.get("tools", 0)) + 1;
+		}
+		const Dictionary server_caps = client->get_capabilities();
+		if (server_caps.has("resources")) {
+			const String list_name = "mcp." + server_name + ".list_resources";
+			if (p_registry->find(StringName(list_name)) == nullptr) {
+				ToolDef def;
+				def.name = StringName(list_name);
+				def.summary = "[MCP:" + server_name + "] List resources exposed by this server.";
+				def.capability = "mcp.read";
+				def.tier = "T1";
+				def.parallel_safe = true;
+				Dictionary schema;
+				schema["type"] = "object";
+				schema["properties"] = Dictionary();
+				def.schema = schema;
+				def.passthrough_args = true;
+				McpClient *captured = client;
+				def.handler = [captured](ToolContext &) {
+					return captured->list_resources();
+				};
+				p_registry->add(def);
+				report["tools"] = int(report.get("tools", 0)) + 1;
+			}
+			const String read_name = "mcp." + server_name + ".read_resource";
+			if (p_registry->find(StringName(read_name)) == nullptr) {
+				ToolDef def;
+				def.name = StringName(read_name);
+				def.summary = "[MCP:" + server_name + "] Read one resource by URI.";
+				def.capability = "mcp.read";
+				def.tier = "T1";
+				def.parallel_safe = true;
+				Dictionary schema;
+				schema["type"] = "object";
+				Dictionary properties;
+				Dictionary uri;
+				uri["type"] = "string";
+				uri["description"] = "Resource URI from list_resources.";
+				properties["uri"] = uri;
+				schema["properties"] = properties;
+				Array required;
+				required.push_back("uri");
+				schema["required"] = required;
+				def.schema = schema;
+				def.passthrough_args = true;
+				McpClient *captured = client;
+				def.handler = [captured](ToolContext &p_context) {
+					return captured->read_resource(String(p_context.args.get("uri", "")));
+				};
+				p_registry->add(def);
+				report["tools"] = int(report.get("tools", 0)) + 1;
+			}
+			report["resources"] = true;
+		}
+		if (server_caps.has("prompts")) {
+			const String list_name = "mcp." + server_name + ".list_prompts";
+			if (p_registry->find(StringName(list_name)) == nullptr) {
+				ToolDef def;
+				def.name = StringName(list_name);
+				def.summary = "[MCP:" + server_name + "] List prompts exposed by this server.";
+				def.capability = "mcp.read";
+				def.tier = "T1";
+				def.parallel_safe = true;
+				Dictionary schema;
+				schema["type"] = "object";
+				schema["properties"] = Dictionary();
+				def.schema = schema;
+				def.passthrough_args = true;
+				McpClient *captured = client;
+				def.handler = [captured](ToolContext &) {
+					return captured->list_prompts();
+				};
+				p_registry->add(def);
+				report["tools"] = int(report.get("tools", 0)) + 1;
+			}
+			const String get_name = "mcp." + server_name + ".get_prompt";
+			if (p_registry->find(StringName(get_name)) == nullptr) {
+				ToolDef def;
+				def.name = StringName(get_name);
+				def.summary = "[MCP:" + server_name + "] Render a named prompt with arguments.";
+				def.capability = "mcp.read";
+				def.tier = "T1";
+				def.parallel_safe = true;
+				Dictionary schema;
+				schema["type"] = "object";
+				Dictionary properties;
+				Dictionary name_prop;
+				name_prop["type"] = "string";
+				properties["name"] = name_prop;
+				Dictionary args_prop;
+				args_prop["type"] = "object";
+				args_prop["additionalProperties"] = true;
+				properties["arguments"] = args_prop;
+				schema["properties"] = properties;
+				Array required;
+				required.push_back("name");
+				schema["required"] = required;
+				def.schema = schema;
+				def.passthrough_args = true;
+				McpClient *captured = client;
+				def.handler = [captured](ToolContext &p_context) {
+					return captured->get_prompt(String(p_context.args.get("name", "")), p_context.args.get("arguments", Dictionary()));
+				};
+				p_registry->add(def);
+				report["tools"] = int(report.get("tools", 0)) + 1;
+			}
+			report["prompts"] = true;
 		}
 		statuses.push_back(client->status());
 	}
