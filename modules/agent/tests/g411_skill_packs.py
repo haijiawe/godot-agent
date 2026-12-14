@@ -1,22 +1,22 @@
 #!/usr/bin/env python3
 """G411: skill packs plumbing (materializer, role scoping, nested files).
 
-This tree ships **no** capability pack: `skills/` is absent, so the archive
-compiled into the binary is empty and the host must write nothing. The probe pins
-that down first - `AGENT_SKILL_PACKS packs=0 written=0 kept=0 problems=0` on every
-start and no `user://agent_skills/` directory invented - so a forgotten copy can
-never ride along unnoticed.
+The probe adapts to what the binary actually ships, so it stays honest in both
+states:
 
-It then covers the parts that still matter with a *project-level* pack
-(`.agent/skills/art-notes`), driving a real headless editor over the external
-bridge:
+  * **a pack ships** (today: `godot-docs`, 18 handbook pages, CC BY 3.0) - the
+    first start must materialize it into `user://agent_skills/<pack>/`, the second
+    start must keep the user's copy, deleting it must bring the shipped copy back,
+    and a page read through `skill.load file=` must carry real text and its
+    source URL;
+  * **no pack ships** - the archive is empty and the host must write nothing, not
+    even create `user://agent_skills/`.
 
-  * a pack declares `roles`, and the roster reports them;
-  * nested files are listed as relative paths, and reading one works;
-  * `role=` narrows the roster and reports how many it hid;
-  * a role mismatch is a warning, never a refusal;
-  * `../` still cannot leave the skill directory;
-  * `--agent-bundled-skills=0` is still accepted and stays a no-op here.
+Either way it also covers what a *project* pack exercises: `roles` in the roster,
+nested files listed as relative paths and readable by path, `role=` narrowing the
+roster with `hidden_by_role`, a role mismatch being a warning rather than a
+refusal, `../` not leaving the skill directory, and `--agent-bundled-skills=0`
+staying accepted (a no-op, and silent, when nothing ships).
 """
 
 from __future__ import annotations
@@ -82,6 +82,10 @@ class Client:
         if "error" in reply:
             raise RuntimeError(f"bridge error: {reply['error']}")
         return reply.get("result", {}).get("structuredContent", {})
+
+    def roster(self) -> dict:
+        rows = self.load(list=True).get("data", {}).get("skills", [])
+        return {str(row.get("name", "")): row for row in rows}
 
     def close(self) -> None:
         try:
@@ -181,26 +185,36 @@ def run(exe: Path, keep: bool, timeout: float) -> int:
     def check(name: str, condition: bool, detail: object = "") -> None:
         checks.append((name, bool(condition), str(detail)))
 
-    def check_empty_archive(line: str, label: str) -> None:
-        check(f"{label}: packs line printed", bool(line), line)
-        check(f"{label}: zero packs", _field(line, "packs") == "0", line)
-        check(f"{label}: nothing written", _field(line, "written") == "0", line)
-        check(f"{label}: nothing kept", _field(line, "kept") == "0", line)
-        check(f"{label}: no problems", _field(line, "problems") == "0", line)
-
     log1 = tmp / "g411-first.log"
     proc, client = _boot(exe, project, log1, [], timeout)
+    shipped_pack = ""
+    shipped_page = ""
     try:
-        check_empty_archive(_pack_line(log1), "first run")
-        check("no agent_skills dir invented", packs_root is not None and not packs_root.exists(), packs_root)
+        line = _pack_line(log1)
+        check("packs line printed", bool(line), line)
+        check("no pack problems", _field(line, "problems") == "0", line)
+        shipped_pack = "godot-docs" if packs_root is not None and (packs_root / "godot-docs" / "SKILL.md").exists() else ""
 
-        roster = client.load(list=True)
-        rows = roster.get("data", {}).get("skills", [])
-        by_name = {str(row.get("name", "")): row for row in rows}
+        if shipped_pack:
+            check("one pack counted", _field(line, "packs") == "1", line)
+            check("pack written on first run", _field(line, "written") == "1", line)
+            check("nothing kept on first run", _field(line, "kept") == "0", line)
+            pack_dir = packs_root / shipped_pack
+            check("attribution shipped", (pack_dir / "ATTRIBUTION.md").exists(), pack_dir)
+            pages = sorted((pack_dir / "reference").glob("*.md")) if (pack_dir / "reference").exists() else []
+            check("reference pages landed", len(pages) >= 10, [page.name for page in pages][:4])
+            shipped_page = pages[0].relative_to(pack_dir).as_posix() if pages else ""
+        else:
+            check("zero packs counted", _field(line, "packs") == "0", line)
+            check("nothing written", _field(line, "written") == "0", line)
+            check("nothing kept", _field(line, "kept") == "0", line)
+            check("no agent_skills dir invented", packs_root is not None and not packs_root.exists(), packs_root)
+
+        by_name = client.roster()
         check("roster has the project pack", "art-notes" in by_name, sorted(by_name))
         art = by_name.get("art-notes", {})
         roles = [str(item) for item in art.get("roles", [])]
-        check("pack declares roles", "art" in roles and "tech-art" in roles, roles)
+        check("project pack declares roles", "art" in roles and "tech-art" in roles, roles)
         files = [str(item) for item in art.get("files", [])]
         check("nested file listed", "reference/palette.md" in files, files[:6])
         check("no SKILL.md in file list", "SKILL.md" not in files, files[:6])
@@ -218,12 +232,26 @@ def run(exe: Path, keep: bool, timeout: float) -> int:
         filtered = client.load(list=True, role="art")
         names = [str(row.get("name", "")) for row in filtered.get("data", {}).get("skills", [])]
         check("role filter keeps matching pack", "art-notes" in names, names)
-        check("role filter hides nothing here", int(filtered.get("data", {}).get("hidden_by_role", 0)) == 0, filtered.get("data", {}))
 
-        hidden = client.load(list=True, role="narrative")
-        hidden_names = [str(row.get("name", "")) for row in hidden.get("data", {}).get("skills", [])]
-        check("role filter drops mismatched pack", "art-notes" not in hidden_names, hidden_names)
-        check("role filter reports hidden", int(hidden.get("data", {}).get("hidden_by_role", 0)) == 1, hidden.get("data", {}))
+        if shipped_pack:
+            check("shipped pack declares roles", "godot" in [str(i) for i in by_name[shipped_pack].get("roles", [])], by_name[shipped_pack].get("roles"))
+            check("shipped pack nested files listed", any(str(i).startswith("reference/") for i in by_name[shipped_pack].get("files", [])), by_name[shipped_pack].get("files", [])[:4])
+            check("role filter drops shipped pack", shipped_pack not in names, names)
+            check("role filter reports hidden", int(filtered.get("data", {}).get("hidden_by_role", 0)) == 1, filtered.get("data", {}))
+            if shipped_page:
+                real = client.load(name=shipped_pack, file=shipped_page)
+                real_text = str(real.get("data", {}).get("text", ""))
+                check("shipped page reads", real.get("ok") is True, real.get("message"))
+                check("shipped page has body", len(real_text) > 400, len(real_text))
+                check("shipped page cites source", "docs.godotengine.org" in real_text, real_text[:200])
+            index = client.load(name=shipped_pack)
+            index_text = str(index.get("data", {}).get("text", ""))
+            check("shipped index lists pages", "reference/" in index_text, index_text[-200:])
+        else:
+            hidden = client.load(list=True, role="narrative")
+            hidden_names = [str(row.get("name", "")) for row in hidden.get("data", {}).get("skills", [])]
+            check("role filter drops mismatched pack", "art-notes" not in hidden_names, hidden_names)
+            check("role filter reports hidden", int(hidden.get("data", {}).get("hidden_by_role", 0)) == 1, hidden.get("data", {}))
 
         mismatch = client.load(name="art-notes", role="narrative")
         warnings = " ".join(str(item) for item in mismatch.get("warnings", []))
@@ -233,26 +261,66 @@ def run(exe: Path, keep: bool, timeout: float) -> int:
         escape = client.load(name="art-notes", file="../../../../secret.txt")
         check("escape refused", escape.get("ok") is False and escape.get("code") == "skill_outside_dir", escape)
         check("escape leaks nothing", "G411_SECRET" not in json.dumps(escape, ensure_ascii=False), escape.get("message"))
+
+        if shipped_pack:
+            # Simulate the user editing the installed copy: the next start must not
+            # overwrite it, and the edit must still be readable.
+            with (packs_root / shipped_pack / "SKILL.md").open("a", encoding="utf-8") as handle:
+                handle.write("\nG411_EDIT_MARK\n")
     finally:
         _stop(proc, client)
 
-    # Second start, and the switch that turns materialization off entirely.
     log2 = tmp / "g411-second.log"
     proc, client = _boot(exe, project, log2, [], timeout)
     try:
-        check_empty_archive(_pack_line(log2), "second run")
-        check("still no agent_skills dir", packs_root is not None and not packs_root.exists(), packs_root)
+        line = _pack_line(log2)
+        check("second run: no problems", _field(line, "problems") == "0", line)
+        if shipped_pack:
+            check("second run writes nothing", _field(line, "written") == "0", line)
+            check("second run keeps user copy", _field(line, "kept") == "1", line)
+            edited = client.load(name=shipped_pack)
+            edited_text = str(edited.get("data", {}).get("text", ""))
+            check("user edit survived restart", "G411_EDIT_MARK" in edited_text, edited_text[-120:])
+        else:
+            check("second run still writes nothing", _field(line, "written") == "0", line)
+            check("still no agent_skills dir", packs_root is not None and not packs_root.exists(), packs_root)
     finally:
         _stop(proc, client)
 
-    log3 = tmp / "g411-flag.log"
-    proc, client = _boot(exe, project, log3, ["--agent-bundled-skills=0"], timeout)
+    if shipped_pack:
+        # Deleting the directory is the documented way to get the shipped copy back.
+        shutil.rmtree(packs_root / shipped_pack, ignore_errors=True)
+        log3 = tmp / "g411-third.log"
+        proc, client = _boot(exe, project, log3, [], timeout)
+        try:
+            line = _pack_line(log3)
+            check("restore after delete", _field(line, "written") == "1", line)
+            restored = client.load(name=shipped_pack)
+            restored_text = str(restored.get("data", {}).get("text", ""))
+            check("restore drops the edit", "G411_EDIT_MARK" not in restored_text, "marker came back")
+        finally:
+            _stop(proc, client)
+
+    log4 = tmp / "g411-flag.log"
+    # Clear whatever the previous boot installed, so "writes nothing" means the
+    # switch really skipped the archive rather than finding the copy already there.
+    if packs_root is not None:
+        if shipped_pack:
+            shutil.rmtree(packs_root / shipped_pack, ignore_errors=True)
+        elif packs_root.exists():
+            shutil.rmtree(packs_root, ignore_errors=True)
+    proc, client = _boot(exe, project, log4, ["--agent-bundled-skills=0"], timeout)
     try:
-        line = _pack_line(log3)
+        line = _pack_line(log4)
         # With the switch off the host skips the archive entirely and prints no
         # counters at all - that silence is the assertion, not a missing line.
         check("switch off prints no pack line", line == "", line)
-        check("switch off writes nothing", packs_root is not None and not packs_root.exists(), packs_root)
+        if packs_root is None:
+            check("switch off writes nothing", False, "APPDATA is missing")
+        elif shipped_pack:
+            check("switch off writes nothing", not (packs_root / shipped_pack).exists(), packs_root)
+        else:
+            check("switch off writes nothing", not packs_root.exists(), packs_root)
         rows = client.load(list=True).get("data", {}).get("skills", [])
         check("switch off keeps project packs", "art-notes" in {str(row.get("name", "")) for row in rows}, len(rows))
     finally:
@@ -265,7 +333,7 @@ def run(exe: Path, keep: bool, timeout: float) -> int:
         else:
             failed += 1
             print("G411_FAIL=", name, " ", detail[:400])
-    print(f"G411_TOTAL={len(checks)} G411_FAILED={failed}")
+    print(f"G411_TOTAL={len(checks)} G411_FAILED={failed} G411_SHIPPED={shipped_pack or '-'}")
     print(f"G411_PROJECT={project}")
     if failed == 0 and not keep:
         shutil.rmtree(tmp, ignore_errors=True)

@@ -2663,7 +2663,7 @@ void register_g0_tools(ToolRegistry &r_registry) {
 		def.tier = "T1";
 		def.thread = "main";
 		def.params = {
-			ParamSpec("name", ParamType::STRING, false).with_default("").with_description("Skill name from the roster, e.g. \"team-conventions\""),
+			ParamSpec("name", ParamType::STRING, false).with_default("").with_description("Skill name from the roster, e.g. \"godot-docs\""),
 			ParamSpec("file", ParamType::STRING, false).with_default("").with_description("Optional file inside that skill's directory, relative and possibly nested (e.g. \"reference/signals.md\"); paths outside it are refused"),
 			ParamSpec("list", ParamType::BOOL, false).with_default(false).with_description("Return the installed skill roster instead of a body"),
 			ParamSpec("role", ParamType::STRING, false).with_default("").with_description("Filter the roster to packs written for this role; packs naming no roles apply to everyone. Advisory: a load never fails because of a role"),
