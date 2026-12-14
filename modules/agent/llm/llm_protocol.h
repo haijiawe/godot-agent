@@ -62,6 +62,10 @@ struct LlmConfig {
 	// (tools omitted) so a real session never ends mid-debug with no reply.
 	int wind_down_steps = 2;
 	bool summary_turn = true;
+	// Use a detached model request to upgrade the deterministic compaction
+	// digest. It runs only after the main turn is idle, and can be disabled for
+	// offline or cost-sensitive setups.
+	bool model_summarizer = true;
 	// G294: hitting max_tokens is not an answer. A reasoning model can spend the
 	// whole output budget on hidden thinking and return neither text nor calls;
 	// the loop retries that turn with an explicit "stop thinking, call a tool"

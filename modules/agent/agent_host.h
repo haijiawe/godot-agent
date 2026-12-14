@@ -16,6 +16,7 @@
 #include "llm/chat_store.h"
 #include "llm/llm_agent.h"
 #include "llm/llm_cache.h"
+#include "mcp/mcp_client.h"
 #include "resource/resource_import.h"
 #include "resource/resource_store.h"
 #include "scene/scene_node_store.h"
@@ -134,6 +135,8 @@ class AgentHost : public Object {
 	static AgentHost *singleton;
 
 	ToolRegistry registry;
+	McpManager mcp_manager;
+	bool mcp_loaded = false;
 	CapabilitySet capabilities = CapabilitySet::read_only();
 	PathSandbox path_sandbox;
 	CodeService code_service;
@@ -378,6 +381,10 @@ public:
 	uint64_t get_next_event_seq() const { return next_event_seq; }
 	Array list_tools() const;
 	Array list_tools_for_session(const String &p_session_id) const;
+	// MCP servers are loaded from `.agent/mcp.json` after the editor is ready;
+	// reload is explicit because it restarts child processes.
+	Dictionary mcp_status() const;
+	Dictionary mcp_reload();
 	// dsh ui-deliverables recognizes a produced file by what the call declared,
 	// not by its name: a diff card, or a card whose kind is "edit". The projection
 	// layer needs that declaration to decide which tool cards carry locations, so

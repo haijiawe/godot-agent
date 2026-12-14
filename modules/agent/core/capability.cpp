@@ -24,6 +24,8 @@ const CapabilityInfo CAPABILITIES[] = {
 	{ Capability::RUNTIME_CONTROL, "runtime.control" },
 	{ Capability::GIT_WRITE, "git.write" },
 	{ Capability::TASK_WRITE, "task.write" },
+	{ Capability::MCP_READ, "mcp.read" },
+	{ Capability::MCP_WRITE, "mcp.write" },
 };
 
 const CapabilityInfo *_find_capability(const String &p_name) {
@@ -130,6 +132,7 @@ CapabilitySet CapabilitySet::read_only() {
 	s.grant(Capability::EDITOR_READ);
 	s.grant(Capability::RUNTIME_READ);
 	s.grant(Capability::TASK_WRITE);
+	s.grant(Capability::MCP_READ);
 	return s;
 }
 
@@ -139,6 +142,7 @@ CapabilitySet CapabilitySet::write() {
 	s.grant(Capability::SCENE_WRITE);
 	s.grant(Capability::RESOURCE_WRITE);
 	s.grant(Capability::EDITOR_CONTROL);
+	s.grant(Capability::MCP_WRITE);
 	return s;
 }
 
@@ -151,7 +155,7 @@ CapabilitySet CapabilitySet::danger() {
 
 CapabilitySet CapabilitySet::full() {
 	CapabilitySet s = danger();
-	s.bits = (1u << 12) - 1u;
+	s.bits = (1u << 14) - 1u;
 	return s;
 }
 

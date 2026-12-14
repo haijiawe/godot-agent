@@ -22,6 +22,8 @@ enum class Capability : uint32_t {
 	RUNTIME_CONTROL = 1u << 9,
 	GIT_WRITE = 1u << 10,
 	TASK_WRITE = 1u << 11,
+	MCP_READ = 1u << 12,
+	MCP_WRITE = 1u << 13,
 };
 
 struct CapabilitySet {

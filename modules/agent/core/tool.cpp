@@ -126,7 +126,7 @@ Variant normalize_json_value(const Variant &p_value) {
 }
 
 void ToolRegistry::add(const ToolDef &p_def) {
-	if (p_def.name == StringName() || p_def.fn == nullptr || p_def.capability.is_empty()) {
+	if (p_def.name == StringName() || (p_def.fn == nullptr && !p_def.handler) || p_def.capability.is_empty()) {
 		ERR_PRINT("agent: refusing incomplete tool definition");
 		return;
 	}
@@ -159,6 +159,23 @@ void ToolRegistry::add(const ToolDef &p_def) {
 	defs.push_back(p_def);
 }
 
+void ToolRegistry::remove_prefix(const String &p_prefix) {
+	if (p_prefix.is_empty()) {
+		return;
+	}
+	Vector<ToolDef> kept;
+	kept.reserve(defs.size());
+	index.clear();
+	for (int i = 0; i < defs.size(); i++) {
+		if (String(defs[i].name).begins_with(p_prefix)) {
+			continue;
+		}
+		index[defs[i].name] = kept.size();
+		kept.push_back(defs[i]);
+	}
+	defs = kept;
+}
+
 const ToolDef *ToolRegistry::find(const StringName &p_name) const {
 	HashMap<StringName, int>::ConstIterator it = index.find(p_name);
 	if (!it) {
@@ -188,6 +205,9 @@ bool ToolRegistry::validate_args(const ToolDef &p_def, const Dictionary &p_args,
 	r_expected = String();
 	r_got = String();
 	r_reason = String();
+	if (p_def.passthrough_args) {
+		return true;
+	}
 
 	HashSet<String> known;
 	for (int i = 0; i < p_def.params.size(); i++) {

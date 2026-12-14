@@ -1,6 +1,6 @@
 schema = 1
 
-# 12 个能力位。名字必须与 engine/modules/agent/core/capability.cpp 完全一致；
+# 14 个能力位。名字必须与 engine/modules/agent/core/capability.cpp 完全一致；
 # tools/gen-tool-specs.py --check 会同时校验这里和 C++ 的 has_name_static()。
 [[capability]]
 name = "workspace.read"
@@ -49,3 +49,11 @@ summary = "Create git checkpoints and restore them"
 [[capability]]
 name = "task.write"
 summary = "Create and update tasks"
+
+[[capability]]
+name = "mcp.read"
+summary = "Read through an external MCP server"
+
+[[capability]]
+name = "mcp.write"
+summary = "Change state through an external MCP server"

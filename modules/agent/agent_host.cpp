@@ -1159,6 +1159,8 @@ void AgentHost::deinitialize() {
 		return;
 	}
 	initialized = false;
+	mcp_manager.stop();
+	mcp_loaded = false;
 	_save_visual_history();
 	// Event journals are authoritative; flush every live projection into the
 	// ChatStore cache once, right before the editor goes away.
@@ -2351,6 +2353,13 @@ void AgentHost::_deferred_attach() {
 	}
 	tree->connect("process_frame", callable_mp(this, &AgentHost::_on_process_frame));
 	frame_hooked = true;
+	if (!mcp_loaded) {
+		mcp_loaded = true;
+		const Dictionary report = mcp_manager.load(project_root, &registry);
+		_invalidate_tool_cache();
+		print_line(vformat("AGENT_MCP_LOADED servers=%d tools=%d errors=%d", Array(report.get("servers", Array())).size(),
+				int(report.get("tools", 0)), Array(report.get("errors", Array())).size()));
+	}
 #ifdef TOOLS_ENABLED
 	_ensure_dock();
 #endif
@@ -2429,7 +2438,10 @@ void AgentHost::_bind_methods() {
 	ClassDB::bind_method(D_METHOD("export_execution_evidence", "chat_id"), &AgentHost::export_execution_evidence, DEFVAL(String()));
 	ClassDB::bind_method(D_METHOD("visual_chat_dir", "chat_id"), &AgentHost::visual_chat_dir, DEFVAL(String()));
 	ClassDB::bind_method(D_METHOD("list_tools"), &AgentHost::list_tools);
+	ClassDB::bind_method(D_METHOD("tool_capabilities"), &AgentHost::tool_capabilities);
 	ClassDB::bind_method(D_METHOD("list_tools_for_session", "session_id"), &AgentHost::list_tools_for_session);
+	ClassDB::bind_method(D_METHOD("mcp_status"), &AgentHost::mcp_status);
+	ClassDB::bind_method(D_METHOD("mcp_reload"), &AgentHost::mcp_reload);
 	ClassDB::bind_method(D_METHOD("register_command", "name", "schema", "handler"), &AgentHost::register_game_command);
 	ClassDB::bind_method(D_METHOD("unregister_command", "name"), &AgentHost::unregister_game_command);
 	ClassDB::bind_method(D_METHOD("list_commands"), &AgentHost::list_game_commands);
@@ -2568,12 +2580,35 @@ static Dictionary tool_to_dict(const ToolDef &p_def) {
 		params.push_back(pd);
 	}
 	d["params"] = params;
+	if (!p_def.schema.is_empty()) {
+		d["schema"] = p_def.schema.duplicate(true);
+	}
+	if (p_def.passthrough_args) {
+		d["passthrough_args"] = true;
+	}
 	return d;
 }
 
 Array AgentHost::list_tools() const {
 	return list_tools_for_session(default_session_id);
 }
+
+Dictionary AgentHost::mcp_status() const {
+	Dictionary out;
+	out["loaded"] = mcp_loaded;
+	out["servers"] = mcp_manager.status();
+	return out;
+}
+
+Dictionary AgentHost::mcp_reload() {
+	const Dictionary report = mcp_manager.load(project_root, &registry);
+	mcp_loaded = true;
+	_invalidate_tool_cache();
+	print_line(vformat("AGENT_MCP_LOADED servers=%d tools=%d errors=%d", Array(report.get("servers", Array())).size(),
+			int(report.get("tools", 0)), Array(report.get("errors", Array())).size()));
+	return report;
+}
+
 
 Dictionary AgentHost::tool_capabilities() const {
 	Dictionary out;
@@ -2775,7 +2810,7 @@ Dictionary AgentHost::execute_parallel_tool_body(const String &p_session_id, con
 	ctx.chat_id = p_chat_id;
 	ctx.deadline_ms = 0;
 	const int64_t dispatch_us = int64_t(Time::get_singleton()->get_ticks_usec() - started_us);
-	ToolResult result = def->fn(ctx);
+	ToolResult result = def->handler ? def->handler(ctx) : def->fn(ctx);
 	const int64_t elapsed_us = int64_t(Time::get_singleton()->get_ticks_usec() - started_us);
 	if (session->cancel.is_cancelled()) {
 		Dictionary data;
@@ -7776,7 +7811,7 @@ ToolResult AgentHost::_call_tool_in_session(const String &p_session_id, const St
 	ctx.deadline_ms = deadline_ms;
 
 	const int64_t dispatch_us = int64_t(Time::get_singleton()->get_ticks_usec() - started);
-	ToolResult result = def->fn(ctx);
+	ToolResult result = def->handler ? def->handler(ctx) : def->fn(ctx);
 
 	if (visual_capture && result.code == err::OK) {
 		visual_pending["chat_id"] = visual_chat;

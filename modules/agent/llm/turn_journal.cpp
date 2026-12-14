@@ -517,6 +517,22 @@ bool TurnJournal::compact_to(const String &p_summary, int p_keep_turns) {
 	return true;
 }
 
+bool TurnJournal::replace_compaction(const String &p_summary) {
+	if (p_summary.strip_edges().is_empty() || compacted_through_seq <= 0) {
+		return false;
+	}
+	Dictionary payload;
+	payload["summary"] = p_summary;
+	payload["keepTurns"] = 1;
+	Dictionary replaces;
+	replaces["from"] = int64_t(1);
+	replaces["to"] = compacted_through_seq;
+	payload["replaces"] = replaces;
+	payload["model"] = true;
+	append("compaction/summary", payload, 0, 0);
+	return true;
+}
+
 bool TurnJournal::_ensure_open() {
 	if (journal_path.is_empty()) {
 		return false;

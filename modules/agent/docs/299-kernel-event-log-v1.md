@@ -236,3 +236,33 @@ pre-content 失败统一走 `_retry_decision()`：
 - `tool_search_ask/done/loaded/result`：mock 让模型调用 `tool_search`，下一次请求确实多出 `engine.info`；
 - `fork_base_* / fork_created/new_chat/chat_count/active/child_journal/provenance`：子 chat 新建、父 chat 不变、子日志有 `session/fork`；
 - `compact_base_* / compact_summary_event/compact_boundary/compact_fsync`：两条 turn 后压缩写入 `compaction/summary`，`compacted_through>0`，`sync_failures=0`。
+
+### 14.8 模型摘要器
+
+确定性 digest 仍是压缩的第一层；模型摘要只做同范围升级：
+
+- `LlmConfig.model_summarizer` 默认 true，可通过 `llm_configure` 关闭；
+- `TurnJournal::replace_compaction(summary)` 不重写旧日志，只追加一条相同 `replaces.from/to` 的 `compaction/summary`，投影取最新一条；
+- 摘要请求由一个 detached、ephemeral 子 `LlmAgent` 发起：复制父配置、`max_steps=1`、`summary_only=true`、`model_summarizer=false` 防递归、host 为空，不写 ChatStore/journal；
+- 父 Agent 空闲 800ms 后才启动摘要，避免和主请求抢 provider 配额；失败或超时写 `compaction/model_failed`，保留 digest，不影响主流程；
+- 只有 `compact_to()` 真正切出边界后才启动；若目标范围在完成前变化，摘要被丢弃，不会覆盖新范围。
+
+### 14.9 MCP 客户端
+
+`modules/agent/mcp/mcp_client.*` 把外部 MCP server 的工具接进同一 `ToolRegistry`：
+
+- 两种传输：stdio（`OS.execute_with_pipe`，换行分隔 JSON-RPC）和 Streamable HTTP（`HTTPClient` POST，兼容普通 JSON 与 SSE `data:` 帧，记录 `Mcp-Session-Id`）；
+- 配置：项目根 `.agent/mcp.json`，回退 `user://agent_mcp.json`；支持 `servers` 数组和 Claude Desktop 风格 `mcpServers` 字典；
+- 启动时依次 `initialize`、`notifications/initialized`、`tools/list`；工具注册名 `mcp.<server>.<tool>`；
+- `inputSchema` 原样作为工具 `parameters`，`passthrough_args=true`，不经过 `ParamSpec` 扁平化；
+- `annotations.readOnlyHint=true` 映射 `mcp.read/T1/parallel_safe`，否则 `mcp.write/T2/requires_confirmation`；写工具在只读会话不可见；
+- `CapabilitySet` 新增 `mcp.read/mcp.write`（bit 12/13），`read_only/write/full` 已授予；
+- `AgentHost` 延迟加载，`mcp_status()` 返回 `loaded/servers`，`mcp_reload()` 移除旧 `mcp.*` 工具、重启 server 并失效工具缓存；停止的旧 client 保留到管理器析构，避免旧 ToolDef 闭包悬空；
+- HTTP 响应体按 `Content-Length` 轮询读完，SSE 帧先按 `data:` 提取，避免把 `event:` 行直接喂给 JSON 解析。
+
+### 14.10 验证补充
+
+`g400_agent_kernel.py` 新增：
+
+- `compact_model_summary/compact_model_no_failure`：等待摘要子 Agent 完成后，`compaction/model` 至少一条且无 `model_failed`；
+- 第四个 `mcp` 阶段：真实启动 Python stdio server、普通 HTTP server、SSE HTTP server，断言 `servers=3/tools=4`、read/write 能力位、stdio/HTTP/SSE 三次真实 `tools/call`、写工具在只读会话不可见，以及 `mcp_reload` 后工具数不变。

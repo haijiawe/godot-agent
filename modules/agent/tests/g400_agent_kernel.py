@@ -211,6 +211,108 @@ class Handler(BaseHTTPRequestHandler):
         return
 
 
+class McpHttpHandler(BaseHTTPRequestHandler):
+    protocol_version = "HTTP/1.1"
+
+    def do_POST(self) -> None:  # noqa: N802
+        length = int(self.headers.get("Content-Length", "0"))
+        request = json.loads(self.rfile.read(length).decode("utf-8"))
+        method = request.get("method", "")
+        request_id = request.get("id")
+        if method == "notifications/initialized":
+            self.send_response(202)
+            self.send_header("Content-Length", "0")
+            self.end_headers()
+            return
+        result: dict | None = None
+        if method == "initialize":
+            result = {
+                "protocolVersion": request.get("params", {}).get("protocolVersion", "2024-11-05"),
+                "capabilities": {"tools": {"listChanged": False}},
+                "serverInfo": {"name": "g400-http", "version": "1"},
+            }
+        elif method == "tools/list":
+            result = {"tools": [{
+                "name": "http_echo",
+                "description": "Echo over Streamable HTTP.",
+                "inputSchema": {"type": "object", "properties": {"message": {"type": "string"}}, "required": ["message"]},
+                "annotations": {"readOnlyHint": True},
+            }]}
+        elif method == "tools/call":
+            params = request.get("params", {})
+            result = {
+                "content": [{"type": "text", "text": "http:" + str(params.get("arguments", {}).get("message", ""))}],
+                "structuredContent": {"echo": params.get("arguments", {}).get("message", "")},
+                "isError": False,
+            }
+        body = json.dumps({"jsonrpc": "2.0", "id": request_id, "result": result}).encode("utf-8")
+        self.send_response(200)
+        if self.path.startswith("/sse"):
+            payload = ("event: message\ndata: " + body.decode("utf-8") + "\n\n").encode("utf-8")
+            self.send_header("Content-Type", "text/event-stream")
+        else:
+            payload = body
+            self.send_header("Content-Type", "application/json")
+        self.send_header("Mcp-Session-Id", "g400-http-session")
+        self.send_header("Content-Length", str(len(payload)))
+        self.end_headers()
+        self.wfile.write(payload)
+        self.wfile.flush()
+
+    def log_message(self, _format: str, *_args: object) -> None:
+        return
+
+
+MCP_SERVER = r'''import json
+import sys
+
+def send(message):
+    sys.stdout.write(json.dumps(message, ensure_ascii=False) + "\n")
+    sys.stdout.flush()
+
+def main():
+    for line in sys.stdin:
+        line = line.strip()
+        if not line:
+            continue
+        request = json.loads(line)
+        method = request.get("method", "")
+        request_id = request.get("id")
+        if method == "initialize":
+            send({"jsonrpc": "2.0", "id": request_id, "result": {
+                "protocolVersion": request.get("params", {}).get("protocolVersion", "2024-11-05"),
+                "capabilities": {"tools": {"listChanged": False}},
+                "serverInfo": {"name": "g400-echo", "version": "1"}}})
+        elif method == "notifications/initialized":
+            continue
+        elif method == "tools/list":
+            send({"jsonrpc": "2.0", "id": request_id, "result": {"tools": [
+                {"name": "echo", "description": "Echo a message.",
+                 "inputSchema": {"type": "object", "properties": {"message": {"type": "string"}}, "required": ["message"]},
+                 "annotations": {"readOnlyHint": True}},
+                {"name": "write.dummy", "description": "A write-annotated tool.",
+                 "inputSchema": {"type": "object", "properties": {"value": {"type": "string"}}},
+                 "annotations": {"readOnlyHint": False}},
+            ]}})
+        elif method == "tools/call":
+            params = request.get("params", {})
+            name = params.get("name", "")
+            args = params.get("arguments", {})
+            if name == "echo":
+                send({"jsonrpc": "2.0", "id": request_id, "result": {
+                    "content": [{"type": "text", "text": "echo:" + str(args.get("message", ""))}],
+                    "structuredContent": {"echo": args.get("message", "")}, "isError": False}})
+            elif name == "write.dummy":
+                send({"jsonrpc": "2.0", "id": request_id, "result": {
+                    "content": [{"type": "text", "text": "write:" + str(args.get("value", ""))}], "isError": False}})
+            else:
+                send({"jsonrpc": "2.0", "id": request_id, "error": {"code": -32601, "message": "unknown tool"}})
+        else:
+            send({"jsonrpc": "2.0", "id": request_id, "error": {"code": -32601, "message": "unknown method"}})
+
+main()
+'''
+
 PLUGIN = r'''@tool
 extends EditorPlugin
 
@@ -715,7 +817,55 @@ func _run_compact(host) -> void:
 	var state: Dictionary = host.llm_journal_state()
 	_check(int(state.get("compacted_through", 0)) > 0, "compact_boundary", state)
 	_check(int(state.get("sync_failures", -1)) == 0, "compact_fsync", state)
+	# The model summarizer waits for the main turn to go idle, then upgrades
+	# the digest for the same replaced range.
+	await get_tree().create_timer(2.5).timeout
+	var model_events := _journal_records(host, "compaction/model")
+	_check(model_events.size() >= 1, "compact_model_summary", model_events)
+	var model_failed := _journal_records(host, "compaction/model_failed")
+	_check(model_failed.is_empty(), "compact_model_no_failure", model_failed)
 
+
+func _run_mcp(host) -> void:
+	var status: Dictionary = host.mcp_status()
+	var wait := 0
+	while not bool(status.get("loaded", false)) and wait < 3000:
+		await get_tree().create_timer(0.05).timeout
+		status = host.mcp_status()
+		wait += 50
+	_check(bool(status.get("loaded", false)), "mcp_loaded", status)
+	var servers: Array = status.get("servers", [])
+	_check(servers.size() >= 3, "mcp_server_started", status)
+	for server in servers:
+		_check(bool(Dictionary(server).get("running", false)), "mcp_server_running", server)
+		_check(int(Dictionary(server).get("tools", 0)) >= 1, "mcp_tools_listed", server)
+	var caps: Dictionary = host.tool_capabilities()
+	_check(caps.has("mcp.g400.echo"), "mcp_tool_registered", caps.keys())
+	if caps.has("mcp.g400.echo"):
+		_check(String(caps.get("mcp.g400.echo", "")) == "mcp.read", "mcp_read_capability", caps.get("mcp.g400.echo"))
+	if caps.has("mcp.g400.write_dummy"):
+		_check(String(caps.get("mcp.g400.write_dummy", "")) == "mcp.write", "mcp_write_capability", caps.get("mcp.g400.write_dummy"))
+	var called: Dictionary = host.call_tool("mcp.g400.echo", {"message": "mcp-real"}, false, false)
+	_check(bool(called.get("ok", false)), "mcp_tool_call", called)
+	_check(String(called.get("message", "")).find("echo:mcp-real") >= 0, "mcp_tool_content", called)
+	var http_call: Dictionary = host.call_tool("mcp.g400http.http_echo", {"message": "mcp-http"}, false, false)
+	_check(bool(http_call.get("ok", false)), "mcp_http_call", http_call)
+	_check(String(http_call.get("message", "")).find("http:mcp-http") >= 0, "mcp_http_content", http_call)
+	var sse_call: Dictionary = host.call_tool("mcp.g400sse.http_echo", {"message": "mcp-sse"}, false, false)
+	_check(bool(sse_call.get("ok", false)), "mcp_sse_call", sse_call)
+	_check(String(sse_call.get("message", "")).find("http:mcp-sse") >= 0, "mcp_sse_content", sse_call)
+	# A write-annotated MCP tool must stay hidden in the default read-only session.
+	var hidden: Dictionary = host.call_tool("mcp.g400.write_dummy", {"value": "mcp-write"}, false, true)
+	_check(String(hidden.get("code", "")) == "not_visible", "mcp_write_tier_gate", hidden)
+	# Full access can use the write tool; dry-run must not reach the server.
+	var tier: Dictionary = host.set_host_tier("full")
+	_check(bool(tier.get("ok", false)), "mcp_host_full", tier)
+	var preview: Dictionary = host.call_tool("mcp.g400.write_dummy", {"value": "mcp-write"}, true, false)
+	_check(bool(preview.get("ok", false)) and bool(Dictionary(preview.get("data", {})).get("dry_run", false)), "mcp_write_dry_run", preview)
+	var wrote: Dictionary = host.call_tool("mcp.g400.write_dummy", {"value": "mcp-write"}, false, true)
+	_check(bool(wrote.get("ok", false)), "mcp_write_call", wrote)
+	_check(String(wrote.get("message", "")).find("write:mcp-write") >= 0, "mcp_write_content", wrote)
+	_check(host.mcp_reload().get("tools", 0) >= 2, "mcp_reload", host.mcp_status())
 
 func _run_store(host) -> void:
 	var case_id := OS.get_environment("G400_CASE_ID")
@@ -784,6 +934,8 @@ func _run() -> void:
 		await _run_kernel(host)
 	elif phase == "compact":
 		await _run_compact(host)
+	elif phase == "mcp":
+		await _run_mcp(host)
 	else:
 		await _run_store(host)
 	_finish(0)
@@ -889,11 +1041,38 @@ def run(exe: Path, keep: bool) -> None:
     thread.start()
     port = int(server.server_address[1])
     endpoint = f"http://127.0.0.1:{port}/v1/chat/completions"
+    mcp_http = ThreadingHTTPServer(("127.0.0.1", 0), McpHttpHandler)
+    threading.Thread(target=mcp_http.serve_forever, daemon=True).start()
 
     tmp = Path(tempfile.mkdtemp(prefix="g400-kernel-"))
     project = tmp / "project"
     shutil.copytree(FIXTURE, project, ignore=shutil.ignore_patterns(".godot", "*.uid"))
     (project / "addons" / "g73_probe" / "plugin.gd").write_text(PLUGIN, encoding="utf-8")
+    mcp_server = tmp / "mcp_echo_server.py"
+    mcp_server.write_text(MCP_SERVER, encoding="utf-8")
+    mcp_config = project / ".agent" / "mcp.json"
+    mcp_config.parent.mkdir(parents=True, exist_ok=True)
+    mcp_config.write_text(json.dumps({"servers": [
+        {
+            "name": "g400",
+            "transport": "stdio",
+            "command": sys.executable,
+            "args": [str(mcp_server)],
+            "timeout_sec": 5,
+        },
+        {
+            "name": "g400http",
+            "transport": "http",
+            "url": f"http://127.0.0.1:{mcp_http.server_address[1]}/mcp",
+            "timeout_sec": 5,
+        },
+        {
+            "name": "g400sse",
+            "transport": "http",
+            "url": f"http://127.0.0.1:{mcp_http.server_address[1]}/sse",
+            "timeout_sec": 5,
+        },
+    ]}, ensure_ascii=False, indent=1), encoding="utf-8")
     request_log = tmp / "requests.jsonl"
     os.environ["G400_REQUEST_LOG"] = str(request_log)
     try:
@@ -906,7 +1085,9 @@ def run(exe: Path, keep: bool) -> None:
         case_id = craft_store(store_path)
         run_phase(exe, project, endpoint := f"http://127.0.0.1:{port}/v1/chat/completions", "store", tmp / "store.log", {"G400_CASE_ID": case_id})
         run_phase(exe, project, endpoint, "compact", tmp / "compact.log", {"G324_FORCE_COMPACT": "1"})
+        run_phase(exe, project, endpoint, "mcp", tmp / "mcp.log", {})
         print(f"G400_TMP={tmp}")
+        print(f"G400_MCP_LOG={tmp / 'mcp.log'}")
         print(f"G400_REQUEST_LOG={request_log}")
         print(f"G400_STORE={store_path}")
         if not keep:
@@ -914,6 +1095,8 @@ def run(exe: Path, keep: bool) -> None:
     finally:
         server.shutdown()
         server.server_close()
+        mcp_http.shutdown()
+        mcp_http.server_close()
 
 
 def main() -> int:

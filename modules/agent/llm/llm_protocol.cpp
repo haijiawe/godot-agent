@@ -37,6 +37,7 @@ Dictionary LlmConfig::describe() const {
 	out["cache_max_entries"] = cache_max_entries;
 	out["auto_continue"] = auto_continue;
 	out["plan_auto"] = plan_auto;
+	out["model_summarizer"] = model_summarizer;
 	out["max_truncation_retries"] = max_truncation_retries;
 	out["acceptance_gate"] = acceptance_gate;
 	out["max_acceptance_retries"] = max_acceptance_retries;

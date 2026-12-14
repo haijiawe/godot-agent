@@ -10,6 +10,7 @@
 #include "core/variant/variant.h"
 
 #include <cstdint>
+#include <functional>
 #include <initializer_list>
 
 namespace agent {
@@ -164,6 +165,15 @@ struct ToolDef {
 	String thread = "main";
 	Vector<ParamSpec> params;
 	ToolFn fn = nullptr;
+	// MCP/plugin tools do not share the module's static function-table ABI: a
+	// closure carries the server and remote tool name. Exactly one of fn/handler
+	// is set for an executable tool.
+	std::function<ToolResult(ToolContext &)> handler;
+	// Raw JSON Schema for tools whose argument shape cannot be represented by
+	// ParamSpec (MCP inputSchema). When passthrough_args is true the registry
+	// accepts the model's object as-is; the remote server validates it.
+	Dictionary schema;
+	bool passthrough_args = false;
 };
 
 class ToolRegistry {
@@ -172,6 +182,7 @@ class ToolRegistry {
 
 public:
 	void add(const ToolDef &p_def);
+	void remove_prefix(const String &p_prefix);
 	const ToolDef *find(const StringName &p_name) const;
 	void list_sorted(LocalVector<const ToolDef *> &r_out) const;
 	bool validate_args(const ToolDef &p_def, const Dictionary &p_args, Dictionary &r_out, String &r_param, String &r_expected, String &r_got, String &r_reason) const;

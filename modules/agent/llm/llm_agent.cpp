@@ -484,6 +484,7 @@ LlmAgent::LlmAgent(AgentHost *p_host, LlmResponseCache *p_cache) :
 
 LlmAgent::~LlmAgent() {
 	stream.cancel();
+	_stop_summarizer();
 }
 
 void LlmAgent::prepare_subagent(const String &p_chat_id, bool p_write_enabled, const Array &p_write_tools, const Array &p_write_paths, int p_depth, bool p_can_spawn) {
@@ -693,6 +694,9 @@ Dictionary LlmAgent::configure(const Dictionary &p_options) {
 	}
 	if (p_options.has("summary_turn")) {
 		config.summary_turn = bool(p_options["summary_turn"]);
+	}
+	if (p_options.has("model_summarizer")) {
+		config.model_summarizer = bool(p_options["model_summarizer"]);
 	}
 	if (p_options.has("max_truncation_retries")) {
 		config.max_truncation_retries = CLAMP(int(p_options["max_truncation_retries"]), 0, 8);
@@ -1002,6 +1006,16 @@ Array LlmAgent::_build_tools() const {
 		Dictionary function;
 		function["name"] = _function_name(String(def.get("name", "")));
 		function["description"] = String(def.get("summary", ""));
+		if (def.get("schema", Variant()).get_type() == Variant::DICTIONARY) {
+			// MCP inputSchema is already JSON Schema; preserve it instead of
+			// flattening nested objects through ParamSpec.
+			function["parameters"] = def.get("schema", Dictionary()).duplicate(true);
+			Dictionary tool;
+			tool["type"] = "function";
+			tool["function"] = function;
+			out.push_back(tool);
+			continue;
+		}
 		Dictionary properties;
 		Array required;
 		const Array params = def.get("params", Array());
@@ -1314,6 +1328,169 @@ void LlmAgent::_sync_runtime_context(const Dictionary &p_ambient) {
 	_journal("context/runtime", event);
 }
 
+bool LlmAgent::_summarizer_enabled() const {
+	return !ephemeral && config.model_summarizer && config.is_configured();
+}
+
+void LlmAgent::_start_summarizer(const Array &p_history) {
+	if (!_summarizer_enabled() || summary_agent != nullptr) {
+		return;
+	}
+	const int MAX_TRANSCRIPT_CHARS = 24000;
+	String transcript;
+	int included = 0;
+	for (int i = 0; i < p_history.size(); i++) {
+		if (p_history[i].get_type() != Variant::DICTIONARY) {
+			continue;
+		}
+		const Dictionary message = p_history[i];
+		const String role = String(message.get("role", ""));
+		if (role == "system" || bool(message.get("runtime_context", false))) {
+			continue;
+		}
+		String text = String(message.get("content", ""));
+		if (text.length() > 4000) {
+			text = text.substr(0, 4000) + "…";
+		}
+		if (role == "assistant") {
+			const Array calls = message.get("tool_calls", Array());
+			Vector<String> names;
+			for (int j = 0; j < calls.size(); j++) {
+				if (calls[j].get_type() != Variant::DICTIONARY) {
+					continue;
+				}
+				const Dictionary call = Dictionary(calls[j]).get("function", Dictionary());
+				const String name = String(Dictionary(call).get("name", ""));
+				if (!name.is_empty()) {
+					names.push_back(name);
+				}
+			}
+			if (!names.is_empty()) {
+				text += "\n[tool calls: " + String(", ").join(names) + "]";
+			}
+		}
+		const String line = "[" + role + "]\n" + text + "\n\n";
+		if (transcript.length() + line.length() > MAX_TRANSCRIPT_CHARS) {
+			transcript += "[transcript truncated]\n";
+			break;
+		}
+		transcript += line;
+		included++;
+	}
+	if (transcript.strip_edges().is_empty()) {
+		return;
+	}
+	summary_agent = new LlmAgent(nullptr, nullptr);
+	summary_agent->config = config;
+	summary_agent->config.max_steps = 1;
+	summary_agent->config.max_tokens = CLAMP(config.max_tokens, 512, 1024);
+	summary_agent->config.context_tokens = MAX(4096, MIN(config.context_tokens, 16000));
+	summary_agent->config.max_parallel_tool_calls = 1;
+	summary_agent->config.auto_continue = false;
+	summary_agent->config.plan_auto = false;
+	summary_agent->config.summary_turn = false;
+	summary_agent->config.acceptance_gate = false;
+	summary_agent->config.model_summarizer = false;
+	summary_agent->ephemeral = true;
+	summary_agent->system_prompt = agent_prompt(
+			"你是上下文压缩器。把给定对话压缩成供另一个 Agent 继续工作的摘要。保留：用户目标、已确认决策、改过的文件与路径、工具结果的关键事实、失败与报错、未完成事项、下一步。不要编造，不要输出寒暄或 Markdown 标题，只输出摘要正文。",
+			"You compress context for another agent. Summarize the conversation into facts needed to continue: user goal, settled decisions, files and paths changed, key tool results, failures and errors, unfinished work, next step. Do not invent. No preamble or Markdown headings; output the summary body only.");
+	Array seed;
+	Dictionary transcript_message;
+	transcript_message["role"] = "user";
+	transcript_message["content"] = "Conversation transcript:\n\n" + transcript;
+	seed.push_back(transcript_message);
+	summary_agent->load_messages(seed, Array(), chat_id + "#summary");
+	// load_messages() clears transient state, so text-only mode is set after it.
+	summary_agent->summary_only = true;
+	summary_inflight = true;
+	summary_started = false;
+	summary_start_at_ms = (OS::get_singleton() != nullptr ? OS::get_singleton()->get_ticks_msec() : 0) + 800;
+	summary_deadline_ms = 0;
+	summary_target_seq = journal.compacted_through();
+	Dictionary event;
+	event["messages"] = included;
+	event["chars"] = transcript.length();
+	event["target_seq"] = summary_target_seq;
+	_journal("compaction/model_started", event);
+}
+
+void LlmAgent::_poll_summarizer() {
+	if (summary_agent == nullptr) {
+		return;
+	}
+	// One provider request at a time: the compact summary waits for the main
+	// turn to be idle rather than competing for quota and rate limits.
+	if (is_busy()) {
+		return;
+	}
+	const uint64_t now = OS::get_singleton() != nullptr ? OS::get_singleton()->get_ticks_msec() : 0;
+	if (!summary_started) {
+		// Do not compete with the main request for the same provider quota.
+		if (is_busy() || now < summary_start_at_ms) {
+			return;
+		}
+		summary_agent->session_id = session_id + "#summary";
+		Dictionary started = summary_agent->ask(agent_prompt("压缩上面的对话。", "Compress the conversation above."), session_id + "#summary");
+		if (!bool(started.get("ok", false))) {
+			Dictionary failed;
+			failed["reason"] = String(started.get("message", "summarizer did not start"));
+			_journal("compaction/model_failed", failed);
+			_stop_summarizer();
+			return;
+		}
+		summary_started = true;
+		const double timeout = MAX(30.0, config.timeout_sec);
+		summary_deadline_ms = now + uint64_t(timeout * 1000.0);
+	}
+	summary_agent->poll();
+	if (summary_agent->phase == PHASE_DONE) {
+		String summary = summary_agent->assistant_text.strip_edges();
+		if (summary.is_empty()) {
+			const Array history = summary_agent->history();
+			for (int i = history.size() - 1; i >= 0; i--) {
+				if (history[i].get_type() != Variant::DICTIONARY) {
+					continue;
+				}
+				const Dictionary message = history[i];
+				if (String(message.get("role", "")) == "assistant") {
+					summary = String(message.get("content", "")).strip_edges();
+					if (!summary.is_empty()) {
+						break;
+					}
+				}
+			}
+		}
+		if (!summary.is_empty() && summary_target_seq > 0 && summary_target_seq == journal.compacted_through()) {
+			journal.replace_compaction(summary);
+			Dictionary event;
+			event["chars"] = summary.length();
+			event["target_seq"] = summary_target_seq;
+			_journal("compaction/model", event);
+		}
+		_stop_summarizer();
+		return;
+	}
+	if (summary_agent->phase == PHASE_FAILED || (summary_deadline_ms > 0 && now > summary_deadline_ms)) {
+		Dictionary failed;
+		failed["reason"] = summary_agent->phase == PHASE_FAILED ? summary_agent->last_error : String("summarizer timeout");
+		_journal("compaction/model_failed", failed);
+		_stop_summarizer();
+	}
+}
+
+void LlmAgent::_stop_summarizer() {
+	if (summary_agent != nullptr) {
+		summary_agent->stream.cancel();
+		delete summary_agent;
+		summary_agent = nullptr;
+	}
+	summary_inflight = false;
+	summary_started = false;
+	summary_deadline_ms = 0;
+	summary_target_seq = 0;
+}
+
 Array LlmAgent::_build_request_messages() {
 	const Dictionary ambient = host != nullptr ? host->llm_context_ambient(chat_id) : Dictionary();
 	_sync_runtime_context(ambient);
@@ -1378,7 +1555,17 @@ Array LlmAgent::_build_request_messages() {
 	// complete turn boundary, so a restart can fold it without re-summarizing.
 	const String compaction_summary = String(context_info.get("compaction_summary", ""));
 	if (!compaction_summary.is_empty() && !ephemeral) {
-		journal.compact_to(compaction_summary, 1);
+		const bool folded = journal.compact_to(compaction_summary, 1);
+		// The digest is the immediate, deterministic fallback. A detached model
+		// request upgrades the same range once the main turn is idle; if it
+		// fails, the digest remains valid. Start it only after a real boundary
+		// exists, otherwise the summary has no range to replace.
+		if (summary_agent != nullptr && summary_target_seq > 0 && summary_target_seq != journal.compacted_through()) {
+			_stop_summarizer();
+		}
+		if (folded) {
+			_start_summarizer(messages);
+		}
 	}
 	Array out = built.messages;
 	context_info["runtime_context"] = Dictionary();
@@ -4644,6 +4831,7 @@ void LlmAgent::poll() {
 	if (paused) {
 		return;
 	}
+	_poll_summarizer();
 	// dsh schedules the retry instead of hammering the provider: the row shows
 	// the attempt, the remaining delay and the failure while the agent waits.
 	if (retry_pending) {
@@ -5380,6 +5568,7 @@ Array LlmAgent::cards() const {
 
 void LlmAgent::_clear_state() {
 	stream.cancel();
+	_stop_summarizer();
 	repeat_guard.reset();
 	loaded_tool_names.clear();
 	phase = PHASE_IDLE;

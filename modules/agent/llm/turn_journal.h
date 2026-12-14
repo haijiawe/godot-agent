@@ -37,6 +37,11 @@ public:
 	// before `p_keep_turns`. The cut is always on a turn/end boundary, so a
 	// projection never sees a half turn. Returns false when no new boundary exists.
 	bool compact_to(const String &p_summary, int p_keep_turns = 2);
+	// Upgrade the summary for the range already folded by compact_to. The event
+	// log stays append-only: a second compaction/summary row with the same
+	// replaces range wins in projection, so a model-generated summary can
+	// replace the deterministic digest without rewriting history.
+	bool replace_compaction(const String &p_summary);
 	// 1 = fsync every append; 0 = OS flush only. Values >1 batch appends.
 	void set_fsync_every(int p_every) { fsync_every = p_every < 0 ? 0 : p_every; }
 	int64_t compacted_through() const { return compacted_through_seq; }

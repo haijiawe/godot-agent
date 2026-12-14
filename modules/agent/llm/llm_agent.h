@@ -120,6 +120,10 @@ private:
 	Array _snapshot_messages();
 	void _journal_snapshot(const String &p_reason);
 	Array _build_request_messages();
+	void _start_summarizer(const Array &p_history);
+	void _poll_summarizer();
+	void _stop_summarizer();
+	bool _summarizer_enabled() const;
 	Dictionary _build_vision_message(const Array &p_images);
 	Dictionary _build_user_attachment_message(const Array &p_attachments);
 	bool _vision_enabled() const;
@@ -257,6 +261,16 @@ private:
 	// array (the provider then omits `tools` entirely), so the model cannot
 	// start another tool round; any tool call it still emits is dropped.
 	bool summary_only = false;
+	// A model-generated compaction summary runs in a detached, ephemeral child
+	// agent. It never touches ChatStore or the main journal; when it finishes,
+	// replace_compaction() upgrades the digest for the already-folded range.
+	LlmAgent *summary_agent = nullptr;
+	bool summary_inflight = false;
+	bool summary_started = false;
+	uint64_t summary_start_at_ms = 0;
+	uint64_t summary_deadline_ms = 0;
+	int64_t summary_target_seq = 0;
+	String summary_digest;
 	bool summary_turn_used = false;
 	int dropped_summary_tool_calls = 0;
 	// DSH plan mode: while the chat is planning, the request carries no tools at
