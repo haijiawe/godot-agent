@@ -11,7 +11,7 @@
 | 团队与模型 | 154–179 | G77/G147–G174：路由预算、团队策略、子代理、提供商 |
 | UI 与中文化 | 180–204 | G174–G197：聊天线程、侧窗、停靠、中文文案、设计稿 |
 | Agent Cockpit | 205–244 | G197–G235：主界面重写、审阅、暂存、配色、递归委派、路径规则、真实模型大场景 |
-| 知识层 | 300–301 | G410：领域手册（playbook）——专家操作规程作为文件、覆盖与语义校验；G411：随包技能包（godot-docs）与角色作用域 |
+| 知识层 | 300–302 | G410：领域手册（playbook）——专家操作规程作为文件、覆盖与语义校验；G411：随包技能包（godot-docs）与角色作用域；G412：一岗一篇岗位技能（23 篇） |
 
 ## 全部文档
 
@@ -308,3 +308,4 @@
 
 | 300 | [300-g410-playbooks.md](300-g410-playbooks.md) | G410 领域手册：把“专家怎么用这套工具”做成文件而不是 C++ 字符串。`playbooks/*.md` 六键 frontmatter（name/title/summary/when/roles/tools/see）+ 逐字节正文，经 `tools/gen-playbooks.py` 编译成内置表（非 ASCII 走八进制转义，生成文件纯 ASCII）；三层覆盖（内置 → `user://agent_playbooks` → `.agent/playbooks`），同名替换并进 `overrides` 报告；扫描期只做结构校验（键白名单、必填、slug 字符集、正文不许留 TODO/FIXME、单文件 64 KB 上限、同层重名即错、悬空 see 即错、拼错 `tool:` 整份拒绝），语义校验交给 `playbook.check`（工具名对真实注册表=硬错误，角色名对当前预设=只提醒，没加载策略时明说没校验角色）；索引折进 `playbook.load` 工具描述（≤10 条 + `when`），模型第一份请求就知道有哪些手册；八篇内置覆盖骨架/场景/脚本/运行时验收/2D 美术音效/UI 主题/引擎反射/导出交付，参数逐条对过 specs 与实现；`playbook.*` 进 shared 基线（170 工具 / 23 岗 / 170 可达 / 62 包）；g410 56 项 0 失败，g409 51/0、g162 PASS、`tools/check.py` OK |
 | 301 | [301-g411-skill-packs.md](301-g411-skill-packs.md) | G411 随包技能包与角色作用域：`tools/fetch-godot-docs.py` 抓 18 篇官方 Godot 4.4 教程/最佳实践（CC BY 3.0，`ATTRIBUTION.md` 随包）→ `skills/godot-docs/**` → `tools/gen-bundled-skills.py` 编成 `\x1ePACK/\x1eFILE` 扁平归档（纯 ASCII 八进制转义、按转义原子切块，空目录也出合法空归档）→ `skill/skill_bundled.cpp` → 首次启动写 `user://agent_skills/<pack>/`，已存在 SKILL.md 就不覆盖（删目录即回滚，`--agent-bundled-skills=0` 关闭）；`skill.load` 新增 `role` 过滤（无 roles=全角色，角色不匹配只 warning 不拒绝）、递归子目录文件树（深 4 层/240 条/报错列 40 条）、role 与 files 回包；`skill.load`/`playbook.load` 描述互相指路 + 系统提示补“手册管顺序、docs 管语义、签名以 engine.classdb 为准”；同时补五篇手册（动画、瓦片关卡、物理、存档、性能），内置 8→13；g411 37/0（四次真实启动，按随包情况自适应：安装/保留用户编辑/删目录恢复/开关关闭，无包时断言零写入）、g410 61/0、g404 41/0、g409 51/0、`tools/check.py` OK |
+| 302 | [302-g412-role-skills.md](302-g412-role-skills.md) | G412 岗位技能：23 个游戏岗位各一篇 `skills/role-<岗位>/SKILL.md`（交付物 / 开工先读 / 工具面对应 / 自检清单 / 交接与红线），随包编进二进制，首次启动装到 `user://agent_skills/role-<岗位>/`，`roles` 恰好是自己那一岗；与 playbook（任务顺序）、godot-docs（引擎语义）、`engine.classdb`（签名）分工明确，系统提示补「以岗位身份干活先读自己的岗位技能」；`check.py` 新增第 6 步做四件事：缺篇即 FAIL、`roles` 必须恰好等于该岗位、正文不少于 20 行、正文里所有工具族标识符必须是注册表真实工具（`track.add` 这类 op 名跳过）；g411 扩到 41 项四次真实启动（24 包、role 过滤精确 hidden 数、用户编辑保留、删目录恢复、开关关闭零写入） |

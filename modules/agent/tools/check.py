@@ -55,6 +55,59 @@ EVIDENCE_DIR_RE = re.compile(r"^g\d+[a-z]?$")
 QA_NAME_RE = re.compile(r"^(?:g\d+-[a-z0-9-]+\.json|README\.md)$")
 
 
+def _engine_roles() -> list[str]:
+    """Job roles the engine actually defines, in declaration order."""
+    source = (ROOT / "core" / "team_policy.cpp").read_text(encoding="utf-8")
+    return re.findall(r'add_job\("([a-z0-9-]+)"', source)
+
+
+def _registered_tools() -> set[str]:
+    source = (ROOT / "register_tools.cpp").read_text(encoding="utf-8")
+    return set(re.findall(r'name = "([a-z0-9_]+\.[a-z0-9_.]+)"', source))
+
+
+def _role_skill_errors() -> list[str]:
+    roles = _engine_roles()
+    if not roles:
+        return ["no add_job() roles found in core/team_policy.cpp"]
+    tools = _registered_tools()
+    errors: list[str] = []
+    for role in roles:
+        path = ROOT / "skills" / f"role-{role}" / "SKILL.md"
+        if not path.exists():
+            errors.append(f"skills/role-{role}/SKILL.md is missing")
+            continue
+        text = path.read_text(encoding="utf-8")
+        if not text.startswith("---\n"):
+            errors.append(f"{path.relative_to(ROOT)} has no frontmatter")
+            continue
+        _, _, rest = text.partition("---\n")
+        header, _, body = rest.partition("\n---\n")
+        declared = re.findall(r"^roles:\s*(.+)$", header, re.MULTILINE)
+        if not declared:
+            errors.append(f"{path.relative_to(ROOT)} declares no roles")
+        else:
+            names = [part.strip() for part in declared[-1].strip("[]").split(",") if part.strip()]
+            if names != [role]:
+                errors.append(f"{path.relative_to(ROOT)} declares roles {names}, expected exactly ['{role}']")
+        if len(body.strip().splitlines()) < 20:
+            errors.append(f"{path.relative_to(ROOT)} body is too thin ({len(body.strip().splitlines())} lines)")
+        # Every backticked identifier that looks like a tool must be a real tool.
+        # Tokens whose first segment is not a tool family (`track.add`,
+        # `key.insert`) are operation names of a tool, not tools: skip those.
+        families = {tool.split(".")[0] for tool in tools}
+        for token in re.findall(r"`([a-z0-9_]+\.[a-z0-9_.]+)`", body):
+            if token.split(".")[0] not in families:
+                continue
+            if token not in tools:
+                errors.append(f"{path.relative_to(ROOT)} names unknown tool `{token}`")
+    shipped = {entry[0] for entry in _load_tool("gen_bundled_skills", "gen-bundled-skills.py").collect()}
+    expected = {f"role-{role}" for role in roles}
+    for extra in sorted(name for name in shipped if name.startswith("role-") and name not in expected):
+        errors.append(f"shipped pack {extra} matches no engine role")
+    return errors
+
+
 def _layout_errors() -> list[str]:
     errors: list[str] = []
 
@@ -166,7 +219,7 @@ def _load_tool(name: str, filename: str):
 
 
 def main() -> int:
-    print("[1/6] layout")
+    print("[1/7] layout")
     errors = _layout_errors()
     if errors:
         for error in errors:
@@ -174,7 +227,7 @@ def main() -> int:
         return 1
     print("layout: OK")
 
-    print("[2/6] tool contracts")
+    print("[2/7] tool contracts")
     result = subprocess.run(
         [sys.executable, str(ROOT / "tools" / "gen-tool-specs.py"), "--check"],
         cwd=ROOT,
@@ -182,7 +235,7 @@ def main() -> int:
     if result.returncode != 0:
         return result.returncode
 
-    print("[3/6] team scopes")
+    print("[3/7] team scopes")
     result = subprocess.run(
         [sys.executable, str(ROOT / "tools" / "check-team-scopes.py")],
         cwd=ROOT,
@@ -190,7 +243,7 @@ def main() -> int:
     if result.returncode != 0:
         return result.returncode
 
-    print("[4/6] playbooks")
+    print("[4/7] playbooks")
     # The compiled table must match the Markdown sources: a stale table means the
     # model reads a procedure the author already replaced.
     module = _load_tool("gen_playbooks", "gen-playbooks.py")
@@ -208,7 +261,7 @@ def main() -> int:
     count = len(list((ROOT / "playbooks").glob("*.md")))
     print(f"playbooks: OK ({count} builtin)")
 
-    print("[5/6] bundled skills")
+    print("[5/7] bundled skills")
     # Same contract for shipped packs: the archive in the binary must be exactly
     # what `skills/<pack>/**` says, or a first run installs yesterday's docs.
     module = _load_tool("gen_bundled_skills", "gen-bundled-skills.py")
@@ -233,7 +286,20 @@ def main() -> int:
         packs = sorted({entry[0] for entry in entries})
         print(f"bundled skills: OK ({len(entries)} files, packs={','.join(packs)})")
 
-    print("[6/6] python syntax")
+    print("[6/7] role skills")
+    # One pack per job role. The pack must declare exactly its own role (otherwise
+    # `skill.load role=` hands a member someone else's rulebook), the body must be
+    # substantial, and every tool it names must exist in the registry - a role
+    # skill that points at a renamed tool is worse than no skill at all.
+    problems = _role_skill_errors()
+    if problems:
+        for problem in problems:
+            print(f"role skills: FAIL {problem}", file=sys.stderr)
+        return 1
+    roles = _engine_roles()
+    print(f"role skills: OK ({len(roles)} packs, tools verified)")
+
+    print("[7/7] python syntax")
     files = sorted((ROOT / "tools").glob("*.py")) + sorted((ROOT / "tests").glob("*.py"))
     for path in files:
         try:

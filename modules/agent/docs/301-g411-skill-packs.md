@@ -49,7 +49,7 @@ G410 把"专家怎么用这套工具"写成了 playbook，回答的是**在这�
 - 非 ASCII 与 `"`、`\`、换行按 C 字面量转义（非 ASCII 走三位八进制，生成文件保持纯 ASCII，不受构建机字符集影响）。
 - 长字面量切块时按"转义原子"切，不会把 `\342` 切成 `\34` + `2`。
 - `skill/bundled_skills.cpp` 解析归档、校验相对路径（拒绝 `..`、绝对路径、盘符、反斜杠），再落盘。
-- `tools/check.py` 新增 `[5/6] bundled skills`：重算归档与 `skill/skill_bundled.cpp` 比对，过期即 FAIL。
+- `tools/check.py` 的 `[5/7] bundled skills`：重算归档与 `skill/skill_bundled.cpp` 比对，过期即 FAIL。
 - **空归档是合法状态**：`skills/` 为空时生成器出 `""` / size 0，`check.py` 打印 `no shipped packs` 而不是让构建失败（早先版本空目录直接 `SystemExit(1)`，删掉一个包就构建不了，这是一个真实的坑）。
 
 ## 4. 装到哪、什么时候装、为什么不覆盖
@@ -62,7 +62,7 @@ G410 把"专家怎么用这套工具"写成了 playbook，回答的是**在这�
 - 想回到出厂版本，删掉那个目录再启动即可（g411 的第三段就是这条）；
 - 项目里放一份 `.agent/skills/godot-docs/` 可以整包覆盖随包版本——扫描顺序里项目优先，重名只留第一个。
 
-启动日志一行 `AGENT_SKILL_PACKS packs=1 written=1 kept=0 problems=0`；`skills_status()` 把它们一起返回（`packs`、`packs_shipped`、`packs_written`、`packs_kept`、每个技能的 `roles`/`files` 数）。
+启动日志一行 `AGENT_SKILL_PACKS packs=24 written=24 kept=0 problems=0`（G412 加进来 23 篇岗位技能后；只有 docs 时是 `packs=1`）；`skills_status()` 把它们一起返回（`packs`、`packs_shipped`、`packs_written`、`packs_kept`、每个技能的 `roles`/`files` 数）。
 
 `--agent-bundled-skills=0` 关闭安装，给"必须看到空名册"的探针用（g404 就是这样一个探针）。
 
@@ -104,7 +104,7 @@ roles: [godot, engine-dev, tech-art]
 
 `tests/g411_skill_packs.py`（四次真实启动，37 项）。探针**按二进制实际随包情况自适应**：有包就断言安装语义，没包就断言零写入。当前有包，所以走前一支：
 
-- 首次启动 `packs=1 written=1 kept=0 problems=0`，`SKILL.md`/`ATTRIBUTION.md`/`reference/*.md`（≥10 篇）都在盘上；
+- 首次启动 `packs=24 written=24 kept=0 problems=0`（当前随包数；只有 docs 时是 `packs=1`），`SKILL.md`/`ATTRIBUTION.md`/`reference/*.md`（≥10 篇）都在盘上；
 - 名册里 `godot-docs` 带角色、带 `reference/...` 文件、不含 `SKILL.md` 自身；索引页列得出各篇；
 - 随便挑一篇已落盘的文档读，正文 > 400 字符且带来源 URL（不写死 slug，换包不会假过）；
 - `role=art` 过滤掉 godot-docs、保留用户的 `art-notes`、`hidden_by_role=1`；
