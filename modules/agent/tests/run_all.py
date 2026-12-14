@@ -156,6 +156,17 @@ def first_error(output: str) -> str:
     return lines[-1][:300] if lines else ""
 
 
+def kill_tree(pid: int) -> None:
+    """A probe starts an engine child; killing the python probe alone orphans it."""
+    if os.name == "nt":
+        subprocess.run(["taskkill", "/F", "/T", "/PID", str(pid)], capture_output=True)
+        return
+    try:
+        os.killpg(os.getpgid(pid), 9)
+    except Exception:
+        pass
+
+
 def run_one(path: Path, exe: Path, timeout: float, isolate: bool, log_dir: Path) -> Result:
     flags = declared_flags(path)
     argv = probe_argv(path, exe, flags)
@@ -165,26 +176,38 @@ def run_one(path: Path, exe: Path, timeout: float, isolate: bool, log_dir: Path)
         tmp_root = Path(tempfile.mkdtemp(prefix=f"probe-{path.stem[:24]}-"))
         env = isolated_env(tmp_root)
     started = time.monotonic()
+    output = ""
+    code = -3
     try:
-        done = subprocess.run(
+        popen_kwargs = {}
+        if os.name == "nt":
+            popen_kwargs["creationflags"] = 0x00000200  # CREATE_NEW_PROCESS_GROUP
+        else:
+            popen_kwargs["start_new_session"] = True
+        proc = subprocess.Popen(
             argv,
-            capture_output=True,
+            stdout=subprocess.PIPE,
+            stderr=subprocess.STDOUT,
             text=True,
-            timeout=timeout,
             cwd=str(ROOT),
             env=env,
+            **popen_kwargs,
         )
-        output = (done.stdout or "") + (done.stderr or "")
-        code = done.returncode
-    except subprocess.TimeoutExpired as exc:
-        output = (exc.stdout or "") + (exc.stderr or "")
-        if isinstance(output, bytes):
-            output = output.decode("utf-8", errors="replace")
-        code = -1
-        output += f"\nTIMEOUT after {timeout}s\n"
+        try:
+            output, _ = proc.communicate(timeout=timeout)
+            code = proc.returncode
+        except subprocess.TimeoutExpired:
+            kill_tree(proc.pid)
+            try:
+                output, _ = proc.communicate(timeout=30)
+            except Exception:
+                output = ""
+            code = -1
+            output = (output or "") + f"\nTIMEOUT after {timeout}s\n"
     except Exception as exc:  # noqa: BLE001 - one probe must not stop the run
         output = f"launcher error: {exc}\n"
         code = -2
+    output = output or ""
     seconds = time.monotonic() - started
     log_path = log_dir / f"{path.stem}.log"
     log_path.write_text(output, encoding="utf-8", errors="replace")
@@ -207,7 +230,7 @@ def main() -> int:
     parser.add_argument("--exe", type=Path, default=DEFAULT_EXE)
     parser.add_argument("--filter", default=None, help="regular expression on probe file stem")
     parser.add_argument("-j", "--jobs", type=int, default=1, help="parallel probes; each one is a full engine process")
-    parser.add_argument("--timeout", type=float, default=300.0)
+    parser.add_argument("--timeout", type=float, default=180.0)
     parser.add_argument("--fast", action="store_true", help="only the cheap tier (see fast_subset)")
     parser.add_argument("--shard", default=None, help="run one slice, e.g. 1/4")
     parser.add_argument("--record-timings", action="store_true", help="write tests/timings.json from this run")
