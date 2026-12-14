@@ -25,6 +25,8 @@
 
 另见 [309-context-tail-and-empty-chat.md](309-context-tail-and-empty-chat.md)：上下文预算不够时系统提示尾部（步数预算/收尾轮/只读连击提示）不再被截掉；清空过的会话不再被 turn journal 复活。
 
+另见 [310-plan-store-and-scene-staging.md](310-plan-store-and-scene-staging.md)：计划修复轮（g126）九项红是探针 mock 判据错，改为读 PlanRunner 的 nudge 后三模式全绿；真 bug 是内嵌子资源（`res://x.tscn::SubResource`）被编辑后 `scene.save` 永远绕过暂存与审阅，守卫放行 `::`。
+
 ## 全部文档
 
 | 编号 | 文件 | 一句话 |

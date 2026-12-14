@@ -74,6 +74,12 @@ bool _has_edited_external_resources() {
 		if (!path.begins_with("res://")) {
 			continue;
 		}
+		// Sub-resources carry a "::" suffix and are saved together with the file
+		// that owns them, so a locally edited mesh/material must not force the
+		// save down the direct editor path.
+		if (path.contains("::")) {
+			continue;
+		}
 		Ref<PackedScene> packed = resource;
 		if (packed.is_valid()) {
 			continue; // The editor never saves PackedScenes here.

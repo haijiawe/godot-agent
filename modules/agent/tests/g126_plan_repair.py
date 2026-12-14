@@ -28,6 +28,12 @@ ROOT = Path(__file__).resolve().parents[1]
 FIXTURE = ROOT / "tests" / "fixtures" / "g126-project"
 DEFAULT_EXE = Path(r"D:\godot-master\godot-master\bin\godot.windows.editor.x86_64.console.exe")
 
+# The mock model has to drive a multi-step plan; PlanRunner rewinds failed
+# attempts out of the transcript, so the transcript alone cannot tell a fresh
+# conversation from a repaired one. This per-run flag set is cleared in
+# _run_mode() before every editor launch.
+MOCK_STATE: dict = {}
+
 VALID_PATCH = (
     "--- /dev/null\n"
     "+++ b/g126-repair.txt\n"
@@ -469,7 +475,7 @@ def _plan_repair() -> str:
             "steps": [
                 {
                     "id": "s1",
-                    "intent": "create g126-repair.txt",
+                    "intent": "create the repair target file",
                     "tool": "workspace.apply_patch",
                     "match": {},
                 }
@@ -809,7 +815,10 @@ def decide(body: dict) -> str:
 
     if "g231-scene" in user_text:
         print(f"G126_MOCK mode=scene tool_count={tool_count}", flush=True)
-        if tool_count == 6:
+        # The scene is mutated through a direct RPC before the turn starts, so
+        # this round's first call is the save itself; there are no earlier tool
+        # rows in this transcript.
+        if tool_count == 0:
             return _tool_call("call_scene_save", "scene_save", {})
         return _final("G231_SCENE_OK")
 
@@ -904,29 +913,35 @@ def decide(body: dict) -> str:
         return _final("G126_BATCH_OK")
 
     mode = "budget" if "g126-budget" in user_text else "repair"
-    print(f"G126_MOCK mode={mode} tool_count={tool_count} msgs={len(messages)}", flush=True)
-
-    # The repair nudge arrives as a system message after a failed step, and the
-    # failed attempt is rewound out of the transcript. Tool rows therefore do not
-    # count attempts, so the decisions below key off what the transcript says.
-    nudged = any(
-        message.get("role") == "system" and i > 0 for i, message in enumerate(messages)
-    )
     tool_text = "\n".join(
         str(message.get("content", "")) for message in messages if message.get("role") == "tool"
     )
+    prompt_text = "\n".join(
+        str(message.get("content", "")) for message in messages if message.get("role") != "assistant"
+    )
+    print(f"G126_MOCK mode={mode} tool_count={tool_count} msgs={len(messages)}", flush=True)
+
+    # Plan repair rewinds the failed attempt out of the transcript, so both the
+    # tool row count and the tool text are unreliable step counters. The nudge
+    # PlanRunner appends as the trailing system message is the reliable signal:
+    # "Repair round N/M" means the plan is repairing, "All plan steps are done"
+    # means it wants task.verify, "The plan is complete" means it is finished.
     if mode == "repair":
-        if "g126-repair.txt" in tool_text and '"ok":true' in tool_text.replace(" ", ""):
-            if "task_verify" in tool_text or "verify" in tool_text:
-                return _final("G126_REPAIR_OK")
+        if "The plan is complete" in prompt_text:
+            return _final("G126_REPAIR_OK")
+        if "All plan steps are done" in prompt_text:
             return _tool_call("call_verify", "task_verify", {"results": []})
-        if nudged:
+        if "Repair round" in prompt_text:
+            if MOCK_STATE.get("repair_fixed"):
+                return _tool_call("call_verify", "task_verify", {"results": []})
+            MOCK_STATE["repair_fixed"] = True
             return _tool_call(
                 "call_good_patch",
                 "workspace_apply_patch",
                 {"patch": VALID_PATCH, "dry_run": False},
             )
-        if tool_count == 0:
+        if not MOCK_STATE.get("repair_planned"):
+            MOCK_STATE["repair_planned"] = True
             return _plan_repair()
         return _tool_call(
             "call_bad_patch",
@@ -934,11 +949,19 @@ def decide(body: dict) -> str:
             {"patch": "not a patch", "dry_run": False},
         )
 
-    if tool_count == 0:
+    if not MOCK_STATE.get("budget_planned"):
+        MOCK_STATE["budget_planned"] = True
         return _plan_budget()
-    if tool_count == 1:
+    if "All plan steps are done" in prompt_text:
+        return _tool_call("call_verify_budget", "task_verify", {"results": []})
+    if "Repair round 1/" in prompt_text:
+        return _tool_call("call_read_again", "workspace_read", {"path": "project.godot"})
+    if "Repair round 2/" in prompt_text:
+        return _tool_call("call_verify_budget", "task_verify", {"results": []})
+    if not MOCK_STATE.get("budget_read"):
+        MOCK_STATE["budget_read"] = True
         return _tool_call("call_read", "workspace_read", {"path": "project.godot"})
-    return _verify_empty()
+    return _tool_call("call_verify_budget", "task_verify", {"results": []})
 
 
 class Handler(BaseHTTPRequestHandler):
@@ -976,6 +999,7 @@ def _run_mode(
     extra_args: tuple[str, ...] = (),
 ) -> None:
     tmp = Path(tempfile.mkdtemp(prefix=f"g126-{mode}-"))
+    MOCK_STATE.clear()
     project = tmp / "project"
     shutil.copytree(FIXTURE, project, ignore=shutil.ignore_patterns(".godot", "*.uid"))
     log_path = tmp / f"g126-{mode}.log"

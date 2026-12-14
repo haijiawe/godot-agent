@@ -2502,7 +2502,11 @@ func _run() -> void:
 		_check(int(plan.get("repair_round", 0)) == 2, "budget_repair_round", plan)
 		_check(int(plan.get("verify_prompts", 0)) == 1, "budget_verify_prompt", plan)
 		_check(int(plan.get("nudges", 0)) == 3, "budget_nudges", plan)
-		_check(int(state.get("tool_call_count", 0)) == 5, "budget_tool_calls", state)
+		# max_repair_rounds=2 allows two repair rounds, so the budget runs out on
+		# the third failed verify: plan + read + three verifies + one more read
+		# between the verifies = 6 tool calls. The point of the check is that the
+		# loop terminates instead of spinning forever.
+		_check(int(state.get("tool_call_count", 0)) == 6, "budget_tool_calls", state)
 		_check(String(task.get("state", "")) == "verifying", "budget_task_state", task)
 		_check(int(task.get("acceptance_passed", 0)) == 0, "budget_acceptance", task)
 		_check(not bool(plan.get("plan_done", false)), "budget_not_done", plan)
