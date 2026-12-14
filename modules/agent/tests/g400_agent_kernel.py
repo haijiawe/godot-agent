@@ -15,6 +15,7 @@ import argparse
 import json
 import os
 import shutil
+import socket
 import subprocess
 import sys
 import tempfile
@@ -859,6 +860,61 @@ func _run_compact(host) -> void:
 		chat_file.close()
 	_check(FileAccess.file_exists("res://g400_compact_chat.txt"), "compact_chat_handoff", state.get("chat_id", ""))
 
+func _run_compact_real(host) -> void:
+	# This phase must point at a real provider; the Python runner supplies the
+	# endpoint/model/key and refuses to run it when the endpoint is a mock.
+	var fresh: Dictionary = host.llm_new_chat("real summary")
+	_check(bool(fresh.get("ok", false)), "compact_real_new_chat", fresh)
+	var configured: Dictionary = host.llm_configure({
+		"max_steps": 4,
+		"max_tokens": 512,
+		"timeout_sec": 120.0,
+		"model_summarizer": true,
+	})
+	_check(bool(configured.get("configured", false)), "compact_real_configured", configured)
+	var first: Dictionary = host.llm_ask("只回复 OK，不要调用任何工具。", "")
+	_check(bool(first.get("ok", false)), "compact_real_first_ask", first)
+	var first_done: Dictionary = await _wait_for_phase(host, "done", 9000)
+	_check(String(first_done.get("phase", "")) == "done", "compact_real_first_done", first_done)
+	var second: Dictionary = host.llm_ask("只回复 DONE，不要调用任何工具。", "")
+	_check(bool(second.get("ok", false)), "compact_real_second_ask", second)
+	var done: Dictionary = await _wait_for_phase(host, "done", 9000)
+	_check(String(done.get("phase", "")) == "done", "compact_real_second_done", done)
+	var state: Dictionary = host.llm_journal_state()
+	_check(int(state.get("compacted_through", 0)) > 0, "compact_real_boundary", state)
+	var summarized := false
+	for i in range(300):
+		if not _journal_records(host, "compaction/model").is_empty() or not _journal_records(host, "compaction/model_failed").is_empty():
+			summarized = true
+			break
+		await get_tree().create_timer(0.1).timeout
+	_check(summarized, "compact_real_summary_settled", _journal_records(host, "compaction/model_started"))
+	var failed := _journal_records(host, "compaction/model_failed")
+	_check(failed.is_empty(), "compact_real_no_failure", failed)
+	var model_events := _journal_records(host, "compaction/model")
+	_check(model_events.size() >= 1, "compact_real_model_event", model_events)
+	var summaries := _journal_records(host, "compaction/summary")
+	var model_summary := ""
+	var latest_payload: Dictionary = {}
+	if summaries.size() >= 1:
+		latest_payload = summaries[summaries.size() - 1].get("data", {})
+		model_summary = String(latest_payload.get("summary", ""))
+	_check(bool(latest_payload.get("model", false)), "compact_real_summary_is_model", latest_payload)
+	_check(not model_summary.strip_edges().is_empty(), "compact_real_summary_nonempty", model_summary.substr(0, 200))
+	_check(model_summary.find("Earlier turns were omitted for the forced compaction probe") < 0, "compact_real_summary_not_digest", model_summary.substr(0, 200))
+	# A real summary must carry the transcript facts, not a budget/exhaustion
+	# notice or a reply to the user's short prompts.
+	_check(model_summary.find("OK") >= 0 and model_summary.find("DONE") >= 0, "compact_real_summary_has_facts", model_summary.substr(0, 300))
+	_check(model_summary.find("输出上限") < 0 and model_summary.find("max_tokens") < 0 and model_summary.find("step budget") < 0 and model_summary.find("步数预算") < 0, "compact_real_summary_not_budget_notice", model_summary.substr(0, 300))
+	var projection: Dictionary = host.llm_journal_projection()
+	var projected_text := ""
+	for message in projection.get("messages", Array()):
+		if typeof(message) == TYPE_DICTIONARY and String(message.get("content", "")).find("<compacted-history>") >= 0:
+			projected_text = String(message.get("content", ""))
+	var summary_probe := model_summary.substr(0, min(12, model_summary.length()))
+	_check(projected_text.find(summary_probe) >= 0, "compact_real_projection_uses_summary", projected_text.substr(0, 300))
+
+
 func _run_compact_reload(host) -> void:
 	var chat_file := FileAccess.open("res://g400_compact_chat.txt", FileAccess.READ)
 	_check(chat_file != null, "compact_reload_handoff", "missing")
@@ -1011,14 +1067,20 @@ func _run() -> void:
 	print("G400_STORE_PATH=", ProjectSettings.globalize_path(String(chats.get("path", ""))))
 
 	var endpoint := _cmdline_value("--g400-endpoint=")
+	var model := OS.get_environment("G400_MODEL")
+	if model.is_empty():
+		model = "g400-mock"
+	var api_key := OS.get_environment("G400_API_KEY")
+	if api_key.is_empty():
+		api_key = "g400-test-key"
 	var configured: Dictionary = host.llm_configure({
 		"endpoint": endpoint,
-		"api_key": "g400-test-key",
-		"model": "g400-mock",
+		"api_key": api_key,
+		"model": model,
 		"max_steps": 8,
 		"max_tokens": 512,
 		"max_parallel_tool_calls": 4,
-		"timeout_sec": 20.0,
+		"timeout_sec": 120.0,
 	})
 	_check(bool(configured.get("configured", false)), "configured", configured)
 
@@ -1029,6 +1091,8 @@ func _run() -> void:
 		await _run_compact(host)
 	elif phase == "compact_reload":
 		await _run_compact_reload(host)
+	elif phase == "compact_real":
+		await _run_compact_real(host)
 	elif phase == "mcp":
 		await _run_mcp(host)
 	elif phase == "mcp_llm":
@@ -1185,6 +1249,35 @@ def run(exe: Path, keep: bool) -> None:
         run_phase(exe, project, endpoint, "compact_reload", tmp / "compact_reload.log", {})
         run_phase(exe, project, endpoint, "mcp", tmp / "mcp.log", {})
         run_phase(exe, project, endpoint, "mcp_llm", tmp / "mcp_llm.log", {})
+        real_endpoint = os.environ.get("G400_REAL_ENDPOINT", "http://127.0.0.1:3425/v1/chat/completions")
+        real_model = os.environ.get("G400_MODEL", "workbuddy-ai/hy4flash-free")
+        real_key = os.environ.get("G400_API_KEY", "magpie")
+        if os.environ.get("G400_SKIP_REAL") != "1":
+            try:
+                probe = socket.create_connection(("127.0.0.1", 3425), timeout=2)
+                probe.close()
+                reachable = True
+            except OSError:
+                reachable = False
+            if reachable:
+                # The real phase must not spend time starting the mock MCP
+                # servers; its only subject is the provider summary.
+                mcp_config.write_text('{"servers": []}', encoding="utf-8")
+                run_phase(
+                    exe,
+                    project,
+                    real_endpoint,
+                    "compact_real",
+                    tmp / "compact_real.log",
+                    {
+                        "G324_FORCE_COMPACT": "1",
+                        "G400_MODEL": real_model,
+                        "G400_API_KEY": real_key,
+                        "G400_REAL": "1",
+                    },
+                )
+            else:
+                print("G400_REAL=SKIPPED (127.0.0.1:3425 unreachable)")
         print(f"G400_TMP={tmp}")
         print(f"G400_MCP_LOG={tmp / 'mcp.log'}")
         print(f"G400_REQUEST_LOG={request_log}")

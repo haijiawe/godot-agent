@@ -1438,7 +1438,9 @@ void LlmAgent::_start_summarizer(const Array &p_history) {
 	summary_agent = new LlmAgent(nullptr, nullptr);
 	summary_agent->config = config;
 	summary_agent->config.max_steps = 1;
-	summary_agent->config.max_tokens = CLAMP(config.max_tokens, 512, 1024);
+	// Reasoning models spend part of the completion budget on hidden thinking
+	// before writing the summary; a 512-token cap can leave the body empty.
+	summary_agent->config.max_tokens = CLAMP(config.max_tokens * 4, 2048, 4096);
 	summary_agent->config.context_tokens = MAX(4096, MIN(config.context_tokens, 16000));
 	summary_agent->config.max_parallel_tool_calls = 1;
 	summary_agent->config.auto_continue = false;
@@ -1447,9 +1449,14 @@ void LlmAgent::_start_summarizer(const Array &p_history) {
 	summary_agent->config.acceptance_gate = false;
 	summary_agent->config.model_summarizer = false;
 	summary_agent->ephemeral = true;
-	summary_agent->system_prompt = agent_prompt(
-			"你是上下文压缩器。把给定对话压缩成供另一个 Agent 继续工作的摘要。保留：用户目标、已确认决策、改过的文件与路径、工具结果的关键事实、失败与报错、未完成事项、下一步。不要编造，不要输出寒暄或 Markdown 标题，只输出摘要正文。",
-			"You compress context for another agent. Summarize the conversation into facts needed to continue: user goal, settled decisions, files and paths changed, key tool results, failures and errors, unfinished work, next step. Do not invent. No preamble or Markdown headings; output the summary body only.");
+	// Do not inherit the main agent prompt: tool rules and turn-completion
+	// instructions make a summarizer answer the transcript or describe budgets
+	// instead of compressing it.
+	summary_agent->system_prompt = String::utf8(
+			"你是上下文压缩器，只做信息压缩，不执行任务、不回复对话。"
+			"把给定对话压缩成供另一个 Agent 继续工作的摘要，使用对话本身的语言。"
+			"保留：用户目标、已确认决策、改过的文件与路径、工具结果的关键事实、失败与报错、未完成事项、下一步。"
+			"不要编造，不要寒暄，不要 Markdown 标题，不要解释你在做什么，只输出摘要正文。");
 	Array seed;
 	Dictionary transcript_message;
 	transcript_message["role"] = "user";
@@ -1487,6 +1494,9 @@ void LlmAgent::_poll_summarizer() {
 		}
 		summary_agent->session_id = session_id + "#summary";
 		Dictionary started = summary_agent->ask(agent_prompt("压缩上面的对话。", "Compress the conversation above."), session_id + "#summary");
+		// ask() resets per-turn state, including text-only mode. Re-assert it so
+		// the summarizer cannot fall back into an agent turn or tool calls.
+		summary_agent->summary_only = true;
 		if (!bool(started.get("ok", false))) {
 			Dictionary failed;
 			failed["reason"] = String(started.get("message", "summarizer did not start"));
@@ -4833,7 +4843,7 @@ void LlmAgent::_finish_wrap_up(const Array &p_calls) {
 	status = has_text ? "done:summary" : "max_steps";
 	const String budget_line = _stop_summary_text();
 	String content = has_text ? cleaned : TTR("(The step budget is exhausted and the model gave no text summary.)");
-	if (!budget_line.is_empty()) {
+	if (!ephemeral && !budget_line.is_empty()) {
 		content += String("\n\n") + budget_line;
 	}
 	// G296: the budget wrap-up is still an ending. A team that ran out of steps
