@@ -147,6 +147,12 @@ class Handler(BaseHTTPRequestHandler):
             )
         elif "REPEAT_PROBE" in text:
             payload = final("REPEAT_OK")
+        elif "MCP_PROBE" in text and tool_count == 0:
+            payload = tool_calls([("g400_mcp_search", "tool_search", {"query": "mcp.g400", "limit": 5})])
+        elif "MCP_PROBE" in text and tool_count == 1:
+            payload = tool_calls([("g400_mcp", "mcp_g400_echo", {"message": "mcp-llm"})])
+        elif "MCP_PROBE" in text:
+            payload = final("MCP_LLM_OK")
         elif "PARALLEL_PROBE" in text and tool_count == 0:
             payload = tool_calls(
                 [
@@ -867,6 +873,31 @@ func _run_mcp(host) -> void:
 	_check(String(wrote.get("message", "")).find("write:mcp-write") >= 0, "mcp_write_content", wrote)
 	_check(host.mcp_reload().get("tools", 0) >= 2, "mcp_reload", host.mcp_status())
 
+func _run_mcp_llm(host) -> void:
+	var status: Dictionary = host.mcp_status()
+	var wait := 0
+	while not bool(status.get("loaded", false)) and wait < 3000:
+		await get_tree().create_timer(0.05).timeout
+		status = host.mcp_status()
+		wait += 50
+	_check(bool(status.get("loaded", false)), "mcp_llm_loaded", status)
+	host.llm_configure({"max_steps": 4, "max_tokens": 256})
+	var ask: Dictionary = host.llm_ask("MCP_PROBE", "")
+	_check(bool(ask.get("ok", false)), "mcp_llm_ask", ask)
+	var done: Dictionary = await _wait_for_phase(host, "done", 4800)
+	_check(String(done.get("phase", "")) == "done", "mcp_llm_done", done)
+	var search_done := false
+	var result_text := ""
+	for record in _journal_records(host, "tool/result"):
+		var data: Dictionary = record.get("data", {})
+		if String(data.get("call_id", "")) == "g400_mcp_search":
+			search_done = String(data.get("output", "")).find("mcp.g400.echo") >= 0
+		if String(data.get("call_id", "")) == "g400_mcp":
+			result_text = String(data.get("output", ""))
+	_check(search_done, "mcp_llm_tool_search", result_text)
+	_check(result_text.find("echo:mcp-llm") >= 0, "mcp_llm_tool_result", result_text)
+	_check(_history_text(host).find("MCP_LLM_OK") >= 0, "mcp_llm_answer", _history_text(host).substr(-300))
+
 func _run_store(host) -> void:
 	var case_id := OS.get_environment("G400_CASE_ID")
 	if case_id.is_empty():
@@ -936,6 +967,8 @@ func _run() -> void:
 		await _run_compact(host)
 	elif phase == "mcp":
 		await _run_mcp(host)
+	elif phase == "mcp_llm":
+		await _run_mcp_llm(host)
 	else:
 		await _run_store(host)
 	_finish(0)
@@ -1086,6 +1119,7 @@ def run(exe: Path, keep: bool) -> None:
         run_phase(exe, project, endpoint := f"http://127.0.0.1:{port}/v1/chat/completions", "store", tmp / "store.log", {"G400_CASE_ID": case_id})
         run_phase(exe, project, endpoint, "compact", tmp / "compact.log", {"G324_FORCE_COMPACT": "1"})
         run_phase(exe, project, endpoint, "mcp", tmp / "mcp.log", {})
+        run_phase(exe, project, endpoint, "mcp_llm", tmp / "mcp_llm.log", {})
         print(f"G400_TMP={tmp}")
         print(f"G400_MCP_LOG={tmp / 'mcp.log'}")
         print(f"G400_REQUEST_LOG={request_log}")
