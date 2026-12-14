@@ -37,6 +37,8 @@
 
 另见 [315-parallel-batch-accounting.md](315-parallel-batch-accounting.md)：`sub-2 steps=30 tools=4` 查下去不是模型空转，而是并行只读批次既不进 `tool_call_count` 也不进 `recent_tool_calls`——报告面失真。补齐记账后 g329 改成每轮两个读（`CHILD_STEPS=6 / CHILD_TOOLS=12`），并留了 `AGENT_DEBUG_STEPS` 轮次打点。
 
+另见 [316-exec-blocking-bridge.md](316-exec-blocking-bridge.md)：`exec.run` 在主线程忙等子进程（上限 600 秒），编辑器不画帧、外部桥一条请求不回，探针只能判定"编辑器死了"。现在等待循环每 20 ms 泵一次只读请求（`agent/ui_state` 等四个），g330 实测阻塞 9.7 秒期间 56/56 状态请求全部应答、最大延迟 290 ms（回退修复则 0/39）。
+
 ## 全部文档
 
 | 编号 | 文件 | 一句话 |

@@ -8725,6 +8725,15 @@ void AgentHost::complete_external_read(const Dictionary &p_params) {
 	_finalize_tool_call(*session, StringName("workspace.read"), args, result, dispatch_us, elapsed_us, started_ms, false);
 }
 
+// A long exec.run keeps the main thread inside the tool, so the frame-driven
+// bridge never gets to answer. Without this the caller of `agent/ui_state` sees
+// silence and cannot tell a busy editor from a crashed one.
+void AgentHost::poll_external_bridge_readonly() {
+	if (external != nullptr) {
+		external->poll(true);
+	}
+}
+
 ToolResult AgentHost::call_tool(const StringName &p_name, const Dictionary &p_args, bool p_dry_run, bool p_confirm) {
 	return _call_tool_in_session(default_session_id, p_name, p_args, p_dry_run, p_confirm, String(), 0, String());
 }

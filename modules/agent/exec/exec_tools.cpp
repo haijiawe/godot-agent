@@ -1,5 +1,6 @@
 #include "exec/exec_tools.h"
 
+#include "agent_host.h"
 #include "core/io/dir_access.h"
 #include "core/io/file_access.h"
 #include "core/os/os.h"
@@ -139,18 +140,33 @@ ToolResult tool_exec_run(ToolContext &p_ctx) {
 	const uint64_t deadline = started + uint64_t(timeout_sec) * 1000u;
 	bool timed_out = false;
 	bool cancelled = false;
+	uint64_t last_pump = started;
+	bool logged_slow = false;
 	while (process.is_running()) {
 		if (p_ctx.is_cancelled()) {
 			cancelled = true;
 			process.kill();
 			break;
 		}
-		if (Time::get_singleton()->get_ticks_msec() >= deadline) {
+		const uint64_t now_ms = Time::get_singleton()->get_ticks_msec();
+		if (now_ms >= deadline) {
 			timed_out = true;
 			process.kill();
 			break;
 		}
 		OS::get_singleton()->delay_usec(5000);
+		// The main thread is stuck here for as long as the command runs. Keep the
+		// external bridge answering its liveness probes, otherwise a client cannot
+		// tell a busy editor from a dead one and gives up on the whole turn.
+		if (p_ctx.host != nullptr && now_ms - last_pump >= 20) {
+			last_pump = now_ms;
+			p_ctx.host->poll_external_bridge_readonly();
+		}
+		if (!logged_slow && now_ms - started >= 8000) {
+			logged_slow = true;
+			print_line("AGENT_EXEC_SLOW elapsed_ms=" + itos(int64_t(now_ms - started)) +
+					" timeout_sec=" + itos(timeout_sec) + " command=" + command.substr(0, 120));
+		}
 	}
 	// A killed child needs a moment to be reaped before its exit code means
 	// anything; the job object guarantees the whole tree is gone afterwards.

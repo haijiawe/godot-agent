@@ -33,7 +33,10 @@ public:
 
 	bool start(int p_port, const String &p_token, const String &p_tls_cert = String(), const String &p_tls_key = String(), const String &p_tls_client_ca = String(), const String &p_quota_file = String(), int p_quota_limit = 600, int p_quota_window_seconds = 60, const String &p_bind_address = "127.0.0.1", const Dictionary &p_clients = Dictionary());
 	void stop();
-	void poll();
+	// p_readonly is used while the main thread sits inside a blocking tool call
+	// (exec.run waiting on a child process). It answers only the liveness probes a
+	// client uses to tell "busy" from "dead", then returns to the wait loop.
+	void poll(bool p_readonly = false);
 	bool is_listening() const { return listening_flag.load(); }
 	// Re-reads the configured cert/key/client-CA files and swaps the options
 	// used by new accepts. Existing TLS connections keep their handshake.

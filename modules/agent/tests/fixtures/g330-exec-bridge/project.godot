@@ -1,0 +1,10 @@
+; Engine configuration file.
+; Minimal on purpose: G330 only needs a project to open before it measures how
+; long a client waits for `agent/ui_state` while a long exec.run is running.
+
+config_version=5
+
+[application]
+
+config/name="G330 Exec Bridge"
+run/flush_stdout_on_print=true

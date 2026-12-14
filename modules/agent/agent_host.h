@@ -460,6 +460,9 @@ public:
 	bool validate_tool_args_for_fast_path(const StringName &p_name, const Dictionary &p_args, Dictionary &r_validated) const;
 	bool is_tool_visible_default(const StringName &p_name) const;
 	void complete_external_read(const Dictionary &p_params);
+	// Keeps the external bridge answering liveness probes while the main thread
+	// waits inside a blocking tool (exec.run). Main thread only.
+	void poll_external_bridge_readonly();
 
 	// Game-side command bridge. Only commands explicitly registered by the game
 	// are callable through runtime.command; there is no reflection fallback.

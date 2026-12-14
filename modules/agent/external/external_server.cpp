@@ -2022,11 +2022,25 @@ void ExternalServer::_handle(const Dictionary &p_request) {
 	_send_error(id, -32601, "unknown method " + method);
 }
 
-void ExternalServer::poll() {
+// Requests a client may make while the main thread is stuck inside a blocking
+// tool. All of them only read snapshots the host already holds, so answering
+// them cannot interleave with the tool that is running.
+static bool _readonly_request(const Dictionary &p_request) {
+	const String method = String(p_request.get("method", ""));
+	return method == "agent/ui_state" || method == "agent/stats" ||
+			method == "external/stats" || method == "ping";
+}
+
+void ExternalServer::poll(bool p_readonly) {
 	if (!listening_flag.load()) {
 		return;
 	}
 	const uint64_t frame_started = _now_us();
+	// current_connection_id is how every response finds its client. A read-only
+	// poll runs inside a tool that the outer poll is still executing, so this
+	// function must never leave its own connection id behind: the outer response
+	// would then be sent to whichever client asked for a liveness probe.
+	const uint64_t outer_connection_id = current_connection_id;
 	while (true) {
 		QueuedRequest request;
 		{
@@ -2034,9 +2048,21 @@ void ExternalServer::poll() {
 			if (requests.empty()) {
 				break;
 			}
+			if (p_readonly && !_readonly_request(requests.front().request)) {
+				// The main thread is inside a tool that blocks (a long exec.run).
+				// Serving the read-only probes keeps the client able to tell "still
+				// working" from "editor died"; everything else stays queued for the
+				// next real frame.
+				break;
+			}
 			// Set while holding the queue lock: the IO thread checks the queue
 			// and this flag together before answering tools/list itself.
-			main_inflight.store(1, std::memory_order_release);
+			// A read-only poll runs nested inside a tool that the outer poll is
+			// executing; the flag is already set and must stay set, otherwise the
+			// IO thread starts serving fast paths against a busy main thread.
+			if (!p_readonly) {
+				main_inflight.store(1, std::memory_order_release);
+			}
 			request = requests.front();
 			requests.pop_front();
 		}
@@ -2071,9 +2097,18 @@ void ExternalServer::poll() {
 			}
 			current_connection_id = request.connection_id;
 			_handle(request.request);
+			current_connection_id = outer_connection_id;
 		}
-		main_inflight.store(0, std::memory_order_release);
+		// Leave the flag owned by the outer poll: this call is nested inside it.
+		if (!p_readonly) {
+			main_inflight.store(0, std::memory_order_release);
+		}
 		_record(stat_dispatch_us, stat_dispatch_max_us, _now_us() - started);
+		if (p_readonly) {
+			// One probe per call: the caller is inside a blocking tool and must get
+			// back to its wait loop within a few milliseconds.
+			break;
+		}
 		if (_now_us() - frame_started >= 4000) {
 			break;
 		}

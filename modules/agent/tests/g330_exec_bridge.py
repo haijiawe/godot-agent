@@ -1,0 +1,208 @@
+#!/usr/bin/env python3
+"""G330 acceptance driver: a long exec.run must not make the bridge look dead.
+
+exec.run waits for the child process on the main thread. While it waits, the
+frame-driven external bridge cannot poll its request queue, so every other
+client request sits unanswered. A caller that polls `agent/ui_state` (a probe,
+the dock, any operator script) then cannot tell "editor is busy running my
+command" from "editor crashed", and gives up on the whole turn.
+
+The fix lets the waiting tool keep answering read-only probes. This driver
+proves it from the outside, with two independent connections to one editor:
+
+  A: tools/call exec.run <5 second command>   -- blocks on the main thread
+  B: agent/ui_state, repeated              -- must answer while A is blocked
+
+Measured, not asserted from source: A must really have blocked (elapsed >= 4s)
+and every B request inside that window must come back quickly.
+"""
+
+from __future__ import annotations
+
+import argparse
+import json
+import shutil
+import socket
+import sys
+import tempfile
+import threading
+import time
+from pathlib import Path
+
+TESTS = Path(__file__).resolve().parent
+ROOT = TESTS.parent
+sys.path.insert(0, str(ROOT / "benchmarks"))
+
+from g11_v2 import V2Engine  # noqa: E402
+
+FIXTURE = TESTS / "fixtures" / "g330-exec-bridge"
+DEFAULT_EXE = Path(r"D:\godot-master\godot-master\bin\godot.windows.editor.x86_64.console.exe")
+
+SLEEP_SEC = 6
+PROBE_TIMEOUT_SEC = 3.0
+MAX_LATENCY_MS = 1500
+MIN_SAMPLES = 3
+REQUESTS: list[tuple[str, float, str]] = []
+LOCK = threading.Lock()
+
+
+class Probe:
+    """A second connection to the same bridge, timing one method."""
+
+    def __init__(self, port: int, token: str) -> None:
+        self.port = port
+        self.token = token
+        self.sock: socket.socket | None = None
+        self.stream = None
+        self.next_id = 1
+
+    def __enter__(self) -> "Probe":
+        self.sock = socket.create_connection(("127.0.0.1", self.port), timeout=PROBE_TIMEOUT_SEC)
+        self.sock.settimeout(PROBE_TIMEOUT_SEC)
+        self.stream = self.sock.makefile("rwb")
+        reply = self.call("initialize", {"token": self.token})
+        if "error" in reply:
+            raise RuntimeError(f"second connection initialize failed: {reply['error']}")
+        return self
+
+    def __exit__(self, exc_type, exc, tb) -> None:
+        for closeable in (self.stream, self.sock):
+            if closeable is not None:
+                try:
+                    closeable.close()
+                except OSError:
+                    pass
+
+    def call(self, method: str, params: dict | None = None) -> dict:
+        request = {"jsonrpc": "2.0", "id": self.next_id, "method": method}
+        self.next_id += 1
+        if params is not None:
+            request["params"] = params
+        self.stream.write((json.dumps(request, ensure_ascii=False) + "\n").encode("utf-8"))
+        self.stream.flush()
+        line = self.stream.readline()
+        if not line:
+            raise RuntimeError("probe connection closed by the bridge")
+        return json.loads(line.decode("utf-8"))
+
+
+def _sleep_command() -> str:
+    # ping is not usable inside the sandbox token ("Unable to contact IP
+    # driver"), and a busy-wait loop burns a core for its whole duration.
+    if sys.platform.startswith("win"):
+        return f'powershell -NoProfile -Command "Start-Sleep -Seconds {SLEEP_SEC}"'
+    return f"sleep {SLEEP_SEC}"
+
+
+def run(exe: Path, keep: bool, timeout: float) -> None:
+    tmp = Path(tempfile.mkdtemp(prefix="g330-exec-"))
+    project = tmp / "project"
+    shutil.copytree(FIXTURE, project, ignore=shutil.ignore_patterns(".godot", "*.uid", "*.import"))
+    engine = V2Engine(exe=exe, project=project, token="g330", timeout=90.0)
+    try:
+        with engine:
+            command = _sleep_command()
+            exec_reply: dict = {}
+            started = 0.0
+
+            # The second connection must be authorized before the editor goes
+            # busy: `initialize` is a normal request and is only answered by a
+            # frame, which is exactly what the command under test takes away.
+            with Probe(engine.port, engine.token) as probe:
+
+                def _execute() -> None:
+                    try:
+                        exec_reply.update(
+                            engine.call(
+                                "tools/call",
+                                {
+                                    "name": "exec.run",
+                                    "arguments": {"command": command, "timeout_sec": 30},
+                                    "dry_run": False,
+                                    "confirm": True,
+                                },
+                            )
+                        )
+                    except Exception as exc:  # noqa: BLE001 - reported through REQUESTS
+                        exec_reply["_error"] = str(exc)
+
+                worker = threading.Thread(target=_execute, daemon=True)
+                started = time.monotonic()
+                worker.start()
+                time.sleep(0.15)  # let the tool actually enter its wait loop
+
+                while worker.is_alive():
+                    sent = time.monotonic()
+                    try:
+                        reply = probe.call("agent/ui_state")
+                        code = "error" if "error" in reply else "ok"
+                    except (TimeoutError, OSError) as exc:
+                        code = f"timeout:{type(exc).__name__}"
+                        reply = {}
+                    elapsed_ms = (time.monotonic() - sent) * 1000.0
+                    with LOCK:
+                        REQUESTS.append((code, elapsed_ms, "" if code == "ok" else str(reply)[:120]))
+                    time.sleep(0.15)
+
+                worker.join(timeout=60)
+            blocked_ms = (time.monotonic() - started) * 1000.0
+
+        result = exec_reply.get("result", {}) if isinstance(exec_reply, dict) else {}
+        payload = result.get("structuredContent", {}) if isinstance(result, dict) else {}
+        with LOCK:
+            samples = list(REQUESTS)
+        oks = [item for item in samples if item[0] == "ok"]
+        slow = [item for item in samples if item[1] > MAX_LATENCY_MS]
+        failures = [item for item in samples if item[0] != "ok"]
+        max_latency = max((item[1] for item in oks), default=0.0)
+
+        print(f"G330_EXEC_OK={bool(payload.get('ok'))}")
+        print(f"G330_EXEC_MS={blocked_ms:.0f}")
+        print(f"G330_EXEC_ERROR={exec_reply.get('_error', '')}")
+        print(f"G330_SAMPLES={len(samples)}")
+        print(f"G330_OK_SAMPLES={len(oks)}")
+        print(f"G330_MAX_LATENCY_MS={max_latency:.0f}")
+        print(f"G330_SLOW_SAMPLES={len(slow)}")
+        print(f"G330_FAILED_SAMPLES={len(failures)}")
+
+        problems: list[str] = []
+        if not payload.get("ok"):
+            problems.append(f"exec.run did not succeed: {json.dumps(payload, ensure_ascii=False)[:300]}")
+        if blocked_ms < 4000:
+            problems.append(f"exec.run returned in {blocked_ms:.0f}ms; the window under test was not reached")
+        if len(oks) < MIN_SAMPLES:
+            problems.append(f"only {len(oks)} state samples answered while exec.run was running")
+        if failures:
+            problems.append(f"{len(failures)} state samples got no answer: {failures[:3]}")
+        if slow:
+            problems.append(f"{len(slow)} state samples took longer than {MAX_LATENCY_MS}ms: "
+                            f"{[(round(item[1])) for item in slow][:5]}")
+        if problems:
+            raise RuntimeError("; ".join(problems))
+        print("G330_RESULT=PASS")
+        print(f"G330_LOG={engine.log_path}")
+        if keep:
+            print(f"G330_PROJECT={project}")
+    except Exception:
+        print(f"G330_TMP={tmp}")
+        print(f"G330_LOG={engine.log_path}")
+        raise
+    finally:
+        if engine.proc is not None:
+            engine.proc = None
+        if not keep:
+            shutil.rmtree(tmp, ignore_errors=True)
+
+
+def main() -> int:
+    parser = argparse.ArgumentParser()
+    parser.add_argument("--exe", type=Path, default=DEFAULT_EXE)
+    parser.add_argument("--keep", action="store_true")
+    parser.add_argument("--timeout", type=float, default=180.0)
+    args = parser.parse_args()
+    run(args.exe, args.keep, args.timeout)
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())
