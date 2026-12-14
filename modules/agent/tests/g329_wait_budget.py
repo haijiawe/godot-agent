@@ -68,6 +68,26 @@ def _tool_response(call_id: str, name: str, args: dict) -> str:
     )
 
 
+def _tool_response_multi(specs: list[tuple[str, str, dict]]) -> str:
+    """Two read-only calls in one round: that is what selects the parallel path."""
+    calls = [
+        {
+            "index": index,
+            "id": call_id,
+            "type": "function",
+            "function": {"name": name, "arguments": json.dumps(args)},
+        }
+        for index, (call_id, name, args) in enumerate(specs)
+    ]
+    return (
+        _sse({"choices": [{"delta": {"role": "assistant"}}]})
+        + _sse({"choices": [{"delta": {"tool_calls": calls}}]})
+        + _sse({"choices": [{"delta": {}, "finish_reason": "tool_calls"}]})
+        + _sse({"choices": [], "usage": {"prompt_tokens": 100, "completion_tokens": 10}})
+        + _sse("[DONE]")
+    )
+
+
 def _last_user(messages: list[dict]) -> str:
     text = ""
     for message in messages:
@@ -116,13 +136,25 @@ class _Handler(BaseHTTPRequestHandler):
         if "G329_CHILD" in prompt:
             # The member keeps working for a while so every lead wait answers
             # "still running" - exactly the case that used to cost a step each.
+            # Every round asks for two different reads, which is what selects the
+            # parallel batch path.
             time.sleep(CHILD_DELAY_SEC)
-            if len(tool_texts) >= CHILD_STEPS:
+            round_index = len(tool_texts) // 2 + 1
+            if round_index > CHILD_STEPS:
                 payload = _final("g329_child_report 勘察完成")
             else:
-                payload = _tool_response(
-                    f"call_g329_child_{CALL_SEQ}", "workspace_read", {"path": "res://project.godot"}
-                )
+                payload = _tool_response_multi([
+                    (
+                        f"call_g329_child_a_{CALL_SEQ}",
+                        "workspace_read",
+                        {"path": f"res://data/p{round_index}.txt"},
+                    ),
+                    (
+                        f"call_g329_child_b_{CALL_SEQ}",
+                        "workspace_read",
+                        {"path": f"res://data/p{round_index + 6}.txt"},
+                    ),
+                ])
         elif "G329_MAIN" in prompt:
             child = _child_id(messages)
             waits_done = len(tool_texts)
@@ -180,6 +212,9 @@ REQUIRED = [
     "spawn_round_counted",
     "child_spawned",
     "child_did_work",
+    "parallel_calls_counted",
+    "parallel_calls_reported",
+    "parallel_recent_is_read",
     "lead_replied",
 ]
 

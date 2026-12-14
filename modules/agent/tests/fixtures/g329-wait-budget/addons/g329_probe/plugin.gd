@@ -109,7 +109,22 @@ func _run() -> void:
 		var child: Dictionary = children[0]
 		print("G329_CHILD_STATUS=", String(child.get("status", "")))
 		print("G329_CHILD_STEPS=", int(child.get("steps", 0)))
+		print("G329_CHILD_TOOLS=", int(child.get("tool_call_count", 0)))
 		_check(int(child.get("steps", 0)) >= 1, "child_did_work", child)
+		# The member asks for two read-only calls per round, which runs as a parallel
+		# batch. Those calls must be counted like serial ones: otherwise a report says
+		# "30 steps, 4 tools" for a member that opened 60 files.
+		_check(int(child.get("tool_call_count", 0)) == int(child.get("steps", -1)) * 2,
+				"parallel_calls_counted", child)
+		# A count nobody can see is half a fix: the same parallel rounds must show up
+		# in the report surface the dock and agent.team status read.
+		var recent: Array = child.get("recent_tools", [])
+		print("G329_CHILD_RECENT=", recent.size())
+		_check(not recent.is_empty(), "parallel_calls_reported", child)
+		if not recent.is_empty():
+			var entry: Variant = recent[0]
+			var entry_name := String(entry.get("name", "")) if entry is Dictionary else ""
+			_check(entry_name.contains("read"), "parallel_recent_is_read", entry)
 
 	var reply := String(state.get("assistant_text", ""))
 	print("G329_REPLY_LEN=", reply.length())

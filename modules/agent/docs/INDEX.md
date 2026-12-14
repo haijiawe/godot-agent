@@ -35,6 +35,8 @@
 
 另见 [314-wait-does-not-burn-steps.md](314-wait-does-not-burn-steps.md)：真团队跑里 24 次调用有 10 次是 `agent.wait`，因为每一轮工具都算一步、阻塞窗口又被 10 秒封顶。现在"成员还在跑"的等待不计步（连续 40 轮兜底），窗口 60 秒 / GUI 5 秒；g329 对照旧二进制 `USED=7` → 新二进制 `USED=1`。
 
+另见 [315-parallel-batch-accounting.md](315-parallel-batch-accounting.md)：`sub-2 steps=30 tools=4` 查下去不是模型空转，而是并行只读批次既不进 `tool_call_count` 也不进 `recent_tool_calls`——报告面失真。补齐记账后 g329 改成每轮两个读（`CHILD_STEPS=6 / CHILD_TOOLS=12`），并留了 `AGENT_DEBUG_STEPS` 轮次打点。
+
 ## 全部文档
 
 | 编号 | 文件 | 一句话 |

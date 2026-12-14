@@ -4054,6 +4054,25 @@ bool LlmAgent::_run_parallel_tool_batch() {
 		const Dictionary call = calls[i];
 		const Dictionary final_result = host->finalize_parallel_tool_body(session_id, jobs[i]->tool,
 				jobs[i]->args, jobs[i]->outcome, chat_id);
+		// G296: the serial path counts every executed call in _execute_tool(), the
+		// parallel path did not count at all, so a read-only batch left
+		// tool_call_count behind the real work. A team member that made 30 rounds
+		// reported "4 tools" and the report read as if it had been thinking for 26
+		// rounds doing nothing.
+		tool_call_count++;
+		// ...and the same gap hid those calls from every report: recent_tool_calls is
+		// what agent.team status and the dock show, so a member whose whole run was
+		// parallel reads looked like it had barely touched a tool.
+		Dictionary recent_call;
+		recent_call["name"] = jobs[i]->tool;
+		recent_call["ok"] = bool(final_result.get("ok", false));
+		recent_call["code"] = String(final_result.get("code", ""));
+		recent_call["message"] = String(final_result.get("message", ""));
+		recent_call["ms"] = int(final_result.get("elapsed_ms", 0));
+		recent_tool_calls.push_back(recent_call);
+		if (recent_tool_calls.size() > 24) {
+			recent_tool_calls.remove_at(0);
+		}
 		_append_tool_result(call, final_result);
 		_observe_plan(call, final_result);
 		if (!(jobs[i]->tool == "agent.wait" && _wait_result_is_still_running(final_result))) {
@@ -4370,6 +4389,13 @@ bool LlmAgent::_claim_next_step_input() {
 }
 
 void LlmAgent::_finish_tool_round() {
+	if (OS::get_singleton() != nullptr && OS::get_singleton()->has_environment("AGENT_DEBUG_STEPS")) {
+		// Profiling hook for "N steps, M tools" reports: shows whether a round paid
+		// for a real tool, a rejected call, or nothing at all.
+		print_line(vformat("AGENT_STEP_ROUND progress=%s wait_rounds=%d index=%d total=%d calls=%d",
+				round_progressed ? "yes" : "no", wait_rounds, pending_tool_index,
+				pending_tool_calls.size(), tool_call_count));
+	}
 	if (round_progressed) {
 		step_count++;
 		wait_rounds = 0;
