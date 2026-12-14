@@ -24,6 +24,11 @@ const BUILTIN := [
 	"ui-layout-and-theme",
 	"engine-introspection",
 	"ship-and-export",
+	"animation-workflow",
+	"tilemap-level",
+	"physics-tuning",
+	"save-and-persistence",
+	"performance-profiling",
 ]
 
 
@@ -111,7 +116,7 @@ func _index() -> void:
 	_check(_ok(listed), "list_ok", data)
 	var rows: Array = data.get("playbooks", [])
 	var slugs := _slugs(rows)
-	# 8 builtin + project-notes + bad-tool + odd-role; scene-authoring is an
+	# Every builtin + project-notes + bad-tool + odd-role; scene-authoring is an
 	# override so it must not add a second row.
 	_check(slugs.size() == BUILTIN.size() + 3, "list_count", slugs.size())
 	for slug in BUILTIN:

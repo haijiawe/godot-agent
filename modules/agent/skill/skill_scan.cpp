@@ -131,23 +131,87 @@ String _dir_name(const String &p_dir) {
 	return trimmed.substr(slash + 1);
 }
 
-Vector<String> _list_siblings(const String &p_dir) {
-	Vector<String> files;
+constexpr int MAX_LISTED_FILES = 240;
+constexpr int MAX_LIST_DEPTH = 4;
+
+// `skills/<name>/reference/topic.md` is normal for a documentation pack, so the
+// listing walks subdirectories and reports paths relative to the skill root.
+// Depth and count are capped: this list goes into a tool result, and a pack with
+// ten thousand files must not turn a roster read into a payload.
+void _list_tree(const String &p_dir, const String &p_prefix, int p_depth, Vector<String> &r_files, bool &r_truncated) {
+	if (p_depth > MAX_LIST_DEPTH) {
+		r_truncated = true;
+		return;
+	}
 	Ref<DirAccess> dir = DirAccess::open(p_dir);
 	if (dir.is_null()) {
-		return files;
+		return;
 	}
+	Vector<String> file_names;
+	Vector<String> dir_names;
 	dir->list_dir_begin();
 	String name = dir->get_next();
 	while (!name.is_empty()) {
-		if (name != "." && name != ".." && name != "SKILL.md" && !dir->current_is_dir()) {
-			files.push_back(name);
+		if (name != "." && name != "..") {
+			if (dir->current_is_dir()) {
+				dir_names.push_back(name);
+			} else if (!(p_prefix.is_empty() && name == "SKILL.md")) {
+				file_names.push_back(name);
+			}
 		}
 		name = dir->get_next();
 	}
 	dir->list_dir_end();
-	files.sort();
-	return files;
+	file_names.sort();
+	dir_names.sort();
+	for (int i = 0; i < file_names.size(); i++) {
+		if (r_files.size() >= MAX_LISTED_FILES) {
+			r_truncated = true;
+			return;
+		}
+		r_files.push_back(p_prefix.is_empty() ? file_names[i] : p_prefix + "/" + file_names[i]);
+	}
+	for (int i = 0; i < dir_names.size(); i++) {
+		if (r_files.size() >= MAX_LISTED_FILES) {
+			r_truncated = true;
+			return;
+		}
+		const String child = p_dir.path_join(dir_names[i]);
+		_list_tree(child, p_prefix.is_empty() ? dir_names[i] : p_prefix + "/" + dir_names[i], p_depth + 1, r_files, r_truncated);
+	}
+}
+
+// `roles: [godot, tech-art]`, `roles: godot, tech-art` and `roles: godot tech-art`
+// all mean the same thing. Only `a-z0-9-` is accepted; a bad entry is dropped with
+// a warning rather than turning the whole pack into a parse error.
+void _parse_roles(const Dictionary &p_fields, Vector<String> &r_roles, Vector<String> &r_warnings) {
+	if (!p_fields.has("roles")) {
+		return;
+	}
+	String raw = String(p_fields.get("roles", "")).strip_edges();
+	raw = raw.trim_prefix("[").trim_suffix("]");
+	const Vector<String> parts = raw.replace(",", " ").split(" ", false);
+	for (int i = 0; i < parts.size(); i++) {
+		const String role = parts[i].strip_edges().to_lower();
+		if (role.is_empty()) {
+			continue;
+		}
+		bool ok = true;
+		for (int c = 0; c < role.length(); c++) {
+			const char32_t ch = role[c];
+			if (!((ch >= 'a' && ch <= 'z') || (ch >= '0' && ch <= '9') || ch == '-')) {
+				ok = false;
+				break;
+			}
+		}
+		if (!ok) {
+			r_warnings.push_back(vformat("roles: \"%s\" is not a role name (a-z, 0-9, -); ignored", parts[i]));
+			continue;
+		}
+		if (!r_roles.has(role)) {
+			r_roles.push_back(role);
+		}
+	}
 }
 
 bool _validate_name(const String &p_name, String &r_reason) {
@@ -235,9 +299,17 @@ void _scan_dir(const String &p_dir, SkillScan &r_scan, Vector<String> &r_used_na
 	SkillEntry entry;
 	entry.name = name;
 	entry.description = description;
+	Vector<String> role_warnings;
+	_parse_roles(fields, entry.roles, role_warnings);
+	for (int i = 0; i < role_warnings.size(); i++) {
+		_append(r_scan.warnings, path + ": " + role_warnings[i]);
+	}
 	entry.dir = p_dir;
 	entry.path = path;
-	entry.files = _list_siblings(p_dir);
+	_list_tree(p_dir, String(), 1, entry.files, entry.files_truncated);
+	if (entry.files_truncated) {
+		_append(r_scan.warnings, vformat("%s: more than %d files; the list is cut off (reads by path still work)", path, MAX_LISTED_FILES));
+	}
 	r_scan.skills.push_back(entry);
 }
 
@@ -288,6 +360,22 @@ void _scan_root(const String &p_root, SkillScan &r_scan, Vector<String> &r_used_
 }
 
 } // namespace
+
+bool skill_matches_role(const SkillEntry &p_skill, const String &p_role) {
+	const String role = p_role.strip_edges().to_lower();
+	if (role.is_empty()) {
+		return true;
+	}
+	if (p_skill.roles.is_empty()) {
+		return true;
+	}
+	for (int i = 0; i < p_skill.roles.size(); i++) {
+		if (p_skill.roles[i] == role) {
+			return true;
+		}
+	}
+	return false;
+}
 
 bool parse_skill_frontmatter(const String &p_text, Dictionary &r_fields, String &r_body, Vector<String> &r_warnings, String &r_error) {
 	r_fields = Dictionary();

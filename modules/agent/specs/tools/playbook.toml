@@ -33,7 +33,7 @@ max = 64
 
 [[tool]]
 name = "playbook.load"
-summary = "Load one playbook's procedure text verbatim; this is what makes the agent work like a domain expert instead of guessing"
+summary = "Load one shipped procedure verbatim: the ordered steps, exact arguments and the steps that fail silently for a domain task. This is this engine's own procedure, not reference material - installed third-party docs live in skill.load"
 capability = "workspace.read"
 tier = "T1"
 thread = "main"

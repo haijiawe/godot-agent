@@ -186,6 +186,9 @@ def run(exe: Path, keep: bool, timeout: float) -> int:
             f"--agent-external-port={port}",
             f"--agent-external-token={TOKEN}",
             "--agent-full",
+            # This probe asserts an exact roster, so the shipped `godot-docs` pack
+            # must not be materialized into this project's user:// directory.
+            "--agent-bundled-skills=0",
         ],
         cwd=project,
         stdout=log,

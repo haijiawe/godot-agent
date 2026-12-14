@@ -412,6 +412,11 @@ public:
 	Dictionary skills_status();
 	Dictionary skills_reload();
 	Array skill_roots() const;
+	// Shipped packs are written into `user://agent_skills/<pack>/` when that
+	// directory is absent, so a first run has the docs it ships with and a user
+	// edit is never replaced. `--agent-bundled-skills=0` turns it off for probes
+	// that need an empty roster.
+	bool bundled_skills_enabled = true;
 
 	// Domain playbooks: the "how an expert does it" text for a game domain.
 	// Rescanning is cheap and idempotent; the index lands in the tool description.

@@ -12,10 +12,21 @@ namespace agent {
 struct SkillEntry {
 	String name;
 	String description;
+	// Roles this pack is written for. Empty means "every role": a pack has to opt
+	// into being narrow, otherwise a stale role list would silently hide a skill
+	// that used to work.
+	Vector<String> roles;
 	String dir;
 	String path;
+	// Files inside `dir`, recursively, as `/`-separated relative paths and capped
+	// by the scanner (see `files_truncated`). A pack may ship `reference/*.md`.
 	Vector<String> files;
+	bool files_truncated = false;
 };
+
+// True when the skill declares no roles or lists this one. Advisory only: the
+// caller filters or warns, it never refuses a load on role grounds.
+bool skill_matches_role(const SkillEntry &p_skill, const String &p_role);
 
 struct SkillScan {
 	Vector<SkillEntry> skills;

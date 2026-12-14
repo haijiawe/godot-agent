@@ -30,6 +30,11 @@ Array _skills_array(const SkillScan &p_scan, const String &p_root) {
 		Dictionary entry;
 		entry["name"] = skill.name;
 		entry["description"] = skill.description;
+		Array roles;
+		for (int r = 0; r < skill.roles.size(); r++) {
+			roles.push_back(skill.roles[r]);
+		}
+		entry["roles"] = roles;
 		entry["dir"] = _relative_to(p_root, skill.dir);
 		entry["path"] = _relative_to(p_root, skill.path);
 		Array files;
@@ -37,7 +42,28 @@ Array _skills_array(const SkillScan &p_scan, const String &p_root) {
 			files.push_back(skill.files[j]);
 		}
 		entry["files"] = files;
+		entry["files_truncated"] = skill.files_truncated;
 		out.push_back(entry);
+	}
+	return out;
+}
+
+// Roles are advisory, so the roster shows a short tail instead of the full list:
+// a pack scoped to seven roles must not eat the tool description's budget.
+String _roles_label(const SkillEntry &p_skill) {
+	if (p_skill.roles.is_empty()) {
+		return String();
+	}
+	String out = " — roles: ";
+	const int show = MIN(3, p_skill.roles.size());
+	for (int i = 0; i < show; i++) {
+		if (i > 0) {
+			out += ", ";
+		}
+		out += p_skill.roles[i];
+	}
+	if (p_skill.roles.size() > show) {
+		out += vformat(" (+%d)", p_skill.roles.size() - show);
 	}
 	return out;
 }
@@ -57,6 +83,23 @@ String _names_line(const SkillScan &p_scan) {
 			out += ", ";
 		}
 		out += p_scan.skills[i].name;
+	}
+	return out.is_empty() ? String("<none>") : out;
+}
+
+// A documentation pack can hold hundreds of files; an error message that repeats
+// all of them costs more than it explains.
+String _join_files(const Vector<String> &p_files, int p_max = 40) {
+	String out;
+	const int take = MIN(p_max, p_files.size());
+	for (int i = 0; i < take; i++) {
+		if (!out.is_empty()) {
+			out += ", ";
+		}
+		out += p_files[i];
+	}
+	if (p_files.size() > take) {
+		out += vformat(", …(+%d more)", p_files.size() - take);
 	}
 	return out.is_empty() ? String("<none>") : out;
 }
@@ -132,6 +175,7 @@ String skill_roster_summary(const SkillScan &p_scan, int p_max_skills) {
 		if (!skill.description.is_empty()) {
 			text += " (" + skill.description.replace("\n", " ") + ")";
 		}
+		text += _roles_label(skill);
 		shown++;
 	}
 	if (p_scan.skills.size() > shown) {
@@ -144,6 +188,7 @@ ToolResult tool_skill_load(ToolContext &p_ctx) {
 	const bool want_list = bool(p_ctx.args.get("list", false));
 	const String name = String(p_ctx.args.get("name", "")).strip_edges();
 	const String file = String(p_ctx.args.get("file", "")).strip_edges();
+	const String role = String(p_ctx.args.get("role", "")).strip_edges().to_lower();
 	const String root = p_ctx.host != nullptr ? p_ctx.host->project_root_path() : String();
 
 	// Scanning on every call keeps an edited SKILL.md honest: no stale cache can
@@ -151,18 +196,39 @@ ToolResult tool_skill_load(ToolContext &p_ctx) {
 	const SkillScan scan = scan_skills(default_skill_roots(root));
 
 	if (want_list || name.is_empty()) {
+		// `role` narrows the roster only. A pack with no roles matches every role,
+		// so the filter never invents a gap where a document used to be.
+		SkillScan shown_scan = scan;
+		int hidden = 0;
+		if (!role.is_empty()) {
+			shown_scan.skills.clear();
+			for (int i = 0; i < scan.skills.size(); i++) {
+				if (skill_matches_role(scan.skills[i], role)) {
+					shown_scan.skills.push_back(scan.skills[i]);
+				} else {
+					hidden++;
+				}
+			}
+		}
 		Dictionary data;
-		data["skills"] = _skills_array(scan, root);
-		data["count"] = scan.skills.size();
+		data["skills"] = _skills_array(shown_scan, root);
+		data["count"] = shown_scan.skills.size();
 		data["skipped"] = _to_array(scan.skipped);
 		data["warnings"] = _to_array(scan.warnings);
+		if (!role.is_empty()) {
+			data["role"] = role;
+			data["hidden_by_role"] = hidden;
+		}
 		if (!want_list) {
-			String message = scan.skills.is_empty()
+			String message = shown_scan.skills.is_empty()
 					? "No skills are installed. Pass name to load one once skills exist."
-					: "Pass name to load a skill, or list=true to see this roster. Installed: " + _names_line(scan);
+					: "Pass name to load a skill, or list=true to see this roster. Installed: " + _names_line(shown_scan);
 			return ToolResult::failure("bad_args", message, data);
 		}
-		String text = scan.skills.is_empty() ? String("No skills are installed.") : ("Installed skills (" + itos(scan.skills.size()) + "):\n" + _names_line(scan));
+		String text = shown_scan.skills.is_empty() ? String("No skills are installed.") : ("Installed skills (" + itos(shown_scan.skills.size()) + "):\n" + _names_line(shown_scan));
+		if (hidden > 0) {
+			text += vformat("\n(%d pack(s) are scoped to other roles; drop role to see them.)", hidden);
+		}
 		data["text"] = text;
 		return ToolResult::success(data, _to_array(scan.warnings));
 	}
@@ -179,6 +245,15 @@ ToolResult tool_skill_load(ToolContext &p_ctx) {
 		data["skills"] = _skills_array(scan, root);
 		data["name"] = name;
 		return ToolResult::failure("skill_not_found", vformat("No skill named \"%s\". Installed: %s", name, _names_line(scan)), data);
+	}
+
+	Array roles;
+	for (int i = 0; i < found->roles.size(); i++) {
+		roles.push_back(found->roles[i]);
+	}
+	Vector<String> role_notes;
+	if (!role.is_empty() && !skill_matches_role(*found, role)) {
+		role_notes.push_back(vformat("skill \"%s\" is scoped to roles [%s]; loaded anyway (roles are advisory)", found->name, String(", ").join(found->roles)));
 	}
 
 	Array files;
@@ -200,13 +275,13 @@ ToolResult tool_skill_load(ToolContext &p_ctx) {
 			Dictionary data;
 			data["skill"] = found->name;
 			data["files"] = files;
-			return ToolResult::failure("skill_io_error", vformat("\"%s\" is a directory. Files in this skill: %s", file, String(", ").join(file_names)), data);
+			return ToolResult::failure("skill_io_error", vformat("\"%s\" is a directory. Files in this skill: %s", file, _join_files(file_names)), data);
 		}
 		if (!FileAccess::exists(absolute)) {
 			Dictionary data;
 			data["skill"] = found->name;
 			data["files"] = files;
-			return ToolResult::failure("skill_io_error", vformat("\"%s\" does not exist in skill \"%s\". Files: %s", file, found->name, String(", ").join(file_names)), data);
+			return ToolResult::failure("skill_io_error", vformat("\"%s\" does not exist in skill \"%s\". Files: %s", file, found->name, _join_files(file_names)), data);
 		}
 		Ref<FileAccess> handle = FileAccess::open(absolute, FileAccess::READ);
 		if (handle.is_null()) {
@@ -220,6 +295,9 @@ ToolResult tool_skill_load(ToolContext &p_ctx) {
 		String text = String::utf8(reinterpret_cast<const char *>(bytes.ptr()), bytes.size());
 
 		Array warnings;
+		for (int i = 0; i < role_notes.size(); i++) {
+			warnings.push_back(role_notes[i]);
+		}
 		if (length > take) {
 			warnings.push_back(vformat("%s is larger than %d bytes; truncated", file, MAX_FILE_BYTES));
 		}
@@ -234,6 +312,7 @@ ToolResult tool_skill_load(ToolContext &p_ctx) {
 		data["text"] = text;
 		data["bytes"] = int64_t(bytes.size());
 		data["files"] = files;
+		data["roles"] = roles;
 		data["dir"] = _relative_to(root, found->dir);
 		return ToolResult::success(data, warnings);
 	}
@@ -254,6 +333,9 @@ ToolResult tool_skill_load(ToolContext &p_ctx) {
 	}
 
 	Array warnings;
+	for (int i = 0; i < role_notes.size(); i++) {
+		warnings.push_back(role_notes[i]);
+	}
 	for (int i = 0; i < parse_warnings.size(); i++) {
 		warnings.push_back(parse_warnings[i]);
 	}
@@ -262,12 +344,13 @@ ToolResult tool_skill_load(ToolContext &p_ctx) {
 		warnings.push_back(truncation);
 	}
 	if (!file_names.is_empty()) {
-		body += "\n\nFiles in this skill's directory: " + String(", ").join(file_names) + "\n(Pass file to read one.)";
+		body += "\n\nFiles in this skill's directory: " + _join_files(file_names) + "\n(Pass file to read one.)";
 	}
 
 	Dictionary data;
 	data["skill"] = found->name;
 	data["description"] = found->description;
+	data["roles"] = roles;
 	data["dir"] = _relative_to(root, found->dir);
 	data["text"] = body;
 	data["bytes"] = body.length();

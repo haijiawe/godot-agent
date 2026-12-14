@@ -26,6 +26,9 @@ ROOT_DIRS = {
     # Markdown-only: the reviewable playbook sources compiled into
     # playbook/playbook_builtin.cpp.
     "playbooks",
+    # Markdown-only: installable capability packs compiled into
+    # skill/skill_bundled.cpp (`skills/<pack>/SKILL.md` + reference files).
+    "skills",
     "qa",
     "specs",
     "tests",
@@ -153,8 +156,17 @@ def _layout_errors() -> list[str]:
     return errors
 
 
+def _load_tool(name: str, filename: str):
+    import importlib.util
+
+    spec = importlib.util.spec_from_file_location(name, str(ROOT / "tools" / filename))
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    return module
+
+
 def main() -> int:
-    print("[1/4] layout")
+    print("[1/6] layout")
     errors = _layout_errors()
     if errors:
         for error in errors:
@@ -162,7 +174,7 @@ def main() -> int:
         return 1
     print("layout: OK")
 
-    print("[2/4] tool contracts")
+    print("[2/6] tool contracts")
     result = subprocess.run(
         [sys.executable, str(ROOT / "tools" / "gen-tool-specs.py"), "--check"],
         cwd=ROOT,
@@ -170,7 +182,7 @@ def main() -> int:
     if result.returncode != 0:
         return result.returncode
 
-    print("[3/5] team scopes")
+    print("[3/6] team scopes")
     result = subprocess.run(
         [sys.executable, str(ROOT / "tools" / "check-team-scopes.py")],
         cwd=ROOT,
@@ -178,16 +190,10 @@ def main() -> int:
     if result.returncode != 0:
         return result.returncode
 
-    print("[4/5] playbooks")
+    print("[4/6] playbooks")
     # The compiled table must match the Markdown sources: a stale table means the
     # model reads a procedure the author already replaced.
-    import importlib.util
-
-    spec = importlib.util.spec_from_file_location(
-        "gen_playbooks", str(ROOT / "tools" / "gen-playbooks.py")
-    )
-    module = importlib.util.module_from_spec(spec)
-    spec.loader.exec_module(module)
+    module = _load_tool("gen_playbooks", "gen-playbooks.py")
     rendered = module.render()
     target = ROOT / "playbook" / "playbook_builtin.cpp"
     if not target.exists():
@@ -202,7 +208,29 @@ def main() -> int:
     count = len(list((ROOT / "playbooks").glob("*.md")))
     print(f"playbooks: OK ({count} builtin)")
 
-    print("[5/5] python syntax")
+    print("[5/6] bundled skills")
+    # Same contract for shipped packs: the archive in the binary must be exactly
+    # what `skills/<pack>/**` says, or a first run installs yesterday's docs.
+    module = _load_tool("gen_bundled_skills", "gen-bundled-skills.py")
+    entries = module.collect()
+    if not entries:
+        print("bundled skills: FAIL no packs under skills/", file=sys.stderr)
+        return 1
+    rendered = module.render()
+    target = ROOT / "skill" / "skill_bundled.cpp"
+    if not target.exists():
+        print("bundled skills: FAIL skill/skill_bundled.cpp is missing", file=sys.stderr)
+        return 1
+    if target.read_text(encoding="utf-8") != rendered:
+        print(
+            "bundled skills: FAIL skill/skill_bundled.cpp is stale; run python tools/gen-bundled-skills.py",
+            file=sys.stderr,
+        )
+        return 1
+    packs = sorted({entry[0] for entry in entries})
+    print(f"bundled skills: OK ({len(entries)} files, packs={','.join(packs)})")
+
+    print("[6/6] python syntax")
     files = sorted((ROOT / "tools").glob("*.py")) + sorted((ROOT / "tests").glob("*.py"))
     for path in files:
         try:

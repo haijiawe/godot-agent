@@ -1534,7 +1534,7 @@ void register_g0_tools(ToolRegistry &r_registry) {
 	{
 		ToolDef def;
 		def.name = "playbook.load";
-		def.summary = "Load one playbook's procedure text verbatim; this is what makes the agent work like a domain expert instead of guessing";
+		def.summary = "Load one shipped procedure verbatim: the ordered steps, exact arguments and the steps that fail silently for a domain task. This is this engine's own procedure, not reference material - installed third-party docs live in skill.load";
 		def.capability = "workspace.read";
 		def.tier = "T1";
 		def.parallel_safe = true;
@@ -2658,14 +2658,15 @@ void register_g0_tools(ToolRegistry &r_registry) {
 	{
 		ToolDef def;
 		def.name = "skill.load";
-		def.summary = "Load an installed skill: call with list=true for the roster, with name for the SKILL.md body, or with name+file for one auxiliary file in that skill's directory";
+		def.summary = "Read an installed skill pack: list=true for the roster, name for SKILL.md, name+file for one file inside it (paths may be nested). A pack is reference material - for the ordered steps of a task call playbook.load instead";
 		def.capability = "workspace.read";
 		def.tier = "T1";
 		def.thread = "main";
 		def.params = {
-			ParamSpec("name", ParamType::STRING, false).with_default("").with_description("Skill name from the roster, e.g. \"godot-scene-authoring\""),
-			ParamSpec("file", ParamType::STRING, false).with_default("").with_description("Optional file name inside that skill's directory; paths outside it are refused"),
+			ParamSpec("name", ParamType::STRING, false).with_default("").with_description("Skill name from the roster, e.g. \"godot-docs\""),
+			ParamSpec("file", ParamType::STRING, false).with_default("").with_description("Optional file inside that skill's directory, relative and possibly nested (e.g. \"reference/signals.md\"); paths outside it are refused"),
 			ParamSpec("list", ParamType::BOOL, false).with_default(false).with_description("Return the installed skill roster instead of a body"),
+			ParamSpec("role", ParamType::STRING, false).with_default("").with_description("Filter the roster to packs written for this role; packs naming no roles apply to everyone. Advisory: a load never fails because of a role"),
 		};
 		def.fn = tool_skill_load;
 		r_registry.add(def);

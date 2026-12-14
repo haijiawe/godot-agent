@@ -38,6 +38,8 @@
 #include "sandbox/sandbox.h"
 #include "schedule/schedule_rule.h"
 #include "schedule/schedule_store.h"
+#include "skill/bundled_skills.h"
+#include "skill/skill_bundled.h"
 #include "skill/skill_tools.h"
 
 #ifdef TOOLS_ENABLED
@@ -897,6 +899,8 @@ void AgentHost::_read_cmdline() {
 			external_quota_window_seconds = arg.substr(String("--agent-external-quota-window-seconds=").length()).to_int();
 		} else if (arg.begins_with("--agent-team-policy=")) {
 			team_policy_path = arg.substr(String("--agent-team-policy=").length()).strip_edges();
+		} else if (arg.begins_with("--agent-bundled-skills=")) {
+			bundled_skills_enabled = arg.substr(String("--agent-bundled-skills=").length()).strip_edges() != "0";
 		}
 	}
 	// An interactive editor is a working tool, not a spectator: start writable
@@ -2930,6 +2934,41 @@ void AgentHost::_refresh_skill_tool_summary() {
 }
 
 Dictionary AgentHost::skills_reload() {
+	// Shipped packs first: they land in `user://agent_skills/<pack>/`, and the
+	// scan below then sees them like any installed skill. A pack directory that
+	// already exists is left alone - that copy may be the user's edited one.
+	Vector<String> materialize_problems;
+	int packs_written = 0;
+	int packs_kept = 0;
+	int pack_count = 0;
+	String pack_names;
+	if (bundled_skills_enabled) {
+		Vector<String> archive_problems;
+		const String blob = String::utf8(k_bundled_skill_archive, k_bundled_skill_archive_size);
+		const Vector<BundledSkillFile> files = parse_bundled_archive(blob, archive_problems);
+		pack_count = 0;
+		{
+			HashSet<String> seen;
+			for (int i = 0; i < files.size(); i++) {
+				if (!seen.has(files[i].pack)) {
+					seen.insert(files[i].pack);
+					pack_count++;
+				}
+			}
+		}
+		pack_names = bundled_pack_summary(files);
+		const BundledSkillReport report = materialize_bundled_skills(files, "user://agent_skills");
+		packs_written = report.packs_written.size();
+		packs_kept = report.kept;
+		for (int i = 0; i < archive_problems.size(); i++) {
+			materialize_problems.push_back("bundled archive: " + archive_problems[i]);
+		}
+		for (int i = 0; i < report.problems.size(); i++) {
+			materialize_problems.push_back(report.problems[i]);
+		}
+		print_line(vformat("AGENT_SKILL_PACKS packs=%d written=%d kept=%d problems=%d", pack_count, packs_written, packs_kept, materialize_problems.size()));
+	}
+
 	skill_scan_cache = scan_skills(default_skill_roots(project_root));
 	skill_scan_valid = true;
 	_refresh_skill_tool_summary();
@@ -2947,6 +2986,9 @@ Dictionary AgentHost::skills_reload() {
 	for (int i = 0; i < skill_scan_cache.warnings.size(); i++) {
 		warnings.push_back(skill_scan_cache.warnings[i]);
 	}
+	for (int i = 0; i < materialize_problems.size(); i++) {
+		warnings.push_back(materialize_problems[i]);
+	}
 	print_line(vformat("AGENT_SKILLS_LOADED skills=%d skipped=%d warnings=%d", names.size(), skipped.size(), warnings.size()));
 	Dictionary out;
 	out["ok"] = true;
@@ -2955,6 +2997,23 @@ Dictionary AgentHost::skills_reload() {
 	out["skipped"] = skipped;
 	out["warnings"] = warnings;
 	out["roots"] = skill_roots();
+	Array roles;
+	for (int i = 0; i < skill_scan_cache.skills.size(); i++) {
+		Dictionary entry;
+		entry["name"] = skill_scan_cache.skills[i].name;
+		Array names_for_role;
+		for (int r = 0; r < skill_scan_cache.skills[i].roles.size(); r++) {
+			names_for_role.push_back(skill_scan_cache.skills[i].roles[r]);
+		}
+		entry["roles"] = names_for_role;
+		entry["files"] = skill_scan_cache.skills[i].files.size();
+		roles.push_back(entry);
+	}
+	out["packs"] = pack_names;
+	out["packs_shipped"] = pack_count;
+	out["packs_written"] = packs_written;
+	out["packs_kept"] = packs_kept;
+	out["skills"] = roles;
 	return out;
 }
 
