@@ -1,0 +1,105 @@
+# Recurring... no: installing third-party packages, verified by hash, into the
+# two places a Godot project is allowed to grow.
+schema = 1
+
+[[tool]]
+name = "market.search"
+summary = "Search a package index (http(s) URL or res:// / user:// path) for installable addons, assets or templates; returns the newest version of each match"
+capability = "net.read"
+tier = "T1"
+thread = "main"
+header = "market/market_tools.h"
+impl = "tool_market_search"
+
+[[tool.params]]
+name = "index"
+type = "string"
+required = true
+description = "Where the index document lives: an http(s) URL, or a res:// / user:// path. Format: {\"schema\":1,\"packages\":[{\"id\",\"version\",\"url\",\"sha256\",\"description\",\"kind\"}]}"
+
+[[tool.params]]
+name = "query"
+type = "string"
+default = ""
+description = "Substring matched against id, description and kind; empty lists everything"
+
+[[tool.params]]
+name = "limit"
+type = "int"
+default = 20
+min = 1
+max = 100
+description = "Maximum number of packages to return"
+
+[[tool]]
+name = "market.install"
+summary = "Download one package from an index, verify its sha256 over the exact bytes received, then unpack it into res://addons/<id> (or an explicit target under res://addons/ or user://agent/market/); a single shared top-level folder is stripped so plugin.cfg lands where the engine looks for it"
+capability = "resource.write"
+tier = "T3"
+thread = "main"
+requires_confirmation = true
+header = "market/market_tools.h"
+impl = "tool_market_install"
+
+[[tool.params]]
+name = "id"
+type = "string"
+required = true
+description = "Package id from market.search"
+
+[[tool.params]]
+name = "index"
+type = "string"
+required = true
+description = "The index the package comes from: an http(s) URL or a res:// / user:// path"
+
+[[tool.params]]
+name = "version"
+type = "string"
+default = ""
+description = "Exact version to install; empty takes the newest in the index"
+
+[[tool.params]]
+name = "target"
+type = "string"
+default = ""
+description = "Directory the package owns; empty means res://addons/<id>. Must start with res://addons/ or user://agent/market/"
+
+[[tool.params]]
+name = "strip_root"
+type = "bool"
+default = true
+description = "Drop a single top-level folder shared by every entry, which is what an archive built from a source folder contains"
+
+[[tool.params]]
+name = "timeout_sec"
+type = "int"
+default = 60
+min = 5
+max = 600
+description = "Download deadline in seconds"
+
+[[tool]]
+name = "market.list"
+summary = "List what is installed through the market: id, version, hash, target directory, file count and when it went in"
+capability = "resource.read"
+tier = "T1"
+thread = "main"
+header = "market/market_tools.h"
+impl = "tool_market_list"
+
+[[tool]]
+name = "market.uninstall"
+summary = "Remove an installed package: deletes exactly the files its install record lists, prunes the directories they leave empty, and drops the record"
+capability = "resource.write"
+tier = "T3"
+thread = "main"
+requires_confirmation = true
+header = "market/market_tools.h"
+impl = "tool_market_uninstall"
+
+[[tool.params]]
+name = "id"
+type = "string"
+required = true
+description = "Installed package id from market.list"

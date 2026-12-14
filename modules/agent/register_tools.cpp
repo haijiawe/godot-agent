@@ -19,6 +19,7 @@
 #include "llm/subagent_tools.h"
 #include "localization/localization_tools.h"
 #include "logs/log_tools.h"
+#include "market/market_tools.h"
 #include "material/material_tools.h"
 #include "material/shader_tools.h"
 #include "net/net_fetch.h"
@@ -1395,6 +1396,64 @@ void register_g0_tools(ToolRegistry &r_registry) {
 		def.editor_only = true;
 		def.thread = "main";
 		def.fn = tool_logs_clear;
+		r_registry.add(def);
+	}
+	{
+		ToolDef def;
+		def.name = "market.search";
+		def.summary = "Search a package index (http(s) URL or res:// / user:// path) for installable addons, assets or templates; returns the newest version of each match";
+		def.capability = "net.read";
+		def.tier = "T1";
+		def.thread = "main";
+		def.params = {
+			ParamSpec("index", ParamType::STRING, true).with_description("Where the index document lives: an http(s) URL, or a res:// / user:// path. Format: {\"schema\":1,\"packages\":[{\"id\",\"version\",\"url\",\"sha256\",\"description\",\"kind\"}]}"),
+			ParamSpec("query", ParamType::STRING, false).with_default("").with_description("Substring matched against id, description and kind; empty lists everything"),
+			ParamSpec("limit", ParamType::INT, false).with_default(20).with_range(1, 100).with_description("Maximum number of packages to return"),
+		};
+		def.fn = tool_market_search;
+		r_registry.add(def);
+	}
+	{
+		ToolDef def;
+		def.name = "market.install";
+		def.summary = "Download one package from an index, verify its sha256 over the exact bytes received, then unpack it into res://addons/<id> (or an explicit target under res://addons/ or user://agent/market/); a single shared top-level folder is stripped so plugin.cfg lands where the engine looks for it";
+		def.capability = "resource.write";
+		def.tier = "T3";
+		def.requires_confirmation = true;
+		def.thread = "main";
+		def.params = {
+			ParamSpec("id", ParamType::STRING, true).with_description("Package id from market.search"),
+			ParamSpec("index", ParamType::STRING, true).with_description("The index the package comes from: an http(s) URL or a res:// / user:// path"),
+			ParamSpec("version", ParamType::STRING, false).with_default("").with_description("Exact version to install; empty takes the newest in the index"),
+			ParamSpec("target", ParamType::STRING, false).with_default("").with_description("Directory the package owns; empty means res://addons/<id>. Must start with res://addons/ or user://agent/market/"),
+			ParamSpec("strip_root", ParamType::BOOL, false).with_default(true).with_description("Drop a single top-level folder shared by every entry, which is what an archive built from a source folder contains"),
+			ParamSpec("timeout_sec", ParamType::INT, false).with_default(60).with_range(5, 600).with_description("Download deadline in seconds"),
+		};
+		def.fn = tool_market_install;
+		r_registry.add(def);
+	}
+	{
+		ToolDef def;
+		def.name = "market.list";
+		def.summary = "List what is installed through the market: id, version, hash, target directory, file count and when it went in";
+		def.capability = "resource.read";
+		def.tier = "T1";
+		def.thread = "main";
+		def.fn = tool_market_list;
+		r_registry.add(def);
+	}
+	{
+		ToolDef def;
+		def.name = "market.uninstall";
+		def.summary = "Remove an installed package: deletes exactly the files its install record lists, prunes the directories they leave empty, and drops the record";
+		def.capability = "resource.write";
+		def.tier = "T3";
+		def.requires_confirmation = true;
+		def.thread = "main";
+		def.params = {
+			ParamSpec("id", ParamType::STRING, true).with_description("Installed package id from market.list"),
+		};
+		def.fn = tool_market_uninstall;
 		r_registry.add(def);
 	}
 	{

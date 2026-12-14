@@ -59,7 +59,7 @@ String _header_value(const List<String> &p_headers, const String &p_name) {
 
 // One GET, no redirect handling: the caller decides whether 3xx becomes another
 // request so a redirect loop cannot hide inside this function.
-Dictionary _http_get(const String &p_url, int p_timeout_ms) {
+Dictionary _http_get(const String &p_url, int p_timeout_ms, int64_t p_max_bytes) {
 	Dictionary out;
 	UrlParts parts;
 	if (!_parse_url(p_url, parts)) {
@@ -143,7 +143,7 @@ Dictionary _http_get(const String &p_url, int p_timeout_ms) {
 			continue;
 		}
 		body.append_array(chunk);
-		if (body.size() >= MAX_BODY_BYTES) {
+		if (body.size() >= p_max_bytes) {
 			break;
 		}
 		if (expected >= 0 && int64_t(body.size()) >= expected) {
@@ -157,7 +157,11 @@ Dictionary _http_get(const String &p_url, int p_timeout_ms) {
 	out["status"] = status;
 	out["content_type"] = content_type;
 	out["location"] = location;
-	out["body"] = String::utf8(reinterpret_cast<const char *>(body.ptr()), body.size());
+	// Both shapes, because the caller decides which one is meaningful: `net.fetch`
+	// renders text, and the market installer needs the bytes it would otherwise
+	// corrupt on the way through UTF-8.
+	out["body"] = body;
+	out["body_text"] = String::utf8(reinterpret_cast<const char *>(body.ptr()), body.size());
 	out["bytes"] = int64_t(body.size());
 	return out;
 }
@@ -359,7 +363,7 @@ ToolResult tool_net_fetch(ToolContext &p_ctx) {
 	Dictionary response;
 	int redirects = 0;
 	while (true) {
-		response = _http_get(current, timeout_sec * 1000);
+		response = _http_get(current, timeout_sec * 1000, MAX_BODY_BYTES);
 		if (response.has("error")) {
 			Dictionary data;
 			data["url"] = url;
@@ -382,7 +386,7 @@ ToolResult tool_net_fetch(ToolContext &p_ctx) {
 	}
 
 	const int status = int(response.get("status", 0));
-	const String body = String(response.get("body", ""));
+	const String body = String(response.get("body_text", ""));
 	const int64_t bytes = int64_t(response.get("bytes", 0));
 	const String content_type = String(response.get("content_type", ""));
 	if (status >= 400) {
@@ -423,6 +427,59 @@ ToolResult tool_net_fetch(ToolContext &p_ctx) {
 	data["redirects"] = redirects;
 	data["truncated"] = text.ends_with("[truncated]");
 	return ToolResult::success(data, warnings);
+}
+
+Dictionary agent_http_get(const String &p_url, int p_timeout_ms, int64_t p_max_bytes) {
+	Dictionary out;
+	UrlParts probe;
+	if (!_parse_url(p_url, probe)) {
+		out["ok"] = false;
+		out["error"] = "net_invalid_url";
+		out["message"] = vformat("\"%s\" is not a usable http(s) URL", p_url);
+		return out;
+	}
+	String current = p_url;
+	Dictionary response;
+	int redirects = 0;
+	while (true) {
+		response = _http_get(current, MAX(1000, p_timeout_ms), MAX(1, p_max_bytes));
+		if (response.has("error")) {
+			out["ok"] = false;
+			out["error"] = "net_request_failed";
+			out["message"] = vformat("GET %s failed: %s", current, String(response["error"]));
+			return out;
+		}
+		const int status = int(response.get("status", 0));
+		if (!_is_redirect(status)) {
+			break;
+		}
+		const String next = _resolve_location(current, String(response.get("location", "")));
+		if (next.is_empty() || redirects >= MAX_REDIRECTS) {
+			out["ok"] = false;
+			out["error"] = "net_redirect_limit";
+			out["message"] = vformat("%s redirected too many times (last %s)", p_url, current);
+			return out;
+		}
+		redirects++;
+		current = next;
+	}
+	const int status = int(response.get("status", 0));
+	if (status >= 400) {
+		out["ok"] = false;
+		out["error"] = "net_http_error";
+		out["message"] = vformat("GET %s returned HTTP %d", current, status);
+		out["status"] = status;
+		return out;
+	}
+	const PackedByteArray body = response.get("body", PackedByteArray());
+	out["ok"] = true;
+	out["status"] = status;
+	out["content_type"] = response.get("content_type", String());
+	out["final_url"] = current;
+	out["redirects"] = redirects;
+	out["body"] = body;
+	out["bytes"] = int64_t(body.size());
+	return out;
 }
 
 } // namespace agent

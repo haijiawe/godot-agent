@@ -1,0 +1,11 @@
+; G409 market fixture. Headless editor only, no rendering dependency.
+config_version=5
+
+[application]
+
+config/name="G409 Market"
+config/features=PackedStringArray("4.4")
+
+[editor_plugins]
+
+enabled=PackedStringArray("res://addons/g409_probe/plugin.cfg")
