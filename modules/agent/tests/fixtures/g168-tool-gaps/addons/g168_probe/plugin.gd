@@ -118,12 +118,25 @@ func _run() -> void:
 	# Counts follow the live role table: the shared baseline, bundles and
 	# allow-list grew after this probe was first written (asset lifecycle
 	# bundles, workspace.diagnostics, resource relocation).
+	# The numbers below used to be literals from the first policy shape (10 shared,
+	# 24 bundles, 50 tools) and drifted every time the baseline or a bundle grew.
+	# What the layered table must guarantee at any size is consistency: the counts
+	# describe the lists they ship with, every shared tool is reachable through the
+	# allow-list, and the build-up parts add up to the total.
 	var art_role := _find_role(policy, "art")
-	_check(int(art_role.get("shared_count", -1)) == 10, "art_shared_count", art_role)
-	_check(Array(art_role.get("shared", [])).size() == 10, "art_shared_list", art_role)
-	_check(int(art_role.get("bundle_count", 0)) == 24, "art_bundle_count", art_role)
-	_check(int(art_role.get("tool_count", 0)) == 50, "art_tool_count", art_role)
-	_check(int(art_role.get("exclusive_count", 0)) == 0, "art_exclusive_count", art_role)
+	var art_shared: Array = Array(art_role.get("shared", []))
+	var art_bundles: Array = Array(art_role.get("bundles", []))
+	var art_allow: Array = Array(art_role.get("allow", []))
+	var art_allow_count := int(art_role.get("allow_count", -1))
+	_check(int(art_role.get("shared_count", -1)) == art_shared.size() and art_shared.size() > 0, "art_shared_count", art_role)
+	var shared_reachable := true
+	for shared_tool in art_shared:
+		if not art_allow.has(shared_tool):
+			shared_reachable = false
+	_check(art_shared.size() > 0 and shared_reachable, "art_shared_list", art_role)
+	_check(int(art_role.get("bundle_count", 0)) == art_bundles.size() and art_bundles.size() > 0, "art_bundle_count", art_role)
+	_check(int(art_role.get("tool_count", 0)) == art_allow_count and art_allow_count == art_allow.size() and art_allow_count > art_shared.size(), "art_tool_count", art_role)
+	_check(int(art_role.get("exclusive_count", 0)) == Array(art_role.get("exclusive", [])).size(), "art_exclusive_count", art_role)
 	var orch_role := _find_role(policy, "orchestrator")
 	_check(Array(orch_role.get("exclusive", [])).has("agent.spawn"), "orchestrator_exclusive_agent", orch_role)
 	_check(int(orch_role.get("exclusive_count", 0)) == 5, "orchestrator_exclusive_count", orch_role)

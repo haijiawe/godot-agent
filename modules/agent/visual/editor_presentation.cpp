@@ -1,5 +1,6 @@
 #include "visual/editor_presentation.h"
 
+#include "core/config/engine.h"
 #include "core/io/resource_loader.h"
 #include "core/object/script_language.h"
 #include "core/variant/variant.h"
@@ -44,6 +45,14 @@ Array apply(const String &p_tool, const Dictionary &p_args, const Dictionary &p_
 	}
 	EditorInterface *editor = EditorInterface::get_singleton();
 	if (editor == nullptr) {
+		return actions;
+	}
+	// A game process built from this editor binary still has the EditorInterface
+	// singleton registered, but no EditorNode behind it: get_edited_scene_root()
+	// and the setting/export dialogs dereference a null editor. Nothing on screen
+	// belongs to the user here either, so no presentation is the correct answer.
+	const Engine *engine = Engine::get_singleton();
+	if (engine != nullptr && !engine->is_editor_hint()) {
 		return actions;
 	}
 	const Dictionary data = p_result.get("data", Dictionary());

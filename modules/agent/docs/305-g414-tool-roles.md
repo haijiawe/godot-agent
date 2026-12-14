@@ -62,9 +62,27 @@
 | `g161_game_team` | 269 检查全过（含新岗位的标签、职责、工具白名单、成员数） |
 | `g155_engine_team` | exit 0 |
 
-### 已知遗留（不是本轮引入）
+### 后续修复（G415 一并处理）
 
-- `tests/c6_game.py`：基线时代（12-10）写死的 23/42/53 与当前工具面（39/…）不符，且在 game 模式跑 `scene.query` 会崩（baseline 二进制同样崩）。已用 `git stash` 回退验证过：**修复前就失败**，与本次改动无关。
-- `tests/g168_tool_gaps.py`：`art_shared_count == 10`、`bundle_count == 24` 是旧政策形状的字面量（当前 shared 已是 30）。art 岗位的 shared/bundle 本轮未动，因此同样是既有漂移。
+**1. game 模式调工具崩溃（真 bug，不是测试问题）**
 
-两者都需要单独一轮把字面量换成结构化断言，本轮不动。
+现象：任何进程以 `--headless --path … res://scene.tscn` 跑游戏（不带 `--editor`）时，`scene.query`（带 `scene_path`）会在工具函数**返回之后**崩 0xC0000005。
+
+定位过程：在 `query_packed_scene` 里逐段落 `print_line`，全部走完（`entry → resolved → loaded → state → nodes → root → resize → loop → children → nodes built → return`），崩溃落在 `_finalize_tool_call`；再打点确认 `task_store.record_tool_result` 正常、`EditorPresentation::apply` 前就死——即死在呈现层。
+
+根因：编辑器二进制跑游戏时 `EditorInterface::get_singleton()` 依然非空，但背后没有 `EditorNode`；`apply()` 里 `p_tool.begins_with("scene.")` 分支无条件调 `editor->get_edited_scene_root()`，直接空指针。`project.setting`/`export.run` 同样会撞（`EditorNode::get_singleton()->…`）。
+
+修复：`visual/editor_presentation.cpp` 在拿到 `EditorInterface` 之后加一道 `Engine::is_editor_hint()` 门——游戏进程里没有任何"用户正看着的界面"，不呈现就是正确答案。编辑器内行为不变（g303 / g312 复跑 exit 0）。
+
+**2. c6 的 23/42/53 换成结构断言**
+
+固定计数只会记录写探针那天的工具面。现在：
+
+- 探针只断言"非空、每个都有名字、名字不重复"，并把 `C6_TOOLS=` 打成一行 JSON；
+- 驱动跨三次运行比较集合：`read-only ⊂ write ⊂ danger` 严格包含，且每一步都真的新增工具；`runtime.run`/`git.checkpoint` 只允许出现在 danger，`workspace.apply_patch` 只允许出现在 write 及以上。
+
+实测 41 / 88 / 105，三层嵌套成立，`c6_game.py` 3/3 通过。
+
+**3. g168 的 10/24/50 换成一致性断言**
+
+art 岗位的四项从"等于某个旧数字"改成"自洽"：`shared_count == shared.size()`、每个 shared 都能在 allow 里拿到、`bundle_count == bundles.size()`、`tool_count == allow_count == allow.size() > shared.size()`、`exclusive_count == exclusive.size()`。实测 exit 0。
