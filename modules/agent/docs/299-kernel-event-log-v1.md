@@ -262,7 +262,8 @@ pre-content 失败统一走 `_retry_decision()`：
 - `CapabilitySet` 新增 `mcp.read/mcp.write`（bit 12/13），`read_only/write/full` 已授予；
 - server 在 `initialize` 声明 `resources` 时注册 `mcp.<server>.list_resources/read_resource`，声明 `prompts` 时注册 `mcp.<server>.list_prompts/get_prompt`；四个都是 `mcp.read/T1` 只读工具，内部仍调用真实 `resources/list`、`resources/read`、`prompts/list`、`prompts/get`，模型因此能通过同一条工具通道读资源和渲染提示词；
 - `AgentHost` 延迟加载，`mcp_status()` 返回 `loaded/servers`，`mcp_reload()` 移除旧 `mcp.*` 工具、重启 server 并失效工具缓存；停止的旧 client 保留到管理器析构，避免旧 ToolDef 闭包悬空；
-- 设置窗口新增 `MCP` 页：显示已加载 server 数、远程工具数，以及每个 server 的传输、工具数和运行/错误状态；`Reload MCP servers` 按钮直接调用 `mcp_reload()` 并刷新页面，配置仍以文件为准，不在 UI 里改写 JSON；
+- 设置窗口新增 `MCP` 页：显示已加载 server 数、远程工具数，以及每个 server 的传输、工具数和运行/错误状态；`Edit config` 打开 JSON 编辑器，`McpConfigSaveButton`（Save & Reload）先做结构校验再原子写盘、备份旧文件（`.bak`）并调用 `mcp_reload()`；非法 JSON、缺失名称、无 `command` 的 stdio server、无 `url` 的 HTTP server、重复名称都在写盘前拒绝，错误显示在 `McpConfigError`；
+- 配置读写走 `AgentHost::mcp_config_text/mcp_save_config`：路径解析与客户端一致（项目 `.agent/mcp.json` 优先，回退 `user://agent_mcp.json`），支持 `servers` 数组和 Claude Desktop `mcpServers` 对象；项目无配置时从 UI 保存会创建项目文件，不会静默写入用户级回退；
 - HTTP 响应体按 `Content-Length` 轮询读完，SSE 帧先按 `data:` 提取，避免把 `event:` 行直接喂给 JSON 解析。
 
 ### 14.10 验证补充
@@ -278,4 +279,6 @@ pre-content 失败统一走 `_retry_decision()`：
 
 `g401_mcp_real.py` 用官方 `@modelcontextprotocol/server-filesystem` 做第三方兼容验收：项目根 `.agent/mcp.json` 指向本地 Node 与官方 server，14 项断言覆盖 `initialize`、`tools/list`、`read_text_file` 真实读文件、`list_directory`、read/write 能力位与 `inputSchema` 原样保留。
 
-`g402_mcp_ui.py` 复用同一份官方 server 配置，在 headless 编辑器里点开设置、切到 `MCP` 页，断言状态摘要为 `1 server(s) / 14 remote tool(s)`、server 行显示 `filesystem · stdio · 14 tool(s) · running`，再按 `Reload MCP servers` 后状态与行仍在。
+`g402_mcp_ui.py` 复用同一份官方 server 配置，在 headless 编辑器里点开设置、切到 `MCP` 页，断言状态摘要为 `1 server(s) / 14 remote tool(s)`、server 行显示 `filesystem · stdio · 14 tool(s) · running`，再按 `Reload MCP servers` 后状态与行仍在；随后打开 `Edit config`，确认配置正文进入编辑器、非法 JSON 被拒绝且磁盘文件不变、把 server 改名为 `filesystem_ui` 后保存会真实重载并显示 14 个工具、`.bak` 存在、再用原文保存能恢复 `filesystem` 行。
+
+`g403_mcp_external.py` 同时启动三个已发布的外部 stdio server：`@modelcontextprotocol/server-filesystem`（14 工具）、`server-memory`（9 工具 + `memory://knowledge-graph` 资源）、`server-everything`（18 工具 + 4 提示词 + 7 个静态文档资源）。断言 3/3 running、42 个远程工具、文件读取正文、memory `read_graph` 与资源读取、everything `echo`/`get_sum`（2+40=42）、`simple-prompt` 渲染、`resources/list` 取首条 URI 后真实 `resources/read`；不依赖 mock server。测试前安装命令写在脚本头部，`G403_MCP_DIR` 指向 `node_modules` 所在目录。

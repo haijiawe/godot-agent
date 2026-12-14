@@ -7024,11 +7024,18 @@ AgentDock::AgentDock() {
 	VBoxContainer *mcp_box = make_settings_page(TTR("MCP"));
 
 	Label *mcp_hint = memnew(Label);
-	mcp_hint->set_text(TTR("MCP servers are read from .agent/mcp.json in this project, or user://agent_mcp.json as a fallback. Edit the file, then reload here."));
+	mcp_hint->set_text(TTR("MCP servers come from .agent/mcp.json in this project, or user://agent_mcp.json as a fallback. Edit the JSON here; Save & Reload validates it before writing and restarting the servers."));
 	mcp_hint->set_autowrap_mode(TextServer::AUTOWRAP_WORD_SMART);
 	mcp_hint->add_theme_font_size_override("font_size", 12);
 	mcp_hint->add_theme_color_override("font_color", kAgentMuted);
 	mcp_box->add_child(mcp_hint);
+
+	mcp_config_path_label = memnew(Label);
+	mcp_config_path_label->set_name("McpConfigPath");
+	mcp_config_path_label->set_autowrap_mode(TextServer::AUTOWRAP_ARBITRARY);
+	mcp_config_path_label->add_theme_font_size_override("font_size", 11);
+	mcp_config_path_label->add_theme_color_override("font_color", kAgentMuted);
+	mcp_box->add_child(mcp_config_path_label);
 
 	mcp_status_label = memnew(Label);
 	mcp_status_label->set_name("McpSettingsStatus");
@@ -7039,6 +7046,11 @@ AgentDock::AgentDock() {
 	HBoxContainer *mcp_actions = memnew(HBoxContainer);
 	mcp_actions->add_theme_constant_override("separation", 8);
 	mcp_box->add_child(mcp_actions);
+	Button *mcp_edit_button = memnew(Button);
+	mcp_edit_button->set_name("McpConfigEditButton");
+	mcp_edit_button->set_text(TTR("Edit config"));
+	mcp_edit_button->connect("pressed", callable_mp(this, &AgentDock::_on_mcp_config_open));
+	mcp_actions->add_child(mcp_edit_button);
 	Button *mcp_reload_button = memnew(Button);
 	mcp_reload_button->set_name("McpReloadButton");
 	mcp_reload_button->set_text(TTR("Reload MCP servers"));
@@ -7049,6 +7061,48 @@ AgentDock::AgentDock() {
 	mcp_server_list->set_name("McpServerList");
 	mcp_server_list->add_theme_constant_override("separation", 4);
 	mcp_box->add_child(mcp_server_list);
+
+	mcp_config_dialog = memnew(AcceptDialog);
+	mcp_config_dialog->set_name("McpConfigDialog");
+	mcp_config_dialog->set_title(TTR("MCP configuration"));
+	mcp_config_dialog->set_hide_on_ok(false);
+	mcp_config_dialog->get_ok_button()->set_name("McpConfigSaveButton");
+	mcp_config_dialog->get_ok_button()->set_text(TTR("Save & Reload"));
+	mcp_config_dialog->add_cancel_button(TTR("Cancel"));
+	mcp_config_dialog->connect("confirmed", callable_mp(this, &AgentDock::_on_mcp_config_save));
+	VBoxContainer *mcp_config_box = memnew(VBoxContainer);
+	mcp_config_box->set_custom_minimum_size(Size2(680, 480));
+	mcp_config_box->add_theme_constant_override("separation", 8);
+	mcp_config_dialog->add_child(mcp_config_box);
+	Label *mcp_config_hint = memnew(Label);
+	mcp_config_hint->set_text(TTR("Either { \"servers\": [...] } or Claude Desktop's { \"mcpServers\": {...} } is accepted. Invalid JSON or missing names/commands are rejected without touching the file."));
+	mcp_config_hint->set_autowrap_mode(TextServer::AUTOWRAP_WORD_SMART);
+	mcp_config_hint->add_theme_font_size_override("font_size", 12);
+	mcp_config_hint->add_theme_color_override("font_color", kAgentMuted);
+	mcp_config_box->add_child(mcp_config_hint);
+	mcp_config_dialog_path = memnew(Label);
+	mcp_config_dialog_path->set_name("McpConfigDialogPath");
+	mcp_config_dialog_path->set_autowrap_mode(TextServer::AUTOWRAP_ARBITRARY);
+	mcp_config_dialog_path->add_theme_font_size_override("font_size", 11);
+	mcp_config_dialog_path->add_theme_color_override("font_color", kAgentMuted);
+	mcp_config_box->add_child(mcp_config_dialog_path);
+	mcp_config_edit = memnew(TextEdit);
+	mcp_config_edit->set_name("McpConfigText");
+	mcp_config_edit->set_v_size_flags(Control::SIZE_EXPAND_FILL);
+	mcp_config_edit->set_custom_minimum_size(Size2(0, 360));
+	mcp_config_edit->set_line_wrapping_mode(TextEdit::LINE_WRAPPING_BOUNDARY);
+	mcp_config_edit->add_theme_font_size_override("font_size", 12);
+	mcp_config_box->add_child(mcp_config_edit);
+	mcp_config_error = memnew(Label);
+	mcp_config_error->set_name("McpConfigError");
+	mcp_config_error->set_autowrap_mode(TextServer::AUTOWRAP_WORD_SMART);
+	mcp_config_error->add_theme_font_size_override("font_size", 12);
+	mcp_config_error->add_theme_color_override("font_color", Color(0.92f, 0.42f, 0.38f));
+	mcp_config_error->set_visible(false);
+	mcp_config_box->add_child(mcp_config_error);
+	// Parent the editor under the settings window: two sibling exclusive
+	// dialogs under /root would fight over the same transient parent.
+	settings_dialog->add_child(mcp_config_dialog);
 
 	Label *theme_hint = memnew(Label);
 	theme_hint->set_text(TTR("Applies to the entire editor: docks, menus, the main workspace and this panel. Graphite keeps the static neutral theme."));
@@ -14400,6 +14454,13 @@ void AgentDock::_refresh_mcp_page() {
 		mcp_status_label->set_text(TTR("Agent host is not available."));
 		return;
 	}
+	const Dictionary config = host->mcp_config_text();
+	if (mcp_config_path_label != nullptr) {
+		const String path = String(config.get("path", ""));
+		mcp_config_path_label->set_text(bool(config.get("exists", false))
+				? vformat(TTR("Config: %s"), path)
+				: vformat(TTR("Config: %s (not created yet)"), path));
+	}
 	const Dictionary status = host->mcp_status();
 	const Array servers = status.get("servers", Array());
 	const bool loaded = bool(status.get("loaded", false));
@@ -14452,6 +14513,46 @@ void AgentDock::_on_mcp_reload() {
 		return;
 	}
 	host->mcp_reload();
+	_refresh_mcp_page();
+}
+
+void AgentDock::_on_mcp_config_open() {
+	AgentHost *host = AgentHost::get_singleton();
+	if (host == nullptr || mcp_config_dialog == nullptr || mcp_config_edit == nullptr) {
+		return;
+	}
+	const Dictionary config = host->mcp_config_text();
+	mcp_config_edit->set_text(String(config.get("text", "")));
+	if (mcp_config_dialog_path != nullptr) {
+		mcp_config_dialog_path->set_text(String(config.get("path", "")));
+	}
+	if (mcp_config_error != nullptr) {
+		mcp_config_error->set_text(String());
+		mcp_config_error->set_visible(false);
+	}
+	mcp_config_dialog->popup_centered(Vector2i(720, 600));
+	mcp_config_edit->grab_focus();
+}
+
+void AgentDock::_on_mcp_config_save() {
+	AgentHost *host = AgentHost::get_singleton();
+	if (host == nullptr || mcp_config_edit == nullptr || mcp_config_dialog == nullptr) {
+		return;
+	}
+	const Dictionary saved = host->mcp_save_config(mcp_config_edit->get_text());
+	if (!bool(saved.get("ok", false))) {
+		if (mcp_config_error != nullptr) {
+			mcp_config_error->set_text(String(saved.get("message", TTR("Could not save the MCP config."))));
+			mcp_config_error->set_visible(true);
+		}
+		mcp_config_dialog->popup_centered(Vector2i(720, 600));
+		return;
+	}
+	if (mcp_config_error != nullptr) {
+		mcp_config_error->set_text(String());
+		mcp_config_error->set_visible(false);
+	}
+	mcp_config_dialog->hide();
 	_refresh_mcp_page();
 }
 

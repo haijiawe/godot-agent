@@ -1,9 +1,10 @@
 #!/usr/bin/env python3
-"""G402: the MCP settings page must show real server state and reload it.
+"""G402: the MCP settings page must show real server state, reload it, and edit it.
 
 This reuses the official @modelcontextprotocol/server-filesystem config from
 G401, then drives the editor dock headlessly: open Settings, switch to the MCP
-tab, read the status and per-server rows, press Reload, and read them again.
+tab, read the status and per-server rows, press Reload, open the config editor,
+reject invalid JSON, save a renamed server, verify the live reload, and restore.
 """
 
 from __future__ import annotations
@@ -117,6 +118,58 @@ func _run() -> void:
 			var first := rows.get_child(0) as Label
 			if first != null:
 				_check(first.text.find("filesystem") >= 0, "mcp_reload_row_name", first.text)
+
+	var edit_button := _find_control(base, "McpConfigEditButton") as Button
+	_check(edit_button != null, "mcp_edit_button", edit_button)
+	var config_text := _find_control(base, "McpConfigText") as TextEdit
+	_check(config_text != null, "mcp_config_text", config_text)
+	var config_error := _find_control(base, "McpConfigError") as Label
+	_check(config_error != null, "mcp_config_error_node", config_error)
+	if edit_button != null:
+		edit_button.emit_signal("pressed")
+		await get_tree().process_frame
+		await get_tree().process_frame
+	if config_text != null:
+		var dialog := config_text.get_window() as AcceptDialog
+		_check(dialog != null and dialog.visible, "mcp_config_dialog_open", dialog)
+		var save_button: Button = dialog.get_ok_button() if dialog != null else null
+		_check(save_button != null, "mcp_config_save", save_button)
+		var original: String = host.mcp_config_text().get("text", "")
+		_check(config_text.text.find("filesystem") >= 0, "mcp_config_loaded_text", config_text.text.substr(0, 120))
+		config_text.set_text("{")
+		if save_button != null:
+			save_button.emit_signal("pressed")
+			await get_tree().process_frame
+		_check(config_error != null and config_error.visible and config_error.text.find("JSON") >= 0, "mcp_config_invalid_rejected", config_error.text if config_error != null else "missing")
+		_check(String(host.mcp_config_text().get("text", "")) == original, "mcp_config_invalid_kept_file", host.mcp_config_text().get("text", ""))
+		var parsed = JSON.parse_string(original)
+		_check(parsed != null, "mcp_config_original_parses", original.substr(0, 80))
+		if parsed != null:
+			parsed["servers"][0]["name"] = "filesystem_ui"
+			config_text.set_text(JSON.stringify(parsed, " ", false))
+			if save_button != null:
+				save_button.emit_signal("pressed")
+				for i in range(40):
+					await get_tree().process_frame
+			_check(not config_error.visible, "mcp_config_saved_no_error", config_error.text)
+			_check(not dialog.visible, "mcp_config_dialog_closed", dialog.visible)
+			if status_label != null:
+				_check(status_label.text.find("1 server(s)") >= 0 and status_label.text.find("14 remote tool(s)") >= 0, "mcp_config_saved_status", status_label.text)
+			if rows != null and rows.get_child_count() >= 1:
+				var saved_row := rows.get_child(0) as Label
+				if saved_row != null:
+					_check(saved_row.text.find("filesystem_ui") >= 0, "mcp_config_saved_row", saved_row.text)
+			var abs_path := String(host.mcp_config_text().get("absolute_path", ""))
+			_check(FileAccess.file_exists(abs_path + ".bak"), "mcp_config_backup", abs_path + ".bak")
+			config_text.set_text(original)
+			if save_button != null:
+				save_button.emit_signal("pressed")
+				for i in range(40):
+					await get_tree().process_frame
+			if rows != null and rows.get_child_count() >= 1:
+				var restored_row := rows.get_child(0) as Label
+				if restored_row != null:
+					_check(restored_row.text.find("filesystem") >= 0 and restored_row.text.find("filesystem_ui") < 0, "mcp_config_restored_row", restored_row.text)
 	_finish()
 
 func _finish() -> void:

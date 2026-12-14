@@ -385,6 +385,11 @@ public:
 	// reload is explicit because it restarts child processes.
 	Dictionary mcp_status() const;
 	Dictionary mcp_reload();
+	// Settings-page editing: returns the resolved config path and raw text,
+	// validates the JSON and every server entry before an atomic write, then
+	// reloads so the UI shows the state the new config actually produces.
+	Dictionary mcp_config_text() const;
+	Dictionary mcp_save_config(const String &p_text);
 	// dsh ui-deliverables recognizes a produced file by what the call declared,
 	// not by its name: a diff card, or a card whose kind is "edit". The projection
 	// layer needs that declaration to decide which tool cards carry locations, so

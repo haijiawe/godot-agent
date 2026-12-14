@@ -1540,6 +1540,74 @@ bool _stage_write_disk(const String &p_absolute, const String &p_text, bool p_bo
 	}
 	return true;
 }
+
+String _mcp_config_validation(const String &p_text) {
+	const String text = p_text.strip_edges();
+	if (text.is_empty()) {
+		return "config is empty";
+	}
+	const Variant parsed = JSON::parse_string(text);
+	if (parsed.get_type() != Variant::DICTIONARY) {
+		return "config must be a JSON object";
+	}
+	const Dictionary root = parsed;
+	if (root.is_empty()) {
+		return String();
+	}
+	if (!root.has("servers") && !root.has("mcpServers")) {
+		return "config needs a servers array or an mcpServers object";
+	}
+	Array servers;
+	if (root.has("servers")) {
+		if (root["servers"].get_type() != Variant::ARRAY) {
+			return "servers must be an array";
+		}
+		servers = root["servers"];
+	} else if (root["mcpServers"].get_type() != Variant::DICTIONARY) {
+		return "mcpServers must be an object";
+	} else {
+		const Dictionary map = root["mcpServers"];
+		const Array names = map.keys();
+		for (int i = 0; i < names.size(); i++) {
+			if (map[names[i]].get_type() != Variant::DICTIONARY) {
+				return vformat("server \"%s\" must be an object", String(names[i]));
+			}
+			Dictionary server = Dictionary(map[names[i]]).duplicate(true);
+			server["name"] = String(names[i]);
+			servers.push_back(server);
+		}
+	}
+	Vector<String> seen;
+	for (int i = 0; i < servers.size(); i++) {
+		if (servers[i].get_type() != Variant::DICTIONARY) {
+			return vformat("server #%d must be an object", i + 1);
+		}
+		const Dictionary server = servers[i];
+		const String name = String(server.get("name", "")).strip_edges();
+		if (name.is_empty()) {
+			return vformat("server #%d has no name", i + 1);
+		}
+		if (seen.has(name)) {
+			return vformat("duplicate server name \"%s\"", name);
+		}
+		seen.push_back(name);
+		const bool enabled = bool(server.get("enabled", true));
+		if (!enabled) {
+			continue;
+		}
+		const String transport = String(server.get("transport", server.has("url") ? "http" : "stdio")).to_lower();
+		if (transport != "stdio" && transport != "http") {
+			return vformat("server \"%s\" has unsupported transport \"%s\"", name, transport);
+		}
+		if (transport == "stdio" && String(server.get("command", "")).strip_edges().is_empty()) {
+			return vformat("stdio server \"%s\" needs a command", name);
+		}
+		if (transport == "http" && String(server.get("url", "")).strip_edges().is_empty()) {
+			return vformat("http server \"%s\" needs a url", name);
+		}
+	}
+	return String();
+}
 } // namespace
 
 Dictionary AgentHost::apply_staged_files(const String &p_session_id) {
@@ -2442,6 +2510,8 @@ void AgentHost::_bind_methods() {
 	ClassDB::bind_method(D_METHOD("list_tools_for_session", "session_id"), &AgentHost::list_tools_for_session);
 	ClassDB::bind_method(D_METHOD("mcp_status"), &AgentHost::mcp_status);
 	ClassDB::bind_method(D_METHOD("mcp_reload"), &AgentHost::mcp_reload);
+	ClassDB::bind_method(D_METHOD("mcp_config_text"), &AgentHost::mcp_config_text);
+	ClassDB::bind_method(D_METHOD("mcp_save_config", "text"), &AgentHost::mcp_save_config);
 	ClassDB::bind_method(D_METHOD("register_command", "name", "schema", "handler"), &AgentHost::register_game_command);
 	ClassDB::bind_method(D_METHOD("unregister_command", "name"), &AgentHost::unregister_game_command);
 	ClassDB::bind_method(D_METHOD("list_commands"), &AgentHost::list_game_commands);
@@ -2607,6 +2677,73 @@ Dictionary AgentHost::mcp_reload() {
 	print_line(vformat("AGENT_MCP_LOADED servers=%d tools=%d errors=%d", Array(report.get("servers", Array())).size(),
 			int(report.get("tools", 0)), Array(report.get("errors", Array())).size()));
 	return report;
+}
+
+Dictionary AgentHost::mcp_config_text() const {
+	String path = project_root.is_empty() ? String() : project_root.path_join(".agent").path_join("mcp.json");
+	bool exists = false;
+	if (!path.is_empty() && FileAccess::exists(path)) {
+		exists = true;
+	} else if (FileAccess::exists("user://agent_mcp.json")) {
+		path = "user://agent_mcp.json";
+		exists = true;
+	}
+	// Editing a project with no config should create the project file rather
+	// than silently writing to the user-wide fallback.
+	if (path.is_empty()) {
+		path = "user://agent_mcp.json";
+	}
+	Dictionary out;
+	out["path"] = path;
+	out["exists"] = exists;
+	const String absolute = (path.begins_with("res://") || path.begins_with("user://"))
+			? ProjectSettings::get_singleton()->globalize_path(path)
+			: path;
+	out["absolute_path"] = absolute;
+	String text;
+	if (exists) {
+		Ref<FileAccess> file = FileAccess::open(path, FileAccess::READ);
+		if (!file.is_null()) {
+			text = file->get_as_text();
+		}
+	}
+	out["text"] = text;
+	return out;
+}
+
+Dictionary AgentHost::mcp_save_config(const String &p_text) {
+	Dictionary out;
+	const String validation = _mcp_config_validation(p_text);
+	if (!validation.is_empty()) {
+		out["ok"] = false;
+		out["message"] = validation;
+		return out;
+	}
+	const Dictionary current = mcp_config_text();
+	const String path = String(current.get("path", ""));
+	const String absolute = String(current.get("absolute_path", ""));
+	String error;
+	if (!absolute.is_empty() && bool(current.get("exists", false))) {
+		// Keep the previous config recoverable if the new server set cannot
+		// start; the save itself has already passed structural validation.
+		Ref<FileAccess> previous = FileAccess::open(absolute, FileAccess::READ);
+		if (!previous.is_null()) {
+			const String backup = absolute + ".bak";
+			String backup_error;
+			_stage_write_disk(backup, previous->get_as_text(), false, backup_error);
+		}
+	}
+	if (absolute.is_empty() || !_stage_write_disk(absolute, p_text.strip_edges() + "\n", false, error)) {
+		out["ok"] = false;
+		out["message"] = error.is_empty() ? "cannot resolve the MCP config path" : error;
+		return out;
+	}
+	const Dictionary reload = mcp_reload();
+	out["ok"] = true;
+	out["message"] = vformat("Saved %s.", path);
+	out["path"] = path;
+	out["reload"] = reload;
+	return out;
 }
 
 

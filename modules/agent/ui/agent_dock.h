@@ -356,9 +356,16 @@ class AgentDock : public EditorDock {
 	AcceptDialog *models_dialog = nullptr;
 	TabContainer *settings_tabs = nullptr;
 	Label *mcp_status_label = nullptr;
+	Label *mcp_config_path_label = nullptr;
 	VBoxContainer *mcp_server_list = nullptr;
+	AcceptDialog *mcp_config_dialog = nullptr;
+	TextEdit *mcp_config_edit = nullptr;
+	Label *mcp_config_error = nullptr;
+	Label *mcp_config_dialog_path = nullptr;
 	void _refresh_mcp_page();
 	void _on_mcp_reload();
+	void _on_mcp_config_open();
+	void _on_mcp_config_save();
 	OptionButton *ui_theme_select = nullptr;
 	PanelContainer *theme_preview_panel = nullptr;
 	AgentAtmosphere *theme_preview_atmosphere = nullptr;
