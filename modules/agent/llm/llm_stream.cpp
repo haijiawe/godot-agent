@@ -22,6 +22,10 @@ static constexpr int kMaxPollStepsPerFrame = 8;
 // 单帧读太久。
 static constexpr int kReadChunkSize = 4096;
 
+// TCP + TLS 握手的独立预算。请求本身的 deadline 是"模型多久没吐完"的上限
+// （常见 120 s），拿来当连接超时等于让一次不存在的端点吃掉整段等待。
+static constexpr double kConnectTimeoutSec = 8.0;
+
 LlmStream::LlmStream() {}
 
 LlmStream::~LlmStream() {
@@ -77,6 +81,14 @@ Error LlmStream::begin(const String &p_url, const PackedStringArray &p_headers, 
 	error_body_text = String();
 	timeout_sec = p_timeout_sec;
 	deadline_usec = (p_timeout_sec > 0) ? (OS::get_singleton()->get_ticks_usec() + uint64_t(p_timeout_sec * 1000000.0)) : 0;
+	// A half-open route (a provider that moved to a new port, or a firewall that
+	// drops the SYN) leaves the connect stage spinning until the *whole* request
+	// deadline, which can be minutes or, when the caller's own budget is shorter,
+	// until the caller gives up with no explanation. Give the handshake its own
+	// shorter deadline so a dead endpoint fails fast and the retry (which reads the
+	// current config) gets a chance inside the caller's budget.
+	const double connect_budget = (p_timeout_sec > 0) ? MIN(p_timeout_sec, kConnectTimeoutSec) : kConnectTimeoutSec;
+	connect_deadline_usec = OS::get_singleton()->get_ticks_usec() + uint64_t(connect_budget * 1000000.0);
 	{
 		std::lock_guard<std::recursive_mutex> lock(state_mutex);
 		phase = PHASE_CONNECTING;
@@ -200,6 +212,10 @@ void LlmStream::_poll_once() {
 
 	if (deadline_usec != 0 && OS::get_singleton()->get_ticks_usec() > deadline_usec) {
 		_fail(TTR("Request timed out (no completion after %.0f seconds)").replace("%.0f", String::num(timeout_sec, 0)));
+		return;
+	}
+	if (phase == PHASE_CONNECTING && connect_deadline_usec != 0 && OS::get_singleton()->get_ticks_usec() > connect_deadline_usec) {
+		_fail(TTR("Connection timed out: the endpoint did not answer the handshake in time"));
 		return;
 	}
 

@@ -129,6 +129,8 @@ private:
 	String error_body_text;
 	double timeout_sec = 0;
 	uint64_t deadline_usec = 0;
+	// 握手阶段的独立预算（见 kConnectTimeoutSec）。0 表示不判定。
+	uint64_t connect_deadline_usec = 0;
 };
 
 } // namespace agent

@@ -29,6 +29,8 @@
 
 另见 [311-team-report-visibility.md](311-team-report-visibility.md)：团队汇报在快照里只剩 420 字符预览、`agent.team status` 又截 4000，且都不说全文在哪，主代理因此重派同一任务；补指路与 `text_chars/text_full_via`；g164/g271 断言写死中文改成中英任一命中；g296 结论修正为"派工时没授权写"，g165 新发现稳定红。
 
+另见 [312-resume-endpoint-and-handshake-timeout.md](312-resume-endpoint-and-handshake-timeout.md)：g165 的 20 秒静默超时是"恢复的成员用上个进程的端点 + 握手没有独立超时"；`llm_configure` 现在把配置推给运行中的子代理，`LlmStream` 握手独立 8 秒预算；另修 g165 写死文案、g150 只看最后一条 user 的两处假红。
+
 ## 全部文档
 
 | 编号 | 文件 | 一句话 |

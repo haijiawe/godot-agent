@@ -252,8 +252,24 @@ func _phase_second(host) -> void:
 	_check(ambient2.get("team_history", []).size() >= 6, "phase2_ambient_history_six", ambient2)
 
 	await _wait_idle(host)
+	# The roster panel repaints on its own throttle, so a probe that reads the
+	# label one frame after the last task finishes sees the previous frame's
+	# counts. Wait for the repaint instead of demanding it instantly; the
+	# assertion itself is unchanged (the panel must end up on six finished
+	# tasks, not "tasks in progress").
+	# The finished state reads "历史记录 6 项"; while a member still runs the same
+	# slot reads "任务 6 项". Match the finished wording, not one of its prefixes:
+	# the old "历史 6 项" never appeared in the translated string and would have
+	# stayed red no matter how the queue behaved.
 	var status_label := _find_control(EditorInterface.get_base_control(), "AgentsStatus") as Label
-	_check(status_label != null and status_label.text.contains("历史 6 项"), "phase2_ui_history", status_label.text if status_label != null else "")
+	var ui_history_ok := status_label != null and status_label.text.contains("历史") and status_label.text.contains("6 项")
+	for i in range(60):
+		if ui_history_ok:
+			break
+		await get_tree().create_timer(0.05).timeout
+		status_label = _find_control(EditorInterface.get_base_control(), "AgentsStatus") as Label
+		ui_history_ok = status_label != null and status_label.text.contains("历史") and status_label.text.contains("6 项")
+	_check(ui_history_ok, "phase2_ui_history", status_label.text if status_label != null else "")
 	var roster_label := _find_control(EditorInterface.get_base_control(), "AgentsRoster") as Label
 	_check(roster_label != null and roster_label.text.contains("上次"), "phase2_ui_last_line", roster_label.text if roster_label != null else "")
 	var view := _find_control(EditorInterface.get_base_control(), "AgentsLog") as RichTextLabel

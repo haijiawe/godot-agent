@@ -4217,6 +4217,21 @@ Dictionary AgentHost::llm_configure(const Dictionary &p_options) {
 			}
 		}
 	}
+// A child keeps its own copy of the LLM config, so a route change would leave
+	// a running team member on a dead endpoint until its timeout expires (g165:
+	// both resumed members burned their whole 20 s budget on a provider that had
+	// moved to a new port and never sent a single request). Push the same options
+	// into live children: the in-flight request keeps its own connection, and the
+	// next step or retry uses the new route. max_steps belongs to the dispatch,
+	// not to the route, so restore it after the merge.
+	for (const KeyValue<String, Subagent *> &E : subagents) {
+		if (E.value == nullptr || E.value->agent == nullptr) {
+			continue;
+		}
+		Dictionary child_options = merged;
+		child_options["max_steps"] = E.value->max_steps;
+		E.value->agent->configure(child_options);
+	}
 #ifdef TOOLS_ENABLED
 	_refresh_dock();
 #endif

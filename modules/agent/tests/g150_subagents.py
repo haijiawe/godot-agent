@@ -68,6 +68,35 @@ def _tool_response(call_id: str, name: str, args: dict) -> str:
     )
 
 
+TASK_MARKERS = (
+    "G150_PARENT_ORCHESTRATE",
+    "G150_REC_CHILD",
+    "G150_REC_GRAND",
+    "G150_CHILD_READ",
+    "G150_CHILD_WRITE",
+    "G150_CHILD_TIMEOUT",
+    "G150_CHILD_HOLD",
+)
+
+
+def _task_marker(messages: list[dict]) -> str:
+    """The task the newest user turn is about.
+
+    A turn that runs out of steps is closed by a framework user message ("tools
+    are off, write the final answer"), so its last user turn no longer names a
+    task. Reading only the last user turn turns a correct run into
+    `unexpected_prompt`; walk back to the newest user turn that names one.
+    """
+    for message in reversed(messages):
+        if message.get("role") != "user":
+            continue
+        text = str(message.get("content", ""))
+        for marker in TASK_MARKERS:
+            if marker in text:
+                return marker
+    return ""
+
+
 def _last_user(messages: list[dict]) -> str:
     text = ""
     for message in messages:
@@ -126,32 +155,32 @@ def _last_done(messages: list[dict]) -> bool:
 
 def decide(body: dict) -> str:
     messages = body.get("messages", [])
-    prompt = _last_user(messages)
+    marker = _task_marker(messages)
     tool_count = sum(1 for m in messages if m.get("role") == "tool")
 
-    if "G150_CHILD_READ" in prompt:
+    if marker == "G150_CHILD_READ":
         if tool_count == 0:
             return _tool_response("child_read", "workspace_read", {"path": "project.godot"})
         return _final("child_read_ok")
 
-    if "G150_CHILD_WRITE" in prompt:
+    if marker == "G150_CHILD_WRITE":
         if tool_count == 0:
             patch = "diff --git a/g150_forbidden.txt b/g150_forbidden.txt\n--- /dev/null\n+++ b/g150_forbidden.txt\n@@ -0,0 +1,1 @@\n+G150\n"
             return _tool_response("child_write", "workspace_apply_patch", {"patch": patch})
         joined = "\n".join(_tool_contents(messages))
         return _final("child_write_denied_ok" if "policy_denied" in joined else "child_write_unexpected")
 
-    if "G150_CHILD_TIMEOUT" in prompt:
+    if marker == "G150_CHILD_TIMEOUT":
         # Keep the request in flight past the 5000 ms child timeout, then send a
         # late response so the probe also exercises late-response draining.
         time.sleep(6.5)
         return _final("child_timeout_late")
 
-    if "G150_CHILD_HOLD" in prompt:
+    if marker == "G150_CHILD_HOLD":
         time.sleep(1.2)
         return _final("child_hold_done")
 
-    if "G150_REC_CHILD" in prompt:
+    if marker == "G150_REC_CHILD":
         if tool_count == 0:
             return _tool_response(
                 "rec_child_spawn",
@@ -163,7 +192,7 @@ def decide(body: dict) -> str:
             return _tool_response("rec_child_wait", "agent_wait", {"child_id": child_id})
         return _final("rec_child_ok")
 
-    if "G150_REC_GRAND" in prompt:
+    if marker == "G150_REC_GRAND":
         # This child is at the depth limit. Its tool schema must not contain
         # agent_spawn; calling it anyway must be rejected by the host gate.
         if tool_count == 0:
@@ -175,7 +204,7 @@ def decide(body: dict) -> str:
         joined = "\n".join(_tool_contents(messages))
         return _final("rec_grand_depth_denied_ok" if "policy_denied" in joined or "depth limit" in joined else "rec_grand_unexpected")
 
-    if "G150_PARENT_ORCHESTRATE" in prompt:
+    if marker == "G150_PARENT_ORCHESTRATE":
         if tool_count == 0:
             return _tool_response(
                 "parent_spawn",
