@@ -41,6 +41,8 @@
 
 另见 [317-child-step-budget.md](317-child-step-budget.md)：g296 的"probe 成员没产物"其实是两件事叠在一起 —— 写权限配 4 步预算必然被掐断（`Subagent` 默认就是 4），而且"跑光步数"和"做完任务"走同一个 `phase == done`、都被读成完成。现在写成员有 16 步下限并在回包说明抬升，预算耗尽会在 `agent.wait`、`agent.subagents`、团队报告三处标 `budget_exhausted`；g159 检查数 102 → 115，两次 A/B 都红在该红的地方。
 
+另见 [318-readonly-scope-misread.md](318-readonly-scope-misread.md)：加上步数下限后重跑 g296 仍是 1/8，团队记录显示主代理把 64 步花在"派只读探针 → 读到'没有写工具' → 取消重派"上，一次 `workspace.write` 都没发。根因是只读成员的工具表按权限过滤，它说"没有写工具"只说明自己的授权。现在只读成员的任务提示与结果（`scope_note`）都写明这一点；顺便确认 317 里那几句 Grep 不到的 `team[].error` 是主代理取消时自己写的理由，不是系统文案。
+
 ## 全部文档
 
 | 编号 | 文件 | 一句话 |

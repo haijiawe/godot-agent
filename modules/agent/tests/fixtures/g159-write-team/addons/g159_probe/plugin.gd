@@ -362,6 +362,14 @@ func _run() -> void:
 	_check(not readonly_done.is_empty() and String(readonly_done.get("status", "")) == "done", "readonly_child_done", readonly_done)
 	_check(String(readonly_done.get("text", "")).contains("g159_readonly_report"), "readonly_child_report", readonly_done)
 	_check(not FileAccess.file_exists("res://g159_out/readonly.txt"), "readonly_file_absent")
+	# g296: a read-only member reported "the write tools do not exist" and the lead
+	# believed it. The grant, not the system, hid them; both the prompt and the
+	# result have to say that.
+	_check(String(readonly_done.get("scope_note", "")).contains("只读"),
+			"readonly_scope_note", readonly_done)
+	var readonly_child := _find_child(host.llm_subagents(probe_chat_id), readonly_id)
+	_check(String(readonly_child.get("task", "")).contains("按只读权限过滤"),
+			"readonly_prompt_scope_warning", readonly_child)
 
 	# --- tool scope denied ----------------------------------------------
 	var toolscope_spawn := _spawn_write(host, "patch-docs", "G159_TEAM_TOOLSCOPE 越界工具",

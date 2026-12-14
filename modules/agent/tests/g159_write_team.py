@@ -287,6 +287,8 @@ REQUIRED = [
     "readonly_spawn_ok",
     "readonly_child_done",
     "readonly_child_report",
+    "readonly_scope_note",
+    "readonly_prompt_scope_warning",
     "readonly_file_absent",
     "toolscope_spawn_ok",
     "toolscope_child_done",

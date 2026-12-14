@@ -66,6 +66,14 @@ namespace {
 // ended with the member cancelled and an empty project.
 constexpr int kMinWriteChildSteps = 16;
 
+// g296: a read-only member's tool list is short because of its own grant. The
+// lead read "the write tools do not exist" as a broken tool surface and spent
+// the rest of the turn re-dispatching. Say this wherever a member result lands.
+String _readonly_scope_note() {
+	return agent_prompt("这个成员是只读的：它的工具列表按写权限过滤过，它说“没有写工具”只说明它的授权，不说明系统能力。需要落盘就用 write=true 重新派。",
+			"This member is read-only: its tool list is filtered by its grant, so \"no write tools\" describes its permissions, not the system. Dispatch again with write=true when files must land.");
+}
+
 String _user_attachment_mime(const String &p_path) {
 	const String ext = p_path.get_extension().to_lower();
 	if (ext == "png") {
@@ -5828,8 +5836,12 @@ String AgentHost::_team_task_prompt(const String &p_role, const String &p_task, 
 				tools_text.is_empty() ? agent_prompt("角色策略允许的写工具", "write tools allowed by the role policy") : tools_text,
 				paths_text.is_empty() ? agent_prompt("项目沙箱内路径", "paths inside the project sandbox") : paths_text);
 	} else {
-		mode_text = agent_prompt("这是一次只读专项任务：不要修改文件，不要执行写工具。",
-				"This is a read-only inspection task: do not modify files and do not run write tools.");
+		// g296: the lead sent a read-only member to "check whether the tools exist",
+		// the member could only see read-only tools, and reported "the write tools
+		// are missing". The lead read that as a broken tool surface. The member's
+		// tool list is short because of its own grant, so say so in the prompt.
+		mode_text = agent_prompt("这是一次只读专项任务：不要修改文件，不要执行写工具。你的工具列表是按只读权限过滤过的，看不到写工具是权限决定的，不代表系统没有写工具；如果结论需要落盘，把要改的文件和原因回报给负责人，让它用 write=true 重新派。",
+				"This is a read-only inspection task: do not modify files and do not run write tools. Your tool list is filtered by that read-only grant: write tools missing from it describe your permissions, not the system. If the conclusion needs files on disk, report the files and the reason to the lead so it can dispatch again with write=true.");
 	}
 	String standard = team_policy.role_standard(p_role).strip_edges();
 	if (standard.is_empty()) {
@@ -6599,6 +6611,12 @@ Dictionary AgentHost::llm_subagent_wait(const String &p_chat_id, const String &p
 		out["budget_exhausted"] = true;
 		out["budget_note"] = vformat(TTR("This member used up its %d-step budget and only wrote a wrap-up: nothing it reports may be treated as a finished task. Give the work more steps or cut it into smaller tasks."), sub->max_steps);
 	}
+	if (!sub->write_enabled) {
+		// g296: "the write tools do not exist" coming from a read-only member is a
+		// statement about its grant, not about the tool surface. Repeat that where
+		// the lead reads the result, not only when it dispatches.
+		out["scope_note"] = _readonly_scope_note();
+	}
 	if (sub->agent != nullptr) {
 		const Dictionary state = sub->agent->state();
 		out["text"] = state.get("assistant_text", "");
@@ -6806,6 +6824,9 @@ Array AgentHost::llm_subagents(const String &p_chat_id) const {
 		}
 		if (sub->budget_exhausted) {
 			item["budget_exhausted"] = true;
+		}
+		if (!sub->write_enabled) {
+			item["scope_note"] = _readonly_scope_note();
 		}
 		out.push_back(item);
 	}
