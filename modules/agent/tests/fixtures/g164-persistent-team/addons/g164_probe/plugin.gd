@@ -234,7 +234,10 @@ func _phase_third(host) -> void:
 	_check(ambient_history.size() >= 2, "phase3_ambient_history", ambient)
 	if not history.is_empty() and typeof(history[0]) == TYPE_DICTIONARY:
 		var task: Dictionary = history[0]
-		_check(String(task.get("error", "")).contains("重启"), "phase3_error_reason", task)
+		var error_text := String(task.get("error", ""))
+		# The interruption message is localized, so assert its meaning instead of
+		# the locale's wording: an isolated run has no translated tool locale.
+		_check(error_text.contains("重启") or error_text.to_lower().contains("restart"), "phase3_error_reason", task)
 		_check(String(task.get("task", "")).contains("G164_INTERRUPT_TASK"), "phase3_interrupted_task", task)
 
 	await _wait_idle(host)

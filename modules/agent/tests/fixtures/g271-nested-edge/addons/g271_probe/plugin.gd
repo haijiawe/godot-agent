@@ -185,6 +185,8 @@ func _phase_report(host) -> void:
 			break
 	_check(not target.is_empty(), "crash_history_found", history)
 	_check(String(target.get("status", "")) == "interrupted", "crash_status_interrupted", target)
-	_check(String(target.get("error", "")).find("重启") >= 0, "crash_error_mentions_restart", target)
+	var crash_error := String(target.get("error", ""))
+	# Localized message: accept the meaning, not one language's wording.
+	_check(crash_error.find("重启") >= 0 or crash_error.to_lower().find("restart") >= 0, "crash_error_mentions_restart", target)
 	print("G271_CRASH_STATUS=", String(target.get("status", "")))
 	_finish()

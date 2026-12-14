@@ -27,6 +27,8 @@
 
 另见 [310-plan-store-and-scene-staging.md](310-plan-store-and-scene-staging.md)：计划修复轮（g126）九项红是探针 mock 判据错，改为读 PlanRunner 的 nudge 后三模式全绿；真 bug 是内嵌子资源（`res://x.tscn::SubResource`）被编辑后 `scene.save` 永远绕过暂存与审阅，守卫放行 `::`。
 
+另见 [311-team-report-visibility.md](311-team-report-visibility.md)：团队汇报在快照里只剩 420 字符预览、`agent.team status` 又截 4000，且都不说全文在哪，主代理因此重派同一任务；补指路与 `text_chars/text_full_via`；g164/g271 断言写死中文改成中英任一命中；g296 结论修正为"派工时没授权写"，g165 新发现稳定红。
+
 ## 全部文档
 
 | 编号 | 文件 | 一句话 |

@@ -5233,14 +5233,25 @@ Dictionary AgentHost::llm_context_ambient(const String &p_chat_id) const {
 			Dictionary item;
 			item["role"] = task.get("role_label", task.get("role", ""));
 			item["status"] = task.get("status", "");
+			const String child_id = String(task.get("child_id", ""));
+			if (!child_id.is_empty()) {
+				item["child_id"] = child_id;
+			}
 			String task_text = String(task.get("display_task", task.get("task", ""))).strip_edges();
 			if (task_text.length() > 240) {
 				task_text = task_text.substr(0, 240) + String::utf8("…");
 			}
 			item["task"] = task_text;
 			String result = String(task.get("text", "")).strip_edges();
-			if (result.length() > 420) {
+			const int result_chars = result.length();
+			if (result_chars > 420) {
 				result = result.substr(0, 420) + String::utf8("…");
+				// This ambient snapshot carries a preview only. Say where the full
+				// report lives, otherwise the model reads the ellipsis as "the
+				// member produced nothing useful" and re-dispatches the same task.
+				result += agent_prompt_is_chinese()
+						? vformat(String::utf8("（以上为预览，完整汇报共 %d 字符：用 agent.team action=status child_id=%s 读全文）"), result_chars, child_id)
+						: vformat(" (preview only; the full report is %d chars: read it with agent.team action=status child_id=%s)", result_chars, child_id);
 			}
 			item["result"] = result;
 			recent.push_back(item);
@@ -6911,7 +6922,8 @@ Dictionary AgentHost::llm_team_report(const String &p_chat_id) const {
 			display_task = display_task.substr(0, 240) + String::utf8("…");
 		}
 		String text = String(child.get("text", ""));
-		if (text.length() > 4000) {
+		const int text_chars = text.length();
+		if (text_chars > 4000) {
 			text = text.substr(0, 4000) + String::utf8("…");
 		}
 		const String error = String(child.get("error", ""));
@@ -6931,6 +6943,14 @@ Dictionary AgentHost::llm_team_report(const String &p_chat_id) const {
 		item["task"] = task;
 		item["display_task"] = display_task;
 		item["text"] = text;
+		item["text_chars"] = text_chars;
+		if (text_chars > 4000) {
+			// The list view truncates to keep the status call cheap. Point at the
+			// call that returns the report verbatim so a long hand-off is not
+			// mistaken for a member that produced nothing.
+			item["text_truncated"] = true;
+			item["text_full_via"] = vformat("agent.wait child_id=%s", String(child.get("child_id", "")));
+		}
 		item["write_enabled"] = child.get("write_enabled", false);
 		if (bool(child.get("write_enabled", false))) {
 			item["write_tools"] = child.get("write_tools", Array());
