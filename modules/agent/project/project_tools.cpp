@@ -10,6 +10,7 @@
 #include "core/io/file_access.h"
 #include "core/os/keyboard.h"
 #include "core/string/translation_server.h"
+#include "core/templates/hash_set.h"
 #include "core/variant/typed_array.h"
 #include "core/variant/variant_utility.h"
 #ifdef TOOLS_ENABLED
@@ -1144,6 +1145,62 @@ ToolResult tool_project_setting(ToolContext &p_ctx) {
 	return ToolResult::success(data);
 }
 
+// G414: an InputMap action that code names but the project never defines does
+// not fail until the key is pressed. Nothing scanned the sources for the names
+// they use, so this was invisible until runtime.
+struct ActionUse {
+	String name;
+	String file;
+	int line = 0;
+};
+
+static void _collect_source_files(const String &p_dir, Vector<String> &r_out, int p_limit) {
+	if (int(r_out.size()) >= p_limit) {
+		return;
+	}
+	Ref<DirAccess> dir = DirAccess::open(p_dir);
+	if (dir.is_null()) {
+		return;
+	}
+	dir->list_dir_begin();
+	String entry = dir->get_next();
+	while (!entry.is_empty() && int(r_out.size()) < p_limit) {
+		if (entry.begins_with(".")) {
+			entry = dir->get_next();
+			continue;
+		}
+		const String full = p_dir.path_join(entry);
+		if (dir->current_is_dir()) {
+			_collect_source_files(full, r_out, p_limit);
+		} else {
+			const String extension = entry.get_extension().to_lower();
+			if (extension == "gd" || extension == "tscn") {
+				r_out.push_back(full);
+			}
+		}
+		entry = dir->get_next();
+	}
+	dir->list_dir_end();
+}
+
+static String _quoted_after(const String &p_line, int p_from) {
+	int quote = p_line.find("\"", p_from);
+	if (quote < 0) {
+		quote = p_line.find("&\"", p_from);
+		if (quote >= 0) {
+			quote += 1;
+		}
+	}
+	if (quote < 0) {
+		return String();
+	}
+	const int close = p_line.find("\"", quote + 1);
+	if (close < 0) {
+		return String();
+	}
+	return p_line.substr(quote + 1, close - quote - 1);
+}
+
 ToolResult tool_project_input(ToolContext &p_ctx) {
 	InputMap *map = InputMap::get_singleton();
 	if (map == nullptr) {
@@ -1177,11 +1234,115 @@ ToolResult tool_project_input(ToolContext &p_ctx) {
 		return ToolResult::success(data);
 	}
 
-	if (name.is_empty()) {
-		return project_failure("invalid_params", "name is required");
+	if (action != "audit") {
+		if (name.is_empty()) {
+			return project_failure("invalid_params", "name is required");
+		}
+		if (!input_action_name_ok(name)) {
+			return project_failure("invalid_params", "action name must be a simple name without '/', '\\\\' or '..'");
+		}
 	}
-	if (!input_action_name_ok(name)) {
-		return project_failure("invalid_params", "action name must be a simple name without '/', '\\\\' or '..'");
+
+	if (action == "audit") {
+		const bool include_addons = p_ctx.args.has("include_addons") && bool(p_ctx.args["include_addons"]);
+		Vector<String> files;
+		_collect_source_files("res://", files, 2000);
+		const TypedArray<StringName> defined = map->get_actions();
+		HashSet<String> known;
+		Array defined_names;
+		for (int i = 0; i < defined.size(); i++) {
+			known.insert(String(defined[i]));
+			defined_names.push_back(String(defined[i]));
+		}
+		Vector<ActionUse> uses;
+		int files_scanned = 0;
+		int lines_scanned = 0;
+		for (int f = 0; f < files.size(); f++) {
+			const String path = files[f];
+			if (!include_addons && path.begins_with("res://addons/")) {
+				continue;
+			}
+			Ref<FileAccess> file = FileAccess::open(path, FileAccess::READ);
+			if (file.is_null()) {
+				continue;
+			}
+			const PackedStringArray lines = file->get_as_utf8_string().split("\n");
+			files_scanned++;
+			for (int i = 0; i < lines.size(); i++) {
+				lines_scanned++;
+				const String &line = lines[i];
+				int from = 0;
+				while (true) {
+					const int at = line.find("is_action", from);
+					const int tscn_at = line.find("action = &\"", from);
+					if (at < 0 && tscn_at < 0) {
+						break;
+					}
+					const bool tscn_form = at < 0 || (tscn_at >= 0 && tscn_at < at);
+					const int cursor = tscn_form ? tscn_at + 10 : at + 9;
+					const String literal = _quoted_after(line, cursor);
+					from = MAX(at, tscn_at) + 1;
+					if (literal.is_empty() || uses.size() >= 512) {
+						continue;
+					}
+					ActionUse use;
+					use.name = literal;
+					use.file = path;
+					use.line = i + 1;
+					uses.push_back(use);
+				}
+			}
+		}
+		Array missing;
+		Array used;
+		HashSet<String> seen_used;
+		for (int i = 0; i < uses.size(); i++) {
+			if (!seen_used.has(uses[i].name)) {
+				seen_used.insert(uses[i].name);
+				Dictionary item;
+				item["name"] = uses[i].name;
+				item["defined"] = known.has(uses[i].name);
+				used.push_back(item);
+			}
+			if (known.has(uses[i].name) || missing.size() >= 200) {
+				continue;
+			}
+			Dictionary item;
+			item["name"] = uses[i].name;
+			item["file"] = uses[i].file;
+			item["line"] = uses[i].line;
+			item["reason"] = "code names this action but InputMap has no such action";
+			missing.push_back(item);
+		}
+		Array unused;
+		for (int i = 0; i < defined_names.size(); i++) {
+			// Built-in ui_* actions always exist and are never named in project
+			// code; only actions this project actually declares are worth
+			// reporting as unused.
+			const String action_name = String(defined_names[i]);
+			if (ProjectSettings::get_singleton() == nullptr ||
+					!ProjectSettings::get_singleton()->has_setting("input/" + action_name)) {
+				continue;
+			}
+			if (!seen_used.has(action_name)) {
+				unused.push_back(action_name);
+			}
+		}
+		Dictionary data;
+		data["missing"] = missing;
+		data["missing_count"] = missing.size();
+		data["used"] = used;
+		data["used_count"] = used.size();
+		data["defined"] = defined_names;
+		data["defined_count"] = defined_names.size();
+		data["unused"] = unused;
+		data["unused_count"] = unused.size();
+		data["files_scanned"] = files_scanned;
+		data["lines_scanned"] = lines_scanned;
+		if (!missing.is_empty()) {
+			data["fix"] = "Add the action with project.input action=set, or fix the name in the file named by each entry.";
+		}
+		return ToolResult::success(data);
 	}
 
 	if (action == "get") {

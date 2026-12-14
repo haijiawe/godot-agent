@@ -3,7 +3,7 @@ schema = 1
 
 [[tool]]
 name = "test.run"
-summary = "Run a GDScript test entry point and report passed, failed and failure details"
+summary = "Run tests and report passed, failed and failure details. action=detect reports which framework the project uses (GUT / GdUnit4 / plain script) and the exact CLI to launch; all=true runs every res:// test script that exposes func run(); otherwise one script one method is run in the editor process"
 capability = "editor.control"
 tier = "T3"
 thread = "main"
@@ -12,9 +12,22 @@ header = "debug/debug_tools.h"
 impl = "tool_test_run"
 
 [[tool.params]]
+name = "action"
+type = "string"
+default = "run"
+enum = ["run", "detect"]
+description = "detect reports the framework and runner command; run executes a test entry point"
+
+[[tool.params]]
+name = "all"
+type = "bool"
+default = false
+description = "run every discovered test script that exposes func run()"
+
+[[tool.params]]
 name = "path"
 type = "string"
-required = true
+description = "res:// script to run; required for action=run without all"
 
 [[tool.params]]
 name = "method"

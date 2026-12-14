@@ -3,7 +3,7 @@ schema = 1
 
 [[tool]]
 name = "localization.query"
-summary = "Read the current locale, registered translation resources and optional message keys"
+summary = "Read the current locale, registered translation resources and optional message keys; action=extract scans .gd/.tscn for tr()/atr()/tr_n() strings and reports which of them no translation covers and which existing messages nothing uses"
 capability = "resource.read"
 tier = "T1"
 thread = "main"
@@ -11,9 +11,22 @@ header = "localization/localization_tools.h"
 impl = "tool_localization_query"
 
 [[tool.params]]
+name = "action"
+type = "string"
+default = "summary"
+enum = ["summary", "extract"]
+description = "extract reports missing and unused translation keys"
+
+[[tool.params]]
 name = "include_messages"
 type = "bool"
 default = false
+
+[[tool.params]]
+name = "include_addons"
+type = "bool"
+default = false
+description = "for action=extract: also scan res://addons"
 
 [[tool]]
 name = "localization.mutate"

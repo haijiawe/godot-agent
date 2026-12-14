@@ -1,4 +1,4 @@
-#include "team_policy.h"
+﻿#include "team_policy.h"
 
 #include "core/agent_prompt.h"
 #include "core/error/error_macros.h"
@@ -472,6 +472,12 @@ bool TeamPolicy::_load_preset(const String &p_name, Vector<Role> &r_out, String 
 
 
 static String _builtin_role_standard(const String &p_name) {
+	if (p_name == "tools") {
+		return agent_prompt("交付一条能重复跑的命令：入口、参数、退出码、超时和日志位置都写清；管线改动先在干净工程复现一次；验收看命令输出和产物，不看描述。", "Deliver a command that can be run repeatedly: entry point, arguments, exit code, timeout, and log location are all explicit; reproduce a pipeline change on a clean project first; accept with command output and artifacts, not descriptions.");
+	}
+	if (p_name == "security") {
+		return agent_prompt("先说清影响面：谁能触发、能拿到什么、能改什么、怎么退回去；每条结论配复现命令和修复后的输出；许可与来源要原文证据，不用“应该没问题”结案。", "State the blast radius first: who can trigger it, what they can read, what they can change, and how to roll back; pair every conclusion with a repro command and post-fix output; licence and provenance need primary evidence, never a should-be-fine verdict.");
+	}
 	if (p_name == "orchestrator") {
 		return agent_prompt("派工单写清目标、输入、工具边界、交付物和验收命令；自己不越权改工程；最终用回读、构建或测试证据验收，不把成员自述当完成。", "Write the work order with goal, inputs, tool boundaries, deliverables, and acceptance commands; do not exceed your own authority to edit the project; accept only with read-back, build, or test evidence, not member self-reports.");
 	}
@@ -846,6 +852,8 @@ bool TeamPolicy::_load_game_preset(Vector<Role> &r_out) {
 		{ "curve", "", "curve.mutate" },
 		{ "project.autoload", "", "project.autoload" },
 		{ "project.plugin", "", "project.plugin" },
+		{ "verify", "", "image.compare,scene.validate" },
+		{ "memory", "", "memory.append" },
 		{ "logs.clear", "", "logs.clear" },
 		{ "debug", "", "debug.control,debug.state" },
 		{ "exclusive.agent", "orchestrator", "agent.cancel,agent.spawn,agent.team,agent.wait,task.cleanup" },
@@ -919,10 +927,10 @@ bool TeamPolicy::_load_game_preset(Vector<Role> &r_out) {
 	// bundles plus its exclusive bundles; no tool is repeated by hand.
 	add_job("orchestrator", TTR("Project Lead"), TTR("Project lead/BOSS: owns the user and delivery. Clarify goals, split scope, assign by role, approve writes, and do final acceptance; do simple read-only checks yourself and do not edit the project directly."), { "read.git",
 		"read.logs", "read.asset", "read.asset.import", "read.scene", "editor.open", "editor.context", "test.run", "playtest", "engine.build",
-		"exclusive.agent" });
+		"exclusive.agent", "verify", "memory" });
 	add_job("qa", TTR("QA"), TTR("QA: design and run functional/regression/gameplay cases, read logs and runtime state, reproduce issues with evidence; do not edit the project directly."), { "read.git", "read.logs", "read.asset",
 		"read.asset.import", "read.scene", "editor.context", "runtime.control", "runtime.capture", "runtime.stats",
-		"runtime.animation", "runtime.audio", "runtime.input", "test.run", "playtest", "logs.clear", "debug" });
+		"runtime.animation", "runtime.audio", "runtime.input", "test.run", "playtest", "logs.clear", "debug", "verify" });
 	add_job("performance", TTR("Performance & Compatibility"), TTR("Performance and compatibility: locate frame rate, CPU/GPU, memory, loading, and target-device bottlenecks; provide budgets, repro steps, and acceptance commands; read-only, no direct project edits."), { "read.git",
 		"read.logs", "read.asset", "read.scene", "editor.open", "runtime.control", "runtime.capture", "runtime.stats",
 		"runtime.animation", "runtime.audio", "runtime.input", "test.run", "playtest", "engine.classdb",
@@ -935,7 +943,7 @@ bool TeamPolicy::_load_game_preset(Vector<Role> &r_out) {
 		"localization" });
 	add_job("designer", TTR("Lead Designer"), TTR("Lead designer: owns system framework, gameplay rules, version scope, and design acceptance; split work to combat/numeric/level/narrative and maintain design data. System and mission design are folded into this role."), { "read.git",
 		"read.logs", "read.asset", "read.asset.import", "read.scene", "editor.open", "editor.selection", "editor.undo",
-		"write.asset", "write.workspace", "write.git", "playtest" });
+		"write.asset", "write.workspace", "write.git", "playtest", "memory" });
 	add_job("combat", TTR("Combat Designer"), TTR("Combat designer: skills, hit detection, damage, states, enemy/player behavior, and combat pacing; accept with runtime playtests and scripts; no art/UI."), { "read.git", "read.logs", "read.asset",
 		"read.asset.import", "read.scene", "read.animation", "editor.open", "editor.selection", "editor.undo",
 		"write.asset", "write.workspace", "write.git", "write.script", "write.scene", "runtime.control", "runtime.capture",
@@ -980,7 +988,7 @@ bool TeamPolicy::_load_game_preset(Vector<Role> &r_out) {
 	add_job("tech-art", TTR("Technical Artist"), TTR("Technical artist (TA): shaders, materials, particles, LOD, post-processing, and rendering budgets; accept with screenshots and performance data; no gameplay logic."), { "read.git", "read.logs",
 		"read.asset", "read.asset.import", "read.animation", "editor.open", "editor.selection", "editor.undo",
 		"write.asset", "runtime.capture", "runtime.stats", "engine.render", "asset.visual", "particles",
-		"mesh", "shader", "skeleton", "image.mutate", "canvas", "world", "exclusive.gi" });
+		"mesh", "shader", "skeleton", "image.mutate", "canvas", "world", "exclusive.gi", "verify" });
 	add_job("audio", TTR("Audio Designer"), TTR("Audio designer: audio buses, players, effects, and interaction triggers; verify mixing and triggers with runtime audio state; no arrangement logic."), { "read.git", "read.logs", "read.asset",
 		"read.asset.import", "read.scene", "read.animation", "editor.open", "editor.selection", "editor.undo",
 		"write.asset", "runtime.capture", "runtime.stats", "runtime.audio", "asset.import", "asset.release", "asset.delete",
@@ -995,7 +1003,7 @@ bool TeamPolicy::_load_game_preset(Vector<Role> &r_out) {
 		"write.workspace", "write.git", "write.script", "write.project", "write.scene", "runtime.control",
 		"runtime.capture", "runtime.stats", "runtime.animation", "runtime.audio", "runtime.input",
 		"test.run", "playtest", "engine.build", "engine.classdb", "engine.call", "scene.mutate", "project.autoload",
-		"project.plugin", "logs.clear", "debug" });
+		"project.plugin", "logs.clear", "debug", "verify", "memory" });
 	add_job("engine-dev", TTR("Engine & Graphics Developer"), TTR("Engine and graphics development: ClassDB, render pipeline, editor extensions, project config, build/reload, and low-level issues; no gameplay content."), { "read.git", "read.logs",
 		"read.asset", "read.scene", "editor.open", "editor.context", "editor.selection", "editor.undo", "write.workspace", "write.git",
 		"write.script", "write.project", "test.run", "engine.build", "engine.render", "engine.classdb", "engine.call",
@@ -1006,6 +1014,15 @@ bool TeamPolicy::_load_game_preset(Vector<Role> &r_out) {
 		"runtime.control", "runtime.capture", "runtime.stats", "runtime.animation", "runtime.audio",
 		"runtime.input", "test.run", "engine.classdb", "project.autoload", "project.plugin", "logs.clear",
 		"debug" });
+	add_job("tools", TTR("Tools & Pipeline Engineer"), TTR("Tools and pipeline engineer: editor plugins, import/build pipelines, asset validation, and the automation the rest of the team runs on; accept with a runnable command and its log, not a description."), { "read.git", "read.logs",
+		"read.asset", "read.asset.import", "read.scene", "editor.open", "editor.context", "editor.selection", "editor.undo",
+		"write.workspace", "write.git", "write.script", "write.project", "test.run", "engine.build",
+		"engine.classdb", "engine.call", "engine.settings", "project.autoload", "project.plugin",
+		"asset.import", "sandbox", "logs.clear", "debug", "verify", "memory" });
+	add_job("security", TTR("Security & Compliance Engineer"), TTR("Security and compliance engineer: secrets, permissions, sandbox boundaries, licence and asset provenance, and what may leave the machine; accept with evidence and a written blast radius, never with a promise."), { "read.git",
+		"read.logs", "read.asset", "read.asset.import", "read.scene", "editor.open", "editor.context",
+		"write.workspace", "write.script", "runtime.control", "runtime.stats", "test.run",
+		"engine.settings", "project.plugin", "sandbox", "logs.clear", "debug", "verify", "memory" });
 
 	return ok;
 }

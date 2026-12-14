@@ -1,0 +1,29 @@
+# memory.* 工具契约：设计记忆的追加写入。
+schema = 1
+
+# G414: `.agent/design.md|style.md|assets.toml|decisions.log` are injected into
+# every turn by AgentHost::design_memory, but nothing could write them: an agent
+# that learned why a decision was made had to overwrite the whole file, losing
+# the previous entry.
+[[tool]]
+name = "memory.append"
+summary = "Append one entry to the project design memory (.agent/design.md, style.md, assets.toml or decisions.log): timestamped, de-duplicated, staged through the review overlay like any other text write. These four files are injected into every turn, so this is how a decision survives the conversation that made it"
+capability = "workspace.write"
+tier = "T2"
+thread = "main"
+dry_run = true
+header = "memory_tools.h"
+impl = "tool_memory_append"
+
+[[tool.params]]
+name = "file"
+type = "string"
+required = true
+enum = ["design", "style", "assets", "decisions", "design.md", "style.md", "assets.toml", "decisions.log"]
+description = "which memory file to append to"
+
+[[tool.params]]
+name = "text"
+type = "string"
+required = true
+description = "one decision, convention or constraint, in the words the next session needs; repeated text is refused instead of appended twice"

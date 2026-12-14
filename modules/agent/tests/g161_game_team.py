@@ -106,6 +106,14 @@ ROLE_TOOLS = {
         ["script.run", "runtime.input"],
         ["scene.mutate"],
     ),
+    "tools": (
+        ["workspace.batch", "engine.build", "sandbox.probe"],
+        ["scene.mutate", "runtime.run"],
+    ),
+    "security": (
+        ["sandbox.status", "git.diff", "workspace.apply_patch"],
+        ["scene.mutate", "export.run"],
+    ),
 }
 
 ROLE_LABELS = {
@@ -131,6 +139,8 @@ ROLE_LABELS = {
     "godot": "Godot 游戏开发",
     "engine-dev": "引擎与图形渲染开发",
     "server": "服务端开发",
+    "tools": "工具与管线工程师",
+    "security": "安全与合规工程师",
 }
 
 EXPECTED_ROLES = [

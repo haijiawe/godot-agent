@@ -245,3 +245,34 @@ name = "include_unsaved"
 type = "bool"
 default = true
 description = "include the list of scenes with unsaved changes"
+
+# G414: nothing else resolves $Path / get_node / %Unique / [connection] against a
+# scene tree, so a rename broke scripts silently until the game ran.
+[[tool]]
+name = "scene.validate"
+summary = "Check that node paths in scripts and signal connections still resolve: `$Path`, get_node(\"...\"), %Unique and [connection] are resolved against each scene's node tree and every dead one is reported with file, line and the node it was resolved from. Static, does not run the game"
+capability = "scene.read"
+tier = "T1"
+parallel_safe = true
+thread = "main"
+header = "scene/scene_validate.h"
+impl = "tool_scene_validate"
+
+[[tool.params]]
+name = "path"
+type = "string"
+description = "One scene to check; empty checks every .tscn in the project"
+
+[[tool.params]]
+name = "limit"
+type = "int"
+default = 200
+min = 1
+max = 200
+description = "max violations reported"
+
+[[tool.params]]
+name = "include_addons"
+type = "bool"
+default = false
+description = "also check scenes under res://addons"

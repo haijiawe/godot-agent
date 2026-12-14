@@ -102,7 +102,7 @@ required = true
 
 [[tool]]
 name = "resource.import_settings"
-summary = "Import source files or scan the whole project (action=import), or read/change importer options in a source file's .import settings and optionally reimport it"
+summary = "Import source files or scan the whole project (action=import), or read/change importer options in a source file's .import settings and optionally reimport it. To poll a task use resource.import_status; to scan or reimport the whole project use resource.import_queue."
 capability = "resource.write"
 tier = "T2"
 thread = "main"
@@ -154,7 +154,7 @@ default = true
 
 [[tool]]
 name = "resource.import_status"
-summary = "Read the state of an import task created in this session"
+summary = "Read the state of an import task created in this session. Tasks come from resource.import_settings(action=import)."
 capability = "resource.read"
 tier = "T1"
 thread = "main"
@@ -169,7 +169,7 @@ required = true
 
 [[tool]]
 name = "resource.import_queue"
-summary = "Inspect resource scanning/import progress, invalid imports, trigger a scan, or reimport files"
+summary = "Inspect resource scanning/import progress, invalid imports, trigger a scan, or reimport files. Change importer options first with resource.import_settings; poll a task with resource.import_status."
 capability = "resource.write"
 tier = "T2"
 thread = "main"

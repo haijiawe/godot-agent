@@ -6,6 +6,7 @@
 #include "core/io/file_access.h"
 #include "core/io/resource_loader.h"
 #include "core/templates/hash_map.h"
+#include "core/templates/hash_set.h"
 #include "core/templates/list.h"
 
 namespace agent {
@@ -334,7 +335,156 @@ void report_references(const Vector<ReferenceHit> &p_hits, Array &r_out) {
 
 } // namespace
 
+// G414: "which files does nothing reference" could only be answered one asset at
+// a time, so a project's dead weight was invisible. This is one pass: collect
+// every res:// token in every text asset, then subtract.
+bool shippable_asset(const String &p_name) {
+	const String extension = p_name.get_extension().to_lower();
+	return extension == "png" || extension == "jpg" || extension == "jpeg" || extension == "webp" ||
+			extension == "svg" || extension == "ttf" || extension == "otf" || extension == "woff" ||
+			extension == "woff2" || extension == "wav" || extension == "ogg" || extension == "mp3" ||
+			extension == "tscn" || extension == "scn" || extension == "tres" || extension == "res" ||
+			extension == "gdshader" || extension == "glb" || extension == "gltf" || extension == "obj" ||
+			extension == "fbx" || extension == "material" || extension == "mesh" || extension == "anim";
+}
+
+void collect_all_assets(const String &p_dir, const String &p_root, Vector<String> &r_out, int p_depth = 0) {
+	if (p_depth > ASSET_MAX_DEPTH || r_out.size() >= ASSET_MAX_FILES) {
+		return;
+	}
+	Ref<DirAccess> dir = DirAccess::open(p_dir);
+	if (dir.is_null()) {
+		return;
+	}
+	dir->list_dir_begin();
+	String name = dir->get_next();
+	while (!name.is_empty() && r_out.size() < ASSET_MAX_FILES) {
+		if (name == "." || name == ".." || name.begins_with(".")) {
+			name = dir->get_next();
+			continue;
+		}
+		const String child = p_dir.path_join(name);
+		if (dir->current_is_dir()) {
+			if (!ignored_dir(name)) {
+				collect_all_assets(child, p_root, r_out, p_depth + 1);
+			}
+		} else if (shippable_asset(name)) {
+			r_out.push_back("res://" + relative_to_root(p_root, child));
+		}
+		name = dir->get_next();
+	}
+	dir->list_dir_end();
+}
+
+void collect_res_tokens(const String &p_text, HashSet<String> &r_out) {
+	int from = 0;
+	while (true) {
+		const int at = p_text.find("res://", from);
+		if (at < 0) {
+			break;
+		}
+		int cursor = at + 6;
+		const int length = p_text.length();
+		while (cursor < length) {
+			const char32_t ch = p_text[cursor];
+			const bool stop = ch == '"' || ch == '\'' || ch == '\n' || ch == ')' || ch == ']' ||
+					ch == ',' || ch == ' ' || ch == '\t' || ch == ';' || ch == '}';
+			if (stop) {
+				break;
+			}
+			cursor++;
+		}
+		const String token = p_text.substr(at, cursor - at);
+		if (token.length() > 6) {
+			r_out.insert(token);
+		}
+		from = cursor > at ? cursor : at + 6;
+	}
+}
+
+Dictionary scan_orphans(ToolContext &p_ctx) {
+	const int limit = CLAMP(p_ctx.args.has("limit") ? int(p_ctx.args["limit"]) : 200, 1, 500);
+	const String root = ProjectSettings::get_singleton()->globalize_path("res://");
+	Vector<String> text_files;
+	collect_text_files(root, String(), text_files);
+	HashSet<String> referenced;
+	for (int i = 0; i < text_files.size(); i++) {
+		Ref<FileAccess> file = FileAccess::open(text_files[i], FileAccess::READ);
+		if (file.is_null()) {
+			continue;
+		}
+		collect_res_tokens(file->get_as_utf8_string(), referenced);
+	}
+	// Entry points are roots by definition: nothing has to reference them.
+	if (ProjectSettings::get_singleton()->has_setting("application/run/main_scene")) {
+		referenced.insert(String(ProjectSettings::get_singleton()->get_setting("application/run/main_scene")));
+	}
+	if (ProjectSettings::get_singleton()->has_setting("application/config/icon")) {
+		referenced.insert(String(ProjectSettings::get_singleton()->get_setting("application/config/icon")));
+	}
+	const String autoload_prefix = "autoload/";
+	List<PropertyInfo> properties;
+	ProjectSettings::get_singleton()->get_property_list(&properties);
+	Array autoloads;
+	for (const PropertyInfo &info : properties) {
+		if (!String(info.name).begins_with(autoload_prefix)) {
+			continue;
+		}
+		const String value = String(ProjectSettings::get_singleton()->get_setting(info.name));
+		const String script = value.trim_prefix("*");
+		if (!script.is_empty()) {
+			referenced.insert(script);
+			autoloads.push_back(String(info.name).trim_prefix(autoload_prefix));
+		}
+	}
+
+	Vector<String> assets;
+	collect_all_assets(root, root, assets);
+	Array orphans;
+	int64_t orphan_bytes = 0;
+	for (int i = 0; i < assets.size(); i++) {
+		if (referenced.has(assets[i]) || orphans.size() >= limit) {
+			continue;
+		}
+		Dictionary item;
+		item["path"] = assets[i];
+		const String absolute = root.path_join(assets[i].trim_prefix("res://"));
+		Ref<FileAccess> file = FileAccess::open(absolute, FileAccess::READ);
+		const int64_t bytes = file.is_valid() ? int64_t(file->get_length()) : 0;
+		item["bytes"] = bytes;
+		orphan_bytes += bytes;
+		orphans.push_back(item);
+	}
+	for (int i = 0; i < orphans.size(); i++) {
+		for (int j = i + 1; j < orphans.size(); j++) {
+			if (int64_t(Dictionary(orphans[j]).get("bytes", 0)) > int64_t(Dictionary(orphans[i]).get("bytes", 0))) {
+				const Variant swap = orphans[i];
+				orphans[i] = orphans[j];
+				orphans[j] = swap;
+			}
+		}
+	}
+	Dictionary data;
+	data["action"] = "orphans";
+	data["assets_scanned"] = assets.size();
+	data["text_files_scanned"] = text_files.size();
+	data["referenced_paths"] = referenced.size();
+	data["orphans"] = orphans;
+	data["orphan_count"] = orphans.size();
+	data["orphan_bytes"] = orphan_bytes;
+	data["truncated"] = orphans.size() >= limit || assets.size() >= ASSET_MAX_FILES;
+	data["caveat"] = "A path built at runtime (string concatenation, a data file that is not text) is invisible to this scan: check an orphan with direction=users before deleting it.";
+	if (!orphans.is_empty()) {
+		data["fix"] = "Confirm with resource.references direction=users path=<orphan>, then resource.delete.";
+	}
+	return data;
+}
+
 ToolResult tool_resource_references(ToolContext &p_ctx) {
+	const String action = String(p_ctx.args.get("action", "query")).strip_edges().to_lower();
+	if (action == "orphans") {
+		return ToolResult::success(scan_orphans(p_ctx));
+	}
 	const String path = String(p_ctx.args.get("path", "")).strip_edges();
 	if (path.is_empty()) {
 		return asset_failure("precondition_failed", "path is required");

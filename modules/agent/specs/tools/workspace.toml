@@ -163,7 +163,7 @@ max = 1000000
 
 [[tool]]
 name = "workspace.write"
-summary = "Create or replace a UTF-8 project file through the session review overlay; a simple path + content alternative to unified diff for new files"
+summary = "Create or replace a UTF-8 project file through the session review overlay; a simple path + content alternative to unified diff for new files. For a local edit prefer workspace.apply_patch; for several files at once use workspace.batch."
 capability = "workspace.write"
 tier = "T2"
 thread = "main"
@@ -202,7 +202,7 @@ description = "Create missing parent directories for direct writes"
 # tools are that way out, and they are the exact API the review buttons call.
 [[tool]]
 name = "changes.keep"
-summary = "Write the session's staged files (workspace.write / apply_patch / scene.save) into the project; the tool form of the review panel's 保留 button"
+summary = "Write the session's staged files (workspace.write / apply_patch / scene.save) into the project; the tool form of the review panel's 保留 button. Decision order when undoing: not kept yet -> changes.revert; kept and committed -> git.restore; a manual slip in the editor -> editor.undo."
 capability = "workspace.write"
 tier = "T2"
 thread = "main"
@@ -213,7 +213,7 @@ impl = "tool_changes_keep"
 
 [[tool]]
 name = "changes.revert"
-summary = "Discard the session's staged files and restore what the project files held before this session staged them"
+summary = "Discard the session's staged files and restore what the project files held before this session staged them. Decision order when undoing: not kept yet -> changes.revert; kept and committed -> git.restore; a manual slip in the editor -> editor.undo."
 capability = "workspace.write"
 tier = "T2"
 thread = "main"

@@ -33,6 +33,8 @@ const ROLE_LABELS := {
 	"godot": "Godot 游戏开发",
 	"engine-dev": "引擎与图形渲染开发",
 	"server": "服务端开发",
+	"tools": "工具与管线工程师",
+	"security": "安全与合规工程师",
 }
 
 const ROLE_MATRIX := {
@@ -58,6 +60,8 @@ const ROLE_MATRIX := {
 	"godot": [["script.run", "engine.build", "scene.mutate", "scene.create", "scene.save", "scene.open"], ["audio.mutate"]],
 	"engine-dev": [["engine.build", "project.input"], ["scene.mutate"]],
 	"server": [["script.run", "runtime.input"], ["scene.mutate"]],
+	"tools": [["workspace.batch", "engine.build", "sandbox.probe"], ["scene.mutate", "runtime.run"]],
+	"security": [["sandbox.status", "git.diff", "workspace.apply_patch"], ["scene.mutate", "export.run"]],
 }
 
 
@@ -215,6 +219,7 @@ func _run() -> void:
 		"art", "concept", "model-3d", "environment", "ui",
 		"animation", "vfx", "tech-art", "audio",
 		"program-lead", "godot", "engine-dev", "server",
+		"tools", "security",
 	]
 	_check(int(policy.get("role_count", 0)) == expected_roles.size(), "policy_role_count", policy)
 	var role_names: Array = []
@@ -260,7 +265,7 @@ func _run() -> void:
 	_check(String(roster.get("lead_role", "")) == "orchestrator", "roster_lead_role", roster)
 	var lead: Dictionary = roster.get("lead", {})
 	_check(String(lead.get("label", "")) == "项目负责人", "roster_lead_label", lead)
-	_check(int(roster.get("member_count", 0)) == 22, "roster_member_count", roster)
+	_check(int(roster.get("member_count", 0)) == 24, "roster_member_count", roster)
 	var member_names: Array = []
 	var member_labels_ok := true
 	for member in roster.get("members", []):
@@ -278,10 +283,10 @@ func _run() -> void:
 
 	var roster_tool := _call_team(host, {"action": "roster"})
 	_check(String(roster_tool.get("team_name", "")) == "游戏研发团队", "team_tool_roster", roster_tool)
-	_check(int(roster_tool.get("member_count", 0)) == 22, "team_tool_member_count", roster_tool)
+	_check(int(roster_tool.get("member_count", 0)) == 24, "team_tool_member_count", roster_tool)
 
 	var catalog_tool := _call_team(host, {"action": "catalog"})
-	_check(int(catalog_tool.get("member_count", 0)) == 22, "team_tool_catalog_count", catalog_tool)
+	_check(int(catalog_tool.get("member_count", 0)) == 24, "team_tool_catalog_count", catalog_tool)
 	var catalog_job: Dictionary = {}
 	for item in catalog_tool.get("members", []):
 		if typeof(item) == TYPE_DICTIONARY and String(item.get("name", "")) == "designer":
@@ -327,6 +332,7 @@ func _run() -> void:
 		"art", "concept", "model-3d", "environment", "ui",
 		"animation", "vfx", "tech-art", "audio",
 		"program-lead", "godot", "engine-dev", "server",
+		"tools", "security",
 	]
 	var spawn_tasks: Array = []
 	for role in spawn_roles:
@@ -376,7 +382,7 @@ func _run() -> void:
 
 	var team_report: Dictionary = host.llm_team_report(probe_chat_id)
 	_check(bool(team_report.get("ok", false)), "team_report_ok", team_report)
-	_check(int(team_report.get("member_count", 0)) == 22, "team_report_member_count", team_report)
+	_check(int(team_report.get("member_count", 0)) == 24, "team_report_member_count", team_report)
 	var report_text := String(team_report.get("report", ""))
 	var report_contains_all := true
 	for tag in report_names:
@@ -418,7 +424,7 @@ func _run() -> void:
 	_check(roster_label != null and roster_label.text.contains("游戏研发团队"), "workbench_roster_team", roster_label.text if roster_label != null else "")
 	_check(roster_label != null and roster_label.text.contains("项目负责人"), "workbench_roster_lead_chinese", roster_label.text if roster_label != null else "")
 	var roster_cards := _find_control(EditorInterface.get_base_control(), "AgentsRosterCards") as GridContainer
-	_check(roster_cards != null and roster_cards.get_child_count() == 23, "workbench_roster_cards", str(roster_cards.get_child_count()) if roster_cards != null else "missing")
+	_check(roster_cards != null and roster_cards.get_child_count() == 25, "workbench_roster_cards", str(roster_cards.get_child_count()) if roster_cards != null else "missing")
 	var designer_card_ok := false
 	var designer_detail := ""
 	if roster_cards != null:
@@ -474,7 +480,7 @@ func _run() -> void:
 	var role_select := _find_control(EditorInterface.get_base_control(), "ChatRoleSelect") as OptionButton
 	_check(role_select != null, "workbench_role_select_present")
 	if role_select != null:
-		_check(role_select.get_item_count() == 23, "workbench_role_count", role_select.get_item_count())
+		_check(role_select.get_item_count() == 25, "workbench_role_count", role_select.get_item_count())
 		var raw_ids_exposed := false
 		var chinese_labels_exposed := false
 		for i in range(role_select.get_item_count()):

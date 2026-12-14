@@ -3,7 +3,7 @@ schema = 1
 
 [[tool]]
 name = "git.checkpoint"
-summary = "Snapshot agent-changed files into a Git checkpoint ref"
+summary = "Snapshot agent-changed files into a Git checkpoint ref. Session staging is changes.keep/changes.revert; a slip inside the editor is editor.undo."
 capability = "git.write"
 tier = "T2"
 thread = "main"
@@ -23,7 +23,7 @@ default = []
 
 [[tool]]
 name = "git.restore"
-summary = "Restore files from an agent Git checkpoint"
+summary = "Restore files from an agent Git checkpoint. Session staging is changes.keep/changes.revert; a slip inside the editor is editor.undo."
 capability = "git.write"
 tier = "T2"
 thread = "main"

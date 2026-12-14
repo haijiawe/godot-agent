@@ -128,7 +128,7 @@ max = 64
 
 [[tool]]
 name = "physics.mutate"
-summary = "Batch-set collision layers, masks or shape disabled flags through one UndoRedo action"
+summary = "Batch-set collision layers, masks or shape disabled flags through one UndoRedo action. Generic writes work through scene.mutate; this tool only sets collision layers, masks and shape disabled flags."
 capability = "scene.write"
 tier = "T2"
 thread = "main"
@@ -143,7 +143,7 @@ required = true
 
 [[tool]]
 name = "world.query"
-summary = "Read WorldEnvironment and Light3D properties in the edited scene"
+summary = "Read WorldEnvironment and Light3D properties in the edited scene. Generic reads work through scene.query on the same nodes."
 capability = "scene.read"
 tier = "T1"
 thread = "main"
@@ -152,7 +152,7 @@ impl = "tool_world_query"
 
 [[tool]]
 name = "world.mutate"
-summary = "Batch-edit environment resources or light properties through one UndoRedo action"
+summary = "Batch-edit environment resources or light properties through one UndoRedo action. Generic writes work through scene.mutate; this tool only batches environment and light fields."
 capability = "scene.write"
 tier = "T2"
 thread = "main"
@@ -167,7 +167,7 @@ required = true
 
 [[tool]]
 name = "particles.query"
-summary = "List GPUParticles2D/3D and CPUParticles2D/3D nodes with emission settings"
+summary = "List GPUParticles2D/3D and CPUParticles2D/3D nodes with emission settings. Generic reads work through scene.query; this tool summarises emission settings in one call."
 capability = "scene.read"
 tier = "T1"
 thread = "main"
@@ -176,7 +176,7 @@ impl = "tool_particles_query"
 
 [[tool]]
 name = "particles.mutate"
-summary = "Batch-edit particle node properties through one UndoRedo action"
+summary = "Batch-edit particle node properties through one UndoRedo action. Generic writes work through scene.mutate; this tool only batches emission and process material fields."
 capability = "scene.write"
 tier = "T2"
 thread = "main"

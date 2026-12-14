@@ -111,7 +111,7 @@ func _run() -> void:
 
 	var policy: Dictionary = host.team_policy()
 	_check(bool(policy.get("valid", false)), "policy_valid", policy)
-	_check(int(policy.get("role_count", 0)) == 23, "policy_role_count", policy)
+	_check(int(policy.get("role_count", 0)) == 25, "policy_role_count", policy)
 
 	# Layered policy metadata: shared baseline, bundle refs and exclusive owner
 	# tools must survive into team.roles, not only into the static C++ table.

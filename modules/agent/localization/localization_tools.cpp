@@ -2,10 +2,14 @@
 
 #include "agent_host.h"
 #include "core/config/project_settings.h"
+#include "core/io/dir_access.h"
+#include "core/io/file_access.h"
 #include "core/io/resource_loader.h"
 #include "core/io/resource_saver.h"
 #include "core/string/translation.h"
 #include "core/string/translation_server.h"
+#include "core/templates/hash_set.h"
+#include "core/templates/vector.h"
 
 namespace agent {
 
@@ -64,10 +68,186 @@ Dictionary translation_summary(const Ref<Translation> &p_translation, const Stri
 	return item;
 }
 
+// G414: `localization.mutate` can write messages but nothing could find the
+// strings the project actually asks to be translated, so a missing entry was
+// invisible until a player saw the raw key.
+struct SourceString {
+	String text;
+	String file;
+	int line = 0;
+};
+
+void collect_source_files(const String &p_dir, Vector<String> &r_out, int p_limit) {
+	if (int(r_out.size()) >= p_limit) {
+		return;
+	}
+	Ref<DirAccess> dir = DirAccess::open(p_dir);
+	if (dir.is_null()) {
+		return;
+	}
+	dir->list_dir_begin();
+	String entry = dir->get_next();
+	while (!entry.is_empty() && int(r_out.size()) < p_limit) {
+		if (entry.begins_with(".")) {
+			entry = dir->get_next();
+			continue;
+		}
+		const String full = p_dir.path_join(entry);
+		if (dir->current_is_dir()) {
+			collect_source_files(full, r_out, p_limit);
+		} else {
+			const String extension = entry.get_extension().to_lower();
+			if (extension == "gd" || extension == "tscn") {
+				r_out.push_back(full);
+			}
+		}
+		entry = dir->get_next();
+	}
+	dir->list_dir_end();
+}
+
+String literal_after(const String &p_line, int p_from) {
+	const int quote = p_line.find("\"", p_from);
+	if (quote < 0) {
+		return String();
+	}
+	const int close = p_line.find("\"", quote + 1);
+	if (close < 0) {
+		return String();
+	}
+	return p_line.substr(quote + 1, close - quote - 1);
+}
+
+void scan_translatable(const String &p_path, const String &p_text, Vector<SourceString> &r_out) {
+	const PackedStringArray lines = p_text.split("\n");
+	// Ordered longest-first so `tr_n(` is matched as a plural call instead of
+	// being read as `tr(` followed by junk.
+	const char *needles[] = { "tr_n(", "atr_n(", "tr(", "atr(", nullptr };
+	for (int i = 0; i < lines.size(); i++) {
+		const String &line = lines[i];
+		if (line.strip_edges().begins_with("#")) {
+			continue;
+		}
+		for (int n = 0; needles[n] != nullptr; n++) {
+			const String needle = String::utf8(needles[n]);
+			const bool plural = needle.contains("_n(");
+			int from = 0;
+			while (r_out.size() < 4000) {
+				const int at = line.find(needle, from);
+				if (at < 0) {
+					break;
+				}
+				from = at + needle.length();
+				if (at > 0) {
+					const char32_t before = line[at - 1];
+					if ((before >= 'a' && before <= 'z') || (before >= 'A' && before <= 'Z') || before == '_') {
+						continue;
+					}
+				}
+				const int cursor = at + needle.length();
+				const String literal = literal_after(line, cursor);
+				if (literal.is_empty()) {
+					continue;
+				}
+				SourceString item;
+				item.text = literal;
+				item.file = p_path;
+				item.line = i + 1;
+				r_out.push_back(item);
+				if (!plural) {
+					continue;
+				}
+				const int comma = line.find(",", cursor);
+				if (comma < 0) {
+					continue;
+				}
+				const String second = literal_after(line, comma);
+				if (!second.is_empty() && second != literal) {
+					SourceString extra;
+					extra.text = second;
+					extra.file = p_path;
+					extra.line = i + 1;
+					r_out.push_back(extra);
+				}
+			}
+		}
+	}
+}
+
 } // namespace
 
 ToolResult tool_localization_query(ToolContext &p_ctx) {
 	TranslationServer *server = TranslationServer::get_singleton();
+	const String action = String(p_ctx.args.get("action", "summary")).strip_edges().to_lower();
+	const PackedStringArray paths = translation_paths();
+	if (action == "extract") {
+		const bool include_addons = p_ctx.args.has("include_addons") && bool(p_ctx.args["include_addons"]);
+		Vector<String> files;
+		collect_source_files("res://", files, 2000);
+		Vector<SourceString> strings;
+		int files_scanned = 0;
+		for (int i = 0; i < files.size(); i++) {
+			if (!include_addons && files[i].begins_with("res://addons/")) {
+				continue;
+			}
+			Ref<FileAccess> file = FileAccess::open(files[i], FileAccess::READ);
+			if (file.is_null()) {
+				continue;
+			}
+			files_scanned++;
+			scan_translatable(files[i], file->get_as_utf8_string(), strings);
+		}
+		HashSet<String> known;
+		int resources = 0;
+		for (int i = 0; i < paths.size(); i++) {
+			const Ref<Translation> translation = ResourceLoader::load(paths[i], "Translation");
+			if (translation.is_null()) {
+				continue;
+			}
+			resources++;
+			List<StringName> messages;
+			translation->get_message_list(&messages);
+			for (const StringName &message : messages) {
+				known.insert(String(message));
+			}
+		}
+		Array missing;
+		HashSet<String> seen_missing;
+		HashSet<String> used;
+		for (int i = 0; i < strings.size(); i++) {
+			used.insert(strings[i].text);
+			if (known.has(strings[i].text) || seen_missing.has(strings[i].text) || missing.size() >= 200) {
+				continue;
+			}
+			seen_missing.insert(strings[i].text);
+			Dictionary item;
+			item["text"] = strings[i].text;
+			item["file"] = strings[i].file;
+			item["line"] = strings[i].line;
+			missing.push_back(item);
+		}
+		Array unused;
+		for (const String &message : known) {
+			if (!used.has(message) && unused.size() < 200) {
+				unused.push_back(message);
+			}
+		}
+		Dictionary data;
+		data["action"] = "extract";
+		data["source_strings"] = strings.size();
+		data["unique_strings"] = used.size();
+		data["known_messages"] = known.size();
+		data["translation_resources"] = resources;
+		data["missing"] = missing;
+		data["missing_count"] = missing.size();
+		data["unused"] = unused;
+		data["unused_count"] = unused.size();
+		data["files_scanned"] = files_scanned;
+		if (paths.is_empty()) {
+			data["hint"] = "No translation resources are registered, so every string counts as missing: add one with localization.mutate translation.add first.";
+		}
+		return ToolResult::success(data);
+	}
 	Dictionary data;
 	data["locale"] = server != nullptr ? server->get_locale() : String();
 	Array locales;
@@ -78,7 +258,6 @@ ToolResult tool_localization_query(ToolContext &p_ctx) {
 		}
 	}
 	data["loaded_locales"] = locales;
-	const PackedStringArray paths = translation_paths();
 	Array translations;
 	for (int i = 0; i < paths.size(); i++) {
 		const String path = paths[i];

@@ -22,10 +22,12 @@
 #include "market/market_tools.h"
 #include "material/material_tools.h"
 #include "material/shader_tools.h"
+#include "memory_tools.h"
 #include "net/net_fetch.h"
 #include "playbook/playbook_tools.h"
 #include "project/project_tools.h"
 #include "resource/canvas_tools.h"
+#include "resource/image_compare.h"
 #include "resource/resource_mutate_tools.h"
 #include "resource/resource_tools.h"
 #include "runtime/runtime_tools.h"
@@ -37,6 +39,7 @@
 #include "scene/scene_query.h"
 #include "scene/scene_save.h"
 #include "scene/scene_signal.h"
+#include "scene/scene_validate.h"
 #include "scene/skeleton_tools.h"
 #include "schedule/schedule_tools.h"
 #include "script/script_tools.h"
@@ -279,7 +282,7 @@ void register_g0_tools(ToolRegistry &r_registry) {
 	{
 		ToolDef def;
 		def.name = "image.mutate";
-		def.summary = "Create, inspect, draw on, preview or save an Image resource (strokes, shapes, pixels, fill, resize, PNG/JPG/WebP)";
+		def.summary = "Create, inspect, draw on, preview or save an Image resource (strokes, shapes, pixels, fill, resize, PNG/JPG/WebP). Drawing with layers, text and compositing belongs to canvas.*: this tool works on existing images (pixels, format, mipmaps, crop, resize).";
 		def.capability = "resource.write";
 		def.tier = "T2";
 		def.dry_run = true;
@@ -398,13 +401,15 @@ void register_g0_tools(ToolRegistry &r_registry) {
 	{
 		ToolDef def;
 		def.name = "resource.references";
-		def.summary = "List text assets that reference a resource path, or walk a resource's forward dependencies";
+		def.summary = "List text assets that reference a resource path, walk a resource's forward dependencies, or with action=orphans scan the whole project for assets nothing references (the ones that only bloat the export)";
 		def.capability = "resource.read";
 		def.tier = "T1";
 		def.thread = "main";
 		def.params = {
-			ParamSpec("path", ParamType::STRING, true),
+			ParamSpec("action", ParamType::STRING, false).with_default("query").with_description("query needs path; orphans scans every project file and needs no path").with_enum({ "query", "orphans" }),
+			ParamSpec("path", ParamType::STRING, false).with_description("required for action=query; ignored for action=orphans"),
 			ParamSpec("direction", ParamType::STRING, false).with_default("users").with_description("users lists assets that reference path; dependencies walks resources referenced by path").with_enum({ "users", "dependencies" }),
+			ParamSpec("limit", ParamType::INT, false).with_default(200).with_range(1, 500).with_description("max orphans reported"),
 			ParamSpec("recursive", ParamType::BOOL, false).with_default(false),
 			ParamSpec("depth", ParamType::INT, false).with_default(1).with_range(1, 8),
 		};
@@ -467,6 +472,26 @@ void register_g0_tools(ToolRegistry &r_registry) {
 			ParamSpec("max_size", ParamType::INT, false).with_default(384).with_range(64, 1024),
 		};
 		def.fn = tool_image_generate;
+		r_registry.add(def);
+	}
+	{
+		ToolDef def;
+		def.name = "image.compare";
+		def.summary = "Compare two images pixel by pixel: returns diff ratio, mean channel delta, the bounding box of the change, the busiest grid regions and optionally a PNG with the differences marked in magenta; pixels that exist in only one image count as different, so a resize cannot pass as unchanged";
+		def.capability = "resource.read";
+		def.tier = "T1";
+		def.parallel_safe = true;
+		def.thread = "main";
+		def.params = {
+			ParamSpec("a", ParamType::STRING, true).with_description("baseline image path (res:// or user://)"),
+			ParamSpec("b", ParamType::STRING, true).with_description("candidate image path (res:// or user://)"),
+			ParamSpec("tolerance", ParamType::FLOAT, false).with_default(0.02f).with_description("per-channel tolerance 0..1; a pixel differs when its largest channel delta exceeds tolerance*255"),
+			ParamSpec("grid", ParamType::INT, false).with_default(8).with_range(1, 32).with_description("regions are reported per grid cell of this size"),
+			ParamSpec("max_regions", ParamType::INT, false).with_default(5).with_range(1, 32),
+			ParamSpec("output", ParamType::STRING, false).with_description("optional .png path for the diff image"),
+			ParamSpec("overwrite", ParamType::BOOL, false).with_default(false),
+		};
+		def.fn = tool_image_compare;
 		r_registry.add(def);
 	}
 	{
@@ -652,13 +677,15 @@ void register_g0_tools(ToolRegistry &r_registry) {
 	{
 		ToolDef def;
 		def.name = "test.run";
-		def.summary = "Run a GDScript test entry point and report passed, failed and failure details";
+		def.summary = "Run tests and report passed, failed and failure details. action=detect reports which framework the project uses (GUT / GdUnit4 / plain script) and the exact CLI to launch; all=true runs every res:// test script that exposes func run(); otherwise one script one method is run in the editor process";
 		def.capability = "editor.control";
 		def.tier = "T3";
 		def.editor_only = true;
 		def.thread = "main";
 		def.params = {
-			ParamSpec("path", ParamType::STRING, true),
+			ParamSpec("action", ParamType::STRING, false).with_default("run").with_description("detect reports the framework and runner command; run executes a test entry point").with_enum({ "run", "detect" }),
+			ParamSpec("all", ParamType::BOOL, false).with_default(false).with_description("run every discovered test script that exposes func run()"),
+			ParamSpec("path", ParamType::STRING, false).with_description("res:// script to run; required for action=run without all"),
 			ParamSpec("method", ParamType::STRING, false).with_default("run"),
 			ParamSpec("args", ParamType::ARRAY, false).with_default(Array()),
 		};
@@ -881,7 +908,7 @@ void register_g0_tools(ToolRegistry &r_registry) {
 	{
 		ToolDef def;
 		def.name = "editor.run_state";
-		def.summary = "Read whether the editor is playing a scene, start a scene, or stop the running scene";
+		def.summary = "Read whether the editor is playing a scene, start a scene, or stop the running scene. A run you can drive (input, capture, live objects) is runtime.run; this one only reflects or drives the editor's own play state.";
 		def.capability = "editor.control";
 		def.tier = "T2";
 		def.dry_run = true;
@@ -953,7 +980,7 @@ void register_g0_tools(ToolRegistry &r_registry) {
 	{
 		ToolDef def;
 		def.name = "engine.call";
-		def.summary = "Instantiate a ClassDB class, optionally set properties, and call one method";
+		def.summary = "Instantiate a ClassDB class, optionally set properties, and call one method. For a static method on a non-instantiable class prefer engine.static; for multi-statement work use engine.expression.";
 		def.capability = "editor.control";
 		def.tier = "T3";
 		def.dry_run = true;
@@ -990,7 +1017,7 @@ void register_g0_tools(ToolRegistry &r_registry) {
 	{
 		ToolDef def;
 		def.name = "engine.static";
-		def.summary = "Call a static ClassDB method without instantiating the class: reaches Geometry2D, ResourceUID and other class-level helpers";
+		def.summary = "Call a static ClassDB method without instantiating the class: reaches Geometry2D, ResourceUID and other class-level helpers. Prefer engine.call when you also need to set properties or keep the instance.";
 		def.capability = "editor.control";
 		def.tier = "T3";
 		def.dry_run = true;
@@ -1008,7 +1035,7 @@ void register_g0_tools(ToolRegistry &r_registry) {
 	{
 		ToolDef def;
 		def.name = "engine.object";
-		def.summary = "Create, attach, inspect, read, write, call and release persistent engine objects (nodes, resources, editor and server singletons); every handle-taking action also accepts name/path and resolves first";
+		def.summary = "Create, attach, inspect, read, write, call and release persistent engine objects (nodes, resources, editor and server singletons); every handle-taking action also accepts name/path and resolves first. For resources that live in files use resource.query/resource.mutate/resource.save; kind=resource here is for live objects with no file behind them.";
 		def.capability = "editor.control";
 		def.tier = "T3";
 		def.dry_run = true;
@@ -1215,7 +1242,7 @@ void register_g0_tools(ToolRegistry &r_registry) {
 	{
 		ToolDef def;
 		def.name = "git.checkpoint";
-		def.summary = "Snapshot agent-changed files into a Git checkpoint ref";
+		def.summary = "Snapshot agent-changed files into a Git checkpoint ref. Session staging is changes.keep/changes.revert; a slip inside the editor is editor.undo.";
 		def.capability = "git.write";
 		def.tier = "T2";
 		def.dry_run = true;
@@ -1230,7 +1257,7 @@ void register_g0_tools(ToolRegistry &r_registry) {
 	{
 		ToolDef def;
 		def.name = "git.restore";
-		def.summary = "Restore files from an agent Git checkpoint";
+		def.summary = "Restore files from an agent Git checkpoint. Session staging is changes.keep/changes.revert; a slip inside the editor is editor.undo.";
 		def.capability = "git.write";
 		def.tier = "T2";
 		def.dry_run = true;
@@ -1342,12 +1369,14 @@ void register_g0_tools(ToolRegistry &r_registry) {
 	{
 		ToolDef def;
 		def.name = "localization.query";
-		def.summary = "Read the current locale, registered translation resources and optional message keys";
+		def.summary = "Read the current locale, registered translation resources and optional message keys; action=extract scans .gd/.tscn for tr()/atr()/tr_n() strings and reports which of them no translation covers and which existing messages nothing uses";
 		def.capability = "resource.read";
 		def.tier = "T1";
 		def.thread = "main";
 		def.params = {
+			ParamSpec("action", ParamType::STRING, false).with_default("summary").with_description("extract reports missing and unused translation keys").with_enum({ "summary", "extract" }),
 			ParamSpec("include_messages", ParamType::BOOL, false).with_default(false),
+			ParamSpec("include_addons", ParamType::BOOL, false).with_default(false).with_description("for action=extract: also scan res://addons"),
 		};
 		def.fn = tool_localization_query;
 		r_registry.add(def);
@@ -1501,6 +1530,21 @@ void register_g0_tools(ToolRegistry &r_registry) {
 	}
 	{
 		ToolDef def;
+		def.name = "memory.append";
+		def.summary = "Append one entry to the project design memory (.agent/design.md, style.md, assets.toml or decisions.log): timestamped, de-duplicated, staged through the review overlay like any other text write. These four files are injected into every turn, so this is how a decision survives the conversation that made it";
+		def.capability = "workspace.write";
+		def.tier = "T2";
+		def.dry_run = true;
+		def.thread = "main";
+		def.params = {
+			ParamSpec("file", ParamType::STRING, true).with_description("which memory file to append to").with_enum({ "design", "style", "assets", "decisions", "design.md", "style.md", "assets.toml", "decisions.log" }),
+			ParamSpec("text", ParamType::STRING, true).with_description("one decision, convention or constraint, in the words the next session needs; repeated text is refused instead of appended twice"),
+		};
+		def.fn = tool_memory_append;
+		r_registry.add(def);
+	}
+	{
+		ToolDef def;
 		def.name = "net.fetch";
 		def.summary = "GET an http(s) URL and return readable text: HTML is reduced to plain text, JSON is passed through, redirects are followed up to 5 hops";
 		def.capability = "net.read";
@@ -1579,7 +1623,7 @@ void register_g0_tools(ToolRegistry &r_registry) {
 	{
 		ToolDef def;
 		def.name = "project.setting";
-		def.summary = "Set or erase a project setting in project.godot; action=create bootstraps a minimal Godot project at a new path";
+		def.summary = "Set or erase a project setting in project.godot; action=create bootstraps a minimal Godot project at a new path. Reads and writes of existing keys are also available through engine.settings(scope=project); use this tool to bootstrap a project or when you want its response shape.";
 		def.capability = "editor.control";
 		def.tier = "T2";
 		def.dry_run = true;
@@ -1795,7 +1839,7 @@ void register_g0_tools(ToolRegistry &r_registry) {
 	{
 		ToolDef def;
 		def.name = "resource.import_settings";
-		def.summary = "Import source files or scan the whole project (action=import), or read/change importer options in a source file's .import settings and optionally reimport it";
+		def.summary = "Import source files or scan the whole project (action=import), or read/change importer options in a source file's .import settings and optionally reimport it. To poll a task use resource.import_status; to scan or reimport the whole project use resource.import_queue.";
 		def.capability = "resource.write";
 		def.tier = "T2";
 		def.dry_run = true;
@@ -1817,7 +1861,7 @@ void register_g0_tools(ToolRegistry &r_registry) {
 	{
 		ToolDef def;
 		def.name = "resource.import_status";
-		def.summary = "Read the state of an import task created in this session";
+		def.summary = "Read the state of an import task created in this session. Tasks come from resource.import_settings(action=import).";
 		def.capability = "resource.read";
 		def.tier = "T1";
 		def.editor_only = true;
@@ -1831,7 +1875,7 @@ void register_g0_tools(ToolRegistry &r_registry) {
 	{
 		ToolDef def;
 		def.name = "resource.import_queue";
-		def.summary = "Inspect resource scanning/import progress, invalid imports, trigger a scan, or reimport files";
+		def.summary = "Inspect resource scanning/import progress, invalid imports, trigger a scan, or reimport files. Change importer options first with resource.import_settings; poll a task with resource.import_status.";
 		def.capability = "resource.write";
 		def.tier = "T2";
 		def.dry_run = true;
@@ -2433,6 +2477,22 @@ void register_g0_tools(ToolRegistry &r_registry) {
 	}
 	{
 		ToolDef def;
+		def.name = "scene.validate";
+		def.summary = "Check that node paths in scripts and signal connections still resolve: `$Path`, get_node(\"...\"), %Unique and [connection] are resolved against each scene's node tree and every dead one is reported with file, line and the node it was resolved from. Static, does not run the game";
+		def.capability = "scene.read";
+		def.tier = "T1";
+		def.parallel_safe = true;
+		def.thread = "main";
+		def.params = {
+			ParamSpec("path", ParamType::STRING, false).with_description("One scene to check; empty checks every .tscn in the project"),
+			ParamSpec("limit", ParamType::INT, false).with_default(200).with_range(1, 200).with_description("max violations reported"),
+			ParamSpec("include_addons", ParamType::BOOL, false).with_default(false).with_description("also check scenes under res://addons"),
+		};
+		def.fn = tool_scene_validate;
+		r_registry.add(def);
+	}
+	{
+		ToolDef def;
 		def.name = "schedule.add";
 		def.summary = "Create a recurring task from an RFC 5545 subset rule; when it comes due the host delivers its prompt as a user turn. Supported parts: FREQ (SECONDLY..YEARLY), INTERVAL, BYDAY (plain MO..SU, no ordinals), BYHOUR, BYMINUTE, COUNT, UNTIL. The start instant itself is never delivered";
 		def.capability = "task.write";
@@ -2903,7 +2963,7 @@ void register_g0_tools(ToolRegistry &r_registry) {
 	{
 		ToolDef def;
 		def.name = "video.query";
-		def.summary = "Read a VideoStreamPlayer in the edited scene: stream path, autoplay, loop, volume, bus, speed and playback state";
+		def.summary = "Read a VideoStreamPlayer in the edited scene: stream path, autoplay, loop, volume, bus, speed and playback state. Generic property reads on the same node work through scene.query; this tool is the one-call view of a VideoStreamPlayer.";
 		def.capability = "scene.read";
 		def.tier = "T1";
 		def.thread = "main";
@@ -2916,7 +2976,7 @@ void register_g0_tools(ToolRegistry &r_registry) {
 	{
 		ToolDef def;
 		def.name = "video.mutate";
-		def.summary = "Set the stream and playback properties of a VideoStreamPlayer: autoplay, loop, volume, paused, speed, expand and bus";
+		def.summary = "Set the stream and playback properties of a VideoStreamPlayer: autoplay, loop, volume, paused, speed, expand and bus. Generic property writes on the same node work through scene.mutate; this tool only covers stream and playback fields.";
 		def.capability = "scene.write";
 		def.tier = "T2";
 		def.undo = true;
@@ -2999,7 +3059,7 @@ void register_g0_tools(ToolRegistry &r_registry) {
 	{
 		ToolDef def;
 		def.name = "workspace.write";
-		def.summary = "Create or replace a UTF-8 project file through the session review overlay; a simple path + content alternative to unified diff for new files";
+		def.summary = "Create or replace a UTF-8 project file through the session review overlay; a simple path + content alternative to unified diff for new files. For a local edit prefer workspace.apply_patch; for several files at once use workspace.batch.";
 		def.capability = "workspace.write";
 		def.tier = "T2";
 		def.dry_run = true;
@@ -3017,7 +3077,7 @@ void register_g0_tools(ToolRegistry &r_registry) {
 	{
 		ToolDef def;
 		def.name = "changes.keep";
-		def.summary = "Write the session's staged files (workspace.write / apply_patch / scene.save) into the project; the tool form of the review panel's \u4fdd\u7559 button";
+		def.summary = "Write the session's staged files (workspace.write / apply_patch / scene.save) into the project; the tool form of the review panel's \u4fdd\u7559 button. Decision order when undoing: not kept yet -> changes.revert; kept and committed -> git.restore; a manual slip in the editor -> editor.undo.";
 		def.capability = "workspace.write";
 		def.tier = "T2";
 		def.dry_run = true;
@@ -3029,7 +3089,7 @@ void register_g0_tools(ToolRegistry &r_registry) {
 	{
 		ToolDef def;
 		def.name = "changes.revert";
-		def.summary = "Discard the session's staged files and restore what the project files held before this session staged them";
+		def.summary = "Discard the session's staged files and restore what the project files held before this session staged them. Decision order when undoing: not kept yet -> changes.revert; kept and committed -> git.restore; a manual slip in the editor -> editor.undo.";
 		def.capability = "workspace.write";
 		def.tier = "T2";
 		def.dry_run = true;
@@ -3151,7 +3211,7 @@ void register_g0_tools(ToolRegistry &r_registry) {
 	{
 		ToolDef def;
 		def.name = "physics.mutate";
-		def.summary = "Batch-set collision layers, masks or shape disabled flags through one UndoRedo action";
+		def.summary = "Batch-set collision layers, masks or shape disabled flags through one UndoRedo action. Generic writes work through scene.mutate; this tool only sets collision layers, masks and shape disabled flags.";
 		def.capability = "scene.write";
 		def.tier = "T2";
 		def.dry_run = true;
@@ -3165,7 +3225,7 @@ void register_g0_tools(ToolRegistry &r_registry) {
 	{
 		ToolDef def;
 		def.name = "world.query";
-		def.summary = "Read WorldEnvironment and Light3D properties in the edited scene";
+		def.summary = "Read WorldEnvironment and Light3D properties in the edited scene. Generic reads work through scene.query on the same nodes.";
 		def.capability = "scene.read";
 		def.tier = "T1";
 		def.thread = "main";
@@ -3175,7 +3235,7 @@ void register_g0_tools(ToolRegistry &r_registry) {
 	{
 		ToolDef def;
 		def.name = "world.mutate";
-		def.summary = "Batch-edit environment resources or light properties through one UndoRedo action";
+		def.summary = "Batch-edit environment resources or light properties through one UndoRedo action. Generic writes work through scene.mutate; this tool only batches environment and light fields.";
 		def.capability = "scene.write";
 		def.tier = "T2";
 		def.dry_run = true;
@@ -3189,7 +3249,7 @@ void register_g0_tools(ToolRegistry &r_registry) {
 	{
 		ToolDef def;
 		def.name = "particles.query";
-		def.summary = "List GPUParticles2D/3D and CPUParticles2D/3D nodes with emission settings";
+		def.summary = "List GPUParticles2D/3D and CPUParticles2D/3D nodes with emission settings. Generic reads work through scene.query; this tool summarises emission settings in one call.";
 		def.capability = "scene.read";
 		def.tier = "T1";
 		def.thread = "main";
@@ -3199,7 +3259,7 @@ void register_g0_tools(ToolRegistry &r_registry) {
 	{
 		ToolDef def;
 		def.name = "particles.mutate";
-		def.summary = "Batch-edit particle node properties through one UndoRedo action";
+		def.summary = "Batch-edit particle node properties through one UndoRedo action. Generic writes work through scene.mutate; this tool only batches emission and process material fields.";
 		def.capability = "scene.write";
 		def.tier = "T2";
 		def.dry_run = true;

@@ -3,7 +3,7 @@ schema = 1
 
 [[tool]]
 name = "image.mutate"
-summary = "Create, inspect, draw on, preview or save an Image resource (strokes, shapes, pixels, fill, resize, PNG/JPG/WebP)"
+summary = "Create, inspect, draw on, preview or save an Image resource (strokes, shapes, pixels, fill, resize, PNG/JPG/WebP). Drawing with layers, text and compositing belongs to canvas.*: this tool works on existing images (pixels, format, mipmaps, crop, resize)."
 capability = "resource.write"
 tier = "T2"
 thread = "main"
@@ -399,7 +399,7 @@ default = false
 
 [[tool]]
 name = "resource.references"
-summary = "List text assets that reference a resource path, or walk a resource's forward dependencies"
+summary = "List text assets that reference a resource path, walk a resource's forward dependencies, or with action=orphans scan the whole project for assets nothing references (the ones that only bloat the export)"
 capability = "resource.read"
 tier = "T1"
 thread = "main"
@@ -407,9 +407,16 @@ header = "asset/resource_ref_tools.h"
 impl = "tool_resource_references"
 
 [[tool.params]]
+name = "action"
+type = "string"
+default = "query"
+enum = ["query", "orphans"]
+description = "query needs path; orphans scans every project file and needs no path"
+
+[[tool.params]]
 name = "path"
 type = "string"
-required = true
+description = "required for action=query; ignored for action=orphans"
 
 [[tool.params]]
 name = "direction"
@@ -417,6 +424,14 @@ type = "string"
 default = "users"
 enum = ["users", "dependencies"]
 description = "users lists assets that reference path; dependencies walks resources referenced by path"
+
+[[tool.params]]
+name = "limit"
+type = "int"
+default = 200
+min = 1
+max = 500
+description = "max orphans reported"
 
 [[tool.params]]
 name = "recursive"
@@ -557,3 +572,58 @@ type = "int"
 default = 384
 min = 64
 max = 1024
+
+# G414: visual regression. Comparing two captures used to be a human job, so a UI
+# or theme change could not be asserted.
+[[tool]]
+name = "image.compare"
+summary = "Compare two images pixel by pixel: returns diff ratio, mean channel delta, the bounding box of the change, the busiest grid regions and optionally a PNG with the differences marked in magenta; pixels that exist in only one image count as different, so a resize cannot pass as unchanged"
+capability = "resource.read"
+tier = "T1"
+parallel_safe = true
+thread = "main"
+header = "resource/image_compare.h"
+impl = "tool_image_compare"
+
+[[tool.params]]
+name = "a"
+type = "string"
+required = true
+description = "baseline image path (res:// or user://)"
+
+[[tool.params]]
+name = "b"
+type = "string"
+required = true
+description = "candidate image path (res:// or user://)"
+
+[[tool.params]]
+name = "tolerance"
+type = "float"
+default = 0.02
+description = "per-channel tolerance 0..1; a pixel differs when its largest channel delta exceeds tolerance*255"
+
+[[tool.params]]
+name = "grid"
+type = "int"
+default = 8
+min = 1
+max = 32
+description = "regions are reported per grid cell of this size"
+
+[[tool.params]]
+name = "max_regions"
+type = "int"
+default = 5
+min = 1
+max = 32
+
+[[tool.params]]
+name = "output"
+type = "string"
+description = "optional .png path for the diff image"
+
+[[tool.params]]
+name = "overwrite"
+type = "bool"
+default = false

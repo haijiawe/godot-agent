@@ -112,7 +112,7 @@ max = 128
 
 [[tool]]
 name = "engine.call"
-summary = "Instantiate a ClassDB class, optionally set properties, and call one method"
+summary = "Instantiate a ClassDB class, optionally set properties, and call one method. For a static method on a non-instantiable class prefer engine.static; for multi-statement work use engine.expression."
 capability = "editor.control"
 tier = "T3"
 thread = "main"
@@ -178,7 +178,7 @@ default = true
 
 [[tool]]
 name = "engine.static"
-summary = "Call a static ClassDB method without instantiating the class: reaches Geometry2D, ResourceUID and other class-level helpers"
+summary = "Call a static ClassDB method without instantiating the class: reaches Geometry2D, ResourceUID and other class-level helpers. Prefer engine.call when you also need to set properties or keep the instance."
 capability = "editor.control"
 tier = "T3"
 thread = "main"
@@ -209,7 +209,7 @@ default = true
 
 [[tool]]
 name = "engine.object"
-summary = "Create, attach, inspect, read, write, call and release persistent engine objects (nodes, resources, editor and server singletons); every handle-taking action also accepts name/path and resolves first"
+summary = "Create, attach, inspect, read, write, call and release persistent engine objects (nodes, resources, editor and server singletons); every handle-taking action also accepts name/path and resolves first. For resources that live in files use resource.query/resource.mutate/resource.save; kind=resource here is for live objects with no file behind them."
 capability = "editor.control"
 tier = "T3"
 thread = "main"

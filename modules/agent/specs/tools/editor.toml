@@ -404,7 +404,7 @@ impl = "tool_editor_script_state"
 
 [[tool]]
 name = "editor.run_state"
-summary = "Read whether the editor is playing a scene, start a scene, or stop the running scene"
+summary = "Read whether the editor is playing a scene, start a scene, or stop the running scene. A run you can drive (input, capture, live objects) is runtime.run; this one only reflects or drives the editor's own play state."
 capability = "editor.control"
 tier = "T2"
 thread = "main"

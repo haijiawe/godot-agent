@@ -3,7 +3,7 @@ schema = 1
 
 [[tool]]
 name = "video.query"
-summary = "Read a VideoStreamPlayer in the edited scene: stream path, autoplay, loop, volume, bus, speed and playback state"
+summary = "Read a VideoStreamPlayer in the edited scene: stream path, autoplay, loop, volume, bus, speed and playback state. Generic property reads on the same node work through scene.query; this tool is the one-call view of a VideoStreamPlayer."
 capability = "scene.read"
 tier = "T1"
 thread = "main"
@@ -17,7 +17,7 @@ description = "node path relative to the scene root; omit to match the first Vid
 
 [[tool]]
 name = "video.mutate"
-summary = "Set the stream and playback properties of a VideoStreamPlayer: autoplay, loop, volume, paused, speed, expand and bus"
+summary = "Set the stream and playback properties of a VideoStreamPlayer: autoplay, loop, volume, paused, speed, expand and bus. Generic property writes on the same node work through scene.mutate; this tool only covers stream and playback fields."
 capability = "scene.write"
 tier = "T2"
 thread = "main"

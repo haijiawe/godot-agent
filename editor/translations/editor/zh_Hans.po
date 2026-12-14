@@ -28979,6 +28979,18 @@ msgstr "引擎与图形渲染开发：ClassDB、渲染管线、编辑器扩展�
 msgid "Server Developer"
 msgstr "服务端开发"
 
+msgid "Tools & Pipeline Engineer"
+msgstr "工具与管线工程师"
+
+msgid "Tools and pipeline engineer: editor plugins, import/build pipelines, asset validation, and the automation the rest of the team runs on; accept with a runnable command and its log, not a description."
+msgstr "工具与管线：编辑器插件、导入/构建管线、资产校验，以及团队日常运行所依赖的自动化；验收要给可运行命令和日志，不接受描述。"
+
+msgid "Security & Compliance Engineer"
+msgstr "安全与合规工程师"
+
+msgid "Security and compliance engineer: secrets, permissions, sandbox boundaries, licence and asset provenance, and what may leave the machine; accept with evidence and a written blast radius, never with a promise."
+msgstr "安全与合规：密钥、权限、沙箱边界、许可与资源来源，以及什么可以离开这台机器；验收要给证据和影响面，不接受口头保证。"
+
 msgid "Server development: RPC, state sync, authoritative servers, latency/reconnect, and multiplayer tests; currently accept mainly with scripts/project/runtime checks; no art changes."
 msgstr "服务端开发：RPC、状态同步、权威服务器、延迟/重连与多人测试；当前以脚本/工程/运行时验收为主，不改美术。"
 
