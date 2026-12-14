@@ -33,6 +33,8 @@
 
 另见 [313-child-write-scope.md](313-child-write-scope.md)：g296 的团队空产出定位到两个真 bug —— `write_paths=["res://.agent/acceptance.json"]` 被补成目录前缀，授权了这个文件却写不了它；路径守卫又把**内容**里的 `res://` 当成第二个写入目标，于是任何引用工程资源的脚本/场景/契约都写不进去。改为"按参数名认目标 + diff 头解析 + 文件级精确匹配"，g159 扩到 102 检查并做过回退补丁的 A/B 对照。
 
+另见 [314-wait-does-not-burn-steps.md](314-wait-does-not-burn-steps.md)：真团队跑里 24 次调用有 10 次是 `agent.wait`，因为每一轮工具都算一步、阻塞窗口又被 10 秒封顶。现在"成员还在跑"的等待不计步（连续 40 轮兜底），窗口 60 秒 / GUI 5 秒；g329 对照旧二进制 `USED=7` → 新二进制 `USED=1`。
+
 ## 全部文档
 
 | 编号 | 文件 | 一句话 |

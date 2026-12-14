@@ -1,0 +1,11 @@
+; G329 wait-budget probe fixture. Headless editor only; no runtime scene.
+config_version=5
+
+[application]
+
+config/name="G329 Wait Budget"
+config/features=PackedStringArray("4.4")
+
+[editor_plugins]
+
+enabled=PackedStringArray("res://addons/g329_probe/plugin.cfg")

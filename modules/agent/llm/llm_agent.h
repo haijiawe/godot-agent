@@ -269,6 +269,13 @@ private:
 	LlmToolCallAccumulator accumulator;
 	LlmStream stream;
 	int step_count = 0;
+	// G296: waiting for a child is not progress. A lead that blocks on
+	// `agent.wait` until a member finishes used to spend one step per snapshot,
+	// and the real team run burned 10 of its 64 tool rounds doing nothing else.
+	// A round whose only outcome is "still running" is free, bounded by
+	// `wait_rounds` so a child that never finishes cannot hang the turn.
+	bool round_progressed = false;
+	int wait_rounds = 0;
 	// G293: set for the single text-only wrap-up request issued after the step
 	// budget is exhausted. While it is true `_build_tools()` returns an empty
 	// array (the provider then omits `tools` entirely), so the model cannot

@@ -6597,13 +6597,17 @@ Dictionary AgentHost::llm_subagent_wait_for(const String &p_chat_id, const Strin
 	if (!_subagent_owned_by_chat(parent_chat, first) || first == nullptr) {
 		return llm_subagent_wait(parent_chat, p_child_id);
 	}
-	int budget = CLAMP(p_timeout_ms, 0, 10000);
+	// G296: a 10 s ceiling forced a lead to call agent.wait a dozen times to
+	// cover one member's two-minute task. Waiting is free (see
+	// LlmAgent::_finish_tool_round), but each call still costs a request, so the
+	// window now covers a realistic member run.
+	int budget = CLAMP(p_timeout_ms, 0, 60000);
 	DisplayServer *ds = DisplayServer::get_singleton();
 	const bool headless = ds == nullptr || ds->get_name() == "headless";
 	if (!headless) {
 		// A tool call runs on the main thread; a long stall would freeze the
 		// editor window. Headless runs (CI, tests) may wait the full window.
-		budget = MIN(budget, 2000);
+		budget = MIN(budget, 5000);
 	}
 	const uint64_t deadline = (OS::get_singleton() != nullptr ? OS::get_singleton()->get_ticks_msec() : 0) + uint64_t(budget);
 	while (true) {

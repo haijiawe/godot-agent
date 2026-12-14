@@ -112,6 +112,24 @@ static bool _resource_path_key(const String &p_key) {
 	return false;
 }
 
+// G296: `agent.wait` on a member that is still running answers "not done yet"
+// and nothing else. That answer is not progress, so the round it belongs to
+// should not consume a step from the budget.
+static bool _wait_result_is_still_running(const Dictionary &p_result) {
+	if (!bool(p_result.get("ok", false))) {
+		return false;
+	}
+	if (p_result.get("data", Variant()).get_type() != Variant::DICTIONARY) {
+		return false;
+	}
+	const Dictionary data = p_result["data"];
+	if (bool(data.get("done", true))) {
+		return false;
+	}
+	const Dictionary pending = data.get("pending_write", Dictionary());
+	return pending.is_empty();
+}
+
 static bool _has_resource_extension(const String &p_path) {
 	const String ext = p_path.get_extension().to_lower();
 	static const char *exts[] = {
@@ -4038,6 +4056,9 @@ bool LlmAgent::_run_parallel_tool_batch() {
 				jobs[i]->args, jobs[i]->outcome, chat_id);
 		_append_tool_result(call, final_result);
 		_observe_plan(call, final_result);
+		if (!(jobs[i]->tool == "agent.wait" && _wait_result_is_still_running(final_result))) {
+			round_progressed = true;
+		}
 		memdelete(jobs[i]);
 	}
 	pending_tool_index = count;
@@ -4174,6 +4195,9 @@ void LlmAgent::_run_pending_tool_calls() {
 				// of leaving the loop waiting forever.
 				_append_tool_result(call, result);
 				_observe_plan(call, result);
+				// A wait that could not even be attempted is a failure the model
+				// has to see and act on; count it instead of letting it loop.
+				round_progressed = true;
 				pending_tool_index++;
 				continue;
 			}
@@ -4216,6 +4240,9 @@ void LlmAgent::_run_pending_tool_calls() {
 
 		_append_tool_result(call, result);
 		_observe_plan(call, result);
+		if (!(tool_name == "agent.wait" && _wait_result_is_still_running(result))) {
+			round_progressed = true;
+		}
 		pending_tool_index++;
 	}
 
@@ -4343,7 +4370,21 @@ bool LlmAgent::_claim_next_step_input() {
 }
 
 void LlmAgent::_finish_tool_round() {
-	step_count++;
+	if (round_progressed) {
+		step_count++;
+		wait_rounds = 0;
+	} else {
+		// G296: a round that only observed "the child is still running" is not a
+		// tool round the budget should pay for. The cap keeps a child that never
+		// finishes from holding the turn open forever.
+		static constexpr int kMaxFreeWaitRounds = 40;
+		wait_rounds++;
+		if (wait_rounds >= kMaxFreeWaitRounds) {
+			step_count++;
+			wait_rounds = 0;
+		}
+	}
+	round_progressed = false;
 	// A completed tool round is real progress; the truncation retry budget is
 	// per stuck streak, not per session.
 	truncation_streak = 0;

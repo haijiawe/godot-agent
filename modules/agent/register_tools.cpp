@@ -84,13 +84,13 @@ void register_g0_tools(ToolRegistry &r_registry) {
 	{
 		ToolDef def;
 		def.name = "agent.wait";
-		def.summary = "Poll a child agent; returns done=false while it is still running, then its final read-only result. Pass timeout_ms to block for real progress instead of burning one step per snapshot";
+		def.summary = "Poll a child agent; returns done=false while it is still running, then its final read-only result. Pass timeout_ms to block for real progress instead of burning one step per snapshot; waiting on a member that is still running does not consume a step";
 		def.capability = "editor.read";
 		def.tier = "T1";
 		def.thread = "main";
 		def.params = {
 			ParamSpec("child_id", ParamType::STRING, true),
-			ParamSpec("timeout_ms", ParamType::INT, false).with_default(0).with_range(0, 10000).with_description("0 = snapshot. >0 = pump the child until it finishes, stops at an approval gate, or the window elapses (headless capped at 10s; a GUI run at 2s per call so the window stays responsive)"),
+			ParamSpec("timeout_ms", ParamType::INT, false).with_default(0).with_range(0, 60000).with_description("0 = snapshot. >0 = pump the child until it finishes, stops at an approval gate, or the window elapses (headless waits the full window; a GUI run waits at most 5s per call so the window stays responsive). Waiting for a member that is still running does not consume a step from your budget"),
 		};
 		def.fn = tool_agent_wait;
 		r_registry.add(def);

@@ -37,7 +37,7 @@ max = 600000
 
 [[tool]]
 name = "agent.wait"
-summary = "Poll a child agent; returns done=false while it is still running, then its final read-only result. Pass timeout_ms to block for real progress instead of burning one step per snapshot"
+summary = "Poll a child agent; returns done=false while it is still running, then its final read-only result. Pass timeout_ms to block for real progress instead of burning one step per snapshot; waiting on a member that is still running does not consume a step"
 capability = "editor.read"
 tier = "T1"
 thread = "main"
@@ -54,8 +54,8 @@ name = "timeout_ms"
 type = "int"
 default = 0
 min = 0
-max = 10000
-description = "0 = snapshot. >0 = pump the child until it finishes, stops at an approval gate, or the window elapses (headless capped at 10s; a GUI run at 2s per call so the window stays responsive)"
+max = 60000
+description = "0 = snapshot. >0 = pump the child until it finishes, stops at an approval gate, or the window elapses (headless waits the full window; a GUI run waits at most 5s per call so the window stays responsive). Waiting for a member that is still running does not consume a step from your budget"
 
 [[tool]]
 name = "agent.cancel"
