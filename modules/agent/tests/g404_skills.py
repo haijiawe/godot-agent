@@ -186,8 +186,9 @@ def run(exe: Path, keep: bool, timeout: float) -> int:
             f"--agent-external-port={port}",
             f"--agent-external-token={TOKEN}",
             "--agent-full",
-            # This probe asserts an exact roster, so the shipped `godot-docs` pack
-            # must not be materialized into this project's user:// directory.
+            # This probe asserts an exact roster, so no shipped pack may be
+            # materialized into this project's user:// directory (the switch still
+            # exists and stays covered by g411 even though no pack ships today).
             "--agent-bundled-skills=0",
         ],
         cwd=project,

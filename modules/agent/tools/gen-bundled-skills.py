@@ -6,16 +6,22 @@ reference files. The engine has no `res://` at start-up, so the pack has to live
 in the binary. Instead of one C string per file, everything is concatenated into
 a flat byte stream framed by two header lines:
 
-    \\x1ePACK godot-docs
+    \\x1ePACK <pack name>
     \\x1eFILE SKILL.md
     ...bytes...
-    \\x1eFILE reference/gdscript-basics.md
+    \\x1eFILE reference/<topic>.md
     ...bytes...
 
 `skill/bundled_skills.cpp` parses it and writes the files out to
 `user://agent_skills/<pack>/` when that directory does not exist yet. One C
 string, one parser, exact bytes - no zip, no escaping surprises beyond the usual
 C literal rules.
+
+This repository ships **no** packs: `skills/` is absent and the archive is empty,
+so the host writes nothing. The machinery is here so a pack can be shipped
+without touching C++, but adding one is a deliberate act - see
+`tools/fetch-godot-docs.py` for the opt-in path (third-party content, its own
+license, not part of this MIT tree).
 
 Re-run after editing anything under `skills/`:
 
@@ -127,21 +133,21 @@ def render(root: pathlib.Path = SKILLS_DIR) -> str:
     raw = "".join(blob)
     escaped = _escape(raw)
     chunks = _chunks(escaped)
-    literal = "\n".join(f'\t"{chunk}"' for chunk in chunks)
+    # No shipped packs is a valid state: the archive is empty and the host writes
+    # nothing. A third-party pack is opt-in (see tools/fetch-godot-docs.py), so the
+    # committed tree must not require one to build.
+    literal = "\n".join(f'\t"{chunk}"' for chunk in chunks) if chunks else '\t""'
     return HEADER.format(marker=MARKER, chunks=literal, size=len(raw.encode("utf-8")))
 
 
 def main() -> int:
     entries = collect()
-    if not entries:
-        print("no packs under skills/; nothing to do", file=sys.stderr)
-        return 1
     packs = sorted({e[0] for e in entries})
     text = render()
     TARGET.parent.mkdir(parents=True, exist_ok=True)
     TARGET.write_text(text, encoding="utf-8", newline="\n")
     total = sum(len(e[2].encode("utf-8")) for e in entries)
-    print(f"wrote {TARGET.relative_to(ROOT)}: {len(entries)} files, {total} bytes, packs={packs}")
+    print(f"wrote {TARGET.relative_to(ROOT)}: {len(entries)} files, {total} bytes, packs={packs or '(none)'}")
     return 0
 
 

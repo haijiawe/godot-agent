@@ -213,9 +213,6 @@ def main() -> int:
     # what `skills/<pack>/**` says, or a first run installs yesterday's docs.
     module = _load_tool("gen_bundled_skills", "gen-bundled-skills.py")
     entries = module.collect()
-    if not entries:
-        print("bundled skills: FAIL no packs under skills/", file=sys.stderr)
-        return 1
     rendered = module.render()
     target = ROOT / "skill" / "skill_bundled.cpp"
     if not target.exists():
@@ -227,8 +224,14 @@ def main() -> int:
             file=sys.stderr,
         )
         return 1
-    packs = sorted({entry[0] for entry in entries})
-    print(f"bundled skills: OK ({len(entries)} files, packs={','.join(packs)})")
+    if not entries:
+        # Shipping no pack is legal (this tree ships none), but then the archive
+        # must really be empty rather than carry a forgotten copy: the size line
+        # generated from an empty stream is what gets compared above.
+        print("bundled skills: OK (no shipped packs; skills/ is empty)")
+    else:
+        packs = sorted({entry[0] for entry in entries})
+        print(f"bundled skills: OK ({len(entries)} files, packs={','.join(packs)})")
 
     print("[6/6] python syntax")
     files = sorted((ROOT / "tools").glob("*.py")) + sorted((ROOT / "tests").glob("*.py"))

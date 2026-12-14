@@ -1,20 +1,22 @@
 #!/usr/bin/env python3
-"""G411: shipped skill packs, role scoping and role filters on `skill.load`.
+"""G411: skill packs plumbing (materializer, role scoping, nested files).
 
-The engine now carries a `godot-docs` cap pack in its binary (18 official pages
-converted by `tools/fetch-godot-docs.py`). On first start it is written into
-`user://agent_skills/godot-docs/`, where the ordinary skill scanner picks it up.
-This probe drives a real headless editor over the external bridge and asserts:
+This tree ships **no** capability pack: `skills/` is absent, so the archive
+compiled into the binary is empty and the host must write nothing. The probe pins
+that down first - `AGENT_SKILL_PACKS packs=0 written=0 kept=0 problems=0` on every
+start and no `user://agent_skills/` directory invented - so a forgotten copy can
+never ride along unnoticed.
 
-  * the pack is materialized once, and a second start keeps the user's copy
-    (`written=1` then `written=0 kept=1`, edit preserved);
-  * deleting the directory brings the shipped copy back;
-  * the roster reports `godot-docs` with its roles and a nested file list;
-  * `role=` narrows the roster without hiding role-less packs;
-  * `file=reference/<page>.md` reads a real page from inside the pack;
+It then covers the parts that still matter with a *project-level* pack
+(`.agent/skills/art-notes`), driving a real headless editor over the external
+bridge:
+
+  * a pack declares `roles`, and the roster reports them;
+  * nested files are listed as relative paths, and reading one works;
+  * `role=` narrows the roster and reports how many it hid;
   * a role mismatch is a warning, never a refusal;
   * `../` still cannot leave the skill directory;
-  * a user skill with nested files lists them as relative paths.
+  * `--agent-bundled-skills=0` is still accepted and stays a no-op here.
 """
 
 from __future__ import annotations
@@ -172,99 +174,87 @@ def run(exe: Path, keep: bool, timeout: float) -> int:
     user_dir = Path(appdata) / "Godot" / "app_userdata" / PROJECT_NAME if appdata else None
     if user_dir is not None:
         shutil.rmtree(user_dir, ignore_errors=True)
-    pack_dir = (user_dir / "agent_skills" / "godot-docs") if user_dir is not None else None
+    packs_root = (user_dir / "agent_skills") if user_dir is not None else None
 
     checks: list[tuple[str, bool, str]] = []
 
     def check(name: str, condition: bool, detail: object = "") -> None:
         checks.append((name, bool(condition), str(detail)))
 
+    def check_empty_archive(line: str, label: str) -> None:
+        check(f"{label}: packs line printed", bool(line), line)
+        check(f"{label}: zero packs", _field(line, "packs") == "0", line)
+        check(f"{label}: nothing written", _field(line, "written") == "0", line)
+        check(f"{label}: nothing kept", _field(line, "kept") == "0", line)
+        check(f"{label}: no problems", _field(line, "problems") == "0", line)
+
     log1 = tmp / "g411-first.log"
     proc, client = _boot(exe, project, log1, [], timeout)
     try:
-        line = _pack_line(log1)
-        check("packs line printed", bool(line), line)
-        check("packs counts one pack", _field(line, "packs") == "1", line)
-        check("pack written on first run", _field(line, "written") == "1", line)
-        check("nothing kept on first run", _field(line, "kept") == "0", line)
-        check("no pack problems", _field(line, "problems") == "0", line)
-        check("pack landed on disk", pack_dir is not None and (pack_dir / "SKILL.md").exists(), pack_dir)
-        check(
-            "reference file landed",
-            pack_dir is not None and (pack_dir / "reference" / "gdscript-basics.md").exists(),
-            pack_dir,
-        )
-        check("attribution shipped", pack_dir is not None and (pack_dir / "ATTRIBUTION.md").exists(), pack_dir)
+        check_empty_archive(_pack_line(log1), "first run")
+        check("no agent_skills dir invented", packs_root is not None and not packs_root.exists(), packs_root)
 
         roster = client.load(list=True)
         rows = roster.get("data", {}).get("skills", [])
         by_name = {str(row.get("name", "")): row for row in rows}
-        check("roster has godot-docs", "godot-docs" in by_name, sorted(by_name))
-        docs = by_name.get("godot-docs", {})
-        roles = [str(item) for item in docs.get("roles", [])]
-        check("godot-docs declares roles", "godot" in roles and "tech-art" in roles, roles)
-        files = [str(item) for item in docs.get("files", [])]
-        check("nested files listed", "reference/gdscript-basics.md" in files, files[:6])
-        check("no SKILL.md in file list", "SKILL.md" not in files, files[:6])
+        check("roster has the project pack", "art-notes" in by_name, sorted(by_name))
         art = by_name.get("art-notes", {})
-        check("user pack nested file listed", "reference/palette.md" in [str(i) for i in art.get("files", [])], art.get("files"))
+        roles = [str(item) for item in art.get("roles", [])]
+        check("pack declares roles", "art" in roles and "tech-art" in roles, roles)
+        files = [str(item) for item in art.get("files", [])]
+        check("nested file listed", "reference/palette.md" in files, files[:6])
+        check("no SKILL.md in file list", "SKILL.md" not in files, files[:6])
+
+        body = client.load(name="art-notes")
+        body_text = str(body.get("data", {}).get("text", ""))
+        check("body load ok", body.get("ok") is True, body.get("message"))
+        check("body is the pack index", "ART_BODY_MARK" in body_text, body_text[:160])
+
+        page = client.load(name="art-notes", file="reference/palette.md")
+        page_text = str(page.get("data", {}).get("text", ""))
+        check("nested page read ok", page.get("ok") is True, page.get("message"))
+        check("page has content", "PALETTE_MARK" in page_text, page_text[:160])
 
         filtered = client.load(list=True, role="art")
         names = [str(row.get("name", "")) for row in filtered.get("data", {}).get("skills", [])]
-        check("role filter keeps art pack", "art-notes" in names, names)
-        check("role filter drops godot-docs", "godot-docs" not in names, names)
-        check("role filter reports hidden", int(filtered.get("data", {}).get("hidden_by_role", 0)) >= 1, filtered.get("data", {}))
+        check("role filter keeps matching pack", "art-notes" in names, names)
+        check("role filter hides nothing here", int(filtered.get("data", {}).get("hidden_by_role", 0)) == 0, filtered.get("data", {}))
 
-        page = client.load(name="godot-docs", file="reference/gdscript-basics.md")
-        text = str(page.get("data", {}).get("text", ""))
-        check("page read ok", page.get("ok") is True, page.get("message"))
-        check("page has content", "GDScript is a high-level" in text, text[:160])
-        check("page cites its source", "docs.godotengine.org" in text, text[:160])
+        hidden = client.load(list=True, role="narrative")
+        hidden_names = [str(row.get("name", "")) for row in hidden.get("data", {}).get("skills", [])]
+        check("role filter drops mismatched pack", "art-notes" not in hidden_names, hidden_names)
+        check("role filter reports hidden", int(hidden.get("data", {}).get("hidden_by_role", 0)) == 1, hidden.get("data", {}))
 
-        body = client.load(name="godot-docs")
-        body_text = str(body.get("data", {}).get("text", ""))
-        check("body load ok", body.get("ok") is True, body.get("message"))
-        check("body is the pack index", "先读哪一篇" in body_text, body_text[:160])
-        check("body lists reference files", "reference/signals.md" in body_text, body_text[-200:])
-
-        mismatch = client.load(name="godot-docs", role="narrative")
+        mismatch = client.load(name="art-notes", role="narrative")
         warnings = " ".join(str(item) for item in mismatch.get("warnings", []))
         check("role mismatch still loads", mismatch.get("ok") is True, mismatch.get("message"))
         check("role mismatch warns", "scoped to roles" in warnings, warnings)
 
-        escape = client.load(name="godot-docs", file="../../../../secret.txt")
+        escape = client.load(name="art-notes", file="../../../../secret.txt")
         check("escape refused", escape.get("ok") is False and escape.get("code") == "skill_outside_dir", escape)
         check("escape leaks nothing", "G411_SECRET" not in json.dumps(escape, ensure_ascii=False), escape.get("message"))
-
-        # Simulate the user editing the installed copy: the next start must not
-        # overwrite it, and the edit must still be readable.
-        if pack_dir is not None:
-            with (pack_dir / "SKILL.md").open("a", encoding="utf-8") as handle:
-                handle.write("\nG411_EDIT_MARK\n")
     finally:
         _stop(proc, client)
 
+    # Second start, and the switch that turns materialization off entirely.
     log2 = tmp / "g411-second.log"
     proc, client = _boot(exe, project, log2, [], timeout)
     try:
-        line = _pack_line(log2)
-        check("second run writes nothing", _field(line, "written") == "0", line)
-        check("second run keeps user copy", _field(line, "kept") == "1", line)
-        edited = client.load(name="godot-docs")
-        check("user edit survived restart", "G411_EDIT_MARK" in str(edited.get("data", {}).get("text", "")), edited.get("data", {}).get("text", "")[-120:])
+        check_empty_archive(_pack_line(log2), "second run")
+        check("still no agent_skills dir", packs_root is not None and not packs_root.exists(), packs_root)
     finally:
         _stop(proc, client)
 
-    # Deleting the directory is the documented way to get the shipped copy back.
-    if pack_dir is not None:
-        shutil.rmtree(pack_dir, ignore_errors=True)
-    log3 = tmp / "g411-third.log"
-    proc, client = _boot(exe, project, log3, [], timeout)
+    log3 = tmp / "g411-flag.log"
+    proc, client = _boot(exe, project, log3, ["--agent-bundled-skills=0"], timeout)
     try:
         line = _pack_line(log3)
-        check("restore after delete", _field(line, "written") == "1", line)
-        restored = client.load(name="godot-docs")
-        check("restore drops the edit", "G411_EDIT_MARK" not in str(restored.get("data", {}).get("text", "")), "marker came back")
+        # With the switch off the host skips the archive entirely and prints no
+        # counters at all - that silence is the assertion, not a missing line.
+        check("switch off prints no pack line", line == "", line)
+        check("switch off writes nothing", packs_root is not None and not packs_root.exists(), packs_root)
+        rows = client.load(list=True).get("data", {}).get("skills", [])
+        check("switch off keeps project packs", "art-notes" in {str(row.get("name", "")) for row in rows}, len(rows))
     finally:
         _stop(proc, client)
 
@@ -287,7 +277,7 @@ def run(exe: Path, keep: bool, timeout: float) -> int:
 
 
 def main() -> int:
-    parser = argparse.ArgumentParser(description="G411 shipped skill packs + role scoping probe")
+    parser = argparse.ArgumentParser(description="G411 skill pack plumbing + role scoping probe")
     parser.add_argument("--exe", default=str(DEFAULT_EXE))
     parser.add_argument("--keep", action="store_true")
     parser.add_argument("--timeout", type=float, default=240.0)

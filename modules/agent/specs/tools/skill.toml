@@ -1,6 +1,7 @@
 # Installed capability packs (skill/*/SKILL.md), scanned on demand.
-# A pack is installed material - shipped packs (e.g. godot-docs) plus whatever the
-# user dropped into `.agent/skills`, `skills/` or `user://agent_skills`.
+# A pack is installed material: whatever the user dropped into `.agent/skills`,
+# `skills/` or `user://agent_skills`, plus any pack this build ships (none at
+# present - see tools/gen-bundled-skills.py).
 schema = 1
 
 [[tool]]
@@ -16,7 +17,7 @@ impl = "tool_skill_load"
 name = "name"
 type = "string"
 default = ""
-description = "Skill name from the roster, e.g. \"godot-docs\""
+description = "Skill name from the roster, e.g. \"team-conventions\""
 
 [[tool.params]]
 name = "file"
