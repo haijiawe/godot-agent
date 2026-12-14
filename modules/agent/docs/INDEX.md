@@ -43,6 +43,8 @@
 
 另见 [318-readonly-scope-misread.md](318-readonly-scope-misread.md)：加上步数下限后重跑 g296 仍是 1/8，团队记录显示主代理把 64 步花在"派只读探针 → 读到'没有写工具' → 取消重派"上，一次 `workspace.write` 都没发。根因是只读成员的工具表按权限过滤，它说"没有写工具"只说明自己的授权。现在只读成员的任务提示与结果（`scope_note`）都写明这一点；顺便确认 317 里那几句 Grep 不到的 `team[].error` 是主代理取消时自己写的理由，不是系统文案。
 
+另见 [319-shell-read-loop.md](319-shell-read-loop.md)：g296 第 4 轮连团队都不派了，17 次 `exec.run` 用 `Get-Content`/`findstr` 把 64 步花在读工程上，一个文件都没写。现在连续第 4 次"shell 读文件"会被 `precondition_failed` 拦下并点名 `workspace.read/list/search`；`g332_shell_read_loop.py` 16 条检查（前三次真的执行、第四次被拦、读工具重置、之后又能用）。
+
 ## 全部文档
 
 | 编号 | 文件 | 一句话 |

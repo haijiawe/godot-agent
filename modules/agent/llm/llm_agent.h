@@ -351,6 +351,9 @@ private:
 	int write_ok_calls = 0;
 	int read_only_streak = 0;
 	HashMap<String, int> read_target_counts;
+	// G296: how many shell calls in a row only read files. exec.run answers those
+	// with a step and an approval each, and workspace.read/list already do it.
+	int shell_read_streak = 0;
 	String last_tool_name;
 	String last_tool_target;
 	bool last_tool_ok = false;

@@ -1,0 +1,11 @@
+; G332 shell-read-loop probe fixture. Headless editor only; no runtime scene.
+config_version=5
+
+[application]
+
+config/name="G332 Shell Read Loop"
+config/features=PackedStringArray("4.4")
+
+[editor_plugins]
+
+enabled=PackedStringArray("res://addons/g332_probe/plugin.cfg")

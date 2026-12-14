@@ -261,6 +261,39 @@ static bool _is_scene_text_target(const String &p_target) {
 	return lower.ends_with(".tscn") || lower.ends_with(".scn");
 }
 
+// G296: a real run spent most of its turn on `exec.run` calls that only read a
+// file (`Get-Content project.godot -Raw`, `type x` , `dir`). Each one costs a
+// step plus an approval, and returns what workspace.read/workspace.list already
+// answer in-process. Classifying them lets the turn say so instead of silently
+// paying for the same inspection forty times.
+static bool _is_shell_read_command(const String &p_command) {
+	const String lower = p_command.to_lower();
+	if (lower.strip_edges().is_empty()) {
+		return false;
+	}
+	// Anything that can write or redirect is not a plain read.
+	static const char *write_markers[] = {
+		">", "set-content", "out-file", "new-item", "remove-item", "move-item",
+		"copy-item", "mkdir", "rmdir", "del ", "rm ", "mv ", "cp ", "echo ",
+		"touch ", "git add", "git commit", "git checkout", "git reset", "npm ", "scons", "dotnet "
+	};
+	for (const char *marker : write_markers) {
+		if (lower.contains(marker)) {
+			return false;
+		}
+	}
+	static const char *read_markers[] = {
+		"get-content", "type ", "cat ", "dir ", "ls ", "findstr", "select-string",
+		"get-childitem", "head ", "tail ", "wc "
+	};
+	for (const char *marker : read_markers) {
+		if (lower.contains(marker)) {
+			return true;
+		}
+	}
+	return false;
+}
+
 static String _resource_kind(const String &p_path) {
 	const String ext = p_path.get_extension().to_lower();
 	if (ext == "tscn" || ext == "scn") {
@@ -2577,6 +2610,7 @@ Dictionary LlmAgent::ask(const String &p_prompt, const String &p_session_id, boo
 	write_tool_calls = 0;
 	write_ok_calls = 0;
 	read_only_streak = 0;
+	shell_read_streak = 0;
 	read_target_counts.clear();
 	last_tool_name = String();
 	last_tool_target = String();
@@ -3583,8 +3617,32 @@ Dictionary LlmAgent::_call_tool_unguarded(const Dictionary &p_call, const String
 	// churn. Point it at scene.query/scene.mutate instead.
 	const int repeat_limit = scene_text_read ? 1 : 2;
 	const bool block_repeat_read = read_only && write_ok_calls == 0 && read_seen >= repeat_limit;
+	// g296: shell reads are a separate loop. `exec.run` with `type x` costs a step
+	// and an approval per file and answers nothing workspace.read cannot. After
+	// three in a row the next one is refused with the in-process alternative.
+	const bool shell_read = tool_name == "exec.run" && _is_shell_read_command(String(args.get("command", "")));
+	if (OS::get_singleton() != nullptr && OS::get_singleton()->has_environment("AGENT_DEBUG_SHELL")) {
+		print_line(vformat("AGENT_SHELL_CHECK tool=%s cmd=%s read=%s streak=%d",
+				tool_name, String(args.get("command", "")).substr(0, 60), shell_read ? "1" : "0", shell_read_streak));
+	}
+	if (!shell_read) {
+		shell_read_streak = 0;
+	}
+	const bool block_shell_read = shell_read && shell_read_streak >= 3;
 	Dictionary result;
-	if (block_repeat_read) {
+	if (block_shell_read) {
+		result["ok"] = false;
+		result["code"] = "precondition_failed";
+		result["message"] = vformat(
+				TTR("exec.run has only been reading files for the last %d calls. Each one costs a step and an approval, and returns what the in-process tools already answer: use workspace.read (path) for one file, workspace.list (path) for a directory, workspace.search (query) to locate a symbol or string, project.setting to inspect project.godot. Keep exec.run for builds, tests, and git; if a shell read is genuinely required, say why in one line."),
+				shell_read_streak);
+		Dictionary data;
+		data["blocked"] = true;
+		data["reason"] = "shell_read_loop";
+		data["shell_read_streak"] = shell_read_streak;
+		data["next_tools"] = "workspace.read, workspace.list, workspace.search, project.setting";
+		result["data"] = data;
+	} else if (block_repeat_read) {
 		result["ok"] = false;
 		result["code"] = "precondition_failed";
 		if (scene_text_read) {
@@ -3621,6 +3679,9 @@ Dictionary LlmAgent::_call_tool_unguarded(const Dictionary &p_call, const String
 	last_tool_name = tool_name;
 	last_tool_ok = bool(result.get("ok", false));
 	last_tool_target = read_target;
+	if (shell_read && last_tool_ok) {
+		shell_read_streak++;
+	}
 	if (read_only) {
 		read_tool_calls++;
 		if (last_tool_ok) {
@@ -3634,6 +3695,11 @@ Dictionary LlmAgent::_call_tool_unguarded(const Dictionary &p_call, const String
 		if (last_tool_ok) {
 			write_ok_calls++;
 			read_only_streak = 0;
+			// A shell read runs through a write-capable tool, so it must not be the
+			// thing that clears its own streak.
+			if (!shell_read) {
+				shell_read_streak = 0;
+			}
 			read_target_counts.clear();
 		}
 	}
@@ -5441,6 +5507,7 @@ Dictionary LlmAgent::state() const {
 	out["write_tool_calls"] = write_tool_calls;
 	out["write_ok_calls"] = write_ok_calls;
 	out["read_only_streak"] = read_only_streak;
+	out["shell_read_streak"] = shell_read_streak;
 	out["last_tool_name"] = last_tool_name;
 	out["last_tool_target"] = last_tool_target;
 	out["last_tool_ok"] = last_tool_ok;
@@ -5914,6 +5981,7 @@ void LlmAgent::_clear_state() {
 	write_tool_calls = 0;
 	write_ok_calls = 0;
 	read_only_streak = 0;
+	shell_read_streak = 0;
 	read_target_counts.clear();
 	last_tool_name = String();
 	last_tool_target = String();
