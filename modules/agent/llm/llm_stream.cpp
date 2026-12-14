@@ -6,13 +6,10 @@
 #include "core/io/http_client.h"
 #include "core/io/json.h"
 #include "core/os/os.h"
+#include "core/string/translation_server.h"
 
 #include <chrono>
 #include <thread>
-
-// Same rule as the dock: network failures surface as English text in the retry
-// row and the failure card, never half-translated.
-#define TTR(m_text, ...) String(m_text)
 
 namespace agent {
 
@@ -651,3 +648,4 @@ Vector<LlmStreamDelta> LlmStream::take_deltas() {
 }
 
 } // namespace agent
+

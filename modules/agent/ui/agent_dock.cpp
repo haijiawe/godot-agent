@@ -3,6 +3,7 @@
 #ifdef TOOLS_ENABLED
 
 #include "agent_host.h"
+#include "core/agent_prompt.h"
 #include "llm/llm_providers.h"
 #include "visual/execution_presentation.h"
 #include "visual/preview_service.h"
@@ -77,11 +78,6 @@
 #include "scene/resources/theme.h"
 #include "servers/audio/audio_server.h"
 #include "servers/display/display_server.h"
-
-// The agent dock ships English chrome. The editor translation table would turn
-// those strings into Chinese on a zh locale and leave the panel speaking two
-// languages at once, so this translation unit keeps every TTR call literal.
-#define TTR(m_text, ...) String(m_text)
 
 namespace agent {
 
@@ -369,10 +365,10 @@ static String _format_context_window(int p_tokens) {
 
 static String _status_suffix(const String &p_status) {
 	if (p_status == "repair_budget_exhausted") {
-		return "Stopped: repair budget exhausted";
+		return TTR("Stopped: repair budget exhausted");
 	}
 	if (p_status == "max_steps") {
-		return "Stopped: step limit reached";
+		return TTR("Stopped: step limit reached");
 	}
 	return String();
 }
@@ -421,7 +417,7 @@ String AgentDock::_role_label(const String &p_role) {
 		return TTR("Lead Programmer");
 	}
 	if (p_role == "scene") {
-		return "Scene";
+		return TTR("Scene");
 	}
 	if (p_role == "script") {
 		return TTR("Script");
@@ -494,16 +490,16 @@ String AgentDock::_role_label(const String &p_role) {
 
 String AgentDock::_status_label(const String &p_status) {
 	if (p_status == "queued") {
-		return "Queued";
+		return TTR("Queued");
 	}
 	if (p_status == "running") {
-		return "Running";
+		return TTR("Running");
 	}
 	if (p_status == "planning") {
-		return "Planning";
+		return TTR("Planning");
 	}
 	if (p_status == "executing") {
-		return "Executing";
+		return TTR("Executing");
 	}
 	if (p_status == "verifying") {
 		return TTR("Verifying");
@@ -512,7 +508,7 @@ String AgentDock::_status_label(const String &p_status) {
 		return TTR("Repairing");
 	}
 	if (p_status == "streaming") {
-		return "Streaming";
+		return TTR("Streaming");
 	}
 	if (p_status == "pausing") {
 		return TTR("Pausing");
@@ -521,7 +517,7 @@ String AgentDock::_status_label(const String &p_status) {
 		return TTR("Paused");
 	}
 	if (p_status == "retrying") {
-		return "Retrying";
+		return TTR("Retrying");
 	}
 	if (p_status == "rate_limited") {
 		return TTR("Rate Limited");
@@ -536,28 +532,28 @@ String AgentDock::_status_label(const String &p_status) {
 		return TTR("Stopped");
 	}
 	if (p_status == "done" || p_status == "ok" || p_status == "completed") {
-		return "Done";
+		return TTR("Done");
 	}
 	if (p_status == "failed" || p_status == "error") {
-		return "Failed";
+		return TTR("Failed");
 	}
 	if (p_status == "timeout") {
 		return TTR("Timed Out");
 	}
 	if (p_status == "cancelled") {
-		return "Cancelled";
+		return TTR("Cancelled");
 	}
 	if (p_status == "interrupted") {
-		return "Interrupted";
+		return TTR("Interrupted");
 	}
 	if (p_status == "waiting") {
-		return "Waiting";
+		return TTR("Waiting");
 	}
 	if (p_status == "waiting_approval") {
-		return "Waiting for Approval";
+		return TTR("Waiting for Approval");
 	}
 	if (p_status == "idle") {
-		return "Idle";
+		return TTR("Idle");
 	}
 	if (p_status == "pending") {
 		return TTR("Pending");
@@ -645,113 +641,113 @@ static String _card_kind_label(const String &p_kind) {
 static String _tool_row_label(const String &p_tool) {
 	const String tool = p_tool.to_lower();
 	if (tool == "workspace.read" || tool == "workspace_read") {
-		return "Read File";
+		return TTR("Read File");
 	}
 	if (tool == "workspace.list" || tool == "workspace_list") {
-		return "List Directory";
+		return TTR("List Directory");
 	}
 	if (tool == "workspace.apply_patch" || tool == "workspace_apply_patch") {
-		return "Apply Patch";
+		return TTR("Apply Patch");
 	}
 	if (tool == "workspace.write" || tool == "workspace_write") {
-		return "Write File";
+		return TTR("Write File");
 	}
 	if (tool == "scene.mutate" || tool == "scene_mutate") {
-		return "Mutate Scene";
+		return TTR("Mutate Scene");
 	}
 	if (tool == "scene.query" || tool == "scene_query") {
-		return "Query Scene";
+		return TTR("Query Scene");
 	}
 	if (tool == "scene.list" || tool == "scene_list") {
-		return "List Scenes";
+		return TTR("List Scenes");
 	}
 	if (tool == "scene.batch" || tool == "scene_batch") {
-		return "Batch Scene";
+		return TTR("Batch Scene");
 	}
 	if (tool == "scene.tree.get" || tool == "scene_tree_get") {
-		return "Read Scene";
+		return TTR("Read Scene");
 	}
 	if (tool == "scene.node.get" || tool == "scene_node_get") {
-		return "Read Node";
+		return TTR("Read Node");
 	}
 	if (tool == "scene.node.find" || tool == "scene_node_find") {
-		return "Find Node";
+		return TTR("Find Node");
 	}
 	if (tool == "task.plan" || tool == "task_plan") {
-		return "Update Plan";
+		return TTR("Update Plan");
 	}
 	if (tool == "task.verify" || tool == "task_verify") {
-		return "Verify Task";
+		return TTR("Verify Task");
 	}
 	if (tool == "runtime.play" || tool == "runtime_play") {
-		return "Run Playtest";
+		return TTR("Run Playtest");
 	}
 	if (tool == "editor.scene.open" || tool == "editor_scene_open") {
-		return "Open Scene";
+		return TTR("Open Scene");
 	}
 	if (tool == "logs.read" || tool == "logs_read") {
-		return "Read Logs";
+		return TTR("Read Logs");
 	}
 	if (tool == "workspace.search" || tool == "workspace_search") {
-		return "Search Files";
+		return TTR("Search Files");
 	}
 	if (tool == "workspace.edit" || tool == "workspace_edit") {
-		return "Edit File";
+		return TTR("Edit File");
 	}
 	if (tool == "script.read" || tool == "script_read") {
-		return "Read Script";
+		return TTR("Read Script");
 	}
 	if (tool == "script.write" || tool == "script_write") {
-		return "Write Script";
+		return TTR("Write Script");
 	}
 	if (tool == "script.edit" || tool == "script_edit") {
-		return "Edit Script";
+		return TTR("Edit Script");
 	}
 	if (tool == "script.search" || tool == "script_search") {
-		return "Search Scripts";
+		return TTR("Search Scripts");
 	}
 	if (tool == "editor.ui_query" || tool == "editor_ui_query" || tool == "editor.ui.query") {
-		return "Inspect Editor";
+		return TTR("Inspect Editor");
 	}
 	if (tool == "editor.ui.snapshot" || tool == "editor_ui_snapshot") {
-		return "Snapshot Editor";
+		return TTR("Snapshot Editor");
 	}
 	if (tool == "editor.ui_edit" || tool == "editor_ui_edit" ||
 			tool == "editor.ui_act" || tool == "editor_ui_act") {
-		return "Operate Editor";
+		return TTR("Operate Editor");
 	}
 	if (tool == "editor.view" || tool == "editor_view") {
-		return "View Editor";
+		return TTR("View Editor");
 	}
 	if (tool == "resource.query" || tool == "resource_query") {
-		return "Query Resource";
+		return TTR("Query Resource");
 	}
 	if (tool == "resource.list" || tool == "resource_list") {
-		return "List Resources";
+		return TTR("List Resources");
 	}
 	if (tool == "resource.get" || tool == "resource_get") {
-		return "Read Resource";
+		return TTR("Read Resource");
 	}
 	if (tool == "project.get" || tool == "project_get") {
-		return "Read Project";
+		return TTR("Read Project");
 	}
 	if (tool == "project.query" || tool == "project_query") {
-		return "Query Project";
+		return TTR("Query Project");
 	}
 	if (tool == "engine.object" || tool == "engine_object") {
-		return "Inspect Object";
+		return TTR("Inspect Object");
 	}
 	if (tool == "logs.query" || tool == "logs_query") {
-		return "Query Logs";
+		return TTR("Query Logs");
 	}
 	if (tool == "font.query" || tool == "font_query") {
-		return "Query Fonts";
+		return TTR("Query Fonts");
 	}
 	if (tool == "font.list" || tool == "font_list") {
-		return "List Fonts";
+		return TTR("List Fonts");
 	}
 	if (tool == "asset.query" || tool == "asset_query") {
-		return "Query Assets";
+		return TTR("Query Assets");
 	}
 	return p_tool;
 }
@@ -1037,7 +1033,7 @@ static String _context_reason_detail(const String &p_kind, const String &p_detai
 
 static String _resource_kind_label(const String &p_kind) {
 	if (p_kind == "scene") {
-		return "Scene";
+		return TTR("Scene");
 	}
 	if (p_kind == "script") {
 		return TTR("Script");
@@ -1056,7 +1052,7 @@ static String _resource_kind_label(const String &p_kind) {
 
 static String _resource_action_label(const String &p_action) {
 	if (p_action == "open") {
-		return "Open";
+		return TTR("Open");
 	}
 	if (p_action == "read") {
 		return TTR("Read");
@@ -1316,15 +1312,6 @@ static Color _agent_user_surface() {
 	return surface;
 }
 
-static Color _agent_user_border() {
-	const String style = EditorAtmosphere::current_style();
-	if (style == "graphite") {
-		return Color(0.38f, 0.60f, 0.88f, 0.52f);
-	}
-	const EditorAtmosphere::Palette palette = EditorAtmosphere::get_palette(style);
-	return Color(palette.accent.r, palette.accent.g, palette.accent.b, 0.52f);
-}
-
 static Ref<StyleBoxFlat> _agent_stylebox(const Color &p_bg, const Color &p_border, int p_radius = 8,
 		int p_margin = 10, int p_border_width = 1) {
 	Ref<StyleBoxFlat> style;
@@ -1340,6 +1327,19 @@ static Ref<StyleBoxFlat> _agent_stylebox(const Color &p_bg, const Color &p_borde
 		// for the generic soft card radius.
 		p_radius = 0;
 	}
+	style->set_corner_radius_all(p_radius);
+	style->set_content_margin_all(p_margin);
+	return style;
+}
+
+// Conversation bubbles are the one surface that stays soft in every atmosphere.
+// The cut-paper rule belongs to panels and tool cards; applying it to a chat
+// message turns the transcript into a stack of hard rectangles.
+static Ref<StyleBoxFlat> _agent_message_stylebox(const Color &p_bg, int p_radius = 11, int p_margin = 12) {
+	Ref<StyleBoxFlat> style;
+	style.instantiate();
+	style->set_bg_color(p_bg);
+	style->set_border_width_all(0);
 	style->set_corner_radius_all(p_radius);
 	style->set_content_margin_all(p_margin);
 	return style;
@@ -1528,30 +1528,28 @@ static PanelContainer *_make_artifact_badge(const String &p_path) {
 
 static String _reasoning_label(const String &p_effort) {
 	const String effort = p_effort.strip_edges().to_lower();
+	if (effort == "minimal") {
+		return TTR("Minimal");
+	}
 	if (effort == "low") {
-		return "Fast";
+		return TTR("Low");
 	}
 	if (effort == "medium") {
-		return "Standard";
+		return TTR("Medium");
 	}
 	if (effort == "high") {
-		return "Deep";
+		return TTR("High");
 	}
-	return "Automatic";
-}
-
-static String _reasoning_description(const String &p_effort) {
-	const String effort = p_effort.strip_edges().to_lower();
-	if (effort == "low") {
-		return TTR("Less deliberation; fastest response");
+	if (effort == "xhigh") {
+		return TTR("Extra high");
 	}
-	if (effort == "medium") {
-		return TTR("Balanced speed and reasoning depth");
+	if (effort == "max") {
+		return TTR("Max");
 	}
-	if (effort == "high") {
-		return TTR("More deliberation for complex tasks");
+	if (effort == "none" || effort == "off" || effort == "disabled") {
+		return TTR("Off");
 	}
-	return TTR("Use the provider default");
+	return TTR("Default");
 }
 
 
@@ -2208,7 +2206,8 @@ void AgentDock::_refresh_game_context() {
 		return;
 	}
 	String scene_path;
-	String scene_label = "No scene open";
+	bool scene_open = false;
+	String scene_label = TTR("No scene open");
 	String selection_short;
 	String selection_full;
 	String script_path;
@@ -2218,6 +2217,7 @@ void AgentDock::_refresh_game_context() {
 	if (editor != nullptr) {
 		Node *root = editor->get_edited_scene_root();
 		if (root != nullptr) {
+			scene_open = true;
 			scene_path = root->get_scene_file_path();
 			if (scene_path.is_empty()) {
 				scene_label = root->get_name();
@@ -2265,9 +2265,9 @@ void AgentDock::_refresh_game_context() {
 
 	game_context_scene->set_text(scene_label);
 	if (scene_path.is_empty()) {
-		game_context_scene->set_tooltip_text(scene_label == "No scene open"
-				? "No scene is currently open"
-				: "Unsaved scene: " + scene_label);
+		game_context_scene->set_tooltip_text(!scene_open
+				? TTR("No scene is currently open")
+				: TTR("Unsaved scene: ") + scene_label);
 	} else {
 		game_context_scene->set_tooltip_text(scene_path);
 	}
@@ -2295,7 +2295,7 @@ void AgentDock::_refresh_session_meta() {
 	}
 	const String scene = game_context_scene != nullptr
 			? game_context_scene->get_text()
-			: "No scene open";
+			: TTR("No scene open");
 	String changes;
 	if (changes_label != nullptr) {
 		changes = changes_label->get_text().strip_edges();
@@ -2303,15 +2303,39 @@ void AgentDock::_refresh_session_meta() {
 	if (changes.is_empty()) {
 		changes = TTR("No changes yet");
 	}
-	session_meta_label->set_text(scene + String::utf8(" · ") + changes);
+	session_meta_label->set_text(scene);
+	session_meta_label->set_tooltip_text(scene + String::utf8(" · ") + changes);
+}
+
+void AgentDock::_relocalize_static_chrome() {
+	// Some labels are created before the editor translation catalog is ready.
+	// Reapply the composed labels once the dock is in the tree so they do not
+	// stay in English while the rest of the editor is Chinese.
+	if (chat_view_button != nullptr) {
+		const String view_label = chat_view_mode == "compact" ? TTR("Compact")
+				: chat_view_mode == "detailed" ? TTR("Detailed")
+				: chat_view_mode == "verbose" ? TTR("Verbose")
+												 : TTR("Standard");
+		chat_view_button->set_text(view_label);
+		chat_view_button->set_tooltip_text(vformat(
+				TTR("Transcript detail: %s. Click to cycle Compact, Standard, Detailed, Verbose. Verbose shows thinking and every tool step."),
+				view_label));
+	}
+	AgentHost *host = AgentHost::get_singleton();
+	if (host != nullptr) {
+		Dictionary snapshot = host->get_snapshot();
+		_refresh_tier_button(String(snapshot.get("tier", "read-only")));
+	}
+	_refresh_game_context();
+	_refresh_session_meta();
 }
 
 String AgentDock::_game_context_block() const {
 	const String project_name = String(ProjectSettings::get_singleton()->get_setting("application/config/name", ""));
-	String scene = game_context_scene != nullptr ? game_context_scene->get_text() : "No scene open";
+	String scene = game_context_scene != nullptr ? game_context_scene->get_text() : TTR("No scene open");
 	if (game_context_scene != nullptr) {
 		const String scene_path = game_context_scene->get_tooltip_text();
-		if (!scene_path.is_empty() && scene_path != "No scene is currently open") {
+		if (!scene_path.is_empty() && scene_path != TTR("No scene is currently open")) {
 			scene = scene_path;
 		}
 	}
@@ -3656,7 +3680,17 @@ void AgentDock::_attach_game_context() {
 
 void AgentDock::_notification(int p_what) {
 	EditorDock::_notification(p_what);
+	if (p_what == NOTIFICATION_READY) {
+		callable_mp(this, &AgentDock::_relocalize_static_chrome).call_deferred();
+	}
+	if (p_what == NOTIFICATION_TRANSLATION_CHANGED) {
+		chrome_localized = false;
+	}
 	if (p_what == NOTIFICATION_PROCESS) {
+		if (!chrome_localized && TTR("Auto Approve") != "Auto Approve") {
+			chrome_localized = true;
+			_relocalize_static_chrome();
+		}
 		// Relative queue/activity times are a live surface. Rebuild nothing;
 		// only repaint the existing time labels once per second so scroll,
 		// focus and open menus stay where the user left them.
@@ -3748,11 +3782,9 @@ void AgentDock::_update_team_columns() {
 AgentDock::AgentDock() {
 	set_name("Agent");
 	set_title(TTR("Agent"));
-	// Godot re-translates every Label/Button through the po catalog, which
-	// turned our English labels ("Copy", "Retry", "Details") back into Chinese.
-	// Explicit TTR() calls still translate; bare strings now stay as written so
-	// the transcript chrome reads the same in every locale.
-	set_auto_translate_mode(AUTO_TRANSLATE_MODE_DISABLED);
+	// The dock follows the editor language. Text is authored as English
+	// msgids with TTR(), and Godot re-translates labels when the locale changes.
+	set_auto_translate_mode(AUTO_TRANSLATE_MODE_ALWAYS);
 	set_icon_name("Node3D");
 	// The agent is part of the editor, not a popup tool. Keep it in the
 	// right-hand dock stack; no floating window, no auto-promoted sidecar.
@@ -3808,7 +3840,7 @@ AgentDock::AgentDock() {
 	new_chat_button->set_text(String::utf8("＋"));
 	new_chat_button->set_flat(true);
 	new_chat_button->set_focus_mode(Control::FOCUS_ALL);
-	new_chat_button->set_tooltip_text("New Chat");
+	new_chat_button->set_tooltip_text(TTR("New Chat"));
 	new_chat_button->set_custom_minimum_size(Size2(24, 24));
 	new_chat_button->add_theme_font_size_override("font_size", 16);
 	new_chat_button->connect("pressed", callable_mp(this, &AgentDock::_reset_chat));
@@ -3825,7 +3857,7 @@ AgentDock::AgentDock() {
 
 	session_title_label = memnew(Label);
 	session_title_label->set_name("ChatSessionTitle");
-	session_title_label->set_text("New Chat");
+	session_title_label->set_text(TTR("New Chat"));
 	// A shrunken Label reports almost no minimum width once ellipsis is enabled,
 	// so the title was allocated 21 px and the overrun trimmer erased the text.
 	// Reserve a real column and clip at the end instead.
@@ -3879,7 +3911,7 @@ AgentDock::AgentDock() {
 	// the title and the running state stay the primary scan targets.
 	session_meta_label = memnew(Label);
 	session_meta_label->set_name("ChatSessionMeta");
-	session_meta_label->set_text("No scene open | No changes");
+	session_meta_label->set_text(TTR("No scene open | No changes"));
 	session_meta_label->set_clip_text(true);
 	session_meta_label->set_text_overrun_behavior(TextServer::OVERRUN_TRIM_ELLIPSIS);
 	session_meta_label->add_theme_font_size_override("font_size", 9);
@@ -3947,7 +3979,7 @@ AgentDock::AgentDock() {
 	header_more->add_theme_font_size_override("font_size", 14);
 	PopupMenu *header_popup = header_more->get_popup();
 	header_popup->set_name("AgentHeaderMorePopup");
-	header_popup->add_item("New Chat", 0);
+	header_popup->add_item(TTR("New Chat"), 0);
 	header_popup->add_item(TTR("Session History"), 1);
 	header_popup->add_separator();
 	header_popup->add_item(TTR("Workbench"), 9);
@@ -4115,7 +4147,7 @@ AgentDock::AgentDock() {
 	history_new->set_text(String::utf8("＋"));
 	history_new->set_flat(true);
 	history_new->set_focus_mode(Control::FOCUS_ALL);
-	history_new->set_tooltip_text("New Chat");
+	history_new->set_tooltip_text(TTR("New Chat"));
 	history_new->add_theme_font_size_override("font_size", 13);
 	history_new->connect("pressed", callable_mp(this, &AgentDock::_reset_chat));
 	chat_session_row->add_child(history_new);
@@ -4126,7 +4158,7 @@ AgentDock::AgentDock() {
 	chat_select->set_fit_to_longest_item(false);
 	chat_select->set_clip_text(true);
 	chat_select->set_tooltip_text(TTR("Switch chats; other chats keep running in the background, and you can switch even while this chat is busy"));
-	chat_select->add_item("New Chat");
+	chat_select->add_item(TTR("New Chat"));
 	chat_select->connect("item_selected", callable_mp(this, &AgentDock::_select_chat));
 	chat_session_row->add_child(chat_select);
 	// The dropdown remains the data + signal bridge for existing flows, but the
@@ -4638,9 +4670,9 @@ AgentDock::AgentDock() {
 	chat_cards_margin->set_name("ChatCardsMargin");
 	chat_cards_margin->set_h_size_flags(Control::SIZE_EXPAND_FILL);
 	chat_cards_margin->set_v_size_flags(Control::SIZE_EXPAND_FILL);
-	chat_cards_margin->add_theme_constant_override("margin_left", 12);
-	chat_cards_margin->add_theme_constant_override("margin_right", 12);
-	chat_cards_margin->add_theme_constant_override("margin_top", 12);
+	chat_cards_margin->add_theme_constant_override("margin_left", 14);
+	chat_cards_margin->add_theme_constant_override("margin_right", 14);
+	chat_cards_margin->add_theme_constant_override("margin_top", 14);
 	chat_cards_margin->add_theme_constant_override("margin_bottom", 0);
 	chat_cards_margin->set_visible(false);
 	chat_body->add_child(chat_cards_margin);
@@ -4692,7 +4724,7 @@ AgentDock::AgentDock() {
 
 	artifact_preview_expand = memnew(Button);
 	artifact_preview_expand->set_name("ArtifactPreviewExpand");
-	artifact_preview_expand->set_text("Expand");
+	artifact_preview_expand->set_text(TTR("Expand"));
 	artifact_preview_expand->set_focus_mode(Control::FOCUS_ALL);
 	artifact_preview_expand->set_flat(true);
 	artifact_preview_expand->add_theme_font_size_override("font_size", 10);
@@ -4703,7 +4735,7 @@ AgentDock::AgentDock() {
 
 	Button *artifact_preview_close = memnew(Button);
 	artifact_preview_close->set_name("ArtifactPreviewClose");
-	artifact_preview_close->set_text("Close");
+	artifact_preview_close->set_text(TTR("Close"));
 	artifact_preview_close->set_focus_mode(Control::FOCUS_ALL);
 	artifact_preview_close->set_flat(true);
 	artifact_preview_close->add_theme_font_size_override("font_size", 10);
@@ -4758,7 +4790,7 @@ AgentDock::AgentDock() {
 	chat_cards->set_name("ChatCards");
 	chat_cards->set_h_size_flags(Control::SIZE_EXPAND_FILL);
 	chat_cards->set_v_size_flags(Control::SIZE_EXPAND_FILL);
-	chat_cards->add_theme_constant_override("separation", 10);
+	chat_cards->add_theme_constant_override("separation", 14);
 	chat_cards_margin->add_child(chat_cards);
 
 	// G220: an approval is part of the conversation, not a pinned form below it.
@@ -5073,10 +5105,11 @@ AgentDock::AgentDock() {
 	chat_model_menu_model->connect("pressed", callable_mp(this, &AgentDock::_set_chat_model_menu_pane).bind(1));
 	chat_model_menu_root->add_child(chat_model_menu_model);
 
-	Button *chat_model_menu_effort = _make_agent_menu_row(TTR("Reasoning Effort"), TTR("Automatic"), true, &chat_model_menu_effort_value);
+	Button *chat_model_menu_effort = _make_agent_menu_row(TTR("Effort"), TTR("Default"), true, &chat_model_menu_effort_value);
 	chat_model_menu_effort->set_name("ChatModelMenuEffort");
 	chat_model_menu_effort->connect("pressed", callable_mp(this, &AgentDock::_set_chat_model_menu_pane).bind(2));
 	chat_model_menu_root->add_child(chat_model_menu_effort);
+	chat_model_menu_effort_row = chat_model_menu_effort;
 
 	HSeparator *model_menu_separator = memnew(HSeparator);
 	chat_model_menu_root->add_child(model_menu_separator);
@@ -5194,7 +5227,7 @@ AgentDock::AgentDock() {
 	effort_pane_head->add_child(effort_pane_back);
 
 	Label *effort_pane_title = memnew(Label);
-	effort_pane_title->set_text(TTR("Reasoning Effort"));
+	effort_pane_title->set_text(TTR("Effort"));
 	effort_pane_title->set_h_size_flags(Control::SIZE_EXPAND_FILL);
 	effort_pane_title->add_theme_font_size_override("font_size", 13);
 	effort_pane_title->add_theme_color_override("font_color", kAgentText);
@@ -5211,21 +5244,23 @@ AgentDock::AgentDock() {
 	chat_reasoning_select = memnew(OptionButton);
 	chat_reasoning_select->set_name("ChatReasoningSelect");
 	chat_reasoning_select->set_visible(false);
-	chat_reasoning_select->add_item(TTR("Automatic"), 0);
+	chat_reasoning_select->add_item(TTR("Default"), 0);
 	chat_reasoning_select->set_item_metadata(0, "auto");
-	chat_reasoning_select->add_item(TTR("Fast"), 1);
+	chat_reasoning_select->add_item(TTR("Low"), 1);
 	chat_reasoning_select->set_item_metadata(1, "low");
-	chat_reasoning_select->add_item(TTR("Standard"), 2);
+	chat_reasoning_select->add_item(TTR("Medium"), 2);
 	chat_reasoning_select->set_item_metadata(2, "medium");
-	chat_reasoning_select->add_item(TTR("Deep"), 3);
+	chat_reasoning_select->add_item(TTR("High"), 3);
 	chat_reasoning_select->set_item_metadata(3, "high");
 	chat_reasoning_select->connect("item_selected", callable_mp(this, &AgentDock::_on_chat_reasoning_selected));
 	chat_model_menu_efforts->add_child(chat_reasoning_select);
 
+	// dsh lists effort levels as plain names and leaves the provider default
+	// unexplained in the menu; the hint only adds a second line of chrome.
 	chat_reasoning_hint = memnew(Label);
 	chat_reasoning_hint->set_name("ChatReasoningHint");
 	chat_reasoning_hint->set_visible(false);
-	chat_reasoning_hint->set_text(TTR("Automatic uses the provider default; manual levels are sent as reasoning effort."));
+	chat_reasoning_hint->set_text(String());
 	chat_reasoning_hint->set_autowrap_mode(TextServer::AUTOWRAP_WORD_SMART);
 	chat_reasoning_hint->set_custom_minimum_size(Size2(240, 0));
 	chat_reasoning_hint->add_theme_font_size_override("font_size", 10);
@@ -5570,7 +5605,7 @@ AgentDock::AgentDock() {
 	AgentComposerInput *composer_input = memnew(AgentComposerInput);
 	chat_input = composer_input;
 	chat_input->set_name("ChatInput");
-	chat_input->set_placeholder("Describe a gameplay task, / for actions, @ to reference nodes...");
+	chat_input->set_placeholder(TTR("Describe a gameplay task, / for actions, @ to reference nodes..."));
 	chat_input->set_h_size_flags(Control::SIZE_EXPAND_FILL);
 	chat_input->set_custom_minimum_size(Size2(0, 52));
 	chat_input->set_fit_content_height_enabled(true);
@@ -5603,7 +5638,7 @@ AgentDock::AgentDock() {
 	chat_plan_chip = memnew(Button);
 	chat_plan_chip->set_name("ChatPlanChip");
 	chat_plan_chip->set_visible(false);
-	chat_plan_chip->set_text("Plan");
+	chat_plan_chip->set_text(TTR("Plan"));
 	chat_plan_chip->set_tooltip_text(TTR("Plan mode is on - click to turn off (/plan off)"));
 	chat_plan_chip->set_focus_mode(Control::FOCUS_ALL);
 	chat_plan_chip->set_custom_minimum_size(Size2(0, 22));
@@ -5626,7 +5661,7 @@ AgentDock::AgentDock() {
 	// never finds the one that shows thinking and every tool step.
 	chat_view_button = memnew(Button);
 	chat_view_button->set_name("ChatViewMode");
-	chat_view_button->set_text("Standard");
+	chat_view_button->set_text(TTR("Standard"));
 	chat_view_button->set_tooltip_text(TTR("Transcript detail. Click to cycle: Compact, Standard, Detailed, Verbose. Verbose shows thinking and every tool step."));
 	chat_view_button->set_focus_mode(Control::FOCUS_ALL);
 	chat_view_button->set_custom_minimum_size(Size2(0, 22));
@@ -5772,6 +5807,7 @@ AgentDock::AgentDock() {
 	chat_model_chip_name = memnew(Label);
 	chat_model_chip_name->set_name("ChatModelChipName");
 	chat_model_chip_name->set_text(TTR("Select model"));
+	chat_model_chip_name->set_custom_minimum_size(Size2(0, 0));
 	chat_model_chip_name->set_h_size_flags(Control::SIZE_EXPAND_FILL);
 	chat_model_chip_name->set_v_size_flags(Control::SIZE_SHRINK_CENTER);
 	chat_model_chip_name->set_clip_text(true);
@@ -5784,7 +5820,7 @@ AgentDock::AgentDock() {
 
 	chat_model_chip_effort = memnew(Label);
 	chat_model_chip_effort->set_name("ChatModelChipEffort");
-	chat_model_chip_effort->set_text(TTR("Automatic"));
+	chat_model_chip_effort->set_text(TTR("Default"));
 	chat_model_chip_effort->set_mouse_filter(Control::MOUSE_FILTER_IGNORE);
 	chat_model_chip_effort->set_vertical_alignment(VERTICAL_ALIGNMENT_CENTER);
 	chat_model_chip_effort->set_h_size_flags(Control::SIZE_SHRINK_END);
@@ -5808,7 +5844,7 @@ AgentDock::AgentDock() {
 	// second control while a run is in flight.
 	chat_cancel->set_text(String::utf8("■"));
 	chat_cancel->set_focus_mode(Control::FOCUS_ALL);
-	chat_cancel->set_tooltip_text("Stop this run");
+	chat_cancel->set_tooltip_text(TTR("Stop this run"));
 	chat_cancel->set_custom_minimum_size(Size2(34, 34));
 	chat_cancel->add_theme_font_size_override("font_size", 12);
 	chat_cancel->connect("pressed", callable_mp(this, &AgentDock::_cancel_chat));
@@ -5879,7 +5915,7 @@ AgentDock::AgentDock() {
 
 	chat_reset = memnew(Button);
 	chat_reset->set_name("ChatReset");
-	chat_reset->set_text("New Chat");
+	chat_reset->set_text(TTR("New Chat"));
 	chat_reset->set_focus_mode(Control::FOCUS_ALL);
 	chat_reset->connect("pressed", callable_mp(this, &AgentDock::_reset_chat));
 	chat_actions->add_child(chat_reset);
@@ -5928,7 +5964,7 @@ AgentDock::AgentDock() {
 
 	chat_status_meta = memnew(Label);
 	chat_status_meta->set_name("ChatStatusMeta");
-	chat_status_meta->set_text(TTR("Context 0% | 0 files | No scene"));
+	chat_status_meta->set_text(TTR("Context 0% | 0 files | No Scene"));
 	chat_status_meta->set_h_size_flags(Control::SIZE_SHRINK_END);
 	chat_status_meta->set_custom_minimum_size(Size2(150, 0));
 	chat_status_meta->set_clip_text(true);
@@ -6804,7 +6840,7 @@ AgentDock::AgentDock() {
 	workbench_task_log->get_parent()->move_child(workbench_task_progress, 1);
 	workbench_task_steps = memnew(Button);
 	workbench_task_steps->set_name("WorkbenchTaskSteps");
-	workbench_task_steps->set_text("Steps");
+	workbench_task_steps->set_text(TTR("Steps"));
 	workbench_task_steps->set_flat(true);
 	workbench_task_steps->set_focus_mode(Control::FOCUS_ALL);
 	workbench_task_steps->add_theme_font_size_override("font_size", 10);
@@ -6958,13 +6994,6 @@ AgentDock::AgentDock() {
 	provider_chat_request->set_timeout(30.0);
 	provider_chat_request->connect("request_completed", callable_mp(this, &AgentDock::_on_provider_chat_tested));
 	add_child(provider_chat_request);
-
-	cot_translation_request = memnew(HTTPRequest);
-	cot_translation_request->set_name("CotTranslationRequest");
-	cot_translation_request->set_timeout(15.0);
-	cot_translation_request->set_body_size_limit(1048576);
-	cot_translation_request->connect("request_completed", callable_mp(this, &AgentDock::_on_cot_translation_finished));
-	add_child(cot_translation_request);
 
 	settings_tabs = memnew(TabContainer);
 	settings_tabs->set_name("LLMSettingsTabs");
@@ -7359,7 +7388,7 @@ AgentDock::AgentDock() {
 	models_dialog->set_name("LLMModelsDialog");
 	models_dialog->set_title(TTR("Model Catalog"));
 	models_dialog->set_wrap_controls(false);
-	models_dialog->get_ok_button()->set_text("Close");
+	models_dialog->get_ok_button()->set_text(TTR("Close"));
 	models_dialog->set_min_size(Size2i(620, 560));
 	add_child(models_dialog);
 
@@ -7506,50 +7535,6 @@ AgentDock::AgentDock() {
 	models_box->add_child(add_model_row);
 
 	VBoxContainer *settings_box = chat_box;
-
-	Label *cot_label = memnew(Label);
-	cot_label->set_text(TTR("Thinking Translation"));
-	settings_box->add_child(cot_label);
-
-	cot_translation_select = memnew(OptionButton);
-	cot_translation_select->set_name("LLMCotTranslation");
-	cot_translation_select->add_item(TTR("Off (show the original reasoning)"), 0);
-	cot_translation_select->add_item(TTR("Google (free, international)"), 1);
-	cot_translation_select->add_item(TTR("Bing (free, international)"), 2);
-	cot_translation_select->add_item(TTR("Baidu (free standard, app ID + key)"), 3);
-	cot_translation_select->set_tooltip_text(TTR("Choose which translation endpoint receives the expanded Think text when you press Translate. The original is always kept and model input never changes."));
-	cot_translation_select->connect("item_selected", callable_mp(this, &AgentDock::_on_cot_translation_provider_changed));
-	settings_box->add_child(cot_translation_select);
-
-	Label *cot_hint = memnew(Label);
-	cot_hint->set_text(TTR("Only the completed, expanded thinking text is sent, and only when you press Translate. Google and Bing are anonymous overseas endpoints; Google is often rate-limited in mainland China. Baidu standard is free with QPS 1 but needs your own app ID and secret key. The original is kept and model input never changes."));
-	cot_hint->set_autowrap_mode(TextServer::AUTOWRAP_WORD_SMART);
-	cot_hint->add_theme_font_size_override("font_size", 12);
-	cot_hint->set_modulate(Color(1, 1, 1, 0.65f));
-	settings_box->add_child(cot_hint);
-
-	cot_translation_baidu_fields = memnew(VBoxContainer);
-	cot_translation_baidu_fields->set_name("CotBaiduFields");
-	cot_translation_baidu_fields->add_theme_constant_override("separation", 6);
-	settings_box->add_child(cot_translation_baidu_fields);
-
-	Label *baidu_appid_label = memnew(Label);
-	baidu_appid_label->set_text(TTR("Baidu App ID"));
-	cot_translation_baidu_fields->add_child(baidu_appid_label);
-	cot_translation_baidu_appid = memnew(LineEdit);
-	cot_translation_baidu_appid->set_name("CotBaiduAppId");
-	cot_translation_baidu_appid->set_placeholder(TTR("appid from the Baidu translation console"));
-	cot_translation_baidu_fields->add_child(cot_translation_baidu_appid);
-
-	Label *baidu_key_label = memnew(Label);
-	baidu_key_label->set_text(TTR("Baidu Secret Key"));
-	cot_translation_baidu_fields->add_child(baidu_key_label);
-	cot_translation_baidu_key = memnew(LineEdit);
-	cot_translation_baidu_key->set_name("CotBaiduKey");
-	cot_translation_baidu_key->set_secret(true);
-	cot_translation_baidu_key->set_placeholder(TTR("secret key from the Baidu translation console"));
-	cot_translation_baidu_fields->add_child(cot_translation_baidu_key);
-	cot_translation_baidu_fields->set_visible(false);
 
 	Label *steps_label = memnew(Label);
 	steps_label->set_text(TTR("Max Steps"));
@@ -7825,7 +7810,7 @@ AgentDock::AgentDock() {
 
 	Button *card_close = memnew(Button);
 	card_close->set_name("CardDetailsClose");
-	card_close->set_text("Close");
+	card_close->set_text(TTR("Close"));
 	card_close->set_flat(true);
 	card_close->set_focus_mode(Control::FOCUS_ALL);
 	card_close->connect("pressed", callable_mp(this, &AgentDock::_close_card_details));
@@ -7851,7 +7836,7 @@ AgentDock::AgentDock() {
 	retry_dialog = memnew(AcceptDialog);
 	retry_dialog->set_name("ToolRetryDialog");
 	retry_dialog->set_title(TTR("Edit Tool Arguments"));
-	retry_dialog->get_ok_button()->set_text("Close");
+	retry_dialog->get_ok_button()->set_text(TTR("Close"));
 	add_child(retry_dialog);
 
 	VBoxContainer *retry_box = memnew(VBoxContainer);
@@ -7877,7 +7862,7 @@ AgentDock::AgentDock() {
 
 	Button *retry_submit = memnew(Button);
 	retry_submit->set_name("ToolRetrySubmit");
-	retry_submit->set_text("Retry");
+	retry_submit->set_text(TTR("Retry"));
 	retry_submit->set_focus_mode(Control::FOCUS_ALL);
 	retry_submit->connect("pressed", callable_mp(this, &AgentDock::_submit_retry_args));
 	retry_box->add_child(retry_submit);
@@ -8078,22 +8063,40 @@ void AgentDock::_send_chat() {
 		chat_status->set_text(vformat(TTR("This provider cannot send requests: %s"), String(route_state.get("reason", ""))));
 		return;
 	}
-	// dsh queues a message typed while a turn is running: the run finishes, then
-	// the queued ask starts without the reader retyping it.
+	// dsh `steer`: a message typed while a turn is running is appended after the
+	// current tool round and before the next model request. It is different from
+	// next-turn queueing: the model can still change its plan for this turn.
 	const Dictionary live_state = host->llm_state();
 	const String live_phase = String(live_state.get("phase", ""));
 	if (live_phase == "streaming" || live_phase == "waiting_approval") {
+		const Dictionary steer_out = host->llm_steer(prompt, String(), attachment_files, host->chat_active_id());
+		if (!bool(steer_out.get("ok", false))) {
+			chat_status->set_text(vformat(TTR("Steer failed: %s: %s"),
+					String(steer_out.get("code", "error")), _error_message_label(String(steer_out.get("message", "")))));
+			return;
+		}
 		Dictionary item;
 		item["prompt"] = prompt;
 		item["input"] = typed_prompt;
 		item["attachments"] = attachment_files;
-		chat_queue.push_back(item);
+		if (bool(steer_out.get("queued", false))) {
+			chat_steer_queue.push_back(item);
+			chat_input->set_text(String());
+			composer_attachment_data.clear();
+			_rebuild_composer_attachments();
+			if (chat_status != nullptr) {
+				chat_status->set_text(vformat(TTR("Next step | %d steering. It joins after the current tool round."), chat_steer_queue.size()));
+			}
+			last_cards_signature = String();
+			last_llm_signature = String();
+			_render_chat(host);
+			return;
+		}
+		// The turn ended between the check and the steer call; it was sent as a
+		// normal ask instead, so just clear the composer and re-render.
 		chat_input->set_text(String());
 		composer_attachment_data.clear();
 		_rebuild_composer_attachments();
-		if (chat_status != nullptr) {
-			chat_status->set_text(vformat(TTR("Queued · %d waiting. It sends when this turn ends."), chat_queue.size()));
-		}
 		last_cards_signature = String();
 		last_llm_signature = String();
 		_render_chat(host);
@@ -8160,12 +8163,35 @@ bool AgentDock::_start_chat_request(const String &p_prompt, const Array &p_attac
 void AgentDock::_flush_chat_queue() {
 	chat_queue_flush_pending = false;
 	AgentHost *host = AgentHost::get_singleton();
-	if (host == nullptr || chat_queue.is_empty()) {
+	if (host == nullptr || (chat_queue.is_empty() && chat_steer_queue.is_empty())) {
 		return;
 	}
 	const Dictionary state = host->llm_state();
 	const String phase = String(state.get("phase", ""));
 	if (phase == "streaming" || phase == "waiting_approval" || phase == "paused") {
+		return;
+	}
+	if (chat_queue.is_empty() && !chat_steer_queue.is_empty()) {
+		// A steering message that never reached a tool round (step budget, pause,
+		// or a failed stream) must not be silently stranded in the agent queue.
+		// Take it out and send it as the next normal turn.
+		Dictionary item = chat_steer_queue[0];
+		const Dictionary removed = host->llm_steer_remove(host->chat_active_id(), 0);
+		if (bool(removed.get("ok", false))) {
+			item["prompt"] = String(removed.get("prompt", String(item.get("prompt", ""))));
+		}
+		chat_steer_queue.remove_at(0);
+		const bool started = _start_chat_request(String(item.get("prompt", "")), item.get("attachments", Array()),
+				String(item.get("input", "")), 0);
+		if (!started) {
+			chat_steer_queue.insert(0, item);
+		}
+		last_cards_signature = String();
+		last_llm_signature = String();
+		_render_chat(host);
+		return;
+	}
+	if (chat_queue.is_empty()) {
 		return;
 	}
 	const Dictionary item = chat_queue[0];
@@ -8181,25 +8207,63 @@ void AgentDock::_flush_chat_queue() {
 }
 
 void AgentDock::_cancel_queued(int p_index) {
-	if (p_index < 0 || p_index >= chat_queue.size()) {
+	AgentHost *host = AgentHost::get_singleton();
+	if (p_index < 0) {
+		const int steer_index = -p_index - 1;
+		if (host == nullptr || steer_index >= chat_steer_queue.size()) {
+			return;
+		}
+		host->llm_steer_remove(host->chat_active_id(), steer_index);
+		chat_steer_queue.remove_at(steer_index);
+		last_cards_signature = String();
+		last_llm_signature = String();
+		_render_chat(host);
+		if (chat_status != nullptr) {
+			chat_status->set_text(chat_steer_queue.is_empty()
+					? TTR("Next-step queue cleared.")
+					: vformat(TTR("Next step | %d steering."), chat_steer_queue.size()));
+		}
+		return;
+	}
+	if (p_index >= chat_queue.size()) {
 		return;
 	}
 	chat_queue.remove_at(p_index);
 	last_cards_signature = String();
 	last_llm_signature = String();
-	AgentHost *host = AgentHost::get_singleton();
 	if (host != nullptr) {
 		_render_chat(host);
 	}
 	if (chat_status != nullptr) {
 		chat_status->set_text(chat_queue.is_empty()
 				? TTR("Queue cleared.")
-				: vformat(TTR("Queued · %d waiting."), chat_queue.size()));
+				: vformat(TTR("Queued | %d waiting."), chat_queue.size()));
 	}
 }
 
 void AgentDock::_edit_queued(int p_index) {
-	if (p_index < 0 || p_index >= chat_queue.size() || chat_input == nullptr) {
+	AgentHost *host = AgentHost::get_singleton();
+	if (p_index < 0) {
+		const int steer_index = -p_index - 1;
+		if (host == nullptr || steer_index >= chat_steer_queue.size() || chat_input == nullptr) {
+			return;
+		}
+		const Dictionary removed = host->llm_steer_remove(host->chat_active_id(), steer_index);
+		if (!bool(removed.get("ok", false))) {
+			return;
+		}
+		chat_steer_queue.remove_at(steer_index);
+		chat_input->set_text(String(removed.get("prompt", "")));
+		chat_input->grab_focus();
+		if (chat_status != nullptr) {
+			chat_status->set_text(TTR("Editing a next-step message. Send again to put it back."));
+		}
+		last_cards_signature = String();
+		last_llm_signature = String();
+		_render_chat(host);
+		return;
+	}
+	if (p_index >= chat_queue.size() || chat_input == nullptr) {
 		return;
 	}
 	const Dictionary item = chat_queue[p_index];
@@ -8212,7 +8276,6 @@ void AgentDock::_edit_queued(int p_index) {
 	}
 	last_cards_signature = String();
 	last_llm_signature = String();
-	AgentHost *host = AgentHost::get_singleton();
 	if (host != nullptr) {
 		_render_chat(host);
 	}
@@ -10739,7 +10802,7 @@ void AgentDock::_update_workbench_surface(AgentHost *p_host, const Dictionary &p
 				if (status == "running" || status == "pausing" || status == "paused") {
 					Button *stop = memnew(Button);
 					stop->set_name(vformat("WorkbenchMemberStop%d", i + 1));
-					stop->set_text("Stop");
+					stop->set_text(TTR("Stop"));
 					stop->set_flat(true);
 					stop->set_focus_mode(Control::FOCUS_ALL);
 					stop->set_tooltip_text(TTR("Stop this member's current task"));
@@ -11357,7 +11420,7 @@ void AgentDock::_render_approvals(AgentHost *p_host) {
 	}
 	const int count = approval_tray_list->get_item_count();
 	approval_tray_status->set_text(count > 0
-			? vformat(TTR("%d chats are waiting for approval; allow/deny does not switch chats; denied automatically on timeout."), count)
+			? vformat(agent_prompt("%d 个会话等待批准；允许/拒绝不会切换当前会话；超时自动拒绝。", "%d chats are waiting for approval; allow/deny does not switch chats; denied automatically on timeout."), count)
 			: TTR("No calls waiting for approval."));
 }
 
@@ -12198,8 +12261,10 @@ void AgentDock::_on_provider_models_fetched(int p_result, int p_code, const Pack
 	} else if (root.has("models") && root["models"].get_type() == Variant::ARRAY) {
 		items = root["models"];
 	}
+	const String provider_id = _selected_provider_id();
 	Array fetched;
 	Array seen;
+	Dictionary learned_reasoning;
 	for (int i = 0; i < items.size(); i++) {
 		String id;
 		if (items[i].get_type() == Variant::DICTIONARY) {
@@ -12208,6 +12273,64 @@ void AgentDock::_on_provider_models_fetched(int p_result, int p_code, const Pack
 				id = String(item["id"]);
 			} else if (item.has("name")) {
 				id = String(item["name"]);
+			}
+			// Non-standard, but some gateways do publish reasoning levels on
+			// /v1/models. Accept the shapes seen in the wild instead of assuming
+			// every provider hides it.
+			Array efforts;
+			String default_effort;
+			auto read_efforts = [&](const Variant &p_value) {
+				if (p_value.get_type() == Variant::ARRAY) {
+					const Array levels = p_value;
+					for (int level = 0; level < levels.size(); level++) {
+						String effort;
+						if (levels[level].get_type() == Variant::DICTIONARY) {
+							const Dictionary entry = levels[level];
+							effort = String(entry.get("id", entry.get("name", String()))).strip_edges();
+						} else {
+							effort = String(levels[level]).strip_edges();
+						}
+						if (!effort.is_empty() && !efforts.has(effort)) {
+							efforts.push_back(effort);
+						}
+					}
+				} else if (p_value.get_type() == Variant::STRING) {
+					const String packed = String(p_value);
+					for (const String &part : packed.split(",")) {
+						const String trimmed = part.strip_edges();
+						if (!trimmed.is_empty() && !efforts.has(trimmed)) {
+							efforts.push_back(trimmed);
+						}
+					}
+				}
+			};
+			read_efforts(item.get("reasoning_efforts", Variant()));
+			read_efforts(item.get("reasoningEfforts", Variant()));
+			if (item.has("reasoning") && item["reasoning"].get_type() == Variant::DICTIONARY) {
+				const Dictionary reasoning = item["reasoning"];
+				read_efforts(reasoning.get("efforts", Variant()));
+				default_effort = String(reasoning.get("defaultEffort", reasoning.get("default_effort", String()))).strip_edges();
+			}
+			if (item.has("capabilities") && item["capabilities"].get_type() == Variant::DICTIONARY) {
+				const Dictionary capabilities = item["capabilities"];
+				if (capabilities.has("reasoning") && capabilities["reasoning"].get_type() == Variant::DICTIONARY) {
+					const Dictionary reasoning = capabilities["reasoning"];
+					read_efforts(reasoning.get("efforts", Variant()));
+					if (default_effort.is_empty()) {
+						default_effort = String(reasoning.get("defaultEffort", reasoning.get("default_effort", String()))).strip_edges();
+					}
+				}
+			}
+			if (default_effort.is_empty()) {
+				default_effort = String(item.get("default_reasoning_effort", item.get("defaultReasoningEffort", String()))).strip_edges();
+			}
+			if (!efforts.is_empty()) {
+				Dictionary reasoning_entry;
+				reasoning_entry["efforts"] = efforts;
+				reasoning_entry["default"] = default_effort;
+				const String catalog_key = provider_id.is_empty() ? id : provider_id + String::utf8("/") + id;
+				model_reasoning_catalog[catalog_key] = reasoning_entry;
+				learned_reasoning[catalog_key] = reasoning_entry;
 			}
 		} else if (items[i].get_type() == Variant::STRING) {
 			id = String(items[i]);
@@ -12219,7 +12342,18 @@ void AgentDock::_on_provider_models_fetched(int p_result, int p_code, const Pack
 		seen.push_back(id);
 		fetched.push_back(id);
 	}
-	const String provider_id = _selected_provider_id();
+	if (!learned_reasoning.is_empty()) {
+		EditorSettings *reasoning_settings = EditorSettings::get_singleton();
+		if (reasoning_settings != nullptr) {
+			Dictionary stored = reasoning_settings->has_setting("agent/llm/model_reasoning")
+					? Dictionary(reasoning_settings->get_setting("agent/llm/model_reasoning"))
+					: Dictionary();
+			for (const KeyValue<Variant, Variant> &entry : learned_reasoning) {
+				stored[entry.key] = entry.value;
+			}
+			reasoning_settings->set_setting("agent/llm/model_reasoning", stored);
+		}
+	}
 	const LlmProviderInfo *provider = find_llm_provider(provider_id);
 	if (fetched.is_empty() || provider_id.is_empty()) {
 		provider_model_status->set_text(TTR("The server returned no models; check the URL, key, and permissions."));
@@ -12358,295 +12492,6 @@ void AgentDock::_test_provider_chat() {
 	provider_chat_request_busy = true;
 	_update_provider_request_buttons();
 	provider_model_status->set_text(vformat(TTR("Testing %s (model %s)..."), url, model));
-}
-
-static Vector<String> _cot_translation_chunks(const String &p_text, int p_max_chars = 4000) {
-	Vector<String> chunks;
-	String remaining = p_text.strip_edges();
-	while (remaining.length() > p_max_chars) {
-		int cut = p_max_chars;
-		// End on a paragraph or word boundary when one is reasonably close so a
-		// fragment does not start in the middle of an identifier.
-		const int newline = remaining.rfind("\n", cut);
-		const int space = remaining.rfind(" ", cut);
-		const int boundary = MAX(newline, space);
-		if (boundary > p_max_chars / 2) {
-			cut = boundary;
-		}
-		const String chunk = remaining.substr(0, cut).strip_edges();
-		if (!chunk.is_empty()) {
-			chunks.push_back(chunk);
-		}
-		remaining = remaining.substr(cut).strip_edges();
-	}
-	if (!remaining.is_empty()) {
-		chunks.push_back(remaining);
-	}
-	return chunks;
-}
-
-String AgentDock::_cot_translation_language() const {
-	TranslationServer *server = TranslationServer::get_singleton();
-	const String locale = server != nullptr ? server->get_tool_locale() : String("en");
-	if (locale.begins_with("zh")) {
-		return (locale.contains("TW") || locale.contains("HK") || locale.contains("MO") || locale.contains("Hant"))
-				? String("zh-Hant")
-				: String("zh-Hans");
-	}
-	const String language = locale.get_slice("_", 0);
-	return language.is_empty() ? String("en") : language;
-}
-
-String AgentDock::_cot_translation_target(const String &p_provider) const {
-	const String language = _cot_translation_language();
-	if (p_provider == "google") {
-		if (language == "zh-Hans") {
-			return "zh-CN";
-		}
-		if (language == "zh-Hant") {
-			return "zh-TW";
-		}
-	}
-	if (p_provider == "baidu") {
-		if (language == "zh-Hans") {
-			return "zh";
-		}
-		if (language == "zh-Hant") {
-			return "cht";
-		}
-	}
-	return language;
-}
-
-String AgentDock::_cot_translation_key(const String &p_text) const {
-	return p_text.sha256_text() + String::utf8(":") + cot_translation_provider + String::utf8(":") + _cot_translation_target(cot_translation_provider);
-}
-
-void AgentDock::_toggle_cot_translation(const String &p_text, ObjectID p_body, ObjectID p_button) {
-	Label *body = Object::cast_to<Label>(ObjectDB::get_instance(p_body));
-	Button *button = Object::cast_to<Button>(ObjectDB::get_instance(p_button));
-	if (body == nullptr || button == nullptr) {
-		return;
-	}
-	const String key = _cot_translation_key(p_text);
-	const bool showing = bool(cot_translation_show.get(key, false));
-	if (showing) {
-		body->set_text(p_text);
-		cot_translation_show[key] = false;
-		button->set_text("Translate");
-		return;
-	}
-	if (cot_translation_cache.has(key)) {
-		body->set_text(String(cot_translation_cache[key]));
-		cot_translation_show[key] = true;
-		button->set_text("Original");
-		return;
-	}
-	if (!cot_translation_pending_key.is_empty()) {
-		return;
-	}
-	_start_cot_translation(p_text, p_body, p_button);
-}
-
-void AgentDock::_start_cot_translation(const String &p_text, ObjectID p_body, ObjectID p_button) {
-	if (cot_translation_request == nullptr) {
-		return;
-	}
-	const String provider = cot_translation_provider;
-	if (provider != "bing" && provider != "google" && provider != "baidu") {
-		return;
-	}
-	const String target = _cot_translation_target(provider);
-	const Vector<String> chunks = _cot_translation_chunks(p_text);
-	if (chunks.is_empty()) {
-		return;
-	}
-	Array payload;
-	String joined;
-	for (int i = 0; i < chunks.size(); i++) {
-		payload.push_back(chunks[i]);
-		if (!joined.is_empty()) {
-			joined += String::utf8("\n\n");
-		}
-		joined += chunks[i];
-	}
-	PackedStringArray headers;
-	String url;
-	String body;
-	if (provider == "bing") {
-		url = String("https://edge.microsoft.com/translate/translatetext?to=") +
-				target.uri_encode() + String("&isEnterpriseClient=false");
-		headers.push_back("Content-Type: application/json");
-		headers.push_back("Accept: application/json");
-		body = JSON::stringify(payload);
-	} else if (provider == "google") {
-		url = String("https://translate.googleapis.com/translate_a/single?client=gtx&sl=auto&tl=") +
-				target.uri_encode() + String("&dt=t");
-		headers.push_back("Content-Type: application/x-www-form-urlencoded");
-		headers.push_back("Accept: application/json");
-		body = String("q=") + joined.uri_encode();
-	} else {
-		EditorSettings *settings = EditorSettings::get_singleton();
-		const String appid = settings != nullptr && settings->has_setting("agent/llm/cot_translation_baidu_appid")
-				? String(settings->get_setting("agent/llm/cot_translation_baidu_appid")).strip_edges()
-				: String();
-		const String key = settings != nullptr && settings->has_setting("agent/llm/cot_translation_baidu_key")
-				? String(settings->get_setting("agent/llm/cot_translation_baidu_key")).strip_edges()
-				: String();
-		if (appid.is_empty() || key.is_empty()) {
-			cot_translation_failed_key = _cot_translation_key(p_text);
-			if (Button *button = Object::cast_to<Button>(ObjectDB::get_instance(p_button))) {
-				button->set_text("Retry translation");
-				button->set_disabled(false);
-			}
-			if (chat_status != nullptr) {
-				chat_status->set_text(TTR("Baidu translation needs an app ID and secret key in Agent settings."));
-			}
-			return;
-		}
-		const String salt = String::num_int64((int64_t)Time::get_singleton()->get_unix_time_from_system());
-		const String sign = (appid + joined + salt + key).md5_text();
-		url = "https://fanyi-api.baidu.com/api/trans/vip/translate";
-		headers.push_back("Content-Type: application/x-www-form-urlencoded");
-		headers.push_back("Accept: application/json");
-		body = String("q=") + joined.uri_encode() + String("&from=auto&to=") + target.uri_encode() +
-				String("&appid=") + appid.uri_encode() + String("&salt=") + salt.uri_encode() +
-				String("&sign=") + sign;
-	}
-	const Error err = cot_translation_request->request(url, headers, HTTPClient::METHOD_POST, body);
-	if (err != OK) {
-		cot_translation_failed_key = _cot_translation_key(p_text);
-		if (Button *button = Object::cast_to<Button>(ObjectDB::get_instance(p_button))) {
-			button->set_text("Retry translation");
-			button->set_disabled(false);
-		}
-		if (chat_status != nullptr) {
-			chat_status->set_text(TTR("Thinking translation could not start; the original is unchanged."));
-		}
-		return;
-	}
-	cot_translation_pending_key = _cot_translation_key(p_text);
-	cot_translation_pending_source = p_text;
-	cot_translation_pending_target = target;
-	cot_translation_pending_provider = provider;
-	cot_translation_pending_body = p_body;
-	cot_translation_pending_button = p_button;
-	cot_translation_failed_key = String();
-	if (Button *button = Object::cast_to<Button>(ObjectDB::get_instance(p_button))) {
-		button->set_text("Translating...");
-		button->set_disabled(true);
-	}
-}
-
-void AgentDock::_on_cot_translation_finished(int p_result, int p_code, const PackedStringArray &p_headers, const PackedByteArray &p_body) {
-	const String key = cot_translation_pending_key;
-	const String provider = cot_translation_pending_provider;
-	const ObjectID body_id = cot_translation_pending_body;
-	const ObjectID button_id = cot_translation_pending_button;
-	cot_translation_pending_key = String();
-	cot_translation_pending_source = String();
-	cot_translation_pending_target = String();
-	cot_translation_pending_provider = String();
-	cot_translation_pending_body = ObjectID();
-	cot_translation_pending_button = ObjectID();
-	if (key.is_empty()) {
-		return;
-	}
-
-	String translated;
-	bool good = p_result == HTTPRequest::RESULT_SUCCESS && p_code == 200;
-	if (good) {
-		JSON json;
-		const String body_text = String::utf8(reinterpret_cast<const char *>(p_body.ptr()), p_body.size());
-		const Error parsed = json.parse(body_text);
-		if (parsed != OK) {
-			good = false;
-		} else if (provider == "baidu") {
-			const Dictionary root = json.get_data();
-			if (root.has("error_code")) {
-				good = false;
-			} else {
-				const Array rows = root.get("trans_result", Array());
-				for (int i = 0; i < rows.size(); i++) {
-					if (rows[i].get_type() != Variant::DICTIONARY) {
-						continue;
-					}
-					const String text = String(Dictionary(rows[i]).get("dst", ""));
-					if (!text.is_empty()) {
-						if (!translated.is_empty()) {
-							translated += String::utf8("\n");
-						}
-						translated += text;
-					}
-				}
-				good = !translated.strip_edges().is_empty();
-			}
-		} else if (json.get_data().get_type() != Variant::ARRAY) {
-			good = false;
-		} else if (provider == "google") {
-			// Google returns [[["译文", "原文", ...], ...], ...]. The segments
-			// already carry their own spacing and punctuation.
-			const Array rows = json.get_data();
-			if (rows.is_empty() || rows[0].get_type() != Variant::ARRAY) {
-				good = false;
-			} else {
-				const Array segments = rows[0];
-				for (int i = 0; i < segments.size(); i++) {
-					if (segments[i].get_type() != Variant::ARRAY) {
-						continue;
-					}
-					const Array piece = segments[i];
-					if (piece.is_empty() || piece[0].get_type() != Variant::STRING) {
-						continue;
-					}
-					translated += String(piece[0]);
-				}
-				good = !translated.strip_edges().is_empty();
-			}
-		} else if (provider == "bing") {
-			const Array rows = json.get_data();
-			for (int i = 0; i < rows.size(); i++) {
-				if (rows[i].get_type() != Variant::DICTIONARY) {
-					continue;
-				}
-				const Dictionary row = rows[i];
-				const Array translations = row.get("translations", Array());
-				if (translations.is_empty() || translations[0].get_type() != Variant::DICTIONARY) {
-					continue;
-				}
-				const String text = String(Dictionary(translations[0]).get("text", ""));
-				if (!text.is_empty()) {
-					if (!translated.is_empty()) {
-						translated += String::utf8("\n\n");
-					}
-					translated += text;
-				}
-			}
-			good = !translated.strip_edges().is_empty();
-		} else {
-			good = false;
-		}
-	}
-	if (!good) {
-		cot_translation_failed_key = key;
-		if (Button *button = Object::cast_to<Button>(ObjectDB::get_instance(button_id))) {
-			button->set_text("Retry translation");
-			button->set_disabled(false);
-		}
-		if (chat_status != nullptr) {
-			chat_status->set_text(TTR("Thinking translation failed; the original is unchanged."));
-		}
-		return;
-	}
-	cot_translation_cache[key] = translated;
-	cot_translation_show[key] = true;
-	if (Label *body = Object::cast_to<Label>(ObjectDB::get_instance(body_id))) {
-		body->set_text(translated);
-	}
-	if (Button *button = Object::cast_to<Button>(ObjectDB::get_instance(button_id))) {
-		button->set_text("Original");
-		button->set_disabled(false);
-	}
 }
 
 void AgentDock::_on_provider_chat_tested(int p_result, int p_code, const PackedStringArray &p_headers, const PackedByteArray &p_body) {
@@ -12931,9 +12776,6 @@ void AgentDock::_populate_chat_model_list(const String &p_filter) {
 			}
 		}
 	}
-	if (chat_reasoning_hint != nullptr) {
-		chat_reasoning_hint->set_text(vformat(TTR("Current: %s. Automatic follows the provider default."), _reasoning_label(effort)));
-	}
 	_rebuild_chat_model_menu();
 	_rebuild_chat_model_effort_menu();
 }
@@ -13026,6 +12868,169 @@ void AgentDock::_rebuild_chat_model_menu() {
 	}
 }
 
+void AgentDock::_load_model_reasoning_metadata() {
+	if (model_reasoning_catalog_loaded) {
+		return;
+	}
+	model_reasoning_catalog_loaded = true;
+	EditorSettings *settings = EditorSettings::get_singleton();
+	if (settings != nullptr && settings->has_setting("agent/llm/model_reasoning")) {
+		const Variant configured = settings->get_setting("agent/llm/model_reasoning");
+		if (configured.get_type() == Variant::DICTIONARY) {
+			const Dictionary entries = configured;
+			for (const KeyValue<Variant, Variant> &entry : entries) {
+				if (entry.value.get_type() != Variant::DICTIONARY) {
+					continue;
+				}
+				model_reasoning_catalog[String(entry.key)] = entry.value;
+			}
+		}
+	}
+	// Optional import from a DeepSeek Harness install: its per-provider
+	// catalogs carry the exact reasoningEfforts/defaultReasoningEffort the
+	// upstream exposes, which /v1/models does not return. Missing installs
+	// simply fall back to the generic levels below.
+	String home = OS::get_singleton() != nullptr ? OS::get_singleton()->get_environment("USERPROFILE").strip_edges() : String();
+	if (home.is_empty() && OS::get_singleton() != nullptr) {
+		home = OS::get_singleton()->get_environment("HOME").strip_edges();
+	}
+	if (home.is_empty()) {
+		return;
+	}
+	const String catalog_dir = home.path_join(".dsh").path_join("storages");
+	Ref<DirAccess> dir = DirAccess::open(catalog_dir);
+	if (dir.is_null()) {
+		return;
+	}
+	for (const String &file : dir->get_files()) {
+		if (!file.ends_with("-catalog.json")) {
+			continue;
+		}
+		const String text = FileAccess::get_file_as_string(catalog_dir.path_join(file));
+		if (text.is_empty()) {
+			continue;
+		}
+		const Variant parsed = JSON::parse_string(text);
+		if (parsed.get_type() != Variant::DICTIONARY) {
+			continue;
+		}
+		const Array models = Dictionary(parsed).get("models", Array());
+		for (int i = 0; i < models.size(); i++) {
+			if (models[i].get_type() != Variant::DICTIONARY) {
+				continue;
+			}
+			const Dictionary model = models[i];
+			const String id = String(model.get("id", "")).strip_edges();
+			if (id.is_empty() || model_reasoning_catalog.has(id)) {
+				continue;
+			}
+			Dictionary entry;
+			entry["efforts"] = model.get("reasoningEfforts", Array());
+			entry["default"] = String(model.get("defaultReasoningEffort", String())).strip_edges();
+			model_reasoning_catalog[id] = entry;
+		}
+	}
+}
+
+Dictionary AgentDock::_reasoning_metadata_for_model(const String &p_model, const String &p_provider) const {
+	const String model = p_model.strip_edges();
+	const String bare = model.get_slice("/", model.get_slice_count("/") - 1);
+	const String provider = p_provider.strip_edges();
+	if (!provider.is_empty() && model_reasoning_catalog.has(provider + String::utf8("/") + bare)) {
+		return model_reasoning_catalog[provider + String::utf8("/") + bare];
+	}
+	if (model_reasoning_catalog.has(bare)) {
+		return model_reasoning_catalog[bare];
+	}
+	if (model_reasoning_catalog.has(model)) {
+		return model_reasoning_catalog[model];
+	}
+	if (model_reasoning_catalog.has(String("*"))) {
+		return model_reasoning_catalog[String("*")];
+	}
+	if (bare.to_lower().contains("mock")) {
+		// Test doubles answer verbatim and have no reasoning channel; dsh also
+		// hides the effort seat for models whose catalog advertises none.
+		Dictionary empty;
+		empty["efforts"] = Array();
+		empty["default"] = String();
+		return empty;
+	}
+	Dictionary generic;
+	generic["efforts"] = Array({ "low", "medium", "high" });
+	generic["default"] = String();
+	return generic;
+}
+
+void AgentDock::_sync_chat_reasoning_for_model(const String &p_model, const String &p_effort, const String &p_provider) {
+	if (chat_reasoning_select == nullptr) {
+		return;
+	}
+	_load_model_reasoning_metadata();
+	const Dictionary meta = _reasoning_metadata_for_model(p_model, p_provider);
+	Array efforts = meta.get("efforts", Array());
+	const String provider_default = String(meta.get("default", String())).strip_edges();
+	const String signature = p_provider + String::utf8("|") + p_model + String::utf8("|") + JSON::stringify(efforts) + String::utf8("|") + provider_default;
+	const bool rebuild = signature != chat_reasoning_signature;
+	const bool has_efforts = efforts.size() > 0;
+	if (rebuild) {
+		chat_reasoning_select->clear();
+		if (has_efforts && provider_default.is_empty()) {
+			chat_reasoning_select->add_item(TTR("Default"), 0);
+			chat_reasoning_select->set_item_metadata(0, "auto");
+		}
+		for (int i = 0; has_efforts && i < efforts.size(); i++) {
+			const String effort = String(efforts[i]).strip_edges();
+			if (effort.is_empty()) {
+				continue;
+			}
+			const int index = chat_reasoning_select->get_item_count();
+			chat_reasoning_select->add_item(_reasoning_label(effort), index);
+			chat_reasoning_select->set_item_metadata(index, effort);
+		}
+		chat_reasoning_signature = signature;
+	}
+	if (chat_model_menu_effort_row != nullptr) {
+		chat_model_menu_effort_row->set_visible(has_efforts);
+	}
+	if (!has_efforts) {
+		chat_reasoning_select->select(-1);
+		return;
+	}
+	EditorSettings *settings = EditorSettings::get_singleton();
+	String stored = p_effort.strip_edges();
+	if (stored.is_empty() || stored == "auto") {
+		stored = settings != nullptr && settings->has_setting("agent/llm/reasoning_effort")
+				? String(settings->get_setting("agent/llm/reasoning_effort")).strip_edges()
+				: String();
+	}
+	int selected = 0;
+	bool matched_stored = false;
+	for (int i = 0; i < chat_reasoning_select->get_item_count(); i++) {
+		if (!stored.is_empty() && String(chat_reasoning_select->get_item_metadata(i)) == stored) {
+			selected = i;
+			matched_stored = true;
+			break;
+		}
+	}
+	if (!matched_stored) {
+		const String fallback = provider_default.is_empty() ? String("auto") : provider_default;
+		for (int i = 0; i < chat_reasoning_select->get_item_count(); i++) {
+			if (String(chat_reasoning_select->get_item_metadata(i)) == fallback) {
+				selected = i;
+				break;
+			}
+		}
+	}
+	chat_reasoning_select->select(selected);
+	if (chat_model_menu_effort_value != nullptr) {
+		chat_model_menu_effort_value->set_text(_reasoning_label(String(chat_reasoning_select->get_item_metadata(selected))));
+	}
+	if (rebuild) {
+		_rebuild_chat_model_effort_menu();
+	}
+}
+
 void AgentDock::_rebuild_chat_model_effort_menu() {
 	if (chat_model_effort_list == nullptr || chat_reasoning_select == nullptr) {
 		return;
@@ -13035,7 +13040,9 @@ void AgentDock::_rebuild_chat_model_effort_menu() {
 		chat_model_effort_list->remove_child(child);
 		child->queue_free();
 	}
-	const String current = String(chat_reasoning_select->get_item_metadata(MAX(0, chat_reasoning_select->get_selected()))).strip_edges();
+	const String current = chat_reasoning_select->get_item_count() > 0
+			? String(chat_reasoning_select->get_item_metadata(MAX(0, chat_reasoning_select->get_selected()))).strip_edges()
+			: String();
 	for (int i = 0; i < chat_reasoning_select->get_item_count(); i++) {
 		const String effort = String(chat_reasoning_select->get_item_metadata(i)).strip_edges();
 		const bool selected = effort == current;
@@ -13044,7 +13051,7 @@ void AgentDock::_rebuild_chat_model_effort_menu() {
 		row->set_text(String());
 		row->set_flat(false);
 		row->set_focus_mode(Control::FOCUS_ALL);
-		row->set_custom_minimum_size(Size2(0, 44));
+		row->set_custom_minimum_size(Size2(0, 32));
 		row->add_theme_style_override("normal", _agent_menu_row_style(selected ? Color(1, 1, 1, 0.04f) : Color(0, 0, 0, 0)));
 		row->add_theme_style_override("hover", _agent_menu_row_style(Color(1, 1, 1, 0.065f)));
 		row->add_theme_style_override("pressed", _agent_menu_row_style(Color(1, 1, 1, 0.10f)));
@@ -13062,25 +13069,14 @@ void AgentDock::_rebuild_chat_model_effort_menu() {
 		line->add_theme_constant_override("separation", 8);
 		pad->add_child(line);
 
-		VBoxContainer *copy = memnew(VBoxContainer);
-		copy->set_h_size_flags(Control::SIZE_EXPAND_FILL);
-		copy->set_mouse_filter(Control::MOUSE_FILTER_IGNORE);
-		copy->add_theme_constant_override("separation", 0);
-		line->add_child(copy);
-
 		Label *option_title = memnew(Label);
 		option_title->set_text(_reasoning_label(effort));
+		option_title->set_h_size_flags(Control::SIZE_EXPAND_FILL);
+		option_title->set_vertical_alignment(VERTICAL_ALIGNMENT_CENTER);
 		option_title->set_mouse_filter(Control::MOUSE_FILTER_IGNORE);
-		option_title->add_theme_font_size_override("font_size", 13);
+		option_title->add_theme_font_size_override("font_size", 12);
 		option_title->add_theme_color_override("font_color", kAgentText);
-		copy->add_child(option_title);
-
-		Label *desc = memnew(Label);
-		desc->set_text(_reasoning_description(effort));
-		desc->set_mouse_filter(Control::MOUSE_FILTER_IGNORE);
-		desc->add_theme_font_size_override("font_size", 10);
-		desc->add_theme_color_override("font_color", kAgentMuted);
-		copy->add_child(desc);
+		line->add_child(option_title);
 
 		Label *check = memnew(Label);
 		check->set_text(selected ? String::utf8("✓") : String());
@@ -14015,11 +14011,8 @@ void AgentDock::_on_chat_reasoning_selected(int p_index) {
 		// conversation itself already owns the value applied above.
 		settings->set_setting("agent/llm/reasoning_effort", effort);
 	}
-	if (chat_reasoning_hint != nullptr) {
-		chat_reasoning_hint->set_text(vformat(TTR("Current: %s. Automatic follows the provider default."), _reasoning_label(effort)));
-	}
 	if (chat_status != nullptr) {
-		chat_status->set_text(vformat(TTR("Reasoning effort: %s"), _reasoning_label(effort)));
+		chat_status->set_text(vformat(TTR("Effort: %s"), _reasoning_label(effort)));
 	}
 	_rebuild_chat_model_effort_menu();
 	if (chat_model_menu_effort_value != nullptr) {
@@ -14054,6 +14047,32 @@ void AgentDock::_on_chat_model_selected(int p_index) {
 	selection["model"] = model;
 	if (!route.is_empty()) {
 		selection["provider"] = route;
+	}
+	// A model switch carries the effort too: if the target model does not offer
+	// the conversation's previous level, fall back to its own default instead of
+	// sending an unsupported value upstream.
+	_load_model_reasoning_metadata();
+	const String target_route = route.is_empty()
+			? String(host->llm_state_chat(host->chat_active_id()).get("provider", String())).strip_edges()
+			: route;
+	const Dictionary target_reasoning = _reasoning_metadata_for_model(model, target_route);
+	const Array target_efforts = target_reasoning.get("efforts", Array());
+	String target_effort = String(host->llm_state_chat(host->chat_active_id()).get("reasoning_effort", String())).strip_edges();
+	bool target_effort_known = false;
+	for (int i = 0; i < target_efforts.size(); i++) {
+		if (String(target_efforts[i]) == target_effort) {
+			target_effort_known = true;
+			break;
+		}
+	}
+	if (!target_efforts.is_empty() && !target_effort_known) {
+		target_effort = String(target_reasoning.get("default", String())).strip_edges();
+		if (target_effort.is_empty()) {
+			target_effort = String(target_efforts[0]);
+		}
+	}
+	if (!target_effort.is_empty() && !target_efforts.is_empty()) {
+		selection["reasoning_effort"] = target_effort;
 	}
 	const Dictionary reply = host->llm_select_chat_selection(host->chat_active_id(), selection);
 	if (!bool(reply.get("ok", false))) {
@@ -14098,34 +14117,60 @@ void AgentDock::_render_chat_model(AgentHost *p_host) {
 	// G-DSH: effort is per conversation, so the live chat state wins over the
 	// global default and only the latter is used as a fallback.
 	const String effort = String(state.get("reasoning_effort", described.get("reasoning_effort", "auto"))).strip_edges();
-	const String effort_label = _reasoning_label(effort);
+	const String active_route = String(state.get("provider", described.get("provider", ""))).strip_edges();
+	_sync_chat_reasoning_for_model(model, effort, active_route);
+	const Dictionary reasoning_meta = _reasoning_metadata_for_model(model, active_route);
+	const Array reasoning_efforts = reasoning_meta.get("efforts", Array());
+	const String reasoning_default = String(reasoning_meta.get("default", String())).strip_edges();
+	String effective_effort = effort;
+	bool effort_known = false;
+	for (int i = 0; i < reasoning_efforts.size(); i++) {
+		if (String(reasoning_efforts[i]) == effective_effort) {
+			effort_known = true;
+			break;
+		}
+	}
+	if (!effort_known) {
+		effective_effort = reasoning_default.is_empty() ? String("auto") : reasoning_default;
+	}
+	const bool has_reasoning_efforts = reasoning_efforts.size() > 0;
+	const String effort_label = has_reasoning_efforts ? _reasoning_label(effective_effort) : String();
 	String chip_model = model;
 	const int chip_slash = chip_model.rfind("/");
 	if (chip_slash >= 0 && chip_slash + 1 < chip_model.length()) {
 		chip_model = chip_model.substr(chip_slash + 1);
 	}
 	const String model_label = chip_model.is_empty() ? TTR("Select model") : _shorten(chip_model, 22);
-	chat_model_button->set_text(model);
+	// The chip's visible text lives in its child labels; letting the Button keep
+	// its own text too drew a second copy underneath and made the name and the
+	// effort caption look superimposed.
+	chat_model_button->set_text(String());
 	if (chat_model_chip_name != nullptr) {
 		chat_model_chip_name->set_text(model_label);
 	}
 	if (chat_model_chip_effort != nullptr) {
 		chat_model_chip_effort->set_text(effort_label);
+		chat_model_chip_effort->set_visible(has_reasoning_efforts);
 	}
-	chat_model_button->set_tooltip_text(model.is_empty()
+	String model_tooltip = model.is_empty()
 			? TTR("No default model yet; click to choose or open Manage Models to add a provider")
-			: vformat(TTR("Current chat model: %s | thinking %s\nClick to switch; new chats reuse the last choice"), model, effort_label));
+			: vformat(TTR("Current chat model: %s\nClick to switch; new chats reuse the last choice"), model);
+	if (has_reasoning_efforts) {
+		model_tooltip = model.is_empty()
+				? TTR("No default model yet; click to choose or open Manage Models to add a provider")
+				: vformat(TTR("Current chat model: %s | thinking %s\nClick to switch; new chats reuse the last choice"), model, effort_label);
+	}
+	chat_model_button->set_tooltip_text(model_tooltip);
 	if (chat_model_menu_model_value != nullptr) {
 		chat_model_menu_model_value->set_text(model.is_empty() ? TTR("Select model") : model);
 	}
-	if (chat_model_menu_effort_value != nullptr) {
+	if (chat_model_menu_effort_value != nullptr && has_reasoning_efforts) {
 		chat_model_menu_effort_value->set_text(effort_label);
 	}
 	const String phase = String(state.get("phase", "idle"));
 	chat_model_button->set_disabled(phase == "streaming" || phase == "waiting_approval");
 	// dsh surfaces an unroutable route right where the user would read it, and
 	// keeps the seat clickable so the fix is one click away.
-	const String active_route = String(state.get("provider", described.get("provider", ""))).strip_edges();
 	const Dictionary route_state = p_host->llm_route_status(active_route);
 	if (bool(route_state.get("ok", false)) && !bool(route_state.get("routable", true)) && chat_status != nullptr) {
 		chat_status->set_text(vformat(TTR("Provider %s is not routable: %s"),
@@ -14336,24 +14381,6 @@ void AgentDock::_open_settings() {
 		const String vision_mode = String(described.get("vision_mode", "auto"));
 		vision_select->select(vision_mode == "always" ? 1 : (vision_mode == "never" ? 2 : 0));
 	}
-		if (cot_translation_select != nullptr) {
-			EditorSettings *settings = EditorSettings::get_singleton();
-			const String mode = settings != nullptr && settings->has_setting("agent/llm/cot_translation")
-					? String(settings->get_setting("agent/llm/cot_translation"))
-					: String("google");
-			cot_translation_select->select(mode == "google" ? 1 : (mode == "bing" ? 2 : (mode == "baidu" ? 3 : 0)));
-			if (cot_translation_baidu_appid != nullptr) {
-				cot_translation_baidu_appid->set_text(settings != nullptr && settings->has_setting("agent/llm/cot_translation_baidu_appid")
-						? String(settings->get_setting("agent/llm/cot_translation_baidu_appid"))
-						: String());
-			}
-			if (cot_translation_baidu_key != nullptr) {
-				cot_translation_baidu_key->set_text(settings != nullptr && settings->has_setting("agent/llm/cot_translation_baidu_key")
-						? String(settings->get_setting("agent/llm/cot_translation_baidu_key"))
-						: String());
-			}
-			_update_cot_translation_fields();
-		}
 	if (images_spin != nullptr) {
 		images_spin->set_value(int(described.get("max_images_per_step", 4)));
 	}
@@ -14419,7 +14446,13 @@ void AgentDock::_refresh_tier_button(const String &p_tier) {
 		return;
 	}
 	const String label = _tier_label(p_tier);
-	tier_button->set_text(label + String::utf8(" ▾"));
+	// MenuButton's flat style draws no arrow on its own, so restore the explicit
+	// affordance the tier used to carry. The glyph is decoration outside the
+	// translated label; the popup itself is still the menu.
+	const String display = label + "  " + String::utf8("⌄");
+	if (tier_button->get_text() != display) {
+		tier_button->set_text(display);
+	}
 	tier_button->add_theme_color_override("font_color", _tier_color(p_tier));
 	tier_button->set_tooltip_text(vformat(
 			TTR("Current agent permission: %s. Reads run automatically; writes follow the selected policy."), label));
@@ -14476,17 +14509,6 @@ void AgentDock::_apply_tier(int p_id) {
 		chat_status->set_text(vformat(TTR("Switched to %s permission."), _tier_label(applied)));
 	}
 	refresh(host->get_snapshot());
-}
-
-void AgentDock::_on_cot_translation_provider_changed(int p_index) {
-	_update_cot_translation_fields();
-}
-
-void AgentDock::_update_cot_translation_fields() {
-	if (cot_translation_baidu_fields == nullptr || cot_translation_select == nullptr) {
-		return;
-	}
-	cot_translation_baidu_fields->set_visible(cot_translation_select->get_selected() == 3);
 }
 
 void AgentDock::_save_settings() {
@@ -14636,20 +14658,6 @@ void AgentDock::_save_settings() {
 		}
 		if (cache_entries_spin != nullptr) {
 			settings->set_setting("agent/llm/cache_max_entries", int(cache_entries_spin->get_value()));
-		}
-		if (cot_translation_select != nullptr) {
-			const int choice = cot_translation_select->get_selected();
-			const String cot_mode = choice == 1 ? "google" : (choice == 2 ? "bing" : (choice == 3 ? "baidu" : "off"));
-			settings->set_setting("agent/llm/cot_translation", cot_mode);
-			if (cot_translation_baidu_appid != nullptr) {
-				settings->set_setting("agent/llm/cot_translation_baidu_appid", cot_translation_baidu_appid->get_text().strip_edges());
-			}
-			if (cot_translation_baidu_key != nullptr) {
-				settings->set_setting("agent/llm/cot_translation_baidu_key", cot_translation_baidu_key->get_text().strip_edges());
-			}
-			cot_translation_provider = cot_mode;
-			cot_translation_enabled = cot_mode != "off";
-			last_cards_signature = String();
 		}
 		if (!key.is_empty()) {
 			// Plain text on disk, same local-only trust boundary as the editor's
@@ -15466,7 +15474,7 @@ void AgentDock::_hide_artifact_preview() {
 			chat_body_scroll->set_visible(true);
 		}
 		if (artifact_preview_expand != nullptr) {
-			artifact_preview_expand->set_text("Expand");
+			artifact_preview_expand->set_text(TTR("Expand"));
 		}
 	}
 	chat_follow_bottom = true;
@@ -15593,7 +15601,7 @@ void AgentDock::_copy_card_message(Button *p_button, const String &p_content) {
 		DisplayServer::get_singleton()->clipboard_set(p_content);
 	}
 	if (p_button != nullptr) {
-		p_button->set_text("Copied");
+		p_button->set_text(TTR("Copied"));
 	}
 }
 
@@ -15994,22 +16002,19 @@ void AgentDock::_toggle_card_expanded(const String &p_key) {
 	}
 }
 
-void AgentDock::_toggle_think_row(const String &p_key, Label *p_body, Label *p_preview, Button *p_toggle, Control *p_tools) {
+void AgentDock::_toggle_think_row(const String &p_key, Label *p_body, Label *p_preview, Button *p_toggle) {
 	if (p_body == nullptr) {
 		return;
 	}
 	const bool open = !p_body->is_visible();
 	p_body->set_visible(open);
-	if (p_tools != nullptr) {
-		p_tools->set_visible(open);
-	}
 	if (p_preview != nullptr) {
 		p_preview->set_visible(!open);
 	}
 	if (p_toggle != nullptr) {
-		String text = open ? String::utf8("▾ Think") : String::utf8("▸ Think");
-		if (p_toggle->get_text().contains("thinking")) {
-			text += String::utf8("  ·  thinking");
+		String text = TTR("Think");
+		if (bool(p_toggle->get_meta("live", false))) {
+			text = TTR("thinking");
 		}
 		p_toggle->set_text(text);
 	}
@@ -16229,7 +16234,7 @@ void AgentDock::_render_tool_group(const Array &p_cards, int p_start, int p_coun
 		// the successful calls and re-run only the failed ones.
 		Button *retry = memnew(Button);
 		retry->set_name("ToolGroupRetry");
-		retry->set_text("Retry");
+		retry->set_text(TTR("Retry"));
 		retry->set_flat(true);
 		retry->set_focus_mode(Control::FOCUS_ALL);
 		retry->set_tooltip_text(TTR("Keep the successful calls and re-run only the failed ones"));
@@ -16391,7 +16396,7 @@ void AgentDock::_render_tool_group(const Array &p_cards, int p_start, int p_coun
 			if (failed > 1 && bool(item.get("retryable", false)) && !call_id.is_empty()) {
 				Button *retry = memnew(Button);
 				retry->set_name("CardToolRetry");
-				retry->set_text("Retry");
+				retry->set_text(TTR("Retry"));
 				retry->set_focus_mode(Control::FOCUS_ALL);
 				retry->set_tooltip_text(TTR("Re-run this failed tool call with the same arguments"));
 				retry->set_meta("call_id", call_id);
@@ -16574,7 +16579,7 @@ void AgentDock::_render_turn_row(int p_turn_id, const Dictionary &p_stats, bool 
 	if (!copy_text.is_empty()) {
 		Button *copy = memnew(Button);
 		copy->set_name("TurnCopy" + itos(p_turn_id));
-		copy->set_text("Copy");
+		copy->set_text(TTR("Copy"));
 		copy->set_flat(true);
 		copy->set_focus_mode(Control::FOCUS_NONE);
 		copy->add_theme_font_size_override("font_size", 10);
@@ -16884,6 +16889,102 @@ Dictionary AgentDock::_artifact_receipt(const Dictionary &p_state, const Array &
 
 static uint64_t _cards_fingerprint(const Array &p_cards);
 
+static bool _is_live_stream_card(const Variant &p_card) {
+	if (p_card.get_type() != Variant::DICTIONARY) {
+		return false;
+	}
+	const Dictionary card = p_card;
+	if (String(card.get("status", "")) != "streaming") {
+		return false;
+	}
+	const String kind = String(card.get("kind", ""));
+	return kind == "reasoning" || (kind == "message" && String(card.get("role", "")) == "assistant");
+}
+
+// A live turn can own two adjacent cards: the reasoning block and the answer
+// draft. The answer starts while the reasoning card is still present, so only
+// updating the last card left the thinking text frozen at its first chunk.
+// Return the whole trailing run and let the caller update every card in it.
+static bool _streaming_card_span(const Array &p_cards, int &r_start, int &r_end) {
+	r_start = p_cards.size();
+	r_end = p_cards.size();
+	for (int i = p_cards.size() - 1; i >= 0; i--) {
+		if (!_is_live_stream_card(p_cards[i])) {
+			break;
+		}
+		r_start = i;
+	}
+	if (r_start == p_cards.size()) {
+		return false;
+	}
+	r_end = p_cards.size();
+	return true;
+}
+
+bool AgentDock::_try_incremental_stream_update(const Array &p_cards) {
+	if (chat_cards == nullptr || p_cards.size() != last_cards_count || last_cards_count <= 0) {
+		return false;
+	}
+	int live_start = 0;
+	int live_end = 0;
+	if (!_streaming_card_span(p_cards, live_start, live_end)) {
+		return false;
+	}
+	const Array prefix = live_start > 0 ? p_cards.slice(0, live_start) : Array();
+	if (_cards_fingerprint(prefix) != last_cards_prefix_hash) {
+		return false;
+	}
+	const Array suffix = live_end < p_cards.size() ? p_cards.slice(live_end, p_cards.size()) : Array();
+	if (_cards_fingerprint(suffix) != last_cards_suffix_hash) {
+		return false;
+	}
+	for (int index = live_start; index < live_end; index++) {
+		const Dictionary live = p_cards[index];
+		const String kind = String(live.get("kind", ""));
+		if (kind == "reasoning") {
+			Label *body = Object::cast_to<Label>(chat_cards->find_child("ThinkBody" + itos(index), true, false));
+			if (body == nullptr) {
+				continue;
+			}
+			const String think_text = String(live.get("content", ""));
+			const String placeholder = String(live.get("placeholder", "")).strip_edges();
+			body->set_text(think_text.strip_edges().is_empty() ? placeholder : think_text);
+			Label *preview = Object::cast_to<Label>(chat_cards->find_child("ThinkPreview" + itos(index), true, false));
+			if (preview != nullptr) {
+				String preview_body = think_text.strip_edges();
+				if (preview_body.is_empty()) {
+					preview_body = placeholder;
+				}
+				String preview_text;
+				if (preview_body.length() > 72) {
+					preview_text = preview_body.substr(preview_body.length() - 72);
+				} else {
+					preview_text = preview_body;
+				}
+				const int preview_limit = chat_view_mode == "compact" ? 0
+						: (chat_view_mode == "detailed" || chat_view_mode == "verbose") ? 200 : 72;
+				if (preview_limit > 0 && preview_text.length() > preview_limit) {
+					preview_text = preview_text.substr(0, preview_limit) + String::utf8("…");
+				}
+				preview->set_text(preview_text.strip_edges());
+			}
+			continue;
+		}
+		if (kind == "message" && String(live.get("role", "")) == "assistant") {
+			RichTextLabel *body = Object::cast_to<RichTextLabel>(chat_cards->find_child("CardStream" + itos(index), true, false));
+			if (body == nullptr) {
+				body = Object::cast_to<RichTextLabel>(chat_cards->find_child("CardText" + itos(index), true, false));
+			}
+			if (body == nullptr) {
+				continue;
+			}
+			_render_markdown(body, String(live.get("content", "")), Array());
+			body->set_meta_underline(false);
+		}
+	}
+	return true;
+}
+
 void AgentDock::_render_cards(const Array &p_cards) {
 	if (chat_cards == nullptr) {
 		return;
@@ -16897,20 +16998,28 @@ void AgentDock::_render_cards(const Array &p_cards) {
 			chat_view_mode = stored_view_mode;
 		}
 	}
-	if (chat_view_settings != nullptr && chat_view_settings->has_setting("agent/llm/cot_translation")) {
-		const String mode = String(chat_view_settings->get_setting("agent/llm/cot_translation")).strip_edges();
-		cot_translation_provider = (mode == "bing" || mode == "google" || mode == "baidu") ? mode : String("off");
-		cot_translation_enabled = cot_translation_provider != "off";
-	} else {
-		cot_translation_provider = "google";
-		cot_translation_enabled = true;
-	}
 	// Same fields the refresh guard hashes: see _cards_fingerprint.
 	const String signature = String::num_uint64(_cards_fingerprint(p_cards));
 	if (signature == last_cards_signature) {
 		return;
 	}
+	if (_try_incremental_stream_update(p_cards)) {
+		last_cards_signature = signature;
+		return;
+	}
 	last_cards_signature = signature;
+	last_cards_count = p_cards.size();
+	int live_start = 0;
+	int live_end = 0;
+	if (_streaming_card_span(p_cards, live_start, live_end)) {
+		last_cards_prefix_hash = live_start > 0 ? _cards_fingerprint(p_cards.slice(0, live_start)) : uint64_t(0);
+		last_cards_suffix_hash = live_end < p_cards.size() ? _cards_fingerprint(p_cards.slice(live_end, p_cards.size())) : uint64_t(0);
+	} else {
+		last_cards_prefix_hash = p_cards.size() > 1
+				? _cards_fingerprint(p_cards.slice(0, p_cards.size() - 1))
+				: uint64_t(0);
+		last_cards_suffix_hash = 0;
+	}
 	if (chat_empty != nullptr) {
 		chat_empty->set_visible(p_cards.is_empty());
 	}
@@ -17063,6 +17172,18 @@ void AgentDock::_render_cards(const Array &p_cards) {
 	int folded_turn = 0;
 	bool turn_open = true;
 	HashMap<int, bool> anchored_turns;
+	int last_assistant_card_index = -1;
+	for (int t = 0; t < p_cards.size(); t++) {
+		if (p_cards[t].get_type() != Variant::DICTIONARY) {
+			continue;
+		}
+		const Dictionary candidate = p_cards[t];
+		if (String(candidate.get("kind", "")) == "message" &&
+				String(candidate.get("role", "")) == "assistant" &&
+				!String(candidate.get("content", "")).strip_edges().is_empty()) {
+			last_assistant_card_index = t;
+		}
+	}
 	for (int i = 0; i < p_cards.size(); i++) {
 		if (p_cards[i].get_type() != Variant::DICTIONARY) {
 			continue;
@@ -17128,7 +17249,7 @@ void AgentDock::_render_cards(const Array &p_cards) {
 
 			Label *queued_text = memnew(Label);
 			queued_text->set_name("QueuedText" + itos(queue_index));
-			queued_text->set_text(vformat("Queued · %s", String(card.get("summary", ""))));
+			queued_text->set_text(vformat("%s%s%s", String(card.get("queue_label", TTR("Queued"))), String::utf8(" · "), String(card.get("summary", ""))));
 			queued_text->set_h_size_flags(Control::SIZE_EXPAND_FILL);
 			queued_text->set_clip_text(true);
 			queued_text->set_text_overrun_behavior(TextServer::OVERRUN_TRIM_ELLIPSIS);
@@ -17138,7 +17259,7 @@ void AgentDock::_render_cards(const Array &p_cards) {
 
 			Button *queued_edit = memnew(Button);
 			queued_edit->set_name("QueuedEdit" + itos(queue_index));
-			queued_edit->set_text("Edit");
+			queued_edit->set_text(TTR("Edit"));
 			queued_edit->set_flat(true);
 			queued_edit->set_focus_mode(Control::FOCUS_ALL);
 			queued_edit->add_theme_font_size_override("font_size", 10);
@@ -17150,7 +17271,7 @@ void AgentDock::_render_cards(const Array &p_cards) {
 
 			Button *queued_cancel = memnew(Button);
 			queued_cancel->set_name("QueuedCancel" + itos(queue_index));
-			queued_cancel->set_text("Cancel");
+			queued_cancel->set_text(TTR("Cancel"));
 			queued_cancel->set_flat(true);
 			queued_cancel->set_focus_mode(Control::FOCUS_ALL);
 			queued_cancel->add_theme_font_size_override("font_size", 10);
@@ -17302,7 +17423,7 @@ void AgentDock::_render_cards(const Array &p_cards) {
 				}
 
 				Button *open = memnew(Button);
-				open->set_text("Open");
+				open->set_text(TTR("Open"));
 				open->set_flat(true);
 				open->set_focus_mode(Control::FOCUS_ALL);
 				open->set_tooltip_text(TTR("Open scenes, scripts, and text files in the editor; preview images in this panel"));
@@ -17535,7 +17656,7 @@ void AgentDock::_render_cards(const Array &p_cards) {
 
 					Button *detail_close = memnew(Button);
 					detail_close->set_name("TeamMemberClose");
-					detail_close->set_text("Close");
+					detail_close->set_text(TTR("Close"));
 					detail_close->set_flat(true);
 					detail_close->set_focus_mode(Control::FOCUS_ALL);
 					detail_close->set_tooltip_text(TTR("Collapse this sub-agent's details"));
@@ -17739,7 +17860,7 @@ void AgentDock::_render_cards(const Array &p_cards) {
 
 			Label *err_title = memnew(Label);
 			err_title->set_name("ErrorTitle" + itos(i));
-			err_title->set_text("Turn failed");
+			err_title->set_text(TTR("Turn failed"));
 			err_title->add_theme_font_size_override("font_size", 11);
 			err_title->add_theme_color_override("font_color", kAgentRed);
 			err_box->add_child(err_title);
@@ -17754,7 +17875,7 @@ void AgentDock::_render_cards(const Array &p_cards) {
 
 			Button *err_retry = memnew(Button);
 			err_retry->set_name("ErrorRetry" + itos(i));
-			err_retry->set_text("Retry");
+			err_retry->set_text(TTR("Retry"));
 			err_retry->set_h_size_flags(Control::SIZE_SHRINK_BEGIN);
 			err_retry->add_theme_font_size_override("font_size", 10);
 			err_retry->connect("pressed", callable_mp(this, &AgentDock::_retry_last_turn));
@@ -17801,17 +17922,22 @@ void AgentDock::_render_cards(const Array &p_cards) {
 
 			Button *think_toggle = memnew(Button);
 			think_toggle->set_name("ThinkToggle" + itos(i));
-			think_toggle->set_text((think_open ? String::utf8("▾ Think") : String::utf8("▸ Think")) + (think_live ? String::utf8("  ·  thinking") : String()));
+			think_toggle->set_text(think_live ? TTR("thinking") : TTR("Think"));
+	think_toggle->set_meta("live", think_live);
 			think_toggle->set_flat(true);
 			think_toggle->set_focus_mode(Control::FOCUS_ALL);
-			think_toggle->set_tooltip_text("Show the model's reasoning for this turn");
+			think_toggle->set_tooltip_text(TTR("Show the model's reasoning for this turn"));
 			think_toggle->add_theme_font_size_override("font_size", 11);
 			think_toggle->add_theme_color_override("font_color", kAgentMuted);
 			think_toggle->add_theme_color_override("font_hover_color", kAgentText);
 			think_head->add_child(think_toggle);
 
 			const String think_text = String(card.get("content", ""));
+			const String think_placeholder = String(card.get("placeholder", "")).strip_edges();
 			String preview_body = think_text.strip_edges();
+			if (preview_body.is_empty()) {
+				preview_body = think_placeholder;
+			}
 			// dsh shows where the model is right now. Models usually emit the
 			// deliberation as one long line, so a first-line preview froze for
 			// the whole stream; the tail keeps moving as tokens arrive.
@@ -17840,57 +17966,31 @@ void AgentDock::_render_cards(const Array &p_cards) {
 			think_preview->add_theme_color_override("font_color", kAgentMuted);
 			think_head->add_child(think_preview);
 
-			const String translation_key = _cot_translation_key(think_text);
-			const bool show_translation = cot_translation_cache.has(translation_key) &&
-					bool(cot_translation_show.get(translation_key, false));
-			HBoxContainer *think_tools = nullptr;
-			Button *think_translate = nullptr;
-			if (cot_translation_enabled && !think_live && !think_text.strip_edges().is_empty()) {
-				think_tools = memnew(HBoxContainer);
-				think_tools->set_name("ThinkTools" + itos(i));
-				think_tools->add_theme_constant_override("separation", 8);
-				think_tools->set_h_size_flags(Control::SIZE_SHRINK_END);
-				think_tools->set_visible(think_open);
-				think_head->add_child(think_tools);
-
-				think_translate = memnew(Button);
-				think_translate->set_name("ThinkTranslate" + itos(i));
-				think_translate->set_flat(true);
-				think_translate->set_focus_mode(Control::FOCUS_ALL);
-				think_translate->add_theme_font_size_override("font_size", 10);
-				think_translate->add_theme_color_override("font_color", kAgentMuted);
-				think_translate->add_theme_color_override("font_hover_color", kAgentText);
-				const String provider_name = cot_translation_provider == "google" ? String("Google")
-						: (cot_translation_provider == "baidu" ? String("Baidu") : String("Bing"));
-				think_translate->set_tooltip_text(vformat(TTR("Translate this thinking with %s (free, external). The original stays available."), provider_name));
-				think_tools->add_child(think_translate);
-				const bool pending_this = cot_translation_pending_key == translation_key;
-				if (pending_this) {
-					think_translate->set_text("Translating...");
-					think_translate->set_disabled(true);
-				} else if (show_translation) {
-					think_translate->set_text("Original");
-				} else if (cot_translation_failed_key == translation_key) {
-					think_translate->set_text("Retry translation");
-				} else {
-					think_translate->set_text("Translate");
-				}
-			}
 
 			Label *think_body = memnew(Label);
 			think_body->set_name("ThinkBody" + itos(i));
-			think_body->set_text(show_translation ? String(cot_translation_cache[translation_key]) : think_text);
+			const bool think_placeholder_only = think_text.strip_edges().is_empty() && !think_placeholder.is_empty();
+			String think_display = think_text;
+			if (think_placeholder_only) {
+				think_display = think_placeholder;
+			}
+			think_body->set_text(think_display);
+			if (think_placeholder_only) {
+				think_body->add_theme_color_override("font_color", kAgentMuted);
+			}
 			think_body->set_autowrap_mode(TextServer::AUTOWRAP_WORD_SMART);
 			think_body->set_visible(think_open);
 			think_body->add_theme_font_size_override("font_size", 11);
 			think_body->add_theme_color_override("font_color", kAgentMuted);
-			think_box->add_child(think_body);
+			// Indent the deliberation under the toggle so the 2px rail reads as
+			// the note's spine instead of a line running through the text.
+			MarginContainer *think_body_margin = memnew(MarginContainer);
+			think_body_margin->add_theme_constant_override("margin_left", 10);
+			think_body_margin->add_theme_constant_override("margin_right", 4);
+			think_body_margin->add_child(think_body);
+			think_box->add_child(think_body_margin);
 
-			if (think_translate != nullptr) {
-				think_translate->connect("pressed", callable_mp(this, &AgentDock::_toggle_cot_translation).bind(
-						think_text, think_body->get_instance_id(), think_translate->get_instance_id()));
-			}
-			think_toggle->connect("pressed", callable_mp(this, &AgentDock::_toggle_think_row).bind(expand_key, think_body, think_preview, think_toggle, think_tools));
+			think_toggle->connect("pressed", callable_mp(this, &AgentDock::_toggle_think_row).bind(expand_key, think_body, think_preview, think_toggle));
 			continue;
 		}
 		if (kind == "tool") {
@@ -17925,6 +18025,7 @@ void AgentDock::_render_cards(const Array &p_cards) {
 		const bool expanded = expanded_cards.has(expand_key) && bool(expanded_cards[expand_key]);
 
 		PanelContainer *panel = memnew(PanelContainer);
+		VBoxContainer *user_block = nullptr;
 		panel->set_h_size_flags(is_user_message ? Control::SIZE_SHRINK_END : Control::SIZE_EXPAND_FILL);
 		panel->set_meta("kind", kind);
 		panel->set_meta("status", status);
@@ -17936,27 +18037,21 @@ void AgentDock::_render_cards(const Array &p_cards) {
 				? int(chat_body_scroll->get_size().x)
 				: 520;
 		if (is_user_message) {
-			panel->set_custom_minimum_size(Size2(CLAMP(180 + content.length() * 7, 220,
-					MAX(220, int(available_width * 0.82f))), 0));
-			style->set_bg_color(_agent_user_surface());
-			style->set_border_width_all(1);
-			style->set_border_color(_agent_user_border());
-			style->set_corner_radius_all(0);
-			style->set_content_margin_all(11);
-			style->set_content_margin(SIDE_LEFT, 14);
-			style->set_content_margin(SIDE_RIGHT, 14);
-			style->set_shadow_color(Color(0, 0, 0, 0));
-			style->set_shadow_size(0);
+			const int max_width = MAX(220, int(available_width * 0.76f));
+			panel->set_custom_minimum_size(Size2(CLAMP(150 + content.length() * 6, 200, max_width), 0));
+			Color user_bg = _agent_user_surface().lerp(kAgentPanel, 0.42f);
+			style = _agent_message_stylebox(user_bg, 12, 12);
+			// A squared top-right corner reads as the speaker's edge, the way a
+			// chat bubble points back at the person who typed it.
+			style->set_corner_radius(CORNER_TOP_RIGHT, 4);
+			style->set_content_margin(SIDE_LEFT, 16);
+			style->set_content_margin(SIDE_RIGHT, 16);
 		} else if (is_assistant_message) {
-			style->set_bg_color(kAgentPanel);
-			style->set_border_width_all(1);
-			style->set_border_color(kAgentBorder);
-			style->set_corner_radius_all(0);
-			style->set_content_margin_all(10);
-			style->set_content_margin(SIDE_LEFT, 12);
-			style->set_content_margin(SIDE_RIGHT, 12);
-			style->set_shadow_color(Color(0, 0, 0, 0));
-			style->set_shadow_size(0);
+			// Replies read as transcript, not as another form field: the avatar
+			// and byline carry the role, while the text sits directly on the
+			// panel. A filled card around every short answer made the thread a
+			// stack of boxes and stole width from the prose.
+			style = _agent_message_stylebox(Color(0, 0, 0, 0), 0, 0);
 		} else {
 			style->set_bg_color(_agent_card_surface(kind, status));
 			Color accent = Color(0.42f, 0.66f, 1.0f);
@@ -17978,7 +18073,16 @@ void AgentDock::_render_cards(const Array &p_cards) {
 			style->set_content_margin_all(10);
 		}
 		panel->add_theme_style_override("panel", style);
-		chat_cards->add_child(panel);
+		if (is_user_message) {
+			user_block = memnew(VBoxContainer);
+			user_block->set_name("CardBlock" + itos(i));
+			user_block->set_h_size_flags(Control::SIZE_EXPAND_FILL);
+			user_block->add_theme_constant_override("separation", 4);
+			user_block->add_child(panel);
+			chat_cards->add_child(user_block);
+		} else {
+			chat_cards->add_child(panel);
+		}
 
 		VBoxContainer *inner = memnew(VBoxContainer);
 		inner->add_theme_constant_override("separation", 6);
@@ -17990,10 +18094,10 @@ void AgentDock::_render_cards(const Array &p_cards) {
 		inner->add_child(head);
 
 		Label *title_label = memnew(Label);
-		title_label->set_text(_shorten(is_assistant_message ? TTR("Agent") : card_title, 120));
+		title_label->set_text(is_assistant_message ? TTR("Agent") : _shorten(card_title, 120));
 		title_label->set_h_size_flags(Control::SIZE_EXPAND_FILL);
-		title_label->add_theme_font_size_override("font_size", 13);
-		title_label->set_modulate(is_assistant_message ? kAgentAccent : _role_color(role));
+		title_label->add_theme_font_size_override("font_size", is_assistant_message ? 10 : 12);
+		title_label->set_modulate(is_assistant_message ? kAgentMuted : _role_color(role));
 		head->add_child(title_label);
 
 		if (kind == "plan") {
@@ -18007,30 +18111,30 @@ void AgentDock::_render_cards(const Array &p_cards) {
 
 		if (is_assistant_message) {
 			PanelContainer *avatar = memnew(PanelContainer);
-			avatar->set_custom_minimum_size(Size2(28, 28));
+			avatar->set_custom_minimum_size(Size2(22, 22));
 			avatar->set_h_size_flags(Control::SIZE_SHRINK_BEGIN);
+			avatar->set_tooltip_text(TTR("Agent"));
 			Ref<StyleBoxFlat> avatar_style;
 			avatar_style.instantiate();
 			avatar_style->set_bg_color(Color(0.16f, 0.25f, 0.36f));
-			avatar_style->set_border_width_all(1);
-			avatar_style->set_border_color(Color(0.42f, 0.66f, 1.0f, 0.72f));
-			avatar_style->set_corner_radius_all(14);
-			avatar_style->set_content_margin_all(2);
+			avatar_style->set_border_width_all(0);
+			avatar_style->set_corner_radius_all(11);
+			avatar_style->set_content_margin_all(1);
 			avatar->add_theme_style_override("panel", avatar_style);
 			Label *avatar_text = memnew(Label);
 			avatar_text->set_text("AI");
 			avatar_text->set_horizontal_alignment(HORIZONTAL_ALIGNMENT_CENTER);
 			avatar_text->set_vertical_alignment(VERTICAL_ALIGNMENT_CENTER);
-			avatar_text->add_theme_font_size_override("font_size", 9);
+			avatar_text->add_theme_font_size_override("font_size", 8);
 			avatar_text->add_theme_color_override("font_color", Color(0.86f, 0.94f, 1.0f));
 			avatar->add_child(avatar_text);
 			head->add_child(avatar);
 			head->move_child(avatar, 0);
 		}
 
-		// dsh puts the step's token cost and the clock in the message chrome:
-		// the pill is the spend of this reply (prompt + completion), and the
-		// clock is when the message was written.
+		// The per-reply token pill is useful when the panel is wide, but at the
+		// default dock width it turned the header into a dashboard. Keep it as a
+		// quiet, width-gated detail; the status bar still carries turn spend.
 		if (is_assistant_message) {
 			const Dictionary usage = card.get("usage", Dictionary());
 			const int usage_total = int(usage.get("total", 0));
@@ -18041,6 +18145,7 @@ void AgentDock::_render_cards(const Array &p_cards) {
 				usage_pill->add_theme_font_size_override("font_size", 9);
 				usage_pill->add_theme_color_override("font_color", kAgentMuted);
 				usage_pill->set_vertical_alignment(VERTICAL_ALIGNMENT_CENTER);
+				usage_pill->set_visible(available_width >= 420);
 				usage_pill->set_tooltip_text(vformat("%d prompt + %d completion",
 						int(usage.get("prompt", 0)), int(usage.get("completion", 0))));
 				head->add_child(usage_pill);
@@ -18048,7 +18153,7 @@ void AgentDock::_render_cards(const Array &p_cards) {
 		}
 
 		const double card_unix_time = double(card.get("unix_time", 0.0));
-		if (card_unix_time > 0.0) {
+		if (card_unix_time > 0.0 && !is_user_message) {
 			Label *clock_label = memnew(Label);
 			clock_label->set_name("CardClock" + itos(i));
 			clock_label->set_text(_format_message_clock(card_unix_time));
@@ -18056,14 +18161,7 @@ void AgentDock::_render_cards(const Array &p_cards) {
 			clock_label->add_theme_color_override("font_color", kAgentMuted);
 			clock_label->set_vertical_alignment(VERTICAL_ALIGNMENT_CENTER);
 			clock_label->set_horizontal_alignment(HORIZONTAL_ALIGNMENT_RIGHT);
-			if (is_user_message) {
-				HBoxContainer *clock_row = memnew(HBoxContainer);
-				clock_row->set_alignment(BoxContainer::ALIGNMENT_END);
-				clock_row->add_child(clock_label);
-				inner->add_child(clock_row);
-			} else {
-				head->add_child(clock_label);
-			}
+			head->add_child(clock_label);
 		}
 
 		Label *status_tag = memnew(Label);
@@ -18100,7 +18198,7 @@ void AgentDock::_render_cards(const Array &p_cards) {
 				// header says so in one quiet word instead of two dead buttons.
 				Label *live_tag = memnew(Label);
 				live_tag->set_name("CardStreamingTag" + itos(i));
-				live_tag->set_text("Streaming");
+				live_tag->set_text(TTR("Streaming"));
 				live_tag->add_theme_font_size_override("font_size", 10);
 				live_tag->add_theme_color_override("font_color", kAgentAccent);
 				live_tag->set_vertical_alignment(VERTICAL_ALIGNMENT_CENTER);
@@ -18111,17 +18209,18 @@ void AgentDock::_render_cards(const Array &p_cards) {
 			// user retype the prompt.
 			Button *retry = memnew(Button);
 			retry->set_name("CardRetryReply" + itos(i));
-			retry->set_text(String::utf8("Retry"));
+			retry->set_text(TTR("Retry"));
 			retry->set_focus_mode(Control::FOCUS_ALL);
 			retry->set_visible(!streaming_reply);
-			retry->set_tooltip_text(String::utf8("Ask again with the same prompt"));
-			retry->add_theme_font_size_override("font_size", 11);
+			retry->set_flat(true);
+			retry->set_tooltip_text(TTR("Ask again with the same prompt"));
+			retry->add_theme_font_size_override("font_size", 10);
 			retry->add_theme_color_override("font_color", kAgentMuted);
 			retry->add_theme_color_override("font_hover_color", kAgentText);
 			retry->add_theme_color_override("font_pressed_color", kAgentText);
-			retry->add_theme_style_override("normal", _agent_stylebox(Color(0, 0, 0, 0), kAgentBorder, 0, 6, 1));
-			retry->add_theme_style_override("hover", _agent_stylebox(Color(1, 1, 1, 0.07f), kAgentAccent, 0, 6, 1));
-			retry->add_theme_style_override("pressed", _agent_stylebox(Color(1, 1, 1, 0.12f), kAgentAccent, 0, 6, 1));
+			retry->add_theme_style_override("normal", _agent_stylebox(Color(0, 0, 0, 0), Color(0, 0, 0, 0), 6, 4, 0));
+			retry->add_theme_style_override("hover", _agent_stylebox(Color(1, 1, 1, 0.06f), Color(0, 0, 0, 0), 6, 4, 0));
+			retry->add_theme_style_override("pressed", _agent_stylebox(Color(1, 1, 1, 0.10f), Color(0, 0, 0, 0), 6, 4, 0));
 			retry->connect("pressed", callable_mp(this, &AgentDock::_retry_last_turn));
 			head->add_child(retry);
 
@@ -18129,17 +18228,18 @@ void AgentDock::_render_cards(const Array &p_cards) {
 			// transcript you can not lift text out of forces a screenshot.
 			Button *copy = memnew(Button);
 			copy->set_name("CardCopy" + itos(i));
-			copy->set_text("Copy");
+			copy->set_text(TTR("Copy"));
 			copy->set_focus_mode(Control::FOCUS_ALL);
 			copy->set_visible(!streaming_reply);
-			copy->set_tooltip_text("Copy this reply");
-			copy->add_theme_font_size_override("font_size", 11);
+			copy->set_flat(true);
+			copy->set_tooltip_text(TTR("Copy this reply"));
+			copy->add_theme_font_size_override("font_size", 10);
 			copy->add_theme_color_override("font_color", kAgentMuted);
 			copy->add_theme_color_override("font_hover_color", kAgentText);
 			copy->add_theme_color_override("font_pressed_color", kAgentText);
-			copy->add_theme_style_override("normal", _agent_stylebox(Color(0, 0, 0, 0), kAgentBorder, 0, 6, 1));
-			copy->add_theme_style_override("hover", _agent_stylebox(Color(1, 1, 1, 0.07f), kAgentAccent, 0, 6, 1));
-			copy->add_theme_style_override("pressed", _agent_stylebox(Color(1, 1, 1, 0.12f), kAgentAccent, 0, 6, 1));
+			copy->add_theme_style_override("normal", _agent_stylebox(Color(0, 0, 0, 0), Color(0, 0, 0, 0), 6, 4, 0));
+			copy->add_theme_style_override("hover", _agent_stylebox(Color(1, 1, 1, 0.06f), Color(0, 0, 0, 0), 6, 4, 0));
+			copy->add_theme_style_override("pressed", _agent_stylebox(Color(1, 1, 1, 0.10f), Color(0, 0, 0, 0), 6, 4, 0));
 			copy->connect("pressed", callable_mp(this, &AgentDock::_copy_card_message).bind(copy, String(card.get("content", ""))));
 			head->add_child(copy);
 		}
@@ -18264,9 +18364,9 @@ void AgentDock::_render_cards(const Array &p_cards) {
 		if (kind == "error" && bool(card.get("retryable", false))) {
 			Button *retry = memnew(Button);
 			retry->set_name("CardRetry");
-			retry->set_text("Retry");
+			retry->set_text(TTR("Retry"));
 			retry->set_focus_mode(Control::FOCUS_ALL);
-			retry->set_tooltip_text("Resend the previous user request");
+			retry->set_tooltip_text(TTR("Resend the previous user request"));
 			retry->connect("pressed", callable_mp(this, &AgentDock::_retry_chat));
 			head->add_child(retry);
 
@@ -18328,21 +18428,23 @@ void AgentDock::_render_cards(const Array &p_cards) {
 					content_label->set_scroll_active(false);
 					content_label->set_selection_enabled(true);
 					content_label->set_autowrap_mode(TextServer::AUTOWRAP_WORD_SMART);
-					content_label->add_theme_font_size_override("normal_font_size", 14);
-					content_label->add_theme_constant_override("line_separation", 4);
+					content_label->add_theme_font_size_override("normal_font_size", 13);
+					content_label->add_theme_constant_override("line_separation", 5);
 					if (is_user_message) {
 						content_label->add_theme_color_override("default_color", Color(1, 1, 1, 0.96f));
 					}
 					if (is_assistant_message) {
 						MarginContainer *content_margin = memnew(MarginContainer);
-						content_margin->add_theme_constant_override("margin_left", 36);
+						// Align the prose with the byline, leaving the avatar in its
+						// own gutter instead of letting text run underneath it.
+						content_margin->add_theme_constant_override("margin_left", 30);
 						content_margin->add_child(content_label);
 						inner->add_child(content_margin);
 					} else {
 						inner->add_child(content_label);
 					}
-				} else {
-					Label *content_label = memnew(Label);
+					} else {
+						Label *content_label = memnew(Label);
 					content_label->set_name("CardText" + itos(i));
 					content_label->set_text(_shorten(body, expanded ? 6000 : 1800));
 					content_label->set_autowrap_mode(TextServer::AUTOWRAP_WORD_SMART);
@@ -18357,27 +18459,54 @@ void AgentDock::_render_cards(const Array &p_cards) {
 			// partial text and say plainly that it was cut short.
 			Label *stopped = memnew(Label);
 			stopped->set_name("CardStopped" + itos(i));
-			stopped->set_text("Stopped by you · this answer is partial");
+			stopped->set_text(TTR("Stopped by you; this answer is partial"));
 			stopped->add_theme_font_size_override("font_size", 10);
 			stopped->add_theme_color_override("font_color", kAgentAmber);
 			inner->add_child(stopped);
 		}
-		if (is_user_message && card.has("message_index")) {
-			Button *edit = memnew(Button);
-			edit->set_name("CardEditMessage");
-			edit->set_text("Edit and Resend");
-			edit->set_focus_mode(Control::FOCUS_ALL);
-			edit->set_tooltip_text(TTR("Branch from this message, keep the earlier context, and resend the edited content"));
-			edit->add_theme_font_size_override("font_size", 11);
-			edit->add_theme_color_override("font_color", kAgentMuted);
-			edit->add_theme_color_override("font_hover_color", kAgentText);
-			edit->add_theme_color_override("font_pressed_color", kAgentText);
-			edit->add_theme_style_override("normal", _agent_stylebox(Color(0, 0, 0, 0), kAgentBorder, 0, 6, 1));
-			edit->add_theme_style_override("hover", _agent_stylebox(Color(1, 1, 1, 0.07f), kAgentAccent, 0, 6, 1));
-			edit->add_theme_style_override("pressed", _agent_stylebox(Color(1, 1, 1, 0.12f), kAgentAccent, 0, 6, 1));
-			edit->set_h_size_flags(Control::SIZE_SHRINK_END);
-			edit->connect("pressed", callable_mp(this, &AgentDock::_open_edit_message).bind(int(card.get("message_index", -1))));
-			inner->add_child(edit);
+		if (is_user_message) {
+			// The prompt's chrome belongs under the bubble, not inside it: a clock
+			// and a quiet text action. Keeping the action out of the typed area
+			// stops the message from reading like a form field.
+			HBoxContainer *footer = memnew(HBoxContainer);
+			footer->set_name("CardFooter" + itos(i));
+			footer->set_alignment(BoxContainer::ALIGNMENT_END);
+			footer->add_theme_constant_override("separation", 8);
+			footer->set_h_size_flags(Control::SIZE_EXPAND_FILL);
+			if (card_unix_time > 0.0) {
+				Label *clock = memnew(Label);
+				clock->set_name("CardClock" + itos(i));
+				clock->set_text(_format_message_clock(card_unix_time));
+				clock->add_theme_font_size_override("font_size", 9);
+				clock->add_theme_color_override("font_color", kAgentMuted);
+				clock->set_vertical_alignment(VERTICAL_ALIGNMENT_CENTER);
+				footer->add_child(clock);
+			}
+			if (card.has("message_index")) {
+				Button *edit = memnew(Button);
+				edit->set_name("CardEditMessage");
+				edit->set_text(TTR("Edit and Resend"));
+				edit->set_focus_mode(Control::FOCUS_ALL);
+				edit->set_flat(true);
+				edit->set_tooltip_text(TTR("Branch from this message, keep the earlier context, and resend the edited content"));
+				edit->add_theme_font_size_override("font_size", 10);
+				edit->add_theme_color_override("font_color", kAgentMuted);
+				edit->add_theme_color_override("font_hover_color", kAgentText);
+				edit->add_theme_color_override("font_pressed_color", kAgentText);
+				edit->add_theme_style_override("normal", _agent_stylebox(Color(0, 0, 0, 0), Color(0, 0, 0, 0), 6, 4, 0));
+				edit->add_theme_style_override("hover", _agent_stylebox(Color(1, 1, 1, 0.06f), Color(0, 0, 0, 0), 6, 4, 0));
+				edit->add_theme_style_override("pressed", _agent_stylebox(Color(1, 1, 1, 0.10f), Color(0, 0, 0, 0), 6, 4, 0));
+				edit->set_h_size_flags(Control::SIZE_SHRINK_END);
+				edit->connect("pressed", callable_mp(this, &AgentDock::_open_edit_message).bind(int(card.get("message_index", -1))));
+				footer->add_child(edit);
+			}
+			if (footer->get_child_count() > 0) {
+				if (user_block != nullptr) {
+					user_block->add_child(footer);
+				} else {
+					inner->add_child(footer);
+				}
+			}
 		}
 		const String image_path = String(card.get("image_path", ""));
 		if (!image_path.is_empty()) {
@@ -18510,7 +18639,32 @@ void AgentDock::_refresh_chat_team_strip(AgentHost *p_host) {
 	chat_team_strip->set_visible(true);
 }
 
+void AgentDock::_sync_steer_queue(AgentHost *p_host) {
+	const Array pending = p_host->llm_state().get("steer_pending_items", Array());
+	Array rebuilt;
+	for (int i = 0; i < pending.size(); i++) {
+		if (pending[i].get_type() != Variant::DICTIONARY) {
+			continue;
+		}
+		const Dictionary item = pending[i];
+		const String prompt = String(item.get("prompt", ""));
+		Dictionary row;
+		row["prompt"] = prompt;
+		Dictionary previous;
+		if (i < chat_steer_queue.size() && chat_steer_queue[i].get_type() == Variant::DICTIONARY) {
+			previous = chat_steer_queue[i];
+		}
+		row["input"] = String(previous.get("prompt", "")) == prompt && !previous.is_empty()
+				? String(previous.get("input", prompt))
+				: prompt;
+		row["attachments"] = item.get("attachments", Array());
+		rebuilt.push_back(row);
+	}
+	chat_steer_queue = rebuilt;
+}
+
 void AgentDock::_render_chat(AgentHost *p_host) {
+	_sync_steer_queue(p_host);
 	_render_chat_model(p_host);
 	_render_chat_list(p_host);
 	_render_roles(p_host);
@@ -18547,8 +18701,8 @@ void AgentDock::_render_chat(AgentHost *p_host) {
 		}
 		const Dictionary snapshot = p_host->get_snapshot();
 		const String edited_scene = String(snapshot.get("edited_scene", ""));
-		const String scene_name = edited_scene.is_empty() ? "No Scene" : edited_scene.get_file();
-		chat_status_meta->set_text(vformat("Context %d%% | %d files | %s",
+		const String scene_name = edited_scene.is_empty() ? TTR("No Scene") : edited_scene.get_file();
+		chat_status_meta->set_text(vformat(TTR("Context %d%% | %d files | %s"),
 				context_percent, pending_files, scene_name));
 		// A near-full window is the quiet quota notice an editor needs: amber,
 		// not a modal, and it clears itself once the run ends.
@@ -18650,8 +18804,31 @@ void AgentDock::_render_chat(AgentHost *p_host) {
 		Dictionary queued;
 		queued["kind"] = "queued";
 		queued["status"] = "queued";
+		queued["queue_label"] = TTR("Queued");
 		queued["summary"] = _shorten(summary.replace("\n", " ").strip_edges(), 90);
 		queued["queue_index"] = qi;
+		queued["has_attachments"] = !Array(item.get("attachments", Array())).is_empty();
+		cards.push_back(queued);
+	}
+	// Next-step steering is not a next-turn queue: it is already inside the
+	// running agent and will join after the current tool round. Show it
+	// separately with a negative index so the same Edit/Cancel controls can be
+	// routed to the agent's steering queue.
+	for (int qi = 0; qi < chat_steer_queue.size(); qi++) {
+		if (chat_steer_queue[qi].get_type() != Variant::DICTIONARY) {
+			continue;
+		}
+		const Dictionary item = chat_steer_queue[qi];
+		String summary = String(item.get("input", ""));
+		if (summary.is_empty()) {
+			summary = String(item.get("prompt", ""));
+		}
+		Dictionary queued;
+		queued["kind"] = "queued";
+		queued["status"] = "next_step";
+		queued["queue_label"] = TTR("Next step");
+		queued["summary"] = _shorten(summary.replace("\n", " ").strip_edges(), 90);
+		queued["queue_index"] = -qi - 1;
 		queued["has_attachments"] = !Array(item.get("attachments", Array())).is_empty();
 		cards.push_back(queued);
 	}
@@ -18932,12 +19109,18 @@ void AgentDock::_render_chat(AgentHost *p_host) {
 
 	const uint64_t status_now_ms = OS::get_singleton() != nullptr ? OS::get_singleton()->get_ticks_msec() : 0;
 	const bool busy = phase == "streaming" || phase == "waiting_approval";
-	String status = vformat("%s | step %d | %d tools | tokens %d/%d",
-			_status_label(phase),
-			int(state.get("step_count", 0)),
-			int(state.get("tool_call_count", 0)),
-			int(state.get("prompt_tokens", 0)),
-			int(state.get("completion_tokens", 0)));
+	const String status_phase = _status_label(phase);
+	const int status_step = int(state.get("step_count", 0));
+	const int status_tools = int(state.get("tool_call_count", 0));
+	const int status_prompt_tokens = int(state.get("prompt_tokens", 0));
+	const int status_completion_tokens = int(state.get("completion_tokens", 0));
+	String status;
+	if (phase == "idle" && status_step == 0 && status_tools == 0 && status_prompt_tokens == 0 && status_completion_tokens == 0) {
+		status = status_phase;
+	} else {
+		status = vformat(TTR("%s | step %d | %d tools | tokens %d/%d"),
+				status_phase, status_step, status_tools, status_prompt_tokens, status_completion_tokens);
+	}
 	if (int(state.get("retry_count", 0)) > 0) {
 		status += String::utf8("  ·  retries ") + itos(int(state.get("retry_count", 0)));
 	}
@@ -18950,6 +19133,9 @@ void AgentDock::_render_chat(AgentHost *p_host) {
 	const String stop_suffix = _status_suffix(String(state.get("status", "")));
 	if (!chat_queue.is_empty()) {
 		status += String::utf8(" · ") + vformat(TTR("%d queued"), chat_queue.size());
+	}
+	if (!chat_steer_queue.is_empty()) {
+		status += String::utf8(" · ") + vformat(TTR("%d next step"), chat_steer_queue.size());
 	}
 	if (!stop_suffix.is_empty()) {
 		status += String::utf8(" · ") + stop_suffix;
@@ -18971,10 +19157,10 @@ void AgentDock::_render_chat(AgentHost *p_host) {
 		chat_status->set_text(status);
 	}
 	if (chat_view_button != nullptr) {
-		const String view_label = chat_view_mode == "compact" ? String("Compact")
-				: chat_view_mode == "detailed" ? String("Detailed")
-				: chat_view_mode == "verbose" ? String("Verbose")
-												 : String("Standard");
+		const String view_label = chat_view_mode == "compact" ? TTR("Compact")
+				: chat_view_mode == "detailed" ? TTR("Detailed")
+				: chat_view_mode == "verbose" ? TTR("Verbose")
+												 : TTR("Standard");
 		chat_view_button->set_text(view_label);
 		chat_view_button->set_tooltip_text(vformat(
 				TTR("Transcript detail: %s. Click to cycle Compact, Standard, Detailed, Verbose. Verbose shows thinking and every tool step."),
@@ -19192,11 +19378,14 @@ void AgentDock::refresh(const Dictionary &p_snapshot) {
 	if (host == nullptr) {
 		return;
 	}
-	if (tabs == nullptr || tabs->get_current_tab() == 0) {
-		_refresh_game_context();
-	}
 	const Dictionary llm_state = host->llm_state();
 	const Dictionary context_state = llm_state.get("context", Dictionary());
+	// A streaming refresh only needs the transcript. Snapshotting the whole
+	// edited scene every 100 ms would cost more than the tokens it displays.
+	const bool streaming_refresh = String(llm_state.get("phase", "")) == "streaming";
+	if (!streaming_refresh && (tabs == nullptr || tabs->get_current_tab() == 0)) {
+		_refresh_game_context();
+	}
 	const Array cards = host->llm_cards();
 	const Array pending_approvals = host->llm_pending_approvals();
 	const String chats_signature = String::num_uint64(_variant_fingerprint(host->llm_chats()));
@@ -19226,6 +19415,10 @@ void AgentDock::refresh(const Dictionary &p_snapshot) {
 			team_signature,
 			subagents_signature,
 			work_mode_signature) + "|" + tier_signature;
+	// The permission label is built from TTR at refresh time, so it has to be
+	// re-applied even when the snapshot itself is unchanged; otherwise a locale
+	// switch leaves the first (possibly English) rendering in place forever.
+	_refresh_tier_button(tier_signature);
 	const uint64_t calls = uint64_t(int64_t(p_snapshot.get("call_count", 0)));
 	const Variant task_value = p_snapshot.get("task", Variant());
 	const String task_signature = task_value.get_type() == Variant::DICTIONARY ? String::num_uint64(_variant_fingerprint(task_value)) : String();
@@ -19251,7 +19444,6 @@ void AgentDock::refresh(const Dictionary &p_snapshot) {
 		const Array tools = tools_value;
 		tools_label->set_text(vformat(TTR("Tools %d"), tools.size()));
 	}
-	_refresh_tier_button(tier_signature);
 	if (work_mode_badge != nullptr && work_mode_value.get_type() == Variant::DICTIONARY) {
 		const Dictionary work_mode_info = work_mode_value;
 		const String label = String(work_mode_info.get("label", TTR("Project Policy")));
@@ -19276,6 +19468,113 @@ void AgentDock::refresh(const Dictionary &p_snapshot) {
 	if (activity_view != nullptr) {
 		activity_view->clear();
 		activity_lines.clear();
+		const Array journal_events = host->llm_journal(120, host->chat_active_id());
+		const Dictionary journal_state = host->llm_journal_state(host->chat_active_id());
+		if (!journal_events.is_empty()) {
+			activity_view->add_text(vformat(TTR("Turn Journal | %d events | %d turns\n"),
+					int(journal_state.get("records", journal_events.size())),
+					int(journal_state.get("latest_turn", 0))));
+			for (int i = 0; i < journal_events.size(); i++) {
+				if (journal_events[i].get_type() != Variant::DICTIONARY) {
+					continue;
+				}
+				const Dictionary record = journal_events[i];
+				const String type = String(record.get("type", ""));
+				const Dictionary data = record.get("data", Dictionary());
+				String label = type;
+				String detail;
+				Color color = Color(0.68f, 0.72f, 0.78f);
+				const String call_id = String(data.get("call_id", ""));
+				if (type == "turn/start") {
+					label = TTR("Turn start");
+					detail = vformat(TTR("prompt %d chars | images %d | plan %s"),
+							int(data.get("prompt_chars", 0)), int(data.get("images", 0)),
+							bool(data.get("plan_only", false)) ? TTR("yes") : TTR("no"));
+				} else if (type == "request/start") {
+					label = TTR("Request");
+					detail = vformat(TTR("%s | messages %d | tools %d | ~%d tokens"),
+							String(data.get("model", "?")), int(data.get("messages", 0)),
+							int(data.get("tools", 0)),
+							int(Dictionary(data.get("context", Dictionary())).get("used_tokens", 0)));
+					color = Color(0.58f, 0.78f, 1.0f);
+				} else if (type == "assistant/message") {
+					label = TTR("Assistant");
+					detail = vformat(TTR("%d chars | think %d | tool calls %d"),
+							int(data.get("chars", 0)), int(data.get("reasoning_chars", 0)),
+							int(data.get("tool_calls", 0)));
+				} else if (type == "tool/call") {
+					label = TTR("Tool call");
+					detail = String(data.get("name", "?"));
+					const String preview = String(data.get("args_preview", ""));
+					if (!preview.is_empty()) {
+						detail += " | " + _shorten(preview.replace("\n", " "), 120);
+					}
+					color = Color(0.62f, 0.84f, 0.68f);
+				} else if (type == "tool/result") {
+					label = TTR("Tool result");
+					detail = vformat(TTR("%s | %s | %s | %d ms"),
+							String(data.get("tool", "?")),
+							bool(data.get("ok", false)) ? TTR("Success") : TTR("Failed"),
+							String(data.get("code", "-")), int64_t(data.get("elapsed_ms", 0)));
+					color = bool(data.get("ok", false)) ? Color(0.5f, 0.9f, 0.5f) : Color(1, 0.5f, 0.5f);
+				} else if (type == "approval/asked") {
+					label = TTR("Approval asked");
+					detail = vformat(TTR("%s | %s | expires %d ms"), String(data.get("tool", "?")),
+							String(data.get("action", "write")), int(data.get("expires_in_ms", 0)));
+					color = Color(1.0f, 0.75f, 0.35f);
+				} else if (type == "approval/decided") {
+					label = TTR("Approval decided");
+					detail = vformat(TTR("%s | %s | %s"), String(data.get("tool", "?")),
+							bool(data.get("approved", false)) ? TTR("approved") : TTR("rejected"),
+							String(data.get("actor", "user")));
+					color = bool(data.get("approved", false)) ? Color(0.5f, 0.9f, 0.5f) : Color(1, 0.5f, 0.5f);
+				} else if (type == "retry/scheduled" || type == "retry/started") {
+					label = type == "retry/scheduled" ? TTR("Retry scheduled") : TTR("Retry started");
+					detail = type == "retry/scheduled"
+							? vformat(TTR("attempt %d | %d ms | %s"), int(data.get("attempt", 0)),
+									int(data.get("delay_ms", 0)), _error_message_label(String(data.get("reason", ""))))
+							: vformat(TTR("attempt %d | %s"), int(data.get("attempt", 0)), String(data.get("model", "?")));
+					color = Color(1.0f, 0.72f, 0.36f);
+				} else if (type == "context/runtime") {
+					label = TTR("Runtime context");
+					detail = vformat(TTR("%d chars | %d sections"), int(data.get("chars", 0)),
+							Array(data.get("sections", Array())).size());
+					color = Color(0.62f, 0.72f, 0.9f);
+				} else if (type == "context/compacted") {
+					label = TTR("Compacted");
+					detail = vformat(TTR("%d messages | %d pruned | %d pinned | digest %d chars"),
+							int(data.get("dropped_messages", 0)), int(data.get("pruned_tools", 0)),
+							int(data.get("pinned_messages", 0)), int(data.get("digest_chars", 0)));
+					color = Color(0.72f, 0.64f, 0.92f);
+				} else if (type == "step/end") {
+					label = TTR("Step end");
+					detail = vformat(TTR("%s | %d/%d tokens | %d ms"), String(data.get("status", "?")),
+							int(data.get("prompt_tokens", 0)), int(data.get("completion_tokens", 0)),
+							int64_t(data.get("latency_ms", 0)));
+				} else if (type == "turn/end") {
+					label = TTR("Turn end");
+					detail = vformat(TTR("%s | %d steps | %d tools"), String(data.get("status", "?")),
+							int(data.get("steps", 0)), int(data.get("tool_calls", 0)));
+					color = Color(0.68f, 0.74f, 0.84f);
+				} else if (type == "session/repair") {
+					label = TTR("Recovered");
+					detail = vformat(TTR("%d tool results closed as outcome_unknown"), int(data.get("results", 0)));
+					color = Color(1.0f, 0.65f, 0.35f);
+				}
+				const int line_start = activity_view->get_line_count();
+				activity_view->push_color(color);
+				activity_view->add_text(vformat(TTR("#%d T%d.S%d | %s | %s\n"),
+						int(record.get("seq", 0)), int(record.get("turn", 0)),
+						int(record.get("step", 0)), label, detail));
+				activity_view->pop();
+				if (!call_id.is_empty()) {
+					activity_lines[call_id] = line_start;
+				}
+			}
+			activity_view->add_text("\n");
+		} else {
+			activity_view->add_text(TTR("Turn Journal | no events persisted yet\n\n"));
+		}
 		const Array trace = llm_state.get("trace", Array());
 		const Dictionary cost = llm_state.get("cost", Dictionary());
 		if (!trace.is_empty()) {

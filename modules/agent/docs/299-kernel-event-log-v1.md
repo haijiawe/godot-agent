@@ -1,0 +1,238 @@
+# G191 后续：C++ 内核事实层 v1
+
+> 目标：把 `agent-evolution` 的事件日志内核语义搬进现有 Godot C++ Agent，而不是只保留一份 UI 时间线。
+> 本阶段先落“事实层 + 历史投影 + 持久化插话队列”，主循环仍复用现有工具/流式/权限实现，避免一次性替换造成回归。
+
+## 1. 事件信封
+
+`TurnJournal` 每行现在写 v1：
+
+```json
+{"v":1,"seq":1,"id":"32 hex","ts":178... "session":"chat_1","turn":1,"step":2,"type":"tool/result","payload":{...}}
+```
+
+- `seq` 会话内单调递增，从 1 开始。
+- `id` 32 位十六进制，按 `session:seq:ts:size` 哈希生成，不依赖随机源。
+- `turn/step` 只在 1-based 有意义时出现；`agent/inbox`、`session/import` 等跨轮事件不带 turn。
+- `payload` 是新字段；旧文件的 `data` 行在加载时规范化为 v1，不重写旧文件。
+
+`events()` 仍返回 `seq/turn/step/type/at/data` 的旧视图，Dock 时间线不需要改；新增 `project_messages()` 从 `payload` 投影模型消息。
+
+## 2. 完整消息与投影
+
+当前写入的事件包括：
+
+| 事件 | payload |
+|---|---|
+| `session/system` | `text`（新会话首次写入；旧会话由 `session/import` 携带） |
+| `user/message` | `text`、`steering`、`plan`、`attachmentCount` |
+| `assistant/message` | `text`、`reasoning`、`toolCalls`、`stopReason` |
+| `tool/result` | `callId`、`tool`、`ok/code/message`、`output`、`recovered` |
+| `tool/recovered` | `callId`、`reason` |
+
+`project_messages()` 以最近的 `session/import` 为基线：导入前是旧 ChatStore 历史，导入后完全由事件投影。新会话首次 `ask()` 会把 system prompt 写成 `session/system`，投影时作为第一条 system 消息；`_start_request()` 仍会用当前 prompt 覆盖它，所以改提示词不会读到旧文本。这样新会话不需要同时维护“模型历史”和“UI 时间线”两份真值。
+
+## 3. 崩溃恢复不再只靠 ChatStore
+
+旧逻辑由 `ChatStore` 在加载时补 `outcome_unknown` 工具结果。现在：
+
+- 如果投影缺少 `recovered`，从 ChatStore 缓存合并一次，并追加 `tool/recovered` 事件；
+- 投影本身也能识别 `tool/recovered`，下次启动不再依赖缓存；
+- `session/repair` 事件仍保留给时间线。
+
+## 4. 插话队列持久化
+
+`next-step` 队列改成事件拼接：
+
+```json
+{"type":"agent/inbox","payload":{"target":"next-step","start":1,"removed":0,"inserted":[{"id":"...","text":"...","source":"user","at":...}]}}
+```
+
+- 入队：`start = 当前长度`，`removed = 0`；
+- 消费：`start = 0`，`removed = 1`；
+- 删除：对应索引的 `removed = 1`；
+- 启动/切换会话：按日志重放拼接，恢复未消费的插话。
+
+这对应 Rust 内核的 inbox splice 语义：消息不直接改数组，而是追加一条可重放的操作。
+
+## 5. 重复调用守卫
+
+移植 `loop/repeat.rs`：
+
+- 以 `tool#canonical(args)` 为键，Dictionary 递归按键排序后再比较，避免 `{"a":1,"b":2}` 与 `{"b":2,"a":1}` 被当成两次不同调用；
+- 同一用户消息后的第 3、5、8 次相同调用只加 `[reminder]`，工具照常执行；
+- 第 12 次直接返回 `repeat_refused`，不再执行；
+- 新用户消息重置计数。
+
+这与 Rust 内核的“计数请求而不是执行结果”一致：被计划模式或审批拦下的调用也会计数，重放日志时得到同样的提醒。
+
+## 6. Token 预算口径
+
+`ContextBuilder::estimate_tokens()` 从“4 ASCII 字节/token”改成 kernel `budget.rs` 的口径：
+
+- ASCII：3 字节/token，向上取整；
+- 非 ASCII：1 字符/token；
+- 每条消息另加 4 token 的 role/分隔符开销。
+
+这是故意偏高的上界，只用于判断是否该压缩，不替代 provider 返回的 usage。
+
+## 7. 五段 hooks 与 dispatch
+
+`AgentHost` 现在是 hook 注册表和只读事件分发面：
+
+- `register_hook(name, phase, handler)` / `unregister_hook(name)` / `list_hooks()` / `has_hooks(phase)`；
+- phase 只接受 `pre-step`、`request`、`request-error`、`pre-tool`、`post-tool`，最多 64 条；
+- 每个 hook 收到一个 Dictionary，至少含 `phase/turn/step`，按 phase 追加 `messages/tools/call/result/attempt...`；
+- 没有注册 hook 时，请求和工具路径不会构造 hook 上下文，行为与之前一致。
+
+返回值按 phase 严格校验，错 phase 的键会以 `hook_failed` 拒绝，不做半应用：
+
+- `pre-step`：`{"messages": Array}`，替换本轮请求消息；
+- `request`：`{"messages": Array, "tools": Array}`，替换完整请求；
+- `request-error`：`{"retry": true}`，在传输策略之外多买一次重试；
+- `pre-tool`：`{"deny": true, "code": "...", "message": "..."}`，不执行工具，结果码默认 `hook_denied`；
+- `post-tool`：`{"result": Dictionary}`，替换即将写入历史的工具结果。
+
+每次真正改变请求、工具结果或重试决策都会追加 `hook/rewrite`，payload 含 `phase/hooks/action`，工具阶段还带 `tool/call_id`。hook 自身抛错或返回非对象时追加 `hook/failed`。
+
+`TurnJournal` 追加成功后通过 `AgentHost::emit_kernel_event()` 发出 `kernel_event(event)` 信号。它只做观察，不能否决或改写事件；事件已经先落盘。这样 GDScript/插件能实时看到 `user/message`、`assistant/message`、`tool/result`，而内核不需要为 UI 维护第二套状态。
+
+## 8. 事件序列
+
+一次正常请求现在按以下顺序落盘：
+
+`step/start` → `request/header` → `request/start` → `llm/call` → `assistant/attempt(status=completed)` → `step/end`，工具轮随后是 `tool/call` → `tool/decision` → `tool/result`。
+
+失败尝试在 `assistant/attempt(status=failed)` 之后写 `retry/decision`、`error`，再进入 `retry/scheduled` / `retry/started` 或 `turn/end`。重试、分叉或改写工具结果时会写 `session/snapshot` 作为新的投影基线。
+
+工具被拒绝时，`tool/result` 之前先写 `tool/denied`，覆盖 `*_denied`、`unknown_tool`、`policy_denied`、`rejected_by_preference`、`repeat_refused`、`rejected_by_user`、`rejected_by_parent` 与 `approval_expired`。审批路径已有 `approval/asked`、`approval/decided`，超时补 `approval/expired`。
+
+## 9. 附件 blob 存储
+
+附件正文不再塞进 JSONL：
+
+- `TurnJournal` 在日志目录旁维护 `blobs/`，`put_blob(bytes)` 用 SHA-256 前 32 位十六进制命名，先写临时文件再 rename，避免读到半截文件；
+- `get_blob(name)` 只接受 32 位十六进制名，越界路径在拼路径前就被拒绝；
+- `user/message` 的 `attachments` 写 `{blobId, mediaType, bytes, ...}`，不写 `base64`；
+- `agent/inbox` 的插话附件同样只写引用；
+- `project_messages()` 和插话恢复调用 `resolve_attachments()`，把 `blobId` 还原成 `base64` 给模型/UI；blob 丢失时保留引用，不伪造空图。
+
+## 10. ChatStore 退为缓存
+
+消息的第一写入方现在是事件日志，ChatStore 只保存界面快照：
+
+- `_append_message()` 不再直接写 ChatStore；没有 journal 的极少数会话才回退到旧路径；
+- `retry`、`fork`、编辑后重跑单个工具结果这类会改写历史的动作，先写一条 `session/snapshot`（消息正文 + 原因），投影以最新的 `session/import` 或 `session/snapshot` 为基线；
+- `chat_active_messages()` / `chat_messages(当前会话)` 在 live agent 存在时直接返回事件投影，不再读可能落后的缓存；
+- 切换会话、新建会话和编辑器退出时调用 `persist_cache()`，把当前投影一次性物化进 ChatStore；
+- 切回同一会话时投影条数稳定，不会把重试前的旧消息再叠一遍。
+
+## 11. 失败决策矩阵
+
+pre-content 失败统一走 `_retry_decision()`：
+
+- 分类：`transport`、`timeout`、`rate_limit`、`server`、`stream`、`auth`、`not_found`、`request`、`client`；
+- `default` 只重试前五类瞬时错误；`always` 重试全部；`never` 不重试；`request-error` hook 可额外买一次，但不会无限扩预算；
+- 预算与 fallback 链绑定：无 fallback 时同模型重试一次，有 fallback 时按链切换；
+- 每次失败写 `retry/decision`（包含 `class/retry/policy/budget/fallback_model/http_status/hook`），真正排期时再写 `retry/scheduled`；
+- 401/403 等鉴权失败在 `default` 下只请求一次，不会拿同一个坏 key 反复烧配额。
+
+## 12. 工具生命周期统一
+
+串行和并行共用同一个前置分类器 `_classify_tool_call()`：
+
+- 先解析函数名，再查团队策略、用户偏好；拒绝原因统一为 `unknown_tool`、`policy_denied`、`rejected_by_preference`；
+- 每次调用在 `tool/call` 之后写 `tool/decision`（`action=run|deny`、`source`、`code`），拒绝随后仍写 `tool/denied` 与 `tool/result`；
+- 并行批次改为调用同一分类器；重复守卫新增 `peek()`，批次开始前若同参数调用已到提醒/拒绝阈值，就退回串行路径，避免并行绕过 `RepeatGuard`；
+- 并行路径没有 pre-tool hook 时才启用，保持 `tool/call -> hook -> tool/result` 的单条顺序。
+
+## 13. 验证
+
+- `build.ps1 -Jobs 8`：EXIT=0，`4.8.stable.custom_build.6a4c1b342`
+- `tests/g400_agent_kernel.py`：三阶段 `kernel/store/compact` 全部 `G400_FAILURES=0`
+- v1 信封逐行校验：`seq` 连续、`id` 32 位、`session` 非空、`user/message`/`assistant/message`/`agent/inbox` 存在、assistant `toolCalls` 与 tool `output` 有正文
+- 重复守卫：12 次相同调用，3 次提醒、1 次 `repeat_refused`，历史里能看到拒绝文本
+- 事件分发：插件连接 `kernel_event` 后能收到 `user/message`、`assistant/message`、`tool/result`
+- 五段 hook：pre-step/request 重写消息、pre-tool 拒绝 `task.status`、post-tool 改写结果、request-error 在 `retry_policy=never` 下强制重试一次，全部 `G400_PASS`
+- 事件序列：`step/start`、`request/header`、`llm/call`、`assistant/attempt` 与永久失败时的 `error` 均可见，失败探针 `phase=failed`
+- 拒绝事件：pre-tool 拒绝与 repeat guard 拒绝都写 `tool/denied`，随后仍有 `tool/result`
+- 附件 blob：`agent/inbox` 只写 `blobId`、不写 `base64`，`blobs/` 下能读到原始字节；投影/恢复能把引用还原成 base64
+- 历史回写：`llm_retry` 写 `session/snapshot`，切到新会话再切回原会话时历史条数不变
+- 失败决策：`FAIL_PROBE` 500 写 `retry/decision` 并重试；`AUTH_PROBE` 401 只请求一次，`retry/decision.class=auth` 且 `retry=false`
+- 工具决策：`DENY_PROBE` 调用不存在的函数名，`tool/decision.action=deny`、`code=unknown_tool`，同时写 `tool/denied`
+
+## 14. 内核补齐：持久性、分叉、压缩、预算、投影、工具检索
+
+这一轮把与参考内核的六个实质差距补齐，仍然保持旧工具/权限/流式路径不变。
+
+### 14.1 日志锁、fsync 与损坏计数
+
+- 每个 journal 旁边有 `<journal 路径>.lock` 侧车文件：Windows 用 `CreateFileW` 共享模式 0，POSIX 用 `flock(LOCK_EX|LOCK_NB)`；拿不到锁时 `lock_conflict=true`，写入被拒绝，不会两个 Agent 同时写一份日志。
+- 数据文件另开原生同步句柄：Windows `FlushFileBuffers`，POSIX `fsync`；`fsync_every=1` 表示每条事件都落盘，`set_fsync_every(0)` 可关闭。
+- 编辑器默认开启 safe save，`FileAccess` 会以 `_SH_DENYRW` 打开文件，导致同步句柄 `ERROR_SHARING_VIOLATION`。`_ensure_open()` 和 `clear()` 在打开 journal 前后临时关闭/恢复 `FileAccess::set_backup_save()`，让日志文件以共享方式打开；fsync 句柄与写入句柄指向同一文件。
+- 计数：`bad_lines/invalid_records/duplicate_seqs/unknown_types/lock_failures/sync_failures` 由 `summary()` 和 `integrity()` 暴露；重复 seq 在加载时跳过，坏行不阻塞后续事件。
+- `close()` 先 flush、fsync，再关同步句柄，最后释放锁；析构函数调用 `close()`，避免 Agent 销毁后锁泄漏。
+
+### 14.2 真分叉
+
+`AgentHost::llm_fork()` 不再复制内存消息：
+
+1. 校验 `message_index` 指向源会话可见的 user 消息；
+2. 取该消息之前的可见 prefix；
+3. `ChatStore::create_chat()` 新建 chat，复制 provider/model/reasoning/roles/approvals/tool_preferences/plan_mode/team_state；
+4. 新 `LlmAgent` 初始化**新的 session 日志**，写 `session/fork` provenance（父 chat、父消息索引、父 session）；
+5. 在新 chat 上 `ask(prompt)`，返回 `chat_id/parent_chat_id/forked=true`。
+
+父 chat 和父 journal 完全不变；不是截断原日志，也不是在父日志里插一条“分叉”再继续。
+
+### 14.3 压缩事件化
+
+`ContextBuilder` 仍为当前请求生成确定性摘要，但摘要同时写进 `compaction/summary`：
+
+```json
+{"type":"compaction/summary","payload":{"summary":"...","keepTurns":1,"replaces":{"from":1,"to":<cut_seq>}}}
+```
+
+- `TurnJournal::compact_to(summary, keep_turns)` 从最新 turn 往前找 `latest_turn - keep_turns` 之前最后一个 `turn/end`，只在这个完整边界切；
+- 旧日志不重写、不截断；`compacted_through_seq` 防止同一范围重复压缩；
+- `project_messages()` 在没有 `session/import`/`session/snapshot` 基线时，按 `replaces.from/to` 跳过旧事件并插入 `<compacted-history>` system 消息；
+- 有 snapshot/import 基线的会话仍以基线为准，这是有意限制，避免双基线互相覆盖。
+
+### 14.4 预算计入工具 schema 与图片
+
+- `ContextBuilder::build(messages, system, budget, tools)` 新增可选 `tools` 参数；
+- `estimate_tool_tokens()` 把工具 schema 的 JSON 计入预算；
+- 图片固定按 2048 token/张估算，`images` 数组和 content 里的 `image_url/input_image/image` 都计入；
+- `history_budget = max(256, budget - tool_tokens)`，系统截断、保留比例、工具结果修剪、最终裁剪都改用 `history_budget`；
+- `info` 增加 `tool_tokens/history_budget_tokens/history_tokens/tools/compaction_summary`，`used_tokens/over_budget` 改为含工具的总量。
+
+### 14.5 完整投影
+
+`TurnJournal::project_state()` 一次返回：
+
+- `messages`：复用 `project_messages()`；
+- `turns`：`turn/start`/`turn/end` 组成 `running/complete/done:*`；
+- `calls`：`tool/call`、`tool/decision`、`tool/denied`、`tool/result` 组成 `pending/denied/ok/error`；
+- `approvals`：`approval/asked`、`approval/decided`、`approval/expired` 组成 `pending/approved/rejected/expired`；
+- `counters`：user/assistant/tool/error/denied/turns/approvals/records/dropped_records。
+
+`LlmAgent::journal_projection()` 和 `AgentHost::llm_journal_projection(chat_id)` 把这份状态暴露给 GDScript/插件，不需要再靠 UI 自己拼时间线。
+
+### 14.6 `tool_search` 按需加载
+
+模型默认只看到常驻 core 工具，长尾工具通过一个虚拟 `tool_search` 进入请求：
+
+- core：`workspace.read/write/apply_patch/search/batch/diagnostics`、`scene.*`、`resource.*`、`task.*`、`agent.spawn/wait/cancel/team`；
+- `tool_search` 参数 `query` 必填、`limit` 1..5，对工具 name/summary/capability 做大小写不敏感子串匹配，跳过 core 和已加载项；
+- 命中项写入 `loaded_tool_names`，返回紧凑 `{name,summary,capability}`，下一次请求 `_build_tools()` 才把完整 schema 加上；
+- `tool_search` 自身走 `source=kernel`，不受 team/偏好拦截；`loaded_tool_names` 在 `_clear_state()` 清空。
+
+### 14.7 验证
+
+`g400_agent_kernel.py` 新增探针：
+
+- `journal_lock`：`lock_held=true`、`lock_failures=0`；
+- `journal_projection_messages/counters`：投影有消息和 user 计数；
+- `tool_search_ask/done/loaded/result`：mock 让模型调用 `tool_search`，下一次请求确实多出 `engine.info`；
+- `fork_base_* / fork_created/new_chat/chat_count/active/child_journal/provenance`：子 chat 新建、父 chat 不变、子日志有 `session/fork`；
+- `compact_base_* / compact_summary_event/compact_boundary/compact_fsync`：两条 turn 后压缩写入 `compaction/summary`，`compacted_through>0`，`sync_failures=0`。

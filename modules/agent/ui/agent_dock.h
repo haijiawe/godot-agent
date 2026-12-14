@@ -141,6 +141,7 @@ class AgentDock : public EditorDock {
 	bool artifact_preview_expanded = false;
 	bool chat_follow_bottom = true;
 	bool chat_scroll_guard = false;
+	bool chrome_localized = false;
 	int chat_scroll_last_max = -1;
 	int chat_scroll_last_page = -1;
 	Dictionary run_resource_baseline;
@@ -211,6 +212,7 @@ class AgentDock : public EditorDock {
 	Control *chat_model_menu_root = nullptr;
 	Control *chat_model_menu_models = nullptr;
 	Control *chat_model_menu_efforts = nullptr;
+	Control *chat_model_menu_effort_row = nullptr;
 	// DSH ui-commands keeps one slash catalogue and one popupSelect shell per
 	// session; every '/name' resolves through it instead of a send-path branch.
 	PanelContainer *chat_command_popup = nullptr;
@@ -234,6 +236,9 @@ class AgentDock : public EditorDock {
 	Label *chat_model_menu_effort_value = nullptr;
 	OptionButton *chat_reasoning_select = nullptr;
 	Label *chat_reasoning_hint = nullptr;
+	Dictionary model_reasoning_catalog;
+	bool model_reasoning_catalog_loaded = false;
+	String chat_reasoning_signature;
 	Button *chat_manage_models = nullptr;
 	// DSH ui-jobs: a header row that mirrors live background work and hides
 	// itself when nothing is running.
@@ -393,33 +398,6 @@ class AgentDock : public EditorDock {
 	Button *provider_test_chat = nullptr;
 	HTTPRequest *provider_model_request = nullptr;
 	HTTPRequest *provider_chat_request = nullptr;
-	// dsh's cot-translation bundle, kept lighter: an opt-in Bing request made
-	// only when the reader presses Translate. The original reasoning is never
-	// replaced in storage or in model input.
-	HTTPRequest *cot_translation_request = nullptr;
-	OptionButton *cot_translation_select = nullptr;
-	LineEdit *cot_translation_baidu_appid = nullptr;
-	LineEdit *cot_translation_baidu_key = nullptr;
-	VBoxContainer *cot_translation_baidu_fields = nullptr;
-	Dictionary cot_translation_cache;
-	Dictionary cot_translation_show;
-	String cot_translation_pending_key;
-	String cot_translation_pending_source;
-	String cot_translation_pending_target;
-	String cot_translation_pending_provider;
-	String cot_translation_failed_key;
-	ObjectID cot_translation_pending_body;
-	ObjectID cot_translation_pending_button;
-	bool cot_translation_enabled = false;
-	String cot_translation_provider = "google";
-	void _toggle_cot_translation(const String &p_text, ObjectID p_body, ObjectID p_button);
-	void _start_cot_translation(const String &p_text, ObjectID p_body, ObjectID p_button);
-	void _on_cot_translation_finished(int p_result, int p_code, const PackedStringArray &p_headers, const PackedByteArray &p_body);
-	void _on_cot_translation_provider_changed(int p_index);
-	void _update_cot_translation_fields();
-	String _cot_translation_language() const;
-	String _cot_translation_target(const String &p_provider) const;
-	String _cot_translation_key(const String &p_text) const;
 	LineEdit *provider_new_model_edit = nullptr;
 	Button *provider_add_model_confirm = nullptr;
 	Dictionary provider_model_lists;
@@ -467,6 +445,9 @@ class AgentDock : public EditorDock {
 	bool has_pending_diff = false;
 	bool chat_raw_visible = false;
 	String last_cards_signature;
+	uint64_t last_cards_prefix_hash = 0;
+	uint64_t last_cards_suffix_hash = 0;
+	int last_cards_count = 0;
 	// dsh work-details mode: compact | standard | detailed | verbose. Folded
 	// settled turns, grouped steps and reasoning previews follow from it.
 	String chat_view_mode = "standard";
@@ -476,6 +457,7 @@ class AgentDock : public EditorDock {
 	// dsh holds a message typed while a turn is running: it keeps the ask visible
 	// as a queued row and starts it when the current turn settles.
 	Array chat_queue;
+	Array chat_steer_queue;
 	bool chat_queue_flush_pending = false;
 
 	// dsh shows the running turn's elapsed time next to the running indicator.
@@ -539,6 +521,7 @@ private:
 	void _on_header_more_pressed(int p_id);
 	void _refresh_game_context();
 	void _refresh_session_meta();
+	void _relocalize_static_chrome();
 	void _refresh_chat_team_strip(AgentHost *p_host);
 	String _game_context_block() const;
 	String _game_action_prompt(int p_index) const;
@@ -596,6 +579,7 @@ private:
 	void _send_chat();
 	bool _start_chat_request(const String &p_prompt, const Array &p_attachments, const String &p_title_seed, int p_rejected);
 	void _flush_chat_queue();
+	void _sync_steer_queue(AgentHost *p_host);
 	void _cancel_queued(int p_index);
 	void _edit_queued(int p_index);
 	void _retry_chat();
@@ -688,6 +672,9 @@ private:
 	void _on_chat_model_selected(int p_index);
 	void _on_chat_model_search_changed(const String &p_text);
 	void _on_chat_reasoning_selected(int p_index);
+	void _load_model_reasoning_metadata();
+	Dictionary _reasoning_metadata_for_model(const String &p_model, const String &p_provider = String()) const;
+	void _sync_chat_reasoning_for_model(const String &p_model, const String &p_effort = String(), const String &p_provider = String());
 	void _open_models_from_chat();
 	void _render_chat_model(AgentHost *p_host);
 	void _save_settings();
@@ -745,6 +732,7 @@ private:
 	void _select_role(int p_index);
 	void _toggle_role(int p_index);
 	void _render_cards(const Array &p_cards);
+	bool _try_incremental_stream_update(const Array &p_cards);
 	void _render_turn_rail(const Array &p_cards);
 	void _add_turn_anchor(int p_turn);
 	void _scroll_to_turn(int p_turn);
@@ -761,7 +749,7 @@ private:
 	void _toggle_card_expanded(const String &p_key);
 	// Think rows flip their own labels instead of rebuilding the transcript: a
 	// rebuild mid-read would jump the scroll and drop focus from the composer.
-	void _toggle_think_row(const String &p_key, Label *p_body, Label *p_preview, Button *p_toggle, Control *p_tools);
+	void _toggle_think_row(const String &p_key, Label *p_body, Label *p_preview, Button *p_toggle);
 	void _scroll_chat_to_bottom(bool p_force = false);
 	void _snap_chat_to_bottom();
 	void _on_chat_scroll_changed();

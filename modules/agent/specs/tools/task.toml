@@ -37,6 +37,7 @@ name = "task.status"
 summary = "Read the current task plan, step states and acceptance criteria"
 capability = "task.write"
 tier = "T1"
+parallel_safe = true
 thread = "main"
 header = "task/task_tools.h"
 impl = "tool_task_status"

@@ -775,11 +775,15 @@ bool TeamPolicy::_load_game_preset(Vector<Role> &r_out) {
 	static const BundleDef bundles[] = {
 		{ "read.git", "", "git.diff,git.log,git.status" },
 		{ "read.logs", "", "logs.query" },
+		{ "font", "", "font.mutate,font.query,font.variant" },
+		{ "video", "", "video.mutate,video.query" },
+		{ "sandbox", "", "sandbox.probe,sandbox.status" },
 		{ "read.asset", "", "resource.query,resource.references" },
 		{ "read.asset.import", "", "resource.import_status" },
-		{ "read.scene", "", "scene.query" },
+		{ "read.scene", "", "scene.query,scene.list" },
 		{ "read.animation", "", "animation.query" },
 		{ "editor.open", "", "editor.open" },
+		{ "editor.context", "", "editor.scene_tabs,editor.script_state,editor.run_state,resource.import_queue" },
 		{ "editor.selection", "", "editor.selection" },
 		{ "editor.undo", "", "editor.undo" },
 		{ "write.asset", "", "resource.mutate,resource.save" },
@@ -794,12 +798,12 @@ bool TeamPolicy::_load_game_preset(Vector<Role> &r_out) {
 		{ "runtime.animation", "", "runtime.animation" },
 		{ "runtime.audio", "", "runtime.audio" },
 		{ "runtime.input", "", "runtime.input,runtime.ui" },
-		{ "test.run", "", "test.run" },
+		{ "test.run", "", "test.run,project.acceptance_scaffold" },
 		{ "playtest", "", "playtest.run" },
 		{ "engine.build", "", "engine.build" },
 		{ "engine.render", "", "engine.render" },
-		{ "engine.classdb", "", "engine.classdb" },
-		{ "engine.call", "", "engine.call,engine.object,engine.relaunch" },
+		{ "engine.classdb", "", "engine.classdb,engine.info,engine.monitor" },
+		{ "engine.call", "", "engine.call,engine.expression,engine.object,engine.relaunch,engine.static" },
 		{ "engine.settings", "", "engine.settings" },
 		{ "asset.visual", "", "material.mutate,material.query,mesh.mutate" },
 		{ "asset.import", "", "resource.import_settings" },
@@ -809,9 +813,9 @@ bool TeamPolicy::_load_game_preset(Vector<Role> &r_out) {
 		{ "mesh", "", "mesh_library.mutate,multimesh.mutate" },
 		{ "shader", "", "shader.mutate,shader.query,shader.validate" },
 		{ "skeleton", "", "skeleton.mutate" },
-		{ "image.mutate", "", "image.mutate" },
+		{ "image.mutate", "", "image.mutate,image.generate" },
 		{ "canvas", "", "canvas.create,canvas.edit,canvas.export,canvas.inspect" },
-		{ "theme", "", "theme.mutate,theme.query" },
+		{ "theme", "", "theme.mutate,theme.query,ui.layout" },
 		{ "tilemap", "", "gridmap.mutate,gridmap.query,navigation.bake,navigation.query,physics.query,tilemap.mutate,tilemap.query,tileset.mutate" },
 		{ "localization", "", "localization.mutate,localization.query" },
 		{ "world", "", "world.mutate,world.query" },
@@ -827,7 +831,7 @@ bool TeamPolicy::_load_game_preset(Vector<Role> &r_out) {
 		{ "exclusive.agent", "orchestrator", "agent.cancel,agent.spawn,agent.team,agent.wait,task.cleanup" },
 		{ "exclusive.animation", "animation", "animation.mutate,animation.tree,animation.tree_graph,animation.tree_query,sprite_frames.mutate" },
 		{ "audio", "", "audio.query" },
-		{ "exclusive.audio", "audio", "audio.mutate,audio.playback" },
+		{ "exclusive.audio", "audio", "audio.generate,audio.mutate,audio.playback" },
 		{ "exclusive.editor.ui", "engine-dev", "editor.ui_act,editor.ui_edit,editor.ui_query,engine.quit" },
 		{ "exclusive.export", "release", "export.preset,export.run" },
 		{ "exclusive.gi", "tech-art", "gi.bake" },
@@ -894,10 +898,10 @@ bool TeamPolicy::_load_game_preset(Vector<Role> &r_out) {
 	// Four reporting lines, 23 delivery jobs. Each job names shared
 	// bundles plus its exclusive bundles; no tool is repeated by hand.
 	add_job("orchestrator", TTR("Project Lead"), TTR("Project lead/BOSS: owns the user and delivery. Clarify goals, split scope, assign by role, approve writes, and do final acceptance; do simple read-only checks yourself and do not edit the project directly."), { "read.git",
-		"read.logs", "read.asset", "read.asset.import", "read.scene", "editor.open", "test.run", "playtest", "engine.build",
+		"read.logs", "read.asset", "read.asset.import", "read.scene", "editor.open", "editor.context", "test.run", "playtest", "engine.build",
 		"exclusive.agent" });
 	add_job("qa", TTR("QA"), TTR("QA: design and run functional/regression/gameplay cases, read logs and runtime state, reproduce issues with evidence; do not edit the project directly."), { "read.git", "read.logs", "read.asset",
-		"read.asset.import", "read.scene", "runtime.control", "runtime.capture", "runtime.stats",
+		"read.asset.import", "read.scene", "editor.context", "runtime.control", "runtime.capture", "runtime.stats",
 		"runtime.animation", "runtime.audio", "runtime.input", "test.run", "playtest", "logs.clear", "debug" });
 	add_job("performance", TTR("Performance & Compatibility"), TTR("Performance and compatibility: locate frame rate, CPU/GPU, memory, loading, and target-device bottlenecks; provide budgets, repro steps, and acceptance commands; read-only, no direct project edits."), { "read.git",
 		"read.logs", "read.asset", "read.scene", "editor.open", "runtime.control", "runtime.capture", "runtime.stats",
@@ -905,7 +909,7 @@ bool TeamPolicy::_load_game_preset(Vector<Role> &r_out) {
 		"logs.clear", "debug" });
 	add_job("release", TTR("Build & Release"), TTR("Build and release: handle Godot export presets, package size/version/signing, platform requirements, and build logs; accept with real exports and project checks."), { "read.git", "read.logs",
 		"editor.open", "write.workspace", "write.git", "write.project", "test.run", "engine.build", "project.plugin",
-		"logs.clear", "exclusive.export" });
+		"sandbox", "logs.clear", "exclusive.export" });
 	add_job("localization", TTR("Localization"), TTR("Localization: maintain translation tables, terminology, import/export, and readback; do not write story logic or build scenes; accept with imported text and resources."), { "read.git", "read.asset",
 		"read.asset.import", "editor.open", "write.asset", "write.workspace", "asset.import", "asset.release",
 		"localization" });
@@ -931,7 +935,7 @@ bool TeamPolicy::_load_game_preset(Vector<Role> &r_out) {
 	add_job("art", TTR("Art Lead"), TTR("Art lead: guard visual style, asset specs, and art acceptance; coordinate images, materials, shaders, meshes, skeletons, particles, and themes; accept with screenshots; no gameplay scripts."), { "read.git", "read.logs",
 		"read.asset", "read.asset.import", "read.scene", "read.animation", "editor.open", "editor.selection", "editor.undo",
 		"write.asset", "runtime.capture", "engine.render", "asset.visual", "asset.import", "asset.release", "asset.delete",
-		"particles", "mesh", "shader", "skeleton", "image.mutate", "canvas", "theme", "animation.playback" });
+		"particles", "mesh", "shader", "skeleton", "image.mutate", "canvas", "theme", "font", "video", "animation.playback" });
 	add_job("concept", TTR("Concept Artist"), TTR("Concept artist: turn text requirements into executable visual plans, producing concept art, color keys, and asset specs; accept with image readback; no scenes or scripts."), { "read.git", "read.logs",
 		"read.asset", "read.asset.import", "read.scene", "editor.open", "editor.selection", "write.asset",
 		"write.workspace", "asset.release", "image.mutate", "canvas" });
@@ -946,13 +950,13 @@ bool TeamPolicy::_load_game_preset(Vector<Role> &r_out) {
 	add_job("ui", TTR("UI/UX Designer"), TTR("UI/UX: HUD, menus, control layout, focus, input mapping, and accessibility; implement in Godot and accept with runtime screenshots; no 3D levels."), { "read.git",
 		"read.logs", "read.asset", "read.asset.import", "read.scene", "editor.open", "editor.selection", "editor.undo",
 		"write.asset", "write.workspace", "write.script", "write.project", "write.scene", "runtime.capture",
-		"runtime.input", "playtest", "image.mutate", "canvas", "theme", "scene.mutate", "scene.signal", "project.autoload" });
+		"runtime.input", "playtest", "image.mutate", "canvas", "theme", "font", "scene.mutate", "scene.signal", "project.autoload" });
 	add_job("animation", TTR("Animator"), TTR("Animator: animation assets, playback/blending, AnimationTree, skeletons, and timelines; accept with runtime state and screenshots; no gameplay scripts."), { "read.logs", "read.asset",
 		"read.asset.import", "read.scene", "read.animation", "editor.open", "write.asset", "runtime.capture",
-		"runtime.animation", "skeleton", "scene.mutate", "animation.playback", "curve", "exclusive.animation" });
+		"runtime.animation", "skeleton", "scene.mutate", "animation.playback", "curve", "video", "exclusive.animation" });
 	add_job("vfx", TTR("VFX Artist"), TTR("VFX artist: particles, materials, shaders, mesh effects, post-processing, and scene atmosphere; accept with screenshots and runtime state; no gameplay logic."), { "read.git", "read.logs",
 		"read.asset", "read.asset.import", "read.scene", "read.animation", "editor.open", "editor.selection", "editor.undo",
-		"write.asset", "runtime.capture", "engine.render", "asset.visual", "particles", "shader", "image.mutate", "canvas" });
+		"write.asset", "runtime.capture", "engine.render", "asset.visual", "particles", "shader", "image.mutate", "canvas", "video" });
 	add_job("tech-art", TTR("Technical Artist"), TTR("Technical artist (TA): shaders, materials, particles, LOD, post-processing, and rendering budgets; accept with screenshots and performance data; no gameplay logic."), { "read.git", "read.logs",
 		"read.asset", "read.asset.import", "read.animation", "editor.open", "editor.selection", "editor.undo",
 		"write.asset", "runtime.capture", "runtime.stats", "engine.render", "asset.visual", "particles",
@@ -962,20 +966,20 @@ bool TeamPolicy::_load_game_preset(Vector<Role> &r_out) {
 		"write.asset", "runtime.capture", "runtime.stats", "runtime.audio", "asset.import", "asset.release", "asset.delete",
 		"audio", "exclusive.audio" });
 	add_job("program-lead", TTR("Lead Programmer"), TTR("Lead programmer: technical plans, program schedule, architecture, and code review; implement gameplay scripts, project config, builds, and tests; read ClassDB and fix low-level issues."), { "read.git",
-		"read.logs", "read.asset", "read.asset.import", "read.scene", "editor.open", "editor.selection", "editor.undo",
+		"read.logs", "read.asset", "read.asset.import", "read.scene", "editor.open", "editor.selection", "editor.undo", "editor.context",
 		"write.workspace", "write.git", "write.script", "write.project", "test.run", "playtest", "engine.build",
 		"engine.classdb", "engine.call", "engine.settings", "project.autoload", "project.plugin",
 		"logs.clear", "debug" });
 	add_job("godot", TTR("Godot Game Developer"), TTR("Godot game development: from scenes/scripts to a runnable build; implement gameplay, UI integration, input, resources, and project config; accept with playtests and builds."), { "read.git",
-		"read.logs", "read.asset", "read.asset.import", "read.scene", "editor.open", "editor.selection", "editor.undo",
+		"read.logs", "read.asset", "read.asset.import", "read.scene", "editor.open", "editor.context", "editor.selection", "editor.undo",
 		"write.workspace", "write.git", "write.script", "write.project", "write.scene", "runtime.control",
 		"runtime.capture", "runtime.stats", "runtime.animation", "runtime.audio", "runtime.input",
 		"test.run", "playtest", "engine.build", "engine.classdb", "engine.call", "scene.mutate", "project.autoload",
 		"project.plugin", "logs.clear", "debug" });
 	add_job("engine-dev", TTR("Engine & Graphics Developer"), TTR("Engine and graphics development: ClassDB, render pipeline, editor extensions, project config, build/reload, and low-level issues; no gameplay content."), { "read.git", "read.logs",
-		"read.asset", "read.scene", "editor.open", "editor.selection", "editor.undo", "write.workspace", "write.git",
+		"read.asset", "read.scene", "editor.open", "editor.context", "editor.selection", "editor.undo", "write.workspace", "write.git",
 		"write.script", "write.project", "test.run", "engine.build", "engine.render", "engine.classdb", "engine.call",
-		"engine.settings", "project.autoload", "project.plugin", "logs.clear",
+		"engine.settings", "project.autoload", "project.plugin", "sandbox", "logs.clear",
 		"exclusive.editor.ui" });
 	add_job("server", TTR("Server Developer"), TTR("Server development: RPC, state sync, authoritative servers, latency/reconnect, and multiplayer tests; currently accept mainly with scripts/project/runtime checks; no art changes."), { "read.git", "read.logs",
 		"read.asset", "read.scene", "editor.open", "write.workspace", "write.git", "write.script", "write.project",

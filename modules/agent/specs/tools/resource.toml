@@ -166,3 +166,33 @@ impl = "tool_resource_import_status"
 name = "task_id"
 type = "string"
 required = true
+
+[[tool]]
+name = "resource.import_queue"
+summary = "Inspect resource scanning/import progress, invalid imports, trigger a scan, or reimport files"
+capability = "resource.write"
+tier = "T2"
+thread = "main"
+dry_run = true
+editor_only = true
+header = "editor/editor_context_tools.h"
+impl = "tool_resource_import_queue"
+
+[[tool.params]]
+name = "action"
+type = "string"
+default = "state"
+enum = ["state", "scan", "reimport"]
+
+[[tool.params]]
+name = "mode"
+type = "string"
+default = "full"
+description = "full or changes for action=scan"
+enum = ["full", "changes"]
+
+[[tool.params]]
+name = "paths"
+type = "array_string"
+default = []
+description = "project paths for action=reimport"

@@ -8,6 +8,7 @@
 #include "core/io/file_access.h"
 #include "core/io/json.h"
 #include "core/io/resource_loader.h"
+#include "core/math/expression.h"
 #include "core/object/class_db.h"
 #include "core/object/method_bind.h"
 #include "core/object/method_info.h"
@@ -16,13 +17,18 @@
 #include "core/object/ref_counted.h"
 #include "core/object/script_language.h"
 #include "core/os/os.h"
+#include "core/os/time.h"
 #include "core/templates/vector.h"
 #include "core/variant/callable.h"
+#include "main/performance.h"
 #include "resource/resource_value.h"
 #include "scene/main/node.h"
 #include "scene/main/scene_tree.h"
 #include "scene/main/viewport.h"
 #include "scene/main/window.h"
+#include "servers/audio/audio_server.h"
+#include "servers/display/display_server.h"
+#include "servers/rendering/rendering_server.h"
 
 #ifdef TOOLS_ENABLED
 #include "editor/editor_interface.h"
@@ -1917,6 +1923,257 @@ void engine_build_cleanup() {
 	g_engine_build_next_id = 1;
 }
 
+static String _engine_monitor_type_name(Performance::MonitorType p_type) {
+	switch (p_type) {
+		case Performance::MONITOR_TYPE_MEMORY:
+			return "memory";
+		case Performance::MONITOR_TYPE_TIME:
+			return "time";
+		case Performance::MONITOR_TYPE_PERCENTAGE:
+			return "percentage";
+		case Performance::MONITOR_TYPE_QUANTITY:
+		default:
+			return "quantity";
+	}
+}
+
+ToolResult tool_engine_info(ToolContext &p_ctx) {
+	const String section = String(p_ctx.args.get("section", "all")).strip_edges().to_lower();
+	static const char *allowed_sections[] = { "all", "engine", "system", "display", "audio", "render", "time" };
+	bool section_ok = false;
+	for (const char *allowed : allowed_sections) {
+		if (section == allowed) {
+			section_ok = true;
+			break;
+		}
+	}
+	if (!section_ok) {
+		Dictionary data;
+		data["param"] = "section";
+		data["got"] = section;
+		Array allowed;
+		for (const char *item : allowed_sections) {
+			allowed.push_back(item);
+		}
+		data["allowed"] = allowed;
+		return _classdb_failure("invalid_params", "engine.info section is unknown", data);
+	}
+
+	Dictionary engine_info;
+	Engine *engine = Engine::get_singleton();
+	if (engine != nullptr) {
+		engine_info["available"] = true;
+		engine_info["version"] = engine->get_version_info();
+		engine_info["editor_hint"] = engine->is_editor_hint();
+		engine_info["frames_drawn"] = int64_t(engine->get_frames_drawn());
+		engine_info["fps"] = engine->get_frames_per_second();
+		engine_info["time_scale"] = engine->get_time_scale();
+		engine_info["physics_ticks_per_second"] = engine->get_physics_ticks_per_second();
+		engine_info["max_fps"] = engine->get_max_fps();
+	} else {
+		engine_info["available"] = false;
+	}
+
+	Dictionary system_info;
+	OS *os = OS::get_singleton();
+	if (os != nullptr) {
+		system_info["available"] = true;
+		system_info["name"] = os->get_name();
+		system_info["version"] = os->get_version();
+		system_info["processor_count"] = os->get_processor_count();
+		system_info["processor_name"] = os->get_processor_name();
+		system_info["locale"] = os->get_locale();
+		system_info["locale_language"] = os->get_locale_language();
+		system_info["memory"] = os->get_memory_info();
+		system_info["static_memory"] = int64_t(os->get_static_memory_usage());
+		system_info["static_memory_peak"] = int64_t(os->get_static_memory_peak_usage());
+	} else {
+		system_info["available"] = false;
+	}
+
+	Dictionary display_info;
+	DisplayServer *display = DisplayServer::get_singleton();
+	if (display != nullptr) {
+		display_info["available"] = true;
+		display_info["name"] = display->get_name();
+		display_info["screen_count"] = display->get_screen_count();
+		display_info["primary_screen"] = display->get_primary_screen();
+		const int primary_screen = display->get_primary_screen();
+		const Size2i screen_size = display->screen_get_size(primary_screen);
+		display_info["screen_width"] = screen_size.width;
+		display_info["screen_height"] = screen_size.height;
+		const Size2i window_size = display->window_get_size();
+		display_info["window_width"] = window_size.width;
+		display_info["window_height"] = window_size.height;
+	} else {
+		display_info["available"] = false;
+	}
+
+	Dictionary audio_info;
+	AudioServer *audio = AudioServer::get_singleton();
+	if (audio != nullptr) {
+		audio_info["available"] = true;
+		audio_info["driver"] = audio->get_driver_name();
+		audio_info["mix_rate"] = audio->get_mix_rate();
+		audio_info["input_mix_rate"] = audio->get_input_mix_rate();
+		audio_info["output_latency"] = audio->get_output_latency();
+		audio_info["bus_count"] = audio->get_bus_count();
+		audio_info["speaker_mode"] = int64_t(audio->get_speaker_mode());
+	} else {
+		audio_info["available"] = false;
+	}
+
+	Dictionary render_info;
+	RenderingServer *rendering = RenderingServer::get_singleton();
+	if (rendering != nullptr) {
+		render_info["available"] = true;
+		render_info["adapter_name"] = rendering->get_video_adapter_name();
+		render_info["adapter_vendor"] = rendering->get_video_adapter_vendor();
+		render_info["adapter_api_version"] = rendering->get_video_adapter_api_version();
+		render_info["adapter_type"] = int64_t(rendering->get_video_adapter_type());
+		render_info["driver"] = rendering->get_current_rendering_driver_name();
+		render_info["method"] = rendering->get_current_rendering_method();
+	} else {
+		render_info["available"] = false;
+	}
+
+	Dictionary time_info;
+	Time *time = Time::get_singleton();
+	if (time != nullptr) {
+		time_info["available"] = true;
+		time_info["unix_time"] = time->get_unix_time_from_system();
+		time_info["datetime"] = time->get_datetime_dict_from_system();
+		time_info["datetime_utc"] = time->get_datetime_dict_from_system(true);
+		time_info["timezone"] = time->get_time_zone_from_system();
+		time_info["ticks_msec"] = int64_t(time->get_ticks_msec());
+		time_info["ticks_usec"] = int64_t(time->get_ticks_usec());
+	} else {
+		time_info["available"] = false;
+	}
+
+	Dictionary data;
+	data["section"] = section;
+	if (section == "all" || section == "engine") {
+		data["engine"] = engine_info;
+	}
+	if (section == "all" || section == "system") {
+		data["system"] = system_info;
+	}
+	if (section == "all" || section == "display") {
+		data["display"] = display_info;
+	}
+	if (section == "all" || section == "audio") {
+		data["audio"] = audio_info;
+	}
+	if (section == "all" || section == "render") {
+		data["render"] = render_info;
+	}
+	if (section == "all" || section == "time") {
+		data["time"] = time_info;
+	}
+	return ToolResult::success(data);
+}
+
+ToolResult tool_engine_monitor(ToolContext &p_ctx) {
+	const String action = String(p_ctx.args.get("action", "get")).strip_edges().to_lower();
+	Performance *performance = Performance::get_singleton();
+	if (performance == nullptr) {
+		return _classdb_failure("unavailable", "Performance singleton is not available", Dictionary());
+	}
+
+	if (action == "list") {
+		Array monitors;
+		for (int i = 0; i < Performance::MONITOR_MAX; i++) {
+			const Performance::Monitor monitor = Performance::Monitor(i);
+			const String name = performance->get_monitor_name(monitor);
+			if (name.is_empty()) {
+				continue;
+			}
+			Dictionary item;
+			item["name"] = name;
+			item["type"] = _engine_monitor_type_name(performance->get_monitor_type(monitor));
+			monitors.push_back(item);
+		}
+		Dictionary data;
+		data["action"] = "list";
+		data["monitors"] = monitors;
+		data["count"] = monitors.size();
+		return ToolResult::success(data);
+	}
+
+	if (action != "get") {
+		Dictionary data;
+		data["param"] = "action";
+		data["got"] = action;
+		Array allowed;
+		allowed.push_back("list");
+		allowed.push_back("get");
+		data["allowed"] = allowed;
+		return _classdb_failure("invalid_params", "engine.monitor action must be list or get", data);
+	}
+
+	const int limit = int(p_ctx.args.get("limit", 64));
+	if (limit < 1 || limit > 128) {
+		Dictionary data;
+		data["param"] = "limit";
+		data["expected"] = "1..128";
+		data["got"] = limit;
+		return _classdb_failure("invalid_params", "engine.monitor limit must be between 1 and 128", data);
+	}
+
+	Array requested = p_ctx.args.get("names", Array());
+	if (requested.is_empty()) {
+		for (int i = 0; i < Performance::MONITOR_MAX; i++) {
+			const String name = performance->get_monitor_name(Performance::Monitor(i));
+			if (!name.is_empty()) {
+				requested.push_back(name);
+			}
+		}
+	}
+
+	Array values;
+	const int count = MIN(requested.size(), limit);
+	for (int i = 0; i < count; i++) {
+		if (requested[i].get_type() != Variant::STRING) {
+			Dictionary data;
+			data["param"] = "names";
+			data["index"] = i;
+			return _classdb_failure("invalid_params", "engine.monitor names must be strings", data);
+		}
+		const String requested_name = String(requested[i]).strip_edges().to_lower();
+		int found = -1;
+		for (int monitor_index = 0; monitor_index < Performance::MONITOR_MAX; monitor_index++) {
+			const Performance::Monitor monitor = Performance::Monitor(monitor_index);
+			const String monitor_name = performance->get_monitor_name(monitor);
+			if (monitor_name.to_lower() == requested_name) {
+				found = monitor_index;
+				break;
+			}
+		}
+		if (found < 0) {
+			Dictionary data;
+			data["param"] = "names";
+			data["name"] = requested_name;
+			data["fix"] = "call action=list to read the exact monitor names";
+			return _classdb_failure("not_found", "unknown performance monitor", data);
+		}
+		const Performance::Monitor monitor = Performance::Monitor(found);
+		Dictionary item;
+		item["name"] = performance->get_monitor_name(monitor);
+		item["type"] = _engine_monitor_type_name(performance->get_monitor_type(monitor));
+		item["value"] = performance->get_monitor(monitor);
+		values.push_back(item);
+	}
+
+	Dictionary data;
+	data["action"] = "get";
+	data["monitors"] = values;
+	data["requested"] = requested.size();
+	data["returned"] = values.size();
+	data["truncated"] = requested.size() > values.size();
+	return ToolResult::success(data);
+}
+
 ToolResult tool_engine_classdb(ToolContext &p_ctx) {
 	const String action = String(p_ctx.args.get("action", "list")).strip_edges().to_lower();
 	const int limit = int(p_ctx.args.get("limit", 200));
@@ -2083,6 +2340,381 @@ ToolResult tool_engine_classdb(ToolContext &p_ctx) {
 	data["constants"] = constants;
 	data["truncated"] = methods.size() >= MAX_METHODS || properties.size() >= MAX_PROPERTIES ||
 			signals.size() >= MAX_SIGNALS || constants.size() >= MAX_CONSTANTS;
+	return ToolResult::success(data);
+}
+
+static bool _expression_identifier_char(char32_t p_char) {
+	return (p_char >= 'a' && p_char <= 'z') || (p_char >= 'A' && p_char <= 'Z') ||
+			(p_char >= '0' && p_char <= '9') || p_char == '_';
+}
+
+static bool _expression_has_identifier(const String &p_expression, const String &p_identifier) {
+	int from = 0;
+	while (true) {
+		const int at = p_expression.find(p_identifier, from);
+		if (at < 0) {
+			return false;
+		}
+		const bool left_ok = at == 0 || !_expression_identifier_char(p_expression[at - 1]);
+		const int end = at + p_identifier.length();
+		const bool right_ok = end >= p_expression.length() || !_expression_identifier_char(p_expression[end]);
+		if (left_ok && right_ok) {
+			return true;
+		}
+		from = at + 1;
+	}
+}
+
+// Expression is a general escape hatch, so it must not become a second,
+// ungated filesystem or process API. These identifiers stay blocked even in
+// full access; the dedicated workspace/resource tools carry the fence instead.
+static bool _expression_is_blocked(const String &p_expression, String &r_reason) {
+	static const char *blocked[] = {
+		"FileAccess", "DirAccess", "ConfigFile", "Image", "AudioStreamWAV", "VideoStream",
+		"PCKPacker", "ZIPReader", "ZIPPacker", "ResourceSaver", "ResourceLoader",
+		"OS", "ProjectSettings", "ResourceFormatLoader", "ResourceFormatSaver",
+		"ClassDB", "EditorInterface", "DisplayServer", "RenderingServer", "AudioServer",
+		"PhysicsServer2D", "PhysicsServer3D", "NavigationServer2D", "NavigationServer3D",
+		"WorkerThreadPool", "Thread", "Mutex", "Semaphore", "SceneTree", "MainLoop", "Engine",
+		"load", "preload", "instance_from_id", "free", "queue_free"
+	};
+	for (const char *name : blocked) {
+		if (_expression_has_identifier(p_expression, String(name))) {
+			r_reason = String(name);
+			return true;
+		}
+	}
+	return false;
+}
+
+static bool _materialize_expression_input(ToolContext &p_ctx, const Variant &p_value, Variant &r_out,
+		Dictionary &r_error, int p_depth = 0) {
+	if (p_depth > MAX_SAFE_DEPTH) {
+		r_error["code"] = "invalid_params";
+		r_error["message"] = "input nesting is too deep";
+		return false;
+	}
+	if (p_value.get_type() == Variant::ARRAY) {
+		const Array source = p_value;
+		Array out;
+		for (int i = 0; i < source.size(); i++) {
+			Variant item;
+			if (!_materialize_expression_input(p_ctx, source[i], item, r_error, p_depth + 1)) {
+				r_error["index"] = i;
+				return false;
+			}
+			out.push_back(item);
+		}
+		r_out = out;
+		return true;
+	}
+	if (p_value.get_type() == Variant::DICTIONARY) {
+		const Dictionary source = p_value;
+		if (source.has("object")) {
+			if (source["object"].get_type() != Variant::INT) {
+				r_error["code"] = "invalid_params";
+				r_error["message"] = "input object handle must be an integer";
+				return false;
+			}
+			const int handle = int(int64_t(source["object"]));
+			EngineObjectHandleStatus status = EngineObjectHandleStatus::UNKNOWN;
+			Object *object = p_ctx.host->get_engine_object_store().resolve(handle, p_ctx.session_id, status);
+			if (status != EngineObjectHandleStatus::OK || object == nullptr) {
+				r_error["code"] = status == EngineObjectHandleStatus::STALE ? "stale_handle" : "not_found";
+				r_error["message"] = "input object handle is not live";
+				r_error["handle"] = handle;
+				return false;
+			}
+			r_out = Variant(object);
+			return true;
+		}
+		Dictionary out;
+		for (const KeyValue<Variant, Variant> &kv : source) {
+			Variant item;
+			if (!_materialize_expression_input(p_ctx, kv.value, item, r_error, p_depth + 1)) {
+				r_error["key"] = String(kv.key);
+				return false;
+			}
+			out[kv.key] = item;
+		}
+		r_out = out;
+		return true;
+	}
+	r_out = p_value;
+	return true;
+}
+
+ToolResult tool_engine_expression(ToolContext &p_ctx) {
+	const String source = String(p_ctx.args.get("expression", "")).strip_edges();
+	Dictionary inputs = p_ctx.args.get("inputs", Dictionary());
+	const int base_handle = int(p_ctx.args.get("base_handle", 0));
+	const String base_name = String(p_ctx.args.get("base_name", "")).strip_edges();
+	const bool full_access = p_ctx.host != nullptr && p_ctx.host->is_full_access();
+	const bool unbounded_writes = sandbox_policy_from_settings().mode == SANDBOX_MODE_DANGER_FULL_ACCESS;
+
+	if (source.is_empty()) {
+		Dictionary data;
+		data["param"] = "expression";
+		return _classdb_failure("invalid_params", "engine.expression needs an expression", data);
+	}
+	if (source.length() > 4096) {
+		Dictionary data;
+		data["length"] = source.length();
+		return _classdb_failure("invalid_params", "expression is too long", data);
+	}
+	String blocked;
+	if (_expression_is_blocked(source, blocked)) {
+		Dictionary data;
+		data["blocked"] = blocked;
+		data["fix"] = "use workspace.*, resource.* or script.run for this capability";
+		return _classdb_failure("precondition_failed", "expression reaches a gated capability", data);
+	}
+	if (inputs.size() > 32) {
+		Dictionary data;
+		data["count"] = inputs.size();
+		return _classdb_failure("invalid_params", "too many expression inputs", data);
+	}
+
+	Vector<String> input_names;
+	Array input_values;
+	for (const KeyValue<Variant, Variant> &kv : inputs) {
+		const String name = String(kv.key).strip_edges();
+		if (name.is_empty() || !name.is_valid_identifier()) {
+			Dictionary data;
+			data["input"] = name;
+			return _classdb_failure("invalid_params", "input names must be identifiers", data);
+		}
+		Variant value;
+		Dictionary input_error;
+		if (!_materialize_expression_input(p_ctx, kv.value, value, input_error)) {
+			input_error["input"] = name;
+			return _classdb_failure(String(input_error.get("code", "invalid_params")),
+					String(input_error.get("message", "expression input could not be resolved")), input_error);
+		}
+		input_names.push_back(name);
+		input_values.push_back(value);
+	}
+
+	Object *base = nullptr;
+	int resolved_base_handle = 0;
+	if (!base_name.is_empty()) {
+		if (_class_is_blocked(StringName(base_name), full_access, unbounded_writes)) {
+			Dictionary data;
+			data["base_name"] = base_name;
+			data["reason"] = "singleton reaches the filesystem or global process state";
+			data["fix"] = "use workspace.*, resource.* or script.run for this capability";
+			return _classdb_failure("precondition_failed", "base singleton is not allowed", data);
+		}
+		Engine *engine = Engine::get_singleton();
+		if (engine == nullptr || !engine->has_singleton(StringName(base_name))) {
+			Dictionary data;
+			data["base_name"] = base_name;
+			return _classdb_failure("not_found", "engine singleton does not exist", data);
+		}
+		base = engine->get_singleton_object(StringName(base_name));
+		if (base == nullptr) {
+			Dictionary data;
+			data["base_name"] = base_name;
+			return _classdb_failure("precondition_failed", "engine singleton is not available", data);
+		}
+	} else if (base_handle > 0) {
+		ToolResult failure;
+		base = _resolve_engine_object(p_ctx, base_handle, failure);
+		if (base == nullptr) {
+			return failure;
+		}
+		resolved_base_handle = base_handle;
+	}
+
+	Expression expression;
+	const Error parse_error = expression.parse(source, input_names);
+	if (parse_error != OK) {
+		Dictionary data;
+		data["expression"] = source;
+		data["parse_error"] = expression.get_error_text();
+		return _classdb_failure("invalid_params", "expression could not be parsed", data);
+	}
+
+	if (p_ctx.dry_run) {
+		Dictionary data;
+		data["expression"] = source;
+		data["inputs"] = input_names;
+		data["base"] = base != nullptr ? base->get_class() : String();
+		data["base_handle"] = resolved_base_handle;
+		data["dry_run"] = true;
+		return ToolResult::success(data);
+	}
+	if (base != nullptr && !p_ctx.confirmed) {
+		Dictionary data;
+		data["expression"] = source;
+		data["base"] = base->get_class();
+		data["base_name"] = base_name;
+		data["base_handle"] = resolved_base_handle;
+		data["confirm_request"] = vformat("evaluate an expression against %s", base->get_class());
+		return _classdb_failure("confirmation_required", "evaluating against an attached object needs confirmation", data);
+	}
+
+	const Variant result = expression.execute(input_values, base, false);
+	if (expression.has_execute_failed()) {
+		Dictionary data;
+		data["expression"] = source;
+		data["error"] = expression.get_error_text();
+		data["base"] = base != nullptr ? base->get_class() : String();
+		return _classdb_failure("invalid_params", "expression failed", data);
+	}
+
+	Dictionary data;
+	data["expression"] = source;
+	data["inputs"] = input_names;
+	data["base"] = base != nullptr ? base->get_class() : String();
+	data["base_handle"] = resolved_base_handle;
+	data["return_type"] = Variant::get_type_name(result.get_type());
+	const bool handle_objects = bool(p_ctx.args.get("handle_objects", true));
+	int handles_created = 0;
+	bool result_truncated = false;
+	data["result"] = _safe_value_with_handles(p_ctx, result, 0, handle_objects, handles_created, result_truncated);
+	data["handles_created"] = handles_created;
+	if (result_truncated) {
+		data["result_truncated"] = true;
+	}
+	return ToolResult::success(data);
+}
+
+ToolResult tool_engine_static(ToolContext &p_ctx) {
+	const String class_name = String(p_ctx.args.get("class", "")).strip_edges();
+	const String method = String(p_ctx.args.get("method", "")).strip_edges();
+	const Array input = p_ctx.args.get("args", Array());
+	const bool full_access = p_ctx.host != nullptr && p_ctx.host->is_full_access();
+	const bool unbounded_writes = sandbox_policy_from_settings().mode == SANDBOX_MODE_DANGER_FULL_ACCESS;
+
+	if (class_name.is_empty()) {
+		Dictionary data;
+		data["param"] = "class";
+		return _classdb_failure("invalid_params", "engine.static needs a class", data);
+	}
+	if (method.is_empty()) {
+		Dictionary data;
+		data["param"] = "method";
+		return _classdb_failure("invalid_params", "engine.static needs a method", data);
+	}
+	const StringName cls(class_name);
+	if (!ClassDB::class_exists(cls)) {
+		Dictionary data;
+		data["class"] = class_name;
+		return _classdb_failure("not_found", "class does not exist", data);
+	}
+	if (_class_is_blocked(cls, full_access, unbounded_writes)) {
+		Dictionary data;
+		data["class"] = class_name;
+		data["method"] = method;
+		data["reason"] = "class reaches the filesystem or global process state";
+		data["fix"] = "use the workspace.* or resource.* tools, which carry the mode fence";
+		return _classdb_failure("precondition_failed", "class is not allowed for engine.static", data);
+	}
+	if (_method_is_blocked(method, full_access)) {
+		Dictionary data;
+		data["class"] = class_name;
+		data["method"] = method;
+		data["reason"] = "destructive or scene-tree lifecycle methods are not allowed";
+		return _classdb_failure("invalid_params", "method is not allowed", data);
+	}
+
+	const MethodBind *bind = ClassDB::get_method(cls, StringName(method));
+	if (bind == nullptr) {
+		Dictionary data;
+		data["class"] = class_name;
+		data["method"] = method;
+		return _classdb_failure("not_found", "static method does not exist", data);
+	}
+	if (!bind->is_static()) {
+		Dictionary data;
+		data["class"] = class_name;
+		data["method"] = method;
+		data["fix"] = "use engine.call for a new instance or engine.object for an attached object";
+		return _classdb_failure("invalid_params", "method is not static", data);
+	}
+	if (bind->is_vararg()) {
+		Dictionary data;
+		data["class"] = class_name;
+		data["method"] = method;
+		return _classdb_failure("invalid_params", "vararg static methods are not supported", data);
+	}
+
+	const int expected = bind->get_argument_count();
+	const int min_args = expected - bind->get_default_argument_count();
+	if (input.size() < min_args || input.size() > expected) {
+		Dictionary data;
+		data["class"] = class_name;
+		data["method"] = method;
+		data["min_args"] = min_args;
+		data["max_args"] = expected;
+		data["got"] = input.size();
+		return _classdb_failure("invalid_params", "wrong argument count", data);
+	}
+
+	Vector<Variant> values;
+	for (int i = 0; i < input.size(); i++) {
+		const PropertyInfo info = bind->get_argument_info(i);
+		Variant converted = input[i];
+		String code;
+		String message;
+		Dictionary detail;
+		if (!_coerce_property(p_ctx, info, input[i], converted, detail, code, message)) {
+			detail["class"] = class_name;
+			detail["method"] = method;
+			detail["argument"] = i;
+			return _classdb_failure(code, message, detail);
+		}
+		values.push_back(converted);
+	}
+
+	if (p_ctx.dry_run) {
+		Dictionary data;
+		data["class"] = class_name;
+		data["method"] = method;
+		data["argc"] = values.size();
+		data["would_call"] = true;
+		data["dry_run"] = true;
+		return ToolResult::success(data);
+	}
+	if (!bind->is_const() && !_method_is_read_only(method) && !p_ctx.confirmed) {
+		Dictionary data;
+		data["class"] = class_name;
+		data["method"] = method;
+		data["argc"] = values.size();
+		data["confirm_request"] = vformat("call static %s.%s", class_name, method);
+		return _classdb_failure("confirmation_required", "calling a mutating static method needs confirmation", data);
+	}
+
+	Vector<const Variant *> pointers;
+	for (int i = 0; i < values.size(); i++) {
+		pointers.push_back(&values[i]);
+	}
+	Callable::CallError call_error;
+	const Variant result = bind->call(nullptr, pointers.is_empty() ? nullptr : const_cast<const Variant **>(pointers.ptr()),
+			pointers.size(), call_error);
+	if (call_error.error != Callable::CallError::CALL_OK) {
+		Dictionary data;
+		data["class"] = class_name;
+		data["method"] = method;
+		data["call_error"] = int(call_error.error);
+		data["argument"] = call_error.argument;
+		return _classdb_failure("invalid_params", "static call failed", data);
+	}
+
+	Dictionary data;
+	data["class"] = class_name;
+	data["method"] = method;
+	data["argc"] = values.size();
+	data["return_type"] = Variant::get_type_name(result.get_type());
+	const bool handle_objects = bool(p_ctx.args.get("handle_objects", true));
+	int handles_created = 0;
+	bool result_truncated = false;
+	data["result"] = _safe_value_with_handles(p_ctx, result, 0, handle_objects, handles_created, result_truncated);
+	data["handles_created"] = handles_created;
+	if (result_truncated) {
+		data["result_truncated"] = true;
+	}
 	return ToolResult::success(data);
 }
 

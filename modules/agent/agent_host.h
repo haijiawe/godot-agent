@@ -53,6 +53,12 @@ class AgentHost : public Object {
 		uint64_t at_ms = 0;
 	};
 
+	struct HookEntry {
+		String name;
+		String phase;
+		Callable handler;
+	};
+
 	struct Subagent {
 		String id;
 		String parent_chat_id;
@@ -198,6 +204,8 @@ class AgentHost : public Object {
 	uint64_t call_count = 0;
 	Vector<int64_t> call_times_us;
 	Vector<EventRecord> event_log;
+	Vector<HookEntry> hook_entries;
+	bool hook_dispatching = false;
 	Ref<FileAccess> event_file;
 	String event_file_path = "user://agent_events.jsonl";
 	uint64_t next_event_seq = 1;
@@ -248,6 +256,7 @@ class AgentHost : public Object {
 	uint64_t dock_tick = 0;
 	uint64_t dock_call_count = 0;
 	uint64_t dock_llm_revision = 0;
+	uint64_t dock_last_refresh_ms = 0;
 	uint64_t chat_preferences_revision = 0;
 
 	void _read_cmdline();
@@ -352,6 +361,17 @@ public:
 	// notifications. Events are retained in a bounded ring; cursors are
 	// monotonic and survive ring eviction.
 	void emit_event(const String &p_type, const Dictionary &p_data);
+	// Read-only observer surface for the kernel log. Listeners are called after
+	// the event is durable, so they can observe but never veto or rewrite it.
+	void emit_kernel_event(const Dictionary &p_event);
+	// Kernel hooks. Registration is explicit and per host; an empty registry
+	// leaves the loop untouched. Rewrite phases consume only their own keys so
+	// a wrong-phase answer is rejected rather than silently half-applied.
+	bool register_hook(const String &p_name, const String &p_phase, const Callable &p_handler);
+	bool unregister_hook(const String &p_name);
+	Array list_hooks() const;
+	bool has_hooks(const String &p_phase) const;
+	Dictionary run_hook_phase(const String &p_phase, const Dictionary &p_context);
 	Array get_events(uint64_t p_since_seq, int p_limit) const;
 	Array get_persisted_events(uint64_t p_since_seq, int p_limit) const;
 	uint64_t get_oldest_event_seq() const;
@@ -402,6 +422,8 @@ public:
 	Dictionary llm_cache_stats() const;
 	Dictionary llm_cache_clear();
 	Dictionary llm_ask(const String &p_prompt, const String &p_session_id, const Array &p_images = Array());
+	Dictionary llm_steer(const String &p_prompt, const String &p_session_id, const Array &p_images, const String &p_chat_id = String());
+	Dictionary llm_steer_remove(const String &p_chat_id, int p_index);
 	Dictionary llm_retry();
 	Dictionary llm_fork(const String &p_chat_id, int p_message_index, const String &p_prompt, const Array &p_images = Array());
 	Dictionary llm_retry_chat(const String &p_chat_id);
@@ -414,6 +436,9 @@ public:
 	Array llm_pending_approvals() const;
 	Dictionary llm_state() const;
 	Dictionary llm_state_chat(const String &p_chat_id) const;
+	Array llm_journal(int p_limit = 200, const String &p_chat_id = String()) const;
+	Dictionary llm_journal_state(const String &p_chat_id = String()) const;
+	Dictionary llm_journal_projection(const String &p_chat_id = String()) const;
 	Dictionary llm_set_chat_model(const String &p_chat_id, const String &p_model);
 	Dictionary llm_set_chat_effort(const String &p_chat_id, const String &p_effort);
 	// G-DSH2: provider profiles, the dsh "providers.<route>" model. One active
@@ -462,6 +487,9 @@ public:
 	Array list_tools_for_role(const String &p_session_id, const String &p_role) const;
 	Array list_tools_for_roles(const String &p_session_id, const Array &p_roles, bool p_read_only = false) const;
 	bool is_tool_read_only(const String &p_tool) const;
+	Dictionary tool_policy(const String &p_session_id, const String &p_tool) const;
+	Dictionary execute_parallel_tool_body(const String &p_session_id, const String &p_tool, const Dictionary &p_args, const String &p_chat_id, const String &p_call_id);
+	Dictionary finalize_parallel_tool_body(const String &p_session_id, const String &p_tool, const Dictionary &p_args, const Dictionary &p_outcome, const String &p_chat_id);
 	static const int SUBAGENT_MAX_DEPTH = 2;
 	// G232: an orchestrator child may orchestrate its own read-only children
 	// until SUBAGENT_MAX_DEPTH. These helpers keep the tool surface and the

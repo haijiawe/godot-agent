@@ -8,6 +8,7 @@
 #include "asset/resource_ref_tools.h"
 #include "audio/audio_tools.h"
 #include "debug/debug_tools.h"
+#include "editor/editor_context_tools.h"
 #include "editor/editor_tools.h"
 #include "editor/editor_ui_tools.h"
 #include "editor/editor_view_tools.h"
@@ -844,6 +845,51 @@ void register_g0_tools(ToolRegistry &r_registry) {
 	}
 	{
 		ToolDef def;
+		def.name = "editor.scene_tabs";
+		def.summary = "Inspect open scene tabs, activate a scene, save scenes, or close the current scene";
+		def.capability = "editor.control";
+		def.tier = "T2";
+		def.dry_run = true;
+		def.editor_only = true;
+		def.thread = "main";
+		def.params = {
+			ParamSpec("action", ParamType::STRING, false).with_default("list").with_enum({ "list", "activate", "save", "close" }),
+			ParamSpec("path", ParamType::STRING, false).with_description("scene path for action=activate"),
+			ParamSpec("target", ParamType::STRING, false).with_default("current").with_description("current or all for action=save").with_enum({ "current", "all" }),
+		};
+		def.fn = tool_editor_scene_tabs;
+		r_registry.add(def);
+	}
+	{
+		ToolDef def;
+		def.name = "editor.script_state";
+		def.summary = "Read the current script, caret, selection, and open script tabs";
+		def.capability = "editor.read";
+		def.tier = "T1";
+		def.editor_only = true;
+		def.thread = "main";
+		def.fn = tool_editor_script_state;
+		r_registry.add(def);
+	}
+	{
+		ToolDef def;
+		def.name = "editor.run_state";
+		def.summary = "Read whether the editor is playing a scene, start a scene, or stop the running scene";
+		def.capability = "editor.control";
+		def.tier = "T2";
+		def.dry_run = true;
+		def.editor_only = true;
+		def.thread = "main";
+		def.params = {
+			ParamSpec("action", ParamType::STRING, false).with_default("state").with_enum({ "state", "play", "stop" }),
+			ParamSpec("target", ParamType::STRING, false).with_default("current").with_description("current, main, or custom for action=play").with_enum({ "current", "main", "custom" }),
+			ParamSpec("path", ParamType::STRING, false).with_description("scene path for target=custom"),
+		};
+		def.fn = tool_editor_run_state;
+		r_registry.add(def);
+	}
+	{
+		ToolDef def;
 		def.name = "engine.classdb";
 		def.summary = "List or describe ClassDB classes, methods, properties, signals and constants";
 		def.capability = "editor.read";
@@ -867,6 +913,38 @@ void register_g0_tools(ToolRegistry &r_registry) {
 	}
 	{
 		ToolDef def;
+		def.name = "engine.info";
+		def.summary = "Read Engine, OS, display, audio, rendering and system time state from engine singletons";
+		def.capability = "editor.read";
+		def.tier = "T1";
+		def.parallel_safe = true;
+		def.editor_only = true;
+		def.thread = "main";
+		def.params = {
+			ParamSpec("section", ParamType::STRING, false).with_default("all").with_enum({ "all", "engine", "system", "display", "audio", "render", "time" }),
+		};
+		def.fn = tool_engine_info;
+		r_registry.add(def);
+	}
+	{
+		ToolDef def;
+		def.name = "engine.monitor";
+		def.summary = "List or read Performance monitors such as time/fps, memory/static, object/nodes and raster/total_draw_calls";
+		def.capability = "editor.read";
+		def.tier = "T1";
+		def.parallel_safe = true;
+		def.editor_only = true;
+		def.thread = "main";
+		def.params = {
+			ParamSpec("action", ParamType::STRING, false).with_default("get").with_enum({ "list", "get" }),
+			ParamSpec("names", ParamType::ARRAY, false).with_default(Array()),
+			ParamSpec("limit", ParamType::INT, false).with_default(64).with_range(1, 128),
+		};
+		def.fn = tool_engine_monitor;
+		r_registry.add(def);
+	}
+	{
+		ToolDef def;
 		def.name = "engine.call";
 		def.summary = "Instantiate a ClassDB class, optionally set properties, and call one method";
 		def.capability = "editor.control";
@@ -881,6 +959,43 @@ void register_g0_tools(ToolRegistry &r_registry) {
 			ParamSpec("properties", ParamType::OBJECT, false),
 		};
 		def.fn = tool_engine_call;
+		r_registry.add(def);
+	}
+	{
+		ToolDef def;
+		def.name = "engine.expression";
+		def.summary = "Evaluate a GDScript expression against optional inputs and an attached object: reaches ClassDB methods, Variant built-ins and global functions that engine.call cannot express";
+		def.capability = "editor.control";
+		def.tier = "T3";
+		def.dry_run = true;
+		def.editor_only = true;
+		def.thread = "main";
+		def.params = {
+			ParamSpec("expression", ParamType::STRING, true),
+			ParamSpec("inputs", ParamType::OBJECT, false).with_default(Dictionary()),
+			ParamSpec("base_handle", ParamType::INT, false).with_default(0),
+			ParamSpec("base_name", ParamType::STRING, false).with_default(""),
+			ParamSpec("handle_objects", ParamType::BOOL, false).with_default(true),
+		};
+		def.fn = tool_engine_expression;
+		r_registry.add(def);
+	}
+	{
+		ToolDef def;
+		def.name = "engine.static";
+		def.summary = "Call a static ClassDB method without instantiating the class: reaches Geometry2D, ResourceUID and other class-level helpers";
+		def.capability = "editor.control";
+		def.tier = "T3";
+		def.dry_run = true;
+		def.editor_only = true;
+		def.thread = "main";
+		def.params = {
+			ParamSpec("class", ParamType::STRING, true),
+			ParamSpec("method", ParamType::STRING, true),
+			ParamSpec("args", ParamType::ARRAY, false).with_default(Array()),
+			ParamSpec("handle_objects", ParamType::BOOL, false).with_default(true),
+		};
+		def.fn = tool_engine_static;
 		r_registry.add(def);
 	}
 	{
@@ -1536,6 +1651,23 @@ void register_g0_tools(ToolRegistry &r_registry) {
 	}
 	{
 		ToolDef def;
+		def.name = "resource.import_queue";
+		def.summary = "Inspect resource scanning/import progress, invalid imports, trigger a scan, or reimport files";
+		def.capability = "resource.write";
+		def.tier = "T2";
+		def.dry_run = true;
+		def.editor_only = true;
+		def.thread = "main";
+		def.params = {
+			ParamSpec("action", ParamType::STRING, false).with_default("state").with_enum({ "state", "scan", "reimport" }),
+			ParamSpec("mode", ParamType::STRING, false).with_default("full").with_description("full or changes for action=scan").with_enum({ "full", "changes" }),
+			ParamSpec("paths", ParamType::ARRAY_STRING, false).with_default(Array()).with_description("project paths for action=reimport"),
+		};
+		def.fn = tool_resource_import_queue;
+		r_registry.add(def);
+	}
+	{
+		ToolDef def;
 		def.name = "runtime.run";
 		def.summary = "Start, query, capture or stop a separate Godot game process; optionally record the run to AVI or PNG frames with audio";
 		def.capability = "runtime.control";
@@ -1971,6 +2103,7 @@ void register_g0_tools(ToolRegistry &r_registry) {
 		def.summary = "Report the sandbox mode, backend availability and enforcement level used for confined plugin processes";
 		def.capability = "runtime.read";
 		def.tier = "T1";
+		def.parallel_safe = true;
 		def.thread = "main";
 		def.fn = tool_sandbox_status;
 		r_registry.add(def);
@@ -2273,6 +2406,7 @@ void register_g0_tools(ToolRegistry &r_registry) {
 		def.summary = "Read the current task plan, step states and acceptance criteria";
 		def.capability = "task.write";
 		def.tier = "T1";
+		def.parallel_safe = true;
 		def.thread = "main";
 		def.params = {
 			ParamSpec("task_id", ParamType::STRING, false),
@@ -2520,6 +2654,7 @@ void register_g0_tools(ToolRegistry &r_registry) {
 		def.summary = "Read a UTF-8 project file, read binary bytes as base64, or list a project directory tree inside the sandbox, including staged session overlays";
 		def.capability = "workspace.read";
 		def.tier = "T1";
+		def.parallel_safe = true;
 		def.thread = "main";
 		def.params = {
 			ParamSpec("path", ParamType::STRING, true).with_description("Project-relative logical path inside the sandbox"),
@@ -2639,6 +2774,7 @@ void register_g0_tools(ToolRegistry &r_registry) {
 		def.summary = "Search UTF-8 project text with text, regex or symbol mode, including staged session overlays";
 		def.capability = "workspace.read";
 		def.tier = "T1";
+		def.parallel_safe = true;
 		def.thread = "main";
 		def.params = {
 			ParamSpec("query", ParamType::STRING, true),

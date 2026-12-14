@@ -1,9 +1,7 @@
 #include "llm/chat_presentation.h"
 
 #include "core/io/json.h"
-
-// Card text is English chrome, never half-translated by the editor locale.
-#define TTR(m_text, ...) String(m_text)
+#include "core/string/translation_server.h"
 
 namespace agent {
 
@@ -543,6 +541,11 @@ Array ChatPresentation::build(const Array &p_history, const Dictionary &p_state,
 			continue;
 		}
 		if (role == "user") {
+			if (bool(message.get("runtime_context", false))) {
+				// Runtime snapshots are request metadata, not a user turn. The
+				// Context tab explains them without splitting the transcript.
+				continue;
+			}
 			turn_index++;
 			Dictionary card = _card("message", "user", "You", _trim_text(String(message.get("content", "")), 6000), "info");
 			card["message_index"] = i;
@@ -746,3 +749,4 @@ Array ChatPresentation::build(const Array &p_history, const Dictionary &p_state,
 }
 
 } // namespace agent
+

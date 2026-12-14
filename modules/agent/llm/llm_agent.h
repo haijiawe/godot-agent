@@ -13,6 +13,10 @@
 #include "llm/llm_protocol.h"
 #include "llm/llm_stream.h"
 #include "llm/plan_runner.h"
+#include "llm/repeat_guard.h"
+#include "llm/turn_journal.h"
+
+#include <mutex>
 
 namespace agent {
 
@@ -50,6 +54,13 @@ public:
 	Dictionary fork(int p_message_index, const String &p_prompt, const String &p_session_id = String(), const Array &p_images = Array());
 	Dictionary retry_tool(const String &p_call_id, const Dictionary &p_args = Dictionary(), bool p_override_args = false);
 	Dictionary retry_failed_tools(const String &p_session_id = String());
+	// Next-step steering (dsh `steer`): the message joins the transcript after
+	// the current tool round finishes, before the next model request. The agent
+	// still reports "busy" to llm_ask; this queue is a separate channel.
+	void steer(const String &p_prompt, const Array &p_images = Array());
+	int pending_steer_count() const;
+	Array pending_steer_items() const;
+	Dictionary steer_remove(int p_index);
 	Dictionary approve(bool p_approve, const String &p_reason = String(), bool p_remember = false, const String &p_preference = String(), const String &p_actor = String("user"));
 	// G218: pause at the next safe boundary (after the current streamed step and
 	// its tool round), then resume from the same transcript. A pause never
@@ -80,8 +91,18 @@ public:
 	Array cards() const;
 	void reset();
 	void load_messages(const Array &p_messages, const Array &p_approvals = Array(), const String &p_chat_id = String());
+	// ChatStore is a UI cache, not the source of truth. The host flushes the
+	// projected transcript here when the chat is switched away or the editor
+	// closes; the LLM loop itself only appends to the event journal.
+	void persist_cache();
 	String get_chat_id() const { return chat_id; }
 	Array trace() const { return turn_trace.duplicate(true); }
+	Array journal_events(int p_limit = 200, int p_offset = 0) const { return journal.events(p_limit, p_offset); }
+	Dictionary journal_state() const { return journal.summary(); }
+	Dictionary journal_projection() const { return journal.project_state(); }
+	// Record parent provenance in the child journal without writing a snapshot
+	// into the parent. Used by the host's real fork path (new chat, new log).
+	void note_fork(const String &p_parent_chat, int p_message_index);
 
 	bool is_busy() const { return phase == PHASE_STREAMING || phase == PHASE_WAITING_APPROVAL; }
 	String phase_name() const;
@@ -89,7 +110,15 @@ public:
 
 private:
 	void _clear_state();
+	void _journal(const String &p_type, const Dictionary &p_data = Dictionary());
+	void _journal_repair_notice();
+	void _initialize_journal();
+	void _restore_inbox_from_journal();
+	void _sync_runtime_context(const Dictionary &p_ambient);
 	void _append_message(const Dictionary &p_message);
+	Array _persist_attachments(const Array &p_images);
+	Array _snapshot_messages();
+	void _journal_snapshot(const String &p_reason);
 	Array _build_request_messages();
 	Dictionary _build_vision_message(const Array &p_images);
 	Dictionary _build_user_attachment_message(const Array &p_attachments);
@@ -97,14 +126,20 @@ private:
 	String _route_model(bool p_vision) const;
 	String _route_label() const;
 	Array _fallback_chain() const;
+	Dictionary _retry_decision(int p_http_status, const String &p_error, bool p_hook_retry) const;
 	double _turn_cost_usd() const;
 	bool _budget_exceeded() const;
 	Dictionary _start_request();
 	void _finish_stream();
 	void _execute_tool_calls(const Array &p_calls);
+	Dictionary _classify_tool_call(const Dictionary &p_call) const;
 	void _run_pending_tool_calls();
+	bool _claim_next_step_input();
+	bool _can_run_parallel_batch();
+	bool _run_parallel_tool_batch();
 	void _observe_plan(const Dictionary &p_call, const Dictionary &p_result);
 	Dictionary _call_tool(const Dictionary &p_call, const String &p_confirm_token);
+	Dictionary _call_tool_unguarded(const Dictionary &p_call, const String &p_confirm_token);
 	void _capture_write_baselines(const String &p_tool_name, const Dictionary &p_args);
 	void _capture_staged_result(const String &p_tool_name, const Dictionary &p_result);
 	void _capture_written_state(const String &p_tool_name, const Dictionary &p_args,
@@ -138,11 +173,24 @@ private:
 	static String _function_name(const String &p_tool_name);
 	bool _file_exists_for_diff(const String &p_path) const;
 	String _read_text_for_diff(const String &p_path, bool &r_exists) const;
+	// Long-tail tool loading. Only core tools and names returned by a previous
+	// tool_search are sent to the provider; the full registry stays callable
+	// through the external bridge and the editor UI.
+	bool _is_core_tool_name(const String &p_name) const;
+	Dictionary _tool_search(const Dictionary &p_args);
+	bool _absorb_tool_search_result(const Dictionary &p_result);
 
 	AgentHost *host = nullptr;
 	LlmResponseCache *cache = nullptr;
 	LlmConfig config;
 	Dictionary capability_override;
+	TurnJournal journal;
+	RepeatGuard repeat_guard;
+	HashMap<String, bool> loaded_tool_names;
+	int turn_sequence = 0;
+	String last_runtime_context_hash;
+	String last_runtime_context_text;
+	String last_compaction_signature;
 	Phase phase = PHASE_IDLE;
 	String session_id;
 	String chat_id;
@@ -187,6 +235,8 @@ private:
 	uint64_t paused_at_ms = 0;
 	Array pending_images;
 	Array pending_user_attachments;
+	Array next_step_queue;
+	mutable std::mutex next_step_mutex;
 	// Node paths from the latest successful scene write. A screenshot requested
 	// later in the same turn overlays these boxes on the image the model sees.
 	Array last_visual_node_paths;

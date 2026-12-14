@@ -157,6 +157,9 @@ struct ToolDef {
 	bool dry_run = false;
 	bool requires_confirmation = false;
 	bool async = false;
+	// A tool may opt into a parallel read-only batch. Writes, approvals and
+	// editor mutation stay exclusive: the scheduler never parallelizes them.
+	bool parallel_safe = false;
 	bool editor_only = false;
 	String thread = "main";
 	Vector<ParamSpec> params;

@@ -6,6 +6,7 @@ name = "sandbox.status"
 summary = "Report the sandbox mode, backend availability and enforcement level used for confined plugin processes"
 capability = "runtime.read"
 tier = "T1"
+parallel_safe = true
 thread = "main"
 header = "sandbox/sandbox_tools.h"
 impl = "tool_sandbox_status"

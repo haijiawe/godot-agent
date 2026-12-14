@@ -41,6 +41,9 @@ struct LlmConfig {
 	int max_steps = 64;
 	int max_tokens = 4096;
 	int context_tokens = 12000;
+	// Read-only tools that explicitly declare parallel_safe may run as one
+	// WorkerThreadPool batch. 1 keeps the legacy serial execution.
+	int max_parallel_tool_calls = 4;
 	int max_requests_per_minute = 0;
 	double timeout_sec = 120.0;
 	String vision_mode = "auto";

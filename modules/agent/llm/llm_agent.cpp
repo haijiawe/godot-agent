@@ -7,8 +7,10 @@
 #include "core/io/file_access.h"
 #include "core/io/json.h"
 #include "core/templates/hash_set.h"
+#include "core/object/callable_mp.h"
 #include "core/os/os.h"
 #include "core/os/time.h"
+#include "core/object/worker_thread_pool.h"
 #include "llm/llm_cache.h"
 #include "llm/llm_providers.h"
 #include "project/acceptance.h"
@@ -644,6 +646,9 @@ Dictionary LlmAgent::configure(const Dictionary &p_options) {
 	if (p_options.has("context_tokens")) {
 		config.context_tokens = CLAMP(int(p_options["context_tokens"]), 256, 128000);
 	}
+	if (p_options.has("max_parallel_tool_calls")) {
+		config.max_parallel_tool_calls = CLAMP(int(p_options["max_parallel_tool_calls"]), 1, 8);
+	}
 	if (p_options.has("max_requests_per_minute")) {
 		const int next_limit = CLAMP(int(p_options["max_requests_per_minute"]), 0, 120);
 		if (next_limit != config.max_requests_per_minute) {
@@ -944,6 +949,51 @@ Array LlmAgent::_build_tools() const {
 			defs = filtered;
 		}
 	}
+	// Long-tail tools are opt-in. Core families stay resident; everything else
+	// becomes visible only after tool_search returns it. The external bridge and
+	// the editor UI still see the full registry through AgentHost.
+	Array filtered_defs;
+	for (int i = 0; i < defs.size(); i++) {
+		if (defs[i].get_type() != Variant::DICTIONARY) {
+			continue;
+		}
+		const String name = String(Dictionary(defs[i]).get("name", ""));
+		if (_is_core_tool_name(name) || loaded_tool_names.has(name)) {
+			filtered_defs.push_back(defs[i]);
+		}
+	}
+	defs = filtered_defs;
+
+	// The search tool itself is virtual: it has no registry entry, because the
+	// registry is the full surface we are deliberately not sending.
+	{
+		Dictionary function;
+		function["name"] = "tool_search";
+		function["description"] = "Search the editor tool catalog by name, summary or capability and load up to 5 long-tail tools into the next request. Core workspace/scene/task/agent tools are already available.";
+		Dictionary properties;
+		Dictionary query;
+		query["type"] = "string";
+		query["description"] = "Words to match against tool name, summary and capability";
+		properties["query"] = query;
+		Dictionary limit;
+		limit["type"] = "integer";
+		limit["description"] = "Maximum tools to load (1-5)";
+		limit["minimum"] = 1;
+		limit["maximum"] = 5;
+		properties["limit"] = limit;
+		Dictionary parameters;
+		parameters["type"] = "object";
+		parameters["properties"] = properties;
+		Array required;
+		required.push_back("query");
+		parameters["required"] = required;
+		function["parameters"] = parameters;
+		Dictionary tool;
+		tool["type"] = "function";
+		tool["function"] = function;
+		out.push_back(tool);
+	}
+
 	for (int i = 0; i < defs.size(); i++) {
 		if (defs[i].get_type() != Variant::DICTIONARY) {
 			continue;
@@ -1015,7 +1065,85 @@ Array LlmAgent::_build_tools() const {
 	return out;
 }
 
+bool LlmAgent::_is_core_tool_name(const String &p_name) const {
+	static const char *core[] = {
+		"workspace.read", "workspace.write", "workspace.apply_patch", "workspace.search",
+		"workspace.batch", "workspace.diagnostics", "scene.query", "scene.mutate",
+		"scene.create", "scene.open", "scene.save", "scene.list", "scene.signal",
+		"resource.query", "resource.mutate", "resource.save", "resource.release",
+		"task.plan", "task.status", "task.verify", "task.cleanup",
+		"agent.spawn", "agent.wait", "agent.cancel", "agent.team", nullptr
+	};
+	for (int i = 0; core[i] != nullptr; i++) {
+		if (p_name == core[i]) {
+			return true;
+		}
+	}
+	return false;
+}
+
+Dictionary LlmAgent::_tool_search(const Dictionary &p_args) {
+	Dictionary out;
+	if (host == nullptr || session_id.is_empty()) {
+		out["ok"] = false;
+		out["code"] = "unsupported";
+		out["message"] = "tool search needs an active editor session";
+		return out;
+	}
+	const String query = String(p_args.get("query", "")).strip_edges().to_lower();
+	const int limit = CLAMP(int(p_args.get("limit", 5)), 1, 5);
+	const Array defs = host->list_tools_for_session(session_id);
+	Array matches;
+	for (int i = 0; i < defs.size(); i++) {
+		if (defs[i].get_type() != Variant::DICTIONARY) {
+			continue;
+		}
+		const Dictionary def = defs[i];
+		const String name = String(def.get("name", ""));
+		const String summary = String(def.get("summary", ""));
+		const String capability = String(def.get("capability", ""));
+		if (!query.is_empty()) {
+			const String haystack = (name + " " + summary + " " + capability).to_lower();
+			if (!haystack.contains(query)) {
+				continue;
+			}
+		}
+		if (_is_core_tool_name(name) || loaded_tool_names.has(name)) {
+			continue;
+		}
+		Dictionary row;
+		row["name"] = name;
+		row["summary"] = summary;
+		row["capability"] = capability;
+		matches.push_back(row);
+		if (matches.size() >= limit) {
+			break;
+		}
+	}
+	Array loaded;
+	for (int i = 0; i < matches.size(); i++) {
+		const String name = String(Dictionary(matches[i]).get("name", ""));
+		if (!name.is_empty()) {
+			loaded_tool_names[name] = true;
+			loaded.push_back(name);
+		}
+	}
+	out["ok"] = true;
+	out["code"] = "ok";
+	out["message"] = loaded.is_empty()
+			? (query.is_empty() ? "no long-tail tools remain" : "no tool matched; try a broader name such as scene, audio, animation or resource")
+			: vformat("loaded %d tool definition(s) for the next request", loaded.size());
+	out["query"] = query;
+	out["tools"] = matches;
+	out["loaded"] = loaded;
+	out["count"] = loaded.size();
+	return out;
+}
+
 String LlmAgent::_resolve_tool_name(const String &p_function_name) const {
+	if (p_function_name == "tool_search") {
+		return "tool_search";
+	}
 	if (host == nullptr || session_id.is_empty()) {
 		return String();
 	}
@@ -1032,15 +1160,163 @@ String LlmAgent::_resolve_tool_name(const String &p_function_name) const {
 	return String();
 }
 
+Array LlmAgent::_persist_attachments(const Array &p_images) {
+	Array out;
+	if (!journal.is_open()) {
+		return p_images.duplicate(true);
+	}
+	CoreBind::Marshalls *marshalls = CoreBind::Marshalls::get_singleton();
+	for (int i = 0; i < p_images.size(); i++) {
+		if (p_images[i].get_type() != Variant::DICTIONARY) {
+			out.push_back(p_images[i]);
+			continue;
+		}
+		Dictionary attachment = p_images[i].duplicate(true);
+		const String base64 = String(attachment.get("base64", ""));
+		if (!base64.is_empty() && marshalls != nullptr) {
+			const PackedByteArray bytes = marshalls->base64_to_raw(base64);
+			const String blob_id = journal.put_blob(bytes);
+			if (!blob_id.is_empty()) {
+				attachment.erase("base64");
+				attachment["blobId"] = blob_id;
+				attachment["bytes"] = bytes.size();
+				if (!attachment.has("mediaType")) {
+					attachment["mediaType"] = String(attachment.get("mime", "application/octet-stream"));
+				}
+			}
+		}
+		out.push_back(attachment);
+	}
+	return out;
+}
+
+Array LlmAgent::_snapshot_messages() {
+	Array out = messages.duplicate(true);
+	for (int i = 0; i < out.size(); i++) {
+		if (out[i].get_type() != Variant::DICTIONARY) {
+			continue;
+		}
+		Dictionary message = out[i];
+		const Variant images = message.get("images", Variant());
+		if (images.get_type() == Variant::ARRAY && !Array(images).is_empty()) {
+			message["images"] = _persist_attachments(images);
+			out[i] = message;
+		}
+	}
+	return out;
+}
+
+void LlmAgent::_journal_snapshot(const String &p_reason) {
+	if (!journal.is_open()) {
+		persist_cache();
+		return;
+	}
+	Dictionary payload;
+	payload["messages"] = _snapshot_messages();
+	payload["reason"] = p_reason;
+	journal.append("session/snapshot", payload, turn_sequence, step_count);
+}
+
+void LlmAgent::persist_cache() {
+	if (host == nullptr || ephemeral || chat_id.is_empty()) {
+		return;
+	}
+	host->chat_store_messages(chat_id, messages);
+}
+
 void LlmAgent::_append_message(const Dictionary &p_message) {
 	messages.push_back(p_message);
-	if (host != nullptr && !ephemeral) {
-		host->chat_store_messages(chat_id, messages);
+	if (!journal.is_open()) {
+		// A conversation without a journal can only live in the old cache.
+		if (host != nullptr && !ephemeral) {
+			host->chat_store_messages(chat_id, messages);
+		}
+		return;
 	}
+	const String role = String(p_message.get("role", ""));
+	if (role == "user" && !bool(p_message.get("runtime_context", false))) {
+		repeat_guard.reset();
+		Dictionary event;
+		const Variant content = p_message.get("content", Variant());
+		event["text"] = content.get_type() == Variant::STRING ? String(content) : String();
+		if (bool(p_message.get("steering", false))) {
+			event["steering"] = true;
+		}
+		if (plan_only) {
+			event["plan"] = true;
+		}
+		const Variant images = p_message.get("images", Variant());
+		if (images.get_type() == Variant::ARRAY && !Array(images).is_empty()) {
+			event["attachmentCount"] = Array(images).size();
+			event["attachments"] = _persist_attachments(images);
+		}
+		_journal("user/message", event);
+	} else if (role == "assistant") {
+		const String text = String(p_message.get("content", ""));
+		const Array calls = p_message.get("tool_calls", Array());
+		if (text.is_empty() && calls.is_empty()) {
+			return;
+		}
+		Dictionary event;
+		event["text"] = text;
+		const String reasoning = String(p_message.get("reasoning_content", ""));
+		if (!reasoning.is_empty()) {
+			event["reasoning"] = reasoning;
+		}
+		if (!calls.is_empty()) {
+			event["toolCalls"] = calls;
+		}
+		const String stop = String(p_message.get("finish_reason", finish_reason));
+		if (!stop.is_empty()) {
+			event["stopReason"] = stop;
+		}
+		_journal("assistant/message", event);
+	}
+}
+
+void LlmAgent::_sync_runtime_context(const Dictionary &p_ambient) {
+	if (p_ambient.is_empty()) {
+		return;
+	}
+	const Dictionary snapshot = ContextBuilder::runtime_context(p_ambient);
+	if (snapshot.is_empty()) {
+		return;
+	}
+	const String hash = String(snapshot.get("hash", ""));
+	const String text = String(snapshot.get("text", ""));
+	if (hash == last_runtime_context_hash && !last_runtime_context_text.is_empty()) {
+		return;
+	}
+	// One snapshot is enough. Replacing the previous runtime message keeps the
+	// message sequence readable and prevents stale editor state from competing
+	// with the current one.
+	for (int i = messages.size() - 1; i >= 0; i--) {
+		if (messages[i].get_type() != Variant::DICTIONARY) {
+			continue;
+		}
+		if (ContextBuilder::is_runtime_context(Dictionary(messages[i]))) {
+			messages.remove_at(i);
+		}
+	}
+	Dictionary runtime;
+	runtime["role"] = "user";
+	runtime["content"] = text;
+	runtime["runtime_context"] = true;
+	runtime["runtime_hash"] = hash;
+	runtime["runtime_sections"] = snapshot.get("sections", Array());
+	_append_message(runtime);
+	last_runtime_context_hash = hash;
+	last_runtime_context_text = text;
+	Dictionary event;
+	event["hash"] = hash;
+	event["chars"] = int(snapshot.get("chars", 0));
+	event["sections"] = snapshot.get("sections", Array());
+	_journal("context/runtime", event);
 }
 
 Array LlmAgent::_build_request_messages() {
 	const Dictionary ambient = host != nullptr ? host->llm_context_ambient(chat_id) : Dictionary();
+	_sync_runtime_context(ambient);
 	String effective_system = system_prompt;
 	if (!ephemeral && host != nullptr) {
 		const String mode_prompt = host->work_mode_prompt();
@@ -1071,9 +1347,65 @@ Array LlmAgent::_build_request_messages() {
 				MAX(0, config.max_steps - step_count), config.max_steps, step_count);
 	}
 	ContextBuilder builder;
-	const ContextBuilder::Result built = builder.build(messages, ambient, effective_system, config.context_tokens);
+	const Array request_tools = _build_tools();
+	const ContextBuilder::Result built = builder.build(messages, effective_system, config.context_tokens, request_tools);
 	context_info = built.info;
+	context_info["ambient"] = ambient.duplicate(true);
+	{
+		const int dropped = int(context_info.get("dropped_messages", 0));
+		const int pruned = int(context_info.get("pruned_tools", 0));
+		const int pinned = int(context_info.get("pinned_messages", 0));
+		const int digest_chars = int(context_info.get("digest_chars", 0));
+		if (dropped > 0 || pruned > 0) {
+			const String signature = itos(dropped) + ":" + itos(pruned) + ":" + itos(digest_chars) + ":" + itos(pinned);
+			if (signature != last_compaction_signature) {
+				Dictionary event;
+				event["dropped_messages"] = dropped;
+				event["dropped_tokens"] = int(context_info.get("dropped_tokens", 0));
+				event["pruned_tools"] = pruned;
+				event["pinned_messages"] = pinned;
+				event["digest_chars"] = digest_chars;
+				event["budget_tokens"] = int(context_info.get("budget_tokens", 0));
+				_journal("context/compacted", event);
+				last_compaction_signature = signature;
+			}
+		} else {
+			last_compaction_signature = String();
+		}
+	}
+	// Persist the same summary as an event. ContextBuilder still shapes the
+	// current request, but the journal now has a durable replacement range at a
+	// complete turn boundary, so a restart can fold it without re-summarizing.
+	const String compaction_summary = String(context_info.get("compaction_summary", ""));
+	if (!compaction_summary.is_empty() && !ephemeral) {
+		journal.compact_to(compaction_summary, 1);
+	}
 	Array out = built.messages;
+	context_info["runtime_context"] = Dictionary();
+	if (!last_runtime_context_text.is_empty()) {
+		Dictionary runtime;
+		runtime["role"] = "user";
+		runtime["content"] = last_runtime_context_text;
+		runtime["runtime_context"] = true;
+		runtime["runtime_hash"] = last_runtime_context_hash;
+		// Keep the actual user prompt last. Providers and test mocks commonly
+		// treat the final user message as the request, so the runtime reminder
+		// sits immediately before it instead of becoming the last "user" turn.
+		int insert_at = out.size();
+		for (int i = out.size() - 1; i >= 0; i--) {
+			if (out[i].get_type() == Variant::DICTIONARY && String(Dictionary(out[i]).get("role", "")) == "user" &&
+					!ContextBuilder::is_runtime_context(Dictionary(out[i]))) {
+				insert_at = i;
+				break;
+			}
+		}
+		out.insert(insert_at, runtime);
+		Dictionary runtime_info;
+		runtime_info["hash"] = last_runtime_context_hash;
+		runtime_info["chars"] = last_runtime_context_text.length();
+		runtime_info["injected"] = true;
+		context_info["runtime_context"] = runtime_info;
+	}
 	// G293: a system prompt alone is not enough here. The transcript ends with a
 	// tool result, so the model's strongest prior is "keep working" and it answers
 	// with its next action instead of a wrap-up (observed: "我直接整文件重写这两个
@@ -1158,6 +1490,61 @@ Array LlmAgent::_fallback_chain() const {
 		chain.push_back(config.fallback_model);
 	}
 	return chain;
+}
+
+Dictionary LlmAgent::_retry_decision(int p_http_status, const String &p_error, bool p_hook_retry) const {
+	// One classification for every pre-content failure. The policy decides
+	// whether the class is retryable; the fallback chain decides which model
+	// gets the next attempt. Auth/parameter failures are never silently retried
+	// under the default policy because repeating them just burns quota.
+	Dictionary out;
+	String klass = "client";
+	bool transient = false;
+	if (p_http_status == 0) {
+		klass = "transport";
+		transient = true;
+	} else if (p_http_status == 408) {
+		klass = "timeout";
+		transient = true;
+	} else if (p_http_status == 429) {
+		klass = "rate_limit";
+		transient = true;
+	} else if (p_http_status >= 500 && p_http_status <= 599) {
+		klass = "server";
+		transient = true;
+	} else if (p_http_status == 200 && !p_error.is_empty()) {
+		klass = "stream";
+		transient = true;
+	} else if (p_http_status == 401 || p_http_status == 403) {
+		klass = "auth";
+	} else if (p_http_status == 404) {
+		klass = "not_found";
+	} else if (p_http_status == 400 || p_http_status == 409 || p_http_status == 422) {
+		klass = "request";
+	}
+	const Array chain = _fallback_chain();
+	const bool policy_retry = config.retry_policy == "always" ||
+			(config.retry_policy == "default" && transient);
+	const bool retry = policy_retry || p_hook_retry;
+	int budget = retry ? MAX(1, chain.size()) : 0;
+	if (p_hook_retry && retry_count >= budget) {
+		// A hook may override the transport policy, but it only buys one attempt
+		// beyond what the policy would already have allowed.
+		budget = retry_count + 1;
+	}
+	out["class"] = klass;
+	out["transient"] = transient;
+	out["retry"] = retry;
+	out["policy"] = config.retry_policy;
+	out["budget"] = budget;
+	out["http_status"] = p_http_status;
+	if (retry && retry_count < chain.size()) {
+		const String next_model = String(chain[retry_count]).strip_edges();
+		if (!next_model.is_empty() && next_model != _route_model(false)) {
+			out["fallback_model"] = next_model;
+		}
+	}
+	return out;
 }
 
 double LlmAgent::_turn_cost_usd() const {
@@ -1256,6 +1643,14 @@ void LlmAgent::_trace_begin() {
 	entry["saved_prompt_tokens"] = 0;
 	entry["saved_completion_tokens"] = 0;
 	turn_trace.push_back(entry);
+	{
+		Dictionary event;
+		event["turn"] = turn_sequence;
+		event["step"] = entry["round"];
+		event["model"] = entry["model"];
+		event["route"] = entry["route"];
+		_journal("step/start", event);
+	}
 }
 
 void LlmAgent::_trace_finish(const String &p_status) {
@@ -1272,6 +1667,19 @@ void LlmAgent::_trace_finish(const String &p_status) {
 			1000000.0;
 	entry["cost_usd"] = cost;
 	turn_trace[turn_trace.size() - 1] = entry;
+	{
+		Dictionary event;
+		event["turn"] = turn_sequence;
+		event["step"] = entry.get("round", step_count + 1);
+		event["status"] = p_status;
+		event["finish_reason"] = finish_reason;
+		event["prompt_tokens"] = int(entry.get("prompt_tokens", 0));
+		event["completion_tokens"] = int(entry.get("completion_tokens", 0));
+		event["tool_calls"] = int(entry.get("tool_calls", 0));
+		event["latency_ms"] = int64_t(entry.get("latency_ms", 0));
+		event["cost_usd"] = cost;
+		_journal("step/end", event);
+	}
 }
 
 Dictionary LlmAgent::_cost_summary() const {
@@ -1491,6 +1899,37 @@ Dictionary LlmAgent::_start_request() {
 		}
 	}
 	Array request_messages = _build_request_messages();
+	if (host != nullptr && !ephemeral && host->has_hooks("pre-step")) {
+		Dictionary context;
+		context["turn"] = turn_sequence;
+		context["step"] = step_count;
+		context["messages"] = request_messages;
+		const Dictionary hook = host->run_hook_phase("pre-step", context);
+		if (!bool(hook.get("ok", false))) {
+			phase = PHASE_FAILED;
+			last_error = String(hook.get("message", "pre-step hook failed"));
+			status = last_error;
+			Dictionary failed_event;
+			failed_event["phase"] = "pre-step";
+			failed_event["message"] = last_error;
+			_journal("hook/failed", failed_event);
+			out["ok"] = false;
+			out["code"] = "hook_failed";
+			out["message"] = last_error;
+			return out;
+		}
+		if (bool(hook.get("changed", false))) {
+			const Dictionary hook_context = hook.get("context", Dictionary());
+			if (hook_context.get("messages", Variant()).get_type() == Variant::ARRAY) {
+				request_messages = hook_context["messages"];
+			}
+			Dictionary rewrite;
+			rewrite["phase"] = "pre-step";
+			rewrite["hooks"] = hook.get("hooks", Array());
+			rewrite["action"] = "replace_messages";
+			_journal("hook/rewrite", rewrite);
+		}
+	}
 	request_has_tool_result = false;
 	for (int i = 0; i < request_messages.size(); i++) {
 		if (request_messages[i].get_type() == Variant::DICTIONARY &&
@@ -1556,12 +1995,76 @@ Dictionary LlmAgent::_start_request() {
 			images_sent_turn += chosen.size();
 		}
 	}
-	const Array tools = _build_tools();
+	Array tools = _build_tools();
+	if (host != nullptr && !ephemeral && host->has_hooks("request")) {
+		Dictionary context;
+		context["turn"] = turn_sequence;
+		context["step"] = step_count;
+		context["messages"] = request_messages;
+		context["tools"] = tools;
+		const Dictionary hook = host->run_hook_phase("request", context);
+		if (!bool(hook.get("ok", false))) {
+			phase = PHASE_FAILED;
+			last_error = String(hook.get("message", "request hook failed"));
+			status = last_error;
+			Dictionary failed_event;
+			failed_event["phase"] = "request";
+			failed_event["message"] = last_error;
+			_journal("hook/failed", failed_event);
+			out["ok"] = false;
+			out["code"] = "hook_failed";
+			out["message"] = last_error;
+			return out;
+		}
+		if (bool(hook.get("changed", false))) {
+			const Dictionary hook_context = hook.get("context", Dictionary());
+			if (hook_context.get("messages", Variant()).get_type() == Variant::ARRAY) {
+				request_messages = hook_context["messages"];
+			}
+			if (hook_context.get("tools", Variant()).get_type() == Variant::ARRAY) {
+				tools = hook_context["tools"];
+			}
+			request_has_tool_result = false;
+			for (int i = 0; i < request_messages.size(); i++) {
+				if (request_messages[i].get_type() == Variant::DICTIONARY &&
+						String(Dictionary(request_messages[i]).get("role", "")) == "tool") {
+					request_has_tool_result = true;
+					break;
+				}
+			}
+			Dictionary rewrite;
+			rewrite["phase"] = "request";
+			rewrite["hooks"] = hook.get("hooks", Array());
+			rewrite["action"] = "replace_request";
+			_journal("hook/rewrite", rewrite);
+		}
+	}
 	tool_schema_count = tools.size();
 	LlmConfig request_config = config;
 	routed_model = _route_model(images_sent_last > 0);
 	request_config.model = routed_model;
 	const String body = build_chat_request(request_config, request_messages, tools);
+	{
+		Dictionary header;
+		header["model"] = routed_model;
+		header["api_style"] = config.api_style;
+		header["endpoint"] = config.endpoint;
+		header["stream"] = true;
+		header["body_bytes"] = body.length();
+		header["messages"] = request_messages.size();
+		header["tools"] = tools.size();
+		_journal("request/header", header);
+	}
+	{
+		Dictionary request_event;
+		request_event["model"] = routed_model;
+		request_event["messages"] = request_messages.size();
+		request_event["tools"] = tools.size();
+		request_event["has_tool_result"] = request_has_tool_result;
+		request_event["images"] = images_sent_last;
+		request_event["context"] = context_info.duplicate(true);
+		_journal("request/start", request_event);
+	}
 	const uint64_t now_ms = OS::get_singleton() != nullptr ? OS::get_singleton()->get_ticks_msec() : 0;
 
 	auto reset_request_state = [&]() {
@@ -1676,6 +2179,17 @@ Dictionary LlmAgent::_start_request() {
 	if (effective_endpoint != config.endpoint) {
 		print_line("G322 dead endpoint armed");
 	}
+	{
+		Dictionary call_event;
+		call_event["attempt"] = retry_count + 1;
+		call_event["model"] = routed_model;
+		call_event["endpoint"] = effective_endpoint;
+		call_event["protocol"] = protocol == LlmStream::PROTOCOL_ANTHROPIC ? "anthropic" : "openai";
+		call_event["messages"] = request_messages.size();
+		call_event["tools"] = tools.size();
+		call_event["body_bytes"] = body.length();
+		_journal("llm/call", call_event);
+	}
 	const Error err = stream.begin(effective_endpoint, headers, body, config.timeout_sec, protocol);
 	revision++;
 	out["ok"] = err == OK;
@@ -1736,6 +2250,20 @@ Dictionary LlmAgent::ask(const String &p_prompt, const String &p_session_id, boo
 	// tools array is empty and the prompt states the contract, so the planner
 	// answers with steps instead of starting any work.
 	plan_only = host != nullptr && !chat_id.is_empty() && host->chat_plan_mode(chat_id);
+	if (!ephemeral) {
+		_initialize_journal();
+		if (!messages.is_empty() && String(Dictionary(messages[0]).get("role", "")) == "system" && !journal.has_event("session/system") && !journal.has_event("session/import") && !journal.has_event("session/snapshot")) {
+			Dictionary system_event;
+			system_event["text"] = String(Dictionary(messages[0]).get("content", ""));
+			journal.append("session/system", system_event, 0, 0);
+		}
+		turn_sequence++;
+		Dictionary turn_start;
+		turn_start["prompt_chars"] = p_prompt.length();
+		turn_start["images"] = p_images.size();
+		turn_start["plan_only"] = plan_only;
+		_journal("turn/start", turn_start);
+	}
 	Dictionary user;
 	user["role"] = "user";
 	user["content"] = plan_only
@@ -1832,23 +2360,11 @@ Dictionary LlmAgent::retry(const String &p_session_id) {
 	const String prompt = String(Dictionary(messages[last_user]).get("content", ""));
 	const Array backup = messages.duplicate(true);
 	messages.resize(last_user);
-	if (host != nullptr) {
-		if (chat_id.is_empty()) {
-			host->chat_store_messages(messages);
-		} else {
-			host->chat_store_messages(chat_id, messages);
-		}
-	}
+	_journal_snapshot("retry_rewind");
 	Dictionary started = ask(prompt, p_session_id);
 	if (!bool(started.get("ok", false))) {
 		messages = backup;
-		if (host != nullptr) {
-			if (chat_id.is_empty()) {
-				host->chat_store_messages(messages);
-			} else {
-				host->chat_store_messages(chat_id, messages);
-			}
-		}
+		_journal_snapshot("retry_rollback");
 	}
 	return started;
 }
@@ -1861,14 +2377,27 @@ Dictionary LlmAgent::fork(int p_message_index, const String &p_prompt, const Str
 		out["message"] = "an LLM request is already running or waiting for approval";
 		return out;
 	}
-	if (p_message_index < 0 || p_message_index >= messages.size() ||
-			messages[p_message_index].get_type() != Variant::DICTIONARY) {
+	// The UI cards are built from history(), which hides runtime snapshots.
+	// Map that visible index back to the raw messages array before trimming.
+	int raw_index = -1;
+	int visible_index = 0;
+	for (int i = 0; i < messages.size(); i++) {
+		if (messages[i].get_type() == Variant::DICTIONARY && ContextBuilder::is_runtime_context(Dictionary(messages[i]))) {
+			continue;
+		}
+		if (visible_index == p_message_index) {
+			raw_index = i;
+			break;
+		}
+		visible_index++;
+	}
+	if (raw_index < 0 || messages[raw_index].get_type() != Variant::DICTIONARY) {
 		out["ok"] = false;
 		out["code"] = "invalid_params";
 		out["message"] = "message_index does not point to a message";
 		return out;
 	}
-	const Dictionary source = messages[p_message_index];
+	const Dictionary source = messages[raw_index];
 	if (String(source.get("role", "")) != "user") {
 		out["ok"] = false;
 		out["code"] = "invalid_params";
@@ -1904,36 +2433,31 @@ Dictionary LlmAgent::fork(int p_message_index, const String &p_prompt, const Str
 	}
 
 	const Array backup = messages.duplicate(true);
-	messages.resize(p_message_index);
+	messages.resize(raw_index);
 	if (messages.is_empty()) {
 		Dictionary system;
 		system["role"] = "system";
 		system["content"] = system_prompt;
 		messages.push_back(system);
 	}
-	if (host != nullptr) {
-		if (chat_id.is_empty()) {
-			host->chat_store_messages(messages);
-		} else {
-			host->chat_store_messages(chat_id, messages);
-		}
-	}
+	_journal_snapshot("fork_rewind");
 	Dictionary started = ask(prompt, p_session_id, host != nullptr && !chat_id.is_empty() && chat_id != host->chat_active_id(), p_images);
 	if (!bool(started.get("ok", false))) {
 		messages = backup;
-		if (host != nullptr) {
-			if (chat_id.is_empty()) {
-				host->chat_store_messages(messages);
-			} else {
-				host->chat_store_messages(chat_id, messages);
-			}
-		}
+		_journal_snapshot("fork_rollback");
 	}
 	return started;
 }
 
-Dictionary LlmAgent::retry_failed_tools(const String &p_session_id) {
-	Dictionary out;
+void LlmAgent::note_fork(const String &p_parent_chat, int p_message_index) {
+	Dictionary event;
+	event["parent_chat"] = p_parent_chat;
+	event["fork_at_message"] = p_message_index;
+	event["parent_session"] = session_id;
+	_journal("session/fork", event);
+}
+
+Dictionary LlmAgent::retry_failed_tools(const String &p_session_id) {	Dictionary out;
 	if (is_busy()) {
 		out["ok"] = false;
 		out["code"] = "busy";
@@ -2175,13 +2699,7 @@ Dictionary LlmAgent::retry_tool(const String &p_call_id, const Dictionary &p_arg
 		}
 	}
 	invoke["arguments"] = normalize_json_value(invoke_args);
-	if (host != nullptr) {
-		if (chat_id.is_empty()) {
-			host->chat_store_messages(messages);
-		} else {
-			host->chat_store_messages(chat_id, messages);
-		}
-	}
+	_journal_snapshot("tool_retry");
 	pending_tool_calls.clear();
 	pending_tool_calls.push_back(invoke);
 	pending_tool_index = 0;
@@ -2565,6 +3083,36 @@ Dictionary LlmAgent::_call_tool(const Dictionary &p_call, const String &p_confir
 	const String function_name = String(p_call.get("name", ""));
 	const String tool_name = _resolve_tool_name(function_name);
 	if (tool_name.is_empty()) {
+		return _call_tool_unguarded(p_call, p_confirm_token);
+	}
+	const Variant args_value = p_call.get("arguments", Variant());
+	const RepeatGuard::Observation observation = repeat_guard.observe(tool_name, args_value);
+	if (observation.decision == RepeatGuard::Decision::Refuse) {
+		Dictionary refused = ToolResult::failure("repeat_refused", observation.note).to_dictionary();
+		refused["repeat_refused"] = true;
+		refused["repeat_count"] = observation.count;
+		return refused;
+	}
+	Dictionary result = _call_tool_unguarded(p_call, p_confirm_token);
+	if (observation.decision == RepeatGuard::Decision::Advisory) {
+		result["repeat_advisory"] = observation.note;
+		result["repeat_count"] = observation.count;
+	}
+	return result;
+}
+
+Dictionary LlmAgent::_call_tool_unguarded(const Dictionary &p_call, const String &p_confirm_token) {
+	const String function_name = String(p_call.get("name", ""));
+	if (function_name == "tool_search") {
+		Dictionary args;
+		if (p_call.get("arguments", Variant()).get_type() == Variant::DICTIONARY) {
+			args = p_call["arguments"];
+		}
+		args = normalize_json_value(args);
+		return _tool_search(args);
+	}
+	const String tool_name = _resolve_tool_name(function_name);
+	if (tool_name.is_empty()) {
 		Dictionary error;
 		error["ok"] = false;
 		error["code"] = "not_found";
@@ -2692,14 +3240,106 @@ Dictionary LlmAgent::_call_tool(const Dictionary &p_call, const String &p_confir
 }
 
 void LlmAgent::_append_tool_result(const Dictionary &p_call, const Dictionary &p_result) {
-	if (_vision_enabled() && bool(p_result.get("ok", false))) {
-		Dictionary image = extract_tool_image(p_result);
+	Dictionary result = p_result;
+	if (host != nullptr && !ephemeral && host->has_hooks("post-tool")) {
+		const String code = String(result.get("code", ""));
+		// Hooks only see calls that actually reached the runner. Rejections
+		// produced before dispatch keep their original, more specific code.
+		const bool ran = code != "unknown_tool" && code != "policy_denied" &&
+				code != "rejected_by_preference" && code != "confirmation_required" &&
+				code != "hook_denied" && code != "hook_failed" && code != "repeat_refused";
+		if (ran) {
+			Dictionary context;
+			context["turn"] = turn_sequence;
+			context["step"] = step_count;
+			Dictionary call_info;
+			call_info["id"] = String(p_call.get("id", ""));
+			call_info["name"] = _resolve_tool_name(String(p_call.get("name", "")));
+			if (String(call_info["name"]).is_empty()) {
+				call_info["name"] = String(p_call.get("name", ""));
+			}
+			call_info["arguments"] = p_call.get("arguments", Dictionary());
+			context["call"] = call_info;
+			context["result"] = result;
+			const Dictionary hook = host->run_hook_phase("post-tool", context);
+			if (!bool(hook.get("ok", false))) {
+				ToolResult failed = ToolResult::failure("hook_failed", String(hook.get("message", "post-tool hook failed")));
+				result = failed.to_dictionary();
+			} else if (bool(hook.get("changed", false))) {
+				const Dictionary hook_context = hook.get("context", Dictionary());
+				if (hook_context.get("result", Variant()).get_type() == Variant::DICTIONARY) {
+					result = hook_context["result"];
+				}
+				Dictionary rewrite;
+				rewrite["phase"] = "post-tool";
+				rewrite["hooks"] = hook.get("hooks", Array());
+				rewrite["tool"] = call_info["name"];
+				rewrite["call_id"] = call_info["id"];
+				rewrite["action"] = "replace_result";
+				_journal("hook/rewrite", rewrite);
+			}
+		}
+	}
+	String tool_output = tool_result_text(result);
+	if (result.has("repeat_advisory")) {
+		tool_output += "\n\n" + String(result["repeat_advisory"]);
+	}
+	{
+		Dictionary event;
+		event["call_id"] = String(p_call.get("id", ""));
+		event["tool"] = _resolve_tool_name(String(p_call.get("name", "")));
+		if (String(event["tool"]).is_empty()) {
+			event["tool"] = String(p_call.get("name", ""));
+		}
+		event["ok"] = bool(result.get("ok", false));
+		event["code"] = String(result.get("code", ""));
+		event["message"] = String(result.get("message", "")).substr(0, 180);
+		event["output"] = tool_output;
+		event["recovered"] = bool(result.get("recovered", false));
+		event["elapsed_ms"] = int64_t(result.get("elapsed_ms", 0));
+		event["undo_seq"] = int64_t(result.get("undo_seq", 0));
+		if (result.get("data", Variant()).get_type() == Variant::DICTIONARY) {
+			event["data_keys"] = Dictionary(result["data"]).keys();
+		}
+		const String result_code = String(event["code"]);
+		const bool denied = result_code.ends_with("_denied") || result_code == "unknown_tool" ||
+				result_code == "policy_denied" || result_code == "rejected_by_preference" ||
+				result_code == "repeat_refused" || result_code == "rejected_by_user" ||
+				result_code == "rejected_by_parent" || result_code == "approval_expired";
+		if (denied) {
+			Dictionary denied_event = event.duplicate(true);
+			denied_event["reason"] = String(result.get("message", "")).substr(0, 240);
+			_journal("tool/denied", denied_event);
+		}
+		_journal("tool/result", event);
+	}
+	if (_vision_enabled() && bool(result.get("ok", false))) {
+		Dictionary image = extract_tool_image(result);
 		if (bool(image.get("ok", false))) {
 			image["tool"] = _resolve_tool_name(String(p_call.get("name", "")));
 			if (String(image["tool"]).is_empty()) {
 				image["tool"] = String(p_call.get("name", "tool"));
 			}
 			image["call_id"] = String(p_call.get("id", ""));
+			const String base64 = String(image.get("base64", ""));
+			if (!base64.is_empty() && journal.is_open()) {
+				CoreBind::Marshalls *marshalls = CoreBind::Marshalls::get_singleton();
+				if (marshalls != nullptr) {
+					const PackedByteArray bytes = marshalls->base64_to_raw(base64);
+					const String blob_id = journal.put_blob(bytes);
+					if (!blob_id.is_empty()) {
+						Dictionary image_event;
+						image_event["call_id"] = image["call_id"];
+						image_event["tool"] = image["tool"];
+						image_event["blobId"] = blob_id;
+						image_event["mime"] = String(image.get("mime", "image/png"));
+						image_event["width"] = int(image.get("width", 0));
+						image_event["height"] = int(image.get("height", 0));
+						image_event["bytes"] = bytes.size();
+						_journal("tool/image", image_event);
+					}
+				}
+			}
 			if (config.max_images_per_turn > 0 && images_sent_turn + pending_images.size() >= config.max_images_per_turn) {
 				// The per-turn budget is shared by every step of this ask, so a
 				// long screenshot loop cannot keep paying for new images.
@@ -2721,15 +3361,13 @@ void LlmAgent::_append_tool_result(const Dictionary &p_call, const Dictionary &p
 	Dictionary tool_message;
 	tool_message["role"] = "tool";
 	tool_message["tool_call_id"] = String(p_call.get("id", String()));
-	tool_message["content"] = tool_result_text(p_result);
+	tool_message["content"] = tool_output;
 	const String call_id = String(tool_message["tool_call_id"]);
 	if (retry_result_slots.has(call_id)) {
 		const int slot = retry_result_slots[call_id];
 		if (slot >= 0 && slot < messages.size()) {
 			messages[slot] = tool_message;
-			if (host != nullptr && !ephemeral) {
-				host->chat_store_messages(chat_id, messages);
-			}
+			_journal_snapshot("tool_retry_result");
 		}
 		retry_result_slots.erase(call_id);
 		return;
@@ -2792,7 +3430,242 @@ bool LlmAgent::_auto_approve(const Dictionary &p_call, String &r_token) {
 	return true;
 }
 
+class ParallelToolJob : public Object {
+public:
+	AgentHost *host = nullptr;
+	String session_id;
+	String tool;
+	String chat_id;
+	String call_id;
+	Dictionary args;
+	Dictionary outcome;
+
+	void run() {
+		if (host != nullptr) {
+			outcome = host->execute_parallel_tool_body(session_id, tool, args, chat_id, call_id);
+		}
+	}
+};
+
+Dictionary LlmAgent::_classify_tool_call(const Dictionary &p_call) const {
+	// One pre-flight classifier shared by the serial and parallel paths, so a
+	// tool is rejected for the same reason regardless of how it was scheduled.
+	Dictionary out;
+	const String function_name = String(p_call.get("name", ""));
+	const String tool_name = _resolve_tool_name(function_name);
+	out["tool"] = tool_name;
+	out["ok"] = true;
+	out["code"] = "ok";
+	out["source"] = "policy";
+	if (tool_name.is_empty()) {
+		out["ok"] = false;
+		out["code"] = "unknown_tool";
+		out["source"] = "resolve";
+		out["message"] = vformat(
+				TTR("The model called an unresolvable tool name \"%s\"; the function name must be the tool name with dots replaced by underscores (for example workspace.write -> workspace_write)."),
+				function_name);
+		out["fix"] = "Use the tool name from the request schema; replace dots with underscores in the function name.";
+		return out;
+	}
+	// tool_search is a kernel meta-tool, not a registry entry: it must remain
+	// callable even when the current role policy would hide the tools it finds.
+	if (tool_name == "tool_search") {
+		out["source"] = "kernel";
+		return out;
+	}
+	if (!_team_allows(tool_name)) {
+		out["ok"] = false;
+		out["code"] = "policy_denied";
+		out["source"] = "team";
+		out["message"] = "tool is not allowed by the project team policy for the current role set";
+		if (host != nullptr) {
+			out["roles"] = host->chat_team_roles(chat_id);
+		}
+		return out;
+	}
+	if (_tool_preference(tool_name) == "deny") {
+		out["ok"] = false;
+		out["code"] = "rejected_by_preference";
+		out["source"] = "preference";
+		out["message"] = "tool rejected by the saved per-chat preference";
+		return out;
+	}
+	return out;
+}
+
+bool LlmAgent::_can_run_parallel_batch() {
+	if (config.max_parallel_tool_calls <= 1 || pending_tool_index != 0 || pending_tool_calls.size() < 2 ||
+			host == nullptr || session_id.is_empty() || !pending_confirm_token.is_empty()) {
+		Dictionary event;
+		event["count"] = pending_tool_calls.size();
+		event["index"] = pending_tool_index;
+		event["max"] = config.max_parallel_tool_calls;
+		event["session"] = session_id;
+		event["confirm"] = !pending_confirm_token.is_empty();
+		if (pending_tool_calls.size() >= 2) {
+			_journal("tool/parallel_skipped", event);
+		}
+		return false;
+	}
+	const int limit = MIN(config.max_parallel_tool_calls, pending_tool_calls.size());
+	for (int i = 0; i < limit; i++) {
+		if (pending_tool_calls[i].get_type() != Variant::DICTIONARY) {
+			return false;
+		}
+		const Dictionary call = pending_tool_calls[i];
+		const Dictionary classification = _classify_tool_call(call);
+		if (!bool(classification.get("ok", false))) {
+			return false;
+		}
+		const String tool_name = String(classification.get("tool", ""));
+		Dictionary args;
+		if (call.get("arguments", Variant()).get_type() == Variant::DICTIONARY) {
+			args = call["arguments"];
+		}
+		args = normalize_json_value(args);
+		if (repeat_guard.peek(tool_name, args).decision != RepeatGuard::Decision::Silent) {
+			return false;
+		}
+		if (ephemeral && !read_only_tools && !host->is_tool_read_only(tool_name)) {
+			return false;
+		}
+		const Dictionary policy = host->tool_policy(session_id, tool_name);
+		if (!bool(policy.get("visible", false)) || !bool(policy.get("read_only", false)) ||
+				!bool(policy.get("parallel_safe", false)) ||
+				bool(policy.get("requires_confirmation", false))) {
+			Dictionary event;
+			event["tool"] = tool_name;
+			event["policy"] = policy;
+			event["ephemeral"] = ephemeral;
+			event["read_only"] = read_only_tools;
+			_journal("tool/parallel_skipped", event);
+			return false;
+		}
+	}
+	return true;
+}
+
+bool LlmAgent::_run_parallel_tool_batch() {
+	if (host != nullptr && !ephemeral && host->has_hooks("pre-tool")) {
+		// A pre-tool hook may veto an individual call; run the round serially so
+		// the durable tool/call -> hook -> tool/result order stays one-by-one.
+		Dictionary event;
+		event["reason"] = "pre_tool_hook";
+		event["count"] = pending_tool_calls.size();
+		_journal("tool/parallel_skipped", event);
+		return false;
+	}
+	if (!_can_run_parallel_batch()) {
+		return false;
+	}
+	WorkerThreadPool *pool = WorkerThreadPool::get_singleton();
+	if (pool == nullptr) {
+		Dictionary event;
+		event["reason"] = "no_worker_pool";
+		event["count"] = pending_tool_calls.size();
+		_journal("tool/parallel_skipped", event);
+		return false;
+	}
+	{
+		Dictionary event;
+		event["count"] = MIN(config.max_parallel_tool_calls, pending_tool_calls.size());
+		_journal("tool/parallel_ready", event);
+	}
+	const int count = MIN(config.max_parallel_tool_calls, pending_tool_calls.size());
+	Array calls;
+	for (int i = 0; i < count; i++) {
+		calls.push_back(pending_tool_calls[i]);
+	}
+	{
+		Dictionary event;
+		event["count"] = count;
+		Array names;
+		for (int i = 0; i < calls.size(); i++) {
+			const String tool_name = _resolve_tool_name(String(Dictionary(calls[i]).get("name", "")));
+			names.push_back(tool_name);
+			Dictionary call_event;
+			call_event["call_id"] = String(Dictionary(calls[i]).get("id", ""));
+			call_event["name"] = tool_name;
+			call_event["parallel"] = true;
+			Dictionary args;
+			if (Dictionary(calls[i]).get("arguments", Variant()).get_type() == Variant::DICTIONARY) {
+				args = Dictionary(calls[i])["arguments"];
+			}
+			args = normalize_json_value(args);
+			call_event["args_sha256"] = args_digest(args);
+			call_event["args_preview"] = JSON::stringify(args, "", false).substr(0, 260);
+			_journal("tool/call", call_event);
+			Dictionary decision;
+			decision["call_id"] = String(Dictionary(calls[i]).get("id", ""));
+			decision["tool"] = tool_name;
+			decision["action"] = "run";
+			decision["source"] = "parallel_read_only";
+			decision["code"] = "ok";
+			_journal("tool/decision", decision);
+		}
+		event["tools"] = names;
+		_journal("tool/batch", event);
+	}
+
+	Vector<ParallelToolJob *> jobs;
+	Vector<int64_t> task_ids;
+	for (int i = 0; i < calls.size(); i++) {
+		const Dictionary call = calls[i];
+		ParallelToolJob *job = memnew(ParallelToolJob);
+		job->host = host;
+		job->session_id = session_id;
+		job->tool = _resolve_tool_name(String(call.get("name", "")));
+		job->chat_id = chat_id;
+		job->call_id = String(call.get("id", ""));
+		Dictionary args;
+		if (call.get("arguments", Variant()).get_type() == Variant::DICTIONARY) {
+			args = call["arguments"];
+		}
+		job->args = normalize_json_value(args);
+		jobs.push_back(job);
+		const int64_t task_id = pool->add_task(callable_mp(job, &ParallelToolJob::run), false, "agent_parallel_tool");
+		if (task_id < 0) {
+			Dictionary failed;
+			failed["prepared"] = false;
+			failed["result"] = ToolResult::failure("thread_pool_unavailable", "the worker pool refused the parallel tool task").to_dictionary();
+			job->outcome = failed;
+			task_ids.push_back(-1);
+		} else {
+			task_ids.push_back(task_id);
+		}
+	}
+	for (int i = 0; i < task_ids.size(); i++) {
+		if (task_ids[i] >= 0) {
+			pool->wait_for_task_completion(task_ids[i]);
+		}
+	}
+	for (int i = 0; i < jobs.size(); i++) {
+		const Dictionary call = calls[i];
+		const Dictionary final_result = host->finalize_parallel_tool_body(session_id, jobs[i]->tool,
+				jobs[i]->args, jobs[i]->outcome, chat_id);
+		_append_tool_result(call, final_result);
+		_observe_plan(call, final_result);
+		memdelete(jobs[i]);
+	}
+	pending_tool_index = count;
+	if (pending_tool_index < pending_tool_calls.size()) {
+		// The rest of the batch can only contain calls that failed the safety
+		// predicate. Run them serially on the main thread.
+		_run_pending_tool_calls();
+		return true;
+	}
+	pending_approval.clear();
+	pending_confirm_token = String();
+	approval_deadline_ms = 0;
+	approval_timeout_window_ms = 0;
+	_finish_tool_round();
+	return true;
+}
+
 void LlmAgent::_run_pending_tool_calls() {
+	if (_run_parallel_tool_batch()) {
+		return;
+	}
 	while (pending_tool_index < pending_tool_calls.size()) {
 		const Variant call_value = pending_tool_calls[pending_tool_index];
 		if (call_value.get_type() != Variant::DICTIONARY) {
@@ -2801,29 +3674,38 @@ void LlmAgent::_run_pending_tool_calls() {
 		}
 		const Dictionary call = call_value;
 		const String tool_name = _resolve_tool_name(String(call.get("name", "")));
-		if (tool_name.is_empty()) {
-			// G293: an unresolvable function name used to fall through to the
-			// team-policy check and come back as `policy_denied`, which blames the
-			// wrong thing. Name the real problem instead.
-			Dictionary rejected;
-			rejected["ok"] = false;
-			rejected["code"] = "unknown_tool";
-			rejected["message"] = vformat(
-					TTR("The model called an unresolvable tool name \"%s\"; the function name must be the tool name with dots replaced by underscores (for example workspace.write -> workspace_write)."),
-					String(call.get("name", "")));
-			rejected["fix"] = "use one of the function names from the request's tools array";
-			_append_tool_result(call, rejected);
-			_observe_plan(call, rejected);
-			pending_tool_index++;
-			continue;
+		{
+			Dictionary event;
+			event["call_id"] = String(call.get("id", ""));
+			event["name"] = tool_name.is_empty() ? String(call.get("name", "")) : tool_name;
+			event["resolved"] = !tool_name.is_empty();
+			Dictionary args;
+			if (call.get("arguments", Variant()).get_type() == Variant::DICTIONARY) {
+				args = call["arguments"];
+			}
+			args = normalize_json_value(args);
+			event["args_sha256"] = args_digest(args);
+			event["args_preview"] = JSON::stringify(args, "", false).substr(0, 260);
+			_journal("tool/call", event);
 		}
-		if (!_team_allows(tool_name)) {
+		const Dictionary classification = _classify_tool_call(call);
+		{
+			Dictionary event;
+			event["call_id"] = String(call.get("id", ""));
+			event["tool"] = tool_name;
+			event["action"] = bool(classification.get("ok", false)) ? String("run") : String("deny");
+			event["source"] = String(classification.get("source", "policy"));
+			event["code"] = String(classification.get("code", "ok"));
+			_journal("tool/decision", event);
+		}
+		if (!bool(classification.get("ok", false))) {
 			Dictionary rejected;
 			rejected["ok"] = false;
-			rejected["code"] = "policy_denied";
-			const Array roles = host != nullptr ? host->chat_team_roles(chat_id) : Array();
-			rejected["roles"] = roles;
-			rejected["message"] = "tool is not allowed by the project team policy for the current role set";
+			rejected["code"] = String(classification.get("code", "policy_denied"));
+			rejected["message"] = String(classification.get("message", "tool call was rejected"));
+			if (classification.has("roles")) {
+				rejected["roles"] = classification["roles"];
+			}
 			_append_tool_result(call, rejected);
 			_observe_plan(call, rejected);
 			pending_tool_index++;
@@ -2831,16 +3713,6 @@ void LlmAgent::_run_pending_tool_calls() {
 		}
 		const String preference = _tool_preference(tool_name);
 		const bool child_write = ephemeral && !read_only_tools && host != nullptr && !host->is_tool_read_only(tool_name);
-		if (preference == "deny") {
-			Dictionary rejected;
-			rejected["ok"] = false;
-			rejected["code"] = "rejected_by_preference";
-			rejected["message"] = "tool rejected by the saved per-chat preference";
-			_append_tool_result(call, rejected);
-			_observe_plan(call, rejected);
-			pending_tool_index++;
-			continue;
-		}
 		String auto_token;
 		if (!pending_confirm_token.is_empty()) {
 			// The user (or the per-chat allow preference) already approved this
@@ -2848,6 +3720,40 @@ void LlmAgent::_run_pending_tool_calls() {
 			auto_token = pending_confirm_token;
 		} else if (preference == "allow" && !child_write) {
 			_auto_approve(call, auto_token);
+		}
+		if (host != nullptr && !ephemeral && host->has_hooks("pre-tool")) {
+			Dictionary context;
+			context["turn"] = turn_sequence;
+			context["step"] = step_count;
+			Dictionary call_info;
+			call_info["id"] = String(call.get("id", ""));
+			call_info["name"] = tool_name;
+			Dictionary args;
+			if (call.get("arguments", Variant()).get_type() == Variant::DICTIONARY) {
+				args = call["arguments"];
+			}
+			call_info["arguments"] = normalize_json_value(args);
+			context["call"] = call_info;
+			const Dictionary hook = host->run_hook_phase("pre-tool", context);
+			const Dictionary hook_context = hook.get("context", Dictionary());
+			if (!bool(hook.get("ok", false)) || bool(hook_context.get("deny", false))) {
+				Dictionary denied;
+				denied["ok"] = false;
+				denied["code"] = !bool(hook.get("ok", false)) ? String("hook_failed") : String(hook_context.get("code", "hook_denied"));
+				denied["message"] = !bool(hook.get("ok", false)) ? String(hook.get("message", "pre-tool hook failed")) : String(hook_context.get("message", "the hook denied this call"));
+				Dictionary rewrite;
+				rewrite["phase"] = "pre-tool";
+				rewrite["hooks"] = hook.get("hooks", Array());
+				rewrite["tool"] = tool_name;
+				rewrite["call_id"] = String(call.get("id", ""));
+				rewrite["action"] = "deny";
+				_journal("hook/rewrite", rewrite);
+				pending_confirm_token = String();
+				_append_tool_result(call, denied);
+				_observe_plan(call, denied);
+				pending_tool_index++;
+				continue;
+			}
 		}
 		const Dictionary result = _call_tool(call, auto_token);
 		pending_confirm_token = String();
@@ -2902,6 +3808,15 @@ void LlmAgent::_run_pending_tool_calls() {
 					uint64_t(expires_in_ms);
 			phase = PHASE_WAITING_APPROVAL;
 			status = "waiting_approval";
+			{
+				Dictionary event;
+				event["call_id"] = String(pending_approval.get("call_id", ""));
+				event["tool"] = String(pending_approval.get("tool", ""));
+				event["action"] = String(pending_approval.get("reason", ""));
+				event["expires_in_ms"] = expires_in_ms;
+				event["parent_approval"] = bool(pending_approval.get("parent_approval", false));
+				_journal("approval/asked", event);
+			}
 			revision++;
 			return;
 		}
@@ -2916,6 +3831,122 @@ void LlmAgent::_run_pending_tool_calls() {
 	approval_deadline_ms = 0;
 	approval_timeout_window_ms = 0;
 	_finish_tool_round();
+}
+
+void LlmAgent::steer(const String &p_prompt, const Array &p_images) {
+	const String prompt = p_prompt.strip_edges();
+	if (prompt.is_empty()) {
+		return;
+	}
+	Dictionary message;
+	message["role"] = "user";
+	message["content"] = prompt;
+	if (!p_images.is_empty()) {
+		message["images"] = p_images;
+	}
+	message["steering"] = true;
+	message["created_at"] = Time::get_singleton()->get_datetime_string_from_system(true);
+	std::lock_guard<std::mutex> lock(next_step_mutex);
+	const int at = next_step_queue.size();
+	const String inbox_id = "inbox_" + itos(int64_t(journal.size() + 1)) + "_" +
+			itos(int64_t(Time::get_singleton()->get_ticks_usec()));
+	message["inbox_id"] = inbox_id;
+	next_step_queue.push_back(message);
+	if (journal.is_open()) {
+		Dictionary row;
+		row["id"] = inbox_id;
+		row["text"] = prompt;
+		row["source"] = "user";
+		row["at"] = int64_t(Time::get_singleton()->get_unix_time_from_system() * 1000.0);
+		if (!p_images.is_empty()) {
+			row["attachments"] = _persist_attachments(p_images);
+		}
+		Array inserted;
+		inserted.push_back(row);
+		Dictionary payload;
+		payload["target"] = "next-step";
+		payload["start"] = at;
+		payload["removed"] = 0;
+		payload["inserted"] = inserted;
+		journal.append("agent/inbox", payload, 0, 0);
+	}
+	Dictionary event;
+	event["chars"] = prompt.length();
+	event["queued"] = next_step_queue.size();
+	_journal("user/steer", event);
+	revision++;
+}
+
+int LlmAgent::pending_steer_count() const {
+	std::lock_guard<std::mutex> lock(next_step_mutex);
+	return next_step_queue.size();
+}
+
+Array LlmAgent::pending_steer_items() const {
+	Array out;
+	std::lock_guard<std::mutex> lock(next_step_mutex);
+	for (int i = 0; i < next_step_queue.size(); i++) {
+		if (next_step_queue[i].get_type() != Variant::DICTIONARY) {
+			continue;
+		}
+		const Dictionary item = next_step_queue[i];
+		Dictionary row;
+		row["prompt"] = String(item.get("content", ""));
+		row["attachments"] = item.get("images", Array());
+		row["created_at"] = item.get("created_at", String());
+		out.push_back(row);
+	}
+	return out;
+}
+
+Dictionary LlmAgent::steer_remove(int p_index) {
+	std::lock_guard<std::mutex> lock(next_step_mutex);
+	if (p_index < 0 || p_index >= next_step_queue.size()) {
+		return ToolResult::failure("invalid_params", "steering queue index is out of range").to_dictionary();
+	}
+	const Dictionary item = next_step_queue[p_index];
+	next_step_queue.remove_at(p_index);
+	if (journal.is_open()) {
+		Dictionary payload;
+		payload["target"] = "next-step";
+		payload["start"] = p_index;
+		payload["removed"] = 1;
+		payload["inserted"] = Array();
+		journal.append("agent/inbox", payload, 0, 0);
+	}
+	Dictionary out;
+	out["ok"] = true;
+	out["prompt"] = String(item.get("content", ""));
+	out["attachments"] = item.get("images", Array());
+	out["remaining"] = next_step_queue.size();
+	return out;
+}
+
+bool LlmAgent::_claim_next_step_input() {
+	Dictionary message;
+	{
+		std::lock_guard<std::mutex> lock(next_step_mutex);
+		if (next_step_queue.is_empty()) {
+			return false;
+		}
+		message = next_step_queue[0];
+		next_step_queue.remove_at(0);
+	}
+	if (journal.is_open()) {
+		Dictionary payload;
+		payload["target"] = "next-step";
+		payload["start"] = 0;
+		payload["removed"] = 1;
+		payload["inserted"] = Array();
+		journal.append("agent/inbox", payload, 0, 0);
+	}
+	_append_message(message);
+	Dictionary event;
+	event["chars"] = String(message.get("content", "")).length();
+	event["remaining"] = pending_steer_count();
+	_journal("user/steer", event);
+	revision++;
+	return true;
 }
 
 void LlmAgent::_finish_tool_round() {
@@ -2974,6 +4005,9 @@ void LlmAgent::_finish_tool_round() {
 		revision++;
 		return;
 	}
+	if (step_count < config.max_steps) {
+		_claim_next_step_input();
+	}
 	_start_request();
 }
 
@@ -3005,6 +4039,14 @@ bool LlmAgent::_expire_pending_approval() {
 	approvals.push_back(approval_record);
 	if (host != nullptr && !ephemeral) {
 		host->chat_store_approvals(chat_id, approvals);
+	}
+	{
+		Dictionary event;
+		event["call_id"] = String(approval_record.get("call_id", ""));
+		event["tool"] = tool_name;
+		event["expired"] = true;
+		event["reason"] = String(approval_record.get("reason", ""));
+		_journal("approval/expired", event);
 	}
 
 	Dictionary expired;
@@ -3061,6 +4103,16 @@ Dictionary LlmAgent::approve(bool p_approve, const String &p_reason, bool p_reme
 	approval_record["at_ms"] = int64_t(OS::get_singleton()->get_ticks_msec());
 	const Time *time = Time::get_singleton();
 	approval_record["at_unix_ms"] = time == nullptr ? int64_t(0) : int64_t(time->get_unix_time_from_system() * 1000.0);
+	{
+		Dictionary event;
+		event["call_id"] = String(approval_record.get("call_id", ""));
+		event["tool"] = tool_name;
+		event["approved"] = p_approve;
+		event["actor"] = actor;
+		event["reason"] = String(approval_record.get("reason", ""));
+		event["remember"] = p_remember;
+		_journal("approval/decided", event);
+	}
 	approvals.push_back(approval_record);
 	if (host != nullptr && !ephemeral) {
 		host->chat_store_approvals(chat_id, approvals);
@@ -3156,6 +4208,18 @@ void LlmAgent::_finish_stream() {
 	const bool served_from_cache = cache_hit_pending;
 	cache_hit_pending = false;
 	const Array calls = accumulator.finish();
+	{
+		Dictionary attempt;
+		attempt["attempt"] = retry_count + 1;
+		attempt["model"] = _route_model(images_sent_last > 0);
+		attempt["status"] = "completed";
+		attempt["finish_reason"] = finish_reason;
+		attempt["text_chars"] = assistant_text.length();
+		attempt["think_chars"] = assistant_reasoning.length();
+		attempt["tool_calls"] = calls.size();
+		attempt["cached"] = served_from_cache;
+		_journal("assistant/attempt", attempt);
+	}
 	if (!calls.is_empty()) {
 		if (summary_only) {
 			// G293: tools were not offered, yet the provider still emitted calls.
@@ -3330,6 +4394,16 @@ void LlmAgent::_finish_stream() {
 	}
 	if (acceptance_unmet) {
 		status = "done:acceptance_unmet";
+	}
+	{
+		Dictionary event;
+		event["status"] = status;
+		event["steps"] = step_count;
+		event["tool_calls"] = tool_call_count;
+		event["prompt_tokens"] = prompt_tokens;
+		event["completion_tokens"] = completion_tokens;
+		event["acceptance"] = acceptance_ok;
+		_journal("turn/end", event);
 	}
 	// G293: the wrap-up request is a different outcome from a normal answer;
 	// the caller can tell "the model stopped on its own" from "we asked it to
@@ -3555,6 +4629,14 @@ void LlmAgent::_finish_wrap_up(const Array &p_calls) {
 	pending_user_attachments.clear();
 	phase = PHASE_DONE;
 	summary_only = false;
+	{
+		Dictionary event;
+		event["status"] = status;
+		event["steps"] = step_count;
+		event["tool_calls"] = tool_call_count;
+		event["summary"] = true;
+		_journal("turn/end", event);
+	}
 	_trace_finish(has_text ? "summary" : "summary_empty");
 }
 
@@ -3571,6 +4653,12 @@ void LlmAgent::poll() {
 			return;
 		}
 		retry_pending = false;
+		{
+			Dictionary event;
+			event["attempt"] = retry_count;
+			event["model"] = _route_model(false);
+			_journal("retry/started", event);
+		}
 		_start_request();
 		return;
 	}
@@ -3632,16 +4720,38 @@ void LlmAgent::poll() {
 		// configured fallback a retry still reuses the same model once.
 		const Array fallback_chain = _fallback_chain();
 		const int http_status = stream.get_http_status();
-		// An SSE `error` frame can arrive with HTTP 200 (many compatible
-		// gateways do this). With no assistant text or tool call committed it
-		// is still a pre-content stream failure and the documented G5 contract
-		// retries it once; keep 4xx auth/parameter failures non-retryable.
-		const bool transient_status = http_status == 0 || http_status == 408 || http_status == 429 ||
-				(http_status >= 500 && http_status <= 599) ||
-				(http_status == 200 && !stream.get_error().is_empty());
-		const bool retry_allowed = config.retry_policy == "always" ||
-				(config.retry_policy == "default" && transient_status);
-		const int retry_budget = retry_allowed ? MAX(1, fallback_chain.size()) : 0;
+		bool hook_retry = false;		if (host != nullptr && !ephemeral && host->has_hooks("request-error")) {
+			Dictionary context;
+			context["turn"] = turn_sequence;
+			context["step"] = step_count;
+			context["attempt"] = retry_count + 1;
+			context["message"] = stream.get_error();
+			context["http_status"] = http_status;
+			const Dictionary hook = host->run_hook_phase("request-error", context);
+			if (!bool(hook.get("ok", false))) {
+				Dictionary failed_event;
+				failed_event["phase"] = "request-error";
+				failed_event["message"] = String(hook.get("message", "request-error hook failed"));
+				_journal("hook/failed", failed_event);
+			} else if (bool(hook.get("changed", false))) {
+				const Dictionary hook_context = hook.get("context", Dictionary());
+				hook_retry = bool(hook_context.get("retry", false));
+				Dictionary rewrite;
+				rewrite["phase"] = "request-error";
+				rewrite["hooks"] = hook.get("hooks", Array());
+				rewrite["action"] = "retry";
+				_journal("hook/rewrite", rewrite);
+			}
+		}
+		const Dictionary decision = _retry_decision(http_status, stream.get_error(), hook_retry);
+		int retry_budget = int(decision.get("budget", 0));
+		{
+			Dictionary decision_event = decision.duplicate(true);
+			decision_event["attempt"] = retry_count + 1;
+			decision_event["reason"] = stream.get_error().substr(0, 240);
+			decision_event["hook"] = hook_retry;
+			_journal("retry/decision", decision_event);
+		}
 		if (assistant_text.is_empty() && accumulator.is_empty() && retry_count < retry_budget) {
 			retry_count++;
 			if (retry_count <= fallback_chain.size()) {
@@ -3664,12 +4774,37 @@ void LlmAgent::poll() {
 					uint64_t(1000 * retry_count);
 			retry_max = retry_budget;
 			retry_reason = stream.get_error();
+			{
+				Dictionary event;
+				event["attempt"] = retry_count;
+				event["max"] = retry_budget;
+				event["delay_ms"] = 1000 * retry_count;
+				event["reason"] = retry_reason.substr(0, 240);
+				event["fallback"] = fallback_used;
+				_journal("retry/scheduled", event);
+			}
 			revision++;
 			return;
 		}
 		phase = PHASE_FAILED;
 		last_error = stream.get_error();
 		status = "failed";
+		{
+			Dictionary attempt;
+			attempt["attempt"] = retry_count + 1;
+			attempt["model"] = _route_model(false);
+			attempt["status"] = "failed";
+			attempt["finish_reason"] = finish_reason;
+			attempt["http_status"] = http_status;
+			attempt["error"] = last_error;
+			_journal("assistant/attempt", attempt);
+			Dictionary failure;
+			failure["code"] = http_status > 0 ? "http_error" : "transport_error";
+			failure["message"] = last_error;
+			failure["http_status"] = http_status;
+			failure["attempt"] = retry_count + 1;
+			_journal("error", failure);
+		}
 		_trace_finish("failed");
 	}
 }
@@ -3762,6 +4897,14 @@ Dictionary LlmAgent::cancel() {
 	}
 	phase = PHASE_IDLE;
 	status = "cancelled";
+	{
+		Dictionary event;
+		event["status"] = "cancelled";
+		event["steps"] = step_count;
+		event["tool_calls"] = tool_call_count;
+		event["partial_text"] = bool(was_busy);
+		_journal("turn/end", event);
+	}
 	pause_requested = false;
 	paused = false;
 	paused_at_ms = 0;
@@ -3804,6 +4947,9 @@ Dictionary LlmAgent::state() const {
 	out["fallback_used"] = fallback_used;
 	out["model_routes"] = config.model_routes.duplicate();
 	out["max_steps"] = config.max_steps;
+	out["max_parallel_tool_calls"] = config.max_parallel_tool_calls;
+	out["steer_pending"] = pending_steer_count();
+	out["steer_pending_items"] = pending_steer_items();
 	out["steps_left"] = MAX(0, config.max_steps - step_count);
 	out["wind_down_steps"] = config.wind_down_steps;
 	out["summary_turn"] = config.summary_turn;
@@ -4100,7 +5246,17 @@ Array LlmAgent::resources() const {
 }
 
 Array LlmAgent::history() const {
-	return messages.duplicate();
+	// Runtime snapshots are request-time context, not conversation. Hide them
+	// from chat rendering, message editing, summaries and exported evidence;
+	// the Context panel reads them through context_info instead.
+	Array out;
+	for (int i = 0; i < messages.size(); i++) {
+		if (messages[i].get_type() == Variant::DICTIONARY && ContextBuilder::is_runtime_context(Dictionary(messages[i]))) {
+			continue;
+		}
+		out.push_back(messages[i]);
+	}
+	return out;
 }
 
 Array LlmAgent::cards() const {
@@ -4147,6 +5303,22 @@ Array LlmAgent::cards() const {
 			think["role"] = "assistant";
 			think["title"] = String::utf8("Think");
 			think["content"] = assistant_reasoning;
+			think["status"] = "streaming";
+			think["collapsed"] = true;
+			think["live"] = true;
+			cards.push_back(think);
+		} else if (assistant_text.is_empty()) {
+			// Before the first token nothing used to appear: the reader sent a
+			// message and watched an empty transcript until the turn settled.
+			// dsh keeps a running row in place from the moment the stream starts,
+			// so show the same seat with a placeholder until reasoning or text
+			// replaces it.
+			Dictionary think;
+			think["kind"] = "reasoning";
+			think["role"] = "assistant";
+			think["title"] = String::utf8("Think");
+			think["content"] = String();
+			think["placeholder"] = TTR("Waiting for the model to respond...");
 			think["status"] = "streaming";
 			think["collapsed"] = true;
 			think["live"] = true;
@@ -4208,6 +5380,8 @@ Array LlmAgent::cards() const {
 
 void LlmAgent::_clear_state() {
 	stream.cancel();
+	repeat_guard.reset();
+	loaded_tool_names.clear();
 	phase = PHASE_IDLE;
 	status = "reset";
 	revision++;
@@ -4222,6 +5396,11 @@ void LlmAgent::_clear_state() {
 	messages.clear();
 	approvals.clear();
 	context_info.clear();
+	last_runtime_context_hash = String();
+	last_runtime_context_text = String();
+	last_compaction_signature = String();
+	journal.close();
+	turn_sequence = 0;
 	resource_baselines.clear();
 	resource_after.clear();
 	resource_reverted.clear();
@@ -4298,13 +5477,173 @@ void LlmAgent::reset() {
 	}
 }
 
+void LlmAgent::_initialize_journal() {
+	if (ephemeral || host == nullptr || chat_id.is_empty()) {
+		journal.close();
+		turn_sequence = 0;
+		return;
+	}
+	String safe_chat = chat_id;
+	safe_chat = safe_chat.replace("/", "_").replace("\\", "_").replace(":", "_");
+	const String project_key = host->project_root_path().is_empty()
+			? String("global")
+			: host->project_root_path().sha256_text().substr(0, 12);
+	journal.initialize("user://agent_journal/" + project_key + "/" + safe_chat + ".jsonl", chat_id);
+	journal.set_event_listener([this](const Dictionary &p_event) {
+		if (host != nullptr) {
+			host->emit_kernel_event(p_event);
+		}
+	});
+	turn_sequence = journal.last_turn();
+	_restore_inbox_from_journal();
+}
+
+void LlmAgent::_journal(const String &p_type, const Dictionary &p_data) {
+	if (ephemeral || p_type.is_empty()) {
+		return;
+	}
+	journal.append(p_type, p_data, turn_sequence, step_count);
+}
+
+void LlmAgent::_restore_inbox_from_journal() {
+	std::lock_guard<std::mutex> lock(next_step_mutex);
+	next_step_queue.clear();
+	if (!journal.is_open()) {
+		return;
+	}
+	const Array records = journal.events(4000, 0);
+	for (int i = 0; i < records.size(); i++) {
+		if (records[i].get_type() != Variant::DICTIONARY) {
+			continue;
+		}
+		const Dictionary record = records[i];
+		if (String(record.get("type", "")) != "agent/inbox") {
+			continue;
+		}
+		const Variant payload_value = record.get("data", Variant());
+		if (payload_value.get_type() != Variant::DICTIONARY) {
+			continue;
+		}
+		const Dictionary payload = payload_value;
+		// Unknown targets are skipped rather than guessed: putting a message in
+		// the wrong queue changes when the model sees it.
+		if (String(payload.get("target", "")) != "next-step") {
+			continue;
+		}
+		const int start = CLAMP(int(payload.get("start", 0)), 0, next_step_queue.size());
+		const int removed = MAX(0, int(payload.get("removed", 0)));
+		for (int r = 0; r < removed && start < next_step_queue.size(); r++) {
+			next_step_queue.remove_at(start);
+		}
+		const Variant inserted_value = payload.get("inserted", Variant());
+		if (inserted_value.get_type() != Variant::ARRAY) {
+			continue;
+		}
+		const Array inserted = inserted_value;
+		for (int row = 0; row < inserted.size(); row++) {
+			if (inserted[row].get_type() != Variant::DICTIONARY) {
+				continue;
+			}
+			const Dictionary entry = inserted[row];
+			Dictionary message;
+			message["role"] = "user";
+			message["content"] = String(entry.get("text", ""));
+			message["steering"] = true;
+			message["inbox_id"] = String(entry.get("id", ""));
+			if (entry.has("source")) {
+				message["source"] = entry["source"];
+			}
+			if (entry.has("at")) {
+				message["inbox_at"] = entry["at"];
+			}
+			if (entry.get("attachments", Variant()).get_type() == Variant::ARRAY) {
+				const Array attachments = entry["attachments"];
+				message["images"] = journal.resolve_attachments(attachments);
+			}
+			next_step_queue.insert(start + row, message);
+		}
+	}
+}
+
+void LlmAgent::_journal_repair_notice() {
+	int repaired = 0;
+	for (int i = 0; i < messages.size(); i++) {
+		if (messages[i].get_type() != Variant::DICTIONARY) {
+			continue;
+		}
+		const Dictionary message = messages[i];
+		if (String(message.get("role", "")) != "tool") {
+			continue;
+		}
+		if (bool(message.get("recovered", false))) {
+			repaired++;
+			Dictionary event;
+			event["callId"] = String(message.get("tool_call_id", ""));
+			event["reason"] = "interrupted";
+			_journal("tool/recovered", event);
+		}
+	}
+	if (repaired > 0) {
+		Dictionary data;
+		data["results"] = repaired;
+		data["reason"] = "the previous editor session ended before these tools returned";
+		_journal("session/repair", data);
+	}
+}
+
 void LlmAgent::load_messages(const Array &p_messages, const Array &p_approvals, const String &p_chat_id) {
 	_clear_state();
 	chat_id = p_chat_id.is_empty() && host != nullptr ? host->chat_active_id() : p_chat_id;
 	messages = p_messages.duplicate(true);
 	approvals = p_approvals.duplicate(true);
 	status = messages.is_empty() ? "reset" : "restored";
+	_initialize_journal();
+	if (journal.is_open() && journal.has_user_message()) {
+		Array projected = journal.project_messages();
+		if (!projected.is_empty()) {
+			// The projection carries model content; the cache still carries
+			// crash-repair flags for tool rows written before the event log was
+			// complete. Merge those flags and record them as events so the next
+			// projection does not need the cache again.
+			for (int i = 0; i < projected.size(); i++) {
+				if (projected[i].get_type() != Variant::DICTIONARY) {
+					continue;
+				}
+				Dictionary message = projected[i];
+				if (String(message.get("role", "")) != "tool" || bool(message.get("recovered", false))) {
+					continue;
+				}
+				const String call_id = String(message.get("tool_call_id", ""));
+				for (int j = 0; j < p_messages.size(); j++) {
+					if (p_messages[j].get_type() != Variant::DICTIONARY) {
+						continue;
+					}
+					const Dictionary cached = p_messages[j];
+					if (String(cached.get("role", "")) == "tool" && String(cached.get("tool_call_id", "")) == call_id && bool(cached.get("recovered", false))) {
+						message["recovered"] = true;
+						projected[i] = message;
+						Dictionary event;
+						event["callId"] = call_id;
+						event["reason"] = "cache_repair";
+						journal.append("tool/recovered", event, 0, 0);
+						break;
+					}
+				}
+			}
+			messages = projected;
+			status = "restored";
+		}
+	} else if (journal.is_open() && !messages.is_empty()) {
+		// One-time bridge for chats that predate the full event log. After this
+		// row the journal is the projection source; ChatStore stays the UI cache.
+		Dictionary payload;
+		payload["messages"] = messages.duplicate(true);
+		payload["source"] = "chat_store";
+		journal.append("session/import", payload, 0, 0);
+	}
+	_journal_repair_notice();
 	revision++;
 }
 
 } // namespace agent
+

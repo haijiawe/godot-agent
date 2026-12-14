@@ -444,22 +444,27 @@ void ChatStore::_trim_incomplete_tail(Array &r_messages) {
 		}
 		const Dictionary message = r_messages[last];
 		const String role = _role_of(message);
-		if (role == "tool") {
-			int assistant_index = last - 1;
+		if (role == "tool" || role == "assistant") {
+			int assistant_index = last;
 			while (assistant_index >= 0 && r_messages[assistant_index].get_type() == Variant::DICTIONARY &&
 					_role_of(Dictionary(r_messages[assistant_index])) == "tool") {
 				assistant_index--;
 			}
 			if (assistant_index < 0 || r_messages[assistant_index].get_type() != Variant::DICTIONARY ||
 					_role_of(Dictionary(r_messages[assistant_index])) != "assistant") {
+				// An orphan tool message has no call to pair with; it cannot be
+				// repaired into a valid request, so drop only that message.
 				r_messages.remove_at(last);
 				continue;
 			}
 			const Dictionary assistant = r_messages[assistant_index];
 			const Variant raw_calls = assistant.get("tool_calls", Variant());
 			if (raw_calls.get_type() != Variant::ARRAY || Array(raw_calls).is_empty()) {
-				r_messages.remove_at(last);
-				continue;
+				if (role == "tool") {
+					r_messages.remove_at(last);
+					continue;
+				}
+				break;
 			}
 			const Array calls = raw_calls;
 			bool complete = true;
@@ -476,18 +481,38 @@ void ChatStore::_trim_incomplete_tail(Array &r_messages) {
 			if (complete) {
 				break;
 			}
-			while (r_messages.size() > assistant_index) {
-				r_messages.remove_at(r_messages.size() - 1);
+			// dsh closes every open call with an explicit outcome instead of
+			// deleting the assistant turn. Deleting it hides a tool that may
+			// already have mutated the project; a synthetic "outcome_unknown"
+			// keeps the request valid and tells the next model to re-check.
+			for (int c = 0; c < calls.size(); c++) {
+				if (calls[c].get_type() != Variant::DICTIONARY) {
+					continue;
+				}
+				const Dictionary call = calls[c];
+				const String call_id = String(call.get("id", ""));
+				if (call_id.is_empty() || _has_tool_result(r_messages, assistant_index, call_id)) {
+					continue;
+				}
+				const Dictionary function = call.get("function", Dictionary());
+				Dictionary repaired;
+				repaired["role"] = "tool";
+				repaired["tool_call_id"] = call_id;
+				repaired["name"] = String(function.get("name", ""));
+				Dictionary payload;
+				payload["ok"] = false;
+				payload["code"] = "outcome_unknown";
+				payload["message"] = "The previous editor session ended before this tool returned. Re-inspect the project state before retrying; the tool may have already changed files or the scene.";
+				Dictionary data;
+				data["recovered"] = true;
+				data["outcome_unknown"] = true;
+				data["call_id"] = call_id;
+				payload["data"] = data;
+				repaired["content"] = JSON::stringify(payload, "", false);
+				repaired["recovered"] = true;
+				r_messages.push_back(repaired);
 			}
-			continue;
-		}
-		if (role == "assistant") {
-			const Variant raw_calls = message.get("tool_calls", Variant());
-			if (raw_calls.get_type() == Variant::ARRAY && !Array(raw_calls).is_empty()) {
-				r_messages.remove_at(last);
-				continue;
-			}
-			break;
+			return;
 		}
 		if (role == "user") {
 			r_messages.remove_at(last);

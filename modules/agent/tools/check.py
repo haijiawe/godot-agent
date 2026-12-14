@@ -32,6 +32,7 @@ ROOT_FILES = {
     ".gitignore",
     "AGENTS.md",
     "HANDOFF.md",
+    "LICENSE.txt",
     "PATCHES.md",
     "README.md",
     "SCsub",

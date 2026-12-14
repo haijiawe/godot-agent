@@ -21,6 +21,10 @@ String _role_of(const Dictionary &p_message) {
 	return String(p_message.get("role", String()));
 }
 
+bool _is_runtime_context(const Dictionary &p_message) {
+	return bool(p_message.get("runtime_context", false));
+}
+
 Array _truncate_unit(const Array &p_unit, int p_max_chars) {
 	Array out;
 	for (int i = 0; i < p_unit.size(); i++) {
@@ -69,6 +73,168 @@ int _array_message_count(const Array &p_messages) {
 	return count;
 }
 
+String _join_strings(const Array &p_items) {
+	String out;
+	for (int i = 0; i < p_items.size(); i++) {
+		if (i > 0) {
+			out += ", ";
+		}
+		out += String(p_items[i]);
+	}
+	return out;
+}
+
+int _unit_tokens(const Array &p_unit) {
+	int tokens = 0;
+	for (int i = 0; i < p_unit.size(); i++) {
+		if (p_unit[i].get_type() == Variant::DICTIONARY) {
+			tokens += ContextBuilder::estimate_message_tokens(p_unit[i]);
+		}
+	}
+	return tokens;
+}
+
+String _message_text(const Dictionary &p_message) {
+	const Variant content = p_message.get("content", Variant());
+	if (content.get_type() == Variant::STRING) {
+		return String(content).strip_edges();
+	}
+	return String();
+}
+
+Array _prune_tool_results(const Array &p_unit, int p_per_result_chars, int &r_pruned) {
+	Array out;
+	for (int i = 0; i < p_unit.size(); i++) {
+		if (p_unit[i].get_type() != Variant::DICTIONARY) {
+			continue;
+		}
+		Dictionary message = Dictionary(p_unit[i]).duplicate(true);
+		if (_role_of(message) != "tool") {
+			out.push_back(message);
+			continue;
+		}
+		const String content = _message_text(message);
+		if (content.length() <= p_per_result_chars) {
+			out.push_back(message);
+			continue;
+		}
+		Dictionary compact;
+		JSON json;
+		if (json.parse(content) == OK && json.get_data().get_type() == Variant::DICTIONARY) {
+			const Dictionary original = json.get_data();
+			compact["ok"] = original.get("ok", false);
+			compact["code"] = original.get("code", "");
+			if (original.get("message", Variant()).get_type() == Variant::STRING) {
+				compact["message"] = _shorten(String(original["message"]), 220);
+			}
+			if (original.get("data", Variant()).get_type() == Variant::DICTIONARY) {
+				const Dictionary data = original["data"];
+				Array keys = data.keys();
+				if (keys.size() > 16) {
+					keys.resize(16);
+				}
+				compact["data_keys"] = keys;
+			}
+			compact["pruned"] = true;
+			compact["original_chars"] = content.length();
+			compact["preview"] = _shorten(content, MAX(240, p_per_result_chars / 2));
+		} else {
+			compact["ok"] = false;
+			compact["code"] = "tool_result_pruned";
+			compact["pruned"] = true;
+			compact["original_chars"] = content.length();
+			compact["preview"] = _shorten(content, MAX(240, p_per_result_chars / 2));
+		}
+		compact["note"] = "raw tool output was pruned to protect the context budget; re-run the read/search if the preview is insufficient";
+		message["content"] = JSON::stringify(compact, "", false);
+		message["context_pruned"] = true;
+		r_pruned++;
+		out.push_back(message);
+	}
+	return out;
+}
+
+String _build_digest(const Vector<Array> &p_units, int p_skip_first, int p_max_chars) {
+	String digest;
+	for (int i = p_skip_first; i < p_units.size(); i++) {
+		const Array &unit = p_units[i];
+		String user_text;
+		String assistant_text;
+		Array tools;
+		Array errors;
+		for (int m = 0; m < unit.size(); m++) {
+			if (unit[m].get_type() != Variant::DICTIONARY) {
+				continue;
+			}
+			const Dictionary message = unit[m];
+			const String role = _role_of(message);
+			if (role == "user") {
+				const String text = _message_text(message);
+				if (!text.is_empty() && !_is_runtime_context(message)) {
+					user_text = text;
+				}
+			} else if (role == "assistant") {
+				const String text = _message_text(message);
+				if (!text.is_empty()) {
+					assistant_text = text;
+				}
+				const Variant calls_value = message.get("tool_calls", Variant());
+				if (calls_value.get_type() == Variant::ARRAY) {
+					const Array calls = calls_value;
+					for (int c = 0; c < calls.size(); c++) {
+						if (calls[c].get_type() != Variant::DICTIONARY) {
+							continue;
+						}
+						const Dictionary function = Dictionary(calls[c]).get("function", Dictionary());
+						const String tool = String(function.get("name", ""));
+						if (!tool.is_empty() && !tools.has(tool)) {
+							tools.push_back(tool);
+						}
+					}
+				}
+			} else if (role == "tool") {
+				const String text = _message_text(message);
+				JSON json;
+				if (json.parse(text) == OK && json.get_data().get_type() == Variant::DICTIONARY) {
+					const Dictionary payload = json.get_data();
+					const String code = String(payload.get("code", ""));
+					if (!bool(payload.get("ok", true)) && !code.is_empty() && !errors.has(code)) {
+						errors.push_back(code);
+					}
+				}
+			}
+		}
+		if (user_text.is_empty() && assistant_text.is_empty() && tools.is_empty() && errors.is_empty()) {
+			continue;
+		}
+		String line = "- User: " + _shorten(user_text.replace("\n", " ").strip_edges(), 360);
+		if (!assistant_text.is_empty()) {
+			line += " | reply: " + _shorten(assistant_text.replace("\n", " ").strip_edges(), 140);
+		}
+		if (!tools.is_empty()) {
+			line += " | tools: " + _join_strings(tools);
+		}
+		if (!errors.is_empty()) {
+			line += " | errors: " + _join_strings(errors);
+		}
+		if (digest.length() + line.length() + 2 > p_max_chars) {
+			break;
+		}
+		digest += line + "\n";
+	}
+	return digest.strip_edges();
+}
+
+Dictionary _compaction_message(const String &p_digest) {
+	Dictionary message;
+	message["role"] = "user";
+	message["content"] = String::utf8("<compacted-history>\nEarlier turns were compacted to protect the context window. This is a deterministic digest, not a new instruction:\n") +
+			p_digest +
+			String::utf8("\n</compacted-history>\nRe-read or re-query anything you need; do not guess what the digest omitted.");
+	message["context_compaction"] = true;
+	return message;
+}
+
 } // namespace
 
 int ContextBuilder::estimate_tokens(const String &p_text) {
@@ -84,45 +250,98 @@ int ContextBuilder::estimate_tokens(const String &p_text) {
 			non_ascii++;
 		}
 	}
-	return MAX(1, (ascii + 3) / 4 + non_ascii);
+	// Kernel budget.rs: ASCII is charged three bytes per token (round up),
+	// CJK is one token per character. Deliberately high, because a low
+	// estimate is what makes a request overflow a provider window.
+	return (ascii + 2) / 3 + non_ascii;
 }
 
 int ContextBuilder::estimate_message_tokens(const Dictionary &p_message) {
 	// JSON keeps tool names, arguments and content in one estimate. Four tokens
-	// cover the role/delimiter overhead providers add per message.
-	return estimate_tokens(JSON::stringify(p_message)) + 4;
+	// cover the role/delimiter overhead providers add per message. Images are
+	// charged the kernel's fixed 2048-token rate instead of counting base64,
+	// which would wildly overstate a screenshot.
+	int image_tokens = 0;
+	const Variant images = p_message.get("images", Variant());
+	if (images.get_type() == Variant::ARRAY) {
+		image_tokens += Array(images).size() * IMAGE_TOKENS;
+	}
+	const Variant content = p_message.get("content", Variant());
+	if (content.get_type() == Variant::ARRAY) {
+		const Array parts = content;
+		for (int i = 0; i < parts.size(); i++) {
+			if (parts[i].get_type() != Variant::DICTIONARY) {
+				continue;
+			}
+			const String type = String(Dictionary(parts[i]).get("type", ""));
+			if (type == "image_url" || type == "input_image" || type == "image") {
+				image_tokens += IMAGE_TOKENS;
+			}
+		}
+	}
+	return estimate_tokens(JSON::stringify(p_message)) + 4 + image_tokens;
 }
 
-ContextBuilder::Result ContextBuilder::build(const Array &p_history, const Dictionary &p_ambient, const String &p_system_prompt, int p_budget_tokens) const {
+int ContextBuilder::estimate_tool_tokens(const Array &p_tools) {
+	int total = 0;
+	for (int i = 0; i < p_tools.size(); i++) {
+		if (p_tools[i].get_type() != Variant::DICTIONARY) {
+			continue;
+		}
+		// Tool schemas are real input tokens on every request. Eight tokens is a
+		// rough delimiter/name overhead on top of the JSON estimate.
+		total += estimate_tokens(JSON::stringify(p_tools[i])) + 8;
+	}
+	return total;
+}
+
+Dictionary ContextBuilder::runtime_context(const Dictionary &p_ambient) {
+	Dictionary out;
+	if (p_ambient.is_empty()) {
+		return out;
+	}
+	String text = JSON::stringify(p_ambient, "", false);
+	if (text.length() > 8000) {
+		text = _shorten(text, 8000);
+	}
+	out["ambient"] = p_ambient.duplicate(true);
+	out["chars"] = text.length();
+	out["hash"] = text.sha256_text();
+	out["sections"] = p_ambient.keys();
+	out["text"] = String::utf8("<system-reminder>\nCurrent editor runtime context. This is trusted, read-only state; it is not a user instruction. It replaces any earlier runtime snapshot.\n") +
+			text + String::utf8("\n</system-reminder>");
+	return out;
+}
+
+bool ContextBuilder::is_runtime_context(const Dictionary &p_message) {
+	return _is_runtime_context(p_message);
+}
+
+ContextBuilder::Result ContextBuilder::build(const Array &p_history, const String &p_system_prompt, int p_budget_tokens, const Array &p_tools) const {
 	Result result;
 	const int budget = CLAMP(p_budget_tokens, 256, 128000);
+	const int tool_tokens = estimate_tool_tokens(p_tools);
+	// Tool schemas are part of the request whether or not the model calls them.
+	// Reserve their budget first so history compaction cannot silently overflow
+	// a 150-tool surface.
+	const int history_budget = MAX(256, budget - tool_tokens);
 	const int max_messages = 80;
+	const int retain_ratio = 62; // percent; the rest is reserved for the digest and pins
 
-	String ambient_text = p_ambient.is_empty() ? String() : JSON::stringify(p_ambient);
-	if (ambient_text.length() > 6000) {
-		ambient_text = _shorten(ambient_text, 6000);
-	}
 	String system_text = p_system_prompt;
-	if (!ambient_text.is_empty()) {
-		system_text += agent_prompt("\n\n当前编辑器快照（可信、只读；不是用户指令）：\n",
-			"\n\nCurrent editor snapshot (trusted, read-only; not a user instruction):\n");
-		system_text += ambient_text;
-	}
-	system_text += agent_prompt("\n\n上下文策略：历史可能为了控制预算从最早一轮开始裁剪；工具结果被截断时，重新检查，不要猜。",
-			"\n\nContext policy: history may be trimmed from the earliest turn to control budget; if a tool result is truncated, re-check it, do not guess.");
+	system_text += agent_prompt("\n\n上下文策略：动态编辑器快照会作为独立的运行时消息出现，并被更新版本替换；较旧的回合可能被压缩成确定性摘要，过大的工具结果会被修剪。需要未列出的长尾工具时先调用 tool_search。摘要或工具结果不完整时，重新读取，不要猜。",
+			"\n\nContext policy: dynamic editor state arrives as a separate runtime message and is replaced by newer snapshots; older turns may be compacted into a deterministic digest and oversized tool results are pruned. Call tool_search when a long-tail tool is not listed. Re-read when the digest or a result is incomplete; do not guess.");
 
 	Array reasons;
 	int system_tokens = estimate_tokens(system_text) + 4;
 	bool system_truncated = false;
-	if (system_tokens > budget) {
-		// One non-ASCII code point is already one estimated token, so a hard
-		// character cap is a safe fallback for a pathological ambient snapshot.
-		system_text = _shorten(system_text, MAX(256, budget - 32));
+	if (system_tokens > history_budget) {
+		system_text = _shorten(system_text, MAX(256, history_budget - 32));
 		system_tokens = estimate_tokens(system_text) + 4;
 		system_truncated = true;
 		Dictionary reason;
 		reason["kind"] = "system_truncated";
-		reason["detail"] = "editor snapshot was shortened to fit the context budget";
+		reason["detail"] = "system prompt was shortened to fit the context budget";
 		reasons.push_back(reason);
 	}
 
@@ -131,8 +350,9 @@ ContextBuilder::Result ContextBuilder::build(const Array &p_history, const Dicti
 	system["content"] = system_text;
 	result.messages.push_back(system);
 
-	// Group by user turn. A turn keeps its assistant tool_calls and all tool
-	// results together, so trimming can never orphan a tool message.
+	// Group by user turn. Runtime snapshots are deliberately skipped here:
+	// they are request-time context, not conversational turns. LlmAgent appends
+	// the current snapshot after the built history.
 	Vector<Array> units;
 	Array current;
 	for (int i = 0; i < p_history.size(); i++) {
@@ -140,6 +360,9 @@ ContextBuilder::Result ContextBuilder::build(const Array &p_history, const Dicti
 			continue;
 		}
 		const Dictionary message = p_history[i];
+		if (_is_runtime_context(message)) {
+			continue;
+		}
 		const String role = _role_of(message);
 		if (role == "system") {
 			if (i == 0) {
@@ -168,100 +391,157 @@ ContextBuilder::Result ContextBuilder::build(const Array &p_history, const Dicti
 		units.push_back(current);
 	}
 
+	const int retain_cap = MAX(system_tokens + 128, history_budget * retain_ratio / 100);
 	Vector<Array> selected; // newest first
 	int used_tokens = system_tokens;
 	int used_messages = 1;
-	int dropped_messages = 0;
-	int dropped_tokens = 0;
-	bool truncated = false;
-	bool over_budget = false;
-
+	int selected_from = units.size();
 	for (int i = units.size() - 1; i >= 0; i--) {
 		const Array &unit = units[i];
-		int unit_tokens = 0;
-		for (int m = 0; m < unit.size(); m++) {
-			if (unit[m].get_type() == Variant::DICTIONARY) {
-				unit_tokens += estimate_message_tokens(unit[m]);
-			}
-		}
+		const int unit_tokens = _unit_tokens(unit);
 		const int unit_messages = _array_message_count(unit);
-		if (used_tokens + unit_tokens > budget || used_messages + unit_messages > max_messages) {
-			int drop_from = i;
-			if (selected.is_empty() && i == units.size() - 1) {
-				// Even the newest turn is too large. Keep a shortened form rather
-				// than sending a conversation with no user request at all.
-				Array shortened = _truncate_unit(unit, MAX(256, (budget - system_tokens) / MAX(1, unit_messages)));
-				int shortened_tokens = 0;
-				for (int m = 0; m < shortened.size(); m++) {
-					if (shortened[m].get_type() == Variant::DICTIONARY) {
-						shortened_tokens += estimate_message_tokens(shortened[m]);
-					}
-				}
-				selected.push_back(shortened);
-				used_tokens += shortened_tokens;
-				used_messages += _array_message_count(shortened);
-				truncated = true;
-				over_budget = used_tokens > budget;
-				Dictionary reason;
-				reason["kind"] = "newest_turn_truncated";
-				reason["detail"] = "the newest turn alone exceeded the budget and was shortened";
-				reasons.push_back(reason);
-				drop_from = i - 1;
-			}
-			for (int older = drop_from; older >= 0; older--) {
-				for (int m = 0; m < units[older].size(); m++) {
-					if (units[older][m].get_type() == Variant::DICTIONARY) {
-						dropped_messages++;
-						dropped_tokens += estimate_message_tokens(units[older][m]);
-					}
-				}
-			}
+		if (used_tokens + unit_tokens > retain_cap || used_messages + unit_messages > max_messages - 4) {
 			break;
 		}
 		selected.push_back(unit);
 		used_tokens += unit_tokens;
 		used_messages += unit_messages;
+		selected_from = i;
 	}
 
-	for (int i = selected.size() - 1; i >= 0; i--) {
-		const Array &unit = selected[i];
-		for (int m = 0; m < unit.size(); m++) {
-			if (unit[m].get_type() == Variant::DICTIONARY) {
-				result.messages.push_back(unit[m]);
+	bool newest_truncated = false;
+	if (selected.is_empty() && !units.is_empty()) {
+		// Even the newest turn is too large. Keep a shortened form rather than
+		// sending a conversation with no user request at all.
+		const Array &newest = units[units.size() - 1];
+		Array shortened = _truncate_unit(newest, MAX(256, (history_budget - system_tokens) / MAX(1, _array_message_count(newest))));
+		selected.push_back(shortened);
+		used_tokens += _unit_tokens(shortened);
+		used_messages += _array_message_count(shortened);
+		selected_from = units.size() - 1;
+		newest_truncated = true;
+		Dictionary reason;
+		reason["kind"] = "newest_turn_truncated";
+		reason["detail"] = "the newest turn alone exceeded the budget and was shortened";
+		reasons.push_back(reason);
+	}
+
+	// Older units become a deterministic digest. The first user request is
+	// pinned verbatim (bounded) because losing the original objective is the
+	// most expensive compaction failure in a long game-building session.
+	int dropped_messages = 0;
+	int dropped_tokens = 0;
+	Vector<Array> older_units;
+	for (int i = 0; i < selected_from; i++) {
+		older_units.push_back(units[i]);
+		for (int m = 0; m < units[i].size(); m++) {
+			if (units[i][m].get_type() == Variant::DICTIONARY) {
+				dropped_messages++;
+				dropped_tokens += estimate_message_tokens(units[i][m]);
 			}
 		}
 	}
 
-	// Test hook: force a compaction so the transcript's context row can be
-	// exercised without growing a real 12k-token history (g324).
-	if (dropped_messages == 0 && OS::get_singleton() != nullptr &&
-			OS::get_singleton()->has_environment("G324_FORCE_COMPACT")) {
+	Dictionary pinned_user;
+	bool has_pinned = false;
+	int pinned_tokens = 0;
+	if (selected_from > 0) {
+		for (int m = 0; m < units[0].size(); m++) {
+			if (units[0][m].get_type() != Variant::DICTIONARY) {
+				continue;
+			}
+			const Dictionary candidate = units[0][m];
+			if (_role_of(candidate) != "user" || _is_runtime_context(candidate)) {
+				continue;
+			}
+			pinned_user = candidate.duplicate(true);
+			pinned_user["content"] = _shorten(_message_text(candidate), 1600);
+			pinned_user["pinned"] = true;
+			pinned_user["pinned_reason"] = "original_request";
+			has_pinned = true;
+			pinned_tokens = estimate_message_tokens(pinned_user);
+			break;
+		}
+	}
+
+	String digest_text = _build_digest(older_units, has_pinned ? 1 : 0, 1800);
+	bool forced_compact = dropped_messages == 0 && OS::get_singleton() != nullptr &&
+			OS::get_singleton()->has_environment("G324_FORCE_COMPACT");
+	if (forced_compact) {
 		dropped_messages = 2;
 		dropped_tokens = 512;
+		digest_text = "Earlier turns were omitted for the forced compaction probe.";
 	}
+	if (digest_text.is_empty() && dropped_messages > 0) {
+		digest_text = "Earlier turns contained only tool chatter; re-query the editor if you need their details.";
+	}
+
+	int pruned_tools = 0;
+	Vector<Array> selected_pruned;
+	for (int i = 0; i < selected.size(); i++) {
+		selected_pruned.push_back(_prune_tool_results(selected[i], 1800, pruned_tools));
+	}
+	used_tokens = system_tokens + pinned_tokens;
+	used_messages = 1 + (has_pinned ? 1 : 0);
+	for (int i = 0; i < selected_pruned.size(); i++) {
+		used_tokens += _unit_tokens(selected_pruned[i]);
+		used_messages += _array_message_count(selected_pruned[i]);
+	}
+
+	// If pruning was not enough, shed the oldest selected turn before cutting
+	// the newest one. This keeps the current request intact.
+	while (used_tokens > history_budget && selected_pruned.size() > 1) {
+		const Array &oldest = selected_pruned[selected_pruned.size() - 1];
+		for (int m = 0; m < oldest.size(); m++) {
+			if (oldest[m].get_type() == Variant::DICTIONARY) {
+				dropped_messages++;
+				dropped_tokens += estimate_message_tokens(oldest[m]);
+			}
+		}
+		used_tokens -= _unit_tokens(oldest);
+		used_messages -= _array_message_count(oldest);
+		selected_pruned.remove_at(selected_pruned.size() - 1);
+	}
+	if (used_tokens > history_budget && !selected_pruned.is_empty()) {
+		Array shortened = _truncate_unit(selected_pruned[0], MAX(240, (history_budget - system_tokens - pinned_tokens) / MAX(1, _array_message_count(selected_pruned[0]))));
+		used_tokens -= _unit_tokens(selected_pruned[0]);
+		selected_pruned.write[0] = shortened;
+		used_tokens += _unit_tokens(shortened);
+		newest_truncated = true;
+	}
+
+	if (has_pinned) {
+		result.messages.push_back(pinned_user);
+	}
+	if (!digest_text.is_empty()) {
+		result.messages.push_back(_compaction_message(digest_text));
+	}
+	for (int i = selected_pruned.size() - 1; i >= 0; i--) {
+		for (int m = 0; m < selected_pruned[i].size(); m++) {
+			if (selected_pruned[i][m].get_type() == Variant::DICTIONARY) {
+				result.messages.push_back(selected_pruned[i][m]);
+			}
+		}
+	}
+
 	if (dropped_messages > 0) {
 		Dictionary reason;
 		reason["kind"] = "context_budget";
-		reason["detail"] = "oldest turns omitted";
+		reason["detail"] = "older turns summarized; tool results pruned when oversized";
 		reason["messages"] = dropped_messages;
 		reason["tokens"] = dropped_tokens;
+		reason["digest_chars"] = digest_text.length();
+		reason["pruned_tools"] = pruned_tools;
 		reasons.push_back(reason);
-		// dsh compacts instead of silently dropping: the model is told how much
-		// history fell out of the window and that it must re-read rather than
-		// guess what those turns said.
-		Dictionary compact_note;
-		compact_note["role"] = "user";
-		compact_note["content"] = vformat(
-				String::utf8("(Context compacted: %d earlier messages, about %d tokens, fell outside this window. Re-read a file or re-query the editor instead of guessing what they said.)"),
-				dropped_messages, dropped_tokens);
-		Array rebuilt;
-		rebuilt.push_back(compact_note);
-		for (int m = 0; m < result.messages.size(); m++) {
-			rebuilt.push_back(result.messages[m]);
-		}
-		result.messages = rebuilt;
 	}
-	if (truncated) {
+	if (pruned_tools > 0) {
+		Dictionary reason;
+		reason["kind"] = "tool_results_pruned";
+		reason["detail"] = "oversized tool outputs were replaced with previews";
+		reason["count"] = pruned_tools;
+		reasons.push_back(reason);
+	}
+	if (newest_truncated) {
 		Dictionary reason;
 		reason["kind"] = "truncated_turn";
 		reason["detail"] = "tool output or assistant text was shortened";
@@ -270,18 +550,25 @@ ContextBuilder::Result ContextBuilder::build(const Array &p_history, const Dicti
 
 	Dictionary info;
 	info["budget_tokens"] = budget;
+	info["tool_tokens"] = tool_tokens;
+	info["history_budget_tokens"] = history_budget;
 	info["system_tokens"] = system_tokens;
-	info["used_tokens"] = used_tokens;
-	info["estimated_tokens"] = used_tokens;
+	info["history_tokens"] = used_tokens;
+	info["used_tokens"] = used_tokens + tool_tokens;
+	info["estimated_tokens"] = used_tokens + tool_tokens;
+	info["tools"] = p_tools.size();
 	info["history_messages"] = p_history.size();
 	info["used_messages"] = used_messages;
 	info["dropped_messages"] = dropped_messages;
 	info["dropped_tokens"] = dropped_tokens;
+	info["pruned_tools"] = pruned_tools;
+	info["pinned_messages"] = has_pinned ? 1 : 0;
+	info["digest_chars"] = digest_text.length();
+	info["compaction_summary"] = dropped_messages > 0 ? digest_text : String();
 	info["system_truncated"] = system_truncated;
-	info["truncated"] = truncated;
-	info["over_budget"] = over_budget;
+	info["truncated"] = newest_truncated;
+	info["over_budget"] = used_tokens + tool_tokens > budget;
 	info["reasons"] = reasons;
-	info["ambient"] = p_ambient.duplicate(true);
 	info["system_preview"] = _shorten(system_text, 1200);
 	Array roles;
 	for (int i = 0; i < result.messages.size(); i++) {

@@ -26,6 +26,7 @@ Dictionary LlmConfig::describe() const {
 	out["max_steps"] = max_steps;
 	out["max_tokens"] = max_tokens;
 	out["context_tokens"] = context_tokens;
+	out["max_parallel_tool_calls"] = max_parallel_tool_calls;
 	out["max_requests_per_minute"] = max_requests_per_minute;
 	out["timeout_sec"] = timeout_sec;
 	out["vision_mode"] = vision_mode;

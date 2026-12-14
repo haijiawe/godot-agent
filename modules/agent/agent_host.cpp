@@ -534,6 +534,210 @@ void AgentHost::emit_event(const String &p_type, const Dictionary &p_data) {
 	event_file->flush();
 }
 
+void AgentHost::emit_kernel_event(const Dictionary &p_event) {
+	// The event is already durable in the session journal; this surface only
+	// carries an immutable copy to observers.
+	emit_signal("kernel_event", p_event);
+}
+
+bool AgentHost::register_hook(const String &p_name, const String &p_phase, const Callable &p_handler) {
+	const String name = p_name.strip_edges();
+	const String phase = p_phase.strip_edges();
+	if (name.is_empty() || !p_handler.is_valid()) {
+		return false;
+	}
+	if (phase != "pre-step" && phase != "request" && phase != "request-error" && phase != "pre-tool" && phase != "post-tool") {
+		return false;
+	}
+	for (int i = 0; i < hook_entries.size(); i++) {
+		if (hook_entries[i].name == name && hook_entries[i].phase == phase) {
+			hook_entries.write[i].handler = p_handler;
+			return true;
+		}
+	}
+	if (hook_entries.size() >= 64) {
+		return false;
+	}
+	HookEntry entry;
+	entry.name = name;
+	entry.phase = phase;
+	entry.handler = p_handler;
+	hook_entries.push_back(entry);
+	return true;
+}
+
+bool AgentHost::unregister_hook(const String &p_name) {
+	const String name = p_name.strip_edges();
+	bool removed = false;
+	for (int i = hook_entries.size() - 1; i >= 0; i--) {
+		if (hook_entries[i].name == name) {
+			hook_entries.remove_at(i);
+			removed = true;
+		}
+	}
+	return removed;
+}
+
+Array AgentHost::list_hooks() const {
+	Array out;
+	for (int i = 0; i < hook_entries.size(); i++) {
+		Dictionary entry;
+		entry["name"] = hook_entries[i].name;
+		entry["phase"] = hook_entries[i].phase;
+		out.push_back(entry);
+	}
+	return out;
+}
+
+bool AgentHost::has_hooks(const String &p_phase) const {
+	for (int i = 0; i < hook_entries.size(); i++) {
+		if (hook_entries[i].phase == p_phase) {
+			return true;
+		}
+	}
+	return false;
+}
+
+Dictionary AgentHost::run_hook_phase(const String &p_phase, const Dictionary &p_context) {
+	Dictionary out;
+	out["ok"] = true;
+	out["changed"] = false;
+	out["hooks"] = Array();
+	Dictionary ctx = p_context.duplicate(true);
+	ctx["phase"] = p_phase;
+	if (hook_dispatching) {
+		out["code"] = "hook_recursion";
+		out["context"] = ctx;
+		return out;
+	}
+	if (p_phase != "pre-step" && p_phase != "request" && p_phase != "request-error" && p_phase != "pre-tool" && p_phase != "post-tool") {
+		out["ok"] = false;
+		out["code"] = "hook_failed";
+		out["message"] = "unknown hook phase";
+		return out;
+	}
+
+	Array changed_hooks;
+	hook_dispatching = true;
+	for (int i = 0; i < hook_entries.size(); i++) {
+		if (hook_entries[i].phase != p_phase) {
+			continue;
+		}
+		Dictionary call_ctx = ctx.duplicate(true);
+		Variant answer_value = hook_entries[i].handler.call(call_ctx);
+		if (answer_value.get_type() == Variant::NIL) {
+			continue;
+		}
+		if (answer_value.get_type() != Variant::DICTIONARY) {
+			hook_dispatching = false;
+			out["ok"] = false;
+			out["code"] = "hook_failed";
+			out["message"] = vformat("hook \"%s\" returned a non-object answer", hook_entries[i].name);
+			out["hook"] = hook_entries[i].name;
+			out["context"] = ctx;
+			return out;
+		}
+		const Dictionary answer = answer_value;
+		const Array answer_keys = answer.keys();
+		for (int k = 0; k < answer_keys.size(); k++) {
+			const String key = String(answer_keys[k]);
+			const bool allowed = (p_phase == "pre-step" && key == "messages") ||
+					(p_phase == "request" && (key == "messages" || key == "tools")) ||
+					(p_phase == "request-error" && key == "retry") ||
+					(p_phase == "pre-tool" && (key == "deny" || key == "code" || key == "message")) ||
+					(p_phase == "post-tool" && key == "result");
+			if (!allowed) {
+				hook_dispatching = false;
+				out["ok"] = false;
+				out["code"] = "hook_failed";
+				out["message"] = vformat("hook \"%s\" returned \"%s\" outside the %s phase", hook_entries[i].name, key, p_phase);
+				out["hook"] = hook_entries[i].name;
+				out["context"] = ctx;
+				return out;
+			}
+		}
+
+		if (p_phase == "pre-step") {
+			if (answer.has("messages")) {
+				if (answer["messages"].get_type() != Variant::ARRAY) {
+					hook_dispatching = false;
+					out["ok"] = false;
+					out["code"] = "hook_failed";
+					out["message"] = "pre-step messages must be an array";
+					out["hook"] = hook_entries[i].name;
+					return out;
+				}
+				if (answer["messages"] != ctx.get("messages", Array())) {
+					ctx["messages"] = answer["messages"];
+					changed_hooks.push_back(hook_entries[i].name);
+				}
+			}
+		} else if (p_phase == "request") {
+			if (answer.has("messages")) {
+				if (answer["messages"].get_type() != Variant::ARRAY) {
+					hook_dispatching = false;
+					out["ok"] = false;
+					out["code"] = "hook_failed";
+					out["message"] = "request messages must be an array";
+					out["hook"] = hook_entries[i].name;
+					return out;
+				}
+				if (answer["messages"] != ctx.get("messages", Array())) {
+					ctx["messages"] = answer["messages"];
+					changed_hooks.push_back(hook_entries[i].name);
+				}
+			}
+			if (answer.has("tools")) {
+				if (answer["tools"].get_type() != Variant::ARRAY) {
+					hook_dispatching = false;
+					out["ok"] = false;
+					out["code"] = "hook_failed";
+					out["message"] = "request tools must be an array";
+					out["hook"] = hook_entries[i].name;
+					return out;
+				}
+				if (answer["tools"] != ctx.get("tools", Array())) {
+					ctx["tools"] = answer["tools"];
+					changed_hooks.push_back(hook_entries[i].name);
+				}
+			}
+		} else if (p_phase == "request-error") {
+			if (bool(answer.get("retry", false)) && !bool(ctx.get("retry", false))) {
+				ctx["retry"] = true;
+				changed_hooks.push_back(hook_entries[i].name);
+			}
+		} else if (p_phase == "pre-tool") {
+			if (bool(answer.get("deny", false))) {
+				ctx["deny"] = true;
+				ctx["code"] = String(answer.get("code", "hook_denied"));
+				ctx["message"] = String(answer.get("message", "the hook denied this call"));
+				changed_hooks.push_back(hook_entries[i].name);
+				break;
+			}
+		} else if (p_phase == "post-tool") {
+			if (answer.has("result")) {
+				if (answer["result"].get_type() != Variant::DICTIONARY) {
+					hook_dispatching = false;
+					out["ok"] = false;
+					out["code"] = "hook_failed";
+					out["message"] = "post-tool result must be an object";
+					out["hook"] = hook_entries[i].name;
+					return out;
+				}
+				if (answer["result"] != ctx.get("result", Dictionary())) {
+					ctx["result"] = answer["result"];
+					changed_hooks.push_back(hook_entries[i].name);
+				}
+			}
+		}
+	}
+	hook_dispatching = false;
+	out["changed"] = changed_hooks.size() > 0;
+	out["hooks"] = changed_hooks;
+	out["context"] = ctx;
+	return out;
+}
+
 Array AgentHost::get_persisted_events(uint64_t p_since_seq, int p_limit) const {
 	Array out;
 	const int limit = CLAMP(p_limit, 1, 256);
@@ -956,6 +1160,13 @@ void AgentHost::deinitialize() {
 	}
 	initialized = false;
 	_save_visual_history();
+	// Event journals are authoritative; flush every live projection into the
+	// ChatStore cache once, right before the editor goes away.
+	for (const KeyValue<String, LlmAgent *> &E : llm_agents) {
+		if (E.value != nullptr && !E.value->is_busy()) {
+			E.value->persist_cache();
+		}
+	}
 	chat_store.save();
 	if (event_file.is_valid()) {
 		event_file->flush();
@@ -2170,7 +2381,17 @@ void AgentHost::_on_process_frame() {
 	_ensure_dock();
 	if (dock != nullptr) {
 		const uint64_t llm_revision = _llm_revision_sum();
-		if ((++dock_tick % 30) == 0 && (call_count != dock_call_count || llm_revision != dock_llm_revision)) {
+		// A live stream changes every frame, but a full dock refresh is far too
+		// expensive to run at frame rate. Between tokens nothing else moves, so
+		// the transcript sat still until the turn settled. Use a short time-based
+		// interval while a model is streaming and the old coarse tick otherwise.
+		const bool streaming = llm != nullptr && llm->is_busy();
+		const uint64_t now_ms = OS::get_singleton() != nullptr ? OS::get_singleton()->get_ticks_msec() : 0;
+		const uint64_t refresh_interval_ms = streaming ? 100 : 500;
+		dock_tick++;
+		if (now_ms >= dock_last_refresh_ms + refresh_interval_ms &&
+				(call_count != dock_call_count || llm_revision != dock_llm_revision)) {
+			dock_last_refresh_ms = now_ms;
 			_refresh_dock();
 		}
 	}
@@ -2188,6 +2409,12 @@ void AgentHost::_on_process_frame() {
 }
 
 void AgentHost::_bind_methods() {
+	ADD_SIGNAL(MethodInfo("kernel_event", PropertyInfo(Variant::DICTIONARY, "event")));
+	ClassDB::bind_method(D_METHOD("register_hook", "name", "phase", "handler"), &AgentHost::register_hook);
+	ClassDB::bind_method(D_METHOD("unregister_hook", "name"), &AgentHost::unregister_hook);
+	ClassDB::bind_method(D_METHOD("list_hooks"), &AgentHost::list_hooks);
+	ClassDB::bind_method(D_METHOD("has_hooks", "phase"), &AgentHost::has_hooks);
+	ClassDB::bind_method(D_METHOD("run_hook_phase", "phase", "context"), &AgentHost::run_hook_phase, DEFVAL(Dictionary()));
 	ClassDB::bind_method(D_METHOD("call_tool", "name", "args", "dry_run", "confirm"), &AgentHost::call_tool_bind, DEFVAL(Dictionary()), DEFVAL(true), DEFVAL(false));
 	ClassDB::bind_method(D_METHOD("call_tool_ex", "session_id", "name", "args", "options"), &AgentHost::call_tool_ex, DEFVAL(Dictionary()));
 	ClassDB::bind_method(D_METHOD("create_session", "tier"), &AgentHost::create_session);
@@ -2212,6 +2439,8 @@ void AgentHost::_bind_methods() {
 	ClassDB::bind_method(D_METHOD("llm_cache_stats"), &AgentHost::llm_cache_stats);
 	ClassDB::bind_method(D_METHOD("llm_cache_clear"), &AgentHost::llm_cache_clear);
 	ClassDB::bind_method(D_METHOD("llm_ask", "prompt", "session_id", "images"), &AgentHost::llm_ask, DEFVAL(String()), DEFVAL(Array()));
+	ClassDB::bind_method(D_METHOD("llm_steer", "prompt", "session_id", "images", "chat_id"), &AgentHost::llm_steer, DEFVAL(String()), DEFVAL(Array()), DEFVAL(String()));
+	ClassDB::bind_method(D_METHOD("llm_steer_remove", "chat_id", "index"), &AgentHost::llm_steer_remove);
 	ClassDB::bind_method(D_METHOD("llm_retry"), &AgentHost::llm_retry);
 	ClassDB::bind_method(D_METHOD("llm_fork", "chat_id", "message_index", "prompt", "images"), &AgentHost::llm_fork, DEFVAL(Array()));
 	ClassDB::bind_method(D_METHOD("llm_retry_failed_tools", "chat_id"), &AgentHost::llm_retry_failed_tools, DEFVAL(String()));
@@ -2224,6 +2453,9 @@ void AgentHost::_bind_methods() {
 	ClassDB::bind_method(D_METHOD("llm_pending_approvals"), &AgentHost::llm_pending_approvals);
 	ClassDB::bind_method(D_METHOD("llm_state"), &AgentHost::llm_state);
 	ClassDB::bind_method(D_METHOD("llm_state_chat", "chat_id"), &AgentHost::llm_state_chat);
+	ClassDB::bind_method(D_METHOD("llm_journal", "limit", "chat_id"), &AgentHost::llm_journal, DEFVAL(200), DEFVAL(String()));
+	ClassDB::bind_method(D_METHOD("llm_journal_state", "chat_id"), &AgentHost::llm_journal_state, DEFVAL(String()));
+	ClassDB::bind_method(D_METHOD("llm_journal_projection", "chat_id"), &AgentHost::llm_journal_projection, DEFVAL(String()));
 	ClassDB::bind_method(D_METHOD("llm_set_chat_model", "chat_id", "model"), &AgentHost::llm_set_chat_model);
 	ClassDB::bind_method(D_METHOD("llm_set_chat_effort", "chat_id", "effort"), &AgentHost::llm_set_chat_effort);
 	ClassDB::bind_method(D_METHOD("llm_providers"), &AgentHost::llm_providers);
@@ -2264,6 +2496,7 @@ void AgentHost::_bind_methods() {
 	ClassDB::bind_method(D_METHOD("list_tools_for_role", "session_id", "role"), &AgentHost::list_tools_for_role);
 	ClassDB::bind_method(D_METHOD("list_tools_for_roles", "session_id", "roles", "read_only"), &AgentHost::list_tools_for_roles, DEFVAL(false));
 	ClassDB::bind_method(D_METHOD("is_tool_read_only", "tool"), &AgentHost::is_tool_read_only);
+	ClassDB::bind_method(D_METHOD("tool_policy", "session_id", "tool"), &AgentHost::tool_policy);
 	ClassDB::bind_method(D_METHOD("llm_subagent_spawn", "chat_id", "session_id", "task", "roles", "max_steps", "timeout_ms", "team_mode", "write_enabled", "write_tools", "write_paths", "display_task"), &AgentHost::llm_subagent_spawn, DEFVAL(Array()), DEFVAL(12), DEFVAL(300000), DEFVAL(false), DEFVAL(false), DEFVAL(Array()), DEFVAL(Array()), DEFVAL(String()));
 	ClassDB::bind_method(D_METHOD("llm_subagent_wait", "chat_id", "child_id"), &AgentHost::llm_subagent_wait);
 	ClassDB::bind_method(D_METHOD("llm_subagent_wait_for", "chat_id", "child_id", "timeout_ms"), &AgentHost::llm_subagent_wait_for, DEFVAL(0));
@@ -2305,6 +2538,7 @@ static Dictionary tool_to_dict(const ToolDef &p_def) {
 	d["dry_run"] = p_def.dry_run;
 	d["requires_confirmation"] = p_def.requires_confirmation;
 	d["async"] = p_def.async;
+	d["parallel_safe"] = p_def.parallel_safe;
 	d["editor_only"] = p_def.editor_only;
 	d["thread"] = p_def.thread;
 	Array params;
@@ -2426,6 +2660,164 @@ Array AgentHost::list_tools_for_roles(const String &p_session_id, const Array &p
 bool AgentHost::is_tool_read_only(const String &p_tool) const {
 	const ToolDef *def = registry.find(StringName(p_tool));
 	return def != nullptr && def->capability.ends_with(".read");
+}
+
+Dictionary AgentHost::tool_policy(const String &p_session_id, const String &p_tool) const {
+	Dictionary out;
+	AgentSession *session = _find_session(p_session_id);
+	const ToolDef *def = registry.find(StringName(p_tool));
+	out["exists"] = def != nullptr;
+	out["visible"] = def != nullptr && session != nullptr && _tool_visible(*session, *def);
+	if (def == nullptr || session == nullptr) {
+		out["parallel_safe"] = false;
+		return out;
+	}
+	const bool read_only = def->capability.ends_with(".read") || def->parallel_safe;
+	bool parallel = def->parallel_safe && !def->requires_confirmation;
+	// workspace.read/search can see the session staging overlay. That overlay is
+	// main-thread state, so a batch is only safe when the session has no staged
+	// files. The scheduler still keeps writes and scene mutations exclusive.
+	if (parallel && !list_staged_files(p_session_id).is_empty() &&
+			(String(p_tool) == "workspace.read" || String(p_tool) == "workspace.search")) {
+		parallel = false;
+	}
+	if (session->cancel.is_cancelled()) {
+		parallel = false;
+	}
+	out["read_only"] = read_only;
+	out["parallel_safe"] = parallel;
+	out["requires_confirmation"] = def->requires_confirmation;
+	out["thread"] = def->thread;
+	return out;
+}
+
+Dictionary AgentHost::execute_parallel_tool_body(const String &p_session_id, const String &p_tool, const Dictionary &p_args, const String &p_chat_id, const String &p_call_id) {
+	Dictionary out;
+	AgentSession *session = _find_session(p_session_id);
+	if (session == nullptr) {
+		out["prepared"] = false;
+		out["result"] = ToolResult::failure(err::NOT_FOUND, "session does not exist").to_dictionary();
+		return out;
+	}
+	const ToolDef *def = registry.find(StringName(p_tool));
+	if (def == nullptr || !_tool_visible(*session, *def)) {
+		out["prepared"] = false;
+		out["result"] = ToolResult::failure(err::NOT_VISIBLE, "tool is unknown or not visible in this session").to_dictionary();
+		return out;
+	}
+	if (!def->parallel_safe || def->requires_confirmation) {
+		out["prepared"] = false;
+		out["result"] = ToolResult::failure("not_parallel_safe", "tool did not declare a safe read-only batch").to_dictionary();
+		return out;
+	}
+	if (session->cancel.is_cancelled()) {
+		out["prepared"] = false;
+		out["result"] = ToolResult::failure(err::CANCELLED, "session is cancelled").to_dictionary();
+		return out;
+	}
+	{
+		const SandboxPolicy policy = sandbox_policy_from_settings();
+		const String engine_denial = sandbox_engine_denial(policy, String(p_tool), p_args);
+		if (!engine_denial.is_empty()) {
+			out["prepared"] = false;
+			out["result"] = ToolResult::failure("sandbox_denied", engine_denial).to_dictionary();
+			return out;
+		}
+	}
+	if (!is_full_access() && team_policy.is_loaded() && !p_chat_id.is_empty()) {
+		const Array roles = chat_team_roles(p_chat_id);
+		if (!team_policy.allows(roles, String(p_tool))) {
+			out["prepared"] = false;
+			out["result"] = ToolResult::failure(err::POLICY_DENIED, "tool is not allowed by the project team policy").to_dictionary();
+			return out;
+		}
+		String bad_path;
+		if (!team_policy.allows_args(roles, String(p_tool), p_args, bad_path)) {
+			Dictionary data;
+			data["path"] = bad_path;
+			out["prepared"] = false;
+			out["result"] = ToolResult::failure(err::POLICY_DENIED, "tool argument path is outside the project team policy", data).to_dictionary();
+			return out;
+		}
+	}
+	Dictionary validated;
+	String param;
+	String expected;
+	String got;
+	String reason;
+	if (!registry.validate_args(*def, p_args, validated, param, expected, got, reason)) {
+		Dictionary data;
+		data["param"] = param;
+		data["expected"] = expected;
+		data["got"] = got;
+		data["reason"] = reason;
+		out["prepared"] = false;
+		out["result"] = ToolResult::failure(err::INVALID_PARAMS, reason, data).to_dictionary();
+		return out;
+	}
+	if (session->cancel.is_cancelled()) {
+		out["prepared"] = false;
+		out["result"] = ToolResult::failure(err::CANCELLED, "session was cancelled before execution").to_dictionary();
+		return out;
+	}
+	const uint64_t started_us = Time::get_singleton()->get_ticks_usec();
+	const uint64_t started_ms = OS::get_singleton()->get_ticks_msec();
+	ToolContext ctx;
+	ctx.host = this;
+	ctx.session = session;
+	ctx.cancel = &session->cancel;
+	ctx.args = validated;
+	ctx.dry_run = false;
+	ctx.confirmed = false;
+	ctx.stage_writes = false;
+	ctx.call_id = p_call_id;
+	ctx.session_id = session->id;
+	ctx.chat_id = p_chat_id;
+	ctx.deadline_ms = 0;
+	const int64_t dispatch_us = int64_t(Time::get_singleton()->get_ticks_usec() - started_us);
+	ToolResult result = def->fn(ctx);
+	const int64_t elapsed_us = int64_t(Time::get_singleton()->get_ticks_usec() - started_us);
+	if (session->cancel.is_cancelled()) {
+		Dictionary data;
+		data["call_id"] = p_call_id;
+		data["reason"] = session->cancel.get_reason();
+		data["started"] = true;
+		data["completed"] = true;
+		data["result"] = result.to_dictionary();
+		result = ToolResult::failure(err::CANCELLED, "session was cancelled while the tool was running", data);
+	}
+	result.call_id = p_call_id;
+	out["prepared"] = true;
+	out["result"] = result.to_dictionary();
+	out["args"] = validated;
+	out["started_ms"] = int64_t(started_ms);
+	out["dispatch_us"] = dispatch_us;
+	out["elapsed_us"] = elapsed_us;
+	return out;
+}
+
+Dictionary AgentHost::finalize_parallel_tool_body(const String &p_session_id, const String &p_tool, const Dictionary &p_args, const Dictionary &p_outcome, const String &p_chat_id) {
+	AgentSession *session = _find_session(p_session_id);
+	const Dictionary result_dict = p_outcome.get("result", Dictionary());
+	ToolResult result;
+	result.ok = bool(result_dict.get("ok", false));
+	result.code = String(result_dict.get("code", ""));
+	result.message = String(result_dict.get("message", ""));
+	result.data = result_dict.get("data", Dictionary());
+	result.call_id = String(result_dict.get("call_id", ""));
+	result.undo_seq = uint64_t(result_dict.get("undo_seq", 0));
+	result.elapsed_ms = int64_t(result_dict.get("elapsed_ms", 0));
+	if (result_dict.get("warnings", Variant()).get_type() == Variant::ARRAY) {
+		result.warnings = result_dict["warnings"];
+	}
+	if (session == nullptr) {
+		return result.to_dictionary();
+	}
+	const Dictionary args = p_outcome.get("args", p_args);
+	_finalize_tool_call(*session, StringName(p_tool), args, result,
+			int64_t(p_outcome.get("dispatch_us", 0)), int64_t(p_outcome.get("elapsed_us", 0)),
+			uint64_t(p_outcome.get("started_ms", 0)), false, String(), p_chat_id);
+	return result.to_dictionary();
 }
 
 bool AgentHost::subagent_can_spawn(const String &p_chat_id) const {
@@ -3746,6 +4138,37 @@ Dictionary AgentHost::llm_ask(const String &p_prompt, const String &p_session_id
 	return llm->ask(p_prompt, session, false, _normalize_user_attachment_args(p_images));
 }
 
+Dictionary AgentHost::llm_steer(const String &p_prompt, const String &p_session_id, const Array &p_images, const String &p_chat_id) {
+	_ensure_active_llm();
+	LlmAgent *agent = p_chat_id.is_empty() ? llm : _llm_for_chat(p_chat_id);
+	if (agent == nullptr) {
+		return ToolResult::failure("unsupported", "LLM loop is not initialized").to_dictionary();
+	}
+	const Array images = _normalize_user_attachment_args(p_images);
+	if (!agent->is_busy()) {
+		const String session = p_session_id.is_empty() ? default_session_id : p_session_id;
+		Dictionary out = agent->ask(p_prompt, session, false, images);
+		out["queued"] = false;
+		return out;
+	}
+	agent->steer(p_prompt, images);
+	Dictionary out;
+	out["ok"] = true;
+	out["queued"] = true;
+	out["pending"] = agent->pending_steer_count();
+	out["mode"] = "next_step";
+	return out;
+}
+
+Dictionary AgentHost::llm_steer_remove(const String &p_chat_id, int p_index) {
+	_ensure_active_llm();
+	LlmAgent *agent = p_chat_id.is_empty() ? llm : _llm_for_chat(p_chat_id);
+	if (agent == nullptr) {
+		return ToolResult::failure("unsupported", "LLM loop is not initialized").to_dictionary();
+	}
+	return agent->steer_remove(p_index);
+}
+
 Dictionary AgentHost::llm_retry() {
 	_ensure_active_llm();
 	if (llm == nullptr) {
@@ -3764,14 +4187,79 @@ Dictionary AgentHost::llm_retry_tool(const String &p_call_id, const Dictionary &
 
 Dictionary AgentHost::llm_fork(const String &p_chat_id, int p_message_index, const String &p_prompt, const Array &p_images) {
 	_ensure_active_llm();
-	LlmAgent *agent = p_chat_id.is_empty() ? llm : _llm_for_chat(p_chat_id, true);
+	const String source_id = p_chat_id.is_empty() ? chat_store.active_id() : p_chat_id;
+	LlmAgent *agent = source_id.is_empty() ? llm : _llm_for_chat(source_id, true);
 	if (agent == nullptr) {
 		return ToolResult::failure("unsupported", "LLM loop is not initialized").to_dictionary();
 	}
-	Dictionary out = agent->fork(p_message_index, p_prompt, default_session_id, _normalize_user_attachment_args(p_images));
-	if (!p_chat_id.is_empty()) {
-		out["chat_id"] = p_chat_id;
+	if (agent->is_busy()) {
+		return ToolResult::failure("busy", "finish or cancel this chat before forking it").to_dictionary();
 	}
+	// The fork is a new chat with a new append-only log. The parent log is never
+	// truncated or rewritten; only the completed prefix is copied into the child.
+	const Array visible = agent->history();
+	if (p_message_index < 0 || p_message_index >= visible.size() ||
+			visible[p_message_index].get_type() != Variant::DICTIONARY) {
+		return ToolResult::failure("invalid_params", "message_index does not point to a message").to_dictionary();
+	}
+	const Dictionary source_message = visible[p_message_index];
+	if (String(source_message.get("role", "")) != "user") {
+		return ToolResult::failure("invalid_params", "message_index must point to a user message").to_dictionary();
+	}
+	String prompt = p_prompt;
+	if (prompt.strip_edges().is_empty()) {
+		const Variant content = source_message.get("content", Variant());
+		if (content.get_type() == Variant::STRING) {
+			prompt = String(content);
+		} else if (content.get_type() == Variant::ARRAY) {
+			const Array parts = content;
+			for (int i = 0; i < parts.size(); i++) {
+				if (parts[i].get_type() != Variant::DICTIONARY) {
+					continue;
+				}
+				const Dictionary part = parts[i];
+				if (String(part.get("type", "")) == "text") {
+					if (!prompt.is_empty()) {
+						prompt += "\n";
+					}
+					prompt += String(part.get("text", ""));
+				}
+			}
+		}
+	}
+	if (prompt.strip_edges().is_empty()) {
+		return ToolResult::failure("invalid_params", "prompt is empty").to_dictionary();
+	}
+	Array prefix;
+	for (int i = 0; i < p_message_index; i++) {
+		if (visible[i].get_type() == Variant::DICTIONARY) {
+			prefix.push_back(visible[i]);
+		}
+	}
+	const String source_title = chat_store.title_of(source_id);
+	const String title = vformat(TTR("Fork of %s"), source_title.is_empty() ? TTR("New Chat") : source_title);
+	const Array roles = chat_store.roles_of(source_id);
+	const String child_id = chat_store.create_chat(title, roles);
+	chat_store.set_selection(child_id, chat_store.provider_of(source_id), chat_store.model_of(source_id), chat_store.reasoning_effort_of(source_id));
+	chat_store.set_messages(child_id, prefix);
+	chat_store.set_approvals(child_id, chat_store.approvals_of(source_id));
+	chat_store.set_tool_preferences(child_id, chat_store.tool_preferences_of(source_id));
+	chat_store.set_plan_mode(child_id, chat_store.plan_mode_of(source_id));
+	chat_store.set_team_state(child_id, chat_store.team_state_of(source_id));
+	LlmAgent *child = _llm_for_chat(child_id, true);
+	if (child == nullptr) {
+		return ToolResult::failure("unsupported", "could not initialize the forked chat").to_dictionary();
+	}
+	child->note_fork(source_id, p_message_index);
+	llm = child;
+	_load_visual_history(child_id);
+	Dictionary out = child->ask(prompt, default_session_id, false, _normalize_user_attachment_args(p_images));
+	out["chat_id"] = child_id;
+	out["parent_chat_id"] = source_id;
+	out["forked"] = true;
+#ifdef TOOLS_ENABLED
+	_refresh_dock();
+#endif
 	return out;
 }
 
@@ -3906,6 +4394,39 @@ Dictionary AgentHost::llm_state_chat(const String &p_chat_id) const {
 		return ToolResult::failure("precondition_failed", "unknown chat").to_dictionary();
 	}
 	return agent->state();
+}
+
+Array AgentHost::llm_journal(int p_limit, const String &p_chat_id) const {
+	const String chat = p_chat_id.is_empty() ? chat_store.active_id() : p_chat_id;
+	LlmAgent *agent = _llm_for_chat(chat);
+	if (agent == nullptr) {
+		return Array();
+	}
+	return agent->journal_events(p_limit);
+}
+
+Dictionary AgentHost::llm_journal_state(const String &p_chat_id) const {
+	const String chat = p_chat_id.is_empty() ? chat_store.active_id() : p_chat_id;
+	LlmAgent *agent = _llm_for_chat(chat);
+	if (agent == nullptr) {
+		return ToolResult::failure("precondition_failed", "unknown chat").to_dictionary();
+	}
+	Dictionary out = agent->journal_state();
+	out["ok"] = true;
+	out["chat_id"] = chat;
+	return out;
+}
+
+Dictionary AgentHost::llm_journal_projection(const String &p_chat_id) const {
+	const String chat = p_chat_id.is_empty() ? chat_store.active_id() : p_chat_id;
+	LlmAgent *agent = _llm_for_chat(chat);
+	if (agent == nullptr) {
+		return ToolResult::failure("precondition_failed", "unknown chat").to_dictionary();
+	}
+	Dictionary out = agent->journal_projection();
+	out["ok"] = true;
+	out["chat_id"] = chat;
+	return out;
 }
 
 Dictionary AgentHost::llm_forget_preference(const String &p_tool, const String &p_chat_id) {
@@ -6425,6 +6946,9 @@ Dictionary AgentHost::llm_new_chat(const String &p_title) {
 	if (llm == nullptr) {
 		return ToolResult::failure("unsupported", "LLM loop is not initialized").to_dictionary();
 	}
+	// The old chat's event journal is authoritative; materialize its projection
+	// into the ChatStore cache before the active pointer moves.
+	llm->persist_cache();
 	Array default_roles;
 	if (!team_policy.get_default_role().is_empty()) {
 		default_roles.push_back(team_policy.get_default_role());
@@ -6444,6 +6968,10 @@ Dictionary AgentHost::llm_new_chat(const String &p_title) {
 }
 
 Dictionary AgentHost::llm_select_chat(const String &p_chat_id) {
+	_ensure_active_llm();
+	if (llm != nullptr && !llm->is_busy()) {
+		llm->persist_cache();
+	}
 	if (!chat_store.select_chat(p_chat_id)) {
 		Dictionary data;
 		data["chat_id"] = p_chat_id;
@@ -6868,6 +7396,11 @@ Dictionary AgentHost::ui_command(const Dictionary &p_params) {
 }
 
 Array AgentHost::chat_active_messages() const {
+	// The live agent projects from the event journal; ChatStore is only the
+	// cross-restart UI cache and can lag a turn that is still running.
+	if (llm != nullptr && !llm->get_chat_id().is_empty() && llm->get_chat_id() == chat_store.active_id()) {
+		return llm->history();
+	}
 	return chat_store.active_messages();
 }
 
@@ -6876,6 +7409,10 @@ Array AgentHost::chat_active_approvals() const {
 }
 
 Array AgentHost::chat_messages(const String &p_chat_id) const {
+	const String target = p_chat_id.is_empty() ? chat_store.active_id() : p_chat_id;
+	if (llm != nullptr && !llm->get_chat_id().is_empty() && llm->get_chat_id() == target) {
+		return llm->history();
+	}
 	return p_chat_id.is_empty() ? chat_store.active_messages() : chat_store.messages_of(p_chat_id);
 }
 

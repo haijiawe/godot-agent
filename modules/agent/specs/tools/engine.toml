@@ -65,6 +65,52 @@ type = "bool"
 default = true
 
 [[tool]]
+name = "engine.info"
+summary = "Read Engine, OS, display, audio, rendering and system time state from engine singletons"
+capability = "editor.read"
+tier = "T1"
+thread = "main"
+editor_only = true
+parallel_safe = true
+header = "engine/engine_tools.h"
+impl = "tool_engine_info"
+
+[[tool.params]]
+name = "section"
+type = "string"
+default = "all"
+enum = ["all", "engine", "system", "display", "audio", "render", "time"]
+
+[[tool]]
+name = "engine.monitor"
+summary = "List or read Performance monitors such as time/fps, memory/static, object/nodes and raster/total_draw_calls"
+capability = "editor.read"
+tier = "T1"
+thread = "main"
+editor_only = true
+parallel_safe = true
+header = "engine/engine_tools.h"
+impl = "tool_engine_monitor"
+
+[[tool.params]]
+name = "action"
+type = "string"
+default = "get"
+enum = ["list", "get"]
+
+[[tool.params]]
+name = "names"
+type = "array"
+default = []
+
+[[tool.params]]
+name = "limit"
+type = "int"
+default = 64
+min = 1
+max = 128
+
+[[tool]]
 name = "engine.call"
 summary = "Instantiate a ClassDB class, optionally set properties, and call one method"
 capability = "editor.control"
@@ -93,6 +139,73 @@ default = []
 [[tool.params]]
 name = "properties"
 type = "object"
+
+[[tool]]
+name = "engine.expression"
+summary = "Evaluate a GDScript expression against optional inputs and an attached object: reaches ClassDB methods, Variant built-ins and global functions that engine.call cannot express"
+capability = "editor.control"
+tier = "T3"
+thread = "main"
+dry_run = true
+editor_only = true
+header = "engine/engine_tools.h"
+impl = "tool_engine_expression"
+
+[[tool.params]]
+name = "expression"
+type = "string"
+required = true
+
+[[tool.params]]
+name = "inputs"
+type = "object"
+default = {}
+
+[[tool.params]]
+name = "base_handle"
+type = "int"
+default = 0
+
+[[tool.params]]
+name = "base_name"
+type = "string"
+default = ""
+
+[[tool.params]]
+name = "handle_objects"
+type = "bool"
+default = true
+
+[[tool]]
+name = "engine.static"
+summary = "Call a static ClassDB method without instantiating the class: reaches Geometry2D, ResourceUID and other class-level helpers"
+capability = "editor.control"
+tier = "T3"
+thread = "main"
+dry_run = true
+editor_only = true
+header = "engine/engine_tools.h"
+impl = "tool_engine_static"
+
+[[tool.params]]
+name = "class"
+type = "string"
+required = true
+
+[[tool.params]]
+name = "method"
+type = "string"
+required = true
+
+[[tool.params]]
+name = "args"
+type = "array"
+default = []
+
+[[tool.params]]
+name = "handle_objects"
+type = "bool"
+default = true
 
 [[tool]]
 name = "engine.object"

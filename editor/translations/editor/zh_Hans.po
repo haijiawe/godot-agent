@@ -29372,3 +29372,338 @@ msgstr "产物"
 msgid "+%d more"
 msgstr "还有 %d 个"
 
+
+msgid "The texture already exists: pass overwrite=true to replace it, or choose another path"
+msgstr "纹理已存在：传入 overwrite=true 覆盖，或换一个路径"
+
+msgid "Cannot write the texture: check that the project directory is writable"
+msgstr "无法写入纹理：请确认项目目录可写"
+
+msgid "The editor imports the new texture on its next frames; call resource.import_status before playtest if you need to wait for it"
+msgstr "编辑器会在接下来的帧中导入新纹理；如果必须先等导入完成，请在运行试玩前调用 resource.import_status"
+
+msgid "path extension must match format: .tres for a ready-to-play stream, .wav for a plain file"
+msgstr "路径扩展名必须与格式匹配：.tres 用于可直接播放的流，.wav 用于普通文件"
+
+msgid "The sound already exists: pass overwrite=true to replace it, or choose another path"
+msgstr "音频已存在：传入 overwrite=true 覆盖，或换一个路径"
+
+msgid "Cannot write the sound: check that the project directory is writable"
+msgstr "无法写入音频：请确认项目目录可写"
+
+msgid "Write user-facing replies, summaries, and explanations in the editor's UI language. Keep internal reasoning in the model's default language; do not translate it. Keep code identifiers, class names, node names, paths, tool names, model names, protocol fields, and error codes in English."
+msgstr "用户可见的回复、总结和解释使用编辑器界面语言。模型内部思考保持模型默认语言，不要翻译。代码标识符、类名、节点名、路径、工具名、模型名、协议字段和错误码保持英文。"
+
+msgid "The contract lists required nodes but has no main_scene to resolve them against"
+msgstr "验收契约列出了必需节点，但没有 main_scene 可用于解析"
+
+msgid "Add \"main_scene\" to .agent/acceptance.json, or drop the nodes list"
+msgstr "在 .agent/acceptance.json 中添加 \"main_scene\"，或删除 nodes 列表"
+
+msgid "The main scene %s does not exist"
+msgstr "主场景 %s 不存在"
+
+msgid "Create the scene with scene.save before adding nodes to it"
+msgstr "先使用 scene.save 创建场景，再往其中添加节点"
+
+msgid "The scene tree must contain %s, but %s has no such node"
+msgstr "场景树必须包含 %s，但 %s 没有该节点"
+
+msgid "Create it with scene.mutate (operation=create) so it exists in the scene file, not only at runtime inside _ready()"
+msgstr "使用 scene.mutate（operation=create）创建它，让它存在于场景文件中，而不只是 _ready() 运行时"
+
+msgid "No res://.agent/acceptance.json, so there is nothing to scaffold. Finish with playtest.run, or write the contract first if the user gave hard requirements."
+msgstr "没有 res://.agent/acceptance.json，无法生成脚手架。用 playtest.run 收尾；如果用户给了硬性要求，先写契约。"
+
+msgid "The contract lists no commands, so there is nothing to register. Add a \"commands\" array to res://.agent/acceptance.json if playtest must read game state."
+msgstr "契约没有列出命令，无法注册。如果试玩需要读取游戏状态，请在 res://.agent/acceptance.json 中添加 \"commands\" 数组。"
+
+msgid "The file already exists: pass overwrite=true to replace it, or write the scaffold to another path"
+msgstr "文件已存在：传入 overwrite=true 覆盖，或把脚手架写到另一个路径"
+
+msgid "Cannot write the scaffold: check that the project directory is writable"
+msgstr "无法写入脚手架：请确认项目目录可写"
+
+msgid "autoload_name must be a simple name without '/', '\\\\' or '..'; the script itself was written"
+msgstr "autoload_name 必须是不含 '/'、'\\\\' 或 '..' 的简单名称；脚本本身已写入"
+
+msgid "The autoload was set in memory but project.godot did not save; fix the save error before running the game"
+msgstr "autoload 已在内存中设置，但 project.godot 没有保存；先修复保存错误再运行游戏"
+
+msgid "Fill each handler with the real state, then call project.acceptance action=check and playtest.run"
+msgstr "把每个处理函数填上真实状态，然后调用 project.acceptance action=check 和 playtest.run"
+
+msgid "List Scenes"
+msgstr "列出场景"
+
+msgid "Search Files"
+msgstr "搜索文件"
+
+msgid "Edit File"
+msgstr "编辑文件"
+
+msgid "Read Script"
+msgstr "读取脚本"
+
+msgid "Write Script"
+msgstr "写入脚本"
+
+msgid "Edit Script"
+msgstr "编辑脚本"
+
+msgid "Search Scripts"
+msgstr "搜索脚本"
+
+msgid "Inspect Editor"
+msgstr "检查编辑器"
+
+msgid "Snapshot Editor"
+msgstr "编辑器快照"
+
+msgid "Operate Editor"
+msgstr "操作编辑器"
+
+msgid "View Editor"
+msgstr "查看编辑器"
+
+msgid "Query Resource"
+msgstr "查询资源"
+
+msgid "List Resources"
+msgstr "列出资源"
+
+msgid "Read Resource"
+msgstr "读取资源"
+
+msgid "Read Project"
+msgstr "读取项目"
+
+msgid "Query Project"
+msgstr "查询项目"
+
+msgid "Inspect Object"
+msgstr "检查对象"
+
+msgid "Query Logs"
+msgstr "查询日志"
+
+msgid "Query Fonts"
+msgstr "查询字体"
+
+msgid "List Fonts"
+msgstr "列出字体"
+
+msgid "Query Assets"
+msgstr "查询资产"
+
+msgid "Transcript detail. Click to cycle: Compact, Standard, Detailed, Verbose. Verbose shows thinking and every tool step."
+msgstr "对话详情。点击循环：紧凑、标准、详细、完整。完整模式显示思考和每个工具步骤。"
+
+msgid "Stop this run"
+msgstr "停止本次运行"
+
+msgid "Steer failed: %s: %s"
+msgstr "插话失败：%s：%s"
+
+msgid "Next step | %d steering. It joins after the current tool round."
+msgstr "下一步 | %d 条插话。会在当前工具轮结束后加入。"
+
+msgid "Send failed: %s: %s"
+msgstr "发送失败：%s：%s"
+
+msgid "Next-step queue cleared."
+msgstr "下一步队列已清空。"
+
+msgid "Next step | %d steering."
+msgstr "下一步 | %d 条插话。"
+
+msgid "Queue cleared."
+msgstr "队列已清空。"
+
+msgid "Queued | %d waiting."
+msgstr "排队中 | %d 条等待。"
+
+msgid "Editing a next-step message. Send again to put it back."
+msgstr "正在编辑下一步消息。再次发送可将其放回。"
+
+msgid "Editing a queued message. Send again to put it back."
+msgstr "正在编辑排队消息。再次发送可将其放回。"
+
+msgid "Transcript detail: compact, standard, detailed, verbose"
+msgstr "对话详情：紧凑、标准、详细、完整"
+
+msgid "\nResult\n"
+msgstr "\n结果\n"
+
+msgid "Copied"
+msgstr "已复制"
+
+msgid "Think"
+msgstr "思考"
+
+msgid "thinking"
+msgstr "思考中"
+
+msgid "Open %s in the editor"
+msgstr "在编辑器中打开 %s"
+
+msgid "Keep the successful calls and re-run only the failed ones"
+msgstr "保留成功的调用，只重新运行失败的调用"
+
+msgid "Turn failed"
+msgstr "本轮失败"
+
+msgid "Show the model's reasoning for this turn"
+msgstr "显示本轮模型的思考过程"
+
+msgid "Copy this reply"
+msgstr "复制这条回复"
+
+msgid "Stopped by you; this answer is partial"
+msgstr "你已停止；这条回答不完整"
+
+msgid "Next step"
+msgstr "下一步"
+
+msgid "%d next step"
+msgstr "下一步 %d 条"
+
+msgid "Transcript detail: %s. Click to cycle Compact, Standard, Detailed, Verbose. Verbose shows thinking and every tool step."
+msgstr "对话详情：%s。点击循环紧凑、标准、详细、完整。完整模式显示思考和每个工具步骤。"
+
+msgid "Queue this message for when the run ends"
+msgstr "本次运行结束后发送这条消息"
+
+msgid "Turn Journal | %d events | %d turns\n"
+msgstr "回合日志 | %d 个事件 | %d 个回合\n"
+
+msgid "Turn start"
+msgstr "回合开始"
+
+msgid "prompt %d chars | images %d | plan %s"
+msgstr "提示 %d 字符 | 图片 %d | 计划 %s"
+
+msgid "yes"
+msgstr "是"
+
+msgid "no"
+msgstr "否"
+
+msgid "Request"
+msgstr "请求"
+
+msgid "%s | messages %d | tools %d | ~%d tokens"
+msgstr "%s | 消息 %d | 工具 %d | 约 %d tokens"
+
+msgid "Assistant"
+msgstr "助手"
+
+msgid "%d chars | think %d | tool calls %d"
+msgstr "%d 字符 | 思考 %d | 工具调用 %d"
+
+msgid "Tool call"
+msgstr "工具调用"
+
+msgid "Tool result"
+msgstr "工具结果"
+
+msgid "%s | %s | %s | %d ms"
+msgstr "%s | %s | %s | %d 毫秒"
+
+msgid "Approval asked"
+msgstr "请求审批"
+
+msgid "%s | %s | expires %d ms"
+msgstr "%s | %s | %d 毫秒后过期"
+
+msgid "Approval decided"
+msgstr "审批结果"
+
+msgid "%s | %s | %s"
+msgstr "%s | %s | %s"
+
+msgid "approved"
+msgstr "已批准"
+
+msgid "rejected"
+msgstr "已拒绝"
+
+msgid "Retry scheduled"
+msgstr "已安排重试"
+
+msgid "Retry started"
+msgstr "重试开始"
+
+msgid "attempt %d | %d ms | %s"
+msgstr "第 %d 次尝试 | %d 毫秒 | %s"
+
+msgid "attempt %d | %s"
+msgstr "第 %d 次尝试 | %s"
+
+msgid "Runtime context"
+msgstr "运行时上下文"
+
+msgid "%d chars | %d sections"
+msgstr "%d 字符 | %d 个区段"
+
+msgid "Compacted"
+msgstr "已压缩"
+
+msgid "%d messages | %d pruned | %d pinned | digest %d chars"
+msgstr "%d 条消息 | %d 条修剪 | %d 条固定 | 摘要 %d 字符"
+
+msgid "Step end"
+msgstr "步骤结束"
+
+msgid "%s | %d/%d tokens | %d ms"
+msgstr "%s | %d/%d tokens | %d 毫秒"
+
+msgid "Turn end"
+msgstr "回合结束"
+
+msgid "%s | %d steps | %d tools"
+msgstr "%s | %d 步 | %d 个工具"
+
+msgid "Recovered"
+msgstr "已恢复"
+
+msgid "%d tool results closed as outcome_unknown"
+msgstr "%d 个工具结果以 outcome_unknown 关闭"
+
+msgid "#%d T%d.S%d | %s | %s\n"
+msgstr "#%d T%d.S%d | %s | %s\n"
+
+msgid "Turn Journal | no events persisted yet\n\n"
+msgstr "回合日志 | 尚未持久化任何事件\n\n"
+
+
+msgid "Compact"
+msgstr "紧凑"
+
+msgid "Detailed"
+msgstr "详细"
+
+msgid "Verbose"
+msgstr "完整"
+
+msgid "Context 0% | 0 files | No Scene"
+msgstr "上下文 0% | 0 个文件 | 无场景"
+
+msgid "Effort"
+msgstr "推理等级"
+
+msgid "Effort: %s"
+msgstr "推理等级：%s"
+
+msgid "Waiting for the model to respond..."
+msgstr "正在等待模型响应…"
+
+
+msgid "Minimal"
+msgstr "极简"
+
+msgid "Extra high"
+msgstr "极高"
+
+msgid "Ask again with the same prompt"
+msgstr "用相同的提示再次请求"

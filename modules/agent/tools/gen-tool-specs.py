@@ -35,7 +35,7 @@ TYPE_TO_CPP = {
 TOOL_KEYS = {
     "name", "summary", "capability", "requires", "tier", "thread",
     "undo", "dry_run", "requires_confirmation", "async", "editor_only",
-    "header", "impl", "params",
+    "parallel_safe", "header", "impl", "params",
 }
 PARAM_KEYS = {"name", "type", "required", "default", "min", "max", "description", "enum"}
 
@@ -142,8 +142,8 @@ def validate_param(tool_name: str, index: int, param: object) -> dict:
             raise SpecError(f"{where}: default must be an array of strings")
         if ptype == "array" and not isinstance(default, list):
             raise SpecError(f"{where}: default must be an array")
-        if ptype == "object":
-            raise SpecError(f"{where}: object defaults are not generated; omit default")
+        if ptype == "object" and (not isinstance(default, dict) or default):
+            raise SpecError(f"{where}: object defaults must be an empty table")
 
     has_enum = "enum" in param
     if has_enum:
@@ -206,7 +206,7 @@ def validate_tool(raw: object, capabilities: set[str]) -> dict:
     thread = raw.get("thread", "main")
     if not isinstance(thread, str) or not thread:
         raise SpecError(f"{where}: thread must be a non-empty string")
-    for key in ("undo", "dry_run", "requires_confirmation", "async", "editor_only"):
+    for key in ("undo", "dry_run", "requires_confirmation", "async", "editor_only", "parallel_safe"):
         if not isinstance(raw.get(key, False), bool):
             raise SpecError(f"{where}: {key} must be bool")
     header = raw.get("header")
@@ -240,6 +240,7 @@ def validate_tool(raw: object, capabilities: set[str]) -> dict:
         "requires_confirmation": raw.get("requires_confirmation", False),
         "async": raw.get("async", False),
         "editor_only": raw.get("editor_only", False),
+        "parallel_safe": raw.get("parallel_safe", False),
         "header": header,
         "impl": impl,
         "params": clean_params,
@@ -284,6 +285,10 @@ def default_expr(ptype: str, value: object) -> str:
         if value:
             raise SpecError("array defaults must be empty in generated ToolDef")
         return "Array()"
+    if ptype == "object":
+        if value:
+            raise SpecError("object defaults must be empty in generated ToolDef")
+        return "Dictionary()"
     raise AssertionError(ptype)
 
 
@@ -323,6 +328,8 @@ def emit(tools: list[dict]) -> str:
             requires = ", ".join(cxx_string(v) for v in tool["requires"])
             lines.append(f"\t\tdef.requires = {{ {requires} }};")
         lines.append(f"\t\tdef.tier = {cxx_string(tool['tier'])};")
+        if tool["parallel_safe"]:
+            lines.append("\t\tdef.parallel_safe = true;")
         for key in ("undo", "dry_run", "requires_confirmation", "async", "editor_only"):
             if tool[key]:
                 lines.append(f"\t\tdef.{key} = true;")
