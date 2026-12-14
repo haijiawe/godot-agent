@@ -117,9 +117,28 @@ class _Handler(BaseHTTPRequestHandler):
         messages = body.get("messages", [])
         prompt = _last_user(messages)
         has_tool_result = any(message.get("role") == "tool" for message in messages)
+        tool_rounds = sum(1 for message in messages if message.get("role") == "tool")
         CALL_SEQ += 1
 
-        if "G159_TEAM_FILE_ESCAPE" in prompt:
+        if "G159_TEAM_BUDGET" in prompt:
+            # A read-only member gets no step floor, so this one burns all 5 steps on
+            # reads and can never produce a report. The harness must be able to tell
+            # that ending apart from a finished task.
+            payload = _tool_response(
+                f"call_g159_budget_{CALL_SEQ}",
+                "workspace_read",
+                {"path": f"res://floor/f{min(tool_rounds + 1, 6)}.txt"},
+            )
+        elif "G159_TEAM_FLOOR" in prompt:
+            # A member with a write grant but a tiny step budget: it needs six reads
+            # plus a final report, i.e. more steps than the 5 the lead asked for.
+            if tool_rounds < 6:
+                payload = _tool_response(
+                    f"call_g159_floor_{CALL_SEQ}", "workspace_read", {"path": f"res://floor/f{tool_rounds + 1}.txt"}
+                )
+            else:
+                payload = _final("g159_floor_report")
+        elif "G159_TEAM_FILE_ESCAPE" in prompt:
             # Scope grants one file; the member writes another one. The write
             # must still be denied, so the fix above cannot degrade into "any
             # path passes as long as some argument names a scoped file".
@@ -202,6 +221,19 @@ REQUIRED = [
     "write_spawn_ok",
     "write_spawn_not_read_only",
     "write_spawn_write_count",
+    "write_spawn_steps_floor",
+    "write_spawn_steps_raised",
+    "floor_spawn_ok",
+    "floor_child_done",
+    "floor_child_used_over_budget",
+    "floor_child_max_steps",
+    "floor_child_report",
+    "budget_spawn_ok",
+    "budget_child_done",
+    "budget_child_steps",
+    "budget_child_max_steps",
+    "budget_child_flagged",
+    "team_report_budget_member",
     "write_child_id",
     "write_child_reached_pending",
     "write_pending_present",

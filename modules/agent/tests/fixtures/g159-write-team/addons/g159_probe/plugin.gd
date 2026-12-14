@@ -228,6 +228,11 @@ func _run() -> void:
 	_check(not bool(write_spawn.get("read_only", true)), "write_spawn_not_read_only", write_spawn)
 	_check(int(write_spawn.get("write_count", 0)) == 1, "write_spawn_write_count", write_spawn)
 	var write_started: Array = write_spawn.get("started", [])
+	# _spawn_write asks for 5 steps. A writing member needs one call per file plus a
+	# read-back, so the host raises the floor instead of letting it run out.
+	var write_member: Dictionary = write_started[0] if write_started.size() > 0 else {}
+	_check(int(write_member.get("max_steps", 0)) == 16, "write_spawn_steps_floor", write_spawn)
+	_check(bool(write_member.get("max_steps_raised", false)), "write_spawn_steps_raised", write_spawn)
 	var write_id := _first_child_id(write_started)
 	_check(not write_id.is_empty(), "write_child_id", write_spawn)
 	var pending_child := await _wait_child(host, write_id, true)
@@ -432,11 +437,47 @@ func _run() -> void:
 	_check(String(fileescape_done.get("text", "")).contains("g159_fileescape_report"),
 			"fileescape_report", fileescape_done)
 
+	# --- a writing member with a tiny step budget gets a floor ------------
+	# g296: the lead spawned members with max_steps=4 plus write scope and then had
+	# to cancel them with nothing on disk. A write grant must buy enough steps to
+	# finish, so this member needs six reads plus a report - more than the 5 asked.
+	var floor_spawn := _spawn_write(host, "engine-core", "G159_TEAM_FLOOR 小预算写成员",
+			["workspace.write"], ["res://g159_out/"])
+	_check(bool(floor_spawn.get("ok", false)), "floor_spawn_ok", floor_spawn)
+	var floor_started: Array = floor_spawn.get("started", [])
+	var floor_id := _first_child_id(floor_started)
+	var floor_done := await _wait_child(host, floor_id, false)
+	_check(not floor_done.is_empty() and String(floor_done.get("status", "")) == "done",
+			"floor_child_done", floor_done)
+	_check(int(floor_done.get("steps", 0)) > 5, "floor_child_used_over_budget", floor_done)
+	_check(int(floor_done.get("max_steps", 0)) == 16, "floor_child_max_steps", floor_done)
+	_check(String(floor_done.get("text", "")).contains("g159_floor_report"), "floor_child_report", floor_done)
+
+	# --- running out of steps must not read as "done" ---------------------
+	# A read-only member gets no floor, so this one burns all 5 steps and can only
+	# manage a wrap-up. The lead has to be able to see that difference.
+	var budget_tasks: Array = [{"role": "engine-core", "task": "G159_TEAM_BUDGET 步数耗尽"}]
+	var budget_spawn: Dictionary = host.llm_team_spawn(probe_chat_id, probe_session_id, budget_tasks, 5, 30000)
+	_check(bool(budget_spawn.get("ok", false)), "budget_spawn_ok", budget_spawn)
+	var budget_id := _first_child_id(budget_spawn.get("started", []))
+	var budget_done := await _wait_child(host, budget_id, false)
+	_check(not budget_done.is_empty() and String(budget_done.get("status", "")) == "done",
+			"budget_child_done", budget_done)
+	_check(int(budget_done.get("steps", 0)) == 5, "budget_child_steps", budget_done)
+	_check(int(budget_done.get("max_steps", 0)) == 5, "budget_child_max_steps", budget_done)
+	_check(bool(budget_done.get("budget_exhausted", false)), "budget_child_flagged", budget_done)
+
 	# --- report and UI after completion --------------------------------
 	var final_report: Dictionary = host.llm_team_report(probe_chat_id)
 	_check(bool(final_report.get("ok", false)), "team_report_ok", final_report)
 	var report_text := String(final_report.get("report", ""))
 	_check(report_text.contains("写权限") and report_text.contains("g159_write_report"), "team_report_write_member", report_text)
+	# The report must carry the same verdict, not only the per-child snapshot.
+	var report_flagged := false
+	for entry in final_report.get("members", []):
+		if bool(Dictionary(entry).get("budget_exhausted", false)):
+			report_flagged = true
+	_check(report_flagged, "team_report_budget_member", final_report.get("members", []))
 	_check(report_text.contains("g159_reject_report"), "team_report_rejected_member", report_text)
 	var report_summary: Dictionary = final_report.get("summary", {})
 	_check(int(report_summary.get("writes_pending", -1)) == 0, "team_report_no_pending_write", report_summary)

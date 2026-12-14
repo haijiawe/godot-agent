@@ -61,6 +61,11 @@ AgentHost *AgentHost::singleton = nullptr;
 
 namespace {
 
+// A writing team member that is given fewer steps than this cannot finish: one
+// step to orient, one call per file, one read-back. Team runs that asked for 4
+// ended with the member cancelled and an empty project.
+constexpr int kMinWriteChildSteps = 16;
+
 String _user_attachment_mime(const String &p_path) {
 	const String ext = p_path.get_extension().to_lower();
 	if (ext == "png") {
@@ -6232,6 +6237,14 @@ void AgentHost::_poll_one_subagent(Subagent *sub) {
 	if (phase == "done") {
 		sub->status = "done";
 		sub->error = String();
+		// G331: `done` covers two very different endings. A child that used up its
+		// steps still reaches this phase with a wrap-up paragraph, which used to be
+		// indistinguishable from a finished task.
+		const String child_status = String(state.get("status", ""));
+		if (OS::get_singleton() != nullptr && OS::get_singleton()->has_environment("AGENT_DEBUG_STEPS")) {
+			print_line(vformat("AGENT_CHILD_DONE child=%s status=%s steps=%d max=%d", sub->id, child_status, steps, sub->max_steps));
+		}
+		sub->budget_exhausted = child_status == "max_steps" || child_status == "done:summary";
 		sub->ended_ms = now_ms;
 		subagent_revision++;
 		_record_team_task_finished(sub);
@@ -6279,6 +6292,16 @@ Dictionary AgentHost::llm_subagent_spawn(const String &p_chat_id, const String &
 	}
 	if (p_max_steps < 1 || p_max_steps > 32) {
 		return ToolResult::failure(err::INVALID_PARAMS, "max_steps must be between 1 and 32").to_dictionary();
+	}
+	// A write grant paired with a tiny step budget cannot succeed: the member
+	// spends its first step orienting, then needs one call per file plus a
+	// read-back. A real team run asked for 4 steps and the member was cancelled
+	// with nothing on disk, which read like a tooling failure. A writing member
+	// gets a floor instead, and the reply says the value changed.
+	const bool steps_raised = p_write_enabled && p_max_steps < kMinWriteChildSteps;
+	const int requested_steps = p_max_steps;
+	if (steps_raised) {
+		p_max_steps = kMinWriteChildSteps;
 	}
 	if (p_timeout_ms < 5000 || p_timeout_ms > 600000) {
 		return ToolResult::failure(err::INVALID_PARAMS, "timeout_ms must be between 5000 and 600000").to_dictionary();
@@ -6517,6 +6540,11 @@ Dictionary AgentHost::llm_subagent_spawn(const String &p_chat_id, const String &
 	}
 	out["team_member"] = team_lead;
 	out["max_steps"] = p_max_steps;
+	if (steps_raised) {
+		out["max_steps_raised"] = true;
+		out["max_steps_note"] = vformat("asked for %d steps with a write grant; raised to %d because a writing member needs one call per file plus a read-back",
+				requested_steps, kMinWriteChildSteps);
+	}
 	out["timeout_ms"] = p_timeout_ms;
 	out["can_spawn"] = child_can_spawn;
 	if (!parent_budget.is_empty()) {
@@ -6566,6 +6594,10 @@ Dictionary AgentHost::llm_subagent_wait(const String &p_chat_id, const String &p
 	out["elapsed_ms"] = int64_t((sub->ended_ms != 0 ? sub->ended_ms : now_ms) - sub->started_ms);
 	if (!sub->error.is_empty()) {
 		out["error"] = sub->error;
+	}
+	if (sub->budget_exhausted) {
+		out["budget_exhausted"] = true;
+		out["budget_note"] = vformat(TTR("This member used up its %d-step budget and only wrote a wrap-up: nothing it reports may be treated as a finished task. Give the work more steps or cut it into smaller tasks."), sub->max_steps);
 	}
 	if (sub->agent != nullptr) {
 		const Dictionary state = sub->agent->state();
@@ -6771,6 +6803,9 @@ Array AgentHost::llm_subagents(const String &p_chat_id) const {
 		}
 		if (!sub->error.is_empty()) {
 			item["error"] = sub->error;
+		}
+		if (sub->budget_exhausted) {
+			item["budget_exhausted"] = true;
 		}
 		out.push_back(item);
 	}
@@ -7077,6 +7112,9 @@ Dictionary AgentHost::llm_team_report(const String &p_chat_id) const {
 		if (!error.is_empty()) {
 			item["error"] = error;
 		}
+		if (bool(child.get("budget_exhausted", false))) {
+			item["budget_exhausted"] = true;
+		}
 		members.push_back(item);
 	}
 
@@ -7108,6 +7146,10 @@ Dictionary AgentHost::llm_team_report(const String &p_chat_id) const {
 			}
 			if (!String(item.get("error", "")).is_empty()) {
 				report += TTR("Error: ") + String(item.get("error", "")) + "\n";
+			}
+			if (bool(item.get("budget_exhausted", false))) {
+				report += vformat(TTR("Step budget: used all %d steps and stopped with a wrap-up, not a finished task; give it a larger budget or a smaller task.\n"),
+						int(item.get("max_steps", 0)));
 			}
 		}
 	}

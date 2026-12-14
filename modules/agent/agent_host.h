@@ -102,6 +102,11 @@ class AgentHost : public Object {
 		int writes_approved = 0;
 		int writes_rejected = 0;
 		String last_approval_actor;
+		// G331: a child ends through the same `done` phase whether it finished its
+		// task or merely burned the step budget and produced a wrap-up paragraph.
+		// The lead cannot read that difference, so a real team run treated "ran out
+		// of steps" as "the probe task succeeded". Record it and say it out loud.
+		bool budget_exhausted = false;
 	};
 
 	struct StagedFile {
