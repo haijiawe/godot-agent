@@ -1,0 +1,428 @@
+#include "net/net_fetch.h"
+
+#include "core/io/http_client.h"
+#include "core/os/os.h"
+#include "core/tool.h"
+#include "core/variant/dictionary.h"
+#include "core/variant/variant.h"
+
+namespace agent {
+
+namespace {
+
+constexpr int MAX_REDIRECTS = 5;
+constexpr int MAX_BODY_BYTES = 4 * 1024 * 1024;
+
+struct UrlParts {
+	String scheme;
+	String host;
+	int port = 80;
+	String path;
+};
+
+bool _parse_url(const String &p_url, UrlParts &r_parts) {
+	const int scheme_end = p_url.find("://");
+	if (scheme_end <= 0) {
+		return false;
+	}
+	r_parts.scheme = p_url.substr(0, scheme_end).to_lower();
+	if (r_parts.scheme != "http" && r_parts.scheme != "https") {
+		return false;
+	}
+	const String rest = p_url.substr(scheme_end + 3);
+	const int path_start = rest.find("/");
+	const String host_port = path_start >= 0 ? rest.substr(0, path_start) : rest;
+	r_parts.path = path_start >= 0 ? rest.substr(path_start) : String("/");
+	if (host_port.is_empty()) {
+		return false;
+	}
+	// A bare `host:8080` is the common case; an IPv6 literal in brackets is not
+	// supported by this parser and is rejected rather than mis-split.
+	const int colon = host_port.rfind(":");
+	r_parts.host = colon > 0 ? host_port.substr(0, colon) : host_port;
+	r_parts.port = colon > 0 ? String(host_port.substr(colon + 1)).to_int() : (r_parts.scheme == "https" ? 443 : 80);
+	if (r_parts.host.is_empty() || r_parts.port <= 0 || r_parts.port > 65535) {
+		return false;
+	}
+	return true;
+}
+
+String _header_value(const List<String> &p_headers, const String &p_name) {
+	const String wanted = p_name.to_lower() + ":";
+	for (const String &header : p_headers) {
+		if (header.to_lower().begins_with(wanted)) {
+			return header.substr(header.find(":") + 1).strip_edges();
+		}
+	}
+	return String();
+}
+
+// One GET, no redirect handling: the caller decides whether 3xx becomes another
+// request so a redirect loop cannot hide inside this function.
+Dictionary _http_get(const String &p_url, int p_timeout_ms) {
+	Dictionary out;
+	UrlParts parts;
+	if (!_parse_url(p_url, parts)) {
+		out["error"] = "invalid";
+		return out;
+	}
+	Ref<HTTPClient> client = HTTPClient::create();
+	if (client.is_null()) {
+		out["error"] = "no client";
+		return out;
+	}
+	Ref<TLSOptions> tls;
+	if (parts.scheme == "https") {
+		tls = TLSOptions::client();
+	}
+	Error err = client->connect_to_host(parts.host, parts.port, tls);
+	if (err != OK) {
+		out["error"] = vformat("connect failed (%d)", int(err));
+		return out;
+	}
+	const uint64_t deadline = OS::get_singleton()->get_ticks_msec() + uint64_t(MAX(1000, p_timeout_ms));
+	while (client->get_status() == HTTPClient::STATUS_CONNECTING || client->get_status() == HTTPClient::STATUS_RESOLVING) {
+		client->poll();
+		if (OS::get_singleton()->get_ticks_msec() > deadline) {
+			client->close();
+			out["error"] = "connect timed out";
+			return out;
+		}
+		OS::get_singleton()->delay_usec(1000);
+	}
+	if (client->get_status() != HTTPClient::STATUS_CONNECTED) {
+		client->close();
+		out["error"] = "not connected";
+		return out;
+	}
+	PackedStringArray header_array;
+	header_array.push_back("User-Agent: godot-agent/1.0");
+	header_array.push_back("Accept: text/html,application/json,text/plain;q=0.9,*/*;q=0.5");
+	Vector<String> header_list;
+	for (int i = 0; i < header_array.size(); i++) {
+		header_list.push_back(header_array[i]);
+	}
+	err = client->request(HTTPClient::METHOD_GET, parts.path, header_list, nullptr, 0);
+	if (err != OK) {
+		client->close();
+		out["error"] = vformat("request failed (%d)", int(err));
+		return out;
+	}
+	while (client->get_status() == HTTPClient::STATUS_REQUESTING) {
+		client->poll();
+		if (OS::get_singleton()->get_ticks_msec() > deadline) {
+			client->close();
+			out["error"] = "request timed out";
+			return out;
+		}
+		OS::get_singleton()->delay_usec(1000);
+	}
+	if (client->get_status() != HTTPClient::STATUS_BODY) {
+		client->close();
+		out["error"] = "no response body";
+		return out;
+	}
+	List<String> response_headers;
+	client->get_response_headers(&response_headers);
+	const int status = client->get_response_code();
+	const String content_type = _header_value(response_headers, "Content-Type");
+	const String location = _header_value(response_headers, "Location");
+	const int64_t expected = client->get_response_body_length();
+	PackedByteArray body;
+	while (client->get_status() == HTTPClient::STATUS_BODY) {
+		client->poll();
+		const PackedByteArray chunk = client->read_response_body_chunk();
+		if (chunk.is_empty()) {
+			if (expected >= 0 && int64_t(body.size()) >= expected) {
+				break;
+			}
+			if (OS::get_singleton()->get_ticks_msec() > deadline) {
+				break;
+			}
+			OS::get_singleton()->delay_usec(1000);
+			continue;
+		}
+		body.append_array(chunk);
+		if (body.size() >= MAX_BODY_BYTES) {
+			break;
+		}
+		if (expected >= 0 && int64_t(body.size()) >= expected) {
+			break;
+		}
+		if (OS::get_singleton()->get_ticks_msec() > deadline) {
+			break;
+		}
+	}
+	client->close();
+	out["status"] = status;
+	out["content_type"] = content_type;
+	out["location"] = location;
+	out["body"] = String::utf8(reinterpret_cast<const char *>(body.ptr()), body.size());
+	out["bytes"] = int64_t(body.size());
+	return out;
+}
+
+bool _is_redirect(int p_status) {
+	return p_status == 301 || p_status == 302 || p_status == 303 || p_status == 307 || p_status == 308;
+}
+
+String _resolve_location(const String &p_current, const String &p_location) {
+	if (p_location.is_empty()) {
+		return String();
+	}
+	if (p_location.find("://") > 0) {
+		return p_location;
+	}
+	UrlParts parts;
+	if (!_parse_url(p_current, parts)) {
+		return String();
+	}
+	const String base = parts.scheme + "://" + parts.host + (parts.port == (parts.scheme == "https" ? 443 : 80) ? String() : ":" + itos(parts.port));
+	if (p_location.begins_with("/")) {
+		return base + p_location;
+	}
+	const int slash = p_current.rfind("/");
+	return (slash > 0 ? p_current.substr(0, slash + 1) : base + "/") + p_location;
+}
+
+bool _is_block_tag(const String &p_tag) {
+	static const char *const kBlocks[] = {
+		"p", "div", "li", "ul", "ol", "tr", "table", "section", "article", "header",
+		"footer", "nav", "pre", "blockquote", "dl", "dt", "dd", "h1", "h2", "h3",
+		"h4", "h5", "h6", "figure", "figcaption", "aside", "main", "form", "hr"
+	};
+	String name = p_tag;
+	if (name.begins_with("/")) {
+		name = name.substr(1);
+	}
+	const int space = name.find(" ");
+	if (space > 0) {
+		name = name.substr(0, space);
+	}
+	name = name.strip_edges().to_lower();
+	for (const char *block : kBlocks) {
+		if (name == block) {
+			return true;
+		}
+	}
+	return false;
+}
+
+String _strip_block(const String &p_text, const String &p_open, const String &p_close) {
+	String out;
+	String lower = p_text.to_lower();
+	int cursor = 0;
+	while (true) {
+		const int begin = lower.find(p_open, cursor);
+		if (begin < 0) {
+			break;
+		}
+		const int end = lower.find(p_close, begin + p_open.length());
+		if (end < 0) {
+			break;
+		}
+		out += p_text.substr(cursor, begin - cursor);
+		cursor = end + p_close.length();
+	}
+	out += p_text.substr(cursor);
+	return out;
+}
+
+} // namespace
+
+String decode_html_entities(const String &p_text) {
+	if (!p_text.contains("&")) {
+		return p_text;
+	}
+	String out;
+	out.reserve(p_text.length());
+	for (int i = 0; i < p_text.length(); i++) {
+		const char32_t c = p_text[i];
+		if (c != '&') {
+			out += c;
+			continue;
+		}
+		const int semi = p_text.find(";", i + 1);
+		if (semi < 0 || semi - i > 10) {
+			out += c;
+			continue;
+		}
+		const String name = p_text.substr(i + 1, semi - i - 1).to_lower();
+		char32_t decoded = 0;
+		bool known = true;
+		if (name == "amp") {
+			decoded = '&';
+		} else if (name == "lt") {
+			decoded = '<';
+		} else if (name == "gt") {
+			decoded = '>';
+		} else if (name == "quot") {
+			decoded = '"';
+		} else if (name == "apos") {
+			decoded = '\'';
+		} else if (name == "nbsp") {
+			decoded = ' ';
+		} else if (name == "mdash") {
+			decoded = 0x2014;
+		} else if (name == "ndash") {
+			decoded = 0x2013;
+		} else if (name == "hellip") {
+			decoded = 0x2026;
+		} else if (name == "copy") {
+			decoded = 0x00a9;
+		} else if (name.begins_with("#x")) {
+			decoded = char32_t(String(name.substr(2)).hex_to_int());
+			known = decoded != 0;
+		} else if (name.begins_with("#")) {
+			decoded = char32_t(name.substr(1).to_int());
+			known = decoded != 0;
+		} else {
+			known = false;
+		}
+		if (!known) {
+			out += c;
+			continue;
+		}
+		out += decoded;
+		i = semi;
+	}
+	return out;
+}
+
+String html_to_text(const String &p_html) {
+	String text = _strip_block(p_html, "<script", "</script>");
+	text = _strip_block(text, "<style", "</style>");
+	text = _strip_block(text, "<!--", "-->");
+	// Tags become either a line break (block level) or nothing (inline markup).
+	String stripped;
+	stripped.reserve(text.length());
+	for (int i = 0; i < text.length(); i++) {
+		const char32_t c = text[i];
+		if (c != '<') {
+			stripped += c;
+			continue;
+		}
+		const int close = text.find(">", i + 1);
+		if (close < 0) {
+			stripped += c;
+			continue;
+		}
+		const String tag = text.substr(i + 1, close - i - 1);
+		const String lower_tag = tag.to_lower();
+		if (lower_tag.begins_with("br") || _is_block_tag(tag)) {
+			stripped += '\n';
+		}
+		i = close;
+	}
+	stripped = decode_html_entities(stripped);
+
+	// Collapse the whitespace a real page carries so the model pays for content
+	// rather than for indentation.
+	String out;
+	Vector<String> lines = stripped.split("\n");
+	int blank_run = 0;
+	for (int i = 0; i < lines.size(); i++) {
+		String line = lines[i].replace("\t", " ");
+		while (line.contains("  ")) {
+			line = line.replace("  ", " ");
+		}
+		line = line.strip_edges();
+		if (line.is_empty()) {
+			blank_run++;
+			if (blank_run > 1) {
+				continue;
+			}
+		} else {
+			blank_run = 0;
+		}
+		out += line;
+		out += "\n";
+	}
+	return out.strip_edges();
+}
+
+ToolResult tool_net_fetch(ToolContext &p_ctx) {
+	const String url = String(p_ctx.args.get("url", "")).strip_edges();
+	const String format = String(p_ctx.args.get("format", "text")).strip_edges().to_lower();
+	const int max_chars = int(p_ctx.args.get("max_chars", 8000));
+	const int timeout_sec = int(p_ctx.args.get("timeout_sec", 30));
+
+	if (url.is_empty()) {
+		return ToolResult::failure("bad_args", "url is required");
+	}
+	UrlParts probe;
+	if (!_parse_url(url, probe)) {
+		return ToolResult::failure("net_invalid_url", vformat("\"%s\" is not a usable http(s) URL", url));
+	}
+
+	String current = url;
+	Dictionary response;
+	int redirects = 0;
+	while (true) {
+		response = _http_get(current, timeout_sec * 1000);
+		if (response.has("error")) {
+			Dictionary data;
+			data["url"] = url;
+			return ToolResult::failure("net_request_failed", vformat("GET %s failed: %s", current, String(response["error"])), data);
+		}
+		const int status = int(response.get("status", 0));
+		if (!_is_redirect(status)) {
+			break;
+		}
+		const String next = _resolve_location(current, String(response.get("location", "")));
+		if (next.is_empty() || redirects >= MAX_REDIRECTS) {
+			Dictionary data;
+			data["url"] = url;
+			data["status"] = status;
+			data["redirects"] = redirects;
+			return ToolResult::failure("net_redirect_limit", vformat("%s redirected too many times (last %s)", url, current), data);
+		}
+		redirects++;
+		current = next;
+	}
+
+	const int status = int(response.get("status", 0));
+	const String body = String(response.get("body", ""));
+	const int64_t bytes = int64_t(response.get("bytes", 0));
+	const String content_type = String(response.get("content_type", ""));
+	if (status >= 400) {
+		Dictionary data;
+		data["url"] = url;
+		data["final_url"] = current;
+		data["status"] = status;
+		data["content_type"] = content_type;
+		data["excerpt"] = body.substr(0, 500);
+		return ToolResult::failure("net_http_error", vformat("GET %s returned HTTP %d", current, status), data);
+	}
+
+	String text;
+	if (format == "raw") {
+		text = body;
+	} else if (format == "json") {
+		text = body;
+	} else {
+		const bool looks_html = content_type.to_lower().contains("html") || body.to_lower().strip_edges().begins_with("<!doctype") || body.to_lower().strip_edges().begins_with("<html");
+		text = looks_html ? html_to_text(body) : body;
+	}
+
+	Array warnings;
+	const String total_note = vformat("%d bytes received", bytes);
+	if (text.length() > max_chars) {
+		text = text.substr(0, max_chars) + "\n… [truncated]";
+		warnings.push_back(vformat("content truncated to %d characters; raise max_chars to read more (%s)", max_chars, total_note));
+	}
+
+	Dictionary data;
+	data["url"] = url;
+	data["final_url"] = current;
+	data["status"] = status;
+	data["content_type"] = content_type;
+	data["format"] = format;
+	data["text"] = text;
+	data["bytes"] = bytes;
+	data["redirects"] = redirects;
+	data["truncated"] = text.ends_with("[truncated]");
+	return ToolResult::success(data, warnings);
+}
+
+} // namespace agent

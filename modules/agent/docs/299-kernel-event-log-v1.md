@@ -331,3 +331,28 @@ pre-content 失败统一走 `_retry_decision()`：
 `g404_skills.py`（41 项，0 失败）在真实 headless 编辑器里搭了 9 个技能目录，覆盖：清单与排序、禁用静默、未闭合/缺描述/空目录/重名进 `skipped`、无 frontmatter 回退名、嵌套值丢 key 告警、1 MiB 截断、正文不含 frontmatter、辅助文件读取、`../..` 与绝对路径越界拒绝、未知名称与缺参数带清单、启动日志 `AGENT_SKILLS_LOADED`。
 
 `g404m_skills_model.py`（8 项，0 失败）用真实网关（`127.0.0.1:3425/v1`）验证发现链路：把内核真实 `tools/list` 原样交给模型，模型在 150+ 工具里自己选中 `skill.load`、要求清单、内核真实执行、模型再据结果答出技能名与描述。网关不可达时打印 `G404M_REAL=SKIPPED` 跳过。
+
+## 16. 网络能力：`net.fetch` 与 `net.read`
+
+上游 `crates/net`（http/tls/proxy/url/html）在这里收敛成一个只读工具，落点是 `modules/agent/net/net_fetch.*`。
+
+### 16.1 为什么加第 15 个能力位
+
+网络出口不是文件读取：一次 GET 就能把项目内容塞进查询串发出去。因此新增 `net.read`（bit 14），并**只在 `write()` 及以上授予**：严格只读运行里 `net.fetch` 既不出现在 `tools/list`，直接调用也被 `not_visible` 拒绝。`full()` 的位掩码同步改成 `(1u << 15) - 1`。
+
+### 16.2 抓取行为
+
+- 只接受 `http`/`https`，`file://`、无 scheme、缺 host、端口越界一律 `net_invalid_url`；
+- 一次请求一个连接，3xx 由调用方解析 `Location` 后重发，最多 5 跳，超过返回 `net_redirect_limit`（重定向环不会被静默跟随）；
+- `Location` 支持绝对地址、`/path` 与相对路径三种形态；
+- 正文最多 4 MiB，超时按 `timeout_sec`（5–60 秒）在 connect / request / body 三个阶段都生效；
+- HTTP ≥ 400 返回 `net_http_error`，`data` 里带 `status` 与 500 字节摘录，方便模型判断是路径错还是站点错；
+- `format`：`text` 默认把 HTML 转纯文本，`json`/`raw` 原样返回；`max_chars`（500–60000）截断并写 warning，正文末尾带 `… [truncated]`。
+
+### 16.3 HTML 转文本
+
+`html_to_text()` 先整段剔除 `<script>`/`<style>`/注释（脚本源码进上下文既浪费 token 又容易被当成指令），再把块级标签和 `<br>` 映射成换行、行内标签直接丢弃，然后解码实体（`&amp;` `&lt;` `&gt;` `&quot;` `&apos;` `&nbsp;` `&mdash;` `&ndash;` `&hellip;` `&copy;` 与 `&#NN;`/`&#xHH;`），最后折叠空白与连续空行。未知实体原样保留，不猜。
+
+### 16.4 验证
+
+`g405_net_fetch.py`（31 项，0 失败）起一个真实 `http.server`：`/doc` 的 HTML 带 script/style/注释/实体/列表/代码块，断言正文保留、脚本与样式不出现、实体解码正确；`/redirect` 断言跟随并回报 `final_url` 与 `redirects=1`；`/loop` 断言 `net_redirect_limit`；`/json` 断言 JSON 原样与 `content_type`；`/missing` 断言 404 走 `net_http_error` 且保留 `status`；`/big` 断言 `max_chars` 与截断标记；另用 `https://example.com/` 走真实 TLS 断言语义提取。第二次以 `--agent-read-only` 启动，断言 `net.fetch` 不可见、`workspace.read` 仍可见、直接调用返回 `not_visible`。

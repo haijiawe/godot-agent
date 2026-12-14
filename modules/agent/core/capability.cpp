@@ -26,6 +26,7 @@ const CapabilityInfo CAPABILITIES[] = {
 	{ Capability::TASK_WRITE, "task.write" },
 	{ Capability::MCP_READ, "mcp.read" },
 	{ Capability::MCP_WRITE, "mcp.write" },
+	{ Capability::NET_READ, "net.read" },
 };
 
 const CapabilityInfo *_find_capability(const String &p_name) {
@@ -139,6 +140,9 @@ CapabilitySet CapabilitySet::read_only() {
 CapabilitySet CapabilitySet::write() {
 	CapabilitySet s = read_only();
 	s.grant(Capability::WORKSPACE_WRITE);
+	// Network egress is granted from the write tier up: a strict read-only run
+	// must never be able to send project content out.
+	s.grant(Capability::NET_READ);
 	s.grant(Capability::SCENE_WRITE);
 	s.grant(Capability::RESOURCE_WRITE);
 	s.grant(Capability::EDITOR_CONTROL);
@@ -155,7 +159,7 @@ CapabilitySet CapabilitySet::danger() {
 
 CapabilitySet CapabilitySet::full() {
 	CapabilitySet s = danger();
-	s.bits = (1u << 14) - 1u;
+	s.bits = (1u << 15) - 1u;
 	return s;
 }
 

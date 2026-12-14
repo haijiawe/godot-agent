@@ -19,6 +19,7 @@
 #include "logs/log_tools.h"
 #include "material/material_tools.h"
 #include "material/shader_tools.h"
+#include "net/net_fetch.h"
 #include "project/project_tools.h"
 #include "resource/canvas_tools.h"
 #include "resource/resource_mutate_tools.h"
@@ -1379,6 +1380,22 @@ void register_g0_tools(ToolRegistry &r_registry) {
 			ParamSpec("overwrite", ParamType::BOOL, false).with_default(false),
 		};
 		def.fn = tool_material_mutate;
+		r_registry.add(def);
+	}
+	{
+		ToolDef def;
+		def.name = "net.fetch";
+		def.summary = "GET an http(s) URL and return readable text: HTML is reduced to plain text, JSON is passed through, redirects are followed up to 5 hops";
+		def.capability = "net.read";
+		def.tier = "T1";
+		def.thread = "main";
+		def.params = {
+			ParamSpec("url", ParamType::STRING, true),
+			ParamSpec("format", ParamType::STRING, false).with_default("text").with_description("text = HTML reduced to plain text; raw/json = body unchanged").with_enum({ "text", "raw", "json" }),
+			ParamSpec("max_chars", ParamType::INT, false).with_default(8000).with_range(500, 60000),
+			ParamSpec("timeout_sec", ParamType::INT, false).with_default(30).with_range(5, 60),
+		};
+		def.fn = tool_net_fetch;
 		r_registry.add(def);
 	}
 	{

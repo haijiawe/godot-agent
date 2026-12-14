@@ -1,0 +1,37 @@
+# One read-only network tool: fetch documentation, changelogs and API references.
+schema = 1
+
+[[tool]]
+name = "net.fetch"
+summary = "GET an http(s) URL and return readable text: HTML is reduced to plain text, JSON is passed through, redirects are followed up to 5 hops"
+capability = "net.read"
+tier = "T1"
+thread = "main"
+header = "net/net_fetch.h"
+impl = "tool_net_fetch"
+
+[[tool.params]]
+name = "url"
+type = "string"
+required = true
+
+[[tool.params]]
+name = "format"
+type = "string"
+default = "text"
+enum = ["text", "raw", "json"]
+description = "text = HTML reduced to plain text; raw/json = body unchanged"
+
+[[tool.params]]
+name = "max_chars"
+type = "int"
+default = 8000
+min = 500
+max = 60000
+
+[[tool.params]]
+name = "timeout_sec"
+type = "int"
+default = 30
+min = 5
+max = 60

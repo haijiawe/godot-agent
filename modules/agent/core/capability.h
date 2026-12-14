@@ -24,6 +24,7 @@ enum class Capability : uint32_t {
 	TASK_WRITE = 1u << 11,
 	MCP_READ = 1u << 12,
 	MCP_WRITE = 1u << 13,
+	NET_READ = 1u << 14,
 };
 
 struct CapabilitySet {
