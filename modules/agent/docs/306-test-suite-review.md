@@ -90,6 +90,37 @@ font.variant
 - `g161_game_team`、`g167_team_writes`、`g168_tool_gaps` 虽然 `main()` 返回 0，但内部靠 `raise RuntimeError` 表达失败，退出码会变成 1。不是"只打印不失败"。
 - 本轮改写的 `c6` 与 `g168` 断言不是"放宽到能过"：`c6` 从"等于固定数"改成"三层严格包含 + 每层真的新增 + 高危工具只在对应层"，比原断言更严；`g168` 从"等于旧数字"改成"shared ⊆ allow、tool_count == allow_count > shared_count"，仍会拦住政策表错位。
 
+## 已实施（P1-1 / P1-3 / P2-1 / P2-2 / P2-3 部分）
+
+**runner**：新增 `tests/run_all.py`。它不靠注册表——每个探针先被问一次 `--help`，探针自己声明了 `--exe` 才传，所以 `g103_tools` 这类 unittest 入口不会再被参数打死（该文件也补了接受并忽略 `--exe`）。
+
+```
+python tests/run_all.py                       # 全量，-j 默认 min(8, CPU)
+python tests/run_all.py --filter '^g4'        # 按名字正则
+python tests/run_all.py --shard 1/4           # 分片，CI 可以并行
+python tests/run_all.py --fast                # 便宜档：有 timings.json 时按实测时长，否则退化为"不启动引擎"
+python tests/run_all.py --no-isolate          # 复现"共享用户目录"下的行为
+```
+
+输出 `RUN_PASS=` / `RUN_FAIL=名字 code=.. :: 第一条错误`，末尾 `RUN_SUMMARY=<通过>/<总数> failed=<n>` 与按名排序的红名单，`--report` 出 JSON，`--record-timings` 写 `tests/timings.json` 供 `--fast` 用。
+
+**隔离**：runner 默认给每个探针一份临时 `APPDATA` / `LOCALAPPDATA` / `XDG_*`，跑完删掉。实测一轮 `c6_game` + `g168_tool_gaps` 前后，真实 `app_userdata` 目录数 149 → 149，没有新增。`g400_agent_kernel` 在隔离下从"必红"变为 `RUN_PASS`（100 s）。
+
+**c6 单跑**：`--case` 少于三个时打印 `C6_TIERS=unchecked partial=n/3`，默认 exit 1，只有显式 `--allow-partial` 才接受；顺带删掉 `if "--editor" in cmd` 与恒空的 `write - read_only - danger` 两处死代码。实测：`--case read_only` → `C6_SUMMARY=0/1` exit 1；加 `--allow-partial` → `1/1` exit 0；全量仍 `3/3`。
+
+**g400 fork**：断言改成 cap 语义（`chats_before >= 100` 时期望 100，否则 `+1`），并新增 `fork_chat_listed` 确认新 chat 真的进了列表。此前它是"存储满了就永远红"，与产品对错无关。
+
+**g0 p50**：阈值改为 `G0_PATCH_P50_CAP_MS`（默认 30），失败文案里同时给出实测值、上限和"受机器负载影响"的说明，红的时候能复核是什么口径。
+
+## 仍待处理
+
+- **全量基线没跑完**：第一次全量扫描在 250 个探针里跑到 136 个时被叫停（并发太高，机器受不了），其中 84 过 / 52 红。抽验两个红项（`g148_team_policy`、`g145_llm_cache`）在共享目录下同样红，**是真红不是隔离副作用**；`g148` 的失败项是 `default_session_denied` 现在返回 `confirmation_required`——审批语义早就变了，探针还在按旧语义断言。
+- runner 的 `-j` 默认已改成 1：每个探针都是一个完整的编辑器进程，并发 6 个会把正在用的机器拖死。要并行请显式 `-j 2`。
+- `app_userdata` 下的历史残骸（11 个 `Null Signal G101 Test g101-game-*` 等）没删——删除属于不可逆操作，要单独确认。
+- P1-4 的 19 个工具仍未覆盖。
+- `g400` 的 40+ 条 `Parse JSON failed` 噪音未定位。
+- CI 还没有 job 跑这个 runner（需要先有可用的构建产物）。
+
 ## 建议的修复顺序
 
 1. **先能看见**：写 `tests/run_all.py`（`--exe`、`--filter`、`-j`、`--fast`），统一按探针自报的 `*_RESULT=PASS` / `*_FAILURES=0` / `*_PASS=<name>` 判定，聚合退出码，输出一份"红名单"。这是后面所有工作的前提。

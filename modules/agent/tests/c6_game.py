@@ -78,9 +78,8 @@ def decode(data: bytes) -> str:
 
 def run_case(exe: Path, name: str, flags: tuple[str, ...], tier: str, keep: bool, timeout: float) -> str:
     tmp, project = copy_project()
+    # No --editor by construction: the whole point is that this is a game process.
     cmd = [str(exe), "--headless", "--path", str(project), *flags, "res://c6_game.tscn"]
-    if "--editor" in cmd:
-        raise AssertionError("C6 must launch without --editor")
     try:
         completed = subprocess.run(cmd, cwd=project, capture_output=True, timeout=timeout)
         output = decode(completed.stdout) + decode(completed.stderr)
@@ -129,6 +128,11 @@ def main() -> int:
     parser.add_argument("--exe", type=Path, default=DEFAULT_EXE)
     parser.add_argument("--case", choices=[case[0] for case in CASES], action="append")
     parser.add_argument("--keep", action="store_true")
+    parser.add_argument(
+        "--allow-partial",
+        action="store_true",
+        help="accept a green exit code without the tier nesting check (single-case iteration)",
+    )
     parser.add_argument("--timeout", type=float, default=90.0)
     args = parser.parse_args()
 
@@ -145,12 +149,25 @@ def main() -> int:
             passed += 1
         except Exception as exc:  # noqa: BLE001 - driver reports every case
             print(f"C6_CASE_FAIL={name}: {exc}", file=sys.stderr)
-    if len(seen) == len(CASES):
+    partial = len(seen) != len(CASES)
+    if not partial:
         try:
             check_tiers(seen)
         except AssertionError as exc:
             print(f"C6_CASE_FAIL=tiers: {exc}", file=sys.stderr)
             passed = min(passed, len(selected) - 1)
+    else:
+        # The nesting invariant is the reason this probe exists; a subset run
+        # cannot check it, so it must not look like a pass.
+        print(f"C6_TIERS=unchecked partial={len(seen)}/{len(CASES)}")
+        if args.allow_partial:
+            print("C6_PARTIAL=accepted")
+        else:
+            print(
+                "C6_PARTIAL=refused (run all three cases, or pass --allow-partial)",
+                file=sys.stderr,
+            )
+            passed = 0
     print(f"C6_SUMMARY={passed}/{len(selected)}")
     return 0 if passed == len(selected) else 1
 
@@ -170,8 +187,6 @@ def check_tiers(seen: dict[str, set[str]]) -> None:
     for name in ("workspace.apply_patch",):
         assert name not in read_only, f"{name} must stay hidden at read-only"
         assert name in write, f"{name} must be visible at write"
-    missing = sorted(write - read_only - danger)
-    assert not missing, missing
 
 
 if __name__ == "__main__":

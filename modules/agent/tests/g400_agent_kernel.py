@@ -642,7 +642,17 @@ func _run_fork(host) -> void:
 	var child_id := String(forked.get("chat_id", ""))
 	_check(not child_id.is_empty() and child_id != parent_id, "fork_new_chat", forked)
 	var chats_after: Array = host.llm_chats().get("chats", [])
-	_check(chats_after.size() == chats_before.size() + 1, "fork_chat_count", chats_after.size())
+	# chat_store keeps at most kMaxChats chats (100) and evicts the oldest, so a
+	# full store cannot grow: the fork still happened, the count just saturates.
+	var expected_count: int = chats_before.size() + 1
+	if chats_before.size() >= 100:
+		expected_count = 100
+	_check(chats_after.size() == expected_count, "fork_chat_count", chats_after.size())
+	var child_present := false
+	for item in chats_after:
+		if typeof(item) == TYPE_DICTIONARY and String(item.get("id", "")) == child_id:
+			child_present = true
+	_check(child_present, "fork_chat_listed", chats_after.size())
 	_check(String(host.llm_chats().get("active_id", "")) == child_id, "fork_active", host.llm_chats().get("active_id", ""))
 	var journal: Dictionary = host.llm_journal_state(child_id)
 	_check(bool(journal.get("lock_held", false)), "fork_child_journal", journal)

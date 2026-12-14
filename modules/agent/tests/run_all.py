@@ -1,0 +1,315 @@
+#!/usr/bin/env python3
+"""Aggregate runner for the Agent probe suite.
+
+Each probe under ``tests/`` is a standalone acceptance script that drives a real
+engine binary. They grew one at a time, so their command lines differ: most take
+``--exe``, a few are plain ``unittest`` entry points that reject it. The runner
+asks each probe for its own ``--help`` and only passes the flags it declares,
+so adding a probe needs no registration.
+
+Isolation: by default every probe gets its own temporary ``APPDATA`` /
+``LOCALAPPDATA``, so the engine's ``user://`` store is created fresh and thrown
+away. Without this, probes read and write the same real user directory, and the
+suite turns red on a machine just because that directory filled up.
+
+Standard library only.
+"""
+
+from __future__ import annotations
+
+import argparse
+import concurrent.futures
+import json
+import os
+import re
+import subprocess
+import sys
+import tempfile
+import time
+from dataclasses import dataclass, field
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parent
+DEFAULT_EXE = Path(r"D:\godot-master\godot-master\bin\godot.windows.editor.x86_64.console.exe")
+
+SKIP_FILES = {"harness.py", "__init__.py", "run_all.py"}
+
+TIMINGS = ROOT / "timings.json"
+FAST_SECONDS = 60.0
+
+# A probe that launches the engine is the slow layer; one that only parses text
+# or exercises a pure module stays in the fast tier.
+ENGINE_MARKERS = (
+    "DEFAULT_EXE",
+    "godot.windows",
+    "godot.exe",
+    "--headless",
+    "Popen(",
+    "subprocess.run",
+    "harness.",
+)
+
+ERROR_HINTS = (
+    "RuntimeError:",
+    "AssertionError",
+    "Traceback (most recent call last)",
+    "error:",
+    "Error:",
+    "FAIL",
+    "does not pass",
+    "missing ",
+)
+
+
+@dataclass
+class Result:
+    name: str
+    code: int
+    seconds: float
+    error: str = ""
+    log: Path | None = None
+    output: str = field(default="", repr=False)
+
+
+def discover(pattern: str | None) -> list[Path]:
+    probes = [
+        path
+        for path in sorted(ROOT.glob("*.py"))
+        if path.name not in SKIP_FILES and not path.name.startswith("_")
+    ]
+    if pattern:
+        regex = re.compile(pattern)
+        probes = [path for path in probes if regex.search(path.stem)]
+    return probes
+
+
+def uses_engine(path: Path) -> bool:
+    text = path.read_text(encoding="utf-8", errors="replace")
+    return any(marker in text for marker in ENGINE_MARKERS)
+
+
+def load_timings() -> dict[str, float]:
+    """Durations recorded by an earlier run, keyed by probe stem."""
+    if not TIMINGS.exists():
+        return {}
+    try:
+        raw = json.loads(TIMINGS.read_text(encoding="utf-8"))
+    except Exception:
+        return {}
+    return {str(name): float(value) for name, value in raw.items()}
+
+
+def fast_subset(probes: list[Path]) -> list[Path]:
+    """Probes cheap enough for every commit.
+
+    Once a full run has recorded durations, "fast" means measured fast; before
+    that it falls back to "does not launch the engine", which is honest but
+    almost empty because nearly every probe here drives a real binary.
+    """
+    timings = load_timings()
+    if timings:
+        return [path for path in probes if timings.get(path.stem, 1e9) <= FAST_SECONDS]
+    return [path for path in probes if not uses_engine(path)]
+
+
+def declared_flags(path: Path) -> set[str]:
+    """Ask the probe what it accepts instead of assuming a shared contract."""
+    try:
+        done = subprocess.run(
+            [sys.executable, str(path), "--help"],
+            capture_output=True,
+            text=True,
+            timeout=60,
+            cwd=str(ROOT),
+        )
+    except Exception:
+        return set()
+    text = (done.stdout or "") + (done.stderr or "")
+    return set(re.findall(r"--[a-z][a-z0-9-]+", text))
+
+
+def probe_argv(path: Path, exe: Path, flags: set[str]) -> list[str]:
+    argv = [sys.executable, str(path)]
+    if "--exe" in flags:
+        argv += ["--exe", str(exe)]
+    return argv
+
+
+def isolated_env(root: Path) -> dict[str, str]:
+    env = os.environ.copy()
+    # Godot derives user:// from these on Windows and XDG paths elsewhere.
+    env["APPDATA"] = str(root / "appdata")
+    env["LOCALAPPDATA"] = str(root / "localappdata")
+    env["XDG_DATA_HOME"] = str(root / "xdg_data")
+    env["XDG_CONFIG_HOME"] = str(root / "xdg_config")
+    env["XDG_CACHE_HOME"] = str(root / "xdg_cache")
+    for key in ("APPDATA", "LOCALAPPDATA", "XDG_DATA_HOME", "XDG_CONFIG_HOME", "XDG_CACHE_HOME"):
+        Path(env[key]).mkdir(parents=True, exist_ok=True)
+    return env
+
+
+def first_error(output: str) -> str:
+    lines = [line.strip() for line in output.splitlines() if line.strip()]
+    for line in reversed(lines):
+        if any(hint in line for hint in ERROR_HINTS):
+            return line[:300]
+    return lines[-1][:300] if lines else ""
+
+
+def run_one(path: Path, exe: Path, timeout: float, isolate: bool, log_dir: Path) -> Result:
+    flags = declared_flags(path)
+    argv = probe_argv(path, exe, flags)
+    env = os.environ.copy()
+    tmp_root: Path | None = None
+    if isolate:
+        tmp_root = Path(tempfile.mkdtemp(prefix=f"probe-{path.stem[:24]}-"))
+        env = isolated_env(tmp_root)
+    started = time.monotonic()
+    try:
+        done = subprocess.run(
+            argv,
+            capture_output=True,
+            text=True,
+            timeout=timeout,
+            cwd=str(ROOT),
+            env=env,
+        )
+        output = (done.stdout or "") + (done.stderr or "")
+        code = done.returncode
+    except subprocess.TimeoutExpired as exc:
+        output = (exc.stdout or "") + (exc.stderr or "")
+        if isinstance(output, bytes):
+            output = output.decode("utf-8", errors="replace")
+        code = -1
+        output += f"\nTIMEOUT after {timeout}s\n"
+    except Exception as exc:  # noqa: BLE001 - one probe must not stop the run
+        output = f"launcher error: {exc}\n"
+        code = -2
+    seconds = time.monotonic() - started
+    log_path = log_dir / f"{path.stem}.log"
+    log_path.write_text(output, encoding="utf-8", errors="replace")
+    if tmp_root is not None:
+        import shutil
+
+        shutil.rmtree(tmp_root, ignore_errors=True)
+    return Result(
+        name=path.stem,
+        code=code,
+        seconds=seconds,
+        error="" if code == 0 else first_error(output),
+        log=log_path,
+        output=output,
+    )
+
+
+def main() -> int:
+    parser = argparse.ArgumentParser(description="Run the Agent probe suite and report one red list.")
+    parser.add_argument("--exe", type=Path, default=DEFAULT_EXE)
+    parser.add_argument("--filter", default=None, help="regular expression on probe file stem")
+    parser.add_argument("-j", "--jobs", type=int, default=1, help="parallel probes; each one is a full engine process")
+    parser.add_argument("--timeout", type=float, default=300.0)
+    parser.add_argument("--fast", action="store_true", help="only the cheap tier (see fast_subset)")
+    parser.add_argument("--shard", default=None, help="run one slice, e.g. 1/4")
+    parser.add_argument("--record-timings", action="store_true", help="write tests/timings.json from this run")
+    parser.add_argument("--no-isolate", action="store_true", help="let probes use the real user data directory")
+    parser.add_argument("--list", action="store_true")
+    parser.add_argument("--log-dir", type=Path, default=None)
+    parser.add_argument("--report", type=Path, default=None, help="write the JSON summary here")
+    parser.add_argument("--fail-fast", action="store_true")
+    args = parser.parse_args()
+
+    probes = discover(args.filter)
+    if args.fast:
+        probes = fast_subset(probes)
+    if args.shard:
+        try:
+            index, count = (int(part) for part in args.shard.split("/"))
+        except ValueError:
+            print("RUN_ERROR=--shard wants INDEX/COUNT such as 1/4", file=sys.stderr)
+            return 2
+        if not 1 <= index <= count:
+            print("RUN_ERROR=--shard index out of range", file=sys.stderr)
+            return 2
+        probes = [path for position, path in enumerate(probes) if position % count == index - 1]
+    if not probes:
+        print("RUN_ERROR=no probes matched", file=sys.stderr)
+        return 2
+    if args.list:
+        for path in probes:
+            print(path.stem)
+        print(f"RUN_LIST={len(probes)}")
+        return 0
+
+    exe_missing = not args.exe.exists()
+    if exe_missing:
+        probes = [path for path in probes if "--exe" not in declared_flags(path)]
+        print(f"RUN_WARNING=missing executable, running the {len(probes)} engine-free probes", file=sys.stderr)
+        if not probes:
+            return 2
+
+    log_dir = args.log_dir or Path(tempfile.mkdtemp(prefix="probe-logs-"))
+    log_dir.mkdir(parents=True, exist_ok=True)
+    if args.jobs > 1:
+        print(
+            f"RUN_NOTE=jobs={args.jobs}: every probe starts its own engine process; "
+            "more than 2-3 will starve the machine you are working on",
+            file=sys.stderr,
+        )
+    print(f"RUN_START probes={len(probes)} jobs={args.jobs} isolate={not args.no_isolate} logs={log_dir}")
+
+    results: list[Result] = []
+    with concurrent.futures.ThreadPoolExecutor(max_workers=max(1, args.jobs)) as pool:
+        futures = {
+            pool.submit(run_one, path, args.exe, args.timeout, not args.no_isolate, log_dir): path
+            for path in probes
+        }
+        for future in concurrent.futures.as_completed(futures):
+            result = future.result()
+            results.append(result)
+            if result.code == 0:
+                print(f"RUN_PASS={result.name} {result.seconds:.1f}s", flush=True)
+            else:
+                print(f"RUN_FAIL={result.name} code={result.code} {result.seconds:.1f}s :: {result.error}", flush=True)
+                if args.fail_fast:
+                    for pending in futures:
+                        pending.cancel()
+                    break
+
+    results.sort(key=lambda item: item.name)
+    failed = [item for item in results if item.code != 0]
+    print("")
+    if failed:
+        print("RED LIST")
+        for item in failed:
+            print(f"  {item.name}: code={item.code} {item.seconds:.1f}s")
+            print(f"    {item.error}")
+            print(f"    log: {item.log}")
+    print(f"RUN_SUMMARY={len(results) - len(failed)}/{len(results)} failed={len(failed)} logs={log_dir}")
+
+    if args.report:
+        payload = {
+            "passed": len(results) - len(failed),
+            "total": len(results),
+            "isolated": not args.no_isolate,
+            "probes": [
+                {
+                    "name": item.name,
+                    "code": item.code,
+                    "seconds": round(item.seconds, 1),
+                    "error": item.error,
+                }
+                for item in results
+            ],
+        }
+        args.report.write_text(json.dumps(payload, indent=2), encoding="utf-8")
+        print(f"RUN_REPORT={args.report}")
+    if args.record_timings:
+        merged = load_timings()
+        merged.update({item.name: round(item.seconds, 1) for item in results})
+        TIMINGS.write_text(json.dumps(dict(sorted(merged.items())), indent=1), encoding="utf-8")
+        print(f"RUN_TIMINGS={TIMINGS}")
+    return 0 if not failed else 1
+
+
+if __name__ == "__main__":
+    sys.exit(main())

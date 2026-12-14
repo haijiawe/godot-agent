@@ -13,6 +13,17 @@ ROOT = Path(__file__).resolve().parents[1]
 TOOLS = ROOT / "tools"
 sys.path.insert(0, str(TOOLS))
 
+# This file only exercises pure sidecar modules, so it needs no engine binary.
+# The suite runner passes --exe to every probe that declares it; accept and drop
+# it here so a single command line can drive the whole suite.
+for index, argument in enumerate(list(sys.argv)):
+    if argument == "--exe" and index + 1 < len(sys.argv):
+        del sys.argv[index:index + 2]
+        break
+    if argument.startswith("--exe="):
+        del sys.argv[index]
+        break
+
 import asset_audit  # noqa: E402
 import godot_docs  # noqa: E402
 import input_trace  # noqa: E402

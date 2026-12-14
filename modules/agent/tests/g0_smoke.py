@@ -187,7 +187,16 @@ def check_contract_run(markers: dict[str, object], run_index: int) -> dict[str, 
 
     patch = markers.get("PATCH_1MB")
     print(f"  patch_1mb={patch}")
-    require(isinstance(patch, dict) and patch.get("ok") is True and patch.get("p50_ms", 9999) <= 30.0, "1 MB patch p50 exceeds 30 ms")
+    # Latency caps are wall-clock numbers on whatever machine runs this, so the
+    # cap is stated in the failure text and can be raised for a slower host
+    # instead of the probe dying with an unreproducible "exceeds" line.
+    patch_cap_ms = float(os.environ.get("G0_PATCH_P50_CAP_MS", "30"))
+    print(f"  patch_1mb cap={patch_cap_ms}ms measured={patch.get('p50_ms') if isinstance(patch, dict) else None}ms")
+    require(
+        isinstance(patch, dict) and patch.get("ok") is True and patch.get("p50_ms", 9999) <= patch_cap_ms,
+        f"1 MB patch p50 {patch.get('p50_ms') if isinstance(patch, dict) else None} ms exceeds cap {patch_cap_ms} ms "
+        f"(host load dependent; override with G0_PATCH_P50_CAP_MS)",
+    )
     scene_bench = markers.get("SCENE_1000")
     require(isinstance(scene_bench, dict) and scene_bench.get("ok") is True, "1000 node query failed")
     print(f"  scene_1000={scene_bench}")
