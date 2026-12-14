@@ -259,6 +259,7 @@ pre-content 失败统一走 `_retry_decision()`：
 - `CapabilitySet` 新增 `mcp.read/mcp.write`（bit 12/13），`read_only/write/full` 已授予；
 - server 在 `initialize` 声明 `resources` 时注册 `mcp.<server>.list_resources/read_resource`，声明 `prompts` 时注册 `mcp.<server>.list_prompts/get_prompt`；四个都是 `mcp.read/T1` 只读工具，内部仍调用真实 `resources/list`、`resources/read`、`prompts/list`、`prompts/get`，模型因此能通过同一条工具通道读资源和渲染提示词；
 - `AgentHost` 延迟加载，`mcp_status()` 返回 `loaded/servers`，`mcp_reload()` 移除旧 `mcp.*` 工具、重启 server 并失效工具缓存；停止的旧 client 保留到管理器析构，避免旧 ToolDef 闭包悬空；
+- 设置窗口新增 `MCP` 页：显示已加载 server 数、远程工具数，以及每个 server 的传输、工具数和运行/错误状态；`Reload MCP servers` 按钮直接调用 `mcp_reload()` 并刷新页面，配置仍以文件为准，不在 UI 里改写 JSON；
 - HTTP 响应体按 `Content-Length` 轮询读完，SSE 帧先按 `data:` 提取，避免把 `event:` 行直接喂给 JSON 解析。
 
 ### 14.10 验证补充
@@ -270,3 +271,5 @@ pre-content 失败统一走 `_retry_decision()`：
 - 第五个 `mcp_llm` 阶段：走完整模型路径，模型先 `tool_search("mcp.g400")` 发现 MCP 工具，下一轮直接调用 `mcp.g400.echo`，断言工具结果 `echo:mcp-llm` 与最终回答 `MCP_LLM_OK`，证明 MCP 工具能经函数名映射被模型真实调用。
 
 `g401_mcp_real.py` 用官方 `@modelcontextprotocol/server-filesystem` 做第三方兼容验收：项目根 `.agent/mcp.json` 指向本地 Node 与官方 server，14 项断言覆盖 `initialize`、`tools/list`、`read_text_file` 真实读文件、`list_directory`、read/write 能力位与 `inputSchema` 原样保留。
+
+`g402_mcp_ui.py` 复用同一份官方 server 配置，在 headless 编辑器里点开设置、切到 `MCP` 页，断言状态摘要为 `1 server(s) / 14 remote tool(s)`、server 行显示 `filesystem · stdio · 14 tool(s) · running`，再按 `Reload MCP servers` 后状态与行仍在。

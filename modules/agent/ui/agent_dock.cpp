@@ -7021,6 +7021,34 @@ AgentDock::AgentDock() {
 	VBoxContainer *chat_box = make_settings_page(TTR("Chat"));
 	VBoxContainer *advanced_box = make_settings_page(TTR("Mode & Cache"));
 	VBoxContainer *appearance_box = make_settings_page(TTR("Appearance"));
+	VBoxContainer *mcp_box = make_settings_page(TTR("MCP"));
+
+	Label *mcp_hint = memnew(Label);
+	mcp_hint->set_text(TTR("MCP servers are read from .agent/mcp.json in this project, or user://agent_mcp.json as a fallback. Edit the file, then reload here."));
+	mcp_hint->set_autowrap_mode(TextServer::AUTOWRAP_WORD_SMART);
+	mcp_hint->add_theme_font_size_override("font_size", 12);
+	mcp_hint->add_theme_color_override("font_color", kAgentMuted);
+	mcp_box->add_child(mcp_hint);
+
+	mcp_status_label = memnew(Label);
+	mcp_status_label->set_name("McpSettingsStatus");
+	mcp_status_label->set_autowrap_mode(TextServer::AUTOWRAP_WORD_SMART);
+	mcp_status_label->add_theme_font_size_override("font_size", 12);
+	mcp_box->add_child(mcp_status_label);
+
+	HBoxContainer *mcp_actions = memnew(HBoxContainer);
+	mcp_actions->add_theme_constant_override("separation", 8);
+	mcp_box->add_child(mcp_actions);
+	Button *mcp_reload_button = memnew(Button);
+	mcp_reload_button->set_name("McpReloadButton");
+	mcp_reload_button->set_text(TTR("Reload MCP servers"));
+	mcp_reload_button->connect("pressed", callable_mp(this, &AgentDock::_on_mcp_reload));
+	mcp_actions->add_child(mcp_reload_button);
+
+	mcp_server_list = memnew(VBoxContainer);
+	mcp_server_list->set_name("McpServerList");
+	mcp_server_list->add_theme_constant_override("separation", 4);
+	mcp_box->add_child(mcp_server_list);
 
 	Label *theme_hint = memnew(Label);
 	theme_hint->set_text(TTR("Applies to the entire editor: docks, menus, the main workspace and this panel. Graphite keeps the static neutral theme."));
@@ -14363,6 +14391,70 @@ void AgentDock::_on_ui_theme_selected(int p_index) {
 	_apply_ui_theme(p_index, true);
 }
 
+void AgentDock::_refresh_mcp_page() {
+	if (mcp_status_label == nullptr || mcp_server_list == nullptr) {
+		return;
+	}
+	AgentHost *host = AgentHost::get_singleton();
+	if (host == nullptr) {
+		mcp_status_label->set_text(TTR("Agent host is not available."));
+		return;
+	}
+	const Dictionary status = host->mcp_status();
+	const Array servers = status.get("servers", Array());
+	const bool loaded = bool(status.get("loaded", false));
+	int running = 0;
+	int tool_count = 0;
+	for (int i = 0; i < servers.size(); i++) {
+		if (servers[i].get_type() != Variant::DICTIONARY) {
+			continue;
+		}
+		const Dictionary server = servers[i];
+		if (bool(server.get("running", false))) {
+			running += 1;
+		}
+		tool_count += int(server.get("tools", 0));
+	}
+	mcp_status_label->set_text(loaded ? vformat(TTR("Loaded: %d server(s), %d remote tool(s)."), running, tool_count) : TTR("Not loaded yet. The first agent turn loads MCP servers."));
+	for (int i = mcp_server_list->get_child_count() - 1; i >= 0; i--) {
+		Node *child = mcp_server_list->get_child(i);
+		mcp_server_list->remove_child(child);
+		child->queue_free();
+	}
+	for (int i = 0; i < servers.size(); i++) {
+		if (servers[i].get_type() != Variant::DICTIONARY) {
+			continue;
+		}
+		const Dictionary server = servers[i];
+		const String server_name = String(server.get("name", "mcp"));
+		const String transport = String(server.get("transport", "stdio"));
+		const int tools = int(server.get("tools", 0));
+		const String error = String(server.get("error", ""));
+		const bool is_running = bool(server.get("running", false));
+		Label *row = memnew(Label);
+		row->set_name("McpServerRow");
+		row->set_autowrap_mode(TextServer::AUTOWRAP_WORD_SMART);
+		row->add_theme_font_size_override("font_size", 12);
+		if (is_running && error.is_empty()) {
+			row->set_text(vformat(TTR("%s · %s · %d tool(s) · running"), server_name, transport, tools));
+			row->add_theme_color_override("font_color", kAgentText);
+		} else {
+			row->set_text(vformat(TTR("%s · %s · %d tool(s) · %s"), server_name, transport, tools, error.is_empty() ? TTR("stopped") : error));
+			row->add_theme_color_override("font_color", kAgentMuted);
+		}
+		mcp_server_list->add_child(row);
+	}
+}
+
+void AgentDock::_on_mcp_reload() {
+	AgentHost *host = AgentHost::get_singleton();
+	if (host == nullptr) {
+		return;
+	}
+	host->mcp_reload();
+	_refresh_mcp_page();
+}
+
 void AgentDock::_open_settings() {
 	AgentHost *host = AgentHost::get_singleton();
 	if (host == nullptr || settings_dialog == nullptr) {
@@ -14438,6 +14530,7 @@ void AgentDock::_open_settings() {
 	if (ui_theme_select != nullptr) {
 		ui_theme_select->select(ui_theme_id);
 	}
+	_refresh_mcp_page();
 	settings_dialog->popup_centered(Vector2i(760, 760));
 }
 
