@@ -200,6 +200,10 @@ TASKS: dict[str, list[tuple[str, dict]]] = {
         )
     ],
     "scene_save": [("scene_save", {})],
+    # A separate tag on purpose: the post-fault read reuses the read_project
+    # script, but a shared tag would also share its step cursor and the second
+    # turn would answer without calling the tool at all.
+    "read_project_recovered": [("workspace_read", {"path": "project.godot"})],
 }
 
 FINAL_MARKERS = {
@@ -223,9 +227,17 @@ FINAL_MARKERS = {
     "plan": "plan_ok",
     "scene_create": "scene_created",
     "scene_save": "saved",
+    "read_project_recovered": "Northstar Studio",
 }
 
 REQUEST_COUNTS: dict[str, int] = {}
+# Per-task step cursor. The mock used to infer progress from how many tool
+# results were in the request, but the agent's context builder prunes tool
+# messages once a turn gets big (the plan turn does: the plan JSON plus the
+# verify nudge), so the count fell back and the mock replayed the same steps -
+# the plan task finished with 5 tool calls where its script has 3. The mock is
+# the one that chose the steps, so it can count them itself.
+PROGRESS: dict[str, int] = {}
 REQUEST_LOCK = threading.Lock()
 
 
@@ -241,14 +253,28 @@ def _last_tool_failed(messages: list[dict]) -> bool:
     return False
 
 
+def _task_tag(messages: list[dict]) -> str:
+    """The probe tag of the current turn.
+
+    The agent injects untagged user messages of its own (plan verify prompts,
+    runtime context), and taking the *last* user message then reads the tag as
+    missing and falls back to `read_project` - the plan turn finishes with
+    `Northstar Studio` instead of `plan_ok`. Take the last user message that
+    actually carries a tag.
+    """
+    tag = ""
+    for message in messages:
+        if not isinstance(message, dict) or message.get("role") != "user":
+            continue
+        match = TAG_RE.search(str(message.get("content", "")))
+        if match:
+            tag = match.group(1)
+    return tag or "read_project"
+
+
 def decide(body: dict) -> str:
     messages = body.get("messages", [])
-    last_user = ""
-    for message in messages:
-        if message.get("role") == "user":
-            last_user = str(message.get("content", ""))
-    match = TAG_RE.search(last_user)
-    tag = match.group(1) if match else "read_project"
+    tag = _task_tag(messages)
     tool_count = sum(1 for message in messages if message.get("role") == "tool")
     model = str(body.get("model", ""))
 
@@ -289,9 +315,13 @@ def decide(body: dict) -> str:
     if tool_count > 0 and _last_tool_failed(messages):
         return _final(f"G78R_TOOL_FAILED:{tag}")
 
-    if tool_count < len(steps):
-        name, args = steps[tool_count]
-        return _tool_call(f"call_{tag}_{tool_count}", name, args)
+    with REQUEST_LOCK:
+        step = PROGRESS.get(tag, 0)
+        if step < len(steps):
+            PROGRESS[tag] = step + 1
+    if step < len(steps):
+        name, args = steps[step]
+        return _tool_call(f"call_dir_{tag}_{step}", name, args)
     return _final(FINAL_MARKERS.get(tag, f"{tag}_ok"))
 
 
@@ -312,12 +342,7 @@ class Handler(BaseHTTPRequestHandler):
         status = 200
         text = data.decode("utf-8", errors="replace")
         messages = body.get("messages", []) if isinstance(body, dict) else []
-        last_user = ""
-        for message in messages:
-            if isinstance(message, dict) and message.get("role") == "user":
-                last_user = str(message.get("content", ""))
-        match = TAG_RE.search(last_user)
-        tag = match.group(1) if match else ""
+        tag = _task_tag(messages) if messages else ""
         model = str(body.get("model", "")) if isinstance(body, dict) else ""
         if tag == "fault_503" and "mock transient failure" in text:
             status = 503

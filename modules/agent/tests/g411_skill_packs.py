@@ -3,7 +3,7 @@
 
 The probe adapts to what the binary actually ships:
 
-  * **packs ship** (today: `godot-docs` + `role-<job>` for all 23 game-team jobs) -
+  * **packs ship** (today: `godot-docs` + `role-<job>` for every job in core/team_policy.cpp) -
     first start materializes them into `user://agent_skills/`, with one directory
     per job role; a second start keeps the user's copy; deleting directories
     brings the shipped copies back;
@@ -22,6 +22,7 @@ from __future__ import annotations
 import argparse
 import json
 import os
+import re
 import shutil
 import socket
 import subprocess
@@ -35,7 +36,11 @@ FIXTURE = ROOT / "tests" / "fixtures" / "g73-project"
 DEFAULT_EXE = Path(r"D:\godot-master\godot-master\bin\godot.windows.editor.x86_64.console.exe")
 TOKEN = "g411-skill-packs-token"
 PROJECT_NAME = "g411-skill-packs"
-ROLE_COUNT = 23
+# The role table in core/team_policy.cpp is the only source of truth for how
+# many role packs ship. A hard-coded number drifts every time a job is added
+# (G414 took it from 23 to 25), and then the probe reports a broken pack
+# layout that does not exist.
+ROLE_COUNT = len(re.findall(r'add_job\(', (ROOT / "core" / "team_policy.cpp").read_text(encoding="utf-8")))
 
 PROJECT_GODOT = """; Engine configuration file.
 config_version=5

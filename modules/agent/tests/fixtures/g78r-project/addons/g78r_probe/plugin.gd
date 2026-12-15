@@ -235,6 +235,13 @@ func _run() -> void:
 		2, "saved")
 	print("G78R_TASKS=20")
 
+	# The agent writes through the review overlay, so scene.save only stages the
+	# scene text; a user has to press 保留. The release gate presses the same
+	# button, otherwise main.tscn on disk still holds the pre-rename text and the
+	# save cannot be told apart from a lost write.
+	var kept: Dictionary = host.llm_keep_writes()
+	_check("side_changes_kept", bool(kept.get("ok", false)), kept)
+
 	# Side-effect checks after the 20 tasks.
 	var marker_node := _find_node("AgentMarkerRenamed") as Node3D
 	_check("side_marker_exists", marker_node != null, {"root": str(_edited_root())})
@@ -273,7 +280,7 @@ func _run() -> void:
 	await _fault_ask("malformed",
 		"[G78R:fault_malformed] Return a normal answer after one malformed stream.", "G78R_MALFORMED_RECOVERED", false)
 	var normal_state := await _ask("fault_after_malformed",
-		"[G78R:read_project] Read project.godot and reply with Northstar Studio after the malformed stream.", 1, "Northstar Studio")
+		"[G78R:read_project_recovered] Read project.godot and reply with Northstar Studio after the malformed stream.", 1, "Northstar Studio")
 	_check("fault_malformed_next_ok", String(normal_state.get("phase", "")) == "done", normal_state)
 
 	var fallback_state := await _fault_ask("fallback",

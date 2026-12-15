@@ -79,6 +79,7 @@
 
 另见 [336-fast-read-session-and-task-row-refresh.md](336-fast-read-session-and-task-row-refresh.md)：外置桥 IO 线程快路径的记账落到默认会话（`s1`）而不是连接会话（`s2`），桥接客户端的任务步骤永远不动 —— 会话随请求一起带上；工具结束即请求 UI 刷新，任务行不再晚半秒；`g10`/`g9` 钉死英文界面并对齐真实文案，`g3b` 的「sidecar 字节相等」换成可成立的「可解析且指向同一源」。
 另见 [337-image-payload-survives-tool-result.md](337-image-payload-survives-tool-result.md)：`tool_result_text()` 的浅拷贝就地删掉了工具结果里的 `base64`，视觉管线永远拿不到截图 —— 改深拷贝；计划族被长尾过滤二次裁掉（`scene_validate` 丢失）；`g99`/`g236`/`g60`/`g173`/`g100` 口径与真 bug 各自收口。
+另见 [338-mock-drift-and-review-overlay.md](338-mock-drift-and-review-overlay.md)：三条红探针没有引擎缺陷——真实模型要多轮才收尾、角色数写死 23（实为 25）、发布门按“最后一条 user 消息”取标签且从不点“保留”导致 `scene.save` 的暂存被当成丢写。
 
 ## 全部文档
 

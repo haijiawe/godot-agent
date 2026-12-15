@@ -242,8 +242,42 @@ def run(exe: Path, endpoint: str, api_key: str, model: str, keep: bool, timeout:
             [list(item.get("data", {}).keys()) for item in executed],
         )
 
-        second = _post_model(endpoint, api_key, model, messages, tools)
-        answer = str((second.get("choices") or [{}])[0].get("message", {}).get("content", ""))
+        # Real models often spend a round confirming the roster before answering.
+        # Keep feeding tool results back while it keeps calling tools; the probe
+        # only grades the answer once the model actually stops calling them.
+        answer = ""
+        for _round in range(4):
+            follow_up = _post_model(endpoint, api_key, model, messages, tools)
+            follow_choice = (follow_up.get("choices") or [{}])[0].get("message", {})
+            follow_calls = follow_choice.get("tool_calls") or []
+            if not follow_calls:
+                answer = str(follow_choice.get("content") or "")
+                break
+            messages.append(
+                {
+                    "role": "assistant",
+                    "content": follow_choice.get("content") or "",
+                    "tool_calls": follow_calls,
+                }
+            )
+            for call in follow_calls:
+                fn = call.get("function", {})
+                raw_args = fn.get("arguments") or "{}"
+                try:
+                    call_args = json.loads(raw_args) if isinstance(raw_args, str) else (raw_args or {})
+                except json.JSONDecodeError:
+                    call_args = {}
+                reply = client.call(
+                    "tools/call",
+                    {"name": str(fn.get("name", "")), "arguments": call_args},
+                )
+                messages.append(
+                    {
+                        "role": "tool",
+                        "tool_call_id": str(call.get("id", "")),
+                        "content": json.dumps(reply.get("result", {}).get("structuredContent", {}), ensure_ascii=False)[:12000],
+                    }
+                )
         check("final answer names the skill", SKILL_NAME in answer, answer[:200])
         check("final answer quotes the description", "scene.query" in answer or "场景" in answer, answer[:200])
         print("G404M_ANSWER=", answer.replace("\n", " ")[:600])
