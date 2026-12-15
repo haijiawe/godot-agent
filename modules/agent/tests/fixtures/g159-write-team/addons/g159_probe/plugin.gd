@@ -81,8 +81,12 @@ func _wait_child(host, child_id: String, want_pending: bool, max_ticks: int = 24
 	return {}
 
 
-func _wait_approval_bar(max_frames: int = 60) -> VBoxContainer:
-	for i in range(max_frames):
+# Wall-clock budget, not a frame count: the dock refreshes the bar on its own
+# timer, and this probe runs in a headless editor where 60 "frames" can elapse in
+# a couple of milliseconds, long before that timer ever fires.
+func _wait_approval_bar(timeout_sec: float = 5.0) -> VBoxContainer:
+	var deadline := Time.get_ticks_msec() + int(timeout_sec * 1000.0)
+	while Time.get_ticks_msec() < deadline:
 		await get_tree().process_frame
 		var bar := _find_control(EditorInterface.get_base_control(), "TeamApprovalBar") as VBoxContainer
 		if bar != null and bar.visible:

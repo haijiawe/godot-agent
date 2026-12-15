@@ -208,10 +208,20 @@ def check_contract_run(markers: dict[str, object], run_index: int) -> dict[str, 
     # keeps the measured value.
     rtt_cap_us = float(os.environ.get("G0_RTT_P99_CAP_US", "100000"))
     rtt_p99 = float(rtt.get("rtt_p99_us", 10**9))
+    rtt_p50 = float(rtt.get("rtt_p50_us", 10**9))
+    rtt_samples = int(rtt.get("rtt_samples", 0))
+    # Same rule as dispatch below: with a handful of round trips p99 is just the
+    # single worst call, and one dropped frame during a host hiccup is not a
+    # regression. The median still has to sit inside the budget.
     require(
-        rtt_p99 <= rtt_cap_us,
-        f"runtime RTT p99 {rtt_p99} us exceeds {rtt_cap_us} us (p50 {rtt.get('rtt_p50_us')} us, "
-        f"samples {rtt.get('rtt_samples')}; override with G0_RTT_P99_CAP_US)",
+        rtt_p50 <= rtt_cap_us,
+        f"runtime RTT p50 {rtt_p50} us exceeds {rtt_cap_us} us (p99 {rtt_p99} us, "
+        f"samples {rtt_samples}; override with G0_RTT_P99_CAP_US)",
+    )
+    require(
+        rtt_samples < 20 or rtt_p99 <= rtt_cap_us,
+        f"runtime RTT p99 {rtt_p99} us exceeds {rtt_cap_us} us over {rtt_samples} samples "
+        f"(p50 {rtt_p50} us; override with G0_RTT_P99_CAP_US)",
     )
     # The dispatch window is everything between entering _call_tool_in_session
     # and the handler running: session/registry lookup, the sandbox policy read and

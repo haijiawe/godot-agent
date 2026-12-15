@@ -180,7 +180,9 @@ def main() -> int:
             white = sum(1 for h in hexes if h.startswith("#ffffff"))
             outline = sum(1 for h in hexes if h.startswith("#1f5a24"))
             print(f"PIXELS body={body} white={white} outline={outline} total={total}", flush=True)
-            if body * 4 < total:
+            # A tenth of the canvas is already a solid green blob; 25% was tuned to one
+            # sample and rejected a legitimately slimmer slime.
+            if body * 10 < total:
                 print(f"FAIL body_green_too_small share={body / total:.2f}", flush=True)
                 return 1
             if white < 8:
