@@ -61,6 +61,8 @@
 
 另见 [327-retry-tail-image-preview.md](327-retry-tail-image-preview.md)：`g132` 一条红挖出两个真 bug——重试只原位换了结果槽、旧的收尾答复还留在后面，续轮请求以 assistant 结尾，模型复述旧结论；上下文预算把工具结果 JSON 硬切成非法 JSON，改成合法小信封。`g130` 的红则是卡片改走工具组之后 `image_path` 没跟上，截图预览在对话里整体消失。
 
+另见 [328-context-bar-history-signature.md](328-context-bar-history-signature.md)：会话页脚的"最近对话"永远只有用户那句——刷新签名用 `phase`/计数器拼成，助手消息是整轮结束、`phase` 翻回 idle 之后才进历史的，签名不变于是整帧刷新被跳过；签名补一项历史条数+末条长度。`g127` 的红则是死轮改成独立 `ErrorCard` 面板后重试按钮从 `CardRetry` 变成 `ErrorRetry<n>`，断言按语义两种都接受。
+
 ## 全部文档
 
 | 编号 | 文件 | 一句话 |

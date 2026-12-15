@@ -1774,6 +1774,12 @@ func _run() -> void:
 					break
 			_retry_check(bool(retry_card.get("retryable", false)), "error_card_retryable", retry_card)
 			var retry_button := EditorInterface.get_base_control().find_child("CardRetry", true, false) as Button
+			# A dead turn draws its own error panel with a retry inside it; the card
+			# header retry only covers the older layout.
+			if retry_button == null:
+				var error_retries := EditorInterface.get_base_control().find_children("ErrorRetry*", "Button", true, false)
+				if not error_retries.is_empty():
+					retry_button = error_retries[0] as Button
 			_retry_check(retry_button != null, "retry_button_present", retry_card)
 			if retry_button != null:
 				retry_button.pressed.emit()

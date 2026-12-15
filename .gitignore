@@ -409,3 +409,6 @@ updates/state.json
 
 # Agent runtime project identity (generated when the editor opens this repo)
 /.agent/
+
+# Same identity file, written into probe fixtures when a probe opens them as a project
+/modules/agent/tests/fixtures/**/.agent/

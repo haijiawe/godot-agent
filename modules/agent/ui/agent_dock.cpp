@@ -19606,6 +19606,17 @@ void AgentDock::refresh(const Dictionary &p_snapshot) {
 	const String team_signature = String::num_uint64(_variant_fingerprint(host->team_policy_state())) + "|" +
 			String::num_uint64(_variant_fingerprint(host->chat_team_roles(host->chat_active_id())));
 	const String work_mode_signature = String::num_uint64(_variant_fingerprint(host->work_mode_state()));
+	// The "Recent chat" line is read from llm_history(), but nothing in the state
+	// counters tracks a committed message: the assistant reply lands in history
+	// after the run flips to idle, so a signature built from phase/counters alone
+	// can miss it and leave the bar showing the user's goal forever. Length of the
+	// tail message is enough to notice the append without hashing the transcript.
+	const Array history_now = host->llm_history();
+	int history_tail_chars = 0;
+	if (!history_now.is_empty() && history_now[history_now.size() - 1].get_type() == Variant::DICTIONARY) {
+		history_tail_chars = String(Dictionary(history_now[history_now.size() - 1]).get("content", "")).length();
+	}
+	const String history_signature = vformat("%d|%d", history_now.size(), history_tail_chars);
 	const String tier_signature = String(p_snapshot.get("tier", "read-only"));
 	const String signature = vformat("%s|%d|%d|%d|%d|%d|%s|%s|%s|%d|%d|%d|%s|%s|%s|%s|%s|%s|%s|%s",
 			String(llm_state.get("phase", "")),
@@ -19627,7 +19638,7 @@ void AgentDock::refresh(const Dictionary &p_snapshot) {
 			chats_signature,
 			team_signature,
 			subagents_signature,
-			work_mode_signature) + "|" + tier_signature;
+			work_mode_signature) + "|" + tier_signature + "|" + history_signature;
 	// The permission label is built from TTR at refresh time, so it has to be
 	// re-applied even when the snapshot itself is unchanged; otherwise a locale
 	// switch leaves the first (possibly English) rendering in place forever.

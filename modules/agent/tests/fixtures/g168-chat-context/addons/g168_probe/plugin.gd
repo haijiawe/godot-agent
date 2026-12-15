@@ -105,9 +105,10 @@ func _run() -> void:
 		var phase := String(state.get("phase", ""))
 		if host.llm_history().size() >= 2 and (phase == "idle" or phase == "done" or phase == "completed"):
 			break
-	# AgentDock refreshes on its own tick; give the context bar one refresh
-	# interval after the assistant message is committed.
-	for i in range(60):
+	# AgentDock refreshes on its own tick; give the context bar a few refresh
+	# intervals after the assistant message is committed (the reply lands in
+	# history after the run flips to idle, so one tick is not necessarily enough).
+	for i in range(300):
 		await get_tree().process_frame
 
 	var history: Array = host.llm_history()
