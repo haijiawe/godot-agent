@@ -44,6 +44,15 @@ func _image_check(condition: bool, name: String, detail: Variant = {}) -> void:
 		print("G130_FAIL=", name, " ", JSON.stringify(detail))
 
 
+func _find_image_preview(base: Control, frames: int) -> TextureButton:
+	for i in range(frames):
+		await get_tree().process_frame
+		var previews := base.find_children("CardImage*", "TextureButton", true, false)
+		if not previews.is_empty():
+			return previews[0] as TextureButton
+	return null
+
+
 func _visual_check(condition: bool, name: String, detail: Variant = {}) -> void:
 	if condition:
 		print("G273_PASS=", name)
@@ -1117,12 +1126,14 @@ func _run_preview_cache(host: Object, endpoint: String) -> void:
 
 	var base := EditorInterface.get_base_control()
 	var preview: TextureButton = null
-	for i in range(120):
-		await get_tree().process_frame
-		var previews := base.find_children("CardImage*", "TextureButton", true, false)
-		if not previews.is_empty():
-			preview = previews[0] as TextureButton
-			break
+	preview = await _find_image_preview(base, 60)
+	# Tool results now live inside a collapsed run row and its thumbnail is built
+	# with the expanded rows, so open the newest group before giving up.
+	if preview == null:
+		var toggles := base.find_children("ToolGroupToggle", "Button", true, false)
+		if not toggles.is_empty():
+			(toggles[toggles.size() - 1] as Button).pressed.emit()
+			preview = await _find_image_preview(base, 60)
 	_preview_check(preview != null, "preview_button")
 	if preview != null:
 		var texture := preview.texture_normal
@@ -1182,12 +1193,14 @@ func _run_image(host: Object, endpoint: String) -> void:
 
 	var base := EditorInterface.get_base_control()
 	var preview: TextureButton = null
-	for i in range(120):
-		await get_tree().process_frame
-		var previews := base.find_children("CardImage*", "TextureButton", true, false)
-		if not previews.is_empty():
-			preview = previews[0] as TextureButton
-			break
+	preview = await _find_image_preview(base, 60)
+	# A tool result lives inside a collapsed run row now, and its thumbnail is only
+	# created when the run is expanded: open the newest group first.
+	if preview == null:
+		var toggles := base.find_children("ToolGroupToggle", "Button", true, false)
+		if not toggles.is_empty():
+			(toggles[toggles.size() - 1] as Button).pressed.emit()
+			preview = await _find_image_preview(base, 60)
 	if preview == null:
 		var cards_root := base.find_child("ChatCards", true, false) as VBoxContainer
 		var names: Array = []
@@ -1229,12 +1242,18 @@ func _find_tool_card(host: Object, call_id: String) -> Dictionary:
 	return {}
 
 
-func _wait_tool_retry(host: Object, expected_calls: int, limit: int = 1200) -> Dictionary:
+func _wait_tool_retry(host: Object, expected_calls: int, limit: int = 1200, stale_text: String = "") -> Dictionary:
+	# The retried call is re-run first and the follow-up model turn comes after it,
+	# so tool_call_count reaches the expected value a frame or two before the new
+	# assistant text lands. Waiting only on the count reads the previous turn's
+	# answer, so a caller that asserts on the text passes its stale copy in and we
+	# wait until the answer actually changed.
 	var state: Dictionary = {}
 	for i in range(limit):
 		await get_tree().process_frame
 		state = host.llm_state()
-		if int(state.get("tool_call_count", 0)) >= expected_calls and String(state.get("phase", "")) == "done":
+		var answered := stale_text.is_empty() or String(state.get("assistant_text", "")) != stale_text
+		if int(state.get("tool_call_count", 0)) >= expected_calls and String(state.get("phase", "")) == "done" and answered:
 			return state
 	return state
 
@@ -1259,13 +1278,22 @@ func _run_tool_retry(host: Object, endpoint: String) -> void:
 	_tool_retry_check(bool(failed_card.get("retryable", false)), "button_card_retryable", failed_card)
 
 	var base := EditorInterface.get_base_control()
+	# A single failed call no longer carries its own row Retry: the run header owns
+	# one ToolGroupRetry ("re-run only the failed ones"), and per-row CardToolRetry
+	# is kept for runs with several failures. Either entry point satisfies this check.
 	var retry_button: Button = null
 	for i in range(120):
 		await get_tree().process_frame
-		for candidate in base.find_children("CardToolRetry", "Button", true, false):
-			if String(candidate.get_meta("call_id", "")) == "call_retry_button":
-				retry_button = candidate
-				break
+		for value in base.find_children("ToolGroupRetry", "Button", true, false):
+			var header_retry: Button = value
+			retry_button = header_retry
+			break
+		if retry_button == null:
+			for value in base.find_children("CardToolRetry", "Button", true, false):
+				var row_retry: Button = value
+				if String(row_retry.get_meta("call_id", "")) == "call_retry_button":
+					retry_button = row_retry
+					break
 		if retry_button != null:
 			break
 	_tool_retry_check(retry_button != null, "button_present")
@@ -1276,11 +1304,16 @@ func _run_tool_retry(host: Object, endpoint: String) -> void:
 	if file != null:
 		file.store_string("retry-ok")
 		file.close()
+	var button_before_text := String(state.get("assistant_text", ""))
 	retry_button.pressed.emit()
-	state = await _wait_tool_retry(host, 2)
+	state = await _wait_tool_retry(host, 2, 1200, button_before_text)
 	_tool_retry_check(String(state.get("phase", "")) == "done", "button_retry_done", state)
 	_tool_retry_check(int(state.get("tool_call_count", 0)) == 2, "button_tool_count", state)
-	_tool_retry_check(String(state.get("assistant_text", "")).find("G132_RETRY_OK") >= 0, "button_retry_text", state)
+	_tool_retry_check(String(state.get("assistant_text", "")).find("G132_RETRY_OK") >= 0, "button_retry_text", {
+		"assistant_text": String(state.get("assistant_text", "")),
+		"status": String(state.get("status", "")),
+		"history_tail": host.llm_history().slice(-4) if host.llm_history().size() > 4 else host.llm_history(),
+	})
 	var retried_card := _find_tool_card(host, "call_retry_button")
 	_tool_retry_check(String(retried_card.get("status", "")) == "ok", "button_card_ok", retried_card)
 	var result_count := 0
@@ -1304,9 +1337,10 @@ func _run_tool_retry(host: Object, endpoint: String) -> void:
 	if file != null:
 		file.store_string("retry-ok")
 		file.close()
+	var ui_before_text := String(state.get("assistant_text", ""))
 	var command: Dictionary = host.ui_command({"action": "retry", "call_id": "call_retry_ui"})
 	_tool_retry_check(bool(command.get("ok", false)), "ui_command_ok", command)
-	state = await _wait_tool_retry(host, 2)
+	state = await _wait_tool_retry(host, 2, 1200, ui_before_text)
 	_tool_retry_check(String(state.get("phase", "")) == "done", "ui_retry_done", state)
 	_tool_retry_check(int(state.get("tool_call_count", 0)) == 2, "ui_tool_count", state)
 	_tool_retry_check(String(state.get("assistant_text", "")).find("G132_RETRY_OK") >= 0, "ui_retry_text", state)
@@ -1351,14 +1385,21 @@ func _run_tool_retry(host: Object, endpoint: String) -> void:
 		return
 	_tool_retry_check(args_edit.get_text().find("g132-edit-missing.txt") >= 0, "edit_prefilled", args_edit.get_text())
 	var retry_status_label := base.find_child("ToolRetryStatus", true, false) as Label
+	var edit_status_text := retry_status_label.get_text() if retry_status_label != null else String()
 	args_edit.set_text("{")
 	submit_button.pressed.emit()
 	await get_tree().process_frame
-	_tool_retry_check(retry_status_label != null and retry_status_label.get_text().find("JSON") >= 0, "edit_invalid_json", retry_status_label)
+	edit_status_text = retry_status_label.get_text() if retry_status_label != null else String()
+	# The dialog reports a parser error ("Failed to parse arguments: ..."), not the
+	# word JSON; accept either wording and print the label text, not the node.
+	_tool_retry_check(retry_status_label != null and
+			(edit_status_text.find("JSON") >= 0 or edit_status_text.find("parse") >= 0 or edit_status_text.find("解析") >= 0),
+			"edit_invalid_json", edit_status_text)
 	_tool_retry_check(int(host.llm_state().get("tool_call_count", 0)) == 1, "edit_invalid_kept", host.llm_state())
 	args_edit.set_text(JSON.stringify({"path": "res://main.gd"}))
+	var edit_before_text := String(host.llm_state().get("assistant_text", ""))
 	submit_button.pressed.emit()
-	state = await _wait_tool_retry(host, 2)
+	state = await _wait_tool_retry(host, 2, 1200, edit_before_text)
 	_tool_retry_check(String(state.get("phase", "")) == "done", "edit_retry_done", state)
 	_tool_retry_check(int(state.get("tool_call_count", 0)) == 2, "edit_tool_count", state)
 	_tool_retry_check(String(state.get("assistant_text", "")).find("G132_EDIT_OK") >= 0, "edit_retry_text", state)
@@ -1398,6 +1439,7 @@ func _run_tool_retry(host: Object, endpoint: String) -> void:
 	_tool_retry_check(String(state.get("phase", "")) == "done", "edit_ui_failed_done", state)
 	var edit_ui_failed := _find_tool_card(host, "call_retry_edit_ui")
 	_tool_retry_check(bool(edit_ui_failed.get("retryable", false)), "edit_ui_card_retryable", edit_ui_failed)
+	var edit_ui_before_text := String(state.get("assistant_text", ""))
 	var edit_ui_command: Dictionary = host.ui_command({
 		"action": "retry",
 		"call_id": "call_retry_edit_ui",
@@ -1405,7 +1447,7 @@ func _run_tool_retry(host: Object, endpoint: String) -> void:
 	})
 	_tool_retry_check(bool(edit_ui_command.get("ok", false)), "edit_ui_command_ok", edit_ui_command)
 	_tool_retry_check(bool(edit_ui_command.get("args_edited", false)), "edit_ui_args_edited", edit_ui_command)
-	state = await _wait_tool_retry(host, 2)
+	state = await _wait_tool_retry(host, 2, 1200, edit_ui_before_text)
 	_tool_retry_check(String(state.get("phase", "")) == "done", "edit_ui_retry_done", state)
 	_tool_retry_check(int(state.get("tool_call_count", 0)) == 2, "edit_ui_tool_count", state)
 	_tool_retry_check(String(state.get("assistant_text", "")).find("G132_EDIT_UI_OK") >= 0, "edit_ui_retry_text", state)
@@ -1436,6 +1478,9 @@ func _run_tool_retry(host: Object, endpoint: String) -> void:
 	var active_chat: Dictionary = host.llm_new_chat("G132 active")
 	_tool_retry_check(bool(active_chat.get("ok", false)), "bg_active_chat", active_chat)
 	var active_id := String(active_chat.get("chat_id", ""))
+	# Same ordering as the other retries: the re-run lands before the follow-up
+	# turn, so wait for the background chat's answer to change too.
+	var bg_before_text := String(host.llm_state_chat(bg_chat_id).get("assistant_text", ""))
 	var bg_command: Dictionary = host.ui_command({
 		"action": "retry",
 		"chat_id": bg_chat_id,
@@ -1448,7 +1493,8 @@ func _run_tool_retry(host: Object, endpoint: String) -> void:
 	for i in range(1200):
 		await get_tree().process_frame
 		bg_state = host.llm_state_chat(bg_chat_id)
-		if int(bg_state.get("tool_call_count", 0)) >= 2 and String(bg_state.get("phase", "")) == "done":
+		var bg_answered := bg_before_text.is_empty() or String(bg_state.get("assistant_text", "")) != bg_before_text
+		if int(bg_state.get("tool_call_count", 0)) >= 2 and String(bg_state.get("phase", "")) == "done" and bg_answered:
 			break
 	_tool_retry_check(String(bg_state.get("phase", "")) == "done", "bg_retry_done", bg_state)
 	_tool_retry_check(int(bg_state.get("tool_call_count", 0)) == 2, "bg_tool_count", bg_state)

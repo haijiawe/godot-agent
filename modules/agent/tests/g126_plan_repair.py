@@ -594,6 +594,17 @@ def decide(body: dict) -> str:
             f"G126_MOCK mode=tool_retry call={call_id} has_result={has_result} ok={last_tool_ok}",
             flush=True,
         )
+        for message in reversed(messages):
+            if message.get("role") == "tool":
+                raw = str(message.get("content", ""))
+                try:
+                    json.loads(raw)
+                except json.JSONDecodeError as exc:
+                    # A tool result must stay valid JSON: a clipped payload means the
+                    # engine handed the model a broken object, and this assertion is
+                    # about retry behaviour, not about parsing garbage.
+                    print(f"G126_MOCK_TOOL_INVALID_JSON error={exc!r} len={len(raw)}", flush=True)
+                break
         if not has_result:
             return _tool_call(call_id, "workspace_read", {"path": path})
         return _final("G132_RETRY_OK" if last_tool_ok else "G132_FAILED_AS_EXPECTED")

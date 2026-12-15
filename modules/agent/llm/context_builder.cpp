@@ -51,7 +51,27 @@ Array _truncate_unit(const Array &p_unit, int p_max_chars) {
 		Dictionary message = Dictionary(p_unit[i]).duplicate(true);
 		const Variant content = message.get("content", Variant());
 		if (content.get_type() == Variant::STRING && String(content).length() > p_max_chars) {
-			message["content"] = _shorten(String(content), p_max_chars);
+			const String text = String(content);
+			// A tool result is a JSON contract the model parses; cutting it mid-key
+			// hands the model a broken object (seen as "Expecting property name" in
+			// a retried read). Clip it into a small but valid envelope instead: the
+			// verdict survives, the payload is replaced by a preview.
+			JSON parsed;
+			if (_role_of(message) == "tool" && parsed.parse(text) == OK &&
+					parsed.get_data().get_type() == Variant::DICTIONARY) {
+				const Dictionary source = parsed.get_data();
+				Dictionary envelope;
+				envelope["ok"] = bool(source.get("ok", false));
+				envelope["code"] = String(source.get("code", ""));
+				envelope["truncated"] = true;
+				envelope["original_chars"] = text.length();
+				envelope["note"] = TTR("Tool result was clipped to fit the context budget; narrow the request and retry.");
+				const int preview_chars = MAX(64, p_max_chars - 160);
+				envelope["preview"] = _shorten(text, preview_chars);
+				message["content"] = JSON::stringify(envelope, "", false);
+			} else {
+				message["content"] = _shorten(text, p_max_chars);
+			}
 		}
 		const Variant calls_value = message.get("tool_calls", Variant());
 		if (calls_value.get_type() == Variant::ARRAY) {

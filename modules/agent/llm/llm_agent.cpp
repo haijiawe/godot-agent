@@ -2189,6 +2189,17 @@ Dictionary LlmAgent::_build_user_attachment_message(const Array &p_attachments) 
 
 Dictionary LlmAgent::_start_request() {
 	Dictionary out;
+	if (OS::get_singleton() != nullptr && OS::get_singleton()->has_environment("AGENT_DEBUG_RETRY")) {
+		String last_role;
+		String last_head;
+		if (!messages.is_empty() && messages[messages.size() - 1].get_type() == Variant::DICTIONARY) {
+			const Dictionary last = messages[messages.size() - 1];
+			last_role = String(last.get("role", ""));
+			last_head = String(last.get("content", "")).left(24);
+		}
+		print_line(vformat("AGENT_RETRY start_request msgs=%d last_role=%s last_head=%s slots=%d pending=%d",
+				messages.size(), last_role, last_head, retry_result_slots.size(), pending_tool_calls.size()));
+	}
 	if (!config.is_configured()) {
 		phase = PHASE_FAILED;
 		last_error = "LLM is not configured";
@@ -3000,8 +3011,36 @@ Dictionary LlmAgent::retry_failed_tools(const String &p_session_id) {	Dictionary
 		out["message"] = "the latest tool round has no retryable failures";
 		return out;
 	}
+	// The retried result is written back into its original slot, so anything the
+	// previous turn appended after that slot - most often the concluding answer -
+	// would sit *behind* the fresh result. The follow-up request then ends on an
+	// assistant message that repeats the old conclusion and the model never looks
+	// at the retried output. Drop the stale tail: the retried result must be the
+	// last message before the next request.
+	int last_slot = -1;
+	for (const KeyValue<String, int> &E : slots) {
+		last_slot = MAX(last_slot, E.value);
+	}
+	if (last_slot >= 0 && last_slot + 1 < messages.size()) {
+		const int dropped = messages.size() - (last_slot + 1);
+		messages.resize(last_slot + 1);
+		if (OS::get_singleton() != nullptr && OS::get_singleton()->has_environment("AGENT_DEBUG_RETRY")) {
+			print_line(vformat("AGENT_RETRY dropped_stale_tail count=%d msgs=%d", dropped, messages.size()));
+		}
+	}
 
 	const int retry_total = failed_calls.size();
+	if (OS::get_singleton() != nullptr && OS::get_singleton()->has_environment("AGENT_DEBUG_RETRY")) {
+		String roles;
+		for (int i = 0; i < messages.size(); i++) {
+			if (messages[i].get_type() != Variant::DICTIONARY) {
+				continue;
+			}
+			const Dictionary m = messages[i];
+			roles += vformat("[%d %s %s]", i, String(m.get("role", "")), String(m.get("tool_call_id", "")));
+		}
+		print_line(vformat("AGENT_RETRY retry_failed_tools found=%d index=%d msg_count=%d roles=%s", retry_total, pending_tool_index, messages.size(), roles));
+	}
 	retry_result_slots = slots;
 	pending_tool_calls = failed_calls;
 	pending_tool_index = 0;
@@ -3113,6 +3152,13 @@ Dictionary LlmAgent::retry_tool(const String &p_call_id, const Dictionary &p_arg
 
 	// Remove the old tool message, keep the assistant tool_calls entry, and run
 	// that single call again. The model then continues from the fresh result.
+	// Anything the previous turn appended after the result (typically its
+	// concluding answer) has to go too, otherwise the fresh result lands behind a
+	// stale assistant message and the follow-up request carries the old answer as
+	// the model's own last word.
+	if (result_index + 1 < messages.size()) {
+		messages.resize(result_index + 1);
+	}
 	messages.remove_at(result_index);
 	Dictionary invoke;
 	invoke["id"] = call_id;
@@ -3855,6 +3901,9 @@ void LlmAgent::_append_tool_result(const Dictionary &p_call, const Dictionary &p
 			messages[slot] = tool_message;
 			_journal_snapshot("tool_retry_result");
 		}
+		if (OS::get_singleton() != nullptr && OS::get_singleton()->has_environment("AGENT_DEBUG_RETRY")) {
+			print_line(vformat("AGENT_RETRY slot_replace call=%s slot=%d msgs=%d", call_id, slot, messages.size()));
+		}
 		retry_result_slots.erase(call_id);
 		return;
 	}
@@ -4464,6 +4513,10 @@ bool LlmAgent::_claim_next_step_input() {
 }
 
 void LlmAgent::_finish_tool_round() {
+	if (OS::get_singleton() != nullptr && OS::get_singleton()->has_environment("AGENT_DEBUG_RETRY")) {
+		print_line(vformat("AGENT_RETRY finish_tool_round index=%d total=%d steps=%d slots=%d",
+				pending_tool_index, pending_tool_calls.size(), step_count, retry_result_slots.size()));
+	}
 	if (OS::get_singleton() != nullptr && OS::get_singleton()->has_environment("AGENT_DEBUG_STEPS")) {
 		// Profiling hook for "N steps, M tools" reports: shows whether a round paid
 		// for a real tool, a rejected call, or nothing at all.
@@ -4868,6 +4921,9 @@ void LlmAgent::_finish_stream() {
 	Dictionary assistant;
 	assistant["role"] = "assistant";
 	assistant["content"] = assistant_text;
+	if (OS::get_singleton() != nullptr && OS::get_singleton()->has_environment("AGENT_DEBUG_RETRY")) {
+		print_line(vformat("AGENT_RETRY finish_stream append head=%s len=%d", assistant_text.left(24), assistant_text.length()));
+	}
 	// Keep the reasoning channel on the message so ChatPresentation can emit the
 	// Think row; providers that do not stream reasoning simply omit the key.
 	if (!assistant_reasoning.strip_edges().is_empty()) {

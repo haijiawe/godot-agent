@@ -165,8 +165,13 @@ func _run() -> void:
 	_check(task_status != null and task_status.size.x >= 80 and task_status.text.find("2/4") >= 0,
 			"task_status_visible", {"size": task_status.size.x if task_status != null else 0,
 			"text": task_status.text if task_status != null else String()})
+	# Chrome copy is TTR'd and now ships in English ("Steps" / "Collapse" /
+	# "View all"); the step and queue text below is tool-produced and still Chinese.
+	var steps_open := ["步骤", "Steps"]
+	var steps_closed := ["收起", "Collapse"]
+	var queue_open := ["查看全部", "View all"]
 	var task_steps := _find_control(workbench, "WorkbenchTaskSteps") as Button
-	_check(task_steps != null and task_steps.visible and task_steps.text == "步骤",
+	_check(task_steps != null and task_steps.visible and task_steps.text in steps_open,
 			"task_steps_toggle", task_steps.text if task_steps != null else "missing")
 	if task_steps != null:
 		task_steps.pressed.emit()
@@ -175,11 +180,11 @@ func _run() -> void:
 		var expanded_text := task_log.get_parsed_text()
 		_check(expanded_text.find("✓ s1") >= 0 and expanded_text.find("✓ s2") >= 0,
 				"task_done_steps_in_card", expanded_text)
-		_check(task_steps.text == "收起", "task_steps_expanded", task_steps.text)
+		_check(task_steps.text in steps_closed, "task_steps_expanded", task_steps.text)
 		task_steps.pressed.emit()
 		for i in range(2):
 			await get_tree().process_frame
-		_check(task_log.get_parsed_text().find("下一步：s3") >= 0 and task_steps.text == "步骤",
+		_check(task_log.get_parsed_text().find("下一步：s3") >= 0 and task_steps.text in steps_open,
 				"task_steps_collapsed", task_steps.text)
 
 	var next_log := _find_control(workbench, "WorkbenchNextLog") as RichTextLabel
@@ -215,17 +220,17 @@ func _run() -> void:
 		if details != null:
 			details.hide()
 	if queue_action != null and queue_log != null:
-		_check(queue_action.text == "查看全部", "queue_action_collapsed", queue_action.text)
+		_check(queue_action.text in queue_open, "queue_action_collapsed", queue_action.text)
 		queue_action.pressed.emit()
 		for i in range(2):
 			await get_tree().process_frame
 		var expanded_text := queue_log.get_parsed_text()
-		_check(queue_action.text == "收起", "queue_action_expanded", queue_action.text)
+		_check(queue_action.text in steps_closed, "queue_action_expanded", queue_action.text)
 		_check(expanded_text.find("队列任务 9") >= 0, "queue_expanded_nine", expanded_text)
 		queue_action.pressed.emit()
 		for i in range(2):
 			await get_tree().process_frame
-		_check(queue_action.text == "查看全部", "queue_collapsed_again", queue_action.text)
+		_check(queue_action.text in queue_open, "queue_collapsed_again", queue_action.text)
 
 	var team_log := _find_control(workbench, "WorkbenchTeamCardLog") as RichTextLabel
 	var team_text := team_log.get_parsed_text() if team_log != null else String()

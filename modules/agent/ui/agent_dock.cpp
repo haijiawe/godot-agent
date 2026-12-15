@@ -16652,6 +16652,25 @@ void AgentDock::_render_tool_group(const Array &p_cards, int p_start, int p_coun
 				result_label->add_theme_color_override("font_color", kAgentText);
 				group_rows->add_child(result_label);
 			}
+			// Grouping is how tool results reach the transcript now, so a screenshot
+			// result has to keep its thumbnail here as well; the standalone card path
+			// is no longer where these rows land.
+			const String row_image_path = String(item.get("image_path", ""));
+			if (!row_image_path.is_empty()) {
+				const Ref<Texture2D> row_texture = _load_preview_texture_cached(row_image_path);
+				if (row_texture.is_valid()) {
+					TextureButton *row_preview = memnew(TextureButton);
+					row_preview->set_name("CardImage" + itos(p_start + i));
+					row_preview->set_texture_normal(row_texture);
+					row_preview->set_ignore_texture_size(true);
+					row_preview->set_stretch_mode(TextureButton::STRETCH_KEEP_ASPECT_CENTERED);
+					row_preview->set_custom_minimum_size(Size2(240, 135));
+					row_preview->set_focus_mode(Control::FOCUS_ALL);
+					row_preview->set_tooltip_text(TTR("Click to view the full screenshot\n") + row_image_path);
+					row_preview->connect("pressed", callable_mp(this, &AgentDock::_open_card_details).bind(item));
+					group_rows->add_child(row_preview);
+				}
+			}
 			// Verbose exists to answer "what did it actually do?" A one-line
 			// churn summary cannot answer that for a file read, a diff or a log,
 			// so show the head of the real result in place. It stays bounded and

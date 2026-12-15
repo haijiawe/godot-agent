@@ -59,6 +59,8 @@
 
 另见 [326-tool-group-assertions-and-g0-budgets.md](326-tool-group-assertions-and-g0-budgets.md)：g201 的 group 面板早已从 `PanelContainer` 变成带 `kind` 标记的 `VBoxContainer`，断言跟着改并等三行齐再数；真正踩坑的是探针自己写了 C++ 才有的 `String::utf8()`，GDScript 解析失败后插件不注册、日志全空，看起来和"编辑器卡死"一模一样（排查入口：`--check-only --script`）。g0 的 dispatch/RTT/frame/patch 四个墙钟门都贴在噪声地板上（实测 dispatch p50 24–52 µs，原上限 30），按实测重设并全部开成环境变量可覆盖。
 
+另见 [327-retry-tail-image-preview.md](327-retry-tail-image-preview.md)：`g132` 一条红挖出两个真 bug——重试只原位换了结果槽、旧的收尾答复还留在后面，续轮请求以 assistant 结尾，模型复述旧结论；上下文预算把工具结果 JSON 硬切成非法 JSON，改成合法小信封。`g130` 的红则是卡片改走工具组之后 `image_path` 没跟上，截图预览在对话里整体消失。
+
 ## 全部文档
 
 | 编号 | 文件 | 一句话 |
