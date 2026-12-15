@@ -22,7 +22,7 @@ DEFAULT_EXE = Path(r"D:\godot-master\godot-master\bin\godot.windows.editor.x86_6
 REQUIRED = [
     "host_present",
     "tabs_present",
-    "tabs_six",
+    "tabs_full",
     "task_controls",
     "task_empty_status",
     "task_empty_hint",
@@ -80,6 +80,8 @@ def run(exe: Path, keep: bool, timeout: float) -> None:
                 "--path",
                 str(project),
                 "--agent-allow-danger",
+                "--language",
+                "en",
             ],
             cwd=project,
             capture_output=True,

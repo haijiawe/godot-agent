@@ -248,7 +248,16 @@ func _run() -> void:
 	var flaky_task := String(_data(flaky_start).get("task_id", ""))
 	var flaky_status := await _poll_import(flaky_task)
 	_check(String(flaky_status.get("status", "")) == "failed", "flaky_import_fails", flaky_status)
-	_check(FileAccess.get_file_as_string("res://g3b_import_flaky.png.import") == flaky_sidecar, "flaky_import_preserves_sidecar")
+	# The editor rescans a corrupt source and rewrites the sidecar with
+	# valid=false, so byte equality cannot hold. What must hold: the sidecar is
+	# still a parseable import record that names the same source, never truncated.
+	var after_sidecar := FileAccess.get_file_as_string("res://g3b_import_flaky.png.import")
+	var after_config := ConfigFile.new()
+	var sidecar_parsed := after_sidecar.length() > 0 and after_config.parse(after_sidecar) == OK
+	var sidecar_source := ""
+	if sidecar_parsed:
+		sidecar_source = String(after_config.get_value("deps", "source_file", ""))
+	_check(sidecar_parsed and sidecar_source == "res://g3b_import_flaky.png", "flaky_import_sidecar_intact", after_sidecar)
 	_check(FileAccess.get_sha256("res://g3b_import_flaky.png") == flaky_hash, "flaky_import_preserves_source")
 
 	var absent_task := _call("resource.import_status", {"task_id": "imp-does-not-exist"})

@@ -74,7 +74,7 @@ func _run() -> void:
 	var names := []
 	for i in range(tabs.get_tab_count()):
 		names.append(String(tabs.get_child(i).name))
-	_check(names == ["Chat", "Approvals", "Resources", "Tasks", "Activity", "Problems", "Diff"], "tabs_six", names)
+	_check(names == ["Chat", "Agents", "Approvals", "Resources", "Tasks", "Activity", "Problems", "Diff"], "tabs_full", names)
 
 	var task_status := tabs.find_child("TaskStatus", true, false) as Label
 	var task_log := tabs.find_child("TaskLog", true, false) as RichTextLabel
@@ -82,7 +82,7 @@ func _run() -> void:
 	if task_status == null or task_log == null:
 		_finish(4)
 		return
-	_check(task_status.text.find("还没有任务计划") >= 0, "task_empty_status", task_status.text)
+	_check(task_status.text.find("No task plan yet.") >= 0, "task_empty_status", task_status.text)
 	_check(task_log.get_parsed_text().find("task.plan") >= 0, "task_empty_hint", task_log.get_parsed_text())
 
 	var plan_args := {
@@ -103,7 +103,7 @@ func _run() -> void:
 	_check(task_id.begins_with("task-"), "task_plan_id", plan_data)
 	await _settle()
 	var log_after_plan := task_log.get_parsed_text()
-	_check(task_status.text.find(task_id) >= 0 and task_status.text.find("planning") >= 0, "task_ui_planning", task_status.text)
+	_check(task_status.text.find(task_id) >= 0 and task_status.text.find("| Planning |") >= 0, "task_ui_planning", task_status.text)
 	_check(log_after_plan.find("G9 参数匹配计划") >= 0, "task_ui_title", log_after_plan)
 	_check(log_after_plan.find("读取 g9_b.gd") >= 0 and log_after_plan.find("g9_b.gd") >= 0, "task_ui_match", log_after_plan)
 	_check(log_after_plan.find("三份文件都按参数匹配完成") >= 0, "task_ui_acceptance", log_after_plan)
@@ -138,8 +138,8 @@ func _run() -> void:
 	_check(after_all.get("state", "") == "verifying", "match_verifying", after_all)
 	_check(int(after_all.get("acceptance_passed", -1)) == 0 and int(after_all.get("acceptance_count", 0)) == 1, "match_acceptance_open", after_all)
 	_check(String(steps_all.get("s1", {}).get("result_digest", "")).length() == 64, "match_result_digest", steps_all)
-	_check(task_status.text.find("verifying") >= 0 and task_status.text.find("3/3") >= 0, "task_ui_verifying", task_status.text)
-	_check(task_log.get_parsed_text().find("verifying") >= 0, "task_ui_state_text", task_log.get_parsed_text())
+	_check(task_status.text.find("| Verifying |") >= 0 and task_status.text.find("3/3 steps") >= 0, "task_ui_verifying", task_status.text)
+	_check(task_log.get_parsed_text().find("Status Verifying") >= 0, "task_ui_state_text", task_log.get_parsed_text())
 
 	# A tool that matches no step must not advance the plan.
 	var plan2: Dictionary = host.call_tool("task.plan", {

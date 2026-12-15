@@ -77,7 +77,7 @@ REQUIRED_CHECKS = {
     "bad_import_sync_does_not_change_source_hash",
     "flaky_import_starts_valid",
     "flaky_import_fails",
-    "flaky_import_preserves_sidecar",
+    "flaky_import_sidecar_intact",
     "flaky_import_preserves_source",
     "unknown_import_task_not_found",
     "base_query_ok",

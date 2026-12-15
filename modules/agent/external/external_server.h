@@ -120,7 +120,7 @@ private:
 	bool _try_fast_agent_snapshot(const Dictionary &p_request, uint64_t p_connection_id);
 	bool _try_fast_workspace_read(const Dictionary &p_request, uint64_t p_connection_id);
 	bool _has_external_request_locked() const;
-	void _enqueue_read_bookkeeping(const String &p_call_id, const Dictionary &p_args, const Dictionary &p_result, int64_t p_dispatch_us, int64_t p_elapsed_us, uint64_t p_started_ms);
+	void _enqueue_read_bookkeeping(const String &p_call_id, const String &p_session_id, const Dictionary &p_args, const Dictionary &p_result, int64_t p_dispatch_us, int64_t p_elapsed_us, uint64_t p_started_ms);
 	void _publish_tools_snapshot(const String &p_json, uint64_t p_generation);
 	void _publish_snapshot_result(const String &p_json, const String &p_dedup_json);
 	void _invalidate_snapshot_result();

@@ -1707,19 +1707,24 @@ bool ExternalServer::_try_fast_workspace_read(const Dictionary &p_request, uint6
 	// bookkeeping is replayed in order on the main thread. A following snapshot
 	// sees the internal request in the queue and rebuilds instead of serving the
 	// old call_count.
-	_enqueue_read_bookkeeping(read.call_id, validated, first, int64_t(elapsed_us), int64_t(elapsed_us), started_ms);
+	_enqueue_read_bookkeeping(read.call_id, _connection_session(p_connection_id), validated, first, int64_t(elapsed_us), int64_t(elapsed_us), started_ms);
 	_record(stat_dispatch_us, stat_dispatch_max_us, elapsed_us);
 	_push_response(text, p_connection_id);
 	return true;
 }
 
-void ExternalServer::_enqueue_read_bookkeeping(const String &p_call_id, const Dictionary &p_args, const Dictionary &p_result, int64_t p_dispatch_us, int64_t p_elapsed_us, uint64_t p_started_ms) {
+void ExternalServer::_enqueue_read_bookkeeping(const String &p_call_id, const String &p_session_id, const Dictionary &p_args, const Dictionary &p_result, int64_t p_dispatch_us, int64_t p_elapsed_us, uint64_t p_started_ms) {
 	QueuedRequest note;
 	note.internal = true;
 	note.enqueued_us = _now_us();
 	note.request["method"] = "external/complete_read";
 	Dictionary params;
 	params["call_id"] = p_call_id;
+	// The connection's own session travels with the note: the IO thread cannot
+	// resolve it, and booking a fast read against the default session instead
+	// left task steps, call_count and the audit trail of a bridge client on a
+	// session that never planned that task.
+	params["session_id"] = p_session_id;
 	params["args"] = p_args;
 	params["result"] = p_result;
 	params["dispatch_us"] = p_dispatch_us;

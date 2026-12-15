@@ -89,6 +89,8 @@ def run(exe: Path, keep: bool, timeout: float) -> None:
                 "--path",
                 str(project),
                 "--agent-allow-danger",
+                "--language",
+                "en",
             ],
             cwd=project,
             capture_output=True,

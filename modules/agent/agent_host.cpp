@@ -8703,6 +8703,13 @@ void AgentHost::_finalize_tool_call(AgentSession &p_session, const StringName &p
 	}
 
 	call_count++;
+#ifdef TOOLS_ENABLED
+	// A finished tool changes what the workbench shows: the task step it matched,
+	// the recent call row, the audit trail. Waiting for the coarse tick made the
+	// panel trail the result by up to half a second, which read as a UI that
+	// never caught up during fast tool bursts. Ask for a refresh on the next frame.
+	dock_last_refresh_ms = 0;
+#endif
 	call_times_us.push_back(p_dispatch_us);
 	if (call_times_us.size() > 512) {
 		call_times_us.remove_at(0);
@@ -8771,7 +8778,11 @@ void AgentHost::_finalize_tool_call(AgentSession &p_session, const StringName &p
 }
 
 void AgentHost::complete_external_read(const Dictionary &p_params) {
-	AgentSession *session = _find_session(default_session_id);
+	const String requested_session = p_params.get("session_id", String());
+	AgentSession *session = _find_session(requested_session.is_empty() ? default_session_id : requested_session);
+	if (session == nullptr) {
+		session = _find_session(default_session_id);
+	}
 	if (session == nullptr) {
 		return;
 	}

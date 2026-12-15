@@ -124,7 +124,7 @@ func _run() -> void:
 	_check(int(after_read.get("acceptance_passed", -1)) == 0, "read_acceptance_open", after_read)
 	var call_id := _first_call_id(after_read)
 	_check(call_id.begins_with("call-"), "read_call_id", after_read)
-	_check(task_status.text.find("verifying") >= 0 and task_status.text.find("验收 0/2") >= 0, "ui_verifying", task_status.text)
+	_check(task_status.text.find("1/1 steps") >= 0 and task_status.text.find("verification 0/2") >= 0, "ui_verifying", task_status.text)
 
 	var missing: Dictionary = host.call_tool("task.verify", {"task_id": task_id}, false, false)
 	_check(not bool(missing.get("ok", true)) and String(missing.get("code", "")) == "invalid_params", "missing_results_code", missing)
@@ -181,7 +181,7 @@ func _run() -> void:
 	_check(first_acceptance[0].get("evidence", []).size() == 1 and String(first_acceptance[0]["evidence"][0].get("call_id", "")) == call_id, "first_evidence_call", first_acceptance)
 	_check(int(first_acceptance[0].get("verified_at", 0)) > 0, "first_verified_at", first_acceptance)
 	await _settle(90)
-	_check(task_status.text.find("验收 1/2") >= 0, "ui_first", task_status.text)
+	_check(task_status.text.find("verification 1/2") >= 0, "ui_first", task_status.text)
 
 	var second: Dictionary = host.call_tool("task.verify", {
 		"task_id": task_id,
@@ -193,7 +193,7 @@ func _run() -> void:
 	_check(int(second_data.get("acceptance_passed", -1)) == 2, "second_count", second_data)
 	_check(second_data.get("status", "") == "completed", "second_status", second_data)
 	await _settle()
-	_check(task_status.text.find("done") >= 0 and task_status.text.find("验收 2/2") >= 0, "ui_done", task_status.text)
+	_check(task_status.text.find("Done") >= 0 and task_status.text.find("verification 2/2") >= 0, "ui_done", task_status.text)
 	_check(task_log.get_parsed_text().find("G10 验收闭环") >= 0 and task_log.get_parsed_text().find("验收") >= 0, "ui_log", task_log.get_parsed_text())
 
 	var after_done: Dictionary = host.call_tool("task.verify", {

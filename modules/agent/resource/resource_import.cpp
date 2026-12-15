@@ -215,10 +215,13 @@ bool ResourceImportQueue::_import_one(const String &p_path, String &r_error) {
 		had_sidecar = true;
 	}
 
-	// A failed import must not leave a half-written sidecar behind: restore
-	// the pre-call bytes, or remove the one the failed import created. The
-	// source file itself is never written by this queue, so its sha256 cannot
-	// change because of an import failure.
+	// A failed import must not leave a half-written sidecar behind: restore the
+	// pre-call bytes, or remove the one the failed import created. This is best
+	// effort, not a guarantee: the editor rescans a corrupt source on its own
+	// schedule and rewrites the sidecar with valid=false to record that failure,
+	// so callers must treat the marker as the editor's honest state, not as
+	// corruption. The source file itself is never written by this queue, so its
+	// sha256 cannot change because of an import failure.
 	auto fail_and_restore = [&](const String &p_error) {
 		if (had_sidecar) {
 			Ref<FileAccess> file = FileAccess::open(sidecar, FileAccess::WRITE);

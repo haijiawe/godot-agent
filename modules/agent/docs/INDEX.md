@@ -77,6 +77,8 @@
 
 另见 [335-exec-spawn-off-main-thread.md](335-exec-spawn-off-main-thread.md)：`exec.run` 偶发几十秒的元凶不是命令本身而是 `sandbox_spawn`（SID 派生 + 目录授 ACL），原来它把主线程一起钉住，桥一个字都不回、`timeout_sec` 也判不了；现在 spawn 与等待都搬到工作线程，主线程只泵桥、守时限、收结果。
 
+另见 [336-fast-read-session-and-task-row-refresh.md](336-fast-read-session-and-task-row-refresh.md)：外置桥 IO 线程快路径的记账落到默认会话（`s1`）而不是连接会话（`s2`），桥接客户端的任务步骤永远不动 —— 会话随请求一起带上；工具结束即请求 UI 刷新，任务行不再晚半秒；`g10`/`g9` 钉死英文界面并对齐真实文案，`g3b` 的「sidecar 字节相等」换成可成立的「可解析且指向同一源」。
+
 ## 全部文档
 
 | 编号 | 文件 | 一句话 |
