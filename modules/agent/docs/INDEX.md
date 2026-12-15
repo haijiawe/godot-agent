@@ -57,6 +57,8 @@
 
 另见 [325-g330-sampling-desync.md](325-g330-sampling-desync.md)：g330 的"偶发 0 采样"其实是探针自己的测量缺陷——第一条采样超时后，迟到的回复被当成下一个请求的答案，连接错位，一次 3 秒卡顿被放大成 757 行"没有应答"。现在超时后重连，并把 `exec.run` 的 `timeout_sec` 降到 15，报告能分清"工具没守 deadline"和"泵真的停了"；当前二进制连跑 7 次全绿，最差往返 305 ms。
 
+另见 [326-tool-group-assertions-and-g0-budgets.md](326-tool-group-assertions-and-g0-budgets.md)：g201 的 group 面板早已从 `PanelContainer` 变成带 `kind` 标记的 `VBoxContainer`，断言跟着改并等三行齐再数；真正踩坑的是探针自己写了 C++ 才有的 `String::utf8()`，GDScript 解析失败后插件不注册、日志全空，看起来和"编辑器卡死"一模一样（排查入口：`--check-only --script`）。g0 的 dispatch/RTT/frame/patch 四个墙钟门都贴在噪声地板上（实测 dispatch p50 24–52 µs，原上限 30），按实测重设并全部开成环境变量可覆盖。
+
 ## 全部文档
 
 | 编号 | 文件 | 一句话 |

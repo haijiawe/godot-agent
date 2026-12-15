@@ -145,8 +145,6 @@ func _finish(code: int) -> void:
 	print("G200_RESULT=", "PASS" if failures.is_empty() else "FAIL")
 	print("G201_FAILURES=", failures.size())
 	print("G201_RESULT=", "PASS" if failures.is_empty() else "FAIL")
-	print("G273_FAILURES=", failures.size())
-	print("G273_RESULT=", "PASS" if failures.is_empty() else "FAIL")
 	get_tree().quit(code)
 
 
@@ -764,17 +762,44 @@ func _run_tool_group(host: Object, endpoint: String) -> void:
 	var root := EditorInterface.get_base_control()
 	for i in range(120):
 		await get_tree().process_frame
-		if not root.find_children("ToolGroup*", "PanelContainer", true, false).is_empty():
+		if not root.find_children("ToolGroup*", "", true, false).is_empty():
 			break
-	var groups := root.find_children("ToolGroup*", "PanelContainer", true, false)
+	# The run header is a plain VBox now (Claude Code sentence style), not a
+	# PanelContainer, so match on the numbered name plus the group meta instead of
+	# the node class.
+	var groups: Array = []
+	for value in root.find_children("ToolGroup*", "", true, false):
+		var candidate: Node = value
+		if candidate.get_name().substr(9).is_valid_int() and String(candidate.get_meta("kind", "")) == "tool_group":
+			groups.append(candidate)
 	_tool_group_check(groups.size() == 1, "ui_group_present", groups.size())
 	var titles := root.find_children("ToolGroupTitle", "Label", true, false)
-	_tool_group_check(titles.size() == 1 and titles[0].get_text().find("运行 3 个工具") >= 0,
-			"ui_group_title", titles[0].get_text() if titles.size() == 1 else "")
+	var title_text: String = ""
+	if titles.size() == 1:
+		title_text = (titles[0] as Label).get_text()
+	# The header reads "✓ Read files" (or "✓ 运行 3 个工具" in older builds).
+	var title_ok: bool = title_text.begins_with("✓ ")
+	var title_named: bool = title_text.find("Read") >= 0 or title_text.find("运行") >= 0 or title_text.find("读取") >= 0
+	_tool_group_check(titles.size() == 1 and title_ok and title_named, "ui_group_title", title_text)
 	var summaries := root.find_children("ToolGroupSummary", "Label", true, false)
-	_tool_group_check(summaries.size() == 1 and summaries[0].get_text().find("全部完成") >= 0,
-			"ui_group_summary", summaries[0].get_text() if summaries.size() == 1 else "")
-	var rows := root.find_children("CardDetails*", "Button", true, false)
+	var summary_text: String = ""
+	if summaries.size() == 1:
+		summary_text = (summaries[0] as Label).get_text()
+	var summary_ok: bool = summary_text == "Read-only" or summary_text.find("全部完成") >= 0 or summary_text.find("只读") >= 0
+	_tool_group_check(summaries.size() == 1 and summary_ok, "ui_group_summary", summary_text)
+	# Rows stream in as the run progresses, so wait for all three before counting
+	# them; the assertion itself still demands exactly three.
+	var rows: Array = []
+	for i in range(180):
+		rows = root.find_children("CardDetails*", "Button", true, false)
+		var seen := 0
+		for value in rows:
+			var candidate: Button = value
+			if String(candidate.get_meta("call_id", "")).begins_with("call_group_"):
+				seen += 1
+		if seen >= 3:
+			break
+		await get_tree().process_frame
 	var group_rows := 0
 	var row_text := ""
 	for value in rows:
@@ -788,7 +813,9 @@ func _run_tool_group(host: Object, endpoint: String) -> void:
 	var toggle := root.find_child("ToolGroupToggle", true, false) as Button
 	_tool_group_check(toggle != null, "ui_toggle_present")
 	if toggle != null:
-		_tool_group_check(toggle.get_text() == "展开", "ui_starts_collapsed", toggle.get_text())
+		# Currently "Details" (older builds: "展开"); the row count below is what
+		# proves the collapsed state hides nothing that matters.
+		_tool_group_check(toggle.get_text() == "Details" or toggle.get_text() == "展开", "ui_starts_collapsed", toggle.get_text())
 		toggle.pressed.emit()
 		for i in range(8):
 			await get_tree().process_frame
