@@ -105,6 +105,34 @@ center_not_body_green`。图是对的（`docs/evidence/g288/g288-agent-slime.png
 同一类问题还有 `g7_external`：`socket.settimeout(10.0)`，全量回归里报 `G7_RESULT=FAIL: timed out`
 （`socket.timeout` 的字符串就是 “timed out”），单跑稳定 PASS。同样放宽到 30 秒。
 
+## 七、`exec.run` / 沙盘工具挂住：`sandbox_create_temp` 还在主线程上
+
+第二、三轮全量回归里 `g284_plugin_tools`、`g285_sandbox`、`g406_exec_run` 轮流报
+`TimeoutError: timed out`，`g406` 直接在**第一条** `exec.run`（`echo hello-exec`）上等了 180 秒。
+单跑全部秒过，所以一开始当成“机器忙”。用隔离 `APPDATA`/`LOCALAPPDATA`（就是 `run_all` 干的事）
+手工复现，两跑一挂一过——不稳定，但不是环境噪声：引擎日志里连 `AGENT_EXEC_SLOW` 都没有，
+说明主线程根本没进 `exec.run` 的等待循环。
+
+`docs/335` 当时把**spawn**搬到了 worker 线程，但同一条路径上的 `sandbox_create_temp`（推导
+AppContainer SID + 给暂存目录授 ACL，注释里已经写明“偶尔能阻塞几十秒”）仍留在主线程、且在
+worker 启动之前。它一卡，工具调用永远不返回：编辑器主线程被 Win32 调用占着，`poll_external_bridge_readonly`
+根本没机会跑，连 120 秒的 `spawn_deadline` 都没进入。
+
+**修法**：把 `sandbox_create_temp`（连同依赖它结果的 `_build_launch`）一起搬进 worker。job 上加了
+`stage` 字段，卡住时报 `sandbox_stalled` 并带 `stage=prepare_temp|spawn`，失败路径也把 stage 写进
+`data`，下次再出现能一眼区分“准备阶段慢”和“spawn 慢”。主线程只剩等待 + 泵外置桥。
+
+**证据**：`run_all --filter 'g284|g285|g406' -j 1`（隔离模式，就是批跑那套环境）
+
+```
+RUN_PASS=g284_plugin_tools 4.3s
+RUN_PASS=g285_sandbox 3.4s
+RUN_PASS=g406_exec_run 11.6s
+RUN_SUMMARY=3/3 failed=0 skipped=0
+```
+
+挂住时它们分别耗了 18.3s / 33.5s / 183.6s。`g406` 单跑 12s，`G406_TOTAL=29 G406_FAILED=0`。
+
 ## 证据
 
 | 探针 | 修前 | 修后 |
@@ -114,6 +142,9 @@ center_not_body_green`。图是对的（`docs/evidence/g288/g288-agent-slime.png
 | `g315_chat_ui` | FAIL 路径 + 黑帧 | PASS（`capture 1: bytes=536141`） |
 | `g298_soak` | FAIL `SOAK_GROWTH 97.7` | PASS `SOAK_TAIL_GROWTH 5.9 MB / 总增 6.9 MB` |
 | `g7_external` | FAIL `timed out`（10 秒读窗口） | PASS `G7_EXTERNAL=PASS` |
+| `g284_plugin_tools` | 隔离模式挂住 18.3s | PASS 4.3s |
+| `g285_sandbox` | 隔离模式挂住 33.5s | PASS 3.4s |
+| `g406_exec_run` | 首条 `exec.run` 挂 183.6s | PASS 11.6s，`G406_TOTAL=29 G406_FAILED=0` |
 | `g288_real_canvas` | FAIL `center_not_body_green` | PASS `body=1052 white=116 outline=472` |
 | `g400_agent_kernel` | FAIL `not_digest` / 网关 502 | PASS（全部阶段 `G400_RESULT=PASS`） |
 | `g75_cards` | FAIL 日志竞写 | PASS |

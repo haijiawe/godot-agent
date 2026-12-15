@@ -76,12 +76,17 @@ String _truncate(String &r_text, int p_limit) {
 struct ExecRunJob {
 	SandboxPolicy policy;
 	SandboxTemp temp;
+	String command;
+	bool windows = false;
 	String executable;
-	List<String> args;
 	String work_dir;
 	SandboxProcess process;
 	SandboxEnforcement enforcement = SANDBOX_ENFORCEMENT_NONE;
 	Error start_error = OK;
+	// Which step the worker is in, so a stall or a failure names the real stage
+	// instead of blaming the spawn for a slow ACL grant.
+	String stage = "prepare_temp";
+	String launch;
 	String spawn_code;
 	String spawn_message;
 	std::atomic<bool> spawned{ false };
@@ -91,7 +96,23 @@ struct ExecRunJob {
 
 void _exec_run_worker(void *p_user) {
 	ExecRunJob *job = static_cast<ExecRunJob *>(p_user);
-	job->start_error = sandbox_spawn(job->policy, job->temp, job->executable, job->args, job->work_dir,
+	// Preparing the staging directory derives an AppContainer SID and grants it an
+	// ACL. Both are unbounded Win32 calls (they can block for minutes on a cold
+	// profile), so they belong on this worker thread too, not on the main thread.
+	String temp_error;
+	if (!sandbox_create_temp(job->policy, job->temp, temp_error)) {
+		job->start_error = ERR_CANT_CREATE;
+		job->spawn_code = "sandbox_preparation_failed";
+		job->spawn_message = temp_error;
+		job->spawned.store(true, std::memory_order_release);
+		job->finished.store(true, std::memory_order_release);
+		return;
+	}
+	job->stage = "spawn";
+	List<String> args;
+	job->launch = _build_launch(job->command, job->temp.path, job->windows);
+	args.push_back(job->launch);
+	job->start_error = sandbox_spawn(job->policy, job->temp, job->executable, args, job->work_dir,
 			job->process, job->spawn_code, job->spawn_message, true);
 	job->enforcement = job->process.enforcement;
 	job->spawned.store(true, std::memory_order_release);
@@ -142,28 +163,16 @@ ToolResult tool_exec_run(ToolContext &p_ctx) {
 		work_dir = candidate;
 	}
 
-	SandboxTemp temp;
-	String temp_error;
-	if (!sandbox_create_temp(policy, temp, temp_error)) {
-		Dictionary data;
-		data["sandbox_mode"] = sandbox_mode_name(policy.mode);
-		return ToolResult::failure("sandbox_preparation_failed", temp_error, data);
-	}
-
 	const bool windows = _is_windows();
 	const String comspec = OS::get_singleton()->get_environment("COMSPEC");
 	const String executable = windows ? (comspec.is_empty() ? String("C:/Windows/System32/cmd.exe") : comspec) : String("/bin/sh");
-	// One raw argument: cmd/sh parse their own quotes, pipes and redirections.
-	List<String> args;
-	const String launch = _build_launch(command, temp.path, windows);
-	args.push_back(launch);
 
 	const uint64_t started = Time::get_singleton()->get_ticks_msec();
 	ExecRunJob *job = memnew(ExecRunJob);
 	job->policy = policy;
-	job->temp = temp;
+	job->command = command;
+	job->windows = windows;
 	job->executable = executable;
-	job->args = args;
 	job->work_dir = work_dir;
 	Thread worker;
 	worker.start(_exec_run_worker, job);
@@ -217,11 +226,14 @@ ToolResult tool_exec_run(ToolContext &p_ctx) {
 		OS::get_singleton()->delay_usec(2000);
 	}
 	if (stalled) {
-		ERR_PRINT(vformat("exec.run: the sandbox did not start the command within %d s; abandoning it", 120));
+		ERR_PRINT(vformat("exec.run: the sandbox stayed in \"%s\" for %d s; abandoning the command",
+				job->stage, 120));
 		Dictionary data;
 		data["command"] = command;
+		data["stage"] = job->stage;
 		data["sandbox_mode"] = sandbox_mode_name(policy.mode);
-		return ToolResult::failure("sandbox_stalled", "the sandbox took too long to start the command", data);
+		return ToolResult::failure("sandbox_stalled",
+				vformat("the sandbox took too long to %s the command", job->stage), data);
 	}
 	job->abort.store(true);
 	if (job->process.is_running()) {
@@ -230,9 +242,11 @@ ToolResult tool_exec_run(ToolContext &p_ctx) {
 	worker.wait_to_finish();
 
 	if (job->start_error != OK) {
-		sandbox_release_temp(temp);
+		const String failed_stage = job->stage;
+		sandbox_release_temp(job->temp);
 		Dictionary data;
 		data["command"] = command;
+		data["stage"] = failed_stage;
 		data["executable"] = executable;
 		data["sandbox_mode"] = sandbox_mode_name(policy.mode);
 		data["enforcement"] = sandbox_enforcement_name(sandbox_caps().enforcement);
@@ -250,6 +264,10 @@ ToolResult tool_exec_run(ToolContext &p_ctx) {
 	}
 	const int exit_code = job->process.exit_code();
 	job->process.close();
+	// The staging directory and the rendered launch line live on the job; take them
+	// off it before the job goes away.
+	SandboxTemp temp = job->temp;
+	const String launch = job->launch;
 	memdelete(job);
 
 	bool stdout_exists = false;
