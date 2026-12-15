@@ -53,6 +53,8 @@
 
 另见 [323-execution-stage-probe-retirement.md](323-execution-stage-probe-retirement.md)：执行舞台早在 `79017aab`/`51ccb5cc` 就有意退役（步骤与改前改后已在编辑器里可见），但 `g273`/`g274` 与 g126 的 visual 分支还在断言那个节点，于是 `g273` 永远红在 `visual_stage`。同批删掉两个探针与 842 行 visual 探针代码，`g126` 仍绿。
 
+另见 [324-headful-probe-skips.md](324-headful-probe-skips.md)：307 红名单里那批"每次都超时"的探针其实跑不了——g316–g328 的 headful 聊天探针要一个真模型端点（隔离 appdata 里没有，用户设置里的端口也早退出了），g101_autoplay 要导出产物、g101_export 要导出模板、g101_playthrough 是 480 s 浸泡测试。现在统一用 `PROBE_SKIP=` 说清楚原因，0.1 s 退出，不再冒充卡死。
+
 ## 全部文档
 
 | 编号 | 文件 | 一句话 |

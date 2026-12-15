@@ -15,6 +15,13 @@ PROMPT = (
 
 
 def main() -> int:
+    from harness import live_endpoint_problem
+
+    problem = live_endpoint_problem()
+    if problem:
+        print(f"PROBE_SKIP={problem}")
+        return 0
+
     project = Path(os.environ["TEMP"]) / "g314_ecology" / "project"
     shot_dir = Path(r"D:\godot-master\dsh2-shots")
     ok = True

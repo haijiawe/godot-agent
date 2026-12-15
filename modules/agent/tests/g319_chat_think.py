@@ -22,6 +22,13 @@ PROMPT = "Answer in under 90 words: why does 0.1 + 0.2 not equal 0.3 in binary f
 
 
 def main() -> int:
+    from harness import live_endpoint_problem
+
+    problem = live_endpoint_problem()
+    if problem:
+        print(f"PROBE_SKIP={problem}")
+        return 0
+
     project = Path(os.environ["TEMP"]) / "g314_ecology" / "project"
     shot_dir = Path(r"D:\godot-master\dsh2-shots")
     ok = True

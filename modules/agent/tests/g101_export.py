@@ -138,6 +138,14 @@ def main() -> int:
     print(f"G101_EXPORT_PROJECT={args.project}")
     print(f"G101_EXPORT_OUTPUT={output}")
     if not args.skip_export:
+        # Exporting needs the Windows release template installed for this exact
+        # build version. Without it the editor prints an error and the probe hangs
+        # on a process that never writes the executable.
+        templates = Path(os.environ.get("APPDATA", "")) / "Godot" / "export_templates"
+        if not templates.exists() or not any(templates.glob("*/*windows*")):
+            print(f"PROBE_SKIP=no Windows export template under {templates}; "
+                  f"install the 4.8 export templates to run this gate")
+            return 0
         export_release(args.exe, args.project, output, timeout=600.0)
     else:
         check(output.exists(), "reused_export_exists", str(output))

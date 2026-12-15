@@ -20,6 +20,13 @@ def check(label, actual, expected):
 
 
 def main():
+    from harness import live_endpoint_problem
+
+    problem = live_endpoint_problem()
+    if problem:
+        print(f"PROBE_SKIP={problem}")
+        return 0
+
     print("G321 retry chrome")
     os.environ["G321_DEAD_ENDPOINT"] = "1"
     with V2Engine(exe=DEFAULT_EXE, project=PROJECT, token="g321retry", headless=False, timeout=240.0) as engine:

@@ -18,6 +18,13 @@ from g11_v2 import DEFAULT_EXE, V2Engine  # noqa: E402
 
 
 def main() -> int:
+    from harness import live_endpoint_problem
+
+    problem = live_endpoint_problem()
+    if problem:
+        print(f"PROBE_SKIP={problem}")
+        return 0
+
     project = os.path.join(os.environ.get("TEMP") or ".", "g314_ecology", "project")
     shot_dir = Path(r"D:\godot-master\dsh2-shots")
     prompt = os.environ.get("G316_PROMPT", "用一句话说明你能在这个项目里帮我做什么")

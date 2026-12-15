@@ -19,6 +19,13 @@ PROMPT = "先一句话说你的计划，再调用 workspace.read 读取 res://po
 
 
 def main() -> int:
+	from harness import live_endpoint_problem
+
+	problem = live_endpoint_problem()
+	if problem:
+		print(f"PROBE_SKIP={problem}")
+		return 0
+
 	project = Path(os.environ["TEMP"]) / "g314_ecology" / "project"
 	shot_dir = Path(r"D:\godot-master\dsh2-shots")
 	(project / "polish_target.gd").write_text(

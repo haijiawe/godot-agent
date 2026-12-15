@@ -222,3 +222,34 @@ def copy_evidence(log_path: Path, evidence_dir: Path | None, name: str) -> None:
         return
     evidence_dir.mkdir(parents=True, exist_ok=True)
     shutil.copy2(log_path, evidence_dir / name)
+
+
+def live_endpoint_problem(settings_path: Path | None = None) -> str:
+    """Why a headful dock probe cannot get a model reply here, or "" when it can.
+
+    The g316–g328 chat probes drive the real dock and expect a real answer to come
+    back. They do not host a model of their own, so they silently time out when the
+    editor settings point at a port nothing listens on (which is what happens once
+    a mock from an earlier probe exits). Saying so with PROBE_SKIP beats a timeout:
+    a skipped probe proves nothing and the runner lists it apart from a pass.
+    """
+    import socket
+
+    path = settings_path or (Path(os.environ.get("APPDATA", "")) / "Godot" / "editor_settings-4.8.tres")
+    if not path.exists():
+        return ("this appdata carries no editor settings, so the dock has no model to talk to; "
+                "these headful chat probes need the user's configured endpoint (docs/324)")
+    text = path.read_text(encoding="utf-8", errors="replace")
+    match = re.search(r'agenthost/llm/endpoint\s*=\s*"([^"]+)"', text)
+    if not match:
+        return "editor settings carry no agenthost/llm/endpoint"
+    endpoint = match.group(1)
+    host_match = re.match(r"http://([^:/]+):(\d+)/", endpoint)
+    if not host_match:
+        return f"agenthost/llm/endpoint is not http: {endpoint}"
+    host, port = host_match.group(1), int(host_match.group(2))
+    try:
+        with socket.create_connection((host, port), timeout=2.0):
+            return ""
+    except OSError:
+        return f"nothing listens on {host}:{port} (agenthost/llm/endpoint)"

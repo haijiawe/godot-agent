@@ -48,6 +48,18 @@ def main() -> int:
     parser.add_argument("--out", type=Path, default=gate.ROOT / "docs" / "images" / "g101-autoplay-victory.png")
     args = parser.parse_args()
 
+    # The default target is the exported release build. It is a build product, not
+    # something a checkout carries, so an unexported tree cannot run this probe:
+    # say that instead of spending ten minutes on a missing executable. run_all
+    # passes the editor binary to every probe, which is not the shipped game the
+    # long-session run is supposed to measure.
+    editor_like = "editor" in args.exe.name.lower()
+    if not args.editor and (editor_like or not args.exe.exists()):
+        print(f"PROBE_SKIP=needs the exported release build at {EXPORTED}; "
+              f"run g101_export.py first (run_all passes the editor binary, "
+              f"which is not the shipped game)")
+        return 0
+
     tmp = None
     if args.editor:
         tmp, project = gate.copy_project()

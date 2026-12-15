@@ -26,6 +26,13 @@ def check(label, actual, expected):
 
 
 def main():
+    from harness import live_endpoint_problem
+
+    problem = live_endpoint_problem()
+    if problem:
+        print(f"PROBE_SKIP={problem}")
+        return 0
+
     print(f"G322 send/retry [{MODE}]")
     if MODE == "dead":
         os.environ["G321_DEAD_ENDPOINT"] = "1"
