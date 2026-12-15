@@ -361,13 +361,46 @@ static String _build_anthropic_request(const LlmConfig &p_config, const Array &p
 	return JSON::stringify(body);
 }
 
+// Message dictionaries carry local bookkeeping besides the provider's fields:
+// unix_time for the transcript clock, runtime_context/runtime_hash for the
+// editor snapshot reminder, and so on. Forwarding those bloats every request
+// and, worse, makes two otherwise identical requests different - unix_time
+// alone is enough to keep the exact-request response cache from ever hitting.
+// Only the fields the OpenAI-compatible message schema defines go on the wire.
+static Dictionary _wire_message(const Variant &p_message) {
+	Dictionary out;
+	if (p_message.get_type() != Variant::DICTIONARY) {
+		return out;
+	}
+	const Dictionary message = p_message;
+	static const char *const keys[] = { "role", "content", "name", "tool_calls", "tool_call_id" };
+	for (const char *key : keys) {
+		const Variant value = message.get(key, Variant());
+		if (value.get_type() != Variant::NIL) {
+			out[key] = value;
+		}
+	}
+	return out;
+}
+
+static Array _wire_messages(const Array &p_messages) {
+	Array out;
+	for (int i = 0; i < p_messages.size(); i++) {
+		if (p_messages[i].get_type() != Variant::DICTIONARY) {
+			continue;
+		}
+		out.push_back(_wire_message(p_messages[i]));
+	}
+	return out;
+}
+
 String build_chat_request(const LlmConfig &p_config, const Array &p_messages, const Array &p_tools) {
 	if (p_config.api_style == "anthropic") {
 		return _build_anthropic_request(p_config, p_messages, p_tools);
 	}
 	Dictionary body;
 	body["model"] = p_config.model;
-	body["messages"] = p_messages;
+	body["messages"] = _wire_messages(p_messages);
 	body["stream"] = true;
 	Dictionary stream_options;
 	stream_options["include_usage"] = true;

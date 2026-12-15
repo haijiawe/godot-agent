@@ -63,6 +63,8 @@
 
 另见 [328-context-bar-history-signature.md](328-context-bar-history-signature.md)：会话页脚的"最近对话"永远只有用户那句——刷新签名用 `phase`/计数器拼成，助手消息是整轮结束、`phase` 翻回 idle 之后才进历史的，签名不变于是整帧刷新被跳过；签名补一项历史条数+末条长度。`g127` 的红则是死轮改成独立 `ErrorCard` 面板后重试按钮从 `CardRetry` 变成 `ErrorRetry<n>`，断言按语义两种都接受。
 
+另见 [329-wire-message-whitelist.md](329-wire-message-whitelist.md)：精确请求缓存永远不命中，因为请求体把消息字典整份转发，`unix_time` 每次不同就把缓存键变了（`runtime_context`/`runtime_hash`/`images` 也一起上线）；协议层改成按字段白名单重建消息。`g133` 的"6 个资源"是写死值，fixture 根目录多了两个文件、tree 列举把它们带进来之后应为 8，改成按现场算。
+
 ## 全部文档
 
 | 编号 | 文件 | 一句话 |

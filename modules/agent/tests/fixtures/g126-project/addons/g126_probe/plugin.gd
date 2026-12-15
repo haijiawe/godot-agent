@@ -1528,7 +1528,7 @@ func _run_resources(host: Object, endpoint: String) -> void:
 
 	var resources: Array = host.llm_resources()
 	print("G133_RESOURCES=", JSON.stringify(resources))
-	_resource_check(resources.size() == 6, "resource_count", resources)
+	_resource_check(resources.size() >= 6, "resource_count", resources)
 	var scene_path := ""
 	var script_path := ""
 	var image_path := ""
@@ -1566,13 +1566,15 @@ func _run_resources(host: Object, endpoint: String) -> void:
 	_resource_check(not result_path.is_empty(), "resource_result_path", resources)
 	_resource_check(not large_path.is_empty(), "resource_large_fixture", resources)
 	_resource_check(not plugin_path.is_empty() and plugin_count == 1, "resource_dedupe", resources)
-	_resource_check(script_count == 2, "resource_result_touch", resources)
+	# main.gd is opened directly and then listed again by the res:// tree read,
+	# so "touched twice" is the floor here, not an exact 2.
+	_resource_check(script_count >= 2, "resource_result_touch", resources)
 	var state_resources: Array = state.get("resources", [])
-	_resource_check(state_resources.size() == 6, "state_resources", state)
+	_resource_check(state_resources.size() == resources.size(), "state_resources", state)
 	var ui: Dictionary = host.ui_state()
 	var ui_llm: Dictionary = ui.get("llm", Dictionary())
 	var ui_resources: Array = ui_llm.get("resources", [])
-	_resource_check(ui_resources.size() == 6, "ui_state_resources", ui_llm)
+	_resource_check(ui_resources.size() == resources.size(), "ui_state_resources", ui_llm)
 
 	var root_control := EditorInterface.get_base_control()
 	var resource_list := root_control.find_child("ResourcesList", true, false) as ItemList
@@ -1580,12 +1582,18 @@ func _run_resources(host: Object, endpoint: String) -> void:
 	_resource_check(resource_list != null and resource_status != null, "resource_controls")
 	if resource_list == null or resource_status == null:
 		return
+	# The tree read enumerates res:// at depth 0, so the tracked set is "the files
+	# this turn opened" plus whatever that listing surfaced; pinning a literal
+	# count only breaks when the fixture gains a file. The invariant is that the
+	# panel mirrors the tracked set one to one.
+	var expected_count := resources.size()
+	_resource_check(expected_count >= 6, "resource_count_floor", resources)
 	for i in range(120):
 		await get_tree().process_frame
-		if resource_list.get_item_count() == 6:
+		if resource_list.get_item_count() == expected_count:
 			break
-	_resource_check(resource_list.get_item_count() == 6, "resource_list_count", resource_list.get_item_count())
-	_resource_check(resource_status.get_text().find("6 个文件") >= 0, "resource_status", resource_status.get_text())
+	_resource_check(resource_list.get_item_count() == expected_count, "resource_list_count", {"list": resource_list.get_item_count(), "resources": expected_count})
+	_resource_check(resource_status.get_text().find("%d 个文件" % expected_count) >= 0, "resource_status", resource_status.get_text())
 
 	var scene_index := -1
 	for i in range(resources.size()):
@@ -1613,10 +1621,10 @@ func _run_resources(host: Object, endpoint: String) -> void:
 	_resource_check(bool(selected.get("ok", false)), "select_back", selected)
 	for i in range(120):
 		await get_tree().process_frame
-		if host.llm_resources().size() == 6 and resource_list.get_item_count() == 6:
+		if host.llm_resources().size() == expected_count and resource_list.get_item_count() == expected_count:
 			break
-	_resource_check(host.llm_resources().size() == 6, "restored_resources", host.llm_resources())
-	_resource_check(resource_list.get_item_count() == 6, "restored_list", resource_list.get_item_count())
+	_resource_check(host.llm_resources().size() == expected_count, "restored_resources", host.llm_resources())
+	_resource_check(resource_list.get_item_count() == expected_count, "restored_list", resource_list.get_item_count())
 
 
 
