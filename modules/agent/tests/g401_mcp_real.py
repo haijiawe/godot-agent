@@ -125,8 +125,18 @@ def main() -> int:
     parser.add_argument("--exe", type=Path, default=DEFAULT_EXE)
     args = parser.parse_args()
 
-    node = find_node()
-    entry = find_server_entry()
+    # Missing prerequisites are an environment fact, not a red probe: report the
+    # exact command that installs what this run needs and skip.
+    try:
+        node = find_node()
+    except RuntimeError as exc:
+        print(f"PROBE_SKIP={exc}")
+        return 0
+    try:
+        entry = find_server_entry()
+    except RuntimeError as exc:
+        print(f"PROBE_SKIP={exc}")
+        return 0
     print(f"G401_NODE={node}")
     print(f"G401_SERVER={entry}")
     tmp = Path(tempfile.mkdtemp(prefix="g401-mcp-real-"))

@@ -339,8 +339,10 @@ def main() -> int:
         print(f"REAL_ERROR=missing fixture {FIXTURE}", file=sys.stderr)
         return 2
     if not args.key:
-        print("REAL_ERROR=missing API key; pass --key or set REAL_MODEL_API_KEY", file=sys.stderr)
-        return 2
+        # No key is a missing credential, not a broken build: skip so the sweep
+        # stays honest instead of reporting a red nobody can act on.
+        print("PROBE_SKIP=missing API key; pass --key or set REAL_MODEL_API_KEY")
+        return 0
     if args.vision and not args.headful:
         print("REAL_ERROR=--vision requires --headful (headless has no render output)", file=sys.stderr)
         return 2

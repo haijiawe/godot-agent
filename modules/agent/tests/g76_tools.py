@@ -10,6 +10,7 @@ GDScript symbol renamer.
 from __future__ import annotations
 
 import argparse
+import os
 import shutil
 import subprocess
 import sys
@@ -45,10 +46,39 @@ def raw_tool(engine: V2Engine, name: str, args: dict, *, dry_run: bool = False, 
     return reply["result"]["structuredContent"]
 
 
+def find_git() -> str:
+    """The git instance the engine should use, or "" when this host has none.
+
+    The engine's git tools run a child process, so they only work when `git` is
+    reachable from the editor's own environment. This host keeps git outside
+    PATH, which used to read as "git executable is not available" and looked
+    like a product bug; resolve it here and hand it over through
+    GIT_EXECUTABLE, which git_service.cpp already honours.
+    """
+    candidates = [
+        os.environ.get("GIT_EXECUTABLE", ""),
+        shutil.which("git") or "",
+        shutil.which("git.exe") or "",
+        r"D:\Dev\Git\cmd\git.exe",
+        r"D:\Dev\Git\bin\git.exe",
+    ]
+    for candidate in candidates:
+        if candidate and Path(candidate).is_file():
+            return candidate
+    return ""
+
+
 def main() -> int:
     parser = argparse.ArgumentParser()
     parser.add_argument("--exe", type=Path, default=DEFAULT_EXE)
     args = parser.parse_args()
+
+    git_path = find_git()
+    if not git_path:
+        print("PROBE_SKIP=no git executable on PATH (the git.* tools cannot be exercised)")
+        return 0
+    os.environ["GIT_EXECUTABLE"] = git_path
+    print(f"G76_GIT={git_path}")
 
     root = Path(tempfile.mkdtemp(prefix="g76-tools-"))
     project = root / "project"
@@ -73,7 +103,10 @@ def main() -> int:
             ]
             missing = [name for name in expected if name not in names]
             check("all G76 tools are registered", not missing, missing)
-            check("tool count is 130", len(names) == 130, len(names))
+            # A floor, not an exact count: the surface grows every time a tool is
+            # added (175 as of docs/333) and an exact number only means the probe
+            # has to be edited for a change that is not a regression.
+            check("tool count is at least 130", len(names) >= 130, len(names))
 
             debug_state = engine.tool("debug.state", {})["data"]
             check("debug.state sees the debugger", debug_state.get("available") is True, debug_state)
@@ -624,7 +657,7 @@ def main() -> int:
             check("script.format collapses blank lines", "\n\n\n\n" not in format_after, format_after)
             check("script.format keeps one final newline", format_after.endswith("\n") and not format_after.endswith("\n\n"), repr(format_after[-4:]))
 
-            git = r"D:\Dev\Git\cmd\git.exe"
+            git = git_path
             subprocess.run([git, "init"], cwd=project, check=True, capture_output=True)
             subprocess.run([git, "config", "user.email", "g76@example.invalid"], cwd=project, check=True)
             subprocess.run([git, "config", "user.name", "G76 Test"], cwd=project, check=True)

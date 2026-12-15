@@ -71,6 +71,8 @@
 
 另见 [332-probe-baseline-2026-12-15.md](332-probe-baseline-2026-12-15.md)：第一次全量顺序跑完 `modules/agent/tests`（252 条，一次一个引擎进程），基线 201 PASS / 31 FAIL / 20 SKIP，红名单按成因分成"缺外部服务、外置桥客户端层、行为与断言、长期项"四类，并给出推进顺序。
 
+另见 [333-a-class-guards-and-profile-signature.md](333-a-class-guards-and-profile-signature.md)：A 类七条不再冒充红——缺模型端点/npx 缓存/API key 的探针统一 `PROBE_SKIP`，两条真模型长跑进 `run_all` 的 `--manual` 分层；`g76` 是把 git 交给引擎的 `GIT_EXECUTABLE`（本机 git 不在 PATH），顺带挖出真 bug：profiler 行没有函数名，因为签名只在 `EngineDebugger::is_active()` 时编译。
+
 ## 全部文档
 
 | 编号 | 文件 | 一句话 |

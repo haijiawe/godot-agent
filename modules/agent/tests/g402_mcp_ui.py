@@ -223,8 +223,16 @@ def main() -> int:
     parser = argparse.ArgumentParser()
     parser.add_argument("--exe", type=Path, default=DEFAULT_EXE)
     args = parser.parse_args()
-    node = find_node()
-    entry = find_server_entry()
+    try:
+        node = find_node()
+    except RuntimeError as exc:
+        print(f"PROBE_SKIP={exc}")
+        return 0
+    try:
+        entry = find_server_entry()
+    except RuntimeError as exc:
+        print(f"PROBE_SKIP={exc}")
+        return 0
     print(f"G402_NODE={node}")
     print(f"G402_SERVER={entry}")
     tmp = Path(tempfile.mkdtemp(prefix="g402-mcp-ui-"))

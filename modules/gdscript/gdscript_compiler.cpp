@@ -2485,7 +2485,12 @@ GDScriptFunction *GDScriptCompiler::_parse_function(Error &r_error, GDScript *p_
 	}
 
 #ifdef DEBUG_ENABLED
-	if (EngineDebugger::is_active()) {
+	// AgentHost: the script profiler is only useful when every row carries the
+	// script path, line and function name. Upstream fills this only inside an
+	// active debugger session, so a game started by `runtime.run` (no
+	// --remote-debug) reported rows with an empty signature (g76). The format is
+	// unchanged, so the debugger's own signature lookups still match.
+	{
 		String signature;
 		// Path.
 		if (!p_script->get_script_path().is_empty()) {
@@ -2649,7 +2654,9 @@ GDScriptFunction *GDScriptCompiler::_make_static_initializer(Error &r_error, GDS
 	}
 
 #ifdef DEBUG_ENABLED
-	if (EngineDebugger::is_active()) {
+	// Same reason as the function path above: a profiler row without a name is
+	// not something an agent (or a person) can act on.
+	{
 		String signature;
 		// Path.
 		if (!p_script->get_script_path().is_empty()) {

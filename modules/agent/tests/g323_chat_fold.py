@@ -11,6 +11,7 @@ import sys
 import time
 from pathlib import Path
 
+sys.path.insert(0, str(Path(__file__).resolve().parent))
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "benchmarks"))
 from g11_v2 import DEFAULT_EXE, V2Engine  # noqa: E402
 
@@ -20,6 +21,16 @@ CATEGORY_PHRASES = ("Inspected editor", "Read files", "Edited files", "Operated 
 
 
 def main() -> int:
+    from harness import live_endpoint_problem
+
+    # This probe types into the real composer and waits for "Done", so it needs
+    # the user's configured model endpoint; without one the turn never starts and
+    # the run only burns its timeout (docs/324).
+    problem = live_endpoint_problem()
+    if problem:
+        print(f"PROBE_SKIP={problem}")
+        return 0
+
     project = Path(os.environ["TEMP"]) / "g314_ecology" / "project"
     shot_dir = Path(r"D:\godot-master\dsh2-shots")
     ok = True

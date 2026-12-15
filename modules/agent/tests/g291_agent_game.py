@@ -15,10 +15,12 @@ import argparse
 import json
 import os
 import shutil
+import socket
 import struct
 import sys
 import tempfile
 import time
+import urllib.parse
 from pathlib import Path
 
 sys.stdout.reconfigure(encoding="utf-8")
@@ -348,6 +350,20 @@ def main() -> int:
     parser.add_argument("--contract", choices=("on", "off"), default="on",
                         help="write res://.agent/acceptance.json before the model runs (G295)")
     args = parser.parse_args()
+
+    # Without a reachable relay the model never answers, the project stays empty
+    # and the verifier fails on missing files: say so as a skip (same contract as
+    # g296) instead of burning the whole timeout.
+    if not args.skip_model:
+        parsed = urllib.parse.urlparse(args.endpoint)
+        host = parsed.hostname or "127.0.0.1"
+        port = parsed.port or (443 if parsed.scheme == "https" else 80)
+        try:
+            with socket.create_connection((host, port), timeout=3.0):
+                pass
+        except OSError as exc:
+            print(f"PROBE_SKIP=no model relay at {args.endpoint} ({exc})")
+            return 0
 
     root = None
     if args.project_dir is not None:

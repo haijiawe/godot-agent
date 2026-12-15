@@ -37,6 +37,15 @@ SKIP_FILES = {"harness.py", "__init__.py", "run_all.py"}
 TIMINGS = ROOT / "timings.json"
 FAST_SECONDS = 60.0
 
+# Probes that only mean something against a live model relay and run for tens of
+# minutes on purpose (g291 20-30 min, g296 40+ min). Running them inside the
+# default sweep only produces a timeout that hides every real result, so they are
+# excluded here and reported as skipped with this reason; --manual runs them.
+MANUAL_PROBES = {
+    "g291_agent_game": "real-model long run (~20-30 min): python tests/g291_agent_game.py --endpoint <relay>",
+    "g296_team_game": "real-model long run (~40 min): python tests/g296_team_game.py --endpoint <relay>",
+}
+
 # A probe that launches the engine is the slow layer; one that only parses text
 # or exercises a pure module stays in the fast tier.
 ENGINE_MARKERS = (
@@ -254,6 +263,7 @@ def main() -> int:
     parser.add_argument("--record-timings", action="store_true", help="write tests/timings.json from this run")
     parser.add_argument("--no-isolate", action="store_true", help="let probes use the real user data directory")
     parser.add_argument("--list", action="store_true")
+    parser.add_argument("--manual", action="store_true", help="also run the long real-model probes (see MANUAL_PROBES)")
     parser.add_argument("--log-dir", type=Path, default=None)
     parser.add_argument("--report", type=Path, default=None, help="write the JSON summary here")
     parser.add_argument("--fail-fast", action="store_true")
@@ -264,6 +274,11 @@ def main() -> int:
     args.exe = args.exe.expanduser().resolve()
 
     probes = discover(args.filter)
+    manual = [path for path in probes if path.stem in MANUAL_PROBES]
+    if args.manual:
+        manual = []
+    else:
+        probes = [path for path in probes if path.stem not in MANUAL_PROBES]
     if args.fast:
         probes = fast_subset(probes)
     if args.shard:
@@ -276,13 +291,13 @@ def main() -> int:
             print("RUN_ERROR=--shard index out of range", file=sys.stderr)
             return 2
         probes = [path for position, path in enumerate(probes) if position % count == index - 1]
-    if not probes:
+    if not probes and not manual:
         print("RUN_ERROR=no probes matched", file=sys.stderr)
         return 2
     if args.list:
-        for path in probes:
+        for path in probes + manual:
             print(path.stem)
-        print(f"RUN_LIST={len(probes)}")
+        print(f"RUN_LIST={len(probes) + len(manual)}")
         return 0
 
     exe_missing = not args.exe.exists()
@@ -302,7 +317,10 @@ def main() -> int:
         )
     print(f"RUN_START probes={len(probes)} jobs={args.jobs} isolate={not args.no_isolate} logs={log_dir}")
 
-    results: list[Result] = []
+    results: list[Result] = [
+        Result(name=path.stem, code=0, seconds=0.0, skip=MANUAL_PROBES[path.stem])
+        for path in manual
+    ]
     with concurrent.futures.ThreadPoolExecutor(max_workers=max(1, args.jobs)) as pool:
         futures = {
             pool.submit(run_one, path, args.exe, args.timeout, not args.no_isolate, log_dir): path
