@@ -107,7 +107,7 @@ try:
     with V2Engine(exe=args.exe, project=project, token="g236real", headless=args.headless) as engine:
         print(f"EDITOR_LOG={engine.log_path}")
         state = engine.call("agent/ui_state", {})["result"]["llm"]
-        if not state.get("configured", False) and args.settings_file:
+        if args.settings_file:
             options = read_llm_options(args.settings_file)
             check("editor settings file provides endpoint and model",
                   bool(options.get("endpoint")) and bool(options.get("model")),

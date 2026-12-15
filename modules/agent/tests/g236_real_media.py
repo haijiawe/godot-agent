@@ -133,7 +133,7 @@ try:
     with V2Engine(exe=args.exe, project=project, token="g236media", headless=args.headless) as engine:
         print(f"EDITOR_LOG={engine.log_path}")
         state = engine.call("agent/ui_state", {})["result"]["llm"]
-        if not state.get("configured", False) and args.settings_file:
+        if args.settings_file:
             options = read_llm_options(args.settings_file)
             record("editor settings file provides endpoint and model",
                    bool(options.get("endpoint")) and bool(options.get("model")),
@@ -158,7 +158,7 @@ try:
             record(f"{label} ask starts", bool(started.get("ok", False)), started)
             final = wait_done(engine)
             text = str(final.get("assistant_text", ""))
-            sent = int(final.get("attachments_sent_last", 0))
+            sent = int(final.get("attachments_sent", final.get("attachments_sent_last", 0)))
             phase = str(final.get("phase", ""))
             last_error = str(final.get("last_error", ""))
             print(f"CASE {label} phase={phase} attachments_sent_last={sent} "

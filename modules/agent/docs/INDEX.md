@@ -81,6 +81,7 @@
 另见 [337-image-payload-survives-tool-result.md](337-image-payload-survives-tool-result.md)：`tool_result_text()` 的浅拷贝就地删掉了工具结果里的 `base64`，视觉管线永远拿不到截图 —— 改深拷贝；计划族被长尾过滤二次裁掉（`scene_validate` 丢失）；`g99`/`g236`/`g60`/`g173`/`g100` 口径与真 bug 各自收口。
 另见 [338-mock-drift-and-review-overlay.md](338-mock-drift-and-review-overlay.md)：三条红探针没有引擎缺陷——真实模型要多轮才收尾、角色数写死 23（实为 25）、发布门按“最后一条 user 消息”取标签且从不点“保留”导致 `scene.save` 的暂存被当成丢写。
 另见 [339-ecology-scene-dirs-and-probe-baselines.md](339-ecology-scene-dirs-and-probe-baselines.md)：`scene.create`/`scene.save` 不再要求调用方先建目录；其余八条红是探针把上一轮残留当成前提——黑帧截图、借来的工程目录、过热身前的内存基线、中心像素、引用占位文案的摘要、10 秒的首包读。
+另见 [340-real-model-probe-settings.md](340-real-model-probe-settings.md)：26 条 SKIP 静态清点（导出模板、参数/headful、缺模型网关、npx 缓存、git PATH 五类）；`g236_real_image`/`g236_real_media`/`g236_playtest_model` 的 `--settings-file` 不再被陈旧配置忽略，`g236_real_media` 的附件判据改读整回合累计 `attachments_sent`。
 
 ## 全部文档
 
