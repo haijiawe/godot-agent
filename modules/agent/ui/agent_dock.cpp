@@ -2643,7 +2643,7 @@ Dictionary AgentDock::_artifact_attachment_info(const Variant &p_data) const {
 		if (path.begins_with("\"") && path.ends_with("\"") && path.length() > 1) {
 			path = path.substr(1, path.length() - 2);
 		}
-		attachment_title = path == "." ? "Scene root" : path.get_file();
+		attachment_title = path == "." ? TTR("Scene root") : path.get_file();
 		if (attachment_title.is_empty()) {
 			attachment_title = TTR("Remote node");
 		}
@@ -3459,7 +3459,7 @@ String AgentDock::_artifact_context_text(const Variant &p_data) const {
 		if (path.begins_with("\"") && path.ends_with("\"") && path.length() > 1) {
 			path = path.substr(1, path.length() - 2);
 		}
-		items.push_back(path == "." ? "Scene root" : path);
+		items.push_back(path == "." ? TTR("Scene root") : path);
 		prefix = TTR("Remote scene node: ");
 	} else if (p_data.get_type() == Variant::OBJECT) {
 		Object *object = p_data;

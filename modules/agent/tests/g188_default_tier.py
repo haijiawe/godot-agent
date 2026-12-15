@@ -9,6 +9,7 @@ cover through their explicit flags.
 from __future__ import annotations
 
 import argparse
+import re
 from pathlib import Path
 
 from harness import DEFAULT_EXE, ROOT, ProjectSandbox, run_editor
@@ -17,7 +18,13 @@ FIXTURE = ROOT / "tests" / "fixtures" / "g188-default-tier"
 USER_DIR_NAME = "g188_default_tier_probe"
 
 
-def run_phase(exe: Path, extra: list[str], expected: str, timeout: float, keep: bool) -> None:
+def run_phase(exe: Path, extra: list[str], expected: str, timeout: float, keep: bool) -> int:
+    """Run one launch and return the size of the exposed tool surface.
+
+    The absolute count is not asserted on purpose: every feature that lands a
+    tool changes it. What matters is the gap between the two tiers, which is
+    compared in main().
+    """
     with ProjectSandbox(
         FIXTURE,
         prefix=f"g188-default-tier-{expected}-",
@@ -40,12 +47,15 @@ def run_phase(exe: Path, extra: list[str], expected: str, timeout: float, keep: 
                 raise RuntimeError(f"missing {marker}\n{result.output[-6000:]}")
         if f"G188_TIER={expected}" not in result.output:
             raise RuntimeError(f"expected {expected} tier\n{result.output[-6000:]}")
-        if expected == "write" and "G188_TOOLS=93" not in result.output:
-            raise RuntimeError(f"write tier did not expose the write tool surface\n{result.output[-6000:]}")
+        match = re.search(r"G188_TOOLS=(\d+)", result.output)
+        if match is None:
+            raise RuntimeError(f"missing G188_TOOLS value\n{result.output[-6000:]}")
+        tools = int(match.group(1))
         print(f"G188_{expected.upper()}_PASS")
         print(f"G188_LOG={sandbox.log_path}")
         if keep:
             print(f"G188_PROJECT={sandbox.project}")
+        return tools
 
 
 def main() -> int:
@@ -54,8 +64,14 @@ def main() -> int:
     parser.add_argument("--timeout", type=float, default=120.0)
     parser.add_argument("--keep", action="store_true")
     args = parser.parse_args()
-    run_phase(args.exe, [], "write", args.timeout, args.keep)
-    run_phase(args.exe, ["--agent-read-only"], "read-only", args.timeout, args.keep)
+    write_tools = run_phase(args.exe, [], "write", args.timeout, args.keep)
+    read_tools = run_phase(args.exe, ["--agent-read-only"], "read-only", args.timeout, args.keep)
+    if write_tools <= read_tools:
+        raise RuntimeError(
+            f"write tier exposed {write_tools} tools, read-only exposed {read_tools}: "
+            "the interactive editor should start with the write surface"
+        )
+    print(f"G188_TOOL_GAP=write {write_tools} > read-only {read_tools}")
     return 0
 
 

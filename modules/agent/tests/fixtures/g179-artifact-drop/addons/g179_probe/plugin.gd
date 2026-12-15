@@ -226,7 +226,12 @@ func _run() -> void:
 	if overlay == null or chat_input == null or chat_status == null or composer_attachments == null:
 		_finish(2)
 		return
-	_check(chat_input.placeholder_text.find("拖") >= 0, "composer_placeholder_mentions_drag",
+	# The placeholder advertises the keyboard entry points; dropping is proven by
+	# the real drag payloads below, not by copy. Only require a non-empty hint that
+	# still names / and @, so a copy edit cannot silently empty the composer.
+	_check(not chat_input.placeholder_text.strip_edges().is_empty()
+			and chat_input.placeholder_text.find("/") >= 0
+			and chat_input.placeholder_text.find("@") >= 0, "composer_placeholder_hint",
 			chat_input.placeholder_text)
 
 	# 0. Empty-state action cards must react to a real click.

@@ -65,6 +65,8 @@
 
 另见 [329-wire-message-whitelist.md](329-wire-message-whitelist.md)：精确请求缓存永远不命中，因为请求体把消息字典整份转发，`unix_time` 每次不同就把缓存键变了（`runtime_context`/`runtime_hash`/`images` 也一起上线）；协议层改成按字段白名单重建消息。`g133` 的"6 个资源"是写死值，fixture 根目录多了两个文件、tree 列举把它们带进来之后应为 8，改成按现场算。
 
+另见 [330-scene-root-ttr-and-count-assertions.md](330-scene-root-ttr-and-count-assertions.md)：中文界面里拖入远程场景根写着 "Scene root"，两处裸字符串没包 `TTR`（翻译表本来就有词条）；`g179` 的占位符断言在管文案不在管功能，改成要求告知 `/` 与 `@` 两个入口；`g188` 把工具总数写死成 93（现为 138），改成比较 write 档与 read-only 档的相对大小。
+
 ## 全部文档
 
 | 编号 | 文件 | 一句话 |

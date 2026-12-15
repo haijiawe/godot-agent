@@ -32,7 +32,7 @@ REQUIRED = [
     "editor_icon_Edit", "editor_icon_AudioEffect", "editor_icon_AudioBusLayout",
     "editor_icon_Animation", "editor_icon_Skeleton3D", "editor_icon_Script",
     "editor_icon_Keyboard", "editor_icon_Translation", "editor_icon_GodotFile",
-    "editor_icon_Add", "editor_icon_Shader", "editor_icon_FileList", "composer_placeholder_mentions_drag",
+    "editor_icon_Add", "editor_icon_Shader", "editor_icon_FileList", "composer_placeholder_hint",
     "empty_chip_present", "empty_chip_click_fills_input", "empty_chip_click_status",
     "file_drag_overlay_visible", "file_drag_overlay_covers_dock",
     "file_drop_attachment", "file_drop_input_empty", "file_drop_one_attachment",
