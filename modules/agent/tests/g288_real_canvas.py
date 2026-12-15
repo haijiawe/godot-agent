@@ -159,19 +159,35 @@ def main() -> int:
             if not loaded_data.get("ok") or not isinstance(loaded_handle, int) or loaded_handle <= 0:
                 print(f"FAIL reload_png {loaded_data}", flush=True)
                 return 1
-            center = engine.call("tools/call", {
+            # Sample the whole canvas and look at the colour mix. A single centre
+            # pixel is not invariant: the model may place the eyes or the mouth there,
+            # and a correct slime then fails on where its face happens to be.
+            body_px = engine.call("tools/call", {
                 "name": "image.mutate",
                 "arguments": {
                     "action": "get", "handle": loaded_handle,
-                    "region": {"x": 32, "y": 32, "width": 1, "height": 1},
+                    "region": {"x": 0, "y": 0, "width": width, "height": height},
                 },
             })
-            center_data = center.get("result", {}).get("structuredContent", {})
-            pixels = center_data.get("data", {}).get("pixels", [])
-            center_hex = str(pixels[0].get("color", {}).get("hex", "")).lower() if pixels else ""
-            print(f"CENTER={center_hex}", flush=True)
-            if not center_hex.startswith("#67c95a"):
-                print("FAIL center_not_body_green", flush=True)
+            body_data = body_px.get("result", {}).get("structuredContent", {})
+            pixels = body_data.get("data", {}).get("pixels", [])
+            total = len(pixels)
+            if total != width * height:
+                print(f"FAIL pixel_readback got={total} want={width * height}", flush=True)
+                return 1
+            hexes = [str(px.get("color", {}).get("hex", "")).lower() for px in pixels]
+            body = sum(1 for h in hexes if h.startswith("#67c95a"))
+            white = sum(1 for h in hexes if h.startswith("#ffffff"))
+            outline = sum(1 for h in hexes if h.startswith("#1f5a24"))
+            print(f"PIXELS body={body} white={white} outline={outline} total={total}", flush=True)
+            if body * 4 < total:
+                print(f"FAIL body_green_too_small share={body / total:.2f}", flush=True)
+                return 1
+            if white < 8:
+                print("FAIL eyes_missing", flush=True)
+                return 1
+            if outline < 16:
+                print("FAIL outline_missing", flush=True)
                 return 1
             if final.get("phase") != "done":
                 print("FAIL llm_not_done", flush=True)

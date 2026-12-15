@@ -194,10 +194,16 @@ ToolResult tool_scene_create(ToolContext &p_ctx) {
 	} else {
 		const String parent = resolved.absolute.get_base_dir();
 		if (!DirAccess::dir_exists_absolute(parent)) {
-			Dictionary fail;
-			fail["path"] = logical;
-			fail["fix"] = "create the target directory first";
-			return scene_create_failure("precondition_failed", "target directory does not exist", fail);
+			// Saving a new scene under a fresh folder is normal editor work (Save As does
+			// it too); requiring the caller to mkdir first just fails the common case.
+			const Error mkdir_error = DirAccess::make_dir_recursive_absolute(parent);
+			if (mkdir_error != OK) {
+				Dictionary fail;
+				fail["path"] = logical;
+				fail["error"] = int(mkdir_error);
+				fail["fix"] = "create the target directory by hand and retry";
+				return scene_create_failure("write_failed", "could not create the target directory", fail);
+			}
 		}
 	}
 

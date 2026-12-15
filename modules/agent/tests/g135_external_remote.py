@@ -70,7 +70,7 @@ def _context(ca: Path, cert: Path, key: Path) -> ssl.SSLContext:
     return context
 
 
-def _connect(port: int, context: ssl.SSLContext, timeout: float = 30.0) -> ssl.SSLSocket:
+def _connect(port: int, context: ssl.SSLContext, timeout: float = 60.0) -> ssl.SSLSocket:
     deadline = time.time() + timeout
     last: Exception | None = None
     while time.time() < deadline:
@@ -79,7 +79,9 @@ def _connect(port: int, context: ssl.SSLContext, timeout: float = 30.0) -> ssl.S
         try:
             raw.connect((BIND, port))
             tls = context.wrap_socket(raw, server_hostname="localhost")
-            tls.settimeout(10.0)
+            # A freshly started editor can still be importing when the first request
+            # arrives; 10s was tight enough to trip on a busy machine.
+            tls.settimeout(30.0)
             return tls
         except (OSError, ssl.SSLError) as exc:  # noqa: PERF203 - retry loop
             last = exc
@@ -88,7 +90,7 @@ def _connect(port: int, context: ssl.SSLContext, timeout: float = 30.0) -> ssl.S
     raise RuntimeError(f"cannot connect to remote bridge: {last}")
 
 
-def _wait_for(log: Path, marker: str, timeout: float = 30.0) -> str:
+def _wait_for(log: Path, marker: str, timeout: float = 60.0) -> str:
     deadline = time.time() + timeout
     text = ""
     while time.time() < deadline:

@@ -236,6 +236,8 @@ func _run() -> void:
 		ui_panels += 1
 	_check(ui_panels == expected_panels, "cards_ui_count",
 			{"ui": ui_panels, "expected": expected_panels, "api": plan_cards.size(), "children": cards_box.get_child_count()})
-	_check(chat_log.get_parsed_text().find("G75_CARDS_OK") >= 0, "raw_log_plan", chat_log.get_parsed_text())
+	# The raw log is written behind the turn finishing, so wait for the line the
+	# same way the approval phase does; reading it synchronously races the write.
+	_check(await _wait_raw(chat_log, "G75_CARDS_OK"), "raw_log_plan", chat_log.get_parsed_text())
 
 	_finish(0 if failures.is_empty() else 1)

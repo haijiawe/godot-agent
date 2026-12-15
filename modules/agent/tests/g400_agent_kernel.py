@@ -911,7 +911,11 @@ func _run_compact_real(host) -> void:
 		model_summary = String(latest_payload.get("summary", ""))
 	_check(bool(latest_payload.get("model", false)), "compact_real_summary_is_model", latest_payload)
 	_check(not model_summary.strip_edges().is_empty(), "compact_real_summary_nonempty", model_summary.substr(0, 200))
-	_check(model_summary.find("Earlier turns were omitted for the forced compaction probe") < 0, "compact_real_summary_not_digest", model_summary.substr(0, 200))
+	# The forced digest sits inside the window the summarizer reads, so a real model may
+	# quote it. What must not happen is the placeholder coming back as the summary.
+	var digest_text := "Earlier turns were omitted for the forced compaction probe"
+	var own_words := model_summary.replace(digest_text, "").strip_edges()
+	_check(own_words.length() > 40, "compact_real_summary_not_digest", model_summary.substr(0, 200))
 	# A real summary must carry the transcript facts, not a budget/exhaustion
 	# notice or a reply to the user's short prompts.
 	_check(model_summary.find("OK") >= 0 and model_summary.find("DONE") >= 0, "compact_real_summary_has_facts", model_summary.substr(0, 300))

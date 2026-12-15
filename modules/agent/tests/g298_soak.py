@@ -277,7 +277,8 @@ def one_round(session: Session, index: int, reuse_paths: bool = False) -> int:
     return ok
 
 
-def run(exe: Path, rounds: int, keep: bool, json_path: Path | None, reuse_paths: bool = False) -> int:
+def run(exe: Path, rounds: int, keep: bool, json_path: Path | None, reuse_paths: bool = False,
+        warmup: int = 25) -> int:
     base = Path(tempfile.mkdtemp(prefix="g298-"))
     project = base / "project"
     shutil.copytree(FIXTURE, project, ignore=shutil.ignore_patterns(".godot", "*.uid", "*.import"))
@@ -288,8 +289,14 @@ def run(exe: Path, rounds: int, keep: bool, json_path: Path | None, reuse_paths:
     try:
         with Session(exe, project) as session:
             time.sleep(1.0)
-            warmup = sample_process(session.pid)
-            samples.append({"round": 0, "rss_mb": warmup["rss_mb"], "handles": warmup["handles"]})
+            # Warm up before taking the baseline: a freshly started editor still
+            # imports, builds its file cache and fills its pools, which shows up as
+            # tens of megabytes of one-off growth and swamps the per-call signal.
+            for index in range(1, warmup + 1):
+                if one_round(session, index, reuse_paths) == 0:
+                    failures += 1
+            warm = sample_process(session.pid)
+            samples.append({"round": 0, "rss_mb": warm["rss_mb"], "handles": warm["handles"]})
 
             for index in range(1, rounds + 1):
                 calls = one_round(session, index, reuse_paths)
@@ -360,8 +367,10 @@ def main() -> int:
                         help="mint new file names every round; measures editor index growth, "
                              "not agent growth, and is not the default")
     parser.add_argument("--json", type=Path, default=None)
+    parser.add_argument("--warmup", type=int, default=25,
+                        help="rounds thrown away before the memory baseline is taken")
     args = parser.parse_args()
-    return run(args.exe, args.rounds, args.keep, args.json, not args.fresh_paths)
+    return run(args.exe, args.rounds, args.keep, args.json, not args.fresh_paths, args.warmup)
 
 
 if __name__ == "__main__":

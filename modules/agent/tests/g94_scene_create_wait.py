@@ -237,11 +237,18 @@ def main() -> int:
             })
             check("scene.create rejects paths outside res://",
                   denied.get("code") == "path_denied", denied)
+            # scene.create creates the folders it needs, the way Save As does.
             missing_dir = raw(engine, "scene.create", {
                 "path": "res://missing/bad.tscn", "root_type": "Node3D",
             })
-            check("scene.create requires the target directory",
-                  missing_dir.get("code") == "precondition_failed", missing_dir)
+            check("scene.create creates the target directory",
+                  missing_dir.get("code") == "ok"
+                  and missing_dir.get("data", {}).get("created") is True, missing_dir)
+            on_disk = raw(engine, "workspace.read", {"path": "res://missing/bad.tscn"})
+            check("created scene is readable from the new directory",
+                  bool(on_disk.get("ok"))
+                  and "Node3D" in str(on_disk.get("data", {}).get("text", "")),
+                  str(on_disk)[:200])
 
             run_id = start_game(engine)
             pulse = engine.tool("runtime.command", {"run_id": run_id, "command": "pulse_later", "args": {}})

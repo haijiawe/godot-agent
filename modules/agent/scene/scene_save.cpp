@@ -342,10 +342,16 @@ ToolResult tool_scene_save(ToolContext &p_ctx) {
 	} else {
 		const String parent = resolved.absolute.get_base_dir();
 		if (!DirAccess::dir_exists_absolute(parent)) {
-			Dictionary fail;
-			fail["path"] = logical;
-			fail["fix"] = "create the target directory first";
-			return scene_save_failure("precondition_failed", "target directory does not exist", fail);
+			// Save As creates the folders it needs; an agent saving a branch of the scene
+			// into a new folder should not have to mkdir first.
+			const Error mkdir_error = DirAccess::make_dir_recursive_absolute(parent);
+			if (mkdir_error != OK) {
+				Dictionary fail;
+				fail["path"] = logical;
+				fail["error"] = int(mkdir_error);
+				fail["fix"] = "create the target directory by hand and retry";
+				return scene_save_failure("write_failed", "could not create the target directory", fail);
+			}
 		}
 	}
 

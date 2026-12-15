@@ -5,6 +5,7 @@ the scene with anchors and text, font import parameters round-trip through
 the .import sidecar, and a VideoStreamPlayer can be found and reconfigured.
 """
 import os
+import shutil
 import sys
 from pathlib import Path
 
@@ -16,7 +17,15 @@ from g11_v2 import DEFAULT_EXE, V2Engine  # noqa: E402
 
 
 def main() -> int:
-    project = os.path.join(os.environ.get("TEMP") or ".", "g314_ecology", "project")
+    fixture = HERE.parent / "benchmarks" / "fixtures" / "g11-project"
+    project = Path(os.environ.get("TEMP") or ".") / "g314_ecology" / "project"
+    # Start from a fresh copy every run: the probe writes a .import sidecar by
+    # hand and reopens the scene, so leftovers from an earlier run change what it
+    # actually tests.
+    shutil.rmtree(project.parent, ignore_errors=True)
+    project.parent.mkdir(parents=True, exist_ok=True)
+    shutil.copytree(fixture, project, ignore=shutil.ignore_patterns(".godot"))
+    project = str(project)
     ok = True
 
     def check(label, value, expected):
@@ -51,6 +60,12 @@ def main() -> int:
         print("    scene.query:", str(query)[:180])
         check("HUD exists", bool(query.get("error", "") == ""), True)
 
+        # Put the scene on disk: the font sidecar write below triggers a project
+        # rescan, and an in-memory-only scene does not survive it. Without this the
+        # video section ran against whatever a previous run had left behind.
+        saved = tool("scene.save", {})
+        check("scene saved", saved.get("error", ""), "")
+
         print("[2] ui.layout dry_run leaves nothing behind")
         dry = tool("ui.layout", {"nodes": [{"name": "DryRunPanel", "type": "Panel", "anchor": "center"}]}, dry_run=True)
         check("dry run applied", dry.get("applied"), False)
@@ -80,6 +95,11 @@ def main() -> int:
         check("remap preserved", "[remap]" in text and "font_data_dynamic" in text, True)
 
         print("[4] video.query / video.mutate")
+        # Writing the font sidecar by hand makes the editor rescan and reload the
+        # project, which can leave the editor briefly without an edited scene.
+        # Re-open the scene the way a user would before building on it.
+        reopened = tool("scene.open", {"path": "res://scenes/ui.tscn"})
+        check("scene reopened", reopened.get("error", ""), "")
         vid = tool("ui.layout", {"nodes": [
             {"name": "Cutscene", "type": "VideoStreamPlayer", "anchor": "full_rect"},
         ]})
