@@ -61,21 +61,27 @@ func _find_by_class(root: Node, cls: String):
 
 
 func _click_button(button: Button) -> void:
-	# Headless editor runs with a 2x2 root viewport, so synthesized mouse events
-	# cannot hit controls. Emit the pressed signal instead to exercise the same
-	# button wiring and handler path without depending on window geometry.
-	var viewport_size := get_viewport().get_visible_rect().size
-	if viewport_size.x < 16.0 or viewport_size.y < 16.0:
+	# A headless editor gets a tiny root viewport (64x64 on this build), so a
+	# synthesized click at the button's real coordinates lands outside the
+	# visible rect and hits nothing. Decide by geometry: only drive real mouse
+	# input when the button is actually inside the viewport, otherwise emit
+	# `pressed` and exercise the same button wiring and handler path.
+	var visible_rect := get_viewport().get_visible_rect()
+	var center := button.get_global_rect().get_center()
+	var clickable := visible_rect.size.x >= 16.0 and visible_rect.size.y >= 16.0 and visible_rect.has_point(center)
+	print("G72_CLICK=", button.name, " viewport=", visible_rect.size, " center=", center,
+			" clickable=", clickable)
+	if not clickable:
 		button.pressed.emit()
 		await get_tree().process_frame
 		return
 	button.grab_focus()
-	var center := button.get_global_rect().get_center()
 	var motion := InputEventMouseMotion.new()
 	motion.position = center
 	motion.global_position = center
 	Input.parse_input_event(motion)
 	await get_tree().process_frame
+	print("G72_CLICK_HOVERED=", str(get_viewport().gui_get_hovered_control()))
 	var down := InputEventMouseButton.new()
 	down.button_index = MOUSE_BUTTON_LEFT
 	down.pressed = true

@@ -96,9 +96,29 @@ def _sse(payload: dict | str) -> str:
     return f"data: {body}\n\n"
 
 
+COMPRESSOR_PREFIX = "Conversation transcript:"
+COMPRESSOR_MARKER = "上下文压缩器"
+
+
+def _is_compressor_request(body: dict) -> bool:
+    """True for the internal compaction request.
+
+    It carries no tool surface, and its first message is either the fixed
+    compressor system prompt or the transcript wrapper.
+    """
+    if body.get("tools"):
+        return False
+    messages = body.get("messages") or []
+    if not messages:
+        return False
+    first = str(messages[0].get("content", ""))
+    return COMPRESSOR_MARKER in first or first.startswith(COMPRESSOR_PREFIX)
+
+
 class _MockLlmHandler(BaseHTTPRequestHandler):
     protocol_version = "HTTP/1.0"
     requests: list[dict] = []
+    compressor_requests: list[dict] = []
     fail_models: set[str] = set()
 
     def log_message(self, fmt: str, *args) -> None:  # noqa: A003 - base API
@@ -110,7 +130,15 @@ class _MockLlmHandler(BaseHTTPRequestHandler):
         body: dict = {}
         try:
             body = json.loads(raw.decode("utf-8"))
-            self.requests.append(body)
+            # The context compressor is an internal single-turn request that runs
+            # beside the conversation once the transcript outgrows the budget.
+            # It has no tool surface and a fixed transcript wrapper, so it never
+            # belongs in a model-sequence assertion: keep it in its own bucket
+            # instead of letting it pollute `requests`.
+            if _is_compressor_request(body):
+                self.compressor_requests.append(body)
+            else:
+                self.requests.append(body)
         except (UnicodeDecodeError, json.JSONDecodeError):
             pass
         if str(body.get("model", "")) in self.fail_models:
@@ -177,6 +205,7 @@ class _MockLlmHandler(BaseHTTPRequestHandler):
 
 def _start_mock_llm() -> tuple[ThreadingHTTPServer, threading.Thread, str]:
     _MockLlmHandler.requests = []
+    _MockLlmHandler.compressor_requests = []
     _MockLlmHandler.fail_models = set()
     server = ThreadingHTTPServer(("127.0.0.1", 0), _MockLlmHandler)
     thread = threading.Thread(target=server.serve_forever, daemon=True)
@@ -718,6 +747,7 @@ def run_once(exe: Path, keep: bool, timeout: float) -> None:
         assert ping["result"] == {}, ping
 
         print(f"G7_LOG={log_path}")
+        print(f"G7_COMPRESSOR_REQUESTS={len(_MockLlmHandler.compressor_requests)}")
         print("G136_TOOL_GATE=PASS")
         print("G137_MODEL_FALLBACK=PASS")
         print("G138_RATE_LIMIT=PASS")

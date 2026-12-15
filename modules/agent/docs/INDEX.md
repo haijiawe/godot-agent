@@ -45,6 +45,8 @@
 
 另见 [319-shell-read-loop.md](319-shell-read-loop.md)：g296 第 4 轮连团队都不派了，17 次 `exec.run` 用 `Get-Content`/`findstr` 把 64 步花在读工程上，一个文件都没写。现在连续第 4 次"shell 读文件"会被 `precondition_failed` 拦下并点名 `workspace.read/list/search`；`g332_shell_read_loop.py` 16 条检查（前三次真的执行、第四次被拦、读工具重置、之后又能用）。
 
+另见 [320-probe-measurement-drift.md](320-probe-measurement-drift.md)：g72 与 g7 是两条"产品没坏、探针假设过期"的红 —— headless 根视口实测 64×64 而不是注释里的 2×2，点真鼠标落到了视口外，改成用 `has_point()` 判断后 `G72_FAILURES=0` 且耗时 31 s → 6.1 s；g7 的降级链断言把上下文压缩请求也算成了一跳，mock 现在按请求形态分流，`G7_COMPRESSOR_REQUESTS=1` 单独可见。
+
 ## 全部文档
 
 | 编号 | 文件 | 一句话 |
