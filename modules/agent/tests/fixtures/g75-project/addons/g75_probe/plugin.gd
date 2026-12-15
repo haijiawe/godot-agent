@@ -64,6 +64,16 @@ func _wait_card_kind(chat_cards: Control, kind: String, status: String, limit: i
 	return false
 
 
+func _wait_raw(chat_log: RichTextLabel, needle: String, limit: int = 180) -> bool:
+	# The raw view is rebuilt from the projected history on every render, so a
+	# just-finished turn can still be one frame behind when the check runs.
+	for i in range(limit):
+		await get_tree().process_frame
+		if chat_log.get_parsed_text().find(needle) >= 0:
+			return true
+	return false
+
+
 func _enter_tree() -> void:
 	call_deferred("_run")
 
@@ -108,7 +118,10 @@ func _run() -> void:
 		"model": "g75-mock",
 		"api_key": "g75-test-key",
 		"max_steps": 8,
-		"context_tokens": 4096,
+		# Same reason as the plan phase below: 4096 cannot hold the tool schemas
+		# plus the system prompt, so the builder compacts the history and the mock
+		# never sees the rejected tool result it has to answer.
+		"context_tokens": 16384,
 		"plan_auto": false,
 		"auto_continue": true,
 	})
@@ -144,8 +157,11 @@ func _run() -> void:
 	_check(String(rejected_tool.get("content", "")).find("已拒绝") >= 0, "rejected_tool_chinese", rejected_tool)
 	_check(not rejected_card.is_empty(), "rejected_approval_card", rejected_cards)
 	_check(not String(rejected_card.get("args", {}).get("patch", "")).is_empty(), "approval_card_args", rejected_card)
-	_check(await _wait_card_kind(cards_box, "approval", "rejected"), "approval_card_ui")
-	_check(chat_log.get_parsed_text().find("G75_APPROVAL_REJECTED") >= 0, "raw_log_approval", chat_log.get_parsed_text())
+	# A resolved approval is history, not live conversation: the transcript
+	# deliberately drops it (the Approvals workbench keeps the decision log), so
+	# the UI must show no approval panel while the API history above still has it.
+	_check(not await _wait_card_kind(cards_box, "approval", "rejected", 30), "approval_card_hidden")
+	_check(await _wait_raw(chat_log, "G75_APPROVAL_REJECTED"), "raw_log_approval", chat_log.get_parsed_text())
 
 	# The raw log is a compatibility view; toggling it must not remove cards.
 	raw_toggle.emit_signal("pressed")
@@ -161,7 +177,13 @@ func _run() -> void:
 		"model": "g75-mock",
 		"api_key": "g75-test-key",
 		"max_steps": 8,
-		"context_tokens": 4096,
+		# This phase is about the cards a plan run leaves behind, not about
+		# compaction. The tool schemas alone are ~5.6k tokens and the system prompt
+		# ~3.2k, so a 4096 budget cannot hold even the current turn: the builder
+		# folds the read result into a digest, the mock then sees zero tool
+		# messages and replays the plan tool call. Keep the budget clearly above
+		# the fixed overhead so the plan flow is measured intact.
+		"context_tokens": 16384,
 		"plan_auto": true,
 		"max_repair_rounds": 2,
 		"auto_continue": true,
@@ -205,8 +227,15 @@ func _run() -> void:
 				run += 1
 		expected_panels += 1
 		card_index += run
-	_check(cards_box.get_child_count() == expected_panels, "cards_ui_count",
-			{"ui": cards_box.get_child_count(), "expected": expected_panels, "api": plan_cards.size()})
+	# The turn rail inserts a decor anchor between cards; it is not a card panel, so
+	# count only real panels.
+	var ui_panels := 0
+	for _child in cards_box.get_children():
+		if String(_child.get_name()).begins_with("TurnAnchor"):
+			continue
+		ui_panels += 1
+	_check(ui_panels == expected_panels, "cards_ui_count",
+			{"ui": ui_panels, "expected": expected_panels, "api": plan_cards.size(), "children": cards_box.get_child_count()})
 	_check(chat_log.get_parsed_text().find("G75_CARDS_OK") >= 0, "raw_log_plan", chat_log.get_parsed_text())
 
 	_finish(0 if failures.is_empty() else 1)

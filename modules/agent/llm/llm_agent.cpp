@@ -1368,6 +1368,15 @@ void LlmAgent::_append_message(const Dictionary &p_message) {
 		Dictionary event;
 		const Variant content = p_message.get("content", Variant());
 		event["text"] = content.get_type() == Variant::STRING ? String(content) : String();
+		// The event journal is authoritative and the ChatStore cache is only
+		// materialized on switch/exit, so a brand-new chat would keep showing the
+		// placeholder title for its whole first turn. Promote the first user
+		// message into the title right away; the store only acts while the title
+		// is still a placeholder, so a manual rename always wins.
+		if (host != nullptr && !ephemeral && !chat_id.is_empty() &&
+				!bool(p_message.get("runtime_context", false))) {
+			host->chat_store_auto_title(chat_id, event["text"]);
+		}
 		if (bool(p_message.get("steering", false))) {
 			event["steering"] = true;
 		}

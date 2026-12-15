@@ -197,7 +197,7 @@ def run(exe: Path, keep: bool, timeout: float) -> None:
             "rejected_tool_chinese",
             "rejected_approval_card",
             "approval_card_args",
-            "approval_card_ui",
+            "approval_card_hidden",
             "raw_log_approval",
             "raw_toggle_visible",
             "raw_toggle_hidden",

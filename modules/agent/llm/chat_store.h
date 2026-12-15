@@ -119,6 +119,10 @@ public:
 	void set_active_approvals(const Array &p_approvals);
 	void set_active_tool_preferences(const Dictionary &p_preferences);
 	void set_messages(const String &p_id, const Array &p_messages);
+	// Keeps the session header in step with the first user message without
+	// materializing the whole transcript into the store cache: only acts while
+	// the chat still carries the placeholder title.
+	bool auto_title_from_text(const String &p_id, const String &p_text);
 	void set_approvals(const String &p_id, const Array &p_approvals);
 	void set_tool_preferences(const String &p_id, const Dictionary &p_preferences);
 	void set_team_state(const String &p_id, const Dictionary &p_team);

@@ -618,6 +618,7 @@ public:
 	void chat_store_messages(const Array &p_messages);
 	void chat_store_approvals(const Array &p_approvals);
 	void chat_store_messages(const String &p_chat_id, const Array &p_messages);
+	void chat_store_auto_title(const String &p_chat_id, const String &p_text);
 	void chat_store_approvals(const String &p_chat_id, const Array &p_approvals);
 	void chat_store_tool_preferences(const String &p_chat_id, const Dictionary &p_preferences);
 	void chat_clear_messages();

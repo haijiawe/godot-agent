@@ -8235,6 +8235,12 @@ void AgentHost::chat_store_messages(const String &p_chat_id, const Array &p_mess
 	}
 }
 
+void AgentHost::chat_store_auto_title(const String &p_chat_id, const String &p_text) {
+	if (chat_store.auto_title_from_text(p_chat_id, p_text)) {
+		chat_preferences_revision++;
+	}
+}
+
 void AgentHost::chat_store_approvals(const String &p_chat_id, const Array &p_approvals) {
 	if (p_chat_id.is_empty()) {
 		chat_store.set_active_approvals(p_approvals);

@@ -1195,6 +1195,25 @@ void ChatStore::set_messages(const String &p_id, const Array &p_messages) {
 	save();
 }
 
+bool ChatStore::auto_title_from_text(const String &p_id, const String &p_text) {
+	Chat *chat = _find(p_id);
+	if (chat == nullptr) {
+		return false;
+	}
+	if (!(chat->title.is_empty() || chat->title == "New Chat" ||
+				chat->title == TTR("New Chat") || chat->title == "新会话")) {
+		return false;
+	}
+	const String text = p_text.strip_edges().replace("\r", " ").replace("\n", " ");
+	if (text.is_empty()) {
+		return false;
+	}
+	chat->title = text.length() > 36 ? text.substr(0, 36) : text;
+	_touch(*chat);
+	save();
+	return true;
+}
+
 void ChatStore::set_approvals(const String &p_id, const Array &p_approvals) {
 	Chat *chat = _find(p_id);
 	if (chat == nullptr) {

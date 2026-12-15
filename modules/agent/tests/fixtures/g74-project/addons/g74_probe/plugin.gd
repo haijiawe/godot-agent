@@ -67,7 +67,11 @@ func _run() -> void:
 		"model": "g74-mock",
 		"api_key": "test-key",
 		"max_steps": 8,
-		"context_tokens": 4096,
+		# The plan phase needs room for the tool schemas (~5.6k tokens) on top of the
+		# system prompt (~3.2k). A 4096 window cannot hold them, so the builder
+		# compacts the history and the plan flow cannot be measured at all; the tight
+		# compaction behaviour is covered separately below with its own config.
+		"context_tokens": 16384,
 		"plan_auto": true,
 		"max_repair_rounds": 2,
 	})
@@ -102,7 +106,7 @@ func _run() -> void:
 
 	var context: Dictionary = host.llm_context()
 	_check(bool(context.get("ok", false)), "context_ok", context)
-	_check(int(context.get("budget_tokens", 0)) == 4096, "context_budget", context)
+	_check(int(context.get("budget_tokens", 0)) == 16384, "context_budget", context)
 	_check(int(context.get("used_tokens", 0)) > 0, "context_used", context)
 	_check(int(context.get("dropped_messages", 0)) >= 0, "context_dropped", context)
 	var ambient: Dictionary = context.get("ambient", {})
@@ -115,9 +119,10 @@ func _run() -> void:
 	for i in range(180):
 		await get_tree().process_frame
 		task_ui_text = task_status.text if task_status != null else ""
-		if task_ui_text.find("done") >= 0:
+		if task_ui_text.find("done") >= 0 or task_ui_text.find("完成") >= 0:
 			break
-	_check(task_status != null and task_ui_text.find("done") >= 0, "task_ui_done", task_ui_text)
+	# The dock labels are translated, so accept both the raw state and its zh label.
+	_check(task_status != null and (task_ui_text.find("done") >= 0 or task_ui_text.find("完成") >= 0), "task_ui_done", task_ui_text)
 
 	# G73b: a tight budget must drop older turns while keeping the newest user
 	# request; an oversized newest turn is shortened instead of being omitted.
