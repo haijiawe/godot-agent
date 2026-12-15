@@ -55,6 +55,8 @@
 
 另见 [324-headful-probe-skips.md](324-headful-probe-skips.md)：307 红名单里那批"每次都超时"的探针其实跑不了——g316–g328 的 headful 聊天探针要一个真模型端点（隔离 appdata 里没有，用户设置里的端口也早退出了），g101_autoplay 要导出产物、g101_export 要导出模板、g101_playthrough 是 480 s 浸泡测试。现在统一用 `PROBE_SKIP=` 说清楚原因，0.1 s 退出，不再冒充卡死。
 
+另见 [325-g330-sampling-desync.md](325-g330-sampling-desync.md)：g330 的"偶发 0 采样"其实是探针自己的测量缺陷——第一条采样超时后，迟到的回复被当成下一个请求的答案，连接错位，一次 3 秒卡顿被放大成 757 行"没有应答"。现在超时后重连，并把 `exec.run` 的 `timeout_sec` 降到 15，报告能分清"工具没守 deadline"和"泵真的停了"；当前二进制连跑 7 次全绿，最差往返 305 ms。
+
 ## 全部文档
 
 | 编号 | 文件 | 一句话 |

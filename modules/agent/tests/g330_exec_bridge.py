@@ -72,6 +72,23 @@ class Probe:
                     closeable.close()
                 except OSError:
                     pass
+        self.stream = None
+        self.sock = None
+
+    def reconnect(self) -> None:
+        """Start over after a timed-out sample.
+
+        A reply that arrives after our 3 s deadline is still in the socket, so the
+        next readline() would take it for the answer to the *next* request and the
+        rest of the run would report nonsense (one slow sample once turned into 757
+        "no answer" lines). Dropping the connection throws the stale reply away and
+        every later sample measures a real round trip again.
+        """
+        self.__exit__(None, None, None)
+        try:
+            self.__enter__()
+        except (OSError, RuntimeError) as exc:
+            print(f"G330_RECONNECT_FAILED={type(exc).__name__}")
 
     def call(self, method: str, params: dict | None = None) -> dict:
         request = {"jsonrpc": "2.0", "id": self.next_id, "method": method}
@@ -117,7 +134,12 @@ def run(exe: Path, keep: bool, timeout: float) -> None:
                                 "tools/call",
                                 {
                                     "name": "exec.run",
-                                    "arguments": {"command": command, "timeout_sec": 30},
+                                    # Well above the 6 s command, well below the
+                                    # client's own 90 s socket timeout: if the tool
+                                    # ever ignores its deadline the report says
+                                    # "timed out" (client) instead of a tool error,
+                                    # which is the difference worth knowing.
+                                    "arguments": {"command": command, "timeout_sec": 15},
                                     "dry_run": False,
                                     "confirm": True,
                                 },
@@ -142,6 +164,10 @@ def run(exe: Path, keep: bool, timeout: float) -> None:
                     elapsed_ms = (time.monotonic() - sent) * 1000.0
                     with LOCK:
                         REQUESTS.append((code, elapsed_ms, "" if code == "ok" else str(reply)[:120]))
+                    if code.startswith("timeout"):
+                        # Anything still in flight would be read as the answer to
+                        # the next request, so drop the connection first.
+                        probe.reconnect()
                     time.sleep(0.15)
 
                 worker.join(timeout=60)
