@@ -18,6 +18,15 @@ TURN_ONE = "必须调用 editor.ui_query 查询 ChatInput 一次，然后用一�
 TURN_TWO = "只回答数字：1+1 等于几？"
 
 
+def _app_file(name: str) -> Path:
+    base = Path(os.environ["APPDATA"]) / "Godot" / "app_userdata"
+    direct = base / "G314 Ecology" / "agent" / name
+    if direct.exists():
+        return direct
+    matches = sorted(base.glob(f"*/agent/{name}"), key=lambda item: item.stat().st_mtime)
+    return matches[-1] if matches else direct
+
+
 def main() -> int:
     from harness import live_endpoint_problem
 
@@ -161,7 +170,7 @@ def main() -> int:
         time.sleep(3.0)
         shot = tool("editor.view", {"action": "screenshot", "space": "window", "save_to": "user://agent/chat-chrome.png"})
         print("    shot:", shot.get("error") or "ok")
-        src = Path(os.environ["APPDATA"]) / "Godot" / "app_userdata" / "G314 Ecology" / "agent" / "chat-chrome.png"
+        src = _app_file("chat-chrome.png")
         if src.exists():
             dst = shot_dir / "chat-chrome.png"
             shutil.copy2(src, dst)

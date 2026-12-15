@@ -17,6 +17,15 @@ sys.path.insert(0, str(HERE.parent / "benchmarks"))
 from g11_v2 import DEFAULT_EXE, V2Engine  # noqa: E402
 
 
+def _app_file(name: str) -> Path:
+    base = Path(os.environ["APPDATA"]) / "Godot" / "app_userdata"
+    direct = base / "G314 Ecology" / "agent" / name
+    if direct.exists():
+        return direct
+    matches = sorted(base.glob(f"*/agent/{name}"), key=lambda item: item.stat().st_mtime)
+    return matches[-1] if matches else direct
+
+
 def main() -> int:
     from harness import live_endpoint_problem
 
@@ -74,7 +83,7 @@ def main() -> int:
 
         print("[5] screenshot")
         shot = tool("editor.view", {"action": "screenshot", "space": "window", "save_to": "user://agent/chat-live.png"})
-        src = Path(os.environ["APPDATA"]) / "Godot" / "app_userdata" / "G314 Ecology" / "agent" / "chat-live.png"
+        src = _app_file("chat-live.png")
         if src.exists():
             dst = shot_dir / "chat-live.png"
             shutil.copy2(src, dst)

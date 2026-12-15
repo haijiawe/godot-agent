@@ -25,6 +25,15 @@ def check(label, actual, expected):
         FAILURES.append(label)
 
 
+def _app_file(name: str) -> Path:
+    base = Path(os.environ["APPDATA"]) / "Godot" / "app_userdata"
+    direct = base / "G314 Ecology" / "agent" / name
+    if direct.exists():
+        return direct
+    matches = sorted(base.glob(f"*/agent/{name}"), key=lambda item: item.stat().st_mtime)
+    return matches[-1] if matches else direct
+
+
 def main():
     from harness import live_endpoint_problem
 
@@ -111,7 +120,7 @@ def main():
             time.sleep(1.2)
             tool("editor.view", {"action": "screenshot", "space": "window", "save_to": "user://agent/g322-retry.png"})
             time.sleep(0.6)
-            shot_src = Path(os.environ["APPDATA"]) / "Godot" / "app_userdata" / "G314 Ecology" / "agent" / "g322-retry.png"
+            shot_src = _app_file("g322-retry.png")
             if shot_src.exists():
                 import shutil
                 shutil.copy2(shot_src, r"D:\godot-master\dsh2-shots\g322-retry.png")

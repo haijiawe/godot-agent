@@ -18,6 +18,15 @@ from g11_v2 import DEFAULT_EXE, V2Engine  # noqa: E402
 PROMPT = "先一句话说你的计划，再调用 workspace.read 读取 res://polish_target.gd 一次，然后用一句话总结文件内容。"
 
 
+def _app_file(name: str) -> Path:
+    base = Path(os.environ["APPDATA"]) / "Godot" / "app_userdata"
+    direct = base / "G314 Ecology" / "agent" / name
+    if direct.exists():
+        return direct
+    matches = sorted(base.glob(f"*/agent/{name}"), key=lambda item: item.stat().st_mtime)
+    return matches[-1] if matches else direct
+
+
 def main() -> int:
 	from harness import live_endpoint_problem
 
@@ -105,7 +114,7 @@ def main() -> int:
 		time.sleep(1.0)
 		tool("editor.view", {"action": "screenshot", "space": "window", "save_to": "user://agent/chat-verbose.png"})
 		time.sleep(1.5)
-		src = Path(os.environ["APPDATA"]) / "Godot" / "app_userdata" / "G314 Ecology" / "agent" / "chat-verbose.png"
+		src = _app_file("chat-verbose.png")
 		if src.exists():
 			shutil.copy2(src, shot_dir / "chat-verbose.png")
 			print("    copied chat-verbose.png")

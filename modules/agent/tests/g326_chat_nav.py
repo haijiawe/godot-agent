@@ -7,6 +7,15 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "benchmarks"))
 from g11_v2 import DEFAULT_EXE, V2Engine  # noqa: E402
 
 
+def _app_file(name: str) -> Path:
+    base = Path(os.environ["APPDATA"]) / "Godot" / "app_userdata"
+    direct = base / "G314 Ecology" / "agent" / name
+    if direct.exists():
+        return direct
+    matches = sorted(base.glob(f"*/agent/{name}"), key=lambda item: item.stat().st_mtime)
+    return matches[-1] if matches else direct
+
+
 def main() -> int:
     from harness import live_endpoint_problem
 
@@ -82,7 +91,7 @@ def main() -> int:
 
         tool("editor.view", {"action": "screenshot", "space": "window", "save_to": "user://agent/chat-turnrail.png"})
         time.sleep(1.2)
-        shot = Path(os.environ["APPDATA"]) / "Godot" / "app_userdata" / "G314 Ecology" / "agent" / "chat-turnrail.png"
+        shot = _app_file("chat-turnrail.png")
         if shot.exists():
             (shot_dir / "chat-turnrail.png").write_bytes(shot.read_bytes())
             print(f"    copied: chat-turnrail.png {shot.stat().st_size} bytes")
@@ -100,7 +109,7 @@ def main() -> int:
 
         tool("editor.view", {"action": "screenshot", "space": "window", "save_to": "user://agent/chat-tool-failed.png"})
         time.sleep(1.2)
-        shot2 = Path(os.environ["APPDATA"]) / "Godot" / "app_userdata" / "G314 Ecology" / "agent" / "chat-tool-failed.png"
+        shot2 = _app_file("chat-tool-failed.png")
         if shot2.exists():
             (shot_dir / "chat-tool-failed.png").write_bytes(shot2.read_bytes())
             print(f"    copied: chat-tool-failed.png {shot2.stat().st_size} bytes")

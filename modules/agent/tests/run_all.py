@@ -22,6 +22,7 @@ import concurrent.futures
 import json
 import os
 import re
+import shutil
 import subprocess
 import sys
 import tempfile
@@ -163,6 +164,7 @@ def probe_argv(path: Path, exe: Path, flags: set[str]) -> list[str]:
 
 def isolated_env(root: Path) -> dict[str, str]:
     env = os.environ.copy()
+    real_appdata = os.environ.get("APPDATA", "")
     # Godot derives user:// from these on Windows and XDG paths elsewhere.
     env["APPDATA"] = str(root / "appdata")
     env["LOCALAPPDATA"] = str(root / "localappdata")
@@ -171,6 +173,30 @@ def isolated_env(root: Path) -> dict[str, str]:
     env["XDG_CACHE_HOME"] = str(root / "xdg_cache")
     for key in ("APPDATA", "LOCALAPPDATA", "XDG_DATA_HOME", "XDG_CONFIG_HOME", "XDG_CACHE_HOME"):
         Path(env[key]).mkdir(parents=True, exist_ok=True)
+    # Export templates are installed machine-wide and read-only for a probe;
+    # hiding them behind the isolated APPDATA turned g101_export/g81 into skips.
+    if real_appdata:
+        real_templates = Path(real_appdata) / "Godot" / "export_templates"
+        link = Path(env["APPDATA"]) / "Godot" / "export_templates"
+        if real_templates.is_dir() and not link.exists():
+            link.parent.mkdir(parents=True, exist_ok=True)
+            try:
+                os.symlink(real_templates, link, target_is_directory=True)
+            except OSError:
+                subprocess.run(
+                    ["cmd", "/c", "mklink", "/J", str(link), str(real_templates)],
+                    capture_output=True,
+                )
+    # A live model relay can be handed to the isolated appdata explicitly:
+    # AGENT_PROBE_LLM_SETTINGS=<editor_settings-*.tres> seeds Godot's settings file
+    # so the headful dock probes (g316-g328) and real-model probes see an endpoint.
+    seed = os.environ.get("AGENT_PROBE_LLM_SETTINGS", "")
+    if seed and Path(seed).is_file():
+        godot_dir = Path(env["APPDATA"]) / "Godot"
+        godot_dir.mkdir(parents=True, exist_ok=True)
+        target = godot_dir / "editor_settings-4.8.tres"
+        if not target.exists():
+            shutil.copyfile(seed, target)
     return env
 
 

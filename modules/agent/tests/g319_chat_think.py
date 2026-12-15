@@ -21,6 +21,15 @@ from g11_v2 import DEFAULT_EXE, V2Engine  # noqa: E402
 PROMPT = "Answer in under 90 words: why does 0.1 + 0.2 not equal 0.3 in binary floating point? Give one concrete example."
 
 
+def _app_file(name: str) -> Path:
+    base = Path(os.environ["APPDATA"]) / "Godot" / "app_userdata"
+    direct = base / "G314 Ecology" / "agent" / name
+    if direct.exists():
+        return direct
+    matches = sorted(base.glob(f"*/agent/{name}"), key=lambda item: item.stat().st_mtime)
+    return matches[-1] if matches else direct
+
+
 def main() -> int:
     from harness import live_endpoint_problem
 
@@ -113,7 +122,7 @@ def main() -> int:
         time.sleep(3.0)
         shot = tool("editor.view", {"action": "screenshot", "space": "window", "save_to": "user://agent/chat-think-open.png"})
         print("    open shot:", shot.get("error") or "ok")
-        src_open = Path(os.environ["APPDATA"]) / "Godot" / "app_userdata" / "G314 Ecology" / "agent" / "chat-think-open.png"
+        src_open = _app_file("chat-think-open.png")
         if src_open.exists():
             shutil.copy2(src_open, shot_dir / "chat-think-open.png")
 
@@ -129,7 +138,7 @@ def main() -> int:
         time.sleep(3.0)
         shot = tool("editor.view", {"action": "screenshot", "space": "window", "save_to": "user://agent/chat-think.png"})
         print("    shot:", shot.get("error") or "ok")
-        src = Path(os.environ["APPDATA"]) / "Godot" / "app_userdata" / "G314 Ecology" / "agent" / "chat-think.png"
+        src = _app_file("chat-think.png")
         if src.exists():
             dst = shot_dir / "chat-think.png"
             shutil.copy2(src, dst)

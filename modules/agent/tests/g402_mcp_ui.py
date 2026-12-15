@@ -183,8 +183,16 @@ def find_server_entry() -> Path:
     override = os.environ.get("G401_MCP_SERVER", "")
     if override:
         return Path(override)
-    cache = Path(os.environ.get("LOCALAPPDATA", "")) / "Doubao" / "User Data" / "sandbox_runtime" / ".cache" / "node" / "npm-cache" / "_npx"
-    matches = list(cache.glob("*/node_modules/@modelcontextprotocol/server-filesystem/dist/index.js"))
+    roots = []
+    npm_cache = os.environ.get("npm_config_cache", "")
+    if npm_cache:
+        roots.append(Path(npm_cache) / "_npx")
+    local = os.environ.get("LOCALAPPDATA", "")
+    if local:
+        roots.append(Path(local) / "Doubao" / "User Data" / "sandbox_runtime" / ".cache" / "node" / "npm-cache" / "_npx")
+    matches = []
+    for root in roots:
+        matches.extend(root.glob("*/node_modules/@modelcontextprotocol/server-filesystem/dist/index.js"))
     if not matches:
         raise RuntimeError("official server-filesystem is not in the npx cache")
     return max(matches, key=lambda item: item.stat().st_mtime)

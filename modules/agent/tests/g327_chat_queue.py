@@ -94,6 +94,15 @@ class SlowChatHandler(BaseHTTPRequestHandler):
         return
 
 
+def _app_file(name: str) -> Path:
+    base = Path(os.environ["APPDATA"]) / "Godot" / "app_userdata"
+    direct = base / "G314 Ecology" / "agent" / name
+    if direct.exists():
+        return direct
+    matches = sorted(base.glob(f"*/agent/{name}"), key=lambda item: item.stat().st_mtime)
+    return matches[-1] if matches else direct
+
+
 def main() -> int:
     from harness import live_endpoint_problem
 
@@ -171,7 +180,7 @@ def main() -> int:
 
             tool("editor.view", {"action": "screenshot", "space": "window", "save_to": "user://agent/chat-queue.png"})
             time.sleep(1.0)
-            shot = Path(os.environ["APPDATA"]) / "Godot" / "app_userdata" / "G314 Ecology" / "agent" / "chat-queue.png"
+            shot = _app_file("chat-queue.png")
             if shot.exists():
                 (shot_dir / "chat-queue.png").write_bytes(shot.read_bytes())
                 print(f"    copied: chat-queue.png {shot.stat().st_size} bytes")
@@ -229,7 +238,7 @@ def main() -> int:
 
             tool("editor.view", {"action": "screenshot", "space": "window", "save_to": "user://agent/chat-stopped.png"})
             time.sleep(1.0)
-            shot2 = Path(os.environ["APPDATA"]) / "Godot" / "app_userdata" / "G314 Ecology" / "agent" / "chat-stopped.png"
+            shot2 = _app_file("chat-stopped.png")
             if shot2.exists():
                 (shot_dir / "chat-stopped.png").write_bytes(shot2.read_bytes())
                 print(f"    copied: chat-stopped.png {shot2.stat().st_size} bytes")

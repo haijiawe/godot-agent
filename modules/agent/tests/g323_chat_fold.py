@@ -20,6 +20,15 @@ TURN_TWO = "只回答数字：2+2 等于几？"
 CATEGORY_PHRASES = ("Inspected editor", "Read files", "Edited files", "Operated editor", "Called tools")
 
 
+def _app_file(name: str) -> Path:
+    base = Path(os.environ["APPDATA"]) / "Godot" / "app_userdata"
+    direct = base / "G314 Ecology" / "agent" / name
+    if direct.exists():
+        return direct
+    matches = sorted(base.glob(f"*/agent/{name}"), key=lambda item: item.stat().st_mtime)
+    return matches[-1] if matches else direct
+
+
 def main() -> int:
     from harness import live_endpoint_problem
 
@@ -134,7 +143,7 @@ def main() -> int:
         shot = tool("editor.view", {"action": "screenshot", "space": "window", "save_to": "user://agent/chat-fold.png"})
         print("    folded shot:", shot.get("error") or "ok")
         for name in ("chat-fold-open.png", "chat-fold.png"):
-            src = Path(os.environ["APPDATA"]) / "Godot" / "app_userdata" / "G314 Ecology" / "agent" / name
+            src = _app_file(name)
             if src.exists():
                 dst = shot_dir / name
                 shutil.copy2(src, dst)

@@ -21,6 +21,15 @@ PROMPT = (
 )
 
 
+def _app_file(name: str) -> Path:
+    base = Path(os.environ["APPDATA"]) / "Godot" / "app_userdata"
+    direct = base / "G314 Ecology" / "agent" / name
+    if direct.exists():
+        return direct
+    matches = sorted(base.glob(f"*/agent/{name}"), key=lambda item: item.stat().st_mtime)
+    return matches[-1] if matches else direct
+
+
 def main() -> int:
     from harness import live_endpoint_problem
 
@@ -97,7 +106,7 @@ def main() -> int:
         time.sleep(3.0)
         shot = tool("editor.view", {"action": "screenshot", "space": "window", "save_to": "user://agent/chat-tools.png"})
         print("    shot:", shot.get("error") or "ok")
-        src = Path(os.environ["APPDATA"]) / "Godot" / "app_userdata" / "G314 Ecology" / "agent" / "chat-tools.png"
+        src = _app_file("chat-tools.png")
         if src.exists():
             dst = shot_dir / "chat-tools.png"
             shutil.copy2(src, dst)
