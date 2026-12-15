@@ -75,6 +75,8 @@
 
 另见 [334-external-backpressure-and-scene-query.md](334-external-backpressure-and-scene-query.md)：外置桥不再把"读得慢"当"坏客户端"——按客户端独立延迟队列做背压（软上限 8 MiB 停读停解析、硬上限 64 MiB 才断连），并用 500 条流水线请求验回"一条不少、id 有序"；同时修掉无 `project.godot` 时 `scene.create` 因 `EditorNode::get_editor_main_screen()` 无空判而崩的真 bug，两条 headless 探针补上 `scene.query` 的 `scene_path`。
 
+另见 [335-exec-spawn-off-main-thread.md](335-exec-spawn-off-main-thread.md)：`exec.run` 偶发几十秒的元凶不是命令本身而是 `sandbox_spawn`（SID 派生 + 目录授 ACL），原来它把主线程一起钉住，桥一个字都不回、`timeout_sec` 也判不了；现在 spawn 与等待都搬到工作线程，主线程只泵桥、守时限、收结果。
+
 ## 全部文档
 
 | 编号 | 文件 | 一句话 |

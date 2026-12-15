@@ -134,12 +134,14 @@ def run(exe: Path, keep: bool, timeout: float) -> None:
                                 "tools/call",
                                 {
                                     "name": "exec.run",
-                                    # Well above the 6 s command, well below the
-                                    # client's own 90 s socket timeout: if the tool
-                                    # ever ignores its deadline the report says
-                                    # "timed out" (client) instead of a tool error,
-                                    # which is the difference worth knowing.
-                                    "arguments": {"command": command, "timeout_sec": 15},
+                                    # The first spawn of an editor can take ~10 s on a
+                                    # loaded machine (AppContainer SID + directory ACL
+                                    # grant), so the deadline must not sit right above
+                                    # the 6 s command or a slow spawn itself looks like
+                                    # the failure under test. The client's own 90 s
+                                    # socket timeout is what catches a tool that
+                                    # ignores its deadline.
+                                    "arguments": {"command": command, "timeout_sec": 60},
                                     "dry_run": False,
                                     "confirm": True,
                                 },

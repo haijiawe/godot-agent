@@ -1,9 +1,12 @@
 #include "exec/exec_tools.h"
 
+#include <atomic>
+
 #include "agent_host.h"
 #include "core/io/dir_access.h"
 #include "core/io/file_access.h"
 #include "core/os/os.h"
+#include "core/os/thread.h"
 #include "core/os/time.h"
 #include "core/tool.h"
 #include "sandbox/sandbox.h"
@@ -64,6 +67,40 @@ String _truncate(String &r_text, int p_limit) {
 	return vformat("output truncated to %d characters", p_limit);
 }
 
+// Spawning a confined child is a Win32 call that occasionally blocks for tens
+// of seconds: deriving the AppContainer SID and granting it the staging
+// directory's ACL is not bounded. Doing that on the main thread froze the whole
+// editor for that long and the command's own deadline never ran, so the spawn
+// and the wait for the child happen on a worker thread while the main thread
+// keeps answering read-only bridge probes and enforces timeout_sec.
+struct ExecRunJob {
+	SandboxPolicy policy;
+	SandboxTemp temp;
+	String executable;
+	List<String> args;
+	String work_dir;
+	SandboxProcess process;
+	SandboxEnforcement enforcement = SANDBOX_ENFORCEMENT_NONE;
+	Error start_error = OK;
+	String spawn_code;
+	String spawn_message;
+	std::atomic<bool> spawned{ false };
+	std::atomic<bool> finished{ false };
+	std::atomic<bool> abort{ false };
+};
+
+void _exec_run_worker(void *p_user) {
+	ExecRunJob *job = static_cast<ExecRunJob *>(p_user);
+	job->start_error = sandbox_spawn(job->policy, job->temp, job->executable, job->args, job->work_dir,
+			job->process, job->spawn_code, job->spawn_message, true);
+	job->enforcement = job->process.enforcement;
+	job->spawned.store(true, std::memory_order_release);
+	while (!job->abort.load(std::memory_order_relaxed) && job->process.is_running()) {
+		OS::get_singleton()->delay_usec(5000);
+	}
+	job->finished.store(true, std::memory_order_release);
+}
+
 } // namespace
 
 ToolResult tool_exec_run(ToolContext &p_ctx) {
@@ -122,42 +159,50 @@ ToolResult tool_exec_run(ToolContext &p_ctx) {
 	args.push_back(launch);
 
 	const uint64_t started = Time::get_singleton()->get_ticks_msec();
-	SandboxProcess process;
-	String spawn_code;
-	String spawn_message;
-	const Error start_error = sandbox_spawn(policy, temp, executable, args, work_dir, process, spawn_code, spawn_message, true);
-	if (start_error != OK) {
-		sandbox_release_temp(temp);
-		Dictionary data;
-		data["command"] = command;
-		data["executable"] = executable;
-		data["sandbox_mode"] = sandbox_mode_name(policy.mode);
-		data["enforcement"] = sandbox_enforcement_name(sandbox_caps().enforcement);
-		return ToolResult::failure(spawn_code.is_empty() ? "exec_failed" : spawn_code, spawn_message, data);
-	}
+	ExecRunJob *job = memnew(ExecRunJob);
+	job->policy = policy;
+	job->temp = temp;
+	job->executable = executable;
+	job->args = args;
+	job->work_dir = work_dir;
+	Thread worker;
+	worker.start(_exec_run_worker, job);
 
-	const SandboxEnforcement enforcement = process.enforcement;
 	const uint64_t deadline = started + uint64_t(timeout_sec) * 1000u;
+	// A spawn that never returns would otherwise pin this wait forever: the
+	// process is abandoned (and logged) instead of hanging the editor.
+	const uint64_t spawn_deadline = started + 120u * 1000u;
 	bool timed_out = false;
 	bool cancelled = false;
+	bool stalled = false;
 	uint64_t last_pump = started;
 	bool logged_slow = false;
-	while (process.is_running()) {
+	while (!job->finished.load(std::memory_order_acquire)) {
 		if (p_ctx.is_cancelled()) {
 			cancelled = true;
-			process.kill();
+			job->abort.store(true);
+			if (job->process.is_running()) {
+				job->process.kill();
+			}
 			break;
 		}
 		const uint64_t now_ms = Time::get_singleton()->get_ticks_msec();
-		if (now_ms >= deadline) {
-			timed_out = true;
-			process.kill();
+		if (job->spawned.load(std::memory_order_acquire)) {
+			if (now_ms >= deadline) {
+				timed_out = true;
+				job->abort.store(true);
+				if (job->process.is_running()) {
+					job->process.kill();
+				}
+				break;
+			}
+		} else if (now_ms >= spawn_deadline) {
+			stalled = true;
 			break;
 		}
-		OS::get_singleton()->delay_usec(5000);
-		// The main thread is stuck here for as long as the command runs. Keep the
-		// external bridge answering its liveness probes, otherwise a client cannot
-		// tell a busy editor from a dead one and gives up on the whole turn.
+		// The main thread only waits here; it never spawns. Keep the external
+		// bridge answering its liveness probes, otherwise a client cannot tell a
+		// busy editor from a dead one and gives up on the whole turn.
 		if (p_ctx.host != nullptr && now_ms - last_pump >= 20) {
 			last_pump = now_ms;
 			p_ctx.host->poll_external_bridge_readonly();
@@ -165,16 +210,47 @@ ToolResult tool_exec_run(ToolContext &p_ctx) {
 		if (!logged_slow && now_ms - started >= 8000) {
 			logged_slow = true;
 			print_line("AGENT_EXEC_SLOW elapsed_ms=" + itos(int64_t(now_ms - started)) +
-					" timeout_sec=" + itos(timeout_sec) + " command=" + command.substr(0, 120));
+					" timeout_sec=" + itos(timeout_sec) +
+					" spawned=" + String(job->spawned.load() ? "1" : "0") +
+					" command=" + command.substr(0, 120));
 		}
+		OS::get_singleton()->delay_usec(2000);
 	}
+	if (stalled) {
+		ERR_PRINT(vformat("exec.run: the sandbox did not start the command within %d s; abandoning it", 120));
+		Dictionary data;
+		data["command"] = command;
+		data["sandbox_mode"] = sandbox_mode_name(policy.mode);
+		return ToolResult::failure("sandbox_stalled", "the sandbox took too long to start the command", data);
+	}
+	job->abort.store(true);
+	if (job->process.is_running()) {
+		job->process.kill();
+	}
+	worker.wait_to_finish();
+
+	if (job->start_error != OK) {
+		sandbox_release_temp(temp);
+		Dictionary data;
+		data["command"] = command;
+		data["executable"] = executable;
+		data["sandbox_mode"] = sandbox_mode_name(policy.mode);
+		data["enforcement"] = sandbox_enforcement_name(sandbox_caps().enforcement);
+		const String code = job->spawn_code;
+		const String message = job->spawn_message;
+		memdelete(job);
+		return ToolResult::failure(code.is_empty() ? "exec_failed" : code, message, data);
+	}
+
+	const SandboxEnforcement enforcement = job->enforcement;
 	// A killed child needs a moment to be reaped before its exit code means
 	// anything; the job object guarantees the whole tree is gone afterwards.
-	for (int i = 0; i < 200 && process.is_running(); i++) {
+	for (int i = 0; i < 200 && job->process.is_running(); i++) {
 		OS::get_singleton()->delay_usec(5000);
 	}
-	const int exit_code = process.exit_code();
-	process.close();
+	const int exit_code = job->process.exit_code();
+	job->process.close();
+	memdelete(job);
 
 	bool stdout_exists = false;
 	bool stderr_exists = false;
