@@ -45,7 +45,7 @@ def main() -> int:
     parser.add_argument("--seconds", type=float, default=600.0)
     parser.add_argument("--editor", action="store_true", help="run the editor binary on a copied project instead of the exported build")
     parser.add_argument("--keep", action="store_true")
-    parser.add_argument("--out", type=Path, default=gate.ROOT / "docs" / "images" / "g101-autoplay-victory.png")
+    parser.add_argument("--out", type=Path, default=gate.ROOT / "docs" / "evidence" / "g101" / "g101-autoplay-victory.png")
     args = parser.parse_args()
 
     # The default target is the exported release build. It is a build product, not
@@ -55,10 +55,13 @@ def main() -> int:
     # long-session run is supposed to measure.
     editor_like = "editor" in args.exe.name.lower()
     if not args.editor and (editor_like or not args.exe.exists()):
-        print(f"PROBE_SKIP=needs the exported release build at {EXPORTED}; "
-              f"run g101_export.py first (run_all passes the editor binary, "
-              f"which is not the shipped game)")
-        return 0
+        if EXPORTED.exists():
+            args.exe = EXPORTED
+        else:
+            print(f"PROBE_SKIP=needs the exported release build at {EXPORTED}; "
+                  f"run g101_export.py first (run_all passes the editor binary, "
+                  f"which is not the shipped game)")
+            return 0
 
     tmp = None
     if args.editor:
@@ -70,7 +73,10 @@ def main() -> int:
     else:
         project = args.exe.parent
         log_path = Path(os.environ.get("TEMP", ".")) / "g101-autoplay.log"
-        cmd = [str(args.exe), "--", "--g101-autoplay"]
+        cmd = [str(args.exe)]
+        if os.environ.get("G101_FIXED_FPS"):
+            cmd += ["--fixed-fps", os.environ["G101_FIXED_FPS"], "--disable-vsync"]
+        cmd += ["--", "--g101-autoplay"]
         cwd = project
     udir = user_dir()
     result_path = udir / "g101_autoplay.json"

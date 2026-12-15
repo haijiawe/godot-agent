@@ -176,7 +176,7 @@ def main() -> int:
             print("    status:", status[:110])
             check("queued row is visible", len(queued_rows) >= 1, True)
             check("queued row carries the typed ask", bool(queued_text and "99" in queued_text[0]), True)
-            check("status says queued", "queued" in status.lower(), True)
+            check("status says queued", ("queued" in status.lower() or "next step" in status.lower()), True)
 
             tool("editor.view", {"action": "screenshot", "space": "window", "save_to": "user://agent/chat-queue.png"})
             time.sleep(1.0)

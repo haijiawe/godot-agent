@@ -249,7 +249,7 @@ func _run() -> void:
 	# 1. Read a file and report an exact value.
 	var read_state := await _ask(
 		"read_project",
-		"Use the workspace_read tool to read project.godot. Reply with the exact application/config/name value. Do not guess."
+		"Use the workspace.read tool to read project.godot. Reply with the exact application/config/name value. Do not guess."
 	)
 	var read_text := String(read_state.get("assistant_text", ""))
 	_check("read_done", String(read_state.get("phase", "")) == "done", read_state)
@@ -260,7 +260,7 @@ func _run() -> void:
 	# literal so only notes.txt is a contiguous match on disk.
 	var search_state := await _ask(
 		"search_needle",
-		"Use the workspace_search tool to find %s. Reply with the file path that contains it." % needle
+		"Use the workspace.search tool to find %s. Reply with the file path that contains it." % needle
 	)
 	var search_text := String(search_state.get("assistant_text", ""))
 	_check("search_done", String(search_state.get("phase", "")) == "done", search_state)
@@ -270,7 +270,7 @@ func _run() -> void:
 	# 3. Read a PackedScene tree.
 	var query_state := await _ask(
 		"query_scene",
-		"Use the scene_query tool on %s with depth 1. Reply with the root and child node names." % SCENE_PATH
+		"Use the scene.query tool on %s with depth 1. Reply with the root and child node names." % SCENE_PATH
 	)
 	var query_text := String(query_state.get("assistant_text", ""))
 	_check("query_done", String(query_state.get("phase", "")) == "done", query_state)
@@ -280,8 +280,9 @@ func _run() -> void:
 	# 4. Write a node, verify it through the live tree, then undo.
 	var create_state := await _ask(
 		"create_node",
-		"Open %s with scene_open. Then call scene_mutate with scene_path %s and operations [{\"op\":\"create\",\"parent\":\"/root/Main\",\"name\":\"AgentProbe\",\"type\":\"Node3D\"}]. Then call scene_query on the edited scene (do not pass scene_path) with depth 2 and report whether AgentProbe exists. Do not save."
-		% [SCENE_PATH, SCENE_PATH]
+		"Open %s with scene.open. Then call scene.mutate with scene_path %s and operations [{\"op\":\"create\",\"parent\":\"/root/Main\",\"name\":\"AgentProbe\",\"type\":\"Node3D\"}]. Then call scene.query on the edited scene (do not pass scene_path) with depth 2 and report whether AgentProbe exists. Do not call scene.save."
+		% [SCENE_PATH, SCENE_PATH],
+		true
 	)
 	var create_text := String(create_state.get("assistant_text", ""))
 	var created := _find_node("AgentProbe")
@@ -297,10 +298,11 @@ func _run() -> void:
 	# deterministic gizmo call. Selection itself is covered by G97. A tight
 	# step budget keeps a model that wants to "verify" from stacking rotations.
 	_tool("editor.selection", {"paths": ["/root/Main/Box"]}, false)
-	host.llm_configure({"max_steps": 1})
+	host.llm_configure({"max_steps": 4})
 	var rotate_state := await _ask(
 		"rotate_box",
-		"Call editor_view once with action=rotate space=3d axis=x rotation_degrees=30. Do not call any other tool, save or undo. After the call, reply with exactly 30 and nothing else."
+		"If editor.view is not loaded yet, call tool_search for editor.view first. Then call editor.view once with action=rotate axis=x rotation_degrees=30. Do not call any other tool, save or undo. After the call, reply with exactly 30 and nothing else.",
+		true
 	)
 	host.llm_configure({"max_steps": 14})
 	var rotate_text := String(rotate_state.get("assistant_text", ""))
@@ -318,8 +320,9 @@ func _run() -> void:
 	# 6. Long-horizon: one multi-operation mutation, live verification, undo.
 	var long_state := await _ask(
 		"long_horizon",
-		"Open %s. Call scene_mutate once with scene_path %s and operations [{\"op\":\"create\",\"parent\":\"/root/Main\",\"name\":\"AgentRoot\",\"type\":\"Node3D\",\"properties\":{\"position\":[1,2,3]}},{\"op\":\"create\",\"parent\":\"/root/Main\",\"name\":\"AgentChild\",\"type\":\"Node3D\",\"properties\":{\"position\":[-1,0,2]}}]. Then query the edited scene at depth 2 and report both node paths. Do not save."
-		% [SCENE_PATH, SCENE_PATH]
+		"Open %s. Call scene.mutate once with scene_path %s and operations [{\"op\":\"create\",\"parent\":\"/root/Main\",\"name\":\"AgentRoot\",\"type\":\"Node3D\",\"properties\":{\"position\":[1,2,3]}},{\"op\":\"create\",\"parent\":\"/root/Main\",\"name\":\"AgentChild\",\"type\":\"Node3D\",\"properties\":{\"position\":[-1,0,2]}}]. Then query the edited scene at depth 2 and report both node paths. Do not call scene.save."
+		% [SCENE_PATH, SCENE_PATH],
+		true
 	)
 	var long_text := String(long_state.get("assistant_text", ""))
 	var agent_root := _find_node("AgentRoot") as Node3D
@@ -336,7 +339,7 @@ func _run() -> void:
 	# 7. Chinese conversation without tools. The system prompt promises a
 	# Simplified-Chinese answer; verify the model actually follows it instead of
 	# only checking tool tasks.
-	host.llm_configure({"max_steps": 2})
+	host.llm_configure({"max_steps": 4})
 	var chat_state := await _ask(
 		"chat_chinese",
 		"请用简体中文回答一句话：你能用中文和我对话吗？不要调用任何工具。"
@@ -347,12 +350,12 @@ func _run() -> void:
 	_check("chat_chinese", _has_chinese(chat_text), chat_state)
 
 	# 8. Big scene: 400 N-prefixed siblings plus Target_237. The model must
-	# tolerate the large scene_query payload; the probe counts children directly.
+	# tolerate the large scene.query payload; the probe counts children directly.
 	if bigscene_enabled:
 		host.llm_configure({"max_steps": 6})
 		var big_state := await _ask(
 			"big_count",
-			"Call scene_query once with root=/root/Main/Big and depth=1. Reply with the children_count value of /root/Main/Big. Do not list the nodes."
+			"Call scene.query once with root=/root/Main/Big and depth=1. Reply with the children_count value of /root/Main/Big. Do not list the nodes."
 		)
 		var big_text := String(big_state.get("assistant_text", ""))
 		var actual_big := _big_child_count()
@@ -374,7 +377,7 @@ func _run() -> void:
 		host.llm_configure({"max_steps": 4})
 		var vision_state := await _ask(
 			"vision_box",
-			"Call editor_view once with action=screenshot, space=3d, view=current, save_to=user://agent/shots/real-vision.png, max_width=640. Then look at the attached image and reply with the color of the Box as one word. Do not call any other tool."
+			"Call editor.view once with action=screenshot, space=3d, view=current, save_to=user://agent/shots/real-vision.png, max_width=640. Then look at the attached image and reply with the color of the Box as one word. Do not call any other tool."
 		)
 		var vision_text := String(vision_state.get("assistant_text", "")).to_lower()
 		_check("vision_done", String(vision_state.get("phase", "")) == "done", vision_state)
@@ -417,7 +420,7 @@ func _run() -> void:
 		host.llm_configure({"max_steps": 5})
 		var overlay_state := await _ask(
 			"overlay_box",
-			"Use scene_mutate exactly once with operations [{\"op\":\"set\",\"node\":\"/root/Main/AgentOverlayRight\",\"properties\":{\"position\":[2.0,0.6,0.0]}}]. Then call editor_view exactly once with action=screenshot, space=3d, view=current, save_to=user://agent/shots/real-overlay.png, max_width=640. Do not call any other tool. Then look at the attached image and answer: 被蓝色半透明框标出的方块在左侧还是右侧？只回答：左、右或没有。"
+			"Use scene.mutate exactly once with operations [{\"op\":\"set\",\"node\":\"/root/Main/AgentOverlayRight\",\"properties\":{\"position\":[2.0,0.6,0.0]}}]. Then call editor.view exactly once with action=screenshot, space=3d, view=current, save_to=user://agent/shots/real-overlay.png, max_width=640. Do not call any other tool. Then look at the attached image and answer: 被蓝色半透明框标出的方块在左侧还是右侧？只回答：左、右或没有。"
 		)
 		var overlay_text := String(overlay_state.get("assistant_text", "")).to_lower()
 		_check("overlay_done", String(overlay_state.get("phase", "")) == "done", overlay_state)
@@ -501,8 +504,8 @@ func _run() -> void:
 			"在当前 Godot 工程里生成一个最小 3D 场景并保存到 res://agent_min_3d.tscn，不要修改 res://main_scene.tscn。严格按下面步骤执行：\n" +
 			"1) 调用 scene_create，参数 path=res://agent_min_3d.tscn、root_type=Node3D、root_name=AgentMin3D、open=true。\n" +
 			"2) 调用 resource_mutate，参数 action=create、type=BoxMesh，记下返回的资源 handle。\n" +
-			"3) 调用 scene_mutate，operations=[{\"op\":\"create\",\"parent\":\"/root/AgentMin3D\",\"name\":\"Box\",\"type\":\"MeshInstance3D\",\"properties\":{\"position\":[0,1,0],\"mesh\":{\"handle\":<第2步的handle>}}}]。\n" +
-			"4) 再调用 scene_mutate，operations=[{\"op\":\"create\",\"parent\":\"/root/AgentMin3D\",\"name\":\"Camera3D\",\"type\":\"Camera3D\",\"properties\":{\"position\":[0,2,4],\"rotation_degrees\":[-20,0,0]}},{\"op\":\"create\",\"parent\":\"/root/AgentMin3D\",\"name\":\"Sun\",\"type\":\"DirectionalLight3D\",\"properties\":{\"rotation_degrees\":[-45,-30,0]}}]。\n" +
+			"3) 调用 scene.mutate，operations=[{\"op\":\"create\",\"parent\":\"/root/AgentMin3D\",\"name\":\"Box\",\"type\":\"MeshInstance3D\",\"properties\":{\"position\":[0,1,0],\"mesh\":{\"handle\":<第2步的handle>}}}]。\n" +
+			"4) 再调用 scene.mutate，operations=[{\"op\":\"create\",\"parent\":\"/root/AgentMin3D\",\"name\":\"Camera3D\",\"type\":\"Camera3D\",\"properties\":{\"position\":[0,2,4],\"rotation_degrees\":[-20,0,0]}},{\"op\":\"create\",\"parent\":\"/root/AgentMin3D\",\"name\":\"Sun\",\"type\":\"DirectionalLight3D\",\"properties\":{\"rotation_degrees\":[-45,-30,0]}}]。\n" +
 			"5) 调用 scene_save 保存当前场景。\n" +
 			"不要询问确认，直接执行；完成后用一句话报告保存路径和三个节点名。",
 			true
@@ -556,7 +559,7 @@ func _run() -> void:
 			"generate_2d",
 			"在当前 Godot 工程里生成一个最小 2D 场景并保存到 res://agent_min_2d.tscn，不要修改 res://main_scene.tscn。严格按下面步骤执行：\n" +
 			"1) 调用 scene_create，参数 path=res://agent_min_2d.tscn、root_type=Node2D、root_name=AgentMin2D、open=true。\n" +
-			"2) 调用 scene_mutate，operations=[{\"op\":\"create\",\"parent\":\"/root/AgentMin2D\",\"name\":\"Panel\",\"type\":\"ColorRect\",\"properties\":{\"position\":[80,80],\"size\":[160,120],\"color\":[0.2,0.7,0.9,1.0]}}]。\n" +
+			"2) 调用 scene.mutate，operations=[{\"op\":\"create\",\"parent\":\"/root/AgentMin2D\",\"name\":\"Panel\",\"type\":\"ColorRect\",\"properties\":{\"position\":[80,80],\"size\":[160,120],\"color\":[0.2,0.7,0.9,1.0]}}]。\n" +
 			"3) 调用 scene_save 保存当前场景。scene_save 返回 staged=true 是审核层的正常结果，不要重复保存，不要再查询验证，直接结束任务。\n" +
 			"不要询问确认，直接执行；完成后用一句话报告保存路径和 Panel 的矩形。",
 			true

@@ -19177,7 +19177,7 @@ void AgentDock::_render_chat(AgentHost *p_host) {
 	}
 	_render_cards(cards);
 	_render_turn_rail(cards);
-	if (!chat_queue.is_empty() && !chat_queue_flush_pending) {
+	if ((!chat_queue.is_empty() || !chat_steer_queue.is_empty()) && !chat_queue_flush_pending) {
 		const String queue_phase = String(state.get("phase", ""));
 		if (queue_phase == "idle" || queue_phase == "done" || queue_phase == "completed" ||
 				queue_phase == "failed" || queue_phase == "cancelled") {

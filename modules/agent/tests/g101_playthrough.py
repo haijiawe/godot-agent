@@ -203,8 +203,11 @@ def run_policy(exe: Path, policy: str, seconds: float, headful: bool, keep: bool
         cmd += ["--audio-driver", "Dummy"]
     if os.environ.get("G101_VERBOSE") == "1":
         cmd.append("--verbose")
-    if os.environ.get("G101_FIXED_FPS"):
-        cmd += ["--fixed-fps", os.environ["G101_FIXED_FPS"]]
+    fixed_fps = os.environ.get("G101_FIXED_FPS")
+    if fixed_fps is None and not headful:
+        fixed_fps = "60"
+    if fixed_fps:
+        cmd += ["--fixed-fps", fixed_fps]
     if os.environ.get("G101_MAX_FPS"):
         cmd += ["--max-fps", os.environ["G101_MAX_FPS"]]
     cmd += [
@@ -296,19 +299,14 @@ def main() -> int:
     parser.add_argument("--exe", type=Path, default=gate.DEFAULT_EXE)
     parser.add_argument("--policy", choices=["kiter", "brawler", "drifter"], default="kiter")
     parser.add_argument("--all", action="store_true")
-    parser.add_argument("--seconds", type=float, default=None,
-                        help="simulated seconds per policy; omitted means skip, "
-                             "because the 480 s soak cannot fit a CI timeout")
+    parser.add_argument("--seconds", type=float, default=480.0,
+                        help="simulated seconds per policy")
     parser.add_argument("--headful", action="store_true")
     parser.add_argument("--keep", action="store_true")
     args = parser.parse_args()
     if not args.exe.exists():
         print(f"G101_PLAY_FAIL=missing_executable {args.exe}")
         return 2
-    if args.seconds is None:
-        print("PROBE_SKIP=soak probe; pass --seconds N to run it "
-              "(the 480 s default is longer than any CI timeout)")
-        return 0
     policies = ["kiter", "brawler", "drifter"] if args.all else [args.policy]
     results = {}
     for policy in policies:

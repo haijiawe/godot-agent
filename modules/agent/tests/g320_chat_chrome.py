@@ -14,7 +14,7 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "benchmarks"))
 from g11_v2 import DEFAULT_EXE, V2Engine  # noqa: E402
 
-TURN_ONE = "必须调用 editor.ui_query 查询 ChatInput 一次，然后用一句话总结。"
+TURN_ONE = "必须调用 workspace.read 读取 project.godot 一次，然后用一句话总结。"
 TURN_TWO = "只回答数字：1+1 等于几？"
 
 
@@ -52,7 +52,8 @@ def main() -> int:
             return payload.get("data", {}) if payload.get("ok") else {"error": payload.get("code")}
 
         def nodes(query, limit=16, visible=False):
-            return tool("editor.ui_query", {"query": query, "limit": limit, "visible_only": visible}).get("nodes") or []
+            found = tool("editor.ui_query", {"query": query, "limit": 1000, "visible_only": visible}).get("nodes") or []
+            return [n for n in found if str(n.get("name", "")).startswith(query)][:limit]
 
         def texts(query, limit=16, visible=False):
             return [str(n.get("text", "")) for n in nodes(query, limit, visible)]

@@ -37,6 +37,11 @@ def main() -> int:
 
 	project = Path(os.environ["TEMP"]) / "g314_ecology" / "project"
 	shot_dir = Path(r"D:\godot-master\dsh2-shots")
+	settings = Path(os.environ["APPDATA"]) / "Godot" / "editor_settings-4.8.tres"
+	if settings.exists():
+		raw_settings = settings.read_text(encoding="utf-8")
+		raw_settings = raw_settings.replace('agent/llm/view_mode = "standard"', 'agent/llm/view_mode = "verbose"')
+		settings.write_text(raw_settings, encoding="utf-8")
 	(project / "polish_target.gd").write_text(
 		"extends Node\n\n# g328 verbose target\nfunc _ready() -> void:\n\tprint(\"verbose\")\n",
 		encoding="utf-8",

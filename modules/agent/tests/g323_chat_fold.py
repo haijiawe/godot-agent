@@ -57,7 +57,9 @@ def main() -> int:
             return payload.get("data", {}) if payload.get("ok") else {"error": payload.get("code")}
 
         def nodes(query, limit=16, visible=False):
-            return tool("editor.ui_query", {"query": query, "limit": limit, "visible_only": visible}).get("nodes") or []
+            raw = tool("editor.ui_query", {"query": query, "limit": 1000, "visible_only": visible}).get("nodes") or []
+            matched = [n for n in raw if str(n.get("name", "")).startswith(query)]
+            return (matched or raw)[:limit]
 
         def texts(query, limit=16, visible=False):
             return [str(n.get("text", "")) for n in nodes(query, limit, visible)]

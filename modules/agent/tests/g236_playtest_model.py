@@ -63,7 +63,7 @@ def read_llm_options(path: Path) -> dict:
         "endpoint": found.get("endpoint", ""),
         "model": found.get("model", ""),
         "vision_mode": "never",
-        "max_steps": 8,
+        "max_steps": 14,
         "cache_enabled": False,
     }
     if found.get("api_key"):
@@ -121,12 +121,15 @@ try:
             "action": "ask",
             "prompt": (
                 "请完成一次任务层的可玩切片验收，不要只写计划，也不要用桌面键鼠。"
+                "不要读取项目文件，不要调用 project.acceptance 或 workspace.*；"
+                "如果某个工具还没加载，先用 tool_search 查询它。"
                 "第一步用 task.plan 建计划：步骤 tool 填 playtest.run，intent 写运行切片，"
                 "acceptance 写“金币收齐并到达终点”。"
                 "第二步用 playtest.run 实际运行场景 res://main.tscn：先执行游戏命令 playtest_reset；"
                 "按住 ui_right 动作 4000 毫秒；松开；最后执行游戏命令 playtest_state，"
                 "并断言 coins=3、at_goal=true、done=true。"
-                "第三步用 task.verify 把该 playtest 的成功调用作为证据，让任务进入 done。"
+                "第三步必须实际调用 task.verify，把该 playtest 的成功调用作为证据，让任务进入 done；"
+                "不要只在回复里描述这一步。"
                 "完成后用一句简体中文报告金币数、是否到达终点和任务状态。"
             ),
         })

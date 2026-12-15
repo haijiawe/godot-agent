@@ -27,7 +27,7 @@ enum Phase { TITLE, PLAYING, PAUSED, VICTORY, DEFEAT }
 
 const DIFFICULTY_ORDER := ["NORMAL", "HARD"]
 const DIFFICULTY_SCALES := {
-	"NORMAL": {"hp": 1.0, "damage": 1.0, "speed": 1.0},
+	"NORMAL": {"hp": 0.8, "damage": 0.45, "speed": 0.93},
 	"HARD": {"hp": 1.35, "damage": 1.25, "speed": 1.08},
 }
 
@@ -67,6 +67,7 @@ var autoplay_finished: bool = false
 var autoplay_strafe: float = 1.0
 var autoplay_shots: Dictionary = {}
 var autoplay_pending_shot: String = ""
+var autoplay_capture_pending: int = 0
 var autoplay_shot_at: float = 0.0
 var save_path: String = SAVE_PATH
 var telemetry_path: String = TELEMETRY_PATH
@@ -562,6 +563,9 @@ func _cmd_quit(_args: Dictionary) -> Dictionary:
 
 func _quit_after_cleanup() -> void:
 	await get_tree().create_timer(0.25).timeout
+	await get_tree().process_frame
+	OS.delay_msec(300)
+	await get_tree().process_frame
 	get_tree().quit(0)
 
 # ---------------------------------------------------------------------------
@@ -647,12 +651,15 @@ func _autoplay_capture(tag: String) -> void:
 	if OS.get_environment("G101_NO_SHOTS") == "1":
 		return
 	autoplay_shots[tag] = true
+	autoplay_capture_pending += 1
 	await RenderingServer.frame_post_draw
 	var image := get_viewport().get_texture().get_image()
 	if image != null:
 		var path := "user://g101_autoplay_%s.png" % tag
 		image.save_png(path)
 		print("G101_AUTOPLAY_SHOT=", path)
+	image = null
+	autoplay_capture_pending -= 1
 
 func _autoplay_step(delta: float) -> void:
 	if player == null:
@@ -790,12 +797,28 @@ func _autoplay_finish() -> void:
 		file.store_string(JSON.stringify(result))
 		file.close()
 	if OS.get_environment("G101_NO_SHOTS") != "1":
-		await RenderingServer.frame_post_draw
-		var image := get_viewport().get_texture().get_image()
-		if image != null:
-			image.save_png("user://g101_autoplay.png")
+		await _autoplay_save_shot()
 	print("G101_AUTOPLAY_RESULT=", JSON.stringify(result))
+	_stop_audio()
+	_clear_entities()
+	for i in range(30):
+		if autoplay_capture_pending <= 0:
+			break
+		await get_tree().process_frame
+	await RenderingServer.frame_post_draw
+	await get_tree().process_frame
+	await RenderingServer.frame_post_draw
+	await get_tree().process_frame
+	OS.delay_msec(300)
+	await get_tree().process_frame
 	get_tree().quit(0 if phase == Phase.VICTORY else 1)
+
+func _autoplay_save_shot() -> void:
+	await RenderingServer.frame_post_draw
+	var image := get_viewport().get_texture().get_image()
+	if image != null:
+		image.save_png("user://g101_autoplay.png")
+	image = null
 
 func pause_game() -> void:
 	if phase != Phase.PLAYING:

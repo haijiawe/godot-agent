@@ -40,8 +40,9 @@ def main():
             return payload.get("data", {}) if payload.get("ok") else {"error": payload.get("code")}
 
         def texts(name, limit=10):
-            payload = tool("editor.ui_query", {"query": name, "limit": limit, "visible_only": False})
-            return [str(node.get("text", "")) for node in (payload.get("nodes") or []) if node.get("text")]
+            payload = tool("editor.ui_query", {"query": name, "limit": 1000, "visible_only": False})
+            found = [n for n in (payload.get("nodes") or []) if str(n.get("name", "")).startswith(name)]
+            return [str(node.get("text", "")) for node in found[:limit] if node.get("text")]
 
         print("[0] fresh session")
         tool("editor.ui_act", {"action": "press", "target": "ChatNewButton"})
@@ -52,22 +53,25 @@ def main():
         typed = tool("editor.ui_edit", {"action": "set_text", "target": "ChatInput", "value": "ping"})
         print("    typed:", str(typed.get("text", ""))[:40])
         tool("editor.ui_act", {"action": "key", "value": "Enter", "target": "ChatInput"})
-        time.sleep(2.5)
-
-        retry_rows = texts("RetryRow", 6)
-        retry_text = texts("RetryText", 6)
-        status_lines = texts("ChatStatus", 2)
-        for line in retry_text[:4]:
-            print("    retry:", line)
-        for line in status_lines[:2]:
-            print("    status:", line[:110])
-        check("retry row shown", len(retry_rows) >= 1 or any("retrying" in s for s in status_lines), True)
-
-        print("[2] wait for the retries to give up")
-        time.sleep(6.0)
-        errors = texts("ErrorTitle", 6)
+        retry_seen = False
+        retry_lines = []
+        errors = []
+        for _ in range(80):
+            time.sleep(0.5)
+            if not retry_seen:
+                rows = texts("RetryRow", 6)
+                lines = texts("RetryText", 6)
+                if rows or lines:
+                    retry_seen = True
+                    retry_lines = lines or rows
+                    for line in retry_lines[:4]:
+                        print("    retry:", line[:110])
+            errors = texts("ErrorTitle", 6)
+            if errors and retry_seen:
+                break
         for line in errors[:4]:
-            print("    error:", line)
+            print("    error:", line[:110])
+        check("retry row shown", retry_seen, True)
         check("error card after retries", len(errors) >= 1, True)
 
     print("RESULT:", "PASS" if not FAILURES else "FAIL")

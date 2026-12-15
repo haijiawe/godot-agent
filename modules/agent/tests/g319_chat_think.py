@@ -60,6 +60,12 @@ def main() -> int:
         def texts(query, limit=12, visible=False):
             return [str(n.get("text", "")) for n in nodes(query, limit, visible)]
 
+        def think_nodes(prefix, limit=1000, visible=False):
+            return [n for n in nodes(prefix, limit, visible) if str(n.get("name", "")).startswith(prefix)]
+
+        def think_texts(prefix, limit=1000, visible=False):
+            return [str(n.get("text", "")) for n in think_nodes(prefix, limit, visible)]
+
         print("[0] start from a clean session so the screenshot shows one turn")
         for node in nodes("ChatNewButton", 4, True):
             path = str(node.get("path", ""))
@@ -82,9 +88,9 @@ def main() -> int:
         while time.time() < deadline:
             time.sleep(1.0)
             status = " | ".join(texts("ChatStatus", 4))
-            toggles = texts("ThinkToggle", 8)
-            previews = texts("ThinkPreview", 8)
-            live_now = any("thinking" in t.lower() for t in toggles)
+            toggles = think_texts("ThinkToggle", 8)
+            previews = think_texts("ThinkPreview", 8)
+            live_now = any("thinking" in t.lower() or "思考中" in t for t in toggles)
             if live_now and previews:
                 preview_samples.append(previews[-1])
             if live_now:
@@ -96,25 +102,29 @@ def main() -> int:
         for sample in preview_samples[:5]:
             print("     ", sample[:80])
         distinct = len({s for s in preview_samples if s})
-        settled_previews = texts("ThinkPreview", 8)
+        settled_previews = think_texts("ThinkPreview", 8)
         fallback = bool(preview_samples) and bool(settled_previews) and preview_samples[0] != settled_previews[-1]
         check("preview moved while streaming", distinct >= 2 or fallback, True)
         check("live state shown", saw_streaming, True)
 
         print("[3] the settled turn keeps the Think row")
-        toggles = texts("ThinkToggle", 12)
+        toggles = think_texts("ThinkToggle", 12)
         print("    toggles:", toggles[:4])
         check("think row rendered", len(toggles) > 0, True)
 
         print("[4] open it and read the deliberation")
-        toggle_nodes = nodes("ThinkToggle", 12)
+        toggle_nodes = think_nodes("ThinkToggle", 12)
         path = str(toggle_nodes[0].get("path", "")) if toggle_nodes else ""
+        print("    open toggle path:", path)
         if path:
-            tool("editor.ui_act", {"action": "press", "target": path})
+            press_reply = tool("editor.ui_act", {"action": "press", "target": path})
+            print("    press reply:", str(press_reply)[:120])
         time.sleep(2.0)
-        bodies = texts("ThinkBody", 8)
+        opened_bodies = think_nodes("ThinkBody", 8)
+        print("    body visible after open:", [(n.get("name"), n.get("visible")) for n in opened_bodies])
+        bodies = think_texts("ThinkBody", 8)
         print("    think body chars:", [len(b) for b in bodies])
-        check("deliberation readable", any(len(b) > 40 for b in bodies), True)
+        check("deliberation readable", any(n.get("visible") and len(str(n.get("text", ""))) > 40 for n in opened_bodies), True)
 
         print("[4b] screenshot with the row open")
         tool("editor.view", {"action": "screenshot", "space": "2d", "save_to": "user://agent/chat-think-open-flush.png"})
@@ -127,9 +137,14 @@ def main() -> int:
             shutil.copy2(src_open, shot_dir / "chat-think-open.png")
 
         print("[4c] fold it back: the default state has to be one quiet line")
-        tool("editor.ui_act", {"action": "press", "target": path})
+        fresh_toggles = think_nodes("ThinkToggle", 12)
+        fresh_path = str(fresh_toggles[0].get("path", "")) if fresh_toggles else path
+        print("    fold toggle paths:", [n.get("path") for n in fresh_toggles[:2]])
+        tool("editor.ui_act", {"action": "press", "target": fresh_path or path})
         time.sleep(2.0)
-        bodies_after = texts("ThinkBody", 8, True)
+        body_nodes_after = think_nodes("ThinkBody", 8)
+        bodies_after = [n for n in body_nodes_after if n.get("visible")]
+        print("    body nodes after fold:", [(n.get("name"), n.get("visible")) for n in body_nodes_after])
         check("deliberation folded away", len(bodies_after) == 0, True)
 
         print("[5] screenshot the folded transcript")
