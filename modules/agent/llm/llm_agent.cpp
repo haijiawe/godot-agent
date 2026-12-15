@@ -979,11 +979,15 @@ Array LlmAgent::_build_tools() const {
 	// G236: once a task plan names concrete tools, keep the parent's schema
 	// focused on those tool families plus every read-only tool. The model can
 	// still inspect anything and orchestrate, but cannot wander into unrelated
-	// write surfaces that the plan never declared.
+	// write surfaces that the plan never declared. The same families also have to
+	// defeat the long-tail filter below: scene_validate is not a core tool, so a
+	// plan that declared scene.mutate lost its validation step to pruning and the
+	// model could not close the plan it had just written.
+	HashSet<String> planned_families;
 	if (!ephemeral && host != nullptr && !session_id.is_empty()) {
 		const Dictionary task = host->get_task_store().snapshot(session_id);
 		const Array steps = task.get("steps", Array());
-		HashSet<String> families;
+		HashSet<String> &families = planned_families;
 		for (int i = 0; i < steps.size(); i++) {
 			if (steps[i].get_type() != Variant::DICTIONARY) {
 				continue;
@@ -1022,7 +1026,9 @@ Array LlmAgent::_build_tools() const {
 			continue;
 		}
 		const String name = String(Dictionary(defs[i]).get("name", ""));
-		if (_is_core_tool_name(name) || loaded_tool_names.has(name)) {
+		const int dot = name.find(".");
+		const String family = dot > 0 ? name.substr(0, dot) : name;
+		if (_is_core_tool_name(name) || loaded_tool_names.has(name) || planned_families.has(family)) {
 			filtered_defs.push_back(defs[i]);
 		}
 	}

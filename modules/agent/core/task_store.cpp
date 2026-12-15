@@ -248,7 +248,18 @@ TaskStore::TaskStore() {
 }
 
 void TaskStore::_load() {
-	const String text = FileAccess::get_file_as_string(TASK_STORE_PATH);
+	// A first run has no store yet. Asking FileAccess for it unconditionally
+	// printed "Can't get file as string from path 'user://agent_tasks.json'"
+	// as an engine ERROR on every clean start, which reads like a broken store.
+	if (!FileAccess::exists(TASK_STORE_PATH)) {
+		return;
+	}
+	Error read_error = OK;
+	const String text = FileAccess::get_file_as_string(TASK_STORE_PATH, &read_error);
+	if (read_error != OK) {
+		ERR_PRINT(vformat("agent task store is unreadable (%d): %s", int(read_error), TASK_STORE_PATH));
+		return;
+	}
 	if (text.strip_edges().is_empty()) {
 		return;
 	}

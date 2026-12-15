@@ -158,9 +158,16 @@ def decide(body: dict) -> str:
             ])
         return _final("RETRY_OK")
     if "g236-fork-edited" in user_text:
+        # The editor runtime snapshot also arrives as role=user, wrapped in the
+        # <system-reminder> block. It is request-time context, not a conversation
+        # turn (AgentHost::history hides it for the same reason), and it quotes
+        # the current request, so counting it as a surviving earlier turn makes
+        # every fork look like it kept one extra turn.
         user_count = sum(
             1 for message in messages
-            if isinstance(message, dict) and message.get("role") == "user" and "g236-" in _user_text(message)
+            if isinstance(message, dict) and message.get("role") == "user"
+            and not _user_text(message).lstrip().startswith("<system-reminder>")
+            and "g236-" in _user_text(message)
         )
         events.append(f"fork_user_count={user_count}")
         return _final("FORK_OK")

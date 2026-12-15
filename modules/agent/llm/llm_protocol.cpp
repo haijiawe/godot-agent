@@ -568,7 +568,11 @@ static void _clip_long_strings(Variant &r_value, int p_max_string, int p_depth =
 }
 
 String tool_result_text(const Dictionary &p_tool_result, int p_max_chars) {
-	Dictionary result = p_tool_result.duplicate();
+	// Deep copy: Dictionary::duplicate() is shallow, so the nested `data` map
+	// below would still be the caller's object and erasing `base64` here would
+	// silently strip the image from the live tool result before the vision
+	// pipeline reads it. g99: screenshots arrived with the payload already gone.
+	Dictionary result = p_tool_result.duplicate(true);
 	// Strip image payloads wherever they sit: they are not useful as text and
 	// can be hundreds of kilobytes. extract_tool_image() reads the original
 	// dictionary before this function is called.

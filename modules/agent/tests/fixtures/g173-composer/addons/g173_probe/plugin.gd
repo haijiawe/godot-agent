@@ -82,6 +82,17 @@ func _enter_tree() -> void:
 	call_deferred("_run")
 
 
+func _chip_model_text(base: Node) -> String:
+	# The composer model seat is a chip: the model name sits in a child label
+	# ("ChatModelChipName") so the button itself keeps no text of its own. Fall
+	# back to the button text for layouts without the chip.
+	var chip := base.find_child("ChatModelChipName", true, false) as Label
+	if chip != null:
+		return chip.get_text()
+	var button := base.find_child("ChatModelButton", true, false) as Button
+	return button.get_text() if button != null else ""
+
+
 func _run() -> void:
 	base = EditorInterface.get_base_control()
 	var host = Engine.get_singleton("AgentHost")
@@ -109,7 +120,7 @@ func _run() -> void:
 	var settings_dialog := base.find_child("LLMSettings", true, false) as AcceptDialog
 	var open_button := base.find_child("ChatSettings", true, false) as Button
 	_check(chat_button != null, "chat_model_button_present")
-	_check(chat_button != null and chat_button.get_text().find("g173-base") >= 0, "chat_model_button_initial", chat_button.get_text() if chat_button != null else "")
+	_check(chat_button != null and _chip_model_text(base).find("g173-base") >= 0, "chat_model_button_initial", _chip_model_text(base))
 	_check(settings_dialog != null and open_button != null, "settings_present")
 	if chat_button == null or settings_dialog == null or open_button == null:
 		_finish(2)
@@ -183,7 +194,7 @@ func _run() -> void:
 	settings_dialog.hide()
 	await get_tree().process_frame
 
-	_check(chat_button.get_text().find("g173-model-b") >= 0, "composer_shows_active_model", chat_button.get_text())
+	_check(_chip_model_text(base).find("g173-model-b") >= 0, "composer_shows_active_model", _chip_model_text(base))
 	chat_button.pressed.emit()
 	for i in range(3):
 		await get_tree().process_frame
@@ -203,7 +214,7 @@ func _run() -> void:
 	await get_tree().process_frame
 	_check(not popup.visible, "chat_picker_closes_after_pick")
 	_check(String(host.llm_state_chat(_active_chat(host)).get("model", "")) == "g173-model-c", "chat_model_switched")
-	_check(chat_button.get_text().find("g173-model-c") >= 0, "composer_shows_switched_model", chat_button.get_text())
+	_check(_chip_model_text(base).find("g173-model-c") >= 0, "composer_shows_switched_model", _chip_model_text(base))
 
 	var created: Dictionary = host.llm_new_chat("G173 model inheritance")
 	_check(bool(created.get("ok", false)), "new_chat_created", created)
@@ -242,14 +253,14 @@ func _run() -> void:
 		await get_tree().process_frame
 	var chip_effort := base.find_child("ChatModelChipEffort", true, false) as Label
 	var chip_text := chip_effort.get_text() if chip_effort != null else ""
-	_check([TranslationServer.translate("Fast"), "Fast", "快速"].has(chip_text), "composer_chip_shows_chat_effort", chip_text)
+	_check([TranslationServer.translate("Low"), "Low", "低"].has(chip_text), "composer_chip_shows_chat_effort", chip_text)
 	var switched: Dictionary = host.llm_select_chat(first_chat)
 	_check(bool(switched.get("ok", false)), "chat_switch_back", switched)
 	for i in range(3):
 		await get_tree().process_frame
 	chip_effort = base.find_child("ChatModelChipEffort", true, false) as Label
 	chip_text = chip_effort.get_text() if chip_effort != null else ""
-	_check([TranslationServer.translate("Deep"), "Deep", "深入"].has(chip_text), "composer_chip_follows_chat", chip_text)
+	_check([TranslationServer.translate("High"), "High", "高"].has(chip_text), "composer_chip_follows_chat", chip_text)
 	var effort_meta := {}
 	for item in host.llm_chats().get("chats", []):
 		if String(item.get("id", "")) == first_chat:
