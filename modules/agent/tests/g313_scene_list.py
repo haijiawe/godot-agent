@@ -15,7 +15,28 @@ from g11_v2 import DEFAULT_EXE, V2Engine  # noqa: E402
 
 
 def main() -> int:
-    project = os.path.join(os.environ.get("TEMP") or ".", "g313_scene_list", "project")
+    project_dir = Path(os.path.join(os.environ.get("TEMP") or ".", "g313_scene_list", "project"))
+    # A folder without project.godot is not a project: the editor keeps the
+    # directory it last opened, starts without an EditorNode and every preview
+    # capture lands on a null editor (that used to crash the process). Build the
+    # fixture explicitly and start from an empty scenes/ so count==2 means two.
+    project_dir.mkdir(parents=True, exist_ok=True)
+    scenes_dir = project_dir / "scenes"
+    if scenes_dir.is_dir():
+        for stale in scenes_dir.glob("*.tscn"):
+            stale.unlink()
+    scenes_dir.mkdir(exist_ok=True)
+    settings = project_dir / "project.godot"
+    existing = settings.read_text(encoding="utf-8") if settings.is_file() else ""
+    if "run/main_scene" not in existing:
+        # The probe asks scene.list which scene is the main one, so the project
+        # has to declare one; scene.create must then create that file without
+        # stealing the setting. The editor rewrites this file on save, so the key
+        # is re-checked instead of assumed.
+        settings.write_text(
+            'config_version=5\n\n[application]\n\nconfig/name="g313_scene_list"\n'
+            'run/main_scene="res://scenes/main.tscn"\n', encoding="utf-8")
+    project = str(project_dir)
     ok = True
 
     def check(label, value, expected):

@@ -857,6 +857,16 @@ Ref<Image> PreviewService::capture_editor_image(int p_max_width, String *r_reaso
 		}
 		return Ref<Image>();
 	}
+	// EditorNode::get_editor_main_screen() dereferences its singleton without a
+	// null check, so a process that has an EditorInterface but no fully built
+	// editor (a folder without project.godot lands there) crashed the editor the
+	// first time a write tool asked for a preview (g313).
+	if (EditorNode::get_singleton() == nullptr) {
+		if (r_reason != nullptr) {
+			*r_reason = "editor_unavailable";
+		}
+		return Ref<Image>();
+	}
 
 	bool prefer_2d = false;
 	EditorMainScreen *main_screen = EditorNode::get_editor_main_screen();

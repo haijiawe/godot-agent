@@ -28,6 +28,10 @@ namespace {
 constexpr int kMaxInboundBytes = 4 * 1024 * 1024;
 constexpr int kMaxQueuedRequests = 1024;
 constexpr int kMaxPendingOutputBytes = 8 * 1024 * 1024;
+// Responses held back for a client that is not reading are bounded separately:
+// the soft cap above throttles a client, this hard cap only ends a connection
+// that keeps pipelining work while never reading any of the answers.
+constexpr int kMaxDeferredOutputBytes = 64 * 1024 * 1024;
 constexpr int kOutputCompactThreshold = 64 * 1024;
 constexpr int kMaxFastPathResponses = 32;
 
@@ -681,6 +685,8 @@ void ExternalServer::_io_main() {
 	auto drop_client = [&](size_t p_index) {
 		Client &client = clients[p_index];
 		const uint64_t id = client.id;
+		ERR_PRINT(vformat("External bridge dropping client %d: %d bytes of output were never read, %d bytes of input unparsed.",
+				(int64_t)id, (int64_t)(client.outgoing.size() - client.outgoing_offset), (int64_t)client.incoming.size()));
 		if (client.tls) {
 			StreamPeerTLS *tls = Object::cast_to<StreamPeerTLS>(client.peer.ptr());
 			if (tls != nullptr) {
@@ -799,7 +805,17 @@ void ExternalServer::_io_main() {
 				drop_client(i);
 				continue;
 			}
-			const int available = client.peer->get_available_bytes();
+			// A client that stops reading for a while must not be disconnected for
+			// it: pause reading its input instead, so the pending output stays
+			// bounded and the requests it already pipelined wait in the socket
+			// until it drains. Dropping it threw away its in-flight work with no
+			// message it could act on (g13 sent 240 pipelined tools/list and was
+			// killed by the 8 MiB output cap).
+			const bool output_backlogged = client.outgoing.size() - client.outgoing_offset > kMaxPendingOutputBytes / 2;
+			if (output_backlogged) {
+				stat_input_backpressure.fetch_add(1, std::memory_order_relaxed);
+			}
+			const int available = output_backlogged ? 0 : client.peer->get_available_bytes();
 			if (available > 0) {
 				Vector<uint8_t> chunk;
 				chunk.resize(available);
@@ -820,6 +836,15 @@ void ExternalServer::_io_main() {
 					// tail per line makes a burst of N requests quadratic.
 					int consumed = 0;
 					while (true) {
+						// Stop consuming this client's pipelined requests while its
+						// unsent output is large: the rest stays in client.incoming
+						// and is parsed once the client has read. Without this a
+						// single read can turn 240 pipelined tools/list calls into
+						// 11 MB of backlog and the 8 MiB cap then drops the client.
+						if (client.outgoing.size() - client.outgoing_offset > kMaxPendingOutputBytes / 2) {
+							stat_input_backpressure.fetch_add(1, std::memory_order_relaxed);
+							break;
+						}
 						const int newline = client.incoming.find(uint8_t('\n'), consumed);
 						if (newline < 0) {
 							break;
@@ -910,6 +935,16 @@ void ExternalServer::_io_main() {
 		// Drain completed main-thread responses into each owning client. A response
 		// whose connection went away is dropped; it must never leak to another
 		// connection.
+		// Responses for a client that is not reading stay in that client's
+		// deferred list and keep their order; other clients keep being served.
+		for (Client &client : clients) {
+			while (!client.deferred.is_empty() &&
+					client.outgoing.size() - client.outgoing_offset <= kMaxPendingOutputBytes / 2) {
+				_append_utf8(client.outgoing, client.deferred[0]);
+				client.deferred_bytes -= int64_t(client.deferred[0].size());
+				client.deferred.remove_at(0);
+			}
+		}
 		for (int drained = 0; drained < 64; drained++) {
 			QueuedResponse response;
 			bool has_response = false;
@@ -925,14 +960,26 @@ void ExternalServer::_io_main() {
 				break;
 			}
 			for (Client &client : clients) {
-				if (client.id == response.connection_id) {
-					_append_utf8(client.outgoing, response.text);
-					break;
+				if (client.id != response.connection_id) {
+					continue;
 				}
+				if (client.outgoing.size() - client.outgoing_offset > kMaxPendingOutputBytes / 2) {
+					// Backpressure, not a disconnect: the response waits in this
+					// client's deferred list until it has read what it already
+					// has. Without the limit a client that pipelines hundreds of
+					// calls, or pauses reading for a moment, accumulated >8 MiB of
+					// unsent output and was dropped with all its work in flight.
+					client.deferred.push_back(response.text);
+					client.deferred_bytes += int64_t(response.text.size());
+				} else {
+					_append_utf8(client.outgoing, response.text);
+				}
+				break;
 			}
 		}
 
 		uint64_t pending_total = 0;
+		uint64_t deferred_total = 0;
 		for (size_t i = 0; i < clients.size();) {
 			Client &client = clients[i];
 			bool wrote_progress = false;
@@ -968,11 +1015,20 @@ void ExternalServer::_io_main() {
 					continue;
 				}
 			}
+			if (client.deferred_bytes > kMaxDeferredOutputBytes) {
+				// The client keeps sending requests but never reads the answers:
+				// stop growing its queue rather than the whole process.
+				stat_slow_client_disconnects.fetch_add(1, std::memory_order_relaxed);
+				drop_client(i);
+				continue;
+			}
 			pending_total += uint64_t(client.outgoing.size() - client.outgoing_offset);
+			deferred_total += uint64_t(client.deferred_bytes);
 			(void)wrote_progress;
 			i++;
 		}
 		stat_pending_output.store(pending_total, std::memory_order_relaxed);
+		stat_deferred_output.store(deferred_total, std::memory_order_relaxed);
 		bool should_save_quota = false;
 		{
 			std::lock_guard<std::mutex> lock(quota_mutex);
@@ -2329,6 +2385,7 @@ Dictionary ExternalServer::stats() const {
 	out["write_us_max"] = int64_t(stat_write_max_us.load());
 	out["write_busy"] = int64_t(stat_write_busy.load());
 	out["pending_output_bytes"] = int64_t(stat_pending_output.load());
+	out["deferred_output_bytes"] = int64_t(stat_deferred_output.load());
 	out["input_backpressure"] = int64_t(stat_input_backpressure.load());
 	out["rate_limited_requests"] = int64_t(stat_rate_limited_requests.load());
 	out["persisted_rate_limited_requests"] = int64_t(stat_persisted_rate_limited.load());

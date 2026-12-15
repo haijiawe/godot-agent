@@ -73,6 +73,8 @@
 
 另见 [333-a-class-guards-and-profile-signature.md](333-a-class-guards-and-profile-signature.md)：A 类七条不再冒充红——缺模型端点/npx 缓存/API key 的探针统一 `PROBE_SKIP`，两条真模型长跑进 `run_all` 的 `--manual` 分层；`g76` 是把 git 交给引擎的 `GIT_EXECUTABLE`（本机 git 不在 PATH），顺带挖出真 bug：profiler 行没有函数名，因为签名只在 `EngineDebugger::is_active()` 时编译。
 
+另见 [334-external-backpressure-and-scene-query.md](334-external-backpressure-and-scene-query.md)：外置桥不再把"读得慢"当"坏客户端"——按客户端独立延迟队列做背压（软上限 8 MiB 停读停解析、硬上限 64 MiB 才断连），并用 500 条流水线请求验回"一条不少、id 有序"；同时修掉无 `project.godot` 时 `scene.create` 因 `EditorNode::get_editor_main_screen()` 无空判而崩的真 bug，两条 headless 探针补上 `scene.query` 的 `scene_path`。
+
 ## 全部文档
 
 | 编号 | 文件 | 一句话 |

@@ -257,7 +257,7 @@ def run(exe: Path, keep: bool) -> None:
                 alice_read.get("result", {}).get("isError") is False,
                 str(alice_read)[:400],
             )
-            alice_scene = alice.tool("scene.query", {}, "alice-scene")
+            alice_scene = alice.tool("scene.query", {"scene_path": "res://main.tscn"}, "alice-scene")
             check("scope_deny_scene_for_alice", _denied(alice_scene), str(alice_scene)[:400])
             alice_command = alice.call(
                 "agent/ui_command", {"action": "llm_cache_stats"}, "alice-command"
@@ -269,7 +269,7 @@ def run(exe: Path, keep: bool) -> None:
             )
 
             # Bob: prefix wildcard works, the workspace.read fast path is denied.
-            bob_scene = bob.tool("scene.query", {}, "bob-scene")
+            bob_scene = bob.tool("scene.query", {"scene_path": "res://main.tscn"}, "bob-scene")
             check(
                 "scope_prefix_allow_scene",
                 bob_scene.get("result", {}).get("isError") is False,
@@ -287,7 +287,7 @@ def run(exe: Path, keep: bool) -> None:
                             "name": "workspace.read",
                             "arguments": {"path": "project.godot"},
                         },
-                        {"name": "scene.query", "arguments": {}},
+                        {"name": "scene.query", "arguments": {"scene_path": "res://main.tscn"}},
                     ]
                 },
                 "alice-batch",
@@ -331,7 +331,7 @@ def run(exe: Path, keep: bool) -> None:
             )
 
             # Bob still has his own 5-call bucket after Alice is exhausted.
-            bob_still = bob.tool("scene.query", {}, "bob-still")
+            bob_still = bob.tool("scene.query", {"scene_path": "res://main.tscn"}, "bob-still")
             check(
                 "quota_isolated_bob",
                 bob_still.get("result", {}).get("isError") is False,

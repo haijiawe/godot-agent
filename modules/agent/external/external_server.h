@@ -65,6 +65,11 @@ private:
 		bool tls = false;
 		Vector<uint8_t> incoming;
 		Vector<uint8_t> outgoing;
+		// Responses held back while this client is not reading. They stay in
+		// order and are moved to outgoing as the socket drains, so one stalled
+		// client cannot grow its buffer or hold up other clients.
+		Vector<String> deferred;
+		int64_t deferred_bytes = 0;
 		int outgoing_offset = 0;
 		uint64_t id = 0;
 		uint64_t connected_us = 0;
@@ -242,6 +247,7 @@ private:
 	std::atomic<uint64_t> stat_write_max_us{ 0 };
 	std::atomic<uint64_t> stat_write_busy{ 0 };
 	std::atomic<uint64_t> stat_pending_output{ 0 };
+	std::atomic<uint64_t> stat_deferred_output{ 0 };
 	std::atomic<uint64_t> stat_input_backpressure{ 0 };
 	std::atomic<uint64_t> stat_rejected_connections{ 0 };
 	std::atomic<uint64_t> stat_rate_limited_requests{ 0 };

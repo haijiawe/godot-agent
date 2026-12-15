@@ -177,9 +177,11 @@ try:
         finally:
             close_raw(sock, stream)
 
-        # A client that never drains must be cut off before the output queue
-        # grows without bound. A 100-node scene.query is ~20 KiB; 500 responses
-        # exceed the 8 MiB pending-output cap.
+        # A client that stops reading must not be cut off, but its unsent output
+        # must stay bounded: the bridge holds further responses back until it
+        # reads instead of buffering many MB and dropping the connection.
+        # A 100-node scene.query is ~20 KiB; 500 pipelined responses are ~10 MiB,
+        # well past the 8 MiB pending-output cap.
         time.sleep(0.4)
         sock, stream = connect_raw(engine.port, "g13")
         try:
@@ -188,17 +190,25 @@ try:
                     "name": "scene.query",
                     "arguments": {"root": "/root/Main", "depth": 2},
                 }})
-            time.sleep(3.0)
-        finally:
-            close_raw(sock, stream)
-        time.sleep(0.5)
-        sock, stream = connect_raw(engine.port, "g13")
-        try:
-            write_json(stream, {"jsonrpc": "2.0", "id": 30999, "method": "external/stats"})
-            capped_reply = read_reply(stream)
-            capped_stats = capped_reply.get("result", {})
-            check("slow client output cap disconnect",
-                  capped_stats.get("slow_client_disconnects", 0) >= 1, str(capped_stats))
+            time.sleep(2.0)
+            # While that client is stalled another connection must still be
+            # answered promptly and must see a bounded backlog.
+            peer, peer_stream = connect_raw(engine.port, "g13")
+            try:
+                write_json(peer_stream, {"jsonrpc": "2.0", "id": 30998, "method": "external/stats"})
+                stalled_stats = read_reply(peer_stream).get("result", {})
+            finally:
+                close_raw(peer, peer_stream)
+            check("stalled client keeps its connection",
+                  stalled_stats.get("slow_client_disconnects", 0) == 0, str(stalled_stats))
+            check("stalled client output stays bounded",
+                  stalled_stats.get("pending_output_bytes", 0) <= 8 * 1024 * 1024, str(stalled_stats))
+            # Reading now releases the backlog: every request must still be
+            # answered, in order, with nothing silently dropped.
+            replies = [read_reply(stream).get("id") for _ in range(500)]
+            check("stalled client receives every reply",
+                  replies == [30000 + index for index in range(500)],
+                  "%d replies, first=%r last=%r" % (len(replies), replies[0], replies[-1]))
         finally:
             close_raw(sock, stream)
 
