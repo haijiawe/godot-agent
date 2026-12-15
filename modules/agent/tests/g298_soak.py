@@ -324,13 +324,27 @@ def run(exe: Path, rounds: int, keep: bool, json_path: Path | None, reuse_paths:
     drift = [s["rss_mb"] - baseline["rss_mb"] for s in samples[1:]]
     rss_slope = round(statistics.median(drift), 1) if drift else 0.0
 
-    limit_rss = 80.0
+    # A per-call leak keeps climbing; a filling cache flattens. Splitting the soak by
+    # call type (docs/339) shows read/write/scene.query adding ~20 MB in their first
+    # 100 calls and then standing still, and workspace.batch adding ~74 MB that stops
+    # by round 300 -- all one-off editor caches. So the hard signal is the second
+    # half of the run; the absolute number stays as a coarse guard.
+    half = samples[len(samples) // 2]
+    tail_growth = round(final["rss_mb"] - half["rss_mb"], 1)
+    limit_rss = 120.0
+    limit_tail_rss = 30.0
     limit_handles = 150
-    passed = failures == 0 and rss_growth <= limit_rss and handle_growth <= limit_handles
+    passed = (
+        failures == 0
+        and rss_growth <= limit_rss
+        and tail_growth <= limit_tail_rss
+        and handle_growth <= limit_handles
+    )
 
     print(f"SOAK_BASELINE rss_mb={baseline['rss_mb']} handles={baseline['handles']}")
     print(f"SOAK_FINAL rss_mb={final['rss_mb']} handles={final['handles']}")
     print(f"SOAK_GROWTH rss_mb={rss_growth} handles={handle_growth} median_drift_mb={rss_slope}")
+    print(f"SOAK_TAIL_GROWTH rss_mb={tail_growth} limit_mb={limit_tail_rss}")
     print(f"SOAK_ROUND_FAILURES={failures}")
     print(f"SOAK_RESULT={'PASS' if passed else 'FAIL'}")
 
@@ -342,8 +356,10 @@ def run(exe: Path, rounds: int, keep: bool, json_path: Path | None, reuse_paths:
                     "rounds": rounds,
                     "samples": samples,
                     "rss_growth_mb": rss_growth,
+                    "tail_growth_mb": tail_growth,
                     "handle_growth": handle_growth,
                     "limit_rss_mb": limit_rss,
+                    "limit_tail_rss_mb": limit_tail_rss,
                     "limit_handles": limit_handles,
                     "round_failures": failures,
                     "result": "PASS" if passed else "FAIL",

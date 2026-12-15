@@ -41,7 +41,9 @@ def _connect(port: int, timeout: float = 30.0) -> socket.socket:
     while time.time() < deadline:
         try:
             sock = socket.create_connection(("127.0.0.1", port), timeout=2.0)
-            sock.settimeout(10.0)
+            # The editor can still be importing when the first request lands; a 10 s
+            # read window tripped on a busy machine and looked like a hung bridge.
+            sock.settimeout(30.0)
             return sock
         except OSError as exc:  # noqa: PERF203 - retry loop
             last = exc

@@ -53,8 +53,25 @@ directory`，期望 `precondition_failed`）。改成新契约：在 `res://miss
 25→200 轮只再涨 46 MB。基线取在 `initialize` 之后 1 秒，此时编辑器还在导入、建文件缓存、
 填内存池，这一坨一次性分配被算成了“每次调用都在漏”。
 
-**修法**：新增 `--warmup`（默认 25 轮），先跑掉热身再取基线。同一台机器、同一镜像：
-`67.8 MB / handles +1 / ROUND_FAILURES=0 → PASS`。上限 80 MB 没动。
+**修法（一）**：新增 `--warmup`（默认 25 轮），先跑掉热身再取基线。同一台机器、同一镜像：
+`67.8 MB / handles +1 / ROUND_FAILURES=0 → PASS`。
+
+但这还不够：全量回归里同一探针又报 `93.8 MB`。于是把 soak 按调用类型拆开，看是“每次调用
+在漏”还是“缓存在填”：
+
+| 只跑一种 | 100 次调用 | 300 次调用 |
+| --- | --- | --- |
+| `workspace.read` | +22.0 MB（后三档 845.0 → 847.8，已平） | — |
+| `workspace.write` | +21.4 MB（844.2 → 847.9，已平） | — |
+| `scene.query` | +19.0 MB（846.2 → 847.7，已平） | — |
+| `workspace.batch` | +64.3 MB（仍在爬） | +74.1 MB，最后六档 917.7 → 920.2（已平） |
+
+每一种都是**先涨后平**：一次性分配（文件索引、磁盘缓存、内存池），不是按调用泄漏。所以
+“从热身基线到终点涨了多少”本身不是漏不漏的信号，**后半段还在不在涨**才是。
+
+**修法（二）**：判据改成两条——后半段增长（第 4 档采样 → 终点）≤ 30 MB，总增长 ≤ 120 MB
+（粗闸门）。同一探针复跑：`SOAK_GROWTH 6.9 MB / SOAK_TAIL_GROWTH 5.9 MB / ROUND_FAILURES=0`。
+两个阈值都写进了 `--json` 报告，下一轮可以直接复查曲线。
 
 ## 四、`g288_real_canvas`：拿中心像素当“身体是绿的”
 
@@ -85,6 +102,9 @@ center_not_body_green`。图是对的（`docs/evidence/g288/g288-agent-slime.png
 
 **修法**：`_connect` 60 秒、TLS 读 30 秒、`_wait_for` 60 秒，并注明为什么。没有放松任何断言。
 
+同一类问题还有 `g7_external`：`socket.settimeout(10.0)`，全量回归里报 `G7_RESULT=FAIL: timed out`
+（`socket.timeout` 的字符串就是 “timed out”），单跑稳定 PASS。同样放宽到 30 秒。
+
 ## 证据
 
 | 探针 | 修前 | 修后 |
@@ -92,7 +112,8 @@ center_not_body_green`。图是对的（`docs/evidence/g288/g288-agent-slime.png
 | `g314_ecology` | FAIL `video.mutate precondition_failed` | PASS（`created=4`、sidecar 往返、video 四项改写） |
 | `g94_scene_create_wait` | FAIL `requires the target directory` | PASS `checks=44 failed=0` |
 | `g315_chat_ui` | FAIL 路径 + 黑帧 | PASS（`capture 1: bytes=536141`） |
-| `g298_soak` | FAIL `SOAK_GROWTH 97.7` | PASS `67.8 MB / handles +1` |
+| `g298_soak` | FAIL `SOAK_GROWTH 97.7` | PASS `SOAK_TAIL_GROWTH 5.9 MB / 总增 6.9 MB` |
+| `g7_external` | FAIL `timed out`（10 秒读窗口） | PASS `G7_EXTERNAL=PASS` |
 | `g288_real_canvas` | FAIL `center_not_body_green` | PASS `body=1052 white=116 outline=472` |
 | `g400_agent_kernel` | FAIL `not_digest` / 网关 502 | PASS（全部阶段 `G400_RESULT=PASS`） |
 | `g75_cards` | FAIL 日志竞写 | PASS |
@@ -103,6 +124,7 @@ center_not_body_green`。图是对的（`docs/evidence/g288/g288-agent-slime.png
 
 - `g288` / `g400` / `g404m` 依赖本机 `127.0.0.1:3425` 的真实网关；网关断连时它们会红或自报
   SKIP，这不是引擎回归。
-- `g298` 的 80 MB 上限是“单进程长会话”的经验值，热身轮数只影响基线的纯度，不影响上限。
+- `g298` 的两个阈值分工不同：120 MB 是粗闸门（挡住“一次涨一大片”），30 MB 的后半段增长才是
+  “还在漏”的判据。拆解数据只覆盖这四种调用；新增一种耗时工具时应重跑一次拆解。
 - `scene.create` 现在会建目录，但仍受工作区路径守卫约束：`res://` 之外、写入档位不足时
   照旧拒绝。
