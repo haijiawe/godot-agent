@@ -51,6 +51,8 @@
 
 另见 [322-context-budget-and-card-assertions.md](322-context-budget-and-card-assertions.md)：g74/g75 的红是三件"探针假设过期"的事叠在一起 —— 4096 预算装不下 5.6k 工具表与 3.2k 系统提示导致历史被压成摘要（plan 阶段抬到 16384，压缩路径由 512 的 tight 段单独覆盖）、已决审批卡本来就不进对话流（断言改为 `approval_card_hidden`）、`cards_ui_count` 把回合锚点算成了卡片。
 
+另见 [323-execution-stage-probe-retirement.md](323-execution-stage-probe-retirement.md)：执行舞台早在 `79017aab`/`51ccb5cc` 就有意退役（步骤与改前改后已在编辑器里可见），但 `g273`/`g274` 与 g126 的 visual 分支还在断言那个节点，于是 `g273` 永远红在 `visual_stage`。同批删掉两个探针与 842 行 visual 探针代码，`g126` 仍绿。
+
 ## 全部文档
 
 | 编号 | 文件 | 一句话 |

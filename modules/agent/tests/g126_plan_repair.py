@@ -166,67 +166,6 @@ IMAGE_MARKERS = (
     "image_details",
 )
 
-VISUAL_MARKERS = (
-    "visual_configured",
-    "visual_asked",
-    "visual_done",
-    "visual_mutate_card",
-    "visual_image_card",
-    "visual_stage",
-    "visual_stage_parent",
-    "visual_stage_tool",
-    "visual_stage_detail",
-    "visual_stage_effect",
-    "visual_stage_preview",
-    "visual_stage_preview_texture",
-    "visual_stage_timeline",
-    "visual_stage_details",
-    "visual_stage_collapsed",
-    "visual_stage_expanded",
-    "visual_stage_theater",
-    "visual_stage_history",
-    "visual_stage_shot",
-)
-
-HEADFUL_VISUAL_MARKERS = (
-    "visual_stage_history_data",
-    "visual_stage_history_baseline",
-    "visual_stage_history_chain",
-    "visual_stage_export_history_path",
-    "visual_stage_history_select",
-    "visual_stage_history_theater_options",
-    "visual_stage_history_theater",
-    "visual_stage_theater_columns",
-    "visual_stage_theater_center",
-    "visual_stage_theater_live",
-    "visual_stage_theater_live_pause",
-    "visual_stage_theater_live_resume",
-    "visual_stage_theater_compare_before",
-    "visual_stage_theater_compare_after",
-    "visual_stage_theater_overlay",
-    "visual_stage_theater_overlay_box",
-    "visual_stage_theater_focus",
-    "visual_stage_theater_focus_selection",
-    "visual_stage_theater_focus_view",
-    "visual_stage_theater_focus_view_selection",
-    "visual_stage_theater_overlay_click",
-    "visual_stage_theater_real_click",
-    "visual_2d_chat",
-    "visual_2d_configured",
-    "visual_2d_asked",
-    "visual_2d_done",
-    "visual_2d_stage",
-    "visual_2d_theater",
-    "visual_2d_overlay",
-    "visual_2d_overlay_box",
-    "visual_2d_theater_focus",
-    "visual_2d_theater_focus_selection",
-    "visual_2d_theater_focus_view",
-    "visual_2d_theater_focus_view_selection",
-    "visual_2d_theater_overlay_click",
-    "visual_2d_theater_real_click",
-    "visual_2d_shot",
-)
 
 REVIEW_DIFF_MARKERS = (
     "configured",
@@ -1076,20 +1015,6 @@ def _run_mode(
             if "G130_FAIL=" in output:
                 raise RuntimeError(f"{mode}: failures in probe\n{output[-6000:]}")
             print(f"G130_IMAGE_LOG={log_path}")
-            return
-        if mode == "visual":
-            for marker in ("G273_RESULT=PASS", "G273_FAILURES=0"):
-                if marker not in output:
-                    raise RuntimeError(f"{mode}: missing {marker}\n{output[-6000:]}")
-            wanted_visual = list(VISUAL_MARKERS)
-            if headful:
-                wanted_visual.extend(HEADFUL_VISUAL_MARKERS)
-            for name in wanted_visual:
-                if f"G273_PASS={name}" not in output:
-                    raise RuntimeError(f"{mode}: missing G273_PASS={name}\n{output[-6000:]}")
-            if "G273_FAIL=" in output:
-                raise RuntimeError(f"{mode}: failures in probe\n{output[-6000:]}")
-            print(f"G273_VISUAL_LOG={log_path}")
             return
         if mode == "review_diff":
             for marker in ("G200_RESULT=PASS", "G200_FAILURES=0"):
