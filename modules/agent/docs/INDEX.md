@@ -67,6 +67,8 @@
 
 另见 [330-scene-root-ttr-and-count-assertions.md](330-scene-root-ttr-and-count-assertions.md)：中文界面里拖入远程场景根写着 "Scene root"，两处裸字符串没包 `TTR`（翻译表本来就有词条）；`g179` 的占位符断言在管文案不在管功能，改成要求告知 `/` 与 `@` 两个入口；`g188` 把工具总数写死成 93（现为 138），改成比较 write 档与 read-only 档的相对大小。
 
+另见 [331-team-policy-operator-vs-chat.md](331-team-policy-operator-vs-chat.md)：`g148` 的"默认角色被拒"用的是不带 `chat_id` 的桥调用，而团队策略按 G296 只约束 agent 会话、不约束操作者本人；改成先建一个 viewer 会话、带上它的 `chat_id` 再断言 `policy_denied`。
+
 ## 全部文档
 
 | 编号 | 文件 | 一句话 |

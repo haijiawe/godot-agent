@@ -195,8 +195,16 @@ func _run() -> void:
 
 	_check(not host.is_tool_visible_default("workspace.apply_patch"), "default_role_hides_write_fast_path")
 	_check(host.is_tool_visible_default("scene.query"), "default_role_keeps_read_fast_path")
+	# Team policy scopes agent chats, not the human operator: a bridge call with no
+	# chat_id deliberately bypasses it (G296, so an external audit is not blocked by
+	# a shipped preset). The denial path therefore has to be probed with a real chat
+	# whose role set is still the default viewer.
+	var viewer_chat: Dictionary = host.llm_new_chat("g148 viewer chat")
+	_check(bool(viewer_chat.get("ok", false)), "viewer_chat_ok", viewer_chat)
+	var viewer_chat_id := String(viewer_chat.get("chat_id", ""))
 	var default_denied: Dictionary = host.call_tool_ex("", "workspace.apply_patch", { "patch": DENY_PATCH }, {
 		"dry_run": false,
+		"chat_id": viewer_chat_id,
 	})
 	_check(String(default_denied.get("code", "")) == "policy_denied", "default_session_denied", default_denied)
 
