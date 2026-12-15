@@ -69,6 +69,8 @@
 
 另见 [331-team-policy-operator-vs-chat.md](331-team-policy-operator-vs-chat.md)：`g148` 的"默认角色被拒"用的是不带 `chat_id` 的桥调用，而团队策略按 G296 只约束 agent 会话、不约束操作者本人；改成先建一个 viewer 会话、带上它的 `chat_id` 再断言 `policy_denied`。
 
+另见 [332-probe-baseline-2026-12-15.md](332-probe-baseline-2026-12-15.md)：第一次全量顺序跑完 `modules/agent/tests`（252 条，一次一个引擎进程），基线 201 PASS / 31 FAIL / 20 SKIP，红名单按成因分成"缺外部服务、外置桥客户端层、行为与断言、长期项"四类，并给出推进顺序。
+
 ## 全部文档
 
 | 编号 | 文件 | 一句话 |
