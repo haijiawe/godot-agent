@@ -29719,3 +29719,15 @@ msgstr "极高"
 
 msgid "Ask again with the same prompt"
 msgstr "用相同的提示再次请求"
+
+msgid "Layout: Top Tabs"
+msgstr "布局：顶部页签"
+
+msgid "Layout: Bottom Bar"
+msgstr "布局：底部切换条"
+
+msgid "Layout: Icon Rail"
+msgstr "布局：左侧图标轨"
+
+msgid "Layout: Text Sidebar"
+msgstr "布局：左侧文字栏"

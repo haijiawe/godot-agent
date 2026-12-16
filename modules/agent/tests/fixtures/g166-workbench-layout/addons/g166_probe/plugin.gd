@@ -213,6 +213,50 @@ func _run() -> void:
 				preference_item = true
 				break
 	_check(preference_item, "g205_preference_menu_item")
+	# Trial dock layouts: all four modes rearrange the same TabContainer inside
+	# AgentDock only; the editor shell stays untouched.
+	var dock_bar_layout := _find_control(base, "AgentDockTabBar") as Control
+	var dock_rail_layout := _find_control(base, "AgentDockRail") as Control
+	var dock_body_layout := _find_control(base, "AgentDockBody") as Control
+	_check(dock_bar_layout != null and dock_bar_layout.visible, "layout_default_top_bar_visible")
+	_check(dock_rail_layout != null and not dock_rail_layout.visible, "layout_default_rail_hidden")
+	_check(dock_body_layout != null and dock_body_layout.visible, "layout_default_body_visible")
+	if header_more != null and tabs != null:
+		header_more.get_popup().id_pressed.emit(21)
+		for i in range(6):
+			await get_tree().process_frame
+		_check(dock_bar_layout != null and dock_bar_layout.visible and
+				dock_bar_layout.get_global_rect().position.y > tabs.get_global_rect().position.y,
+				"layout_bottom_bar_below_tabs",
+				dock_bar_layout.get_global_rect() if dock_bar_layout != null else "missing")
+		_save_shot("--g166-shot-layout-bottom=", "layout_bottom_shot_saved")
+		header_more.get_popup().id_pressed.emit(22)
+		for i in range(6):
+			await get_tree().process_frame
+		_check(dock_rail_layout != null and dock_rail_layout.visible and
+				dock_rail_layout.size.x >= 30.0 and dock_rail_layout.size.x <= 56.0,
+				"layout_icon_rail_visible", dock_rail_layout.size if dock_rail_layout != null else "missing")
+		_check(dock_bar_layout != null and not dock_bar_layout.visible, "layout_icon_rail_hides_top")
+		_save_shot("--g166-shot-layout-rail-icons=", "layout_rail_icons_shot_saved")
+		header_more.get_popup().id_pressed.emit(23)
+		for i in range(6):
+			await get_tree().process_frame
+		_check(dock_rail_layout != null and dock_rail_layout.visible and
+				dock_rail_layout.size.x >= 88.0 and dock_rail_layout.size.x <= 130.0,
+				"layout_text_sidebar_width", dock_rail_layout.size if dock_rail_layout != null else "missing")
+		var visible_rail_pages := 0
+		for rail_name in ["Chat", "Team", "Approvals", "Assets", "Tasks", "Activity", "Problems", "Review"]:
+			var rail_button := _find_control(base, "AgentRailTab" + rail_name) as Button
+			if rail_button != null and rail_button.visible:
+				visible_rail_pages += 1
+		_check(visible_rail_pages == 8, "layout_text_sidebar_all_pages", visible_rail_pages)
+		_save_shot("--g166-shot-layout-rail-labels=", "layout_rail_labels_shot_saved")
+		header_more.get_popup().id_pressed.emit(20)
+		for i in range(6):
+			await get_tree().process_frame
+		_check(dock_bar_layout != null and dock_bar_layout.visible and
+				dock_rail_layout != null and not dock_rail_layout.visible,
+				"layout_restores_top")
 	# G218: the preference entry must produce a real, sized popup, not only a
 	# menu label. Close it before the workbench menu assertion below.
 	if header_more != null:

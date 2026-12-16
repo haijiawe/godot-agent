@@ -71,6 +71,15 @@ class AgentDock : public EditorDock {
 	HBoxContainer *dock_tab_row = nullptr;
 	Vector<Button *> dock_tab_buttons;
 	MenuButton *dock_tab_more = nullptr;
+	// Trial layouts live entirely inside the dock: page content stays in the
+	// same TabContainer, while navigation moves between top/bottom bars and a
+	// left rail.
+	HBoxContainer *dock_body = nullptr;
+	VBoxContainer *dock_page_column = nullptr;
+	PanelContainer *dock_rail = nullptr;
+	Vector<Button *> dock_rail_buttons;
+	MenuButton *dock_rail_more = nullptr;
+	String dock_layout_mode = "top";
 	Button *chat_team_badge = nullptr;
 	PanelContainer *workbench_context_bar = nullptr;
 	Label *workbench_context_text = nullptr;
@@ -534,6 +543,8 @@ private:
 	void _on_workbench_tab_changed(int p_index);
 	void _sync_dock_tab_bar(int p_index);
 	void _on_dock_more_pressed(int p_id);
+	void _set_dock_layout(const String &p_mode);
+	void _apply_dock_layout();
 	void _toggle_chat_history();
 	void _close_chat_history();
 	void _on_history_scrim_input(const Ref<InputEvent> &p_event);

@@ -1711,6 +1711,40 @@ static void _apply_agent_dock_tab_style(Button *p_button, bool p_active) {
 	p_button->add_theme_color_override("icon_pressed_color", kAgentText);
 }
 
+static Ref<StyleBoxFlat> _agent_dock_rail_style(const Color &p_bg, const Color &p_accent, int p_left_width) {
+	Ref<StyleBoxFlat> style;
+	style.instantiate();
+	style->set_bg_color(p_bg);
+	style->set_border_width_all(0);
+	style->set_border_color(p_accent);
+	style->set_border_width(SIDE_LEFT, p_left_width);
+	style->set_corner_radius_all(0);
+	style->set_content_margin(SIDE_LEFT, 6);
+	style->set_content_margin(SIDE_RIGHT, 6);
+	style->set_content_margin(SIDE_TOP, 5);
+	style->set_content_margin(SIDE_BOTTOM, 4);
+	return style;
+}
+
+static void _apply_agent_dock_rail_style(Button *p_button, bool p_active) {
+	if (p_button == nullptr) {
+		return;
+	}
+	const Color normal_bg = p_active ? kAgentPanel2 : Color(0, 0, 0, 0);
+	const Color hover_bg = p_active ? kAgentPanel2 : Color(1, 1, 1, 0.055f);
+	const Color marker = p_active ? kAgentAccent : Color(0, 0, 0, 0);
+	p_button->add_theme_style_override("normal", _agent_dock_rail_style(normal_bg, marker, p_active ? 3 : 0));
+	p_button->add_theme_style_override("hover", _agent_dock_rail_style(hover_bg, kAgentAccent, p_active ? 3 : 1));
+	p_button->add_theme_style_override("pressed", _agent_dock_rail_style(kAgentPanel2, kAgentAccent, 3));
+	p_button->add_theme_style_override("focus", _agent_dock_rail_style(Color(0, 0, 0, 0), kAgentAccent, p_active ? 3 : 0));
+	p_button->add_theme_color_override("font_color", p_active ? kAgentText : kAgentMuted);
+	p_button->add_theme_color_override("font_hover_color", kAgentText);
+	p_button->add_theme_color_override("font_pressed_color", kAgentText);
+	p_button->add_theme_color_override("icon_normal_color", p_active ? kAgentAccent : kAgentMuted);
+	p_button->add_theme_color_override("icon_hover_color", kAgentText);
+	p_button->add_theme_color_override("icon_pressed_color", kAgentText);
+}
+
 static Ref<Theme> _make_agent_theme(const String &p_style_id = String()) {
 	Ref<Theme> theme;
 	theme.instantiate();
@@ -2145,6 +2179,15 @@ void AgentDock::_sync_dock_tab_bar(int p_index) {
 		button->set_pressed_no_signal(active);
 		_apply_agent_dock_tab_style(button, active);
 	}
+	for (int i = 0; i < dock_rail_buttons.size(); i++) {
+		Button *button = dock_rail_buttons[i];
+		if (button == nullptr) {
+			continue;
+		}
+		const bool active = i == p_index;
+		button->set_pressed_no_signal(active);
+		_apply_agent_dock_rail_style(button, active);
+	}
 	if (dock_tab_more != nullptr) {
 		String secondary_title;
 		switch (p_index) {
@@ -2170,10 +2213,82 @@ void AgentDock::_sync_dock_tab_bar(int p_index) {
 			}
 		}
 	}
+	if (dock_rail_more != nullptr) {
+		const bool secondary_active = p_index >= 2 && p_index <= 5;
+		_apply_agent_dock_rail_style(dock_rail_more, secondary_active);
+	}
 }
 
 void AgentDock::_on_dock_more_pressed(int p_id) {
 	_select_workbench_tab(p_id);
+}
+
+void AgentDock::_set_dock_layout(const String &p_mode) {
+	if (p_mode != "top" && p_mode != "bottom" && p_mode != "rail_icons" && p_mode != "rail_labels") {
+		return;
+	}
+	dock_layout_mode = p_mode;
+	_apply_dock_layout();
+}
+
+void AgentDock::_apply_dock_layout() {
+	if (dock_body == nullptr || dock_page_column == nullptr || dock_rail == nullptr || dock_tab_bar == nullptr) {
+		return;
+	}
+	const bool rail_labels = dock_layout_mode == "rail_labels";
+	const bool rail_icons = dock_layout_mode == "rail_icons";
+	const bool rail_mode = rail_labels || rail_icons;
+	const bool bottom_mode = dock_layout_mode == "bottom";
+
+	dock_rail->set_visible(rail_mode);
+	dock_tab_bar->set_visible(!rail_mode);
+	if (!rail_mode) {
+		Node *parent = dock_tab_bar->get_parent();
+		if (parent != nullptr) {
+			const int target_index = bottom_mode ? parent->get_child_count() - 1 : 2;
+			parent->move_child(dock_tab_bar, target_index);
+		}
+	}
+	if (rail_mode) {
+		const char *rail_titles[] = { "Chat", "Team", "Approvals", "Assets", "Tasks", "Activity", "Problems", "Diff" };
+		dock_rail->set_custom_minimum_size(Size2(rail_labels ? 104 : 40, 0));
+		for (int i = 0; i < dock_rail_buttons.size(); i++) {
+			Button *button = dock_rail_buttons[i];
+			if (button == nullptr) {
+				continue;
+			}
+			const bool primary = i == 0 || i == 1 || i == 6 || i == 7;
+			button->set_visible(rail_labels || primary);
+			button->set_text(rail_labels ? TTR(rail_titles[i]) : String());
+			button->set_tooltip_text(TTR(rail_titles[i]));
+			button->set_icon_alignment(rail_labels ? HORIZONTAL_ALIGNMENT_LEFT : HORIZONTAL_ALIGNMENT_CENTER);
+		}
+		if (dock_rail_more != nullptr) {
+			dock_rail_more->set_visible(!rail_labels);
+			dock_rail_more->set_text(String::utf8("⋯"));
+		}
+	}
+
+	if (header_more != nullptr) {
+		PopupMenu *popup = header_more->get_popup();
+		if (popup != nullptr) {
+			int active_id = 20;
+			if (bottom_mode) {
+				active_id = 21;
+			} else if (rail_icons) {
+				active_id = 22;
+			} else if (rail_labels) {
+				active_id = 23;
+			}
+			for (int item = 0; item < popup->get_item_count(); item++) {
+				const int item_id = popup->get_item_id(item);
+				if (item_id >= 20 && item_id <= 23) {
+					popup->set_item_checked(item, item_id == active_id);
+				}
+			}
+		}
+	}
+	_sync_dock_tab_bar(tabs != nullptr ? tabs->get_current_tab() : 0);
 }
 
 void AgentDock::_on_workbench_tab_changed(int p_index) {
@@ -2276,6 +2391,18 @@ void AgentDock::_on_header_more_pressed(int p_id) {
 			break;
 		case 7:
 			_toggle_chat_raw();
+			break;
+		case 20:
+			_set_dock_layout("top");
+			break;
+		case 21:
+			_set_dock_layout("bottom");
+			break;
+		case 22:
+			_set_dock_layout("rail_icons");
+			break;
+		case 23:
+			_set_dock_layout("rail_labels");
 			break;
 		default:
 			break;
@@ -4074,9 +4201,90 @@ AgentDock::AgentDock() {
 	header_popup->add_item(TTR("Context"), 6);
 	header_popup->add_item(TTR("Source Text"), 7);
 	header_popup->add_separator();
+	header_popup->add_radio_check_item(TTR("Layout: Top Tabs"), 20);
+	header_popup->add_radio_check_item(TTR("Layout: Bottom Bar"), 21);
+	header_popup->add_radio_check_item(TTR("Layout: Icon Rail"), 22);
+	header_popup->add_radio_check_item(TTR("Layout: Text Sidebar"), 23);
+	header_popup->add_separator();
 	header_popup->add_item(TTR("Settings"), 5);
 	header_popup->connect("id_pressed", callable_mp(this, &AgentDock::_on_header_more_pressed));
 	header_meta->add_child(header_more);
+
+	// Only the dock interior is rearranged by the layout switcher. Keeping a
+	// persistent body row lets the same pages move between top tabs, a bottom
+	// switch bar, and left-hand rails without touching the editor shell.
+	dock_body = memnew(HBoxContainer);
+	dock_body->set_name("AgentDockBody");
+	dock_body->set_h_size_flags(Control::SIZE_EXPAND_FILL);
+	dock_body->set_v_size_flags(Control::SIZE_EXPAND_FILL);
+	dock_body->add_theme_constant_override("separation", 0);
+	box->add_child(dock_body);
+
+	dock_rail = memnew(PanelContainer);
+	dock_rail->set_name("AgentDockRail");
+	dock_rail->set_visible(false);
+	Ref<StyleBoxFlat> rail_panel_style = _agent_stylebox(Color(0.094f, 0.104f, 0.121f), kAgentBorder, 0, 4, 0);
+	rail_panel_style->set_border_width(SIDE_RIGHT, 1);
+	rail_panel_style->set_border_color(kAgentBorder);
+	dock_rail->add_theme_style_override("panel", rail_panel_style);
+	dock_body->add_child(dock_rail);
+
+	VBoxContainer *rail_column = memnew(VBoxContainer);
+	rail_column->set_name("AgentDockRailColumn");
+	rail_column->add_theme_constant_override("separation", 2);
+	dock_rail->add_child(rail_column);
+
+	const char *rail_names[] = { "Chat", "Team", "Approvals", "Assets", "Tasks", "Activity", "Problems", "Review" };
+	const char *rail_titles[] = { "Chat", "Team", "Approvals", "Assets", "Tasks", "Activity", "Problems", "Diff" };
+	const char *rail_icons[] = { "Output", "Groups", "StatusWarning", "Folder", "FileList", "History", "StatusError", "Edit" };
+	for (int i = 0; i < 8; i++) {
+		Button *rail_button = memnew(Button);
+		rail_button->set_name(String("AgentRailTab") + rail_names[i]);
+		rail_button->set_text(TTR(rail_titles[i]));
+		Ref<Texture2D> rail_icon = _editor_icon(rail_icons[i]);
+		if (rail_icon.is_valid()) {
+			rail_button->set_button_icon(rail_icon);
+		}
+		rail_button->set_toggle_mode(true);
+		rail_button->set_focus_mode(Control::FOCUS_ALL);
+		rail_button->set_h_size_flags(Control::SIZE_EXPAND_FILL);
+		rail_button->set_custom_minimum_size(Size2(0, 30));
+		rail_button->add_theme_font_size_override("font_size", 11);
+		rail_button->set_tooltip_text(TTR("Switch the Agent workspace without leaving the editor dock"));
+		_apply_agent_dock_rail_style(rail_button, false);
+		rail_button->connect("pressed", callable_mp(this, &AgentDock::_select_workbench_tab).bind(i));
+		rail_column->add_child(rail_button);
+		dock_rail_buttons.push_back(rail_button);
+	}
+
+	Control *rail_spacer = memnew(Control);
+	rail_spacer->set_v_size_flags(Control::SIZE_EXPAND_FILL);
+	rail_column->add_child(rail_spacer);
+
+	dock_rail_more = memnew(MenuButton);
+	dock_rail_more->set_name("AgentRailMore");
+	dock_rail_more->set_text(TTR("More"));
+	dock_rail_more->set_focus_mode(Control::FOCUS_ALL);
+	dock_rail_more->set_h_size_flags(Control::SIZE_EXPAND_FILL);
+	dock_rail_more->set_custom_minimum_size(Size2(0, 30));
+	dock_rail_more->add_theme_font_size_override("font_size", 11);
+	dock_rail_more->set_tooltip_text(TTR("More Agent workspaces: Approvals, Assets, Tasks, Activity"));
+	_apply_agent_dock_rail_style(dock_rail_more, false);
+	PopupMenu *rail_more_popup = dock_rail_more->get_popup();
+	rail_more_popup->set_name("AgentRailMorePopup");
+	rail_more_popup->add_item(TTR("Approvals"), 2);
+	rail_more_popup->add_item(TTR("Assets"), 3);
+	rail_more_popup->add_item(TTR("Tasks"), 4);
+	rail_more_popup->add_item(TTR("Activity"), 5);
+	rail_more_popup->connect("id_pressed", callable_mp(this, &AgentDock::_on_dock_more_pressed));
+	rail_column->add_child(dock_rail_more);
+
+	dock_page_column = memnew(VBoxContainer);
+	dock_page_column->set_name("AgentDockPageColumn");
+	dock_page_column->set_h_size_flags(Control::SIZE_EXPAND_FILL);
+	dock_page_column->set_v_size_flags(Control::SIZE_EXPAND_FILL);
+	dock_page_column->add_theme_constant_override("separation", 0);
+	dock_body->add_child(dock_page_column);
 
 	tabs = memnew(TabContainer);
 	tabs->set_name("WorkbenchTabs");
@@ -4084,7 +4292,7 @@ AgentDock::AgentDock() {
 	tabs->set_h_size_flags(Control::SIZE_EXPAND_FILL);
 	tabs->set_tabs_visible(false);
 	tabs->connect("tab_changed", callable_mp(this, &AgentDock::_on_workbench_tab_changed));
-	box->add_child(tabs);
+	dock_page_column->add_child(tabs);
 
 	// The stock TabContainer bar is fine for settings dialogs, not for an agent
 	// workspace. Keep the TabContainer as the stable node contract, hide its
@@ -4214,8 +4422,8 @@ AgentDock::AgentDock() {
 	workbench_context_bar->add_theme_style_override("panel", context_style);
 	workbench_context_bar->set_h_size_flags(Control::SIZE_EXPAND_FILL);
 	workbench_context_bar->set_visible(false);
-	box->add_child(workbench_context_bar);
-	box->move_child(workbench_context_bar, 3);
+	dock_page_column->add_child(workbench_context_bar);
+	dock_page_column->move_child(workbench_context_bar, 0);
 
 	HBoxContainer *context_row = memnew(HBoxContainer);
 	context_row->set_name("WorkbenchContextRow");
@@ -4245,6 +4453,7 @@ AgentDock::AgentDock() {
 	context_action->set_tooltip_text(TTR("Back to Chat to see the full context"));
 	context_action->connect("pressed", callable_mp(this, &AgentDock::_select_workbench_tab).bind(0));
 	context_row->add_child(context_action);
+	_apply_dock_layout();
 
 	// Chat tab: a compact session sidebar plus the conversation surface. The
 	// agent window should read as a workspace, not as a stack of form rows.
@@ -10537,6 +10746,12 @@ void AgentDock::_open_workbench() {
 	if (workbench_context_bar != nullptr) {
 		workbench_context_bar->set_visible(false);
 	}
+	if (dock_tab_bar != nullptr) {
+		dock_tab_bar->set_visible(false);
+	}
+	if (dock_body != nullptr) {
+		dock_body->set_visible(false);
+	}
 	workbench_surface->set_visible(true);
 	AgentHost *host = AgentHost::get_singleton();
 	if (host != nullptr) {
@@ -10553,8 +10768,12 @@ void AgentDock::_close_workbench() {
 		return;
 	}
 	workbench_surface->set_visible(false);
+	if (dock_body != nullptr) {
+		dock_body->set_visible(true);
+	}
 	tabs->set_visible(true);
 	_select_workbench_tab(0);
+	_apply_dock_layout();
 	if (chat_input != nullptr) {
 		chat_input->grab_focus();
 	}

@@ -35,6 +35,11 @@ REQUIRED = [
     "dock_chat_visible", "dock_tab_tracks_hidden_nav", "dock_chat_click",
     "dock_review_click", "dock_more_present", "dock_more_switches_assets",
     "dock_more_active_title", "dock_restored_team",
+    "layout_default_top_bar_visible", "layout_default_rail_hidden",
+    "layout_default_body_visible", "layout_bottom_bar_below_tabs",
+    "layout_icon_rail_visible", "layout_icon_rail_hides_top",
+    "layout_text_sidebar_width", "layout_text_sidebar_all_pages",
+    "layout_restores_top",
     "chat_composer_present",
     "game_context_bar_present", "game_context_labels", "game_context_chip_count", "game_action_count",
     "game_action_prompt", "game_context_attach",
@@ -82,6 +87,8 @@ def run(exe: Path, keep: bool, timeout: float, headful: bool,
         shot_chat: Path | None, shot_team: Path | None,
         shot_history: Path | None, shot_review: Path | None,
         shot_workbench: Path | None, shot_preference: Path | None,
+        shot_layout_bottom: Path | None, shot_layout_rail_icons: Path | None,
+        shot_layout_rail_labels: Path | None,
         evidence_dir: Path | None) -> None:
     with ProjectSandbox(
         FIXTURE,
@@ -100,7 +107,10 @@ def run(exe: Path, keep: bool, timeout: float, headful: bool,
                              (shot_history, "--g166-shot-history="),
                              (shot_review, "--g166-shot-review="),
                              (shot_workbench, "--g166-shot-workbench="),
-                             (shot_preference, "--g166-shot-preference=")):
+                             (shot_preference, "--g166-shot-preference="),
+                             (shot_layout_bottom, "--g166-shot-layout-bottom="),
+                             (shot_layout_rail_icons, "--g166-shot-layout-rail-icons="),
+                             (shot_layout_rail_labels, "--g166-shot-layout-rail-labels=")):
             if headful and shot is not None:
                 shot.parent.mkdir(parents=True, exist_ok=True)
                 extra.append(f"{prefix}{shot.resolve()}")
@@ -127,8 +137,16 @@ def run(exe: Path, keep: bool, timeout: float, headful: bool,
                 required.append("g208_workbench_shot_saved")
             if shot_preference is not None:
                 required.append("g218_preference_shot_saved")
+            if shot_layout_bottom is not None:
+                required.append("layout_bottom_shot_saved")
+            if shot_layout_rail_icons is not None:
+                required.append("layout_rail_icons_shot_saved")
+            if shot_layout_rail_labels is not None:
+                required.append("layout_rail_labels_shot_saved")
         require_markers(result.output, "G166", required)
-        for shot in (shot_chat, shot_team, shot_history, shot_review, shot_workbench, shot_preference):
+        for shot in (shot_chat, shot_team, shot_history, shot_review, shot_workbench,
+                     shot_preference, shot_layout_bottom, shot_layout_rail_icons,
+                     shot_layout_rail_labels):
             if headful and shot is not None and not shot.exists():
                 raise RuntimeError(f"screenshot was not written: {shot}")
 
@@ -152,10 +170,14 @@ def main() -> int:
     parser.add_argument("--shot-review", type=Path)
     parser.add_argument("--shot-workbench", type=Path)
     parser.add_argument("--shot-preference", type=Path)
+    parser.add_argument("--shot-layout-bottom", type=Path)
+    parser.add_argument("--shot-layout-rail-icons", type=Path)
+    parser.add_argument("--shot-layout-rail-labels", type=Path)
     parser.add_argument("--evidence-dir", type=Path)
     args = parser.parse_args()
     run(args.exe, args.keep, args.timeout, args.headful, args.shot_chat, args.shot_team,
         args.shot_history, args.shot_review, args.shot_workbench, args.shot_preference,
+        args.shot_layout_bottom, args.shot_layout_rail_icons, args.shot_layout_rail_labels,
         args.evidence_dir)
     return 0
 
