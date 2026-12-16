@@ -3,12 +3,13 @@
 # The module uses only engine APIs (core/, scene/, editor/ when TOOLS_ENABLED).
 # No third-party dependency and no platform-specific source outside this module.
 #
-# It is an editor feature: the agent dock, the tool registry and the team policy
-# all live behind TOOLS_ENABLED and use editor translation macros. Export
-# templates therefore skip the module, which is also what a shipped game wants.
+# Editor-only surfaces (dock, scene/resource mutation, provider profiles) stay
+# behind TOOLS_ENABLED. Export templates still build the runtime bridge and the
+# runtime tool set so an exported game can expose a localhost Agent bridge
+# (g81_export_agent); editor-only tools report unsupported there.
 
 def can_build(env, platform):
-	return env.editor_build
+	return True
 
 
 def configure(env):

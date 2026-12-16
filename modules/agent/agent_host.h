@@ -320,6 +320,9 @@ class AgentHost : public Object {
 #ifdef TOOLS_ENABLED
 	void _ensure_dock();
 	void _refresh_dock();
+#else
+	void _ensure_dock();
+	void _refresh_dock();
 #endif
 
 	AgentSession *_create_session(const String &p_tier, bool p_default);

@@ -1185,6 +1185,7 @@ ToolResult tool_tilemap_query(ToolContext &p_ctx) {
 }
 
 ToolResult tool_tileset_mutate(ToolContext &p_ctx) {
+#ifdef TOOLS_ENABLED
 	const String path = String(p_ctx.args.get("path", "")).strip_edges();
 	if (path.is_empty()) {
 		return invalid_params("path is required", param_error_data("path", "res://...tres"));
@@ -1810,9 +1811,13 @@ ToolResult tool_tileset_mutate(ToolContext &p_ctx) {
 	}
 	data["saved"] = !p_ctx.dry_run && should_save;
 	return ToolResult::success(data);
+#else
+	return ToolResult::failure("unsupported", "tileset.mutate is only available in an editor build");
+#endif
 }
 
 ToolResult tool_mesh_library_mutate(ToolContext &p_ctx) {
+#ifdef TOOLS_ENABLED
 	const String path = String(p_ctx.args.get("path", "")).strip_edges();
 	if (path.is_empty()) {
 		return invalid_params("path is required", param_error_data("path", "res://...tres"));
@@ -1924,6 +1929,9 @@ ToolResult tool_mesh_library_mutate(ToolContext &p_ctx) {
 	}
 	data["saved"] = !p_ctx.dry_run && should_save;
 	return ToolResult::success(data);
+#else
+	return ToolResult::failure("unsupported", "mesh_library.mutate is only available in an editor build");
+#endif
 }
 
 ToolResult tool_tilemap_mutate(ToolContext &p_ctx) {

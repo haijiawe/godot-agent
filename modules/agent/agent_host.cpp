@@ -2315,6 +2315,9 @@ void AgentHost::_refresh_dock() {
 		dock_llm_revision = _llm_revision_sum();
 	}
 }
+#else
+void AgentHost::_ensure_dock() {}
+void AgentHost::_refresh_dock() {}
 #endif
 
 void AgentHost::_load_team_policy() {
@@ -2343,6 +2346,7 @@ void AgentHost::_load_team_policy() {
 	}
 }
 
+#ifdef TOOLS_ENABLED
 namespace {
 
 // G-DSH2: dsh stores provider profiles under providers.<route> and validates
@@ -2461,6 +2465,7 @@ Dictionary _profile_options(const Dictionary &p_profile, const String &p_route) 
 }
 
 } // namespace
+#endif
 
 void AgentHost::_load_llm_settings() {
 #ifdef TOOLS_ENABLED

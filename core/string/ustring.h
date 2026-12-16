@@ -763,6 +763,17 @@ String TTR(const String &p_text, const String &p_context = "");
 String TTRN(const String &p_text, const String &p_text_plural, int p_n, const String &p_context = "");
 String DTR(const String &p_text, const String &p_context = "");
 String DTRN(const String &p_text, const String &p_text_plural, int p_n, const String &p_context = "");
+#else
+// Export templates have no editor translation domain; runtime modules that
+// share source with the editor still call TTR() and get the plain text.
+inline String TTR(const String &p_text, const String &p_context = "") {
+	(void)p_context;
+	return p_text;
+}
+inline String TTRN(const String &p_text, const String &p_text_plural, int p_n, const String &p_context = "") {
+	(void)p_context;
+	return p_n == 1 ? p_text : p_text_plural;
+}
 #endif
 // Use for C strings.
 #define TTRC(m_value) (m_value)
