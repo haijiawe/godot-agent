@@ -1,0 +1,22 @@
+CONTRACT=on
+EDITOR_LOG=C:\Users\MSUser\AppData\Local\Temp\g11-v2-n5k5qect\engine.log
+IMPORT_SETTLE_PENDING=0
+PIXEL_STATS={'likely_blank': False, 'mean_luminance': 0.349420626007227, 'non_empty_ratio': 1.0, 'sampled_pixels': 57600.0, 'unique_colors': 85.0, 'unique_colors_capped': False}
+PASS main_scene_declared
+PASS gd_scripts_exist
+PASS scene_opens
+PASS scene_root_nodes
+PASS playtest_ok
+PASS playtest_state_registered
+PASS paddle_moves_right
+PASS ball_moves
+PASS bricks_in_range
+PASS score_matches_bricks
+PASS state_playing
+PASS capture_written
+PASS assets_imported
+PASS capture_not_blank
+VERIFY passed=14 total=14
+G291_VERIFY=PASS
+CHAT_STORE=none
+PROJECT=C:\Users\MSUser\AppData\Local\Temp\g291-live-verify3

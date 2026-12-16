@@ -4231,7 +4231,12 @@ Dictionary AgentHost::call_game_command(const StringName &p_name, const Dictiona
 		}
 	}
 
-	const Variant result = command->handler.call(p_args);
+	// Zero-argument callbacks are the documented shape for state queries. GDScript
+	// rejects an extra argument and returns the typed default ({} for Dictionary),
+	// which would look like a registered command returning no fields.
+	const Variant result = command->handler.get_argument_count() == 0
+			? command->handler.call()
+			: command->handler.call(p_args);
 	const Variant::Type type = result.get_type();
 	if (type != Variant::NIL && type != Variant::BOOL && type != Variant::INT && type != Variant::FLOAT && type != Variant::STRING && type != Variant::ARRAY && type != Variant::DICTIONARY) {
 		r_code = "unserializable";
