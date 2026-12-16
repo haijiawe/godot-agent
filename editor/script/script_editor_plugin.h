@@ -468,6 +468,12 @@ public:
 	void reload_open_files();
 	PackedStringArray get_unsaved_files() const;
 	PackedStringArray get_unsaved_scripts() const;
+	bool get_open_text_resource_text(const String &p_path, String &r_text, bool &r_unsaved) const;
+	bool ensure_open_text_resource(const String &p_path);
+	bool flash_open_text_resource(const String &p_path);
+	bool close_clean_text_resource(const String &p_path, bool &r_was_dirty);
+	bool replace_open_text_resource_text(const String &p_path, const String &p_text, String &r_error);
+	bool sync_open_text_resource_from_disk(const String &p_path);
 	void save_current_script();
 	void save_all_scripts();
 	void update_script_times();
@@ -555,6 +561,12 @@ public:
 
 	void reload_open_files() { script_container->reload_open_files(); }
 	PackedStringArray get_unsaved_files() const { return script_container->get_unsaved_files(); }
+	bool get_open_text_resource_text(const String &p_path, String &r_text, bool &r_unsaved) const { return script_container->get_open_text_resource_text(p_path, r_text, r_unsaved); }
+	bool ensure_open_text_resource(const String &p_path) { return script_container->ensure_open_text_resource(p_path); }
+	bool flash_open_text_resource(const String &p_path) { return script_container->flash_open_text_resource(p_path); }
+	bool close_clean_text_resource(const String &p_path, bool &r_was_dirty) { return script_container->close_clean_text_resource(p_path, r_was_dirty); }
+	bool replace_open_text_resource_text(const String &p_path, const String &p_text, String &r_error) { return script_container->replace_open_text_resource_text(p_path, p_text, r_error); }
+	bool sync_open_text_resource_from_disk(const String &p_path) { return script_container->sync_open_text_resource_from_disk(p_path); }
 	void save_current_script() { script_container->save_current_script(); }
 	void save_all_scripts() { script_container->save_all_scripts(); }
 	void update_script_times() { script_container->update_script_times(); }

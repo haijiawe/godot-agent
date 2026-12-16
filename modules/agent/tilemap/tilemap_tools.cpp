@@ -1,6 +1,7 @@
 #include "tilemap/tilemap_tools.h"
 
 #include <climits>
+#include "resource/image_value_util.h"
 #include <cmath>
 
 #include "agent_host.h"
@@ -18,6 +19,7 @@
 #include "scene/resources/3d/mesh_library.h"
 #include "scene/resources/3d/primitive_meshes.h"
 #include "scene/resources/placeholder_textures.h"
+#include "scene/scene_node_util.h"
 
 #ifdef TOOLS_ENABLED
 #include "editor/editor_interface.h"
@@ -144,18 +146,6 @@ static Dictionary param_error_data(const String &p_param, const Variant &p_expec
 	return data;
 }
 
-static bool read_number(const Variant &p_value, double &r_out) {
-	if (p_value.get_type() == Variant::INT) {
-		r_out = double(int64_t(p_value));
-		return true;
-	}
-	if (p_value.get_type() == Variant::FLOAT) {
-		r_out = double(p_value);
-		return Math::is_finite(r_out);
-	}
-	return false;
-}
-
 static bool read_int(const Variant &p_value, int &r_out) {
 	double value = 0.0;
 	if (!read_number(p_value, value) || value != Math::floor(value) ||
@@ -270,43 +260,6 @@ static Array vec3_array(const Vector3 &p_value) {
 	return out;
 }
 
-static String node_logical_path(Node *p_root, Node *p_node) {
-	if (p_root == nullptr || p_node == nullptr) {
-		return String();
-	}
-	const String root_logical = "/root/" + String(p_root->get_name());
-	if (p_node == p_root) {
-		return root_logical;
-	}
-	const String relative = String(p_root->get_path_to(p_node));
-	return relative.is_empty() ? root_logical : root_logical + "/" + relative;
-}
-
-static Node *resolve_scene_node(Node *p_root, const String &p_path) {
-	if (p_root == nullptr) {
-		return nullptr;
-	}
-	String path = p_path.strip_edges();
-	const String root_logical = "/root/" + String(p_root->get_name());
-	if (path.is_empty() || path == "." || path == String(p_root->get_name()) || path == root_logical) {
-		return p_root;
-	}
-	const String root_abs = String(p_root->get_path());
-	if (path.begins_with(root_abs + "/")) {
-		path = path.substr(root_abs.length() + 1);
-	} else if (path.begins_with(root_logical + "/")) {
-		path = path.substr(root_logical.length() + 1);
-	} else if (path.begins_with("/")) {
-		return nullptr;
-	}
-	while (path.begins_with("/")) {
-		path = path.substr(1);
-	}
-	if (path.is_empty()) {
-		return p_root;
-	}
-	return p_root->get_node_or_null(NodePath(path));
-}
 
 static bool resolve_scene_node_arg(ToolContext &p_ctx, SceneNodeRef &r_ref, ToolResult &r_failure) {
 #ifdef TOOLS_ENABLED
@@ -327,7 +280,7 @@ static bool resolve_scene_node_arg(ToolContext &p_ctx, SceneNodeRef &r_ref, Tool
 		return false;
 	}
 	const String path = String(p_ctx.args["node"]);
-	r_ref.node = resolve_scene_node(r_ref.root, path);
+	r_ref.node = resolve_scene_node_path(r_ref.root, path);
 	if (r_ref.node == nullptr) {
 		Dictionary data = param_error_data("node", "logical node path", path,
 				"use a path such as /root/Main/TileMapLayer");
@@ -351,7 +304,7 @@ static bool parse_tilemap(ToolContext &p_ctx, TilemapRef &r_ref, ToolResult &r_f
 	if (r_ref.layer_node == nullptr && r_ref.tilemap == nullptr) {
 		Dictionary data = param_error_data("node", "TileMap or TileMapLayer", r_ref.scene.node->get_class(),
 				"pass a TileMapLayer (recommended) or a TileMap node");
-		data["path"] = node_logical_path(r_ref.scene.root, r_ref.scene.node);
+		data["path"] = scene_node_logical_path(r_ref.scene.root, r_ref.scene.node);
 		r_failure = invalid_params("node is not a TileMap or TileMapLayer", data);
 		return false;
 	}
@@ -366,7 +319,7 @@ static bool parse_gridmap(ToolContext &p_ctx, GridmapRef &r_ref, ToolResult &r_f
 	if (r_ref.gridmap == nullptr) {
 		Dictionary data = param_error_data("node", "GridMap", r_ref.scene.node->get_class(),
 				"pass a GridMap node");
-		data["path"] = node_logical_path(r_ref.scene.root, r_ref.scene.node);
+		data["path"] = scene_node_logical_path(r_ref.scene.root, r_ref.scene.node);
 		r_failure = invalid_params("node is not a GridMap", data);
 		return false;
 	}
@@ -386,7 +339,7 @@ static bool resolve_target_scene_node(ToolContext &p_ctx, const String &p_path, 
 		r_failure = ToolResult::failure("precondition_failed", "there is no edited scene", data);
 		return false;
 	}
-	r_ref.node = resolve_scene_node(r_ref.root, p_path);
+	r_ref.node = resolve_scene_node_path(r_ref.root, p_path);
 	if (r_ref.node == nullptr) {
 		Dictionary data = param_error_data("nodes", "logical node path", p_path,
 				"use paths such as /root/Main/TileMapLayer");
@@ -427,24 +380,57 @@ static bool parse_gridmap_target(ToolContext &p_ctx, const String &p_path, Gridm
 	return true;
 }
 
+static bool read_target_node_paths(ToolContext &p_ctx, Vector<String> &r_paths, ToolResult &r_failure) {
+	if (p_ctx.args["nodes"].get_type() != Variant::ARRAY) {
+		r_failure = invalid_params("nodes must be an array of logical node paths", param_error_data("nodes", "array of strings", Variant()));
+		return false;
+	}
+	const Array raw = p_ctx.args["nodes"];
+	if (raw.is_empty() || raw.size() > 16) {
+		r_failure = invalid_params("nodes must contain 1..16 paths", param_error_data("nodes", "array length 1..16", raw.size()));
+		return false;
+	}
+	for (int i = 0; i < raw.size(); i++) {
+		if (raw[i].get_type() != Variant::STRING) {
+			r_failure = invalid_params("nodes entries must be strings", param_error_data("nodes", "string", raw[i]));
+			return false;
+		}
+		r_paths.push_back(String(raw[i]));
+	}
+	return true;
+}
+
+static bool parse_custom_data_layer_type(const Variant &p_value, Variant::Type &r_type) {
+	const String type_name = String(p_value).to_lower();
+	if (type_name == "bool") {
+		r_type = Variant::BOOL;
+	} else if (type_name == "int") {
+		r_type = Variant::INT;
+	} else if (type_name == "float") {
+		r_type = Variant::FLOAT;
+	} else if (type_name == "string") {
+		r_type = Variant::STRING;
+	} else if (type_name == "color") {
+		r_type = Variant::COLOR;
+	} else if (type_name == "vector2") {
+		r_type = Variant::VECTOR2;
+	} else if (type_name == "vector2i") {
+		r_type = Variant::VECTOR2I;
+	} else {
+		return false;
+	}
+	return true;
+}
+
 static bool resolve_tilemap_targets(ToolContext &p_ctx, Vector<TilemapRef> &r_targets, ToolResult &r_failure) {
 	if (p_ctx.args.has("nodes")) {
-		if (p_ctx.args["nodes"].get_type() != Variant::ARRAY) {
-			r_failure = invalid_params("nodes must be an array of logical node paths", param_error_data("nodes", "array of strings", Variant()));
+		Vector<String> paths;
+		if (!read_target_node_paths(p_ctx, paths, r_failure)) {
 			return false;
 		}
-		const Array raw = p_ctx.args["nodes"];
-		if (raw.is_empty() || raw.size() > 16) {
-			r_failure = invalid_params("nodes must contain 1..16 paths", param_error_data("nodes", "array length 1..16", raw.size()));
-			return false;
-		}
-		for (int i = 0; i < raw.size(); i++) {
-			if (raw[i].get_type() != Variant::STRING) {
-				r_failure = invalid_params("nodes entries must be strings", param_error_data("nodes", "string", raw[i]));
-				return false;
-			}
+		for (const String &path : paths) {
 			TilemapRef target;
-			if (!parse_tilemap_target(p_ctx, String(raw[i]), target, r_failure)) {
+			if (!parse_tilemap_target(p_ctx, path, target, r_failure)) {
 				return false;
 			}
 			r_targets.push_back(target);
@@ -461,22 +447,13 @@ static bool resolve_tilemap_targets(ToolContext &p_ctx, Vector<TilemapRef> &r_ta
 
 static bool resolve_gridmap_targets(ToolContext &p_ctx, Vector<GridmapRef> &r_targets, ToolResult &r_failure) {
 	if (p_ctx.args.has("nodes")) {
-		if (p_ctx.args["nodes"].get_type() != Variant::ARRAY) {
-			r_failure = invalid_params("nodes must be an array of logical node paths", param_error_data("nodes", "array of strings", Variant()));
+		Vector<String> paths;
+		if (!read_target_node_paths(p_ctx, paths, r_failure)) {
 			return false;
 		}
-		const Array raw = p_ctx.args["nodes"];
-		if (raw.is_empty() || raw.size() > 16) {
-			r_failure = invalid_params("nodes must contain 1..16 paths", param_error_data("nodes", "array length 1..16", raw.size()));
-			return false;
-		}
-		for (int i = 0; i < raw.size(); i++) {
-			if (raw[i].get_type() != Variant::STRING) {
-				r_failure = invalid_params("nodes entries must be strings", param_error_data("nodes", "string", raw[i]));
-				return false;
-			}
+		for (const String &path : paths) {
 			GridmapRef target;
-			if (!parse_gridmap_target(p_ctx, String(raw[i]), target, r_failure)) {
+			if (!parse_gridmap_target(p_ctx, path, target, r_failure)) {
 				return false;
 			}
 			r_targets.push_back(target);
@@ -1156,7 +1133,7 @@ ToolResult tool_tilemap_query(ToolContext &p_ctx) {
 	}
 
 	Dictionary data;
-	data["node"] = node_logical_path(ref.scene.root, ref.scene.node);
+	data["node"] = scene_node_logical_path(ref.scene.root, ref.scene.node);
 	data["class"] = ref.scene.node->get_class();
 	data["layer"] = layer;
 	data["layers_count"] = ref.layer_node != nullptr ? 1 : ref.tilemap->get_layers_count();
@@ -1184,30 +1161,59 @@ ToolResult tool_tilemap_query(ToolContext &p_ctx) {
 #endif
 }
 
+
+bool read_resource_mutation_setup(ToolContext &p_ctx, String &r_path, Array &r_operations, bool &r_should_save,
+		ToolResult &r_failure) {
+	r_path = String(p_ctx.args.get("path", "")).strip_edges();
+	if (r_path.is_empty()) {
+		r_failure = invalid_params("path is required", param_error_data("path", "res://...tres"));
+		return false;
+	}
+	r_operations = p_ctx.args.get("operations", Array());
+	if (r_operations.is_empty()) {
+		r_failure = invalid_params("operations must not be empty", param_error_data("operations", "non-empty array"));
+		return false;
+	}
+	if (r_operations.size() > kMaxOperations) {
+		r_failure = invalid_params("too many operations", param_error_data("operations", kMaxOperations, r_operations.size()));
+		return false;
+	}
+	r_should_save = bool(p_ctx.args.get("save", true));
+	return true;
+}
+
+bool read_resource_mutation_op(const Array &p_operations, int p_index, Dictionary &r_op, String &r_action,
+		ToolResult &r_failure) {
+	if (p_operations[p_index].get_type() != Variant::DICTIONARY) {
+		r_failure = invalid_params("operation must be an object", param_error_data("operations", "object", p_operations[p_index]));
+		return false;
+	}
+	r_op = p_operations[p_index];
+	r_action = String(r_op.get("action", "")).strip_edges();
+	if (r_action.is_empty()) {
+		r_failure = invalid_params("operation.action is required", param_error_data("operations.action", "string"));
+		return false;
+	}
+	return true;
+}
+
 ToolResult tool_tileset_mutate(ToolContext &p_ctx) {
 #ifdef TOOLS_ENABLED
-	const String path = String(p_ctx.args.get("path", "")).strip_edges();
-	if (path.is_empty()) {
-		return invalid_params("path is required", param_error_data("path", "res://...tres"));
+	String path;
+	Array operations;
+	bool should_save = true;
+	ToolResult setup_failure;
+	if (!read_resource_mutation_setup(p_ctx, path, operations, should_save, setup_failure)) {
+		return setup_failure;
 	}
-	const Array operations = p_ctx.args.get("operations", Array());
-	if (operations.is_empty()) {
-		return invalid_params("operations must not be empty", param_error_data("operations", "non-empty array"));
-	}
-	if (operations.size() > kMaxOperations) {
-		return invalid_params("too many operations", param_error_data("operations", kMaxOperations, operations.size()));
-	}
-	const bool should_save = bool(p_ctx.args.get("save", true));
 
 	Ref<TileSet> tile_set;
 	for (int index = 0; index < operations.size(); index++) {
-		if (operations[index].get_type() != Variant::DICTIONARY) {
-			return invalid_params("operation must be an object", param_error_data("operations", "object", operations[index]));
-		}
-		const Dictionary op = operations[index];
-		const String action = String(op.get("action", "")).strip_edges();
-		if (action.is_empty()) {
-			return invalid_params("operation.action is required", param_error_data("operations.action", "string"));
+		Dictionary op;
+		String action;
+		ToolResult op_failure;
+		if (!read_resource_mutation_op(operations, index, op, action, op_failure)) {
+			return op_failure;
 		}
 		if (action == "create") {
 			if (tile_set.is_valid()) {
@@ -1376,23 +1382,8 @@ ToolResult tool_tileset_mutate(ToolContext &p_ctx) {
 					tile_set->set_custom_data_layer_name(layer, String(op["name"]));
 				}
 				if (op.has("type")) {
-					const String type_name = String(op["type"]).to_lower();
 					Variant::Type type = Variant::NIL;
-					if (type_name == "bool") {
-						type = Variant::BOOL;
-					} else if (type_name == "int") {
-						type = Variant::INT;
-					} else if (type_name == "float") {
-						type = Variant::FLOAT;
-					} else if (type_name == "string") {
-						type = Variant::STRING;
-					} else if (type_name == "color") {
-						type = Variant::COLOR;
-					} else if (type_name == "vector2") {
-						type = Variant::VECTOR2;
-					} else if (type_name == "vector2i") {
-						type = Variant::VECTOR2I;
-					} else {
+					if (!parse_custom_data_layer_type(op["type"], type)) {
 						return invalid_params("unknown custom data type", param_error_data("type", "bool|int|float|string|color|vector2|vector2i"));
 					}
 					tile_set->set_custom_data_layer_type(layer, type);
@@ -1505,23 +1496,8 @@ ToolResult tool_tileset_mutate(ToolContext &p_ctx) {
 				tile_set->set_custom_data_layer_name(layer, String(op["name"]));
 			}
 			if (op.has("type")) {
-				const String type_name = String(op["type"]).to_lower();
 				Variant::Type type = Variant::NIL;
-				if (type_name == "bool") {
-					type = Variant::BOOL;
-				} else if (type_name == "int") {
-					type = Variant::INT;
-				} else if (type_name == "float") {
-					type = Variant::FLOAT;
-				} else if (type_name == "string") {
-					type = Variant::STRING;
-				} else if (type_name == "color") {
-					type = Variant::COLOR;
-				} else if (type_name == "vector2") {
-					type = Variant::VECTOR2;
-				} else if (type_name == "vector2i") {
-					type = Variant::VECTOR2I;
-				} else {
+				if (!parse_custom_data_layer_type(op["type"], type)) {
 					return invalid_params("unknown custom data type", param_error_data("type", "bool|int|float|string|color|vector2|vector2i"));
 				}
 				tile_set->set_custom_data_layer_type(layer, type);
@@ -1818,28 +1794,21 @@ ToolResult tool_tileset_mutate(ToolContext &p_ctx) {
 
 ToolResult tool_mesh_library_mutate(ToolContext &p_ctx) {
 #ifdef TOOLS_ENABLED
-	const String path = String(p_ctx.args.get("path", "")).strip_edges();
-	if (path.is_empty()) {
-		return invalid_params("path is required", param_error_data("path", "res://...tres"));
+	String path;
+	Array operations;
+	bool should_save = true;
+	ToolResult setup_failure;
+	if (!read_resource_mutation_setup(p_ctx, path, operations, should_save, setup_failure)) {
+		return setup_failure;
 	}
-	const Array operations = p_ctx.args.get("operations", Array());
-	if (operations.is_empty()) {
-		return invalid_params("operations must not be empty", param_error_data("operations", "non-empty array"));
-	}
-	if (operations.size() > kMaxOperations) {
-		return invalid_params("too many operations", param_error_data("operations", kMaxOperations, operations.size()));
-	}
-	const bool should_save = bool(p_ctx.args.get("save", true));
 
 	Ref<MeshLibrary> library;
 	for (int index = 0; index < operations.size(); index++) {
-		if (operations[index].get_type() != Variant::DICTIONARY) {
-			return invalid_params("operation must be an object", param_error_data("operations", "object", operations[index]));
-		}
-		const Dictionary op = operations[index];
-		const String action = String(op.get("action", "")).strip_edges();
-		if (action.is_empty()) {
-			return invalid_params("operation.action is required", param_error_data("operations.action", "string"));
+		Dictionary op;
+		String action;
+		ToolResult op_failure;
+		if (!read_resource_mutation_op(operations, index, op, action, op_failure)) {
+			return op_failure;
 		}
 		if (action == "create") {
 			if (library.is_valid()) {
@@ -1932,6 +1901,30 @@ ToolResult tool_mesh_library_mutate(ToolContext &p_ctx) {
 #else
 	return ToolResult::failure("unsupported", "mesh_library.mutate is only available in an editor build");
 #endif
+}
+
+template <typename TargetT>
+Dictionary make_mutate_summary(ToolContext &p_ctx, Node *p_root, Node *p_node, const Vector<TargetT> &p_targets,
+		bool p_per_node, int p_total_operations, int p_cells_changed, int p_cells_set, int p_cells_erased, int p_cells_skipped) {
+	Dictionary data;
+	Array node_paths;
+	for (int i = 0; i < p_targets.size(); i++) {
+		node_paths.push_back(scene_node_logical_path(p_targets[i].scene.root, p_targets[i].scene.node));
+	}
+	data["node"] = scene_node_logical_path(p_root, p_node);
+	data["nodes"] = node_paths;
+	data["target_count"] = p_targets.size();
+	data["batch_mode"] = p_per_node ? "per_node" : "shared";
+	data["class"] = p_node->get_class();
+	data["operation_count"] = p_total_operations;
+	data["cells_changed"] = p_cells_changed;
+	data["cells_set"] = p_cells_set;
+	data["cells_erased"] = p_cells_erased;
+	data["cells_skipped"] = p_cells_skipped;
+	data["changed"] = p_cells_changed > 0;
+	data["undo_recorded"] = false;
+	data["scene_version"] = int64_t(p_ctx.host->get_scene_version(p_root));
+	return data;
 }
 
 ToolResult tool_tilemap_mutate(ToolContext &p_ctx) {
@@ -2314,26 +2307,10 @@ ToolResult tool_tilemap_mutate(ToolContext &p_ctx) {
 	}
 	}
 
-	Dictionary data;
-	Array node_paths;
-	for (int i = 0; i < targets.size(); i++) {
-		node_paths.push_back(node_logical_path(targets[i].scene.root, targets[i].scene.node));
-	}
-	data["node"] = node_logical_path(ref.scene.root, ref.scene.node);
-	data["nodes"] = node_paths;
-	data["target_count"] = targets.size();
-	data["batch_mode"] = per_node ? "per_node" : "shared";
-	data["class"] = ref.scene.node->get_class();
-	data["operation_count"] = total_operations;
-	data["cells_changed"] = changes.size();
-	data["cells_set"] = cells_set;
-	data["cells_erased"] = cells_erased;
-	data["cells_skipped"] = cells_skipped;
+	Dictionary data = make_mutate_summary(p_ctx, ref.scene.root, ref.scene.node, targets, per_node, total_operations,
+			changes.size(), cells_set, cells_erased, cells_skipped);
 	data["terrain_operations"] = terrain_operations;
 	data["terrain_cells_requested"] = terrain_cells_requested;
-	data["changed"] = !changes.is_empty();
-	data["undo_recorded"] = false;
-	data["scene_version"] = int64_t(p_ctx.host->get_scene_version(ref.scene.root));
 	if (p_ctx.dry_run) {
 		data["dry_run"] = true;
 		return ToolResult::success(data);
@@ -2426,7 +2403,7 @@ ToolResult tool_gridmap_query(ToolContext &p_ctx) {
 	}
 
 	Dictionary data;
-	data["node"] = node_logical_path(ref.scene.root, ref.scene.node);
+	data["node"] = scene_node_logical_path(ref.scene.root, ref.scene.node);
 	data["class"] = ref.scene.node->get_class();
 	data["cell_size"] = vec3_array(ref.gridmap->get_cell_size());
 	data["octant_size"] = ref.gridmap->get_octant_size();
@@ -2735,24 +2712,8 @@ ToolResult tool_gridmap_mutate(ToolContext &p_ctx) {
 	}
 	}
 
-	Dictionary data;
-	Array node_paths;
-	for (int i = 0; i < targets.size(); i++) {
-		node_paths.push_back(node_logical_path(targets[i].scene.root, targets[i].scene.node));
-	}
-	data["node"] = node_logical_path(ref.scene.root, ref.scene.node);
-	data["nodes"] = node_paths;
-	data["target_count"] = targets.size();
-	data["batch_mode"] = per_node ? "per_node" : "shared";
-	data["class"] = ref.scene.node->get_class();
-	data["operation_count"] = total_operations;
-	data["cells_changed"] = changes.size();
-	data["cells_set"] = cells_set;
-	data["cells_erased"] = cells_erased;
-	data["cells_skipped"] = cells_skipped;
-	data["changed"] = !changes.is_empty();
-	data["undo_recorded"] = false;
-	data["scene_version"] = int64_t(p_ctx.host->get_scene_version(ref.scene.root));
+	Dictionary data = make_mutate_summary(p_ctx, ref.scene.root, ref.scene.node, targets, per_node, total_operations,
+			changes.size(), cells_set, cells_erased, cells_skipped);
 	if (p_ctx.dry_run) {
 		data["dry_run"] = true;
 		return ToolResult::success(data);

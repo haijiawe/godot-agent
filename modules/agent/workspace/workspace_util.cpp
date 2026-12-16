@@ -1,5 +1,7 @@
 #include "workspace/workspace_util.h"
 
+#include <cstring>
+
 #include "workspace/editor_file_sync.h"
 
 #include "core/config/project_settings.h"
@@ -54,6 +56,24 @@ static String hex_byte(uint8_t p_byte) {
 	out += hex_digits[p_byte >> 4];
 	out += hex_digits[p_byte & 0x0f];
 	return out;
+}
+
+Vector<uint8_t> text_to_bytes(const String &p_text, bool p_bom) {
+	const CharString utf8 = p_text.utf8();
+	const int bom_size = p_bom ? 3 : 0;
+	Vector<uint8_t> bytes;
+	bytes.resize(bom_size + utf8.length());
+	uint8_t *write = bytes.ptrw();
+	if (p_bom) {
+		write[0] = 0xEF;
+		write[1] = 0xBB;
+		write[2] = 0xBF;
+		write += 3;
+	}
+	if (utf8.length() > 0) {
+		memcpy(write, utf8.get_data(), utf8.length());
+	}
+	return bytes;
 }
 
 String sha256_hex(const Vector<uint8_t> &p_bytes) {
@@ -151,6 +171,112 @@ bool file_exists(const String &p_absolute) {
 
 bool dir_exists(const String &p_absolute) {
 	return DirAccess::dir_exists_absolute(p_absolute);
+}
+
+String globalize_path_if_needed(const String &p_path) {
+	if (!p_path.contains("://")) {
+		return p_path;
+	}
+	ProjectSettings *settings = ProjectSettings::get_singleton();
+	if (settings == nullptr) {
+		return String();
+	}
+	return settings->globalize_path(p_path);
+}
+
+bool write_text_file_atomic(const String &p_path, const String &p_text, bool p_ensure_dir, String &r_error) {
+	const String dir_path = p_path.get_base_dir();
+	if (p_ensure_dir && !dir_path.is_empty()) {
+		const Error made = DirAccess::make_dir_recursive_absolute(dir_path);
+		if (made != OK && made != ERR_ALREADY_EXISTS) {
+			r_error = "cannot create " + dir_path;
+			return false;
+		}
+	}
+	const String base = p_path.get_file();
+	const String temp = base + ".tmp";
+	{
+		Ref<FileAccess> file = FileAccess::open(dir_path.path_join(temp), FileAccess::WRITE);
+		if (file.is_null()) {
+			r_error = "cannot open " + dir_path.path_join(temp) + " for writing";
+			return false;
+		}
+		file->store_string(p_text);
+		file->flush();
+	}
+	Ref<DirAccess> dir = DirAccess::open(dir_path);
+	if (dir.is_null()) {
+		r_error = "cannot open " + dir_path;
+		return false;
+	}
+	if (dir->file_exists(base) && dir->remove(base) != OK) {
+		r_error = "cannot replace " + p_path;
+		return false;
+	}
+	if (dir->rename(temp, base) != OK) {
+		dir->remove(temp);
+		r_error = "cannot replace " + p_path;
+		return false;
+	}
+	return true;
+}
+
+bool is_skipped_dir(const String &p_name) {
+	return p_name == ".git" || p_name == ".godot" || p_name == "dist" ||
+			p_name == "node_modules" || p_name == "__pycache__" || p_name == ".venv";
+}
+
+void collect_files_by_extension(const String &p_dir, const Vector<String> &p_extensions,
+		Vector<String> &r_out, int p_limit) {
+	if (int(r_out.size()) >= p_limit) {
+		return;
+	}
+	Ref<DirAccess> dir = DirAccess::open(p_dir);
+	if (dir.is_null()) {
+		return;
+	}
+	dir->list_dir_begin();
+	String entry = dir->get_next();
+	while (!entry.is_empty() && int(r_out.size()) < p_limit) {
+		if (entry.begins_with(".")) {
+			entry = dir->get_next();
+			continue;
+		}
+		const String full = p_dir.path_join(entry);
+		if (dir->current_is_dir()) {
+			collect_files_by_extension(full, p_extensions, r_out, p_limit);
+		} else {
+			const String extension = entry.get_extension().to_lower();
+			if (p_extensions.has(extension)) {
+				r_out.push_back(full);
+			}
+		}
+		entry = dir->get_next();
+	}
+	dir->list_dir_end();
+}
+
+bool matches_pattern(const Vector<String> &p_patterns, const String &p_relative) {
+	for (int i = 0; i < p_patterns.size(); i++) {
+		String pattern = p_patterns[i];
+		if (pattern.begins_with("**/")) {
+			pattern = pattern.substr(3);
+		}
+		if (p_relative.match(pattern) || p_relative.get_file().match(pattern)) {
+			return true;
+		}
+	}
+	return false;
+}
+
+bool is_selected(const String &p_relative, const Vector<String> &p_include, const Vector<String> &p_exclude) {
+	if (!p_include.is_empty() && !matches_pattern(p_include, p_relative)) {
+		return false;
+	}
+	if (!p_exclude.is_empty() && matches_pattern(p_exclude, p_relative)) {
+		return false;
+	}
+	return true;
 }
 
 bool remove_file(const String &p_absolute, String &r_code, String &r_message) {

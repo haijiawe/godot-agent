@@ -1,5 +1,6 @@
 #include "resource/resource_store.h"
 
+#include "core/session_store_util.h"
 #include "core/object/class_db.h"
 #include "core/object/object.h"
 
@@ -126,16 +127,7 @@ bool ResourceStore::release(int p_handle, const String &p_session) {
 }
 
 int ResourceStore::release_session(const String &p_session) {
-	Vector<uint64_t> doomed;
-	for (const KeyValue<uint64_t, Entry *> &kv : entries) {
-		Entry *entry = kv.value;
-		if (entry != nullptr && entry->sessions.has(p_session)) {
-			entry->sessions.erase(p_session);
-			if (entry->sessions.is_empty()) {
-				doomed.push_back(kv.key);
-			}
-		}
-	}
+	const Vector<uint64_t> doomed = detach_session_entries(entries, p_session);
 	for (const uint64_t handle : doomed) {
 		_erase_entry(handle);
 	}

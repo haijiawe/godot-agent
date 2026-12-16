@@ -10,6 +10,7 @@
 #include "scene/audio/audio_stream_player.h"
 #include "scene/main/node.h"
 #include "scene/resources/audio/audio_stream.h"
+#include "scene/scene_node_util.h"
 
 namespace agent {
 
@@ -25,43 +26,6 @@ struct AudioPlayerRef {
 	AudioStreamPlayer3D *player_3d = nullptr;
 };
 
-static String player_logical_path(Node *p_root, Node *p_node) {
-	if (p_root == nullptr || p_node == nullptr) {
-		return String();
-	}
-	const String root_logical = "/root/" + String(p_root->get_name());
-	if (p_node == p_root) {
-		return root_logical;
-	}
-	const String relative = String(p_root->get_path_to(p_node));
-	return relative.is_empty() ? root_logical : root_logical + "/" + relative;
-}
-
-static Node *resolve_scene_node(Node *p_root, const String &p_path) {
-	if (p_root == nullptr) {
-		return nullptr;
-	}
-	String path = p_path.strip_edges();
-	const String root_logical = "/root/" + String(p_root->get_name());
-	if (path.is_empty() || path == "." || path == String(p_root->get_name()) || path == root_logical) {
-		return p_root;
-	}
-	const String root_abs = String(p_root->get_path());
-	if (path.begins_with(root_abs + "/")) {
-		path = path.substr(root_abs.length() + 1);
-	} else if (path.begins_with(root_logical + "/")) {
-		path = path.substr(root_logical.length() + 1);
-	} else if (path.begins_with("/")) {
-		return nullptr;
-	}
-	while (path.begins_with("/")) {
-		path = path.substr(1);
-	}
-	if (path.is_empty()) {
-		return p_root;
-	}
-	return p_root->get_node_or_null(NodePath(path));
-}
 
 static Ref<AudioStream> player_stream(const AudioPlayerRef &p_ref) {
 	if (p_ref.player != nullptr) {
@@ -156,7 +120,7 @@ static String player_bus(const AudioPlayerRef &p_ref) {
 
 static Dictionary player_snapshot(Node *p_root, const AudioPlayerRef &p_ref) {
 	Dictionary data;
-	data["node"] = player_logical_path(p_root, p_ref.node);
+	data["node"] = scene_node_logical_path(p_root, p_ref.node);
 	data["class"] = p_ref.node != nullptr ? String(p_ref.node->get_class()) : String();
 	const Ref<AudioStream> stream = player_stream(p_ref);
 	data["stream"] = stream.is_valid() ? stream->get_path() : String();
@@ -233,7 +197,7 @@ static bool parse_audio_player(ToolContext &p_ctx, AudioPlayerRef &r_ref, Node *
 		return false;
 	}
 	const String path = String(p_ctx.args["node"]);
-	Node *node = resolve_scene_node(r_root, path);
+	Node *node = resolve_scene_node_path(r_root, path);
 	if (node == nullptr) {
 		Dictionary data;
 		data["path"] = path;
@@ -248,7 +212,7 @@ static bool parse_audio_player(ToolContext &p_ctx, AudioPlayerRef &r_ref, Node *
 	r_ref.player_3d = Object::cast_to<AudioStreamPlayer3D>(node);
 	if (r_ref.player == nullptr && r_ref.player_2d == nullptr && r_ref.player_3d == nullptr) {
 		Dictionary data;
-		data["path"] = player_logical_path(r_root, node);
+		data["path"] = scene_node_logical_path(r_root, node);
 		data["expected"] = "AudioStreamPlayer, AudioStreamPlayer2D or AudioStreamPlayer3D";
 		data["got"] = node->get_class();
 		r_failure = playback_failure("invalid_params", "node is not an audio stream player", data);
@@ -340,7 +304,7 @@ ToolResult tool_audio_playback(ToolContext &p_ctx) {
 	}
 	if ((action == "play" || action == "seek") && player_stream(ref).is_null()) {
 		Dictionary data;
-		data["node"] = player_logical_path(root, ref.node);
+		data["node"] = scene_node_logical_path(root, ref.node);
 		data["fix"] = "assign an AudioStream to the player before starting playback";
 		return playback_failure("precondition_failed", "the audio player has no stream", data);
 	}

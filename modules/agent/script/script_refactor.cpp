@@ -3,6 +3,7 @@
 #include "agent_host.h"
 #include "core/io/dir_access.h"
 #include "core/io/file_access.h"
+#include "workspace/editor_file_sync.h"
 
 namespace agent {
 
@@ -248,16 +249,36 @@ String replace_symbol(const String &p_text, const String &p_old, const String &p
 	return out;
 }
 
-bool write_text_file(const String &p_absolute, const String &p_text, String &r_code, String &r_message) {
-	Ref<FileAccess> file = FileAccess::open(p_absolute, FileAccess::WRITE);
-	if (file.is_null()) {
-		r_code = "write_failed";
-		r_message = "cannot open file for writing";
-		return false;
+enum class RefactorReadStatus {
+	Ok,
+	TooLarge,
+	ReadFailed,
+};
+
+RefactorReadStatus read_refactor_script_source(const String &p_logical, const String &p_absolute, String &r_text) {
+	String editor_text;
+	bool editor_unsaved = false;
+	if (read_open_script_text(p_logical, editor_text, editor_unsaved)) {
+		if (editor_text.to_utf8_buffer().size() > REFACTOR_MAX_FILE_BYTES) {
+			return RefactorReadStatus::TooLarge;
+		}
+		r_text = editor_text;
+		return RefactorReadStatus::Ok;
 	}
-	file->store_string(p_text);
-	file->close();
-	return true;
+	const int64_t size = FileAccess::get_size(p_absolute);
+	if (size < 0 || size > REFACTOR_MAX_FILE_BYTES) {
+		return RefactorReadStatus::TooLarge;
+	}
+	r_text = FileAccess::get_file_as_string(p_absolute);
+	if (r_text.is_empty() && size > 0) {
+		return RefactorReadStatus::ReadFailed;
+	}
+	return RefactorReadStatus::Ok;
+}
+
+bool write_text_file(const String &p_logical, const String &p_absolute, const String &p_text, String &r_code, String &r_message) {
+	bool via_editor = false;
+	return write_script_text_file(p_logical, p_absolute, p_text, false, via_editor, r_code, r_message);
 }
 
 void scan_triple_quote_state(const String &p_line, char32_t &r_state) {
@@ -379,12 +400,8 @@ ToolResult tool_script_rename_symbol(ToolContext &p_ctx) {
 		if (skip) {
 			continue;
 		}
-		const int64_t size = FileAccess::get_size(absolute);
-		if (size < 0 || size > REFACTOR_MAX_FILE_BYTES) {
-			continue;
-		}
-		const String text = FileAccess::get_file_as_string(absolute);
-		if (text.is_empty() && size > 0) {
+		String text;
+		if (read_refactor_script_source(logical, absolute, text) != RefactorReadStatus::Ok) {
 			continue;
 		}
 		Array hits;
@@ -433,11 +450,11 @@ ToolResult tool_script_rename_symbol(ToolContext &p_ctx) {
 	for (int i = 0; i < edits.size(); i++) {
 		String code;
 		String message;
-		if (!write_text_file(edits[i].absolute, edits[i].after, code, message)) {
+		if (!write_text_file(edits[i].logical, edits[i].absolute, edits[i].after, code, message)) {
 			for (int j = written.size() - 1; j >= 0; j--) {
 				String ignored_code;
 				String ignored_message;
-				write_text_file(written[j].absolute, written[j].before, ignored_code, ignored_message);
+				write_text_file(written[j].logical, written[j].absolute, written[j].before, ignored_code, ignored_message);
 			}
 			Dictionary fail;
 			fail["path"] = edits[i].logical;
@@ -487,15 +504,16 @@ ToolResult tool_script_format(ToolContext &p_ctx) {
 			data["path"] = given;
 			return refactor_failure("not_found", "script file does not exist", data);
 		}
-		const int64_t size = FileAccess::get_size(resolved.absolute);
-		if (size < 0 || size > REFACTOR_MAX_FILE_BYTES) {
+		const String logical = "res://" + relative_to_root(root, resolved.absolute);
+		String before;
+		const RefactorReadStatus read_status = read_refactor_script_source(logical, resolved.absolute, before);
+		if (read_status == RefactorReadStatus::TooLarge) {
 			Dictionary data;
 			data["path"] = given;
 			data["max_bytes"] = REFACTOR_MAX_FILE_BYTES;
 			return refactor_failure("too_large", "script file is too large to format", data);
 		}
-		const String before = FileAccess::get_file_as_string(resolved.absolute);
-		if (before.is_empty() && size > 0) {
+		if (read_status == RefactorReadStatus::ReadFailed) {
 			Dictionary data;
 			data["path"] = given;
 			return refactor_failure("read_failed", "cannot read script file", data);
@@ -505,7 +523,7 @@ ToolResult tool_script_format(ToolContext &p_ctx) {
 		const String after = normalize_gd_whitespace(before, file_trailing, file_blank);
 		FileEdit edit;
 		edit.absolute = resolved.absolute;
-		edit.logical = "res://" + relative_to_root(root, resolved.absolute);
+		edit.logical = logical;
 		edit.before = before;
 		edit.after = after;
 		Dictionary item;
@@ -544,11 +562,11 @@ ToolResult tool_script_format(ToolContext &p_ctx) {
 	for (int i = 0; i < edits.size(); i++) {
 		String code;
 		String message;
-		if (!write_text_file(edits[i].absolute, edits[i].after, code, message)) {
+		if (!write_text_file(edits[i].logical, edits[i].absolute, edits[i].after, code, message)) {
 			for (int j = i - 1; j >= 0; j--) {
 				String ignored_code;
 				String ignored_message;
-				write_text_file(edits[j].absolute, edits[j].before, ignored_code, ignored_message);
+				write_text_file(edits[j].logical, edits[j].absolute, edits[j].before, ignored_code, ignored_message);
 			}
 			Dictionary fail;
 			fail["path"] = edits[i].logical;

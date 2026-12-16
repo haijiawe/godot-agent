@@ -117,6 +117,7 @@ public:
 
 private:
 	void _clear_state();
+	void _reset_turn_tool_state();
 	void _journal(const String &p_type, const Dictionary &p_data = Dictionary());
 	// The goal driver: after a turn closes, append the next round and start it,
 	// or record why the goal stopped. Returns true when a round was opened.

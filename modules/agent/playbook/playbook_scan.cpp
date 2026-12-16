@@ -1,11 +1,11 @@
 #include "playbook/playbook_scan.h"
 
-#include "core/config/project_settings.h"
 #include "core/io/dir_access.h"
 #include "core/io/file_access.h"
 #include "core/templates/hash_map.h"
 #include "core/templates/hash_set.h"
 #include "skill/skill_scan.h"
+#include "workspace/workspace_util.h"
 
 namespace agent {
 
@@ -30,17 +30,6 @@ bool _allowed_key(const String &p_key) {
 
 // `user://…`/`res://…` reach the filesystem only after globalization; plain
 // absolute paths are returned untouched.
-String _absolute(const String &p_path) {
-	if (!p_path.contains("://")) {
-		return p_path;
-	}
-	ProjectSettings *settings = ProjectSettings::get_singleton();
-	if (settings == nullptr) {
-		return String();
-	}
-	return settings->globalize_path(p_path);
-}
-
 bool _valid_slug(const String &p_slug, String &r_reason) {
 	if (p_slug.is_empty()) {
 		r_reason = "name is empty";
@@ -307,7 +296,7 @@ PlaybookScan scan_playbooks(const Vector<String> &p_roots) {
 		if (root.strip_edges().is_empty()) {
 			continue;
 		}
-		const String absolute = _absolute(root);
+		const String absolute = workspace_util::globalize_path_if_needed(root);
 		if (absolute.is_empty() || !DirAccess::dir_exists_absolute(absolute)) {
 			// A project that never configured playbooks is a normal project.
 			continue;

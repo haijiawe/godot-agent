@@ -5,6 +5,8 @@
 #include "core/variant/dictionary.h"
 #include "engine/engine_object_store.h"
 
+class Node;
+
 namespace agent {
 
 class AgentHost;
@@ -18,6 +20,8 @@ class GameObjectService {
 
 	String _session() const { return "game"; }
 	Object *_resolve(int p_handle, Dictionary &r_data, String &r_code, String &r_message);
+	bool _resolve_node_arg(const Dictionary &p_args, Node *p_root, const String &p_action, Node *&r_node,
+			Dictionary &r_data, String &r_code, String &r_message);
 	Dictionary _describe(Object *p_object, int p_handle, const Array &p_names, int p_limit);
 	Dictionary _object_value(Object *p_object, int &r_handles);
 	Variant _value(const Variant &p_value, bool p_handle_objects, int p_depth, int &r_handles, bool &r_truncated);

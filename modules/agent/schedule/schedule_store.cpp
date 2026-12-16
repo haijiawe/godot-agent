@@ -1,6 +1,7 @@
 #include "schedule/schedule_store.h"
 
 #include "core/crypto/crypto.h"
+#include "workspace/workspace_util.h"
 #include "core/io/dir_access.h"
 #include "core/io/file_access.h"
 #include "core/io/json.h"
@@ -185,46 +186,7 @@ bool ScheduleStore::save(const Vector<ScheduleTask> &p_tasks, String &r_error) c
 	String text = JSON::stringify(root, "\t");
 	text += "\n";
 
-	const String dir_path = path.get_base_dir();
-	if (!dir_path.is_empty()) {
-		const Error made = DirAccess::make_dir_recursive_absolute(dir_path);
-		if (made != OK && made != ERR_ALREADY_EXISTS) {
-			r_error = "cannot create " + dir_path;
-			return false;
-		}
-	}
-	// Write a neighbour and rename over the target: a process that dies mid-write
-	// leaves the previous list intact rather than a truncated one.
-	const String base = path.get_file();
-	const String temp = base + ".tmp";
-	{
-		Ref<FileAccess> file = FileAccess::open(dir_path.path_join(temp), FileAccess::WRITE);
-		if (file.is_null()) {
-			r_error = "cannot open " + dir_path.path_join(temp) + " for writing";
-			return false;
-		}
-		file->store_string(text);
-		file->flush();
-	}
-	Ref<DirAccess> dir = DirAccess::open(dir_path);
-	if (dir.is_null()) {
-		r_error = "cannot open " + dir_path;
-		return false;
-	}
-	if (dir->file_exists(base)) {
-		const Error removed = dir->remove(base);
-		if (removed != OK) {
-			r_error = "cannot replace " + path;
-			return false;
-		}
-	}
-	const Error renamed = dir->rename(temp, base);
-	if (renamed != OK) {
-		dir->remove(temp);
-		r_error = "cannot replace " + path;
-		return false;
-	}
-	return true;
+	return workspace_util::write_text_file_atomic(path, text, true, r_error);
 }
 
 bool ScheduleStore::add(const ScheduleTask &p_task, String &r_error) const {

@@ -3,6 +3,7 @@
 #include <climits>
 
 #include "agent_host.h"
+#include "core/object_inspect_util.h"
 #include "scene/scene_batch_tools.h"
 #include "core/config/engine.h"
 #include "core/errors.h"
@@ -336,22 +337,6 @@ static bool to_int(const Variant &p_value, int &r_out) {
 	return true;
 }
 
-static bool array_numbers(const Variant &p_value, int p_count, double *r_values) {
-	if (p_value.get_type() != Variant::ARRAY) {
-		return false;
-	}
-	const Array values = p_value;
-	if (values.size() != p_count) {
-		return false;
-	}
-	for (int i = 0; i < p_count; i++) {
-		if (!to_double(values[i], r_values[i])) {
-			return false;
-		}
-	}
-	return true;
-}
-
 static bool coerce_scene_value(const Variant &p_value, const PropertyInfo &p_info, ResourceStore &p_store,
 		const String &p_session, Variant &r_out, String &r_expected) {
 	r_expected = Variant::get_type_name(p_info.type);
@@ -362,120 +347,7 @@ static bool coerce_scene_value(const Variant &p_value, const PropertyInfo &p_inf
 		}
 		return false;
 	}
-	switch (p_info.type) {
-		case Variant::NIL:
-			r_out = p_value;
-			return true;
-		case Variant::BOOL:
-			if (p_value.get_type() == Variant::BOOL) {
-				r_out = p_value;
-				return true;
-			}
-			return false;
-		case Variant::INT: {
-			double d = 0.0;
-			if (!to_double(p_value, d) || d != Math::floor(d) || d < -9223372036854775808.0 || d > 9223372036854775807.0) {
-				return false;
-			}
-			r_out = int64_t(d);
-			return true;
-		}
-		case Variant::FLOAT: {
-			double d = 0.0;
-			if (!to_double(p_value, d)) {
-				return false;
-			}
-			r_out = d;
-			return true;
-		}
-		case Variant::STRING:
-			if (p_value.get_type() == Variant::STRING) {
-				r_out = p_value;
-				return true;
-			}
-			return false;
-		case Variant::STRING_NAME:
-			if (p_value.get_type() == Variant::STRING || p_value.get_type() == Variant::STRING_NAME) {
-				r_out = StringName(String(p_value));
-				return true;
-			}
-			return false;
-		case Variant::NODE_PATH:
-			if (p_value.get_type() == Variant::STRING || p_value.get_type() == Variant::NODE_PATH) {
-				r_out = NodePath(String(p_value));
-				return true;
-			}
-			return false;
-		case Variant::VECTOR2: {
-			double v[2];
-			if (!array_numbers(p_value, 2, v)) {
-				return false;
-			}
-			r_out = Vector2((float)v[0], (float)v[1]);
-			return true;
-		}
-		case Variant::VECTOR2I: {
-			double v[2];
-			if (!array_numbers(p_value, 2, v) || v[0] != Math::floor(v[0]) || v[1] != Math::floor(v[1])) {
-				return false;
-			}
-			r_out = Vector2i((int)v[0], (int)v[1]);
-			return true;
-		}
-		case Variant::VECTOR3: {
-			double v[3];
-			if (!array_numbers(p_value, 3, v)) {
-				return false;
-			}
-			r_out = Vector3((float)v[0], (float)v[1], (float)v[2]);
-			return true;
-		}
-		case Variant::VECTOR3I: {
-			double v[3];
-			if (!array_numbers(p_value, 3, v) || v[0] != Math::floor(v[0]) || v[1] != Math::floor(v[1]) || v[2] != Math::floor(v[2])) {
-				return false;
-			}
-			r_out = Vector3i((int)v[0], (int)v[1], (int)v[2]);
-			return true;
-		}
-		case Variant::COLOR: {
-			if (p_value.get_type() == Variant::STRING) {
-				const String text = p_value;
-				if (!Color::html_is_valid(text)) {
-					return false;
-				}
-				r_out = Color::html(text);
-				return true;
-			}
-			double v[4] = { 1.0, 1.0, 1.0, 1.0 };
-			if (p_value.get_type() != Variant::ARRAY) {
-				return false;
-			}
-			const Array values = p_value;
-			if (values.size() != 3 && values.size() != 4) {
-				return false;
-			}
-			for (int i = 0; i < values.size(); i++) {
-				if (!to_double(values[i], v[i])) {
-					return false;
-				}
-			}
-			r_out = Color((float)v[0], (float)v[1], (float)v[2], (float)v[3]);
-			return true;
-		}
-		case Variant::ARRAY:
-			if (p_value.get_type() == Variant::ARRAY) {
-				r_out = p_value;
-				return true;
-			}
-			return false;
-		case Variant::DICTIONARY:
-			if (p_value.get_type() == Variant::DICTIONARY) {
-				r_out = p_value;
-				return true;
-			}
-			return false;
-		case Variant::OBJECT: {
+if (p_info.type == Variant::OBJECT) {
 			if (p_info.hint == PROPERTY_HINT_RESOURCE_TYPE && !p_info.hint_string.is_empty()) {
 				r_expected = p_info.hint_string;
 			} else {
@@ -487,19 +359,9 @@ static bool coerce_scene_value(const Variant &p_value, const PropertyInfo &p_inf
 				if (resource == nullptr) {
 					return false;
 				}
-				if (p_info.hint == PROPERTY_HINT_RESOURCE_TYPE && !p_info.hint_string.is_empty()) {
-					const PackedStringArray types = p_info.hint_string.split(",", false);
-					bool matches = types.is_empty();
-					for (int i = 0; i < types.size(); i++) {
-						if (resource->is_class(types[i].strip_edges())) {
-							matches = true;
-							break;
-						}
-					}
-					if (!matches) {
-						r_expected = p_info.hint_string;
-						return false;
-					}
+				if (!resource_value::resource_type_matches(resource, p_info)) {
+					r_expected = p_info.hint_string;
+					return false;
 				}
 				r_out = Variant(object);
 				return true;
@@ -525,19 +387,9 @@ static bool coerce_scene_value(const Variant &p_value, const PropertyInfo &p_inf
 					r_expected = vformat(TTR("%s could not be loaded"), path);
 					return false;
 				}
-				if (p_info.hint == PROPERTY_HINT_RESOURCE_TYPE && !p_info.hint_string.is_empty()) {
-					const PackedStringArray types = p_info.hint_string.split(",", false);
-					bool matches = types.is_empty();
-					for (int i = 0; i < types.size(); i++) {
-						if (loaded->is_class(types[i].strip_edges())) {
-							matches = true;
-							break;
-						}
-					}
-					if (!matches) {
-						r_expected = vformat(TTR("%s is of type %s, but this property expects %s"), path, loaded->get_class(), p_info.hint_string);
-						return false;
-					}
+				if (!resource_value::resource_type_matches(loaded.ptr(), p_info)) {
+					r_expected = vformat(TTR("%s is of type %s, but this property expects %s"), path, loaded->get_class(), p_info.hint_string);
+					return false;
 				}
 				r_out = Variant(loaded);
 				return true;
@@ -561,46 +413,16 @@ static bool coerce_scene_value(const Variant &p_value, const PropertyInfo &p_inf
 				r_expected = status == ResourceHandleStatus::STALE ? "live resource handle (stale)" : "live resource handle (unknown)";
 				return false;
 			}
-			if (p_info.hint == PROPERTY_HINT_RESOURCE_TYPE && !p_info.hint_string.is_empty()) {
-				const PackedStringArray types = p_info.hint_string.split(",", false);
-				bool matches = types.is_empty();
-				for (int i = 0; i < types.size(); i++) {
-					if (resource->is_class(types[i].strip_edges())) {
-						matches = true;
-						break;
-					}
-				}
-				if (!matches) {
-					r_expected = p_info.hint_string;
-					return false;
-				}
+			if (!resource_value::resource_type_matches(resource, p_info)) {
+				r_expected = p_info.hint_string;
+				return false;
 			}
 			r_out = Variant(resource);
 			return true;
 		}
-		default:
-			if (p_value.get_type() == p_info.type) {
-				r_out = p_value;
-				return true;
-			}
-			return false;
-	}
+	return resource_value::coerce_primitive(p_value, p_info.type, r_out);
 }
 
-static bool find_property(Node *p_node, const String &p_name, PropertyInfo &r_info) {
-	List<PropertyInfo> properties;
-	p_node->get_property_list(&properties);
-	for (const PropertyInfo &pi : properties) {
-		if ((pi.usage & PROPERTY_USAGE_CATEGORY) || (pi.usage & PROPERTY_USAGE_GROUP)) {
-			continue;
-		}
-		if (String(pi.name) == p_name) {
-			r_info = pi;
-			return true;
-		}
-	}
-	return false;
-}
 
 static bool validate_properties(Node *p_node, const Dictionary &p_properties, Dictionary &r_values, Dictionary &r_old, bool p_apply,
 		ResourceStore &p_store, const String &p_session,
@@ -609,7 +431,7 @@ static bool validate_properties(Node *p_node, const Dictionary &p_properties, Di
 	for (int i = 0; i < keys.size(); i++) {
 		const String name = keys[i];
 		PropertyInfo info;
-		if (!find_property(p_node, name, info)) {
+		if (!find_object_property(p_node, name, info)) {
 			r_property = name;
 			r_expected = "known property";
 			r_got = name;

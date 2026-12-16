@@ -1,4 +1,5 @@
 #include "chat_store.h"
+#include "llm/message_content_util.h"
 
 #include "core/config/project_settings.h"
 #include "core/crypto/crypto_core.h"
@@ -397,22 +398,7 @@ String ChatStore::_title_from_messages(const Array &p_messages) {
 		if (_role_of(message) != "user") {
 			continue;
 		}
-		String text;
-		const Variant content = message.get("content", Variant());
-		if (content.get_type() == Variant::STRING) {
-			text = String(content);
-		} else if (content.get_type() == Variant::ARRAY) {
-			const Array parts = content;
-			for (int p = 0; p < parts.size(); p++) {
-				if (parts[p].get_type() != Variant::DICTIONARY) {
-					continue;
-				}
-				const Dictionary part = parts[p];
-				if (String(part.get("type", "")) == "text") {
-					text += String(part.get("text", ""));
-				}
-			}
-		}
+		String text = message_content_text(message.get("content", Variant()), String());
 		text = text.strip_edges().replace("\r", " ").replace("\n", " ");
 		if (text.is_empty()) {
 			return TTR("New Chat");

@@ -161,6 +161,24 @@ bool _small_set_has(const Vector<int> &p_set, int p_value) {
 	return false;
 }
 
+
+void _emit_month_window(int p_year, int p_month, const ScheduleRule &p_rule, const Anchor &p_anchor,
+		Vector<int64_t> &r_out) {
+	const int last = _days_in_month(p_year, p_month);
+	Vector<int> hours;
+	Vector<int> minutes;
+	_hour_minute_sets(p_rule, p_anchor, hours, minutes);
+	if (p_rule.by_day.is_empty()) {
+		_emit_day(_days_from_civil(p_year, p_month, MIN(p_anchor.day_of_month, last)), hours, minutes, r_out);
+		return;
+	}
+	for (int day = 1; day <= last; day++) {
+		if (_by_day_has(p_rule, _weekday_from_days(_days_from_civil(p_year, p_month, day)))) {
+			_emit_day(_days_from_civil(p_year, p_month, day), hours, minutes, r_out);
+		}
+	}
+}
+
 // The candidate instants one `FREQ` period contributes, already filtered by the
 // BY* parts and in the order the series will emit them.
 void _period_candidates(const ScheduleRule &p_rule, const Anchor &p_anchor, int64_t p_start_ms, int p_index, Vector<int64_t> &r_out) {
@@ -217,19 +235,7 @@ void _period_candidates(const ScheduleRule &p_rule, const Anchor &p_anchor, int6
 			if (year < 1 || year > 9999) {
 				return;
 			}
-			const int last = _days_in_month(year, month);
-			Vector<int> hours;
-			Vector<int> minutes;
-			_hour_minute_sets(p_rule, p_anchor, hours, minutes);
-			if (p_rule.by_day.is_empty()) {
-				_emit_day(_days_from_civil(year, month, MIN(p_anchor.day_of_month, last)), hours, minutes, r_out);
-				return;
-			}
-			for (int day = 1; day <= last; day++) {
-				if (_by_day_has(p_rule, _weekday_from_days(_days_from_civil(year, month, day)))) {
-					_emit_day(_days_from_civil(year, month, day), hours, minutes, r_out);
-				}
-			}
+			_emit_month_window(year, month, p_rule, p_anchor, r_out);
 			return;
 		}
 		case ScheduleFreq::YEARLY: {
@@ -238,19 +244,7 @@ void _period_candidates(const ScheduleRule &p_rule, const Anchor &p_anchor, int6
 				return;
 			}
 			const int month = p_anchor.month;
-			const int last = _days_in_month(year, month);
-			Vector<int> hours;
-			Vector<int> minutes;
-			_hour_minute_sets(p_rule, p_anchor, hours, minutes);
-			if (p_rule.by_day.is_empty()) {
-				_emit_day(_days_from_civil(year, month, MIN(p_anchor.day_of_month, last)), hours, minutes, r_out);
-				return;
-			}
-			for (int day = 1; day <= last; day++) {
-				if (_by_day_has(p_rule, _weekday_from_days(_days_from_civil(year, month, day)))) {
-					_emit_day(_days_from_civil(year, month, day), hours, minutes, r_out);
-				}
-			}
+			_emit_month_window(year, month, p_rule, p_anchor, r_out);
 			return;
 		}
 	}

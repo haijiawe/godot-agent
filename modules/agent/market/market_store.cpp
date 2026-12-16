@@ -1,6 +1,7 @@
 #include "market/market_store.h"
 
 #include "core/io/dir_access.h"
+#include "workspace/workspace_util.h"
 #include "core/io/file_access.h"
 #include "core/io/json.h"
 
@@ -112,33 +113,7 @@ bool MarketStore::save(const Vector<MarketInstalled> &p_rows, String &r_error) c
 	String text = JSON::stringify(root, "\t");
 	text += "\n";
 
-	const String dir_path = path.get_base_dir();
-	const String base = path.get_file();
-	const String temp = base + ".tmp";
-	{
-		Ref<FileAccess> file = FileAccess::open(dir_path.path_join(temp), FileAccess::WRITE);
-		if (file.is_null()) {
-			r_error = "cannot open " + dir_path.path_join(temp) + " for writing";
-			return false;
-		}
-		file->store_string(text);
-		file->flush();
-	}
-	Ref<DirAccess> dir = DirAccess::open(dir_path);
-	if (dir.is_null()) {
-		r_error = "cannot open " + dir_path;
-		return false;
-	}
-	if (dir->file_exists(base) && dir->remove(base) != OK) {
-		r_error = "cannot replace " + path;
-		return false;
-	}
-	if (dir->rename(temp, base) != OK) {
-		dir->remove(temp);
-		r_error = "cannot replace " + path;
-		return false;
-	}
-	return true;
+	return workspace_util::write_text_file_atomic(path, text, false, r_error);
 }
 
 bool MarketStore::get(const String &p_id, MarketInstalled &r_row, bool &r_found, String &r_error) const {

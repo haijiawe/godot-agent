@@ -1,6 +1,7 @@
 #include "scene/scene_validate.h"
 
 #include "agent_host.h"
+#include "workspace/workspace_util.h"
 #include "core/io/dir_access.h"
 #include "core/io/file_access.h"
 #include "core/string/ustring.h"
@@ -81,29 +82,9 @@ bool read_project_text(AgentHost *p_host, const String &p_session_id, const Stri
 }
 
 void collect_files(const String &p_dir, const String &p_extension, Vector<String> &r_out, int p_limit) {
-	if (int(r_out.size()) >= p_limit) {
-		return;
-	}
-	Ref<DirAccess> dir = DirAccess::open(p_dir);
-	if (dir.is_null()) {
-		return;
-	}
-	dir->list_dir_begin();
-	String entry = dir->get_next();
-	while (!entry.is_empty() && int(r_out.size()) < p_limit) {
-		if (entry.begins_with(".")) {
-			entry = dir->get_next();
-			continue;
-		}
-		const String full = p_dir.path_join(entry);
-		if (dir->current_is_dir()) {
-			collect_files(full, p_extension, r_out, p_limit);
-		} else if (entry.get_extension().to_lower() == p_extension) {
-			r_out.push_back(full);
-		}
-		entry = dir->get_next();
-	}
-	dir->list_dir_end();
+	Vector<String> extensions;
+	extensions.push_back(p_extension.to_lower());
+	workspace_util::collect_files_by_extension(p_dir, extensions, r_out, p_limit);
 }
 
 bool attribute(const String &p_header, const String &p_key, String &r_value) {

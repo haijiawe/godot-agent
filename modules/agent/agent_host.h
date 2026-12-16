@@ -33,6 +33,8 @@ class RuntimeManager;
 class AgentDock;
 class ExternalServer;
 
+String team_name_for_preset(const String &p_preset);
+
 class AgentHost : public Object {
 	GDCLASS(AgentHost, Object);
 
@@ -291,6 +293,7 @@ class AgentHost : public Object {
 	uint64_t last_schedule_tick_ms = 0;
 	void _load_llm_settings();
 	void _deferred_load_llm_settings();
+	void _configure_llm_agents_for_route(const String &p_route, const Dictionary &p_options);
 	void _load_team_policy();
 	void _poll_subagents();
 	void _poll_one_subagent(Subagent *p_sub);
@@ -305,11 +308,13 @@ class AgentHost : public Object {
 	String _new_team_task_id();
 	int _cancel_queued_team_tasks(const String &p_chat_id, const String &p_reason, const String &p_task_id = String());
 	Dictionary _team_state_for_chat(const String &p_chat_id) const;
+	bool _validate_team_lead_request(const String &p_parent_chat, const Dictionary &p_roster, const String &p_action, Array &r_parent_roles, Dictionary &r_failure);
 	void _record_team_task_started(const String &p_chat_id, const Dictionary &p_child);
 	void _record_team_task_finished(const Subagent *p_sub);
 	Array _team_history_for_chat(const String &p_chat_id) const;
 	void _resume_deferred_team_writes();
 	void _absorb_subagent_usage(Subagent *p_sub);
+	void _finish_cancelled_subagent(Subagent *p_sub, const String &p_reason);
 	void _cancel_subagents_for_chat(const String &p_chat_id, const String &p_reason);
 	void _destroy_subagent(const String &p_child_id);
 	Subagent *_find_subagent(const String &p_child_id) const;
@@ -330,6 +335,7 @@ class AgentHost : public Object {
 	void _destroy_session(AgentSession *p_session);
 	LlmAgent *_llm_for_chat(const String &p_chat_id, bool p_create = true);
 	LlmAgent *_llm_for_chat(const String &p_chat_id) const;
+	bool _acquire_idle_chat_agent(const String &p_chat_id, const String &p_busy_action, LlmAgent *&r_agent, Dictionary &r_failure);
 	bool _chat_exists(const String &p_chat_id) const;
 	void _ensure_active_llm();
 	void _destroy_llm_agent(const String &p_chat_id);

@@ -29720,14 +29720,101 @@ msgstr "极高"
 msgid "Ask again with the same prompt"
 msgstr "用相同的提示再次请求"
 
-msgid "Layout: Top Tabs"
-msgstr "布局：顶部页签"
+msgid "Locate the changed files in the editor"
+msgstr "在编辑器中定位改动的文件"
 
-msgid "Layout: Bottom Bar"
-msgstr "布局：底部切换条"
+msgid "Current edited scene; click to locate in the editor"
+msgstr "当前编辑的场景；点击在编辑器中定位"
 
-msgid "Layout: Icon Rail"
-msgstr "布局：左侧图标轨"
+msgid "Node selected in the scene tree; click to locate in the editor"
+msgstr "场景树中选中的节点；点击在编辑器中定位"
 
-msgid "Layout: Text Sidebar"
-msgstr "布局：左侧文字栏"
+msgid "File open in the script editor; click to locate in the editor"
+msgstr "脚本编辑器中打开的文件；点击在编辑器中定位"
+
+msgid "Located the current scene in the editor"
+msgstr "已在编辑器中定位当前场景"
+
+msgid "Located the selected node in the editor"
+msgstr "已在编辑器中定位选中节点"
+
+msgid "Located the current script in the editor"
+msgstr "已在编辑器中定位当前脚本"
+
+msgid "Located the changed file in the editor"
+msgstr "已在编辑器中定位改动的文件"
+
+msgid "No changed files to locate in the editor yet."
+msgstr "暂无可定位的改动文件。"
+
+msgid "Remove from context"
+msgstr "从上下文移除"
+
+msgid "Add or remove editor context"
+msgstr "添加或移除编辑器上下文"
+
+msgid "No attached context"
+msgstr "未附加编辑器上下文"
+
+msgid "Selection %s"
+msgstr "选中 %s"
+
+msgid "Script %s"
+msgstr "脚本 %s"
+
+msgid "Scene %s"
+msgstr "场景 %s"
+
+msgid "Open the team drawer for this task"
+msgstr "在团队抽屉中查看该任务"
+
+msgid "Open the team drawer for recent activity"
+msgstr "在团队抽屉中查看最近活动"
+
+msgid "View Changes"
+msgstr "查看改动"
+
+msgid "View Output"
+msgstr "查看输出"
+
+msgid "Run Again"
+msgstr "重新运行"
+
+msgid "Rerun the last request"
+msgstr "重新运行上一条请求"
+
+msgid "Open the editor's Output panel"
+msgstr "打开编辑器底部的输出面板"
+
+msgid "Opened the editor's %s panel."
+msgstr "已打开编辑器底部的 %s 面板。"
+
+msgid "The editor's %s panel is not available."
+msgstr "编辑器底部的 %s 面板不可用。"
+
+msgid "Labels"
+msgstr "标注"
+
+msgid "Region Labels"
+msgstr "区域标注"
+
+msgid "Show region labels"
+msgstr "显示区域边界标注"
+
+msgid "Hide region labels"
+msgstr "隐藏区域边界标注"
+
+msgid "Drag to resize the Agent dock (360-520px). Double-click to reset."
+msgstr "拖动调整右侧栏宽度（360–520px），双击复位"
+
+msgid "Editor region - Scene / Files"
+msgstr "现有编辑器 · 场景树 / 文件系统"
+
+msgid "Editor region - 3D / Script / Game"
+msgstr "现有编辑器 · 3D / 脚本 / 游戏"
+
+msgid "Editor region - Output / Debugger"
+msgstr "现有编辑器 · 输出 / 调试器"
+
+msgid "Agent dock - Chat / Approval / Input"
+msgstr "Agent 右侧栏 · 对话 / 审批 / 输入"

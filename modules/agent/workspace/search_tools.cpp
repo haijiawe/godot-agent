@@ -16,11 +16,6 @@ constexpr int SEARCH_MAX_FILES = 4000;
 constexpr int SEARCH_MAX_QUERY = 256;
 constexpr int SEARCH_PREVIEW_CHARS = 240;
 
-bool is_skipped_dir(const String &p_name) {
-	return p_name == ".git" || p_name == ".godot" || p_name == "dist" ||
-			p_name == "node_modules" || p_name == "__pycache__" || p_name == ".venv";
-}
-
 bool is_binary_extension(const String &p_path) {
 	static const char *extensions[] = {
 		"png", "jpg", "jpeg", "webp", "bmp", "tga", "exr", "hdr",
@@ -36,29 +31,6 @@ bool is_binary_extension(const String &p_path) {
 		}
 	}
 	return false;
-}
-
-bool matches_pattern(const Vector<String> &p_patterns, const String &p_relative) {
-	for (int i = 0; i < p_patterns.size(); i++) {
-		String pattern = p_patterns[i];
-		if (pattern.begins_with("**/")) {
-			pattern = pattern.substr(3);
-		}
-		if (p_relative.match(pattern) || p_relative.get_file().match(pattern)) {
-			return true;
-		}
-	}
-	return false;
-}
-
-bool is_selected(const String &p_relative, const Vector<String> &p_include, const Vector<String> &p_exclude) {
-	if (!p_include.is_empty() && !matches_pattern(p_include, p_relative)) {
-		return false;
-	}
-	if (!p_exclude.is_empty() && matches_pattern(p_exclude, p_relative)) {
-		return false;
-	}
-	return true;
 }
 
 void collect_files(const String &p_root, const String &p_relative, const Vector<String> &p_include, const Vector<String> &p_exclude, Vector<String> &r_files, int &r_dirs, bool &r_truncated) {
@@ -77,7 +49,7 @@ void collect_files(const String &p_root, const String &p_relative, const Vector<
 	dirs.sort();
 	for (int i = 0; i < dirs.size(); i++) {
 		const String name = dirs[i];
-		if (is_skipped_dir(name) || dir->is_link(absolute.path_join(name))) {
+		if (workspace_util::is_skipped_dir(name) || dir->is_link(absolute.path_join(name))) {
 			continue;
 		}
 		const String child = p_relative.is_empty() ? name : p_relative + "/" + name;
@@ -96,7 +68,7 @@ void collect_files(const String &p_root, const String &p_relative, const Vector<
 			continue;
 		}
 		const String child = p_relative.is_empty() ? name : p_relative + "/" + name;
-		if (!is_selected(child, p_include, p_exclude) || is_binary_extension(child)) {
+		if (!workspace_util::is_selected(child, p_include, p_exclude) || is_binary_extension(child)) {
 			continue;
 		}
 		r_files.push_back(child);
@@ -302,7 +274,7 @@ ToolResult tool_workspace_search(ToolContext &p_ctx) {
 			}
 			const String relative = logical.substr(6);
 			if (relative.is_empty() || files.has(relative) || is_binary_extension(relative) ||
-					!is_selected(relative, include, exclude) || relative.begins_with(".godot/") ||
+					!workspace_util::is_selected(relative, include, exclude) || relative.begins_with(".godot/") ||
 					relative.contains("/.godot/") || relative.begins_with(".git/") || relative.contains("/.git/")) {
 				continue;
 			}

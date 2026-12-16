@@ -541,6 +541,117 @@ Error _emit_mouse_button(Control *p_surface, const Point2 &p_point, bool p_press
 	return p_surface->emit_signal("gui_input", event);
 }
 
+
+bool _perform_viewport_click(Control *p_surface, const Point2 &p_point, bool p_additive, const String &p_label,
+		Dictionary &r_data, ToolResult &r_failure) {
+	EditorInterface *editor_interface = EditorInterface::get_singleton();
+	EditorSelection *selection = editor_interface != nullptr ? editor_interface->get_selection() : nullptr;
+	LocalVector<ObjectID> retained;
+	if (p_additive && selection != nullptr) {
+		for (Node *node : selection->get_top_selected_node_list()) {
+			retained.push_back(node->get_instance_id());
+		}
+	}
+
+	const Error press_error = _emit_mouse_button(p_surface, p_point, true);
+	if (press_error != OK) {
+		r_data["reason"] = "input_not_accepted";
+		r_data["error"] = int(press_error);
+		r_failure = ToolResult::failure("precondition_failed", vformat("the %s viewport did not accept the click", p_label), r_data);
+		return false;
+	}
+	const Error release_error = _emit_mouse_button(p_surface, p_point, false);
+	if (release_error != OK) {
+		r_data["reason"] = "input_not_accepted";
+		r_data["error"] = int(release_error);
+		r_failure = ToolResult::failure("precondition_failed", vformat("the %s viewport did not accept the release", p_label), r_data);
+		return false;
+	}
+	Main::iteration();
+
+	if (p_additive && selection != nullptr) {
+		for (const ObjectID &id : retained) {
+			Node *node = Object::cast_to<Node>(ObjectDB::get_instance(id));
+			if (node != nullptr && !selection->is_selected(node)) {
+				selection->add_node(node);
+			}
+		}
+	}
+	r_data["retained_count"] = int(retained.size());
+	Node *root = editor_interface != nullptr ? editor_interface->get_edited_scene_root() : nullptr;
+	const Array selected = _selected_node_paths(root, selection);
+	r_data["selected"] = selected;
+	r_data["selection_count"] = selected.size();
+	r_data["clicked"] = true;
+	return true;
+}
+
+
+bool _prepare_viewport_box(const String &p_space, int p_viewport_index, double p_x1, double p_y1, double p_x2,
+		double p_y2, Dictionary &r_data, Control *&r_surface, Point2 &r_from, Point2 &r_to, ToolResult &r_failure) {
+	r_surface = _viewport_surface(p_space, p_viewport_index, r_data);
+	if (r_surface == nullptr) {
+		r_failure = ToolResult::failure("precondition_failed", "the editor viewport is not available", r_data);
+		return false;
+	}
+	const Size2 size = r_surface->get_size();
+	if (size.x <= 0 || size.y <= 0) {
+		r_data["reason"] = "viewport_has_no_size";
+		r_failure = ToolResult::failure("precondition_failed", "the editor viewport has no size", r_data);
+		return false;
+	}
+	r_from = Point2(p_x1 * size.x, p_y1 * size.y);
+	r_to = Point2(p_x2 * size.x, p_y2 * size.y);
+	r_data["from"] = _point2_json(r_from);
+	r_data["to"] = _point2_json(r_to);
+	Array normalized;
+	normalized.push_back(p_x1);
+	normalized.push_back(p_y1);
+	normalized.push_back(p_x2);
+	normalized.push_back(p_y2);
+	r_data["normalized"] = normalized;
+	return true;
+}
+
+
+bool _prepare_3d_axis_tool(int p_viewport_index, const String &p_action, Node3DEditor *&r_editor3d,
+		Node3DEditorViewport *&r_viewport, Control *&r_surface, Camera3D *&r_camera, LocalVector<Node3D *> &r_targets,
+		Size2 &r_size, ToolResult &r_failure) {
+	r_editor3d = Node3DEditor::get_singleton();
+	r_viewport = r_editor3d != nullptr ? r_editor3d->get_editor_viewport(p_viewport_index) : nullptr;
+	r_surface = r_viewport != nullptr ? r_viewport->get_surface() : nullptr;
+	if (r_editor3d == nullptr || r_viewport == nullptr || r_surface == nullptr) {
+		Dictionary data;
+		data["viewport_index"] = p_viewport_index;
+		data["reason"] = "viewport_not_available";
+		r_failure = ToolResult::failure("precondition_failed", "the 3D editor viewport is not available", data);
+		return false;
+	}
+	r_camera = r_viewport->get_camera_3d();
+	_collect_top_selected_node3d(r_targets);
+	if (r_camera == nullptr || r_targets.is_empty()) {
+		Dictionary data;
+		data["reason"] = "node3d_selection_required";
+		r_failure = ToolResult::failure("precondition_failed", vformat("%s needs at least one selected Node3D", p_action), data);
+		return false;
+	}
+	r_size = r_surface->get_size();
+	if (r_size.x <= 0 || r_size.y <= 0) {
+		Dictionary data;
+		data["reason"] = "viewport_has_no_size";
+		r_failure = ToolResult::failure("precondition_failed", "the 3D editor viewport has no size", data);
+		return false;
+	}
+	const Dictionary view_state = r_viewport->get_state();
+	if (!bool(view_state.get("transform_gizmo", true)) || !r_editor3d->is_gizmo_visible()) {
+		Dictionary data;
+		data["reason"] = "transform_gizmo_hidden";
+		r_failure = ToolResult::failure("precondition_failed", "the 3D transform gizmo is hidden", data);
+		return false;
+	}
+	return true;
+}
+
 Error _emit_mouse_motion(Control *p_surface, const Point2 &p_point, bool p_shift = false) {
 	Ref<InputEventMouseMotion> event;
 	event.instantiate();
@@ -1296,25 +1407,13 @@ ToolResult tool_editor_view(ToolContext &p_ctx) {
 		if (space == "3d") {
 			data["viewport_index"] = viewport_index;
 		}
-		Control *surface = _viewport_surface(space, viewport_index, data);
-		if (surface == nullptr) {
-			return ToolResult::failure("precondition_failed", "the editor viewport is not available", data);
+		Control *surface = nullptr;
+		Point2 from;
+		Point2 to;
+		ToolResult box_failure;
+		if (!_prepare_viewport_box(space, viewport_index, x1, y1, x2, y2, data, surface, from, to, box_failure)) {
+			return box_failure;
 		}
-		const Size2 size = surface->get_size();
-		if (size.x <= 0 || size.y <= 0) {
-			data["reason"] = "viewport_has_no_size";
-			return ToolResult::failure("precondition_failed", "the editor viewport has no size", data);
-		}
-		const Point2 from(x1 * size.x, y1 * size.y);
-		const Point2 to(x2 * size.x, y2 * size.y);
-		data["from"] = _point2_json(from);
-		data["to"] = _point2_json(to);
-		Array normalized;
-		normalized.push_back(x1);
-		normalized.push_back(y1);
-		normalized.push_back(x2);
-		normalized.push_back(y2);
-		data["normalized"] = normalized;
 		if (space == "2d") {
 			SubViewport *scene_root = EditorNode::get_singleton() != nullptr ? EditorNode::get_singleton()->get_scene_root() : nullptr;
 			if (scene_root != nullptr) {
@@ -1543,34 +1642,15 @@ ToolResult tool_editor_view(ToolContext &p_ctx) {
 			return _invalid("scale factor must be positive, at most 100 and not 1", data);
 		}
 
-		Node3DEditor *editor3d = Node3DEditor::get_singleton();
-		Node3DEditorViewport *viewport = editor3d != nullptr ? editor3d->get_editor_viewport(viewport_index) : nullptr;
-		Control *surface = viewport != nullptr ? viewport->get_surface() : nullptr;
-		if (editor3d == nullptr || viewport == nullptr || surface == nullptr) {
-			Dictionary data;
-			data["viewport_index"] = viewport_index;
-			data["reason"] = "viewport_not_available";
-			return ToolResult::failure("precondition_failed", "the 3D editor viewport is not available", data);
-		}
-		Camera3D *camera = viewport->get_camera_3d();
+		Node3DEditor *editor3d = nullptr;
+		Node3DEditorViewport *viewport = nullptr;
+		Control *surface = nullptr;
+		Camera3D *camera = nullptr;
 		LocalVector<Node3D *> targets;
-		_collect_top_selected_node3d(targets);
-		if (camera == nullptr || targets.is_empty()) {
-			Dictionary data;
-			data["reason"] = "node3d_selection_required";
-			return ToolResult::failure("precondition_failed", "scale needs at least one selected Node3D", data);
-		}
-		const Size2 size = surface->get_size();
-		if (size.x <= 0 || size.y <= 0) {
-			Dictionary data;
-			data["reason"] = "viewport_has_no_size";
-			return ToolResult::failure("precondition_failed", "the 3D editor viewport has no size", data);
-		}
-		const Dictionary view_state = viewport->get_state();
-		if (!bool(view_state.get("transform_gizmo", true)) || !editor3d->is_gizmo_visible()) {
-			Dictionary data;
-			data["reason"] = "transform_gizmo_hidden";
-			return ToolResult::failure("precondition_failed", "the 3D transform gizmo is hidden", data);
+		Size2 size;
+		ToolResult axis_failure;
+		if (!_prepare_3d_axis_tool(viewport_index, "scale", editor3d, viewport, surface, camera, targets, size, axis_failure)) {
+			return axis_failure;
 		}
 
 		const bool multi = targets.size() > 1;
@@ -1769,34 +1849,15 @@ ToolResult tool_editor_view(ToolContext &p_ctx) {
 			return _invalid("translate distance must be non-zero and within 1000 units", data);
 		}
 
-		Node3DEditor *editor3d = Node3DEditor::get_singleton();
-		Node3DEditorViewport *viewport = editor3d != nullptr ? editor3d->get_editor_viewport(viewport_index) : nullptr;
-		Control *surface = viewport != nullptr ? viewport->get_surface() : nullptr;
-		if (editor3d == nullptr || viewport == nullptr || surface == nullptr) {
-			Dictionary data;
-			data["viewport_index"] = viewport_index;
-			data["reason"] = "viewport_not_available";
-			return ToolResult::failure("precondition_failed", "the 3D editor viewport is not available", data);
-		}
-		Camera3D *camera = viewport->get_camera_3d();
+		Node3DEditor *editor3d = nullptr;
+		Node3DEditorViewport *viewport = nullptr;
+		Control *surface = nullptr;
+		Camera3D *camera = nullptr;
 		LocalVector<Node3D *> targets;
-		_collect_top_selected_node3d(targets);
-		if (camera == nullptr || targets.is_empty()) {
-			Dictionary data;
-			data["reason"] = "node3d_selection_required";
-			return ToolResult::failure("precondition_failed", "translate needs at least one selected Node3D", data);
-		}
-		const Size2 size = surface->get_size();
-		if (size.x <= 0 || size.y <= 0) {
-			Dictionary data;
-			data["reason"] = "viewport_has_no_size";
-			return ToolResult::failure("precondition_failed", "the 3D editor viewport has no size", data);
-		}
-		const Dictionary view_state = viewport->get_state();
-		if (!bool(view_state.get("transform_gizmo", true)) || !editor3d->is_gizmo_visible()) {
-			Dictionary data;
-			data["reason"] = "transform_gizmo_hidden";
-			return ToolResult::failure("precondition_failed", "the 3D transform gizmo is hidden", data);
+		Size2 size;
+		ToolResult axis_failure;
+		if (!_prepare_3d_axis_tool(viewport_index, "translate", editor3d, viewport, surface, camera, targets, size, axis_failure)) {
+			return axis_failure;
 		}
 
 		const bool multi = targets.size() > 1;
@@ -2068,25 +2129,14 @@ ToolResult tool_editor_view(ToolContext &p_ctx) {
 		Dictionary data;
 		data["space"] = space;
 		data["viewport_index"] = viewport_index;
-		Control *surface = _viewport_surface(space, viewport_index, data);
-		if (surface == nullptr) {
-			return ToolResult::failure("precondition_failed", "the editor viewport is not available", data);
+		Control *surface = nullptr;
+		Point2 from;
+		Point2 to;
+		ToolResult box_failure;
+		if (!_prepare_viewport_box(space, viewport_index, x1, y1, x2, y2, data, surface, from, to, box_failure)) {
+			return box_failure;
 		}
 		const Size2 size = surface->get_size();
-		if (size.x <= 0 || size.y <= 0) {
-			data["reason"] = "viewport_has_no_size";
-			return ToolResult::failure("precondition_failed", "the editor viewport has no size", data);
-		}
-		const Point2 from(x1 * size.x, y1 * size.y);
-		const Point2 to(x2 * size.x, y2 * size.y);
-		data["from"] = _point2_json(from);
-		data["to"] = _point2_json(to);
-		Array normalized;
-		normalized.push_back(x1);
-		normalized.push_back(y1);
-		normalized.push_back(x2);
-		normalized.push_back(y2);
-		data["normalized"] = normalized;
 
 		const bool deterministic = p_ctx.args.has("deterministic") ? bool(p_ctx.args["deterministic"]) : false;
 		data["deterministic"] = deterministic;
@@ -2370,57 +2420,10 @@ ToolResult tool_editor_view(ToolContext &p_ctx) {
 				return ToolResult::success(data);
 			}
 
-			EditorInterface *editor_interface = EditorInterface::get_singleton();
-			EditorSelection *selection = editor_interface != nullptr ? editor_interface->get_selection() : nullptr;
-			LocalVector<ObjectID> retained;
-			if (additive && selection != nullptr) {
-				for (Node *node : selection->get_top_selected_node_list()) {
-					retained.push_back(node->get_instance_id());
-				}
+			ToolResult click_failure;
+			if (!_perform_viewport_click(surface, point, additive, "3D", data, click_failure)) {
+				return click_failure;
 			}
-
-			Ref<InputEventMouseButton> press;
-			press.instantiate();
-			press->set_button_index(MouseButton::LEFT);
-			press->set_pressed(true);
-			press->set_position(point);
-			press->set_global_position(point);
-			press->set_button_mask(MouseButtonMask::LEFT);
-			const Error press_error = surface->emit_signal("gui_input", press);
-			if (press_error != OK) {
-				data["reason"] = "input_not_accepted";
-				data["error"] = int(press_error);
-				return ToolResult::failure("precondition_failed", "the 3D viewport did not accept the click", data);
-			}
-
-			Ref<InputEventMouseButton> release;
-			release.instantiate();
-			release->set_button_index(MouseButton::LEFT);
-			release->set_pressed(false);
-			release->set_position(point);
-			release->set_global_position(point);
-			const Error release_error = surface->emit_signal("gui_input", release);
-			if (release_error != OK) {
-				data["reason"] = "input_not_accepted";
-				data["error"] = int(release_error);
-				return ToolResult::failure("precondition_failed", "the 3D viewport did not accept the release", data);
-			}
-			Main::iteration();
-
-			if (additive && selection != nullptr) {
-				for (const ObjectID &id : retained) {
-					Node *node = Object::cast_to<Node>(ObjectDB::get_instance(id));
-					if (node != nullptr && !selection->is_selected(node)) {
-						selection->add_node(node);
-					}
-				}
-			}
-			data["retained_count"] = int(retained.size());
-			Node *root = editor_interface != nullptr ? editor_interface->get_edited_scene_root() : nullptr;
-			const Array selected = _selected_node_paths(root, selection);
-			data["selected"] = selected;
-			data["selection_count"] = selected.size();
-			data["clicked"] = true;
 			return ToolResult::success(data);
 		}
 		CanvasItemEditor *canvas = CanvasItemEditor::get_singleton();
@@ -2457,57 +2460,10 @@ ToolResult tool_editor_view(ToolContext &p_ctx) {
 			return ToolResult::success(data);
 		}
 
-		EditorInterface *editor_interface = EditorInterface::get_singleton();
-		EditorSelection *selection = editor_interface != nullptr ? editor_interface->get_selection() : nullptr;
-		LocalVector<ObjectID> retained;
-		if (additive && selection != nullptr) {
-			for (Node *node : selection->get_top_selected_node_list()) {
-				retained.push_back(node->get_instance_id());
-			}
+		ToolResult click_failure;
+		if (!_perform_viewport_click(surface, point, additive, "2D", data, click_failure)) {
+			return click_failure;
 		}
-
-		Ref<InputEventMouseButton> press;
-		press.instantiate();
-		press->set_button_index(MouseButton::LEFT);
-		press->set_pressed(true);
-		press->set_position(point);
-		press->set_global_position(point);
-		press->set_button_mask(MouseButtonMask::LEFT);
-		const Error press_error = surface->emit_signal("gui_input", press);
-		if (press_error != OK) {
-			data["reason"] = "input_not_accepted";
-			data["error"] = int(press_error);
-			return ToolResult::failure("precondition_failed", "the 2D viewport did not accept the click", data);
-		}
-
-		Ref<InputEventMouseButton> release;
-		release.instantiate();
-		release->set_button_index(MouseButton::LEFT);
-		release->set_pressed(false);
-		release->set_position(point);
-		release->set_global_position(point);
-		const Error release_error = surface->emit_signal("gui_input", release);
-		if (release_error != OK) {
-			data["reason"] = "input_not_accepted";
-			data["error"] = int(release_error);
-			return ToolResult::failure("precondition_failed", "the 2D viewport did not accept the release", data);
-		}
-		Main::iteration();
-
-		if (additive && selection != nullptr) {
-			for (const ObjectID &id : retained) {
-				Node *node = Object::cast_to<Node>(ObjectDB::get_instance(id));
-				if (node != nullptr && !selection->is_selected(node)) {
-					selection->add_node(node);
-				}
-			}
-		}
-		data["retained_count"] = int(retained.size());
-		Node *root = editor_interface != nullptr ? editor_interface->get_edited_scene_root() : nullptr;
-		const Array selected = _selected_node_paths(root, selection);
-		data["selected"] = selected;
-		data["selection_count"] = selected.size();
-		data["clicked"] = true;
 		return ToolResult::success(data);
 	}
 

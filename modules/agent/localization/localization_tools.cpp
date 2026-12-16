@@ -1,6 +1,7 @@
 #include "localization/localization_tools.h"
 
 #include "agent_host.h"
+#include "workspace/workspace_util.h"
 #include "core/config/project_settings.h"
 #include "core/io/dir_access.h"
 #include "core/io/file_access.h"
@@ -78,32 +79,10 @@ struct SourceString {
 };
 
 void collect_source_files(const String &p_dir, Vector<String> &r_out, int p_limit) {
-	if (int(r_out.size()) >= p_limit) {
-		return;
-	}
-	Ref<DirAccess> dir = DirAccess::open(p_dir);
-	if (dir.is_null()) {
-		return;
-	}
-	dir->list_dir_begin();
-	String entry = dir->get_next();
-	while (!entry.is_empty() && int(r_out.size()) < p_limit) {
-		if (entry.begins_with(".")) {
-			entry = dir->get_next();
-			continue;
-		}
-		const String full = p_dir.path_join(entry);
-		if (dir->current_is_dir()) {
-			collect_source_files(full, r_out, p_limit);
-		} else {
-			const String extension = entry.get_extension().to_lower();
-			if (extension == "gd" || extension == "tscn") {
-				r_out.push_back(full);
-			}
-		}
-		entry = dir->get_next();
-	}
-	dir->list_dir_end();
+	Vector<String> extensions;
+	extensions.push_back("gd");
+	extensions.push_back("tscn");
+	workspace_util::collect_files_by_extension(p_dir, extensions, r_out, p_limit);
 }
 
 String literal_after(const String &p_line, int p_from) {

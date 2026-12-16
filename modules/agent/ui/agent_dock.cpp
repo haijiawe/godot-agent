@@ -3,6 +3,7 @@
 #ifdef TOOLS_ENABLED
 
 #include "agent_host.h"
+#include "llm/message_content_util.h"
 #include "core/agent_prompt.h"
 #include "llm/llm_providers.h"
 #include "visual/execution_presentation.h"
@@ -30,6 +31,7 @@
 #include "editor/editor_interface.h"
 #include "editor/editor_node.h"
 #include "editor/export/editor_export.h"
+#include "editor/gui/editor_bottom_panel.h"
 #include "editor/inspector/editor_inspector.h"
 #include "editor/inspector/editor_property_name_processor.h"
 #include "editor/inspector/editor_resource_picker.h"
@@ -51,6 +53,7 @@
 #include "scene/gui/margin_container.h"
 #include "scene/gui/menu_button.h"
 #include "scene/gui/option_button.h"
+#include "scene/gui/panel.h"
 #include "scene/gui/panel_container.h"
 #include "scene/gui/popup.h"
 #include "scene/gui/progress_bar.h"
@@ -1079,18 +1082,6 @@ static String _severity_label(const String &p_severity) {
 	return TTR("Info");
 }
 
-String AgentDock::_team_name(const String &p_preset) {
-	if (p_preset == "godot-engine-team") {
-		return TTR("Godot Engine Team");
-	}
-	if (p_preset == "godot-game-team") {
-		return TTR("Game R&D Team");
-	}
-	if (p_preset == "godot-team") {
-		return TTR("Game Production Team");
-	}
-	return p_preset.is_empty() ? TTR("Project Team") : p_preset;
-}
 
 static String _capability_summary(const Dictionary &p_described) {
 	const Variant caps_value = p_described.get("capabilities", Variant());
@@ -1178,6 +1169,42 @@ static const Color kAgentBorder(0.224f, 0.238f, 0.263f);
 static const Color kAgentText(0.905f, 0.914f, 0.933f);
 static const Color kAgentMuted(0.615f, 0.647f, 0.705f);
 static const Color kAgentAccent(0.392f, 0.654f, 1.0f);
+
+// Right-dock sizing mirrors the approved single-scheme prototype: default
+// 424px, draggable between 360 and 520px, double-click to reset.
+static const int kAgentDockWidthMin = 360;
+static const int kAgentDockWidthMax = 520;
+static const int kAgentDockWidthDefault = 424;
+
+// Drawn on the dock's left edge. The editor's native split dragger also works,
+// but this handle gives a predictable hit target plus double-click reset.
+class AgentDockResizeHandle : public Control {
+public:
+	bool hovered = false;
+	bool dragging = false;
+
+	void _notification(int p_what) {
+		if (p_what == NOTIFICATION_DRAW) {
+			const Color line = dragging ? kAgentAccent
+					: (hovered ? Color(kAgentAccent.r, kAgentAccent.g, kAgentAccent.b, 0.82f)
+							: Color(kAgentBorder.r, kAgentBorder.g, kAgentBorder.b, 0.72f));
+			const float width = dragging ? 3.0f : (hovered ? 2.0f : 1.0f);
+			draw_rect(Rect2(0, 0, width, get_size().y), line);
+			if (hovered || dragging) {
+				const float cy = get_size().y * 0.5f;
+				draw_rect(Rect2(1, cy - 18, width, 36), Color(kAgentAccent.r, kAgentAccent.g, kAgentAccent.b, 0.28f));
+			}
+		} else if (p_what == NOTIFICATION_MOUSE_ENTER) {
+			hovered = true;
+			queue_redraw();
+		} else if (p_what == NOTIFICATION_MOUSE_EXIT) {
+			if (!dragging) {
+				hovered = false;
+				queue_redraw();
+			}
+		}
+	}
+};
 
 // dsh fades the edges of a clamped process group instead of cutting the last
 // row mid-glyph. A dark shadow gradient reads as a fade on every dock theme;
@@ -1354,28 +1381,48 @@ static Ref<StyleBoxFlat> _agent_menu_row_style(const Color &p_bg, int p_radius =
 	return style;
 }
 
-static Button *_make_agent_menu_row(const String &p_title, const String &p_value, bool p_chevron, Label **r_value) {
+static Button *_make_agent_menu_button(const Size2 &p_min_size, const Color &p_normal,
+		const Color &p_hover, const Color &p_pressed) {
 	Button *row = memnew(Button);
 	row->set_text(String());
 	row->set_flat(false);
 	row->set_focus_mode(Control::FOCUS_ALL);
-	row->set_custom_minimum_size(Size2(0, 40));
-	row->add_theme_style_override("normal", _agent_menu_row_style(Color(0, 0, 0, 0)));
-	row->add_theme_style_override("hover", _agent_menu_row_style(Color(1, 1, 1, 0.055f)));
-	row->add_theme_style_override("pressed", _agent_menu_row_style(Color(1, 1, 1, 0.09f)));
+	row->set_custom_minimum_size(p_min_size);
+	row->add_theme_style_override("normal", _agent_menu_row_style(p_normal));
+	row->add_theme_style_override("hover", _agent_menu_row_style(p_hover));
+	row->add_theme_style_override("pressed", _agent_menu_row_style(p_pressed));
 	row->add_theme_style_override("focus", _agent_menu_row_style(Color(0, 0, 0, 0)));
+	return row;
+}
 
+static HBoxContainer *_make_agent_menu_row_line(Button *p_row) {
 	MarginContainer *pad = memnew(MarginContainer);
 	pad->set_anchors_and_offsets_preset(Control::PRESET_FULL_RECT);
 	pad->set_mouse_filter(Control::MOUSE_FILTER_IGNORE);
 	pad->add_theme_constant_override("margin_left", 10);
 	pad->add_theme_constant_override("margin_right", 8);
-	row->add_child(pad);
+	p_row->add_child(pad);
 
 	HBoxContainer *line = memnew(HBoxContainer);
 	line->set_mouse_filter(Control::MOUSE_FILTER_IGNORE);
 	line->add_theme_constant_override("separation", 8);
 	pad->add_child(line);
+	return line;
+}
+
+static HBoxContainer *_make_workbench_row_line(Button *p_row) {
+	HBoxContainer *line = memnew(HBoxContainer);
+	line->set_anchors_and_offsets_preset(Control::PRESET_FULL_RECT);
+	line->set_mouse_filter(Control::MOUSE_FILTER_IGNORE);
+	line->add_theme_constant_override("separation", 7);
+	p_row->add_child(line);
+	return line;
+}
+
+static Button *_make_agent_menu_row(const String &p_title, const String &p_value, bool p_chevron, Label **r_value) {
+	Button *row = _make_agent_menu_button(Size2(0, 40), Color(0, 0, 0, 0),
+			Color(1, 1, 1, 0.055f), Color(1, 1, 1, 0.09f));
+	HBoxContainer *line = _make_agent_menu_row_line(row);
 
 	Label *title = memnew(Label);
 	title->set_text(p_title);
@@ -1671,78 +1718,6 @@ static PanelContainer *_make_context_chip(const String &p_caption, const String 
 	row->add_child(value);
 	r_value = value;
 	return chip;
-}
-
-// Godot's editor docks read as a dense tab strip: square corners, one-pixel
-// separators, a thin accent marker for the active page. These helpers keep the
-// Agent workspace inside that visual language instead of looking like a web chat
-// card dropped into the editor.
-static Ref<StyleBoxFlat> _agent_dock_tab_style(const Color &p_bg, const Color &p_accent, int p_bottom_width) {
-	Ref<StyleBoxFlat> style;
-	style.instantiate();
-	style->set_bg_color(p_bg);
-	style->set_border_width_all(0);
-	style->set_border_color(p_accent);
-	style->set_border_width(SIDE_BOTTOM, p_bottom_width);
-	style->set_corner_radius_all(0);
-	style->set_content_margin(SIDE_LEFT, 9);
-	style->set_content_margin(SIDE_RIGHT, 8);
-	style->set_content_margin(SIDE_TOP, 5);
-	style->set_content_margin(SIDE_BOTTOM, 4);
-	return style;
-}
-
-static void _apply_agent_dock_tab_style(Button *p_button, bool p_active) {
-	if (p_button == nullptr) {
-		return;
-	}
-	const Color normal_bg = p_active ? kAgentPanel2 : Color(0, 0, 0, 0);
-	const Color hover_bg = p_active ? kAgentPanel2 : Color(1, 1, 1, 0.055f);
-	const Color marker = p_active ? kAgentAccent : Color(0, 0, 0, 0);
-	p_button->add_theme_style_override("normal", _agent_dock_tab_style(normal_bg, marker, p_active ? 2 : 0));
-	p_button->add_theme_style_override("hover", _agent_dock_tab_style(hover_bg, kAgentAccent, p_active ? 2 : 1));
-	p_button->add_theme_style_override("pressed", _agent_dock_tab_style(kAgentPanel2, kAgentAccent, 2));
-	p_button->add_theme_style_override("focus", _agent_dock_tab_style(Color(0, 0, 0, 0), kAgentAccent, p_active ? 2 : 0));
-	p_button->add_theme_color_override("font_color", p_active ? kAgentText : kAgentMuted);
-	p_button->add_theme_color_override("font_hover_color", kAgentText);
-	p_button->add_theme_color_override("font_pressed_color", kAgentText);
-	p_button->add_theme_color_override("icon_normal_color", p_active ? kAgentAccent : kAgentMuted);
-	p_button->add_theme_color_override("icon_hover_color", kAgentText);
-	p_button->add_theme_color_override("icon_pressed_color", kAgentText);
-}
-
-static Ref<StyleBoxFlat> _agent_dock_rail_style(const Color &p_bg, const Color &p_accent, int p_left_width) {
-	Ref<StyleBoxFlat> style;
-	style.instantiate();
-	style->set_bg_color(p_bg);
-	style->set_border_width_all(0);
-	style->set_border_color(p_accent);
-	style->set_border_width(SIDE_LEFT, p_left_width);
-	style->set_corner_radius_all(0);
-	style->set_content_margin(SIDE_LEFT, 6);
-	style->set_content_margin(SIDE_RIGHT, 6);
-	style->set_content_margin(SIDE_TOP, 5);
-	style->set_content_margin(SIDE_BOTTOM, 4);
-	return style;
-}
-
-static void _apply_agent_dock_rail_style(Button *p_button, bool p_active) {
-	if (p_button == nullptr) {
-		return;
-	}
-	const Color normal_bg = p_active ? kAgentPanel2 : Color(0, 0, 0, 0);
-	const Color hover_bg = p_active ? kAgentPanel2 : Color(1, 1, 1, 0.055f);
-	const Color marker = p_active ? kAgentAccent : Color(0, 0, 0, 0);
-	p_button->add_theme_style_override("normal", _agent_dock_rail_style(normal_bg, marker, p_active ? 3 : 0));
-	p_button->add_theme_style_override("hover", _agent_dock_rail_style(hover_bg, kAgentAccent, p_active ? 3 : 1));
-	p_button->add_theme_style_override("pressed", _agent_dock_rail_style(kAgentPanel2, kAgentAccent, 3));
-	p_button->add_theme_style_override("focus", _agent_dock_rail_style(Color(0, 0, 0, 0), kAgentAccent, p_active ? 3 : 0));
-	p_button->add_theme_color_override("font_color", p_active ? kAgentText : kAgentMuted);
-	p_button->add_theme_color_override("font_hover_color", kAgentText);
-	p_button->add_theme_color_override("font_pressed_color", kAgentText);
-	p_button->add_theme_color_override("icon_normal_color", p_active ? kAgentAccent : kAgentMuted);
-	p_button->add_theme_color_override("icon_hover_color", kAgentText);
-	p_button->add_theme_color_override("icon_pressed_color", kAgentText);
 }
 
 static Ref<Theme> _make_agent_theme(const String &p_style_id = String()) {
@@ -2164,131 +2139,8 @@ void AgentDock::_select_workbench_tab(int p_index) {
 		card_dialog->hide();
 	}
 	_hide_artifact_preview();
+	_close_workbench();
 	tabs->set_current_tab(p_index);
-	_sync_dock_tab_bar(tabs->get_current_tab());
-}
-
-void AgentDock::_sync_dock_tab_bar(int p_index) {
-	static const int tab_indices[] = { 0, 1, 7, 6 };
-	for (int i = 0; i < dock_tab_buttons.size() && i < 4; i++) {
-		Button *button = dock_tab_buttons[i];
-		if (button == nullptr) {
-			continue;
-		}
-		const bool active = tab_indices[i] == p_index;
-		button->set_pressed_no_signal(active);
-		_apply_agent_dock_tab_style(button, active);
-	}
-	for (int i = 0; i < dock_rail_buttons.size(); i++) {
-		Button *button = dock_rail_buttons[i];
-		if (button == nullptr) {
-			continue;
-		}
-		const bool active = i == p_index;
-		button->set_pressed_no_signal(active);
-		_apply_agent_dock_rail_style(button, active);
-	}
-	if (dock_tab_more != nullptr) {
-		String secondary_title;
-		switch (p_index) {
-			case 2: secondary_title = TTR("Approvals"); break;
-			case 3: secondary_title = TTR("Assets"); break;
-			case 4: secondary_title = TTR("Tasks"); break;
-			case 5: secondary_title = TTR("Activity"); break;
-			default: break;
-		}
-		const bool secondary_active = !secondary_title.is_empty();
-		_apply_agent_dock_tab_style(dock_tab_more, secondary_active);
-		dock_tab_more->set_text(secondary_active ? secondary_title : TTR("More"));
-		PopupMenu *popup = dock_tab_more->get_popup();
-		if (popup != nullptr) {
-			for (int item = 0; item < popup->get_item_count(); item++) {
-				const String item_text = popup->get_item_text(item);
-				const bool checked = secondary_active && item_text == secondary_title;
-				if (checked && !popup->is_item_checked(item)) {
-					popup->set_item_checked(item, true);
-				} else if (!checked && popup->is_item_checked(item)) {
-					popup->set_item_checked(item, false);
-				}
-			}
-		}
-	}
-	if (dock_rail_more != nullptr) {
-		const bool secondary_active = p_index >= 2 && p_index <= 5;
-		_apply_agent_dock_rail_style(dock_rail_more, secondary_active);
-	}
-}
-
-void AgentDock::_on_dock_more_pressed(int p_id) {
-	_select_workbench_tab(p_id);
-}
-
-void AgentDock::_set_dock_layout(const String &p_mode) {
-	if (p_mode != "top" && p_mode != "bottom" && p_mode != "rail_icons" && p_mode != "rail_labels") {
-		return;
-	}
-	dock_layout_mode = p_mode;
-	_apply_dock_layout();
-}
-
-void AgentDock::_apply_dock_layout() {
-	if (dock_body == nullptr || dock_page_column == nullptr || dock_rail == nullptr || dock_tab_bar == nullptr) {
-		return;
-	}
-	const bool rail_labels = dock_layout_mode == "rail_labels";
-	const bool rail_icons = dock_layout_mode == "rail_icons";
-	const bool rail_mode = rail_labels || rail_icons;
-	const bool bottom_mode = dock_layout_mode == "bottom";
-
-	dock_rail->set_visible(rail_mode);
-	dock_tab_bar->set_visible(!rail_mode);
-	if (!rail_mode) {
-		Node *parent = dock_tab_bar->get_parent();
-		if (parent != nullptr) {
-			const int target_index = bottom_mode ? parent->get_child_count() - 1 : 2;
-			parent->move_child(dock_tab_bar, target_index);
-		}
-	}
-	if (rail_mode) {
-		const char *rail_titles[] = { "Chat", "Team", "Approvals", "Assets", "Tasks", "Activity", "Problems", "Diff" };
-		dock_rail->set_custom_minimum_size(Size2(rail_labels ? 104 : 40, 0));
-		for (int i = 0; i < dock_rail_buttons.size(); i++) {
-			Button *button = dock_rail_buttons[i];
-			if (button == nullptr) {
-				continue;
-			}
-			const bool primary = i == 0 || i == 1 || i == 6 || i == 7;
-			button->set_visible(rail_labels || primary);
-			button->set_text(rail_labels ? TTR(rail_titles[i]) : String());
-			button->set_tooltip_text(TTR(rail_titles[i]));
-			button->set_icon_alignment(rail_labels ? HORIZONTAL_ALIGNMENT_LEFT : HORIZONTAL_ALIGNMENT_CENTER);
-		}
-		if (dock_rail_more != nullptr) {
-			dock_rail_more->set_visible(!rail_labels);
-			dock_rail_more->set_text(String::utf8("⋯"));
-		}
-	}
-
-	if (header_more != nullptr) {
-		PopupMenu *popup = header_more->get_popup();
-		if (popup != nullptr) {
-			int active_id = 20;
-			if (bottom_mode) {
-				active_id = 21;
-			} else if (rail_icons) {
-				active_id = 22;
-			} else if (rail_labels) {
-				active_id = 23;
-			}
-			for (int item = 0; item < popup->get_item_count(); item++) {
-				const int item_id = popup->get_item_id(item);
-				if (item_id >= 20 && item_id <= 23) {
-					popup->set_item_checked(item, item_id == active_id);
-				}
-			}
-		}
-	}
-	_sync_dock_tab_bar(tabs != nullptr ? tabs->get_current_tab() : 0);
 }
 
 void AgentDock::_on_workbench_tab_changed(int p_index) {
@@ -2298,7 +2150,6 @@ void AgentDock::_on_workbench_tab_changed(int p_index) {
 			button->set_pressed_no_signal(i == p_index);
 		}
 	}
-	_sync_dock_tab_bar(p_index);
 	if (workbench_context_bar != nullptr) {
 		workbench_context_bar->set_visible(p_index != 0);
 		if (p_index != 0) {
@@ -2323,7 +2174,8 @@ void AgentDock::_toggle_chat_history() {
 	const bool show = !history_overlay->is_visible();
 	if (show) {
 		// History belongs to the conversation; reveal it where the user can see
-		// it instead of toggling an invisible strip behind the team page.
+		// it instead of toggling an invisible strip behind another surface.
+		_close_workbench();
 		_select_workbench_tab(0);
 	}
 	history_overlay->set_visible(show);
@@ -2347,12 +2199,27 @@ void AgentDock::_on_history_scrim_input(const Ref<InputEvent> &p_event) {
 	}
 }
 
+void AgentDock::_on_team_scrim_input(const Ref<InputEvent> &p_event) {
+	Ref<InputEventMouseButton> mouse_button = p_event;
+	if (mouse_button.is_valid() && mouse_button->is_pressed() &&
+			mouse_button->get_button_index() == MouseButton::LEFT) {
+		_close_workbench();
+	}
+}
+
 void AgentDock::unhandled_key_input(const Ref<InputEvent> &p_event) {
 	Ref<InputEventKey> key = p_event;
-	if (key.is_valid() && key->is_pressed() && !key->is_echo() &&
-			key->get_keycode() == Key::ESCAPE &&
-			history_overlay != nullptr && history_overlay->is_visible()) {
+	if (!key.is_valid() || !key->is_pressed() || key->is_echo() ||
+			key->get_keycode() != Key::ESCAPE) {
+		return;
+	}
+	if (history_overlay != nullptr && history_overlay->is_visible()) {
 		_close_chat_history();
+		get_viewport()->set_input_as_handled();
+		return;
+	}
+	if (team_overlay != nullptr && team_overlay->is_visible()) {
+		_close_workbench();
 		get_viewport()->set_input_as_handled();
 	}
 }
@@ -2366,19 +2233,17 @@ void AgentDock::_on_header_more_pressed(int p_id) {
 			_toggle_chat_history();
 			break;
 		case 2:
-			_select_workbench_tab(1);
+		case 9:
+			_open_workbench();
 			break;
 		case 3:
-			_select_workbench_tab(7);
+			_review_changes_in_editor();
 			break;
 		case 4:
-			_select_workbench_tab(6);
+			_open_workbench();
 			break;
 		case 8:
 			_open_preference_popup();
-			break;
-		case 9:
-			_open_workbench();
 			break;
 		case 10:
 			_select_tier(0);
@@ -2392,17 +2257,8 @@ void AgentDock::_on_header_more_pressed(int p_id) {
 		case 7:
 			_toggle_chat_raw();
 			break;
-		case 20:
-			_set_dock_layout("top");
-			break;
-		case 21:
-			_set_dock_layout("bottom");
-			break;
-		case 22:
-			_set_dock_layout("rail_icons");
-			break;
-		case 23:
-			_set_dock_layout("rail_labels");
+		case 11:
+			_toggle_region_labels();
 			break;
 		default:
 			break;
@@ -2495,7 +2351,123 @@ void AgentDock::_refresh_game_context() {
 	game_context_detail->set_text(vformat(TTR("Selection %s | Script %s"), selection_short, script_label));
 	game_context_detail->set_tooltip_text(vformat(TTR("Selected node: %s\nCurrent script: %s"),
 			selection_full, script_path.is_empty() ? TTR("No script open") : script_path));
+	_sync_game_context_chips();
 	_refresh_session_meta();
+}
+
+void AgentDock::_sync_game_context_chips() {
+	if (game_context_scene_chip != nullptr) {
+		game_context_scene_chip->set_visible(game_context_show_scene);
+	}
+	if (game_context_selection_chip != nullptr) {
+		game_context_selection_chip->set_visible(game_context_show_selection);
+	}
+	if (game_context_script_chip != nullptr) {
+		game_context_script_chip->set_visible(game_context_show_script);
+	}
+	if (game_context_add != nullptr) {
+		PopupMenu *popup = game_context_add->get_popup();
+		if (popup != nullptr) {
+			for (int i = 0; i < 3 && i < popup->get_item_count(); i++) {
+				const bool active = i == 0 ? game_context_show_scene
+						: i == 1   ? game_context_show_selection
+								   : game_context_show_script;
+				popup->set_item_checked(i, active);
+			}
+		}
+	}
+}
+
+void AgentDock::_set_game_context_visible(int p_kind, bool p_visible) {
+	switch (p_kind) {
+		case 0: game_context_show_scene = p_visible; break;
+		case 1: game_context_show_selection = p_visible; break;
+		case 2: game_context_show_script = p_visible; break;
+		default: return;
+	}
+	_sync_game_context_chips();
+}
+
+void AgentDock::_on_game_context_toggle(int p_kind) {
+	bool next = false;
+	switch (p_kind) {
+		case 0: next = game_context_show_scene; break;
+		case 1: next = game_context_show_selection; break;
+		case 2: next = game_context_show_script; break;
+		default: return;
+	}
+	_set_game_context_visible(p_kind, !next);
+}
+
+void AgentDock::_focus_game_context(int p_kind) {
+	EditorInterface *editor = EditorInterface::get_singleton();
+	if (editor == nullptr) {
+		return;
+	}
+	if (p_kind == 0) {
+		Node *root = editor->get_edited_scene_root();
+		if (root == nullptr) {
+			if (chat_status != nullptr) {
+				chat_status->set_text(TTR("No scene is currently open"));
+			}
+			return;
+		}
+		editor->set_main_screen_editor(root->is_class("Node3D") ? "3D" : "2D");
+		editor->edit_node(root);
+		if (chat_status != nullptr) {
+			chat_status->set_text(TTR("Located the current scene in the editor"));
+		}
+		return;
+	}
+	if (p_kind == 1) {
+		EditorSelection *selection = editor->get_selection();
+		if (selection == nullptr) {
+			return;
+		}
+		const List<Node *> nodes = selection->get_full_selected_node_list();
+		const List<Node *>::Element *first = nodes.front();
+		Node *node = first != nullptr ? first->get() : nullptr;
+		if (node == nullptr) {
+			if (chat_status != nullptr) {
+				chat_status->set_text(TTR("No node selected"));
+			}
+			return;
+		}
+		editor->set_main_screen_editor(node->is_class("Node3D") ? "3D" : "2D");
+		editor->edit_node(node);
+		if (chat_status != nullptr) {
+			chat_status->set_text(TTR("Located the selected node in the editor"));
+		}
+		return;
+	}
+	if (p_kind == 2) {
+		ScriptEditor *script_editor = ScriptEditor::get_singleton();
+		ScriptEditorBase *current = script_editor != nullptr ? script_editor->get_current_editor() : nullptr;
+		Ref<Resource> resource = current != nullptr ? current->get_edited_resource() : Ref<Resource>();
+		Ref<Script> script = Ref<Script>(Object::cast_to<Script>(resource.ptr()));
+		if (script.is_valid()) {
+			editor->set_main_screen_editor("Script");
+			editor->edit_script(script, -1, 0, true);
+			if (chat_status != nullptr) {
+				chat_status->set_text(TTR("Located the current script in the editor"));
+			}
+			return;
+		}
+		if (chat_status != nullptr) {
+			chat_status->set_text(TTR("No script open"));
+		}
+	}
+}
+
+void AgentDock::_on_game_context_chip_input(const Ref<InputEvent> &p_event, int p_kind) {
+	const Ref<InputEventMouseButton> mouse_button = p_event;
+	if (mouse_button.is_valid() && mouse_button->is_pressed() &&
+			mouse_button->get_button_index() == MouseButton::LEFT) {
+		_focus_game_context(p_kind);
+		if (get_viewport() != nullptr) {
+			get_viewport()->set_input_as_handled();
+		}
+	}
 }
 
 void AgentDock::_refresh_session_meta() {
@@ -2516,20 +2488,25 @@ void AgentDock::_refresh_session_meta() {
 	session_meta_label->set_tooltip_text(scene + String::utf8(" · ") + changes);
 }
 
+void AgentDock::_refresh_chat_view_button() {
+	if (chat_view_button == nullptr) {
+		return;
+	}
+	const String view_label = chat_view_mode == "compact" ? TTR("Compact")
+			: chat_view_mode == "detailed" ? TTR("Detailed")
+			: chat_view_mode == "verbose" ? TTR("Verbose")
+										 : TTR("Standard");
+	chat_view_button->set_text(view_label);
+	chat_view_button->set_tooltip_text(vformat(
+			TTR("Transcript detail: %s. Click to cycle Compact, Standard, Detailed, Verbose. Verbose shows thinking and every tool step."),
+			view_label));
+}
+
 void AgentDock::_relocalize_static_chrome() {
 	// Some labels are created before the editor translation catalog is ready.
 	// Reapply the composed labels once the dock is in the tree so they do not
 	// stay in English while the rest of the editor is Chinese.
-	if (chat_view_button != nullptr) {
-		const String view_label = chat_view_mode == "compact" ? TTR("Compact")
-				: chat_view_mode == "detailed" ? TTR("Detailed")
-				: chat_view_mode == "verbose" ? TTR("Verbose")
-												 : TTR("Standard");
-		chat_view_button->set_text(view_label);
-		chat_view_button->set_tooltip_text(vformat(
-				TTR("Transcript detail: %s. Click to cycle Compact, Standard, Detailed, Verbose. Verbose shows thinking and every tool step."),
-				view_label));
-	}
+	_refresh_chat_view_button();
 	AgentHost *host = AgentHost::get_singleton();
 	if (host != nullptr) {
 		Dictionary snapshot = host->get_snapshot();
@@ -2548,12 +2525,40 @@ String AgentDock::_game_context_block() const {
 			scene = scene_path;
 		}
 	}
+	const String selection = game_context_selection != nullptr ? game_context_selection->get_text() : String::utf8("—");
+	const String script = game_context_script != nullptr ? game_context_script->get_text() : String::utf8("—");
 	const String detail = game_context_detail != nullptr ? game_context_detail->get_text() : TTR("Selection - | Script -");
 	String block = TTR("(Project context: ");
 	if (!project_name.is_empty()) {
 		block += vformat(TTR("Project %s; "), project_name);
 	}
-	block += vformat("Scene %s; %s)", scene, detail);
+	if (game_context_show_scene && game_context_show_selection && game_context_show_script) {
+		block += vformat(TTR("Scene %s; %s)"), scene, detail);
+		return block;
+	}
+	bool wrote = false;
+	if (game_context_show_scene) {
+		block += vformat(TTR("Scene %s"), scene);
+		wrote = true;
+	}
+	if (game_context_show_selection) {
+		if (wrote) {
+			block += String::utf8("; ");
+		}
+		block += vformat(TTR("Selection %s"), selection);
+		wrote = true;
+	}
+	if (game_context_show_script) {
+		if (wrote) {
+			block += String::utf8("; ");
+		}
+		block += vformat(TTR("Script %s"), script);
+		wrote = true;
+	}
+	if (!wrote) {
+		block += TTR("No attached context");
+	}
+	block += String::utf8(")");
 	return block;
 }
 
@@ -2612,6 +2617,90 @@ static bool _artifact_path_is_dir(const String &p_path) {
 	return DirAccess::dir_exists_absolute(path);
 }
 
+static Vector<String> _string_paths_from_variant(const Variant &p_value) {
+	Vector<String> paths;
+	if (p_value.get_type() == Variant::PACKED_STRING_ARRAY) {
+		const PackedStringArray packed = p_value;
+		for (int i = 0; i < packed.size(); i++) {
+			paths.push_back(packed[i]);
+		}
+	} else if (p_value.get_type() == Variant::ARRAY) {
+		const Array array = p_value;
+		for (int i = 0; i < array.size(); i++) {
+			paths.push_back(String(array[i]));
+		}
+	}
+	return paths;
+}
+
+static String _review_file_path(ItemList *p_review_files, int p_index, Dictionary *r_meta = nullptr) {
+	Dictionary meta;
+	String path;
+	if (p_review_files != nullptr && p_index >= 0 && p_index < p_review_files->get_item_count()) {
+		const Variant item_metadata = p_review_files->get_item_metadata(p_index);
+		if (item_metadata.get_type() == Variant::DICTIONARY) {
+			meta = item_metadata;
+			path = String(meta.get("path", ""));
+		} else if (item_metadata.get_type() == Variant::STRING) {
+			path = String(item_metadata);
+		}
+	}
+	if (r_meta != nullptr) {
+		*r_meta = meta;
+	}
+	return path;
+}
+
+static void _reveal_in_filesystem(const String &p_path, Label *p_status) {
+	if (p_status == nullptr) {
+		return;
+	}
+	if (!p_path.begins_with("res://")) {
+		p_status->set_text(vformat(TTR("%s is outside the project resource directory and cannot be revealed in the file system."), p_path));
+		return;
+	}
+	FileSystemDock *dock = EditorInterface::get_singleton()->get_file_system_dock();
+	if (dock == nullptr) {
+		p_status->set_text(TTR("The FileSystem panel is unavailable."));
+		return;
+	}
+	dock->navigate_to_path(p_path);
+	p_status->set_text(vformat(TTR("Revealed %s"), p_path));
+}
+
+static String _artifact_kind_label(const String &p_path) {
+	const String extension = p_path.get_extension().to_lower();
+	if (extension == "tscn" || extension == "scn") {
+		return "Scene";
+	}
+	if (extension == "gd" || extension == "cs" || extension == "shader" || extension == "gdshader") {
+		return TTR("Script");
+	}
+	if (extension == "png" || extension == "jpg" || extension == "jpeg" || extension == "webp" || extension == "svg") {
+		return TTR("Image");
+	}
+	if (extension == "tres" || extension == "res") {
+		return TTR("Resource");
+	}
+	return TTR("File");
+}
+
+static Dictionary _artifact_card_result(const Array &p_files, int p_staged_count) {
+	Dictionary out;
+	const int total_files = p_files.size();
+	Array shown_files;
+	for (int i = 0; i < MIN(6, total_files); i++) {
+		shown_files.push_back(p_files[i]);
+	}
+	out["kind"] = "artifacts";
+	out["title"] = TTR("Artifacts from this run");
+	out["files"] = shown_files;
+	out["summary"] = p_staged_count > 0
+			? vformat(TTR("%d files | %d waiting for review"), total_files, p_staged_count)
+			: vformat(TTR("%d files written"), total_files);
+	return out;
+}
+
 Dictionary AgentDock::_artifact_attachment_info(const Variant &p_data) const {
 	Dictionary info;
 	String attachment_title = TTR("Dropped data");
@@ -2629,6 +2718,30 @@ Dictionary AgentDock::_artifact_attachment_info(const Variant &p_data) const {
 		clean = clean.substr(0, clean.length() - 1);
 	}
 	subtitle = clean.strip_edges();
+	auto apply_path_attachment = [&](const Vector<String> &p_paths, const String &p_dir_label, const String &p_file_label, const String &p_subtitle) {
+		const bool first_is_dir = _artifact_path_is_dir(p_paths[0]);
+		attachment_title = p_paths[0].get_file();
+		if (attachment_title.is_empty()) {
+			attachment_title = first_is_dir ? p_dir_label : p_file_label;
+		}
+		if (p_paths.size() > 1) {
+			attachment_title = vformat(TTR("%s and %d more"), attachment_title, p_paths.size());
+		}
+		subtitle = p_subtitle;
+		icon = first_is_dir ? "Folder" : "File";
+		if (!first_is_dir) {
+			for (int i = 0; i < p_paths.size(); i++) {
+				if (DirAccess::dir_exists_absolute(p_paths[i])) {
+					continue;
+				}
+				if (_is_user_attachment_path(p_paths[i])) {
+					attachment_paths.push_back(p_paths[i]);
+				} else {
+					unsupported_paths.push_back(p_paths[i]);
+				}
+			}
+		}
+	};
 
 	if (p_data.get_type() == Variant::DICTIONARY) {
 		const Dictionary payload = p_data;
@@ -2667,69 +2780,15 @@ Dictionary AgentDock::_artifact_attachment_info(const Variant &p_data) const {
 			}
 			icon = "Node3D";
 		} else if (type == "files" || type == "files_and_dirs") {
-			Vector<String> paths;
-			const Variant paths_value = payload.get("files", Variant());
-			if (paths_value.get_type() == Variant::PACKED_STRING_ARRAY) {
-				const PackedStringArray packed = paths_value;
-				for (int i = 0; i < packed.size(); i++) {
-					paths.push_back(packed[i]);
-				}
-			} else if (paths_value.get_type() == Variant::ARRAY) {
-				const Array array = paths_value;
-				for (int i = 0; i < array.size(); i++) {
-					paths.push_back(String(array[i]));
-				}
-			}
+			const Vector<String> paths = _string_paths_from_variant(payload.get("files", Variant()));
 			if (!paths.is_empty()) {
-				const bool first_is_dir = _artifact_path_is_dir(paths[0]);
-				attachment_title = paths[0].get_file();
-				if (attachment_title.is_empty()) {
-					attachment_title = first_is_dir ? TTR("Folder") : TTR("File");
-				}
-				if (paths.size() > 1) {
-					attachment_title = vformat(TTR("%s and %d more"), attachment_title, paths.size());
-				}
-				subtitle = paths[0];
-				icon = first_is_dir ? "Folder" : "File";
-				if (!first_is_dir) {
-					for (int i = 0; i < paths.size(); i++) {
-						if (DirAccess::dir_exists_absolute(paths[i])) {
-							continue;
-						}
-						if (_is_user_attachment_path(paths[i])) {
-							attachment_paths.push_back(paths[i]);
-						} else {
-							unsupported_paths.push_back(paths[i]);
-						}
-					}
-				}
+				apply_path_attachment(paths, TTR("Folder"), TTR("File"), paths[0]);
 			}
 		} else if (type == "os_files") {
-			const PackedStringArray paths = payload.get("os_files", PackedStringArray());
+			const Vector<String> paths = _string_paths_from_variant(payload.get("os_files", PackedStringArray()));
 			const Array originals = payload.get("os_originals", Array());
 			if (!paths.is_empty()) {
-				const bool first_is_dir = _artifact_path_is_dir(paths[0]);
-				attachment_title = paths[0].get_file();
-				if (attachment_title.is_empty()) {
-					attachment_title = first_is_dir ? TTR("Local folder") : TTR("Local file");
-				}
-				if (paths.size() > 1) {
-					attachment_title = vformat(TTR("%s and %d more"), attachment_title, paths.size());
-				}
-				subtitle = !originals.is_empty() ? String(originals[0]) : paths[0];
-				icon = first_is_dir ? "Folder" : "File";
-				if (!first_is_dir) {
-					for (int i = 0; i < paths.size(); i++) {
-						if (DirAccess::dir_exists_absolute(paths[i])) {
-							continue;
-						}
-						if (_is_user_attachment_path(paths[i])) {
-							attachment_paths.push_back(paths[i]);
-						} else {
-							unsupported_paths.push_back(paths[i]);
-						}
-					}
-				}
+				apply_path_attachment(paths, TTR("Local folder"), TTR("Local file"), !originals.is_empty() ? String(originals[0]) : paths[0]);
 			}
 		} else if (type == "resource") {
 			Resource *resource = Object::cast_to<Resource>(payload.get("resource", Variant()));
@@ -3454,19 +3513,7 @@ String AgentDock::_artifact_context_text(const Variant &p_data) const {
 			}
 			prefix.clear();
 		} else if (type == "files" || type == "files_and_dirs" || (type.is_empty() && payload.has("files"))) {
-			const Variant paths_value = payload.get("files", Variant());
-			Vector<String> paths;
-			if (paths_value.get_type() == Variant::PACKED_STRING_ARRAY) {
-				const PackedStringArray packed = paths_value;
-				for (int i = 0; i < packed.size(); i++) {
-					paths.push_back(packed[i]);
-				}
-			} else if (paths_value.get_type() == Variant::ARRAY) {
-				const Array array = paths_value;
-				for (int i = 0; i < array.size(); i++) {
-					paths.push_back(String(array[i]));
-				}
-			}
+			const Vector<String> paths = _string_paths_from_variant(payload.get("files", Variant()));
 			const int limit = MIN(paths.size(), 12);
 			for (int i = 0; i < limit; i++) {
 				const String path = paths[i];
@@ -3891,6 +3938,7 @@ void AgentDock::_notification(int p_what) {
 	EditorDock::_notification(p_what);
 	if (p_what == NOTIFICATION_READY) {
 		callable_mp(this, &AgentDock::_relocalize_static_chrome).call_deferred();
+		callable_mp(this, &AgentDock::_restore_dock_width).call_deferred();
 	}
 	if (p_what == NOTIFICATION_TRANSLATION_CHANGED) {
 		chrome_localized = false;
@@ -3917,6 +3965,12 @@ void AgentDock::_notification(int p_what) {
 			workbench_time_refresh_ms = now_ms;
 			_refresh_workbench_relative_times();
 		}
+		_update_dock_resize_handle_rect();
+		if (region_labels_overlay != nullptr && region_labels_overlay->is_visible() &&
+				(region_labels_refresh_ms == 0 || now_ms >= region_labels_refresh_ms + 150)) {
+			region_labels_refresh_ms = now_ms;
+			_update_region_labels();
+		}
 	}
 	if (p_what == NOTIFICATION_RESIZED) {
 		const bool compact = get_size().x < 320;
@@ -3942,6 +3996,9 @@ void AgentDock::_notification(int p_what) {
 		}
 		if (chat_model_popup != nullptr && chat_model_popup->is_visible()) {
 			callable_mp(this, &AgentDock::_place_chat_model_popup).call_deferred();
+		}
+		if (region_labels_overlay != nullptr && region_labels_overlay->is_visible()) {
+			_update_region_labels();
 		}
 	}
 	if (p_what == NOTIFICATION_DRAG_BEGIN) {
@@ -3988,6 +4045,327 @@ void AgentDock::_update_team_columns() {
 	}
 }
 
+void AgentDock::_update_dock_resize_handle_rect() {
+	if (dock_resize_handle == nullptr) {
+		return;
+	}
+	const bool should_show = is_visible_in_tree();
+	if (dock_resize_handle->is_visible() != should_show) {
+		dock_resize_handle->set_visible(should_show);
+	}
+	if (!should_show) {
+		return;
+	}
+	const Vector2 target_pos = get_global_rect().position;
+	const Size2 target_size(6.0f, MAX(24.0f, get_size().y));
+	if (dock_resize_handle->get_position() != target_pos) {
+		dock_resize_handle->set_position(target_pos);
+	}
+	if (dock_resize_handle->get_size() != target_size) {
+		dock_resize_handle->set_size(target_size);
+	}
+}
+
+void AgentDock::_on_dock_resize_handle_input(const Ref<InputEvent> &p_event) {
+	Ref<InputEventMouseButton> button = p_event;
+	if (button.is_valid() && button->get_button_index() == MouseButton::LEFT) {
+		AgentDockResizeHandle *handle = static_cast<AgentDockResizeHandle *>(dock_resize_handle);
+		if (button->is_pressed()) {
+			if (button->is_double_click()) {
+				dock_resize_dragging = false;
+				if (handle != nullptr) {
+					handle->dragging = false;
+					handle->queue_redraw();
+				}
+				_apply_dock_width(float(kAgentDockWidthDefault));
+				return;
+			}
+			dock_resize_dragging = true;
+			dock_resize_start_x = button->get_global_position().x;
+			dock_resize_start_width = get_size().x;
+			if (handle != nullptr) {
+				handle->dragging = true;
+				handle->queue_redraw();
+			}
+		} else if (dock_resize_dragging) {
+			dock_resize_dragging = false;
+			if (handle != nullptr) {
+				handle->dragging = false;
+				handle->queue_redraw();
+			}
+		}
+		return;
+	}
+	Ref<InputEventMouseMotion> motion = p_event;
+	if (dock_resize_dragging && motion.is_valid()) {
+		const float moved = dock_resize_start_x - motion->get_global_position().x;
+		_apply_dock_width(dock_resize_start_width + moved);
+	}
+}
+
+void AgentDock::_apply_dock_width(float p_width, bool p_persist) {
+	const int target = CLAMP(int(Math::round(p_width)), kAgentDockWidthMin, kAgentDockWidthMax);
+	SplitContainer *main_hsplit = nullptr;
+	Node *cursor = get_parent();
+	while (cursor != nullptr) {
+		if (String(cursor->get_name()) == "DockHSplitMain") {
+			main_hsplit = Object::cast_to<SplitContainer>(cursor);
+			break;
+		}
+		cursor = cursor->get_parent();
+	}
+	if (main_hsplit != nullptr) {
+		Node *branch = this;
+		while (branch->get_parent() != nullptr && branch->get_parent() != main_hsplit) {
+			branch = branch->get_parent();
+		}
+		int dragger = -1;
+		Control *branch_control = Object::cast_to<Control>(branch);
+		if (branch_control != nullptr) {
+			PackedInt32Array offsets = main_hsplit->get_split_offsets();
+			// The right dock column is the final slot; its split offset is always
+			// the last boundary, even when the left dock column is hidden.
+			dragger = offsets.size() - 1;
+			if (dragger >= 0) {
+				// Move the boundary by the observed delta so the right column lands
+				// on the requested width regardless of the other dock slots.
+				Control *slot = Object::cast_to<Control>(get_parent());
+				const int chrome = slot != nullptr ? MAX(0, int(Math::round(slot->get_size().x - get_size().x))) : 0;
+				const int current_column = int(Math::round(branch_control->get_size().x));
+				const int delta = (target + chrome) - current_column;
+				offsets.write[dragger] = offsets[dragger] - delta;
+				main_hsplit->set_split_offsets(offsets);
+				main_hsplit->clamp_split_offset(dragger);
+			}
+		}
+	}
+	if (p_persist) {
+		EditorSettings *settings = EditorSettings::get_singleton();
+		if (settings != nullptr) {
+			settings->set_setting("agent/ui/dock_width", target);
+		}
+	}
+}
+
+void AgentDock::_restore_dock_width() {
+	int width = kAgentDockWidthDefault;
+	EditorSettings *settings = EditorSettings::get_singleton();
+	if (settings != nullptr && settings->has_setting("agent/ui/dock_width")) {
+		width = int(settings->get_setting("agent/ui/dock_width"));
+	}
+	_apply_dock_width(float(width), false);
+	_update_dock_resize_handle_rect();
+}
+
+void AgentDock::_ensure_region_labels_overlay() {
+	if (region_labels_overlay != nullptr) {
+		return;
+	}
+	EditorNode *editor = EditorNode::get_singleton();
+	if (editor == nullptr || editor->get_gui_base() == nullptr) {
+		return;
+	}
+	Control *gui = editor->get_gui_base();
+	Control *overlay = memnew(Control);
+	overlay->set_name("AgentRegionLabelsOverlay");
+	overlay->set_mouse_filter(Control::MOUSE_FILTER_IGNORE);
+	overlay->set_z_index(50);
+	gui->add_child(overlay);
+	overlay->set_anchors_and_offsets_preset(Control::PRESET_FULL_RECT);
+	overlay->set_visible(false);
+	region_labels_overlay = overlay;
+
+	const String panel_names[4] = {
+		"RegionLabelEditorLeft",
+		"RegionLabelEditorCenter",
+		"RegionLabelEditorBottom",
+		"RegionLabelAgentRight",
+	};
+	const String badge_names[4] = {
+		"RegionLabelTextEditorLeft",
+		"RegionLabelTextEditorCenter",
+		"RegionLabelTextEditorBottom",
+		"RegionLabelTextAgentRight",
+	};
+	const String badge_texts[4] = {
+		TTR("Editor region - Scene / Files"),
+		TTR("Editor region - 3D / Script / Game"),
+		TTR("Editor region - Output / Debugger"),
+		TTR("Agent dock - Chat / Approval / Input"),
+	};
+	const Color outline = Color(0.36f, 0.61f, 1.0f);
+	const Color agent_outline(0.89f, 0.29f, 0.49f);
+	for (int i = 0; i < 4; i++) {
+		const Color tint = i == 3 ? agent_outline : outline;
+		Panel *panel = memnew(Panel);
+		panel->set_name(panel_names[i]);
+		panel->set_mouse_filter(Control::MOUSE_FILTER_IGNORE);
+		panel->add_theme_style_override("panel",
+				_agent_stylebox(Color(tint.r, tint.g, tint.b, 0.045f), Color(tint.r, tint.g, tint.b, 0.72f), 0, 0, 2));
+		overlay->add_child(panel);
+		region_label_panels.push_back(panel);
+
+		Panel *badge_bg = memnew(Panel);
+		badge_bg->set_name(badge_names[i] + "Bg");
+		badge_bg->set_mouse_filter(Control::MOUSE_FILTER_IGNORE);
+		badge_bg->add_theme_style_override("panel",
+				_agent_stylebox(Color(0.045f, 0.052f, 0.065f, 0.92f), Color(tint.r, tint.g, tint.b, 0.86f), 4, 0, 1));
+		overlay->add_child(badge_bg);
+		region_label_badge_bgs.push_back(badge_bg);
+
+		Label *badge = memnew(Label);
+		badge->set_name(badge_names[i]);
+		badge->set_text(badge_texts[i]);
+		badge->set_mouse_filter(Control::MOUSE_FILTER_IGNORE);
+		badge->set_text_overrun_behavior(TextServer::OVERRUN_TRIM_ELLIPSIS);
+		badge->set_vertical_alignment(VERTICAL_ALIGNMENT_CENTER);
+		badge->add_theme_font_size_override("font_size", 10);
+		badge->add_theme_color_override("font_color", Color(tint.r, tint.g, tint.b, 0.98f).lerp(Color(1, 1, 1), 0.55f));
+		overlay->add_child(badge);
+		region_label_badges.push_back(badge);
+	}
+}
+
+void AgentDock::_set_region_labels_visible(bool p_visible) {
+	if (p_visible) {
+		_ensure_region_labels_overlay();
+		if (region_labels_overlay == nullptr) {
+			return;
+		}
+	}
+	region_labels_visible = p_visible;
+	if (region_labels_overlay != nullptr) {
+		region_labels_overlay->set_visible(p_visible);
+		if (p_visible) {
+			region_labels_refresh_ms = 0;
+			_update_region_labels();
+		}
+	}
+	if (region_labels_toggle != nullptr) {
+		region_labels_toggle->set_pressed_no_signal(p_visible);
+		region_labels_toggle->set_tooltip_text(p_visible ? TTR("Hide region labels") : TTR("Show region labels"));
+	}
+	if (header_more != nullptr) {
+		PopupMenu *popup = header_more->get_popup();
+		const int index = popup->get_item_index(11);
+		if (index >= 0) {
+			popup->set_item_checked(index, p_visible);
+		}
+	}
+}
+
+void AgentDock::_toggle_region_labels() {
+	_set_region_labels_visible(!region_labels_visible);
+}
+
+void AgentDock::_update_region_labels() {
+	if (region_labels_overlay == nullptr || !region_labels_overlay->is_visible()) {
+		return;
+	}
+	Control *parent = Object::cast_to<Control>(region_labels_overlay->get_parent());
+	if (parent == nullptr) {
+		return;
+	}
+	region_labels_overlay->set_position(Vector2());
+	region_labels_overlay->set_size(parent->get_size());
+	const Vector2 origin = region_labels_overlay->get_global_position();
+
+	Rect2 rects[4];
+	bool has_rect[4] = { false, false, false, false };
+
+	Node *main_hsplit = parent->find_child("DockHSplitMain", true, false);
+	if (main_hsplit != nullptr) {
+		Rect2 left_union;
+		bool left_any = false;
+		const char *left_names[2] = { "DockVSplitLeftL", "DockVSplitLeftR" };
+		for (int i = 0; i < 2; i++) {
+			Control *left = Object::cast_to<Control>(main_hsplit->find_child(left_names[i], true, false));
+			if (left == nullptr || !left->is_visible_in_tree()) {
+				continue;
+			}
+			const Rect2 r = left->get_global_rect();
+			if (r.size.x < 20.0f || r.size.y < 20.0f) {
+				continue;
+			}
+			if (!left_any) {
+				left_union = r;
+				left_any = true;
+			} else {
+				const float min_x = MIN(left_union.position.x, r.position.x);
+				const float min_y = MIN(left_union.position.y, r.position.y);
+				const float max_x = MAX(left_union.position.x + left_union.size.x, r.position.x + r.size.x);
+				const float max_y = MAX(left_union.position.y + left_union.size.y, r.position.y + r.size.y);
+				left_union = Rect2(min_x, min_y, max_x - min_x, max_y - min_y);
+			}
+		}
+		if (left_any) {
+			rects[0] = Rect2(left_union.position - origin, left_union.size);
+			has_rect[0] = true;
+		}
+
+		Control *center = Object::cast_to<Control>(main_hsplit->find_child("DockVSplitCenter", true, false));
+		Control *bottom = nullptr;
+		if (EditorNode::get_singleton() != nullptr && EditorNode::get_singleton()->get_bottom_panel() != nullptr) {
+			bottom = Object::cast_to<Control>(EditorNode::get_singleton()->get_bottom_panel());
+		}
+		Rect2 bottom_rect;
+		bool bottom_valid = bottom != nullptr && bottom->is_visible_in_tree() &&
+				bottom->get_global_rect().size.y > 20.0f && bottom->get_global_rect().size.x > 20.0f;
+		if (bottom_valid) {
+			bottom_rect = bottom->get_global_rect();
+			rects[2] = Rect2(bottom_rect.position - origin, bottom_rect.size);
+			has_rect[2] = true;
+		}
+		if (center != nullptr && center->is_visible_in_tree()) {
+			Rect2 center_rect = center->get_global_rect();
+			if (bottom_valid && bottom_rect.position.y > center_rect.position.y &&
+					bottom_rect.position.y < center_rect.position.y + center_rect.size.y) {
+				center_rect.size.y = bottom_rect.position.y - center_rect.position.y;
+			}
+			if (center_rect.size.x > 20.0f && center_rect.size.y > 20.0f) {
+				rects[1] = Rect2(center_rect.position - origin, center_rect.size);
+				has_rect[1] = true;
+			}
+		}
+	}
+	if (is_visible_in_tree()) {
+		const Rect2 self_rect = get_global_rect();
+		rects[3] = Rect2(self_rect.position - origin, self_rect.size);
+		has_rect[3] = self_rect.size.x > 20.0f && self_rect.size.y > 20.0f;
+	}
+
+	for (int i = 0; i < 4 && i < region_label_panels.size() && i < region_label_badges.size() && i < region_label_badge_bgs.size(); i++) {
+		Control *panel = region_label_panels[i];
+		Control *badge_bg = region_label_badge_bgs[i];
+		Label *badge = region_label_badges[i];
+		if (panel == nullptr || badge_bg == nullptr || badge == nullptr) {
+			continue;
+		}
+		if (!has_rect[i] || rects[i].size.x < 30.0f || rects[i].size.y < 24.0f) {
+			panel->set_visible(false);
+			badge_bg->set_visible(false);
+			badge->set_visible(false);
+			continue;
+		}
+		panel->set_visible(true);
+		panel->set_position(rects[i].position);
+		panel->set_size(rects[i].size);
+		const Ref<Font> badge_font = badge->get_theme_font("font");
+		const float text_width = badge_font.is_valid()
+				? badge_font->get_string_size(badge->get_text(), HORIZONTAL_ALIGNMENT_LEFT, -1, 10).x
+				: 180.0f;
+		const float max_width = MAX(60.0f, rects[i].size.x - 20.0f);
+		const float badge_width = MIN(MAX(140.0f, text_width * 1.2f + 24.0f), max_width);
+		const Vector2 badge_pos = rects[i].position + Vector2(10, 8);
+		badge_bg->set_visible(true);
+		badge_bg->set_position(badge_pos);
+		badge_bg->set_size(Size2(badge_width, 24.0f));
+		badge->set_visible(true);
+		badge->set_position(badge_pos + Vector2(8, 2));
+		badge->set_size(Size2(badge_width - 16.0f, 20.0f));
+	}
+}
+
 AgentDock::AgentDock() {
 	set_name("Agent");
 	set_title(TTR("Agent"));
@@ -4001,7 +4379,7 @@ AgentDock::AgentDock() {
 	set_side_locked(true);
 	set_closable(false);
 	set_available_layouts(EditorDock::DOCK_LAYOUT_VERTICAL | EditorDock::DOCK_LAYOUT_HORIZONTAL);
-	set_custom_minimum_size(Size2(320, 300));
+	set_custom_minimum_size(Size2(kAgentDockWidthMin, 300));
 	set_theme(_make_agent_theme());
 	set_process_unhandled_key_input(true);
 	set_process(true);
@@ -4167,6 +4545,18 @@ AgentDock::AgentDock() {
 	// where the running count stays visible instead of being clipped.
 	chat_jobs_button = nullptr;
 
+	region_labels_toggle = memnew(Button);
+	region_labels_toggle->set_name("RegionLabelsToggle");
+	region_labels_toggle->set_text(TTR("Labels"));
+	region_labels_toggle->set_flat(true);
+	region_labels_toggle->set_toggle_mode(true);
+	region_labels_toggle->set_focus_mode(Control::FOCUS_ALL);
+	region_labels_toggle->set_tooltip_text(TTR("Show region labels"));
+	region_labels_toggle->set_custom_minimum_size(Size2(28, 24));
+	region_labels_toggle->add_theme_font_size_override("font_size", 9);
+	region_labels_toggle->connect("pressed", callable_mp(this, &AgentDock::_toggle_region_labels));
+	header_meta->add_child(region_labels_toggle);
+
 	header_settings = memnew(Button);
 	header_settings->set_name("AgentHeaderSettings");
 	header_settings->set_text(String::utf8("⚙"));
@@ -4191,93 +4581,26 @@ AgentDock::AgentDock() {
 	header_popup->add_item(TTR("New Chat"), 0);
 	header_popup->add_item(TTR("Session History"), 1);
 	header_popup->add_separator();
-	header_popup->add_item(TTR("Workbench"), 9);
 	header_popup->add_item(TTR("Team"), 2);
-	header_popup->add_item(TTR("Review Changes"), 3);
 	header_popup->add_item(TTR("Approval Preferences"), 8);
 	header_popup->add_item(TTR("Read-only Lock"), 10);
-	header_popup->add_item(TTR("Problems"), 4);
 	header_popup->add_separator();
 	header_popup->add_item(TTR("Context"), 6);
 	header_popup->add_item(TTR("Source Text"), 7);
-	header_popup->add_separator();
-	header_popup->add_radio_check_item(TTR("Layout: Top Tabs"), 20);
-	header_popup->add_radio_check_item(TTR("Layout: Bottom Bar"), 21);
-	header_popup->add_radio_check_item(TTR("Layout: Icon Rail"), 22);
-	header_popup->add_radio_check_item(TTR("Layout: Text Sidebar"), 23);
+	header_popup->add_check_item(TTR("Region Labels"), 11);
 	header_popup->add_separator();
 	header_popup->add_item(TTR("Settings"), 5);
 	header_popup->connect("id_pressed", callable_mp(this, &AgentDock::_on_header_more_pressed));
 	header_meta->add_child(header_more);
 
-	// Only the dock interior is rearranged by the layout switcher. Keeping a
-	// persistent body row lets the same pages move between top tabs, a bottom
-	// switch bar, and left-hand rails without touching the editor shell.
+	// Single right-dock scheme: no workspace tab strip, no movable rail. The
+	// hidden WorkbenchNav below remains only for legacy deep links and probes.
 	dock_body = memnew(HBoxContainer);
 	dock_body->set_name("AgentDockBody");
 	dock_body->set_h_size_flags(Control::SIZE_EXPAND_FILL);
 	dock_body->set_v_size_flags(Control::SIZE_EXPAND_FILL);
 	dock_body->add_theme_constant_override("separation", 0);
 	box->add_child(dock_body);
-
-	dock_rail = memnew(PanelContainer);
-	dock_rail->set_name("AgentDockRail");
-	dock_rail->set_visible(false);
-	Ref<StyleBoxFlat> rail_panel_style = _agent_stylebox(Color(0.094f, 0.104f, 0.121f), kAgentBorder, 0, 4, 0);
-	rail_panel_style->set_border_width(SIDE_RIGHT, 1);
-	rail_panel_style->set_border_color(kAgentBorder);
-	dock_rail->add_theme_style_override("panel", rail_panel_style);
-	dock_body->add_child(dock_rail);
-
-	VBoxContainer *rail_column = memnew(VBoxContainer);
-	rail_column->set_name("AgentDockRailColumn");
-	rail_column->add_theme_constant_override("separation", 2);
-	dock_rail->add_child(rail_column);
-
-	const char *rail_names[] = { "Chat", "Team", "Approvals", "Assets", "Tasks", "Activity", "Problems", "Review" };
-	const char *rail_titles[] = { "Chat", "Team", "Approvals", "Assets", "Tasks", "Activity", "Problems", "Diff" };
-	const char *rail_icons[] = { "Output", "Groups", "StatusWarning", "Folder", "FileList", "History", "StatusError", "Edit" };
-	for (int i = 0; i < 8; i++) {
-		Button *rail_button = memnew(Button);
-		rail_button->set_name(String("AgentRailTab") + rail_names[i]);
-		rail_button->set_text(TTR(rail_titles[i]));
-		Ref<Texture2D> rail_icon = _editor_icon(rail_icons[i]);
-		if (rail_icon.is_valid()) {
-			rail_button->set_button_icon(rail_icon);
-		}
-		rail_button->set_toggle_mode(true);
-		rail_button->set_focus_mode(Control::FOCUS_ALL);
-		rail_button->set_h_size_flags(Control::SIZE_EXPAND_FILL);
-		rail_button->set_custom_minimum_size(Size2(0, 30));
-		rail_button->add_theme_font_size_override("font_size", 11);
-		rail_button->set_tooltip_text(TTR("Switch the Agent workspace without leaving the editor dock"));
-		_apply_agent_dock_rail_style(rail_button, false);
-		rail_button->connect("pressed", callable_mp(this, &AgentDock::_select_workbench_tab).bind(i));
-		rail_column->add_child(rail_button);
-		dock_rail_buttons.push_back(rail_button);
-	}
-
-	Control *rail_spacer = memnew(Control);
-	rail_spacer->set_v_size_flags(Control::SIZE_EXPAND_FILL);
-	rail_column->add_child(rail_spacer);
-
-	dock_rail_more = memnew(MenuButton);
-	dock_rail_more->set_name("AgentRailMore");
-	dock_rail_more->set_text(TTR("More"));
-	dock_rail_more->set_focus_mode(Control::FOCUS_ALL);
-	dock_rail_more->set_h_size_flags(Control::SIZE_EXPAND_FILL);
-	dock_rail_more->set_custom_minimum_size(Size2(0, 30));
-	dock_rail_more->add_theme_font_size_override("font_size", 11);
-	dock_rail_more->set_tooltip_text(TTR("More Agent workspaces: Approvals, Assets, Tasks, Activity"));
-	_apply_agent_dock_rail_style(dock_rail_more, false);
-	PopupMenu *rail_more_popup = dock_rail_more->get_popup();
-	rail_more_popup->set_name("AgentRailMorePopup");
-	rail_more_popup->add_item(TTR("Approvals"), 2);
-	rail_more_popup->add_item(TTR("Assets"), 3);
-	rail_more_popup->add_item(TTR("Tasks"), 4);
-	rail_more_popup->add_item(TTR("Activity"), 5);
-	rail_more_popup->connect("id_pressed", callable_mp(this, &AgentDock::_on_dock_more_pressed));
-	rail_column->add_child(dock_rail_more);
 
 	dock_page_column = memnew(VBoxContainer);
 	dock_page_column->set_name("AgentDockPageColumn");
@@ -4338,77 +4661,9 @@ AgentDock::AgentDock() {
 		workbench_nav->add_child(nav_button);
 		workbench_nav_buttons.push_back(nav_button);
 	}
-	// G199: the eight same-weight tabs read like a settings dialog. Keep the
-	// stable node contract and hidden buttons for automation, while the visible
-	// dock strip below exposes the high-frequency pages as real editor tabs.
+	// Keep the eight-page TabContainer hidden as a compatibility contract for
+	// deep links, while the visible dock is one conversation surface.
 	nav_panel->set_visible(false);
-
-	dock_tab_bar = memnew(PanelContainer);
-	dock_tab_bar->set_name("AgentDockTabBar");
-	Ref<StyleBoxFlat> dock_tab_panel_style = _agent_stylebox(Color(0.102f, 0.112f, 0.130f), kAgentBorder, 0, 0, 0);
-	dock_tab_panel_style->set_border_width(SIDE_BOTTOM, 1);
-	dock_tab_panel_style->set_border_color(kAgentBorder);
-	dock_tab_bar->add_theme_style_override("panel", dock_tab_panel_style);
-	box->add_child(dock_tab_bar);
-	box->move_child(dock_tab_bar, 2);
-
-	dock_tab_row = memnew(HBoxContainer);
-	dock_tab_row->set_name("AgentDockTabRow");
-	dock_tab_row->set_h_size_flags(Control::SIZE_EXPAND_FILL);
-	dock_tab_row->add_theme_constant_override("separation", 0);
-	dock_tab_bar->add_child(dock_tab_row);
-
-	struct DockTabSpec {
-		int tab_index;
-		const char *node_name;
-		const char *title;
-		const char *icon;
-	};
-	const DockTabSpec dock_specs[] = {
-		{ 0, "AgentDockTabChat", "Chat", "Output" },
-		{ 1, "AgentDockTabTeam", "Team", "Groups" },
-		{ 7, "AgentDockTabReview", "Diff", "Edit" },
-		{ 6, "AgentDockTabProblems", "Problems", "StatusError" },
-	};
-	for (const DockTabSpec &spec : dock_specs) {
-		Button *tab_button = memnew(Button);
-		tab_button->set_name(spec.node_name);
-		tab_button->set_text(TTR(spec.title));
-		Ref<Texture2D> tab_icon = _editor_icon(spec.icon);
-		if (tab_icon.is_valid()) {
-			tab_button->set_button_icon(tab_icon);
-		}
-		tab_button->set_toggle_mode(true);
-		tab_button->set_focus_mode(Control::FOCUS_ALL);
-		tab_button->set_custom_minimum_size(Size2(0, 26));
-		tab_button->add_theme_font_size_override("font_size", 11);
-		tab_button->set_tooltip_text(TTR("Switch the Agent workspace without leaving the editor dock"));
-		_apply_agent_dock_tab_style(tab_button, false);
-		tab_button->connect("pressed", callable_mp(this, &AgentDock::_select_workbench_tab).bind(spec.tab_index));
-		dock_tab_row->add_child(tab_button);
-		dock_tab_buttons.push_back(tab_button);
-	}
-
-	Control *dock_tab_spacer = memnew(Control);
-	dock_tab_spacer->set_h_size_flags(Control::SIZE_EXPAND_FILL);
-	dock_tab_row->add_child(dock_tab_spacer);
-
-	dock_tab_more = memnew(MenuButton);
-	dock_tab_more->set_name("AgentDockMore");
-	dock_tab_more->set_text(TTR("More"));
-	dock_tab_more->set_focus_mode(Control::FOCUS_ALL);
-	dock_tab_more->set_custom_minimum_size(Size2(0, 26));
-	dock_tab_more->add_theme_font_size_override("font_size", 11);
-	dock_tab_more->set_tooltip_text(TTR("More Agent workspaces: Approvals, Assets, Tasks, Activity"));
-	_apply_agent_dock_tab_style(dock_tab_more, false);
-	PopupMenu *dock_more_popup = dock_tab_more->get_popup();
-	dock_more_popup->set_name("AgentDockMorePopup");
-	dock_more_popup->add_item(TTR("Approvals"), 2);
-	dock_more_popup->add_item(TTR("Assets"), 3);
-	dock_more_popup->add_item(TTR("Tasks"), 4);
-	dock_more_popup->add_item(TTR("Activity"), 5);
-	dock_more_popup->connect("id_pressed", callable_mp(this, &AgentDock::_on_dock_more_pressed));
-	dock_tab_row->add_child(dock_tab_more);
 
 	_on_workbench_tab_changed(0);
 
@@ -4435,8 +4690,8 @@ AgentDock::AgentDock() {
 	workbench_context_text->set_name("WorkbenchContextText");
 	workbench_context_text->set_text(TTR("Recent chat: no messages in this session yet."));
 	workbench_context_text->set_h_size_flags(Control::SIZE_EXPAND_FILL);
-	workbench_context_text->set_autowrap_mode(TextServer::AUTOWRAP_OFF);
-	workbench_context_text->set_max_lines_visible(1);
+	workbench_context_text->set_autowrap_mode(TextServer::AUTOWRAP_WORD_SMART);
+	workbench_context_text->set_max_lines_visible(2);
 	workbench_context_text->set_clip_text(true);
 	workbench_context_text->set_text_overrun_behavior(TextServer::OVERRUN_TRIM_ELLIPSIS);
 	workbench_context_text->set_custom_minimum_size(Size2(0, 26));
@@ -4453,7 +4708,6 @@ AgentDock::AgentDock() {
 	context_action->set_tooltip_text(TTR("Back to Chat to see the full context"));
 	context_action->connect("pressed", callable_mp(this, &AgentDock::_select_workbench_tab).bind(0));
 	context_row->add_child(context_action);
-	_apply_dock_layout();
 
 	// Chat tab: a compact session sidebar plus the conversation surface. The
 	// agent window should read as a workspace, not as a stack of form rows.
@@ -4711,33 +4965,69 @@ AgentDock::AgentDock() {
 	game_context_row->set_h_size_flags(Control::SIZE_EXPAND_FILL);
 	game_context_bar->add_child(game_context_row);
 
-	PanelContainer *scene_chip = _make_context_chip(
+	game_context_scene_chip = _make_context_chip(
 			"Scene", "GameContextSceneChip", "GameContextScene", game_context_scene,
 			"PackedScene", kAgentAccent);
-	scene_chip->set_tooltip_text(TTR("Current edited scene"));
-	game_context_row->add_child(scene_chip);
+	game_context_scene_chip->set_tooltip_text(TTR("Current edited scene; click to locate in the editor"));
+	game_context_scene_chip->set_mouse_filter(Control::MOUSE_FILTER_STOP);
+	game_context_scene_chip->connect("gui_input", callable_mp(this, &AgentDock::_on_game_context_chip_input).bind(0));
+	game_context_row->add_child(game_context_scene_chip);
 
-	PanelContainer *selection_chip = _make_context_chip(
+	game_context_selection_chip = _make_context_chip(
 			TTR("Selection"), "GameContextSelectionChip", "GameContextSelection", game_context_selection,
 			"Node3D", kAgentGreen);
-	selection_chip->set_tooltip_text(TTR("Node selected in the scene tree"));
-	game_context_row->add_child(selection_chip);
+	game_context_selection_chip->set_tooltip_text(TTR("Node selected in the scene tree; click to locate in the editor"));
+	game_context_selection_chip->set_mouse_filter(Control::MOUSE_FILTER_STOP);
+	game_context_selection_chip->connect("gui_input", callable_mp(this, &AgentDock::_on_game_context_chip_input).bind(1));
+	game_context_row->add_child(game_context_selection_chip);
 
-	PanelContainer *script_chip = _make_context_chip(
+	game_context_script_chip = _make_context_chip(
 			TTR("Script"), "GameContextScriptChip", "GameContextScript", game_context_script,
 			"Script", kAgentPurple);
-	script_chip->set_tooltip_text(TTR("File open in the script editor"));
-	game_context_row->add_child(script_chip);
+	game_context_script_chip->set_tooltip_text(TTR("File open in the script editor; click to locate in the editor"));
+	game_context_script_chip->set_mouse_filter(Control::MOUSE_FILTER_STOP);
+	game_context_script_chip->connect("gui_input", callable_mp(this, &AgentDock::_on_game_context_chip_input).bind(2));
+	game_context_row->add_child(game_context_script_chip);
 
-	Button *context_add = memnew(Button);
-	context_add->set_name("GameContextAdd");
-	context_add->set_text(String::utf8("+"));
-	context_add->set_flat(true);
-	context_add->set_focus_mode(Control::FOCUS_ALL);
-	context_add->set_custom_minimum_size(Size2(24, 24));
-	context_add->set_tooltip_text(TTR("Attach the current scene, selected node, and script to the input"));
-	context_add->connect("pressed", callable_mp(this, &AgentDock::_attach_game_context));
-	game_context_row->add_child(context_add);
+	auto add_context_remove = [this](PanelContainer *p_chip, const String &p_name, int p_kind) {
+		HBoxContainer *chip_row = Object::cast_to<HBoxContainer>(p_chip->get_child(0));
+		if (chip_row == nullptr) {
+			return;
+		}
+		Button *remove = memnew(Button);
+		remove->set_name(p_name);
+		remove->set_text(String::utf8("×"));
+		remove->set_flat(true);
+		remove->set_focus_mode(Control::FOCUS_NONE);
+		remove->set_custom_minimum_size(Size2(16, 16));
+		remove->add_theme_font_size_override("font_size", 10);
+		remove->add_theme_color_override("font_color", kAgentMuted);
+		remove->set_tooltip_text(TTR("Remove from context"));
+		remove->connect("pressed", callable_mp(this, &AgentDock::_set_game_context_visible).bind(p_kind, false));
+		chip_row->add_child(remove);
+	};
+	add_context_remove(game_context_scene_chip, "GameContextSceneRemove", 0);
+	add_context_remove(game_context_selection_chip, "GameContextSelectionRemove", 1);
+	add_context_remove(game_context_script_chip, "GameContextScriptRemove", 2);
+
+	game_context_add = memnew(MenuButton);
+	game_context_add->set_name("GameContextAdd");
+	game_context_add->set_text(String::utf8("+"));
+	game_context_add->set_flat(true);
+	game_context_add->set_focus_mode(Control::FOCUS_ALL);
+	game_context_add->set_custom_minimum_size(Size2(24, 24));
+	game_context_add->set_tooltip_text(TTR("Add or remove editor context"));
+	PopupMenu *context_add_popup = game_context_add->get_popup();
+	context_add_popup->set_name("GameContextAddPopup");
+	context_add_popup->add_check_item(TTR("Scene"), 0);
+	context_add_popup->add_check_item(TTR("Selection"), 1);
+	context_add_popup->add_check_item(TTR("Script"), 2);
+	context_add_popup->set_item_checked(0, true);
+	context_add_popup->set_item_checked(1, true);
+	context_add_popup->set_item_checked(2, true);
+	context_add_popup->set_hide_on_checkable_item_selection(false);
+	context_add_popup->connect("id_pressed", callable_mp(this, &AgentDock::_on_game_context_toggle));
+	game_context_row->add_child(game_context_add);
 
 	game_context_refresh = memnew(Button);
 	game_context_refresh->set_name("GameContextRefresh");
@@ -5788,13 +6078,13 @@ AgentDock::AgentDock() {
 
 	changes_review = memnew(Button);
 	changes_review->set_name("ChatChangesReview");
-	changes_review->set_text(TTR("Review"));
+	changes_review->set_text(TTR("View Changes"));
 	changes_review->set_flat(true);
 	changes_review->set_focus_mode(Control::FOCUS_ALL);
 	changes_review->add_theme_font_size_override("font_size", 10);
 	changes_review->add_theme_color_override("font_color", Color(0.58f, 0.78f, 1.0f));
-	changes_review->set_tooltip_text(TTR("Open the review page to inspect files written in this chat"));
-	changes_review->connect("pressed", callable_mp(this, &AgentDock::_select_workbench_tab).bind(7));
+	changes_review->set_tooltip_text(TTR("Locate the changed files in the editor"));
+	changes_review->connect("pressed", callable_mp(this, &AgentDock::_review_changes_in_editor));
 	changes_row->add_child(changes_review);
 
 	changes_revert = memnew(Button);
@@ -6330,6 +6620,19 @@ AgentDock::AgentDock() {
 	chat_status_meta->add_theme_font_size_override("font_size", 9);
 	chat_status_meta->add_theme_color_override("font_color", kAgentMuted);
 	status_row->add_child(chat_status_meta);
+
+	Button *view_output = memnew(Button);
+	view_output->set_name("ChatViewOutput");
+	view_output->set_text(TTR("View Output"));
+	view_output->set_flat(true);
+	view_output->set_focus_mode(Control::FOCUS_ALL);
+	view_output->add_theme_font_size_override("font_size", 9);
+	view_output->add_theme_color_override("font_color", kAgentMuted);
+	view_output->add_theme_color_override("font_hover_color", kAgentText);
+	view_output->add_theme_color_override("font_pressed_color", kAgentText);
+	view_output->set_tooltip_text(TTR("Open the editor's Output panel"));
+	view_output->connect("pressed", callable_mp(this, &AgentDock::_view_output));
+	status_row->add_child(view_output);
 
 	// Agents tab. This is a projection of AgentHost's parent/child registry:
 	// children are ephemeral, so the UI must not try to open them as chats.
@@ -6969,7 +7272,7 @@ AgentDock::AgentDock() {
 
 	Label *workbench_title = memnew(Label);
 	workbench_title->set_name("WorkbenchTitle");
-	workbench_title->set_text(TTR("Workbench"));
+	workbench_title->set_text(TTR("Team"));
 	workbench_title->add_theme_font_size_override("font_size", 16);
 	workbench_title->add_theme_color_override("font_color", kAgentText);
 	workbench_title_line->add_child(workbench_title);
@@ -7052,7 +7355,35 @@ AgentDock::AgentDock() {
 	workbench_content->add_theme_constant_override("separation", 12);
 	workbench_margin->add_child(workbench_content);
 
-	auto make_workbench_card = [this, workbench_content](const String &p_name, const String &p_title, Label **r_title, Label **r_status, RichTextLabel **r_log, int p_min_height, Button **r_action, const String &p_action_text) -> void {
+	auto add_workbench_status = [](const String &p_name, bool p_expand, Control *p_parent) -> Label * {
+		Label *status = memnew(Label);
+		status->set_name(p_name + "Status");
+		status->set_clip_text(true);
+		status->set_text_overrun_behavior(TextServer::OVERRUN_TRIM_ELLIPSIS);
+		if (p_expand) {
+			status->set_h_size_flags(Control::SIZE_EXPAND_FILL);
+		} else {
+			status->set_custom_minimum_size(Size2(96, 0));
+			status->set_h_size_flags(Control::SIZE_SHRINK_END);
+		}
+		status->add_theme_font_size_override("font_size", 10);
+		status->add_theme_color_override("font_color", kAgentMuted);
+		p_parent->add_child(status);
+		return status;
+	};
+	auto add_workbench_action = [](const String &p_name, Control *p_parent, const String &p_action_text) -> Button * {
+		Button *action = memnew(Button);
+		action->set_name(p_name + "Action");
+		action->set_text(p_action_text);
+		action->set_flat(true);
+		action->set_focus_mode(Control::FOCUS_ALL);
+		action->add_theme_font_size_override("font_size", 10);
+		action->add_theme_color_override("font_color", kAgentMuted);
+		p_parent->add_child(action);
+		return action;
+	};
+
+	auto make_workbench_card = [this, workbench_content, &add_workbench_status, &add_workbench_action](const String &p_name, const String &p_title, Label **r_title, Label **r_status, RichTextLabel **r_log, int p_min_height, Button **r_action, const String &p_action_text) -> void {
 		PanelContainer *card = memnew(PanelContainer);
 		card->set_name(p_name);
 		card->set_h_size_flags(Control::SIZE_EXPAND_FILL);
@@ -7078,27 +7409,9 @@ AgentDock::AgentDock() {
 			*r_title = title;
 		}
 
-		Label *status = memnew(Label);
-		status->set_name(p_name + "Status");
-		status->set_clip_text(true);
-		status->set_text_overrun_behavior(TextServer::OVERRUN_TRIM_ELLIPSIS);
-		status->set_custom_minimum_size(Size2(96, 0));
-		status->set_h_size_flags(Control::SIZE_SHRINK_END);
-		status->add_theme_font_size_override("font_size", 10);
-		status->add_theme_color_override("font_color", kAgentMuted);
-		card_head->add_child(status);
-		*r_status = status;
-
+		*r_status = add_workbench_status(p_name, false, card_head);
 		if (r_action != nullptr && !p_action_text.is_empty()) {
-			Button *action = memnew(Button);
-			action->set_name(p_name + "Action");
-			action->set_text(p_action_text);
-			action->set_flat(true);
-			action->set_focus_mode(Control::FOCUS_ALL);
-			action->add_theme_font_size_override("font_size", 10);
-			action->add_theme_color_override("font_color", kAgentMuted);
-			card_head->add_child(action);
-			*r_action = action;
+			*r_action = add_workbench_action(p_name, card_head, p_action_text);
 		}
 
 		RichTextLabel *log = memnew(RichTextLabel);
@@ -7115,7 +7428,7 @@ AgentDock::AgentDock() {
 	// Section groups are quiet cards: one summary card, then team / queue /
 	// activity as a single vertical work line. The hidden RichTextLabel stays as
 	// the text mirror used by older acceptance probes.
-	auto make_workbench_section = [this, workbench_content](const String &p_name, const String &p_title, Label **r_status, RichTextLabel **r_log, VBoxContainer **r_rows, Button **r_action, const String &p_action_text) -> void {
+	auto make_workbench_section = [this, workbench_content, &add_workbench_status, &add_workbench_action](const String &p_name, const String &p_title, Label **r_status, RichTextLabel **r_log, VBoxContainer **r_rows, Button **r_action, const String &p_action_text) -> void {
 		PanelContainer *section_panel = memnew(PanelContainer);
 		section_panel->set_name(p_name + "SectionPanel");
 		section_panel->set_h_size_flags(Control::SIZE_EXPAND_FILL);
@@ -7139,26 +7452,9 @@ AgentDock::AgentDock() {
 		title->add_theme_color_override("font_color", kAgentText);
 		head->add_child(title);
 
-		Label *status = memnew(Label);
-		status->set_name(p_name + "Status");
-		status->set_h_size_flags(Control::SIZE_EXPAND_FILL);
-		status->set_clip_text(true);
-		status->set_text_overrun_behavior(TextServer::OVERRUN_TRIM_ELLIPSIS);
-		status->add_theme_font_size_override("font_size", 10);
-		status->add_theme_color_override("font_color", kAgentMuted);
-		head->add_child(status);
-		*r_status = status;
-
+		*r_status = add_workbench_status(p_name, true, head);
 		if (r_action != nullptr && !p_action_text.is_empty()) {
-			Button *action = memnew(Button);
-			action->set_name(p_name + "Action");
-			action->set_text(p_action_text);
-			action->set_flat(true);
-			action->set_focus_mode(Control::FOCUS_ALL);
-			action->add_theme_font_size_override("font_size", 10);
-			action->add_theme_color_override("font_color", kAgentMuted);
-			head->add_child(action);
-			*r_action = action;
+			*r_action = add_workbench_action(p_name, head, p_action_text);
 		}
 
 		RichTextLabel *log = memnew(RichTextLabel);
@@ -8413,6 +8709,50 @@ AgentDock::AgentDock() {
 	chat_sidebar_panel->set_anchors_and_offsets_preset(Control::PRESET_FULL_RECT);
 	chat_sidebar_panel->set_visible(false);
 
+	// G232 team drawer: team/task/queue detail overlays the right dock instead
+	// of replacing the conversation or taking a permanent page tab. Scripts,
+	// scenes, diffs, and run logs stay in the editor's own panels.
+	team_overlay = memnew(Control);
+	team_overlay->set_name("TeamOverlay");
+	team_overlay->set_anchors_and_offsets_preset(Control::PRESET_FULL_RECT);
+	team_overlay->set_visible(false);
+	add_child(team_overlay);
+
+	team_scrim = memnew(ColorRect);
+	team_scrim->set_name("TeamOverlayScrim");
+	team_scrim->set_color(Color(0, 0, 0, 0.52f));
+	team_scrim->set_anchors_and_offsets_preset(Control::PRESET_FULL_RECT);
+	team_scrim->set_mouse_filter(Control::MOUSE_FILTER_STOP);
+	team_scrim->connect("gui_input", callable_mp(this, &AgentDock::_on_team_scrim_input));
+	team_overlay->add_child(team_scrim);
+
+	team_drawer = memnew(PanelContainer);
+	team_drawer->set_name("TeamDrawer");
+	Ref<StyleBoxFlat> team_drawer_style = _agent_stylebox(kAgentPanel, kAgentBorder, 0, 8, 1);
+	team_drawer_style->set_corner_radius_all(8);
+	team_drawer->add_theme_style_override("panel", team_drawer_style);
+	team_drawer->set_anchors_and_offsets_preset(Control::PRESET_FULL_RECT);
+	team_drawer->set_offset(SIDE_LEFT, 8);
+	team_drawer->set_offset(SIDE_TOP, 8);
+	team_drawer->set_offset(SIDE_RIGHT, -8);
+	team_drawer->set_offset(SIDE_BOTTOM, -8);
+	team_drawer->set_custom_minimum_size(Size2(300, 360));
+	team_overlay->add_child(team_drawer);
+
+	workbench_surface->reparent(team_drawer);
+	workbench_surface->set_anchors_and_offsets_preset(Control::PRESET_FULL_RECT);
+	workbench_surface->set_visible(false);
+
+	AgentDockResizeHandle *resize_handle = memnew(AgentDockResizeHandle);
+	resize_handle->set_name("AgentDockResizeHandle");
+	resize_handle->set_mouse_filter(Control::MOUSE_FILTER_STOP);
+	resize_handle->set_default_cursor_shape(Control::CURSOR_HSIZE);
+	resize_handle->set_tooltip_text(TTR("Drag to resize the Agent dock (360-520px). Double-click to reset."));
+	add_child(resize_handle);
+	resize_handle->set_as_top_level(true);
+	resize_handle->connect("gui_input", callable_mp(this, &AgentDock::_on_dock_resize_handle_input));
+	dock_resize_handle = resize_handle;
+
 	EditorNode *editor_node = EditorNode::get_singleton();
 	if (editor_node != nullptr) {
 		editor_node->connect("scene_changed", callable_mp(this, &AgentDock::_refresh_game_context));
@@ -8747,25 +9087,7 @@ void AgentDock::_open_edit_message(int p_index) {
 	if (String(message.get("role", "")) != "user") {
 		return;
 	}
-	String text;
-	const Variant content = message.get("content", Variant());
-	if (content.get_type() == Variant::STRING) {
-		text = String(content);
-	} else if (content.get_type() == Variant::ARRAY) {
-		const Array parts = content;
-		for (int i = 0; i < parts.size(); i++) {
-			if (parts[i].get_type() != Variant::DICTIONARY) {
-				continue;
-			}
-			const Dictionary part = parts[i];
-			if (String(part.get("type", "")) == "text") {
-				if (!text.is_empty()) {
-					text += "\n";
-				}
-				text += String(part.get("text", ""));
-			}
-		}
-	}
+	const String text = message_content_text(message.get("content", Variant()));
 	edit_message_index = p_index;
 	edit_message_input->set_text(text);
 	edit_message_dialog->popup_centered(Size2(560, 340));
@@ -8972,34 +9294,43 @@ void AgentDock::_on_chat_search_changed(const String &p_text) {
 	}
 }
 
+static String _chat_title_from_list(const Array &p_chats, const String &p_chat_id) {
+	for (int i = 0; i < p_chats.size(); i++) {
+		if (p_chats[i].get_type() != Variant::DICTIONARY) {
+			continue;
+		}
+		const Dictionary chat = p_chats[i];
+		if (String(chat.get("id", "")) == p_chat_id) {
+			return String(chat.get("title", ""));
+		}
+	}
+	return String();
+}
+
+static String _selected_chat_id(AgentHost *p_host, OptionButton *p_chat_select) {
+	if (p_host == nullptr || p_chat_select == nullptr) {
+		return String();
+	}
+	const int selected = p_chat_select->get_selected();
+	if (selected < 0) {
+		return String();
+	}
+	return String(p_chat_select->get_item_metadata(selected));
+}
+
 void AgentDock::_open_rename_chat() {
 	AgentHost *host = AgentHost::get_singleton();
-	if (host == nullptr || chat_select == nullptr || rename_dialog == nullptr || rename_edit == nullptr) {
+	if (rename_dialog == nullptr || rename_edit == nullptr) {
 		return;
 	}
-	const int selected = chat_select->get_selected();
-	if (selected < 0) {
-		return;
-	}
-	const String chat_id = String(chat_select->get_item_metadata(selected));
+	const String chat_id = _selected_chat_id(host, chat_select);
 	if (chat_id.is_empty()) {
 		return;
 	}
 	const Dictionary chats_data = host->llm_chats();
 	const Array chats = chats_data.get("chats", Array());
-	String chat_title;
-	for (int i = 0; i < chats.size(); i++) {
-		if (chats[i].get_type() != Variant::DICTIONARY) {
-			continue;
-		}
-		const Dictionary chat = chats[i];
-		if (String(chat.get("id", "")) == chat_id) {
-			chat_title = String(chat.get("title", ""));
-			break;
-		}
-	}
 	rename_chat_id = chat_id;
-	rename_edit->set_text(chat_title);
+	rename_edit->set_text(_chat_title_from_list(chats, chat_id));
 	rename_dialog->popup_centered(Size2i(380, 140));
 	rename_edit->grab_focus();
 	rename_edit->select_all();
@@ -9030,14 +9361,10 @@ void AgentDock::_apply_rename_chat() {
 
 void AgentDock::_open_delete_chat() {
 	AgentHost *host = AgentHost::get_singleton();
-	if (host == nullptr || chat_select == nullptr || delete_dialog == nullptr) {
+	if (delete_dialog == nullptr) {
 		return;
 	}
-	const int selected = chat_select->get_selected();
-	if (selected < 0) {
-		return;
-	}
-	const String chat_id = String(chat_select->get_item_metadata(selected));
+	const String chat_id = _selected_chat_id(host, chat_select);
 	if (chat_id.is_empty()) {
 		return;
 	}
@@ -9049,19 +9376,8 @@ void AgentDock::_open_delete_chat() {
 		}
 		return;
 	}
-	String chat_title;
-	for (int i = 0; i < chats.size(); i++) {
-		if (chats[i].get_type() != Variant::DICTIONARY) {
-			continue;
-		}
-		const Dictionary chat = chats[i];
-		if (String(chat.get("id", "")) == chat_id) {
-			chat_title = String(chat.get("title", ""));
-			break;
-		}
-	}
 	delete_chat_id = chat_id;
-	delete_dialog->set_text(vformat(TTR("Delete chat %s? This cannot be undone."), chat_title));
+	delete_dialog->set_text(vformat(TTR("Delete chat %s? This cannot be undone."), _chat_title_from_list(chats, chat_id)));
 	delete_dialog->popup_centered(Size2i(440, 160));
 }
 
@@ -9832,17 +10148,7 @@ void AgentDock::_open_resource(int p_index) {
 	if (path.is_empty()) {
 		return;
 	}
-	if (!path.begins_with("res://")) {
-		resources_status->set_text(vformat(TTR("%s is outside the project resource directory and cannot be revealed in the file system."), path));
-		return;
-	}
-	FileSystemDock *dock = EditorInterface::get_singleton()->get_file_system_dock();
-	if (dock == nullptr) {
-		resources_status->set_text(TTR("The FileSystem panel is unavailable."));
-		return;
-	}
-	dock->navigate_to_path(path);
-	resources_status->set_text(vformat(TTR("Revealed %s"), path));
+	_reveal_in_filesystem(path, resources_status);
 }
 
 void AgentDock::_select_review_file(int p_index) {
@@ -9850,12 +10156,8 @@ void AgentDock::_select_review_file(int p_index) {
 			p_index < 0 || p_index >= review_files->get_item_count()) {
 		return;
 	}
-	const Variant item_metadata = review_files->get_item_metadata(p_index);
 	Dictionary meta;
-	if (item_metadata.get_type() == Variant::DICTIONARY) {
-		meta = item_metadata;
-	}
-	const String path = meta.has("path") ? String(meta.get("path", "")) : String(item_metadata);
+	const String path = _review_file_path(review_files, p_index, &meta);
 	if (path.is_empty()) {
 		review_selected->set_text(TTR("No file selected"));
 		review_selected->set_tooltip_text(String());
@@ -9950,32 +10252,81 @@ void AgentDock::_render_review_diff(const Dictionary &p_meta) {
 	}
 }
 
+void AgentDock::_review_changes_in_editor() {
+	String path;
+	if (review_files != nullptr && review_files->get_item_count() > 0) {
+		int index = review_files->get_current();
+		if (index < 0) {
+			index = 0;
+		}
+		path = _review_file_path(review_files, index);
+	}
+	if (path.is_empty() && review_selected != nullptr) {
+		const String selected_path = review_selected->get_tooltip_text();
+		if (selected_path.begins_with("res://")) {
+			path = selected_path;
+		}
+	}
+	if (path.is_empty()) {
+		if (chat_status != nullptr) {
+			chat_status->set_text(TTR("No changed files to locate in the editor yet."));
+		}
+		return;
+	}
+	_open_artifact(path);
+	if (chat_status != nullptr) {
+		chat_status->set_text(TTR("Located the changed file in the editor"));
+	}
+}
+
+void AgentDock::_view_artifact_in_editor(const String &p_path) {
+	if (p_path.is_empty()) {
+		_review_changes_in_editor();
+		return;
+	}
+	_open_artifact(p_path);
+	if (chat_status != nullptr) {
+		chat_status->set_text(TTR("Located the changed file in the editor"));
+	}
+}
+
+void AgentDock::_open_editor_bottom_panel(const String &p_name) {
+	EditorBottomPanel *panel = EditorNode::get_bottom_panel();
+	if (panel != nullptr) {
+		const String raw = p_name;
+		const String translated = TTR(p_name);
+		for (int i = 0; i < panel->get_tab_count(); i++) {
+			const String title = String(panel->get_tab_title(i)).strip_edges();
+			if (title == raw || title == translated || title.find(raw) >= 0 || title.find(translated) >= 0) {
+				panel->set_current_tab(i);
+				panel->show();
+				if (chat_status != nullptr) {
+					chat_status->set_text(vformat(TTR("Opened the editor's %s panel."), translated));
+				}
+				return;
+			}
+		}
+	}
+	if (chat_status != nullptr) {
+		chat_status->set_text(vformat(TTR("The editor's %s panel is not available."), TTR(p_name)));
+	}
+}
+
+void AgentDock::_view_output() {
+	_open_editor_bottom_panel("Output");
+}
+
 void AgentDock::_open_review_file(int p_index) {
 	if (review_files == nullptr || review_status == nullptr ||
 			p_index < 0 || p_index >= review_files->get_item_count()) {
 		return;
 	}
-	const Variant item_metadata = review_files->get_item_metadata(p_index);
-	Dictionary meta;
-	if (item_metadata.get_type() == Variant::DICTIONARY) {
-		meta = item_metadata;
-	}
-	const String path = meta.has("path") ? String(meta.get("path", "")) : String(item_metadata);
+	const String path = _review_file_path(review_files, p_index);
 	if (path.is_empty()) {
 		return;
 	}
 	_select_review_file(p_index);
-	if (!path.begins_with("res://")) {
-		review_status->set_text(vformat(TTR("%s is outside the project resource directory and cannot be revealed in the file system."), path));
-		return;
-	}
-	FileSystemDock *dock = EditorInterface::get_singleton()->get_file_system_dock();
-	if (dock == nullptr) {
-		review_status->set_text(TTR("The FileSystem panel is unavailable."));
-		return;
-	}
-	dock->navigate_to_path(path);
-	review_status->set_text(vformat(TTR("Revealed %s"), path));
+	_reveal_in_filesystem(path, review_status);
 }
 
 String AgentDock::_subagent_roles_text(const Array &p_roles) const {
@@ -10026,7 +10377,7 @@ void AgentDock::_render_agents_roster(AgentHost *p_host) {
 	const String lead_role = String(lead.get("name", roster.get("lead_role", "")));
 	const String lead_label = String(lead.get("label", _role_label(lead_role)));
 	const String lead_description = String(lead.get("description", ""));
-	const String team_name = String(roster.get("team_name", _team_name(String(roster.get("preset", "")))));
+	const String team_name = String(roster.get("team_name", team_name_for_preset(String(roster.get("preset", "")))));
 
 	String pending_role;
 	String pending_tool;
@@ -10736,22 +11087,13 @@ String AgentDock::_recent_chat_summary(AgentHost *p_host) const {
 }
 
 void AgentDock::_open_workbench() {
-	if (workbench_surface == nullptr || tabs == nullptr) {
+	if (workbench_surface == nullptr || team_overlay == nullptr) {
 		return;
 	}
 	_close_card_details();
 	_hide_artifact_preview();
 	_close_chat_history();
-	tabs->set_visible(false);
-	if (workbench_context_bar != nullptr) {
-		workbench_context_bar->set_visible(false);
-	}
-	if (dock_tab_bar != nullptr) {
-		dock_tab_bar->set_visible(false);
-	}
-	if (dock_body != nullptr) {
-		dock_body->set_visible(false);
-	}
+	team_overlay->set_visible(true);
 	workbench_surface->set_visible(true);
 	AgentHost *host = AgentHost::get_singleton();
 	if (host != nullptr) {
@@ -10764,18 +11106,12 @@ void AgentDock::_open_workbench() {
 }
 
 void AgentDock::_close_workbench() {
-	if (workbench_surface == nullptr || tabs == nullptr) {
+	if (workbench_surface == nullptr) {
 		return;
 	}
 	workbench_surface->set_visible(false);
-	if (dock_body != nullptr) {
-		dock_body->set_visible(true);
-	}
-	tabs->set_visible(true);
-	_select_workbench_tab(0);
-	_apply_dock_layout();
-	if (chat_input != nullptr) {
-		chat_input->grab_focus();
+	if (team_overlay != nullptr) {
+		team_overlay->set_visible(false);
 	}
 }
 
@@ -11324,11 +11660,7 @@ void AgentDock::_update_workbench_surface(AgentHost *p_host, const Dictionary &p
 				row->connect("gui_input", callable_mp(this, &AgentDock::_on_workbench_queue_row_input).bind(item, row));
 				workbench_queue_rows->add_child(row);
 
-				HBoxContainer *line = memnew(HBoxContainer);
-				line->set_anchors_and_offsets_preset(Control::PRESET_FULL_RECT);
-				line->set_mouse_filter(Control::MOUSE_FILTER_IGNORE);
-				line->add_theme_constant_override("separation", 7);
-				row->add_child(line);
+				HBoxContainer *line = _make_workbench_row_line(row);
 
 				PanelContainer *dot = memnew(PanelContainer);
 				dot->set_custom_minimum_size(Size2(6, 6));
@@ -11422,11 +11754,7 @@ void AgentDock::_update_workbench_surface(AgentHost *p_host, const Dictionary &p
 				row->connect("pressed", callable_mp(this, &AgentDock::_show_workbench_row_details).bind(TTR("Tool call details"), JSON::stringify(call)));
 				workbench_activity_rows->add_child(row);
 
-				HBoxContainer *line = memnew(HBoxContainer);
-				line->set_anchors_and_offsets_preset(Control::PRESET_FULL_RECT);
-				line->set_mouse_filter(Control::MOUSE_FILTER_IGNORE);
-				line->add_theme_constant_override("separation", 7);
-				row->add_child(line);
+				HBoxContainer *line = _make_workbench_row_line(row);
 
 				PanelContainer *dot = memnew(PanelContainer);
 				dot->set_custom_minimum_size(Size2(6, 6));
@@ -13496,28 +13824,11 @@ void AgentDock::_rebuild_chat_model_effort_menu() {
 	for (int i = 0; i < chat_reasoning_select->get_item_count(); i++) {
 		const String effort = String(chat_reasoning_select->get_item_metadata(i)).strip_edges();
 		const bool selected = effort == current;
-		Button *row = memnew(Button);
+		Button *row = _make_agent_menu_button(Size2(0, 32),
+				selected ? Color(1, 1, 1, 0.04f) : Color(0, 0, 0, 0),
+				Color(1, 1, 1, 0.065f), Color(1, 1, 1, 0.10f));
 		row->set_name("ChatEffortMenuItem" + itos(i));
-		row->set_text(String());
-		row->set_flat(false);
-		row->set_focus_mode(Control::FOCUS_ALL);
-		row->set_custom_minimum_size(Size2(0, 32));
-		row->add_theme_style_override("normal", _agent_menu_row_style(selected ? Color(1, 1, 1, 0.04f) : Color(0, 0, 0, 0)));
-		row->add_theme_style_override("hover", _agent_menu_row_style(Color(1, 1, 1, 0.065f)));
-		row->add_theme_style_override("pressed", _agent_menu_row_style(Color(1, 1, 1, 0.10f)));
-		row->add_theme_style_override("focus", _agent_menu_row_style(Color(0, 0, 0, 0)));
-
-		MarginContainer *pad = memnew(MarginContainer);
-		pad->set_anchors_and_offsets_preset(Control::PRESET_FULL_RECT);
-		pad->set_mouse_filter(Control::MOUSE_FILTER_IGNORE);
-		pad->add_theme_constant_override("margin_left", 10);
-		pad->add_theme_constant_override("margin_right", 8);
-		row->add_child(pad);
-
-		HBoxContainer *line = memnew(HBoxContainer);
-		line->set_mouse_filter(Control::MOUSE_FILTER_IGNORE);
-		line->add_theme_constant_override("separation", 8);
-		pad->add_child(line);
+		HBoxContainer *line = _make_agent_menu_row_line(row);
 
 		Label *option_title = memnew(Label);
 		option_title->set_text(_reasoning_label(effort));
@@ -16169,37 +16480,11 @@ void AgentDock::_copy_card_message(Button *p_button, const String &p_content) {
 }
 
 void AgentDock::_locate_card(const String &p_kind, const String &p_call_id) {
-	if (tabs == nullptr) {
-		return;
-	}
-	if (p_kind == "plan") {
-		tabs->set_current_tab(2);
-		if (task_view == nullptr || p_call_id.is_empty()) {
-			return;
-		}
-		const int *line = task_step_lines.getptr(p_call_id);
-		if (line == nullptr) {
-			task_view->set_meta("focused_step", String());
-			return;
-		}
-		task_view->set_meta("focused_step", p_call_id);
-		// The tab was hidden until the line above; scrolling before the new
-		// layout is applied leaves the scroll bar at zero. Defer one idle step
-		// so this is a real pixel scroll, not just a stored line number.
-		call_deferred("_apply_scroll", task_view, *line, "focused_step", p_call_id);
-	} else if (p_kind == "tool") {
-		tabs->set_current_tab(3);
-		if (activity_view == nullptr || p_call_id.is_empty()) {
-			return;
-		}
-		const int *line = activity_lines.getptr(p_call_id);
-		if (line == nullptr) {
-			activity_view->set_meta("focused_call", String());
-			return;
-		}
-		activity_view->set_meta("focused_call", p_call_id);
-		call_deferred("_apply_scroll", activity_view, *line, "focused_call", p_call_id);
-	}
+	// Task and activity detail belong to the team drawer. Never switch to a
+	// hidden legacy workspace tab from a transcript card.
+	(void)p_kind;
+	(void)p_call_id;
+	_open_workbench();
 }
 
 String AgentDock::_first_content_line(const String &p_text) const {
@@ -17363,20 +17648,9 @@ Dictionary AgentDock::_artifact_receipt(const Dictionary &p_state, const Array &
 				continue;
 			}
 			seen.push_back(path);
-			const String extension = path.get_extension().to_lower();
-			String kind_label = TTR("File");
-			if (extension == "tscn" || extension == "scn") {
-				kind_label = "Scene";
-			} else if (extension == "gd" || extension == "cs" || extension == "shader" || extension == "gdshader") {
-				kind_label = TTR("Script");
-			} else if (extension == "png" || extension == "jpg" || extension == "jpeg" || extension == "webp" || extension == "svg") {
-				kind_label = TTR("Image");
-			} else if (extension == "tres" || extension == "res") {
-				kind_label = TTR("Resource");
-			}
 			Dictionary item;
 			item["path"] = path;
-			item["kind"] = kind_label;
+			item["kind"] = _artifact_kind_label(path);
 			item["staged"] = false;
 			item["added"] = 0;
 			item["removed"] = 0;
@@ -17389,19 +17663,7 @@ Dictionary AgentDock::_artifact_receipt(const Dictionary &p_state, const Array &
 		if (files.is_empty()) {
 			return out;
 		}
-		// The row under the answer lists six and counts the rest. The receipt
-		// card keeps the same six rows so it cannot bury the answer, but its
-		// badge states the true total so the two never disagree.
-		const int total_files = files.size();
-		Array shown_files;
-		for (int i = 0; i < MIN(6, total_files); i++) {
-			shown_files.push_back(files[i]);
-		}
-		out["kind"] = "artifacts";
-		out["title"] = TTR("Artifacts from this run");
-		out["files"] = shown_files;
-		out["summary"] = vformat(TTR("%d files written"), total_files);
-		return out;
+		return _artifact_card_result(files, 0);
 	}
 	for (int i = 0; i < resources.size(); i++) {
 		if (resources[i].get_type() != Variant::DICTIONARY) {
@@ -17420,20 +17682,9 @@ Dictionary AgentDock::_artifact_receipt(const Dictionary &p_state, const Array &
 			continue;
 		}
 		seen.push_back(path);
-		const String extension = path.get_extension().to_lower();
-		String kind_label = TTR("File");
-		if (extension == "tscn" || extension == "scn") {
-			kind_label = "Scene";
-		} else if (extension == "gd" || extension == "cs" || extension == "shader" || extension == "gdshader") {
-			kind_label = TTR("Script");
-		} else if (extension == "png" || extension == "jpg" || extension == "jpeg" || extension == "webp" || extension == "svg") {
-			kind_label = TTR("Image");
-		} else if (extension == "tres" || extension == "res") {
-			kind_label = TTR("Resource");
-		}
 		Dictionary item;
 		item["path"] = path;
-		item["kind"] = kind_label;
+		item["kind"] = _artifact_kind_label(path);
 		item["staged"] = bool(resource.get("staged", false));
 		item["added"] = int(resource.get("added", 0));
 		item["removed"] = int(resource.get("removed", 0));
@@ -17455,18 +17706,7 @@ Dictionary AgentDock::_artifact_receipt(const Dictionary &p_state, const Array &
 		}
 	}
 	// Same rule as the row below the answer: six rows, true count in the badge.
-	const int total_files = files.size();
-	Array shown_files;
-	for (int i = 0; i < MIN(6, total_files); i++) {
-		shown_files.push_back(files[i]);
-	}
-	out["kind"] = "artifacts";
-	out["title"] = TTR("Artifacts from this run");
-	out["files"] = shown_files;
-	out["summary"] = staged_count > 0
-			? vformat(TTR("%d files | %d waiting for review"), total_files, staged_count)
-			: vformat(TTR("%d files written"), total_files);
-	return out;
+	return _artifact_card_result(files, staged_count);
 }
 
 static uint64_t _cards_fingerprint(const Array &p_cards);
@@ -17661,6 +17901,7 @@ void AgentDock::_render_cards(const Array &p_cards) {
 	// only, so a token cannot open a file a different turn wrote. A user card
 	// opens the group here.
 	HashMap<int, Array> turn_produced;
+	HashMap<int, bool> turn_tool_activity;
 	{
 		int turn = 0;
 		for (int i = 0; i < p_cards.size(); i++) {
@@ -17672,6 +17913,9 @@ void AgentDock::_render_cards(const Array &p_cards) {
 			if (kind == "message" && String(card.get("role", "")) == "user") {
 				turn++;
 				continue;
+			}
+			if (kind == "tool") {
+				turn_tool_activity[turn] = true;
 			}
 			if (kind != "tool" || String(card.get("intent", "")) != "edit" ||
 					String(card.get("status", "")) != "ok") {
@@ -18759,7 +19003,7 @@ void AgentDock::_render_cards(const Array &p_cards) {
 			locate->set_name("CardLocate" + itos(i));
 			locate->set_text(kind == "plan" ? (call_id.is_empty() ? TTR("Task") : TTR("Current Step")) : TTR("Activity"));
 			locate->set_focus_mode(Control::FOCUS_ALL);
-			locate->set_tooltip_text(kind == "plan" ? (call_id.is_empty() ? TTR("Jump to the Task tab") : TTR("Jump to the Task tab and focus the current step")) : TTR("Jump to the Activity tab and focus this call"));
+			locate->set_tooltip_text(kind == "plan" ? TTR("Open the team drawer for this task") : TTR("Open the team drawer for recent activity"));
 			locate->set_meta("kind", kind);
 			locate->set_meta("call_id", call_id);
 			locate->add_theme_font_size_override("font_size", 11);
@@ -19045,6 +19289,61 @@ void AgentDock::_render_cards(const Array &p_cards) {
 			stopped->add_theme_font_size_override("font_size", 10);
 			stopped->add_theme_color_override("font_color", kAgentAmber);
 			inner->add_child(stopped);
+		}
+		if (is_assistant_message && status != "streaming") {
+			// Closing answer actions mirror the right-dock split: changes and
+			// run logs open in the editor, while a stopped run can be retried
+			// without retyping the prompt.
+			const bool *had_tools_ptr = turn_tool_activity.getptr(render_turn);
+			const bool had_tools = had_tools_ptr != nullptr && *had_tools_ptr;
+			const Array *files = turn_produced.getptr(render_turn);
+			const bool had_files = files != nullptr && !files->is_empty();
+			const bool interrupted = bool(card.get("interrupted", false));
+			if (had_files || had_tools || interrupted) {
+				HBoxContainer *card_actions = memnew(HBoxContainer);
+				card_actions->set_name("CardActions" + itos(i));
+				card_actions->set_h_size_flags(Control::SIZE_EXPAND_FILL);
+				card_actions->add_theme_constant_override("separation", 6);
+				MarginContainer *actions_margin = memnew(MarginContainer);
+				actions_margin->add_theme_constant_override("margin_left", 30);
+				actions_margin->add_child(card_actions);
+				inner->add_child(actions_margin);
+
+				auto add_action_button = [this, card_actions](const String &p_name, const String &p_text,
+						const String &p_tooltip, const Color &p_color) -> Button * {
+					Button *button = memnew(Button);
+					button->set_name(p_name);
+					button->set_text(p_text);
+					button->set_focus_mode(Control::FOCUS_ALL);
+					button->set_tooltip_text(p_tooltip);
+					button->add_theme_font_size_override("font_size", 10);
+					button->add_theme_color_override("font_color", p_color);
+					button->add_theme_color_override("font_hover_color", kAgentText);
+					button->add_theme_color_override("font_pressed_color", kAgentText);
+					button->add_theme_style_override("normal", _agent_stylebox(Color(0, 0, 0, 0), kAgentBorder, 5, 6, 1));
+					button->add_theme_style_override("hover", _agent_stylebox(_agent_tinted_surface(kAgentAccent, 0.12f), kAgentAccent, 5, 6, 1));
+					button->add_theme_style_override("pressed", _agent_stylebox(_agent_tinted_surface(kAgentAccent, 0.20f), kAgentAccent, 5, 6, 1));
+					card_actions->add_child(button);
+					return button;
+				};
+
+				if (had_files) {
+					const String first_path = String((*files)[0]);
+					Button *view_changes = add_action_button("CardViewChanges", TTR("View Changes"),
+							TTR("Locate the changed files in the editor"), Color(0.58f, 0.78f, 1.0f));
+					view_changes->connect("pressed", callable_mp(this, &AgentDock::_view_artifact_in_editor).bind(first_path));
+				}
+				if (had_tools) {
+					Button *view_output = add_action_button("CardViewOutput", TTR("View Output"),
+							TTR("Open the editor's Output panel"), kAgentMuted);
+					view_output->connect("pressed", callable_mp(this, &AgentDock::_view_output));
+				}
+				if (interrupted) {
+					Button *rerun = add_action_button("CardRerun", TTR("Run Again"),
+							TTR("Rerun the last request"), kAgentAmber);
+					rerun->connect("pressed", callable_mp(this, &AgentDock::_retry_last_turn));
+				}
+			}
 		}
 		if (is_user_message) {
 			// The prompt's chrome belongs under the bubble, not inside it: a clock
@@ -19764,16 +20063,7 @@ void AgentDock::_render_chat(AgentHost *p_host) {
 	if (status_now_ms >= status_hold_ms) {
 		chat_status->set_text(status);
 	}
-	if (chat_view_button != nullptr) {
-		const String view_label = chat_view_mode == "compact" ? TTR("Compact")
-				: chat_view_mode == "detailed" ? TTR("Detailed")
-				: chat_view_mode == "verbose" ? TTR("Verbose")
-												 : TTR("Standard");
-		chat_view_button->set_text(view_label);
-		chat_view_button->set_tooltip_text(vformat(
-				TTR("Transcript detail: %s. Click to cycle Compact, Standard, Detailed, Verbose. Verbose shows thinking and every tool step."),
-				view_label));
-	}
+	_refresh_chat_view_button();
 	// Stream Chat and Vercel both swap Send for Stop in the same slot, so the
 	// controls never sit side by side and the eye never has to move. A draft
 	// typed during a run brings Send back: pressing it queues the ask instead of

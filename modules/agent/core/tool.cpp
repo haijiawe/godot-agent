@@ -40,6 +40,59 @@ String param_type_name(ParamType p_type) {
 	return "unknown";
 }
 
+void append_param_json_schema(const Array &p_params, Dictionary &r_properties, Array &r_required,
+		bool p_default_description_to_name) {
+	for (int i = 0; i < p_params.size(); i++) {
+		if (p_params[i].get_type() != Variant::DICTIONARY) {
+			continue;
+		}
+		const Dictionary param = p_params[i];
+		const String name = String(param.get("name", ""));
+		if (name.is_empty()) {
+			continue;
+		}
+		Dictionary property;
+		const String type = String(param.get("type", "string"));
+		if (type == "bool") {
+			property["type"] = "boolean";
+		} else if (type == "int") {
+			property["type"] = "integer";
+			if (param.has("min")) {
+				property["minimum"] = param["min"];
+			}
+			if (param.has("max")) {
+				property["maximum"] = param["max"];
+			}
+		} else if (type == "number") {
+			property["type"] = "number";
+		} else if (type == "array" || type == "array_string") {
+			property["type"] = "array";
+			if (type == "array_string") {
+				Dictionary items;
+				items["type"] = "string";
+				property["items"] = items;
+			}
+		} else if (type == "object") {
+			property["type"] = "object";
+		} else {
+			property["type"] = "string";
+		}
+		const String description = String(param.get("description", ""));
+		if (!description.is_empty()) {
+			property["description"] = description;
+		} else if (p_default_description_to_name) {
+			property["description"] = name;
+		}
+		if (param.has("enum")) {
+			property["enum"] = param["enum"];
+		}
+		r_properties[name] = property;
+		if (bool(param.get("required", false))) {
+			r_required.push_back(name);
+		}
+	}
+}
+
 static bool coerce_integer(const Variant &p_value, int64_t &r_out) {
 	switch (p_value.get_type()) {
 		case Variant::INT:

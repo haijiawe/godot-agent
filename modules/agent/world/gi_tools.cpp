@@ -1,3 +1,4 @@
+#include "core/editor_scene_util.h"
 #include "world/gi_tools.h"
 
 #include "agent_host.h"
@@ -10,6 +11,7 @@
 #include "scene/main/node.h"
 #include "scene/main/scene_tree.h"
 #include "scene/main/window.h"
+#include "scene/scene_node_util.h"
 
 #ifdef TOOLS_ENABLED
 #include "editor/editor_interface.h"
@@ -24,70 +26,10 @@ ToolResult gi_failure(const String &p_code, const String &p_message, const Dicti
 	return ToolResult::failure(p_code, p_message, p_data);
 }
 
-#ifdef TOOLS_ENABLED
 Node *edited_root() {
-	EditorInterface *editor = EditorInterface::get_singleton();
-	return editor != nullptr ? editor->get_edited_scene_root() : nullptr;
-}
-#else
-Node *edited_root() {
-	return nullptr;
-}
-#endif
-
-Node *resolve_node(Node *p_root, const String &p_path) {
-	if (p_root == nullptr || p_path.is_empty() || p_path == "." ||
-			p_path == String(p_root->get_name()) || p_path == String(p_root->get_path())) {
-		return p_root;
-	}
-	const String root_path = String(p_root->get_path());
-	if (p_path.begins_with(root_path + "/")) {
-		return p_root->get_node_or_null(p_path.substr(root_path.length() + 1));
-	}
-	const String logical_root = "/root/" + String(p_root->get_name());
-	if (p_path == logical_root) {
-		return p_root;
-	}
-	if (p_path.begins_with(logical_root + "/")) {
-		return p_root->get_node_or_null(p_path.substr(logical_root.length() + 1));
-	}
-	if (p_path.begins_with("/root/")) {
-		SceneTree *tree = p_root->get_tree();
-		if (tree != nullptr) {
-			Node *found = tree->get_root()->get_node_or_null(p_path.trim_prefix("/root/"));
-			if (found != nullptr) {
-				return found;
-			}
-		}
-		const String suffix = "/" + String(p_root->get_name()) + "/";
-		const int split = p_path.find(suffix);
-		if (split >= 0) {
-			return p_root->get_node_or_null(p_path.substr(split + suffix.length()));
-		}
-	}
-	if (p_path.begins_with("/")) {
-		return p_root->get_node_or_null(p_path);
-	}
-	return p_root->get_node_or_null(p_path);
+	return edited_scene_root();
 }
 
-String logical_path(Node *p_node, Node *p_root) {
-	if (p_node == nullptr) {
-		return String();
-	}
-	if (p_root == nullptr) {
-		return String(p_node->get_path());
-	}
-	const String root_path = String(p_root->get_path());
-	const String node_path = String(p_node->get_path());
-	if (node_path == root_path) {
-		return "/root/" + String(p_root->get_name());
-	}
-	if (node_path.begins_with(root_path + "/")) {
-		return "/root/" + String(p_root->get_name()) + node_path.substr(root_path.length());
-	}
-	return node_path;
-}
 
 LightmapGI::BakeQuality parse_quality(const String &p_value) {
 	if (p_value == "low") {
@@ -197,7 +139,7 @@ ToolResult tool_gi_bake(ToolContext &p_ctx) {
 		data["param"] = "node";
 		return gi_failure("invalid_params", "gi.bake needs a node path", data);
 	}
-	Node *node = resolve_node(root, node_path);
+	Node *node = resolve_scene_node_or_tree_path(root, node_path);
 	if (node == nullptr) {
 		Dictionary data;
 		data["node"] = node_path;
@@ -214,7 +156,7 @@ ToolResult tool_gi_bake(ToolContext &p_ctx) {
 	}
 	if (kind != "lightmap" && kind != "voxel") {
 		Dictionary data;
-		data["node"] = logical_path(node, root);
+		data["node"] = scene_node_logical_path(node, root);
 		data["class"] = node->get_class();
 		data["allowed"] = Array{ "lightmap", "voxel" };
 		return gi_failure("invalid_params", "node must be a LightmapGI or VoxelGI", data);
@@ -223,7 +165,7 @@ ToolResult tool_gi_bake(ToolContext &p_ctx) {
 	Node *from = node->get_parent();
 	if (p_ctx.args.has("from")) {
 		const String from_path = String(p_ctx.args["from"]).strip_edges();
-		from = resolve_node(root, from_path);
+		from = resolve_scene_node_or_tree_path(root, from_path);
 		if (from == nullptr) {
 			Dictionary data;
 			data["from"] = from_path;
@@ -238,9 +180,9 @@ ToolResult tool_gi_bake(ToolContext &p_ctx) {
 	const bool overwrite = p_ctx.args.has("overwrite") && bool(p_ctx.args["overwrite"]);
 	Dictionary data;
 	data["action"] = "bake";
-	data["node"] = logical_path(node, root);
+	data["node"] = scene_node_logical_path(node, root);
 	data["kind"] = kind;
-	data["from"] = logical_path(from, root);
+	data["from"] = scene_node_logical_path(from, root);
 	data["applied"] = false;
 	data["dry_run"] = p_ctx.dry_run;
 	data["undo_recorded"] = false;
@@ -249,7 +191,7 @@ ToolResult tool_gi_bake(ToolContext &p_ctx) {
 		LightmapGI *lightmap = Object::cast_to<LightmapGI>(node);
 		if (lightmap == nullptr) {
 			Dictionary fail_data;
-			fail_data["node"] = logical_path(node, root);
+			fail_data["node"] = scene_node_logical_path(node, root);
 			fail_data["class"] = node->get_class();
 			return gi_failure("invalid_params", "node is not a LightmapGI", fail_data);
 		}
@@ -326,7 +268,7 @@ ToolResult tool_gi_bake(ToolContext &p_ctx) {
 	VoxelGI *voxel = Object::cast_to<VoxelGI>(node);
 	if (voxel == nullptr) {
 		Dictionary fail_data;
-		fail_data["node"] = logical_path(node, root);
+		fail_data["node"] = scene_node_logical_path(node, root);
 		fail_data["class"] = node->get_class();
 		return gi_failure("invalid_params", "node is not a VoxelGI", fail_data);
 	}
@@ -344,7 +286,7 @@ ToolResult tool_gi_bake(ToolContext &p_ctx) {
 		return ToolResult::success(data);
 	}
 	if (!p_ctx.confirmed) {
-		data["confirm_request"] = vformat("bake VoxelGI %s", logical_path(node, root));
+		data["confirm_request"] = vformat("bake VoxelGI %s", scene_node_logical_path(node, root));
 		return gi_failure("confirmation_required", "baking voxel GI needs confirmation", data);
 	}
 	const VoxelGI::Subdiv old_subdiv = voxel->get_subdiv();

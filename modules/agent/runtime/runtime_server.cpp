@@ -1,4 +1,5 @@
 #include "runtime/runtime_server.h"
+#include "animation/animation_tree_util.h"
 
 #include "agent_host.h"
 
@@ -132,67 +133,59 @@ bool _mouse_button_from_string(const String &p_text, MouseButton &r_button) {
 	return false;
 }
 
-bool _read_position(const Array &p_array, const Size2 &p_viewport, Vector2 &r_out) {
+bool _read_vec2_numbers(const Array &p_array, Vector2 &r_out) {
 	if (p_array.size() != 2) {
 		return false;
 	}
-	double x = 0.0;
-	double y = 0.0;
+	double components[2] = { 0.0, 0.0 };
 	for (int i = 0; i < 2; i++) {
 		const Variant value = p_array[i];
-		double number = 0.0;
 		if (value.get_type() == Variant::FLOAT) {
-			number = double(value);
+			components[i] = double(value);
 		} else if (value.get_type() == Variant::INT) {
-			number = double(int64_t(value));
+			components[i] = double(int64_t(value));
 		} else {
 			return false;
 		}
-		if (!Math::is_finite(number)) {
+		if (!Math::is_finite(components[i])) {
 			return false;
-		}
-		if (i == 0) {
-			x = number;
-		} else {
-			y = number;
 		}
 	}
-	r_out = Vector2(CLAMP(x, 0.0, 1.0) * p_viewport.x, CLAMP(y, 0.0, 1.0) * p_viewport.y);
+	r_out = Vector2(components[0], components[1]);
+	return true;
+}
+
+bool _read_position(const Array &p_array, const Size2 &p_viewport, Vector2 &r_out) {
+	Vector2 normalized;
+	if (!_read_vec2_numbers(p_array, normalized)) {
+		return false;
+	}
+	r_out = Vector2(CLAMP(normalized.x, 0.0, 1.0) * p_viewport.x, CLAMP(normalized.y, 0.0, 1.0) * p_viewport.y);
 	return true;
 }
 
 bool _read_relative(const Array &p_array, Vector2 &r_out) {
-	if (p_array.size() != 2) {
-		return false;
-	}
-	double x = 0.0;
-	double y = 0.0;
-	for (int i = 0; i < 2; i++) {
-		const Variant value = p_array[i];
-		double number = 0.0;
-		if (value.get_type() == Variant::FLOAT) {
-			number = double(value);
-		} else if (value.get_type() == Variant::INT) {
-			number = double(int64_t(value));
-		} else {
-			return false;
-		}
-		if (!Math::is_finite(number)) {
-			return false;
-		}
-		if (i == 0) {
-			x = number;
-		} else {
-			y = number;
-		}
-	}
-	r_out = Vector2(x, y);
-	return true;
+	return _read_vec2_numbers(p_array, r_out);
 }
 
 bool _is_headless() {
 	const DisplayServer *display = DisplayServer::get_singleton();
 	return display != nullptr && display->get_name() == "headless";
+}
+
+Ref<MultiplayerPeer> _make_multiplayer_peer(const String &p_transport, String &r_code, String &r_message) {
+	const char *peer_class = p_transport == "websocket" ? "WebSocketMultiplayerPeer" : "ENetMultiplayerPeer";
+	Object *raw = ClassDB::instantiate(peer_class);
+	MultiplayerPeer *casted = Object::cast_to<MultiplayerPeer>(raw);
+	if (casted == nullptr) {
+		if (raw != nullptr) {
+			memdelete(raw);
+		}
+		r_code = "unsupported";
+		r_message = String(peer_class) + " is not available in this build";
+		return Ref<MultiplayerPeer>();
+	}
+	return Ref<MultiplayerPeer>(casted);
 }
 
 SubViewport *_single_subviewport_child(SubViewportContainer *p_container, int &r_matches) {
@@ -801,43 +794,6 @@ static void _collect_animation_players(Node *p_node, Array &r_players, int &r_sc
 	}
 }
 
-static bool _is_tree_parameter(const PropertyInfo &p_info) {
-	if (!String(p_info.name).begins_with("parameters/")) {
-		return false;
-	}
-	if (String(p_info.name) == "parameters/playback") {
-		return false;
-	}
-	if (p_info.usage & PROPERTY_USAGE_READ_ONLY) {
-		return false;
-	}
-	if (p_info.usage & PROPERTY_USAGE_INTERNAL) {
-		return false;
-	}
-	if (!(p_info.usage & PROPERTY_USAGE_EDITOR)) {
-		return false;
-	}
-	switch (p_info.type) {
-		case Variant::BOOL:
-		case Variant::INT:
-		case Variant::FLOAT:
-		case Variant::STRING:
-		case Variant::STRING_NAME:
-		case Variant::VECTOR2:
-		case Variant::VECTOR2I:
-		case Variant::VECTOR3:
-		case Variant::VECTOR3I:
-		case Variant::COLOR:
-		case Variant::NODE_PATH:
-		case Variant::ARRAY:
-		case Variant::DICTIONARY:
-		case Variant::OBJECT:
-			return true;
-		default:
-			return false;
-	}
-}
-
 static Variant _tree_parameter_json(const Variant &p_value) {
 	switch (p_value.get_type()) {
 		case Variant::NIL:
@@ -880,31 +836,6 @@ static Variant _tree_parameter_json(const Variant &p_value) {
 	}
 }
 
-static Dictionary _animation_tree_playback_state(AnimationTree *p_tree) {
-	Dictionary out;
-	const Ref<AnimationNodeStateMachinePlayback> playback = p_tree->get("parameters/playback");
-	if (playback.is_null()) {
-		return out;
-	}
-	out["current"] = String(playback->get_current_node());
-	out["playing"] = playback->is_playing();
-	out["is_end"] = playback->is_end();
-	out["fading_from"] = String(playback->get_fading_from_node());
-	out["current_position"] = playback->get_current_play_pos();
-	out["current_length"] = playback->get_current_length();
-	out["fading_from_position"] = playback->get_fading_from_play_pos();
-	out["fading_from_length"] = playback->get_fading_from_length();
-	out["fading_time"] = playback->get_fading_time();
-	out["fading_pos"] = playback->get_fading_pos();
-	Array path;
-	const Vector<StringName> travel_path = playback->get_travel_path();
-	for (const StringName &state : travel_path) {
-		path.push_back(String(state));
-	}
-	out["travel_path"] = path;
-	return out;
-}
-
 static bool _animation_tree_state(Node *p_node, Dictionary &r_state) {
 	AnimationTree *tree = Object::cast_to<AnimationTree>(p_node);
 	if (tree == nullptr) {
@@ -935,7 +866,7 @@ static bool _animation_tree_state(Node *p_node, Dictionary &r_state) {
 		const AnimationNodeStateMachine::StateMachineType type = state_machine->get_state_machine_type();
 		r_state["state_machine_type"] = type == AnimationNodeStateMachine::STATE_MACHINE_TYPE_NESTED ? "nested" :
 				type == AnimationNodeStateMachine::STATE_MACHINE_TYPE_GROUPED ? "grouped" : "root";
-		r_state["playback"] = _animation_tree_playback_state(tree);
+		r_state["playback"] = animation_tree_playback_state(tree);
 	}
 
 	Dictionary parameters;
@@ -943,7 +874,7 @@ static bool _animation_tree_state(Node *p_node, Dictionary &r_state) {
 	List<PropertyInfo> properties;
 	tree->get_property_list(&properties);
 	for (const PropertyInfo &info : properties) {
-		if (!_is_tree_parameter(info)) {
+		if (!is_animation_tree_parameter(info)) {
 			continue;
 		}
 		if (parameters.size() >= 128) {
@@ -975,49 +906,12 @@ static void _collect_animation_trees(Node *p_node, Array &r_trees, int &r_scanne
 	}
 }
 
-static bool _find_tree_parameter(AnimationTree *p_tree, const String &p_name, String &r_full_name, PropertyInfo &r_info) {
-	const String requested = p_name.strip_edges();
-	r_full_name = requested.begins_with("parameters/") ? requested : "parameters/" + requested;
-	List<PropertyInfo> properties;
-	p_tree->get_property_list(&properties);
-	for (const PropertyInfo &info : properties) {
-		if (String(info.name) == r_full_name && _is_tree_parameter(info)) {
-			r_info = info;
-			return true;
-		}
-	}
-	if (!requested.begins_with("parameters/")) {
-		String match;
-		int matches = 0;
-		for (const PropertyInfo &info : properties) {
-			if (!_is_tree_parameter(info)) {
-				continue;
-			}
-			const String name = String(info.name);
-			if (name == requested || name.ends_with("/" + requested)) {
-				match = name;
-				matches++;
-			}
-		}
-		if (matches == 1) {
-			r_full_name = match;
-			for (const PropertyInfo &info : properties) {
-				if (String(info.name) == match) {
-					r_info = info;
-					return true;
-				}
-			}
-		}
-	}
-	return false;
-}
-
 static Array _tree_parameter_names(AnimationTree *p_tree) {
 	Array names;
 	List<PropertyInfo> properties;
 	p_tree->get_property_list(&properties);
 	for (const PropertyInfo &info : properties) {
-		if (!_is_tree_parameter(info)) {
+		if (!is_animation_tree_parameter(info)) {
 			continue;
 		}
 		names.push_back(String(info.name));
@@ -2041,6 +1935,37 @@ void GameEndpoint::_fill_input_target(Dictionary &r_data, const InputTarget &p_t
 	r_data["coordinate_height"] = p_target.coordinate_size.y;
 	if (p_target.container != nullptr) {
 		r_data["container"] = String(p_target.container->get_path());
+	}
+}
+
+void GameEndpoint::_parse_drag_path(const Dictionary &p_params, const InputTarget &p_target, bool &r_valid, Vector2 &r_from,
+		Vector2 &r_to, Vector<Vector2> &r_path_points, bool &r_use_path, Dictionary &r_response) {
+	const Array values = p_params["path"];
+	if (values.size() < 2) {
+		r_valid = false;
+		return;
+	}
+	r_use_path = true;
+	for (int i = 0; i < values.size(); i++) {
+		Vector2 coordinate_point;
+		if (!_read_position(values[i], p_target.coordinate_size, coordinate_point)) {
+			r_valid = false;
+			break;
+		}
+		Vector2 point;
+		String map_message;
+		if (!_map_input_position(p_target, coordinate_point, point, map_message)) {
+			r_valid = false;
+			r_response["ok"] = false;
+			r_response["code"] = "invalid_params";
+			r_response["message"] = map_message;
+			break;
+		}
+		r_path_points.push_back(point);
+	}
+	if (r_valid && r_path_points.size() >= 2) {
+		r_from = r_path_points[0];
+		r_to = r_path_points[r_path_points.size() - 1];
 	}
 }
 
@@ -3530,7 +3455,7 @@ bool GameEndpoint::_handle_animation_tree(const Dictionary &p_params, bool p_dry
 			const String requested_name = String(kv.key);
 			String full_name;
 			PropertyInfo info;
-			if (!_find_tree_parameter(tree, requested_name, full_name, info)) {
+			if (!find_animation_tree_parameter(tree, requested_name, full_name, info)) {
 				r_data["parameter"] = requested_name;
 				r_data["available"] = _tree_parameter_names(tree);
 				r_code = "not_found";
@@ -3848,18 +3773,10 @@ bool GameEndpoint::_handle_multiplayer(const Dictionary &p_params, Dictionary &r
 		}
 		const int port = CLAMP(int(p_params.get("port", 9000)), 1024, 65535);
 		const int max_clients = CLAMP(int(p_params.get("max_clients", 8)), 1, 64);
-		const char *peer_class = transport == "websocket" ? "WebSocketMultiplayerPeer" : "ENetMultiplayerPeer";
-		Object *raw = ClassDB::instantiate(peer_class);
-		MultiplayerPeer *casted = Object::cast_to<MultiplayerPeer>(raw);
-		if (casted == nullptr) {
-			if (raw != nullptr) {
-				memdelete(raw);
-			}
-			r_code = "unsupported";
-			r_message = String(peer_class) + " is not available in this build";
+		Ref<MultiplayerPeer> new_peer = _make_multiplayer_peer(transport, r_code, r_message);
+		if (new_peer.is_null()) {
 			return false;
 		}
-		Ref<MultiplayerPeer> new_peer(casted);
 		Error err = OK;
 		if (transport == "websocket") {
 			const String bind_address = String(p_params.get("bind_address", "*")).strip_edges();
@@ -3905,18 +3822,10 @@ bool GameEndpoint::_handle_multiplayer(const Dictionary &p_params, Dictionary &r
 				return false;
 			}
 		}
-		const char *peer_class = transport == "websocket" ? "WebSocketMultiplayerPeer" : "ENetMultiplayerPeer";
-		Object *raw = ClassDB::instantiate(peer_class);
-		MultiplayerPeer *casted = Object::cast_to<MultiplayerPeer>(raw);
-		if (casted == nullptr) {
-			if (raw != nullptr) {
-				memdelete(raw);
-			}
-			r_code = "unsupported";
-			r_message = String(peer_class) + " is not available in this build";
+		Ref<MultiplayerPeer> new_peer = _make_multiplayer_peer(transport, r_code, r_message);
+		if (new_peer.is_null()) {
 			return false;
 		}
-		Ref<MultiplayerPeer> new_peer(casted);
 		Error err = OK;
 		if (transport == "websocket") {
 			err = Error(int(new_peer->call("create_client", url)));
@@ -4710,37 +4619,7 @@ void GameEndpoint::_handle_request(const Dictionary &p_request) {
 			bool use_path = false;
 			if (valid && params.has("path") && params["path"].get_type() == Variant::ARRAY &&
 					Array(params["path"]).size() > 0) {
-				if (params["path"].get_type() != Variant::ARRAY) {
-					valid = false;
-				} else {
-					const Array values = params["path"];
-					if (values.size() < 2) {
-						valid = false;
-					} else {
-						use_path = true;
-						for (int i = 0; i < values.size(); i++) {
-							Vector2 coordinate_point;
-							if (!_read_position(values[i], input_target.coordinate_size, coordinate_point)) {
-								valid = false;
-								break;
-							}
-							Vector2 point;
-							String map_message;
-							if (!_map_input_position(input_target, coordinate_point, point, map_message)) {
-								valid = false;
-								response["ok"] = false;
-								response["code"] = "invalid_params";
-								response["message"] = map_message;
-								break;
-							}
-							path_points.push_back(point);
-						}
-						if (valid && path_points.size() >= 2) {
-							from = path_points[0];
-							to = path_points[path_points.size() - 1];
-						}
-					}
-				}
+				_parse_drag_path(params, input_target, valid, from, to, path_points, use_path, response);
 			}
 			if (valid && !use_path) {
 				Vector2 coordinate_from;
@@ -4949,33 +4828,7 @@ void GameEndpoint::_handle_request(const Dictionary &p_request) {
 			bool use_path = false;
 			bool valid = true;
 			if (params.has("path") && params["path"].get_type() == Variant::ARRAY && Array(params["path"]).size() > 0) {
-				const Array values = params["path"];
-				if (values.size() < 2) {
-					valid = false;
-				} else {
-					use_path = true;
-					for (int i = 0; i < values.size(); i++) {
-						Vector2 coordinate_point;
-						if (!_read_position(values[i], input_target.coordinate_size, coordinate_point)) {
-							valid = false;
-							break;
-						}
-						Vector2 point;
-						String map_message;
-						if (!_map_input_position(input_target, coordinate_point, point, map_message)) {
-							valid = false;
-							response["ok"] = false;
-							response["code"] = "invalid_params";
-							response["message"] = map_message;
-							break;
-						}
-						path_points.push_back(point);
-					}
-					if (valid && path_points.size() >= 2) {
-						from = path_points[0];
-						to = path_points[path_points.size() - 1];
-					}
-				}
+				_parse_drag_path(params, input_target, valid, from, to, path_points, use_path, response);
 			}
 			if (valid && !use_path) {
 				Vector2 coordinate_from;

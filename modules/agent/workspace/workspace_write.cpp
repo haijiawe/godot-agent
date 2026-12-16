@@ -18,36 +18,6 @@ static ToolResult write_failure(const String &p_code, const String &p_message, c
 	return ToolResult::failure(p_code, p_message, p_data);
 }
 
-static bool _write_text_disk(const String &p_absolute, const String &p_text, bool p_bom, String &r_message) {
-	const String parent = p_absolute.get_base_dir();
-	if (!parent.is_empty()) {
-		String code;
-		String message;
-		if (!workspace_util::make_dir_recursive(parent, code, message)) {
-			r_message = message.is_empty() ? String("cannot create parent directory") : message;
-			return false;
-		}
-	}
-	Ref<FileAccess> file = FileAccess::open(p_absolute, FileAccess::WRITE);
-	if (file.is_null()) {
-		r_message = "cannot open file for writing";
-		return false;
-	}
-	if (p_bom) {
-		const uint8_t bom[3] = { 0xEF, 0xBB, 0xBF };
-		file->store_buffer(bom, 3);
-	}
-	file->store_string(p_text);
-	const Error error = file->get_error();
-	if (error != OK) {
-		r_message = "write failed with error " + itos(error);
-		return false;
-	}
-	file.unref();
-	note_written_file(p_absolute);
-	return true;
-}
-
 } // namespace
 
 ToolResult tool_workspace_write(ToolContext &p_ctx) {
@@ -118,7 +88,22 @@ ToolResult tool_workspace_write(ToolContext &p_ctx) {
 	TextFile before;
 	bool before_exists = false;
 	bool before_bom = false;
-	if (exists) {
+	bool before_editor_unsaved = false;
+	String editor_text;
+	if (read_open_script_text(resolved.logical, editor_text, before_editor_unsaved)) {
+		before_exists = true;
+		before.text = editor_text;
+		if (exists) {
+			String bom_code;
+			String bom_message;
+			TextFile disk_before;
+			if (read_text_file(resolved.absolute, kMaxWriteBytes, disk_before, bom_code, bom_message)) {
+				before_bom = disk_before.bom;
+			}
+		}
+		data["from_editor"] = true;
+		data["editor_unsaved"] = before_editor_unsaved;
+	} else if (exists) {
 		String read_code;
 		String read_message;
 		if (!read_text_file(resolved.absolute, kMaxWriteBytes, before, read_code, read_message)) {
@@ -141,7 +126,12 @@ ToolResult tool_workspace_write(ToolContext &p_ctx) {
 		return write_failure("invalid_resource", validation_error, data);
 	}
 
-	if (p_ctx.stage_writes && p_ctx.host != nullptr && !p_ctx.session_id.is_empty()) {
+	// Chat-initiated script writes land directly through the ScriptEditor instead
+	// of waiting in the review overlay, so the code appears as soon as the write
+	// is approved. Explicit RPC callers that ask for stage_writes keep the staged
+	// contract (g292).
+	const bool direct_chat_script = is_script_text_path(resolved.logical) && !p_ctx.chat_id.is_empty();
+	if (p_ctx.stage_writes && !direct_chat_script && p_ctx.host != nullptr && !p_ctx.session_id.is_empty()) {
 		String stage_error;
 		if (!p_ctx.host->stage_text_file(p_ctx.session_id, resolved.logical, resolved.absolute,
 					before_exists ? before.text : String(), before_exists, before_bom, content, true, false, stage_error)) {
@@ -159,11 +149,17 @@ ToolResult tool_workspace_write(ToolContext &p_ctx) {
 	}
 
 	String error_message;
-	if (!_write_text_disk(resolved.absolute, content, before_exists && before_bom, error_message)) {
+	const bool wants_script_editor = is_script_text_path(resolved.logical);
+	bool wrote_via_editor = false;
+	String write_code;
+	if (!write_script_text_file(resolved.logical, resolved.absolute, content, before_exists && before_bom,
+				wrote_via_editor, write_code, error_message)) {
 		data["reason"] = error_message;
+		if (wants_script_editor) {
+			data["fix"] = "save or resolve the script editor tab, then retry the write";
+		}
 		return write_failure("write_failed", error_message, data);
 	}
-
 	// Direct writes have no staged review transaction. Keep the operation
 	// self-contained and report the real on-disk result.
 	data["staged"] = false;
@@ -174,6 +170,16 @@ ToolResult tool_workspace_write(ToolContext &p_ctx) {
 	Vector<String> written_paths;
 	written_paths.push_back(resolved.logical);
 	workspace_util::refresh_engine_files(written_paths);
+	if (wrote_via_editor) {
+		data["editor_sync"] = "script_buffer";
+		return ToolResult::success(data);
+	}
+	if (wants_script_editor && ensure_open_script_text(resolved.logical)) {
+		// New scripts had no pre-write resource to open; show them now that the
+		// file exists on disk and the filesystem cache was refreshed.
+		data["editor_sync"] = "script_editor";
+		flash_open_script_text(resolved.logical);
+	}
 	// A scene written on disk while its tab is open leaves the tree, viewport and
 	// inspector on the old structure. Reloading the tab here is what makes the
 	// agent's work appear in the editor instead of only in the file tree.

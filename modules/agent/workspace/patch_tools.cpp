@@ -7,6 +7,7 @@
 #include "core/io/file_access.h"
 #include "core/string/print_string.h"
 #include "sandbox/sandbox.h"
+#include "workspace/editor_file_sync.h"
 #include "workspace/patch.h"
 #include "workspace/text.h"
 #include "workspace/workspace_util.h"
@@ -169,23 +170,6 @@ static bool find_base_hash(const Dictionary &p_hashes, const PatchFile &p_file, 
 	return false;
 }
 
-static Vector<uint8_t> text_to_bytes(const String &p_text, bool p_bom) {
-	const CharString utf8 = p_text.utf8();
-	const int bom_size = p_bom ? 3 : 0;
-	Vector<uint8_t> bytes;
-	bytes.resize(bom_size + utf8.length());
-	uint8_t *write = bytes.ptrw();
-	if (p_bom) {
-		write[0] = 0xEF;
-		write[1] = 0xBB;
-		write[2] = 0xBF;
-		write += 3;
-	}
-	if (utf8.length() > 0) {
-		memcpy(write, utf8.get_data(), utf8.length());
-	}
-	return bytes;
-}
 
 static String preview_of(const String &p_patch) {
 	String preview;
@@ -279,6 +263,21 @@ ToolResult tool_workspace_apply_patch(ToolContext &p_ctx) {
 	HashSet<String> seen_targets;
 	Array conflicts;
 	Array files_result;
+	auto add_base_hash_conflict = [&](const PlannedFile &p_file) -> bool {
+		String expected;
+		bool has_base = false;
+		find_base_hash(base_hashes, p_file.patch, p_file.resolved.logical, expected, has_base);
+		if (!has_base || expected.to_lower() == p_file.current_sha.to_lower()) {
+			return false;
+		}
+		Dictionary conflict;
+		conflict["path"] = p_file.resolved.logical;
+		conflict["reason"] = "base hash does not match the current content";
+		conflict["expected"] = expected;
+		conflict["actual"] = p_file.current_sha;
+		conflicts.push_back(conflict);
+		return true;
+	};
 
 	for (int i = 0; i < parsed.files.size(); i++) {
 		PlannedFile pf;
@@ -324,20 +323,31 @@ ToolResult tool_workspace_apply_patch(ToolContext &p_ctx) {
 			pf.exists = staged_exists;
 			pf.current = staged_exists ? staged_text : String();
 			pf.bom = staged_bom;
-			pf.current_sha = workspace_util::sha256_hex(text_to_bytes(pf.current, pf.bom));
-		} else if (pf.exists) {
-			String code;
-			String message;
-			if (!read_text_file(pf.resolved.absolute, 4 * 1024 * 1024, current_file, code, message)) {
-				Dictionary conflict;
-				conflict["path"] = pf.resolved.logical;
-				conflict["reason"] = message;
-				conflicts.push_back(conflict);
-				continue;
+			pf.current_sha = workspace_util::sha256_hex(workspace_util::text_to_bytes(pf.current, pf.bom));
+		} else {
+			String editor_text;
+			bool editor_unsaved = false;
+			if (read_open_script_text(pf.resolved.logical, editor_text, editor_unsaved)) {
+				// Open script editor is the live document: patch its buffer text,
+				// including user edits that are not on disk yet.
+				pf.exists = true;
+				pf.current = editor_text;
+				pf.bom = false;
+				pf.current_sha = workspace_util::sha256_hex(workspace_util::text_to_bytes(pf.current, pf.bom));
+			} else if (pf.exists) {
+				String code;
+				String message;
+				if (!read_text_file(pf.resolved.absolute, 4 * 1024 * 1024, current_file, code, message)) {
+					Dictionary conflict;
+					conflict["path"] = pf.resolved.logical;
+					conflict["reason"] = message;
+					conflicts.push_back(conflict);
+					continue;
+				}
+				pf.current = current_file.text;
+				pf.bom = current_file.bom;
+				pf.current_sha = workspace_util::sha256_hex(current_file.bytes);
 			}
-			pf.current = current_file.text;
-			pf.bom = current_file.bom;
-			pf.current_sha = workspace_util::sha256_hex(current_file.bytes);
 		}
 
 		if (pf.patch.delete_all) {
@@ -349,16 +359,7 @@ ToolResult tool_workspace_apply_patch(ToolContext &p_ctx) {
 				continue;
 			}
 			pf.new_text = String();
-			String expected;
-			bool has_base = false;
-			find_base_hash(base_hashes, pf.patch, pf.resolved.logical, expected, has_base);
-			if (has_base && expected.to_lower() != pf.current_sha.to_lower()) {
-				Dictionary c;
-				c["path"] = pf.resolved.logical;
-				c["reason"] = "base hash does not match the current content";
-				c["expected"] = expected;
-				c["actual"] = pf.current_sha;
-				conflicts.push_back(c);
+			if (add_base_hash_conflict(pf)) {
 				continue;
 			}
 			pf.changed = true;
@@ -372,34 +373,24 @@ ToolResult tool_workspace_apply_patch(ToolContext &p_ctx) {
 			// the parser already materialized the target text in one pass.
 			if (pf.patch.has_created_text) {
 				pf.new_text = pf.patch.created_text;
-				if (pf.current == pf.new_text) {
-					pf.already = true;
-					pf.action = "create";
-					planned.push_back(pf);
+			} else {
+				Vector<String> old_lines;
+				bool old_newline = false;
+				split_text_lines(String(), old_lines, old_newline);
+				Vector<String> new_lines;
+				bool new_newline = false;
+				String conflict;
+				int line = 0;
+				if (!apply_hunks(pf.patch, old_lines, old_newline, new_lines, new_newline, conflict, line)) {
+					Dictionary c;
+					c["path"] = pf.resolved.logical;
+					c["reason"] = conflict;
+					c["line"] = line;
+					conflicts.push_back(c);
 					continue;
 				}
-				Dictionary c;
-				c["path"] = pf.resolved.logical;
-				c["reason"] = "file already exists with different content";
-				conflicts.push_back(c);
-				continue;
+				pf.new_text = join_lines(new_lines, new_newline);
 			}
-			Vector<String> old_lines;
-			bool old_newline = false;
-			split_text_lines(String(), old_lines, old_newline);
-			Vector<String> new_lines;
-			bool new_newline = false;
-			String conflict;
-			int line = 0;
-			if (!apply_hunks(pf.patch, old_lines, old_newline, new_lines, new_newline, conflict, line)) {
-				Dictionary c;
-				c["path"] = pf.resolved.logical;
-				c["reason"] = conflict;
-				c["line"] = line;
-				conflicts.push_back(c);
-				continue;
-			}
-			pf.new_text = join_lines(new_lines, new_newline);
 			if (pf.current == pf.new_text) {
 				pf.already = true;
 				pf.action = "create";
@@ -489,16 +480,7 @@ ToolResult tool_workspace_apply_patch(ToolContext &p_ctx) {
 			pf.action = "update";
 		}
 
-		String expected;
-		bool has_base = false;
-		find_base_hash(base_hashes, pf.patch, pf.resolved.logical, expected, has_base);
-		if (has_base && expected.to_lower() != pf.current_sha.to_lower()) {
-			Dictionary c;
-			c["path"] = pf.resolved.logical;
-			c["reason"] = "base hash does not match the current content";
-			c["expected"] = expected;
-			c["actual"] = pf.current_sha;
-			conflicts.push_back(c);
+		if (add_base_hash_conflict(pf)) {
 			continue;
 		}
 		planned.push_back(pf);
@@ -563,10 +545,21 @@ ToolResult tool_workspace_apply_patch(ToolContext &p_ctx) {
 			// the disk file is expected to differ from the planned baseline.
 			continue;
 		}
-		TextFile now;
-		String code;
-		String message;
 		if (planned[i].exists) {
+			String editor_now;
+			bool editor_unsaved = false;
+			if (read_open_script_text(planned[i].resolved.logical, editor_now, editor_unsaved)) {
+				if (workspace_util::sha256_hex(workspace_util::text_to_bytes(editor_now, false)).to_lower() != planned[i].current_sha.to_lower()) {
+					Dictionary c;
+					c["path"] = planned[i].resolved.logical;
+					c["reason"] = "file changed while the patch was being planned";
+					conflicts.push_back(c);
+				}
+				continue;
+			}
+			TextFile now;
+			String code;
+			String message;
 			if (!read_text_file(planned[i].resolved.absolute, 4 * 1024 * 1024, now, code, message)) {
 				Dictionary c;
 				c["path"] = planned[i].resolved.logical;
@@ -600,7 +593,75 @@ ToolResult tool_workspace_apply_patch(ToolContext &p_ctx) {
 		return ToolResult::failure("cancelled", "patch was cancelled before atomic replace", data);
 	}
 
-	if (p_ctx.stage_writes && !dry_run) {
+	bool all_changed_scripts = !p_ctx.chat_id.is_empty();
+	if (all_changed_scripts) {
+		for (int i = 0; i < planned.size(); i++) {
+			if (planned[i].changed && (planned[i].action == "delete" ||
+					!is_script_text_path(planned[i].resolved.logical))) {
+				all_changed_scripts = false;
+				break;
+			}
+		}
+	}
+	if (p_ctx.stage_writes && !dry_run && !all_changed_scripts) {
+		// Mixed chat patch: scripts go straight through the ScriptEditor while
+		// other files stay in the review overlay.
+		if (!p_ctx.chat_id.is_empty()) {
+			Array staged_files;
+			Array direct_files;
+			Vector<String> direct_script_targets;
+			for (int i = 0; i < planned.size(); i++) {
+				PlannedFile &pf = planned.write[i];
+				if (!pf.changed || (pf.action != "delete" && is_script_text_path(pf.resolved.logical))) {
+					continue;
+				}
+				String error;
+				const bool after_exists = pf.action != "delete";
+				if (!p_ctx.host->stage_text_file(p_ctx.session_id, pf.resolved.logical, pf.resolved.absolute, pf.current, pf.exists, pf.bom, pf.new_text, after_exists, pf.bom, error)) {
+					return ToolResult::failure("stage_failed", error);
+				}
+				staged_files.push_back(pf.resolved.logical);
+			}
+			for (int i = 0; i < planned.size(); i++) {
+				PlannedFile &pf = planned.write[i];
+				if (!pf.changed || pf.action == "delete" || !is_script_text_path(pf.resolved.logical)) {
+					continue;
+				}
+				bool via_editor = false;
+				String write_code;
+				String write_message;
+				if (!write_script_text_file(pf.resolved.logical, pf.resolved.absolute, pf.new_text,
+							pf.bom, via_editor, write_code, write_message)) {
+					Dictionary fail;
+					fail["path"] = pf.resolved.logical;
+					fail["reason"] = write_message;
+					return ToolResult::failure(write_code.is_empty() ? "write_failed" : write_code, write_message, fail);
+				}
+				if (!via_editor) {
+					direct_script_targets.push_back(pf.resolved.logical);
+				}
+				direct_files.push_back(pf.resolved.logical);
+				p_ctx.host->get_git_service().record_change(pf.resolved.logical);
+			}
+			if (!direct_files.is_empty()) {
+				Vector<String> direct_paths;
+				for (int i = 0; i < direct_files.size(); i++) {
+					direct_paths.push_back(String(direct_files[i]));
+				}
+				workspace_util::refresh_engine_files(direct_paths);
+			}
+			for (int i = 0; i < direct_script_targets.size(); i++) {
+				if (ensure_open_script_text(direct_script_targets[i])) {
+					flash_open_script_text(direct_script_targets[i]);
+				}
+			}
+			data["applied"] = false;
+			data["staged"] = !staged_files.is_empty();
+			data["staged_files"] = staged_files;
+			data["direct_files"] = direct_files;
+			data["txn"] = "";
+			return with_notes(data);
+		}
 		// G222: an LLM patch is a proposal. Keep it in the session overlay and
 		// leave the project files untouched until the user applies the review.
 		Array staged_files;
@@ -628,7 +689,10 @@ ToolResult tool_workspace_apply_patch(ToolContext &p_ctx) {
 	Vector<String> temps;
 	Vector<String> backups;
 	Vector<String> applied_paths;
+	Vector<String> applied_logicals;
 	Vector<bool> applied_was_existing;
+	Vector<bool> applied_boms;
+	Vector<bool> applied_in_editor;
 	bool failed = false;
 	String code;
 	String failure_message;
@@ -643,7 +707,7 @@ ToolResult tool_workspace_apply_patch(ToolContext &p_ctx) {
 			String relative = logical.begins_with("res://") ? logical.substr(6) : logical.replace("://", "/");
 			const String backup_file = backup_dir.path_join(relative);
 			if (!workspace_util::make_dir_recursive(backup_file.get_base_dir(), code, failure_message) ||
-					!workspace_util::write_file_bytes(backup_file, text_to_bytes(pf.current, pf.bom), code, failure_message)) {
+					!workspace_util::write_file_bytes(backup_file, workspace_util::text_to_bytes(pf.current, pf.bom), code, failure_message)) {
 				failed = true;
 				failure_message = "cannot create transaction backup: " + failure_message;
 				break;
@@ -658,7 +722,7 @@ ToolResult tool_workspace_apply_patch(ToolContext &p_ctx) {
 			continue;
 		}
 		const String temp = pf.resolved.absolute + ".agent-" + txn + ".tmp";
-		if (!workspace_util::write_file_bytes(temp, text_to_bytes(pf.new_text, pf.bom), code, failure_message)) {
+		if (!workspace_util::write_file_bytes(temp, workspace_util::text_to_bytes(pf.new_text, pf.bom), code, failure_message)) {
 			failed = true;
 			failure_message = "cannot write temporary file: " + failure_message;
 			break;
@@ -684,24 +748,54 @@ ToolResult tool_workspace_apply_patch(ToolContext &p_ctx) {
 			continue;
 		}
 		const String target = pf.resolved.absolute;
+		const String logical = pf.resolved.logical;
 		const int temp_index = changed_index++;
-		Ref<DirAccess> da = DirAccess::create(DirAccess::ACCESS_FILESYSTEM);
 		Error err = OK;
-		if (pf.action == "delete") {
-			err = da.is_valid() ? da->remove(target) : FAILED;
-		} else {
-			err = da.is_valid() ? da->rename(temps[temp_index], target) : FAILED;
-			if (err == OK) {
-				temps.write[temp_index] = String();
+		bool handled_without_rename = false;
+		bool target_in_editor = false;
+		if (pf.action != "delete" && pf.exists && is_script_text_path(logical)) {
+			// Existing scripts go through the ScriptEditor so the agent's change is
+			// visible and no external-modification modal fires.
+			bool via_editor = false;
+			String write_code;
+			String write_message;
+			if (!write_script_text_file(logical, target, pf.new_text, pf.bom, via_editor, write_code, write_message)) {
+				err = FAILED;
+				failure_message = write_message;
+			} else {
+				handled_without_rename = true;
+				target_in_editor = via_editor;
+				if (!temps[temp_index].is_empty()) {
+					String ignored_code;
+					String ignored_message;
+					workspace_util::remove_file(temps[temp_index], ignored_code, ignored_message);
+					temps.write[temp_index] = String();
+				}
+			}
+		}
+		if (err == OK && !handled_without_rename) {
+			Ref<DirAccess> da = DirAccess::create(DirAccess::ACCESS_FILESYSTEM);
+			if (pf.action == "delete") {
+				err = da.is_valid() ? da->remove(target) : FAILED;
+			} else {
+				err = da.is_valid() ? da->rename(temps[temp_index], target) : FAILED;
+				if (err == OK) {
+					temps.write[temp_index] = String();
+				}
 			}
 		}
 		if (err != OK) {
 			failed = true;
-			failure_message = vformat("replace failed for %s (error %d)", pf.resolved.logical, int(err));
+			failure_message = failure_message.is_empty()
+					? vformat("replace failed for %s (error %d)", logical, int(err))
+					: failure_message;
 			break;
 		}
 		applied_paths.push_back(target);
+		applied_logicals.push_back(logical);
 		applied_was_existing.push_back(pf.exists);
+		applied_boms.push_back(pf.bom);
+		applied_in_editor.push_back(target_in_editor);
 	}
 
 	if (failed) {
@@ -710,8 +804,21 @@ ToolResult tool_workspace_apply_patch(ToolContext &p_ctx) {
 		for (int i = applied_paths.size() - 1; i >= 0; i--) {
 			String ignored_code;
 			String ignored_message;
+			bool restored = false;
 			if (applied_was_existing[i]) {
-				workspace_util::restore_backup(backups[i], applied_paths[i], ignored_code, ignored_message);
+				if (i < applied_logicals.size() && i < backups.size() && !backups[i].is_empty() &&
+						is_script_text_path(applied_logicals[i])) {
+					const String backup_text = FileAccess::get_file_as_string(backups[i]);
+					String restore_code;
+					String restore_message;
+					bool via_editor = false;
+					restored = write_script_text_file(applied_logicals[i], applied_paths[i],
+							backup_text, i < applied_boms.size() && applied_boms[i], via_editor,
+							restore_code, restore_message);
+				}
+				if (!restored) {
+					workspace_util::restore_backup(backups[i], applied_paths[i], ignored_code, ignored_message);
+				}
 			} else {
 				workspace_util::remove_file(applied_paths[i], ignored_code, ignored_message);
 			}
@@ -732,9 +839,21 @@ ToolResult tool_workspace_apply_patch(ToolContext &p_ctx) {
 	data["applied"] = true;
 	data["already_applied"] = false;
 	data["txn"] = txn;
+	int editor_index = 0;
 	for (int i = 0; i < planned.size(); i++) {
-		if (planned[i].changed) {
-			p_ctx.host->get_git_service().record_change(planned[i].resolved.logical);
+		if (!planned[i].changed) {
+			continue;
+		}
+		p_ctx.host->get_git_service().record_change(planned[i].resolved.logical);
+		const bool opened_in_editor = editor_index < applied_in_editor.size() && applied_in_editor[editor_index];
+		editor_index++;
+		if (!opened_in_editor && planned[i].action != "delete" &&
+				is_script_text_path(planned[i].resolved.logical)) {
+			// Newly created scripts only exist after the disk write; open them now
+			// so the user sees the agent's code in the ScriptEditor.
+			if (ensure_open_script_text(planned[i].resolved.logical)) {
+				flash_open_script_text(planned[i].resolved.logical);
+			}
 		}
 	}
 	return with_notes(data);

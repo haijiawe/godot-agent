@@ -31,18 +31,22 @@ REQUIRED = [
     "tabs_bar_hidden", "tabs_chinese_titles", "nav_present", "nav_button_count",
     "nav_single_row", "nav_compact_height", "nav_starts_on_chat", "tabs_start_on_chat",
     "nav_switches_team", "nav_team_selected", "chat_sidebar_present",
-    "dock_tab_bar_visible", "dock_tab_bar_size", "dock_primary_tabs_present",
-    "dock_chat_visible", "dock_tab_tracks_hidden_nav", "dock_chat_click",
-    "dock_review_click", "dock_more_present", "dock_more_switches_assets",
-    "dock_more_active_title", "dock_restored_team",
-    "layout_default_top_bar_visible", "layout_default_rail_hidden",
-    "layout_default_body_visible", "layout_bottom_bar_below_tabs",
-    "layout_icon_rail_visible", "layout_icon_rail_hides_top",
-    "layout_text_sidebar_width", "layout_text_sidebar_all_pages",
-    "layout_restores_top",
+    "single_scheme_no_dock_tab_bar", "single_scheme_no_dock_rail",
+    "single_scheme_page_column_visible", "single_scheme_returns_chat",
+    "single_scheme_menu_no_layout_trials", "single_scheme_menu_no_workspace_tabs",
+    "single_scheme_header_actions", "layout_trials_removed",
     "chat_composer_present",
     "game_context_bar_present", "game_context_labels", "game_context_chip_count", "game_action_count",
-    "game_action_prompt", "game_context_attach",
+    "game_context_attach", "game_context_chips_clickable", "game_context_add_present",
+    "game_context_toggle_hide", "game_context_toggle_restores",
+    "game_context_remove_button", "game_context_remove_hides",
+    "game_context_toggle_restores_after_remove", "game_context_chip_click_status",
+    "g232_changes_review_present", "g232_changes_review_keeps_chat",
+    "g233_view_output_button", "g233_view_output_opens_editor",
+    "dock_resize_handle_present", "dock_width_in_range",
+    "dock_width_drag_resizes_or_clamps", "dock_width_double_click_reset",
+    "region_labels_toggle_present", "region_labels_show", "region_labels_hide",
+    "game_action_prompt",
     "chat_empty_capability_cards", "chat_body_scrolls", "chat_composer_visible",
     "chat_statusbar_present", "chat_status_below_composer", "chat_status_meta_present",
     "g199_header_compact", "g199_session_title", "g199_nav_visual_hidden",
@@ -50,7 +54,10 @@ REQUIRED = [
     "g218_preference_popup_sized", "g218_preference_popup_body", "g206_single_scroll",
     "g207_approval_pinned", "g207_revert_button_present",
     "g208_workbench_surface_present", "g208_workbench_auto_resume",
-    "g208_workbench_opens_context_view",
+    "g232_team_overlay_present", "g208_workbench_opens_as_drawer",
+    "g232_team_drawer_size", "g232_team_drawer_keeps_chat",
+    "g232_team_drawer_inside_dock", "g232_team_drawer_title",
+    "g232_team_drawer_reopens", "g232_team_scrim_closes",
     "g208_workbench_back_present", "g208_workbench_back_returns_to_chat",
     "g209_workbench_progress_present", "g209_workbench_queue_action",
     "g212_team_rows_present",
@@ -87,9 +94,7 @@ def run(exe: Path, keep: bool, timeout: float, headful: bool,
         shot_chat: Path | None, shot_team: Path | None,
         shot_history: Path | None, shot_review: Path | None,
         shot_workbench: Path | None, shot_preference: Path | None,
-        shot_layout_bottom: Path | None, shot_layout_rail_icons: Path | None,
-        shot_layout_rail_labels: Path | None,
-        evidence_dir: Path | None) -> None:
+        shot_regions: Path | None, evidence_dir: Path | None) -> None:
     with ProjectSandbox(
         FIXTURE,
         prefix="g166-workbench-layout-",
@@ -108,9 +113,7 @@ def run(exe: Path, keep: bool, timeout: float, headful: bool,
                              (shot_review, "--g166-shot-review="),
                              (shot_workbench, "--g166-shot-workbench="),
                              (shot_preference, "--g166-shot-preference="),
-                             (shot_layout_bottom, "--g166-shot-layout-bottom="),
-                             (shot_layout_rail_icons, "--g166-shot-layout-rail-icons="),
-                             (shot_layout_rail_labels, "--g166-shot-layout-rail-labels=")):
+                             (shot_regions, "--g166-shot-regions=")):
             if headful and shot is not None:
                 shot.parent.mkdir(parents=True, exist_ok=True)
                 extra.append(f"{prefix}{shot.resolve()}")
@@ -137,16 +140,11 @@ def run(exe: Path, keep: bool, timeout: float, headful: bool,
                 required.append("g208_workbench_shot_saved")
             if shot_preference is not None:
                 required.append("g218_preference_shot_saved")
-            if shot_layout_bottom is not None:
-                required.append("layout_bottom_shot_saved")
-            if shot_layout_rail_icons is not None:
-                required.append("layout_rail_icons_shot_saved")
-            if shot_layout_rail_labels is not None:
-                required.append("layout_rail_labels_shot_saved")
+            if shot_regions is not None:
+                required.append("shot_regions_saved")
         require_markers(result.output, "G166", required)
         for shot in (shot_chat, shot_team, shot_history, shot_review, shot_workbench,
-                     shot_preference, shot_layout_bottom, shot_layout_rail_icons,
-                     shot_layout_rail_labels):
+                     shot_preference, shot_regions):
             if headful and shot is not None and not shot.exists():
                 raise RuntimeError(f"screenshot was not written: {shot}")
 
@@ -170,15 +168,12 @@ def main() -> int:
     parser.add_argument("--shot-review", type=Path)
     parser.add_argument("--shot-workbench", type=Path)
     parser.add_argument("--shot-preference", type=Path)
-    parser.add_argument("--shot-layout-bottom", type=Path)
-    parser.add_argument("--shot-layout-rail-icons", type=Path)
-    parser.add_argument("--shot-layout-rail-labels", type=Path)
+    parser.add_argument("--shot-regions", type=Path)
     parser.add_argument("--evidence-dir", type=Path)
     args = parser.parse_args()
     run(args.exe, args.keep, args.timeout, args.headful, args.shot_chat, args.shot_team,
         args.shot_history, args.shot_review, args.shot_workbench, args.shot_preference,
-        args.shot_layout_bottom, args.shot_layout_rail_icons, args.shot_layout_rail_labels,
-        args.evidence_dir)
+        args.shot_regions, args.evidence_dir)
     return 0
 
 

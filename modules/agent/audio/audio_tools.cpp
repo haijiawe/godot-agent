@@ -1,6 +1,7 @@
 #include "audio/audio_tools.h"
 
 #include "agent_host.h"
+#include "core/object_inspect_util.h"
 #include "core/config/project_settings.h"
 #include "core/errors.h"
 #include "core/io/file_access.h"
@@ -196,29 +197,6 @@ Array effect_parameter_names(const StringName &p_type) {
 	return names;
 }
 
-bool parse_range_hint(const PropertyInfo &p_info, double &r_min, double &r_max,
-		bool &r_allow_less, bool &r_allow_greater) {
-	r_allow_less = false;
-	r_allow_greater = false;
-	if (p_info.hint != PROPERTY_HINT_RANGE) {
-		return false;
-	}
-	const PackedStringArray parts = p_info.hint_string.split(",");
-	if (parts.size() < 2 || !parts[0].is_valid_float() || !parts[1].is_valid_float()) {
-		return false;
-	}
-	r_min = parts[0].to_float();
-	r_max = parts[1].to_float();
-	for (int i = 2; i < parts.size(); i++) {
-		if (parts[i] == "or_less") {
-			r_allow_less = true;
-		} else if (parts[i] == "or_greater") {
-			r_allow_greater = true;
-		}
-	}
-	return Math::is_finite(r_min) && Math::is_finite(r_max) && r_min <= r_max;
-}
-
 bool validate_effect_parameter(const StringName &p_type, const String &p_name, const Variant &p_value,
 		int p_index, const String &p_op, const String &p_bus, const int p_effect,
 		Variant &r_out, AudioOpFailure &r_failure) {
@@ -288,7 +266,7 @@ bool validate_effect_parameter(const StringName &p_type, const String &p_name, c
 	double range_max = 0.0;
 	bool allow_less = false;
 	bool allow_greater = false;
-	if (parse_range_hint(info, range_min, range_max, allow_less, allow_greater) &&
+	if (parse_property_range_hint(info, range_min, range_max, allow_less, allow_greater) &&
 			((!allow_less && number < range_min) || (!allow_greater && number > range_max))) {
 		set_op_param_error(r_failure, "invalid_params", "effect parameter is outside its range",
 				p_index, p_op, "properties." + p_name,

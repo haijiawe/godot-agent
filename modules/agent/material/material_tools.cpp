@@ -560,6 +560,26 @@ String resource_display_path(Resource *p_resource) {
 	return p_resource != nullptr ? p_resource->get_path() : String();
 }
 
+bool apply_property_change(Resource *p_target, const String &p_leaf, const String &p_property, const Variant &p_value,
+		ResourceStore &p_store, const String &p_session, Vector<JournalEntry> *p_journal, Array &r_changes, Array &r_warnings,
+		ToolResult &r_failure, int p_index, const String &p_op_name) {
+	const Variant old_value = p_target->get(p_leaf);
+	if (old_value == p_value) {
+		return true;
+	}
+	if (!set_property_value(p_target, p_leaf, p_value, p_journal, r_failure, p_index, p_op_name)) {
+		return false;
+	}
+	Dictionary change;
+	change["operation_index"] = p_index;
+	change["op"] = p_op_name;
+	change["property"] = p_property;
+	change["old"] = resource_value::sanitize(old_value, p_store, p_session, r_warnings);
+	change["new"] = resource_value::sanitize(p_target->get(p_leaf), p_store, p_session, r_warnings);
+	r_changes.push_back(change);
+	return true;
+}
+
 bool apply_operations(ToolContext &p_ctx, Material *p_root, const Array &p_operations, ResourceStore &p_store, const String &p_session,
 		Vector<JournalEntry> *p_journal, Array &r_changes, Array &r_warnings, ToolResult &r_failure) {
 	for (int i = 0; i < p_operations.size(); i++) {
@@ -632,18 +652,8 @@ bool apply_operations(ToolContext &p_ctx, Material *p_root, const Array &p_opera
 			if (!coerce_property_value(target, info, op["value"], p_store, p_session, value, r_failure, i, op_name, property)) {
 				return false;
 			}
-			const Variant old_value = target->get(leaf);
-			if (old_value != value) {
-				if (!set_property_value(target, leaf, value, p_journal, r_failure, i, op_name)) {
-					return false;
-				}
-				Dictionary change;
-				change["operation_index"] = i;
-				change["op"] = op_name;
-				change["property"] = property;
-				change["old"] = resource_value::sanitize(old_value, p_store, p_session, r_warnings);
-				change["new"] = resource_value::sanitize(target->get(leaf), p_store, p_session, r_warnings);
-				r_changes.push_back(change);
+			if (!apply_property_change(target, leaf, property, value, p_store, p_session, p_journal, r_changes, r_warnings, r_failure, i, op_name)) {
+				return false;
 			}
 			continue;
 		}
@@ -693,18 +703,8 @@ bool apply_operations(ToolContext &p_ctx, Material *p_root, const Array &p_opera
 			if (!coerce_property_value(target, info, value, p_store, p_session, value, r_failure, i, op_name, property)) {
 				return false;
 			}
-			const Variant old_value = target->get(leaf);
-			if (old_value != value) {
-				if (!set_property_value(target, leaf, value, p_journal, r_failure, i, op_name)) {
-					return false;
-				}
-				Dictionary change;
-				change["operation_index"] = i;
-				change["op"] = op_name;
-				change["property"] = property;
-				change["old"] = resource_value::sanitize(old_value, p_store, p_session, r_warnings);
-				change["new"] = resource_value::sanitize(target->get(leaf), p_store, p_session, r_warnings);
-				r_changes.push_back(change);
+			if (!apply_property_change(target, leaf, property, value, p_store, p_session, p_journal, r_changes, r_warnings, r_failure, i, op_name)) {
+				return false;
 			}
 			continue;
 		}

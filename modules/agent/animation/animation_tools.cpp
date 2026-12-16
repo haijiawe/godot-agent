@@ -1,9 +1,12 @@
 #include "animation/animation_tools.h"
+#include "animation/animation_tree_util.h"
 
 #include <climits>
+#include "resource/image_value_util.h"
 #include <cmath>
 
 #include "agent_host.h"
+#include "core/object_inspect_util.h"
 #include "core/errors.h"
 #include "core/io/resource.h"
 #include "core/io/resource_loader.h"
@@ -18,6 +21,7 @@
 #include "scene/resources/animation.h"
 #include "scene/resources/animation_library.h"
 #include "scene/resources/audio/audio_stream.h"
+#include "scene/scene_node_util.h"
 
 #ifdef TOOLS_ENABLED
 #include "editor/editor_interface.h"
@@ -103,18 +107,6 @@ static bool read_string(const Dictionary &p_dict, const String &p_key, String &r
 	}
 	r_value = p_dict[p_key];
 	return true;
-}
-
-static bool read_number(const Variant &p_value, double &r_out) {
-	if (p_value.get_type() == Variant::INT) {
-		r_out = double(int64_t(p_value));
-		return true;
-	}
-	if (p_value.get_type() == Variant::FLOAT) {
-		r_out = double(p_value);
-		return Math::is_finite(r_out);
-	}
-	return false;
 }
 
 static bool read_number_field(const Dictionary &p_dict, const String &p_key, double &r_out) {
@@ -309,43 +301,6 @@ static Variant json_safe(const Variant &p_value, int p_depth = 0) {
 	}
 }
 
-static String node_logical_path(Node *p_root, Node *p_node) {
-	if (p_root == nullptr || p_node == nullptr) {
-		return String();
-	}
-	const String root_logical = "/root/" + String(p_root->get_name());
-	if (p_node == p_root) {
-		return root_logical;
-	}
-	const String relative = String(p_root->get_path_to(p_node));
-	return relative.is_empty() ? root_logical : root_logical + "/" + relative;
-}
-
-static Node *resolve_scene_node(Node *p_root, const String &p_path) {
-	if (p_root == nullptr) {
-		return nullptr;
-	}
-	String path = p_path.strip_edges();
-	const String root_logical = "/root/" + String(p_root->get_name());
-	if (path.is_empty() || path == "." || path == String(p_root->get_name()) || path == root_logical) {
-		return p_root;
-	}
-	const String root_abs = String(p_root->get_path());
-	if (path.begins_with(root_abs + "/")) {
-		path = path.substr(root_abs.length() + 1);
-	} else if (path.begins_with(root_logical + "/")) {
-		path = path.substr(root_logical.length() + 1);
-	} else if (path.begins_with("/")) {
-		return nullptr;
-	}
-	while (path.begins_with("/")) {
-		path = path.substr(1);
-	}
-	if (path.is_empty()) {
-		return p_root;
-	}
-	return p_root->get_node_or_null(NodePath(path));
-}
 
 static String track_type_name(Animation::TrackType p_type) {
 	switch (p_type) {
@@ -598,7 +553,7 @@ static double player_position(AnimationPlayer *p_player) {
 
 static Dictionary playback_snapshot(AnimationPlayer *p_player, Node *p_root) {
 	Dictionary data;
-	data["node"] = node_logical_path(p_root, p_player);
+	data["node"] = scene_node_logical_path(p_root, p_player);
 	data["current"] = String(p_player->get_current_animation());
 	data["playing"] = p_player->is_playing();
 	const double position = player_position(p_player);
@@ -632,7 +587,7 @@ static bool parse_player(ToolContext &p_ctx, PlayerRef &r_player, ToolResult &r_
 		return false;
 	}
 	const String path = String(p_ctx.args["node"]);
-	Node *node = resolve_scene_node(root, path);
+	Node *node = resolve_scene_node_path(root, path);
 	if (node == nullptr) {
 		Dictionary data;
 		data["path"] = path;
@@ -644,7 +599,7 @@ static bool parse_player(ToolContext &p_ctx, PlayerRef &r_player, ToolResult &r_
 	AnimationPlayer *player = Object::cast_to<AnimationPlayer>(node);
 	if (player == nullptr) {
 		Dictionary data;
-		data["path"] = node_logical_path(root, node);
+		data["path"] = scene_node_logical_path(root, node);
 		data["expected"] = "AnimationPlayer";
 		data["got"] = node->get_class();
 		r_failure = invalid_params("node is not an AnimationPlayer", data);
@@ -675,7 +630,7 @@ static bool parse_tree(ToolContext &p_ctx, TreeRef &r_tree, ToolResult &r_failur
 		return false;
 	}
 	const String path = String(p_ctx.args["node"]);
-	Node *node = resolve_scene_node(root, path);
+	Node *node = resolve_scene_node_path(root, path);
 	if (node == nullptr) {
 		Dictionary data;
 		data["path"] = path;
@@ -687,7 +642,7 @@ static bool parse_tree(ToolContext &p_ctx, TreeRef &r_tree, ToolResult &r_failur
 	AnimationTree *tree = Object::cast_to<AnimationTree>(node);
 	if (tree == nullptr) {
 		Dictionary data;
-		data["path"] = node_logical_path(root, node);
+		data["path"] = scene_node_logical_path(root, node);
 		data["expected"] = "AnimationTree";
 		data["got"] = node->get_class();
 		r_failure = invalid_params("node is not an AnimationTree", data);
@@ -1064,104 +1019,7 @@ static Dictionary tree_state_machine_snapshot(AnimationNodeStateMachine *p_state
 }
 
 static Dictionary tree_playback_snapshot(AnimationTree *p_tree) {
-	Dictionary out;
-	const Ref<AnimationNodeStateMachinePlayback> playback = tree_playback(p_tree);
-	if (playback.is_null()) {
-		return out;
-	}
-	out["current"] = String(playback->get_current_node());
-	out["playing"] = playback->is_playing();
-	out["is_end"] = playback->is_end();
-	out["fading_from"] = String(playback->get_fading_from_node());
-	out["current_position"] = playback->get_current_play_pos();
-	out["current_length"] = playback->get_current_length();
-	out["fading_from_position"] = playback->get_fading_from_play_pos();
-	out["fading_from_length"] = playback->get_fading_from_length();
-	out["fading_time"] = playback->get_fading_time();
-	out["fading_pos"] = playback->get_fading_pos();
-	Array path;
-	const Vector<StringName> travel_path = playback->get_travel_path();
-	for (const StringName &state : travel_path) {
-		path.push_back(String(state));
-	}
-	out["travel_path"] = path;
-	return out;
-}
-
-static bool is_tree_parameter(const PropertyInfo &p_info) {
-	if (!String(p_info.name).begins_with("parameters/")) {
-		return false;
-	}
-	// parameters/playback is a read-only runtime handle for state machines, not a
-	// user parameter. Keep it out of listings and out of the Object setter path.
-	if (String(p_info.name) == "parameters/playback") {
-		return false;
-	}
-	if (p_info.usage & PROPERTY_USAGE_READ_ONLY) {
-		return false;
-	}
-	if (p_info.usage & PROPERTY_USAGE_INTERNAL) {
-		return false;
-	}
-	if (!(p_info.usage & PROPERTY_USAGE_EDITOR)) {
-		return false;
-	}
-	switch (p_info.type) {
-		case Variant::BOOL:
-		case Variant::INT:
-		case Variant::FLOAT:
-		case Variant::STRING:
-		case Variant::STRING_NAME:
-		case Variant::VECTOR2:
-		case Variant::VECTOR3:
-		case Variant::COLOR:
-		case Variant::NODE_PATH:
-		case Variant::ARRAY:
-		case Variant::DICTIONARY:
-		case Variant::OBJECT:
-			return true;
-		default:
-			return false;
-	}
-}
-
-static bool find_tree_parameter(AnimationTree *p_tree, const String &p_name, String &r_full_name, PropertyInfo &r_info) {
-	const String requested = p_name.strip_edges();
-	r_full_name = requested.begins_with("parameters/") ? requested : "parameters/" + requested;
-	List<PropertyInfo> properties;
-	p_tree->get_property_list(&properties);
-	for (const PropertyInfo &info : properties) {
-		if (info.name == StringName(r_full_name) && is_tree_parameter(info)) {
-			r_info = info;
-			return true;
-		}
-	}
-	// State-machine advance conditions live under parameters/conditions/<name>;
-	// accept the short condition name when it is unambiguous.
-	if (!requested.begins_with("parameters/")) {
-		String match;
-		int matches = 0;
-		for (const PropertyInfo &info : properties) {
-			if (!is_tree_parameter(info)) {
-				continue;
-			}
-			const String name = String(info.name);
-			if (name == requested || name.ends_with("/" + requested)) {
-				match = name;
-				matches++;
-			}
-		}
-		if (matches == 1) {
-			r_full_name = match;
-			for (const PropertyInfo &info : properties) {
-				if (info.name == StringName(match) && is_tree_parameter(info)) {
-					r_info = info;
-					return true;
-				}
-			}
-		}
-	}
-	return false;
+	return animation_tree_playback_state(p_tree);
 }
 
 static Array tree_parameter_names(AnimationTree *p_tree) {
@@ -1169,7 +1027,7 @@ static Array tree_parameter_names(AnimationTree *p_tree) {
 	List<PropertyInfo> properties;
 	p_tree->get_property_list(&properties);
 	for (const PropertyInfo &info : properties) {
-		if (!is_tree_parameter(info)) {
+		if (!is_animation_tree_parameter(info)) {
 			continue;
 		}
 		if (names.size() >= kMaxTreeParameters) {
@@ -1178,29 +1036,6 @@ static Array tree_parameter_names(AnimationTree *p_tree) {
 		names.push_back(String(info.name));
 	}
 	return names;
-}
-
-static bool parse_parameter_range(const PropertyInfo &p_info, double &r_min, double &r_max,
-		bool &r_allow_less, bool &r_allow_greater) {
-	r_allow_less = false;
-	r_allow_greater = false;
-	if (p_info.hint != PROPERTY_HINT_RANGE) {
-		return false;
-	}
-	const PackedStringArray parts = p_info.hint_string.split(",");
-	if (parts.size() < 2 || !parts[0].is_valid_float() || !parts[1].is_valid_float()) {
-		return false;
-	}
-	r_min = parts[0].to_float();
-	r_max = parts[1].to_float();
-	for (int i = 2; i < parts.size(); i++) {
-		if (parts[i] == "or_less") {
-			r_allow_less = true;
-		} else if (parts[i] == "or_greater") {
-			r_allow_greater = true;
-		}
-	}
-	return Math::is_finite(r_min) && Math::is_finite(r_max) && r_min <= r_max;
 }
 
 static bool tree_value_equal(const Variant &p_left, const Variant &p_right) {
@@ -1322,7 +1157,7 @@ static bool validate_tree_parameter(const String &p_name, const PropertyInfo &p_
 				}
 				object = resource.ptr();
 			} else {
-				object = resolve_scene_node(p_scene_root, node_path);
+				object = resolve_scene_node_path(p_scene_root, node_path);
 				if (object == nullptr) {
 					r_error = vformat("scene node was not found: %s", node_path);
 					return false;
@@ -1332,7 +1167,7 @@ static bool validate_tree_parameter(const String &p_name, const PropertyInfo &p_
 			const String text = String(p_value).strip_edges();
 			if (text.begins_with("/root/") || text.begins_with("node://")) {
 				const String node_path = text.begins_with("node://") ? text.substr(7) : text;
-				object = resolve_scene_node(p_scene_root, node_path);
+				object = resolve_scene_node_path(p_scene_root, node_path);
 				if (object == nullptr) {
 					r_error = vformat("scene node was not found: %s", node_path);
 					return false;
@@ -1392,7 +1227,7 @@ static bool validate_tree_parameter(const String &p_name, const PropertyInfo &p_
 	double range_max = 0.0;
 	bool allow_less = false;
 	bool allow_greater = false;
-	if (parse_parameter_range(p_info, range_min, range_max, allow_less, allow_greater) &&
+	if (parse_property_range_hint(p_info, range_min, range_max, allow_less, allow_greater) &&
 			((!allow_less && number < range_min) || (!allow_greater && number > range_max))) {
 		r_error = vformat("parameter is outside its range [%s, %s]", String::num(range_min), String::num(range_max));
 		return false;
@@ -1408,7 +1243,7 @@ static Dictionary tree_parameters_snapshot(AnimationTree *p_tree, bool &r_trunca
 	List<PropertyInfo> properties;
 	p_tree->get_property_list(&properties);
 	for (const PropertyInfo &info : properties) {
-		if (!is_tree_parameter(info)) {
+		if (!is_animation_tree_parameter(info)) {
 			continue;
 		}
 		if (parameters.size() >= kMaxTreeParameters) {
@@ -1422,7 +1257,7 @@ static Dictionary tree_parameters_snapshot(AnimationTree *p_tree, bool &r_trunca
 
 static Dictionary tree_snapshot(AnimationTree *p_tree, Node *p_root, bool p_include_parameters) {
 	Dictionary data;
-	data["node"] = node_logical_path(p_root, p_tree);
+	data["node"] = scene_node_logical_path(p_root, p_tree);
 	data["active"] = p_tree->is_active();
 	data["animation_player"] = String(p_tree->get_animation_player());
 	data["advance_expression_base_node"] = String(p_tree->get_advance_expression_base_node());
@@ -2416,7 +2251,7 @@ ToolResult tool_animation_query(ToolContext &p_ctx) {
 	AnimationPlayer *player = player_ref.player;
 	Array warnings;
 	Dictionary data;
-	data["node"] = node_logical_path(player_ref.scene_root, player_ref.node);
+	data["node"] = scene_node_logical_path(player_ref.scene_root, player_ref.node);
 	data["scene_version"] = int64_t(p_ctx.host->get_scene_version(player_ref.scene_root));
 	bool animations_truncated = false;
 	Array clips = clip_summaries(player, animations_truncated);
@@ -2755,7 +2590,7 @@ ToolResult tool_animation_mutate(ToolContext &p_ctx) {
 
 	if (first_delete) {
 		Dictionary dry_data;
-		dry_data["node"] = node_logical_path(player_ref.scene_root, player_ref.node);
+		dry_data["node"] = scene_node_logical_path(player_ref.scene_root, player_ref.node);
 		dry_data["animation"] = full;
 		dry_data["created"] = false;
 		dry_data["deleted"] = true;
@@ -2784,7 +2619,7 @@ ToolResult tool_animation_mutate(ToolContext &p_ctx) {
 
 	if (operations.is_empty() && exists) {
 		Dictionary data;
-		data["node"] = node_logical_path(player_ref.scene_root, player_ref.node);
+		data["node"] = scene_node_logical_path(player_ref.scene_root, player_ref.node);
 		data["animation"] = full;
 		data["changed"] = false;
 		data["scene_version"] = int64_t(current_version);
@@ -2810,7 +2645,7 @@ ToolResult tool_animation_mutate(ToolContext &p_ctx) {
 	}
 
 	Dictionary data;
-	data["node"] = node_logical_path(player_ref.scene_root, player_ref.node);
+	data["node"] = scene_node_logical_path(player_ref.scene_root, player_ref.node);
 	data["animation"] = full;
 	data["created"] = !exists;
 	data["deleted"] = false;
@@ -3493,7 +3328,7 @@ ToolResult tool_animation_tree_graph(ToolContext &p_ctx) {
 		}
 	}
 
-	data["node"] = node_logical_path(tree_ref.scene_root, tree);
+	data["node"] = scene_node_logical_path(tree_ref.scene_root, tree);
 	data["action"] = action;
 	data["machine_path"] = machine_path;
 	data["changed"] = true;
@@ -3655,7 +3490,7 @@ ToolResult tool_animation_tree(ToolContext &p_ctx) {
 			const String requested_name = String(kv.key);
 			String full_name;
 			PropertyInfo info;
-			if (!find_tree_parameter(tree, requested_name, full_name, info)) {
+			if (!find_animation_tree_parameter(tree, requested_name, full_name, info)) {
 				Dictionary data;
 				data["param"] = requested_name;
 				data["available"] = tree_parameter_names(tree);

@@ -2744,6 +2744,242 @@ PackedStringArray DocumentEditorContainer::get_unsaved_files() const {
 	return unsaved_list;
 }
 
+static void _agent_clear_script_selection(ObjectID p_text_edit_id) {
+	TextEdit *text_edit = ObjectDB::get_instance<TextEdit>(p_text_edit_id);
+	if (text_edit != nullptr) {
+		text_edit->deselect();
+	}
+}
+
+static int _agent_find_editor_tab(TabContainer *p_tabs, const String &p_path) {
+	if (p_tabs == nullptr) {
+		return -1;
+	}
+	for (int i = 0; i < p_tabs->get_tab_count(); i++) {
+		ScriptEditorBase *seb = Object::cast_to<ScriptEditorBase>(p_tabs->get_tab_control(i));
+		if (!seb) {
+			continue;
+		}
+		Ref<Resource> res = seb->get_edited_resource();
+		if (res.is_valid() && !res->is_built_in() && res->get_path() == p_path) {
+			return i;
+		}
+	}
+	return -1;
+}
+
+static TextEdit *_agent_editor_text_edit(ScriptEditorBase *p_seb) {
+	TextEditorBase *teb = p_seb ? Object::cast_to<TextEditorBase>(p_seb) : nullptr;
+	return teb ? Object::cast_to<TextEdit>(teb->get_base_editor()) : nullptr;
+}
+
+static void _agent_select_range_briefly(TextEdit *p_text_edit, int p_first_line, int p_last_line) {
+	if (p_text_edit == nullptr || p_text_edit->get_line_count() <= 0) {
+		return;
+	}
+	const int line_count = p_text_edit->get_line_count();
+	p_first_line = CLAMP(p_first_line, 0, line_count - 1);
+	p_last_line = CLAMP(p_last_line, p_first_line, line_count - 1);
+	p_text_edit->set_caret_line(p_first_line, false, true);
+	p_text_edit->set_caret_column(0);
+	p_text_edit->center_viewport_to_caret();
+	// Select briefly so the user can spot the change, then release the selection
+	// so typing cannot overwrite it.
+	p_text_edit->select(p_first_line, 0, p_last_line, p_text_edit->get_line(p_last_line).length());
+	if (SceneTree *tree = p_text_edit->get_tree()) {
+		Ref<SceneTreeTimer> timer = tree->create_timer(1.5);
+		timer->connect("timeout", callable_mp_static(&_agent_clear_script_selection).bind(p_text_edit->get_instance_id()));
+	}
+}
+
+static void _agent_changed_line_range(const String &p_old_text, const String &p_new_text, int &r_first_line, int &r_last_line) {
+	const Vector<String> old_lines = p_old_text.replace("\r\n", "\n").replace("\r", "\n").split("\n");
+	const Vector<String> new_lines = p_new_text.replace("\r\n", "\n").replace("\r", "\n").split("\n");
+	const int old_count = old_lines.size();
+	const int new_count = new_lines.size();
+	int prefix = 0;
+	while (prefix < old_count && prefix < new_count && old_lines[prefix] == new_lines[prefix]) {
+		prefix++;
+	}
+	int suffix = 0;
+	while (suffix < old_count - prefix && suffix < new_count - prefix &&
+			old_lines[old_count - 1 - suffix] == new_lines[new_count - 1 - suffix]) {
+		suffix++;
+	}
+	r_first_line = prefix;
+	r_last_line = new_count - suffix - 1;
+	if (r_last_line < r_first_line) {
+		r_first_line = MIN(prefix, MAX(new_count - 1, 0));
+		r_last_line = r_first_line;
+	}
+}
+
+static void _agent_reveal_text_change(TextEdit *p_text_edit, const String &p_old_text, const String &p_new_text) {
+	if (p_text_edit == nullptr) {
+		return;
+	}
+	int first_line = 0;
+	int last_line = 0;
+	_agent_changed_line_range(p_old_text, p_new_text, first_line, last_line);
+	_agent_select_range_briefly(p_text_edit, first_line, last_line);
+}
+
+bool DocumentEditorContainer::get_open_text_resource_text(const String &p_path, String &r_text, bool &r_unsaved) const {
+	r_unsaved = false;
+	const int index = _agent_find_editor_tab(tab_container, p_path);
+	ScriptEditorBase *seb = index >= 0 ? Object::cast_to<ScriptEditorBase>(tab_container->get_tab_control(index)) : nullptr;
+	TextEdit *text_edit = _agent_editor_text_edit(seb);
+	if (text_edit == nullptr) {
+		return false;
+	}
+	r_text = text_edit->get_text();
+	r_unsaved = seb->is_unsaved();
+	return true;
+}
+
+bool DocumentEditorContainer::ensure_open_text_resource(const String &p_path) {
+	if (!p_path.begins_with("res://")) {
+		return false;
+	}
+	const int open_index = _agent_find_editor_tab(tab_container, p_path);
+	if (open_index >= 0) {
+		ScriptEditorBase *seb = Object::cast_to<ScriptEditorBase>(tab_container->get_tab_control(open_index));
+		// Make the target tab active without stealing keyboard focus from the
+		// chat or inspector the user is working in.
+		edit(seb->get_edited_resource(), -1, 0, false);
+		return true;
+	}
+	if (!FileAccess::exists(p_path)) {
+		return false;
+	}
+	Ref<Resource> res = ResourceLoader::load(p_path);
+	if (res.is_null() || res->is_built_in()) {
+		return false;
+	}
+	Ref<Script> scr = res;
+	Ref<TextFile> text_file = res;
+	if (scr.is_null() && text_file.is_null()) {
+		return false;
+	}
+	edit(res, -1, 0, false);
+	return _agent_find_editor_tab(tab_container, p_path) >= 0;
+}
+
+bool DocumentEditorContainer::flash_open_text_resource(const String &p_path) {
+	const int index = _agent_find_editor_tab(tab_container, p_path);
+	ScriptEditorBase *seb = index >= 0 ? Object::cast_to<ScriptEditorBase>(tab_container->get_tab_control(index)) : nullptr;
+	TextEdit *text_edit = _agent_editor_text_edit(seb);
+	if (text_edit == nullptr || text_edit->get_line_count() <= 0) {
+		return false;
+	}
+	_agent_select_range_briefly(text_edit, 0, text_edit->get_line_count() - 1);
+	return true;
+}
+
+bool DocumentEditorContainer::close_clean_text_resource(const String &p_path, bool &r_was_dirty) {
+	r_was_dirty = false;
+	const int index = _agent_find_editor_tab(tab_container, p_path);
+	if (index < 0) {
+		return true;
+	}
+	ScriptEditorBase *seb = Object::cast_to<ScriptEditorBase>(tab_container->get_tab_control(index));
+	if (seb == nullptr) {
+		return true;
+	}
+	r_was_dirty = seb->is_unsaved();
+	if (r_was_dirty) {
+		return false;
+	}
+	_close_tab(index, false);
+	return true;
+}
+
+bool DocumentEditorContainer::replace_open_text_resource_text(const String &p_path, const String &p_text, String &r_error) {
+	const int index = _agent_find_editor_tab(tab_container, p_path);
+	if (index < 0) {
+		r_error = "no open script editor tab for " + p_path;
+		return false;
+	}
+	ScriptEditorBase *seb = Object::cast_to<ScriptEditorBase>(tab_container->get_tab_control(index));
+	TextEdit *text_edit = _agent_editor_text_edit(seb);
+	if (!text_edit) {
+		r_error = "open editor for " + p_path + " has no writable text buffer";
+		return false;
+	}
+	Ref<Resource> res = seb->get_edited_resource();
+	const String old_text = text_edit->get_text();
+	// Keep the whole replacement in one undo step so Ctrl+Z can still take
+	// the editor back to the pre-agent text without fighting the buffer.
+	text_edit->begin_complex_operation();
+	text_edit->select_all();
+	text_edit->delete_selection();
+	text_edit->insert_text(p_text, 0, 0);
+	text_edit->set_caret_line(0);
+	text_edit->set_caret_column(0);
+	text_edit->deselect();
+	text_edit->end_complex_operation();
+
+	seb->apply_code();
+	Ref<TextFile> text_file = res;
+	Ref<Script> scr = res;
+	if (text_file.is_valid()) {
+		Error err = _save_text_file(text_file, text_file->get_path());
+		if (err != OK) {
+			r_error = vformat("script editor could not save %s (error %d)", p_path, int(err));
+			return false;
+		}
+	} else if (scr.is_valid()) {
+		clear_docs_from_script(scr);
+		EditorNode::get_singleton()->save_resource(res);
+		update_docs_from_script(scr);
+	} else {
+		EditorNode::get_singleton()->save_resource(res);
+	}
+	seb->tag_saved_version();
+	seb->edited_file_data.last_modified_time = FileAccess::get_modified_time(p_path);
+	_update_filenames();
+	_agent_reveal_text_change(text_edit, old_text, p_text);
+	return true;
+}
+
+bool DocumentEditorContainer::sync_open_text_resource_from_disk(const String &p_path) {
+	const int index = _agent_find_editor_tab(tab_container, p_path);
+	ScriptEditorBase *seb = index >= 0 ? Object::cast_to<ScriptEditorBase>(tab_container->get_tab_control(index)) : nullptr;
+	if (seb == nullptr) {
+		return false;
+	}
+	if (seb->is_unsaved()) {
+		// A dirty buffer is an explicit user edit; never silently discard it.
+		return false;
+	}
+	Ref<Resource> edited_res = seb->get_edited_resource();
+	const String disk_path = edited_res->get_path();
+	const uint64_t date = FileAccess::get_modified_time(disk_path);
+	if (seb->edited_file_data.last_modified_time == date) {
+		return true;
+	}
+	Ref<Script> scr = edited_res;
+	Ref<TextFile> text_file = edited_res;
+	if (scr.is_valid()) {
+		Ref<Script> rel_scr = ResourceLoader::load(disk_path, scr->get_class(), ResourceFormatLoader::CACHE_MODE_IGNORE);
+		if (rel_scr.is_valid()) {
+			scr->set_source_code(rel_scr->get_source_code());
+			scr->reload(true);
+			update_docs_from_script(scr);
+		}
+	} else if (text_file.is_valid()) {
+		text_file->reload_from_file();
+	}
+	if (TextEditorBase *teb = Object::cast_to<TextEditorBase>(seb)) {
+		Dictionary state = teb->get_edit_state();
+		teb->reload_text();
+		teb->set_edit_state(state);
+	}
+	seb->edited_file_data.last_modified_time = date;
+	seb->tag_saved_version();
+	return true;
+}
+
 void DocumentEditorContainer::save_current_script() {
 	ScriptEditorBase *current = _get_current_editor();
 	if (!current || !current->is_unsaved() || _test_script_times_on_disk()) {

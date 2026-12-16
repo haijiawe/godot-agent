@@ -7,6 +7,7 @@
 #include "core/io/dir_access.h"
 #include "core/io/file_access.h"
 #include "core/math/math_funcs.h"
+#include "workspace/editor_file_sync.h"
 #include "workspace/text.h"
 #include "workspace/workspace_util.h"
 
@@ -123,32 +124,17 @@ void collect_tree(const String &p_absolute, const String &p_logical, int p_depth
 	}
 }
 
-Vector<uint8_t> text_to_utf8_bytes(const String &p_text, bool p_bom) {
-	const CharString utf8 = p_text.utf8();
-	const int bom_size = p_bom ? 3 : 0;
-	Vector<uint8_t> bytes;
-	bytes.resize(bom_size + utf8.length());
-	uint8_t *write = bytes.ptrw();
-	if (p_bom) {
-		write[0] = 0xEF;
-		write[1] = 0xBB;
-		write[2] = 0xBF;
-		write += 3;
-	}
-	if (utf8.length() > 0) {
-		memcpy(write, utf8.get_data(), utf8.length());
-	}
-	return bytes;
-}
-
-ToolResult read_staged_text(const String &p_logical, const String &p_text, bool p_bom,
-		int64_t p_offset, int64_t p_limit) {
-	const Vector<uint8_t> bytes = text_to_utf8_bytes(p_text, p_bom);
+ToolResult make_text_read_result(const String &p_logical, const String &p_text, const Vector<uint8_t> &p_bytes,
+		int64_t p_offset, int64_t p_limit, const String &p_encoding, bool p_staged, bool p_from_editor, bool p_unsaved) {
 	const int64_t total_chars = p_text.length();
 	if (p_offset < 0 || p_offset > total_chars) {
 		Dictionary d;
 		d["path"] = p_logical;
 		d["total_chars"] = total_chars;
+		if (p_from_editor) {
+			d["from_editor"] = true;
+			d["unsaved"] = p_unsaved;
+		}
 		return ToolResult::failure("invalid_params", "offset is beyond the end of the file", d);
 	}
 	const int64_t take = MIN(p_limit, total_chars - p_offset);
@@ -158,11 +144,37 @@ ToolResult read_staged_text(const String &p_logical, const String &p_text, bool 
 	data["offset"] = p_offset;
 	data["next_offset"] = p_offset + take;
 	data["truncated"] = p_offset + take < total_chars;
-	data["bytes"] = int64_t(bytes.size());
+	data["bytes"] = int64_t(p_bytes.size());
 	data["total_chars"] = total_chars;
-	data["sha256"] = workspace_util::sha256_hex(bytes);
-	data["encoding"] = p_bom ? "utf-8-bom" : "utf-8";
-	data["staged"] = true;
+	data["sha256"] = workspace_util::sha256_hex(p_bytes);
+	data["encoding"] = p_encoding;
+	if (p_staged) {
+		data["staged"] = true;
+	}
+	if (p_from_editor) {
+		data["from_editor"] = true;
+		data["unsaved"] = p_unsaved;
+	}
+	return ToolResult::success(data);
+}
+
+ToolResult make_bytes_read_result(const String &p_logical, const Vector<uint8_t> &p_slice,
+		int64_t p_offset, int64_t p_total, bool p_staged) {
+	Dictionary data;
+	data["path"] = p_logical;
+	data["mode"] = "bytes";
+	data["encoding"] = "base64";
+	data["base64"] = CoreBind::Marshalls::get_singleton()->raw_to_base64(p_slice);
+	data["offset"] = p_offset;
+	data["next_offset"] = p_offset + int64_t(p_slice.size());
+	data["truncated"] = p_offset + int64_t(p_slice.size()) < p_total;
+	data["bytes"] = p_total;
+	data["returned_bytes"] = int64_t(p_slice.size());
+	data["sha256"] = workspace_util::sha256_hex(p_slice);
+	data["sha256_scope"] = p_offset == 0 && int64_t(p_slice.size()) == p_total ? "file" : "chunk";
+	if (p_staged) {
+		data["staged"] = true;
+	}
 	return ToolResult::success(data);
 }
 
@@ -204,7 +216,7 @@ ToolResult workspace_read_resolved(const PathSandbox &p_sandbox, const Dictionar
 					data["staged"] = true;
 					return ToolResult::failure("not_found", "file is staged for deletion and has not been applied", data);
 				}
-				const Vector<uint8_t> bytes = text_to_utf8_bytes(staged_text, staged_bom);
+				const Vector<uint8_t> bytes = workspace_util::text_to_bytes(staged_text, staged_bom);
 				const int64_t total = int64_t(bytes.size());
 				if (offset < 0 || offset > total) {
 					Dictionary data;
@@ -218,20 +230,7 @@ ToolResult workspace_read_resolved(const PathSandbox &p_sandbox, const Dictionar
 				if (take > 0) {
 					memcpy(slice.ptrw(), bytes.ptr() + offset, size_t(take));
 				}
-				Dictionary data;
-				data["path"] = resolved.logical;
-				data["mode"] = "bytes";
-				data["encoding"] = "base64";
-				data["base64"] = CoreBind::Marshalls::get_singleton()->raw_to_base64(slice);
-				data["offset"] = offset;
-				data["next_offset"] = offset + take;
-				data["truncated"] = offset + take < total;
-				data["bytes"] = total;
-				data["returned_bytes"] = take;
-				data["sha256"] = workspace_util::sha256_hex(slice);
-				data["sha256_scope"] = offset == 0 && take == total ? "file" : "chunk";
-				data["staged"] = true;
-				return ToolResult::success(data);
+				return make_bytes_read_result(resolved.logical, slice, offset, total, true);
 			}
 		}
 		Ref<FileAccess> file = FileAccess::open(resolved.absolute, FileAccess::READ);
@@ -250,19 +249,7 @@ ToolResult workspace_read_resolved(const PathSandbox &p_sandbox, const Dictionar
 			file->seek(offset);
 		}
 		const Vector<uint8_t> slice = file->get_buffer(int(take));
-		Dictionary data;
-		data["path"] = resolved.logical;
-		data["mode"] = "bytes";
-		data["encoding"] = "base64";
-		data["base64"] = CoreBind::Marshalls::get_singleton()->raw_to_base64(slice);
-		data["offset"] = offset;
-		data["next_offset"] = offset + take;
-		data["truncated"] = offset + take < total;
-		data["bytes"] = total;
-		data["returned_bytes"] = take;
-		data["sha256"] = workspace_util::sha256_hex(slice);
-		data["sha256_scope"] = offset == 0 && take == total ? "file" : "chunk";
-		return ToolResult::success(data);
+		return make_bytes_read_result(resolved.logical, slice, offset, total, false);
 	}
 	if (mode == "tree") {
 		const int depth = p_args.has("depth") ? int(CLAMP(int64_t(p_args["depth"]), 0, 16)) : 2;
@@ -302,8 +289,19 @@ ToolResult workspace_read_resolved(const PathSandbox &p_sandbox, const Dictionar
 				d["path"] = resolved.logical;
 				return ToolResult::failure("not_found", "file is staged for deletion and has not been applied", d);
 			}
-			return read_staged_text(resolved.logical, staged_text, staged_bom, offset, limit);
+			const Vector<uint8_t> bytes = workspace_util::text_to_bytes(staged_text, staged_bom);
+			return make_text_read_result(resolved.logical, staged_text, bytes, offset, limit,
+					staged_bom ? "utf-8-bom" : "utf-8", true, false, false);
 		}
+	}
+	String editor_text;
+	bool editor_unsaved = false;
+	if (read_open_script_text(resolved.logical, editor_text, editor_unsaved)) {
+		// The ScriptEditor buffer is what the user is looking at; reading disk
+		// here would hide unsaved edits and make the next write conflict with them.
+		return make_text_read_result(resolved.logical, editor_text,
+				workspace_util::text_to_bytes(editor_text, false), offset, limit,
+				"utf-8", false, true, editor_unsaved);
 	}
 	TextFile file;
 	String code;
@@ -311,27 +309,8 @@ ToolResult workspace_read_resolved(const PathSandbox &p_sandbox, const Dictionar
 	if (!read_text_file(resolved.absolute, 4 * 1024 * 1024, file, code, message)) {
 		return ToolResult::failure(code, message);
 	}
-
-	const int64_t total_chars = file.text.length();
-	if (offset < 0 || offset > total_chars) {
-		Dictionary d;
-		d["path"] = resolved.logical;
-		d["total_chars"] = total_chars;
-		return ToolResult::failure("invalid_params", "offset is beyond the end of the file", d);
-	}
-	const int64_t take = MIN(limit, total_chars - offset);
-	const bool truncated = offset + take < total_chars;
-	Dictionary data;
-	data["path"] = resolved.logical;
-	data["text"] = file.text.substr(int(offset), int(take));
-	data["offset"] = offset;
-	data["next_offset"] = offset + take;
-	data["truncated"] = truncated;
-	data["bytes"] = int64_t(file.bytes.size());
-	data["total_chars"] = total_chars;
-	data["sha256"] = workspace_util::sha256_hex(file.bytes);
-	data["encoding"] = file.bom ? "utf-8-bom" : "utf-8";
-	return ToolResult::success(data);
+	return make_text_read_result(resolved.logical, file.text, file.bytes, offset, limit,
+			file.bom ? "utf-8-bom" : "utf-8", false, false, false);
 }
 
 } // namespace agent

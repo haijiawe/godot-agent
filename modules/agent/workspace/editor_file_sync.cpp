@@ -6,10 +6,13 @@
 #include "core/config/project_settings.h"
 #include "core/io/file_access.h"
 #include "core/os/os.h"
+#include "workspace/workspace_util.h"
 
 #ifdef TOOLS_ENABLED
 #include "editor/editor_data.h"
+#include "editor/editor_interface.h"
 #include "editor/editor_node.h"
+#include "editor/script/script_editor_plugin.h"
 #endif
 
 namespace agent {
@@ -45,6 +48,13 @@ void note_written_file(const String &p_absolute) {
 		settings->load_custom(path);
 		return;
 	}
+	ScriptEditor *script_editor = ScriptEditor::get_singleton();
+	if (script_editor != nullptr) {
+		const String logical = settings->localize_path(path);
+		if (logical.begins_with("res://") && script_editor->sync_open_text_resource_from_disk(logical)) {
+			return;
+		}
+	}
 	EditorData &data = EditorNode::get_editor_data();
 	for (int i = 0; i < data.get_edited_scene_count(); i++) {
 		const String scene_path = data.get_scene_path(i);
@@ -59,6 +69,113 @@ void note_written_file(const String &p_absolute) {
 #else
 	(void)p_absolute;
 #endif
+}
+
+bool is_script_text_path(const String &p_logical) {
+	const String extension = p_logical.get_extension().to_lower();
+	return extension == "gd" || extension == "cs";
+}
+
+bool read_open_script_text(const String &p_logical, String &r_text, bool &r_unsaved) {
+	r_unsaved = false;
+#ifdef TOOLS_ENABLED
+	ScriptEditor *script_editor = ScriptEditor::get_singleton();
+	if (script_editor == nullptr) {
+		return false;
+	}
+	return script_editor->get_open_text_resource_text(p_logical, r_text, r_unsaved);
+#else
+	(void)p_logical;
+	(void)r_text;
+	return false;
+#endif
+}
+
+bool ensure_open_script_text(const String &p_logical) {
+#ifdef TOOLS_ENABLED
+	ScriptEditor *script_editor = ScriptEditor::get_singleton();
+	if (script_editor == nullptr || !script_editor->ensure_open_text_resource(p_logical)) {
+		return false;
+	}
+	EditorInterface *ei = EditorInterface::get_singleton();
+	if (ei != nullptr) {
+		// Bring the Script main screen forward so code written by the agent is
+		// actually visible instead of landing in a hidden dock.
+		ei->set_main_screen_editor("Script");
+	}
+	return true;
+#else
+	(void)p_logical;
+	return false;
+#endif
+}
+
+bool flash_open_script_text(const String &p_logical) {
+#ifdef TOOLS_ENABLED
+	ScriptEditor *script_editor = ScriptEditor::get_singleton();
+	return script_editor != nullptr && script_editor->flash_open_text_resource(p_logical);
+#else
+	(void)p_logical;
+	return false;
+#endif
+}
+
+bool close_clean_script_text(const String &p_logical, bool &r_was_dirty) {
+	r_was_dirty = false;
+#ifdef TOOLS_ENABLED
+	ScriptEditor *script_editor = ScriptEditor::get_singleton();
+	return script_editor != nullptr && script_editor->close_clean_text_resource(p_logical, r_was_dirty);
+#else
+	(void)p_logical;
+	return true;
+#endif
+}
+
+bool write_open_script_text(const String &p_logical, const String &p_text, String &r_error) {
+	r_error = String();
+#ifdef TOOLS_ENABLED
+	ScriptEditor *script_editor = ScriptEditor::get_singleton();
+	if (script_editor == nullptr) {
+		return false;
+	}
+	return script_editor->replace_open_text_resource_text(p_logical, p_text, r_error);
+#else
+	(void)p_logical;
+	(void)p_text;
+	r_error = "script editor is not available outside an editor build";
+	return false;
+#endif
+}
+
+bool write_script_text_file(const String &p_logical, const String &p_absolute, const String &p_text,
+		bool p_bom, bool &r_via_editor, String &r_code, String &r_message) {
+	r_via_editor = false;
+	r_code = String();
+	r_message = String();
+	if (is_script_text_path(p_logical)) {
+		ensure_open_script_text(p_logical);
+		String open_text;
+		bool open_unsaved = false;
+		if (read_open_script_text(p_logical, open_text, open_unsaved)) {
+			String editor_error;
+			if (write_open_script_text(p_logical, p_text, editor_error)) {
+				r_via_editor = true;
+				return true;
+			}
+			r_code = "write_failed";
+			r_message = editor_error.is_empty() ? "script editor write failed" : editor_error;
+			return false;
+		}
+	}
+	const String parent = p_absolute.get_base_dir();
+	if (!parent.is_empty() && !workspace_util::make_dir_recursive(parent, r_code, r_message)) {
+		return false;
+	}
+	if (!workspace_util::write_file_bytes(p_absolute, workspace_util::text_to_bytes(p_text, p_bom), r_code, r_message)) {
+		return false;
+	}
+	r_code = "ok";
+	return true;
 }
 
 } // namespace agent

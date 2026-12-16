@@ -1,6 +1,7 @@
 #include "llm_agent.h"
 
 #include "agent_host.h"
+#include "llm/message_content_util.h"
 #include "core/agent_prompt.h"
 #include "core/core_bind.h"
 #include "core/io/dir_access.h"
@@ -1084,52 +1085,7 @@ Array LlmAgent::_build_tools() const {
 		}
 		Dictionary properties;
 		Array required;
-		const Array params = def.get("params", Array());
-		for (int p = 0; p < params.size(); p++) {
-			if (params[p].get_type() != Variant::DICTIONARY) {
-				continue;
-			}
-			const Dictionary param = params[p];
-			const String name = String(param.get("name", ""));
-			if (name.is_empty()) {
-				continue;
-			}
-			Dictionary property;
-			const String type = String(param.get("type", "string"));
-			if (type == "bool") {
-				property["type"] = "boolean";
-			} else if (type == "int") {
-				property["type"] = "integer";
-				if (param.has("min")) {
-					property["minimum"] = param["min"];
-				}
-				if (param.has("max")) {
-					property["maximum"] = param["max"];
-				}
-			} else if (type == "number") {
-				property["type"] = "number";
-			} else if (type == "array" || type == "array_string") {
-				property["type"] = "array";
-				if (type == "array_string") {
-					Dictionary items;
-					items["type"] = "string";
-					property["items"] = items;
-				}
-			} else if (type == "object") {
-				property["type"] = "object";
-			} else {
-				property["type"] = "string";
-			}
-			const String description = String(param.get("description", ""));
-			property["description"] = description.is_empty() ? name : description;
-			if (param.has("enum")) {
-				property["enum"] = param["enum"];
-			}
-			properties[name] = property;
-			if (bool(param.get("required", false))) {
-				required.push_back(name);
-			}
-		}
+		append_param_json_schema(def.get("params", Array()), properties, required, true);
 		Dictionary parameters;
 		parameters["type"] = "object";
 		parameters["properties"] = properties;
@@ -2631,24 +2587,7 @@ Dictionary LlmAgent::ask(const String &p_prompt, const String &p_session_id, boo
 	request_model = String();
 	routed_model = String();
 	fallback_used = false;
-	tool_call_count = 0;
-	read_tool_calls = 0;
-	write_tool_calls = 0;
-	write_ok_calls = 0;
-	read_only_streak = 0;
-	shell_read_streak = 0;
-	read_target_counts.clear();
-	last_tool_name = String();
-	last_tool_target = String();
-	last_tool_ok = false;
-	recent_tool_calls.clear();
-	images_sent = 0;
-	images_sent_last = 0;
-	attachments_sent = 0;
-	attachments_sent_last = 0;
-	images_sent_turn = 0;
-	images_dropped = 0;
-	images_dropped_budget = 0;
+	_reset_turn_tool_state();
 	pending_images.clear();
 	pending_user_attachments = p_images.duplicate(true);
 	user_attachments_sent = false;
@@ -2750,24 +2689,7 @@ Dictionary LlmAgent::fork(int p_message_index, const String &p_prompt, const Str
 	}
 	String prompt = p_prompt;
 	if (prompt.strip_edges().is_empty()) {
-		const Variant content = source.get("content", Variant());
-		if (content.get_type() == Variant::STRING) {
-			prompt = String(content);
-		} else if (content.get_type() == Variant::ARRAY) {
-			const Array parts = content;
-			for (int i = 0; i < parts.size(); i++) {
-				if (parts[i].get_type() != Variant::DICTIONARY) {
-					continue;
-				}
-				const Dictionary part = parts[i];
-				if (String(part.get("type", "")) == "text") {
-					if (!prompt.is_empty()) {
-						prompt += "\n";
-					}
-					prompt += String(part.get("text", ""));
-				}
-			}
-		}
+		prompt = message_content_text(source.get("content", Variant()));
 	}
 	if (prompt.strip_edges().is_empty()) {
 		out["ok"] = false;
@@ -5981,6 +5903,27 @@ Array LlmAgent::cards() const {
 	return cards;
 }
 
+void LlmAgent::_reset_turn_tool_state() {
+	tool_call_count = 0;
+	read_tool_calls = 0;
+	write_tool_calls = 0;
+	write_ok_calls = 0;
+	read_only_streak = 0;
+	shell_read_streak = 0;
+	read_target_counts.clear();
+	last_tool_name = String();
+	last_tool_target = String();
+	last_tool_ok = false;
+	recent_tool_calls.clear();
+	images_sent = 0;
+	images_sent_last = 0;
+	attachments_sent = 0;
+	attachments_sent_last = 0;
+	images_sent_turn = 0;
+	images_dropped = 0;
+	images_dropped_budget = 0;
+}
+
 void LlmAgent::_clear_state() {
 	stream.cancel();
 	_stop_summarizer();
@@ -6047,24 +5990,7 @@ void LlmAgent::_clear_state() {
 	subagent_completion_tokens = 0;
 	subagent_cost_usd = 0.0;
 	turn_trace.clear();
-	tool_call_count = 0;
-	read_tool_calls = 0;
-	write_tool_calls = 0;
-	write_ok_calls = 0;
-	read_only_streak = 0;
-	shell_read_streak = 0;
-	read_target_counts.clear();
-	last_tool_name = String();
-	last_tool_target = String();
-	last_tool_ok = false;
-	recent_tool_calls.clear();
-	images_sent = 0;
-	images_sent_last = 0;
-	attachments_sent = 0;
-	attachments_sent_last = 0;
-	images_sent_turn = 0;
-	images_dropped = 0;
-	images_dropped_budget = 0;
+	_reset_turn_tool_state();
 	chat_id = String();
 	cache_hit_pending = false;
 	cache_hit_last = false;

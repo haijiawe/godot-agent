@@ -19,34 +19,6 @@ constexpr int SYMBOL_MAX_FILES = 2000;
 constexpr int SYMBOL_MAX_PATHS = 256;
 constexpr int SYMBOL_PREVIEW_CHARS = 240;
 
-bool is_skipped_dir(const String &p_name) {
-	return p_name == ".git" || p_name == ".godot" || p_name == "dist" ||
-			p_name == "node_modules" || p_name == "__pycache__" || p_name == ".venv";
-}
-
-bool matches_pattern(const Vector<String> &p_patterns, const String &p_relative) {
-	for (int i = 0; i < p_patterns.size(); i++) {
-		String pattern = p_patterns[i];
-		if (pattern.begins_with("**/")) {
-			pattern = pattern.substr(3);
-		}
-		if (p_relative.match(pattern) || p_relative.get_file().match(pattern)) {
-			return true;
-		}
-	}
-	return false;
-}
-
-bool is_selected(const String &p_relative, const Vector<String> &p_include, const Vector<String> &p_exclude) {
-	if (!p_include.is_empty() && !matches_pattern(p_include, p_relative)) {
-		return false;
-	}
-	if (!p_exclude.is_empty() && matches_pattern(p_exclude, p_relative)) {
-		return false;
-	}
-	return true;
-}
-
 bool is_known_kind(const String &p_kind) {
 	return p_kind == "script" || p_kind == "class" || p_kind == "function" ||
 			p_kind == "variable" || p_kind == "signal" || p_kind == "constant" ||
@@ -550,7 +522,7 @@ void collect_gd_files(const String &p_root, const String &p_relative, Vector<Str
 	PackedStringArray dirs = dir->get_directories();
 	dirs.sort();
 	for (int i = 0; i < dirs.size() && r_files.size() < p_limit; i++) {
-		if (is_skipped_dir(dirs[i]) || dir->is_link(absolute.path_join(dirs[i]))) {
+		if (workspace_util::is_skipped_dir(dirs[i]) || dir->is_link(absolute.path_join(dirs[i]))) {
 			continue;
 		}
 		const String child = p_relative.is_empty() ? dirs[i] : p_relative + "/" + dirs[i];
@@ -709,7 +681,7 @@ void CodeService::_collect_files(const String &p_relative_dir, const Vector<Stri
 	dirs.sort();
 	for (int i = 0; i < dirs.size(); i++) {
 		const String name = dirs[i];
-		if (is_skipped_dir(name) || dir->is_link(absolute.path_join(name))) {
+		if (workspace_util::is_skipped_dir(name) || dir->is_link(absolute.path_join(name))) {
 			continue;
 		}
 		const String child = p_relative_dir.is_empty() ? name : p_relative_dir + "/" + name;
@@ -728,7 +700,7 @@ void CodeService::_collect_files(const String &p_relative_dir, const Vector<Stri
 			continue;
 		}
 		const String child = p_relative_dir.is_empty() ? name : p_relative_dir + "/" + name;
-		if (child.get_extension().to_lower() != "gd" || !is_selected(child, p_include, p_exclude)) {
+		if (child.get_extension().to_lower() != "gd" || !workspace_util::is_selected(child, p_include, p_exclude)) {
 			continue;
 		}
 		if (!r_seen.has(child)) {
@@ -802,7 +774,7 @@ ToolResult CodeService::query(const ToolContext &p_ctx, const Vector<String> &p_
 			if (!prefix.is_empty() && !relative.begins_with(prefix)) {
 				continue;
 			}
-			if (relative.get_extension().to_lower() != "gd" || !is_selected(relative, p_include, p_exclude) ||
+			if (relative.get_extension().to_lower() != "gd" || !workspace_util::is_selected(relative, p_include, p_exclude) ||
 					seen.has(relative) || relative.begins_with(".godot/") || relative.contains("/.godot/") ||
 					relative.begins_with(".git/") || relative.contains("/.git/")) {
 				continue;
@@ -827,7 +799,7 @@ ToolResult CodeService::query(const ToolContext &p_ctx, const Vector<String> &p_
 				_collect_files(relative, p_include, p_exclude, files, seen, scanned_dirs, scan_truncated);
 				append_staged_gd(relative);
 			} else if (staged && staged_exists) {
-				if (relative.get_extension().to_lower() == "gd" && is_selected(relative, p_include, p_exclude) &&
+				if (relative.get_extension().to_lower() == "gd" && workspace_util::is_selected(relative, p_include, p_exclude) &&
 						!seen.has(relative)) {
 					seen.insert(relative);
 					files.push_back(relative);
@@ -839,7 +811,7 @@ ToolResult CodeService::query(const ToolContext &p_ctx, const Vector<String> &p_
 				return ToolResult::failure(err::NOT_FOUND,
 						"symbol path is staged for deletion and has not been applied", data);
 			} else if (workspace_util::file_exists(absolute)) {
-				if (relative.get_extension().to_lower() == "gd" && is_selected(relative, p_include, p_exclude) &&
+				if (relative.get_extension().to_lower() == "gd" && workspace_util::is_selected(relative, p_include, p_exclude) &&
 						!seen.has(relative)) {
 					seen.insert(relative);
 					files.push_back(relative);

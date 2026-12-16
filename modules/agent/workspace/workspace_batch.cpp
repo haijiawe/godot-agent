@@ -6,6 +6,7 @@
 #include "core/io/file_access.h"
 #include "core/os/os.h"
 #include "sandbox/sandbox.h"
+#include "workspace/editor_file_sync.h"
 #include "workspace/text.h"
 #include "workspace/workspace_util.h"
 
@@ -77,6 +78,7 @@ ToolResult tool_workspace_batch(ToolContext &p_ctx) {
 	Array planned;
 	Vector<String> staged_targets;
 	Vector<String> touched;
+	Vector<String> direct_script_targets;
 	int completed = 0;
 	const bool perf_trace = perf_trace_enabled();
 	const uint64_t perf_start = perf_trace ? perf_now() : 0;
@@ -226,7 +228,9 @@ ToolResult tool_workspace_batch(ToolContext &p_ctx) {
 			completed++;
 			continue;
 		}
-		if (p_ctx.stage_writes && p_ctx.host != nullptr && !p_ctx.session_id.is_empty() &&
+		const bool chat_script_transfer = !p_ctx.chat_id.is_empty() &&
+				(is_script_text_path(from.logical) || is_script_text_path(to.logical));
+		if (p_ctx.stage_writes && !chat_script_transfer && p_ctx.host != nullptr && !p_ctx.session_id.is_empty() &&
 				(action == "copy" || action == "move" || action == "delete")) {
 			TextFile source_file;
 			String read_code;
@@ -269,15 +273,50 @@ ToolResult tool_workspace_batch(ToolContext &p_ctx) {
 		}
 		Error error = OK;
 		if (action == "copy") {
-			error = DirAccess::copy_absolute(from.absolute, to.absolute);
+			String source_editor_text;
+			bool source_unsaved = false;
+			if (is_script_text_path(from.logical) &&
+					read_open_script_text(from.logical, source_editor_text, source_unsaved)) {
+				// Copy the live editor text so unsaved edits are not silently lost.
+				String copy_code;
+				String copy_message;
+				if (!workspace_util::write_file_bytes(to.absolute, source_editor_text.to_utf8_buffer(), copy_code, copy_message)) {
+					error = FAILED;
+					item["error"] = copy_code;
+					item["message"] = copy_message;
+				}
+			} else {
+				error = DirAccess::copy_absolute(from.absolute, to.absolute);
+			}
+			if (error == OK && is_script_text_path(to.logical)) {
+				direct_script_targets.push_back(to.logical);
+			}
 		} else if (action == "move") {
+			if (is_script_text_path(from.logical)) {
+				String source_editor_text;
+				bool source_unsaved = false;
+				if (read_open_script_text(from.logical, source_editor_text, source_unsaved)) {
+					if (source_unsaved) {
+						item["error"] = "script_unsaved";
+						item["message"] = "save the open script before moving it";
+						planned[planned.size() - 1] = item;
+						return batch_failure("precondition_failed", "save the open script before moving it", item);
+					}
+					bool was_dirty = false;
+					close_clean_script_text(from.logical, was_dirty);
+				}
+			}
 			error = DirAccess::rename_absolute(from.absolute, to.absolute);
+			if (error == OK && is_script_text_path(to.logical)) {
+				direct_script_targets.push_back(to.logical);
+			}
 		} else if (action == "delete") {
 			error = DirAccess::remove_absolute(from.absolute);
 		} else if (action == "mkdir") {
 			error = DirAccess::make_dir_recursive_absolute(to.absolute);
 		} else {
-			if (p_ctx.stage_writes && p_ctx.host != nullptr && !p_ctx.session_id.is_empty()) {
+			const bool direct_script_write = !p_ctx.chat_id.is_empty() && is_script_text_path(to.logical);
+			if (p_ctx.stage_writes && !direct_script_write && p_ctx.host != nullptr && !p_ctx.session_id.is_empty()) {
 				String text;
 				bool bom = false;
 				String decode_message;
@@ -359,6 +398,33 @@ ToolResult tool_workspace_batch(ToolContext &p_ctx) {
 					ensured_dirs.push_back(base_dir);
 				}
 			}
+			if (direct_script_write) {
+				String script_text;
+				bool script_bom = false;
+				String script_decode_message;
+				if (decode_utf8(payload, script_text, script_bom, script_decode_message)) {
+					bool via_editor = false;
+					String script_code;
+					String script_message;
+					if (!write_script_text_file(to.logical, to.absolute, script_text, script_bom,
+								via_editor, script_code, script_message)) {
+						item["error"] = script_code;
+						item["message"] = script_message;
+						planned[planned.size() - 1] = item;
+						return batch_failure(script_code, script_message, item);
+					}
+					item["written"] = true;
+					if (via_editor) {
+						item["via_editor"] = true;
+					} else {
+						direct_script_targets.push_back(to.logical);
+					}
+					planned[planned.size() - 1] = item;
+					touched.push_back(to.logical);
+					completed++;
+					continue;
+				}
+			}
 			const String temp = to.absolute + ".agent-tmp-" + batch_txn + "-" + itos(index);
 			if (!workspace_util::write_file_bytes(temp, payload, code, message)) {
 				item["error"] = code;
@@ -379,8 +445,14 @@ ToolResult tool_workspace_batch(ToolContext &p_ctx) {
 				return batch_failure("write_failed", message, data);
 			}
 			item["written"] = true;
+			if (direct_script_write) {
+				direct_script_targets.push_back(to.logical);
+			}
 		}
 		if (error != OK) {
+			if (action == "move" && is_script_text_path(from.logical)) {
+				ensure_open_script_text(from.logical);
+			}
 			item["error"] = (int)error;
 			planned[planned.size() - 1] = item;
 			Dictionary data;
@@ -409,6 +481,11 @@ ToolResult tool_workspace_batch(ToolContext &p_ctx) {
 	data["planned"] = planned;
 	if (!dry_run && !touched.is_empty()) {
 		workspace_util::refresh_engine_files(touched);
+	}
+	for (int i = 0; i < direct_script_targets.size(); i++) {
+		if (ensure_open_script_text(direct_script_targets[i])) {
+			flash_open_script_text(direct_script_targets[i]);
+		}
 	}
 	if (perf_trace) {
 		const uint64_t total = perf_now() - perf_start;

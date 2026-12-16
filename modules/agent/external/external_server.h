@@ -134,6 +134,7 @@ private:
 	void _send_result(const Variant &p_id, const Dictionary &p_result);
 	void _send_error(const Variant &p_id, int p_code, const String &p_message);
 	void _push_response(const String &p_text, uint64_t p_connection_id);
+	void _push_fast_result(const Dictionary &p_request, const std::string &p_body, uint64_t p_connection_id);
 	bool _authorize_connection(uint64_t p_connection_id, const String &p_client_id = String(), const String &p_token = String());
 	void _deauthorize_connection(uint64_t p_connection_id);
 	bool _is_authorized(uint64_t p_connection_id) const;

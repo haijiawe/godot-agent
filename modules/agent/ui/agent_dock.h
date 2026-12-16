@@ -64,22 +64,11 @@ class AgentDock : public EditorDock {
 	TabContainer *tabs = nullptr;
 	GridContainer *workbench_nav = nullptr;
 	Vector<Button *> workbench_nav_buttons;
-	// Visible engine-style dock strip: primary workspaces plus a More menu for
-	// the secondary pages. The hidden GridContainer above remains the contract
-	// used by existing layout probes.
-	PanelContainer *dock_tab_bar = nullptr;
-	HBoxContainer *dock_tab_row = nullptr;
-	Vector<Button *> dock_tab_buttons;
-	MenuButton *dock_tab_more = nullptr;
-	// Trial layouts live entirely inside the dock: page content stays in the
-	// same TabContainer, while navigation moves between top/bottom bars and a
-	// left rail.
+	// The right dock exposes one conversation surface. Legacy workspace pages
+	// stay in the hidden TabContainer for deep links and data contracts, while
+	// secondary Agent surfaces open as drawers over the conversation.
 	HBoxContainer *dock_body = nullptr;
 	VBoxContainer *dock_page_column = nullptr;
-	PanelContainer *dock_rail = nullptr;
-	Vector<Button *> dock_rail_buttons;
-	MenuButton *dock_rail_more = nullptr;
-	String dock_layout_mode = "top";
 	Button *chat_team_badge = nullptr;
 	PanelContainer *workbench_context_bar = nullptr;
 	Label *workbench_context_text = nullptr;
@@ -176,16 +165,39 @@ class AgentDock : public EditorDock {
 	Control *history_overlay = nullptr;
 	ColorRect *history_scrim = nullptr;
 	PanelContainer *history_drawer = nullptr;
+	Control *team_overlay = nullptr;
+	ColorRect *team_scrim = nullptr;
+	PanelContainer *team_drawer = nullptr;
+	// Right-dock width handle (360-520px, double-click resets) and the optional
+	// editor-region labels layer that explains which side owns what.
+	Control *dock_resize_handle = nullptr;
+	bool dock_resize_dragging = false;
+	float dock_resize_start_x = 0.0f;
+	float dock_resize_start_width = 0.0f;
+	Control *region_labels_overlay = nullptr;
+	Vector<Control *> region_label_panels;
+	Vector<Label *> region_label_badges;
+	Vector<Control *> region_label_badge_bgs;
+	Button *region_labels_toggle = nullptr;
+	bool region_labels_visible = false;
+	uint64_t region_labels_refresh_ms = 0;
 	VBoxContainer *history_list = nullptr;
 	ScrollContainer *history_scroll = nullptr;
 	Button *history_clear_done = nullptr;
 	PanelContainer *game_context_bar = nullptr;
+	PanelContainer *game_context_scene_chip = nullptr;
+	PanelContainer *game_context_selection_chip = nullptr;
+	PanelContainer *game_context_script_chip = nullptr;
+	MenuButton *game_context_add = nullptr;
 	Label *game_context_scene = nullptr;
 	Label *game_context_selection = nullptr;
 	Label *game_context_script = nullptr;
 	Label *game_context_detail = nullptr;
 	Button *game_context_refresh = nullptr;
 	Button *game_context_attach = nullptr;
+	bool game_context_show_scene = true;
+	bool game_context_show_selection = true;
+	bool game_context_show_script = true;
 	PanelContainer *chat_composer = nullptr;
 	PanelContainer *pending_bar = nullptr;
 	Label *pending_label = nullptr;
@@ -531,8 +543,7 @@ private:
 
 	static String _role_label(const String &p_role);
 	static String _status_label(const String &p_status);
-	static String _team_name(const String &p_preset);
-	String _subagent_roles_text(const Array &p_roles) const;
+		String _subagent_roles_text(const Array &p_roles) const;
 	void _render_agents_roster(AgentHost *p_host);
 	void _toggle_agents_roster(bool p_expanded);
 	void _render_team_report(AgentHost *p_host);
@@ -541,18 +552,29 @@ private:
 	void _set_team_auto_resume(bool p_enabled);
 	void _select_workbench_tab(int p_index);
 	void _on_workbench_tab_changed(int p_index);
-	void _sync_dock_tab_bar(int p_index);
-	void _on_dock_more_pressed(int p_id);
-	void _set_dock_layout(const String &p_mode);
-	void _apply_dock_layout();
 	void _toggle_chat_history();
 	void _close_chat_history();
 	void _on_history_scrim_input(const Ref<InputEvent> &p_event);
+	void _on_team_scrim_input(const Ref<InputEvent> &p_event);
+	void _on_dock_resize_handle_input(const Ref<InputEvent> &p_event);
+	void _update_dock_resize_handle_rect();
+	void _apply_dock_width(float p_width, bool p_persist = true);
+	void _restore_dock_width();
+	void _ensure_region_labels_overlay();
+	void _set_region_labels_visible(bool p_visible);
+	void _toggle_region_labels();
+	void _update_region_labels();
 	void unhandled_key_input(const Ref<InputEvent> &p_event) override;
 	void _on_header_more_pressed(int p_id);
 	void _refresh_game_context();
+	void _sync_game_context_chips();
+	void _focus_game_context(int p_kind);
+	void _set_game_context_visible(int p_kind, bool p_visible);
+	void _on_game_context_chip_input(const Ref<InputEvent> &p_event, int p_kind);
+	void _on_game_context_toggle(int p_kind);
 	void _refresh_session_meta();
 	void _relocalize_static_chrome();
+	void _refresh_chat_view_button();
 	void _refresh_chat_team_strip(AgentHost *p_host);
 	String _game_context_block() const;
 	String _game_action_prompt(int p_index) const;
@@ -649,6 +671,10 @@ private:
 	void _open_artifact(const String &p_path);
 	void _reveal_artifact(const String &p_path);
 	void _open_review_file(int p_index);
+	void _review_changes_in_editor();
+	void _view_artifact_in_editor(const String &p_path);
+	void _open_editor_bottom_panel(const String &p_name);
+	void _view_output();
 	void _select_review_file(int p_index);
 	void _render_review_diff(const Dictionary &p_meta);
 	void _render_subagents(AgentHost *p_host);

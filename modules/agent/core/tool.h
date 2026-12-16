@@ -197,5 +197,7 @@ bool variant_matches(ParamType p_type, const Variant &p_value);
 Variant normalize_json_value(const Variant &p_value);
 String args_digest(const Dictionary &p_args);
 bool tool_visible(const CapabilitySet &p_capabilities, int p_max_tier, const ToolDef &p_def, bool p_editor_mode = true);
+void append_param_json_schema(const Array &p_params, Dictionary &r_properties, Array &r_required,
+		bool p_default_description_to_name = false);
 
 } // namespace agent

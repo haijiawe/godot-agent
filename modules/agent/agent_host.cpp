@@ -1,4 +1,5 @@
 #include "agent_host.h"
+#include "llm/message_content_util.h"
 
 #include <cstring>
 
@@ -34,6 +35,7 @@
 #include "scene/main/scene_tree.h"
 #include "servers/display/display_server.h"
 #include "workspace/text.h"
+#include "workspace/editor_file_sync.h"
 #include "workspace/workspace_util.h"
 #include "sandbox/sandbox.h"
 #include "schedule/schedule_rule.h"
@@ -575,6 +577,10 @@ Error _load_external_clients_file(const String &p_path, Dictionary &r_clients, S
 }
 
 } // namespace
+
+String team_name_for_preset(const String &p_preset) {
+	return _team_name_for_preset(p_preset);
+}
 
 AgentHost *AgentHost::get_singleton() {
 	return singleton;
@@ -1678,24 +1684,6 @@ Dictionary AgentHost::discard_staged_files(const String &p_session_id, const Str
 }
 
 namespace {
-Vector<uint8_t> _stage_text_bytes(const String &p_text, bool p_bom) {
-	const CharString utf8 = p_text.utf8();
-	Vector<uint8_t> bytes;
-	const int offset = p_bom ? 3 : 0;
-	bytes.resize(offset + utf8.length());
-	uint8_t *write = bytes.ptrw();
-	if (p_bom) {
-		write[0] = 0xEF;
-		write[1] = 0xBB;
-		write[2] = 0xBF;
-		write += 3;
-	}
-	if (utf8.length() > 0) {
-		memcpy(write, utf8.get_data(), utf8.length());
-	}
-	return bytes;
-}
-
 bool _stage_write_disk(const String &p_absolute, const String &p_text, bool p_bom, String &r_error) {
 	const String dir = p_absolute.get_base_dir();
 	if (!dir.is_empty()) {
@@ -1711,7 +1699,7 @@ bool _stage_write_disk(const String &p_absolute, const String &p_text, bool p_bo
 		r_error = "cannot open staged temporary file " + temp;
 		return false;
 	}
-	file->store_buffer(_stage_text_bytes(p_text, p_bom));
+	file->store_buffer(workspace_util::text_to_bytes(p_text, p_bom));
 	file->close();
 	Ref<DirAccess> da = DirAccess::create(DirAccess::ACCESS_FILESYSTEM);
 	if (da.is_null() || da->rename(temp, p_absolute) != OK) {
@@ -1720,6 +1708,37 @@ bool _stage_write_disk(const String &p_absolute, const String &p_text, bool p_bo
 		return false;
 	}
 	return true;
+}
+
+bool _validate_tool_args_or_failure(const ToolRegistry &p_registry, const ToolDef &p_def, const Dictionary &p_args,
+		const String &p_fix, Dictionary &r_validated, ToolResult &r_failure) {
+	String param;
+	String expected;
+	String got;
+	String reason;
+	if (p_registry.validate_args(p_def, p_args, r_validated, param, expected, got, reason)) {
+		return true;
+	}
+	Dictionary data;
+	data["param"] = param;
+	data["expected"] = expected;
+	data["got"] = got;
+	data["reason"] = reason;
+	if (!p_fix.is_empty()) {
+		data["fix"] = p_fix.contains("%s") ? p_fix.replace("%s", param) : p_fix;
+	}
+	r_failure = ToolResult::failure(err::INVALID_PARAMS, reason, data);
+	return false;
+}
+
+Dictionary _goal_result(LlmAgent *p_agent, const Dictionary &p_inner) {
+	Dictionary out;
+	out["ok"] = bool(p_inner.get("ok", false));
+	out["code"] = p_inner.get("code", String("ok"));
+	out["message"] = p_inner.get("message", String());
+	out["chat_id"] = p_agent->get_chat_id();
+	out["goal"] = p_inner;
+	return out;
 }
 
 String _mcp_config_validation(const String &p_text) {
@@ -1891,7 +1910,24 @@ Dictionary AgentHost::apply_staged_files(const String &p_session_id) {
 		bool disk_exists = false;
 		bool disk_bom = false;
 		String disk_text;
-		if (FileAccess::exists(staged->absolute)) {
+		String editor_text;
+		bool editor_unsaved = false;
+		bool editor_available = false;
+		if (read_open_script_text(staged->logical, editor_text, editor_unsaved)) {
+			editor_available = true;
+			// The open ScriptEditor buffer is the user's live copy. Compare the
+			// staged baseline against it, not against the stale disk text.
+			disk_exists = true;
+			disk_text = editor_text;
+			if (FileAccess::exists(staged->absolute)) {
+				TextFile now;
+				String read_code;
+				String read_message;
+				if (read_text_file(staged->absolute, 4 * 1024 * 1024, now, read_code, read_message)) {
+					disk_bom = now.bom;
+				}
+			}
+		} else if (FileAccess::exists(staged->absolute)) {
 			TextFile now;
 			String read_code;
 			String read_message;
@@ -1910,7 +1946,9 @@ Dictionary AgentHost::apply_staged_files(const String &p_session_id) {
 				(disk_exists && disk_bom != staged->before_bom)) {
 			Dictionary conflict;
 			conflict["path"] = staged->logical;
-			conflict["reason"] = "file changed while the change was staged";
+			conflict["reason"] = editor_available
+					? "the script editor buffer changed while the change was staged"
+					: "file changed while the change was staged";
 			conflicts.push_back(conflict);
 		}
 	}
@@ -1926,9 +1964,11 @@ Dictionary AgentHost::apply_staged_files(const String &p_session_id) {
 	}
 
 	Vector<String> written_paths;
+	Vector<String> written_logicals;
 	Vector<bool> written_existed;
 	Vector<bool> written_boms;
 	Vector<String> written_before;
+	Vector<String> script_tabs_to_open;
 	String failure;
 	for (int i = 0; i < keys.size(); i++) {
 		const StagedFile *staged = staged_files.getptr(keys[i]);
@@ -1936,6 +1976,7 @@ Dictionary AgentHost::apply_staged_files(const String &p_session_id) {
 			continue;
 		}
 		bool write_ok = true;
+		bool wrote_via_script_editor = false;
 		// The mode fence is re-checked at apply time: the mode may have been
 		// tightened after the file was staged, and a staged overlay must not
 		// become a way around read_only.
@@ -1962,7 +2003,17 @@ Dictionary AgentHost::apply_staged_files(const String &p_session_id) {
 			}
 		}
 		if (staged->after_exists) {
-			write_ok = _stage_write_disk(staged->absolute, staged->after_text, staged->bom, failure);
+			String write_code;
+			String write_message;
+			if (!write_script_text_file(staged->logical, staged->absolute, staged->after_text,
+						staged->bom, wrote_via_script_editor, write_code, write_message)) {
+				write_ok = false;
+				failure = write_message;
+			} else if (!wrote_via_script_editor && is_script_text_path(staged->logical)) {
+				// Newly created scripts have no loadable pre-write file, so
+				// open them once the bytes are on disk.
+				script_tabs_to_open.push_back(staged->logical);
+			}
 		} else if (FileAccess::exists(staged->absolute)) {
 			Ref<DirAccess> da = DirAccess::create(DirAccess::ACCESS_FILESYSTEM);
 			write_ok = da.is_valid() && da->remove(staged->absolute) == OK;
@@ -1974,7 +2025,17 @@ Dictionary AgentHost::apply_staged_files(const String &p_session_id) {
 			for (int j = written_paths.size() - 1; j >= 0; j--) {
 				if (written_existed[j]) {
 					String ignored;
-					_stage_write_disk(written_paths[j], written_before[j], written_boms[j], ignored);
+					bool restored = false;
+					if (!written_logicals[j].is_empty() && is_script_text_path(written_logicals[j])) {
+						String restore_code;
+						String restore_message;
+						bool via_editor = false;
+						restored = write_script_text_file(written_logicals[j], written_paths[j],
+								written_before[j], written_boms[j], via_editor, restore_code, restore_message);
+					}
+					if (!restored) {
+						_stage_write_disk(written_paths[j], written_before[j], written_boms[j], ignored);
+					}
 				} else {
 					DirAccess::remove_absolute(written_paths[j]);
 				}
@@ -1989,12 +2050,16 @@ Dictionary AgentHost::apply_staged_files(const String &p_session_id) {
 			return out;
 		}
 		written_paths.push_back(staged->absolute);
+		written_logicals.push_back(staged->logical);
 		written_existed.push_back(staged->before_exists);
 		written_boms.push_back(staged->before_bom);
 		written_before.push_back(staged->before_text);
 		Dictionary item;
 		item["path"] = staged->logical;
 		item["ok"] = true;
+		if (wrote_via_script_editor) {
+			item["via_editor"] = true;
+		}
 		files.push_back(item);
 		git_service.record_change(staged->logical);
 	}
@@ -2068,6 +2133,11 @@ Dictionary AgentHost::apply_staged_files(const String &p_session_id) {
 		}
 	}
 	workspace_util::refresh_engine_files(refreshed);
+	for (int i = 0; i < script_tabs_to_open.size(); i++) {
+		if (ensure_open_script_text(script_tabs_to_open[i])) {
+			flash_open_script_text(script_tabs_to_open[i]);
+		}
+	}
 #endif
 
 	for (int i = 0; i < keys.size(); i++) {
@@ -3064,14 +3134,7 @@ Dictionary AgentHost::goal_start(const String &p_chat_id, const String &p_text, 
 	if (agent == nullptr) {
 		return ToolResult::failure("unsupported", "LLM loop is not initialized").to_dictionary();
 	}
-	const Dictionary inner = agent->goal_start(p_text, p_max_rounds);
-	Dictionary out;
-	out["ok"] = bool(inner.get("ok", false));
-	out["code"] = inner.get("code", String("ok"));
-	out["message"] = inner.get("message", String());
-	out["chat_id"] = agent->get_chat_id();
-	out["goal"] = inner;
-	return out;
+	return _goal_result(agent, agent->goal_start(p_text, p_max_rounds));
 }
 
 Dictionary AgentHost::goal_end(const String &p_chat_id, const String &p_reason, const String &p_note) {
@@ -3079,14 +3142,7 @@ Dictionary AgentHost::goal_end(const String &p_chat_id, const String &p_reason, 
 	if (agent == nullptr) {
 		return ToolResult::failure("unsupported", "LLM loop is not initialized").to_dictionary();
 	}
-	const Dictionary inner = agent->goal_end(p_reason, p_note);
-	Dictionary out;
-	out["ok"] = bool(inner.get("ok", false));
-	out["code"] = inner.get("code", String("ok"));
-	out["message"] = inner.get("message", String());
-	out["chat_id"] = agent->get_chat_id();
-	out["goal"] = inner;
-	return out;
+	return _goal_result(agent, agent->goal_end(p_reason, p_note));
 }
 
 void AgentHost::_refresh_skill_tool_summary() {
@@ -3441,18 +3497,10 @@ Dictionary AgentHost::execute_parallel_tool_body(const String &p_session_id, con
 		}
 	}
 	Dictionary validated;
-	String param;
-	String expected;
-	String got;
-	String reason;
-	if (!registry.validate_args(*def, p_args, validated, param, expected, got, reason)) {
-		Dictionary data;
-		data["param"] = param;
-		data["expected"] = expected;
-		data["got"] = got;
-		data["reason"] = reason;
+	ToolResult validation_failure;
+	if (!_validate_tool_args_or_failure(registry, *def, p_args, String(), validated, validation_failure)) {
 		out["prepared"] = false;
-		out["result"] = ToolResult::failure(err::INVALID_PARAMS, reason, data).to_dictionary();
+		out["result"] = validation_failure.to_dictionary();
 		return out;
 	}
 	if (session->cancel.is_cancelled()) {
@@ -3967,18 +4015,9 @@ Dictionary AgentHost::request_confirmation(const String &p_session_id, const Str
 		return ToolResult::failure(err::PRECONDITION_FAILED, "this call does not need confirmation", data).to_dictionary();
 	}
 	Dictionary validated;
-	String param;
-	String expected;
-	String got;
-	String reason;
-	if (!registry.validate_args(*def, p_args, validated, param, expected, got, reason)) {
-		Dictionary data;
-		data["param"] = param;
-		data["expected"] = expected;
-		data["got"] = got;
-		data["reason"] = reason;
-		data["fix"] = "correct argument '" + param + "' and retry";
-		return ToolResult::failure(err::INVALID_PARAMS, reason, data).to_dictionary();
+	ToolResult validation_failure;
+	if (!_validate_tool_args_or_failure(registry, *def, p_args, "correct argument '%s' and retry", validated, validation_failure)) {
+		return validation_failure.to_dictionary();
 	}
 	_prune_confirmations();
 	const String digest = args_digest(validated);
@@ -4248,16 +4287,54 @@ Dictionary AgentHost::call_game_command(const StringName &p_name, const Dictiona
 	return data;
 }
 
+static void _merge_llm_config_cache(Dictionary &r_cache, const Dictionary &p_options) {
+	Dictionary merged = r_cache.duplicate(true);
+	for (const KeyValue<Variant, Variant> &E : p_options) {
+		merged[E.key] = E.value;
+	}
+	r_cache = merged;
+}
+
+bool AgentHost::_acquire_idle_chat_agent(const String &p_chat_id, const String &p_busy_action, LlmAgent *&r_agent, Dictionary &r_failure) {
+	if (!_chat_exists(p_chat_id)) {
+		Dictionary data;
+		data["chat_id"] = p_chat_id;
+		r_failure = ToolResult::failure(err::NOT_FOUND, "chat id was not found", data).to_dictionary();
+		return false;
+	}
+	LlmAgent *agent = _llm_for_chat(p_chat_id, true);
+	if (agent == nullptr) {
+		r_failure = ToolResult::failure("unsupported", "LLM loop is not initialized").to_dictionary();
+		return false;
+	}
+	const String phase = String(agent->state().get("phase", "idle"));
+	if (phase == "streaming" || phase == "waiting_approval") {
+		r_failure = ToolResult::failure("precondition_failed", vformat("chat is busy; cancel or wait before %s", p_busy_action)).to_dictionary();
+		return false;
+	}
+	r_agent = agent;
+	return true;
+}
+
+static bool _validate_subagent_budget(int p_max_steps, int64_t p_timeout_ms, Dictionary &r_failure) {
+	if (p_max_steps < 1 || p_max_steps > 32) {
+		r_failure = ToolResult::failure(err::INVALID_PARAMS, "max_steps must be between 1 and 32").to_dictionary();
+		return false;
+	}
+	if (p_timeout_ms < 5000 || p_timeout_ms > 600000) {
+		r_failure = ToolResult::failure(err::INVALID_PARAMS, "timeout_ms must be between 5000 and 600000").to_dictionary();
+		return false;
+	}
+	return true;
+}
+
 Dictionary AgentHost::llm_configure(const Dictionary &p_options) {
 	_ensure_active_llm();
 	if (llm == nullptr) {
 		return ToolResult::failure("unsupported", "LLM loop is not initialized").to_dictionary();
 	}
-	Dictionary merged = llm_config_cache.duplicate(true);
-	for (const KeyValue<Variant, Variant> &E : p_options) {
-		merged[E.key] = E.value;
-	}
-	llm_config_cache = merged;
+	_merge_llm_config_cache(llm_config_cache, p_options);
+	const Dictionary merged = llm_config_cache;
 #ifdef TOOLS_ENABLED
 	// G-DSH2: the profile store is the source of truth. Settings-style calls
 	// (tests, CLI, the settings page before it writes a profile) must not drift
@@ -4345,23 +4422,14 @@ Dictionary AgentHost::llm_configure(const Dictionary &p_options) {
 }
 
 Dictionary AgentHost::llm_set_chat_model(const String &p_chat_id, const String &p_model) {
-	if (!_chat_exists(p_chat_id)) {
-		Dictionary data;
-		data["chat_id"] = p_chat_id;
-		return ToolResult::failure(err::NOT_FOUND, "chat id was not found", data).to_dictionary();
-	}
 	const String model = p_model.strip_edges();
 	if (model.is_empty()) {
 		return ToolResult::failure("precondition_failed", "model id cannot be empty").to_dictionary();
 	}
-	LlmAgent *agent = _llm_for_chat(p_chat_id, true);
-	if (agent == nullptr) {
-		return ToolResult::failure("unsupported", "LLM loop is not initialized").to_dictionary();
-	}
-	const Dictionary before = agent->state();
-	const String phase = String(before.get("phase", "idle"));
-	if (phase == "streaming" || phase == "waiting_approval") {
-		return ToolResult::failure("precondition_failed", "chat is busy; cancel or wait before switching models").to_dictionary();
+	LlmAgent *agent = nullptr;
+	Dictionary failure;
+	if (!_acquire_idle_chat_agent(p_chat_id, "switching models", agent, failure)) {
+		return failure;
 	}
 	if (!chat_store.set_model(p_chat_id, model)) {
 		return ToolResult::failure(err::NOT_FOUND, "chat id was not found").to_dictionary();
@@ -4387,19 +4455,10 @@ Dictionary AgentHost::llm_set_chat_model(const String &p_chat_id, const String &
 }
 
 Dictionary AgentHost::llm_set_chat_effort(const String &p_chat_id, const String &p_effort) {
-	if (!_chat_exists(p_chat_id)) {
-		Dictionary data;
-		data["chat_id"] = p_chat_id;
-		return ToolResult::failure(err::NOT_FOUND, "chat id was not found", data).to_dictionary();
-	}
-	LlmAgent *agent = _llm_for_chat(p_chat_id, true);
-	if (agent == nullptr) {
-		return ToolResult::failure("unsupported", "LLM loop is not initialized").to_dictionary();
-	}
-	const Dictionary before = agent->state();
-	const String phase = String(before.get("phase", "idle"));
-	if (phase == "streaming" || phase == "waiting_approval") {
-		return ToolResult::failure("precondition_failed", "chat is busy; cancel or wait before changing reasoning effort").to_dictionary();
+	LlmAgent *agent = nullptr;
+	Dictionary failure;
+	if (!_acquire_idle_chat_agent(p_chat_id, "changing reasoning effort", agent, failure)) {
+		return failure;
 	}
 	if (!chat_store.set_reasoning_effort(p_chat_id, p_effort)) {
 		return ToolResult::failure(err::NOT_FOUND, "chat id was not found").to_dictionary();
@@ -4554,26 +4613,8 @@ Dictionary AgentHost::llm_upsert_provider(const Dictionary &p_profile) {
 	if (activate) {
 		settings->set_setting("agent/llm/active_route", route);
 		Dictionary options = _profile_options(profile, route);
-		Dictionary merged = llm_config_cache.duplicate(true);
-		for (const KeyValue<Variant, Variant> &E : options) {
-			merged[E.key] = E.value;
-		}
-		llm_config_cache = merged;
-		for (const KeyValue<String, LlmAgent *> &E : llm_agents) {
-			if (E.value == nullptr) {
-				continue;
-			}
-			const String chat_provider = chat_store.provider_of(E.key);
-			if (chat_provider.is_empty() || chat_provider == route) {
-				E.value->configure(options);
-				const String chat_model = chat_store.model_of(E.key);
-				if (!chat_model.is_empty()) {
-					Dictionary model_option;
-					model_option["model"] = chat_model;
-					E.value->configure(model_option);
-				}
-			}
-		}
+		_merge_llm_config_cache(llm_config_cache, options);
+		_configure_llm_agents_for_route(route, options);
 	}
 	status["ok"] = true;
 	status["code"] = err::OK;
@@ -4647,32 +4688,8 @@ Dictionary AgentHost::llm_set_active_route(const String &p_route) {
 	}
 	settings->set_setting("agent/llm/active_route", route);
 	Dictionary options = _profile_options(Dictionary(storage[route]), route);
-	Dictionary merged = llm_config_cache.duplicate(true);
-	for (const KeyValue<Variant, Variant> &E : options) {
-		merged[E.key] = E.value;
-	}
-	llm_config_cache = merged;
-	for (const KeyValue<String, LlmAgent *> &E : llm_agents) {
-		if (E.value == nullptr) {
-			continue;
-		}
-		const String chat_provider = chat_store.provider_of(E.key);
-		if (chat_provider.is_empty() || chat_provider == route) {
-			E.value->configure(options);
-			const String chat_model = chat_store.model_of(E.key);
-			if (!chat_model.is_empty()) {
-				Dictionary model_option;
-				model_option["model"] = chat_model;
-				E.value->configure(model_option);
-			}
-			const String chat_effort = chat_store.reasoning_effort_of(E.key);
-			if (!chat_effort.is_empty()) {
-				Dictionary effort_option;
-				effort_option["reasoning_effort"] = chat_effort;
-				E.value->configure(effort_option);
-			}
-		}
-	}
+	_merge_llm_config_cache(llm_config_cache, options);
+	_configure_llm_agents_for_route(route, options);
 	status["ok"] = true;
 	status["code"] = err::OK;
 	status["active"] = route;
@@ -4687,19 +4704,10 @@ Dictionary AgentHost::llm_set_active_route(const String &p_route) {
 
 Dictionary AgentHost::llm_select_chat_selection(const String &p_chat_id, const Dictionary &p_selection) {
 #ifdef TOOLS_ENABLED
-	if (!_chat_exists(p_chat_id)) {
-		Dictionary data;
-		data["chat_id"] = p_chat_id;
-		return ToolResult::failure(err::NOT_FOUND, "chat id was not found", data).to_dictionary();
-	}
-	LlmAgent *agent = _llm_for_chat(p_chat_id, true);
-	if (agent == nullptr) {
-		return ToolResult::failure("unsupported", "LLM loop is not initialized").to_dictionary();
-	}
-	const Dictionary before = agent->state();
-	const String phase = String(before.get("phase", "idle"));
-	if (phase == "streaming" || phase == "waiting_approval") {
-		return ToolResult::failure("precondition_failed", "chat is busy; cancel or wait before switching models").to_dictionary();
+	LlmAgent *agent = nullptr;
+	Dictionary failure;
+	if (!_acquire_idle_chat_agent(p_chat_id, "switching models", agent, failure)) {
+		return failure;
 	}
 	EditorSettings *settings = EditorSettings::get_singleton();
 	if (settings == nullptr) {
@@ -4736,11 +4744,7 @@ Dictionary AgentHost::llm_select_chat_selection(const String &p_chat_id, const D
 		options["reasoning_effort"] = effort;
 	}
 	agent->configure(options);
-	Dictionary merged = llm_config_cache.duplicate(true);
-	for (const KeyValue<Variant, Variant> &E : options) {
-		merged[E.key] = E.value;
-	}
-	llm_config_cache = merged;
+	_merge_llm_config_cache(llm_config_cache, options);
 	settings->set_setting("agent/llm/active_route", route);
 	// Remember the pick inside the profile too, so reopening the editor restores
 	// the same selection and a fresh conversation starts from it.
@@ -4928,24 +4932,7 @@ Dictionary AgentHost::llm_fork(const String &p_chat_id, int p_message_index, con
 	}
 	String prompt = p_prompt;
 	if (prompt.strip_edges().is_empty()) {
-		const Variant content = source_message.get("content", Variant());
-		if (content.get_type() == Variant::STRING) {
-			prompt = String(content);
-		} else if (content.get_type() == Variant::ARRAY) {
-			const Array parts = content;
-			for (int i = 0; i < parts.size(); i++) {
-				if (parts[i].get_type() != Variant::DICTIONARY) {
-					continue;
-				}
-				const Dictionary part = parts[i];
-				if (String(part.get("type", "")) == "text") {
-					if (!prompt.is_empty()) {
-						prompt += "\n";
-					}
-					prompt += String(part.get("text", ""));
-				}
-			}
-		}
+		prompt = message_content_text(source_message.get("content", Variant()));
 	}
 	if (prompt.strip_edges().is_empty()) {
 		return ToolResult::failure("invalid_params", "prompt is empty").to_dictionary();
@@ -5681,18 +5668,50 @@ void AgentHost::_cancel_subagents_for_chat(const String &p_chat_id, const String
 		if (sub == nullptr) {
 			continue;
 		}
-		if (sub->agent != nullptr) {
-			_absorb_subagent_usage(sub);
-			sub->agent->cancel();
-		}
-		sub->status = "cancelled";
-		sub->error = p_reason.is_empty() ? "cancelled by parent" : p_reason;
-		sub->ended_ms = OS::get_singleton() != nullptr ? OS::get_singleton()->get_ticks_msec() : 0;
-		subagent_revision++;
-		_record_team_task_finished(sub);
+		_finish_cancelled_subagent(sub, p_reason);
 	}
 	_cancel_queued_team_tasks(p_chat_id, p_reason);
 	team_dispatch_pending.erase(p_chat_id);
+}
+
+void AgentHost::_finish_cancelled_subagent(Subagent *p_sub, const String &p_reason) {
+	if (p_sub == nullptr) {
+		return;
+	}
+	if (p_sub->agent != nullptr) {
+		_absorb_subagent_usage(p_sub);
+		p_sub->agent->cancel();
+	}
+	p_sub->status = "cancelled";
+	p_sub->error = p_reason.is_empty() ? "cancelled by parent" : p_reason;
+	p_sub->ended_ms = OS::get_singleton() != nullptr ? OS::get_singleton()->get_ticks_msec() : 0;
+	subagent_revision++;
+	_record_team_task_finished(p_sub);
+}
+
+void AgentHost::_configure_llm_agents_for_route(const String &p_route, const Dictionary &p_options) {
+	for (const KeyValue<String, LlmAgent *> &E : llm_agents) {
+		if (E.value == nullptr) {
+			continue;
+		}
+		const String chat_provider = chat_store.provider_of(E.key);
+		if (!chat_provider.is_empty() && chat_provider != p_route) {
+			continue;
+		}
+		E.value->configure(p_options);
+		const String chat_model = chat_store.model_of(E.key);
+		if (!chat_model.is_empty()) {
+			Dictionary model_option;
+			model_option["model"] = chat_model;
+			E.value->configure(model_option);
+		}
+		const String chat_effort = chat_store.reasoning_effort_of(E.key);
+		if (!chat_effort.is_empty()) {
+			Dictionary effort_option;
+			effort_option["reasoning_effort"] = chat_effort;
+			E.value->configure(effort_option);
+		}
+	}
 }
 
 void AgentHost::_absorb_subagent_usage(Subagent *p_sub) {
@@ -5750,6 +5769,18 @@ Dictionary AgentHost::_team_state_for_chat(const String &p_chat_id) const {
 	return chat_store.team_state_of(p_chat_id);
 }
 
+bool AgentHost::_validate_team_lead_request(const String &p_parent_chat, const Dictionary &p_roster, const String &p_action, Array &r_parent_roles, Dictionary &r_failure) {
+	r_parent_roles = chat_team_roles(p_parent_chat);
+	if (r_parent_roles.has("orchestrator")) {
+		return true;
+	}
+	Dictionary data;
+	data["parent_roles"] = r_parent_roles;
+	data["lead_role"] = p_roster.get("lead_role", "");
+	r_failure = ToolResult::failure(err::POLICY_DENIED, vformat("only the orchestrator role can %s", p_action), data).to_dictionary();
+	return false;
+}
+
 Array AgentHost::_team_history_for_chat(const String &p_chat_id) const {
 	const Dictionary state = _team_state_for_chat(p_chat_id);
 	const Array tasks = state.get("tasks", Array());
@@ -5800,7 +5831,7 @@ void AgentHost::_schedule_team_dispatch(const String &p_chat_id) {
 }
 
 String AgentHost::_team_task_prompt(const String &p_role, const String &p_task, bool p_write, const Array &p_write_tools, const Array &p_write_paths) const {
-	const String team_name = _team_name_for_preset(team_policy.get_preset());
+	const String team_name = team_name_for_preset(team_policy.get_preset());
 	const String lead_role = team_policy.has_role("orchestrator") ? String("orchestrator") : team_policy.get_default_role();
 	const String lead_label = String(team_policy.role_summary(lead_role).get("label", team_policy.role_label(lead_role)));
 	const Dictionary role_info = team_policy.role_summary(p_role);
@@ -6700,15 +6731,7 @@ Dictionary AgentHost::llm_subagent_cancel(const String &p_chat_id, const String 
 	}
 	if (sub->status == "running" || sub->status == "pausing" || sub->status == "paused") {
 		_cancel_subagents_for_chat(sub->id, p_reason.is_empty() ? "parent subagent cancelled" : p_reason);
-		if (sub->agent != nullptr) {
-			_absorb_subagent_usage(sub);
-			sub->agent->cancel();
-		}
-		sub->status = "cancelled";
-		sub->error = p_reason.is_empty() ? "cancelled by parent" : p_reason;
-		sub->ended_ms = OS::get_singleton() != nullptr ? OS::get_singleton()->get_ticks_msec() : 0;
-		subagent_revision++;
-		_record_team_task_finished(sub);
+		_finish_cancelled_subagent(sub, p_reason);
 	}
 	Dictionary out;
 	out["ok"] = true;
@@ -6879,7 +6902,7 @@ Dictionary AgentHost::llm_team_roster(const String &p_chat_id) const {
 	out["ok"] = true;
 	out["code"] = err::OK;
 	out["preset"] = team_policy.get_preset();
-	out["team_name"] = _team_name_for_preset(team_policy.get_preset());
+	out["team_name"] = team_name_for_preset(team_policy.get_preset());
 	out["policy_path"] = team_policy.get_path();
 	out["lead_role"] = lead_role;
 	out["lead"] = team_policy.role_summary(lead_role);
@@ -7258,18 +7281,14 @@ Dictionary AgentHost::llm_team_enqueue(const String &p_chat_id, const String &p_
 	if (p_tasks.is_empty() || p_tasks.size() > 16) {
 		return ToolResult::failure(err::INVALID_PARAMS, "team enqueue needs 1..16 tasks").to_dictionary();
 	}
-	if (p_max_steps < 1 || p_max_steps > 32) {
-		return ToolResult::failure(err::INVALID_PARAMS, "max_steps must be between 1 and 32").to_dictionary();
+	Dictionary budget_failure;
+	if (!_validate_subagent_budget(p_max_steps, p_timeout_ms, budget_failure)) {
+		return budget_failure;
 	}
-	if (p_timeout_ms < 5000 || p_timeout_ms > 600000) {
-		return ToolResult::failure(err::INVALID_PARAMS, "timeout_ms must be between 5000 and 600000").to_dictionary();
-	}
-	const Array parent_roles = chat_team_roles(parent_chat);
-	if (!parent_roles.has("orchestrator")) {
-		Dictionary data;
-		data["parent_roles"] = parent_roles;
-		data["lead_role"] = roster.get("lead_role", "");
-		return ToolResult::failure(err::POLICY_DENIED, "only the orchestrator role can enqueue team tasks", data).to_dictionary();
+	Array parent_roles;
+	Dictionary role_failure;
+	if (!_validate_team_lead_request(parent_chat, roster, "enqueue team tasks", parent_roles, role_failure)) {
+		return role_failure;
 	}
 	const int queue_count = _team_queue_for_chat(parent_chat).size();
 	if (queue_count + p_tasks.size() > 32) {
@@ -7427,18 +7446,14 @@ Dictionary AgentHost::llm_team_spawn(const String &p_chat_id, const String &p_se
 	if (p_tasks.is_empty() || p_tasks.size() > 4) {
 		return ToolResult::failure(err::INVALID_PARAMS, "team spawn needs 1..4 tasks").to_dictionary();
 	}
-	if (p_max_steps < 1 || p_max_steps > 32) {
-		return ToolResult::failure(err::INVALID_PARAMS, "max_steps must be between 1 and 32").to_dictionary();
+	Dictionary budget_failure;
+	if (!_validate_subagent_budget(p_max_steps, p_timeout_ms, budget_failure)) {
+		return budget_failure;
 	}
-	if (p_timeout_ms < 5000 || p_timeout_ms > 600000) {
-		return ToolResult::failure(err::INVALID_PARAMS, "timeout_ms must be between 5000 and 600000").to_dictionary();
-	}
-	const Array parent_roles = chat_team_roles(parent_chat);
-	if (!parent_roles.has("orchestrator")) {
-		Dictionary data;
-		data["parent_roles"] = parent_roles;
-		data["lead_role"] = roster.get("lead_role", "");
-		return ToolResult::failure(err::POLICY_DENIED, "only the orchestrator role can assemble a team", data).to_dictionary();
+	Array parent_roles;
+	Dictionary role_failure;
+	if (!_validate_team_lead_request(parent_chat, roster, "assemble a team", parent_roles, role_failure)) {
+		return role_failure;
 	}
 	int running = 0;
 	for (const KeyValue<String, Subagent *> &E : subagents) {
@@ -8421,18 +8436,9 @@ ToolResult AgentHost::_call_tool_in_session(const String &p_session_id, const St
 	}
 
 	Dictionary validated;
-	String param;
-	String expected;
-	String got;
-	String reason;
-	if (!registry.validate_args(*def, p_args, validated, param, expected, got, reason)) {
-		Dictionary data;
-		data["param"] = param;
-		data["expected"] = expected;
-		data["got"] = got;
-		data["reason"] = reason;
-		data["fix"] = "correct argument '" + param + "' and retry";
-		return ToolResult::failure(err::INVALID_PARAMS, reason, data);
+	ToolResult validation_failure;
+	if (!_validate_tool_args_or_failure(registry, *def, p_args, "correct argument '%s' and retry", validated, validation_failure)) {
+		return validation_failure;
 	}
 
 	bool effective_dry_run = p_dry_run;

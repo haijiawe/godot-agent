@@ -1,6 +1,7 @@
 #include "runtime/game_object_service.h"
 
 #include "agent_host.h"
+#include "core/object_inspect_util.h"
 #include "resource/resource_value.h"
 
 #include "core/io/resource_loader.h"
@@ -24,64 +25,15 @@ constexpr int MAX_LIST = 256;
 constexpr int MAX_TREE = 2000;
 constexpr int MAX_AUTO_HANDLES = 64;
 
-bool _find_property(Object *p_object, const String &p_name, PropertyInfo &r_info) {
-	List<PropertyInfo> properties;
-	p_object->get_property_list(&properties);
-	for (const PropertyInfo &pi : properties) {
-		if (pi.usage & (PROPERTY_USAGE_GROUP | PROPERTY_USAGE_CATEGORY | PROPERTY_USAGE_SUBGROUP)) {
-			continue;
-		}
-		if (String(pi.name) == p_name) {
-			r_info = pi;
-			return true;
-		}
-	}
-	return false;
-}
-
-bool _object_matches_property(const Object *p_object, const PropertyInfo &p_info) {
-	if (p_object == nullptr) {
-		return false;
-	}
-	if (!p_info.class_name.is_empty() && !p_object->is_class(p_info.class_name)) {
-		return false;
-	}
-	if (p_info.hint == PROPERTY_HINT_RESOURCE_TYPE && !p_info.hint_string.is_empty()) {
-		const Vector<String> parts = p_info.hint_string.split(",");
-		for (const String &part : parts) {
-			const String name = part.strip_edges();
-			if (!name.is_empty() && p_object->is_class(name)) {
-				return true;
-			}
-		}
+bool _require_game_root(SceneTree *&r_tree, Node *&r_root, String &r_code, String &r_message) {
+	r_tree = SceneTree::get_singleton();
+	r_root = r_tree != nullptr ? r_tree->get_root() : nullptr;
+	if (r_root == nullptr) {
+		r_code = "precondition_failed";
+		r_message = "game SceneTree is not available";
 		return false;
 	}
 	return true;
-}
-
-bool _method_is_blocked(const String &p_method) {
-	static const char *blocked[] = {
-		"free", "queue_free", "call_deferred", "set_deferred", "add_child", "add_sibling",
-		"remove_child", "reparent", "set_owner", "set_scene_file_path", "change_scene_to_file",
-		"change_scene_to_packed", "quit"
-	};
-	for (const char *name : blocked) {
-		if (p_method == name) {
-			return true;
-		}
-	}
-	return false;
-}
-
-Array _arg_list(const Vector<PropertyInfo> &p_args) {
-	Array out;
-	for (const PropertyInfo &pi : p_args) {
-		Dictionary arg;
-		arg["name"] = String(pi.name);
-		arg["type"] = Variant::get_type_name(pi.type);
-		out.push_back(arg);
-	}
-	return out;
 }
 
 bool _node_type_is_blocked(const String &p_type) {
@@ -236,7 +188,7 @@ bool GameObjectService::_coerce_value(const PropertyInfo &p_info, const Variant 
 		}
 		if (p_value.get_type() == Variant::OBJECT) {
 			Object *object = p_value;
-			if (!_object_matches_property(object, p_info)) {
+			if (!object_matches_property(object, p_info)) {
 				r_data["expected"] = p_info.class_name.is_empty() ? p_info.hint_string : String(p_info.class_name);
 				r_data["got"] = object != nullptr ? object->get_class() : "null";
 				r_code = "invalid_params";
@@ -277,7 +229,7 @@ bool GameObjectService::_coerce_value(const PropertyInfo &p_info, const Variant 
 			r_message = message;
 			return false;
 		}
-		if (!_object_matches_property(object, p_info)) {
+		if (!object_matches_property(object, p_info)) {
 			r_data["handle"] = handle;
 			r_data["expected"] = p_info.class_name.is_empty() ? p_info.hint_string : String(p_info.class_name);
 			r_data["got"] = object->get_class();
@@ -377,7 +329,7 @@ Dictionary GameObjectService::_describe(Object *p_object, int p_handle, const Ar
 		Dictionary item;
 		item["name"] = name;
 		item["return_type"] = Variant::get_type_name(mi.return_val.type);
-		item["args"] = _arg_list(mi.arguments);
+		item["args"] = property_args_array(mi.arguments);
 		item["default_args"] = mi.default_arguments;
 		item["flags"] = int64_t(mi.flags);
 		methods.push_back(item);
@@ -401,7 +353,7 @@ Dictionary GameObjectService::_describe(Object *p_object, int p_handle, const Ar
 		}
 		Dictionary item;
 		item["name"] = name;
-		item["args"] = _arg_list(si.arguments);
+		item["args"] = property_args_array(si.arguments);
 		signals.push_back(item);
 	}
 
@@ -530,11 +482,9 @@ bool GameObjectService::_attach(const Dictionary &p_args, bool p_dry_run, Dictio
 }
 
 bool GameObjectService::_tree(const Dictionary &p_args, Dictionary &r_data, String &r_code, String &r_message) {
-	SceneTree *tree = SceneTree::get_singleton();
-	Node *root = tree != nullptr ? tree->get_root() : nullptr;
-	if (root == nullptr) {
-		r_code = "precondition_failed";
-		r_message = "game SceneTree is not available";
+	SceneTree *tree = nullptr;
+	Node *root = nullptr;
+	if (!_require_game_root(tree, root, r_code, r_message)) {
 		return false;
 	}
 	String path = String(p_args.get("path", "/root")).strip_edges();
@@ -642,7 +592,7 @@ bool GameObjectService::_get(const Dictionary &p_args, bool p_dry_run, Dictionar
 		for (int i = 0; i < names.size(); i++) {
 			const String name = String(names[i]).strip_edges();
 			PropertyInfo info;
-			if (name.is_empty() || !_find_property(object, name, info)) {
+			if (name.is_empty() || !find_object_property(object, name, info)) {
 				r_data["handle"] = handle;
 				r_data["property"] = name;
 				r_code = "not_found";
@@ -719,7 +669,7 @@ bool GameObjectService::_set(const Dictionary &p_args, bool p_dry_run, Dictionar
 	for (const KeyValue<Variant, Variant> &kv : properties) {
 		const String name = String(kv.key);
 		PropertyInfo info;
-		if (!_find_property(object, name, info)) {
+		if (!find_object_property(object, name, info)) {
 			r_data["handle"] = handle;
 			r_data["property"] = name;
 			r_code = "invalid_params";
@@ -794,7 +744,7 @@ bool GameObjectService::_call(const Dictionary &p_args, bool p_dry_run, Dictiona
 		r_message = "call needs a method";
 		return false;
 	}
-	if (_method_is_blocked(method)) {
+	if (method_name_is_blocked(method)) {
 		r_data["method"] = method;
 		r_data["reason"] = "destructive or scene-tree lifecycle methods are not allowed";
 		r_code = "invalid_params";
@@ -933,11 +883,9 @@ bool GameObjectService::_call(const Dictionary &p_args, bool p_dry_run, Dictiona
 
 bool GameObjectService::_add(const Dictionary &p_args, bool p_dry_run, Dictionary &r_data, String &r_code,
 		String &r_message) {
-	SceneTree *tree = SceneTree::get_singleton();
-	Node *root = tree != nullptr ? tree->get_root() : nullptr;
-	if (root == nullptr) {
-		r_code = "precondition_failed";
-		r_message = "game SceneTree is not available";
+	SceneTree *tree = nullptr;
+	Node *root = nullptr;
+	if (!_require_game_root(tree, root, r_code, r_message)) {
 		return false;
 	}
 	String parent_path = p_args.has("parent") ? String(p_args["parent"]).strip_edges() : String();
@@ -1008,44 +956,10 @@ bool GameObjectService::_add(const Dictionary &p_args, bool p_dry_run, Dictionar
 		r_message = "ClassDB could not instantiate the node type";
 		return false;
 	}
-	if (p_dry_run) {
-		for (const KeyValue<Variant, Variant> &kv : properties) {
-			PropertyInfo info;
-			const String name = String(kv.key);
-			if (!_find_property(probe_node, name, info)) {
-				memdelete(probe_node);
-				r_data["property"] = name;
-				r_code = "invalid_params";
-				r_message = "property does not exist";
-				return false;
-			}
-			Variant converted;
-			Dictionary detail;
-			if (!_coerce_value(info, kv.value, converted, detail, r_code, r_message)) {
-				memdelete(probe_node);
-				detail["property"] = name;
-				r_data = detail;
-				return false;
-			}
-			PendingProperty item;
-			item.name = name;
-			item.value = converted;
-			pending.push_back(item);
-		}
-		memdelete(probe_node);
-		r_data["would_add"] = true;
-		r_data["type"] = type;
-		r_data["parent"] = String(parent->get_path());
-		r_data["name"] = p_args.has("name") ? String(p_args["name"]) : String();
-		r_data["properties"] = pending.size();
-		r_data["dry_run"] = true;
-		return true;
-	}
-
 	for (const KeyValue<Variant, Variant> &kv : properties) {
 		PropertyInfo info;
 		const String name = String(kv.key);
-		if (!_find_property(probe_node, name, info)) {
+		if (!find_object_property(probe_node, name, info)) {
 			memdelete(probe_node);
 			r_data["property"] = name;
 			r_code = "invalid_params";
@@ -1065,6 +979,17 @@ bool GameObjectService::_add(const Dictionary &p_args, bool p_dry_run, Dictionar
 		item.value = converted;
 		pending.push_back(item);
 	}
+	if (p_dry_run) {
+		memdelete(probe_node);
+		r_data["would_add"] = true;
+		r_data["type"] = type;
+		r_data["parent"] = String(parent->get_path());
+		r_data["name"] = p_args.has("name") ? String(p_args["name"]) : String();
+		r_data["properties"] = pending.size();
+		r_data["dry_run"] = true;
+		return true;
+	}
+
 	const String requested_name = p_args.has("name") ? String(p_args["name"]).strip_edges() : String();
 	if (!requested_name.is_empty()) {
 		probe_node->set_name(requested_name);
@@ -1091,17 +1016,9 @@ bool GameObjectService::_add(const Dictionary &p_args, bool p_dry_run, Dictionar
 	return true;
 }
 
-bool GameObjectService::_remove(const Dictionary &p_args, bool p_dry_run, Dictionary &r_data, String &r_code,
-		String &r_message) {
-	SceneTree *tree = SceneTree::get_singleton();
-	Node *root = tree != nullptr ? tree->get_root() : nullptr;
-	if (root == nullptr) {
-		r_code = "precondition_failed";
-		r_message = "game SceneTree is not available";
-		return false;
-	}
+bool GameObjectService::_resolve_node_arg(const Dictionary &p_args, Node *p_root, const String &p_action,
+		Node *&r_node, Dictionary &r_data, String &r_code, String &r_message) {
 	const int handle = int(p_args.get("handle", 0));
-	Node *node = nullptr;
 	if (handle > 0) {
 		Dictionary detail;
 		Object *object = _resolve(handle, detail, r_code, r_message);
@@ -1109,23 +1026,37 @@ bool GameObjectService::_remove(const Dictionary &p_args, bool p_dry_run, Dictio
 			r_data = detail;
 			return false;
 		}
-		node = Object::cast_to<Node>(object);
-		if (node == nullptr) {
+		r_node = Object::cast_to<Node>(object);
+		if (r_node == nullptr) {
 			r_data["handle"] = handle;
 			r_data["class"] = object->get_class();
 			r_code = "invalid_params";
-			r_message = "remove needs a Node handle";
+			r_message = p_action + " needs a Node handle";
 			return false;
 		}
-	} else {
-		const String path = p_args.has("path") ? String(p_args["path"]).strip_edges() : String();
-		node = _find_scene_node(root, path);
-		if (node == nullptr) {
-			r_data["path"] = path;
-			r_code = "not_found";
-			r_message = "game node does not exist";
-			return false;
-		}
+		return true;
+	}
+	const String path = p_args.has("path") ? String(p_args["path"]).strip_edges() : String();
+	r_node = _find_scene_node(p_root, path);
+	if (r_node == nullptr) {
+		r_data["path"] = path;
+		r_code = "not_found";
+		r_message = "game node does not exist";
+		return false;
+	}
+	return true;
+}
+
+bool GameObjectService::_remove(const Dictionary &p_args, bool p_dry_run, Dictionary &r_data, String &r_code,
+		String &r_message) {
+	SceneTree *tree = nullptr;
+	Node *root = nullptr;
+	if (!_require_game_root(tree, root, r_code, r_message)) {
+		return false;
+	}
+	Node *node = nullptr;
+	if (!_resolve_node_arg(p_args, root, "remove", node, r_data, r_code, r_message)) {
+		return false;
 	}
 	if (node == root) {
 		r_data["path"] = String(node->get_path());
@@ -1164,38 +1095,14 @@ bool GameObjectService::_remove(const Dictionary &p_args, bool p_dry_run, Dictio
 
 bool GameObjectService::_reparent(const Dictionary &p_args, bool p_dry_run, Dictionary &r_data, String &r_code,
 		String &r_message) {
-	SceneTree *tree = SceneTree::get_singleton();
-	Node *root = tree != nullptr ? tree->get_root() : nullptr;
-	if (root == nullptr) {
-		r_code = "precondition_failed";
-		r_message = "game SceneTree is not available";
+	SceneTree *tree = nullptr;
+	Node *root = nullptr;
+	if (!_require_game_root(tree, root, r_code, r_message)) {
 		return false;
 	}
-	const int handle = int(p_args.get("handle", 0));
 	Node *node = nullptr;
-	if (handle > 0) {
-		Dictionary detail;
-		Object *object = _resolve(handle, detail, r_code, r_message);
-		if (object == nullptr) {
-			r_data = detail;
-			return false;
-		}
-		node = Object::cast_to<Node>(object);
-		if (node == nullptr) {
-			r_data["handle"] = handle;
-			r_code = "invalid_params";
-			r_message = "reparent needs a Node handle";
-			return false;
-		}
-	} else {
-		const String path = p_args.has("path") ? String(p_args["path"]).strip_edges() : String();
-		node = _find_scene_node(root, path);
-		if (node == nullptr) {
-			r_data["path"] = path;
-			r_code = "not_found";
-			r_message = "game node does not exist";
-			return false;
-		}
+	if (!_resolve_node_arg(p_args, root, "reparent", node, r_data, r_code, r_message)) {
+		return false;
 	}
 	if (node == root || tree->get_current_scene() == node) {
 		r_data["path"] = String(node->get_path());

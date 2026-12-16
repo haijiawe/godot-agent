@@ -186,6 +186,26 @@ Ref<Texture2D> load_texture(const String &p_path, ToolResult &r_failure) {
 
 } // namespace
 
+bool apply_animation_settings(SpriteFrames *p_frames, const String &p_animation, const Dictionary &p_op, ToolResult &r_failure) {
+	if (p_op.has("speed")) {
+		const double speed = double(p_op["speed"]);
+		if (speed <= 0.0 || speed > 240.0) {
+			r_failure = invalid_params("speed must be 0..240");
+			return false;
+		}
+		p_frames->set_animation_speed(p_animation, speed);
+	}
+	if (p_op.has("loop")) {
+		SpriteFrames::LoopMode mode;
+		if (!read_loop_mode(p_op["loop"], mode)) {
+			r_failure = invalid_params("loop must be none, linear, pingpong or 0..2");
+			return false;
+		}
+		p_frames->set_animation_loop_mode(p_animation, mode);
+	}
+	return true;
+}
+
 ToolResult tool_sprite_frames_mutate(ToolContext &p_ctx) {
 	const String path = p_ctx.args.has("path") ? String(p_ctx.args["path"]).strip_edges() : String();
 	if (path.is_empty()) {
@@ -248,19 +268,9 @@ ToolResult tool_sprite_frames_mutate(ToolContext &p_ctx) {
 				return invalid_params("too many animations");
 			}
 			frames->add_animation(animation);
-			if (op.has("speed")) {
-				const double speed = double(op["speed"]);
-				if (speed <= 0.0 || speed > 240.0) {
-					return invalid_params("speed must be 0..240");
-				}
-				frames->set_animation_speed(animation, speed);
-			}
-			if (op.has("loop")) {
-				SpriteFrames::LoopMode mode;
-				if (!read_loop_mode(op["loop"], mode)) {
-					return invalid_params("loop must be none, linear, pingpong or 0..2");
-				}
-				frames->set_animation_loop_mode(animation, mode);
+			ToolResult settings_failure;
+			if (!apply_animation_settings(frames.ptr(), animation, op, settings_failure)) {
+				return settings_failure;
 			}
 		} else if (action == "remove_animation") {
 			const String animation = op.has("animation") ? String(op["animation"]).strip_edges() : String();
@@ -280,19 +290,9 @@ ToolResult tool_sprite_frames_mutate(ToolContext &p_ctx) {
 			if (!frames->has_animation(animation)) {
 				return invalid_params("animation does not exist");
 			}
-			if (op.has("speed")) {
-				const double speed = double(op["speed"]);
-				if (speed <= 0.0 || speed > 240.0) {
-					return invalid_params("speed must be 0..240");
-				}
-				frames->set_animation_speed(animation, speed);
-			}
-			if (op.has("loop")) {
-				SpriteFrames::LoopMode mode;
-				if (!read_loop_mode(op["loop"], mode)) {
-					return invalid_params("loop must be none, linear, pingpong or 0..2");
-				}
-				frames->set_animation_loop_mode(animation, mode);
+			ToolResult settings_failure;
+			if (!apply_animation_settings(frames.ptr(), animation, op, settings_failure)) {
+				return settings_failure;
 			}
 		} else if (action == "add_frame" || action == "set_frame") {
 			const String animation = op.has("animation") ? String(op["animation"]).strip_edges() : String();

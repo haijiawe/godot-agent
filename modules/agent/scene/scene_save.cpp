@@ -10,6 +10,7 @@
 #include "scene/animation/animation_mixer.h"
 #include "scene/main/node.h"
 #include "scene/resources/packed_scene.h"
+#include "scene/scene_file_util.h"
 #include "scene/scene_query.h"
 #include "workspace/text.h"
 
@@ -24,29 +25,6 @@
 namespace agent {
 
 namespace {
-
-ToolResult scene_save_failure(const String &p_code, const String &p_message, const Dictionary &p_data = Dictionary()) {
-	return ToolResult::failure(p_code, p_message, p_data);
-}
-
-bool is_scene_path(const String &p_path) {
-	return p_path.ends_with(".tscn") || p_path.ends_with(".scn");
-}
-
-bool restore_file(const String &p_absolute, bool p_had_file, const Vector<uint8_t> &p_old_bytes) {
-	if (p_had_file) {
-		Ref<FileAccess> file = FileAccess::open(p_absolute, FileAccess::WRITE);
-		if (file.is_null()) {
-			return false;
-		}
-		file->store_buffer(p_old_bytes.ptr(), p_old_bytes.size());
-		return true;
-	}
-	if (!FileAccess::exists(p_absolute)) {
-		return true;
-	}
-	return DirAccess::remove_absolute(p_absolute) == OK;
-}
 
 #ifdef TOOLS_ENABLED
 
@@ -136,18 +114,18 @@ uint64_t _scene_history_version(int p_scene_index) {
 ToolResult tool_scene_save(ToolContext &p_ctx) {
 #ifdef TOOLS_ENABLED
 	if (EditorNode::get_singleton() == nullptr) {
-		return scene_save_failure("precondition_failed", "scene.save requires an editor process");
+		return ToolResult::failure("precondition_failed", "scene.save requires an editor process");
 	}
 	EditorInterface *ei = EditorInterface::get_singleton();
 	if (ei == nullptr) {
-		return scene_save_failure("precondition_failed", "EditorInterface is not available");
+		return ToolResult::failure("precondition_failed", "EditorInterface is not available");
 	}
 
 	Node *root = ei->get_edited_scene_root();
 	if (root == nullptr) {
 		Dictionary data;
 		data["fix"] = "open a scene first with scene.open";
-		return scene_save_failure("precondition_failed", "there is no edited scene to save", data);
+		return ToolResult::failure("precondition_failed", "there is no edited scene to save", data);
 	}
 
 	const String requested_text = p_ctx.args.has("path") ? String(p_ctx.args["path"]) : String();
@@ -161,20 +139,20 @@ ToolResult tool_scene_save(ToolContext &p_ctx) {
 			Dictionary data;
 			data["path"] = requested_text;
 			data["reason"] = "not_res_path";
-			return scene_save_failure("path_denied", "scene.save only accepts paths inside res://", data);
+			return ToolResult::failure("path_denied", "scene.save only accepts paths inside res://", data);
 		}
-		if (!is_scene_path(requested_text)) {
+		if (!is_scene_file_path(requested_text)) {
 			Dictionary data;
 			data["path"] = requested_text;
 			data["reason"] = "not_scene_extension";
-			return scene_save_failure("path_denied", "scene.save only accepts .tscn or .scn files", data);
+			return ToolResult::failure("path_denied", "scene.save only accepts .tscn or .scn files", data);
 		}
 		const PathResolution resolved = p_ctx.host->get_path_sandbox().resolve(requested_text);
 		if (!resolved.ok || !resolved.logical.begins_with("res://")) {
 			Dictionary data;
 			data["path"] = requested_text;
 			data["reason"] = resolved.error_message;
-			return scene_save_failure(resolved.ok ? "path_denied" : resolved.error_code, "scene save path is not allowed", data);
+			return ToolResult::failure(resolved.ok ? "path_denied" : resolved.error_code, "scene save path is not allowed", data);
 		}
 		logical = resolved.logical;
 	}
@@ -182,7 +160,7 @@ ToolResult tool_scene_save(ToolContext &p_ctx) {
 	if (logical.is_empty()) {
 		Dictionary data;
 		data["fix"] = "pass path when the edited scene has no file path yet";
-		return scene_save_failure("precondition_failed", "the edited scene has no save path", data);
+		return ToolResult::failure("precondition_failed", "the edited scene has no save path", data);
 	}
 
 	const PathResolution resolved = p_ctx.host->get_path_sandbox().resolve(logical);
@@ -190,7 +168,7 @@ ToolResult tool_scene_save(ToolContext &p_ctx) {
 		Dictionary data;
 		data["path"] = logical;
 		data["reason"] = resolved.error_message;
-		return scene_save_failure(resolved.ok ? "path_denied" : resolved.error_code, "scene save path is not allowed", data);
+		return ToolResult::failure(resolved.ok ? "path_denied" : resolved.error_code, "scene save path is not allowed", data);
 	}
 	logical = resolved.logical;
 
@@ -211,14 +189,14 @@ ToolResult tool_scene_save(ToolContext &p_ctx) {
 		data["reason"] = "target_scene_unsaved";
 		data["unsaved_scenes"] = scenes;
 		data["fix"] = "save that scene first, or choose another path";
-		return scene_save_failure("conflict", "the target scene has unsaved changes", data);
+		return ToolResult::failure("conflict", "the target scene has unsaved changes", data);
 	}
 	if (!same_as_current && exists && !overwrite) {
 		Dictionary data;
 		data["path"] = logical;
 		data["exists"] = true;
 		data["fix"] = "pass overwrite=true after confirming the replacement";
-		return scene_save_failure("precondition_failed", "target scene already exists", data);
+		return ToolResult::failure("precondition_failed", "target scene already exists", data);
 	}
 
 	Dictionary data;
@@ -288,7 +266,7 @@ ToolResult tool_scene_save(ToolContext &p_ctx) {
 							Dictionary fail;
 							fail["path"] = logical;
 							fail["fix"] = "discard the staged scene and retry scene.save";
-							return scene_save_failure("write_failed", stage_error, fail);
+							return ToolResult::failure("write_failed", stage_error, fail);
 						}
 						const int history_id = editor_data.get_scene_history_id(scene_index);
 						const uint64_t version = _scene_history_version(scene_index);
@@ -330,14 +308,14 @@ ToolResult tool_scene_save(ToolContext &p_ctx) {
 			fail["path"] = logical;
 			fail["error"] = int(read_error);
 			fail["fix"] = "make the target scene readable before saving over it";
-			return scene_save_failure("write_failed", "could not snapshot the target scene", fail);
+			return ToolResult::failure("write_failed", "could not snapshot the target scene", fail);
 		}
 		Ref<FileAccess> probe = FileAccess::open(resolved.absolute, FileAccess::READ_WRITE);
 		if (probe.is_null()) {
 			Dictionary fail;
 			fail["path"] = logical;
 			fail["fix"] = "remove the read-only flag or choose another path";
-			return scene_save_failure("precondition_failed", "target scene is not writable", fail);
+			return ToolResult::failure("precondition_failed", "target scene is not writable", fail);
 		}
 	} else {
 		const String parent = resolved.absolute.get_base_dir();
@@ -350,7 +328,7 @@ ToolResult tool_scene_save(ToolContext &p_ctx) {
 				fail["path"] = logical;
 				fail["error"] = int(mkdir_error);
 				fail["fix"] = "create the target directory by hand and retry";
-				return scene_save_failure("write_failed", "could not create the target directory", fail);
+				return ToolResult::failure("write_failed", "could not create the target directory", fail);
 			}
 		}
 	}
@@ -369,7 +347,7 @@ ToolResult tool_scene_save(ToolContext &p_ctx) {
 	const String after_path = after_root != nullptr ? after_root->get_scene_file_path() : String();
 	const bool saved = save_error == OK && FileAccess::exists(resolved.absolute) && after_path == logical;
 	if (!saved) {
-		const bool restored = restore_file(resolved.absolute, exists, old_bytes);
+		const bool restored = restore_file_bytes(resolved.absolute, exists, old_bytes);
 		Dictionary fail;
 		fail["path"] = logical;
 		fail["current_path"] = current_path;
@@ -381,7 +359,7 @@ ToolResult tool_scene_save(ToolContext &p_ctx) {
 			fail["restore_failed"] = true;
 		}
 		fail["fix"] = "check that the target is writable and that the scene is still valid";
-		return scene_save_failure("write_failed", "scene could not be saved", fail);
+		return ToolResult::failure("write_failed", "scene could not be saved", fail);
 	}
 
 	if (EditorFileSystem *file_system = EditorFileSystem::get_singleton()) {
@@ -402,7 +380,7 @@ ToolResult tool_scene_save(ToolContext &p_ctx) {
 	data["edited_path"] = after_path;
 	return ToolResult::success(data);
 #else
-	return scene_save_failure("unsupported", "scene.save requires an editor build");
+	return ToolResult::failure("unsupported", "scene.save requires an editor build");
 #endif
 }
 

@@ -1436,54 +1436,7 @@ static Dictionary _input_schema(const Dictionary &p_tool) {
 	schema["type"] = "object";
 	Dictionary properties;
 	Array required;
-	const Array params = p_tool.get("params", Array());
-	for (int i = 0; i < params.size(); i++) {
-		if (params[i].get_type() != Variant::DICTIONARY) {
-			continue;
-		}
-		const Dictionary param = params[i];
-		const String name = String(param.get("name", ""));
-		if (name.is_empty()) {
-			continue;
-		}
-		Dictionary property;
-		const String type = String(param.get("type", "string"));
-		if (type == "bool") {
-			property["type"] = "boolean";
-		} else if (type == "int") {
-			property["type"] = "integer";
-			if (param.has("min")) {
-				property["minimum"] = param["min"];
-			}
-			if (param.has("max")) {
-				property["maximum"] = param["max"];
-			}
-		} else if (type == "number") {
-			property["type"] = "number";
-		} else if (type == "array" || type == "array_string") {
-			property["type"] = "array";
-			if (type == "array_string") {
-				Dictionary items;
-				items["type"] = "string";
-				property["items"] = items;
-			}
-		} else if (type == "object") {
-			property["type"] = "object";
-		} else {
-			property["type"] = "string";
-		}
-		const String description = String(param.get("description", ""));
-		if (!description.is_empty()) {
-			property["description"] = description;
-		}
-		if (param.has("enum")) {
-			property["enum"] = param["enum"];
-		}
-		properties[name] = property;
-		if (bool(param.get("required", false))) {
-			required.push_back(name);
-		}
-	}
+	append_param_json_schema(p_tool.get("params", Array()), properties, required);
 	schema["properties"] = properties;
 	if (!required.is_empty()) {
 		schema["required"] = required;
@@ -1514,6 +1467,18 @@ bool ExternalServer::_has_external_request_locked() const {
 		}
 	}
 	return false;
+}
+
+void ExternalServer::_push_fast_result(const Dictionary &p_request, const std::string &p_body, uint64_t p_connection_id) {
+	const uint64_t started = _now_us();
+	String text;
+	text += "{\"jsonrpc\":\"2.0\",\"id\":";
+	text += JSON::stringify(p_request.get("id", Variant()));
+	text += ",\"result\":";
+	text += String::utf8(p_body.data(), int(p_body.size()));
+	text += "}\n";
+	_record(stat_dispatch_us, stat_dispatch_max_us, _now_us() - started);
+	_push_response(text, p_connection_id);
 }
 
 bool ExternalServer::_try_fast_tools_list(const Dictionary &p_request, uint64_t p_connection_id) {
@@ -1550,15 +1515,7 @@ bool ExternalServer::_try_fast_tools_list(const Dictionary &p_request, uint64_t 
 	if (host->get_tool_cache_generation() != tools_snapshot_generation.load(std::memory_order_acquire)) {
 		return false;
 	}
-	const uint64_t started = _now_us();
-	String text;
-	text += "{\"jsonrpc\":\"2.0\",\"id\":";
-	text += JSON::stringify(p_request.get("id", Variant()));
-	text += ",\"result\":";
-	text += String::utf8(body.data(), int(body.size()));
-	text += "}\n";
-	_record(stat_dispatch_us, stat_dispatch_max_us, _now_us() - started);
-	_push_response(text, p_connection_id);
+	_push_fast_result(p_request, body, p_connection_id);
 	return true;
 }
 
@@ -1614,15 +1571,7 @@ bool ExternalServer::_try_fast_agent_snapshot(const Dictionary &p_request, uint6
 			snapshot_result_generation.load(std::memory_order_acquire) != generation) {
 		return false;
 	}
-	const uint64_t started = _now_us();
-	String text;
-	text += "{\"jsonrpc\":\"2.0\",\"id\":";
-	text += JSON::stringify(p_request.get("id", Variant()));
-	text += ",\"result\":";
-	text += String::utf8(body.data(), int(body.size()));
-	text += "}\n";
-	_record(stat_dispatch_us, stat_dispatch_max_us, _now_us() - started);
-	_push_response(text, p_connection_id);
+	_push_fast_result(p_request, body, p_connection_id);
 	return true;
 }
 

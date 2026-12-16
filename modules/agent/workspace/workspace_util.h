@@ -1,6 +1,7 @@
 #pragma once
 
 #include "core/string/ustring.h"
+#include "core/templates/vector.h"
 #include "core/variant/dictionary.h"
 #include "core/variant/variant.h"
 
@@ -9,6 +10,7 @@ namespace agent {
 namespace workspace_util {
 
 bool read_file_bytes(const String &p_absolute, int64_t p_max_bytes, Vector<uint8_t> &r_bytes, String &r_code, String &r_message);
+Vector<uint8_t> text_to_bytes(const String &p_text, bool p_bom);
 String sha256_hex(const Vector<uint8_t> &p_bytes);
 bool write_file_bytes(const String &p_absolute, const Vector<uint8_t> &p_bytes, String &r_code, String &r_message);
 bool make_dir_recursive(const String &p_path, String &r_code, String &r_message);
@@ -19,6 +21,14 @@ bool restore_backup(const String &p_backup_absolute, const String &p_absolute, S
 bool file_exists(const String &p_absolute);
 bool dir_exists(const String &p_absolute);
 bool remove_file(const String &p_absolute, String &r_code, String &r_message);
+// `res://`/`user://` paths are globalized; plain absolute paths pass through.
+String globalize_path_if_needed(const String &p_path);
+bool write_text_file_atomic(const String &p_path, const String &p_text, bool p_ensure_dir, String &r_error);
+bool is_skipped_dir(const String &p_name);
+void collect_files_by_extension(const String &p_dir, const Vector<String> &p_extensions,
+		Vector<String> &r_out, int p_limit);
+bool matches_pattern(const Vector<String> &p_patterns, const String &p_relative);
+bool is_selected(const String &p_relative, const Vector<String> &p_include, const Vector<String> &p_exclude);
 
 // Puts p_source where p_target lives in a single metadata operation. Godot's
 // DirAccess::rename deletes the target first on Windows (MoveFileW does not

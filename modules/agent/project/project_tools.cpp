@@ -2,6 +2,8 @@
 
 #include "acceptance.h"
 #include "agent_host.h"
+#include "workspace/workspace_util.h"
+#include "core/variant_json_util.h"
 #include "core/config/project_settings.h"
 #include "core/input/input_event.h"
 #include "core/input/input_map.h"
@@ -609,6 +611,10 @@ bool project_setting_path_ok(const String &p_path) {
 }
 
 Variant project_value_to_json(const Variant &p_value) {
+	Variant json_array;
+	if (variant_to_json_array(p_value, json_array)) {
+		return json_array;
+	}
 	switch (p_value.get_type()) {
 		case Variant::NIL:
 			return Variant();
@@ -618,54 +624,6 @@ Variant project_value_to_json(const Variant &p_value) {
 		case Variant::STRING:
 		case Variant::STRING_NAME:
 			return p_value;
-		case Variant::COLOR: {
-			const Color color = p_value;
-			Array rgba;
-			rgba.push_back(color.r);
-			rgba.push_back(color.g);
-			rgba.push_back(color.b);
-			rgba.push_back(color.a);
-			return rgba;
-		}
-		case Variant::VECTOR2: {
-			const Vector2 v = p_value;
-			Array out;
-			out.push_back(v.x);
-			out.push_back(v.y);
-			return out;
-		}
-		case Variant::VECTOR2I: {
-			const Vector2i v = p_value;
-			Array out;
-			out.push_back(v.x);
-			out.push_back(v.y);
-			return out;
-		}
-		case Variant::VECTOR3: {
-			const Vector3 v = p_value;
-			Array out;
-			out.push_back(v.x);
-			out.push_back(v.y);
-			out.push_back(v.z);
-			return out;
-		}
-		case Variant::VECTOR3I: {
-			const Vector3i v = p_value;
-			Array out;
-			out.push_back(v.x);
-			out.push_back(v.y);
-			out.push_back(v.z);
-			return out;
-		}
-		case Variant::RECT2: {
-			const Rect2 r = p_value;
-			Array out;
-			out.push_back(r.position.x);
-			out.push_back(r.position.y);
-			out.push_back(r.size.x);
-			out.push_back(r.size.y);
-			return out;
-		}
 		case Variant::ARRAY: {
 			const Array in = p_value;
 			Array out;
@@ -1157,32 +1115,10 @@ struct ActionUse {
 };
 
 static void _collect_source_files(const String &p_dir, Vector<String> &r_out, int p_limit) {
-	if (int(r_out.size()) >= p_limit) {
-		return;
-	}
-	Ref<DirAccess> dir = DirAccess::open(p_dir);
-	if (dir.is_null()) {
-		return;
-	}
-	dir->list_dir_begin();
-	String entry = dir->get_next();
-	while (!entry.is_empty() && int(r_out.size()) < p_limit) {
-		if (entry.begins_with(".")) {
-			entry = dir->get_next();
-			continue;
-		}
-		const String full = p_dir.path_join(entry);
-		if (dir->current_is_dir()) {
-			_collect_source_files(full, r_out, p_limit);
-		} else {
-			const String extension = entry.get_extension().to_lower();
-			if (extension == "gd" || extension == "tscn") {
-				r_out.push_back(full);
-			}
-		}
-		entry = dir->get_next();
-	}
-	dir->list_dir_end();
+	Vector<String> extensions;
+	extensions.push_back("gd");
+	extensions.push_back("tscn");
+	workspace_util::collect_files_by_extension(p_dir, extensions, r_out, p_limit);
 }
 
 static String _quoted_after(const String &p_line, int p_from) {

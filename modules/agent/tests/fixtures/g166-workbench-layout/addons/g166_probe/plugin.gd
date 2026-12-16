@@ -147,47 +147,20 @@ func _run() -> void:
 	var team_badge := _find_control(base, "ChatTeamBadge") as Button
 	_check(team_badge != null, "team_badge_present")
 
+	# G232 single right-dock scheme: no visible workspace tab strip or layout rail.
+	# The Agent dock is one conversation surface; secondary team data opens as
+	# an overlay drawer, and editor-owned panels stay in the editor.
 	var dock_bar := _find_control(base, "AgentDockTabBar") as Control
-	_check(dock_bar != null and dock_bar.visible, "dock_tab_bar_visible")
-	if dock_bar != null:
-		_check(dock_bar.size.x > 300.0 and dock_bar.size.y >= 24.0 and dock_bar.size.y <= 40.0,
-				"dock_tab_bar_size", dock_bar.size)
-	var dock_chat := _find_control(base, "AgentDockTabChat") as Button
-	var dock_team := _find_control(base, "AgentDockTabTeam") as Button
-	var dock_review := _find_control(base, "AgentDockTabReview") as Button
-	var dock_problems := _find_control(base, "AgentDockTabProblems") as Button
-	var dock_more := _find_control(base, "AgentDockMore") as MenuButton
-	_check(dock_chat != null and dock_team != null and dock_review != null and dock_problems != null,
-			"dock_primary_tabs_present")
-	_check(dock_chat != null and dock_chat.visible and not dock_chat.text.is_empty(),
-			"dock_chat_visible")
-	_check(dock_team != null and dock_team.button_pressed, "dock_tab_tracks_hidden_nav")
-	if dock_chat != null:
-		dock_chat.emit_signal("pressed")
+	_check(dock_bar == null, "single_scheme_no_dock_tab_bar")
+	var dock_rail := _find_control(base, "AgentDockRail") as Control
+	_check(dock_rail == null, "single_scheme_no_dock_rail")
+	var dock_pages := _find_control(base, "AgentDockPageColumn") as Control
+	_check(dock_pages != null and dock_pages.visible, "single_scheme_page_column_visible")
+	if nav_chat != null:
+		nav_chat.emit_signal("pressed")
 	for i in range(4):
 		await get_tree().process_frame
-	_check(tabs.current_tab == 0 and dock_chat != null and dock_chat.button_pressed,
-			"dock_chat_click", tabs.current_tab)
-	if dock_review != null:
-		dock_review.emit_signal("pressed")
-	for i in range(4):
-		await get_tree().process_frame
-	_check(tabs.current_tab == 7 and dock_review != null and dock_review.button_pressed,
-			"dock_review_click", tabs.current_tab)
-	_check(dock_more != null and dock_more.visible and dock_more.get_popup().item_count == 4,
-			"dock_more_present", dock_more.get_popup().item_count if dock_more != null else "missing")
-	if dock_more != null:
-		dock_more.get_popup().emit_signal("id_pressed", 3)
-		for i in range(4):
-			await get_tree().process_frame
-		_check(tabs.current_tab == 3, "dock_more_switches_assets", tabs.current_tab)
-		_check(dock_more.text == "资源", "dock_more_active_title", dock_more.text)
-	if nav_team != null:
-		nav_team.emit_signal("pressed")
-	for i in range(4):
-		await get_tree().process_frame
-	_check(tabs.current_tab == 1 and dock_team != null and dock_team.button_pressed,
-			"dock_restored_team", tabs.current_tab)
+	_check(tabs.current_tab == 0 and tabs.visible, "single_scheme_returns_chat", tabs.current_tab)
 
 	var sidebar := _find_control(base, "ChatSidebar") as Control
 	_check(sidebar != null, "chat_sidebar_present")
@@ -213,50 +186,34 @@ func _run() -> void:
 				preference_item = true
 				break
 	_check(preference_item, "g205_preference_menu_item")
-	# Trial dock layouts: all four modes rearrange the same TabContainer inside
-	# AgentDock only; the editor shell stays untouched.
-	var dock_bar_layout := _find_control(base, "AgentDockTabBar") as Control
-	var dock_rail_layout := _find_control(base, "AgentDockRail") as Control
-	var dock_body_layout := _find_control(base, "AgentDockBody") as Control
-	_check(dock_bar_layout != null and dock_bar_layout.visible, "layout_default_top_bar_visible")
-	_check(dock_rail_layout != null and not dock_rail_layout.visible, "layout_default_rail_hidden")
-	_check(dock_body_layout != null and dock_body_layout.visible, "layout_default_body_visible")
-	if header_more != null and tabs != null:
+	# G232: the header More menu is the single-scheme action list. It keeps
+	# history, team, approvals, lock, context, source and settings; workspace
+	# pages and layout trials are gone from the visible menu.
+	var header_more_items := {}
+	if header_more != null:
+		var more_popup_probe := header_more.get_popup()
+		for i in range(more_popup_probe.item_count):
+			var item_text := more_popup_probe.get_item_text(i)
+			if item_text.is_empty():
+				continue
+			header_more_items[more_popup_probe.get_item_id(i)] = item_text
+	_check(not header_more_items.has(20) and not header_more_items.has(21) and
+			not header_more_items.has(22) and not header_more_items.has(23),
+			"single_scheme_menu_no_layout_trials", header_more_items)
+	_check(not header_more_items.has(3) and not header_more_items.has(4) and
+			not header_more_items.has(9),
+			"single_scheme_menu_no_workspace_tabs", header_more_items)
+	_check(header_more_items.has(2) and header_more_items.has(8) and
+			header_more_items.has(10) and header_more_items.has(6) and
+			header_more_items.has(5),
+			"single_scheme_header_actions", header_more_items)
+	if header_more != null:
 		header_more.get_popup().id_pressed.emit(21)
-		for i in range(6):
+		for i in range(4):
 			await get_tree().process_frame
-		_check(dock_bar_layout != null and dock_bar_layout.visible and
-				dock_bar_layout.get_global_rect().position.y > tabs.get_global_rect().position.y,
-				"layout_bottom_bar_below_tabs",
-				dock_bar_layout.get_global_rect() if dock_bar_layout != null else "missing")
-		_save_shot("--g166-shot-layout-bottom=", "layout_bottom_shot_saved")
-		header_more.get_popup().id_pressed.emit(22)
-		for i in range(6):
-			await get_tree().process_frame
-		_check(dock_rail_layout != null and dock_rail_layout.visible and
-				dock_rail_layout.size.x >= 30.0 and dock_rail_layout.size.x <= 56.0,
-				"layout_icon_rail_visible", dock_rail_layout.size if dock_rail_layout != null else "missing")
-		_check(dock_bar_layout != null and not dock_bar_layout.visible, "layout_icon_rail_hides_top")
-		_save_shot("--g166-shot-layout-rail-icons=", "layout_rail_icons_shot_saved")
-		header_more.get_popup().id_pressed.emit(23)
-		for i in range(6):
-			await get_tree().process_frame
-		_check(dock_rail_layout != null and dock_rail_layout.visible and
-				dock_rail_layout.size.x >= 88.0 and dock_rail_layout.size.x <= 130.0,
-				"layout_text_sidebar_width", dock_rail_layout.size if dock_rail_layout != null else "missing")
-		var visible_rail_pages := 0
-		for rail_name in ["Chat", "Team", "Approvals", "Assets", "Tasks", "Activity", "Problems", "Review"]:
-			var rail_button := _find_control(base, "AgentRailTab" + rail_name) as Button
-			if rail_button != null and rail_button.visible:
-				visible_rail_pages += 1
-		_check(visible_rail_pages == 8, "layout_text_sidebar_all_pages", visible_rail_pages)
-		_save_shot("--g166-shot-layout-rail-labels=", "layout_rail_labels_shot_saved")
-		header_more.get_popup().id_pressed.emit(20)
-		for i in range(6):
-			await get_tree().process_frame
-		_check(dock_bar_layout != null and dock_bar_layout.visible and
-				dock_rail_layout != null and not dock_rail_layout.visible,
-				"layout_restores_top")
+		_check(_find_control(base, "AgentDockTabBar") == null and
+				_find_control(base, "AgentDockRail") == null,
+				"layout_trials_removed")
 	# G218: the preference entry must produce a real, sized popup, not only a
 	# menu label. Close it before the workbench menu assertion below.
 	if header_more != null:
@@ -282,7 +239,8 @@ func _run() -> void:
 			preference_popup.hide()
 			for i in range(2):
 				await get_tree().process_frame
-	# G208: one vertical workbench surface replaces the ninth-tab instinct.
+	# G208 / G232: team is a drawer over the right-dock conversation, not a page
+	# swap. The chat tabs stay mounted underneath while the drawer is open.
 	var workbench_surface := _find_control(base, "WorkbenchSurface") as Control
 	_check(workbench_surface != null and not workbench_surface.visible, "g208_workbench_surface_present")
 	var workbench_auto := _find_control(base, "WorkbenchAutoResume") as CheckButton
@@ -293,11 +251,27 @@ func _run() -> void:
 	var workbench_next := _find_control(base, "WorkbenchNextAction") as Button
 	_check(workbench_next != null and workbench_next.visible and workbench_next.text == "运行",
 			"g209_workbench_next_present")
-	if header_more != null and workbench_surface != null:
-		header_more.get_popup().id_pressed.emit(9)
-		for i in range(2):
+	var team_overlay := _find_control(base, "TeamOverlay") as Control
+	var team_scrim := _find_control(base, "TeamOverlayScrim") as ColorRect
+	var team_drawer := _find_control(base, "TeamDrawer") as PanelContainer
+	_check(team_overlay != null and not team_overlay.visible and team_scrim != null and team_drawer != null,
+			"g232_team_overlay_present")
+	if header_more != null and workbench_surface != null and team_overlay != null:
+		header_more.get_popup().id_pressed.emit(2)
+		for i in range(4):
 			await get_tree().process_frame
-		_check(workbench_surface.visible and not tabs.visible, "g208_workbench_opens_context_view")
+		_check(team_overlay.visible and workbench_surface.visible, "g208_workbench_opens_as_drawer")
+		_check(team_drawer != null and team_drawer.size.x > 280.0 and team_drawer.size.y > 320.0,
+				"g232_team_drawer_size", team_drawer.size if team_drawer != null else "missing")
+		_check(tabs.visible and tabs.current_tab == 0, "g232_team_drawer_keeps_chat",
+				{"tabs": tabs.visible, "tab": tabs.current_tab})
+		_check(team_drawer != null and team_scrim != null and
+				team_drawer.get_global_rect().position.x >= team_scrim.get_global_rect().position.x - 1.0 and
+				team_drawer.get_global_rect().size.x <= team_scrim.get_global_rect().size.x + 1.0,
+				"g232_team_drawer_inside_dock")
+		var team_title := _find_control(workbench_surface, "WorkbenchTitle") as Label
+		_check(team_title != null and team_title.text == "团队", "g232_team_drawer_title",
+				team_title.text if team_title != null else "missing")
 		_save_shot("--g166-shot-workbench=", "g208_workbench_shot_saved")
 		var workbench_back := _find_control(workbench_surface, "WorkbenchBack") as Button
 		_check(workbench_back != null, "g208_workbench_back_present")
@@ -305,8 +279,22 @@ func _run() -> void:
 			workbench_back.pressed.emit()
 			for i in range(2):
 				await get_tree().process_frame
-			_check(not workbench_surface.visible and tabs.visible and tabs.current_tab == 0,
+			_check(not team_overlay.visible and not workbench_surface.visible and
+					tabs.visible and tabs.current_tab == 0,
 					"g208_workbench_back_returns_to_chat")
+		header_more.get_popup().id_pressed.emit(2)
+		for i in range(4):
+			await get_tree().process_frame
+		_check(team_overlay.visible and workbench_surface.visible, "g232_team_drawer_reopens")
+		if team_scrim != null:
+			var scrim_click := InputEventMouseButton.new()
+			scrim_click.button_index = MOUSE_BUTTON_LEFT
+			scrim_click.pressed = true
+			team_scrim.emit_signal("gui_input", scrim_click)
+		for i in range(4):
+			await get_tree().process_frame
+		_check(not team_overlay.visible and not workbench_surface.visible and tabs.visible,
+				"g232_team_scrim_closes")
 	var nav_panel := _find_control(base, "WorkbenchNavPanel") as Control
 	_check(nav_panel != null and not nav_panel.visible, "g199_nav_visual_hidden")
 	var sidebar_probe := _find_control(base, "ChatSidebar") as Control
@@ -437,6 +425,60 @@ func _run() -> void:
 		attach.emit_signal("pressed")
 		_check(chat_input.text.find("工程上下文") >= 0, "game_context_attach", chat_input.text)
 		chat_input.text = ""
+	# G232: context chips are interactive editor anchors. Clicking a chip asks
+	# the editor to locate that context; × removes it; + toggles it back.
+	var scene_chip := _find_control(base, "GameContextSceneChip") as Control
+	var selection_chip := _find_control(base, "GameContextSelectionChip") as Control
+	var script_chip := _find_control(base, "GameContextScriptChip") as Control
+	_check(scene_chip != null and selection_chip != null and script_chip != null and
+			scene_chip.has_connections("gui_input") and
+			selection_chip.has_connections("gui_input") and
+			script_chip.has_connections("gui_input"),
+			"game_context_chips_clickable")
+	var context_add := _find_control(base, "GameContextAdd") as MenuButton
+	_check(context_add != null and context_add.get_popup().item_count == 3,
+			"game_context_add_present", context_add.get_popup().item_count if context_add != null else "missing")
+	if context_add != null and scene_chip != null:
+		var context_add_popup := context_add.get_popup()
+		context_add_popup.id_pressed.emit(0)
+		for i in range(2):
+			await get_tree().process_frame
+		_check(not scene_chip.visible, "game_context_toggle_hide")
+		context_add_popup.id_pressed.emit(0)
+		for i in range(2):
+			await get_tree().process_frame
+		_check(scene_chip.visible, "game_context_toggle_restores")
+		var scene_remove := _find_control(base, "GameContextSceneRemove") as Button
+		_check(scene_remove != null, "game_context_remove_button")
+		if scene_remove != null:
+			scene_remove.pressed.emit()
+			for i in range(2):
+				await get_tree().process_frame
+			_check(not scene_chip.visible, "game_context_remove_hides")
+		context_add_popup.id_pressed.emit(0)
+		for i in range(2):
+			await get_tree().process_frame
+		_check(scene_chip.visible, "game_context_toggle_restores_after_remove")
+	if scene_chip != null and chat_status != null:
+		chat_status.text = ""
+		var chip_click := InputEventMouseButton.new()
+		chip_click.button_index = MOUSE_BUTTON_LEFT
+		chip_click.pressed = true
+		scene_chip.emit_signal("gui_input", chip_click)
+		for i in range(2):
+			await get_tree().process_frame
+		_check(not chat_status.text.strip_edges().is_empty(), "game_context_chip_click_status", chat_status.text)
+	var changes_review := _find_control(base, "ChatChangesReview") as Button
+	_check(changes_review != null and changes_review.text == "查看改动",
+			"g232_changes_review_present",
+			changes_review.text if changes_review != null else "missing")
+	if changes_review != null and chat_status != null:
+		chat_status.text = ""
+		changes_review.pressed.emit()
+		for i in range(2):
+			await get_tree().process_frame
+		_check(tabs.current_tab == 0 and not chat_status.text.strip_edges().is_empty(),
+				"g232_changes_review_keeps_chat", {"tab": tabs.current_tab, "status": chat_status.text})
 	var empty_grid := _find_control(base, "ChatEmptyGrid") as GridContainer
 	_check(empty_grid != null and empty_grid.get_child_count() == 4, "chat_empty_capability_cards",
 			empty_grid.get_child_count() if empty_grid != null else "missing")
@@ -527,6 +569,17 @@ func _run() -> void:
 		_check(status_meta != null and status_meta.visible and status_meta.text.find("上下文") >= 0
 				and status_meta.text.find("个文件") >= 0, "chat_status_meta_present",
 				status_meta.text if status_meta != null else "missing")
+		var view_output := _find_control(base, "ChatViewOutput") as Button
+		_check(view_output != null and view_output.is_visible_in_tree() and view_output.text == "查看输出"
+				and view_output.get_parent() != null and view_output.get_parent().get_name() == "ChatStatusRow",
+				"g233_view_output_button", view_output.text if view_output != null else "missing")
+		if view_output != null and chat_status != null:
+			chat_status.text = ""
+			view_output.pressed.emit()
+			for i in range(3):
+				await get_tree().process_frame
+			_check(tabs.current_tab == 0 and not chat_status.text.strip_edges().is_empty(),
+					"g233_view_output_opens_editor", {"tab": tabs.current_tab, "status": chat_status.text})
 		if status_bar != null:
 			var status_rect := status_bar.get_global_rect()
 			_check(status_rect.position.y >= composer_rect.end.y - 1.0,
@@ -596,6 +649,74 @@ func _run() -> void:
 	var tabs_rect := tabs.get_global_rect()
 	_check(tabs_rect.get_center().x > base_rect.get_center().x, "dock_on_right_side",
 			{"dock_center": tabs_rect.get_center().x, "editor_center": base_rect.get_center().x})
+	var headless := DisplayServer.get_name() == "headless"
+	var dock_handle := _find_control(base, "AgentDockResizeHandle") as Control
+	_check(dock_handle != null and dock_handle.is_visible_in_tree() and dock_handle.size.x >= 4.0,
+			"dock_resize_handle_present", dock_handle.size if dock_handle != null else "missing")
+	var dock_start_width := float(dock.size.x)
+	_check(dock_start_width >= 359.0 and dock_start_width <= 521.0, "dock_width_in_range", dock_start_width)
+	if dock_handle != null and dock != null:
+		var press_pos := dock_handle.global_position + Vector2(3, 120)
+		var press := InputEventMouseButton.new()
+		press.button_index = MOUSE_BUTTON_LEFT
+		press.pressed = true
+		press.position = Vector2(3, 12)
+		press.global_position = press_pos
+		dock_handle.emit_signal("gui_input", press)
+		var motion := InputEventMouseMotion.new()
+		motion.button_mask = MOUSE_BUTTON_MASK_LEFT
+		motion.position = Vector2(3, 12)
+		motion.global_position = press_pos - Vector2(140, 0)
+		dock_handle.emit_signal("gui_input", motion)
+		var release := InputEventMouseButton.new()
+		release.button_index = MOUSE_BUTTON_LEFT
+		release.pressed = false
+		release.position = Vector2(3, 12)
+		release.global_position = press_pos - Vector2(140, 0)
+		dock_handle.emit_signal("gui_input", release)
+		for i in range(5):
+			await get_tree().process_frame
+		var dragged_width := float(dock.size.x)
+		var drag_ok: bool = dragged_width >= 359.0 and dragged_width <= 521.0
+		if not headless:
+			drag_ok = drag_ok and dragged_width > dock_start_width + 20.0
+		_check(drag_ok, "dock_width_drag_resizes_or_clamps",
+				{"start": dock_start_width, "dragged": dragged_width, "headless": headless})
+		var dbl := InputEventMouseButton.new()
+		dbl.button_index = MOUSE_BUTTON_LEFT
+		dbl.pressed = true
+		dbl.double_click = true
+		dbl.position = Vector2(3, 12)
+		dbl.global_position = press_pos
+		dock_handle.emit_signal("gui_input", dbl)
+		for i in range(5):
+			await get_tree().process_frame
+		var reset_width := float(dock.size.x)
+		var reset_ok: bool = reset_width >= 359.0 and reset_width <= 521.0
+		if not headless:
+			reset_ok = reset_ok and abs(reset_width - 424.0) <= 2.0
+		_check(reset_ok, "dock_width_double_click_reset",
+				{"width": reset_width, "headless": headless})
+	var labels_toggle := _find_control(base, "RegionLabelsToggle") as Button
+	_check(labels_toggle != null and labels_toggle.is_visible_in_tree(),
+			"region_labels_toggle_present", labels_toggle.text if labels_toggle != null else "missing")
+	if labels_toggle != null:
+		labels_toggle.pressed.emit()
+		for i in range(8):
+			await get_tree().process_frame
+		var labels_overlay := _find_control(base, "AgentRegionLabelsOverlay") as Control
+		var labels_right := _find_control(base, "RegionLabelAgentRight") as Control
+		var labels_right_text := _find_control(base, "RegionLabelTextAgentRight") as Label
+		_check(labels_overlay != null and labels_overlay.visible and labels_right != null and
+				labels_right.visible and labels_right.size.x > 40.0 and labels_right_text != null and
+				labels_right_text.text.find("Agent") >= 0,
+				"region_labels_show", labels_right_text.text if labels_right_text != null else "missing")
+		_save_shot("--g166-shot-regions=", "shot_regions_saved")
+		labels_toggle.pressed.emit()
+		for i in range(6):
+			await get_tree().process_frame
+		_check(labels_overlay != null and not labels_overlay.visible,
+				"region_labels_hide", labels_overlay.visible if labels_overlay != null else "missing")
 
 	# G199: permission uses outcome language in the composer toolbar. Three
 	# primary choices stay on the menu; read-only is an advanced footer item.

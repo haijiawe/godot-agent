@@ -1,6 +1,7 @@
 #include "runtime/runtime_manager.h"
 
 #include "agent_host.h"
+#include "core/object_inspect_util.h"
 #include "project/acceptance.h"
 #include "logs/log_tail.h"
 #include "runtime/runtime_server.h"
@@ -133,18 +134,6 @@ bool _json_value_matches(const Variant &p_actual, const Variant &p_expected) {
 		return String(p_actual) == String(p_expected);
 	}
 	return p_actual == p_expected;
-}
-
-bool _method_is_read_only(const String &p_method) {
-	if (p_method == "get_class" || p_method == "get_instance_id" || p_method == "get_path" ||
-			p_method == "get_name" || p_method == "get_scene_file_path" || p_method == "is_inside_tree" ||
-			p_method == "is_node_ready" || p_method == "has_method" || p_method == "has_signal") {
-		return true;
-	}
-	return p_method.begins_with("get_") || p_method.begins_with("is_") ||
-			p_method.begins_with("has_") || p_method.begins_with("can_") ||
-			p_method.begins_with("find_") || p_method.begins_with("to_") ||
-			p_method.begins_with("validate_");
 }
 
 } // namespace
@@ -1286,7 +1275,7 @@ ToolResult RuntimeManager::object(const Dictionary &p_args, const String &p_sess
 			data["confirm_request"] = vformat("raw set on game object %s", target_label);
 			return ToolResult::failure("confirmation_required", "changing a live game object needs confirmation", data);
 		}
-		if (action == "call" && !_method_is_read_only(method)) {
+		if (action == "call" && !method_is_read_only(method)) {
 			Dictionary data;
 			data["handle"] = handle;
 			data["path"] = path_label;

@@ -1,10 +1,10 @@
 #include "skill/skill_scan.h"
 
-#include "core/config/project_settings.h"
 #include "core/io/dir_access.h"
 #include "core/io/file_access.h"
 #include "core/templates/hash_set.h"
 #include "core/variant/variant.h"
+#include "workspace/workspace_util.h"
 
 #include <algorithm>
 
@@ -62,22 +62,11 @@ String _unquote(const String &p_value) {
 
 // `user://…`/`res://…` reach the filesystem only after globalization; plain
 // absolute paths are returned untouched.
-String _absolute(const String &p_path) {
-	if (!p_path.contains("://")) {
-		return p_path;
-	}
-	ProjectSettings *settings = ProjectSettings::get_singleton();
-	if (settings == nullptr) {
-		return String();
-	}
-	return settings->globalize_path(p_path);
-}
-
 // Canonical form used to spot two roots resolving to the same directory. Godot
 // has no portable realpath here, so a symlinked directory is caught by
 // comparing the resolved absolute path only.
 String _real_path(const String &p_path) {
-	return _absolute(p_path).replace("\\", "/").to_lower();
+	return workspace_util::globalize_path_if_needed(p_path).replace("\\", "/").to_lower();
 }
 
 struct SkillNameLess {
@@ -319,7 +308,7 @@ void _scan_root(const String &p_root, SkillScan &r_scan, Vector<String> &r_used_
 		return;
 	}
 	// `user://agent_skills` and `res://...` reach the OS only after globalizing.
-	const String root = _absolute(p_root);
+	const String root = workspace_util::globalize_path_if_needed(p_root);
 	if (root.is_empty()) {
 		_append(r_scan.warnings, p_root + ": root cannot be resolved to a path; skipped");
 		return;

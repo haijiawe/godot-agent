@@ -38,6 +38,7 @@
 #include "scene/resources/environment.h"
 #include "scene/resources/navigation_mesh.h"
 #include "scene/resources/world_2d.h"
+#include "scene/scene_node_util.h"
 
 namespace agent {
 
@@ -60,41 +61,6 @@ Node *edited_root() {
 #endif
 }
 
-Node *resolve_node(Node *p_root, const String &p_path) {
-	if (p_root == nullptr || p_path.is_empty() || p_path == "." ||
-			p_path == String(p_root->get_name()) || p_path == String(p_root->get_path())) {
-		return p_root;
-	}
-	const String root_path = String(p_root->get_path());
-	if (p_path.begins_with(root_path + "/")) {
-		return p_root->get_node_or_null(p_path.substr(root_path.length() + 1));
-	}
-	const String logical_root = "/root/" + String(p_root->get_name());
-	if (p_path == logical_root) {
-		return p_root;
-	}
-	if (p_path.begins_with(logical_root + "/")) {
-		return p_root->get_node_or_null(p_path.substr(logical_root.length() + 1));
-	}
-	if (p_path.begins_with("/root/")) {
-		SceneTree *tree = p_root->get_tree();
-		if (tree != nullptr) {
-			Node *found = tree->get_root()->get_node_or_null(p_path.trim_prefix("/root/"));
-			if (found != nullptr) {
-				return found;
-			}
-		}
-		const String suffix = "/" + String(p_root->get_name()) + "/";
-		const int split = p_path.find(suffix);
-		if (split >= 0) {
-			return p_root->get_node_or_null(p_path.substr(split + suffix.length()));
-		}
-	}
-	if (p_path.begins_with("/")) {
-		return p_root->get_node_or_null(p_path);
-	}
-	return p_root->get_node_or_null(p_path);
-}
 
 bool node_argument(ToolContext &p_ctx, const Dictionary &p_args, const String &p_key, Node *&r_node, ToolResult &r_failure) {
 	r_node = nullptr;
@@ -108,7 +74,7 @@ bool node_argument(ToolContext &p_ctx, const Dictionary &p_args, const String &p
 		r_failure = world_failure("precondition_failed", p_key + " is required");
 		return false;
 	}
-	r_node = resolve_node(const_cast<Node *>(root), path);
+	r_node = resolve_scene_node_or_tree_path(const_cast<Node *>(root), path);
 	if (r_node == nullptr) {
 		Dictionary data;
 		data["node"] = path;
@@ -298,7 +264,7 @@ bool read_exclude_nodes(Node *p_root, const Dictionary &p_args, HashSet<RID> &r_
 		return false;
 	}
 	for (int i = 0; i < paths.size(); i++) {
-		Node *node = resolve_node(p_root, String(paths[i]));
+		Node *node = resolve_scene_node_or_tree_path(p_root, String(paths[i]));
 		if (node == nullptr) {
 			Dictionary data;
 			data["node"] = paths[i];
@@ -336,7 +302,7 @@ bool select_shape_node(Node *p_root, const Dictionary &p_args, Node *&r_node, bo
 		r_failure = world_failure("invalid_params", "node is required for shape and cast_motion");
 		return false;
 	}
-	r_node = resolve_node(p_root, path);
+	r_node = resolve_scene_node_or_tree_path(p_root, path);
 	if (r_node == nullptr) {
 		Dictionary data;
 		data["node"] = path;
@@ -399,7 +365,7 @@ ToolResult navigation_path(Node *p_root, const Dictionary &p_args) {
 	Node *selected = nullptr;
 	const String selected_path = String(p_args.get("node", "")).strip_edges();
 	if (!selected_path.is_empty()) {
-		selected = resolve_node(p_root, selected_path);
+		selected = resolve_scene_node_or_tree_path(p_root, selected_path);
 		if (selected == nullptr) {
 			Dictionary data;
 			data["node"] = selected_path;
@@ -554,6 +520,50 @@ ToolResult navigation_path(Node *p_root, const Dictionary &p_args) {
 	return ToolResult::success(data);
 }
 
+struct HitQuerySetup {
+	int max_results = 0;
+	uint32_t mask = 0;
+	bool hit_areas = false;
+	HashSet<RID> exclude;
+};
+
+bool read_hit_query_setup(const Dictionary &p_args, Node *p_root, HitQuerySetup &r_setup, ToolResult &r_failure) {
+	r_setup.max_results = p_args.has("max_results") ? int(p_args["max_results"]) : 16;
+	if (r_setup.max_results < 1 || r_setup.max_results > 64) {
+		r_failure = world_failure("invalid_params", "max_results must be between 1 and 64");
+		return false;
+	}
+	r_setup.mask = p_args.has("collision_mask") ? uint32_t(int64_t(p_args["collision_mask"])) : UINT32_MAX;
+	r_setup.hit_areas = p_args.has("hit_areas") ? bool(p_args["hit_areas"]) : false;
+	return read_exclude_nodes(p_root, p_args, r_setup.exclude, r_failure);
+}
+
+PhysicsDirectSpaceState3D *get_physics_space_3d(Node *p_root, ToolResult &r_failure) {
+	Node3D *root_3d = Object::cast_to<Node3D>(p_root);
+	if (root_3d == nullptr) {
+		r_failure = world_failure("precondition_failed", "the edited scene has no 3D world");
+		return nullptr;
+	}
+	PhysicsDirectSpaceState3D *space = root_3d->get_world_3d()->get_direct_space_state();
+	if (space == nullptr) {
+		r_failure = world_failure("precondition_failed", "the 3D physics space is not available");
+	}
+	return space;
+}
+
+PhysicsDirectSpaceState2D *get_physics_space_2d(Node *p_root, ToolResult &r_failure) {
+	CanvasItem *root_2d = Object::cast_to<CanvasItem>(p_root);
+	if (root_2d == nullptr) {
+		r_failure = world_failure("precondition_failed", "the edited scene has no 2D world");
+		return nullptr;
+	}
+	PhysicsDirectSpaceState2D *space = root_2d->get_world_2d()->get_direct_space_state();
+	if (space == nullptr) {
+		r_failure = world_failure("precondition_failed", "the 2D physics space is not available");
+	}
+	return space;
+}
+
 ToolResult physics_point(Node *p_root, const Dictionary &p_args) {
 	if (!p_args.has("position")) {
 		return world_failure("invalid_params", "position is required for action=point");
@@ -579,56 +589,42 @@ ToolResult physics_point(Node *p_root, const Dictionary &p_args) {
 	if (!read_vector(position_value, is_3d ? 3 : 2, position, failure, "position")) {
 		return failure;
 	}
-	const int max_results = p_args.has("max_results") ? int(p_args["max_results"]) : 16;
-	if (max_results < 1 || max_results > 64) {
-		return world_failure("invalid_params", "max_results must be between 1 and 64");
-	}
-	const uint32_t mask = p_args.has("collision_mask") ? uint32_t(int64_t(p_args["collision_mask"])) : UINT32_MAX;
-	const bool hit_areas = p_args.has("hit_areas") ? bool(p_args["hit_areas"]) : false;
-	HashSet<RID> exclude;
-	ToolResult exclude_failure;
-	if (!read_exclude_nodes(p_root, p_args, exclude, exclude_failure)) {
-		return exclude_failure;
+	HitQuerySetup setup;
+	ToolResult setup_failure;
+	if (!read_hit_query_setup(p_args, p_root, setup, setup_failure)) {
+		return setup_failure;
 	}
 
 	Array hits;
 	if (is_3d) {
-		Node3D *root_3d = Object::cast_to<Node3D>(p_root);
-		if (root_3d == nullptr) {
-			return world_failure("precondition_failed", "the edited scene has no 3D world");
-		}
-		PhysicsDirectSpaceState3D *space = root_3d->get_world_3d()->get_direct_space_state();
+		PhysicsDirectSpaceState3D *space = get_physics_space_3d(p_root, failure);
 		if (space == nullptr) {
-			return world_failure("precondition_failed", "the 3D physics space is not available");
+			return failure;
 		}
 		PhysicsServer3DTypes::PointParameters parameters;
 		parameters.position = position;
-		parameters.collision_mask = mask;
+		parameters.collision_mask = setup.mask;
 		parameters.collide_with_bodies = true;
-		parameters.collide_with_areas = hit_areas;
-		parameters.exclude = exclude;
+		parameters.collide_with_areas = setup.hit_areas;
+		parameters.exclude = setup.exclude;
 		PhysicsServer3DTypes::ShapeResult results[64];
-		const int count = space->intersect_point(parameters, results, max_results);
+		const int count = space->intersect_point(parameters, results, setup.max_results);
 		for (int i = 0; i < count; i++) {
 			hits.push_back(shape_hit_dictionary(results[i].get_collider(), results[i].rid, results[i].collider_id, results[i].shape));
 		}
 	} else {
-		CanvasItem *root_2d = Object::cast_to<CanvasItem>(p_root);
-		if (root_2d == nullptr) {
-			return world_failure("precondition_failed", "the edited scene has no 2D world");
-		}
-		PhysicsDirectSpaceState2D *space = root_2d->get_world_2d()->get_direct_space_state();
+		PhysicsDirectSpaceState2D *space = get_physics_space_2d(p_root, failure);
 		if (space == nullptr) {
-			return world_failure("precondition_failed", "the 2D physics space is not available");
+			return failure;
 		}
 		PhysicsServer2DTypes::PointParameters parameters;
 		parameters.position = Vector2(position.x, position.y);
-		parameters.collision_mask = mask;
+		parameters.collision_mask = setup.mask;
 		parameters.collide_with_bodies = true;
-		parameters.collide_with_areas = hit_areas;
-		parameters.exclude = exclude;
+		parameters.collide_with_areas = setup.hit_areas;
+		parameters.exclude = setup.exclude;
 		PhysicsServer2DTypes::ShapeResult results[64];
-		const int count = space->intersect_point(parameters, results, max_results);
+		const int count = space->intersect_point(parameters, results, setup.max_results);
 		for (int i = 0; i < count; i++) {
 			hits.push_back(shape_hit_dictionary(results[i].get_collider(), results[i].rid, results[i].collider_id, results[i].shape));
 		}
@@ -637,7 +633,7 @@ ToolResult physics_point(Node *p_root, const Dictionary &p_args) {
 	data["action"] = "point";
 	data["dimension"] = is_3d ? "3d" : "2d";
 	data["position"] = is_3d ? vec3_array(position) : vec2_array(Vector2(position.x, position.y));
-	data["collision_mask"] = int64_t(mask);
+	data["collision_mask"] = int64_t(setup.mask);
 	data["hits"] = hits;
 	data["count"] = hits.size();
 	return ToolResult::success(data);
@@ -657,58 +653,44 @@ ToolResult physics_shape(Node *p_root, const Dictionary &p_args) {
 	if (!requested_dimension.is_empty() && requested_dimension != "auto" && requested_dimension != (is_3d ? "3d" : "2d")) {
 		return world_failure("invalid_params", "dimension does not match the shape node");
 	}
-	const int max_results = p_args.has("max_results") ? int(p_args["max_results"]) : 16;
-	if (max_results < 1 || max_results > 64) {
-		return world_failure("invalid_params", "max_results must be between 1 and 64");
-	}
-	const uint32_t mask = p_args.has("collision_mask") ? uint32_t(int64_t(p_args["collision_mask"])) : UINT32_MAX;
-	const bool hit_areas = p_args.has("hit_areas") ? bool(p_args["hit_areas"]) : false;
-	HashSet<RID> exclude;
-	ToolResult exclude_failure;
-	if (!read_exclude_nodes(p_root, p_args, exclude, exclude_failure)) {
-		return exclude_failure;
+	HitQuerySetup setup;
+	ToolResult setup_failure;
+	if (!read_hit_query_setup(p_args, p_root, setup, setup_failure)) {
+		return setup_failure;
 	}
 
 	Array hits;
 	if (is_3d) {
-		Node3D *root_3d = Object::cast_to<Node3D>(p_root);
-		if (root_3d == nullptr) {
-			return world_failure("precondition_failed", "the edited scene has no 3D world");
-		}
-		PhysicsDirectSpaceState3D *space = root_3d->get_world_3d()->get_direct_space_state();
+		PhysicsDirectSpaceState3D *space = get_physics_space_3d(p_root, failure);
 		if (space == nullptr) {
-			return world_failure("precondition_failed", "the 3D physics space is not available");
+			return failure;
 		}
 		PhysicsServer3DTypes::ShapeParameters parameters;
 		parameters.shape_rid = shape;
 		parameters.transform = transform_3d;
-		parameters.collision_mask = mask;
+		parameters.collision_mask = setup.mask;
 		parameters.collide_with_bodies = true;
-		parameters.collide_with_areas = hit_areas;
-		parameters.exclude = exclude;
+		parameters.collide_with_areas = setup.hit_areas;
+		parameters.exclude = setup.exclude;
 		PhysicsServer3DTypes::ShapeResult results[64];
-		const int count = space->intersect_shape(parameters, results, max_results);
+		const int count = space->intersect_shape(parameters, results, setup.max_results);
 		for (int i = 0; i < count; i++) {
 			hits.push_back(shape_hit_dictionary(results[i].get_collider(), results[i].rid, results[i].collider_id, results[i].shape));
 		}
 	} else {
-		CanvasItem *root_2d = Object::cast_to<CanvasItem>(p_root);
-		if (root_2d == nullptr) {
-			return world_failure("precondition_failed", "the edited scene has no 2D world");
-		}
-		PhysicsDirectSpaceState2D *space = root_2d->get_world_2d()->get_direct_space_state();
+		PhysicsDirectSpaceState2D *space = get_physics_space_2d(p_root, failure);
 		if (space == nullptr) {
-			return world_failure("precondition_failed", "the 2D physics space is not available");
+			return failure;
 		}
 		PhysicsServer2DTypes::ShapeParameters parameters;
 		parameters.shape_rid = shape;
 		parameters.transform = transform_2d;
-		parameters.collision_mask = mask;
+		parameters.collision_mask = setup.mask;
 		parameters.collide_with_bodies = true;
-		parameters.collide_with_areas = hit_areas;
-		parameters.exclude = exclude;
+		parameters.collide_with_areas = setup.hit_areas;
+		parameters.exclude = setup.exclude;
 		PhysicsServer2DTypes::ShapeResult results[64];
-		const int count = space->intersect_shape(parameters, results, max_results);
+		const int count = space->intersect_shape(parameters, results, setup.max_results);
 		for (int i = 0; i < count; i++) {
 			hits.push_back(shape_hit_dictionary(results[i].get_collider(), results[i].rid, results[i].collider_id, results[i].shape));
 		}
@@ -717,7 +699,7 @@ ToolResult physics_shape(Node *p_root, const Dictionary &p_args) {
 	data["action"] = "shape";
 	data["dimension"] = is_3d ? "3d" : "2d";
 	data["node"] = node_path(shape_node);
-	data["collision_mask"] = int64_t(mask);
+	data["collision_mask"] = int64_t(setup.mask);
 	data["hits"] = hits;
 	data["count"] = hits.size();
 	return ToolResult::success(data);
@@ -1149,35 +1131,90 @@ ToolResult tool_physics_query(ToolContext &p_ctx) {
 	return ToolResult::success(data);
 }
 
+
+struct WorldChange {
+	Node *node = nullptr;
+	String property;
+	Variant before;
+	Variant after;
+};
+
+bool read_world_mutation(const ToolContext &p_ctx, Array &r_operations, Node *&r_root, ToolResult &r_failure) {
+	if (!p_ctx.args.has("operations") || p_ctx.args["operations"].get_type() != Variant::ARRAY) {
+		r_failure = world_failure("invalid_params", "operations must be an array");
+		return false;
+	}
+	r_operations = p_ctx.args["operations"];
+	if (r_operations.size() > WORLD_MAX_OPERATIONS) {
+		r_failure = world_failure("too_large", "too many operations");
+		return false;
+	}
+	r_root = edited_root();
+	if (r_root == nullptr) {
+		r_failure = world_failure("precondition_failed", "no edited scene is open");
+		return false;
+	}
+	return true;
+}
+
+
+bool read_world_operation(ToolContext &p_ctx, const Array &p_operations, int p_index, Node *&r_node,
+		Dictionary &r_operation, ToolResult &r_failure) {
+	if (p_operations[p_index].get_type() != Variant::DICTIONARY) {
+		r_failure = world_failure("invalid_params", "operation must be a dictionary");
+		return false;
+	}
+	r_operation = p_operations[p_index];
+	r_node = nullptr;
+	return node_argument(p_ctx, r_operation, "node", r_node, r_failure);
+}
+
+ToolResult finish_world_mutation(const ToolContext &p_ctx, Node *p_root, const Vector<WorldChange> &p_changes,
+		const Array &p_preview, const String &p_action) {
+	Dictionary data;
+	data["changes"] = p_preview;
+	data["count"] = p_changes.size();
+	if (p_ctx.dry_run) {
+		data["dry_run"] = true;
+		return ToolResult::success(data);
+	}
+	EditorUndoRedoManager *undo = EditorUndoRedoManager::get_singleton();
+	if (undo == nullptr) {
+		return world_failure("precondition_failed", "the editor undo manager is not available");
+	}
+	undo->create_action(p_action, UndoRedo::MERGE_DISABLE, p_root);
+	for (int i = 0; i < p_changes.size(); i++) {
+		undo->add_do_property(p_changes[i].node, p_changes[i].property, p_changes[i].after);
+		undo->add_undo_property(p_changes[i].node, p_changes[i].property, p_changes[i].before);
+	}
+	undo->commit_action(true);
+	data["mutated"] = true;
+	return ToolResult::success(data);
+}
+
+struct WorldMutationSetup {
+	Array operations;
+	Node *root = nullptr;
+	Vector<WorldChange> changes;
+	Array preview;
+};
+
+bool begin_world_mutation(ToolContext &p_ctx, WorldMutationSetup &r_setup, ToolResult &r_failure) {
+	return read_world_mutation(p_ctx, r_setup.operations, r_setup.root, r_failure);
+}
+
 ToolResult tool_physics_mutate(ToolContext &p_ctx) {
 #ifdef TOOLS_ENABLED
-	if (!p_ctx.args.has("operations") || p_ctx.args["operations"].get_type() != Variant::ARRAY) {
-		return world_failure("invalid_params", "operations must be an array");
+	WorldMutationSetup mutation;
+	ToolResult setup_failure;
+	if (!begin_world_mutation(p_ctx, mutation, setup_failure)) {
+		return setup_failure;
 	}
-	const Array operations = p_ctx.args["operations"];
-	if (operations.size() > WORLD_MAX_OPERATIONS) {
-		return world_failure("too_large", "too many operations");
-	}
-	Node *root = edited_root();
-	if (root == nullptr) {
-		return world_failure("precondition_failed", "no edited scene is open");
-	}
-	struct Change {
-		Node *node = nullptr;
-		String property;
-		Variant before;
-		Variant after;
-	};
-	Vector<Change> changes;
-	Array preview;
-	for (int i = 0; i < operations.size(); i++) {
-		if (operations[i].get_type() != Variant::DICTIONARY) {
-			return world_failure("invalid_params", "operation must be a dictionary");
-		}
-		const Dictionary operation = operations[i];
+	for (int i = 0; i < mutation.operations.size(); i++) {
+		Dictionary operation;
 		Node *node = nullptr;
 		ToolResult failure;
-		if (!node_argument(p_ctx, operation, "node", node, failure)) {
+		if (!read_world_operation(p_ctx, mutation.operations, i, node, operation, failure)) {
 			return failure;
 		}
 		Dictionary item;
@@ -1188,12 +1225,12 @@ ToolResult tool_physics_mutate(ToolContext &p_ctx) {
 			if (value < 0 || value > 0xFFFFFFFFll) {
 				return world_failure("invalid_params", "layer must be a 32-bit unsigned value");
 			}
-			Change change;
+			WorldChange change;
 			change.node = node;
 			change.property = "collision_layer";
 			change.before = node->get("collision_layer");
 			change.after = int64_t(value);
-			changes.push_back(change);
+			mutation.changes.push_back(change);
 			properties.push_back(change.property);
 		}
 		if (operation.has("mask")) {
@@ -1201,51 +1238,33 @@ ToolResult tool_physics_mutate(ToolContext &p_ctx) {
 			if (value < 0 || value > 0xFFFFFFFFll) {
 				return world_failure("invalid_params", "mask must be a 32-bit unsigned value");
 			}
-			Change change;
+			WorldChange change;
 			change.node = node;
 			change.property = "collision_mask";
 			change.before = node->get("collision_mask");
 			change.after = int64_t(value);
-			changes.push_back(change);
+			mutation.changes.push_back(change);
 			properties.push_back(change.property);
 		}
 		if (operation.has("disabled")) {
 			if (!node->is_class("CollisionShape3D") && !node->is_class("CollisionShape2D")) {
 				return world_failure("invalid_params", "disabled applies to a CollisionShape2D/3D node");
 			}
-			Change change;
+			WorldChange change;
 			change.node = node;
 			change.property = "disabled";
 			change.before = node->get("disabled");
 			change.after = bool(operation["disabled"]);
-			changes.push_back(change);
+			mutation.changes.push_back(change);
 			properties.push_back(change.property);
 		}
 		if (properties.is_empty()) {
 			return world_failure("invalid_params", "operation needs layer, mask or disabled");
 		}
 		item["properties"] = properties;
-		preview.push_back(item);
+		mutation.preview.push_back(item);
 	}
-	Dictionary data;
-	data["changes"] = preview;
-	data["count"] = changes.size();
-	if (p_ctx.dry_run) {
-		data["dry_run"] = true;
-		return ToolResult::success(data);
-	}
-	EditorUndoRedoManager *undo = EditorUndoRedoManager::get_singleton();
-	if (undo == nullptr) {
-		return world_failure("precondition_failed", "the editor undo manager is not available");
-	}
-	undo->create_action("Agent: physics.mutate", UndoRedo::MERGE_DISABLE, root);
-	for (int i = 0; i < changes.size(); i++) {
-		undo->add_do_property(changes[i].node, changes[i].property, changes[i].after);
-		undo->add_undo_property(changes[i].node, changes[i].property, changes[i].before);
-	}
-	undo->commit_action(true);
-	data["mutated"] = true;
-	return ToolResult::success(data);
+	return finish_world_mutation(p_ctx, mutation.root, mutation.changes, mutation.preview, "Agent: physics.mutate");
 #else
 	(void)p_ctx;
 	return world_failure("unsupported", "physics.mutate requires the editor build");
@@ -1327,13 +1346,10 @@ ToolResult tool_world_mutate(ToolContext &p_ctx) {
 	Vector<LightChange> light_changes;
 	Array preview;
 	for (int i = 0; i < operations.size(); i++) {
-		if (operations[i].get_type() != Variant::DICTIONARY) {
-			return world_failure("invalid_params", "operation must be a dictionary");
-		}
-		const Dictionary operation = operations[i];
+		Dictionary operation;
 		Node *node = nullptr;
 		ToolResult failure;
-		if (!node_argument(p_ctx, operation, "node", node, failure)) {
+		if (!read_world_operation(p_ctx, operations, i, node, operation, failure)) {
 			return failure;
 		}
 		if (!operation.has("properties") || operation["properties"].get_type() != Variant::DICTIONARY) {
@@ -1443,33 +1459,16 @@ ToolResult tool_particles_query(ToolContext &p_ctx) {
 
 ToolResult tool_particles_mutate(ToolContext &p_ctx) {
 #ifdef TOOLS_ENABLED
-	if (!p_ctx.args.has("operations") || p_ctx.args["operations"].get_type() != Variant::ARRAY) {
-		return world_failure("invalid_params", "operations must be an array");
+	WorldMutationSetup mutation;
+	ToolResult setup_failure;
+	if (!begin_world_mutation(p_ctx, mutation, setup_failure)) {
+		return setup_failure;
 	}
-	const Array operations = p_ctx.args["operations"];
-	if (operations.size() > WORLD_MAX_OPERATIONS) {
-		return world_failure("too_large", "too many operations");
-	}
-	Node *root = edited_root();
-	if (root == nullptr) {
-		return world_failure("precondition_failed", "no edited scene is open");
-	}
-	struct Change {
-		Node *node = nullptr;
-		String property;
-		Variant before;
-		Variant after;
-	};
-	Vector<Change> changes;
-	Array preview;
-	for (int i = 0; i < operations.size(); i++) {
-		if (operations[i].get_type() != Variant::DICTIONARY) {
-			return world_failure("invalid_params", "operation must be a dictionary");
-		}
-		const Dictionary operation = operations[i];
+	for (int i = 0; i < mutation.operations.size(); i++) {
+		Dictionary operation;
 		Node *node = nullptr;
 		ToolResult failure;
-		if (!node_argument(p_ctx, operation, "node", node, failure)) {
+		if (!read_world_operation(p_ctx, mutation.operations, i, node, operation, failure)) {
 			return failure;
 		}
 		if (!node->is_class("GPUParticles3D") && !node->is_class("GPUParticles2D") &&
@@ -1486,37 +1485,19 @@ ToolResult tool_particles_mutate(ToolContext &p_ctx) {
 			return failure;
 		}
 		for (int j = 0; j < names.size(); j++) {
-			Change change;
+			WorldChange change;
 			change.node = node;
 			change.property = names[j];
 			change.before = node->get(names[j]);
 			change.after = values[j];
-			changes.push_back(change);
+			mutation.changes.push_back(change);
 		}
 		Dictionary item;
 		item["node"] = node_path(node);
 		item["properties"] = properties.keys();
-		preview.push_back(item);
+		mutation.preview.push_back(item);
 	}
-	Dictionary data;
-	data["changes"] = preview;
-	data["count"] = changes.size();
-	if (p_ctx.dry_run) {
-		data["dry_run"] = true;
-		return ToolResult::success(data);
-	}
-	EditorUndoRedoManager *undo = EditorUndoRedoManager::get_singleton();
-	if (undo == nullptr) {
-		return world_failure("precondition_failed", "the editor undo manager is not available");
-	}
-	undo->create_action("Agent: particles.mutate", UndoRedo::MERGE_DISABLE, root);
-	for (int i = 0; i < changes.size(); i++) {
-		undo->add_do_property(changes[i].node, changes[i].property, changes[i].after);
-		undo->add_undo_property(changes[i].node, changes[i].property, changes[i].before);
-	}
-	undo->commit_action(true);
-	data["mutated"] = true;
-	return ToolResult::success(data);
+	return finish_world_mutation(p_ctx, mutation.root, mutation.changes, mutation.preview, "Agent: particles.mutate");
 #else
 	(void)p_ctx;
 	return world_failure("unsupported", "particles.mutate requires the editor build");

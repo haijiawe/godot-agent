@@ -1,6 +1,7 @@
 #include "scene/scene_batch_tools.h"
 
 #include "agent_host.h"
+#include "core/object_inspect_util.h"
 #include "core/io/file_access.h"
 #include "core/io/resource_loader.h"
 #include "core/io/resource_saver.h"
@@ -72,42 +73,6 @@ Node *_batch_node(Node *p_root, const String &p_path) {
 	return p_root->get_node_or_null(NodePath(path));
 }
 
-bool _batch_property(Node *p_node, const StringName &p_name, PropertyInfo &r_info) {
-	List<PropertyInfo> properties;
-	p_node->get_property_list(&properties);
-	for (const PropertyInfo &info : properties) {
-		if (info.name == p_name) {
-			r_info = info;
-			return true;
-		}
-	}
-	return false;
-}
-
-bool _batch_number(const Variant &p_value, double &r_out) {
-	if (p_value.get_type() != Variant::INT && p_value.get_type() != Variant::FLOAT) {
-		return false;
-	}
-	r_out = double(p_value);
-	return true;
-}
-
-bool _batch_numbers(const Variant &p_value, int p_count, double *r_values) {
-	if (p_value.get_type() != Variant::ARRAY) {
-		return false;
-	}
-	const Array values = p_value;
-	if (values.size() != p_count) {
-		return false;
-	}
-	for (int i = 0; i < p_count; i++) {
-		if (!_batch_number(values[i], r_values[i])) {
-			return false;
-		}
-	}
-	return true;
-}
-
 bool _coerce_batch_property(const Variant &p_value, const PropertyInfo &p_info, ToolContext *p_ctx, Variant &r_out, String &r_expected) {
 	r_expected = Variant::get_type_name(p_info.type);
 	if (p_value.get_type() == Variant::NIL) {
@@ -131,119 +96,7 @@ bool _coerce_batch_property(const Variant &p_value, const PropertyInfo &p_info, 
 		}
 		return true;
 	}
-	switch (p_info.type) {
-		case Variant::NIL:
-			r_out = p_value;
-			return true;
-		case Variant::BOOL:
-			if (p_value.get_type() == Variant::BOOL) {
-				r_out = p_value;
-				return true;
-			}
-			return false;
-		case Variant::INT: {
-			double value = 0.0;
-			if (!_batch_number(p_value, value) || value != Math::floor(value)) {
-				return false;
-			}
-			r_out = int64_t(value);
-			return true;
-		}
-		case Variant::FLOAT: {
-			double value = 0.0;
-			if (!_batch_number(p_value, value)) {
-				return false;
-			}
-			r_out = value;
-			return true;
-		}
-		case Variant::STRING:
-			if (p_value.get_type() == Variant::STRING) {
-				r_out = p_value;
-				return true;
-			}
-			return false;
-		case Variant::STRING_NAME:
-			if (p_value.get_type() == Variant::STRING || p_value.get_type() == Variant::STRING_NAME) {
-				r_out = StringName(String(p_value));
-				return true;
-			}
-			return false;
-		case Variant::NODE_PATH:
-			if (p_value.get_type() == Variant::STRING || p_value.get_type() == Variant::NODE_PATH) {
-				r_out = NodePath(String(p_value));
-				return true;
-			}
-			return false;
-		case Variant::VECTOR2: {
-			double values[2];
-			if (!_batch_numbers(p_value, 2, values)) {
-				return false;
-			}
-			r_out = Vector2((float)values[0], (float)values[1]);
-			return true;
-		}
-		case Variant::VECTOR2I: {
-			double values[2];
-			if (!_batch_numbers(p_value, 2, values) || values[0] != Math::floor(values[0]) || values[1] != Math::floor(values[1])) {
-				return false;
-			}
-			r_out = Vector2i((int)values[0], (int)values[1]);
-			return true;
-		}
-		case Variant::VECTOR3: {
-			double values[3];
-			if (!_batch_numbers(p_value, 3, values)) {
-				return false;
-			}
-			r_out = Vector3((float)values[0], (float)values[1], (float)values[2]);
-			return true;
-		}
-		case Variant::VECTOR3I: {
-			double values[3];
-			if (!_batch_numbers(p_value, 3, values) || values[0] != Math::floor(values[0]) ||
-					values[1] != Math::floor(values[1]) || values[2] != Math::floor(values[2])) {
-				return false;
-			}
-			r_out = Vector3i((int)values[0], (int)values[1], (int)values[2]);
-			return true;
-		}
-		case Variant::COLOR: {
-			if (p_value.get_type() == Variant::STRING && Color::html_is_valid(p_value)) {
-				r_out = Color::html(p_value);
-				return true;
-			}
-			double values[4] = { 1.0, 1.0, 1.0, 1.0 };
-			if (p_value.get_type() != Variant::ARRAY) {
-				return false;
-			}
-			const Array raw = p_value;
-			if (raw.size() != 3 && raw.size() != 4) {
-				return false;
-			}
-			for (int i = 0; i < raw.size(); i++) {
-				if (!_batch_number(raw[i], values[i])) {
-					return false;
-				}
-			}
-			r_out = Color((float)values[0], (float)values[1], (float)values[2], (float)values[3]);
-			return true;
-		}
-		case Variant::ARRAY:
-			if (p_value.get_type() == Variant::ARRAY) {
-				r_out = p_value;
-				return true;
-			}
-			return false;
-		case Variant::DICTIONARY:
-			if (p_value.get_type() == Variant::DICTIONARY) {
-				r_out = p_value;
-				return true;
-			}
-			return false;
-		default:
-			return false;
-	}
+return resource_value::coerce_primitive(p_value, p_info.type, r_out);
 }
 
 bool _apply_node_batch(Node *p_root, const String &p_node_path, const Array &p_operations,
@@ -276,7 +129,7 @@ bool _apply_node_batch(Node *p_root, const String &p_node_path, const Array &p_o
 			}
 			const StringName property = String(op["property"]).strip_edges();
 			PropertyInfo info;
-			if (!_batch_property(target, property, info)) {
+			if (!find_object_property(target, String(property), info)) {
 				r_error = "property not found: " + String(property);
 				r_failed_index = i;
 				return false;
@@ -421,6 +274,70 @@ bool _apply_node_batch(Node *p_root, const String &p_node_path, const Array &p_o
 }
 
 
+
+bool _apply_target_batch(const String &p_kind, Node *p_target, const String &p_node_path, const Array &p_operations,
+		ToolContext *p_ctx, int &r_applied, String &r_error, int &r_failed_index) {
+	if (p_kind == "node") {
+		return _apply_node_batch(p_target, p_node_path, p_operations, p_ctx, r_applied, r_error, r_failed_index);
+	}
+	if (p_kind == "tilemap") {
+		TileMapLayer *layer = Object::cast_to<TileMapLayer>(p_target);
+		if (layer == nullptr) {
+			r_error = "target is not a TileMapLayer";
+			return false;
+		}
+		for (int op_index = 0; op_index < p_operations.size() && r_error.is_empty(); op_index++) {
+			const Dictionary op = p_operations[op_index];
+			const String action = String(op.get("op", String())).strip_edges().to_lower();
+			if (action == "clear") {
+				layer->clear();
+				r_applied++;
+				continue;
+			}
+			Vector2i cell;
+			_read_int_pair(op.get("cell", Variant()), cell);
+			if (action == "erase") {
+				layer->erase_cell(cell);
+				r_applied++;
+			} else {
+				const int source_id = int(op.get("source_id", -1));
+				const Array atlas = op.get("atlas", Array());
+				Vector2i atlas_coords(-1, -1);
+				if (atlas.size() == 2) {
+					atlas_coords = Vector2i(int(atlas[0]), int(atlas[1]));
+				}
+				layer->set_cell(cell, source_id, atlas_coords, int(op.get("alternative", 0)));
+				r_applied++;
+			}
+		}
+		return true;
+	}
+	GridMap *grid = Object::cast_to<GridMap>(p_target);
+	if (grid == nullptr) {
+		r_error = "target is not a GridMap";
+		return false;
+	}
+	for (int op_index = 0; op_index < p_operations.size() && r_error.is_empty(); op_index++) {
+		const Dictionary op = p_operations[op_index];
+		const String action = String(op.get("op", String())).strip_edges().to_lower();
+		if (action == "clear") {
+			grid->clear();
+			r_applied++;
+			continue;
+		}
+		Vector3i cell;
+		_read_int_triple(op.get("cell", Variant()), cell);
+		if (action == "erase") {
+			grid->set_cell_item(cell, GridMap::INVALID_CELL_ITEM);
+			r_applied++;
+		} else {
+			grid->set_cell_item(cell, int(op.get("item", GridMap::INVALID_CELL_ITEM)), int(op.get("orientation", 0)));
+			r_applied++;
+		}
+	}
+	return true;
+}
+
 // The atomic two-phase branch uses this. The streaming branch below keeps its
 // original inline flow so per-scene failure accounting stays identical to G64;
 // operation semantics must be kept in sync when either side changes.
@@ -449,65 +366,10 @@ bool _prepare_scene_batch(const String &p_kind, const String &p_node_path, const
 
 	int applied = 0;
 	String apply_error;
-	if (p_kind == "node") {
-		int failed_index = -1;
-		if (!_apply_node_batch(root, p_node_path, p_operations, p_ctx, applied, apply_error, failed_index)) {
-			r_result["failed_index"] = failed_index;
-		}
-	} else if (p_kind == "tilemap") {
-		TileMapLayer *layer = Object::cast_to<TileMapLayer>(target);
-		if (layer == nullptr) {
-			apply_error = "target is not a TileMapLayer";
-		} else {
-			for (int op_index = 0; op_index < p_operations.size() && apply_error.is_empty(); op_index++) {
-				const Dictionary op = p_operations[op_index];
-				const String action = String(op.get("op", String())).strip_edges().to_lower();
-				if (action == "clear") {
-					layer->clear();
-					applied++;
-					continue;
-				}
-				Vector2i cell;
-				_read_int_pair(op.get("cell", Variant()), cell);
-				if (action == "erase") {
-					layer->erase_cell(cell);
-					applied++;
-				} else {
-					const int source_id = int(op.get("source_id", -1));
-					const Array atlas = op.get("atlas", Array());
-					Vector2i atlas_coords(-1, -1);
-					if (atlas.size() == 2) {
-						atlas_coords = Vector2i(int(atlas[0]), int(atlas[1]));
-					}
-					layer->set_cell(cell, source_id, atlas_coords, int(op.get("alternative", 0)));
-					applied++;
-				}
-			}
-		}
-	} else {
-		GridMap *grid = Object::cast_to<GridMap>(target);
-		if (grid == nullptr) {
-			apply_error = "target is not a GridMap";
-		} else {
-			for (int op_index = 0; op_index < p_operations.size() && apply_error.is_empty(); op_index++) {
-				const Dictionary op = p_operations[op_index];
-				const String action = String(op.get("op", String())).strip_edges().to_lower();
-				if (action == "clear") {
-					grid->clear();
-					applied++;
-					continue;
-				}
-				Vector3i cell;
-				_read_int_triple(op.get("cell", Variant()), cell);
-				if (action == "erase") {
-					grid->set_cell_item(cell, GridMap::INVALID_CELL_ITEM);
-					applied++;
-				} else {
-					grid->set_cell_item(cell, int(op.get("item", GridMap::INVALID_CELL_ITEM)), int(op.get("orientation", 0)));
-					applied++;
-				}
-			}
-		}
+	int failed_index = -1;
+	if (!_apply_target_batch(p_kind, target, p_node_path, p_operations, p_ctx, applied, apply_error, failed_index) &&
+			failed_index >= 0) {
+		r_result["failed_index"] = failed_index;
 	}
 	if (!apply_error.is_empty()) {
 		r_result["ok"] = false;
@@ -877,65 +739,10 @@ ToolResult scene_batch_apply(ToolContext &p_ctx) {
 
 		int applied = 0;
 		String apply_error;
-		if (kind == "node") {
-			int failed_index = -1;
-			if (!_apply_node_batch(root, node_path, operations, &p_ctx, applied, apply_error, failed_index)) {
-				result["failed_index"] = failed_index;
-			}
-		} else if (kind == "tilemap") {
-			TileMapLayer *layer = Object::cast_to<TileMapLayer>(target);
-			if (layer == nullptr) {
-				apply_error = "target is not a TileMapLayer";
-			} else {
-				for (int op_index = 0; op_index < operations.size() && apply_error.is_empty(); op_index++) {
-					const Dictionary op = operations[op_index];
-					const String action = String(op.get("op", String())).strip_edges().to_lower();
-					if (action == "clear") {
-						layer->clear();
-						applied++;
-						continue;
-					}
-					Vector2i cell;
-					_read_int_pair(op.get("cell", Variant()), cell);
-					if (action == "erase") {
-						layer->erase_cell(cell);
-						applied++;
-					} else {
-						const int source_id = int(op.get("source_id", -1));
-						const Array atlas = op.get("atlas", Array());
-						Vector2i atlas_coords(-1, -1);
-						if (atlas.size() == 2) {
-							atlas_coords = Vector2i(int(atlas[0]), int(atlas[1]));
-						}
-						layer->set_cell(cell, source_id, atlas_coords, int(op.get("alternative", 0)));
-						applied++;
-					}
-				}
-			}
-		} else {
-			GridMap *grid = Object::cast_to<GridMap>(target);
-			if (grid == nullptr) {
-				apply_error = "target is not a GridMap";
-			} else {
-				for (int op_index = 0; op_index < operations.size() && apply_error.is_empty(); op_index++) {
-					const Dictionary op = operations[op_index];
-					const String action = String(op.get("op", String())).strip_edges().to_lower();
-					if (action == "clear") {
-						grid->clear();
-						applied++;
-						continue;
-					}
-					Vector3i cell;
-					_read_int_triple(op.get("cell", Variant()), cell);
-					if (action == "erase") {
-						grid->set_cell_item(cell, GridMap::INVALID_CELL_ITEM);
-						applied++;
-					} else {
-						grid->set_cell_item(cell, int(op.get("item", GridMap::INVALID_CELL_ITEM)), int(op.get("orientation", 0)));
-						applied++;
-					}
-				}
-			}
+		int failed_index = -1;
+		if (!_apply_target_batch(kind, target, node_path, operations, &p_ctx, applied, apply_error, failed_index) &&
+				failed_index >= 0) {
+			result["failed_index"] = failed_index;
 		}
 		if (!apply_error.is_empty()) {
 			result["ok"] = false;

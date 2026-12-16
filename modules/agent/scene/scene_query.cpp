@@ -1,5 +1,7 @@
 #include "scene/scene_query.h"
 
+#include "core/variant_json_util.h"
+
 #include "agent_host.h"
 #include "scene/scene_node_store.h"
 #include "core/config/engine.h"
@@ -76,77 +78,11 @@ static String relative_node_path(const NodePath &p_path) {
 }
 
 static Variant sanitize_value(const Variant &p_value, Array &r_warnings, int p_depth = 0) {
-	if (p_depth > 4) {
-		r_warnings.push_back("value nesting exceeded 4 levels");
-		return Variant();
+	Variant simple;
+	if (sanitize_simple_value(p_value, p_depth, r_warnings, simple)) {
+		return simple;
 	}
 	switch (p_value.get_type()) {
-		case Variant::NIL:
-		case Variant::BOOL:
-		case Variant::INT:
-		case Variant::FLOAT:
-		case Variant::STRING:
-		case Variant::STRING_NAME:
-			return p_value;
-		case Variant::VECTOR2: {
-			const Vector2 v = p_value;
-			Array out;
-			out.push_back(v.x);
-			out.push_back(v.y);
-			return out;
-		}
-		case Variant::VECTOR2I: {
-			const Vector2i v = p_value;
-			Array out;
-			out.push_back(v.x);
-			out.push_back(v.y);
-			return out;
-		}
-		case Variant::VECTOR3: {
-			const Vector3 v = p_value;
-			Array out;
-			out.push_back(v.x);
-			out.push_back(v.y);
-			out.push_back(v.z);
-			return out;
-		}
-		case Variant::VECTOR3I: {
-			const Vector3i v = p_value;
-			Array out;
-			out.push_back(v.x);
-			out.push_back(v.y);
-			out.push_back(v.z);
-			return out;
-		}
-		case Variant::VECTOR4: {
-			const Vector4 v = p_value;
-			Array out;
-			out.push_back(v.x);
-			out.push_back(v.y);
-			out.push_back(v.z);
-			out.push_back(v.w);
-			return out;
-		}
-		case Variant::COLOR: {
-			const Color c = p_value;
-			Array out;
-			out.push_back(c.r);
-			out.push_back(c.g);
-			out.push_back(c.b);
-			out.push_back(c.a);
-			return out;
-		}
-		case Variant::RECT2: {
-			const Rect2 r = p_value;
-			Array out;
-			out.push_back(r.position.x);
-			out.push_back(r.position.y);
-			out.push_back(r.size.x);
-			out.push_back(r.size.y);
-			return out;
-		}
-		case Variant::NODE_PATH:
-			return String(p_value);
 		case Variant::OBJECT: {
 			Object *obj = p_value;
 			if (obj == nullptr) {

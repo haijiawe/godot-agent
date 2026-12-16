@@ -1,6 +1,8 @@
+#include "core/editor_scene_util.h"
 #include "scene/skeleton_tools.h"
 
 #include "agent_host.h"
+#include "resource/image_value_util.h"
 #include "core/object/class_db.h"
 #include "core/object/undo_redo.h"
 #include "core/os/os.h"
@@ -9,6 +11,7 @@
 #include "scene/main/scene_tree.h"
 #include "scene/main/window.h"
 #include "scene/resources/3d/skin.h"
+#include "scene/scene_node_util.h"
 
 #ifdef TOOLS_ENABLED
 #include "editor/editor_interface.h"
@@ -36,14 +39,6 @@ ToolResult skeleton_failure(const String &p_code, const String &p_message, const
 	return ToolResult::failure(p_code, p_message, p_data);
 }
 
-bool read_number(const Variant &p_value, double &r_out) {
-	if (p_value.get_type() == Variant::INT || p_value.get_type() == Variant::FLOAT) {
-		r_out = double(p_value);
-		return true;
-	}
-	return false;
-}
-
 bool read_int(const Variant &p_value, int &r_out) {
 	double number = 0;
 	if (!read_number(p_value, number)) {
@@ -51,40 +46,6 @@ bool read_int(const Variant &p_value, int &r_out) {
 	}
 	r_out = int(number);
 	return true;
-}
-
-bool parse_vec3(const Variant &p_value, Vector3 &r_out, String &r_reason) {
-	if (p_value.get_type() == Variant::ARRAY) {
-		const Array values = p_value;
-		if (values.size() != 3) {
-			r_reason = "vectors must have 3 numbers";
-			return false;
-		}
-		double x = 0;
-		double y = 0;
-		double z = 0;
-		if (!read_number(values[0], x) || !read_number(values[1], y) || !read_number(values[2], z)) {
-			r_reason = "vectors must contain numbers";
-			return false;
-		}
-		r_out = Vector3(x, y, z);
-		return true;
-	}
-	if (p_value.get_type() == Variant::DICTIONARY) {
-		const Dictionary values = p_value;
-		double x = 0;
-		double y = 0;
-		double z = 0;
-		if (!values.has("x") || !values.has("y") || !values.has("z") ||
-				!read_number(values["x"], x) || !read_number(values["y"], y) || !read_number(values["z"], z)) {
-			r_reason = "vector objects need numeric x, y and z";
-			return false;
-		}
-		r_out = Vector3(x, y, z);
-		return true;
-	}
-	r_reason = "vector must be an array or object";
-	return false;
 }
 
 bool parse_quaternion(const Variant &p_value, Quaternion &r_out, String &r_reason) {
@@ -183,70 +144,10 @@ Dictionary transform_json(const Transform3D &p_value) {
 	return out;
 }
 
-#ifdef TOOLS_ENABLED
 Node *edited_root() {
-	EditorInterface *editor = EditorInterface::get_singleton();
-	return editor != nullptr ? editor->get_edited_scene_root() : nullptr;
-}
-#else
-Node *edited_root() {
-	return nullptr;
-}
-#endif
-
-Node *resolve_node(Node *p_root, const String &p_path) {
-	if (p_root == nullptr || p_path.is_empty() || p_path == "." ||
-			p_path == String(p_root->get_name()) || p_path == String(p_root->get_path())) {
-		return p_root;
-	}
-	const String root_path = String(p_root->get_path());
-	if (p_path.begins_with(root_path + "/")) {
-		return p_root->get_node_or_null(p_path.substr(root_path.length() + 1));
-	}
-	const String logical_root = "/root/" + String(p_root->get_name());
-	if (p_path == logical_root) {
-		return p_root;
-	}
-	if (p_path.begins_with(logical_root + "/")) {
-		return p_root->get_node_or_null(p_path.substr(logical_root.length() + 1));
-	}
-	if (p_path.begins_with("/root/")) {
-		SceneTree *tree = p_root->get_tree();
-		if (tree != nullptr) {
-			Node *found = tree->get_root()->get_node_or_null(p_path.trim_prefix("/root/"));
-			if (found != nullptr) {
-				return found;
-			}
-		}
-		const String suffix = "/" + String(p_root->get_name()) + "/";
-		const int split = p_path.find(suffix);
-		if (split >= 0) {
-			return p_root->get_node_or_null(p_path.substr(split + suffix.length()));
-		}
-	}
-	if (p_path.begins_with("/")) {
-		return p_root->get_node_or_null(p_path);
-	}
-	return p_root->get_node_or_null(p_path);
+	return edited_scene_root();
 }
 
-String logical_path(Node *p_node, Node *p_root) {
-	if (p_node == nullptr) {
-		return String();
-	}
-	if (p_root == nullptr) {
-		return String(p_node->get_path());
-	}
-	const String root_path = String(p_root->get_path());
-	const String node_path = String(p_node->get_path());
-	if (node_path == root_path) {
-		return "/root/" + String(p_root->get_name());
-	}
-	if (node_path.begins_with(root_path + "/")) {
-		return "/root/" + String(p_root->get_name()) + node_path.substr(root_path.length());
-	}
-	return node_path;
-}
 
 Skeleton3D *skeleton_argument(ToolContext &p_ctx, Node *&r_root, ToolResult &r_failure) {
 	r_root = edited_root();
@@ -261,7 +162,7 @@ Skeleton3D *skeleton_argument(ToolContext &p_ctx, Node *&r_root, ToolResult &r_f
 		r_failure = skeleton_failure("invalid_params", "skeleton.mutate needs a node path", data);
 		return nullptr;
 	}
-	Node *node = resolve_node(r_root, path);
+	Node *node = resolve_scene_node_or_tree_path(r_root, path);
 	if (node == nullptr) {
 		Dictionary data;
 		data["node"] = path;
@@ -271,7 +172,7 @@ Skeleton3D *skeleton_argument(ToolContext &p_ctx, Node *&r_root, ToolResult &r_f
 	Skeleton3D *skeleton = Object::cast_to<Skeleton3D>(node);
 	if (skeleton == nullptr) {
 		Dictionary data;
-		data["node"] = logical_path(node, r_root);
+		data["node"] = scene_node_logical_path(node, r_root);
 		data["class"] = node->get_class();
 		r_failure = skeleton_failure("invalid_params", "node is not a Skeleton3D", data);
 		return nullptr;
@@ -391,7 +292,7 @@ bool parse_pose_fields(const Dictionary &p_args, Vector3 &r_position, Quaternion
 Dictionary skeleton_summary(ToolContext &p_ctx, Skeleton3D *p_skeleton, Node *p_root, const String &p_action) {
 	Dictionary data;
 	data["action"] = p_action;
-	data["node"] = logical_path(p_skeleton, p_root);
+	data["node"] = scene_node_logical_path(p_skeleton, p_root);
 	data["bone_count"] = p_skeleton->get_bone_count();
 	data["motion_scale"] = p_skeleton->get_motion_scale();
 	data["show_rest_only"] = p_skeleton->is_show_rest_only();
@@ -483,7 +384,7 @@ ToolResult tool_skeleton_add(ToolContext &p_ctx, Skeleton3D *p_skeleton, Node *p
 	}
 	Dictionary data;
 	data["action"] = "add_bone";
-	data["node"] = logical_path(p_skeleton, p_root);
+	data["node"] = scene_node_logical_path(p_skeleton, p_root);
 	data["name"] = name;
 	data["parent"] = parent;
 	data["index"] = p_skeleton->get_bone_count();
@@ -528,7 +429,7 @@ ToolResult tool_skeleton_set(ToolContext &p_ctx, Skeleton3D *p_skeleton, Node *p
 	}
 	Dictionary data;
 	data["action"] = "set";
-	data["node"] = logical_path(p_skeleton, p_root);
+	data["node"] = scene_node_logical_path(p_skeleton, p_root);
 	data["bone"] = index;
 	data["name"] = p_skeleton->get_bone_name(index);
 	Array changed;
@@ -669,7 +570,7 @@ ToolResult tool_skeleton_reset(ToolContext &p_ctx, Skeleton3D *p_skeleton, Node 
 	const bool reset_skin_scale = p_ctx.args.has("reset_skin_scale") && bool(p_ctx.args["reset_skin_scale"]);
 	Dictionary data;
 	data["action"] = "reset";
-	data["node"] = logical_path(p_skeleton, p_root);
+	data["node"] = scene_node_logical_path(p_skeleton, p_root);
 	data["all"] = all;
 	if (!all) {
 		data["bone"] = index;
@@ -721,7 +622,7 @@ ToolResult tool_skeleton_clear(ToolContext &p_ctx, Skeleton3D *p_skeleton, Node 
 #ifdef TOOLS_ENABLED
 	Dictionary data;
 	data["action"] = "clear";
-	data["node"] = logical_path(p_skeleton, p_root);
+	data["node"] = scene_node_logical_path(p_skeleton, p_root);
 	data["bone_count"] = p_skeleton->get_bone_count();
 	data["applied"] = false;
 	data["dry_run"] = p_ctx.dry_run;
@@ -731,7 +632,7 @@ ToolResult tool_skeleton_clear(ToolContext &p_ctx, Skeleton3D *p_skeleton, Node 
 		return ToolResult::success(data);
 	}
 	if (!p_ctx.confirmed) {
-		data["confirm_request"] = "clear all bones on " + logical_path(p_skeleton, p_root);
+		data["confirm_request"] = "clear all bones on " + scene_node_logical_path(p_skeleton, p_root);
 		return skeleton_failure("confirmation_required", "clearing a skeleton needs confirmation", data);
 	}
 	EditorUndoRedoManager *undo = EditorUndoRedoManager::get_singleton();
@@ -758,7 +659,7 @@ ToolResult tool_skeleton_clear(ToolContext &p_ctx, Skeleton3D *p_skeleton, Node 
 ToolResult tool_skeleton_skin_create(ToolContext &p_ctx, Skeleton3D *p_skeleton, Node *p_root) {
 	Dictionary data;
 	data["action"] = "skin_create";
-	data["node"] = logical_path(p_skeleton, p_root);
+	data["node"] = scene_node_logical_path(p_skeleton, p_root);
 	data["bone_count"] = p_skeleton->get_bone_count();
 	data["applied"] = !p_ctx.dry_run;
 	data["dry_run"] = p_ctx.dry_run;

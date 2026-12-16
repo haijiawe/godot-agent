@@ -70,7 +70,12 @@ String logical_to_absolute(ToolContext &p_ctx, const String &p_path, ToolResult 
 	return resolved.absolute;
 }
 
-void collect_text_files(const String &p_directory, const String &p_relative, Vector<String> &r_out, int p_depth = 0) {
+bool dependency_asset(const String &p_name) {
+	const String extension = p_name.get_extension().to_lower();
+	return extension != "import" && extension != "uid" && extension != "tmp" && extension != "log";
+}
+
+void collect_asset_files(const String &p_directory, const String &p_relative, Vector<String> &r_out, bool p_text_only, int p_depth = 0) {
 	if (p_depth > ASSET_MAX_DEPTH || r_out.size() >= ASSET_MAX_FILES) {
 		return;
 	}
@@ -81,7 +86,7 @@ void collect_text_files(const String &p_directory, const String &p_relative, Vec
 	dir->list_dir_begin();
 	String name = dir->get_next();
 	while (!name.is_empty() && r_out.size() < ASSET_MAX_FILES) {
-		if (name == "." || name == ".." || name.begins_with(".")) {
+		if (name.begins_with(".")) {
 			name = dir->get_next();
 			continue;
 		}
@@ -89,50 +94,25 @@ void collect_text_files(const String &p_directory, const String &p_relative, Vec
 		const String child_absolute = p_directory.path_join(name);
 		if (dir->current_is_dir()) {
 			if (!ignored_dir(name)) {
-				collect_text_files(child_absolute, child_relative, r_out, p_depth + 1);
+				collect_asset_files(child_absolute, child_relative, r_out, p_text_only, p_depth + 1);
 			}
-		} else if (text_asset(name)) {
+		} else if (p_text_only ? text_asset(name) : dependency_asset(name)) {
 			r_out.push_back(child_absolute.replace("\\", "/"));
 		}
 		name = dir->get_next();
 	}
 	dir->list_dir_end();
+}
+
+void collect_text_files(const String &p_directory, const String &p_relative, Vector<String> &r_out, int p_depth = 0) {
+	collect_asset_files(p_directory, p_relative, r_out, true, p_depth);
 }
 
 // Forward dependency walks include binary resources (textures, audio, meshes),
 // not just the text assets used by the reverse reference scan. Import sidecars
 // and UID files are metadata, not graph nodes.
-bool dependency_asset(const String &p_name) {
-	const String extension = p_name.get_extension().to_lower();
-	return extension != "import" && extension != "uid" && extension != "tmp" && extension != "log";
-}
-
 void collect_dependency_files(const String &p_directory, Vector<String> &r_out, int p_depth = 0) {
-	if (p_depth > ASSET_MAX_DEPTH || r_out.size() >= ASSET_MAX_FILES) {
-		return;
-	}
-	Ref<DirAccess> dir = DirAccess::open(p_directory);
-	if (dir.is_null()) {
-		return;
-	}
-	dir->list_dir_begin();
-	String name = dir->get_next();
-	while (!name.is_empty() && r_out.size() < ASSET_MAX_FILES) {
-		if (name == "." || name == ".." || name.begins_with(".")) {
-			name = dir->get_next();
-			continue;
-		}
-		const String child_absolute = p_directory.path_join(name);
-		if (dir->current_is_dir()) {
-			if (!ignored_dir(name)) {
-				collect_dependency_files(child_absolute, r_out, p_depth + 1);
-			}
-		} else if (dependency_asset(name)) {
-			r_out.push_back(child_absolute.replace("\\", "/"));
-		}
-		name = dir->get_next();
-	}
-	dir->list_dir_end();
+	collect_asset_files(p_directory, String(), r_out, false, p_depth);
 }
 
 String reference_key(const String &p_target, bool p_directory) {

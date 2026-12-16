@@ -1,6 +1,7 @@
 #include "engine/engine_tools.h"
 
 #include "agent_host.h"
+#include "core/object_inspect_util.h"
 #include "sandbox/sandbox.h"
 #include "core/config/engine.h"
 #include "core/config/project_settings.h"
@@ -48,28 +49,10 @@ constexpr int MAX_SAFE_ITEMS = 256;
 constexpr int MAX_SAFE_DEPTH = 8;
 constexpr int MAX_AUTO_HANDLES = 64;
 
-Array _args_array(const Vector<PropertyInfo> &p_args) {
-	Array out;
-	for (const PropertyInfo &pi : p_args) {
-		Dictionary arg;
-		arg["name"] = String(pi.name);
-		arg["type"] = Variant::get_type_name(pi.type);
-		out.push_back(arg);
-	}
-	return out;
-}
+Dictionary _object_return_value(ToolContext &p_ctx, Object *p_object, int &r_handles);
 
-Dictionary _method_dict(const MethodInfo &p_info) {
-	Dictionary method;
-	method["name"] = String(p_info.name);
-	method["return_type"] = Variant::get_type_name(p_info.return_val.type);
-	method["args"] = _args_array(p_info.arguments);
-	method["default_args"] = p_info.default_arguments;
-	method["flags"] = int64_t(p_info.flags);
-	return method;
-}
-
-Variant _safe_value(const Variant &p_value, int p_depth) {
+Variant _safe_value_impl(ToolContext *p_ctx, const Variant &p_value, int p_depth, bool p_handle_objects,
+		int *r_handles, bool *r_truncated) {
 	if (p_depth > MAX_SAFE_DEPTH) {
 		Dictionary out;
 		out["type"] = "truncated";
@@ -83,24 +66,30 @@ Variant _safe_value(const Variant &p_value, int p_depth) {
 			if (object == nullptr) {
 				return Variant();
 			}
-			Dictionary out;
-			out["type"] = "Object";
-			out["class"] = object->get_class();
-			out["instance_id"] = int64_t(object->get_instance_id());
-			return out;
+			if (!p_handle_objects || p_ctx == nullptr) {
+				Dictionary out;
+				out["type"] = "Object";
+				out["class"] = object->get_class();
+				out["instance_id"] = int64_t(object->get_instance_id());
+				return out;
+			}
+			return _object_return_value(*p_ctx, object, *r_handles);
 		}
 		case Variant::ARRAY: {
 			const Array source = p_value;
 			Array out;
 			const int count = MIN(source.size(), MAX_SAFE_ITEMS);
 			for (int i = 0; i < count; i++) {
-				out.push_back(_safe_value(source[i], p_depth + 1));
+				out.push_back(_safe_value_impl(p_ctx, source[i], p_depth + 1, p_handle_objects, r_handles, r_truncated));
 			}
 			if (source.size() > count) {
 				Dictionary tail;
 				tail["type"] = "truncated";
 				tail["dropped"] = source.size() - count;
 				out.push_back(tail);
+				if (r_truncated != nullptr) {
+					*r_truncated = true;
+				}
 			}
 			return out;
 		}
@@ -111,9 +100,12 @@ Variant _safe_value(const Variant &p_value, int p_depth) {
 			for (const KeyValue<Variant, Variant> &kv : source) {
 				if (count++ >= MAX_SAFE_ITEMS) {
 					out["__truncated__"] = source.size() - MAX_SAFE_ITEMS;
+					if (r_truncated != nullptr) {
+						*r_truncated = true;
+					}
 					break;
 				}
-				out[String(kv.key)] = _safe_value(kv.value, p_depth + 1);
+				out[String(kv.key)] = _safe_value_impl(p_ctx, kv.value, p_depth + 1, p_handle_objects, r_handles, r_truncated);
 			}
 			return out;
 		}
@@ -128,6 +120,10 @@ Variant _safe_value(const Variant &p_value, int p_depth) {
 		default:
 			return p_value;
 	}
+}
+
+Variant _safe_value(const Variant &p_value, int p_depth) {
+	return _safe_value_impl(nullptr, p_value, p_depth, false, nullptr, nullptr);
 }
 
 Dictionary _object_return_value(ToolContext &p_ctx, Object *p_object, int &r_handles) {
@@ -164,65 +160,7 @@ Dictionary _object_return_value(ToolContext &p_ctx, Object *p_object, int &r_han
 
 Variant _safe_value_with_handles(ToolContext &p_ctx, const Variant &p_value, int p_depth, bool p_handle_objects,
 		int &r_handles, bool &r_truncated) {
-	if (p_depth > MAX_SAFE_DEPTH) {
-		Dictionary out;
-		out["type"] = "truncated";
-		out["reason"] = "max depth";
-		return out;
-	}
-
-	switch (p_value.get_type()) {
-		case Variant::OBJECT: {
-			Object *object = static_cast<Object *>(p_value);
-			if (object == nullptr) {
-				return Variant();
-			}
-			if (!p_handle_objects) {
-				return _safe_value(p_value, p_depth);
-			}
-			return _object_return_value(p_ctx, object, r_handles);
-		}
-		case Variant::ARRAY: {
-			const Array source = p_value;
-			Array out;
-			const int count = MIN(source.size(), MAX_SAFE_ITEMS);
-			for (int i = 0; i < count; i++) {
-				out.push_back(_safe_value_with_handles(p_ctx, source[i], p_depth + 1, p_handle_objects, r_handles, r_truncated));
-			}
-			if (source.size() > count) {
-				Dictionary tail;
-				tail["type"] = "truncated";
-				tail["dropped"] = source.size() - count;
-				out.push_back(tail);
-				r_truncated = true;
-			}
-			return out;
-		}
-		case Variant::DICTIONARY: {
-			const Dictionary source = p_value;
-			Dictionary out;
-			int count = 0;
-			for (const KeyValue<Variant, Variant> &kv : source) {
-				if (count++ >= MAX_SAFE_ITEMS) {
-					out["__truncated__"] = source.size() - MAX_SAFE_ITEMS;
-					r_truncated = true;
-					break;
-				}
-				out[String(kv.key)] = _safe_value_with_handles(p_ctx, kv.value, p_depth + 1, p_handle_objects, r_handles, r_truncated);
-			}
-			return out;
-		}
-		case Variant::CALLABLE:
-		case Variant::SIGNAL:
-		case Variant::RID: {
-			Dictionary out;
-			out["type"] = Variant::get_type_name(p_value.get_type());
-			out["value"] = String(p_value);
-			return out;
-		}
-		default:
-			return p_value;
-	}
+	return _safe_value_impl(&p_ctx, p_value, p_depth, p_handle_objects, &r_handles, &r_truncated);
 }
 
 ToolResult _classdb_failure(const String &p_code, const String &p_message, const Dictionary &p_data) {
@@ -230,36 +168,6 @@ ToolResult _classdb_failure(const String &p_code, const String &p_message, const
 }
 
 constexpr int MAX_OBJECT_PROPERTIES = 256;
-
-bool _find_property(Object *p_object, const String &p_name, PropertyInfo &r_info) {
-	List<PropertyInfo> properties;
-	p_object->get_property_list(&properties);
-	for (const PropertyInfo &pi : properties) {
-		if (pi.usage & (PROPERTY_USAGE_GROUP | PROPERTY_USAGE_CATEGORY | PROPERTY_USAGE_SUBGROUP)) {
-			continue;
-		}
-		if (String(pi.name) == p_name) {
-			r_info = pi;
-			return true;
-		}
-	}
-	return false;
-}
-
-bool _find_class_property(const StringName &p_class, const String &p_name, PropertyInfo &r_info) {
-	List<PropertyInfo> properties;
-	ClassDB::get_property_list(p_class, &properties, false);
-	for (const PropertyInfo &pi : properties) {
-		if (pi.usage & (PROPERTY_USAGE_GROUP | PROPERTY_USAGE_CATEGORY | PROPERTY_USAGE_SUBGROUP)) {
-			continue;
-		}
-		if (String(pi.name) == p_name) {
-			r_info = pi;
-			return true;
-		}
-	}
-	return false;
-}
 
 bool _class_is_blocked(const StringName &p_class, bool p_full_access, bool p_unbounded_writes) {
 	// Classes that reach the filesystem through their own path arguments. Even
@@ -312,59 +220,6 @@ bool _singleton_is_attachable(const StringName &p_name, bool p_full_access) {
 	return false;
 }
 
-bool _method_is_blocked(const String &p_method, bool p_full_access) {
-	if (p_full_access) {
-		return false;
-	}
-	static const char *blocked[] = {
-		"free", "queue_free", "call_deferred", "set_deferred", "add_child", "add_sibling",
-		"remove_child", "reparent", "set_owner", "set_scene_file_path", "change_scene_to_file",
-		"change_scene_to_packed", "quit"
-	};
-	for (const char *name : blocked) {
-		if (p_method == name) {
-			return true;
-		}
-	}
-	return false;
-}
-
-bool _method_is_read_only(const String &p_method) {
-	if (p_method == "get_class" || p_method == "get_instance_id" || p_method == "get_path" ||
-			p_method == "get_name" || p_method == "get_scene_file_path" || p_method == "is_inside_tree" ||
-			p_method == "is_node_ready" || p_method == "has_method" || p_method == "has_signal") {
-		return true;
-	}
-	return p_method.begins_with("get_") || p_method.begins_with("is_") ||
-			p_method.begins_with("has_") || p_method.begins_with("can_") ||
-			p_method.begins_with("find_") || p_method.begins_with("to_") ||
-			p_method.begins_with("validate_");
-}
-
-bool _object_matches_property(const Object *p_object, const PropertyInfo &p_info) {
-	if (p_object == nullptr) {
-		return false;
-	}
-	if (!p_info.class_name.is_empty() && !ClassDB::is_parent_class(p_object->get_class(), p_info.class_name)) {
-		return false;
-	}
-	if (p_info.hint == PROPERTY_HINT_RESOURCE_TYPE && !p_info.hint_string.is_empty()) {
-		const Vector<String> parts = p_info.hint_string.split(",");
-		bool matched = false;
-		for (const String &part : parts) {
-			const String name = part.strip_edges();
-			if (!name.is_empty() && ClassDB::is_parent_class(p_object->get_class(), StringName(name))) {
-				matched = true;
-				break;
-			}
-		}
-		if (!matched) {
-			return false;
-		}
-	}
-	return true;
-}
-
 bool _coerce_object_value(ToolContext &p_ctx, const PropertyInfo &p_info, const Variant &p_value, Variant &r_out,
 		Dictionary &r_data, String &r_code, String &r_message) {
 	if (p_value.get_type() == Variant::NIL) {
@@ -392,7 +247,7 @@ bool _coerce_object_value(ToolContext &p_ctx, const PropertyInfo &p_info, const 
 				r_message = "engine object handle is not live";
 				return false;
 			}
-			if (!_object_matches_property(object, p_info)) {
+			if (!object_matches_property(object, p_info)) {
 				r_code = "invalid_params";
 				r_data["expected"] = p_info.class_name.is_empty() ? p_info.hint_string : String(p_info.class_name);
 				r_data["got"] = object->get_class();
@@ -406,7 +261,7 @@ bool _coerce_object_value(ToolContext &p_ctx, const PropertyInfo &p_info, const 
 
 	if (p_value.get_type() == Variant::OBJECT) {
 		Object *object = p_value;
-		if (!_object_matches_property(object, p_info)) {
+		if (!object_matches_property(object, p_info)) {
 			r_code = "invalid_params";
 			r_data["expected"] = p_info.class_name.is_empty() ? p_info.hint_string : String(p_info.class_name);
 			r_data["got"] = object != nullptr ? object->get_class() : "null";
@@ -699,7 +554,7 @@ ToolResult _engine_object_inspect(ToolContext &p_ctx, Object *p_object, int p_ha
 			methods_truncated = true;
 			break;
 		}
-		methods.push_back(_method_dict(mi));
+		methods.push_back(method_info_dict(mi));
 	}
 
 	List<MethodInfo> signal_list;
@@ -716,7 +571,7 @@ ToolResult _engine_object_inspect(ToolContext &p_ctx, Object *p_object, int p_ha
 		}
 		Dictionary item;
 		item["name"] = String(mi.name);
-		item["args"] = _args_array(mi.arguments);
+		item["args"] = property_args_array(mi.arguments);
 		signals.push_back(item);
 	}
 
@@ -817,7 +672,7 @@ ToolResult _engine_object_create(ToolContext &p_ctx) {
 	for (const KeyValue<Variant, Variant> &kv : properties) {
 		const String name = String(kv.key);
 		PropertyInfo info;
-		if (!_find_class_property(cls, name, info)) {
+		if (!find_class_property(cls, name, info)) {
 			Dictionary data;
 			data["class"] = class_name;
 			data["property"] = name;
@@ -931,7 +786,7 @@ ToolResult _engine_object_get(ToolContext &p_ctx, Object *p_object, int p_handle
 	bool values_truncated = false;
 	for (const String &name : names) {
 		PropertyInfo info;
-		if (!_find_property(p_object, name, info)) {
+		if (!find_object_property(p_object, name, info)) {
 			missing.push_back(name);
 			continue;
 		}
@@ -989,7 +844,7 @@ ToolResult _engine_object_set(ToolContext &p_ctx, Object *p_object, int p_handle
 	for (const KeyValue<Variant, Variant> &kv : properties) {
 		const String name = String(kv.key);
 		PropertyInfo info;
-		if (!_find_property(p_object, name, info)) {
+		if (!find_object_property(p_object, name, info)) {
 			Dictionary data;
 			data["handle"] = p_handle;
 			data["property"] = name;
@@ -1068,7 +923,7 @@ ToolResult _engine_object_call(ToolContext &p_ctx, Object *p_object, int p_handl
 		data["param"] = "method";
 		return _classdb_failure("invalid_params", "call needs a method", data);
 	}
-	if (_method_is_blocked(method, p_ctx.host != nullptr && p_ctx.host->is_full_access())) {
+	if (method_name_is_blocked(method, p_ctx.host != nullptr && p_ctx.host->is_full_access())) {
 		Dictionary data;
 		data["method"] = method;
 		data["reason"] = "destructive or scene-tree lifecycle methods are not allowed";
@@ -1157,7 +1012,7 @@ ToolResult _engine_object_call(ToolContext &p_ctx, Object *p_object, int p_handl
 
 	EngineObjectStore &store = p_ctx.host->get_engine_object_store();
 	const bool attached = store.is_attached(p_handle, p_ctx.session_id);
-	const bool read_only_method = _method_is_read_only(method);
+	const bool read_only_method = method_is_read_only(method);
 	if (attached && !read_only_method && !p_ctx.confirmed) {
 		Dictionary data;
 		data["handle"] = p_handle;
@@ -2269,7 +2124,7 @@ ToolResult tool_engine_classdb(ToolContext &p_ctx) {
 			if (methods.size() >= MAX_METHODS) {
 				break;
 			}
-			methods.push_back(_method_dict(mi));
+			methods.push_back(method_info_dict(mi));
 		}
 	}
 
@@ -2304,7 +2159,7 @@ ToolResult tool_engine_classdb(ToolContext &p_ctx) {
 			}
 			Dictionary item;
 			item["name"] = String(mi.name);
-			item["args"] = _args_array(mi.arguments);
+			item["args"] = property_args_array(mi.arguments);
 			signals.push_back(item);
 		}
 	}
@@ -2611,7 +2466,7 @@ ToolResult tool_engine_static(ToolContext &p_ctx) {
 		data["fix"] = "use the workspace.* or resource.* tools, which carry the mode fence";
 		return _classdb_failure("precondition_failed", "class is not allowed for engine.static", data);
 	}
-	if (_method_is_blocked(method, full_access)) {
+	if (method_name_is_blocked(method, full_access)) {
 		Dictionary data;
 		data["class"] = class_name;
 		data["method"] = method;
@@ -2677,7 +2532,7 @@ ToolResult tool_engine_static(ToolContext &p_ctx) {
 		data["dry_run"] = true;
 		return ToolResult::success(data);
 	}
-	if (!bind->is_const() && !_method_is_read_only(method) && !p_ctx.confirmed) {
+	if (!bind->is_const() && !method_is_read_only(method) && !p_ctx.confirmed) {
 		Dictionary data;
 		data["class"] = class_name;
 		data["method"] = method;

@@ -16,6 +16,8 @@ Variant sanitize(const Variant &p_value, ResourceStore &p_store, const String &p
 // mutates the resource, so it is safe for dry-run.
 bool coerce(const Variant &p_value, const PropertyInfo &p_info, ResourceStore &p_store, const String &p_session,
 		Variant &r_out, String &r_expected, String &r_got, String &r_code);
+bool coerce_primitive(const Variant &p_value, Variant::Type p_type, Variant &r_out);
+bool resource_type_matches(const Resource *p_resource, const PropertyInfo &p_info);
 
 } // namespace resource_value
 } // namespace agent

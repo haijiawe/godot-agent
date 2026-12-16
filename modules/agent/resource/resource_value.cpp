@@ -1,5 +1,7 @@
 #include "resource/resource_value.h"
 
+#include "core/variant_json_util.h"
+
 #include "core/io/resource_loader.h"
 #include "core/math/color.h"
 #include "core/math/math_funcs.h"
@@ -52,26 +54,6 @@ bool _numbers(const Variant &p_value, int p_count, double *r_values) {
 	return true;
 }
 
-bool _resource_type_matches(Resource *p_resource, const PropertyInfo &p_info) {
-	if (p_resource == nullptr) {
-		return false;
-	}
-	if (p_info.hint != PROPERTY_HINT_RESOURCE_TYPE || p_info.hint_string.is_empty()) {
-		return true;
-	}
-	const PackedStringArray types = p_info.hint_string.split(",", false);
-	if (types.is_empty()) {
-		return true;
-	}
-	for (int i = 0; i < types.size(); i++) {
-		const String type = types[i].strip_edges();
-		if (!type.is_empty() && p_resource->is_class(type)) {
-			return true;
-		}
-	}
-	return false;
-}
-
 } // namespace
 
 bool find_property(Resource *p_resource, const String &p_name, PropertyInfo &r_info) {
@@ -92,50 +74,32 @@ bool find_property(Resource *p_resource, const String &p_name, PropertyInfo &r_i
 	return false;
 }
 
+bool resource_type_matches(const Resource *p_resource, const PropertyInfo &p_info) {
+	if (p_resource == nullptr) {
+		return false;
+	}
+	if (p_info.hint != PROPERTY_HINT_RESOURCE_TYPE || p_info.hint_string.is_empty()) {
+		return true;
+	}
+	const PackedStringArray types = p_info.hint_string.split(",", false);
+	if (types.is_empty()) {
+		return true;
+	}
+	for (int i = 0; i < types.size(); i++) {
+		const String type = types[i].strip_edges();
+		if (!type.is_empty() && p_resource->is_class(type)) {
+			return true;
+		}
+	}
+	return false;
+}
+
 Variant sanitize(const Variant &p_value, ResourceStore &p_store, const String &p_session, Array &r_warnings, int p_depth) {
-	if (p_depth > 4) {
-		r_warnings.push_back("value nesting exceeded 4 levels");
-		return Variant();
+	Variant simple;
+	if (sanitize_simple_value(p_value, p_depth, r_warnings, simple)) {
+		return simple;
 	}
 	switch (p_value.get_type()) {
-		case Variant::NIL:
-		case Variant::BOOL:
-		case Variant::INT:
-		case Variant::FLOAT:
-		case Variant::STRING:
-			return p_value;
-		case Variant::STRING_NAME:
-			return String(p_value);
-		case Variant::NODE_PATH:
-			return String(p_value);
-		case Variant::VECTOR2: {
-			const Vector2 v = p_value;
-			return Array{ v.x, v.y };
-		}
-		case Variant::VECTOR2I: {
-			const Vector2i v = p_value;
-			return Array{ v.x, v.y };
-		}
-		case Variant::VECTOR3: {
-			const Vector3 v = p_value;
-			return Array{ v.x, v.y, v.z };
-		}
-		case Variant::VECTOR3I: {
-			const Vector3i v = p_value;
-			return Array{ v.x, v.y, v.z };
-		}
-		case Variant::VECTOR4: {
-			const Vector4 v = p_value;
-			return Array{ v.x, v.y, v.z, v.w };
-		}
-		case Variant::COLOR: {
-			const Color c = p_value;
-			return Array{ c.r, c.g, c.b, c.a };
-		}
-		case Variant::RECT2: {
-			const Rect2 r = p_value;
-			return Array{ r.position.x, r.position.y, r.size.x, r.size.y };
-		}
 		case Variant::OBJECT: {
 			Object *object = p_value;
 			if (object == nullptr) {
@@ -178,100 +142,8 @@ Variant sanitize(const Variant &p_value, ResourceStore &p_store, const String &p
 	}
 }
 
-bool coerce(const Variant &p_value, const PropertyInfo &p_info, ResourceStore &p_store, const String &p_session,
-		Variant &r_out, String &r_expected, String &r_got, String &r_code) {
-	r_expected = Variant::get_type_name(p_info.type);
-	r_got = Variant::get_type_name(p_value.get_type());
-	r_code = "invalid_params";
-	if (p_info.type == Variant::OBJECT) {
-		if (p_info.hint == PROPERTY_HINT_RESOURCE_TYPE && !p_info.hint_string.is_empty()) {
-			r_expected = p_info.hint_string;
-		} else {
-			r_expected = "object reference";
-		}
-		if (p_value.get_type() == Variant::NIL) {
-			r_out = Variant();
-			return true;
-		}
-		if (p_value.get_type() == Variant::OBJECT) {
-			Object *object = p_value;
-			Resource *resource = Object::cast_to<Resource>(object);
-			if (resource == nullptr) {
-				r_expected = "resource handle";
-				r_got = object != nullptr ? object->get_class() : "null";
-				return false;
-			}
-			if (!_resource_type_matches(resource, p_info)) {
-				r_got = resource->get_class();
-				return false;
-			}
-			r_out = Variant(object);
-			return true;
-		}
-		int handle = 0;
-		String path;
-		if (p_value.get_type() == Variant::INT) {
-			handle = int(int64_t(p_value));
-		} else if (p_value.get_type() == Variant::STRING) {
-			path = String(p_value).strip_edges();
-		} else if (p_value.get_type() == Variant::DICTIONARY) {
-			const Dictionary value = p_value;
-			if (value.has("handle") && value["handle"].get_type() == Variant::INT) {
-				handle = int(int64_t(value["handle"]));
-			} else if (value.has("path") && value["path"].get_type() == Variant::STRING) {
-				path = String(value["path"]).strip_edges();
-			}
-		}
-		if (handle <= 0 && path.is_empty()) {
-			r_expected = "{\"handle\": <resource handle>}, {\"path\": \"res://...\"} or null";
-			r_got = "missing handle or path";
-			return false;
-		}
-		if (!path.is_empty()) {
-			if (path.contains("..") || (!path.begins_with("res://") && !path.begins_with("user://"))) {
-				r_expected = "res:// or user:// resource path without '..'";
-				r_got = path;
-				return false;
-			}
-			Ref<Resource> loaded = ResourceLoader::load(path);
-			if (loaded.is_null()) {
-				r_code = "not_found";
-				r_expected = "existing resource path";
-				r_got = path;
-				return false;
-			}
-			if (!_resource_type_matches(loaded.ptr(), p_info)) {
-				r_got = loaded->get_class();
-				return false;
-			}
-			r_out = loaded;
-			return true;
-		}
-		ResourceHandleStatus status = ResourceHandleStatus::UNKNOWN;
-		Resource *resource = p_store.resolve(handle, p_session, status);
-		if (status != ResourceHandleStatus::OK || resource == nullptr) {
-			r_code = "not_found";
-			r_expected = "live resource handle";
-			r_got = status == ResourceHandleStatus::STALE ? "stale handle" : "unknown handle";
-			return false;
-		}
-		if (!_resource_type_matches(resource, p_info)) {
-			r_got = resource->get_class();
-			return false;
-		}
-		r_out = Variant(resource);
-		return true;
-	}
-
-	if (p_value.get_type() == Variant::NIL) {
-		if (p_info.type == Variant::ARRAY || p_info.type == Variant::DICTIONARY) {
-			r_out = Variant();
-			return true;
-		}
-		return false;
-	}
-
-	switch (p_info.type) {
+bool coerce_primitive(const Variant &p_value, Variant::Type p_type, Variant &r_out) {
+	switch (p_type) {
 		case Variant::NIL:
 			r_out = p_value;
 			return true;
@@ -401,12 +273,108 @@ bool coerce(const Variant &p_value, const PropertyInfo &p_info, ResourceStore &p
 			}
 			return false;
 		default:
-			if (p_value.get_type() == p_info.type) {
+			if (p_value.get_type() == p_type) {
 				r_out = p_value;
 				return true;
 			}
 			return false;
 	}
+}
+
+bool coerce(const Variant &p_value, const PropertyInfo &p_info, ResourceStore &p_store, const String &p_session,
+		Variant &r_out, String &r_expected, String &r_got, String &r_code) {
+	r_expected = Variant::get_type_name(p_info.type);
+	r_got = Variant::get_type_name(p_value.get_type());
+	r_code = "invalid_params";
+	if (p_info.type == Variant::OBJECT) {
+		if (p_info.hint == PROPERTY_HINT_RESOURCE_TYPE && !p_info.hint_string.is_empty()) {
+			r_expected = p_info.hint_string;
+		} else {
+			r_expected = "object reference";
+		}
+		if (p_value.get_type() == Variant::NIL) {
+			r_out = Variant();
+			return true;
+		}
+		if (p_value.get_type() == Variant::OBJECT) {
+			Object *object = p_value;
+			Resource *resource = Object::cast_to<Resource>(object);
+			if (resource == nullptr) {
+				r_expected = "resource handle";
+				r_got = object != nullptr ? object->get_class() : "null";
+				return false;
+			}
+			if (!resource_type_matches(resource, p_info)) {
+				r_got = resource->get_class();
+				return false;
+			}
+			r_out = Variant(object);
+			return true;
+		}
+		int handle = 0;
+		String path;
+		if (p_value.get_type() == Variant::INT) {
+			handle = int(int64_t(p_value));
+		} else if (p_value.get_type() == Variant::STRING) {
+			path = String(p_value).strip_edges();
+		} else if (p_value.get_type() == Variant::DICTIONARY) {
+			const Dictionary value = p_value;
+			if (value.has("handle") && value["handle"].get_type() == Variant::INT) {
+				handle = int(int64_t(value["handle"]));
+			} else if (value.has("path") && value["path"].get_type() == Variant::STRING) {
+				path = String(value["path"]).strip_edges();
+			}
+		}
+		if (handle <= 0 && path.is_empty()) {
+			r_expected = "{\"handle\": <resource handle>}, {\"path\": \"res://...\"} or null";
+			r_got = "missing handle or path";
+			return false;
+		}
+		if (!path.is_empty()) {
+			if (path.contains("..") || (!path.begins_with("res://") && !path.begins_with("user://"))) {
+				r_expected = "res:// or user:// resource path without '..'";
+				r_got = path;
+				return false;
+			}
+			Ref<Resource> loaded = ResourceLoader::load(path);
+			if (loaded.is_null()) {
+				r_code = "not_found";
+				r_expected = "existing resource path";
+				r_got = path;
+				return false;
+			}
+			if (!resource_type_matches(loaded.ptr(), p_info)) {
+				r_got = loaded->get_class();
+				return false;
+			}
+			r_out = loaded;
+			return true;
+		}
+		ResourceHandleStatus status = ResourceHandleStatus::UNKNOWN;
+		Resource *resource = p_store.resolve(handle, p_session, status);
+		if (status != ResourceHandleStatus::OK || resource == nullptr) {
+			r_code = "not_found";
+			r_expected = "live resource handle";
+			r_got = status == ResourceHandleStatus::STALE ? "stale handle" : "unknown handle";
+			return false;
+		}
+		if (!resource_type_matches(resource, p_info)) {
+			r_got = resource->get_class();
+			return false;
+		}
+		r_out = Variant(resource);
+		return true;
+	}
+
+	if (p_value.get_type() == Variant::NIL) {
+		if (p_info.type == Variant::ARRAY || p_info.type == Variant::DICTIONARY) {
+			r_out = Variant();
+			return true;
+		}
+		return false;
+	}
+
+return coerce_primitive(p_value, p_info.type, r_out);
 }
 
 } // namespace resource_value

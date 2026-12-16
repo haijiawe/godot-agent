@@ -124,6 +124,8 @@ class GameEndpoint {
 	bool _resolve_input_target(const Dictionary &p_params, const String &p_tool, InputTarget &r_target, Dictionary &r_data, String &r_code, String &r_message);
 	bool _map_input_position(const InputTarget &p_target, const Vector2 &p_position, Vector2 &r_viewport_position, String &r_message);
 	void _fill_input_target(Dictionary &r_data, const InputTarget &p_target);
+	void _parse_drag_path(const Dictionary &p_params, const InputTarget &p_target, bool &r_valid, Vector2 &r_from, Vector2 &r_to,
+			Vector<Vector2> &r_path_points, bool &r_use_path, Dictionary &r_response);
 	PointerState &_pointer_state(Viewport *p_viewport);
 	void _send_input_event(Viewport *p_viewport, const Ref<InputEvent> &p_event);
 	void _send_gui_event(Viewport *p_viewport, const Ref<InputEvent> &p_event);

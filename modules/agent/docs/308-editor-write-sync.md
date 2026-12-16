@@ -70,5 +70,20 @@ void agent::note_written_file(const String &p_absolute);
 ## 4. 边界与遗留
 
 - 本次只覆盖 `project.godot` 与**已打开场景**的时间戳同步。**未打开**的 `.tscn` / 资源被外部改动仍由文件系统扫描处理（那是正常的「重新导入」，不是这个弹窗）。
-- 其余写盘点（`scene/scene_save.cpp` 走 `stage_scene_save`、`resource_ref_tools.cpp`、`script_refactor.cpp`、`font_tools.cpp`、`engine_tools.cpp`）没有逐个挂 `note_written_file`：它们要么经 `workspace_util` 的共享函数落盘（已被覆盖），要么写的是不需要时间戳对齐的文件（脚本、字体、`.import` 侧车）。若后续出现别的文件类型复现同款弹窗，按同一处挂一次即可。
+- 其余写盘点（`scene/scene_save.cpp` 走 `stage_scene_save`、`resource_ref_tools.cpp`、`script_refactor.cpp`、`font_tools.cpp`、`engine_tools.cpp`）没有逐个挂 `note_written_file`：它们要么经 `workspace_util` 的共享函数落盘（已被覆盖），要么不涉及脚本编辑器打开的文件。若后续出现别的文件类型复现同款弹窗，按同一处挂一次即可。
+
+### 4.1 脚本编辑器的补充修法
+
+脚本文件被 ScriptEditor 打开且带未保存修改时，直接写盘仍会触发「Files have been modified outside Godot」。现在 agent 的读写统一走 ScriptEditor 缓冲区：
+
+- `workspace.read` / `patch_tools` 读取打开脚本时返回编辑器里的实时文本（包含未保存修改），结果带 `from_editor` / `unsaved`。
+- `DocumentEditorContainer` / `ScriptEditor` 新增 `ensure_open_text_resource` / `ensure_open_script_text`：脚本未打开时先由编辑器加载并打开目标标签页，切到 Script 主界面但不抢焦点；已打开时把目标标签页切到前台。`workspace.write`、`changes.keep`（`apply_staged_files`）以及直接 `apply_patch` 写 `.gd` / `.cs` 时都会先确保脚本编辑器标签页存在，再走 CodeEdit 缓冲区并调用脚本编辑器自己的保存路径，因此 Agent 写代码时用户能在脚本编辑器里直接看到，且不会触发外部修改弹窗。新建脚本在磁盘写成功后刷新文件系统再打开标签页。
+- 其他工具直接落盘脚本后，`note_written_file` 会调用 `ScriptEditor::sync_open_text_resource_from_disk()` 静默同步干净的标签页；脏标签页不会被覆盖。
+- `g6_workbench.py` 覆盖两轮脚本真实流程：dirty script（编辑器里插入未保存内容 → `workspace_read` → `workspace_write` → `changes_keep` → 校验磁盘与缓冲区同时保留两边修改）与 closed script（未打开的 `g6_auto.gd` → `workspace_write` → `changes_keep` → 校验自动打开标签页、CodeEdit 在界面可见且含新内容、磁盘一致）。两轮在模拟应用焦点回归后都确认没有外部修改弹窗。headless / headful 均通过。
+- 聊天场景下的脚本写入不再进入 review overlay：`workspace.write` 和全部命中 `.gd` / `.cs` 的 `apply_patch` 在审批通过后直接写进 ScriptEditor 缓冲区并落盘，不再需要额外的 `changes.keep` 步骤，改完立刻在脚本页可见。显式带 `stage_writes=true` 的底层 RPC 调用（如 `g292_changes_tools.py`）仍保留暂存语义。
+- 写入后高亮改动：`replace_open_text_resource_text` 对比写入前后文本，自动滚到首个改动行并短暂选中改动范围（1.5 秒后自动取消选区，避免误覆盖）；新建脚本打开后短暂高亮整篇。
+- `script.rename_symbol` / `script.format` 以及 `workspace.batch` 的脚本 `write` / `copy` / `move` 也改走同一脚本编辑器通道：读打开脚本时取编辑器缓冲；写/格式化/重命名走脚本编辑器保存；批量移动前要求脚本已保存，移动后自动切到新路径标签页；删除操作仍保留暂存审阅。
+- 混合补丁拆分：聊天里的 `workspace.apply_patch` 同时包含 `.gd`/`.cs` 和非脚本文件时，脚本部分直接写进脚本编辑器并落盘，非脚本部分仍进入暂存审阅，结果里分别返回 `direct_files` / `staged_files`。
+- 审批沿用现有聊天审批卡：首次允许后点 `Always Allow` 可把该工具加入本会话 allow 偏好，后续同类调用不再弹审批。
+- 逐段直播写入暂未实现：当前工具调用是同步契约，且 Godot 主线程在工具返回前不会重绘；要实现真正的逐字/逐段出现，需要把脚本写入改成异步工具协议并在流式参数阶段分片提交，风险高于当前收益。
 - 附带修掉 `tools/check.py` 的 layout 检查欠账：`tests/run_all.py` 与 `tests/timings.json` 是共享支撑文件、不带里程碑号，已进白名单；`docs/INDEX.md` 补齐 306/307/308 三条。
