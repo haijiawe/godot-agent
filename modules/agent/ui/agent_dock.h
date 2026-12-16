@@ -64,6 +64,13 @@ class AgentDock : public EditorDock {
 	TabContainer *tabs = nullptr;
 	GridContainer *workbench_nav = nullptr;
 	Vector<Button *> workbench_nav_buttons;
+	// Visible engine-style dock strip: primary workspaces plus a More menu for
+	// the secondary pages. The hidden GridContainer above remains the contract
+	// used by existing layout probes.
+	PanelContainer *dock_tab_bar = nullptr;
+	HBoxContainer *dock_tab_row = nullptr;
+	Vector<Button *> dock_tab_buttons;
+	MenuButton *dock_tab_more = nullptr;
 	Button *chat_team_badge = nullptr;
 	PanelContainer *workbench_context_bar = nullptr;
 	Label *workbench_context_text = nullptr;
@@ -525,6 +532,8 @@ private:
 	void _set_team_auto_resume(bool p_enabled);
 	void _select_workbench_tab(int p_index);
 	void _on_workbench_tab_changed(int p_index);
+	void _sync_dock_tab_bar(int p_index);
+	void _on_dock_more_pressed(int p_id);
 	void _toggle_chat_history();
 	void _close_chat_history();
 	void _on_history_scrim_input(const Ref<InputEvent> &p_event);

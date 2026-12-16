@@ -147,6 +147,48 @@ func _run() -> void:
 	var team_badge := _find_control(base, "ChatTeamBadge") as Button
 	_check(team_badge != null, "team_badge_present")
 
+	var dock_bar := _find_control(base, "AgentDockTabBar") as Control
+	_check(dock_bar != null and dock_bar.visible, "dock_tab_bar_visible")
+	if dock_bar != null:
+		_check(dock_bar.size.x > 300.0 and dock_bar.size.y >= 24.0 and dock_bar.size.y <= 40.0,
+				"dock_tab_bar_size", dock_bar.size)
+	var dock_chat := _find_control(base, "AgentDockTabChat") as Button
+	var dock_team := _find_control(base, "AgentDockTabTeam") as Button
+	var dock_review := _find_control(base, "AgentDockTabReview") as Button
+	var dock_problems := _find_control(base, "AgentDockTabProblems") as Button
+	var dock_more := _find_control(base, "AgentDockMore") as MenuButton
+	_check(dock_chat != null and dock_team != null and dock_review != null and dock_problems != null,
+			"dock_primary_tabs_present")
+	_check(dock_chat != null and dock_chat.visible and not dock_chat.text.is_empty(),
+			"dock_chat_visible")
+	_check(dock_team != null and dock_team.button_pressed, "dock_tab_tracks_hidden_nav")
+	if dock_chat != null:
+		dock_chat.emit_signal("pressed")
+	for i in range(4):
+		await get_tree().process_frame
+	_check(tabs.current_tab == 0 and dock_chat != null and dock_chat.button_pressed,
+			"dock_chat_click", tabs.current_tab)
+	if dock_review != null:
+		dock_review.emit_signal("pressed")
+	for i in range(4):
+		await get_tree().process_frame
+	_check(tabs.current_tab == 7 and dock_review != null and dock_review.button_pressed,
+			"dock_review_click", tabs.current_tab)
+	_check(dock_more != null and dock_more.visible and dock_more.get_popup().item_count == 4,
+			"dock_more_present", dock_more.get_popup().item_count if dock_more != null else "missing")
+	if dock_more != null:
+		dock_more.get_popup().emit_signal("id_pressed", 3)
+		for i in range(4):
+			await get_tree().process_frame
+		_check(tabs.current_tab == 3, "dock_more_switches_assets", tabs.current_tab)
+		_check(dock_more.text == "资源", "dock_more_active_title", dock_more.text)
+	if nav_team != null:
+		nav_team.emit_signal("pressed")
+	for i in range(4):
+		await get_tree().process_frame
+	_check(tabs.current_tab == 1 and dock_team != null and dock_team.button_pressed,
+			"dock_restored_team", tabs.current_tab)
+
 	var sidebar := _find_control(base, "ChatSidebar") as Control
 	_check(sidebar != null, "chat_sidebar_present")
 	_check(_find_control(base, "ChatComposer") != null, "chat_composer_present")

@@ -1673,6 +1673,44 @@ static PanelContainer *_make_context_chip(const String &p_caption, const String 
 	return chip;
 }
 
+// Godot's editor docks read as a dense tab strip: square corners, one-pixel
+// separators, a thin accent marker for the active page. These helpers keep the
+// Agent workspace inside that visual language instead of looking like a web chat
+// card dropped into the editor.
+static Ref<StyleBoxFlat> _agent_dock_tab_style(const Color &p_bg, const Color &p_accent, int p_bottom_width) {
+	Ref<StyleBoxFlat> style;
+	style.instantiate();
+	style->set_bg_color(p_bg);
+	style->set_border_width_all(0);
+	style->set_border_color(p_accent);
+	style->set_border_width(SIDE_BOTTOM, p_bottom_width);
+	style->set_corner_radius_all(0);
+	style->set_content_margin(SIDE_LEFT, 9);
+	style->set_content_margin(SIDE_RIGHT, 8);
+	style->set_content_margin(SIDE_TOP, 5);
+	style->set_content_margin(SIDE_BOTTOM, 4);
+	return style;
+}
+
+static void _apply_agent_dock_tab_style(Button *p_button, bool p_active) {
+	if (p_button == nullptr) {
+		return;
+	}
+	const Color normal_bg = p_active ? kAgentPanel2 : Color(0, 0, 0, 0);
+	const Color hover_bg = p_active ? kAgentPanel2 : Color(1, 1, 1, 0.055f);
+	const Color marker = p_active ? kAgentAccent : Color(0, 0, 0, 0);
+	p_button->add_theme_style_override("normal", _agent_dock_tab_style(normal_bg, marker, p_active ? 2 : 0));
+	p_button->add_theme_style_override("hover", _agent_dock_tab_style(hover_bg, kAgentAccent, p_active ? 2 : 1));
+	p_button->add_theme_style_override("pressed", _agent_dock_tab_style(kAgentPanel2, kAgentAccent, 2));
+	p_button->add_theme_style_override("focus", _agent_dock_tab_style(Color(0, 0, 0, 0), kAgentAccent, p_active ? 2 : 0));
+	p_button->add_theme_color_override("font_color", p_active ? kAgentText : kAgentMuted);
+	p_button->add_theme_color_override("font_hover_color", kAgentText);
+	p_button->add_theme_color_override("font_pressed_color", kAgentText);
+	p_button->add_theme_color_override("icon_normal_color", p_active ? kAgentAccent : kAgentMuted);
+	p_button->add_theme_color_override("icon_hover_color", kAgentText);
+	p_button->add_theme_color_override("icon_pressed_color", kAgentText);
+}
+
 static Ref<Theme> _make_agent_theme(const String &p_style_id = String()) {
 	Ref<Theme> theme;
 	theme.instantiate();
@@ -2093,6 +2131,49 @@ void AgentDock::_select_workbench_tab(int p_index) {
 	}
 	_hide_artifact_preview();
 	tabs->set_current_tab(p_index);
+	_sync_dock_tab_bar(tabs->get_current_tab());
+}
+
+void AgentDock::_sync_dock_tab_bar(int p_index) {
+	static const int tab_indices[] = { 0, 1, 7, 6 };
+	for (int i = 0; i < dock_tab_buttons.size() && i < 4; i++) {
+		Button *button = dock_tab_buttons[i];
+		if (button == nullptr) {
+			continue;
+		}
+		const bool active = tab_indices[i] == p_index;
+		button->set_pressed_no_signal(active);
+		_apply_agent_dock_tab_style(button, active);
+	}
+	if (dock_tab_more != nullptr) {
+		String secondary_title;
+		switch (p_index) {
+			case 2: secondary_title = TTR("Approvals"); break;
+			case 3: secondary_title = TTR("Assets"); break;
+			case 4: secondary_title = TTR("Tasks"); break;
+			case 5: secondary_title = TTR("Activity"); break;
+			default: break;
+		}
+		const bool secondary_active = !secondary_title.is_empty();
+		_apply_agent_dock_tab_style(dock_tab_more, secondary_active);
+		dock_tab_more->set_text(secondary_active ? secondary_title : TTR("More"));
+		PopupMenu *popup = dock_tab_more->get_popup();
+		if (popup != nullptr) {
+			for (int item = 0; item < popup->get_item_count(); item++) {
+				const String item_text = popup->get_item_text(item);
+				const bool checked = secondary_active && item_text == secondary_title;
+				if (checked && !popup->is_item_checked(item)) {
+					popup->set_item_checked(item, true);
+				} else if (!checked && popup->is_item_checked(item)) {
+					popup->set_item_checked(item, false);
+				}
+			}
+		}
+	}
+}
+
+void AgentDock::_on_dock_more_pressed(int p_id) {
+	_select_workbench_tab(p_id);
 }
 
 void AgentDock::_on_workbench_tab_changed(int p_index) {
@@ -2102,6 +2183,7 @@ void AgentDock::_on_workbench_tab_changed(int p_index) {
 			button->set_pressed_no_signal(i == p_index);
 		}
 	}
+	_sync_dock_tab_bar(p_index);
 	if (workbench_context_bar != nullptr) {
 		workbench_context_bar->set_visible(p_index != 0);
 		if (p_index != 0) {
@@ -4049,9 +4131,77 @@ AgentDock::AgentDock() {
 		workbench_nav_buttons.push_back(nav_button);
 	}
 	// G199: the eight same-weight tabs read like a settings dialog. Keep the
-	// stable node contract and hidden buttons for automation, but the visual
-	// workspace is conversation-first; secondary views live in the ⋯ menu.
+	// stable node contract and hidden buttons for automation, while the visible
+	// dock strip below exposes the high-frequency pages as real editor tabs.
 	nav_panel->set_visible(false);
+
+	dock_tab_bar = memnew(PanelContainer);
+	dock_tab_bar->set_name("AgentDockTabBar");
+	Ref<StyleBoxFlat> dock_tab_panel_style = _agent_stylebox(Color(0.102f, 0.112f, 0.130f), kAgentBorder, 0, 0, 0);
+	dock_tab_panel_style->set_border_width(SIDE_BOTTOM, 1);
+	dock_tab_panel_style->set_border_color(kAgentBorder);
+	dock_tab_bar->add_theme_style_override("panel", dock_tab_panel_style);
+	box->add_child(dock_tab_bar);
+	box->move_child(dock_tab_bar, 2);
+
+	dock_tab_row = memnew(HBoxContainer);
+	dock_tab_row->set_name("AgentDockTabRow");
+	dock_tab_row->set_h_size_flags(Control::SIZE_EXPAND_FILL);
+	dock_tab_row->add_theme_constant_override("separation", 0);
+	dock_tab_bar->add_child(dock_tab_row);
+
+	struct DockTabSpec {
+		int tab_index;
+		const char *node_name;
+		const char *title;
+		const char *icon;
+	};
+	const DockTabSpec dock_specs[] = {
+		{ 0, "AgentDockTabChat", "Chat", "Output" },
+		{ 1, "AgentDockTabTeam", "Team", "Groups" },
+		{ 7, "AgentDockTabReview", "Diff", "Edit" },
+		{ 6, "AgentDockTabProblems", "Problems", "StatusError" },
+	};
+	for (const DockTabSpec &spec : dock_specs) {
+		Button *tab_button = memnew(Button);
+		tab_button->set_name(spec.node_name);
+		tab_button->set_text(TTR(spec.title));
+		Ref<Texture2D> tab_icon = _editor_icon(spec.icon);
+		if (tab_icon.is_valid()) {
+			tab_button->set_button_icon(tab_icon);
+		}
+		tab_button->set_toggle_mode(true);
+		tab_button->set_focus_mode(Control::FOCUS_ALL);
+		tab_button->set_custom_minimum_size(Size2(0, 26));
+		tab_button->add_theme_font_size_override("font_size", 11);
+		tab_button->set_tooltip_text(TTR("Switch the Agent workspace without leaving the editor dock"));
+		_apply_agent_dock_tab_style(tab_button, false);
+		tab_button->connect("pressed", callable_mp(this, &AgentDock::_select_workbench_tab).bind(spec.tab_index));
+		dock_tab_row->add_child(tab_button);
+		dock_tab_buttons.push_back(tab_button);
+	}
+
+	Control *dock_tab_spacer = memnew(Control);
+	dock_tab_spacer->set_h_size_flags(Control::SIZE_EXPAND_FILL);
+	dock_tab_row->add_child(dock_tab_spacer);
+
+	dock_tab_more = memnew(MenuButton);
+	dock_tab_more->set_name("AgentDockMore");
+	dock_tab_more->set_text(TTR("More"));
+	dock_tab_more->set_focus_mode(Control::FOCUS_ALL);
+	dock_tab_more->set_custom_minimum_size(Size2(0, 26));
+	dock_tab_more->add_theme_font_size_override("font_size", 11);
+	dock_tab_more->set_tooltip_text(TTR("More Agent workspaces: Approvals, Assets, Tasks, Activity"));
+	_apply_agent_dock_tab_style(dock_tab_more, false);
+	PopupMenu *dock_more_popup = dock_tab_more->get_popup();
+	dock_more_popup->set_name("AgentDockMorePopup");
+	dock_more_popup->add_item(TTR("Approvals"), 2);
+	dock_more_popup->add_item(TTR("Assets"), 3);
+	dock_more_popup->add_item(TTR("Tasks"), 4);
+	dock_more_popup->add_item(TTR("Activity"), 5);
+	dock_more_popup->connect("id_pressed", callable_mp(this, &AgentDock::_on_dock_more_pressed));
+	dock_tab_row->add_child(dock_tab_more);
+
 	_on_workbench_tab_changed(0);
 
 	// Non-chat pages get a one-line conversation ticker. The team page used to
@@ -4065,7 +4215,7 @@ AgentDock::AgentDock() {
 	workbench_context_bar->set_h_size_flags(Control::SIZE_EXPAND_FILL);
 	workbench_context_bar->set_visible(false);
 	box->add_child(workbench_context_bar);
-	box->move_child(workbench_context_bar, 2);
+	box->move_child(workbench_context_bar, 3);
 
 	HBoxContainer *context_row = memnew(HBoxContainer);
 	context_row->set_name("WorkbenchContextRow");
@@ -4077,11 +4227,11 @@ AgentDock::AgentDock() {
 	workbench_context_text->set_name("WorkbenchContextText");
 	workbench_context_text->set_text(TTR("Recent chat: no messages in this session yet."));
 	workbench_context_text->set_h_size_flags(Control::SIZE_EXPAND_FILL);
-	workbench_context_text->set_autowrap_mode(TextServer::AUTOWRAP_WORD_SMART);
-	workbench_context_text->set_max_lines_visible(3);
-	workbench_context_text->set_clip_text(false);
+	workbench_context_text->set_autowrap_mode(TextServer::AUTOWRAP_OFF);
+	workbench_context_text->set_max_lines_visible(1);
+	workbench_context_text->set_clip_text(true);
 	workbench_context_text->set_text_overrun_behavior(TextServer::OVERRUN_TRIM_ELLIPSIS);
-	workbench_context_text->set_custom_minimum_size(Size2(0, 52));
+	workbench_context_text->set_custom_minimum_size(Size2(0, 26));
 	workbench_context_text->add_theme_font_size_override("font_size", 10);
 	workbench_context_text->add_theme_color_override("font_color", kAgentMuted);
 	context_row->add_child(workbench_context_text);
@@ -5558,14 +5708,13 @@ AgentDock::AgentDock() {
 
 	chat_composer = memnew(PanelContainer);
 	chat_composer->set_name("ChatComposer");
-	Ref<StyleBoxFlat> composer_style = _agent_stylebox(kAgentPanel, kAgentBorder, 22, 9, 1);
-	// The composer is the one surface whose silhouette is part of the input
-	// contract, not decoration: DSH's soft 22px card must survive themes that
-	// cut every other panel square.
-	composer_style->set_corner_radius_all(22);
-	composer_style->set_shadow_color(Color(0, 0, 0, 0.30f));
-	composer_style->set_shadow_size(8);
-	composer_style->set_shadow_offset(Vector2(0, 3));
+	Ref<StyleBoxFlat> composer_style = _agent_stylebox(kAgentPanel, kAgentBorder, 4, 8, 1);
+	// The composer follows the editor's dock chrome: squared corners and a
+	// tight one-pixel edge instead of a floating web-chat card.
+	composer_style->set_corner_radius_all(4);
+	composer_style->set_shadow_color(Color(0, 0, 0, 0.14f));
+	composer_style->set_shadow_size(2);
+	composer_style->set_shadow_offset(Vector2(0, 1));
 	chat_composer->add_theme_style_override("panel", composer_style);
 	chat_main->add_child(chat_composer);
 
@@ -14347,11 +14496,12 @@ void AgentDock::_apply_ui_theme(int p_theme, bool p_persist) {
 		Ref<StyleBoxFlat> composer_style = _agent_stylebox(
 				composer_bg,
 				custom ? Color(accent.r, accent.g, accent.b, 0.42f) : kAgentBorder,
-				22, 9, 1);
-		composer_style->set_corner_radius_all(22);
+				4, 8, 1);
+		composer_style->set_corner_radius_all(4);
 		composer_style->set_shadow_color(custom
-				? Color(accent.r, accent.g, accent.b, 0.12f) : Color(0, 0, 0, 0.30f));
-		composer_style->set_shadow_size(8);
+				? Color(accent.r, accent.g, accent.b, 0.10f) : Color(0, 0, 0, 0.14f));
+		composer_style->set_shadow_size(2);
+		composer_style->set_shadow_offset(Vector2(0, 1));
 		chat_composer->add_theme_style_override("panel", composer_style);
 	}
 
@@ -18926,6 +19076,7 @@ void AgentDock::_render_chat(AgentHost *p_host) {
 				used_tokens, budget_tokens, pending_files, edited_scene));
 	}
 	const String phase = String(state.get("phase", "idle"));
+	const String previous_phase = last_render_phase;
 	if (phase == "streaming" &&
 			(last_render_phase.is_empty() || last_render_phase == "idle" ||
 					last_render_phase == "done" || last_render_phase == "completed" ||
@@ -18951,6 +19102,31 @@ void AgentDock::_render_chat(AgentHost *p_host) {
 		}
 		chat_phase->set_text(phase_text);
 		chat_phase->add_theme_color_override("font_color", phase_color);
+	}
+
+	// Make the dock's own tab carry the run state, so Agent activity is
+	// visible from the editor's dock strip without opening the panel. Approval
+	// is the one blocking state that also brings the workspace to the front.
+	String dock_phase_text = TTR("Idle");
+	Color dock_title_color = kAgentText;
+	if (phase == "streaming") {
+		dock_phase_text = TTR("Streaming");
+		dock_title_color = kAgentAccent;
+	} else if (phase == "done" || phase == "completed") {
+		dock_phase_text = TTR("Completed");
+		dock_title_color = Color(0.55f, 0.88f, 0.6f);
+	} else if (phase == "failed" || phase == "error") {
+		dock_phase_text = TTR("Failed");
+		dock_title_color = Color(1.0f, 0.55f, 0.55f);
+	} else if (phase == "waiting_approval") {
+		dock_phase_text = TTR("Waiting for Approval");
+		dock_title_color = Color(1.0f, 0.78f, 0.35f);
+	}
+	set_title_color(dock_title_color);
+	set_tooltip_text(vformat(TTR("Agent — %s. Editor views follow approved scene, script and file actions."),
+			dock_phase_text));
+	if (phase == "waiting_approval" && previous_phase != "waiting_approval") {
+		make_visible();
 	}
 	const String streaming_text = String(state.get("assistant_text", ""));
 	Array cards = p_host->llm_cards();
