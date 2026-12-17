@@ -524,7 +524,12 @@ func _run() -> void:
 	var team_open_probe := _find_control(base, "ChatTeamBadge") as Button
 	if team_open_probe != null:
 		team_open_probe.emit_signal("pressed")
-	for i in range(24):
+	for i in range(8):
+		await get_tree().process_frame
+	var team_hub_entry := _find_control(base, "WorkbenchHubTeam") as Button
+	if team_hub_entry != null:
+		team_hub_entry.pressed.emit()
+	for i in range(16):
 		await get_tree().process_frame
 	var cards := _find_control(base, "AgentsRosterCards") as GridContainer
 	_check(cards != null, "team_cards_present")
@@ -618,6 +623,11 @@ func _run() -> void:
 	var review_open_probe := _find_control(base, "ChatTeamBadge") as Button
 	if review_open_probe != null:
 		review_open_probe.emit_signal("pressed")
+	for i in range(6):
+		await get_tree().process_frame
+	var review_hub_entry := _find_control(base, "WorkbenchHubReview") as Button
+	if review_hub_entry != null:
+		review_hub_entry.pressed.emit()
 	for i in range(8):
 		await get_tree().process_frame
 	var review_list := _find_control(base, "ReviewFiles") as ItemList
@@ -645,10 +655,27 @@ func _run() -> void:
 	var team_open := _find_control(base, "ChatTeamBadge") as Button
 	if team_open != null:
 		team_open.pressed.emit()
-	for i in range(26):
+	for i in range(6):
+		await get_tree().process_frame
+	var team_hub_reopen := _find_control(base, "WorkbenchHubTeam") as Button
+	if team_hub_reopen != null:
+		team_hub_reopen.pressed.emit()
+	for i in range(22):
 		await get_tree().process_frame
 	var team_scroll := _find_control(base, "TeamScroll") as ScrollContainer
 	var team_log := _find_control(base, "AgentsLog") as Control
+	var team_active := _find_control(base, "AgentsActive") as Control
+	var team_log_toggle := _find_control(base, "AgentsLogToggle") as Button
+	_check(team_active != null and not team_active.is_visible_in_tree(), "team_empty_activity_hidden")
+	_check(team_log_toggle != null and team_log_toggle.is_visible_in_tree(), "team_log_toggle_present",
+			team_log_toggle.text if team_log_toggle != null else "missing")
+	_check(team_log != null and not team_log.is_visible_in_tree(), "team_log_collapsed_default")
+	if team_log_toggle != null:
+		team_log_toggle.pressed.emit()
+		for i in range(3):
+			await get_tree().process_frame
+		_check(team_log != null and team_log.is_visible_in_tree() and team_log.size.y >= 100.0,
+				"team_log_expands", team_log.size if team_log != null else "missing")
 	if team_scroll != null and team_log != null:
 		var team_bar := team_scroll.get_v_scroll_bar()
 		var team_content := team_scroll.get_child(0) as Control
@@ -664,6 +691,10 @@ func _run() -> void:
 		_check(log_rect.position.y < team_rect.end.y and log_rect.end.y > team_rect.position.y,
 				"team_log_reachable", {"log": log_rect, "viewport": team_rect})
 		team_scroll.scroll_vertical = 0
+		for i in range(2):
+			await get_tree().process_frame
+	if team_log_toggle != null:
+		team_log_toggle.pressed.emit()
 		for i in range(2):
 			await get_tree().process_frame
 	_save_shot("--g166-shot-team=", "shot_team_saved")

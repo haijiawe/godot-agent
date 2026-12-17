@@ -84,6 +84,7 @@ REQUIRED = [
     "page_headers_present", "team_cards_present",
     "team_cards_two_columns", "team_cards_roster", "team_engine_core_card",
     "team_card_role_chinese", "team_card_task_line", "team_scrolls", "team_log_reachable",
+    "team_empty_activity_hidden", "team_log_toggle_present", "team_log_collapsed_default", "team_log_expands",
     "tier_button_present", "tier_chinese_menu", "tier_initial_danger",
     "tier_badge_danger", "tier_switch_readonly", "tier_badge_readonly",
     "tier_switch_write", "tier_badge_write", "tier_write_tools_expand",

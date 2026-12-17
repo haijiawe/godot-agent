@@ -632,6 +632,7 @@ void AgentDock::_render_agents_roster(AgentHost *p_host) {
 			more->set_theme_type_variation(ui_theme_variants::role_font_variation(true, 12));
 			agents_active->add_child(more);
 		}
+		agents_active->set_meta("has_rows", shown > 0);
 	}
 	if (agents_roster_toggle != nullptr) {
 		agents_roster_toggle->set_text(agents_roster_expanded
@@ -690,6 +691,20 @@ void AgentDock::_toggle_agents_roster(bool p_expanded) {
 				? TTR("Collapse roles")
 				: TTR("Role catalog"));
 	}
+}
+
+void AgentDock::_set_agents_log_expanded(bool p_expanded) {
+	agents_log_expanded = p_expanded;
+	if (agents_view != nullptr) {
+		agents_view->set_visible(p_expanded);
+	}
+	if (agents_log_toggle != nullptr) {
+		agents_log_toggle->set_text(p_expanded ? TTR("Collapse log") : TTR("Expand log"));
+	}
+}
+
+void AgentDock::_toggle_agents_log() {
+	_set_agents_log_expanded(!agents_log_expanded);
 }
 
 void AgentDock::_set_team_auto_resume(bool p_enabled) {
@@ -822,6 +837,7 @@ void AgentDock::_show_team_report() {
 	if (agents_report != nullptr) {
 		agents_report->set_text(TTR("Back to members"));
 	}
+	_set_agents_log_expanded(true);
 	_render_team_report(host);
 }
 

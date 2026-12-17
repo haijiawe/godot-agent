@@ -29851,3 +29851,12 @@ msgstr "未检查"
 
 msgid "Scan failed"
 msgstr "检查失败"
+
+msgid "Team log"
+msgstr "团队日志"
+
+msgid "Expand log"
+msgstr "展开日志"
+
+msgid "Collapse log"
+msgstr "收起日志"

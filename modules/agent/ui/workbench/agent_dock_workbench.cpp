@@ -744,31 +744,39 @@ void AgentDock::_update_workbench_surface(AgentHost *p_host, const Dictionary &p
 					continue;
 				}
 
+				PanelContainer *member_card = memnew(PanelContainer);
+				member_card->set_name(vformat("WorkbenchMemberCard%d", i + 1));
+				member_card->set_h_size_flags(Control::SIZE_EXPAND_FILL);
+				member_card->add_theme_style_override("panel",
+						_agent_stylebox(kAgentPanel2, kAgentBorder, kRadiusSm, kSpaceSm, 1));
+				workbench_team_rows->add_child(member_card);
+
 				HBoxContainer *row = memnew(HBoxContainer);
 				row->set_name(vformat("WorkbenchMember%d", i + 1));
 				row->set_h_size_flags(Control::SIZE_EXPAND_FILL);
-				row->set_theme_type_variation(ui_theme_variants::gap_variation(6));
-				workbench_team_rows->add_child(row);
+				row->add_theme_constant_override("separation", kSpaceSm);
+				member_card->add_child(row);
 
 				PanelContainer *avatar = memnew(PanelContainer);
-				avatar->set_custom_minimum_size(Size2(20, 20));
+				avatar->set_custom_minimum_size(Size2(kControlMd, kControlMd));
 				avatar->set_v_size_flags(Control::SIZE_SHRINK_BEGIN);
-				avatar->add_theme_style_override("panel", _agent_stylebox(kAgentBg, kAgentBorder, 10, 0, 1));
+				avatar->add_theme_style_override("panel",
+						_agent_stylebox(kAgentBg, kAgentBorder, kRadiusPill, 0, 1));
 				row->add_child(avatar);
 				Label *glyph = memnew(Label);
 				glyph->set_text(role_label.substr(0, 1));
 				glyph->set_horizontal_alignment(HORIZONTAL_ALIGNMENT_CENTER);
 				glyph->set_vertical_alignment(VERTICAL_ALIGNMENT_CENTER);
-				glyph->set_theme_type_variation(ui_theme_variants::role_font_variation(true, 12));
+				glyph->set_theme_type_variation(ui_theme_variants::role_font_variation(true, kFontMeta));
 				avatar->add_child(glyph);
 
 				VBoxContainer *member_text = memnew(VBoxContainer);
 				member_text->set_h_size_flags(Control::SIZE_EXPAND_FILL);
-				member_text->set_theme_type_variation(ui_theme_variants::gap_variation(1));
+				member_text->set_theme_type_variation(ui_theme_variants::gap_variation(kSpaceXs));
 				row->add_child(member_text);
 
 				HBoxContainer *member_head = memnew(HBoxContainer);
-				member_head->set_theme_type_variation(ui_theme_variants::gap_variation(4));
+				member_head->set_theme_type_variation(ui_theme_variants::gap_variation(kSpaceXs));
 				member_text->add_child(member_head);
 				Label *name = memnew(Label);
 				name->set_text(role_label);
@@ -777,19 +785,36 @@ void AgentDock::_update_workbench_surface(AgentHost *p_host, const Dictionary &p
 				name->set_text_overrun_behavior(TextServer::OVERRUN_TRIM_ELLIPSIS);
 				name->set_theme_type_variation(ui_theme_variants::role_font_variation(false, 13));
 				member_head->add_child(name);
+
+				PanelContainer *state_pill = memnew(PanelContainer);
+				state_pill->set_name(vformat("WorkbenchMemberStatePill%d", i + 1));
+				state_pill->set_v_size_flags(Control::SIZE_SHRINK_CENTER);
+				const Color state_color = _task_state_color(status);
+				Ref<StyleBoxFlat> state_pill_style = _agent_stylebox(
+						_agent_tinted_surface(state_color, 0.12f),
+						_agent_tinted_border(state_color, 0.32f), kRadiusPill, 0, 1);
+				state_pill_style->set_corner_radius_all(kRadiusPill);
+				state_pill_style->set_content_margin(SIDE_LEFT, 7);
+				state_pill_style->set_content_margin(SIDE_RIGHT, 7);
+				state_pill_style->set_content_margin(SIDE_TOP, 1);
+				state_pill_style->set_content_margin(SIDE_BOTTOM, 1);
+				state_pill->add_theme_style_override("panel", state_pill_style);
+				member_head->add_child(state_pill);
 				Label *state = memnew(Label);
 				state->set_name(vformat("WorkbenchMemberState%d", i + 1));
 				state->set_text(_status_label(status));
-				state->set_theme_type_variation(ui_theme_variants::font_size_variation(12));
-				state->add_theme_color_override("font_color", _task_state_color(status));
-				member_head->add_child(state);
+				state->set_theme_type_variation(ui_theme_variants::font_size_variation(kFontMeta));
+				state->add_theme_color_override("font_color", state_color);
+				state_pill->add_child(state);
+
 				Button *detail = memnew(Button);
 				detail->set_name(vformat("WorkbenchMemberDetail%d", i + 1));
 				detail->set_text(TTR("Details"));
 				detail->set_flat(true);
 				detail->set_focus_mode(Control::FOCUS_ALL);
+				detail->set_custom_minimum_size(Size2(0, kControlMd));
 				detail->set_tooltip_text(TTR("View member task, steps, and recent output"));
-				detail->set_theme_type_variation(ui_theme_variants::role_font_variation(true, 12));
+				detail->set_theme_type_variation(ui_theme_variants::role_font_variation(true, kFontMeta));
 				detail->connect("pressed", callable_mp(this, &AgentDock::_show_workbench_row_details)
 						.bind(TTR("Member details"), JSON::stringify(member)));
 				member_head->add_child(detail);
@@ -799,8 +824,9 @@ void AgentDock::_update_workbench_surface(AgentHost *p_host, const Dictionary &p
 					pause->set_text(TTR("Pause"));
 					pause->set_flat(true);
 					pause->set_focus_mode(Control::FOCUS_ALL);
+					pause->set_custom_minimum_size(Size2(0, kControlMd));
 					pause->set_tooltip_text(TTR("Pause after the current step without losing the chat or step progress"));
-					pause->set_theme_type_variation(ui_theme_variants::font_size_variation(12));
+					pause->set_theme_type_variation(ui_theme_variants::font_size_variation(kFontMeta));
 					pause->add_theme_color_override("font_color", kWarnAmberDeep);
 					pause->connect("pressed", callable_mp(this, &AgentDock::_pause_workbench_member)
 							.bind(String(member.get("child_id", ""))));
@@ -811,8 +837,9 @@ void AgentDock::_update_workbench_surface(AgentHost *p_host, const Dictionary &p
 					resume->set_text(TTR("Resume"));
 					resume->set_flat(true);
 					resume->set_focus_mode(Control::FOCUS_ALL);
+					resume->set_custom_minimum_size(Size2(0, kControlMd));
 					resume->set_tooltip_text(TTR("Resume from the paused step"));
-					resume->set_theme_type_variation(ui_theme_variants::font_size_variation(12));
+					resume->set_theme_type_variation(ui_theme_variants::font_size_variation(kFontMeta));
 					resume->add_theme_color_override("font_color", kAgentAccent);
 					resume->connect("pressed", callable_mp(this, &AgentDock::_resume_workbench_member)
 							.bind(String(member.get("child_id", ""))));
@@ -824,8 +851,9 @@ void AgentDock::_update_workbench_surface(AgentHost *p_host, const Dictionary &p
 					stop->set_text(TTR("Stop"));
 					stop->set_flat(true);
 					stop->set_focus_mode(Control::FOCUS_ALL);
+					stop->set_custom_minimum_size(Size2(0, kControlMd));
 					stop->set_tooltip_text(TTR("Stop this member's current task"));
-					stop->set_theme_type_variation(ui_theme_variants::font_size_variation(12));
+					stop->set_theme_type_variation(ui_theme_variants::font_size_variation(kFontMeta));
 					stop->add_theme_color_override("font_color", kFailRed);
 					stop->connect("pressed", callable_mp(this, &AgentDock::_stop_workbench_member).bind(String(member.get("child_id", ""))));
 					member_head->add_child(stop);
@@ -835,7 +863,7 @@ void AgentDock::_update_workbench_surface(AgentHost *p_host, const Dictionary &p
 				task_label->set_text(_shorten(String(member.get("task", "")).strip_edges(), 80));
 				task_label->set_clip_text(true);
 				task_label->set_text_overrun_behavior(TextServer::OVERRUN_TRIM_ELLIPSIS);
-				task_label->set_theme_type_variation(ui_theme_variants::role_font_variation(true, 12));
+				task_label->set_theme_type_variation(ui_theme_variants::role_font_variation(true, kFontMeta));
 				member_text->add_child(task_label);
 
 				ProgressBar *bar = memnew(ProgressBar);
@@ -1140,7 +1168,7 @@ void AgentDock::_render_subagents(AgentHost *p_host) {
 		agents_roster_cards->set_visible(!report_mode && agents_roster_expanded);
 	}
 	if (agents_active != nullptr) {
-		agents_active->set_visible(!report_mode);
+		agents_active->set_visible(!report_mode && bool(agents_active->get_meta("has_rows", false)));
 	}
 	if (agents_roster_toggle != nullptr) {
 		agents_roster_toggle->set_visible(!report_mode);
@@ -1280,7 +1308,9 @@ void AgentDock::_render_subagents(AgentHost *p_host) {
 		}
 	}
 	agents_list->set_visible(!report_mode);
-	agents_list->set_custom_minimum_size(report_mode ? Size2(0, 0) : Size2(0, 74));
+	const int list_rows = MAX(1, agents_list->get_item_count());
+	const int list_height = MIN(kListRowMinHeight * 2, MAX(kListRowMinHeight, list_rows * kControlMd + kSpaceSm));
+	agents_list->set_custom_minimum_size(report_mode ? Size2(0, 0) : Size2(0, list_height));
 	if (agents_report != nullptr) {
 		agents_report->set_disabled(false);
 		agents_report->set_visible(true);
@@ -1320,6 +1350,7 @@ void AgentDock::_on_subagent_selected(int p_index) {
 	const Dictionary item = subagent_items[p_index];
 	agents_report_pinned = false;
 	selected_subagent_id = String(item.get("child_id", ""));
+	_set_agents_log_expanded(true);
 	const String status = String(item.get("status", "?"));
 	const String roles = _subagent_roles_text(item.get("roles", Array()));
 	const int steps = int(item.get("steps", 0));

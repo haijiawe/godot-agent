@@ -151,6 +151,13 @@ func _run() -> void:
 	var hub_team_meta := _find_control(workbench, "WorkbenchHubTeamMeta") as Label
 	_check(hub_team_meta != null and hub_team_meta.text.find("排队 12") >= 0, "workbench_hub_team_meta",
 			hub_team_meta.text if hub_team_meta != null else "missing")
+	var hub_tasks_entry := _find_control(workbench, "WorkbenchHubTasks") as Button
+	if hub_tasks_entry != null:
+		hub_tasks_entry.pressed.emit()
+	for i in range(6):
+		await get_tree().process_frame
+	var tasks_page := _find_control(workbench, "WorkbenchPageTasks") as Control
+	_check(tasks_page != null and tasks_page.is_visible_in_tree(), "tasks_page_visible")
 
 	var progress := _find_control(workbench, "WorkbenchTaskProgress") as ProgressBar
 	_check(progress != null and progress.visible, "task_progress_visible")
@@ -238,6 +245,38 @@ func _run() -> void:
 			await get_tree().process_frame
 		_check(queue_action.text in queue_open, "queue_collapsed_again", queue_action.text)
 
+	var tasks_back := _find_control(workbench, "WorkbenchPageTasksBack") as Button
+	if tasks_back != null:
+		tasks_back.pressed.emit()
+	for i in range(4):
+		await get_tree().process_frame
+	var hub_team_entry := _find_control(workbench, "WorkbenchHubTeam") as Button
+	if hub_team_entry != null:
+		hub_team_entry.pressed.emit()
+	for i in range(6):
+		await get_tree().process_frame
+	var team_page := _find_control(workbench, "WorkbenchPageTeam") as Control
+	_check(team_page != null and team_page.is_visible_in_tree(), "team_page_visible")
+
+	var team_active_before := _find_control(workbench, "AgentsActive") as Control
+	_check(team_active_before != null and team_active_before.is_visible_in_tree()
+			and team_active_before.get_child_count() > 1, "team_activity_shows_queue",
+			team_active_before.get_child_count() if team_active_before != null else "missing")
+	var team_actions := _find_control(workbench, "AgentsActions") as HFlowContainer
+	_check(team_actions != null, "team_actions_wrap_container")
+	var team_log_toggle := _find_control(workbench, "AgentsLogToggle") as Button
+	_check(team_log_toggle != null and team_log_toggle.is_visible_in_tree(), "team_log_toggle_visible")
+	var agents_log_view := _find_control(workbench, "AgentsLog") as RichTextLabel
+	_check(agents_log_view != null and not agents_log_view.is_visible_in_tree(), "team_log_collapsed_default")
+	if team_log_toggle != null:
+		team_log_toggle.pressed.emit()
+		for i in range(3):
+			await get_tree().process_frame
+		_check(agents_log_view != null and agents_log_view.is_visible_in_tree(), "team_log_expands")
+		team_log_toggle.pressed.emit()
+		for i in range(3):
+			await get_tree().process_frame
+		_check(agents_log_view != null and not agents_log_view.is_visible_in_tree(), "team_log_collapses")
 	var team_log := _find_control(workbench, "WorkbenchTeamCardLog") as RichTextLabel
 	var team_text := team_log.get_parsed_text() if team_log != null else String()
 	print("G211_TEAM_TEXT=", team_text.replace("\n", " | "))
@@ -284,12 +323,28 @@ func _run() -> void:
 		_check(rows != null and rows.visible and rows.get_child_count() >= 1, "team_member_row_real",
 				rows.get_child_count() if rows != null else -1)
 		_check(member_bar != null, "team_member_progress_real")
+		var member_card := _find_control(workbench, "WorkbenchMemberCard1") as PanelContainer
+		_check(member_card != null and member_card.is_visible_in_tree() and member_card.size.y >= 40.0,
+				"team_member_card_visible", member_card.size if member_card != null else "missing")
+		var state_pill := _find_control(workbench, "WorkbenchMemberStatePill1") as PanelContainer
+		_check(state_pill != null and state_pill.is_visible_in_tree()
+				and state_pill.size.x >= 20.0 and state_pill.size.y >= 14.0,
+				"team_member_state_pill", state_pill.size if state_pill != null else "missing")
+		var detail_button := _find_control(workbench, "WorkbenchMemberDetail1") as Button
+		_check(detail_button != null and detail_button.is_visible_in_tree() and detail_button.size.y >= 27.5,
+				"team_member_detail_hit_target", detail_button.size if detail_button != null else "missing")
+		var active_rows_after := _find_control(workbench, "AgentsActive") as Control
+		_check(active_rows_after != null and active_rows_after.is_visible_in_tree()
+				and active_rows_after.get_child_count() > 1, "team_activity_visible_with_rows",
+				active_rows_after.get_child_count() if active_rows_after != null else "missing")
 		for i in range(4):
 			await get_tree().process_frame
 		_save_shot("--g211-team-shot=", "team_shot_saved")
 		var pause_button := _find_control(workbench, "WorkbenchMemberPause1") as Button
 		_check(pause_button != null and pause_button.visible and pause_button.text == "暂停",
 				"member_pause_action", pause_button.text if pause_button != null else "missing")
+		_check(pause_button != null and pause_button.is_visible_in_tree() and pause_button.size.y >= 27.5,
+				"member_pause_hit_target", pause_button.size if pause_button != null else "missing")
 		if pause_button != null:
 			pause_button.pressed.emit()
 			var paused_seen := false
@@ -326,6 +381,16 @@ func _run() -> void:
 			_check(stopped_status == "cancelled", "member_cancelled", stopped_status)
 		host.llm_team_cancel(chat_id, String(spawned.get("child_id", "")), "probe finished")
 
+		var team_back := _find_control(workbench, "WorkbenchPageTeamBack") as Button
+		if team_back != null:
+			team_back.pressed.emit()
+		for i in range(4):
+			await get_tree().process_frame
+		var hub_tasks_again := _find_control(workbench, "WorkbenchHubTasks") as Button
+		if hub_tasks_again != null:
+			hub_tasks_again.pressed.emit()
+		for i in range(4):
+			await get_tree().process_frame
 		var queue_time := _find_control(workbench, "WorkbenchQueueTime1") as Label
 		var time_before := queue_time.text if queue_time != null else String()
 		await get_tree().create_timer(1.2).timeout

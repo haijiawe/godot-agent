@@ -359,7 +359,10 @@ class AgentDock : public EditorDock {
 	String last_roster_signature;
 	bool agents_roster_expanded = false;
 	ItemList *agents_list = nullptr;
+	VBoxContainer *agents_log_section = nullptr;
 	RichTextLabel *agents_view = nullptr;
+	Button *agents_log_toggle = nullptr;
+	bool agents_log_expanded = false;
 	Button *agents_report = nullptr;
 	Button *agents_cancel = nullptr;
 	CheckBox *agents_auto_resume = nullptr;
@@ -549,6 +552,8 @@ private:
 		String _subagent_roles_text(const Array &p_roles) const;
 	void _render_agents_roster(AgentHost *p_host);
 	void _toggle_agents_roster(bool p_expanded);
+	void _set_agents_log_expanded(bool p_expanded);
+	void _toggle_agents_log();
 	void _render_team_report(AgentHost *p_host);
 	void _show_team_report();
 	void _decide_team_write(bool p_approve);

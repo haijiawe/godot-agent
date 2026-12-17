@@ -2408,15 +2408,18 @@ AgentDock::AgentDock() {
 	agents_roster->set_theme_type_variation(ui_theme_variants::role_font_variation(true, 13));
 	team_hero_box->add_child(agents_roster);
 
-	HBoxContainer *agents_actions = memnew(HBoxContainer);
+	HFlowContainer *agents_actions = memnew(HFlowContainer);
 	agents_actions->set_name(kAgentsActions);
-	agents_actions->set_theme_type_variation(ui_theme_variants::gap_variation(6));
+	agents_actions->set_h_size_flags(Control::SIZE_EXPAND_FILL);
+	agents_actions->add_theme_constant_override("h_separation", 6);
+	agents_actions->add_theme_constant_override("v_separation", 6);
 	agents_tab->add_child(agents_actions);
 
 	agents_auto_resume = memnew(CheckBox);
 	agents_auto_resume->set_name(kAgentsAutoResume);
 	agents_auto_resume->set_text(TTR("Auto-resume"));
 	agents_auto_resume->set_focus_mode(Control::FOCUS_ALL);
+	agents_auto_resume->set_custom_minimum_size(Size2(0, kControlMd));
 	agents_auto_resume->set_tooltip_text(TTR("When enabled, idle members automatically pick up queued tasks; after an editor restart, interrupted tasks are requeued. Turning it off only stops automatic pickup; existing queues are kept."));
 	agents_auto_resume->connect("toggled", callable_mp(this, &AgentDock::_set_team_auto_resume));
 	agents_actions->add_child(agents_auto_resume);
@@ -2426,18 +2429,16 @@ AgentDock::AgentDock() {
 	agents_roster_toggle->set_text(TTR("Role catalog"));
 	agents_roster_toggle->set_toggle_mode(true);
 	agents_roster_toggle->set_focus_mode(Control::FOCUS_ALL);
+	agents_roster_toggle->set_custom_minimum_size(Size2(0, kControlMd));
 	agents_roster_toggle->set_tooltip_text(TTR("By default only running or recently finished members are shown; expand to see all roles"));
 	agents_roster_toggle->connect("toggled", callable_mp(this, &AgentDock::_toggle_agents_roster));
 	agents_actions->add_child(agents_roster_toggle);
-
-	Control *agents_actions_spacer = memnew(Control);
-	agents_actions_spacer->set_h_size_flags(Control::SIZE_EXPAND_FILL);
-	agents_actions->add_child(agents_actions_spacer);
 
 	agents_report = memnew(Button);
 	agents_report->set_name(kAgentsReport);
 	agents_report->set_text(TTR("Summary report"));
 	agents_report->set_focus_mode(Control::FOCUS_ALL);
+	agents_report->set_custom_minimum_size(Size2(0, kControlMd));
 	agents_report->set_tooltip_text(TTR("Summarize team conclusions, evidence, and errors; read-only, no files changed"));
 	agents_report->set_disabled(true);
 	agents_report->connect("pressed", callable_mp(this, &AgentDock::_show_team_report));
@@ -2447,6 +2448,7 @@ AgentDock::AgentDock() {
 	agents_cancel->set_name(kAgentsCancel);
 	agents_cancel->set_text(TTR("Cancel Selected"));
 	agents_cancel->set_focus_mode(Control::FOCUS_ALL);
+	agents_cancel->set_custom_minimum_size(Size2(0, kControlMd));
 	agents_cancel->set_tooltip_text(TTR("Cancel the selected running team member; the lead and finished members are unaffected"));
 	agents_cancel->set_disabled(true);
 	agents_cancel->connect("pressed", callable_mp(this, &AgentDock::_cancel_selected_subagent));
@@ -2477,6 +2479,7 @@ AgentDock::AgentDock() {
 	team_approval_allow->set_name(kTeamWriteApprove);
 	team_approval_allow->set_text(TTR("Approve Write"));
 	team_approval_allow->set_focus_mode(Control::FOCUS_ALL);
+	team_approval_allow->set_custom_minimum_size(Size2(0, kControlMd));
 	team_approval_allow->set_tooltip_text(TTR("Approve this member's pending write as the current user; affects one call only"));
 	team_approval_allow->connect("pressed", callable_mp(this, &AgentDock::_decide_team_write).bind(true));
 	team_approval_actions->add_child(team_approval_allow);
@@ -2485,6 +2488,7 @@ AgentDock::AgentDock() {
 	team_approval_deny->set_name(kTeamWriteReject);
 	team_approval_deny->set_text(TTR("Reject Write"));
 	team_approval_deny->set_focus_mode(Control::FOCUS_ALL);
+	team_approval_deny->set_custom_minimum_size(Size2(0, kControlMd));
 	team_approval_deny->set_tooltip_text(TTR("Reject this member's pending write as the current user; the member continues but nothing is written"));
 	team_approval_deny->connect("pressed", callable_mp(this, &AgentDock::_decide_team_write).bind(false));
 	team_approval_actions->add_child(team_approval_deny);
@@ -2530,16 +2534,59 @@ AgentDock::AgentDock() {
 	agents_list = memnew(ItemList);
 	agents_list->set_name(kAgentsList);
 	agents_list->set_allow_reselect(true);
-	agents_list->set_custom_minimum_size(Size2(0, 74));
+	agents_list->set_custom_minimum_size(Size2(0, kListRowMinHeight));
+	agents_list->add_theme_style_override("panel", _agent_stylebox(kAgentPanel, kAgentBorder, kRadiusSm, 6, 1));
+	agents_list->add_theme_style_override("selected",
+			_agent_stylebox(_agent_tinted_surface(kAgentAccent, 0.14f),
+					_agent_tinted_border(kAgentAccent, 0.35f), kRadiusSm, 6, 1));
+	agents_list->add_theme_style_override("selected_focus",
+			_agent_stylebox(_agent_tinted_surface(kAgentAccent, 0.14f),
+					_agent_tinted_border(kAgentAccent, 0.35f), kRadiusSm, 6, 1));
+	agents_list->add_theme_style_override("hovered", _agent_stylebox(kAgentPanel2, kAgentBorder, kRadiusSm, 6, 1));
+	agents_list->add_theme_color_override("font_color", kAgentText);
+	agents_list->add_theme_color_override("font_selected_color", kAgentText);
+	agents_list->add_theme_font_size_override("font_size", kFontMeta);
 	agents_list->connect("item_selected", callable_mp(this, &AgentDock::_on_subagent_selected));
 	team_content->add_child(agents_list);
+
+	agents_log_section = memnew(VBoxContainer);
+	agents_log_section->set_name(kAgentsLogSection);
+	agents_log_section->set_h_size_flags(Control::SIZE_EXPAND_FILL);
+	agents_log_section->add_theme_constant_override("separation", kSpaceXs);
+	team_content->add_child(agents_log_section);
+
+	HBoxContainer *agents_log_header = memnew(HBoxContainer);
+	agents_log_header->add_theme_constant_override("separation", kSpaceXs);
+	agents_log_section->add_child(agents_log_header);
+
+	Label *agents_log_title = memnew(Label);
+	agents_log_title->set_text(TTR("Team log"));
+	agents_log_title->set_h_size_flags(Control::SIZE_EXPAND_FILL);
+	agents_log_title->set_theme_type_variation(ui_theme_variants::role_font_variation(true, kFontMeta));
+	agents_log_header->add_child(agents_log_title);
+
+	agents_log_toggle = memnew(Button);
+	agents_log_toggle->set_name(kAgentsLogToggle);
+	agents_log_toggle->set_text(TTR("Expand log"));
+	agents_log_toggle->set_flat(true);
+	agents_log_toggle->set_focus_mode(Control::FOCUS_ALL);
+	agents_log_toggle->set_custom_minimum_size(Size2(0, kControlMd));
+	agents_log_toggle->set_tooltip_text(TTR("Show or hide the selected member's task, steps, and recent output"));
+	agents_log_toggle->set_theme_type_variation(ui_theme_variants::font_size_variation(kFontMeta));
+	agents_log_toggle->connect("pressed", callable_mp(this, &AgentDock::_toggle_agents_log));
+	agents_log_header->add_child(agents_log_toggle);
 
 	agents_view = memnew(RichTextLabel);
 	agents_view->set_name(kAgentsLog);
 	agents_view->set_selection_enabled(true);
 	agents_view->set_scroll_follow(false);
 	agents_view->set_custom_minimum_size(Size2(0, 160));
-	team_content->add_child(agents_view);
+	Ref<StyleBoxEmpty> agents_log_style;
+	agents_log_style.instantiate();
+	agents_view->add_theme_style_override("normal", agents_log_style);
+	agents_view->add_theme_color_override("default_color", kAgentText);
+	agents_view->set_visible(false);
+	agents_log_section->add_child(agents_view);
 
 	// Approval Inbox section: migrated from the hidden Approvals tab into the
 	// visible workbench drawer content (attached after workbench_content exists).
@@ -3212,7 +3259,7 @@ AgentDock::AgentDock() {
 		task_head->add_child(workbench_task_steps);
 	}
 	make_workbench_section("WorkbenchTeamCard", TTR("Current Team"), &workbench_team_status, &workbench_team_log, &workbench_team_rows, nullptr, String());
-	workbench_team_rows->add_theme_constant_override("separation", 2);
+	workbench_team_rows->add_theme_constant_override("separation", kSpaceSm);
 	make_workbench_section("WorkbenchQueueCard", TTR("Task Queue"), &workbench_queue_status, &workbench_queue_log, &workbench_queue_rows, &workbench_queue_all, "View all");
 	make_workbench_section("WorkbenchActivityCard", TTR("Recent Activity"), &workbench_activity_status, &workbench_activity_log, &workbench_activity_rows, &workbench_activity_all, "View all");
 	if (workbench_activity_status != nullptr) {
@@ -3344,8 +3391,8 @@ AgentDock::AgentDock() {
 	add_page_child(workbench_content->find_child("WorkbenchQueueCardSectionPanel", false, false), page_tasks);
 
 	VBoxContainer *page_team = make_workbench_page("WorkbenchPageTeam", TTR("Team"), String());
-	add_page_child(agents_tab, page_team);
 	add_page_child(workbench_content->find_child("WorkbenchTeamCardSectionPanel", false, false), page_team);
+	add_page_child(agents_tab, page_team);
 
 	VBoxContainer *page_activity = make_workbench_page("WorkbenchPageActivity", TTR("Recent Activity"), String());
 	add_page_child(activity_card, page_activity);
