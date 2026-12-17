@@ -68,6 +68,26 @@ inline const Color kAgentGreen(0.36f, 0.80f, 0.52f);
 inline const Color kAgentPurple(0.67f, 0.54f, 1.0f);
 inline const Color kAgentRed(0.95f, 0.45f, 0.45f);
 
+// Shared shape, spacing and type scale for the dock. Curated themes retarget
+// colors through EditorSpec, while geometry stays on these tokens so the whole
+// surface reads as one system across every atmosphere.
+inline constexpr int kRadiusXs = 4;
+inline constexpr int kRadiusSm = 6;
+inline constexpr int kRadiusMd = 10;
+inline constexpr int kRadiusLg = 14;
+inline constexpr int kRadiusPill = 999;
+inline constexpr int kSpaceXs = 4;
+inline constexpr int kSpaceSm = 8;
+inline constexpr int kSpaceMd = 12;
+inline constexpr int kSpaceLg = 16;
+inline constexpr int kFontMeta = 12;
+inline constexpr int kFontBody = 14;
+inline constexpr int kFontTitle = 15;
+inline constexpr int kFontHeading = 17;
+inline constexpr int kControlSm = 24;
+inline constexpr int kControlMd = 28;
+inline constexpr int kControlLg = 34;
+
 // --- Functions ---
 String _shorten(const String &p_text, int p_limit);
 

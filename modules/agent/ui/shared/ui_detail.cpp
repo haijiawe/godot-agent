@@ -1509,12 +1509,12 @@ Ref<Theme> _make_agent_theme(const String &p_style_id) {
 		theme->set_constant("separation", gap_name, gap);
 	}
 
-	Ref<StyleBoxFlat> button_normal = _agent_stylebox(kAgentPanel2, kAgentBorder, 10, 8, 1);
-	Ref<StyleBoxFlat> button_hover = _agent_stylebox(Color(0.176f, 0.188f, 0.208f),
-			Color(kAgentAccent.r, kAgentAccent.g, kAgentAccent.b, 0.55f), 10, 8, 1);
-	Ref<StyleBoxFlat> button_pressed = _agent_stylebox(kPanelRaised, kAgentAccent, 10, 8, 1);
-	Ref<StyleBoxFlat> button_disabled = _agent_stylebox(Color(0.111f, 0.118f, 0.129f), Color(0.145f, 0.153f, 0.169f), 10, 8, 1);
-	Ref<StyleBoxFlat> button_focus = _agent_stylebox(kTransparent, kAgentAccent, 10, 8, 1);
+	Ref<StyleBoxFlat> button_normal = _agent_stylebox(kAgentPanel2, kAgentBorder, kRadiusMd, kSpaceSm, 1);
+	Ref<StyleBoxFlat> button_hover = _agent_stylebox(kAgentPanel2.lightened(0.05f),
+			Color(kAgentAccent.r, kAgentAccent.g, kAgentAccent.b, 0.55f), kRadiusMd, kSpaceSm, 1);
+	Ref<StyleBoxFlat> button_pressed = _agent_stylebox(kAgentBg, kAgentAccent, kRadiusMd, kSpaceSm, 1);
+	Ref<StyleBoxFlat> button_disabled = _agent_stylebox(kAgentBg, kAgentBorder, kRadiusMd, kSpaceSm, 1);
+	Ref<StyleBoxFlat> button_focus = _agent_stylebox(kTransparent, kAgentAccent, kRadiusMd, kSpaceSm, 1);
 	theme->set_stylebox("normal", "Button", button_normal);
 	theme->set_stylebox("hover", "Button", button_hover);
 	theme->set_stylebox("pressed", "Button", button_pressed);
