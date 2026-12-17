@@ -466,7 +466,9 @@ void AgentDock::_rebuild_profile_rows() {
 		row->add_theme_style_override("normal", _agent_menu_row_style(is_active ? kWashA04 : kTransparent));
 		row->add_theme_style_override("hover", _agent_menu_row_style(kWashA065));
 		row->add_theme_style_override("pressed", _agent_menu_row_style(kWashA10));
-		row->set_custom_minimum_size(Size2(0, 32));
+		row->set_custom_minimum_size(Size2(0, kListRowMinHeight));
+		row->set_clip_text(true);
+		row->set_text_overrun_behavior(TextServer::OVERRUN_TRIM_ELLIPSIS);
 		row->set_text_alignment(HORIZONTAL_ALIGNMENT_LEFT);
 		if (!routable) {
 			row->add_theme_color_override("font_color", kWarnAmberLight);

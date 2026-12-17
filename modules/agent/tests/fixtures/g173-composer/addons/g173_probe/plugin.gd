@@ -147,6 +147,9 @@ func _run() -> void:
 	await get_tree().process_frame
 	var model_rows := models_dialog.find_child("LLMModelRowsBox", true, false) as Control
 	_check(model_rows != null and model_rows.get_child_count() > 0, "model_list_visible_in_dialog", model_rows.get_child_count() if model_rows != null else -1)
+	var first_model_row := model_rows.get_child(0) as Control if model_rows != null and model_rows.get_child_count() > 0 else null
+	_check(first_model_row != null and first_model_row.size.y >= 44.0, "model_row_height_44",
+			first_model_row.size if first_model_row != null else "missing")
 	_check(manage_button != null and manage_button.is_visible_in_tree(), "settings_access_only")
 
 	if key_edit != null:

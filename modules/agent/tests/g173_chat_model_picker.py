@@ -38,6 +38,7 @@ MARKERS = (
     "settings_access_only",
     "models_dialog_opened",
     "model_list_visible_in_dialog",
+    "model_row_height_44",
     "models_fetched",
     "fetched_model_b",
     "fetched_model_c",
