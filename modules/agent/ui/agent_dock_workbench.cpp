@@ -469,13 +469,22 @@ void AgentDock::_update_workbench_surface(AgentHost *p_host, const Dictionary &p
 			const Dictionary role_info = roles[i];
 			role_labels[String(role_info.get("name", ""))] = String(role_info.get("label", role_info.get("name", "")));
 		}
+		// Row lists are derived from data + locale + theme. Rebuild only when one
+		// of those changes; otherwise every refresh recreated the same rows.
+		const String team_rows_sig = JSON::stringify(members) + "|" + JSON::stringify(roles) + "|" +
+				String(TranslationServer::get_singleton()->get_locale()) + "|" + itos(ui_theme_id);
+		const bool rebuild_team_rows = workbench_team_rows != nullptr &&
+				String(workbench_team_rows->get_meta("rows_sig", String())) != team_rows_sig;
 		if (workbench_team_rows != nullptr) {
-			for (int i = workbench_team_rows->get_child_count() - 1; i >= 0; i--) {
-				Node *row = workbench_team_rows->get_child(i);
-				workbench_team_rows->remove_child(row);
-				row->queue_free();
-			}
 			workbench_team_rows->set_visible(!members.is_empty());
+			if (rebuild_team_rows) {
+				workbench_team_rows->set_meta("rows_sig", team_rows_sig);
+				for (int i = workbench_team_rows->get_child_count() - 1; i >= 0; i--) {
+					Node *row = workbench_team_rows->get_child(i);
+					workbench_team_rows->remove_child(row);
+					row->queue_free();
+				}
+			}
 		}
 		if (members.is_empty()) {
 			workbench_team_log->set_visible(true);
@@ -503,7 +512,7 @@ void AgentDock::_update_workbench_surface(AgentHost *p_host, const Dictionary &p
 			}
 		} else {
 			workbench_team_log->set_visible(false);
-			for (int i = 0; i < members.size() && i < 8; i++) {
+			for (int i = 0; rebuild_team_rows && i < members.size() && i < 8; i++) {
 				if (members[i].get_type() != Variant::DICTIONARY) {
 					continue;
 				}
@@ -637,7 +646,14 @@ void AgentDock::_update_workbench_surface(AgentHost *p_host, const Dictionary &p
 			workbench_queue_all->set_visible(queue.size() > 4);
 			workbench_queue_all->set_text(workbench_queue_expanded ? "Collapse" : "View all");
 		}
-		reset_rows(workbench_queue_rows);
+		const String queue_rows_sig = JSON::stringify(queue) + "|" + (workbench_queue_expanded ? "1" : "0") + "|" +
+				String(TranslationServer::get_singleton()->get_locale()) + "|" + itos(ui_theme_id);
+		const bool rebuild_queue_rows = workbench_queue_rows != nullptr &&
+				String(workbench_queue_rows->get_meta("rows_sig", String())) != queue_rows_sig;
+		if (rebuild_queue_rows) {
+			workbench_queue_rows->set_meta("rows_sig", queue_rows_sig);
+			reset_rows(workbench_queue_rows);
+		}
 		if (queue.is_empty()) {
 			workbench_queue_log->add_text(TTR("No queued tasks.\n"));
 		} else {
@@ -655,7 +671,7 @@ void AgentDock::_update_workbench_surface(AgentHost *p_host, const Dictionary &p
 						int(item.get("resume_count", 0)) > 0 ? TTR(" (resumed after restart)") : String(),
 						wait.is_empty() ? String() : String::utf8(" ") + wait));
 
-				if (workbench_queue_rows == nullptr) {
+				if (!rebuild_queue_rows) {
 					continue;
 				}
 				Button *row = memnew(Button);
@@ -727,7 +743,14 @@ void AgentDock::_update_workbench_surface(AgentHost *p_host, const Dictionary &p
 			workbench_activity_all->set_visible(recent_calls.size() > 3);
 			workbench_activity_all->set_text(workbench_activity_expanded ? "Collapse" : "View all");
 		}
-		reset_rows(workbench_activity_rows);
+		const String activity_rows_sig = JSON::stringify(recent_calls) + "|" + (workbench_activity_expanded ? "1" : "0") + "|" +
+				String(TranslationServer::get_singleton()->get_locale()) + "|" + itos(ui_theme_id);
+		const bool rebuild_activity_rows = workbench_activity_rows != nullptr &&
+				String(workbench_activity_rows->get_meta("rows_sig", String())) != activity_rows_sig;
+		if (rebuild_activity_rows) {
+			workbench_activity_rows->set_meta("rows_sig", activity_rows_sig);
+			reset_rows(workbench_activity_rows);
+		}
 		if (recent_calls.is_empty()) {
 			workbench_activity_log->add_text(TTR("No tool calls yet.\n"));
 		} else {
@@ -750,7 +773,7 @@ void AgentDock::_update_workbench_surface(AgentHost *p_host, const Dictionary &p
 						ago.is_empty() ? String() : String::utf8(" · ") + ago));
 				workbench_activity_log->pop();
 
-				if (workbench_activity_rows == nullptr) {
+				if (!rebuild_activity_rows) {
 					continue;
 				}
 				Button *row = memnew(Button);

@@ -4,6 +4,7 @@
 #include "ui/agent_composer_input.h"
 #include "ui/agent_dock_resize_handle.h"
 #include "ui/agent_atmosphere_control.h"
+#include "ui/ui_keyed_list.h"
 
 #ifdef TOOLS_ENABLED
 
@@ -283,61 +284,79 @@ void AgentDock::_render_agents_roster(AgentHost *p_host) {
 	if (structure != last_roster_signature || agents_roster_cards == nullptr ||
 			agents_roster_cards->get_child_count() == 0) {
 		last_roster_signature = structure;
-		if (agents_roster_cards != nullptr) {
-			while (agents_roster_cards->get_child_count() > 0) {
-				Node *child = agents_roster_cards->get_child(0);
-				agents_roster_cards->remove_child(child);
-				child->queue_free();
-			}
-		}
-
-		auto add_card = [&](const String &p_role, const String &p_label, const String &p_description, bool p_lead) {
-			if (agents_roster_cards == nullptr) {
-				return;
-			}
-			PanelContainer *card = memnew(PanelContainer);
-			card->set_name("RosterCard_" + p_role);
-			card->set_custom_minimum_size(Size2(170, 64));
-			card->set_h_size_flags(Control::SIZE_EXPAND_FILL);
-			card->set_meta("role", p_role);
-			card->set_meta("lead", p_lead);
-			card->set_meta("description", p_description);
-			VBoxContainer *box = memnew(VBoxContainer);
-			box->set_name(kCardBody);
-			box->add_theme_constant_override("separation", 2);
-			card->add_child(box);
-			Label *title = memnew(Label);
-			title->set_name(kRoleName);
-			title->set_text(p_label);
-			title->set_clip_text(true);
-			title->set_text_overrun_behavior(TextServer::OVERRUN_TRIM_ELLIPSIS);
-			title->add_theme_font_size_override("font_size", 15);
-			box->add_child(title);
-			Label *subtitle = memnew(Label);
-			subtitle->set_name(kRoleStatus);
-			subtitle->set_clip_text(true);
-			subtitle->set_text_overrun_behavior(TextServer::OVERRUN_TRIM_ELLIPSIS);
-			subtitle->add_theme_font_size_override("font_size", 12);
-			box->add_child(subtitle);
-			Label *note = memnew(Label);
-			note->set_name(kRoleTask);
-			note->set_clip_text(true);
-			note->set_text_overrun_behavior(TextServer::OVERRUN_TRIM_ELLIPSIS);
-			note->add_theme_font_size_override("font_size", 12);
-			note->add_theme_color_override("font_color", kAgentMuted);
-			box->add_child(note);
-			agents_roster_cards->add_child(card);
+		struct RosterCardSpec {
+			String role;
+			String label;
+			String description;
+			bool lead = false;
 		};
-
-		add_card(lead_role, lead_label, lead_description, true);
+		Vector<RosterCardSpec> specs;
+		RosterCardSpec lead_spec;
+		lead_spec.role = lead_role;
+		lead_spec.label = lead_label;
+		lead_spec.description = lead_description;
+		lead_spec.lead = true;
+		specs.push_back(lead_spec);
 		for (int i = 0; i < members.size(); i++) {
 			if (members[i].get_type() != Variant::DICTIONARY) {
 				continue;
 			}
 			const Dictionary member = members[i];
-			add_card(String(member.get("name", "")), String(member.get("label", "")),
-					String(member.get("description", "")), false);
+			RosterCardSpec spec;
+			spec.role = String(member.get("name", ""));
+			spec.label = String(member.get("label", ""));
+			spec.description = String(member.get("description", ""));
+			specs.push_back(spec);
 		}
+		// Keyed by role: adding/removing a member only touches the affected card.
+		reconcile_keyed_rows<RosterCardSpec>(agents_roster_cards, specs,
+				[](const RosterCardSpec &p_spec) { return "role:" + p_spec.role; },
+				[this](const RosterCardSpec &p_spec) -> Node * {
+					PanelContainer *card = memnew(PanelContainer);
+					card->set_name("RosterCard_" + p_spec.role);
+					card->set_custom_minimum_size(Size2(170, 64));
+					card->set_h_size_flags(Control::SIZE_EXPAND_FILL);
+					card->set_meta("role", p_spec.role);
+					card->set_meta("lead", p_spec.lead);
+					card->set_meta("description", p_spec.description);
+					VBoxContainer *box = memnew(VBoxContainer);
+					box->set_name(kCardBody);
+					box->add_theme_constant_override("separation", 2);
+					card->add_child(box);
+					Label *title = memnew(Label);
+					title->set_name(kRoleName);
+					title->set_text(p_spec.label);
+					title->set_clip_text(true);
+					title->set_text_overrun_behavior(TextServer::OVERRUN_TRIM_ELLIPSIS);
+					title->add_theme_font_size_override("font_size", 15);
+					box->add_child(title);
+					Label *subtitle = memnew(Label);
+					subtitle->set_name(kRoleStatus);
+					subtitle->set_clip_text(true);
+					subtitle->set_text_overrun_behavior(TextServer::OVERRUN_TRIM_ELLIPSIS);
+					subtitle->add_theme_font_size_override("font_size", 12);
+					box->add_child(subtitle);
+					Label *note = memnew(Label);
+					note->set_name(kRoleTask);
+					note->set_clip_text(true);
+					note->set_text_overrun_behavior(TextServer::OVERRUN_TRIM_ELLIPSIS);
+					note->add_theme_font_size_override("font_size", 12);
+					note->add_theme_color_override("font_color", kAgentMuted);
+					box->add_child(note);
+					return card;
+				},
+				[](Node *p_node, const RosterCardSpec &p_spec) {
+					PanelContainer *card = Object::cast_to<PanelContainer>(p_node);
+					if (card == nullptr) {
+						return;
+					}
+					card->set_meta("lead", p_spec.lead);
+					card->set_meta("description", p_spec.description);
+					Label *title = Object::cast_to<Label>(card->get_node_or_null(NodePath("CardBody/RoleName")));
+					if (title != nullptr) {
+						title->set_text(p_spec.label);
+					}
+				});
 	}
 
 	if (agents_roster_cards != nullptr) {
