@@ -170,7 +170,7 @@ AgentDock::AgentDock() {
 
 	VBoxContainer *title_box = memnew(VBoxContainer);
 	title_box->set_h_size_flags(Control::SIZE_EXPAND_FILL);
-	title_box->add_theme_constant_override("separation", -5);
+	title_box->add_theme_constant_override("separation", -9);
 	header_row->add_child(title_box);
 
 	HBoxContainer *title_line = memnew(HBoxContainer);
@@ -3568,13 +3568,29 @@ AgentDock::AgentDock() {
 	provider_chat_request->connect("request_completed", callable_mp(this, &AgentDock::_on_provider_chat_tested));
 	add_child(provider_chat_request);
 
+	HBoxContainer *settings_body = memnew(HBoxContainer);
+	settings_body->set_name("LLMSettingsBody");
+	settings_body->set_theme_type_variation(ui_theme_variants::gap_variation(12));
+	settings_dialog->add_child(settings_body);
+
+	VBoxContainer *settings_nav = memnew(VBoxContainer);
+	settings_nav->set_name("LLMSettingsNav");
+	settings_nav->set_custom_minimum_size(Size2(140, 0));
+	settings_nav->set_theme_type_variation(ui_theme_variants::gap_variation(4));
+	settings_body->add_child(settings_nav);
+
+	Ref<ButtonGroup> settings_nav_group;
+	settings_nav_group.instantiate();
+
 	settings_tabs = memnew(TabContainer);
 	settings_tabs->set_name(kLLMSettingsTabs);
 	settings_tabs->set_v_size_flags(Control::SIZE_EXPAND_FILL);
+	settings_tabs->set_h_size_flags(Control::SIZE_EXPAND_FILL);
 	settings_tabs->set_custom_minimum_size(Size2(0, 540));
-	settings_dialog->add_child(settings_tabs);
+	settings_tabs->set_tabs_visible(false);
+	settings_body->add_child(settings_tabs);
 
-	auto make_settings_page = [this](const String &p_title) -> VBoxContainer * {
+	auto make_settings_page = [this, settings_nav, settings_nav_group](const String &p_title) -> VBoxContainer * {
 		ScrollContainer *scroll = memnew(ScrollContainer);
 		scroll->set_name(p_title + "Page");
 		scroll->set_v_size_flags(Control::SIZE_EXPAND_FILL);
@@ -3585,7 +3601,21 @@ AgentDock::AgentDock() {
 		scroll->add_child(page);
 		// TabContainer's content index includes its internal TabBar, so the
 		// just-added page is always the last tab, not the child index.
-		settings_tabs->set_tab_title(settings_tabs->get_tab_count() - 1, p_title);
+		const int tab_index = settings_tabs->get_tab_count() - 1;
+		settings_tabs->set_tab_title(tab_index, p_title);
+		Button *nav_button = memnew(Button);
+		nav_button->set_name("LLMSettingsNav" + itos(tab_index));
+		nav_button->set_text(p_title);
+		nav_button->set_toggle_mode(true);
+		nav_button->set_button_group(settings_nav_group);
+		nav_button->set_custom_minimum_size(Size2(0, kListRowMinHeight));
+		nav_button->set_text_alignment(HORIZONTAL_ALIGNMENT_LEFT);
+		nav_button->set_flat(true);
+		nav_button->connect("pressed", callable_mp(settings_tabs, &TabContainer::set_current_tab).bind(tab_index));
+		if (tab_index == 0) {
+			nav_button->set_pressed(true);
+		}
+		settings_nav->add_child(nav_button);
 		return page;
 	};
 

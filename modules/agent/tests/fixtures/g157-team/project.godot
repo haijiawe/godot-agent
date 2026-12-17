@@ -5,6 +5,8 @@ config_version=5
 
 config/name="G157 Agent Team"
 config/features=PackedStringArray("4.4")
+config/use_custom_user_dir=true
+config/custom_user_dir_name="g157_team_agents_probe"
 
 [editor_plugins]
 
