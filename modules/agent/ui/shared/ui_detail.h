@@ -11,7 +11,7 @@
 #include "core/variant/array.h"
 #include "core/variant/dictionary.h"
 #include "core/variant/variant.h"
-#include "ui/ui_names.h"
+#include "ui/shared/ui_names.h"
 
 class Button;
 class ColorRect;

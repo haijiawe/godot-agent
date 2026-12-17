@@ -1,15 +1,15 @@
-#include "ui/agent_dock.h"
-#include "ui/agent_atmosphere_control.h"
-#include "ui/agent_composer_input.h"
-#include "ui/agent_dock_resize_handle.h"
-#include "ui/ui_detail.h"
-#include "ui/ui_theme_variants.h"
-#include "ui/ui_tokens.h"
-#include "ui/ui_names.h"
+#include "ui/dock/agent_dock.h"
+#include "ui/widgets/agent_atmosphere_control.h"
+#include "ui/widgets/agent_composer_input.h"
+#include "ui/widgets/agent_dock_resize_handle.h"
+#include "ui/shared/ui_detail.h"
+#include "ui/shared/ui_theme_variants.h"
+#include "ui/shared/ui_tokens.h"
+#include "ui/shared/ui_names.h"
 
 #ifdef TOOLS_ENABLED
 
-#include "ui/agent_atmosphere_control.h"
+#include "ui/widgets/agent_atmosphere_control.h"
 
 
 #include "agent_host.h"

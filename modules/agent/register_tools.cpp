@@ -47,7 +47,7 @@
 #include "task/task_tools.h"
 #include "theme/theme_tools.h"
 #include "tilemap/tilemap_tools.h"
-#include "ui/ui_layout.h"
+#include "ui/tools/ui_layout.h"
 #include "video/video_tools.h"
 #include "workspace/changes_tools.h"
 #include "workspace/code_service.h"

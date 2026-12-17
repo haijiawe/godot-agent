@@ -18,6 +18,8 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[1]
 
 ROOT_DIRS = {
+    # C++ UI package tree (shared / widgets / dock / chat / workbench / panels / tools).
+    "ui",
     "benchmarks",
     "dist",
     "docs",

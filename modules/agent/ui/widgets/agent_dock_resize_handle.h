@@ -1,8 +1,8 @@
 #pragma once
 
 #include "scene/gui/control.h"
-#include "ui/ui_detail.h"
-#include "ui/ui_names.h"
+#include "ui/shared/ui_detail.h"
+#include "ui/shared/ui_names.h"
 
 namespace agent {
 

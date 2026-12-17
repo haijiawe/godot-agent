@@ -1,7 +1,7 @@
-#include "ui/ui_detail.h"
-#include "ui/ui_tokens.h"
-#include "ui/ui_theme_variants.h"
-#include "ui/ui_names.h"
+#include "ui/shared/ui_detail.h"
+#include "ui/shared/ui_tokens.h"
+#include "ui/shared/ui_theme_variants.h"
+#include "ui/shared/ui_names.h"
 
 #ifdef TOOLS_ENABLED
 

@@ -17,6 +17,9 @@
 #include "core/templates/hash_set.h"
 #include "core/templates/vector.h"
 #include "scene/gui/container.h"
+#ifdef TOOLS_ENABLED
+#include "editor/settings/editor_settings.h"
+#endif
 #include "scene/main/node.h"
 
 namespace agent {
@@ -28,12 +31,42 @@ namespace ui_detail {
 //   p_update(node, item)      : refreshes an existing row in place.
 // Returns the number of rows created. Duplicate keys in p_items are not
 // supported (the second occurrence reuses the first row).
+// Hidden rollback switch: agent/ui/keyed_lists=false rebuilds every row from scratch
+// (the pre-keyed-list behaviour) without touching callers.
+inline bool keyed_lists_enabled() {
+#ifdef TOOLS_ENABLED
+	const EditorSettings *settings = EditorSettings::get_singleton();
+	if (settings != nullptr && settings->has_setting("agent/ui/keyed_lists")) {
+		return bool(settings->get_setting("agent/ui/keyed_lists"));
+	}
+#endif
+	return true;
+}
+
 template <typename T, typename KeyFn, typename CreateFn, typename UpdateFn>
 int reconcile_keyed_rows(Container *p_parent, const Vector<T> &p_items, KeyFn p_key_of, CreateFn p_create, UpdateFn p_update) {
 	if (p_parent == nullptr) {
 		return 0;
 	}
 	const StringName meta_key = "ui_list_key";
+	if (!keyed_lists_enabled()) {
+		for (int i = p_parent->get_child_count() - 1; i >= 0; i--) {
+			Node *child = p_parent->get_child(i);
+			p_parent->remove_child(child);
+			child->queue_free();
+		}
+		int rebuilt = 0;
+		for (int i = 0; i < p_items.size(); i++) {
+			Node *node = p_create(p_items[i]);
+			if (node == nullptr) {
+				continue;
+			}
+			node->set_meta(meta_key, p_key_of(p_items[i]));
+			p_parent->add_child(node);
+			rebuilt++;
+		}
+		return rebuilt;
+	}
 	Vector<String> keys;
 	keys.resize(p_items.size());
 	HashSet<String> wanted;

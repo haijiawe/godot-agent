@@ -54,7 +54,7 @@
 #include "editor/script/script_editor_plugin.h"
 #include "editor/settings/editor_settings.h"
 #include "editor/editor_undo_redo_manager.h"
-#include "ui/agent_dock.h"
+#include "ui/dock/agent_dock.h"
 #endif
 
 namespace agent {

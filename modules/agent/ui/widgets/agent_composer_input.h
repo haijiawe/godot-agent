@@ -2,7 +2,7 @@
 
 #include "core/object/object.h"
 #include "scene/gui/text_edit.h"
-#include "ui/ui_names.h"
+#include "ui/shared/ui_names.h"
 
 namespace agent {
 

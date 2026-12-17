@@ -10,7 +10,7 @@ thread = "main"
 undo = true
 dry_run = true
 editor_only = true
-header = "ui/ui_layout.h"
+header = "ui/tools/ui_layout.h"
 impl = "tool_ui_layout"
 
 [[tool.params]]

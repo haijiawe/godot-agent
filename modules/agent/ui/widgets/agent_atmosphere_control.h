@@ -2,7 +2,7 @@
 
 #include "core/math/color.h"
 #include "core/object/callable_mp.h"
-#include "ui/ui_names.h"
+#include "ui/shared/ui_names.h"
 #include "core/templates/vector.h"
 #include "scene/gui/control.h"
 
