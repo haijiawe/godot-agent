@@ -295,18 +295,21 @@ func _phase_one(host) -> void:
 	var tray_tabs := await _wait_for_workbench_tabs()
 	_check(tray_tabs != null, "tray_tabs")
 	if tray_tabs != null:
-		var tray_tab := tray_tabs.find_child("Approvals", true, false) as Control
-		var tray_list := tray_tabs.find_child("ApprovalsList", true, false) as ItemList
-		var tray_status := tray_tabs.find_child("ApprovalsStatus", true, false) as Label
-		var tray_allow_button := tray_tabs.find_child("ApprovalsAllow", true, false) as Button
-		var tray_reject_button := tray_tabs.find_child("ApprovalsReject", true, false) as Button
-		var tray_open_button := tray_tabs.find_child("ApprovalsOpen", true, false) as Button
+		var tray_base := EditorInterface.get_base_control()
+		var tray_tab := tray_base.find_child("Approvals", true, false) as Control
+		var tray_list := tray_base.find_child("ApprovalsList", true, false) as ItemList
+		var tray_status := tray_base.find_child("ApprovalsStatus", true, false) as Label
+		var tray_allow_button := tray_base.find_child("ApprovalsAllow", true, false) as Button
+		var tray_reject_button := tray_base.find_child("ApprovalsReject", true, false) as Button
+		var tray_open_button := tray_base.find_child("ApprovalsOpen", true, false) as Button
 		_check(tray_tab != null and tray_list != null and tray_status != null
 				and tray_allow_button != null and tray_reject_button != null and tray_open_button != null,
 				"tray_controls")
 		if (tray_tab != null and tray_list != null and tray_status != null
 				and tray_allow_button != null and tray_reject_button != null and tray_open_button != null):
-			tray_tabs.current_tab = tray_tabs.get_tab_idx_from_control(tray_tab)
+			var tray_badge := tray_base.find_child("ChatTeamBadge", true, false) as Button
+			if tray_badge != null:
+				tray_badge.emit_signal("pressed")
 			for i in range(60):
 				await get_tree().process_frame
 			_check(tray_list.get_item_count() == 3, "tray_list_three", tray_list.get_item_count())

@@ -358,17 +358,17 @@ AgentDock::AgentDock() {
 
 	workbench_nav = memnew(GridContainer);
 	workbench_nav->set_name(kWorkbenchNav);
-	workbench_nav->set_columns(3);
+	workbench_nav->set_columns(2);
 	workbench_nav->set_h_size_flags(Control::SIZE_EXPAND_FILL);
 	workbench_nav->add_theme_constant_override("h_separation", 3);
 	workbench_nav->add_theme_constant_override("v_separation", 0);
 	nav_box->add_child(workbench_nav);
 
-	const char *nav_titles[] = { "Chat", "Approvals", "Diff" };
-	const char *nav_icons[] = { "Output", "StatusWarning", "Edit" };
+	const char *nav_titles[] = { "Chat", "Diff" };
+	const char *nav_icons[] = { "Output", "Edit" };
 	Ref<ButtonGroup> nav_group;
 	nav_group.instantiate();
-	for (int i = 0; i < 3; i++) {
+	for (int i = 0; i < 2; i++) {
 		Button *nav_button = memnew(Button);
 		nav_button->set_name("WorkbenchNavButton" + itos(i));
 		nav_button->set_text(TTR(nav_titles[i]));
@@ -2502,13 +2502,16 @@ AgentDock::AgentDock() {
 	agents_view->set_custom_minimum_size(Size2(0, 160));
 	team_content->add_child(agents_view);
 
-	// Approvals tab. This is the cross-chat inbox: a background chat can ask
-	// for a write without stealing the active conversation, and the user can
-	// approve, reject or open it from one place.
+	// Approval Inbox section: migrated from the hidden Approvals tab into the
+	// visible workbench drawer content (attached after workbench_content exists).
+	PanelContainer *approvals_card = memnew(PanelContainer);
+	approvals_card->set_name("WorkbenchApprovalsCard");
+	approvals_card->set_h_size_flags(Control::SIZE_EXPAND_FILL);
+	approvals_card->add_theme_style_override("panel", _agent_stylebox(kAgentPanel2, kAgentBorder, 8, 12, 1));
 	VBoxContainer *approvals_tab = memnew(VBoxContainer);
 	approvals_tab->set_name(kApprovals);
 	approvals_tab->set_theme_type_variation(ui_theme_variants::gap_variation(4));
-	tabs->add_child(approvals_tab);
+	approvals_card->add_child(approvals_tab);
 
 	approvals_tab->add_child(_make_page_header(
 			TTR("Approval Inbox"),
@@ -2675,8 +2678,7 @@ AgentDock::AgentDock() {
 	// Node names stay stable for tests and code, while user-visible titles go
 	// through the editor translation domain (English msgid + zh_Hans.po).
 	tabs->set_tab_title(0, TTR("Chat"));
-	tabs->set_tab_title(1, TTR("Approvals"));
-	tabs->set_tab_title(2, TTR("Review"));
+	tabs->set_tab_title(1, TTR("Review"));
 
 	review_banner = memnew(PanelContainer);
 	review_banner->set_name(kReviewBanner);
@@ -3021,6 +3023,7 @@ AgentDock::AgentDock() {
 	workbench_content->add_child(activity_card);
 	workbench_content->add_child(problems_card);
 	workbench_content->add_child(resources_card);
+	workbench_content->add_child(approvals_card);
 
 	auto add_workbench_status = [](const String &p_name, bool p_expand, Control *p_parent) -> Label * {
 		Label *status = memnew(Label);

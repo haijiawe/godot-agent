@@ -423,7 +423,7 @@ func _run() -> void:
 	var tabs := _find_control(EditorInterface.get_base_control(), "WorkbenchTabs") as TabContainer
 	_check(tabs != null, "workbench_tabs_present")
 	if tabs != null:
-		var expected_titles := ["对话", "审批", "审阅"]
+		var expected_titles := ["对话", "审阅"]
 		var titles: Array = []
 		for i in range(tabs.get_tab_count()):
 			titles.append(tabs.get_tab_title(i))
