@@ -105,47 +105,28 @@ func _run() -> void:
 	var float_button := _find_control(base, "WorkbenchFloat") as Button
 	_check(float_button == null, "float_button_removed", float_button.text if float_button != null else "removed")
 
-	var tabs := _find_control(base, "WorkbenchTabs") as TabContainer
-	_check(tabs != null, "tabs_present")
-	if tabs == null:
-		_finish(2)
-		return
-	_check(not tabs.are_tabs_visible(), "tabs_bar_hidden")
-	var titles: Array = []
-	for i in range(tabs.get_tab_count()):
-		titles.append(tabs.get_tab_title(i))
-	_check(titles == EXPECTED_TITLES, "tabs_chinese_titles", titles)
-
-	var nav := _find_control(base, "WorkbenchNav") as GridContainer
-	_check(nav != null, "nav_present")
-	if nav == null:
-		_finish(2)
-		return
-	_check(nav.get_child_count() == 2, "nav_button_count", nav.get_child_count())
-	_check(nav.columns == 2, "nav_single_row", nav.columns)
-	_check(nav.size.y < 40.0, "nav_compact_height", nav.size)
-	var nav_chat := nav.get_child(0) as Button
-	var nav_team := nav.get_child(1) as Button
-	_check(nav_chat != null and nav_chat.button_pressed, "nav_starts_on_chat")
-	_check(tabs.current_tab == 0, "tabs_start_on_chat", tabs.current_tab)
-
-	if nav_team != null:
-		nav_team.emit_signal("pressed")
-	for i in range(4):
-		await get_tree().process_frame
-	_check(tabs.current_tab == 1, "nav_switches_team", tabs.current_tab)
-	_check(nav_team != null and nav_team.button_pressed, "nav_team_selected")
+	var tabs := _find_control(base, "WorkbenchTabs")
+	_check(tabs == null, "tabs_present")
+	var nav := _find_control(base, "WorkbenchNav")
+	_check(nav == null, "nav_present")
+	var chat_page := _find_control(base, "Chat") as Control
+	_check(chat_page != null and chat_page.visible, "tabs_chinese_titles")
 
 	var context_bar := _find_control(base, "WorkbenchContextBar")
 	var context_text := _find_control(base, "WorkbenchContextText") as Label
+	var team_badge := _find_control(base, "ChatTeamBadge") as Button
+	_check(team_badge != null, "team_badge_present")
+	_check(context_bar != null and not context_bar.visible, "team_context_bar_visible")
+	if team_badge != null:
+		team_badge.emit_signal("pressed")
+	for i in range(4):
+		await get_tree().process_frame
 	_check(context_bar != null and context_bar.visible, "team_context_bar_visible")
 	if context_bar != null:
 		_check(context_bar.size.x > 300.0, "team_context_bar_full_width", context_bar.size)
 	if context_text != null:
 		_check(context_text.text.find("最近对话") >= 0, "team_context_text_present", context_text.text)
 		_check(context_text.size.x > 200.0, "team_context_text_width", context_text.size)
-	var team_badge := _find_control(base, "ChatTeamBadge") as Button
-	_check(team_badge != null, "team_badge_present")
 
 	# G232 single right-dock scheme: no visible workspace tab strip or layout rail.
 	# The Agent dock is one conversation surface; secondary team data opens as
@@ -156,11 +137,12 @@ func _run() -> void:
 	_check(dock_rail == null, "single_scheme_no_dock_rail")
 	var dock_pages := _find_control(base, "AgentDockPageColumn") as Control
 	_check(dock_pages != null and dock_pages.visible, "single_scheme_page_column_visible")
-	if nav_chat != null:
-		nav_chat.emit_signal("pressed")
+	var workbench_back_first := _find_control(base, "WorkbenchBack") as Button
+	if workbench_back_first != null:
+		workbench_back_first.emit_signal("pressed")
 	for i in range(4):
 		await get_tree().process_frame
-	_check(tabs.current_tab == 0 and tabs.visible, "single_scheme_returns_chat", tabs.current_tab)
+	_check(chat_page != null and chat_page.visible and (context_bar == null or not context_bar.visible), "single_scheme_returns_chat")
 
 	var sidebar := _find_control(base, "ChatSidebar") as Control
 	_check(sidebar != null, "chat_sidebar_present")
@@ -263,12 +245,15 @@ func _run() -> void:
 		_check(team_overlay.visible and workbench_surface.visible, "g208_workbench_opens_as_drawer")
 		_check(team_drawer != null and team_drawer.size.x > 280.0 and team_drawer.size.y > 320.0,
 				"g232_team_drawer_size", team_drawer.size if team_drawer != null else "missing")
-		_check(tabs.visible and tabs.current_tab == 0, "g232_team_drawer_keeps_chat",
-				{"tabs": tabs.visible, "tab": tabs.current_tab})
+		_check(chat_page != null and chat_page.visible, "g232_team_drawer_keeps_chat",
+				{"chat": chat_page != null and chat_page.visible})
 		_check(team_drawer != null and team_scrim != null and
 				team_drawer.get_global_rect().position.x >= team_scrim.get_global_rect().position.x - 1.0 and
 				team_drawer.get_global_rect().size.x <= team_scrim.get_global_rect().size.x + 1.0,
-				"g232_team_drawer_inside_dock")
+				"g232_team_drawer_inside_dock",
+				{"drawer": team_drawer.get_global_rect() if team_drawer != null else "missing",
+				"scrim": team_scrim.get_global_rect() if team_scrim != null else "missing",
+				"min": team_drawer.get_combined_minimum_size() if team_drawer != null else "missing"})
 		var team_title := _find_control(workbench_surface, "WorkbenchTitle") as Label
 		_check(team_title != null and team_title.text == "团队", "g232_team_drawer_title",
 				team_title.text if team_title != null else "missing")
@@ -280,7 +265,7 @@ func _run() -> void:
 			for i in range(2):
 				await get_tree().process_frame
 			_check(not team_overlay.visible and not workbench_surface.visible and
-					tabs.visible and tabs.current_tab == 0,
+					chat_page != null and chat_page.visible,
 					"g208_workbench_back_returns_to_chat")
 		header_more.get_popup().id_pressed.emit(2)
 		for i in range(4):
@@ -293,10 +278,9 @@ func _run() -> void:
 			team_scrim.emit_signal("gui_input", scrim_click)
 		for i in range(4):
 			await get_tree().process_frame
-		_check(not team_overlay.visible and not workbench_surface.visible and tabs.visible,
+		_check(not team_overlay.visible and not workbench_surface.visible and chat_page != null and chat_page.visible,
 				"g232_team_scrim_closes")
-	var nav_panel := _find_control(base, "WorkbenchNavPanel") as Control
-	_check(nav_panel != null and not nav_panel.visible, "g199_nav_visual_hidden")
+	_check(_find_control(base, "WorkbenchNavPanel") == null and nav == null, "g199_nav_visual_hidden")
 	var sidebar_probe := _find_control(base, "ChatSidebar") as Control
 	_check(sidebar_probe != null and not sidebar_probe.visible, "g199_history_starts_hidden")
 	var history_overlay := _find_control(base, "ChatHistoryOverlay") as Control
@@ -477,8 +461,8 @@ func _run() -> void:
 		changes_review.pressed.emit()
 		for i in range(2):
 			await get_tree().process_frame
-		_check(tabs.current_tab == 0 and not chat_status.text.strip_edges().is_empty(),
-				"g232_changes_review_keeps_chat", {"tab": tabs.current_tab, "status": chat_status.text})
+		_check(chat_page != null and chat_page.visible and not chat_status.text.strip_edges().is_empty(),
+				"g232_changes_review_keeps_chat", {"status": chat_status.text})
 	var empty_grid := _find_control(base, "ChatEmptyGrid") as GridContainer
 	_check(empty_grid != null and empty_grid.get_child_count() == 4, "chat_empty_capability_cards",
 			empty_grid.get_child_count() if empty_grid != null else "missing")
@@ -497,7 +481,9 @@ func _run() -> void:
 			print("G166_HEADER_MISSING=", key)
 	_check(headers_ok, "page_headers_present", PAGE_KEYS)
 
-	tabs.current_tab = 1
+	var team_open_probe := _find_control(base, "ChatTeamBadge") as Button
+	if team_open_probe != null:
+		team_open_probe.emit_signal("pressed")
 	for i in range(24):
 		await get_tree().process_frame
 	var cards := _find_control(base, "AgentsRosterCards") as GridContainer
@@ -522,7 +508,9 @@ func _run() -> void:
 
 	# Screenshots are taken only in headful runs. Chat first; team second so the
 	# evidence has both the conversation empty state and the roster layout.
-	tabs.current_tab = 0
+	var team_close_probe := _find_control(base, "WorkbenchBack") as Button
+	if team_close_probe != null:
+		team_close_probe.emit_signal("pressed")
 	for i in range(26):
 		await get_tree().process_frame
 	var body_scroll := _find_control(base, "ChatBodyScroll") as ScrollContainer
@@ -540,7 +528,7 @@ func _run() -> void:
 	var shell_box := _find_control(base, "ChatShell") as Control
 	var tab_box := _find_control(base, "Chat") as Control
 	var main_box := _find_control(base, "ChatMain") as Control
-	print("G166_CHATBOX tabs=", tabs.size, " tab=", tab_box.size if tab_box != null else "missing",
+	print("G166_CHATBOX tabs=", dock_pages.size if dock_pages != null else "missing", " tab=", tab_box.size if tab_box != null else "missing",
 			" shell=", shell_box.size if shell_box != null else "missing",
 			" main=", main_box.size if main_box != null else "missing",
 			" sidebar=", sidebar.size if sidebar != null else "missing")
@@ -559,7 +547,7 @@ func _run() -> void:
 		var chat_overflow := chat_content != null and chat_content.size.y > body_scroll.size.y + 1.0
 		_check(not chat_overflow or chat_bar.max_value > chat_bar.page + 1.0, "chat_body_scrolls",
 				{"max": chat_bar.max_value, "page": chat_bar.page, "overflow": chat_overflow})
-		var visible_rect := tabs.get_global_rect()
+		var visible_rect := (dock_pages if dock_pages != null else base).get_global_rect()
 		var composer_rect := composer_box.get_global_rect()
 		_check(composer_rect.position.y >= visible_rect.position.y - 1.0
 				and composer_rect.end.y <= visible_rect.end.y + 2.0,
@@ -578,8 +566,8 @@ func _run() -> void:
 			view_output.pressed.emit()
 			for i in range(3):
 				await get_tree().process_frame
-			_check(tabs.current_tab == 0 and not chat_status.text.strip_edges().is_empty(),
-					"g233_view_output_opens_editor", {"tab": tabs.current_tab, "status": chat_status.text})
+			_check(chat_page != null and chat_page.visible and not chat_status.text.strip_edges().is_empty(),
+					"g233_view_output_opens_editor", {"status": chat_status.text})
 		if status_bar != null:
 			var status_rect := status_bar.get_global_rect()
 			_check(status_rect.position.y >= composer_rect.end.y - 1.0,
@@ -587,7 +575,9 @@ func _run() -> void:
 
 	_save_shot("--g166-shot-chat=", "shot_chat_saved")
 
-	tabs.current_tab = 1
+	var review_open_probe := _find_control(base, "ChatTeamBadge") as Button
+	if review_open_probe != null:
+		review_open_probe.emit_signal("pressed")
 	for i in range(8):
 		await get_tree().process_frame
 	var review_list := _find_control(base, "ReviewFiles") as ItemList
@@ -652,11 +642,11 @@ func _run() -> void:
 	_check(dock != null and dock.get("side_locked") == true, "dock_side_locked")
 	_check(dock != null and dock.call("is_dock_slot_allowed", 1) == false, "dock_left_slot_blocked")
 	_check(dock != null and dock.call("is_dock_slot_allowed", 4) == true, "dock_right_slot_allowed")
-	_check(base.get_window() == tabs.get_window(), "dock_same_window")
+	_check(chat_page != null and base.get_window() == chat_page.get_window(), "dock_same_window")
 	var base_rect := base.get_global_rect()
-	var tabs_rect := tabs.get_global_rect()
-	_check(tabs_rect.get_center().x > base_rect.get_center().x, "dock_on_right_side",
-			{"dock_center": tabs_rect.get_center().x, "editor_center": base_rect.get_center().x})
+	var chat_rect := chat_page.get_global_rect() if chat_page != null else base_rect
+	_check(chat_rect.get_center().x > base_rect.get_center().x, "dock_on_right_side",
+			{"dock_center": chat_rect.get_center().x, "editor_center": base_rect.get_center().x})
 	var headless := DisplayServer.get_name() == "headless"
 	var dock_handle := _find_control(base, "AgentDockResizeHandle") as Control
 	_check(dock_handle != null and dock_handle.is_visible_in_tree() and dock_handle.size.x >= 4.0,

@@ -298,9 +298,6 @@ func _run_review_diff(host: Object, endpoint: String) -> void:
 	_review_diff_check(parsed.find("G200 review diff line") >= 0, "ui_diff_text", parsed)
 	_review_diff_check(selected.get_text().find("+1") >= 0, "ui_selected_counts", selected.get_text())
 
-	var tabs := root.find_child("WorkbenchTabs", true, false) as TabContainer
-	if tabs != null:
-		tabs.current_tab = 0
 	for i in range(8):
 		await get_tree().process_frame
 	var changes_bar := root.find_child("ChatChangesBar", true, false) as Control
@@ -318,16 +315,18 @@ func _run_review_diff(host: Object, endpoint: String) -> void:
 
 	var staged_shot := _cmdline_value("--g222-shot=")
 	if not staged_shot.is_empty():
-		if tabs != null:
-			tabs.current_tab = 2
+		var staged_badge := root.find_child("ChatTeamBadge", true, false) as Button
+		if staged_badge != null:
+			staged_badge.pressed.emit()
 		for i in range(12):
 			await get_tree().process_frame
 		var staged_image := get_viewport().get_texture().get_image()
 		var staged_error := staged_image.save_png(staged_shot)
 		_review_diff_check(staged_error == OK, "staged_shot_saved", staged_error)
 		print("G222_SHOT=", staged_shot)
-		if tabs != null:
-			tabs.current_tab = 0
+		var staged_back := root.find_child("WorkbenchBack", true, false) as Button
+		if staged_back != null:
+			staged_back.pressed.emit()
 		for i in range(4):
 			await get_tree().process_frame
 
@@ -347,14 +346,20 @@ func _run_review_diff(host: Object, endpoint: String) -> void:
 
 	var shot := _cmdline_value("--g200-shot=")
 	if not shot.is_empty():
-		if tabs != null:
-			tabs.current_tab = 2
+		var shot_badge := root.find_child("ChatTeamBadge", true, false) as Button
+		if shot_badge != null:
+			shot_badge.pressed.emit()
 		for i in range(12):
 			await get_tree().process_frame
 		var image := get_viewport().get_texture().get_image()
 		var error := image.save_png(shot)
 		_review_diff_check(error == OK, "shot_saved", error)
 		print("G200_SHOT=", shot)
+		var shot_back := root.find_child("WorkbenchBack", true, false) as Button
+		if shot_back != null:
+			shot_back.pressed.emit()
+		for i in range(4):
+			await get_tree().process_frame
 
 	var revert_flag := _cmdline_value("--g207-revert=")
 	var ask_button := root.find_child("ReviewAsk", true, false) as Button
@@ -366,9 +371,9 @@ func _run_review_diff(host: Object, endpoint: String) -> void:
 		for i in range(4):
 			await get_tree().process_frame
 		var ask_input := root.find_child("ChatInput", true, false) as TextEdit
-		var ask_tabs := root.find_child("WorkbenchTabs", true, false) as TabContainer
+		var ask_surface := root.find_child("WorkbenchSurface", true, false) as Control
 		_review_diff_check(ask_input != null and ask_input.text.find("main.gd") >= 0
-				and ask_tabs != null and ask_tabs.current_tab == 0,
+				and (ask_surface == null or not ask_surface.visible),
 				"review_ask_prefills_prompt", ask_input.text if ask_input != null else "missing")
 
 	if revert_flag.is_empty():
@@ -870,9 +875,6 @@ func _run_tool_group(host: Object, endpoint: String) -> void:
 		var refresh := root.find_child("GameContextRefresh", true, false) as Button
 		if refresh != null:
 			refresh.pressed.emit()
-		var tabs := root.find_child("WorkbenchTabs", true, false) as TabContainer
-		if tabs != null:
-			tabs.current_tab = 0
 		var toggle_again := root.find_child("ToolGroupToggle", true, false) as Button
 		if toggle_again != null and toggle_again.get_text() == "收起":
 			toggle_again.pressed.emit()

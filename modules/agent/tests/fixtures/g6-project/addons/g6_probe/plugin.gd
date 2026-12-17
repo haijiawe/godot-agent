@@ -74,22 +74,19 @@ func _run() -> void:
 		return
 
 	var base := EditorInterface.get_base_control()
-	var tabs: TabContainer = null
+	var page: Control = null
 	for i in range(600):
-		tabs = base.find_child("WorkbenchTabs", true, false) as TabContainer
-		if tabs != null:
+		page = base.find_child("Chat", true, false) as Control
+		if page != null:
 			break
 		await get_tree().process_frame
-	_check(tabs != null, "tabs_present")
-	if tabs == null:
+	_check(page != null, "tabs_present")
+	if page == null:
 		_finish(3)
 		return
 
-	var names := []
-	for i in range(tabs.get_tab_count()):
-		names.append(String(tabs.get_child(i).name))
-	_check(names == ["Chat", "Diff"], "tabs_eight", names)
-	_check(not tabs.are_tabs_visible(), "tabs_hidden", tabs.are_tabs_visible())
+	_check(base.find_child("WorkbenchTabs", true, false) == null and
+			base.find_child("WorkbenchNav", true, false) == null, "tabs_eight")
 
 	var chat_input := _find_control(base, "ChatInput") as TextEdit
 	var chat_send := _find_control(base, "ChatSend") as Button
@@ -202,11 +199,10 @@ func _run() -> void:
 		for i in range(12):
 			await get_tree().process_frame
 		var status_text := chat_status.text if chat_status != null else ""
-		_check(tabs.current_tab == 0 and
-				(status_text.find("定位") >= 0 or status_text.find("Located") >= 0 or
-				 status_text.find("g6_written") >= 0),
+		_check(status_text.find("定位") >= 0 or status_text.find("Located") >= 0 or
+				status_text.find("g6_written") >= 0,
 				"chat_card_view_changes_opens",
-				{"tab": tabs.current_tab, "status": status_text})
+				{"status": status_text})
 
 	# Third real turn: a script open in the ScriptEditor has unsaved user edits.
 	# Agent read/write must use the editor buffer (not raw disk) and finish
@@ -427,6 +423,6 @@ func _run() -> void:
 	workbench_back.pressed.emit()
 	for i in range(5):
 		await get_tree().process_frame
-	_check(not workbench.visible and tabs.visible, "workbench_closed", {"workbench": workbench.visible, "tabs": tabs.visible})
+	_check(not workbench.visible and page != null and page.visible, "workbench_closed", {"workbench": workbench.visible, "chat": page != null and page.visible})
 
 	_finish(0 if failures.is_empty() else 1)

@@ -106,6 +106,13 @@ void AgentDock::_open_workbench() {
 	_close_chat_history();
 	team_overlay->set_visible(true);
 	workbench_surface->set_visible(true);
+	if (workbench_context_bar != nullptr) {
+		workbench_context_bar->set_visible(true);
+		Container *context_parent = Object::cast_to<Container>(workbench_context_bar->get_parent_control());
+		if (context_parent != nullptr) {
+			context_parent->notification(Container::NOTIFICATION_SORT_CHILDREN);
+		}
+	}
 	AgentHost *host = AgentHost::get_singleton();
 	if (host != nullptr) {
 		_update_workbench_surface(host, host->get_snapshot(), host->get_snapshot().get("task", Variant()));
@@ -121,6 +128,9 @@ void AgentDock::_close_workbench() {
 		return;
 	}
 	workbench_surface->set_visible(false);
+	if (workbench_context_bar != nullptr) {
+		workbench_context_bar->set_visible(false);
+	}
 	if (team_overlay != nullptr) {
 		team_overlay->set_visible(false);
 	}
@@ -1324,9 +1334,6 @@ void AgentDock::_open_selected_approval() {
 	}
 	last_chat_list_signature = String();
 	_render_chat(host);
-	if (tabs != nullptr) {
-		tabs->set_current_tab(0);
-	}
 }
 
 

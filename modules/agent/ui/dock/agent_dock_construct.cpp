@@ -56,6 +56,7 @@
 #include "scene/gui/check_button.h"
 #include "scene/gui/color_rect.h"
 #include "scene/gui/dialogs.h"
+#include "scene/gui/flow_container.h"
 #include "scene/gui/grid_container.h"
 #include "scene/gui/item_list.h"
 #include "scene/gui/label.h"
@@ -333,64 +334,6 @@ AgentDock::AgentDock() {
 	dock_page_column->add_theme_constant_override("separation", 0);
 	dock_body->add_child(dock_page_column);
 
-	tabs = memnew(TabContainer);
-	tabs->set_name(kWorkbenchTabs);
-	tabs->set_v_size_flags(Control::SIZE_EXPAND_FILL);
-	tabs->set_h_size_flags(Control::SIZE_EXPAND_FILL);
-	tabs->set_tabs_visible(false);
-	tabs->connect("tab_changed", callable_mp(this, &AgentDock::_on_workbench_tab_changed));
-	dock_page_column->add_child(tabs);
-
-	// The stock TabContainer bar is fine for settings dialogs, not for an agent
-	// workspace. Keep the TabContainer as the stable node contract, hide its
-	// bar, and drive it from a compact two-row workspace switcher.
-	PanelContainer *nav_panel = memnew(PanelContainer);
-	nav_panel->set_name(kWorkbenchNavPanel);
-	Ref<StyleBoxFlat> nav_style = _agent_stylebox(kAgentBg, kAgentBorder, 0, 4, 0);
-	nav_style->set_border_width(SIDE_BOTTOM, 1);
-	nav_panel->add_theme_style_override("panel", nav_style);
-	box->add_child(nav_panel);
-	box->move_child(nav_panel, 1);
-
-	VBoxContainer *nav_box = memnew(VBoxContainer);
-	nav_box->set_theme_type_variation(ui_theme_variants::gap_variation(0));
-	nav_panel->add_child(nav_box);
-
-	workbench_nav = memnew(GridContainer);
-	workbench_nav->set_name(kWorkbenchNav);
-	workbench_nav->set_columns(2);
-	workbench_nav->set_h_size_flags(Control::SIZE_EXPAND_FILL);
-	workbench_nav->add_theme_constant_override("h_separation", 3);
-	workbench_nav->add_theme_constant_override("v_separation", 0);
-	nav_box->add_child(workbench_nav);
-
-	const char *nav_titles[] = { "Chat", "Diff" };
-	const char *nav_icons[] = { "Output", "Edit" };
-	Ref<ButtonGroup> nav_group;
-	nav_group.instantiate();
-	for (int i = 0; i < 2; i++) {
-		Button *nav_button = memnew(Button);
-		nav_button->set_name("WorkbenchNavButton" + itos(i));
-		nav_button->set_text(TTR(nav_titles[i]));
-		Ref<Texture2D> nav_icon = _editor_icon(nav_icons[i]);
-		if (nav_icon.is_valid()) {
-			nav_button->set_button_icon(nav_icon);
-		}
-		nav_button->set_toggle_mode(true);
-		nav_button->set_button_group(nav_group);
-		nav_button->set_focus_mode(Control::FOCUS_ALL);
-		nav_button->set_custom_minimum_size(Size2(0, 24));
-		nav_button->set_theme_type_variation(ui_theme_variants::font_size_variation(13));
-		nav_button->connect("pressed", callable_mp(this, &AgentDock::_select_workbench_tab).bind(i));
-		workbench_nav->add_child(nav_button);
-		workbench_nav_buttons.push_back(nav_button);
-	}
-	// Keep the hidden page TabContainer as a compatibility contract for deep
-	// links and remaining legacy pages, while the visible dock is one
-	// conversation surface.
-	nav_panel->set_visible(false);
-
-	_on_workbench_tab_changed(0);
 
 	// Non-chat pages get a one-line conversation ticker. The team page used to
 	// replace the entire conversation with roster cards; this keeps the last
@@ -430,7 +373,7 @@ AgentDock::AgentDock() {
 	context_action->set_custom_minimum_size(Size2(34, 0));
 	context_action->set_theme_type_variation(ui_theme_variants::font_size_variation(12));
 	context_action->set_tooltip_text(TTR("Back to Chat to see the full context"));
-	context_action->connect("pressed", callable_mp(this, &AgentDock::_select_workbench_tab).bind(0));
+	context_action->connect("pressed", callable_mp(this, &AgentDock::_close_workbench));
 	context_row->add_child(context_action);
 
 	// Chat tab: a compact session sidebar plus the conversation surface. The
@@ -438,7 +381,7 @@ AgentDock::AgentDock() {
 	VBoxContainer *chat_tab = memnew(VBoxContainer);
 	chat_tab->set_name(kChat);
 	chat_tab->set_theme_type_variation(ui_theme_variants::gap_variation(0));
-	tabs->add_child(chat_tab);
+	dock_page_column->add_child(chat_tab);
 
 	VBoxContainer *chat_shell = memnew(VBoxContainer);
 	chat_shell->set_name(kChatShell);
@@ -2668,17 +2611,17 @@ AgentDock::AgentDock() {
 	VBoxContainer *diff_tab = memnew(VBoxContainer);
 	diff_tab->set_name(kDiff);
 	diff_tab->set_theme_type_variation(ui_theme_variants::gap_variation(4));
-	tabs->add_child(diff_tab);
+	PanelContainer *review_card = memnew(PanelContainer);
+	review_card->set_name("WorkbenchReviewCard");
+	review_card->set_h_size_flags(Control::SIZE_EXPAND_FILL);
+	review_card->add_theme_style_override("panel", _agent_stylebox(kAgentPanel2, kAgentBorder, 8, 12, 1));
+	review_card->add_child(diff_tab);
 
 	diff_tab->add_child(_make_page_header(
 			TTR("Review Changes"),
 			TTR("Start with files written in this chat; paste a patch when you need precise control."),
 			"Diff"));
 
-	// Node names stay stable for tests and code, while user-visible titles go
-	// through the editor translation domain (English msgid + zh_Hans.po).
-	tabs->set_tab_title(0, TTR("Chat"));
-	tabs->set_tab_title(1, TTR("Review"));
 
 	review_banner = memnew(PanelContainer);
 	review_banner->set_name(kReviewBanner);
@@ -2850,7 +2793,7 @@ AgentDock::AgentDock() {
 	review_meta->set_theme_type_variation(ui_theme_variants::role_font_variation(true, 12));
 	review_right->add_child(review_meta);
 
-	HBoxContainer *review_actions = memnew(HBoxContainer);
+	HFlowContainer *review_actions = memnew(HFlowContainer);
 	review_actions->set_name(kReviewActions);
 	review_actions->set_theme_type_variation(ui_theme_variants::gap_variation(5));
 	diff_tab->add_child(review_actions);
@@ -2860,7 +2803,7 @@ AgentDock::AgentDock() {
 	review_back->set_text(TTR("Back to Chat"));
 	review_back->set_flat(true);
 	review_back->set_focus_mode(Control::FOCUS_ALL);
-	review_back->connect("pressed", callable_mp(this, &AgentDock::_select_workbench_tab).bind(0));
+	review_back->connect("pressed", callable_mp(this, &AgentDock::_close_workbench));
 	review_actions->add_child(review_back);
 
 	Control *review_actions_spacer = memnew(Control);
@@ -3024,6 +2967,7 @@ AgentDock::AgentDock() {
 	workbench_content->add_child(problems_card);
 	workbench_content->add_child(resources_card);
 	workbench_content->add_child(approvals_card);
+	workbench_content->add_child(review_card);
 
 	auto add_workbench_status = [](const String &p_name, bool p_expand, Control *p_parent) -> Label * {
 		Label *status = memnew(Label);

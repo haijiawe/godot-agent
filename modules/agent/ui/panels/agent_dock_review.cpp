@@ -820,9 +820,7 @@ void AgentDock::_ask_about_review_diff() {
 	const String prompt = path.is_empty()
 			? TTR("Explain the changes in the current review and point out the risks.")
 			: vformat(TTR("Explain the changes in %s and point out the risks."), path);
-	if (tabs != nullptr) {
-		tabs->set_current_tab(0);
-	}
+	_close_workbench();
 	_insert_composer_text(prompt);
 }
 

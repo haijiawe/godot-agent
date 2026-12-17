@@ -307,14 +307,8 @@ func _run() -> void:
 
 	var brand := _find_control(EditorInterface.get_base_control(), "AgentBrand") as Label
 	_check(brand != null and brand.text == "智能体", "workbench_brand_chinese")
-	var tabs := _find_control(EditorInterface.get_base_control(), "WorkbenchTabs") as TabContainer
-	_check(tabs != null, "workbench_tabs_present")
-	if tabs != null:
-		var expected_titles := ["对话", "审阅"]
-		var titles: Array = []
-		for i in range(tabs.get_tab_count()):
-			titles.append(tabs.get_tab_title(i))
-		_check(titles == expected_titles, "workbench_tabs_chinese", titles)
+	_check(_find_control(EditorInterface.get_base_control(), "WorkbenchTabs") == null and
+			_find_control(EditorInterface.get_base_control(), "WorkbenchNav") == null, "workbench_tabs_removed")
 	var phase := _find_control(EditorInterface.get_base_control(), "ChatPhase") as Label
 	_check(phase != null and phase.text == "空闲", "workbench_phase_chinese", phase.text if phase != null else "")
 	var roster_label := _find_control(EditorInterface.get_base_control(), "AgentsRoster") as Label

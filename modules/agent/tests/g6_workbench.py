@@ -397,7 +397,6 @@ def run(exe: Path, keep: bool, timeout: float, headful: bool = False, shot: str 
             "host_present",
             "tabs_present",
             "tabs_eight",
-            "tabs_hidden",
             "chat_controls",
             "chat_shell",
             "history_controls",

@@ -359,42 +359,6 @@ void AgentDock::_bind_methods() {
 	ClassDB::bind_method(D_METHOD("refresh", "snapshot"), &AgentDock::refresh);
 }
 
-void AgentDock::_select_workbench_tab(int p_index) {
-	if (tabs == nullptr || p_index < 0 || p_index >= tabs->get_tab_count()) {
-		return;
-	}
-	if (card_dialog != nullptr) {
-		card_dialog->hide();
-	}
-	_hide_artifact_preview();
-	_close_workbench();
-	tabs->set_current_tab(p_index);
-}
-
-void AgentDock::_on_workbench_tab_changed(int p_index) {
-	for (int i = 0; i < workbench_nav_buttons.size(); i++) {
-		Button *button = workbench_nav_buttons[i];
-		if (button != nullptr) {
-			button->set_pressed_no_signal(i == p_index);
-		}
-	}
-	if (workbench_context_bar != nullptr) {
-		workbench_context_bar->set_visible(p_index != 0);
-		if (p_index != 0) {
-			// The bar is hidden on the chat tab. Container layout skips hidden
-			// children and does not re-sort on show, so force one sort pass;
-			// otherwise the bar keeps its minimum width instead of filling the dock.
-			Container *parent_container = Object::cast_to<Container>(workbench_context_bar->get_parent_control());
-			if (parent_container != nullptr) {
-				parent_container->notification(Container::NOTIFICATION_SORT_CHILDREN);
-			}
-		}
-	}
-	if (p_index == 0) {
-		_refresh_game_context();
-	}
-}
-
 void AgentDock::_toggle_chat_history() {
 	if (history_overlay == nullptr || chat_sidebar_panel == nullptr) {
 		return;
@@ -404,7 +368,6 @@ void AgentDock::_toggle_chat_history() {
 		// History belongs to the conversation; reveal it where the user can see
 		// it instead of toggling an invisible strip behind another surface.
 		_close_workbench();
-		_select_workbench_tab(0);
 	}
 	history_overlay->set_visible(show);
 	chat_sidebar_panel->set_visible(show);
@@ -745,7 +708,7 @@ void AgentDock::refresh(const Dictionary &p_snapshot) {
 	// A streaming refresh only needs the transcript. Snapshotting the whole
 	// edited scene every 100 ms would cost more than the tokens it displays.
 	const bool streaming_refresh = String(llm_state.get("phase", "")) == "streaming";
-	if (!streaming_refresh && (tabs == nullptr || tabs->get_current_tab() == 0)) {
+	if (!streaming_refresh) {
 		_refresh_game_context();
 	}
 	const Array cards = host->llm_cards();

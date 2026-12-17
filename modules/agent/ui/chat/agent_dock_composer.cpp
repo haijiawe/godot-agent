@@ -1547,7 +1547,7 @@ void AgentDock::_drop_artifact(const Point2 &p_at_position, const Variant &p_dat
 	if (context.is_empty()) {
 		return;
 	}
-	_select_workbench_tab(0);
+	_close_workbench();
 	_add_composer_attachment(p_data, context);
 	if (chat_status != nullptr) {
 		chat_status->set_text(vformat(TTR("Added %d attachments; add your request and press Enter to send."),

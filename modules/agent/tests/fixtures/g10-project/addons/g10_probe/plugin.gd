@@ -75,14 +75,14 @@ func _run() -> void:
 		return
 
 	var base := EditorInterface.get_base_control()
-	var tabs: TabContainer = null
+	var page: Control = null
 	for i in range(600):
-		tabs = base.find_child("WorkbenchTabs", true, false) as TabContainer
-		if tabs != null:
+		page = base.find_child("Chat", true, false) as Control
+		if page != null:
 			break
 		await get_tree().process_frame
-	_check(tabs != null, "tabs_present")
-	if tabs == null:
+	_check(page != null, "tabs_present")
+	if page == null:
 		_finish(3)
 		return
 	var task_status := base.find_child("WorkbenchTaskCardStatus", true, false) as Label

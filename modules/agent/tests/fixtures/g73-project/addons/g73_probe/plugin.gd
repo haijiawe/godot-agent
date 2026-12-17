@@ -68,12 +68,12 @@ func _wait_for_chat_phase(host, chat_id: String, target: String, frames: int = 6
 	return state
 
 
-func _wait_for_workbench_tabs(frames: int = 600) -> TabContainer:
+func _wait_for_workbench_tabs(frames: int = 600) -> Control:
 	var base := EditorInterface.get_base_control()
 	for i in range(frames):
-		var tabs := base.find_child("WorkbenchTabs", true, false) as TabContainer
-		if tabs != null:
-			return tabs
+		var page := base.find_child("Chat", true, false) as Control
+		if page != null:
+			return page
 		await get_tree().process_frame
 	return null
 
@@ -340,8 +340,8 @@ func _phase_one(host) -> void:
 				for i in range(10):
 					await get_tree().process_frame
 				_check(String(host.llm_chats().get("active_id", "")) == tray_open_id, "tray_open_switch", host.llm_chats())
-				_check(tray_tabs.current_tab == 0, "tray_open_tab", tray_tabs.current_tab)
-				var chat_allow := tray_tabs.find_child("ChatApprovalAllow", true, false) as Button
+				_check(tray_tabs != null and tray_tabs.visible, "tray_open_tab", tray_tabs != null and tray_tabs.visible)
+				var chat_allow := tray_base.find_child("ChatApprovalAllow", true, false) as Button
 				_check(chat_allow != null and chat_allow.is_visible_in_tree(), "tray_open_approval_row")
 				if chat_allow != null and chat_allow.is_visible_in_tree():
 					chat_allow.emit_signal("pressed")

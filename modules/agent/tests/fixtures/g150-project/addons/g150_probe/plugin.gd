@@ -292,14 +292,14 @@ func _run() -> void:
 	# 7. Workbench projection: the Agents tab lists the child and shows its
 	#    task/roles/result without turning it into a chat.
 	var base := EditorInterface.get_base_control()
-	var tabs: TabContainer = null
+	var page: Control = null
 	for i in range(120):
-		tabs = base.find_child("WorkbenchTabs", true, false) as TabContainer
-		if tabs != null:
+		page = base.find_child("Chat", true, false) as Control
+		if page != null:
 			break
 		await get_tree().process_frame
-	_check(tabs != null, "workbench_agents_tabs")
-	if tabs != null:
+	_check(page != null, "workbench_agents_tabs")
+	if page != null:
 		var agents_status := base.find_child("AgentsStatus", true, false) as Label
 		var agents_list := base.find_child("AgentsList", true, false) as ItemList
 		var agents_log := base.find_child("AgentsLog", true, false) as RichTextLabel

@@ -61,12 +61,9 @@ class AgentDock : public EditorDock {
 	Label *status_label = nullptr;
 	Label *tools_label = nullptr;
 
-	TabContainer *tabs = nullptr;
-	GridContainer *workbench_nav = nullptr;
-	Vector<Button *> workbench_nav_buttons;
-	// The right dock exposes one conversation surface. Legacy workspace pages
-	// stay in the hidden TabContainer for deep links and data contracts, while
-	// secondary Agent surfaces open as drawers over the conversation.
+	// The right dock exposes one conversation surface. Secondary Agent surfaces
+	// (team, activity, problems, resources, approvals, review) open as drawers
+	// over the conversation.
 	HBoxContainer *dock_body = nullptr;
 	VBoxContainer *dock_page_column = nullptr;
 	Button *chat_team_badge = nullptr;
@@ -544,8 +541,6 @@ private:
 	void _show_team_report();
 	void _decide_team_write(bool p_approve);
 	void _set_team_auto_resume(bool p_enabled);
-	void _select_workbench_tab(int p_index);
-	void _on_workbench_tab_changed(int p_index);
 	void _toggle_chat_history();
 	void _close_chat_history();
 	void _on_history_scrim_input(const Ref<InputEvent> &p_event);
