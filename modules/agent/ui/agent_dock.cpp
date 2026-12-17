@@ -1,4 +1,5 @@
 #include "ui/agent_dock.h"
+#include "ui/ui_names.h"
 
 #ifdef TOOLS_ENABLED
 
@@ -83,6 +84,8 @@
 #include "servers/display/display_server.h"
 
 namespace agent {
+
+using namespace ui_names;
 
 static bool _is_user_attachment_path(const String &p_path) {
 	const String ext = p_path.get_extension().to_lower();
@@ -1700,7 +1703,7 @@ static PanelContainer *_make_page_header(const String &p_title, const String &p_
 	panel->add_theme_style_override("panel", style);
 
 	VBoxContainer *box = memnew(VBoxContainer);
-	box->set_name("PageHeaderBody");
+	box->set_name(kPageHeaderBody);
 	box->add_theme_constant_override("separation", 2);
 	panel->add_child(box);
 
@@ -2141,7 +2144,7 @@ protected:
 
 public:
 	AgentAtmosphere() {
-		set_name("AgentAtmosphere");
+		set_name(kAgentAtmosphere);
 		set_mouse_filter(Control::MOUSE_FILTER_IGNORE);
 		set_clip_contents(true);
 		set_process(true);
@@ -4222,7 +4225,7 @@ void AgentDock::_ensure_region_labels_overlay() {
 	}
 	Control *gui = editor->get_gui_base();
 	Control *overlay = memnew(Control);
-	overlay->set_name("AgentRegionLabelsOverlay");
+	overlay->set_name(kAgentRegionLabelsOverlay);
 	overlay->set_mouse_filter(Control::MOUSE_FILTER_IGNORE);
 	overlay->set_z_index(50);
 	gui->add_child(overlay);
@@ -4422,7 +4425,7 @@ void AgentDock::_update_region_labels() {
 }
 
 AgentDock::AgentDock() {
-	set_name("Agent");
+	set_name(kAgent);
 	set_title(TTR("Agent"));
 	// The dock follows the editor language. Text is authored as English
 	// msgids with TTR(), and Godot re-translates labels when the locale changes.
@@ -4449,12 +4452,12 @@ AgentDock::AgentDock() {
 	// drop and history overlays that are added later, so opening those layers
 	// never leaves particles floating on top of their controls.
 	MarginContainer *content_root = memnew(MarginContainer);
-	content_root->set_name("AgentContentRoot");
+	content_root->set_name(kAgentContentRoot);
 	add_child(content_root);
 	content_root->add_child(box);
 
 	header_panel = memnew(PanelContainer);
-	header_panel->set_name("AgentHeader");
+	header_panel->set_name(kAgentHeader);
 	Ref<StyleBoxFlat> header_style = _agent_stylebox(kAgentPanel, kAgentBorder, 0, 0, 0);
 	header_style->set_border_width(SIDE_BOTTOM, 1);
 	header_style->set_border_color(kAgentBorder);
@@ -4467,7 +4470,7 @@ AgentDock::AgentDock() {
 	header_panel->add_child(header_row);
 
 	history_button = memnew(Button);
-	history_button->set_name("ChatHistoryButton");
+	history_button->set_name(kChatHistoryButton);
 	history_button->set_text(String::utf8("☰"));
 	history_button->set_flat(true);
 	history_button->set_focus_mode(Control::FOCUS_ALL);
@@ -4478,7 +4481,7 @@ AgentDock::AgentDock() {
 	header_row->add_child(history_button);
 
 	new_chat_button = memnew(Button);
-	new_chat_button->set_name("ChatNewButton");
+	new_chat_button->set_name(kChatNewButton);
 	new_chat_button->set_text(String::utf8("＋"));
 	new_chat_button->set_flat(true);
 	new_chat_button->set_focus_mode(Control::FOCUS_ALL);
@@ -4498,7 +4501,7 @@ AgentDock::AgentDock() {
 	title_box->add_child(title_line);
 
 	session_title_label = memnew(Label);
-	session_title_label->set_name("ChatSessionTitle");
+	session_title_label->set_name(kChatSessionTitle);
 	session_title_label->set_text(TTR("New Chat"));
 	// A shrunken Label reports almost no minimum width once ellipsis is enabled,
 	// so the title was allocated 21 px and the overrun trimmer erased the text.
@@ -4515,7 +4518,7 @@ AgentDock::AgentDock() {
 	// A one-glance team status. It stays hidden until a team is active and
 	// intentionally sits on the session title line instead of consuming a row.
 	chat_team_badge = memnew(Button);
-	chat_team_badge->set_name("ChatTeamBadge");
+	chat_team_badge->set_name(kChatTeamBadge);
 	chat_team_badge->set_text(TTR("Team -"));
 	chat_team_badge->set_flat(true);
 	chat_team_badge->set_focus_mode(Control::FOCUS_NONE);
@@ -4533,7 +4536,7 @@ AgentDock::AgentDock() {
 	title_line->add_child(chat_team_badge);
 
 	status_label = memnew(Label);
-	status_label->set_name("AgentStatus");
+	status_label->set_name(kAgentStatus);
 	status_label->set_text(TTR("Agent host initializing..."));
 	status_label->set_autowrap_mode(TextServer::AUTOWRAP_OFF);
 	status_label->set_text_overrun_behavior(TextServer::OVERRUN_TRIM_ELLIPSIS);
@@ -4552,7 +4555,7 @@ AgentDock::AgentDock() {
 	// number of files this conversation has touched. It is deliberately quiet;
 	// the title and the running state stay the primary scan targets.
 	session_meta_label = memnew(Label);
-	session_meta_label->set_name("ChatSessionMeta");
+	session_meta_label->set_name(kChatSessionMeta);
 	session_meta_label->set_text(TTR("No scene open | No changes"));
 	session_meta_label->set_clip_text(true);
 	session_meta_label->set_text_overrun_behavior(TextServer::OVERRUN_TRIM_ELLIPSIS);
@@ -4570,7 +4573,7 @@ AgentDock::AgentDock() {
 	// Keep the old brand/tool labels for compatibility with layout probes and
 	// existing status refreshes, but do not spend header space on them.
 	Label *brand = memnew(Label);
-	brand->set_name("AgentBrand");
+	brand->set_name(kAgentBrand);
 	brand->set_text(TTR("Agent"));
 	brand->add_theme_font_size_override("font_size", 16);
 	brand->add_theme_color_override("font_color", kAgentText);
@@ -4578,13 +4581,13 @@ AgentDock::AgentDock() {
 	header_row->add_child(brand);
 
 	Label *brand_kicker = memnew(Label);
-	brand_kicker->set_name("AgentKicker");
+	brand_kicker->set_name(kAgentKicker);
 	brand_kicker->set_text(TTR("Game Development"));
 	brand_kicker->set_visible(false);
 	header_row->add_child(brand_kicker);
 
 	tools_label = memnew(Label);
-	tools_label->set_name("AgentTools");
+	tools_label->set_name(kAgentTools);
 	tools_label->set_text(String::utf8("—"));
 	tools_label->set_visible(false);
 	header_row->add_child(tools_label);
@@ -4601,7 +4604,7 @@ AgentDock::AgentDock() {
 	chat_jobs_button = nullptr;
 
 	region_labels_toggle = memnew(Button);
-	region_labels_toggle->set_name("RegionLabelsToggle");
+	region_labels_toggle->set_name(kRegionLabelsToggle);
 	region_labels_toggle->set_text(TTR("Labels"));
 	region_labels_toggle->set_flat(true);
 	region_labels_toggle->set_toggle_mode(true);
@@ -4613,7 +4616,7 @@ AgentDock::AgentDock() {
 	header_meta->add_child(region_labels_toggle);
 
 	header_settings = memnew(Button);
-	header_settings->set_name("AgentHeaderSettings");
+	header_settings->set_name(kAgentHeaderSettings);
 	header_settings->set_text(String::utf8("⚙"));
 	header_settings->set_flat(true);
 	header_settings->set_focus_mode(Control::FOCUS_ALL);
@@ -4624,7 +4627,7 @@ AgentDock::AgentDock() {
 	header_meta->add_child(header_settings);
 
 	header_more = memnew(MenuButton);
-	header_more->set_name("AgentHeaderMore");
+	header_more->set_name(kAgentHeaderMore);
 	header_more->set_text(String::utf8("⋯"));
 	header_more->set_flat(true);
 	header_more->set_focus_mode(Control::FOCUS_ALL);
@@ -4632,7 +4635,7 @@ AgentDock::AgentDock() {
 	header_more->set_custom_minimum_size(Size2(24, 24));
 	header_more->add_theme_font_size_override("font_size", 15);
 	PopupMenu *header_popup = header_more->get_popup();
-	header_popup->set_name("AgentHeaderMorePopup");
+	header_popup->set_name(kAgentHeaderMorePopup);
 	header_popup->add_item(TTR("New Chat"), 0);
 	header_popup->add_item(TTR("Session History"), 1);
 	header_popup->add_separator();
@@ -4651,21 +4654,21 @@ AgentDock::AgentDock() {
 	// Single right-dock scheme: no workspace tab strip, no movable rail. The
 	// hidden WorkbenchNav below remains only for legacy deep links and probes.
 	dock_body = memnew(HBoxContainer);
-	dock_body->set_name("AgentDockBody");
+	dock_body->set_name(kAgentDockBody);
 	dock_body->set_h_size_flags(Control::SIZE_EXPAND_FILL);
 	dock_body->set_v_size_flags(Control::SIZE_EXPAND_FILL);
 	dock_body->add_theme_constant_override("separation", 0);
 	box->add_child(dock_body);
 
 	dock_page_column = memnew(VBoxContainer);
-	dock_page_column->set_name("AgentDockPageColumn");
+	dock_page_column->set_name(kAgentDockPageColumn);
 	dock_page_column->set_h_size_flags(Control::SIZE_EXPAND_FILL);
 	dock_page_column->set_v_size_flags(Control::SIZE_EXPAND_FILL);
 	dock_page_column->add_theme_constant_override("separation", 0);
 	dock_body->add_child(dock_page_column);
 
 	tabs = memnew(TabContainer);
-	tabs->set_name("WorkbenchTabs");
+	tabs->set_name(kWorkbenchTabs);
 	tabs->set_v_size_flags(Control::SIZE_EXPAND_FILL);
 	tabs->set_h_size_flags(Control::SIZE_EXPAND_FILL);
 	tabs->set_tabs_visible(false);
@@ -4676,7 +4679,7 @@ AgentDock::AgentDock() {
 	// workspace. Keep the TabContainer as the stable node contract, hide its
 	// bar, and drive it from a compact two-row workspace switcher.
 	PanelContainer *nav_panel = memnew(PanelContainer);
-	nav_panel->set_name("WorkbenchNavPanel");
+	nav_panel->set_name(kWorkbenchNavPanel);
 	Ref<StyleBoxFlat> nav_style = _agent_stylebox(kAgentBg, kAgentBorder, 0, 4, 0);
 	nav_style->set_border_width(SIDE_BOTTOM, 1);
 	nav_panel->add_theme_style_override("panel", nav_style);
@@ -4688,7 +4691,7 @@ AgentDock::AgentDock() {
 	nav_panel->add_child(nav_box);
 
 	workbench_nav = memnew(GridContainer);
-	workbench_nav->set_name("WorkbenchNav");
+	workbench_nav->set_name(kWorkbenchNav);
 	workbench_nav->set_columns(8);
 	workbench_nav->set_h_size_flags(Control::SIZE_EXPAND_FILL);
 	workbench_nav->add_theme_constant_override("h_separation", 3);
@@ -4726,7 +4729,7 @@ AgentDock::AgentDock() {
 	// replace the entire conversation with roster cards; this keeps the last
 	// exchange visible without stealing the page from the team.
 	workbench_context_bar = memnew(PanelContainer);
-	workbench_context_bar->set_name("WorkbenchContextBar");
+	workbench_context_bar->set_name(kWorkbenchContextBar);
 	Ref<StyleBoxFlat> context_style = _agent_stylebox(kAgentPanel2, kAgentBorder, 0, 4, 0);
 	context_style->set_border_width(SIDE_BOTTOM, 1);
 	workbench_context_bar->add_theme_style_override("panel", context_style);
@@ -4736,13 +4739,13 @@ AgentDock::AgentDock() {
 	dock_page_column->move_child(workbench_context_bar, 0);
 
 	HBoxContainer *context_row = memnew(HBoxContainer);
-	context_row->set_name("WorkbenchContextRow");
+	context_row->set_name(kWorkbenchContextRow);
 	context_row->set_h_size_flags(Control::SIZE_EXPAND_FILL);
 	context_row->add_theme_constant_override("separation", 4);
 	workbench_context_bar->add_child(context_row);
 
 	workbench_context_text = memnew(Label);
-	workbench_context_text->set_name("WorkbenchContextText");
+	workbench_context_text->set_name(kWorkbenchContextText);
 	workbench_context_text->set_text(TTR("Recent chat: no messages in this session yet."));
 	workbench_context_text->set_h_size_flags(Control::SIZE_EXPAND_FILL);
 	workbench_context_text->set_autowrap_mode(TextServer::AUTOWRAP_WORD_SMART);
@@ -4755,7 +4758,7 @@ AgentDock::AgentDock() {
 	context_row->add_child(workbench_context_text);
 
 	Button *context_action = memnew(Button);
-	context_action->set_name("WorkbenchContextAction");
+	context_action->set_name(kWorkbenchContextAction);
 	context_action->set_text(TTR("Chat"));
 	context_action->set_focus_mode(Control::FOCUS_ALL);
 	context_action->set_custom_minimum_size(Size2(34, 0));
@@ -4767,12 +4770,12 @@ AgentDock::AgentDock() {
 	// Chat tab: a compact session sidebar plus the conversation surface. The
 	// agent window should read as a workspace, not as a stack of form rows.
 	VBoxContainer *chat_tab = memnew(VBoxContainer);
-	chat_tab->set_name("Chat");
+	chat_tab->set_name(kChat);
 	chat_tab->add_theme_constant_override("separation", 0);
 	tabs->add_child(chat_tab);
 
 	VBoxContainer *chat_shell = memnew(VBoxContainer);
-	chat_shell->set_name("ChatShell");
+	chat_shell->set_name(kChatShell);
 	chat_shell->set_h_size_flags(Control::SIZE_EXPAND_FILL);
 	chat_shell->set_v_size_flags(Control::SIZE_EXPAND_FILL);
 	chat_shell->add_theme_constant_override("separation", 0);
@@ -4781,7 +4784,7 @@ AgentDock::AgentDock() {
 	// The session strip lives above the conversation instead of taking a fixed
 	// 150px column. The dock is usually narrow; the thread deserves the width.
 	chat_sidebar_panel = memnew(PanelContainer);
-	chat_sidebar_panel->set_name("ChatSidebar");
+	chat_sidebar_panel->set_name(kChatSidebar);
 	chat_sidebar_panel->set_custom_minimum_size(Size2(0, 0));
 	Ref<StyleBoxFlat> sidebar_style = _agent_stylebox(kAgentPanel, kAgentBorder, 0, 6, 0);
 	sidebar_style->set_border_width(SIDE_BOTTOM, 1);
@@ -4793,17 +4796,17 @@ AgentDock::AgentDock() {
 	chat_sidebar_panel->set_visible(false);
 
 	VBoxContainer *chat_sidebar = memnew(VBoxContainer);
-	chat_sidebar->set_name("ChatSidebarBox");
+	chat_sidebar->set_name(kChatSidebarBox);
 	chat_sidebar->add_theme_constant_override("separation", 4);
 	chat_sidebar_panel->add_child(chat_sidebar);
 
 	HBoxContainer *chat_session_row = memnew(HBoxContainer);
-	chat_session_row->set_name("ChatSessionTools");
+	chat_session_row->set_name(kChatSessionTools);
 	chat_session_row->add_theme_constant_override("separation", 4);
 	chat_sidebar->add_child(chat_session_row);
 
 	Label *sidebar_title = memnew(Label);
-	sidebar_title->set_name("ChatSessionStripTitle");
+	sidebar_title->set_name(kChatSessionStripTitle);
 	sidebar_title->set_text(TTR("Session History"));
 	sidebar_title->set_h_size_flags(Control::SIZE_EXPAND_FILL);
 	sidebar_title->add_theme_font_size_override("font_size", 14);
@@ -4811,7 +4814,7 @@ AgentDock::AgentDock() {
 	chat_session_row->add_child(sidebar_title);
 
 	Button *history_new = memnew(Button);
-	history_new->set_name("ChatHistoryNew");
+	history_new->set_name(kChatHistoryNew);
 	history_new->set_text(String::utf8("＋"));
 	history_new->set_flat(true);
 	history_new->set_focus_mode(Control::FOCUS_ALL);
@@ -4821,7 +4824,7 @@ AgentDock::AgentDock() {
 	chat_session_row->add_child(history_new);
 
 	chat_select = memnew(OptionButton);
-	chat_select->set_name("ChatSelect");
+	chat_select->set_name(kChatSelect);
 	chat_select->set_h_size_flags(Control::SIZE_EXPAND_FILL);
 	chat_select->set_fit_to_longest_item(false);
 	chat_select->set_clip_text(true);
@@ -4834,7 +4837,7 @@ AgentDock::AgentDock() {
 	chat_select->set_visible(false);
 
 	chat_search = memnew(LineEdit);
-	chat_search->set_name("ChatSearch");
+	chat_search->set_name(kChatSearch);
 	chat_search->set_placeholder(TTR("Search..."));
 	chat_search->set_custom_minimum_size(Size2(92, 0));
 	chat_search->set_tooltip_text(TTR("Filter sessions by title; the current session is always kept"));
@@ -4842,7 +4845,7 @@ AgentDock::AgentDock() {
 	chat_session_row->add_child(chat_search);
 
 	chat_rename = memnew(Button);
-	chat_rename->set_name("ChatRename");
+	chat_rename->set_name(kChatRename);
 	chat_rename->set_text(TTR("Rename"));
 	chat_rename->set_focus_mode(Control::FOCUS_ALL);
 	chat_rename->set_tooltip_text(TTR("Rename the current session"));
@@ -4850,7 +4853,7 @@ AgentDock::AgentDock() {
 	chat_session_row->add_child(chat_rename);
 
 	chat_delete = memnew(Button);
-	chat_delete->set_name("ChatDelete");
+	chat_delete->set_name(kChatDelete);
 	chat_delete->set_text(TTR("Delete"));
 	chat_delete->set_focus_mode(Control::FOCUS_ALL);
 	chat_delete->set_tooltip_text(TTR("Delete the current session; at least one session must remain"));
@@ -4858,7 +4861,7 @@ AgentDock::AgentDock() {
 	chat_session_row->add_child(chat_delete);
 
 	Button *history_close = memnew(Button);
-	history_close->set_name("ChatHistoryClose");
+	history_close->set_name(kChatHistoryClose);
 	history_close->set_text(String::utf8("×"));
 	history_close->set_flat(true);
 	history_close->set_focus_mode(Control::FOCUS_ALL);
@@ -4868,7 +4871,7 @@ AgentDock::AgentDock() {
 	chat_session_row->add_child(history_close);
 
 	HBoxContainer *history_actions_row = memnew(HBoxContainer);
-	history_actions_row->set_name("ChatHistoryActions");
+	history_actions_row->set_name(kChatHistoryActions);
 	history_actions_row->add_theme_constant_override("separation", 4);
 	chat_sidebar->add_child(history_actions_row);
 	chat_search->reparent(history_actions_row);
@@ -4878,7 +4881,7 @@ AgentDock::AgentDock() {
 	chat_delete->reparent(history_actions_row);
 
 	HBoxContainer *role_row = memnew(HBoxContainer);
-	role_row->set_name("ChatRoleRow");
+	role_row->set_name(kChatRoleRow);
 	role_row->add_theme_constant_override("separation", 4);
 	chat_sidebar->add_child(role_row);
 
@@ -4889,7 +4892,7 @@ AgentDock::AgentDock() {
 	role_row->add_child(role_label);
 
 	role_select = memnew(OptionButton);
-	role_select->set_name("ChatRoleSelect");
+	role_select->set_name(kChatRoleSelect);
 	role_select->set_h_size_flags(Control::SIZE_EXPAND_FILL);
 	role_select->set_fit_to_longest_item(false);
 	role_select->set_clip_text(true);
@@ -4898,7 +4901,7 @@ AgentDock::AgentDock() {
 	role_row->add_child(role_select);
 
 	roles_menu = memnew(MenuButton);
-	roles_menu->set_name("ChatRolesMenu");
+	roles_menu->set_name(kChatRolesMenu);
 	roles_menu->set_text(TTR("Multi-role"));
 	roles_menu->set_tooltip_text(TTR("Select multiple project roles for this chat; tool permissions are combined, and any role can deny"));
 	roles_menu->get_popup()->set_hide_on_checkable_item_selection(false);
@@ -4906,7 +4909,7 @@ AgentDock::AgentDock() {
 	role_row->add_child(roles_menu);
 
 	role_status = memnew(Label);
-	role_status->set_name("ChatRoleStatus");
+	role_status->set_name(kChatRoleStatus);
 	role_status->set_autowrap_mode(TextServer::AUTOWRAP_WORD_SMART);
 	role_status->add_theme_font_size_override("font_size", 12);
 	role_status->add_theme_color_override("font_color", kAgentMuted);
@@ -4916,13 +4919,13 @@ AgentDock::AgentDock() {
 	chat_sidebar->add_child(role_status);
 
 	history_scroll = memnew(ScrollContainer);
-	history_scroll->set_name("ChatHistoryScroll");
+	history_scroll->set_name(kChatHistoryScroll);
 	history_scroll->set_h_size_flags(Control::SIZE_EXPAND_FILL);
 	history_scroll->set_v_size_flags(Control::SIZE_EXPAND_FILL);
 	chat_sidebar->add_child(history_scroll);
 
 	history_list = memnew(VBoxContainer);
-	history_list->set_name("ChatHistoryList");
+	history_list->set_name(kChatHistoryList);
 	history_list->set_h_size_flags(Control::SIZE_EXPAND_FILL);
 	history_list->add_theme_constant_override("separation", 2);
 	history_scroll->add_child(history_list);
@@ -4931,12 +4934,12 @@ AgentDock::AgentDock() {
 	chat_sidebar->move_child(role_row, chat_sidebar->get_child_count() - 1);
 
 	HBoxContainer *history_footer = memnew(HBoxContainer);
-	history_footer->set_name("ChatHistoryFooter");
+	history_footer->set_name(kChatHistoryFooter);
 	history_footer->add_theme_constant_override("separation", 4);
 	chat_sidebar->add_child(history_footer);
 
 	history_clear_done = memnew(Button);
-	history_clear_done->set_name("ChatHistoryClearDone");
+	history_clear_done->set_name(kChatHistoryClearDone);
 	history_clear_done->set_text(TTR("Clear Finished"));
 	history_clear_done->set_flat(true);
 	history_clear_done->set_focus_mode(Control::FOCUS_ALL);
@@ -4947,32 +4950,32 @@ AgentDock::AgentDock() {
 	chat_sidebar->move_child(history_footer, chat_sidebar->get_child_count() - 1);
 
 	VBoxContainer *chat_main = memnew(VBoxContainer);
-	chat_main->set_name("ChatMain");
+	chat_main->set_name(kChatMain);
 	chat_main->set_h_size_flags(Control::SIZE_EXPAND_FILL);
 	chat_main->set_v_size_flags(Control::SIZE_EXPAND_FILL);
 	chat_main->add_theme_constant_override("separation", 6);
 	chat_shell->add_child(chat_main);
 
 	HBoxContainer *chat_header = memnew(HBoxContainer);
-	chat_header->set_name("ChatHeader");
+	chat_header->set_name(kChatHeader);
 	chat_header->add_theme_constant_override("separation", 5);
 	chat_main->add_child(chat_header);
 
 	PanelContainer *phase_panel = memnew(PanelContainer);
-	phase_panel->set_name("ChatPhaseBadge");
+	phase_panel->set_name(kChatPhaseBadge);
 	Ref<StyleBoxFlat> phase_style = _agent_stylebox(Color(0.10f, 0.16f, 0.24f), Color(0.24f, 0.40f, 0.62f), 4, 4, 1);
 	phase_panel->add_theme_style_override("panel", phase_style);
 	chat_header->add_child(phase_panel);
 
 	chat_phase = memnew(Label);
-	chat_phase->set_name("ChatPhase");
+	chat_phase->set_name(kChatPhase);
 	chat_phase->set_text(TTR("Idle"));
 	chat_phase->add_theme_font_size_override("font_size", 13);
 	chat_phase->add_theme_color_override("font_color", kAgentAccent);
 	phase_panel->add_child(chat_phase);
 
 	work_mode_badge = memnew(Label);
-	work_mode_badge->set_name("WorkModeBadge");
+	work_mode_badge->set_name(kWorkModeBadge);
 	work_mode_badge->set_text(TTR("Project Policy"));
 	work_mode_badge->add_theme_font_size_override("font_size", 12);
 	work_mode_badge->add_theme_color_override("font_color", kAgentMuted);
@@ -4984,7 +4987,7 @@ AgentDock::AgentDock() {
 	chat_header->add_child(header_spacer);
 
 	context_toggle = memnew(Button);
-	context_toggle->set_name("ContextToggle");
+	context_toggle->set_name(kContextToggle);
 	context_toggle->set_text(TTR("Context"));
 	context_toggle->set_focus_mode(Control::FOCUS_ALL);
 	context_toggle->set_tooltip_text(TTR("View token budget, truncation, and project snapshot for this request"));
@@ -4992,7 +4995,7 @@ AgentDock::AgentDock() {
 	chat_header->add_child(context_toggle);
 
 	chat_raw_toggle = memnew(Button);
-	chat_raw_toggle->set_name("ChatRawToggle");
+	chat_raw_toggle->set_name(kChatRawToggle);
 	chat_raw_toggle->set_text(TTR("Raw"));
 	chat_raw_toggle->set_focus_mode(Control::FOCUS_ALL);
 	chat_raw_toggle->set_tooltip_text(TTR("Switch between card view and the raw transcript"));
@@ -5007,7 +5010,7 @@ AgentDock::AgentDock() {
 	// click. One compact row, not a two-line form: scene, selection and script
 	// are the three pieces a gameplay programmer checks before asking.
 	game_context_bar = memnew(PanelContainer);
-	game_context_bar->set_name("GameContextBar");
+	game_context_bar->set_name(kGameContextBar);
 	game_context_bar->set_custom_minimum_size(Size2(0, 32));
 	Ref<StyleBoxFlat> game_context_style = _agent_stylebox(kAgentBg, kAgentBorder, 0, 4, 0);
 	game_context_style->set_border_width(SIDE_BOTTOM, 1);
@@ -5015,7 +5018,7 @@ AgentDock::AgentDock() {
 	chat_main->add_child(game_context_bar);
 
 	HBoxContainer *game_context_row = memnew(HBoxContainer);
-	game_context_row->set_name("GameContextRow");
+	game_context_row->set_name(kGameContextRow);
 	game_context_row->add_theme_constant_override("separation", 4);
 	game_context_row->set_h_size_flags(Control::SIZE_EXPAND_FILL);
 	game_context_bar->add_child(game_context_row);
@@ -5066,14 +5069,14 @@ AgentDock::AgentDock() {
 	add_context_remove(game_context_script_chip, "GameContextScriptRemove", 2);
 
 	game_context_add = memnew(MenuButton);
-	game_context_add->set_name("GameContextAdd");
+	game_context_add->set_name(kGameContextAdd);
 	game_context_add->set_text(String::utf8("+"));
 	game_context_add->set_flat(true);
 	game_context_add->set_focus_mode(Control::FOCUS_ALL);
 	game_context_add->set_custom_minimum_size(Size2(24, 24));
 	game_context_add->set_tooltip_text(TTR("Add or remove editor context"));
 	PopupMenu *context_add_popup = game_context_add->get_popup();
-	context_add_popup->set_name("GameContextAddPopup");
+	context_add_popup->set_name(kGameContextAddPopup);
 	context_add_popup->add_check_item(TTR("Scene"), 0);
 	context_add_popup->add_check_item(TTR("Selection"), 1);
 	context_add_popup->add_check_item(TTR("Script"), 2);
@@ -5085,7 +5088,7 @@ AgentDock::AgentDock() {
 	game_context_row->add_child(game_context_add);
 
 	game_context_refresh = memnew(Button);
-	game_context_refresh->set_name("GameContextRefresh");
+	game_context_refresh->set_name(kGameContextRefresh);
 	game_context_refresh->set_button_icon(_editor_icon("Reload"));
 	game_context_refresh->set_flat(true);
 	game_context_refresh->set_focus_mode(Control::FOCUS_ALL);
@@ -5097,13 +5100,13 @@ AgentDock::AgentDock() {
 	// Kept as a hidden backing label for the full context block copied into the
 	// composer; the chip values above are the only visible part.
 	game_context_detail = memnew(Label);
-	game_context_detail->set_name("GameContextDetail");
+	game_context_detail->set_name(kGameContextDetail);
 	game_context_detail->set_text(TTR("Selection - | Script -"));
 	game_context_detail->set_visible(false);
 	game_context_bar->add_child(game_context_detail);
 
 	game_context_attach = memnew(Button);
-	game_context_attach->set_name("GameContextAttach");
+	game_context_attach->set_name(kGameContextAttach);
 	game_context_attach->set_text(TTR("@ Context"));
 	game_context_attach->set_button_icon(_editor_icon("Forward"));
 	game_context_attach->set_custom_minimum_size(Size2(54, 0));
@@ -5120,20 +5123,20 @@ AgentDock::AgentDock() {
 	// pinned to the bottom. This keeps the primary input visible at any dock
 	// height and avoids a second nested scroll area around the cards.
 	chat_split = memnew(VSplitContainer);
-	chat_split->set_name("ChatSplit");
+	chat_split->set_name(kChatSplit);
 	chat_split->set_h_size_flags(Control::SIZE_EXPAND_FILL);
 	chat_split->set_v_size_flags(Control::SIZE_EXPAND_FILL);
 	chat_main->add_child(chat_split);
 
 	HBoxContainer *chat_scroll_row = memnew(HBoxContainer);
-	chat_scroll_row->set_name("ChatScrollRow");
+	chat_scroll_row->set_name(kChatScrollRow);
 	chat_scroll_row->set_h_size_flags(Control::SIZE_EXPAND_FILL);
 	chat_scroll_row->set_v_size_flags(Control::SIZE_EXPAND_FILL);
 	chat_scroll_row->add_theme_constant_override("separation", 0);
 	chat_split->add_child(chat_scroll_row);
 
 	chat_body_scroll = memnew(ScrollContainer);
-	chat_body_scroll->set_name("ChatBodyScroll");
+	chat_body_scroll->set_name(kChatBodyScroll);
 	chat_body_scroll->set_h_size_flags(Control::SIZE_EXPAND_FILL);
 	chat_body_scroll->set_v_size_flags(Control::SIZE_EXPAND_FILL);
 	chat_body_scroll->set_custom_minimum_size(Size2(0, 120));
@@ -5144,7 +5147,7 @@ AgentDock::AgentDock() {
 	// that jumps back without scrolling through the whole run. It stays hidden
 	// until a thread has more than one turn to navigate.
 	chat_turn_rail = memnew(VBoxContainer);
-	chat_turn_rail->set_name("ChatTurnRail");
+	chat_turn_rail->set_name(kChatTurnRail);
 	chat_turn_rail->set_h_size_flags(Control::SIZE_SHRINK_END);
 	chat_turn_rail->set_v_size_flags(Control::SIZE_EXPAND_FILL);
 	chat_turn_rail->set_custom_minimum_size(Size2(12, 0));
@@ -5160,20 +5163,20 @@ AgentDock::AgentDock() {
 	}
 
 	VBoxContainer *chat_body = memnew(VBoxContainer);
-	chat_body->set_name("ChatBody");
+	chat_body->set_name(kChatBody);
 	chat_body->set_h_size_flags(Control::SIZE_EXPAND_FILL);
 	chat_body->set_v_size_flags(Control::SIZE_EXPAND_FILL);
 	chat_body->add_theme_constant_override("separation", 6);
 	chat_body_scroll->add_child(chat_body);
 
 	context_panel = memnew(VBoxContainer);
-	context_panel->set_name("ContextPanel");
+	context_panel->set_name(kContextPanel);
 	context_panel->add_theme_constant_override("separation", 2);
 	context_panel->set_visible(false);
 	chat_body->add_child(context_panel);
 
 	context_status = memnew(Label);
-	context_status->set_name("ContextStatus");
+	context_status->set_name(kContextStatus);
 	context_status->set_text(TTR("Context has not been built yet."));
 	context_status->set_autowrap_mode(TextServer::AUTOWRAP_WORD_SMART);
 	context_status->add_theme_font_size_override("font_size", 14);
@@ -5181,7 +5184,7 @@ AgentDock::AgentDock() {
 	context_panel->add_child(context_status);
 
 	context_view = memnew(RichTextLabel);
-	context_view->set_name("ContextLog");
+	context_view->set_name(kContextLog);
 	context_view->set_custom_minimum_size(Size2(0, 120));
 	context_view->set_selection_enabled(true);
 	context_view->set_fit_content(true);
@@ -5192,7 +5195,7 @@ AgentDock::AgentDock() {
 	// First-run readiness is a task-level state, not a status-bar footnote.
 	// Keep one clear action here; the full provider form stays in Settings.
 	model_setup_banner = memnew(PanelContainer);
-	model_setup_banner->set_name("ModelSetupBanner");
+	model_setup_banner->set_name(kModelSetupBanner);
 	model_setup_banner->set_visible(false);
 	Ref<StyleBoxFlat> model_setup_style = _agent_stylebox(
 			_agent_tinted_surface(Color(0.85f, 0.65f, 0.32f), 0.05f),
@@ -5224,7 +5227,7 @@ AgentDock::AgentDock() {
 	model_setup_copy->add_child(model_setup_detail);
 
 	model_setup_action = memnew(Button);
-	model_setup_action->set_name("ModelSetupAction");
+	model_setup_action->set_name(kModelSetupAction);
 	model_setup_action->set_text(TTR("Configure Model"));
 	model_setup_action->set_focus_mode(Control::FOCUS_ALL);
 	model_setup_action->set_tooltip_text(TTR("Open provider settings; endpoint, model, and API key are required"));
@@ -5232,7 +5235,7 @@ AgentDock::AgentDock() {
 	model_setup_row->add_child(model_setup_action);
 
 	chat_empty = memnew(VBoxContainer);
-	chat_empty->set_name("ChatEmpty");
+	chat_empty->set_name(kChatEmpty);
 	chat_empty->set_h_size_flags(Control::SIZE_EXPAND_FILL);
 	chat_empty->set_v_size_flags(Control::SIZE_EXPAND_FILL);
 	chat_empty->set_alignment(BoxContainer::ALIGNMENT_CENTER);
@@ -5244,7 +5247,7 @@ AgentDock::AgentDock() {
 	// cards below each get their own semantic accent so the panel reads as a
 	// cockpit rather than a settings list.
 	PanelContainer *empty_badge = memnew(PanelContainer);
-	empty_badge->set_name("ChatEmptyBadge");
+	empty_badge->set_name(kChatEmptyBadge);
 	empty_badge->set_custom_minimum_size(Size2(56, 56));
 	empty_badge->set_h_size_flags(Control::SIZE_SHRINK_CENTER);
 	Ref<StyleBoxFlat> empty_badge_style = _agent_stylebox(
@@ -5288,7 +5291,7 @@ AgentDock::AgentDock() {
 	chat_empty->add_child(empty_examples);
 
 	GridContainer *empty_grid = memnew(GridContainer);
-	empty_grid->set_name("ChatEmptyGrid");
+	empty_grid->set_name(kChatEmptyGrid);
 	empty_grid->set_columns(2);
 	empty_grid->set_h_size_flags(Control::SIZE_EXPAND_FILL);
 	empty_grid->set_custom_minimum_size(Size2(0, 0));
@@ -5371,7 +5374,7 @@ AgentDock::AgentDock() {
 	}
 
 	chat_cards_margin = memnew(MarginContainer);
-	chat_cards_margin->set_name("ChatCardsMargin");
+	chat_cards_margin->set_name(kChatCardsMargin);
 	chat_cards_margin->set_h_size_flags(Control::SIZE_EXPAND_FILL);
 	chat_cards_margin->set_v_size_flags(Control::SIZE_EXPAND_FILL);
 	chat_cards_margin->add_theme_constant_override("margin_left", 14);
@@ -5385,7 +5388,7 @@ AgentDock::AgentDock() {
 	// one metadata line, then a framed image stage. It never replaces the
 	// conversation, and the splitter above it can be dragged for a larger view.
 	artifact_preview = memnew(PanelContainer);
-	artifact_preview->set_name("ArtifactPreviewPanel");
+	artifact_preview->set_name(kArtifactPreviewPanel);
 	artifact_preview->set_h_size_flags(Control::SIZE_EXPAND_FILL);
 	artifact_preview->set_v_size_flags(Control::SIZE_EXPAND_FILL);
 	artifact_preview->set_visible(false);
@@ -5407,7 +5410,7 @@ AgentDock::AgentDock() {
 	artifact_preview_head->add_child(artifact_preview_kind);
 
 	artifact_preview_title = memnew(Label);
-	artifact_preview_title->set_name("ArtifactPreviewTitle");
+	artifact_preview_title->set_name(kArtifactPreviewTitle);
 	artifact_preview_title->set_h_size_flags(Control::SIZE_EXPAND_FILL);
 	artifact_preview_title->set_clip_text(true);
 	artifact_preview_title->set_text_overrun_behavior(TextServer::OVERRUN_TRIM_ELLIPSIS);
@@ -5416,7 +5419,7 @@ AgentDock::AgentDock() {
 	artifact_preview_head->add_child(artifact_preview_title);
 
 	artifact_preview_reveal = memnew(Button);
-	artifact_preview_reveal->set_name("ArtifactPreviewReveal");
+	artifact_preview_reveal->set_name(kArtifactPreviewReveal);
 	artifact_preview_reveal->set_text(TTR("Reveal"));
 	artifact_preview_reveal->set_focus_mode(Control::FOCUS_ALL);
 	artifact_preview_reveal->set_flat(true);
@@ -5427,7 +5430,7 @@ AgentDock::AgentDock() {
 	artifact_preview_head->add_child(artifact_preview_reveal);
 
 	artifact_preview_expand = memnew(Button);
-	artifact_preview_expand->set_name("ArtifactPreviewExpand");
+	artifact_preview_expand->set_name(kArtifactPreviewExpand);
 	artifact_preview_expand->set_text(TTR("Expand"));
 	artifact_preview_expand->set_focus_mode(Control::FOCUS_ALL);
 	artifact_preview_expand->set_flat(true);
@@ -5438,7 +5441,7 @@ AgentDock::AgentDock() {
 	artifact_preview_head->add_child(artifact_preview_expand);
 
 	Button *artifact_preview_close = memnew(Button);
-	artifact_preview_close->set_name("ArtifactPreviewClose");
+	artifact_preview_close->set_name(kArtifactPreviewClose);
 	artifact_preview_close->set_text(TTR("Close"));
 	artifact_preview_close->set_focus_mode(Control::FOCUS_ALL);
 	artifact_preview_close->set_flat(true);
@@ -5448,7 +5451,7 @@ AgentDock::AgentDock() {
 	artifact_preview_head->add_child(artifact_preview_close);
 
 	artifact_preview_meta = memnew(Label);
-	artifact_preview_meta->set_name("ArtifactPreviewMeta");
+	artifact_preview_meta->set_name(kArtifactPreviewMeta);
 	artifact_preview_meta->set_clip_text(true);
 	artifact_preview_meta->set_text_overrun_behavior(TextServer::OVERRUN_TRIM_ELLIPSIS);
 	artifact_preview_meta->add_theme_font_size_override("font_size", 12);
@@ -5456,7 +5459,7 @@ AgentDock::AgentDock() {
 	artifact_preview_box->add_child(artifact_preview_meta);
 
 	artifact_preview_path = memnew(Label);
-	artifact_preview_path->set_name("ArtifactPreviewPath");
+	artifact_preview_path->set_name(kArtifactPreviewPath);
 	artifact_preview_path->set_visible(false);
 	artifact_preview_path->set_autowrap_mode(TextServer::AUTOWRAP_WORD_SMART);
 	artifact_preview_path->add_theme_font_size_override("font_size", 12);
@@ -5464,7 +5467,7 @@ AgentDock::AgentDock() {
 	artifact_preview_box->add_child(artifact_preview_path);
 
 	PanelContainer *artifact_preview_stage = memnew(PanelContainer);
-	artifact_preview_stage->set_name("ArtifactPreviewStage");
+	artifact_preview_stage->set_name(kArtifactPreviewStage);
 	artifact_preview_stage->set_h_size_flags(Control::SIZE_EXPAND_FILL);
 	artifact_preview_stage->set_v_size_flags(Control::SIZE_EXPAND_FILL);
 	Ref<StyleBoxFlat> artifact_stage_style = _agent_stylebox(
@@ -5474,7 +5477,7 @@ AgentDock::AgentDock() {
 	artifact_preview_box->add_child(artifact_preview_stage);
 
 	Control *artifact_preview_image_frame = memnew(Control);
-	artifact_preview_image_frame->set_name("ArtifactPreviewImageFrame");
+	artifact_preview_image_frame->set_name(kArtifactPreviewImageFrame);
 	artifact_preview_image_frame->set_custom_minimum_size(Size2(0, 144));
 	artifact_preview_image_frame->set_h_size_flags(Control::SIZE_EXPAND_FILL);
 	artifact_preview_image_frame->set_v_size_flags(Control::SIZE_EXPAND_FILL);
@@ -5483,7 +5486,7 @@ AgentDock::AgentDock() {
 	artifact_preview_stage->add_child(artifact_preview_image_frame);
 
 	artifact_preview_image = memnew(TextureRect);
-	artifact_preview_image->set_name("ArtifactPreviewImage");
+	artifact_preview_image->set_name(kArtifactPreviewImage);
 	artifact_preview_image->set_anchors_and_offsets_preset(Control::PRESET_FULL_RECT);
 	artifact_preview_image->set_expand_mode(TextureRect::EXPAND_IGNORE_SIZE);
 	artifact_preview_image->set_stretch_mode(TextureRect::STRETCH_KEEP_ASPECT_CENTERED);
@@ -5491,7 +5494,7 @@ AgentDock::AgentDock() {
 	artifact_preview_image_frame->add_child(artifact_preview_image);
 
 	chat_cards = memnew(VBoxContainer);
-	chat_cards->set_name("ChatCards");
+	chat_cards->set_name(kChatCards);
 	chat_cards->set_h_size_flags(Control::SIZE_EXPAND_FILL);
 	chat_cards->set_v_size_flags(Control::SIZE_EXPAND_FILL);
 	chat_cards->add_theme_constant_override("separation", 14);
@@ -5501,7 +5504,7 @@ AgentDock::AgentDock() {
 	// Keep the legacy ApprovalCard node for compatibility, but render this card
 	// in the transcript flow with outcome language and a human-readable summary.
 	flow_approval_card = memnew(PanelContainer);
-	flow_approval_card->set_name("ChatApprovalCard");
+	flow_approval_card->set_name(kChatApprovalCard);
 	Ref<StyleBoxFlat> flow_approval_style = _agent_stylebox(
 			Color(0.24f, 0.19f, 0.10f), Color(0.65f, 0.48f, 0.20f), 8, 10, 1);
 	flow_approval_style->set_border_width(SIDE_LEFT, 3);
@@ -5511,7 +5514,7 @@ AgentDock::AgentDock() {
 	chat_cards_margin->add_child(flow_approval_card);
 
 	VBoxContainer *flow_approval_box = memnew(VBoxContainer);
-	flow_approval_box->set_name("ChatApprovalBox");
+	flow_approval_box->set_name(kChatApprovalBox);
 	flow_approval_box->add_theme_constant_override("separation", 5);
 	flow_approval_card->add_child(flow_approval_box);
 
@@ -5520,7 +5523,7 @@ AgentDock::AgentDock() {
 	flow_approval_box->add_child(flow_approval_head);
 
 	flow_approval_title = memnew(Label);
-	flow_approval_title->set_name("ChatApprovalTitle");
+	flow_approval_title->set_name(kChatApprovalTitle);
 	flow_approval_title->set_text(TTR("Waiting for Your Approval"));
 	flow_approval_title->set_h_size_flags(Control::SIZE_EXPAND_FILL);
 	flow_approval_title->add_theme_font_size_override("font_size", 15);
@@ -5528,14 +5531,14 @@ AgentDock::AgentDock() {
 	flow_approval_head->add_child(flow_approval_title);
 
 	flow_approval_meta = memnew(Label);
-	flow_approval_meta->set_name("ChatApprovalMeta");
+	flow_approval_meta->set_name(kChatApprovalMeta);
 	flow_approval_meta->set_autowrap_mode(TextServer::AUTOWRAP_WORD_SMART);
 	flow_approval_meta->add_theme_font_size_override("font_size", 12);
 	flow_approval_meta->add_theme_color_override("font_color", Color(0.86f, 0.76f, 0.55f));
 	flow_approval_box->add_child(flow_approval_meta);
 
 	Label *flow_detail_label = memnew(Label);
-	flow_detail_label->set_name("ChatApprovalDetail");
+	flow_detail_label->set_name(kChatApprovalDetail);
 	flow_detail_label->set_text(TTR("Runs after approval; write tools write directly to project files."));
 	flow_detail_label->set_autowrap_mode(TextServer::AUTOWRAP_WORD_SMART);
 	flow_detail_label->add_theme_font_size_override("font_size", 13);
@@ -5544,12 +5547,12 @@ AgentDock::AgentDock() {
 	this->flow_approval_detail = flow_detail_label;
 
 	HBoxContainer *flow_approval_buttons = memnew(HBoxContainer);
-	flow_approval_buttons->set_name("ChatApprovalButtons");
+	flow_approval_buttons->set_name(kChatApprovalButtons);
 	flow_approval_buttons->add_theme_constant_override("separation", 5);
 	flow_approval_box->add_child(flow_approval_buttons);
 
 	flow_approval_allow = memnew(Button);
-	flow_approval_allow->set_name("ChatApprovalAllow");
+	flow_approval_allow->set_name(kChatApprovalAllow);
 	flow_approval_allow->set_text(TTR("Allow Once"));
 	flow_approval_allow->set_focus_mode(Control::FOCUS_ALL);
 	flow_approval_allow->add_theme_color_override("font_color", kAgentGreen);
@@ -5561,7 +5564,7 @@ AgentDock::AgentDock() {
 	flow_approval_buttons->add_child(flow_approval_allow);
 
 	flow_approval_allow_always = memnew(Button);
-	flow_approval_allow_always->set_name("ChatApprovalAllowAlways");
+	flow_approval_allow_always->set_name(kChatApprovalAllowAlways);
 	flow_approval_allow_always->set_text(TTR("Always Allow"));
 	flow_approval_allow_always->set_focus_mode(Control::FOCUS_ALL);
 	flow_approval_allow_always->add_theme_color_override("font_color", kAgentGreen);
@@ -5574,7 +5577,7 @@ AgentDock::AgentDock() {
 	flow_approval_buttons->add_child(flow_approval_allow_always);
 
 	flow_approval_reject = memnew(Button);
-	flow_approval_reject->set_name("ChatApprovalReject");
+	flow_approval_reject->set_name(kChatApprovalReject);
 	flow_approval_reject->set_text(TTR("Reject"));
 	flow_approval_reject->set_focus_mode(Control::FOCUS_ALL);
 	flow_approval_reject->add_theme_color_override("font_color", kAgentRed);
@@ -5586,7 +5589,7 @@ AgentDock::AgentDock() {
 	flow_approval_buttons->add_child(flow_approval_reject);
 
 	chat_view = memnew(RichTextLabel);
-	chat_view->set_name("ChatLog");
+	chat_view->set_name(kChatLog);
 	chat_view->set_selection_enabled(true);
 	chat_view->set_fit_content(true);
 	chat_view->set_scroll_active(false);
@@ -5596,7 +5599,7 @@ AgentDock::AgentDock() {
 	chat_body->add_child(chat_view);
 
 	chat_status = memnew(Label);
-	chat_status->set_name("ChatStatus");
+	chat_status->set_name(kChatStatus);
 	chat_status->set_text(TTR("No model configured. Open Settings to set the endpoint, model name, and API key."));
 	chat_status->set_autowrap_mode(TextServer::AUTOWRAP_WORD_SMART);
 	chat_status->add_theme_font_size_override("font_size", 14);
@@ -5604,7 +5607,7 @@ AgentDock::AgentDock() {
 	chat_body->add_child(chat_status);
 
 	PanelContainer *approval_card_panel = memnew(PanelContainer);
-	approval_card_panel->set_name("ApprovalCard");
+	approval_card_panel->set_name(kApprovalCard);
 	Ref<StyleBoxFlat> approval_style = _agent_stylebox(
 			Color(0.22f, 0.17f, 0.09f), Color(0.58f, 0.42f, 0.18f), 6, 8, 1);
 	approval_card_panel->add_theme_style_override("panel", approval_style);
@@ -5613,13 +5616,13 @@ AgentDock::AgentDock() {
 	approval_card = approval_card_panel;
 
 	HBoxContainer *approval_box = memnew(HBoxContainer);
-	approval_box->set_name("ApprovalRow");
+	approval_box->set_name(kApprovalRow);
 	approval_box->add_theme_constant_override("separation", 4);
 	approval_card_panel->add_child(approval_box);
 	approval_row = approval_box;
 
 	approval_label = memnew(Label);
-	approval_label->set_name("ApprovalText");
+	approval_label->set_name(kApprovalText);
 	approval_label->set_text(TTR("Waiting for Approval"));
 	approval_label->set_autowrap_mode(TextServer::AUTOWRAP_WORD_SMART);
 	approval_label->set_h_size_flags(Control::SIZE_EXPAND_FILL);
@@ -5628,21 +5631,21 @@ AgentDock::AgentDock() {
 	approval_row->add_child(approval_label);
 
 	approval_approve = memnew(Button);
-	approval_approve->set_name("ApprovalAllow");
+	approval_approve->set_name(kApprovalAllow);
 	approval_approve->set_text(TTR("Allow"));
 	approval_approve->set_focus_mode(Control::FOCUS_ALL);
 	approval_approve->connect("pressed", callable_mp(this, &AgentDock::_approve_chat));
 	approval_row->add_child(approval_approve);
 
 	approval_reject = memnew(Button);
-	approval_reject->set_name("ApprovalReject");
+	approval_reject->set_name(kApprovalReject);
 	approval_reject->set_text(TTR("Reject"));
 	approval_reject->set_focus_mode(Control::FOCUS_ALL);
 	approval_reject->connect("pressed", callable_mp(this, &AgentDock::_reject_chat));
 	approval_row->add_child(approval_reject);
 
 	approval_allow_always = memnew(Button);
-	approval_allow_always->set_name("ApprovalAllowAlways");
+	approval_allow_always->set_name(kApprovalAllowAlways);
 	approval_allow_always->set_text(TTR("Always Allow"));
 	approval_allow_always->set_focus_mode(Control::FOCUS_ALL);
 	approval_allow_always->set_tooltip_text(TTR("Remember this tool for this chat and skip approval next time"));
@@ -5650,7 +5653,7 @@ AgentDock::AgentDock() {
 	approval_row->add_child(approval_allow_always);
 
 	approval_reject_always = memnew(Button);
-	approval_reject_always->set_name("ApprovalRejectAlways");
+	approval_reject_always->set_name(kApprovalRejectAlways);
 	approval_reject_always->set_text(TTR("Always Reject"));
 	approval_reject_always->set_focus_mode(Control::FOCUS_ALL);
 	approval_reject_always->set_tooltip_text(TTR("Remember this tool for this chat and reject it automatically next time"));
@@ -5658,29 +5661,29 @@ AgentDock::AgentDock() {
 	approval_row->add_child(approval_reject_always);
 
 	approval_preferences = memnew(Label);
-	approval_preferences->set_name("ApprovalPreferences");
+	approval_preferences->set_name(kApprovalPreferences);
 	approval_preferences->set_autowrap_mode(TextServer::AUTOWRAP_WORD_SMART);
 	approval_preferences->add_theme_font_size_override("font_size", 13);
 	approval_preferences->add_theme_color_override("font_color", Color(0.65f, 0.75f, 0.85f));
 
 	preference_panel = memnew(VBoxContainer);
-	preference_panel->set_name("PreferencePanel");
+	preference_panel->set_name(kPreferencePanel);
 	preference_panel->add_theme_constant_override("separation", 2);
 	preference_panel->set_visible(true);
 
 	preference_list = memnew(ItemList);
-	preference_list->set_name("PreferenceList");
+	preference_list->set_name(kPreferenceList);
 	preference_list->set_custom_minimum_size(Size2(0, 56));
 	preference_list->set_v_size_flags(Control::SIZE_EXPAND_FILL);
 	preference_panel->add_child(preference_list);
 
 	HBoxContainer *preference_actions = memnew(HBoxContainer);
-	preference_actions->set_name("PreferenceActions");
+	preference_actions->set_name(kPreferenceActions);
 	preference_actions->add_theme_constant_override("separation", 4);
 	preference_panel->add_child(preference_actions);
 
 	preference_remove = memnew(Button);
-	preference_remove->set_name("PreferenceRemove");
+	preference_remove->set_name(kPreferenceRemove);
 	preference_remove->set_text(TTR("Remove Selected"));
 	preference_remove->set_focus_mode(Control::FOCUS_ALL);
 	preference_remove->set_tooltip_text(TTR("Remove this tool's allow or deny preference in this chat"));
@@ -5688,7 +5691,7 @@ AgentDock::AgentDock() {
 	preference_actions->add_child(preference_remove);
 
 	preference_clear = memnew(Button);
-	preference_clear->set_name("PreferenceClear");
+	preference_clear->set_name(kPreferenceClear);
 	preference_clear->set_text(TTR("Clear Preferences"));
 	preference_clear->set_focus_mode(Control::FOCUS_ALL);
 	preference_clear->set_tooltip_text(TTR("Clear all tool preferences in this chat"));
@@ -5698,14 +5701,14 @@ AgentDock::AgentDock() {
 	// Approval preferences are a settings surface, not a permanent transcript
 	// row. Keep the controls in a popup opened from the header ⋯ menu.
 	preference_popup = memnew(PopupPanel);
-	preference_popup->set_name("PreferencePopup");
+	preference_popup->set_name(kPreferencePopup);
 	// A fixed 400x260 settings popup: without this, the first popup_centered()
 	// clamps to the hidden body's full-height cached minimum (820px).
 	preference_popup->set_wrap_controls(false);
 	chat_body->add_child(preference_popup);
 
 	VBoxContainer *preference_popup_body = memnew(VBoxContainer);
-	preference_popup_body->set_name("PreferencePopupBody");
+	preference_popup_body->set_name(kPreferencePopupBody);
 	preference_popup_body->set_custom_minimum_size(Size2(360, 40));
 	preference_popup_body->add_theme_constant_override("separation", 6);
 	preference_popup->add_child(preference_popup_body);
@@ -5727,20 +5730,20 @@ AgentDock::AgentDock() {
 	preference_popup_body->add_child(preference_panel);
 
 	approval_batch_row = memnew(HBoxContainer);
-	approval_batch_row->set_name("ApprovalBatchRow");
+	approval_batch_row->set_name(kApprovalBatchRow);
 	approval_batch_row->add_theme_constant_override("separation", 4);
 	approval_batch_row->set_visible(false);
 	chat_main->add_child(approval_batch_row);
 
 	approval_batch_label = memnew(Label);
-	approval_batch_label->set_name("ApprovalBatchText");
+	approval_batch_label->set_name(kApprovalBatchText);
 	approval_batch_label->set_h_size_flags(Control::SIZE_EXPAND_FILL);
 	approval_batch_label->add_theme_font_size_override("font_size", 13);
 	approval_batch_label->set_modulate(Color(1, 0.75f, 0.35f));
 	approval_batch_row->add_child(approval_batch_label);
 
 	approval_allow_all = memnew(Button);
-	approval_allow_all->set_name("ApprovalAllowAll");
+	approval_allow_all->set_name(kApprovalAllowAll);
 	approval_allow_all->set_text(TTR("Allow All"));
 	approval_allow_all->set_focus_mode(Control::FOCUS_ALL);
 	approval_allow_all->set_tooltip_text(TTR("Approve all pending tool calls in every chat"));
@@ -5748,7 +5751,7 @@ AgentDock::AgentDock() {
 	approval_batch_row->add_child(approval_allow_all);
 
 	approval_reject_all = memnew(Button);
-	approval_reject_all->set_name("ApprovalRejectAll");
+	approval_reject_all->set_name(kApprovalRejectAll);
 	approval_reject_all->set_text(TTR("Reject All"));
 	approval_reject_all->set_focus_mode(Control::FOCUS_ALL);
 	approval_reject_all->set_tooltip_text(TTR("Reject all pending tool calls in every chat"));
@@ -5758,7 +5761,7 @@ AgentDock::AgentDock() {
 	approval_row->set_visible(false);
 
 	HBoxContainer *chat_model_bar = memnew(HBoxContainer);
-	chat_model_bar->set_name("ChatModelBar");
+	chat_model_bar->set_name(kChatModelBar);
 	chat_model_bar->add_theme_constant_override("separation", 4);
 	chat_main->add_child(chat_model_bar);
 
@@ -5769,7 +5772,7 @@ AgentDock::AgentDock() {
 	chat_model_bar->add_child(chat_model_caption);
 
 	chat_model_button = memnew(Button);
-	chat_model_button->set_name("ChatModelButton");
+	chat_model_button->set_name(kChatModelButton);
 	chat_model_button->set_text(TTR("Model: Not Configured"));
 	chat_model_button->set_flat(true);
 	chat_model_button->set_text_overrun_behavior(TextServer::OVERRUN_TRIM_ELLIPSIS);
@@ -5783,7 +5786,7 @@ AgentDock::AgentDock() {
 	chat_model_bar->set_visible(false);
 
 	chat_model_popup = memnew(PanelContainer);
-	chat_model_popup->set_name("ChatModelPopup");
+	chat_model_popup->set_name(kChatModelPopup);
 	chat_model_popup->set_visible(false);
 	chat_model_popup->set_z_index(100);
 	chat_model_popup->set_clip_contents(true);
@@ -5800,17 +5803,17 @@ AgentDock::AgentDock() {
 	// DSH ModelSelect root: two drill-in rows (Model / Effort). The model and
 	// effort lists are panes in the same card, never separate popups.
 	chat_model_menu_root = memnew(VBoxContainer);
-	chat_model_menu_root->set_name("ChatModelMenuRoot");
+	chat_model_menu_root->set_name(kChatModelMenuRoot);
 	chat_model_menu_root->add_theme_constant_override("separation", 2);
 	model_popup_box->add_child(chat_model_menu_root);
 
 	Button *chat_model_menu_model = _make_agent_menu_row(TTR("Model"), TTR("Select model"), true, &chat_model_menu_model_value);
-	chat_model_menu_model->set_name("ChatModelMenuModel");
+	chat_model_menu_model->set_name(kChatModelMenuModel);
 	chat_model_menu_model->connect("pressed", callable_mp(this, &AgentDock::_set_chat_model_menu_pane).bind(1));
 	chat_model_menu_root->add_child(chat_model_menu_model);
 
 	Button *chat_model_menu_effort = _make_agent_menu_row(TTR("Effort"), TTR("Default"), true, &chat_model_menu_effort_value);
-	chat_model_menu_effort->set_name("ChatModelMenuEffort");
+	chat_model_menu_effort->set_name(kChatModelMenuEffort);
 	chat_model_menu_effort->connect("pressed", callable_mp(this, &AgentDock::_set_chat_model_menu_pane).bind(2));
 	chat_model_menu_root->add_child(chat_model_menu_effort);
 	chat_model_menu_effort_row = chat_model_menu_effort;
@@ -5819,7 +5822,7 @@ AgentDock::AgentDock() {
 	chat_model_menu_root->add_child(model_menu_separator);
 
 	chat_manage_models = memnew(Button);
-	chat_manage_models->set_name("ChatManageModels");
+	chat_manage_models->set_name(kChatManageModels);
 	chat_manage_models->set_text(TTR("Manage Models..."));
 	chat_manage_models->set_flat(false);
 	chat_manage_models->set_focus_mode(Control::FOCUS_ALL);
@@ -5835,7 +5838,7 @@ AgentDock::AgentDock() {
 
 	// Model pane: a back row, a compact search, then provider-grouped models.
 	chat_model_menu_models = memnew(VBoxContainer);
-	chat_model_menu_models->set_name("ChatModelMenuModels");
+	chat_model_menu_models->set_name(kChatModelMenuModels);
 	chat_model_menu_models->set_visible(false);
 	chat_model_menu_models->add_theme_constant_override("separation", 4);
 	model_popup_box->add_child(chat_model_menu_models);
@@ -5845,7 +5848,7 @@ AgentDock::AgentDock() {
 	chat_model_menu_models->add_child(model_pane_head);
 
 	Button *model_pane_back = memnew(Button);
-	model_pane_back->set_name("ChatModelMenuBack");
+	model_pane_back->set_name(kChatModelMenuBack);
 	model_pane_back->set_text(String::utf8("‹"));
 	model_pane_back->set_flat(true);
 	model_pane_back->set_focus_mode(Control::FOCUS_ALL);
@@ -5864,7 +5867,7 @@ AgentDock::AgentDock() {
 	model_pane_head->add_child(model_pane_title);
 
 	chat_model_search = memnew(LineEdit);
-	chat_model_search->set_name("ChatModelSearch");
+	chat_model_search->set_name(kChatModelSearch);
 	chat_model_search->set_placeholder(TTR("Search models..."));
 	chat_model_search->set_clear_button_enabled(true);
 	chat_model_search->set_custom_minimum_size(Size2(0, 30));
@@ -5873,7 +5876,7 @@ AgentDock::AgentDock() {
 	chat_model_menu_models->add_child(chat_model_search);
 
 	chat_model_status = memnew(Label);
-	chat_model_status->set_name("ChatModelStatus");
+	chat_model_status->set_name(kChatModelStatus);
 	chat_model_status->set_text(TTR("Choose from the current provider's catalog."));
 	chat_model_status->set_autowrap_mode(TextServer::AUTOWRAP_OFF);
 	chat_model_status->set_clip_text(true);
@@ -5884,7 +5887,7 @@ AgentDock::AgentDock() {
 	chat_model_menu_models->add_child(chat_model_status);
 
 	ScrollContainer *model_menu_scroll = memnew(ScrollContainer);
-	model_menu_scroll->set_name("ChatModelMenuScroll");
+	model_menu_scroll->set_name(kChatModelMenuScroll);
 	model_menu_scroll->set_custom_minimum_size(Size2(0, 224));
 	model_menu_scroll->set_h_size_flags(Control::SIZE_EXPAND_FILL);
 	model_menu_scroll->set_horizontal_scroll_mode(ScrollContainer::SCROLL_MODE_DISABLED);
@@ -5892,7 +5895,7 @@ AgentDock::AgentDock() {
 	chat_model_menu_models->add_child(model_menu_scroll);
 
 	chat_model_group_list = memnew(VBoxContainer);
-	chat_model_group_list->set_name("ChatModelGroupList");
+	chat_model_group_list->set_name(kChatModelGroupList);
 	chat_model_group_list->set_h_size_flags(Control::SIZE_EXPAND_FILL);
 	chat_model_group_list->add_theme_constant_override("separation", 1);
 	model_menu_scroll->add_child(chat_model_group_list);
@@ -5900,7 +5903,7 @@ AgentDock::AgentDock() {
 	// Compatibility mirror for older probes and for the selection callbacks:
 	// it is never shown, but it still owns the filtered catalog indices.
 	chat_model_list = memnew(ItemList);
-	chat_model_list->set_name("ChatModelList");
+	chat_model_list->set_name(kChatModelList);
 	chat_model_list->set_visible(false);
 	chat_model_list->set_select_mode(ItemList::SELECT_SINGLE);
 	chat_model_list->connect("item_selected", callable_mp(this, &AgentDock::_on_chat_model_selected));
@@ -5909,7 +5912,7 @@ AgentDock::AgentDock() {
 	// Effort pane: the same drill-in geometry, with descriptions because
 	// "auto / low / medium / high" alone does not tell a user what changes.
 	chat_model_menu_efforts = memnew(VBoxContainer);
-	chat_model_menu_efforts->set_name("ChatModelMenuEfforts");
+	chat_model_menu_efforts->set_name(kChatModelMenuEfforts);
 	chat_model_menu_efforts->set_visible(false);
 	chat_model_menu_efforts->add_theme_constant_override("separation", 2);
 	model_popup_box->add_child(chat_model_menu_efforts);
@@ -5919,7 +5922,7 @@ AgentDock::AgentDock() {
 	chat_model_menu_efforts->add_child(effort_pane_head);
 
 	Button *effort_pane_back = memnew(Button);
-	effort_pane_back->set_name("ChatEffortMenuBack");
+	effort_pane_back->set_name(kChatEffortMenuBack);
 	effort_pane_back->set_text(String::utf8("‹"));
 	effort_pane_back->set_flat(true);
 	effort_pane_back->set_focus_mode(Control::FOCUS_ALL);
@@ -5938,7 +5941,7 @@ AgentDock::AgentDock() {
 	effort_pane_head->add_child(effort_pane_title);
 
 	chat_model_effort_list = memnew(VBoxContainer);
-	chat_model_effort_list->set_name("ChatModelEffortList");
+	chat_model_effort_list->set_name(kChatModelEffortList);
 	chat_model_effort_list->set_h_size_flags(Control::SIZE_EXPAND_FILL);
 	chat_model_effort_list->add_theme_constant_override("separation", 1);
 	chat_model_menu_efforts->add_child(chat_model_effort_list);
@@ -5946,7 +5949,7 @@ AgentDock::AgentDock() {
 	// Backing controls kept for existing settings/callback code. The visible
 	// effort rows forward their index here; programmatic select() emits nothing.
 	chat_reasoning_select = memnew(OptionButton);
-	chat_reasoning_select->set_name("ChatReasoningSelect");
+	chat_reasoning_select->set_name(kChatReasoningSelect);
 	chat_reasoning_select->set_visible(false);
 	chat_reasoning_select->add_item(TTR("Default"), 0);
 	chat_reasoning_select->set_item_metadata(0, "auto");
@@ -5962,7 +5965,7 @@ AgentDock::AgentDock() {
 	// dsh lists effort levels as plain names and leaves the provider default
 	// unexplained in the menu; the hint only adds a second line of chrome.
 	chat_reasoning_hint = memnew(Label);
-	chat_reasoning_hint->set_name("ChatReasoningHint");
+	chat_reasoning_hint->set_name(kChatReasoningHint);
 	chat_reasoning_hint->set_visible(false);
 	chat_reasoning_hint->set_text(String());
 	chat_reasoning_hint->set_autowrap_mode(TextServer::AUTOWRAP_WORD_SMART);
@@ -5983,7 +5986,7 @@ AgentDock::AgentDock() {
 	// the '/' catalogue, filters it locally (the provider is never re-queried),
 	// ranks plain-prefix matches first, and closes on Escape.
 	chat_command_popup = memnew(PanelContainer);
-	chat_command_popup->set_name("ChatCommandPopup");
+	chat_command_popup->set_name(kChatCommandPopup);
 	chat_command_popup->set_visible(false);
 	chat_command_popup->set_z_index(120);
 	chat_command_popup->set_clip_contents(true);
@@ -5998,19 +6001,19 @@ AgentDock::AgentDock() {
 	chat_command_popup->add_child(command_box);
 
 	Label *command_title = memnew(Label);
-	command_title->set_name("ChatCommandTitle");
+	command_title->set_name(kChatCommandTitle);
 	command_title->set_text(TTR("Commands"));
 	command_title->add_theme_font_size_override("font_size", 13);
 	command_title->add_theme_color_override("font_color", kAgentMuted);
 	command_box->add_child(command_title);
 
 	chat_command_rows = memnew(VBoxContainer);
-	chat_command_rows->set_name("ChatCommandRows");
+	chat_command_rows->set_name(kChatCommandRows);
 	chat_command_rows->add_theme_constant_override("separation", 1);
 	command_box->add_child(chat_command_rows);
 
 	chat_command_hint = memnew(Label);
-	chat_command_hint->set_name("ChatCommandHint");
+	chat_command_hint->set_name(kChatCommandHint);
 	chat_command_hint->set_text(TTR("Up/Down move, Enter run, Esc close"));
 	chat_command_hint->set_clip_text(true);
 	chat_command_hint->add_theme_font_size_override("font_size", 12);
@@ -6023,7 +6026,7 @@ AgentDock::AgentDock() {
 	// section. Picking a file inserts an '@path' mention at the caret; a folder
 	// keeps the quote open so completion can descend one level.
 	chat_reference_popup = memnew(PanelContainer);
-	chat_reference_popup->set_name("ChatReferencePopup");
+	chat_reference_popup->set_name(kChatReferencePopup);
 	chat_reference_popup->set_visible(false);
 	chat_reference_popup->set_z_index(120);
 	chat_reference_popup->set_clip_contents(true);
@@ -6038,19 +6041,19 @@ AgentDock::AgentDock() {
 	chat_reference_popup->add_child(reference_box);
 
 	Label *reference_title = memnew(Label);
-	reference_title->set_name("ChatReferenceTitle");
+	reference_title->set_name(kChatReferenceTitle);
 	reference_title->set_text(TTR("Reference"));
 	reference_title->add_theme_font_size_override("font_size", 13);
 	reference_title->add_theme_color_override("font_color", kAgentMuted);
 	reference_box->add_child(reference_title);
 
 	chat_reference_rows = memnew(VBoxContainer);
-	chat_reference_rows->set_name("ChatReferenceRows");
+	chat_reference_rows->set_name(kChatReferenceRows);
 	chat_reference_rows->add_theme_constant_override("separation", 1);
 	reference_box->add_child(chat_reference_rows);
 
 	Label *reference_hint = memnew(Label);
-	reference_hint->set_name("ChatReferenceHint");
+	reference_hint->set_name(kChatReferenceHint);
 	reference_hint->set_text(TTR("Up/Down move, Enter insert, Esc close"));
 	reference_hint->set_clip_text(true);
 	reference_hint->add_theme_font_size_override("font_size", 12);
@@ -6063,7 +6066,7 @@ AgentDock::AgentDock() {
 	// status word and its progress. Local jobs are subagents, so progress is
 	// steps taken rather than wall-clock time.
 	chat_jobs_popup = memnew(PanelContainer);
-	chat_jobs_popup->set_name("ChatJobsPopup");
+	chat_jobs_popup->set_name(kChatJobsPopup);
 	chat_jobs_popup->set_visible(false);
 	chat_jobs_popup->set_z_index(120);
 	chat_jobs_popup->set_clip_contents(true);
@@ -6084,7 +6087,7 @@ AgentDock::AgentDock() {
 	jobs_box->add_child(jobs_title);
 
 	chat_jobs_rows = memnew(VBoxContainer);
-	chat_jobs_rows->set_name("ChatJobsRows");
+	chat_jobs_rows->set_name(kChatJobsRows);
 	chat_jobs_rows->add_theme_constant_override("separation", 1);
 	jobs_box->add_child(chat_jobs_rows);
 
@@ -6094,7 +6097,7 @@ AgentDock::AgentDock() {
 	// It points at the review view; it does not pretend to be a revertable
 	// transaction, which is reserved for the explicit patch preview below.
 	changes_bar = memnew(PanelContainer);
-	changes_bar->set_name("ChatChangesBar");
+	changes_bar->set_name(kChatChangesBar);
 	Ref<StyleBoxFlat> changes_style = _agent_stylebox(
 			Color(0.09f, 0.13f, 0.18f), Color(0.22f, 0.38f, 0.56f), 4, 4, 1);
 	changes_style->set_border_width(SIDE_TOP, 2);
@@ -6104,7 +6107,7 @@ AgentDock::AgentDock() {
 	chat_main->add_child(changes_bar);
 
 	HBoxContainer *changes_row = memnew(HBoxContainer);
-	changes_row->set_name("ChatChangesRow");
+	changes_row->set_name(kChatChangesRow);
 	changes_row->add_theme_constant_override("separation", 6);
 	changes_bar->add_child(changes_row);
 
@@ -6115,7 +6118,7 @@ AgentDock::AgentDock() {
 	changes_row->add_child(changes_caption);
 
 	changes_label = memnew(Label);
-	changes_label->set_name("ChatChangesLabel");
+	changes_label->set_name(kChatChangesLabel);
 	changes_label->set_h_size_flags(Control::SIZE_SHRINK_BEGIN);
 	changes_label->set_text_overrun_behavior(TextServer::OVERRUN_TRIM_ELLIPSIS);
 	changes_label->add_theme_font_size_override("font_size", 12);
@@ -6123,7 +6126,7 @@ AgentDock::AgentDock() {
 	changes_row->add_child(changes_label);
 
 	changes_detail = memnew(Label);
-	changes_detail->set_name("ChatChangesDetail");
+	changes_detail->set_name(kChatChangesDetail);
 	changes_detail->set_h_size_flags(Control::SIZE_EXPAND_FILL);
 	changes_detail->set_clip_text(true);
 	changes_detail->set_text_overrun_behavior(TextServer::OVERRUN_TRIM_ELLIPSIS);
@@ -6132,7 +6135,7 @@ AgentDock::AgentDock() {
 	changes_row->add_child(changes_detail);
 
 	changes_review = memnew(Button);
-	changes_review->set_name("ChatChangesReview");
+	changes_review->set_name(kChatChangesReview);
 	changes_review->set_text(TTR("View Changes"));
 	changes_review->set_flat(true);
 	changes_review->set_focus_mode(Control::FOCUS_ALL);
@@ -6143,7 +6146,7 @@ AgentDock::AgentDock() {
 	changes_row->add_child(changes_review);
 
 	changes_revert = memnew(Button);
-	changes_revert->set_name("ChatChangesRevertAll");
+	changes_revert->set_name(kChatChangesRevertAll);
 	changes_revert->set_text(TTR("Revert All"));
 	changes_revert->set_flat(true);
 	changes_revert->set_focus_mode(Control::FOCUS_ALL);
@@ -6154,7 +6157,7 @@ AgentDock::AgentDock() {
 	changes_row->add_child(changes_revert);
 
 	changes_keep = memnew(Button);
-	changes_keep->set_name("ChatChangesKeepAll");
+	changes_keep->set_name(kChatChangesKeepAll);
 	changes_keep->set_text(TTR("Keep All"));
 	changes_keep->set_flat(true);
 	changes_keep->set_focus_mode(Control::FOCUS_ALL);
@@ -6167,7 +6170,7 @@ AgentDock::AgentDock() {
 	// G199 pending-changes bar. It is shown only when a diff preview is actually
 	// waiting for a decision, so it is an action surface rather than decoration.
 	pending_bar = memnew(PanelContainer);
-	pending_bar->set_name("PendingChangesBar");
+	pending_bar->set_name(kPendingChangesBar);
 	Ref<StyleBoxFlat> pending_style = _agent_stylebox(
 			Color(0.17f, 0.14f, 0.09f), Color(0.55f, 0.42f, 0.16f), 4, 4, 1);
 	pending_style->set_border_width(SIDE_TOP, 2);
@@ -6177,7 +6180,7 @@ AgentDock::AgentDock() {
 	chat_main->add_child(pending_bar);
 
 	HBoxContainer *pending_row = memnew(HBoxContainer);
-	pending_row->set_name("PendingChangesRow");
+	pending_row->set_name(kPendingChangesRow);
 	pending_row->add_theme_constant_override("separation", 4);
 	pending_bar->add_child(pending_row);
 
@@ -6188,7 +6191,7 @@ AgentDock::AgentDock() {
 	pending_row->add_child(pending_caption);
 
 	pending_label = memnew(Label);
-	pending_label->set_name("PendingChangesLabel");
+	pending_label->set_name(kPendingChangesLabel);
 	pending_label->set_text(TTR("1 patch pending review"));
 	pending_label->set_h_size_flags(Control::SIZE_EXPAND_FILL);
 	pending_label->set_text_overrun_behavior(TextServer::OVERRUN_TRIM_ELLIPSIS);
@@ -6197,7 +6200,7 @@ AgentDock::AgentDock() {
 	pending_row->add_child(pending_label);
 
 	pending_revert = memnew(Button);
-	pending_revert->set_name("PendingRevertAll");
+	pending_revert->set_name(kPendingRevertAll);
 	pending_revert->set_text(TTR("Revert All"));
 	pending_revert->set_flat(true);
 	pending_revert->set_focus_mode(Control::FOCUS_ALL);
@@ -6208,7 +6211,7 @@ AgentDock::AgentDock() {
 	pending_row->add_child(pending_revert);
 
 	pending_keep = memnew(Button);
-	pending_keep->set_name("PendingKeepAll");
+	pending_keep->set_name(kPendingKeepAll);
 	pending_keep->set_text(TTR("Keep All"));
 	pending_keep->set_flat(true);
 	pending_keep->set_focus_mode(Control::FOCUS_ALL);
@@ -6222,7 +6225,7 @@ AgentDock::AgentDock() {
 	// same roster data as the header badge but gets a full row so the running
 	// and queued counts do not compete with the session title.
 	chat_team_strip = memnew(PanelContainer);
-	chat_team_strip->set_name("ChatTeamStrip");
+	chat_team_strip->set_name(kChatTeamStrip);
 	Ref<StyleBoxFlat> team_strip_style = _agent_stylebox(Color(0.16f, 0.13f, 0.25f), Color(0.42f, 0.34f, 0.62f), 5, 5, 1);
 	team_strip_style->set_border_width(SIDE_TOP, 1);
 	chat_team_strip->add_theme_style_override("panel", team_strip_style);
@@ -6231,7 +6234,7 @@ AgentDock::AgentDock() {
 	chat_main->add_child(chat_team_strip);
 
 	HBoxContainer *team_strip_row = memnew(HBoxContainer);
-	team_strip_row->set_name("ChatTeamStripRow");
+	team_strip_row->set_name(kChatTeamStripRow);
 	team_strip_row->add_theme_constant_override("separation", 6);
 	chat_team_strip->add_child(team_strip_row);
 
@@ -6242,7 +6245,7 @@ AgentDock::AgentDock() {
 	team_strip_row->add_child(team_strip_dot);
 
 	chat_team_strip_label = memnew(Label);
-	chat_team_strip_label->set_name("ChatTeamStripLabel");
+	chat_team_strip_label->set_name(kChatTeamStripLabel);
 	chat_team_strip_label->set_h_size_flags(Control::SIZE_EXPAND_FILL);
 	chat_team_strip_label->set_clip_text(true);
 	chat_team_strip_label->set_text_overrun_behavior(TextServer::OVERRUN_TRIM_ELLIPSIS);
@@ -6251,7 +6254,7 @@ AgentDock::AgentDock() {
 	team_strip_row->add_child(chat_team_strip_label);
 
 	Button *team_strip_open = memnew(Button);
-	team_strip_open->set_name("ChatTeamStripOpen");
+	team_strip_open->set_name(kChatTeamStripOpen);
 	team_strip_open->set_text(TTR("Workbench >"));
 	team_strip_open->set_flat(true);
 	team_strip_open->set_focus_mode(Control::FOCUS_ALL);
@@ -6261,7 +6264,7 @@ AgentDock::AgentDock() {
 	team_strip_row->add_child(team_strip_open);
 
 	chat_composer = memnew(PanelContainer);
-	chat_composer->set_name("ChatComposer");
+	chat_composer->set_name(kChatComposer);
 	Ref<StyleBoxFlat> composer_style = _agent_stylebox(kAgentPanel, kAgentBorder, 4, 8, 1);
 	// The composer follows the editor's dock chrome: squared corners and a
 	// tight one-pixel edge instead of a floating web-chat card.
@@ -6280,13 +6283,13 @@ AgentDock::AgentDock() {
 	// the bottom, and floats a way back when they are not. The button lives
 	// just above the composer so it never scrolls out of reach.
 	chat_jump_row = memnew(HBoxContainer);
-	chat_jump_row->set_name("ChatJumpRow");
+	chat_jump_row->set_name(kChatJumpRow);
 	chat_jump_row->set_alignment(BoxContainer::ALIGNMENT_END);
 	chat_jump_row->set_visible(false);
 	composer_box->add_child(chat_jump_row);
 
 	chat_jump_latest = memnew(Button);
-	chat_jump_latest->set_name("ChatJumpLatest");
+	chat_jump_latest->set_name(kChatJumpLatest);
 	chat_jump_latest->set_text(String::utf8("Jump to latest"));
 	chat_jump_latest->set_focus_mode(Control::FOCUS_ALL);
 	chat_jump_latest->set_tooltip_text(String::utf8("Scroll the transcript to the newest message"));
@@ -6300,14 +6303,14 @@ AgentDock::AgentDock() {
 	chat_jump_row->add_child(chat_jump_latest);
 
 	composer_attachments = memnew(VBoxContainer);
-	composer_attachments->set_name("ComposerAttachments");
+	composer_attachments->set_name(kComposerAttachments);
 	composer_attachments->add_theme_constant_override("separation", 4);
 	composer_attachments->set_visible(false);
 	composer_box->add_child(composer_attachments);
 
 	AgentComposerInput *composer_input = memnew(AgentComposerInput);
 	chat_input = composer_input;
-	chat_input->set_name("ChatInput");
+	chat_input->set_name(kChatInput);
 	chat_input->set_placeholder(TTR("Describe a gameplay task, / for actions, @ to reference nodes..."));
 	chat_input->set_h_size_flags(Control::SIZE_EXPAND_FILL);
 	chat_input->set_custom_minimum_size(Size2(0, 52));
@@ -6332,14 +6335,14 @@ AgentDock::AgentDock() {
 	// tools on the left and the model / send cluster on the right. Anything
 	// that reads like a settings form above the input is deliberately gone.
 	HBoxContainer *composer_toolbar = memnew(HBoxContainer);
-	composer_toolbar->set_name("ChatComposerToolbar");
+	composer_toolbar->set_name(kChatComposerToolbar);
 	composer_toolbar->add_theme_constant_override("separation", 4);
 	composer_box->add_child(composer_toolbar);
 
 	// DSH ui-plan seat: a pill that exists only while the conversation plans,
 	// and whose click is exactly the '/plan off' command.
 	chat_plan_chip = memnew(Button);
-	chat_plan_chip->set_name("ChatPlanChip");
+	chat_plan_chip->set_name(kChatPlanChip);
 	chat_plan_chip->set_visible(false);
 	chat_plan_chip->set_text(TTR("Plan"));
 	chat_plan_chip->set_tooltip_text(TTR("Plan mode is on - click to turn off (/plan off)"));
@@ -6363,7 +6366,7 @@ AgentDock::AgentDock() {
 	// The transcript has four detail levels; without a visible chip the reader
 	// never finds the one that shows thinking and every tool step.
 	chat_view_button = memnew(Button);
-	chat_view_button->set_name("ChatViewMode");
+	chat_view_button->set_name(kChatViewMode);
 	chat_view_button->set_text(TTR("Standard"));
 	chat_view_button->set_tooltip_text(TTR("Transcript detail. Click to cycle: Compact, Standard, Detailed, Verbose. Verbose shows thinking and every tool step."));
 	chat_view_button->set_focus_mode(Control::FOCUS_ALL);
@@ -6387,7 +6390,7 @@ AgentDock::AgentDock() {
 	// dsh ui-jobs trigger, same tertiary treatment as the plan pill: it only
 	// exists while this conversation has running or queued background work.
 	chat_jobs_button = memnew(Button);
-	chat_jobs_button->set_name("ChatJobsButton");
+	chat_jobs_button->set_name(kChatJobsButton);
 	chat_jobs_button->set_visible(false);
 	chat_jobs_button->set_flat(true);
 	chat_jobs_button->set_focus_mode(Control::FOCUS_ALL);
@@ -6409,7 +6412,7 @@ AgentDock::AgentDock() {
 	game_context_attach->reparent(composer_toolbar);
 
 	MenuButton *action_menu = memnew(MenuButton);
-	action_menu->set_name("ChatActionMenu");
+	action_menu->set_name(kChatActionMenu);
 	action_menu->set_text(String::utf8("+"));
 	action_menu->set_flat(true);
 	action_menu->set_focus_mode(Control::FOCUS_ALL);
@@ -6434,7 +6437,7 @@ AgentDock::AgentDock() {
 	composer_toolbar->add_child(action_menu);
 
 	tier_button = memnew(MenuButton);
-	tier_button->set_name("AgentTierButton");
+	tier_button->set_name(kAgentTierButton);
 	tier_button->set_text(TTR("Ask Every Time"));
 	tier_button->set_flat(true);
 	tier_button->set_focus_mode(Control::FOCUS_ALL);
@@ -6443,7 +6446,7 @@ AgentDock::AgentDock() {
 	tier_button->add_theme_font_size_override("font_size", 13);
 	tier_button->add_theme_color_override("font_color", Color(0.80f, 0.82f, 0.86f));
 	PopupMenu *tier_popup = tier_button->get_popup();
-	tier_popup->set_name("AgentTierPopup");
+	tier_popup->set_name(kAgentTierPopup);
 	tier_popup->add_item(TTR("Ask Every Time"), 1);
 	tier_popup->set_item_tooltip(tier_popup->get_item_index(1), TTR("Ask before changing scenes, writing scripts, or running the game; reads run automatically."));
 	tier_popup->add_item(TTR("Auto Approve"), 2);
@@ -6454,7 +6457,7 @@ AgentDock::AgentDock() {
 	composer_toolbar->add_child(tier_button);
 
 	full_tier_dialog = memnew(ConfirmationDialog);
-	full_tier_dialog->set_name("FullTierDialog");
+	full_tier_dialog->set_name(kFullTierDialog);
 	full_tier_dialog->set_title(TTR("Allow All?"));
 	full_tier_dialog->set_text(TTR("The agent will no longer ask before writing scenes, editing scripts, or running the game.\nUse this only in controlled local projects."));
 	full_tier_dialog->get_ok_button()->set_text(TTR("Allow All"));
@@ -6508,7 +6511,7 @@ AgentDock::AgentDock() {
 	model_chip_pad->add_child(model_chip_line);
 
 	chat_model_chip_name = memnew(Label);
-	chat_model_chip_name->set_name("ChatModelChipName");
+	chat_model_chip_name->set_name(kChatModelChipName);
 	chat_model_chip_name->set_text(TTR("Select model"));
 	chat_model_chip_name->set_custom_minimum_size(Size2(0, 0));
 	chat_model_chip_name->set_h_size_flags(Control::SIZE_EXPAND_FILL);
@@ -6522,7 +6525,7 @@ AgentDock::AgentDock() {
 	model_chip_line->add_child(chat_model_chip_name);
 
 	chat_model_chip_effort = memnew(Label);
-	chat_model_chip_effort->set_name("ChatModelChipEffort");
+	chat_model_chip_effort->set_name(kChatModelChipEffort);
 	chat_model_chip_effort->set_text(TTR("Default"));
 	chat_model_chip_effort->set_mouse_filter(Control::MOUSE_FILTER_IGNORE);
 	chat_model_chip_effort->set_vertical_alignment(VERTICAL_ALIGNMENT_CENTER);
@@ -6541,7 +6544,7 @@ AgentDock::AgentDock() {
 	model_chip_line->add_child(model_chip_chevron);
 
 	chat_cancel = memnew(Button);
-	chat_cancel->set_name("ChatCancel");
+	chat_cancel->set_name(kChatCancel);
 	// Same slot and the same circle as the send button: Stream Chat and Vercel
 	// both swap Send for Stop in place, so the eye never has to hunt for a
 	// second control while a run is in flight.
@@ -6555,7 +6558,7 @@ AgentDock::AgentDock() {
 	composer_toolbar->add_child(chat_cancel);
 
 	chat_send = memnew(Button);
-	chat_send->set_name("ChatSend");
+	chat_send->set_name(kChatSend);
 	chat_send->set_text(String::utf8("↑"));
 	chat_send->set_focus_mode(Control::FOCUS_ALL);
 	chat_send->set_tooltip_text(TTR("Send message"));
@@ -6611,27 +6614,27 @@ AgentDock::AgentDock() {
 	chat_cancel->add_theme_color_override("font_hover_color", Color(1, 1, 1));
 
 	HBoxContainer *chat_actions = memnew(HBoxContainer);
-	chat_actions->set_name("ChatActions");
+	chat_actions->set_name(kChatActions);
 	chat_actions->add_theme_constant_override("separation", 4);
 	composer_box->add_child(chat_actions);
 	chat_actions->set_visible(false);
 
 	chat_reset = memnew(Button);
-	chat_reset->set_name("ChatReset");
+	chat_reset->set_name(kChatReset);
 	chat_reset->set_text(TTR("New Chat"));
 	chat_reset->set_focus_mode(Control::FOCUS_ALL);
 	chat_reset->connect("pressed", callable_mp(this, &AgentDock::_reset_chat));
 	chat_actions->add_child(chat_reset);
 
 	chat_settings = memnew(Button);
-	chat_settings->set_name("ChatSettings");
+	chat_settings->set_name(kChatSettings);
 	chat_settings->set_text(TTR("Settings"));
 	chat_settings->set_focus_mode(Control::FOCUS_ALL);
 	chat_settings->connect("pressed", callable_mp(this, &AgentDock::_open_settings));
 	chat_actions->add_child(chat_settings);
 
 	Label *composer_hint = memnew(Label);
-	composer_hint->set_name("ComposerHint");
+	composer_hint->set_name(kComposerHint);
 	composer_hint->set_text(TTR("Enter to send | Shift+Enter for a new line"));
 	composer_hint->set_horizontal_alignment(HORIZONTAL_ALIGNMENT_RIGHT);
 	composer_hint->add_theme_font_size_override("font_size", 12);
@@ -6645,7 +6648,7 @@ AgentDock::AgentDock() {
 	// chat client. It used to sit inside the scrolling thread, where it competed
 	// with the transcript and disappeared when the user scrolled back.
 	PanelContainer *status_bar = memnew(PanelContainer);
-	status_bar->set_name("ChatStatusBar");
+	status_bar->set_name(kChatStatusBar);
 	Ref<StyleBoxFlat> status_style = _agent_stylebox(kAgentBg, kAgentBorder, 0, 4, 0);
 	status_style->set_border_width(SIDE_TOP, 1);
 	status_bar->add_theme_style_override("panel", status_style);
@@ -6653,7 +6656,7 @@ AgentDock::AgentDock() {
 	chat_main->add_child(status_bar);
 
 	HBoxContainer *status_row = memnew(HBoxContainer);
-	status_row->set_name("ChatStatusRow");
+	status_row->set_name(kChatStatusRow);
 	status_row->add_theme_constant_override("separation", 4);
 	status_row->set_h_size_flags(Control::SIZE_EXPAND_FILL);
 	status_bar->add_child(status_row);
@@ -6666,7 +6669,7 @@ AgentDock::AgentDock() {
 	chat_status->add_theme_font_size_override("font_size", 12);
 
 	chat_status_meta = memnew(Label);
-	chat_status_meta->set_name("ChatStatusMeta");
+	chat_status_meta->set_name(kChatStatusMeta);
 	chat_status_meta->set_text(TTR("Context 0% | 0 files | No Scene"));
 	chat_status_meta->set_h_size_flags(Control::SIZE_SHRINK_END);
 	chat_status_meta->set_custom_minimum_size(Size2(150, 0));
@@ -6677,7 +6680,7 @@ AgentDock::AgentDock() {
 	status_row->add_child(chat_status_meta);
 
 	Button *view_output = memnew(Button);
-	view_output->set_name("ChatViewOutput");
+	view_output->set_name(kChatViewOutput);
 	view_output->set_text(TTR("View Output"));
 	view_output->set_flat(true);
 	view_output->set_focus_mode(Control::FOCUS_ALL);
@@ -6692,7 +6695,7 @@ AgentDock::AgentDock() {
 	// Agents tab. This is a projection of AgentHost's parent/child registry:
 	// children are ephemeral, so the UI must not try to open them as chats.
 	VBoxContainer *agents_tab = memnew(VBoxContainer);
-	agents_tab->set_name("Agents");
+	agents_tab->set_name(kAgents);
 	agents_tab->add_theme_constant_override("separation", 6);
 	tabs->add_child(agents_tab);
 
@@ -6700,26 +6703,26 @@ AgentDock::AgentDock() {
 	// what the lead is doing, and how many members are busy. The cards below
 	// are the roster, not the whole page.
 	PanelContainer *team_hero = memnew(PanelContainer);
-	team_hero->set_name("PageHeader_Team");
+	team_hero->set_name(kPageHeader_Team);
 	Ref<StyleBoxFlat> team_hero_style = _agent_stylebox(kAgentPanel, kAgentAccent, 8, 12, 0);
 	team_hero_style->set_border_width(SIDE_LEFT, 3);
 	team_hero->add_theme_style_override("panel", team_hero_style);
 	agents_tab->add_child(team_hero);
 
 	VBoxContainer *team_hero_box = memnew(VBoxContainer);
-	team_hero_box->set_name("PageHeaderBody");
+	team_hero_box->set_name(kPageHeaderBody);
 	team_hero_box->add_theme_constant_override("separation", 2);
 	team_hero->add_child(team_hero_box);
 
 	Label *team_title = memnew(Label);
-	team_title->set_name("PageTitle_Team");
+	team_title->set_name(kPageTitle_Team);
 	team_title->set_text(TTR("Team Workbench"));
 	team_title->add_theme_font_size_override("font_size", 17);
 	team_title->add_theme_color_override("font_color", kAgentText);
 	team_hero_box->add_child(team_title);
 
 	Label *team_subtitle = memnew(Label);
-	team_subtitle->set_name("PageSubtitle_Team");
+	team_subtitle->set_name(kPageSubtitle_Team);
 	team_subtitle->set_text(TTR("Lead orchestrates | members have separate contexts | every write is approved"));
 	team_subtitle->set_autowrap_mode(TextServer::AUTOWRAP_WORD_SMART);
 	team_subtitle->add_theme_font_size_override("font_size", 13);
@@ -6727,7 +6730,7 @@ AgentDock::AgentDock() {
 	team_hero_box->add_child(team_subtitle);
 
 	agents_status = memnew(Label);
-	agents_status->set_name("AgentsStatus");
+	agents_status->set_name(kAgentsStatus);
 	agents_status->set_text(TTR("Team is not ready yet."));
 	agents_status->set_autowrap_mode(TextServer::AUTOWRAP_WORD_SMART);
 	agents_status->add_theme_font_size_override("font_size", 13);
@@ -6735,19 +6738,19 @@ AgentDock::AgentDock() {
 	team_hero_box->add_child(agents_status);
 
 	agents_roster = memnew(Label);
-	agents_roster->set_name("AgentsRoster");
+	agents_roster->set_name(kAgentsRoster);
 	agents_roster->set_autowrap_mode(TextServer::AUTOWRAP_WORD_SMART);
 	agents_roster->add_theme_font_size_override("font_size", 13);
 	agents_roster->add_theme_color_override("font_color", kAgentMuted);
 	team_hero_box->add_child(agents_roster);
 
 	HBoxContainer *agents_actions = memnew(HBoxContainer);
-	agents_actions->set_name("AgentsActions");
+	agents_actions->set_name(kAgentsActions);
 	agents_actions->add_theme_constant_override("separation", 6);
 	agents_tab->add_child(agents_actions);
 
 	agents_auto_resume = memnew(CheckBox);
-	agents_auto_resume->set_name("AgentsAutoResume");
+	agents_auto_resume->set_name(kAgentsAutoResume);
 	agents_auto_resume->set_text(TTR("Auto-resume"));
 	agents_auto_resume->set_focus_mode(Control::FOCUS_ALL);
 	agents_auto_resume->set_tooltip_text(TTR("When enabled, idle members automatically pick up queued tasks; after an editor restart, interrupted tasks are requeued. Turning it off only stops automatic pickup; existing queues are kept."));
@@ -6755,7 +6758,7 @@ AgentDock::AgentDock() {
 	agents_actions->add_child(agents_auto_resume);
 
 	agents_roster_toggle = memnew(Button);
-	agents_roster_toggle->set_name("AgentsRosterToggle");
+	agents_roster_toggle->set_name(kAgentsRosterToggle);
 	agents_roster_toggle->set_text(TTR("Role catalog"));
 	agents_roster_toggle->set_toggle_mode(true);
 	agents_roster_toggle->set_focus_mode(Control::FOCUS_ALL);
@@ -6768,7 +6771,7 @@ AgentDock::AgentDock() {
 	agents_actions->add_child(agents_actions_spacer);
 
 	agents_report = memnew(Button);
-	agents_report->set_name("AgentsReport");
+	agents_report->set_name(kAgentsReport);
 	agents_report->set_text(TTR("Summary report"));
 	agents_report->set_focus_mode(Control::FOCUS_ALL);
 	agents_report->set_tooltip_text(TTR("Summarize team conclusions, evidence, and errors; read-only, no files changed"));
@@ -6777,7 +6780,7 @@ AgentDock::AgentDock() {
 	agents_actions->add_child(agents_report);
 
 	agents_cancel = memnew(Button);
-	agents_cancel->set_name("AgentsCancel");
+	agents_cancel->set_name(kAgentsCancel);
 	agents_cancel->set_text(TTR("Cancel Selected"));
 	agents_cancel->set_focus_mode(Control::FOCUS_ALL);
 	agents_cancel->set_tooltip_text(TTR("Cancel the selected running team member; the lead and finished members are unaffected"));
@@ -6789,25 +6792,25 @@ AgentDock::AgentDock() {
 	// agent.team; this strip is the visible escape hatch for the person at the
 	// keyboard when the lead is blocked waiting for a decision.
 	team_approval_bar = memnew(VBoxContainer);
-	team_approval_bar->set_name("TeamApprovalBar");
+	team_approval_bar->set_name(kTeamApprovalBar);
 	team_approval_bar->add_theme_constant_override("separation", 3);
 	team_approval_bar->set_visible(false);
 	agents_tab->add_child(team_approval_bar);
 
 	team_approval_status = memnew(Label);
-	team_approval_status->set_name("TeamApprovalStatus");
+	team_approval_status->set_name(kTeamApprovalStatus);
 	team_approval_status->set_autowrap_mode(TextServer::AUTOWRAP_WORD_SMART);
 	team_approval_status->add_theme_font_size_override("font_size", 13);
 	team_approval_status->add_theme_color_override("font_color", Color(1.0f, 0.72f, 0.32f));
 	team_approval_bar->add_child(team_approval_status);
 
 	HBoxContainer *team_approval_actions = memnew(HBoxContainer);
-	team_approval_actions->set_name("TeamApprovalActions");
+	team_approval_actions->set_name(kTeamApprovalActions);
 	team_approval_actions->add_theme_constant_override("separation", 4);
 	team_approval_bar->add_child(team_approval_actions);
 
 	team_approval_allow = memnew(Button);
-	team_approval_allow->set_name("TeamWriteApprove");
+	team_approval_allow->set_name(kTeamWriteApprove);
 	team_approval_allow->set_text(TTR("Approve Write"));
 	team_approval_allow->set_focus_mode(Control::FOCUS_ALL);
 	team_approval_allow->set_tooltip_text(TTR("Approve this member's pending write as the current user; affects one call only"));
@@ -6815,7 +6818,7 @@ AgentDock::AgentDock() {
 	team_approval_actions->add_child(team_approval_allow);
 
 	team_approval_deny = memnew(Button);
-	team_approval_deny->set_name("TeamWriteReject");
+	team_approval_deny->set_name(kTeamWriteReject);
 	team_approval_deny->set_text(TTR("Reject Write"));
 	team_approval_deny->set_focus_mode(Control::FOCUS_ALL);
 	team_approval_deny->set_tooltip_text(TTR("Reject this member's pending write as the current user; the member continues but nothing is written"));
@@ -6823,18 +6826,18 @@ AgentDock::AgentDock() {
 	team_approval_actions->add_child(team_approval_deny);
 
 	ScrollContainer *team_scroll = memnew(ScrollContainer);
-	team_scroll->set_name("TeamScroll");
+	team_scroll->set_name(kTeamScroll);
 	team_scroll->set_h_size_flags(Control::SIZE_EXPAND_FILL);
 	team_scroll->set_v_size_flags(Control::SIZE_EXPAND_FILL);
 	team_scroll->set_horizontal_scroll_mode(ScrollContainer::SCROLL_MODE_DISABLED);
 	agents_tab->add_child(team_scroll);
 
 	VBoxContainer *team_content = memnew(VBoxContainer);
-	team_content->set_name("TeamContent");
+	team_content->set_name(kTeamContent);
 	team_content->set_h_size_flags(Control::SIZE_EXPAND_FILL);
 	team_content->add_theme_constant_override("separation", 10);
 	MarginContainer *team_margin = memnew(MarginContainer);
-	team_margin->set_name("TeamMargin");
+	team_margin->set_name(kTeamMargin);
 	team_margin->set_h_size_flags(Control::SIZE_EXPAND_FILL);
 	team_margin->add_theme_constant_override("margin_left", 12);
 	team_margin->add_theme_constant_override("margin_top", 12);
@@ -6844,13 +6847,13 @@ AgentDock::AgentDock() {
 	team_scroll->add_child(team_margin);
 
 	agents_active = memnew(VBoxContainer);
-	agents_active->set_name("AgentsActive");
+	agents_active->set_name(kAgentsActive);
 	agents_active->set_h_size_flags(Control::SIZE_EXPAND_FILL);
 	agents_active->add_theme_constant_override("separation", 2);
 	team_content->add_child(agents_active);
 
 	agents_roster_cards = memnew(GridContainer);
-	agents_roster_cards->set_name("AgentsRosterCards");
+	agents_roster_cards->set_name(kAgentsRosterCards);
 	agents_roster_cards->set_columns(2);
 	agents_roster_cards->set_h_size_flags(Control::SIZE_EXPAND_FILL);
 	agents_roster_cards->add_theme_constant_override("h_separation", 8);
@@ -6860,14 +6863,14 @@ AgentDock::AgentDock() {
 	team_content->add_child(agents_roster_cards);
 
 	agents_list = memnew(ItemList);
-	agents_list->set_name("AgentsList");
+	agents_list->set_name(kAgentsList);
 	agents_list->set_allow_reselect(true);
 	agents_list->set_custom_minimum_size(Size2(0, 74));
 	agents_list->connect("item_selected", callable_mp(this, &AgentDock::_on_subagent_selected));
 	team_content->add_child(agents_list);
 
 	agents_view = memnew(RichTextLabel);
-	agents_view->set_name("AgentsLog");
+	agents_view->set_name(kAgentsLog);
 	agents_view->set_selection_enabled(true);
 	agents_view->set_scroll_follow(false);
 	agents_view->set_custom_minimum_size(Size2(0, 160));
@@ -6877,7 +6880,7 @@ AgentDock::AgentDock() {
 	// for a write without stealing the active conversation, and the user can
 	// approve, reject or open it from one place.
 	VBoxContainer *approvals_tab = memnew(VBoxContainer);
-	approvals_tab->set_name("Approvals");
+	approvals_tab->set_name(kApprovals);
 	approvals_tab->add_theme_constant_override("separation", 4);
 	tabs->add_child(approvals_tab);
 
@@ -6887,7 +6890,7 @@ AgentDock::AgentDock() {
 			"Approvals"));
 
 	approval_tray_status = memnew(Label);
-	approval_tray_status->set_name("ApprovalsStatus");
+	approval_tray_status->set_name(kApprovalsStatus);
 	approval_tray_status->set_text(TTR("No calls waiting for approval."));
 	approval_tray_status->set_autowrap_mode(TextServer::AUTOWRAP_WORD_SMART);
 	approval_tray_status->add_theme_font_size_override("font_size", 14);
@@ -6895,7 +6898,7 @@ AgentDock::AgentDock() {
 	approvals_tab->add_child(approval_tray_status);
 
 	approval_tray_list = memnew(ItemList);
-	approval_tray_list->set_name("ApprovalsList");
+	approval_tray_list->set_name(kApprovalsList);
 	approval_tray_list->set_custom_minimum_size(Size2(0, 120));
 	approval_tray_list->set_v_size_flags(Control::SIZE_EXPAND_FILL);
 	approval_tray_list->set_allow_reselect(true);
@@ -6904,12 +6907,12 @@ AgentDock::AgentDock() {
 	approvals_tab->add_child(approval_tray_list);
 
 	HBoxContainer *approval_tray_actions = memnew(HBoxContainer);
-	approval_tray_actions->set_name("ApprovalsActions");
+	approval_tray_actions->set_name(kApprovalsActions);
 	approval_tray_actions->add_theme_constant_override("separation", 4);
 	approvals_tab->add_child(approval_tray_actions);
 
 	approval_tray_allow = memnew(Button);
-	approval_tray_allow->set_name("ApprovalsAllow");
+	approval_tray_allow->set_name(kApprovalsAllow);
 	approval_tray_allow->set_text(TTR("Allow"));
 	approval_tray_allow->set_focus_mode(Control::FOCUS_ALL);
 	approval_tray_allow->set_tooltip_text(TTR("Approve the selected chat's pending call without switching chats"));
@@ -6917,7 +6920,7 @@ AgentDock::AgentDock() {
 	approval_tray_actions->add_child(approval_tray_allow);
 
 	approval_tray_reject = memnew(Button);
-	approval_tray_reject->set_name("ApprovalsReject");
+	approval_tray_reject->set_name(kApprovalsReject);
 	approval_tray_reject->set_text(TTR("Reject"));
 	approval_tray_reject->set_focus_mode(Control::FOCUS_ALL);
 	approval_tray_reject->set_tooltip_text(TTR("Reject the selected chat's pending call without switching chats"));
@@ -6925,7 +6928,7 @@ AgentDock::AgentDock() {
 	approval_tray_actions->add_child(approval_tray_reject);
 
 	approval_tray_open = memnew(Button);
-	approval_tray_open->set_name("ApprovalsOpen");
+	approval_tray_open->set_name(kApprovalsOpen);
 	approval_tray_open->set_text(TTR("Open Chat"));
 	approval_tray_open->set_focus_mode(Control::FOCUS_ALL);
 	approval_tray_open->set_tooltip_text(TTR("Switch to the selected chat and return to the conversation"));
@@ -6936,7 +6939,7 @@ AgentDock::AgentDock() {
 	// Resources tab. Per-chat working set derived from tool call arguments:
 	// files the model has read, written, opened or exported in this chat.
 	VBoxContainer *resources_tab = memnew(VBoxContainer);
-	resources_tab->set_name("Resources");
+	resources_tab->set_name(kResources);
 	resources_tab->add_theme_constant_override("separation", 4);
 	tabs->add_child(resources_tab);
 
@@ -6946,7 +6949,7 @@ AgentDock::AgentDock() {
 			"Resources"));
 
 	resources_status = memnew(Label);
-	resources_status->set_name("ResourcesStatus");
+	resources_status->set_name(kResourcesStatus);
 	resources_status->set_text(TTR("This chat has not touched any files yet."));
 	resources_status->set_autowrap_mode(TextServer::AUTOWRAP_WORD_SMART);
 	resources_status->add_theme_font_size_override("font_size", 14);
@@ -6954,7 +6957,7 @@ AgentDock::AgentDock() {
 	resources_tab->add_child(resources_status);
 
 	resources_list = memnew(ItemList);
-	resources_list->set_name("ResourcesList");
+	resources_list->set_name(kResourcesList);
 	resources_list->set_allow_reselect(true);
 	resources_list->set_v_size_flags(Control::SIZE_EXPAND_FILL);
 	resources_list->connect("item_activated", callable_mp(this, &AgentDock::_open_resource));
@@ -6963,7 +6966,7 @@ AgentDock::AgentDock() {
 	// Tasks tab. The plan belongs to AgentHost's TaskStore; this tab is a read-only
 	// projection so the model's steps and acceptance criteria stay visible.
 	VBoxContainer *tasks_tab = memnew(VBoxContainer);
-	tasks_tab->set_name("Tasks");
+	tasks_tab->set_name(kTasks);
 	tasks_tab->add_theme_constant_override("separation", 4);
 	tabs->add_child(tasks_tab);
 
@@ -6973,7 +6976,7 @@ AgentDock::AgentDock() {
 			"Tasks"));
 
 	task_status = memnew(Label);
-	task_status->set_name("TaskStatus");
+	task_status->set_name(kTaskStatus);
 	task_status->set_text(TTR("No task plan yet."));
 	task_status->set_autowrap_mode(TextServer::AUTOWRAP_WORD_SMART);
 	task_status->add_theme_font_size_override("font_size", 14);
@@ -6981,7 +6984,7 @@ AgentDock::AgentDock() {
 	tasks_tab->add_child(task_status);
 
 	task_view = memnew(RichTextLabel);
-	task_view->set_name("TaskLog");
+	task_view->set_name(kTaskLog);
 	task_view->set_selection_enabled(true);
 	task_view->set_scroll_follow(true);
 	task_view->set_v_size_flags(Control::SIZE_EXPAND_FILL);
@@ -6989,7 +6992,7 @@ AgentDock::AgentDock() {
 
 	// Activity tab.
 	VBoxContainer *activity_tab = memnew(VBoxContainer);
-	activity_tab->set_name("Activity");
+	activity_tab->set_name(kActivity);
 	activity_tab->add_theme_constant_override("separation", 4);
 	tabs->add_child(activity_tab);
 
@@ -6999,7 +7002,7 @@ AgentDock::AgentDock() {
 			"Activity"));
 
 	activity_view = memnew(RichTextLabel);
-	activity_view->set_name("ActivityLog");
+	activity_view->set_name(kActivityLog);
 	activity_view->set_selection_enabled(true);
 	activity_view->set_scroll_follow(true);
 	activity_view->set_v_size_flags(Control::SIZE_EXPAND_FILL);
@@ -7007,7 +7010,7 @@ AgentDock::AgentDock() {
 
 	// Problems tab.
 	VBoxContainer *problems_tab = memnew(VBoxContainer);
-	problems_tab->set_name("Problems");
+	problems_tab->set_name(kProblems);
 	problems_tab->add_theme_constant_override("separation", 4);
 	tabs->add_child(problems_tab);
 
@@ -7020,21 +7023,21 @@ AgentDock::AgentDock() {
 	problems_tab->add_child(problems_row);
 
 	problems_scan = memnew(Button);
-	problems_scan->set_name("ProblemsScan");
+	problems_scan->set_name(kProblemsScan);
 	problems_scan->set_text(TTR("Scan Current Scene Scripts"));
 	problems_scan->set_focus_mode(Control::FOCUS_ALL);
 	problems_scan->connect("pressed", callable_mp(this, &AgentDock::_scan_problems));
 	problems_row->add_child(problems_scan);
 
 	problems_status = memnew(Label);
-	problems_status->set_name("ProblemsStatus");
+	problems_status->set_name(kProblemsStatus);
 	problems_status->set_text(String::utf8("—"));
 	problems_status->add_theme_font_size_override("font_size", 14);
 	problems_status->set_modulate(Color(1, 1, 1, 0.75f));
 	problems_row->add_child(problems_status);
 
 	problems_view = memnew(RichTextLabel);
-	problems_view->set_name("ProblemsLog");
+	problems_view->set_name(kProblemsLog);
 	problems_view->set_selection_enabled(true);
 	problems_view->set_meta_underline(true);
 	problems_view->set_v_size_flags(Control::SIZE_EXPAND_FILL);
@@ -7043,7 +7046,7 @@ AgentDock::AgentDock() {
 
 	// Diff tab.
 	VBoxContainer *diff_tab = memnew(VBoxContainer);
-	diff_tab->set_name("Diff");
+	diff_tab->set_name(kDiff);
 	diff_tab->add_theme_constant_override("separation", 4);
 	tabs->add_child(diff_tab);
 
@@ -7064,7 +7067,7 @@ AgentDock::AgentDock() {
 	tabs->set_tab_title(7, TTR("Review"));
 
 	review_banner = memnew(PanelContainer);
-	review_banner->set_name("ReviewBanner");
+	review_banner->set_name(kReviewBanner);
 	Ref<StyleBoxFlat> review_banner_style = _agent_stylebox(
 			Color(0.16f, 0.17f, 0.14f), Color(0.52f, 0.46f, 0.25f), 8, 8, 1);
 	review_banner->add_theme_style_override("panel", review_banner_style);
@@ -7072,19 +7075,19 @@ AgentDock::AgentDock() {
 	diff_tab->add_child(review_banner);
 
 	VBoxContainer *review_banner_box = memnew(VBoxContainer);
-	review_banner_box->set_name("ReviewBannerBox");
+	review_banner_box->set_name(kReviewBannerBox);
 	review_banner_box->add_theme_constant_override("separation", 1);
 	review_banner->add_child(review_banner_box);
 
 	review_banner_title = memnew(Label);
-	review_banner_title->set_name("ReviewBannerTitle");
+	review_banner_title->set_name(kReviewBannerTitle);
 	review_banner_title->set_text(TTR("Changes in this chat"));
 	review_banner_title->add_theme_font_size_override("font_size", 14);
 	review_banner_title->add_theme_color_override("font_color", Color(1.0f, 0.84f, 0.45f));
 	review_banner_box->add_child(review_banner_title);
 
 	review_status = memnew(Label);
-	review_status->set_name("ReviewStatus");
+	review_status->set_name(kReviewStatus);
 	review_status->set_text(TTR("No files have been written in this chat yet."));
 	review_status->set_autowrap_mode(TextServer::AUTOWRAP_WORD_SMART);
 	review_status->add_theme_font_size_override("font_size", 12);
@@ -7092,14 +7095,14 @@ AgentDock::AgentDock() {
 	review_banner_box->add_child(review_status);
 
 	Label *review_files_title = memnew(Label);
-	review_files_title->set_name("ReviewFileBarTitle");
+	review_files_title->set_name(kReviewFileBarTitle);
 	review_files_title->set_text(TTR("Changed Files"));
 	review_files_title->add_theme_font_size_override("font_size", 12);
 	review_files_title->add_theme_color_override("font_color", kAgentMuted);
 	diff_tab->add_child(review_files_title);
 
 	ScrollContainer *review_file_scroll = memnew(ScrollContainer);
-	review_file_scroll->set_name("ReviewFileScroll");
+	review_file_scroll->set_name(kReviewFileScroll);
 	review_file_scroll->set_h_size_flags(Control::SIZE_EXPAND_FILL);
 	review_file_scroll->set_custom_minimum_size(Size2(0, 34));
 	review_file_scroll->set_horizontal_scroll_mode(ScrollContainer::SCROLL_MODE_AUTO);
@@ -7107,7 +7110,7 @@ AgentDock::AgentDock() {
 	diff_tab->add_child(review_file_scroll);
 
 	review_file_bar = memnew(HBoxContainer);
-	review_file_bar->set_name("ReviewFileBar");
+	review_file_bar->set_name(kReviewFileBar);
 	review_file_bar->set_h_size_flags(Control::SIZE_EXPAND_FILL);
 	review_file_bar->add_theme_constant_override("separation", 4);
 	review_file_scroll->add_child(review_file_bar);
@@ -7117,20 +7120,20 @@ AgentDock::AgentDock() {
 	// Files are selected from the horizontal bar above, matching the cockpit
 	// design; the hidden ItemList keeps the existing data contract.
 	HSplitContainer *review_split = memnew(HSplitContainer);
-	review_split->set_name("ReviewSplit");
+	review_split->set_name(kReviewSplit);
 	review_split->set_v_size_flags(Control::SIZE_EXPAND_FILL);
 	review_split->set_custom_minimum_size(Size2(0, 300));
 	diff_tab->add_child(review_split);
 
 	VBoxContainer *review_left = memnew(VBoxContainer);
-	review_left->set_name("ReviewFilePane");
+	review_left->set_name(kReviewFilePane);
 	review_left->set_custom_minimum_size(Size2(190, 0));
 	review_left->add_theme_constant_override("separation", 4);
 	review_left->set_visible(false);
 	review_split->add_child(review_left);
 
 	review_files = memnew(ItemList);
-	review_files->set_name("ReviewFiles");
+	review_files->set_name(kReviewFiles);
 	review_files->set_allow_reselect(true);
 	review_files->set_h_size_flags(Control::SIZE_EXPAND_FILL);
 	review_files->set_v_size_flags(Control::SIZE_EXPAND_FILL);
@@ -7141,7 +7144,7 @@ AgentDock::AgentDock() {
 	review_left->add_child(review_files);
 
 	review_selected = memnew(Label);
-	review_selected->set_name("ReviewSelected");
+	review_selected->set_name(kReviewSelected);
 	review_selected->set_text(TTR("Select a file to show its path"));
 	review_selected->set_autowrap_mode(TextServer::AUTOWRAP_WORD_SMART);
 	review_selected->set_custom_minimum_size(Size2(0, 34));
@@ -7150,13 +7153,13 @@ AgentDock::AgentDock() {
 	review_left->add_child(review_selected);
 
 	VBoxContainer *review_right = memnew(VBoxContainer);
-	review_right->set_name("ReviewDiffPane");
+	review_right->set_name(kReviewDiffPane);
 	review_right->set_h_size_flags(Control::SIZE_EXPAND_FILL);
 	review_right->add_theme_constant_override("separation", 4);
 	review_split->add_child(review_right);
 
 	Label *review_diff_hint = memnew(Label);
-	review_diff_hint->set_name("ReviewDiffHint");
+	review_diff_hint->set_name(kReviewDiffHint);
 	review_diff_hint->set_text(TTR("Select a file above to see the real diff; changes are staged and only written to project files after you apply them."));
 	review_diff_hint->set_autowrap_mode(TextServer::AUTOWRAP_WORD_SMART);
 	review_diff_hint->add_theme_font_size_override("font_size", 12);
@@ -7164,7 +7167,7 @@ AgentDock::AgentDock() {
 	review_right->add_child(review_diff_hint);
 
 	Button *manual_toggle_button = memnew(Button);
-	manual_toggle_button->set_name("DiffManualToggle");
+	manual_toggle_button->set_name(kDiffManualToggle);
 	manual_toggle_button->set_text(TTR("Manual Patch (down)"));
 	manual_toggle_button->set_flat(true);
 	manual_toggle_button->set_focus_mode(Control::FOCUS_ALL);
@@ -7174,7 +7177,7 @@ AgentDock::AgentDock() {
 	this->review_manual_toggle = manual_toggle_button;
 
 	VBoxContainer *review_manual = memnew(VBoxContainer);
-	review_manual->set_name("ReviewManualPatch");
+	review_manual->set_name(kReviewManualPatch);
 	review_manual->set_visible(false);
 	review_manual->add_theme_constant_override("separation", 4);
 	review_right->add_child(review_manual);
@@ -7182,7 +7185,7 @@ AgentDock::AgentDock() {
 	manual_toggle_button->connect("pressed", callable_mp(this, &AgentDock::_toggle_review_manual_patch));
 
 	diff_input = memnew(TextEdit);
-	diff_input->set_name("DiffInput");
+	diff_input->set_name(kDiffInput);
 	diff_input->set_placeholder(TTR("Paste a patch diff"));
 	diff_input->set_custom_minimum_size(Size2(0, 80));
 	review_manual->add_child(diff_input);
@@ -7192,35 +7195,35 @@ AgentDock::AgentDock() {
 	review_manual->add_child(diff_row);
 
 	diff_preview = memnew(Button);
-	diff_preview->set_name("DiffPreview");
+	diff_preview->set_name(kDiffPreview);
 	diff_preview->set_text(TTR("Preview"));
 	diff_preview->set_focus_mode(Control::FOCUS_ALL);
 	diff_preview->connect("pressed", callable_mp(this, &AgentDock::_preview_diff));
 	diff_row->add_child(diff_preview);
 
 	diff_accept = memnew(Button);
-	diff_accept->set_name("DiffAccept");
+	diff_accept->set_name(kDiffAccept);
 	diff_accept->set_text(TTR("Accept"));
 	diff_accept->set_focus_mode(Control::FOCUS_ALL);
 	diff_accept->connect("pressed", callable_mp(this, &AgentDock::_accept_diff));
 	diff_row->add_child(diff_accept);
 
 	diff_reject = memnew(Button);
-	diff_reject->set_name("DiffReject");
+	diff_reject->set_name(kDiffReject);
 	diff_reject->set_text(TTR("Reject"));
 	diff_reject->set_focus_mode(Control::FOCUS_ALL);
 	diff_reject->connect("pressed", callable_mp(this, &AgentDock::_reject_diff));
 	diff_row->add_child(diff_reject);
 
 	diff_status = memnew(Label);
-	diff_status->set_name("DiffStatus");
+	diff_status->set_name(kDiffStatus);
 	diff_status->set_text(String::utf8("—"));
 	diff_status->add_theme_font_size_override("font_size", 14);
 	diff_status->set_modulate(Color(1, 1, 1, 0.75f));
 	diff_row->add_child(diff_status);
 
 	diff_view = memnew(RichTextLabel);
-	diff_view->set_name("DiffLog");
+	diff_view->set_name(kDiffLog);
 	diff_view->set_selection_enabled(true);
 	diff_view->set_use_bbcode(true);
 	diff_view->set_v_size_flags(Control::SIZE_EXPAND_FILL);
@@ -7231,7 +7234,7 @@ AgentDock::AgentDock() {
 	review_right->add_child(diff_view);
 
 	review_meta = memnew(Label);
-	review_meta->set_name("ReviewMeta");
+	review_meta->set_name(kReviewMeta);
 	review_meta->set_text(TTR("Changes are staged; they are written to project files only after Apply. Revert discards the staging."));
 	review_meta->set_autowrap_mode(TextServer::AUTOWRAP_WORD_SMART);
 	review_meta->add_theme_font_size_override("font_size", 12);
@@ -7239,12 +7242,12 @@ AgentDock::AgentDock() {
 	review_right->add_child(review_meta);
 
 	HBoxContainer *review_actions = memnew(HBoxContainer);
-	review_actions->set_name("ReviewActions");
+	review_actions->set_name(kReviewActions);
 	review_actions->add_theme_constant_override("separation", 5);
 	diff_tab->add_child(review_actions);
 
 	Button *review_back = memnew(Button);
-	review_back->set_name("ReviewBack");
+	review_back->set_name(kReviewBack);
 	review_back->set_text(TTR("Back to Chat"));
 	review_back->set_flat(true);
 	review_back->set_focus_mode(Control::FOCUS_ALL);
@@ -7256,14 +7259,14 @@ AgentDock::AgentDock() {
 	review_actions->add_child(review_actions_spacer);
 
 	Button *review_revert = memnew(Button);
-	review_revert->set_name("ReviewRevert");
+	review_revert->set_name(kReviewRevert);
 	review_revert->set_text(TTR("Revert All"));
 	review_revert->set_focus_mode(Control::FOCUS_ALL);
 	review_revert->connect("pressed", callable_mp(this, &AgentDock::_revert_changes));
 	review_actions->add_child(review_revert);
 
 	review_ask = memnew(Button);
-	review_ask->set_name("ReviewAsk");
+	review_ask->set_name(kReviewAsk);
 	review_ask->set_text(TTR("Ask About the Diff"));
 	review_ask->set_focus_mode(Control::FOCUS_ALL);
 	review_ask->set_disabled(true);
@@ -7271,7 +7274,7 @@ AgentDock::AgentDock() {
 	review_actions->add_child(review_ask);
 
 	review_keep = memnew(Button);
-	review_keep->set_name("ReviewKeep");
+	review_keep->set_name(kReviewKeep);
 	review_keep->set_text(TTR("Apply 0 files"));
 	review_keep->set_focus_mode(Control::FOCUS_ALL);
 	review_keep->set_disabled(true);
@@ -7284,7 +7287,7 @@ AgentDock::AgentDock() {
 	// the stable contract, but the user-facing workbench is one vertical work
 	// line: task → team → queue → activity, with a single back-to-chat action.
 	workbench_surface = memnew(VBoxContainer);
-	workbench_surface->set_name("WorkbenchSurface");
+	workbench_surface->set_name(kWorkbenchSurface);
 	workbench_surface->set_h_size_flags(Control::SIZE_EXPAND_FILL);
 	workbench_surface->set_v_size_flags(Control::SIZE_EXPAND_FILL);
 	workbench_surface->add_theme_constant_override("separation", 0);
@@ -7292,7 +7295,7 @@ AgentDock::AgentDock() {
 	box->add_child(workbench_surface);
 
 	PanelContainer *workbench_head = memnew(PanelContainer);
-	workbench_head->set_name("WorkbenchHead");
+	workbench_head->set_name(kWorkbenchHead);
 	Ref<StyleBoxFlat> workbench_head_style = _agent_stylebox(kAgentPanel, kAgentBorder, 0, 8, 0);
 	workbench_head_style->set_border_width(SIDE_BOTTOM, 1);
 	workbench_head->add_theme_style_override("panel", workbench_head_style);
@@ -7300,12 +7303,12 @@ AgentDock::AgentDock() {
 	workbench_surface->add_child(workbench_head);
 
 	HBoxContainer *workbench_head_row = memnew(HBoxContainer);
-	workbench_head_row->set_name("WorkbenchHeadRow");
+	workbench_head_row->set_name(kWorkbenchHeadRow);
 	workbench_head_row->add_theme_constant_override("separation", 6);
 	workbench_head->add_child(workbench_head_row);
 
 	Button *workbench_back = memnew(Button);
-	workbench_back->set_name("WorkbenchBack");
+	workbench_back->set_name(kWorkbenchBack);
 	workbench_back->set_text(TTR("Back to Chat"));
 	workbench_back->set_flat(true);
 	workbench_back->set_focus_mode(Control::FOCUS_ALL);
@@ -7321,19 +7324,19 @@ AgentDock::AgentDock() {
 	workbench_head_row->add_child(workbench_title_box);
 
 	HBoxContainer *workbench_title_line = memnew(HBoxContainer);
-	workbench_title_line->set_name("WorkbenchTitleLine");
+	workbench_title_line->set_name(kWorkbenchTitleLine);
 	workbench_title_line->add_theme_constant_override("separation", 6);
 	workbench_title_box->add_child(workbench_title_line);
 
 	Label *workbench_title = memnew(Label);
-	workbench_title->set_name("WorkbenchTitle");
+	workbench_title->set_name(kWorkbenchTitle);
 	workbench_title->set_text(TTR("Team"));
 	workbench_title->add_theme_font_size_override("font_size", 17);
 	workbench_title->add_theme_color_override("font_color", kAgentText);
 	workbench_title_line->add_child(workbench_title);
 
 	workbench_head_badge = memnew(Label);
-	workbench_head_badge->set_name("WorkbenchHeadBadge");
+	workbench_head_badge->set_name(kWorkbenchHeadBadge);
 	workbench_head_badge->set_text(TTR("Standby"));
 	workbench_head_badge->set_clip_text(true);
 	workbench_head_badge->set_text_overrun_behavior(TextServer::OVERRUN_TRIM_ELLIPSIS);
@@ -7343,7 +7346,7 @@ AgentDock::AgentDock() {
 	workbench_title_line->add_child(workbench_head_badge);
 
 	workbench_subtitle = memnew(Label);
-	workbench_subtitle->set_name("WorkbenchSubtitle");
+	workbench_subtitle->set_name(kWorkbenchSubtitle);
 	workbench_subtitle->set_text(TTR("Team, task, and activity form one vertical work line."));
 	workbench_subtitle->set_clip_text(true);
 	workbench_subtitle->set_text_overrun_behavior(TextServer::OVERRUN_TRIM_ELLIPSIS);
@@ -7352,7 +7355,7 @@ AgentDock::AgentDock() {
 	workbench_title_box->add_child(workbench_subtitle);
 
 	workbench_auto_resume = memnew(CheckButton);
-	workbench_auto_resume->set_name("WorkbenchAutoResume");
+	workbench_auto_resume->set_name(kWorkbenchAutoResume);
 	workbench_auto_resume->set_text(TTR("Auto-resume"));
 	workbench_auto_resume->set_focus_mode(Control::FOCUS_ALL);
 	workbench_auto_resume->add_theme_font_size_override("font_size", 12);
@@ -7361,7 +7364,7 @@ AgentDock::AgentDock() {
 	workbench_head_row->add_child(workbench_auto_resume);
 
 	workbench_more = memnew(MenuButton);
-	workbench_more->set_name("WorkbenchMore");
+	workbench_more->set_name(kWorkbenchMore);
 	workbench_more->set_text(String::utf8("⋯"));
 	workbench_more->set_flat(true);
 	workbench_more->set_focus_mode(Control::FOCUS_ALL);
@@ -7373,7 +7376,7 @@ AgentDock::AgentDock() {
 	workbench_head_row->add_child(workbench_more);
 
 	MarginContainer *workbench_scope = memnew(MarginContainer);
-	workbench_scope->set_name("WorkbenchScope");
+	workbench_scope->set_name(kWorkbenchScope);
 	workbench_scope->add_theme_constant_override("margin_left", 12);
 	workbench_scope->add_theme_constant_override("margin_top", 4);
 	workbench_scope->add_theme_constant_override("margin_right", 12);
@@ -7381,7 +7384,7 @@ AgentDock::AgentDock() {
 	workbench_surface->add_child(workbench_scope);
 
 	workbench_scope_hint = memnew(Label);
-	workbench_scope_hint->set_name("WorkbenchScopeHint");
+	workbench_scope_hint->set_name(kWorkbenchScopeHint);
 	workbench_scope_hint->set_text(TTR("Team, tasks, and activity form one vertical work line | state comes from the current chat"));
 	workbench_scope_hint->set_clip_text(true);
 	workbench_scope_hint->set_text_overrun_behavior(TextServer::OVERRUN_TRIM_ELLIPSIS);
@@ -7390,7 +7393,7 @@ AgentDock::AgentDock() {
 	workbench_scope->add_child(workbench_scope_hint);
 
 	ScrollContainer *workbench_scroll = memnew(ScrollContainer);
-	workbench_scroll->set_name("WorkbenchScroll");
+	workbench_scroll->set_name(kWorkbenchScroll);
 	workbench_scroll->set_h_size_flags(Control::SIZE_EXPAND_FILL);
 	workbench_scroll->set_v_size_flags(Control::SIZE_EXPAND_FILL);
 	workbench_scroll->set_horizontal_scroll_mode(ScrollContainer::SCROLL_MODE_DISABLED);
@@ -7405,7 +7408,7 @@ AgentDock::AgentDock() {
 	workbench_scroll->add_child(workbench_margin);
 
 	VBoxContainer *workbench_content = memnew(VBoxContainer);
-	workbench_content->set_name("WorkbenchContent");
+	workbench_content->set_name(kWorkbenchContent);
 	workbench_content->set_h_size_flags(Control::SIZE_EXPAND_FILL);
 	workbench_content->add_theme_constant_override("separation", 12);
 	workbench_margin->add_child(workbench_content);
@@ -7537,7 +7540,7 @@ AgentDock::AgentDock() {
 
 	make_workbench_card("WorkbenchTaskCard", TTR("Current task"), &workbench_task_title, &workbench_task_status, &workbench_task_log, 36, nullptr, String());
 	workbench_task_progress = memnew(ProgressBar);
-	workbench_task_progress->set_name("WorkbenchTaskProgress");
+	workbench_task_progress->set_name(kWorkbenchTaskProgress);
 	workbench_task_progress->set_show_percentage(false);
 	workbench_task_progress->set_custom_minimum_size(Size2(0, 4));
 	workbench_task_progress->set_h_size_flags(Control::SIZE_EXPAND_FILL);
@@ -7548,7 +7551,7 @@ AgentDock::AgentDock() {
 	workbench_task_log->get_parent()->add_child(workbench_task_progress);
 	workbench_task_log->get_parent()->move_child(workbench_task_progress, 1);
 	workbench_task_steps = memnew(Button);
-	workbench_task_steps->set_name("WorkbenchTaskSteps");
+	workbench_task_steps->set_name(kWorkbenchTaskSteps);
 	workbench_task_steps->set_text(TTR("Steps"));
 	workbench_task_steps->set_flat(true);
 	workbench_task_steps->set_focus_mode(Control::FOCUS_ALL);
@@ -7575,7 +7578,7 @@ AgentDock::AgentDock() {
 	}
 
 	PanelContainer *workbench_next = memnew(PanelContainer);
-	workbench_next->set_name("WorkbenchNextCard");
+	workbench_next->set_name(kWorkbenchNextCard);
 	workbench_next->set_h_size_flags(Control::SIZE_EXPAND_FILL);
 	workbench_next->add_theme_style_override("panel", _agent_stylebox(
 			_agent_tinted_surface(kAgentAccent, 0.12f),
@@ -7587,7 +7590,7 @@ AgentDock::AgentDock() {
 	workbench_next->add_child(workbench_next_box);
 
 	Label *workbench_next_title = memnew(Label);
-	workbench_next_title->set_name("WorkbenchNextTitle");
+	workbench_next_title->set_name(kWorkbenchNextTitle);
 	workbench_next_title->set_text(TTR("Next Step"));
 	workbench_next_title->set_v_size_flags(Control::SIZE_SHRINK_CENTER);
 	workbench_next_title->add_theme_font_size_override("font_size", 14);
@@ -7595,7 +7598,7 @@ AgentDock::AgentDock() {
 	workbench_next_box->add_child(workbench_next_title);
 
 	workbench_next_log = memnew(RichTextLabel);
-	workbench_next_log->set_name("WorkbenchNextLog");
+	workbench_next_log->set_name(kWorkbenchNextLog);
 	workbench_next_log->set_selection_enabled(true);
 	workbench_next_log->set_fit_content(true);
 	workbench_next_log->set_h_size_flags(Control::SIZE_EXPAND_FILL);
@@ -7606,7 +7609,7 @@ AgentDock::AgentDock() {
 	workbench_next_box->add_child(workbench_next_log);
 
 	workbench_next_action = memnew(Button);
-	workbench_next_action->set_name("WorkbenchNextAction");
+	workbench_next_action->set_name(kWorkbenchNextAction);
 	workbench_next_action->set_text(TTR("Run"));
 	workbench_next_action->set_focus_mode(Control::FOCUS_ALL);
 	workbench_next_action->set_v_size_flags(Control::SIZE_SHRINK_CENTER);
@@ -7629,7 +7632,7 @@ AgentDock::AgentDock() {
 	workbench_next_log->add_theme_style_override("normal", workbench_empty_log_style);
 
 	PanelContainer *workbench_footer = memnew(PanelContainer);
-	workbench_footer->set_name("WorkbenchFooter");
+	workbench_footer->set_name(kWorkbenchFooter);
 	Ref<StyleBoxFlat> footer_style = _agent_stylebox(kAgentBg, kAgentBorder, 0, 5, 0);
 	footer_style->set_border_width(SIDE_TOP, 1);
 	workbench_footer->add_theme_style_override("panel", footer_style);
@@ -7641,7 +7644,7 @@ AgentDock::AgentDock() {
 	workbench_footer->add_child(workbench_footer_row);
 
 	workbench_footer_hint = memnew(Label);
-	workbench_footer_hint->set_name("WorkbenchFooterHint");
+	workbench_footer_hint->set_name(kWorkbenchFooterHint);
 	workbench_footer_hint->set_text(TTR("Team state comes from the current chat; return to chat to add more goals."));
 	workbench_footer_hint->set_h_size_flags(Control::SIZE_EXPAND_FILL);
 	workbench_footer_hint->set_clip_text(true);
@@ -7651,7 +7654,7 @@ AgentDock::AgentDock() {
 	workbench_footer_row->add_child(workbench_footer_hint);
 
 	Button *workbench_chat = memnew(Button);
-	workbench_chat->set_name("WorkbenchOpenChat");
+	workbench_chat->set_name(kWorkbenchOpenChat);
 	workbench_chat->set_text(TTR("Back to Chat and Add a Goal"));
 	workbench_chat->set_focus_mode(Control::FOCUS_ALL);
 	workbench_chat->add_theme_font_size_override("font_size", 12);
@@ -7659,7 +7662,7 @@ AgentDock::AgentDock() {
 	workbench_footer_row->add_child(workbench_chat);
 
 	workbench_queue_menu = memnew(PopupMenu);
-	workbench_queue_menu->set_name("WorkbenchQueueMenu");
+	workbench_queue_menu->set_name(kWorkbenchQueueMenu);
 	workbench_queue_menu->add_item(TTR("View Details"), 0);
 	workbench_queue_menu->add_item(TTR("Move Up"), 1);
 	workbench_queue_menu->add_item(TTR("Move Down"), 2);
@@ -7669,14 +7672,14 @@ AgentDock::AgentDock() {
 	workbench_surface->add_child(workbench_queue_menu);
 
 	workbench_row_details = memnew(AcceptDialog);
-	workbench_row_details->set_name("WorkbenchRowDetails");
+	workbench_row_details->set_name(kWorkbenchRowDetails);
 	workbench_row_details->set_title(TTR("Workbench details"));
 	workbench_row_details->set_min_size(Size2i(460, 300));
 	workbench_row_details->add_cancel_button("Close");
 	workbench_surface->add_child(workbench_row_details);
 
 	workbench_row_details_text = memnew(RichTextLabel);
-	workbench_row_details_text->set_name("WorkbenchRowDetailsText");
+	workbench_row_details_text->set_name(kWorkbenchRowDetailsText);
 	workbench_row_details_text->set_selection_enabled(true);
 	workbench_row_details_text->set_custom_minimum_size(Size2(420, 240));
 	workbench_row_details_text->add_theme_font_size_override("normal_font_size", 14);
@@ -7685,7 +7688,7 @@ AgentDock::AgentDock() {
 
 	// Settings dialog.
 	settings_dialog = memnew(AcceptDialog);
-	settings_dialog->set_name("LLMSettings");
+	settings_dialog->set_name(kLLMSettings);
 	settings_dialog->set_title(TTR("Models"));
 	settings_dialog->get_ok_button()->set_text(TTR("Save"));
 	settings_dialog->add_cancel_button(TTR("Cancel"));
@@ -7693,19 +7696,19 @@ AgentDock::AgentDock() {
 	add_child(settings_dialog);
 
 	provider_model_request = memnew(HTTPRequest);
-	provider_model_request->set_name("LLMModelRequest");
+	provider_model_request->set_name(kLLMModelRequest);
 	provider_model_request->set_timeout(15.0);
 	provider_model_request->connect("request_completed", callable_mp(this, &AgentDock::_on_provider_models_fetched));
 	add_child(provider_model_request);
 
 	provider_chat_request = memnew(HTTPRequest);
-	provider_chat_request->set_name("LLMChatTestRequest");
+	provider_chat_request->set_name(kLLMChatTestRequest);
 	provider_chat_request->set_timeout(30.0);
 	provider_chat_request->connect("request_completed", callable_mp(this, &AgentDock::_on_provider_chat_tested));
 	add_child(provider_chat_request);
 
 	settings_tabs = memnew(TabContainer);
-	settings_tabs->set_name("LLMSettingsTabs");
+	settings_tabs->set_name(kLLMSettingsTabs);
 	settings_tabs->set_v_size_flags(Control::SIZE_EXPAND_FILL);
 	settings_tabs->set_custom_minimum_size(Size2(0, 540));
 	settings_dialog->add_child(settings_tabs);
@@ -7740,14 +7743,14 @@ AgentDock::AgentDock() {
 	mcp_box->add_child(mcp_hint);
 
 	mcp_config_path_label = memnew(Label);
-	mcp_config_path_label->set_name("McpConfigPath");
+	mcp_config_path_label->set_name(kMcpConfigPath);
 	mcp_config_path_label->set_autowrap_mode(TextServer::AUTOWRAP_ARBITRARY);
 	mcp_config_path_label->add_theme_font_size_override("font_size", 13);
 	mcp_config_path_label->add_theme_color_override("font_color", kAgentMuted);
 	mcp_box->add_child(mcp_config_path_label);
 
 	mcp_status_label = memnew(Label);
-	mcp_status_label->set_name("McpSettingsStatus");
+	mcp_status_label->set_name(kMcpSettingsStatus);
 	mcp_status_label->set_autowrap_mode(TextServer::AUTOWRAP_WORD_SMART);
 	mcp_status_label->add_theme_font_size_override("font_size", 14);
 	mcp_box->add_child(mcp_status_label);
@@ -7756,26 +7759,26 @@ AgentDock::AgentDock() {
 	mcp_actions->add_theme_constant_override("separation", 8);
 	mcp_box->add_child(mcp_actions);
 	Button *mcp_edit_button = memnew(Button);
-	mcp_edit_button->set_name("McpConfigEditButton");
+	mcp_edit_button->set_name(kMcpConfigEditButton);
 	mcp_edit_button->set_text(TTR("Edit config"));
 	mcp_edit_button->connect("pressed", callable_mp(this, &AgentDock::_on_mcp_config_open));
 	mcp_actions->add_child(mcp_edit_button);
 	Button *mcp_reload_button = memnew(Button);
-	mcp_reload_button->set_name("McpReloadButton");
+	mcp_reload_button->set_name(kMcpReloadButton);
 	mcp_reload_button->set_text(TTR("Reload MCP servers"));
 	mcp_reload_button->connect("pressed", callable_mp(this, &AgentDock::_on_mcp_reload));
 	mcp_actions->add_child(mcp_reload_button);
 
 	mcp_server_list = memnew(VBoxContainer);
-	mcp_server_list->set_name("McpServerList");
+	mcp_server_list->set_name(kMcpServerList);
 	mcp_server_list->add_theme_constant_override("separation", 4);
 	mcp_box->add_child(mcp_server_list);
 
 	mcp_config_dialog = memnew(AcceptDialog);
-	mcp_config_dialog->set_name("McpConfigDialog");
+	mcp_config_dialog->set_name(kMcpConfigDialog);
 	mcp_config_dialog->set_title(TTR("MCP configuration"));
 	mcp_config_dialog->set_hide_on_ok(false);
-	mcp_config_dialog->get_ok_button()->set_name("McpConfigSaveButton");
+	mcp_config_dialog->get_ok_button()->set_name(kMcpConfigSaveButton);
 	mcp_config_dialog->get_ok_button()->set_text(TTR("Save & Reload"));
 	mcp_config_dialog->add_cancel_button(TTR("Cancel"));
 	mcp_config_dialog->connect("confirmed", callable_mp(this, &AgentDock::_on_mcp_config_save));
@@ -7790,20 +7793,20 @@ AgentDock::AgentDock() {
 	mcp_config_hint->add_theme_color_override("font_color", kAgentMuted);
 	mcp_config_box->add_child(mcp_config_hint);
 	mcp_config_dialog_path = memnew(Label);
-	mcp_config_dialog_path->set_name("McpConfigDialogPath");
+	mcp_config_dialog_path->set_name(kMcpConfigDialogPath);
 	mcp_config_dialog_path->set_autowrap_mode(TextServer::AUTOWRAP_ARBITRARY);
 	mcp_config_dialog_path->add_theme_font_size_override("font_size", 13);
 	mcp_config_dialog_path->add_theme_color_override("font_color", kAgentMuted);
 	mcp_config_box->add_child(mcp_config_dialog_path);
 	mcp_config_edit = memnew(TextEdit);
-	mcp_config_edit->set_name("McpConfigText");
+	mcp_config_edit->set_name(kMcpConfigText);
 	mcp_config_edit->set_v_size_flags(Control::SIZE_EXPAND_FILL);
 	mcp_config_edit->set_custom_minimum_size(Size2(0, 360));
 	mcp_config_edit->set_line_wrapping_mode(TextEdit::LINE_WRAPPING_BOUNDARY);
 	mcp_config_edit->add_theme_font_size_override("font_size", 14);
 	mcp_config_box->add_child(mcp_config_edit);
 	mcp_config_error = memnew(Label);
-	mcp_config_error->set_name("McpConfigError");
+	mcp_config_error->set_name(kMcpConfigError);
 	mcp_config_error->set_autowrap_mode(TextServer::AUTOWRAP_WORD_SMART);
 	mcp_config_error->add_theme_font_size_override("font_size", 14);
 	mcp_config_error->add_theme_color_override("font_color", Color(0.92f, 0.42f, 0.38f));
@@ -7826,7 +7829,7 @@ AgentDock::AgentDock() {
 	appearance_box->add_child(theme_label);
 
 	ui_theme_select = memnew(OptionButton);
-	ui_theme_select->set_name("AgentUiTheme");
+	ui_theme_select->set_name(kAgentUiTheme);
 	ui_theme_select->set_tooltip_text(TTR("Theme changes apply immediately."));
 	ui_theme_select->add_item(TTR("Graphite"), 0);
 	ui_theme_select->add_item(TTR("Starry Night"), 1);
@@ -7836,7 +7839,7 @@ AgentDock::AgentDock() {
 	appearance_box->add_child(ui_theme_select);
 
 	theme_preview_panel = memnew(PanelContainer);
-	theme_preview_panel->set_name("AgentUiThemePreview");
+	theme_preview_panel->set_name(kAgentUiThemePreview);
 	theme_preview_panel->set_custom_minimum_size(Size2(0, 190));
 	appearance_box->add_child(theme_preview_panel);
 
@@ -7868,19 +7871,19 @@ AgentDock::AgentDock() {
 	theme_preview_text->add_child(theme_preview_kicker);
 
 	theme_preview_title = memnew(Label);
-	theme_preview_title->set_name("AgentUiThemePreviewTitle");
+	theme_preview_title->set_name(kAgentUiThemePreviewTitle);
 	theme_preview_title->add_theme_font_size_override("font_size", 25);
 	theme_preview_text->add_child(theme_preview_title);
 
 	theme_preview_desc = memnew(Label);
-	theme_preview_desc->set_name("AgentUiThemePreviewDescription");
+	theme_preview_desc->set_name(kAgentUiThemePreviewDescription);
 	theme_preview_desc->set_autowrap_mode(TextServer::AUTOWRAP_WORD_SMART);
 	theme_preview_desc->add_theme_font_size_override("font_size", 14);
 	theme_preview_desc->add_theme_color_override("font_color", kAgentMuted);
 	theme_preview_text->add_child(theme_preview_desc);
 
 	Label *model_page_title = memnew(Label);
-	model_page_title->set_name("LLMModelsPageTitle");
+	model_page_title->set_name(kLLMModelsPageTitle);
 	model_page_title->set_text(TTR("Models"));
 	model_page_title->add_theme_font_size_override("font_size", 23);
 	model_page_title->add_theme_color_override("font_color", kAgentText);
@@ -7896,7 +7899,7 @@ AgentDock::AgentDock() {
 	// DSH Models page: one provider card owns connection details. The model
 	// catalog is a second surface, not another wall of labels on this page.
 	PanelContainer *provider_card = memnew(PanelContainer);
-	provider_card->set_name("LLMProviderCard");
+	provider_card->set_name(kLLMProviderCard);
 	Ref<StyleBoxFlat> provider_card_style = _agent_stylebox(
 			Color(0.070f, 0.082f, 0.104f, 0.94f), Color(1, 1, 1, 0.075f), 12, 12, 1);
 	provider_card_style->set_corner_radius_all(12);
@@ -7904,7 +7907,7 @@ AgentDock::AgentDock() {
 	model_page->add_child(provider_card);
 
 	VBoxContainer *provider_card_box = memnew(VBoxContainer);
-	provider_card_box->set_name("LLMProviderCardBody");
+	provider_card_box->set_name(kLLMProviderCardBody);
 	provider_card_box->add_theme_constant_override("separation", 7);
 	provider_card->add_child(provider_card_box);
 
@@ -7936,21 +7939,21 @@ AgentDock::AgentDock() {
 	model_box->add_child(profiles_title);
 
 	profiles_rows_box = memnew(VBoxContainer);
-	profiles_rows_box->set_name("LLMProfiles");
+	profiles_rows_box->set_name(kLLMProfiles);
 	profiles_rows_box->add_theme_constant_override("separation", 2);
 	model_box->add_child(profiles_rows_box);
 
 	HBoxContainer *profiles_actions = memnew(HBoxContainer);
 	profiles_actions->add_theme_constant_override("separation", 8);
 	Button *profiles_new_button = memnew(Button);
-	profiles_new_button->set_name("LLMProfileNew");
+	profiles_new_button->set_name(kLLMProfileNew);
 	profiles_new_button->set_text(TTR("Add provider"));
 	profiles_new_button->connect("pressed", callable_mp(this, &AgentDock::_on_profile_new_pressed));
 	profiles_actions->add_child(profiles_new_button);
 	model_box->add_child(profiles_actions);
 
 	profile_form = memnew(VBoxContainer);
-	profile_form->set_name("LLMProfileForm");
+	profile_form->set_name(kLLMProfileForm);
 	profile_form->set_visible(false);
 	profile_form->add_theme_constant_override("separation", 6);
 	model_box->add_child(profile_form);
@@ -7968,52 +7971,52 @@ AgentDock::AgentDock() {
 	};
 
 	profile_route_edit = memnew(LineEdit);
-	profile_route_edit->set_name("LLMProfileRoute");
+	profile_route_edit->set_name(kLLMProfileRoute);
 	profile_route_edit->set_placeholder("my-gateway");
 	profile_route_edit->set_tooltip_text(TTR("Lowercase letters, digits and single dashes: ^[a-z][a-z0-9]*(-[a-z0-9]+)*$"));
 	add_profile_row(TTR("Route"), profile_route_edit);
 
 	profile_name_edit = memnew(LineEdit);
-	profile_name_edit->set_name("LLMProfileName");
+	profile_name_edit->set_name(kLLMProfileName);
 	profile_name_edit->set_placeholder(TTR("Display name"));
 	add_profile_row(TTR("Name"), profile_name_edit);
 
 	profile_endpoint_edit = memnew(LineEdit);
-	profile_endpoint_edit->set_name("LLMProfileEndpoint");
+	profile_endpoint_edit->set_name(kLLMProfileEndpoint);
 	profile_endpoint_edit->set_placeholder("https://api.example.com/v1");
 	add_profile_row(TTR("Endpoint"), profile_endpoint_edit);
 
 	profile_style_select = memnew(OptionButton);
-	profile_style_select->set_name("LLMProfileStyle");
+	profile_style_select->set_name(kLLMProfileStyle);
 	profile_style_select->add_item(TTR("OpenAI Compatible"));
 	profile_style_select->add_item(TTR("Anthropic Messages"));
 	add_profile_row(TTR("Protocol"), profile_style_select);
 
 	profile_key_edit = memnew(LineEdit);
-	profile_key_edit->set_name("LLMProfileKey");
+	profile_key_edit->set_name(kLLMProfileKey);
 	profile_key_edit->set_secret(true);
 	profile_key_edit->set_placeholder(TTR("API key (or leave empty to inherit the key env var)"));
 	add_profile_row(TTR("API key"), profile_key_edit);
 
 	profile_model_edit = memnew(LineEdit);
-	profile_model_edit->set_name("LLMProfileModel");
+	profile_model_edit->set_name(kLLMProfileModel);
 	profile_model_edit->set_placeholder(TTR("Default model id"));
 	add_profile_row(TTR("Model"), profile_model_edit);
 
 	HBoxContainer *profile_buttons = memnew(HBoxContainer);
 	profile_buttons->add_theme_constant_override("separation", 8);
 	profile_save_button = memnew(Button);
-	profile_save_button->set_name("LLMProfileSave");
+	profile_save_button->set_name(kLLMProfileSave);
 	profile_save_button->set_text(TTR("Save provider"));
 	profile_save_button->connect("pressed", callable_mp(this, &AgentDock::_on_profile_save_pressed));
 	profile_buttons->add_child(profile_save_button);
 	profile_delete_button = memnew(Button);
-	profile_delete_button->set_name("LLMProfileDelete");
+	profile_delete_button->set_name(kLLMProfileDelete);
 	profile_delete_button->set_text(TTR("Delete"));
 	profile_delete_button->connect("pressed", callable_mp(this, &AgentDock::_on_profile_delete_pressed));
 	profile_buttons->add_child(profile_delete_button);
 	profile_status_label = memnew(Label);
-	profile_status_label->set_name("LLMProfileStatus");
+	profile_status_label->set_name(kLLMProfileStatus);
 	profile_status_label->set_h_size_flags(Control::SIZE_EXPAND_FILL);
 	profile_status_label->set_autowrap_mode(TextServer::AUTOWRAP_WORD_SMART);
 	profile_status_label->add_theme_font_size_override("font_size", 12);
@@ -8022,7 +8025,7 @@ AgentDock::AgentDock() {
 	profile_form->add_child(profile_buttons);
 
 	HBoxContainer *provider_row = memnew(HBoxContainer);
-	provider_row->set_name("LLMProviderRow");
+	provider_row->set_name(kLLMProviderRow);
 	provider_row->add_theme_constant_override("separation", 8);
 	Label *provider_label = memnew(Label);
 	provider_label->set_text(TTR("Provider"));
@@ -8030,7 +8033,7 @@ AgentDock::AgentDock() {
 	provider_row->add_child(provider_label);
 
 	provider_select = memnew(OptionButton);
-	provider_select->set_name("LLMProvider");
+	provider_select->set_name(kLLMProvider);
 	provider_select->set_h_size_flags(Control::SIZE_EXPAND_FILL);
 	const Vector<LlmProviderInfo> &providers = llm_provider_catalog();
 	for (int i = 0; i < providers.size(); i++) {
@@ -8047,7 +8050,7 @@ AgentDock::AgentDock() {
 	style_label->set_custom_minimum_size(Size2(40, 0));
 	provider_row->add_child(style_label);
 	provider_api_style_select = memnew(OptionButton);
-	provider_api_style_select->set_name("LLMProviderApiStyle");
+	provider_api_style_select->set_name(kLLMProviderApiStyle);
 	provider_api_style_select->add_item(TTR("OpenAI Compatible"));
 	provider_api_style_select->add_item(TTR("Anthropic Messages"));
 	provider_api_style_select->set_custom_minimum_size(Size2(180, 0));
@@ -8062,14 +8065,14 @@ AgentDock::AgentDock() {
 	model_box->add_child(provider_endpoint_label);
 
 	provider_endpoint_edit = memnew(LineEdit);
-	provider_endpoint_edit->set_name("LLMProviderEndpoint");
+	provider_endpoint_edit->set_name(kLLMProviderEndpoint);
 	provider_endpoint_edit->set_placeholder("https://api.openai.com/v1");
 	provider_endpoint_edit->set_tooltip_text(TTR("The editor appends the chat and model-catalog paths automatically; pasting a full chat URL is normalized back to the base URL."));
 	provider_endpoint_edit->connect("text_changed", callable_mp(this, &AgentDock::_on_provider_endpoint_changed));
 	model_box->add_child(provider_endpoint_edit);
 
 	provider_endpoint_hint = memnew(Label);
-	provider_endpoint_hint->set_name("LLMEndpointHint");
+	provider_endpoint_hint->set_name(kLLMEndpointHint);
 	provider_endpoint_hint->set_autowrap_mode(TextServer::AUTOWRAP_WORD_SMART);
 	provider_endpoint_hint->add_theme_font_size_override("font_size", 14);
 	provider_endpoint_hint->set_modulate(Color(0.6f, 0.78f, 1.0f, 0.85f));
@@ -8080,21 +8083,21 @@ AgentDock::AgentDock() {
 	model_box->add_child(provider_key_label);
 
 	provider_key_edit = memnew(LineEdit);
-	provider_key_edit->set_name("LLMProviderKey");
+	provider_key_edit->set_name(kLLMProviderKey);
 	provider_key_edit->set_secret(true);
 	provider_key_edit->set_h_size_flags(Control::SIZE_EXPAND_FILL);
 	provider_key_edit->connect("text_changed", callable_mp(this, &AgentDock::_on_provider_key_changed));
 	model_box->add_child(provider_key_edit);
 
 	provider_key_status = memnew(Label);
-	provider_key_status->set_name("LLMProviderKeyStatus");
+	provider_key_status->set_name(kLLMProviderKeyStatus);
 	provider_key_status->set_autowrap_mode(TextServer::AUTOWRAP_WORD_SMART);
 	provider_key_status->add_theme_font_size_override("font_size", 14);
 	provider_key_status->set_modulate(Color(1, 0.72f, 0.35f));
 	model_box->add_child(provider_key_status);
 
 	provider_key_required_check = memnew(CheckButton);
-	provider_key_required_check->set_name("LLMKeyRequired");
+	provider_key_required_check->set_name(kLLMKeyRequired);
 	provider_key_required_check->set_text(TTR("This endpoint does not require an API key (local service)"));
 	provider_key_required_check->set_tooltip_text(TTR("Only shown for Custom Endpoint; built-in provider key requirements come from the catalog."));
 	provider_key_required_check->set_visible(false);
@@ -8102,21 +8105,21 @@ AgentDock::AgentDock() {
 	model_box->add_child(provider_key_required_check);
 
 	provider_env_hint = memnew(Label);
-	provider_env_hint->set_name("LLMProviderEnvHint");
+	provider_env_hint->set_name(kLLMProviderEnvHint);
 	provider_env_hint->set_autowrap_mode(TextServer::AUTOWRAP_WORD_SMART);
 	provider_env_hint->add_theme_font_size_override("font_size", 14);
 	provider_env_hint->set_modulate(Color(1, 1, 1, 0.55f));
 	model_box->add_child(provider_env_hint);
 
 	provider_advanced_toggle = memnew(CheckButton);
-	provider_advanced_toggle->set_name("LLMProviderAdvancedToggle");
+	provider_advanced_toggle->set_name(kLLMProviderAdvancedToggle);
 	provider_advanced_toggle->set_text(TTR("Advanced Settings"));
 	provider_advanced_toggle->set_tooltip_text(TTR("Fallback model and retry policy; most users can keep the defaults"));
 	provider_advanced_toggle->connect("toggled", callable_mp(this, &AgentDock::_toggle_provider_advanced));
 	model_box->add_child(provider_advanced_toggle);
 
 	provider_advanced_box = memnew(VBoxContainer);
-	provider_advanced_box->set_name("LLMProviderAdvanced");
+	provider_advanced_box->set_name(kLLMProviderAdvanced);
 	provider_advanced_box->add_theme_constant_override("separation", 6);
 	provider_advanced_box->set_visible(false);
 	model_box->add_child(provider_advanced_box);
@@ -8125,7 +8128,7 @@ AgentDock::AgentDock() {
 	fallback_label->set_text(TTR("Fallback Model (optional)"));
 	provider_advanced_box->add_child(fallback_label);
 	fallback_edit = memnew(LineEdit);
-	fallback_edit->set_name("LLMFallbackModel");
+	fallback_edit->set_name(kLLMFallbackModel);
 	fallback_edit->set_placeholder(TTR("Retry once if the primary model connection/request fails"));
 	fallback_edit->set_tooltip_text(TTR("Fallback model name under the same endpoint; leave empty to disable fallback"));
 	provider_advanced_box->add_child(fallback_edit);
@@ -8135,7 +8138,7 @@ AgentDock::AgentDock() {
 	provider_advanced_box->add_child(retry_label);
 
 	retry_policy_select = memnew(OptionButton);
-	retry_policy_select->set_name("LLMRetryPolicy");
+	retry_policy_select->set_name(kLLMRetryPolicy);
 	retry_policy_select->add_item(TTR("Default (transient errors only)"), 0);
 	retry_policy_select->add_item(TTR("Always (retry same or fallback model)"), 1);
 	retry_policy_select->add_item(TTR("Off (no retry on failure)"), 2);
@@ -8147,13 +8150,13 @@ AgentDock::AgentDock() {
 	model_box = model_page;
 
 	HBoxContainer *model_summary = memnew(HBoxContainer);
-	model_summary->set_name("LLMModelSummary");
+	model_summary->set_name(kLLMModelSummary);
 	model_summary->add_theme_constant_override("separation", 6);
 	Label *default_model_caption = memnew(Label);
 	default_model_caption->set_text(TTR("Default Model"));
 	model_summary->add_child(default_model_caption);
 	default_model_label = memnew(Label);
-	default_model_label->set_name("LLMDefaultModel");
+	default_model_label->set_name(kLLMDefaultModel);
 	default_model_label->set_text(TTR("Not configured"));
 	default_model_label->set_h_size_flags(Control::SIZE_EXPAND_FILL);
 	default_model_label->set_text_overrun_behavior(TextServer::OVERRUN_TRIM_ELLIPSIS);
@@ -8161,7 +8164,7 @@ AgentDock::AgentDock() {
 	default_model_label->add_theme_color_override("font_color", kAgentMuted);
 	model_summary->add_child(default_model_label);
 	manage_models_button = memnew(Button);
-	manage_models_button->set_name("LLMManageModels");
+	manage_models_button->set_name(kLLMManageModels);
 	manage_models_button->set_text(TTR("Manage Models..."));
 	manage_models_button->set_tooltip_text(TTR("Fetch server models, add model IDs manually, test chat"));
 	manage_models_button->connect("pressed", callable_mp(this, &AgentDock::_open_models_dialog));
@@ -8176,7 +8179,7 @@ AgentDock::AgentDock() {
 	model_box->add_child(model_summary_hint);
 
 	models_dialog = memnew(AcceptDialog);
-	models_dialog->set_name("LLMModelsDialog");
+	models_dialog->set_name(kLLMModelsDialog);
 	models_dialog->set_title(TTR("Model Catalog"));
 	models_dialog->set_wrap_controls(false);
 	models_dialog->get_ok_button()->set_text(TTR("Close"));
@@ -8184,7 +8187,7 @@ AgentDock::AgentDock() {
 	add_child(models_dialog);
 
 	MarginContainer *models_margin = memnew(MarginContainer);
-	models_margin->set_name("LLMModelsMargin");
+	models_margin->set_name(kLLMModelsMargin);
 	models_margin->add_theme_constant_override("margin_left", 18);
 	models_margin->add_theme_constant_override("margin_right", 18);
 	models_margin->add_theme_constant_override("margin_top", 16);
@@ -8197,7 +8200,7 @@ AgentDock::AgentDock() {
 	models_margin->add_child(models_box);
 
 	Label *models_page_title = memnew(Label);
-	models_page_title->set_name("LLMModelsPageTitle");
+	models_page_title->set_name(kLLMModelsPageTitle);
 	models_page_title->set_text(TTR("Model Catalog"));
 	models_page_title->add_theme_font_size_override("font_size", 21);
 	models_page_title->add_theme_color_override("font_color", kAgentText);
@@ -8211,7 +8214,7 @@ AgentDock::AgentDock() {
 	models_box->add_child(models_hint);
 
 	HBoxContainer *model_header = memnew(HBoxContainer);
-	model_header->set_name("LLMModelHeader");
+	model_header->set_name(kLLMModelHeader);
 	model_header->add_theme_constant_override("separation", 6);
 	Label *model_catalog_label = memnew(Label);
 	model_catalog_label->set_text(TTR("Available Models"));
@@ -8220,7 +8223,7 @@ AgentDock::AgentDock() {
 	model_catalog_label->add_theme_color_override("font_color", kAgentText);
 	model_header->add_child(model_catalog_label);
 	provider_fetch_models = memnew(Button);
-	provider_fetch_models->set_name("LLMFetchModels");
+	provider_fetch_models->set_name(kLLMFetchModels);
 	provider_fetch_models->set_text(TTR("Fetch Models"));
 	provider_fetch_models->set_tooltip_text(TTR("Request /models with the current base URL and key; on success, replace the catalog with server models"));
 	provider_fetch_models->set_flat(true);
@@ -8228,7 +8231,7 @@ AgentDock::AgentDock() {
 	provider_fetch_models->connect("pressed", callable_mp(this, &AgentDock::_fetch_provider_models));
 	model_header->add_child(provider_fetch_models);
 	provider_test_chat = memnew(Button);
-	provider_test_chat->set_name("LLMTestChat");
+	provider_test_chat->set_name(kLLMTestChat);
 	provider_test_chat->set_text(TTR("Test Chat"));
 	provider_test_chat->set_tooltip_text(TTR("Send a minimal request to the current chat endpoint to verify the URL, key, and model"));
 	provider_test_chat->set_flat(true);
@@ -8238,7 +8241,7 @@ AgentDock::AgentDock() {
 	models_box->add_child(model_header);
 
 	provider_model_status = memnew(Label);
-	provider_model_status->set_name("LLMModelStatus");
+	provider_model_status->set_name(kLLMModelStatus);
 	provider_model_status->set_text(TTR("Select a model, or enter a model ID"));
 	provider_model_status->set_autowrap_mode(TextServer::AUTOWRAP_WORD_SMART);
 	provider_model_status->add_theme_font_size_override("font_size", 13);
@@ -8246,7 +8249,7 @@ AgentDock::AgentDock() {
 	models_box->add_child(provider_model_status);
 
 	PanelContainer *model_panel = memnew(PanelContainer);
-	model_panel->set_name("LLMModelPanel");
+	model_panel->set_name(kLLMModelPanel);
 	Ref<StyleBoxFlat> model_panel_style;
 	model_panel_style.instantiate();
 	model_panel_style->set_bg_color(Color(0, 0, 0, 0));
@@ -8256,7 +8259,7 @@ AgentDock::AgentDock() {
 	models_box->add_child(model_panel);
 
 	provider_model_list = memnew(ItemList);
-	provider_model_list->set_name("LLMModelList");
+	provider_model_list->set_name(kLLMModelList);
 	provider_model_list->set_custom_minimum_size(Size2(0, 268));
 	provider_model_list->set_select_mode(ItemList::SELECT_SINGLE);
 	provider_model_list->set_allow_reselect(true);
@@ -8283,7 +8286,7 @@ AgentDock::AgentDock() {
 	// and an 18px check for the current entry. The native ItemList above is kept
 	// hidden only as the index-addressable model the tests and dialogs drive.
 	PanelContainer *model_rows_panel = memnew(PanelContainer);
-	model_rows_panel->set_name("LLMModelRowsPanel");
+	model_rows_panel->set_name(kLLMModelRowsPanel);
 	Ref<StyleBoxFlat> rows_panel_style = _agent_stylebox(
 			Color(0.045f, 0.054f, 0.070f, 0.92f), Color(1, 1, 1, 0.10f), 9, 5, 1);
 	rows_panel_style->set_corner_radius_all(9);
@@ -8291,19 +8294,19 @@ AgentDock::AgentDock() {
 	model_panel->add_child(model_rows_panel);
 
 	provider_model_rows = memnew(ScrollContainer);
-	provider_model_rows->set_name("LLMModelRows");
+	provider_model_rows->set_name(kLLMModelRows);
 	provider_model_rows->set_custom_minimum_size(Size2(0, 268));
 	provider_model_rows->set_horizontal_scroll_mode(ScrollContainer::SCROLL_MODE_DISABLED);
 	model_rows_panel->add_child(provider_model_rows);
 
 	provider_model_rows_box = memnew(VBoxContainer);
-	provider_model_rows_box->set_name("LLMModelRowsBox");
+	provider_model_rows_box->set_name(kLLMModelRowsBox);
 	provider_model_rows_box->set_h_size_flags(Control::SIZE_EXPAND_FILL);
 	provider_model_rows_box->add_theme_constant_override("separation", 0);
 	provider_model_rows->add_child(provider_model_rows_box);
 
 	HBoxContainer *add_model_row = memnew(HBoxContainer);
-	add_model_row->set_name("LLMAddModelRow");
+	add_model_row->set_name(kLLMAddModelRow);
 	add_model_row->add_theme_constant_override("separation", 8);
 	Label *model_id_label = memnew(Label);
 	model_id_label->set_text(TTR("Model ID"));
@@ -8311,13 +8314,13 @@ AgentDock::AgentDock() {
 	model_id_label->add_theme_color_override("font_color", kAgentMuted);
 	add_model_row->add_child(model_id_label);
 	provider_new_model_edit = memnew(LineEdit);
-	provider_new_model_edit->set_name("LLMNewModel");
+	provider_new_model_edit->set_name(kLLMNewModel);
 	provider_new_model_edit->set_placeholder(TTR("Select from the list, or enter e.g. gpt-4o"));
 	provider_new_model_edit->set_h_size_flags(Control::SIZE_EXPAND_FILL);
 	provider_new_model_edit->set_custom_minimum_size(Size2(0, 34));
 	add_model_row->add_child(provider_new_model_edit);
 	provider_add_model_confirm = memnew(Button);
-	provider_add_model_confirm->set_name("LLMAddModelConfirm");
+	provider_add_model_confirm->set_name(kLLMAddModelConfirm);
 	provider_add_model_confirm->set_text(TTR("Add"));
 	provider_add_model_confirm->set_custom_minimum_size(Size2(52, 34));
 	provider_add_model_confirm->set_tooltip_text(TTR("Add the entered model ID to the catalog and select it"));
@@ -8331,7 +8334,7 @@ AgentDock::AgentDock() {
 	steps_label->set_text(TTR("Max Steps"));
 	settings_box->add_child(steps_label);
 	steps_spin = memnew(SpinBox);
-	steps_spin->set_name("LLMSteps");
+	steps_spin->set_name(kLLMSteps);
 	steps_spin->set_min(1);
 	steps_spin->set_max(64);
 	steps_spin->set_step(1);
@@ -8342,7 +8345,7 @@ AgentDock::AgentDock() {
 	context_label->set_text(TTR("Context Budget (tokens)"));
 	settings_box->add_child(context_label);
 	context_spin = memnew(SpinBox);
-	context_spin->set_name("LLMContextBudget");
+	context_spin->set_name(kLLMContextBudget);
 	context_spin->set_min(1024);
 	context_spin->set_max(128000);
 	context_spin->set_step(1024);
@@ -8354,7 +8357,7 @@ AgentDock::AgentDock() {
 	settings_box->add_child(vision_label);
 
 	vision_select = memnew(OptionButton);
-	vision_select->set_name("LLMVision");
+	vision_select->set_name(kLLMVision);
 	vision_select->add_item(TTR("Auto (send tool screenshots per model capabilities)"), 0);
 	vision_select->add_item(TTR("Always (send even if capabilities do not declare vision)"), 1);
 	vision_select->add_item(TTR("Off (do not send images to the model)"), 2);
@@ -8372,7 +8375,7 @@ AgentDock::AgentDock() {
 	images_label->set_text(TTR("Max Images per Step"));
 	settings_box->add_child(images_label);
 	images_spin = memnew(SpinBox);
-	images_spin->set_name("LLMMaxImages");
+	images_spin->set_name(kLLMMaxImages);
 	images_spin->set_min(0);
 	images_spin->set_max(8);
 	images_spin->set_step(1);
@@ -8384,7 +8387,7 @@ AgentDock::AgentDock() {
 	turn_images_label->set_text(TTR("Max Images per Turn"));
 	settings_box->add_child(turn_images_label);
 	turn_images_spin = memnew(SpinBox);
-	turn_images_spin->set_name("LLMImagesPerTurn");
+	turn_images_spin->set_name(kLLMImagesPerTurn);
 	turn_images_spin->set_min(0);
 	turn_images_spin->set_max(64);
 	turn_images_spin->set_step(1);
@@ -8396,7 +8399,7 @@ AgentDock::AgentDock() {
 	rate_label->set_text(TTR("Max Requests per Minute"));
 	settings_box->add_child(rate_label);
 	rate_spin = memnew(SpinBox);
-	rate_spin->set_name("LLMMaxRequests");
+	rate_spin->set_name(kLLMMaxRequests);
 	rate_spin->set_min(0);
 	rate_spin->set_max(120);
 	rate_spin->set_step(1);
@@ -8408,7 +8411,7 @@ AgentDock::AgentDock() {
 	budget_label->set_text(TTR("Session Cost Budget (USD, 0 = unlimited)"));
 	settings_box->add_child(budget_label);
 	session_budget_spin = memnew(SpinBox);
-	session_budget_spin->set_name("LLMSessionBudget");
+	session_budget_spin->set_name(kLLMSessionBudget);
 	session_budget_spin->set_min(0);
 	session_budget_spin->set_max(1000);
 	session_budget_spin->set_step(0.01);
@@ -8423,7 +8426,7 @@ AgentDock::AgentDock() {
 	settings_box->add_child(cache_label);
 
 	cache_check = memnew(CheckBox);
-	cache_check->set_name("LLMCacheEnabled");
+	cache_check->set_name(kLLMCacheEnabled);
 	cache_check->set_text(TTR("Enable exact-request cache"));
 	cache_check->set_tooltip_text(TTR("Only caches final answers with no tool calls and no images; hits require the same endpoint, key, and request body"));
 	settings_box->add_child(cache_check);
@@ -8432,7 +8435,7 @@ AgentDock::AgentDock() {
 	cache_ttl_label->set_text(TTR("Cache TTL (seconds, 0 = never expires)"));
 	settings_box->add_child(cache_ttl_label);
 	cache_ttl_spin = memnew(SpinBox);
-	cache_ttl_spin->set_name("LLMCacheTTL");
+	cache_ttl_spin->set_name(kLLMCacheTTL);
 	cache_ttl_spin->set_min(0);
 	cache_ttl_spin->set_max(86400);
 	cache_ttl_spin->set_step(30);
@@ -8443,7 +8446,7 @@ AgentDock::AgentDock() {
 	cache_entries_label->set_text(TTR("Max Cache Entries"));
 	settings_box->add_child(cache_entries_label);
 	cache_entries_spin = memnew(SpinBox);
-	cache_entries_spin->set_name("LLMCacheEntries");
+	cache_entries_spin->set_name(kLLMCacheEntries);
 	cache_entries_spin->set_min(0);
 	cache_entries_spin->set_max(256);
 	cache_entries_spin->set_step(1);
@@ -8451,7 +8454,7 @@ AgentDock::AgentDock() {
 	settings_box->add_child(cache_entries_spin);
 
 	cache_status = memnew(Label);
-	cache_status->set_name("LLMCacheStats");
+	cache_status->set_name(kLLMCacheStats);
 	cache_status->set_text(TTR("Cache: disabled"));
 	cache_status->set_autowrap_mode(TextServer::AUTOWRAP_WORD_SMART);
 	cache_status->add_theme_font_size_override("font_size", 14);
@@ -8459,14 +8462,14 @@ AgentDock::AgentDock() {
 	settings_box->add_child(cache_status);
 
 	Button *cache_clear = memnew(Button);
-	cache_clear->set_name("LLMCacheClear");
+	cache_clear->set_name(kLLMCacheClear);
 	cache_clear->set_text(TTR("Clear Response Cache"));
 	cache_clear->set_tooltip_text(TTR("Discard all cached answers immediately; model settings are unchanged"));
 	cache_clear->connect("pressed", callable_mp(this, &AgentDock::_clear_llm_cache));
 	settings_box->add_child(cache_clear);
 
 	capability_status = memnew(Label);
-	capability_status->set_name("LLMCapabilities");
+	capability_status->set_name(kLLMCapabilities);
 	capability_status->set_text(TTR("Model capabilities: not declared"));
 	capability_status->set_autowrap_mode(TextServer::AUTOWRAP_WORD_SMART);
 	capability_status->add_theme_font_size_override("font_size", 14);
@@ -8479,7 +8482,7 @@ AgentDock::AgentDock() {
 	settings_box->add_child(work_mode_label);
 
 	work_mode_select = memnew(OptionButton);
-	work_mode_select->set_name("WorkMode");
+	work_mode_select->set_name(kWorkMode);
 	work_mode_select->add_item(TTR("Game Development (gameplay, levels, narrative, art, QA)"), 0);
 	work_mode_select->add_item(TTR("Engine Development (source, rendering, physics, build, patches)"), 1);
 	work_mode_select->add_item(TTR("Project Policy (follow .agent/team_policy.json)"), 2);
@@ -8497,7 +8500,7 @@ AgentDock::AgentDock() {
 	settings_box->add_child(tier_label);
 
 	tier_select = memnew(OptionButton);
-	tier_select->set_name("LLMTier");
+	tier_select->set_name(kLLMTier);
 	tier_select->add_item(TTR("Read-only"), 0);
 	tier_select->add_item(TTR("Writable (each tool write needs approval)"), 1);
 	tier_select->add_item(TTR("Dangerous (runtime control / input injection)"), 2);
@@ -8516,7 +8519,7 @@ AgentDock::AgentDock() {
 	settings_box->add_child(team_label);
 
 	team_policy_reload = memnew(Button);
-	team_policy_reload->set_name("TeamPolicyReload");
+	team_policy_reload->set_name(kTeamPolicyReload);
 	team_policy_reload->set_text(TTR("Reload Project Policy (switch to Project Policy mode)"));
 	team_policy_reload->set_tooltip_text(TTR("Read .agent/team_policy.json and switch work mode to Project Policy; if the file is invalid, all tools are denied"));
 	team_policy_reload->connect("pressed", callable_mp(this, &AgentDock::_reload_team_policy));
@@ -8532,7 +8535,7 @@ AgentDock::AgentDock() {
 	// Session rename dialog. Enter submits as well as the OK button, so the
 	// Workbench stays usable from the keyboard.
 	rename_dialog = memnew(AcceptDialog);
-	rename_dialog->set_name("ChatRenameDialog");
+	rename_dialog->set_name(kChatRenameDialog);
 	rename_dialog->set_title(TTR("Rename Session"));
 	rename_dialog->get_ok_button()->set_text(TTR("Save"));
 	rename_dialog->connect("confirmed", callable_mp(this, &AgentDock::_apply_rename_chat));
@@ -8547,27 +8550,27 @@ AgentDock::AgentDock() {
 	rename_box->add_child(rename_label);
 
 	rename_edit = memnew(LineEdit);
-	rename_edit->set_name("ChatRenameInput");
+	rename_edit->set_name(kChatRenameInput);
 	rename_edit->set_placeholder(TTR("Enter a session title"));
 	rename_edit->connect("text_submitted", callable_mp(this, &AgentDock::_apply_rename_chat).unbind(1));
 	rename_box->add_child(rename_edit);
 
 	delete_dialog = memnew(ConfirmationDialog);
-	delete_dialog->set_name("ChatDeleteDialog");
+	delete_dialog->set_name(kChatDeleteDialog);
 	delete_dialog->set_title(TTR("Delete Session"));
 	delete_dialog->get_ok_button()->set_text(TTR("Delete"));
 	delete_dialog->connect("confirmed", callable_mp(this, &AgentDock::_apply_delete_chat));
 	add_child(delete_dialog);
 
 	clear_finished_dialog = memnew(ConfirmationDialog);
-	clear_finished_dialog->set_name("ChatClearFinishedDialog");
+	clear_finished_dialog->set_name(kChatClearFinishedDialog);
 	clear_finished_dialog->set_title(TTR("Clear Finished Sessions"));
 	clear_finished_dialog->get_ok_button()->set_text(TTR("Clear All"));
 	clear_finished_dialog->connect("confirmed", callable_mp(this, &AgentDock::_apply_clear_finished_chats));
 	add_child(clear_finished_dialog);
 
 	card_dialog = memnew(PanelContainer);
-	card_dialog->set_name("CardDetailsDialog");
+	card_dialog->set_name(kCardDetailsDialog);
 	card_dialog->set_z_index(100);
 	card_dialog->set_visible(false);
 	card_dialog->set_mouse_filter(Control::MOUSE_FILTER_STOP);
@@ -8590,7 +8593,7 @@ AgentDock::AgentDock() {
 	card_box->add_child(card_head);
 
 	card_detail_title = memnew(Label);
-	card_detail_title->set_name("CardDetailsTitle");
+	card_detail_title->set_name(kCardDetailsTitle);
 	card_detail_title->set_text(TTR("Card Details"));
 	card_detail_title->set_h_size_flags(Control::SIZE_EXPAND_FILL);
 	card_detail_title->set_clip_text(true);
@@ -8600,7 +8603,7 @@ AgentDock::AgentDock() {
 	card_head->add_child(card_detail_title);
 
 	Button *card_close = memnew(Button);
-	card_close->set_name("CardDetailsClose");
+	card_close->set_name(kCardDetailsClose);
 	card_close->set_text(TTR("Close"));
 	card_close->set_flat(true);
 	card_close->set_focus_mode(Control::FOCUS_ALL);
@@ -8608,7 +8611,7 @@ AgentDock::AgentDock() {
 	card_head->add_child(card_close);
 
 	card_detail = memnew(RichTextLabel);
-	card_detail->set_name("CardDetailsText");
+	card_detail->set_name(kCardDetailsText);
 	card_detail->set_selection_enabled(true);
 	card_detail->set_scroll_active(true);
 	card_detail->set_custom_minimum_size(Size2(0, 210));
@@ -8616,7 +8619,7 @@ AgentDock::AgentDock() {
 	card_box->add_child(card_detail);
 
 	card_retry_edit = memnew(Button);
-	card_retry_edit->set_name("CardRetryEdit");
+	card_retry_edit->set_name(kCardRetryEdit);
 	card_retry_edit->set_text(TTR("Edit Arguments and Retry"));
 	card_retry_edit->set_focus_mode(Control::FOCUS_ALL);
 	card_retry_edit->set_tooltip_text(TTR("Edit the arguments of this failed call and run it again"));
@@ -8625,7 +8628,7 @@ AgentDock::AgentDock() {
 	card_box->add_child(card_retry_edit);
 
 	retry_dialog = memnew(AcceptDialog);
-	retry_dialog->set_name("ToolRetryDialog");
+	retry_dialog->set_name(kToolRetryDialog);
 	retry_dialog->set_title(TTR("Edit Tool Arguments"));
 	retry_dialog->get_ok_button()->set_text(TTR("Close"));
 	add_child(retry_dialog);
@@ -8640,19 +8643,19 @@ AgentDock::AgentDock() {
 	retry_box->add_child(retry_hint);
 
 	retry_args_edit = memnew(TextEdit);
-	retry_args_edit->set_name("ToolRetryArgs");
+	retry_args_edit->set_name(kToolRetryArgs);
 	retry_args_edit->set_custom_minimum_size(Size2(540, 220));
 	retry_args_edit->set_line_wrapping_mode(TextEdit::LINE_WRAPPING_BOUNDARY);
 	retry_box->add_child(retry_args_edit);
 
 	retry_status = memnew(Label);
-	retry_status->set_name("ToolRetryStatus");
+	retry_status->set_name(kToolRetryStatus);
 	retry_status->set_autowrap_mode(TextServer::AUTOWRAP_WORD_SMART);
 	retry_status->set_modulate(Color(0.95f, 0.55f, 0.45f));
 	retry_box->add_child(retry_status);
 
 	Button *retry_submit = memnew(Button);
-	retry_submit->set_name("ToolRetrySubmit");
+	retry_submit->set_name(kToolRetrySubmit);
 	retry_submit->set_text(TTR("Retry"));
 	retry_submit->set_focus_mode(Control::FOCUS_ALL);
 	retry_submit->connect("pressed", callable_mp(this, &AgentDock::_submit_retry_args));
@@ -8663,7 +8666,7 @@ AgentDock::AgentDock() {
 	// blocks normal clicks or text drops; when it is visible, the whole dock is
 	// one large "drop to attach" surface.
 	artifact_drop_overlay = memnew(Control);
-	artifact_drop_overlay->set_name("ArtifactDropOverlay");
+	artifact_drop_overlay->set_name(kArtifactDropOverlay);
 	artifact_drop_overlay->set_as_top_level(true);
 	artifact_drop_overlay->set_mouse_filter(Control::MOUSE_FILTER_STOP);
 	artifact_drop_overlay->set_drag_forwarding(Callable(),
@@ -8734,13 +8737,13 @@ AgentDock::AgentDock() {
 	// existing session controls, which continue to be the single source of
 	// truth for switching, renaming and deleting chats.
 	history_overlay = memnew(Control);
-	history_overlay->set_name("ChatHistoryOverlay");
+	history_overlay->set_name(kChatHistoryOverlay);
 	history_overlay->set_anchors_and_offsets_preset(Control::PRESET_FULL_RECT);
 	history_overlay->set_visible(false);
 	add_child(history_overlay);
 
 	history_scrim = memnew(ColorRect);
-	history_scrim->set_name("ChatHistoryScrim");
+	history_scrim->set_name(kChatHistoryScrim);
 	history_scrim->set_color(Color(0, 0, 0, 0.52f));
 	history_scrim->set_anchors_and_offsets_preset(Control::PRESET_FULL_RECT);
 	history_scrim->set_mouse_filter(Control::MOUSE_FILTER_STOP);
@@ -8748,7 +8751,7 @@ AgentDock::AgentDock() {
 	history_overlay->add_child(history_scrim);
 
 	history_drawer = memnew(PanelContainer);
-	history_drawer->set_name("ChatHistoryDrawer");
+	history_drawer->set_name(kChatHistoryDrawer);
 	Ref<StyleBoxFlat> drawer_style = _agent_stylebox(kAgentPanel, kAgentBorder, 0, 8, 0);
 	drawer_style->set_border_width(SIDE_RIGHT, 1);
 	history_drawer->add_theme_style_override("panel", drawer_style);
@@ -8768,13 +8771,13 @@ AgentDock::AgentDock() {
 	// of replacing the conversation or taking a permanent page tab. Scripts,
 	// scenes, diffs, and run logs stay in the editor's own panels.
 	team_overlay = memnew(Control);
-	team_overlay->set_name("TeamOverlay");
+	team_overlay->set_name(kTeamOverlay);
 	team_overlay->set_anchors_and_offsets_preset(Control::PRESET_FULL_RECT);
 	team_overlay->set_visible(false);
 	add_child(team_overlay);
 
 	team_scrim = memnew(ColorRect);
-	team_scrim->set_name("TeamOverlayScrim");
+	team_scrim->set_name(kTeamOverlayScrim);
 	team_scrim->set_color(Color(0, 0, 0, 0.52f));
 	team_scrim->set_anchors_and_offsets_preset(Control::PRESET_FULL_RECT);
 	team_scrim->set_mouse_filter(Control::MOUSE_FILTER_STOP);
@@ -8782,7 +8785,7 @@ AgentDock::AgentDock() {
 	team_overlay->add_child(team_scrim);
 
 	team_drawer = memnew(PanelContainer);
-	team_drawer->set_name("TeamDrawer");
+	team_drawer->set_name(kTeamDrawer);
 	Ref<StyleBoxFlat> team_drawer_style = _agent_stylebox(kAgentPanel, kAgentBorder, 0, 8, 1);
 	team_drawer_style->set_corner_radius_all(8);
 	team_drawer->add_theme_style_override("panel", team_drawer_style);
@@ -8799,7 +8802,7 @@ AgentDock::AgentDock() {
 	workbench_surface->set_visible(false);
 
 	AgentDockResizeHandle *resize_handle = memnew(AgentDockResizeHandle);
-	resize_handle->set_name("AgentDockResizeHandle");
+	resize_handle->set_name(kAgentDockResizeHandle);
 	resize_handle->set_mouse_filter(Control::MOUSE_FILTER_STOP);
 	resize_handle->set_default_cursor_shape(Control::CURSOR_HSIZE);
 	resize_handle->set_tooltip_text(TTR("Drag to resize the Agent dock (360-520px). Double-click to reset."));
@@ -9123,11 +9126,11 @@ void AgentDock::_open_edit_message(int p_index) {
 	}
 	if (edit_message_dialog == nullptr) {
 		edit_message_dialog = memnew(ConfirmationDialog);
-		edit_message_dialog->set_name("EditMessageDialog");
+		edit_message_dialog->set_name(kEditMessageDialog);
 		edit_message_dialog->set_title("Edit and Resend");
 		edit_message_dialog->set_ok_button_text("Resend from Here");
 		edit_message_input = memnew(TextEdit);
-		edit_message_input->set_name("EditMessageInput");
+		edit_message_input->set_name(kEditMessageInput);
 		edit_message_input->set_custom_minimum_size(Size2(520, 180));
 		edit_message_input->set_line_wrapping_mode(TextEdit::LINE_WRAPPING_BOUNDARY);
 		edit_message_dialog->add_child(edit_message_input);
@@ -10593,24 +10596,24 @@ void AgentDock::_render_agents_roster(AgentHost *p_host) {
 			card->set_meta("lead", p_lead);
 			card->set_meta("description", p_description);
 			VBoxContainer *box = memnew(VBoxContainer);
-			box->set_name("CardBody");
+			box->set_name(kCardBody);
 			box->add_theme_constant_override("separation", 2);
 			card->add_child(box);
 			Label *title = memnew(Label);
-			title->set_name("RoleName");
+			title->set_name(kRoleName);
 			title->set_text(p_label);
 			title->set_clip_text(true);
 			title->set_text_overrun_behavior(TextServer::OVERRUN_TRIM_ELLIPSIS);
 			title->add_theme_font_size_override("font_size", 15);
 			box->add_child(title);
 			Label *subtitle = memnew(Label);
-			subtitle->set_name("RoleStatus");
+			subtitle->set_name(kRoleStatus);
 			subtitle->set_clip_text(true);
 			subtitle->set_text_overrun_behavior(TextServer::OVERRUN_TRIM_ELLIPSIS);
 			subtitle->add_theme_font_size_override("font_size", 12);
 			box->add_child(subtitle);
 			Label *note = memnew(Label);
-			note->set_name("RoleTask");
+			note->set_name(kRoleTask);
 			note->set_clip_text(true);
 			note->set_text_overrun_behavior(TextServer::OVERRUN_TRIM_ELLIPSIS);
 			note->add_theme_font_size_override("font_size", 12);
@@ -10758,7 +10761,7 @@ void AgentDock::_render_agents_roster(AgentHost *p_host) {
 		}
 
 		Label *active_header = memnew(Label);
-		active_header->set_name("AgentsActiveTitle");
+		active_header->set_name(kAgentsActiveTitle);
 		active_header->set_text(vformat(TTR("Team activity | running %d | done %d%s"),
 				running_count, done_count, failed_count > 0 ? vformat(TTR(" | failed %d"), failed_count) : String()));
 		active_header->add_theme_font_size_override("font_size", 13);
@@ -10892,7 +10895,7 @@ void AgentDock::_render_agents_roster(AgentHost *p_host) {
 		}
 		if (shown == 0) {
 			Label *empty = memnew(Label);
-			empty->set_name("AgentsActiveEmpty");
+			empty->set_name(kAgentsActiveEmpty);
 			empty->set_text(TTR("No running members; ask the project lead to dispatch work in chat, or expand the role catalog."));
 			empty->set_autowrap_mode(TextServer::AUTOWRAP_WORD_SMART);
 			empty->add_theme_font_size_override("font_size", 12);
@@ -10900,7 +10903,7 @@ void AgentDock::_render_agents_roster(AgentHost *p_host) {
 			agents_active->add_child(empty);
 		} else if (shown < members.size()) {
 			Label *more = memnew(Label);
-			more->set_name("AgentsActiveMore");
+			more->set_name(kAgentsActiveMore);
 			more->set_text(vformat(TTR("%d more roles on standby; expand the role catalog to view them"), members.size() - shown));
 			more->add_theme_font_size_override("font_size", 12);
 			more->add_theme_color_override("font_color", kAgentMuted);
@@ -12712,7 +12715,7 @@ void AgentDock::_rebuild_profile_rows() {
 	const String active = String(info.get("active", String())).strip_edges();
 	if (routes.is_empty()) {
 		Label *empty = memnew(Label);
-		empty->set_name("LLMProfilesEmpty");
+		empty->set_name(kLLMProfilesEmpty);
 		empty->set_text(TTR("No providers saved yet; add one below or keep using the form underneath."));
 		empty->add_theme_font_size_override("font_size", 12);
 		empty->add_theme_color_override("font_color", kAgentMuted);
@@ -14125,7 +14128,7 @@ void AgentDock::_rebuild_chat_jobs_rows() {
 	}
 	if (chat_jobs_items.size() > shown_limit) {
 		Label *more = memnew(Label);
-		more->set_name("ChatJobsMore");
+		more->set_name(kChatJobsMore);
 		more->set_text(vformat(TTR("+%d more"), chat_jobs_items.size() - shown_limit));
 		more->add_theme_font_size_override("font_size", 12);
 		more->add_theme_color_override("font_color", kAgentMuted);
@@ -15228,7 +15231,7 @@ void AgentDock::_refresh_mcp_page() {
 		const String error = String(server.get("error", ""));
 		const bool is_running = bool(server.get("running", false));
 		Label *row = memnew(Label);
-		row->set_name("McpServerRow");
+		row->set_name(kMcpServerRow);
 		row->set_autowrap_mode(TextServer::AUTOWRAP_WORD_SMART);
 		row->add_theme_font_size_override("font_size", 14);
 		if (is_running && error.is_empty()) {
@@ -16057,7 +16060,7 @@ void AgentDock::_render_chat_list(AgentHost *p_host) {
 			if (group != current_group) {
 				current_group = group;
 				Label *group_label = memnew(Label);
-				group_label->set_name("ChatHistoryGroup");
+				group_label->set_name(kChatHistoryGroup);
 				group_label->set_text(group);
 				group_label->add_theme_font_size_override("font_size", 12);
 				group_label->add_theme_color_override("font_color", kAgentMuted);
@@ -16080,7 +16083,7 @@ void AgentDock::_render_chat_list(AgentHost *p_host) {
 				detail = TTR("Running | ") + detail;
 			}
 			Button *row = memnew(Button);
-			row->set_name("ChatHistoryItem");
+			row->set_name(kChatHistoryItem);
 			row->set_text(String::utf8(id == active ? "● " : "   ") + _shorten(chat_title, 32) + "\n" + detail);
 			row->set_flat(true);
 			row->set_text_alignment(HORIZONTAL_ALIGNMENT_LEFT);
@@ -16097,7 +16100,7 @@ void AgentDock::_render_chat_list(AgentHost *p_host) {
 	}
 	if (history_list != nullptr && row_count == 0) {
 		Label *empty = memnew(Label);
-		empty->set_name("ChatHistoryEmpty");
+		empty->set_name(kChatHistoryEmpty);
 		empty->set_text(filter.is_empty() ? TTR("No chats yet") : TTR("No matching chats"));
 		empty->add_theme_font_size_override("font_size", 13);
 		empty->add_theme_color_override("font_color", kAgentMuted);
@@ -17066,7 +17069,7 @@ void AgentDock::_render_tool_group(const Array &p_cards, int p_start, int p_coun
 	panel->add_child(head);
 
 	Label *group_title = memnew(Label);
-	group_title->set_name("ToolGroupTitle");
+	group_title->set_name(kToolGroupTitle);
 	String phrase;
 	if (pending > 0 && !running_category.is_empty()) {
 		phrase = _tool_category_phrase(running_category, true);
@@ -17099,7 +17102,7 @@ void AgentDock::_render_tool_group(const Array &p_cards, int p_start, int p_coun
 					target_ext == "shader" || target_ext == "gdshader" || target_ext == "txt" ||
 					target_ext == "md" || target_ext == "json" || target_ext == "cfg")) {
 		Button *anchor = memnew(Button);
-		anchor->set_name("ToolGroupAnchor");
+		anchor->set_name(kToolGroupAnchor);
 		anchor->set_text(String::utf8("↗"));
 		anchor->set_flat(true);
 		anchor->set_focus_mode(Control::FOCUS_ALL);
@@ -17113,7 +17116,7 @@ void AgentDock::_render_tool_group(const Array &p_cards, int p_start, int p_coun
 
 	if (total_ms > 0) {
 		Label *elapsed = memnew(Label);
-		elapsed->set_name("ToolGroupTime");
+		elapsed->set_name(kToolGroupTime);
 		elapsed->set_text(vformat(String::utf8("%.1fs"), double(total_ms) / 1000.0));
 		elapsed->add_theme_font_size_override("font_size", 12);
 		elapsed->add_theme_color_override("font_color", kAgentMuted);
@@ -17121,7 +17124,7 @@ void AgentDock::_render_tool_group(const Array &p_cards, int p_start, int p_coun
 	}
 
 	Label *summary = memnew(Label);
-	summary->set_name("ToolGroupSummary");
+	summary->set_name(kToolGroupSummary);
 	summary->set_text(failed > 0
 			? vformat("%d failed", failed)
 			: pending > 0 ? "Running"
@@ -17136,7 +17139,7 @@ void AgentDock::_render_tool_group(const Array &p_cards, int p_start, int p_coun
 		// The group can recover without the reader hunting the one red row: keep
 		// the successful calls and re-run only the failed ones.
 		Button *retry = memnew(Button);
-		retry->set_name("ToolGroupRetry");
+		retry->set_name(kToolGroupRetry);
 		retry->set_text(TTR("Retry"));
 		retry->set_flat(true);
 		retry->set_focus_mode(Control::FOCUS_ALL);
@@ -17149,7 +17152,7 @@ void AgentDock::_render_tool_group(const Array &p_cards, int p_start, int p_coun
 	}
 
 	Button *toggle = memnew(Button);
-	toggle->set_name("ToolGroupToggle");
+	toggle->set_name(kToolGroupToggle);
 	toggle->set_text(expanded ? "Collapse" : "Details");
 	toggle->set_flat(true);
 	toggle->set_focus_mode(Control::FOCUS_ALL);
@@ -17161,7 +17164,7 @@ void AgentDock::_render_tool_group(const Array &p_cards, int p_start, int p_coun
 	head->add_child(toggle);
 
 	VBoxContainer *group_rows = memnew(VBoxContainer);
-	group_rows->set_name("ToolGroupRows");
+	group_rows->set_name(kToolGroupRows);
 	group_rows->add_theme_constant_override("separation", 2);
 	group_rows->set_visible(expanded);
 	group_rows->set_h_size_flags(Control::SIZE_EXPAND_FILL);
@@ -17171,7 +17174,7 @@ void AgentDock::_render_tool_group(const Array &p_cards, int p_start, int p_coun
 	// empty space and a long one scrolls inside itself.
 	{
 		Control *group_viewport = memnew(Control);
-		group_viewport->set_name("ToolGroupViewport");
+		group_viewport->set_name(kToolGroupViewport);
 		group_viewport->set_h_size_flags(Control::SIZE_EXPAND_FILL);
 		group_viewport->set_clip_contents(true);
 		group_viewport->set_custom_minimum_size(Size2(0,
@@ -17180,14 +17183,14 @@ void AgentDock::_render_tool_group(const Array &p_cards, int p_start, int p_coun
 		panel->add_child(group_viewport);
 
 		ScrollContainer *group_scroll = memnew(ScrollContainer);
-		group_scroll->set_name("ToolGroupScroll");
+		group_scroll->set_name(kToolGroupScroll);
 		group_scroll->set_anchors_and_offsets_preset(Control::PRESET_FULL_RECT);
 		group_scroll->set_horizontal_scroll_mode(ScrollContainer::SCROLL_MODE_DISABLED);
 		group_viewport->add_child(group_scroll);
 		group_scroll->add_child(group_rows);
 
 		TextureRect *fade_top = memnew(TextureRect);
-		fade_top->set_name("ToolGroupFadeTop");
+		fade_top->set_name(kToolGroupFadeTop);
 		fade_top->set_mouse_filter(Control::MOUSE_FILTER_IGNORE);
 		fade_top->set_anchors_preset(Control::PRESET_TOP_WIDE);
 		fade_top->set_offset(SIDE_BOTTOM, 14);
@@ -17198,7 +17201,7 @@ void AgentDock::_render_tool_group(const Array &p_cards, int p_start, int p_coun
 		group_viewport->add_child(fade_top);
 
 		TextureRect *fade_bottom = memnew(TextureRect);
-		fade_bottom->set_name("ToolGroupFadeBottom");
+		fade_bottom->set_name(kToolGroupFadeBottom);
 		fade_bottom->set_mouse_filter(Control::MOUSE_FILTER_IGNORE);
 		fade_bottom->set_anchors_preset(Control::PRESET_BOTTOM_WIDE);
 		fade_bottom->set_offset(SIDE_TOP, -22);
@@ -17333,7 +17336,7 @@ void AgentDock::_render_tool_group(const Array &p_cards, int p_start, int p_coun
 			// different decision.
 			if (failed > 1 && bool(item.get("retryable", false)) && !call_id.is_empty()) {
 				Button *retry = memnew(Button);
-				retry->set_name("CardToolRetry");
+				retry->set_name(kCardToolRetry);
 				retry->set_text(TTR("Retry"));
 				retry->set_focus_mode(Control::FOCUS_ALL);
 				retry->set_tooltip_text(TTR("Re-run this failed tool call with the same arguments"));
@@ -18202,7 +18205,7 @@ void AgentDock::_render_cards(const Array &p_cards) {
 			// compaction happened, it is not an error, and it stays out of the
 			// answer path.
 			HBoxContainer *context_row = memnew(HBoxContainer);
-			context_row->set_name("ContextRow");
+			context_row->set_name(kContextRow);
 			context_row->add_theme_constant_override("separation", 5);
 			chat_cards->add_child(context_row);
 
@@ -18214,7 +18217,7 @@ void AgentDock::_render_cards(const Array &p_cards) {
 			context_row->add_child(context_mark);
 
 			Label *context_text = memnew(Label);
-			context_text->set_name("ContextRowText");
+			context_text->set_name(kContextRowText);
 			context_text->set_text(String(card.get("summary", "")));
 			context_text->set_h_size_flags(Control::SIZE_EXPAND_FILL);
 			context_text->set_clip_text(true);
@@ -18226,7 +18229,7 @@ void AgentDock::_render_cards(const Array &p_cards) {
 		}
 		if (kind == "artifacts") {
 			PanelContainer *artifact_panel = memnew(PanelContainer);
-			artifact_panel->set_name("ArtifactReceipt");
+			artifact_panel->set_name(kArtifactReceipt);
 			artifact_panel->set_h_size_flags(Control::SIZE_EXPAND_FILL);
 			Ref<StyleBoxFlat> artifact_style = _agent_stylebox(
 					_agent_tinted_surface(kAgentAccent, 0.045f),
@@ -18372,7 +18375,7 @@ void AgentDock::_render_cards(const Array &p_cards) {
 		}
 		if (kind == "team") {
 			PanelContainer *team_panel = memnew(PanelContainer);
-			team_panel->set_name("TeamActivity");
+			team_panel->set_name(kTeamActivity);
 			team_panel->set_h_size_flags(Control::SIZE_EXPAND_FILL);
 			Color team_bg = _agent_tinted_surface(kAgentPurple, 0.08f);
 			Color team_border = Color(0.28f, 0.24f, 0.42f);
@@ -18399,14 +18402,14 @@ void AgentDock::_render_cards(const Array &p_cards) {
 			team_box->add_child(team_head);
 
 			Label *team_title = memnew(Label);
-			team_title->set_name("TeamActivityTitle");
+			team_title->set_name(kTeamActivityTitle);
 			team_title->set_text(card_title.is_empty() ? TTR("Team Activity") : card_title);
 			team_title->add_theme_font_size_override("font_size", 14);
 			team_title->add_theme_color_override("font_color", kAgentText);
 			team_head->add_child(team_title);
 
 			Label *team_summary = memnew(Label);
-			team_summary->set_name("TeamActivitySummary");
+			team_summary->set_name(kTeamActivitySummary);
 			team_summary->set_text(String(card.get("summary", "")));
 			team_summary->set_h_size_flags(Control::SIZE_EXPAND_FILL);
 			team_summary->add_theme_font_size_override("font_size", 12);
@@ -18501,7 +18504,7 @@ void AgentDock::_render_cards(const Array &p_cards) {
 				team_row->add_child(team_dot);
 
 				Label *team_role = memnew(Label);
-				team_role->set_name("TeamActivityRole");
+				team_role->set_name(kTeamActivityRole);
 				team_role->set_text(String(member.get("role_label", "")));
 				team_role->set_custom_minimum_size(Size2(58, 0));
 				team_role->set_clip_text(true);
@@ -18511,7 +18514,7 @@ void AgentDock::_render_cards(const Array &p_cards) {
 				team_row->add_child(team_role);
 
 				Label *team_state = memnew(Label);
-				team_state->set_name("TeamActivityState");
+				team_state->set_name(kTeamActivityState);
 				team_state->set_text(state_text);
 				team_state->set_custom_minimum_size(Size2(74, 0));
 				team_state->add_theme_font_size_override("font_size", 12);
@@ -18519,7 +18522,7 @@ void AgentDock::_render_cards(const Array &p_cards) {
 				team_row->add_child(team_state);
 
 				Label *team_task = memnew(Label);
-				team_task->set_name("TeamActivityTask");
+				team_task->set_name(kTeamActivityTask);
 				team_task->set_text(detail);
 				team_task->set_h_size_flags(Control::SIZE_EXPAND_FILL);
 				team_task->set_clip_text(true);
@@ -18529,7 +18532,7 @@ void AgentDock::_render_cards(const Array &p_cards) {
 				team_row->add_child(team_task);
 
 				Button *team_open = memnew(Button);
-				team_open->set_name("TeamActivityOpen");
+				team_open->set_name(kTeamActivityOpen);
 				team_open->set_text(team_expanded ? "Collapse" : TTR("Details"));
 				team_open->set_flat(true);
 				team_open->set_focus_mode(Control::FOCUS_ALL);
@@ -18540,7 +18543,7 @@ void AgentDock::_render_cards(const Array &p_cards) {
 
 				if (team_expanded) {
 					PanelContainer *detail_panel = memnew(PanelContainer);
-					detail_panel->set_name("TeamMemberDetail");
+					detail_panel->set_name(kTeamMemberDetail);
 					detail_panel->set_h_size_flags(Control::SIZE_EXPAND_FILL);
 					Ref<StyleBoxFlat> detail_style = _agent_stylebox(
 							_agent_tinted_surface(kAgentAccent, 0.06f), Color(0.18f, 0.24f, 0.32f), 5, 7, 1);
@@ -18557,7 +18560,7 @@ void AgentDock::_render_cards(const Array &p_cards) {
 					detail_box->add_child(detail_head);
 
 					Label *detail_title = memnew(Label);
-					detail_title->set_name("TeamMemberDetailTitle");
+					detail_title->set_name(kTeamMemberDetailTitle);
 					detail_title->set_text(vformat(TTR("Sub-agent | %s"), String(member.get("role_label", ""))));
 					detail_title->set_h_size_flags(Control::SIZE_EXPAND_FILL);
 					detail_title->add_theme_font_size_override("font_size", 13);
@@ -18571,7 +18574,7 @@ void AgentDock::_render_cards(const Array &p_cards) {
 					detail_head->add_child(detail_state);
 
 					Button *detail_close = memnew(Button);
-					detail_close->set_name("TeamMemberClose");
+					detail_close->set_name(kTeamMemberClose);
 					detail_close->set_text(TTR("Close"));
 					detail_close->set_flat(true);
 					detail_close->set_focus_mode(Control::FOCUS_ALL);
@@ -18587,7 +18590,7 @@ void AgentDock::_render_cards(const Array &p_cards) {
 					detail_box->add_child(task_caption);
 
 					Label *task_text = memnew(Label);
-					task_text->set_name("TeamMemberTask");
+					task_text->set_name(kTeamMemberTask);
 					task_text->set_text(full_task.is_empty() ? TTR("(no task text)") : _shorten(full_task, 900));
 					task_text->set_autowrap_mode(TextServer::AUTOWRAP_WORD_SMART);
 					task_text->set_h_size_flags(Control::SIZE_EXPAND_FILL);
@@ -18609,7 +18612,7 @@ void AgentDock::_render_cards(const Array &p_cards) {
 								: TTR("(no result yet)");
 					}
 					Label *result_text = memnew(Label);
-					result_text->set_name("TeamMemberResult");
+					result_text->set_name(kTeamMemberResult);
 					result_text->set_text(_shorten(result, 1600));
 					result_text->set_autowrap_mode(TextServer::AUTOWRAP_WORD_SMART);
 					result_text->set_h_size_flags(Control::SIZE_EXPAND_FILL);
@@ -18621,7 +18624,7 @@ void AgentDock::_render_cards(const Array &p_cards) {
 					const String write_label = bool(member.get("write_enabled", false))
 							? TTR("Write Access") : TTR("Read-only");
 					Label *stats = memnew(Label);
-					stats->set_name("TeamMemberStats");
+					stats->set_name(kTeamMemberStats);
 					stats->set_text(vformat(TTR("%s | %d/%d steps | %d tools | %.1f s"),
 							write_label, steps, max_steps, tool_calls, double(elapsed_ms) / 1000.0));
 					stats->add_theme_font_size_override("font_size", 12);
@@ -18642,12 +18645,12 @@ void AgentDock::_render_cards(const Array &p_cards) {
 					detail_box->add_child(tools_caption);
 
 					VBoxContainer *tools_box = memnew(VBoxContainer);
-					tools_box->set_name("TeamMemberTools");
+					tools_box->set_name(kTeamMemberTools);
 					tools_box->add_theme_constant_override("separation", 1);
 					detail_box->add_child(tools_box);
 					if (tool_total == 0) {
 						Label *empty_tools = memnew(Label);
-						empty_tools->set_name("TeamMemberToolsEmpty");
+						empty_tools->set_name(kTeamMemberToolsEmpty);
 						empty_tools->set_text(member_status == "running" ? TTR("No tools called yet.")
 								: member_status == "queued" ? TTR("Queued; no tools called yet.")
 								: TTR("No tool calls."));
@@ -18666,7 +18669,7 @@ void AgentDock::_render_cards(const Array &p_cards) {
 							const String tool_message = String(tool.get("message", ""));
 							const int tool_ms = int(tool.get("ms", 0));
 							HBoxContainer *tool_row = memnew(HBoxContainer);
-							tool_row->set_name("TeamMemberToolRow");
+							tool_row->set_name(kTeamMemberToolRow);
 							tool_row->add_theme_constant_override("separation", 4);
 							tool_row->set_custom_minimum_size(Size2(0, 14));
 							String tool_tip = vformat(String::utf8("%s · %s · %d ms"),
@@ -18681,14 +18684,14 @@ void AgentDock::_render_cards(const Array &p_cards) {
 							tools_box->add_child(tool_row);
 
 							Label *tool_dot = memnew(Label);
-							tool_dot->set_name("TeamMemberToolState");
+							tool_dot->set_name(kTeamMemberToolState);
 							tool_dot->set_text(String::utf8("●"));
 							tool_dot->add_theme_font_size_override("font_size", 9);
 							tool_dot->add_theme_color_override("font_color", tool_ok ? Color(0.55f, 0.88f, 0.6f) : kAgentRed);
 							tool_row->add_child(tool_dot);
 
 							Label *tool_label = memnew(Label);
-							tool_label->set_name("TeamMemberToolName");
+							tool_label->set_name(kTeamMemberToolName);
 							tool_label->set_text(tool_name);
 							tool_label->set_h_size_flags(Control::SIZE_EXPAND_FILL);
 							tool_label->set_clip_text(true);
@@ -18698,7 +18701,7 @@ void AgentDock::_render_cards(const Array &p_cards) {
 							tool_row->add_child(tool_label);
 
 							Label *tool_meta = memnew(Label);
-							tool_meta->set_name("TeamMemberToolMeta");
+							tool_meta->set_name(kTeamMemberToolMeta);
 							tool_meta->set_text(tool_ms > 0 ? vformat(String::utf8("%d ms"), tool_ms) : String::utf8("<1 ms"));
 							tool_meta->set_custom_minimum_size(Size2(48, 0));
 							tool_meta->set_horizontal_alignment(HORIZONTAL_ALIGNMENT_RIGHT);
@@ -18711,7 +18714,7 @@ void AgentDock::_render_cards(const Array &p_cards) {
 					const String error = String(member.get("error", "")).strip_edges();
 					if (!error.is_empty()) {
 						Label *error_label = memnew(Label);
-						error_label->set_name("TeamMemberError");
+						error_label->set_name(kTeamMemberError);
 						error_label->set_text(TTR("Error: ") + _shorten(error, 600));
 						error_label->set_autowrap_mode(TextServer::AUTOWRAP_WORD_SMART);
 						error_label->add_theme_font_size_override("font_size", 12);
@@ -18722,7 +18725,7 @@ void AgentDock::_render_cards(const Array &p_cards) {
 			}
 			if (members.size() > member_limit) {
 				Label *team_more = memnew(Label);
-				team_more->set_name("TeamActivityMore");
+				team_more->set_name(kTeamActivityMore);
 				team_more->set_text(vformat(TTR("%d more members; see the Team tab in the workbench"), members.size() - member_limit));
 				team_more->add_theme_font_size_override("font_size", 12);
 				team_more->add_theme_color_override("font_color", kAgentMuted);
@@ -19269,7 +19272,7 @@ void AgentDock::_render_cards(const Array &p_cards) {
 		if (kind == "tool" && bool(card.get("retryable", false))) {
 			const String call_id = String(card.get("call_id", ""));
 			Button *retry = memnew(Button);
-			retry->set_name("CardToolRetry");
+			retry->set_name(kCardToolRetry);
 			retry->set_text(TTR("Retry Tool"));
 			retry->set_focus_mode(Control::FOCUS_ALL);
 			retry->set_tooltip_text(TTR("Re-run this failed tool call with the same arguments"));
@@ -19279,7 +19282,7 @@ void AgentDock::_render_cards(const Array &p_cards) {
 		}
 		if (kind == "error" && bool(card.get("retryable", false))) {
 			Button *retry = memnew(Button);
-			retry->set_name("CardRetry");
+			retry->set_name(kCardRetry);
 			retry->set_text(TTR("Retry"));
 			retry->set_focus_mode(Control::FOCUS_ALL);
 			retry->set_tooltip_text(TTR("Resend the previous user request"));
@@ -19287,7 +19290,7 @@ void AgentDock::_render_cards(const Array &p_cards) {
 			head->add_child(retry);
 
 			Button *retry_failed = memnew(Button);
-			retry_failed->set_name("CardRetryFailedSteps");
+			retry_failed->set_name(kCardRetryFailedSteps);
 			retry_failed->set_text(TTR("Retry Failed Step"));
 			retry_failed->set_focus_mode(Control::FOCUS_ALL);
 			retry_failed->set_tooltip_text(TTR("Keep successful results and re-run only the failed tool calls from the previous round"));
@@ -19455,7 +19458,7 @@ void AgentDock::_render_cards(const Array &p_cards) {
 			}
 			if (card.has("message_index")) {
 				Button *edit = memnew(Button);
-				edit->set_name("CardEditMessage");
+				edit->set_name(kCardEditMessage);
 				edit->set_text(TTR("Edit and Resend"));
 				edit->set_focus_mode(Control::FOCUS_ALL);
 				edit->set_flat(true);
@@ -19504,13 +19507,13 @@ void AgentDock::_render_cards(const Array &p_cards) {
 	// rows do.
 	if (!produced_paths.is_empty() && !chat_raw_visible) {
 		HBoxContainer *deliverable_row = memnew(HBoxContainer);
-		deliverable_row->set_name("ChatDeliverablesRow");
+		deliverable_row->set_name(kChatDeliverablesRow);
 		deliverable_row->add_theme_constant_override("separation", 8);
 		deliverable_row->set_alignment(BoxContainer::ALIGNMENT_BEGIN);
 		chat_cards->add_child(deliverable_row);
 
 		Label *deliverable_label = memnew(Label);
-		deliverable_label->set_name("ChatDeliverablesLabel");
+		deliverable_label->set_name(kChatDeliverablesLabel);
 		deliverable_label->set_text(TTR("Produced"));
 		deliverable_label->add_theme_font_size_override("font_size", 14);
 		deliverable_label->add_theme_color_override("font_color", kAgentMuted);
@@ -19554,7 +19557,7 @@ void AgentDock::_render_cards(const Array &p_cards) {
 		}
 		if (produced_paths.size() > shown) {
 			Label *more = memnew(Label);
-			more->set_name("ChatDeliverablesMore");
+			more->set_name(kChatDeliverablesMore);
 			more->set_text(vformat(TTR("+%d more"), produced_paths.size() - shown));
 			more->add_theme_font_size_override("font_size", 13);
 			more->add_theme_color_override("font_color", kAgentMuted);
