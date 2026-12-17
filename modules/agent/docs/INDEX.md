@@ -84,6 +84,10 @@
 另见 [340-real-model-probe-settings.md](340-real-model-probe-settings.md)：26 条 SKIP 静态清点（导出模板、参数/headful、缺模型网关、npx 缓存、git PATH 五类）；`g236_real_image`/`g236_real_media`/`g236_playtest_model` 的 `--settings-file` 不再被陈旧配置忽略，`g236_real_media` 的附件判据改读整回合累计 `attachments_sent`。
 另见 [341-unshelter-skips.md](341-unshelter-skips.md)：隔离环境改挂真实 export_templates、g401/g402 认 npm_config_cache、`AGENT_PROBE_LLM_SETTINGS` 给隔离 appdata 递模型设置；g316–g328 的 `G314 Ecology` 截图路径写死改按真实 app_userdata 找；隔离跑 g101_export/g401/g402 3/3 PASS（skipped=0），g101_autoplay 暴露真实问题（NORMAL 第 8 波 Boss 355s 阵亡）。
 
+另见 [342-unshelter-real-model-probes.md](342-unshelter-real-model-probes.md)：340/341 修顺隔离环境、`--settings-file` 与截图路径后，逐条单跑清掉剩余可解 SKIP，并修 next-step 队列下发。
+另见 [343-export-template-agent-bridge.md](343-export-template-agent-bridge.md)：`modules/agent/config.py` 的 `can_build()` 放开模板构建，把 agent 模块接进导出模板并跑通 g81 验收。
+另见 [344-game-command-zero-arg-callback.md](344-game-command-zero-arg-callback.md)：G291 真实模型验收 9/14 的根因——无参游戏命令回调返回空字典，修复后 playtest 验收通过。
+
 ## 全部文档
 
 | 编号 | 文件 | 一句话 |
