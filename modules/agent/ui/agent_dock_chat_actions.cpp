@@ -1,6 +1,7 @@
 #include "ui/agent_dock.h"
 #include "ui/ui_names.h"
 #include "ui/ui_detail.h"
+#include "ui/ui_theme_variants.h"
 #include "ui/ui_tokens.h"
 #include "ui/agent_composer_input.h"
 #include "ui/agent_dock_resize_handle.h"
@@ -1084,7 +1085,7 @@ void AgentDock::_update_review_file_bar() {
 		Label *empty = memnew(Label);
 		empty->set_text(TTR("No changed files"));
 		empty->add_theme_font_size_override("font_size", 12);
-		empty->add_theme_color_override("font_color", kAgentMuted);
+		empty->set_theme_type_variation(ui_theme_variants::kMutedText);
 		review_file_bar->add_child(empty);
 		return;
 	}

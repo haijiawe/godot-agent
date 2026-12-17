@@ -1,6 +1,7 @@
 #include "ui/agent_dock.h"
 #include "ui/ui_names.h"
 #include "ui/ui_detail.h"
+#include "ui/ui_theme_variants.h"
 #include "ui/ui_tokens.h"
 #include "ui/agent_composer_input.h"
 #include "ui/agent_dock_resize_handle.h"
@@ -543,7 +544,7 @@ void AgentDock::_update_workbench_surface(AgentHost *p_host, const Dictionary &p
 				glyph->set_horizontal_alignment(HORIZONTAL_ALIGNMENT_CENTER);
 				glyph->set_vertical_alignment(VERTICAL_ALIGNMENT_CENTER);
 				glyph->add_theme_font_size_override("font_size", 12);
-				glyph->add_theme_color_override("font_color", kAgentMuted);
+				glyph->set_theme_type_variation(ui_theme_variants::kMutedText);
 				avatar->add_child(glyph);
 
 				VBoxContainer *member_text = memnew(VBoxContainer);
@@ -560,7 +561,7 @@ void AgentDock::_update_workbench_surface(AgentHost *p_host, const Dictionary &p
 				name->set_clip_text(true);
 				name->set_text_overrun_behavior(TextServer::OVERRUN_TRIM_ELLIPSIS);
 				name->add_theme_font_size_override("font_size", 13);
-				name->add_theme_color_override("font_color", kAgentText);
+				name->set_theme_type_variation(ui_theme_variants::kBodyText);
 				member_head->add_child(name);
 				Label *state = memnew(Label);
 				state->set_name(vformat("WorkbenchMemberState%d", i + 1));
@@ -575,7 +576,7 @@ void AgentDock::_update_workbench_surface(AgentHost *p_host, const Dictionary &p
 				detail->set_focus_mode(Control::FOCUS_ALL);
 				detail->set_tooltip_text(TTR("View member task, steps, and recent output"));
 				detail->add_theme_font_size_override("font_size", 12);
-				detail->add_theme_color_override("font_color", kAgentMuted);
+				detail->set_theme_type_variation(ui_theme_variants::kMutedText);
 				detail->connect("pressed", callable_mp(this, &AgentDock::_show_workbench_row_details)
 						.bind(TTR("Member details"), JSON::stringify(member)));
 				member_head->add_child(detail);
@@ -622,7 +623,7 @@ void AgentDock::_update_workbench_surface(AgentHost *p_host, const Dictionary &p
 				task_label->set_clip_text(true);
 				task_label->set_text_overrun_behavior(TextServer::OVERRUN_TRIM_ELLIPSIS);
 				task_label->add_theme_font_size_override("font_size", 12);
-				task_label->add_theme_color_override("font_color", kAgentMuted);
+				task_label->set_theme_type_variation(ui_theme_variants::kMutedText);
 				member_text->add_child(task_label);
 
 				ProgressBar *bar = memnew(ProgressBar);
@@ -708,7 +709,7 @@ void AgentDock::_update_workbench_surface(AgentHost *p_host, const Dictionary &p
 				task_label->set_text_overrun_behavior(TextServer::OVERRUN_TRIM_ELLIPSIS);
 				task_label->set_mouse_filter(Control::MOUSE_FILTER_IGNORE);
 				task_label->add_theme_font_size_override("font_size", 13);
-				task_label->add_theme_color_override("font_color", kAgentText);
+				task_label->set_theme_type_variation(ui_theme_variants::kBodyText);
 				body->add_child(task_label);
 
 				Label *meta = memnew(Label);
@@ -718,7 +719,7 @@ void AgentDock::_update_workbench_surface(AgentHost *p_host, const Dictionary &p
 				meta->set_text_overrun_behavior(TextServer::OVERRUN_TRIM_ELLIPSIS);
 				meta->set_mouse_filter(Control::MOUSE_FILTER_IGNORE);
 				meta->add_theme_font_size_override("font_size", 12);
-				meta->add_theme_color_override("font_color", kAgentMuted);
+				meta->set_theme_type_variation(ui_theme_variants::kMutedText);
 				body->add_child(meta);
 
 				Label *time_label = memnew(Label);
@@ -729,7 +730,7 @@ void AgentDock::_update_workbench_surface(AgentHost *p_host, const Dictionary &p
 				time_label->set_v_size_flags(Control::SIZE_SHRINK_CENTER);
 				time_label->set_mouse_filter(Control::MOUSE_FILTER_IGNORE);
 				time_label->add_theme_font_size_override("font_size", 12);
-				time_label->add_theme_color_override("font_color", kAgentMuted);
+				time_label->set_theme_type_variation(ui_theme_variants::kMutedText);
 				line->add_child(time_label);
 				row->set_meta("then_ms", int64_t(queued_ms));
 				row->set_meta("time_label", row->get_path_to(time_label));
@@ -807,7 +808,7 @@ void AgentDock::_update_workbench_surface(AgentHost *p_host, const Dictionary &p
 				text->set_v_size_flags(Control::SIZE_SHRINK_CENTER);
 				text->set_mouse_filter(Control::MOUSE_FILTER_IGNORE);
 				text->add_theme_font_size_override("font_size", 13);
-				text->add_theme_color_override("font_color", kAgentText);
+				text->set_theme_type_variation(ui_theme_variants::kBodyText);
 				line->add_child(text);
 
 				Label *time_label = memnew(Label);
@@ -818,7 +819,7 @@ void AgentDock::_update_workbench_surface(AgentHost *p_host, const Dictionary &p
 				time_label->set_v_size_flags(Control::SIZE_SHRINK_CENTER);
 				time_label->set_mouse_filter(Control::MOUSE_FILTER_IGNORE);
 				time_label->add_theme_font_size_override("font_size", 12);
-				time_label->add_theme_color_override("font_color", kAgentMuted);
+				time_label->set_theme_type_variation(ui_theme_variants::kMutedText);
 				line->add_child(time_label);
 				row->set_meta("then_ms", int64_t(call.get("at_ms", 0)));
 				row->set_meta("time_label", row->get_path_to(time_label));

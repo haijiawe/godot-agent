@@ -1,6 +1,7 @@
 #include "ui/agent_dock.h"
 #include "ui/ui_names.h"
 #include "ui/ui_detail.h"
+#include "ui/ui_theme_variants.h"
 #include "ui/ui_tokens.h"
 #include "ui/agent_composer_input.h"
 #include "ui/agent_dock_resize_handle.h"
@@ -343,7 +344,7 @@ void AgentDock::_render_agents_roster(AgentHost *p_host) {
 					note->set_clip_text(true);
 					note->set_text_overrun_behavior(TextServer::OVERRUN_TRIM_ELLIPSIS);
 					note->add_theme_font_size_override("font_size", 12);
-					note->add_theme_color_override("font_color", kAgentMuted);
+					note->set_theme_type_variation(ui_theme_variants::kMutedText);
 					box->add_child(note);
 					return card;
 				},
@@ -493,7 +494,7 @@ void AgentDock::_render_agents_roster(AgentHost *p_host) {
 		active_header->set_text(vformat(TTR("Team activity | running %d | done %d%s"),
 				running_count, done_count, failed_count > 0 ? vformat(TTR(" | failed %d"), failed_count) : String()));
 		active_header->add_theme_font_size_override("font_size", 13);
-		active_header->add_theme_color_override("font_color", kAgentMuted);
+		active_header->set_theme_type_variation(ui_theme_variants::kMutedText);
 		agents_active->add_child(active_header);
 
 		auto add_activity_row = [&](const Dictionary &p_member, const Dictionary &p_state) {
@@ -569,7 +570,7 @@ void AgentDock::_render_agents_roster(AgentHost *p_host) {
 			name->set_clip_text(true);
 			name->set_text_overrun_behavior(TextServer::OVERRUN_TRIM_ELLIPSIS);
 			name->add_theme_font_size_override("font_size", 13);
-			name->add_theme_color_override("font_color", kAgentText);
+			name->set_theme_type_variation(ui_theme_variants::kBodyText);
 			row->add_child(name);
 
 			Label *state_label = memnew(Label);
@@ -585,7 +586,7 @@ void AgentDock::_render_agents_roster(AgentHost *p_host) {
 			task_label->set_clip_text(true);
 			task_label->set_text_overrun_behavior(TextServer::OVERRUN_TRIM_ELLIPSIS);
 			task_label->add_theme_font_size_override("font_size", 12);
-			task_label->add_theme_color_override("font_color", kAgentMuted);
+			task_label->set_theme_type_variation(ui_theme_variants::kMutedText);
 			row->add_child(task_label);
 			row->set_tooltip_text(vformat(TTR("%s | %s\nTask: %s\nSteps %d/%d | tools %d | %.1f s"),
 					label, status_text, String(p_state.get("task", "")), steps, max_steps,
@@ -627,14 +628,14 @@ void AgentDock::_render_agents_roster(AgentHost *p_host) {
 			empty->set_text(TTR("No running members; ask the project lead to dispatch work in chat, or expand the role catalog."));
 			empty->set_autowrap_mode(TextServer::AUTOWRAP_WORD_SMART);
 			empty->add_theme_font_size_override("font_size", 12);
-			empty->add_theme_color_override("font_color", kAgentMuted);
+			empty->set_theme_type_variation(ui_theme_variants::kMutedText);
 			agents_active->add_child(empty);
 		} else if (shown < members.size()) {
 			Label *more = memnew(Label);
 			more->set_name(kAgentsActiveMore);
 			more->set_text(vformat(TTR("%d more roles on standby; expand the role catalog to view them"), members.size() - shown));
 			more->add_theme_font_size_override("font_size", 12);
-			more->add_theme_color_override("font_color", kAgentMuted);
+			more->set_theme_type_variation(ui_theme_variants::kMutedText);
 			agents_active->add_child(more);
 		}
 	}

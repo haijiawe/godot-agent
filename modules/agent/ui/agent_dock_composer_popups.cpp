@@ -1,6 +1,7 @@
 #include "ui/agent_dock.h"
 #include "ui/ui_names.h"
 #include "ui/ui_detail.h"
+#include "ui/ui_theme_variants.h"
 #include "ui/ui_tokens.h"
 #include "ui/agent_composer_input.h"
 #include "ui/agent_dock_resize_handle.h"
@@ -302,7 +303,7 @@ void AgentDock::_rebuild_chat_model_menu() {
 			group_title->set_name("ChatModelGroupTitle" + itos(i));
 			group_title->set_text(_provider_display_label(item_provider).to_upper());
 			group_title->add_theme_font_size_override("font_size", 13);
-			group_title->add_theme_color_override("font_color", kAgentMuted);
+			group_title->set_theme_type_variation(ui_theme_variants::kMutedText);
 			group_title->set_vertical_alignment(VERTICAL_ALIGNMENT_CENTER);
 			group_head->add_child(group_title);
 
@@ -332,7 +333,7 @@ void AgentDock::_rebuild_chat_model_menu() {
 		empty->set_horizontal_alignment(HORIZONTAL_ALIGNMENT_CENTER);
 		empty->set_vertical_alignment(VERTICAL_ALIGNMENT_CENTER);
 		empty->add_theme_font_size_override("font_size", 13);
-		empty->add_theme_color_override("font_color", kAgentMuted);
+		empty->set_theme_type_variation(ui_theme_variants::kMutedText);
 		chat_model_group_list->add_child(empty);
 	}
 
@@ -531,7 +532,7 @@ void AgentDock::_rebuild_chat_model_effort_menu() {
 		option_title->set_vertical_alignment(VERTICAL_ALIGNMENT_CENTER);
 		option_title->set_mouse_filter(Control::MOUSE_FILTER_IGNORE);
 		option_title->add_theme_font_size_override("font_size", 14);
-		option_title->add_theme_color_override("font_color", kAgentText);
+		option_title->set_theme_type_variation(ui_theme_variants::kBodyText);
 		line->add_child(option_title);
 
 		Label *check = memnew(Label);
@@ -721,7 +722,7 @@ void AgentDock::_rebuild_chat_jobs_rows() {
 			divider->set_name(vformat("ChatJobsGroup%d", i));
 			divider->set_text(group == "queued" ? TTR("Queued") : TTR("Running"));
 			divider->add_theme_font_size_override("font_size", 12);
-			divider->add_theme_color_override("font_color", kAgentMuted);
+			divider->set_theme_type_variation(ui_theme_variants::kMutedText);
 			chat_jobs_rows->add_child(divider);
 		}
 		HBoxContainer *line = memnew(HBoxContainer);
@@ -746,14 +747,14 @@ void AgentDock::_rebuild_chat_jobs_rows() {
 		label->set_tooltip_text(child_id);
 		label->set_custom_minimum_size(Size2(72, 0));
 		label->add_theme_font_size_override("font_size", 13);
-		label->add_theme_color_override("font_color", kAgentText);
+		label->set_theme_type_variation(ui_theme_variants::kBodyText);
 		label->set_mouse_filter(Control::MOUSE_FILTER_IGNORE);
 		line->add_child(label);
 
 		Label *status = memnew(Label);
 		status->set_text(_status_label(String(item.get("status", ""))));
 		status->add_theme_font_size_override("font_size", 12);
-		status->add_theme_color_override("font_color", kAgentMuted);
+		status->set_theme_type_variation(ui_theme_variants::kMutedText);
 		status->set_mouse_filter(Control::MOUSE_FILTER_IGNORE);
 		line->add_child(status);
 
@@ -767,7 +768,7 @@ void AgentDock::_rebuild_chat_jobs_rows() {
 		progress->set_h_size_flags(Control::SIZE_EXPAND_FILL);
 		progress->set_horizontal_alignment(HORIZONTAL_ALIGNMENT_RIGHT);
 		progress->add_theme_font_size_override("font_size", 12);
-		progress->add_theme_color_override("font_color", kAgentMuted);
+		progress->set_theme_type_variation(ui_theme_variants::kMutedText);
 		progress->set_mouse_filter(Control::MOUSE_FILTER_IGNORE);
 		line->add_child(progress);
 	}
@@ -776,7 +777,7 @@ void AgentDock::_rebuild_chat_jobs_rows() {
 		more->set_name(kChatJobsMore);
 		more->set_text(vformat(TTR("+%d more"), chat_jobs_items.size() - shown_limit));
 		more->add_theme_font_size_override("font_size", 12);
-		more->add_theme_color_override("font_color", kAgentMuted);
+		more->set_theme_type_variation(ui_theme_variants::kMutedText);
 		more->set_mouse_filter(Control::MOUSE_FILTER_IGNORE);
 		chat_jobs_rows->add_child(more);
 	}
@@ -1028,7 +1029,7 @@ void AgentDock::_filter_chat_references(const String &p_query) {
 		kind_label->set_text(kind == "folder" ? TTR("Folder") : (kind == "session" ? TTR("Session") : TTR("File")));
 		kind_label->set_custom_minimum_size(Size2(44, 0));
 		kind_label->add_theme_font_size_override("font_size", 12);
-		kind_label->add_theme_color_override("font_color", kAgentMuted);
+		kind_label->set_theme_type_variation(ui_theme_variants::kMutedText);
 		kind_label->set_mouse_filter(Control::MOUSE_FILTER_IGNORE);
 		line->add_child(kind_label);
 
@@ -1039,7 +1040,7 @@ void AgentDock::_filter_chat_references(const String &p_query) {
 		name_label->set_clip_text(true);
 		name_label->set_text_overrun_behavior(TextServer::OVERRUN_TRIM_ELLIPSIS);
 		name_label->add_theme_font_size_override("font_size", 14);
-		name_label->add_theme_color_override("font_color", kAgentText);
+		name_label->set_theme_type_variation(ui_theme_variants::kBodyText);
 		name_label->set_mouse_filter(Control::MOUSE_FILTER_IGNORE);
 		line->add_child(name_label);
 
@@ -1049,7 +1050,7 @@ void AgentDock::_filter_chat_references(const String &p_query) {
 		path_label->set_clip_text(true);
 		path_label->set_text_overrun_behavior(TextServer::OVERRUN_TRIM_ELLIPSIS);
 		path_label->add_theme_font_size_override("font_size", 12);
-		path_label->add_theme_color_override("font_color", kAgentMuted);
+		path_label->set_theme_type_variation(ui_theme_variants::kMutedText);
 		path_label->set_mouse_filter(Control::MOUSE_FILTER_IGNORE);
 		line->add_child(path_label);
 

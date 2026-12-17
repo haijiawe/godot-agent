@@ -1,5 +1,6 @@
 #include "ui/ui_detail.h"
 #include "ui/ui_tokens.h"
+#include "ui/ui_theme_variants.h"
 #include "ui/ui_names.h"
 
 #ifdef TOOLS_ENABLED
@@ -1110,7 +1111,7 @@ Button *_make_agent_menu_row(const String &p_title, const String &p_value, bool 
 	title->set_text(p_title);
 	title->set_mouse_filter(Control::MOUSE_FILTER_IGNORE);
 	title->add_theme_font_size_override("font_size", 15);
-	title->add_theme_color_override("font_color", kAgentText);
+	title->set_theme_type_variation(ui_theme_variants::kBodyText);
 	line->add_child(title);
 
 	Label *value = memnew(Label);
@@ -1121,7 +1122,7 @@ Button *_make_agent_menu_row(const String &p_title, const String &p_value, bool 
 	value->set_text_overrun_behavior(TextServer::OVERRUN_TRIM_ELLIPSIS);
 	value->set_mouse_filter(Control::MOUSE_FILTER_IGNORE);
 	value->add_theme_font_size_override("font_size", 14);
-	value->add_theme_color_override("font_color", kAgentMuted);
+	value->set_theme_type_variation(ui_theme_variants::kMutedText);
 	line->add_child(value);
 	if (r_value != nullptr) {
 		*r_value = value;
@@ -1132,7 +1133,7 @@ Button *_make_agent_menu_row(const String &p_title, const String &p_value, bool 
 		chevron->set_text(String::utf8("›"));
 		chevron->set_mouse_filter(Control::MOUSE_FILTER_IGNORE);
 		chevron->add_theme_font_size_override("font_size", 16);
-		chevron->add_theme_color_override("font_color", kAgentMuted);
+		chevron->set_theme_type_variation(ui_theme_variants::kMutedText);
 		line->add_child(chevron);
 	}
 	return row;
@@ -1171,7 +1172,7 @@ Button *_make_agent_menu_model_row(const String &p_name, bool p_selected) {
 	name->set_text_overrun_behavior(TextServer::OVERRUN_TRIM_ELLIPSIS);
 	name->set_mouse_filter(Control::MOUSE_FILTER_IGNORE);
 	name->add_theme_font_size_override("font_size", 15);
-	name->add_theme_color_override("font_color", kAgentText);
+	name->set_theme_type_variation(ui_theme_variants::kBodyText);
 	line->add_child(name);
 
 	Label *check = memnew(Label);
@@ -1180,7 +1181,7 @@ Button *_make_agent_menu_model_row(const String &p_name, bool p_selected) {
 	check->set_horizontal_alignment(HORIZONTAL_ALIGNMENT_CENTER);
 	check->set_mouse_filter(Control::MOUSE_FILTER_IGNORE);
 	check->add_theme_font_size_override("font_size", 14);
-	check->add_theme_color_override("font_color", kAgentText);
+	check->set_theme_type_variation(ui_theme_variants::kBodyText);
 	line->add_child(check);
 	return row;
 }
@@ -1342,7 +1343,7 @@ PanelContainer *_make_page_header(const String &p_title, const String &p_subtitl
 	subtitle->set_text(p_subtitle);
 	subtitle->set_autowrap_mode(TextServer::AUTOWRAP_WORD_SMART);
 	subtitle->add_theme_font_size_override("font_size", 13);
-	subtitle->add_theme_color_override("font_color", kAgentMuted);
+	subtitle->set_theme_type_variation(ui_theme_variants::kMutedText);
 	box->add_child(subtitle);
 
 	return panel;
@@ -1395,7 +1396,7 @@ PanelContainer *_make_context_chip(const String &p_caption, const String &p_chip
 	value->set_clip_text(true);
 	value->set_text_overrun_behavior(TextServer::OVERRUN_TRIM_ELLIPSIS);
 	value->add_theme_font_size_override("font_size", 13);
-	value->add_theme_color_override("font_color", kAgentText);
+	value->set_theme_type_variation(ui_theme_variants::kBodyText);
 	row->add_child(value);
 	r_value = value;
 	return chip;
@@ -1408,6 +1409,17 @@ Ref<Theme> _make_agent_theme(const String &p_style_id) {
 	theme->set_color("font_color", "Label", kAgentText);
 	theme->set_font_size("font_size", "Label", 15);
 	theme->set_color("font_shadow_color", "Label", kTransparent);
+
+	// Colour-role variations. Base "Control" keeps the native class chain
+	// (Label/Button styles, fonts, sizes) intact after the variation entries.
+	theme->set_type_variation(ui_theme_variants::kMutedText, "Control");
+	theme->set_color("font_color", ui_theme_variants::kMutedText, kAgentMuted);
+	theme->set_type_variation(ui_theme_variants::kBodyText, "Control");
+	theme->set_color("font_color", ui_theme_variants::kBodyText, kAgentText);
+	theme->set_type_variation(ui_theme_variants::kGhostButton, "Button");
+	theme->set_color("font_color", ui_theme_variants::kGhostButton, kAgentMuted);
+	theme->set_color("font_hover_color", ui_theme_variants::kGhostButton, kAgentText);
+	theme->set_color("font_pressed_color", ui_theme_variants::kGhostButton, kAgentText);
 
 	Ref<StyleBoxFlat> button_normal = _agent_stylebox(kAgentPanel2, kAgentBorder, 6, 8, 1);
 	Ref<StyleBoxFlat> button_hover = _agent_stylebox(Color(0.176f, 0.188f, 0.208f),

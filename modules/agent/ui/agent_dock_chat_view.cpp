@@ -1,6 +1,7 @@
 #include "ui/agent_dock.h"
 #include "ui/ui_names.h"
 #include "ui/ui_detail.h"
+#include "ui/ui_theme_variants.h"
 #include "ui/ui_tokens.h"
 #include "ui/agent_composer_input.h"
 #include "ui/agent_dock_resize_handle.h"
@@ -225,7 +226,7 @@ void AgentDock::_render_chat_list(AgentHost *p_host) {
 						Label *group_label = memnew(Label);
 						group_label->set_name(kChatHistoryGroup);
 						group_label->add_theme_font_size_override("font_size", 12);
-						group_label->add_theme_color_override("font_color", kAgentMuted);
+						group_label->set_theme_type_variation(ui_theme_variants::kMutedText);
 						group_label->set_custom_minimum_size(Size2(0, 18));
 						return group_label;
 					}
@@ -233,7 +234,7 @@ void AgentDock::_render_chat_list(AgentHost *p_host) {
 						Label *empty = memnew(Label);
 						empty->set_name(kChatHistoryEmpty);
 						empty->add_theme_font_size_override("font_size", 13);
-						empty->add_theme_color_override("font_color", kAgentMuted);
+						empty->set_theme_type_variation(ui_theme_variants::kMutedText);
 						return empty;
 					}
 					Button *row = memnew(Button);
