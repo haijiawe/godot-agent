@@ -4,6 +4,7 @@
 #include "ui/agent_composer_input.h"
 #include "ui/agent_dock_resize_handle.h"
 #include "ui/agent_atmosphere_control.h"
+#include "ui/ui_keyed_list.h"
 
 #ifdef TOOLS_ENABLED
 
@@ -714,35 +715,48 @@ void AgentDock::_render_turn_rail(const Array &p_cards) {
 		return;
 	}
 	chat_turn_rail_signature = signature;
-	while (chat_turn_rail->get_child_count() > 0) {
-		Node *child = chat_turn_rail->get_child(0);
-		chat_turn_rail->remove_child(child);
-		child->queue_free();
+	struct TurnTickSpec {
+		int tid = 0;
+		String prompt;
+		bool latest = false;
+	};
+	Vector<TurnTickSpec> ticks;
+	if (turn_ids.size() >= 2) {
+		ticks.resize(turn_ids.size());
+		for (int i = 0; i < turn_ids.size(); i++) {
+			ticks.write[i].tid = int(turn_ids[i]);
+			ticks.write[i].prompt = String(prompts[i]);
+			ticks.write[i].latest = i == turn_ids.size() - 1;
+		}
 	}
-	if (turn_ids.size() < 2) {
-		chat_turn_rail->set_visible(false);
-		return;
-	}
-	chat_turn_rail->set_visible(true);
-	for (int i = 0; i < turn_ids.size(); i++) {
-		const int tid = int(turn_ids[i]);
-		Button *tick = memnew(Button);
-		tick->set_name("TurnTick" + itos(tid));
-		tick->set_custom_minimum_size(Size2(0, 2));
-		tick->set_h_size_flags(Control::SIZE_EXPAND_FILL);
-		tick->set_v_size_flags(Control::SIZE_EXPAND_FILL);
-		tick->set_flat(true);
-		tick->set_focus_mode(Control::FOCUS_NONE);
-		tick->set_tooltip_text(vformat("Turn %d · %s", tid, String(prompts[i])));
-		const bool latest = i == turn_ids.size() - 1;
-		const Color accent(kAgentAccent.r, kAgentAccent.g, kAgentAccent.b, latest ? 0.95f : 0.38f);
-		const Color hover(kAgentAccent.r, kAgentAccent.g, kAgentAccent.b, 1.0f);
-		tick->add_theme_style_override("normal", _agent_stylebox(accent, Color(0, 0, 0, 0), 0, 0, 0));
-		tick->add_theme_style_override("hover", _agent_stylebox(hover, Color(0, 0, 0, 0), 0, 0, 0));
-		tick->add_theme_style_override("pressed", _agent_stylebox(hover, Color(0, 0, 0, 0), 0, 0, 0));
-		tick->connect("pressed", callable_mp(this, &AgentDock::_scroll_to_turn).bind(tid));
-		chat_turn_rail->add_child(tick);
-	}
+	// Keyed by turn id: adding a turn keeps the existing ticks (and their hover
+	// state) alive instead of recreating the whole rail.
+	reconcile_keyed_rows<TurnTickSpec>(chat_turn_rail, ticks,
+			[](const TurnTickSpec &p_spec) { return "tick:" + itos(p_spec.tid); },
+			[this](const TurnTickSpec &p_spec) -> Node * {
+				Button *tick = memnew(Button);
+				tick->set_name("TurnTick" + itos(p_spec.tid));
+				tick->set_custom_minimum_size(Size2(0, 2));
+				tick->set_h_size_flags(Control::SIZE_EXPAND_FILL);
+				tick->set_v_size_flags(Control::SIZE_EXPAND_FILL);
+				tick->set_flat(true);
+				tick->set_focus_mode(Control::FOCUS_NONE);
+				tick->connect("pressed", callable_mp(this, &AgentDock::_scroll_to_turn).bind(p_spec.tid));
+				return tick;
+			},
+			[](Node *p_node, const TurnTickSpec &p_spec) {
+				Button *tick = Object::cast_to<Button>(p_node);
+				if (tick == nullptr) {
+					return;
+				}
+				tick->set_tooltip_text(vformat("Turn %d · %s", p_spec.tid, p_spec.prompt));
+				const Color accent(kAgentAccent.r, kAgentAccent.g, kAgentAccent.b, p_spec.latest ? 0.95f : 0.38f);
+				const Color hover(kAgentAccent.r, kAgentAccent.g, kAgentAccent.b, 1.0f);
+				tick->add_theme_style_override("normal", _agent_stylebox(accent, Color(0, 0, 0, 0), 0, 0, 0));
+				tick->add_theme_style_override("hover", _agent_stylebox(hover, Color(0, 0, 0, 0), 0, 0, 0));
+				tick->add_theme_style_override("pressed", _agent_stylebox(hover, Color(0, 0, 0, 0), 0, 0, 0));
+			});
+	chat_turn_rail->set_visible(!ticks.is_empty());
 }
 
 Dictionary AgentDock::_artifact_receipt(const Dictionary &p_state, const Array &p_cards) const {	Dictionary out;

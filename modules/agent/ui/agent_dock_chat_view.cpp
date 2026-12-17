@@ -4,6 +4,7 @@
 #include "ui/agent_composer_input.h"
 #include "ui/agent_dock_resize_handle.h"
 #include "ui/agent_atmosphere_control.h"
+#include "ui/ui_keyed_list.h"
 
 #ifdef TOOLS_ENABLED
 
@@ -109,13 +110,15 @@ void AgentDock::_render_chat_list(AgentHost *p_host) {
 	}
 	last_chat_list_signature = signature;
 	chat_select->clear();
-	if (history_list != nullptr) {
-		while (history_list->get_child_count() > 0) {
-			Node *child = history_list->get_child(0);
-			history_list->remove_child(child);
-			child->queue_free();
-		}
-	}
+	struct HistoryRowSpec {
+		String key;
+		int kind = 0; // 0 = group label, 1 = chat row, 2 = empty hint
+		String text;
+		String tooltip;
+		bool active = false;
+		String chat_id;
+	};
+	Vector<HistoryRowSpec> history_rows;
 	const Array chats = chats_data.get("chats", Array());
 	const String active = String(chats_data.get("active_id", ""));
 	if (session_title_label != nullptr) {
@@ -171,13 +174,11 @@ void AgentDock::_render_chat_list(AgentHost *p_host) {
 							: TTR("Earlier"));
 			if (group != current_group) {
 				current_group = group;
-				Label *group_label = memnew(Label);
-				group_label->set_name(kChatHistoryGroup);
-				group_label->set_text(group);
-				group_label->add_theme_font_size_override("font_size", 12);
-				group_label->add_theme_color_override("font_color", kAgentMuted);
-				group_label->set_custom_minimum_size(Size2(0, 18));
-				history_list->add_child(group_label);
+				HistoryRowSpec group_row;
+				group_row.key = "group:" + group;
+				group_row.kind = 0;
+				group_row.text = group;
+				history_rows.push_back(group_row);
 			}
 			const bool busy = bool(chat.get("busy", false));
 			if (!busy && id != active) {
@@ -194,29 +195,76 @@ void AgentDock::_render_chat_list(AgentHost *p_host) {
 			if (busy) {
 				detail = TTR("Running | ") + detail;
 			}
-			Button *row = memnew(Button);
-			row->set_name(kChatHistoryItem);
-			row->set_text(String::utf8(id == active ? "● " : "   ") + _shorten(chat_title, 32) + "\n" + detail);
-			row->set_flat(true);
-			row->set_text_alignment(HORIZONTAL_ALIGNMENT_LEFT);
-			row->set_clip_text(false);
-			row->set_focus_mode(Control::FOCUS_ALL);
-			row->set_custom_minimum_size(Size2(0, 44));
-			row->add_theme_font_size_override("font_size", 13);
-			row->add_theme_color_override("font_color", id == active ? kAgentAccent : kAgentText);
-			row->set_tooltip_text(chat_title);
-			row->connect("pressed", callable_mp(this, &AgentDock::_select_chat_by_id).bind(id));
-			history_list->add_child(row);
+			HistoryRowSpec chat_row;
+			chat_row.key = "chat:" + id;
+			chat_row.kind = 1;
+			chat_row.text = String::utf8(id == active ? "● " : "   ") + _shorten(chat_title, 32) + "\n" + detail;
+			chat_row.tooltip = chat_title;
+			chat_row.active = id == active;
+			chat_row.chat_id = id;
+			history_rows.push_back(chat_row);
 			row_count++;
 		}
 	}
-	if (history_list != nullptr && row_count == 0) {
-		Label *empty = memnew(Label);
-		empty->set_name(kChatHistoryEmpty);
-		empty->set_text(filter.is_empty() ? TTR("No chats yet") : TTR("No matching chats"));
-		empty->add_theme_font_size_override("font_size", 13);
-		empty->add_theme_color_override("font_color", kAgentMuted);
-		history_list->add_child(empty);
+	if (history_list != nullptr) {
+		if (row_count == 0) {
+			HistoryRowSpec empty_row;
+			empty_row.key = "empty";
+			empty_row.kind = 2;
+			empty_row.text = filter.is_empty() ? TTR("No chats yet") : TTR("No matching chats");
+			history_rows.push_back(empty_row);
+		}
+		// Rows are keyed by chat id: filtering, renaming or switching chats only
+		// updates the affected rows and reorders them instead of rebuilding the list.
+		reconcile_keyed_rows<HistoryRowSpec>(history_list, history_rows,
+				[](const HistoryRowSpec &p_row) { return p_row.key; },
+				[this](const HistoryRowSpec &p_row) -> Node * {
+					if (p_row.kind == 0) {
+						Label *group_label = memnew(Label);
+						group_label->set_name(kChatHistoryGroup);
+						group_label->add_theme_font_size_override("font_size", 12);
+						group_label->add_theme_color_override("font_color", kAgentMuted);
+						group_label->set_custom_minimum_size(Size2(0, 18));
+						return group_label;
+					}
+					if (p_row.kind == 2) {
+						Label *empty = memnew(Label);
+						empty->set_name(kChatHistoryEmpty);
+						empty->add_theme_font_size_override("font_size", 13);
+						empty->add_theme_color_override("font_color", kAgentMuted);
+						return empty;
+					}
+					Button *row = memnew(Button);
+					row->set_name(kChatHistoryItem);
+					row->set_flat(true);
+					row->set_text_alignment(HORIZONTAL_ALIGNMENT_LEFT);
+					row->set_clip_text(false);
+					row->set_focus_mode(Control::FOCUS_ALL);
+					row->set_custom_minimum_size(Size2(0, 44));
+					row->add_theme_font_size_override("font_size", 13);
+					row->connect("pressed", callable_mp(this, &AgentDock::_select_chat_by_id).bind(p_row.chat_id));
+					return row;
+				},
+				[](Node *p_node, const HistoryRowSpec &p_row) {
+					if (p_row.kind == 0) {
+						Label *group_label = Object::cast_to<Label>(p_node);
+						if (group_label != nullptr) {
+							group_label->set_text(p_row.text);
+						}
+					} else if (p_row.kind == 2) {
+						Label *empty = Object::cast_to<Label>(p_node);
+						if (empty != nullptr) {
+							empty->set_text(p_row.text);
+						}
+					} else {
+						Button *row = Object::cast_to<Button>(p_node);
+						if (row != nullptr) {
+							row->set_text(p_row.text);
+							row->set_tooltip_text(p_row.tooltip);
+							row->add_theme_color_override("font_color", p_row.active ? kAgentAccent : kAgentText);
+						}
+					}
+				});
 	}
 	if (history_clear_done != nullptr) {
 		history_clear_done->set_disabled(finished_count == 0);
