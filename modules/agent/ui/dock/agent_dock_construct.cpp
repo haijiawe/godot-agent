@@ -4065,7 +4065,7 @@ AgentDock::AgentDock() {
 	models_dialog->set_title(TTR("Model Catalog"));
 	models_dialog->set_wrap_controls(false);
 	models_dialog->get_ok_button()->set_text(TTR("Close"));
-	models_dialog->set_min_size(Size2i(620, 560));
+	models_dialog->set_min_size(Size2i(680, 620));
 	add_child(models_dialog);
 
 	MarginContainer *models_margin = memnew(MarginContainer);
@@ -4077,7 +4077,7 @@ AgentDock::AgentDock() {
 	models_dialog->add_child(models_margin);
 
 	VBoxContainer *models_box = memnew(VBoxContainer);
-	models_box->set_custom_minimum_size(Size2(570, 470));
+	models_box->set_custom_minimum_size(Size2(640, 520));
 	models_box->set_theme_type_variation(ui_theme_variants::gap_variation(8));
 	models_margin->add_child(models_box);
 

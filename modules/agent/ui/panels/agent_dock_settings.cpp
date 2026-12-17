@@ -1219,7 +1219,7 @@ void AgentDock::_open_models_dialog() {
 			}
 		}
 	}
-	models_dialog->popup_centered(Size2i(700, 600));
+	models_dialog->popup_centered(Size2i(760, 680));
 }
 
 void AgentDock::_sync_theme_from_settings() {
