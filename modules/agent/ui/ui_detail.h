@@ -30,6 +30,9 @@ class Theme;
 class VBoxContainer;
 
 namespace agent {
+
+class AgentHost;
+
 namespace ui_detail {
 
 // --- Constants ---
@@ -245,6 +248,25 @@ PanelContainer *_make_context_chip(const String &p_caption, const String &p_chip
 Ref<Theme> _make_agent_theme(const String &p_style_id = String());
 
 void _collect_gd_files(const String &p_dir, const String &p_relative, Vector<String> &r_paths, int p_limit);
+
+bool _is_user_attachment_path(const String &p_path);
+bool _artifact_path_is_dir(const String &p_path);
+Vector<String> _string_paths_from_variant(const Variant &p_value);
+String _review_file_path(ItemList *p_review_files, int p_index, Dictionary *r_meta = nullptr);
+void _reveal_in_filesystem(const String &p_path, Label *p_status);
+String _artifact_kind_label(const String &p_path);
+Dictionary _artifact_card_result(const Array &p_files, int p_staged_count);
+String _chat_title_from_list(const Array &p_chats, const String &p_chat_id);
+String _selected_chat_id(AgentHost *p_host, OptionButton *p_chat_select);
+bool _md_table_separator(const String &p_line);
+PackedStringArray _md_table_cells(const String &p_line);
+int _md_widest_token(const String &p_text);
+uint64_t _cards_fingerprint(const Array &p_cards);
+bool _is_live_stream_card(const Variant &p_card);
+bool _streaming_card_span(const Array &p_cards, int &r_start, int &r_end);
+uint64_t _cards_fingerprint(const Array &p_cards);
+void _variant_fingerprint_mix(uint64_t &r_hash, const Variant &p_value, int p_depth);
+uint64_t _variant_fingerprint(const Variant &p_value);
 
 } // namespace ui_detail
 } // namespace agent

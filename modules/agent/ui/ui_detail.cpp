@@ -1523,6 +1523,303 @@ void _collect_gd_files(const String &p_dir, const String &p_relative, Vector<Str
 	}
 }
 
+bool _is_user_attachment_path(const String &p_path) {
+	const String ext = p_path.get_extension().to_lower();
+	return ext == "png" || ext == "jpg" || ext == "jpeg" || ext == "webp" ||
+			ext == "pdf" || ext == "wav" || ext == "mp3" ||
+			ext == "mp4" || ext == "m4v" || ext == "webm" || ext == "mov";
+}
+
+bool _artifact_path_is_dir(const String &p_path) {
+	if (p_path.ends_with("/")) {
+		return true;
+	}
+	String path = p_path;
+	if (path.begins_with("res://") || path.begins_with("user://")) {
+		path = ProjectSettings::get_singleton()->globalize_path(path);
+	}
+	return DirAccess::dir_exists_absolute(path);
+}
+
+Vector<String> _string_paths_from_variant(const Variant &p_value) {
+	Vector<String> paths;
+	if (p_value.get_type() == Variant::PACKED_STRING_ARRAY) {
+		const PackedStringArray packed = p_value;
+		for (int i = 0; i < packed.size(); i++) {
+			paths.push_back(packed[i]);
+		}
+	} else if (p_value.get_type() == Variant::ARRAY) {
+		const Array array = p_value;
+		for (int i = 0; i < array.size(); i++) {
+			paths.push_back(String(array[i]));
+		}
+	}
+	return paths;
+}
+
+String _review_file_path(ItemList *p_review_files, int p_index, Dictionary *r_meta) {
+	Dictionary meta;
+	String path;
+	if (p_review_files != nullptr && p_index >= 0 && p_index < p_review_files->get_item_count()) {
+		const Variant item_metadata = p_review_files->get_item_metadata(p_index);
+		if (item_metadata.get_type() == Variant::DICTIONARY) {
+			meta = item_metadata;
+			path = String(meta.get("path", ""));
+		} else if (item_metadata.get_type() == Variant::STRING) {
+			path = String(item_metadata);
+		}
+	}
+	if (r_meta != nullptr) {
+		*r_meta = meta;
+	}
+	return path;
+}
+
+void _reveal_in_filesystem(const String &p_path, Label *p_status) {
+	if (p_status == nullptr) {
+		return;
+	}
+	if (!p_path.begins_with("res://")) {
+		p_status->set_text(vformat(TTR("%s is outside the project resource directory and cannot be revealed in the file system."), p_path));
+		return;
+	}
+	FileSystemDock *dock = EditorInterface::get_singleton()->get_file_system_dock();
+	if (dock == nullptr) {
+		p_status->set_text(TTR("The FileSystem panel is unavailable."));
+		return;
+	}
+	dock->navigate_to_path(p_path);
+	p_status->set_text(vformat(TTR("Revealed %s"), p_path));
+}
+
+String _artifact_kind_label(const String &p_path) {
+	const String extension = p_path.get_extension().to_lower();
+	if (extension == "tscn" || extension == "scn") {
+		return "Scene";
+	}
+	if (extension == "gd" || extension == "cs" || extension == "shader" || extension == "gdshader") {
+		return TTR("Script");
+	}
+	if (extension == "png" || extension == "jpg" || extension == "jpeg" || extension == "webp" || extension == "svg") {
+		return TTR("Image");
+	}
+	if (extension == "tres" || extension == "res") {
+		return TTR("Resource");
+	}
+	return TTR("File");
+}
+
+Dictionary _artifact_card_result(const Array &p_files, int p_staged_count) {
+	Dictionary out;
+	const int total_files = p_files.size();
+	Array shown_files;
+	for (int i = 0; i < MIN(6, total_files); i++) {
+		shown_files.push_back(p_files[i]);
+	}
+	out["kind"] = "artifacts";
+	out["title"] = TTR("Artifacts from this run");
+	out["files"] = shown_files;
+	out["summary"] = p_staged_count > 0
+			? vformat(TTR("%d files | %d waiting for review"), total_files, p_staged_count)
+			: vformat(TTR("%d files written"), total_files);
+	return out;
+}
+
+String _chat_title_from_list(const Array &p_chats, const String &p_chat_id) {
+	for (int i = 0; i < p_chats.size(); i++) {
+		if (p_chats[i].get_type() != Variant::DICTIONARY) {
+			continue;
+		}
+		const Dictionary chat = p_chats[i];
+		if (String(chat.get("id", "")) == p_chat_id) {
+			return String(chat.get("title", ""));
+		}
+	}
+	return String();
+}
+
+String _selected_chat_id(AgentHost *p_host, OptionButton *p_chat_select) {
+	if (p_host == nullptr || p_chat_select == nullptr) {
+		return String();
+	}
+	const int selected = p_chat_select->get_selected();
+	if (selected < 0) {
+		return String();
+	}
+	return String(p_chat_select->get_item_metadata(selected));
+}
+
+bool _md_table_separator(const String &p_line) {
+	// A pipe row only becomes a table when the next line is the markdown
+	// separator (`| --- | :--: |`); prose that happens to contain a pipe stays
+	// prose, and a half-streamed table falls back to text until it is complete.
+	const String line = p_line.strip_edges();
+	if (line.find("|") < 0 || line.find("-") < 0) {
+		return false;
+	}
+	const PackedStringArray cells = line.split("|");
+	int ruled = 0;
+	for (int i = 0; i < cells.size(); i++) {
+		String cell = cells[i].strip_edges();
+		if (cell.is_empty()) {
+			continue;
+		}
+		if (cell.begins_with(":")) {
+			cell = cell.substr(1);
+		}
+		if (cell.ends_with(":")) {
+			cell = cell.substr(0, cell.length() - 1);
+		}
+		if (cell.is_empty()) {
+			return false;
+		}
+		for (int c = 0; c < cell.length(); c++) {
+			if (cell[c] != '-') {
+				return false;
+			}
+		}
+		ruled++;
+	}
+	return ruled >= 1;
+}
+
+PackedStringArray _md_table_cells(const String &p_line) {
+	String line = p_line.strip_edges();
+	if (line.begins_with("|")) {
+		line = line.substr(1);
+	}
+	if (line.ends_with("|")) {
+		line = line.substr(0, line.length() - 1);
+	}
+	PackedStringArray cells = line.split("|");
+	for (int i = 0; i < cells.size(); i++) {
+		cells.set(i, cells[i].strip_edges());
+	}
+	return cells;
+}
+
+int _md_widest_token(const String &p_text) {
+	// Column width should fit the longest unbreakable token, not the whole cell:
+	// a column of prose can wrap, an identifier like CharacterBody2D can not.
+	int widest = 0;
+	int run = 0;
+	for (int i = 0; i < p_text.length(); i++) {
+		const char32_t ch = p_text[i];
+		if (ch == ' ' || ch == '\t') {
+			widest = MAX(widest, run);
+			run = 0;
+		} else if (ch >= 0x2E80) {
+			widest = MAX(widest, run);
+			widest = MAX(widest, 2);
+			run = 0;
+		} else {
+			run++;
+		}
+	}
+	return MAX(widest, run);
+}
+
+bool _is_live_stream_card(const Variant &p_card) {
+	if (p_card.get_type() != Variant::DICTIONARY) {
+		return false;
+	}
+	const Dictionary card = p_card;
+	if (String(card.get("status", "")) != "streaming") {
+		return false;
+	}
+	const String kind = String(card.get("kind", ""));
+	return kind == "reasoning" || (kind == "message" && String(card.get("role", "")) == "assistant");
+}
+
+bool _streaming_card_span(const Array &p_cards, int &r_start, int &r_end) {
+	r_start = p_cards.size();
+	r_end = p_cards.size();
+	for (int i = p_cards.size() - 1; i >= 0; i--) {
+		if (!_is_live_stream_card(p_cards[i])) {
+			break;
+		}
+		r_start = i;
+	}
+	if (r_start == p_cards.size()) {
+		return false;
+	}
+	r_end = p_cards.size();
+	return true;
+}
+
+uint64_t _cards_fingerprint(const Array &p_cards) {
+	uint64_t h = 1469598103934665603ULL;
+	const uint64_t prime = 1099511628211ULL;
+	const auto mix = [&h, prime](uint64_t p_value) {
+		h ^= p_value;
+		h *= prime;
+	};
+	mix(uint64_t(p_cards.size()));
+	for (int i = 0; i < p_cards.size(); i++) {
+		if (p_cards[i].get_type() != Variant::DICTIONARY) {
+			continue;
+		}
+		const Dictionary card = p_cards[i];
+		mix(uint64_t(String(card.get("kind", "")).hash()));
+		mix(uint64_t(String(card.get("status", "")).hash()));
+		mix(uint64_t(String(card.get("intent", "")).hash()));
+		mix(uint64_t(String(card.get("call_id", "")).hash()));
+		const Array locations = card.get("locations", Array());
+		mix(uint64_t(locations.size()));
+		for (int j = 0; j < locations.size(); j++) {
+			mix(uint64_t(String(locations[j]).hash()));
+		}
+		const String text = String(card.get("text", ""));
+		const String result = String(card.get("result", ""));
+		mix(uint64_t(text.length()));
+		mix(uint64_t(text.hash()));
+		mix(uint64_t(result.length()));
+		mix(uint64_t(result.hash()));
+		// `content` is the field the transcript actually renders (answer text,
+		// reasoning text, tool output). Leaving it out of the fingerprint made
+		// every streaming update hash the same as the previous frame, so the
+		// panel sat on the old transcript while tokens were already arriving.
+		const String content = String(card.get("content", ""));
+		mix(uint64_t(content.length()));
+		mix(uint64_t(content.hash()));
+	}
+	return h;
+}
+
+void _variant_fingerprint_mix(uint64_t &r_hash, const Variant &p_value, int p_depth) {
+	const uint64_t prime = 1099511628211ULL;
+	const auto mix = [&r_hash, prime](uint64_t p_v) {
+		r_hash ^= p_v;
+		r_hash *= prime;
+	};
+	mix(uint64_t(p_value.get_type()));
+	if (p_depth > 10) {
+		return;
+	}
+	if (p_value.get_type() == Variant::ARRAY) {
+		const Array array = p_value;
+		mix(uint64_t(array.size()));
+		for (int i = 0; i < array.size(); i++) {
+			_variant_fingerprint_mix(r_hash, array[i], p_depth + 1);
+		}
+	} else if (p_value.get_type() == Variant::DICTIONARY) {
+		const Dictionary dict = p_value;
+		mix(uint64_t(dict.size()));
+		for (const KeyValue<Variant, Variant> &E : dict) {
+			_variant_fingerprint_mix(r_hash, E.key, p_depth + 1);
+			_variant_fingerprint_mix(r_hash, E.value, p_depth + 1);
+		}
+	} else {
+		mix(uint64_t(p_value.hash()));
+	}
+}
+
+uint64_t _variant_fingerprint(const Variant &p_value) {
+	uint64_t h = 1469598103934665603ULL;
+	_variant_fingerprint_mix(h, p_value, 0);
+	return h;
+}
+
 } // namespace ui_detail
 } // namespace agent
 
