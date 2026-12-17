@@ -377,7 +377,7 @@ void AgentDock::_update_workbench_surface(AgentHost *p_host, const Dictionary &p
 			if (workbench_task_title != nullptr) {
 				workbench_task_title->set_text(TTR("Current task"));
 			}
-			workbench_task_status->set_text(TTR("No task plan yet"));
+			workbench_task_status->set_text(TTR("No task plan yet."));
 			workbench_task_log->add_text(TTR("After the agent calls task.plan, the current task and steps appear here.\n"));
 			if (workbench_task_steps != nullptr) {
 				workbench_task_steps->set_visible(false);
@@ -385,9 +385,13 @@ void AgentDock::_update_workbench_surface(AgentHost *p_host, const Dictionary &p
 			workbench_next_suggestion = TTR("Plan this task first, then start executing.");
 		} else {
 			const Dictionary task = p_task;
+			const String task_id = String(task.get("task_id", "?"));
+			const String plan_title = String(task.get("title", ""));
 			const String state = String(task.get("state", "planning"));
 			const Array steps = task.get("steps", Array());
+			const Array acceptance = task.get("acceptance", Array());
 			int done_steps = 0;
+			int failed_steps = 0;
 			String next_id;
 			String next_intent;
 			for (int i = 0; i < steps.size(); i++) {
@@ -398,13 +402,17 @@ void AgentDock::_update_workbench_surface(AgentHost *p_host, const Dictionary &p
 				const String step_state = String(step.get("state", "pending"));
 				if (step_state == "done") {
 					done_steps++;
-				} else if (next_intent.is_empty() && step_state != "cancelled") {
+				} else if (step_state == "failed") {
+					failed_steps++;
+				}
+				if (next_intent.is_empty() && step_state != "done" && step_state != "cancelled") {
 					next_id = String(step.get("id", ""));
 					next_intent = String(step.get("intent", ""));
 				}
 			}
-			workbench_task_status->set_text(vformat(TTR("%s | %d/%d steps"),
-					_status_label(state), done_steps, steps.size()));
+			workbench_task_status->set_text(vformat(TTR("Task %s | %s | %d/%d steps | verification %d/%d"),
+					task_id, _status_label(state), done_steps, steps.size(),
+					int(task.get("acceptance_passed", 0)), int(task.get("acceptance_count", 0))));
 			if (workbench_task_progress != nullptr) {
 				workbench_task_progress->set_visible(!steps.is_empty());
 				workbench_task_progress->set_max(MAX(1, steps.size()));
@@ -430,7 +438,16 @@ void AgentDock::_update_workbench_surface(AgentHost *p_host, const Dictionary &p
 				workbench_task_log->add_text(vformat(TTR("%d steps | %d done\n"), steps.size(), done_steps));
 				workbench_task_log->pop();
 			} else {
-				for (int i = 0; i < steps.size() && i < 12; i++) {
+				// Full task plan projection migrated from the legacy Tasks tab:
+				// title/state, per-step tool + match + error detail, acceptance
+				// evidence and the most recent tool call.
+				workbench_task_log->push_color(_task_state_color(state));
+				workbench_task_log->add_text(plan_title + "\n");
+				workbench_task_log->pop();
+				workbench_task_log->add_text(vformat(TTR("Status %s"), _status_label(state)) +
+						(failed_steps > 0 ? vformat(TTR(" | failed steps %d"), failed_steps) : String()) + "\n\n");
+				workbench_task_log->add_text(TTR("Steps\n"));
+				for (int i = 0; i < steps.size(); i++) {
 					if (steps[i].get_type() != Variant::DICTIONARY) {
 						continue;
 					}
@@ -448,6 +465,43 @@ void AgentDock::_update_workbench_surface(AgentHost *p_host, const Dictionary &p
 					workbench_task_log->add_text(vformat(String::utf8("%s %s  %s\n"), icon,
 							String(step.get("id", "?")), String(step.get("intent", ""))));
 					workbench_task_log->pop();
+
+					const String tool = String(step.get("tool", String()));
+					const Dictionary match = step.get("match", Dictionary());
+					String detail = vformat(TTR("     %s | %s | attempt %d"),
+							tool.is_empty() ? TTR("(no tool)") : tool,
+							_status_label(step_state), int(step.get("attempts", 0)));
+					if (!match.is_empty()) {
+						detail += TTR(" | match ") + _shorten(JSON::stringify(match), 120);
+					}
+					workbench_task_log->add_text(detail + "\n");
+					const String error_code = String(step.get("error_code", String()));
+					if (!error_code.is_empty()) {
+						workbench_task_log->add_text(vformat(TTR("     Error %s | first %s\n"),
+								error_code, String(step.get("first_error_code", error_code))));
+					}
+				}
+				if (!acceptance.is_empty()) {
+					workbench_task_log->add_text(TTR("\nVerification\n"));
+					for (int i = 0; i < acceptance.size(); i++) {
+						if (acceptance[i].get_type() != Variant::DICTIONARY) {
+							continue;
+						}
+						const Dictionary item = acceptance[i];
+						const bool passed = bool(item.get("passed", false));
+						workbench_task_log->push_color(passed ? kOkGreen : kNeutralLight);
+						workbench_task_log->add_text(vformat(String::utf8("  %s %s\n"),
+								passed ? String::utf8("✓") : String::utf8("·"),
+								String(item.get("description", ""))));
+						workbench_task_log->pop();
+					}
+				}
+				const Dictionary last = task.get("last_tool", Dictionary());
+				if (!last.is_empty()) {
+					workbench_task_log->add_text(vformat(TTR("\nRecent tools %s | %s | %s\n"),
+							String(last.get("tool", "?")),
+							bool(last.get("ok", false)) ? TTR("Success") : TTR("Failed"),
+							String(last.get("code", ""))));
 				}
 			}
 			if (!next_intent.is_empty()) {

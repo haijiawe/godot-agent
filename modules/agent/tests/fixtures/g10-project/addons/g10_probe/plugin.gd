@@ -85,12 +85,18 @@ func _run() -> void:
 	if tabs == null:
 		_finish(3)
 		return
-	var task_status := tabs.find_child("TaskStatus", true, false) as Label
-	var task_log := tabs.find_child("TaskLog", true, false) as RichTextLabel
+	var task_status := base.find_child("WorkbenchTaskCardStatus", true, false) as Label
+	var task_log := base.find_child("WorkbenchTaskCardLog", true, false) as RichTextLabel
 	_check(task_status != null and task_log != null, "task_controls")
 	if task_status == null or task_log == null:
 		_finish(4)
 		return
+	# Expanded drawer log carries the full plan title/verification projection.
+	var task_steps := base.find_child("WorkbenchTaskSteps", true, false) as Button
+	if task_steps != null:
+		task_steps.pressed.emit()
+		for i in range(2):
+			await get_tree().process_frame
 
 	var planned: Dictionary = host.call_tool("task.plan", {
 		"title": "G10 验收闭环",

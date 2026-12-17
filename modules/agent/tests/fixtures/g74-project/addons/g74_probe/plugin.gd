@@ -114,7 +114,7 @@ func _run() -> void:
 	var ambient_task: Dictionary = ambient.get("task", {})
 	_check(String(ambient_task.get("state", "")) == "done", "ambient_task_done", ambient_task)
 
-	var task_status := tabs.find_child("TaskStatus", true, false) as Label
+	var task_status := base.find_child("WorkbenchTaskCardStatus", true, false) as Label
 	var task_ui_text := ""
 	for i in range(180):
 		await get_tree().process_frame

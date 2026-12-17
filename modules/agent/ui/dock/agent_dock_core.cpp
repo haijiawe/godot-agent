@@ -793,12 +793,6 @@ void AgentDock::refresh(const Dictionary &p_snapshot) {
 	_render_resources(host);
 	_render_subagents(host);
 	_render_context(host);
-	if (task_value.get_type() == Variant::DICTIONARY) {
-		const Dictionary task = task_value;
-		_render_tasks(task);
-	} else {
-		_render_tasks(Dictionary());
-	}
 
 	if (activity_view != nullptr) {
 		activity_view->clear();

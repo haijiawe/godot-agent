@@ -358,17 +358,17 @@ AgentDock::AgentDock() {
 
 	workbench_nav = memnew(GridContainer);
 	workbench_nav->set_name(kWorkbenchNav);
-	workbench_nav->set_columns(8);
+	workbench_nav->set_columns(7);
 	workbench_nav->set_h_size_flags(Control::SIZE_EXPAND_FILL);
 	workbench_nav->add_theme_constant_override("h_separation", 3);
 	workbench_nav->add_theme_constant_override("v_separation", 0);
 	nav_box->add_child(workbench_nav);
 
-	const char *nav_titles[] = { "Chat", "Team", "Approvals", "Assets", "Tasks", "Activity", "Problems", "Diff" };
-	const char *nav_icons[] = { "Output", "Groups", "StatusWarning", "Folder", "FileList", "History", "StatusError", "Edit" };
+	const char *nav_titles[] = { "Chat", "Team", "Approvals", "Assets", "Activity", "Problems", "Diff" };
+	const char *nav_icons[] = { "Output", "Groups", "StatusWarning", "Folder", "History", "StatusError", "Edit" };
 	Ref<ButtonGroup> nav_group;
 	nav_group.instantiate();
-	for (int i = 0; i < 8; i++) {
+	for (int i = 0; i < 7; i++) {
 		Button *nav_button = memnew(Button);
 		nav_button->set_name("WorkbenchNavButton" + itos(i));
 		nav_button->set_text(TTR(nav_titles[i]));
@@ -385,8 +385,9 @@ AgentDock::AgentDock() {
 		workbench_nav->add_child(nav_button);
 		workbench_nav_buttons.push_back(nav_button);
 	}
-	// Keep the eight-page TabContainer hidden as a compatibility contract for
-	// deep links, while the visible dock is one conversation surface.
+	// Keep the hidden page TabContainer as a compatibility contract for deep
+	// links and remaining legacy pages, while the visible dock is one
+	// conversation surface.
 	nav_panel->set_visible(false);
 
 	_on_workbench_tab_changed(0);
@@ -2585,33 +2586,8 @@ AgentDock::AgentDock() {
 	resources_list->connect("item_activated", callable_mp(this, &AgentDock::_open_resource));
 	resources_tab->add_child(resources_list);
 
-	// Tasks tab. The plan belongs to AgentHost's TaskStore; this tab is a read-only
-	// projection so the model's steps and acceptance criteria stay visible.
-	VBoxContainer *tasks_tab = memnew(VBoxContainer);
-	tasks_tab->set_name(kTasks);
-	tasks_tab->set_theme_type_variation(ui_theme_variants::gap_variation(4));
-	tabs->add_child(tasks_tab);
-
-	tasks_tab->add_child(_make_page_header(
-			TTR("Task Plan"),
-			TTR("Plan, execution steps, and verification evidence; a read-only projection, not a replacement for the conversation."),
-			"Tasks"));
-
-	task_status = memnew(Label);
-	task_status->set_name(kTaskStatus);
-	task_status->set_text(TTR("No task plan yet."));
-	task_status->set_autowrap_mode(TextServer::AUTOWRAP_WORD_SMART);
-	task_status->set_theme_type_variation(ui_theme_variants::font_size_variation(14));
-	task_status->set_modulate(kWashA75);
-	tasks_tab->add_child(task_status);
-
-	task_view = memnew(RichTextLabel);
-	task_view->set_name(kTaskLog);
-	task_view->set_selection_enabled(true);
-	task_view->set_scroll_follow(true);
-	task_view->set_v_size_flags(Control::SIZE_EXPAND_FILL);
-	tasks_tab->add_child(task_view);
-
+	// Task plan lives in the visible workbench drawer (WorkbenchTaskCard); the
+	// hidden legacy Tasks tab was removed once the drawer covered its content.
 	// Activity tab.
 	VBoxContainer *activity_tab = memnew(VBoxContainer);
 	activity_tab->set_name(kActivity);
@@ -2683,10 +2659,9 @@ AgentDock::AgentDock() {
 	tabs->set_tab_title(1, TTR("Team"));
 	tabs->set_tab_title(2, TTR("Approvals"));
 	tabs->set_tab_title(3, TTR("Assets"));
-	tabs->set_tab_title(4, TTR("Tasks"));
-	tabs->set_tab_title(5, TTR("Activity"));
-	tabs->set_tab_title(6, TTR("Problems"));
-	tabs->set_tab_title(7, TTR("Review"));
+	tabs->set_tab_title(4, TTR("Activity"));
+	tabs->set_tab_title(5, TTR("Problems"));
+	tabs->set_tab_title(6, TTR("Review"));
 
 	review_banner = memnew(PanelContainer);
 	review_banner->set_name(kReviewBanner);

@@ -88,7 +88,7 @@ func _run() -> void:
 	var names := []
 	for i in range(tabs.get_tab_count()):
 		names.append(String(tabs.get_child(i).name))
-	_check(names == ["Chat", "Agents", "Approvals", "Resources", "Tasks", "Activity", "Problems", "Diff"], "tabs_eight", names)
+	_check(names == ["Chat", "Agents", "Approvals", "Resources", "Activity", "Problems", "Diff"], "tabs_eight", names)
 	_check(not tabs.are_tabs_visible(), "tabs_hidden", tabs.are_tabs_visible())
 
 	var chat_input := _find_control(base, "ChatInput") as TextEdit

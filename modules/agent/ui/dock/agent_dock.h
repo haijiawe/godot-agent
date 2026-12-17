@@ -365,9 +365,7 @@ class AgentDock : public EditorDock {
 	String selected_subagent_id;
 	bool agents_report_pinned = false;
 
-	Label *task_status = nullptr;
-	RichTextLabel *task_view = nullptr;
-
+	
 	RichTextLabel *problems_view = nullptr;
 	Button *problems_scan = nullptr;
 	Label *problems_status = nullptr;
@@ -519,8 +517,7 @@ class AgentDock : public EditorDock {
 	uint64_t shown_ui_revision = 0;
 	bool has_snapshot = false;
 	HashMap<String, int> activity_lines;
-	HashMap<String, int> task_step_lines;
-	HashMap<String, Ref<Texture2D>> preview_cache;
+		HashMap<String, Ref<Texture2D>> preview_cache;
 	uint64_t preview_cache_hits = 0;
 	uint64_t preview_cache_misses = 0;
 	uint64_t preview_cache_evictions = 0;
@@ -821,8 +818,7 @@ private:
 	void _locate_card(const String &p_kind, const String &p_call_id);
 	void _apply_scroll(RichTextLabel *p_view, int p_line, const String &p_meta_key, const String &p_meta_value);
 	void _toggle_chat_raw();
-	void _render_tasks(const Dictionary &p_task);
-	void _render_diff(const Dictionary &p_data, const String &p_message, bool p_ok);
+		void _render_diff(const Dictionary &p_data, const String &p_message, bool p_ok);
 	void _set_diff_buttons_enabled(bool p_pending);
 
 protected:

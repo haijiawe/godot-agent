@@ -362,7 +362,6 @@ inline constexpr const char *kRoleName = "RoleName";
 inline constexpr const char *kRoleStatus = "RoleStatus";
 inline constexpr const char *kRoleTask = "RoleTask";
 inline constexpr const char *kTaskLog = "TaskLog";
-inline constexpr const char *kTasks = "Tasks";
 inline constexpr const char *kTaskStatus = "TaskStatus";
 inline constexpr const char *kTeamActivity = "TeamActivity";
 inline constexpr const char *kTeamActivityMore = "TeamActivityMore";

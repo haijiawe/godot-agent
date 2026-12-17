@@ -74,14 +74,21 @@ func _run() -> void:
 	var names := []
 	for i in range(tabs.get_tab_count()):
 		names.append(String(tabs.get_child(i).name))
-	_check(names == ["Chat", "Agents", "Approvals", "Resources", "Tasks", "Activity", "Problems", "Diff"], "tabs_full", names)
+	_check(names == ["Chat", "Agents", "Approvals", "Resources", "Activity", "Problems", "Diff"], "tabs_full", names)
 
-	var task_status := tabs.find_child("TaskStatus", true, false) as Label
-	var task_log := tabs.find_child("TaskLog", true, false) as RichTextLabel
+	var task_status := base.find_child("WorkbenchTaskCardStatus", true, false) as Label
+	var task_log := base.find_child("WorkbenchTaskCardLog", true, false) as RichTextLabel
 	_check(task_status != null and task_log != null, "task_controls")
 	if task_status == null or task_log == null:
 		_finish(4)
 		return
+	# Legacy Tasks tab migrated into the visible workbench drawer: expand its
+	# step list so the full plan projection is rendered into the log.
+	var task_steps := base.find_child("WorkbenchTaskSteps", true, false) as Button
+	if task_steps != null:
+		task_steps.pressed.emit()
+		for i in range(2):
+			await get_tree().process_frame
 	_check(task_status.text.find("No task plan yet.") >= 0, "task_empty_status", task_status.text)
 	_check(task_log.get_parsed_text().find("task.plan") >= 0, "task_empty_hint", task_log.get_parsed_text())
 

@@ -8,8 +8,8 @@ extends EditorPlugin
 var failures: Array = []
 var base: Control
 
-const EXPECTED_TITLES := ["对话", "团队", "审批", "资源", "任务", "活动", "问题", "审阅"]
-const PAGE_KEYS := ["Approvals", "Resources", "Tasks", "Activity", "Problems", "Diff", "Team"]
+const EXPECTED_TITLES := ["对话", "团队", "审批", "资源", "活动", "问题", "审阅"]
+const PAGE_KEYS := ["Approvals", "Resources", "Activity", "Problems", "Diff", "Team"]
 
 
 func _check(condition: bool, name: String, detail: Variant = {}) -> void:
@@ -121,8 +121,8 @@ func _run() -> void:
 	if nav == null:
 		_finish(2)
 		return
-	_check(nav.get_child_count() == 8, "nav_button_count", nav.get_child_count())
-	_check(nav.columns == 8, "nav_single_row", nav.columns)
+	_check(nav.get_child_count() == 7, "nav_button_count", nav.get_child_count())
+	_check(nav.columns == 7, "nav_single_row", nav.columns)
 	_check(nav.size.y < 40.0, "nav_compact_height", nav.size)
 	var nav_chat := nav.get_child(0) as Button
 	var nav_team := nav.get_child(1) as Button
@@ -587,7 +587,7 @@ func _run() -> void:
 
 	_save_shot("--g166-shot-chat=", "shot_chat_saved")
 
-	tabs.current_tab = 7
+	tabs.current_tab = 6
 	for i in range(8):
 		await get_tree().process_frame
 	var review_list := _find_control(base, "ReviewFiles") as ItemList
