@@ -358,17 +358,17 @@ AgentDock::AgentDock() {
 
 	workbench_nav = memnew(GridContainer);
 	workbench_nav->set_name(kWorkbenchNav);
-	workbench_nav->set_columns(4);
+	workbench_nav->set_columns(3);
 	workbench_nav->set_h_size_flags(Control::SIZE_EXPAND_FILL);
 	workbench_nav->add_theme_constant_override("h_separation", 3);
 	workbench_nav->add_theme_constant_override("v_separation", 0);
 	nav_box->add_child(workbench_nav);
 
-	const char *nav_titles[] = { "Chat", "Approvals", "Assets", "Diff" };
-	const char *nav_icons[] = { "Output", "StatusWarning", "Folder", "Edit" };
+	const char *nav_titles[] = { "Chat", "Approvals", "Diff" };
+	const char *nav_icons[] = { "Output", "StatusWarning", "Edit" };
 	Ref<ButtonGroup> nav_group;
 	nav_group.instantiate();
-	for (int i = 0; i < 4; i++) {
+	for (int i = 0; i < 3; i++) {
 		Button *nav_button = memnew(Button);
 		nav_button->set_name("WorkbenchNavButton" + itos(i));
 		nav_button->set_text(TTR(nav_titles[i]));
@@ -2562,12 +2562,16 @@ AgentDock::AgentDock() {
 	approval_tray_actions->add_child(approval_tray_open);
 	_set_approval_tray_buttons_enabled(false);
 
-	// Resources tab. Per-chat working set derived from tool call arguments:
-	// files the model has read, written, opened or exported in this chat.
+	// Chat Resources section: migrated from the hidden Resources tab into the
+	// visible workbench drawer content (attached after workbench_content exists).
+	PanelContainer *resources_card = memnew(PanelContainer);
+	resources_card->set_name("WorkbenchResourcesCard");
+	resources_card->set_h_size_flags(Control::SIZE_EXPAND_FILL);
+	resources_card->add_theme_style_override("panel", _agent_stylebox(kAgentPanel2, kAgentBorder, 8, 12, 1));
 	VBoxContainer *resources_tab = memnew(VBoxContainer);
 	resources_tab->set_name(kResources);
 	resources_tab->set_theme_type_variation(ui_theme_variants::gap_variation(4));
-	tabs->add_child(resources_tab);
+	resources_card->add_child(resources_tab);
 
 	resources_tab->add_child(_make_page_header(
 			TTR("Chat Resources"),
@@ -2585,6 +2589,7 @@ AgentDock::AgentDock() {
 	resources_list = memnew(ItemList);
 	resources_list->set_name(kResourcesList);
 	resources_list->set_allow_reselect(true);
+	resources_list->set_custom_minimum_size(Size2(0, 180));
 	resources_list->set_v_size_flags(Control::SIZE_EXPAND_FILL);
 	resources_list->connect("item_activated", callable_mp(this, &AgentDock::_open_resource));
 	resources_tab->add_child(resources_list);
@@ -2671,8 +2676,7 @@ AgentDock::AgentDock() {
 	// through the editor translation domain (English msgid + zh_Hans.po).
 	tabs->set_tab_title(0, TTR("Chat"));
 	tabs->set_tab_title(1, TTR("Approvals"));
-	tabs->set_tab_title(2, TTR("Assets"));
-	tabs->set_tab_title(3, TTR("Review"));
+	tabs->set_tab_title(2, TTR("Review"));
 
 	review_banner = memnew(PanelContainer);
 	review_banner->set_name(kReviewBanner);
@@ -3016,6 +3020,7 @@ AgentDock::AgentDock() {
 	workbench_content->add_child(agents_tab);
 	workbench_content->add_child(activity_card);
 	workbench_content->add_child(problems_card);
+	workbench_content->add_child(resources_card);
 
 	auto add_workbench_status = [](const String &p_name, bool p_expand, Control *p_parent) -> Label * {
 		Label *status = memnew(Label);

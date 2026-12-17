@@ -74,7 +74,7 @@ func _run() -> void:
 	var names := []
 	for i in range(tabs.get_tab_count()):
 		names.append(String(tabs.get_child(i).name))
-	_check(names == ["Chat", "Approvals", "Resources", "Diff"], "tabs_full", names)
+	_check(names == ["Chat", "Approvals", "Diff"], "tabs_full", names)
 
 	var task_status := base.find_child("WorkbenchTaskCardStatus", true, false) as Label
 	var task_log := base.find_child("WorkbenchTaskCardLog", true, false) as RichTextLabel
