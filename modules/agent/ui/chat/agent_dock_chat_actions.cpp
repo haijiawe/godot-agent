@@ -378,19 +378,6 @@ void AgentDock::_open_edit_message(int p_index) {
 	if (host == nullptr || p_index < 0) {
 		return;
 	}
-	if (edit_message_dialog == nullptr) {
-		edit_message_dialog = memnew(ConfirmationDialog);
-		edit_message_dialog->set_name(kEditMessageDialog);
-		edit_message_dialog->set_title("Edit and Resend");
-		edit_message_dialog->set_ok_button_text("Resend from Here");
-		edit_message_input = memnew(TextEdit);
-		edit_message_input->set_name(kEditMessageInput);
-		edit_message_input->set_custom_minimum_size(Size2(520, 180));
-		edit_message_input->set_line_wrapping_mode(TextEdit::LINE_WRAPPING_BOUNDARY);
-		edit_message_dialog->add_child(edit_message_input);
-		edit_message_dialog->connect("confirmed", callable_mp(this, &AgentDock::_confirm_edit_message));
-		add_child(edit_message_dialog);
-	}
 	const Array history = host->llm_history();
 	if (p_index >= history.size() || history[p_index].get_type() != Variant::DICTIONARY) {
 		return;
@@ -399,19 +386,27 @@ void AgentDock::_open_edit_message(int p_index) {
 	if (String(message.get("role", "")) != "user") {
 		return;
 	}
-	const String text = message_content_text(message.get("content", Variant()));
+	// Edit happens in place on the user bubble: remember the draft and let the
+	// card renderer swap the bubble text for an inline editor.
 	edit_message_index = p_index;
-	edit_message_input->set_text(text);
-	edit_message_dialog->popup_centered(Size2(560, 340));
-	edit_message_input->grab_focus();
+	edit_message_input = nullptr;
+	edit_message_draft = message_content_text(message.get("content", Variant()));
+	last_cards_signature = String();
+	_render_chat(host);
+	if (edit_message_input != nullptr) {
+		edit_message_input->grab_focus();
+		edit_message_input->set_caret_line(edit_message_input->get_line_count() - 1);
+		edit_message_input->set_caret_column(edit_message_input->get_line(edit_message_input->get_line_count() - 1).length());
+	}
 }
 
 void AgentDock::_confirm_edit_message() {
 	AgentHost *host = AgentHost::get_singleton();
-	if (host == nullptr || edit_message_index < 0 || edit_message_input == nullptr) {
+	if (host == nullptr || edit_message_index < 0) {
 		return;
 	}
-	const String prompt = edit_message_input->get_text().strip_edges();
+	const String edited = edit_message_input != nullptr ? edit_message_input->get_text() : edit_message_draft;
+	const String prompt = edited.strip_edges();
 	if (prompt.is_empty()) {
 		if (chat_status != nullptr) {
 			chat_status->set_text(TTR("The edited message cannot be empty."));
@@ -427,10 +422,28 @@ void AgentDock::_confirm_edit_message() {
 		return;
 	}
 	edit_message_index = -1;
+	edit_message_input = nullptr;
+	edit_message_draft = String();
+	last_cards_signature = String();
 	composer_attachment_data.clear();
 	_rebuild_composer_attachments();
-	if (edit_message_dialog != nullptr) {
-		edit_message_dialog->hide();
+	_render_chat(host);
+}
+
+void AgentDock::_cancel_edit_message() {
+	AgentHost *host = AgentHost::get_singleton();
+	edit_message_index = -1;
+	edit_message_input = nullptr;
+	edit_message_draft = String();
+	if (host != nullptr) {
+		last_cards_signature = String();
+		_render_chat(host);
+	}
+}
+
+void AgentDock::_on_edit_message_text_changed() {
+	if (edit_message_input != nullptr) {
+		edit_message_draft = edit_message_input->get_text();
 	}
 }
 

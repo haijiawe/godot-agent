@@ -223,9 +223,9 @@ class AgentDock : public EditorDock {
 	TextEdit *chat_input = nullptr;
 	VBoxContainer *composer_attachments = nullptr;
 	Array composer_attachment_data;
-	ConfirmationDialog *edit_message_dialog = nullptr;
 	TextEdit *edit_message_input = nullptr;
 	int edit_message_index = -1;
+	String edit_message_draft;
 	Button *chat_model_button = nullptr;
 	Label *chat_model_chip_name = nullptr;
 	Label *chat_model_chip_effort = nullptr;
@@ -577,6 +577,8 @@ private:
 	void _remove_composer_attachment(int p_index);
 	void _open_edit_message(int p_index);
 	void _confirm_edit_message();
+	void _cancel_edit_message();
+	void _on_edit_message_text_changed();
 	String _composer_attachment_context() const;
 	Array _composer_attachment_files() const;
 	int _composer_attachment_rejected_count() const;

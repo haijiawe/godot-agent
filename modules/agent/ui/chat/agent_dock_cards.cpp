@@ -2123,6 +2123,8 @@ void AgentDock::_render_cards(const Array &p_cards) {
 			}
 		}
 		const bool is_user_message = kind == "message" && role == "user";
+		const bool inline_edit_user = is_user_message && card.has("message_index") &&
+				edit_message_index == int(card.get("message_index", -1));
 		const bool is_assistant_message = kind == "message" && role == "assistant";
 		const String expand_key = call_id.is_empty() ? vformat("%s:%d", kind, i) : call_id;
 		const bool expanded = expanded_cards.has(expand_key) && bool(expanded_cards[expand_key]);
@@ -2491,7 +2493,37 @@ void AgentDock::_render_cards(const Array &p_cards) {
 			if (kind == "tool" && !args.is_empty()) {
 				body = TTR("Arguments ") + _shorten(JSON::stringify(args), expanded ? 1200 : 360) + "\n" + body;
 			}
-			if (!body.strip_edges().is_empty()) {
+			if (inline_edit_user) {
+				// Inline edit: the user's bubble itself becomes the editor, with
+				// resend/cancel sitting right under the text like the normal footer.
+				TextEdit *editor = memnew(TextEdit);
+				editor->set_name(kEditMessageInput);
+				editor->set_h_size_flags(Control::SIZE_EXPAND_FILL);
+				editor->set_custom_minimum_size(Size2(0, 96));
+				editor->set_line_wrapping_mode(TextEdit::LINE_WRAPPING_BOUNDARY);
+				editor->set_text(edit_message_draft);
+				editor->connect("text_changed", callable_mp(this, &AgentDock::_on_edit_message_text_changed));
+				inner->add_child(editor);
+				edit_message_input = editor;
+				HBoxContainer *edit_actions = memnew(HBoxContainer);
+				edit_actions->set_name("InlineEditActions" + itos(i));
+				edit_actions->set_alignment(BoxContainer::ALIGNMENT_END);
+				edit_actions->set_h_size_flags(Control::SIZE_EXPAND_FILL);
+				edit_actions->set_theme_type_variation(ui_theme_variants::gap_variation(6));
+				Button *resend = memnew(Button);
+				resend->set_name(kEditMessageResend);
+				resend->set_text(TTR("Resend from Here"));
+				resend->set_focus_mode(Control::FOCUS_ALL);
+				resend->connect("pressed", callable_mp(this, &AgentDock::_confirm_edit_message));
+				edit_actions->add_child(resend);
+				Button *cancel = memnew(Button);
+				cancel->set_name(kEditMessageCancel);
+				cancel->set_text(TTR("Cancel"));
+				cancel->set_focus_mode(Control::FOCUS_ALL);
+				cancel->connect("pressed", callable_mp(this, &AgentDock::_cancel_edit_message));
+				edit_actions->add_child(cancel);
+				inner->add_child(edit_actions);
+			} else if (!body.strip_edges().is_empty()) {
 				if (is_user_message || is_assistant_message) {
 					RichTextLabel *content_label = memnew(RichTextLabel);
 					// An in-flight answer gets its own name: probes and the stop path
@@ -2608,7 +2640,7 @@ void AgentDock::_render_cards(const Array &p_cards) {
 				}
 			}
 		}
-		if (is_user_message) {
+		if (is_user_message && !inline_edit_user) {
 			// The prompt's chrome belongs under the bubble, not inside it: a clock
 			// and a quiet text action. Keeping the action out of the typed area
 			// stops the message from reading like a form field.
