@@ -146,7 +146,6 @@ class AgentDock : public EditorDock {
 	bool artifact_preview_expanded = false;
 	bool chat_follow_bottom = true;
 	bool chat_scroll_guard = false;
-	bool chrome_localized = false;
 	int chat_scroll_last_max = -1;
 	int chat_scroll_last_page = -1;
 	Dictionary run_resource_baseline;

@@ -505,13 +505,11 @@ void AgentDock::_notification(int p_what) {
 		callable_mp(this, &AgentDock::_restore_dock_width).call_deferred();
 	}
 	if (p_what == NOTIFICATION_TRANSLATION_CHANGED) {
-		chrome_localized = false;
+		// Reapply composed labels (tier button, view button, context bar) once the
+		// switch settles, instead of polling TTR from the process callback.
+		callable_mp(this, &AgentDock::_relocalize_static_chrome).call_deferred();
 	}
 	if (p_what == NOTIFICATION_PROCESS) {
-		if (!chrome_localized && TTR("Auto Approve") != "Auto Approve") {
-			chrome_localized = true;
-			_relocalize_static_chrome();
-		}
 		// Relative queue/activity times are a live surface. Rebuild nothing;
 		// only repaint the existing time labels once per second so scroll,
 		// focus and open menus stay where the user left them.
