@@ -518,7 +518,7 @@ void AgentDock::_rebuild_chat_model_effort_menu() {
 	for (int i = 0; i < chat_reasoning_select->get_item_count(); i++) {
 		const String effort = String(chat_reasoning_select->get_item_metadata(i)).strip_edges();
 		const bool selected = effort == current;
-		Button *row = _make_agent_menu_button(Size2(0, 32),
+		Button *row = _make_agent_menu_button(Size2(0, kListRowMinHeight),
 				selected ? kWashA04 : kTransparent,
 				kWashA065, kWashA10);
 		row->set_name("ChatEffortMenuItem" + itos(i));
@@ -601,7 +601,14 @@ void AgentDock::_place_chat_model_popup() {
 	const Vector2 button_pos = chat_model_button->get_global_transform().get_origin();
 	const Size2 button_size = chat_model_button->get_size();
 	Vector2 popup_pos(button_pos.x + button_size.x - width, button_pos.y - height - 8);
-	popup_pos.x = CLAMP(popup_pos.x, 8.0f, MAX(8.0f, viewport_rect.size.x - width - 8));
+		const Rect2 dock_rect = get_global_rect();
+		float min_x = 8.0f;
+		float max_x = MAX(min_x, viewport_rect.size.x - width - 8.0f);
+		if (dock_rect.size.x >= width + 16) {
+			min_x = dock_rect.position.x + 8.0f;
+			max_x = dock_rect.position.x + dock_rect.size.x - width - 8.0f;
+		}
+		popup_pos.x = CLAMP(popup_pos.x, min_x, max_x);
 	if (popup_pos.y < 8) {
 		popup_pos.y = button_pos.y + button_size.y + 8;
 	}
@@ -811,6 +818,13 @@ void AgentDock::_place_chat_jobs_popup() {
 	}
 	chat_jobs_popup->set_position(popup_pos);
 	chat_jobs_popup->set_size(Size2(width, height));
+}
+
+void AgentDock::_on_chat_model_search_gui_input(const Ref<InputEvent> &p_event) {
+	const Ref<InputEventKey> key = p_event;
+	if (key.is_valid() && key->is_pressed() && !key->is_echo() && key->get_keycode() == Key::ESCAPE) {
+		_close_chat_model_popup();
+	}
 }
 
 void AgentDock::_close_chat_model_popup() {

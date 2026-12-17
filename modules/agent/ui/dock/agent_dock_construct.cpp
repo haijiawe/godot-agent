@@ -1481,7 +1481,7 @@ AgentDock::AgentDock() {
 	model_pane_back->set_text(String::utf8("‹"));
 	model_pane_back->set_flat(true);
 	model_pane_back->set_focus_mode(Control::FOCUS_ALL);
-	model_pane_back->set_custom_minimum_size(Size2(26, 26));
+	model_pane_back->set_custom_minimum_size(Size2(kControlMd, kControlMd));
 	model_pane_back->set_theme_type_variation(ui_theme_variants::role_font_variation(true, 19));
 	model_pane_back->set_tooltip_text(TTR("Back"));
 	model_pane_back->connect("pressed", callable_mp(this, &AgentDock::_set_chat_model_menu_pane).bind(0));
@@ -1500,6 +1500,7 @@ AgentDock::AgentDock() {
 	chat_model_search->set_custom_minimum_size(Size2(0, 30));
 	chat_model_search->set_theme_type_variation(ui_theme_variants::font_size_variation(14));
 	chat_model_search->connect("text_changed", callable_mp(this, &AgentDock::_on_chat_model_search_changed));
+	chat_model_search->connect("gui_input", callable_mp(this, &AgentDock::_on_chat_model_search_gui_input));
 	chat_model_menu_models->add_child(chat_model_search);
 
 	chat_model_status = memnew(Label);
@@ -1552,7 +1553,7 @@ AgentDock::AgentDock() {
 	effort_pane_back->set_text(String::utf8("‹"));
 	effort_pane_back->set_flat(true);
 	effort_pane_back->set_focus_mode(Control::FOCUS_ALL);
-	effort_pane_back->set_custom_minimum_size(Size2(26, 26));
+	effort_pane_back->set_custom_minimum_size(Size2(kControlMd, kControlMd));
 	effort_pane_back->set_theme_type_variation(ui_theme_variants::role_font_variation(true, 19));
 	effort_pane_back->set_tooltip_text(TTR("Back"));
 	effort_pane_back->connect("pressed", callable_mp(this, &AgentDock::_set_chat_model_menu_pane).bind(0));

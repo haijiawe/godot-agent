@@ -737,6 +737,7 @@ private:
 	Array _chat_model_catalog(const Dictionary &p_described) const;
 	void _on_chat_model_selected(int p_index);
 	void _on_chat_model_search_changed(const String &p_text);
+	void _on_chat_model_search_gui_input(const Ref<InputEvent> &p_event);
 	void _on_chat_reasoning_selected(int p_index);
 	void _load_model_reasoning_metadata();
 	Dictionary _reasoning_metadata_for_model(const String &p_model, const String &p_provider = String()) const;

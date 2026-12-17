@@ -404,6 +404,11 @@ void AgentDock::unhandled_key_input(const Ref<InputEvent> &p_event) {
 			key->get_keycode() != Key::ESCAPE) {
 		return;
 	}
+	if (chat_model_popup != nullptr && chat_model_popup->is_visible()) {
+		_close_chat_model_popup();
+		get_viewport()->set_input_as_handled();
+		return;
+	}
 	if (history_overlay != nullptr && history_overlay->is_visible()) {
 		_close_chat_history();
 		get_viewport()->set_input_as_handled();

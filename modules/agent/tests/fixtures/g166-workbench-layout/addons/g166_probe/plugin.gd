@@ -913,6 +913,38 @@ func _run() -> void:
 				if toolbar_item != null and toolbar_item.is_visible_in_tree() and toolbar_item.get_global_rect().end.x > narrow_dock_rect.end.x + 1.0:
 					narrow_composer_fit = false
 		_check(narrow_composer_fit, "g241_narrow_composer_fits", narrow_dock_rect)
+		var narrow_model_button := _find_control(base, "ChatModelButton") as Button
+		_check(narrow_model_button != null and narrow_model_button.is_visible_in_tree(), "g241_narrow_model_button_present")
+		if narrow_model_button != null:
+			narrow_model_button.pressed.emit()
+			for i in range(6):
+				await get_tree().process_frame
+			var narrow_model_popup := _find_control(base, "ChatModelPopup") as Control
+			_check(narrow_model_popup != null and narrow_model_popup.visible, "g241_narrow_model_popup_opens")
+			if narrow_model_popup != null and narrow_model_popup.visible:
+				var popup_rect := narrow_model_popup.get_global_rect()
+				_check(popup_rect.position.x >= narrow_dock_rect.position.x - 1.0 and popup_rect.end.x <= narrow_dock_rect.end.x + 1.0,
+						"g241_narrow_model_popup_fits", {"popup": popup_rect, "dock": narrow_dock_rect})
+				var model_entry := _find_control(base, "ChatModelMenuModel") as Button
+				if model_entry != null:
+					model_entry.pressed.emit()
+					for i in range(6):
+						await get_tree().process_frame
+				var model_back := _find_control(base, "ChatModelMenuBack") as Button
+				_check(model_back != null and model_back.is_visible_in_tree() and model_back.size.x >= 28.0 and model_back.size.y >= 28.0,
+						"g241_narrow_model_back_hit", model_back.size if model_back != null else "missing")
+				var model_search := _find_control(base, "ChatModelSearch") as LineEdit
+				_check(model_search != null and model_search.is_visible_in_tree(), "g241_narrow_model_search_visible")
+				var model_row := _find_control(base, "ChatModelMenuItem0") as Button
+				_check(model_row != null and model_row.size.y >= 44.0, "g241_narrow_model_row_height",
+						model_row.size if model_row != null else "missing")
+				var esc_key := InputEventKey.new()
+				esc_key.keycode = KEY_ESCAPE
+				esc_key.pressed = true
+				narrow_model_popup.get_viewport().push_input(esc_key)
+				for i in range(4):
+					await get_tree().process_frame
+				_check(not narrow_model_popup.visible, "g241_narrow_model_popup_esc_closes")
 
 		var narrow_badge := _find_control(base, "ChatTeamBadge") as Button
 		if narrow_badge != null:

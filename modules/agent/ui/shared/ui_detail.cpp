@@ -1222,7 +1222,7 @@ Button *_make_agent_menu_model_row(const String &p_name, bool p_selected) {
 	row->set_text(String());
 	row->set_flat(false);
 	row->set_focus_mode(Control::FOCUS_ALL);
-	row->set_custom_minimum_size(Size2(0, 38));
+	row->set_custom_minimum_size(Size2(0, kListRowMinHeight));
 	row->set_tooltip_text(p_name);
 	// DSH's option row carries no selected fill: selection is signalled by the
 	// 18px check on the right, and only the pointer paints a background.
