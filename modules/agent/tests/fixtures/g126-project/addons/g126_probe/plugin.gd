@@ -842,9 +842,19 @@ func _run_tool_group(host: Object, endpoint: String) -> void:
 		row_button.pressed.emit()
 		await get_tree().process_frame
 		var dialog := root.find_child("CardDetailsDialog", true, false) as Control
-		_tool_group_check(dialog != null and dialog.visible, "ui_row_dialog")
-		if dialog != null:
-			dialog.hide()
+		_tool_group_check(dialog == null or not dialog.visible, "ui_row_no_dialog", dialog != null and dialog.visible)
+		var inline_rows := root.find_children("ToolRowDetail*", "PanelContainer", true, false)
+		_tool_group_check(inline_rows.size() == 1 and (inline_rows[0] as Control).visible, "ui_row_inline_detail", inline_rows.size())
+		var expanded_row: Button = null
+		for value in root.find_children("CardDetails*", "Button", true, false):
+			var candidate: Button = value
+			if String(candidate.get_meta("call_id", "")) == "call_group_script":
+				expanded_row = candidate
+				break
+		if expanded_row != null:
+			expanded_row.pressed.emit()
+			await get_tree().process_frame
+		_tool_group_check(root.find_children("ToolRowDetail*", "PanelContainer", true, false).is_empty(), "ui_row_inline_collapses")
 
 	var shot := _cmdline_value("--g201-shot=")
 	if not shot.is_empty():

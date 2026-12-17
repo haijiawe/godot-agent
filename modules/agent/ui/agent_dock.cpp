@@ -768,6 +768,61 @@ static String _tool_row_path(const Dictionary &p_args) {
 	return String();
 }
 
+static void _append_readable_arg_lines(const Dictionary &p_args, const String &p_prefix, PackedStringArray &r_lines, int p_depth) {
+	const Array keys = p_args.keys();
+	for (int i = 0; i < keys.size(); i++) {
+		const String key = String(keys[i]);
+		const String name = p_prefix.is_empty() ? key : p_prefix + "." + key;
+		const Variant value = p_args[keys[i]];
+		const Variant::Type type = value.get_type();
+		if (type == Variant::DICTIONARY) {
+			const Dictionary nested = value;
+			if (nested.is_empty()) {
+				r_lines.push_back(name + ": {}");
+			} else if (p_depth < 2) {
+				_append_readable_arg_lines(nested, name, r_lines, p_depth + 1);
+			} else {
+				r_lines.push_back(name + ": " + vformat(TTR("%d fields"), nested.size()));
+			}
+		} else if (type == Variant::ARRAY) {
+			const Array array = value;
+			if (array.is_empty()) {
+				r_lines.push_back(name + ": []");
+				continue;
+			}
+			PackedStringArray parts;
+			for (int j = 0; j < array.size() && j < 4; j++) {
+				const Variant &item = array[j];
+				parts.push_back(item.get_type() == Variant::ARRAY || item.get_type() == Variant::DICTIONARY
+						? String::utf8("…")
+						: String(item));
+			}
+			String value_text = String(", ").join(parts);
+			if (array.size() > 4) {
+				value_text += String::utf8(" …");
+			}
+			r_lines.push_back(name + ": " + value_text);
+		} else if (type == Variant::NIL) {
+			r_lines.push_back(name + ": " + TTR("none"));
+		} else {
+			String value_text = String(value);
+			if (type == Variant::FLOAT) {
+				const double d = value;
+				if (Math::is_equal_approx(d, Math::round(d))) {
+					value_text = itos(int64_t(Math::round(d)));
+				}
+			}
+			r_lines.push_back(name + ": " + value_text);
+		}
+	}
+}
+
+static String _format_tool_args_readable(const Dictionary &p_args) {
+	PackedStringArray lines;
+	_append_readable_arg_lines(p_args, String(), lines, 0);
+	return String("\n").join(lines);
+}
+
 // The group header must say whether the run changed anything. A green
 // "全部完成" on a run of 33 reads is technically true but misleading: the task
 // may have produced no change at all. Unknown tools count as writes so an
@@ -1427,7 +1482,7 @@ static Button *_make_agent_menu_row(const String &p_title, const String &p_value
 	Label *title = memnew(Label);
 	title->set_text(p_title);
 	title->set_mouse_filter(Control::MOUSE_FILTER_IGNORE);
-	title->add_theme_font_size_override("font_size", 13);
+	title->add_theme_font_size_override("font_size", 15);
 	title->add_theme_color_override("font_color", kAgentText);
 	line->add_child(title);
 
@@ -1438,7 +1493,7 @@ static Button *_make_agent_menu_row(const String &p_title, const String &p_value
 	value->set_clip_text(true);
 	value->set_text_overrun_behavior(TextServer::OVERRUN_TRIM_ELLIPSIS);
 	value->set_mouse_filter(Control::MOUSE_FILTER_IGNORE);
-	value->add_theme_font_size_override("font_size", 12);
+	value->add_theme_font_size_override("font_size", 14);
 	value->add_theme_color_override("font_color", kAgentMuted);
 	line->add_child(value);
 	if (r_value != nullptr) {
@@ -1449,7 +1504,7 @@ static Button *_make_agent_menu_row(const String &p_title, const String &p_value
 		Label *chevron = memnew(Label);
 		chevron->set_text(String::utf8("›"));
 		chevron->set_mouse_filter(Control::MOUSE_FILTER_IGNORE);
-		chevron->add_theme_font_size_override("font_size", 15);
+		chevron->add_theme_font_size_override("font_size", 16);
 		chevron->add_theme_color_override("font_color", kAgentMuted);
 		line->add_child(chevron);
 	}
@@ -1488,7 +1543,7 @@ static Button *_make_agent_menu_model_row(const String &p_name, bool p_selected)
 	name->set_clip_text(true);
 	name->set_text_overrun_behavior(TextServer::OVERRUN_TRIM_ELLIPSIS);
 	name->set_mouse_filter(Control::MOUSE_FILTER_IGNORE);
-	name->add_theme_font_size_override("font_size", 14);
+	name->add_theme_font_size_override("font_size", 15);
 	name->add_theme_color_override("font_color", kAgentText);
 	line->add_child(name);
 
@@ -1497,7 +1552,7 @@ static Button *_make_agent_menu_model_row(const String &p_name, bool p_selected)
 	check->set_custom_minimum_size(Size2(18, 0));
 	check->set_horizontal_alignment(HORIZONTAL_ALIGNMENT_CENTER);
 	check->set_mouse_filter(Control::MOUSE_FILTER_IGNORE);
-	check->add_theme_font_size_override("font_size", 12);
+	check->add_theme_font_size_override("font_size", 14);
 	check->add_theme_color_override("font_color", kAgentText);
 	line->add_child(check);
 	return row;
@@ -1554,7 +1609,7 @@ static void _apply_artifact_badge(PanelContainer *p_badge, const String &p_path)
 		label = memnew(Label);
 		label->set_horizontal_alignment(HORIZONTAL_ALIGNMENT_CENTER);
 		label->set_vertical_alignment(VERTICAL_ALIGNMENT_CENTER);
-		label->add_theme_font_size_override("font_size", 9);
+		label->add_theme_font_size_override("font_size", 12);
 		p_badge->add_child(label);
 	}
 	const Color color = _artifact_color_for_path(p_path);
@@ -1627,7 +1682,7 @@ static void _fill_effect_pills(HBoxContainer *p_box, const Array &p_effects, con
 		p_box->add_child(pill);
 		Label *label = memnew(Label);
 		label->set_text(String(effect.get("label", "")));
-		label->add_theme_font_size_override("font_size", 9);
+		label->add_theme_font_size_override("font_size", 12);
 		label->add_theme_color_override("font_color", color);
 		pill->add_child(label);
 	}
@@ -1652,7 +1707,7 @@ static PanelContainer *_make_page_header(const String &p_title, const String &p_
 	Label *title = memnew(Label);
 	title->set_name("PageTitle_" + p_key);
 	title->set_text(p_title);
-	title->add_theme_font_size_override("font_size", 16);
+	title->add_theme_font_size_override("font_size", 17);
 	title->add_theme_color_override("font_color", kAgentText);
 	box->add_child(title);
 
@@ -1660,7 +1715,7 @@ static PanelContainer *_make_page_header(const String &p_title, const String &p_
 	subtitle->set_name("PageSubtitle_" + p_key);
 	subtitle->set_text(p_subtitle);
 	subtitle->set_autowrap_mode(TextServer::AUTOWRAP_WORD_SMART);
-	subtitle->add_theme_font_size_override("font_size", 11);
+	subtitle->add_theme_font_size_override("font_size", 13);
 	subtitle->add_theme_color_override("font_color", kAgentMuted);
 	box->add_child(subtitle);
 
@@ -1703,7 +1758,7 @@ static PanelContainer *_make_context_chip(const String &p_caption, const String 
 	Label *caption = memnew(Label);
 	caption->set_name(p_chip_name + "Caption");
 	caption->set_text(p_caption);
-	caption->add_theme_font_size_override("font_size", 10);
+	caption->add_theme_font_size_override("font_size", 12);
 	caption->add_theme_color_override("font_color",
 			Color(p_accent.r, p_accent.g, p_accent.b, 0.92f));
 	row->add_child(caption);
@@ -1713,7 +1768,7 @@ static PanelContainer *_make_context_chip(const String &p_caption, const String 
 	value->set_h_size_flags(Control::SIZE_EXPAND_FILL);
 	value->set_clip_text(true);
 	value->set_text_overrun_behavior(TextServer::OVERRUN_TRIM_ELLIPSIS);
-	value->add_theme_font_size_override("font_size", 11);
+	value->add_theme_font_size_override("font_size", 13);
 	value->add_theme_color_override("font_color", kAgentText);
 	row->add_child(value);
 	r_value = value;
@@ -1725,7 +1780,7 @@ static Ref<Theme> _make_agent_theme(const String &p_style_id = String()) {
 	theme.instantiate();
 
 	theme->set_color("font_color", "Label", kAgentText);
-	theme->set_font_size("font_size", "Label", 13);
+	theme->set_font_size("font_size", "Label", 15);
 	theme->set_color("font_shadow_color", "Label", Color(0, 0, 0, 0));
 
 	Ref<StyleBoxFlat> button_normal = _agent_stylebox(kAgentPanel2, kAgentBorder, 6, 8, 1);
@@ -1743,7 +1798,7 @@ static Ref<Theme> _make_agent_theme(const String &p_style_id = String()) {
 	theme->set_color("font_hover_color", "Button", Color(1, 1, 1));
 	theme->set_color("font_pressed_color", "Button", Color(1, 1, 1));
 	theme->set_color("font_disabled_color", "Button", kAgentMuted);
-	theme->set_font_size("font_size", "Button", 13);
+	theme->set_font_size("font_size", "Button", 15);
 
 	Ref<StyleBoxFlat> input_normal = _agent_stylebox(kAgentPanel2, kAgentBorder, 6, 9, 1);
 	Ref<StyleBoxFlat> input_focus = _agent_stylebox(Color(0.137f, 0.147f, 0.164f),
@@ -1754,14 +1809,14 @@ static Ref<Theme> _make_agent_theme(const String &p_style_id = String()) {
 	theme->set_color("font_color", "LineEdit", kAgentText);
 	theme->set_color("font_placeholder_color", "LineEdit", kAgentMuted);
 	theme->set_color("caret_color", "LineEdit", kAgentAccent);
-	theme->set_font_size("font_size", "LineEdit", 14);
+	theme->set_font_size("font_size", "LineEdit", 15);
 
 	theme->set_stylebox("normal", "TextEdit", input_normal);
 	theme->set_stylebox("focus", "TextEdit", input_focus);
 	theme->set_color("font_color", "TextEdit", kAgentText);
 	theme->set_color("font_placeholder_color", "TextEdit", kAgentMuted);
 	theme->set_color("caret_color", "TextEdit", kAgentAccent);
-	theme->set_font_size("font_size", "TextEdit", 14);
+	theme->set_font_size("font_size", "TextEdit", 15);
 
 	theme->set_stylebox("panel", "PanelContainer", _agent_stylebox(kAgentPanel, kAgentBorder, 8, 10, 1));
 
@@ -1783,7 +1838,7 @@ static Ref<Theme> _make_agent_theme(const String &p_style_id = String()) {
 	theme->set_color("font_selected_color", "TabContainer", Color(1, 1, 1));
 	theme->set_color("font_unselected_color", "TabContainer", kAgentMuted);
 	theme->set_color("font_hovered_color", "TabContainer", kAgentText);
-	theme->set_font_size("font_size", "TabContainer", 13);
+	theme->set_font_size("font_size", "TabContainer", 15);
 
 	theme->set_stylebox("panel", "ItemList", _agent_stylebox(kAgentPanel, kAgentBorder, 8, 6, 1));
 	theme->set_stylebox("selected", "ItemList", _agent_stylebox(kAgentPanel2, kAgentAccent, 6, 6, 1));
@@ -1791,10 +1846,10 @@ static Ref<Theme> _make_agent_theme(const String &p_style_id = String()) {
 	theme->set_stylebox("hovered", "ItemList", _agent_stylebox(Color(0.164f, 0.176f, 0.196f), kAgentBorder, 6, 6, 1));
 	theme->set_color("font_color", "ItemList", kAgentText);
 	theme->set_color("font_selected_color", "ItemList", Color(1, 1, 1));
-	theme->set_font_size("font_size", "ItemList", 13);
+	theme->set_font_size("font_size", "ItemList", 15);
 
 	theme->set_color("default_color", "RichTextLabel", kAgentText);
-	theme->set_font_size("normal_font_size", "RichTextLabel", 13);
+	theme->set_font_size("normal_font_size", "RichTextLabel", 15);
 	theme->set_stylebox("normal", "RichTextLabel", _agent_stylebox(kAgentBg, kAgentBorder, 8, 8, 1));
 
 	theme->set_color("font_color", "CheckBox", kAgentText);
@@ -3069,7 +3124,7 @@ void AgentDock::_rebuild_composer_attachments() {
 		title_label->set_text(String(item.get("title", TTR("Dropped data"))));
 		title_label->set_clip_text(true);
 		title_label->set_text_overrun_behavior(TextServer::OVERRUN_TRIM_ELLIPSIS);
-		title_label->add_theme_font_size_override("font_size", 12);
+		title_label->add_theme_font_size_override("font_size", 14);
 		title_label->add_theme_color_override("font_color", kAgentText);
 		texts->add_child(title_label);
 
@@ -3078,7 +3133,7 @@ void AgentDock::_rebuild_composer_attachments() {
 		subtitle_label->set_text(has_rejected ? attachment_note : String(item.get("subtitle", "")));
 		subtitle_label->set_clip_text(true);
 		subtitle_label->set_text_overrun_behavior(TextServer::OVERRUN_TRIM_ELLIPSIS);
-		subtitle_label->add_theme_font_size_override("font_size", 10);
+		subtitle_label->add_theme_font_size_override("font_size", 12);
 		subtitle_label->add_theme_color_override("font_color", has_rejected ? kAgentAmber : kAgentMuted);
 		texts->add_child(subtitle_label);
 
@@ -3088,7 +3143,7 @@ void AgentDock::_rebuild_composer_attachments() {
 		remove->set_flat(true);
 		remove->set_tooltip_text(TTR("Remove attachment"));
 		remove->set_focus_mode(Control::FOCUS_ALL);
-		remove->add_theme_font_size_override("font_size", 14);
+		remove->add_theme_font_size_override("font_size", 15);
 		remove->connect("pressed", callable_mp(this, &AgentDock::_remove_composer_attachment).bind(i));
 		row->add_child(remove);
 	}
@@ -4219,7 +4274,7 @@ void AgentDock::_ensure_region_labels_overlay() {
 		badge->set_mouse_filter(Control::MOUSE_FILTER_IGNORE);
 		badge->set_text_overrun_behavior(TextServer::OVERRUN_TRIM_ELLIPSIS);
 		badge->set_vertical_alignment(VERTICAL_ALIGNMENT_CENTER);
-		badge->add_theme_font_size_override("font_size", 10);
+		badge->add_theme_font_size_override("font_size", 12);
 		badge->add_theme_color_override("font_color", Color(tint.r, tint.g, tint.b, 0.98f).lerp(Color(1, 1, 1), 0.55f));
 		overlay->add_child(badge);
 		region_label_badges.push_back(badge);
@@ -4400,7 +4455,7 @@ AgentDock::AgentDock() {
 
 	header_panel = memnew(PanelContainer);
 	header_panel->set_name("AgentHeader");
-	Ref<StyleBoxFlat> header_style = _agent_stylebox(kAgentPanel, kAgentBorder, 0, 2, 0);
+	Ref<StyleBoxFlat> header_style = _agent_stylebox(kAgentPanel, kAgentBorder, 0, 0, 0);
 	header_style->set_border_width(SIDE_BOTTOM, 1);
 	header_style->set_border_color(kAgentBorder);
 	header_panel->add_theme_style_override("panel", header_style);
@@ -4418,7 +4473,7 @@ AgentDock::AgentDock() {
 	history_button->set_focus_mode(Control::FOCUS_ALL);
 	history_button->set_tooltip_text(TTR("Chat History"));
 	history_button->set_custom_minimum_size(Size2(24, 24));
-	history_button->add_theme_font_size_override("font_size", 15);
+	history_button->add_theme_font_size_override("font_size", 16);
 	history_button->connect("pressed", callable_mp(this, &AgentDock::_toggle_chat_history));
 	header_row->add_child(history_button);
 
@@ -4429,13 +4484,13 @@ AgentDock::AgentDock() {
 	new_chat_button->set_focus_mode(Control::FOCUS_ALL);
 	new_chat_button->set_tooltip_text(TTR("New Chat"));
 	new_chat_button->set_custom_minimum_size(Size2(24, 24));
-	new_chat_button->add_theme_font_size_override("font_size", 16);
+	new_chat_button->add_theme_font_size_override("font_size", 17);
 	new_chat_button->connect("pressed", callable_mp(this, &AgentDock::_reset_chat));
 	header_row->add_child(new_chat_button);
 
 	VBoxContainer *title_box = memnew(VBoxContainer);
 	title_box->set_h_size_flags(Control::SIZE_EXPAND_FILL);
-	title_box->add_theme_constant_override("separation", -4);
+	title_box->add_theme_constant_override("separation", -6);
 	header_row->add_child(title_box);
 
 	HBoxContainer *title_line = memnew(HBoxContainer);
@@ -4465,7 +4520,7 @@ AgentDock::AgentDock() {
 	chat_team_badge->set_flat(true);
 	chat_team_badge->set_focus_mode(Control::FOCUS_NONE);
 	chat_team_badge->set_tooltip_text(TTR("Team running and queue status; click to open the workbench"));
-	chat_team_badge->add_theme_font_size_override("font_size", 10);
+	chat_team_badge->add_theme_font_size_override("font_size", 12);
 	chat_team_badge->add_theme_color_override("font_color", Color(0.55f, 0.76f, 1.0f));
 	chat_team_badge->set_custom_minimum_size(Size2(64, 20));
 	// The badge sits on the same line as the title and the header meta group, so
@@ -4488,7 +4543,7 @@ AgentDock::AgentDock() {
 	status_label->set_clip_text(true);
 	status_label->set_h_size_flags(Control::SIZE_EXPAND_FILL);
 	status_label->set_horizontal_alignment(HORIZONTAL_ALIGNMENT_RIGHT);
-	status_label->add_theme_font_size_override("font_size", 9);
+	status_label->add_theme_font_size_override("font_size", 12);
 	status_label->add_theme_color_override("font_color", kAgentMuted);
 	status_label->set_tooltip_text(TTR("Agent host status"));
 	title_line->add_child(status_label);
@@ -4501,7 +4556,7 @@ AgentDock::AgentDock() {
 	session_meta_label->set_text(TTR("No scene open | No changes"));
 	session_meta_label->set_clip_text(true);
 	session_meta_label->set_text_overrun_behavior(TextServer::OVERRUN_TRIM_ELLIPSIS);
-	session_meta_label->add_theme_font_size_override("font_size", 9);
+	session_meta_label->add_theme_font_size_override("font_size", 12);
 	session_meta_label->add_theme_constant_override("line_spacing", -4);
 	session_meta_label->add_theme_color_override("font_color", kAgentMuted);
 	// The second line owns the whole width, so the background-work chip lives
@@ -4517,7 +4572,7 @@ AgentDock::AgentDock() {
 	Label *brand = memnew(Label);
 	brand->set_name("AgentBrand");
 	brand->set_text(TTR("Agent"));
-	brand->add_theme_font_size_override("font_size", 15);
+	brand->add_theme_font_size_override("font_size", 16);
 	brand->add_theme_color_override("font_color", kAgentText);
 	brand->set_visible(false);
 	header_row->add_child(brand);
@@ -4553,7 +4608,7 @@ AgentDock::AgentDock() {
 	region_labels_toggle->set_focus_mode(Control::FOCUS_ALL);
 	region_labels_toggle->set_tooltip_text(TTR("Show region labels"));
 	region_labels_toggle->set_custom_minimum_size(Size2(28, 24));
-	region_labels_toggle->add_theme_font_size_override("font_size", 9);
+	region_labels_toggle->add_theme_font_size_override("font_size", 12);
 	region_labels_toggle->connect("pressed", callable_mp(this, &AgentDock::_toggle_region_labels));
 	header_meta->add_child(region_labels_toggle);
 
@@ -4564,7 +4619,7 @@ AgentDock::AgentDock() {
 	header_settings->set_focus_mode(Control::FOCUS_ALL);
 	header_settings->set_tooltip_text(TTR("Settings"));
 	header_settings->set_custom_minimum_size(Size2(24, 24));
-	header_settings->add_theme_font_size_override("font_size", 13);
+	header_settings->add_theme_font_size_override("font_size", 15);
 	header_settings->connect("pressed", callable_mp(this, &AgentDock::_open_settings));
 	header_meta->add_child(header_settings);
 
@@ -4575,7 +4630,7 @@ AgentDock::AgentDock() {
 	header_more->set_focus_mode(Control::FOCUS_ALL);
 	header_more->set_tooltip_text(TTR("More"));
 	header_more->set_custom_minimum_size(Size2(24, 24));
-	header_more->add_theme_font_size_override("font_size", 14);
+	header_more->add_theme_font_size_override("font_size", 15);
 	PopupMenu *header_popup = header_more->get_popup();
 	header_popup->set_name("AgentHeaderMorePopup");
 	header_popup->add_item(TTR("New Chat"), 0);
@@ -4656,7 +4711,7 @@ AgentDock::AgentDock() {
 		nav_button->set_button_group(nav_group);
 		nav_button->set_focus_mode(Control::FOCUS_ALL);
 		nav_button->set_custom_minimum_size(Size2(0, 24));
-		nav_button->add_theme_font_size_override("font_size", 11);
+		nav_button->add_theme_font_size_override("font_size", 13);
 		nav_button->connect("pressed", callable_mp(this, &AgentDock::_select_workbench_tab).bind(i));
 		workbench_nav->add_child(nav_button);
 		workbench_nav_buttons.push_back(nav_button);
@@ -4695,7 +4750,7 @@ AgentDock::AgentDock() {
 	workbench_context_text->set_clip_text(true);
 	workbench_context_text->set_text_overrun_behavior(TextServer::OVERRUN_TRIM_ELLIPSIS);
 	workbench_context_text->set_custom_minimum_size(Size2(0, 26));
-	workbench_context_text->add_theme_font_size_override("font_size", 10);
+	workbench_context_text->add_theme_font_size_override("font_size", 12);
 	workbench_context_text->add_theme_color_override("font_color", kAgentMuted);
 	context_row->add_child(workbench_context_text);
 
@@ -4704,7 +4759,7 @@ AgentDock::AgentDock() {
 	context_action->set_text(TTR("Chat"));
 	context_action->set_focus_mode(Control::FOCUS_ALL);
 	context_action->set_custom_minimum_size(Size2(34, 0));
-	context_action->add_theme_font_size_override("font_size", 10);
+	context_action->add_theme_font_size_override("font_size", 12);
 	context_action->set_tooltip_text(TTR("Back to Chat to see the full context"));
 	context_action->connect("pressed", callable_mp(this, &AgentDock::_select_workbench_tab).bind(0));
 	context_row->add_child(context_action);
@@ -4751,7 +4806,7 @@ AgentDock::AgentDock() {
 	sidebar_title->set_name("ChatSessionStripTitle");
 	sidebar_title->set_text(TTR("Session History"));
 	sidebar_title->set_h_size_flags(Control::SIZE_EXPAND_FILL);
-	sidebar_title->add_theme_font_size_override("font_size", 12);
+	sidebar_title->add_theme_font_size_override("font_size", 14);
 	sidebar_title->add_theme_color_override("font_color", kAgentText);
 	chat_session_row->add_child(sidebar_title);
 
@@ -4761,7 +4816,7 @@ AgentDock::AgentDock() {
 	history_new->set_flat(true);
 	history_new->set_focus_mode(Control::FOCUS_ALL);
 	history_new->set_tooltip_text(TTR("New Chat"));
-	history_new->add_theme_font_size_override("font_size", 13);
+	history_new->add_theme_font_size_override("font_size", 15);
 	history_new->connect("pressed", callable_mp(this, &AgentDock::_reset_chat));
 	chat_session_row->add_child(history_new);
 
@@ -4808,7 +4863,7 @@ AgentDock::AgentDock() {
 	history_close->set_flat(true);
 	history_close->set_focus_mode(Control::FOCUS_ALL);
 	history_close->set_tooltip_text(TTR("Close Chat History"));
-	history_close->add_theme_font_size_override("font_size", 13);
+	history_close->add_theme_font_size_override("font_size", 15);
 	history_close->connect("pressed", callable_mp(this, &AgentDock::_close_chat_history));
 	chat_session_row->add_child(history_close);
 
@@ -4829,7 +4884,7 @@ AgentDock::AgentDock() {
 
 	Label *role_label = memnew(Label);
 	role_label->set_text(TTR("Role"));
-	role_label->add_theme_font_size_override("font_size", 11);
+	role_label->add_theme_font_size_override("font_size", 13);
 	role_label->add_theme_color_override("font_color", kAgentMuted);
 	role_row->add_child(role_label);
 
@@ -4853,7 +4908,7 @@ AgentDock::AgentDock() {
 	role_status = memnew(Label);
 	role_status->set_name("ChatRoleStatus");
 	role_status->set_autowrap_mode(TextServer::AUTOWRAP_WORD_SMART);
-	role_status->add_theme_font_size_override("font_size", 10);
+	role_status->add_theme_font_size_override("font_size", 12);
 	role_status->add_theme_color_override("font_color", kAgentMuted);
 	// The dropdown already names the active role; keep the node for probes and
 	// tooltips but do not spend a whole line of the narrow dock on it.
@@ -4886,7 +4941,7 @@ AgentDock::AgentDock() {
 	history_clear_done->set_flat(true);
 	history_clear_done->set_focus_mode(Control::FOCUS_ALL);
 	history_clear_done->set_tooltip_text(TTR("Delete all chats that are not running or current; confirmation required"));
-	history_clear_done->add_theme_font_size_override("font_size", 10);
+	history_clear_done->add_theme_font_size_override("font_size", 12);
 	history_clear_done->connect("pressed", callable_mp(this, &AgentDock::_open_clear_finished_chats));
 	history_footer->add_child(history_clear_done);
 	chat_sidebar->move_child(history_footer, chat_sidebar->get_child_count() - 1);
@@ -4912,14 +4967,14 @@ AgentDock::AgentDock() {
 	chat_phase = memnew(Label);
 	chat_phase->set_name("ChatPhase");
 	chat_phase->set_text(TTR("Idle"));
-	chat_phase->add_theme_font_size_override("font_size", 11);
+	chat_phase->add_theme_font_size_override("font_size", 13);
 	chat_phase->add_theme_color_override("font_color", kAgentAccent);
 	phase_panel->add_child(chat_phase);
 
 	work_mode_badge = memnew(Label);
 	work_mode_badge->set_name("WorkModeBadge");
 	work_mode_badge->set_text(TTR("Project Policy"));
-	work_mode_badge->add_theme_font_size_override("font_size", 10);
+	work_mode_badge->add_theme_font_size_override("font_size", 12);
 	work_mode_badge->add_theme_color_override("font_color", kAgentMuted);
 	work_mode_badge->set_tooltip_text(TTR("Current work mode: sets team roles, duties, and work hints; the permission tier controls tool scope separately"));
 	chat_header->add_child(work_mode_badge);
@@ -5000,7 +5055,7 @@ AgentDock::AgentDock() {
 		remove->set_flat(true);
 		remove->set_focus_mode(Control::FOCUS_NONE);
 		remove->set_custom_minimum_size(Size2(16, 16));
-		remove->add_theme_font_size_override("font_size", 10);
+		remove->add_theme_font_size_override("font_size", 12);
 		remove->add_theme_color_override("font_color", kAgentMuted);
 		remove->set_tooltip_text(TTR("Remove from context"));
 		remove->connect("pressed", callable_mp(this, &AgentDock::_set_game_context_visible).bind(p_kind, false));
@@ -5052,7 +5107,7 @@ AgentDock::AgentDock() {
 	game_context_attach->set_text(TTR("@ Context"));
 	game_context_attach->set_button_icon(_editor_icon("Forward"));
 	game_context_attach->set_custom_minimum_size(Size2(54, 0));
-	game_context_attach->add_theme_font_size_override("font_size", 10);
+	game_context_attach->add_theme_font_size_override("font_size", 12);
 	game_context_attach->set_tooltip_text(TTR("Attach the current scene, selected node, and script to the input"));
 	game_context_attach->connect("pressed", callable_mp(this, &AgentDock::_attach_game_context));
 	chat_main->add_child(game_context_attach);
@@ -5121,7 +5176,7 @@ AgentDock::AgentDock() {
 	context_status->set_name("ContextStatus");
 	context_status->set_text(TTR("Context has not been built yet."));
 	context_status->set_autowrap_mode(TextServer::AUTOWRAP_WORD_SMART);
-	context_status->add_theme_font_size_override("font_size", 12);
+	context_status->add_theme_font_size_override("font_size", 14);
 	context_status->add_theme_color_override("font_color", Color(0.7f, 0.85f, 1.0f));
 	context_panel->add_child(context_status);
 
@@ -5157,14 +5212,14 @@ AgentDock::AgentDock() {
 
 	Label *model_setup_title = memnew(Label);
 	model_setup_title->set_text(TTR("Connect a model to start"));
-	model_setup_title->add_theme_font_size_override("font_size", 13);
+	model_setup_title->add_theme_font_size_override("font_size", 15);
 	model_setup_title->add_theme_color_override("font_color", Color(0.96f, 0.86f, 0.66f));
 	model_setup_copy->add_child(model_setup_title);
 
 	model_setup_detail = memnew(Label);
 	model_setup_detail->set_text(TTR("No API key is configured yet. Add an endpoint, model, and key once; the Agent will remember them for this editor."));
 	model_setup_detail->set_autowrap_mode(TextServer::AUTOWRAP_WORD_SMART);
-	model_setup_detail->add_theme_font_size_override("font_size", 12);
+	model_setup_detail->add_theme_font_size_override("font_size", 14);
 	model_setup_detail->add_theme_color_override("font_color", kAgentMuted);
 	model_setup_copy->add_child(model_setup_detail);
 
@@ -5203,14 +5258,14 @@ AgentDock::AgentDock() {
 	empty_badge_text->set_vertical_alignment(VERTICAL_ALIGNMENT_CENTER);
 	empty_badge_text->set_h_size_flags(Control::SIZE_EXPAND_FILL);
 	empty_badge_text->set_v_size_flags(Control::SIZE_EXPAND_FILL);
-	empty_badge_text->add_theme_font_size_override("font_size", 17);
+	empty_badge_text->add_theme_font_size_override("font_size", 18);
 	empty_badge_text->add_theme_color_override("font_color", Color(0.78f, 0.89f, 1.0f));
 	empty_badge->add_child(empty_badge_text);
 
 	Label *empty_title = memnew(Label);
 	empty_title->set_text(TTR("Start with the Current Project"));
 	empty_title->set_horizontal_alignment(HORIZONTAL_ALIGNMENT_CENTER);
-	empty_title->add_theme_font_size_override("font_size", 21);
+	empty_title->add_theme_font_size_override("font_size", 22);
 	empty_title->add_theme_color_override("font_color", kAgentText);
 	chat_empty->add_child(empty_title);
 
@@ -5219,7 +5274,7 @@ AgentDock::AgentDock() {
 	empty_hint->set_horizontal_alignment(HORIZONTAL_ALIGNMENT_CENTER);
 	empty_hint->set_autowrap_mode(TextServer::AUTOWRAP_WORD_SMART);
 	empty_hint->set_custom_minimum_size(Size2(0, 0));
-	empty_hint->add_theme_font_size_override("font_size", 12);
+	empty_hint->add_theme_font_size_override("font_size", 14);
 	empty_hint->add_theme_color_override("font_color", Color(0.70f, 0.74f, 0.80f));
 	chat_empty->add_child(empty_hint);
 
@@ -5228,7 +5283,7 @@ AgentDock::AgentDock() {
 	empty_examples->set_horizontal_alignment(HORIZONTAL_ALIGNMENT_CENTER);
 	empty_examples->set_autowrap_mode(TextServer::AUTOWRAP_WORD_SMART);
 	empty_examples->set_custom_minimum_size(Size2(0, 0));
-	empty_examples->add_theme_font_size_override("font_size", 10);
+	empty_examples->add_theme_font_size_override("font_size", 12);
 	empty_examples->add_theme_color_override("font_color", Color(0.48f, 0.78f, 0.56f));
 	chat_empty->add_child(empty_examples);
 
@@ -5300,7 +5355,7 @@ AgentDock::AgentDock() {
 		chip_title->set_text(chip_titles[i]);
 		chip_title->set_clip_text(true);
 		chip_title->set_text_overrun_behavior(TextServer::OVERRUN_TRIM_ELLIPSIS);
-		chip_title->add_theme_font_size_override("font_size", 13);
+		chip_title->add_theme_font_size_override("font_size", 15);
 		chip_title->add_theme_color_override("font_color", kAgentText);
 		chip_title->set_mouse_filter(Control::MOUSE_FILTER_IGNORE);
 		chip_box->add_child(chip_title);
@@ -5309,7 +5364,7 @@ AgentDock::AgentDock() {
 		chip_hint->set_text(chip_hints[i]);
 		chip_hint->set_clip_text(true);
 		chip_hint->set_text_overrun_behavior(TextServer::OVERRUN_TRIM_ELLIPSIS);
-		chip_hint->add_theme_font_size_override("font_size", 10);
+		chip_hint->add_theme_font_size_override("font_size", 12);
 		chip_hint->add_theme_color_override("font_color", Color(0.64f, 0.68f, 0.75f));
 		chip_hint->set_mouse_filter(Control::MOUSE_FILTER_IGNORE);
 		chip_box->add_child(chip_hint);
@@ -5356,7 +5411,7 @@ AgentDock::AgentDock() {
 	artifact_preview_title->set_h_size_flags(Control::SIZE_EXPAND_FILL);
 	artifact_preview_title->set_clip_text(true);
 	artifact_preview_title->set_text_overrun_behavior(TextServer::OVERRUN_TRIM_ELLIPSIS);
-	artifact_preview_title->add_theme_font_size_override("font_size", 14);
+	artifact_preview_title->add_theme_font_size_override("font_size", 15);
 	artifact_preview_title->add_theme_color_override("font_color", Color(0.82f, 0.92f, 1.0f));
 	artifact_preview_head->add_child(artifact_preview_title);
 
@@ -5365,7 +5420,7 @@ AgentDock::AgentDock() {
 	artifact_preview_reveal->set_text(TTR("Reveal"));
 	artifact_preview_reveal->set_focus_mode(Control::FOCUS_ALL);
 	artifact_preview_reveal->set_flat(true);
-	artifact_preview_reveal->add_theme_font_size_override("font_size", 10);
+	artifact_preview_reveal->add_theme_font_size_override("font_size", 12);
 	artifact_preview_reveal->add_theme_color_override("font_color", kAgentMuted);
 	artifact_preview_reveal->set_tooltip_text(TTR("Reveal this file in the FileSystem panel"));
 	artifact_preview_reveal->connect("pressed", callable_mp(this, &AgentDock::_reveal_current_artifact));
@@ -5376,7 +5431,7 @@ AgentDock::AgentDock() {
 	artifact_preview_expand->set_text(TTR("Expand"));
 	artifact_preview_expand->set_focus_mode(Control::FOCUS_ALL);
 	artifact_preview_expand->set_flat(true);
-	artifact_preview_expand->add_theme_font_size_override("font_size", 10);
+	artifact_preview_expand->add_theme_font_size_override("font_size", 12);
 	artifact_preview_expand->add_theme_color_override("font_color", kAgentMuted);
 	artifact_preview_expand->set_tooltip_text(TTR("Show the image at full panel height; the conversation returns when you collapse it"));
 	artifact_preview_expand->connect("pressed", callable_mp(this, &AgentDock::_toggle_artifact_expanded));
@@ -5387,7 +5442,7 @@ AgentDock::AgentDock() {
 	artifact_preview_close->set_text(TTR("Close"));
 	artifact_preview_close->set_focus_mode(Control::FOCUS_ALL);
 	artifact_preview_close->set_flat(true);
-	artifact_preview_close->add_theme_font_size_override("font_size", 10);
+	artifact_preview_close->add_theme_font_size_override("font_size", 12);
 	artifact_preview_close->add_theme_color_override("font_color", kAgentMuted);
 	artifact_preview_close->connect("pressed", callable_mp(this, &AgentDock::_hide_artifact_preview));
 	artifact_preview_head->add_child(artifact_preview_close);
@@ -5396,7 +5451,7 @@ AgentDock::AgentDock() {
 	artifact_preview_meta->set_name("ArtifactPreviewMeta");
 	artifact_preview_meta->set_clip_text(true);
 	artifact_preview_meta->set_text_overrun_behavior(TextServer::OVERRUN_TRIM_ELLIPSIS);
-	artifact_preview_meta->add_theme_font_size_override("font_size", 10);
+	artifact_preview_meta->add_theme_font_size_override("font_size", 12);
 	artifact_preview_meta->add_theme_color_override("font_color", kAgentMuted);
 	artifact_preview_box->add_child(artifact_preview_meta);
 
@@ -5404,7 +5459,7 @@ AgentDock::AgentDock() {
 	artifact_preview_path->set_name("ArtifactPreviewPath");
 	artifact_preview_path->set_visible(false);
 	artifact_preview_path->set_autowrap_mode(TextServer::AUTOWRAP_WORD_SMART);
-	artifact_preview_path->add_theme_font_size_override("font_size", 10);
+	artifact_preview_path->add_theme_font_size_override("font_size", 12);
 	artifact_preview_path->add_theme_color_override("font_color", kAgentMuted);
 	artifact_preview_box->add_child(artifact_preview_path);
 
@@ -5468,14 +5523,14 @@ AgentDock::AgentDock() {
 	flow_approval_title->set_name("ChatApprovalTitle");
 	flow_approval_title->set_text(TTR("Waiting for Your Approval"));
 	flow_approval_title->set_h_size_flags(Control::SIZE_EXPAND_FILL);
-	flow_approval_title->add_theme_font_size_override("font_size", 13);
+	flow_approval_title->add_theme_font_size_override("font_size", 15);
 	flow_approval_title->add_theme_color_override("font_color", Color(1.0f, 0.84f, 0.45f));
 	flow_approval_head->add_child(flow_approval_title);
 
 	flow_approval_meta = memnew(Label);
 	flow_approval_meta->set_name("ChatApprovalMeta");
 	flow_approval_meta->set_autowrap_mode(TextServer::AUTOWRAP_WORD_SMART);
-	flow_approval_meta->add_theme_font_size_override("font_size", 10);
+	flow_approval_meta->add_theme_font_size_override("font_size", 12);
 	flow_approval_meta->add_theme_color_override("font_color", Color(0.86f, 0.76f, 0.55f));
 	flow_approval_box->add_child(flow_approval_meta);
 
@@ -5483,7 +5538,7 @@ AgentDock::AgentDock() {
 	flow_detail_label->set_name("ChatApprovalDetail");
 	flow_detail_label->set_text(TTR("Runs after approval; write tools write directly to project files."));
 	flow_detail_label->set_autowrap_mode(TextServer::AUTOWRAP_WORD_SMART);
-	flow_detail_label->add_theme_font_size_override("font_size", 11);
+	flow_detail_label->add_theme_font_size_override("font_size", 13);
 	flow_detail_label->add_theme_color_override("font_color", kAgentMuted);
 	flow_approval_box->add_child(flow_detail_label);
 	this->flow_approval_detail = flow_detail_label;
@@ -5544,7 +5599,7 @@ AgentDock::AgentDock() {
 	chat_status->set_name("ChatStatus");
 	chat_status->set_text(TTR("No model configured. Open Settings to set the endpoint, model name, and API key."));
 	chat_status->set_autowrap_mode(TextServer::AUTOWRAP_WORD_SMART);
-	chat_status->add_theme_font_size_override("font_size", 12);
+	chat_status->add_theme_font_size_override("font_size", 14);
 	chat_status->add_theme_color_override("font_color", kAgentMuted);
 	chat_body->add_child(chat_status);
 
@@ -5568,7 +5623,7 @@ AgentDock::AgentDock() {
 	approval_label->set_text(TTR("Waiting for Approval"));
 	approval_label->set_autowrap_mode(TextServer::AUTOWRAP_WORD_SMART);
 	approval_label->set_h_size_flags(Control::SIZE_EXPAND_FILL);
-	approval_label->add_theme_font_size_override("font_size", 12);
+	approval_label->add_theme_font_size_override("font_size", 14);
 	approval_label->set_modulate(Color(1, 0.85f, 0.4f));
 	approval_row->add_child(approval_label);
 
@@ -5605,7 +5660,7 @@ AgentDock::AgentDock() {
 	approval_preferences = memnew(Label);
 	approval_preferences->set_name("ApprovalPreferences");
 	approval_preferences->set_autowrap_mode(TextServer::AUTOWRAP_WORD_SMART);
-	approval_preferences->add_theme_font_size_override("font_size", 11);
+	approval_preferences->add_theme_font_size_override("font_size", 13);
 	approval_preferences->add_theme_color_override("font_color", Color(0.65f, 0.75f, 0.85f));
 
 	preference_panel = memnew(VBoxContainer);
@@ -5657,14 +5712,14 @@ AgentDock::AgentDock() {
 
 	Label *preference_title = memnew(Label);
 	preference_title->set_text(TTR("Approval Preferences"));
-	preference_title->add_theme_font_size_override("font_size", 14);
+	preference_title->add_theme_font_size_override("font_size", 15);
 	preference_title->add_theme_color_override("font_color", kAgentText);
 	preference_popup_body->add_child(preference_title);
 
 	Label *preference_hint = memnew(Label);
 	preference_hint->set_text(TTR("Tool-level allow or deny preferences for this chat; the permission tier is unchanged."));
 	preference_hint->set_autowrap_mode(TextServer::AUTOWRAP_WORD_SMART);
-	preference_hint->add_theme_font_size_override("font_size", 10);
+	preference_hint->add_theme_font_size_override("font_size", 12);
 	preference_hint->add_theme_color_override("font_color", kAgentMuted);
 	preference_popup_body->add_child(preference_hint);
 
@@ -5680,7 +5735,7 @@ AgentDock::AgentDock() {
 	approval_batch_label = memnew(Label);
 	approval_batch_label->set_name("ApprovalBatchText");
 	approval_batch_label->set_h_size_flags(Control::SIZE_EXPAND_FILL);
-	approval_batch_label->add_theme_font_size_override("font_size", 11);
+	approval_batch_label->add_theme_font_size_override("font_size", 13);
 	approval_batch_label->set_modulate(Color(1, 0.75f, 0.35f));
 	approval_batch_row->add_child(approval_batch_label);
 
@@ -5709,7 +5764,7 @@ AgentDock::AgentDock() {
 
 	Label *chat_model_caption = memnew(Label);
 	chat_model_caption->set_text(TTR("Model"));
-	chat_model_caption->add_theme_font_size_override("font_size", 11);
+	chat_model_caption->add_theme_font_size_override("font_size", 13);
 	chat_model_caption->add_theme_color_override("font_color", kAgentMuted);
 	chat_model_bar->add_child(chat_model_caption);
 
@@ -5772,7 +5827,7 @@ AgentDock::AgentDock() {
 	chat_manage_models->add_theme_style_override("normal", _agent_menu_row_style(Color(0, 0, 0, 0)));
 	chat_manage_models->add_theme_style_override("hover", _agent_menu_row_style(Color(1, 1, 1, 0.055f)));
 	chat_manage_models->add_theme_style_override("pressed", _agent_menu_row_style(Color(1, 1, 1, 0.09f)));
-	chat_manage_models->add_theme_font_size_override("font_size", 12);
+	chat_manage_models->add_theme_font_size_override("font_size", 14);
 	chat_manage_models->add_theme_color_override("font_color", kAgentMuted);
 	chat_manage_models->set_tooltip_text(TTR("Open provider settings to fetch the model catalog or add a model id manually"));
 	chat_manage_models->connect("pressed", callable_mp(this, &AgentDock::_open_models_from_chat));
@@ -5795,7 +5850,7 @@ AgentDock::AgentDock() {
 	model_pane_back->set_flat(true);
 	model_pane_back->set_focus_mode(Control::FOCUS_ALL);
 	model_pane_back->set_custom_minimum_size(Size2(26, 26));
-	model_pane_back->add_theme_font_size_override("font_size", 18);
+	model_pane_back->add_theme_font_size_override("font_size", 19);
 	model_pane_back->add_theme_color_override("font_color", kAgentMuted);
 	model_pane_back->set_tooltip_text(TTR("Back"));
 	model_pane_back->connect("pressed", callable_mp(this, &AgentDock::_set_chat_model_menu_pane).bind(0));
@@ -5804,7 +5859,7 @@ AgentDock::AgentDock() {
 	Label *model_pane_title = memnew(Label);
 	model_pane_title->set_text(TTR("Models"));
 	model_pane_title->set_h_size_flags(Control::SIZE_EXPAND_FILL);
-	model_pane_title->add_theme_font_size_override("font_size", 13);
+	model_pane_title->add_theme_font_size_override("font_size", 15);
 	model_pane_title->add_theme_color_override("font_color", kAgentText);
 	model_pane_head->add_child(model_pane_title);
 
@@ -5813,7 +5868,7 @@ AgentDock::AgentDock() {
 	chat_model_search->set_placeholder(TTR("Search models..."));
 	chat_model_search->set_clear_button_enabled(true);
 	chat_model_search->set_custom_minimum_size(Size2(0, 30));
-	chat_model_search->add_theme_font_size_override("font_size", 12);
+	chat_model_search->add_theme_font_size_override("font_size", 14);
 	chat_model_search->connect("text_changed", callable_mp(this, &AgentDock::_on_chat_model_search_changed));
 	chat_model_menu_models->add_child(chat_model_search);
 
@@ -5824,7 +5879,7 @@ AgentDock::AgentDock() {
 	chat_model_status->set_clip_text(true);
 	chat_model_status->set_text_overrun_behavior(TextServer::OVERRUN_TRIM_ELLIPSIS);
 	chat_model_status->set_custom_minimum_size(Size2(240, 0));
-	chat_model_status->add_theme_font_size_override("font_size", 10);
+	chat_model_status->add_theme_font_size_override("font_size", 12);
 	chat_model_status->add_theme_color_override("font_color", kAgentMuted);
 	chat_model_menu_models->add_child(chat_model_status);
 
@@ -5869,7 +5924,7 @@ AgentDock::AgentDock() {
 	effort_pane_back->set_flat(true);
 	effort_pane_back->set_focus_mode(Control::FOCUS_ALL);
 	effort_pane_back->set_custom_minimum_size(Size2(26, 26));
-	effort_pane_back->add_theme_font_size_override("font_size", 18);
+	effort_pane_back->add_theme_font_size_override("font_size", 19);
 	effort_pane_back->add_theme_color_override("font_color", kAgentMuted);
 	effort_pane_back->set_tooltip_text(TTR("Back"));
 	effort_pane_back->connect("pressed", callable_mp(this, &AgentDock::_set_chat_model_menu_pane).bind(0));
@@ -5878,7 +5933,7 @@ AgentDock::AgentDock() {
 	Label *effort_pane_title = memnew(Label);
 	effort_pane_title->set_text(TTR("Effort"));
 	effort_pane_title->set_h_size_flags(Control::SIZE_EXPAND_FILL);
-	effort_pane_title->add_theme_font_size_override("font_size", 13);
+	effort_pane_title->add_theme_font_size_override("font_size", 15);
 	effort_pane_title->add_theme_color_override("font_color", kAgentText);
 	effort_pane_head->add_child(effort_pane_title);
 
@@ -5912,7 +5967,7 @@ AgentDock::AgentDock() {
 	chat_reasoning_hint->set_text(String());
 	chat_reasoning_hint->set_autowrap_mode(TextServer::AUTOWRAP_WORD_SMART);
 	chat_reasoning_hint->set_custom_minimum_size(Size2(240, 0));
-	chat_reasoning_hint->add_theme_font_size_override("font_size", 10);
+	chat_reasoning_hint->add_theme_font_size_override("font_size", 12);
 	chat_reasoning_hint->add_theme_color_override("font_color", kAgentMuted);
 	chat_model_menu_efforts->add_child(chat_reasoning_hint);
 
@@ -5945,7 +6000,7 @@ AgentDock::AgentDock() {
 	Label *command_title = memnew(Label);
 	command_title->set_name("ChatCommandTitle");
 	command_title->set_text(TTR("Commands"));
-	command_title->add_theme_font_size_override("font_size", 11);
+	command_title->add_theme_font_size_override("font_size", 13);
 	command_title->add_theme_color_override("font_color", kAgentMuted);
 	command_box->add_child(command_title);
 
@@ -5958,7 +6013,7 @@ AgentDock::AgentDock() {
 	chat_command_hint->set_name("ChatCommandHint");
 	chat_command_hint->set_text(TTR("Up/Down move, Enter run, Esc close"));
 	chat_command_hint->set_clip_text(true);
-	chat_command_hint->add_theme_font_size_override("font_size", 10);
+	chat_command_hint->add_theme_font_size_override("font_size", 12);
 	chat_command_hint->add_theme_color_override("font_color", kAgentMuted);
 	command_box->add_child(chat_command_hint);
 
@@ -5985,7 +6040,7 @@ AgentDock::AgentDock() {
 	Label *reference_title = memnew(Label);
 	reference_title->set_name("ChatReferenceTitle");
 	reference_title->set_text(TTR("Reference"));
-	reference_title->add_theme_font_size_override("font_size", 11);
+	reference_title->add_theme_font_size_override("font_size", 13);
 	reference_title->add_theme_color_override("font_color", kAgentMuted);
 	reference_box->add_child(reference_title);
 
@@ -5998,7 +6053,7 @@ AgentDock::AgentDock() {
 	reference_hint->set_name("ChatReferenceHint");
 	reference_hint->set_text(TTR("Up/Down move, Enter insert, Esc close"));
 	reference_hint->set_clip_text(true);
-	reference_hint->add_theme_font_size_override("font_size", 10);
+	reference_hint->add_theme_font_size_override("font_size", 12);
 	reference_hint->add_theme_color_override("font_color", kAgentMuted);
 	reference_box->add_child(reference_hint);
 
@@ -6024,7 +6079,7 @@ AgentDock::AgentDock() {
 
 	Label *jobs_title = memnew(Label);
 	jobs_title->set_text(TTR("Background work"));
-	jobs_title->add_theme_font_size_override("font_size", 11);
+	jobs_title->add_theme_font_size_override("font_size", 13);
 	jobs_title->add_theme_color_override("font_color", kAgentMuted);
 	jobs_box->add_child(jobs_title);
 
@@ -6055,7 +6110,7 @@ AgentDock::AgentDock() {
 
 	Label *changes_caption = memnew(Label);
 	changes_caption->set_text(TTR("Pending Review"));
-	changes_caption->add_theme_font_size_override("font_size", 10);
+	changes_caption->add_theme_font_size_override("font_size", 12);
 	changes_caption->add_theme_color_override("font_color", kAgentAccent);
 	changes_row->add_child(changes_caption);
 
@@ -6063,7 +6118,7 @@ AgentDock::AgentDock() {
 	changes_label->set_name("ChatChangesLabel");
 	changes_label->set_h_size_flags(Control::SIZE_SHRINK_BEGIN);
 	changes_label->set_text_overrun_behavior(TextServer::OVERRUN_TRIM_ELLIPSIS);
-	changes_label->add_theme_font_size_override("font_size", 10);
+	changes_label->add_theme_font_size_override("font_size", 12);
 	changes_label->add_theme_color_override("font_color", kAgentText);
 	changes_row->add_child(changes_label);
 
@@ -6072,7 +6127,7 @@ AgentDock::AgentDock() {
 	changes_detail->set_h_size_flags(Control::SIZE_EXPAND_FILL);
 	changes_detail->set_clip_text(true);
 	changes_detail->set_text_overrun_behavior(TextServer::OVERRUN_TRIM_ELLIPSIS);
-	changes_detail->add_theme_font_size_override("font_size", 10);
+	changes_detail->add_theme_font_size_override("font_size", 12);
 	changes_detail->add_theme_color_override("font_color", kAgentMuted);
 	changes_row->add_child(changes_detail);
 
@@ -6081,7 +6136,7 @@ AgentDock::AgentDock() {
 	changes_review->set_text(TTR("View Changes"));
 	changes_review->set_flat(true);
 	changes_review->set_focus_mode(Control::FOCUS_ALL);
-	changes_review->add_theme_font_size_override("font_size", 10);
+	changes_review->add_theme_font_size_override("font_size", 12);
 	changes_review->add_theme_color_override("font_color", Color(0.58f, 0.78f, 1.0f));
 	changes_review->set_tooltip_text(TTR("Locate the changed files in the editor"));
 	changes_review->connect("pressed", callable_mp(this, &AgentDock::_review_changes_in_editor));
@@ -6092,7 +6147,7 @@ AgentDock::AgentDock() {
 	changes_revert->set_text(TTR("Revert All"));
 	changes_revert->set_flat(true);
 	changes_revert->set_focus_mode(Control::FOCUS_ALL);
-	changes_revert->add_theme_font_size_override("font_size", 10);
+	changes_revert->add_theme_font_size_override("font_size", 12);
 	changes_revert->add_theme_color_override("font_color", kAgentRed);
 	changes_revert->set_tooltip_text(TTR("Restore files written in this chat to their pre-write state; files changed afterward are skipped"));
 	changes_revert->connect("pressed", callable_mp(this, &AgentDock::_revert_changes));
@@ -6103,7 +6158,7 @@ AgentDock::AgentDock() {
 	changes_keep->set_text(TTR("Keep All"));
 	changes_keep->set_flat(true);
 	changes_keep->set_focus_mode(Control::FOCUS_ALL);
-	changes_keep->add_theme_font_size_override("font_size", 10);
+	changes_keep->add_theme_font_size_override("font_size", 12);
 	changes_keep->add_theme_color_override("font_color", Color(0.56f, 0.84f, 0.60f));
 	changes_keep->set_tooltip_text(TTR("Confirm this round of changes is kept; you can still review them later"));
 	changes_keep->connect("pressed", callable_mp(this, &AgentDock::_acknowledge_changes));
@@ -6128,7 +6183,7 @@ AgentDock::AgentDock() {
 
 	Label *pending_caption = memnew(Label);
 	pending_caption->set_text(TTR("Pending Review"));
-	pending_caption->add_theme_font_size_override("font_size", 10);
+	pending_caption->add_theme_font_size_override("font_size", 12);
 	pending_caption->add_theme_color_override("font_color", kAgentAmber);
 	pending_row->add_child(pending_caption);
 
@@ -6137,7 +6192,7 @@ AgentDock::AgentDock() {
 	pending_label->set_text(TTR("1 patch pending review"));
 	pending_label->set_h_size_flags(Control::SIZE_EXPAND_FILL);
 	pending_label->set_text_overrun_behavior(TextServer::OVERRUN_TRIM_ELLIPSIS);
-	pending_label->add_theme_font_size_override("font_size", 10);
+	pending_label->add_theme_font_size_override("font_size", 12);
 	pending_label->add_theme_color_override("font_color", kAgentText);
 	pending_row->add_child(pending_label);
 
@@ -6146,7 +6201,7 @@ AgentDock::AgentDock() {
 	pending_revert->set_text(TTR("Revert All"));
 	pending_revert->set_flat(true);
 	pending_revert->set_focus_mode(Control::FOCUS_ALL);
-	pending_revert->add_theme_font_size_override("font_size", 10);
+	pending_revert->add_theme_font_size_override("font_size", 12);
 	pending_revert->add_theme_color_override("font_color", kAgentRed);
 	pending_revert->set_tooltip_text(TTR("Reject the current patch without writing to disk"));
 	pending_revert->connect("pressed", callable_mp(this, &AgentDock::_reject_diff));
@@ -6157,7 +6212,7 @@ AgentDock::AgentDock() {
 	pending_keep->set_text(TTR("Keep All"));
 	pending_keep->set_flat(true);
 	pending_keep->set_focus_mode(Control::FOCUS_ALL);
-	pending_keep->add_theme_font_size_override("font_size", 10);
+	pending_keep->add_theme_font_size_override("font_size", 12);
 	pending_keep->add_theme_color_override("font_color", Color(0.56f, 0.84f, 0.60f));
 	pending_keep->set_tooltip_text(TTR("Accept the current patch and write it to disk"));
 	pending_keep->connect("pressed", callable_mp(this, &AgentDock::_accept_diff));
@@ -6182,7 +6237,7 @@ AgentDock::AgentDock() {
 
 	Label *team_strip_dot = memnew(Label);
 	team_strip_dot->set_text(String::utf8("◆"));
-	team_strip_dot->add_theme_font_size_override("font_size", 9);
+	team_strip_dot->add_theme_font_size_override("font_size", 12);
 	team_strip_dot->add_theme_color_override("font_color", Color(0.68f, 0.62f, 1.0f));
 	team_strip_row->add_child(team_strip_dot);
 
@@ -6191,7 +6246,7 @@ AgentDock::AgentDock() {
 	chat_team_strip_label->set_h_size_flags(Control::SIZE_EXPAND_FILL);
 	chat_team_strip_label->set_clip_text(true);
 	chat_team_strip_label->set_text_overrun_behavior(TextServer::OVERRUN_TRIM_ELLIPSIS);
-	chat_team_strip_label->add_theme_font_size_override("font_size", 10);
+	chat_team_strip_label->add_theme_font_size_override("font_size", 12);
 	chat_team_strip_label->add_theme_color_override("font_color", Color(0.82f, 0.78f, 1.0f));
 	team_strip_row->add_child(chat_team_strip_label);
 
@@ -6200,7 +6255,7 @@ AgentDock::AgentDock() {
 	team_strip_open->set_text(TTR("Workbench >"));
 	team_strip_open->set_flat(true);
 	team_strip_open->set_focus_mode(Control::FOCUS_ALL);
-	team_strip_open->add_theme_font_size_override("font_size", 10);
+	team_strip_open->add_theme_font_size_override("font_size", 12);
 	team_strip_open->add_theme_color_override("font_color", Color(0.72f, 0.66f, 1.0f));
 	team_strip_open->connect("pressed", callable_mp(this, &AgentDock::_open_workbench));
 	team_strip_row->add_child(team_strip_open);
@@ -6235,7 +6290,7 @@ AgentDock::AgentDock() {
 	chat_jump_latest->set_text(String::utf8("Jump to latest"));
 	chat_jump_latest->set_focus_mode(Control::FOCUS_ALL);
 	chat_jump_latest->set_tooltip_text(String::utf8("Scroll the transcript to the newest message"));
-	chat_jump_latest->add_theme_font_size_override("font_size", 10);
+	chat_jump_latest->add_theme_font_size_override("font_size", 12);
 	chat_jump_latest->add_theme_color_override("font_color", kAgentMuted);
 	chat_jump_latest->add_theme_color_override("font_hover_color", kAgentText);
 	chat_jump_latest->add_theme_style_override("normal", _agent_stylebox(Color(0, 0, 0, 0), kAgentBorder, 0, 8, 1));
@@ -6258,7 +6313,7 @@ AgentDock::AgentDock() {
 	chat_input->set_custom_minimum_size(Size2(0, 52));
 	chat_input->set_fit_content_height_enabled(true);
 	chat_input->set_line_wrapping_mode(TextEdit::LINE_WRAPPING_BOUNDARY);
-	chat_input->add_theme_font_size_override("font_size", 14);
+	chat_input->add_theme_font_size_override("font_size", 15);
 	Ref<StyleBoxEmpty> composer_input_style;
 	composer_input_style.instantiate();
 	composer_input_style->set_content_margin(SIDE_LEFT, 6);
@@ -6290,7 +6345,7 @@ AgentDock::AgentDock() {
 	chat_plan_chip->set_tooltip_text(TTR("Plan mode is on - click to turn off (/plan off)"));
 	chat_plan_chip->set_focus_mode(Control::FOCUS_ALL);
 	chat_plan_chip->set_custom_minimum_size(Size2(0, 22));
-	chat_plan_chip->add_theme_font_size_override("font_size", 12);
+	chat_plan_chip->add_theme_font_size_override("font_size", 14);
 	chat_plan_chip->add_theme_color_override("font_color", Color(0.98f, 0.80f, 0.42f));
 	chat_plan_chip->add_theme_color_override("font_hover_color", Color(1.0f, 0.90f, 0.64f));
 	Ref<StyleBoxFlat> plan_normal = _agent_stylebox(Color(0.36f, 0.26f, 0.09f, 0.55f), Color(0.76f, 0.55f, 0.22f, 0.60f), 999, 8, 1);
@@ -6313,7 +6368,7 @@ AgentDock::AgentDock() {
 	chat_view_button->set_tooltip_text(TTR("Transcript detail. Click to cycle: Compact, Standard, Detailed, Verbose. Verbose shows thinking and every tool step."));
 	chat_view_button->set_focus_mode(Control::FOCUS_ALL);
 	chat_view_button->set_custom_minimum_size(Size2(0, 22));
-	chat_view_button->add_theme_font_size_override("font_size", 10);
+	chat_view_button->add_theme_font_size_override("font_size", 12);
 	chat_view_button->add_theme_color_override("font_color", kAgentMuted);
 	chat_view_button->add_theme_color_override("font_hover_color", kAgentText);
 	chat_view_button->add_theme_color_override("font_pressed_color", kAgentText);
@@ -6337,7 +6392,7 @@ AgentDock::AgentDock() {
 	chat_jobs_button->set_flat(true);
 	chat_jobs_button->set_focus_mode(Control::FOCUS_ALL);
 	chat_jobs_button->set_custom_minimum_size(Size2(0, 22));
-	chat_jobs_button->add_theme_font_size_override("font_size", 11);
+	chat_jobs_button->add_theme_font_size_override("font_size", 13);
 	chat_jobs_button->add_theme_color_override("font_color", Color(0.62f, 0.80f, 1.0f));
 	chat_jobs_button->add_theme_color_override("font_hover_color", Color(0.78f, 0.89f, 1.0f));
 	chat_jobs_button->set_tooltip_text(TTR("Background work in this conversation"));
@@ -6349,7 +6404,7 @@ AgentDock::AgentDock() {
 	game_context_attach->set_button_icon(Ref<Texture2D>());
 	game_context_attach->set_custom_minimum_size(Size2(28, 28));
 	game_context_attach->set_flat(true);
-	game_context_attach->add_theme_font_size_override("font_size", 15);
+	game_context_attach->add_theme_font_size_override("font_size", 16);
 	game_context_attach->set_tooltip_text(TTR("Attach the current scene, selected node, and script to the input"));
 	game_context_attach->reparent(composer_toolbar);
 
@@ -6360,7 +6415,7 @@ AgentDock::AgentDock() {
 	action_menu->set_focus_mode(Control::FOCUS_ALL);
 	action_menu->set_tooltip_text(TTR("Insert a common action; you can still edit it before sending"));
 	action_menu->set_custom_minimum_size(Size2(28, 28));
-	action_menu->add_theme_font_size_override("font_size", 17);
+	action_menu->add_theme_font_size_override("font_size", 18);
 	PopupMenu *action_popup = action_menu->get_popup();
 	const String action_titles[] = { "Scene Diagnosis", "Fix Script", "Generate Gameplay", "Run Playtest", "Asset Check", "Export Build" };
 	const String action_tooltips[] = {
@@ -6385,7 +6440,7 @@ AgentDock::AgentDock() {
 	tier_button->set_focus_mode(Control::FOCUS_ALL);
 	tier_button->set_tooltip_text(TTR("Current agent permission; click to switch. Reads run automatically; writes follow the selected policy."));
 	tier_button->set_custom_minimum_size(Size2(0, 28));
-	tier_button->add_theme_font_size_override("font_size", 11);
+	tier_button->add_theme_font_size_override("font_size", 13);
 	tier_button->add_theme_color_override("font_color", Color(0.80f, 0.82f, 0.86f));
 	PopupMenu *tier_popup = tier_button->get_popup();
 	tier_popup->set_name("AgentTierPopup");
@@ -6417,7 +6472,7 @@ AgentDock::AgentDock() {
 	chat_model_button->set_custom_minimum_size(Size2(170, 28));
 	chat_model_button->set_v_size_flags(Control::SIZE_SHRINK_CENTER);
 	chat_model_button->set_clip_text(true);
-	chat_model_button->add_theme_font_size_override("font_size", 12);
+	chat_model_button->add_theme_font_size_override("font_size", 14);
 	Ref<StyleBoxFlat> model_chip_normal = _agent_stylebox(Color(0, 0, 0, 0), Color(0, 0, 0, 0), 14, 0, 0);
 	model_chip_normal->set_corner_radius_all(14);
 	model_chip_normal->set_content_margin(SIDE_LEFT, 8);
@@ -6462,7 +6517,7 @@ AgentDock::AgentDock() {
 	chat_model_chip_name->set_text_overrun_behavior(TextServer::OVERRUN_TRIM_ELLIPSIS);
 	chat_model_chip_name->set_mouse_filter(Control::MOUSE_FILTER_IGNORE);
 	chat_model_chip_name->set_vertical_alignment(VERTICAL_ALIGNMENT_CENTER);
-	chat_model_chip_name->add_theme_font_size_override("font_size", 12);
+	chat_model_chip_name->add_theme_font_size_override("font_size", 14);
 	chat_model_chip_name->add_theme_color_override("font_color", Color(0.82f, 0.85f, 0.90f));
 	model_chip_line->add_child(chat_model_chip_name);
 
@@ -6473,7 +6528,7 @@ AgentDock::AgentDock() {
 	chat_model_chip_effort->set_vertical_alignment(VERTICAL_ALIGNMENT_CENTER);
 	chat_model_chip_effort->set_h_size_flags(Control::SIZE_SHRINK_END);
 	chat_model_chip_effort->set_v_size_flags(Control::SIZE_SHRINK_CENTER);
-	chat_model_chip_effort->add_theme_font_size_override("font_size", 10);
+	chat_model_chip_effort->add_theme_font_size_override("font_size", 12);
 	chat_model_chip_effort->add_theme_color_override("font_color", Color(0.55f, 0.59f, 0.66f));
 	model_chip_line->add_child(chat_model_chip_effort);
 
@@ -6481,7 +6536,7 @@ AgentDock::AgentDock() {
 	model_chip_chevron->set_text(String::utf8("⌄"));
 	model_chip_chevron->set_vertical_alignment(VERTICAL_ALIGNMENT_CENTER);
 	model_chip_chevron->set_mouse_filter(Control::MOUSE_FILTER_IGNORE);
-	model_chip_chevron->add_theme_font_size_override("font_size", 10);
+	model_chip_chevron->add_theme_font_size_override("font_size", 12);
 	model_chip_chevron->add_theme_color_override("font_color", Color(0.55f, 0.59f, 0.66f));
 	model_chip_line->add_child(model_chip_chevron);
 
@@ -6494,7 +6549,7 @@ AgentDock::AgentDock() {
 	chat_cancel->set_focus_mode(Control::FOCUS_ALL);
 	chat_cancel->set_tooltip_text(TTR("Stop this run"));
 	chat_cancel->set_custom_minimum_size(Size2(34, 34));
-	chat_cancel->add_theme_font_size_override("font_size", 12);
+	chat_cancel->add_theme_font_size_override("font_size", 14);
 	chat_cancel->connect("pressed", callable_mp(this, &AgentDock::_cancel_chat));
 	chat_cancel->set_visible(false);
 	composer_toolbar->add_child(chat_cancel);
@@ -6538,7 +6593,7 @@ AgentDock::AgentDock() {
 	chat_send->add_theme_color_override("font_hover_color", Color(1, 1, 1));
 	chat_send->add_theme_color_override("font_pressed_color", Color(1, 1, 1));
 	chat_send->add_theme_color_override("font_disabled_color", Color(0.55f, 0.58f, 0.64f));
-	chat_send->add_theme_font_size_override("font_size", 18);
+	chat_send->add_theme_font_size_override("font_size", 19);
 	chat_send->set_custom_minimum_size(Size2(34, 34));
 
 	// The stop disc mirrors the send disc in size and shape; only the hue says
@@ -6579,7 +6634,7 @@ AgentDock::AgentDock() {
 	composer_hint->set_name("ComposerHint");
 	composer_hint->set_text(TTR("Enter to send | Shift+Enter for a new line"));
 	composer_hint->set_horizontal_alignment(HORIZONTAL_ALIGNMENT_RIGHT);
-	composer_hint->add_theme_font_size_override("font_size", 10);
+	composer_hint->add_theme_font_size_override("font_size", 12);
 	composer_hint->add_theme_color_override("font_color", kAgentMuted);
 	// DSH keeps the composer to one card. The hint remains in the tree for
 	// keyboard discoverability and probes, but it does not add a second row.
@@ -6608,7 +6663,7 @@ AgentDock::AgentDock() {
 	chat_status->set_autowrap_mode(TextServer::AUTOWRAP_OFF);
 	chat_status->set_clip_text(true);
 	chat_status->set_text_overrun_behavior(TextServer::OVERRUN_TRIM_ELLIPSIS);
-	chat_status->add_theme_font_size_override("font_size", 10);
+	chat_status->add_theme_font_size_override("font_size", 12);
 
 	chat_status_meta = memnew(Label);
 	chat_status_meta->set_name("ChatStatusMeta");
@@ -6617,7 +6672,7 @@ AgentDock::AgentDock() {
 	chat_status_meta->set_custom_minimum_size(Size2(150, 0));
 	chat_status_meta->set_clip_text(true);
 	chat_status_meta->set_text_overrun_behavior(TextServer::OVERRUN_TRIM_ELLIPSIS);
-	chat_status_meta->add_theme_font_size_override("font_size", 9);
+	chat_status_meta->add_theme_font_size_override("font_size", 12);
 	chat_status_meta->add_theme_color_override("font_color", kAgentMuted);
 	status_row->add_child(chat_status_meta);
 
@@ -6626,7 +6681,7 @@ AgentDock::AgentDock() {
 	view_output->set_text(TTR("View Output"));
 	view_output->set_flat(true);
 	view_output->set_focus_mode(Control::FOCUS_ALL);
-	view_output->add_theme_font_size_override("font_size", 9);
+	view_output->add_theme_font_size_override("font_size", 12);
 	view_output->add_theme_color_override("font_color", kAgentMuted);
 	view_output->add_theme_color_override("font_hover_color", kAgentText);
 	view_output->add_theme_color_override("font_pressed_color", kAgentText);
@@ -6659,7 +6714,7 @@ AgentDock::AgentDock() {
 	Label *team_title = memnew(Label);
 	team_title->set_name("PageTitle_Team");
 	team_title->set_text(TTR("Team Workbench"));
-	team_title->add_theme_font_size_override("font_size", 16);
+	team_title->add_theme_font_size_override("font_size", 17);
 	team_title->add_theme_color_override("font_color", kAgentText);
 	team_hero_box->add_child(team_title);
 
@@ -6667,7 +6722,7 @@ AgentDock::AgentDock() {
 	team_subtitle->set_name("PageSubtitle_Team");
 	team_subtitle->set_text(TTR("Lead orchestrates | members have separate contexts | every write is approved"));
 	team_subtitle->set_autowrap_mode(TextServer::AUTOWRAP_WORD_SMART);
-	team_subtitle->add_theme_font_size_override("font_size", 11);
+	team_subtitle->add_theme_font_size_override("font_size", 13);
 	team_subtitle->add_theme_color_override("font_color", kAgentMuted);
 	team_hero_box->add_child(team_subtitle);
 
@@ -6675,14 +6730,14 @@ AgentDock::AgentDock() {
 	agents_status->set_name("AgentsStatus");
 	agents_status->set_text(TTR("Team is not ready yet."));
 	agents_status->set_autowrap_mode(TextServer::AUTOWRAP_WORD_SMART);
-	agents_status->add_theme_font_size_override("font_size", 11);
+	agents_status->add_theme_font_size_override("font_size", 13);
 	agents_status->add_theme_color_override("font_color", Color(0.82f, 0.90f, 1.0f));
 	team_hero_box->add_child(agents_status);
 
 	agents_roster = memnew(Label);
 	agents_roster->set_name("AgentsRoster");
 	agents_roster->set_autowrap_mode(TextServer::AUTOWRAP_WORD_SMART);
-	agents_roster->add_theme_font_size_override("font_size", 11);
+	agents_roster->add_theme_font_size_override("font_size", 13);
 	agents_roster->add_theme_color_override("font_color", kAgentMuted);
 	team_hero_box->add_child(agents_roster);
 
@@ -6742,7 +6797,7 @@ AgentDock::AgentDock() {
 	team_approval_status = memnew(Label);
 	team_approval_status->set_name("TeamApprovalStatus");
 	team_approval_status->set_autowrap_mode(TextServer::AUTOWRAP_WORD_SMART);
-	team_approval_status->add_theme_font_size_override("font_size", 11);
+	team_approval_status->add_theme_font_size_override("font_size", 13);
 	team_approval_status->add_theme_color_override("font_color", Color(1.0f, 0.72f, 0.32f));
 	team_approval_bar->add_child(team_approval_status);
 
@@ -6835,7 +6890,7 @@ AgentDock::AgentDock() {
 	approval_tray_status->set_name("ApprovalsStatus");
 	approval_tray_status->set_text(TTR("No calls waiting for approval."));
 	approval_tray_status->set_autowrap_mode(TextServer::AUTOWRAP_WORD_SMART);
-	approval_tray_status->add_theme_font_size_override("font_size", 12);
+	approval_tray_status->add_theme_font_size_override("font_size", 14);
 	approval_tray_status->set_modulate(Color(1, 1, 1, 0.76f));
 	approvals_tab->add_child(approval_tray_status);
 
@@ -6894,7 +6949,7 @@ AgentDock::AgentDock() {
 	resources_status->set_name("ResourcesStatus");
 	resources_status->set_text(TTR("This chat has not touched any files yet."));
 	resources_status->set_autowrap_mode(TextServer::AUTOWRAP_WORD_SMART);
-	resources_status->add_theme_font_size_override("font_size", 12);
+	resources_status->add_theme_font_size_override("font_size", 14);
 	resources_status->set_modulate(Color(1, 1, 1, 0.75f));
 	resources_tab->add_child(resources_status);
 
@@ -6921,7 +6976,7 @@ AgentDock::AgentDock() {
 	task_status->set_name("TaskStatus");
 	task_status->set_text(TTR("No task plan yet."));
 	task_status->set_autowrap_mode(TextServer::AUTOWRAP_WORD_SMART);
-	task_status->add_theme_font_size_override("font_size", 12);
+	task_status->add_theme_font_size_override("font_size", 14);
 	task_status->set_modulate(Color(1, 1, 1, 0.75f));
 	tasks_tab->add_child(task_status);
 
@@ -6974,7 +7029,7 @@ AgentDock::AgentDock() {
 	problems_status = memnew(Label);
 	problems_status->set_name("ProblemsStatus");
 	problems_status->set_text(String::utf8("—"));
-	problems_status->add_theme_font_size_override("font_size", 12);
+	problems_status->add_theme_font_size_override("font_size", 14);
 	problems_status->set_modulate(Color(1, 1, 1, 0.75f));
 	problems_row->add_child(problems_status);
 
@@ -7024,7 +7079,7 @@ AgentDock::AgentDock() {
 	review_banner_title = memnew(Label);
 	review_banner_title->set_name("ReviewBannerTitle");
 	review_banner_title->set_text(TTR("Changes in this chat"));
-	review_banner_title->add_theme_font_size_override("font_size", 12);
+	review_banner_title->add_theme_font_size_override("font_size", 14);
 	review_banner_title->add_theme_color_override("font_color", Color(1.0f, 0.84f, 0.45f));
 	review_banner_box->add_child(review_banner_title);
 
@@ -7032,14 +7087,14 @@ AgentDock::AgentDock() {
 	review_status->set_name("ReviewStatus");
 	review_status->set_text(TTR("No files have been written in this chat yet."));
 	review_status->set_autowrap_mode(TextServer::AUTOWRAP_WORD_SMART);
-	review_status->add_theme_font_size_override("font_size", 10);
+	review_status->add_theme_font_size_override("font_size", 12);
 	review_status->add_theme_color_override("font_color", kAgentMuted);
 	review_banner_box->add_child(review_status);
 
 	Label *review_files_title = memnew(Label);
 	review_files_title->set_name("ReviewFileBarTitle");
 	review_files_title->set_text(TTR("Changed Files"));
-	review_files_title->add_theme_font_size_override("font_size", 10);
+	review_files_title->add_theme_font_size_override("font_size", 12);
 	review_files_title->add_theme_color_override("font_color", kAgentMuted);
 	diff_tab->add_child(review_files_title);
 
@@ -7090,7 +7145,7 @@ AgentDock::AgentDock() {
 	review_selected->set_text(TTR("Select a file to show its path"));
 	review_selected->set_autowrap_mode(TextServer::AUTOWRAP_WORD_SMART);
 	review_selected->set_custom_minimum_size(Size2(0, 34));
-	review_selected->add_theme_font_size_override("font_size", 10);
+	review_selected->add_theme_font_size_override("font_size", 12);
 	review_selected->add_theme_color_override("font_color", kAgentMuted);
 	review_left->add_child(review_selected);
 
@@ -7104,7 +7159,7 @@ AgentDock::AgentDock() {
 	review_diff_hint->set_name("ReviewDiffHint");
 	review_diff_hint->set_text(TTR("Select a file above to see the real diff; changes are staged and only written to project files after you apply them."));
 	review_diff_hint->set_autowrap_mode(TextServer::AUTOWRAP_WORD_SMART);
-	review_diff_hint->add_theme_font_size_override("font_size", 10);
+	review_diff_hint->add_theme_font_size_override("font_size", 12);
 	review_diff_hint->add_theme_color_override("font_color", kAgentMuted);
 	review_right->add_child(review_diff_hint);
 
@@ -7113,7 +7168,7 @@ AgentDock::AgentDock() {
 	manual_toggle_button->set_text(TTR("Manual Patch (down)"));
 	manual_toggle_button->set_flat(true);
 	manual_toggle_button->set_focus_mode(Control::FOCUS_ALL);
-	manual_toggle_button->add_theme_font_size_override("font_size", 10);
+	manual_toggle_button->add_theme_font_size_override("font_size", 12);
 	manual_toggle_button->set_tooltip_text(TTR("Paste a patch to preview, then accept or reject it"));
 	review_right->add_child(manual_toggle_button);
 	this->review_manual_toggle = manual_toggle_button;
@@ -7160,7 +7215,7 @@ AgentDock::AgentDock() {
 	diff_status = memnew(Label);
 	diff_status->set_name("DiffStatus");
 	diff_status->set_text(String::utf8("—"));
-	diff_status->add_theme_font_size_override("font_size", 12);
+	diff_status->add_theme_font_size_override("font_size", 14);
 	diff_status->set_modulate(Color(1, 1, 1, 0.75f));
 	diff_row->add_child(diff_status);
 
@@ -7179,7 +7234,7 @@ AgentDock::AgentDock() {
 	review_meta->set_name("ReviewMeta");
 	review_meta->set_text(TTR("Changes are staged; they are written to project files only after Apply. Revert discards the staging."));
 	review_meta->set_autowrap_mode(TextServer::AUTOWRAP_WORD_SMART);
-	review_meta->add_theme_font_size_override("font_size", 10);
+	review_meta->add_theme_font_size_override("font_size", 12);
 	review_meta->add_theme_color_override("font_color", kAgentMuted);
 	review_right->add_child(review_meta);
 
@@ -7255,7 +7310,7 @@ AgentDock::AgentDock() {
 	workbench_back->set_flat(true);
 	workbench_back->set_focus_mode(Control::FOCUS_ALL);
 	workbench_back->set_custom_minimum_size(Size2(56, 0));
-	workbench_back->add_theme_font_size_override("font_size", 11);
+	workbench_back->add_theme_font_size_override("font_size", 13);
 	workbench_back->set_tooltip_text(TTR("Return to the chat and keep the input draft"));
 	workbench_back->connect("pressed", callable_mp(this, &AgentDock::_close_workbench));
 	workbench_head_row->add_child(workbench_back);
@@ -7273,7 +7328,7 @@ AgentDock::AgentDock() {
 	Label *workbench_title = memnew(Label);
 	workbench_title->set_name("WorkbenchTitle");
 	workbench_title->set_text(TTR("Team"));
-	workbench_title->add_theme_font_size_override("font_size", 16);
+	workbench_title->add_theme_font_size_override("font_size", 17);
 	workbench_title->add_theme_color_override("font_color", kAgentText);
 	workbench_title_line->add_child(workbench_title);
 
@@ -7283,7 +7338,7 @@ AgentDock::AgentDock() {
 	workbench_head_badge->set_clip_text(true);
 	workbench_head_badge->set_text_overrun_behavior(TextServer::OVERRUN_TRIM_ELLIPSIS);
 	workbench_head_badge->set_h_size_flags(Control::SIZE_EXPAND_FILL);
-	workbench_head_badge->add_theme_font_size_override("font_size", 10);
+	workbench_head_badge->add_theme_font_size_override("font_size", 12);
 	workbench_head_badge->add_theme_color_override("font_color", kAgentMuted);
 	workbench_title_line->add_child(workbench_head_badge);
 
@@ -7292,7 +7347,7 @@ AgentDock::AgentDock() {
 	workbench_subtitle->set_text(TTR("Team, task, and activity form one vertical work line."));
 	workbench_subtitle->set_clip_text(true);
 	workbench_subtitle->set_text_overrun_behavior(TextServer::OVERRUN_TRIM_ELLIPSIS);
-	workbench_subtitle->add_theme_font_size_override("font_size", 10);
+	workbench_subtitle->add_theme_font_size_override("font_size", 12);
 	workbench_subtitle->add_theme_color_override("font_color", kAgentMuted);
 	workbench_title_box->add_child(workbench_subtitle);
 
@@ -7300,7 +7355,7 @@ AgentDock::AgentDock() {
 	workbench_auto_resume->set_name("WorkbenchAutoResume");
 	workbench_auto_resume->set_text(TTR("Auto-resume"));
 	workbench_auto_resume->set_focus_mode(Control::FOCUS_ALL);
-	workbench_auto_resume->add_theme_font_size_override("font_size", 10);
+	workbench_auto_resume->add_theme_font_size_override("font_size", 12);
 	workbench_auto_resume->set_tooltip_text(TTR("Automatically resume queued team tasks after a restart"));
 	workbench_auto_resume->connect("toggled", callable_mp(this, &AgentDock::_on_workbench_auto_resume_toggled));
 	workbench_head_row->add_child(workbench_auto_resume);
@@ -7330,7 +7385,7 @@ AgentDock::AgentDock() {
 	workbench_scope_hint->set_text(TTR("Team, tasks, and activity form one vertical work line | state comes from the current chat"));
 	workbench_scope_hint->set_clip_text(true);
 	workbench_scope_hint->set_text_overrun_behavior(TextServer::OVERRUN_TRIM_ELLIPSIS);
-	workbench_scope_hint->add_theme_font_size_override("font_size", 10);
+	workbench_scope_hint->add_theme_font_size_override("font_size", 12);
 	workbench_scope_hint->add_theme_color_override("font_color", kAgentMuted);
 	workbench_scope->add_child(workbench_scope_hint);
 
@@ -7366,7 +7421,7 @@ AgentDock::AgentDock() {
 			status->set_custom_minimum_size(Size2(96, 0));
 			status->set_h_size_flags(Control::SIZE_SHRINK_END);
 		}
-		status->add_theme_font_size_override("font_size", 10);
+		status->add_theme_font_size_override("font_size", 12);
 		status->add_theme_color_override("font_color", kAgentMuted);
 		p_parent->add_child(status);
 		return status;
@@ -7377,7 +7432,7 @@ AgentDock::AgentDock() {
 		action->set_text(p_action_text);
 		action->set_flat(true);
 		action->set_focus_mode(Control::FOCUS_ALL);
-		action->add_theme_font_size_override("font_size", 10);
+		action->add_theme_font_size_override("font_size", 12);
 		action->add_theme_color_override("font_color", kAgentMuted);
 		p_parent->add_child(action);
 		return action;
@@ -7402,7 +7457,7 @@ AgentDock::AgentDock() {
 		title->set_name(p_name + "Title");
 		title->set_text(p_title);
 		title->set_h_size_flags(Control::SIZE_EXPAND_FILL);
-		title->add_theme_font_size_override("font_size", 14);
+		title->add_theme_font_size_override("font_size", 15);
 		title->add_theme_color_override("font_color", kAgentText);
 		card_head->add_child(title);
 		if (r_title != nullptr) {
@@ -7419,7 +7474,7 @@ AgentDock::AgentDock() {
 		log->set_selection_enabled(true);
 		log->set_fit_content(true);
 		log->set_custom_minimum_size(Size2(0, p_min_height));
-		log->add_theme_font_size_override("normal_font_size", 11);
+		log->add_theme_font_size_override("normal_font_size", 13);
 		log->add_theme_color_override("default_color", kAgentText);
 		card_box->add_child(log);
 		*r_log = log;
@@ -7448,7 +7503,7 @@ AgentDock::AgentDock() {
 
 		Label *title = memnew(Label);
 		title->set_text(p_title);
-		title->add_theme_font_size_override("font_size", 13);
+		title->add_theme_font_size_override("font_size", 15);
 		title->add_theme_color_override("font_color", kAgentText);
 		head->add_child(title);
 
@@ -7462,7 +7517,7 @@ AgentDock::AgentDock() {
 		log->set_selection_enabled(true);
 		log->set_fit_content(true);
 		log->set_custom_minimum_size(Size2(0, 0));
-		log->add_theme_font_size_override("normal_font_size", 10);
+		log->add_theme_font_size_override("normal_font_size", 12);
 		log->add_theme_color_override("default_color", kAgentMuted);
 		log->set_visible(false);
 		section->add_child(log);
@@ -7497,7 +7552,7 @@ AgentDock::AgentDock() {
 	workbench_task_steps->set_text(TTR("Steps"));
 	workbench_task_steps->set_flat(true);
 	workbench_task_steps->set_focus_mode(Control::FOCUS_ALL);
-	workbench_task_steps->add_theme_font_size_override("font_size", 10);
+	workbench_task_steps->add_theme_font_size_override("font_size", 12);
 	workbench_task_steps->add_theme_color_override("font_color", kAgentMuted);
 	workbench_task_steps->set_tooltip_text(TTR("Expand or collapse all steps"));
 	workbench_task_steps->connect("pressed", callable_mp(this, &AgentDock::_toggle_workbench_task_steps));
@@ -7535,7 +7590,7 @@ AgentDock::AgentDock() {
 	workbench_next_title->set_name("WorkbenchNextTitle");
 	workbench_next_title->set_text(TTR("Next Step"));
 	workbench_next_title->set_v_size_flags(Control::SIZE_SHRINK_CENTER);
-	workbench_next_title->add_theme_font_size_override("font_size", 12);
+	workbench_next_title->add_theme_font_size_override("font_size", 14);
 	workbench_next_title->add_theme_color_override("font_color", kAgentText);
 	workbench_next_box->add_child(workbench_next_title);
 
@@ -7546,7 +7601,7 @@ AgentDock::AgentDock() {
 	workbench_next_log->set_h_size_flags(Control::SIZE_EXPAND_FILL);
 	workbench_next_log->set_v_size_flags(Control::SIZE_SHRINK_CENTER);
 	workbench_next_log->set_custom_minimum_size(Size2(0, 28));
-	workbench_next_log->add_theme_font_size_override("normal_font_size", 11);
+	workbench_next_log->add_theme_font_size_override("normal_font_size", 13);
 	workbench_next_log->add_theme_color_override("default_color", kAgentText);
 	workbench_next_box->add_child(workbench_next_log);
 
@@ -7555,7 +7610,7 @@ AgentDock::AgentDock() {
 	workbench_next_action->set_text(TTR("Run"));
 	workbench_next_action->set_focus_mode(Control::FOCUS_ALL);
 	workbench_next_action->set_v_size_flags(Control::SIZE_SHRINK_CENTER);
-	workbench_next_action->add_theme_font_size_override("font_size", 10);
+	workbench_next_action->add_theme_font_size_override("font_size", 12);
 	workbench_next_action->set_tooltip_text(TTR("Send this suggestion now and start executing"));
 	workbench_next_action->connect("pressed", callable_mp(this, &AgentDock::_use_workbench_next_step));
 	workbench_next_box->add_child(workbench_next_action);
@@ -7591,7 +7646,7 @@ AgentDock::AgentDock() {
 	workbench_footer_hint->set_h_size_flags(Control::SIZE_EXPAND_FILL);
 	workbench_footer_hint->set_clip_text(true);
 	workbench_footer_hint->set_text_overrun_behavior(TextServer::OVERRUN_TRIM_ELLIPSIS);
-	workbench_footer_hint->add_theme_font_size_override("font_size", 10);
+	workbench_footer_hint->add_theme_font_size_override("font_size", 12);
 	workbench_footer_hint->add_theme_color_override("font_color", kAgentMuted);
 	workbench_footer_row->add_child(workbench_footer_hint);
 
@@ -7599,7 +7654,7 @@ AgentDock::AgentDock() {
 	workbench_chat->set_name("WorkbenchOpenChat");
 	workbench_chat->set_text(TTR("Back to Chat and Add a Goal"));
 	workbench_chat->set_focus_mode(Control::FOCUS_ALL);
-	workbench_chat->add_theme_font_size_override("font_size", 10);
+	workbench_chat->add_theme_font_size_override("font_size", 12);
 	workbench_chat->connect("pressed", callable_mp(this, &AgentDock::_close_workbench));
 	workbench_footer_row->add_child(workbench_chat);
 
@@ -7624,7 +7679,7 @@ AgentDock::AgentDock() {
 	workbench_row_details_text->set_name("WorkbenchRowDetailsText");
 	workbench_row_details_text->set_selection_enabled(true);
 	workbench_row_details_text->set_custom_minimum_size(Size2(420, 240));
-	workbench_row_details_text->add_theme_font_size_override("normal_font_size", 12);
+	workbench_row_details_text->add_theme_font_size_override("normal_font_size", 14);
 	workbench_row_details_text->add_theme_color_override("default_color", kAgentText);
 	workbench_row_details->add_child(workbench_row_details_text);
 
@@ -7680,21 +7735,21 @@ AgentDock::AgentDock() {
 	Label *mcp_hint = memnew(Label);
 	mcp_hint->set_text(TTR("MCP servers come from .agent/mcp.json in this project, or user://agent_mcp.json as a fallback. Edit the JSON here; Save & Reload validates it before writing and restarting the servers."));
 	mcp_hint->set_autowrap_mode(TextServer::AUTOWRAP_WORD_SMART);
-	mcp_hint->add_theme_font_size_override("font_size", 12);
+	mcp_hint->add_theme_font_size_override("font_size", 14);
 	mcp_hint->add_theme_color_override("font_color", kAgentMuted);
 	mcp_box->add_child(mcp_hint);
 
 	mcp_config_path_label = memnew(Label);
 	mcp_config_path_label->set_name("McpConfigPath");
 	mcp_config_path_label->set_autowrap_mode(TextServer::AUTOWRAP_ARBITRARY);
-	mcp_config_path_label->add_theme_font_size_override("font_size", 11);
+	mcp_config_path_label->add_theme_font_size_override("font_size", 13);
 	mcp_config_path_label->add_theme_color_override("font_color", kAgentMuted);
 	mcp_box->add_child(mcp_config_path_label);
 
 	mcp_status_label = memnew(Label);
 	mcp_status_label->set_name("McpSettingsStatus");
 	mcp_status_label->set_autowrap_mode(TextServer::AUTOWRAP_WORD_SMART);
-	mcp_status_label->add_theme_font_size_override("font_size", 12);
+	mcp_status_label->add_theme_font_size_override("font_size", 14);
 	mcp_box->add_child(mcp_status_label);
 
 	HBoxContainer *mcp_actions = memnew(HBoxContainer);
@@ -7731,13 +7786,13 @@ AgentDock::AgentDock() {
 	Label *mcp_config_hint = memnew(Label);
 	mcp_config_hint->set_text(TTR("Either { \"servers\": [...] } or Claude Desktop's { \"mcpServers\": {...} } is accepted. Invalid JSON or missing names/commands are rejected without touching the file."));
 	mcp_config_hint->set_autowrap_mode(TextServer::AUTOWRAP_WORD_SMART);
-	mcp_config_hint->add_theme_font_size_override("font_size", 12);
+	mcp_config_hint->add_theme_font_size_override("font_size", 14);
 	mcp_config_hint->add_theme_color_override("font_color", kAgentMuted);
 	mcp_config_box->add_child(mcp_config_hint);
 	mcp_config_dialog_path = memnew(Label);
 	mcp_config_dialog_path->set_name("McpConfigDialogPath");
 	mcp_config_dialog_path->set_autowrap_mode(TextServer::AUTOWRAP_ARBITRARY);
-	mcp_config_dialog_path->add_theme_font_size_override("font_size", 11);
+	mcp_config_dialog_path->add_theme_font_size_override("font_size", 13);
 	mcp_config_dialog_path->add_theme_color_override("font_color", kAgentMuted);
 	mcp_config_box->add_child(mcp_config_dialog_path);
 	mcp_config_edit = memnew(TextEdit);
@@ -7745,12 +7800,12 @@ AgentDock::AgentDock() {
 	mcp_config_edit->set_v_size_flags(Control::SIZE_EXPAND_FILL);
 	mcp_config_edit->set_custom_minimum_size(Size2(0, 360));
 	mcp_config_edit->set_line_wrapping_mode(TextEdit::LINE_WRAPPING_BOUNDARY);
-	mcp_config_edit->add_theme_font_size_override("font_size", 12);
+	mcp_config_edit->add_theme_font_size_override("font_size", 14);
 	mcp_config_box->add_child(mcp_config_edit);
 	mcp_config_error = memnew(Label);
 	mcp_config_error->set_name("McpConfigError");
 	mcp_config_error->set_autowrap_mode(TextServer::AUTOWRAP_WORD_SMART);
-	mcp_config_error->add_theme_font_size_override("font_size", 12);
+	mcp_config_error->add_theme_font_size_override("font_size", 14);
 	mcp_config_error->add_theme_color_override("font_color", Color(0.92f, 0.42f, 0.38f));
 	mcp_config_error->set_visible(false);
 	mcp_config_box->add_child(mcp_config_error);
@@ -7761,7 +7816,7 @@ AgentDock::AgentDock() {
 	Label *theme_hint = memnew(Label);
 	theme_hint->set_text(TTR("Applies to the entire editor: docks, menus, the main workspace and this panel. Graphite keeps the static neutral theme."));
 	theme_hint->set_autowrap_mode(TextServer::AUTOWRAP_WORD_SMART);
-	theme_hint->add_theme_font_size_override("font_size", 12);
+	theme_hint->add_theme_font_size_override("font_size", 14);
 	theme_hint->add_theme_color_override("font_color", kAgentMuted);
 	appearance_box->add_child(theme_hint);
 
@@ -7808,33 +7863,33 @@ AgentDock::AgentDock() {
 
 	Label *theme_preview_kicker = memnew(Label);
 	theme_preview_kicker->set_text(TTR("Live theme preview"));
-	theme_preview_kicker->add_theme_font_size_override("font_size", 10);
+	theme_preview_kicker->add_theme_font_size_override("font_size", 12);
 	theme_preview_kicker->add_theme_color_override("font_color", kAgentMuted);
 	theme_preview_text->add_child(theme_preview_kicker);
 
 	theme_preview_title = memnew(Label);
 	theme_preview_title->set_name("AgentUiThemePreviewTitle");
-	theme_preview_title->add_theme_font_size_override("font_size", 24);
+	theme_preview_title->add_theme_font_size_override("font_size", 25);
 	theme_preview_text->add_child(theme_preview_title);
 
 	theme_preview_desc = memnew(Label);
 	theme_preview_desc->set_name("AgentUiThemePreviewDescription");
 	theme_preview_desc->set_autowrap_mode(TextServer::AUTOWRAP_WORD_SMART);
-	theme_preview_desc->add_theme_font_size_override("font_size", 12);
+	theme_preview_desc->add_theme_font_size_override("font_size", 14);
 	theme_preview_desc->add_theme_color_override("font_color", kAgentMuted);
 	theme_preview_text->add_child(theme_preview_desc);
 
 	Label *model_page_title = memnew(Label);
 	model_page_title->set_name("LLMModelsPageTitle");
 	model_page_title->set_text(TTR("Models"));
-	model_page_title->add_theme_font_size_override("font_size", 22);
+	model_page_title->add_theme_font_size_override("font_size", 23);
 	model_page_title->add_theme_color_override("font_color", kAgentText);
 	model_page->add_child(model_page_title);
 
 	Label *model_hint = memnew(Label);
 	model_hint->set_text(TTR("Connect a provider once, then switch models and reasoning effort right above the composer."));
 	model_hint->set_autowrap_mode(TextServer::AUTOWRAP_WORD_SMART);
-	model_hint->add_theme_font_size_override("font_size", 12);
+	model_hint->add_theme_font_size_override("font_size", 14);
 	model_hint->add_theme_color_override("font_color", kAgentMuted);
 	model_page->add_child(model_hint);
 
@@ -7860,13 +7915,13 @@ AgentDock::AgentDock() {
 	Label *provider_card_title = memnew(Label);
 	provider_card_title->set_text(TTR("Connection"));
 	provider_card_title->set_h_size_flags(Control::SIZE_EXPAND_FILL);
-	provider_card_title->add_theme_font_size_override("font_size", 14);
+	provider_card_title->add_theme_font_size_override("font_size", 15);
 	provider_card_title->add_theme_color_override("font_color", kAgentText);
 	provider_card_head->add_child(provider_card_title);
 
 	Label *provider_card_badge = memnew(Label);
 	provider_card_badge->set_text(TTR("ACTIVE PROVIDER"));
-	provider_card_badge->add_theme_font_size_override("font_size", 9);
+	provider_card_badge->add_theme_font_size_override("font_size", 12);
 	provider_card_badge->add_theme_color_override("font_color", Color(0.55f, 0.76f, 1.0f));
 	provider_card_head->add_child(provider_card_badge);
 
@@ -7876,7 +7931,7 @@ AgentDock::AgentDock() {
 	// single shared form; editing a row loads it, saving writes a fresh profile.
 	Label *profiles_title = memnew(Label);
 	profiles_title->set_text(TTR("Saved providers"));
-	profiles_title->add_theme_font_size_override("font_size", 11);
+	profiles_title->add_theme_font_size_override("font_size", 13);
 	profiles_title->add_theme_color_override("font_color", kAgentMuted);
 	model_box->add_child(profiles_title);
 
@@ -7961,7 +8016,7 @@ AgentDock::AgentDock() {
 	profile_status_label->set_name("LLMProfileStatus");
 	profile_status_label->set_h_size_flags(Control::SIZE_EXPAND_FILL);
 	profile_status_label->set_autowrap_mode(TextServer::AUTOWRAP_WORD_SMART);
-	profile_status_label->add_theme_font_size_override("font_size", 10);
+	profile_status_label->add_theme_font_size_override("font_size", 12);
 	profile_status_label->add_theme_color_override("font_color", kAgentMuted);
 	profile_buttons->add_child(profile_status_label);
 	profile_form->add_child(profile_buttons);
@@ -8016,7 +8071,7 @@ AgentDock::AgentDock() {
 	provider_endpoint_hint = memnew(Label);
 	provider_endpoint_hint->set_name("LLMEndpointHint");
 	provider_endpoint_hint->set_autowrap_mode(TextServer::AUTOWRAP_WORD_SMART);
-	provider_endpoint_hint->add_theme_font_size_override("font_size", 12);
+	provider_endpoint_hint->add_theme_font_size_override("font_size", 14);
 	provider_endpoint_hint->set_modulate(Color(0.6f, 0.78f, 1.0f, 0.85f));
 	model_box->add_child(provider_endpoint_hint);
 
@@ -8034,7 +8089,7 @@ AgentDock::AgentDock() {
 	provider_key_status = memnew(Label);
 	provider_key_status->set_name("LLMProviderKeyStatus");
 	provider_key_status->set_autowrap_mode(TextServer::AUTOWRAP_WORD_SMART);
-	provider_key_status->add_theme_font_size_override("font_size", 12);
+	provider_key_status->add_theme_font_size_override("font_size", 14);
 	provider_key_status->set_modulate(Color(1, 0.72f, 0.35f));
 	model_box->add_child(provider_key_status);
 
@@ -8049,7 +8104,7 @@ AgentDock::AgentDock() {
 	provider_env_hint = memnew(Label);
 	provider_env_hint->set_name("LLMProviderEnvHint");
 	provider_env_hint->set_autowrap_mode(TextServer::AUTOWRAP_WORD_SMART);
-	provider_env_hint->add_theme_font_size_override("font_size", 12);
+	provider_env_hint->add_theme_font_size_override("font_size", 14);
 	provider_env_hint->set_modulate(Color(1, 1, 1, 0.55f));
 	model_box->add_child(provider_env_hint);
 
@@ -8116,7 +8171,7 @@ AgentDock::AgentDock() {
 	Label *model_summary_hint = memnew(Label);
 	model_summary_hint->set_text(TTR("Settings only handle connectivity; switch models per chat above the composer."));
 	model_summary_hint->set_autowrap_mode(TextServer::AUTOWRAP_WORD_SMART);
-	model_summary_hint->add_theme_font_size_override("font_size", 11);
+	model_summary_hint->add_theme_font_size_override("font_size", 13);
 	model_summary_hint->add_theme_color_override("font_color", kAgentMuted);
 	model_box->add_child(model_summary_hint);
 
@@ -8144,14 +8199,14 @@ AgentDock::AgentDock() {
 	Label *models_page_title = memnew(Label);
 	models_page_title->set_name("LLMModelsPageTitle");
 	models_page_title->set_text(TTR("Model Catalog"));
-	models_page_title->add_theme_font_size_override("font_size", 20);
+	models_page_title->add_theme_font_size_override("font_size", 21);
 	models_page_title->add_theme_color_override("font_color", kAgentText);
 	models_box->add_child(models_page_title);
 
 	Label *models_hint = memnew(Label);
 	models_hint->set_text(TTR("A catalog belongs to the current provider. Fetching replaces server entries and keeps ids you added by hand."));
 	models_hint->set_autowrap_mode(TextServer::AUTOWRAP_WORD_SMART);
-	models_hint->add_theme_font_size_override("font_size", 11);
+	models_hint->add_theme_font_size_override("font_size", 13);
 	models_hint->add_theme_color_override("font_color", kAgentMuted);
 	models_box->add_child(models_hint);
 
@@ -8161,7 +8216,7 @@ AgentDock::AgentDock() {
 	Label *model_catalog_label = memnew(Label);
 	model_catalog_label->set_text(TTR("Available Models"));
 	model_catalog_label->set_h_size_flags(Control::SIZE_EXPAND_FILL);
-	model_catalog_label->add_theme_font_size_override("font_size", 13);
+	model_catalog_label->add_theme_font_size_override("font_size", 15);
 	model_catalog_label->add_theme_color_override("font_color", kAgentText);
 	model_header->add_child(model_catalog_label);
 	provider_fetch_models = memnew(Button);
@@ -8169,7 +8224,7 @@ AgentDock::AgentDock() {
 	provider_fetch_models->set_text(TTR("Fetch Models"));
 	provider_fetch_models->set_tooltip_text(TTR("Request /models with the current base URL and key; on success, replace the catalog with server models"));
 	provider_fetch_models->set_flat(true);
-	provider_fetch_models->add_theme_font_size_override("font_size", 11);
+	provider_fetch_models->add_theme_font_size_override("font_size", 13);
 	provider_fetch_models->connect("pressed", callable_mp(this, &AgentDock::_fetch_provider_models));
 	model_header->add_child(provider_fetch_models);
 	provider_test_chat = memnew(Button);
@@ -8177,7 +8232,7 @@ AgentDock::AgentDock() {
 	provider_test_chat->set_text(TTR("Test Chat"));
 	provider_test_chat->set_tooltip_text(TTR("Send a minimal request to the current chat endpoint to verify the URL, key, and model"));
 	provider_test_chat->set_flat(true);
-	provider_test_chat->add_theme_font_size_override("font_size", 11);
+	provider_test_chat->add_theme_font_size_override("font_size", 13);
 	provider_test_chat->connect("pressed", callable_mp(this, &AgentDock::_test_provider_chat));
 	model_header->add_child(provider_test_chat);
 	models_box->add_child(model_header);
@@ -8186,7 +8241,7 @@ AgentDock::AgentDock() {
 	provider_model_status->set_name("LLMModelStatus");
 	provider_model_status->set_text(TTR("Select a model, or enter a model ID"));
 	provider_model_status->set_autowrap_mode(TextServer::AUTOWRAP_WORD_SMART);
-	provider_model_status->add_theme_font_size_override("font_size", 11);
+	provider_model_status->add_theme_font_size_override("font_size", 13);
 	provider_model_status->add_theme_color_override("font_color", kAgentMuted);
 	models_box->add_child(provider_model_status);
 
@@ -8205,7 +8260,7 @@ AgentDock::AgentDock() {
 	provider_model_list->set_custom_minimum_size(Size2(0, 268));
 	provider_model_list->set_select_mode(ItemList::SELECT_SINGLE);
 	provider_model_list->set_allow_reselect(true);
-	provider_model_list->add_theme_font_size_override("font_size", 13);
+	provider_model_list->add_theme_font_size_override("font_size", 15);
 	provider_model_list->add_theme_constant_override("v_separation", 8);
 	provider_model_list->add_theme_constant_override("item_margin", 12);
 	Ref<StyleBoxFlat> model_list_style = _agent_stylebox(
@@ -8252,7 +8307,7 @@ AgentDock::AgentDock() {
 	add_model_row->add_theme_constant_override("separation", 8);
 	Label *model_id_label = memnew(Label);
 	model_id_label->set_text(TTR("Model ID"));
-	model_id_label->add_theme_font_size_override("font_size", 11);
+	model_id_label->add_theme_font_size_override("font_size", 13);
 	model_id_label->add_theme_color_override("font_color", kAgentMuted);
 	add_model_row->add_child(model_id_label);
 	provider_new_model_edit = memnew(LineEdit);
@@ -8309,7 +8364,7 @@ AgentDock::AgentDock() {
 	Label *vision_hint = memnew(Label);
 	vision_hint->set_text(TTR("Auto follows the model capability table; Always ignores the vision flag; this switch only controls the send policy."));
 	vision_hint->set_autowrap_mode(TextServer::AUTOWRAP_WORD_SMART);
-	vision_hint->add_theme_font_size_override("font_size", 12);
+	vision_hint->add_theme_font_size_override("font_size", 14);
 	vision_hint->set_modulate(Color(1, 1, 1, 0.65f));
 	settings_box->add_child(vision_hint);
 
@@ -8399,7 +8454,7 @@ AgentDock::AgentDock() {
 	cache_status->set_name("LLMCacheStats");
 	cache_status->set_text(TTR("Cache: disabled"));
 	cache_status->set_autowrap_mode(TextServer::AUTOWRAP_WORD_SMART);
-	cache_status->add_theme_font_size_override("font_size", 12);
+	cache_status->add_theme_font_size_override("font_size", 14);
 	cache_status->set_modulate(Color(1, 1, 1, 0.72f));
 	settings_box->add_child(cache_status);
 
@@ -8414,7 +8469,7 @@ AgentDock::AgentDock() {
 	capability_status->set_name("LLMCapabilities");
 	capability_status->set_text(TTR("Model capabilities: not declared"));
 	capability_status->set_autowrap_mode(TextServer::AUTOWRAP_WORD_SMART);
-	capability_status->add_theme_font_size_override("font_size", 12);
+	capability_status->add_theme_font_size_override("font_size", 14);
 	capability_status->set_modulate(Color(1, 1, 1, 0.72f));
 	capability_status->set_tooltip_text(TTR("From the model capability table; when tool capability is off, requests omit tool descriptions"));
 	settings_box->add_child(capability_status);
@@ -8433,7 +8488,7 @@ AgentDock::AgentDock() {
 	Label *work_mode_hint = memnew(Label);
 	work_mode_hint->set_text(TTR("Mode determines team roles, responsibilities, and work prompts; the tier separately controls write access. Switching modes resets every session's current role to that mode's default lead."));
 	work_mode_hint->set_autowrap_mode(TextServer::AUTOWRAP_WORD_SMART);
-	work_mode_hint->add_theme_font_size_override("font_size", 12);
+	work_mode_hint->add_theme_font_size_override("font_size", 14);
 	work_mode_hint->set_modulate(Color(1, 1, 1, 0.65f));
 	settings_box->add_child(work_mode_hint);
 
@@ -8452,7 +8507,7 @@ AgentDock::AgentDock() {
 	Label *tier_hint = memnew(Label);
 	tier_hint->set_text(TTR("Full mode skips write confirmation and team approval and gives subagents all tools; applies only to this editor process."));
 	tier_hint->set_autowrap_mode(TextServer::AUTOWRAP_WORD_SMART);
-	tier_hint->add_theme_font_size_override("font_size", 12);
+	tier_hint->add_theme_font_size_override("font_size", 14);
 	tier_hint->set_modulate(Color(1, 1, 1, 0.65f));
 	settings_box->add_child(tier_hint);
 
@@ -8470,7 +8525,7 @@ AgentDock::AgentDock() {
 	Label *team_hint = memnew(Label);
 	team_hint->set_text(TTR("When Work Mode is Project Policy, roles decide which tools this session can see and run; deny overrides allow, and tools not matched by an allow rule are denied by default."));
 	team_hint->set_autowrap_mode(TextServer::AUTOWRAP_WORD_SMART);
-	team_hint->add_theme_font_size_override("font_size", 12);
+	team_hint->add_theme_font_size_override("font_size", 14);
 	team_hint->set_modulate(Color(1, 1, 1, 0.65f));
 	settings_box->add_child(team_hint);
 
@@ -8540,7 +8595,7 @@ AgentDock::AgentDock() {
 	card_detail_title->set_h_size_flags(Control::SIZE_EXPAND_FILL);
 	card_detail_title->set_clip_text(true);
 	card_detail_title->set_text_overrun_behavior(TextServer::OVERRUN_TRIM_ELLIPSIS);
-	card_detail_title->add_theme_font_size_override("font_size", 12);
+	card_detail_title->add_theme_font_size_override("font_size", 14);
 	card_detail_title->add_theme_color_override("font_color", kAgentText);
 	card_head->add_child(card_detail_title);
 
@@ -8638,21 +8693,21 @@ AgentDock::AgentDock() {
 	artifact_drop_icon = memnew(Label);
 	artifact_drop_icon->set_text(String::utf8("↓"));
 	artifact_drop_icon->set_horizontal_alignment(HORIZONTAL_ALIGNMENT_CENTER);
-	artifact_drop_icon->add_theme_font_size_override("font_size", 28);
+	artifact_drop_icon->add_theme_font_size_override("font_size", 29);
 	artifact_drop_icon->add_theme_color_override("font_color", kAgentAccent);
 	drop_box->add_child(artifact_drop_icon);
 
 	artifact_drop_title = memnew(Label);
 	artifact_drop_title->set_text(TTR("Hand Nodes / Files / Resources / Parameters to the Agent"));
 	artifact_drop_title->set_horizontal_alignment(HORIZONTAL_ALIGNMENT_CENTER);
-	artifact_drop_title->add_theme_font_size_override("font_size", 16);
+	artifact_drop_title->add_theme_font_size_override("font_size", 17);
 	artifact_drop_title->add_theme_color_override("font_color", kAgentText);
 	drop_box->add_child(artifact_drop_title);
 
 	artifact_drop_detail = memnew(Label);
 	artifact_drop_detail->set_text(TTR("Drop to insert into the input; it will not send automatically"));
 	artifact_drop_detail->set_horizontal_alignment(HORIZONTAL_ALIGNMENT_CENTER);
-	artifact_drop_detail->add_theme_font_size_override("font_size", 12);
+	artifact_drop_detail->add_theme_font_size_override("font_size", 14);
 	artifact_drop_detail->add_theme_color_override("font_color", kAgentMuted);
 	drop_box->add_child(artifact_drop_detail);
 
@@ -8660,7 +8715,7 @@ AgentDock::AgentDock() {
 	artifact_drop_preview->set_horizontal_alignment(HORIZONTAL_ALIGNMENT_CENTER);
 	artifact_drop_preview->set_autowrap_mode(TextServer::AUTOWRAP_WORD_SMART);
 	artifact_drop_preview->set_custom_minimum_size(Size2(380, 0));
-	artifact_drop_preview->add_theme_font_size_override("font_size", 12);
+	artifact_drop_preview->add_theme_font_size_override("font_size", 14);
 	artifact_drop_preview->add_theme_color_override("font_color",
 			Color(kAgentText.r, kAgentText.g, kAgentText.b, 0.78f));
 	artifact_drop_preview->hide();
@@ -9177,7 +9232,7 @@ void AgentDock::_open_retry_editor() {
 		return;
 	}
 	retry_call_id = String(card_retry_payload.get("call_id", ""));
-	retry_args_edit->set_text(JSON::stringify(card_retry_payload.get("args", Dictionary()), "\n"));
+	retry_args_edit->set_text(JSON::stringify(card_retry_payload.get("args", Dictionary()), "  "));
 	retry_status->set_text(String());
 	if (card_dialog != nullptr) {
 		// AcceptDialog children are exclusive; close the details window before
@@ -9786,7 +9841,7 @@ void AgentDock::_update_review_file_bar() {
 	if (review_files == nullptr || review_files->get_item_count() == 0) {
 		Label *empty = memnew(Label);
 		empty->set_text(TTR("No changed files"));
-		empty->add_theme_font_size_override("font_size", 10);
+		empty->add_theme_font_size_override("font_size", 12);
 		empty->add_theme_color_override("font_color", kAgentMuted);
 		review_file_bar->add_child(empty);
 		return;
@@ -9801,7 +9856,7 @@ void AgentDock::_update_review_file_bar() {
 		chip->set_flat(true);
 		chip->set_focus_mode(Control::FOCUS_ALL);
 		chip->set_tooltip_text(review_files->get_item_tooltip(i));
-		chip->add_theme_font_size_override("font_size", 10);
+		chip->add_theme_font_size_override("font_size", 12);
 		chip->connect("pressed", callable_mp(this, &AgentDock::_select_review_file).bind(i));
 		review_file_bar->add_child(chip);
 	}
@@ -10546,19 +10601,19 @@ void AgentDock::_render_agents_roster(AgentHost *p_host) {
 			title->set_text(p_label);
 			title->set_clip_text(true);
 			title->set_text_overrun_behavior(TextServer::OVERRUN_TRIM_ELLIPSIS);
-			title->add_theme_font_size_override("font_size", 13);
+			title->add_theme_font_size_override("font_size", 15);
 			box->add_child(title);
 			Label *subtitle = memnew(Label);
 			subtitle->set_name("RoleStatus");
 			subtitle->set_clip_text(true);
 			subtitle->set_text_overrun_behavior(TextServer::OVERRUN_TRIM_ELLIPSIS);
-			subtitle->add_theme_font_size_override("font_size", 10);
+			subtitle->add_theme_font_size_override("font_size", 12);
 			box->add_child(subtitle);
 			Label *note = memnew(Label);
 			note->set_name("RoleTask");
 			note->set_clip_text(true);
 			note->set_text_overrun_behavior(TextServer::OVERRUN_TRIM_ELLIPSIS);
-			note->add_theme_font_size_override("font_size", 10);
+			note->add_theme_font_size_override("font_size", 12);
 			note->add_theme_color_override("font_color", kAgentMuted);
 			box->add_child(note);
 			agents_roster_cards->add_child(card);
@@ -10706,7 +10761,7 @@ void AgentDock::_render_agents_roster(AgentHost *p_host) {
 		active_header->set_name("AgentsActiveTitle");
 		active_header->set_text(vformat(TTR("Team activity | running %d | done %d%s"),
 				running_count, done_count, failed_count > 0 ? vformat(TTR(" | failed %d"), failed_count) : String()));
-		active_header->add_theme_font_size_override("font_size", 11);
+		active_header->add_theme_font_size_override("font_size", 13);
 		active_header->add_theme_color_override("font_color", kAgentMuted);
 		agents_active->add_child(active_header);
 
@@ -10773,7 +10828,7 @@ void AgentDock::_render_agents_roster(AgentHost *p_host) {
 
 			Label *dot = memnew(Label);
 			dot->set_text(String::utf8("●"));
-			dot->add_theme_font_size_override("font_size", 9);
+			dot->add_theme_font_size_override("font_size", 12);
 			dot->add_theme_color_override("font_color", status_color);
 			row->add_child(dot);
 
@@ -10782,14 +10837,14 @@ void AgentDock::_render_agents_roster(AgentHost *p_host) {
 			name->set_custom_minimum_size(Size2(64, 0));
 			name->set_clip_text(true);
 			name->set_text_overrun_behavior(TextServer::OVERRUN_TRIM_ELLIPSIS);
-			name->add_theme_font_size_override("font_size", 11);
+			name->add_theme_font_size_override("font_size", 13);
 			name->add_theme_color_override("font_color", kAgentText);
 			row->add_child(name);
 
 			Label *state_label = memnew(Label);
 			state_label->set_text(status_text);
 			state_label->set_custom_minimum_size(Size2(80, 0));
-			state_label->add_theme_font_size_override("font_size", 10);
+			state_label->add_theme_font_size_override("font_size", 12);
 			state_label->add_theme_color_override("font_color", status_color);
 			row->add_child(state_label);
 
@@ -10798,7 +10853,7 @@ void AgentDock::_render_agents_roster(AgentHost *p_host) {
 			task_label->set_h_size_flags(Control::SIZE_EXPAND_FILL);
 			task_label->set_clip_text(true);
 			task_label->set_text_overrun_behavior(TextServer::OVERRUN_TRIM_ELLIPSIS);
-			task_label->add_theme_font_size_override("font_size", 10);
+			task_label->add_theme_font_size_override("font_size", 12);
 			task_label->add_theme_color_override("font_color", kAgentMuted);
 			row->add_child(task_label);
 			row->set_tooltip_text(vformat(TTR("%s | %s\nTask: %s\nSteps %d/%d | tools %d | %.1f s"),
@@ -10840,14 +10895,14 @@ void AgentDock::_render_agents_roster(AgentHost *p_host) {
 			empty->set_name("AgentsActiveEmpty");
 			empty->set_text(TTR("No running members; ask the project lead to dispatch work in chat, or expand the role catalog."));
 			empty->set_autowrap_mode(TextServer::AUTOWRAP_WORD_SMART);
-			empty->add_theme_font_size_override("font_size", 10);
+			empty->add_theme_font_size_override("font_size", 12);
 			empty->add_theme_color_override("font_color", kAgentMuted);
 			agents_active->add_child(empty);
 		} else if (shown < members.size()) {
 			Label *more = memnew(Label);
 			more->set_name("AgentsActiveMore");
 			more->set_text(vformat(TTR("%d more roles on standby; expand the role catalog to view them"), members.size() - shown));
-			more->add_theme_font_size_override("font_size", 10);
+			more->add_theme_font_size_override("font_size", 12);
 			more->add_theme_color_override("font_color", kAgentMuted);
 			agents_active->add_child(more);
 		}
@@ -11523,7 +11578,7 @@ void AgentDock::_update_workbench_surface(AgentHost *p_host, const Dictionary &p
 				glyph->set_text(role_label.substr(0, 1));
 				glyph->set_horizontal_alignment(HORIZONTAL_ALIGNMENT_CENTER);
 				glyph->set_vertical_alignment(VERTICAL_ALIGNMENT_CENTER);
-				glyph->add_theme_font_size_override("font_size", 10);
+				glyph->add_theme_font_size_override("font_size", 12);
 				glyph->add_theme_color_override("font_color", kAgentMuted);
 				avatar->add_child(glyph);
 
@@ -11540,13 +11595,13 @@ void AgentDock::_update_workbench_surface(AgentHost *p_host, const Dictionary &p
 				name->set_h_size_flags(Control::SIZE_EXPAND_FILL);
 				name->set_clip_text(true);
 				name->set_text_overrun_behavior(TextServer::OVERRUN_TRIM_ELLIPSIS);
-				name->add_theme_font_size_override("font_size", 11);
+				name->add_theme_font_size_override("font_size", 13);
 				name->add_theme_color_override("font_color", kAgentText);
 				member_head->add_child(name);
 				Label *state = memnew(Label);
 				state->set_name(vformat("WorkbenchMemberState%d", i + 1));
 				state->set_text(_status_label(status));
-				state->add_theme_font_size_override("font_size", 10);
+				state->add_theme_font_size_override("font_size", 12);
 				state->add_theme_color_override("font_color", _task_state_color(status));
 				member_head->add_child(state);
 				Button *detail = memnew(Button);
@@ -11555,7 +11610,7 @@ void AgentDock::_update_workbench_surface(AgentHost *p_host, const Dictionary &p
 				detail->set_flat(true);
 				detail->set_focus_mode(Control::FOCUS_ALL);
 				detail->set_tooltip_text(TTR("View member task, steps, and recent output"));
-				detail->add_theme_font_size_override("font_size", 10);
+				detail->add_theme_font_size_override("font_size", 12);
 				detail->add_theme_color_override("font_color", kAgentMuted);
 				detail->connect("pressed", callable_mp(this, &AgentDock::_show_workbench_row_details)
 						.bind(TTR("Member details"), JSON::stringify(member)));
@@ -11567,7 +11622,7 @@ void AgentDock::_update_workbench_surface(AgentHost *p_host, const Dictionary &p
 					pause->set_flat(true);
 					pause->set_focus_mode(Control::FOCUS_ALL);
 					pause->set_tooltip_text(TTR("Pause after the current step without losing the chat or step progress"));
-					pause->add_theme_font_size_override("font_size", 10);
+					pause->add_theme_font_size_override("font_size", 12);
 					pause->add_theme_color_override("font_color", Color(0.96f, 0.72f, 0.3f));
 					pause->connect("pressed", callable_mp(this, &AgentDock::_pause_workbench_member)
 							.bind(String(member.get("child_id", ""))));
@@ -11579,7 +11634,7 @@ void AgentDock::_update_workbench_surface(AgentHost *p_host, const Dictionary &p
 					resume->set_flat(true);
 					resume->set_focus_mode(Control::FOCUS_ALL);
 					resume->set_tooltip_text(TTR("Resume from the paused step"));
-					resume->add_theme_font_size_override("font_size", 10);
+					resume->add_theme_font_size_override("font_size", 12);
 					resume->add_theme_color_override("font_color", kAgentAccent);
 					resume->connect("pressed", callable_mp(this, &AgentDock::_resume_workbench_member)
 							.bind(String(member.get("child_id", ""))));
@@ -11592,7 +11647,7 @@ void AgentDock::_update_workbench_surface(AgentHost *p_host, const Dictionary &p
 					stop->set_flat(true);
 					stop->set_focus_mode(Control::FOCUS_ALL);
 					stop->set_tooltip_text(TTR("Stop this member's current task"));
-					stop->add_theme_font_size_override("font_size", 10);
+					stop->add_theme_font_size_override("font_size", 12);
 					stop->add_theme_color_override("font_color", Color(1.0f, 0.55f, 0.55f));
 					stop->connect("pressed", callable_mp(this, &AgentDock::_stop_workbench_member).bind(String(member.get("child_id", ""))));
 					member_head->add_child(stop);
@@ -11602,7 +11657,7 @@ void AgentDock::_update_workbench_surface(AgentHost *p_host, const Dictionary &p
 				task_label->set_text(_shorten(String(member.get("task", "")).strip_edges(), 80));
 				task_label->set_clip_text(true);
 				task_label->set_text_overrun_behavior(TextServer::OVERRUN_TRIM_ELLIPSIS);
-				task_label->add_theme_font_size_override("font_size", 10);
+				task_label->add_theme_font_size_override("font_size", 12);
 				task_label->add_theme_color_override("font_color", kAgentMuted);
 				member_text->add_child(task_label);
 
@@ -11681,7 +11736,7 @@ void AgentDock::_update_workbench_surface(AgentHost *p_host, const Dictionary &p
 				task_label->set_clip_text(true);
 				task_label->set_text_overrun_behavior(TextServer::OVERRUN_TRIM_ELLIPSIS);
 				task_label->set_mouse_filter(Control::MOUSE_FILTER_IGNORE);
-				task_label->add_theme_font_size_override("font_size", 11);
+				task_label->add_theme_font_size_override("font_size", 13);
 				task_label->add_theme_color_override("font_color", kAgentText);
 				body->add_child(task_label);
 
@@ -11691,7 +11746,7 @@ void AgentDock::_update_workbench_surface(AgentHost *p_host, const Dictionary &p
 				meta->set_clip_text(true);
 				meta->set_text_overrun_behavior(TextServer::OVERRUN_TRIM_ELLIPSIS);
 				meta->set_mouse_filter(Control::MOUSE_FILTER_IGNORE);
-				meta->add_theme_font_size_override("font_size", 10);
+				meta->add_theme_font_size_override("font_size", 12);
 				meta->add_theme_color_override("font_color", kAgentMuted);
 				body->add_child(meta);
 
@@ -11702,7 +11757,7 @@ void AgentDock::_update_workbench_surface(AgentHost *p_host, const Dictionary &p
 				time_label->set_horizontal_alignment(HORIZONTAL_ALIGNMENT_RIGHT);
 				time_label->set_v_size_flags(Control::SIZE_SHRINK_CENTER);
 				time_label->set_mouse_filter(Control::MOUSE_FILTER_IGNORE);
-				time_label->add_theme_font_size_override("font_size", 10);
+				time_label->add_theme_font_size_override("font_size", 12);
 				time_label->add_theme_color_override("font_color", kAgentMuted);
 				line->add_child(time_label);
 				row->set_meta("then_ms", int64_t(queued_ms));
@@ -11773,7 +11828,7 @@ void AgentDock::_update_workbench_surface(AgentHost *p_host, const Dictionary &p
 				text->set_h_size_flags(Control::SIZE_EXPAND_FILL);
 				text->set_v_size_flags(Control::SIZE_SHRINK_CENTER);
 				text->set_mouse_filter(Control::MOUSE_FILTER_IGNORE);
-				text->add_theme_font_size_override("font_size", 11);
+				text->add_theme_font_size_override("font_size", 13);
 				text->add_theme_color_override("font_color", kAgentText);
 				line->add_child(text);
 
@@ -11784,7 +11839,7 @@ void AgentDock::_update_workbench_surface(AgentHost *p_host, const Dictionary &p
 				time_label->set_horizontal_alignment(HORIZONTAL_ALIGNMENT_RIGHT);
 				time_label->set_v_size_flags(Control::SIZE_SHRINK_CENTER);
 				time_label->set_mouse_filter(Control::MOUSE_FILTER_IGNORE);
-				time_label->add_theme_font_size_override("font_size", 10);
+				time_label->add_theme_font_size_override("font_size", 12);
 				time_label->add_theme_color_override("font_color", kAgentMuted);
 				line->add_child(time_label);
 				row->set_meta("then_ms", int64_t(call.get("at_ms", 0)));
@@ -12659,7 +12714,7 @@ void AgentDock::_rebuild_profile_rows() {
 		Label *empty = memnew(Label);
 		empty->set_name("LLMProfilesEmpty");
 		empty->set_text(TTR("No providers saved yet; add one below or keep using the form underneath."));
-		empty->add_theme_font_size_override("font_size", 10);
+		empty->add_theme_font_size_override("font_size", 12);
 		empty->add_theme_color_override("font_color", kAgentMuted);
 		profiles_rows_box->add_child(empty);
 		return;
@@ -13606,7 +13661,7 @@ void AgentDock::_rebuild_chat_model_menu() {
 			Label *group_title = memnew(Label);
 			group_title->set_name("ChatModelGroupTitle" + itos(i));
 			group_title->set_text(_provider_display_label(item_provider).to_upper());
-			group_title->add_theme_font_size_override("font_size", 11);
+			group_title->add_theme_font_size_override("font_size", 13);
 			group_title->add_theme_color_override("font_color", kAgentMuted);
 			group_title->set_vertical_alignment(VERTICAL_ALIGNMENT_CENTER);
 			group_head->add_child(group_title);
@@ -13619,7 +13674,7 @@ void AgentDock::_rebuild_chat_model_menu() {
 				blocked->set_name("ChatModelGroupBlocked" + itos(i));
 				blocked->set_text(String(route.get("reason", TTR("This provider is not routable."))));
 				blocked->set_autowrap_mode(TextServer::AUTOWRAP_WORD_SMART);
-				blocked->add_theme_font_size_override("font_size", 10);
+				blocked->add_theme_font_size_override("font_size", 12);
 				blocked->add_theme_color_override("font_color", Color(1.0f, 0.72f, 0.45f));
 				chat_model_group_list->add_child(blocked);
 			}
@@ -13636,7 +13691,7 @@ void AgentDock::_rebuild_chat_model_menu() {
 		empty->set_custom_minimum_size(Size2(0, 48));
 		empty->set_horizontal_alignment(HORIZONTAL_ALIGNMENT_CENTER);
 		empty->set_vertical_alignment(VERTICAL_ALIGNMENT_CENTER);
-		empty->add_theme_font_size_override("font_size", 11);
+		empty->add_theme_font_size_override("font_size", 13);
 		empty->add_theme_color_override("font_color", kAgentMuted);
 		chat_model_group_list->add_child(empty);
 	}
@@ -13835,7 +13890,7 @@ void AgentDock::_rebuild_chat_model_effort_menu() {
 		option_title->set_h_size_flags(Control::SIZE_EXPAND_FILL);
 		option_title->set_vertical_alignment(VERTICAL_ALIGNMENT_CENTER);
 		option_title->set_mouse_filter(Control::MOUSE_FILTER_IGNORE);
-		option_title->add_theme_font_size_override("font_size", 12);
+		option_title->add_theme_font_size_override("font_size", 14);
 		option_title->add_theme_color_override("font_color", kAgentText);
 		line->add_child(option_title);
 
@@ -13845,7 +13900,7 @@ void AgentDock::_rebuild_chat_model_effort_menu() {
 		check->set_horizontal_alignment(HORIZONTAL_ALIGNMENT_CENTER);
 		check->set_vertical_alignment(VERTICAL_ALIGNMENT_CENTER);
 		check->set_mouse_filter(Control::MOUSE_FILTER_IGNORE);
-		check->add_theme_font_size_override("font_size", 12);
+		check->add_theme_font_size_override("font_size", 14);
 		check->add_theme_color_override("font_color", Color(0.55f, 0.76f, 1.0f));
 		line->add_child(check);
 
@@ -14017,7 +14072,7 @@ void AgentDock::_rebuild_chat_jobs_rows() {
 			Label *divider = memnew(Label);
 			divider->set_name(vformat("ChatJobsGroup%d", i));
 			divider->set_text(group == "queued" ? TTR("Queued") : TTR("Running"));
-			divider->add_theme_font_size_override("font_size", 10);
+			divider->add_theme_font_size_override("font_size", 12);
 			divider->add_theme_color_override("font_color", kAgentMuted);
 			chat_jobs_rows->add_child(divider);
 		}
@@ -14029,7 +14084,7 @@ void AgentDock::_rebuild_chat_jobs_rows() {
 		Label *dot = memnew(Label);
 		dot->set_text(String::utf8("●"));
 		dot->set_custom_minimum_size(Size2(10, 0));
-		dot->add_theme_font_size_override("font_size", 9);
+		dot->add_theme_font_size_override("font_size", 12);
 		dot->add_theme_color_override("font_color",
 				String(item.get("group", "running")) == "queued"
 						? Color(0.52f, 0.72f, 1.0f)
@@ -14042,14 +14097,14 @@ void AgentDock::_rebuild_chat_jobs_rows() {
 		label->set_text(vformat(TTR("Member %d"), i + 1));
 		label->set_tooltip_text(child_id);
 		label->set_custom_minimum_size(Size2(72, 0));
-		label->add_theme_font_size_override("font_size", 11);
+		label->add_theme_font_size_override("font_size", 13);
 		label->add_theme_color_override("font_color", kAgentText);
 		label->set_mouse_filter(Control::MOUSE_FILTER_IGNORE);
 		line->add_child(label);
 
 		Label *status = memnew(Label);
 		status->set_text(_status_label(String(item.get("status", ""))));
-		status->add_theme_font_size_override("font_size", 10);
+		status->add_theme_font_size_override("font_size", 12);
 		status->add_theme_color_override("font_color", kAgentMuted);
 		status->set_mouse_filter(Control::MOUSE_FILTER_IGNORE);
 		line->add_child(status);
@@ -14063,7 +14118,7 @@ void AgentDock::_rebuild_chat_jobs_rows() {
 		}
 		progress->set_h_size_flags(Control::SIZE_EXPAND_FILL);
 		progress->set_horizontal_alignment(HORIZONTAL_ALIGNMENT_RIGHT);
-		progress->add_theme_font_size_override("font_size", 10);
+		progress->add_theme_font_size_override("font_size", 12);
 		progress->add_theme_color_override("font_color", kAgentMuted);
 		progress->set_mouse_filter(Control::MOUSE_FILTER_IGNORE);
 		line->add_child(progress);
@@ -14072,7 +14127,7 @@ void AgentDock::_rebuild_chat_jobs_rows() {
 		Label *more = memnew(Label);
 		more->set_name("ChatJobsMore");
 		more->set_text(vformat(TTR("+%d more"), chat_jobs_items.size() - shown_limit));
-		more->add_theme_font_size_override("font_size", 10);
+		more->add_theme_font_size_override("font_size", 12);
 		more->add_theme_color_override("font_color", kAgentMuted);
 		more->set_mouse_filter(Control::MOUSE_FILTER_IGNORE);
 		chat_jobs_rows->add_child(more);
@@ -14324,7 +14379,7 @@ void AgentDock::_filter_chat_references(const String &p_query) {
 		Label *kind_label = memnew(Label);
 		kind_label->set_text(kind == "folder" ? TTR("Folder") : (kind == "session" ? TTR("Session") : TTR("File")));
 		kind_label->set_custom_minimum_size(Size2(44, 0));
-		kind_label->add_theme_font_size_override("font_size", 10);
+		kind_label->add_theme_font_size_override("font_size", 12);
 		kind_label->add_theme_color_override("font_color", kAgentMuted);
 		kind_label->set_mouse_filter(Control::MOUSE_FILTER_IGNORE);
 		line->add_child(kind_label);
@@ -14335,7 +14390,7 @@ void AgentDock::_filter_chat_references(const String &p_query) {
 		name_label->set_custom_minimum_size(Size2(110, 0));
 		name_label->set_clip_text(true);
 		name_label->set_text_overrun_behavior(TextServer::OVERRUN_TRIM_ELLIPSIS);
-		name_label->add_theme_font_size_override("font_size", 12);
+		name_label->add_theme_font_size_override("font_size", 14);
 		name_label->add_theme_color_override("font_color", kAgentText);
 		name_label->set_mouse_filter(Control::MOUSE_FILTER_IGNORE);
 		line->add_child(name_label);
@@ -14345,7 +14400,7 @@ void AgentDock::_filter_chat_references(const String &p_query) {
 		path_label->set_h_size_flags(Control::SIZE_EXPAND_FILL);
 		path_label->set_clip_text(true);
 		path_label->set_text_overrun_behavior(TextServer::OVERRUN_TRIM_ELLIPSIS);
-		path_label->add_theme_font_size_override("font_size", 10);
+		path_label->add_theme_font_size_override("font_size", 12);
 		path_label->add_theme_color_override("font_color", kAgentMuted);
 		path_label->set_mouse_filter(Control::MOUSE_FILTER_IGNORE);
 		line->add_child(path_label);
@@ -15175,7 +15230,7 @@ void AgentDock::_refresh_mcp_page() {
 		Label *row = memnew(Label);
 		row->set_name("McpServerRow");
 		row->set_autowrap_mode(TextServer::AUTOWRAP_WORD_SMART);
-		row->add_theme_font_size_override("font_size", 12);
+		row->add_theme_font_size_override("font_size", 14);
 		if (is_running && error.is_empty()) {
 			row->set_text(vformat(TTR("%s · %s · %d tool(s) · running"), server_name, transport, tools));
 			row->add_theme_color_override("font_color", kAgentText);
@@ -16004,7 +16059,7 @@ void AgentDock::_render_chat_list(AgentHost *p_host) {
 				Label *group_label = memnew(Label);
 				group_label->set_name("ChatHistoryGroup");
 				group_label->set_text(group);
-				group_label->add_theme_font_size_override("font_size", 10);
+				group_label->add_theme_font_size_override("font_size", 12);
 				group_label->add_theme_color_override("font_color", kAgentMuted);
 				group_label->set_custom_minimum_size(Size2(0, 18));
 				history_list->add_child(group_label);
@@ -16032,7 +16087,7 @@ void AgentDock::_render_chat_list(AgentHost *p_host) {
 			row->set_clip_text(false);
 			row->set_focus_mode(Control::FOCUS_ALL);
 			row->set_custom_minimum_size(Size2(0, 44));
-			row->add_theme_font_size_override("font_size", 11);
+			row->add_theme_font_size_override("font_size", 13);
 			row->add_theme_color_override("font_color", id == active ? kAgentAccent : kAgentText);
 			row->set_tooltip_text(chat_title);
 			row->connect("pressed", callable_mp(this, &AgentDock::_select_chat_by_id).bind(id));
@@ -16044,7 +16099,7 @@ void AgentDock::_render_chat_list(AgentHost *p_host) {
 		Label *empty = memnew(Label);
 		empty->set_name("ChatHistoryEmpty");
 		empty->set_text(filter.is_empty() ? TTR("No chats yet") : TTR("No matching chats"));
-		empty->add_theme_font_size_override("font_size", 11);
+		empty->add_theme_font_size_override("font_size", 13);
 		empty->add_theme_color_override("font_color", kAgentMuted);
 		history_list->add_child(empty);
 	}
@@ -16395,7 +16450,7 @@ void AgentDock::_open_card_details(Dictionary p_card) {
 		text += vformat(TTR("Call: %s\n"), call_id);
 	}
 	if (!args.is_empty()) {
-		text += TTR("\nArguments\n") + JSON::stringify(args, "\n") + "\n";
+		text += TTR("\nArguments\n") + JSON::stringify(args, "  ") + "\n";
 	}
 	if (!content.is_empty()) {
 		text += TTR("\nContent\n") + content + "\n";
@@ -17032,7 +17087,7 @@ void AgentDock::_render_tool_group(const Array &p_cards, int p_start, int p_coun
 	group_title->set_text(mark + phrase);
 	group_title->set_h_size_flags(Control::SIZE_EXPAND_FILL);
 	group_title->set_tooltip_text(TTR("Consecutive tool calls; click any row to see arguments and results"));
-	group_title->add_theme_font_size_override("font_size", 12);
+	group_title->add_theme_font_size_override("font_size", 14);
 	group_title->add_theme_color_override("font_color", group_accent);
 	head->add_child(group_title);
 
@@ -17049,7 +17104,7 @@ void AgentDock::_render_tool_group(const Array &p_cards, int p_start, int p_coun
 		anchor->set_flat(true);
 		anchor->set_focus_mode(Control::FOCUS_ALL);
 		anchor->set_tooltip_text(vformat(TTR("Open %s in the editor"), full_target));
-		anchor->add_theme_font_size_override("font_size", 11);
+		anchor->add_theme_font_size_override("font_size", 13);
 		anchor->add_theme_color_override("font_color", kAgentMuted);
 		anchor->add_theme_color_override("font_hover_color", kAgentAccent);
 		anchor->connect("pressed", callable_mp(this, &AgentDock::_open_artifact).bind(full_target));
@@ -17060,7 +17115,7 @@ void AgentDock::_render_tool_group(const Array &p_cards, int p_start, int p_coun
 		Label *elapsed = memnew(Label);
 		elapsed->set_name("ToolGroupTime");
 		elapsed->set_text(vformat(String::utf8("%.1fs"), double(total_ms) / 1000.0));
-		elapsed->add_theme_font_size_override("font_size", 10);
+		elapsed->add_theme_font_size_override("font_size", 12);
 		elapsed->add_theme_color_override("font_color", kAgentMuted);
 		head->add_child(elapsed);
 	}
@@ -17072,7 +17127,7 @@ void AgentDock::_render_tool_group(const Array &p_cards, int p_start, int p_coun
 			: pending > 0 ? "Running"
 			: write_count > 0 ? vformat("%d writes", write_count)
 			: "Read-only");
-	summary->add_theme_font_size_override("font_size", 10);
+	summary->add_theme_font_size_override("font_size", 12);
 	summary->add_theme_color_override("font_color",
 			failed > 0 ? kAgentRed : pending > 0 ? kAgentAmber : kAgentMuted);
 	head->add_child(summary);
@@ -17086,7 +17141,7 @@ void AgentDock::_render_tool_group(const Array &p_cards, int p_start, int p_coun
 		retry->set_flat(true);
 		retry->set_focus_mode(Control::FOCUS_ALL);
 		retry->set_tooltip_text(TTR("Keep the successful calls and re-run only the failed ones"));
-		retry->add_theme_font_size_override("font_size", 10);
+		retry->add_theme_font_size_override("font_size", 12);
 		retry->add_theme_color_override("font_color", kAgentRed);
 		retry->add_theme_color_override("font_hover_color", kAgentText);
 		retry->connect("pressed", callable_mp(this, &AgentDock::_retry_failed_steps));
@@ -17098,7 +17153,7 @@ void AgentDock::_render_tool_group(const Array &p_cards, int p_start, int p_coun
 	toggle->set_text(expanded ? "Collapse" : "Details");
 	toggle->set_flat(true);
 	toggle->set_focus_mode(Control::FOCUS_ALL);
-	toggle->add_theme_font_size_override("font_size", 10);
+	toggle->add_theme_font_size_override("font_size", 12);
 	toggle->add_theme_color_override("font_color", kAgentMuted);
 	toggle->add_theme_color_override("font_hover_color", kAgentText);
 	toggle->set_tooltip_text(expanded ? TTR("Collapse tool details") : TTR("Expand tool details"));
@@ -17173,6 +17228,9 @@ void AgentDock::_render_tool_group(const Array &p_cards, int p_start, int p_coun
 		const String tool = String(item.get("tool", ""));
 		const String status = String(item.get("status", "info"));
 		const String call_id = String(item.get("call_id", ""));
+		const String row_key = String::utf8("tool_row:") +
+				(call_id.is_empty() ? group_key + ":" + itos(i) : call_id);
+		const bool row_open = expanded_cards.has(row_key) && bool(expanded_cards[row_key]);
 		const Dictionary args = item.get("args", Dictionary());
 		const String path = _tool_row_path(args);
 		const String raw_summary = _first_content_line(String(item.get("content", "")));
@@ -17221,20 +17279,52 @@ void AgentDock::_render_tool_group(const Array &p_cards, int p_start, int p_coun
 		if (!row_detail.is_empty()) {
 			line += String::utf8("  ·  ") + _shorten(row_detail, 60);
 		}
-		row_button->set_text(line);
-		row_button->add_theme_font_size_override("font_size", 12);
+		row_button->set_text(line + (row_open ? String::utf8("  ▴") : String::utf8("  ▾")));
+		row_button->add_theme_font_size_override("font_size", 14);
 		row_button->add_theme_color_override("font_color",
 				status == "failed" || status == "rejected" || status == "expired"
 						? Color(1.0f, 0.62f, 0.62f)
 						: status == "pending" || status == "running"
 								? Color(1.0f, 0.78f, 0.45f)
 								: kAgentText);
-		row_button->set_tooltip_text(vformat(TTR("%s\n%s\n\nArguments\n%s\n\nResult\n%s"),
-				tool, path.is_empty() ? TTR("No path argument") : path,
-				_shorten(JSON::stringify(args), 600),
-				_shorten(String(item.get("result_text", item.get("content", ""))), 900)));
-		row_button->connect("pressed", callable_mp(this, &AgentDock::_open_card_details).bind(item));
+		row_button->set_tooltip_text(vformat(TTR("%s\n%s\n\nClick to expand details inline"),
+				tool, path.is_empty() ? TTR("No path argument") : path));
+		row_button->connect("pressed", callable_mp(this, &AgentDock::_toggle_card_expanded).bind(row_key));
 		row->add_child(row_button);
+
+		if (expanded && row_open) {
+			PanelContainer *detail_panel = memnew(PanelContainer);
+			detail_panel->set_name("ToolRowDetail" + itos(p_start + i));
+			detail_panel->set_h_size_flags(Control::SIZE_EXPAND_FILL);
+			detail_panel->add_theme_style_override("panel",
+					_agent_stylebox(kAgentPanel2, kAgentBorder, 6, 8, 1));
+			RichTextLabel *detail_text = memnew(RichTextLabel);
+			detail_text->set_name("ToolRowDetailText" + itos(p_start + i));
+			detail_text->set_fit_content(true);
+			detail_text->set_scroll_active(false);
+			detail_text->set_selection_enabled(true);
+			detail_text->set_autowrap_mode(TextServer::AUTOWRAP_WORD_SMART);
+			detail_text->add_theme_font_size_override("normal_font_size", 13);
+			detail_text->add_theme_constant_override("line_separation", 2);
+			String detail_body;
+			const String args_text = _format_tool_args_readable(args);
+			if (!args_text.is_empty()) {
+				detail_body += TTR("Arguments") + "\n" + args_text;
+			}
+			String result_body = String(item.get("result_text", "")).strip_edges();
+			if (result_body.is_empty()) {
+				result_body = String(item.get("content", "")).strip_edges();
+			}
+			if (!result_body.is_empty()) {
+				if (!detail_body.is_empty()) {
+					detail_body += "\n\n";
+				}
+				detail_body += TTR("Result") + "\n" + _shorten(result_body, 1800);
+			}
+			detail_text->set_text(detail_body.strip_edges());
+			detail_panel->add_child(detail_text);
+			group_rows->add_child(detail_panel);
+		}
 
 		if (expanded) {
 			// One failed call already has a group-level Retry in the header; a
@@ -17253,7 +17343,7 @@ void AgentDock::_render_tool_group(const Array &p_cards, int p_start, int p_coun
 			}
 		}
 
-		if (expanded) {
+		if (expanded && !row_open) {
 			// A raw JSON dump turns one expanded tool group into a wall of text and
 			// buries the result. Show the few scalar arguments that identify the
 			// call, then a bounded head of the result.
@@ -17291,7 +17381,7 @@ void AgentDock::_render_tool_group(const Array &p_cards, int p_start, int p_coun
 			detail_label->set_name("ToolGroupDetail" + itos(p_start + i));
 			detail_label->set_text(String::utf8("   ") + detail);
 			detail_label->set_autowrap_mode(TextServer::AUTOWRAP_WORD_SMART);
-			detail_label->add_theme_font_size_override("font_size", 11);
+			detail_label->add_theme_font_size_override("font_size", 13);
 			detail_label->add_theme_color_override("font_color", kAgentMuted);
 			group_rows->add_child(detail_label);
 			// dsh reads each tool family by its own fields (path, exit code,
@@ -17302,7 +17392,7 @@ void AgentDock::_render_tool_group(const Array &p_cards, int p_start, int p_coun
 				result_label->set_name("ToolGroupResult" + itos(p_start + i));
 				result_label->set_text(String::utf8("   ") + card_detail);
 				result_label->set_autowrap_mode(TextServer::AUTOWRAP_WORD_SMART);
-				result_label->add_theme_font_size_override("font_size", 11);
+				result_label->add_theme_font_size_override("font_size", 13);
 				result_label->add_theme_color_override("font_color", kAgentText);
 				group_rows->add_child(result_label);
 			}
@@ -17340,7 +17430,7 @@ void AgentDock::_render_tool_group(const Array &p_cards, int p_start, int p_coun
 					body_label->set_name("ToolGroupBody" + itos(p_start + i));
 					body_label->set_text(String::utf8("   ") + result_body);
 					body_label->set_autowrap_mode(TextServer::AUTOWRAP_WORD_SMART);
-					body_label->add_theme_font_size_override("font_size", 11);
+					body_label->add_theme_font_size_override("font_size", 13);
 					body_label->add_theme_color_override("font_color", kAgentMuted);
 					group_rows->add_child(body_label);
 				}
@@ -17431,7 +17521,7 @@ void AgentDock::_render_turn_row(int p_turn_id, const Dictionary &p_stats, bool 
 	toggle->set_text((p_open ? String::utf8("▾ ") : String::utf8("▸ ")) + line);
 	toggle->set_flat(true);
 	toggle->set_focus_mode(Control::FOCUS_ALL);
-	toggle->add_theme_font_size_override("font_size", 11);
+	toggle->add_theme_font_size_override("font_size", 13);
 	toggle->add_theme_color_override("font_color", kAgentMuted);
 	toggle->add_theme_color_override("font_hover_color", kAgentText);
 	toggle->connect("pressed", callable_mp(this, &AgentDock::_toggle_card_expanded).bind(vformat("turn:%d", p_turn_id)));
@@ -17449,7 +17539,7 @@ void AgentDock::_render_turn_row(int p_turn_id, const Dictionary &p_stats, bool 
 		copy->set_text(TTR("Copy"));
 		copy->set_flat(true);
 		copy->set_focus_mode(Control::FOCUS_NONE);
-		copy->add_theme_font_size_override("font_size", 10);
+		copy->add_theme_font_size_override("font_size", 12);
 		copy->add_theme_color_override("font_color", kAgentMuted);
 		copy->add_theme_color_override("font_hover_color", kAgentText);
 		copy->connect("pressed", callable_mp(this, &AgentDock::_copy_card_message).bind(copy, copy_text));
@@ -18069,7 +18159,7 @@ void AgentDock::_render_cards(const Array &p_cards) {
 
 			Label *queued_mark = memnew(Label);
 			queued_mark->set_text(String::utf8("◷"));
-			queued_mark->add_theme_font_size_override("font_size", 10);
+			queued_mark->add_theme_font_size_override("font_size", 12);
 			queued_mark->add_theme_color_override("font_color", kAgentAmber);
 			queued_box->add_child(queued_mark);
 
@@ -18079,7 +18169,7 @@ void AgentDock::_render_cards(const Array &p_cards) {
 			queued_text->set_h_size_flags(Control::SIZE_EXPAND_FILL);
 			queued_text->set_clip_text(true);
 			queued_text->set_text_overrun_behavior(TextServer::OVERRUN_TRIM_ELLIPSIS);
-			queued_text->add_theme_font_size_override("font_size", 11);
+			queued_text->add_theme_font_size_override("font_size", 13);
 			queued_text->add_theme_color_override("font_color", kAgentMuted);
 			queued_box->add_child(queued_text);
 
@@ -18088,7 +18178,7 @@ void AgentDock::_render_cards(const Array &p_cards) {
 			queued_edit->set_text(TTR("Edit"));
 			queued_edit->set_flat(true);
 			queued_edit->set_focus_mode(Control::FOCUS_ALL);
-			queued_edit->add_theme_font_size_override("font_size", 10);
+			queued_edit->add_theme_font_size_override("font_size", 12);
 			queued_edit->add_theme_color_override("font_color", kAgentMuted);
 			queued_edit->add_theme_color_override("font_hover_color", kAgentText);
 			queued_edit->set_visible(!bool(card.get("has_attachments", false)));
@@ -18100,7 +18190,7 @@ void AgentDock::_render_cards(const Array &p_cards) {
 			queued_cancel->set_text(TTR("Cancel"));
 			queued_cancel->set_flat(true);
 			queued_cancel->set_focus_mode(Control::FOCUS_ALL);
-			queued_cancel->add_theme_font_size_override("font_size", 10);
+			queued_cancel->add_theme_font_size_override("font_size", 12);
 			queued_cancel->add_theme_color_override("font_color", kAgentMuted);
 			queued_cancel->add_theme_color_override("font_hover_color", kAgentRed);
 			queued_cancel->connect("pressed", callable_mp(this, &AgentDock::_cancel_queued).bind(queue_index));
@@ -18118,7 +18208,7 @@ void AgentDock::_render_cards(const Array &p_cards) {
 
 			Label *context_mark = memnew(Label);
 			context_mark->set_text(String::utf8("▤"));
-			context_mark->add_theme_font_size_override("font_size", 10);
+			context_mark->add_theme_font_size_override("font_size", 12);
 			context_mark->add_theme_color_override("font_color", kAgentMuted);
 			context_mark->set_mouse_filter(Control::MOUSE_FILTER_IGNORE);
 			context_row->add_child(context_mark);
@@ -18129,7 +18219,7 @@ void AgentDock::_render_cards(const Array &p_cards) {
 			context_text->set_h_size_flags(Control::SIZE_EXPAND_FILL);
 			context_text->set_clip_text(true);
 			context_text->set_text_overrun_behavior(TextServer::OVERRUN_TRIM_ELLIPSIS);
-			context_text->add_theme_font_size_override("font_size", 11);
+			context_text->add_theme_font_size_override("font_size", 13);
 			context_text->add_theme_color_override("font_color", kAgentMuted);
 			context_row->add_child(context_text);
 			continue;
@@ -18157,7 +18247,7 @@ void AgentDock::_render_cards(const Array &p_cards) {
 
 			Label *artifact_mark = memnew(Label);
 			artifact_mark->set_text(String::utf8("◆"));
-			artifact_mark->add_theme_font_size_override("font_size", 10);
+			artifact_mark->add_theme_font_size_override("font_size", 12);
 			artifact_mark->add_theme_color_override("font_color", Color(kAgentAccent.r, kAgentAccent.g, kAgentAccent.b, 0.92f));
 			artifact_mark->set_mouse_filter(Control::MOUSE_FILTER_IGNORE);
 			artifact_head->add_child(artifact_mark);
@@ -18167,7 +18257,7 @@ void AgentDock::_render_cards(const Array &p_cards) {
 			artifact_title->set_h_size_flags(Control::SIZE_EXPAND_FILL);
 			artifact_title->set_clip_text(true);
 			artifact_title->set_text_overrun_behavior(TextServer::OVERRUN_TRIM_ELLIPSIS);
-			artifact_title->add_theme_font_size_override("font_size", 12);
+			artifact_title->add_theme_font_size_override("font_size", 14);
 			artifact_title->add_theme_color_override("font_color", kAgentText);
 			artifact_head->add_child(artifact_title);
 
@@ -18181,7 +18271,7 @@ void AgentDock::_render_cards(const Array &p_cards) {
 			artifact_summary->set_text(String(card.get("summary", "")));
 			artifact_summary->set_horizontal_alignment(HORIZONTAL_ALIGNMENT_RIGHT);
 			artifact_summary->set_clip_text(true);
-			artifact_summary->add_theme_font_size_override("font_size", 10);
+			artifact_summary->add_theme_font_size_override("font_size", 12);
 			artifact_summary->add_theme_color_override("font_color", Color(kAgentAccent.r, kAgentAccent.g, kAgentAccent.b, 0.94f));
 			artifact_summary_badge->add_child(artifact_summary);
 			artifact_head->add_child(artifact_summary_badge);
@@ -18213,7 +18303,7 @@ void AgentDock::_render_cards(const Array &p_cards) {
 				path_label->set_tooltip_text(path);
 				path_label->set_clip_text(true);
 				path_label->set_text_overrun_behavior(TextServer::OVERRUN_TRIM_ELLIPSIS);
-				path_label->add_theme_font_size_override("font_size", 12);
+				path_label->add_theme_font_size_override("font_size", 14);
 				path_label->add_theme_color_override("font_color", Color(1, 1, 1, 0.90f));
 				file_copy->add_child(path_label);
 
@@ -18223,7 +18313,7 @@ void AgentDock::_render_cards(const Array &p_cards) {
 				dir_label->set_tooltip_text(path.get_base_dir());
 				dir_label->set_clip_text(true);
 				dir_label->set_text_overrun_behavior(TextServer::OVERRUN_TRIM_ELLIPSIS);
-				dir_label->add_theme_font_size_override("font_size", 9);
+				dir_label->add_theme_font_size_override("font_size", 12);
 				dir_label->add_theme_color_override("font_color", Color(kAgentMuted.r, kAgentMuted.g, kAgentMuted.b, 0.78f));
 				file_copy->add_child(dir_label);
 
@@ -18242,7 +18332,7 @@ void AgentDock::_render_cards(const Array &p_cards) {
 				if (!detail.is_empty()) {
 					Label *detail_label = memnew(Label);
 					detail_label->set_text(detail);
-					detail_label->add_theme_font_size_override("font_size", 9);
+					detail_label->add_theme_font_size_override("font_size", 12);
 					detail_label->add_theme_color_override("font_color",
 							bool(file.get("staged", false)) ? kAgentAmber : kAgentMuted);
 					file_row->add_child(detail_label);
@@ -18253,7 +18343,7 @@ void AgentDock::_render_cards(const Array &p_cards) {
 				open->set_flat(true);
 				open->set_focus_mode(Control::FOCUS_ALL);
 				open->set_tooltip_text(TTR("Open scenes, scripts, and text files in the editor; preview images in this panel"));
-				open->add_theme_font_size_override("font_size", 10);
+				open->add_theme_font_size_override("font_size", 12);
 				open->add_theme_color_override("font_color", Color(0.62f, 0.80f, 1.0f));
 				open->set_custom_minimum_size(Size2(34, 0));
 				open->connect("pressed", callable_mp(this, &AgentDock::_open_artifact).bind(path));
@@ -18264,7 +18354,7 @@ void AgentDock::_render_cards(const Array &p_cards) {
 				reveal->set_flat(true);
 				reveal->set_focus_mode(Control::FOCUS_ALL);
 				reveal->set_tooltip_text(TTR("Reveal this file in the FileSystem panel"));
-				reveal->add_theme_font_size_override("font_size", 10);
+				reveal->add_theme_font_size_override("font_size", 12);
 				reveal->add_theme_color_override("font_color", kAgentMuted);
 				reveal->set_custom_minimum_size(Size2(34, 0));
 				reveal->connect("pressed", callable_mp(this, &AgentDock::_reveal_artifact).bind(path));
@@ -18311,7 +18401,7 @@ void AgentDock::_render_cards(const Array &p_cards) {
 			Label *team_title = memnew(Label);
 			team_title->set_name("TeamActivityTitle");
 			team_title->set_text(card_title.is_empty() ? TTR("Team Activity") : card_title);
-			team_title->add_theme_font_size_override("font_size", 12);
+			team_title->add_theme_font_size_override("font_size", 14);
 			team_title->add_theme_color_override("font_color", kAgentText);
 			team_head->add_child(team_title);
 
@@ -18319,7 +18409,7 @@ void AgentDock::_render_cards(const Array &p_cards) {
 			team_summary->set_name("TeamActivitySummary");
 			team_summary->set_text(String(card.get("summary", "")));
 			team_summary->set_h_size_flags(Control::SIZE_EXPAND_FILL);
-			team_summary->add_theme_font_size_override("font_size", 10);
+			team_summary->add_theme_font_size_override("font_size", 12);
 			team_summary->add_theme_color_override("font_color",
 					status == "failed" ? kAgentRed : status == "running" ? kAgentAmber : kAgentMuted);
 			team_head->add_child(team_summary);
@@ -18327,7 +18417,7 @@ void AgentDock::_render_cards(const Array &p_cards) {
 			Label *team_marker = memnew(Label);
 			team_marker->set_text(status == "failed" ? TTR("Needs Attention")
 					: status == "running" ? TTR("In Progress") : TTR("Finished"));
-			team_marker->add_theme_font_size_override("font_size", 9);
+			team_marker->add_theme_font_size_override("font_size", 12);
 			team_marker->add_theme_color_override("font_color",
 					status == "failed" ? kAgentRed : status == "running" ? kAgentAmber : kAgentGreen);
 			team_head->add_child(team_marker);
@@ -18406,7 +18496,7 @@ void AgentDock::_render_cards(const Array &p_cards) {
 
 				Label *team_dot = memnew(Label);
 				team_dot->set_text(String::utf8("●"));
-				team_dot->add_theme_font_size_override("font_size", 7);
+				team_dot->add_theme_font_size_override("font_size", 10);
 				team_dot->add_theme_color_override("font_color", state_color);
 				team_row->add_child(team_dot);
 
@@ -18416,7 +18506,7 @@ void AgentDock::_render_cards(const Array &p_cards) {
 				team_role->set_custom_minimum_size(Size2(58, 0));
 				team_role->set_clip_text(true);
 				team_role->set_text_overrun_behavior(TextServer::OVERRUN_TRIM_ELLIPSIS);
-				team_role->add_theme_font_size_override("font_size", 10);
+				team_role->add_theme_font_size_override("font_size", 12);
 				team_role->add_theme_color_override("font_color", kAgentText);
 				team_row->add_child(team_role);
 
@@ -18424,7 +18514,7 @@ void AgentDock::_render_cards(const Array &p_cards) {
 				team_state->set_name("TeamActivityState");
 				team_state->set_text(state_text);
 				team_state->set_custom_minimum_size(Size2(74, 0));
-				team_state->add_theme_font_size_override("font_size", 10);
+				team_state->add_theme_font_size_override("font_size", 12);
 				team_state->add_theme_color_override("font_color", state_color);
 				team_row->add_child(team_state);
 
@@ -18434,7 +18524,7 @@ void AgentDock::_render_cards(const Array &p_cards) {
 				team_task->set_h_size_flags(Control::SIZE_EXPAND_FILL);
 				team_task->set_clip_text(true);
 				team_task->set_text_overrun_behavior(TextServer::OVERRUN_TRIM_ELLIPSIS);
-				team_task->add_theme_font_size_override("font_size", 10);
+				team_task->add_theme_font_size_override("font_size", 12);
 				team_task->add_theme_color_override("font_color", kAgentMuted);
 				team_row->add_child(team_task);
 
@@ -18470,13 +18560,13 @@ void AgentDock::_render_cards(const Array &p_cards) {
 					detail_title->set_name("TeamMemberDetailTitle");
 					detail_title->set_text(vformat(TTR("Sub-agent | %s"), String(member.get("role_label", ""))));
 					detail_title->set_h_size_flags(Control::SIZE_EXPAND_FILL);
-					detail_title->add_theme_font_size_override("font_size", 11);
+					detail_title->add_theme_font_size_override("font_size", 13);
 					detail_title->add_theme_color_override("font_color", kAgentText);
 					detail_head->add_child(detail_title);
 
 					Label *detail_state = memnew(Label);
 					detail_state->set_text(state_text);
-					detail_state->add_theme_font_size_override("font_size", 10);
+					detail_state->add_theme_font_size_override("font_size", 12);
 					detail_state->add_theme_color_override("font_color", state_color);
 					detail_head->add_child(detail_state);
 
@@ -18492,7 +18582,7 @@ void AgentDock::_render_cards(const Array &p_cards) {
 					const String full_task = _team_task_tail(String(member.get("task", ""))).strip_edges();
 					Label *task_caption = memnew(Label);
 					task_caption->set_text(TTR("Task"));
-					task_caption->add_theme_font_size_override("font_size", 9);
+					task_caption->add_theme_font_size_override("font_size", 12);
 					task_caption->add_theme_color_override("font_color", kAgentMuted);
 					detail_box->add_child(task_caption);
 
@@ -18501,13 +18591,13 @@ void AgentDock::_render_cards(const Array &p_cards) {
 					task_text->set_text(full_task.is_empty() ? TTR("(no task text)") : _shorten(full_task, 900));
 					task_text->set_autowrap_mode(TextServer::AUTOWRAP_WORD_SMART);
 					task_text->set_h_size_flags(Control::SIZE_EXPAND_FILL);
-					task_text->add_theme_font_size_override("font_size", 11);
+					task_text->add_theme_font_size_override("font_size", 13);
 					task_text->add_theme_color_override("font_color", kAgentText);
 					detail_box->add_child(task_text);
 
 					Label *result_caption = memnew(Label);
 					result_caption->set_text(TTR("Result"));
-					result_caption->add_theme_font_size_override("font_size", 9);
+					result_caption->add_theme_font_size_override("font_size", 12);
 					result_caption->add_theme_color_override("font_color", kAgentMuted);
 					detail_box->add_child(result_caption);
 
@@ -18523,7 +18613,7 @@ void AgentDock::_render_cards(const Array &p_cards) {
 					result_text->set_text(_shorten(result, 1600));
 					result_text->set_autowrap_mode(TextServer::AUTOWRAP_WORD_SMART);
 					result_text->set_h_size_flags(Control::SIZE_EXPAND_FILL);
-					result_text->add_theme_font_size_override("font_size", 11);
+					result_text->add_theme_font_size_override("font_size", 13);
 					result_text->add_theme_color_override("font_color",
 							member_status == "failed" || member_status == "timeout" ? Color(1.0f, 0.66f, 0.66f) : kAgentText);
 					detail_box->add_child(result_text);
@@ -18534,7 +18624,7 @@ void AgentDock::_render_cards(const Array &p_cards) {
 					stats->set_name("TeamMemberStats");
 					stats->set_text(vformat(TTR("%s | %d/%d steps | %d tools | %.1f s"),
 							write_label, steps, max_steps, tool_calls, double(elapsed_ms) / 1000.0));
-					stats->add_theme_font_size_override("font_size", 9);
+					stats->add_theme_font_size_override("font_size", 12);
 					stats->add_theme_color_override("font_color", kAgentMuted);
 					detail_box->add_child(stats);
 
@@ -18547,7 +18637,7 @@ void AgentDock::_render_cards(const Array &p_cards) {
 							: tool_total > tool_limit
 							? vformat(TTR("Recent Tools (latest %d of %d)"), tool_limit, tool_total)
 							: vformat(TTR("Recent Tools (%d)"), tool_total));
-					tools_caption->add_theme_font_size_override("font_size", 9);
+					tools_caption->add_theme_font_size_override("font_size", 12);
 					tools_caption->add_theme_color_override("font_color", kAgentMuted);
 					detail_box->add_child(tools_caption);
 
@@ -18561,7 +18651,7 @@ void AgentDock::_render_cards(const Array &p_cards) {
 						empty_tools->set_text(member_status == "running" ? TTR("No tools called yet.")
 								: member_status == "queued" ? TTR("Queued; no tools called yet.")
 								: TTR("No tool calls."));
-						empty_tools->add_theme_font_size_override("font_size", 10);
+						empty_tools->add_theme_font_size_override("font_size", 12);
 						empty_tools->add_theme_color_override("font_color", kAgentMuted);
 						tools_box->add_child(empty_tools);
 					} else {
@@ -18593,7 +18683,7 @@ void AgentDock::_render_cards(const Array &p_cards) {
 							Label *tool_dot = memnew(Label);
 							tool_dot->set_name("TeamMemberToolState");
 							tool_dot->set_text(String::utf8("●"));
-							tool_dot->add_theme_font_size_override("font_size", 6);
+							tool_dot->add_theme_font_size_override("font_size", 9);
 							tool_dot->add_theme_color_override("font_color", tool_ok ? Color(0.55f, 0.88f, 0.6f) : kAgentRed);
 							tool_row->add_child(tool_dot);
 
@@ -18603,7 +18693,7 @@ void AgentDock::_render_cards(const Array &p_cards) {
 							tool_label->set_h_size_flags(Control::SIZE_EXPAND_FILL);
 							tool_label->set_clip_text(true);
 							tool_label->set_text_overrun_behavior(TextServer::OVERRUN_TRIM_ELLIPSIS);
-							tool_label->add_theme_font_size_override("font_size", 10);
+							tool_label->add_theme_font_size_override("font_size", 12);
 							tool_label->add_theme_color_override("font_color", tool_ok ? kAgentText : Color(1.0f, 0.66f, 0.66f));
 							tool_row->add_child(tool_label);
 
@@ -18612,7 +18702,7 @@ void AgentDock::_render_cards(const Array &p_cards) {
 							tool_meta->set_text(tool_ms > 0 ? vformat(String::utf8("%d ms"), tool_ms) : String::utf8("<1 ms"));
 							tool_meta->set_custom_minimum_size(Size2(48, 0));
 							tool_meta->set_horizontal_alignment(HORIZONTAL_ALIGNMENT_RIGHT);
-							tool_meta->add_theme_font_size_override("font_size", 9);
+							tool_meta->add_theme_font_size_override("font_size", 12);
 							tool_meta->add_theme_color_override("font_color", kAgentMuted);
 							tool_row->add_child(tool_meta);
 						}
@@ -18624,7 +18714,7 @@ void AgentDock::_render_cards(const Array &p_cards) {
 						error_label->set_name("TeamMemberError");
 						error_label->set_text(TTR("Error: ") + _shorten(error, 600));
 						error_label->set_autowrap_mode(TextServer::AUTOWRAP_WORD_SMART);
-						error_label->add_theme_font_size_override("font_size", 10);
+						error_label->add_theme_font_size_override("font_size", 12);
 						error_label->add_theme_color_override("font_color", kAgentRed);
 						detail_box->add_child(error_label);
 					}
@@ -18634,7 +18724,7 @@ void AgentDock::_render_cards(const Array &p_cards) {
 				Label *team_more = memnew(Label);
 				team_more->set_name("TeamActivityMore");
 				team_more->set_text(vformat(TTR("%d more members; see the Team tab in the workbench"), members.size() - member_limit));
-				team_more->add_theme_font_size_override("font_size", 9);
+				team_more->add_theme_font_size_override("font_size", 12);
 				team_more->add_theme_color_override("font_color", kAgentMuted);
 				team_box->add_child(team_more);
 			}
@@ -18650,7 +18740,7 @@ void AgentDock::_render_cards(const Array &p_cards) {
 
 			Label *retry_dot = memnew(Label);
 			retry_dot->set_text(String::utf8("↻"));
-			retry_dot->add_theme_font_size_override("font_size", 11);
+			retry_dot->add_theme_font_size_override("font_size", 13);
 			retry_dot->add_theme_color_override("font_color", Color(1.0f, 0.76f, 0.32f));
 			retry_row->add_child(retry_dot);
 
@@ -18659,7 +18749,7 @@ void AgentDock::_render_cards(const Array &p_cards) {
 			retry_text->set_text(String(card.get("content", "")));
 			retry_text->set_h_size_flags(Control::SIZE_EXPAND_FILL);
 			retry_text->set_clip_text(true);
-			retry_text->add_theme_font_size_override("font_size", 11);
+			retry_text->add_theme_font_size_override("font_size", 13);
 			retry_text->add_theme_color_override("font_color", kAgentMuted);
 			retry_row->add_child(retry_text);
 			continue;
@@ -18687,7 +18777,7 @@ void AgentDock::_render_cards(const Array &p_cards) {
 			Label *err_title = memnew(Label);
 			err_title->set_name("ErrorTitle" + itos(i));
 			err_title->set_text(TTR("Turn failed"));
-			err_title->add_theme_font_size_override("font_size", 11);
+			err_title->add_theme_font_size_override("font_size", 13);
 			err_title->add_theme_color_override("font_color", kAgentRed);
 			err_box->add_child(err_title);
 
@@ -18695,7 +18785,7 @@ void AgentDock::_render_cards(const Array &p_cards) {
 			err_body->set_name("ErrorBody" + itos(i));
 			err_body->set_text(String(card.get("content", "")));
 			err_body->set_autowrap_mode(TextServer::AUTOWRAP_WORD_SMART);
-			err_body->add_theme_font_size_override("font_size", 11);
+			err_body->add_theme_font_size_override("font_size", 13);
 			err_body->add_theme_color_override("font_color", kAgentText);
 			err_box->add_child(err_body);
 
@@ -18703,7 +18793,7 @@ void AgentDock::_render_cards(const Array &p_cards) {
 			err_retry->set_name("ErrorRetry" + itos(i));
 			err_retry->set_text(TTR("Retry"));
 			err_retry->set_h_size_flags(Control::SIZE_SHRINK_BEGIN);
-			err_retry->add_theme_font_size_override("font_size", 10);
+			err_retry->add_theme_font_size_override("font_size", 12);
 			err_retry->connect("pressed", callable_mp(this, &AgentDock::_retry_last_turn));
 			err_box->add_child(err_retry);
 			continue;
@@ -18753,7 +18843,7 @@ void AgentDock::_render_cards(const Array &p_cards) {
 			think_toggle->set_flat(true);
 			think_toggle->set_focus_mode(Control::FOCUS_ALL);
 			think_toggle->set_tooltip_text(TTR("Show the model's reasoning for this turn"));
-			think_toggle->add_theme_font_size_override("font_size", 11);
+			think_toggle->add_theme_font_size_override("font_size", 13);
 			think_toggle->add_theme_color_override("font_color", kAgentMuted);
 			think_toggle->add_theme_color_override("font_hover_color", kAgentText);
 			think_head->add_child(think_toggle);
@@ -18788,7 +18878,7 @@ void AgentDock::_render_cards(const Array &p_cards) {
 			think_preview->set_h_size_flags(Control::SIZE_EXPAND_FILL);
 			think_preview->set_clip_text(true);
 			think_preview->set_visible(!think_open && preview_limit > 0);
-			think_preview->add_theme_font_size_override("font_size", 10);
+			think_preview->add_theme_font_size_override("font_size", 12);
 			think_preview->add_theme_color_override("font_color", kAgentMuted);
 			think_head->add_child(think_preview);
 
@@ -18806,7 +18896,7 @@ void AgentDock::_render_cards(const Array &p_cards) {
 			}
 			think_body->set_autowrap_mode(TextServer::AUTOWRAP_WORD_SMART);
 			think_body->set_visible(think_open);
-			think_body->add_theme_font_size_override("font_size", 11);
+			think_body->add_theme_font_size_override("font_size", 13);
 			think_body->add_theme_color_override("font_color", kAgentMuted);
 			// Indent the deliberation under the toggle so the 2px rail reads as
 			// the note's spine instead of a line running through the text.
@@ -18929,7 +19019,7 @@ void AgentDock::_render_cards(const Array &p_cards) {
 		if (kind == "plan") {
 			Label *plan_dot = memnew(Label);
 			plan_dot->set_text(String::utf8("●"));
-			plan_dot->add_theme_font_size_override("font_size", 9);
+			plan_dot->add_theme_font_size_override("font_size", 12);
 			plan_dot->add_theme_color_override("font_color", _task_state_color(status));
 			head->add_child(plan_dot);
 			head->move_child(plan_dot, 0);
@@ -18951,7 +19041,7 @@ void AgentDock::_render_cards(const Array &p_cards) {
 			avatar_text->set_text("AI");
 			avatar_text->set_horizontal_alignment(HORIZONTAL_ALIGNMENT_CENTER);
 			avatar_text->set_vertical_alignment(VERTICAL_ALIGNMENT_CENTER);
-			avatar_text->add_theme_font_size_override("font_size", 8);
+			avatar_text->add_theme_font_size_override("font_size", 11);
 			avatar_text->add_theme_color_override("font_color", Color(0.86f, 0.94f, 1.0f));
 			avatar->add_child(avatar_text);
 			head->add_child(avatar);
@@ -18968,7 +19058,7 @@ void AgentDock::_render_cards(const Array &p_cards) {
 				Label *usage_pill = memnew(Label);
 				usage_pill->set_name("CardUsage" + itos(i));
 				usage_pill->set_text(_format_token_count(usage_total) + " tok");
-				usage_pill->add_theme_font_size_override("font_size", 9);
+				usage_pill->add_theme_font_size_override("font_size", 12);
 				usage_pill->add_theme_color_override("font_color", kAgentMuted);
 				usage_pill->set_vertical_alignment(VERTICAL_ALIGNMENT_CENTER);
 				usage_pill->set_visible(available_width >= 420);
@@ -18983,7 +19073,7 @@ void AgentDock::_render_cards(const Array &p_cards) {
 			Label *clock_label = memnew(Label);
 			clock_label->set_name("CardClock" + itos(i));
 			clock_label->set_text(_format_message_clock(card_unix_time));
-			clock_label->add_theme_font_size_override("font_size", 9);
+			clock_label->add_theme_font_size_override("font_size", 12);
 			clock_label->add_theme_color_override("font_color", kAgentMuted);
 			clock_label->set_vertical_alignment(VERTICAL_ALIGNMENT_CENTER);
 			clock_label->set_horizontal_alignment(HORIZONTAL_ALIGNMENT_RIGHT);
@@ -18992,7 +19082,7 @@ void AgentDock::_render_cards(const Array &p_cards) {
 
 		Label *status_tag = memnew(Label);
 		status_tag->set_text(_status_label(status));
-		status_tag->add_theme_font_size_override("font_size", 11);
+		status_tag->add_theme_font_size_override("font_size", 13);
 		status_tag->set_modulate(_task_state_color(status));
 		status_tag->set_visible(!is_user_message && !is_assistant_message &&
 				!(kind == "tool" && (status == "ok" || status == "done")));
@@ -19006,7 +19096,7 @@ void AgentDock::_render_cards(const Array &p_cards) {
 			locate->set_tooltip_text(kind == "plan" ? TTR("Open the team drawer for this task") : TTR("Open the team drawer for recent activity"));
 			locate->set_meta("kind", kind);
 			locate->set_meta("call_id", call_id);
-			locate->add_theme_font_size_override("font_size", 11);
+			locate->add_theme_font_size_override("font_size", 13);
 			locate->add_theme_color_override("font_color", kAgentMuted);
 			locate->add_theme_color_override("font_hover_color", kAgentText);
 			locate->add_theme_color_override("font_pressed_color", kAgentText);
@@ -19025,7 +19115,7 @@ void AgentDock::_render_cards(const Array &p_cards) {
 				Label *live_tag = memnew(Label);
 				live_tag->set_name("CardStreamingTag" + itos(i));
 				live_tag->set_text(TTR("Streaming"));
-				live_tag->add_theme_font_size_override("font_size", 10);
+				live_tag->add_theme_font_size_override("font_size", 12);
 				live_tag->add_theme_color_override("font_color", kAgentAccent);
 				live_tag->set_vertical_alignment(VERTICAL_ALIGNMENT_CENTER);
 				head->add_child(live_tag);
@@ -19040,7 +19130,7 @@ void AgentDock::_render_cards(const Array &p_cards) {
 			retry->set_visible(!streaming_reply);
 			retry->set_flat(true);
 			retry->set_tooltip_text(TTR("Ask again with the same prompt"));
-			retry->add_theme_font_size_override("font_size", 10);
+			retry->add_theme_font_size_override("font_size", 12);
 			retry->add_theme_color_override("font_color", kAgentMuted);
 			retry->add_theme_color_override("font_hover_color", kAgentText);
 			retry->add_theme_color_override("font_pressed_color", kAgentText);
@@ -19059,7 +19149,7 @@ void AgentDock::_render_cards(const Array &p_cards) {
 			copy->set_visible(!streaming_reply);
 			copy->set_flat(true);
 			copy->set_tooltip_text(TTR("Copy this reply"));
-			copy->add_theme_font_size_override("font_size", 10);
+			copy->add_theme_font_size_override("font_size", 12);
 			copy->add_theme_color_override("font_color", kAgentMuted);
 			copy->add_theme_color_override("font_hover_color", kAgentText);
 			copy->add_theme_color_override("font_pressed_color", kAgentText);
@@ -19119,7 +19209,7 @@ void AgentDock::_render_cards(const Array &p_cards) {
 				plan_steps_label->set_scroll_active(false);
 				plan_steps_label->set_selection_enabled(false);
 				plan_steps_label->set_autowrap_mode(TextServer::AUTOWRAP_WORD_SMART);
-				plan_steps_label->add_theme_font_size_override("normal_font_size", 11);
+				plan_steps_label->add_theme_font_size_override("normal_font_size", 13);
 				plan_steps_label->add_theme_constant_override("line_separation", 1);
 				inner->add_child(plan_steps_label);
 			}
@@ -19144,7 +19234,7 @@ void AgentDock::_render_cards(const Array &p_cards) {
 			Label *plan_summary = memnew(Label);
 			plan_summary->set_text(vformat(TTR("%d/%d steps | verification %d/%d"),
 					done_steps, plan_steps.size(), passed_acceptance, acceptance.size()));
-			plan_summary->add_theme_font_size_override("font_size", 10);
+			plan_summary->add_theme_font_size_override("font_size", 12);
 			plan_summary->add_theme_color_override("font_color", kAgentMuted);
 			inner->add_child(plan_summary);
 			// The step strip replaces the old text list; full details stay behind
@@ -19216,7 +19306,7 @@ void AgentDock::_render_cards(const Array &p_cards) {
 					Label *summary_label = memnew(Label);
 					summary_label->set_text(_shorten(summary, 140));
 					summary_label->set_autowrap_mode(TextServer::AUTOWRAP_WORD_SMART);
-					summary_label->add_theme_font_size_override("font_size", 12);
+					summary_label->add_theme_font_size_override("font_size", 14);
 					summary_label->set_modulate(Color(1, 1, 1, 0.68f));
 					inner->add_child(summary_label);
 				}
@@ -19254,7 +19344,7 @@ void AgentDock::_render_cards(const Array &p_cards) {
 					content_label->set_scroll_active(false);
 					content_label->set_selection_enabled(true);
 					content_label->set_autowrap_mode(TextServer::AUTOWRAP_WORD_SMART);
-					content_label->add_theme_font_size_override("normal_font_size", 13);
+					content_label->add_theme_font_size_override("normal_font_size", 15);
 					content_label->add_theme_constant_override("line_separation", 5);
 					if (is_user_message) {
 						content_label->add_theme_color_override("default_color", Color(1, 1, 1, 0.96f));
@@ -19274,7 +19364,7 @@ void AgentDock::_render_cards(const Array &p_cards) {
 					content_label->set_name("CardText" + itos(i));
 					content_label->set_text(_shorten(body, expanded ? 6000 : 1800));
 					content_label->set_autowrap_mode(TextServer::AUTOWRAP_WORD_SMART);
-					content_label->add_theme_font_size_override("font_size", 12);
+					content_label->add_theme_font_size_override("font_size", 14);
 					content_label->set_modulate(Color(1, 1, 1, 0.84f));
 					inner->add_child(content_label);
 				}
@@ -19286,7 +19376,7 @@ void AgentDock::_render_cards(const Array &p_cards) {
 			Label *stopped = memnew(Label);
 			stopped->set_name("CardStopped" + itos(i));
 			stopped->set_text(TTR("Stopped by you; this answer is partial"));
-			stopped->add_theme_font_size_override("font_size", 10);
+			stopped->add_theme_font_size_override("font_size", 12);
 			stopped->add_theme_color_override("font_color", kAgentAmber);
 			inner->add_child(stopped);
 		}
@@ -19316,7 +19406,7 @@ void AgentDock::_render_cards(const Array &p_cards) {
 					button->set_text(p_text);
 					button->set_focus_mode(Control::FOCUS_ALL);
 					button->set_tooltip_text(p_tooltip);
-					button->add_theme_font_size_override("font_size", 10);
+					button->add_theme_font_size_override("font_size", 12);
 					button->add_theme_color_override("font_color", p_color);
 					button->add_theme_color_override("font_hover_color", kAgentText);
 					button->add_theme_color_override("font_pressed_color", kAgentText);
@@ -19358,7 +19448,7 @@ void AgentDock::_render_cards(const Array &p_cards) {
 				Label *clock = memnew(Label);
 				clock->set_name("CardClock" + itos(i));
 				clock->set_text(_format_message_clock(card_unix_time));
-				clock->add_theme_font_size_override("font_size", 9);
+				clock->add_theme_font_size_override("font_size", 12);
 				clock->add_theme_color_override("font_color", kAgentMuted);
 				clock->set_vertical_alignment(VERTICAL_ALIGNMENT_CENTER);
 				footer->add_child(clock);
@@ -19370,7 +19460,7 @@ void AgentDock::_render_cards(const Array &p_cards) {
 				edit->set_focus_mode(Control::FOCUS_ALL);
 				edit->set_flat(true);
 				edit->set_tooltip_text(TTR("Branch from this message, keep the earlier context, and resend the edited content"));
-				edit->add_theme_font_size_override("font_size", 10);
+				edit->add_theme_font_size_override("font_size", 12);
 				edit->add_theme_color_override("font_color", kAgentMuted);
 				edit->add_theme_color_override("font_hover_color", kAgentText);
 				edit->add_theme_color_override("font_pressed_color", kAgentText);
@@ -19422,7 +19512,7 @@ void AgentDock::_render_cards(const Array &p_cards) {
 		Label *deliverable_label = memnew(Label);
 		deliverable_label->set_name("ChatDeliverablesLabel");
 		deliverable_label->set_text(TTR("Produced"));
-		deliverable_label->add_theme_font_size_override("font_size", 12);
+		deliverable_label->add_theme_font_size_override("font_size", 14);
 		deliverable_label->add_theme_color_override("font_color", kAgentMuted);
 		deliverable_label->set_vertical_alignment(VERTICAL_ALIGNMENT_CENTER);
 		deliverable_row->add_child(deliverable_label);
@@ -19450,7 +19540,7 @@ void AgentDock::_render_cards(const Array &p_cards) {
 			chip->set_flat(true);
 			chip->set_focus_mode(Control::FOCUS_ALL);
 			chip->set_custom_minimum_size(Size2(0, 22));
-			chip->add_theme_font_size_override("font_size", 11);
+			chip->add_theme_font_size_override("font_size", 13);
 			chip->add_theme_color_override("font_color", kAgentMuted);
 			chip->add_theme_color_override("font_hover_color", kAgentText);
 			Ref<StyleBoxFlat> chip_style = _agent_stylebox(Color(0.16f, 0.20f, 0.26f, 0.55f),
@@ -19466,7 +19556,7 @@ void AgentDock::_render_cards(const Array &p_cards) {
 			Label *more = memnew(Label);
 			more->set_name("ChatDeliverablesMore");
 			more->set_text(vformat(TTR("+%d more"), produced_paths.size() - shown));
-			more->add_theme_font_size_override("font_size", 11);
+			more->add_theme_font_size_override("font_size", 13);
 			more->add_theme_color_override("font_color", kAgentMuted);
 			more->set_vertical_alignment(VERTICAL_ALIGNMENT_CENTER);
 			chip_row->add_child(more);

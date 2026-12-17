@@ -317,6 +317,94 @@ String _result_summary(const Dictionary &p_result) {
 // its exit code, a read shows the file and its size, a diff shows the churn. A
 // generic "Completed" cannot answer "what did this step actually touch", which
 // is the question the transcript is for.
+static String _compact_result_value(const Variant &p_value) {
+	switch (p_value.get_type()) {
+		case Variant::NIL:
+			return String();
+		case Variant::BOOL:
+			return bool(p_value) ? "true" : "false";
+		case Variant::INT:
+			return String::num_int64(int64_t(p_value));
+		case Variant::FLOAT:
+			return String::num(double(p_value), 2);
+		case Variant::STRING:
+			return String(p_value);
+		case Variant::ARRAY:
+			return vformat("%d items", Array(p_value).size());
+		case Variant::DICTIONARY:
+			return vformat("%d fields", Dictionary(p_value).size());
+		default:
+			return String(p_value);
+	}
+}
+
+static String _summarize_tool_data(const Dictionary &p_data) {
+	PackedStringArray lines;
+	const String scene = String(p_data.get("scene", p_data.get("scene_path", "")));
+	if (!scene.is_empty()) {
+		lines.push_back("scene: " + scene);
+	}
+	const String status = String(p_data.get("status", ""));
+	if (!status.is_empty()) {
+		lines.push_back("status: " + status);
+	}
+	if (p_data.has("completed_steps") || p_data.has("step_count")) {
+		const int completed = int(p_data.get("completed_steps", 0));
+		const int total = int(p_data.get("step_count", completed));
+		lines.push_back(total > 0 ? vformat("steps: %d/%d", completed, total) : vformat("steps: %d", completed));
+	}
+	if (p_data.has("elapsed_ms")) {
+		lines.push_back(vformat("elapsed: %d ms", int64_t(p_data.get("elapsed_ms", 0))));
+	}
+	const int failed_step = p_data.has("failed_step") ? int(p_data["failed_step"]) : -1;
+	if (failed_step >= 0) {
+		lines.push_back(vformat("failed step: %d", failed_step));
+	}
+	const Variant errors_value = p_data.get("errors", Variant());
+	if (errors_value.get_type() == Variant::ARRAY && !Array(errors_value).is_empty()) {
+		const Array errors = errors_value;
+		PackedStringArray parts;
+		for (int i = 0; i < errors.size() && i < 3; i++) {
+			parts.push_back(_compact_result_value(errors[i]));
+		}
+		String error_text = String(", ").join(parts);
+		if (errors.size() > 3) {
+			error_text += String::utf8(" …");
+		}
+		lines.push_back("errors: " + error_text);
+	}
+	const String log_path = String(p_data.get("log_path", ""));
+	if (!log_path.is_empty()) {
+		lines.push_back("log: " + log_path);
+	}
+	const String run_id = String(p_data.get("run_id", ""));
+	if (!run_id.is_empty()) {
+		lines.push_back("run: " + run_id);
+	}
+	const Array keys = p_data.keys();
+	int extras = 0;
+	for (int i = 0; i < keys.size() && extras < 6; i++) {
+		const String key = String(keys[i]);
+		if (key == "scene" || key == "scene_path" || key == "status" || key == "completed_steps" ||
+				key == "step_count" || key == "elapsed_ms" || key == "failed_step" || key == "errors" ||
+				key == "log_path" || key == "run_id" || key == "steps" || key == "screenshot" ||
+				key == "logs_tail" || key == "logs_source" || key == "logs_truncated" || key == "ok") {
+			continue;
+		}
+		const Variant::Type type = p_data[keys[i]].get_type();
+		if (type == Variant::ARRAY || type == Variant::DICTIONARY) {
+			continue;
+		}
+		const String value = _compact_result_value(p_data[keys[i]]);
+		if (value.is_empty()) {
+			continue;
+		}
+		lines.push_back(key + ": " + value);
+		extras++;
+	}
+	return String("\n").join(lines);
+}
+
 // The one-line summary says a call finished; the reader still needs the payload
 // to know what it found. Keep a bounded, human-readable head of the result on
 // the card so an expanded group can show the file body, the tree listing or the
@@ -342,11 +430,36 @@ String _tool_result_text(const Dictionary &p_result) {
 				text += String::utf8("\n…");
 			}
 		}
+		if (text.is_empty() && data.has("nodes")) {
+			const Array nodes = data.get("nodes", Array());
+			const String scene_path = String(data.get("scene_path", ""));
+			if (!scene_path.is_empty()) {
+				text = scene_path;
+			}
+			for (int i = 0; i < nodes.size() && i < 200; i++) {
+				if (nodes[i].get_type() != Variant::DICTIONARY) {
+					continue;
+				}
+				const Dictionary node = nodes[i];
+				const String path = String(node.get("path", node.get("name", "")));
+				const String type = String(node.get("type", ""));
+				if (!text.is_empty()) {
+					text += "\n";
+				}
+				text += path;
+				if (!type.is_empty()) {
+					text += "  [" + type + "]";
+				}
+			}
+			if (bool(data.get("truncated", false))) {
+				text += String::utf8("\n…");
+			}
+		}
 		if (text.is_empty() && !String(data.get("base64", "")).is_empty()) {
 			text = vformat("base64 · %d bytes", int64_t(data.get("returned_bytes", data.get("bytes", 0))));
 		}
 		if (text.is_empty()) {
-			text = JSON::stringify(data, "\n");
+			text = _summarize_tool_data(data);
 		}
 	}
 	if (text.is_empty()) {
