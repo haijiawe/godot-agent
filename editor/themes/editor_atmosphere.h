@@ -55,6 +55,25 @@ public:
 		Color accent2;
 	};
 
+	// Complete editor look for the curated themes: beyond the ambient backdrop,
+	// these drive the generated editor base colour, contrast and syntax palette
+	// so the script editor, inspector and agent dock all belong to one system.
+	struct EditorSpec {
+		Color base_color;
+		float contrast = 0.10f;
+		Color editor_bg;
+		Color text;
+		Color text_muted;
+		Color keyword;
+		Color control_flow;
+		Color string;
+		Color number;
+		Color function;
+		Color type;
+		Color comment;
+		Color symbol;
+	};
+
 private:
 	ColorRect *backdrop = nullptr;
 	Ref<ShaderMaterial> material;
@@ -75,6 +94,10 @@ public:
 	static String current_style();
 	static String display_name(const String &p_style);
 	static Palette get_palette(const String &p_style);
+	// Full editor/syntax specification for curated themes. `base_color.a == 0`
+	// means the legacy atmosphere that only tints the backdrop.
+	static EditorSpec get_editor_spec(const String &p_style);
+	static bool has_editor_spec(const String &p_style);
 	// Shared shape language per world: square manga paper, smooth ice, sharp
 	// neon, forged metal. Both the editor chrome and the Agent dock read it so a
 	// theme reads as one material rather than a recolour.

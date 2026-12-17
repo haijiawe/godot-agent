@@ -270,7 +270,8 @@ float comic_burst(vec2 p, vec2 focus, float t) {
 	return wedges * smoothstep(0.02, 0.16, r) * (1.0 - smoothstep(0.42, 1.15, r));
 }
 
-// Neon Arcade: perspective grid receding into a striped synthwave sun.
+// Midnight Arcade: barely-there perspective grid under a distant horizon. The
+// surface stays almost flat; the grid is a watermark, not a poster.
 float arcade_grid(vec2 p, float horizon, float t) {
 	if (p.y <= horizon) {
 		return 0.0;
@@ -279,62 +280,58 @@ float arcade_grid(vec2 p, float horizon, float t) {
 	float z = 1.0 / max(depth, 0.02);
 	float gx = abs(fract((p.x - aspect * 0.5) * z * 1.15 + 0.5) - 0.5) / max(z * 0.35, 0.02);
 	float row = abs(fract(z * 0.55 - t * 0.45) - 0.5) / 0.5;
-	float line_x = 1.0 - smoothstep(0.0, 0.12, gx);
-	float line_y = 1.0 - smoothstep(0.0, 0.18, 1.0 - row);
-	float fade = 1.0 - smoothstep(0.0, 1.0, depth * 0.92);
-	return (line_x * 0.55 + line_y * 0.65) * fade;
+	float line_x = 1.0 - smoothstep(0.0, 0.10, gx);
+	float line_y = 1.0 - smoothstep(0.0, 0.16, 1.0 - row);
+	float fade = 1.0 - smoothstep(0.0, 0.95, depth);
+	return (line_x * 0.45 + line_y * 0.55) * fade;
 }
 
-// Ember Forge: sparks and drifting ash rising from a distant furnace.
+// Copper Forge: sparse specks rising through warm smoke.
 float ember_field(vec2 p, float t) {
-	vec2 grid = vec2(p.x * 24.0, p.y * 15.0 + t * 0.85);
+	vec2 grid = vec2(p.x * 21.0, p.y * 13.0 + t * 0.62);
 	vec2 id = floor(grid);
 	vec2 f = fract(grid) - 0.5;
 	float h = hash21(id + 3.1);
-	vec2 wobble = vec2(sin(t * 1.2 + h * 6.283) * 0.22, 0.0);
+	vec2 wobble = vec2(sin(t * 0.8 + h * 6.283) * 0.20, 0.0);
 	float d = length((f - wobble) * vec2(1.0, 1.2));
-	float core = smoothstep(0.07, 0.0, d);
-	float halo = smoothstep(0.26, 0.0, d) * 0.26;
-	float flicker = 0.55 + 0.45 * sin(t * (1.4 + h * 3.2) + h * 19.0);
-	return (core + halo) * flicker * step(0.60, h);
+	float core = smoothstep(0.055, 0.0, d);
+	float halo = smoothstep(0.22, 0.0, d) * 0.20;
+	float flicker = 0.7 + 0.3 * sin(t * (0.9 + h * 2.2) + h * 17.0);
+	return (core + halo) * flicker * step(0.80, h);
 }
 
-// Frostspire: six-point ice crystal flare plus drifting snow.
+// Nordic Frost: soft snow dust and a faint ice-star glint.
 float frost_crystal(vec2 p, vec2 center, float t) {
 	vec2 q = p - center;
 	float r = length(q);
 	float a = atan(q.y, q.x);
-	float rays = pow(max(0.0, sin(a * 6.0 + 0.35)), 20.0);
-	float sparkle = 0.65 + 0.35 * sin(t * 0.8 + a * 3.0);
-	float body = rays * sparkle * (1.0 - smoothstep(0.04, 0.48, r));
-	float core = exp(-r * 11.0) * 0.55;
-	float ring = (1.0 - smoothstep(0.0, 0.012, abs(r - 0.22 - 0.015 * sin(t * 0.6)))) * 0.18;
-	return body + core + ring;
+	float rays = pow(max(0.0, sin(a * 6.0 + 0.35)), 26.0);
+	float sparkle = 0.7 + 0.3 * sin(t * 0.5 + a * 3.0);
+	float body = rays * sparkle * (1.0 - smoothstep(0.03, 0.36, r));
+	float core = exp(-r * 14.0) * 0.45;
+	return body + core;
 }
 
 float snow_field(vec2 p, float t) {
-	vec2 grid = vec2(p.x * 34.0, p.y * 19.0 + t * 0.32);
+	vec2 grid = vec2(p.x * 31.0, p.y * 17.0 + t * 0.20);
 	vec2 id = floor(grid);
 	vec2 f = fract(grid) - 0.5;
 	float h = hash21(id + 9.4);
-	vec2 wobble = vec2(sin(t * 0.55 + h * 6.283) * 0.18, 0.0);
+	vec2 wobble = vec2(sin(t * 0.4 + h * 6.283) * 0.16, 0.0);
 	float d = length(f - wobble);
-	float twinkle = 0.45 + 0.55 * sin(t * (0.7 + h * 1.8) + h * 12.0);
-	return smoothstep(0.11, 0.0, d) * (0.55 + 0.45 * twinkle) * step(0.78, h);
+	float twinkle = 0.5 + 0.5 * sin(t * (0.4 + h * 1.2) + h * 12.0);
+	return smoothstep(0.09, 0.0, d) * (0.6 + 0.4 * twinkle) * step(0.86, h);
 }
 
-// Terminal Green: falling columns of luminous glyph cells.
-float terminal_rain(vec2 p, float t) {
-	vec2 grid = vec2(p.x * 44.0, p.y * 10.0 - t * 0.55);
-	vec2 id = floor(grid);
-	vec2 f = fract(grid);
-	float column = hash21(vec2(id.x, 1.7));
-	float head = fract(t * (0.08 + column * 0.14) + column * 7.0);
-	float trail = smoothstep(0.0, 0.35, id.y * 0.02 - head * 0.4 + 0.5);
-	float flicker = step(0.30, hash21(vec2(id.x * 0.73 + id.y * 0.19, floor(t * 5.0 + column * 13.0))));
-	vec2 c = f - vec2(0.5, 0.5);
-	float cell = smoothstep(0.16, 0.05, abs(c.x)) * smoothstep(0.18, 0.06, abs(c.y));
-	return cell * flicker * trail * step(0.42, column);
+// Kyoto Ink: slow concentric ripple lines like a dry garden rake, drawn in
+// wide, low-opacity strokes so they read as ink wash rather than UI chrome.
+float kyoto_ripples(vec2 p, float t) {
+	vec2 q = p - vec2(aspect * 0.78, 0.74);
+	float r = length(q);
+	float rings = 0.5 + 0.5 * sin((r * 22.0 - t * 0.22) + sin(r * 5.0 + t * 0.12) * 1.2);
+	rings = pow(rings, 7.0);
+	float mask = smoothstep(0.02, 0.22, r) * (1.0 - smoothstep(0.45, 1.05, r));
+	return rings * mask;
 }
 
 void fragment() {
@@ -406,63 +403,54 @@ void fragment() {
 		col += mix(vec3(1.0, 0.45, 0.72), vec3(1.0), 0.28) * sakura_petals(p, t) * 0.20;
 		col += accent_color.rgb * star_flare(p, vec2(aspect * 0.88, 0.12), 0.80, t) * 0.08;
 	} else if (style == 4) {
-		// Neon Arcade: a dusk sky over an endless wireframe highway. Magenta and
-		// cyan split the horizon so the chrome can borrow either without looking
-		// like a recoloured Starry Night.
-		vec3 dusk_top = top_color.rgb;
-		vec3 dusk_mid = mix(top_color.rgb, glow_color.rgb, 0.42);
-		vec3 dusk_low = mix(glow_color.rgb, vec3(1.0, 0.55, 0.26), 0.55);
-		float horizon = 0.58;
-		col = mix(dusk_top, dusk_mid, smoothstep(0.0, horizon, uv.y));
-		col = mix(col, dusk_low, smoothstep(horizon - 0.10, horizon + 0.08, uv.y) * 0.30);
-		col = mix(col, bottom_color.rgb, smoothstep(horizon, 1.0, uv.y));
-
-		vec2 sun_p = p - vec2(aspect * 0.72, 0.43);
-		float sun_d = length(sun_p);
-		float sun = 1.0 - smoothstep(0.165, 0.175, sun_d);
-		float bands = step(0.34, fract((sun_p.y + 0.2) * 26.0));
-		col += mix(vec3(1.0, 0.38, 0.62), vec3(1.0, 0.78, 0.42), smoothstep(-0.16, 0.16, sun_p.y)) * sun * (0.55 + 0.45 * bands) * 0.42;
-		col += glow_color.rgb * exp(-sun_d * 5.0) * 0.10;
-		col += accent_color.rgb * arcade_grid(p, horizon, t) * 0.34;
-		col += accent_color.rgb * (1.0 - smoothstep(0.0, 0.004, abs(uv.y - horizon))) * 0.30;
-		// A few scanlines bind the backdrop to the arcade cabinet feel.
-		col *= 1.0 - 0.035 * step(0.5, fract(uv.y * 240.0));
-	} else if (style == 5) {
-		// Ember Forge: obsidian with a low furnace glow and slow rising sparks.
+		// Midnight Arcade (Tokyo Night school): a deep navy field with one quiet
+		// horizon glow and a barely visible grid. The chrome stays calm; the
+		// electric accent lives in selection, focus and syntax.
 		col = mix(top_color.rgb, bottom_color.rgb, smoothstep(0.0, 1.0, uv.y));
-		vec2 forge_p = vec2(aspect * 0.18, 0.88);
-		float forge_d = length((p - forge_p) * vec2(0.7, 1.0));
-		col += glow_color.rgb * exp(-forge_d * 3.4) * 0.12;
-		col += mix(glow_color.rgb, accent_color.rgb, 0.5) * fbm(p * 2.0 + vec2(t * 0.015, -t * 0.02)) * 0.035;
-		col += mix(vec3(1.0, 0.82, 0.45), accent_color.rgb, 0.35) * ember_field(p, t) * 0.30;
-		float anvil = 1.0 - smoothstep(0.0, 0.010, abs(p.y - (0.80 - p.x * 0.035)));
-		col += accent_color.rgb * anvil * 0.05;
-		col *= 1.0 - 0.12 * smoothstep(0.55, 1.3, length((uv - 0.5) * vec2(1.15, 1.0)));
+		float horizon = 0.64;
+		col += mix(glow_color.rgb, accent_color.rgb, 0.45) * exp(-abs(uv.y - horizon) * 16.0) * 0.050;
+		col += glow_color.rgb * exp(-length((p - vec2(aspect * 0.78, 0.30)) * vec2(0.8, 1.0)) * 2.8) * 0.040;
+		col += accent_color.rgb * exp(-length((p - vec2(0.0, 0.20)) * vec2(1.0, 1.2)) * 3.0) * 0.018;
+		col += accent_color.rgb * arcade_grid(p, horizon, t) * 0.055;
+		// Sparse pixel stars add texture without announcing themselves.
+		col += mix(vec3(1.0), accent_color.rgb, 0.4) * star_layer(p, 46.0, 0.06, 4.0, t) * 0.09;
+		col *= 1.0 - 0.10 * smoothstep(0.55, 1.3, length((uv - 0.5) * vec2(1.15, 1.0)));
+	} else if (style == 5) {
+		// Copper Forge (Rosé Pine school): warm charcoal, a low copper wash and
+		// sparse embers. No heavy illustration; the warmth comes from surfaces.
+		col = mix(top_color.rgb, bottom_color.rgb, smoothstep(0.0, 1.0, uv.y));
+		vec2 forge_p = vec2(aspect * 0.16, 0.92);
+		float forge_d = length((p - forge_p) * vec2(0.6, 1.0));
+		col += glow_color.rgb * exp(-forge_d * 3.8) * 0.055;
+		col += mix(glow_color.rgb, accent_color.rgb, 0.5) * fbm(p * 1.5 + vec2(t * 0.01, -t * 0.014)) * 0.018;
+		col += mix(vec3(1.0, 0.80, 0.55), accent_color.rgb, 0.45) * ember_field(p, t) * 0.10;
+		col *= 1.0 - 0.10 * smoothstep(0.58, 1.3, length((uv - 0.5) * vec2(1.15, 1.0)));
 	} else if (style == 6) {
-		// Frostspire: glacial night with an aurora curtain, snow and a crystal
-		// flare in the corner. Cooler and calmer than Starry Night.
+		// Nordic Frost (Nord school): blue-slate gradient, a slow aurora wash and
+		// a few snow motes. Calm and legible, not a winter wallpaper.
 		vec3 ice_top = top_color.rgb;
-		vec3 ice_mid = mix(top_color.rgb, accent_color.rgb, 0.16);
+		vec3 ice_mid = mix(top_color.rgb, accent_color.rgb, 0.10);
 		col = mix(ice_top, ice_mid, smoothstep(0.0, 0.45, uv.y));
 		col = mix(col, bottom_color.rgb, smoothstep(0.40, 1.0, uv.y));
-		col += glow_color.rgb * aurora_band(p, t, 0.15) * 0.11;
-		col += mix(glow_color.rgb, accent_color.rgb, 0.45) * aurora_band(p * vec2(0.8, 1.2), t * 0.7 + 3.0, 0.48) * 0.07;
-		col += mix(vec3(1.0), accent_color.rgb, 0.35) * frost_crystal(p, vec2(aspect * 0.84, 0.18), t) * 0.16;
-		col += vec3(0.86, 0.95, 1.0) * snow_field(p, t) * 0.14;
-		// Faint ridge line along the bottom edge like a distant mountain rim.
-		float ridge = 0.86 + sin(p.x * 3.1 + 0.4) * 0.025 + sin(p.x * 7.3) * 0.010;
-		float rim = 1.0 - smoothstep(0.0, 0.006, abs(p.y - ridge));
-		col += accent_color.rgb * rim * 0.06;
+		col += glow_color.rgb * aurora_band(p, t, 0.15) * 0.050;
+		col += mix(glow_color.rgb, accent_color.rgb, 0.45) * aurora_band(p * vec2(0.8, 1.2), t * 0.7 + 3.0, 0.48) * 0.032;
+		col += mix(vec3(1.0), accent_color.rgb, 0.35) * frost_crystal(p, vec2(aspect * 0.86, 0.16), t) * 0.075;
+		col += vec3(0.86, 0.95, 1.0) * snow_field(p, t) * 0.065;
+		float ridge = 0.88 + sin(p.x * 2.7 + 0.4) * 0.020 + sin(p.x * 6.4) * 0.008;
+		float rim = 1.0 - smoothstep(0.0, 0.004, abs(p.y - ridge));
+		col += accent_color.rgb * rim * 0.035;
 	} else if (style == 7) {
-		// Terminal Green: a dark CRT with phosphor rain, scanlines and a subtle
-		// glass vignette. Deliberately high-contrast only in the open canvas.
-		col = mix(top_color.rgb, bottom_color.rgb, smoothstep(0.0, 1.0, uv.y));
-		col += glow_color.rgb * exp(-length((p - vec2(aspect * 0.5, 0.5)) * vec2(0.5, 0.8)) * 2.6) * 0.035;
-		col += mix(accent_color.rgb, glow_color.rgb, 0.4) * terminal_rain(p, t) * 0.22;
-		col *= 1.0 - 0.14 * step(0.5, fract(uv.y * 220.0));
-		col *= 1.0 - 0.16 * smoothstep(0.45, 1.25, length((uv - 0.5) * vec2(1.15, 1.0)));
-		float sweep = fract(t * 0.045);
-		col += accent_color.rgb * (1.0 - smoothstep(0.0, 0.035, abs(uv.y - sweep))) * 0.025;
+		// Kyoto Ink (Kanagawa school): dry-sumie gradient, one warm gold sun
+		// disc and slow raked ripples in the corner. Muted on purpose.
+		col = mix(top_color.rgb, bottom_color.rgb, smoothstep(0.0, 1.0, pow(uv.y, 0.92)));
+		col += glow_color.rgb * exp(-length((p - vec2(aspect * 0.84, 0.24)) * vec2(0.9, 1.0)) * 3.6) * 0.045;
+		float sun_d = length(p - vec2(aspect * 0.84, 0.24));
+		col += glow_color.rgb * (1.0 - smoothstep(0.072, 0.080, sun_d)) * 0.11;
+		col += accent_color.rgb * kyoto_ripples(p, t) * 0.045;
+		col += mix(glow_color.rgb, accent_color.rgb, 0.4) * fbm(p * 1.8 + vec2(t * 0.006, 0.0)) * 0.016;
+		// Faint washi grain.
+		col *= 1.0 - 0.030 * fract(sin(dot(FRAGCOORD.xy, vec2(12.9898, 78.233))) * 43758.5453);
+		col *= 1.0 - 0.10 * smoothstep(0.58, 1.3, length((uv - 0.5) * vec2(1.15, 1.0)));
 	}
 
 	// Dither to keep the large gradients from banding on 8-bit displays.
@@ -483,17 +471,20 @@ String EditorAtmosphere::normalize_style(const String &p_style) {
 	if (value == "sakura" || value == "sakura_night" || value == "cherry") {
 		return "sakura";
 	}
-	if (value == "arcade" || value == "neon_arcade" || value == "neon" || value == "synthwave") {
+	if (value == "arcade" || value == "midnight_arcade" || value == "neon_arcade" || value == "neon" || value == "tokyo_night") {
 		return "arcade";
 	}
-	if (value == "ember" || value == "ember_forge" || value == "forge" || value == "volcano") {
+	if (value == "ember" || value == "copper_forge" || value == "ember_forge" || value == "forge" || value == "rose_pine") {
 		return "ember";
 	}
-	if (value == "frost" || value == "frostspire" || value == "ice" || value == "glacier") {
+	if (value == "frost" || value == "nordic_frost" || value == "frostspire" || value == "nord" || value == "ice") {
 		return "frost";
 	}
-	if (value == "terminal" || value == "terminal_green" || value == "crt" || value == "phosphor") {
-		return "terminal";
+	if (value == "kyoto" || value == "kyoto_ink" || value == "kanagawa" || value == "ink" ||
+			value == "terminal" || value == "terminal_green" || value == "crt" || value == "phosphor") {
+		// "terminal" was an earlier flashy CRT theme; keep the alias so saved
+		// settings migrate to its calmer Kyoto Ink successor instead of resetting.
+		return "kyoto";
 	}
 	return "graphite";
 }
@@ -539,16 +530,16 @@ String EditorAtmosphere::display_name(const String &p_style) {
 		return "Sakura Night";
 	}
 	if (style == "arcade") {
-		return "Neon Arcade";
+		return "Midnight Arcade";
 	}
 	if (style == "ember") {
-		return "Ember Forge";
+		return "Copper Forge";
 	}
 	if (style == "frost") {
-		return "Frostspire";
+		return "Nordic Frost";
 	}
-	if (style == "terminal") {
-		return "Terminal Green";
+	if (style == "kyoto") {
+		return "Kyoto Ink";
 	}
 	return "Graphite";
 }
@@ -573,7 +564,7 @@ int EditorAtmosphere::shader_mode(const String &p_style) {
 	if (style == "frost") {
 		return 6;
 	}
-	if (style == "terminal") {
+	if (style == "kyoto") {
 		return 7;
 	}
 	return 0;
@@ -584,23 +575,17 @@ int EditorAtmosphere::corner_radius(const String &p_style) {
 	if (style == "sakura") {
 		return 0; // cut manga paper
 	}
-	if (style == "terminal") {
-		return 2; // CRT glass corner
-	}
 	if (style == "ember") {
-		return 3; // forged metal, almost square
+		return 4; // forged metal
 	}
-	if (style == "arcade") {
-		return 4; // arcade bezel
+	if (style == "kyoto") {
+		return 5; // hand-bound book block
 	}
-	if (style == "ocean" || style == "graphite") {
+	if (style == "ocean" || style == "graphite" || style == "arcade") {
 		return 6;
 	}
-	if (style == "starry") {
+	if (style == "starry" || style == "frost") {
 		return 8;
-	}
-	if (style == "frost") {
-		return 10; // smooth ice
 	}
 	return 6;
 }
@@ -640,45 +625,45 @@ EditorAtmosphere::Palette EditorAtmosphere::get_palette(const String &p_style) {
 		palette.border = Color(0.26f, 0.17f, 0.30f);
 		palette.accent2 = Color(1.0f, 0.16f, 0.48f);
 	} else if (style == "arcade") {
-		// Midnight cabinet: magenta sunset over a cyan wireframe highway.
-		palette.top = Color(0.035f, 0.018f, 0.105f);
-		palette.bottom = Color(0.115f, 0.030f, 0.160f);
-		palette.glow = Color(1.0f, 0.22f, 0.62f);
-		palette.accent = Color(0.26f, 0.90f, 1.0f);
-		palette.accent2 = Color(1.0f, 0.55f, 0.26f);
-		palette.surface = Color(0.078f, 0.050f, 0.138f);
-		palette.surface_alt = Color(0.120f, 0.078f, 0.205f);
-		palette.border = Color(0.35f, 0.25f, 0.56f);
+		// Midnight Arcade: Tokyo Night navy with electric cyan and violet.
+		palette.top = Color(0.043f, 0.063f, 0.149f);
+		palette.bottom = Color(0.027f, 0.039f, 0.094f);
+		palette.glow = Color(0.486f, 0.361f, 1.0f);
+		palette.accent = Color(0.361f, 0.784f, 1.0f);
+		palette.accent2 = Color(1.0f, 0.416f, 0.757f);
+		palette.surface = Color(0.067f, 0.090f, 0.169f);
+		palette.surface_alt = Color(0.094f, 0.129f, 0.220f);
+		palette.border = Color(0.165f, 0.208f, 0.314f);
 	} else if (style == "ember") {
-		// Obsidian forge: warm charcoal with brass hairlines and molten accents.
-		palette.top = Color(0.075f, 0.045f, 0.035f);
-		palette.bottom = Color(0.024f, 0.017f, 0.017f);
-		palette.glow = Color(1.0f, 0.40f, 0.12f);
-		palette.accent = Color(1.0f, 0.62f, 0.24f);
-		palette.accent2 = Color(1.0f, 0.82f, 0.46f);
-		palette.surface = Color(0.110f, 0.085f, 0.075f);
-		palette.surface_alt = Color(0.160f, 0.120f, 0.100f);
-		palette.border = Color(0.36f, 0.25f, 0.18f);
+		// Copper Forge: Rosé Pine warmth, copper primary and rose secondary.
+		palette.top = Color(0.102f, 0.082f, 0.078f);
+		palette.bottom = Color(0.055f, 0.047f, 0.051f);
+		palette.glow = Color(0.769f, 0.416f, 0.247f);
+		palette.accent = Color(0.890f, 0.604f, 0.361f);
+		palette.accent2 = Color(0.851f, 0.424f, 0.478f);
+		palette.surface = Color(0.129f, 0.106f, 0.102f);
+		palette.surface_alt = Color(0.169f, 0.137f, 0.133f);
+		palette.border = Color(0.290f, 0.227f, 0.204f);
 	} else if (style == "frost") {
-		// Glacial night: ice blue and violet under an aurora curtain.
-		palette.top = Color(0.032f, 0.085f, 0.150f);
-		palette.bottom = Color(0.012f, 0.032f, 0.072f);
-		palette.glow = Color(0.30f, 0.92f, 0.84f);
-		palette.accent = Color(0.62f, 0.88f, 1.0f);
-		palette.accent2 = Color(0.72f, 0.56f, 1.0f);
-		palette.surface = Color(0.052f, 0.095f, 0.142f);
-		palette.surface_alt = Color(0.086f, 0.140f, 0.200f);
-		palette.border = Color(0.24f, 0.36f, 0.48f);
-	} else if (style == "terminal") {
-		// CRT phosphor: near-black green glass with amber secondary readouts.
-		palette.top = Color(0.008f, 0.030f, 0.018f);
-		palette.bottom = Color(0.003f, 0.012f, 0.008f);
-		palette.glow = Color(0.18f, 1.0f, 0.46f);
-		palette.accent = Color(0.45f, 1.0f, 0.62f);
-		palette.accent2 = Color(1.0f, 0.80f, 0.30f);
-		palette.surface = Color(0.020f, 0.055f, 0.032f);
-		palette.surface_alt = Color(0.035f, 0.085f, 0.050f);
-		palette.border = Color(0.15f, 0.38f, 0.22f);
+		// Nordic Frost: Nord polar slate with frost cyan and sage secondary.
+		palette.top = Color(0.106f, 0.141f, 0.188f);
+		palette.bottom = Color(0.078f, 0.110f, 0.149f);
+		palette.glow = Color(0.373f, 0.659f, 0.780f);
+		palette.accent = Color(0.533f, 0.753f, 0.816f);
+		palette.accent2 = Color(0.639f, 0.745f, 0.549f);
+		palette.surface = Color(0.133f, 0.173f, 0.224f);
+		palette.surface_alt = Color(0.165f, 0.212f, 0.271f);
+		palette.border = Color(0.231f, 0.290f, 0.361f);
+	} else if (style == "kyoto") {
+		// Kyoto Ink: Kanagawa sumi ink, wave gold and muted vermilion.
+		palette.top = Color(0.071f, 0.086f, 0.122f);
+		palette.bottom = Color(0.047f, 0.055f, 0.078f);
+		palette.glow = Color(0.878f, 0.686f, 0.408f);
+		palette.accent = Color(0.902f, 0.725f, 0.502f);
+		palette.accent2 = Color(0.769f, 0.455f, 0.431f);
+		palette.surface = Color(0.102f, 0.118f, 0.157f);
+		palette.surface_alt = Color(0.137f, 0.157f, 0.212f);
+		palette.border = Color(0.227f, 0.251f, 0.329f);
 	} else {
 		palette.top = Color(0.10f, 0.10f, 0.10f);
 		palette.bottom = Color(0.10f, 0.10f, 0.10f);
@@ -689,6 +674,74 @@ EditorAtmosphere::Palette EditorAtmosphere::get_palette(const String &p_style) {
 		palette.border = Color(0.30f, 0.30f, 0.30f);
 	}
 	return palette;
+}
+
+bool EditorAtmosphere::has_editor_spec(const String &p_style) {
+	const String style = normalize_style(p_style);
+	return style == "arcade" || style == "ember" || style == "frost" || style == "kyoto";
+}
+
+EditorAtmosphere::EditorSpec EditorAtmosphere::get_editor_spec(const String &p_style) {
+	const String style = normalize_style(p_style);
+	EditorSpec spec;
+	if (style == "arcade") {
+		spec.base_color = Color(0.067f, 0.090f, 0.169f);
+		spec.contrast = 0.10f;
+		spec.editor_bg = Color(0.043f, 0.059f, 0.122f);
+		spec.text = Color(0.784f, 0.827f, 0.961f);
+		spec.text_muted = Color(0.478f, 0.533f, 0.722f);
+		spec.keyword = Color(0.733f, 0.604f, 0.969f);
+		spec.control_flow = Color(0.969f, 0.463f, 0.557f);
+		spec.string = Color(0.620f, 0.808f, 0.416f);
+		spec.number = Color(1.0f, 0.620f, 0.392f);
+		spec.function = Color(0.478f, 0.635f, 0.969f);
+		spec.type = Color(0.165f, 0.765f, 0.871f);
+		spec.comment = Color(0.337f, 0.373f, 0.537f);
+		spec.symbol = Color(0.537f, 0.867f, 1.0f);
+	} else if (style == "ember") {
+		spec.base_color = Color(0.129f, 0.106f, 0.102f);
+		spec.contrast = 0.10f;
+		spec.editor_bg = Color(0.094f, 0.082f, 0.094f);
+		spec.text = Color(0.878f, 0.871f, 0.957f);
+		spec.text_muted = Color(0.565f, 0.549f, 0.667f);
+		spec.keyword = Color(0.769f, 0.655f, 0.906f);
+		spec.control_flow = Color(0.922f, 0.435f, 0.573f);
+		spec.string = Color(0.965f, 0.757f, 0.467f);
+		spec.number = Color(0.922f, 0.737f, 0.729f);
+		spec.function = Color(0.890f, 0.604f, 0.361f);
+		spec.type = Color(0.612f, 0.812f, 0.847f);
+		spec.comment = Color(0.431f, 0.416f, 0.525f);
+		spec.symbol = Color(0.965f, 0.757f, 0.467f);
+	} else if (style == "frost") {
+		spec.base_color = Color(0.133f, 0.173f, 0.224f);
+		spec.contrast = 0.10f;
+		spec.editor_bg = Color(0.180f, 0.204f, 0.251f);
+		spec.text = Color(0.925f, 0.937f, 0.957f);
+		spec.text_muted = Color(0.482f, 0.533f, 0.631f);
+		spec.keyword = Color(0.506f, 0.631f, 0.757f);
+		spec.control_flow = Color(0.706f, 0.557f, 0.678f);
+		spec.string = Color(0.639f, 0.745f, 0.549f);
+		spec.number = Color(0.816f, 0.529f, 0.439f);
+		spec.function = Color(0.533f, 0.753f, 0.816f);
+		spec.type = Color(0.561f, 0.737f, 0.733f);
+		spec.comment = Color(0.380f, 0.431f, 0.533f);
+		spec.symbol = Color(0.922f, 0.796f, 0.545f);
+	} else if (style == "kyoto") {
+		spec.base_color = Color(0.102f, 0.118f, 0.157f);
+		spec.contrast = 0.10f;
+		spec.editor_bg = Color(0.122f, 0.122f, 0.157f);
+		spec.text = Color(0.863f, 0.843f, 0.729f);
+		spec.text_muted = Color(0.478f, 0.478f, 0.518f);
+		spec.keyword = Color(0.584f, 0.498f, 0.722f);
+		spec.control_flow = Color(0.769f, 0.455f, 0.431f);
+		spec.string = Color(0.596f, 0.733f, 0.424f);
+		spec.number = Color(0.843f, 0.651f, 0.341f);
+		spec.function = Color(0.494f, 0.612f, 0.847f);
+		spec.type = Color(0.478f, 0.659f, 0.624f);
+		spec.comment = Color(0.447f, 0.443f, 0.412f);
+		spec.symbol = Color(0.902f, 0.765f, 0.518f);
+	}
+	return spec;
 }
 
 void EditorAtmosphere::_update_aspect() {
@@ -764,7 +817,7 @@ void EditorAtmosphere::apply_to_theme(const Ref<Theme> &p_theme, const String &p
 
 	const Palette palette = get_palette(style);
 	const bool anime = style == "sakura";
-		const bool neon = style == "arcade" || style == "terminal";
+		const bool neon = style == "arcade" || style == "kyoto";
 		const bool forged = style == "ember";
 		const Color ui_accent = anime ? palette.glow : palette.accent;
 	Ref<StyleBoxFlat> base_style = p_theme->get_stylebox(SNAME("Background"), SNAME("EditorStyles"));
@@ -900,4 +953,36 @@ void EditorAtmosphere::apply_to_theme(const Ref<Theme> &p_theme, const String &p
 	p_theme->set_color("font_hover_color", "PopupMenu", ui_accent.lightened(0.24f));
 	p_theme->set_color("font_hovered_color", "BottomPanel", ui_accent.lightened(0.20f));
 	p_theme->set_color("font_selected_color", "BottomPanel", ui_accent.lightened(0.30f));
+
+	if (has_editor_spec(style)) {
+		// Curated worlds own their text hierarchy: warm white for content,
+		// muted ink for secondary labels, accent reserved for hover/selection.
+		const EditorSpec spec = get_editor_spec(style);
+		const Color muted = spec.text_muted;
+		const Color disabled = Color(spec.text, 0.35f);
+		p_theme->set_color("font_color", "Label", spec.text);
+		p_theme->set_color("font_color", "Button", spec.text);
+		p_theme->set_color("font_hover_color", "Button", spec.text);
+		p_theme->set_color("font_pressed_color", "Button", spec.text);
+		p_theme->set_color("font_disabled_color", "Button", disabled);
+		p_theme->set_color("font_color", "LineEdit", spec.text);
+		p_theme->set_color("font_placeholder_color", "LineEdit", muted);
+		p_theme->set_color("caret_color", "LineEdit", spec.symbol);
+		p_theme->set_color("font_color", "TextEdit", spec.text);
+		p_theme->set_color("font_placeholder_color", "TextEdit", muted);
+		p_theme->set_color("caret_color", "TextEdit", spec.symbol);
+		p_theme->set_color("font_color", "ItemList", spec.text);
+		p_theme->set_color("font_selected_color", "ItemList", spec.text);
+		p_theme->set_color("font_color", "Tree", spec.text);
+		p_theme->set_color("font_selected_color", "Tree", spec.text);
+		p_theme->set_color("font_color", "TabContainer", muted);
+		p_theme->set_color("font_selected_color", "TabContainer", spec.text);
+		p_theme->set_color("font_hovered_color", "TabContainer", spec.text);
+		p_theme->set_color("font_color", "PopupMenu", spec.text);
+		p_theme->set_color("font_disabled_color", "PopupMenu", disabled);
+		p_theme->set_color("font_color", "CheckBox", spec.text);
+		p_theme->set_color("font_color", "CheckButton", spec.text);
+		p_theme->set_color("font_color", "TooltipLabel", spec.text);
+		p_theme->set_color("default_color", "RichTextLabel", spec.text);
+	}
 }

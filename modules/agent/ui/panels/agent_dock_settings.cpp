@@ -1206,16 +1206,16 @@ void AgentDock::_apply_ui_theme(int p_theme, bool p_persist) {
 				theme_preview_desc->set_text(TTR("Ink-black manga paper with a hot-magenta accent, a hard panel edge, sparse screentone and drifting petals."));
 				break;
 			case 4:
-				theme_preview_desc->set_text(TTR("Arcade cabinet dusk: magenta sunset over a cyan wireframe highway, with sharp bezel panels and glowing focus rings."));
+				theme_preview_desc->set_text(TTR("Tokyo Night navy: calm slate surfaces, cyan selection and violet syntax, with one quiet horizon glow."));
 				break;
 			case 5:
-				theme_preview_desc->set_text(TTR("Obsidian forge: warm charcoal, brass hairlines and molten amber sparks rising from a distant furnace."));
+				theme_preview_desc->set_text(TTR("Rosé Pine warmth: charcoal-plum surfaces, copper and rose accents, muted syntax colours and a soft hearth wash."));
 				break;
 			case 6:
-				theme_preview_desc->set_text(TTR("Glacial night: ice-blue surfaces, an aurora curtain, drifting snow and soft rounded panels."));
+				theme_preview_desc->set_text(TTR("Nord polar slate: blue-grey surfaces, frost-cyan selection, sage syntax and a slow aurora veil."));
 				break;
 			case 7:
-				theme_preview_desc->set_text(TTR("CRT phosphor glass: near-black green, falling glyph rain, scanlines and amber secondary readouts."));
+				theme_preview_desc->set_text(TTR("Kanagawa sumi ink: deep indigo paper, wave-gold accents, vermilion highlights and raked-garden ripples."));
 				break;
 			default:
 				theme_preview_desc->set_text(TTR("Static surfaces for long editing sessions; the action accent stays blue."));

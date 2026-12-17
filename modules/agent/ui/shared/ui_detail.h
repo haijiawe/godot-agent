@@ -57,7 +57,7 @@ inline const int kAgentDockWidthDefault = 424;
 // changing the shape language and animated art. Graphite is the same static
 // dock users already know; sakura is the legacy id for the anime theme.
 inline const char *const kAgentThemeIds[] = {
-	"graphite", "starry", "ocean", "sakura", "arcade", "ember", "frost", "terminal"
+	"graphite", "starry", "ocean", "sakura", "arcade", "ember", "frost", "kyoto"
 };
 inline constexpr int kAgentThemeCount = 8;
 // Semantic colors from the cockpit mockup. The empty state and composer use

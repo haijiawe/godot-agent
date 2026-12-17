@@ -399,6 +399,14 @@ EditorThemeManager::ThemeConfiguration EditorThemeManager::_create_theme_config(
 		if (atmosphere_style != "graphite" && String(EDITOR_GET("interface/theme/custom_theme")).is_empty()) {
 			config.accent_color = EditorAtmosphere::get_palette(atmosphere_style).accent;
 		}
+		// Curated themes own the neutral ramp as well as the accent: generated
+		// panels, tabs, trees and inputs derive from base_color + contrast, so
+		// without this they stay default grey under a tinted shell.
+		if (EditorAtmosphere::has_editor_spec(atmosphere_style) && String(EDITOR_GET("interface/theme/custom_theme")).is_empty()) {
+			const EditorAtmosphere::EditorSpec spec = EditorAtmosphere::get_editor_spec(atmosphere_style);
+			config.base_color = spec.base_color;
+			config.contrast = spec.contrast;
+		}
 
 		if (config.spacing_preset != "Custom") {
 			int preset_base_spacing = 0;
@@ -572,6 +580,43 @@ void EditorThemeManager::_populate_text_editor_styles(const Ref<EditorTheme> &p_
 				colors["text_editor/theme/highlighting/comment_markers/critical_color"] = Color(0.8, 0.14, 0.14);
 				colors["text_editor/theme/highlighting/comment_markers/warning_color"] = Color(0.75, 0.39, 0.03);
 				colors["text_editor/theme/highlighting/comment_markers/notice_color"] = Color(0.24, 0.54, 0.09);
+			}
+
+			// The curated themes carry a full syntax palette so scripts match the
+			// dock instead of keeping Godot's default pink/teal scheme.
+			const String syntax_style = EditorAtmosphere::current_style();
+			if (p_config.dark_icon_and_font && EditorAtmosphere::has_editor_spec(syntax_style)) {
+				const EditorAtmosphere::EditorSpec spec = EditorAtmosphere::get_editor_spec(syntax_style);
+				colors["text_editor/theme/highlighting/symbol_color"] = spec.symbol;
+				colors["text_editor/theme/highlighting/keyword_color"] = spec.keyword;
+				colors["text_editor/theme/highlighting/control_flow_keyword_color"] = spec.control_flow;
+				colors["text_editor/theme/highlighting/base_type_color"] = spec.type;
+				colors["text_editor/theme/highlighting/engine_type_color"] = spec.type.lerp(spec.function, 0.35f);
+				colors["text_editor/theme/highlighting/user_type_color"] = spec.type.lerp(spec.text, 0.30f);
+				colors["text_editor/theme/highlighting/comment_color"] = Color(spec.comment, 0.95f);
+				colors["text_editor/theme/highlighting/doc_comment_color"] = Color(spec.comment.lerp(spec.text, 0.30f), 0.9f);
+				colors["text_editor/theme/highlighting/string_color"] = spec.string;
+				colors["text_editor/theme/highlighting/string_placeholder_color"] = spec.number;
+				colors["text_editor/theme/highlighting/background_color"] = spec.editor_bg;
+				colors["text_editor/theme/highlighting/completion_background_color"] = spec.base_color;
+				colors["text_editor/theme/highlighting/completion_font_color"] = spec.text;
+				colors["text_editor/theme/highlighting/text_color"] = spec.text;
+				colors["text_editor/theme/highlighting/line_number_color"] = Color(spec.text_muted, 0.8f);
+				colors["text_editor/theme/highlighting/safe_line_number_color"] = spec.string;
+				colors["text_editor/theme/highlighting/caret_color"] = spec.text;
+				colors["text_editor/theme/highlighting/selection_color"] = Color(spec.function, 0.24f);
+				colors["text_editor/theme/highlighting/current_line_color"] = Color(spec.text, 0.045f);
+				colors["text_editor/theme/highlighting/word_highlighted_color"] = Color(spec.text, 0.07f);
+				colors["text_editor/theme/highlighting/line_length_guideline_color"] = Color(spec.text, 0.07f);
+				colors["text_editor/theme/highlighting/number_color"] = spec.number;
+				colors["text_editor/theme/highlighting/function_color"] = spec.function;
+				colors["text_editor/theme/highlighting/member_variable_color"] = spec.function.lerp(spec.text, 0.35f);
+				colors["text_editor/theme/highlighting/gdscript/function_definition_color"] = spec.function;
+				colors["text_editor/theme/highlighting/gdscript/global_function_color"] = spec.keyword;
+				colors["text_editor/theme/highlighting/gdscript/node_path_color"] = spec.string;
+				colors["text_editor/theme/highlighting/gdscript/node_reference_color"] = spec.type;
+				colors["text_editor/theme/highlighting/gdscript/annotation_color"] = spec.number;
+				colors["text_editor/theme/highlighting/gdscript/string_name_color"] = spec.symbol;
 			}
 		} else if (is_godot2_theme) {
 			colors = EditorSettings::get_godot2_text_editor_theme();

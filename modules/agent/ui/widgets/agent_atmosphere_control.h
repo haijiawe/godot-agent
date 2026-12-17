@@ -24,7 +24,7 @@ public:
 		MODE_ARCADE = 4,
 		MODE_EMBER = 5,
 		MODE_FROST = 6,
-		MODE_TERMINAL = 7,
+		MODE_KYOTO = 7,
 	};
 
 private:
@@ -116,15 +116,9 @@ private:
 				flake.color = Color(0.86f, 0.95f, 1.0f);
 				stars.push_back(flake);
 			}
-		} else if (mode == MODE_TERMINAL) {
-			for (int i = 0; i < 20; i++) {
-				Petal glyph;
-				glyph.x = _hash01(i, 51);
-				glyph.phase = _hash01(i, 52) * 1.6f;
-				glyph.speed = 0.09f + _hash01(i, 53) * 0.14f;
-				glyph.size = 2.0f + _hash01(i, 54) * 2.0f;
-				petals.push_back(glyph);
-			}
+		} else if (mode == MODE_KYOTO) {
+			// Kyoto Ink is painted procedurally (static ripples + sun disc), so no
+			// particles are needed.
 		}
 		queue_redraw();
 	}
@@ -375,29 +369,24 @@ private:
 		}
 	}
 
-	void _draw_terminal() {
+	void _draw_kyoto() {
 		const Size2 s = get_size();
 		if (s.x <= 0 || s.y <= 0) {
 			return;
 		}
-		_draw_vertical_gradient(Color(0.02f, 0.10f, 0.05f, 0.14f),
-				Color(0.01f, 0.04f, 0.02f, 0.0f));
-		for (int i = 0; i < petals.size(); i++) {
-			const Petal &glyph = petals[i];
-			const float cycle = Math::fposmod(glyph.phase + elapsed * glyph.speed, 1.15f);
-			const float x = s.x * glyph.x;
-			for (int row = 0; row < 5; row++) {
-				const float y = s.y * (cycle - 0.10f) - row * 7.0f;
-				if (y < -8.0f || y > s.y + 8.0f) {
-					continue;
-				}
-				const float fade = 1.0f - float(row) / 5.0f;
-				Color c(0.38f, 1.0f, 0.56f, 0.05f + 0.18f * fade);
-				draw_rect(Rect2(x - 2.0f, y - 2.5f, 4.0f, 5.0f), c);
-			}
-		}
-		for (float y = 0; y < s.y; y += 4.0f) {
-			draw_line(Vector2(0, y), Vector2(s.x, y), Color(0.0f, 0.0f, 0.0f, 0.08f), 1.0f);
+		// Sumi ink wash: deep gradient, one warm gold sun disc and a few slow
+		// concentric rake lines in the lower-right corner.
+		_draw_vertical_gradient(Color(0.10f, 0.11f, 0.16f, 0.24f),
+				Color(0.05f, 0.055f, 0.08f, 0.04f));
+		const Vector2 sun(s.x * 0.84f, s.y * 0.24f);
+		draw_circle(sun, s.y * 0.20f, Color(0.90f, 0.72f, 0.50f, 0.045f));
+		draw_circle(sun, s.y * 0.085f, Color(0.90f, 0.72f, 0.50f, 0.26f));
+		const Vector2 center(s.x * 0.78f, s.y * 0.74f);
+		for (int i = 0; i < 7; i++) {
+			const float phase = Math::fposmod(elapsed * 0.06f + i / 7.0f, 1.0f);
+			const float r = (0.10f + phase * 0.85f) * s.y * 0.95f;
+			draw_arc(center, r, float(Math::PI) * 0.92f, float(Math::PI) * 1.86f,
+					40, Color(0.90f, 0.72f, 0.50f, 0.10f * (1.0f - phase)), 1.2f, true);
 		}
 	}
 
@@ -421,8 +410,8 @@ private:
 			case MODE_FROST:
 				_draw_frost();
 				break;
-			case MODE_TERMINAL:
-				_draw_terminal();
+			case MODE_KYOTO:
+				_draw_kyoto();
 				break;
 			default:
 				break;
@@ -448,7 +437,7 @@ public:
 	}
 
 	void set_mode(int p_mode) {
-		mode = CLAMP(p_mode, int(MODE_NONE), int(MODE_TERMINAL));
+		mode = CLAMP(p_mode, int(MODE_NONE), int(MODE_KYOTO));
 		elapsed = 0.0f;
 		_regenerate();
 		set_visible(mode != MODE_NONE);
