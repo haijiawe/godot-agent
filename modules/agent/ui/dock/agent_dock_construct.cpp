@@ -358,17 +358,17 @@ AgentDock::AgentDock() {
 
 	workbench_nav = memnew(GridContainer);
 	workbench_nav->set_name(kWorkbenchNav);
-	workbench_nav->set_columns(7);
+	workbench_nav->set_columns(6);
 	workbench_nav->set_h_size_flags(Control::SIZE_EXPAND_FILL);
 	workbench_nav->add_theme_constant_override("h_separation", 3);
 	workbench_nav->add_theme_constant_override("v_separation", 0);
 	nav_box->add_child(workbench_nav);
 
-	const char *nav_titles[] = { "Chat", "Team", "Approvals", "Assets", "Activity", "Problems", "Diff" };
-	const char *nav_icons[] = { "Output", "Groups", "StatusWarning", "Folder", "History", "StatusError", "Edit" };
+	const char *nav_titles[] = { "Chat", "Approvals", "Assets", "Activity", "Problems", "Diff" };
+	const char *nav_icons[] = { "Output", "StatusWarning", "Folder", "History", "StatusError", "Edit" };
 	Ref<ButtonGroup> nav_group;
 	nav_group.instantiate();
-	for (int i = 0; i < 7; i++) {
+	for (int i = 0; i < 6; i++) {
 		Button *nav_button = memnew(Button);
 		nav_button->set_name("WorkbenchNavButton" + itos(i));
 		nav_button->set_text(TTR(nav_titles[i]));
@@ -2320,10 +2320,12 @@ AgentDock::AgentDock() {
 
 	// Agents tab. This is a projection of AgentHost's parent/child registry:
 	// children are ephemeral, so the UI must not try to open them as chats.
+	// Legacy Team page: migrated into the visible workbench drawer (TeamOverlay);
+	// constructed here and attached to workbench_content once that exists below.
 	VBoxContainer *agents_tab = memnew(VBoxContainer);
 	agents_tab->set_name(kAgents);
 	agents_tab->set_theme_type_variation(ui_theme_variants::gap_variation(6));
-	tabs->add_child(agents_tab);
+	agents_tab->set_h_size_flags(Control::SIZE_EXPAND_FILL);
 
 	// The team hero is the first thing the eye lands on: what team this is,
 	// what the lead is doing, and how many members are busy. The cards below
@@ -2451,6 +2453,7 @@ AgentDock::AgentDock() {
 	ScrollContainer *team_scroll = memnew(ScrollContainer);
 	team_scroll->set_name(kTeamScroll);
 	team_scroll->set_h_size_flags(Control::SIZE_EXPAND_FILL);
+	team_scroll->set_custom_minimum_size(Size2(0, 360));
 	team_scroll->set_v_size_flags(Control::SIZE_EXPAND_FILL);
 	team_scroll->set_horizontal_scroll_mode(ScrollContainer::SCROLL_MODE_DISABLED);
 	agents_tab->add_child(team_scroll);
@@ -2656,12 +2659,11 @@ AgentDock::AgentDock() {
 	// Node names stay stable for tests and code, while user-visible titles go
 	// through the editor translation domain (English msgid + zh_Hans.po).
 	tabs->set_tab_title(0, TTR("Chat"));
-	tabs->set_tab_title(1, TTR("Team"));
-	tabs->set_tab_title(2, TTR("Approvals"));
-	tabs->set_tab_title(3, TTR("Assets"));
-	tabs->set_tab_title(4, TTR("Activity"));
-	tabs->set_tab_title(5, TTR("Problems"));
-	tabs->set_tab_title(6, TTR("Review"));
+	tabs->set_tab_title(1, TTR("Approvals"));
+	tabs->set_tab_title(2, TTR("Assets"));
+	tabs->set_tab_title(3, TTR("Activity"));
+	tabs->set_tab_title(4, TTR("Problems"));
+	tabs->set_tab_title(5, TTR("Review"));
 
 	review_banner = memnew(PanelContainer);
 	review_banner->set_name(kReviewBanner);
@@ -3000,6 +3002,9 @@ AgentDock::AgentDock() {
 	workbench_content->set_h_size_flags(Control::SIZE_EXPAND_FILL);
 	workbench_content->set_theme_type_variation(ui_theme_variants::gap_variation(12));
 	workbench_margin->add_child(workbench_content);
+
+	// Team roster/log section now lives inside the visible drawer content.
+	workbench_content->add_child(agents_tab);
 
 	auto add_workbench_status = [](const String &p_name, bool p_expand, Control *p_parent) -> Label * {
 		Label *status = memnew(Label);

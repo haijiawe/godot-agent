@@ -81,10 +81,10 @@ func _capture_if_requested() -> void:
 		elif arg.begins_with("--g157-shot-report="):
 			report_target = arg.substr("--g157-shot-report=".length())
 	if not team_target.is_empty() or not report_target.is_empty():
-		var tabs_team := _find_control(EditorInterface.get_base_control(), "WorkbenchTabs") as TabContainer
+		var team_entry := _find_control(EditorInterface.get_base_control(), "ChatTeamBadge") as Button
 		var report_button := _find_control(EditorInterface.get_base_control(), "AgentsReport") as Button
-		if tabs_team != null:
-			tabs_team.current_tab = 1
+		if team_entry != null:
+			team_entry.emit_signal("pressed")
 			for i in range(8):
 				await get_tree().process_frame
 		if report_button != null and report_button.text == "返回成员":
@@ -100,12 +100,12 @@ func _capture_if_requested() -> void:
 					await get_tree().process_frame
 			await _capture(report_target)
 	if not chat_target.is_empty():
-		var tabs_chat := _find_control(EditorInterface.get_base_control(), "WorkbenchTabs") as TabContainer
-		if tabs_chat != null:
-			tabs_chat.current_tab = 0
+		var team_back := _find_control(EditorInterface.get_base_control(), "WorkbenchBack") as Button
+		if team_back != null:
+			team_back.emit_signal("pressed")
 			for i in range(8):
 				await get_tree().process_frame
-			await _capture(chat_target)
+		await _capture(chat_target)
 
 
 func _finish(code: int) -> void:
@@ -310,7 +310,7 @@ func _run() -> void:
 	var tabs := _find_control(EditorInterface.get_base_control(), "WorkbenchTabs") as TabContainer
 	_check(tabs != null, "workbench_tabs_present")
 	if tabs != null:
-		var expected_titles := ["对话", "团队", "审批", "资源", "活动", "问题", "审阅"]
+		var expected_titles := ["对话", "审批", "资源", "活动", "问题", "审阅"]
 		var titles: Array = []
 		for i in range(tabs.get_tab_count()):
 			titles.append(tabs.get_tab_title(i))

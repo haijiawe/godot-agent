@@ -163,8 +163,9 @@ func _capture_if_requested() -> void:
 			for i in range(5):
 				await get_tree().process_frame
 		await _capture(chat_target)
-	if tabs != null:
-		tabs.current_tab = 1
+	var team_entry := _find_control(EditorInterface.get_base_control(), "ChatTeamBadge") as Button
+	if team_entry != null:
+		team_entry.emit_signal("pressed")
 		for i in range(8):
 			await get_tree().process_frame
 	var report_button := _find_control(EditorInterface.get_base_control(), "AgentsReport") as Button
@@ -422,7 +423,7 @@ func _run() -> void:
 	var tabs := _find_control(EditorInterface.get_base_control(), "WorkbenchTabs") as TabContainer
 	_check(tabs != null, "workbench_tabs_present")
 	if tabs != null:
-		var expected_titles := ["对话", "团队", "审批", "资源", "活动", "问题", "审阅"]
+		var expected_titles := ["对话", "审批", "资源", "活动", "问题", "审阅"]
 		var titles: Array = []
 		for i in range(tabs.get_tab_count()):
 			titles.append(tabs.get_tab_title(i))

@@ -169,10 +169,10 @@ func _run() -> void:
 	_check(role_select != null and role_select.item_count == int(engine_mode.get("role_count", -1)), "workbench_engine_role_count", role_select.item_count if role_select != null else -1)
 	var shot_team := _cmdline_value("--g163-shot-team=")
 	if not shot_team.is_empty():
-		var tabs := _find_control(EditorInterface.get_base_control(), "WorkbenchTabs") as TabContainer
-		_check(tabs != null, "workbench_tabs_for_shot", tabs)
-		if tabs != null:
-			tabs.current_tab = 1
+		var team_entry := _find_control(EditorInterface.get_base_control(), "ChatTeamBadge") as Button
+		_check(team_entry != null, "workbench_tabs_for_shot", team_entry)
+		if team_entry != null:
+			team_entry.emit_signal("pressed")
 			for i in range(6):
 				await get_tree().process_frame
 			var team_image := EditorInterface.get_base_control().get_viewport().get_texture().get_image()

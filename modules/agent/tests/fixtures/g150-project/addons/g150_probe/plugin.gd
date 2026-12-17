@@ -300,10 +300,10 @@ func _run() -> void:
 		await get_tree().process_frame
 	_check(tabs != null, "workbench_agents_tabs")
 	if tabs != null:
-		var agents_status := tabs.find_child("AgentsStatus", true, false) as Label
-		var agents_list := tabs.find_child("AgentsList", true, false) as ItemList
-		var agents_log := tabs.find_child("AgentsLog", true, false) as RichTextLabel
-		var agents_cancel := tabs.find_child("AgentsCancel", true, false) as Button
+		var agents_status := base.find_child("AgentsStatus", true, false) as Label
+		var agents_list := base.find_child("AgentsList", true, false) as ItemList
+		var agents_log := base.find_child("AgentsLog", true, false) as RichTextLabel
+		var agents_cancel := base.find_child("AgentsCancel", true, false) as Button
 		_check(agents_status != null and agents_list != null and agents_log != null and agents_cancel != null, "workbench_agents_controls")
 		if agents_list != null:
 			for i in range(120):

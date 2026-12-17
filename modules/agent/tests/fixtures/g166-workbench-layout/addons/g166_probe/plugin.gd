@@ -8,7 +8,7 @@ extends EditorPlugin
 var failures: Array = []
 var base: Control
 
-const EXPECTED_TITLES := ["对话", "团队", "审批", "资源", "活动", "问题", "审阅"]
+const EXPECTED_TITLES := ["对话", "审批", "资源", "活动", "问题", "审阅"]
 const PAGE_KEYS := ["Approvals", "Resources", "Activity", "Problems", "Diff", "Team"]
 
 
@@ -121,8 +121,8 @@ func _run() -> void:
 	if nav == null:
 		_finish(2)
 		return
-	_check(nav.get_child_count() == 7, "nav_button_count", nav.get_child_count())
-	_check(nav.columns == 7, "nav_single_row", nav.columns)
+	_check(nav.get_child_count() == 6, "nav_button_count", nav.get_child_count())
+	_check(nav.columns == 6, "nav_single_row", nav.columns)
 	_check(nav.size.y < 40.0, "nav_compact_height", nav.size)
 	var nav_chat := nav.get_child(0) as Button
 	var nav_team := nav.get_child(1) as Button
@@ -587,7 +587,7 @@ func _run() -> void:
 
 	_save_shot("--g166-shot-chat=", "shot_chat_saved")
 
-	tabs.current_tab = 6
+	tabs.current_tab = 5
 	for i in range(8):
 		await get_tree().process_frame
 	var review_list := _find_control(base, "ReviewFiles") as ItemList
@@ -611,7 +611,10 @@ func _run() -> void:
 			"disabled": review_ask.disabled if review_ask != null else "missing"})
 	_save_shot("--g166-shot-review=", "shot_review_saved")
 
-	tabs.current_tab = 1
+	# Team roster now lives in the visible Team drawer; open it for layout/scroll checks.
+	var team_open := _find_control(base, "ChatTeamBadge") as Button
+	if team_open != null:
+		team_open.pressed.emit()
 	for i in range(26):
 		await get_tree().process_frame
 	var team_scroll := _find_control(base, "TeamScroll") as ScrollContainer
@@ -634,6 +637,11 @@ func _run() -> void:
 		for i in range(2):
 			await get_tree().process_frame
 	_save_shot("--g166-shot-team=", "shot_team_saved")
+	var team_back := _find_control(base, "WorkbenchBack") as Button
+	if team_back != null:
+		team_back.pressed.emit()
+		for i in range(4):
+			await get_tree().process_frame
 
 	# G180: the workbench is part of the editor dock, not a floating window.
 	_check(_find_control(base, "WorkbenchSidecar") == null, "sidecar_removed")
