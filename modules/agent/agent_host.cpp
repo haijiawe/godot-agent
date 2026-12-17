@@ -2380,7 +2380,10 @@ void AgentHost::_ensure_dock() {
 
 void AgentHost::_refresh_dock() {
 	if (dock != nullptr) {
-		dock->refresh(get_snapshot());
+		ui_revision++;
+		Dictionary snapshot = get_snapshot();
+		snapshot["ui_revision"] = int64_t(ui_revision);
+		dock->refresh(snapshot);
 		dock_call_count = call_count;
 		dock_llm_revision = _llm_revision_sum();
 	}

@@ -282,6 +282,9 @@ class AgentHost : public Object {
 	uint64_t dock_tick = 0;
 	uint64_t dock_call_count = 0;
 	uint64_t dock_llm_revision = 0;
+	// Monotonic counter handed to AgentDock::refresh(): bumped once per requested
+	// refresh so the dock can skip hashing the whole snapshot and compare a number.
+	uint64_t ui_revision = 0;
 	uint64_t dock_last_refresh_ms = 0;
 	uint64_t chat_preferences_revision = 0;
 

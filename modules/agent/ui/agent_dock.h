@@ -511,14 +511,12 @@ class AgentDock : public EditorDock {
 	// no path character can break the markup; this is the index table for the
 	// current render pass.
 	Vector<String> chat_mention_targets;
-	String last_llm_signature;
-	String last_task_signature;
 	String last_chat_list_signature;
 	String last_role_signature;
 	String last_preferences_signature;
 	String last_approvals_signature;
 	int chat_count = 0;
-	uint64_t shown_calls = 0;
+	uint64_t shown_ui_revision = 0;
 	bool has_snapshot = false;
 	HashMap<String, int> activity_lines;
 	HashMap<String, int> task_step_lines;

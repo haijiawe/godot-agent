@@ -742,7 +742,6 @@ void AgentDock::refresh(const Dictionary &p_snapshot) {
 		return;
 	}
 	const Dictionary llm_state = host->llm_state();
-	const Dictionary context_state = llm_state.get("context", Dictionary());
 	// A streaming refresh only needs the transcript. Snapshotting the whole
 	// edited scene every 100 ms would cost more than the tokens it displays.
 	const bool streaming_refresh = String(llm_state.get("phase", "")) == "streaming";
@@ -750,60 +749,22 @@ void AgentDock::refresh(const Dictionary &p_snapshot) {
 		_refresh_game_context();
 	}
 	const Array cards = host->llm_cards();
-	const Array pending_approvals = host->llm_pending_approvals();
-	const String chats_signature = String::num_uint64(_variant_fingerprint(host->llm_chats()));
-	const String subagents_signature = String::num_uint64(_variant_fingerprint(host->llm_subagents(host->chat_active_id())));
-	const String team_signature = String::num_uint64(_variant_fingerprint(host->team_policy_state())) + "|" +
-			String::num_uint64(_variant_fingerprint(host->chat_team_roles(host->chat_active_id())));
-	const String work_mode_signature = String::num_uint64(_variant_fingerprint(host->work_mode_state()));
-	// The "Recent chat" line is read from llm_history(), but nothing in the state
-	// counters tracks a committed message: the assistant reply lands in history
-	// after the run flips to idle, so a signature built from phase/counters alone
-	// can miss it and leave the bar showing the user's goal forever. Length of the
-	// tail message is enough to notice the append without hashing the transcript.
-	const Array history_now = host->llm_history();
-	int history_tail_chars = 0;
-	if (!history_now.is_empty() && history_now[history_now.size() - 1].get_type() == Variant::DICTIONARY) {
-		history_tail_chars = String(Dictionary(history_now[history_now.size() - 1]).get("content", "")).length();
-	}
-	const String history_signature = vformat("%d|%d", history_now.size(), history_tail_chars);
 	const String tier_signature = String(p_snapshot.get("tier", "read-only"));
-	const String signature = vformat("%s|%d|%d|%d|%d|%d|%s|%s|%s|%d|%d|%d|%s|%s|%s|%s|%s|%s|%s|%s",
-			String(llm_state.get("phase", "")),
-			int(llm_state.get("step_count", 0)),
-			int(llm_state.get("tool_call_count", 0)),
-			String(llm_state.get("assistant_text", "")).length(),
-			int(llm_state.get("messages", 0)),
-			int(llm_state.get("retry_count", 0)),
-			String(llm_state.get("status", "")),
-			String(llm_state.get("chat_id", "")),
-			String::num_uint64(_variant_fingerprint(llm_state.get("pending_approval", Dictionary()))),
-			int(context_state.get("used_tokens", 0)),
-			int(context_state.get("dropped_messages", 0)),
-			int(context_state.get("budget_tokens", 0)),
-			String::num_uint64(_cards_fingerprint(cards)),
-			String::num_uint64(_variant_fingerprint(llm_state.get("trace", Array()))),
-			String::num_uint64(_variant_fingerprint(llm_state.get("cost", Dictionary()))),
-			String::num_uint64(_variant_fingerprint(pending_approvals)),
-			chats_signature,
-			team_signature,
-			subagents_signature,
-			work_mode_signature) + "|" + tier_signature + "|" + history_signature;
 	// The permission label is built from TTR at refresh time, so it has to be
 	// re-applied even when the snapshot itself is unchanged; otherwise a locale
 	// switch leaves the first (possibly English) rendering in place forever.
 	_refresh_tier_button(tier_signature);
-	const uint64_t calls = uint64_t(int64_t(p_snapshot.get("call_count", 0)));
-	const Variant task_value = p_snapshot.get("task", Variant());
-	const String task_signature = task_value.get_type() == Variant::DICTIONARY ? String::num_uint64(_variant_fingerprint(task_value)) : String();
-	if (has_snapshot && calls == shown_calls && signature == last_llm_signature && task_signature == last_task_signature) {
+	// The host bumps ui_revision for every refresh it requests (streaming ticks,
+	// tool calls, chat/team/work-mode mutations), so comparing that integer
+	// replaces hashing the whole cards, chats, subagents, team and history
+	// snapshots on every pass.
+	const uint64_t ui_revision = uint64_t(int64_t(p_snapshot.get("ui_revision", 0)));
+	if (has_snapshot && ui_revision != 0 && ui_revision == shown_ui_revision) {
 		return;
 	}
 	has_snapshot = true;
-	shown_calls = calls;
-	last_llm_signature = signature;
-	last_task_signature = task_signature;
-
+	shown_ui_revision = ui_revision;
+	const Variant task_value = p_snapshot.get("task", Variant());
 	const String mode = p_snapshot.get("mode", "unknown");
 	const String mode_label = mode == "editor" ? TTR("Editor") : mode == "game" ? TTR("Game") : TTR("Unknown Mode");
 	const Variant work_mode_value = p_snapshot.get("work_mode", Variant());

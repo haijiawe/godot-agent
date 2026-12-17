@@ -189,7 +189,6 @@ void AgentDock::_send_chat() {
 				chat_status->set_text(vformat(TTR("Next step | %d steering. It joins after the current tool round."), chat_steer_queue.size()));
 			}
 			last_cards_signature = String();
-			last_llm_signature = String();
 			_render_chat(host);
 			return;
 		}
@@ -199,7 +198,6 @@ void AgentDock::_send_chat() {
 		composer_attachment_data.clear();
 		_rebuild_composer_attachments();
 		last_cards_signature = String();
-		last_llm_signature = String();
 		_render_chat(host);
 		return;
 	}
@@ -256,7 +254,6 @@ bool AgentDock::_start_chat_request(const String &p_prompt, const Array &p_attac
 	// wait for it: if the signature guard still matches the previous turn the
 	// panel sits on the old transcript while tokens are already burning.
 	last_cards_signature = String();
-	last_llm_signature = String();
 	_render_chat(host);
 	return true;
 }
@@ -288,7 +285,6 @@ void AgentDock::_flush_chat_queue() {
 			chat_steer_queue.insert(0, item);
 		}
 		last_cards_signature = String();
-		last_llm_signature = String();
 		_render_chat(host);
 		return;
 	}
@@ -303,7 +299,6 @@ void AgentDock::_flush_chat_queue() {
 		chat_queue.insert(0, item);
 	}
 	last_cards_signature = String();
-	last_llm_signature = String();
 	_render_chat(host);
 }
 
@@ -317,7 +312,6 @@ void AgentDock::_cancel_queued(int p_index) {
 		host->llm_steer_remove(host->chat_active_id(), steer_index);
 		chat_steer_queue.remove_at(steer_index);
 		last_cards_signature = String();
-		last_llm_signature = String();
 		_render_chat(host);
 		if (chat_status != nullptr) {
 			chat_status->set_text(chat_steer_queue.is_empty()
@@ -331,7 +325,6 @@ void AgentDock::_cancel_queued(int p_index) {
 	}
 	chat_queue.remove_at(p_index);
 	last_cards_signature = String();
-	last_llm_signature = String();
 	if (host != nullptr) {
 		_render_chat(host);
 	}
@@ -360,7 +353,6 @@ void AgentDock::_edit_queued(int p_index) {
 			chat_status->set_text(TTR("Editing a next-step message. Send again to put it back."));
 		}
 		last_cards_signature = String();
-		last_llm_signature = String();
 		_render_chat(host);
 		return;
 	}
@@ -376,7 +368,6 @@ void AgentDock::_edit_queued(int p_index) {
 		chat_status->set_text(TTR("Editing a queued message. Send again to put it back."));
 	}
 	last_cards_signature = String();
-	last_llm_signature = String();
 	if (host != nullptr) {
 		_render_chat(host);
 	}
@@ -551,7 +542,6 @@ void AgentDock::_cancel_chat() {
 		// host event. Without this the Stop button looks ignored and the sliding
 		// answer keeps saying Streaming until something else happens.
 		last_cards_signature = String();
-		last_llm_signature = String();
 		_render_chat(host);
 	}
 }
@@ -697,7 +687,6 @@ void AgentDock::_apply_delete_chat() {
 	delete_chat_id = String();
 	last_chat_list_signature = String();
 	last_cards_signature = String();
-	last_llm_signature = String();
 	if (chat_view != nullptr) {
 		chat_view->clear();
 	}
@@ -765,7 +754,6 @@ void AgentDock::_apply_clear_finished_chats() {
 	}
 	last_chat_list_signature = String();
 	last_cards_signature = String();
-	last_llm_signature = String();
 	if (chat_status != nullptr) {
 		chat_status->set_text(vformat(TTR("Cleared %d finished chats."), deleted));
 	}
