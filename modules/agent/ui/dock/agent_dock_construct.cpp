@@ -358,17 +358,17 @@ AgentDock::AgentDock() {
 
 	workbench_nav = memnew(GridContainer);
 	workbench_nav->set_name(kWorkbenchNav);
-	workbench_nav->set_columns(5);
+	workbench_nav->set_columns(4);
 	workbench_nav->set_h_size_flags(Control::SIZE_EXPAND_FILL);
 	workbench_nav->add_theme_constant_override("h_separation", 3);
 	workbench_nav->add_theme_constant_override("v_separation", 0);
 	nav_box->add_child(workbench_nav);
 
-	const char *nav_titles[] = { "Chat", "Approvals", "Assets", "Problems", "Diff" };
-	const char *nav_icons[] = { "Output", "StatusWarning", "Folder", "StatusError", "Edit" };
+	const char *nav_titles[] = { "Chat", "Approvals", "Assets", "Diff" };
+	const char *nav_icons[] = { "Output", "StatusWarning", "Folder", "Edit" };
 	Ref<ButtonGroup> nav_group;
 	nav_group.instantiate();
-	for (int i = 0; i < 5; i++) {
+	for (int i = 0; i < 4; i++) {
 		Button *nav_button = memnew(Button);
 		nav_button->set_name("WorkbenchNavButton" + itos(i));
 		nav_button->set_text(TTR(nav_titles[i]));
@@ -2614,11 +2614,16 @@ AgentDock::AgentDock() {
 	activity_view->set_custom_minimum_size(Size2(0, 240));
 	activity_tab->add_child(activity_view);
 
-	// Problems tab.
+	// Project Check section: migrated from the hidden Problems tab into the visible
+	// workbench drawer content (attached after workbench_content exists).
+	PanelContainer *problems_card = memnew(PanelContainer);
+	problems_card->set_name("WorkbenchProblemsCard");
+	problems_card->set_h_size_flags(Control::SIZE_EXPAND_FILL);
+	problems_card->add_theme_style_override("panel", _agent_stylebox(kAgentPanel2, kAgentBorder, 8, 12, 1));
 	VBoxContainer *problems_tab = memnew(VBoxContainer);
 	problems_tab->set_name(kProblems);
 	problems_tab->set_theme_type_variation(ui_theme_variants::gap_variation(4));
-	tabs->add_child(problems_tab);
+	problems_card->add_child(problems_tab);
 
 	problems_tab->add_child(_make_page_header(
 			TTR("Project Check"),
@@ -2646,6 +2651,7 @@ AgentDock::AgentDock() {
 	problems_view->set_name(kProblemsLog);
 	problems_view->set_selection_enabled(true);
 	problems_view->set_meta_underline(true);
+	problems_view->set_custom_minimum_size(Size2(0, 180));
 	problems_view->set_v_size_flags(Control::SIZE_EXPAND_FILL);
 	problems_view->connect("meta_clicked", callable_mp(this, &AgentDock::_on_problem_clicked));
 	problems_tab->add_child(problems_view);
@@ -2666,8 +2672,7 @@ AgentDock::AgentDock() {
 	tabs->set_tab_title(0, TTR("Chat"));
 	tabs->set_tab_title(1, TTR("Approvals"));
 	tabs->set_tab_title(2, TTR("Assets"));
-	tabs->set_tab_title(3, TTR("Problems"));
-	tabs->set_tab_title(4, TTR("Review"));
+	tabs->set_tab_title(3, TTR("Review"));
 
 	review_banner = memnew(PanelContainer);
 	review_banner->set_name(kReviewBanner);
@@ -3010,6 +3015,7 @@ AgentDock::AgentDock() {
 	// Team roster/log and Turn Journal sections now live inside the visible drawer content.
 	workbench_content->add_child(agents_tab);
 	workbench_content->add_child(activity_card);
+	workbench_content->add_child(problems_card);
 
 	auto add_workbench_status = [](const String &p_name, bool p_expand, Control *p_parent) -> Label * {
 		Label *status = memnew(Label);

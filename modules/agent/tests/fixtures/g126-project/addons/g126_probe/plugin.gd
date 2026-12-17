@@ -319,7 +319,7 @@ func _run_review_diff(host: Object, endpoint: String) -> void:
 	var staged_shot := _cmdline_value("--g222-shot=")
 	if not staged_shot.is_empty():
 		if tabs != null:
-			tabs.current_tab = 4
+			tabs.current_tab = 3
 		for i in range(12):
 			await get_tree().process_frame
 		var staged_image := get_viewport().get_texture().get_image()
@@ -348,7 +348,7 @@ func _run_review_diff(host: Object, endpoint: String) -> void:
 	var shot := _cmdline_value("--g200-shot=")
 	if not shot.is_empty():
 		if tabs != null:
-			tabs.current_tab = 4
+			tabs.current_tab = 3
 		for i in range(12):
 			await get_tree().process_frame
 		var image := get_viewport().get_texture().get_image()
