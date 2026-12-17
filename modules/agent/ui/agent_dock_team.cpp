@@ -1,0 +1,856 @@
+#include "ui/agent_dock.h"
+#include "ui/ui_names.h"
+#include "ui/ui_detail.h"
+#include "ui/agent_composer_input.h"
+#include "ui/agent_dock_resize_handle.h"
+#include "ui/agent_atmosphere_control.h"
+
+#ifdef TOOLS_ENABLED
+
+#include "agent_host.h"
+#include "llm/message_content_util.h"
+#include "core/agent_prompt.h"
+#include "llm/llm_providers.h"
+#include "visual/execution_presentation.h"
+#include "visual/preview_service.h"
+
+#include "core/io/json.h"
+#include "core/io/http_client.h"
+#include "core/io/dir_access.h"
+#include "core/io/file_access.h"
+#include "core/io/image.h"
+#include "core/io/resource.h"
+#include "core/io/resource_loader.h"
+#include "core/input/input_event.h"
+#include "core/os/os.h"
+#include "core/os/time.h"
+#include "core/string/translation_server.h"
+#include "core/config/project_settings.h"
+#include "core/object/callable_mp.h"
+#include "core/object/class_db.h"
+#include "core/object/message_queue.h"
+#include "core/object/script_language.h"
+#include "core/templates/hash_set.h"
+#include "editor/docks/filesystem_dock.h"
+#include "editor/editor_data.h"
+#include "editor/editor_interface.h"
+#include "editor/editor_node.h"
+#include "editor/export/editor_export.h"
+#include "editor/gui/editor_bottom_panel.h"
+#include "editor/inspector/editor_inspector.h"
+#include "editor/inspector/editor_property_name_processor.h"
+#include "editor/inspector/editor_resource_picker.h"
+#include "editor/script/script_editor_base.h"
+#include "editor/script/script_editor_plugin.h"
+#include "editor/settings/editor_settings.h"
+#include "editor/themes/editor_atmosphere.h"
+#include "scene/gui/box_container.h"
+#include "scene/gui/button.h"
+#include "scene/gui/center_container.h"
+#include "scene/gui/check_box.h"
+#include "scene/gui/check_button.h"
+#include "scene/gui/color_rect.h"
+#include "scene/gui/dialogs.h"
+#include "scene/gui/grid_container.h"
+#include "scene/gui/item_list.h"
+#include "scene/gui/label.h"
+#include "scene/gui/line_edit.h"
+#include "scene/gui/margin_container.h"
+#include "scene/gui/menu_button.h"
+#include "scene/gui/option_button.h"
+#include "scene/gui/panel.h"
+#include "scene/gui/panel_container.h"
+#include "scene/gui/popup.h"
+#include "scene/gui/progress_bar.h"
+#include "scene/gui/rich_text_label.h"
+#include "scene/gui/scroll_container.h"
+#include "scene/gui/separator.h"
+#include "scene/gui/spin_box.h"
+#include "scene/gui/split_container.h"
+#include "scene/gui/tab_container.h"
+#include "scene/gui/text_edit.h"
+#include "scene/gui/texture_button.h"
+#include "scene/gui/texture_rect.h"
+#include "scene/resources/image_texture.h"
+#include "scene/gui/tree.h"
+#include "scene/main/window.h"
+#include "scene/main/node.h"
+#include "scene/main/scene_tree.h"
+#include "scene/main/http_request.h"
+#include "scene/main/canvas_layer.h"
+#include "scene/resources/animation.h"
+#include "scene/resources/gradient.h"
+#include "scene/resources/gradient_texture.h"
+#include "scene/resources/image_texture.h"
+#include "scene/resources/style_box_flat.h"
+#include "scene/resources/theme.h"
+#include "servers/audio/audio_server.h"
+#include "servers/display/display_server.h"
+
+
+namespace agent {
+
+using namespace ui_names;
+using namespace ui_detail;
+
+
+String AgentDock::_subagent_roles_text(const Array &p_roles) const {
+	String text;
+	for (int i = 0; i < p_roles.size(); i++) {
+		if (i > 0) {
+			text += " + ";
+		}
+		text += _role_label(String(p_roles[i]));
+	}
+	return text.is_empty() ? TTR("Any") : text;
+}
+
+void AgentDock::_render_agents_roster(AgentHost *p_host) {
+	if (agents_roster == nullptr || p_host == nullptr) {
+		return;
+	}
+	const Dictionary roster = p_host->llm_team_roster(p_host->chat_active_id());
+	if (!bool(roster.get("ok", false))) {
+		last_roster_signature = String();
+		if (team_approval_bar != nullptr) {
+			team_approval_bar->set_visible(false);
+		}
+		if (agents_roster_cards != nullptr) {
+			while (agents_roster_cards->get_child_count() > 0) {
+				Node *child = agents_roster_cards->get_child(0);
+				agents_roster_cards->remove_child(child);
+				child->queue_free();
+			}
+		}
+		agents_roster->set_text(TTR("Team policy is unavailable; create .agent/team_policy.json at the project root and retry."));
+		agents_roster->set_visible(true);
+		if (agents_status != nullptr) {
+			agents_status->set_text(TTR("Team policy is unavailable."));
+		}
+		return;
+	}
+
+	const Dictionary lead = roster.get("lead", Dictionary());
+	const Array members = roster.get("members", Array());
+	const Array children = roster.get("children", Array());
+	const Dictionary summary = roster.get("summary", Dictionary());
+	const Array team_queue = roster.get("queue", Array());
+	const bool auto_resume = bool(roster.get("auto_resume", true));
+	if (agents_auto_resume != nullptr) {
+		agents_auto_resume->set_pressed_no_signal(auto_resume);
+	}
+	const String lead_role = String(lead.get("name", roster.get("lead_role", "")));
+	const String lead_label = String(lead.get("label", _role_label(lead_role)));
+	const String lead_description = String(lead.get("description", ""));
+	const String team_name = String(roster.get("team_name", team_name_for_preset(String(roster.get("preset", "")))));
+
+	String pending_role;
+	String pending_tool;
+	String pending_call;
+	int pending_count = 0;
+	for (int i = 0; i < children.size(); i++) {
+		if (children[i].get_type() != Variant::DICTIONARY) {
+			continue;
+		}
+		const Dictionary child = children[i];
+		const Dictionary pending_write = child.get("pending_write", Dictionary());
+		if (pending_write.is_empty()) {
+			continue;
+		}
+		pending_count++;
+		if (pending_role.is_empty()) {
+			const Array child_roles = child.get("roles", Array());
+			pending_role = child_roles.is_empty() ? TTR("Member") : _role_label(String(child_roles[0]));
+			pending_tool = String(pending_write.get("tool", ""));
+			pending_call = String(pending_write.get("call_id", ""));
+		}
+	}
+	if (team_approval_bar != nullptr) {
+		team_approval_bar->set_visible(pending_count > 0);
+		if (pending_count > 0 && team_approval_status != nullptr) {
+			String text = vformat(TTR("Write pending: %s | %s (call %s)"), pending_role, pending_tool, pending_call);
+			if (pending_count > 1) {
+				text += vformat(TTR(" | %d more"), pending_count - 1);
+			}
+			team_approval_status->set_text(text);
+			team_approval_status->set_tooltip_text(TTR("After you approve or reject, the member continues; the write lands on the next frame."));
+		}
+	}
+
+	// Persisted history describes the last known state after a restart; live
+	// children below override it for roles that are currently working. Queued
+	// work sits between the two: it is not a live child, but it is newer than
+	// the last completed result.
+	Dictionary role_states;
+	for (int i = 0; i < team_queue.size(); i++) {
+		if (team_queue[i].get_type() != Variant::DICTIONARY) {
+			continue;
+		}
+		const Dictionary task = team_queue[i];
+		const String role = String(task.get("role", ""));
+		if (role.is_empty()) {
+			continue;
+		}
+		if (role_states.has(role)) {
+			Dictionary existing = role_states[role];
+			existing["count"] = int(existing.get("count", 0)) + 1;
+			role_states[role] = existing;
+			continue;
+		}
+		Dictionary state;
+		state["status"] = "queued";
+		state["steps"] = 0;
+		state["max_steps"] = int(task.get("max_steps", 0));
+		state["tool_call_count"] = 0;
+		state["elapsed_ms"] = 0;
+		state["task"] = String(task.get("display_task", task.get("task", "")));
+		state["write_enabled"] = bool(task.get("write", false));
+		state["history"] = false;
+		state["queued"] = true;
+		state["count"] = 1;
+		role_states[role] = state;
+	}
+	const Array team_history = roster.get("history", Array());
+	for (int i = 0; i < team_history.size(); i++) {
+		if (team_history[i].get_type() != Variant::DICTIONARY) {
+			continue;
+		}
+		const Dictionary task = team_history[i];
+		const String role = String(task.get("role", ""));
+		if (role.is_empty() || role_states.has(role)) {
+			continue;
+		}
+		Dictionary state;
+		state["status"] = String(task.get("status", ""));
+		state["steps"] = int(task.get("steps", 0));
+		state["max_steps"] = int(task.get("max_steps", 0));
+		state["tool_call_count"] = int(task.get("tool_calls", 0));
+		state["elapsed_ms"] = int(task.get("elapsed_ms", 0));
+		state["task"] = String(task.get("display_task", task.get("task", "")));
+		state["write_enabled"] = bool(task.get("write", false));
+		state["history"] = true;
+		state["count"] = 1;
+		role_states[role] = state;
+	}
+
+	// Live state is projected per role. A role can have more than one child;
+	// running wins, otherwise the most recent child describes the card.
+	for (int i = 0; i < children.size(); i++) {
+		if (children[i].get_type() != Variant::DICTIONARY) {
+			continue;
+		}
+		const Dictionary child = children[i];
+		const Array roles = child.get("roles", Array());
+		if (roles.is_empty()) {
+			continue;
+		}
+		const String role = String(roles[0]);
+		Dictionary state;
+		const Variant existing = role_states.get(role, Variant());
+		if (existing.get_type() == Variant::DICTIONARY) {
+			state = existing;
+		}
+		const String status = String(child.get("status", ""));
+		const bool running = status == "running";
+		const String previous_status = String(state.get("status", ""));
+		state["count"] = int(state.get("count", 0)) + 1;
+		if (running) {
+			state["running_count"] = int(state.get("running_count", 0)) + 1;
+		}
+		if (previous_status.is_empty() || running || previous_status != "running") {
+			state["status"] = status;
+			state["steps"] = int(child.get("steps", 0));
+			state["max_steps"] = int(child.get("max_steps", 0));
+			state["tool_call_count"] = int(child.get("tool_call_count", 0));
+			state["elapsed_ms"] = int(child.get("elapsed_ms", 0));
+			state["task"] = String(child.get("display_task", child.get("task", "")));
+			state["write_enabled"] = bool(child.get("write_enabled", false));
+			state["pending_write"] = child.get("pending_write", Dictionary()).duplicate(true);
+		}
+		role_states[role] = state;
+	}
+
+	// Rebuild only when the roster structure changes; status text is updated in
+	// place so the 4x2 cards do not flicker on every polling tick.
+	String structure = team_name + "|" + lead_role + "|" + lead_label;
+	for (int i = 0; i < members.size(); i++) {
+		if (members[i].get_type() != Variant::DICTIONARY) {
+			continue;
+		}
+		const Dictionary member = members[i];
+		structure += "|" + String(member.get("name", "")) + ":" + String(member.get("label", ""));
+	}
+	if (structure != last_roster_signature || agents_roster_cards == nullptr ||
+			agents_roster_cards->get_child_count() == 0) {
+		last_roster_signature = structure;
+		if (agents_roster_cards != nullptr) {
+			while (agents_roster_cards->get_child_count() > 0) {
+				Node *child = agents_roster_cards->get_child(0);
+				agents_roster_cards->remove_child(child);
+				child->queue_free();
+			}
+		}
+
+		auto add_card = [&](const String &p_role, const String &p_label, const String &p_description, bool p_lead) {
+			if (agents_roster_cards == nullptr) {
+				return;
+			}
+			PanelContainer *card = memnew(PanelContainer);
+			card->set_name("RosterCard_" + p_role);
+			card->set_custom_minimum_size(Size2(170, 64));
+			card->set_h_size_flags(Control::SIZE_EXPAND_FILL);
+			card->set_meta("role", p_role);
+			card->set_meta("lead", p_lead);
+			card->set_meta("description", p_description);
+			VBoxContainer *box = memnew(VBoxContainer);
+			box->set_name(kCardBody);
+			box->add_theme_constant_override("separation", 2);
+			card->add_child(box);
+			Label *title = memnew(Label);
+			title->set_name(kRoleName);
+			title->set_text(p_label);
+			title->set_clip_text(true);
+			title->set_text_overrun_behavior(TextServer::OVERRUN_TRIM_ELLIPSIS);
+			title->add_theme_font_size_override("font_size", 15);
+			box->add_child(title);
+			Label *subtitle = memnew(Label);
+			subtitle->set_name(kRoleStatus);
+			subtitle->set_clip_text(true);
+			subtitle->set_text_overrun_behavior(TextServer::OVERRUN_TRIM_ELLIPSIS);
+			subtitle->add_theme_font_size_override("font_size", 12);
+			box->add_child(subtitle);
+			Label *note = memnew(Label);
+			note->set_name(kRoleTask);
+			note->set_clip_text(true);
+			note->set_text_overrun_behavior(TextServer::OVERRUN_TRIM_ELLIPSIS);
+			note->add_theme_font_size_override("font_size", 12);
+			note->add_theme_color_override("font_color", kAgentMuted);
+			box->add_child(note);
+			agents_roster_cards->add_child(card);
+		};
+
+		add_card(lead_role, lead_label, lead_description, true);
+		for (int i = 0; i < members.size(); i++) {
+			if (members[i].get_type() != Variant::DICTIONARY) {
+				continue;
+			}
+			const Dictionary member = members[i];
+			add_card(String(member.get("name", "")), String(member.get("label", "")),
+					String(member.get("description", "")), false);
+		}
+	}
+
+	if (agents_roster_cards != nullptr) {
+		for (int i = 0; i < agents_roster_cards->get_child_count(); i++) {
+			PanelContainer *card = Object::cast_to<PanelContainer>(agents_roster_cards->get_child(i));
+			if (card == nullptr) {
+				continue;
+			}
+			const bool is_lead = bool(card->get_meta("lead", false));
+			const String role = String(card->get_meta("role", ""));
+			Label *title_label = Object::cast_to<Label>(card->get_node_or_null(NodePath(String("CardBody/RoleName"))));
+			Label *subtitle_label = Object::cast_to<Label>(card->get_node_or_null(NodePath(String("CardBody/RoleStatus"))));
+			Label *note_label = Object::cast_to<Label>(card->get_node_or_null(NodePath(String("CardBody/RoleTask"))));
+			if (title_label == nullptr || subtitle_label == nullptr) {
+				continue;
+			}
+
+			String status_text = TTR("Standby");
+			Color status_color = kAgentMuted;
+			String detail = String(card->get_meta("description", ""));
+			String card_note = detail;
+			bool active_state = false;
+			if (is_lead) {
+				status_text = TTR("Lead");
+				status_color = kAgentAccent;
+				card_note = TTR("Orchestration | Write approval | Result summary");
+			} else {
+				const Variant state_value = role_states.get(role, Variant());
+				if (state_value.get_type() == Variant::DICTIONARY) {
+					active_state = true;
+					const Dictionary state = state_value;
+					const String status = String(state.get("status", ""));
+					const int steps = int(state.get("steps", 0));
+					const int max_steps = int(state.get("max_steps", 0));
+					const int tool_calls = int(state.get("tool_call_count", 0));
+					const int elapsed_ms = int(state.get("elapsed_ms", 0));
+					const int count = int(state.get("count", 0));
+					const Dictionary pending_write = state.get("pending_write", Dictionary());
+					if (!pending_write.is_empty()) {
+						status_text = vformat(TTR("Awaiting approval | %s"), String(pending_write.get("tool", "")));
+						status_color = Color(1.0f, 0.72f, 0.32f);
+					} else if (status == "queued") {
+						status_text = TTR("Queued");
+						status_color = Color(0.52f, 0.72f, 1.0f);
+					} else if (status == "running") {
+						status_text = vformat(TTR("Running | %d/%d"), steps, max_steps);
+						status_color = kAgentAccent;
+					} else if (status == "done") {
+						status_text = elapsed_ms >= 100 ? vformat(TTR("Done | %.1f s"), double(elapsed_ms) / 1000.0) : TTR("Done");
+						status_color = Color(0.55f, 0.88f, 0.6f);
+					} else if (status == "failed" || status == "timeout") {
+						status_text = _status_label(status);
+						status_color = Color(1.0f, 0.55f, 0.55f);
+					} else if (status == "cancelled") {
+						status_text = TTR("Cancelled");
+						status_color = kAgentMuted;
+					} else if (status == "interrupted") {
+						status_text = TTR("Interrupted");
+						status_color = Color(1.0f, 0.72f, 0.32f);
+					}
+					detail += vformat(TTR("\nStatus: %s | %d/%d steps | %d tool calls | %.1f s | %d dispatches"),
+							_status_label(status), steps, max_steps, tool_calls, double(elapsed_ms) / 1000.0, count);
+					if (!pending_write.is_empty()) {
+						detail += vformat(TTR("\nAwaiting approval: %s (call %s)"), String(pending_write.get("tool", "")), String(pending_write.get("call_id", "")));
+					}
+					if (bool(state.get("write_enabled", false))) {
+						detail += TTR("\nPermission: controlled write (each write is approved by the lead)");
+					} else {
+						detail += TTR("\nPermission: read-only");
+					}
+					const String task = String(state.get("task", "")).strip_edges();
+					if (!task.is_empty()) {
+						detail += TTR("\nTask: ") + (task.length() > 120 ? task.substr(0, 120) + TTR("...") : task);
+						card_note = task.replace("\n", " ");
+					}
+				} else {
+					detail += TTR("\nStatus: standby, not dispatched");
+					card_note = TTR("Standby | ") + detail;
+				}
+			}
+
+			title_label->add_theme_color_override("font_color", is_lead ? kAgentAccent : kAgentText);
+			subtitle_label->set_text(status_text);
+			subtitle_label->add_theme_color_override("font_color", status_color);
+			if (note_label != nullptr) {
+				if (card_note.length() > 44) {
+					card_note = card_note.substr(0, 44) + TTR("...");
+				}
+				note_label->set_text(card_note);
+				// Idle roles keep a two-line card; only the lead and roles with
+				// live state spend a third line on the task summary.
+				note_label->set_visible(!card_note.is_empty() && (is_lead || active_state));
+			}
+			card->set_tooltip_text(detail);
+			card->add_theme_style_override("panel",
+					_agent_stylebox(is_lead ? _agent_tinted_surface(kAgentAccent, 0.10f) : kAgentPanel,
+							is_lead ? kAgentAccent : status_color, 8, 9, 1));
+		}
+	}
+
+	if (agents_active != nullptr) {
+		while (agents_active->get_child_count() > 0) {
+			Node *child = agents_active->get_child(0);
+			agents_active->remove_child(child);
+			child->queue_free();
+		}
+		int running_count = 0;
+		int done_count = 0;
+		int failed_count = 0;
+		for (int i = 0; i < members.size(); i++) {
+			if (members[i].get_type() != Variant::DICTIONARY) {
+				continue;
+			}
+			const Dictionary member = members[i];
+			const String role = String(member.get("name", ""));
+			const Variant state_value = role_states.get(role, Variant());
+			if (state_value.get_type() != Variant::DICTIONARY) {
+				continue;
+			}
+			const String status = String(Dictionary(state_value).get("status", ""));
+			if (status == "running") {
+				running_count++;
+			} else if (status == "done") {
+				done_count++;
+			} else if (status == "failed" || status == "timeout") {
+				failed_count++;
+			}
+		}
+
+		Label *active_header = memnew(Label);
+		active_header->set_name(kAgentsActiveTitle);
+		active_header->set_text(vformat(TTR("Team activity | running %d | done %d%s"),
+				running_count, done_count, failed_count > 0 ? vformat(TTR(" | failed %d"), failed_count) : String()));
+		active_header->add_theme_font_size_override("font_size", 13);
+		active_header->add_theme_color_override("font_color", kAgentMuted);
+		agents_active->add_child(active_header);
+
+		auto add_activity_row = [&](const Dictionary &p_member, const Dictionary &p_state) {
+			const String role = String(p_member.get("name", ""));
+			const String label = String(p_member.get("label", _role_label(role)));
+			const String status = String(p_state.get("status", ""));
+			const int steps = int(p_state.get("steps", 0));
+			const int max_steps = int(p_state.get("max_steps", 0));
+			const int tool_calls = int(p_state.get("tool_call_count", 0));
+			const int elapsed_ms = int(p_state.get("elapsed_ms", 0));
+			const Dictionary pending_write = p_state.get("pending_write", Dictionary());
+			const bool pending = !pending_write.is_empty();
+			String status_text;
+			Color status_color = kAgentMuted;
+			if (pending) {
+				status_text = "Pending approval";
+				status_color = kAgentAmber;
+			} else if (status == "queued") {
+				status_text = TTR("Queued");
+				status_color = Color(0.52f, 0.72f, 1.0f);
+			} else if (status == "running") {
+				status_text = vformat(TTR("Running %d/%d"), steps, max_steps);
+				status_color = kAgentAccent;
+			} else if (status == "done") {
+				status_text = elapsed_ms >= 100
+						? vformat(TTR("Done %.1fs"), double(elapsed_ms) / 1000.0)
+						: TTR("Done");
+				status_color = Color(0.55f, 0.88f, 0.6f);
+			} else if (status == "failed" || status == "timeout") {
+				status_text = _status_label(status);
+				status_color = kAgentRed;
+			} else if (status == "cancelled") {
+				status_text = TTR("Cancelled");
+			} else if (status == "interrupted") {
+				status_text = TTR("Interrupted");
+				status_color = kAgentAmber;
+			} else {
+				status_text = status.is_empty() ? TTR("Standby") : _status_label(status);
+			}
+
+			String task = String(p_state.get("task", "")).strip_edges().replace("\n", " ");
+			const String member_text = String(p_state.get("text", "")).strip_edges();
+			if (status == "done" && !member_text.is_empty()) {
+				task = _first_content_line(member_text);
+			} else {
+				task = _team_task_tail(String(p_state.get("task", ""))).replace("\n", " ");
+			}
+			if (task.length() > 46) {
+				task = task.substr(0, 46) + TTR("...");
+			}
+			if (task.is_empty()) {
+				task = String(p_state.get("text", "")).strip_edges().replace("\n", " ");
+				if (task.length() > 46) {
+					task = task.substr(0, 46) + TTR("...");
+				}
+			}
+
+			HBoxContainer *row = memnew(HBoxContainer);
+			row->set_name("AgentsActiveRow_" + role);
+			row->add_theme_constant_override("separation", 4);
+			row->set_custom_minimum_size(Size2(0, 20));
+			agents_active->add_child(row);
+
+			Label *dot = memnew(Label);
+			dot->set_text(String::utf8("●"));
+			dot->add_theme_font_size_override("font_size", 12);
+			dot->add_theme_color_override("font_color", status_color);
+			row->add_child(dot);
+
+			Label *name = memnew(Label);
+			name->set_text(label);
+			name->set_custom_minimum_size(Size2(64, 0));
+			name->set_clip_text(true);
+			name->set_text_overrun_behavior(TextServer::OVERRUN_TRIM_ELLIPSIS);
+			name->add_theme_font_size_override("font_size", 13);
+			name->add_theme_color_override("font_color", kAgentText);
+			row->add_child(name);
+
+			Label *state_label = memnew(Label);
+			state_label->set_text(status_text);
+			state_label->set_custom_minimum_size(Size2(80, 0));
+			state_label->add_theme_font_size_override("font_size", 12);
+			state_label->add_theme_color_override("font_color", status_color);
+			row->add_child(state_label);
+
+			Label *task_label = memnew(Label);
+			task_label->set_text(task);
+			task_label->set_h_size_flags(Control::SIZE_EXPAND_FILL);
+			task_label->set_clip_text(true);
+			task_label->set_text_overrun_behavior(TextServer::OVERRUN_TRIM_ELLIPSIS);
+			task_label->add_theme_font_size_override("font_size", 12);
+			task_label->add_theme_color_override("font_color", kAgentMuted);
+			row->add_child(task_label);
+			row->set_tooltip_text(vformat(TTR("%s | %s\nTask: %s\nSteps %d/%d | tools %d | %.1f s"),
+					label, status_text, String(p_state.get("task", "")), steps, max_steps,
+					tool_calls, double(elapsed_ms) / 1000.0));
+		};
+
+		// Running and waiting roles first; completed/failed rows are recent
+		// history, not the primary action surface.
+		int shown = 0;
+		for (int pass = 0; pass < 2 && shown < 8; pass++) {
+			for (int i = 0; i < members.size() && shown < 8; i++) {
+				if (members[i].get_type() != Variant::DICTIONARY) {
+					continue;
+				}
+				const Dictionary member = members[i];
+				const String role = String(member.get("name", ""));
+				const Variant state_value = role_states.get(role, Variant());
+				if (state_value.get_type() != Variant::DICTIONARY) {
+					continue;
+				}
+				const Dictionary state = state_value;
+				const String status = String(state.get("status", ""));
+				const bool active = status == "running" || status == "queued" ||
+						!Dictionary(state.get("pending_write", Dictionary())).is_empty();
+				if (pass == 0 && active) {
+					add_activity_row(member, state);
+					shown++;
+				} else if (pass == 1 && !active &&
+						(status == "done" || status == "failed" || status == "timeout" ||
+								status == "cancelled" || status == "interrupted")) {
+					add_activity_row(member, state);
+					shown++;
+				}
+			}
+		}
+		if (shown == 0) {
+			Label *empty = memnew(Label);
+			empty->set_name(kAgentsActiveEmpty);
+			empty->set_text(TTR("No running members; ask the project lead to dispatch work in chat, or expand the role catalog."));
+			empty->set_autowrap_mode(TextServer::AUTOWRAP_WORD_SMART);
+			empty->add_theme_font_size_override("font_size", 12);
+			empty->add_theme_color_override("font_color", kAgentMuted);
+			agents_active->add_child(empty);
+		} else if (shown < members.size()) {
+			Label *more = memnew(Label);
+			more->set_name(kAgentsActiveMore);
+			more->set_text(vformat(TTR("%d more roles on standby; expand the role catalog to view them"), members.size() - shown));
+			more->add_theme_font_size_override("font_size", 12);
+			more->add_theme_color_override("font_color", kAgentMuted);
+			agents_active->add_child(more);
+		}
+	}
+	if (agents_roster_toggle != nullptr) {
+		agents_roster_toggle->set_text(agents_roster_expanded
+				? TTR("Collapse roles")
+				: vformat(TTR("Role catalog (%d)"), members.size() + 1));
+	}
+
+	String member_names;
+	for (int i = 0; i < members.size(); i++) {
+		if (members[i].get_type() != Variant::DICTIONARY) {
+			continue;
+		}
+		const Dictionary member = members[i];
+		const String name = String(member.get("name", ""));
+		if (!member_names.is_empty()) {
+			member_names += String::utf8("、");
+		}
+		member_names += String(member.get("label", _role_label(name)));
+	}
+	const int running = int(summary.get("running", 0));
+	const int writes_pending = int(summary.get("writes_pending", 0));
+	String pending_line;
+	if (writes_pending > 0) {
+		pending_line = vformat(TTR("\nAwaiting approval: %d member writes"), writes_pending);
+	}
+	String recent_line;
+	if (!team_history.is_empty() && team_history[0].get_type() == Variant::DICTIONARY) {
+		const Dictionary recent = team_history[0];
+		String recent_text = String(recent.get("text", "")).strip_edges().replace("\n", " ");
+		if (recent_text.length() > 90) {
+			recent_text = recent_text.substr(0, 90) + TTR("...");
+		}
+		recent_line = vformat(TTR("\nLast: %s | %s%s"),
+				String(recent.get("role_label", _role_label(String(recent.get("role", ""))))),
+				_status_label(String(recent.get("status", ""))),
+				recent_text.is_empty() ? String() : String::utf8(" · ") + recent_text);
+	}
+	agents_roster->set_text(vformat(TTR("Team: %s | Lead: %s\nMembers (%d): %s%s%s"),
+			team_name, lead_label, members.size(),
+			member_names.is_empty() ? TTR("None") : member_names, pending_line, recent_line));
+	// The dock is narrow; the roster is reference detail, not the primary
+	// reading line. Keep the node current for probes and expose it as tooltip.
+	agents_roster->set_visible(false);
+	if (agents_status != nullptr) {
+		agents_status->set_tooltip_text(agents_roster->get_text());
+	}
+}
+
+void AgentDock::_toggle_agents_roster(bool p_expanded) {
+	agents_roster_expanded = p_expanded;
+	if (agents_roster_cards != nullptr) {
+		agents_roster_cards->set_visible(p_expanded && !agents_report_pinned);
+	}
+	if (agents_roster_toggle != nullptr) {
+		agents_roster_toggle->set_text(p_expanded
+				? TTR("Collapse roles")
+				: TTR("Role catalog"));
+	}
+}
+
+void AgentDock::_set_team_auto_resume(bool p_enabled) {
+	AgentHost *host = AgentHost::get_singleton();
+	if (host == nullptr) {
+		return;
+	}
+	const Dictionary result = host->llm_team_auto_resume(host->chat_active_id(), p_enabled);
+	if (agents_status != nullptr) {
+		agents_status->set_text(_error_message_label(String(result.get("message", p_enabled ? TTR("Auto-resume is on.") : TTR("Auto-resume is off.")))));
+	}
+	_render_agents_roster(host);
+	_render_subagents(host);
+}
+
+void AgentDock::_decide_team_write(bool p_approve) {
+	AgentHost *host = AgentHost::get_singleton();
+	if (host == nullptr) {
+		return;
+	}
+	const String chat_id = host->chat_active_id();
+	const Dictionary status = host->llm_team_status(chat_id);
+	const Array children = status.get("children", Array());
+	String child_id;
+	String tool;
+	for (int i = 0; i < children.size(); i++) {
+		if (children[i].get_type() != Variant::DICTIONARY) {
+			continue;
+		}
+		const Dictionary child = children[i];
+		const Dictionary pending = child.get("pending_write", Dictionary());
+		if (pending.is_empty()) {
+			continue;
+		}
+		child_id = String(child.get("child_id", child.get("id", "")));
+		tool = String(pending.get("tool", ""));
+		break;
+	}
+	if (child_id.is_empty()) {
+		if (agents_status != nullptr) {
+			agents_status->set_text(TTR("No member writes are awaiting approval."));
+		}
+		_render_agents_roster(host);
+		return;
+	}
+	const Dictionary out = host->llm_team_approve(
+			chat_id, child_id, p_approve,
+			p_approve ? String() : TTR("User rejected the member write on the Team page"),
+			"user");
+	if (bool(out.get("ok", false))) {
+		if (agents_status != nullptr) {
+			agents_status->set_text(p_approve
+					? vformat(TTR("Approved member write | %s; it runs on the next frame."), tool)
+					: vformat(TTR("Rejected member write | %s; it will not be written."), tool));
+		}
+	} else if (agents_status != nullptr) {
+		const String code = String(out.get("code", ""));
+		agents_status->set_text(code.is_empty()
+				? TTR("Write approval failed; refresh the team page and retry.")
+				: vformat(TTR("Write approval failed (%s); refresh the team page and retry."), code));
+	}
+	_render_agents_roster(host);
+	_render_subagents(host);
+}
+
+void AgentDock::_render_team_report(AgentHost *p_host) {
+	if (p_host == nullptr || agents_view == nullptr) {
+		return;
+	}
+	const Dictionary result = p_host->llm_team_report(p_host->chat_active_id());
+	if (!bool(result.get("ok", false))) {
+		if (agents_status != nullptr) {
+			agents_status->set_text(TTR("Summary failed: team policy or chat is unavailable."));
+		}
+		return;
+	}
+	agents_view->clear();
+	agents_view->add_text(String(result.get("report", "")));
+	agents_view->scroll_to_line(0);
+	if (agents_status != nullptr) {
+		const Dictionary summary = result.get("summary", Dictionary());
+		String status_text = vformat(TTR("Team summary | done %d | running %d | queued %d | failed %d"),
+				int(summary.get("done", 0)), int(summary.get("running", 0)), int(summary.get("queued", 0)), int(summary.get("failed", 0)));
+		const int writes_pending = int(summary.get("writes_pending", 0));
+		if (writes_pending > 0) {
+			status_text += vformat(TTR(" | pending writes %d"), writes_pending);
+		}
+		agents_status->set_text(status_text);
+	}
+	if (agents_cancel != nullptr) {
+		agents_cancel->set_disabled(true);
+		agents_cancel->set_visible(false);
+	}
+}
+
+void AgentDock::_show_team_report() {
+	AgentHost *host = AgentHost::get_singleton();
+	if (host == nullptr) {
+		return;
+	}
+	if (agents_report_pinned) {
+		// Return to the member list and the selected member's detail.
+		agents_report_pinned = false;
+		if (agents_report != nullptr) {
+			agents_report->set_text(TTR("Summary report"));
+		}
+		last_subagents_signature = String();
+		_render_subagents(host);
+		return;
+	}
+	agents_report_pinned = true;
+	selected_subagent_id = String();
+	if (agents_list != nullptr) {
+		agents_list->deselect_all();
+		agents_list->set_visible(false);
+		agents_list->set_custom_minimum_size(Size2(0, 0));
+	}
+	if (agents_roster != nullptr) {
+		agents_roster->set_visible(false);
+	}
+	if (agents_roster_cards != nullptr) {
+		agents_roster_cards->set_visible(false);
+	}
+	if (agents_active != nullptr) {
+		agents_active->set_visible(false);
+	}
+	if (agents_roster_toggle != nullptr) {
+		agents_roster_toggle->set_visible(false);
+	}
+	if (agents_report != nullptr) {
+		agents_report->set_text(TTR("Back to members"));
+	}
+	_render_team_report(host);
+}
+
+String AgentDock::_recent_chat_summary(AgentHost *p_host) const {
+	if (p_host == nullptr) {
+		return TTR("This chat has no messages yet.");
+	}
+	const Array history = p_host->llm_history();
+	String user_text;
+	String assistant_text;
+	for (int i = history.size() - 1; i >= 0; i--) {
+		if (history[i].get_type() != Variant::DICTIONARY) {
+			continue;
+		}
+		const Dictionary message = history[i];
+		const String role = String(message.get("role", ""));
+		const String content = String(message.get("content", "")).strip_edges();
+		if (content.is_empty()) {
+			continue;
+		}
+		if (role == "user" && user_text.is_empty()) {
+			user_text = content;
+		} else if (role == "assistant" && assistant_text.is_empty()) {
+			assistant_text = content;
+		}
+		if (!user_text.is_empty() && !assistant_text.is_empty()) {
+			break;
+		}
+	}
+	if (user_text.is_empty() && assistant_text.is_empty()) {
+		return TTR("This chat has no messages yet.");
+	}
+	String summary;
+	if (!user_text.is_empty()) {
+		summary += TTR("User: ") + _shorten(user_text.replace("\n", " "), 32);
+	}
+	if (!assistant_text.is_empty()) {
+		if (!summary.is_empty()) {
+			summary += "\n";
+		}
+		summary += TTR("Agent: ") + _shorten(assistant_text.replace("\n", " "), 90);
+	}
+	return summary;
+}
+
+} // namespace agent
+
+#endif // TOOLS_ENABLED
