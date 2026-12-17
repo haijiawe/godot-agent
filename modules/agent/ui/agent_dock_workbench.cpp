@@ -531,7 +531,7 @@ void AgentDock::_update_workbench_surface(AgentHost *p_host, const Dictionary &p
 				HBoxContainer *row = memnew(HBoxContainer);
 				row->set_name(vformat("WorkbenchMember%d", i + 1));
 				row->set_h_size_flags(Control::SIZE_EXPAND_FILL);
-				row->add_theme_constant_override("separation", 6);
+				row->set_theme_type_variation(ui_theme_variants::gap_variation(6));
 				workbench_team_rows->add_child(row);
 
 				PanelContainer *avatar = memnew(PanelContainer);
@@ -548,11 +548,11 @@ void AgentDock::_update_workbench_surface(AgentHost *p_host, const Dictionary &p
 
 				VBoxContainer *member_text = memnew(VBoxContainer);
 				member_text->set_h_size_flags(Control::SIZE_EXPAND_FILL);
-				member_text->add_theme_constant_override("separation", 1);
+				member_text->set_theme_type_variation(ui_theme_variants::gap_variation(1));
 				row->add_child(member_text);
 
 				HBoxContainer *member_head = memnew(HBoxContainer);
-				member_head->add_theme_constant_override("separation", 4);
+				member_head->set_theme_type_variation(ui_theme_variants::gap_variation(4));
 				member_text->add_child(member_head);
 				Label *name = memnew(Label);
 				name->set_text(role_label);
@@ -696,7 +696,7 @@ void AgentDock::_update_workbench_surface(AgentHost *p_host, const Dictionary &p
 				VBoxContainer *body = memnew(VBoxContainer);
 				body->set_h_size_flags(Control::SIZE_EXPAND_FILL);
 				body->set_mouse_filter(Control::MOUSE_FILTER_IGNORE);
-				body->add_theme_constant_override("separation", 0);
+				body->set_theme_type_variation(ui_theme_variants::gap_variation(0));
 				line->add_child(body);
 
 				Label *task_label = memnew(Label);

@@ -24,5 +24,10 @@ inline StringName font_size_variation(int p_size) {
 	return StringName(String("AgentSize") + itos(p_size));
 }
 
+// BoxContainer spacing variation ("AgentGap8"), for separation overrides.
+inline StringName gap_variation(int p_size) {
+	return StringName(String("AgentGap") + itos(p_size));
+}
+
 } // namespace ui_theme_variants
 } // namespace agent

@@ -115,7 +115,7 @@ AgentDock::AgentDock() {
 	VBoxContainer *box = memnew(VBoxContainer);
 	box->set_h_size_flags(Control::SIZE_EXPAND_FILL);
 	box->set_v_size_flags(Control::SIZE_EXPAND_FILL);
-	box->add_theme_constant_override("separation", 0);
+	box->set_theme_type_variation(ui_theme_variants::gap_variation(0));
 
 	// Keep the page stack and the animated atmosphere in one regular child of
 	// the dock. The atmosphere is painted above the box but below the artifact
@@ -136,7 +136,7 @@ AgentDock::AgentDock() {
 	box->add_child(header_panel);
 
 	HBoxContainer *header_row = memnew(HBoxContainer);
-	header_row->add_theme_constant_override("separation", 6);
+	header_row->set_theme_type_variation(ui_theme_variants::gap_variation(6));
 	header_panel->add_child(header_row);
 
 	history_button = memnew(Button);
@@ -167,7 +167,7 @@ AgentDock::AgentDock() {
 	header_row->add_child(title_box);
 
 	HBoxContainer *title_line = memnew(HBoxContainer);
-	title_line->add_theme_constant_override("separation", 6);
+	title_line->set_theme_type_variation(ui_theme_variants::gap_variation(6));
 	title_box->add_child(title_line);
 
 	session_title_label = memnew(Label);
@@ -232,7 +232,7 @@ AgentDock::AgentDock() {
 	// The second line owns the whole width, so the background-work chip lives
 	// here instead of competing with the title line for the header's right edge.
 	HBoxContainer *meta_line = memnew(HBoxContainer);
-	meta_line->add_theme_constant_override("separation", 6);
+	meta_line->set_theme_type_variation(ui_theme_variants::gap_variation(6));
 	session_meta_label->set_h_size_flags(Control::SIZE_EXPAND_FILL);
 	meta_line->add_child(session_meta_label);
 	title_box->add_child(meta_line);
@@ -261,7 +261,7 @@ AgentDock::AgentDock() {
 	HBoxContainer *header_meta = memnew(HBoxContainer);
 	header_meta->set_alignment(BoxContainer::ALIGNMENT_CENTER);
 	header_meta->set_h_size_flags(Control::SIZE_SHRINK_END);
-	header_meta->add_theme_constant_override("separation", 2);
+	header_meta->set_theme_type_variation(ui_theme_variants::gap_variation(2));
 	header_row->add_child(header_meta);
 
 	// DSH ui-jobs trigger. dsh puts it on the session header; the local header is
@@ -353,7 +353,7 @@ AgentDock::AgentDock() {
 	box->move_child(nav_panel, 1);
 
 	VBoxContainer *nav_box = memnew(VBoxContainer);
-	nav_box->add_theme_constant_override("separation", 0);
+	nav_box->set_theme_type_variation(ui_theme_variants::gap_variation(0));
 	nav_panel->add_child(nav_box);
 
 	workbench_nav = memnew(GridContainer);
@@ -407,7 +407,7 @@ AgentDock::AgentDock() {
 	HBoxContainer *context_row = memnew(HBoxContainer);
 	context_row->set_name(kWorkbenchContextRow);
 	context_row->set_h_size_flags(Control::SIZE_EXPAND_FILL);
-	context_row->add_theme_constant_override("separation", 4);
+	context_row->set_theme_type_variation(ui_theme_variants::gap_variation(4));
 	workbench_context_bar->add_child(context_row);
 
 	workbench_context_text = memnew(Label);
@@ -436,14 +436,14 @@ AgentDock::AgentDock() {
 	// agent window should read as a workspace, not as a stack of form rows.
 	VBoxContainer *chat_tab = memnew(VBoxContainer);
 	chat_tab->set_name(kChat);
-	chat_tab->add_theme_constant_override("separation", 0);
+	chat_tab->set_theme_type_variation(ui_theme_variants::gap_variation(0));
 	tabs->add_child(chat_tab);
 
 	VBoxContainer *chat_shell = memnew(VBoxContainer);
 	chat_shell->set_name(kChatShell);
 	chat_shell->set_h_size_flags(Control::SIZE_EXPAND_FILL);
 	chat_shell->set_v_size_flags(Control::SIZE_EXPAND_FILL);
-	chat_shell->add_theme_constant_override("separation", 0);
+	chat_shell->set_theme_type_variation(ui_theme_variants::gap_variation(0));
 	chat_tab->add_child(chat_shell);
 
 	// The session strip lives above the conversation instead of taking a fixed
@@ -462,12 +462,12 @@ AgentDock::AgentDock() {
 
 	VBoxContainer *chat_sidebar = memnew(VBoxContainer);
 	chat_sidebar->set_name(kChatSidebarBox);
-	chat_sidebar->add_theme_constant_override("separation", 4);
+	chat_sidebar->set_theme_type_variation(ui_theme_variants::gap_variation(4));
 	chat_sidebar_panel->add_child(chat_sidebar);
 
 	HBoxContainer *chat_session_row = memnew(HBoxContainer);
 	chat_session_row->set_name(kChatSessionTools);
-	chat_session_row->add_theme_constant_override("separation", 4);
+	chat_session_row->set_theme_type_variation(ui_theme_variants::gap_variation(4));
 	chat_sidebar->add_child(chat_session_row);
 
 	Label *sidebar_title = memnew(Label);
@@ -536,7 +536,7 @@ AgentDock::AgentDock() {
 
 	HBoxContainer *history_actions_row = memnew(HBoxContainer);
 	history_actions_row->set_name(kChatHistoryActions);
-	history_actions_row->add_theme_constant_override("separation", 4);
+	history_actions_row->set_theme_type_variation(ui_theme_variants::gap_variation(4));
 	chat_sidebar->add_child(history_actions_row);
 	chat_search->reparent(history_actions_row);
 	chat_search->set_h_size_flags(Control::SIZE_EXPAND_FILL);
@@ -546,7 +546,7 @@ AgentDock::AgentDock() {
 
 	HBoxContainer *role_row = memnew(HBoxContainer);
 	role_row->set_name(kChatRoleRow);
-	role_row->add_theme_constant_override("separation", 4);
+	role_row->set_theme_type_variation(ui_theme_variants::gap_variation(4));
 	chat_sidebar->add_child(role_row);
 
 	Label *role_label = memnew(Label);
@@ -597,7 +597,7 @@ AgentDock::AgentDock() {
 
 	HBoxContainer *history_footer = memnew(HBoxContainer);
 	history_footer->set_name(kChatHistoryFooter);
-	history_footer->add_theme_constant_override("separation", 4);
+	history_footer->set_theme_type_variation(ui_theme_variants::gap_variation(4));
 	chat_sidebar->add_child(history_footer);
 
 	history_clear_done = memnew(Button);
@@ -615,12 +615,12 @@ AgentDock::AgentDock() {
 	chat_main->set_name(kChatMain);
 	chat_main->set_h_size_flags(Control::SIZE_EXPAND_FILL);
 	chat_main->set_v_size_flags(Control::SIZE_EXPAND_FILL);
-	chat_main->add_theme_constant_override("separation", 6);
+	chat_main->set_theme_type_variation(ui_theme_variants::gap_variation(6));
 	chat_shell->add_child(chat_main);
 
 	HBoxContainer *chat_header = memnew(HBoxContainer);
 	chat_header->set_name(kChatHeader);
-	chat_header->add_theme_constant_override("separation", 5);
+	chat_header->set_theme_type_variation(ui_theme_variants::gap_variation(5));
 	chat_main->add_child(chat_header);
 
 	PanelContainer *phase_panel = memnew(PanelContainer);
@@ -680,7 +680,7 @@ AgentDock::AgentDock() {
 
 	HBoxContainer *game_context_row = memnew(HBoxContainer);
 	game_context_row->set_name(kGameContextRow);
-	game_context_row->add_theme_constant_override("separation", 4);
+	game_context_row->set_theme_type_variation(ui_theme_variants::gap_variation(4));
 	game_context_row->set_h_size_flags(Control::SIZE_EXPAND_FILL);
 	game_context_bar->add_child(game_context_row);
 
@@ -792,7 +792,7 @@ AgentDock::AgentDock() {
 	chat_scroll_row->set_name(kChatScrollRow);
 	chat_scroll_row->set_h_size_flags(Control::SIZE_EXPAND_FILL);
 	chat_scroll_row->set_v_size_flags(Control::SIZE_EXPAND_FILL);
-	chat_scroll_row->add_theme_constant_override("separation", 0);
+	chat_scroll_row->set_theme_type_variation(ui_theme_variants::gap_variation(0));
 	chat_split->add_child(chat_scroll_row);
 
 	chat_body_scroll = memnew(ScrollContainer);
@@ -826,7 +826,7 @@ AgentDock::AgentDock() {
 	chat_body->set_name(kChatBody);
 	chat_body->set_h_size_flags(Control::SIZE_EXPAND_FILL);
 	chat_body->set_v_size_flags(Control::SIZE_EXPAND_FILL);
-	chat_body->add_theme_constant_override("separation", 6);
+	chat_body->set_theme_type_variation(ui_theme_variants::gap_variation(6));
 	chat_body_scroll->add_child(chat_body);
 
 	context_panel = memnew(VBoxContainer);
@@ -865,12 +865,12 @@ AgentDock::AgentDock() {
 	chat_body->add_child(model_setup_banner);
 
 	HBoxContainer *model_setup_row = memnew(HBoxContainer);
-	model_setup_row->add_theme_constant_override("separation", 10);
+	model_setup_row->set_theme_type_variation(ui_theme_variants::gap_variation(10));
 	model_setup_banner->add_child(model_setup_row);
 
 	VBoxContainer *model_setup_copy = memnew(VBoxContainer);
 	model_setup_copy->set_h_size_flags(Control::SIZE_EXPAND_FILL);
-	model_setup_copy->add_theme_constant_override("separation", 1);
+	model_setup_copy->set_theme_type_variation(ui_theme_variants::gap_variation(1));
 	model_setup_row->add_child(model_setup_copy);
 
 	Label *model_setup_title = memnew(Label);
@@ -982,7 +982,7 @@ AgentDock::AgentDock() {
 
 		HBoxContainer *chip_row = memnew(HBoxContainer);
 		chip_row->set_h_size_flags(Control::SIZE_EXPAND_FILL);
-		chip_row->add_theme_constant_override("separation", 8);
+		chip_row->set_theme_type_variation(ui_theme_variants::gap_variation(8));
 		chip_row->set_mouse_filter(Control::MOUSE_FILTER_IGNORE);
 		chip->add_child(chip_row);
 
@@ -1008,7 +1008,7 @@ AgentDock::AgentDock() {
 		VBoxContainer *chip_box = memnew(VBoxContainer);
 		chip_box->set_h_size_flags(Control::SIZE_EXPAND_FILL);
 		chip_box->set_v_size_flags(Control::SIZE_SHRINK_CENTER);
-		chip_box->add_theme_constant_override("separation", 1);
+		chip_box->set_theme_type_variation(ui_theme_variants::gap_variation(1));
 		chip_box->set_mouse_filter(Control::MOUSE_FILTER_IGNORE);
 		chip_row->add_child(chip_box);
 
@@ -1056,11 +1056,11 @@ AgentDock::AgentDock() {
 	chat_split->add_child(artifact_preview);
 
 	VBoxContainer *artifact_preview_box = memnew(VBoxContainer);
-	artifact_preview_box->add_theme_constant_override("separation", 4);
+	artifact_preview_box->set_theme_type_variation(ui_theme_variants::gap_variation(4));
 	artifact_preview->add_child(artifact_preview_box);
 
 	HBoxContainer *artifact_preview_head = memnew(HBoxContainer);
-	artifact_preview_head->add_theme_constant_override("separation", 7);
+	artifact_preview_head->set_theme_type_variation(ui_theme_variants::gap_variation(7));
 	artifact_preview_box->add_child(artifact_preview_head);
 
 	artifact_preview_kind = _make_artifact_badge(String());
@@ -1167,11 +1167,11 @@ AgentDock::AgentDock() {
 
 	VBoxContainer *flow_approval_box = memnew(VBoxContainer);
 	flow_approval_box->set_name(kChatApprovalBox);
-	flow_approval_box->add_theme_constant_override("separation", 5);
+	flow_approval_box->set_theme_type_variation(ui_theme_variants::gap_variation(5));
 	flow_approval_card->add_child(flow_approval_box);
 
 	HBoxContainer *flow_approval_head = memnew(HBoxContainer);
-	flow_approval_head->add_theme_constant_override("separation", 6);
+	flow_approval_head->set_theme_type_variation(ui_theme_variants::gap_variation(6));
 	flow_approval_box->add_child(flow_approval_head);
 
 	flow_approval_title = memnew(Label);
@@ -1199,7 +1199,7 @@ AgentDock::AgentDock() {
 
 	HBoxContainer *flow_approval_buttons = memnew(HBoxContainer);
 	flow_approval_buttons->set_name(kChatApprovalButtons);
-	flow_approval_buttons->add_theme_constant_override("separation", 5);
+	flow_approval_buttons->set_theme_type_variation(ui_theme_variants::gap_variation(5));
 	flow_approval_box->add_child(flow_approval_buttons);
 
 	flow_approval_allow = memnew(Button);
@@ -1267,7 +1267,7 @@ AgentDock::AgentDock() {
 
 	HBoxContainer *approval_box = memnew(HBoxContainer);
 	approval_box->set_name(kApprovalRow);
-	approval_box->add_theme_constant_override("separation", 4);
+	approval_box->set_theme_type_variation(ui_theme_variants::gap_variation(4));
 	approval_card_panel->add_child(approval_box);
 	approval_row = approval_box;
 
@@ -1329,7 +1329,7 @@ AgentDock::AgentDock() {
 
 	HBoxContainer *preference_actions = memnew(HBoxContainer);
 	preference_actions->set_name(kPreferenceActions);
-	preference_actions->add_theme_constant_override("separation", 4);
+	preference_actions->set_theme_type_variation(ui_theme_variants::gap_variation(4));
 	preference_panel->add_child(preference_actions);
 
 	preference_remove = memnew(Button);
@@ -1360,7 +1360,7 @@ AgentDock::AgentDock() {
 	VBoxContainer *preference_popup_body = memnew(VBoxContainer);
 	preference_popup_body->set_name(kPreferencePopupBody);
 	preference_popup_body->set_custom_minimum_size(Size2(360, 40));
-	preference_popup_body->add_theme_constant_override("separation", 6);
+	preference_popup_body->set_theme_type_variation(ui_theme_variants::gap_variation(6));
 	preference_popup->add_child(preference_popup_body);
 
 	Label *preference_title = memnew(Label);
@@ -1410,7 +1410,7 @@ AgentDock::AgentDock() {
 
 	HBoxContainer *chat_model_bar = memnew(HBoxContainer);
 	chat_model_bar->set_name(kChatModelBar);
-	chat_model_bar->add_theme_constant_override("separation", 4);
+	chat_model_bar->set_theme_type_variation(ui_theme_variants::gap_variation(4));
 	chat_main->add_child(chat_model_bar);
 
 	Label *chat_model_caption = memnew(Label);
@@ -1444,7 +1444,7 @@ AgentDock::AgentDock() {
 	model_popup_style->set_shadow_size(14);
 	chat_model_popup->add_theme_style_override("panel", model_popup_style);
 	VBoxContainer *model_popup_box = memnew(VBoxContainer);
-	model_popup_box->add_theme_constant_override("separation", 2);
+	model_popup_box->set_theme_type_variation(ui_theme_variants::gap_variation(2));
 	chat_model_popup->add_child(model_popup_box);
 
 	// DSH ModelSelect root: two drill-in rows (Model / Effort). The model and
@@ -1490,7 +1490,7 @@ AgentDock::AgentDock() {
 	model_popup_box->add_child(chat_model_menu_models);
 
 	HBoxContainer *model_pane_head = memnew(HBoxContainer);
-	model_pane_head->add_theme_constant_override("separation", 4);
+	model_pane_head->set_theme_type_variation(ui_theme_variants::gap_variation(4));
 	chat_model_menu_models->add_child(model_pane_head);
 
 	Button *model_pane_back = memnew(Button);
@@ -1561,7 +1561,7 @@ AgentDock::AgentDock() {
 	model_popup_box->add_child(chat_model_menu_efforts);
 
 	HBoxContainer *effort_pane_head = memnew(HBoxContainer);
-	effort_pane_head->add_theme_constant_override("separation", 4);
+	effort_pane_head->set_theme_type_variation(ui_theme_variants::gap_variation(4));
 	chat_model_menu_efforts->add_child(effort_pane_head);
 
 	Button *effort_pane_back = memnew(Button);
@@ -1637,7 +1637,7 @@ AgentDock::AgentDock() {
 	command_style->set_shadow_size(14);
 	chat_command_popup->add_theme_style_override("panel", command_style);
 	VBoxContainer *command_box = memnew(VBoxContainer);
-	command_box->add_theme_constant_override("separation", 3);
+	command_box->set_theme_type_variation(ui_theme_variants::gap_variation(3));
 	chat_command_popup->add_child(command_box);
 
 	Label *command_title = memnew(Label);
@@ -1675,7 +1675,7 @@ AgentDock::AgentDock() {
 	reference_style->set_shadow_size(14);
 	chat_reference_popup->add_theme_style_override("panel", reference_style);
 	VBoxContainer *reference_box = memnew(VBoxContainer);
-	reference_box->add_theme_constant_override("separation", 3);
+	reference_box->set_theme_type_variation(ui_theme_variants::gap_variation(3));
 	chat_reference_popup->add_child(reference_box);
 
 	Label *reference_title = memnew(Label);
@@ -1713,7 +1713,7 @@ AgentDock::AgentDock() {
 	jobs_style->set_shadow_size(14);
 	chat_jobs_popup->add_theme_style_override("panel", jobs_style);
 	VBoxContainer *jobs_box = memnew(VBoxContainer);
-	jobs_box->add_theme_constant_override("separation", 3);
+	jobs_box->set_theme_type_variation(ui_theme_variants::gap_variation(3));
 	chat_jobs_popup->add_child(jobs_box);
 
 	Label *jobs_title = memnew(Label);
@@ -1743,7 +1743,7 @@ AgentDock::AgentDock() {
 
 	HBoxContainer *changes_row = memnew(HBoxContainer);
 	changes_row->set_name(kChatChangesRow);
-	changes_row->add_theme_constant_override("separation", 6);
+	changes_row->set_theme_type_variation(ui_theme_variants::gap_variation(6));
 	changes_bar->add_child(changes_row);
 
 	Label *changes_caption = memnew(Label);
@@ -1814,7 +1814,7 @@ AgentDock::AgentDock() {
 
 	HBoxContainer *pending_row = memnew(HBoxContainer);
 	pending_row->set_name(kPendingChangesRow);
-	pending_row->add_theme_constant_override("separation", 4);
+	pending_row->set_theme_type_variation(ui_theme_variants::gap_variation(4));
 	pending_bar->add_child(pending_row);
 
 	Label *pending_caption = memnew(Label);
@@ -1867,7 +1867,7 @@ AgentDock::AgentDock() {
 
 	HBoxContainer *team_strip_row = memnew(HBoxContainer);
 	team_strip_row->set_name(kChatTeamStripRow);
-	team_strip_row->add_theme_constant_override("separation", 6);
+	team_strip_row->set_theme_type_variation(ui_theme_variants::gap_variation(6));
 	chat_team_strip->add_child(team_strip_row);
 
 	Label *team_strip_dot = memnew(Label);
@@ -1908,7 +1908,7 @@ AgentDock::AgentDock() {
 	chat_main->add_child(chat_composer);
 
 	VBoxContainer *composer_box = memnew(VBoxContainer);
-	composer_box->add_theme_constant_override("separation", 6);
+	composer_box->set_theme_type_variation(ui_theme_variants::gap_variation(6));
 	chat_composer->add_child(composer_box);
 
 	// Vercel's chat UI only follows new tokens while the reader is already at
@@ -1967,7 +1967,7 @@ AgentDock::AgentDock() {
 	// that reads like a settings form above the input is deliberately gone.
 	HBoxContainer *composer_toolbar = memnew(HBoxContainer);
 	composer_toolbar->set_name(kChatComposerToolbar);
-	composer_toolbar->add_theme_constant_override("separation", 4);
+	composer_toolbar->set_theme_type_variation(ui_theme_variants::gap_variation(4));
 	composer_box->add_child(composer_toolbar);
 
 	// DSH ui-plan seat: a pill that exists only while the conversation plans,
@@ -2137,7 +2137,7 @@ AgentDock::AgentDock() {
 
 	HBoxContainer *model_chip_line = memnew(HBoxContainer);
 	model_chip_line->set_mouse_filter(Control::MOUSE_FILTER_IGNORE);
-	model_chip_line->add_theme_constant_override("separation", 4);
+	model_chip_line->set_theme_type_variation(ui_theme_variants::gap_variation(4));
 	model_chip_pad->add_child(model_chip_line);
 
 	chat_model_chip_name = memnew(Label);
@@ -2245,7 +2245,7 @@ AgentDock::AgentDock() {
 
 	HBoxContainer *chat_actions = memnew(HBoxContainer);
 	chat_actions->set_name(kChatActions);
-	chat_actions->add_theme_constant_override("separation", 4);
+	chat_actions->set_theme_type_variation(ui_theme_variants::gap_variation(4));
 	composer_box->add_child(chat_actions);
 	chat_actions->set_visible(false);
 
@@ -2286,7 +2286,7 @@ AgentDock::AgentDock() {
 
 	HBoxContainer *status_row = memnew(HBoxContainer);
 	status_row->set_name(kChatStatusRow);
-	status_row->add_theme_constant_override("separation", 4);
+	status_row->set_theme_type_variation(ui_theme_variants::gap_variation(4));
 	status_row->set_h_size_flags(Control::SIZE_EXPAND_FILL);
 	status_bar->add_child(status_row);
 
@@ -2323,7 +2323,7 @@ AgentDock::AgentDock() {
 	// children are ephemeral, so the UI must not try to open them as chats.
 	VBoxContainer *agents_tab = memnew(VBoxContainer);
 	agents_tab->set_name(kAgents);
-	agents_tab->add_theme_constant_override("separation", 6);
+	agents_tab->set_theme_type_variation(ui_theme_variants::gap_variation(6));
 	tabs->add_child(agents_tab);
 
 	// The team hero is the first thing the eye lands on: what team this is,
@@ -2338,7 +2338,7 @@ AgentDock::AgentDock() {
 
 	VBoxContainer *team_hero_box = memnew(VBoxContainer);
 	team_hero_box->set_name(kPageHeaderBody);
-	team_hero_box->add_theme_constant_override("separation", 2);
+	team_hero_box->set_theme_type_variation(ui_theme_variants::gap_variation(2));
 	team_hero->add_child(team_hero_box);
 
 	Label *team_title = memnew(Label);
@@ -2370,7 +2370,7 @@ AgentDock::AgentDock() {
 
 	HBoxContainer *agents_actions = memnew(HBoxContainer);
 	agents_actions->set_name(kAgentsActions);
-	agents_actions->add_theme_constant_override("separation", 6);
+	agents_actions->set_theme_type_variation(ui_theme_variants::gap_variation(6));
 	agents_tab->add_child(agents_actions);
 
 	agents_auto_resume = memnew(CheckBox);
@@ -2430,7 +2430,7 @@ AgentDock::AgentDock() {
 
 	HBoxContainer *team_approval_actions = memnew(HBoxContainer);
 	team_approval_actions->set_name(kTeamApprovalActions);
-	team_approval_actions->add_theme_constant_override("separation", 4);
+	team_approval_actions->set_theme_type_variation(ui_theme_variants::gap_variation(4));
 	team_approval_bar->add_child(team_approval_actions);
 
 	team_approval_allow = memnew(Button);
@@ -2459,7 +2459,7 @@ AgentDock::AgentDock() {
 	VBoxContainer *team_content = memnew(VBoxContainer);
 	team_content->set_name(kTeamContent);
 	team_content->set_h_size_flags(Control::SIZE_EXPAND_FILL);
-	team_content->add_theme_constant_override("separation", 10);
+	team_content->set_theme_type_variation(ui_theme_variants::gap_variation(10));
 	MarginContainer *team_margin = memnew(MarginContainer);
 	team_margin->set_name(kTeamMargin);
 	team_margin->set_h_size_flags(Control::SIZE_EXPAND_FILL);
@@ -2505,7 +2505,7 @@ AgentDock::AgentDock() {
 	// approve, reject or open it from one place.
 	VBoxContainer *approvals_tab = memnew(VBoxContainer);
 	approvals_tab->set_name(kApprovals);
-	approvals_tab->add_theme_constant_override("separation", 4);
+	approvals_tab->set_theme_type_variation(ui_theme_variants::gap_variation(4));
 	tabs->add_child(approvals_tab);
 
 	approvals_tab->add_child(_make_page_header(
@@ -2532,7 +2532,7 @@ AgentDock::AgentDock() {
 
 	HBoxContainer *approval_tray_actions = memnew(HBoxContainer);
 	approval_tray_actions->set_name(kApprovalsActions);
-	approval_tray_actions->add_theme_constant_override("separation", 4);
+	approval_tray_actions->set_theme_type_variation(ui_theme_variants::gap_variation(4));
 	approvals_tab->add_child(approval_tray_actions);
 
 	approval_tray_allow = memnew(Button);
@@ -2564,7 +2564,7 @@ AgentDock::AgentDock() {
 	// files the model has read, written, opened or exported in this chat.
 	VBoxContainer *resources_tab = memnew(VBoxContainer);
 	resources_tab->set_name(kResources);
-	resources_tab->add_theme_constant_override("separation", 4);
+	resources_tab->set_theme_type_variation(ui_theme_variants::gap_variation(4));
 	tabs->add_child(resources_tab);
 
 	resources_tab->add_child(_make_page_header(
@@ -2591,7 +2591,7 @@ AgentDock::AgentDock() {
 	// projection so the model's steps and acceptance criteria stay visible.
 	VBoxContainer *tasks_tab = memnew(VBoxContainer);
 	tasks_tab->set_name(kTasks);
-	tasks_tab->add_theme_constant_override("separation", 4);
+	tasks_tab->set_theme_type_variation(ui_theme_variants::gap_variation(4));
 	tabs->add_child(tasks_tab);
 
 	tasks_tab->add_child(_make_page_header(
@@ -2617,7 +2617,7 @@ AgentDock::AgentDock() {
 	// Activity tab.
 	VBoxContainer *activity_tab = memnew(VBoxContainer);
 	activity_tab->set_name(kActivity);
-	activity_tab->add_theme_constant_override("separation", 4);
+	activity_tab->set_theme_type_variation(ui_theme_variants::gap_variation(4));
 	tabs->add_child(activity_tab);
 
 	activity_tab->add_child(_make_page_header(
@@ -2635,7 +2635,7 @@ AgentDock::AgentDock() {
 	// Problems tab.
 	VBoxContainer *problems_tab = memnew(VBoxContainer);
 	problems_tab->set_name(kProblems);
-	problems_tab->add_theme_constant_override("separation", 4);
+	problems_tab->set_theme_type_variation(ui_theme_variants::gap_variation(4));
 	tabs->add_child(problems_tab);
 
 	problems_tab->add_child(_make_page_header(
@@ -2671,7 +2671,7 @@ AgentDock::AgentDock() {
 	// Diff tab.
 	VBoxContainer *diff_tab = memnew(VBoxContainer);
 	diff_tab->set_name(kDiff);
-	diff_tab->add_theme_constant_override("separation", 4);
+	diff_tab->set_theme_type_variation(ui_theme_variants::gap_variation(4));
 	tabs->add_child(diff_tab);
 
 	diff_tab->add_child(_make_page_header(
@@ -2700,7 +2700,7 @@ AgentDock::AgentDock() {
 
 	VBoxContainer *review_banner_box = memnew(VBoxContainer);
 	review_banner_box->set_name(kReviewBannerBox);
-	review_banner_box->add_theme_constant_override("separation", 1);
+	review_banner_box->set_theme_type_variation(ui_theme_variants::gap_variation(1));
 	review_banner->add_child(review_banner_box);
 
 	review_banner_title = memnew(Label);
@@ -2750,7 +2750,7 @@ AgentDock::AgentDock() {
 	VBoxContainer *review_left = memnew(VBoxContainer);
 	review_left->set_name(kReviewFilePane);
 	review_left->set_custom_minimum_size(Size2(190, 0));
-	review_left->add_theme_constant_override("separation", 4);
+	review_left->set_theme_type_variation(ui_theme_variants::gap_variation(4));
 	review_left->set_visible(false);
 	review_split->add_child(review_left);
 
@@ -2776,7 +2776,7 @@ AgentDock::AgentDock() {
 	VBoxContainer *review_right = memnew(VBoxContainer);
 	review_right->set_name(kReviewDiffPane);
 	review_right->set_h_size_flags(Control::SIZE_EXPAND_FILL);
-	review_right->add_theme_constant_override("separation", 4);
+	review_right->set_theme_type_variation(ui_theme_variants::gap_variation(4));
 	review_split->add_child(review_right);
 
 	Label *review_diff_hint = memnew(Label);
@@ -2799,7 +2799,7 @@ AgentDock::AgentDock() {
 	VBoxContainer *review_manual = memnew(VBoxContainer);
 	review_manual->set_name(kReviewManualPatch);
 	review_manual->set_visible(false);
-	review_manual->add_theme_constant_override("separation", 4);
+	review_manual->set_theme_type_variation(ui_theme_variants::gap_variation(4));
 	review_right->add_child(review_manual);
 	review_manual_patch = review_manual;
 	manual_toggle_button->connect("pressed", callable_mp(this, &AgentDock::_toggle_review_manual_patch));
@@ -2811,7 +2811,7 @@ AgentDock::AgentDock() {
 	review_manual->add_child(diff_input);
 
 	HBoxContainer *diff_row = memnew(HBoxContainer);
-	diff_row->add_theme_constant_override("separation", 4);
+	diff_row->set_theme_type_variation(ui_theme_variants::gap_variation(4));
 	review_manual->add_child(diff_row);
 
 	diff_preview = memnew(Button);
@@ -2862,7 +2862,7 @@ AgentDock::AgentDock() {
 
 	HBoxContainer *review_actions = memnew(HBoxContainer);
 	review_actions->set_name(kReviewActions);
-	review_actions->add_theme_constant_override("separation", 5);
+	review_actions->set_theme_type_variation(ui_theme_variants::gap_variation(5));
 	diff_tab->add_child(review_actions);
 
 	Button *review_back = memnew(Button);
@@ -2923,7 +2923,7 @@ AgentDock::AgentDock() {
 
 	HBoxContainer *workbench_head_row = memnew(HBoxContainer);
 	workbench_head_row->set_name(kWorkbenchHeadRow);
-	workbench_head_row->add_theme_constant_override("separation", 6);
+	workbench_head_row->set_theme_type_variation(ui_theme_variants::gap_variation(6));
 	workbench_head->add_child(workbench_head_row);
 
 	Button *workbench_back = memnew(Button);
@@ -2944,7 +2944,7 @@ AgentDock::AgentDock() {
 
 	HBoxContainer *workbench_title_line = memnew(HBoxContainer);
 	workbench_title_line->set_name(kWorkbenchTitleLine);
-	workbench_title_line->add_theme_constant_override("separation", 6);
+	workbench_title_line->set_theme_type_variation(ui_theme_variants::gap_variation(6));
 	workbench_title_box->add_child(workbench_title_line);
 
 	Label *workbench_title = memnew(Label);
@@ -3025,7 +3025,7 @@ AgentDock::AgentDock() {
 	VBoxContainer *workbench_content = memnew(VBoxContainer);
 	workbench_content->set_name(kWorkbenchContent);
 	workbench_content->set_h_size_flags(Control::SIZE_EXPAND_FILL);
-	workbench_content->add_theme_constant_override("separation", 12);
+	workbench_content->set_theme_type_variation(ui_theme_variants::gap_variation(12));
 	workbench_margin->add_child(workbench_content);
 
 	auto add_workbench_status = [](const String &p_name, bool p_expand, Control *p_parent) -> Label * {
@@ -3108,12 +3108,12 @@ AgentDock::AgentDock() {
 		VBoxContainer *section = memnew(VBoxContainer);
 		section->set_name(p_name + "Section");
 		section->set_h_size_flags(Control::SIZE_EXPAND_FILL);
-		section->add_theme_constant_override("separation", 8);
+		section->set_theme_type_variation(ui_theme_variants::gap_variation(8));
 		section_panel->add_child(section);
 
 		HBoxContainer *head = memnew(HBoxContainer);
 		head->set_name(p_name + "Head");
-		head->add_theme_constant_override("separation", 8);
+		head->set_theme_type_variation(ui_theme_variants::gap_variation(8));
 		section->add_child(head);
 
 		Label *title = memnew(Label);
@@ -3144,7 +3144,7 @@ AgentDock::AgentDock() {
 		}
 		rows->set_name(rows_name + "Rows");
 		rows->set_h_size_flags(Control::SIZE_EXPAND_FILL);
-		rows->add_theme_constant_override("separation", 4);
+		rows->set_theme_type_variation(ui_theme_variants::gap_variation(4));
 		section->add_child(rows);
 		*r_rows = rows;
 	};
@@ -3196,7 +3196,7 @@ AgentDock::AgentDock() {
 	workbench_content->add_child(workbench_next);
 
 	HBoxContainer *workbench_next_box = memnew(HBoxContainer);
-	workbench_next_box->add_theme_constant_override("separation", 8);
+	workbench_next_box->set_theme_type_variation(ui_theme_variants::gap_variation(8));
 	workbench_next->add_child(workbench_next_box);
 
 	Label *workbench_next_title = memnew(Label);
@@ -3249,7 +3249,7 @@ AgentDock::AgentDock() {
 	workbench_surface->add_child(workbench_footer);
 
 	HBoxContainer *workbench_footer_row = memnew(HBoxContainer);
-	workbench_footer_row->add_theme_constant_override("separation", 6);
+	workbench_footer_row->set_theme_type_variation(ui_theme_variants::gap_variation(6));
 	workbench_footer->add_child(workbench_footer_row);
 
 	workbench_footer_hint = memnew(Label);
@@ -3328,7 +3328,7 @@ AgentDock::AgentDock() {
 		settings_tabs->add_child(scroll);
 		VBoxContainer *page = memnew(VBoxContainer);
 		page->set_h_size_flags(Control::SIZE_EXPAND_FILL);
-		page->add_theme_constant_override("separation", 6);
+		page->set_theme_type_variation(ui_theme_variants::gap_variation(6));
 		scroll->add_child(page);
 		// TabContainer's content index includes its internal TabBar, so the
 		// just-added page is always the last tab, not the child index.
@@ -3362,7 +3362,7 @@ AgentDock::AgentDock() {
 	mcp_box->add_child(mcp_status_label);
 
 	HBoxContainer *mcp_actions = memnew(HBoxContainer);
-	mcp_actions->add_theme_constant_override("separation", 8);
+	mcp_actions->set_theme_type_variation(ui_theme_variants::gap_variation(8));
 	mcp_box->add_child(mcp_actions);
 	Button *mcp_edit_button = memnew(Button);
 	mcp_edit_button->set_name(kMcpConfigEditButton);
@@ -3390,7 +3390,7 @@ AgentDock::AgentDock() {
 	mcp_config_dialog->connect("confirmed", callable_mp(this, &AgentDock::_on_mcp_config_save));
 	VBoxContainer *mcp_config_box = memnew(VBoxContainer);
 	mcp_config_box->set_custom_minimum_size(Size2(680, 480));
-	mcp_config_box->add_theme_constant_override("separation", 8);
+	mcp_config_box->set_theme_type_variation(ui_theme_variants::gap_variation(8));
 	mcp_config_dialog->add_child(mcp_config_box);
 	Label *mcp_config_hint = memnew(Label);
 	mcp_config_hint->set_text(TTR("Either { \"servers\": [...] } or Claude Desktop's { \"mcpServers\": {...} } is accepted. Invalid JSON or missing names/commands are rejected without touching the file."));
@@ -3464,7 +3464,7 @@ AgentDock::AgentDock() {
 	theme_preview_canvas->add_child(theme_preview_margin);
 
 	VBoxContainer *theme_preview_text = memnew(VBoxContainer);
-	theme_preview_text->add_theme_constant_override("separation", 5);
+	theme_preview_text->set_theme_type_variation(ui_theme_variants::gap_variation(5));
 	theme_preview_margin->add_child(theme_preview_text);
 
 	Label *theme_preview_kicker = memnew(Label);
@@ -3507,11 +3507,11 @@ AgentDock::AgentDock() {
 
 	VBoxContainer *provider_card_box = memnew(VBoxContainer);
 	provider_card_box->set_name(kLLMProviderCardBody);
-	provider_card_box->add_theme_constant_override("separation", 7);
+	provider_card_box->set_theme_type_variation(ui_theme_variants::gap_variation(7));
 	provider_card->add_child(provider_card_box);
 
 	HBoxContainer *provider_card_head = memnew(HBoxContainer);
-	provider_card_head->add_theme_constant_override("separation", 8);
+	provider_card_head->set_theme_type_variation(ui_theme_variants::gap_variation(8));
 	provider_card_box->add_child(provider_card_head);
 
 	Label *provider_card_title = memnew(Label);
@@ -3541,7 +3541,7 @@ AgentDock::AgentDock() {
 	model_box->add_child(profiles_rows_box);
 
 	HBoxContainer *profiles_actions = memnew(HBoxContainer);
-	profiles_actions->add_theme_constant_override("separation", 8);
+	profiles_actions->set_theme_type_variation(ui_theme_variants::gap_variation(8));
 	Button *profiles_new_button = memnew(Button);
 	profiles_new_button->set_name(kLLMProfileNew);
 	profiles_new_button->set_text(TTR("Add provider"));
@@ -3557,7 +3557,7 @@ AgentDock::AgentDock() {
 
 	auto add_profile_row = [&](const String &p_label, Control *p_field) {
 		HBoxContainer *row = memnew(HBoxContainer);
-		row->add_theme_constant_override("separation", 8);
+		row->set_theme_type_variation(ui_theme_variants::gap_variation(8));
 		Label *label = memnew(Label);
 		label->set_text(p_label);
 		label->set_custom_minimum_size(Size2(76, 0));
@@ -3601,7 +3601,7 @@ AgentDock::AgentDock() {
 	add_profile_row(TTR("Model"), profile_model_edit);
 
 	HBoxContainer *profile_buttons = memnew(HBoxContainer);
-	profile_buttons->add_theme_constant_override("separation", 8);
+	profile_buttons->set_theme_type_variation(ui_theme_variants::gap_variation(8));
 	profile_save_button = memnew(Button);
 	profile_save_button->set_name(kLLMProfileSave);
 	profile_save_button->set_text(TTR("Save provider"));
@@ -3622,7 +3622,7 @@ AgentDock::AgentDock() {
 
 	HBoxContainer *provider_row = memnew(HBoxContainer);
 	provider_row->set_name(kLLMProviderRow);
-	provider_row->add_theme_constant_override("separation", 8);
+	provider_row->set_theme_type_variation(ui_theme_variants::gap_variation(8));
 	Label *provider_label = memnew(Label);
 	provider_label->set_text(TTR("Provider"));
 	provider_label->set_custom_minimum_size(Size2(48, 0));
@@ -3747,7 +3747,7 @@ AgentDock::AgentDock() {
 
 	HBoxContainer *model_summary = memnew(HBoxContainer);
 	model_summary->set_name(kLLMModelSummary);
-	model_summary->add_theme_constant_override("separation", 6);
+	model_summary->set_theme_type_variation(ui_theme_variants::gap_variation(6));
 	Label *default_model_caption = memnew(Label);
 	default_model_caption->set_text(TTR("Default Model"));
 	model_summary->add_child(default_model_caption);
@@ -3791,7 +3791,7 @@ AgentDock::AgentDock() {
 
 	VBoxContainer *models_box = memnew(VBoxContainer);
 	models_box->set_custom_minimum_size(Size2(570, 470));
-	models_box->add_theme_constant_override("separation", 8);
+	models_box->set_theme_type_variation(ui_theme_variants::gap_variation(8));
 	models_margin->add_child(models_box);
 
 	Label *models_page_title = memnew(Label);
@@ -3808,7 +3808,7 @@ AgentDock::AgentDock() {
 
 	HBoxContainer *model_header = memnew(HBoxContainer);
 	model_header->set_name(kLLMModelHeader);
-	model_header->add_theme_constant_override("separation", 6);
+	model_header->set_theme_type_variation(ui_theme_variants::gap_variation(6));
 	Label *model_catalog_label = memnew(Label);
 	model_catalog_label->set_text(TTR("Available Models"));
 	model_catalog_label->set_h_size_flags(Control::SIZE_EXPAND_FILL);
@@ -3898,7 +3898,7 @@ AgentDock::AgentDock() {
 
 	HBoxContainer *add_model_row = memnew(HBoxContainer);
 	add_model_row->set_name(kLLMAddModelRow);
-	add_model_row->add_theme_constant_override("separation", 8);
+	add_model_row->set_theme_type_variation(ui_theme_variants::gap_variation(8));
 	Label *model_id_label = memnew(Label);
 	model_id_label->set_text(TTR("Model ID"));
 	model_id_label->set_theme_type_variation(ui_theme_variants::role_font_variation(true, 13));
@@ -4132,7 +4132,7 @@ AgentDock::AgentDock() {
 	add_child(rename_dialog);
 
 	VBoxContainer *rename_box = memnew(VBoxContainer);
-	rename_box->add_theme_constant_override("separation", 4);
+	rename_box->set_theme_type_variation(ui_theme_variants::gap_variation(4));
 	rename_dialog->add_child(rename_box);
 
 	Label *rename_label = memnew(Label);
@@ -4223,7 +4223,7 @@ AgentDock::AgentDock() {
 	add_child(retry_dialog);
 
 	VBoxContainer *retry_box = memnew(VBoxContainer);
-	retry_box->add_theme_constant_override("separation", 6);
+	retry_box->set_theme_type_variation(ui_theme_variants::gap_variation(6));
 	retry_dialog->add_child(retry_box);
 
 	Label *retry_hint = memnew(Label);
@@ -4279,7 +4279,7 @@ AgentDock::AgentDock() {
 
 	VBoxContainer *drop_box = memnew(VBoxContainer);
 	drop_box->set_mouse_filter(Control::MOUSE_FILTER_IGNORE);
-	drop_box->add_theme_constant_override("separation", 5);
+	drop_box->set_theme_type_variation(ui_theme_variants::gap_variation(5));
 	drop_center->add_child(drop_box);
 
 	artifact_drop_icon = memnew(Label);

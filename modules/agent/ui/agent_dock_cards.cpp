@@ -158,7 +158,7 @@ void AgentDock::_render_tool_group(const Array &p_cards, int p_start, int p_coun
 	panel->set_h_size_flags(Control::SIZE_EXPAND_FILL);
 	panel->set_meta("kind", "tool_group");
 	panel->set_meta("group_key", group_key);
-	panel->add_theme_constant_override("separation", 2);
+	panel->set_theme_type_variation(ui_theme_variants::gap_variation(2));
 	const bool all_done = failed == 0 && pending == 0;
 	const String tool_style = EditorAtmosphere::current_style();
 	Color group_accent = failed > 0 ? kAgentRed : all_done ? kAgentGreen : kAgentAccent;
@@ -265,7 +265,7 @@ void AgentDock::_render_tool_group(const Array &p_cards, int p_start, int p_coun
 
 	VBoxContainer *group_rows = memnew(VBoxContainer);
 	group_rows->set_name(kToolGroupRows);
-	group_rows->add_theme_constant_override("separation", 2);
+	group_rows->set_theme_type_variation(ui_theme_variants::gap_variation(2));
 	group_rows->set_visible(expanded);
 	group_rows->set_h_size_flags(Control::SIZE_EXPAND_FILL);
 	// dsh clamps an expanded group to min(400px, 50vh) with faded edges: a thirty
@@ -1364,7 +1364,7 @@ void AgentDock::_render_cards(const Array &p_cards) {
 			chat_cards->add_child(queued_row);
 
 			HBoxContainer *queued_box = memnew(HBoxContainer);
-			queued_box->add_theme_constant_override("separation", 6);
+			queued_box->set_theme_type_variation(ui_theme_variants::gap_variation(6));
 			queued_row->add_child(queued_box);
 
 			Label *queued_mark = memnew(Label);
@@ -1410,7 +1410,7 @@ void AgentDock::_render_cards(const Array &p_cards) {
 			// answer path.
 			HBoxContainer *context_row = memnew(HBoxContainer);
 			context_row->set_name(kContextRow);
-			context_row->add_theme_constant_override("separation", 5);
+			context_row->set_theme_type_variation(ui_theme_variants::gap_variation(5));
 			chat_cards->add_child(context_row);
 
 			Label *context_mark = memnew(Label);
@@ -1443,11 +1443,11 @@ void AgentDock::_render_cards(const Array &p_cards) {
 			artifact_receipt_card = artifact_panel;
 
 			VBoxContainer *artifact_box = memnew(VBoxContainer);
-			artifact_box->add_theme_constant_override("separation", 3);
+			artifact_box->set_theme_type_variation(ui_theme_variants::gap_variation(3));
 			artifact_panel->add_child(artifact_box);
 
 			HBoxContainer *artifact_head = memnew(HBoxContainer);
-			artifact_head->add_theme_constant_override("separation", 7);
+			artifact_head->set_theme_type_variation(ui_theme_variants::gap_variation(7));
 			artifact_box->add_child(artifact_head);
 
 			Label *artifact_mark = memnew(Label);
@@ -1491,7 +1491,7 @@ void AgentDock::_render_cards(const Array &p_cards) {
 					receipt_paths.push_back(path);
 				}
 				HBoxContainer *file_row = memnew(HBoxContainer);
-				file_row->add_theme_constant_override("separation", 7);
+				file_row->set_theme_type_variation(ui_theme_variants::gap_variation(7));
 				artifact_box->add_child(file_row);
 
 				PanelContainer *kind = _make_artifact_badge(path);
@@ -1499,7 +1499,7 @@ void AgentDock::_render_cards(const Array &p_cards) {
 
 				VBoxContainer *file_copy = memnew(VBoxContainer);
 				file_copy->set_h_size_flags(Control::SIZE_EXPAND_FILL);
-				file_copy->add_theme_constant_override("separation", 0);
+				file_copy->set_theme_type_variation(ui_theme_variants::gap_variation(0));
 				file_row->add_child(file_copy);
 
 				Label *path_label = memnew(Label);
@@ -1594,11 +1594,11 @@ void AgentDock::_render_cards(const Array &p_cards) {
 			chat_cards->add_child(team_panel);
 
 			VBoxContainer *team_box = memnew(VBoxContainer);
-			team_box->add_theme_constant_override("separation", 2);
+			team_box->set_theme_type_variation(ui_theme_variants::gap_variation(2));
 			team_panel->add_child(team_box);
 
 			HBoxContainer *team_head = memnew(HBoxContainer);
-			team_head->add_theme_constant_override("separation", 6);
+			team_head->set_theme_type_variation(ui_theme_variants::gap_variation(6));
 			team_box->add_child(team_head);
 
 			Label *team_title = memnew(Label);
@@ -1686,7 +1686,7 @@ void AgentDock::_render_cards(const Array &p_cards) {
 
 				HBoxContainer *team_row = memnew(HBoxContainer);
 				team_row->set_name("TeamActivityRow" + itos(m));
-				team_row->add_theme_constant_override("separation", 4);
+				team_row->set_theme_type_variation(ui_theme_variants::gap_variation(4));
 				team_row->set_custom_minimum_size(Size2(0, 24));
 				team_row->set_mouse_filter(Control::MOUSE_FILTER_STOP);
 				team_row->set_default_cursor_shape(Control::CURSOR_POINTING_HAND);
@@ -1749,11 +1749,11 @@ void AgentDock::_render_cards(const Array &p_cards) {
 					team_box->add_child(detail_panel);
 
 					VBoxContainer *detail_box = memnew(VBoxContainer);
-					detail_box->add_theme_constant_override("separation", 3);
+					detail_box->set_theme_type_variation(ui_theme_variants::gap_variation(3));
 					detail_panel->add_child(detail_box);
 
 					HBoxContainer *detail_head = memnew(HBoxContainer);
-					detail_head->add_theme_constant_override("separation", 5);
+					detail_head->set_theme_type_variation(ui_theme_variants::gap_variation(5));
 					detail_box->add_child(detail_head);
 
 					Label *detail_title = memnew(Label);
@@ -1837,7 +1837,7 @@ void AgentDock::_render_cards(const Array &p_cards) {
 
 					VBoxContainer *tools_box = memnew(VBoxContainer);
 					tools_box->set_name(kTeamMemberTools);
-					tools_box->add_theme_constant_override("separation", 1);
+					tools_box->set_theme_type_variation(ui_theme_variants::gap_variation(1));
 					detail_box->add_child(tools_box);
 					if (tool_total == 0) {
 						Label *empty_tools = memnew(Label);
@@ -1860,7 +1860,7 @@ void AgentDock::_render_cards(const Array &p_cards) {
 							const int tool_ms = int(tool.get("ms", 0));
 							HBoxContainer *tool_row = memnew(HBoxContainer);
 							tool_row->set_name(kTeamMemberToolRow);
-							tool_row->add_theme_constant_override("separation", 4);
+							tool_row->set_theme_type_variation(ui_theme_variants::gap_variation(4));
 							tool_row->set_custom_minimum_size(Size2(0, 14));
 							String tool_tip = vformat(String::utf8("%s · %s · %d ms"),
 									tool_name, tool_ok ? TTR("Success") : TTR("Failed"), tool_ms);
@@ -1926,7 +1926,7 @@ void AgentDock::_render_cards(const Array &p_cards) {
 			// running, how long until it fires and why the last one died.
 			HBoxContainer *retry_row = memnew(HBoxContainer);
 			retry_row->set_name("RetryRow" + itos(i));
-			retry_row->add_theme_constant_override("separation", 6);
+			retry_row->set_theme_type_variation(ui_theme_variants::gap_variation(6));
 			chat_cards->add_child(retry_row);
 
 			Label *retry_dot = memnew(Label);
@@ -1961,7 +1961,7 @@ void AgentDock::_render_cards(const Array &p_cards) {
 			chat_cards->add_child(err_panel);
 
 			VBoxContainer *err_box = memnew(VBoxContainer);
-			err_box->add_theme_constant_override("separation", 6);
+			err_box->set_theme_type_variation(ui_theme_variants::gap_variation(6));
 			err_panel->add_child(err_box);
 
 			Label *err_title = memnew(Label);
@@ -2005,11 +2005,11 @@ void AgentDock::_render_cards(const Array &p_cards) {
 			VBoxContainer *think_box = memnew(VBoxContainer);
 			think_box->set_name("ThinkRow" + itos(i));
 			think_box->set_h_size_flags(Control::SIZE_EXPAND_FILL);
-			think_box->add_theme_constant_override("separation", 2);
+			think_box->set_theme_type_variation(ui_theme_variants::gap_variation(2));
 			chat_cards->add_child(think_box);
 
 			HBoxContainer *think_head = memnew(HBoxContainer);
-			think_head->add_theme_constant_override("separation", 6);
+			think_head->set_theme_type_variation(ui_theme_variants::gap_variation(6));
 			think_box->add_child(think_head);
 
 			// dsh hangs the deliberation off a quiet rail so it reads as a note
@@ -2180,7 +2180,7 @@ void AgentDock::_render_cards(const Array &p_cards) {
 			user_block = memnew(VBoxContainer);
 			user_block->set_name("CardBlock" + itos(i));
 			user_block->set_h_size_flags(Control::SIZE_EXPAND_FILL);
-			user_block->add_theme_constant_override("separation", 4);
+			user_block->set_theme_type_variation(ui_theme_variants::gap_variation(4));
 			user_block->add_child(panel);
 			chat_cards->add_child(user_block);
 		} else {
@@ -2188,7 +2188,7 @@ void AgentDock::_render_cards(const Array &p_cards) {
 		}
 
 		VBoxContainer *inner = memnew(VBoxContainer);
-		inner->add_theme_constant_override("separation", 6);
+		inner->set_theme_type_variation(ui_theme_variants::gap_variation(6));
 		panel->add_child(inner);
 
 		HBoxContainer *head = memnew(HBoxContainer);
@@ -2574,7 +2574,7 @@ void AgentDock::_render_cards(const Array &p_cards) {
 				HBoxContainer *card_actions = memnew(HBoxContainer);
 				card_actions->set_name("CardActions" + itos(i));
 				card_actions->set_h_size_flags(Control::SIZE_EXPAND_FILL);
-				card_actions->add_theme_constant_override("separation", 6);
+				card_actions->set_theme_type_variation(ui_theme_variants::gap_variation(6));
 				MarginContainer *actions_margin = memnew(MarginContainer);
 				actions_margin->add_theme_constant_override("margin_left", 30);
 				actions_margin->add_child(card_actions);
@@ -2623,7 +2623,7 @@ void AgentDock::_render_cards(const Array &p_cards) {
 			HBoxContainer *footer = memnew(HBoxContainer);
 			footer->set_name("CardFooter" + itos(i));
 			footer->set_alignment(BoxContainer::ALIGNMENT_END);
-			footer->add_theme_constant_override("separation", 8);
+			footer->set_theme_type_variation(ui_theme_variants::gap_variation(8));
 			footer->set_h_size_flags(Control::SIZE_EXPAND_FILL);
 			if (card_unix_time > 0.0) {
 				Label *clock = memnew(Label);
@@ -2721,7 +2721,7 @@ void AgentDock::_render_cards(const Array &p_cards) {
 	if (!produced_paths.is_empty() && !chat_raw_visible) {
 		HBoxContainer *deliverable_row = memnew(HBoxContainer);
 		deliverable_row->set_name(kChatDeliverablesRow);
-		deliverable_row->add_theme_constant_override("separation", 8);
+		deliverable_row->set_theme_type_variation(ui_theme_variants::gap_variation(8));
 		deliverable_row->set_alignment(BoxContainer::ALIGNMENT_BEGIN);
 		chat_cards->add_child(deliverable_row);
 
@@ -2733,7 +2733,7 @@ void AgentDock::_render_cards(const Array &p_cards) {
 		deliverable_row->add_child(deliverable_label);
 
 		HBoxContainer *chip_row = memnew(HBoxContainer);
-		chip_row->add_theme_constant_override("separation", 6);
+		chip_row->set_theme_type_variation(ui_theme_variants::gap_variation(6));
 		deliverable_row->add_child(chip_row);
 
 		const int shown = MIN(6, produced_paths.size());

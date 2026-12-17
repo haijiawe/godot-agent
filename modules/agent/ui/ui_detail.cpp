@@ -1323,7 +1323,7 @@ PanelContainer *_make_page_header(const String &p_title, const String &p_subtitl
 
 	VBoxContainer *box = memnew(VBoxContainer);
 	box->set_name(kPageHeaderBody);
-	box->add_theme_constant_override("separation", 2);
+	box->set_theme_type_variation(ui_theme_variants::gap_variation(2));
 	panel->add_child(box);
 
 	Label *title = memnew(Label);
@@ -1360,7 +1360,7 @@ PanelContainer *_make_context_chip(const String &p_caption, const String &p_chip
 
 	HBoxContainer *row = memnew(HBoxContainer);
 	row->set_name(p_chip_name + "Row");
-	row->add_theme_constant_override("separation", 4);
+	row->set_theme_type_variation(ui_theme_variants::gap_variation(4));
 	chip->add_child(row);
 
 	if (!p_icon.is_empty()) {
@@ -1427,6 +1427,11 @@ Ref<Theme> _make_agent_theme(const String &p_style_id) {
 		const String size_name = String(ui_theme_variants::font_size_variation(size));
 		theme->set_type_variation(size_name, "Control");
 		theme->set_font_size("font_size", size_name, size);
+	}
+	for (int gap = 0; gap <= 16; gap++) {
+		const String gap_name = String(ui_theme_variants::gap_variation(gap));
+		theme->set_type_variation(gap_name, "BoxContainer");
+		theme->set_constant("separation", gap_name, gap);
 	}
 
 	Ref<StyleBoxFlat> button_normal = _agent_stylebox(kAgentPanel2, kAgentBorder, 6, 8, 1);

@@ -769,7 +769,7 @@ void AgentDock::_rebuild_composer_attachments() {
 		composer_attachments->add_child(chip);
 
 		HBoxContainer *row = memnew(HBoxContainer);
-		row->add_theme_constant_override("separation", 6);
+		row->set_theme_type_variation(ui_theme_variants::gap_variation(6));
 		chip->add_child(row);
 
 		Ref<Texture2D> icon;
@@ -791,7 +791,7 @@ void AgentDock::_rebuild_composer_attachments() {
 
 		VBoxContainer *texts = memnew(VBoxContainer);
 		texts->set_h_size_flags(Control::SIZE_EXPAND_FILL);
-		texts->add_theme_constant_override("separation", 0);
+		texts->set_theme_type_variation(ui_theme_variants::gap_variation(0));
 		row->add_child(texts);
 
 		Label *title_label = memnew(Label);

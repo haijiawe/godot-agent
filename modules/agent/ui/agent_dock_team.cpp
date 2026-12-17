@@ -324,7 +324,7 @@ void AgentDock::_render_agents_roster(AgentHost *p_host) {
 					card->set_meta("description", p_spec.description);
 					VBoxContainer *box = memnew(VBoxContainer);
 					box->set_name(kCardBody);
-					box->add_theme_constant_override("separation", 2);
+					box->set_theme_type_variation(ui_theme_variants::gap_variation(2));
 					card->add_child(box);
 					Label *title = memnew(Label);
 					title->set_name(kRoleName);
@@ -552,7 +552,7 @@ void AgentDock::_render_agents_roster(AgentHost *p_host) {
 
 			HBoxContainer *row = memnew(HBoxContainer);
 			row->set_name("AgentsActiveRow_" + role);
-			row->add_theme_constant_override("separation", 4);
+			row->set_theme_type_variation(ui_theme_variants::gap_variation(4));
 			row->set_custom_minimum_size(Size2(0, 20));
 			agents_active->add_child(row);
 
