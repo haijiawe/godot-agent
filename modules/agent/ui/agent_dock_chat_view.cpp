@@ -225,16 +225,14 @@ void AgentDock::_render_chat_list(AgentHost *p_host) {
 					if (p_row.kind == 0) {
 						Label *group_label = memnew(Label);
 						group_label->set_name(kChatHistoryGroup);
-						group_label->add_theme_font_size_override("font_size", 12);
-						group_label->set_theme_type_variation(ui_theme_variants::kMutedText);
+						group_label->set_theme_type_variation(ui_theme_variants::role_font_variation(true, 12));
 						group_label->set_custom_minimum_size(Size2(0, 18));
 						return group_label;
 					}
 					if (p_row.kind == 2) {
 						Label *empty = memnew(Label);
 						empty->set_name(kChatHistoryEmpty);
-						empty->add_theme_font_size_override("font_size", 13);
-						empty->set_theme_type_variation(ui_theme_variants::kMutedText);
+						empty->set_theme_type_variation(ui_theme_variants::role_font_variation(true, 13));
 						return empty;
 					}
 					Button *row = memnew(Button);

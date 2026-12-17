@@ -1084,8 +1084,7 @@ void AgentDock::_update_review_file_bar() {
 	if (review_files == nullptr || review_files->get_item_count() == 0) {
 		Label *empty = memnew(Label);
 		empty->set_text(TTR("No changed files"));
-		empty->add_theme_font_size_override("font_size", 12);
-		empty->set_theme_type_variation(ui_theme_variants::kMutedText);
+		empty->set_theme_type_variation(ui_theme_variants::role_font_variation(true, 12));
 		review_file_bar->add_child(empty);
 		return;
 	}

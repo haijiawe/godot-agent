@@ -414,8 +414,7 @@ void AgentDock::_rebuild_profile_rows() {
 		Label *empty = memnew(Label);
 		empty->set_name(kLLMProfilesEmpty);
 		empty->set_text(TTR("No providers saved yet; add one below or keep using the form underneath."));
-		empty->add_theme_font_size_override("font_size", 12);
-		empty->set_theme_type_variation(ui_theme_variants::kMutedText);
+		empty->set_theme_type_variation(ui_theme_variants::role_font_variation(true, 12));
 		profiles_rows_box->add_child(empty);
 		return;
 	}

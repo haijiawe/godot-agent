@@ -1,5 +1,8 @@
 #pragma once
 
+#include "core/string/string_name.h"
+#include "core/string/ustring.h"
+
 namespace agent {
 namespace ui_theme_variants {
 
@@ -9,6 +12,12 @@ namespace ui_theme_variants {
 inline constexpr const char *kMutedText = "AgentMutedText";
 inline constexpr const char *kBodyText = "AgentBodyText";
 inline constexpr const char *kGhostButton = "AgentGhostButton";
+
+// Combined role + font size variation ("AgentMuted12", "AgentBody15"), for
+// nodes that used to set both a role colour and a font size override.
+inline StringName role_font_variation(bool p_muted, int p_size) {
+	return StringName(String(p_muted ? "AgentMuted" : "AgentBody") + itos(p_size));
+}
 
 } // namespace ui_theme_variants
 } // namespace agent

@@ -543,8 +543,7 @@ void AgentDock::_update_workbench_surface(AgentHost *p_host, const Dictionary &p
 				glyph->set_text(role_label.substr(0, 1));
 				glyph->set_horizontal_alignment(HORIZONTAL_ALIGNMENT_CENTER);
 				glyph->set_vertical_alignment(VERTICAL_ALIGNMENT_CENTER);
-				glyph->add_theme_font_size_override("font_size", 12);
-				glyph->set_theme_type_variation(ui_theme_variants::kMutedText);
+				glyph->set_theme_type_variation(ui_theme_variants::role_font_variation(true, 12));
 				avatar->add_child(glyph);
 
 				VBoxContainer *member_text = memnew(VBoxContainer);
@@ -560,8 +559,7 @@ void AgentDock::_update_workbench_surface(AgentHost *p_host, const Dictionary &p
 				name->set_h_size_flags(Control::SIZE_EXPAND_FILL);
 				name->set_clip_text(true);
 				name->set_text_overrun_behavior(TextServer::OVERRUN_TRIM_ELLIPSIS);
-				name->add_theme_font_size_override("font_size", 13);
-				name->set_theme_type_variation(ui_theme_variants::kBodyText);
+				name->set_theme_type_variation(ui_theme_variants::role_font_variation(false, 13));
 				member_head->add_child(name);
 				Label *state = memnew(Label);
 				state->set_name(vformat("WorkbenchMemberState%d", i + 1));
@@ -575,8 +573,7 @@ void AgentDock::_update_workbench_surface(AgentHost *p_host, const Dictionary &p
 				detail->set_flat(true);
 				detail->set_focus_mode(Control::FOCUS_ALL);
 				detail->set_tooltip_text(TTR("View member task, steps, and recent output"));
-				detail->add_theme_font_size_override("font_size", 12);
-				detail->set_theme_type_variation(ui_theme_variants::kMutedText);
+				detail->set_theme_type_variation(ui_theme_variants::role_font_variation(true, 12));
 				detail->connect("pressed", callable_mp(this, &AgentDock::_show_workbench_row_details)
 						.bind(TTR("Member details"), JSON::stringify(member)));
 				member_head->add_child(detail);
@@ -622,8 +619,7 @@ void AgentDock::_update_workbench_surface(AgentHost *p_host, const Dictionary &p
 				task_label->set_text(_shorten(String(member.get("task", "")).strip_edges(), 80));
 				task_label->set_clip_text(true);
 				task_label->set_text_overrun_behavior(TextServer::OVERRUN_TRIM_ELLIPSIS);
-				task_label->add_theme_font_size_override("font_size", 12);
-				task_label->set_theme_type_variation(ui_theme_variants::kMutedText);
+				task_label->set_theme_type_variation(ui_theme_variants::role_font_variation(true, 12));
 				member_text->add_child(task_label);
 
 				ProgressBar *bar = memnew(ProgressBar);
@@ -708,8 +704,7 @@ void AgentDock::_update_workbench_surface(AgentHost *p_host, const Dictionary &p
 				task_label->set_clip_text(true);
 				task_label->set_text_overrun_behavior(TextServer::OVERRUN_TRIM_ELLIPSIS);
 				task_label->set_mouse_filter(Control::MOUSE_FILTER_IGNORE);
-				task_label->add_theme_font_size_override("font_size", 13);
-				task_label->set_theme_type_variation(ui_theme_variants::kBodyText);
+				task_label->set_theme_type_variation(ui_theme_variants::role_font_variation(false, 13));
 				body->add_child(task_label);
 
 				Label *meta = memnew(Label);
@@ -718,8 +713,7 @@ void AgentDock::_update_workbench_surface(AgentHost *p_host, const Dictionary &p
 				meta->set_clip_text(true);
 				meta->set_text_overrun_behavior(TextServer::OVERRUN_TRIM_ELLIPSIS);
 				meta->set_mouse_filter(Control::MOUSE_FILTER_IGNORE);
-				meta->add_theme_font_size_override("font_size", 12);
-				meta->set_theme_type_variation(ui_theme_variants::kMutedText);
+				meta->set_theme_type_variation(ui_theme_variants::role_font_variation(true, 12));
 				body->add_child(meta);
 
 				Label *time_label = memnew(Label);
@@ -729,8 +723,7 @@ void AgentDock::_update_workbench_surface(AgentHost *p_host, const Dictionary &p
 				time_label->set_horizontal_alignment(HORIZONTAL_ALIGNMENT_RIGHT);
 				time_label->set_v_size_flags(Control::SIZE_SHRINK_CENTER);
 				time_label->set_mouse_filter(Control::MOUSE_FILTER_IGNORE);
-				time_label->add_theme_font_size_override("font_size", 12);
-				time_label->set_theme_type_variation(ui_theme_variants::kMutedText);
+				time_label->set_theme_type_variation(ui_theme_variants::role_font_variation(true, 12));
 				line->add_child(time_label);
 				row->set_meta("then_ms", int64_t(queued_ms));
 				row->set_meta("time_label", row->get_path_to(time_label));
@@ -807,8 +800,7 @@ void AgentDock::_update_workbench_surface(AgentHost *p_host, const Dictionary &p
 				text->set_h_size_flags(Control::SIZE_EXPAND_FILL);
 				text->set_v_size_flags(Control::SIZE_SHRINK_CENTER);
 				text->set_mouse_filter(Control::MOUSE_FILTER_IGNORE);
-				text->add_theme_font_size_override("font_size", 13);
-				text->set_theme_type_variation(ui_theme_variants::kBodyText);
+				text->set_theme_type_variation(ui_theme_variants::role_font_variation(false, 13));
 				line->add_child(text);
 
 				Label *time_label = memnew(Label);
@@ -818,8 +810,7 @@ void AgentDock::_update_workbench_surface(AgentHost *p_host, const Dictionary &p
 				time_label->set_horizontal_alignment(HORIZONTAL_ALIGNMENT_RIGHT);
 				time_label->set_v_size_flags(Control::SIZE_SHRINK_CENTER);
 				time_label->set_mouse_filter(Control::MOUSE_FILTER_IGNORE);
-				time_label->add_theme_font_size_override("font_size", 12);
-				time_label->set_theme_type_variation(ui_theme_variants::kMutedText);
+				time_label->set_theme_type_variation(ui_theme_variants::role_font_variation(true, 12));
 				line->add_child(time_label);
 				row->set_meta("then_ms", int64_t(call.get("at_ms", 0)));
 				row->set_meta("time_label", row->get_path_to(time_label));
