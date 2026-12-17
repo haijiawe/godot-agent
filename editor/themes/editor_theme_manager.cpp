@@ -396,16 +396,21 @@ EditorThemeManager::ThemeConfiguration EditorThemeManager::_create_theme_config(
 		// keeps selected tabs, focus rings, sliders and icons in the same family
 		// as the ambient scene instead of leaving a default blue accent behind.
 		const String atmosphere_style = EditorAtmosphere::current_style();
-		if (atmosphere_style != "graphite" && String(EDITOR_GET("interface/theme/custom_theme")).is_empty()) {
-			config.accent_color = EditorAtmosphere::get_palette(atmosphere_style).accent;
+		const bool custom_theme_empty = String(EDITOR_GET("interface/theme/custom_theme")).is_empty();
+		const bool curated_atmosphere = custom_theme_empty && EditorAtmosphere::has_editor_spec(atmosphere_style);
+		if (atmosphere_style != "graphite" && custom_theme_empty) {
+			config.accent_color = curated_atmosphere ? EditorAtmosphere::get_editor_spec(atmosphere_style).accent :
+					EditorAtmosphere::get_palette(atmosphere_style).accent;
 		}
 		// Curated themes own the neutral ramp as well as the accent: generated
 		// panels, tabs, trees and inputs derive from base_color + contrast, so
 		// without this they stay default grey under a tinted shell.
-		if (EditorAtmosphere::has_editor_spec(atmosphere_style) && String(EDITOR_GET("interface/theme/custom_theme")).is_empty()) {
+		if (curated_atmosphere) {
 			const EditorAtmosphere::EditorSpec spec = EditorAtmosphere::get_editor_spec(atmosphere_style);
 			config.base_color = spec.base_color;
 			config.contrast = spec.contrast;
+			config.icon_saturation = spec.icon_saturation;
+			config.draw_extra_borders = spec.draw_extra_borders;
 		}
 
 		if (config.spacing_preset != "Custom") {
@@ -435,10 +440,28 @@ EditorThemeManager::ThemeConfiguration EditorThemeManager::_create_theme_config(
 			EditorSettings::get_singleton()->set_initial_value("interface/theme/additional_spacing", config.extra_spacing);
 		}
 
+		// Shape and spacing are part of the curated design system: override the
+		// spacing preset after it has been resolved so every control shares the
+		// same rhythm, radius and icon treatment.
+		if (curated_atmosphere) {
+			const EditorAtmosphere::EditorSpec spec = EditorAtmosphere::get_editor_spec(atmosphere_style);
+			config.corner_radius = spec.corner_radius;
+			config.base_spacing = spec.base_spacing;
+			config.extra_spacing = spec.extra_spacing;
+		}
+
 		// Enforce values in case they were adjusted or overridden.
 		EditorSettings::get_singleton()->set_manually("interface/theme/spacing_preset", config.spacing_preset);
 		EditorSettings::get_singleton()->set_manually("interface/theme/base_spacing", config.base_spacing);
 		EditorSettings::get_singleton()->set_manually("interface/theme/additional_spacing", config.extra_spacing);
+		EditorSettings::get_singleton()->set_manually("interface/theme/corner_radius", config.corner_radius);
+		if (curated_atmosphere) {
+			EditorSettings::get_singleton()->set_manually("interface/theme/accent_color", config.accent_color);
+			EditorSettings::get_singleton()->set_manually("interface/theme/base_color", config.base_color);
+			EditorSettings::get_singleton()->set_manually("interface/theme/contrast", config.contrast);
+			EditorSettings::get_singleton()->set_manually("interface/theme/draw_extra_borders", config.draw_extra_borders);
+			EditorSettings::get_singleton()->set_manually("interface/theme/icon_saturation", config.icon_saturation);
+		}
 	}
 
 	// Generated properties.
@@ -591,32 +614,52 @@ void EditorThemeManager::_populate_text_editor_styles(const Ref<EditorTheme> &p_
 				colors["text_editor/theme/highlighting/keyword_color"] = spec.keyword;
 				colors["text_editor/theme/highlighting/control_flow_keyword_color"] = spec.control_flow;
 				colors["text_editor/theme/highlighting/base_type_color"] = spec.type;
-				colors["text_editor/theme/highlighting/engine_type_color"] = spec.type.lerp(spec.function, 0.35f);
-				colors["text_editor/theme/highlighting/user_type_color"] = spec.type.lerp(spec.text, 0.30f);
-				colors["text_editor/theme/highlighting/comment_color"] = Color(spec.comment, 0.95f);
-				colors["text_editor/theme/highlighting/doc_comment_color"] = Color(spec.comment.lerp(spec.text, 0.30f), 0.9f);
+				colors["text_editor/theme/highlighting/engine_type_color"] = spec.type.lerp(spec.function, 0.30f);
+				colors["text_editor/theme/highlighting/user_type_color"] = spec.type.lerp(spec.text, 0.25f);
+				colors["text_editor/theme/highlighting/comment_color"] = Color(spec.comment, 0.98f);
+				colors["text_editor/theme/highlighting/doc_comment_color"] = Color(spec.comment.lerp(spec.text, 0.22f), 0.95f);
 				colors["text_editor/theme/highlighting/string_color"] = spec.string;
 				colors["text_editor/theme/highlighting/string_placeholder_color"] = spec.number;
 				colors["text_editor/theme/highlighting/background_color"] = spec.editor_bg;
-				colors["text_editor/theme/highlighting/completion_background_color"] = spec.base_color;
+				colors["text_editor/theme/highlighting/completion_background_color"] = spec.surface_overlay;
+				colors["text_editor/theme/highlighting/completion_selected_color"] = Color(spec.accent, 0.18f);
+				colors["text_editor/theme/highlighting/completion_existing_color"] = Color(spec.text, 0.10f);
+				colors["text_editor/theme/highlighting/completion_scroll_color"] = Color(spec.text, 0.28f);
+				colors["text_editor/theme/highlighting/completion_scroll_hovered_color"] = Color(spec.text, 0.40f);
 				colors["text_editor/theme/highlighting/completion_font_color"] = spec.text;
 				colors["text_editor/theme/highlighting/text_color"] = spec.text;
-				colors["text_editor/theme/highlighting/line_number_color"] = Color(spec.text_muted, 0.8f);
-				colors["text_editor/theme/highlighting/safe_line_number_color"] = spec.string;
+				colors["text_editor/theme/highlighting/text_selected_color"] = Color(0, 0, 0, 0);
+				colors["text_editor/theme/highlighting/line_number_color"] = Color(spec.text_muted, 0.85f);
+				colors["text_editor/theme/highlighting/safe_line_number_color"] = spec.success;
 				colors["text_editor/theme/highlighting/caret_color"] = spec.text;
-				colors["text_editor/theme/highlighting/selection_color"] = Color(spec.function, 0.24f);
+				colors["text_editor/theme/highlighting/selection_color"] = Color(spec.accent, 0.28f);
 				colors["text_editor/theme/highlighting/current_line_color"] = Color(spec.text, 0.045f);
 				colors["text_editor/theme/highlighting/word_highlighted_color"] = Color(spec.text, 0.07f);
 				colors["text_editor/theme/highlighting/line_length_guideline_color"] = Color(spec.text, 0.07f);
+				colors["text_editor/theme/highlighting/brace_mismatch_color"] = spec.error;
+				colors["text_editor/theme/highlighting/mark_color"] = Color(spec.error, 0.30f);
+				colors["text_editor/theme/highlighting/warning_color"] = Color(spec.warning, 0.18f);
+				colors["text_editor/theme/highlighting/bookmark_color"] = spec.accent;
+				colors["text_editor/theme/highlighting/breakpoint_color"] = spec.error;
+				colors["text_editor/theme/highlighting/executing_line_color"] = spec.success;
+				colors["text_editor/theme/highlighting/code_folding_color"] = Color(spec.text_muted, 0.55f);
+				colors["text_editor/theme/highlighting/folded_code_region_color"] = Color(spec.keyword, 0.20f);
+				colors["text_editor/theme/highlighting/search_result_color"] = Color(spec.accent, 0.16f);
+				colors["text_editor/theme/highlighting/search_result_border_color"] = Color(spec.accent, 0.42f);
+				colors["text_editor/theme/highlighting/warning_underline_color"] = spec.warning;
+				colors["text_editor/theme/highlighting/error_underline_color"] = spec.error;
 				colors["text_editor/theme/highlighting/number_color"] = spec.number;
 				colors["text_editor/theme/highlighting/function_color"] = spec.function;
-				colors["text_editor/theme/highlighting/member_variable_color"] = spec.function.lerp(spec.text, 0.35f);
+				colors["text_editor/theme/highlighting/member_variable_color"] = spec.member;
 				colors["text_editor/theme/highlighting/gdscript/function_definition_color"] = spec.function;
 				colors["text_editor/theme/highlighting/gdscript/global_function_color"] = spec.keyword;
 				colors["text_editor/theme/highlighting/gdscript/node_path_color"] = spec.string;
 				colors["text_editor/theme/highlighting/gdscript/node_reference_color"] = spec.type;
-				colors["text_editor/theme/highlighting/gdscript/annotation_color"] = spec.number;
+				colors["text_editor/theme/highlighting/gdscript/annotation_color"] = spec.annotation;
 				colors["text_editor/theme/highlighting/gdscript/string_name_color"] = spec.symbol;
+				colors["text_editor/theme/highlighting/comment_markers/critical_color"] = spec.error;
+				colors["text_editor/theme/highlighting/comment_markers/warning_color"] = spec.warning;
+				colors["text_editor/theme/highlighting/comment_markers/notice_color"] = spec.success;
 			}
 		} else if (is_godot2_theme) {
 			colors = EditorSettings::get_godot2_text_editor_theme();

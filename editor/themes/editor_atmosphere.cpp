@@ -581,11 +581,8 @@ int EditorAtmosphere::corner_radius(const String &p_style) {
 	if (style == "kyoto") {
 		return 5; // hand-bound book block
 	}
-	if (style == "ocean" || style == "graphite" || style == "arcade") {
+	if (style == "ocean" || style == "graphite" || style == "arcade" || style == "starry" || style == "frost") {
 		return 6;
-	}
-	if (style == "starry" || style == "frost") {
-		return 8;
 	}
 	return 6;
 }
@@ -685,61 +682,149 @@ EditorAtmosphere::EditorSpec EditorAtmosphere::get_editor_spec(const String &p_s
 	const String style = normalize_style(p_style);
 	EditorSpec spec;
 	if (style == "arcade") {
-		spec.base_color = Color(0.067f, 0.090f, 0.169f);
-		spec.contrast = 0.10f;
-		spec.editor_bg = Color(0.043f, 0.059f, 0.122f);
-		spec.text = Color(0.784f, 0.827f, 0.961f);
-		spec.text_muted = Color(0.478f, 0.533f, 0.722f);
+		// Midnight Arcade — Tokyo Night.
+		spec.base_color = Color(0.102f, 0.106f, 0.149f);
+		spec.contrast = 0.24f;
+		spec.icon_saturation = 1.0f;
+		spec.corner_radius = 6;
+		spec.surface_sunken = Color(0.071f, 0.075f, 0.110f);
+		spec.surface_mantle = Color(0.086f, 0.086f, 0.118f);
+		spec.surface_base = Color(0.102f, 0.106f, 0.149f);
+		spec.surface_raised = Color(0.141f, 0.157f, 0.231f);
+		spec.surface_hover = Color(0.188f, 0.208f, 0.286f);
+		spec.surface_overlay = Color(0.161f, 0.180f, 0.259f);
+		spec.border = Color(0.231f, 0.259f, 0.380f);
+		spec.text = Color(0.753f, 0.792f, 0.961f);
+		spec.text_secondary = Color(0.663f, 0.694f, 0.839f);
+		spec.text_muted = Color(0.451f, 0.478f, 0.635f);
+		spec.text_disabled = Color(0.290f, 0.322f, 0.471f);
+		spec.accent = Color(0.478f, 0.635f, 0.969f);
+		spec.accent_hover = Color(0.537f, 0.706f, 0.980f);
+		spec.accent_pressed = Color(0.373f, 0.529f, 0.847f);
+		spec.accent_soft = Color(0.215f, 0.262f, 0.394f);
+		spec.error = Color(0.969f, 0.463f, 0.557f);
+		spec.warning = Color(0.878f, 0.686f, 0.408f);
+		spec.success = Color(0.620f, 0.808f, 0.416f);
+		spec.info = Color(0.490f, 0.812f, 1.0f);
+		spec.editor_bg = Color(0.094f, 0.098f, 0.141f);
 		spec.keyword = Color(0.733f, 0.604f, 0.969f);
 		spec.control_flow = Color(0.969f, 0.463f, 0.557f);
 		spec.string = Color(0.620f, 0.808f, 0.416f);
 		spec.number = Color(1.0f, 0.620f, 0.392f);
 		spec.function = Color(0.478f, 0.635f, 0.969f);
 		spec.type = Color(0.165f, 0.765f, 0.871f);
-		spec.comment = Color(0.337f, 0.373f, 0.537f);
+		spec.comment = Color(0.451f, 0.478f, 0.635f);
 		spec.symbol = Color(0.537f, 0.867f, 1.0f);
+		spec.annotation = Color(0.878f, 0.686f, 0.408f);
+		spec.member = Color(0.451f, 0.855f, 0.792f);
 	} else if (style == "ember") {
-		spec.base_color = Color(0.129f, 0.106f, 0.102f);
-		spec.contrast = 0.10f;
-		spec.editor_bg = Color(0.094f, 0.082f, 0.094f);
+		// Copper Forge — Rosé Pine Moon.
+		spec.base_color = Color(0.137f, 0.129f, 0.212f);
+		spec.contrast = 0.22f;
+		spec.icon_saturation = 1.0f;
+		spec.corner_radius = 4;
+		spec.surface_sunken = Color(0.102f, 0.094f, 0.149f);
+		spec.surface_mantle = Color(0.122f, 0.114f, 0.180f);
+		spec.surface_base = Color(0.137f, 0.129f, 0.212f);
+		spec.surface_raised = Color(0.165f, 0.153f, 0.247f);
+		spec.surface_hover = Color(0.208f, 0.192f, 0.294f);
+		spec.surface_overlay = Color(0.224f, 0.208f, 0.322f);
+		spec.border = Color(0.322f, 0.310f, 0.404f);
 		spec.text = Color(0.878f, 0.871f, 0.957f);
+		spec.text_secondary = Color(0.765f, 0.753f, 0.863f);
 		spec.text_muted = Color(0.565f, 0.549f, 0.667f);
+		spec.text_disabled = Color(0.337f, 0.322f, 0.431f);
+		spec.accent = Color(0.914f, 0.631f, 0.471f);
+		spec.accent_hover = Color(0.949f, 0.710f, 0.588f);
+		spec.accent_pressed = Color(0.812f, 0.529f, 0.349f);
+		spec.accent_soft = Color(0.330f, 0.258f, 0.296f);
+		spec.error = Color(0.922f, 0.435f, 0.573f);
+		spec.warning = Color(0.965f, 0.757f, 0.467f);
+		spec.success = Color(0.612f, 0.796f, 0.561f);
+		spec.info = Color(0.612f, 0.812f, 0.847f);
+		spec.editor_bg = Color(0.110f, 0.102f, 0.165f);
 		spec.keyword = Color(0.769f, 0.655f, 0.906f);
 		spec.control_flow = Color(0.922f, 0.435f, 0.573f);
 		spec.string = Color(0.965f, 0.757f, 0.467f);
-		spec.number = Color(0.922f, 0.737f, 0.729f);
-		spec.function = Color(0.890f, 0.604f, 0.361f);
+		spec.number = Color(0.918f, 0.604f, 0.592f);
+		spec.function = Color(0.914f, 0.631f, 0.471f);
 		spec.type = Color(0.612f, 0.812f, 0.847f);
-		spec.comment = Color(0.431f, 0.416f, 0.525f);
-		spec.symbol = Color(0.965f, 0.757f, 0.467f);
+		spec.comment = Color(0.565f, 0.549f, 0.667f);
+		spec.symbol = Color(0.565f, 0.549f, 0.667f);
+		spec.annotation = Color(0.965f, 0.757f, 0.467f);
+		spec.member = Color(0.612f, 0.812f, 0.847f);
 	} else if (style == "frost") {
-		spec.base_color = Color(0.133f, 0.173f, 0.224f);
-		spec.contrast = 0.10f;
-		spec.editor_bg = Color(0.180f, 0.204f, 0.251f);
+		// Nordic Frost — Nord.
+		spec.base_color = Color(0.180f, 0.204f, 0.251f);
+		spec.contrast = 0.24f;
+		spec.icon_saturation = 0.9f;
+		spec.corner_radius = 6;
+		spec.surface_sunken = Color(0.141f, 0.161f, 0.200f);
+		spec.surface_mantle = Color(0.161f, 0.180f, 0.224f);
+		spec.surface_base = Color(0.180f, 0.204f, 0.251f);
+		spec.surface_raised = Color(0.231f, 0.259f, 0.322f);
+		spec.surface_hover = Color(0.263f, 0.298f, 0.369f);
+		spec.surface_overlay = Color(0.231f, 0.259f, 0.322f);
+		spec.border = Color(0.298f, 0.337f, 0.416f);
 		spec.text = Color(0.925f, 0.937f, 0.957f);
-		spec.text_muted = Color(0.482f, 0.533f, 0.631f);
+		spec.text_secondary = Color(0.847f, 0.871f, 0.914f);
+		spec.text_muted = Color(0.561f, 0.608f, 0.702f);
+		spec.text_disabled = Color(0.298f, 0.337f, 0.416f);
+		spec.accent = Color(0.533f, 0.753f, 0.816f);
+		spec.accent_hover = Color(0.608f, 0.816f, 0.871f);
+		spec.accent_pressed = Color(0.435f, 0.659f, 0.722f);
+		spec.accent_soft = Color(0.298f, 0.368f, 0.430f);
+		spec.error = Color(0.816f, 0.427f, 0.467f);
+		spec.warning = Color(0.922f, 0.796f, 0.545f);
+		spec.success = Color(0.639f, 0.745f, 0.549f);
+		spec.info = Color(0.533f, 0.753f, 0.816f);
+		spec.editor_bg = Color(0.153f, 0.173f, 0.212f);
 		spec.keyword = Color(0.506f, 0.631f, 0.757f);
 		spec.control_flow = Color(0.706f, 0.557f, 0.678f);
 		spec.string = Color(0.639f, 0.745f, 0.549f);
 		spec.number = Color(0.816f, 0.529f, 0.439f);
 		spec.function = Color(0.533f, 0.753f, 0.816f);
 		spec.type = Color(0.561f, 0.737f, 0.733f);
-		spec.comment = Color(0.380f, 0.431f, 0.533f);
-		spec.symbol = Color(0.922f, 0.796f, 0.545f);
+		spec.comment = Color(0.482f, 0.533f, 0.631f);
+		spec.symbol = Color(0.847f, 0.871f, 0.914f);
+		spec.annotation = Color(0.922f, 0.796f, 0.545f);
+		spec.member = Color(0.671f, 0.817f, 0.865f);
 	} else if (style == "kyoto") {
-		spec.base_color = Color(0.102f, 0.118f, 0.157f);
-		spec.contrast = 0.10f;
-		spec.editor_bg = Color(0.122f, 0.122f, 0.157f);
+		// Kyoto Ink — Kanagawa Wave.
+		spec.base_color = Color(0.122f, 0.122f, 0.157f);
+		spec.contrast = 0.24f;
+		spec.icon_saturation = 1.0f;
+		spec.corner_radius = 5;
+		spec.surface_sunken = Color(0.086f, 0.086f, 0.114f);
+		spec.surface_mantle = Color(0.102f, 0.102f, 0.133f);
+		spec.surface_base = Color(0.122f, 0.122f, 0.157f);
+		spec.surface_raised = Color(0.165f, 0.165f, 0.216f);
+		spec.surface_hover = Color(0.212f, 0.212f, 0.275f);
+		spec.surface_overlay = Color(0.165f, 0.165f, 0.216f);
+		spec.border = Color(0.271f, 0.271f, 0.353f);
 		spec.text = Color(0.863f, 0.843f, 0.729f);
-		spec.text_muted = Color(0.478f, 0.478f, 0.518f);
+		spec.text_secondary = Color(0.784f, 0.753f, 0.576f);
+		spec.text_muted = Color(0.545f, 0.541f, 0.478f);
+		spec.text_disabled = Color(0.329f, 0.329f, 0.427f);
+		spec.accent = Color(0.902f, 0.765f, 0.518f);
+		spec.accent_hover = Color(0.941f, 0.831f, 0.612f);
+		spec.accent_pressed = Color(0.788f, 0.647f, 0.400f);
+		spec.accent_soft = Color(0.327f, 0.297f, 0.282f);
+		spec.error = Color(0.894f, 0.408f, 0.463f);
+		spec.warning = Color(0.863f, 0.647f, 0.380f);
+		spec.success = Color(0.596f, 0.733f, 0.424f);
+		spec.info = Color(0.498f, 0.706f, 0.792f);
+		spec.editor_bg = Color(0.110f, 0.110f, 0.145f);
 		spec.keyword = Color(0.584f, 0.498f, 0.722f);
-		spec.control_flow = Color(0.769f, 0.455f, 0.431f);
+		spec.control_flow = Color(0.894f, 0.408f, 0.463f);
 		spec.string = Color(0.596f, 0.733f, 0.424f);
-		spec.number = Color(0.843f, 0.651f, 0.341f);
+		spec.number = Color(0.863f, 0.647f, 0.380f);
 		spec.function = Color(0.494f, 0.612f, 0.847f);
 		spec.type = Color(0.478f, 0.659f, 0.624f);
-		spec.comment = Color(0.447f, 0.443f, 0.412f);
+		spec.comment = Color(0.545f, 0.541f, 0.478f);
 		spec.symbol = Color(0.902f, 0.765f, 0.518f);
+		spec.annotation = Color(0.753f, 0.639f, 0.431f);
+		spec.member = Color(0.498f, 0.706f, 0.792f);
 	}
 	return spec;
 }
@@ -803,6 +888,313 @@ void EditorAtmosphere::apply_to_theme(const Ref<Theme> &p_theme, const String &p
 	}
 	const String style = normalize_style(p_style);
 	if (style == "graphite") {
+		return;
+	}
+
+	// Curated themes use a token-driven pass instead of the legacy single-surface
+	// tint. It maps every generated StyleBox onto the theme's surface ramp and
+	// assigns the five interaction states consistently across editor and dock.
+	if (has_editor_spec(style)) {
+		const EditorSpec spec = get_editor_spec(style);
+		const int radius = spec.corner_radius;
+		const float base_lum = spec.surface_base.get_luminance();
+		const Color border_color = Color(spec.border.r, spec.border.g, spec.border.b, 0.62f);
+		const Color focus_color = Color(spec.accent.r, spec.accent.g, spec.accent.b, 0.88f);
+
+		List<StringName> types;
+		p_theme->get_stylebox_type_list(&types);
+		for (const StringName &type : types) {
+			List<StringName> names;
+			p_theme->get_stylebox_list(type, &names);
+			for (const StringName &name : names) {
+				Ref<StyleBoxFlat> flat = p_theme->get_stylebox(name, type);
+				if (flat.is_null()) {
+					continue;
+				}
+				const Color bg = flat->get_bg_color();
+				const String type_name = String(type);
+				const String style_name = String(name);
+				const bool draw_center = flat->is_draw_center_enabled();
+				const bool panel_like = type_name == "Panel" || type_name == "PanelContainer" ||
+						type_name.contains("Tab") || type_name == "Button" || type_name == "MenuButton" ||
+						type_name == "OptionButton" || type_name == "MenuBar" || type_name == "LineEdit" ||
+						type_name == "TextEdit" || type_name == "CodeEdit" || type_name == "Tree" ||
+						type_name == "ItemList" || type_name == "ProjectList" || type_name == "PopupPanel" ||
+						type_name == "PopupMenu" || type_name == "Window" || type_name == "AcceptDialog" ||
+						type_name == "ConfirmationDialog" || type_name == "TooltipPanel" ||
+						type_name == "BottomPanel" || type_name == "SpinBox" || type_name == "CheckBox" ||
+						type_name == "CheckButton";
+
+				if (panel_like && !type_name.begins_with("Window")) {
+					flat->set_corner_radius_all(radius);
+				}
+
+				// Explicit focus rings keep their hollow centre so the widget
+				// below stays visible; only the border changes.
+				if (style_name == "focus" || style_name == "tab_focus" || style_name == "selected_focus" ||
+						style_name == "hovered_selected_focus") {
+					if (draw_center && bg.a >= 0.02f) {
+						flat->set_bg_color(spec.surface_raised);
+					}
+					flat->set_border_color(focus_color);
+					flat->set_border_width_all(MAX(flat->get_border_width(SIDE_LEFT), 2));
+					flat->set_corner_radius_all(radius);
+					continue;
+				}
+
+				// Lists and trees: quiet rows, accent-tinted selection with a left rule.
+				if ((type_name == "Tree" || type_name == "ItemList" || type_name == "ProjectList") &&
+						(style_name == "selected" || style_name == "hovered_selected")) {
+					flat->set_draw_center(true);
+					flat->set_bg_color(spec.accent_soft);
+					flat->set_border_width_all(0);
+					flat->set_border_width(SIDE_LEFT, 2);
+					flat->set_border_color(focus_color);
+					flat->set_corner_radius_all(MAX(radius - 1, 0));
+					continue;
+				}
+				if ((type_name == "Tree" || type_name == "ItemList" || type_name == "ProjectList") &&
+						(style_name == "hovered" || style_name == "button_hover" ||
+								style_name == "custom_button_hover" || style_name == "hovered_dimmed")) {
+					flat->set_draw_center(true);
+					flat->set_bg_color(spec.surface_hover);
+					flat->set_border_width_all(0);
+					flat->set_corner_radius_all(MAX(radius - 1, 2));
+					continue;
+				}
+
+				// Tabs: the active tab is a raised surface under a 2 px accent rule.
+				if (type_name == "TabContainer" || type_name == "TabBar") {
+					if (style_name == "tab_selected" || style_name == "button_pressed") {
+						flat->set_draw_center(true);
+						flat->set_bg_color(spec.surface_raised);
+						flat->set_border_width_all(0);
+						flat->set_border_width(SIDE_TOP, 2);
+						flat->set_border_color(focus_color);
+					} else if (style_name == "tab_hovered" || style_name == "button_hover") {
+						flat->set_draw_center(true);
+						flat->set_bg_color(spec.surface_hover);
+						flat->set_border_width_all(0);
+						flat->set_border_width(SIDE_TOP, 2);
+						flat->set_border_color(Color(spec.accent.r, spec.accent.g, spec.accent.b, 0.35f));
+					} else if (style_name == "tab_unselected" || style_name == "tab_disabled" ||
+							style_name == "tabbar_background") {
+						flat->set_bg_color(type_name == "TabContainer" && style_name == "panel" ?
+										spec.surface_base : spec.surface_mantle);
+						flat->set_border_width_all(0);
+					} else if (style_name == "panel") {
+						flat->set_bg_color(spec.surface_base);
+					}
+					continue;
+				}
+
+				// Buttons: raised at rest, hover lifts, pressed takes accent tint.
+				if (type_name == "Button" || type_name == "MenuButton" || type_name == "OptionButton" ||
+						type_name == "MenuBar" || type_name == "CheckBox" || type_name == "CheckButton") {
+					if (!draw_center || bg.a < 0.02f) {
+						continue;
+					}
+					Color fill = spec.surface_raised;
+					Color edge = border_color;
+					if (style_name == "disabled") {
+						fill = spec.surface_sunken;
+						edge = Color(spec.border.r, spec.border.g, spec.border.b, 0.35f);
+					} else if (style_name == "pressed" || style_name == "hover_pressed") {
+						fill = spec.accent_soft;
+						edge = focus_color;
+					} else if (style_name == "hover") {
+						fill = spec.surface_hover;
+						edge = Color(spec.border.r, spec.border.g, spec.border.b, 0.80f);
+					}
+					flat->set_bg_color(fill);
+					flat->set_border_width_all(MAX(flat->get_border_width(SIDE_LEFT), 1));
+					flat->set_border_color(edge);
+					flat->set_corner_radius_all(radius);
+					continue;
+				}
+
+				// Input wells sit below the panel surface so fields read as inset.
+				if (type_name == "LineEdit" || type_name == "TextEdit" || type_name == "CodeEdit" ||
+						type_name == "SpinBox") {
+					flat->set_bg_color(spec.surface_sunken);
+					flat->set_border_width_all(MAX(flat->get_border_width(SIDE_LEFT), 1));
+					flat->set_border_color(border_color);
+					flat->set_corner_radius_all(radius);
+					continue;
+				}
+
+				// Floating layers (popups, dialogs, tooltips) use the overlay
+				// surface with a restrained shadow and a clear hairline.
+				if (type_name == "PopupPanel" || type_name == "PopupMenu" || type_name == "Window" ||
+						type_name == "AcceptDialog" || type_name == "ConfirmationDialog" ||
+						type_name == "TooltipPanel") {
+					if (draw_center) {
+						flat->set_bg_color(style_name == "panel" && type_name == "Window" ?
+										spec.surface_mantle : spec.surface_overlay);
+					}
+					if (type_name != "Window") {
+						flat->set_border_width_all(MAX(flat->get_border_width(SIDE_LEFT), 1));
+						flat->set_border_color(Color(spec.border.r, spec.border.g, spec.border.b, 0.80f));
+						flat->set_corner_radius_all(type_name == "TooltipPanel" ? MAX(radius - 2, 2) : radius);
+					}
+					if (type_name == "PopupPanel" || type_name == "PopupMenu" || type_name == "AcceptDialog" ||
+							type_name == "ConfirmationDialog") {
+						flat->set_shadow_color(Color(0, 0, 0, 0.34f));
+						flat->set_shadow_size(12);
+						flat->set_shadow_offset(Vector2(0, 3));
+					}
+					continue;
+				}
+
+				if (type_name == "EditorStyles" && style_name == "Background") {
+					flat->set_bg_color(spec.surface_mantle);
+					flat->set_draw_center(true);
+					continue;
+				}
+
+				if (type_name == "Panel") {
+					flat->set_bg_color(spec.surface_mantle);
+					flat->set_border_color(border_color);
+					continue;
+				}
+
+				if (type_name == "PanelContainer") {
+					if (draw_center && bg.a >= 0.02f) {
+						flat->set_bg_color(spec.surface_base);
+						if (flat->get_border_width(SIDE_LEFT) > 0) {
+							flat->set_border_color(border_color);
+						}
+					}
+					continue;
+				}
+
+				if ((type_name == "Tree" || type_name == "ItemList" || type_name == "ProjectList") &&
+						(style_name == "panel" || style_name == "normal")) {
+					flat->set_bg_color(spec.surface_base);
+					if (flat->get_border_width(SIDE_LEFT) > 0) {
+						flat->set_border_color(border_color);
+					}
+					continue;
+				}
+
+				// Fallback: quantise the generated luminance into the surface
+				// ramp so auxiliary widgets stay in the same material family.
+				const bool accent_surface = style_name.contains("selected") || style_name.contains("pressed") ||
+						style_name.contains("hover") || style_name.contains("focus") ||
+						style_name.contains("cursor") || style_name.contains("progress");
+				const bool semantic_fill = type_name == "ProgressBar" || type_name.contains("Slider");
+				if (draw_center && bg.a >= 0.02f && bg.get_luminance() <= 0.72f &&
+						!accent_surface && !semantic_fill) {
+					const float delta = (bg.get_luminance() - base_lum) / MAX(spec.contrast, 0.08f);
+					Color target = spec.surface_base;
+					if (delta < -0.65f) {
+						target = spec.surface_sunken;
+					} else if (delta < -0.12f) {
+						target = spec.surface_mantle;
+					} else if (delta < 0.30f) {
+						target = spec.surface_base;
+					} else if (delta < 0.85f) {
+						target = spec.surface_raised;
+					} else {
+						target = spec.surface_hover;
+					}
+					target.a = 1.0f;
+					flat->set_bg_color(target);
+				}
+
+				const Color border = flat->get_border_color();
+				if (border.a > 0.0f) {
+					const bool accent_border = style_name.contains("pressed") || style_name.contains("selected");
+					if (accent_border) {
+						flat->set_border_color(focus_color);
+					} else if (border.get_s() < 0.18f || panel_like) {
+						flat->set_border_color(border_color);
+					}
+				}
+			}
+		}
+
+		// Text hierarchy: content is warm white, secondary labels are subdued,
+		// and accent is reserved for links, hover and live state.
+		p_theme->set_color("font_color", "Label", spec.text);
+		p_theme->set_color("font_disabled_color", "Label", spec.text_disabled);
+		p_theme->set_color("font_color", "Button", spec.text);
+		p_theme->set_color("font_hover_color", "Button", spec.text);
+		p_theme->set_color("font_pressed_color", "Button", spec.accent_hover);
+		p_theme->set_color("font_focus_color", "Button", spec.text);
+		p_theme->set_color("font_disabled_color", "Button", spec.text_disabled);
+		p_theme->set_color("font_color", "MenuButton", spec.text);
+		p_theme->set_color("font_hover_color", "MenuButton", spec.accent_hover);
+		p_theme->set_color("font_pressed_color", "MenuButton", spec.accent_hover);
+		p_theme->set_color("font_color", "OptionButton", spec.text);
+		p_theme->set_color("font_hover_color", "OptionButton", spec.text);
+		p_theme->set_color("font_pressed_color", "OptionButton", spec.text);
+		p_theme->set_color("font_disabled_color", "OptionButton", spec.text_disabled);
+		p_theme->set_color("font_color", "MenuBar", spec.text_secondary);
+		p_theme->set_color("font_hover_color", "MenuBar", spec.text);
+		p_theme->set_color("font_pressed_color", "MenuBar", spec.accent_hover);
+		p_theme->set_color("font_color", "LineEdit", spec.text);
+		p_theme->set_color("font_placeholder_color", "LineEdit", spec.text_muted);
+		p_theme->set_color("font_uneditable_color", "LineEdit", spec.text_muted);
+		p_theme->set_color("font_selected_color", "LineEdit", spec.text);
+		p_theme->set_color("caret_color", "LineEdit", spec.accent);
+		p_theme->set_color("selection_color", "LineEdit", Color(spec.accent, 0.30f));
+		p_theme->set_color("font_color", "TextEdit", spec.text);
+		p_theme->set_color("font_placeholder_color", "TextEdit", spec.text_muted);
+		p_theme->set_color("font_readonly_color", "TextEdit", spec.text_muted);
+		p_theme->set_color("font_selected_color", "TextEdit", spec.text);
+		p_theme->set_color("caret_color", "TextEdit", spec.accent);
+		p_theme->set_color("selection_color", "TextEdit", Color(spec.accent, 0.30f));
+		p_theme->set_color("font_color", "CodeEdit", spec.text);
+		p_theme->set_color("line_number_color", "CodeEdit", Color(spec.text_muted, 0.85f));
+		p_theme->set_color("caret_color", "CodeEdit", spec.accent);
+		p_theme->set_color("selection_color", "CodeEdit", Color(spec.accent, 0.30f));
+		p_theme->set_color("font_color", "ItemList", spec.text);
+		p_theme->set_color("font_selected_color", "ItemList", spec.text);
+		p_theme->set_color("font_disabled_color", "ItemList", spec.text_disabled);
+		p_theme->set_color("guide_color", "ItemList", Color(spec.border.r, spec.border.g, spec.border.b, 0.35f));
+		p_theme->set_color("font_color", "Tree", spec.text);
+		p_theme->set_color("font_selected_color", "Tree", spec.text);
+		p_theme->set_color("font_disabled_color", "Tree", spec.text_disabled);
+		p_theme->set_color("font_hovered_color", "Tree", spec.text);
+		p_theme->set_color("guide_color", "Tree", Color(spec.border.r, spec.border.g, spec.border.b, 0.35f));
+		p_theme->set_color("font_color", "TabContainer", spec.text_muted);
+		p_theme->set_color("font_selected_color", "TabContainer", spec.text);
+		p_theme->set_color("font_unselected_color", "TabContainer", spec.text_muted);
+		p_theme->set_color("font_hovered_color", "TabContainer", spec.text_secondary);
+		p_theme->set_color("font_color", "TabBar", spec.text_muted);
+		p_theme->set_color("font_selected_color", "TabBar", spec.text);
+		p_theme->set_color("font_unselected_color", "TabBar", spec.text_muted);
+		p_theme->set_color("font_hovered_color", "TabBar", spec.text_secondary);
+		p_theme->set_color("font_color", "PopupMenu", spec.text);
+		p_theme->set_color("font_hover_color", "PopupMenu", spec.accent_hover);
+		p_theme->set_color("font_disabled_color", "PopupMenu", spec.text_disabled);
+		p_theme->set_color("font_accelerator_color", "PopupMenu", spec.text_muted);
+		p_theme->set_color("font_separator_color", "PopupMenu", spec.text_muted);
+		p_theme->set_color("font_color", "CheckBox", spec.text);
+		p_theme->set_color("font_disabled_color", "CheckBox", spec.text_disabled);
+		p_theme->set_color("font_hover_color", "CheckBox", spec.text);
+		p_theme->set_color("font_pressed_color", "CheckBox", spec.text);
+		p_theme->set_color("font_color", "CheckButton", spec.text);
+		p_theme->set_color("font_disabled_color", "CheckButton", spec.text_disabled);
+		p_theme->set_color("font_color", "LinkButton", spec.accent);
+		p_theme->set_color("font_hover_color", "LinkButton", spec.accent_hover);
+		p_theme->set_color("font_pressed_color", "LinkButton", spec.accent_pressed);
+		p_theme->set_color("font_color", "TooltipLabel", spec.text);
+		p_theme->set_color("default_color", "RichTextLabel", spec.text);
+		p_theme->set_color("font_selected_color", "RichTextLabel", spec.text);
+		p_theme->set_color("selection_color", "RichTextLabel", Color(spec.accent, 0.30f));
+		p_theme->set_color("font_color", "ProgressBar", spec.text_secondary);
+
+		// Editor-owned semantic colors used by custom-drawn widgets.
+		p_theme->set_color("base_color", "Editor", spec.surface_mantle);
+		p_theme->set_color("accent_color", "Editor", spec.accent);
+		p_theme->set_color("dark_color_1", "Editor", spec.surface_sunken);
+		p_theme->set_color("dark_color_3", "Editor", spec.border);
+		p_theme->set_color("highlight_color", "Editor", Color(spec.accent, 0.275f));
+		p_theme->set_color("warning_color", "Editor", spec.warning);
+		p_theme->set_color("error_color", "Editor", spec.error);
+		p_theme->set_color("success_color", "Editor", spec.success);
 		return;
 	}
 

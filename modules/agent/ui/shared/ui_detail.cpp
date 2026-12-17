@@ -949,6 +949,10 @@ String _agent_theme_id(int p_index) {
 
 Color _agent_tinted_surface(const Color &p_accent, float p_strength) {
 	const String style = EditorAtmosphere::current_style();
+	if (EditorAtmosphere::has_editor_spec(style)) {
+		const EditorAtmosphere::EditorSpec spec = EditorAtmosphere::get_editor_spec(style);
+		return spec.surface_raised.lerp(p_accent, MIN(p_strength, 0.24f));
+	}
 	if (style != "graphite") {
 		const EditorAtmosphere::Palette palette = EditorAtmosphere::get_palette(style);
 		// Cards are neutral surfaces with a faint accent temperature, not
@@ -995,8 +999,21 @@ Color _agent_card_surface(const String &p_kind, const String &p_status) {
 	if (style == "graphite") {
 		return neutral;
 	}
-	const EditorAtmosphere::Palette palette = EditorAtmosphere::get_palette(style);
 	const bool quiet = p_kind == "tool" || p_kind == "note";
+	if (EditorAtmosphere::has_editor_spec(style)) {
+		const EditorAtmosphere::EditorSpec spec = EditorAtmosphere::get_editor_spec(style);
+		Color surface = quiet ? spec.surface_base : spec.surface_raised;
+		if (p_status == "failed" || p_status == "rejected" || p_status == "expired" || p_kind == "error") {
+			surface = spec.surface_raised.lerp(spec.error, 0.14f);
+		} else if (p_status == "ok" || p_status == "approved" || p_status == "done") {
+			surface = spec.surface_raised.lerp(spec.success, 0.10f);
+		} else if (p_kind == "approval") {
+			surface = spec.surface_raised.lerp(spec.warning, 0.14f);
+		}
+		surface.a = 1.0f;
+		return surface;
+	}
+	const EditorAtmosphere::Palette palette = EditorAtmosphere::get_palette(style);
 	Color surface = quiet ? palette.surface_alt : palette.surface_alt.lerp(palette.surface, 0.35f);
 	// Keep most of the neutral card tone; status is a small temperature shift,
 	// not a different colored sticky note for every message kind.
@@ -1018,20 +1035,51 @@ Color _agent_user_surface() {
 	if (style == "graphite") {
 		return Color(0.172f, 0.270f, 0.415f);
 	}
+	if (EditorAtmosphere::has_editor_spec(style)) {
+		const EditorAtmosphere::EditorSpec spec = EditorAtmosphere::get_editor_spec(style);
+		Color surface = spec.surface_raised.lerp(spec.accent, 0.20f);
+		surface.a = 1.0f;
+		return surface;
+	}
 	const EditorAtmosphere::Palette palette = EditorAtmosphere::get_palette(style);
 	Color surface = palette.surface_alt.lerp(palette.accent, 0.22f);
 	surface.a = 1.0f;
 	return surface;
 }
 
+static bool _agent_same_surface(const Color &p_a, const Color &p_b) {
+	return Math::abs(p_a.r - p_b.r) < 0.004f && Math::abs(p_a.g - p_b.g) < 0.004f &&
+			Math::abs(p_a.b - p_b.b) < 0.004f;
+}
+
 Ref<StyleBoxFlat> _agent_stylebox(const Color &p_bg, const Color &p_border, int p_radius,
 		int p_margin, int p_border_width) {
 	Ref<StyleBoxFlat> style;
 	style.instantiate();
-	style->set_bg_color(p_bg);
-	style->set_border_width_all(p_border_width);
-	style->set_border_color(p_border);
+	Color bg = p_bg;
+	Color border = p_border;
 	const String atmosphere = EditorAtmosphere::current_style();
+	if (EditorAtmosphere::has_editor_spec(atmosphere)) {
+		// Dock widgets and the editor share one surface ramp: neutral panel
+		// constants are retargeted to the current theme's layered tokens while
+		// semantic and transparent colors pass through unchanged.
+		const EditorAtmosphere::EditorSpec spec = EditorAtmosphere::get_editor_spec(atmosphere);
+		if (_agent_same_surface(p_bg, kAgentBg)) {
+			bg = spec.surface_mantle;
+		} else if (_agent_same_surface(p_bg, kAgentPanel)) {
+			bg = spec.surface_base;
+		} else if (_agent_same_surface(p_bg, kAgentPanel2)) {
+			bg = spec.surface_raised;
+		} else if (_agent_same_surface(p_bg, kPanelRaised)) {
+			bg = spec.surface_hover;
+		}
+		if (_agent_same_surface(p_border, kAgentBorder)) {
+			border = Color(spec.border.r, spec.border.g, spec.border.b, p_border.a);
+		}
+	}
+	style->set_bg_color(bg);
+	style->set_border_width_all(p_border_width);
+	style->set_border_color(border);
 	const int shape_radius = EditorAtmosphere::corner_radius(atmosphere);
 	if (atmosphere == "sakura") {
 		// Anime panels are cut paper: no rounding, even when a call site asked
@@ -1544,11 +1592,19 @@ Ref<Theme> _make_agent_theme(const String &p_style_id) {
 			EditorAtmosphere::normalize_style(p_style_id);
 	EditorAtmosphere::apply_to_theme(theme, style_id);
 	if (style_id != "graphite") {
-		const EditorAtmosphere::Palette palette = EditorAtmosphere::get_palette(style_id);
-		theme->set_color("caret_color", "LineEdit", palette.accent);
-		theme->set_color("caret_color", "TextEdit", palette.accent);
-		theme->set_color("font_selected_color", "ItemList", kWhite);
-		theme->set_color("font_selected_color", "TabContainer", kWhite);
+		if (EditorAtmosphere::has_editor_spec(style_id)) {
+			const EditorAtmosphere::EditorSpec spec = EditorAtmosphere::get_editor_spec(style_id);
+			theme->set_color("caret_color", "LineEdit", spec.accent);
+			theme->set_color("caret_color", "TextEdit", spec.accent);
+			theme->set_color("font_selected_color", "ItemList", spec.text);
+			theme->set_color("font_selected_color", "TabContainer", spec.text);
+		} else {
+			const EditorAtmosphere::Palette palette = EditorAtmosphere::get_palette(style_id);
+			theme->set_color("caret_color", "LineEdit", palette.accent);
+			theme->set_color("caret_color", "TextEdit", palette.accent);
+			theme->set_color("font_selected_color", "ItemList", kWhite);
+			theme->set_color("font_selected_color", "TabContainer", kWhite);
+		}
 	}
 	return theme;
 }
