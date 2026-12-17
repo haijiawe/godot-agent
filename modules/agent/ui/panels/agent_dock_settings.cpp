@@ -1180,7 +1180,46 @@ void AgentDock::_open_models_dialog() {
 	if (provider_model_lists.is_empty()) {
 		provider_model_lists = _load_provider_model_lists();
 	}
-	models_dialog->popup_centered(Size2i(640, 600));
+	VBoxContainer *provider_rows = Object::cast_to<VBoxContainer>(models_dialog->find_child("LLMModelProviderRows", true, false));
+	if (provider_rows != nullptr) {
+		while (provider_rows->get_child_count() > 0) {
+			Node *child = provider_rows->get_child(0);
+			provider_rows->remove_child(child);
+			child->queue_free();
+		}
+		AgentHost *host = AgentHost::get_singleton();
+		if (host != nullptr) {
+			const Dictionary info = host->llm_providers();
+			const Array routes = info.get("routes", Array());
+			const String active = String(info.get("active", String())).strip_edges();
+			for (int i = 0; i < routes.size(); i++) {
+				if (routes[i].get_type() != Variant::DICTIONARY) {
+					continue;
+				}
+				const Dictionary route = routes[i];
+				const String route_id = String(route.get("route", "")).strip_edges();
+				if (route_id.is_empty()) {
+					continue;
+				}
+				const String label = String(route.get("display_name", route_id));
+				Button *row = _make_agent_menu_model_row(label.is_empty() ? route_id : label, route_id == active);
+				row->set_name("LLMModelProviderRow" + itos(i));
+				row->set_tooltip_text(route_id);
+				row->connect("pressed", callable_mp(this, &AgentDock::_on_profile_row_pressed).bind(route_id));
+				provider_rows->add_child(row);
+			}
+			if (provider_rows->get_child_count() == 0) {
+				Label *empty = memnew(Label);
+				empty->set_name("LLMModelProviderEmpty");
+				empty->set_text(TTR("No providers saved yet."));
+				empty->set_autowrap_mode(TextServer::AUTOWRAP_WORD_SMART);
+				empty->set_theme_type_variation(ui_theme_variants::role_font_variation(true, 12));
+				empty->add_theme_color_override("font_color", kAgentMuted);
+				provider_rows->add_child(empty);
+			}
+		}
+	}
+	models_dialog->popup_centered(Size2i(700, 600));
 }
 
 void AgentDock::_sync_theme_from_settings() {

@@ -161,6 +161,9 @@ func _run() -> void:
 	await get_tree().process_frame
 	await get_tree().process_frame
 	_check(models_dialog.visible, "models_dialog_opened")
+	var provider_rows := models_dialog.find_child("LLMModelProviderRows", true, false) as Control
+	_check(provider_rows != null and provider_rows.get_child_count() > 0, "models_provider_list_present",
+			provider_rows.get_child_count() if provider_rows != null else "missing")
 
 	fetch_models.pressed.emit()
 	var fetched_status := await _wait_fetch(model_status)

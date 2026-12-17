@@ -4093,6 +4093,38 @@ AgentDock::AgentDock() {
 	models_hint->set_theme_type_variation(ui_theme_variants::role_font_variation(true, 13));
 	models_box->add_child(models_hint);
 
+	HBoxContainer *models_body = memnew(HBoxContainer);
+	models_body->set_name("LLMModelsBody");
+	models_body->set_h_size_flags(Control::SIZE_EXPAND_FILL);
+	models_body->set_v_size_flags(Control::SIZE_EXPAND_FILL);
+	models_body->set_theme_type_variation(ui_theme_variants::gap_variation(12));
+	models_box->add_child(models_body);
+
+	VBoxContainer *models_providers = memnew(VBoxContainer);
+	models_providers->set_name("LLMModelProviderList");
+	models_providers->set_custom_minimum_size(Size2(150, 0));
+	models_providers->set_theme_type_variation(ui_theme_variants::gap_variation(4));
+	models_body->add_child(models_providers);
+
+	Label *models_providers_title = memnew(Label);
+	models_providers_title->set_name("LLMModelProviderListTitle");
+	models_providers_title->set_text(TTR("Providers"));
+	models_providers_title->set_theme_type_variation(ui_theme_variants::role_font_variation(true, 12));
+	models_providers->add_child(models_providers_title);
+
+	VBoxContainer *models_provider_rows = memnew(VBoxContainer);
+	models_provider_rows->set_name("LLMModelProviderRows");
+	models_provider_rows->set_h_size_flags(Control::SIZE_EXPAND_FILL);
+	models_provider_rows->add_theme_constant_override("separation", 2);
+	models_providers->add_child(models_provider_rows);
+
+	VBoxContainer *models_right = memnew(VBoxContainer);
+	models_right->set_name("LLMModelsDetail");
+	models_right->set_h_size_flags(Control::SIZE_EXPAND_FILL);
+	models_right->set_v_size_flags(Control::SIZE_EXPAND_FILL);
+	models_right->set_theme_type_variation(ui_theme_variants::gap_variation(8));
+	models_body->add_child(models_right);
+
 	HBoxContainer *model_header = memnew(HBoxContainer);
 	model_header->set_name(kLLMModelHeader);
 	model_header->set_theme_type_variation(ui_theme_variants::gap_variation(6));
@@ -4117,7 +4149,7 @@ AgentDock::AgentDock() {
 	provider_test_chat->set_theme_type_variation(ui_theme_variants::font_size_variation(13));
 	provider_test_chat->connect("pressed", callable_mp(this, &AgentDock::_test_provider_chat));
 	model_header->add_child(provider_test_chat);
-	models_box->add_child(model_header);
+	models_right->add_child(model_header);
 
 	provider_model_search = memnew(LineEdit);
 	provider_model_search->set_name("LLMModelSearch");
@@ -4127,14 +4159,14 @@ AgentDock::AgentDock() {
 	provider_model_search->set_clear_button_enabled(true);
 	provider_model_search->set_tooltip_text(TTR("Filter the model list by id or name"));
 	provider_model_search->connect("text_changed", callable_mp(this, &AgentDock::_on_provider_model_filter_changed));
-	models_box->add_child(provider_model_search);
+	models_right->add_child(provider_model_search);
 
 	provider_model_status = memnew(Label);
 	provider_model_status->set_name(kLLMModelStatus);
 	provider_model_status->set_text(TTR("Select a model, or enter a model ID"));
 	provider_model_status->set_autowrap_mode(TextServer::AUTOWRAP_WORD_SMART);
 	provider_model_status->set_theme_type_variation(ui_theme_variants::role_font_variation(true, 13));
-	models_box->add_child(provider_model_status);
+	models_right->add_child(provider_model_status);
 
 	PanelContainer *model_panel = memnew(PanelContainer);
 	model_panel->set_name(kLLMModelPanel);
@@ -4144,7 +4176,7 @@ AgentDock::AgentDock() {
 	model_panel_style->set_border_width_all(0);
 	model_panel_style->set_content_margin_all(0);
 	model_panel->add_theme_style_override("panel", model_panel_style);
-	models_box->add_child(model_panel);
+	models_right->add_child(model_panel);
 
 	provider_model_list = memnew(ItemList);
 	provider_model_list->set_name(kLLMModelList);
@@ -4213,7 +4245,7 @@ AgentDock::AgentDock() {
 	provider_add_model_confirm->set_tooltip_text(TTR("Add the entered model ID to the catalog and select it"));
 	provider_add_model_confirm->connect("pressed", callable_mp(this, &AgentDock::_add_provider_model));
 	add_model_row->add_child(provider_add_model_confirm);
-	models_box->add_child(add_model_row);
+	models_right->add_child(add_model_row);
 
 	VBoxContainer *settings_box = chat_box;
 

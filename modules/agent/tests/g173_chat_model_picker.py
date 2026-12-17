@@ -37,6 +37,7 @@ MARKERS = (
     "model_list_hidden_in_settings",
     "settings_access_only",
     "models_dialog_opened",
+    "models_provider_list_present",
     "model_list_visible_in_dialog",
     "model_row_height_44",
     "models_fetched",
