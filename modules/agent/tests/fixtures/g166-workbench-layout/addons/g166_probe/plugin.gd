@@ -534,7 +534,13 @@ func _run() -> void:
 	var cards := _find_control(base, "AgentsRosterCards") as GridContainer
 	_check(cards != null, "team_cards_present")
 	if cards != null:
-		_check(cards.columns == 2, "team_cards_two_columns", cards.columns)
+		# Two columns need 348px; narrower scroll viewports (360px dock or the
+		# headless fixture) collapse the roster to a single column.
+		var team_scroll_probe := _find_control(base, "TeamScroll") as Control
+		var expected_columns := 1 if team_scroll_probe != null and team_scroll_probe.size.x < 348.0 else 2
+		_check(cards.columns == expected_columns, "team_cards_columns_fit",
+				{"columns": cards.columns, "expected": expected_columns,
+				"scroll": team_scroll_probe.size.x if team_scroll_probe != null else -1.0})
 		_check(cards.get_child_count() >= 6, "team_cards_roster", cards.get_child_count())
 		print("G166_SIZE cards=", cards.size, " first=", (cards.get_child(0) as Control).size)
 		var engine_card: Control = null
@@ -703,6 +709,16 @@ func _run() -> void:
 		team_back.pressed.emit()
 		for i in range(4):
 			await get_tree().process_frame
+	# WorkbenchBack in a sub page returns to the Hub; close the Hub too so the
+	# dock can be resized to its narrow width without the Hub's minimum size.
+	for close_i in range(2):
+		var close_surface := _find_control(base, "WorkbenchSurface") as Control
+		var close_back := _find_control(base, "WorkbenchBack") as Button
+		if close_surface == null or not close_surface.visible or close_back == null:
+			break
+		close_back.pressed.emit()
+		for i in range(4):
+			await get_tree().process_frame
 
 	# G180: the workbench is part of the editor dock, not a floating window.
 	_check(_find_control(base, "WorkbenchSidecar") == null, "sidecar_removed")
@@ -842,5 +858,147 @@ func _run() -> void:
 		_check(String(host.get_snapshot().get("tier", "")) == "read-only",
 				"tier_switch_readonly_again", host.get_snapshot().get("tier", ""))
 		_check(tier_button.text.begins_with("只读"), "tier_badge_readonly_again", tier_button.text)
+
+	# G241: 360px narrow-width pass — panels must not overflow horizontally.
+	if not headless and dock != null and dock_handle != null:
+		var narrow_press_pos := dock_handle.global_position + Vector2(3, 120)
+		var narrow_press := InputEventMouseButton.new()
+		narrow_press.button_index = MOUSE_BUTTON_LEFT
+		narrow_press.pressed = true
+		narrow_press.position = Vector2(3, 12)
+		narrow_press.global_position = narrow_press_pos
+		dock_handle.emit_signal("gui_input", narrow_press)
+		var narrow_motion := InputEventMouseMotion.new()
+		narrow_motion.button_mask = MOUSE_BUTTON_MASK_LEFT
+		narrow_motion.position = Vector2(3, 12)
+		narrow_motion.global_position = narrow_press_pos + Vector2(260, 0)
+		dock_handle.emit_signal("gui_input", narrow_motion)
+		var narrow_release := InputEventMouseButton.new()
+		narrow_release.button_index = MOUSE_BUTTON_LEFT
+		narrow_release.pressed = false
+		narrow_release.position = Vector2(3, 12)
+		narrow_release.global_position = narrow_press_pos + Vector2(260, 0)
+		dock_handle.emit_signal("gui_input", narrow_release)
+		for i in range(8):
+			await get_tree().process_frame
+		var narrow_width := float(dock.size.x)
+		_check(narrow_width >= 359.0 and narrow_width <= 365.0, "g241_narrow_width_360", narrow_width)
+		var narrow_dock_rect: Rect2 = (dock as Control).get_global_rect()
+		var narrow_header := _find_control(base, "AgentHeader") as Control
+		var narrow_header_fit: bool = narrow_header != null and narrow_header.is_visible_in_tree() and narrow_header.get_global_rect().end.x <= narrow_dock_rect.end.x + 1.0
+		if narrow_header != null:
+			for header_child in narrow_header.get_children():
+				var header_row_control := header_child as Control
+				if header_row_control != null and header_row_control.is_visible_in_tree():
+					for header_control in header_row_control.get_children():
+						var header_item := header_control as Control
+						if header_item != null and header_item.is_visible_in_tree() and header_item.get_global_rect().end.x > narrow_dock_rect.end.x + 1.0:
+							narrow_header_fit = false
+		_check(narrow_header_fit, "g241_narrow_header_fits", narrow_dock_rect)
+		var narrow_context := _find_control(base, "GameContextBar") as Control
+		var narrow_context_fit: bool = narrow_context != null and narrow_context.is_visible_in_tree() and narrow_context.get_global_rect().end.x <= narrow_dock_rect.end.x + 1.0
+		var narrow_context_row := _find_control(base, "GameContextRow") as Control
+		if narrow_context_row != null:
+			var context_rect := narrow_context_row.get_global_rect()
+			for context_child in narrow_context_row.get_children():
+				var context_item := context_child as Control
+				if context_item != null and context_item.is_visible_in_tree() and context_item.get_global_rect().end.x > context_rect.end.x + 1.0:
+					narrow_context_fit = false
+		_check(narrow_context_fit, "g241_narrow_context_fits", narrow_dock_rect)
+		var narrow_composer_toolbar := _find_control(base, "ChatComposerToolbar") as Control
+		var narrow_composer_fit: bool = narrow_composer_toolbar != null and narrow_composer_toolbar.is_visible_in_tree() and narrow_composer_toolbar.get_global_rect().end.x <= narrow_dock_rect.end.x + 1.0
+		if narrow_composer_toolbar != null:
+			for toolbar_child in narrow_composer_toolbar.get_children():
+				var toolbar_item := toolbar_child as Control
+				if toolbar_item != null and toolbar_item.is_visible_in_tree() and toolbar_item.get_global_rect().end.x > narrow_dock_rect.end.x + 1.0:
+					narrow_composer_fit = false
+		_check(narrow_composer_fit, "g241_narrow_composer_fits", narrow_dock_rect)
+
+		var narrow_badge := _find_control(base, "ChatTeamBadge") as Button
+		if narrow_badge != null:
+			narrow_badge.pressed.emit()
+		for i in range(10):
+			await get_tree().process_frame
+		var narrow_surface := _find_control(base, "WorkbenchSurface") as Control
+		_check(narrow_surface != null and narrow_surface.is_visible_in_tree(), "g241_narrow_hub_opens",
+				narrow_surface.size if narrow_surface != null else "missing")
+		if narrow_surface != null:
+			var hub_rect := narrow_surface.get_global_rect()
+			var hub_fit := true
+			var hub_entries := ["WorkbenchHubTasks", "WorkbenchHubTeam", "WorkbenchHubActivity",
+					"WorkbenchHubProblems", "WorkbenchHubResources", "WorkbenchHubApprovals", "WorkbenchHubReview"]
+			for entry_name in hub_entries:
+				var entry := _find_control(narrow_surface, entry_name) as Button
+				if entry == null or not entry.is_visible_in_tree() or entry.get_global_rect().size.x < 200.0 or entry.get_global_rect().end.x > hub_rect.end.x + 1.0:
+					hub_fit = false
+			_check(hub_fit, "g241_narrow_hub_rows_fit", {"width": narrow_width, "hub": hub_rect})
+			var narrow_title := _find_control(narrow_surface, "WorkbenchTitle") as Label
+			var narrow_more := _find_control(narrow_surface, "WorkbenchMore") as Button
+			var narrow_auto := _find_control(narrow_surface, "WorkbenchAutoResume") as CheckBox
+			var head_fit := narrow_title != null and narrow_title.is_visible_in_tree() and narrow_title.text.length() > 0
+			if narrow_more != null:
+				head_fit = head_fit and narrow_more.get_global_rect().end.x <= hub_rect.end.x + 1.0
+			if narrow_auto != null:
+				head_fit = head_fit and narrow_auto.get_global_rect().end.x <= hub_rect.end.x + 1.0
+			_check(head_fit, "g241_narrow_hub_head_fits", {"title": narrow_title.size if narrow_title != null else "missing"})
+			_save_shot("--g166-shot-narrow-hub=", "shot_narrow_hub_saved")
+
+			var narrow_team_entry := _find_control(narrow_surface, "WorkbenchHubTeam") as Button
+			if narrow_team_entry != null:
+				narrow_team_entry.pressed.emit()
+			for i in range(10):
+				await get_tree().process_frame
+			var narrow_team_page := _find_control(narrow_surface, "WorkbenchPageTeam") as Control
+			_check(narrow_team_page != null and narrow_team_page.is_visible_in_tree(), "g241_narrow_team_opens")
+			var narrow_team_scroll := _find_control(narrow_surface, "TeamScroll") as ScrollContainer
+			if narrow_team_scroll != null:
+				var scroll_rect := narrow_team_scroll.get_global_rect()
+				var narrow_actions := _find_control(narrow_surface, "AgentsActions") as HFlowContainer
+				var actions_fit := narrow_actions != null and narrow_actions.is_visible_in_tree()
+				if narrow_actions != null:
+					for child in narrow_actions.get_children():
+						var action := child as Control
+						if action != null and action.is_visible_in_tree() and action.get_global_rect().end.x > scroll_rect.end.x + 1.0:
+							actions_fit = false
+				_check(actions_fit, "g241_narrow_team_actions_fit", {"scroll": scroll_rect})
+				var narrow_roster_toggle := _find_control(narrow_surface, "AgentsRosterToggle") as Button
+				if narrow_roster_toggle != null:
+					narrow_roster_toggle.button_pressed = true
+					for i in range(8):
+						await get_tree().process_frame
+				var narrow_roster := _find_control(narrow_surface, "AgentsRosterCards") as GridContainer
+				var narrow_one_column: bool = narrow_roster != null and narrow_roster.visible and narrow_roster.columns == 1
+				_check(narrow_one_column, "g241_narrow_roster_one_column",
+						narrow_roster.columns if narrow_roster != null else "missing")
+				var cards_fit: bool = narrow_roster != null and narrow_roster.get_child_count() > 0
+				if narrow_roster != null:
+					for card in narrow_roster.get_children():
+						var card_control := card as Control
+						if card_control != null and card_control.get_global_rect().end.x > scroll_rect.end.x + 1.0:
+							cards_fit = false
+				_check(cards_fit, "g241_narrow_roster_cards_fit", {"scroll": scroll_rect})
+				if narrow_roster_toggle != null:
+					narrow_roster_toggle.button_pressed = false
+					for i in range(4):
+						await get_tree().process_frame
+				_save_shot("--g166-shot-narrow-team=", "shot_narrow_team_saved")
+		var narrow_back := _find_control(base, "WorkbenchBack") as Button
+		if narrow_back != null:
+			narrow_back.pressed.emit()
+			for i in range(4):
+				await get_tree().process_frame
+		# Restore the persisted default width so later runs start at 424px.
+		var reset_pos := dock_handle.global_position + Vector2(3, 120)
+		var reset_click := InputEventMouseButton.new()
+		reset_click.button_index = MOUSE_BUTTON_LEFT
+		reset_click.pressed = true
+		reset_click.double_click = true
+		reset_click.position = Vector2(3, 12)
+		reset_click.global_position = reset_pos
+		dock_handle.emit_signal("gui_input", reset_click)
+		for i in range(6):
+			await get_tree().process_frame
+		var restored_width := float(dock.size.x)
+		_check(abs(restored_width - 424.0) <= 2.0, "g241_narrow_reset_width", restored_width)
 
 	_finish(0)

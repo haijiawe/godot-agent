@@ -685,6 +685,9 @@ void AgentDock::_toggle_agents_roster(bool p_expanded) {
 	agents_roster_expanded = p_expanded;
 	if (agents_roster_cards != nullptr) {
 		agents_roster_cards->set_visible(p_expanded && !agents_report_pinned);
+		if (agents_roster_cards->is_visible()) {
+			_update_team_columns();
+		}
 	}
 	if (agents_roster_toggle != nullptr) {
 		agents_roster_toggle->set_text(p_expanded

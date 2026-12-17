@@ -82,7 +82,7 @@ REQUIRED = [
     "g199_model_in_composer", "g199_model_visible", "g199_pending_bar_hidden",
     "g199_changes_bar_hidden",
     "page_headers_present", "team_cards_present",
-    "team_cards_two_columns", "team_cards_roster", "team_engine_core_card",
+    "team_cards_columns_fit", "team_cards_roster", "team_engine_core_card",
     "team_card_role_chinese", "team_card_task_line", "team_scrolls", "team_log_reachable",
     "team_empty_activity_hidden", "team_log_toggle_present", "team_log_collapsed_default", "team_log_expands",
     "tier_button_present", "tier_chinese_menu", "tier_initial_danger",
@@ -98,6 +98,7 @@ def run(exe: Path, keep: bool, timeout: float, headful: bool,
         shot_history: Path | None, shot_review: Path | None,
         shot_workbench: Path | None, shot_preference: Path | None,
         shot_regions: Path | None, shot_page: Path | None,
+        shot_narrow_hub: Path | None, shot_narrow_team: Path | None,
         evidence_dir: Path | None) -> None:
     with ProjectSandbox(
         FIXTURE,
@@ -118,7 +119,9 @@ def run(exe: Path, keep: bool, timeout: float, headful: bool,
                              (shot_workbench, "--g166-shot-workbench="),
                              (shot_preference, "--g166-shot-preference="),
                              (shot_regions, "--g166-shot-regions="),
-                             (shot_page, "--g166-shot-page=")):
+                             (shot_page, "--g166-shot-page="),
+                             (shot_narrow_hub, "--g166-shot-narrow-hub="),
+                             (shot_narrow_team, "--g166-shot-narrow-team=")):
             if headful and shot is not None:
                 shot.parent.mkdir(parents=True, exist_ok=True)
                 extra.append(f"{prefix}{shot.resolve()}")
@@ -133,6 +136,14 @@ def run(exe: Path, keep: bool, timeout: float, headful: bool,
         result.require_success()
         required = list(REQUIRED)
         if headful:
+            required.extend([
+                "g241_narrow_width_360", "g241_narrow_header_fits",
+                "g241_narrow_context_fits", "g241_narrow_composer_fits",
+                "g241_narrow_hub_opens", "g241_narrow_hub_rows_fit",
+                "g241_narrow_hub_head_fits", "g241_narrow_team_opens", "g241_narrow_team_actions_fit",
+                "g241_narrow_roster_one_column", "g241_narrow_roster_cards_fit",
+                "g241_narrow_reset_width",
+            ])
             if shot_chat is not None:
                 required.append("shot_chat_saved")
             if shot_team is not None:
@@ -149,9 +160,13 @@ def run(exe: Path, keep: bool, timeout: float, headful: bool,
                 required.append("shot_regions_saved")
             if shot_page is not None:
                 required.append("shot_page_saved")
+            if shot_narrow_hub is not None:
+                required.append("shot_narrow_hub_saved")
+            if shot_narrow_team is not None:
+                required.append("shot_narrow_team_saved")
         require_markers(result.output, "G166", required)
         for shot in (shot_chat, shot_team, shot_history, shot_review, shot_workbench,
-                     shot_preference, shot_regions, shot_page):
+                     shot_preference, shot_regions, shot_page, shot_narrow_hub, shot_narrow_team):
             if headful and shot is not None and not shot.exists():
                 raise RuntimeError(f"screenshot was not written: {shot}")
 
@@ -177,11 +192,14 @@ def main() -> int:
     parser.add_argument("--shot-preference", type=Path)
     parser.add_argument("--shot-regions", type=Path)
     parser.add_argument("--shot-page", type=Path)
+    parser.add_argument("--shot-narrow-hub", type=Path)
+    parser.add_argument("--shot-narrow-team", type=Path)
     parser.add_argument("--evidence-dir", type=Path)
     args = parser.parse_args()
     run(args.exe, args.keep, args.timeout, args.headful, args.shot_chat, args.shot_team,
         args.shot_history, args.shot_review, args.shot_workbench, args.shot_preference,
-        args.shot_regions, args.shot_page, args.evidence_dir)
+        args.shot_regions, args.shot_page, args.shot_narrow_hub, args.shot_narrow_team,
+        args.evidence_dir)
     return 0
 
 

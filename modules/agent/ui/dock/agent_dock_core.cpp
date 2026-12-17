@@ -565,10 +565,18 @@ void AgentDock::_update_team_columns() {
 	if (agents_roster_cards == nullptr) {
 		return;
 	}
-	// Two columns keep the dock readable; a large/free window has enough room
-	// for four, otherwise every role card turns into a mostly empty strip.
-	const int width = int(agents_roster_cards->get_size().x);
-	const int columns = width >= 1000 ? 4 : (width >= 760 ? 3 : 2);
+	// Two columns need 170px cards plus the 8px gap. Measure the team scroll
+	// viewport width instead of the grid's own width: the grid's two-column
+	// minimum (348px) would otherwise keep its size above the threshold and
+	// leave the cards overhanging a 360px dock.
+	int width = int(get_size().x);
+	if (Control *team_scroll = Object::cast_to<Control>(find_child(kTeamScroll, true, false))) {
+		const int scroll_width = int(team_scroll->get_size().x);
+		if (scroll_width > 0) {
+			width = scroll_width;
+		}
+	}
+	const int columns = width >= 1000 ? 4 : (width >= 760 ? 3 : (width < 348 ? 1 : 2));
 	if (agents_roster_cards->get_columns() != columns) {
 		agents_roster_cards->set_columns(columns);
 	}

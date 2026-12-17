@@ -219,7 +219,7 @@ AgentDock::AgentDock() {
 	// A clipped Label reports almost no minimum width, so the header meta group
 	// (labels, settings, more) keeps its own column instead of being pushed past
 	// the dock's right edge when the title and team badge are wide.
-	status_label->set_clip_text(false);
+	status_label->set_clip_text(true);
 	status_label->set_h_size_flags(Control::SIZE_SHRINK_END);
 	status_label->set_horizontal_alignment(HORIZONTAL_ALIGNMENT_CENTER);
 	status_label->set_vertical_alignment(VERTICAL_ALIGNMENT_CENTER);
@@ -661,7 +661,7 @@ AgentDock::AgentDock() {
 	game_context_bar->add_theme_style_override("panel", game_context_style);
 	chat_main->add_child(game_context_bar);
 
-	HBoxContainer *game_context_row = memnew(HBoxContainer);
+	HFlowContainer *game_context_row = memnew(HFlowContainer);
 	game_context_row->set_name(kGameContextRow);
 	game_context_row->set_theme_type_variation(ui_theme_variants::gap_variation(6));
 	game_context_row->set_h_size_flags(Control::SIZE_EXPAND_FILL);
@@ -1958,6 +1958,7 @@ AgentDock::AgentDock() {
 	chat_plan_chip->set_text(TTR("Plan"));
 	chat_plan_chip->set_tooltip_text(TTR("Plan mode is on - click to turn off (/plan off)"));
 	chat_plan_chip->set_focus_mode(Control::FOCUS_ALL);
+	chat_plan_chip->set_clip_text(true);
 	chat_plan_chip->set_custom_minimum_size(Size2(0, 22));
 	chat_plan_chip->set_v_size_flags(Control::SIZE_SHRINK_CENTER);
 	chat_plan_chip->set_theme_type_variation(ui_theme_variants::font_size_variation(14));
@@ -2074,6 +2075,7 @@ AgentDock::AgentDock() {
 	tier_button->set_text(TTR("Ask Every Time"));
 	tier_button->set_flat(true);
 	tier_button->set_focus_mode(Control::FOCUS_ALL);
+	tier_button->set_clip_text(true);
 	tier_button->set_tooltip_text(TTR("Current agent permission; click to switch. Reads run automatically; writes follow the selected policy."));
 	tier_button->set_custom_minimum_size(Size2(0, 28));
 	tier_button->set_v_size_flags(Control::SIZE_SHRINK_CENTER);
@@ -2136,7 +2138,7 @@ AgentDock::AgentDock() {
 	chat_model_button->set_text(String());
 	chat_model_button->set_h_size_flags(Control::SIZE_EXPAND_FILL);
 	chat_model_button->set_stretch_ratio(0.5f);
-	chat_model_button->set_custom_minimum_size(Size2(170, 28));
+	chat_model_button->set_custom_minimum_size(Size2(kControlMd * 2 + kSpaceSm, kControlMd));
 	chat_model_button->set_v_size_flags(Control::SIZE_SHRINK_CENTER);
 	chat_model_button->set_clip_text(true);
 	chat_model_button->set_theme_type_variation(ui_theme_variants::font_size_variation(14));
