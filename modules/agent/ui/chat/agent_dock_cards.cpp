@@ -2144,13 +2144,20 @@ void AgentDock::_render_cards(const Array &p_cards) {
 		if (is_user_message) {
 			const int max_width = MAX(220, int(available_width * 0.76f));
 			panel->set_custom_minimum_size(Size2(CLAMP(150 + content.length() * 6, 200, max_width), 0));
-			Color user_bg = _agent_user_surface().lerp(kAgentPanel, 0.42f);
-			style = _agent_message_stylebox(user_bg, 12, 12);
+			Color user_bg = _agent_user_surface().lerp(kAgentPanel, 0.36f);
+			style = _agent_message_stylebox(user_bg, 16, 12);
 			// A squared top-right corner reads as the speaker's edge, the way a
 			// chat bubble points back at the person who typed it.
 			style->set_corner_radius(CORNER_TOP_RIGHT, 4);
+			style->set_border_width_all(1);
+			{
+				const Color edge = _agent_user_surface();
+				style->set_border_color(Color(edge.r, edge.g, edge.b, 0.30f));
+			}
 			style->set_content_margin(SIDE_LEFT, 16);
 			style->set_content_margin(SIDE_RIGHT, 16);
+			style->set_content_margin(SIDE_TOP, 11);
+			style->set_content_margin(SIDE_BOTTOM, 11);
 		} else if (is_assistant_message) {
 			// Replies read as transcript, not as another form field: the avatar
 			// and byline carry the role, while the text sits directly on the
@@ -2171,11 +2178,21 @@ void AgentDock::_render_cards(const Array &p_cards) {
 			} else if (kind == "approval") {
 				accent = kWarnAmberBright;
 			}
+			int card_radius = 12;
+			if (card_style == "sakura") {
+				card_radius = 0; // cut paper
+			} else if (card_style == "terminal" || card_style == "ember") {
+				card_radius = 8;
+			} else if (card_style == "arcade" || card_style == "ocean") {
+				card_radius = 10;
+			} else if (card_style == "frost") {
+				card_radius = 14;
+			}
 			style->set_border_width_all(1);
 			style->set_border_width(SIDE_LEFT, 3);
-			style->set_border_color(Color(accent.r, accent.g, accent.b, 0.55f));
-			style->set_corner_radius_all(0);
-			style->set_content_margin_all(10);
+			style->set_border_color(Color(accent.r, accent.g, accent.b, 0.62f));
+			style->set_corner_radius_all(card_radius);
+			style->set_content_margin_all(12);
 		}
 		panel->add_theme_style_override("panel", style);
 		if (is_user_message) {

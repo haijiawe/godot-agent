@@ -21,6 +21,10 @@ public:
 		MODE_STARRY = 1,
 		MODE_OCEAN = 2,
 		MODE_SAKURA = 3,
+		MODE_ARCADE = 4,
+		MODE_EMBER = 5,
+		MODE_FROST = 6,
+		MODE_TERMINAL = 7,
 	};
 
 private:
@@ -91,6 +95,35 @@ private:
 				petal.speed = 0.022f + _hash01(i, 23) * 0.055f;
 				petal.size = 3.0f + _hash01(i, 24) * 5.0f;
 				petals.push_back(petal);
+			}
+		} else if (mode == MODE_EMBER) {
+			for (int i = 0; i < 22; i++) {
+				Star spark;
+				spark.position = Vector2(_hash01(i, 31), _hash01(i, 32));
+				spark.phase = _hash01(i, 33) * 6.283f;
+				spark.speed = 0.10f + _hash01(i, 34) * 0.16f;
+				spark.radius = 0.8f + _hash01(i, 35) * 1.6f;
+				spark.color = i % 3 == 0 ? Color(1.0f, 0.84f, 0.48f) : Color(1.0f, 0.52f, 0.20f);
+				stars.push_back(spark);
+			}
+		} else if (mode == MODE_FROST) {
+			for (int i = 0; i < 28; i++) {
+				Star flake;
+				flake.position = Vector2(_hash01(i, 41), _hash01(i, 42));
+				flake.phase = _hash01(i, 43) * 6.283f;
+				flake.speed = 0.035f + _hash01(i, 44) * 0.055f;
+				flake.radius = 0.9f + _hash01(i, 45) * 1.7f;
+				flake.color = Color(0.86f, 0.95f, 1.0f);
+				stars.push_back(flake);
+			}
+		} else if (mode == MODE_TERMINAL) {
+			for (int i = 0; i < 20; i++) {
+				Petal glyph;
+				glyph.x = _hash01(i, 51);
+				glyph.phase = _hash01(i, 52) * 1.6f;
+				glyph.speed = 0.09f + _hash01(i, 53) * 0.14f;
+				glyph.size = 2.0f + _hash01(i, 54) * 2.0f;
+				petals.push_back(glyph);
 			}
 		}
 		queue_redraw();
@@ -250,6 +283,124 @@ private:
 		}
 	}
 
+	void _draw_arcade() {
+		const Size2 s = get_size();
+		if (s.x <= 0 || s.y <= 0) {
+			return;
+		}
+		_draw_vertical_gradient(Color(0.10f, 0.02f, 0.24f, 0.20f),
+				Color(0.18f, 0.03f, 0.22f, 0.05f));
+		const float horizon = s.y * 0.58f;
+		// Striped sunset.
+		const Vector2 sun(s.x * 0.74f, horizon - s.y * 0.12f);
+		draw_circle(sun, s.y * 0.16f, Color(1.0f, 0.32f, 0.58f, 0.24f));
+		draw_circle(sun, s.y * 0.10f, Color(1.0f, 0.68f, 0.40f, 0.30f));
+		for (int i = 0; i < 5; i++) {
+			const float y = sun.y + s.y * 0.015f + i * s.y * 0.026f;
+			draw_rect(Rect2(sun.x - s.y * 0.18f, y, s.y * 0.36f, 2.0f + i * 0.8f),
+					Color(0.12f, 0.04f, 0.24f, 0.55f));
+		}
+		draw_line(Vector2(0, horizon), Vector2(s.x, horizon), Color(0.30f, 0.90f, 1.0f, 0.35f), 1.2f, true);
+		// Perspective grid fanning out below the horizon.
+		for (int i = 0; i <= 12; i++) {
+			const float x = s.x * float(i) / 12.0f;
+			draw_line(Vector2(s.x * 0.5f, horizon), Vector2(x, s.y), Color(0.30f, 0.90f, 1.0f, 0.13f), 1.0f, true);
+		}
+		for (int i = 0; i < 7; i++) {
+			const float depth = Math::fposmod(float(i) / 7.0f + elapsed * 0.045f, 1.0f);
+			const float y = horizon + (s.y - horizon) * depth * depth;
+			draw_line(Vector2(0, y), Vector2(s.x, y), Color(1.0f, 0.30f, 0.68f, 0.18f * depth), 1.0f, true);
+		}
+	}
+
+	void _draw_ember() {
+		const Size2 s = get_size();
+		if (s.x <= 0 || s.y <= 0) {
+			return;
+		}
+		_draw_vertical_gradient(Color(0.20f, 0.10f, 0.05f, 0.12f),
+				Color(0.06f, 0.03f, 0.02f, 0.0f));
+		for (int i = 0; i < 5; i++) {
+			const float pulse = 0.5f + 0.5f * float(Math::sin(elapsed * 0.8f + i * 1.3f));
+			draw_circle(Vector2(s.x * (0.12f + i * 0.19f), s.y * 0.92f),
+					s.y * (0.16f + 0.05f * pulse), Color(1.0f, 0.40f, 0.12f, 0.035f + 0.02f * pulse));
+		}
+		for (int i = 0; i < stars.size(); i++) {
+			const Star &spark = stars[i];
+			const float cycle = Math::fposmod(spark.phase + elapsed * spark.speed, 1.0f);
+			const Vector2 p(s.x * (spark.position.x + float(Math::sin(elapsed * 0.9f + spark.phase)) * 0.02f),
+					s.y * (1.04f - cycle));
+			const float fade = 1.0f - cycle;
+			Color c = spark.color;
+			c.a = 0.10f + 0.34f * fade;
+			draw_circle(p, spark.radius * (0.6f + 0.4f * fade), c);
+		}
+	}
+
+	void _draw_frost() {
+		const Size2 s = get_size();
+		if (s.x <= 0 || s.y <= 0) {
+			return;
+		}
+		_draw_vertical_gradient(Color(0.06f, 0.16f, 0.24f, 0.16f),
+				Color(0.02f, 0.06f, 0.12f, 0.0f));
+		const Vector2 crystal(s.x * 0.82f, s.y * 0.20f);
+		for (int i = 0; i < 6; i++) {
+			const float a = float(i) * Math::PI / 3.0f + 0.25f;
+			const Vector2 d(Math::cos(a), Math::sin(a));
+			draw_line(crystal, crystal + d * s.y * 0.22f, Color(0.72f, 0.93f, 1.0f, 0.12f), 1.0f, true);
+			draw_line(crystal + d * s.y * 0.09f, crystal + d * s.y * 0.12f + Vector2(-d.y, d.x) * s.y * 0.03f,
+					Color(0.80f, 0.72f, 1.0f, 0.10f), 0.8f, true);
+			draw_line(crystal + d * s.y * 0.09f, crystal + d * s.y * 0.12f - Vector2(-d.y, d.x) * s.y * 0.03f,
+					Color(0.80f, 0.72f, 1.0f, 0.10f), 0.8f, true);
+		}
+		for (int ribbon = 0; ribbon < 2; ribbon++) {
+			PackedVector2Array line;
+			for (int i = 0; i <= 26; i++) {
+				const float x = s.x * float(i) / 26.0f;
+				const float y = s.y * (0.16f + ribbon * 0.10f) +
+						float(Math::sin(x * 0.022f + elapsed * (0.18f + ribbon * 0.05f) + ribbon * 2.0f)) * (5.0f + ribbon * 2.5f);
+				line.push_back(Vector2(x, y));
+			}
+			draw_polyline(line, Color(0.34f, 0.92f, 0.84f, 0.08f - ribbon * 0.03f), 2.4f, true);
+		}
+		for (int i = 0; i < stars.size(); i++) {
+			const Star &flake = stars[i];
+			const float cycle = Math::fposmod(flake.phase + elapsed * flake.speed, 1.0f);
+			const Vector2 p(s.x * (flake.position.x + float(Math::sin(elapsed * 0.5f + flake.phase)) * 0.02f),
+					s.y * cycle);
+			Color c = flake.color;
+			c.a = 0.06f + 0.22f * (0.5f + 0.5f * float(Math::sin(elapsed * 1.1f + flake.phase)));
+			draw_circle(p, flake.radius, c);
+		}
+	}
+
+	void _draw_terminal() {
+		const Size2 s = get_size();
+		if (s.x <= 0 || s.y <= 0) {
+			return;
+		}
+		_draw_vertical_gradient(Color(0.02f, 0.10f, 0.05f, 0.14f),
+				Color(0.01f, 0.04f, 0.02f, 0.0f));
+		for (int i = 0; i < petals.size(); i++) {
+			const Petal &glyph = petals[i];
+			const float cycle = Math::fposmod(glyph.phase + elapsed * glyph.speed, 1.15f);
+			const float x = s.x * glyph.x;
+			for (int row = 0; row < 5; row++) {
+				const float y = s.y * (cycle - 0.10f) - row * 7.0f;
+				if (y < -8.0f || y > s.y + 8.0f) {
+					continue;
+				}
+				const float fade = 1.0f - float(row) / 5.0f;
+				Color c(0.38f, 1.0f, 0.56f, 0.05f + 0.18f * fade);
+				draw_rect(Rect2(x - 2.0f, y - 2.5f, 4.0f, 5.0f), c);
+			}
+		}
+		for (float y = 0; y < s.y; y += 4.0f) {
+			draw_line(Vector2(0, y), Vector2(s.x, y), Color(0.0f, 0.0f, 0.0f, 0.08f), 1.0f);
+		}
+	}
+
 	void _draw_atmosphere() {
 		switch (mode) {
 			case MODE_STARRY:
@@ -260,6 +411,18 @@ private:
 				break;
 			case MODE_SAKURA:
 				_draw_sakura();
+				break;
+			case MODE_ARCADE:
+				_draw_arcade();
+				break;
+			case MODE_EMBER:
+				_draw_ember();
+				break;
+			case MODE_FROST:
+				_draw_frost();
+				break;
+			case MODE_TERMINAL:
+				_draw_terminal();
 				break;
 			default:
 				break;
@@ -285,7 +448,7 @@ public:
 	}
 
 	void set_mode(int p_mode) {
-		mode = CLAMP(p_mode, int(MODE_NONE), int(MODE_SAKURA));
+		mode = CLAMP(p_mode, int(MODE_NONE), int(MODE_TERMINAL));
 		elapsed = 0.0f;
 		_regenerate();
 		set_visible(mode != MODE_NONE);

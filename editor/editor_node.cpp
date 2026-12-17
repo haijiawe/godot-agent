@@ -821,19 +821,21 @@ void EditorNode::_update_theme(bool p_skip_creation) {
 			Ref<StyleBoxFlat> main_frame;
 			main_frame.instantiate();
 			main_frame->set_bg_color(Color(0, 0, 0, 0));
-			// A single hairline frame is enough. The old 2 px glow made the
-			// entire editor feel like a game HUD instead of a tool window.
+			// A single hairline frame is enough; the glow belongs to the backdrop, not
+			// to a chunky HUD border. Each world keeps its own corner language.
 			main_frame->set_border_width_all(1);
-			const bool anime_frame = atmosphere_style == "sakura";
-			const bool ocean_frame = atmosphere_style == "ocean";
-			const Color frame_color = anime_frame ? palette.glow : (ocean_frame ? palette.accent : palette.border);
+			const bool cut_frame = atmosphere_style == "sakura";
+			const bool warm_frame = atmosphere_style == "ember";
+			const bool glow_frame = atmosphere_style == "ocean" || atmosphere_style == "arcade" ||
+					atmosphere_style == "frost" || atmosphere_style == "terminal";
+			const Color frame_color = cut_frame ? palette.glow : (warm_frame ? palette.accent : (glow_frame ? palette.accent : palette.border));
 			main_frame->set_border_color(Color(frame_color.r, frame_color.g, frame_color.b,
-					anime_frame ? 0.62f : (ocean_frame ? 0.44f : 0.50f)));
-			// Ocean and starry keep soft window corners; anime is cut square.
-			main_frame->set_corner_radius_all(anime_frame ? 0 : 8);
-			if (ocean_frame) {
-				main_frame->set_shadow_color(Color(palette.glow.r, palette.glow.g, palette.glow.b, 0.10f));
-				main_frame->set_shadow_size(8);
+					cut_frame ? 0.62f : (glow_frame ? 0.46f : (warm_frame ? 0.40f : 0.50f))));
+			main_frame->set_corner_radius_all(EditorAtmosphere::corner_radius(atmosphere_style));
+			if (glow_frame || warm_frame) {
+				const Color shadow = palette.glow;
+				main_frame->set_shadow_color(Color(shadow.r, shadow.g, shadow.b, warm_frame ? 0.08f : 0.10f));
+				main_frame->set_shadow_size(warm_frame ? 6 : 8);
 			}
 			editor_main_screen->add_theme_style_override(SceneStringName(panel), main_frame);
 		} else {

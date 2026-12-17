@@ -1095,7 +1095,7 @@ AgentDock::AgentDock() {
 	chat_cards->set_name(kChatCards);
 	chat_cards->set_h_size_flags(Control::SIZE_EXPAND_FILL);
 	chat_cards->set_v_size_flags(Control::SIZE_EXPAND_FILL);
-	chat_cards->add_theme_constant_override("separation", 14);
+	chat_cards->add_theme_constant_override("separation", 16);
 	chat_cards_margin->add_child(chat_cards);
 
 	// G220: an approval is part of the conversation, not a pinned form below it.
@@ -1843,13 +1843,12 @@ AgentDock::AgentDock() {
 
 	chat_composer = memnew(PanelContainer);
 	chat_composer->set_name(kChatComposer);
-	Ref<StyleBoxFlat> composer_style = _agent_stylebox(kAgentPanel, kAgentBorder, 4, 8, 1);
-	// The composer follows the editor's dock chrome: squared corners and a
-	// tight one-pixel edge instead of a floating web-chat card.
-	composer_style->set_corner_radius_all(4);
+	Ref<StyleBoxFlat> composer_style = _agent_stylebox(kAgentPanel, kAgentBorder, 14, 10, 1);
+	// A soft elevated card that belongs to the chat surface. Each world's shape
+	// rule still tightens or rounds it through _agent_stylebox().
 	composer_style->set_shadow_color(kScrimSoft);
-	composer_style->set_shadow_size(2);
-	composer_style->set_shadow_offset(Vector2(0, 1));
+	composer_style->set_shadow_size(3);
+	composer_style->set_shadow_offset(Vector2(0, 2));
 	chat_composer->add_theme_style_override("panel", composer_style);
 	chat_main->add_child(chat_composer);
 
@@ -3381,6 +3380,10 @@ AgentDock::AgentDock() {
 	ui_theme_select->add_item(TTR("Starry Night"), 1);
 	ui_theme_select->add_item(TTR("Deep Ocean"), 2);
 	ui_theme_select->add_item(TTR("Sakura Night"), 3);
+	ui_theme_select->add_item(TTR("Neon Arcade"), 4);
+	ui_theme_select->add_item(TTR("Ember Forge"), 5);
+	ui_theme_select->add_item(TTR("Frostspire"), 6);
+	ui_theme_select->add_item(TTR("Terminal Green"), 7);
 	ui_theme_select->connect("item_selected", callable_mp(this, &AgentDock::_on_ui_theme_selected));
 	appearance_box->add_child(ui_theme_select);
 

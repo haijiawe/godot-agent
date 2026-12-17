@@ -1161,7 +1161,7 @@ void AgentDock::_sync_theme_from_settings() {
 }
 
 void AgentDock::_apply_ui_theme(int p_theme, bool p_persist) {
-	const int next_theme = CLAMP(p_theme, 0, 3);
+	const int next_theme = CLAMP(p_theme, 0, kAgentThemeCount - 1);
 	const bool style_changed = next_theme != ui_theme_id;
 	ui_theme_id = next_theme;
 	const String style_id = _agent_theme_id(ui_theme_id);
@@ -1192,20 +1192,7 @@ void AgentDock::_apply_ui_theme(int p_theme, bool p_persist) {
 		theme_preview_panel->add_theme_style_override("panel", preview_style);
 	}
 	if (theme_preview_title != nullptr) {
-		switch (ui_theme_id) {
-			case 1:
-				theme_preview_title->set_text(TTR("Starry Night"));
-				break;
-			case 2:
-				theme_preview_title->set_text(TTR("Deep Ocean"));
-				break;
-			case 3:
-				theme_preview_title->set_text(TTR("Sakura Night"));
-				break;
-			default:
-				theme_preview_title->set_text(TTR("Graphite"));
-				break;
-		}
+		theme_preview_title->set_text(EditorAtmosphere::display_name(style_id));
 	}
 	if (theme_preview_desc != nullptr) {
 		switch (ui_theme_id) {
@@ -1217,6 +1204,18 @@ void AgentDock::_apply_ui_theme(int p_theme, bool p_persist) {
 				break;
 			case 3:
 				theme_preview_desc->set_text(TTR("Ink-black manga paper with a hot-magenta accent, a hard panel edge, sparse screentone and drifting petals."));
+				break;
+			case 4:
+				theme_preview_desc->set_text(TTR("Arcade cabinet dusk: magenta sunset over a cyan wireframe highway, with sharp bezel panels and glowing focus rings."));
+				break;
+			case 5:
+				theme_preview_desc->set_text(TTR("Obsidian forge: warm charcoal, brass hairlines and molten amber sparks rising from a distant furnace."));
+				break;
+			case 6:
+				theme_preview_desc->set_text(TTR("Glacial night: ice-blue surfaces, an aurora curtain, drifting snow and soft rounded panels."));
+				break;
+			case 7:
+				theme_preview_desc->set_text(TTR("CRT phosphor glass: near-black green, falling glyph rain, scanlines and amber secondary readouts."));
 				break;
 			default:
 				theme_preview_desc->set_text(TTR("Static surfaces for long editing sessions; the action accent stays blue."));
@@ -1242,12 +1241,11 @@ void AgentDock::_apply_ui_theme(int p_theme, bool p_persist) {
 		Ref<StyleBoxFlat> composer_style = _agent_stylebox(
 				composer_bg,
 				custom ? Color(accent.r, accent.g, accent.b, 0.42f) : kAgentBorder,
-				4, 8, 1);
-		composer_style->set_corner_radius_all(4);
+				14, 10, 1);
 		composer_style->set_shadow_color(custom
-				? Color(accent.r, accent.g, accent.b, 0.10f) : kScrimSoft);
-		composer_style->set_shadow_size(2);
-		composer_style->set_shadow_offset(Vector2(0, 1));
+				? Color(accent.r, accent.g, accent.b, 0.12f) : kScrimSoft);
+		composer_style->set_shadow_size(custom ? 6 : 3);
+		composer_style->set_shadow_offset(Vector2(0, 2));
 		chat_composer->add_theme_style_override("panel", composer_style);
 	}
 

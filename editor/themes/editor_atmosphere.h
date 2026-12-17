@@ -49,6 +49,10 @@ public:
 		Color surface;
 		Color surface_alt;
 		Color border;
+		// Secondary accent used by worlds that pair two hues (neon cyan/magenta,
+		// ice blue/violet, ...). Kept separate from `glow` so backdrops and UI can
+		// pick which of the two carries the emphasis.
+		Color accent2;
 	};
 
 private:
@@ -71,5 +75,12 @@ public:
 	static String current_style();
 	static String display_name(const String &p_style);
 	static Palette get_palette(const String &p_style);
+	// Shared shape language per world: square manga paper, smooth ice, sharp
+	// neon, forged metal. Both the editor chrome and the Agent dock read it so a
+	// theme reads as one material rather than a recolour.
+	static int corner_radius(const String &p_style);
+	// Shader branch index for a style; usable by preview widgets that reuse the
+	// same backdrop vocabulary.
+	static int shader_mode(const String &p_style);
 	static void apply_to_theme(const Ref<Theme> &p_theme, const String &p_style);
 };

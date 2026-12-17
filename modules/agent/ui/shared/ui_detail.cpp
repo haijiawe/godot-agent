@@ -934,8 +934,9 @@ Ref<Texture2D> _tool_group_fade_texture(bool p_top) {
 }
 
 int _agent_theme_index(const String &p_id) {
-	for (int i = 0; i < 4; i++) {
-		if (p_id == kAgentThemeIds[i]) {
+	const String style = EditorAtmosphere::normalize_style(p_id);
+	for (int i = 0; i < kAgentThemeCount; i++) {
+		if (style == kAgentThemeIds[i]) {
 			return i;
 		}
 	}
@@ -943,7 +944,7 @@ int _agent_theme_index(const String &p_id) {
 }
 
 String _agent_theme_id(int p_index) {
-	return kAgentThemeIds[CLAMP(p_index, 0, 3)];
+	return kAgentThemeIds[CLAMP(p_index, 0, kAgentThemeCount - 1)];
 }
 
 Color _agent_tinted_surface(const Color &p_accent, float p_strength) {
@@ -975,15 +976,16 @@ Color _agent_chip_accent(int p_index) {
 	}
 	const EditorAtmosphere::Palette palette = EditorAtmosphere::get_palette(style);
 	const Color base = style == "sakura" ? palette.glow : palette.accent;
+	const Color second = palette.accent2;
 	switch (index) {
 		case 0:
 			return base;
 		case 1:
-			return base.lerp(kWhite, 0.16f);
+			return base.lerp(second, 0.55f);
 		case 2:
-			return base.lerp(palette.border, 0.28f);
+			return second;
 		default:
-			return base.lerp(kWhite, 0.28f);
+			return base.lerp(kWhite, 0.30f);
 	}
 }
 
@@ -1030,12 +1032,19 @@ Ref<StyleBoxFlat> _agent_stylebox(const Color &p_bg, const Color &p_border, int 
 	style->set_border_width_all(p_border_width);
 	style->set_border_color(p_border);
 	const String atmosphere = EditorAtmosphere::current_style();
-	if (atmosphere == "ocean") {
-		p_radius = MIN(p_radius, 6);
-	} else if (atmosphere == "sakura") {
+	const int shape_radius = EditorAtmosphere::corner_radius(atmosphere);
+	if (atmosphere == "sakura") {
 		// Anime panels are cut paper: no rounding, even when a call site asked
 		// for the generic soft card radius.
 		p_radius = 0;
+	} else if (atmosphere != "graphite") {
+		// Worlds carry their own shape language: soft ice panels may grow rounder
+		// than the generic card, while neon/forge/CRT panels tighten toward their
+		// bezel radius. A call site asking for an even tighter radius keeps it.
+		p_radius = MIN(p_radius, shape_radius);
+		if (atmosphere == "frost") {
+			p_radius = MIN(12, MAX(p_radius, shape_radius + 2));
+		}
 	}
 	style->set_corner_radius_all(p_radius);
 	style->set_content_margin_all(p_margin);
@@ -1452,12 +1461,12 @@ Ref<Theme> _make_agent_theme(const String &p_style_id) {
 		theme->set_constant("separation", gap_name, gap);
 	}
 
-	Ref<StyleBoxFlat> button_normal = _agent_stylebox(kAgentPanel2, kAgentBorder, 6, 8, 1);
+	Ref<StyleBoxFlat> button_normal = _agent_stylebox(kAgentPanel2, kAgentBorder, 10, 8, 1);
 	Ref<StyleBoxFlat> button_hover = _agent_stylebox(Color(0.176f, 0.188f, 0.208f),
-			Color(kAgentAccent.r, kAgentAccent.g, kAgentAccent.b, 0.55f), 6, 8, 1);
-	Ref<StyleBoxFlat> button_pressed = _agent_stylebox(kPanelRaised, kAgentAccent, 6, 8, 1);
-	Ref<StyleBoxFlat> button_disabled = _agent_stylebox(Color(0.111f, 0.118f, 0.129f), Color(0.145f, 0.153f, 0.169f), 6, 8, 1);
-	Ref<StyleBoxFlat> button_focus = _agent_stylebox(kTransparent, kAgentAccent, 6, 8, 1);
+			Color(kAgentAccent.r, kAgentAccent.g, kAgentAccent.b, 0.55f), 10, 8, 1);
+	Ref<StyleBoxFlat> button_pressed = _agent_stylebox(kPanelRaised, kAgentAccent, 10, 8, 1);
+	Ref<StyleBoxFlat> button_disabled = _agent_stylebox(Color(0.111f, 0.118f, 0.129f), Color(0.145f, 0.153f, 0.169f), 10, 8, 1);
+	Ref<StyleBoxFlat> button_focus = _agent_stylebox(kTransparent, kAgentAccent, 10, 8, 1);
 	theme->set_stylebox("normal", "Button", button_normal);
 	theme->set_stylebox("hover", "Button", button_hover);
 	theme->set_stylebox("pressed", "Button", button_pressed);
@@ -1469,9 +1478,9 @@ Ref<Theme> _make_agent_theme(const String &p_style_id) {
 	theme->set_color("font_disabled_color", "Button", kAgentMuted);
 	theme->set_font_size("font_size", "Button", 15);
 
-	Ref<StyleBoxFlat> input_normal = _agent_stylebox(kAgentPanel2, kAgentBorder, 6, 9, 1);
+	Ref<StyleBoxFlat> input_normal = _agent_stylebox(kAgentPanel2, kAgentBorder, 10, 9, 1);
 	Ref<StyleBoxFlat> input_focus = _agent_stylebox(kPanelRaised,
-			Color(kAgentAccent.r, kAgentAccent.g, kAgentAccent.b, 0.7f), 6, 9, 1);
+			Color(kAgentAccent.r, kAgentAccent.g, kAgentAccent.b, 0.7f), 10, 9, 1);
 	theme->set_stylebox("normal", "LineEdit", input_normal);
 	theme->set_stylebox("focus", "LineEdit", input_focus);
 	theme->set_stylebox("read_only", "LineEdit", input_normal);
@@ -1487,7 +1496,7 @@ Ref<Theme> _make_agent_theme(const String &p_style_id) {
 	theme->set_color("caret_color", "TextEdit", kAgentAccent);
 	theme->set_font_size("font_size", "TextEdit", 15);
 
-	theme->set_stylebox("panel", "PanelContainer", _agent_stylebox(kAgentPanel, kAgentBorder, 8, 10, 1));
+	theme->set_stylebox("panel", "PanelContainer", _agent_stylebox(kAgentPanel, kAgentBorder, 12, 10, 1));
 
 	Ref<StyleBoxFlat> tab_panel = _agent_stylebox(kAgentBg, kAgentBorder, 0, 0, 1);
 	tab_panel->set_border_width(SIDE_TOP, 0);
@@ -1509,17 +1518,17 @@ Ref<Theme> _make_agent_theme(const String &p_style_id) {
 	theme->set_color("font_hovered_color", "TabContainer", kAgentText);
 	theme->set_font_size("font_size", "TabContainer", 15);
 
-	theme->set_stylebox("panel", "ItemList", _agent_stylebox(kAgentPanel, kAgentBorder, 8, 6, 1));
-	theme->set_stylebox("selected", "ItemList", _agent_stylebox(kAgentPanel2, kAgentAccent, 6, 6, 1));
-	theme->set_stylebox("selected_focus", "ItemList", _agent_stylebox(kAgentPanel2, kAgentAccent, 6, 6, 1));
-	theme->set_stylebox("hovered", "ItemList", _agent_stylebox(Color(0.164f, 0.176f, 0.196f), kAgentBorder, 6, 6, 1));
+	theme->set_stylebox("panel", "ItemList", _agent_stylebox(kAgentPanel, kAgentBorder, 12, 6, 1));
+	theme->set_stylebox("selected", "ItemList", _agent_stylebox(kAgentPanel2, kAgentAccent, 8, 6, 1));
+	theme->set_stylebox("selected_focus", "ItemList", _agent_stylebox(kAgentPanel2, kAgentAccent, 8, 6, 1));
+	theme->set_stylebox("hovered", "ItemList", _agent_stylebox(Color(0.164f, 0.176f, 0.196f), kAgentBorder, 8, 6, 1));
 	theme->set_color("font_color", "ItemList", kAgentText);
 	theme->set_color("font_selected_color", "ItemList", kWhite);
 	theme->set_font_size("font_size", "ItemList", 15);
 
 	theme->set_color("default_color", "RichTextLabel", kAgentText);
 	theme->set_font_size("normal_font_size", "RichTextLabel", 15);
-	theme->set_stylebox("normal", "RichTextLabel", _agent_stylebox(kAgentBg, kAgentBorder, 8, 8, 1));
+	theme->set_stylebox("normal", "RichTextLabel", _agent_stylebox(kAgentBg, kAgentBorder, 12, 8, 1));
 
 	theme->set_color("font_color", "CheckBox", kAgentText);
 	theme->set_color("font_disabled_color", "CheckBox", kAgentMuted);
@@ -1527,8 +1536,8 @@ Ref<Theme> _make_agent_theme(const String &p_style_id) {
 	theme->set_constant("separation", "HSeparator", 1);
 
 	theme->set_color("title_color", "Window", kAgentText);
-	theme->set_stylebox("panel", "PopupPanel", _agent_stylebox(kAgentPanel, kAgentBorder, 10, 8, 1));
-	theme->set_stylebox("panel", "AcceptDialog", _agent_stylebox(kAgentPanel, kAgentBorder, 10, 10, 1));
+	theme->set_stylebox("panel", "PopupPanel", _agent_stylebox(kAgentPanel, kAgentBorder, 14, 8, 1));
+	theme->set_stylebox("panel", "AcceptDialog", _agent_stylebox(kAgentPanel, kAgentBorder, 14, 10, 1));
 	theme->set_color("font_color", "AcceptDialog", kAgentText);
 
 	const String style_id = p_style_id.is_empty() ? EditorAtmosphere::current_style() :
