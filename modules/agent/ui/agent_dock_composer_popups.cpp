@@ -695,6 +695,14 @@ void AgentDock::_rebuild_chat_jobs_rows() {
 	if (chat_jobs_rows == nullptr) {
 		return;
 	}
+	// Polled once per refresh tick: skip the rebuild when neither the backlog
+	// nor the locale changed.
+	const String rows_sig = JSON::stringify(chat_jobs_items) + "|" + String(TranslationServer::get_singleton()->get_locale());
+	if (String(chat_jobs_rows->get_meta("jobs_rows_sig", String())) == rows_sig &&
+			(chat_jobs_rows->get_child_count() > 0 || chat_jobs_items.is_empty())) {
+		return;
+	}
+	chat_jobs_rows->set_meta("jobs_rows_sig", rows_sig);
 	while (chat_jobs_rows->get_child_count() > 0) {
 		Node *child = chat_jobs_rows->get_child(0);
 		chat_jobs_rows->remove_child(child);
