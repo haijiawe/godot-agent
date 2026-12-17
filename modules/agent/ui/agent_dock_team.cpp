@@ -331,13 +331,13 @@ void AgentDock::_render_agents_roster(AgentHost *p_host) {
 					title->set_text(p_spec.label);
 					title->set_clip_text(true);
 					title->set_text_overrun_behavior(TextServer::OVERRUN_TRIM_ELLIPSIS);
-					title->add_theme_font_size_override("font_size", 15);
+					title->set_theme_type_variation(ui_theme_variants::font_size_variation(15));
 					box->add_child(title);
 					Label *subtitle = memnew(Label);
 					subtitle->set_name(kRoleStatus);
 					subtitle->set_clip_text(true);
 					subtitle->set_text_overrun_behavior(TextServer::OVERRUN_TRIM_ELLIPSIS);
-					subtitle->add_theme_font_size_override("font_size", 12);
+					subtitle->set_theme_type_variation(ui_theme_variants::font_size_variation(12));
 					box->add_child(subtitle);
 					Label *note = memnew(Label);
 					note->set_name(kRoleTask);
@@ -558,7 +558,7 @@ void AgentDock::_render_agents_roster(AgentHost *p_host) {
 
 			Label *dot = memnew(Label);
 			dot->set_text(String::utf8("●"));
-			dot->add_theme_font_size_override("font_size", 12);
+			dot->set_theme_type_variation(ui_theme_variants::font_size_variation(12));
 			dot->add_theme_color_override("font_color", status_color);
 			row->add_child(dot);
 
@@ -573,7 +573,7 @@ void AgentDock::_render_agents_roster(AgentHost *p_host) {
 			Label *state_label = memnew(Label);
 			state_label->set_text(status_text);
 			state_label->set_custom_minimum_size(Size2(80, 0));
-			state_label->add_theme_font_size_override("font_size", 12);
+			state_label->set_theme_type_variation(ui_theme_variants::font_size_variation(12));
 			state_label->add_theme_color_override("font_color", status_color);
 			row->add_child(state_label);
 

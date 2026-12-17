@@ -1391,7 +1391,7 @@ void AgentDock::_refresh_mcp_page() {
 		Label *row = memnew(Label);
 		row->set_name(kMcpServerRow);
 		row->set_autowrap_mode(TextServer::AUTOWRAP_WORD_SMART);
-		row->add_theme_font_size_override("font_size", 14);
+		row->set_theme_type_variation(ui_theme_variants::font_size_variation(14));
 		if (is_running && error.is_empty()) {
 			row->set_text(vformat(TTR("%s · %s · %d tool(s) · running"), server_name, transport, tools));
 			row->add_theme_color_override("font_color", kAgentText);

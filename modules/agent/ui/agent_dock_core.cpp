@@ -1,6 +1,7 @@
 #include "ui/agent_dock.h"
 #include "ui/ui_names.h"
 #include "ui/ui_detail.h"
+#include "ui/ui_theme_variants.h"
 #include "ui/ui_tokens.h"
 #include "ui/agent_composer_input.h"
 #include "ui/agent_dock_resize_handle.h"
@@ -782,7 +783,7 @@ void AgentDock::_ensure_region_labels_overlay() {
 		badge->set_mouse_filter(Control::MOUSE_FILTER_IGNORE);
 		badge->set_text_overrun_behavior(TextServer::OVERRUN_TRIM_ELLIPSIS);
 		badge->set_vertical_alignment(VERTICAL_ALIGNMENT_CENTER);
-		badge->add_theme_font_size_override("font_size", 12);
+		badge->set_theme_type_variation(ui_theme_variants::font_size_variation(12));
 		badge->add_theme_color_override("font_color", Color(tint.r, tint.g, tint.b, 0.98f).lerp(kWhite, 0.55f));
 		overlay->add_child(badge);
 		region_label_badges.push_back(badge);

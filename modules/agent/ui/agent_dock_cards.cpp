@@ -193,7 +193,7 @@ void AgentDock::_render_tool_group(const Array &p_cards, int p_start, int p_coun
 	group_title->set_text(mark + phrase);
 	group_title->set_h_size_flags(Control::SIZE_EXPAND_FILL);
 	group_title->set_tooltip_text(TTR("Consecutive tool calls; click any row to see arguments and results"));
-	group_title->add_theme_font_size_override("font_size", 14);
+	group_title->set_theme_type_variation(ui_theme_variants::font_size_variation(14));
 	group_title->add_theme_color_override("font_color", group_accent);
 	head->add_child(group_title);
 
@@ -231,7 +231,7 @@ void AgentDock::_render_tool_group(const Array &p_cards, int p_start, int p_coun
 			: pending > 0 ? "Running"
 			: write_count > 0 ? vformat("%d writes", write_count)
 			: "Read-only");
-	summary->add_theme_font_size_override("font_size", 12);
+	summary->set_theme_type_variation(ui_theme_variants::font_size_variation(12));
 	summary->add_theme_color_override("font_color",
 			failed > 0 ? kAgentRed : pending > 0 ? kAgentAmber : kAgentMuted);
 	head->add_child(summary);
@@ -245,7 +245,7 @@ void AgentDock::_render_tool_group(const Array &p_cards, int p_start, int p_coun
 		retry->set_flat(true);
 		retry->set_focus_mode(Control::FOCUS_ALL);
 		retry->set_tooltip_text(TTR("Keep the successful calls and re-run only the failed ones"));
-		retry->add_theme_font_size_override("font_size", 12);
+		retry->set_theme_type_variation(ui_theme_variants::font_size_variation(12));
 		retry->add_theme_color_override("font_color", kAgentRed);
 		retry->add_theme_color_override("font_hover_color", kAgentText);
 		retry->connect("pressed", callable_mp(this, &AgentDock::_retry_failed_steps));
@@ -383,7 +383,7 @@ void AgentDock::_render_tool_group(const Array &p_cards, int p_start, int p_coun
 			line += String::utf8("  ·  ") + _shorten(row_detail, 60);
 		}
 		row_button->set_text(line + (row_open ? String::utf8("  ▴") : String::utf8("  ▾")));
-		row_button->add_theme_font_size_override("font_size", 14);
+		row_button->set_theme_type_variation(ui_theme_variants::font_size_variation(14));
 		row_button->add_theme_color_override("font_color",
 				status == "failed" || status == "rejected" || status == "expired"
 						? Color(1.0f, 0.62f, 0.62f)
@@ -1369,7 +1369,7 @@ void AgentDock::_render_cards(const Array &p_cards) {
 
 			Label *queued_mark = memnew(Label);
 			queued_mark->set_text(String::utf8("◷"));
-			queued_mark->add_theme_font_size_override("font_size", 12);
+			queued_mark->set_theme_type_variation(ui_theme_variants::font_size_variation(12));
 			queued_mark->add_theme_color_override("font_color", kAgentAmber);
 			queued_box->add_child(queued_mark);
 
@@ -1452,7 +1452,7 @@ void AgentDock::_render_cards(const Array &p_cards) {
 
 			Label *artifact_mark = memnew(Label);
 			artifact_mark->set_text(String::utf8("◆"));
-			artifact_mark->add_theme_font_size_override("font_size", 12);
+			artifact_mark->set_theme_type_variation(ui_theme_variants::font_size_variation(12));
 			artifact_mark->add_theme_color_override("font_color", Color(kAgentAccent.r, kAgentAccent.g, kAgentAccent.b, 0.92f));
 			artifact_mark->set_mouse_filter(Control::MOUSE_FILTER_IGNORE);
 			artifact_head->add_child(artifact_mark);
@@ -1475,7 +1475,7 @@ void AgentDock::_render_cards(const Array &p_cards) {
 			artifact_summary->set_text(String(card.get("summary", "")));
 			artifact_summary->set_horizontal_alignment(HORIZONTAL_ALIGNMENT_RIGHT);
 			artifact_summary->set_clip_text(true);
-			artifact_summary->add_theme_font_size_override("font_size", 12);
+			artifact_summary->set_theme_type_variation(ui_theme_variants::font_size_variation(12));
 			artifact_summary->add_theme_color_override("font_color", Color(kAgentAccent.r, kAgentAccent.g, kAgentAccent.b, 0.94f));
 			artifact_summary_badge->add_child(artifact_summary);
 			artifact_head->add_child(artifact_summary_badge);
@@ -1507,7 +1507,7 @@ void AgentDock::_render_cards(const Array &p_cards) {
 				path_label->set_tooltip_text(path);
 				path_label->set_clip_text(true);
 				path_label->set_text_overrun_behavior(TextServer::OVERRUN_TRIM_ELLIPSIS);
-				path_label->add_theme_font_size_override("font_size", 14);
+				path_label->set_theme_type_variation(ui_theme_variants::font_size_variation(14));
 				path_label->add_theme_color_override("font_color", Color(1, 1, 1, 0.90f));
 				file_copy->add_child(path_label);
 
@@ -1517,7 +1517,7 @@ void AgentDock::_render_cards(const Array &p_cards) {
 				dir_label->set_tooltip_text(path.get_base_dir());
 				dir_label->set_clip_text(true);
 				dir_label->set_text_overrun_behavior(TextServer::OVERRUN_TRIM_ELLIPSIS);
-				dir_label->add_theme_font_size_override("font_size", 12);
+				dir_label->set_theme_type_variation(ui_theme_variants::font_size_variation(12));
 				dir_label->add_theme_color_override("font_color", Color(kAgentMuted.r, kAgentMuted.g, kAgentMuted.b, 0.78f));
 				file_copy->add_child(dir_label);
 
@@ -1536,7 +1536,7 @@ void AgentDock::_render_cards(const Array &p_cards) {
 				if (!detail.is_empty()) {
 					Label *detail_label = memnew(Label);
 					detail_label->set_text(detail);
-					detail_label->add_theme_font_size_override("font_size", 12);
+					detail_label->set_theme_type_variation(ui_theme_variants::font_size_variation(12));
 					detail_label->add_theme_color_override("font_color",
 							bool(file.get("staged", false)) ? kAgentAmber : kAgentMuted);
 					file_row->add_child(detail_label);
@@ -1547,7 +1547,7 @@ void AgentDock::_render_cards(const Array &p_cards) {
 				open->set_flat(true);
 				open->set_focus_mode(Control::FOCUS_ALL);
 				open->set_tooltip_text(TTR("Open scenes, scripts, and text files in the editor; preview images in this panel"));
-				open->add_theme_font_size_override("font_size", 12);
+				open->set_theme_type_variation(ui_theme_variants::font_size_variation(12));
 				open->add_theme_color_override("font_color", kInfoBluePaleAlt);
 				open->set_custom_minimum_size(Size2(34, 0));
 				open->connect("pressed", callable_mp(this, &AgentDock::_open_artifact).bind(path));
@@ -1611,7 +1611,7 @@ void AgentDock::_render_cards(const Array &p_cards) {
 			team_summary->set_name(kTeamActivitySummary);
 			team_summary->set_text(String(card.get("summary", "")));
 			team_summary->set_h_size_flags(Control::SIZE_EXPAND_FILL);
-			team_summary->add_theme_font_size_override("font_size", 12);
+			team_summary->set_theme_type_variation(ui_theme_variants::font_size_variation(12));
 			team_summary->add_theme_color_override("font_color",
 					status == "failed" ? kAgentRed : status == "running" ? kAgentAmber : kAgentMuted);
 			team_head->add_child(team_summary);
@@ -1619,7 +1619,7 @@ void AgentDock::_render_cards(const Array &p_cards) {
 			Label *team_marker = memnew(Label);
 			team_marker->set_text(status == "failed" ? TTR("Needs Attention")
 					: status == "running" ? TTR("In Progress") : TTR("Finished"));
-			team_marker->add_theme_font_size_override("font_size", 12);
+			team_marker->set_theme_type_variation(ui_theme_variants::font_size_variation(12));
 			team_marker->add_theme_color_override("font_color",
 					status == "failed" ? kAgentRed : status == "running" ? kAgentAmber : kAgentGreen);
 			team_head->add_child(team_marker);
@@ -1698,7 +1698,7 @@ void AgentDock::_render_cards(const Array &p_cards) {
 
 				Label *team_dot = memnew(Label);
 				team_dot->set_text(String::utf8("●"));
-				team_dot->add_theme_font_size_override("font_size", 10);
+				team_dot->set_theme_type_variation(ui_theme_variants::font_size_variation(10));
 				team_dot->add_theme_color_override("font_color", state_color);
 				team_row->add_child(team_dot);
 
@@ -1715,7 +1715,7 @@ void AgentDock::_render_cards(const Array &p_cards) {
 				team_state->set_name(kTeamActivityState);
 				team_state->set_text(state_text);
 				team_state->set_custom_minimum_size(Size2(74, 0));
-				team_state->add_theme_font_size_override("font_size", 12);
+				team_state->set_theme_type_variation(ui_theme_variants::font_size_variation(12));
 				team_state->add_theme_color_override("font_color", state_color);
 				team_row->add_child(team_state);
 
@@ -1765,7 +1765,7 @@ void AgentDock::_render_cards(const Array &p_cards) {
 
 					Label *detail_state = memnew(Label);
 					detail_state->set_text(state_text);
-					detail_state->add_theme_font_size_override("font_size", 12);
+					detail_state->set_theme_type_variation(ui_theme_variants::font_size_variation(12));
 					detail_state->add_theme_color_override("font_color", state_color);
 					detail_head->add_child(detail_state);
 
@@ -1809,7 +1809,7 @@ void AgentDock::_render_cards(const Array &p_cards) {
 					result_text->set_text(_shorten(result, 1600));
 					result_text->set_autowrap_mode(TextServer::AUTOWRAP_WORD_SMART);
 					result_text->set_h_size_flags(Control::SIZE_EXPAND_FILL);
-					result_text->add_theme_font_size_override("font_size", 13);
+					result_text->set_theme_type_variation(ui_theme_variants::font_size_variation(13));
 					result_text->add_theme_color_override("font_color",
 							member_status == "failed" || member_status == "timeout" ? kFailRedPale : kAgentText);
 					detail_box->add_child(result_text);
@@ -1876,7 +1876,7 @@ void AgentDock::_render_cards(const Array &p_cards) {
 							Label *tool_dot = memnew(Label);
 							tool_dot->set_name(kTeamMemberToolState);
 							tool_dot->set_text(String::utf8("●"));
-							tool_dot->add_theme_font_size_override("font_size", 9);
+							tool_dot->set_theme_type_variation(ui_theme_variants::font_size_variation(9));
 							tool_dot->add_theme_color_override("font_color", tool_ok ? kOkGreen : kAgentRed);
 							tool_row->add_child(tool_dot);
 
@@ -1886,7 +1886,7 @@ void AgentDock::_render_cards(const Array &p_cards) {
 							tool_label->set_h_size_flags(Control::SIZE_EXPAND_FILL);
 							tool_label->set_clip_text(true);
 							tool_label->set_text_overrun_behavior(TextServer::OVERRUN_TRIM_ELLIPSIS);
-							tool_label->add_theme_font_size_override("font_size", 12);
+							tool_label->set_theme_type_variation(ui_theme_variants::font_size_variation(12));
 							tool_label->add_theme_color_override("font_color", tool_ok ? kAgentText : kFailRedPale);
 							tool_row->add_child(tool_label);
 
@@ -1906,7 +1906,7 @@ void AgentDock::_render_cards(const Array &p_cards) {
 						error_label->set_name(kTeamMemberError);
 						error_label->set_text(TTR("Error: ") + _shorten(error, 600));
 						error_label->set_autowrap_mode(TextServer::AUTOWRAP_WORD_SMART);
-						error_label->add_theme_font_size_override("font_size", 12);
+						error_label->set_theme_type_variation(ui_theme_variants::font_size_variation(12));
 						error_label->add_theme_color_override("font_color", kAgentRed);
 						detail_box->add_child(error_label);
 					}
@@ -1931,7 +1931,7 @@ void AgentDock::_render_cards(const Array &p_cards) {
 
 			Label *retry_dot = memnew(Label);
 			retry_dot->set_text(String::utf8("↻"));
-			retry_dot->add_theme_font_size_override("font_size", 13);
+			retry_dot->set_theme_type_variation(ui_theme_variants::font_size_variation(13));
 			retry_dot->add_theme_color_override("font_color", kWarnAmberBright);
 			retry_row->add_child(retry_dot);
 
@@ -1967,7 +1967,7 @@ void AgentDock::_render_cards(const Array &p_cards) {
 			Label *err_title = memnew(Label);
 			err_title->set_name("ErrorTitle" + itos(i));
 			err_title->set_text(TTR("Turn failed"));
-			err_title->add_theme_font_size_override("font_size", 13);
+			err_title->set_theme_type_variation(ui_theme_variants::font_size_variation(13));
 			err_title->add_theme_color_override("font_color", kAgentRed);
 			err_box->add_child(err_title);
 
@@ -1982,7 +1982,7 @@ void AgentDock::_render_cards(const Array &p_cards) {
 			err_retry->set_name("ErrorRetry" + itos(i));
 			err_retry->set_text(TTR("Retry"));
 			err_retry->set_h_size_flags(Control::SIZE_SHRINK_BEGIN);
-			err_retry->add_theme_font_size_override("font_size", 12);
+			err_retry->set_theme_type_variation(ui_theme_variants::font_size_variation(12));
 			err_retry->connect("pressed", callable_mp(this, &AgentDock::_retry_last_turn));
 			err_box->add_child(err_retry);
 			continue;
@@ -2083,7 +2083,7 @@ void AgentDock::_render_cards(const Array &p_cards) {
 			}
 			think_body->set_autowrap_mode(TextServer::AUTOWRAP_WORD_SMART);
 			think_body->set_visible(think_open);
-			think_body->add_theme_font_size_override("font_size", 13);
+			think_body->set_theme_type_variation(ui_theme_variants::font_size_variation(13));
 			think_body->add_theme_color_override("font_color", kAgentMuted);
 			// Indent the deliberation under the toggle so the 2px rail reads as
 			// the note's spine instead of a line running through the text.
@@ -2206,7 +2206,7 @@ void AgentDock::_render_cards(const Array &p_cards) {
 		if (kind == "plan") {
 			Label *plan_dot = memnew(Label);
 			plan_dot->set_text(String::utf8("●"));
-			plan_dot->add_theme_font_size_override("font_size", 12);
+			plan_dot->set_theme_type_variation(ui_theme_variants::font_size_variation(12));
 			plan_dot->add_theme_color_override("font_color", _task_state_color(status));
 			head->add_child(plan_dot);
 			head->move_child(plan_dot, 0);
@@ -2228,7 +2228,7 @@ void AgentDock::_render_cards(const Array &p_cards) {
 			avatar_text->set_text("AI");
 			avatar_text->set_horizontal_alignment(HORIZONTAL_ALIGNMENT_CENTER);
 			avatar_text->set_vertical_alignment(VERTICAL_ALIGNMENT_CENTER);
-			avatar_text->add_theme_font_size_override("font_size", 11);
+			avatar_text->set_theme_type_variation(ui_theme_variants::font_size_variation(11));
 			avatar_text->add_theme_color_override("font_color", Color(0.86f, 0.94f, 1.0f));
 			avatar->add_child(avatar_text);
 			head->add_child(avatar);
@@ -2267,7 +2267,7 @@ void AgentDock::_render_cards(const Array &p_cards) {
 
 		Label *status_tag = memnew(Label);
 		status_tag->set_text(_status_label(status));
-		status_tag->add_theme_font_size_override("font_size", 13);
+		status_tag->set_theme_type_variation(ui_theme_variants::font_size_variation(13));
 		status_tag->set_modulate(_task_state_color(status));
 		status_tag->set_visible(!is_user_message && !is_assistant_message &&
 				!(kind == "tool" && (status == "ok" || status == "done")));
@@ -2299,7 +2299,7 @@ void AgentDock::_render_cards(const Array &p_cards) {
 				Label *live_tag = memnew(Label);
 				live_tag->set_name("CardStreamingTag" + itos(i));
 				live_tag->set_text(TTR("Streaming"));
-				live_tag->add_theme_font_size_override("font_size", 12);
+				live_tag->set_theme_type_variation(ui_theme_variants::font_size_variation(12));
 				live_tag->add_theme_color_override("font_color", kAgentAccent);
 				live_tag->set_vertical_alignment(VERTICAL_ALIGNMENT_CENTER);
 				head->add_child(live_tag);
@@ -2487,7 +2487,7 @@ void AgentDock::_render_cards(const Array &p_cards) {
 					Label *summary_label = memnew(Label);
 					summary_label->set_text(_shorten(summary, 140));
 					summary_label->set_autowrap_mode(TextServer::AUTOWRAP_WORD_SMART);
-					summary_label->add_theme_font_size_override("font_size", 14);
+					summary_label->set_theme_type_variation(ui_theme_variants::font_size_variation(14));
 					summary_label->set_modulate(Color(1, 1, 1, 0.68f));
 					inner->add_child(summary_label);
 				}
@@ -2545,7 +2545,7 @@ void AgentDock::_render_cards(const Array &p_cards) {
 					content_label->set_name("CardText" + itos(i));
 					content_label->set_text(_shorten(body, expanded ? 6000 : 1800));
 					content_label->set_autowrap_mode(TextServer::AUTOWRAP_WORD_SMART);
-					content_label->add_theme_font_size_override("font_size", 14);
+					content_label->set_theme_type_variation(ui_theme_variants::font_size_variation(14));
 					content_label->set_modulate(Color(1, 1, 1, 0.84f));
 					inner->add_child(content_label);
 				}
@@ -2557,7 +2557,7 @@ void AgentDock::_render_cards(const Array &p_cards) {
 			Label *stopped = memnew(Label);
 			stopped->set_name("CardStopped" + itos(i));
 			stopped->set_text(TTR("Stopped by you; this answer is partial"));
-			stopped->add_theme_font_size_override("font_size", 12);
+			stopped->set_theme_type_variation(ui_theme_variants::font_size_variation(12));
 			stopped->add_theme_color_override("font_color", kAgentAmber);
 			inner->add_child(stopped);
 		}
@@ -2587,7 +2587,7 @@ void AgentDock::_render_cards(const Array &p_cards) {
 					button->set_text(p_text);
 					button->set_focus_mode(Control::FOCUS_ALL);
 					button->set_tooltip_text(p_tooltip);
-					button->add_theme_font_size_override("font_size", 12);
+					button->set_theme_type_variation(ui_theme_variants::font_size_variation(12));
 					button->add_theme_color_override("font_color", p_color);
 					button->add_theme_color_override("font_hover_color", kAgentText);
 					button->add_theme_color_override("font_pressed_color", kAgentText);

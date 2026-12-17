@@ -1,6 +1,7 @@
 #include "ui/agent_dock.h"
 #include "ui/ui_names.h"
 #include "ui/ui_detail.h"
+#include "ui/ui_theme_variants.h"
 #include "ui/agent_composer_input.h"
 #include "ui/agent_dock_resize_handle.h"
 #include "ui/agent_atmosphere_control.h"
@@ -798,7 +799,7 @@ void AgentDock::_rebuild_composer_attachments() {
 		title_label->set_text(String(item.get("title", TTR("Dropped data"))));
 		title_label->set_clip_text(true);
 		title_label->set_text_overrun_behavior(TextServer::OVERRUN_TRIM_ELLIPSIS);
-		title_label->add_theme_font_size_override("font_size", 14);
+		title_label->set_theme_type_variation(ui_theme_variants::font_size_variation(14));
 		title_label->add_theme_color_override("font_color", kAgentText);
 		texts->add_child(title_label);
 
@@ -807,7 +808,7 @@ void AgentDock::_rebuild_composer_attachments() {
 		subtitle_label->set_text(has_rejected ? attachment_note : String(item.get("subtitle", "")));
 		subtitle_label->set_clip_text(true);
 		subtitle_label->set_text_overrun_behavior(TextServer::OVERRUN_TRIM_ELLIPSIS);
-		subtitle_label->add_theme_font_size_override("font_size", 12);
+		subtitle_label->set_theme_type_variation(ui_theme_variants::font_size_variation(12));
 		subtitle_label->add_theme_color_override("font_color", has_rejected ? kAgentAmber : kAgentMuted);
 		texts->add_child(subtitle_label);
 
@@ -817,7 +818,7 @@ void AgentDock::_rebuild_composer_attachments() {
 		remove->set_flat(true);
 		remove->set_tooltip_text(TTR("Remove attachment"));
 		remove->set_focus_mode(Control::FOCUS_ALL);
-		remove->add_theme_font_size_override("font_size", 15);
+		remove->set_theme_type_variation(ui_theme_variants::font_size_variation(15));
 		remove->connect("pressed", callable_mp(this, &AgentDock::_remove_composer_attachment).bind(i));
 		row->add_child(remove);
 	}

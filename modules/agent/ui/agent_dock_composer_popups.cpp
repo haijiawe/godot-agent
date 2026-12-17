@@ -314,7 +314,7 @@ void AgentDock::_rebuild_chat_model_menu() {
 				blocked->set_name("ChatModelGroupBlocked" + itos(i));
 				blocked->set_text(String(route.get("reason", TTR("This provider is not routable."))));
 				blocked->set_autowrap_mode(TextServer::AUTOWRAP_WORD_SMART);
-				blocked->add_theme_font_size_override("font_size", 12);
+				blocked->set_theme_type_variation(ui_theme_variants::font_size_variation(12));
 				blocked->add_theme_color_override("font_color", kWarnAmberLight);
 				chat_model_group_list->add_child(blocked);
 			}
@@ -538,7 +538,7 @@ void AgentDock::_rebuild_chat_model_effort_menu() {
 		check->set_horizontal_alignment(HORIZONTAL_ALIGNMENT_CENTER);
 		check->set_vertical_alignment(VERTICAL_ALIGNMENT_CENTER);
 		check->set_mouse_filter(Control::MOUSE_FILTER_IGNORE);
-		check->add_theme_font_size_override("font_size", 14);
+		check->set_theme_type_variation(ui_theme_variants::font_size_variation(14));
 		check->add_theme_color_override("font_color", kInfoBlueSoft);
 		line->add_child(check);
 
@@ -729,7 +729,7 @@ void AgentDock::_rebuild_chat_jobs_rows() {
 		Label *dot = memnew(Label);
 		dot->set_text(String::utf8("●"));
 		dot->set_custom_minimum_size(Size2(10, 0));
-		dot->add_theme_font_size_override("font_size", 12);
+		dot->set_theme_type_variation(ui_theme_variants::font_size_variation(12));
 		dot->add_theme_color_override("font_color",
 				String(item.get("group", "running")) == "queued"
 						? kInfoBlue

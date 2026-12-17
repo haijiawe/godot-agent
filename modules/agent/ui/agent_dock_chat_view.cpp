@@ -242,7 +242,7 @@ void AgentDock::_render_chat_list(AgentHost *p_host) {
 					row->set_clip_text(false);
 					row->set_focus_mode(Control::FOCUS_ALL);
 					row->set_custom_minimum_size(Size2(0, 44));
-					row->add_theme_font_size_override("font_size", 13);
+					row->set_theme_type_variation(ui_theme_variants::font_size_variation(13));
 					row->connect("pressed", callable_mp(this, &AgentDock::_select_chat_by_id).bind(p_row.chat_id));
 					return row;
 				},

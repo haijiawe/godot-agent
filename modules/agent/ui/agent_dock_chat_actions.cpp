@@ -1098,7 +1098,7 @@ void AgentDock::_update_review_file_bar() {
 		chip->set_flat(true);
 		chip->set_focus_mode(Control::FOCUS_ALL);
 		chip->set_tooltip_text(review_files->get_item_tooltip(i));
-		chip->add_theme_font_size_override("font_size", 12);
+		chip->set_theme_type_variation(ui_theme_variants::font_size_variation(12));
 		chip->connect("pressed", callable_mp(this, &AgentDock::_select_review_file).bind(i));
 		review_file_bar->add_child(chip);
 	}

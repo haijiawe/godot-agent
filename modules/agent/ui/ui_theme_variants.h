@@ -19,5 +19,10 @@ inline StringName role_font_variation(bool p_muted, int p_size) {
 	return StringName(String(p_muted ? "AgentMuted" : "AgentBody") + itos(p_size));
 }
 
+// Font-size-only variation ("AgentSize12"), for nodes that only overrode font_size.
+inline StringName font_size_variation(int p_size) {
+	return StringName(String("AgentSize") + itos(p_size));
+}
+
 } // namespace ui_theme_variants
 } // namespace agent

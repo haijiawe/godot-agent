@@ -1329,7 +1329,7 @@ PanelContainer *_make_page_header(const String &p_title, const String &p_subtitl
 	Label *title = memnew(Label);
 	title->set_name("PageTitle_" + p_key);
 	title->set_text(p_title);
-	title->add_theme_font_size_override("font_size", 17);
+	title->set_theme_type_variation(ui_theme_variants::font_size_variation(17));
 	title->add_theme_color_override("font_color", kAgentText);
 	box->add_child(title);
 
@@ -1379,7 +1379,7 @@ PanelContainer *_make_context_chip(const String &p_caption, const String &p_chip
 	Label *caption = memnew(Label);
 	caption->set_name(p_chip_name + "Caption");
 	caption->set_text(p_caption);
-	caption->add_theme_font_size_override("font_size", 12);
+	caption->set_theme_type_variation(ui_theme_variants::font_size_variation(12));
 	caption->add_theme_color_override("font_color",
 			Color(p_accent.r, p_accent.g, p_accent.b, 0.92f));
 	row->add_child(caption);
@@ -1422,6 +1422,11 @@ Ref<Theme> _make_agent_theme(const String &p_style_id) {
 		theme->set_type_variation(body_name, "Control");
 		theme->set_color("font_color", body_name, kAgentText);
 		theme->set_font_size("font_size", body_name, size);
+	}
+	for (int size = 8; size <= 30; size++) {
+		const String size_name = String(ui_theme_variants::font_size_variation(size));
+		theme->set_type_variation(size_name, "Control");
+		theme->set_font_size("font_size", size_name, size);
 	}
 
 	Ref<StyleBoxFlat> button_normal = _agent_stylebox(kAgentPanel2, kAgentBorder, 6, 8, 1);

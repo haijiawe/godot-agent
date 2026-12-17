@@ -564,7 +564,7 @@ void AgentDock::_update_workbench_surface(AgentHost *p_host, const Dictionary &p
 				Label *state = memnew(Label);
 				state->set_name(vformat("WorkbenchMemberState%d", i + 1));
 				state->set_text(_status_label(status));
-				state->add_theme_font_size_override("font_size", 12);
+				state->set_theme_type_variation(ui_theme_variants::font_size_variation(12));
 				state->add_theme_color_override("font_color", _task_state_color(status));
 				member_head->add_child(state);
 				Button *detail = memnew(Button);
@@ -584,7 +584,7 @@ void AgentDock::_update_workbench_surface(AgentHost *p_host, const Dictionary &p
 					pause->set_flat(true);
 					pause->set_focus_mode(Control::FOCUS_ALL);
 					pause->set_tooltip_text(TTR("Pause after the current step without losing the chat or step progress"));
-					pause->add_theme_font_size_override("font_size", 12);
+					pause->set_theme_type_variation(ui_theme_variants::font_size_variation(12));
 					pause->add_theme_color_override("font_color", kWarnAmberDeep);
 					pause->connect("pressed", callable_mp(this, &AgentDock::_pause_workbench_member)
 							.bind(String(member.get("child_id", ""))));
@@ -596,7 +596,7 @@ void AgentDock::_update_workbench_surface(AgentHost *p_host, const Dictionary &p
 					resume->set_flat(true);
 					resume->set_focus_mode(Control::FOCUS_ALL);
 					resume->set_tooltip_text(TTR("Resume from the paused step"));
-					resume->add_theme_font_size_override("font_size", 12);
+					resume->set_theme_type_variation(ui_theme_variants::font_size_variation(12));
 					resume->add_theme_color_override("font_color", kAgentAccent);
 					resume->connect("pressed", callable_mp(this, &AgentDock::_resume_workbench_member)
 							.bind(String(member.get("child_id", ""))));
@@ -609,7 +609,7 @@ void AgentDock::_update_workbench_surface(AgentHost *p_host, const Dictionary &p
 					stop->set_flat(true);
 					stop->set_focus_mode(Control::FOCUS_ALL);
 					stop->set_tooltip_text(TTR("Stop this member's current task"));
-					stop->add_theme_font_size_override("font_size", 12);
+					stop->set_theme_type_variation(ui_theme_variants::font_size_variation(12));
 					stop->add_theme_color_override("font_color", kFailRed);
 					stop->connect("pressed", callable_mp(this, &AgentDock::_stop_workbench_member).bind(String(member.get("child_id", ""))));
 					member_head->add_child(stop);
