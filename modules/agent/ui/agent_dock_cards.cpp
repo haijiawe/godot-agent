@@ -1037,12 +1037,7 @@ void AgentDock::_render_cards(const Array &p_cards) {
 		}
 	}
 	const bool keep_following = chat_follow_bottom;
-	while (chat_cards->get_child_count() > 0) {
-		Node *child = chat_cards->get_child(0);
-		chat_cards->remove_child(child);
-		child->queue_free();
-	}
-	artifact_receipt_card = nullptr;
+	// Children are trimmed later, once the reusable leading prefix is known.
 	// dsh ui-deliverables closes the answer with one scannable row of the files
 	// this turn produced, separate from the receipt card. The declaration rides
 	// each tool card (intent + locations), so a read, a delete and a failed call
@@ -1071,7 +1066,6 @@ void AgentDock::_render_cards(const Array &p_cards) {
 	// Transcripts written before the declaration existed carry no intent or
 	// locations. Rebuilding a receipt from the artifact card keeps those turns
 	// readable instead of dropping the only evidence that files were produced.
-	chat_mention_targets.clear();
 	// dsh resolves a mention inside one turn's closing answer against that turn
 	// only, so a token cannot open a file a different turn wrote. A user card
 	// opens the group here.
@@ -1110,6 +1104,27 @@ void AgentDock::_render_cards(const Array &p_cards) {
 		}
 	}
 	Array receipt_paths;
+	// Pre-collected over all cards so the list stays complete when the card that
+	// declared the files is a reused node that is not rebuilt this pass.
+	for (int i = 0; i < p_cards.size(); i++) {
+		if (p_cards[i].get_type() != Variant::DICTIONARY) {
+			continue;
+		}
+		const Dictionary artifact_card = p_cards[i];
+		if (String(artifact_card.get("kind", "")) != "artifacts") {
+			continue;
+		}
+		const Array artifact_files = artifact_card.get("files", Array());
+		for (int f = 0; f < artifact_files.size(); f++) {
+			if (artifact_files[f].get_type() != Variant::DICTIONARY) {
+				continue;
+			}
+			const String artifact_path = String(Dictionary(artifact_files[f]).get("path", ""));
+			if (!artifact_path.is_empty() && !receipt_paths.has(artifact_path)) {
+				receipt_paths.push_back(artifact_path);
+			}
+		}
+	}
 	int render_turn = 0;
 	// dsh folds settled turns: the live turn stays open, older ones sit behind
 	// one summary row unless the view mode is verbose or the reader opened it.
@@ -1185,6 +1200,103 @@ void AgentDock::_render_cards(const Array &p_cards) {
 			last_assistant_card_index = t;
 		}
 	}
+	// ---- Keyed card reuse --------------------------------------------------
+	// Each card index owns the children it emitted last pass. When the leading
+	// cards and the render-wide context (view mode, fold stats, expanded rows,
+	// locale, theme, width) are unchanged, those nodes are kept and only the
+	// changed tail is rebuilt instead of tearing down the whole transcript.
+	const int render_width = (chat_body_scroll != nullptr && chat_body_scroll->get_size().x > 100)
+			? int(chat_body_scroll->get_size().x)
+			: 520;
+	Dictionary tool_activity_dict;
+	{
+		Vector<int> activity_keys;
+		for (const KeyValue<int, bool> &E : turn_tool_activity) {
+			activity_keys.push_back(E.key);
+		}
+		activity_keys.sort();
+		for (int k = 0; k < activity_keys.size(); k++) {
+			tool_activity_dict[activity_keys[k]] = turn_tool_activity[activity_keys[k]];
+		}
+	}
+	Dictionary produced_dict;
+	{
+		Vector<int> produced_keys;
+		for (const KeyValue<int, Array> &E : turn_produced) {
+			produced_keys.push_back(E.key);
+		}
+		produced_keys.sort();
+		for (int k = 0; k < produced_keys.size(); k++) {
+			produced_dict[produced_keys[k]] = turn_produced[produced_keys[k]];
+		}
+	}
+	const String render_global_token = chat_view_mode + "|" + (fold_turns ? "f1" : "f0") + "|" +
+			String(TranslationServer::get_singleton()->get_locale()) + "|" +
+			String(EditorAtmosphere::current_style()) + "|" + itos(ui_theme_id) + "|" + itos(render_width) + "|" +
+			JSON::stringify(expanded_cards) + "|" + JSON::stringify(turn_stats) + "|" +
+			JSON::stringify(tool_activity_dict) + "|" + JSON::stringify(produced_dict) + "|" + itos(max_turn_id);
+	Array current_sigs;
+	current_sigs.resize(p_cards.size());
+	for (int i = 0; i < p_cards.size(); i++) {
+		current_sigs[i] = p_cards[i].get_type() == Variant::DICTIONARY ? JSON::stringify(p_cards[i]) : String();
+	}
+	const Array prev_sigs = chat_cards->get_meta("render_card_sigs", Array());
+	const Array prev_children = chat_cards->get_meta("render_card_children", Array());
+	const Array prev_mentions = chat_cards->get_meta("render_card_mentions", Array());
+	const Array prev_mention_targets = chat_cards->get_meta("render_mention_targets", Array());
+	const String prev_token = String(chat_cards->get_meta("render_global_token", String()));
+	const int prev_extra = int(chat_cards->get_meta("render_extra_children", 0));
+	int reuse_limit = 0;
+	if (prev_token == render_global_token) {
+		int prev_total = prev_extra;
+		for (int i = 0; i < prev_children.size(); i++) {
+			prev_total += int(prev_children[i]);
+		}
+		// Only trust the cached bookkeeping while the tree still matches it
+		// (another path may have cleared or appended to chat_cards).
+		if (prev_total == chat_cards->get_child_count()) {
+			while (reuse_limit < p_cards.size() && reuse_limit < prev_sigs.size() &&
+					reuse_limit < prev_children.size() && reuse_limit < prev_mentions.size() &&
+					String(prev_sigs[reuse_limit]) == String(current_sigs[reuse_limit])) {
+				reuse_limit++;
+			}
+		}
+	}
+	// A contiguous run of tool cards renders as one group, so the reuse
+	// boundary must not fall inside such a run.
+	while (reuse_limit > 0 && reuse_limit < p_cards.size() &&
+			p_cards[reuse_limit].get_type() == Variant::DICTIONARY &&
+			String(Dictionary(p_cards[reuse_limit]).get("kind", "")) == "tool" &&
+			p_cards[reuse_limit - 1].get_type() == Variant::DICTIONARY &&
+			String(Dictionary(p_cards[reuse_limit - 1]).get("kind", "")) == "tool") {
+		reuse_limit--;
+	}
+	int reuse_child_cutoff = 0;
+	int reuse_mention_count = 0;
+	for (int i = 0; i < reuse_limit; i++) {
+		reuse_child_cutoff += int(prev_children[i]);
+		reuse_mention_count += int(prev_mentions[i]);
+	}
+	while (chat_cards->get_child_count() > reuse_child_cutoff) {
+		Node *child = chat_cards->get_child(chat_cards->get_child_count() - 1);
+		chat_cards->remove_child(child);
+		child->queue_free();
+	}
+	artifact_receipt_card = nullptr;
+	chat_mention_targets.clear();
+	if (reuse_limit > 0) {
+		const int kept_mentions = MIN(reuse_mention_count, prev_mention_targets.size());
+		for (int i = 0; i < kept_mentions; i++) {
+			chat_mention_targets.push_back(String(prev_mention_targets[i]));
+		}
+	}
+	Vector<int> card_child_starts;
+	card_child_starts.resize(p_cards.size());
+	card_child_starts.fill(-1);
+	Vector<int> card_mention_starts;
+	card_mention_starts.resize(p_cards.size());
+	card_mention_starts.fill(-1);
+
 	for (int i = 0; i < p_cards.size(); i++) {
 		if (p_cards[i].get_type() != Variant::DICTIONARY) {
 			continue;
@@ -1193,6 +1305,9 @@ void AgentDock::_render_cards(const Array &p_cards) {
 		const int card_turn = int(card.get("turn_id", 0));
 		const String kind = String(card.get("kind", "message"));
 		const String role = String(card.get("role", ""));
+		card_child_starts.write[i] = chat_cards->get_child_count();
+		card_mention_starts.write[i] = chat_mention_targets.size();
+		const bool skip_build = i < reuse_limit;
 		if (fold_turns && card_turn > 0 && card_turn < max_turn_id) {
 			const Dictionary stats = turn_stats.has(card_turn) ? Dictionary(turn_stats[card_turn]) : Dictionary();
 			// dsh keeps failed and stopped turns open: the failure is part of the
@@ -1202,9 +1317,13 @@ void AgentDock::_render_cards(const Array &p_cards) {
 					folded_turn = card_turn;
 					const String turn_key = vformat("turn:%d", card_turn);
 					turn_open = expanded_cards.has(turn_key) && bool(expanded_cards[turn_key]);
-					_add_turn_anchor(card_turn);
+					if (!skip_build) {
+						_add_turn_anchor(card_turn);
+					}
 					anchored_turns[card_turn] = true;
-					_render_turn_row(card_turn, stats, turn_open, i);
+					if (!skip_build) {
+						_render_turn_row(card_turn, stats, turn_open, i);
+					}
 				}
 				// dsh folds the process, not the replies: the stage answers stay
 				// in the transcript so the reader can follow what the run reported
@@ -1215,7 +1334,9 @@ void AgentDock::_render_cards(const Array &p_cards) {
 			}
 		}
 		if (card_turn > 0 && !anchored_turns.has(card_turn)) {
-			_add_turn_anchor(card_turn);
+			if (!skip_build) {
+				_add_turn_anchor(card_turn);
+			}
 			anchored_turns[card_turn] = true;
 		}
 		const String status = String(card.get("status", "info"));
@@ -1226,6 +1347,17 @@ void AgentDock::_render_cards(const Array &p_cards) {
 		const bool collapsed = bool(card.get("collapsed", false));
 		if (kind == "message" && role == "user") {
 			render_turn++;
+		}
+		if (skip_build) {
+			if (kind == "tool") {
+				int skip_group = 1;
+				while (i + skip_group < p_cards.size() && p_cards[i + skip_group].get_type() == Variant::DICTIONARY &&
+						String(Dictionary(p_cards[i + skip_group]).get("kind", "")) == "tool") {
+					skip_group++;
+				}
+				i += skip_group - 1;
+			}
+			continue;
 		}
 		if (kind == "queued") {
 			const int queue_index = int(card.get("queue_index", 0));
@@ -2581,6 +2713,43 @@ void AgentDock::_render_cards(const Array &p_cards) {
 			}
 		}
 	}
+	const int cards_child_end = chat_cards->get_child_count();
+	// Attribute the children and mention targets emitted in this pass back to
+	// each card index so the next pass can keep an unchanged prefix.
+	Array card_children;
+	card_children.resize(p_cards.size());
+	Array card_mentions;
+	card_mentions.resize(p_cards.size());
+	{
+		int prev_processed = -1;
+		int prev_start = 0;
+		int prev_mention_start = 0;
+		for (int i = 0; i < p_cards.size(); i++) {
+			if (card_child_starts[i] < 0) {
+				card_children[i] = 0;
+				card_mentions[i] = 0;
+				continue;
+			}
+			if (prev_processed >= 0) {
+				card_children[prev_processed] = card_child_starts[i] - prev_start;
+				card_mentions[prev_processed] = card_mention_starts[i] - prev_mention_start;
+			}
+			prev_processed = i;
+			prev_start = card_child_starts[i];
+			prev_mention_start = card_mention_starts[i];
+		}
+		if (prev_processed >= 0) {
+			card_children[prev_processed] = cards_child_end - prev_start;
+			card_mentions[prev_processed] = chat_mention_targets.size() - prev_mention_start;
+		}
+	}
+	for (int i = 0; i < reuse_limit && i < p_cards.size(); i++) {
+		card_children[i] = int(prev_children[i]);
+		card_mentions[i] = int(prev_mentions[i]);
+	}
+	if (reuse_limit > 0 && artifact_receipt_card == nullptr) {
+		artifact_receipt_card = Object::cast_to<Control>(chat_cards->find_child(kArtifactReceipt, true, false));
+	}
 	if (produced_paths.is_empty()) {
 		produced_paths = receipt_paths;
 	}
@@ -2647,6 +2816,12 @@ void AgentDock::_render_cards(const Array &p_cards) {
 			chip_row->add_child(more);
 		}
 	}
+	chat_cards->set_meta("render_card_sigs", current_sigs);
+	chat_cards->set_meta("render_card_children", card_children);
+	chat_cards->set_meta("render_card_mentions", card_mentions);
+	chat_cards->set_meta("render_mention_targets", chat_mention_targets.duplicate());
+	chat_cards->set_meta("render_global_token", render_global_token);
+	chat_cards->set_meta("render_extra_children", chat_cards->get_child_count() - cards_child_end);
 	if (chat_body_scroll != nullptr) {
 		if (keep_following) {
 			_scroll_chat_to_bottom(true);
