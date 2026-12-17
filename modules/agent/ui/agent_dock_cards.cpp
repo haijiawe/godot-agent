@@ -2284,9 +2284,7 @@ void AgentDock::_render_cards(const Array &p_cards) {
 			locate->set_theme_type_variation(ui_theme_variants::role_font_variation(true, 13));
 			locate->add_theme_color_override("font_hover_color", kAgentText);
 			locate->add_theme_color_override("font_pressed_color", kAgentText);
-			locate->add_theme_style_override("normal", _agent_stylebox(kTransparent, kAgentBorder, 0, 6, 1));
-			locate->add_theme_style_override("hover", _agent_stylebox(kWashA07, kAgentAccent, 0, 6, 1));
-			locate->add_theme_style_override("pressed", _agent_stylebox(kWashA12, kAgentAccent, 0, 6, 1));
+			_agent_apply_outline_chip_styles(locate, 0, 6);
 			locate->connect("pressed", callable_mp(this, &AgentDock::_locate_card).bind(kind, call_id));
 			head->add_child(locate);
 		}
@@ -2317,9 +2315,7 @@ void AgentDock::_render_cards(const Array &p_cards) {
 			retry->set_theme_type_variation(ui_theme_variants::role_font_variation(true, 12));
 			retry->add_theme_color_override("font_hover_color", kAgentText);
 			retry->add_theme_color_override("font_pressed_color", kAgentText);
-			retry->add_theme_style_override("normal", _agent_stylebox(kTransparent, kTransparent, 6, 4, 0));
-			retry->add_theme_style_override("hover", _agent_stylebox(kWashA06, kTransparent, 6, 4, 0));
-			retry->add_theme_style_override("pressed", _agent_stylebox(kWashA10, kTransparent, 6, 4, 0));
+			_agent_apply_ghost_button_styles(retry);
 			retry->connect("pressed", callable_mp(this, &AgentDock::_retry_last_turn));
 			head->add_child(retry);
 
@@ -2335,9 +2331,7 @@ void AgentDock::_render_cards(const Array &p_cards) {
 			copy->set_theme_type_variation(ui_theme_variants::role_font_variation(true, 12));
 			copy->add_theme_color_override("font_hover_color", kAgentText);
 			copy->add_theme_color_override("font_pressed_color", kAgentText);
-			copy->add_theme_style_override("normal", _agent_stylebox(kTransparent, kTransparent, 6, 4, 0));
-			copy->add_theme_style_override("hover", _agent_stylebox(kWashA06, kTransparent, 6, 4, 0));
-			copy->add_theme_style_override("pressed", _agent_stylebox(kWashA10, kTransparent, 6, 4, 0));
+			_agent_apply_ghost_button_styles(copy);
 			copy->connect("pressed", callable_mp(this, &AgentDock::_copy_card_message).bind(copy, String(card.get("content", ""))));
 			head->add_child(copy);
 		}
@@ -2591,9 +2585,7 @@ void AgentDock::_render_cards(const Array &p_cards) {
 					button->add_theme_color_override("font_color", p_color);
 					button->add_theme_color_override("font_hover_color", kAgentText);
 					button->add_theme_color_override("font_pressed_color", kAgentText);
-					button->add_theme_style_override("normal", _agent_stylebox(kTransparent, kAgentBorder, 5, 6, 1));
-					button->add_theme_style_override("hover", _agent_stylebox(_agent_tinted_surface(kAgentAccent, 0.12f), kAgentAccent, 5, 6, 1));
-					button->add_theme_style_override("pressed", _agent_stylebox(_agent_tinted_surface(kAgentAccent, 0.20f), kAgentAccent, 5, 6, 1));
+					_agent_apply_accent_chip_styles(button);
 					card_actions->add_child(button);
 					return button;
 				};
@@ -2643,9 +2635,7 @@ void AgentDock::_render_cards(const Array &p_cards) {
 				edit->set_theme_type_variation(ui_theme_variants::role_font_variation(true, 12));
 				edit->add_theme_color_override("font_hover_color", kAgentText);
 				edit->add_theme_color_override("font_pressed_color", kAgentText);
-				edit->add_theme_style_override("normal", _agent_stylebox(kTransparent, kTransparent, 6, 4, 0));
-				edit->add_theme_style_override("hover", _agent_stylebox(kWashA06, kTransparent, 6, 4, 0));
-				edit->add_theme_style_override("pressed", _agent_stylebox(kWashA10, kTransparent, 6, 4, 0));
+				_agent_apply_ghost_button_styles(edit);
 				edit->set_h_size_flags(Control::SIZE_SHRINK_END);
 				edit->connect("pressed", callable_mp(this, &AgentDock::_open_edit_message).bind(int(card.get("message_index", -1))));
 				footer->add_child(edit);

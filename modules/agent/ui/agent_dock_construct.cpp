@@ -1927,9 +1927,7 @@ AgentDock::AgentDock() {
 	chat_jump_latest->set_tooltip_text(String::utf8("Scroll the transcript to the newest message"));
 	chat_jump_latest->set_theme_type_variation(ui_theme_variants::role_font_variation(true, 12));
 	chat_jump_latest->add_theme_color_override("font_hover_color", kAgentText);
-	chat_jump_latest->add_theme_style_override("normal", _agent_stylebox(kTransparent, kAgentBorder, 0, 8, 1));
-	chat_jump_latest->add_theme_style_override("hover", _agent_stylebox(kWashA07, kAgentAccent, 0, 8, 1));
-	chat_jump_latest->add_theme_style_override("pressed", _agent_stylebox(kWashA12, kAgentAccent, 0, 8, 1));
+	_agent_apply_outline_chip_styles(chat_jump_latest, 0, 8);
 	chat_jump_latest->connect("pressed", callable_mp(this, &AgentDock::_jump_to_latest));
 	chat_jump_row->add_child(chat_jump_latest);
 

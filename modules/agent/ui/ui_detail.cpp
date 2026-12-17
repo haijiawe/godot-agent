@@ -1064,6 +1064,24 @@ Ref<StyleBoxFlat> _agent_menu_row_style(const Color &p_bg, int p_radius) {
 	return style;
 }
 
+void _agent_apply_ghost_button_styles(Button *p_button) {
+	p_button->add_theme_style_override("normal", _agent_stylebox(kTransparent, kTransparent, 6, 4, 0));
+	p_button->add_theme_style_override("hover", _agent_stylebox(kWashA06, kTransparent, 6, 4, 0));
+	p_button->add_theme_style_override("pressed", _agent_stylebox(kWashA10, kTransparent, 6, 4, 0));
+}
+
+void _agent_apply_outline_chip_styles(Button *p_button, int p_radius, int p_margin) {
+	p_button->add_theme_style_override("normal", _agent_stylebox(kTransparent, kAgentBorder, p_radius, p_margin, 1));
+	p_button->add_theme_style_override("hover", _agent_stylebox(kWashA07, kAgentAccent, p_radius, p_margin, 1));
+	p_button->add_theme_style_override("pressed", _agent_stylebox(kWashA12, kAgentAccent, p_radius, p_margin, 1));
+}
+
+void _agent_apply_accent_chip_styles(Button *p_button) {
+	p_button->add_theme_style_override("normal", _agent_stylebox(kTransparent, kAgentBorder, 5, 6, 1));
+	p_button->add_theme_style_override("hover", _agent_stylebox(_agent_tinted_surface(kAgentAccent, 0.12f), kAgentAccent, 5, 6, 1));
+	p_button->add_theme_style_override("pressed", _agent_stylebox(_agent_tinted_surface(kAgentAccent, 0.20f), kAgentAccent, 5, 6, 1));
+}
+
 Button *_make_agent_menu_button(const Size2 &p_min_size, const Color &p_normal,
 		const Color &p_hover, const Color &p_pressed) {
 	Button *row = memnew(Button);

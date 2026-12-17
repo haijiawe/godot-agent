@@ -203,6 +203,13 @@ Ref<StyleBoxFlat> _agent_stylebox(const Color &p_bg, const Color &p_border, int 
 // message turns the transcript into a stack of hard rectangles.
 Ref<StyleBoxFlat> _agent_message_stylebox(const Color &p_bg, int p_radius = 11, int p_margin = 12);
 
+// Flat button style presets shared by card footers and composer chips. Each
+// preset fills the normal / hover / pressed boxes with one geometry so the
+// states cannot drift apart.
+void _agent_apply_ghost_button_styles(Button *p_button);
+void _agent_apply_outline_chip_styles(Button *p_button, int p_radius, int p_margin);
+void _agent_apply_accent_chip_styles(Button *p_button);
+
 // DSH's composer and model menu are built from quiet, borderless rows: the
 // surface supplies the card, a row only lights up under the pointer. Keeping
 // that vocabulary in one helper is what stops the picker from drifting back
