@@ -1165,11 +1165,17 @@ void AgentDock::_apply_ui_theme(int p_theme, bool p_persist) {
 	const bool style_changed = next_theme != ui_theme_id;
 	ui_theme_id = next_theme;
 	const String style_id = _agent_theme_id(ui_theme_id);
-	const bool custom = ui_theme_id != 0;
+	const bool token_theme = EditorAtmosphere::has_editor_spec(style_id);
+	EditorAtmosphere::EditorSpec spec;
+	if (token_theme) {
+		spec = EditorAtmosphere::get_editor_spec(style_id);
+	}
+	const bool custom = ui_theme_id != 0 && !token_theme;
 	const EditorAtmosphere::Palette palette = EditorAtmosphere::get_palette(style_id);
-	const Color accent = custom ? (style_id == "sakura" ? palette.glow : palette.accent) : kAgentAccent;
-	const Color surface = custom ? palette.surface : kAgentPanel;
-	const Color surface_alt = custom ? palette.surface_alt : kAgentPanel2;
+	const Color accent = token_theme ? spec.accent :
+			(custom ? (style_id == "sakura" ? palette.glow : palette.accent) : kAgentAccent);
+	const Color surface = token_theme ? spec.surface_mantle : (custom ? palette.surface : kAgentPanel);
+	const Color surface_alt = token_theme ? spec.surface_raised : (custom ? palette.surface_alt : kAgentPanel2);
 
 	// Rebuild the dock theme so every inherited surface, not only the header
 	// and composer, follows the same palette as the rest of the editor.
@@ -1186,8 +1192,8 @@ void AgentDock::_apply_ui_theme(int p_theme, bool p_persist) {
 	}
 	if (theme_preview_panel != nullptr) {
 		Ref<StyleBoxFlat> preview_style = _agent_stylebox(
-				custom ? surface_alt : kAgentPanel2,
-				custom ? Color(accent.r, accent.g, accent.b, 0.62f) : kAgentBorder,
+				(custom || token_theme) ? surface_alt : kAgentPanel2,
+				(custom || token_theme) ? Color(accent.r, accent.g, accent.b, 0.62f) : kAgentBorder,
 				10, 0, 1);
 		theme_preview_panel->add_theme_style_override("panel", preview_style);
 	}
@@ -1224,58 +1230,115 @@ void AgentDock::_apply_ui_theme(int p_theme, bool p_persist) {
 	}
 
 	if (header_panel != nullptr) {
-		Color header_bg = custom ? surface : kAgentPanel;
-		header_bg.a = 1.0f;
-		Ref<StyleBoxFlat> header_style = _agent_stylebox(
-				header_bg,
-				custom ? Color(accent.r, accent.g, accent.b, 0.36f) : kAgentBorder, 0, 2, 0);
-		header_style->set_border_width(SIDE_BOTTOM, 1);
-		header_style->set_border_color(custom
-				? Color(accent.r, accent.g, accent.b, 0.58f) : kAgentBorder);
-		header_panel->add_theme_style_override("panel", header_style);
+		if (token_theme) {
+			Ref<StyleBoxFlat> header_style = _agent_stylebox(spec.surface_mantle, spec.border, 0, 0, 0);
+			header_style->set_border_width(SIDE_BOTTOM, 1);
+			header_style->set_border_color(spec.border);
+			header_style->set_content_margin(SIDE_LEFT, 10);
+			header_style->set_content_margin(SIDE_RIGHT, 8);
+			header_style->set_content_margin(SIDE_TOP, 0);
+			header_style->set_content_margin(SIDE_BOTTOM, 0);
+			header_panel->add_theme_style_override("panel", header_style);
+		} else {
+			Color header_bg = custom ? surface : kAgentPanel;
+			header_bg.a = 1.0f;
+			Ref<StyleBoxFlat> header_style = _agent_stylebox(
+					header_bg,
+					custom ? Color(accent.r, accent.g, accent.b, 0.36f) : kAgentBorder, 0, 2, 0);
+			header_style->set_border_width(SIDE_BOTTOM, 1);
+			header_style->set_border_color(custom
+					? Color(accent.r, accent.g, accent.b, 0.58f) : kAgentBorder);
+			header_panel->add_theme_style_override("panel", header_style);
+		}
+	}
+
+	if (dock_resize_handle != nullptr) {
+		AgentDockResizeHandle *handle = static_cast<AgentDockResizeHandle *>(dock_resize_handle);
+		if (handle != nullptr) {
+			if (token_theme) {
+				handle->set_palette(Color(spec.border.r, spec.border.g, spec.border.b, 0.80f), spec.accent);
+			} else if (custom) {
+				handle->set_palette(Color(accent.r, accent.g, accent.b, 0.72f), accent);
+			} else {
+				handle->set_palette(Color(kAgentBorder.r, kAgentBorder.g, kAgentBorder.b, 0.72f), kAgentAccent);
+			}
+		}
 	}
 
 	if (chat_composer != nullptr) {
-		Color composer_bg = custom ? surface_alt : kAgentPanel;
-		composer_bg.a = 1.0f;
-		Ref<StyleBoxFlat> composer_style = _agent_stylebox(
-				composer_bg,
-				custom ? Color(accent.r, accent.g, accent.b, 0.42f) : kAgentBorder,
-				14, 10, 1);
-		composer_style->set_shadow_color(custom
-				? Color(accent.r, accent.g, accent.b, 0.12f) : kScrimSoft);
-		composer_style->set_shadow_size(custom ? 6 : 3);
-		composer_style->set_shadow_offset(Vector2(0, 2));
-		chat_composer->add_theme_style_override("panel", composer_style);
+		if (token_theme) {
+			Ref<StyleBoxFlat> composer_style = _agent_stylebox(
+					spec.surface_base, spec.border, kRadiusLg, 10, 1);
+			composer_style->set_shadow_color(kScrimSoft);
+			composer_style->set_shadow_size(4);
+			composer_style->set_shadow_offset(Vector2(0, 2));
+			chat_composer->add_theme_style_override("panel", composer_style);
+		} else {
+			Color composer_bg = custom ? surface_alt : kAgentPanel;
+			composer_bg.a = 1.0f;
+			Ref<StyleBoxFlat> composer_style = _agent_stylebox(
+					composer_bg,
+					custom ? Color(accent.r, accent.g, accent.b, 0.42f) : kAgentBorder,
+					14, 10, 1);
+			composer_style->set_shadow_color(custom
+					? Color(accent.r, accent.g, accent.b, 0.12f) : kScrimSoft);
+			composer_style->set_shadow_size(custom ? 6 : 3);
+			composer_style->set_shadow_offset(Vector2(0, 2));
+			chat_composer->add_theme_style_override("panel", composer_style);
+		}
 	}
 
 	if (chat_send != nullptr) {
-		const Color send_bg = custom ? accent.darkened(0.52f) : kAccentDeep;
-		const Color send_bg_hover = custom ? accent.darkened(0.34f) : kAccentMid;
-		const Color send_bg_pressed = custom ? accent.darkened(0.64f) : kAccentDark;
-		const Color send_border = custom ? accent.lightened(0.12f) : Color(0.4157f, 0.6000f, 0.9647f, 0.55f);
-		Ref<StyleBoxFlat> send_normal = _agent_stylebox(send_bg, send_border, 17, 0, 1);
-		send_normal->set_shadow_color(Color(accent.r, accent.g, accent.b, 0.16f));
-		send_normal->set_shadow_size(3);
-		Ref<StyleBoxFlat> send_hover = _agent_stylebox(send_bg_hover, send_border.lightened(0.15f), 17, 0, 1);
-		send_hover->set_shadow_color(Color(accent.r, accent.g, accent.b, 0.24f));
-		send_hover->set_shadow_size(4);
-		Ref<StyleBoxFlat> send_pressed = _agent_stylebox(send_bg_pressed, send_border.darkened(0.12f), 17, 0, 1);
-		Ref<StyleBoxFlat> send_disabled = _agent_stylebox(
-				Color(0.20f, 0.22f, 0.26f), Color(0.24f, 0.26f, 0.31f), 17, 0, 1);
-		send_normal->set_corner_radius_all(17);
-		send_hover->set_corner_radius_all(17);
-		send_pressed->set_corner_radius_all(17);
-		send_disabled->set_corner_radius_all(17);
-		chat_send->add_theme_style_override("normal", send_normal);
-		chat_send->add_theme_style_override("hover", send_hover);
-		chat_send->add_theme_style_override("pressed", send_pressed);
-		chat_send->add_theme_style_override("disabled", send_disabled);
+		if (token_theme) {
+			Ref<StyleBoxFlat> send_normal = _agent_stylebox(accent, accent, 17, 0, 0);
+			send_normal->set_corner_radius_all(17);
+			send_normal->set_shadow_color(Color(accent.r, accent.g, accent.b, 0.18f));
+			send_normal->set_shadow_size(3);
+			Ref<StyleBoxFlat> send_hover = _agent_stylebox(spec.accent_hover, spec.accent_hover, 17, 0, 0);
+			send_hover->set_corner_radius_all(17);
+			send_hover->set_shadow_color(Color(accent.r, accent.g, accent.b, 0.26f));
+			send_hover->set_shadow_size(4);
+			Ref<StyleBoxFlat> send_pressed = _agent_stylebox(spec.accent_pressed, spec.accent_pressed, 17, 0, 0);
+			send_pressed->set_corner_radius_all(17);
+			Ref<StyleBoxFlat> send_disabled = _agent_stylebox(spec.surface_hover, spec.border, 17, 0, 0);
+			send_disabled->set_corner_radius_all(17);
+			chat_send->add_theme_style_override("normal", send_normal);
+			chat_send->add_theme_style_override("hover", send_hover);
+			chat_send->add_theme_style_override("pressed", send_pressed);
+			chat_send->add_theme_style_override("disabled", send_disabled);
+			const Color send_fg = accent.get_luminance() > 0.52f ? spec.surface_sunken : kWhite;
+			chat_send->add_theme_color_override("font_color", send_fg);
+			chat_send->add_theme_color_override("font_hover_color", send_fg);
+			chat_send->add_theme_color_override("font_pressed_color", send_fg);
+			chat_send->add_theme_color_override("font_disabled_color", spec.text_disabled);
+		} else {
+			const Color send_bg = custom ? accent.darkened(0.52f) : kAccentDeep;
+			const Color send_bg_hover = custom ? accent.darkened(0.34f) : kAccentMid;
+			const Color send_bg_pressed = custom ? accent.darkened(0.64f) : kAccentDark;
+			const Color send_border = custom ? accent.lightened(0.12f) : Color(0.4157f, 0.6000f, 0.9647f, 0.55f);
+			Ref<StyleBoxFlat> send_normal = _agent_stylebox(send_bg, send_border, 17, 0, 1);
+			send_normal->set_shadow_color(Color(accent.r, accent.g, accent.b, 0.16f));
+			send_normal->set_shadow_size(3);
+			Ref<StyleBoxFlat> send_hover = _agent_stylebox(send_bg_hover, send_border.lightened(0.15f), 17, 0, 1);
+			send_hover->set_shadow_color(Color(accent.r, accent.g, accent.b, 0.24f));
+			send_hover->set_shadow_size(4);
+			Ref<StyleBoxFlat> send_pressed = _agent_stylebox(send_bg_pressed, send_border.darkened(0.12f), 17, 0, 1);
+			Ref<StyleBoxFlat> send_disabled = _agent_stylebox(
+					Color(0.20f, 0.22f, 0.26f), Color(0.24f, 0.26f, 0.31f), 17, 0, 1);
+			send_normal->set_corner_radius_all(17);
+			send_hover->set_corner_radius_all(17);
+			send_pressed->set_corner_radius_all(17);
+			send_disabled->set_corner_radius_all(17);
+			chat_send->add_theme_style_override("normal", send_normal);
+			chat_send->add_theme_style_override("hover", send_hover);
+			chat_send->add_theme_style_override("pressed", send_pressed);
+			chat_send->add_theme_style_override("disabled", send_disabled);
+		}
 	}
 
 	if (chat_team_badge != nullptr) {
 		chat_team_badge->add_theme_color_override("font_color",
-				custom ? accent.lightened(0.42f) : kInfoBlueSoft);
+				token_theme ? spec.info : (custom ? accent.lightened(0.42f) : kInfoBlueSoft));
 	}
 
 	if (p_persist) {

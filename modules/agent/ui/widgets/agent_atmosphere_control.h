@@ -329,8 +329,10 @@ private:
 protected:
 	void _notification(int p_what) {
 		if (p_what == NOTIFICATION_PROCESS && mode != MODE_NONE && is_visible_in_tree()) {
-			elapsed += float(get_process_delta_time());
-			queue_redraw();
+			if (mode == MODE_STARRY || mode == MODE_OCEAN || mode == MODE_SAKURA) {
+				elapsed += float(get_process_delta_time());
+				queue_redraw();
+			}
 		}
 	}
 
@@ -339,7 +341,7 @@ public:
 		set_name(kAgentAtmosphere);
 		set_mouse_filter(Control::MOUSE_FILTER_IGNORE);
 		set_clip_contents(true);
-		set_process(true);
+		set_process(false);
 		set_visible(false);
 		connect("draw", callable_mp(this, &AgentAtmosphere::_draw_atmosphere));
 	}
@@ -349,6 +351,9 @@ public:
 		elapsed = 0.0f;
 		_regenerate();
 		set_visible(mode != MODE_NONE);
+		// Curated themes paint one static tonal wash; only legacy animated
+		// atmospheres need a per-frame redraw.
+		set_process(mode == MODE_STARRY || mode == MODE_OCEAN || mode == MODE_SAKURA);
 		queue_redraw();
 	}
 };

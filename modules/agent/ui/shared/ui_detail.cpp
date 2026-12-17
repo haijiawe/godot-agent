@@ -1037,7 +1037,7 @@ Color _agent_user_surface() {
 	}
 	if (EditorAtmosphere::has_editor_spec(style)) {
 		const EditorAtmosphere::EditorSpec spec = EditorAtmosphere::get_editor_spec(style);
-		Color surface = spec.surface_raised.lerp(spec.accent, 0.20f);
+		Color surface = spec.surface_raised.lerp(spec.accent, 0.12f);
 		surface.a = 1.0f;
 		return surface;
 	}
@@ -1066,6 +1066,8 @@ Ref<StyleBoxFlat> _agent_stylebox(const Color &p_bg, const Color &p_border, int 
 		const EditorAtmosphere::EditorSpec spec = EditorAtmosphere::get_editor_spec(atmosphere);
 		if (_agent_same_surface(p_bg, kAgentBg)) {
 			bg = spec.surface_mantle;
+		} else if (_agent_same_surface(p_bg, kAgentOverlay)) {
+			bg = spec.surface_overlay;
 		} else if (_agent_same_surface(p_bg, kAgentPanel)) {
 			bg = spec.surface_base;
 		} else if (_agent_same_surface(p_bg, kAgentPanel2)) {
@@ -1133,12 +1135,14 @@ void _agent_apply_outline_chip_styles(Button *p_button, int p_radius, int p_marg
 	p_button->add_theme_style_override("normal", _agent_stylebox(kTransparent, kAgentBorder, p_radius, p_margin, 1));
 	p_button->add_theme_style_override("hover", _agent_stylebox(kWashA07, kAgentAccent, p_radius, p_margin, 1));
 	p_button->add_theme_style_override("pressed", _agent_stylebox(kWashA12, kAgentAccent, p_radius, p_margin, 1));
+	p_button->add_theme_style_override("focus", _agent_stylebox(kTransparent, kAgentAccent, p_radius, p_margin, 1));
 }
 
 void _agent_apply_accent_chip_styles(Button *p_button) {
 	p_button->add_theme_style_override("normal", _agent_stylebox(kTransparent, kAgentBorder, 5, 6, 1));
 	p_button->add_theme_style_override("hover", _agent_stylebox(_agent_tinted_surface(kAgentAccent, 0.12f), kAgentAccent, 5, 6, 1));
 	p_button->add_theme_style_override("pressed", _agent_stylebox(_agent_tinted_surface(kAgentAccent, 0.20f), kAgentAccent, 5, 6, 1));
+	p_button->add_theme_style_override("focus", _agent_stylebox(kTransparent, kAgentAccent, 5, 6, 1));
 }
 
 Button *_make_agent_menu_button(const Size2 &p_min_size, const Color &p_normal,
@@ -1582,6 +1586,24 @@ Ref<Theme> _make_agent_theme(const String &p_style_id) {
 
 	theme->set_color("font_color", "CheckBox", kAgentText);
 	theme->set_color("font_disabled_color", "CheckBox", kAgentMuted);
+	// Quiet, slim scrollbars that sit back until the pointer is on them.
+	for (int bar = 0; bar < 2; bar++) {
+		const String bar_type = bar == 0 ? "VScrollBar" : "HScrollBar";
+		Ref<StyleBoxFlat> bar_track = _agent_stylebox(kTransparent, kTransparent, kRadiusXs, 0, 0);
+		bar_track->set_content_margin(SIDE_LEFT, 3);
+		bar_track->set_content_margin(SIDE_RIGHT, 3);
+		bar_track->set_content_margin(SIDE_TOP, 3);
+		bar_track->set_content_margin(SIDE_BOTTOM, 3);
+		Ref<StyleBoxFlat> bar_grab = _agent_stylebox(kWashA12, kTransparent, kRadiusXs, 0, 0);
+		Ref<StyleBoxFlat> bar_grab_hot = _agent_stylebox(Color(1, 1, 1, 0.20f), kTransparent, kRadiusXs, 0, 0);
+		Ref<StyleBoxFlat> bar_grab_drag = _agent_stylebox(
+				Color(kAgentAccent.r, kAgentAccent.g, kAgentAccent.b, 0.62f), kTransparent, kRadiusXs, 0, 0);
+		theme->set_stylebox("scroll", bar_type, bar_track);
+		theme->set_stylebox("scroll_focus", bar_type, bar_track);
+		theme->set_stylebox("grabber", bar_type, bar_grab);
+		theme->set_stylebox("grabber_highlight", bar_type, bar_grab_hot);
+		theme->set_stylebox("grabber_pressed", bar_type, bar_grab_drag);
+	}
 	theme->set_stylebox("separator", "HSeparator", _agent_stylebox(kAgentBorder, kAgentBorder, 0, 0, 0));
 	theme->set_constant("separation", "HSeparator", 1);
 

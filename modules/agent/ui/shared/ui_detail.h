@@ -67,6 +67,8 @@ inline const Color kAgentAmber(0.93f, 0.69f, 0.28f);
 inline const Color kAgentGreen(0.36f, 0.80f, 0.52f);
 inline const Color kAgentPurple(0.67f, 0.54f, 1.0f);
 inline const Color kAgentRed(0.95f, 0.45f, 0.45f);
+// Drawers and floating layers; retargeted to EditorSpec::surface_overlay.
+inline const Color kAgentOverlay(0.1216f, 0.1333f, 0.1608f);
 
 // Shared shape, spacing and type scale for the dock. Curated themes retarget
 // colors through EditorSpec, while geometry stays on these tokens so the whole

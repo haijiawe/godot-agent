@@ -15,17 +15,24 @@ class AgentDockResizeHandle : public Control {
 public:
 	bool hovered = false;
 	bool dragging = false;
+	Color idle_color = Color(kAgentBorder.r, kAgentBorder.g, kAgentBorder.b, 0.72f);
+	Color accent_color = kAgentAccent;
+
+	void set_palette(const Color &p_idle, const Color &p_accent) {
+		idle_color = p_idle;
+		accent_color = p_accent;
+		queue_redraw();
+	}
 
 	void _notification(int p_what) {
 		if (p_what == NOTIFICATION_DRAW) {
-			const Color line = dragging ? kAgentAccent
-					: (hovered ? Color(kAgentAccent.r, kAgentAccent.g, kAgentAccent.b, 0.82f)
-							: Color(kAgentBorder.r, kAgentBorder.g, kAgentBorder.b, 0.72f));
+			const Color line = dragging ? accent_color
+					: (hovered ? Color(accent_color.r, accent_color.g, accent_color.b, 0.82f) : idle_color);
 			const float width = dragging ? 3.0f : (hovered ? 2.0f : 1.0f);
 			draw_rect(Rect2(0, 0, width, get_size().y), line);
 			if (hovered || dragging) {
 				const float cy = get_size().y * 0.5f;
-				draw_rect(Rect2(1, cy - 18, width, 36), Color(kAgentAccent.r, kAgentAccent.g, kAgentAccent.b, 0.28f));
+				draw_rect(Rect2(1, cy - 18, width, 36), Color(accent_color.r, accent_color.g, accent_color.b, 0.28f));
 			}
 		} else if (p_what == NOTIFICATION_MOUSE_ENTER) {
 			hovered = true;

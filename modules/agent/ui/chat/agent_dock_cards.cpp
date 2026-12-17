@@ -2142,9 +2142,14 @@ void AgentDock::_render_cards(const Array &p_cards) {
 				? int(chat_body_scroll->get_size().x)
 				: 520;
 		if (is_user_message) {
-			const int max_width = MAX(220, int(available_width * 0.76f));
-			panel->set_custom_minimum_size(Size2(CLAMP(150 + content.length() * 6, 200, max_width), 0));
-			Color user_bg = _agent_user_surface().lerp(kAgentPanel, 0.36f);
+			const int max_width = MAX(160, int(available_width * 0.78f));
+			// Size the bubble to the text instead of a fixed 200px column, so a
+			// two-character prompt no longer paints a wide empty block.
+			panel->set_custom_minimum_size(Size2(CLAMP(44 + int(content.length()) * 15, 64, max_width), 0));
+			Color user_bg = _agent_user_surface();
+			if (!EditorAtmosphere::has_editor_spec(EditorAtmosphere::current_style())) {
+				user_bg = user_bg.lerp(kAgentPanel, 0.36f);
+			}
 			style = _agent_message_stylebox(user_bg, 16, 12);
 			// A squared top-right corner reads as the speaker's edge, the way a
 			// chat bubble points back at the person who typed it.
@@ -2152,12 +2157,12 @@ void AgentDock::_render_cards(const Array &p_cards) {
 			style->set_border_width_all(1);
 			{
 				const Color edge = _agent_user_surface();
-				style->set_border_color(Color(edge.r, edge.g, edge.b, 0.30f));
+				style->set_border_color(Color(edge.r, edge.g, edge.b, 0.34f));
 			}
 			style->set_content_margin(SIDE_LEFT, 16);
 			style->set_content_margin(SIDE_RIGHT, 16);
-			style->set_content_margin(SIDE_TOP, 11);
-			style->set_content_margin(SIDE_BOTTOM, 11);
+			style->set_content_margin(SIDE_TOP, 10);
+			style->set_content_margin(SIDE_BOTTOM, 10);
 		} else if (is_assistant_message) {
 			// Replies read as transcript, not as another form field: the avatar
 			// and byline carry the role, while the text sits directly on the
@@ -2571,13 +2576,19 @@ void AgentDock::_render_cards(const Array &p_cards) {
 					content_label->add_theme_font_size_override("normal_font_size", 15);
 					content_label->add_theme_constant_override("line_separation", 5);
 					if (is_user_message) {
-						content_label->add_theme_color_override("default_color", Color(1, 1, 1, 0.96f));
+						Color user_text = Color(1, 1, 1, 0.96f);
+						const String style_id = EditorAtmosphere::current_style();
+						if (EditorAtmosphere::has_editor_spec(style_id)) {
+							user_text = EditorAtmosphere::get_editor_spec(style_id).text;
+						}
+						content_label->add_theme_color_override("default_color", user_text);
 					}
 					if (is_assistant_message) {
 						MarginContainer *content_margin = memnew(MarginContainer);
-						// Align the prose with the byline, leaving the avatar in its
-						// own gutter instead of letting text run underneath it.
-						content_margin->add_theme_constant_override("margin_left", 30);
+						// Replies sit flush with the transcript column; the byline and
+						// avatar above already carry the role, so an extra 30px gutter
+						// only stole writing width from a narrow dock.
+						content_margin->add_theme_constant_override("margin_left", 0);
 						content_margin->add_child(content_label);
 						inner->add_child(content_margin);
 					} else {
@@ -2619,7 +2630,7 @@ void AgentDock::_render_cards(const Array &p_cards) {
 				card_actions->set_h_size_flags(Control::SIZE_EXPAND_FILL);
 				card_actions->set_theme_type_variation(ui_theme_variants::gap_variation(6));
 				MarginContainer *actions_margin = memnew(MarginContainer);
-				actions_margin->add_theme_constant_override("margin_left", 30);
+				actions_margin->add_theme_constant_override("margin_left", 0);
 				actions_margin->add_child(card_actions);
 				inner->add_child(actions_margin);
 

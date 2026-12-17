@@ -184,7 +184,7 @@ AgentDock::AgentDock() {
 	// so the title was allocated 21 px and the overrun trimmer erased the text.
 	// Reserve a real column and clip at the end instead.
 	session_title_label->set_custom_minimum_size(Size2(130, 0));
-	session_title_label->set_h_size_flags(Control::SIZE_FILL);
+	session_title_label->set_h_size_flags(Control::SIZE_EXPAND_FILL);
 	session_title_label->set_clip_text(true);
 	session_title_label->set_vertical_alignment(VERTICAL_ALIGNMENT_CENTER);
 	session_title_label->set_text_overrun_behavior(TextServer::OVERRUN_TRIM_ELLIPSIS);
@@ -232,6 +232,7 @@ AgentDock::AgentDock() {
 	status_pill->set_h_size_flags(Control::SIZE_SHRINK_END);
 	status_pill->set_v_size_flags(Control::SIZE_SHRINK_CENTER);
 	Ref<StyleBoxFlat> status_pill_style = _agent_stylebox(kAgentPanel2, kAgentBorder, kRadiusPill, 0, 1);
+	status_pill_style->set_corner_radius_all(kRadiusPill);
 	status_pill_style->set_content_margin(SIDE_LEFT, 7);
 	status_pill_style->set_content_margin(SIDE_RIGHT, 7);
 	status_pill_style->set_content_margin(SIDE_TOP, 1);
@@ -1953,6 +1954,7 @@ AgentDock::AgentDock() {
 	chat_plan_chip->set_tooltip_text(TTR("Plan mode is on - click to turn off (/plan off)"));
 	chat_plan_chip->set_focus_mode(Control::FOCUS_ALL);
 	chat_plan_chip->set_custom_minimum_size(Size2(0, 22));
+	chat_plan_chip->set_v_size_flags(Control::SIZE_SHRINK_CENTER);
 	chat_plan_chip->set_theme_type_variation(ui_theme_variants::font_size_variation(14));
 	chat_plan_chip->add_theme_color_override("font_color", Color(0.98f, 0.80f, 0.42f));
 	chat_plan_chip->add_theme_color_override("font_hover_color", Color(1.0f, 0.90f, 0.64f));
@@ -1975,19 +1977,39 @@ AgentDock::AgentDock() {
 	chat_view_button->set_text(TTR("Standard"));
 	chat_view_button->set_tooltip_text(TTR("Transcript detail. Click to cycle: Compact, Standard, Detailed, Verbose. Verbose shows thinking and every tool step."));
 	chat_view_button->set_focus_mode(Control::FOCUS_ALL);
-	chat_view_button->set_custom_minimum_size(Size2(0, 22));
+	chat_view_button->set_custom_minimum_size(Size2(58, 26));
+	chat_view_button->set_v_size_flags(Control::SIZE_SHRINK_CENTER);
 	chat_view_button->set_theme_type_variation(ui_theme_variants::role_font_variation(true, 12));
 	chat_view_button->add_theme_color_override("font_hover_color", kAgentText);
 	chat_view_button->add_theme_color_override("font_pressed_color", kAgentText);
-	Ref<StyleBoxFlat> view_normal = _agent_stylebox(kTransparent, kAgentBorder, 999, 8, 1);
-	view_normal->set_corner_radius_all(999);
+	Ref<StyleBoxFlat> view_normal = _agent_stylebox(kTransparent, kAgentBorder, kRadiusPill, 0, 1);
+	view_normal->set_corner_radius_all(kRadiusPill);
+	view_normal->set_content_margin(SIDE_LEFT, 10);
+	view_normal->set_content_margin(SIDE_RIGHT, 10);
+	view_normal->set_content_margin(SIDE_TOP, 3);
+	view_normal->set_content_margin(SIDE_BOTTOM, 3);
 	chat_view_button->add_theme_style_override("normal", view_normal);
-	Ref<StyleBoxFlat> view_hover = _agent_stylebox(kWashA06, kAgentAccent, 999, 8, 1);
-	view_hover->set_corner_radius_all(999);
+	Ref<StyleBoxFlat> view_hover = _agent_stylebox(kWashA06, kAgentAccent, kRadiusPill, 0, 1);
+	view_hover->set_corner_radius_all(kRadiusPill);
+	view_hover->set_content_margin(SIDE_LEFT, 10);
+	view_hover->set_content_margin(SIDE_RIGHT, 10);
+	view_hover->set_content_margin(SIDE_TOP, 3);
+	view_hover->set_content_margin(SIDE_BOTTOM, 3);
 	chat_view_button->add_theme_style_override("hover", view_hover);
-	Ref<StyleBoxFlat> view_pressed = _agent_stylebox(kWashA10, kAgentAccent, 999, 8, 1);
-	view_pressed->set_corner_radius_all(999);
+	Ref<StyleBoxFlat> view_pressed = _agent_stylebox(kWashA10, kAgentAccent, kRadiusPill, 0, 1);
+	view_pressed->set_corner_radius_all(kRadiusPill);
+	view_pressed->set_content_margin(SIDE_LEFT, 10);
+	view_pressed->set_content_margin(SIDE_RIGHT, 10);
+	view_pressed->set_content_margin(SIDE_TOP, 3);
+	view_pressed->set_content_margin(SIDE_BOTTOM, 3);
 	chat_view_button->add_theme_style_override("pressed", view_pressed);
+	Ref<StyleBoxFlat> view_focus = _agent_stylebox(kTransparent, kAgentAccent, kRadiusPill, 0, 1);
+	view_focus->set_corner_radius_all(kRadiusPill);
+	view_focus->set_content_margin(SIDE_LEFT, 10);
+	view_focus->set_content_margin(SIDE_RIGHT, 10);
+	view_focus->set_content_margin(SIDE_TOP, 3);
+	view_focus->set_content_margin(SIDE_BOTTOM, 3);
+	chat_view_button->add_theme_style_override("focus", view_focus);
 	chat_view_button->connect("pressed", callable_mp(this, &AgentDock::_cycle_chat_view_mode));
 	composer_toolbar->add_child(chat_view_button);
 
@@ -2014,6 +2036,7 @@ AgentDock::AgentDock() {
 	game_context_attach->add_theme_font_size_override("font_size", 16);
 	game_context_attach->set_tooltip_text(TTR("Attach the current scene, selected node, and script to the input"));
 	game_context_attach->reparent(composer_toolbar);
+	_agent_apply_ghost_button_styles(game_context_attach);
 
 	MenuButton *action_menu = memnew(MenuButton);
 	action_menu->set_name(kChatActionMenu);
@@ -2038,6 +2061,7 @@ AgentDock::AgentDock() {
 		action_popup->set_item_tooltip(action_popup->get_item_index(i), action_tooltips[i]);
 	}
 	action_popup->connect("id_pressed", callable_mp(this, &AgentDock::_on_game_action));
+	_agent_apply_ghost_button_styles(action_menu);
 	composer_toolbar->add_child(action_menu);
 
 	tier_button = memnew(MenuButton);
@@ -2047,8 +2071,39 @@ AgentDock::AgentDock() {
 	tier_button->set_focus_mode(Control::FOCUS_ALL);
 	tier_button->set_tooltip_text(TTR("Current agent permission; click to switch. Reads run automatically; writes follow the selected policy."));
 	tier_button->set_custom_minimum_size(Size2(0, 28));
+	tier_button->set_v_size_flags(Control::SIZE_SHRINK_CENTER);
 	tier_button->set_theme_type_variation(ui_theme_variants::font_size_variation(13));
-	tier_button->add_theme_color_override("font_color", Color(0.80f, 0.82f, 0.86f));
+	tier_button->add_theme_color_override("font_color", kTextSoft);
+	tier_button->add_theme_color_override("font_hover_color", kAgentText);
+	tier_button->add_theme_color_override("font_pressed_color", kAgentText);
+	Ref<StyleBoxFlat> tier_normal = _agent_stylebox(kTransparent, kTransparent, kRadiusPill, 0, 0);
+	tier_normal->set_corner_radius_all(kRadiusPill);
+	tier_normal->set_content_margin(SIDE_LEFT, 8);
+	tier_normal->set_content_margin(SIDE_RIGHT, 4);
+	tier_normal->set_content_margin(SIDE_TOP, 3);
+	tier_normal->set_content_margin(SIDE_BOTTOM, 3);
+	tier_button->add_theme_style_override("normal", tier_normal);
+	Ref<StyleBoxFlat> tier_hover = _agent_stylebox(kWashA06, kTransparent, kRadiusPill, 0, 0);
+	tier_hover->set_corner_radius_all(kRadiusPill);
+	tier_hover->set_content_margin(SIDE_LEFT, 8);
+	tier_hover->set_content_margin(SIDE_RIGHT, 4);
+	tier_hover->set_content_margin(SIDE_TOP, 3);
+	tier_hover->set_content_margin(SIDE_BOTTOM, 3);
+	tier_button->add_theme_style_override("hover", tier_hover);
+	Ref<StyleBoxFlat> tier_pressed = _agent_stylebox(kWashA10, kTransparent, kRadiusPill, 0, 0);
+	tier_pressed->set_corner_radius_all(kRadiusPill);
+	tier_pressed->set_content_margin(SIDE_LEFT, 8);
+	tier_pressed->set_content_margin(SIDE_RIGHT, 4);
+	tier_pressed->set_content_margin(SIDE_TOP, 3);
+	tier_pressed->set_content_margin(SIDE_BOTTOM, 3);
+	tier_button->add_theme_style_override("pressed", tier_pressed);
+	Ref<StyleBoxFlat> tier_focus = _agent_stylebox(kTransparent, kAgentAccent, kRadiusPill, 0, 1);
+	tier_focus->set_corner_radius_all(kRadiusPill);
+	tier_focus->set_content_margin(SIDE_LEFT, 8);
+	tier_focus->set_content_margin(SIDE_RIGHT, 4);
+	tier_focus->set_content_margin(SIDE_TOP, 3);
+	tier_focus->set_content_margin(SIDE_BOTTOM, 3);
+	tier_button->add_theme_style_override("focus", tier_focus);
 	PopupMenu *tier_popup = tier_button->get_popup();
 	tier_popup->set_name(kAgentTierPopup);
 	tier_popup->add_item(TTR("Ask Every Time"), 1);
@@ -2125,7 +2180,7 @@ AgentDock::AgentDock() {
 	chat_model_chip_name->set_mouse_filter(Control::MOUSE_FILTER_IGNORE);
 	chat_model_chip_name->set_vertical_alignment(VERTICAL_ALIGNMENT_CENTER);
 	chat_model_chip_name->set_theme_type_variation(ui_theme_variants::font_size_variation(14));
-	chat_model_chip_name->add_theme_color_override("font_color", Color(0.82f, 0.85f, 0.90f));
+	chat_model_chip_name->add_theme_color_override("font_color", kTextSoft);
 	model_chip_line->add_child(chat_model_chip_name);
 
 	chat_model_chip_effort = memnew(Label);
@@ -2252,10 +2307,14 @@ AgentDock::AgentDock() {
 	// with the transcript and disappeared when the user scrolled back.
 	PanelContainer *status_bar = memnew(PanelContainer);
 	status_bar->set_name(kChatStatusBar);
-	Ref<StyleBoxFlat> status_style = _agent_stylebox(kAgentBg, kAgentBorder, 0, 4, 0);
+	Ref<StyleBoxFlat> status_style = _agent_stylebox(kAgentBg, kAgentBorder, 0, 0, 0);
 	status_style->set_border_width(SIDE_TOP, 1);
+	status_style->set_content_margin(SIDE_LEFT, 10);
+	status_style->set_content_margin(SIDE_RIGHT, 10);
+	status_style->set_content_margin(SIDE_TOP, 3);
+	status_style->set_content_margin(SIDE_BOTTOM, 3);
 	status_bar->add_theme_style_override("panel", status_style);
-	status_bar->set_custom_minimum_size(Size2(0, 26));
+	status_bar->set_custom_minimum_size(Size2(0, 28));
 	chat_main->add_child(status_bar);
 
 	HBoxContainer *status_row = memnew(HBoxContainer);
@@ -2275,9 +2334,8 @@ AgentDock::AgentDock() {
 	chat_status_meta->set_name(kChatStatusMeta);
 	chat_status_meta->set_text(TTR("Context 0% | 0 files | No Scene"));
 	chat_status_meta->set_h_size_flags(Control::SIZE_SHRINK_END);
-	chat_status_meta->set_custom_minimum_size(Size2(150, 0));
-	chat_status_meta->set_clip_text(true);
-	chat_status_meta->set_text_overrun_behavior(TextServer::OVERRUN_TRIM_ELLIPSIS);
+	chat_status_meta->set_clip_text(false);
+	chat_status_meta->set_text_overrun_behavior(TextServer::OVERRUN_NO_TRIMMING);
 	chat_status_meta->set_theme_type_variation(ui_theme_variants::role_font_variation(true, 12));
 	status_row->add_child(chat_status_meta);
 
@@ -2291,6 +2349,7 @@ AgentDock::AgentDock() {
 	view_output->add_theme_color_override("font_pressed_color", kAgentText);
 	view_output->set_tooltip_text(TTR("Open the editor's Output panel"));
 	view_output->connect("pressed", callable_mp(this, &AgentDock::_view_output));
+	_agent_apply_ghost_button_styles(view_output);
 	status_row->add_child(view_output);
 
 	// Agents tab. This is a projection of AgentHost's parent/child registry:
@@ -4316,8 +4375,11 @@ AgentDock::AgentDock() {
 
 	history_drawer = memnew(PanelContainer);
 	history_drawer->set_name(kChatHistoryDrawer);
-	Ref<StyleBoxFlat> drawer_style = _agent_stylebox(kAgentPanel, kAgentBorder, 0, 8, 0);
+	Ref<StyleBoxFlat> drawer_style = _agent_stylebox(kAgentOverlay, kAgentBorder, 0, 10, 0);
 	drawer_style->set_border_width(SIDE_RIGHT, 1);
+	drawer_style->set_shadow_color(kScrimSoft);
+	drawer_style->set_shadow_size(8);
+	drawer_style->set_shadow_offset(Vector2(2, 0));
 	history_drawer->add_theme_style_override("panel", drawer_style);
 	history_drawer->set_anchors_preset(Control::PRESET_LEFT_WIDE);
 	history_drawer->set_offset(SIDE_LEFT, 0);
@@ -4350,8 +4412,11 @@ AgentDock::AgentDock() {
 
 	team_drawer = memnew(PanelContainer);
 	team_drawer->set_name(kTeamDrawer);
-	Ref<StyleBoxFlat> team_drawer_style = _agent_stylebox(kAgentPanel, kAgentBorder, 0, 8, 1);
-	team_drawer_style->set_corner_radius_all(8);
+	Ref<StyleBoxFlat> team_drawer_style = _agent_stylebox(kAgentOverlay, kAgentBorder, 0, 8, 1);
+	team_drawer_style->set_corner_radius_all(kRadiusMd);
+	team_drawer_style->set_shadow_color(kScrimSoft);
+	team_drawer_style->set_shadow_size(10);
+	team_drawer_style->set_shadow_offset(Vector2(0, 3));
 	team_drawer->add_theme_style_override("panel", team_drawer_style);
 	team_drawer->set_anchors_and_offsets_preset(Control::PRESET_FULL_RECT);
 	team_drawer->set_offset(SIDE_LEFT, 8);
