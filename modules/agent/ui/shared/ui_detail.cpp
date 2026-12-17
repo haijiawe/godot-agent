@@ -1122,9 +1122,11 @@ Ref<StyleBoxFlat> _agent_menu_row_style(const Color &p_bg, int p_radius) {
 }
 
 void _agent_apply_ghost_button_styles(Button *p_button) {
-	p_button->add_theme_style_override("normal", _agent_stylebox(kTransparent, kTransparent, 6, 4, 0));
-	p_button->add_theme_style_override("hover", _agent_stylebox(kWashA06, kTransparent, 6, 4, 0));
-	p_button->add_theme_style_override("pressed", _agent_stylebox(kWashA10, kTransparent, 6, 4, 0));
+	const int radius = kRadiusSm;
+	p_button->add_theme_style_override("normal", _agent_stylebox(kTransparent, kTransparent, radius, 4, 0));
+	p_button->add_theme_style_override("hover", _agent_stylebox(kWashA06, kTransparent, radius, 4, 0));
+	p_button->add_theme_style_override("pressed", _agent_stylebox(kWashA10, kTransparent, radius, 4, 0));
+	p_button->add_theme_style_override("focus", _agent_stylebox(kTransparent, kAgentAccent, radius, 4, 1));
 }
 
 void _agent_apply_outline_chip_styles(Button *p_button, int p_radius, int p_margin) {
@@ -1428,7 +1430,7 @@ PanelContainer *_make_context_chip(const String &p_caption, const String &p_chip
 	chip->set_name(p_chip_name);
 	chip->set_h_size_flags(Control::SIZE_EXPAND_FILL);
 	chip->set_v_size_flags(Control::SIZE_SHRINK_CENTER);
-	Ref<StyleBoxFlat> style = _agent_stylebox(kAgentPanel2, kAgentBorder, 4, 4, 1);
+	Ref<StyleBoxFlat> style = _agent_stylebox(kAgentPanel2, kAgentBorder, kRadiusSm, 5, 1);
 	style->set_content_margin(SIDE_TOP, 2);
 	style->set_content_margin(SIDE_BOTTOM, 2);
 	chip->add_theme_style_override("panel", style);

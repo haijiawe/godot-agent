@@ -129,15 +129,19 @@ AgentDock::AgentDock() {
 
 	header_panel = memnew(PanelContainer);
 	header_panel->set_name(kAgentHeader);
-	Ref<StyleBoxFlat> header_style = _agent_stylebox(kAgentPanel, kAgentBorder, 0, 0, 0);
+	Ref<StyleBoxFlat> header_style = _agent_stylebox(kAgentBg, kAgentBorder, 0, 0, 0);
 	header_style->set_border_width(SIDE_BOTTOM, 1);
 	header_style->set_border_color(kAgentBorder);
+	header_style->set_content_margin(SIDE_LEFT, 10);
+	header_style->set_content_margin(SIDE_RIGHT, 8);
+	header_style->set_content_margin(SIDE_TOP, 0);
+	header_style->set_content_margin(SIDE_BOTTOM, 0);
 	header_panel->add_theme_style_override("panel", header_style);
-	header_panel->set_custom_minimum_size(Size2(0, 48));
+	header_panel->set_custom_minimum_size(Size2(0, 54));
 	box->add_child(header_panel);
 
 	HBoxContainer *header_row = memnew(HBoxContainer);
-	header_row->set_theme_type_variation(ui_theme_variants::gap_variation(6));
+	header_row->set_theme_type_variation(ui_theme_variants::gap_variation(4));
 	header_panel->add_child(header_row);
 
 	history_button = memnew(Button);
@@ -146,9 +150,10 @@ AgentDock::AgentDock() {
 	history_button->set_flat(true);
 	history_button->set_focus_mode(Control::FOCUS_ALL);
 	history_button->set_tooltip_text(TTR("Chat History"));
-	history_button->set_custom_minimum_size(Size2(24, 24));
+	history_button->set_custom_minimum_size(Size2(kControlMd, kControlMd));
 	history_button->set_theme_type_variation(ui_theme_variants::font_size_variation(16));
 	history_button->connect("pressed", callable_mp(this, &AgentDock::_toggle_chat_history));
+	_agent_apply_ghost_button_styles(history_button);
 	header_row->add_child(history_button);
 
 	new_chat_button = memnew(Button);
@@ -157,14 +162,15 @@ AgentDock::AgentDock() {
 	new_chat_button->set_flat(true);
 	new_chat_button->set_focus_mode(Control::FOCUS_ALL);
 	new_chat_button->set_tooltip_text(TTR("New Chat"));
-	new_chat_button->set_custom_minimum_size(Size2(24, 24));
+	new_chat_button->set_custom_minimum_size(Size2(kControlMd, kControlMd));
 	new_chat_button->set_theme_type_variation(ui_theme_variants::font_size_variation(17));
 	new_chat_button->connect("pressed", callable_mp(this, &AgentDock::_reset_chat));
+	_agent_apply_ghost_button_styles(new_chat_button);
 	header_row->add_child(new_chat_button);
 
 	VBoxContainer *title_box = memnew(VBoxContainer);
 	title_box->set_h_size_flags(Control::SIZE_EXPAND_FILL);
-	title_box->add_theme_constant_override("separation", -6);
+	title_box->add_theme_constant_override("separation", -5);
 	header_row->add_child(title_box);
 
 	HBoxContainer *title_line = memnew(HBoxContainer);
@@ -209,16 +215,30 @@ AgentDock::AgentDock() {
 	status_label->set_name(kAgentStatus);
 	status_label->set_text(TTR("Agent host initializing..."));
 	status_label->set_autowrap_mode(TextServer::AUTOWRAP_OFF);
-	status_label->set_text_overrun_behavior(TextServer::OVERRUN_TRIM_ELLIPSIS);
+	status_label->set_text_overrun_behavior(TextServer::OVERRUN_NO_TRIMMING);
 	// A clipped Label reports almost no minimum width, so the header meta group
-	// (jobs, settings, more) keeps its own column instead of being pushed past
+	// (labels, settings, more) keeps its own column instead of being pushed past
 	// the dock's right edge when the title and team badge are wide.
-	status_label->set_clip_text(true);
-	status_label->set_h_size_flags(Control::SIZE_EXPAND_FILL);
-	status_label->set_horizontal_alignment(HORIZONTAL_ALIGNMENT_RIGHT);
-	status_label->set_theme_type_variation(ui_theme_variants::role_font_variation(true, 12));
+	status_label->set_clip_text(false);
+	status_label->set_h_size_flags(Control::SIZE_SHRINK_END);
+	status_label->set_horizontal_alignment(HORIZONTAL_ALIGNMENT_CENTER);
+	status_label->set_vertical_alignment(VERTICAL_ALIGNMENT_CENTER);
+	status_label->set_theme_type_variation(ui_theme_variants::role_font_variation(true, 11));
 	status_label->set_tooltip_text(TTR("Agent host status"));
-	title_line->add_child(status_label);
+	// Status reads as a quiet live pill on the meta line instead of competing
+	// with the session title for the same baseline.
+	PanelContainer *status_pill = memnew(PanelContainer);
+	status_pill->set_name("AgentStatusPill");
+	status_pill->set_h_size_flags(Control::SIZE_SHRINK_END);
+	status_pill->set_v_size_flags(Control::SIZE_SHRINK_CENTER);
+	Ref<StyleBoxFlat> status_pill_style = _agent_stylebox(kAgentPanel2, kAgentBorder, kRadiusPill, 0, 1);
+	status_pill_style->set_content_margin(SIDE_LEFT, 7);
+	status_pill_style->set_content_margin(SIDE_RIGHT, 7);
+	status_pill_style->set_content_margin(SIDE_TOP, 1);
+	status_pill_style->set_content_margin(SIDE_BOTTOM, 1);
+	status_pill->add_theme_style_override("panel", status_pill_style);
+	status_pill->set_mouse_filter(Control::MOUSE_FILTER_PASS);
+	status_pill->add_child(status_label);
 
 	// The second line is the design's "where am I" line: current scene plus the
 	// number of files this conversation has touched. It is deliberately quiet;
@@ -229,6 +249,7 @@ AgentDock::AgentDock() {
 	session_meta_label->set_clip_text(true);
 	session_meta_label->set_text_overrun_behavior(TextServer::OVERRUN_TRIM_ELLIPSIS);
 	session_meta_label->add_theme_constant_override("line_spacing", -4);
+	session_meta_label->set_vertical_alignment(VERTICAL_ALIGNMENT_CENTER);
 	session_meta_label->set_theme_type_variation(ui_theme_variants::role_font_variation(true, 12));
 	// The second line owns the whole width, so the background-work chip lives
 	// here instead of competing with the title line for the header's right edge.
@@ -236,6 +257,7 @@ AgentDock::AgentDock() {
 	meta_line->set_theme_type_variation(ui_theme_variants::gap_variation(6));
 	session_meta_label->set_h_size_flags(Control::SIZE_EXPAND_FILL);
 	meta_line->add_child(session_meta_label);
+	meta_line->add_child(status_pill);
 	title_box->add_child(meta_line);
 
 	// Keep the old brand/tool labels for compatibility with layout probes and
@@ -277,9 +299,12 @@ AgentDock::AgentDock() {
 	region_labels_toggle->set_toggle_mode(true);
 	region_labels_toggle->set_focus_mode(Control::FOCUS_ALL);
 	region_labels_toggle->set_tooltip_text(TTR("Show region labels"));
-	region_labels_toggle->set_custom_minimum_size(Size2(28, 24));
-	region_labels_toggle->set_theme_type_variation(ui_theme_variants::font_size_variation(12));
+	region_labels_toggle->set_custom_minimum_size(Size2(36, kControlMd));
+	region_labels_toggle->set_theme_type_variation(ui_theme_variants::role_font_variation(true, 12));
+	region_labels_toggle->add_theme_color_override("font_hover_color", kAgentText);
+	region_labels_toggle->add_theme_color_override("font_pressed_color", kAgentText);
 	region_labels_toggle->connect("pressed", callable_mp(this, &AgentDock::_toggle_region_labels));
+	_agent_apply_ghost_button_styles(region_labels_toggle);
 	header_meta->add_child(region_labels_toggle);
 
 	header_settings = memnew(Button);
@@ -288,9 +313,10 @@ AgentDock::AgentDock() {
 	header_settings->set_flat(true);
 	header_settings->set_focus_mode(Control::FOCUS_ALL);
 	header_settings->set_tooltip_text(TTR("Settings"));
-	header_settings->set_custom_minimum_size(Size2(24, 24));
+	header_settings->set_custom_minimum_size(Size2(kControlMd, kControlMd));
 	header_settings->set_theme_type_variation(ui_theme_variants::font_size_variation(15));
 	header_settings->connect("pressed", callable_mp(this, &AgentDock::_open_settings));
+	_agent_apply_ghost_button_styles(header_settings);
 	header_meta->add_child(header_settings);
 
 	header_more = memnew(MenuButton);
@@ -299,8 +325,9 @@ AgentDock::AgentDock() {
 	header_more->set_flat(true);
 	header_more->set_focus_mode(Control::FOCUS_ALL);
 	header_more->set_tooltip_text(TTR("More"));
-	header_more->set_custom_minimum_size(Size2(24, 24));
+	header_more->set_custom_minimum_size(Size2(kControlMd, kControlMd));
 	header_more->set_theme_type_variation(ui_theme_variants::font_size_variation(15));
+	_agent_apply_ghost_button_styles(header_more);
 	PopupMenu *header_popup = header_more->get_popup();
 	header_popup->set_name(kAgentHeaderMorePopup);
 	header_popup->add_item(TTR("New Chat"), 0);
@@ -618,15 +645,19 @@ AgentDock::AgentDock() {
 	// are the three pieces a gameplay programmer checks before asking.
 	game_context_bar = memnew(PanelContainer);
 	game_context_bar->set_name(kGameContextBar);
-	game_context_bar->set_custom_minimum_size(Size2(0, 32));
-	Ref<StyleBoxFlat> game_context_style = _agent_stylebox(kAgentBg, kAgentBorder, 0, 4, 0);
+	game_context_bar->set_custom_minimum_size(Size2(0, 36));
+	Ref<StyleBoxFlat> game_context_style = _agent_stylebox(kAgentBg, kAgentBorder, 0, 0, 0);
 	game_context_style->set_border_width(SIDE_BOTTOM, 1);
+	game_context_style->set_content_margin(SIDE_LEFT, 10);
+	game_context_style->set_content_margin(SIDE_RIGHT, 10);
+	game_context_style->set_content_margin(SIDE_TOP, 4);
+	game_context_style->set_content_margin(SIDE_BOTTOM, 4);
 	game_context_bar->add_theme_style_override("panel", game_context_style);
 	chat_main->add_child(game_context_bar);
 
 	HBoxContainer *game_context_row = memnew(HBoxContainer);
 	game_context_row->set_name(kGameContextRow);
-	game_context_row->set_theme_type_variation(ui_theme_variants::gap_variation(4));
+	game_context_row->set_theme_type_variation(ui_theme_variants::gap_variation(6));
 	game_context_row->set_h_size_flags(Control::SIZE_EXPAND_FILL);
 	game_context_bar->add_child(game_context_row);
 
