@@ -380,6 +380,8 @@ AgentDock::AgentDock() {
 	// agent window should read as a workspace, not as a stack of form rows.
 	VBoxContainer *chat_tab = memnew(VBoxContainer);
 	chat_tab->set_name(kChat);
+	chat_tab->set_h_size_flags(Control::SIZE_EXPAND_FILL);
+	chat_tab->set_v_size_flags(Control::SIZE_EXPAND_FILL);
 	chat_tab->set_theme_type_variation(ui_theme_variants::gap_variation(0));
 	dock_page_column->add_child(chat_tab);
 
