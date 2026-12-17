@@ -631,7 +631,7 @@ private:
 	void _send_chat();
 	bool _start_chat_request(const String &p_prompt, const Array &p_attachments, const String &p_title_seed, int p_rejected);
 	void _flush_chat_queue();
-	void _sync_steer_queue(AgentHost *p_host);
+	void _sync_steer_queue(AgentHost *p_host, const Dictionary *p_state = nullptr);
 	void _cancel_queued(int p_index);
 	void _edit_queued(int p_index);
 	void _retry_chat();
@@ -780,7 +780,7 @@ private:
 	void _apply_review_changes();
 	void _ask_about_review_diff();
 	void _revert_changes();
-	void _render_chat(AgentHost *p_host);
+	void _render_chat(AgentHost *p_host, const Dictionary *p_state = nullptr, const Array *p_cards = nullptr);
 	void _refresh_cards_after_theme();
 	void _on_team_activity_input(const Ref<InputEvent> &p_event, const String &p_key);
 	void _render_chat_list(AgentHost *p_host);

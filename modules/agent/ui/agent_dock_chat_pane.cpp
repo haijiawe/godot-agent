@@ -135,8 +135,9 @@ void AgentDock::_refresh_chat_team_strip(AgentHost *p_host) {
 	chat_team_strip->set_visible(true);
 }
 
-void AgentDock::_sync_steer_queue(AgentHost *p_host) {
-	const Array pending = p_host->llm_state().get("steer_pending_items", Array());
+void AgentDock::_sync_steer_queue(AgentHost *p_host, const Dictionary *p_state) {
+	const Dictionary state = p_state != nullptr ? *p_state : p_host->llm_state();
+	const Array pending = state.get("steer_pending_items", Array());
 	Array rebuilt;
 	for (int i = 0; i < pending.size(); i++) {
 		if (pending[i].get_type() != Variant::DICTIONARY) {
@@ -159,13 +160,13 @@ void AgentDock::_sync_steer_queue(AgentHost *p_host) {
 	chat_steer_queue = rebuilt;
 }
 
-void AgentDock::_render_chat(AgentHost *p_host) {
-	_sync_steer_queue(p_host);
+void AgentDock::_render_chat(AgentHost *p_host, const Dictionary *p_state, const Array *p_cards) {
+	_sync_steer_queue(p_host, p_state);
 	_render_chat_model(p_host);
 	_render_chat_list(p_host);
 	_render_roles(p_host);
 	_refresh_chat_team_strip(p_host);
-	const Dictionary state = p_host->llm_state();
+	const Dictionary state = p_state != nullptr ? *p_state : p_host->llm_state();
 	if (model_setup_banner != nullptr) {
 		const bool model_ready = bool(state.get("configured", false));
 		model_setup_banner->set_visible(!model_ready);
@@ -262,7 +263,7 @@ void AgentDock::_render_chat(AgentHost *p_host) {
 		make_visible();
 	}
 	const String streaming_text = String(state.get("assistant_text", ""));
-	Array cards = p_host->llm_cards();
+	Array cards = p_cards != nullptr ? Array(*p_cards) : p_host->llm_cards();
 	// ChatPresentation builds cards from committed messages, so an in-flight
 	// assistant delta is not in the history yet. Grow the last assistant bubble
 	// in place when the committed text is already a prefix of the delta; only a

@@ -826,7 +826,7 @@ void AgentDock::refresh(const Dictionary &p_snapshot) {
 		work_mode_badge->set_tooltip_text(description.is_empty() ? label : description);
 	}
 
-	_render_chat(host);
+	_render_chat(host, &llm_state, &cards);
 	_render_workbench_context(host);
 	_render_approvals(host);
 	_render_resources(host);
