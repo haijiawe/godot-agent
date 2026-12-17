@@ -3030,10 +3030,11 @@ AgentDock::AgentDock() {
 
 	workbench_scope_hint = memnew(Label);
 	workbench_scope_hint->set_name(kWorkbenchScopeHint);
-	workbench_scope_hint->set_text(TTR("Open a panel below for tasks, team and review. State comes from the current chat."));
+	workbench_scope_hint->set_text(TTR("Workbench") + String::utf8(" / ") + TTR("Overview"));
 	workbench_scope_hint->set_clip_text(true);
 	workbench_scope_hint->set_text_overrun_behavior(TextServer::OVERRUN_TRIM_ELLIPSIS);
-	workbench_scope_hint->set_theme_type_variation(ui_theme_variants::role_font_variation(true, 12));
+	workbench_scope_hint->set_theme_type_variation(ui_theme_variants::role_font_variation(true, kFontMeta));
+	workbench_scope_hint->add_theme_color_override("font_color", kAgentMuted);
 	workbench_scope->add_child(workbench_scope_hint);
 
 	ScrollContainer *workbench_scroll = memnew(ScrollContainer);
@@ -3286,7 +3287,7 @@ AgentDock::AgentDock() {
 
 	Label *hub_caption = memnew(Label);
 	hub_caption->set_text(TTR("Session overview"));
-	hub_caption->set_theme_type_variation(ui_theme_variants::role_font_variation(true, 11));
+	hub_caption->set_theme_type_variation(ui_theme_variants::role_font_variation(true, kFontMeta));
 	hub_caption->add_theme_color_override("font_color", kAgentMuted);
 	hub_summary_box->add_child(hub_caption);
 
@@ -3342,7 +3343,7 @@ AgentDock::AgentDock() {
 	add_page_child(workbench_content->find_child("WorkbenchTaskCard", false, false), page_tasks);
 	add_page_child(workbench_content->find_child("WorkbenchQueueCardSectionPanel", false, false), page_tasks);
 
-	VBoxContainer *page_team = make_workbench_page("WorkbenchPageTeam", TTR("Team"), TTR("Team is not ready yet."));
+	VBoxContainer *page_team = make_workbench_page("WorkbenchPageTeam", TTR("Team"), String());
 	add_page_child(agents_tab, page_team);
 	add_page_child(workbench_content->find_child("WorkbenchTeamCardSectionPanel", false, false), page_team);
 
@@ -3362,35 +3363,72 @@ AgentDock::AgentDock() {
 	VBoxContainer *page_review = make_workbench_page("WorkbenchPageReview", TTR("Review Changes"), String());
 	add_page_child(review_card, page_review);
 
-	auto make_hub_entry = [this, workbench_home](const String &p_name, const String &p_label, int p_page) -> Button * {
+	auto make_hub_entry = [this, workbench_home](const String &p_name, const String &p_label, int p_page, Label **r_meta) -> Button * {
 		Button *entry = memnew(Button);
 		entry->set_name(p_name);
-		entry->set_text(p_label + String::utf8("  ›"));
-		entry->set_text_alignment(HORIZONTAL_ALIGNMENT_LEFT);
-		entry->set_clip_text(true);
-		entry->set_text_overrun_behavior(TextServer::OVERRUN_TRIM_ELLIPSIS);
-		entry->set_focus_mode(Control::FOCUS_ALL);
-		entry->set_custom_minimum_size(Size2(0, 36));
-		entry->set_h_size_flags(Control::SIZE_EXPAND_FILL);
+		entry->set_text(String());
 		entry->set_tooltip_text(p_label);
-		entry->add_theme_style_override("normal", _agent_stylebox(kAgentPanel2, kAgentBorder, kRadiusSm, 10, 1));
-		entry->add_theme_style_override("hover", _agent_stylebox(kPanelRaised, kAgentAccent, kRadiusSm, 10, 1));
-		entry->add_theme_style_override("pressed", _agent_stylebox(kAgentPanel, kAgentAccent, kRadiusSm, 10, 1));
-		entry->add_theme_style_override("focus", _agent_stylebox(kTransparent, kAgentAccent, kRadiusSm, 10, 1));
-		entry->add_theme_color_override("font_color", kAgentText);
-		entry->add_theme_color_override("font_hover_color", kAgentText);
-		entry->add_theme_color_override("font_pressed_color", kAgentText);
+		entry->set_focus_mode(Control::FOCUS_ALL);
+		entry->set_custom_minimum_size(Size2(0, kListRowMinHeight));
+		entry->set_h_size_flags(Control::SIZE_EXPAND_FILL);
+		entry->add_theme_style_override("normal", _agent_stylebox(kAgentPanel2, kAgentBorder, kRadiusSm, 0, 1));
+		entry->add_theme_style_override("hover", _agent_stylebox(kPanelRaised, kAgentBorder, kRadiusSm, 0, 1));
+		entry->add_theme_style_override("pressed", _agent_stylebox(_agent_tinted_surface(kAgentAccent, 0.12f), kAgentAccent, kRadiusSm, 0, 1));
+		entry->add_theme_style_override("focus", _agent_stylebox(kTransparent, kAgentAccent, kRadiusSm, 0, 2));
 		entry->connect("pressed", callable_mp(this, &AgentDock::_show_workbench_page).bind(p_page));
 		workbench_home->add_child(entry);
+
+		MarginContainer *pad = memnew(MarginContainer);
+		pad->set_anchors_and_offsets_preset(Control::PRESET_FULL_RECT);
+		pad->set_mouse_filter(Control::MOUSE_FILTER_IGNORE);
+		pad->add_theme_constant_override("margin_left", kSpaceMd);
+		pad->add_theme_constant_override("margin_right", kSpaceMd);
+		entry->add_child(pad);
+
+		HBoxContainer *line = memnew(HBoxContainer);
+		line->set_mouse_filter(Control::MOUSE_FILTER_IGNORE);
+		line->add_theme_constant_override("separation", kSpaceSm);
+		pad->add_child(line);
+
+		Label *title = memnew(Label);
+		title->set_text(p_label);
+		title->set_h_size_flags(Control::SIZE_EXPAND_FILL);
+		title->set_clip_text(true);
+		title->set_text_overrun_behavior(TextServer::OVERRUN_TRIM_ELLIPSIS);
+		title->set_vertical_alignment(VERTICAL_ALIGNMENT_CENTER);
+		title->set_mouse_filter(Control::MOUSE_FILTER_IGNORE);
+		title->set_theme_type_variation(ui_theme_variants::role_font_variation(false, kFontBody));
+		line->add_child(title);
+
+		Label *meta = memnew(Label);
+		meta->set_name(p_name + "Meta");
+		meta->set_text(TTR("None"));
+		meta->set_horizontal_alignment(HORIZONTAL_ALIGNMENT_RIGHT);
+		meta->set_v_size_flags(Control::SIZE_SHRINK_CENTER);
+		meta->set_mouse_filter(Control::MOUSE_FILTER_IGNORE);
+		meta->set_theme_type_variation(ui_theme_variants::role_font_variation(true, kFontMeta));
+		meta->add_theme_color_override("font_color", kAgentMuted);
+		line->add_child(meta);
+		if (r_meta != nullptr) {
+			*r_meta = meta;
+		}
+
+		Label *chevron = memnew(Label);
+		chevron->set_text(String::utf8("›"));
+		chevron->set_v_size_flags(Control::SIZE_SHRINK_CENTER);
+		chevron->set_mouse_filter(Control::MOUSE_FILTER_IGNORE);
+		chevron->set_theme_type_variation(ui_theme_variants::role_font_variation(true, kFontBody));
+		chevron->add_theme_color_override("font_color", kAgentMuted);
+		line->add_child(chevron);
 		return entry;
 	};
-	make_hub_entry("WorkbenchHubTasks", TTR("Current task"), 1);
-	make_hub_entry("WorkbenchHubTeam", TTR("Current Team"), 2);
-	make_hub_entry("WorkbenchHubActivity", TTR("Recent Activity"), 3);
-	make_hub_entry("WorkbenchHubProblems", TTR("Project Check"), 4);
-	make_hub_entry("WorkbenchHubResources", TTR("Chat Resources"), 5);
-	make_hub_entry("WorkbenchHubApprovals", TTR("Approval Inbox"), 6);
-	make_hub_entry("WorkbenchHubReview", TTR("Review Changes"), 7);
+	make_hub_entry("WorkbenchHubTasks", TTR("Current task"), 1, &workbench_hub_tasks_meta);
+	make_hub_entry("WorkbenchHubTeam", TTR("Current Team"), 2, &workbench_hub_team_meta);
+	make_hub_entry("WorkbenchHubActivity", TTR("Recent Activity"), 3, &workbench_hub_activity_meta);
+	make_hub_entry("WorkbenchHubProblems", TTR("Project Check"), 4, &workbench_hub_problems_meta);
+	make_hub_entry("WorkbenchHubResources", TTR("Chat Resources"), 5, &workbench_hub_resources_meta);
+	make_hub_entry("WorkbenchHubApprovals", TTR("Approval Inbox"), 6, &workbench_hub_approvals_meta);
+	make_hub_entry("WorkbenchHubReview", TTR("Review Changes"), 7, &workbench_hub_review_meta);
 
 	Ref<StyleBoxEmpty> workbench_empty_log_style;
 	workbench_empty_log_style.instantiate();

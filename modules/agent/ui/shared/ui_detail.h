@@ -89,6 +89,7 @@ inline constexpr int kFontHeading = 17;
 inline constexpr int kControlSm = 24;
 inline constexpr int kControlMd = 28;
 inline constexpr int kControlLg = 34;
+inline constexpr int kListRowMinHeight = 44;
 
 // --- Functions ---
 String _shorten(const String &p_text, int p_limit);

@@ -145,6 +145,12 @@ func _run() -> void:
 	var head_badge := _find_control(workbench, "WorkbenchHeadBadge") as Label
 	var badge_text := head_badge.text if head_badge != null else String()
 	_check(head_badge != null and badge_text.find("排队 12") >= 0, "workbench_head_badge", badge_text)
+	var hub_tasks_meta := _find_control(workbench, "WorkbenchHubTasksMeta") as Label
+	_check(hub_tasks_meta != null and hub_tasks_meta.text.find("2/4 步") >= 0, "workbench_hub_tasks_meta",
+			hub_tasks_meta.text if hub_tasks_meta != null else "missing")
+	var hub_team_meta := _find_control(workbench, "WorkbenchHubTeamMeta") as Label
+	_check(hub_team_meta != null and hub_team_meta.text.find("排队 12") >= 0, "workbench_hub_team_meta",
+			hub_team_meta.text if hub_team_meta != null else "missing")
 
 	var progress := _find_control(workbench, "WorkbenchTaskProgress") as ProgressBar
 	_check(progress != null and progress.visible, "task_progress_visible")

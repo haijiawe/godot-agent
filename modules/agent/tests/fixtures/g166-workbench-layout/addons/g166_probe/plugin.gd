@@ -258,6 +258,46 @@ func _run() -> void:
 		_check(team_title != null and team_title.text == "工作台", "g232_team_drawer_title",
 				team_title.text if team_title != null else "missing")
 		_save_shot("--g166-shot-workbench=", "g208_workbench_shot_saved")
+		var hub_home := _find_control(workbench_surface, "WorkbenchHome") as Control
+		var hub_rows_ok := hub_home != null and hub_home.visible
+		for hub_name in ["WorkbenchHubTasks", "WorkbenchHubTeam", "WorkbenchHubActivity",
+				"WorkbenchHubProblems", "WorkbenchHubResources", "WorkbenchHubApprovals", "WorkbenchHubReview"]:
+			var hub_entry := _find_control(workbench_surface, hub_name) as Button
+			if hub_entry == null or not hub_entry.visible or hub_entry.size.y < 43.5:
+				hub_rows_ok = false
+		_check(hub_rows_ok, "g240_hub_rows_44")
+		var hub_tasks_meta := _find_control(workbench_surface, "WorkbenchHubTasksMeta") as Label
+		_check(hub_tasks_meta != null and hub_tasks_meta.visible and hub_tasks_meta.text == "无"
+				and hub_tasks_meta.size.x > 1.0, "g240_hub_empty_meta",
+				{"text": hub_tasks_meta.text if hub_tasks_meta != null else "missing",
+				"size": hub_tasks_meta.size if hub_tasks_meta != null else Vector2.ZERO})
+		var scope_hint := _find_control(workbench_surface, "WorkbenchScopeHint") as Label
+		_check(scope_hint != null and scope_hint.text.find("总览") >= 0, "g240_hub_breadcrumb",
+				scope_hint.text if scope_hint != null else "missing")
+		var hub_tasks_entry := _find_control(workbench_surface, "WorkbenchHubTasks") as Button
+		if hub_tasks_entry != null:
+			hub_tasks_entry.pressed.emit()
+			for i in range(4):
+				await get_tree().process_frame
+			var tasks_page := _find_control(workbench_surface, "WorkbenchPageTasks") as Control
+			var stable_title := _find_control(workbench_surface, "WorkbenchTitle") as Label
+			_check(tasks_page != null and tasks_page.visible and hub_home != null and not hub_home.visible,
+					"g240_hub_entry_opens_page")
+			_check(stable_title != null and stable_title.text == "工作台", "g240_workbench_title_stable",
+					stable_title.text if stable_title != null else "missing")
+			_check(scope_hint != null and scope_hint.text.find("任务") >= 0, "g240_page_breadcrumb",
+					scope_hint.text if scope_hint != null else "missing")
+			_save_shot("--g166-shot-page=", "shot_page_saved")
+			var page_back := _find_control(workbench_surface, "WorkbenchPageTasksBack") as Button
+			_check(page_back != null and page_back.size.x >= 27.5 and page_back.size.y >= 27.5,
+					"g240_panel_back_hit_target",
+					{"size": page_back.size if page_back != null else "missing"})
+			if page_back != null:
+				page_back.pressed.emit()
+				for i in range(4):
+					await get_tree().process_frame
+			_check(hub_home != null and hub_home.visible and tasks_page != null and not tasks_page.visible,
+					"g240_panel_back_returns_hub")
 		var workbench_back := _find_control(workbench_surface, "WorkbenchBack") as Button
 		_check(workbench_back != null, "g208_workbench_back_present")
 		if workbench_back != null:

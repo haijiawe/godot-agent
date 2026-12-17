@@ -638,6 +638,7 @@ void AgentDock::_scan_problems() {
 	problems_view->clear();
 	if (!result.ok) {
 		problems_status->set_text(vformat(TTR("Scan failed: %s"), result.code));
+		workbench_problems_summary = TTR("Scan failed");
 		problems_view->push_color(Color(1, 0.5f, 0.5f));
 		problems_view->add_text(result.message);
 		problems_view->pop();
@@ -651,6 +652,7 @@ void AgentDock::_scan_problems() {
 	const int errors = int(diag_data.get("error_count", 0));
 	const int warnings = int(diag_data.get("warning_count", 0));
 	problems_status->set_text(vformat(TTR("%d errors / %d warnings"), errors, warnings));
+	workbench_problems_summary = problems_status->get_text();
 	if (diagnostics.is_empty()) {
 		problems_view->add_text(TTR("No diagnostics. If no scene is open, open one first."));
 		return;

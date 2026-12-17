@@ -31,7 +31,7 @@ REQUIRED = [
     "step_read_0", "step_read_1", "plan_two_of_four", "team_enqueued",
     "team_queue_over_eight", "workbench_controls_present", "workbench_visible",
     "workbench_subtitle_real",
-    "workbench_head_badge",
+    "workbench_head_badge", "workbench_hub_tasks_meta", "workbench_hub_team_meta",
     "task_progress_visible", "task_progress_two_of_four", "task_title_in_card",
     "task_status_visible", "task_steps_toggle",
     "task_done_steps_in_card", "task_next_step_in_card",

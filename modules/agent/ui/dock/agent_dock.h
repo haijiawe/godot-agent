@@ -107,6 +107,14 @@ class AgentDock : public EditorDock {
 	uint64_t workbench_time_refresh_ms = 0;
 	int workbench_active_page = 0;
 	Label *workbench_hub_summary = nullptr;
+	Label *workbench_hub_tasks_meta = nullptr;
+	Label *workbench_hub_team_meta = nullptr;
+	Label *workbench_hub_activity_meta = nullptr;
+	Label *workbench_hub_problems_meta = nullptr;
+	Label *workbench_hub_resources_meta = nullptr;
+	Label *workbench_hub_approvals_meta = nullptr;
+	Label *workbench_hub_review_meta = nullptr;
+	String workbench_problems_summary;
 
 	void _notification(int p_what);
 

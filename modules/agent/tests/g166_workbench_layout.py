@@ -61,6 +61,9 @@ REQUIRED = [
     "g209_workbench_progress_present", "g209_workbench_queue_action",
     "g212_team_rows_present",
     "g209_workbench_next_present", "g210_session_title_visible",
+    "g240_hub_rows_44", "g240_hub_empty_meta", "g240_hub_breadcrumb",
+    "g240_hub_entry_opens_page", "g240_workbench_title_stable",
+    "g240_page_breadcrumb", "g240_panel_back_hit_target", "g240_panel_back_returns_hub",
     "g199_chat_input_multiline", "g199_session_meta_present",
     "g231_composer_grows", "g231_composer_capped",
     "g199_action_menu_present", "g199_composer_hint_present",
@@ -93,7 +96,8 @@ def run(exe: Path, keep: bool, timeout: float, headful: bool,
         shot_chat: Path | None, shot_team: Path | None,
         shot_history: Path | None, shot_review: Path | None,
         shot_workbench: Path | None, shot_preference: Path | None,
-        shot_regions: Path | None, evidence_dir: Path | None) -> None:
+        shot_regions: Path | None, shot_page: Path | None,
+        evidence_dir: Path | None) -> None:
     with ProjectSandbox(
         FIXTURE,
         prefix="g166-workbench-layout-",
@@ -112,7 +116,8 @@ def run(exe: Path, keep: bool, timeout: float, headful: bool,
                              (shot_review, "--g166-shot-review="),
                              (shot_workbench, "--g166-shot-workbench="),
                              (shot_preference, "--g166-shot-preference="),
-                             (shot_regions, "--g166-shot-regions=")):
+                             (shot_regions, "--g166-shot-regions="),
+                             (shot_page, "--g166-shot-page=")):
             if headful and shot is not None:
                 shot.parent.mkdir(parents=True, exist_ok=True)
                 extra.append(f"{prefix}{shot.resolve()}")
@@ -141,9 +146,11 @@ def run(exe: Path, keep: bool, timeout: float, headful: bool,
                 required.append("g218_preference_shot_saved")
             if shot_regions is not None:
                 required.append("shot_regions_saved")
+            if shot_page is not None:
+                required.append("shot_page_saved")
         require_markers(result.output, "G166", required)
         for shot in (shot_chat, shot_team, shot_history, shot_review, shot_workbench,
-                     shot_preference, shot_regions):
+                     shot_preference, shot_regions, shot_page):
             if headful and shot is not None and not shot.exists():
                 raise RuntimeError(f"screenshot was not written: {shot}")
 
@@ -168,11 +175,12 @@ def main() -> int:
     parser.add_argument("--shot-workbench", type=Path)
     parser.add_argument("--shot-preference", type=Path)
     parser.add_argument("--shot-regions", type=Path)
+    parser.add_argument("--shot-page", type=Path)
     parser.add_argument("--evidence-dir", type=Path)
     args = parser.parse_args()
     run(args.exe, args.keep, args.timeout, args.headful, args.shot_chat, args.shot_team,
         args.shot_history, args.shot_review, args.shot_workbench, args.shot_preference,
-        args.shot_regions, args.evidence_dir)
+        args.shot_regions, args.shot_page, args.evidence_dir)
     return 0
 
 

@@ -29839,3 +29839,15 @@ msgstr "按 ID 或名称筛选模型列表"
 
 msgid "No models match your search."
 msgstr "没有匹配的模型。"
+
+msgid "%d files"
+msgstr "%d 个文件"
+
+msgid "%d awaiting approval"
+msgstr "%d 个待批准"
+
+msgid "Not checked"
+msgstr "未检查"
+
+msgid "Scan failed"
+msgstr "检查失败"

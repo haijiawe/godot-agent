@@ -1973,9 +1973,11 @@ PanelContainer *_make_panel_header(const String &p_title, const String &p_subtit
 	back->set_text(String::utf8("←"));
 	back->set_tooltip_text(TTR("Back to overview"));
 	back->set_focus_mode(Control::FOCUS_ALL);
-	back->set_custom_minimum_size(Size2(kControlSm, kControlSm));
+	back->set_custom_minimum_size(Size2(kControlMd, kControlMd));
 	back->set_v_size_flags(Control::SIZE_SHRINK_BEGIN);
 	_agent_apply_ghost_button_styles(back);
+	// Keep the shared panel header keyboard focus ring at the 2px baseline.
+	back->add_theme_style_override("focus", _agent_stylebox(kTransparent, kAgentAccent, kRadiusSm, 4, 2));
 	row->add_child(back);
 
 	VBoxContainer *text = memnew(VBoxContainer);
