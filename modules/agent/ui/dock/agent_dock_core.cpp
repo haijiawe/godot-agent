@@ -410,7 +410,11 @@ void AgentDock::unhandled_key_input(const Ref<InputEvent> &p_event) {
 		return;
 	}
 	if (team_overlay != nullptr && team_overlay->is_visible()) {
-		_close_workbench();
+		if (workbench_active_page != 0) {
+			_show_workbench_page(0);
+		} else {
+			_close_workbench();
+		}
 		get_viewport()->set_input_as_handled();
 	}
 }

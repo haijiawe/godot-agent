@@ -384,14 +384,40 @@ void AgentDock::_rebuild_provider_model_rows(const String &p_selected) {
 		provider_model_rows_box->remove_child(child);
 		child->queue_free();
 	}
+	int visible_rows = 0;
 	for (int i = 0; i < provider_model_list->get_item_count(); i++) {
 		const String model = provider_model_list->get_item_text(i);
+		if (!provider_model_filter.is_empty() && model.to_lower().find(provider_model_filter) < 0) {
+			continue;
+		}
 		const bool selected = model == p_selected;
 		Button *row = _make_agent_menu_model_row(model, selected);
 		row->set_name("LLMModelRow" + itos(i));
 		row->connect("pressed", callable_mp(this, &AgentDock::_on_provider_model_selected).bind(i));
 		provider_model_rows_box->add_child(row);
+		visible_rows++;
 	}
+	if (visible_rows == 0 && provider_model_list->get_item_count() > 0) {
+		Label *empty = memnew(Label);
+		empty->set_name("LLMModelEmpty");
+		empty->set_text(TTR("No models match your search."));
+		empty->set_horizontal_alignment(HORIZONTAL_ALIGNMENT_CENTER);
+		empty->set_theme_type_variation(ui_theme_variants::role_font_variation(true, 12));
+		empty->add_theme_color_override("font_color", kAgentMuted);
+		provider_model_rows_box->add_child(empty);
+	}
+}
+
+void AgentDock::_on_provider_model_filter_changed(const String &p_text) {
+	provider_model_filter = p_text.strip_edges().to_lower();
+	String selected;
+	if (provider_model_list != nullptr && provider_model_list->is_anything_selected()) {
+		const PackedInt32Array selected_items = provider_model_list->get_selected_items();
+		if (!selected_items.is_empty()) {
+			selected = provider_model_list->get_item_text(selected_items[0]);
+		}
+	}
+	_rebuild_provider_model_rows(selected);
 }
 
 void AgentDock::_rebuild_profile_rows() {

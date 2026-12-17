@@ -270,6 +270,20 @@ void _fill_effect_pills(HBoxContainer *p_box, const Array &p_effects, const Stri
 // conversation and team surfaces without adding another widget to every tab.
 PanelContainer *_make_page_header(const String &p_title, const String &p_subtitle, const String &p_key);
 
+// Shared panel shell pieces: a compact back/title/subtitle header and an empty
+// state card used by the workbench sub-panels so every page has the same
+// hierarchy and spacing without rebuilding labels per call site.
+struct PanelHeaderParts {
+	Button *back = nullptr;
+	Label *title = nullptr;
+	Label *subtitle = nullptr;
+};
+
+PanelContainer *_make_panel_header(const String &p_title, const String &p_subtitle,
+		const String &p_title_name, const String &p_back_name, PanelHeaderParts *r_parts = nullptr);
+
+PanelContainer *_make_panel_empty(const String &p_name, const String &p_title, const String &p_message);
+
 // A single-line context chip: muted caption plus one truncating value. Three of
 // these replace the old two-line context block so the conversation header stays
 // as dense as the editor's own title bars.

@@ -255,7 +255,7 @@ func _run() -> void:
 				"scrim": team_scrim.get_global_rect() if team_scrim != null else "missing",
 				"min": team_drawer.get_combined_minimum_size() if team_drawer != null else "missing"})
 		var team_title := _find_control(workbench_surface, "WorkbenchTitle") as Label
-		_check(team_title != null and team_title.text == "团队", "g232_team_drawer_title",
+		_check(team_title != null and team_title.text == "工作台", "g232_team_drawer_title",
 				team_title.text if team_title != null else "missing")
 		_save_shot("--g166-shot-workbench=", "g208_workbench_shot_saved")
 		var workbench_back := _find_control(workbench_surface, "WorkbenchBack") as Button

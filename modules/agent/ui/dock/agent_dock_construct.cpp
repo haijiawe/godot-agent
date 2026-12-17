@@ -517,6 +517,10 @@ AgentDock::AgentDock() {
 	chat_search->set_custom_minimum_size(Size2(0, 0));
 	chat_rename->reparent(history_actions_row);
 	chat_delete->reparent(history_actions_row);
+	_agent_apply_ghost_button_styles(history_new);
+	_agent_apply_ghost_button_styles(history_close);
+	_agent_apply_ghost_button_styles(chat_rename);
+	_agent_apply_ghost_button_styles(chat_delete);
 
 	HBoxContainer *role_row = memnew(HBoxContainer);
 	role_row->set_name(kChatRoleRow);
@@ -582,6 +586,7 @@ AgentDock::AgentDock() {
 	history_clear_done->set_tooltip_text(TTR("Delete all chats that are not running or current; confirmation required"));
 	history_clear_done->set_theme_type_variation(ui_theme_variants::font_size_variation(12));
 	history_clear_done->connect("pressed", callable_mp(this, &AgentDock::_open_clear_finished_chats));
+	_agent_apply_ghost_button_styles(history_clear_done);
 	history_footer->add_child(history_clear_done);
 	chat_sidebar->move_child(history_footer, chat_sidebar->get_child_count() - 1);
 
@@ -2973,7 +2978,7 @@ AgentDock::AgentDock() {
 
 	Label *workbench_title = memnew(Label);
 	workbench_title->set_name(kWorkbenchTitle);
-	workbench_title->set_text(TTR("Team"));
+	workbench_title->set_text(TTR("Workbench"));
 	workbench_title->set_theme_type_variation(ui_theme_variants::role_font_variation(false, 17));
 	workbench_title_line->add_child(workbench_title);
 
@@ -2988,7 +2993,7 @@ AgentDock::AgentDock() {
 
 	workbench_subtitle = memnew(Label);
 	workbench_subtitle->set_name(kWorkbenchSubtitle);
-	workbench_subtitle->set_text(TTR("Team, task, and activity form one vertical work line."));
+	workbench_subtitle->set_text(TTR("Overview of the current task, team and review state."));
 	workbench_subtitle->set_clip_text(true);
 	workbench_subtitle->set_text_overrun_behavior(TextServer::OVERRUN_TRIM_ELLIPSIS);
 	workbench_subtitle->set_theme_type_variation(ui_theme_variants::role_font_variation(true, 12));
@@ -3025,7 +3030,7 @@ AgentDock::AgentDock() {
 
 	workbench_scope_hint = memnew(Label);
 	workbench_scope_hint->set_name(kWorkbenchScopeHint);
-	workbench_scope_hint->set_text(TTR("Team, tasks, and activity form one vertical work line | state comes from the current chat"));
+	workbench_scope_hint->set_text(TTR("Open a panel below for tasks, team and review. State comes from the current chat."));
 	workbench_scope_hint->set_clip_text(true);
 	workbench_scope_hint->set_text_overrun_behavior(TextServer::OVERRUN_TRIM_ELLIPSIS);
 	workbench_scope_hint->set_theme_type_variation(ui_theme_variants::role_font_variation(true, 12));
@@ -3258,6 +3263,134 @@ AgentDock::AgentDock() {
 	workbench_next_action->set_tooltip_text(TTR("Send this suggestion now and start executing"));
 	workbench_next_action->connect("pressed", callable_mp(this, &AgentDock::_use_workbench_next_step));
 	workbench_next_box->add_child(workbench_next_action);
+
+	// Workbench overview hub + drill-down pages. Existing cards keep their node
+	// names and render functions; the hub only controls which page is shown.
+	VBoxContainer *workbench_home = memnew(VBoxContainer);
+	workbench_home->set_name(kWorkbenchHome);
+	workbench_home->set_h_size_flags(Control::SIZE_EXPAND_FILL);
+	workbench_home->set_theme_type_variation(ui_theme_variants::gap_variation(10));
+	workbench_content->add_child(workbench_home);
+	workbench_content->move_child(workbench_home, 0);
+
+	PanelContainer *hub_summary_card = memnew(PanelContainer);
+	hub_summary_card->set_name("WorkbenchHubSummaryCard");
+	hub_summary_card->set_h_size_flags(Control::SIZE_EXPAND_FILL);
+	hub_summary_card->add_theme_style_override("panel", _agent_stylebox(kAgentPanel2, kAgentBorder, kRadiusMd, 12, 1));
+	workbench_home->add_child(hub_summary_card);
+
+	VBoxContainer *hub_summary_box = memnew(VBoxContainer);
+	hub_summary_box->set_h_size_flags(Control::SIZE_EXPAND_FILL);
+	hub_summary_box->add_theme_constant_override("separation", 2);
+	hub_summary_card->add_child(hub_summary_box);
+
+	Label *hub_caption = memnew(Label);
+	hub_caption->set_text(TTR("Session overview"));
+	hub_caption->set_theme_type_variation(ui_theme_variants::role_font_variation(true, 11));
+	hub_caption->add_theme_color_override("font_color", kAgentMuted);
+	hub_summary_box->add_child(hub_caption);
+
+	workbench_hub_summary = memnew(Label);
+	workbench_hub_summary->set_name(kWorkbenchHubSummary);
+	workbench_hub_summary->set_text(TTR("Standby"));
+	workbench_hub_summary->set_clip_text(true);
+	workbench_hub_summary->set_text_overrun_behavior(TextServer::OVERRUN_TRIM_ELLIPSIS);
+	workbench_hub_summary->set_theme_type_variation(ui_theme_variants::role_font_variation(false, 13));
+	hub_summary_box->add_child(workbench_hub_summary);
+
+	workbench_next->reparent(workbench_home, false);
+	workbench_home->move_child(workbench_next, 1);
+
+	auto make_workbench_page = [this, workbench_content](const String &p_name, const String &p_title, const String &p_subtitle) -> VBoxContainer * {
+		VBoxContainer *page = memnew(VBoxContainer);
+		page->set_name(p_name);
+		page->set_h_size_flags(Control::SIZE_EXPAND_FILL);
+		page->set_theme_type_variation(ui_theme_variants::gap_variation(10));
+		page->set_visible(false);
+		workbench_content->add_child(page);
+
+		PanelHeaderParts parts;
+		PanelContainer *header = _make_panel_header(p_title, p_subtitle, p_name + "Title", p_name + "Back", &parts);
+		page->add_child(header);
+		if (parts.back != nullptr) {
+			parts.back->connect("pressed", callable_mp(this, &AgentDock::_show_workbench_page).bind(0));
+		}
+		return page;
+	};
+	auto add_page_child = [](Node *p_node, VBoxContainer *p_page) {
+		if (p_node == nullptr || p_page == nullptr) {
+			return;
+		}
+		if (p_node->get_parent() != p_page) {
+			p_node->reparent(p_page, false);
+		}
+		Control *control = Object::cast_to<Control>(p_node);
+		if (control != nullptr && control->get_parent() == p_page) {
+			control->set_h_size_flags(Control::SIZE_EXPAND_FILL);
+		}
+		// Drop the old in-card page banner; the page header above replaces it.
+		Node *banner = p_node->find_child("PageHeader_*", true, false);
+		if (banner != nullptr) {
+			CanvasItem *item = Object::cast_to<CanvasItem>(banner);
+			if (item != nullptr) {
+				item->set_visible(false);
+			}
+		}
+	};
+
+	VBoxContainer *page_tasks = make_workbench_page("WorkbenchPageTasks", TTR("Tasks"), String());
+	add_page_child(workbench_content->find_child("WorkbenchTaskCard", false, false), page_tasks);
+	add_page_child(workbench_content->find_child("WorkbenchQueueCardSectionPanel", false, false), page_tasks);
+
+	VBoxContainer *page_team = make_workbench_page("WorkbenchPageTeam", TTR("Team"), TTR("Team is not ready yet."));
+	add_page_child(agents_tab, page_team);
+	add_page_child(workbench_content->find_child("WorkbenchTeamCardSectionPanel", false, false), page_team);
+
+	VBoxContainer *page_activity = make_workbench_page("WorkbenchPageActivity", TTR("Recent Activity"), String());
+	add_page_child(activity_card, page_activity);
+	add_page_child(workbench_content->find_child("WorkbenchActivityCardSectionPanel", false, false), page_activity);
+
+	VBoxContainer *page_problems = make_workbench_page("WorkbenchPageProblems", TTR("Project Check"), String());
+	add_page_child(problems_card, page_problems);
+
+	VBoxContainer *page_resources = make_workbench_page("WorkbenchPageResources", TTR("Chat Resources"), String());
+	add_page_child(resources_card, page_resources);
+
+	VBoxContainer *page_approvals = make_workbench_page("WorkbenchPageApprovals", TTR("Approval Inbox"), String());
+	add_page_child(approvals_card, page_approvals);
+
+	VBoxContainer *page_review = make_workbench_page("WorkbenchPageReview", TTR("Review Changes"), String());
+	add_page_child(review_card, page_review);
+
+	auto make_hub_entry = [this, workbench_home](const String &p_name, const String &p_label, int p_page) -> Button * {
+		Button *entry = memnew(Button);
+		entry->set_name(p_name);
+		entry->set_text(p_label + String::utf8("  ›"));
+		entry->set_text_alignment(HORIZONTAL_ALIGNMENT_LEFT);
+		entry->set_clip_text(true);
+		entry->set_text_overrun_behavior(TextServer::OVERRUN_TRIM_ELLIPSIS);
+		entry->set_focus_mode(Control::FOCUS_ALL);
+		entry->set_custom_minimum_size(Size2(0, 36));
+		entry->set_h_size_flags(Control::SIZE_EXPAND_FILL);
+		entry->set_tooltip_text(p_label);
+		entry->add_theme_style_override("normal", _agent_stylebox(kAgentPanel2, kAgentBorder, kRadiusSm, 10, 1));
+		entry->add_theme_style_override("hover", _agent_stylebox(kPanelRaised, kAgentAccent, kRadiusSm, 10, 1));
+		entry->add_theme_style_override("pressed", _agent_stylebox(kAgentPanel, kAgentAccent, kRadiusSm, 10, 1));
+		entry->add_theme_style_override("focus", _agent_stylebox(kTransparent, kAgentAccent, kRadiusSm, 10, 1));
+		entry->add_theme_color_override("font_color", kAgentText);
+		entry->add_theme_color_override("font_hover_color", kAgentText);
+		entry->add_theme_color_override("font_pressed_color", kAgentText);
+		entry->connect("pressed", callable_mp(this, &AgentDock::_show_workbench_page).bind(p_page));
+		workbench_home->add_child(entry);
+		return entry;
+	};
+	make_hub_entry("WorkbenchHubTasks", TTR("Current task"), 1);
+	make_hub_entry("WorkbenchHubTeam", TTR("Current Team"), 2);
+	make_hub_entry("WorkbenchHubActivity", TTR("Recent Activity"), 3);
+	make_hub_entry("WorkbenchHubProblems", TTR("Project Check"), 4);
+	make_hub_entry("WorkbenchHubResources", TTR("Chat Resources"), 5);
+	make_hub_entry("WorkbenchHubApprovals", TTR("Approval Inbox"), 6);
+	make_hub_entry("WorkbenchHubReview", TTR("Review Changes"), 7);
 
 	Ref<StyleBoxEmpty> workbench_empty_log_style;
 	workbench_empty_log_style.instantiate();
@@ -3867,6 +4000,16 @@ AgentDock::AgentDock() {
 	provider_test_chat->connect("pressed", callable_mp(this, &AgentDock::_test_provider_chat));
 	model_header->add_child(provider_test_chat);
 	models_box->add_child(model_header);
+
+	provider_model_search = memnew(LineEdit);
+	provider_model_search->set_name("LLMModelSearch");
+	provider_model_search->set_placeholder(TTR("Search models..."));
+	provider_model_search->set_h_size_flags(Control::SIZE_EXPAND_FILL);
+	provider_model_search->set_custom_minimum_size(Size2(0, 32));
+	provider_model_search->set_clear_button_enabled(true);
+	provider_model_search->set_tooltip_text(TTR("Filter the model list by id or name"));
+	provider_model_search->connect("text_changed", callable_mp(this, &AgentDock::_on_provider_model_filter_changed));
+	models_box->add_child(provider_model_search);
 
 	provider_model_status = memnew(Label);
 	provider_model_status->set_name(kLLMModelStatus);

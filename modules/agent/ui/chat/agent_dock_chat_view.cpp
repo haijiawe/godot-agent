@@ -263,6 +263,32 @@ void AgentDock::_render_chat_list(AgentHost *p_host) {
 							row->set_text(p_row.text);
 							row->set_tooltip_text(p_row.tooltip);
 							row->add_theme_color_override("font_color", p_row.active ? kAgentAccent : kAgentText);
+							Ref<StyleBoxFlat> row_normal = _agent_stylebox(
+									p_row.active ? _agent_tinted_surface(kAgentAccent, 0.12f) : kTransparent,
+									kTransparent, kRadiusSm, 8, 0);
+							row_normal->set_content_margin(SIDE_TOP, 6);
+							row_normal->set_content_margin(SIDE_BOTTOM, 6);
+							if (p_row.active) {
+								row_normal->set_border_width(SIDE_LEFT, 2);
+								row_normal->set_border_color(kAgentAccent);
+							}
+							Ref<StyleBoxFlat> row_hover = _agent_stylebox(kWashA06, kTransparent, kRadiusSm, 8, 0);
+							row_hover->set_content_margin(SIDE_TOP, 6);
+							row_hover->set_content_margin(SIDE_BOTTOM, 6);
+							if (p_row.active) {
+								row_hover->set_border_width(SIDE_LEFT, 2);
+								row_hover->set_border_color(kAgentAccent);
+							}
+							Ref<StyleBoxFlat> row_pressed = _agent_stylebox(kWashA10, kTransparent, kRadiusSm, 8, 0);
+							row_pressed->set_content_margin(SIDE_TOP, 6);
+							row_pressed->set_content_margin(SIDE_BOTTOM, 6);
+							Ref<StyleBoxFlat> row_focus = _agent_stylebox(kTransparent, kAgentAccent, kRadiusSm, 8, 1);
+							row_focus->set_content_margin(SIDE_TOP, 6);
+							row_focus->set_content_margin(SIDE_BOTTOM, 6);
+							row->add_theme_style_override("normal", row_normal);
+							row->add_theme_style_override("hover", row_hover);
+							row->add_theme_style_override("pressed", row_pressed);
+							row->add_theme_style_override("focus", row_focus);
 						}
 					}
 				});

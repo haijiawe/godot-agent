@@ -29818,3 +29818,24 @@ msgstr "现有编辑器 · 输出 / 调试器"
 
 msgid "Agent dock - Chat / Approval / Input"
 msgstr "Agent 右侧栏 · 对话 / 审批 / 输入"
+
+msgid "Overview of the current task, team and review state."
+msgstr "当前任务、团队与审阅状态总览。"
+
+msgid "Back to overview"
+msgstr "返回总览"
+
+msgid "Back to overview to switch panels."
+msgstr "返回总览可切换面板。"
+
+msgid "Session overview"
+msgstr "当前会话"
+
+msgid "Open a panel below for tasks, team and review. State comes from the current chat."
+msgstr "从下方进入任务、团队、审阅等面板 · 状态来自当前会话"
+
+msgid "Filter the model list by id or name"
+msgstr "按 ID 或名称筛选模型列表"
+
+msgid "No models match your search."
+msgstr "没有匹配的模型。"

@@ -105,6 +105,8 @@ class AgentDock : public EditorDock {
 	bool workbench_activity_expanded = false;
 	bool workbench_task_steps_expanded = false;
 	uint64_t workbench_time_refresh_ms = 0;
+	int workbench_active_page = 0;
+	Label *workbench_hub_summary = nullptr;
 
 	void _notification(int p_what);
 
@@ -424,6 +426,8 @@ class AgentDock : public EditorDock {
 	// add-model path still drive it by item index.
 	ScrollContainer *provider_model_rows = nullptr;
 	VBoxContainer *provider_model_rows_box = nullptr;
+	LineEdit *provider_model_search = nullptr;
+	String provider_model_filter;
 	Label *provider_model_status = nullptr;
 	Label *default_model_label = nullptr;
 	Button *manage_models_button = nullptr;
@@ -617,6 +621,7 @@ private:
 	void _on_workbench_queue_menu(int p_id);
 	void _refresh_workbench_relative_times();
 	void _use_workbench_next_step();
+	void _show_workbench_page(int p_page);
 	void _update_workbench_surface(AgentHost *p_host, const Dictionary &p_snapshot, const Variant &p_task);
 	void _update_team_columns();
 
@@ -755,6 +760,7 @@ private:
 	void _save_provider_model_lists();
 	Dictionary _load_provider_model_lists() const;
 	void _rebuild_provider_model_rows(const String &p_selected);
+	void _on_provider_model_filter_changed(const String &p_text);
 	void _rebuild_profile_rows();
 	void _on_profile_row_pressed(const String &p_route);
 	void _on_profile_new_pressed();

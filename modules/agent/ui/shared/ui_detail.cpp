@@ -1954,6 +1954,88 @@ uint64_t _variant_fingerprint(const Variant &p_value) {
 	return h;
 }
 
+PanelContainer *_make_panel_header(const String &p_title, const String &p_subtitle,
+		const String &p_title_name, const String &p_back_name, PanelHeaderParts *r_parts) {
+	PanelContainer *header = memnew(PanelContainer);
+	header->set_name("PanelHeader");
+	header->set_h_size_flags(Control::SIZE_EXPAND_FILL);
+	Ref<StyleBoxEmpty> empty;
+	empty.instantiate();
+	header->add_theme_style_override("panel", empty);
+
+	HBoxContainer *row = memnew(HBoxContainer);
+	row->set_h_size_flags(Control::SIZE_EXPAND_FILL);
+	row->add_theme_constant_override("separation", kSpaceSm);
+	header->add_child(row);
+
+	Button *back = memnew(Button);
+	back->set_name(p_back_name);
+	back->set_text(String::utf8("←"));
+	back->set_tooltip_text(TTR("Back to overview"));
+	back->set_focus_mode(Control::FOCUS_ALL);
+	back->set_custom_minimum_size(Size2(kControlSm, kControlSm));
+	back->set_v_size_flags(Control::SIZE_SHRINK_BEGIN);
+	_agent_apply_ghost_button_styles(back);
+	row->add_child(back);
+
+	VBoxContainer *text = memnew(VBoxContainer);
+	text->set_h_size_flags(Control::SIZE_EXPAND_FILL);
+	text->add_theme_constant_override("separation", -2);
+	row->add_child(text);
+
+	Label *title = memnew(Label);
+	title->set_name(p_title_name);
+	title->set_text(p_title);
+	title->set_clip_text(true);
+	title->set_text_overrun_behavior(TextServer::OVERRUN_TRIM_ELLIPSIS);
+	title->set_theme_type_variation(ui_theme_variants::role_font_variation(false, 15));
+	text->add_child(title);
+
+	Label *subtitle = nullptr;
+	if (!p_subtitle.is_empty()) {
+		subtitle = memnew(Label);
+		subtitle->set_text(p_subtitle);
+		subtitle->set_clip_text(true);
+		subtitle->set_text_overrun_behavior(TextServer::OVERRUN_TRIM_ELLIPSIS);
+		subtitle->set_theme_type_variation(ui_theme_variants::role_font_variation(true, 12));
+		subtitle->add_theme_color_override("font_color", kAgentMuted);
+		text->add_child(subtitle);
+	}
+	if (r_parts != nullptr) {
+		r_parts->back = back;
+		r_parts->title = title;
+		r_parts->subtitle = subtitle;
+	}
+	return header;
+}
+
+PanelContainer *_make_panel_empty(const String &p_name, const String &p_title, const String &p_message) {
+	PanelContainer *panel = memnew(PanelContainer);
+	panel->set_name(p_name);
+	panel->set_h_size_flags(Control::SIZE_EXPAND_FILL);
+	panel->add_theme_style_override("panel", _agent_stylebox(kTransparent, kAgentBorder, kRadiusMd, 14, 1));
+
+	VBoxContainer *box = memnew(VBoxContainer);
+	box->set_h_size_flags(Control::SIZE_EXPAND_FILL);
+	box->add_theme_constant_override("separation", kSpaceXs);
+	panel->add_child(box);
+
+	Label *title = memnew(Label);
+	title->set_text(p_title);
+	title->set_horizontal_alignment(HORIZONTAL_ALIGNMENT_CENTER);
+	title->set_theme_type_variation(ui_theme_variants::role_font_variation(false, 13));
+	box->add_child(title);
+
+	Label *message = memnew(Label);
+	message->set_text(p_message);
+	message->set_autowrap_mode(TextServer::AUTOWRAP_WORD_SMART);
+	message->set_horizontal_alignment(HORIZONTAL_ALIGNMENT_CENTER);
+	message->set_theme_type_variation(ui_theme_variants::role_font_variation(true, 12));
+	message->add_theme_color_override("font_color", kAgentMuted);
+	box->add_child(message);
+	return panel;
+}
+
 } // namespace ui_detail
 } // namespace agent
 

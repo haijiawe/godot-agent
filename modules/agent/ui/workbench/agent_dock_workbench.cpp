@@ -104,6 +104,7 @@ void AgentDock::_open_workbench() {
 	_close_card_details();
 	_hide_artifact_preview();
 	_close_chat_history();
+	_show_workbench_page(0);
 	team_overlay->set_visible(true);
 	workbench_surface->set_visible(true);
 	if (workbench_context_bar != nullptr) {
@@ -298,6 +299,84 @@ void AgentDock::_use_workbench_next_step() {
 	_send_chat();
 }
 
+void AgentDock::_show_workbench_page(int p_page) {
+	if (workbench_surface == nullptr) {
+		return;
+	}
+	const int page = CLAMP(p_page, 0, 7);
+	workbench_active_page = page;
+	Node *home = workbench_surface->find_child(kWorkbenchHome, true, false);
+	if (home != nullptr) {
+		CanvasItem *item = Object::cast_to<CanvasItem>(home);
+		if (item != nullptr) {
+			item->set_visible(page == 0);
+		}
+	}
+	const char *page_names[] = {
+		"WorkbenchPageTasks",
+		"WorkbenchPageTeam",
+		"WorkbenchPageActivity",
+		"WorkbenchPageProblems",
+		"WorkbenchPageResources",
+		"WorkbenchPageApprovals",
+		"WorkbenchPageReview",
+	};
+	for (int i = 0; i < 7; i++) {
+		Node *node = workbench_surface->find_child(page_names[i], true, false);
+		if (node == nullptr) {
+			continue;
+		}
+		CanvasItem *item = Object::cast_to<CanvasItem>(node);
+		if (item != nullptr) {
+			item->set_visible(page == i + 1);
+		}
+	}
+	Label *title = Object::cast_to<Label>(workbench_surface->find_child(kWorkbenchTitle, true, false));
+	if (title != nullptr) {
+		switch (page) {
+			case 1:
+				title->set_text(TTR("Tasks"));
+				break;
+			case 2:
+				title->set_text(TTR("Team"));
+				break;
+			case 3:
+				title->set_text(TTR("Recent Activity"));
+				break;
+			case 4:
+				title->set_text(TTR("Project Check"));
+				break;
+			case 5:
+				title->set_text(TTR("Chat Resources"));
+				break;
+			case 6:
+				title->set_text(TTR("Approval Inbox"));
+				break;
+			case 7:
+				title->set_text(TTR("Review Changes"));
+				break;
+			default:
+				title->set_text(TTR("Workbench"));
+				break;
+		}
+	}
+	if (workbench_subtitle != nullptr) {
+		workbench_subtitle->set_text(page == 0
+				? TTR("Overview of the current task, team and review state.")
+				: TTR("Back to overview to switch panels."));
+	}
+	ScrollContainer *scroll = Object::cast_to<ScrollContainer>(workbench_surface->find_child("WorkbenchScroll", true, false));
+	if (scroll != nullptr) {
+		scroll->set_v_scroll(0);
+	}
+	if (page == 0 && workbench_surface->is_visible()) {
+		AgentHost *host = AgentHost::get_singleton();
+		if (host != nullptr) {
+			_update_workbench_surface(host, host->get_snapshot(), host->get_snapshot().get("task", Variant()));
+		}
+	}
+}
+
 void AgentDock::_update_workbench_surface(AgentHost *p_host, const Dictionary &p_snapshot, const Variant &p_task) {
 	if (workbench_surface == nullptr || p_host == nullptr) {
 		return;
@@ -320,6 +399,7 @@ void AgentDock::_update_workbench_surface(AgentHost *p_host, const Dictionary &p
 			row->queue_free();
 		}
 	};
+	String hub_badge;
 	if (workbench_head_badge != nullptr) {
 		String badge;
 		if (running > 0) {
@@ -337,6 +417,7 @@ void AgentDock::_update_workbench_surface(AgentHost *p_host, const Dictionary &p
 		if (approvals > 0) {
 			badge += vformat(TTR(" | %d awaiting approval"), approvals);
 		}
+		hub_badge = badge;
 		workbench_head_badge->set_text(badge);
 		workbench_head_badge->add_theme_color_override("font_color",
 				approvals > 0 ? kWarnAmberDeep : (running > 0 ? kAgentAccent : kAgentMuted));
@@ -344,7 +425,8 @@ void AgentDock::_update_workbench_surface(AgentHost *p_host, const Dictionary &p
 	if (workbench_auto_resume != nullptr) {
 		workbench_auto_resume->set_pressed_no_signal(bool(roster.get("auto_resume", true)));
 	}
-	if (workbench_subtitle != nullptr) {
+	String hub_summary;
+	if (workbench_subtitle != nullptr && workbench_active_page == 0) {
 		const int role_count = Array(roster.get("members", Array())).size();
 		String task_title;
 		int task_done = 0;
@@ -361,19 +443,26 @@ void AgentDock::_update_workbench_surface(AgentHost *p_host, const Dictionary &p
 				}
 			}
 		}
-		if (!task_title.is_empty()) {			String detail;
+		if (!task_title.is_empty()) {
+			String detail;
 			if (approvals > 0) {
 				detail = vformat(TTR("%d tasks awaiting approval"), approvals);
 			} else if (task_total > 0) {
 				detail = vformat(TTR("%d/%d steps"), task_done, task_total);
 			}
 			workbench_subtitle->set_text(detail.is_empty() ? task_title : task_title + String::utf8(" · ") + detail);
+			hub_summary = detail.is_empty() ? task_title : task_title + String::utf8(" · ") + detail;
 		} else if (members.is_empty() && queue.is_empty()) {
-			workbench_subtitle->set_text(TTR("Team, task, and activity form one vertical work line."));
+			workbench_subtitle->set_text(TTR("Overview of the current task, team and review state."));
+			hub_summary = hub_badge;
 		} else {
 			workbench_subtitle->set_text(vformat(TTR("%d roles | running %d | queued %d"),
 					role_count, running, queue.size()));
+			hub_summary = vformat(TTR("%d roles | running %d | queued %d"), role_count, running, queue.size());
 		}
+	}
+	if (workbench_hub_summary != nullptr) {
+		workbench_hub_summary->set_text(hub_summary.is_empty() ? hub_badge : hub_summary);
 	}
 
 	if (workbench_task_status != nullptr && workbench_task_log != nullptr) {
