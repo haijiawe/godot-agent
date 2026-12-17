@@ -1,6 +1,7 @@
 #include "ui/agent_dock.h"
 #include "ui/ui_names.h"
 #include "ui/ui_detail.h"
+#include "ui/ui_tokens.h"
 #include "ui/agent_composer_input.h"
 #include "ui/agent_dock_resize_handle.h"
 #include "ui/agent_atmosphere_control.h"
@@ -91,6 +92,7 @@
 namespace agent {
 
 using namespace ui_names;
+using namespace ui_tokens;
 using namespace ui_detail;
 
 
@@ -223,13 +225,13 @@ void AgentDock::_render_chat(AgentHost *p_host) {
 			phase_color = kAgentAccent;
 		} else if (phase == "done" || phase == "completed") {
 			phase_text = TTR("Completed");
-			phase_color = Color(0.55f, 0.88f, 0.6f);
+			phase_color = kOkGreen;
 		} else if (phase == "failed" || phase == "error") {
 			phase_text = TTR("Failed");
-			phase_color = Color(1.0f, 0.55f, 0.55f);
+			phase_color = kFailRed;
 		} else if (phase == "waiting_approval") {
 			phase_text = TTR("Waiting for Approval");
-			phase_color = Color(1.0f, 0.78f, 0.35f);
+			phase_color = kWarnGoldSoft;
 		}
 		chat_phase->set_text(phase_text);
 		chat_phase->add_theme_color_override("font_color", phase_color);
@@ -245,13 +247,13 @@ void AgentDock::_render_chat(AgentHost *p_host) {
 		dock_title_color = kAgentAccent;
 	} else if (phase == "done" || phase == "completed") {
 		dock_phase_text = TTR("Completed");
-		dock_title_color = Color(0.55f, 0.88f, 0.6f);
+		dock_title_color = kOkGreen;
 	} else if (phase == "failed" || phase == "error") {
 		dock_phase_text = TTR("Failed");
-		dock_title_color = Color(1.0f, 0.55f, 0.55f);
+		dock_title_color = kFailRed;
 	} else if (phase == "waiting_approval") {
 		dock_phase_text = TTR("Waiting for Approval");
-		dock_title_color = Color(1.0f, 0.78f, 0.35f);
+		dock_title_color = kWarnGoldSoft;
 	}
 	set_title_color(dock_title_color);
 	set_tooltip_text(vformat(TTR("Agent — %s. Editor views follow approved scene, script and file actions."),
@@ -622,7 +624,7 @@ void AgentDock::_render_chat(AgentHost *p_host) {
 		}
 	}
 	if (!String(state.get("last_error", "")).is_empty()) {
-		chat_view->push_color(Color(1, 0.45f, 0.45f));
+		chat_view->push_color(kFailRedWarm);
 		chat_view->add_text("[Error] " + _error_message_label(String(state.get("last_error", ""))) + "\n");
 		chat_view->pop();
 	}
@@ -782,7 +784,7 @@ void AgentDock::_render_tasks(const Dictionary &p_task) {
 			}
 			const Dictionary item = acceptance[i];
 			const bool passed = bool(item.get("passed", false));
-			task_view->push_color(passed ? Color(0.55f, 0.88f, 0.6f) : Color(0.8f, 0.8f, 0.8f));
+			task_view->push_color(passed ? kOkGreen : kNeutralLight);
 			task_view->add_text(vformat(String::utf8("  %s %s\n"),
 					passed ? String::utf8("✓") : String::utf8("·"),
 					String(item.get("description", ""))));

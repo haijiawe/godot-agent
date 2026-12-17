@@ -3,6 +3,7 @@
 #include "ui/agent_composer_input.h"
 #include "ui/agent_dock_resize_handle.h"
 #include "ui/ui_detail.h"
+#include "ui/ui_tokens.h"
 #include "ui/ui_names.h"
 
 #ifdef TOOLS_ENABLED
@@ -89,6 +90,7 @@
 namespace agent {
 
 using namespace ui_names;
+using namespace ui_tokens;
 using namespace ui_detail;
 
 AgentDock::AgentDock() {
@@ -191,7 +193,7 @@ AgentDock::AgentDock() {
 	chat_team_badge->set_focus_mode(Control::FOCUS_NONE);
 	chat_team_badge->set_tooltip_text(TTR("Team running and queue status; click to open the workbench"));
 	chat_team_badge->add_theme_font_size_override("font_size", 12);
-	chat_team_badge->add_theme_color_override("font_color", Color(0.55f, 0.76f, 1.0f));
+	chat_team_badge->add_theme_color_override("font_color", kInfoBlueSoft);
 	chat_team_badge->set_custom_minimum_size(Size2(64, 20));
 	// The badge sits on the same line as the title and the header meta group, so
 	// it keeps a fixed column and clips instead of claiming its full text width
@@ -847,7 +849,7 @@ AgentDock::AgentDock() {
 	context_status->set_text(TTR("Context has not been built yet."));
 	context_status->set_autowrap_mode(TextServer::AUTOWRAP_WORD_SMART);
 	context_status->add_theme_font_size_override("font_size", 14);
-	context_status->add_theme_color_override("font_color", Color(0.7f, 0.85f, 1.0f));
+	context_status->add_theme_color_override("font_color", kInfoBluePale);
 	context_panel->add_child(context_status);
 
 	context_view = memnew(RichTextLabel);
@@ -929,7 +931,7 @@ AgentDock::AgentDock() {
 	empty_badge_text->set_h_size_flags(Control::SIZE_EXPAND_FILL);
 	empty_badge_text->set_v_size_flags(Control::SIZE_EXPAND_FILL);
 	empty_badge_text->add_theme_font_size_override("font_size", 18);
-	empty_badge_text->add_theme_color_override("font_color", Color(0.78f, 0.89f, 1.0f));
+	empty_badge_text->add_theme_color_override("font_color", kInfoBlueLight);
 	empty_badge->add_child(empty_badge_text);
 
 	Label *empty_title = memnew(Label);
@@ -1194,7 +1196,7 @@ AgentDock::AgentDock() {
 	flow_approval_title->set_text(TTR("Waiting for Your Approval"));
 	flow_approval_title->set_h_size_flags(Control::SIZE_EXPAND_FILL);
 	flow_approval_title->add_theme_font_size_override("font_size", 15);
-	flow_approval_title->add_theme_color_override("font_color", Color(1.0f, 0.84f, 0.45f));
+	flow_approval_title->add_theme_color_override("font_color", kWarnGoldLight);
 	flow_approval_head->add_child(flow_approval_title);
 
 	flow_approval_meta = memnew(Label);
@@ -1224,9 +1226,9 @@ AgentDock::AgentDock() {
 	flow_approval_allow->set_focus_mode(Control::FOCUS_ALL);
 	flow_approval_allow->add_theme_color_override("font_color", kAgentGreen);
 	flow_approval_allow->add_theme_style_override("normal",
-			_agent_stylebox(Color(0.10f, 0.17f, 0.12f), Color(0.30f, 0.62f, 0.38f), 4, 7, 1));
+			_agent_stylebox(kOkGreenBg, kOkGreenDeep, 4, 7, 1));
 	flow_approval_allow->add_theme_style_override("hover",
-			_agent_stylebox(Color(0.14f, 0.26f, 0.17f), kAgentGreen, 4, 7, 1));
+			_agent_stylebox(kOkGreenBgAlt, kAgentGreen, 4, 7, 1));
 	flow_approval_allow->connect("pressed", callable_mp(this, &AgentDock::_approve_chat));
 	flow_approval_buttons->add_child(flow_approval_allow);
 
@@ -1236,9 +1238,9 @@ AgentDock::AgentDock() {
 	flow_approval_allow_always->set_focus_mode(Control::FOCUS_ALL);
 	flow_approval_allow_always->add_theme_color_override("font_color", kAgentGreen);
 	flow_approval_allow_always->add_theme_style_override("normal",
-			_agent_stylebox(Color(0.10f, 0.17f, 0.12f), Color(0.30f, 0.62f, 0.38f), 4, 7, 1));
+			_agent_stylebox(kOkGreenBg, kOkGreenDeep, 4, 7, 1));
 	flow_approval_allow_always->add_theme_style_override("hover",
-			_agent_stylebox(Color(0.14f, 0.26f, 0.17f), kAgentGreen, 4, 7, 1));
+			_agent_stylebox(kOkGreenBgAlt, kAgentGreen, 4, 7, 1));
 	flow_approval_allow_always->set_tooltip_text(TTR("Remember this tool for this chat and skip approval next time"));
 	flow_approval_allow_always->connect("pressed", callable_mp(this, &AgentDock::_approve_chat_always));
 	flow_approval_buttons->add_child(flow_approval_allow_always);
@@ -1294,7 +1296,7 @@ AgentDock::AgentDock() {
 	approval_label->set_autowrap_mode(TextServer::AUTOWRAP_WORD_SMART);
 	approval_label->set_h_size_flags(Control::SIZE_EXPAND_FILL);
 	approval_label->add_theme_font_size_override("font_size", 14);
-	approval_label->set_modulate(Color(1, 0.85f, 0.4f));
+	approval_label->set_modulate(kWarnGold);
 	approval_row->add_child(approval_label);
 
 	approval_approve = memnew(Button);
@@ -1458,9 +1460,9 @@ AgentDock::AgentDock() {
 	chat_model_popup->set_z_index(100);
 	chat_model_popup->set_clip_contents(true);
 	Ref<StyleBoxFlat> model_popup_style = _agent_stylebox(
-			Color(0.052f, 0.060f, 0.075f, 0.985f), Color(0.34f, 0.48f, 0.66f, 0.45f), 12, 4, 1);
+			kPanelDeep, kSelectionWash, 12, 4, 1);
 	model_popup_style->set_corner_radius_all(12);
-	model_popup_style->set_shadow_color(Color(0, 0, 0, 0.52f));
+	model_popup_style->set_shadow_color(kScrim);
 	model_popup_style->set_shadow_size(14);
 	chat_model_popup->add_theme_style_override("panel", model_popup_style);
 	VBoxContainer *model_popup_box = memnew(VBoxContainer);
@@ -1494,9 +1496,9 @@ AgentDock::AgentDock() {
 	chat_manage_models->set_flat(false);
 	chat_manage_models->set_focus_mode(Control::FOCUS_ALL);
 	chat_manage_models->set_custom_minimum_size(Size2(0, 34));
-	chat_manage_models->add_theme_style_override("normal", _agent_menu_row_style(Color(0, 0, 0, 0)));
-	chat_manage_models->add_theme_style_override("hover", _agent_menu_row_style(Color(1, 1, 1, 0.055f)));
-	chat_manage_models->add_theme_style_override("pressed", _agent_menu_row_style(Color(1, 1, 1, 0.09f)));
+	chat_manage_models->add_theme_style_override("normal", _agent_menu_row_style(kTransparent));
+	chat_manage_models->add_theme_style_override("hover", _agent_menu_row_style(kWashA055));
+	chat_manage_models->add_theme_style_override("pressed", _agent_menu_row_style(kWashA09));
 	chat_manage_models->add_theme_font_size_override("font_size", 14);
 	chat_manage_models->add_theme_color_override("font_color", kAgentMuted);
 	chat_manage_models->set_tooltip_text(TTR("Open provider settings to fetch the model catalog or add a model id manually"));
@@ -1658,9 +1660,9 @@ AgentDock::AgentDock() {
 	chat_command_popup->set_z_index(120);
 	chat_command_popup->set_clip_contents(true);
 	Ref<StyleBoxFlat> command_style = _agent_stylebox(
-			Color(0.052f, 0.060f, 0.075f, 0.985f), Color(0.34f, 0.48f, 0.66f, 0.45f), 12, 6, 1);
+			kPanelDeep, kSelectionWash, 12, 6, 1);
 	command_style->set_corner_radius_all(12);
-	command_style->set_shadow_color(Color(0, 0, 0, 0.52f));
+	command_style->set_shadow_color(kScrim);
 	command_style->set_shadow_size(14);
 	chat_command_popup->add_theme_style_override("panel", command_style);
 	VBoxContainer *command_box = memnew(VBoxContainer);
@@ -1698,9 +1700,9 @@ AgentDock::AgentDock() {
 	chat_reference_popup->set_z_index(120);
 	chat_reference_popup->set_clip_contents(true);
 	Ref<StyleBoxFlat> reference_style = _agent_stylebox(
-			Color(0.052f, 0.060f, 0.075f, 0.985f), Color(0.34f, 0.48f, 0.66f, 0.45f), 12, 6, 1);
+			kPanelDeep, kSelectionWash, 12, 6, 1);
 	reference_style->set_corner_radius_all(12);
-	reference_style->set_shadow_color(Color(0, 0, 0, 0.52f));
+	reference_style->set_shadow_color(kScrim);
 	reference_style->set_shadow_size(14);
 	chat_reference_popup->add_theme_style_override("panel", reference_style);
 	VBoxContainer *reference_box = memnew(VBoxContainer);
@@ -1738,9 +1740,9 @@ AgentDock::AgentDock() {
 	chat_jobs_popup->set_z_index(120);
 	chat_jobs_popup->set_clip_contents(true);
 	Ref<StyleBoxFlat> jobs_style = _agent_stylebox(
-			Color(0.052f, 0.060f, 0.075f, 0.985f), Color(0.34f, 0.48f, 0.66f, 0.45f), 12, 6, 1);
+			kPanelDeep, kSelectionWash, 12, 6, 1);
 	jobs_style->set_corner_radius_all(12);
-	jobs_style->set_shadow_color(Color(0, 0, 0, 0.52f));
+	jobs_style->set_shadow_color(kScrim);
 	jobs_style->set_shadow_size(14);
 	chat_jobs_popup->add_theme_style_override("panel", jobs_style);
 	VBoxContainer *jobs_box = memnew(VBoxContainer);
@@ -1807,7 +1809,7 @@ AgentDock::AgentDock() {
 	changes_review->set_flat(true);
 	changes_review->set_focus_mode(Control::FOCUS_ALL);
 	changes_review->add_theme_font_size_override("font_size", 12);
-	changes_review->add_theme_color_override("font_color", Color(0.58f, 0.78f, 1.0f));
+	changes_review->add_theme_color_override("font_color", kInfoBlueMid);
 	changes_review->set_tooltip_text(TTR("Locate the changed files in the editor"));
 	changes_review->connect("pressed", callable_mp(this, &AgentDock::_review_changes_in_editor));
 	changes_row->add_child(changes_review);
@@ -1829,7 +1831,7 @@ AgentDock::AgentDock() {
 	changes_keep->set_flat(true);
 	changes_keep->set_focus_mode(Control::FOCUS_ALL);
 	changes_keep->add_theme_font_size_override("font_size", 12);
-	changes_keep->add_theme_color_override("font_color", Color(0.56f, 0.84f, 0.60f));
+	changes_keep->add_theme_color_override("font_color", kOkGreenMutedAlt);
 	changes_keep->set_tooltip_text(TTR("Confirm this round of changes is kept; you can still review them later"));
 	changes_keep->connect("pressed", callable_mp(this, &AgentDock::_acknowledge_changes));
 	changes_row->add_child(changes_keep);
@@ -1883,7 +1885,7 @@ AgentDock::AgentDock() {
 	pending_keep->set_flat(true);
 	pending_keep->set_focus_mode(Control::FOCUS_ALL);
 	pending_keep->add_theme_font_size_override("font_size", 12);
-	pending_keep->add_theme_color_override("font_color", Color(0.56f, 0.84f, 0.60f));
+	pending_keep->add_theme_color_override("font_color", kOkGreenMutedAlt);
 	pending_keep->set_tooltip_text(TTR("Accept the current patch and write it to disk"));
 	pending_keep->connect("pressed", callable_mp(this, &AgentDock::_accept_diff));
 	pending_row->add_child(pending_keep);
@@ -1936,7 +1938,7 @@ AgentDock::AgentDock() {
 	// The composer follows the editor's dock chrome: squared corners and a
 	// tight one-pixel edge instead of a floating web-chat card.
 	composer_style->set_corner_radius_all(4);
-	composer_style->set_shadow_color(Color(0, 0, 0, 0.14f));
+	composer_style->set_shadow_color(kScrimSoft);
 	composer_style->set_shadow_size(2);
 	composer_style->set_shadow_offset(Vector2(0, 1));
 	chat_composer->add_theme_style_override("panel", composer_style);
@@ -1963,9 +1965,9 @@ AgentDock::AgentDock() {
 	chat_jump_latest->add_theme_font_size_override("font_size", 12);
 	chat_jump_latest->add_theme_color_override("font_color", kAgentMuted);
 	chat_jump_latest->add_theme_color_override("font_hover_color", kAgentText);
-	chat_jump_latest->add_theme_style_override("normal", _agent_stylebox(Color(0, 0, 0, 0), kAgentBorder, 0, 8, 1));
-	chat_jump_latest->add_theme_style_override("hover", _agent_stylebox(Color(1, 1, 1, 0.07f), kAgentAccent, 0, 8, 1));
-	chat_jump_latest->add_theme_style_override("pressed", _agent_stylebox(Color(1, 1, 1, 0.12f), kAgentAccent, 0, 8, 1));
+	chat_jump_latest->add_theme_style_override("normal", _agent_stylebox(kTransparent, kAgentBorder, 0, 8, 1));
+	chat_jump_latest->add_theme_style_override("hover", _agent_stylebox(kWashA07, kAgentAccent, 0, 8, 1));
+	chat_jump_latest->add_theme_style_override("pressed", _agent_stylebox(kWashA12, kAgentAccent, 0, 8, 1));
 	chat_jump_latest->connect("pressed", callable_mp(this, &AgentDock::_jump_to_latest));
 	chat_jump_row->add_child(chat_jump_latest);
 
@@ -2042,13 +2044,13 @@ AgentDock::AgentDock() {
 	chat_view_button->add_theme_color_override("font_color", kAgentMuted);
 	chat_view_button->add_theme_color_override("font_hover_color", kAgentText);
 	chat_view_button->add_theme_color_override("font_pressed_color", kAgentText);
-	Ref<StyleBoxFlat> view_normal = _agent_stylebox(Color(0, 0, 0, 0), kAgentBorder, 999, 8, 1);
+	Ref<StyleBoxFlat> view_normal = _agent_stylebox(kTransparent, kAgentBorder, 999, 8, 1);
 	view_normal->set_corner_radius_all(999);
 	chat_view_button->add_theme_style_override("normal", view_normal);
-	Ref<StyleBoxFlat> view_hover = _agent_stylebox(Color(1, 1, 1, 0.06f), kAgentAccent, 999, 8, 1);
+	Ref<StyleBoxFlat> view_hover = _agent_stylebox(kWashA06, kAgentAccent, 999, 8, 1);
 	view_hover->set_corner_radius_all(999);
 	chat_view_button->add_theme_style_override("hover", view_hover);
-	Ref<StyleBoxFlat> view_pressed = _agent_stylebox(Color(1, 1, 1, 0.10f), kAgentAccent, 999, 8, 1);
+	Ref<StyleBoxFlat> view_pressed = _agent_stylebox(kWashA10, kAgentAccent, 999, 8, 1);
 	view_pressed->set_corner_radius_all(999);
 	chat_view_button->add_theme_style_override("pressed", view_pressed);
 	chat_view_button->connect("pressed", callable_mp(this, &AgentDock::_cycle_chat_view_mode));
@@ -2063,8 +2065,8 @@ AgentDock::AgentDock() {
 	chat_jobs_button->set_focus_mode(Control::FOCUS_ALL);
 	chat_jobs_button->set_custom_minimum_size(Size2(0, 22));
 	chat_jobs_button->add_theme_font_size_override("font_size", 13);
-	chat_jobs_button->add_theme_color_override("font_color", Color(0.62f, 0.80f, 1.0f));
-	chat_jobs_button->add_theme_color_override("font_hover_color", Color(0.78f, 0.89f, 1.0f));
+	chat_jobs_button->add_theme_color_override("font_color", kInfoBluePaleAlt);
+	chat_jobs_button->add_theme_color_override("font_hover_color", kInfoBlueLight);
 	chat_jobs_button->set_tooltip_text(TTR("Background work in this conversation"));
 	chat_jobs_button->connect("pressed", callable_mp(this, &AgentDock::_toggle_chat_jobs_popup));
 	composer_toolbar->add_child(chat_jobs_button);
@@ -2143,13 +2145,13 @@ AgentDock::AgentDock() {
 	chat_model_button->set_v_size_flags(Control::SIZE_SHRINK_CENTER);
 	chat_model_button->set_clip_text(true);
 	chat_model_button->add_theme_font_size_override("font_size", 14);
-	Ref<StyleBoxFlat> model_chip_normal = _agent_stylebox(Color(0, 0, 0, 0), Color(0, 0, 0, 0), 14, 0, 0);
+	Ref<StyleBoxFlat> model_chip_normal = _agent_stylebox(kTransparent, kTransparent, 14, 0, 0);
 	model_chip_normal->set_corner_radius_all(14);
 	model_chip_normal->set_content_margin(SIDE_LEFT, 8);
 	model_chip_normal->set_content_margin(SIDE_RIGHT, 6);
 	model_chip_normal->set_content_margin(SIDE_TOP, 3);
 	model_chip_normal->set_content_margin(SIDE_BOTTOM, 3);
-	Ref<StyleBoxFlat> model_chip_hover = _agent_stylebox(Color(1, 1, 1, 0.065f), Color(0, 0, 0, 0), 14, 0, 0);
+	Ref<StyleBoxFlat> model_chip_hover = _agent_stylebox(kWashA065, kTransparent, 14, 0, 0);
 	model_chip_hover->set_corner_radius_all(14);
 	model_chip_hover->set_content_margin(SIDE_LEFT, 8);
 	model_chip_hover->set_content_margin(SIDE_RIGHT, 6);
@@ -2199,7 +2201,7 @@ AgentDock::AgentDock() {
 	chat_model_chip_effort->set_h_size_flags(Control::SIZE_SHRINK_END);
 	chat_model_chip_effort->set_v_size_flags(Control::SIZE_SHRINK_CENTER);
 	chat_model_chip_effort->add_theme_font_size_override("font_size", 12);
-	chat_model_chip_effort->add_theme_color_override("font_color", Color(0.55f, 0.59f, 0.66f));
+	chat_model_chip_effort->add_theme_color_override("font_color", kMutedSoft);
 	model_chip_line->add_child(chat_model_chip_effort);
 
 	Label *model_chip_chevron = memnew(Label);
@@ -2207,7 +2209,7 @@ AgentDock::AgentDock() {
 	model_chip_chevron->set_vertical_alignment(VERTICAL_ALIGNMENT_CENTER);
 	model_chip_chevron->set_mouse_filter(Control::MOUSE_FILTER_IGNORE);
 	model_chip_chevron->add_theme_font_size_override("font_size", 12);
-	model_chip_chevron->add_theme_color_override("font_color", Color(0.55f, 0.59f, 0.66f));
+	model_chip_chevron->add_theme_color_override("font_color", kMutedSoft);
 	model_chip_line->add_child(model_chip_chevron);
 
 	chat_cancel = memnew(Button);
@@ -2233,22 +2235,22 @@ AgentDock::AgentDock() {
 	composer_toolbar->add_child(chat_send);
 
 	// The left tools are quiet glyphs, not a row of colored settings labels.
-	game_context_attach->add_theme_color_override("font_color", Color(0.78f, 0.81f, 0.86f));
+	game_context_attach->add_theme_color_override("font_color", kTextSoft);
 	game_context_attach->add_theme_color_override("font_hover_color", kAgentText);
-	action_menu->add_theme_color_override("font_color", Color(0.78f, 0.81f, 0.86f));
+	action_menu->add_theme_color_override("font_color", kTextSoft);
 	action_menu->add_theme_color_override("font_hover_color", kAgentText);
-	chat_model_button->add_theme_color_override("font_color", Color(0, 0, 0, 0));
-	chat_model_button->add_theme_color_override("font_hover_color", Color(0, 0, 0, 0));
+	chat_model_button->add_theme_color_override("font_color", kTransparent);
+	chat_model_button->add_theme_color_override("font_hover_color", kTransparent);
 	chat_cancel->add_theme_color_override("font_color", Color(0.88f, 0.68f, 0.68f));
 
 	// DSH's send control is a 34px circle with a single upward arrow. It stays
 	// the only filled control in the composer, so the eye lands there.
 	Ref<StyleBoxFlat> send_normal = _agent_stylebox(
-			Color(0.2549f, 0.4431f, 0.9020f), Color(0.4157f, 0.6000f, 0.9647f, 0.55f), 17, 0, 1);
+			kAccentDeep, Color(0.4157f, 0.6000f, 0.9647f, 0.55f), 17, 0, 1);
 	Ref<StyleBoxFlat> send_hover = _agent_stylebox(
-			Color(0.3451f, 0.5333f, 0.9608f), Color(0.5176f, 0.6784f, 1.0f, 0.65f), 17, 0, 0);
+			kAccentMid, Color(0.5176f, 0.6784f, 1.0f, 0.65f), 17, 0, 0);
 	Ref<StyleBoxFlat> send_pressed = _agent_stylebox(
-			Color(0.1922f, 0.3569f, 0.7608f), Color(0.3529f, 0.5216f, 0.8784f, 0.60f), 17, 0, 0);
+			kAccentDark, Color(0.3529f, 0.5216f, 0.8784f, 0.60f), 17, 0, 0);
 	Ref<StyleBoxFlat> send_disabled = _agent_stylebox(
 			Color(0.2000f, 0.2196f, 0.2588f), Color(0.2392f, 0.2588f, 0.3098f), 17, 0, 0);
 	send_normal->set_corner_radius_all(17);
@@ -2260,8 +2262,8 @@ AgentDock::AgentDock() {
 	chat_send->add_theme_style_override("pressed", send_pressed);
 	chat_send->add_theme_style_override("disabled", send_disabled);
 	chat_send->add_theme_color_override("font_color", Color(0.98f, 0.99f, 1.0f));
-	chat_send->add_theme_color_override("font_hover_color", Color(1, 1, 1));
-	chat_send->add_theme_color_override("font_pressed_color", Color(1, 1, 1));
+	chat_send->add_theme_color_override("font_hover_color", kWhite);
+	chat_send->add_theme_color_override("font_pressed_color", kWhite);
 	chat_send->add_theme_color_override("font_disabled_color", Color(0.55f, 0.58f, 0.64f));
 	chat_send->add_theme_font_size_override("font_size", 19);
 	chat_send->set_custom_minimum_size(Size2(34, 34));
@@ -2278,7 +2280,7 @@ AgentDock::AgentDock() {
 	chat_cancel->add_theme_style_override("hover", stop_hover);
 	chat_cancel->add_theme_style_override("pressed", stop_pressed);
 	chat_cancel->add_theme_color_override("font_color", Color(1, 0.95f, 0.95f));
-	chat_cancel->add_theme_color_override("font_hover_color", Color(1, 1, 1));
+	chat_cancel->add_theme_color_override("font_hover_color", kWhite);
 
 	HBoxContainer *chat_actions = memnew(HBoxContainer);
 	chat_actions->set_name(kChatActions);
@@ -2468,7 +2470,7 @@ AgentDock::AgentDock() {
 	team_approval_status->set_name(kTeamApprovalStatus);
 	team_approval_status->set_autowrap_mode(TextServer::AUTOWRAP_WORD_SMART);
 	team_approval_status->add_theme_font_size_override("font_size", 13);
-	team_approval_status->add_theme_color_override("font_color", Color(1.0f, 0.72f, 0.32f));
+	team_approval_status->add_theme_color_override("font_color", kWarnAmber);
 	team_approval_bar->add_child(team_approval_status);
 
 	HBoxContainer *team_approval_actions = memnew(HBoxContainer);
@@ -2620,7 +2622,7 @@ AgentDock::AgentDock() {
 	resources_status->set_text(TTR("This chat has not touched any files yet."));
 	resources_status->set_autowrap_mode(TextServer::AUTOWRAP_WORD_SMART);
 	resources_status->add_theme_font_size_override("font_size", 14);
-	resources_status->set_modulate(Color(1, 1, 1, 0.75f));
+	resources_status->set_modulate(kWashA75);
 	resources_tab->add_child(resources_status);
 
 	resources_list = memnew(ItemList);
@@ -2647,7 +2649,7 @@ AgentDock::AgentDock() {
 	task_status->set_text(TTR("No task plan yet."));
 	task_status->set_autowrap_mode(TextServer::AUTOWRAP_WORD_SMART);
 	task_status->add_theme_font_size_override("font_size", 14);
-	task_status->set_modulate(Color(1, 1, 1, 0.75f));
+	task_status->set_modulate(kWashA75);
 	tasks_tab->add_child(task_status);
 
 	task_view = memnew(RichTextLabel);
@@ -2700,7 +2702,7 @@ AgentDock::AgentDock() {
 	problems_status->set_name(kProblemsStatus);
 	problems_status->set_text(String::utf8("—"));
 	problems_status->add_theme_font_size_override("font_size", 14);
-	problems_status->set_modulate(Color(1, 1, 1, 0.75f));
+	problems_status->set_modulate(kWashA75);
 	problems_row->add_child(problems_status);
 
 	problems_view = memnew(RichTextLabel);
@@ -2750,7 +2752,7 @@ AgentDock::AgentDock() {
 	review_banner_title->set_name(kReviewBannerTitle);
 	review_banner_title->set_text(TTR("Changes in this chat"));
 	review_banner_title->add_theme_font_size_override("font_size", 14);
-	review_banner_title->add_theme_color_override("font_color", Color(1.0f, 0.84f, 0.45f));
+	review_banner_title->add_theme_color_override("font_color", kWarnGoldLight);
 	review_banner_box->add_child(review_banner_title);
 
 	review_status = memnew(Label);
@@ -2886,7 +2888,7 @@ AgentDock::AgentDock() {
 	diff_status->set_name(kDiffStatus);
 	diff_status->set_text(String::utf8("—"));
 	diff_status->add_theme_font_size_override("font_size", 14);
-	diff_status->set_modulate(Color(1, 1, 1, 0.75f));
+	diff_status->set_modulate(kWashA75);
 	diff_row->add_child(diff_status);
 
 	diff_view = memnew(RichTextLabel);
@@ -3592,7 +3594,7 @@ AgentDock::AgentDock() {
 	Label *provider_card_badge = memnew(Label);
 	provider_card_badge->set_text(TTR("ACTIVE PROVIDER"));
 	provider_card_badge->add_theme_font_size_override("font_size", 12);
-	provider_card_badge->add_theme_color_override("font_color", Color(0.55f, 0.76f, 1.0f));
+	provider_card_badge->add_theme_color_override("font_color", kInfoBlueSoft);
 	provider_card_head->add_child(provider_card_badge);
 
 	model_box = provider_card_box;
@@ -3760,7 +3762,7 @@ AgentDock::AgentDock() {
 	provider_key_status->set_name(kLLMProviderKeyStatus);
 	provider_key_status->set_autowrap_mode(TextServer::AUTOWRAP_WORD_SMART);
 	provider_key_status->add_theme_font_size_override("font_size", 14);
-	provider_key_status->set_modulate(Color(1, 0.72f, 0.35f));
+	provider_key_status->set_modulate(kWarnAmberSoft);
 	model_box->add_child(provider_key_status);
 
 	provider_key_required_check = memnew(CheckButton);
@@ -3919,7 +3921,7 @@ AgentDock::AgentDock() {
 	model_panel->set_name(kLLMModelPanel);
 	Ref<StyleBoxFlat> model_panel_style;
 	model_panel_style.instantiate();
-	model_panel_style->set_bg_color(Color(0, 0, 0, 0));
+	model_panel_style->set_bg_color(kTransparent);
 	model_panel_style->set_border_width_all(0);
 	model_panel_style->set_content_margin_all(0);
 	model_panel->add_theme_style_override("panel", model_panel_style);
@@ -3934,10 +3936,10 @@ AgentDock::AgentDock() {
 	provider_model_list->add_theme_constant_override("v_separation", 8);
 	provider_model_list->add_theme_constant_override("item_margin", 12);
 	Ref<StyleBoxFlat> model_list_style = _agent_stylebox(
-			Color(0.045f, 0.054f, 0.070f, 0.92f), Color(1, 1, 1, 0.10f), 9, 5, 1);
+			Color(0.045f, 0.054f, 0.070f, 0.92f), kWashA10, 9, 5, 1);
 	model_list_style->set_corner_radius_all(9);
 	provider_model_list->add_theme_style_override("panel", model_list_style);
-	Ref<StyleBoxFlat> model_selected_style = _agent_stylebox(Color(1, 1, 1, 0.07f), Color(0, 0, 0, 0), 6, 6, 0);
+	Ref<StyleBoxFlat> model_selected_style = _agent_stylebox(kWashA07, kTransparent, 6, 6, 0);
 	model_selected_style->set_corner_radius_all(6);
 	model_selected_style->set_border_width(SIDE_LEFT, 2);
 	model_selected_style->set_border_color(kAgentAccent);
@@ -3955,7 +3957,7 @@ AgentDock::AgentDock() {
 	PanelContainer *model_rows_panel = memnew(PanelContainer);
 	model_rows_panel->set_name(kLLMModelRowsPanel);
 	Ref<StyleBoxFlat> rows_panel_style = _agent_stylebox(
-			Color(0.045f, 0.054f, 0.070f, 0.92f), Color(1, 1, 1, 0.10f), 9, 5, 1);
+			Color(0.045f, 0.054f, 0.070f, 0.92f), kWashA10, 9, 5, 1);
 	rows_panel_style->set_corner_radius_all(9);
 	model_rows_panel->add_theme_style_override("panel", rows_panel_style);
 	model_panel->add_child(model_rows_panel);
@@ -4035,7 +4037,7 @@ AgentDock::AgentDock() {
 	vision_hint->set_text(TTR("Auto follows the model capability table; Always ignores the vision flag; this switch only controls the send policy."));
 	vision_hint->set_autowrap_mode(TextServer::AUTOWRAP_WORD_SMART);
 	vision_hint->add_theme_font_size_override("font_size", 14);
-	vision_hint->set_modulate(Color(1, 1, 1, 0.65f));
+	vision_hint->set_modulate(kWashA65);
 	settings_box->add_child(vision_hint);
 
 	Label *images_label = memnew(Label);
@@ -4125,7 +4127,7 @@ AgentDock::AgentDock() {
 	cache_status->set_text(TTR("Cache: disabled"));
 	cache_status->set_autowrap_mode(TextServer::AUTOWRAP_WORD_SMART);
 	cache_status->add_theme_font_size_override("font_size", 14);
-	cache_status->set_modulate(Color(1, 1, 1, 0.72f));
+	cache_status->set_modulate(kWashA72);
 	settings_box->add_child(cache_status);
 
 	Button *cache_clear = memnew(Button);
@@ -4140,7 +4142,7 @@ AgentDock::AgentDock() {
 	capability_status->set_text(TTR("Model capabilities: not declared"));
 	capability_status->set_autowrap_mode(TextServer::AUTOWRAP_WORD_SMART);
 	capability_status->add_theme_font_size_override("font_size", 14);
-	capability_status->set_modulate(Color(1, 1, 1, 0.72f));
+	capability_status->set_modulate(kWashA72);
 	capability_status->set_tooltip_text(TTR("From the model capability table; when tool capability is off, requests omit tool descriptions"));
 	settings_box->add_child(capability_status);
 
@@ -4159,7 +4161,7 @@ AgentDock::AgentDock() {
 	work_mode_hint->set_text(TTR("Mode determines team roles, responsibilities, and work prompts; the tier separately controls write access. Switching modes resets every session's current role to that mode's default lead."));
 	work_mode_hint->set_autowrap_mode(TextServer::AUTOWRAP_WORD_SMART);
 	work_mode_hint->add_theme_font_size_override("font_size", 14);
-	work_mode_hint->set_modulate(Color(1, 1, 1, 0.65f));
+	work_mode_hint->set_modulate(kWashA65);
 	settings_box->add_child(work_mode_hint);
 
 	Label *tier_label = memnew(Label);
@@ -4178,7 +4180,7 @@ AgentDock::AgentDock() {
 	tier_hint->set_text(TTR("Full mode skips write confirmation and team approval and gives subagents all tools; applies only to this editor process."));
 	tier_hint->set_autowrap_mode(TextServer::AUTOWRAP_WORD_SMART);
 	tier_hint->add_theme_font_size_override("font_size", 14);
-	tier_hint->set_modulate(Color(1, 1, 1, 0.65f));
+	tier_hint->set_modulate(kWashA65);
 	settings_box->add_child(tier_hint);
 
 	Label *team_label = memnew(Label);
@@ -4196,7 +4198,7 @@ AgentDock::AgentDock() {
 	team_hint->set_text(TTR("When Work Mode is Project Policy, roles decide which tools this session can see and run; deny overrides allow, and tools not matched by an allow rule are denied by default."));
 	team_hint->set_autowrap_mode(TextServer::AUTOWRAP_WORD_SMART);
 	team_hint->add_theme_font_size_override("font_size", 14);
-	team_hint->set_modulate(Color(1, 1, 1, 0.65f));
+	team_hint->set_modulate(kWashA65);
 	settings_box->add_child(team_hint);
 
 	// Session rename dialog. Enter submits as well as the OK button, so the
@@ -4411,7 +4413,7 @@ AgentDock::AgentDock() {
 
 	history_scrim = memnew(ColorRect);
 	history_scrim->set_name(kChatHistoryScrim);
-	history_scrim->set_color(Color(0, 0, 0, 0.52f));
+	history_scrim->set_color(kScrim);
 	history_scrim->set_anchors_and_offsets_preset(Control::PRESET_FULL_RECT);
 	history_scrim->set_mouse_filter(Control::MOUSE_FILTER_STOP);
 	history_scrim->connect("gui_input", callable_mp(this, &AgentDock::_on_history_scrim_input));
@@ -4445,7 +4447,7 @@ AgentDock::AgentDock() {
 
 	team_scrim = memnew(ColorRect);
 	team_scrim->set_name(kTeamOverlayScrim);
-	team_scrim->set_color(Color(0, 0, 0, 0.52f));
+	team_scrim->set_color(kScrim);
 	team_scrim->set_anchors_and_offsets_preset(Control::PRESET_FULL_RECT);
 	team_scrim->set_mouse_filter(Control::MOUSE_FILTER_STOP);
 	team_scrim->connect("gui_input", callable_mp(this, &AgentDock::_on_team_scrim_input));

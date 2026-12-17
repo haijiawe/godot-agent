@@ -1,6 +1,7 @@
 #include "ui/agent_dock.h"
 #include "ui/ui_names.h"
 #include "ui/ui_detail.h"
+#include "ui/ui_tokens.h"
 #include "ui/agent_composer_input.h"
 #include "ui/agent_dock_resize_handle.h"
 #include "ui/agent_atmosphere_control.h"
@@ -92,6 +93,7 @@
 namespace agent {
 
 using namespace ui_names;
+using namespace ui_tokens;
 using namespace ui_detail;
 
 
@@ -866,8 +868,8 @@ void AgentDock::_render_markdown(RichTextLabel *p_label, const String &p_text, c
 			p_label->push_cell();
 			p_label->set_cell_padding(Rect2(7, 4, 7, 4));
 			p_label->set_cell_border_color(kAgentBorder);
-			p_label->set_cell_row_background_color(p_header ? Color(1, 1, 1, 0.05f) : Color(1, 1, 1, 0.025f),
-					p_header ? Color(1, 1, 1, 0.05f) : Color(0, 0, 0, 0));
+			p_label->set_cell_row_background_color(p_header ? kWashA05 : Color(1, 1, 1, 0.025f),
+					p_header ? kWashA05 : kTransparent);
 			p_label->append_text(p_cell);
 			p_label->pop();
 		};

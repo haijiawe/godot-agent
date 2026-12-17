@@ -1,6 +1,7 @@
 #include "ui/agent_dock.h"
 #include "ui/ui_names.h"
 #include "ui/ui_detail.h"
+#include "ui/ui_tokens.h"
 #include "ui/agent_composer_input.h"
 #include "ui/agent_dock_resize_handle.h"
 #include "ui/agent_atmosphere_control.h"
@@ -92,6 +93,7 @@
 namespace agent {
 
 using namespace ui_names;
+using namespace ui_tokens;
 using namespace ui_detail;
 
 
@@ -397,25 +399,25 @@ void AgentDock::_render_agents_roster(AgentHost *p_host) {
 					const Dictionary pending_write = state.get("pending_write", Dictionary());
 					if (!pending_write.is_empty()) {
 						status_text = vformat(TTR("Awaiting approval | %s"), String(pending_write.get("tool", "")));
-						status_color = Color(1.0f, 0.72f, 0.32f);
+						status_color = kWarnAmber;
 					} else if (status == "queued") {
 						status_text = TTR("Queued");
-						status_color = Color(0.52f, 0.72f, 1.0f);
+						status_color = kInfoBlue;
 					} else if (status == "running") {
 						status_text = vformat(TTR("Running | %d/%d"), steps, max_steps);
 						status_color = kAgentAccent;
 					} else if (status == "done") {
 						status_text = elapsed_ms >= 100 ? vformat(TTR("Done | %.1f s"), double(elapsed_ms) / 1000.0) : TTR("Done");
-						status_color = Color(0.55f, 0.88f, 0.6f);
+						status_color = kOkGreen;
 					} else if (status == "failed" || status == "timeout") {
 						status_text = _status_label(status);
-						status_color = Color(1.0f, 0.55f, 0.55f);
+						status_color = kFailRed;
 					} else if (status == "cancelled") {
 						status_text = TTR("Cancelled");
 						status_color = kAgentMuted;
 					} else if (status == "interrupted") {
 						status_text = TTR("Interrupted");
-						status_color = Color(1.0f, 0.72f, 0.32f);
+						status_color = kWarnAmber;
 					}
 					detail += vformat(TTR("\nStatus: %s | %d/%d steps | %d tool calls | %.1f s | %d dispatches"),
 							_status_label(status), steps, max_steps, tool_calls, double(elapsed_ms) / 1000.0, count);
@@ -511,7 +513,7 @@ void AgentDock::_render_agents_roster(AgentHost *p_host) {
 				status_color = kAgentAmber;
 			} else if (status == "queued") {
 				status_text = TTR("Queued");
-				status_color = Color(0.52f, 0.72f, 1.0f);
+				status_color = kInfoBlue;
 			} else if (status == "running") {
 				status_text = vformat(TTR("Running %d/%d"), steps, max_steps);
 				status_color = kAgentAccent;
@@ -519,7 +521,7 @@ void AgentDock::_render_agents_roster(AgentHost *p_host) {
 				status_text = elapsed_ms >= 100
 						? vformat(TTR("Done %.1fs"), double(elapsed_ms) / 1000.0)
 						: TTR("Done");
-				status_color = Color(0.55f, 0.88f, 0.6f);
+				status_color = kOkGreen;
 			} else if (status == "failed" || status == "timeout") {
 				status_text = _status_label(status);
 				status_color = kAgentRed;

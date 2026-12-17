@@ -1,6 +1,7 @@
 #include "ui/agent_dock.h"
 #include "ui/ui_names.h"
 #include "ui/ui_detail.h"
+#include "ui/ui_tokens.h"
 #include "ui/agent_composer_input.h"
 #include "ui/agent_dock_resize_handle.h"
 #include "ui/agent_atmosphere_control.h"
@@ -91,6 +92,7 @@
 namespace agent {
 
 using namespace ui_names;
+using namespace ui_tokens;
 using namespace ui_detail;
 
 
@@ -219,7 +221,7 @@ bool AgentDock::_start_chat_request(const String &p_prompt, const Array &p_attac
 			chat_status->set_text(vformat(TTR("Send failed: %s: %s"),
 					String(out.get("code", "error")), _error_message_label(String(out.get("message", "")))));
 		}
-		chat_view->push_color(Color(1, 0.45f, 0.45f));
+		chat_view->push_color(kFailRedWarm);
 		chat_view->add_text(vformat(TTR("\n[Startup Failed] %s: %s\n"),
 				String(out.get("code", "error")), _error_message_label(String(out.get("message", "")))));
 		chat_view->pop();

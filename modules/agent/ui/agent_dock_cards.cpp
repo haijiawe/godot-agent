@@ -1,6 +1,7 @@
 #include "ui/agent_dock.h"
 #include "ui/ui_names.h"
 #include "ui/ui_detail.h"
+#include "ui/ui_tokens.h"
 #include "ui/agent_composer_input.h"
 #include "ui/agent_dock_resize_handle.h"
 #include "ui/agent_atmosphere_control.h"
@@ -92,6 +93,7 @@
 namespace agent {
 
 using namespace ui_names;
+using namespace ui_tokens;
 using namespace ui_detail;
 
 
@@ -752,9 +754,9 @@ void AgentDock::_render_turn_rail(const Array &p_cards) {
 				tick->set_tooltip_text(vformat("Turn %d · %s", p_spec.tid, p_spec.prompt));
 				const Color accent(kAgentAccent.r, kAgentAccent.g, kAgentAccent.b, p_spec.latest ? 0.95f : 0.38f);
 				const Color hover(kAgentAccent.r, kAgentAccent.g, kAgentAccent.b, 1.0f);
-				tick->add_theme_style_override("normal", _agent_stylebox(accent, Color(0, 0, 0, 0), 0, 0, 0));
-				tick->add_theme_style_override("hover", _agent_stylebox(hover, Color(0, 0, 0, 0), 0, 0, 0));
-				tick->add_theme_style_override("pressed", _agent_stylebox(hover, Color(0, 0, 0, 0), 0, 0, 0));
+				tick->add_theme_style_override("normal", _agent_stylebox(accent, kTransparent, 0, 0, 0));
+				tick->add_theme_style_override("hover", _agent_stylebox(hover, kTransparent, 0, 0, 0));
+				tick->add_theme_style_override("pressed", _agent_stylebox(hover, kTransparent, 0, 0, 0));
 			});
 	chat_turn_rail->set_visible(!ticks.is_empty());
 }
@@ -1427,7 +1429,7 @@ void AgentDock::_render_cards(const Array &p_cards) {
 				open->set_focus_mode(Control::FOCUS_ALL);
 				open->set_tooltip_text(TTR("Open scenes, scripts, and text files in the editor; preview images in this panel"));
 				open->add_theme_font_size_override("font_size", 12);
-				open->add_theme_color_override("font_color", Color(0.62f, 0.80f, 1.0f));
+				open->add_theme_color_override("font_color", kInfoBluePaleAlt);
 				open->set_custom_minimum_size(Size2(34, 0));
 				open->connect("pressed", callable_mp(this, &AgentDock::_open_artifact).bind(path));
 				file_row->add_child(open);
@@ -1446,7 +1448,7 @@ void AgentDock::_render_cards(const Array &p_cards) {
 				if (f + 1 < files.size()) {
 					ColorRect *divider = memnew(ColorRect);
 					divider->set_custom_minimum_size(Size2(0, 1));
-					divider->set_color(Color(1, 1, 1, 0.055f));
+					divider->set_color(kWashA055);
 					divider->set_mouse_filter(Control::MOUSE_FILTER_IGNORE);
 					artifact_box->add_child(divider);
 				}
@@ -1530,12 +1532,12 @@ void AgentDock::_render_cards(const Array &p_cards) {
 					state_color = kAgentAccent;
 				} else if (member_status == "queued") {
 					state_text = TTR("Queued");
-					state_color = Color(0.52f, 0.72f, 1.0f);
+					state_color = kInfoBlue;
 				} else if (member_status == "done") {
 					state_text = elapsed_ms >= 100
 							? vformat(TTR("Done %.1fs"), double(elapsed_ms) / 1000.0)
 							: TTR("Done");
-					state_color = Color(0.55f, 0.88f, 0.6f);
+					state_color = kOkGreen;
 				} else if (member_status == "failed" || member_status == "timeout") {
 					state_text = _status_label(member_status);
 					state_color = kAgentRed;
@@ -1698,7 +1700,7 @@ void AgentDock::_render_cards(const Array &p_cards) {
 					result_text->set_h_size_flags(Control::SIZE_EXPAND_FILL);
 					result_text->add_theme_font_size_override("font_size", 13);
 					result_text->add_theme_color_override("font_color",
-							member_status == "failed" || member_status == "timeout" ? Color(1.0f, 0.66f, 0.66f) : kAgentText);
+							member_status == "failed" || member_status == "timeout" ? kFailRedPale : kAgentText);
 					detail_box->add_child(result_text);
 
 					const String write_label = bool(member.get("write_enabled", false))
@@ -1767,7 +1769,7 @@ void AgentDock::_render_cards(const Array &p_cards) {
 							tool_dot->set_name(kTeamMemberToolState);
 							tool_dot->set_text(String::utf8("●"));
 							tool_dot->add_theme_font_size_override("font_size", 9);
-							tool_dot->add_theme_color_override("font_color", tool_ok ? Color(0.55f, 0.88f, 0.6f) : kAgentRed);
+							tool_dot->add_theme_color_override("font_color", tool_ok ? kOkGreen : kAgentRed);
 							tool_row->add_child(tool_dot);
 
 							Label *tool_label = memnew(Label);
@@ -1777,7 +1779,7 @@ void AgentDock::_render_cards(const Array &p_cards) {
 							tool_label->set_clip_text(true);
 							tool_label->set_text_overrun_behavior(TextServer::OVERRUN_TRIM_ELLIPSIS);
 							tool_label->add_theme_font_size_override("font_size", 12);
-							tool_label->add_theme_color_override("font_color", tool_ok ? kAgentText : Color(1.0f, 0.66f, 0.66f));
+							tool_label->add_theme_color_override("font_color", tool_ok ? kAgentText : kFailRedPale);
 							tool_row->add_child(tool_label);
 
 							Label *tool_meta = memnew(Label);
@@ -1824,7 +1826,7 @@ void AgentDock::_render_cards(const Array &p_cards) {
 			Label *retry_dot = memnew(Label);
 			retry_dot->set_text(String::utf8("↻"));
 			retry_dot->add_theme_font_size_override("font_size", 13);
-			retry_dot->add_theme_color_override("font_color", Color(1.0f, 0.76f, 0.32f));
+			retry_dot->add_theme_color_override("font_color", kWarnAmberBright);
 			retry_row->add_child(retry_dot);
 
 			Label *retry_text = memnew(Label);
@@ -2050,7 +2052,7 @@ void AgentDock::_render_cards(const Array &p_cards) {
 			// and byline carry the role, while the text sits directly on the
 			// panel. A filled card around every short answer made the thread a
 			// stack of boxes and stole width from the prose.
-			style = _agent_message_stylebox(Color(0, 0, 0, 0), 0, 0);
+			style = _agent_message_stylebox(kTransparent, 0, 0);
 		} else {
 			style->set_bg_color(_agent_card_surface(kind, status));
 			Color accent = Color(0.42f, 0.66f, 1.0f);
@@ -2063,7 +2065,7 @@ void AgentDock::_render_cards(const Array &p_cards) {
 			} else if ((status == "ok" || status == "approved" || status == "done") && kind != "tool") {
 				accent = Color(0.48f, 0.86f, 0.58f);
 			} else if (kind == "approval") {
-				accent = Color(1.0f, 0.76f, 0.32f);
+				accent = kWarnAmberBright;
 			}
 			style->set_border_width_all(1);
 			style->set_border_width(SIDE_LEFT, 3);
@@ -2183,9 +2185,9 @@ void AgentDock::_render_cards(const Array &p_cards) {
 			locate->add_theme_color_override("font_color", kAgentMuted);
 			locate->add_theme_color_override("font_hover_color", kAgentText);
 			locate->add_theme_color_override("font_pressed_color", kAgentText);
-			locate->add_theme_style_override("normal", _agent_stylebox(Color(0, 0, 0, 0), kAgentBorder, 0, 6, 1));
-			locate->add_theme_style_override("hover", _agent_stylebox(Color(1, 1, 1, 0.07f), kAgentAccent, 0, 6, 1));
-			locate->add_theme_style_override("pressed", _agent_stylebox(Color(1, 1, 1, 0.12f), kAgentAccent, 0, 6, 1));
+			locate->add_theme_style_override("normal", _agent_stylebox(kTransparent, kAgentBorder, 0, 6, 1));
+			locate->add_theme_style_override("hover", _agent_stylebox(kWashA07, kAgentAccent, 0, 6, 1));
+			locate->add_theme_style_override("pressed", _agent_stylebox(kWashA12, kAgentAccent, 0, 6, 1));
 			locate->connect("pressed", callable_mp(this, &AgentDock::_locate_card).bind(kind, call_id));
 			head->add_child(locate);
 		}
@@ -2217,9 +2219,9 @@ void AgentDock::_render_cards(const Array &p_cards) {
 			retry->add_theme_color_override("font_color", kAgentMuted);
 			retry->add_theme_color_override("font_hover_color", kAgentText);
 			retry->add_theme_color_override("font_pressed_color", kAgentText);
-			retry->add_theme_style_override("normal", _agent_stylebox(Color(0, 0, 0, 0), Color(0, 0, 0, 0), 6, 4, 0));
-			retry->add_theme_style_override("hover", _agent_stylebox(Color(1, 1, 1, 0.06f), Color(0, 0, 0, 0), 6, 4, 0));
-			retry->add_theme_style_override("pressed", _agent_stylebox(Color(1, 1, 1, 0.10f), Color(0, 0, 0, 0), 6, 4, 0));
+			retry->add_theme_style_override("normal", _agent_stylebox(kTransparent, kTransparent, 6, 4, 0));
+			retry->add_theme_style_override("hover", _agent_stylebox(kWashA06, kTransparent, 6, 4, 0));
+			retry->add_theme_style_override("pressed", _agent_stylebox(kWashA10, kTransparent, 6, 4, 0));
 			retry->connect("pressed", callable_mp(this, &AgentDock::_retry_last_turn));
 			head->add_child(retry);
 
@@ -2236,9 +2238,9 @@ void AgentDock::_render_cards(const Array &p_cards) {
 			copy->add_theme_color_override("font_color", kAgentMuted);
 			copy->add_theme_color_override("font_hover_color", kAgentText);
 			copy->add_theme_color_override("font_pressed_color", kAgentText);
-			copy->add_theme_style_override("normal", _agent_stylebox(Color(0, 0, 0, 0), Color(0, 0, 0, 0), 6, 4, 0));
-			copy->add_theme_style_override("hover", _agent_stylebox(Color(1, 1, 1, 0.06f), Color(0, 0, 0, 0), 6, 4, 0));
-			copy->add_theme_style_override("pressed", _agent_stylebox(Color(1, 1, 1, 0.10f), Color(0, 0, 0, 0), 6, 4, 0));
+			copy->add_theme_style_override("normal", _agent_stylebox(kTransparent, kTransparent, 6, 4, 0));
+			copy->add_theme_style_override("hover", _agent_stylebox(kWashA06, kTransparent, 6, 4, 0));
+			copy->add_theme_style_override("pressed", _agent_stylebox(kWashA10, kTransparent, 6, 4, 0));
 			copy->connect("pressed", callable_mp(this, &AgentDock::_copy_card_message).bind(copy, String(card.get("content", ""))));
 			head->add_child(copy);
 		}
@@ -2493,7 +2495,7 @@ void AgentDock::_render_cards(const Array &p_cards) {
 					button->add_theme_color_override("font_color", p_color);
 					button->add_theme_color_override("font_hover_color", kAgentText);
 					button->add_theme_color_override("font_pressed_color", kAgentText);
-					button->add_theme_style_override("normal", _agent_stylebox(Color(0, 0, 0, 0), kAgentBorder, 5, 6, 1));
+					button->add_theme_style_override("normal", _agent_stylebox(kTransparent, kAgentBorder, 5, 6, 1));
 					button->add_theme_style_override("hover", _agent_stylebox(_agent_tinted_surface(kAgentAccent, 0.12f), kAgentAccent, 5, 6, 1));
 					button->add_theme_style_override("pressed", _agent_stylebox(_agent_tinted_surface(kAgentAccent, 0.20f), kAgentAccent, 5, 6, 1));
 					card_actions->add_child(button);
@@ -2503,7 +2505,7 @@ void AgentDock::_render_cards(const Array &p_cards) {
 				if (had_files) {
 					const String first_path = String((*files)[0]);
 					Button *view_changes = add_action_button("CardViewChanges", TTR("View Changes"),
-							TTR("Locate the changed files in the editor"), Color(0.58f, 0.78f, 1.0f));
+							TTR("Locate the changed files in the editor"), kInfoBlueMid);
 					view_changes->connect("pressed", callable_mp(this, &AgentDock::_view_artifact_in_editor).bind(first_path));
 				}
 				if (had_tools) {
@@ -2547,9 +2549,9 @@ void AgentDock::_render_cards(const Array &p_cards) {
 				edit->add_theme_color_override("font_color", kAgentMuted);
 				edit->add_theme_color_override("font_hover_color", kAgentText);
 				edit->add_theme_color_override("font_pressed_color", kAgentText);
-				edit->add_theme_style_override("normal", _agent_stylebox(Color(0, 0, 0, 0), Color(0, 0, 0, 0), 6, 4, 0));
-				edit->add_theme_style_override("hover", _agent_stylebox(Color(1, 1, 1, 0.06f), Color(0, 0, 0, 0), 6, 4, 0));
-				edit->add_theme_style_override("pressed", _agent_stylebox(Color(1, 1, 1, 0.10f), Color(0, 0, 0, 0), 6, 4, 0));
+				edit->add_theme_style_override("normal", _agent_stylebox(kTransparent, kTransparent, 6, 4, 0));
+				edit->add_theme_style_override("hover", _agent_stylebox(kWashA06, kTransparent, 6, 4, 0));
+				edit->add_theme_style_override("pressed", _agent_stylebox(kWashA10, kTransparent, 6, 4, 0));
 				edit->set_h_size_flags(Control::SIZE_SHRINK_END);
 				edit->connect("pressed", callable_mp(this, &AgentDock::_open_edit_message).bind(int(card.get("message_index", -1))));
 				footer->add_child(edit);

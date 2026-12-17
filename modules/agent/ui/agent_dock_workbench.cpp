@@ -1,6 +1,7 @@
 #include "ui/agent_dock.h"
 #include "ui/ui_names.h"
 #include "ui/ui_detail.h"
+#include "ui/ui_tokens.h"
 #include "ui/agent_composer_input.h"
 #include "ui/agent_dock_resize_handle.h"
 #include "ui/agent_atmosphere_control.h"
@@ -91,6 +92,7 @@
 namespace agent {
 
 using namespace ui_names;
+using namespace ui_tokens;
 using namespace ui_detail;
 
 
@@ -326,7 +328,7 @@ void AgentDock::_update_workbench_surface(AgentHost *p_host, const Dictionary &p
 		}
 		workbench_head_badge->set_text(badge);
 		workbench_head_badge->add_theme_color_override("font_color",
-				approvals > 0 ? Color(0.96f, 0.72f, 0.3f) : (running > 0 ? kAgentAccent : kAgentMuted));
+				approvals > 0 ? kWarnAmberDeep : (running > 0 ? kAgentAccent : kAgentMuted));
 	}
 	if (workbench_auto_resume != nullptr) {
 		workbench_auto_resume->set_pressed_no_signal(bool(roster.get("auto_resume", true)));
@@ -585,7 +587,7 @@ void AgentDock::_update_workbench_surface(AgentHost *p_host, const Dictionary &p
 					pause->set_focus_mode(Control::FOCUS_ALL);
 					pause->set_tooltip_text(TTR("Pause after the current step without losing the chat or step progress"));
 					pause->add_theme_font_size_override("font_size", 12);
-					pause->add_theme_color_override("font_color", Color(0.96f, 0.72f, 0.3f));
+					pause->add_theme_color_override("font_color", kWarnAmberDeep);
 					pause->connect("pressed", callable_mp(this, &AgentDock::_pause_workbench_member)
 							.bind(String(member.get("child_id", ""))));
 					member_head->add_child(pause);
@@ -610,7 +612,7 @@ void AgentDock::_update_workbench_surface(AgentHost *p_host, const Dictionary &p
 					stop->set_focus_mode(Control::FOCUS_ALL);
 					stop->set_tooltip_text(TTR("Stop this member's current task"));
 					stop->add_theme_font_size_override("font_size", 12);
-					stop->add_theme_color_override("font_color", Color(1.0f, 0.55f, 0.55f));
+					stop->add_theme_color_override("font_color", kFailRed);
 					stop->connect("pressed", callable_mp(this, &AgentDock::_stop_workbench_member).bind(String(member.get("child_id", ""))));
 					member_head->add_child(stop);
 				}
@@ -764,7 +766,7 @@ void AgentDock::_update_workbench_surface(AgentHost *p_host, const Dictionary &p
 				const String ago = _ticks_ago_label(uint64_t(call.get("at_ms", 0)));
 				const String tool_name = String(call.get("name", "?"));
 				const String result_text = ok ? TTR("Success") : _status_label(String(call.get("code", "failed")));
-				workbench_activity_log->push_color(ok ? Color(0.55f, 0.86f, 0.6f) : Color(1.0f, 0.55f, 0.55f));
+				workbench_activity_log->push_color(ok ? Color(0.55f, 0.86f, 0.6f) : kFailRed);
 				workbench_activity_log->add_text(vformat(TTR("%s %s | %s | %d ms%s\n"),
 						ok ? String::utf8("✓") : String::utf8("!"),
 						tool_name,
@@ -793,8 +795,8 @@ void AgentDock::_update_workbench_surface(AgentHost *p_host, const Dictionary &p
 				dot->set_v_size_flags(Control::SIZE_SHRINK_CENTER);
 				dot->set_mouse_filter(Control::MOUSE_FILTER_IGNORE);
 				dot->add_theme_style_override("panel", _agent_stylebox(
-						ok ? Color(0.45f, 0.85f, 0.55f) : Color(1.0f, 0.55f, 0.55f),
-						ok ? Color(0.45f, 0.85f, 0.55f) : Color(1.0f, 0.55f, 0.55f), 3, 0, 0));
+						ok ? kOkGreenTeal : kFailRed,
+						ok ? kOkGreenTeal : kFailRed, 3, 0, 0));
 				line->add_child(dot);
 
 				Label *text = memnew(Label);
@@ -1324,7 +1326,7 @@ void AgentDock::_render_context(AgentHost *p_host) {
 		const String open_script = String(ambient.get("open_script", ""));
 		const Array recent_scenes = ambient.get("recent_scenes", Array());
 		if (!selected_nodes.is_empty() || !open_script.is_empty() || !recent_scenes.is_empty()) {
-			context_view->push_color(Color(0.7f, 0.85f, 1.0f));
+			context_view->push_color(kInfoBluePale);
 			context_view->add_text(TTR("Editor Context\n"));
 			context_view->pop();
 			for (int i = 0; i < selected_nodes.size(); i++) {
@@ -1346,7 +1348,7 @@ void AgentDock::_render_context(AgentHost *p_host) {
 				context_view->add_text(vformat(TTR("  | recent scene %s\n"), String(recent_scenes[0])));
 			}
 		}
-		context_view->push_color(Color(0.7f, 0.85f, 1.0f));
+		context_view->push_color(kInfoBluePale);
 		context_view->add_text(TTR("Project Snapshot\n"));
 		context_view->pop();
 		context_view->add_text(_shorten(JSON::stringify(ambient), 1600) + "\n");

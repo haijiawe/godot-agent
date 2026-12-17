@@ -1,6 +1,7 @@
 #include "ui/agent_dock.h"
 #include "ui/ui_names.h"
 #include "ui/ui_detail.h"
+#include "ui/ui_tokens.h"
 #include "ui/agent_composer_input.h"
 #include "ui/agent_dock_resize_handle.h"
 #include "ui/agent_atmosphere_control.h"
@@ -91,6 +92,7 @@
 namespace agent {
 
 using namespace ui_names;
+using namespace ui_tokens;
 using namespace ui_detail;
 
 
@@ -479,11 +481,11 @@ void AgentDock::_render_review_diff(const Dictionary &p_meta) {
 	const bool before_exists = bool(p_meta.get("before_exists", true));
 	const bool after_exists = bool(p_meta.get("after_exists", true));
 	if (!before_exists) {
-		diff_view->push_color(Color(0.55f, 0.85f, 0.55f));
+		diff_view->push_color(kOkGreenMuted);
 		diff_view->add_text(TTR("New file\n"));
 		diff_view->pop();
 	} else if (!after_exists) {
-		diff_view->push_color(Color(1.0f, 0.45f, 0.45f));
+		diff_view->push_color(kFailRedWarm);
 		diff_view->add_text(TTR("Deleted file\n"));
 		diff_view->pop();
 	}
@@ -498,7 +500,7 @@ void AgentDock::_render_review_diff(const Dictionary &p_meta) {
 	}
 	const int added = int(p_meta.get("added", 0));
 	const int removed = int(p_meta.get("removed", 0));
-	diff_view->push_color(Color(0.65f, 0.85f, 1.0f));
+	diff_view->push_color(kInfoBluePale2);
 	diff_view->add_text(vformat(String::utf8("%s  +%d −%d\n\n"), path.trim_prefix("res://"), added, removed));
 	diff_view->pop();
 	if (added == 0 && removed == 0) {
@@ -526,10 +528,10 @@ void AgentDock::_render_review_diff(const Dictionary &p_meta) {
 		String prefix = " ";
 		int line = int(op.get("new", 0));
 		if (kind == "add") {
-			color = Color(0.55f, 0.85f, 0.55f);
+			color = kOkGreenMuted;
 			prefix = "+";
 		} else if (kind == "del") {
-			color = Color(1.0f, 0.45f, 0.45f);
+			color = kFailRedWarm;
 			prefix = "-";
 			line = int(op.get("old", 0));
 		}
@@ -662,7 +664,7 @@ void AgentDock::_scan_problems() {
 		const int line = int(item.get("line", 1));
 		const String severity = String(item.get("severity", "error"));
 		const String meta = path + ":" + itos(line);
-		problems_view->push_color(severity == "error" ? Color(1, 0.45f, 0.45f) : Color(1, 0.85f, 0.4f));
+		problems_view->push_color(severity == "error" ? kFailRedWarm : kWarnGold);
 		problems_view->append_text("[url=" + meta + "]");
 		problems_view->add_text(vformat("%s:%d  %s: %s\n", path, line, _severity_label(severity), String(item.get("message", ""))));
 		problems_view->append_text("[/url]");
@@ -741,7 +743,7 @@ void AgentDock::_preview_diff() {
 	diff_view->clear();
 	if (!result.ok) {
 		diff_status->set_text(vformat(TTR("Preview failed: %s"), result.code));
-		diff_view->push_color(Color(1, 0.45f, 0.45f));
+		diff_view->push_color(kFailRedWarm);
 		diff_view->add_text(result.message);
 		diff_view->pop();
 		has_pending_diff = false;
@@ -767,7 +769,7 @@ void AgentDock::_accept_diff() {
 	if (!result.ok) {
 		diff_status->set_text(vformat(TTR("Accept failed: %s"), result.code));
 		diff_view->clear();
-		diff_view->push_color(Color(1, 0.45f, 0.45f));
+		diff_view->push_color(kFailRedWarm);
 		diff_view->add_text(result.message);
 		diff_view->pop();
 		return;
@@ -893,7 +895,7 @@ void AgentDock::_render_diff(const Dictionary &p_data, const String &p_message, 
 		return;
 	}
 	if (!p_ok) {
-		diff_view->push_color(Color(1, 0.45f, 0.45f));
+		diff_view->push_color(kFailRedWarm);
 		diff_view->add_text(p_message);
 		diff_view->pop();
 		return;
@@ -908,7 +910,7 @@ void AgentDock::_render_diff(const Dictionary &p_data, const String &p_message, 
 			continue;
 		}
 		const Dictionary file = files[i];
-		diff_view->push_color(Color(0.65f, 0.85f, 1.0f));
+		diff_view->push_color(kInfoBluePale2);
 		diff_view->add_text(vformat("%s  %s  +%d -%d\n",
 				String(file.get("action", "?")),
 				String(file.get("path", "?")),
@@ -917,7 +919,7 @@ void AgentDock::_render_diff(const Dictionary &p_data, const String &p_message, 
 		diff_view->pop();
 	}
 	if (bool(p_data.get("already_applied", false))) {
-		diff_view->push_color(Color(1, 0.85f, 0.4f));
+		diff_view->push_color(kWarnGold);
 		diff_view->add_text(TTR("\nThe patch was already applied; nothing changed this time.\n"));
 		diff_view->pop();
 	}
@@ -929,7 +931,7 @@ void AgentDock::_render_diff(const Dictionary &p_data, const String &p_message, 
 		if (line.begins_with("+") && !line.begins_with("+++")) {
 			color = Color(0.45f, 0.85f, 0.45f);
 		} else if (line.begins_with("-") && !line.begins_with("---")) {
-			color = Color(1, 0.45f, 0.45f);
+			color = kFailRedWarm;
 		} else if (line.begins_with("@@")) {
 			color = Color(0.45f, 0.8f, 1.0f);
 		}

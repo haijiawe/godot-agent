@@ -1,6 +1,7 @@
 #include "ui/agent_dock.h"
 #include "ui/ui_names.h"
 #include "ui/ui_detail.h"
+#include "ui/ui_tokens.h"
 #include "ui/agent_composer_input.h"
 #include "ui/agent_dock_resize_handle.h"
 #include "ui/agent_atmosphere_control.h"
@@ -91,6 +92,7 @@
 namespace agent {
 
 using namespace ui_names;
+using namespace ui_tokens;
 using namespace ui_detail;
 
 
@@ -435,13 +437,13 @@ void AgentDock::_rebuild_profile_rows() {
 		const String separator = String::utf8("  ·  ");
 		row->set_text(marker + String(route.get("display_name", route_id)) + separator + route_id);
 		row->set_tooltip_text(routable ? String(route.get("endpoint", "")) : String(route.get("reason", "")));
-		row->add_theme_style_override("normal", _agent_menu_row_style(is_active ? Color(1, 1, 1, 0.04f) : Color(0, 0, 0, 0)));
-		row->add_theme_style_override("hover", _agent_menu_row_style(Color(1, 1, 1, 0.065f)));
-		row->add_theme_style_override("pressed", _agent_menu_row_style(Color(1, 1, 1, 0.10f)));
+		row->add_theme_style_override("normal", _agent_menu_row_style(is_active ? kWashA04 : kTransparent));
+		row->add_theme_style_override("hover", _agent_menu_row_style(kWashA065));
+		row->add_theme_style_override("pressed", _agent_menu_row_style(kWashA10));
 		row->set_custom_minimum_size(Size2(0, 32));
 		row->set_text_alignment(HORIZONTAL_ALIGNMENT_LEFT);
 		if (!routable) {
-			row->add_theme_color_override("font_color", Color(1.0f, 0.72f, 0.45f));
+			row->add_theme_color_override("font_color", kWarnAmberLight);
 		}
 		row->connect("pressed", callable_mp(this, &AgentDock::_on_profile_row_pressed).bind(route_id));
 		profiles_rows_box->add_child(row);
@@ -622,49 +624,49 @@ void AgentDock::_update_provider_key_status() {
 	if (provider == nullptr) {
 		if (provider_key_required_check != nullptr && provider_key_required_check->is_pressed()) {
 			provider_key_status->set_text(TTR("Marked as not requiring an API key."));
-			provider_key_status->set_modulate(Color(0.55f, 0.85f, 0.6f));
+			provider_key_status->set_modulate(kOkGreenAlt);
 			return;
 		}
 		const String typed = provider_key_edit->get_text().strip_edges();
 		if (!typed.is_empty()) {
 			provider_key_status->set_text(TTR("The API key entered here will be used."));
-			provider_key_status->set_modulate(Color(0.55f, 0.85f, 0.6f));
+			provider_key_status->set_modulate(kOkGreenAlt);
 			return;
 		}
 		if (saved_key_set && saved_provider_id == "custom") {
 			provider_key_status->set_text(TTR("A key is saved; leave empty to reuse it."));
-			provider_key_status->set_modulate(Color(0.55f, 0.85f, 0.6f));
+			provider_key_status->set_modulate(kOkGreenAlt);
 			return;
 		}
 		provider_key_status->set_text(TTR("Enter an API key; local services can enable No API Key."));
-		provider_key_status->set_modulate(Color(1, 0.72f, 0.35f));
+		provider_key_status->set_modulate(kWarnAmberSoft);
 		return;
 	}
 	const String typed = provider_key_edit->get_text().strip_edges();
 	if (!typed.is_empty()) {
 		provider_key_status->set_text(TTR("The API key entered here will be used."));
-		provider_key_status->set_modulate(Color(0.55f, 0.85f, 0.6f));
+		provider_key_status->set_modulate(kOkGreenAlt);
 		return;
 	}
 	if (saved_key_set && saved_provider_id == provider->id) {
 		provider_key_status->set_text(TTR("A key is saved; leave empty to reuse it."));
-		provider_key_status->set_modulate(Color(0.55f, 0.85f, 0.6f));
+		provider_key_status->set_modulate(kOkGreenAlt);
 		return;
 	}
 	if (!provider->key_env.is_empty() && OS::get_singleton() != nullptr &&
 			!OS::get_singleton()->get_environment(provider->key_env).is_empty()) {
 		provider_key_status->set_text(vformat(TTR("Detected the environment variable %s."), provider->key_env));
-		provider_key_status->set_modulate(Color(0.55f, 0.85f, 0.6f));
+		provider_key_status->set_modulate(kOkGreenAlt);
 		return;
 	}
 	if (!provider->requires_key) {
 		provider_key_status->set_text(TTR("Local service does not need an API key."));
-		provider_key_status->set_modulate(Color(0.55f, 0.85f, 0.6f));
+		provider_key_status->set_modulate(kOkGreenAlt);
 		return;
 	}
 	provider_key_status->set_text(vformat(
 			TTR("Environment variable not found. Enter an API key or set %s."), provider->key_env));
-	provider_key_status->set_modulate(Color(1, 0.72f, 0.35f));
+	provider_key_status->set_modulate(kWarnAmberSoft);
 }
 
 void AgentDock::_toggle_provider_advanced(bool p_enabled) {
@@ -1243,16 +1245,16 @@ void AgentDock::_apply_ui_theme(int p_theme, bool p_persist) {
 				4, 8, 1);
 		composer_style->set_corner_radius_all(4);
 		composer_style->set_shadow_color(custom
-				? Color(accent.r, accent.g, accent.b, 0.10f) : Color(0, 0, 0, 0.14f));
+				? Color(accent.r, accent.g, accent.b, 0.10f) : kScrimSoft);
 		composer_style->set_shadow_size(2);
 		composer_style->set_shadow_offset(Vector2(0, 1));
 		chat_composer->add_theme_style_override("panel", composer_style);
 	}
 
 	if (chat_send != nullptr) {
-		const Color send_bg = custom ? accent.darkened(0.52f) : Color(0.2549f, 0.4431f, 0.9020f);
-		const Color send_bg_hover = custom ? accent.darkened(0.34f) : Color(0.3451f, 0.5333f, 0.9608f);
-		const Color send_bg_pressed = custom ? accent.darkened(0.64f) : Color(0.1922f, 0.3569f, 0.7608f);
+		const Color send_bg = custom ? accent.darkened(0.52f) : kAccentDeep;
+		const Color send_bg_hover = custom ? accent.darkened(0.34f) : kAccentMid;
+		const Color send_bg_pressed = custom ? accent.darkened(0.64f) : kAccentDark;
 		const Color send_border = custom ? accent.lightened(0.12f) : Color(0.4157f, 0.6000f, 0.9647f, 0.55f);
 		Ref<StyleBoxFlat> send_normal = _agent_stylebox(send_bg, send_border, 17, 0, 1);
 		send_normal->set_shadow_color(Color(accent.r, accent.g, accent.b, 0.16f));
@@ -1275,7 +1277,7 @@ void AgentDock::_apply_ui_theme(int p_theme, bool p_persist) {
 
 	if (chat_team_badge != nullptr) {
 		chat_team_badge->add_theme_color_override("font_color",
-				custom ? accent.lightened(0.42f) : Color(0.55f, 0.76f, 1.0f));
+				custom ? accent.lightened(0.42f) : kInfoBlueSoft);
 	}
 
 	if (p_persist) {

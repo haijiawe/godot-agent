@@ -1,6 +1,7 @@
 #include "ui/agent_dock.h"
 #include "ui/ui_names.h"
 #include "ui/ui_detail.h"
+#include "ui/ui_tokens.h"
 #include "ui/agent_composer_input.h"
 #include "ui/agent_dock_resize_handle.h"
 #include "ui/agent_atmosphere_control.h"
@@ -91,6 +92,7 @@
 namespace agent {
 
 using namespace ui_names;
+using namespace ui_tokens;
 using namespace ui_detail;
 
 
@@ -781,7 +783,7 @@ void AgentDock::_ensure_region_labels_overlay() {
 		badge->set_text_overrun_behavior(TextServer::OVERRUN_TRIM_ELLIPSIS);
 		badge->set_vertical_alignment(VERTICAL_ALIGNMENT_CENTER);
 		badge->add_theme_font_size_override("font_size", 12);
-		badge->add_theme_color_override("font_color", Color(tint.r, tint.g, tint.b, 0.98f).lerp(Color(1, 1, 1), 0.55f));
+		badge->add_theme_color_override("font_color", Color(tint.r, tint.g, tint.b, 0.98f).lerp(kWhite, 0.55f));
 		overlay->add_child(badge);
 		region_label_badges.push_back(badge);
 	}
@@ -1079,7 +1081,7 @@ void AgentDock::refresh(const Dictionary &p_snapshot) {
 							String(data.get("model", "?")), int(data.get("messages", 0)),
 							int(data.get("tools", 0)),
 							int(Dictionary(data.get("context", Dictionary())).get("used_tokens", 0)));
-					color = Color(0.58f, 0.78f, 1.0f);
+					color = kInfoBlueMid;
 				} else if (type == "assistant/message") {
 					label = TTR("Assistant");
 					detail = vformat(TTR("%d chars | think %d | tool calls %d"),
@@ -1099,7 +1101,7 @@ void AgentDock::refresh(const Dictionary &p_snapshot) {
 							String(data.get("tool", "?")),
 							bool(data.get("ok", false)) ? TTR("Success") : TTR("Failed"),
 							String(data.get("code", "-")), int64_t(data.get("elapsed_ms", 0)));
-					color = bool(data.get("ok", false)) ? Color(0.5f, 0.9f, 0.5f) : Color(1, 0.5f, 0.5f);
+					color = bool(data.get("ok", false)) ? kOkGreenSoft : Color(1, 0.5f, 0.5f);
 				} else if (type == "approval/asked") {
 					label = TTR("Approval asked");
 					detail = vformat(TTR("%s | %s | expires %d ms"), String(data.get("tool", "?")),
@@ -1110,7 +1112,7 @@ void AgentDock::refresh(const Dictionary &p_snapshot) {
 					detail = vformat(TTR("%s | %s | %s"), String(data.get("tool", "?")),
 							bool(data.get("approved", false)) ? TTR("approved") : TTR("rejected"),
 							String(data.get("actor", "user")));
-					color = bool(data.get("approved", false)) ? Color(0.5f, 0.9f, 0.5f) : Color(1, 0.5f, 0.5f);
+					color = bool(data.get("approved", false)) ? kOkGreenSoft : Color(1, 0.5f, 0.5f);
 				} else if (type == "retry/scheduled" || type == "retry/started") {
 					label = type == "retry/scheduled" ? TTR("Retry scheduled") : TTR("Retry started");
 					detail = type == "retry/scheduled"
@@ -1191,7 +1193,7 @@ void AgentDock::refresh(const Dictionary &p_snapshot) {
 				const int line_start = activity_view->get_line_count();
 				const String display_id = external_call_id.is_empty() ? call_id : external_call_id;
 				const String code = String(call.get("code", ""));
-				activity_view->push_color(bool(call.get("ok", false)) ? Color(0.5f, 0.9f, 0.5f) : Color(1, 0.5f, 0.5f));
+				activity_view->push_color(bool(call.get("ok", false)) ? kOkGreenSoft : Color(1, 0.5f, 0.5f));
 				activity_view->add_text(vformat(TTR("%s | %s | %s | %s | %d ms\n"),
 						display_id.is_empty() ? String("-") : display_id,
 						String(call.get("name", "?")),

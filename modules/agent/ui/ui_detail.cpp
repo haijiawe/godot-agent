@@ -1,4 +1,5 @@
 #include "ui/ui_detail.h"
+#include "ui/ui_tokens.h"
 #include "ui/ui_names.h"
 
 #ifdef TOOLS_ENABLED
@@ -87,6 +88,7 @@ namespace agent {
 namespace ui_detail {
 
 using namespace ui_names;
+using namespace ui_tokens;
 
 String _shorten(const String &p_text, int p_limit) {
 	if (p_text.length() <= p_limit) {
@@ -289,7 +291,7 @@ String _tier_label(const String &p_tier) {
 
 Color _tier_color(const String &p_tier) {
 	if (p_tier == "write") {
-		return Color(0.55f, 0.76f, 1.0f);
+		return kInfoBlueSoft;
 	}
 	if (p_tier == "danger") {
 		return Color(1.0f, 0.55f, 0.42f);
@@ -864,15 +866,15 @@ Color _role_color(const String &p_role) {
 
 Color _task_state_color(const String &p_state) {
 	if (p_state == "done" || p_state == "verifying") {
-		return Color(0.55f, 0.88f, 0.6f);
+		return kOkGreen;
 	}
 	if (p_state == "failed" || p_state == "repairing") {
-		return Color(1.0f, 0.55f, 0.55f);
+		return kFailRed;
 	}
 	if (p_state == "executing" || p_state == "running") {
 		return Color(0.55f, 0.78f, 1.0f);
 	}
-	return Color(0.8f, 0.8f, 0.8f);
+	return kNeutralLight;
 }
 
 Color _card_color(const String &p_kind, const String &p_status) {
@@ -976,11 +978,11 @@ Color _agent_chip_accent(int p_index) {
 		case 0:
 			return base;
 		case 1:
-			return base.lerp(Color(1, 1, 1), 0.16f);
+			return base.lerp(kWhite, 0.16f);
 		case 2:
 			return base.lerp(palette.border, 0.28f);
 		default:
-			return base.lerp(Color(1, 1, 1), 0.28f);
+			return base.lerp(kWhite, 0.28f);
 	}
 }
 
@@ -1057,7 +1059,7 @@ Ref<StyleBoxFlat> _agent_message_stylebox(const Color &p_bg, int p_radius, int p
 // that vocabulary in one helper is what stops the picker from drifting back
 // into a stack of native buttons with mismatched paddings.
 Ref<StyleBoxFlat> _agent_menu_row_style(const Color &p_bg, int p_radius) {
-	Ref<StyleBoxFlat> style = _agent_stylebox(p_bg, Color(0, 0, 0, 0), p_radius, 0, 0);
+	Ref<StyleBoxFlat> style = _agent_stylebox(p_bg, kTransparent, p_radius, 0, 0);
 	return style;
 }
 
@@ -1071,7 +1073,7 @@ Button *_make_agent_menu_button(const Size2 &p_min_size, const Color &p_normal,
 	row->add_theme_style_override("normal", _agent_menu_row_style(p_normal));
 	row->add_theme_style_override("hover", _agent_menu_row_style(p_hover));
 	row->add_theme_style_override("pressed", _agent_menu_row_style(p_pressed));
-	row->add_theme_style_override("focus", _agent_menu_row_style(Color(0, 0, 0, 0)));
+	row->add_theme_style_override("focus", _agent_menu_row_style(kTransparent));
 	return row;
 }
 
@@ -1100,8 +1102,8 @@ HBoxContainer *_make_workbench_row_line(Button *p_row) {
 }
 
 Button *_make_agent_menu_row(const String &p_title, const String &p_value, bool p_chevron, Label **r_value) {
-	Button *row = _make_agent_menu_button(Size2(0, 40), Color(0, 0, 0, 0),
-			Color(1, 1, 1, 0.055f), Color(1, 1, 1, 0.09f));
+	Button *row = _make_agent_menu_button(Size2(0, 40), kTransparent,
+			kWashA055, kWashA09);
 	HBoxContainer *line = _make_agent_menu_row_line(row);
 
 	Label *title = memnew(Label);
@@ -1145,10 +1147,10 @@ Button *_make_agent_menu_model_row(const String &p_name, bool p_selected) {
 	row->set_tooltip_text(p_name);
 	// DSH's option row carries no selected fill: selection is signalled by the
 	// 18px check on the right, and only the pointer paints a background.
-	row->add_theme_style_override("normal", _agent_menu_row_style(Color(0, 0, 0, 0)));
-	row->add_theme_style_override("hover", _agent_menu_row_style(Color(1, 1, 1, 0.065f)));
-	row->add_theme_style_override("pressed", _agent_menu_row_style(Color(1, 1, 1, 0.10f)));
-	row->add_theme_style_override("focus", _agent_menu_row_style(Color(0, 0, 0, 0)));
+	row->add_theme_style_override("normal", _agent_menu_row_style(kTransparent));
+	row->add_theme_style_override("hover", _agent_menu_row_style(kWashA065));
+	row->add_theme_style_override("pressed", _agent_menu_row_style(kWashA10));
+	row->add_theme_style_override("focus", _agent_menu_row_style(kTransparent));
 
 	MarginContainer *pad = memnew(MarginContainer);
 	pad->set_anchors_and_offsets_preset(Control::PRESET_FULL_RECT);
@@ -1405,27 +1407,27 @@ Ref<Theme> _make_agent_theme(const String &p_style_id) {
 
 	theme->set_color("font_color", "Label", kAgentText);
 	theme->set_font_size("font_size", "Label", 15);
-	theme->set_color("font_shadow_color", "Label", Color(0, 0, 0, 0));
+	theme->set_color("font_shadow_color", "Label", kTransparent);
 
 	Ref<StyleBoxFlat> button_normal = _agent_stylebox(kAgentPanel2, kAgentBorder, 6, 8, 1);
 	Ref<StyleBoxFlat> button_hover = _agent_stylebox(Color(0.176f, 0.188f, 0.208f),
 			Color(kAgentAccent.r, kAgentAccent.g, kAgentAccent.b, 0.55f), 6, 8, 1);
-	Ref<StyleBoxFlat> button_pressed = _agent_stylebox(Color(0.137f, 0.147f, 0.164f), kAgentAccent, 6, 8, 1);
+	Ref<StyleBoxFlat> button_pressed = _agent_stylebox(kPanelRaised, kAgentAccent, 6, 8, 1);
 	Ref<StyleBoxFlat> button_disabled = _agent_stylebox(Color(0.111f, 0.118f, 0.129f), Color(0.145f, 0.153f, 0.169f), 6, 8, 1);
-	Ref<StyleBoxFlat> button_focus = _agent_stylebox(Color(0, 0, 0, 0), kAgentAccent, 6, 8, 1);
+	Ref<StyleBoxFlat> button_focus = _agent_stylebox(kTransparent, kAgentAccent, 6, 8, 1);
 	theme->set_stylebox("normal", "Button", button_normal);
 	theme->set_stylebox("hover", "Button", button_hover);
 	theme->set_stylebox("pressed", "Button", button_pressed);
 	theme->set_stylebox("disabled", "Button", button_disabled);
 	theme->set_stylebox("focus", "Button", button_focus);
 	theme->set_color("font_color", "Button", kAgentText);
-	theme->set_color("font_hover_color", "Button", Color(1, 1, 1));
-	theme->set_color("font_pressed_color", "Button", Color(1, 1, 1));
+	theme->set_color("font_hover_color", "Button", kWhite);
+	theme->set_color("font_pressed_color", "Button", kWhite);
 	theme->set_color("font_disabled_color", "Button", kAgentMuted);
 	theme->set_font_size("font_size", "Button", 15);
 
 	Ref<StyleBoxFlat> input_normal = _agent_stylebox(kAgentPanel2, kAgentBorder, 6, 9, 1);
-	Ref<StyleBoxFlat> input_focus = _agent_stylebox(Color(0.137f, 0.147f, 0.164f),
+	Ref<StyleBoxFlat> input_focus = _agent_stylebox(kPanelRaised,
 			Color(kAgentAccent.r, kAgentAccent.g, kAgentAccent.b, 0.7f), 6, 9, 1);
 	theme->set_stylebox("normal", "LineEdit", input_normal);
 	theme->set_stylebox("focus", "LineEdit", input_focus);
@@ -1453,13 +1455,13 @@ Ref<Theme> _make_agent_theme(const String &p_style_id) {
 	Ref<StyleBoxFlat> tab_selected = _agent_stylebox(kAgentPanel2, kAgentBorder, 6, 8, 1);
 	tab_selected->set_border_width(SIDE_BOTTOM, 2);
 	tab_selected->set_border_color(kAgentAccent);
-	Ref<StyleBoxFlat> tab_unselected = _agent_stylebox(Color(0, 0, 0, 0), Color(0, 0, 0, 0), 6, 8, 0);
-	Ref<StyleBoxFlat> tab_hovered = _agent_stylebox(Color(0.137f, 0.147f, 0.164f), kAgentBorder, 6, 8, 1);
+	Ref<StyleBoxFlat> tab_unselected = _agent_stylebox(kTransparent, kTransparent, 6, 8, 0);
+	Ref<StyleBoxFlat> tab_hovered = _agent_stylebox(kPanelRaised, kAgentBorder, 6, 8, 1);
 	theme->set_stylebox("tab_selected", "TabContainer", tab_selected);
 	theme->set_stylebox("tab_unselected", "TabContainer", tab_unselected);
 	theme->set_stylebox("tab_hovered", "TabContainer", tab_hovered);
-	theme->set_stylebox("tabbar_background", "TabContainer", _agent_stylebox(Color(0, 0, 0, 0), Color(0, 0, 0, 0), 0, 0, 0));
-	theme->set_color("font_selected_color", "TabContainer", Color(1, 1, 1));
+	theme->set_stylebox("tabbar_background", "TabContainer", _agent_stylebox(kTransparent, kTransparent, 0, 0, 0));
+	theme->set_color("font_selected_color", "TabContainer", kWhite);
 	theme->set_color("font_unselected_color", "TabContainer", kAgentMuted);
 	theme->set_color("font_hovered_color", "TabContainer", kAgentText);
 	theme->set_font_size("font_size", "TabContainer", 15);
@@ -1469,7 +1471,7 @@ Ref<Theme> _make_agent_theme(const String &p_style_id) {
 	theme->set_stylebox("selected_focus", "ItemList", _agent_stylebox(kAgentPanel2, kAgentAccent, 6, 6, 1));
 	theme->set_stylebox("hovered", "ItemList", _agent_stylebox(Color(0.164f, 0.176f, 0.196f), kAgentBorder, 6, 6, 1));
 	theme->set_color("font_color", "ItemList", kAgentText);
-	theme->set_color("font_selected_color", "ItemList", Color(1, 1, 1));
+	theme->set_color("font_selected_color", "ItemList", kWhite);
 	theme->set_font_size("font_size", "ItemList", 15);
 
 	theme->set_color("default_color", "RichTextLabel", kAgentText);
@@ -1493,8 +1495,8 @@ Ref<Theme> _make_agent_theme(const String &p_style_id) {
 		const EditorAtmosphere::Palette palette = EditorAtmosphere::get_palette(style_id);
 		theme->set_color("caret_color", "LineEdit", palette.accent);
 		theme->set_color("caret_color", "TextEdit", palette.accent);
-		theme->set_color("font_selected_color", "ItemList", Color(1, 1, 1));
-		theme->set_color("font_selected_color", "TabContainer", Color(1, 1, 1));
+		theme->set_color("font_selected_color", "ItemList", kWhite);
+		theme->set_color("font_selected_color", "TabContainer", kWhite);
 	}
 	return theme;
 }

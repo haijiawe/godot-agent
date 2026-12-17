@@ -1,6 +1,7 @@
 #include "ui/agent_dock.h"
 #include "ui/ui_names.h"
 #include "ui/ui_detail.h"
+#include "ui/ui_tokens.h"
 #include "ui/agent_composer_input.h"
 #include "ui/agent_dock_resize_handle.h"
 #include "ui/agent_atmosphere_control.h"
@@ -91,6 +92,7 @@
 namespace agent {
 
 using namespace ui_names;
+using namespace ui_tokens;
 using namespace ui_detail;
 
 
@@ -313,7 +315,7 @@ void AgentDock::_rebuild_chat_model_menu() {
 				blocked->set_text(String(route.get("reason", TTR("This provider is not routable."))));
 				blocked->set_autowrap_mode(TextServer::AUTOWRAP_WORD_SMART);
 				blocked->add_theme_font_size_override("font_size", 12);
-				blocked->add_theme_color_override("font_color", Color(1.0f, 0.72f, 0.45f));
+				blocked->add_theme_color_override("font_color", kWarnAmberLight);
 				chat_model_group_list->add_child(blocked);
 			}
 			last_provider = item_provider;
@@ -518,8 +520,8 @@ void AgentDock::_rebuild_chat_model_effort_menu() {
 		const String effort = String(chat_reasoning_select->get_item_metadata(i)).strip_edges();
 		const bool selected = effort == current;
 		Button *row = _make_agent_menu_button(Size2(0, 32),
-				selected ? Color(1, 1, 1, 0.04f) : Color(0, 0, 0, 0),
-				Color(1, 1, 1, 0.065f), Color(1, 1, 1, 0.10f));
+				selected ? kWashA04 : kTransparent,
+				kWashA065, kWashA10);
 		row->set_name("ChatEffortMenuItem" + itos(i));
 		HBoxContainer *line = _make_agent_menu_row_line(row);
 
@@ -539,7 +541,7 @@ void AgentDock::_rebuild_chat_model_effort_menu() {
 		check->set_vertical_alignment(VERTICAL_ALIGNMENT_CENTER);
 		check->set_mouse_filter(Control::MOUSE_FILTER_IGNORE);
 		check->add_theme_font_size_override("font_size", 14);
-		check->add_theme_color_override("font_color", Color(0.55f, 0.76f, 1.0f));
+		check->add_theme_color_override("font_color", kInfoBlueSoft);
 		line->add_child(check);
 
 		row->connect("pressed", callable_mp(this, &AgentDock::_on_chat_reasoning_selected).bind(i));
@@ -733,7 +735,7 @@ void AgentDock::_rebuild_chat_jobs_rows() {
 		dot->add_theme_font_size_override("font_size", 12);
 		dot->add_theme_color_override("font_color",
 				String(item.get("group", "running")) == "queued"
-						? Color(0.52f, 0.72f, 1.0f)
+						? kInfoBlue
 						: Color(0.42f, 0.86f, 0.62f));
 		dot->set_mouse_filter(Control::MOUSE_FILTER_IGNORE);
 		line->add_child(dot);
@@ -1073,8 +1075,8 @@ void AgentDock::_apply_chat_reference_selection() {
 		}
 		const bool selected = i == chat_reference_selected;
 		Ref<StyleBoxFlat> style = _agent_stylebox(
-				selected ? Color(0.14f, 0.22f, 0.34f, 0.72f) : Color(0, 0, 0, 0),
-				selected ? Color(0.42f, 0.62f, 0.9f, 0.5f) : Color(0, 0, 0, 0),
+				selected ? Color(0.14f, 0.22f, 0.34f, 0.72f) : kTransparent,
+				selected ? Color(0.42f, 0.62f, 0.9f, 0.5f) : kTransparent,
 				8, 7, selected ? 1 : 0);
 		row->add_theme_style_override("panel", style);
 	}
@@ -1284,8 +1286,8 @@ void AgentDock::_apply_chat_command_selection() {
 		}
 		const bool selected = i == chat_command_selected;
 		Ref<StyleBoxFlat> style = _agent_stylebox(
-				selected ? Color(0.14f, 0.22f, 0.34f, 0.72f) : Color(0, 0, 0, 0),
-				selected ? Color(0.42f, 0.62f, 0.9f, 0.5f) : Color(0, 0, 0, 0),
+				selected ? Color(0.14f, 0.22f, 0.34f, 0.72f) : kTransparent,
+				selected ? Color(0.42f, 0.62f, 0.9f, 0.5f) : kTransparent,
 				8, 7, selected ? 1 : 0);
 		row->add_theme_style_override("normal", style);
 		row->add_theme_style_override("hover", style);
