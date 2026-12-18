@@ -310,6 +310,76 @@ class AgentDock : public EditorDock {
 	RichTextLabel *context_view = nullptr;
 	PopupPanel *preference_popup = nullptr;
 
+	// SHIFT ("值班台") front-end. These widgets render the live AgentHost state
+	// in the approved layout. The legacy chat widgets stay in the tree (hidden)
+	// so existing automation contracts keep resolving while SHIFT owns the
+	// visible surface.
+	PanelContainer *shift_header_avatar = nullptr;
+	PanelContainer *shift_header_status_pill = nullptr;
+	Label *shift_header_status_label = nullptr;
+	PanelContainer *shift_header_tab = nullptr;
+	Button *shift_subagents_button = nullptr;
+	Label *shift_subagents_count_label = nullptr;
+	PanelContainer *shift_thread_bar = nullptr;
+	Button *shift_back_button = nullptr;
+	PanelContainer *shift_thread_avatar = nullptr;
+	Label *shift_thread_avatar_label = nullptr;
+	Label *shift_thread_title = nullptr;
+	Label *shift_thread_subtitle = nullptr;
+	PanelContainer *shift_thread_status_pill = nullptr;
+	Label *shift_thread_status_label = nullptr;
+	ScrollContainer *shift_feed_scroll = nullptr;
+	VBoxContainer *shift_feed = nullptr;
+	Control *shift_sub_popup = nullptr;
+	ColorRect *shift_sub_scrim = nullptr;
+	PanelContainer *shift_sub_panel = nullptr;
+	Label *shift_sub_count_label = nullptr;
+	Label *shift_sub_summary_label = nullptr;
+	VBoxContainer *shift_sub_rows = nullptr;
+	PanelContainer *shift_task_panel = nullptr;
+	Button *shift_task_toggle = nullptr;
+	Label *shift_task_title = nullptr;
+	Label *shift_task_summary = nullptr;
+	Label *shift_task_current = nullptr;
+	Label *shift_task_toggle_label = nullptr;
+	ScrollContainer *shift_task_scroll = nullptr;
+	VBoxContainer *shift_task_rows = nullptr;
+	Label *shift_approval_tag = nullptr;
+	Label *shift_approval_meta = nullptr;
+	Label *shift_approval_countdown = nullptr;
+	String shift_view_key;
+	bool shift_tasks_open = true;
+	bool shift_sub_popup_open = false;
+	String shift_last_signature;
+	double shift_approval_deadline = 0.0;
+	String shift_approval_signature;
+	String shift_recent_error;
+	Button *shift_at_chip = nullptr;
+	Button *shift_auto_chip = nullptr;
+	Button *shift_readonly_chip = nullptr;
+	Button *shift_perm_chip = nullptr;
+	PanelContainer *shift_perm_panel = nullptr;
+	ColorRect *shift_perm_scrim = nullptr;
+	CanvasLayer *shift_perm_layer = nullptr;
+	Vector<Button *> shift_perm_rows;
+	bool shift_perm_open = false;
+	String shift_tier_cache;
+	String shift_tier_before_readonly;
+	String shift_permission_error;
+	Dictionary shift_expanded_tools;
+	double shift_feed_pending_scroll = -2.0;
+	int shift_feed_scroll_frames = 0;
+	int shift_tasks_auto_mode = -1;
+	Button *shift_approval_toggle = nullptr;
+	ScrollContainer *shift_approval_detail_scroll = nullptr;
+	RichTextLabel *shift_approval_detail = nullptr;
+	bool shift_approval_expanded = false;
+	String shift_approval_detail_sig;
+	String shift_rendered_view_key;
+	Array shift_entries_cache;
+	Array shift_cards_cache;
+	Dictionary shift_state_cache;
+
 	Label *approval_label = nullptr;
 	Button *approval_approve = nullptr;
 	Button *approval_reject = nullptr;
@@ -564,6 +634,7 @@ private:
 	void _on_team_scrim_input(const Ref<InputEvent> &p_event);
 	void _on_dock_resize_handle_input(const Ref<InputEvent> &p_event);
 	void _update_dock_resize_handle_rect();
+	int _preferred_dock_width() const;
 	void _apply_dock_width(float p_width, bool p_persist = true);
 	void _restore_dock_width();
 	void _ensure_region_labels_overlay();
@@ -837,6 +908,36 @@ private:
 	void _toggle_chat_raw();
 		void _render_diff(const Dictionary &p_data, const String &p_message, bool p_ok);
 	void _set_diff_buttons_enabled(bool p_pending);
+
+void _build_shift_ui();
+	void _render_shift(AgentHost *p_host, const Dictionary &p_state, const Array &p_cards);
+	void _shift_fit_button_overlays();
+	void _shift_fit_model_chip();
+	void _layout_shift_overlays();
+	void _tick_shift_ui(uint64_t p_now_ms);
+	void _on_shift_subagents_pressed();
+	void _on_shift_sub_scrim_input(const Ref<InputEvent> &p_event);
+	void _on_shift_sub_popup_close();
+	void _open_shift_thread(const String &p_key);
+	void _on_shift_back_pressed();
+	void _on_shift_task_toggle();
+	void _on_shift_task_row_input(const Ref<InputEvent> &p_event, const String &p_key);
+	void _on_shift_thread_input(const Ref<InputEvent> &p_event, const String &p_key);
+	void _on_shift_starter_pressed(const String &p_text);
+	void _on_shift_at_chip_pressed();
+	void _on_shift_auto_chip_pressed();
+	void _on_shift_readonly_chip_pressed();
+	void _on_shift_permission_chip_pressed();
+	void _on_shift_permission_scrim_input(const Ref<InputEvent> &p_event);
+	void _on_shift_permission_pick(const String &p_tier);
+	void _open_shift_permission_popup();
+	void _close_shift_permission_popup();
+	void _refresh_shift_permission_popup();
+	void _apply_shift_permission_tier(const String &p_tier);
+	void _refresh_shift_permission_chips(const String &p_tier);
+	void _on_shift_approval_toggle_pressed();
+	void _on_shift_tool_toggled(const String &p_key);
+	void _on_shift_queued_cancel(int p_index);
 
 protected:
 	static void _bind_methods();

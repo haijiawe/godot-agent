@@ -6581,6 +6581,7 @@ void EditorNode::_save_editor_layout() {
 	_save_window_settings_to_config(config, "EditorWindow");
 	editor_data.get_plugin_window_layout(config);
 
+	config->set_value("shift", "shift_native_v2", true);
 	config->save(EditorPaths::get_singleton()->get_project_settings_dir().path_join("editor_layout.cfg"));
 }
 
@@ -6625,12 +6626,25 @@ void EditorNode::_load_editor_layout() {
 			_layout_menu_option(LAYOUT_DEFAULT);
 		} else {
 			ep.step(TTR("Loading docks..."), 1, true);
-			// Initialize some default values.
+			// Initialize some default values. New projects use the SHIFT native
+			// layout: left 2x2 editor slots, right full-height Agent column.
 			bottom_panel->load_layout_from_config(default_layout, EDITOR_NODE_CONFIG_SECTION);
+			callable_mp(this, &EditorNode::_apply_shift_layout_widths).call_deferred();
 		}
 	} else {
 		ep.step(TTR("Loading docks..."), 1, true);
-		editor_dock_manager->load_docks_from_config(config, "docks", true);
+		// One-time migration to the native SHIFT layout (left 2x2 slots + right
+		// Agent column) for projects whose layout was saved by an older build.
+		const String shift_layout_key = "shift_native_v2";
+		if (!bool(config->get_value("shift", shift_layout_key, false))) {
+			editor_dock_manager->load_docks_from_config(shift_layout, "docks", true);
+			editor_dock_manager->save_docks_to_config(config, "docks");
+			config->set_value("shift", shift_layout_key, true);
+			config->save(EditorPaths::get_singleton()->get_project_settings_dir().path_join("editor_layout.cfg"));
+			callable_mp(this, &EditorNode::_apply_shift_layout_widths).call_deferred();
+		} else {
+			editor_dock_manager->load_docks_from_config(config, "docks", true);
+		}
 
 		ep.step(TTR("Reopening scenes..."), 2, true);
 		_load_open_scenes_from_config(config);
@@ -6912,6 +6926,11 @@ void EditorNode::_update_layouts_menu() {
 	overridden_default_layout = false;
 
 	editor_layouts->reset_size();
+	editor_layouts->add_item(String::utf8("SHIFT 新布局"), LAYOUT_SHIFT_NEW);
+	editor_layouts->set_item_auto_translate_mode(-1, AUTO_TRANSLATE_MODE_DISABLED);
+	editor_layouts->add_item(String::utf8("Godot 原版"), LAYOUT_GODOT_STOCK);
+	editor_layouts->set_item_auto_translate_mode(-1, AUTO_TRANSLATE_MODE_DISABLED);
+	editor_layouts->add_separator();
 	editor_layouts->add_shortcut(ED_SHORTCUT("layout/save", TTRC("Save Layout...")), LAYOUT_SAVE);
 	editor_layouts->add_shortcut(ED_SHORTCUT("layout/delete", TTRC("Delete Layout...")), LAYOUT_DELETE);
 	editor_layouts->add_separator();
@@ -6968,6 +6987,14 @@ void EditorNode::_layout_menu_option(int p_id) {
 			_save_editor_layout();
 		} break;
 
+		case LAYOUT_SHIFT_NEW: {
+			_apply_shift_layout_preset(true);
+		} break;
+
+		case LAYOUT_GODOT_STOCK: {
+			_apply_godot_stock_layout();
+		} break;
+
 		default: {
 			Ref<ConfigFile> config;
 			config.instantiate();
@@ -6978,6 +7005,102 @@ void EditorNode::_layout_menu_option(int p_id) {
 			}
 		}
 	}
+}
+
+EditorDock *editor_node_find_agent_dock() {
+	EditorDockManager *manager = EditorDockManager::get_singleton();
+	if (manager == nullptr) {
+		return nullptr;
+	}
+	for (EditorDock *dock : manager->get_docks()) {
+		if (dock != nullptr && dock->get_name() == "Agent") {
+			return dock;
+		}
+	}
+	return nullptr;
+}
+
+void EditorNode::_apply_shift_layout_widths() {
+	if (main_hsplit == nullptr) {
+		return;
+	}
+	if (main_hsplit->get_size().x < 100.0f) {
+		callable_mp(this, &EditorNode::_apply_shift_layout_widths).call_deferred();
+		return;
+	}
+	float vw = main_hsplit->get_size().x;
+	const int target_left_l = CLAMP(int(Math::round(vw * 0.115f)), 190, 260);
+	const int target_left_r = CLAMP(int(Math::round(vw * 0.125f)), 210, 280);
+	const int target_agent = CLAMP(int(Math::round(vw * 0.24f)), 400, 560);
+
+	PackedInt32Array offsets = main_hsplit->get_split_offsets();
+	if (offsets.size() >= 3) {
+		Control *c0 = Object::cast_to<Control>(main_hsplit->get_child(0));
+		Control *c1 = Object::cast_to<Control>(main_hsplit->get_child(1));
+		Control *c3 = Object::cast_to<Control>(main_hsplit->get_child(3));
+		if (c0 != nullptr && c1 != nullptr && c3 != nullptr) {
+			const int w0 = int(Math::round(c0->get_size().x));
+			const int w1 = int(Math::round(c1->get_size().x));
+			const int w3 = int(Math::round(c3->get_size().x));
+			const int delta0 = target_left_l - w0;
+			const int delta1 = delta0 + (target_left_r - w1);
+			int chrome = 0;
+			if (EditorDock *agent_dock = editor_node_find_agent_dock()) {
+				if (Control *slot_control = Object::cast_to<Control>(agent_dock->get_parent())) {
+					chrome = MAX(0, int(Math::round(slot_control->get_size().x - agent_dock->get_size().x)));
+				}
+			}
+			offsets.write[0] += delta0;
+			offsets.write[1] += delta1;
+			offsets.write[offsets.size() - 1] += w3 - (target_agent + chrome);
+			main_hsplit->set_split_offsets(offsets);
+		}
+	}
+	// Balance the two left columns 50/50 vertically.
+	for (DockSplitContainer *vsplit : { left_l_vsplit, left_r_vsplit }) {
+		if (vsplit == nullptr) {
+			continue;
+		}
+		PackedInt32Array voffsets = vsplit->get_split_offsets();
+		if (voffsets.size() == 1) {
+			Control *top = Object::cast_to<Control>(vsplit->get_child(0));
+			if (top != nullptr && vsplit->get_size().y > 100.0f) {
+				const int target_top = int(Math::round(vsplit->get_size().y * 0.5f));
+				voffsets.write[0] += target_top - int(Math::round(top->get_size().y));
+				vsplit->set_split_offsets(voffsets);
+			}
+		}
+	}
+	if (load_editor_layout_done) {
+		save_editor_layout_delayed();
+	}
+}
+
+void EditorNode::_apply_shift_layout_preset(bool p_apply_widths) {
+	if (shift_layout.is_null()) {
+		return;
+	}
+	editor_dock_manager->load_docks_from_config(shift_layout, "docks");
+	if (EditorDock *agent_dock = editor_node_find_agent_dock()) {
+		editor_dock_manager->open_dock(agent_dock, true);
+	}
+	if (p_apply_widths) {
+		callable_mp(this, &EditorNode::_apply_shift_layout_widths).call_deferred();
+	}
+	save_editor_layout_delayed();
+}
+
+void EditorNode::_apply_godot_stock_layout() {
+	if (default_layout.is_null()) {
+		return;
+	}
+	editor_dock_manager->load_docks_from_config(default_layout, "docks");
+	// Stock preset leaves the Inspector on the right; hide the Agent dock so the
+	// original Godot layout stays visible without extra tabs.
+	if (EditorDock *agent_dock = editor_node_find_agent_dock()) {
+		editor_dock_manager->close_dock(agent_dock);
+	}
+	save_editor_layout_delayed();
 }
 
 void EditorNode::_proceed_closing_scene_tabs() {
@@ -9975,28 +10098,38 @@ EditorNode::EditorNode() {
 
 	// Define the default layout after everything is initialized.
 
+	// Builtin layout presets:
+	// - default_layout: stock Godot docking (left Scene/FileSystem, right Inspector).
+	// - shift_layout: SHIFT new layout (left 2x2 editor panels, right full-height Agent).
 	default_layout.instantiate();
+	shift_layout.instantiate();
 	const String docks_section = "docks";
-	{
-		const String scene_key = SceneTreeDock::get_singleton()->get_effective_layout_key();
-		const String import_key = ImportDock::get_singleton()->get_effective_layout_key();
-		default_layout->set_value(docks_section, DockTabContainer::get_config_key(EditorDock::DOCK_SLOT_LEFT_UR), vformat("%s,%s", scene_key, import_key));
-		default_layout->set_value(docks_section, DockTabContainer::get_config_key(EditorDock::DOCK_SLOT_LEFT_UR) + "_selected_tab_idx", 0);
+	const String scene_key = SceneTreeDock::get_singleton()->get_effective_layout_key();
+	const String import_key = ImportDock::get_singleton()->get_effective_layout_key();
+	const String filesystem_key = filesystem_dock->get_effective_layout_key();
+	const String history_key = history_dock->get_effective_layout_key();
+	const String inspector_key = InspectorDock::get_singleton()->get_effective_layout_key();
+	const String signals_key = SignalsDock::get_singleton()->get_effective_layout_key();
+	const String groups_key = GroupsDock::get_singleton()->get_effective_layout_key();
+	String agent_key;
+	for (const EditorDock *dock : editor_dock_manager->get_docks()) {
+		if (dock->get_name() == "Agent") {
+			agent_key = dock->get_effective_layout_key();
+			break;
+		}
 	}
-	{
-		const String filesystem_key = filesystem_dock->get_effective_layout_key();
-		const String history_key = history_dock->get_effective_layout_key();
-		default_layout->set_value(docks_section, DockTabContainer::get_config_key(EditorDock::DOCK_SLOT_LEFT_BR), vformat("%s,%s", filesystem_key, history_key));
-		default_layout->set_value(docks_section, DockTabContainer::get_config_key(EditorDock::DOCK_SLOT_LEFT_BR) + "_selected_tab_idx", 0);
+	if (agent_key.is_empty()) {
+		agent_key = TTR("Agent");
 	}
+
+	// Stock Godot layout.
 	{
-		const String inspector_key = InspectorDock::get_singleton()->get_effective_layout_key();
-		const String signals_key = SignalsDock::get_singleton()->get_effective_layout_key();
-		const String groups_key = GroupsDock::get_singleton()->get_effective_layout_key();
-		default_layout->set_value(docks_section, DockTabContainer::get_config_key(EditorDock::DOCK_SLOT_RIGHT_UL), vformat("%s,%s,%s", inspector_key, signals_key, groups_key));
-		default_layout->set_value(docks_section, DockTabContainer::get_config_key(EditorDock::DOCK_SLOT_RIGHT_UL) + "_selected_tab_idx", 0);
-	}
-	{
+		default_layout->set_value(docks_section, "dock_3", vformat("%s,%s", scene_key, import_key));
+		default_layout->set_value(docks_section, "dock_3_selected_tab_idx", 0);
+		default_layout->set_value(docks_section, "dock_4", vformat("%s,%s", filesystem_key, history_key));
+		default_layout->set_value(docks_section, "dock_4_selected_tab_idx", 0);
+		default_layout->set_value(docks_section, "dock_5", vformat("%s,%s,%s", inspector_key, signals_key, groups_key));
+		default_layout->set_value(docks_section, "dock_5_selected_tab_idx", 0);
 		const String _2d_key = CanvasItemEditor::get_singleton()->get_effective_layout_key();
 		const String _3d_key = Node3DEditor::get_singleton()->get_effective_layout_key();
 		const String script_key = ScriptEditor::get_singleton()->get_effective_layout_key();
@@ -10008,15 +10141,50 @@ EditorNode::EditorNode() {
 		if (AssetLibraryEditorPlugin::get_library()) {
 			asset_lib_key = AssetLibraryEditorPlugin::get_library()->get_effective_layout_key();
 		}
-		default_layout->set_value(docks_section, DockTabContainer::get_config_key(EditorDock::DOCK_SLOT_MAIN_SCREEN), vformat("%s,%s,%s,%s,%s", _2d_key, _3d_key, script_key, game_key, asset_lib_key));
+		default_layout->set_value(docks_section, "dock_12", vformat("%s,%s,%s,%s,%s", _2d_key, _3d_key, script_key, game_key, asset_lib_key));
+		int hsplits[] = { 0, dock_hsize, -dock_hsize, 0 };
+		for (int i = 0; i < (int)std_size(hsplits); i++) {
+			default_layout->set_value(docks_section, "dock_hsplit_" + itos(i + 1), hsplits[i]);
+		}
+		for (int i = 0; i < editor_dock_manager->get_vsplit_count(); i++) {
+			default_layout->set_value(docks_section, "dock_split_" + itos(i + 1), 0);
+		}
 	}
 
-	int hsplits[] = { 0, dock_hsize, -dock_hsize, 0 };
-	for (int i = 0; i < (int)std_size(hsplits); i++) {
-		default_layout->set_value(docks_section, "dock_hsplit_" + itos(i + 1), hsplits[i]);
-	}
-	for (int i = 0; i < editor_dock_manager->get_vsplit_count(); i++) {
-		default_layout->set_value(docks_section, "dock_split_" + itos(i + 1), 0);
+	// SHIFT new layout: four editor slots on the left (2x2), Agent on the right.
+	{
+		shift_layout->set_value(docks_section, "dock_1", vformat("%s,%s", scene_key, import_key));
+		shift_layout->set_value(docks_section, "dock_1_selected_tab_idx", 0);
+		shift_layout->set_value(docks_section, "dock_2", vformat("%s,%s", filesystem_key, history_key));
+		shift_layout->set_value(docks_section, "dock_2_selected_tab_idx", 0);
+		shift_layout->set_value(docks_section, "dock_3", inspector_key);
+		shift_layout->set_value(docks_section, "dock_3_selected_tab_idx", 0);
+		shift_layout->set_value(docks_section, "dock_4", vformat("%s,%s", signals_key, groups_key));
+		shift_layout->set_value(docks_section, "dock_4_selected_tab_idx", 0);
+		shift_layout->set_value(docks_section, "dock_5", agent_key);
+		shift_layout->set_value(docks_section, "dock_5_selected_tab_idx", 0);
+		const String _2d_key = CanvasItemEditor::get_singleton()->get_effective_layout_key();
+		const String _3d_key = Node3DEditor::get_singleton()->get_effective_layout_key();
+		const String script_key = ScriptEditor::get_singleton()->get_effective_layout_key();
+		String game_key;
+		if (GameView::get_dock()) {
+			game_key = GameView::get_dock()->get_effective_layout_key();
+		}
+		String asset_lib_key;
+		if (AssetLibraryEditorPlugin::get_library()) {
+			asset_lib_key = AssetLibraryEditorPlugin::get_library()->get_effective_layout_key();
+		}
+		shift_layout->set_value(docks_section, "dock_12", vformat("%s,%s,%s,%s,%s", _2d_key, _3d_key, script_key, game_key, asset_lib_key));
+		// Widths are applied proportionally by _apply_shift_layout_widths().
+		int hsplits[] = { 0, dock_hsize, -dock_hsize, 0 };
+		for (int i = 0; i < (int)std_size(hsplits); i++) {
+			shift_layout->set_value(docks_section, "dock_hsplit_" + itos(i + 1), hsplits[i]);
+		}
+		for (int i = 0; i < editor_dock_manager->get_vsplit_count(); i++) {
+			shift_layout->set_value(docks_section, "dock_split_" + itos(i + 1), 0);
+		}
+		shift_layout->set_value(docks_section, "dock_closed", Array());
+		shift_layout->set_value(docks_section, "dock_floating", Dictionary());
 	}
 
 	{
@@ -10029,6 +10197,7 @@ EditorNode::EditorNode() {
 		offsets[audio_key] = -450;
 		offsets[shader_key] = -348;
 		default_layout->set_value(EDITOR_NODE_CONFIG_SECTION, "bottom_panel_offsets", offsets);
+		shift_layout->set_value(EDITOR_NODE_CONFIG_SECTION, "bottom_panel_offsets", offsets);
 	}
 
 	_update_layouts_menu();

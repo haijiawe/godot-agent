@@ -206,6 +206,8 @@ public:
 		LAYOUT_SAVE,
 		LAYOUT_DELETE,
 		LAYOUT_DEFAULT,
+		LAYOUT_SHIFT_NEW,
+		LAYOUT_GODOT_STOCK,
 
 		// Help menu.
 		HELP_SEARCH,
@@ -407,6 +409,7 @@ private:
 
 	bool overridden_default_layout = false;
 	Ref<ConfigFile> default_layout;
+	Ref<ConfigFile> shift_layout;
 	PopupMenu *editor_layouts = nullptr;
 	EditorLayoutsDialog *layout_dialog = nullptr;
 
@@ -700,6 +703,9 @@ private:
 
 	void _update_layouts_menu();
 	void _layout_menu_option(int p_id);
+	void _apply_shift_layout_widths();
+	void _apply_shift_layout_preset(bool p_apply_widths);
+	void _apply_godot_stock_layout();
 
 	void _update_addon_config();
 

@@ -1196,6 +1196,9 @@ Button *_make_agent_menu_row(const String &p_title, const String &p_value, bool 
 
 	Label *value = memnew(Label);
 	value->set_text(p_value);
+	// Values are raw provider data (model ids, reasoning effort tokens), so they
+	// must never be run through the editor translation tables.
+	value->set_auto_translate_mode(Node::AUTO_TRANSLATE_MODE_DISABLED);
 	value->set_h_size_flags(Control::SIZE_EXPAND_FILL);
 	value->set_horizontal_alignment(HORIZONTAL_ALIGNMENT_RIGHT);
 	value->set_clip_text(true);
@@ -1333,29 +1336,15 @@ PanelContainer *_make_artifact_badge(const String &p_path) {
 }
 
 String _reasoning_label(const String &p_effort) {
+	// Efforts come straight from the provider catalog, so the label is the
+	// upstream token itself (first letter capitalised) instead of a translation:
+	// "high" stays the level the provider named, not a localised word.
 	const String effort = p_effort.strip_edges().to_lower();
-	if (effort == "minimal") {
-		return TTR("Minimal");
+	if (effort.is_empty() || effort == "auto" || effort == "default") {
+		return "Default";
 	}
-	if (effort == "low") {
-		return TTR("Low");
-	}
-	if (effort == "medium") {
-		return TTR("Medium");
-	}
-	if (effort == "high") {
-		return TTR("High");
-	}
-	if (effort == "xhigh") {
-		return TTR("Extra high");
-	}
-	if (effort == "max") {
-		return TTR("Max");
-	}
-	if (effort == "none" || effort == "off" || effort == "disabled") {
-		return TTR("Off");
-	}
-	return TTR("Default");
+	const String head = effort.substr(0, 1).to_upper();
+	return head + effort.substr(1, effort.length() - 1);
 }
 
 // Shared by the inline stage and the floating theater so effect pills keep the

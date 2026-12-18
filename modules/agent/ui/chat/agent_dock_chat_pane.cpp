@@ -543,21 +543,16 @@ void AgentDock::_render_chat(AgentHost *p_host, const Dictionary *p_state, const
 	}
 	const bool has_approval = !approval.is_empty();
 	if (approval_row != nullptr) {
-		approval_row->set_visible(false);
+		// SHIFT places the live approval row inside ShiftApprovalInner; only the
+		// legacy (non-SHIFT) surface hides the row in favour of the flow card.
+		approval_row->set_visible(shift_feed != nullptr);
 	}
 	if (approval_card != nullptr) {
-		// G220: the legacy pinned card is kept as a node contract only. The
-		// transcript card below carries the same decision.
-		approval_card->set_visible(false);
+		// SHIFT keeps the pinned approval bar above the composer.
+		approval_card->set_visible(has_approval && !chat_raw_visible);
 	}
 	if (flow_approval_card != nullptr) {
-		flow_approval_card->set_visible(has_approval && !chat_raw_visible);
-		if (has_approval && !chat_raw_visible && chat_body_scroll != nullptr) {
-			// The execution stage sits above the transcript, so a new approval can
-			// be below the fold. Scroll it into view instead of making the user hunt
-			// for the buttons.
-			chat_body_scroll->call_deferred("ensure_control_visible", flow_approval_card);
-		}
+		flow_approval_card->set_visible(false);
 	}
 	if (chat_cards_margin != nullptr) {
 		chat_cards_margin->set_visible(!chat_raw_visible &&

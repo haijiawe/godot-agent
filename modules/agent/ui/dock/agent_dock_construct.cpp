@@ -1454,6 +1454,7 @@ AgentDock::AgentDock() {
 	chat_manage_models = memnew(Button);
 	chat_manage_models->set_name(kChatManageModels);
 	chat_manage_models->set_text(TTR("Manage Models..."));
+	chat_manage_models->set_text_alignment(HORIZONTAL_ALIGNMENT_LEFT);
 	chat_manage_models->set_flat(false);
 	chat_manage_models->set_focus_mode(Control::FOCUS_ALL);
 	chat_manage_models->set_custom_minimum_size(Size2(0, 34));
@@ -1515,7 +1516,7 @@ AgentDock::AgentDock() {
 
 	ScrollContainer *model_menu_scroll = memnew(ScrollContainer);
 	model_menu_scroll->set_name(kChatModelMenuScroll);
-	model_menu_scroll->set_custom_minimum_size(Size2(0, 224));
+	model_menu_scroll->set_custom_minimum_size(Size2(0, 176));
 	model_menu_scroll->set_h_size_flags(Control::SIZE_EXPAND_FILL);
 	model_menu_scroll->set_horizontal_scroll_mode(ScrollContainer::SCROLL_MODE_DISABLED);
 	model_menu_scroll->set_vertical_scroll_mode(ScrollContainer::SCROLL_MODE_AUTO);
@@ -2194,6 +2195,7 @@ AgentDock::AgentDock() {
 	chat_model_chip_effort = memnew(Label);
 	chat_model_chip_effort->set_name(kChatModelChipEffort);
 	chat_model_chip_effort->set_text(TTR("Default"));
+	chat_model_chip_effort->set_auto_translate_mode(Node::AUTO_TRANSLATE_MODE_DISABLED);
 	chat_model_chip_effort->set_mouse_filter(Control::MOUSE_FILTER_IGNORE);
 	chat_model_chip_effort->set_vertical_alignment(VERTICAL_ALIGNMENT_CENTER);
 	chat_model_chip_effort->set_h_size_flags(Control::SIZE_SHRINK_END);
@@ -4740,6 +4742,8 @@ AgentDock::AgentDock() {
 			editor_node->get_editor_selection()->connect("selection_changed", callable_mp(this, &AgentDock::_refresh_game_context));
 		}
 	}
+
+	_build_shift_ui();
 }
 
 } // namespace agent

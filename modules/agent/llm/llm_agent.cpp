@@ -658,10 +658,13 @@ Dictionary LlmAgent::configure(const Dictionary &p_options) {
 		config.retry_policy = (policy == "never" || policy == "always") ? policy : String("default");
 	}
 	if (p_options.has("reasoning_effort")) {
-		const String effort = String(p_options["reasoning_effort"]).strip_edges().to_lower();
-		config.reasoning_effort = (effort == "low" || effort == "medium" || effort == "high")
-				? effort
-				: String("auto");
+		// Pass the provider's own level token through (auto/low/medium/high/
+		// xhigh/max/…). Coercing anything outside low|medium|high silently
+		// downgraded the levels the upstream advertises.
+		config.reasoning_effort = String(p_options["reasoning_effort"]).strip_edges().to_lower();
+		if (config.reasoning_effort.is_empty()) {
+			config.reasoning_effort = String("auto");
+		}
 	}
 	if (p_options.has("api_key_required")) {
 		config.api_key_required = bool(p_options["api_key_required"]);
@@ -3426,6 +3429,7 @@ Dictionary LlmAgent::revert_writes() {
 	out["skipped"] = skipped;
 	out["failed"] = failed;
 	out["files"] = files;
+	revision++;
 	return out;
 }
 
@@ -3504,6 +3508,7 @@ Dictionary LlmAgent::keep_writes() {
 	out["ok"] = true;
 	out["applied"] = applied;
 	out["files"] = files;
+	revision++;
 	return out;
 }
 

@@ -502,8 +502,37 @@ String _tool_detail_line(const String &p_tool, const Dictionary &p_args, const D
 		detail = vformat("exit %d", exit_code);
 	} else if (additions > 0 || deletions > 0) {
 		detail = vformat("+%d -%d", additions, deletions);
-	} else if (item_count > 0) {
-		detail = item_count == 1 ? "1 item" : vformat("%d items", item_count);
+	}
+	// Tool-call rows read better with what the model actually asked for
+	// (delegated task, queried path, command) than a bare result item count.
+	if (detail.is_empty()) {
+		const String task = String(p_args.get("task", p_args.get("goal", p_args.get("query", p_args.get("title", "")))));
+		String role_text;
+		const Variant roles_value = p_args.get("roles", p_args.get("role", Variant()));
+		if (roles_value.get_type() == Variant::ARRAY) {
+			const Array role_list = roles_value;
+			PackedStringArray parts;
+			for (int r = 0; r < role_list.size() && r < 4; r++) {
+				parts.push_back(String(role_list[r]));
+			}
+			role_text = String(", ").join(parts);
+		} else if (roles_value.get_type() == Variant::STRING) {
+			role_text = String(roles_value);
+		}
+		if (!task.is_empty()) {
+			detail = _trim_text(task, 52);
+			if (!role_text.is_empty()) {
+				detail += String::utf8("  ·  ") + role_text;
+			}
+		} else if (!role_text.is_empty()) {
+			detail = role_text;
+		} else if (item_count > 0 && !p_tool.begins_with("agent.")) {
+			detail = item_count == 1 ? "1 item" : vformat("%d items", item_count);
+		} else if (p_tool.begins_with("agent.wait")) {
+			detail = TTR(String::utf8("等待子代理回报"));
+		} else if (item_count > 0) {
+			detail = item_count == 1 ? "1 item" : vformat("%d items", item_count);
+		}
 	}
 	const String command = String(p_args.get("command", p_args.get("cmd", "")));
 	if (!command.is_empty() && exit_code >= 0) {

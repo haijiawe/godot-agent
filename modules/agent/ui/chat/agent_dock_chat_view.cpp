@@ -124,7 +124,7 @@ void AgentDock::_render_chat_list(AgentHost *p_host) {
 	Vector<HistoryRowSpec> history_rows;
 	const Array chats = chats_data.get("chats", Array());
 	const String active = String(chats_data.get("active_id", ""));
-	if (session_title_label != nullptr) {
+	if (session_title_label != nullptr && shift_header_avatar == nullptr) {
 		String active_title = String(chats_data.get("active_title", "")).strip_edges();
 		if (active_title.is_empty()) {
 			active_title = "New Chat";

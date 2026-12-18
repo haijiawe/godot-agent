@@ -584,12 +584,23 @@ Array ChatStore::_sanitize_roles(const Array &p_roles) {
 
 String ChatStore::_sanitize_effort(const String &p_effort) {
 	const String effort = p_effort.strip_edges().to_lower();
-	if (effort == "low" || effort == "medium" || effort == "high" || effort == "auto") {
-		return effort;
+	if (effort.is_empty()) {
+		return String();
 	}
-	// Unknown values fall back to "inherit the global default" instead of
-	// persisting a typo that would silently pin the wrong effort.
-	return String();
+	// Levels are whatever the provider advertises (auto/low/medium/high/xhigh/
+	// max/minimal/none or a vendor token), so accept any short plain token and
+	// only reject text that would be unsafe to put into a request body.
+	for (int i = 0; i < effort.length(); i++) {
+		const char32_t c = effort[i];
+		const bool ok = (c >= 'a' && c <= 'z') || (c >= '0' && c <= '9') || c == '-' || c == '_';
+		if (!ok) {
+			return String();
+		}
+	}
+	if (effort.length() > 32) {
+		return String();
+	}
+	return effort;
 }
 
 Array ChatStore::_sanitize_messages(const Array &p_messages) {

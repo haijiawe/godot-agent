@@ -48,11 +48,12 @@ inline const Color kAgentBorder(0.224f, 0.238f, 0.263f);
 inline const Color kAgentText(0.905f, 0.914f, 0.933f);
 inline const Color kAgentMuted(0.615f, 0.647f, 0.705f);
 inline const Color kAgentAccent(0.392f, 0.654f, 1.0f);
-// Right-dock sizing mirrors the approved single-scheme prototype: default
-// 424px, draggable between 360 and 520px, double-click to reset.
-inline const int kAgentDockWidthMin = 360;
-inline const int kAgentDockWidthMax = 520;
-inline const int kAgentDockWidthDefault = 424;
+// Right-dock sizing mirrors the approved layout: the Agent column opens at
+// roughly 24% of the editor width (about 460px at 1920), stays draggable
+// from 400px up to 560px, and double-click resets to that preferred width.
+inline const int kAgentDockWidthMin = 400;
+inline const int kAgentDockWidthMax = 560;
+inline const int kAgentDockWidthDefault = 460;
 // The atmosphere themes keep the neutral editor surfaces readable while also
 // changing the shape language and animated art. Graphite is the same static
 // dock users already know; sakura is the legacy id for the anime theme.

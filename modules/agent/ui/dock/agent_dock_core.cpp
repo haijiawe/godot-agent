@@ -404,6 +404,16 @@ void AgentDock::unhandled_key_input(const Ref<InputEvent> &p_event) {
 			key->get_keycode() != Key::ESCAPE) {
 		return;
 	}
+	if (shift_sub_popup_open) {
+		_on_shift_sub_popup_close();
+		get_viewport()->set_input_as_handled();
+		return;
+	}
+	if (shift_perm_open) {
+		_close_shift_permission_popup();
+		get_viewport()->set_input_as_handled();
+		return;
+	}
 	if (chat_model_popup != nullptr && chat_model_popup->is_visible()) {
 		_close_chat_model_popup();
 		get_viewport()->set_input_as_handled();
@@ -426,6 +436,22 @@ void AgentDock::unhandled_key_input(const Ref<InputEvent> &p_event) {
 
 void AgentDock::_refresh_session_meta() {
 	if (session_meta_label == nullptr) {
+		return;
+	}
+	if (shift_header_avatar != nullptr) {
+		int reports = 0;
+		for (int i = 0; i < shift_entries_cache.size(); i++) {
+			if (shift_entries_cache[i].get_type() != Variant::DICTIONARY) {
+				continue;
+			}
+			const String status = String(Dictionary(shift_entries_cache[i]).get("status", ""));
+			if (status == "done" || status == "completed" || status == "success" || status == "failed" ||
+					status == "error" || status == "timeout" || status == "cancelled" || status == "interrupted") {
+				reports++;
+			}
+		}
+		session_meta_label->set_text(vformat(TTR(String::utf8("主助手 · %d 条回报")), reports));
+		session_meta_label->set_tooltip_text(session_meta_label->get_text());
 		return;
 	}
 	const String scene = game_context_scene != nullptr
@@ -500,6 +526,7 @@ void AgentDock::_notification(int p_what) {
 			_refresh_workbench_relative_times();
 		}
 		_update_dock_resize_handle_rect();
+		_tick_shift_ui(now_ms);
 		if (region_labels_overlay != nullptr && region_labels_overlay->is_visible() &&
 				(region_labels_refresh_ms == 0 || now_ms >= region_labels_refresh_ms + 150)) {
 			region_labels_refresh_ms = now_ms;
@@ -512,7 +539,7 @@ void AgentDock::_notification(int p_what) {
 			chat_model_button->set_visible(!compact);
 		}
 		if (game_context_bar != nullptr) {
-			game_context_bar->set_visible(!compact);
+			game_context_bar->set_visible(false);
 		}
 		Control *action_menu = Object::cast_to<Control>(find_child("ChatActionMenu", true, false));
 		if (action_menu != nullptr) {
@@ -531,6 +558,7 @@ void AgentDock::_notification(int p_what) {
 		if (chat_model_popup != nullptr && chat_model_popup->is_visible()) {
 			callable_mp(this, &AgentDock::_place_chat_model_popup).call_deferred();
 		}
+		_layout_shift_overlays();
 		if (region_labels_overlay != nullptr && region_labels_overlay->is_visible()) {
 			_update_region_labels();
 		}
@@ -619,7 +647,7 @@ void AgentDock::_on_dock_resize_handle_input(const Ref<InputEvent> &p_event) {
 					handle->dragging = false;
 					handle->queue_redraw();
 				}
-				_apply_dock_width(float(kAgentDockWidthDefault));
+				_apply_dock_width(float(_preferred_dock_width()));
 				return;
 			}
 			dock_resize_dragging = true;
@@ -673,9 +701,12 @@ void AgentDock::_apply_dock_width(float p_width, bool p_persist) {
 				// on the requested width regardless of the other dock slots.
 				Control *slot = Object::cast_to<Control>(get_parent());
 				const int chrome = slot != nullptr ? MAX(0, int(Math::round(slot->get_size().x - get_size().x))) : 0;
-				const int current_column = int(Math::round(branch_control->get_size().x));
-				const int delta = (target + chrome) - current_column;
-				offsets.write[dragger] = offsets[dragger] - delta;
+				// The rightmost dragger's default position sits at the far edge, so
+				// its split offset is minus the right column width. Set it straight
+				// from the target instead of adjusting a possibly stale offset: the
+				// earlier delta math read clamped offsets and could never grow the
+				// dock past its content minimum.
+				offsets.write[dragger] = -(target + chrome);
 				main_hsplit->set_split_offsets(offsets);
 				main_hsplit->clamp_split_offset(dragger);
 			}
@@ -684,16 +715,27 @@ void AgentDock::_apply_dock_width(float p_width, bool p_persist) {
 	if (p_persist) {
 		EditorSettings *settings = EditorSettings::get_singleton();
 		if (settings != nullptr) {
-			settings->set_setting("agent/ui/dock_width", target);
+			settings->set_setting("agent/ui/dock_width_shift_v2", target);
 		}
 	}
 }
 
+int AgentDock::_preferred_dock_width() const {
+	// The right Agent column takes about a quarter of the editor viewport, so
+	// the center 3D/2D viewport stays the dominant surface at 1600-2560 wide.
+	float viewport_width = 1600.0f;
+	if (is_inside_tree() && get_viewport() != nullptr) {
+		viewport_width = get_viewport()->get_visible_rect().size.x;
+	}
+	const int preferred = int(Math::round(viewport_width * 0.24f));
+	return CLAMP(preferred, kAgentDockWidthMin, kAgentDockWidthMax);
+}
+
 void AgentDock::_restore_dock_width() {
-	int width = kAgentDockWidthDefault;
+	int width = _preferred_dock_width();
 	EditorSettings *settings = EditorSettings::get_singleton();
-	if (settings != nullptr && settings->has_setting("agent/ui/dock_width")) {
-		width = int(settings->get_setting("agent/ui/dock_width"));
+	if (settings != nullptr && settings->has_setting("agent/ui/dock_width_shift_v2")) {
+		width = CLAMP(int(settings->get_setting("agent/ui/dock_width_shift_v2")), kAgentDockWidthMin, kAgentDockWidthMax);
 	}
 	_apply_dock_width(float(width), false);
 	_update_dock_resize_handle_rect();
@@ -773,6 +815,7 @@ void AgentDock::refresh(const Dictionary &p_snapshot) {
 	_render_resources(host);
 	_render_subagents(host);
 	_render_context(host);
+	_render_shift(host, llm_state, cards);
 
 	if (activity_view != nullptr) {
 		activity_view->clear();

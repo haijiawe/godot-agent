@@ -6847,6 +6847,10 @@ Array AgentHost::llm_subagents(const String &p_chat_id) const {
 			item["tool_schema_count"] = state.get("tool_schema_count", 0);
 			item["recent_tools"] = state.get("recent_tool_calls", Array());
 			item["text"] = state.get("assistant_text", "");
+			// Full presentation cards for the subagent thread view: the thread
+			// should read like a normal chat (task, tool calls, replies), not
+			// only a dispatch + final summary pair.
+			item["cards"] = sub->agent->cards();
 			item["session_prompt_tokens"] = state.get("session_prompt_tokens", 0);
 			item["session_completion_tokens"] = state.get("session_completion_tokens", 0);
 			item["session_cost_usd"] = state.get("session_cost_usd", 0.0);

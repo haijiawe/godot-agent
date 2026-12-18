@@ -402,7 +402,7 @@ void AgentDock::_load_model_reasoning_metadata() {
 			model_reasoning_catalog[id] = entry;
 		}
 	}
-}
+	}
 
 Dictionary AgentDock::_reasoning_metadata_for_model(const String &p_model, const String &p_provider) const {
 	const String model = p_model.strip_edges();
@@ -429,7 +429,10 @@ Dictionary AgentDock::_reasoning_metadata_for_model(const String &p_model, const
 		return empty;
 	}
 	Dictionary generic;
-	generic["efforts"] = Array({ "low", "medium", "high" });
+	// Levels are provider data only. When neither /v1/models nor the dsh catalog
+	// describes this model there is nothing to offer, so the effort seat stays
+	// hidden instead of inventing a ladder the upstream may reject.
+	generic["efforts"] = Array();
 	generic["default"] = String();
 	return generic;
 }
@@ -441,19 +444,31 @@ void AgentDock::_sync_chat_reasoning_for_model(const String &p_model, const Stri
 	_load_model_reasoning_metadata();
 	const Dictionary meta = _reasoning_metadata_for_model(p_model, p_provider);
 	Array efforts = meta.get("efforts", Array());
+	// No invented default entry: if the provider declares no levels the effort
+	// row is hidden, exactly like the upstream capability list says.
 	const String provider_default = String(meta.get("default", String())).strip_edges();
 	const String signature = p_provider + String::utf8("|") + p_model + String::utf8("|") + JSON::stringify(efforts) + String::utf8("|") + provider_default;
 	const bool rebuild = signature != chat_reasoning_signature;
 	const bool has_efforts = efforts.size() > 0;
 	if (rebuild) {
 		chat_reasoning_select->clear();
-		if (has_efforts && provider_default.is_empty()) {
-			chat_reasoning_select->add_item(TTR("Default"), 0);
+		if (has_efforts && provider_default.is_empty() && !efforts.has("auto")) {
+			chat_reasoning_select->add_item(_reasoning_label("auto"), 0);
 			chat_reasoning_select->set_item_metadata(0, "auto");
 		}
 		for (int i = 0; has_efforts && i < efforts.size(); i++) {
 			const String effort = String(efforts[i]).strip_edges();
 			if (effort.is_empty()) {
+				continue;
+			}
+			bool duplicated = false;
+			for (int d = 0; d < chat_reasoning_select->get_item_count(); d++) {
+				if (String(chat_reasoning_select->get_item_metadata(d)) == effort) {
+					duplicated = true;
+					break;
+				}
+			}
+			if (duplicated) {
 				continue;
 			}
 			const int index = chat_reasoning_select->get_item_count();
@@ -526,6 +541,7 @@ void AgentDock::_rebuild_chat_model_effort_menu() {
 
 		Label *option_title = memnew(Label);
 		option_title->set_text(_reasoning_label(effort));
+		option_title->set_auto_translate_mode(Node::AUTO_TRANSLATE_MODE_DISABLED);
 		option_title->set_h_size_flags(Control::SIZE_EXPAND_FILL);
 		option_title->set_vertical_alignment(VERTICAL_ALIGNMENT_CENTER);
 		option_title->set_mouse_filter(Control::MOUSE_FILTER_IGNORE);
@@ -586,21 +602,17 @@ void AgentDock::_place_chat_model_popup() {
 		return;
 	}
 	const Rect2 viewport_rect = get_viewport_rect();
-	// DSH sizes the menu at min(240px, 100vw-32px) with a 360px ceiling. Godot's
-	// editor font and the gateway's `route/model` ids both run wider than the
-	// browser's plain model names, so the card is laid out at 320px and still
-	// keeps DSH's 8px gap above the trigger.
-	int width = 320;
-	int height = 136;
-	if (chat_model_menu_models != nullptr && chat_model_menu_models->is_visible()) {
-		height = 344;
-	} else if (chat_model_menu_efforts != nullptr && chat_model_menu_efforts->is_visible()) {
-		height = 268;
-	}
-	height = MIN(height, MAX(120, int(viewport_rect.size.y) - 24));
+	// One card, one level: the model list opens directly, with the effort entry
+	// in its header and the model settings in its footer. The card is sized from
+	// its content and never taller than the space between the trigger and the
+	// top of the dock, so it cannot cover the composer it belongs to.
+	const int width = 300;
 	const Vector2 button_pos = chat_model_button->get_global_transform().get_origin();
 	const Size2 button_size = chat_model_button->get_size();
-	Vector2 popup_pos(button_pos.x + button_size.x - width, button_pos.y - height - 8);
+	const Size2 content_min = chat_model_popup->get_combined_minimum_size();
+	int height = MIN(int(content_min.y), MAX(160, int(button_pos.y) - 16));
+	height = MIN(height, MAX(120, int(viewport_rect.size.y) - 24));
+	Vector2 popup_pos(button_pos.x + button_size.x - width, button_pos.y - height - 6);
 		const Rect2 dock_rect = get_global_rect();
 		float min_x = 8.0f;
 		float max_x = MAX(min_x, viewport_rect.size.x - width - 8.0f);
@@ -610,7 +622,7 @@ void AgentDock::_place_chat_model_popup() {
 		}
 		popup_pos.x = CLAMP(popup_pos.x, min_x, max_x);
 	if (popup_pos.y < 8) {
-		popup_pos.y = button_pos.y + button_size.y + 8;
+		popup_pos.y = button_pos.y + button_size.y + 6;
 	}
 	chat_model_popup->set_position(popup_pos);
 	chat_model_popup->set_size(Size2(width, height));
@@ -1509,38 +1521,14 @@ void AgentDock::_on_chat_model_selected(int p_index) {
 	if (model.is_empty()) {
 		return;
 	}
-	// One commit per click: provider + model (+ the conversation's effort), the
-	// way dsh's select({provider, model, reasoningEffort}) behaves.
+	// One commit per click: provider + model, the way dsh's select({provider,
+	// model, reasoningEffort}) behaves. The effort is left untouched on purpose:
+	// it is whatever the conversation already holds, and only the effort list on
+	// screen follows the new model's upstream capabilities.
 	Dictionary selection;
 	selection["model"] = model;
 	if (!route.is_empty()) {
 		selection["provider"] = route;
-	}
-	// A model switch carries the effort too: if the target model does not offer
-	// the conversation's previous level, fall back to its own default instead of
-	// sending an unsupported value upstream.
-	_load_model_reasoning_metadata();
-	const String target_route = route.is_empty()
-			? String(host->llm_state_chat(host->chat_active_id()).get("provider", String())).strip_edges()
-			: route;
-	const Dictionary target_reasoning = _reasoning_metadata_for_model(model, target_route);
-	const Array target_efforts = target_reasoning.get("efforts", Array());
-	String target_effort = String(host->llm_state_chat(host->chat_active_id()).get("reasoning_effort", String())).strip_edges();
-	bool target_effort_known = false;
-	for (int i = 0; i < target_efforts.size(); i++) {
-		if (String(target_efforts[i]) == target_effort) {
-			target_effort_known = true;
-			break;
-		}
-	}
-	if (!target_efforts.is_empty() && !target_effort_known) {
-		target_effort = String(target_reasoning.get("default", String())).strip_edges();
-		if (target_effort.is_empty()) {
-			target_effort = String(target_efforts[0]);
-		}
-	}
-	if (!target_effort.is_empty() && !target_efforts.is_empty()) {
-		selection["reasoning_effort"] = target_effort;
 	}
 	const Dictionary reply = host->llm_select_chat_selection(host->chat_active_id(), selection);
 	if (!bool(reply.get("ok", false))) {
@@ -1589,17 +1577,12 @@ void AgentDock::_render_chat_model(AgentHost *p_host) {
 	_sync_chat_reasoning_for_model(model, effort, active_route);
 	const Dictionary reasoning_meta = _reasoning_metadata_for_model(model, active_route);
 	const Array reasoning_efforts = reasoning_meta.get("efforts", Array());
-	const String reasoning_default = String(reasoning_meta.get("default", String())).strip_edges();
+	// What the conversation stored is what the request will carry, so that is what
+	// the chip shows. No re-fitting to the model's own list: the level list comes
+	// from upstream and we only display it.
 	String effective_effort = effort;
-	bool effort_known = false;
-	for (int i = 0; i < reasoning_efforts.size(); i++) {
-		if (String(reasoning_efforts[i]) == effective_effort) {
-			effort_known = true;
-			break;
-		}
-	}
-	if (!effort_known) {
-		effective_effort = reasoning_default.is_empty() ? String("auto") : reasoning_default;
+	if (effective_effort.is_empty()) {
+		effective_effort = "auto";
 	}
 	const bool has_reasoning_efforts = reasoning_efforts.size() > 0;
 	const String effort_label = has_reasoning_efforts ? _reasoning_label(effective_effort) : String();
@@ -1608,7 +1591,7 @@ void AgentDock::_render_chat_model(AgentHost *p_host) {
 	if (chip_slash >= 0 && chip_slash + 1 < chip_model.length()) {
 		chip_model = chip_model.substr(chip_slash + 1);
 	}
-	const String model_label = chip_model.is_empty() ? TTR("Select model") : _shorten(chip_model, 22);
+	const String model_label = chip_model.is_empty() ? TTR("Select model") : _shorten(chip_model, 34);
 	// The chip's visible text lives in its child labels; letting the Button keep
 	// its own text too drew a second copy underneath and made the name and the
 	// effort caption look superimposed.
