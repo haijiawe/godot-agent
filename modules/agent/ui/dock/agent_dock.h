@@ -911,6 +911,9 @@ private:
 
 void _build_shift_ui();
 	void _render_shift(AgentHost *p_host, const Dictionary &p_state, const Array &p_cards);
+	// Skins the dynamically rebuilt model / reasoning rows inside the shared
+	// model popup when the SHIFT dock owns the composer.
+	void _shift_style_model_popup_rows();
 	void _shift_fit_button_overlays();
 	void _shift_fit_model_chip();
 	void _layout_shift_overlays();

@@ -37,11 +37,13 @@
 #include "scene/gui/progress_bar.h"
 #include "scene/gui/rich_text_label.h"
 #include "scene/gui/scroll_container.h"
+#include "scene/gui/separator.h"
 #include "scene/gui/split_container.h"
 #include "scene/gui/text_edit.h"
 #include "scene/resources/font.h"
 #include "scene/resources/style_box.h"
 #include "scene/resources/style_box_flat.h"
+#include "scene/resources/style_box_line.h"
 #include "scene/resources/theme.h"
 #include "agent_host.h"
 #include "ui/shared/ui_detail.h"
@@ -439,6 +441,21 @@ Ref<Font> _shift_bold_font() {
 	return Ref<Font>();
 }
 
+// Editor code font (JetBrains Mono with CJK fallbacks) for diffs and tool output.
+Ref<Font> _shift_mono_font() {
+	EditorInterface *editor = EditorInterface::get_singleton();
+	if (editor != nullptr) {
+		const Ref<Theme> theme = editor->get_editor_theme();
+		if (theme.is_valid()) {
+			Ref<Font> font = theme->get_font("source", "EditorFonts");
+			if (font.is_valid()) {
+				return font;
+			}
+		}
+	}
+	return Ref<Font>();
+}
+
 Label *_shift_make_label(const String &p_text, int p_size, const Color &p_color, bool p_bold = false, const String &p_name = String()) {
 	Label *label = memnew(Label);
 	if (!p_name.is_empty()) {
@@ -483,6 +500,7 @@ void _shift_style_button(Button *p_button, const Color &p_bg, const Color &p_hov
 }
 
 void _shift_apply_rich(RichTextLabel *p_rich, int p_size, const Color &p_color);
+void _shift_apply_rich_mono(RichTextLabel *p_rich, int p_size, const Color &p_color);
 
 PanelContainer *_shift_make_avatar(const String &p_glyph, const Color &p_bg, int p_size = 28, int p_font = 12, const String &p_name = String()) {
 	PanelContainer *panel = memnew(PanelContainer);
@@ -526,7 +544,7 @@ void _shift_style_status_plain(PanelContainer *p_pill, Label *p_label, const Str
 	p_label->set_text(p_text);
 }
 
-PanelContainer *_shift_make_pill(const String &p_text, const String &p_class, Label **r_label = nullptr, const String &p_name = String()) {
+PanelContainer *_shift_make_pill(const String &p_text, const String &p_class, Label **r_label = nullptr, const String &p_name = String(), int p_pad_x = 8) {
 	const ShiftTone tone = _shift_tone(p_class);
 	PanelContainer *pill = memnew(PanelContainer);
 	if (!p_name.is_empty()) {
@@ -534,7 +552,8 @@ PanelContainer *_shift_make_pill(const String &p_text, const String &p_class, La
 	}
 	pill->set_h_size_flags(Control::SIZE_SHRINK_CENTER);
 	pill->set_v_size_flags(Control::SIZE_SHRINK_CENTER);
-	pill->add_theme_style_override("panel", _shift_box(tone.bg, tone.border, 99, 8, 3, 1));
+	// Compact task-row pill so the task title keeps more horizontal room.
+	pill->add_theme_style_override("panel", _shift_box(tone.bg, tone.border, 99, p_pad_x, 3, 1));
 	Label *label = _shift_make_label(p_text, 10, tone.fg, true);
 	label->set_horizontal_alignment(HORIZONTAL_ALIGNMENT_CENTER);
 	pill->add_child(label);
@@ -978,13 +997,18 @@ void AgentDock::_build_shift_ui() {
 
 	// --- Approval bar (rebuilt as the SHIFT pending-approval strip) ----------
 	if (approval_card != nullptr) {
-		approval_card->add_theme_style_override("panel", _shift_box(Color(0, 0, 0, 0), Color(0, 0, 0, 0), 0, 12, 4, 0));
+		approval_card->add_theme_style_override("panel", _shift_box(Color(0, 0, 0, 0), Color(0, 0, 0, 0), 0, 12, 6, 0));
 		approval_card->set_custom_minimum_size(Size2(0, 64));
 	}
 	PanelContainer *approval_inner = memnew(PanelContainer);
 	approval_inner->set_name("ShiftApprovalInner");
-	Ref<StyleBoxFlat> approval_box = _shift_box_side(Color(0.160f, 0.090f, 0.190f, 0.88f), kShiftAmber, 0, 10, 8, 8, 8, 1, SIDE_LEFT);
-	approval_box->set_border_width(SIDE_LEFT, 2);
+	// Warm plum card with an amber leading rail: it must read as the one
+	// blocking decision on screen without shouting over the transcript.
+	Ref<StyleBoxFlat> approval_box = _shift_box(Color(0.172f, 0.108f, 0.196f, 0.98f), Color(kShiftAmber.r, kShiftAmber.g, kShiftAmber.b, 0.50f), 12, 12, 10, 1);
+	approval_box->set_border_width(SIDE_LEFT, 3);
+	approval_box->set_shadow_color(Color(0.02f, 0.01f, 0.03f, 0.45f));
+	approval_box->set_shadow_size(12);
+	approval_box->set_shadow_offset(Vector2(0, 3));
 	approval_inner->add_theme_style_override("panel", approval_box);
 	if (approval_card != nullptr && approval_card->get_child_count() > 0) {
 		// Detach the reusable widgets from the legacy row before replacing it.
@@ -1033,7 +1057,7 @@ void AgentDock::_build_shift_ui() {
 
 		PanelContainer *tag = memnew(PanelContainer);
 		tag->set_v_size_flags(Control::SIZE_SHRINK_CENTER);
-		tag->add_theme_style_override("panel", _shift_box(Color(kShiftAmber.r, kShiftAmber.g, kShiftAmber.b, 0.12f), Color(kShiftAmber.r, kShiftAmber.g, kShiftAmber.b, 0.35f), 5, 7, 3, 1));
+		tag->add_theme_style_override("panel", _shift_box(Color(kShiftAmber.r, kShiftAmber.g, kShiftAmber.b, 0.14f), Color(kShiftAmber.r, kShiftAmber.g, kShiftAmber.b, 0.38f), 99, 9, 4, 1));
 		shift_approval_tag = _shift_make_label(TTR(String::utf8("待审批 01")), 10, kShiftAmberLight, true);
 		tag->add_child(shift_approval_tag);
 		approval_row->add_child(tag);
@@ -1041,12 +1065,16 @@ void AgentDock::_build_shift_ui() {
 		VBoxContainer *approval_text_box = memnew(VBoxContainer);
 		approval_text_box->set_h_size_flags(Control::SIZE_EXPAND_FILL);
 		approval_text_box->set_v_size_flags(Control::SIZE_SHRINK_CENTER);
-		approval_text_box->add_theme_constant_override("separation", -2);
+		approval_text_box->add_theme_constant_override("separation", 0);
 		approval_row->add_child(approval_text_box);
 
 		if (approval_label != nullptr) {
 			approval_label->set_theme_type_variation(ui_theme_variants::role_font_variation(false, 14));
 			approval_label->add_theme_font_size_override("font_size", 14);
+			const Ref<Font> approval_bold = _shift_bold_font();
+			if (approval_bold.is_valid()) {
+				approval_label->add_theme_font_override("font", approval_bold);
+			}
 			approval_label->add_theme_color_override("font_color", kShiftBright);
 			approval_label->set_clip_text(true);
 			approval_label->set_text_overrun_behavior(TextServer::OVERRUN_TRIM_ELLIPSIS);
@@ -1066,8 +1094,8 @@ void AgentDock::_build_shift_ui() {
 		shift_approval_toggle->set_custom_minimum_size(Size2(0, 32));
 		shift_approval_toggle->set_v_size_flags(Control::SIZE_SHRINK_CENTER);
 		shift_approval_toggle->set_focus_mode(Control::FOCUS_ALL);
-		_shift_style_button(shift_approval_toggle, Color(0, 0, 0, 0), Color(1, 1, 1, 0.06f), kShiftBorderSoft, kShiftBlue, 6, 8, 3);
-		shift_approval_toggle->add_theme_font_size_override("font_size", 13);
+		_shift_style_button(shift_approval_toggle, Color(kShiftBlue.r, kShiftBlue.g, kShiftBlue.b, 0.08f), Color(kShiftBlue.r, kShiftBlue.g, kShiftBlue.b, 0.16f), Color(kShiftBlue.r, kShiftBlue.g, kShiftBlue.b, 0.30f), kShiftBlue, 7, 9, 4);
+		shift_approval_toggle->add_theme_font_size_override("font_size", 12);
 		shift_approval_toggle->connect("pressed", callable_mp(this, &AgentDock::_on_shift_approval_toggle_pressed));
 		approval_row->add_child(shift_approval_toggle);
 
@@ -1077,18 +1105,23 @@ void AgentDock::_build_shift_ui() {
 
 		if (approval_approve != nullptr) {
 			approval_approve->set_text(TTR(String::utf8("允许写入 ⏎")));
-			approval_approve->set_custom_minimum_size(Size2(104, 36));
+			approval_approve->set_custom_minimum_size(Size2(104, 34));
 			approval_approve->set_v_size_flags(Control::SIZE_SHRINK_CENTER);
 			approval_approve->add_theme_font_size_override("font_size", 13);
-			_shift_style_button(approval_approve, kShiftAccent, kShiftAccentHover, kShiftAccent, kShiftAccentInk, 6, 10, 4);
+			_shift_style_button(approval_approve, kShiftAccent, kShiftAccentHover, kShiftAccent.lightened(0.12f), kShiftAccentInk, 8, 12, 5);
+			if (Ref<StyleBoxFlat> approve_box = approval_approve->get_theme_stylebox("normal"); approve_box.is_valid()) {
+				approve_box->set_shadow_color(Color(kShiftAccent.r, kShiftAccent.g, kShiftAccent.b, 0.24f));
+				approve_box->set_shadow_size(6);
+				approve_box->set_shadow_offset(Vector2(0, 2));
+			}
 			approval_row->add_child(approval_approve);
 		}
 		if (approval_reject != nullptr) {
 			approval_reject->set_text(TTR(String::utf8("拒绝")));
-			approval_reject->set_custom_minimum_size(Size2(64, 36));
+			approval_reject->set_custom_minimum_size(Size2(64, 34));
 			approval_reject->set_v_size_flags(Control::SIZE_SHRINK_CENTER);
 			approval_reject->add_theme_font_size_override("font_size", 13);
-			_shift_style_button(approval_reject, Color(0.130f, 0.080f, 0.170f), Color(0.200f, 0.130f, 0.260f), kShiftBorder, kShiftText, 6, 10, 4);
+			_shift_style_button(approval_reject, Color(0.130f, 0.082f, 0.170f), Color(0.200f, 0.130f, 0.260f), kShiftBorder, kShiftText, 8, 12, 5);
 			approval_row->add_child(approval_reject);
 		}
 
@@ -1103,7 +1136,7 @@ void AgentDock::_build_shift_ui() {
 		_shift_style_scrollbars(shift_approval_detail_scroll);
 		PanelContainer *detail_surface = memnew(PanelContainer);
 		detail_surface->set_h_size_flags(Control::SIZE_EXPAND_FILL);
-		detail_surface->add_theme_style_override("panel", _shift_box(Color(0.055f, 0.033f, 0.075f), kShiftBorderSoft, 6, 10, 8, 1));
+		detail_surface->add_theme_style_override("panel", _shift_box(Color(0.055f, 0.033f, 0.082f), kShiftBorderSoft, 8, 12, 10, 1));
 		shift_approval_detail_scroll->add_child(detail_surface);
 		shift_approval_detail = memnew(RichTextLabel);
 		shift_approval_detail->set_name("ShiftApprovalDetail");
@@ -1113,19 +1146,24 @@ void AgentDock::_build_shift_ui() {
 		shift_approval_detail->set_selection_enabled(true);
 		shift_approval_detail->set_autowrap_mode(TextServer::AUTOWRAP_WORD_SMART);
 		shift_approval_detail->set_h_size_flags(Control::SIZE_EXPAND_FILL);
-		_shift_apply_rich(shift_approval_detail, 11, kShiftSoft);
+		_shift_apply_rich_mono(shift_approval_detail, 10, kShiftSoft);
 		detail_surface->add_child(shift_approval_detail);
 	}
 
 	// --- Collapsible task drawer above the approval bar / composer ------------
 	if (chat_main != nullptr) {
+		// The task drawer floats as its own rounded card, inset like the composer
+		// beneath it instead of reading as a full-bleed table.
+		MarginContainer *task_wrap = memnew(MarginContainer);
+		task_wrap->set_name("ShiftTaskWrap");
+		task_wrap->set_h_size_flags(Control::SIZE_EXPAND_FILL);
+		task_wrap->add_theme_constant_override("margin_left", 12);
+		task_wrap->add_theme_constant_override("margin_right", 12);
+		task_wrap->add_theme_constant_override("margin_top", 0);
+		task_wrap->add_theme_constant_override("margin_bottom", 8);
 		shift_task_panel = memnew(PanelContainer);
 		shift_task_panel->set_name("ShiftTaskPanel");
-		Ref<StyleBoxFlat> task_box = _shift_box(Color(0, 0, 0, 0), kShiftBorderSoft, 0, 0, 0, 0);
-		task_box->set_border_width_all(0);
-		task_box->set_border_width(SIDE_TOP, 1);
-		task_box->set_border_color(kShiftBorderSoft);
-		shift_task_panel->add_theme_style_override("panel", task_box);
+		shift_task_panel->add_theme_style_override("panel", _shift_box(Color(0.118f, 0.086f, 0.165f, 0.94f), kShiftBorderSoft, 12, 0, 0, 1));
 		shift_task_panel->set_visible(false);
 		VBoxContainer *task_col = memnew(VBoxContainer);
 		task_col->add_theme_constant_override("separation", 0);
@@ -1135,7 +1173,7 @@ void AgentDock::_build_shift_ui() {
 		shift_task_toggle->set_name("ShiftTaskToggle");
 		shift_task_toggle->set_custom_minimum_size(Size2(0, 40));
 		shift_task_toggle->set_tooltip_text(TTR(String::utf8("收起或展开任务列表")));
-		_shift_style_button(shift_task_toggle, Color(0, 0, 0, 0), Color(1, 1, 1, 0.035f), Color(0, 0, 0, 0), kShiftText, 0, 0, 0);
+		_shift_style_button(shift_task_toggle, Color(0, 0, 0, 0), Color(1, 1, 1, 0.04f), Color(0, 0, 0, 0), kShiftText, 12, 0, 0);
 		shift_task_toggle->connect("pressed", callable_mp(this, &AgentDock::_on_shift_task_toggle));
 		// Its header overlay lives inside a Button (not a Container), so it only
 		// picks up the button's real width when the button reports a resize.
@@ -1144,13 +1182,15 @@ void AgentDock::_build_shift_ui() {
 		MarginContainer *task_head_margin = memnew(MarginContainer);
 		task_head_margin->set_anchors_and_offsets_preset(Control::PRESET_FULL_RECT);
 		task_head_margin->set_mouse_filter(Control::MOUSE_FILTER_IGNORE);
-		task_head_margin->add_theme_constant_override("margin_left", 12);
+		task_head_margin->add_theme_constant_override("margin_left", 14);
 		task_head_margin->add_theme_constant_override("margin_right", 12);
 		shift_task_toggle->add_child(task_head_margin);
 		HBoxContainer *task_head = memnew(HBoxContainer);
 		task_head->set_mouse_filter(Control::MOUSE_FILTER_IGNORE);
 		task_head->add_theme_constant_override("separation", 8);
 		task_head_margin->add_child(task_head);
+		Label *task_icon = _shift_make_label(String::utf8("▤"), 11, kShiftBlue, true);
+		task_head->add_child(task_icon);
 		shift_task_title = _shift_make_label(TTR(String::utf8("任务 0")), 12, kShiftBright, true, "ShiftTaskTitle");
 		task_head->add_child(shift_task_title);
 		shift_task_summary = _shift_make_label(String(), 11, kShiftMuted, false, "ShiftTaskSummary");
@@ -1175,20 +1215,21 @@ void AgentDock::_build_shift_ui() {
 		_shift_style_scrollbars(shift_task_scroll);
 		MarginContainer *task_list_margin = memnew(MarginContainer);
 		task_list_margin->set_h_size_flags(Control::SIZE_EXPAND_FILL);
-		task_list_margin->add_theme_constant_override("margin_left", 12);
-		task_list_margin->add_theme_constant_override("margin_right", 12);
-		task_list_margin->add_theme_constant_override("margin_top", 2);
+		task_list_margin->add_theme_constant_override("margin_left", 8);
+		task_list_margin->add_theme_constant_override("margin_right", 8);
+		task_list_margin->add_theme_constant_override("margin_top", 0);
 		task_list_margin->add_theme_constant_override("margin_bottom", 8);
 		shift_task_scroll->add_child(task_list_margin);
 		shift_task_rows = memnew(VBoxContainer);
 		shift_task_rows->set_name("ShiftTaskRows");
 		shift_task_rows->set_h_size_flags(Control::SIZE_EXPAND_FILL);
-		shift_task_rows->add_theme_constant_override("separation", 4);
+		shift_task_rows->add_theme_constant_override("separation", 6);
 		task_list_margin->add_child(shift_task_rows);
 
-		chat_main->add_child(shift_task_panel);
+		task_wrap->add_child(shift_task_panel);
+		chat_main->add_child(task_wrap);
 		if (approval_card != nullptr && approval_card->get_parent() == chat_main) {
-			chat_main->move_child(shift_task_panel, approval_card->get_index());
+			chat_main->move_child(task_wrap, approval_card->get_index());
 		}
 	}
 
@@ -1337,6 +1378,71 @@ void AgentDock::_build_shift_ui() {
 				chat_model_popup->add_theme_style_override("panel", shift_model_box);
 				if (ScrollContainer *model_scroll = Object::cast_to<ScrollContainer>(chat_model_popup->find_child("ChatModelMenuScroll", true, false))) {
 					_shift_style_scrollbars(model_scroll);
+				}
+				// Root pane: two rounded picker rows plus a quiet action link and
+				// hairline separator, matching the popup shell instead of the
+				// stock flat editor rows.
+				const Color menu_hover(0.230f, 0.160f, 0.290f, 0.92f);
+				if (chat_model_menu_root != nullptr) {
+					for (int i = 0; i < chat_model_menu_root->get_child_count(); i++) {
+						Node *child = chat_model_menu_root->get_child(i);
+						if (Button *menu_row = Object::cast_to<Button>(child)) {
+							_shift_style_button(menu_row, Color(0, 0, 0, 0), menu_hover, Color(0, 0, 0, 0), kShiftSoft, 9, 0, 0);
+							MarginContainer *pad = menu_row->get_child_count() > 0 ? Object::cast_to<MarginContainer>(menu_row->get_child(0)) : nullptr;
+							HBoxContainer *line = pad != nullptr && pad->get_child_count() > 0 ? Object::cast_to<HBoxContainer>(pad->get_child(0)) : nullptr;
+							if (line != nullptr) {
+								for (int c = 0; c < line->get_child_count(); c++) {
+									Label *part = Object::cast_to<Label>(line->get_child(c));
+									if (part == nullptr || part == chat_model_menu_model_value || part == chat_model_menu_effort_value) {
+										continue;
+									}
+									if (c == 0) {
+										part->add_theme_font_size_override("font_size", 13);
+										part->add_theme_color_override("font_color", kShiftSoft);
+									} else {
+										part->add_theme_font_size_override("font_size", 14);
+										part->add_theme_color_override("font_color", kShiftMuted);
+									}
+								}
+							}
+						} else if (HSeparator *sep = Object::cast_to<HSeparator>(child)) {
+							Ref<StyleBoxLine> line_style;
+							line_style.instantiate();
+							line_style->set_color(Color(kShiftBorderSoft.r, kShiftBorderSoft.g, kShiftBorderSoft.b, 0.85f));
+							line_style->set_thickness(1);
+							sep->add_theme_style_override("separator", line_style);
+						}
+					}
+				}
+				if (chat_manage_models != nullptr) {
+					chat_manage_models->set_custom_minimum_size(Size2(0, 36));
+					_shift_style_button(chat_manage_models, Color(0, 0, 0, 0), menu_hover, Color(0, 0, 0, 0), kShiftBlue, 9, 10, 8);
+					chat_manage_models->add_theme_font_size_override("font_size", 13);
+				}
+				const char *popup_back_names[2] = { "ChatModelMenuBack", "ChatEffortMenuBack" };
+				for (const char *back_name : popup_back_names) {
+					Button *back = Object::cast_to<Button>(chat_model_popup->find_child(back_name, true, false));
+					if (back == nullptr) {
+						continue;
+					}
+					back->set_custom_minimum_size(Size2(28, 28));
+					back->add_theme_font_size_override("font_size", 16);
+					_shift_style_button(back, Color(0, 0, 0, 0), menu_hover, Color(0, 0, 0, 0), kShiftSoft, 7, 4, 2);
+					Node *head = back->get_parent();
+					if (head != nullptr && head->get_child_count() > 1) {
+						if (Label *pane_title = Object::cast_to<Label>(head->get_child(1))) {
+							pane_title->add_theme_font_size_override("font_size", 13);
+							pane_title->add_theme_color_override("font_color", kShiftBright);
+							const Ref<Font> pane_bold = _shift_bold_font();
+							if (pane_bold.is_valid()) {
+								pane_title->add_theme_font_override("font", pane_bold);
+							}
+						}
+					}
+				}
+				if (chat_reasoning_hint != nullptr) {
+					chat_reasoning_hint->add_theme_font_size_override("font_size", 10);
+					chat_reasoning_hint->add_theme_color_override("font_color", kShiftMuted);
 				}
 			}
 			if (chat_command_popup != nullptr) {
@@ -1551,7 +1657,10 @@ void AgentDock::_build_shift_ui() {
 	shift_sub_panel->add_child(pop_col);
 
 	PanelContainer *pop_head = memnew(PanelContainer);
-	pop_head->add_theme_style_override("panel", _shift_box_side(Color(0.145f, 0.100f, 0.190f), kShiftBorder, 12, 12, 10, 9, 8, 1, SIDE_BOTTOM));
+	Ref<StyleBoxFlat> pop_head_box = _shift_box_side(Color(0.145f, 0.100f, 0.190f), kShiftBorder, 12, 14, 12, 10, 9, 1, SIDE_BOTTOM);
+	pop_head_box->set_corner_radius(CORNER_BOTTOM_LEFT, 0);
+	pop_head_box->set_corner_radius(CORNER_BOTTOM_RIGHT, 0);
+	pop_head->add_theme_style_override("panel", pop_head_box);
 	pop_col->add_child(pop_head);
 	HBoxContainer *pop_head_row = memnew(HBoxContainer);
 	pop_head_row->add_theme_constant_override("separation", 8);
@@ -1571,22 +1680,21 @@ void AgentDock::_build_shift_ui() {
 	Button *pop_close = memnew(Button);
 	pop_close->set_name("ShiftSubCloseButton");
 	pop_close->set_text(String::utf8("✕"));
-	pop_close->set_custom_minimum_size(Size2(30, 30));
+	pop_close->set_custom_minimum_size(Size2(28, 28));
 	pop_close->set_tooltip_text(TTR(String::utf8("关闭")));
-	_shift_style_button(pop_close, Color(0, 0, 0, 0), Color(1, 1, 1, 0.08f), Color(0, 0, 0, 0), kShiftMuted, 5, 4, 2);
+	pop_close->add_theme_font_size_override("font_size", 12);
+	_shift_style_button(pop_close, Color(0, 0, 0, 0), Color(1, 1, 1, 0.08f), Color(0, 0, 0, 0), kShiftMuted, 7, 4, 2);
 	pop_close->connect("pressed", callable_mp(this, &AgentDock::_on_shift_sub_popup_close));
 	pop_head_row->add_child(pop_close);
 
 	PanelContainer *pop_hint_bar = memnew(PanelContainer);
-	pop_hint_bar->add_theme_style_override("panel", _shift_box_side(kShiftCardAlt, kShiftBorderSoft, 0, 14, 14, 5, 5, 1, SIDE_BOTTOM));
+	pop_hint_bar->add_theme_style_override("panel", _shift_box_side(Color(0.110f, 0.075f, 0.153f, 0.55f), kShiftBorderSoft, 0, 14, 14, 7, 7, 1, SIDE_BOTTOM));
 	pop_col->add_child(pop_hint_bar);
 	HBoxContainer *pop_hint_row = memnew(HBoxContainer);
 	pop_hint_bar->add_child(pop_hint_row);
 	Label *pop_hint = _shift_make_label(TTR(String::utf8("点击任意子代理，打开它的对话")), 10, kShiftMuted, false);
 	pop_hint->set_h_size_flags(Control::SIZE_EXPAND_FILL);
 	pop_hint_row->add_child(pop_hint);
-	Label *pop_scroll_hint = _shift_make_label(TTR(String::utf8("↕ 列表可滚动")), 10, kShiftMuted, false);
-	pop_hint_row->add_child(pop_scroll_hint);
 
 	ScrollContainer *pop_scroll = memnew(ScrollContainer);
 	pop_scroll->set_name("ShiftSubListScroll");
@@ -1598,15 +1706,15 @@ void AgentDock::_build_shift_ui() {
 	_shift_style_scrollbars(pop_scroll);
 	MarginContainer *pop_margin = memnew(MarginContainer);
 	pop_margin->set_h_size_flags(Control::SIZE_EXPAND_FILL);
-	pop_margin->add_theme_constant_override("margin_left", 8);
-	pop_margin->add_theme_constant_override("margin_right", 8);
+	pop_margin->add_theme_constant_override("margin_left", 10);
+	pop_margin->add_theme_constant_override("margin_right", 10);
 	pop_margin->add_theme_constant_override("margin_top", 8);
-	pop_margin->add_theme_constant_override("margin_bottom", 8);
+	pop_margin->add_theme_constant_override("margin_bottom", 10);
 	pop_scroll->add_child(pop_margin);
 	shift_sub_rows = memnew(VBoxContainer);
 	shift_sub_rows->set_name("ShiftSubRows");
 	shift_sub_rows->set_h_size_flags(Control::SIZE_EXPAND_FILL);
-	shift_sub_rows->add_theme_constant_override("separation", 5);
+	shift_sub_rows->add_theme_constant_override("separation", 6);
 	pop_margin->add_child(shift_sub_rows);
 
 	// Start on the main thread.
@@ -1816,6 +1924,20 @@ void _shift_apply_rich(RichTextLabel *p_rich, int p_size, const Color &p_color) 
 	p_rich->add_theme_constant_override("line_separation", _shift_sp(p_size >= 13 ? 5 : 4));
 }
 
+void _shift_apply_rich_mono(RichTextLabel *p_rich, int p_size, const Color &p_color) {
+	_shift_apply_rich(p_rich, p_size, p_color);
+	if (p_rich == nullptr) {
+		return;
+	}
+	const Ref<Font> mono = _shift_mono_font();
+	if (mono.is_valid()) {
+		p_rich->add_theme_font_override("normal_font", mono);
+		p_rich->add_theme_font_override("bold_font", mono);
+		p_rich->add_theme_font_override("mono_font", mono);
+	}
+	p_rich->add_theme_constant_override("line_separation", _shift_sp(3));
+}
+
 String _shift_card_tool_name(const Dictionary &p_card) {
 	return String(p_card.get("tool", p_card.get("name", p_card.get("title", TTR(String::utf8("工具"))))));
 }
@@ -1873,8 +1995,8 @@ String _shift_card_tool_result(const Dictionary &p_card) {
 	return full;
 }
 
-// A compact chat-style tool row whose header toggles the full result inline.
-PanelContainer *_shift_make_tool_row(const Dictionary &p_card, const String &p_key, const Callable &p_on_toggle, bool p_expanded) {
+// A compact chat-style tool card whose header toggles the full result inline.
+Control *_shift_make_tool_row(const Dictionary &p_card, const String &p_key, const Callable &p_on_toggle, bool p_expanded) {
 	const String tool_name = _shift_card_tool_name(p_card);
 	const String tool_status = String(p_card.get("status", "ok"));
 	const bool tool_ok = tool_status == "ok" || tool_status == "done" || tool_status == "success";
@@ -1882,24 +2004,35 @@ PanelContainer *_shift_make_tool_row(const Dictionary &p_card, const String &p_k
 	const String summary = _shift_card_tool_summary(p_card);
 	const String full_text = _shift_card_tool_result(p_card);
 
+	// Indent tool cards into the transcript text column so they sit under the
+	// assistant turn as compact cards instead of full-bleed table rows.
+	MarginContainer *wrap = memnew(MarginContainer);
+	wrap->set_name("ShiftToolRowWrap");
+	wrap->set_h_size_flags(Control::SIZE_EXPAND_FILL);
+	wrap->add_theme_constant_override("margin_left", 34);
+	wrap->add_theme_constant_override("margin_right", 0);
+	wrap->add_theme_constant_override("margin_top", 4);
+	wrap->add_theme_constant_override("margin_bottom", 4);
+
 	PanelContainer *line = memnew(PanelContainer);
 	line->set_name("ShiftToolRow");
 	line->set_h_size_flags(Control::SIZE_EXPAND_FILL);
-	// Indent tool lines into the transcript text column so tools read as compact
-	// list rows under the assistant turn, separated by a hairline only.
-	line->add_theme_style_override("panel", _shift_box_side(Color(0, 0, 0, 0), kShiftBorderSoft, 0, 34, 4, 0, 0, 1, SIDE_BOTTOM));
+	const Color card_bg = tool_running ? Color(0.165f, 0.112f, 0.170f, 0.86f) : (tool_ok ? Color(0.110f, 0.075f, 0.153f, 0.82f) : Color(kShiftRed.r, kShiftRed.g, kShiftRed.b, 0.08f));
+	const Color card_border = tool_running ? Color(kShiftAmber.r, kShiftAmber.g, kShiftAmber.b, 0.34f) : (tool_ok ? kShiftBorderSoft : Color(kShiftRed.r, kShiftRed.g, kShiftRed.b, 0.35f));
+	line->add_theme_style_override("panel", _shift_box(card_bg, card_border, 10, 0, 0, 1));
+	wrap->add_child(line);
 	VBoxContainer *col = memnew(VBoxContainer);
 	col->set_h_size_flags(Control::SIZE_EXPAND_FILL);
-	col->add_theme_constant_override("separation", 2);
+	col->add_theme_constant_override("separation", 0);
 	line->add_child(col);
 
 	Button *head = memnew(Button);
 	head->set_name("ShiftToolHeader");
-	head->set_custom_minimum_size(Size2(0, 28));
+	head->set_custom_minimum_size(Size2(0, 32));
 	head->set_h_size_flags(Control::SIZE_EXPAND_FILL);
 	head->set_focus_mode(Control::FOCUS_ALL);
 	head->set_tooltip_text(full_text);
-	_shift_style_button(head, Color(0, 0, 0, 0), Color(1, 1, 1, 0.045f), Color(0, 0, 0, 0), kShiftText, 0, 0, 0);
+	_shift_style_button(head, Color(0, 0, 0, 0), Color(1, 1, 1, 0.05f), Color(0, 0, 0, 0), kShiftText, 10, 0, 0);
 	if (p_on_toggle.is_valid()) {
 		head->connect("pressed", p_on_toggle);
 	}
@@ -1908,19 +2041,19 @@ PanelContainer *_shift_make_tool_row(const Dictionary &p_card, const String &p_k
 	MarginContainer *hm = memnew(MarginContainer);
 	hm->set_anchors_and_offsets_preset(Control::PRESET_FULL_RECT);
 	hm->set_mouse_filter(Control::MOUSE_FILTER_IGNORE);
-	hm->add_theme_constant_override("margin_left", 0);
+	hm->add_theme_constant_override("margin_left", 10);
 	hm->add_theme_constant_override("margin_right", 8);
-	hm->add_theme_constant_override("margin_top", 4);
-	hm->add_theme_constant_override("margin_bottom", 4);
+	hm->add_theme_constant_override("margin_top", 5);
+	hm->add_theme_constant_override("margin_bottom", 5);
 	head->add_child(hm);
 	HBoxContainer *h = memnew(HBoxContainer);
 	h->set_mouse_filter(Control::MOUSE_FILTER_IGNORE);
-	h->add_theme_constant_override("separation", 7);
+	h->add_theme_constant_override("separation", 8);
 	hm->add_child(h);
 	// Glyph + color: success/running/failure must not rely on hue alone.
-	const Color dot_color = tool_running ? kShiftAmber : (tool_ok ? kShiftGreen : kShiftRed);
+	const Color dot_color = tool_running ? kShiftAmber : (tool_ok ? kShiftGreenLight : kShiftRed);
 	const String status_glyph = tool_running ? String::utf8("●") : (tool_ok ? String::utf8("✓") : String::utf8("✕"));
-	h->add_child(_shift_make_label(status_glyph, 9, dot_color, true));
+	h->add_child(_shift_make_label(status_glyph, 10, dot_color, true));
 	h->add_child(_shift_make_label(tool_name, 12, kShiftSoft, true));
 	if (!summary.is_empty()) {
 		Label *sl = _shift_make_label(_shift_clean_text(summary, 120), 11, kShiftMuted, false);
@@ -1946,11 +2079,17 @@ PanelContainer *_shift_make_tool_row(const Dictionary &p_card, const String &p_k
 	if (p_expanded) {
 		MarginContainer *dm = memnew(MarginContainer);
 		dm->set_h_size_flags(Control::SIZE_EXPAND_FILL);
-		dm->add_theme_constant_override("margin_left", 4);
-		dm->add_theme_constant_override("margin_right", 8);
-		dm->add_theme_constant_override("margin_top", 2);
+		dm->add_theme_constant_override("margin_left", 10);
+		dm->add_theme_constant_override("margin_right", 10);
+		dm->add_theme_constant_override("margin_top", 0);
 		dm->add_theme_constant_override("margin_bottom", 10);
 		col->add_child(dm);
+		// Output lives on its own darker code surface so it reads as data, not
+		// as more chat prose.
+		PanelContainer *detail_surface = memnew(PanelContainer);
+		detail_surface->set_h_size_flags(Control::SIZE_EXPAND_FILL);
+		detail_surface->add_theme_style_override("panel", _shift_box(Color(0.055f, 0.033f, 0.082f), kShiftBorderSoft, 8, 10, 8, 1));
+		dm->add_child(detail_surface);
 		RichTextLabel *detail = memnew(RichTextLabel);
 		detail->set_name("ShiftToolDetail");
 		detail->set_use_bbcode(false);
@@ -1959,12 +2098,12 @@ PanelContainer *_shift_make_tool_row(const Dictionary &p_card, const String &p_k
 		detail->set_selection_enabled(true);
 		detail->set_autowrap_mode(TextServer::AUTOWRAP_WORD_SMART);
 		detail->set_h_size_flags(Control::SIZE_EXPAND_FILL);
-		_shift_apply_rich(detail, 11, kShiftSoft);
+		_shift_apply_rich_mono(detail, 11, kShiftSoft);
 		detail->set_text(full_text);
-		dm->add_child(detail);
+		detail_surface->add_child(detail);
 	}
 	(void)p_key;
-	return line;
+	return wrap;
 }
 
 String _shift_approval_diff_text(const Dictionary &p_approval) {
@@ -2110,14 +2249,20 @@ Control *_shift_make_plan_block(const Dictionary &p_card, const Callable &p_on_t
 	section->set_name("ShiftPlanSection");
 	section->set_h_size_flags(Control::SIZE_EXPAND_FILL);
 	section->add_theme_constant_override("margin_left", 34);
-	section->add_theme_constant_override("margin_right", 4);
-	section->add_theme_constant_override("margin_top", 8);
+	section->add_theme_constant_override("margin_right", 0);
+	section->add_theme_constant_override("margin_top", 6);
 	section->add_theme_constant_override("margin_bottom", 4);
+	// Checklist lives on the same quiet card surface as tool rows.
+	PanelContainer *card = memnew(PanelContainer);
+	card->set_name("ShiftPlanCard");
+	card->set_h_size_flags(Control::SIZE_EXPAND_FILL);
+	card->add_theme_style_override("panel", _shift_box(Color(0.110f, 0.075f, 0.153f, 0.82f), kShiftBorderSoft, 11, 10, 8, 1));
+	section->add_child(card);
 	VBoxContainer *list = memnew(VBoxContainer);
 	list->set_name("ShiftPlanList");
 	list->set_h_size_flags(Control::SIZE_EXPAND_FILL);
 	list->add_theme_constant_override("separation", 5);
-	section->add_child(list);
+	card->add_child(list);
 
 	Button *head = memnew(Button);
 	head->set_name("ShiftPlanHeader");
@@ -2126,7 +2271,7 @@ Control *_shift_make_plan_block(const Dictionary &p_card, const Callable &p_on_t
 	head->set_focus_mode(Control::FOCUS_ALL);
 	head->set_default_cursor_shape(Control::CURSOR_POINTING_HAND);
 	head->set_tooltip_text(TTR(String::utf8("点击展开或收起计划")));
-	_shift_style_button(head, Color(0, 0, 0, 0), Color(1, 1, 1, 0.05f), Color(0, 0, 0, 0), kShiftText, 5, 0, 2);
+	_shift_style_button(head, Color(0, 0, 0, 0), Color(1, 1, 1, 0.05f), Color(0, 0, 0, 0), kShiftText, 8, 0, 0);
 	if (p_on_toggle.is_valid()) {
 		head->connect("pressed", p_on_toggle);
 	}
@@ -2134,7 +2279,7 @@ Control *_shift_make_plan_block(const Dictionary &p_card, const Callable &p_on_t
 	MarginContainer *hm = memnew(MarginContainer);
 	hm->set_anchors_and_offsets_preset(Control::PRESET_FULL_RECT);
 	hm->set_mouse_filter(Control::MOUSE_FILTER_IGNORE);
-	hm->add_theme_constant_override("margin_left", 0);
+	hm->add_theme_constant_override("margin_left", 2);
 	hm->add_theme_constant_override("margin_right", 4);
 	hm->add_theme_constant_override("margin_top", 3);
 	hm->add_theme_constant_override("margin_bottom", 3);
@@ -2168,7 +2313,7 @@ Control *_shift_make_plan_block(const Dictionary &p_card, const Callable &p_on_t
 		const String cls = failed > 0 ? String("hold") : (done >= total ? String("ok") : String("blue"));
 		ProgressBar *bar = _shift_make_progress(cls, float(done) / float(total), 1.0f, "ShiftPlanProgress");
 		bar->set_h_size_flags(Control::SIZE_EXPAND_FILL);
-		bar->set_custom_minimum_size(Size2(0, 3));
+		bar->set_custom_minimum_size(Size2(0, 4));
 		list->add_child(bar);
 		for (int i = 0; i < steps.size(); i++) {
 			if (steps[i].get_type() != Variant::DICTIONARY) {
@@ -2180,10 +2325,18 @@ Control *_shift_make_plan_block(const Dictionary &p_card, const Callable &p_on_t
 			const String tool = String(step.get("tool", String())).strip_edges();
 			const bool is_running = st == "running" || st == "active" || st == "in_progress";
 			const bool is_failed = st == "failed" || st == "error";
+			// The active step gets a soft amber lane so progress is visible at a
+			// glance without turning the whole checklist into a stack of cards.
+			PanelContainer *step_row = memnew(PanelContainer);
+			step_row->set_name("ShiftPlanStepRow");
+			step_row->set_h_size_flags(Control::SIZE_EXPAND_FILL);
+			const Color step_bg = is_running ? Color(kShiftAmber.r, kShiftAmber.g, kShiftAmber.b, 0.08f) : (is_failed ? Color(kShiftRed.r, kShiftRed.g, kShiftRed.b, 0.07f) : Color(0, 0, 0, 0));
+			const Color step_border = is_running ? Color(kShiftAmber.r, kShiftAmber.g, kShiftAmber.b, 0.24f) : (is_failed ? Color(kShiftRed.r, kShiftRed.g, kShiftRed.b, 0.28f) : Color(0, 0, 0, 0));
+			step_row->add_theme_style_override("panel", _shift_box(step_bg, step_border, 7, 6, 3, 1));
 			HBoxContainer *row = memnew(HBoxContainer);
-			row->set_name("ShiftPlanStepRow");
 			row->set_h_size_flags(Control::SIZE_EXPAND_FILL);
 			row->add_theme_constant_override("separation", 7);
+			step_row->add_child(row);
 			Label *glyph = _shift_make_label(_shift_plan_step_glyph(st), 10, _shift_plan_step_color(st), true);
 			glyph->set_custom_minimum_size(Size2(14, 0));
 			glyph->set_horizontal_alignment(HORIZONTAL_ALIGNMENT_CENTER);
@@ -2201,15 +2354,20 @@ Control *_shift_make_plan_block(const Dictionary &p_card, const Callable &p_on_t
 			txt->set_tooltip_text(tip);
 			row->add_child(txt);
 			if (!tool.is_empty()) {
-				Label *tool_label = _shift_make_label(tool, 10, kShiftMuted, false);
+				PanelContainer *tool_chip = memnew(PanelContainer);
+				tool_chip->set_v_size_flags(Control::SIZE_SHRINK_CENTER);
+				tool_chip->set_tooltip_text(tool);
+				tool_chip->add_theme_style_override("panel", _shift_box(Color(1, 1, 1, 0.045f), kShiftBorderSoft, 5, 6, 2, 1));
+				Label *tool_label = _shift_make_label(tool, 9, kShiftMuted, false);
+				tool_label->set_custom_minimum_size(Size2(118, 0));
+				tool_label->set_horizontal_alignment(HORIZONTAL_ALIGNMENT_RIGHT);
 				tool_label->set_clip_text(true);
 				tool_label->set_text_overrun_behavior(TextServer::OVERRUN_TRIM_ELLIPSIS);
-				tool_label->set_custom_minimum_size(Size2(156, 0));
-				tool_label->set_horizontal_alignment(HORIZONTAL_ALIGNMENT_RIGHT);
-				tool_label->set_tooltip_text(tool);
-				row->add_child(tool_label);
+				tool_label->set_mouse_filter(Control::MOUSE_FILTER_IGNORE);
+				tool_chip->add_child(tool_label);
+				row->add_child(tool_chip);
 			}
-			list->add_child(row);
+			list->add_child(step_row);
 		}
 	}
 	return section;
@@ -2248,19 +2406,43 @@ String _shift_artifact_kind_zh(const String &p_path) {
 	return TTR(String::utf8("文件"));
 }
 
+Color _shift_artifact_kind_color(const String &p_path) {
+	const String ext = p_path.get_extension().to_lower();
+	if (ext == "tscn" || ext == "scn") {
+		return kShiftAccentLight;
+	}
+	if (ext == "gd" || ext == "cs" || ext == "gdshader" || ext == "shader") {
+		return kShiftBlue;
+	}
+	if (ext == "png" || ext == "jpg" || ext == "jpeg" || ext == "webp" || ext == "svg") {
+		return kShiftGreenLight;
+	}
+	if (ext == "tres" || ext == "res") {
+		return kShiftAmberLight;
+	}
+	return kShiftMuted;
+}
+
 PanelContainer *_shift_make_artifact_row(const Dictionary &p_res, const Callable &p_open, const Callable &p_reveal) {
 	const String path = String(p_res.get("path", String()));
 	PanelContainer *row = memnew(PanelContainer);
 	row->set_name("ShiftArtifactRow");
 	row->set_h_size_flags(Control::SIZE_EXPAND_FILL);
-	row->add_theme_style_override("panel", _shift_box_side(Color(0, 0, 0, 0), kShiftBorderSoft, 0, 0, 4, 4, 4, 1, SIDE_BOTTOM));
+	row->add_theme_style_override("panel", _shift_box_side(Color(0, 0, 0, 0), Color(kShiftBorderSoft.r, kShiftBorderSoft.g, kShiftBorderSoft.b, 0.70f), 0, 2, 2, 6, 6, 1, SIDE_BOTTOM));
 	HBoxContainer *h = memnew(HBoxContainer);
 	h->set_h_size_flags(Control::SIZE_EXPAND_FILL);
 	h->add_theme_constant_override("separation", 8);
 	row->add_child(h);
-	Label *kind = _shift_make_label(_shift_artifact_kind_zh(path), 10, kShiftMuted, false);
-	kind->set_custom_minimum_size(Size2(30, 0));
-	h->add_child(kind);
+	// Color-coded extension badge: scenes pink, scripts cyan, images green.
+	const Color kind_color = _shift_artifact_kind_color(path);
+	PanelContainer *kind_chip = memnew(PanelContainer);
+	kind_chip->set_v_size_flags(Control::SIZE_SHRINK_CENTER);
+	kind_chip->set_custom_minimum_size(Size2(38, 0));
+	kind_chip->add_theme_style_override("panel", _shift_box(Color(kind_color.r, kind_color.g, kind_color.b, 0.12f), Color(kind_color.r, kind_color.g, kind_color.b, 0.30f), 5, 7, 2, 1));
+	Label *kind = _shift_make_label(_shift_artifact_kind_zh(path), 9, kind_color, true);
+	kind->set_horizontal_alignment(HORIZONTAL_ALIGNMENT_CENTER);
+	kind_chip->add_child(kind);
+	h->add_child(kind_chip);
 	VBoxContainer *meta = memnew(VBoxContainer);
 	meta->set_h_size_flags(Control::SIZE_EXPAND_FILL);
 	meta->add_theme_constant_override("separation", 0);
@@ -2275,26 +2457,39 @@ PanelContainer *_shift_make_artifact_row(const Dictionary &p_res, const Callable
 	if (dir.is_empty()) {
 		dir = String("res://");
 	}
+	const int added = int(p_res.get("added", 0));
+	const int removed = int(p_res.get("removed", 0));
+	HBoxContainer *sub = memnew(HBoxContainer);
+	sub->add_theme_constant_override("separation", 5);
+	meta->add_child(sub);
 	Label *dir_label = _shift_make_label(dir, 10, kShiftMuted, false);
+	dir_label->set_h_size_flags(Control::SIZE_EXPAND_FILL);
 	dir_label->set_clip_text(true);
 	dir_label->set_text_overrun_behavior(TextServer::OVERRUN_TRIM_ELLIPSIS);
 	dir_label->set_tooltip_text(path.get_base_dir());
-	meta->add_child(dir_label);
+	sub->add_child(dir_label);
+	if (added > 0) {
+		sub->add_child(_shift_make_label(vformat(String::utf8("+%d"), added), 10, kShiftGreenLight, true));
+	}
+	if (removed > 0) {
+		sub->add_child(_shift_make_label(vformat(String::utf8("−%d"), removed), 10, kShiftRedLight, true));
+	}
 	const bool staged = bool(p_res.get("staged", false));
-	const int added = int(p_res.get("added", 0));
-	const int removed = int(p_res.get("removed", 0));
 	if (staged) {
-		h->add_child(_shift_make_label(TTR(String::utf8("待审")), 11, kShiftAmberLight, true));
-	} else if (added > 0 || removed > 0) {
-		h->add_child(_shift_make_label(vformat(String::utf8("+%d −%d"), added, removed), 11, kShiftMuted, false));
+		PanelContainer *staged_pill = memnew(PanelContainer);
+		staged_pill->set_v_size_flags(Control::SIZE_SHRINK_CENTER);
+		staged_pill->add_theme_style_override("panel", _shift_box(Color(kShiftAmber.r, kShiftAmber.g, kShiftAmber.b, 0.12f), Color(kShiftAmber.r, kShiftAmber.g, kShiftAmber.b, 0.32f), 99, 8, 3, 1));
+		staged_pill->add_child(_shift_make_label(TTR(String::utf8("待审")), 10, kShiftAmberLight, true));
+		h->add_child(staged_pill);
 	}
 	Button *open = memnew(Button);
 	open->set_name("ShiftArtifactOpen");
 	open->set_text(TTR(String::utf8("打开")));
 	open->set_focus_mode(Control::FOCUS_ALL);
+	open->set_v_size_flags(Control::SIZE_SHRINK_CENTER);
 	open->set_default_cursor_shape(Control::CURSOR_POINTING_HAND);
 	open->add_theme_font_size_override("font_size", _shift_sp(10));
-	_shift_style_button(open, Color(0, 0, 0, 0), Color(1, 1, 1, 0.06f), Color(0, 0, 0, 0), kShiftBlue, 5, 6, 2);
+	_shift_style_button(open, Color(kShiftBlue.r, kShiftBlue.g, kShiftBlue.b, 0.08f), Color(kShiftBlue.r, kShiftBlue.g, kShiftBlue.b, 0.18f), Color(kShiftBlue.r, kShiftBlue.g, kShiftBlue.b, 0.28f), kShiftBlue, 6, 8, 3);
 	if (p_open.is_valid()) {
 		open->connect("pressed", p_open);
 	}
@@ -2303,10 +2498,11 @@ PanelContainer *_shift_make_artifact_row(const Dictionary &p_res, const Callable
 	reveal->set_name("ShiftArtifactReveal");
 	reveal->set_text(TTR(String::utf8("定位")));
 	reveal->set_focus_mode(Control::FOCUS_ALL);
+	reveal->set_v_size_flags(Control::SIZE_SHRINK_CENTER);
 	reveal->set_default_cursor_shape(Control::CURSOR_POINTING_HAND);
 	reveal->set_tooltip_text(TTR(String::utf8("在文件系统中定位")));
 	reveal->add_theme_font_size_override("font_size", _shift_sp(10));
-	_shift_style_button(reveal, Color(0, 0, 0, 0), Color(1, 1, 1, 0.06f), Color(0, 0, 0, 0), kShiftSoft, 5, 6, 2);
+	_shift_style_button(reveal, Color(0, 0, 0, 0), Color(1, 1, 1, 0.06f), kShiftBorderSoft, kShiftSoft, 6, 8, 3);
 	if (p_reveal.is_valid()) {
 		reveal->connect("pressed", p_reveal);
 	}
@@ -2314,16 +2510,26 @@ PanelContainer *_shift_make_artifact_row(const Dictionary &p_res, const Callable
 	return row;
 }
 
-PanelContainer *_shift_make_queued_row(const Dictionary &p_item, const Callable &p_cancel) {
+Control *_shift_make_queued_row(const Dictionary &p_item, const Callable &p_cancel) {
 	const String full = String(p_item.get("prompt", String())).strip_edges();
 	String preview = _shift_clean_text(full.replace("\n", " "), 120);
 	if (preview.is_empty()) {
 		preview = TTR(String::utf8("（无文本）"));
 	}
+	MarginContainer *wrap = memnew(MarginContainer);
+	wrap->set_name("ShiftQueuedRowWrap");
+	wrap->set_h_size_flags(Control::SIZE_EXPAND_FILL);
+	wrap->add_theme_constant_override("margin_top", 3);
+	wrap->add_theme_constant_override("margin_bottom", 3);
 	PanelContainer *row = memnew(PanelContainer);
 	row->set_name("ShiftQueuedRow");
 	row->set_h_size_flags(Control::SIZE_EXPAND_FILL);
-	row->add_theme_style_override("panel", _shift_box_side(Color(0, 0, 0, 0), kShiftBorderSoft, 0, 12, 4, 6, 6, 1, SIDE_BOTTOM));
+	// Next-step steers look like a warm stub of the composer: visibly waiting,
+	// not yet part of the transcript.
+	Ref<StyleBoxFlat> queued_box = _shift_box(Color(0.165f, 0.106f, 0.188f, 0.94f), Color(kShiftAmber.r, kShiftAmber.g, kShiftAmber.b, 0.34f), 10, 12, 7, 1);
+	queued_box->set_border_width(SIDE_LEFT, 3);
+	row->add_theme_style_override("panel", queued_box);
+	wrap->add_child(row);
 	HBoxContainer *h = memnew(HBoxContainer);
 	h->set_h_size_flags(Control::SIZE_EXPAND_FILL);
 	h->add_theme_constant_override("separation", 8);
@@ -2347,13 +2553,13 @@ PanelContainer *_shift_make_queued_row(const Dictionary &p_item, const Callable 
 	cancel->set_default_cursor_shape(Control::CURSOR_POINTING_HAND);
 	cancel->set_tooltip_text(TTR(String::utf8("从下一步队列移除")));
 	cancel->add_theme_font_size_override("font_size", _shift_sp(10));
-	_shift_style_button(cancel, Color(0, 0, 0, 0), Color(1, 1, 1, 0.06f), Color(0, 0, 0, 0), kShiftMuted, 5, 6, 2);
+	_shift_style_button(cancel, Color(0, 0, 0, 0), Color(kShiftRed.r, kShiftRed.g, kShiftRed.b, 0.12f), Color(kShiftRed.r, kShiftRed.g, kShiftRed.b, 0.28f), kShiftMuted, 6, 8, 3);
 	cancel->add_theme_color_override("font_hover_color", kShiftRedLight);
 	if (p_cancel.is_valid()) {
 		cancel->connect("pressed", p_cancel);
 	}
 	h->add_child(cancel);
-	return row;
+	return wrap;
 }
 
 } // namespace
@@ -2406,7 +2612,7 @@ void AgentDock::_on_shift_task_toggle() {
 		shift_task_scroll->set_visible(show_rows);
 		if (show_rows) {
 			const int visible_rows = MIN(count, 4);
-			const int list_h = visible_rows * 48 + MAX(0, visible_rows - 1) * 4 + 8;
+			const int list_h = visible_rows * 46 + MAX(0, visible_rows - 1) * 6 + 8;
 			shift_task_scroll->set_custom_minimum_size(Size2(0, list_h));
 		}
 	}
@@ -3178,36 +3384,38 @@ void AgentDock::_render_shift(AgentHost *p_host, const Dictionary &p_state, cons
 			const bool active_row = key == shift_view_key;
 			Button *row = memnew(Button);
 			row->set_name("ShiftTaskRow");
-			row->set_custom_minimum_size(Size2(0, 48));
+			row->set_custom_minimum_size(Size2(0, 46));
 			row->set_h_size_flags(Control::SIZE_EXPAND_FILL);
 			row->set_focus_mode(Control::FOCUS_ALL);
 			row->set_tooltip_text(String(e.get("task_title", String())));
+			// Each task is a soft rounded row inside the drawer card; active row
+			// picks up the pink accent, hover lifts the plum surface.
 			Ref<StyleBoxFlat> row_normal;
 			if (active_row) {
-				row_normal = _shift_box_side(Color(0.210f, 0.130f, 0.260f, 0.45f), kShiftBorderSoft, 0, 0, 0, 0, 0, 1, SIDE_BOTTOM);
+				row_normal = _shift_box(Color(kShiftAccent.r, kShiftAccent.g, kShiftAccent.b, 0.12f), Color(kShiftAccent.r, kShiftAccent.g, kShiftAccent.b, 0.38f), 10, 0, 0, 1);
 			} else {
-				row_normal = _shift_box_side(Color(0, 0, 0, 0), kShiftBorderSoft, 0, 0, 0, 0, 0, 1, SIDE_BOTTOM);
+				row_normal = _shift_box(Color(0.149f, 0.106f, 0.204f, 0.55f), kShiftBorderSoft, 10, 0, 0, 1);
 			}
-			Ref<StyleBoxFlat> row_hover = _shift_box_side(Color(1, 1, 1, 0.045f), kShiftBorderSoft, 0, 0, 0, 0, 0, 1, SIDE_BOTTOM);
-			Ref<StyleBoxFlat> row_focus = _shift_box(Color(0, 0, 0, 0), Color(kShiftBlue.r, kShiftBlue.g, kShiftBlue.b, 0.85f), 0, 0, 0, 1);
+			Ref<StyleBoxFlat> row_hover = _shift_box(Color(0.212f, 0.145f, 0.278f, 0.95f), active_row ? Color(kShiftAccent.r, kShiftAccent.g, kShiftAccent.b, 0.55f) : kShiftBorder, 10, 0, 0, 1);
+			Ref<StyleBoxFlat> row_pressed = _shift_box(Color(0.180f, 0.122f, 0.238f, 0.98f), active_row ? Color(kShiftAccent.r, kShiftAccent.g, kShiftAccent.b, 0.55f) : kShiftBorder, 10, 0, 0, 1);
+			Ref<StyleBoxFlat> row_focus = _shift_box(Color(0, 0, 0, 0), Color(kShiftBlue.r, kShiftBlue.g, kShiftBlue.b, 0.85f), 10, 0, 0, 2);
 			row->add_theme_style_override("normal", row_normal);
 			row->add_theme_style_override("hover", row_hover);
-			row->add_theme_style_override("pressed", row_hover);
+			row->add_theme_style_override("pressed", row_pressed);
 			row->add_theme_style_override("focus", row_focus);
 			row->connect("pressed", callable_mp(this, &AgentDock::_open_shift_thread).bind(key));
-			// Saturated status rail on the far left of every task row, matching
-			// the SHIFT mock: green done, amber running, red paused, blue idle.
-			ColorRect *rail = memnew(ColorRect);
+			// Inset rounded status rail: green done, amber running, red paused, blue idle.
+			const Color rail_color = cls == "ok" ? Color(kShiftGreen.r, kShiftGreen.g, kShiftGreen.b, 0.80f) :
+					(cls == "run" ? kShiftAmber :
+					(cls == "hold" ? kShiftRed : kShiftBlueDeep));
+			PanelContainer *rail = memnew(PanelContainer);
 			rail->set_name("ShiftTaskRail");
 			rail->set_anchors_and_offsets_preset(Control::PRESET_LEFT_WIDE);
 			rail->set_offset(SIDE_LEFT, 0);
-			rail->set_offset(SIDE_RIGHT, 2);
-			rail->set_offset(SIDE_TOP, 0);
-			rail->set_offset(SIDE_BOTTOM, 0);
-			const Color rail_color = cls == "ok" ? Color(0.340f, 0.250f, 0.400f) :
-					(cls == "run" ? Color(0.984f, 0.749f, 0.141f) :
-					(cls == "hold" ? Color(0.973f, 0.443f, 0.443f) : Color(0.141f, 0.859f, 1.0f)));
-			rail->set_color(rail_color);
+			rail->set_offset(SIDE_RIGHT, 3);
+			rail->set_offset(SIDE_TOP, 9);
+			rail->set_offset(SIDE_BOTTOM, -9);
+			rail->add_theme_style_override("panel", _shift_box(rail_color, Color(0, 0, 0, 0), 2, 0, 0, 0));
 			rail->set_mouse_filter(Control::MOUSE_FILTER_IGNORE);
 			row->add_child(rail);
 			MarginContainer *rm = memnew(MarginContainer);
@@ -3219,32 +3427,34 @@ void AgentDock::_render_shift(AgentHost *p_host, const Dictionary &p_state, cons
 			rm->set_mouse_filter(Control::MOUSE_FILTER_IGNORE);
 			row->add_child(rm);
 			HBoxContainer *rh = memnew(HBoxContainer);
-			rh->add_theme_constant_override("separation", 10);
+			rh->add_theme_constant_override("separation", 7);
 			rh->set_mouse_filter(Control::MOUSE_FILTER_IGNORE);
 			rm->add_child(rh);
 			const String role_label = String(e.get("role_label", TTR(String::utf8("子代理"))));
-			rh->add_child(_shift_make_avatar(role_label.substr(0, 1), _shift_avatar_bg(String(e.get("role", String()))), 22, 10));
-			Label *name = _shift_make_label(role_label, 12, kShiftBright, true);
-			name->set_custom_minimum_size(Size2(70, 0));
-			name->set_clip_text(true);
-			name->set_text_overrun_behavior(TextServer::OVERRUN_TRIM_ELLIPSIS);
-			rh->add_child(name);
+			PanelContainer *role_badge = memnew(PanelContainer);
+			role_badge->set_name("ShiftTaskRole");
+			role_badge->set_v_size_flags(Control::SIZE_SHRINK_CENTER);
+			role_badge->add_theme_style_override("panel", _shift_box(_shift_avatar_bg(String(e.get("role", String()))), Color(1, 1, 1, 0.08f), 7, 6, 3, 1));
+			Label *role_text = _shift_make_label(role_label, 10, Color(0.102f, 0.043f, 0.125f), true);
+			role_text->set_horizontal_alignment(HORIZONTAL_ALIGNMENT_CENTER);
+			role_badge->add_child(role_text);
+			rh->add_child(role_badge);
 			Label *task = _shift_make_label(String(e.get("task_title", String())), 12, kShiftSoft, false);
 			task->set_h_size_flags(Control::SIZE_EXPAND_FILL);
 			task->set_clip_text(true);
 			task->set_text_overrun_behavior(TextServer::OVERRUN_TRIM_ELLIPSIS);
 			rh->add_child(task);
-			rh->add_child(_shift_make_progress(cls, _shift_progress_fraction(e), 72.0f));
-			Label *steps = _shift_make_label(_shift_steps_text(e), 11, kShiftMuted, false);
-			steps->set_custom_minimum_size(Size2(34, 0));
+			rh->add_child(_shift_make_progress(cls, _shift_progress_fraction(e), 36.0f));
+			Label *steps = _shift_make_label(_shift_steps_text(e), 10, kShiftMuted, false);
+			steps->set_custom_minimum_size(Size2(26, 0));
 			steps->set_horizontal_alignment(HORIZONTAL_ALIGNMENT_RIGHT);
 			rh->add_child(steps);
 			if (_shift_is_terminal(status)) {
-				Label *done_label = _shift_make_label(String::utf8("✓ ") + _shift_status_label(status), 10, kShiftMuted, false);
+				Label *done_label = _shift_make_label(String::utf8("✓ ") + _shift_status_label(status), 10, cls == "ok" ? kShiftGreenLight : kShiftMuted, false);
 				done_label->set_tooltip_text(String::utf8("● ") + _shift_status_label(status));
 				rh->add_child(done_label);
 			} else {
-				rh->add_child(_shift_make_pill(String::utf8("● ") + _shift_status_label(status), cls));
+				rh->add_child(_shift_make_pill(String::utf8("● ") + _shift_status_label(status), cls, nullptr, String(), 6));
 			}
 			Label *chev = _shift_make_label(String::utf8("›"), 14, kShiftMuted, false);
 			rh->add_child(chev);
@@ -3257,7 +3467,7 @@ void AgentDock::_render_shift(AgentHost *p_host, const Dictionary &p_state, cons
 			shift_task_scroll->set_visible(show_rows);
 			if (show_rows) {
 				const int visible_rows = MIN(count, 4);
-				const int list_h = visible_rows * 48 + MAX(0, visible_rows - 1) * 4 + 8;
+				const int list_h = visible_rows * 46 + MAX(0, visible_rows - 1) * 6 + 8;
 				shift_task_scroll->set_custom_minimum_size(Size2(0, list_h));
 			}
 		}
@@ -3294,7 +3504,7 @@ void AgentDock::_render_shift(AgentHost *p_host, const Dictionary &p_state, cons
 			shift_approval_detail_scroll->set_visible(shift_approval_expanded);
 			if (shift_approval_expanded) {
 				const int diff_lines = diff_text.split("\n").size();
-				const int detail_h = CLAMP(diff_lines * 18 + 20, 96, 216);
+				const int detail_h = CLAMP(diff_lines * 18 + 26, 96, 224);
 				shift_approval_detail_scroll->set_custom_minimum_size(Size2(0, detail_h));
 			}
 		}
@@ -3304,7 +3514,7 @@ void AgentDock::_render_shift(AgentHost *p_host, const Dictionary &p_state, cons
 			shift_approval_detail_sig = a_sig;
 		}
 		if (shift_approval_tag != nullptr) {
-			shift_approval_tag->set_text(TTR(String::utf8("待审批 01")));
+			shift_approval_tag->set_text(String::utf8("● ") + TTR(String::utf8("待审批 01")));
 		}
 		if (approval_label != nullptr) {
 			approval_label->set_text(a_tool);
@@ -3397,28 +3607,30 @@ void AgentDock::_render_shift(AgentHost *p_host, const Dictionary &p_state, cons
 			const String role_label = String(e.get("role_label", TTR(String::utf8("子代理"))));
 			Button *row = memnew(Button);
 			row->set_name("ShiftSubagentRow");
-			row->set_custom_minimum_size(Size2(0, 60));
+			row->set_custom_minimum_size(Size2(0, 64));
 			row->set_h_size_flags(Control::SIZE_EXPAND_FILL);
 			row->set_focus_mode(Control::FOCUS_ALL);
 			row->set_tooltip_text(TTR(String::utf8("打开子代理对话")));
+			// Rounded cards stacked in the popup; active thread wears the pink tint.
 			Ref<StyleBoxFlat> row_normal;
 			if (active_row) {
-				row_normal = _shift_box_side(Color(0.220f, 0.140f, 0.270f, 0.65f), kShiftBorderSoft, 0, 0, 0, 0, 0, 1, SIDE_BOTTOM);
+				row_normal = _shift_box(Color(kShiftAccent.r, kShiftAccent.g, kShiftAccent.b, 0.13f), Color(kShiftAccent.r, kShiftAccent.g, kShiftAccent.b, 0.40f), 10, 0, 0, 1);
 			} else {
-				row_normal = _shift_box_side(Color(0, 0, 0, 0), kShiftBorderSoft, 0, 0, 0, 0, 0, 1, SIDE_BOTTOM);
+				row_normal = _shift_box(Color(0.149f, 0.106f, 0.204f, 0.52f), kShiftBorderSoft, 10, 0, 0, 1);
 			}
-			Ref<StyleBoxFlat> row_hover = _shift_box_side(Color(0.170f, 0.110f, 0.220f, 0.75f), kShiftBorderSoft, 0, 0, 0, 0, 0, 1, SIDE_BOTTOM);
+			Ref<StyleBoxFlat> row_hover = _shift_box(Color(0.212f, 0.145f, 0.278f, 0.95f), active_row ? Color(kShiftAccent.r, kShiftAccent.g, kShiftAccent.b, 0.58f) : kShiftBorder, 10, 0, 0, 1);
+			Ref<StyleBoxFlat> row_pressed = _shift_box(Color(0.180f, 0.122f, 0.238f, 0.98f), active_row ? Color(kShiftAccent.r, kShiftAccent.g, kShiftAccent.b, 0.58f) : kShiftBorder, 10, 0, 0, 1);
 			row->add_theme_style_override("normal", row_normal);
 			row->add_theme_style_override("hover", row_hover);
-			row->add_theme_style_override("pressed", row_hover);
-			row->add_theme_style_override("focus", _shift_box(Color(0, 0, 0, 0), Color(kShiftBlue.r, kShiftBlue.g, kShiftBlue.b, 0.85f), 0, 0, 0, 1));
+			row->add_theme_style_override("pressed", row_pressed);
+			row->add_theme_style_override("focus", _shift_box(Color(0, 0, 0, 0), Color(kShiftBlue.r, kShiftBlue.g, kShiftBlue.b, 0.85f), 10, 0, 0, 2));
 			row->connect("pressed", callable_mp(this, &AgentDock::_open_shift_thread).bind(key));
 			MarginContainer *rm = memnew(MarginContainer);
 			rm->set_anchors_and_offsets_preset(Control::PRESET_FULL_RECT);
-			rm->add_theme_constant_override("margin_left", active_row ? 10 : 10);
+			rm->add_theme_constant_override("margin_left", 10);
 			rm->add_theme_constant_override("margin_right", 10);
-			rm->add_theme_constant_override("margin_top", 5);
-			rm->add_theme_constant_override("margin_bottom", 5);
+			rm->add_theme_constant_override("margin_top", 6);
+			rm->add_theme_constant_override("margin_bottom", 6);
 			rm->set_mouse_filter(Control::MOUSE_FILTER_IGNORE);
 			row->add_child(rm);
 			HBoxContainer *rh = memnew(HBoxContainer);
@@ -3430,7 +3642,7 @@ void AgentDock::_render_shift(AgentHost *p_host, const Dictionary &p_state, cons
 			VBoxContainer *mid = memnew(VBoxContainer);
 			mid->set_h_size_flags(Control::SIZE_EXPAND_FILL);
 			mid->set_v_size_flags(Control::SIZE_SHRINK_CENTER);
-			mid->add_theme_constant_override("separation", -1);
+			mid->add_theme_constant_override("separation", 0);
 			mid->set_mouse_filter(Control::MOUSE_FILTER_IGNORE);
 			rh->add_child(mid);
 			HBoxContainer *line1 = memnew(HBoxContainer);
@@ -3465,7 +3677,7 @@ void AgentDock::_render_shift(AgentHost *p_host, const Dictionary &p_state, cons
 			right->add_theme_constant_override("separation", 2);
 			rh->add_child(right);
 			if (_shift_is_terminal(status)) {
-				Label *done_label = _shift_make_label(String::utf8("✓ ") + _shift_status_label(status), 10, kShiftMuted, false);
+				Label *done_label = _shift_make_label(String::utf8("✓ ") + _shift_status_label(status), 10, cls == "ok" ? kShiftGreenLight : kShiftMuted, false);
 				done_label->set_horizontal_alignment(HORIZONTAL_ALIGNMENT_RIGHT);
 				right->add_child(done_label);
 			} else {
@@ -3848,7 +4060,7 @@ void AgentDock::_render_shift(AgentHost *p_host, const Dictionary &p_state, cons
 				head_title->set_text_overrun_behavior(TextServer::OVERRUN_TRIM_ELLIPSIS);
 				head->add_child(head_title);
 				if (_shift_is_terminal(status)) {
-					head->add_child(_shift_make_label(String::utf8("✓ ") + _shift_status_label(status), 10, kShiftMuted, false));
+					head->add_child(_shift_make_label(String::utf8("✓ ") + _shift_status_label(status), 10, cls == "ok" ? kShiftGreenLight : kShiftMuted, false));
 				} else {
 					head->add_child(_shift_make_pill(String::utf8("● ") + _shift_status_label(status), cls));
 				}
@@ -3903,8 +4115,9 @@ void AgentDock::_render_shift(AgentHost *p_host, const Dictionary &p_state, cons
 				Button *view_btn = memnew(Button);
 				view_btn->set_name("ShiftReportViewThread");
 				view_btn->set_text(TTR(String::utf8("查看对话 →")));
-				view_btn->add_theme_font_size_override("font_size", 12);
-				_shift_style_button(view_btn, Color(0, 0, 0, 0), Color(1, 1, 1, 0.06f), Color(0, 0, 0, 0), kShiftBlue, 5, 6, 2);
+				view_btn->set_v_size_flags(Control::SIZE_SHRINK_CENTER);
+				view_btn->add_theme_font_size_override("font_size", 11);
+				_shift_style_button(view_btn, Color(kShiftBlue.r, kShiftBlue.g, kShiftBlue.b, 0.07f), Color(kShiftBlue.r, kShiftBlue.g, kShiftBlue.b, 0.16f), Color(kShiftBlue.r, kShiftBlue.g, kShiftBlue.b, 0.26f), kShiftBlue, 7, 9, 3);
 				view_btn->connect("pressed", callable_mp(this, &AgentDock::_open_shift_thread).bind(key));
 				foot->add_child(view_btn);
 				_shift_ignore_mouse_recursive(v);
@@ -3916,36 +4129,43 @@ void AgentDock::_render_shift(AgentHost *p_host, const Dictionary &p_state, cons
 			const String kind = String(card.get("kind", String()));
 			const String role = String(card.get("role", String()));
 			if (kind == "message" && role == "user") {
-				// List-style user row: no right-aligned bubble, flat item with divider.
-				MarginContainer *wrap = memnew(MarginContainer);
-				wrap->set_name("ShiftUserBubbleWrap");
-				wrap->set_h_size_flags(Control::SIZE_EXPAND_FILL);
-				PanelContainer *bubble = memnew(PanelContainer);
-				bubble->set_name("ShiftUserBubble");
-				bubble->set_h_size_flags(Control::SIZE_EXPAND_FILL);
-				bubble->add_theme_style_override("panel", _shift_box_side(Color(0, 0, 0, 0), kShiftBorderSoft, 0, 12, 10, 10, 10, 1, SIDE_BOTTOM));
-				VBoxContainer *bv = memnew(VBoxContainer);
-				bv->add_theme_constant_override("separation", 4);
-				bubble->add_child(bv);
-				HBoxContainer *user_head = memnew(HBoxContainer);
-				user_head->add_theme_constant_override("separation", 8);
-				bv->add_child(user_head);
-				const String user_role = in_thread ? TTR(String::utf8("主助手")) : TTR(String::utf8("你"));
-				user_head->add_child(_shift_make_label(user_role, 11, kShiftBlue, true));
-				const double t = double(card.get("unix_time", 0.0));
-				const String clock = _format_message_clock(t > 1000.0 && t > 1e11 ? t / 1000.0 : t);
-				if (!clock.is_empty()) {
-					user_head->add_child(_shift_make_label(clock, 10, kShiftMuted, false));
-				}
-				const String content = String(card.get("content", String()));
-				Label *body = _shift_make_label(content, 13, kShiftBright, false);
-				body->set_autowrap_mode(TextServer::AUTOWRAP_WORD_SMART);
-				body->set_h_size_flags(Control::SIZE_EXPAND_FILL);
-				bv->add_child(body);
-				wrap->add_child(bubble);
-				shift_feed->add_child(wrap);
+				// User turn: a compact plum card inset from the transcript edge so own
+			// messages read as distinct input blocks without becoming chat-bubble
+			// balloons.
+			MarginContainer *wrap = memnew(MarginContainer);
+			wrap->set_name("ShiftUserBubbleWrap");
+			wrap->set_h_size_flags(Control::SIZE_EXPAND_FILL);
+			wrap->add_theme_constant_override("margin_top", 6);
+			wrap->add_theme_constant_override("margin_bottom", 6);
+			PanelContainer *bubble = memnew(PanelContainer);
+			bubble->set_name("ShiftUserBubble");
+			bubble->set_h_size_flags(Control::SIZE_EXPAND_FILL);
+			bubble->add_theme_style_override("panel", _shift_box(Color(0.180f, 0.118f, 0.240f, 0.86f), kShiftBorderSoft, 12, 14, 10, 1));
+			VBoxContainer *bv = memnew(VBoxContainer);
+			bv->add_theme_constant_override("separation", 4);
+			bubble->add_child(bv);
+			HBoxContainer *user_head = memnew(HBoxContainer);
+			user_head->add_theme_constant_override("separation", 8);
+			bv->add_child(user_head);
+			const String user_role = in_thread ? TTR(String::utf8("主助手")) : TTR(String::utf8("你"));
+			user_head->add_child(_shift_make_label(user_role, 11, kShiftAccentLight, true));
+			const double t = double(card.get("unix_time", 0.0));
+			const String clock = _format_message_clock(t > 1000.0 && t > 1e11 ? t / 1000.0 : t);
+			if (!clock.is_empty()) {
+				user_head->add_child(_shift_make_label(clock, 10, kShiftMuted, false));
+			}
+			const String content = String(card.get("content", String()));
+			Label *body = _shift_make_label(content, 13, kShiftBright, false);
+			body->set_autowrap_mode(TextServer::AUTOWRAP_WORD_SMART);
+			body->add_theme_constant_override("line_spacing", 4);
+			body->set_h_size_flags(Control::SIZE_EXPAND_FILL);
+			bv->add_child(body);
+			wrap->add_child(bubble);
+			shift_feed->add_child(wrap);
 			} else if (kind == "message" && role == "assistant") {
-				// Assistant bubble with the Sakura "值" avatar.
+				// Assistant turn: avatar column + quiet plum-tinted card. The main
+				// assistant's "值" avatar carries a soft pink halo so the primary
+				// voice in the transcript stays identifiable at a glance.
 				HBoxContainer *row = memnew(HBoxContainer);
 				row->set_name("ShiftAssistantBubbleRow");
 				row->add_theme_constant_override("separation", 10);
@@ -3954,17 +4174,24 @@ void AgentDock::_render_shift(AgentHost *p_host, const Dictionary &p_state, cons
 				PanelContainer *assistant_avatar = in_thread
 						? _shift_make_avatar(sub_role_label.substr(0, 1), _shift_avatar_bg(String(view_entry.get("role", String()))), 24, 11)
 						: _shift_make_avatar(TTR(String::utf8("值")), kShiftAccent, 24, 11);
+				if (!in_thread) {
+					Ref<StyleBoxFlat> avatar_box = _shift_box(kShiftAccent, Color(1.0f, 0.74f, 0.88f, 0.42f), 11, 0, 0, 1);
+					avatar_box->set_shadow_color(Color(kShiftAccent.r, kShiftAccent.g, kShiftAccent.b, 0.30f));
+					avatar_box->set_shadow_size(10);
+					avatar_box->set_shadow_offset(Vector2(0, 2));
+					assistant_avatar->add_theme_style_override("panel", avatar_box);
+				}
 				assistant_avatar->set_v_size_flags(Control::SIZE_SHRINK_BEGIN);
 				row->add_child(assistant_avatar);
 				VBoxContainer *col = memnew(VBoxContainer);
 				col->set_h_size_flags(Control::SIZE_EXPAND_FILL);
-				col->add_theme_constant_override("separation", 3);
+				col->add_theme_constant_override("separation", 4);
 				row->add_child(col);
 				HBoxContainer *head = memnew(HBoxContainer);
 				head->add_theme_constant_override("separation", 6);
 				col->add_child(head);
 				head->add_child(_shift_make_label(in_thread ? sub_role_label : TTR(String::utf8("值班台")), 12, kShiftBright, true));
-				head->add_child(_shift_make_label(in_thread ? TTR(String::utf8("子代理")) : TTR(String::utf8("主助手")), 11, kShiftSoft, false));
+				head->add_child(_shift_make_label(in_thread ? TTR(String::utf8("子代理")) : TTR(String::utf8("主助手")), 10, kShiftMuted, false));
 				const double t = double(card.get("unix_time", 0.0));
 				const String clock = _format_message_clock(t > 1000.0 && t > 1e11 ? t / 1000.0 : t);
 				if (!clock.is_empty()) {
@@ -3976,7 +4203,7 @@ void AgentDock::_render_shift(AgentHost *p_host, const Dictionary &p_state, cons
 				PanelContainer *bubble = memnew(PanelContainer);
 				bubble->set_name("ShiftAssistantBubble");
 				bubble->set_h_size_flags(Control::SIZE_EXPAND_FILL);
-				bubble->add_theme_style_override("panel", _shift_box_side(Color(0, 0, 0, 0), kShiftBorderSoft, 0, 0, 0, 4, 14, 1, SIDE_BOTTOM));
+				bubble->add_theme_style_override("panel", _shift_box(Color(0.110f, 0.075f, 0.153f, 0.78f), kShiftBorderSoft, 12, 12, 10, 1));
 				col->add_child(bubble);
 				RichTextLabel *body = memnew(RichTextLabel);
 				body->set_use_bbcode(true);
@@ -3988,7 +4215,13 @@ void AgentDock::_render_shift(AgentHost *p_host, const Dictionary &p_state, cons
 				_shift_apply_rich(body, 13, kShiftText);
 				_render_markdown(body, String(card.get("content", String())), Array());
 				bubble->add_child(body);
-				shift_feed->add_child(row);
+				MarginContainer *row_wrap = memnew(MarginContainer);
+				row_wrap->set_name("ShiftAssistantBubbleWrap");
+				row_wrap->set_h_size_flags(Control::SIZE_EXPAND_FILL);
+				row_wrap->add_theme_constant_override("margin_top", 6);
+				row_wrap->add_theme_constant_override("margin_bottom", 6);
+				row_wrap->add_child(row);
+				shift_feed->add_child(row_wrap);
 			} else if (kind == "plan") {
 				const String task_id = String(card.get("task_id", String()));
 				const String plan_key = "plan|" + (task_id.is_empty() ? vformat("card:%d", i) : task_id);
@@ -4000,10 +4233,16 @@ void AgentDock::_render_shift(AgentHost *p_host, const Dictionary &p_state, cons
 				shift_feed->add_child(_shift_make_plan_block(card, plan_toggle, plan_expanded));
 			} else if (kind == "retry") {
 				const String retry_body = String(card.get("content", card.get("title", String()))).strip_edges();
+				MarginContainer *retry_wrap = memnew(MarginContainer);
+				retry_wrap->set_name("ShiftRetryRowWrap");
+				retry_wrap->set_h_size_flags(Control::SIZE_EXPAND_FILL);
+				retry_wrap->add_theme_constant_override("margin_left", 34);
+				retry_wrap->add_theme_constant_override("margin_top", 4);
+				retry_wrap->add_theme_constant_override("margin_bottom", 4);
 				PanelContainer *retry_row = memnew(PanelContainer);
 				retry_row->set_name("ShiftRetryRow");
 				retry_row->set_h_size_flags(Control::SIZE_EXPAND_FILL);
-				retry_row->add_theme_style_override("panel", _shift_box_side(Color(0, 0, 0, 0), kShiftBorderSoft, 0, 34, 4, 4, 4, 1, SIDE_BOTTOM));
+				retry_row->add_theme_style_override("panel", _shift_box(Color(kShiftAmber.r, kShiftAmber.g, kShiftAmber.b, 0.06f), Color(kShiftAmber.r, kShiftAmber.g, kShiftAmber.b, 0.25f), 10, 10, 6, 1));
 				HBoxContainer *rh = memnew(HBoxContainer);
 				rh->set_h_size_flags(Control::SIZE_EXPAND_FILL);
 				rh->add_theme_constant_override("separation", 7);
@@ -4015,28 +4254,54 @@ void AgentDock::_render_shift(AgentHost *p_host, const Dictionary &p_state, cons
 				rl->set_text_overrun_behavior(TextServer::OVERRUN_TRIM_ELLIPSIS);
 				rl->set_tooltip_text(retry_body);
 				rh->add_child(rl);
-				shift_feed->add_child(retry_row);
+				retry_wrap->add_child(retry_row);
+				shift_feed->add_child(retry_wrap);
 			} else if (kind == "note") {
 				const String note_text = String(card.get("content", String())).strip_edges();
 				if (!note_text.is_empty() && !_shift_is_internal_plan_note(note_text)) {
+					MarginContainer *note_wrap = memnew(MarginContainer);
+					note_wrap->set_name("ShiftNoteRowWrap");
+					note_wrap->set_h_size_flags(Control::SIZE_EXPAND_FILL);
+					note_wrap->add_theme_constant_override("margin_left", 34);
+					note_wrap->add_theme_constant_override("margin_top", 4);
+					note_wrap->add_theme_constant_override("margin_bottom", 4);
 					PanelContainer *note_row = memnew(PanelContainer);
 					note_row->set_name("ShiftNoteRow");
-					note_row->add_theme_style_override("panel", _shift_box_side(Color(0, 0, 0, 0), kShiftBorderSoft, 0, 12, 10, 8, 8, 1, SIDE_BOTTOM));
+					note_row->set_h_size_flags(Control::SIZE_EXPAND_FILL);
+					note_row->add_theme_style_override("panel", _shift_box(Color(0.110f, 0.075f, 0.153f, 0.60f), kShiftBorderSoft, 10, 12, 8, 1));
 					Label *nl = _shift_make_label(note_text, 11, kShiftSoft, false);
 					nl->set_autowrap_mode(TextServer::AUTOWRAP_WORD_SMART);
+					nl->add_theme_constant_override("line_spacing", 3);
 					nl->set_h_size_flags(Control::SIZE_EXPAND_FILL);
 					note_row->add_child(nl);
-					shift_feed->add_child(note_row);
+					note_wrap->add_child(note_row);
+					shift_feed->add_child(note_wrap);
 				}
 			} else if (kind == "error" || String(card.get("status", String())) == "failed") {
+				MarginContainer *err_wrap = memnew(MarginContainer);
+				err_wrap->set_name("ShiftErrorCardWrap");
+				err_wrap->set_h_size_flags(Control::SIZE_EXPAND_FILL);
+				err_wrap->add_theme_constant_override("margin_left", 34);
+				err_wrap->add_theme_constant_override("margin_top", 6);
+				err_wrap->add_theme_constant_override("margin_bottom", 6);
 				PanelContainer *err = memnew(PanelContainer);
 				err->set_name("ShiftErrorCard");
-				err->add_theme_style_override("panel", _shift_box_side(Color(kShiftRed.r, kShiftRed.g, kShiftRed.b, 0.06f), kShiftBorderSoft, 0, 12, 10, 10, 10, 1, SIDE_BOTTOM));
+				err->set_h_size_flags(Control::SIZE_EXPAND_FILL);
+				err->add_theme_style_override("panel", _shift_box(Color(kShiftRed.r, kShiftRed.g, kShiftRed.b, 0.09f), Color(kShiftRed.r, kShiftRed.g, kShiftRed.b, 0.38f), 12, 12, 10, 1));
+				HBoxContainer *eh = memnew(HBoxContainer);
+				eh->set_h_size_flags(Control::SIZE_EXPAND_FILL);
+				eh->add_theme_constant_override("separation", 8);
+				err->add_child(eh);
+				Label *eg = _shift_make_label(String::utf8("✕"), 11, kShiftRed, true);
+				eg->set_v_size_flags(Control::SIZE_SHRINK_BEGIN);
+				eh->add_child(eg);
 				Label *et = _shift_make_label(String(card.get("content", card.get("title", TTR(String::utf8("执行失败"))))), 12, kShiftRedLight, false);
 				et->set_autowrap_mode(TextServer::AUTOWRAP_WORD_SMART);
+				et->add_theme_constant_override("line_spacing", 4);
 				et->set_h_size_flags(Control::SIZE_EXPAND_FILL);
-				err->add_child(et);
-				shift_feed->add_child(err);
+				eh->add_child(et);
+				err_wrap->add_child(err);
+				shift_feed->add_child(err_wrap);
 			} else if (kind == "tool") {
 				// The task.plan tool row is redundant once the checklist itself
 				// is rendered at the same spot.
@@ -4049,14 +4314,30 @@ void AgentDock::_render_shift(AgentHost *p_host, const Dictionary &p_state, cons
 				const Callable ttoggle = callable_mp(this, &AgentDock::_on_shift_tool_toggled).bind(tkey);
 				shift_feed->add_child(_shift_make_tool_row(card, tkey, ttoggle, texpanded));
 			} else if (kind == "reasoning") {
-				// Keep reasoning folded to a quiet hint line.
+				// Keep reasoning folded to a quiet, indented hint line tucked under the
+				// assistant answer instead of a stray full-width paragraph.
 				const String content = String(card.get("content", String())).strip_edges();
 				if (!content.is_empty()) {
+					MarginContainer *think_wrap = memnew(MarginContainer);
+					think_wrap->set_name("ShiftReasoningRow");
+					think_wrap->set_h_size_flags(Control::SIZE_EXPAND_FILL);
+					think_wrap->add_theme_constant_override("margin_left", 34);
+					think_wrap->add_theme_constant_override("margin_right", 4);
+					think_wrap->add_theme_constant_override("margin_top", 2);
+					think_wrap->add_theme_constant_override("margin_bottom", 2);
+					HBoxContainer *th = memnew(HBoxContainer);
+					th->set_h_size_flags(Control::SIZE_EXPAND_FILL);
+					th->add_theme_constant_override("separation", 6);
+					think_wrap->add_child(th);
+					Label *think_glyph = _shift_make_label(String::utf8("◇"), 10, kShiftMuted, false);
+					th->add_child(think_glyph);
 					Label *think = _shift_make_label(vformat(TTR(String::utf8("思考 · %s")), _shift_clean_text(content, 74)), 10, kShiftMuted, false);
 					think->set_h_size_flags(Control::SIZE_EXPAND_FILL);
 					think->set_clip_text(true);
 					think->set_text_overrun_behavior(TextServer::OVERRUN_TRIM_ELLIPSIS);
-					shift_feed->add_child(think);
+					think->set_tooltip_text(content);
+					th->add_child(think);
+					shift_feed->add_child(think_wrap);
 				}
 			}
 		}
@@ -4066,10 +4347,17 @@ void AgentDock::_render_shift(AgentHost *p_host, const Dictionary &p_state, cons
 			const Dictionary context_state = state.get("context", Dictionary());
 			const int dropped_messages = int(context_state.get("dropped_messages", 0));
 			if (dropped_messages > 0) {
+				MarginContainer *ctx_wrap = memnew(MarginContainer);
+				ctx_wrap->set_name("ShiftContextRowWrap");
+				ctx_wrap->set_h_size_flags(Control::SIZE_EXPAND_FILL);
+				ctx_wrap->add_theme_constant_override("margin_left", 34);
+				ctx_wrap->add_theme_constant_override("margin_right", 4);
+				ctx_wrap->add_theme_constant_override("margin_top", 4);
+				ctx_wrap->add_theme_constant_override("margin_bottom", 4);
 				PanelContainer *ctx_row = memnew(PanelContainer);
 				ctx_row->set_name("ShiftContextRow");
 				ctx_row->set_h_size_flags(Control::SIZE_EXPAND_FILL);
-				ctx_row->add_theme_style_override("panel", _shift_box_side(Color(0, 0, 0, 0), kShiftBorderSoft, 0, 34, 4, 4, 4, 1, SIDE_BOTTOM));
+				ctx_row->add_theme_style_override("panel", _shift_box_side(Color(0, 0, 0, 0), kShiftBorderSoft, 0, 0, 3, 3, 3, 1, SIDE_BOTTOM));
 				HBoxContainer *ch = memnew(HBoxContainer);
 				ch->set_h_size_flags(Control::SIZE_EXPAND_FILL);
 				ch->add_theme_constant_override("separation", 7);
@@ -4080,7 +4368,8 @@ void AgentDock::_render_shift(AgentHost *p_host, const Dictionary &p_state, cons
 				cl->set_clip_text(true);
 				cl->set_text_overrun_behavior(TextServer::OVERRUN_TRIM_ELLIPSIS);
 				ch->add_child(cl);
-				shift_feed->add_child(ctx_row);
+				ctx_wrap->add_child(ctx_row);
+				shift_feed->add_child(ctx_wrap);
 			}
 
 			// Artifacts from this run: files written in the session, as flat rows
@@ -4120,14 +4409,19 @@ void AgentDock::_render_shift(AgentHost *p_host, const Dictionary &p_state, cons
 				section->set_name("ShiftArtifactsSection");
 				section->set_h_size_flags(Control::SIZE_EXPAND_FILL);
 				section->add_theme_constant_override("margin_left", 34);
-				section->add_theme_constant_override("margin_right", 4);
+				section->add_theme_constant_override("margin_right", 0);
 				section->add_theme_constant_override("margin_top", 8);
 				section->add_theme_constant_override("margin_bottom", 4);
+				PanelContainer *files_card = memnew(PanelContainer);
+				files_card->set_name("ShiftArtifactsCard");
+				files_card->set_h_size_flags(Control::SIZE_EXPAND_FILL);
+				files_card->add_theme_style_override("panel", _shift_box(Color(0.110f, 0.075f, 0.153f, 0.78f), kShiftBorderSoft, 11, 12, 9, 1));
+				section->add_child(files_card);
 				VBoxContainer *list = memnew(VBoxContainer);
 				list->set_name("ShiftArtifactsList");
 				list->set_h_size_flags(Control::SIZE_EXPAND_FILL);
 				list->add_theme_constant_override("separation", 0);
-				section->add_child(list);
+				files_card->add_child(list);
 				HBoxContainer *head = memnew(HBoxContainer);
 				head->set_h_size_flags(Control::SIZE_EXPAND_FILL);
 				head->add_theme_constant_override("separation", 7);
@@ -4187,6 +4481,68 @@ void AgentDock::_render_shift(AgentHost *p_host, const Dictionary &p_state, cons
 			feed_scroll->set_v_scroll(0);
 		}
 	}
+}
+
+void AgentDock::_shift_style_model_popup_rows() {
+	if (chat_model_group_list == nullptr && chat_model_effort_list == nullptr) {
+		return;
+	}
+	const Color row_hover(0.230f, 0.160f, 0.290f, 0.92f);
+	const Color row_selected_bg(kShiftAccent.r, kShiftAccent.g, kShiftAccent.b, 0.13f);
+	const Color row_selected_border(kShiftAccent.r, kShiftAccent.g, kShiftAccent.b, 0.36f);
+	const Ref<Font> bold = _shift_bold_font();
+
+	// Shared row skin for both the model list and the reasoning-effort list:
+	// rounded rows with a pink-tinted selected state and an accent check mark.
+	auto style_options = [&](VBoxContainer *p_list) {
+		if (p_list == nullptr) {
+			return;
+		}
+		for (int i = 0; i < p_list->get_child_count(); i++) {
+			Node *child = p_list->get_child(i);
+			if (Button *row = Object::cast_to<Button>(child)) {
+				const String row_name = row->get_name();
+				if (!row_name.begins_with("ChatModelMenuItem") && !row_name.begins_with("ChatEffortMenuItem")) {
+					continue;
+				}
+				MarginContainer *pad = row->get_child_count() > 0 ? Object::cast_to<MarginContainer>(row->get_child(0)) : nullptr;
+				HBoxContainer *line = pad != nullptr && pad->get_child_count() > 0 ? Object::cast_to<HBoxContainer>(pad->get_child(0)) : nullptr;
+				if (line == nullptr) {
+					continue;
+				}
+				Label *title = line->get_child_count() > 0 ? Object::cast_to<Label>(line->get_child(0)) : nullptr;
+				Label *check = line->get_child_count() > 1 ? Object::cast_to<Label>(line->get_child(1)) : nullptr;
+				const bool selected = check != nullptr && !check->get_text().is_empty();
+				row->set_custom_minimum_size(Size2(0, 36));
+				_shift_style_button(row, selected ? row_selected_bg : Color(0, 0, 0, 0), row_hover, selected ? row_selected_border : Color(0, 0, 0, 0),
+						selected ? kShiftAccentLight : kShiftSoft, 9, 0, 0);
+				if (title != nullptr) {
+					title->add_theme_font_size_override("font_size", 13);
+					title->add_theme_color_override("font_color", selected ? kShiftAccentLight : kShiftSoft);
+					if (selected && bold.is_valid()) {
+						title->add_theme_font_override("font", bold);
+					}
+				}
+				if (check != nullptr) {
+					check->add_theme_font_size_override("font_size", 13);
+					check->add_theme_color_override("font_color", kShiftAccentLight);
+				}
+			} else if (Label *label = Object::cast_to<Label>(child)) {
+				const String label_name = label->get_name();
+				if (label_name.begins_with("ChatModelGroupTitle")) {
+					label->add_theme_font_size_override("font_size", 10);
+					label->add_theme_color_override("font_color", kShiftMuted);
+				} else if (label_name.begins_with("ChatModelGroupBlocked")) {
+					label->add_theme_font_size_override("font_size", 10);
+					label->add_theme_color_override("font_color", kShiftAmberLight);
+				} else {
+					label->add_theme_color_override("font_color", kShiftMuted);
+				}
+			}
+		}
+	};
+	style_options(chat_model_group_list);
+	style_options(chat_model_effort_list);
 }
 
 } // namespace agent

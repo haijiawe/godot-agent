@@ -338,6 +338,9 @@ void AgentDock::_rebuild_chat_model_menu() {
 	if (chat_model_menu_model_value != nullptr) {
 		chat_model_menu_model_value->set_text(current.is_empty() ? TTR("Select model") : current);
 	}
+	if (shift_feed != nullptr) {
+		_shift_style_model_popup_rows();
+	}
 }
 
 void AgentDock::_load_model_reasoning_metadata() {
@@ -563,6 +566,9 @@ void AgentDock::_rebuild_chat_model_effort_menu() {
 	}
 	if (chat_model_menu_effort_value != nullptr) {
 		chat_model_menu_effort_value->set_text(_reasoning_label(current));
+	}
+	if (shift_feed != nullptr) {
+		_shift_style_model_popup_rows();
 	}
 }
 
