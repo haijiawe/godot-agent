@@ -206,7 +206,10 @@ public:
 		LAYOUT_SAVE,
 		LAYOUT_DELETE,
 		LAYOUT_DEFAULT,
-		LAYOUT_SHIFT_NEW,
+		LAYOUT_SHIFT_BALANCED,
+		LAYOUT_SHIFT_FOUR_COLUMN,
+		LAYOUT_SHIFT_VIEWPORT_FIRST,
+		LAYOUT_SHIFT_WIDE_AGENT,
 		LAYOUT_GODOT_STOCK,
 
 		// Help menu.
@@ -407,9 +410,22 @@ private:
 	AcceptDialog *warning = nullptr;
 	EditorPlugin *plugin_to_save = nullptr;
 
+	enum ShiftLayoutPreset {
+		SHIFT_LAYOUT_BALANCED,
+		SHIFT_LAYOUT_FOUR_COLUMN,
+		SHIFT_LAYOUT_VIEWPORT_FIRST,
+		SHIFT_LAYOUT_WIDE_AGENT,
+	};
+
 	bool overridden_default_layout = false;
 	Ref<ConfigFile> default_layout;
 	Ref<ConfigFile> shift_layout;
+	Ref<ConfigFile> shift_four_column_layout;
+	Ref<ConfigFile> shift_viewport_first_layout;
+	Ref<ConfigFile> shift_wide_agent_layout;
+	ShiftLayoutPreset active_shift_layout = SHIFT_LAYOUT_BALANCED;
+	bool persist_shift_agent_width = false;
+	int shift_layout_width_passes = 0;
 	PopupMenu *editor_layouts = nullptr;
 	EditorLayoutsDialog *layout_dialog = nullptr;
 
@@ -704,7 +720,7 @@ private:
 	void _update_layouts_menu();
 	void _layout_menu_option(int p_id);
 	void _apply_shift_layout_widths();
-	void _apply_shift_layout_preset(bool p_apply_widths);
+	void _apply_shift_layout_preset(ShiftLayoutPreset p_preset, bool p_apply_widths);
 	void _apply_godot_stock_layout();
 
 	void _update_addon_config();

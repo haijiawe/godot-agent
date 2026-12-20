@@ -4729,7 +4729,7 @@ AgentDock::AgentDock() {
 	resize_handle->set_name(kAgentDockResizeHandle);
 	resize_handle->set_mouse_filter(Control::MOUSE_FILTER_STOP);
 	resize_handle->set_default_cursor_shape(Control::CURSOR_HSIZE);
-	resize_handle->set_tooltip_text(TTR("Drag to resize the Agent dock (360-520px). Double-click to reset."));
+	resize_handle->set_tooltip_text(TTR("Drag to resize the Agent dock. Double-click to reset."));
 	add_child(resize_handle);
 	resize_handle->set_as_top_level(true);
 	resize_handle->connect("gui_input", callable_mp(this, &AgentDock::_on_dock_resize_handle_input));

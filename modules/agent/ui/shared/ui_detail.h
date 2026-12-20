@@ -50,9 +50,9 @@ inline const Color kAgentMuted(0.615f, 0.647f, 0.705f);
 inline const Color kAgentAccent(0.392f, 0.654f, 1.0f);
 // Right-dock sizing mirrors the approved layout: the Agent column opens at
 // roughly 24% of the editor width (about 460px at 1920), stays draggable
-// from 400px up to 560px, and double-click resets to that preferred width.
+// from 400px up to 720px, and double-click resets to that preferred width.
 inline const int kAgentDockWidthMin = 400;
-inline const int kAgentDockWidthMax = 560;
+inline const int kAgentDockWidthMax = 720;
 inline const int kAgentDockWidthDefault = 460;
 // The atmosphere themes keep the neutral editor surfaces readable while also
 // changing the shape language and animated art. Graphite is the same static

@@ -689,26 +689,37 @@ void AgentDock::_apply_dock_width(float p_width, bool p_persist) {
 		while (branch->get_parent() != nullptr && branch->get_parent() != main_hsplit) {
 			branch = branch->get_parent();
 		}
-		int dragger = -1;
 		Control *branch_control = Object::cast_to<Control>(branch);
 		if (branch_control != nullptr) {
-			PackedInt32Array offsets = main_hsplit->get_split_offsets();
-			// The right dock column is the final slot; its split offset is always
-			// the last boundary, even when the left dock column is hidden.
-			dragger = offsets.size() - 1;
-			if (dragger >= 0) {
-				// Move the boundary by the observed delta so the right column lands
-				// on the requested width regardless of the other dock slots.
+			Vector<Control *> columns;
+			int branch_index = -1;
+			for (int i = 0; i < main_hsplit->get_child_count(false); i++) {
+				Control *column = Object::cast_to<Control>(main_hsplit->get_child(i, false));
+				if (column == nullptr || !column->is_visible()) {
+					continue;
+				}
+				if (column == branch_control) {
+					branch_index = columns.size();
+				}
+				columns.push_back(column);
+			}
+			if (branch_index >= 0 && columns.size() >= 2) {
 				Control *slot = Object::cast_to<Control>(get_parent());
 				const int chrome = slot != nullptr ? MAX(0, int(Math::round(slot->get_size().x - get_size().x))) : 0;
-				// The rightmost dragger's default position sits at the far edge, so
-				// its split offset is minus the right column width. Set it straight
-				// from the target instead of adjusting a possibly stale offset: the
-				// earlier delta math read clamped offsets and could never grow the
-				// dock past its content minimum.
-				offsets.write[dragger] = -(target + chrome);
-				main_hsplit->set_split_offsets(offsets);
-				main_hsplit->clamp_split_offset(dragger);
+				const int delta = target + chrome - int(Math::round(branch_control->get_size().x));
+				PackedInt32Array offsets = main_hsplit->get_split_offsets();
+				if (offsets.size() >= (int)columns.size() - 1) {
+					// The Agent dock lives on the right side. Move the boundary on its left
+					// edge (or the final dragger for the rightmost column) by the observed
+					// delta so the column lands on the requested width regardless of
+					// which skeleton placed it there.
+					const int dragger = branch_index == (int)columns.size() - 1 ? offsets.size() - 1 : branch_index - 1;
+					if (dragger >= 0) {
+						offsets.write[dragger] -= delta;
+						main_hsplit->set_split_offsets(offsets);
+						main_hsplit->clamp_split_offset(dragger);
+					}
+				}
 			}
 		}
 	}
