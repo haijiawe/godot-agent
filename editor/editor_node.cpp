@@ -6635,8 +6635,9 @@ void EditorNode::_load_editor_layout() {
 	} else {
 		ep.step(TTR("Loading docks..."), 1, true);
 		// One-time migration to the native SHIFT layout (left 2x2 slots + right
-		// Agent column) for projects whose layout was saved by an older build.
-		const String shift_layout_key = "shift_native_v2";
+		// Agent column). Bump the key so projects that tried the extra layout
+		// presets are returned to this single balanced layout.
+		const String shift_layout_key = "shift_native_v3";
 		if (!bool(config->get_value("shift", shift_layout_key, false))) {
 			editor_dock_manager->load_docks_from_config(shift_layout, "docks", true);
 			editor_dock_manager->save_docks_to_config(config, "docks");
@@ -6928,19 +6929,9 @@ void EditorNode::_update_layouts_menu() {
 	overridden_default_layout = false;
 
 	editor_layouts->reset_size();
-	editor_layouts->add_item(String::utf8("SHIFT · 均衡副驾"), LAYOUT_SHIFT_BALANCED);
+	editor_layouts->add_item(String::utf8("SHIFT 新布局"), LAYOUT_SHIFT_NEW);
 	editor_layouts->set_item_auto_translate_mode(-1, AUTO_TRANSLATE_MODE_DISABLED);
 	editor_layouts->set_item_tooltip(-1, String::utf8("左侧 2×2 编辑器面板，右侧 Agent 约占四分之一，日常均衡使用。"));
-	editor_layouts->add_item(String::utf8("SHIFT · 经典四栏"), LAYOUT_SHIFT_FOUR_COLUMN);
-	editor_layouts->set_item_auto_translate_mode(-1, AUTO_TRANSLATE_MODE_DISABLED);
-	editor_layouts->set_item_tooltip(-1, String::utf8("资源列在左，检查器在右内列，Agent 在最右，视口居中。"));
-	editor_layouts->add_item(String::utf8("SHIFT · 视口优先"), LAYOUT_SHIFT_VIEWPORT_FIRST);
-	editor_layouts->set_item_auto_translate_mode(-1, AUTO_TRANSLATE_MODE_DISABLED);
-	editor_layouts->set_item_tooltip(-1, String::utf8("核心面板收进左侧一列标签，Agent 收窄，给 2D/3D 视口最大空间；导入、信号、分组可从面板菜单打开。"));
-	editor_layouts->add_item(String::utf8("SHIFT · 协作宽屏"), LAYOUT_SHIFT_WIDE_AGENT);
-	editor_layouts->set_item_auto_translate_mode(-1, AUTO_TRANSLATE_MODE_DISABLED);
-	editor_layouts->set_item_tooltip(-1, String::utf8("核心面板收进左侧一列标签，加宽 Agent，适合长对话和代码审阅，视口仍可操作。"));
-	editor_layouts->add_separator();
 	editor_layouts->add_item(String::utf8("Godot 原版"), LAYOUT_GODOT_STOCK);
 	editor_layouts->set_item_auto_translate_mode(-1, AUTO_TRANSLATE_MODE_DISABLED);
 	editor_layouts->add_separator();
@@ -7000,20 +6991,8 @@ void EditorNode::_layout_menu_option(int p_id) {
 			_save_editor_layout();
 		} break;
 
-		case LAYOUT_SHIFT_BALANCED: {
-			_apply_shift_layout_preset(SHIFT_LAYOUT_BALANCED, true);
-		} break;
-
-		case LAYOUT_SHIFT_FOUR_COLUMN: {
-			_apply_shift_layout_preset(SHIFT_LAYOUT_FOUR_COLUMN, true);
-		} break;
-
-		case LAYOUT_SHIFT_VIEWPORT_FIRST: {
-			_apply_shift_layout_preset(SHIFT_LAYOUT_VIEWPORT_FIRST, true);
-		} break;
-
-		case LAYOUT_SHIFT_WIDE_AGENT: {
-			_apply_shift_layout_preset(SHIFT_LAYOUT_WIDE_AGENT, true);
+		case LAYOUT_SHIFT_NEW: {
+			_apply_shift_layout(true);
 		} break;
 
 		case LAYOUT_GODOT_STOCK: {
@@ -7082,31 +7061,10 @@ void EditorNode::_apply_shift_layout_widths() {
 		}
 	};
 
-	int agent_target = 0;
-	switch (active_shift_layout) {
-		case SHIFT_LAYOUT_BALANCED: {
-			agent_target = CLAMP(int(Math::round(vw * 0.24f)), 400, 560);
-			add_target(left_l_vsplit, CLAMP(int(Math::round(vw * 0.115f)), 190, 260));
-			add_target(left_r_vsplit, CLAMP(int(Math::round(vw * 0.125f)), 210, 280));
-			add_target(agent_column, agent_target + agent_chrome);
-		} break;
-		case SHIFT_LAYOUT_FOUR_COLUMN: {
-			agent_target = CLAMP(int(Math::round(vw * 0.22f)), 400, 520);
-			add_target(left_l_vsplit, CLAMP(int(Math::round(vw * 0.12f)), 210, 280));
-			add_target(right_l_vsplit, CLAMP(int(Math::round(vw * 0.125f)), 220, 290));
-			add_target(agent_column, agent_target + agent_chrome);
-		} break;
-		case SHIFT_LAYOUT_VIEWPORT_FIRST: {
-			agent_target = 400;
-			add_target(left_l_vsplit, CLAMP(int(Math::round(vw * 0.14f)), 250, 300));
-			add_target(agent_column, agent_target + agent_chrome);
-		} break;
-		case SHIFT_LAYOUT_WIDE_AGENT: {
-			agent_target = CLAMP(int(Math::round(vw * 0.34f)), 440, 680);
-			add_target(left_l_vsplit, CLAMP(int(Math::round(vw * 0.14f)), 250, 300));
-			add_target(agent_column, agent_target + agent_chrome);
-		} break;
-	}
+	const int agent_target = CLAMP(int(Math::round(vw * 0.24f)), 400, 560);
+	add_target(left_l_vsplit, CLAMP(int(Math::round(vw * 0.115f)), 190, 260));
+	add_target(left_r_vsplit, CLAMP(int(Math::round(vw * 0.125f)), 210, 280));
+	add_target(agent_column, agent_target + agent_chrome);
 
 	Control *center_column = center_split != nullptr ? Object::cast_to<Control>(center_split->get_parent()) : nullptr;
 	Vector<Control *> columns;
@@ -7208,27 +7166,11 @@ void EditorNode::_apply_shift_layout_widths() {
 	}
 }
 
-void EditorNode::_apply_shift_layout_preset(ShiftLayoutPreset p_preset, bool p_apply_widths) {
-	Ref<ConfigFile> layout;
-	switch (p_preset) {
-		case SHIFT_LAYOUT_BALANCED:
-			layout = shift_layout;
-			break;
-		case SHIFT_LAYOUT_FOUR_COLUMN:
-			layout = shift_four_column_layout;
-			break;
-		case SHIFT_LAYOUT_VIEWPORT_FIRST:
-			layout = shift_viewport_first_layout;
-			break;
-		case SHIFT_LAYOUT_WIDE_AGENT:
-			layout = shift_wide_agent_layout;
-			break;
-	}
-	if (layout.is_null()) {
+void EditorNode::_apply_shift_layout(bool p_apply_widths) {
+	if (shift_layout.is_null()) {
 		return;
 	}
-	active_shift_layout = p_preset;
-	editor_dock_manager->load_docks_from_config(layout, "docks");
+	editor_dock_manager->load_docks_from_config(shift_layout, "docks");
 	if (EditorDock *agent_dock = editor_node_find_agent_dock()) {
 		editor_dock_manager->open_dock(agent_dock, true);
 	}
@@ -10250,12 +10192,9 @@ EditorNode::EditorNode() {
 
 	// Builtin layout presets:
 	// - default_layout: stock Godot docking (left Scene/FileSystem, right Inspector).
-	// - shift_layout and siblings: SHIFT workbench skeletons with the Agent dock on the right.
+	// - shift_layout: SHIFT workbench skeleton with the Agent dock on the right.
 	default_layout.instantiate();
 	shift_layout.instantiate();
-	shift_four_column_layout.instantiate();
-	shift_viewport_first_layout.instantiate();
-	shift_wide_agent_layout.instantiate();
 	const String docks_section = "docks";
 	const String scene_key = SceneTreeDock::get_singleton()->get_effective_layout_key();
 	const String import_key = ImportDock::get_singleton()->get_effective_layout_key();
@@ -10322,50 +10261,13 @@ EditorNode::EditorNode() {
 		p_layout->set_value(docks_section, "dock_" + itos(p_key) + "_selected_tab_idx", 0);
 	};
 
-	// Balanced copilot: left 2x2 editor panels, Agent column on the right.
+	// SHIFT workbench: left 2x2 editor panels, Agent column on the right.
 	init_shift_layout(shift_layout);
 	set_dock(shift_layout, 1, vformat("%s,%s", scene_key, import_key));
 	set_dock(shift_layout, 2, vformat("%s,%s", filesystem_key, history_key));
 	set_dock(shift_layout, 3, inspector_key);
 	set_dock(shift_layout, 4, vformat("%s,%s", signals_key, groups_key));
 	set_dock(shift_layout, 5, agent_key);
-
-	// Classic four columns: explorer left, viewport center, Inspector inner-right, Agent far-right.
-	init_shift_layout(shift_four_column_layout);
-	set_dock(shift_four_column_layout, 1, vformat("%s,%s", scene_key, import_key));
-	set_dock(shift_four_column_layout, 2, vformat("%s,%s", filesystem_key, history_key));
-	set_dock(shift_four_column_layout, 5, inspector_key);
-	set_dock(shift_four_column_layout, 6, vformat("%s,%s", signals_key, groups_key));
-	set_dock(shift_four_column_layout, 7, agent_key);
-
-	// Viewport first: one compact left column with core editor docks, narrow Agent on the right.
-	// Import, Signals and Groups stay available from the Editor Docks menu.
-	init_shift_layout(shift_viewport_first_layout);
-	set_dock(shift_viewport_first_layout, 1, vformat("%s,%s", scene_key, inspector_key));
-	set_dock(shift_viewport_first_layout, 2, vformat("%s,%s", filesystem_key, history_key));
-	set_dock(shift_viewport_first_layout, 3, vformat("%s,%s,%s", import_key, signals_key, groups_key));
-	set_dock(shift_viewport_first_layout, 5, agent_key);
-	{
-		Array closed_docks;
-		closed_docks.push_back(import_key);
-		closed_docks.push_back(signals_key);
-		closed_docks.push_back(groups_key);
-		shift_viewport_first_layout->set_value(docks_section, "dock_closed", closed_docks);
-	}
-
-	// Wide collaboration: same compact core column with a wider Agent column.
-	init_shift_layout(shift_wide_agent_layout);
-	set_dock(shift_wide_agent_layout, 1, vformat("%s,%s", scene_key, inspector_key));
-	set_dock(shift_wide_agent_layout, 2, vformat("%s,%s", filesystem_key, history_key));
-	set_dock(shift_wide_agent_layout, 3, vformat("%s,%s,%s", import_key, signals_key, groups_key));
-	set_dock(shift_wide_agent_layout, 5, agent_key);
-	{
-		Array closed_docks;
-		closed_docks.push_back(import_key);
-		closed_docks.push_back(signals_key);
-		closed_docks.push_back(groups_key);
-		shift_wide_agent_layout->set_value(docks_section, "dock_closed", closed_docks);
-	}
 
 	{
 		const String output_key = log->get_effective_layout_key();
@@ -10378,9 +10280,6 @@ EditorNode::EditorNode() {
 		offsets[shader_key] = -348;
 		default_layout->set_value(EDITOR_NODE_CONFIG_SECTION, "bottom_panel_offsets", offsets);
 		shift_layout->set_value(EDITOR_NODE_CONFIG_SECTION, "bottom_panel_offsets", offsets);
-		shift_four_column_layout->set_value(EDITOR_NODE_CONFIG_SECTION, "bottom_panel_offsets", offsets);
-		shift_viewport_first_layout->set_value(EDITOR_NODE_CONFIG_SECTION, "bottom_panel_offsets", offsets);
-		shift_wide_agent_layout->set_value(EDITOR_NODE_CONFIG_SECTION, "bottom_panel_offsets", offsets);
 	}
 
 	_update_layouts_menu();
