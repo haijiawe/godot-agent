@@ -3625,7 +3625,6 @@ AgentDock::AgentDock() {
 	VBoxContainer *model_box = model_page;
 	VBoxContainer *chat_box = make_settings_page(TTR("Chat"));
 	VBoxContainer *advanced_box = make_settings_page(TTR("Mode & Cache"));
-	VBoxContainer *appearance_box = make_settings_page(TTR("Appearance"));
 	VBoxContainer *mcp_box = make_settings_page(TTR("MCP"));
 
 	Label *mcp_hint = memnew(Label);
@@ -3704,72 +3703,6 @@ AgentDock::AgentDock() {
 	// Parent the editor under the settings window: two sibling exclusive
 	// dialogs under /root would fight over the same transient parent.
 	settings_dialog->add_child(mcp_config_dialog);
-
-	Label *theme_hint = memnew(Label);
-	theme_hint->set_text(TTR("Applies to the entire editor: docks, menus, the main workspace and this panel. Graphite keeps the static neutral theme."));
-	theme_hint->set_autowrap_mode(TextServer::AUTOWRAP_WORD_SMART);
-	theme_hint->set_theme_type_variation(ui_theme_variants::role_font_variation(true, 14));
-	appearance_box->add_child(theme_hint);
-
-	Label *theme_label = memnew(Label);
-	theme_label->set_text(TTR("Theme"));
-	theme_label->set_tooltip_text(TTR("Theme changes apply immediately."));
-	appearance_box->add_child(theme_label);
-
-	ui_theme_select = memnew(OptionButton);
-	ui_theme_select->set_name(kAgentUiTheme);
-	ui_theme_select->set_tooltip_text(TTR("Theme changes apply immediately."));
-	ui_theme_select->add_item(TTR("Graphite"), 0);
-	ui_theme_select->add_item(TTR("Starry Night"), 1);
-	ui_theme_select->add_item(TTR("Deep Ocean"), 2);
-	ui_theme_select->add_item(TTR("Midnight Arcade"), 3);
-	ui_theme_select->add_item(TTR("Copper Forge"), 4);
-	ui_theme_select->add_item(TTR("Nordic Frost"), 5);
-	ui_theme_select->add_item(TTR("Kyoto Ink"), 6);
-	ui_theme_select->connect("item_selected", callable_mp(this, &AgentDock::_on_ui_theme_selected));
-	appearance_box->add_child(ui_theme_select);
-
-	theme_preview_panel = memnew(PanelContainer);
-	theme_preview_panel->set_name(kAgentUiThemePreview);
-	theme_preview_panel->set_custom_minimum_size(Size2(0, 190));
-	appearance_box->add_child(theme_preview_panel);
-
-	Control *theme_preview_canvas = memnew(Control);
-	theme_preview_canvas->set_clip_contents(true);
-	theme_preview_panel->add_child(theme_preview_canvas);
-
-	theme_preview_atmosphere = memnew(AgentAtmosphere);
-	theme_preview_atmosphere->set_z_index(0);
-	theme_preview_atmosphere->set_anchors_and_offsets_preset(Control::PRESET_FULL_RECT);
-	theme_preview_canvas->add_child(theme_preview_atmosphere);
-
-	MarginContainer *theme_preview_margin = memnew(MarginContainer);
-	theme_preview_margin->set_anchors_and_offsets_preset(Control::PRESET_FULL_RECT);
-	theme_preview_margin->add_theme_constant_override("margin_left", 16);
-	theme_preview_margin->add_theme_constant_override("margin_right", 16);
-	theme_preview_margin->add_theme_constant_override("margin_top", 14);
-	theme_preview_margin->add_theme_constant_override("margin_bottom", 14);
-	theme_preview_canvas->add_child(theme_preview_margin);
-
-	VBoxContainer *theme_preview_text = memnew(VBoxContainer);
-	theme_preview_text->set_theme_type_variation(ui_theme_variants::gap_variation(5));
-	theme_preview_margin->add_child(theme_preview_text);
-
-	Label *theme_preview_kicker = memnew(Label);
-	theme_preview_kicker->set_text(TTR("Live theme preview"));
-	theme_preview_kicker->set_theme_type_variation(ui_theme_variants::role_font_variation(true, 12));
-	theme_preview_text->add_child(theme_preview_kicker);
-
-	theme_preview_title = memnew(Label);
-	theme_preview_title->set_name(kAgentUiThemePreviewTitle);
-	theme_preview_title->set_theme_type_variation(ui_theme_variants::font_size_variation(25));
-	theme_preview_text->add_child(theme_preview_title);
-
-	theme_preview_desc = memnew(Label);
-	theme_preview_desc->set_name(kAgentUiThemePreviewDescription);
-	theme_preview_desc->set_autowrap_mode(TextServer::AUTOWRAP_WORD_SMART);
-	theme_preview_desc->set_theme_type_variation(ui_theme_variants::role_font_variation(true, 14));
-	theme_preview_text->add_child(theme_preview_desc);
 
 	Label *model_page_title = memnew(Label);
 	model_page_title->set_name(kLLMModelsPageTitle);

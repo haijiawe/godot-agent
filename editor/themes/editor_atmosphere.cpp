@@ -455,31 +455,8 @@ String EditorAtmosphere::normalize_style(const String &p_style) {
 }
 
 String EditorAtmosphere::current_style() {
-	if (OS::get_singleton() != nullptr) {
-		const String env_style = OS::get_singleton()->get_environment("AGENT_UI_THEME");
-		if (!env_style.is_empty()) {
-			return normalize_style(env_style);
-		}
-		const List<String> args = OS::get_singleton()->get_cmdline_user_args();
-		for (const String &arg : args) {
-			if (arg.begins_with("--agent-ui-theme=")) {
-				return normalize_style(arg.get_slice("=", 1));
-			}
-		}
-	}
-
-	EditorSettings *settings = EditorSettings::get_singleton();
-	if (settings != nullptr) {
-		// The global setting is authoritative. The old agent-only key is kept as
-		// a migration path so existing users do not lose their chosen theme.
-		const String global_style = normalize_style(String(settings->get_setting("interface/theme/atmosphere")));
-		if (global_style != "graphite") {
-			return global_style;
-		}
-		if (settings->has_setting("agent/ui/theme")) {
-			return normalize_style(String(settings->get_setting("agent/ui/theme")));
-		}
-	}
+	// Custom atmosphere themes were removed on request; keep the editor on
+	// Godot's original theme and ignore any legacy saved theme keys/env values.
 	return "graphite";
 }
 
