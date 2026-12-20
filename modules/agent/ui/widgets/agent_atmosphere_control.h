@@ -20,11 +20,10 @@ public:
 		MODE_NONE = 0,
 		MODE_STARRY = 1,
 		MODE_OCEAN = 2,
-		MODE_SAKURA = 3,
-		MODE_ARCADE = 4,
-		MODE_EMBER = 5,
-		MODE_FROST = 6,
-		MODE_KYOTO = 7,
+		MODE_ARCADE = 3,
+		MODE_EMBER = 4,
+		MODE_FROST = 5,
+		MODE_KYOTO = 6,
 	};
 
 private:
@@ -41,18 +40,10 @@ private:
 		float speed = 0.1f;
 		float radius = 2.0f;
 	};
-	struct Petal {
-		float x = 0.0f;
-		float phase = 0.0f;
-		float speed = 0.1f;
-		float size = 4.0f;
-	};
-
 	int mode = MODE_NONE;
 	float elapsed = 0.0f;
 	Vector<Star> stars;
 	Vector<Bubble> bubbles;
-	Vector<Petal> petals;
 
 	static float _hash01(int p_index, int p_salt) {
 		return float(Math::fposmod(Math::sin(p_index * 12.9898f + p_salt * 78.233f) * 43758.5453f, 1.0f));
@@ -61,7 +52,6 @@ private:
 	void _regenerate() {
 		stars.clear();
 		bubbles.clear();
-		petals.clear();
 		if (mode == MODE_STARRY) {
 			const Color palette[4] = {
 				Color(0.78f, 0.86f, 1.0f),
@@ -86,15 +76,6 @@ private:
 				bubble.speed = 0.035f + _hash01(i, 13) * 0.085f;
 				bubble.radius = 1.2f + _hash01(i, 14) * 3.4f;
 				bubbles.push_back(bubble);
-			}
-		} else if (mode == MODE_SAKURA) {
-			for (int i = 0; i < 18; i++) {
-				Petal petal;
-				petal.x = _hash01(i, 21);
-				petal.phase = _hash01(i, 22) * 1.4f;
-				petal.speed = 0.022f + _hash01(i, 23) * 0.055f;
-				petal.size = 3.0f + _hash01(i, 24) * 5.0f;
-				petals.push_back(petal);
 			}
 		} else if (mode == MODE_EMBER || mode == MODE_FROST || mode == MODE_KYOTO || mode == MODE_ARCADE) {
 			// Curated themes only paint a quiet tonal wash. Recognizable motifs
@@ -205,59 +186,6 @@ private:
 		}
 	}
 
-	void _draw_sakura() {
-		const Size2 s = get_size();
-		if (s.x <= 0 || s.y <= 0) {
-			return;
-		}
-		// One magenta wash, one hard panel edge and a few petals. The manga
-		// language lives in the shape and accent, not in art under the text.
-		_draw_vertical_gradient(Color(0.065f, 0.015f, 0.055f, 0.18f),
-				Color(0.065f, 0.015f, 0.055f, 0.0f));
-
-		PackedVector2Array panel;
-		panel.push_back(Vector2(s.x * 0.68f, 0));
-		panel.push_back(Vector2(s.x, 0));
-		panel.push_back(Vector2(s.x, s.y * 0.28f));
-		draw_colored_polygon(panel, Color(0.16f, 0.86f, 1.0f, 0.020f));
-
-		const Vector2 slash_a(s.x * 0.55f, 0);
-		const Vector2 slash_b(s.x, s.y * 0.34f);
-		draw_line(slash_a, slash_b, Color(1.0f, 0.16f, 0.48f, 0.055f), 1.0f, true);
-		draw_line(slash_a + Vector2(0, 3), slash_b + Vector2(0, 3),
-				Color(0.14f, 0.86f, 1.0f, 0.035f), 1.0f, true);
-
-		for (int gy = 0; gy < 7; gy++) {
-			for (int gx = 0; gx < 8; gx++) {
-				const float px = s.x * (0.03f + gx * 0.035f) +
-						float(Math::sin(gy * 0.9f + elapsed * 0.15f)) * 1.0f;
-				const float py = s.y * (0.80f + gy * 0.024f);
-				draw_circle(Vector2(px, py), 0.7f, Color(1.0f, 0.30f, 0.66f, 0.022f));
-			}
-		}
-
-		for (int i = 0; i < petals.size(); i++) {
-			const Petal &petal = petals[i];
-			const float cycle = Math::fposmod(petal.phase + elapsed * petal.speed, 1.25f);
-			const Vector2 center(
-					s.x * (petal.x + float(Math::sin(elapsed * 0.55f + petal.phase * 5.0f)) * 0.035f),
-					s.y * (cycle - 0.12f));
-			if (center.y < -20.0f || center.y > s.y + 20.0f) {
-				continue;
-			}
-			const float angle = elapsed * 0.7f + petal.phase * 4.0f;
-			const Vector2 dir(Math::cos(angle), Math::sin(angle));
-			const Vector2 perp(-dir.y, dir.x);
-			PackedVector2Array shape;
-			shape.push_back(center + dir * petal.size * 0.7f);
-			shape.push_back(center + perp * petal.size * 0.44f);
-			shape.push_back(center - dir * petal.size * 0.55f);
-			shape.push_back(center - perp * petal.size * 0.44f);
-			Color c(1.0f, 0.44f, 0.68f, 0.16f + 0.10f * (0.5f + 0.5f * float(Math::sin(elapsed + i))));
-			draw_colored_polygon(shape, c);
-		}
-	}
-
 	void _draw_arcade() {
 		const Size2 s = get_size();
 		if (s.x <= 0 || s.y <= 0) {
@@ -306,9 +234,6 @@ private:
 			case MODE_OCEAN:
 				_draw_ocean();
 				break;
-			case MODE_SAKURA:
-				_draw_sakura();
-				break;
 			case MODE_ARCADE:
 				_draw_arcade();
 				break;
@@ -329,7 +254,7 @@ private:
 protected:
 	void _notification(int p_what) {
 		if (p_what == NOTIFICATION_PROCESS && mode != MODE_NONE && is_visible_in_tree()) {
-			if (mode == MODE_STARRY || mode == MODE_OCEAN || mode == MODE_SAKURA) {
+			if (mode == MODE_STARRY || mode == MODE_OCEAN) {
 				elapsed += float(get_process_delta_time());
 				queue_redraw();
 			}
@@ -353,7 +278,7 @@ public:
 		set_visible(mode != MODE_NONE);
 		// Curated themes paint one static tonal wash; only legacy animated
 		// atmospheres need a per-frame redraw.
-		set_process(mode == MODE_STARRY || mode == MODE_OCEAN || mode == MODE_SAKURA);
+		set_process(mode == MODE_STARRY || mode == MODE_OCEAN);
 		queue_redraw();
 	}
 };

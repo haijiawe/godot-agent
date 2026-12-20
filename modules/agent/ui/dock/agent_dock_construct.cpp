@@ -3722,11 +3722,10 @@ AgentDock::AgentDock() {
 	ui_theme_select->add_item(TTR("Graphite"), 0);
 	ui_theme_select->add_item(TTR("Starry Night"), 1);
 	ui_theme_select->add_item(TTR("Deep Ocean"), 2);
-	ui_theme_select->add_item(TTR("Sakura Night"), 3);
-	ui_theme_select->add_item(TTR("Midnight Arcade"), 4);
-	ui_theme_select->add_item(TTR("Copper Forge"), 5);
-	ui_theme_select->add_item(TTR("Nordic Frost"), 6);
-	ui_theme_select->add_item(TTR("Kyoto Ink"), 7);
+	ui_theme_select->add_item(TTR("Midnight Arcade"), 3);
+	ui_theme_select->add_item(TTR("Copper Forge"), 4);
+	ui_theme_select->add_item(TTR("Nordic Frost"), 5);
+	ui_theme_select->add_item(TTR("Kyoto Ink"), 6);
 	ui_theme_select->connect("item_selected", callable_mp(this, &AgentDock::_on_ui_theme_selected));
 	appearance_box->add_child(ui_theme_select);
 

@@ -56,11 +56,11 @@ inline const int kAgentDockWidthMax = 720;
 inline const int kAgentDockWidthDefault = 460;
 // The atmosphere themes keep the neutral editor surfaces readable while also
 // changing the shape language and animated art. Graphite is the same static
-// dock users already know; sakura is the legacy id for the anime theme.
+// dock users already know.
 inline const char *const kAgentThemeIds[] = {
-	"graphite", "starry", "ocean", "sakura", "arcade", "ember", "frost", "kyoto"
+	"graphite", "starry", "ocean", "arcade", "ember", "frost", "kyoto"
 };
-inline constexpr int kAgentThemeCount = 8;
+inline constexpr int kAgentThemeCount = 7;
 // Semantic colors from the cockpit mockup. The empty state and composer use
 // them to break up the neutral editor chrome; they are deliberately brighter
 // than the panel surfaces so a glance finds the next action.

@@ -168,19 +168,6 @@ float plankton(vec2 p, float t) {
 	return smoothstep(0.18, 0.0, length(f)) * twinkle * step(0.88, h);
 }
 
-float sakura_petals(vec2 p, float t) {
-	vec2 grid = vec2(p.x * 7.0, p.y * 4.5 + t * 0.20);
-	vec2 id = floor(grid);
-	vec2 f = fract(grid) - 0.5;
-	float h = hash21(id);
-	float drift = sin(t * 0.55 + h * 6.283) * 0.28;
-	vec2 q = rotate2(f - vec2(drift, 0.0), t * (0.35 + h * 0.35) + h * 6.283);
-	float d = length(q * vec2(1.0, 2.25));
-	float shape = smoothstep(0.068, 0.030, d);
-	float vein = smoothstep(0.006, 0.0, abs(q.x)) * 0.24;
-	return (shape - vein) * step(0.58, h);
-}
-
 float halftone(vec2 p, float scale) {
 	vec2 g = fract(p * scale) - 0.5;
 	return smoothstep(0.40, 0.16, length(g));
@@ -384,25 +371,6 @@ void fragment() {
 		col += accent_color.rgb * plankton(p, t) * 0.09;
 		col += vec3(0.72, 0.98, 1.0) * bubble_stream(p, 0.18, t, 0.13) * 0.10;
 	} else if (style == 3) {
-		// Manga paper, not a neon poster. The canvas gets one hard diagonal,
-		// a whisper of screentone and a few petals; the chrome carries the
-		// magenta accent through selection and focus instead.
-		col = mix(top_color.rgb, bottom_color.rgb, smoothstep(0.0, 1.0, pow(uv.y, 0.90)));
-		col += glow_color.rgb * exp(-length((p - vec2(aspect * 0.92, 0.06)) * vec2(1.0, 1.2)) * 3.0) * 0.045;
-		col += accent_color.rgb * exp(-length((p - vec2(0.0, 0.92)) * vec2(1.2, 1.0)) * 3.0) * 0.022;
-
-		float cut = p.y - (0.085 + p.x * 0.075);
-		float ink = 1.0 - smoothstep(0.0, 0.004, abs(cut));
-		col = mix(col, vec3(0.006, 0.004, 0.010), ink * 0.20);
-		col += glow_color.rgb * (1.0 - smoothstep(0.0, 0.0018, abs(cut - 0.010))) * 0.07;
-
-		float ht = halftone(p + vec2(t * 0.004, 0.0), 120.0);
-		float ht_mask = smoothstep(0.30, 0.02, length((uv - vec2(0.06, 0.92)) * vec2(1.0, 1.4)));
-		col += mix(glow_color.rgb, accent_color.rgb, 0.35) * ht * ht_mask * 0.028;
-
-		col += mix(vec3(1.0, 0.45, 0.72), vec3(1.0), 0.28) * sakura_petals(p, t) * 0.20;
-		col += accent_color.rgb * star_flare(p, vec2(aspect * 0.88, 0.12), 0.80, t) * 0.08;
-	} else if (style == 4) {
 		// Midnight Arcade (Tokyo Night school): a deep navy field with one quiet
 		// horizon glow and a barely visible grid. The chrome stays calm; the
 		// electric accent lives in selection, focus and syntax.
@@ -415,7 +383,7 @@ void fragment() {
 		// Sparse pixel stars add texture without announcing themselves.
 		col += mix(vec3(1.0), accent_color.rgb, 0.4) * star_layer(p, 46.0, 0.06, 4.0, t) * 0.09;
 		col *= 1.0 - 0.10 * smoothstep(0.55, 1.3, length((uv - 0.5) * vec2(1.15, 1.0)));
-	} else if (style == 5) {
+	} else if (style == 4) {
 		// Copper Forge (Rosé Pine school): warm charcoal, a low copper wash and
 		// sparse embers. No heavy illustration; the warmth comes from surfaces.
 		col = mix(top_color.rgb, bottom_color.rgb, smoothstep(0.0, 1.0, uv.y));
@@ -425,7 +393,7 @@ void fragment() {
 		col += mix(glow_color.rgb, accent_color.rgb, 0.5) * fbm(p * 1.5 + vec2(t * 0.01, -t * 0.014)) * 0.018;
 		col += mix(vec3(1.0, 0.80, 0.55), accent_color.rgb, 0.45) * ember_field(p, t) * 0.10;
 		col *= 1.0 - 0.10 * smoothstep(0.58, 1.3, length((uv - 0.5) * vec2(1.15, 1.0)));
-	} else if (style == 6) {
+	} else if (style == 5) {
 		// Nordic Frost (Nord school): blue-slate gradient, a slow aurora wash and
 		// a few snow motes. Calm and legible, not a winter wallpaper.
 		vec3 ice_top = top_color.rgb;
@@ -439,7 +407,7 @@ void fragment() {
 		float ridge = 0.88 + sin(p.x * 2.7 + 0.4) * 0.020 + sin(p.x * 6.4) * 0.008;
 		float rim = 1.0 - smoothstep(0.0, 0.004, abs(p.y - ridge));
 		col += accent_color.rgb * rim * 0.035;
-	} else if (style == 7) {
+	} else if (style == 6) {
 		// Kyoto Ink (Kanagawa school): dry-sumie gradient, one warm gold sun
 		// disc and slow raked ripples in the corner. Muted on purpose.
 		col = mix(top_color.rgb, bottom_color.rgb, smoothstep(0.0, 1.0, pow(uv.y, 0.92)));
@@ -467,9 +435,6 @@ String EditorAtmosphere::normalize_style(const String &p_style) {
 	}
 	if (value == "ocean" || value == "deep_ocean" || value == "sea") {
 		return "ocean";
-	}
-	if (value == "sakura" || value == "sakura_night" || value == "cherry") {
-		return "sakura";
 	}
 	if (value == "arcade" || value == "midnight_arcade" || value == "neon_arcade" || value == "neon" || value == "tokyo_night") {
 		return "arcade";
@@ -526,9 +491,6 @@ String EditorAtmosphere::display_name(const String &p_style) {
 	if (style == "ocean") {
 		return "Deep Ocean";
 	}
-	if (style == "sakura") {
-		return "Sakura Night";
-	}
 	if (style == "arcade") {
 		return "Midnight Arcade";
 	}
@@ -552,29 +514,23 @@ int EditorAtmosphere::shader_mode(const String &p_style) {
 	if (style == "ocean") {
 		return 2;
 	}
-	if (style == "sakura") {
+	if (style == "arcade") {
 		return 3;
 	}
-	if (style == "arcade") {
+	if (style == "ember") {
 		return 4;
 	}
-	if (style == "ember") {
+	if (style == "frost") {
 		return 5;
 	}
-	if (style == "frost") {
-		return 6;
-	}
 	if (style == "kyoto") {
-		return 7;
+		return 6;
 	}
 	return 0;
 }
 
 int EditorAtmosphere::corner_radius(const String &p_style) {
 	const String style = normalize_style(p_style);
-	if (style == "sakura") {
-		return 0; // cut manga paper
-	}
 	if (style == "ember") {
 		return 4; // forged metal
 	}
@@ -610,17 +566,6 @@ EditorAtmosphere::Palette EditorAtmosphere::get_palette(const String &p_style) {
 		palette.surface = Color(0.031f, 0.066f, 0.078f);
 		palette.surface_alt = Color(0.051f, 0.105f, 0.122f);
 		palette.border = Color(0.14f, 0.30f, 0.35f);
-	} else if (style == "sakura") {
-		// Ink-black manga paper with a single hot-magenta accent and a cyan
-		// secondary hairline. No rainbow card fills, no comic art under text.
-		palette.top = Color(0.030f, 0.025f, 0.040f);
-		palette.bottom = Color(0.070f, 0.030f, 0.060f);
-		palette.glow = Color(1.0f, 0.16f, 0.48f);
-		palette.accent = Color(0.14f, 0.86f, 1.0f);
-		palette.surface = Color(0.052f, 0.043f, 0.062f);
-		palette.surface_alt = Color(0.080f, 0.060f, 0.092f);
-		palette.border = Color(0.26f, 0.17f, 0.30f);
-		palette.accent2 = Color(1.0f, 0.16f, 0.48f);
 	} else if (style == "arcade") {
 		// Midnight Arcade: Tokyo Night navy with electric cyan and violet.
 		palette.top = Color(0.043f, 0.063f, 0.149f);
@@ -1208,10 +1153,9 @@ void EditorAtmosphere::apply_to_theme(const Ref<Theme> &p_theme, const String &p
 	}
 
 	const Palette palette = get_palette(style);
-	const bool anime = style == "sakura";
-		const bool neon = style == "arcade" || style == "kyoto";
-		const bool forged = style == "ember";
-		const Color ui_accent = anime ? palette.glow : palette.accent;
+	const bool neon = style == "arcade" || style == "kyoto";
+	const bool forged = style == "ember";
+	const Color ui_accent = palette.accent;
 	Ref<StyleBoxFlat> base_style = p_theme->get_stylebox(SNAME("Background"), SNAME("EditorStyles"));
 	const float base_lum = base_style.is_valid() ? MAX(base_style->get_bg_color().get_luminance(), 0.01f) : 0.10f;
 
@@ -1245,17 +1189,17 @@ void EditorAtmosphere::apply_to_theme(const Ref<Theme> &p_theme, const String &p
 					type_name == "OptionButton" || type_name == "CheckBox" || type_name == "CheckButton";
 
 			if (panel_like) {
-				// Each world owns a shape language: cut manga paper, sharp neon
-				// bezels, forged metal, smooth ice. The editor chrome follows the
-				// same radius the Agent dock uses.
+				// Each world owns a shape language: sharp neon bezels, forged
+				// metal, smooth ice. The editor chrome follows the same radius
+				// the Agent dock uses.
 				flat->set_corner_radius_all(corner_radius(style));
 			}
 
 			if (list_selected) {
 				// Selection is a dark accent-tinted row with a thin left rule,
 				// not a saturated fill that swallows the label.
-				const Color selection = anime ? palette.glow : palette.accent;
-				Color tinted = palette.surface_alt.lerp(selection, anime ? 0.16f : (neon ? 0.22f : (forged ? 0.10f : 0.14f)));
+				const Color selection = palette.accent;
+				Color tinted = palette.surface_alt.lerp(selection, neon ? 0.22f : (forged ? 0.10f : 0.14f));
 				tinted.a = 1.0f;
 				flat->set_bg_color(tinted);
 				flat->set_border_width(SIDE_LEFT, 2);
@@ -1267,7 +1211,7 @@ void EditorAtmosphere::apply_to_theme(const Ref<Theme> &p_theme, const String &p
 				// The selected bottom tab is a quiet raised surface with an
 				// accent underline, matching the active dock tabs above.
 				const bool selected_tab = style_name == "tab_selected";
-				const Color selection = anime ? palette.glow : palette.accent;
+				const Color selection = palette.accent;
 				Color tinted = selected_tab ? palette.surface_alt : palette.surface;
 				tinted.a = 1.0f;
 				flat->set_bg_color(tinted);
@@ -1293,7 +1237,7 @@ void EditorAtmosphere::apply_to_theme(const Ref<Theme> &p_theme, const String &p
 				// Active tabs read as the current document, not as a button.
 				// The accent is a 2 px underline; the surface stays neutral.
 				const bool selected_tab = style_name == "tab_selected" || style_name == "button_pressed";
-				const Color selection = anime ? palette.glow : palette.accent;
+				const Color selection = palette.accent;
 				Color tinted = selected_tab ? palette.surface_alt : palette.surface;
 				tinted.a = 1.0f;
 				flat->set_bg_color(tinted);

@@ -2184,9 +2184,7 @@ void AgentDock::_render_cards(const Array &p_cards) {
 				accent = kWarnAmberBright;
 			}
 			int card_radius = 12;
-			if (card_style == "sakura") {
-				card_radius = 0; // cut paper
-			} else if (card_style == "kyoto" || card_style == "ember") {
+			if (card_style == "kyoto" || card_style == "ember") {
 				card_radius = 8;
 			} else if (card_style == "arcade" || card_style == "ocean") {
 				card_radius = 10;

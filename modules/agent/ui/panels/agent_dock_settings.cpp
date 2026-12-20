@@ -1240,7 +1240,7 @@ void AgentDock::_apply_ui_theme(int p_theme, bool p_persist) {
 	const bool custom = ui_theme_id != 0 && !token_theme;
 	const EditorAtmosphere::Palette palette = EditorAtmosphere::get_palette(style_id);
 	const Color accent = token_theme ? spec.accent :
-			(custom ? (style_id == "sakura" ? palette.glow : palette.accent) : kAgentAccent);
+			(custom ? palette.accent : kAgentAccent);
 	const Color surface = token_theme ? spec.surface_mantle : (custom ? palette.surface : kAgentPanel);
 	const Color surface_alt = token_theme ? spec.surface_raised : (custom ? palette.surface_alt : kAgentPanel2);
 
@@ -1276,18 +1276,15 @@ void AgentDock::_apply_ui_theme(int p_theme, bool p_persist) {
 				theme_preview_desc->set_text(TTR("Deep-water slate with a soft surface line, faint caustics and sparse bubbles. Opaque docks keep labels readable."));
 				break;
 			case 3:
-				theme_preview_desc->set_text(TTR("Ink-black manga paper with a hot-magenta accent, a hard panel edge, sparse screentone and drifting petals."));
-				break;
-			case 4:
 				theme_preview_desc->set_text(TTR("Tokyo Night navy: calm slate surfaces, cyan selection and violet syntax, with one quiet horizon glow."));
 				break;
-			case 5:
+			case 4:
 				theme_preview_desc->set_text(TTR("Rosé Pine warmth: charcoal-plum surfaces, copper and rose accents, muted syntax colours and a soft hearth wash."));
 				break;
-			case 6:
+			case 5:
 				theme_preview_desc->set_text(TTR("Nord polar slate: blue-grey surfaces, frost-cyan selection, sage syntax and a slow aurora veil."));
 				break;
-			case 7:
+			case 6:
 				theme_preview_desc->set_text(TTR("Kanagawa sumi ink: deep indigo paper, wave-gold accents, vermilion highlights and raked-garden ripples."));
 				break;
 			default:

@@ -979,7 +979,7 @@ Color _agent_chip_accent(int p_index) {
 		return defaults[index];
 	}
 	const EditorAtmosphere::Palette palette = EditorAtmosphere::get_palette(style);
-	const Color base = style == "sakura" ? palette.glow : palette.accent;
+	const Color base = palette.accent;
 	const Color second = palette.accent2;
 	switch (index) {
 		case 0:
@@ -1017,7 +1017,7 @@ Color _agent_card_surface(const String &p_kind, const String &p_status) {
 	Color surface = quiet ? palette.surface_alt : palette.surface_alt.lerp(palette.surface, 0.35f);
 	// Keep most of the neutral card tone; status is a small temperature shift,
 	// not a different colored sticky note for every message kind.
-	const float neutral_mix = style == "sakura" ? 0.58f : 0.52f;
+	const float neutral_mix = 0.52f;
 	Color tinted = surface.lerp(neutral, neutral_mix);
 	if (p_status == "failed" || p_status == "rejected" || p_status == "expired" || p_kind == "error") {
 		tinted = surface.lerp(kAgentRed, 0.14f);
@@ -1083,13 +1083,9 @@ Ref<StyleBoxFlat> _agent_stylebox(const Color &p_bg, const Color &p_border, int 
 	style->set_border_width_all(p_border_width);
 	style->set_border_color(border);
 	const int shape_radius = EditorAtmosphere::corner_radius(atmosphere);
-	if (atmosphere == "sakura") {
-		// Anime panels are cut paper: no rounding, even when a call site asked
-		// for the generic soft card radius.
-		p_radius = 0;
-	} else if (atmosphere != "graphite") {
+	if (atmosphere != "graphite") {
 		// Worlds carry their own shape language: soft ice panels may grow rounder
-		// than the generic card, while neon/forge/CRT panels tighten toward their
+		// than the generic card, while neon/forge panels tighten toward their
 		// bezel radius. A call site asking for an even tighter radius keeps it.
 		p_radius = MIN(p_radius, shape_radius);
 		if (atmosphere == "frost") {
