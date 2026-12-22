@@ -3,6 +3,7 @@ schema = 1
 
 [[tool]]
 name = "task.plan"
+core = true
 summary = "Create or replace the current task plan with steps (optional match args) and acceptance criteria"
 capability = "task.write"
 tier = "T1"
@@ -34,6 +35,7 @@ type = "string"
 
 [[tool]]
 name = "task.status"
+core = true
 summary = "Read the current task plan, step states and acceptance criteria"
 capability = "task.write"
 tier = "T1"
@@ -53,6 +55,7 @@ default = true
 
 [[tool]]
 name = "task.verify"
+core = true
 summary = "Record acceptance evidence from successful tool calls and move a verifying task to done when all criteria pass"
 capability = "task.write"
 tier = "T1"
@@ -73,6 +76,7 @@ description = "Array of {index:int, passed:bool, evidence_call_ids?:string[], no
 
 [[tool]]
 name = "task.cleanup"
+core = true
 summary = "Prune, compressed/encrypted archive, or restore task plans under user://agent JSON files with a cross-process write lock"
 capability = "task.write"
 tier = "T1"

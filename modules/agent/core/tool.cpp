@@ -271,14 +271,19 @@ bool ToolRegistry::validate_args(const ToolDef &p_def, const Dictionary &p_args,
 		return true;
 	}
 
-	HashSet<String> known;
-	for (int i = 0; i < p_def.params.size(); i++) {
-		known.insert(String(p_def.params[i].name));
-	}
+	// Linear scan instead of allocating a HashSet on every call: tools expose at
+	// most a handful of params, and validate_args runs for every tool call.
 	const Array keys = p_args.keys();
 	for (int i = 0; i < keys.size(); i++) {
 		const String key = keys[i];
-		if (!known.has(key)) {
+		bool known = false;
+		for (int j = 0; j < p_def.params.size(); j++) {
+			if (String(p_def.params[j].name) == key) {
+				known = true;
+				break;
+			}
+		}
+		if (!known) {
 			r_param = key;
 			r_expected = "known argument";
 			r_got = key;

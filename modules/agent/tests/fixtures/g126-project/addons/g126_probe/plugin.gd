@@ -620,7 +620,9 @@ func _run_batch(host: Object, endpoint: String) -> void:
 	_check(bool(project_entry.get("staged", false)), "batch_project_review_staged", project_entry)
 	_check(bool(project_entry.get("diff_available", false)), "batch_project_review_staged", project_entry)
 	_check(not DirAccess.dir_exists_absolute(ProjectSettings.globalize_path("res://g230_llm_project")), "batch_project_disk_absent")
-	_check(not FileAccess.file_exists("res://g229_copy.txt"), "batch_copy_disk_absent")
+	# docs/308 §4.1: script transfers in chat bypass the review overlay and land
+	# on disk directly (main.gd is a script source), so the copy is already there.
+	_check(FileAccess.file_exists("res://g229_copy.txt"), "batch_copy_direct_written")
 	_check(not FileAccess.file_exists("res://g229_move_dst.txt"), "batch_move_target_absent")
 	_check(FileAccess.file_exists("res://g229_move_src.txt"), "batch_move_source_kept")
 	_check(FileAccess.file_exists("res://g229_delete.txt"), "batch_delete_disk_kept")

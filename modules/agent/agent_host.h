@@ -262,6 +262,16 @@ class AgentHost : public Object {
 	RuntimeManager *runtime = nullptr;
 	LlmAgent *llm = nullptr;
 	HashMap<String, LlmAgent *> llm_agents;
+	// Idle reclamation: every chat used to keep its LlmAgent (message mirror,
+	// HTTP client, tool index) resident for the whole editor session. Chats
+	// persist to ChatStore and the turn journal on every append, so an agent
+	// that has been idle for a while is dropped and rebuilt on the next lookup;
+	// these maps hold the activity timestamps and the usage totals that the
+	// store does not carry.
+	HashMap<String, uint64_t> llm_agent_seen_revision;
+	HashMap<String, uint64_t> llm_agent_last_active_ms;
+	HashMap<String, Dictionary> llm_usage_archive;
+	uint64_t llm_evict_next_ms = 0;
 	// Parent/child orchestration is deliberately separate from `llm_agents`:
 	// child chats are synthetic, never appear in ChatStore and must not make the
 	// Workbench believe a new user conversation exists.
@@ -342,6 +352,7 @@ class AgentHost : public Object {
 	bool _chat_exists(const String &p_chat_id) const;
 	void _ensure_active_llm();
 	void _destroy_llm_agent(const String &p_chat_id);
+	void _evict_idle_llm_agents();
 	uint64_t _llm_revision_sum() const;
 	bool _tool_visible(const AgentSession &p_session, const ToolDef &p_def) const;
 	bool _is_write_tool(const ToolDef &p_def) const;
@@ -390,6 +401,10 @@ public:
 	Dictionary request_confirmation(const String &p_session_id, const StringName &p_name, const Dictionary &p_args, bool p_dry_run);
 	Dictionary get_call(const String &p_call_id) const;
 	Dictionary get_snapshot() const;
+	// S0 observability: process-wide timings/counters (see core/agent_metrics.h).
+	Dictionary agent_metrics() const;
+	// B2: ranked tool-catalog search preview (no loading); backs `agent/tools/search`.
+	Dictionary tool_search_preview(const Dictionary &p_args) const;
 	Array get_recent_calls(int p_limit = 64, const String &p_chat_id = String()) const;
 	// G218: EditorUndoRedoManager calls back through this stable Object method
 	// for agent file writes. Keeping the callback on AgentHost avoids a
@@ -543,6 +558,9 @@ public:
 	Dictionary llm_forget_preference(const String &p_tool, const String &p_chat_id = String());
 	Dictionary llm_clear_preferences(const String &p_chat_id = String());
 	Array llm_cards() const;
+	// Cheap header-only queries for the dock; never build a full snapshot for these.
+	String llm_phase() const;
+	String edited_scene_path() const;
 	Dictionary llm_context() const;
 	Dictionary llm_context_ambient(const String &p_chat_id = String()) const;
 	Dictionary design_memory() const;

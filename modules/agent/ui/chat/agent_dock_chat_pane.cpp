@@ -196,8 +196,7 @@ void AgentDock::_render_chat(AgentHost *p_host, const Dictionary *p_state, const
 				pending_files++;
 			}
 		}
-		const Dictionary snapshot = p_host->get_snapshot();
-		const String edited_scene = String(snapshot.get("edited_scene", ""));
+		const String edited_scene = p_host->edited_scene_path();
 		const String scene_name = edited_scene.is_empty() ? TTR("No Scene") : edited_scene.get_file();
 		chat_status_meta->set_text(vformat(TTR("Context %d%% | %d files | %s"),
 				context_percent, pending_files, scene_name));

@@ -12,6 +12,7 @@
 #include "agent_host.h"
 #include "llm/message_content_util.h"
 #include "core/agent_prompt.h"
+#include "core/agent_metrics.h"
 #include "llm/llm_providers.h"
 #include "visual/execution_presentation.h"
 #include "visual/preview_service.h"
@@ -767,6 +768,7 @@ void AgentDock::_capture_run_resource_baseline(const Dictionary &p_state) {
 }
 
 void AgentDock::refresh(const Dictionary &p_snapshot) {
+	ScopedMetricTimer metric_timer("dock_refresh_ms");
 	if (status_label == nullptr) {
 		return;
 	}
@@ -774,14 +776,6 @@ void AgentDock::refresh(const Dictionary &p_snapshot) {
 	if (host == nullptr) {
 		return;
 	}
-	const Dictionary llm_state = host->llm_state();
-	// A streaming refresh only needs the transcript. Snapshotting the whole
-	// edited scene every 100 ms would cost more than the tokens it displays.
-	const bool streaming_refresh = String(llm_state.get("phase", "")) == "streaming";
-	if (!streaming_refresh) {
-		_refresh_game_context();
-	}
-	const Array cards = host->llm_cards();
 	const String tier_signature = String(p_snapshot.get("tier", "read-only"));
 	// The permission label is built from TTR at refresh time, so it has to be
 	// re-applied even when the snapshot itself is unchanged; otherwise a locale
@@ -790,13 +784,22 @@ void AgentDock::refresh(const Dictionary &p_snapshot) {
 	// The host bumps ui_revision for every refresh it requests (streaming ticks,
 	// tool calls, chat/team/work-mode mutations), so comparing that integer
 	// replaces hashing the whole cards, chats, subagents, team and history
-	// snapshots on every pass.
+	// snapshots on every pass. Check it BEFORE building llm_state/cards: those
+	// walk the whole transcript and used to run on every early-return pass too.
 	const uint64_t ui_revision = uint64_t(int64_t(p_snapshot.get("ui_revision", 0)));
 	if (has_snapshot && ui_revision != 0 && ui_revision == shown_ui_revision) {
 		return;
 	}
 	has_snapshot = true;
 	shown_ui_revision = ui_revision;
+	const Dictionary llm_state = host->llm_state();
+	// A streaming refresh only needs the transcript. Snapshotting the whole
+	// edited scene every 100 ms would cost more than the tokens it displays.
+	const bool streaming_refresh = String(llm_state.get("phase", "")) == "streaming";
+	if (!streaming_refresh) {
+		_refresh_game_context();
+	}
+	const Array cards = host->llm_cards();
 	const Variant task_value = p_snapshot.get("task", Variant());
 	const String mode = p_snapshot.get("mode", "unknown");
 	const String mode_label = mode == "editor" ? TTR("Editor") : mode == "game" ? TTR("Game") : TTR("Unknown Mode");

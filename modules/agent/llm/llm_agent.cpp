@@ -3,6 +3,7 @@
 #include "agent_host.h"
 #include "llm/message_content_util.h"
 #include "core/agent_prompt.h"
+#include "core/agent_metrics.h"
 #include "core/core_bind.h"
 #include "core/io/dir_access.h"
 #include "core/io/file_access.h"
@@ -14,6 +15,8 @@
 #include "core/object/worker_thread_pool.h"
 #include "llm/llm_cache.h"
 #include "llm/llm_providers.h"
+#include "core/math/math_funcs.h"
+#include "llm/core_tools.inc"
 #include "goal/goal_model.h"
 #include "project/acceptance.h"
 #include "visual/execution_presentation.h"
@@ -938,6 +941,7 @@ String LlmAgent::_function_name(const String &p_tool_name) {
 }
 
 Array LlmAgent::_build_tools() const {
+	ScopedMetricTimer metric_timer("build_tools_ms");
 	Array out;
 	// G293: the wrap-up request is text only. Omitting `tools` is stronger than
 	// asking the model to stop calling them: the provider has nothing to call.
@@ -1043,18 +1047,23 @@ Array LlmAgent::_build_tools() const {
 	{
 		Dictionary function;
 		function["name"] = "tool_search";
-		function["description"] = "Search the editor tool catalog by name, summary or capability and load up to 5 long-tail tools into the next request. Core workspace/scene/task/agent tools are already available.";
+		function["description"] = "Search the editor tool catalog by keywords (tool name, family, summary, capability or parameter text) and load the top matches (limit 1-10, page with offset) into the next request. Core workspace/scene/resource/task/agent tools are already available; a single family word such as \"engine\" or \"audio\" lists that whole family.";
 		Dictionary properties;
 		Dictionary query;
 		query["type"] = "string";
-		query["description"] = "Words to match against tool name, summary and capability";
+		query["description"] = "Keywords: a tool name, a family (engine, audio, animation...), or what you want to do";
 		properties["query"] = query;
 		Dictionary limit;
 		limit["type"] = "integer";
-		limit["description"] = "Maximum tools to load (1-5)";
+		limit["description"] = "Maximum tools to load per call (1-10, default 5)";
 		limit["minimum"] = 1;
-		limit["maximum"] = 5;
+		limit["maximum"] = 10;
 		properties["limit"] = limit;
+		Dictionary offset;
+		offset["type"] = "integer";
+		offset["description"] = "Number of ranked matches to skip for paging (default 0)";
+		offset["minimum"] = 0;
+		properties["offset"] = offset;
 		Dictionary parameters;
 		parameters["type"] = "object";
 		parameters["properties"] = properties;
@@ -1105,77 +1114,123 @@ Array LlmAgent::_build_tools() const {
 }
 
 bool LlmAgent::_is_core_tool_name(const String &p_name) const {
-	static const char *core[] = {
-		"workspace.read", "workspace.write", "workspace.apply_patch", "workspace.search",
-		"workspace.batch", "workspace.diagnostics", "scene.query", "scene.mutate",
-		"scene.create", "scene.open", "scene.save", "scene.list", "scene.signal",
-		"resource.query", "resource.mutate", "resource.save", "resource.release",
-		"task.plan", "task.status", "task.verify", "task.cleanup",
-		"agent.spawn", "agent.wait", "agent.cancel", "agent.team", nullptr
-	};
-	for (int i = 0; core[i] != nullptr; i++) {
-		if (p_name == core[i]) {
-			return true;
+	// B1: the resident allowlist is generated from `core = true` in
+	// specs/tools/*.toml into llm/core_tools.inc. There is no C++ copy to drift.
+	static const HashSet<String> core = []() {
+		HashSet<String> set;
+		for (int i = 0; kCoreToolNames[i] != nullptr; i++) {
+			set.insert(String(kCoreToolNames[i]));
 		}
-	}
-	return false;
+		return set;
+	}();
+	return core.has(p_name);
 }
 
 Dictionary LlmAgent::_tool_search(const Dictionary &p_args) {
+	return _search_tools(p_args, true);
+}
+
+Dictionary LlmAgent::_search_tools(const Dictionary &p_args, bool p_load) const {
+	ScopedMetricTimer metric_timer("tool_search_ms");
 	Dictionary out;
-	if (host == nullptr || session_id.is_empty()) {
+	// Preview (`agent/tools/search`) can run before any turn bound this agent to
+	// a chat; fall back to the host's default session so the ranking surface is
+	// inspectable from a fresh editor.
+	const String effective_session = !session_id.is_empty() ? session_id : (host != nullptr ? host->get_default_session_id() : String());
+	if (host == nullptr || effective_session.is_empty()) {
 		out["ok"] = false;
 		out["code"] = "unsupported";
 		out["message"] = "tool search needs an active editor session";
 		return out;
 	}
 	const String query = String(p_args.get("query", "")).strip_edges().to_lower();
-	const int limit = CLAMP(int(p_args.get("limit", 5)), 1, 5);
-	const Array defs = host->list_tools_for_session(session_id);
-	Array matches;
+	const int limit = CLAMP(int(p_args.get("limit", 5)), 1, 10);
+	const int offset = MAX(int(p_args.get("offset", 0)), 0);
+	const Array defs = host->list_tools_for_session(effective_session);
+
+	// B2: rebuild the BM25 index only when the tool surface actually changed.
+	uint64_t signature = 1469598103934665603ULL;
 	for (int i = 0; i < defs.size(); i++) {
 		if (defs[i].get_type() != Variant::DICTIONARY) {
 			continue;
 		}
-		const Dictionary def = defs[i];
-		const String name = String(def.get("name", ""));
-		const String summary = String(def.get("summary", ""));
-		const String capability = String(def.get("capability", ""));
-		if (!query.is_empty()) {
-			const String haystack = (name + " " + summary + " " + capability).to_lower();
-			if (!haystack.contains(query)) {
-				continue;
-			}
+		const String name = String(Dictionary(defs[i]).get("name", ""));
+		for (int c = 0; c < name.length(); c++) {
+			signature = (signature ^ uint64_t(name.unicode_at(c))) * 1099511628211ULL;
 		}
-		if (_is_core_tool_name(name) || loaded_tool_names.has(name)) {
+		signature = (signature ^ 0xff) * 1099511628211ULL;
+	}
+	if (!tool_search_index_built || signature != tool_search_index_signature) {
+		tool_search_index.build(defs);
+		tool_search_index_signature = signature;
+		tool_search_index_built = true;
+	}
+
+	Vector<ToolSearchHit> hits;
+	tool_search_index.search(query, hits);
+
+	Array matches;
+	Array loaded;
+	int total = 0;
+	for (int i = 0; i < hits.size(); i++) {
+		const ToolSearchHit &hit = hits[i];
+		if (_is_core_tool_name(hit.name) || (p_load && loaded_tool_names.has(hit.name))) {
 			continue;
 		}
-		Dictionary row;
-		row["name"] = name;
-		row["summary"] = summary;
-		row["capability"] = capability;
-		matches.push_back(row);
-		if (matches.size() >= limit) {
-			break;
+		if (total >= offset && matches.size() < limit) {
+			Dictionary row;
+			row["name"] = hit.name;
+			row["summary"] = hit.summary;
+			row["capability"] = hit.capability;
+			row["score"] = Math::snapped(hit.score, 0.0001);
+			Array params;
+			for (int p = 0; p < hit.params.size(); p++) {
+				if (hit.params[p].get_type() != Variant::DICTIONARY) {
+					continue;
+				}
+				const Dictionary param = hit.params[p];
+				Dictionary param_row;
+				param_row["name"] = String(param.get("name", ""));
+				param_row["type"] = String(param.get("type", ""));
+				param_row["required"] = bool(param.get("required", false));
+				const String description = String(param.get("description", ""));
+				param_row["description"] = description.length() > 90 ? description.substr(0, 90) : description;
+				params.push_back(param_row);
+			}
+			row["params"] = params;
+			matches.push_back(row);
 		}
+		total++;
 	}
-	Array loaded;
-	for (int i = 0; i < matches.size(); i++) {
+	for (int i = 0; p_load && i < matches.size(); i++) {
 		const String name = String(Dictionary(matches[i]).get("name", ""));
 		if (!name.is_empty()) {
 			loaded_tool_names[name] = true;
 			loaded.push_back(name);
 		}
 	}
+	const bool has_more = offset + matches.size() < total;
 	out["ok"] = true;
 	out["code"] = "ok";
-	out["message"] = loaded.is_empty()
-			? (query.is_empty() ? "no long-tail tools remain" : "no tool matched; try a broader name such as scene, audio, animation or resource")
-			: vformat("loaded %d tool definition(s) for the next request", loaded.size());
+	if (matches.is_empty()) {
+		if (total > 0 && offset > 0) {
+			out["message"] = vformat("offset %d is past the last match (total %d)", offset, total);
+		} else {
+			out["message"] = query.is_empty() ? "no long-tail tools remain" : "no tool matched; try a broader name such as scene, audio, animation or resource";
+		}
+	} else if (p_load) {
+		out["message"] = vformat("loaded %d tool definition(s) for the next request%s", loaded.size(), has_more ? vformat("; %d more match(es), pass offset=%d", total - offset - matches.size(), offset + matches.size()) : String());
+	} else {
+		out["message"] = vformat("found %d match(es) for \"%s\"%s", total, query, has_more ? vformat("; next offset=%d", offset + matches.size()) : String());
+	}
 	out["query"] = query;
 	out["tools"] = matches;
 	out["loaded"] = loaded;
 	out["count"] = loaded.size();
+	out["total"] = total;
+	out["offset"] = offset;
+	out["limit"] = limit;
+	out["has_more"] = has_more;
 	return out;
 }
 
@@ -1859,6 +1914,32 @@ bool LlmAgent::_budget_exceeded() const {
 			(config.max_session_tokens > 0 && session_tokens >= config.max_session_tokens);
 }
 
+Dictionary LlmAgent::usage_snapshot() const {
+	Dictionary out;
+	out["session_prompt_tokens"] = session_prompt_tokens;
+	out["session_completion_tokens"] = session_completion_tokens;
+	out["session_cost_usd"] = session_cost_usd;
+	out["subagent_prompt_tokens"] = subagent_prompt_tokens;
+	out["subagent_completion_tokens"] = subagent_completion_tokens;
+	out["subagent_cost_usd"] = subagent_cost_usd;
+	out["tool_call_count"] = tool_call_count;
+	return out;
+}
+
+void LlmAgent::restore_usage(const Dictionary &p_usage) {
+	if (p_usage.is_empty()) {
+		return;
+	}
+	session_prompt_tokens = int(p_usage.get("session_prompt_tokens", 0));
+	session_completion_tokens = int(p_usage.get("session_completion_tokens", 0));
+	session_cost_usd = double(p_usage.get("session_cost_usd", 0.0));
+	subagent_prompt_tokens = int(p_usage.get("subagent_prompt_tokens", 0));
+	subagent_completion_tokens = int(p_usage.get("subagent_completion_tokens", 0));
+	subagent_cost_usd = double(p_usage.get("subagent_cost_usd", 0.0));
+	tool_call_count = int(p_usage.get("tool_call_count", 0));
+	revision++;
+}
+
 void LlmAgent::absorb_external_usage(int p_prompt_tokens, int p_completion_tokens, double p_cost_usd) {
 	const int prompt = MAX(0, p_prompt_tokens);
 	const int completion = MAX(0, p_completion_tokens);
@@ -2352,7 +2433,7 @@ Dictionary LlmAgent::_start_request() {
 		header["api_style"] = config.api_style;
 		header["endpoint"] = config.endpoint;
 		header["stream"] = true;
-		header["body_bytes"] = body.length();
+		header["body_bytes"] = int(body.to_utf8_buffer().size());
 		header["messages"] = request_messages.size();
 		header["tools"] = tools.size();
 		_journal("request/header", header);
@@ -2489,7 +2570,7 @@ Dictionary LlmAgent::_start_request() {
 		call_event["protocol"] = protocol == LlmStream::PROTOCOL_ANTHROPIC ? "anthropic" : "openai";
 		call_event["messages"] = request_messages.size();
 		call_event["tools"] = tools.size();
-		call_event["body_bytes"] = body.length();
+		call_event["body_bytes"] = int(body.to_utf8_buffer().size());
 		_journal("llm/call", call_event);
 	}
 	const Error err = stream.begin(effective_endpoint, headers, body, config.timeout_sec, protocol);
@@ -4000,6 +4081,7 @@ bool LlmAgent::_can_run_parallel_batch() {
 		const Dictionary policy = host->tool_policy(session_id, tool_name);
 		if (!bool(policy.get("visible", false)) || !bool(policy.get("read_only", false)) ||
 				!bool(policy.get("parallel_safe", false)) ||
+				String(policy.get("thread", "main")) != "worker" ||
 				bool(policy.get("requires_confirmation", false))) {
 			Dictionary event;
 			event["tool"] = tool_name;
@@ -5606,7 +5688,115 @@ Dictionary LlmAgent::context_state() const {
 	return out;
 }
 
+static inline void _projection_mix(uint64_t &r_sig, uint64_t p_value) {
+	r_sig ^= p_value + 0x9e3779b97f4a7c15ULL + (r_sig << 6) + (r_sig >> 2);
+}
+
+uint64_t LlmAgent::_resources_signature(uint64_t &r_host_generation) const {
+	// A1: O(messages) scalar fingerprint over everything resources() reads. Tool
+	// result contents are folded by length plus their first/middle/last
+	// characters, so a 2 MB result does not get hashed on every dock refresh.
+	uint64_t sig = 1469598103934665603ULL;
+	r_host_generation = host != nullptr ? host->get_tool_cache_generation() : 0;
+	_projection_mix(sig, r_host_generation);
+	_projection_mix(sig, uint64_t(messages.size()));
+	for (int i = 0; i < messages.size(); i++) {
+		if (messages[i].get_type() != Variant::DICTIONARY) {
+			_projection_mix(sig, 0x51ed270b);
+			continue;
+		}
+		const Dictionary message = messages[i];
+		const String role = String(message.get("role", ""));
+		_projection_mix(sig, (uint64_t(role.length()) << 32) ^ uint64_t(role.length() > 0 ? role.unicode_at(0) : 0));
+		const Variant content_val = message.get("content", Variant());
+		const String content = content_val.get_type() == Variant::STRING ? String(content_val) : String();
+		uint64_t content_sig = uint64_t(content.length());
+		if (!content.is_empty()) {
+			content_sig ^= uint64_t(content.unicode_at(0)) << 20;
+			content_sig ^= uint64_t(content.unicode_at(content.length() >> 1)) << 40;
+			content_sig ^= uint64_t(content.unicode_at(content.length() - 1)) << 56;
+		} else if (content_val.get_type() == Variant::ARRAY) {
+			content_sig ^= uint64_t(Array(content_val).size()) << 16 | 0xa77;
+		}
+		_projection_mix(sig, content_sig);
+		_projection_mix(sig, uint64_t(String(message.get("tool_call_id", "")).hash()));
+		const Variant calls_val = message.get("tool_calls", Variant());
+		if (calls_val.get_type() == Variant::ARRAY) {
+			const Array calls = calls_val;
+			_projection_mix(sig, uint64_t(calls.size()));
+			for (int c = 0; c < calls.size(); c++) {
+				if (calls[c].get_type() != Variant::DICTIONARY) {
+					continue;
+				}
+				const Dictionary call = calls[c];
+				const Dictionary function = call.get("function", Dictionary());
+				_projection_mix(sig, uint64_t(String(call.get("id", "")).hash()));
+				_projection_mix(sig, uint64_t(String(function.get("name", "")).hash()));
+				const Variant raw_args = function.get("arguments", Variant());
+				const uint64_t args_sig = raw_args.get_type() == Variant::STRING ? uint64_t(String(raw_args).length()) + 0x10000 : uint64_t(raw_args.get_type());
+				_projection_mix(sig, args_sig);
+			}
+		}
+	}
+	_projection_mix(sig, uint64_t(resource_baselines.size()));
+	_projection_mix(sig, uint64_t(resource_applied.size()));
+	_projection_mix(sig, uint64_t(resource_reverted.size()));
+	for (const KeyValue<String, Dictionary> &E : resource_baselines) {
+		_projection_mix(sig, uint64_t(E.key.hash()));
+		// The diff tail stats written files on disk; fold modification time so an
+		// out-of-band edit invalidates the cached projection.
+		_projection_mix(sig, FileAccess::get_modified_time(E.key));
+		_projection_mix(sig, uint64_t(FileAccess::get_size(E.key)));
+		_projection_mix(sig, uint64_t(E.value.get("text", String()).hash()));
+	}
+	for (const KeyValue<String, bool> &E : resource_applied) {
+		_projection_mix(sig, uint64_t(E.key.hash()));
+	}
+	for (const KeyValue<String, bool> &E : resource_reverted) {
+		_projection_mix(sig, uint64_t(E.key.hash()));
+	}
+	if (host != nullptr && !session_id.is_empty()) {
+		const Array staged = host->list_staged_files(session_id);
+		_projection_mix(sig, uint64_t(staged.size()));
+		for (int i = 0; i < staged.size(); i++) {
+			_projection_mix(sig, uint64_t(String(staged[i]).hash()));
+		}
+	}
+	return sig;
+}
+
+String LlmAgent::_resolve_tool_name_cached(const String &p_function_name, const HashMap<String, String> &p_map) const {
+	if (p_function_name == "tool_search") {
+		return "tool_search";
+	}
+	if (p_map.has(p_function_name)) {
+		return p_map.get(p_function_name);
+	}
+	return String();
+}
+
 Array LlmAgent::resources() const {
+	ScopedMetricTimer metric_timer("llm_resources_ms");
+	uint64_t host_generation = 0;
+	const uint64_t signature = _resources_signature(host_generation);
+	if (resources_cache_valid && signature == resources_cache_signature && host_generation == resources_cache_host_generation) {
+		return resources_cache;
+	}
+	// Provider function name -> canonical tool name, built once per rebuild
+	// instead of one O(tool list) scan per tool call.
+	HashMap<String, String> tool_name_map;
+	if (host != nullptr && !session_id.is_empty()) {
+		const Array defs = host->list_tools_for_session(session_id);
+		for (int i = 0; i < defs.size(); i++) {
+			if (defs[i].get_type() != Variant::DICTIONARY) {
+				continue;
+			}
+			const String name = String(Dictionary(defs[i]).get("name", ""));
+			if (!name.is_empty()) {
+				tool_name_map.insert(_function_name(name), name);
+			}
+		}
+	}
 	Array out;
 	Dictionary by_path;
 	Dictionary call_tools;
@@ -5630,7 +5820,7 @@ Array LlmAgent::resources() const {
 				const String call_id = String(call.get("id", ""));
 				const Dictionary function = call.get("function", Dictionary());
 				const String function_name = String(function.get("name", ""));
-				String tool_name = _resolve_tool_name(function_name);
+				String tool_name = _resolve_tool_name_cached(function_name, tool_name_map);
 				if (tool_name.is_empty()) {
 					tool_name = function_name;
 				}
@@ -5772,6 +5962,10 @@ Array LlmAgent::resources() const {
 	if (out.size() > 50) {
 		out.resize(50);
 	}
+	resources_cache = out;
+	resources_cache_signature = signature;
+	resources_cache_host_generation = host_generation;
+	resources_cache_valid = true;
 	return out;
 }
 
@@ -5791,6 +5985,19 @@ Array LlmAgent::history() const {
 
 Array LlmAgent::cards() const {
 	Dictionary aliases;
+	HashMap<String, String> tool_name_map;
+	if (host != nullptr && !session_id.is_empty()) {
+		const Array defs = host->list_tools_for_session(session_id);
+		for (int i = 0; i < defs.size(); i++) {
+			if (defs[i].get_type() != Variant::DICTIONARY) {
+				continue;
+			}
+			const String name = String(Dictionary(defs[i]).get("name", ""));
+			if (!name.is_empty()) {
+				tool_name_map.insert(_function_name(name), name);
+			}
+		}
+	}
 	for (int i = 0; i < messages.size(); i++) {
 		if (messages[i].get_type() != Variant::DICTIONARY) {
 			continue;
@@ -5809,7 +6016,7 @@ Array LlmAgent::cards() const {
 			if (function_name.is_empty()) {
 				continue;
 			}
-			const String tool_name = _resolve_tool_name(function_name);
+			const String tool_name = _resolve_tool_name_cached(function_name, tool_name_map);
 			if (!tool_name.is_empty()) {
 				aliases[function_name] = tool_name;
 			}

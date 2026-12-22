@@ -42,8 +42,10 @@ public:
 	// replaces range wins in projection, so a model-generated summary can
 	// replace the deterministic digest without rewriting history.
 	bool replace_compaction(const String &p_summary);
-	// 1 = fsync every append; 0 = OS flush only. Values >1 batch appends.
+	// 0 (default) = flush every append, fsync at most once per fsync_interval_ms;
+	// 1 = fsync every append; >1 = fsync every N appends.
 	void set_fsync_every(int p_every) { fsync_every = p_every < 0 ? 0 : p_every; }
+	void set_fsync_interval_ms(int p_interval) { fsync_interval_ms = p_interval < 0 ? 0 : p_interval; }
 	int64_t compacted_through() const { return compacted_through_seq; }
 	String compaction_summary() const { return compacted_summary_text; }
 	bool has_lock() const { return lock_held; }
@@ -99,7 +101,12 @@ private:
 	int unknown_types = 0;
 	int lock_failures = 0;
 	int sync_failures = 0;
-	int fsync_every = 1;
+	// 0 = flush every append (to the OS) and fsync at most once per
+	// fsync_interval_ms; >0 = fsync every N appends. A turn appends a dozen
+	// events per tool step, so fsync-per-event stalled the main thread.
+	int fsync_every = 0;
+	int fsync_interval_ms = 500;
+	int64_t last_sync_ms = 0;
 	int append_since_sync = 0;
 	bool lock_held = false;
 	bool lock_conflict = false;

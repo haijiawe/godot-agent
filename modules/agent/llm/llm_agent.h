@@ -14,6 +14,7 @@
 #include "llm/llm_stream.h"
 #include "llm/plan_runner.h"
 #include "llm/repeat_guard.h"
+#include "llm/tool_search_index.h"
 #include "llm/turn_journal.h"
 
 #include <mutex>
@@ -69,6 +70,13 @@ public:
 	Dictionary pause();
 	Dictionary resume();
 	bool is_paused() const { return paused; }
+	bool is_pause_requested() const { return pause_requested; }
+	// Idle reclamation: the host may drop an idle chat's agent and rebuild it on
+	// demand from ChatStore + the turn journal (see AgentHost::_evict_idle_llm_agents).
+	// Usage totals are the one piece of chat state that is not persisted there,
+	// so the host snapshots them before the drop and restores them after.
+	Dictionary usage_snapshot() const;
+	void restore_usage(const Dictionary &p_usage);
 	// G159: a team-lead approval is recorded inside the agent.team call, but the
 	// child write itself must run after that call releases the session's write
 	// transaction. AgentHost drains this on the next process frame.
@@ -97,6 +105,10 @@ public:
 	void persist_cache();
 	String get_chat_id() const { return chat_id; }
 	Array trace() const { return turn_trace.duplicate(true); }
+	// B2: ranked catalog search without loading anything. Used by the external
+	// bridge (`agent/tools/search`) so probes and tooling can check ranking
+	// without starting a model turn.
+	Dictionary preview_tool_search(const Dictionary &p_args) const { return _search_tools(p_args, false); }
 	Array journal_events(int p_limit = 200, int p_offset = 0) const { return journal.events(p_limit, p_offset); }
 	Dictionary journal_state() const { return journal.summary(); }
 	Dictionary journal_projection() const { return journal.project_state(); }
@@ -114,6 +126,12 @@ public:
 	bool is_busy() const { return phase == PHASE_STREAMING || phase == PHASE_WAITING_APPROVAL; }
 	String phase_name() const;
 	uint64_t get_revision() const { return revision; }
+	// Cheap progress getters for per-frame pollers (subagents, dock). Never build
+	// the full state() dictionary just to read one counter.
+	int steps_used() const { return step_count; }
+	int tool_calls_used() const { return tool_call_count; }
+	const String &run_status() const { return status; }
+	const String &error_text() const { return last_error; }
 
 private:
 	void _clear_state();
@@ -193,7 +211,17 @@ private:
 	// through the external bridge and the editor UI.
 	bool _is_core_tool_name(const String &p_name) const;
 	Dictionary _tool_search(const Dictionary &p_args);
+	Dictionary _search_tools(const Dictionary &p_args, bool p_load) const;
 	bool _absorb_tool_search_result(const Dictionary &p_result);
+	// A1: resources() walks every message (JSON-parsing tool results up to 2 MB)
+	// and stats written files for diffs. `_resources_signature()` is a cheap
+	// O(messages) scalar fingerprint over that input, so an unchanged projection
+	// is returned from `resources_cache` instead of being rebuilt on each
+	// llm_state()/cards() pair.
+	uint64_t _resources_signature(uint64_t &r_host_generation) const;
+	// Canonical tool name for a provider function name, from a prebuilt map of
+	// the session's tool list (avoids one O(tools) scan per tool call).
+	String _resolve_tool_name_cached(const String &p_function_name, const HashMap<String, String> &p_map) const;
 
 	AgentHost *host = nullptr;
 	LlmResponseCache *cache = nullptr;
@@ -201,7 +229,9 @@ private:
 	Dictionary capability_override;
 	TurnJournal journal;
 	RepeatGuard repeat_guard;
-	HashMap<String, bool> loaded_tool_names;
+	// Mutable: the const preview path shares the ranking code with `_tool_search`,
+	// which may load names; only p_load=true writes here.
+	mutable HashMap<String, bool> loaded_tool_names;
 	int turn_sequence = 0;
 	String last_runtime_context_hash;
 	String last_runtime_context_text;
@@ -364,6 +394,19 @@ private:
 	Array recent_tool_calls;
 	Array turn_trace;
 	uint64_t request_started_ms = 0;
+
+	// B2: cached search index over the session tool list, rebuilt when the
+	// tool-surface signature changes. Mutable so the const preview path shares
+	// the same cache as the model-driven `_tool_search`.
+	mutable ToolSearchIndex tool_search_index;
+	mutable uint64_t tool_search_index_signature = 0;
+	mutable bool tool_search_index_built = false;
+
+	// A1: projection cache for resources() (main thread only).
+	mutable Array resources_cache;
+	mutable uint64_t resources_cache_signature = 0;
+	mutable uint64_t resources_cache_host_generation = 0;
+	mutable bool resources_cache_valid = false;
 };
 
 } // namespace agent

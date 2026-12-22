@@ -481,7 +481,7 @@ void register_g0_tools(ToolRegistry &r_registry) {
 		def.capability = "resource.read";
 		def.tier = "T1";
 		def.parallel_safe = true;
-		def.thread = "main";
+		def.thread = "worker";
 		def.params = {
 			ParamSpec("a", ParamType::STRING, true).with_description("baseline image path (res:// or user://)"),
 			ParamSpec("b", ParamType::STRING, true).with_description("candidate image path (res:// or user://)"),
@@ -1158,15 +1158,16 @@ void register_g0_tools(ToolRegistry &r_registry) {
 	{
 		ToolDef def;
 		def.name = "exec.run";
-		def.summary = "Run one shell command in the project sandbox and return its stdout, stderr and real exit code; cwd stays inside the project, the command is killed at timeout_sec. Windows note: drive-level commands (dir, vol, robocopy, attrib) are denied by the container - list files with \"for %f in (*) do @echo %f\" or a script's own file API instead";
+		def.summary = "Run one shell command in the project sandbox and return its stdout, stderr and real exit code; cwd stays inside the project, the command is killed at timeout_sec. Commands that finish within about 1.5 s return their result directly; a longer command returns status=\"running\" with a job_id, and calling exec.run again with that job_id (no other arguments needed) waits for and collects its output and exit code. Windows note: drive-level commands (dir, vol, robocopy, attrib) are denied by the container - list files with \"for %f in (*) do @echo %f\" or a script's own file API instead";
 		def.capability = "exec.run";
 		def.tier = "T3";
 		def.requires_confirmation = true;
 		def.thread = "main";
 		def.params = {
-			ParamSpec("command", ParamType::STRING, true).with_description("Command line, run through cmd /c on Windows and /bin/sh elsewhere"),
+			ParamSpec("command", ParamType::STRING, false).with_default("").with_description("Command line, run through cmd /c on Windows and /bin/sh elsewhere. Required unless job_id is given"),
 			ParamSpec("cwd", ParamType::STRING, false).with_default("").with_description("Working directory; relative to the project root and never outside it"),
 			ParamSpec("timeout_sec", ParamType::INT, false).with_default(60).with_range(1, 600),
+			ParamSpec("job_id", ParamType::STRING, false).with_default("").with_description("Job id returned by an earlier exec.run whose command was still running; pass it alone to wait for that job's result instead of starting a new command"),
 		};
 		def.fn = tool_exec_run;
 		r_registry.add(def);
@@ -2123,14 +2124,15 @@ void register_g0_tools(ToolRegistry &r_registry) {
 	{
 		ToolDef def;
 		def.name = "runtime.wait";
-		def.summary = "Wait for game frames, wall time, a command condition, an object property, or a node signal";
+		def.summary = "Wait for game frames, wall time, a command condition, an object property, or a node signal. Waits that finish within about 0.8 s return the final result directly; a longer wait returns status=\"running\" with a wait_id, and calling runtime.wait again with only that wait_id resumes the same wait (same deadline, same handles) without blocking the editor";
 		def.capability = "runtime.control";
 		def.requires = { "runtime.read" };
 		def.tier = "T3";
 		def.editor_only = true;
 		def.thread = "main";
 		def.params = {
-			ParamSpec("run_id", ParamType::STRING, true),
+			ParamSpec("wait_id", ParamType::STRING, false).with_default("").with_description("Resume a previous runtime.wait that returned status=\"running\"; pass it alone, the other arguments are taken from the stored wait"),
+			ParamSpec("run_id", ParamType::STRING, false).with_default("").with_description("Run to wait on; required unless wait_id is given"),
 			ParamSpec("mode", ParamType::STRING, false).with_default("frames").with_description("frames, milliseconds, command, property or signal").with_enum({ "frames", "milliseconds", "command", "property", "signal" }),
 			ParamSpec("frames", ParamType::INT, false).with_default(1).with_range(1, 100000),
 			ParamSpec("milliseconds", ParamType::INT, false).with_default(0).with_range(0, 60000),
@@ -3003,7 +3005,7 @@ void register_g0_tools(ToolRegistry &r_registry) {
 		def.capability = "workspace.read";
 		def.tier = "T1";
 		def.parallel_safe = true;
-		def.thread = "main";
+		def.thread = "worker";
 		def.params = {
 			ParamSpec("path", ParamType::STRING, true).with_description("Project-relative logical path inside the sandbox"),
 			ParamSpec("mode", ParamType::STRING, false).with_default("file").with_description("file reads UTF-8 text; bytes reads base64; tree lists a directory").with_enum({ "file", "bytes", "tree" }),
@@ -3101,7 +3103,7 @@ void register_g0_tools(ToolRegistry &r_registry) {
 	{
 		ToolDef def;
 		def.name = "workspace.apply_patch";
-		def.summary = "Stage a unified diff or a *** Begin Patch block in the session; hunks without line numbers anchor on their context lines";
+		def.summary = "Stage a unified diff or a *** Begin Patch block in the session; hunks without line numbers anchor on their context lines, numbered hunks slide up to 500 lines or forgive two edge context lines";
 		def.capability = "workspace.write";
 		def.requires = { "workspace.read" };
 		def.tier = "T2";
@@ -3110,7 +3112,7 @@ void register_g0_tools(ToolRegistry &r_registry) {
 		def.thread = "main";
 		def.params = {
 			ParamSpec("patch", ParamType::STRING, true).with_description("unified diff (---/+++/@@ -a,b +c,d @@) or apply-patch blocks (*** Update File / *** Add File / *** Delete File); @@ without numbers anchors on context"),
-			ParamSpec("dry_run", ParamType::BOOL, false).with_default(true),
+			ParamSpec("dry_run", ParamType::BOOL, false).with_description("preview only; omitted means the tools.call dry_run option decides"),
 			ParamSpec("base_hashes", ParamType::OBJECT, false),
 		};
 		def.fn = tool_workspace_apply_patch;
@@ -3123,7 +3125,7 @@ void register_g0_tools(ToolRegistry &r_registry) {
 		def.capability = "workspace.read";
 		def.tier = "T1";
 		def.parallel_safe = true;
-		def.thread = "main";
+		def.thread = "worker";
 		def.params = {
 			ParamSpec("query", ParamType::STRING, true),
 			ParamSpec("mode", ParamType::STRING, false).with_default("text").with_description("text matches literally; regex uses RegEx; symbol matches a GDScript identifier").with_enum({ "text", "regex", "symbol" }),

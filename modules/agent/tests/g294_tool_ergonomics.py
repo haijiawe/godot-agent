@@ -137,6 +137,56 @@ def main() -> int:
             check("strict_diff_text", (project / "strict.txt").read_text(encoding="utf-8") == "strict\n",
                   repr((project / "strict.txt").read_text(encoding="utf-8")))
 
+            # 2b. A numbered hunk whose line number is off by a few lines: the
+            # quoted lines are all real, so the hunk is found by content and the
+            # slide is reported instead of failing the whole patch.
+            (project / "shift.txt").write_text("l0\nl1\nl2\nl3\nl4\nl5\nl6\nl7\n", encoding="utf-8")
+            offset_patch = (
+                "--- a/shift.txt\n"
+                "+++ b/shift.txt\n"
+                "@@ -1,2 +1,2 @@\n"
+                " l4\n"
+                "-l5\n"
+                "+l5x\n"
+            )
+            shifted = engine.tool("workspace.apply_patch", {"patch": offset_patch}, confirm=True)
+            check("patch_offset_applied", bool(shifted.get("data", {}).get("applied")), shifted)
+            shift_content = (project / "shift.txt").read_text(encoding="utf-8")
+            check("patch_offset_text", shift_content == "l0\nl1\nl2\nl3\nl4\nl5x\nl6\nl7\n", repr(shift_content))
+            offset_notes = shifted.get("data", {}).get("fuzz") or []
+            check("patch_offset_reported",
+                  any(int(n.get("offset", 0)) == 4 and int(n.get("fuzz", -1)) == 0 for n in offset_notes),
+                  offset_notes)
+
+            # 2c. Fuzz: one edge context line drifted; the changed line is still
+            # exact, so the hunk lands and the forgiven line is reported.
+            (project / "fuzz.txt").write_text("alpha\nbeta\nold\ngamma\n", encoding="utf-8")
+            fuzz_patch = (
+                "--- a/fuzz.txt\n"
+                "+++ b/fuzz.txt\n"
+                "@@ -1,3 +1,3 @@\n"
+                " alpha-drifted\n"
+                " beta\n"
+                "-old\n"
+                "+new\n"
+            )
+            fuzzed = engine.tool("workspace.apply_patch", {"patch": fuzz_patch}, confirm=True)
+            check("patch_fuzz_applied", bool(fuzzed.get("data", {}).get("applied")), fuzzed)
+            fuzz_content = (project / "fuzz.txt").read_text(encoding="utf-8")
+            check("patch_fuzz_text", fuzz_content == "alpha\nbeta\nnew\ngamma\n", repr(fuzz_content))
+            fuzz_notes = fuzzed.get("data", {}).get("fuzz") or []
+            check("patch_fuzz_reported",
+                  any(int(n.get("fuzz", 0)) == 1 for n in fuzz_notes), fuzz_notes)
+
+            # A changed line in the body is never forgiven: only edge context fuzz.
+            (project / "fuzz.txt").write_text("alpha\nbeta\nother\ngamma\n", encoding="utf-8")
+            strict_body = failure_of(engine, "workspace.apply_patch", {"patch": fuzz_patch}, confirm=True)
+            check("patch_fuzz_changed_line_strict",
+                  not strict_body.get("ok") and strict_body.get("code") == "conflict", strict_body)
+            check("patch_fuzz_changed_line_untouched",
+                  (project / "fuzz.txt").read_text(encoding="utf-8") == "alpha\nbeta\nother\ngamma\n",
+                  repr((project / "fuzz.txt").read_text(encoding="utf-8")))
+
             # 3. runtime: start a real game, address a node by path, stop it.
             started = engine.tool("runtime.run", {
                 "action": "start", "scene": "res://main.tscn",

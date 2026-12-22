@@ -80,7 +80,9 @@ def main() -> int:
     os.environ["GIT_EXECUTABLE"] = git_path
     print(f"G76_GIT={git_path}")
 
-    root = Path(tempfile.mkdtemp(prefix="g76-tools-"))
+    # resolve() expands Windows 8.3 short names in %TEMP% (ADMINI~1) so the path
+    # compares equal to `git rev-parse --show-toplevel`.
+    root = Path(tempfile.mkdtemp(prefix="g76-tools-")).resolve()
     project = root / "project"
     created = root / "created-project"
     try:

@@ -1,0 +1,124 @@
+name: Agent Module
+
+# CI for modules/agent only (this fork's product surface is the agent module,
+# not the engine). Three gates:
+#   check   - static contracts: tool specs, playbooks, skills, python syntax, i18n
+#   fast    - builds a Linux editor and runs the timed <=60s probe tier
+#   nightly - full probe suite (all 250+ probes), scheduled or manual
+
+on:
+  push:
+    paths:
+      - 'modules/agent/**'
+      - '.github/workflows/agent.yml'
+      - 'verify.ps1'
+      - 'build.ps1'
+  pull_request:
+    paths:
+      - 'modules/agent/**'
+      - '.github/workflows/agent.yml'
+  workflow_dispatch:
+  schedule:
+    - cron: '0 18 * * *' # 02:00 Asia/Shanghai, nightly
+
+concurrency:
+  group: agent-${{ github.ref }}-${{ github.event_name }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+env:
+  PYTHONUNBUFFERED: '1'
+  SCONS_FLAGS: >-
+    platform=linuxbsd
+    target=editor
+    accesskit=no
+    d3d12=no
+    module_agent_enabled=yes
+
+jobs:
+  check:
+    name: check (static contracts)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Module contracts (check.py)
+        run: python modules/agent/tools/check.py
+      - name: i18n audit
+        run: python modules/agent/tools/i18n_audit.py --check
+
+  fast:
+    name: fast (build + probes <=60s)
+    if: github.event_name != 'schedule'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 120
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+          cache: pip
+      - name: Install build dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends \
+            build-essential scons pkg-config libx11-dev libxcursor-dev libxinerama-dev \
+            libgl1-mesa-dev libglu1-mesa-dev libfontconfig1-dev libdbus-1-dev \
+            libudev-dev libpulse-dev libasound2-dev libspeechd-dev libwayland-dev \
+            libxkbcommon-dev libssl-dev libwebp-dev libfreetype-dev
+      - name: Build editor (agent module on)
+        # TODO(S1): replace with a cached artifact once a reliable cache key exists.
+        # Redirected so the one heavy build line stays out of the job log budget.
+        run: scons $SCONS_FLAGS -j$(nproc) > scons.log 2>&1 || (tail -n 80 scons.log; exit 1)
+      - name: Fast probe tier (<=60s probes, wall budget 10 min)
+        timeout-minutes: 10
+        run: |
+          python modules/agent/tests/run_all.py \
+            --exe bin/godot.linuxbsd.editor.x86_64 \
+            --fast -j 4 --report fast-report.json
+      - name: Upload report
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: agent-fast-report
+          path: |
+            fast-report.json
+            modules/agent/tests/logs/
+          if-no-files-found: ignore
+
+  nightly:
+    name: nightly (full suite)
+    if: github.event_name == 'schedule' || github.event_name == 'workflow_dispatch'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 240
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Install build dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends \
+            build-essential scons pkg-config libx11-dev libxcursor-dev libxinerama-dev \
+            libgl1-mesa-dev libglu1-mesa-dev libfontconfig1-dev libdbus-1-dev \
+            libudev-dev libpulse-dev libasound2-dev libspeechd-dev libwayland-dev \
+            libxkbcommon-dev libssl-dev libwebp-dev libfreetype-dev
+      - name: Build editor (agent module on)
+        run: scons $SCONS_FLAGS -j$(nproc) > scons.log 2>&1 || (tail -n 80 scons.log; exit 1)
+      - name: Full probe suite
+        run: |
+          python modules/agent/tests/run_all.py \
+            --exe bin/godot.linuxbsd.editor.x86_64 \
+            --timeout 300 -j 4 --report full-report.json
+      - name: Upload report
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: agent-full-report
+          path: |
+            full-report.json
+            modules/agent/tests/logs/
+          if-no-files-found: ignore

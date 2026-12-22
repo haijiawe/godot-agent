@@ -51,6 +51,15 @@ class ChatStore {
 	String project_identity;
 	uint64_t counter = 0;
 	Dictionary project_prefs;
+	// Saves are coalesced: one turn appends several messages in a row and each
+	// append used to rewrite the whole database (up to kMaxChats full
+	// transcripts) through a temp file and a backup rename. Mutations call
+	// save(), which marks the store dirty and writes at most once per
+	// kSaveIntervalMs; flush() writes now, and tick() (called by the host every
+	// frame) performs the deferred write.
+	mutable bool dirty = false;
+	mutable uint64_t last_save_ms = 0;
+	static constexpr uint64_t kSaveIntervalMs = 400;
 
 	bool _load_from(const String &p_path);
 	void _ensure_active();
@@ -129,7 +138,13 @@ public:
 	void set_project_preferences(const Dictionary &p_preferences);
 	void clear_active_messages();
 	void clear_messages(const String &p_id);
+	// Marks the store dirty and writes immediately only when the last write is
+	// at least kSaveIntervalMs old; otherwise the next tick() writes it.
 	void save() const;
+	// Writes the store now, regardless of the coalescing window.
+	void flush() const;
+	// Per-frame hook: performs the deferred write once the window passed.
+	void tick() const;
 	String storage_path() const { return path; }
 };
 

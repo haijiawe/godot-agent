@@ -3,6 +3,7 @@ schema = 1
 
 [[tool]]
 name = "resource.query"
+core = true
 summary = "Load or resolve a resource and read its instance properties"
 capability = "resource.read"
 tier = "T1"
@@ -29,6 +30,7 @@ default = true
 
 [[tool]]
 name = "resource.mutate"
+core = true
 summary = "Create a resource or change its instance properties without writing a file"
 capability = "resource.write"
 tier = "T2"
@@ -56,6 +58,7 @@ type = "object"
 
 [[tool]]
 name = "resource.save"
+core = true
 summary = "Save a leased resource to a project file; text .tres/.tscn saves can stage first, existing files need overwrite=true; compress=true writes a compressed binary .res"
 capability = "resource.write"
 tier = "T2"
@@ -88,6 +91,7 @@ description = "write a compressed binary resource; only meaningful for .res (tex
 
 [[tool]]
 name = "resource.release"
+core = true
 summary = "Release this session's lease on a resource handle"
 capability = "resource.read"
 tier = "T1"

@@ -3,6 +3,7 @@ schema = 1
 
 [[tool]]
 name = "scene.query"
+core = true
 summary = "Read a node tree and optional signal connections from the edited scene or a PackedScene"
 capability = "scene.read"
 tier = "T1"
@@ -42,6 +43,7 @@ type = "string"
 
 [[tool]]
 name = "scene.mutate"
+core = true
 summary = "Apply a batch of scene node changes, groups, scene instances and signal connections as one editor undo action; with scenes[] apply tilemap/gridmap cell or node-graph operations across multiple res:// scenes"
 capability = "scene.write"
 tier = "T2"
@@ -104,6 +106,7 @@ description = "with scenes[]: prepare every scene in memory and commit only when
 
 [[tool]]
 name = "scene.create"
+core = true
 summary = "Create a new .tscn/.scn scene with a Node-derived root, optionally open it"
 capability = "scene.write"
 tier = "T2"
@@ -144,6 +147,7 @@ description = "Replace an existing scene file; requires confirmation"
 
 [[tool]]
 name = "scene.open"
+core = true
 summary = "Open or reload a .tscn/.scn scene in the editor"
 capability = "scene.read"
 tier = "T1"
@@ -165,6 +169,7 @@ default = false
 
 [[tool]]
 name = "scene.save"
+core = true
 summary = "Save the edited scene to its current path, staging current .tscn saves in the review overlay"
 capability = "scene.write"
 tier = "T2"
@@ -191,6 +196,7 @@ default = false
 
 [[tool]]
 name = "scene.signal"
+core = true
 summary = "Emit a signal on an edited scene node for connection and script tests"
 capability = "scene.write"
 tier = "T3"
@@ -225,6 +231,7 @@ description = "signal arguments in declaration order; JSON values are passed as 
 
 [[tool]]
 name = "scene.list"
+core = true
 summary = "List project scenes with main/open/unsaved flags so an agent can see the whole scene inventory before deciding what to open"
 capability = "scene.read"
 tier = "T1"

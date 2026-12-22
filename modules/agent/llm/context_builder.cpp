@@ -466,11 +466,11 @@ ContextBuilder::Result ContextBuilder::build(const Array &p_history, const Strin
 	// Older units become a deterministic digest. The first user request is
 	// pinned verbatim (bounded) because losing the original objective is the
 	// most expensive compaction failure in a long game-building session.
+	// The digest itself is built after the shedding loop below so that turns the
+	// loop drops are named in the digest instead of vanishing silently.
 	int dropped_messages = 0;
 	int dropped_tokens = 0;
-	Vector<Array> older_units;
 	for (int i = 0; i < selected_from; i++) {
-		older_units.push_back(units[i]);
 		for (int m = 0; m < units[i].size(); m++) {
 			if (units[i][m].get_type() == Variant::DICTIONARY) {
 				dropped_messages++;
@@ -501,18 +501,6 @@ ContextBuilder::Result ContextBuilder::build(const Array &p_history, const Strin
 		}
 	}
 
-	String digest_text = _build_digest(older_units, has_pinned ? 1 : 0, 1800);
-	bool forced_compact = dropped_messages == 0 && OS::get_singleton() != nullptr &&
-			OS::get_singleton()->has_environment("G324_FORCE_COMPACT");
-	if (forced_compact) {
-		dropped_messages = 2;
-		dropped_tokens = 512;
-		digest_text = "Earlier turns were omitted for the forced compaction probe.";
-	}
-	if (digest_text.is_empty() && dropped_messages > 0) {
-		digest_text = "Earlier turns contained only tool chatter; re-query the editor if you need their details.";
-	}
-
 	int pruned_tools = 0;
 	Vector<Array> selected_pruned;
 	for (int i = 0; i < selected.size(); i++) {
@@ -527,17 +515,23 @@ ContextBuilder::Result ContextBuilder::build(const Array &p_history, const Strin
 
 	// If pruning was not enough, shed the oldest selected turn before cutting
 	// the newest one. This keeps the current request intact.
+	// selected_pruned is newest-first and contains the contiguous suffix
+	// units[selected_from .. units.size()-1], so every shed removes the next
+	// older unit starting at units[selected_from].
+	int shed_units = 0;
 	while (used_tokens > history_budget && selected_pruned.size() > 1) {
 		const Array &oldest = selected_pruned[selected_pruned.size() - 1];
+		const int oldest_tokens = _unit_tokens(oldest);
 		for (int m = 0; m < oldest.size(); m++) {
 			if (oldest[m].get_type() == Variant::DICTIONARY) {
 				dropped_messages++;
-				dropped_tokens += estimate_message_tokens(oldest[m]);
 			}
 		}
-		used_tokens -= _unit_tokens(oldest);
+		dropped_tokens += oldest_tokens;
+		used_tokens -= oldest_tokens;
 		used_messages -= _array_message_count(oldest);
 		selected_pruned.remove_at(selected_pruned.size() - 1);
+		shed_units++;
 	}
 	if (used_tokens > history_budget && !selected_pruned.is_empty()) {
 		Array shortened = _truncate_unit(selected_pruned[0], MAX(240, (history_budget - system_tokens - pinned_tokens) / MAX(1, _array_message_count(selected_pruned[0]))));
@@ -545,6 +539,25 @@ ContextBuilder::Result ContextBuilder::build(const Array &p_history, const Strin
 		selected_pruned.write[0] = shortened;
 		used_tokens += _unit_tokens(shortened);
 		newest_truncated = true;
+	}
+
+	// Every unit the request will not carry verbatim is either older than the
+	// selection or was just shed by the budget loop. Both belong in the digest.
+	Vector<Array> excluded_units;
+	const int excluded_end = MIN(units.size(), selected_from + shed_units);
+	for (int i = 0; i < excluded_end; i++) {
+		excluded_units.push_back(units[i]);
+	}
+	String digest_text = _build_digest(excluded_units, has_pinned ? 1 : 0, 1800);
+	const bool forced_compact = dropped_messages == 0 && OS::get_singleton() != nullptr &&
+			OS::get_singleton()->has_environment("G324_FORCE_COMPACT");
+	if (forced_compact) {
+		dropped_messages = 2;
+		dropped_tokens = 512;
+		digest_text = "Earlier turns were omitted for the forced compaction probe.";
+	}
+	if (digest_text.is_empty() && dropped_messages > 0) {
+		digest_text = "Earlier turns contained only tool chatter; re-query the editor if you need their details.";
 	}
 
 	if (has_pinned) {

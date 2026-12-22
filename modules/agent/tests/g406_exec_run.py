@@ -165,8 +165,15 @@ def run(exe: Path, keep: bool, timeout: float) -> int:
         # --agent-full auto-approves writes, so the confirmation gate is probed
         # against the danger tier below, where it still applies.
 
-        def run_cmd(arguments: dict) -> dict:
-            return _structured(client.call("tools/call", {"name": "exec.run", "arguments": arguments, "confirm": True}))
+        def run_cmd(arguments: dict, wait_seconds: float = 60.0) -> dict:
+            reply = _structured(client.call("tools/call", {"name": "exec.run", "arguments": arguments, "confirm": True}))
+            deadline = time.time() + wait_seconds
+            while reply.get("ok") and isinstance(reply.get("data"), dict) and reply["data"].get("status") == "running":
+                job_id = str(reply["data"].get("job_id", ""))
+                if not job_id or time.time() >= deadline:
+                    break
+                reply = _structured(client.call("tools/call", {"name": "exec.run", "arguments": {"job_id": job_id}, "confirm": True}))
+            return reply
 
         hello = run_cmd({"command": "echo hello-exec"})
         check("hello ok", hello.get("ok") is True, hello.get("message"))
@@ -213,6 +220,49 @@ def run(exe: Path, keep: bool, timeout: float) -> int:
         # queries, so cmd's dir fails with "Access is denied"), hence the glob form.
         counts = run_cmd({"command": "for %f in (*.godot) do @echo %f"})
         check("project visible to child", "project.godot" in str(counts.get("data", {}).get("stdout", "")), counts.get("data", {}).get("stdout"))
+
+        # A command longer than the inline wait returns status="running" with a
+        # job_id instead of holding the main thread for its whole duration;
+        # polling with the job_id collects the real output and exit code.
+        t0 = time.time()
+        # `timeout /t` is a cmd builtin-independent sleeper that works under
+        # the restricted token; PowerShell's Start-Sleep fails there when its
+        # startup cannot read the working directory.
+        long_command = "timeout /t 4 /nobreak & echo long-done" if os.name == "nt" else "sleep 4; echo long-done"
+        first_long = _structured(client.call("tools/call", {
+            "name": "exec.run",
+            "arguments": {"command": long_command, "timeout_sec": 60},
+            "confirm": True,
+        }))
+        first_ms = int((time.time() - t0) * 1000)
+        first_data = first_long.get("data", {}) if isinstance(first_long.get("data"), dict) else {}
+        check("long command returns quickly", first_ms < 3500, first_ms)
+        check("long command reports running", first_long.get("ok") is True and first_data.get("status") == "running", first_long)
+        job_id = str(first_data.get("job_id", ""))
+        check("long command has job id", bool(job_id), first_long)
+        done = first_long
+        polls = 0
+        deadline = time.time() + 30
+        while str((done.get("data") or {}).get("status", "")) == "running" and time.time() < deadline:
+            polls += 1
+            done = _structured(client.call("tools/call", {"name": "exec.run", "arguments": {"job_id": job_id}, "confirm": True}))
+        done_data = done.get("data", {}) if isinstance(done.get("data"), dict) else {}
+        check("job poll completes", done.get("ok") is True and done_data.get("status") == "completed", done)
+        check("job output collected", "long-done" in str(done_data.get("stdout", "")), done_data.get("stdout"))
+        check("job exit code collected", done_data.get("exit_code") == 0, done_data.get("exit_code"))
+        check("job polled at least once", polls >= 1, polls)
+        unknown = _structured(client.call("tools/call", {"name": "exec.run", "arguments": {"job_id": "exec-0-0"}, "confirm": True}))
+        check("unknown job refused", unknown.get("ok") is False and unknown.get("code") == "unknown_job", unknown)
+        # A timed-out job polled to completion reports the timeout, not success.
+        slow_job = _structured(client.call("tools/call", {
+            "name": "exec.run",
+            "arguments": {"command": "timeout /t 8 /nobreak" if os.name == "nt" else "sleep 8", "timeout_sec": 1},
+            "confirm": True,
+        }))
+        slow_job_id = str((slow_job.get("data") or {}).get("job_id", "")) if isinstance(slow_job.get("data"), dict) else ""
+        while slow_job_id and str((slow_job.get("data") or {}).get("status", "")) == "running" and time.time() < deadline + 30:
+            slow_job = _structured(client.call("tools/call", {"name": "exec.run", "arguments": {"job_id": slow_job_id}, "confirm": True}))
+        check("timed-out job reported", slow_job.get("ok") is False and slow_job.get("code") == "timeout", slow_job)
     finally:
         _stop(proc, client)
 

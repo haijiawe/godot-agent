@@ -1962,6 +1962,21 @@ void ExternalServer::_handle(const Dictionary &p_request) {
 		_send_result(id, stats());
 		return;
 	}
+	if (method == "agent/metrics") {
+		// S0 observability: read-only timing/counter snapshot (main-thread metrics).
+		_send_result(id, host->agent_metrics());
+		return;
+	}
+	if (method == "agent/tools/search") {
+		// B2: ranked catalog search preview without loading anything into a turn.
+		const Variant search_params = p_request.get("params", Dictionary());
+		if (search_params.get_type() != Variant::DICTIONARY) {
+			_send_error(id, -32602, "agent/tools/search params must be an object");
+			return;
+		}
+		_send_result(id, host->tool_search_preview(Dictionary(search_params)));
+		return;
+	}
 	if (method == "agent/ui_state") {
 		_send_result(id, host->ui_state());
 		return;
@@ -2037,7 +2052,7 @@ void ExternalServer::_handle(const Dictionary &p_request) {
 // them cannot interleave with the tool that is running.
 static bool _readonly_request(const Dictionary &p_request) {
 	const String method = String(p_request.get("method", ""));
-	return method == "agent/ui_state" || method == "agent/stats" ||
+	return method == "agent/ui_state" || method == "agent/stats" || method == "agent/metrics" || method == "agent/tools/search" ||
 			method == "external/stats" || method == "ping";
 }
 

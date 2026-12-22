@@ -1270,7 +1270,9 @@ bool ChatStore::_write_json_atomic(const String &p_path, const Dictionary &p_roo
 	if (file.is_null()) {
 		return false;
 	}
-	file->store_string(JSON::stringify(p_root, "\t"));
+	// Compact JSON: the store is a machine-read cache, and pretty-printing a
+	// hundred transcripts on every flush cost far more than the bytes saved.
+	file->store_string(JSON::stringify(p_root));
 	file->flush();
 	file->close();
 
@@ -1298,6 +1300,33 @@ void ChatStore::save() const {
 	if (path.is_empty()) {
 		return;
 	}
+	dirty = true;
+	const uint64_t now_ms = _now_ms();
+	// The window is wall clock: a clock jump backwards must not stall saves
+	// forever, so anything outside [last, last + interval) writes right away.
+	if (last_save_ms != 0 && now_ms >= last_save_ms && now_ms - last_save_ms < kSaveIntervalMs) {
+		return;
+	}
+	flush();
+}
+
+void ChatStore::tick() const {
+	if (!dirty || path.is_empty()) {
+		return;
+	}
+	const uint64_t now_ms = _now_ms();
+	if (last_save_ms != 0 && now_ms >= last_save_ms && now_ms - last_save_ms < kSaveIntervalMs) {
+		return;
+	}
+	flush();
+}
+
+void ChatStore::flush() const {
+	if (path.is_empty()) {
+		return;
+	}
+	dirty = false;
+	last_save_ms = _now_ms();
 	Dictionary root;
 	root["version"] = 2;
 	root["project_root"] = project_root;
@@ -1310,7 +1339,10 @@ void ChatStore::save() const {
 		stored_chats.push_back(_chat_public(chats[i]));
 	}
 	root["chats"] = stored_chats;
-	_write_json_atomic(path, root);
+	if (!_write_json_atomic(path, root)) {
+		// Keep the store dirty so the next tick retries the write.
+		dirty = true;
+	}
 }
 
 } // namespace agent

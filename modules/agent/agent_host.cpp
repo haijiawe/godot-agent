@@ -3,6 +3,7 @@
 
 #include <cstring>
 
+#include "core/agent_metrics.h"
 #include "core/agent_prompt.h"
 #include "core/config/engine.h"
 #include "core/config/project_settings.h"
@@ -20,6 +21,7 @@
 #include "core/os/time.h"
 #include "core/variant/array.h"
 #include "core/errors.h"
+#include "exec/exec_tools.h"
 #include "external/external_server.h"
 #include "logs/log_tail.h"
 #include "llm/llm_providers.h"
@@ -1090,6 +1092,11 @@ LlmAgent *AgentHost::_llm_for_chat(const String &p_chat_id, bool p_create) {
 		agent->configure(effort_option);
 	}
 	agent->load_messages(chat_store.messages_of(p_chat_id), chat_store.approvals_of(p_chat_id), p_chat_id);
+	// An evicted chat comes back with its usage ledger intact (see _evict_idle_llm_agents).
+	Dictionary *archived_usage = llm_usage_archive.getptr(p_chat_id);
+	if (archived_usage != nullptr && !archived_usage->is_empty()) {
+		agent->restore_usage(*archived_usage);
+	}
 	return agent;
 }
 
@@ -1141,6 +1148,78 @@ void AgentHost::_destroy_llm_agent(const String &p_chat_id) {
 	}
 	llm_agents.erase(p_chat_id);
 	memdelete(agent);
+}
+
+void AgentHost::_evict_idle_llm_agents() {
+	// Every chat with an agent in `llm_agents` holds its message mirror, HTTP
+	// client and tool-search cache in memory for the whole editor session. The
+	// store on disk is the source of truth, so an inactive chat that has not
+	// changed for 15 minutes gives its agent up and the next lookup rebuilds it
+	// from ChatStore + the turn journal. Never touch the active chat, an agent
+	// that is streaming / awaiting approval / paused, one mid-goal (the goal
+	// driver lives on the agent), or a chat with live subagents (they read the
+	// parent's budget and fold their usage into it).
+	const uint64_t LLM_AGENT_IDLE_EVICT_MS = 15 * 60 * 1000;
+	if (llm_agents.size() <= 1) {
+		return;
+	}
+	const uint64_t now_ms = Time::get_singleton() != nullptr ? Time::get_singleton()->get_ticks_msec() : 0;
+	const String active_chat = chat_store.active_id();
+	Vector<String> victims;
+	for (const KeyValue<String, LlmAgent *> &E : llm_agents) {
+		LlmAgent *agent = E.value;
+		if (agent == nullptr || E.key == active_chat || agent == llm) {
+			continue;
+		}
+		const uint64_t rev = agent->get_revision();
+		uint64_t *seen = llm_agent_seen_revision.getptr(E.key);
+		if (seen == nullptr || *seen != rev) {
+			llm_agent_seen_revision[E.key] = rev;
+			llm_agent_last_active_ms[E.key] = now_ms;
+			continue;
+		}
+		if (agent->is_busy() || agent->is_paused() || agent->is_pause_requested()) {
+			llm_agent_last_active_ms[E.key] = now_ms;
+			continue;
+		}
+		const Dictionary goal = agent->goal_state();
+		if (bool(goal.get("present", false)) && goal.has("next_round")) {
+			llm_agent_last_active_ms[E.key] = now_ms;
+			continue;
+		}
+		bool subagent_alive = false;
+		for (const KeyValue<String, Subagent *> &S : subagents) {
+			if (S.value != nullptr && S.value->root_chat_id == E.key &&
+					(S.value->status == "running" || S.value->status == "pausing" || S.value->status == "paused")) {
+				subagent_alive = true;
+				break;
+			}
+		}
+		if (subagent_alive) {
+			llm_agent_last_active_ms[E.key] = now_ms;
+			continue;
+		}
+		uint64_t *last = llm_agent_last_active_ms.getptr(E.key);
+		if (last == nullptr) {
+			llm_agent_last_active_ms[E.key] = now_ms;
+			continue;
+		}
+		if (now_ms >= *last + LLM_AGENT_IDLE_EVICT_MS) {
+			victims.push_back(E.key);
+		}
+	}
+	for (int i = 0; i < victims.size(); i++) {
+		const String chat_id = victims[i];
+		LlmAgent **slot = llm_agents.getptr(chat_id);
+		LlmAgent *agent = slot != nullptr ? *slot : nullptr;
+		if (agent == nullptr || agent == llm) {
+			continue;
+		}
+		llm_usage_archive[chat_id] = agent->usage_snapshot();
+		_destroy_llm_agent(chat_id);
+		llm_agent_seen_revision.erase(chat_id);
+		llm_agent_last_active_ms.erase(chat_id);
+	}
 }
 
 uint64_t AgentHost::_llm_revision_sum() const {
@@ -1284,7 +1363,7 @@ void AgentHost::deinitialize() {
 			E.value->persist_cache();
 		}
 	}
-	chat_store.save();
+	chat_store.flush();
 	if (event_file.is_valid()) {
 		event_file->flush();
 		event_file->close();
@@ -1359,6 +1438,9 @@ void AgentHost::deinitialize() {
 		}
 	}
 	llm_agents.clear();
+	llm_agent_seen_revision.clear();
+	llm_agent_last_active_ms.clear();
+	llm_usage_archive.clear();
 	llm = nullptr;
 	llm_config_cache.clear();
 	recent_calls.clear();
@@ -1367,6 +1449,8 @@ void AgentHost::deinitialize() {
 		memdelete(runtime);
 		runtime = nullptr;
 	}
+	// AGENT_PERF_TRACE: one machine-readable metrics line on clean shutdown.
+	AgentMetrics::singleton().trace_snapshot("exit");
 }
 
 AgentSession *AgentHost::_create_session(const String &p_tier, bool p_default) {
@@ -2162,6 +2246,15 @@ bool AgentHost::_is_write_tool(const ToolDef &p_def) const {
 }
 
 bool AgentHost::_captures_visual_preview(const ToolDef &p_def) const {
+	// Auto-capture encodes editor viewport PNGs before and after every
+	// scene/resource write and rewrites the visual-history JSON twice. A batch
+	// of thirty scene.node.set calls paid that cost sixty times on the main
+	// thread, so it is opt-in: set EditorSettings agent/visual_preview = true.
+	EditorSettings *settings = EditorSettings::get_singleton();
+	if (settings == nullptr || !settings->has_setting("agent/visual_preview") ||
+			!bool(settings->get_setting("agent/visual_preview"))) {
+		return false;
+	}
 	// Text/resource-only tools have no interesting viewport frame. Keep the
 	// auto-capture narrow: scene and visual resource mutations only.
 	return p_def.capability == "scene.write" || p_def.capability == "resource.write";
@@ -2722,6 +2815,15 @@ void AgentHost::_on_process_frame() {
 		external->poll();
 	}
 	import_queue.tick();
+	exec_jobs_reap();
+	chat_store.tick();
+	{
+		const uint64_t evict_now_ms = Time::get_singleton() != nullptr ? Time::get_singleton()->get_ticks_msec() : 0;
+		if (evict_now_ms >= llm_evict_next_ms) {
+			llm_evict_next_ms = evict_now_ms + 30000;
+			_evict_idle_llm_agents();
+		}
+	}
 #ifdef TOOLS_ENABLED
 	_ensure_dock();
 	if (dock != nullptr) {
@@ -2771,6 +2873,7 @@ void AgentHost::_bind_methods() {
 	ClassDB::bind_method(D_METHOD("request_confirmation", "session_id", "name", "args", "dry_run"), &AgentHost::request_confirmation, DEFVAL(Dictionary()), DEFVAL(false));
 	ClassDB::bind_method(D_METHOD("get_call", "call_id"), &AgentHost::get_call);
 	ClassDB::bind_method(D_METHOD("get_snapshot"), &AgentHost::get_snapshot);
+	ClassDB::bind_method(D_METHOD("agent_metrics"), &AgentHost::agent_metrics);
 	ClassDB::bind_method(D_METHOD("export_execution_evidence", "chat_id"), &AgentHost::export_execution_evidence, DEFVAL(String()));
 	ClassDB::bind_method(D_METHOD("visual_chat_dir", "chat_id"), &AgentHost::visual_chat_dir, DEFVAL(String()));
 	ClassDB::bind_method(D_METHOD("list_tools"), &AgentHost::list_tools);
@@ -3432,7 +3535,12 @@ Dictionary AgentHost::tool_policy(const String &p_session_id, const String &p_to
 		return out;
 	}
 	const bool read_only = def->capability.ends_with(".read") || def->parallel_safe;
-	bool parallel = def->parallel_safe && !def->requires_confirmation;
+	// Parallel batches run on WorkerThreadPool workers, so a tool may only join
+	// one when its contract says it is safe off the main thread. Every
+	// thread="main" tool touches editor/SceneTree singletons that are
+	// main-thread only (workspace.read reads the open ScriptEditor buffer,
+	// engine.info queries DisplayServer), so those stay on the serial path.
+	bool parallel = def->parallel_safe && !def->requires_confirmation && def->thread == "worker";
 	// workspace.read/search can see the session staging overlay. That overlay is
 	// main-thread state, so a batch is only safe when the session has no staged
 	// files. The scheduler still keeps writes and scene mutations exclusive.
@@ -3467,6 +3575,13 @@ Dictionary AgentHost::execute_parallel_tool_body(const String &p_session_id, con
 	if (!def->parallel_safe || def->requires_confirmation) {
 		out["prepared"] = false;
 		out["result"] = ToolResult::failure("not_parallel_safe", "tool did not declare a safe read-only batch").to_dictionary();
+		return out;
+	}
+	if (def->thread != "worker") {
+		// This runs on a WorkerThreadPool worker. A tool whose contract keeps it
+		// on the main thread must never reach a handler from here.
+		out["prepared"] = false;
+		out["result"] = ToolResult::failure("not_parallel_safe", "tool is declared for the main thread and cannot run in a parallel batch").to_dictionary();
 		return out;
 	}
 	if (session->cancel.is_cancelled()) {
@@ -3659,6 +3774,17 @@ Dictionary AgentHost::get_snapshot() const {
 		d["frame_samples"] = int64_t(sorted_frames.size());
 	}
 	return d;
+}
+
+Dictionary AgentHost::agent_metrics() const {
+	return AgentMetrics::singleton().snapshot();
+}
+
+Dictionary AgentHost::tool_search_preview(const Dictionary &p_args) const {
+	if (llm == nullptr) {
+		return ToolResult::failure("unsupported", "LLM loop is not initialized").to_dictionary();
+	}
+	return llm->preview_tool_search(p_args);
 }
 
 String AgentHost::visual_chat_dir(const String &p_chat_id) const {
@@ -5175,13 +5301,32 @@ Dictionary AgentHost::llm_clear_preferences(const String &p_chat_id) {
 }
 
 Dictionary AgentHost::llm_state() const {
+	ScopedMetricTimer metric_timer("llm_state_ms");
 	if (llm == nullptr) {
 		return ToolResult::failure("unsupported", "LLM loop is not initialized").to_dictionary();
 	}
 	return llm->state();
 }
 
+String AgentHost::llm_phase() const {
+	return llm != nullptr ? llm->phase_name() : String();
+}
+
+String AgentHost::edited_scene_path() const {
+#ifdef TOOLS_ENABLED
+	EditorInterface *editor = EditorInterface::get_singleton();
+	if (editor != nullptr) {
+		Node *root = editor->get_edited_scene_root();
+		if (root != nullptr) {
+			return root->get_scene_file_path();
+		}
+	}
+#endif
+	return String();
+}
+
 Array AgentHost::llm_cards() const {
+	ScopedMetricTimer metric_timer("llm_cards_ms");
 	if (llm == nullptr) {
 		return Array();
 	}
@@ -6281,22 +6426,23 @@ void AgentHost::_poll_one_subagent(Subagent *sub) {
 		}
 		return;
 	}
-	const Dictionary state = sub->agent->state();
-	const int steps = int(state.get("step_count", 0));
-	const int tool_calls = int(state.get("tool_call_count", 0));
+	// Progress is read through cheap getters: this runs every frame for every
+	// running child, and LlmAgent::state() builds a 100+ key dictionary.
+	const int steps = sub->agent->steps_used();
+	const int tool_calls = sub->agent->tool_calls_used();
 	if (steps != sub->last_steps || tool_calls != sub->last_tool_calls) {
 		sub->last_steps = steps;
 		sub->last_tool_calls = tool_calls;
 		subagent_revision++;
 	}
-	const String phase = String(state.get("phase", sub->agent->phase_name()));
+	const String phase = sub->agent->phase_name();
 	if (phase == "done") {
 		sub->status = "done";
 		sub->error = String();
 		// G331: `done` covers two very different endings. A child that used up its
 		// steps still reaches this phase with a wrap-up paragraph, which used to be
 		// indistinguishable from a finished task.
-		const String child_status = String(state.get("status", ""));
+		const String child_status = sub->agent->run_status();
 		if (OS::get_singleton() != nullptr && OS::get_singleton()->has_environment("AGENT_DEBUG_STEPS")) {
 			print_line(vformat("AGENT_CHILD_DONE child=%s status=%s steps=%d max=%d", sub->id, child_status, steps, sub->max_steps));
 		}
@@ -6306,7 +6452,8 @@ void AgentHost::_poll_one_subagent(Subagent *sub) {
 		_record_team_task_finished(sub);
 	} else if (phase == "failed") {
 		sub->status = "failed";
-		sub->error = String(state.get("last_error", "subagent failed"));
+		const String child_error = sub->agent->error_text();
+		sub->error = child_error.is_empty() ? String("subagent failed") : child_error;
 		sub->ended_ms = now_ms;
 		subagent_revision++;
 		_record_team_task_finished(sub);
@@ -7873,6 +8020,9 @@ Dictionary AgentHost::llm_delete_chat(const String &p_chat_id) {
 		return ToolResult::failure(err::INTERNAL, "chat deletion failed").to_dictionary();
 	}
 	_destroy_llm_agent(p_chat_id);
+	llm_usage_archive.erase(p_chat_id);
+	llm_agent_seen_revision.erase(p_chat_id);
+	llm_agent_last_active_ms.erase(p_chat_id);
 	if (was_active || llm == nullptr) {
 		_ensure_active_llm();
 	}
@@ -7887,6 +8037,7 @@ Dictionary AgentHost::llm_delete_chat(const String &p_chat_id) {
 }
 
 Dictionary AgentHost::ui_state() const {
+	ScopedMetricTimer metric_timer("ui_state_ms");
 	Dictionary out;
 	out["ok"] = true;
 	out["version"] = 1;
@@ -8448,10 +8599,12 @@ ToolResult AgentHost::_call_tool_in_session(const String &p_session_id, const St
 		return validation_failure;
 	}
 
-	bool effective_dry_run = p_dry_run;
-	if (p_args.has("dry_run")) {
-		effective_dry_run = bool(validated["dry_run"]);
-	}
+	// Envelope options travel at the tools.call level, never inside tool
+	// arguments (AGENTS §7.8): `dry_run` in args is an ordinary argument now —
+	// declared tools reject it as unknown, passthrough (MCP) tools forward it
+	// to the remote schema that declared it. Reading validated["dry_run"] here
+	// used to silently flip a passthrough tool into preview mode.
+	const bool effective_dry_run = p_dry_run;
 	bool confirmation_satisfied = false;
 	if (!p_confirm_token.is_empty() && !effective_dry_run) {
 		_prune_confirmations();
@@ -8489,7 +8642,13 @@ ToolResult AgentHost::_call_tool_in_session(const String &p_session_id, const St
 		data["fix"] = "the team lead must call agent.team action=approve with this child_id before the write runs";
 		return ToolResult::failure(err::CONFIRMATION_REQUIRED, "a child write is waiting for the team lead's approval", data);
 	}
-	const bool needs_confirmation = def->requires_confirmation && !effective_dry_run && !full_access;
+	// Polling an exec.run job that is already running only waits on a command
+	// that was approved when it started; it starts nothing new, so it does not
+	// ask for a second approval on every poll.
+	const bool exec_poll = String(p_name) == "exec.run" &&
+			validated.get("job_id", Variant()).get_type() == Variant::STRING &&
+			!String(validated.get("job_id", "")).strip_edges().is_empty();
+	const bool needs_confirmation = def->requires_confirmation && !effective_dry_run && !full_access && !exec_poll;
 	if (needs_confirmation && !confirmation_satisfied && !p_legacy_confirmed) {
 		Dictionary data;
 		data["tool"] = String(p_name);

@@ -48,12 +48,46 @@ public:
 	};
 
 private:
+	// A2: a resumable runtime.wait. A call that cannot meet its condition within
+	// the inline window stores one of these keyed by wait_id; the next call with
+	// the same wait_id continues it (same deadline, same remote handles).
+	struct WaitJob {
+		String id;
+		String run_id;
+		String session_id;
+		String mode;
+		int64_t timeout_ms = 0;
+		int poll_ms = 16;
+		int frames = 1;
+		int milliseconds = 0;
+		String command;
+		Dictionary command_args;
+		Dictionary expected;
+		String path;
+		String property;
+		String signal_name;
+		int64_t start_frame = 0;
+		double start_wall_ms = 0.0;
+		int64_t deadline_ms = 0;
+		int property_handle = 0;
+		bool signal_watching = false;
+		int attempts = 0;
+		Dictionary last;
+		uint64_t touched_ms = 0;
+	};
+
 	AgentHost *host = nullptr;
 	GameEndpoint *endpoint = nullptr;
 	HashMap<String, Run *> runs;
+	HashMap<String, WaitJob *> wait_jobs;
+	uint64_t wait_job_counter = 0;
 	uint64_t run_counter = 0;
 	Vector<int64_t> rtt_us;
 	Vector<int64_t> capture_us;
+	void _wait_release_remote(WaitJob *p_job, Run *p_run);
+	void _wait_job_finish(WaitJob *p_job, Run *p_run, bool p_release_remote);
+	void _update_wait_job_gauge();
+	ToolResult _wait_tick(WaitJob *p_job, Run &p_run, uint64_t p_inline_ms);
 
 	void _parse_endpoint_args();
 	int _find_free_port();

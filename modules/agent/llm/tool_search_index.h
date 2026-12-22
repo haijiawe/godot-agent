@@ -1,0 +1,56 @@
+#pragma once
+
+#include "core/string/ustring.h"
+#include "core/templates/hash_map.h"
+#include "core/templates/vector.h"
+#include "core/variant/array.h"
+
+namespace agent {
+
+struct ToolSearchHit {
+	String name;
+	String summary;
+	String capability;
+	Array params;
+	double score = 0.0;
+	int order = 0;
+};
+
+// Ranked keyword search over the tool registry (B2).
+//
+// Build once per tool-surface signature from `AgentHost::list_tools_for_session`
+// dictionaries, then answer `tool_search` queries: weighted BM25 over name (3.0),
+// capability (2.0), summary (1.5) and parameter text (1.0), with a family-match
+// tier that lists an entire `family.*` in registry order for one-word family
+// queries ("engine", "audio"). No I/O, no engine singletons: main thread only.
+class ToolSearchIndex {
+public:
+	void build(const Array &p_defs);
+
+	// Returns every matching document sorted by (family_match, score desc,
+	// registry order asc). Empty query returns all documents in registry order.
+	void search(const String &p_query, Vector<ToolSearchHit> &r_hits) const;
+
+	int size() const { return docs.size(); }
+
+	static void tokenize(const String &p_text, Vector<String> &r_tokens);
+
+private:
+	struct Doc {
+		String name;
+		String summary;
+		String capability;
+		String family;
+		Array params;
+		int order = 0;
+		int length = 0;
+		HashMap<String, double> tf;
+	};
+
+	Vector<Doc> docs;
+	HashMap<String, Vector<int>> postings;
+	HashMap<String, double> idf;
+	double avg_length = 1.0;
+};
+
+} // namespace agent

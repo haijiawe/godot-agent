@@ -98,7 +98,7 @@ BATCH_MARKERS = (
     "batch_project_review_staged",
     "batch_project_disk_absent",
     "batch_project_applied",
-    "batch_copy_disk_absent",
+    "batch_copy_direct_written",
     "batch_move_target_absent",
     "batch_move_source_kept",
     "batch_delete_disk_kept",

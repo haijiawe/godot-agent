@@ -131,9 +131,8 @@ void TurnJournal::_close_sync_handle() {
 }
 
 bool TurnJournal::_sync_file() {
-	if (fsync_every <= 0) {
-		return true;
-	}
+	// Callers decide when a sync is due (append() throttles by count or time,
+	// close()/clear()/rotation always sync); this helper only performs it.
 	if (!_open_sync_handle()) {
 		sync_failures++;
 		return false;
@@ -279,9 +278,9 @@ Array TurnJournal::resolve_attachments(const Array &p_refs) const {
 void TurnJournal::close() {
 	if (file.is_valid()) {
 		file->flush();
-		if (fsync_every > 0) {
-			_sync_file();
-		}
+		// Durability is enforced at close regardless of the throttled append
+		// policy: a finished session always lands on disk.
+		_sync_file();
 		file.unref();
 	}
 	_close_sync_handle();
@@ -316,9 +315,7 @@ void TurnJournal::clear() {
 	if (backup_save) {
 		FileAccess::set_backup_save(true);
 	}
-	if (fsync_every > 0) {
-		_sync_file();
-	}
+	_sync_file();
 	_ensure_open();
 }
 
@@ -590,9 +587,7 @@ void TurnJournal::_rotate_if_needed() {
 		return;
 	}
 	file->flush();
-	if (fsync_every > 0) {
-		_sync_file();
-	}
+	_sync_file();
 	file.unref();
 	_close_sync_handle();
 	const String rotated = journal_path + ".1";
@@ -638,9 +633,14 @@ void TurnJournal::append(const String &p_type, const Dictionary &p_data, int p_t
 		file->store_line(line);
 		file->flush();
 		append_since_sync++;
-		if (fsync_every == 1 || (fsync_every > 1 && append_since_sync >= fsync_every)) {
+		const int64_t sync_ms = _now_ms();
+		const bool due_by_count = fsync_every > 0 && append_since_sync >= fsync_every;
+		const bool due_by_time = fsync_every <= 0 && fsync_interval_ms > 0 &&
+				(last_sync_ms == 0 || sync_ms - last_sync_ms >= fsync_interval_ms);
+		if (due_by_count || due_by_time) {
 			_sync_file();
 			append_since_sync = 0;
+			last_sync_ms = sync_ms;
 		}
 	}
 	records.push_back(record);
@@ -1014,6 +1014,7 @@ Dictionary TurnJournal::summary() const {
 	out["lock_held"] = lock_held;
 	out["lock_conflict"] = lock_conflict;
 	out["fsync_every"] = fsync_every;
+	out["fsync_interval_ms"] = fsync_interval_ms;
 	out["bad_lines"] = bad_lines;
 	out["invalid_records"] = invalid_records;
 	out["duplicate_seqs"] = duplicate_seqs;

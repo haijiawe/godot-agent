@@ -27,13 +27,27 @@ struct PlannedFile {
 	String action;
 };
 
-static bool apply_hunks_internal(const PatchFile &p_file, const Vector<String> &p_old_lines, bool p_old_final_newline, Vector<String> &r_out, bool &r_final_newline, String &r_conflict, int &r_conflict_line, bool p_reverse) {
+// How far a numbered hunk may slide from its recorded line, and how many edge
+// context lines may be forgiven (fuzz). A model counts lines by eye, so a hunk
+// is routinely a few lines off even though every line it quotes is real; the
+// old rule (exact match at the recorded line, or conflict) rejected those
+// patches and cost a whole retry. Like `patch` / `git apply`, the hunk is
+// located by its own old-side lines: first at the recorded position, then with
+// increasing offsets, then with up to two edge context lines ignored. Lines
+// that are actually added or removed must still be found verbatim.
+constexpr int HUNK_MAX_OFFSET = 500;
+constexpr int HUNK_MAX_FUZZ = 2;
+
+static bool apply_hunks_internal(const PatchFile &p_file, const Vector<String> &p_old_lines, bool p_old_final_newline, Vector<String> &r_out, bool &r_final_newline, String &r_conflict, int &r_conflict_line, bool p_reverse, Array *r_fuzz = nullptr) {
 	int cursor = 0;
 	for (int h = 0; h < p_file.hunks.size(); h++) {
 		const PatchHunk &hunk = p_file.hunks[h];
 		int hunk_old_start = p_reverse ? hunk.new_start : hunk.old_start;
 		int hunk_old_count = p_reverse ? hunk.new_count : hunk.old_count;
 		int start = 0;
+		int lead_drop = 0;
+		int trail_drop = 0;
+		int old_side_size = 0;
 		if (hunk.fuzzy) {
 			// No line numbers: the old-side lines are the anchor. Find the first
 			// exact run at or after the previous hunk.
@@ -78,8 +92,89 @@ static bool apply_hunks_internal(const PatchFile &p_file, const Vector<String> &
 				start = found;
 				hunk_old_count = anchor.size();
 			}
+			old_side_size = hunk_old_count;
 		} else {
-			start = hunk_old_count == 0 ? hunk_old_start : hunk_old_start - 1;
+			// Old-side lines (context + deletions) this hunk expects to find.
+			Vector<PatchLine> old_side;
+			for (int i = 0; i < hunk.lines.size(); i++) {
+				char kind = hunk.lines[i].kind;
+				if (p_reverse) {
+					if (kind == '+') {
+						kind = '-';
+					} else if (kind == '-') {
+						kind = '+';
+					}
+				}
+				if (kind == ' ' || kind == '-') {
+					PatchLine entry;
+					entry.kind = kind;
+					entry.text = hunk.lines[i].text;
+					old_side.push_back(entry);
+				}
+			}
+			old_side_size = old_side.size();
+			hunk_old_count = old_side_size;
+			// Unified-diff line numbers are 1-based; a zero old count inserts
+			// *after* old_start instead of replacing a line.
+			const int nominal = hunk_old_count == 0 ? hunk_old_start : hunk_old_start - 1;
+			int leading_context = 0;
+			while (leading_context < old_side_size && old_side[leading_context].kind == ' ') {
+				leading_context++;
+			}
+			int trailing_context = 0;
+			while (trailing_context < old_side_size - leading_context && old_side[old_side_size - 1 - trailing_context].kind == ' ') {
+				trailing_context++;
+			}
+			const int old_total = p_old_lines.size();
+			bool located = false;
+			for (int fuzz = 0; fuzz <= HUNK_MAX_FUZZ && !located; fuzz++) {
+				const int lead = MIN(fuzz, leading_context);
+				const int trail = MIN(fuzz, trailing_context);
+				if (fuzz > 0 && lead == 0 && trail == 0) {
+					continue;
+				}
+				const int core_begin = lead;
+				const int core_end = old_side_size - trail;
+				if (core_end < core_begin || (core_end == core_begin && old_side_size > 0)) {
+					continue;
+				}
+				for (int off = 0; off <= HUNK_MAX_OFFSET && !located; off++) {
+					for (int step = 0; step < (off == 0 ? 1 : 2); step++) {
+						const int at = nominal + (step == 0 ? off : -off);
+						if (at < cursor || at + old_side_size > old_total) {
+							continue;
+						}
+						bool match = true;
+						for (int j = core_begin; j < core_end; j++) {
+							if (p_old_lines[at + j] != old_side[j].text) {
+								match = false;
+								break;
+							}
+						}
+						if (match) {
+							start = at;
+							lead_drop = lead;
+							trail_drop = trail;
+							located = true;
+							break;
+						}
+					}
+				}
+			}
+			if (!located) {
+				r_conflict = vformat("hunk %d: its old lines were not found near line %d (searched %d lines each way, fuzz %d)",
+						h + 1, nominal + 1, HUNK_MAX_OFFSET, HUNK_MAX_FUZZ);
+				r_conflict_line = nominal + 1;
+				return false;
+			}
+			if (r_fuzz != nullptr && (start != nominal || lead_drop > 0 || trail_drop > 0)) {
+				Dictionary note;
+				note["hunk"] = h + 1;
+				note["offset"] = start - nominal;
+				note["fuzz"] = lead_drop + trail_drop;
+				note["line"] = start + 1;
+				r_fuzz->push_back(note);
+			}
 		}
 		if (start < cursor || start + hunk_old_count > p_old_lines.size()) {
 			r_conflict = "hunk range is outside the current file";
@@ -90,6 +185,7 @@ static bool apply_hunks_internal(const PatchFile &p_file, const Vector<String> &
 			r_out.push_back(p_old_lines[i]);
 		}
 		int old_index = start;
+		int old_consumed = 0;
 		for (int i = 0; i < hunk.lines.size(); i++) {
 			const PatchLine &line = hunk.lines[i];
 			char kind = line.kind;
@@ -100,19 +196,30 @@ static bool apply_hunks_internal(const PatchFile &p_file, const Vector<String> &
 					kind = '+';
 				}
 			}
-			if (kind == ' ') {
+			if (kind == ' ' || kind == '-') {
+				// Fuzz forgives only the context lines at the two edges; a changed
+				// line in the middle, or any dropped line, must still match verbatim.
+				const bool dropped = !hunk.fuzzy && (old_consumed < lead_drop || old_consumed >= old_side_size - trail_drop);
+				old_consumed++;
+				if (dropped) {
+					if (old_index >= p_old_lines.size()) {
+						r_conflict = "hunk range is outside the current file";
+						r_conflict_line = old_index + 1;
+						return false;
+					}
+					if (kind == ' ') {
+						r_out.push_back(p_old_lines[old_index]);
+					}
+					old_index++;
+					continue;
+				}
 				if (old_index >= p_old_lines.size() || p_old_lines[old_index] != line.text) {
-					r_conflict = "context line does not match the current file";
+					r_conflict = kind == ' ' ? "context line does not match the current file" : "deleted line does not match the current file";
 					r_conflict_line = old_index + 1;
 					return false;
 				}
-				r_out.push_back(line.text);
-				old_index++;
-			} else if (kind == '-') {
-				if (old_index >= p_old_lines.size() || p_old_lines[old_index] != line.text) {
-					r_conflict = "deleted line does not match the current file";
-					r_conflict_line = old_index + 1;
-					return false;
+				if (kind == ' ') {
+					r_out.push_back(line.text);
 				}
 				old_index++;
 			} else if (kind == '+') {
@@ -138,12 +245,12 @@ static bool apply_hunks_internal(const PatchFile &p_file, const Vector<String> &
 	return true;
 }
 
-static bool apply_hunks(const PatchFile &p_file, const Vector<String> &p_old_lines, bool p_old_final_newline, Vector<String> &r_out, bool &r_final_newline, String &r_conflict, int &r_conflict_line) {
-	return apply_hunks_internal(p_file, p_old_lines, p_old_final_newline, r_out, r_final_newline, r_conflict, r_conflict_line, false);
+static bool apply_hunks(const PatchFile &p_file, const Vector<String> &p_old_lines, bool p_old_final_newline, Vector<String> &r_out, bool &r_final_newline, String &r_conflict, int &r_conflict_line, Array *r_fuzz = nullptr) {
+	return apply_hunks_internal(p_file, p_old_lines, p_old_final_newline, r_out, r_final_newline, r_conflict, r_conflict_line, false, r_fuzz);
 }
 
 static bool apply_hunks_reverse(const PatchFile &p_file, const Vector<String> &p_new_lines, bool p_new_final_newline, Vector<String> &r_out, bool &r_final_newline, String &r_conflict, int &r_conflict_line) {
-	return apply_hunks_internal(p_file, p_new_lines, p_new_final_newline, r_out, r_final_newline, r_conflict, r_conflict_line, true);
+	return apply_hunks_internal(p_file, p_new_lines, p_new_final_newline, r_out, r_final_newline, r_conflict, r_conflict_line, true, nullptr);
 }
 
 static bool dictionary_hash(const Dictionary &p_hashes, const String &p_key, String &r_value) {
@@ -231,7 +338,10 @@ ToolResult tool_workspace_apply_patch(ToolContext &p_ctx) {
 	if (patch_text.length() > 8 * 1024 * 1024) {
 		return ToolResult::failure("too_large", "patch exceeds the 8 MiB limit");
 	}
-	const bool dry_run = p_ctx.dry_run;
+	// The envelope option decides unless the caller wrote dry_run into the
+	// arguments; passing true there can only make the call a preview, never a
+	// write (an explicit false falls back to the tools.call option).
+	const bool dry_run = p_ctx.dry_run || bool(p_ctx.args.get("dry_run", false));
 	Dictionary base_hashes;
 	if (p_ctx.args.has("base_hashes")) {
 		base_hashes = p_ctx.args["base_hashes"];
@@ -247,14 +357,27 @@ ToolResult tool_workspace_apply_patch(ToolContext &p_ctx) {
 		return ToolResult::failure(parsed.code, parsed.message, data);
 	}
 	const Array parse_notes = parsed.notes;
+	// Hunks that needed an offset or fuzz to land are reported so the caller can
+	// tell an exact apply from a forgiving one.
+	Array fuzzy_hunks;
 	auto with_notes = [&](Dictionary p_data) -> ToolResult {
-		if (parse_notes.is_empty()) {
-			return ToolResult::success(p_data);
-		}
-		p_data["normalized"] = parse_notes;
 		Array warnings;
 		for (int i = 0; i < parse_notes.size(); i++) {
 			warnings.push_back(vformat("patch_normalized: %s", String(parse_notes[i])));
+		}
+		if (!parse_notes.is_empty()) {
+			p_data["normalized"] = parse_notes;
+		}
+		for (int i = 0; i < fuzzy_hunks.size(); i++) {
+			const Dictionary note = fuzzy_hunks[i];
+			warnings.push_back(vformat("hunk %d applied at line %d (offset %d, fuzz %d)",
+					int(note.get("hunk", 0)), int(note.get("line", 0)), int(note.get("offset", 0)), int(note.get("fuzz", 0))));
+		}
+		if (!fuzzy_hunks.is_empty()) {
+			p_data["fuzz"] = fuzzy_hunks;
+		}
+		if (warnings.is_empty()) {
+			return ToolResult::success(p_data);
 		}
 		return ToolResult::success(p_data, warnings);
 	};
@@ -428,7 +551,7 @@ ToolResult tool_workspace_apply_patch(ToolContext &p_ctx) {
 			bool new_newline = false;
 			String conflict;
 			int conflict_line = 0;
-			if (!apply_hunks(pf.patch, old_lines, old_newline, new_lines, new_newline, conflict, conflict_line)) {
+			if (!apply_hunks(pf.patch, old_lines, old_newline, new_lines, new_newline, conflict, conflict_line, &fuzzy_hunks)) {
 				// The forward hunk failed. The patch may already have been applied:
 				// reverse it against the current content to recover the old baseline,
 				// then verify that applying it forward reproduces the current bytes.

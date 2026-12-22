@@ -6,6 +6,7 @@
 #include "core/config/project_settings.h"
 #include "core/io/file_access.h"
 #include "core/os/os.h"
+#include "core/os/thread.h"
 #include "workspace/workspace_util.h"
 
 #ifdef TOOLS_ENABLED
@@ -79,6 +80,12 @@ bool is_script_text_path(const String &p_logical) {
 bool read_open_script_text(const String &p_logical, String &r_text, bool &r_unsaved) {
 	r_unsaved = false;
 #ifdef TOOLS_ENABLED
+	// ScriptEditor is a main-thread-only editor singleton. workspace.read is
+	// declared thread="worker" and may run inside a parallel tool batch, so a
+	// worker must fall back to the file on disk instead of touching the editor.
+	if (!Thread::is_main_thread()) {
+		return false;
+	}
 	ScriptEditor *script_editor = ScriptEditor::get_singleton();
 	if (script_editor == nullptr) {
 		return false;
