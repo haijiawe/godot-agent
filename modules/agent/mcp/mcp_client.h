@@ -50,6 +50,7 @@ private:
 	void _stop_stdio();
 	Dictionary _request(const String &p_method, const Dictionary &p_params, int p_timeout_ms = 30000);
 	bool _send_stdio(const Dictionary &p_message);
+	void _drain_stdio_stderr();
 	Dictionary _read_stdio_response(int64_t p_id, uint64_t p_deadline_ms);
 	Dictionary _http_request(const Dictionary &p_message, int p_timeout_ms);
 	Dictionary _parse_http_body(const String &p_body, int64_t p_id);
@@ -71,6 +72,7 @@ private:
 	Ref<FileAccess> stdio;
 	Ref<FileAccess> stderr_pipe;
 	PackedByteArray read_buffer;
+	PackedByteArray stderr_tail;
 	int64_t next_id = 1;
 	bool running = false;
 	String last_error;

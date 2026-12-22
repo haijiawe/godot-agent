@@ -801,8 +801,8 @@ bool project_setting_from_json(const Variant &p_spec, Variant &r_value, String &
 	}
 	if (type == "color") {
 		if (raw.get_type() == Variant::STRING) {
-			const Color color = Color::from_string(String(raw), Color());
-			if (color == Color() && String(raw) != "#000000" && String(raw) != "black") {
+			const Color color = Color::from_string(String(raw), Color(-1, -1, -1, -1));
+			if (color.r < 0.0f) {
 				r_error = "color must be #rrggbb, #rrggbbaa or an [r,g,b,a] array";
 				return false;
 			}

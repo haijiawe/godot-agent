@@ -453,7 +453,7 @@ bool sandbox_create_temp(const SandboxPolicy &p_policy, SandboxTemp &r_temp, Str
 		return false;
 	}
 	const bool granted = _grant_sid(root, sid, FILE_ALL_ACCESS, r_error);
-	LocalFree(sid);
+	FreeSid(sid);
 	if (!granted) {
 		_remove_tree(root);
 		r_temp.path = String();
@@ -548,7 +548,7 @@ Error sandbox_spawn(const SandboxPolicy &p_policy, const SandboxTemp &p_temp,
 		// already sufficient. Re-granting from scratch keeps the mask honest.
 		_revoke_sid(canonical_root, package_sid);
 		if (!_grant_sid(canonical_root, package_sid, mask, sid_error)) {
-			LocalFree(package_sid);
+			FreeSid(package_sid);
 			r_code = "sandbox_preparation_failed";
 			r_message = "could not grant the workspace capability: " + sid_error;
 			return ERR_CANT_CREATE;
@@ -568,7 +568,7 @@ Error sandbox_spawn(const SandboxPolicy &p_policy, const SandboxTemp &p_temp,
 				String root_error;
 				_revoke_sid(p_policy.additional_writable_roots[i], package_sid);
 				if (!_grant_sid(p_policy.additional_writable_roots[i], package_sid, FILE_ALL_ACCESS, root_error)) {
-					LocalFree(package_sid);
+					FreeSid(package_sid);
 					r_code = "sandbox_preparation_failed";
 					r_message = root_error;
 					return ERR_CANT_CREATE;
@@ -616,7 +616,7 @@ Error sandbox_spawn(const SandboxPolicy &p_policy, const SandboxTemp &p_temp,
 	}
 
 	if (package_sid != nullptr) {
-		LocalFree(package_sid);
+		FreeSid(package_sid);
 	}
 
 	if (!started) {

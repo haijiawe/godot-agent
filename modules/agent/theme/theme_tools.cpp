@@ -203,8 +203,16 @@ bool apply_theme_operation(Theme *p_theme, const Dictionary &p_operation, ToolRe
 			r_failure = theme_failure("invalid_params", "color.set needs name and value");
 			return false;
 		}
-		const String text = p_operation["value"];
-		const Color color = Color::from_string(text, Color(0, 0, 0, 1));
+		const Variant raw_color = p_operation["value"];
+		if (raw_color.get_type() != Variant::STRING) {
+			r_failure = theme_failure("invalid_params", "color.set value must be a color string");
+			return false;
+		}
+		const Color color = Color::from_string(String(raw_color).strip_edges(), Color(-1, -1, -1, -1));
+		if (color.r < 0.0f) {
+			r_failure = theme_failure("invalid_params", "color.set value is not a Godot color string");
+			return false;
+		}
 		p_theme->set_color(name, type, color);
 		return true;
 	}

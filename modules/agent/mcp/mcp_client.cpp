@@ -122,6 +122,7 @@ void McpClient::stop() {
 	server_capabilities.clear();
 	session_id = String();
 	read_buffer.clear();
+	stderr_tail.clear();
 }
 
 bool McpClient::_start_stdio() {
@@ -191,6 +192,33 @@ bool McpClient::_send_stdio(const Dictionary &p_message) {
 	return true;
 }
 
+void McpClient::_drain_stdio_stderr() {
+	if (stderr_pipe.is_null() || !stderr_pipe->is_open()) {
+		return;
+	}
+	const int64_t available = int64_t(stderr_pipe->get_length());
+	if (available <= 0) {
+		return;
+	}
+	const int to_read = int(MIN<int64_t>(available, 8192));
+	PackedByteArray bytes;
+	bytes.resize(to_read);
+	const int64_t read = stderr_pipe->get_buffer(bytes.ptrw(), to_read);
+	if (read <= 0) {
+		return;
+	}
+	if (read < to_read) {
+		bytes.resize(int(read));
+	}
+	// Keep only a bounded tail: a chatty server must never grow memory here,
+	// but recent diagnostics are still useful when the next request times out.
+	stderr_tail.append_array(bytes);
+	const int max_tail = 4096;
+	if (stderr_tail.size() > max_tail) {
+		stderr_tail = stderr_tail.slice(stderr_tail.size() - max_tail, stderr_tail.size());
+	}
+}
+
 Dictionary McpClient::_parse_line(const String &p_line, int64_t p_id) {
 	const String trimmed = p_line.strip_edges();
 	if (trimmed.is_empty()) {
@@ -209,6 +237,7 @@ Dictionary McpClient::_parse_line(const String &p_line, int64_t p_id) {
 
 Dictionary McpClient::_read_stdio_response(int64_t p_id, uint64_t p_deadline_ms) {
 	while (OS::get_singleton()->get_ticks_msec() < p_deadline_ms) {
+		_drain_stdio_stderr();
 		const int64_t available = stdio.is_valid() ? int64_t(stdio->get_length()) : 0;
 		if (available > 0) {
 			PackedByteArray bytes;
@@ -259,6 +288,9 @@ Dictionary McpClient::_request(const String &p_method, const Dictionary &p_param
 		if (response.is_empty()) {
 			Dictionary failure;
 			failure["error"] = vformat("MCP request timed out: %s", p_method);
+			if (!stderr_tail.is_empty()) {
+				failure["stderr"] = String::utf8((const char *)stderr_tail.ptr(), stderr_tail.size()).strip_edges();
+			}
 			return failure;
 		}
 		return response;

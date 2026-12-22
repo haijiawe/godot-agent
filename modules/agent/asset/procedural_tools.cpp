@@ -34,7 +34,11 @@ bool proc_color(const Variant &p_value, Color &r_color) {
 		if (text.is_empty()) {
 			return false;
 		}
-		r_color = Color::from_string(text, r_color);
+		const Color parsed = Color::from_string(text, Color(-1, -1, -1, -1));
+		if (parsed.r < 0.0f) {
+			return false;
+		}
+		r_color = parsed;
 		return true;
 	}
 	if (p_value.get_type() == Variant::ARRAY) {
