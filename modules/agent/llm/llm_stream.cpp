@@ -9,6 +9,7 @@
 #include "core/string/translation_server.h"
 
 #include <chrono>
+#include <cstring>
 #include <thread>
 
 namespace agent {
@@ -76,9 +77,10 @@ Error LlmStream::begin(const String &p_url, const PackedStringArray &p_headers, 
 	error = String();
 	deltas.clear();
 	line_buffer.clear();
+	body_seen = false;
 	http_status = 0;
 	error_body_mode = false;
-	error_body_text = String();
+	error_body_bytes.clear();
 	timeout_sec = p_timeout_sec;
 	deadline_usec = (p_timeout_sec > 0) ? (OS::get_singleton()->get_ticks_usec() + uint64_t(p_timeout_sec * 1000000.0)) : 0;
 	// A half-open route (a provider that moved to a new port, or a firewall that
@@ -118,6 +120,7 @@ void LlmStream::cancel() {
 		phase = PHASE_IDLE;
 		line_buffer.clear();
 		deltas.clear();
+		body_seen = false;
 		body = String();
 		request_headers.clear();
 	}
@@ -246,7 +249,8 @@ void LlmStream::_poll_once() {
 		switch (phase) {
 			case PHASE_CONNECTING: {
 				if (status == HTTPClient::STATUS_CONNECTED) {
-					const Error err = client->request(HTTPClient::METHOD_POST, request_path, request_headers, (const uint8_t *)body.utf8().get_data(), int(body.utf8().length()));
+					const CharString body_utf8 = body.utf8();
+					const Error err = client->request(HTTPClient::METHOD_POST, request_path, request_headers, (const uint8_t *)body_utf8.get_data(), body_utf8.length());
 					if (err != OK) {
 						_fail(TTR("Failed to send request (error ") + itos(err) + TTR(")"));
 						return;
@@ -317,7 +321,7 @@ void LlmStream::_poll_once() {
 				// 有些中转不发 [DONE]，这时它是"正常结束"，不是"还在等"。
 				if (status == HTTPClient::STATUS_CONNECTED) {
 					if (error_body_mode) {
-						_fail(String::utf8("HTTP ") + itos(http_status) + String::utf8("：") + error_body_text.strip_edges());
+						_fail(String::utf8("HTTP ") + itos(http_status) + String::utf8("：") + _error_body_string());
 					} else if (body_seen) {
 						phase = PHASE_DONE;
 					} else {
@@ -330,7 +334,7 @@ void LlmStream::_poll_once() {
 					// 服务端直接关连接（有些中转不发 [DONE]）：把已经写下的
 					// 内容当正常结束。没有内容的空结束才是失败。
 					if (error_body_mode) {
-						_fail(String::utf8("HTTP ") + itos(http_status) + String::utf8("：") + error_body_text.strip_edges());
+						_fail(String::utf8("HTTP ") + itos(http_status) + String::utf8("：") + _error_body_string());
 					} else {
 						phase = PHASE_DONE;
 					}
@@ -350,13 +354,29 @@ void LlmStream::_poll_once() {
 	}
 }
 
+String LlmStream::_error_body_string() const {
+	if (error_body_bytes.is_empty()) {
+		return String();
+	}
+	return String::utf8((const char *)error_body_bytes.ptr(), error_body_bytes.size()).strip_edges();
+}
+
 void LlmStream::_feed(const uint8_t *p_data, int p_size) {
 	if (p_size > 0) {
 		body_seen = true;
 		progress_seq.fetch_add(1, std::memory_order_relaxed);
 	}
 	if (error_body_mode) {
-		error_body_text += String::utf8((const char *)p_data, p_size);
+		// Error pages are diagnostic only; cap the retained body so a broken
+		// gateway streaming a huge HTML page cannot grow memory without bound.
+		static constexpr int kMaxErrorBodyBytes = 64 * 1024;
+		const int room = kMaxErrorBodyBytes - int(error_body_bytes.size());
+		if (p_size > 0 && room > 0) {
+			const int take = MIN(p_size, room);
+			const int old_size = error_body_bytes.size();
+			error_body_bytes.resize(old_size + take);
+			memcpy(error_body_bytes.ptrw() + old_size, p_data, take);
+		}
 		return;
 	}
 	for (int i = 0; i < p_size; i++) {

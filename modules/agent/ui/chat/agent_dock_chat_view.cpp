@@ -191,7 +191,7 @@ void AgentDock::_render_chat_list(AgentHost *p_host) {
 			const int minute = int(updated_dt.get("minute", 0));
 			const int message_count = int(chat.get("message_count", 0));
 			const int approval_count = int(chat.get("approval_count", 0));
-			String detail = vformat(TTR("%02d:%02d | %d messages"), hour, minute, message_count);
+			String detail = TTR("{hour}:{minute} | {message_count} messages").format(Dictionary({ { "hour", String::num_int64(hour).pad_zeros(2) }, { "minute", String::num_int64(minute).pad_zeros(2) }, { "message_count", message_count } }));
 			if (approval_count > 0) {
 				detail += TTR(" | {v} approvals").format(Dictionary({ { "v", approval_count } }));
 			}

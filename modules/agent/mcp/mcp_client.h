@@ -70,7 +70,7 @@ private:
 	int64_t pid = -1;
 	Ref<FileAccess> stdio;
 	Ref<FileAccess> stderr_pipe;
-	String read_buffer;
+	PackedByteArray read_buffer;
 	int64_t next_id = 1;
 	bool running = false;
 	String last_error;

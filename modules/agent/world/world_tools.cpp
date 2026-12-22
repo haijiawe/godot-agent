@@ -3,6 +3,7 @@
 #include "agent_host.h"
 #include "core/object/class_db.h"
 #include "core/os/os.h"
+#include "core/poll_wait.h"
 #ifdef TOOLS_ENABLED
 #include "editor/editor_interface.h"
 #include "editor/editor_undo_redo_manager.h"
@@ -452,11 +453,12 @@ ToolResult navigation_path(Node *p_root, const Dictionary &p_args) {
 		data["iteration"] = int64_t(server->map_get_iteration_id(map));
 		Vector<Vector3> path = server->map_get_path(map, from, to, optimize, layers);
 		// A bake or scene.open can leave the region rebuilding on a worker
-		// thread. Wait in 1 ms slices until the map consumes one new iteration,
+		// thread. Wait in short backoff slices until the map consumes one new iteration,
 		// then accept an empty result as "no route" instead of a race.
 		const uint32_t initial_iteration = server->map_get_iteration_id(map);
+		PollBackoff wait(2);
 		for (int attempt = 0; attempt < 64 && path.is_empty(); attempt++) {
-			OS::get_singleton()->delay_usec(1000);
+			wait.wait();
 			server->map_force_update(map);
 			path = server->map_get_path(map, from, to, optimize, layers);
 			if (path.is_empty() && server->map_get_iteration_id(map) != initial_iteration) {
@@ -498,10 +500,11 @@ ToolResult navigation_path(Node *p_root, const Dictionary &p_args) {
 		Vector<Vector2> path = server->map_get_path(map, Vector2(from.x, from.y), Vector2(to.x, to.y), optimize, layers);
 		// The region builds its navmesh on a worker thread. A path query that
 		// arrives right after scene.open can race that task, so give the worker
-		// bounded 1 ms slices until the map consumes a new iteration.
+		// bounded backoff slices until the map consumes a new iteration.
 		const uint32_t initial_iteration = server->map_get_iteration_id(map);
+		PollBackoff wait(2);
 		for (int attempt = 0; attempt < 64 && path.is_empty(); attempt++) {
-			OS::get_singleton()->delay_usec(1000);
+			wait.wait();
 			server->map_force_update(map);
 			path = server->map_get_path(map, Vector2(from.x, from.y), Vector2(to.x, to.y), optimize, layers);
 			if (path.is_empty() && server->map_get_iteration_id(map) != initial_iteration) {

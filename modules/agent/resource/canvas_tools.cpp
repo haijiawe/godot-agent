@@ -1927,7 +1927,7 @@ ToolResult tool_canvas_export(ToolContext &p_ctx) {
 		data["imported"] = imported;
 		if (!imported) {
 			data["import_error"] = import_error;
-			data["fix"] = vformat(TTR("Asset was written but import failed: call resource.import_settings {action:\"import\", paths:[\"%s\"]} to retry"), logical);
+			data["fix"] = TTR("Asset was written but import failed: call resource.import_settings {action:\"import\", paths:[\"{logical}\"]} to retry").format(Dictionary({ { "logical", logical } }));
 		}
 	}
 	return ToolResult::success(data);

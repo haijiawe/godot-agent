@@ -98,6 +98,7 @@ private:
 	void _consume_line(const String &p_line, Vector<LlmStreamDelta> &r_out);
 	void _consume_anthropic_event(const Dictionary &p_event, Vector<LlmStreamDelta> &r_out);
 	bool _parse_url(const String &p_url, String &r_host, int &r_port, String &r_path, bool &r_tls);
+	String _error_body_string() const;
 
 	Thread thread;
 	std::atomic<bool> cancel_requested{ false };
@@ -130,7 +131,7 @@ private:
 	// PHASE_REQUESTING 分支）。混在一起解析会让用户只看到一个状态码。
 	bool error_body_mode = false;
 	bool body_seen = false;
-	String error_body_text;
+	PackedByteArray error_body_bytes;
 	double timeout_sec = 0;
 	uint64_t deadline_usec = 0;
 	// 握手阶段的独立预算（见 kConnectTimeoutSec）。0 表示不判定。

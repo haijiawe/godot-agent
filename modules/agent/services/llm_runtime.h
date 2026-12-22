@@ -10,7 +10,7 @@ class AgentHost;
 class LlmAgent;
 struct AgentSession;
 struct ToolDef;
-struct ToolRegistry;
+class ToolRegistry;
 
 // LlmRuntime (S2-C3): per-chat LlmAgent pool, provider configuration, settings load, ask/steer/retry/fork/approve and ambient context.
 // AgentHost keeps one-line forwards so ClassDB bindings and C++ callers stay unchanged.

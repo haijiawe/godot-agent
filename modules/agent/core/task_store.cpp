@@ -16,7 +16,9 @@ namespace {
 constexpr const char *TASK_STORE_PATH = "user://agent_tasks.json";
 
 int64_t _now_ms() {
-	return int64_t(Time::get_singleton()->get_ticks_msec());
+	// Persisted timestamps must stay meaningful across editor restarts; engine
+	// ticks restart from zero, so use the Unix epoch like ChatStore/archives do.
+	return int64_t(Time::get_singleton()->get_unix_time_from_system() * 1000.0);
 }
 
 bool _valid_task_json_path(const String &p_path, const String &p_field, String &r_error) {
@@ -255,19 +257,37 @@ void TaskStore::_load() {
 		return;
 	}
 	Error read_error = OK;
-	const String text = FileAccess::get_file_as_string(TASK_STORE_PATH, &read_error);
+	String text = FileAccess::get_file_as_string(TASK_STORE_PATH, &read_error);
 	if (read_error != OK) {
 		ERR_PRINT(vformat("agent task store is unreadable (%d): %s", int(read_error), TASK_STORE_PATH));
 		return;
 	}
-	if (text.strip_edges().is_empty()) {
+	auto parse_root = [](const String &p_text, Dictionary &r_root) -> bool {
+		if (p_text.strip_edges().is_empty()) {
+			return false;
+		}
+		JSON json;
+		if (json.parse(p_text) != OK || json.get_data().get_type() != Variant::DICTIONARY) {
+			return false;
+		}
+		r_root = json.get_data();
+		return true;
+	};
+	Dictionary root;
+	bool parsed = parse_root(text, root);
+	if (!parsed) {
+		// A previous interrupted write may have left a half-written main file;
+		// fall back to the last complete atomic backup when it parses cleanly.
+		const String backup = String(TASK_STORE_PATH) + ".bak";
+		if (FileAccess::exists(backup)) {
+			Error backup_error = OK;
+			const String backup_text = FileAccess::get_file_as_string(backup, &backup_error);
+			parsed = backup_error == OK && parse_root(backup_text, root);
+		}
+	}
+	if (!parsed) {
 		return;
 	}
-	JSON json;
-	if (json.parse(text) != OK || json.get_data().get_type() != Variant::DICTIONARY) {
-		return;
-	}
-	const Dictionary root = json.get_data();
 	const Variant raw_tasks = root.get("tasks", Variant());
 	if (raw_tasks.get_type() == Variant::DICTIONARY) {
 		const Dictionary stored = raw_tasks;
@@ -323,11 +343,34 @@ void TaskStore::_save() const {
 	root["version"] = 1;
 	root["counter"] = int64_t(counter);
 	root["tasks"] = stored;
-	Ref<FileAccess> file = FileAccess::open(TASK_STORE_PATH, FileAccess::WRITE);
+	const String path = TASK_STORE_PATH;
+	const String tmp = path + ".tmp";
+	const String backup = path + ".bak";
+	Ref<FileAccess> file = FileAccess::open(tmp, FileAccess::WRITE);
+	bool written = false;
 	if (file.is_valid()) {
 		file->store_string(JSON::stringify(root, "\t"));
 		file->flush();
 		file->close();
+		written = true;
+	}
+	if (written) {
+		if (FileAccess::exists(backup)) {
+			DirAccess::remove_absolute(backup);
+		}
+		if (FileAccess::exists(path) && DirAccess::rename_absolute(path, backup) != OK) {
+			DirAccess::remove_absolute(tmp);
+			written = false;
+		}
+		if (written && DirAccess::rename_absolute(tmp, path) != OK) {
+			if (!FileAccess::exists(path) && FileAccess::exists(backup)) {
+				DirAccess::rename_absolute(backup, path);
+			}
+			DirAccess::remove_absolute(tmp);
+			written = false;
+		}
+	} else {
+		DirAccess::remove_absolute(tmp);
 	}
 	DirAccess::remove_absolute(lock_dir);
 }

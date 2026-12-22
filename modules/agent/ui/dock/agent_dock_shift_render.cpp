@@ -299,9 +299,9 @@ void AgentDock::_render_shift(AgentHost *p_host, const Dictionary &p_state, cons
 	if (chrome_ui.session_meta_label != nullptr) {
 		if (in_thread) {
 			const String role_label = String(view_entry.get("role_label", TTR(String::utf8("子代理"))));
-			chrome_ui.session_meta_label->set_text(vformat(TTR(String::utf8("%s · 子代理")), role_label));
+			chrome_ui.session_meta_label->set_text(TTR(String::utf8("{role} · 子代理")).format(Dictionary({ { "role", role_label } })));
 		} else {
-			chrome_ui.session_meta_label->set_text(vformat(TTR(String::utf8("主助手 · %d 条回报")), report_count));
+			chrome_ui.session_meta_label->set_text(TTR(String::utf8("主助手 · {report_count} 条回报")).format(Dictionary({ { "report_count", report_count } })));
 		}
 	}
 
@@ -330,11 +330,11 @@ void AgentDock::_render_shift(AgentHost *p_host, const Dictionary &p_state, cons
 		const String status = String(view_entry.get("status", "running"));
 		const String status_cls = _shift_status_class(status);
 		if (shift_ui.thread_title != nullptr) {
-			shift_ui.thread_title->set_text(vformat(TTR(String::utf8("%s 子代理")), String(view_entry.get("role_label", TTR(String::utf8("子代理"))))));
+			shift_ui.thread_title->set_text(TTR(String::utf8("{role} 子代理")).format(Dictionary({ { "role", String(view_entry.get("role_label", TTR(String::utf8("子代理")))) } })));
 		}
 		if (shift_ui.thread_subtitle != nullptr) {
 			// Status already lives in the pill; the subtitle carries context only.
-			shift_ui.thread_subtitle->set_text(vformat(TTR(String::utf8("子代理对话 · 步骤 %s")), _shift_steps_text(view_entry)));
+			shift_ui.thread_subtitle->set_text(TTR(String::utf8("子代理对话 · 步骤 {steps}")).format(Dictionary({ { "steps", _shift_steps_text(view_entry) } })));
 		}
 		if (shift_ui.thread_status_pill != nullptr && shift_ui.thread_status_label != nullptr) {
 			String text = String::utf8("● ") + _shift_status_label(status);
@@ -350,7 +350,7 @@ void AgentDock::_render_shift(AgentHost *p_host, const Dictionary &p_state, cons
 			shift_ui.thread_title->set_text(TTR(String::utf8("主对话")));
 		}
 		if (shift_ui.thread_subtitle != nullptr) {
-			String sub = vformat(TTR(String::utf8("与主助手对话 · %d 条回报")), report_count);
+			String sub = TTR(String::utf8("与主助手对话 · {report_count} 条回报")).format(Dictionary({ { "report_count", report_count } }));
 			if (has_approval) {
 				sub += TTR(String::utf8(" · 待批准"));
 			}
@@ -391,7 +391,7 @@ void AgentDock::_render_shift(AgentHost *p_host, const Dictionary &p_state, cons
 		shift_ui.task_panel->set_visible(has_tasks);
 	}
 	if (shift_ui.task_title != nullptr) {
-		shift_ui.task_title->set_text(vformat(TTR(String::utf8("任务 %d")), entries.size()));
+		shift_ui.task_title->set_text(TTR(String::utf8("任务 {count}")).format(Dictionary({ { "count", entries.size() } })));
 	}
 	if (shift_ui.task_summary != nullptr) {
 		if (entries.is_empty()) {
@@ -401,16 +401,16 @@ void AgentDock::_render_shift(AgentHost *p_host, const Dictionary &p_state, cons
 		} else {
 			PackedStringArray stats;
 			if (done_count > 0) {
-				stats.push_back(vformat(TTR(String::utf8("%d 完成")), done_count));
+				stats.push_back(TTR(String::utf8("{done_count} 完成")).format(Dictionary({ { "done_count", done_count } })));
 			}
 			if (running_count > 0) {
-				stats.push_back(vformat(TTR(String::utf8("%d 运行")), running_count));
+				stats.push_back(TTR(String::utf8("{running_count} 运行")).format(Dictionary({ { "running_count", running_count } })));
 			}
 			if (paused_count > 0) {
-				stats.push_back(vformat(TTR(String::utf8("%d 暂停")), paused_count));
+				stats.push_back(TTR(String::utf8("{paused_count} 暂停")).format(Dictionary({ { "paused_count", paused_count } })));
 			}
 			if (idle_count > 0) {
-				stats.push_back(vformat(TTR(String::utf8("%d 待命")), idle_count));
+				stats.push_back(TTR(String::utf8("{idle_count} 待命")).format(Dictionary({ { "idle_count", idle_count } })));
 			}
 			shift_ui.task_summary->set_text(String(String::utf8(" · ")).join(stats));
 		}
@@ -418,9 +418,9 @@ void AgentDock::_render_shift(AgentHost *p_host, const Dictionary &p_state, cons
 	if (shift_ui.task_current != nullptr) {
 		if (!first_running_role.is_empty()) {
 			if (first_running_max > 0) {
-				shift_ui.task_current->set_text(vformat(TTR(String::utf8("● 当前：%s %d/%d")), first_running_role, int(first_running_steps), int(first_running_max)));
+				shift_ui.task_current->set_text(TTR(String::utf8("● 当前：{role} {steps}/{max_steps}")).format(Dictionary({ { "role", first_running_role }, { "steps", int(first_running_steps) }, { "max_steps", int(first_running_max) } })));
 			} else {
-				shift_ui.task_current->set_text(vformat(TTR(String::utf8("● 当前：%s %d 步")), first_running_role, int(first_running_steps)));
+				shift_ui.task_current->set_text(TTR(String::utf8("● 当前：{role} {steps} 步")).format(Dictionary({ { "role", first_running_role }, { "steps", int(first_running_steps) } })));
 			}
 			shift_ui.task_current->set_visible(true);
 		} else {
@@ -599,7 +599,7 @@ void AgentDock::_render_shift(AgentHost *p_host, const Dictionary &p_state, cons
 			if (timeout_ms > 0) {
 				const int remaining = MAX(0, int(ceil(shift_ui.approval_deadline - now_sec)));
 				shift_ui.approval_countdown->set_text(remaining > 0
-						? vformat(TTR(String::utf8("%d 秒后自动拒绝")), remaining)
+						? TTR(String::utf8("{remaining} 秒后自动拒绝")).format(Dictionary({ { "remaining", remaining } }))
 						: TTR(String::utf8("即将自动拒绝")));
 			} else {
 				shift_ui.approval_countdown->set_text(TTR(String::utf8("等待确认")));
@@ -645,8 +645,7 @@ void AgentDock::_render_shift(AgentHost *p_host, const Dictionary &p_state, cons
 			shift_ui.sub_count_label->set_text(itos(entries.size()));
 		}
 		if (shift_ui.sub_summary_label != nullptr) {
-			shift_ui.sub_summary_label->set_text(vformat(TTR(String::utf8("%d 完成 · %d 运行 · %d 暂停 · %d 待命")),
-					pop_done, pop_running, pop_paused, pop_idle));
+			shift_ui.sub_summary_label->set_text(TTR(String::utf8("{done} 完成 · {running} 运行 · {paused} 暂停 · {idle} 待命")).format(Dictionary({ { "done", pop_done }, { "running", pop_running }, { "paused", pop_paused }, { "idle", pop_idle } })));
 		}
 		if (entries.is_empty()) {
 			Label *empty = _shift_make_label(TTR(String::utf8("暂无子代理")), 12, kShiftMuted, false);
@@ -856,9 +855,9 @@ void AgentDock::_render_shift(AgentHost *p_host, const Dictionary &p_state, cons
 			logo_box->set_shadow_offset(Vector2(0, 4));
 			logo->add_theme_style_override("panel", logo_box);
 			empty->add_child(logo);
-			Label *title = _shift_make_label(TTR(String::utf8("值班台")), 20, kShiftBright, true);
-			title->set_horizontal_alignment(HORIZONTAL_ALIGNMENT_CENTER);
-			empty->add_child(title);
+			Label *title_label = _shift_make_label(TTR(String::utf8("值班台")), 20, kShiftBright, true);
+			title_label->set_horizontal_alignment(HORIZONTAL_ALIGNMENT_CENTER);
+			empty->add_child(title_label);
 			Label *sub = _shift_make_label(TTR(String::utf8("告诉主助手要做什么，子代理的回报会出现在这段对话里。")), 12, kShiftSoft, false);
 			sub->set_horizontal_alignment(HORIZONTAL_ALIGNMENT_CENTER);
 			sub->set_autowrap_mode(TextServer::AUTOWRAP_WORD_SMART);
@@ -1165,7 +1164,7 @@ void AgentDock::_render_shift(AgentHost *p_host, const Dictionary &p_state, cons
 					bits.push_back(String::utf8("✓ ") + recent);
 				}
 				if (int(e.get("max_steps", 0)) > 0) {
-					bits.push_back(vformat(TTR(String::utf8("步骤 %s")), _shift_steps_text(e)));
+					bits.push_back(TTR(String::utf8("步骤 {steps}")).format(Dictionary({ { "steps", _shift_steps_text(e) } })));
 				}
 				const int64_t elapsed = int64_t(e.get("elapsed_ms", 0));
 				if (elapsed > 0) {
@@ -1307,7 +1306,7 @@ void AgentDock::_render_shift(AgentHost *p_host, const Dictionary &p_state, cons
 				rh->add_theme_constant_override("separation", 7);
 				retry_row->add_child(rh);
 				rh->add_child(_shift_make_label(String::utf8("↻"), 11, kShiftAmber, true));
-				Label *rl = _shift_make_label(vformat(TTR(String::utf8("重试 · %s")), _shift_clean_text(retry_body, 100)), 11, kShiftAmberLight, false);
+				Label *rl = _shift_make_label(TTR(String::utf8("重试 · {body}")).format(Dictionary({ { "body", _shift_clean_text(retry_body, 100) } })), 11, kShiftAmberLight, false);
 				rl->set_h_size_flags(Control::SIZE_EXPAND_FILL);
 				rl->set_clip_text(true);
 				rl->set_text_overrun_behavior(TextServer::OVERRUN_TRIM_ELLIPSIS);
@@ -1398,7 +1397,7 @@ void AgentDock::_render_shift(AgentHost *p_host, const Dictionary &p_state, cons
 					think_wrap->add_child(th);
 					Label *think_glyph = _shift_make_label(String::utf8("◇"), 10, kShiftMuted, false);
 					th->add_child(think_glyph);
-					Label *think = _shift_make_label(vformat(TTR(String::utf8("思考 · %s")), _shift_clean_text(content, 74)), 10, kShiftMuted, false);
+					Label *think = _shift_make_label(TTR(String::utf8("思考 · {content}")).format(Dictionary({ { "content", _shift_clean_text(content, 74) } })), 10, kShiftMuted, false);
 					think->set_h_size_flags(Control::SIZE_EXPAND_FILL);
 					think->set_clip_text(true);
 					think->set_text_overrun_behavior(TextServer::OVERRUN_TRIM_ELLIPSIS);
@@ -1430,7 +1429,7 @@ void AgentDock::_render_shift(AgentHost *p_host, const Dictionary &p_state, cons
 				ch->add_theme_constant_override("separation", 7);
 				ctx_row->add_child(ch);
 				ch->add_child(_shift_make_label(String::utf8("▤"), 10, kShiftMuted, false));
-				Label *cl = _shift_make_label(vformat(TTR(String::utf8("上下文已压缩 · 折叠 %d 条早期消息")), dropped_messages), 11, kShiftMuted, false);
+				Label *cl = _shift_make_label(TTR(String::utf8("上下文已压缩 · 折叠 {dropped} 条早期消息")).format(Dictionary({ { "dropped", dropped_messages } })), 11, kShiftMuted, false);
 				cl->set_h_size_flags(Control::SIZE_EXPAND_FILL);
 				cl->set_clip_text(true);
 				cl->set_text_overrun_behavior(TextServer::OVERRUN_TRIM_ELLIPSIS);
@@ -1499,9 +1498,9 @@ void AgentDock::_render_shift(AgentHost *p_host, const Dictionary &p_state, cons
 				head_panel->add_child(head);
 				head->add_child(_shift_make_label(String::utf8("◆"), 10, kShiftBlue, true));
 				head->add_child(_shift_make_label(TTR(String::utf8("改动文件")), 11, kShiftBlue, true));
-				String summary = vformat(TTR(String::utf8("%d 个文件")), written_files.size());
+				String summary = TTR(String::utf8("{count} 个文件")).format(Dictionary({ { "count", written_files.size() } }));
 				if (staged_total > 0) {
-					summary += vformat(TTR(String::utf8(" · %d 待审")), staged_total);
+					summary += TTR(String::utf8(" · {count} 待审")).format(Dictionary({ { "count", staged_total } }));
 				}
 				Label *summary_label = _shift_make_label(summary, 11, staged_total > 0 ? kShiftAmberLight : kShiftMuted, false);
 				summary_label->set_h_size_flags(Control::SIZE_EXPAND_FILL);
@@ -1518,7 +1517,7 @@ void AgentDock::_render_shift(AgentHost *p_host, const Dictionary &p_state, cons
 					PanelContainer *more_row = memnew(PanelContainer);
 					more_row->set_h_size_flags(Control::SIZE_EXPAND_FILL);
 					more_row->add_theme_style_override("panel", _shift_list_box(Color(0, 0, 0, 0), 10, 6, 4, 5));
-					Label *more = _shift_make_label(vformat(TTR(String::utf8("还有 %d 个文件")), written_files.size() - shown_limit), 10, kShiftMuted, false);
+					Label *more = _shift_make_label(TTR(String::utf8("还有 {count} 个文件")).format(Dictionary({ { "count", written_files.size() - shown_limit } })), 10, kShiftMuted, false);
 					more_row->add_child(more);
 					list->add_child(more_row);
 				}

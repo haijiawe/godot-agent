@@ -151,6 +151,7 @@ void GameEndpoint::_flush_outgoing(bool p_block) {
 		return;
 	}
 	const uint64_t deadline = Time::get_singleton()->get_ticks_msec() + 1000;
+	PollBackoff poll_wait(2);
 	while (outgoing_offset < outgoing.size()) {
 		int sent = 0;
 		const Error err = peer->put_partial_data(
@@ -158,13 +159,14 @@ void GameEndpoint::_flush_outgoing(bool p_block) {
 				outgoing.size() - outgoing_offset, sent);
 		if (sent > 0) {
 			outgoing_offset += sent;
+			poll_wait.reset();
 		}
 		if (err == ERR_BUSY || (err == OK && sent == 0)) {
 			if (!p_block || Time::get_singleton()->get_ticks_msec() >= deadline) {
 				break;
 			}
 			peer->poll();
-			OS::get_singleton()->delay_usec(1000);
+			poll_wait.wait();
 			continue;
 		}
 		if (err != OK) {

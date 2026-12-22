@@ -10,7 +10,7 @@ class AgentHost;
 class LlmAgent;
 struct AgentSession;
 struct ToolDef;
-struct ToolRegistry;
+class ToolRegistry;
 
 // BridgeService (S2-C3): external bridge surface, game commands, acceptance reports, evidence export and MCP config.
 // AgentHost keeps one-line forwards so ClassDB bindings and C++ callers stay unchanged.

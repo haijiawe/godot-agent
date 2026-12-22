@@ -1689,9 +1689,7 @@ void AgentDock::_render_cards(const Array &p_cards) {
 				team_row->set_custom_minimum_size(Size2(0, 24));
 				team_row->set_mouse_filter(Control::MOUSE_FILTER_STOP);
 				team_row->set_default_cursor_shape(Control::CURSOR_POINTING_HAND);
-				team_row->set_tooltip_text(vformat(TTR("%s | %s\nClick to view sub-agent details\nTask: %s\nSteps %d/%d | tools %d | %.1f s"),
-						String(member.get("role_label", "")), state_text, String(member.get("task", "")),
-						steps, max_steps, tool_calls, double(elapsed_ms) / 1000.0));
+				team_row->set_tooltip_text(TTR("{role} | {state}\nClick to view sub-agent details\nTask: {task}\nSteps {steps}/{max_steps} | tools {tool_calls} | {seconds} s").format(Dictionary({ { "role", String(member.get("role_label", "")) }, { "state", state_text }, { "task", String(member.get("task", "")) }, { "steps", steps }, { "max_steps", max_steps }, { "tool_calls", tool_calls }, { "seconds", String::num(double(elapsed_ms) / 1000.0, 1) } })));
 				team_row->connect("gui_input", callable_mp(this, &AgentDock::_on_team_activity_input).bind(team_key));
 				team_box->add_child(team_row);
 
@@ -1817,8 +1815,7 @@ void AgentDock::_render_cards(const Array &p_cards) {
 							? TTR("Write Access") : TTR("Read-only");
 					Label *stats = memnew(Label);
 					stats->set_name(kTeamMemberStats);
-					stats->set_text(vformat(TTR("%s | %d/%d steps | %d tools | %.1f s"),
-							write_label, steps, max_steps, tool_calls, double(elapsed_ms) / 1000.0));
+					stats->set_text(TTR("{write_label} | {steps}/{max_steps} steps | {tool_calls} tools | {seconds} s").format(Dictionary({ { "write_label", write_label }, { "steps", steps }, { "max_steps", max_steps }, { "tool_calls", tool_calls }, { "seconds", String::num(double(elapsed_ms) / 1000.0, 1) } })));
 					stats->set_theme_type_variation(ui_theme_variants::role_font_variation(true, 12));
 					detail_box->add_child(stats);
 

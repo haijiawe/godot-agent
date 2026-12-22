@@ -10,7 +10,7 @@ class AgentHost;
 class LlmAgent;
 struct AgentSession;
 struct ToolDef;
-struct ToolRegistry;
+class ToolRegistry;
 
 // AutomationService (S2-C3): hooks/events, scheduler ticks, goals, skills/playbooks reload, team policy and work mode.
 // AgentHost keeps one-line forwards so ClassDB bindings and C++ callers stay unchanged.

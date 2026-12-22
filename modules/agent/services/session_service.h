@@ -10,7 +10,7 @@ class AgentHost;
 class LlmAgent;
 struct AgentSession;
 struct ToolDef;
-struct ToolRegistry;
+class ToolRegistry;
 
 // SessionService (S2-C3): session lifecycle, staging layer, touched paths, handoff, confirmations, audit and undo file state.
 // AgentHost keeps one-line forwards so ClassDB bindings and C++ callers stay unchanged.

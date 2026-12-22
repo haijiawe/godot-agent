@@ -163,7 +163,7 @@ Dictionary BridgeService::acceptance_report_for_chat(const String &p_chat_id) co
 			names += String(required[i]);
 		}
 		add_error("team_playtest_missing",
-				TTR("The team has not actually run the game to verify it: the project exposes acceptance commands {names}, but no successful playtest.run in this session read them{v1}").format(Dictionary({ { "names", names }, { "v1", last_error.is_empty() ? String() : vformat(TTR(" (last playtest failed: %s)"), last_error) } })),
+				TTR("The team has not actually run the game to verify it: the project exposes acceptance commands {names}, but no successful playtest.run in this session read them{v1}").format(Dictionary({ { "names", names }, { "v1", last_error.is_empty() ? String() : TTR(" (last playtest failed: {v})").format(Dictionary({ { "v", last_error } })) } })),
 				TTR("Have qa (or yourself) call playtest.run: wait at least 90 frames, then use command=these commands; when spawning qa set write=true and put playtest.run in write_tools (optionally runtime.capture), and approve when the member stops for agent.team action=approve."));
 		return report;
 	}
@@ -171,8 +171,7 @@ Dictionary BridgeService::acceptance_report_for_chat(const String &p_chat_id) co
 	const double finished = double(record.get("finished_unix", 0.0));
 	if (newest > finished + 2.0 && newest > 0.0) {
 		add_error("team_playtest_stale",
-				vformat(TTR("The project changed after the last successful playtest (unix %.0f; latest change unix %.0f), so the current artifact is unverified"),
-						finished, newest),
+				TTR("The project changed after the last successful playtest (unix {finished}; latest change unix {newest}), so the current artifact is unverified").format(Dictionary({ { "finished", String::num(finished, 0) }, { "newest", String::num(newest, 0) } })),
 				TTR("Run playtest.run again after changing code, and wait until it successfully reads the acceptance commands before finishing."));
 	}
 	return report;

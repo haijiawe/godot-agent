@@ -2,6 +2,7 @@
 
 #include "agent_host.h"
 #include "core/agent_metrics.h"
+#include "core/poll_wait.h"
 #include "core/object_inspect_util.h"
 #include "project/acceptance.h"
 #include "logs/log_tail.h"
@@ -955,8 +956,9 @@ ToolResult RuntimeManager::_step(const String &p_run_id, const String &p_session
 	const int64_t target_frame = int64_t(started.data.get("target_frame", start_frame));
 	const uint64_t deadline = Time::get_singleton()->get_ticks_msec() + uint64_t(MAX<int64_t>(1000, p_timeout_ms));
 	int64_t frame = start_frame;
+	PollBackoff wait(2);
 	while (frame < target_frame && Time::get_singleton()->get_ticks_msec() < deadline) {
-		OS::get_singleton()->delay_usec(1000);
+		wait.wait();
 		Dictionary response;
 		ToolResult error;
 		Run *run = _owned_run(p_run_id, p_session_id, error);

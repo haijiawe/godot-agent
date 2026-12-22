@@ -1218,9 +1218,9 @@ Control *_shift_make_plan_block(const Dictionary &p_card, const Callable &p_on_t
 	title_label->set_text_overrun_behavior(TextServer::OVERRUN_TRIM_ELLIPSIS);
 	title_label->set_tooltip_text(plan_title);
 	h->add_child(title_label);
-	String summary = vformat(TTR(String::utf8("%d/%d 步")), done, total);
+	String summary = TTR(String::utf8("{done}/{total} 步")).format(Dictionary({ { "done", done }, { "total", total } }));
 	if (failed > 0) {
-		summary += vformat(TTR(String::utf8(" · %d 失败")), failed);
+		summary += TTR(String::utf8(" · {failed} 失败")).format(Dictionary({ { "failed", failed } }));
 	}
 	const Color summary_color = failed > 0 ? kShiftRedLight : (total > 0 && done >= total ? kShiftGreenLight : kShiftMuted);
 	h->add_child(_shift_make_label(summary, 11, summary_color, false));
@@ -1452,7 +1452,7 @@ Control *_shift_make_queued_row(const Dictionary &p_item, const Callable &p_canc
 	h->add_child(txt);
 	const Array attachments = p_item.get("attachments", Array());
 	if (!attachments.is_empty()) {
-		h->add_child(_shift_make_label(vformat(TTR(String::utf8("+%d 附件")), attachments.size()), 10, kShiftMuted, false));
+		h->add_child(_shift_make_label(TTR(String::utf8("+{count} 附件")).format(Dictionary({ { "count", attachments.size() } })), 10, kShiftMuted, false));
 	}
 	Button *cancel = memnew(Button);
 	cancel->set_name("ShiftQueuedCancel");

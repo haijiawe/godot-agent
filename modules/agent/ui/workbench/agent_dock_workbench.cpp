@@ -1336,11 +1336,7 @@ void AgentDock::_on_subagent_selected(int p_index) {
 		member_id = member_id.substr(0, 8);
 	}
 	agents_ui.view->clear();
-	agents_ui.view->add_text(vformat(TTR("Team member %s\nStatus %s | role %s | %s\nSteps %d/%d | tool calls %d | %.1f s\n\nTask\n%s\n\nResult\n%s\n"),
-			member_id, _status_label(status), roles,
-			bool(item.get("write_enabled", false)) ? TTR("Controlled Write") : TTR("Read-only"),
-			steps, max_steps, tool_calls, double(elapsed_ms) / 1000.0,
-			task, result.is_empty() ? TTR("(no result yet)") : result));
+	agents_ui.view->add_text(TTR("Team member {member_id}\nStatus {status} | role {roles} | {write_mode}\nSteps {steps}/{max_steps} | tool calls {tool_calls} | {seconds} s\n\nTask\n{task}\n\nResult\n{result}\n").format(Dictionary({ { "member_id", member_id }, { "status", _status_label(status) }, { "roles", roles }, { "write_mode", bool(item.get("write_enabled", false)) ? TTR("Controlled Write") : TTR("Read-only") }, { "steps", steps }, { "max_steps", max_steps }, { "tool_calls", tool_calls }, { "seconds", String::num(double(elapsed_ms) / 1000.0, 1) }, { "task", task }, { "result", result.is_empty() ? TTR("(no result yet)") : result } })));
 	const Dictionary pending_write = item.get("pending_write", Dictionary());
 	if (!pending_write.is_empty()) {
 		agents_ui.view->add_text(TTR("\nWaiting for approval\nTool {v} | call {v1}\n{v2}\nThe lead must run agent.team action=approve before it executes.\n").format(Dictionary({ { "v", String(pending_write.get("tool", "")) }, { "v1", String(pending_write.get("call_id", "")) }, { "v2", JSON::stringify(pending_write.get("args", Dictionary()), "  ") } })));

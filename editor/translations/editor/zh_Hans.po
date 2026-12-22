@@ -25308,8 +25308,8 @@ msgstr "排队中"
 msgid "Running | {steps}/{max_steps}"
 msgstr "运行中 · {steps}/{max_steps}"
 
-msgid "Done | %.1f s"
-msgstr "完成 · %.1f 秒"
+msgid "Done | {seconds} s"
+msgstr "完成 · {seconds} 秒"
 
 msgid "Done"
 msgstr "完成"
@@ -25335,8 +25335,8 @@ msgstr "待命 · "
 msgid "Team activity | running {running_count} | done {done_count}{v2}"
 msgstr "团队动态 · 运行 {running_count} · 完成 {done_count}{v2}"
 
-msgid " | failed %d"
-msgstr " · 失败 %d"
+msgid " | failed {count}"
+msgstr " · 失败 {count}"
 
 msgid "Pending approval"
 msgstr "待批准"
@@ -25344,8 +25344,8 @@ msgstr "待批准"
 msgid "Running {steps}/{max_steps}"
 msgstr "运行中 {steps}/{max_steps}"
 
-msgid "Done %.1fs"
-msgstr "完成 %.1fs"
+msgid "Done {seconds}s"
+msgstr "完成 {seconds}s"
 
 
 msgid "No running members; ask the project lead to dispatch work in chat, or expand the role catalog."
@@ -25628,8 +25628,8 @@ msgstr "内容与写入前一致。\n"
 msgid "... diff too long; truncated.\n"
 msgstr "… 差异过长，已截断。\n"
 
-msgid "\nStatus: %s | %d/%d steps | %d tool calls | %.1f s | %d dispatches"
-msgstr "\n状态：%s · %d/%d 步 · %d 次工具 · %.1f 秒 · %d 次派出"
+msgid "\nStatus: {status} | {steps}/{max_steps} steps | {tool_calls} tool calls | {seconds} s | {dispatches} dispatches"
+msgstr "\n状态：{status} · {steps}/{max_steps} 步 · {tool_calls} 次工具 · {seconds} 秒 · {dispatches} 次派出"
 
 msgid "\nAwaiting approval: {v} (call {v1})"
 msgstr "\n等待批准：{v}（调用 {v1}）"
@@ -25646,8 +25646,8 @@ msgstr "\n任务："
 msgid "\nStatus: standby, not dispatched"
 msgstr "\n状态：待命，尚未派出"
 
-msgid "%s | %s\nTask: %s\nSteps %d/%d | tools %d | %.1f s"
-msgstr "%s · %s\n任务：%s\n步数 %d/%d · 工具 %d 次 · %.1f 秒"
+msgid "{label} | {status}\nTask: {task}\nSteps {steps}/{max_steps} | tools {tool_calls} | {seconds} s"
+msgstr "{label} · {status}\n任务：{task}\n步数 {steps}/{max_steps} · 工具 {tool_calls} 次 · {seconds} 秒"
 
 msgid "\nAwaiting approval: {writes_pending} member writes"
 msgstr "\n等待批准：{writes_pending} 个成员写入"
@@ -27478,8 +27478,8 @@ msgstr "昨天"
 msgid "Earlier"
 msgstr "更早"
 
-msgid "%02d:%02d | %d messages"
-msgstr "%02d:%02d · %d 条消息"
+msgid "{hour}:{minute} | {message_count} messages"
+msgstr "{hour}:{minute} · {message_count} 条消息"
 
 msgid " | %d approvals"
 msgstr " · %d 次审批"
@@ -27874,8 +27874,8 @@ msgstr "已派出 {v} · 运行 {running} · 排队 {v2} · {history_word} {v4} 
 msgid " | {pending_writes} writes waiting for approval"
 msgstr " · {pending_writes} 个写入等待批准"
 
-msgid "Team member %s\nStatus %s | role %s | %s\nSteps %d/%d | tool calls %d | %.1f s\n\nTask\n%s\n\nResult\n%s\n"
-msgstr "团队成员 %s\n状态 %s · 角色 %s · %s\n步数 %d/%d · 工具调用 %d 次 · 耗时 %.1f 秒\n\n任务\n%s\n\n结果\n%s\n"
+msgid "Team member {member_id}\nStatus {status} | role {roles} | {write_mode}\nSteps {steps}/{max_steps} | tool calls {tool_calls} | {seconds} s\n\nTask\n{task}\n\nResult\n{result}\n"
+msgstr "团队成员 {member_id}\n状态 {status} · 角色 {roles} · {write_mode}\n步数 {steps}/{max_steps} · 工具调用 {tool_calls} 次 · 耗时 {seconds} 秒\n\n任务\n{task}\n\n结果\n{result}\n"
 
 msgid "Controlled Write"
 msgstr "受控写入"
@@ -28021,8 +28021,8 @@ msgstr "进行中"
 msgid "Finished"
 msgstr "已收口"
 
-msgid "%s | %s\nClick to view sub-agent details\nTask: %s\nSteps %d/%d | tools %d | %.1f s"
-msgstr "%s · %s\n点击查看子代理详情\n任务：%s\n步数 %d/%d · 工具 %d 次 · %.1f 秒"
+msgid "{role} | {state}\nClick to view sub-agent details\nTask: {task}\nSteps {steps}/{max_steps} | tools {tool_calls} | {seconds} s"
+msgstr "{role} · {state}\n点击查看子代理详情\n任务：{task}\n步数 {steps}/{max_steps} · 工具 {tool_calls} 次 · {seconds} 秒"
 
 msgid "Collapse this sub-agent's details"
 msgstr "收起这个子代理的详情"
@@ -28051,8 +28051,8 @@ msgstr "排队中，尚未开始。"
 msgid "Write Access"
 msgstr "写权限"
 
-msgid "%s | %d/%d steps | %d tools | %.1f s"
-msgstr "%s · %d/%d 步 · %d 次工具 · %.1f 秒"
+msgid "{write_label} | {steps}/{max_steps} steps | {tool_calls} tools | {seconds} s"
+msgstr "{write_label} · {steps}/{max_steps} 步 · {tool_calls} 次工具 · {seconds} 秒"
 
 msgid "Recent Tools"
 msgstr "最近工具"
@@ -28132,8 +28132,8 @@ msgstr "对话末尾有团队活动卡；工作台团队页可看完整目录、
 msgid "No Scene"
 msgstr "无场景"
 
-msgid "Context %d%% | %d files | %s"
-msgstr "上下文 %d%% · %d 个文件 · %s"
+msgid "Context {context_percent}% | {pending_files} files | {scene_name}"
+msgstr "上下文 {context_percent}% · {pending_files} 个文件 · {scene_name}"
 
 msgid "Context {used_tokens}/{budget_tokens} tokens | {pending_files} files pending review | {edited_scene}"
 msgstr "上下文 {used_tokens}/{budget_tokens} 词元 · {pending_files} 个待审文件 · {edited_scene}"
@@ -28249,11 +28249,11 @@ msgstr "● 在线 · {mode_label} · {work_mode_label}"
 msgid "Tools {v}"
 msgstr "工具 {v}"
 
-msgid "Turn Trace | %d turns | tokens %d/%d | cost $%.6f\n"
-msgstr "逐轮轨迹 · %d 轮 · 词元 %d/%d · 成本 %.6f 美元\n"
+msgid "Turn Trace | {turns} turns | tokens {prompt_tokens}/{completion_tokens} | cost ${cost}\n"
+msgstr "逐轮轨迹 · {turns} 轮 · 词元 {prompt_tokens}/{completion_tokens} · 成本 {cost} 美元\n"
 
-msgid "  Turn %d | %s | %d/%d tokens | tools %d | %d ms | $%.6f\n"
-msgstr "  第%d轮 · %s · %d/%d 词元 · 工具%d · %d 毫秒 · %.6f 美元\n"
+msgid "  Turn {round} | {status} | {prompt_tokens}/{completion_tokens} tokens | tools {tool_calls} | {latency_ms} ms | ${cost}\n"
+msgstr "  第{round}轮 · {status} · {prompt_tokens}/{completion_tokens} 词元 · 工具{tool_calls} · {latency_ms} 毫秒 · {cost} 美元\n"
 
 msgid "{v} | calls {v1} | recent {v2}\n\n"
 msgstr "{v} · 调用 {v1} · 最近 {v2}\n\n"
@@ -28604,8 +28604,8 @@ msgstr "按 violations 里每一条的 fix 改完，再调一次 project.accepta
 msgid "action must be read (read the contract) or check (static check against the contract); default is check"
 msgstr "action 只能是 read（读契约）或 check（按契约静态检查），默认 check"
 
-msgid "Asset was written but import failed: call resource.import_settings {action:\"import\", paths:[\"%s\"]} to retry"
-msgstr "素材已写盘但导入失败：调 resource.import_settings {action:\"import\", paths:[\"%s\"]} 重试"
+msgid "Asset was written but import failed: call resource.import_settings {action:\"import\", paths:[\"{logical}\"]} to retry"
+msgstr "素材已写盘但导入失败：调 resource.import_settings {action:\"import\", paths:[\"{logical}\"]} 重试"
 
 msgid "This directory has no importable source files (png/svg/wav/ogg/ttf, etc.); write files first and retry"
 msgstr "该目录里没有可导入的源文件（png/svg/wav/ogg/ttf 等）；直接写文件后重试"
@@ -28682,8 +28682,8 @@ msgstr "用户在审批收件箱中拒绝了此工具调用"
 msgid "The team has not actually run the game to verify it: the project exposes acceptance commands {names}, but no successful playtest.run in this session read them{v1}"
 msgstr "团队还没有把游戏真正跑起来验证：工程暴露了验收命令 {names}，但这次会话里没有一次成功的 playtest.run 读过它们{v1}"
 
-msgid "The project changed after the last successful playtest (unix %.0f; latest change unix %.0f), so the current artifact is unverified"
-msgstr "最后一次成功试玩（unix %.0f）之后工程又被改过（最新改动 unix %.0f），当前产物没有经过验证"
+msgid "The project changed after the last successful playtest (unix {finished}; latest change unix {newest}), so the current artifact is unverified"
+msgstr "最后一次成功试玩（unix {finished}）之后工程又被改过（最新改动 unix {newest}），当前产物没有经过验证"
 
 msgid "The role for this queued task is no longer available."
 msgstr "排队任务的角色已不可用。"
@@ -28715,8 +28715,8 @@ msgstr "团队汇总报告\n团队：{team_name}\n负责人：{lead_label}\n成�
 msgid "\nThe team has no members yet. Have the lead ({lead_label}) form one with agent.team action=spawn.\n"
 msgstr "\n团队尚未派出成员。让负责人（{lead_label}）用 agent.team action=spawn 组队。\n"
 
-msgid "%.1f s"
-msgstr "%.1f 秒"
+msgid "{seconds} s"
+msgstr "{seconds} 秒"
 
 msgid "\n[{v}] {v1}{v2} | {v3}/{v4} steps | {v5} tool calls | {elapsed_text}\nTask: {v7}\nResult and evidence: {v8}\n"
 msgstr "\n【{v}】{v1}{v2} · {v3}/{v4} 步 · {v5} 次工具 · {elapsed_text}\n任务：{v7}\n结论与证据：{v8}\n"
@@ -29006,8 +29006,8 @@ msgstr "用户可见文字一律用界面语言；代码标识符、类名、节
 msgid "Use the permission tier names shown in the editor UI; do not invent aliases such as read-only or write tier."
 msgstr "权限档位统一使用界面上的名称，不要自造 read-only、write tier 等其他档位名。"
 
-msgid " (last playtest failed: %s)"
-msgstr "（最后一次试玩失败：%s）"
+msgid " (last playtest failed: {v})"
+msgstr "（最后一次试玩失败：{v}）"
 
 msgid "Have qa (or yourself) call playtest.run: wait at least 90 frames, then use command=these commands; when spawning qa set write=true and put playtest.run in write_tools (optionally runtime.capture), and approve when the member stops for agent.team action=approve."
 msgstr "让 qa（或你自己）调 playtest.run：先 wait ≥90 帧，再 command=这些命令；派 qa 时要给 write=true，write_tools 里放 playtest.run（可加 runtime.capture），成员停下来等你 agent.team action=approve 再批准。"

@@ -2,6 +2,7 @@
 
 #include "core/io/json.h"
 #include "core/os/os.h"
+#include "core/poll_wait.h"
 
 namespace agent {
 
@@ -120,7 +121,7 @@ void McpClient::stop() {
 	remote_tools.clear();
 	server_capabilities.clear();
 	session_id = String();
-	read_buffer = String();
+	read_buffer.clear();
 }
 
 bool McpClient::_start_stdio() {
@@ -214,14 +215,17 @@ Dictionary McpClient::_read_stdio_response(int64_t p_id, uint64_t p_deadline_ms)
 			bytes.resize(int(available));
 			const int64_t read = stdio->get_buffer(bytes.ptrw(), available);
 			if (read > 0) {
-				read_buffer += String::utf8((const char *)bytes.ptr(), int(read));
+				if (read < int64_t(bytes.size())) {
+					bytes.resize(int(read));
+				}
+				read_buffer.append_array(bytes);
 				while (true) {
-					const int newline = read_buffer.find("\n");
+					const int newline = read_buffer.find(10);
 					if (newline < 0) {
 						break;
 					}
-					const String line = read_buffer.substr(0, newline);
-					read_buffer = read_buffer.substr(newline + 1);
+					const String line = String::utf8((const char *)read_buffer.ptr(), newline);
+					read_buffer = read_buffer.slice(newline + 1, read_buffer.size());
 					const Dictionary message = _parse_line(line, p_id);
 					if (!message.is_empty()) {
 						return message;
@@ -325,6 +329,7 @@ Dictionary McpClient::_http_request(const Dictionary &p_message, int p_timeout_m
 		return failure;
 	}
 	const uint64_t deadline = OS::get_singleton()->get_ticks_msec() + uint64_t(MAX(1, p_timeout_ms));
+	PollBackoff wait(8);
 	while (client->get_status() == HTTPClient::STATUS_CONNECTING || client->get_status() == HTTPClient::STATUS_RESOLVING) {
 		client->poll();
 		if (OS::get_singleton()->get_ticks_msec() > deadline) {
@@ -333,7 +338,7 @@ Dictionary McpClient::_http_request(const Dictionary &p_message, int p_timeout_m
 			failure["error"] = "MCP HTTP connect timed out";
 			return failure;
 		}
-		OS::get_singleton()->delay_usec(1000);
+		wait.wait();
 	}
 	if (client->get_status() != HTTPClient::STATUS_CONNECTED) {
 		client->close();
@@ -364,7 +369,7 @@ Dictionary McpClient::_http_request(const Dictionary &p_message, int p_timeout_m
 			failure["error"] = "MCP HTTP request timed out";
 			return failure;
 		}
-		OS::get_singleton()->delay_usec(1000);
+		wait.wait();
 	}
 	if (client->get_status() != HTTPClient::STATUS_BODY) {
 		client->close();
@@ -382,7 +387,7 @@ Dictionary McpClient::_http_request(const Dictionary &p_message, int p_timeout_m
 	}
 	const int64_t expected_body = client->get_response_body_length();
 	int64_t received_body = 0;
-	String response_body;
+	PackedByteArray response_bytes;
 	while (client->get_status() == HTTPClient::STATUS_BODY) {
 		client->poll();
 		const PackedByteArray chunk = client->read_response_body_chunk();
@@ -393,10 +398,11 @@ Dictionary McpClient::_http_request(const Dictionary &p_message, int p_timeout_m
 			if (OS::get_singleton()->get_ticks_msec() > deadline) {
 				break;
 			}
-			OS::get_singleton()->delay_usec(1000);
+			wait.wait();
 			continue;
 		}
-		response_body += String::utf8((const char *)chunk.ptr(), int(chunk.size()));
+		wait.reset();
+		response_bytes.append_array(chunk);
 		received_body += chunk.size();
 		if (expected_body >= 0 && received_body >= expected_body) {
 			break;
@@ -406,6 +412,7 @@ Dictionary McpClient::_http_request(const Dictionary &p_message, int p_timeout_m
 		}
 	}
 	client->close();
+	const String response_body = response_bytes.is_empty() ? String() : String::utf8((const char *)response_bytes.ptr(), int(response_bytes.size()));
 	const int64_t id = int64_t(p_message.get("id", 0));
 	if (id <= 0) {
 		return Dictionary();

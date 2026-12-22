@@ -2,6 +2,7 @@
 
 #include "core/io/http_client.h"
 #include "core/os/os.h"
+#include "core/poll_wait.h"
 #include "core/tool.h"
 #include "core/variant/dictionary.h"
 #include "core/variant/variant.h"
@@ -81,6 +82,7 @@ Dictionary _http_get(const String &p_url, int p_timeout_ms, int64_t p_max_bytes)
 		return out;
 	}
 	const uint64_t deadline = OS::get_singleton()->get_ticks_msec() + uint64_t(MAX(1000, p_timeout_ms));
+	PollBackoff wait(8);
 	while (client->get_status() == HTTPClient::STATUS_CONNECTING || client->get_status() == HTTPClient::STATUS_RESOLVING) {
 		client->poll();
 		if (OS::get_singleton()->get_ticks_msec() > deadline) {
@@ -88,7 +90,7 @@ Dictionary _http_get(const String &p_url, int p_timeout_ms, int64_t p_max_bytes)
 			out["error"] = "connect timed out";
 			return out;
 		}
-		OS::get_singleton()->delay_usec(1000);
+		wait.wait();
 	}
 	if (client->get_status() != HTTPClient::STATUS_CONNECTED) {
 		client->close();
@@ -115,7 +117,7 @@ Dictionary _http_get(const String &p_url, int p_timeout_ms, int64_t p_max_bytes)
 			out["error"] = "request timed out";
 			return out;
 		}
-		OS::get_singleton()->delay_usec(1000);
+		wait.wait();
 	}
 	if (client->get_status() != HTTPClient::STATUS_BODY) {
 		client->close();
@@ -139,9 +141,10 @@ Dictionary _http_get(const String &p_url, int p_timeout_ms, int64_t p_max_bytes)
 			if (OS::get_singleton()->get_ticks_msec() > deadline) {
 				break;
 			}
-			OS::get_singleton()->delay_usec(1000);
+			wait.wait();
 			continue;
 		}
+		wait.reset();
 		body.append_array(chunk);
 		if (body.size() >= p_max_bytes) {
 			break;

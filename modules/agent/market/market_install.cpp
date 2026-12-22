@@ -361,7 +361,6 @@ MarketInstallOutcome market_install(const MarketEntry &p_entry, const String &p_
 	}
 	DirAccess::remove_absolute(zip_path);
 	out.bytes = total;
-	DirAccess::remove_absolute(zip_path);
 
 	MarketInstalled record;
 	record.id = p_entry.id;

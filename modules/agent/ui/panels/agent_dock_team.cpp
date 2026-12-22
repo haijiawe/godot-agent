@@ -407,7 +407,7 @@ void AgentDock::_render_agents_roster(AgentHost *p_host) {
 						status_text = TTR("Running | {steps}/{max_steps}").format(Dictionary({ { "steps", steps }, { "max_steps", max_steps } }));
 						status_color = kAgentAccent;
 					} else if (status == "done") {
-						status_text = elapsed_ms >= 100 ? vformat(TTR("Done | %.1f s"), double(elapsed_ms) / 1000.0) : TTR("Done");
+						status_text = elapsed_ms >= 100 ? TTR("Done | {seconds} s").format(Dictionary({ { "seconds", String::num(double(elapsed_ms) / 1000.0, 1) } })) : TTR("Done");
 						status_color = kOkGreen;
 					} else if (status == "failed" || status == "timeout") {
 						status_text = _status_label(status);
@@ -419,8 +419,7 @@ void AgentDock::_render_agents_roster(AgentHost *p_host) {
 						status_text = TTR("Interrupted");
 						status_color = kWarnAmber;
 					}
-					detail += vformat(TTR("\nStatus: %s | %d/%d steps | %d tool calls | %.1f s | %d dispatches"),
-							_status_label(status), steps, max_steps, tool_calls, double(elapsed_ms) / 1000.0, count);
+					detail += TTR("\nStatus: {status} | {steps}/{max_steps} steps | {tool_calls} tool calls | {seconds} s | {dispatches} dispatches").format(Dictionary({ { "status", _status_label(status) }, { "steps", steps }, { "max_steps", max_steps }, { "tool_calls", tool_calls }, { "seconds", String::num(double(elapsed_ms) / 1000.0, 1) }, { "dispatches", count } }));
 					if (!pending_write.is_empty()) {
 						detail += TTR("\nAwaiting approval: {v} (call {v1})").format(Dictionary({ { "v", String(pending_write.get("tool", "")) }, { "v1", String(pending_write.get("call_id", "")) } }));
 					}
@@ -490,7 +489,7 @@ void AgentDock::_render_agents_roster(AgentHost *p_host) {
 
 		Label *active_header = memnew(Label);
 		active_header->set_name(kAgentsActiveTitle);
-		active_header->set_text(TTR("Team activity | running {running_count} | done {done_count}{v2}").format(Dictionary({ { "running_count", running_count }, { "done_count", done_count }, { "v2", failed_count > 0 ? vformat(TTR(" | failed %d"), failed_count) : String() } })));
+		active_header->set_text(TTR("Team activity | running {running_count} | done {done_count}{v2}").format(Dictionary({ { "running_count", running_count }, { "done_count", done_count }, { "v2", failed_count > 0 ? TTR(" | failed {count}").format(Dictionary({ { "count", failed_count } })) : String() } })));
 		active_header->set_theme_type_variation(ui_theme_variants::role_font_variation(true, 13));
 		agents_ui.active->add_child(active_header);
 
@@ -517,7 +516,7 @@ void AgentDock::_render_agents_roster(AgentHost *p_host) {
 				status_color = kAgentAccent;
 			} else if (status == "done") {
 				status_text = elapsed_ms >= 100
-						? vformat(TTR("Done %.1fs"), double(elapsed_ms) / 1000.0)
+						? TTR("Done {seconds}s").format(Dictionary({ { "seconds", String::num(double(elapsed_ms) / 1000.0, 1) } }))
 						: TTR("Done");
 				status_color = kOkGreen;
 			} else if (status == "failed" || status == "timeout") {
@@ -583,9 +582,7 @@ void AgentDock::_render_agents_roster(AgentHost *p_host) {
 			task_label->set_text_overrun_behavior(TextServer::OVERRUN_TRIM_ELLIPSIS);
 			task_label->set_theme_type_variation(ui_theme_variants::role_font_variation(true, 12));
 			row->add_child(task_label);
-			row->set_tooltip_text(vformat(TTR("%s | %s\nTask: %s\nSteps %d/%d | tools %d | %.1f s"),
-					label, status_text, String(p_state.get("task", "")), steps, max_steps,
-					tool_calls, double(elapsed_ms) / 1000.0));
+			row->set_tooltip_text(TTR("{label} | {status}\nTask: {task}\nSteps {steps}/{max_steps} | tools {tool_calls} | {seconds} s").format(Dictionary({ { "label", label }, { "status", status_text }, { "task", String(p_state.get("task", "")) }, { "steps", steps }, { "max_steps", max_steps }, { "tool_calls", tool_calls }, { "seconds", String::num(double(elapsed_ms) / 1000.0, 1) } })));
 		};
 
 		// Running and waiting roles first; completed/failed rows are recent

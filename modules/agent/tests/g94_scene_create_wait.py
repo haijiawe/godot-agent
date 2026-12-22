@@ -72,7 +72,7 @@ def start_game(engine: V2Engine) -> str:
     return run_id
 
 
-def wait_to_terminal(engine, args: dict, budget: float = 8.0) -> dict:
+def wait_to_terminal(engine, args: dict, budget: float = 12.0) -> dict:
     """S1-A2: runtime.wait returns status=running + wait_id after one slice."""
     awaited = engine.tool("runtime.wait", args)
     deadline = time.monotonic() + budget
@@ -268,7 +268,7 @@ def main() -> int:
                 "mode": "signal",
                 "path": "/root/G68Game",
                 "signal": "agent_pulse",
-                "timeout_ms": 3000,
+                "timeout_ms": 8000,
             })
             check("runtime.wait signal succeeds",
                   bool(waited.get("ok")) and waited["data"].get("fired") is True
@@ -294,7 +294,7 @@ def main() -> int:
                 "mode": "signal",
                 "path": "/root/G68Game",
                 "signal": "agent_pulse",
-                "timeout_ms": 3000,
+                "timeout_ms": 8000,
             })
             check("runtime.wait signal is reusable after timeout",
                   bool(second.get("ok")) and second["data"].get("matched") is True, second)

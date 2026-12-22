@@ -576,8 +576,8 @@ void AgentDock::_open_editor_bottom_panel(const String &p_name) {
 		const String raw = p_name;
 		const String translated = TTR(p_name);
 		for (int i = 0; i < panel->get_tab_count(); i++) {
-			const String title = String(panel->get_tab_title(i)).strip_edges();
-			if (title == raw || title == translated || title.find(raw) >= 0 || title.find(translated) >= 0) {
+			const String tab_title = String(panel->get_tab_title(i)).strip_edges();
+			if (tab_title == raw || tab_title == translated || tab_title.find(raw) >= 0 || tab_title.find(translated) >= 0) {
 				panel->set_current_tab(i);
 				panel->show();
 				if (chat_ui.status != nullptr) {

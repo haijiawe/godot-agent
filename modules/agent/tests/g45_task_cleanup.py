@@ -88,6 +88,9 @@ try:
         check("four plans created", all(ids) and len(set(ids)) == 4, ids)
 
         before = json.loads(store.read_text(encoding="utf-8"))
+        stored_tasks = before.get("tasks", {})
+        stamps = [int(item.get("created_at", 0)) for item in (stored_tasks.values() if isinstance(stored_tasks, dict) else stored_tasks) if isinstance(item, dict)]
+        check("persisted timestamps use unix epoch", bool(stamps) and all(stamp > 1_000_000_000_000 for stamp in stamps), str(stamps))
         dry = cleanup(engine, {"max_tasks": 2}, dry_run=True)
         check("dry-run reports two removals", dry.get("removed_count") == 2, dry)
         check("dry-run reports remaining two", dry.get("remaining") == 2, dry)

@@ -198,8 +198,7 @@ void AgentDock::_render_chat(AgentHost *p_host, const Dictionary *p_state, const
 		}
 		const String edited_scene = p_host->edited_scene_path();
 		const String scene_name = edited_scene.is_empty() ? TTR("No Scene") : edited_scene.get_file();
-		chat_ui.status_meta->set_text(vformat(TTR("Context %d%% | %d files | %s"),
-				context_percent, pending_files, scene_name));
+		chat_ui.status_meta->set_text(TTR("Context {context_percent}% | {pending_files} files | {scene_name}").format(Dictionary({ { "context_percent", context_percent }, { "pending_files", pending_files }, { "scene_name", scene_name } })));
 		// A near-full window is the quiet quota notice an editor needs: amber,
 		// not a modal, and it clears itself once the run ends.
 		chat_ui.status_meta->add_theme_color_override("font_color",

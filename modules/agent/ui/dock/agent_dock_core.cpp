@@ -452,7 +452,7 @@ void AgentDock::_refresh_session_meta() {
 				reports++;
 			}
 		}
-		chrome_ui.session_meta_label->set_text(vformat(TTR(String::utf8("主助手 · %d 条回报")), reports));
+		chrome_ui.session_meta_label->set_text(TTR(String::utf8("主助手 · {reports} 条回报")).format(Dictionary({ { "reports", reports } })));
 		chrome_ui.session_meta_label->set_tooltip_text(chrome_ui.session_meta_label->get_text());
 		return;
 	}
@@ -840,65 +840,65 @@ void AgentDock::refresh(const Dictionary &p_snapshot) {
 				}
 				const Dictionary record = journal_events[i];
 				const String type = String(record.get("type", ""));
-				const Dictionary data = record.get("data", Dictionary());
+				const Dictionary entry_data = record.get("entry_data", Dictionary());
 				String label = type;
 				String detail;
 				Color color = Color(0.68f, 0.72f, 0.78f);
-				const String call_id = String(data.get("call_id", ""));
+				const String call_id = String(entry_data.get("call_id", ""));
 				if (type == "turn/start") {
 					label = TTR("Turn start");
-					detail = TTR("prompt {v} chars | images {v1} | plan {v2}").format(Dictionary({ { "v", int(data.get("prompt_chars", 0)) }, { "v1", int(data.get("images", 0)) }, { "v2", bool(data.get("plan_only", false)) ? TTR("yes") : TTR("no") } }));
+					detail = TTR("prompt {v} chars | images {v1} | plan {v2}").format(Dictionary({ { "v", int(entry_data.get("prompt_chars", 0)) }, { "v1", int(entry_data.get("images", 0)) }, { "v2", bool(entry_data.get("plan_only", false)) ? TTR("yes") : TTR("no") } }));
 				} else if (type == "request/start") {
 					label = TTR("Request");
-					detail = TTR("{v} | messages {v1} | tools {v2} | ~{v3} tokens").format(Dictionary({ { "v", String(data.get("model", "?")) }, { "v1", int(data.get("messages", 0)) }, { "v2", int(data.get("tools", 0)) }, { "v3", int(Dictionary(data.get("context", Dictionary())).get("used_tokens", 0)) } }));
+					detail = TTR("{v} | messages {v1} | tools {v2} | ~{v3} tokens").format(Dictionary({ { "v", String(entry_data.get("model", "?")) }, { "v1", int(entry_data.get("messages", 0)) }, { "v2", int(entry_data.get("tools", 0)) }, { "v3", int(Dictionary(entry_data.get("context", Dictionary())).get("used_tokens", 0)) } }));
 					color = kInfoBlueMid;
 				} else if (type == "assistant/message") {
 					label = TTR("Assistant");
-					detail = TTR("{v} chars | think {v1} | tool calls {v2}").format(Dictionary({ { "v", int(data.get("chars", 0)) }, { "v1", int(data.get("reasoning_chars", 0)) }, { "v2", int(data.get("tool_calls", 0)) } }));
+					detail = TTR("{v} chars | think {v1} | tool calls {v2}").format(Dictionary({ { "v", int(entry_data.get("chars", 0)) }, { "v1", int(entry_data.get("reasoning_chars", 0)) }, { "v2", int(entry_data.get("tool_calls", 0)) } }));
 				} else if (type == "tool/call") {
 					label = TTR("Tool call");
-					detail = String(data.get("name", "?"));
-					const String preview = String(data.get("args_preview", ""));
+					detail = String(entry_data.get("name", "?"));
+					const String preview = String(entry_data.get("args_preview", ""));
 					if (!preview.is_empty()) {
 						detail += " | " + _shorten(preview.replace("\n", " "), 120);
 					}
 					color = Color(0.62f, 0.84f, 0.68f);
 				} else if (type == "tool/result") {
 					label = TTR("Tool result");
-					detail = TTR("{v} | {v1} | {v2} | {v3} ms").format(Dictionary({ { "v", String(data.get("tool", "?")) }, { "v1", bool(data.get("ok", false)) ? TTR("Success") : TTR("Failed") }, { "v2", String(data.get("code", "-")) }, { "v3", int64_t(data.get("elapsed_ms", 0)) } }));
-					color = bool(data.get("ok", false)) ? kOkGreenSoft : Color(1, 0.5f, 0.5f);
+					detail = TTR("{v} | {v1} | {v2} | {v3} ms").format(Dictionary({ { "v", String(entry_data.get("tool", "?")) }, { "v1", bool(entry_data.get("ok", false)) ? TTR("Success") : TTR("Failed") }, { "v2", String(entry_data.get("code", "-")) }, { "v3", int64_t(entry_data.get("elapsed_ms", 0)) } }));
+					color = bool(entry_data.get("ok", false)) ? kOkGreenSoft : Color(1, 0.5f, 0.5f);
 				} else if (type == "approval/asked") {
 					label = TTR("Approval asked");
-					detail = TTR("{v} | {v1} | expires {v2} ms").format(Dictionary({ { "v", String(data.get("tool", "?")) }, { "v1", String(data.get("action", "write")) }, { "v2", int(data.get("expires_in_ms", 0)) } }));
+					detail = TTR("{v} | {v1} | expires {v2} ms").format(Dictionary({ { "v", String(entry_data.get("tool", "?")) }, { "v1", String(entry_data.get("action", "write")) }, { "v2", int(entry_data.get("expires_in_ms", 0)) } }));
 					color = Color(1.0f, 0.75f, 0.35f);
 				} else if (type == "approval/decided") {
 					label = TTR("Approval decided");
-					detail = TTR("{v} | {v1} | {v2}").format(Dictionary({ { "v", String(data.get("tool", "?")) }, { "v1", bool(data.get("approved", false)) ? TTR("approved") : TTR("rejected") }, { "v2", String(data.get("actor", "user")) } }));
-					color = bool(data.get("approved", false)) ? kOkGreenSoft : Color(1, 0.5f, 0.5f);
+					detail = TTR("{v} | {v1} | {v2}").format(Dictionary({ { "v", String(entry_data.get("tool", "?")) }, { "v1", bool(entry_data.get("approved", false)) ? TTR("approved") : TTR("rejected") }, { "v2", String(entry_data.get("actor", "user")) } }));
+					color = bool(entry_data.get("approved", false)) ? kOkGreenSoft : Color(1, 0.5f, 0.5f);
 				} else if (type == "retry/scheduled" || type == "retry/started") {
 					label = type == "retry/scheduled" ? TTR("Retry scheduled") : TTR("Retry started");
 					detail = type == "retry/scheduled"
-							? TTR("attempt {v} | {v1} ms | {v2}").format(Dictionary({ { "v", int(data.get("attempt", 0)) }, { "v1", int(data.get("delay_ms", 0)) }, { "v2", _error_message_label(String(data.get("reason", ""))) } }))
-							: TTR("attempt {v} | {v1}").format(Dictionary({ { "v", int(data.get("attempt", 0)) }, { "v1", String(data.get("model", "?")) } }));
+							? TTR("attempt {v} | {v1} ms | {v2}").format(Dictionary({ { "v", int(entry_data.get("attempt", 0)) }, { "v1", int(entry_data.get("delay_ms", 0)) }, { "v2", _error_message_label(String(entry_data.get("reason", ""))) } }))
+							: TTR("attempt {v} | {v1}").format(Dictionary({ { "v", int(entry_data.get("attempt", 0)) }, { "v1", String(entry_data.get("model", "?")) } }));
 					color = Color(1.0f, 0.72f, 0.36f);
 				} else if (type == "context/runtime") {
 					label = TTR("Runtime context");
-					detail = TTR("{v} chars | {v1} sections").format(Dictionary({ { "v", int(data.get("chars", 0)) }, { "v1", Array(data.get("sections", Array())).size() } }));
+					detail = TTR("{v} chars | {v1} sections").format(Dictionary({ { "v", int(entry_data.get("chars", 0)) }, { "v1", Array(entry_data.get("sections", Array())).size() } }));
 					color = Color(0.62f, 0.72f, 0.9f);
 				} else if (type == "context/compacted") {
 					label = TTR("Compacted");
-					detail = TTR("{v} messages | {v1} pruned | {v2} pinned | digest {v3} chars").format(Dictionary({ { "v", int(data.get("dropped_messages", 0)) }, { "v1", int(data.get("pruned_tools", 0)) }, { "v2", int(data.get("pinned_messages", 0)) }, { "v3", int(data.get("digest_chars", 0)) } }));
+					detail = TTR("{v} messages | {v1} pruned | {v2} pinned | digest {v3} chars").format(Dictionary({ { "v", int(entry_data.get("dropped_messages", 0)) }, { "v1", int(entry_data.get("pruned_tools", 0)) }, { "v2", int(entry_data.get("pinned_messages", 0)) }, { "v3", int(entry_data.get("digest_chars", 0)) } }));
 					color = Color(0.72f, 0.64f, 0.92f);
 				} else if (type == "step/end") {
 					label = TTR("Step end");
-					detail = TTR("{v} | {v1}/{v2} tokens | {v3} ms").format(Dictionary({ { "v", String(data.get("status", "?")) }, { "v1", int(data.get("prompt_tokens", 0)) }, { "v2", int(data.get("completion_tokens", 0)) }, { "v3", int64_t(data.get("latency_ms", 0)) } }));
+					detail = TTR("{v} | {v1}/{v2} tokens | {v3} ms").format(Dictionary({ { "v", String(entry_data.get("status", "?")) }, { "v1", int(entry_data.get("prompt_tokens", 0)) }, { "v2", int(entry_data.get("completion_tokens", 0)) }, { "v3", int64_t(entry_data.get("latency_ms", 0)) } }));
 				} else if (type == "turn/end") {
 					label = TTR("Turn end");
-					detail = TTR("{v} | {v1} steps | {v2} tools").format(Dictionary({ { "v", String(data.get("status", "?")) }, { "v1", int(data.get("steps", 0)) }, { "v2", int(data.get("tool_calls", 0)) } }));
+					detail = TTR("{v} | {v1} steps | {v2} tools").format(Dictionary({ { "v", String(entry_data.get("status", "?")) }, { "v1", int(entry_data.get("steps", 0)) }, { "v2", int(entry_data.get("tool_calls", 0)) } }));
 					color = Color(0.68f, 0.74f, 0.84f);
 				} else if (type == "session/repair") {
 					label = TTR("Recovered");
-					detail = TTR("{v} tool results closed as outcome_unknown").format(Dictionary({ { "v", int(data.get("results", 0)) } }));
+					detail = TTR("{v} tool results closed as outcome_unknown").format(Dictionary({ { "v", int(entry_data.get("results", 0)) } }));
 					color = Color(1.0f, 0.65f, 0.35f);
 				}
 				const int line_start = chrome_ui.activity_view->get_line_count();
@@ -916,19 +916,13 @@ void AgentDock::refresh(const Dictionary &p_snapshot) {
 		const Array trace = view.llm_state.get("trace", Array());
 		const Dictionary cost = view.llm_state.get("cost", Dictionary());
 		if (!trace.is_empty()) {
-			chrome_ui.activity_view->add_text(vformat(TTR("Turn Trace | %d turns | tokens %d/%d | cost $%.6f\n"),
-					trace.size(), int(cost.get("prompt_tokens", 0)), int(cost.get("completion_tokens", 0)),
-					double(cost.get("cost_usd", 0.0))));
+			chrome_ui.activity_view->add_text(TTR("Turn Trace | {turns} turns | tokens {prompt_tokens}/{completion_tokens} | cost ${cost}\n").format(Dictionary({ { "turns", trace.size() }, { "prompt_tokens", int(cost.get("prompt_tokens", 0)) }, { "completion_tokens", int(cost.get("completion_tokens", 0)) }, { "cost", String::num(double(cost.get("cost_usd", 0.0)), 6) } })));
 			for (int i = 0; i < trace.size(); i++) {
 				if (trace[i].get_type() != Variant::DICTIONARY) {
 					continue;
 				}
 				const Dictionary entry = trace[i];
-				chrome_ui.activity_view->add_text(vformat(TTR("  Turn %d | %s | %d/%d tokens | tools %d | %d ms | $%.6f\n"),
-						int(entry.get("round", i + 1)), _status_label(String(entry.get("status", "?"))),
-						int(entry.get("prompt_tokens", 0)), int(entry.get("completion_tokens", 0)),
-						int(entry.get("tool_calls", 0)), int(entry.get("latency_ms", 0)),
-						double(entry.get("cost_usd", 0.0))));
+				chrome_ui.activity_view->add_text(TTR("  Turn {round} | {status} | {prompt_tokens}/{completion_tokens} tokens | tools {tool_calls} | {latency_ms} ms | ${cost}\n").format(Dictionary({ { "round", int(entry.get("round", i + 1)) }, { "status", _status_label(String(entry.get("status", "?"))) }, { "prompt_tokens", int(entry.get("prompt_tokens", 0)) }, { "completion_tokens", int(entry.get("completion_tokens", 0)) }, { "tool_calls", int(entry.get("tool_calls", 0)) }, { "latency_ms", int(entry.get("latency_ms", 0)) }, { "cost", String::num(double(entry.get("cost_usd", 0.0)), 6) } })));
 			}
 			chrome_ui.activity_view->add_text("\n");
 		}

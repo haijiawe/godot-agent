@@ -196,7 +196,7 @@ void AgentDock::_refresh_shift_permission_chips(const String &p_tier) {
 			hint = TTR(String::utf8("常规写入自动执行，高风险操作仍需审批"));
 		}
 		shift_ui.perm_chip->set_text(label + String::utf8(" ⌄"));
-		shift_ui.perm_chip->set_tooltip_text(vformat(TTR(String::utf8("当前权限：%s。点击切换")), label));
+		shift_ui.perm_chip->set_tooltip_text(TTR(String::utf8("当前权限：{label}。点击切换")).format(Dictionary({ { "label", label } })));
 		if (readonly) {
 			_shift_style_button(shift_ui.perm_chip, Color(kShiftAmber.r, kShiftAmber.g, kShiftAmber.b, 0.16f),
 					Color(kShiftAmber.r, kShiftAmber.g, kShiftAmber.b, 0.24f),
@@ -208,7 +208,7 @@ void AgentDock::_refresh_shift_permission_chips(const String &p_tier) {
 		} else {
 			_shift_style_button(shift_ui.perm_chip, chip_bg, chip_hover, kShiftBorderSoft, kShiftSoft, 7, 9, 3);
 		}
-		shift_ui.perm_chip->set_tooltip_text(vformat(TTR(String::utf8("当前权限：%s。点击切换")), label));
+		shift_ui.perm_chip->set_tooltip_text(TTR(String::utf8("当前权限：{label}。点击切换")).format(Dictionary({ { "label", label } })));
 	}
 	_refresh_shift_permission_popup();
 }
@@ -380,7 +380,7 @@ void AgentDock::_tick_shift_ui(uint64_t p_now_ms) {
 	if (shift_ui.approval_deadline > 0.0) {
 		const int remaining = MAX(0, int(ceil(shift_ui.approval_deadline - now_sec)));
 		if (remaining > 0) {
-			shift_ui.approval_countdown->set_text(vformat(TTR(String::utf8("%d 秒后自动拒绝")), remaining));
+			shift_ui.approval_countdown->set_text(TTR(String::utf8("{remaining} 秒后自动拒绝")).format(Dictionary({ { "remaining", remaining } })));
 		} else {
 			shift_ui.approval_countdown->set_text(TTR(String::utf8("即将自动拒绝")));
 		}

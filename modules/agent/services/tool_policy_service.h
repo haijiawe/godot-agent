@@ -10,7 +10,7 @@ class AgentHost;
 class LlmAgent;
 struct AgentSession;
 struct ToolDef;
-struct ToolRegistry;
+class ToolRegistry;
 
 // ToolPolicyService (S2-C3): tool visibility/capability/policy gating, role filtering, parallel tool bodies.
 // AgentHost keeps one-line forwards so ClassDB bindings and C++ callers stay unchanged.

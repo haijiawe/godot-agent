@@ -1669,7 +1669,7 @@ Dictionary TeamService::llm_team_report(const String &p_chat_id) const{
 		for (int i = 0; i < members.size(); i++) {
 			const Dictionary item = members[i];
 			const int elapsed_ms = int(item.get("elapsed_ms", 0));
-			const String elapsed_text = elapsed_ms >= 100 ? vformat(TTR("%.1f s"), double(elapsed_ms) / 1000.0) : TTR("<0.1 s");
+			const String elapsed_text = elapsed_ms >= 100 ? TTR("{seconds} s").format(Dictionary({ { "seconds", String::num(double(elapsed_ms) / 1000.0, 1) } })) : TTR("<0.1 s");
 			const bool write_enabled = bool(item.get("write_enabled", false));
 			report += TTR("\n[{v}] {v1}{v2} | {v3}/{v4} steps | {v5} tool calls | {elapsed_text}\nTask: {v7}\nResult and evidence: {v8}\n").format(Dictionary({ { "v", String(item.get("role_label", "")) }, { "v1", write_enabled ? TTR("write access | ") : TTR("read-only | ") }, { "v2", String(item.get("status_label", "")) }, { "v3", int(item.get("steps", 0)) }, { "v4", int(item.get("max_steps", 0)) }, { "v5", int(item.get("tool_call_count", 0)) }, { "elapsed_text", elapsed_text }, { "v7", String(item.get("display_task", item.get("task", ""))) }, { "v8", String(item.get("text", "")).is_empty() ? TTR("(no report yet)") : String(item.get("text", "")) } }));
 			const Dictionary pending_write = item.get("pending_write", Dictionary());
