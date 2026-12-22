@@ -158,14 +158,16 @@ def main() -> int:
                   any(int(n.get("offset", 0)) == 4 and int(n.get("fuzz", -1)) == 0 for n in offset_notes),
                   offset_notes)
 
-            # 2c. Fuzz: one edge context line drifted; the changed line is still
-            # exact, so the hunk lands and the forgiven line is reported.
+            # 2c. Fuzz: context lines are matched whitespace-tolerantly (1:
+            # trimmed, 2: internal whitespace collapsed); the changed line is
+            # still exact, so the hunk lands and the fuzz level is reported.
+            # The file's own context line is kept, not the patch's variant.
             (project / "fuzz.txt").write_text("alpha\nbeta\nold\ngamma\n", encoding="utf-8")
             fuzz_patch = (
                 "--- a/fuzz.txt\n"
                 "+++ b/fuzz.txt\n"
                 "@@ -1,3 +1,3 @@\n"
-                " alpha-drifted\n"
+                "   alpha  \n"
                 " beta\n"
                 "-old\n"
                 "+new\n"
@@ -176,9 +178,38 @@ def main() -> int:
             check("patch_fuzz_text", fuzz_content == "alpha\nbeta\nnew\ngamma\n", repr(fuzz_content))
             fuzz_notes = fuzzed.get("data", {}).get("fuzz") or []
             check("patch_fuzz_reported",
-                  any(int(n.get("fuzz", 0)) == 1 for n in fuzz_notes), fuzz_notes)
+                  any(int(n.get("fuzz", 0)) == 1 and int(n.get("offset", -1)) == 0 for n in fuzz_notes),
+                  fuzz_notes)
 
-            # A changed line in the body is never forgiven: only edge context fuzz.
+            (project / "fuzz2.txt").write_text("var a = 1\nold\n", encoding="utf-8")
+            fuzz2_patch = (
+                "--- a/fuzz2.txt\n"
+                "+++ b/fuzz2.txt\n"
+                "@@ -1,2 +1,2 @@\n"
+                " var\ta  =  1\n"
+                "-old\n"
+                "+new\n"
+            )
+            fuzzed2 = engine.tool("workspace.apply_patch", {"patch": fuzz2_patch}, confirm=True)
+            check("patch_fuzz2_applied", bool(fuzzed2.get("data", {}).get("applied")), fuzzed2)
+            fuzz2_content = (project / "fuzz2.txt").read_text(encoding="utf-8")
+            check("patch_fuzz2_text", fuzz2_content == "var a = 1\nnew\n", repr(fuzz2_content))
+            fuzz2_notes = fuzzed2.get("data", {}).get("fuzz") or []
+            check("patch_fuzz2_reported",
+                  any(int(n.get("fuzz", 0)) == 2 for n in fuzz2_notes), fuzz2_notes)
+
+            # Different words in a context line are never forgiven (unlike
+            # whitespace), so a patch that quotes the wrong context conflicts.
+            (project / "fuzz.txt").write_text("alpha-drifted\nbeta\nold\ngamma\n", encoding="utf-8")
+            wrong_context = failure_of(engine, "workspace.apply_patch", {"patch": fuzz_patch}, confirm=True)
+            check("patch_fuzz_wrong_context_strict",
+                  not wrong_context.get("ok") and wrong_context.get("code") == "conflict", wrong_context)
+            check("patch_fuzz_wrong_context_untouched",
+                  (project / "fuzz.txt").read_text(encoding="utf-8") == "alpha-drifted\nbeta\nold\ngamma\n",
+                  repr((project / "fuzz.txt").read_text(encoding="utf-8")))
+
+            # A changed line in the body is never forgiven, even when the
+            # surrounding context only matches at a fuzz level.
             (project / "fuzz.txt").write_text("alpha\nbeta\nother\ngamma\n", encoding="utf-8")
             strict_body = failure_of(engine, "workspace.apply_patch", {"patch": fuzz_patch}, confirm=True)
             check("patch_fuzz_changed_line_strict",

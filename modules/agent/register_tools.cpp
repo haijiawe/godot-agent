@@ -3103,7 +3103,7 @@ void register_g0_tools(ToolRegistry &r_registry) {
 	{
 		ToolDef def;
 		def.name = "workspace.apply_patch";
-		def.summary = "Stage a unified diff or a *** Begin Patch block in the session; hunks without line numbers anchor on their context lines, numbered hunks slide up to 500 lines or forgive two edge context lines";
+		def.summary = "Stage a unified diff or a *** Begin Patch block in the session; hunks without line numbers anchor on their context lines, numbered hunks slide up to 500 lines and tolerate whitespace-only context drift (trimmed, then whitespace collapsed) while added/removed lines must match verbatim";
 		def.capability = "workspace.write";
 		def.requires = { "workspace.read" };
 		def.tier = "T2";
