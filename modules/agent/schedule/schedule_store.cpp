@@ -16,13 +16,18 @@ const char *PART_TASKS = "tasks";
 
 String _read_text(const String &p_path, bool &r_exists, String &r_error) {
 	r_exists = false;
-	if (!FileAccess::exists(p_path)) {
-		return String();
+	String read_path = p_path;
+	if (!FileAccess::exists(read_path)) {
+		const String backup = p_path + ".bak";
+		if (!FileAccess::exists(backup)) {
+			return String();
+		}
+		read_path = backup;
 	}
 	r_exists = true;
-	Ref<FileAccess> file = FileAccess::open(p_path, FileAccess::READ);
+	Ref<FileAccess> file = FileAccess::open(read_path, FileAccess::READ);
 	if (file.is_null()) {
-		r_error = "cannot open " + p_path;
+		r_error = "cannot open " + read_path;
 		return String();
 	}
 	return file->get_as_text();

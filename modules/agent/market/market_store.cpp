@@ -54,35 +54,40 @@ MarketStore::MarketStore(const String &p_path) {
 
 bool MarketStore::load(Vector<MarketInstalled> &r_rows, String &r_error) const {
 	r_rows.clear();
-	if (!FileAccess::exists(path)) {
-		// Nothing installed yet is the normal first state.
-		return true;
+	String read_path = path;
+	if (!FileAccess::exists(read_path)) {
+		const String backup = path + ".bak";
+		if (!FileAccess::exists(backup)) {
+			// Nothing installed yet is the normal first state.
+			return true;
+		}
+		read_path = backup;
 	}
-	Ref<FileAccess> file = FileAccess::open(path, FileAccess::READ);
+	Ref<FileAccess> file = FileAccess::open(read_path, FileAccess::READ);
 	if (file.is_null()) {
-		r_error = "cannot open " + path;
+		r_error = "cannot open " + read_path;
 		return false;
 	}
 	const String text = file->get_as_text();
 	// An empty file is a truncated write, not an empty list: reading it as "nothing
 	// is installed" would orphan every directory the record was tracking.
 	if (text.strip_edges().is_empty()) {
-		r_error = path + " is empty, not an install list";
+		r_error = read_path + " is empty, not an install list";
 		return false;
 	}
 	JSON json;
 	if (json.parse(text) != OK) {
-		r_error = path + " is not an install list: " + json.get_error_message() + " at line " + itos(json.get_error_line());
+		r_error = read_path + " is not an install list: " + json.get_error_message() + " at line " + itos(json.get_error_line());
 		return false;
 	}
 	const Variant root = json.get_data();
 	if (root.get_type() != Variant::DICTIONARY) {
-		r_error = path + " is not an install list: the root is not an object";
+		r_error = read_path + " is not an install list: the root is not an object";
 		return false;
 	}
 	const Variant raw = Dictionary(root).get("packages", Array());
 	if (raw.get_type() != Variant::ARRAY) {
-		r_error = path + " is not an install list: `packages` is not an array";
+		r_error = read_path + " is not an install list: `packages` is not an array";
 		return false;
 	}
 	const Array rows = raw;

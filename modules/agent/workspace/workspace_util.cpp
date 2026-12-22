@@ -195,10 +195,13 @@ bool write_text_file_atomic(const String &p_path, const String &p_text, bool p_e
 	}
 	const String base = p_path.get_file();
 	const String temp = base + ".tmp";
+	const String backup = base + ".bak";
+	const String temp_path = dir_path.path_join(temp);
+	const String backup_path = dir_path.path_join(backup);
 	{
-		Ref<FileAccess> file = FileAccess::open(dir_path.path_join(temp), FileAccess::WRITE);
+		Ref<FileAccess> file = FileAccess::open(temp_path, FileAccess::WRITE);
 		if (file.is_null()) {
-			r_error = "cannot open " + dir_path.path_join(temp) + " for writing";
+			r_error = "cannot open " + temp_path + " for writing";
 			return false;
 		}
 		file->store_string(p_text);
@@ -206,17 +209,35 @@ bool write_text_file_atomic(const String &p_path, const String &p_text, bool p_e
 	}
 	Ref<DirAccess> dir = DirAccess::open(dir_path);
 	if (dir.is_null()) {
+		DirAccess::remove_absolute(temp_path);
 		r_error = "cannot open " + dir_path;
 		return false;
 	}
-	if (dir->file_exists(base) && dir->remove(base) != OK) {
-		r_error = "cannot replace " + p_path;
-		return false;
+	// Recover the previous complete file if an earlier crash happened between
+	// moving it aside and installing the replacement.
+	if (!dir->file_exists(base) && dir->file_exists(backup)) {
+		dir->rename(backup, base);
+	}
+	if (dir->file_exists(backup)) {
+		dir->remove(backup);
+	}
+	if (dir->file_exists(base)) {
+		if (dir->rename(base, backup) != OK) {
+			dir->remove(temp);
+			r_error = "cannot preserve the existing file at " + p_path;
+			return false;
+		}
 	}
 	if (dir->rename(temp, base) != OK) {
+		if (!dir->file_exists(base) && dir->file_exists(backup)) {
+			dir->rename(backup, base);
+		}
 		dir->remove(temp);
 		r_error = "cannot replace " + p_path;
 		return false;
+	}
+	if (dir->file_exists(backup)) {
+		dir->remove(backup);
 	}
 	return true;
 }

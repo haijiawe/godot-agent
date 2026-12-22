@@ -250,18 +250,6 @@ TaskStore::TaskStore() {
 }
 
 void TaskStore::_load() {
-	// A first run has no store yet. Asking FileAccess for it unconditionally
-	// printed "Can't get file as string from path 'user://agent_tasks.json'"
-	// as an engine ERROR on every clean start, which reads like a broken store.
-	if (!FileAccess::exists(TASK_STORE_PATH)) {
-		return;
-	}
-	Error read_error = OK;
-	String text = FileAccess::get_file_as_string(TASK_STORE_PATH, &read_error);
-	if (read_error != OK) {
-		ERR_PRINT(vformat("agent task store is unreadable (%d): %s", int(read_error), TASK_STORE_PATH));
-		return;
-	}
 	auto parse_root = [](const String &p_text, Dictionary &r_root) -> bool {
 		if (p_text.strip_edges().is_empty()) {
 			return false;
@@ -273,17 +261,26 @@ void TaskStore::_load() {
 		r_root = json.get_data();
 		return true;
 	};
-	Dictionary root;
-	bool parsed = parse_root(text, root);
-	if (!parsed) {
-		// A previous interrupted write may have left a half-written main file;
-		// fall back to the last complete atomic backup when it parses cleanly.
-		const String backup = String(TASK_STORE_PATH) + ".bak";
-		if (FileAccess::exists(backup)) {
-			Error backup_error = OK;
-			const String backup_text = FileAccess::get_file_as_string(backup, &backup_error);
-			parsed = backup_error == OK && parse_root(backup_text, root);
+	auto load_candidate = [&](const String &p_path, Dictionary &r_root) -> bool {
+		if (!FileAccess::exists(p_path)) {
+			return false;
 		}
+		Error read_error = OK;
+		const String text = FileAccess::get_file_as_string(p_path, &read_error);
+		if (read_error != OK) {
+			ERR_PRINT(vformat("agent task store is unreadable (%d): %s", int(read_error), p_path));
+			return false;
+		}
+		return parse_root(text, r_root);
+	};
+	Dictionary root;
+	bool parsed = load_candidate(TASK_STORE_PATH, root);
+	if (!parsed) {
+		// A crash between moving the old file aside and renaming the new one can
+		// leave no main file, and an interrupted write can leave a torn main file.
+		// Fall back to the last complete atomic backup in both cases.
+		const String backup = String(TASK_STORE_PATH) + ".bak";
+		parsed = load_candidate(backup, root);
 	}
 	if (!parsed) {
 		return;

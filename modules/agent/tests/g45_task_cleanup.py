@@ -130,6 +130,11 @@ try:
             structured = reply.get("result", {}).get("structuredContent", {})
             check(f"invalid {bad} rejected", structured.get("ok") is False and structured.get("code") == "invalid_params", structured)
 
+    # Simulate a crash in the rename window: the main file is gone and only the
+    # complete atomic backup remains. The next editor start must restore it.
+    backup_store = store.with_name(store.name + ".bak")
+    backup_store.write_text(store.read_text(encoding="utf-8"), encoding="utf-8")
+    store.unlink()
     with V2Engine(exe=args.exe, project=project, token="g45-b") as engine:
         restored = status(engine, second)
         check("cleanup result survives restart", restored is not None and restored.get("title") == "G45 age two", restored)
