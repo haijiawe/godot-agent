@@ -1,3 +1,0 @@
-G145_HTTP_REQUESTS=11
-G145_LOG=C:\Users\MSUser\AppData\Local\Temp\g145-cache-69nj3djz\g145.log
-G145_RESULT=PASS

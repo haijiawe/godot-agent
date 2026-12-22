@@ -1,3 +1,0 @@
-G148_LOG=C:\Users\MSUser\AppData\Local\Temp\g148-team-policy-vttvw0ky\g148.log
-G148_REQUESTS=2 tools=['editor_view', 'resource_query', 'scene_query', 'workspace_diagnostics', 'workspace_read', 'workspace_search', 'workspace_symbols']
-G148_RESULT=PASS

@@ -4,6 +4,7 @@
 
 #include "agent_host.h"
 #include "core/io/dir_access.h"
+#include "core/tool_args.h"
 #include "core/io/file_access.h"
 #include "core/string/print_string.h"
 #include "sandbox/sandbox.h"
@@ -351,7 +352,7 @@ ToolResult tool_workspace_apply_patch(ToolContext &p_ctx) {
 	// The envelope option decides unless the caller wrote dry_run into the
 	// arguments; passing true there can only make the call a preview, never a
 	// write (an explicit false falls back to the tools.call option).
-	const bool dry_run = p_ctx.dry_run || bool(p_ctx.args.get("dry_run", false));
+	const bool dry_run = p_ctx.dry_run || ArgsView(p_ctx.args).boolean("dry_run");
 	Dictionary base_hashes;
 	if (p_ctx.args.has("base_hashes")) {
 		base_hashes = p_ctx.args["base_hashes"];

@@ -173,29 +173,30 @@ func _run_review_diff(host: Object, endpoint: String) -> void:
 	var state: Dictionary = await _wait_done(host)
 	_review_diff_check(String(state.get("phase", "")) == "done", "done", state)
 	var disk_after_stage := FileAccess.get_file_as_string("res://main.gd")
-	_review_diff_check(disk_after_stage == original_main, "review_staged_disk_unchanged", disk_after_stage)
-	_review_diff_check(not disk_after_stage.contains("G200 review diff line"),
-			"review_staged_disk_has_no_patch", disk_after_stage)
+	# Script edits in chat are direct (docs/308 §4.1): bytes land on disk.
+	_review_diff_check(disk_after_stage != original_main, "review_direct_disk_changed", disk_after_stage)
+	_review_diff_check(disk_after_stage.contains("G200 review diff line"),
+			"review_direct_disk_has_patch", disk_after_stage)
 	var read_result: Dictionary = host.call_tool_ex(String(state.get("session_id", "")),
 			"workspace.read", {"path": "res://main.gd"}, {"dry_run": false})
 	var read_data: Dictionary = read_result.get("data", {})
 	var read_text := String(read_data.get("text", ""))
-	_review_diff_check(read_text.contains("G200 review diff line"), "review_read_sees_staged", read_result)
+	_review_diff_check(read_text.contains("G200 review diff line"), "review_read_sees_direct", read_result)
 	var bytes_result: Dictionary = host.call_tool_ex(String(state.get("session_id", "")),
 			"workspace.read", {"path": "res://main.gd", "mode": "bytes"}, {"dry_run": false})
 	var bytes_data: Dictionary = bytes_result.get("data", {})
 	var bytes_text := Marshalls.base64_to_raw(String(bytes_data.get("base64", ""))).get_string_from_utf8()
-	_review_diff_check(bytes_text.contains("G200 review diff line"), "review_bytes_sees_staged", bytes_result)
+	_review_diff_check(bytes_text.contains("G200 review diff line"), "review_bytes_sees_direct", bytes_result)
 	var search_result: Dictionary = host.call_tool_ex(String(state.get("session_id", "")),
 			"workspace.search", {"query": "G200 review diff line"}, {"dry_run": false})
 	var search_sees_staged := false
 	for match_value in Dictionary(search_result.get("data", {})).get("matches", []):
 		if typeof(match_value) == TYPE_DICTIONARY:
 			var match_item: Dictionary = match_value
-			if String(match_item.get("path", "")).ends_with("main.gd") and bool(match_item.get("staged", false)):
+			if String(match_item.get("path", "")).ends_with("main.gd"):
 				search_sees_staged = true
 				break
-	_review_diff_check(search_sees_staged, "review_search_sees_staged", search_result)
+	_review_diff_check(search_sees_staged, "review_search_sees_direct", search_result)
 	var diagnostics_result: Dictionary = host.call_tool_ex(String(state.get("session_id", "")),
 			"workspace.diagnostics", {"paths": ["res://main.gd"]}, {"dry_run": false})
 	var diagnostics_data: Dictionary = diagnostics_result.get("data", {})
@@ -204,7 +205,8 @@ func _run_review_diff(host: Object, endpoint: String) -> void:
 		if String(staged_path).ends_with("main.gd"):
 			diagnostics_sees_staged = true
 			break
-	_review_diff_check(diagnostics_sees_staged, "review_diagnostics_sees_staged", diagnostics_result)
+	# Script writes in chat are direct (docs/308 §4.1): no staged overlay entry.
+	_review_diff_check(not diagnostics_sees_staged, "review_diagnostics_no_staged", diagnostics_result)
 	var symbols_result: Dictionary = host.call_tool_ex(String(state.get("session_id", "")),
 			"workspace.symbols", {"paths": ["res://main.gd"], "query": "_ready"}, {"dry_run": false})
 	var symbols_data: Dictionary = symbols_result.get("data", {})
@@ -219,8 +221,8 @@ func _run_review_diff(host: Object, endpoint: String) -> void:
 			ready_line = int(Dictionary(value).get("line", -1))
 			break
 	var expected_ready_line := original_main.substr(0, original_main.find("func _ready")).split("\n").size()
-	_review_diff_check(symbols_sees_staged and ready_line == expected_ready_line + 1,
-			"review_symbols_sees_staged", symbols_result)
+	_review_diff_check(not symbols_sees_staged and ready_line > 0,
+			"review_symbols_no_staged", symbols_result)
 	var tree_result: Dictionary = host.call_tool_ex(String(state.get("session_id", "")),
 			"workspace.read", {"path": "res://", "mode": "tree", "depth": 3, "max_entries": 4096},
 			{"dry_run": false})
@@ -239,8 +241,8 @@ func _run_review_diff(host: Object, endpoint: String) -> void:
 	var disk_main_size := disk_main.get_length() if disk_main != null else -1
 	if disk_main != null:
 		disk_main.close()
-	_review_diff_check(tree_main_staged and tree_main_size > disk_main_size,
-			"review_tree_sees_staged", tree_result)
+	_review_diff_check(not tree_main_staged and tree_main_size == disk_main_size,
+			"review_tree_no_staged", tree_result)
 
 	var resources: Array = host.llm_resources()
 	print("G200_RESOURCES=", JSON.stringify(resources))
@@ -249,7 +251,7 @@ func _run_review_diff(host: Object, endpoint: String) -> void:
 		if typeof(value) != TYPE_DICTIONARY:
 			continue
 		var item: Dictionary = value
-		if String(item.get("path", "")).ends_with("main.gd") and String(item.get("action", "")) == "write":
+		if String(item.get("path", "")).ends_with("main.gd") and String(item.get("action", "")) == "write" and not bool(item.get("reverted", false)):
 			entry = item
 			break
 	_review_diff_check(not entry.is_empty(), "resource_write_entry", resources)
@@ -257,7 +259,8 @@ func _run_review_diff(host: Object, endpoint: String) -> void:
 		return
 	_review_diff_check(bool(entry.get("diff_available", false)), "diff_available", entry)
 	_review_diff_check(bool(entry.get("diff_supported", false)), "diff_supported", entry)
-	_review_diff_check(bool(entry.get("staged", false)), "review_staged_flag", entry)
+	# Direct script writes carry staged=false and are listed as written files.
+	_review_diff_check(not bool(entry.get("staged", true)), "review_direct_flag", entry)
 	_review_diff_check(int(entry.get("added", -1)) == 1, "diff_added", entry)
 	_review_diff_check(int(entry.get("removed", -1)) == 0, "diff_removed", entry)
 	var found_line := false
@@ -288,7 +291,7 @@ func _run_review_diff(host: Object, endpoint: String) -> void:
 			review_staged = bool(Dictionary(metadata).get("staged", false))
 			break
 	_review_diff_check(review_index >= 0, "ui_file_present", review_files.get_item_count())
-	_review_diff_check(review_staged, "review_ui_staged_meta")
+	_review_diff_check(not review_staged, "review_ui_direct_meta")
 	if review_index < 0:
 		return
 	review_files.select(review_index)
@@ -378,7 +381,8 @@ func _run_review_diff(host: Object, endpoint: String) -> void:
 
 	if revert_flag.is_empty():
 		var apply_button := root.find_child("ReviewKeep", true, false) as Button
-		_review_diff_check(apply_button != null and apply_button.text.find("应用 1 个文件") >= 0,
+		_review_diff_check(apply_button != null and apply_button.text.find("1 个") >= 0
+				and apply_button.text.find("文件") >= 0,
 				"review_apply_label", apply_button.text if apply_button != null else "missing")
 		if apply_button != null:
 			apply_button.pressed.emit()
@@ -1163,10 +1167,10 @@ func _run_preview_cache(host: Object, endpoint: String) -> void:
 	_preview_check(int(first.get("resized", 0)) >= 1, "preview_cache_resized", first)
 	_preview_check(int(first.get("last_width", 0)) <= 1024 and int(first.get("last_height", 0)) <= 1024, "preview_last_size", first)
 
-	for button in base.find_children("CardDetails*", "Button", true, false):
-		if String(button.get_meta("call_id", "")) == "call_preview_large":
-			button.pressed.emit()
-			break
+	# Grouped tool rows expand inline instead of opening the details dialog;
+	# pressing the thumbnail is the reliable path that loads the cached preview.
+	if preview != null:
+		preview.pressed.emit()
 	for i in range(5):
 		await get_tree().process_frame
 	var second: Dictionary = host.preview_cache_stats()
@@ -1232,14 +1236,9 @@ func _run_image(host: Object, endpoint: String) -> void:
 		_image_check(texture != null, "image_preview_texture", preview)
 		if texture != null:
 			_image_check(texture.get_width() == 64 and texture.get_height() == 40, "image_preview_size", [texture.get_width(), texture.get_height()])
-
-	var details: Button = null
-	for button in base.find_children("CardDetails*", "Button", true, false):
-		if String(button.get_meta("call_id", "")) == String(image_card.get("call_id", "")):
-			details = button
-			break
-	if details != null:
-		details.pressed.emit()
+		# Grouped tool rows expand inline; the thumbnail still opens the full
+		# details dialog with the image facts.
+		preview.pressed.emit()
 		await get_tree().process_frame
 		var dialog := base.find_child("CardDetailsDialog", true, false) as Control
 		_image_check(dialog != null and dialog.visible, "image_details", image_card.get("call_id", ""))

@@ -1,4 +1,0 @@
-G157_MOCK_REQUESTS=2
-G157_LOG=C:\Users\MSUser\AppData\Local\Temp\g157-team-5538du5m\g157.log
-G157_CHECKS=53
-G157_PROJECT=C:\Users\MSUser\AppData\Local\Temp\g157-team-5538du5m\project

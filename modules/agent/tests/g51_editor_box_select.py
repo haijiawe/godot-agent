@@ -43,6 +43,10 @@ try:
         check("2D scene opens", opened.get("path") == "res://g49_scene.tscn", str(opened))
         switched = engine.tool("editor.view", {"action": "main_screen", "name": "2D"})["data"]
         check("2D main screen active", switched.get("current") == "2D", str(switched))
+        # A headless window is tiny; zoom out so a full-viewport selection box
+        # actually contains the whole polygon.
+        engine.tool("editor.view", {"action": "zoom", "space": "2d", "steps": -8})
+        engine.tool("editor.selection", {"clear": True})
 
         dry = engine.tool(
             "editor.view",

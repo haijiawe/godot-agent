@@ -1,8 +1,0 @@
-G74_MOCK tool_count=0 roles=['system', 'user']
-G74_MOCK tool_count=1 roles=['system', 'user', 'assistant', 'tool']
-G74_MOCK tool_count=2 roles=['system', 'user', 'assistant', 'tool', 'assistant', 'tool', 'system']
-G74_MOCK tool_count=3 roles=['system', 'user', 'assistant', 'tool', 'assistant', 'tool', 'system', 'assistant', 'tool', 'system']
-G74_MOCK tool_count=0 roles=['system', 'system', 'assistant', 'user']
-G74_MOCK tool_count=0 roles=['system', 'user']
-G74_LOG=C:\Users\MSUser\AppData\Local\Temp\g74-plan-aji_iwpf\g74.log
-G74_RESULT=PASS

@@ -1,3 +1,0 @@
-G129_CONTEXT_LOG=C:\Users\MSUser\AppData\Local\Temp\g129-context-c0ykch0p\g129-context.log
-G129_CONTEXT=PASS
-G129_RESULT=PASS

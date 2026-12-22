@@ -226,22 +226,45 @@ func _run() -> void:
 	if overlay == null or chat_input == null or chat_status == null or composer_attachments == null:
 		_finish(2)
 		return
-	# The placeholder advertises the keyboard entry points; dropping is proven by
-	# the real drag payloads below, not by copy. Only require a non-empty hint that
-	# still names / and @, so a copy edit cannot silently empty the composer.
+	# The placeholder advertises the attachment entry point; dropping is proven
+	# by the real drag payloads below. Require a non-empty hint that still names
+	# @ so a copy edit cannot silently empty the composer.
 	_check(not chat_input.placeholder_text.strip_edges().is_empty()
-			and chat_input.placeholder_text.find("/") >= 0
 			and chat_input.placeholder_text.find("@") >= 0, "composer_placeholder_hint",
 			chat_input.placeholder_text)
 
-	# 0. Empty-state action cards must react to a real click.
-	var empty_chip := _find_control(dock, "ChatEmptyChip0") as Control
-	_check(empty_chip != null and empty_chip.is_visible_in_tree(), "empty_chip_present")
-	if empty_chip != null:
+	# 0. Empty-state starters must react to a real click. The SHIFT shell renders
+	# ShiftStarterButton rows; the legacy ChatEmpty cards live in the hidden
+	# classic body, so accept either surface depending on the active shell.
+	var shift_starter := _find_control(dock, "ShiftStarterButton") as Button
+	if shift_starter != null and shift_starter.is_visible_in_tree():
+		_check(true, "empty_chip_present")
 		chat_input.text = ""
-		await _click_control(empty_chip)
-		_check(not chat_input.text.strip_edges().is_empty(), "empty_chip_click_fills_input", chat_input.text)
-		_check(chat_status.text.find("已把动作填入输入框") >= 0, "empty_chip_click_status", chat_status.text)
+		chat_status.text = ""
+		# Hide Send while pressing the starter: SHIFT starts a turn when Send is
+		# visible, which would race the drag-and-drop status checks below. With
+		# Send hidden the starter exercises its fill path.
+		var send_button := _find_control(dock, "ChatSend") as Button
+		var send_was_visible := send_button != null and send_button.visible
+		if send_button != null:
+			send_button.visible = false
+		shift_starter.pressed.emit()
+		await _pump(2)
+		if send_button != null:
+			send_button.visible = send_was_visible
+		_check(not chat_input.text.strip_edges().is_empty(),
+				"empty_chip_click_fills_input", [chat_input.text, chat_status.text])
+		_check(chat_input.text.find("场景") >= 0,
+				"empty_chip_click_status", [chat_input.text, chat_status.text])
+		chat_input.text = ""
+	else:
+		var empty_chip := _find_control(dock, "ChatEmptyChip0") as Control
+		_check(empty_chip != null and empty_chip.is_visible_in_tree(), "empty_chip_present")
+		if empty_chip != null:
+			chat_input.text = ""
+			await _click_control(empty_chip)
+			_check(not chat_input.text.strip_edges().is_empty(), "empty_chip_click_fills_input", chat_input.text)
+			_check(chat_status.text.find("已把动作填入输入框") >= 0, "empty_chip_click_status", chat_status.text)
 
 	# 1. Filesystem payload.
 	var file_result := await _drop_artifact(

@@ -98,18 +98,18 @@ using namespace ui_detail;
 
 
 void AgentDock::_open_workbench() {
-	if (workbench_surface == nullptr || team_overlay == nullptr) {
+	if (workbench_ui.surface == nullptr || team_ui.overlay == nullptr) {
 		return;
 	}
 	_close_card_details();
 	_hide_artifact_preview();
 	_close_chat_history();
 	_show_workbench_page(0);
-	team_overlay->set_visible(true);
-	workbench_surface->set_visible(true);
-	if (workbench_context_bar != nullptr) {
-		workbench_context_bar->set_visible(true);
-		Container *context_parent = Object::cast_to<Container>(workbench_context_bar->get_parent_control());
+	team_ui.overlay->set_visible(true);
+	workbench_ui.surface->set_visible(true);
+	if (workbench_ui.context_bar != nullptr) {
+		workbench_ui.context_bar->set_visible(true);
+		Container *context_parent = Object::cast_to<Container>(workbench_ui.context_bar->get_parent_control());
 		if (context_parent != nullptr) {
 			context_parent->notification(Container::NOTIFICATION_SORT_CHILDREN);
 		}
@@ -118,22 +118,22 @@ void AgentDock::_open_workbench() {
 	if (host != nullptr) {
 		_update_workbench_surface(host, host->get_snapshot(), host->get_snapshot().get("task", Variant()));
 	}
-	Control *back = Object::cast_to<Control>(workbench_surface->find_child("WorkbenchBack", true, false));
+	Control *back = Object::cast_to<Control>(workbench_ui.surface->find_child("WorkbenchBack", true, false));
 	if (back != nullptr) {
 		back->grab_focus();
 	}
 }
 
 void AgentDock::_close_workbench() {
-	if (workbench_surface == nullptr) {
+	if (workbench_ui.surface == nullptr) {
 		return;
 	}
-	workbench_surface->set_visible(false);
-	if (workbench_context_bar != nullptr) {
-		workbench_context_bar->set_visible(false);
+	workbench_ui.surface->set_visible(false);
+	if (workbench_ui.context_bar != nullptr) {
+		workbench_ui.context_bar->set_visible(false);
 	}
-	if (team_overlay != nullptr) {
-		team_overlay->set_visible(false);
+	if (team_ui.overlay != nullptr) {
+		team_ui.overlay->set_visible(false);
 	}
 }
 
@@ -146,7 +146,7 @@ void AgentDock::_on_workbench_auto_resume_toggled(bool p_enabled) {
 }
 
 void AgentDock::_toggle_workbench_queue() {
-	workbench_queue_expanded = !workbench_queue_expanded;
+	workbench_ui.queue_expanded = !workbench_ui.queue_expanded;
 	AgentHost *host = AgentHost::get_singleton();
 	if (host != nullptr) {
 		_update_workbench_surface(host, host->get_snapshot(), host->get_snapshot().get("task", Variant()));
@@ -154,7 +154,7 @@ void AgentDock::_toggle_workbench_queue() {
 }
 
 void AgentDock::_toggle_workbench_activity() {
-	workbench_activity_expanded = !workbench_activity_expanded;
+	workbench_ui.activity_expanded = !workbench_ui.activity_expanded;
 	AgentHost *host = AgentHost::get_singleton();
 	if (host != nullptr) {
 		_update_workbench_surface(host, host->get_snapshot(), host->get_snapshot().get("task", Variant()));
@@ -162,7 +162,7 @@ void AgentDock::_toggle_workbench_activity() {
 }
 
 void AgentDock::_toggle_workbench_task_steps() {
-	workbench_task_steps_expanded = !workbench_task_steps_expanded;
+	workbench_ui.task_steps_expanded = !workbench_ui.task_steps_expanded;
 	AgentHost *host = AgentHost::get_singleton();
 	if (host != nullptr) {
 		_update_workbench_surface(host, host->get_snapshot(), host->get_snapshot().get("task", Variant()));
@@ -187,13 +187,13 @@ void AgentDock::_on_workbench_more(int p_id) {
 }
 
 void AgentDock::_show_workbench_row_details(const String &p_title, const String &p_body) {
-	if (workbench_row_details == nullptr || workbench_row_details_text == nullptr) {
+	if (workbench_ui.row_details == nullptr || workbench_ui.row_details_text == nullptr) {
 		return;
 	}
-	workbench_row_details->set_title(p_title.is_empty() ? TTR("Workbench details") : p_title);
-	workbench_row_details_text->clear();
-	workbench_row_details_text->add_text(p_body);
-	workbench_row_details->popup_centered();
+	workbench_ui.row_details->set_title(p_title.is_empty() ? TTR("Workbench details") : p_title);
+	workbench_ui.row_details_text->clear();
+	workbench_ui.row_details_text->add_text(p_body);
+	workbench_ui.row_details->popup_centered();
 }
 
 void AgentDock::_on_workbench_queue_row_input(const Ref<InputEvent> &p_event, const Dictionary &p_item, Control *p_anchor) {
@@ -204,14 +204,14 @@ void AgentDock::_on_workbench_queue_row_input(const Ref<InputEvent> &p_event, co
 }
 
 void AgentDock::_open_workbench_queue_menu(const Dictionary &p_item, Control *p_anchor) {
-	if (workbench_queue_menu == nullptr || p_anchor == nullptr) {
+	if (workbench_ui.queue_menu == nullptr || p_anchor == nullptr) {
 		return;
 	}
-	workbench_queue_menu_task_id = String(p_item.get("id", ""));
-	workbench_queue_menu_payload = JSON::stringify(p_item);
+	workbench_ui.queue_menu_task_id = String(p_item.get("id", ""));
+	workbench_ui.queue_menu_payload = JSON::stringify(p_item);
 	const Vector2 screen = p_anchor->get_screen_position() + Vector2(0, p_anchor->get_size().y);
-	workbench_queue_menu->set_position(Vector2i(int(screen.x), int(screen.y)));
-	workbench_queue_menu->popup();
+	workbench_ui.queue_menu->set_position(Vector2i(int(screen.x), int(screen.y)));
+	workbench_ui.queue_menu->popup();
 }
 
 void AgentDock::_on_workbench_queue_menu(int p_id) {
@@ -220,23 +220,22 @@ void AgentDock::_on_workbench_queue_menu(int p_id) {
 		return;
 	}
 	if (p_id == 0) {
-		_show_workbench_row_details(TTR("Queued task"), workbench_queue_menu_payload);
+		_show_workbench_row_details(TTR("Queued task"), workbench_ui.queue_menu_payload);
 		return;
 	}
 	Dictionary out;
 	const String chat_id = host->chat_active_id();
 	if (p_id == 1 || p_id == 2) {
-		out = host->llm_team_queue_move(chat_id, workbench_queue_menu_task_id, p_id == 1 ? -1 : 1);
+		out = host->llm_team_queue_move(chat_id, workbench_ui.queue_menu_task_id, p_id == 1 ? -1 : 1);
 	} else if (p_id == 3) {
-		out = host->llm_team_cancel(chat_id, String(), workbench_queue_menu_task_id);
+		out = host->llm_team_cancel(chat_id, String(), workbench_ui.queue_menu_task_id);
 	}
-	if (chat_status != nullptr) {
+	if (chat_ui.status != nullptr) {
 		if (bool(out.get("ok", false))) {
-			chat_status->set_text(p_id == 3 ? TTR("Queued task cancelled.")
+			chat_ui.status->set_text(p_id == 3 ? TTR("Queued task cancelled.")
 					: (p_id == 1 ? TTR("Queued task moved up.") : TTR("Queued task moved down.")));
 		} else if (!out.is_empty()) {
-			chat_status->set_text(vformat(TTR("Queue operation failed: %s"),
-					_error_message_label(String(out.get("message", "")))));
+			chat_ui.status->set_text(TTR("Queue operation failed: {v}").format(Dictionary({ { "v", _error_message_label(String(out.get("message", ""))) } })));
 		}
 	}
 	_update_workbench_surface(host, host->get_snapshot(), host->get_snapshot().get("task", Variant()));
@@ -248,10 +247,10 @@ void AgentDock::_pause_workbench_member(const String &p_child_id) {
 		return;
 	}
 	const Dictionary out = host->llm_subagent_pause(host->chat_active_id(), p_child_id);
-	if (chat_status != nullptr) {
-		chat_status->set_text(bool(out.get("ok", false))
+	if (chat_ui.status != nullptr) {
+		chat_ui.status->set_text(bool(out.get("ok", false))
 				? TTR("The member pauses after the current step.")
-				: vformat(TTR("Failed to pause member: %s"), _error_message_label(String(out.get("message", "")))));
+				: TTR("Failed to pause member: {v}").format(Dictionary({ { "v", _error_message_label(String(out.get("message", ""))) } })));
 	}
 	_update_workbench_surface(host, host->get_snapshot(), host->get_snapshot().get("task", Variant()));
 }
@@ -262,10 +261,10 @@ void AgentDock::_resume_workbench_member(const String &p_child_id) {
 		return;
 	}
 	const Dictionary out = host->llm_subagent_resume(host->chat_active_id(), p_child_id);
-	if (chat_status != nullptr) {
-		chat_status->set_text(bool(out.get("ok", false))
+	if (chat_ui.status != nullptr) {
+		chat_ui.status->set_text(bool(out.get("ok", false))
 				? TTR("Member resumed.")
-				: vformat(TTR("Failed to resume member: %s"), _error_message_label(String(out.get("message", "")))));
+				: TTR("Failed to resume member: {v}").format(Dictionary({ { "v", _error_message_label(String(out.get("message", ""))) } })));
 	}
 	_update_workbench_surface(host, host->get_snapshot(), host->get_snapshot().get("task", Variant()));
 }
@@ -278,36 +277,35 @@ void AgentDock::_stop_workbench_member(const String &p_child_id) {
 	const Dictionary out = host->llm_subagent_cancel(host->chat_active_id(), p_child_id,
 			String::utf8("stopped from workbench"));
 	if (bool(out.get("ok", false))) {
-		if (chat_status != nullptr) {
-			chat_status->set_text(TTR("Stopped the current task of one team member."));
+		if (chat_ui.status != nullptr) {
+			chat_ui.status->set_text(TTR("Stopped the current task of one team member."));
 		}
-	} else if (chat_status != nullptr) {
-		chat_status->set_text(vformat(TTR("Failed to stop member: %s"),
-				_error_message_label(String(out.get("message", "")))));
+	} else if (chat_ui.status != nullptr) {
+		chat_ui.status->set_text(TTR("Failed to stop member: {v}").format(Dictionary({ { "v", _error_message_label(String(out.get("message", ""))) } })));
 	}
 	_update_workbench_surface(host, host->get_snapshot(), host->get_snapshot().get("task", Variant()));
 }
 
 void AgentDock::_use_workbench_next_step() {
-	if (workbench_next_suggestion.strip_edges().is_empty()) {
+	if (workbench_ui.next_suggestion.strip_edges().is_empty()) {
 		return;
 	}
-	if (chat_input != nullptr) {
-		chat_input->set_text(workbench_next_suggestion);
+	if (chat_ui.input != nullptr) {
+		chat_ui.input->set_text(workbench_ui.next_suggestion);
 	}
 	_close_workbench();
 	_send_chat();
 }
 
 void AgentDock::_show_workbench_page(int p_page) {
-	if (workbench_surface == nullptr) {
+	if (workbench_ui.surface == nullptr) {
 		return;
 	}
-	const int previous_page = workbench_active_page;
-	const bool was_visible = workbench_surface->is_visible();
+	const int previous_page = workbench_ui.active_page;
+	const bool was_visible = workbench_ui.surface->is_visible();
 	const int page = CLAMP(p_page, 0, 7);
-	workbench_active_page = page;
-	Node *home = workbench_surface->find_child(kWorkbenchHome, true, false);
+	workbench_ui.active_page = page;
+	Node *home = workbench_ui.surface->find_child(kWorkbenchHome, true, false);
 	if (home != nullptr) {
 		CanvasItem *item = Object::cast_to<CanvasItem>(home);
 		if (item != nullptr) {
@@ -333,7 +331,7 @@ void AgentDock::_show_workbench_page(int p_page) {
 		"Review Changes",
 	};
 	for (int i = 0; i < 7; i++) {
-		Node *node = workbench_surface->find_child(page_names[i], true, false);
+		Node *node = workbench_ui.surface->find_child(page_names[i], true, false);
 		if (node == nullptr) {
 			continue;
 		}
@@ -342,16 +340,16 @@ void AgentDock::_show_workbench_page(int p_page) {
 			item->set_visible(page == i + 1);
 		}
 	}
-	if (workbench_scope_hint != nullptr) {
+	if (workbench_ui.scope_hint != nullptr) {
 		const String section = page == 0 ? TTR("Overview") : TTR(page_titles[page - 1]);
-		workbench_scope_hint->set_text(TTR("Workbench") + String::utf8(" / ") + section);
+		workbench_ui.scope_hint->set_text(TTR("Workbench") + String::utf8(" / ") + section);
 	}
-	if (workbench_subtitle != nullptr) {
-		workbench_subtitle->set_text(page == 0
+	if (workbench_ui.subtitle != nullptr) {
+		workbench_ui.subtitle->set_text(page == 0
 				? TTR("Overview of the current task, team and review state.")
 				: TTR("Back to overview to switch panels."));
 	}
-	ScrollContainer *scroll = Object::cast_to<ScrollContainer>(workbench_surface->find_child("WorkbenchScroll", true, false));
+	ScrollContainer *scroll = Object::cast_to<ScrollContainer>(workbench_ui.surface->find_child("WorkbenchScroll", true, false));
 	if (scroll != nullptr) {
 		scroll->set_v_scroll(0);
 	}
@@ -364,7 +362,7 @@ void AgentDock::_show_workbench_page(int p_page) {
 	if (was_visible) {
 		if (page > 0) {
 			const String back_name = String(page_names[page - 1]) + "Back";
-			Button *back = Object::cast_to<Button>(workbench_surface->find_child(back_name, true, false));
+			Button *back = Object::cast_to<Button>(workbench_ui.surface->find_child(back_name, true, false));
 			if (back != nullptr && back->is_visible_in_tree()) {
 				back->call_deferred("grab_focus");
 			}
@@ -378,7 +376,7 @@ void AgentDock::_show_workbench_page(int p_page) {
 				"WorkbenchHubApprovals",
 				"WorkbenchHubReview",
 			};
-			Button *entry = Object::cast_to<Button>(workbench_surface->find_child(hub_names[previous_page - 1], true, false));
+			Button *entry = Object::cast_to<Button>(workbench_ui.surface->find_child(hub_names[previous_page - 1], true, false));
 			if (entry != nullptr && entry->is_visible_in_tree()) {
 				entry->call_deferred("grab_focus");
 			}
@@ -387,7 +385,7 @@ void AgentDock::_show_workbench_page(int p_page) {
 }
 
 void AgentDock::_update_workbench_surface(AgentHost *p_host, const Dictionary &p_snapshot, const Variant &p_task) {
-	if (workbench_surface == nullptr || p_host == nullptr) {
+	if (workbench_ui.surface == nullptr || p_host == nullptr) {
 		return;
 	}
 	const String chat_id = p_host->chat_active_id();
@@ -410,30 +408,30 @@ void AgentDock::_update_workbench_surface(AgentHost *p_host, const Dictionary &p
 		}
 	};
 	String hub_badge;
-	if (workbench_head_badge != nullptr) {
+	if (workbench_ui.head_badge != nullptr) {
 		String badge;
 		if (running > 0) {
-			badge = vformat(TTR("%d members running"), running);
+			badge = TTR("{running} members running").format(Dictionary({ { "running", running } }));
 		} else if (paused > 0) {
-			badge = vformat(TTR("%d members paused"), paused);
+			badge = TTR("{paused} members paused").format(Dictionary({ { "paused", paused } }));
 		} else if (!queue.is_empty()) {
-			badge = vformat(TTR("Standby | queued %d"), queue.size());
+			badge = TTR("Standby | queued {v}").format(Dictionary({ { "v", queue.size() } }));
 		} else {
 			badge = TTR("Standby");
 		}
 		if (paused > 0 && running > 0) {
-			badge += vformat(TTR(" | %d paused"), paused);
+			badge += TTR(" | {paused} paused").format(Dictionary({ { "paused", paused } }));
 		}
 		if (approvals > 0) {
-			badge += vformat(TTR(" | %d awaiting approval"), approvals);
+			badge += TTR(" | {approvals} awaiting approval").format(Dictionary({ { "approvals", approvals } }));
 		}
 		hub_badge = badge;
-		workbench_head_badge->set_text(badge);
-		workbench_head_badge->add_theme_color_override("font_color",
+		workbench_ui.head_badge->set_text(badge);
+		workbench_ui.head_badge->add_theme_color_override("font_color",
 				approvals > 0 ? kWarnAmberDeep : (running > 0 ? kAgentAccent : kAgentMuted));
 	}
-	if (workbench_auto_resume != nullptr) {
-		workbench_auto_resume->set_pressed_no_signal(bool(roster.get("auto_resume", true)));
+	if (workbench_ui.auto_resume != nullptr) {
+		workbench_ui.auto_resume->set_pressed_no_signal(bool(roster.get("auto_resume", true)));
 	}
 	String hub_summary;
 	String task_title;
@@ -453,98 +451,97 @@ void AgentDock::_update_workbench_surface(AgentHost *p_host, const Dictionary &p
 			}
 		}
 	}
-	if (workbench_subtitle != nullptr && workbench_active_page == 0) {
+	if (workbench_ui.subtitle != nullptr && workbench_ui.active_page == 0) {
 		const int role_count = Array(roster.get("members", Array())).size();
 		if (!task_title.is_empty()) {
 			String detail;
 			if (approvals > 0) {
-				detail = vformat(TTR("%d tasks awaiting approval"), approvals);
+				detail = TTR("{approvals} tasks awaiting approval").format(Dictionary({ { "approvals", approvals } }));
 			} else if (task_total > 0) {
-				detail = vformat(TTR("%d/%d steps"), task_done, task_total);
+				detail = TTR("{v}/{v1} steps").format(Dictionary({ { "v", task_done }, { "v1", task_total } }));
 			}
-			workbench_subtitle->set_text(detail.is_empty() ? task_title : task_title + String::utf8(" · ") + detail);
+			workbench_ui.subtitle->set_text(detail.is_empty() ? task_title : task_title + String::utf8(" · ") + detail);
 			hub_summary = detail.is_empty() ? task_title : task_title + String::utf8(" · ") + detail;
 		} else if (members.is_empty() && queue.is_empty()) {
-			workbench_subtitle->set_text(TTR("Overview of the current task, team and review state."));
+			workbench_ui.subtitle->set_text(TTR("Overview of the current task, team and review state."));
 			hub_summary = hub_badge;
 		} else {
-			workbench_subtitle->set_text(vformat(TTR("%d roles | running %d | queued %d"),
-					role_count, running, queue.size()));
-			hub_summary = vformat(TTR("%d roles | running %d | queued %d"), role_count, running, queue.size());
+			workbench_ui.subtitle->set_text(TTR("{role_count} roles | running {running} | queued {v2}").format(Dictionary({ { "role_count", role_count }, { "running", running }, { "v2", queue.size() } })));
+			hub_summary = TTR("{role_count} roles | running {running} | queued {v2}").format(Dictionary({ { "role_count", role_count }, { "running", running }, { "v2", queue.size() } }));
 		}
 	}
-	if (workbench_hub_summary != nullptr) {
-		workbench_hub_summary->set_text(hub_summary.is_empty() ? hub_badge : hub_summary);
+	if (workbench_ui.hub_summary != nullptr) {
+		workbench_ui.hub_summary->set_text(hub_summary.is_empty() ? hub_badge : hub_summary);
 	}
 	auto set_hub_meta = [](Label *p_label, const String &p_text) {
 		if (p_label != nullptr && p_label->get_text() != p_text) {
 			p_label->set_text(p_text);
 		}
 	};
-	if (workbench_hub_tasks_meta != nullptr) {
+	if (workbench_ui.hub_tasks_meta != nullptr) {
 		String meta = TTR("None");
 		if (p_task.get_type() == Variant::DICTIONARY && !Dictionary(p_task).is_empty()) {
-			meta = task_total > 0 ? vformat(TTR("%d/%d steps"), task_done, task_total) : task_state_label;
+			meta = task_total > 0 ? TTR("{v}/{v1} steps").format(Dictionary({ { "v", task_done }, { "v1", task_total } })) : task_state_label;
 		}
-		set_hub_meta(workbench_hub_tasks_meta, meta);
+		set_hub_meta(workbench_ui.hub_tasks_meta, meta);
 	}
-	if (workbench_hub_team_meta != nullptr) {
+	if (workbench_ui.hub_team_meta != nullptr) {
 		String meta;
 		if (running > 0) {
-			meta = vformat(TTR("%d members running"), running);
+			meta = TTR("{running} members running").format(Dictionary({ { "running", running } }));
 		} else if (paused > 0) {
-			meta = vformat(TTR("%d members paused"), paused);
+			meta = TTR("{paused} members paused").format(Dictionary({ { "paused", paused } }));
 		}
 		if (!queue.is_empty()) {
 			if (!meta.is_empty()) {
 				meta += String::utf8(" · ");
 			}
-			meta += vformat(TTR("Queued %d"), queue.size());
+			meta += TTR("Queued {v}").format(Dictionary({ { "v", queue.size() } }));
 		}
-		set_hub_meta(workbench_hub_team_meta, meta.is_empty() ? TTR("None") : meta);
+		set_hub_meta(workbench_ui.hub_team_meta, meta.is_empty() ? TTR("None") : meta);
 	}
-	if (workbench_hub_activity_meta != nullptr) {
-		set_hub_meta(workbench_hub_activity_meta,
-				recent_calls.is_empty() ? TTR("None") : vformat(TTR("Last %d calls"), recent_calls.size()));
+	if (workbench_ui.hub_activity_meta != nullptr) {
+		set_hub_meta(workbench_ui.hub_activity_meta,
+				recent_calls.is_empty() ? TTR("None") : TTR("Last {v} calls").format(Dictionary({ { "v", recent_calls.size() } })));
 	}
-	if (workbench_hub_problems_meta != nullptr) {
-		set_hub_meta(workbench_hub_problems_meta,
-				workbench_problems_summary.is_empty() ? TTR("Not checked") : workbench_problems_summary);
+	if (workbench_ui.hub_problems_meta != nullptr) {
+		set_hub_meta(workbench_ui.hub_problems_meta,
+				workbench_ui.problems_summary.is_empty() ? TTR("Not checked") : workbench_ui.problems_summary);
 	}
-	if (workbench_hub_resources_meta != nullptr) {
-		const int count = resources_list != nullptr ? resources_list->get_item_count() : 0;
-		set_hub_meta(workbench_hub_resources_meta,
-				count > 0 ? vformat(TTR("%d files"), count) : TTR("None"));
+	if (workbench_ui.hub_resources_meta != nullptr) {
+		const int count = chrome_ui.resources_list != nullptr ? chrome_ui.resources_list->get_item_count() : 0;
+		set_hub_meta(workbench_ui.hub_resources_meta,
+				count > 0 ? TTR("{count} files").format(Dictionary({ { "count", count } })) : TTR("None"));
 	}
-	if (workbench_hub_approvals_meta != nullptr) {
-		set_hub_meta(workbench_hub_approvals_meta,
-				approvals > 0 ? vformat(TTR("%d awaiting approval"), approvals) : TTR("None"));
-		workbench_hub_approvals_meta->add_theme_color_override("font_color",
+	if (workbench_ui.hub_approvals_meta != nullptr) {
+		set_hub_meta(workbench_ui.hub_approvals_meta,
+				approvals > 0 ? TTR("{approvals} awaiting approval").format(Dictionary({ { "approvals", approvals } })) : TTR("None"));
+		workbench_ui.hub_approvals_meta->add_theme_color_override("font_color",
 				approvals > 0 ? kWarnAmberDeep : kAgentMuted);
 	}
-	if (workbench_hub_review_meta != nullptr) {
-		const int count = review_files != nullptr ? review_files->get_item_count() : 0;
-		set_hub_meta(workbench_hub_review_meta,
-				count > 0 ? vformat(TTR("%d files"), count) : TTR("None"));
+	if (workbench_ui.hub_review_meta != nullptr) {
+		const int count = review_ui.files != nullptr ? review_ui.files->get_item_count() : 0;
+		set_hub_meta(workbench_ui.hub_review_meta,
+				count > 0 ? TTR("{count} files").format(Dictionary({ { "count", count } })) : TTR("None"));
 	}
 
-	if (workbench_task_status != nullptr && workbench_task_log != nullptr) {
-		workbench_task_log->clear();
-		workbench_next_suggestion = String();
-		if (workbench_task_progress != nullptr) {
-			workbench_task_progress->set_visible(false);
-			workbench_task_progress->set_value(0);
+	if (workbench_ui.task_status != nullptr && workbench_ui.task_log != nullptr) {
+		workbench_ui.task_log->clear();
+		workbench_ui.next_suggestion = String();
+		if (workbench_ui.task_progress != nullptr) {
+			workbench_ui.task_progress->set_visible(false);
+			workbench_ui.task_progress->set_value(0);
 		}
 		if (p_task.get_type() != Variant::DICTIONARY || Dictionary(p_task).is_empty()) {
-			if (workbench_task_title != nullptr) {
-				workbench_task_title->set_text(TTR("Current task"));
+			if (workbench_ui.task_title != nullptr) {
+				workbench_ui.task_title->set_text(TTR("Current task"));
 			}
-			workbench_task_status->set_text(TTR("No task plan yet."));
-			workbench_task_log->add_text(TTR("After the agent calls task.plan, the current task and steps appear here.\n"));
-			if (workbench_task_steps != nullptr) {
-				workbench_task_steps->set_visible(false);
+			workbench_ui.task_status->set_text(TTR("No task plan yet."));
+			workbench_ui.task_log->add_text(TTR("After the agent calls task.plan, the current task and steps appear here.\n"));
+			if (workbench_ui.task_steps != nullptr) {
+				workbench_ui.task_steps->set_visible(false);
 			}
-			workbench_next_suggestion = TTR("Plan this task first, then start executing.");
+			workbench_ui.next_suggestion = TTR("Plan this task first, then start executing.");
 		} else {
 			const Dictionary task = p_task;
 			const String task_id = String(task.get("task_id", "?"));
@@ -572,43 +569,41 @@ void AgentDock::_update_workbench_surface(AgentHost *p_host, const Dictionary &p
 					next_intent = String(step.get("intent", ""));
 				}
 			}
-			workbench_task_status->set_text(vformat(TTR("Task %s | %s | %d/%d steps | verification %d/%d"),
-					task_id, _status_label(state), done_steps, steps.size(),
-					int(task.get("acceptance_passed", 0)), int(task.get("acceptance_count", 0))));
-			if (workbench_task_progress != nullptr) {
-				workbench_task_progress->set_visible(!steps.is_empty());
-				workbench_task_progress->set_max(MAX(1, steps.size()));
-				workbench_task_progress->set_value(done_steps);
+			workbench_ui.task_status->set_text(TTR("Task {task_id} | {v1} | {done_steps}/{v3} steps | verification {v4}/{v5}").format(Dictionary({ { "task_id", task_id }, { "v1", _status_label(state) }, { "done_steps", done_steps }, { "v3", steps.size() }, { "v4", int(task.get("acceptance_passed", 0)) }, { "v5", int(task.get("acceptance_count", 0)) } })));
+			if (workbench_ui.task_progress != nullptr) {
+				workbench_ui.task_progress->set_visible(!steps.is_empty());
+				workbench_ui.task_progress->set_max(MAX(1, steps.size()));
+				workbench_ui.task_progress->set_value(done_steps);
 			}
-			if (workbench_task_steps != nullptr) {
-				workbench_task_steps->set_visible(!steps.is_empty());
-				workbench_task_steps->set_text(workbench_task_steps_expanded ? "Collapse" : "Steps");
+			if (workbench_ui.task_steps != nullptr) {
+				workbench_ui.task_steps->set_visible(!steps.is_empty());
+				workbench_ui.task_steps->set_text(workbench_ui.task_steps_expanded ? "Collapse" : "Steps");
 			}
-			if (workbench_task_title != nullptr) {
+			if (workbench_ui.task_title != nullptr) {
 				const String task_title_text = String(task.get("title", TTR("Untitled task"))).strip_edges();
-				workbench_task_title->set_text(task_title_text.is_empty() ? TTR("Current task") : task_title_text);
+				workbench_ui.task_title->set_text(task_title_text.is_empty() ? TTR("Current task") : task_title_text);
 			}
-			if (!workbench_task_steps_expanded) {
-				workbench_task_log->push_color(kAgentMuted);
+			if (!workbench_ui.task_steps_expanded) {
+				workbench_ui.task_log->push_color(kAgentMuted);
 				if (!next_id.is_empty()) {
-					workbench_task_log->add_text(vformat(TTR("Next: %s  %s\n"), next_id, next_intent));
+					workbench_ui.task_log->add_text(TTR("Next: {next_id}  {next_intent}\n").format(Dictionary({ { "next_id", next_id }, { "next_intent", next_intent } })));
 				} else {
-					workbench_task_log->add_text(TTR("All steps are complete\n"));
+					workbench_ui.task_log->add_text(TTR("All steps are complete\n"));
 				}
-				workbench_task_log->pop();
-				workbench_task_log->push_color(Color(kAgentMuted, 0.9f));
-				workbench_task_log->add_text(vformat(TTR("%d steps | %d done\n"), steps.size(), done_steps));
-				workbench_task_log->pop();
+				workbench_ui.task_log->pop();
+				workbench_ui.task_log->push_color(Color(kAgentMuted, 0.9f));
+				workbench_ui.task_log->add_text(TTR("{v} steps | {done_steps} done\n").format(Dictionary({ { "v", steps.size() }, { "done_steps", done_steps } })));
+				workbench_ui.task_log->pop();
 			} else {
 				// Full task plan projection migrated from the legacy Tasks tab:
 				// title/state, per-step tool + match + error detail, acceptance
 				// evidence and the most recent tool call.
-				workbench_task_log->push_color(_task_state_color(state));
-				workbench_task_log->add_text(plan_title + "\n");
-				workbench_task_log->pop();
-				workbench_task_log->add_text(vformat(TTR("Status %s"), _status_label(state)) +
-						(failed_steps > 0 ? vformat(TTR(" | failed steps %d"), failed_steps) : String()) + "\n\n");
-				workbench_task_log->add_text(TTR("Steps\n"));
+				workbench_ui.task_log->push_color(_task_state_color(state));
+				workbench_ui.task_log->add_text(plan_title + "\n");
+				workbench_ui.task_log->pop();
+				workbench_ui.task_log->add_text(TTR("Status {v}").format(Dictionary({ { "v", _status_label(state) } })) +
+						(failed_steps > 0 ? TTR(" | failed steps {failed_steps}").format(Dictionary({ { "failed_steps", failed_steps } })) : String()) + "\n\n");
+				workbench_ui.task_log->add_text(TTR("Steps\n"));
 				for (int i = 0; i < steps.size(); i++) {
 					if (steps[i].get_type() != Variant::DICTIONARY) {
 						continue;
@@ -623,62 +618,56 @@ void AgentDock::_update_workbench_surface(AgentHost *p_host, const Dictionary &p
 					} else if (step_state == "failed") {
 						icon = String::utf8("!");
 					}
-					workbench_task_log->push_color(_task_state_color(step_state));
-					workbench_task_log->add_text(vformat(String::utf8("%s %s  %s\n"), icon,
+					workbench_ui.task_log->push_color(_task_state_color(step_state));
+					workbench_ui.task_log->add_text(vformat(String::utf8("%s %s  %s\n"), icon,
 							String(step.get("id", "?")), String(step.get("intent", ""))));
-					workbench_task_log->pop();
+					workbench_ui.task_log->pop();
 
 					const String tool = String(step.get("tool", String()));
 					const Dictionary match = step.get("match", Dictionary());
-					String detail = vformat(TTR("     %s | %s | attempt %d"),
-							tool.is_empty() ? TTR("(no tool)") : tool,
-							_status_label(step_state), int(step.get("attempts", 0)));
+					String detail = TTR("     {v} | {v1} | attempt {v2}").format(Dictionary({ { "v", tool.is_empty() ? TTR("(no tool)") : tool }, { "v1", _status_label(step_state) }, { "v2", int(step.get("attempts", 0)) } }));
 					if (!match.is_empty()) {
 						detail += TTR(" | match ") + _shorten(JSON::stringify(match), 120);
 					}
-					workbench_task_log->add_text(detail + "\n");
+					workbench_ui.task_log->add_text(detail + "\n");
 					const String error_code = String(step.get("error_code", String()));
 					if (!error_code.is_empty()) {
-						workbench_task_log->add_text(vformat(TTR("     Error %s | first %s\n"),
-								error_code, String(step.get("first_error_code", error_code))));
+						workbench_ui.task_log->add_text(TTR("     Error {error_code} | first {v1}\n").format(Dictionary({ { "error_code", error_code }, { "v1", String(step.get("first_error_code", error_code)) } })));
 					}
 				}
 				if (!acceptance.is_empty()) {
-					workbench_task_log->add_text(TTR("\nVerification\n"));
+					workbench_ui.task_log->add_text(TTR("\nVerification\n"));
 					for (int i = 0; i < acceptance.size(); i++) {
 						if (acceptance[i].get_type() != Variant::DICTIONARY) {
 							continue;
 						}
 						const Dictionary item = acceptance[i];
 						const bool passed = bool(item.get("passed", false));
-						workbench_task_log->push_color(passed ? kOkGreen : kNeutralLight);
-						workbench_task_log->add_text(vformat(String::utf8("  %s %s\n"),
+						workbench_ui.task_log->push_color(passed ? kOkGreen : kNeutralLight);
+						workbench_ui.task_log->add_text(vformat(String::utf8("  %s %s\n"),
 								passed ? String::utf8("✓") : String::utf8("·"),
 								String(item.get("description", ""))));
-						workbench_task_log->pop();
+						workbench_ui.task_log->pop();
 					}
 				}
 				const Dictionary last = task.get("last_tool", Dictionary());
 				if (!last.is_empty()) {
-					workbench_task_log->add_text(vformat(TTR("\nRecent tools %s | %s | %s\n"),
-							String(last.get("tool", "?")),
-							bool(last.get("ok", false)) ? TTR("Success") : TTR("Failed"),
-							String(last.get("code", ""))));
+					workbench_ui.task_log->add_text(TTR("\nRecent tools {v} | {v1} | {v2}\n").format(Dictionary({ { "v", String(last.get("tool", "?")) }, { "v1", bool(last.get("ok", false)) ? TTR("Success") : TTR("Failed") }, { "v2", String(last.get("code", "")) } })));
 				}
 			}
 			if (!next_intent.is_empty()) {
-				workbench_next_suggestion = TTR("Continue with the next step: ") + next_intent;
+				workbench_ui.next_suggestion = TTR("Continue with the next step: ") + next_intent;
 			} else {
-				workbench_next_suggestion = TTR("This task is complete; review the result and suggest the next step.");
+				workbench_ui.next_suggestion = TTR("This task is complete; review the result and suggest the next step.");
 			}
 		}
 	}
 
-	if (workbench_team_status != nullptr && workbench_team_log != nullptr) {
-		workbench_team_status->set_text(paused > 0
-				? vformat(TTR("%d running | %d paused"), running, paused)
-				: vformat(TTR("%d running"), running));
-		workbench_team_log->clear();
+	if (workbench_ui.team_status != nullptr && workbench_ui.team_log != nullptr) {
+		workbench_ui.team_status->set_text(paused > 0
+				? TTR("{running} running | {paused} paused").format(Dictionary({ { "running", running }, { "paused", paused } }))
+				: TTR("{running} running").format(Dictionary({ { "running", running } })));
+		workbench_ui.team_log->clear();
 		const Array roles = roster.get("members", Array());
 		Dictionary role_labels;
 		for (int i = 0; i < roles.size(); i++) {
@@ -691,28 +680,28 @@ void AgentDock::_update_workbench_surface(AgentHost *p_host, const Dictionary &p
 		// Row lists are derived from data + locale + theme. Rebuild only when one
 		// of those changes; otherwise every refresh recreated the same rows.
 		const String team_rows_sig = JSON::stringify(members) + "|" + JSON::stringify(roles) + "|" +
-				String(TranslationServer::get_singleton()->get_locale()) + "|" + itos(ui_theme_id);
-		const bool rebuild_team_rows = workbench_team_rows != nullptr &&
-				String(workbench_team_rows->get_meta("rows_sig", String())) != team_rows_sig;
-		if (workbench_team_rows != nullptr) {
-			workbench_team_rows->set_visible(!members.is_empty());
+				String(TranslationServer::get_singleton()->get_locale()) + "|" + itos(chrome_ui.ui_theme_id);
+		const bool rebuild_team_rows = workbench_ui.team_rows != nullptr &&
+				String(workbench_ui.team_rows->get_meta("rows_sig", String())) != team_rows_sig;
+		if (workbench_ui.team_rows != nullptr) {
+			workbench_ui.team_rows->set_visible(!members.is_empty());
 			if (rebuild_team_rows) {
-				workbench_team_rows->set_meta("rows_sig", team_rows_sig);
-				for (int i = workbench_team_rows->get_child_count() - 1; i >= 0; i--) {
-					Node *row = workbench_team_rows->get_child(i);
-					workbench_team_rows->remove_child(row);
+				workbench_ui.team_rows->set_meta("rows_sig", team_rows_sig);
+				for (int i = workbench_ui.team_rows->get_child_count() - 1; i >= 0; i--) {
+					Node *row = workbench_ui.team_rows->get_child(i);
+					workbench_ui.team_rows->remove_child(row);
 					row->queue_free();
 				}
 			}
 		}
 		if (members.is_empty()) {
-			workbench_team_log->set_visible(true);
+			workbench_ui.team_log->set_visible(true);
 			if (!queue.is_empty() && !bool(roster.get("auto_resume", false))) {
-				workbench_team_log->add_text(TTR("Queue is paused; turn on auto-resume to start.\n"));
+				workbench_ui.team_log->add_text(TTR("Queue is paused; turn on auto-resume to start.\n"));
 			} else if (!queue.is_empty()) {
-				workbench_team_log->add_text(TTR("Claiming a queued task...\n"));
+				workbench_ui.team_log->add_text(TTR("Claiming a queued task...\n"));
 			} else {
-				workbench_team_log->add_text(TTR("No members are running.\n"));
+				workbench_ui.team_log->add_text(TTR("No members are running.\n"));
 			}
 			if (!roles.is_empty()) {
 				String names;
@@ -726,11 +715,11 @@ void AgentDock::_update_workbench_surface(AgentHost *p_host, const Dictionary &p
 					names += String(Dictionary(roles[i]).get("label", Dictionary(roles[i]).get("name", "")));
 				}
 				if (!names.is_empty()) {
-					workbench_team_log->add_text(TTR("Available roles: ") + names + "\n");
+					workbench_ui.team_log->add_text(TTR("Available roles: ") + names + "\n");
 				}
 			}
 		} else {
-			workbench_team_log->set_visible(false);
+			workbench_ui.team_log->set_visible(false);
 			for (int i = 0; rebuild_team_rows && i < members.size() && i < 8; i++) {
 				if (members[i].get_type() != Variant::DICTIONARY) {
 					continue;
@@ -740,7 +729,7 @@ void AgentDock::_update_workbench_surface(AgentHost *p_host, const Dictionary &p
 				const String role = member_roles.is_empty() ? String() : String(member_roles[0]);
 				const String role_label = String(role_labels.get(role, role.is_empty() ? TTR("Member") : role));
 				const String status = String(member.get("status", "idle"));
-				if (workbench_team_rows == nullptr) {
+				if (workbench_ui.team_rows == nullptr) {
 					continue;
 				}
 
@@ -749,7 +738,7 @@ void AgentDock::_update_workbench_surface(AgentHost *p_host, const Dictionary &p
 				member_card->set_h_size_flags(Control::SIZE_EXPAND_FILL);
 				member_card->add_theme_style_override("panel",
 						_agent_stylebox(kAgentPanel2, kAgentBorder, kRadiusSm, kSpaceSm, 1));
-				workbench_team_rows->add_child(member_card);
+				workbench_ui.team_rows->add_child(member_card);
 
 				HBoxContainer *row = memnew(HBoxContainer);
 				row->set_name(vformat("WorkbenchMember%d", i + 1));
@@ -790,7 +779,7 @@ void AgentDock::_update_workbench_surface(AgentHost *p_host, const Dictionary &p
 				state_pill->set_name(vformat("WorkbenchMemberStatePill%d", i + 1));
 				state_pill->set_v_size_flags(Control::SIZE_SHRINK_CENTER);
 				const Color state_color = _task_state_color(status);
-				Ref<StyleBoxFlat> state_pill_style = _agent_stylebox(
+				Ref<StyleBoxFlat> state_pill_style = _agent_stylebox_unique(
 						_agent_tinted_surface(state_color, 0.12f),
 						_agent_tinted_border(state_color, 0.32f), kRadiusPill, 0, 1);
 				state_pill_style->set_corner_radius_all(kRadiusPill);
@@ -882,25 +871,25 @@ void AgentDock::_update_workbench_surface(AgentHost *p_host, const Dictionary &p
 		}
 	}
 
-	if (workbench_queue_status != nullptr && workbench_queue_log != nullptr) {
-		workbench_queue_status->set_text(vformat(TTR("Queued %d"), queue.size()));
-		workbench_queue_log->clear();
-		if (workbench_queue_all != nullptr) {
-			workbench_queue_all->set_visible(queue.size() > 4);
-			workbench_queue_all->set_text(workbench_queue_expanded ? "Collapse" : "View all");
+	if (workbench_ui.queue_status != nullptr && workbench_ui.queue_log != nullptr) {
+		workbench_ui.queue_status->set_text(TTR("Queued {v}").format(Dictionary({ { "v", queue.size() } })));
+		workbench_ui.queue_log->clear();
+		if (workbench_ui.queue_all != nullptr) {
+			workbench_ui.queue_all->set_visible(queue.size() > 4);
+			workbench_ui.queue_all->set_text(workbench_ui.queue_expanded ? "Collapse" : "View all");
 		}
-		const String queue_rows_sig = JSON::stringify(queue) + "|" + (workbench_queue_expanded ? "1" : "0") + "|" +
-				String(TranslationServer::get_singleton()->get_locale()) + "|" + itos(ui_theme_id);
-		const bool rebuild_queue_rows = workbench_queue_rows != nullptr &&
-				String(workbench_queue_rows->get_meta("rows_sig", String())) != queue_rows_sig;
+		const String queue_rows_sig = JSON::stringify(queue) + "|" + (workbench_ui.queue_expanded ? "1" : "0") + "|" +
+				String(TranslationServer::get_singleton()->get_locale()) + "|" + itos(chrome_ui.ui_theme_id);
+		const bool rebuild_queue_rows = workbench_ui.queue_rows != nullptr &&
+				String(workbench_ui.queue_rows->get_meta("rows_sig", String())) != queue_rows_sig;
 		if (rebuild_queue_rows) {
-			workbench_queue_rows->set_meta("rows_sig", queue_rows_sig);
-			reset_rows(workbench_queue_rows);
+			workbench_ui.queue_rows->set_meta("rows_sig", queue_rows_sig);
+			reset_rows(workbench_ui.queue_rows);
 		}
 		if (queue.is_empty()) {
-			workbench_queue_log->add_text(TTR("No queued tasks.\n"));
+			workbench_ui.queue_log->add_text(TTR("No queued tasks.\n"));
 		} else {
-			const int queue_limit = workbench_queue_expanded ? queue.size() : MIN(4, queue.size());
+			const int queue_limit = workbench_ui.queue_expanded ? queue.size() : MIN(4, queue.size());
 			for (int i = 0; i < queue_limit; i++) {
 				if (queue[i].get_type() != Variant::DICTIONARY) {
 					continue;
@@ -910,9 +899,7 @@ void AgentDock::_update_workbench_surface(AgentHost *p_host, const Dictionary &p
 				const String task_text = _shorten(String(item.get("task", "")).strip_edges(), 120);
 				const uint64_t queued_ms = uint64_t(item.get("queued_ms", item.get("created_ms", 0)));
 				const String wait = _elapsed_label(queued_ms);
-				workbench_queue_log->add_text(vformat(TTR("- %s\n  %s%s | queued%s\n"), task_text, role,
-						int(item.get("resume_count", 0)) > 0 ? TTR(" (resumed after restart)") : String(),
-						wait.is_empty() ? String() : String::utf8(" ") + wait));
+				workbench_ui.queue_log->add_text(TTR("- {task_text}\n  {role}{v2} | queued{v3}\n").format(Dictionary({ { "task_text", task_text }, { "role", role }, { "v2", int(item.get("resume_count", 0)) > 0 ? TTR(" (resumed after restart)") : String() }, { "v3", wait.is_empty() ? String() : String::utf8(" ") + wait } })));
 
 				if (!rebuild_queue_rows) {
 					continue;
@@ -925,7 +912,7 @@ void AgentDock::_update_workbench_surface(AgentHost *p_host, const Dictionary &p
 				row->set_tooltip_text(TTR("Click for task details; right-click for queue actions"));
 				row->connect("pressed", callable_mp(this, &AgentDock::_show_workbench_row_details).bind(TTR("Queued task"), JSON::stringify(item)));
 				row->connect("gui_input", callable_mp(this, &AgentDock::_on_workbench_queue_row_input).bind(item, row));
-				workbench_queue_rows->add_child(row);
+				workbench_ui.queue_rows->add_child(row);
 
 				HBoxContainer *line = _make_workbench_row_line(row);
 
@@ -952,8 +939,7 @@ void AgentDock::_update_workbench_surface(AgentHost *p_host, const Dictionary &p
 				body->add_child(task_label);
 
 				Label *meta = memnew(Label);
-				meta->set_text(vformat(TTR("%s | queued%s"), role,
-						int(item.get("resume_count", 0)) > 0 ? TTR(" | resumed after restart") : String()));
+				meta->set_text(TTR("{role} | queued{v1}").format(Dictionary({ { "role", role }, { "v1", int(item.get("resume_count", 0)) > 0 ? TTR(" | resumed after restart") : String() } })));
 				meta->set_clip_text(true);
 				meta->set_text_overrun_behavior(TextServer::OVERRUN_TRIM_ELLIPSIS);
 				meta->set_mouse_filter(Control::MOUSE_FILTER_IGNORE);
@@ -975,25 +961,25 @@ void AgentDock::_update_workbench_surface(AgentHost *p_host, const Dictionary &p
 		}
 	}
 
-	if (workbench_activity_status != nullptr && workbench_activity_log != nullptr) {
-		workbench_activity_status->set_text(vformat(TTR("Last %d calls"), recent_calls.size()));
-		workbench_activity_log->clear();
-		if (workbench_activity_all != nullptr) {
-			workbench_activity_all->set_visible(recent_calls.size() > 3);
-			workbench_activity_all->set_text(workbench_activity_expanded ? "Collapse" : "View all");
+	if (workbench_ui.activity_status != nullptr && workbench_ui.activity_log != nullptr) {
+		workbench_ui.activity_status->set_text(TTR("Last {v} calls").format(Dictionary({ { "v", recent_calls.size() } })));
+		workbench_ui.activity_log->clear();
+		if (workbench_ui.activity_all != nullptr) {
+			workbench_ui.activity_all->set_visible(recent_calls.size() > 3);
+			workbench_ui.activity_all->set_text(workbench_ui.activity_expanded ? "Collapse" : "View all");
 		}
-		const String activity_rows_sig = JSON::stringify(recent_calls) + "|" + (workbench_activity_expanded ? "1" : "0") + "|" +
-				String(TranslationServer::get_singleton()->get_locale()) + "|" + itos(ui_theme_id);
-		const bool rebuild_activity_rows = workbench_activity_rows != nullptr &&
-				String(workbench_activity_rows->get_meta("rows_sig", String())) != activity_rows_sig;
+		const String activity_rows_sig = JSON::stringify(recent_calls) + "|" + (workbench_ui.activity_expanded ? "1" : "0") + "|" +
+				String(TranslationServer::get_singleton()->get_locale()) + "|" + itos(chrome_ui.ui_theme_id);
+		const bool rebuild_activity_rows = workbench_ui.activity_rows != nullptr &&
+				String(workbench_ui.activity_rows->get_meta("rows_sig", String())) != activity_rows_sig;
 		if (rebuild_activity_rows) {
-			workbench_activity_rows->set_meta("rows_sig", activity_rows_sig);
-			reset_rows(workbench_activity_rows);
+			workbench_ui.activity_rows->set_meta("rows_sig", activity_rows_sig);
+			reset_rows(workbench_ui.activity_rows);
 		}
 		if (recent_calls.is_empty()) {
-			workbench_activity_log->add_text(TTR("No tool calls yet.\n"));
+			workbench_ui.activity_log->add_text(TTR("No tool calls yet.\n"));
 		} else {
-			const int activity_limit = workbench_activity_expanded ? recent_calls.size() : MIN(3, recent_calls.size());
+			const int activity_limit = workbench_ui.activity_expanded ? recent_calls.size() : MIN(3, recent_calls.size());
 			for (int i = 0; i < activity_limit; i++) {
 				if (recent_calls[i].get_type() != Variant::DICTIONARY) {
 					continue;
@@ -1003,14 +989,9 @@ void AgentDock::_update_workbench_surface(AgentHost *p_host, const Dictionary &p
 				const String ago = _ticks_ago_label(uint64_t(call.get("at_ms", 0)));
 				const String tool_name = String(call.get("name", "?"));
 				const String result_text = ok ? TTR("Success") : _status_label(String(call.get("code", "failed")));
-				workbench_activity_log->push_color(ok ? Color(0.55f, 0.86f, 0.6f) : kFailRed);
-				workbench_activity_log->add_text(vformat(TTR("%s %s | %s | %d ms%s\n"),
-						ok ? String::utf8("✓") : String::utf8("!"),
-						tool_name,
-						result_text,
-						int64_t(call.get("elapsed_ms", 0)),
-						ago.is_empty() ? String() : String::utf8(" · ") + ago));
-				workbench_activity_log->pop();
+				workbench_ui.activity_log->push_color(ok ? Color(0.55f, 0.86f, 0.6f) : kFailRed);
+				workbench_ui.activity_log->add_text(TTR("{v} {tool_name} | {result_text} | {v3} ms{v4}\n").format(Dictionary({ { "v", ok ? String::utf8("✓") : String::utf8("!") }, { "tool_name", tool_name }, { "result_text", result_text }, { "v3", int64_t(call.get("elapsed_ms", 0)) }, { "v4", ago.is_empty() ? String() : String::utf8(" · ") + ago } })));
+				workbench_ui.activity_log->pop();
 
 				if (!rebuild_activity_rows) {
 					continue;
@@ -1022,7 +1003,7 @@ void AgentDock::_update_workbench_surface(AgentHost *p_host, const Dictionary &p
 				row->set_custom_minimum_size(Size2(0, 26));
 				row->set_tooltip_text(TTR("Click for call details"));
 				row->connect("pressed", callable_mp(this, &AgentDock::_show_workbench_row_details).bind(TTR("Tool call details"), JSON::stringify(call)));
-				workbench_activity_rows->add_child(row);
+				workbench_ui.activity_rows->add_child(row);
 
 				HBoxContainer *line = _make_workbench_row_line(row);
 
@@ -1037,7 +1018,7 @@ void AgentDock::_update_workbench_surface(AgentHost *p_host, const Dictionary &p
 				line->add_child(dot);
 
 				Label *text = memnew(Label);
-				text->set_text(vformat(TTR("%s | %s | %d ms"), tool_name, result_text, int64_t(call.get("elapsed_ms", 0))));
+				text->set_text(TTR("{tool_name} | {result_text} | {v2} ms").format(Dictionary({ { "tool_name", tool_name }, { "result_text", result_text }, { "v2", int64_t(call.get("elapsed_ms", 0)) } })));
 				text->set_clip_text(true);
 				text->set_text_overrun_behavior(TextServer::OVERRUN_TRIM_ELLIPSIS);
 				text->set_h_size_flags(Control::SIZE_EXPAND_FILL);
@@ -1061,24 +1042,22 @@ void AgentDock::_update_workbench_surface(AgentHost *p_host, const Dictionary &p
 		}
 	}
 
-	if (workbench_next_log != nullptr) {
-		workbench_next_log->clear();
-		if (workbench_next_suggestion.strip_edges().is_empty()) {
-			workbench_next_log->add_text(TTR("No clear next step right now.\n"));
+	if (workbench_ui.next_log != nullptr) {
+		workbench_ui.next_log->clear();
+		if (workbench_ui.next_suggestion.strip_edges().is_empty()) {
+			workbench_ui.next_log->add_text(TTR("No clear next step right now.\n"));
 		} else {
-			workbench_next_log->add_text(workbench_next_suggestion + "\n");
+			workbench_ui.next_log->add_text(workbench_ui.next_suggestion + "\n");
 		}
 	}
-	if (workbench_next_action != nullptr) {
-		workbench_next_action->set_visible(!workbench_next_suggestion.strip_edges().is_empty());
+	if (workbench_ui.next_action != nullptr) {
+		workbench_ui.next_action->set_visible(!workbench_ui.next_suggestion.strip_edges().is_empty());
 	}
-	if (workbench_footer_hint != nullptr) {
+	if (workbench_ui.footer_hint != nullptr) {
 		if (members.is_empty() && queue.is_empty()) {
-			workbench_footer_hint->set_text(TTR("Team state comes from the current chat; return to chat to add more goals."));
+			workbench_ui.footer_hint->set_text(TTR("Team state comes from the current chat; return to chat to add more goals."));
 		} else {
-			workbench_footer_hint->set_text(vformat(TTR("Running %d | paused %d | queued %d | auto-resume %s"),
-					running, paused, queue.size(),
-					bool(roster.get("auto_resume", true)) ? TTR("On") : TTR("Off")));
+			workbench_ui.footer_hint->set_text(TTR("Running {running} | paused {paused} | queued {v2} | auto-resume {v3}").format(Dictionary({ { "running", running }, { "paused", paused }, { "v2", queue.size() }, { "v3", bool(roster.get("auto_resume", true)) ? TTR("On") : TTR("Off") } })));
 		}
 	}
 }
@@ -1102,23 +1081,23 @@ void AgentDock::_refresh_workbench_relative_times() {
 			label->set_text(text.is_empty() ? TTR("Just now") : text);
 		}
 	};
-	update_rows(workbench_queue_rows, false);
-	update_rows(workbench_activity_rows, true);
+	update_rows(workbench_ui.queue_rows, false);
+	update_rows(workbench_ui.activity_rows, true);
 }
 
 void AgentDock::_render_workbench_context(AgentHost *p_host) {
 	if (p_host == nullptr) {
 		return;
 	}
-	if (workbench_context_text != nullptr) {
+	if (workbench_ui.context_text != nullptr) {
 		const String summary = _recent_chat_summary(p_host);
-		workbench_context_text->set_text(TTR("Recent chat | ") + summary);
-		workbench_context_text->set_tooltip_text(TTR("Recent chat\n") + summary);
+		workbench_ui.context_text->set_text(TTR("Recent chat | ") + summary);
+		workbench_ui.context_text->set_tooltip_text(TTR("Recent chat\n") + summary);
 		// An empty session only needs one line; a real exchange gets the
 		// three-line card so the agent's conclusion stays visible.
-		workbench_context_text->set_custom_minimum_size(Size2(0, summary.begins_with(TTR("Current chat")) ? 18 : 52));
+		workbench_ui.context_text->set_custom_minimum_size(Size2(0, summary.begins_with(TTR("Current chat")) ? 18 : 52));
 	}
-	if (chat_team_badge != nullptr) {
+	if (chat_ui.team_badge != nullptr) {
 		const Array members = p_host->llm_subagents(p_host->chat_active_id());
 		const Dictionary roster = p_host->llm_team_roster(p_host->chat_active_id());
 		const Array queue = roster.get("queue", Array());
@@ -1130,24 +1109,21 @@ void AgentDock::_render_workbench_context(AgentHost *p_host) {
 			}
 		}
 		if (members.is_empty() && queue.is_empty()) {
-			chat_team_badge->set_visible(false);
+			chat_ui.team_badge->set_visible(false);
 		} else {
-			String badge = vformat(TTR("Team %d | running %d"), members.size(), running);
+			String badge = TTR("Team {v} | running {running}").format(Dictionary({ { "v", members.size() }, { "running", running } }));
 			if (!queue.is_empty()) {
-				badge += vformat(TTR(" | queued %d"), queue.size());
+				badge += TTR(" | queued {v}").format(Dictionary({ { "v", queue.size() } }));
 			}
-			chat_team_badge->set_text(badge);
-			chat_team_badge->set_tooltip_text(vformat(
-					TTR("Team %d people | running %d | queued %d | auto-resume %s\nClick to open the team workbench"),
-					members.size(), running, queue.size(),
-					bool(roster.get("auto_resume", true)) ? TTR("On") : TTR("Off")));
-			chat_team_badge->set_visible(true);
+			chat_ui.team_badge->set_text(badge);
+			chat_ui.team_badge->set_tooltip_text(TTR("Team {v} people | running {running} | queued {v2} | auto-resume {v3}\nClick to open the team workbench").format(Dictionary({ { "v", members.size() }, { "running", running }, { "v2", queue.size() }, { "v3", bool(roster.get("auto_resume", true)) ? TTR("On") : TTR("Off") } })));
+			chat_ui.team_badge->set_visible(true);
 		}
 	}
 }
 
 void AgentDock::_render_subagents(AgentHost *p_host) {
-	if (agents_list == nullptr || agents_status == nullptr || agents_view == nullptr) {
+	if (agents_ui.list == nullptr || agents_ui.status == nullptr || agents_ui.view == nullptr) {
 		return;
 	}
 	_render_agents_roster(p_host);
@@ -1157,24 +1133,24 @@ void AgentDock::_render_subagents(AgentHost *p_host) {
 	const Array team_history = roster.get("history", Array());
 	const Array team_queue = roster.get("queue", Array());
 	const bool auto_resume = bool(roster.get("auto_resume", true));
-	if (agents_auto_resume != nullptr) {
-		agents_auto_resume->set_pressed_no_signal(auto_resume);
+	if (agents_ui.auto_resume != nullptr) {
+		agents_ui.auto_resume->set_pressed_no_signal(auto_resume);
 	}
-	const bool report_mode = agents_report_pinned && (!items.is_empty() || !team_history.is_empty());
-	if (agents_roster != nullptr) {
-		agents_roster->set_visible(false);
+	const bool report_mode = agents_ui.report_pinned && (!items.is_empty() || !team_history.is_empty());
+	if (agents_ui.roster != nullptr) {
+		agents_ui.roster->set_visible(false);
 	}
-	if (agents_roster_cards != nullptr) {
-		agents_roster_cards->set_visible(!report_mode && agents_roster_expanded);
+	if (agents_ui.roster_cards != nullptr) {
+		agents_ui.roster_cards->set_visible(!report_mode && agents_ui.roster_expanded);
 	}
-	if (agents_active != nullptr) {
-		agents_active->set_visible(!report_mode && bool(agents_active->get_meta("has_rows", false)));
+	if (agents_ui.active != nullptr) {
+		agents_ui.active->set_visible(!report_mode && bool(agents_ui.active->get_meta("has_rows", false)));
 	}
-	if (agents_roster_toggle != nullptr) {
-		agents_roster_toggle->set_visible(!report_mode);
+	if (agents_ui.roster_toggle != nullptr) {
+		agents_ui.roster_toggle->set_visible(!report_mode);
 	}
-	if (agents_report != nullptr) {
-		agents_report->set_text(report_mode ? TTR("Back to members") : TTR("Summary report"));
+	if (agents_ui.report != nullptr) {
+		agents_ui.report->set_text(report_mode ? TTR("Back to members") : TTR("Summary report"));
 	}
 	const String signature = JSON::stringify(items) + "|q" + JSON::stringify(team_queue) + (auto_resume ? "|a1" : "|a0");
 	if (items.is_empty()) {
@@ -1182,39 +1158,39 @@ void AgentDock::_render_subagents(AgentHost *p_host) {
 		const String lead_label = String(lead.get("label", TTR("Lead")));
 		const Array history = team_history;
 		const Array queue = team_queue;
-		if (agents_report_pinned && !history.is_empty()) {
-			agents_status->set_text(vformat(TTR("History | %d team tasks (kept across restarts)"), history.size()));
-			agents_list->set_visible(false);
-			agents_list->set_custom_minimum_size(Size2(0, 0));
-			if (agents_report != nullptr) {
-				agents_report->set_disabled(false);
-				agents_report->set_visible(true);
-				agents_report->set_text(TTR("Back to members"));
+		if (agents_ui.report_pinned && !history.is_empty()) {
+			agents_ui.status->set_text(TTR("History | {v} team tasks (kept across restarts)").format(Dictionary({ { "v", history.size() } })));
+			agents_ui.list->set_visible(false);
+			agents_ui.list->set_custom_minimum_size(Size2(0, 0));
+			if (agents_ui.report != nullptr) {
+				agents_ui.report->set_disabled(false);
+				agents_ui.report->set_visible(true);
+				agents_ui.report->set_text(TTR("Back to members"));
 			}
-			if (agents_cancel != nullptr) {
-				agents_cancel->set_disabled(true);
-				agents_cancel->set_visible(false);
+			if (agents_ui.cancel != nullptr) {
+				agents_ui.cancel->set_disabled(true);
+				agents_ui.cancel->set_visible(false);
 			}
 			_render_team_report(p_host);
-			last_subagents_signature = signature;
+			render_ui.last_subagents_signature = signature;
 			return;
 		}
 		String status_text = queue.is_empty()
-				? vformat(TTR("No running team members | waiting for %s to assign work"), lead_label)
-				: vformat(TTR("No running team members | %d queued"), queue.size());
+				? TTR("No running team members | waiting for {lead_label} to assign work").format(Dictionary({ { "lead_label", lead_label } }))
+				: TTR("No running team members | {v} queued").format(Dictionary({ { "v", queue.size() } }));
 		if (!history.is_empty()) {
-			status_text += vformat(TTR(" | history %d (kept across restarts)"), history.size());
+			status_text += TTR(" | history {v} (kept across restarts)").format(Dictionary({ { "v", history.size() } }));
 		}
 		status_text += auto_resume ? TTR(" | auto-resume on") : TTR(" | auto-resume off");
-		agents_status->set_text(status_text);
-		selected_subagent_id = String();
-		agents_report_pinned = false;
-		agents_list->set_visible(false);
-		agents_list->set_custom_minimum_size(Size2(0, 0));
-		agents_view->clear();
-		agents_view->add_text(vformat(TTR("After %s calls agent.team to form a team, members appear here.\nMembers have separate contexts and are read-only by default; the lead can grant controlled writes per task, and every write pauses for approval.\n"), lead_label));
+		agents_ui.status->set_text(status_text);
+		agents_ui.selected_subagent_id = String();
+		agents_ui.report_pinned = false;
+		agents_ui.list->set_visible(false);
+		agents_ui.list->set_custom_minimum_size(Size2(0, 0));
+		agents_ui.view->clear();
+		agents_ui.view->add_text(TTR("After {lead_label} calls agent.team to form a team, members appear here.\nMembers have separate contexts and are read-only by default; the lead can grant controlled writes per task, and every write pauses for approval.\n").format(Dictionary({ { "lead_label", lead_label } })));
 		if (!queue.is_empty()) {
-			agents_view->add_text(TTR("\nTask Queue (kept across restarts)\n"));
+			agents_ui.view->add_text(TTR("\nTask Queue (kept across restarts)\n"));
 			for (int i = 0; i < queue.size() && i < 8; i++) {
 				if (queue[i].get_type() != Variant::DICTIONARY) {
 					continue;
@@ -1224,14 +1200,11 @@ void AgentDock::_render_subagents(AgentHost *p_host) {
 				if (task_text.length() > 220) {
 					task_text = task_text.substr(0, 220) + TTR("...");
 				}
-				agents_view->add_text(vformat(TTR("- %s | queued %s\n  Task: %s\n"),
-						String(task.get("role_label", _role_label(String(task.get("role", ""))))),
-						int(task.get("resume_count", 0)) > 0 ? TTR(" (resumed after restart)") : String(),
-						task_text));
+				agents_ui.view->add_text(TTR("- {v} | queued {v1}\n  Task: {task_text}\n").format(Dictionary({ { "v", String(task.get("role_label", _role_label(String(task.get("role", ""))))) }, { "v1", int(task.get("resume_count", 0)) > 0 ? TTR(" (resumed after restart)") : String() }, { "task_text", task_text } })));
 			}
 		}
 		if (!history.is_empty()) {
-			agents_view->add_text(TTR("\nRecent Team History (kept across restarts)\n"));
+			agents_ui.view->add_text(TTR("\nRecent Team History (kept across restarts)\n"));
 			for (int i = 0; i < history.size() && i < 8; i++) {
 				if (history[i].get_type() != Variant::DICTIONARY) {
 					continue;
@@ -1245,39 +1218,35 @@ void AgentDock::_render_subagents(AgentHost *p_host) {
 				if (result.length() > 360) {
 					result = result.substr(0, 360) + TTR("...");
 				}
-				agents_view->add_text(vformat(TTR("- %s | %s\n  Task: %s\n%s\n"),
-						String(task.get("role_label", _role_label(String(task.get("role", ""))))),
-						_status_label(String(task.get("status", ""))),
-						task_text,
-						result.is_empty() ? String() : TTR("  Result: ") + result));
+				agents_ui.view->add_text(TTR("- {v} | {v1}\n  Task: {task_text}\n{v3}\n").format(Dictionary({ { "v", String(task.get("role_label", _role_label(String(task.get("role", ""))))) }, { "v1", _status_label(String(task.get("status", ""))) }, { "task_text", task_text }, { "v3", result.is_empty() ? String() : TTR("  Result: ") + result } })));
 			}
 		}
-		agents_view->scroll_to_line(0);
-		if (agents_report != nullptr) {
-			agents_report->set_disabled(history.is_empty() && queue.is_empty());
-			agents_report->set_visible(!history.is_empty() || !queue.is_empty());
+		agents_ui.view->scroll_to_line(0);
+		if (agents_ui.report != nullptr) {
+			agents_ui.report->set_disabled(history.is_empty() && queue.is_empty());
+			agents_ui.report->set_visible(!history.is_empty() || !queue.is_empty());
 		}
-		if (agents_cancel != nullptr) {
-			agents_cancel->set_disabled(true);
-			agents_cancel->set_visible(false);
+		if (agents_ui.cancel != nullptr) {
+			agents_ui.cancel->set_disabled(true);
+			agents_ui.cancel->set_visible(false);
 		}
-		last_subagents_signature = signature;
+		render_ui.last_subagents_signature = signature;
 		return;
 	}
-	if (signature == last_subagents_signature) {
+	if (signature == render_ui.last_subagents_signature) {
 		return;
 	}
-	last_subagents_signature = signature;
-	subagent_items = items.duplicate(true);
-	agents_list->clear();
+	render_ui.last_subagents_signature = signature;
+	agents_ui.subagent_items = items.duplicate(true);
+	agents_ui.list->clear();
 	int running = 0;
 	int pending_writes = 0;
 	int selected = -1;
-	for (int i = 0; i < subagent_items.size(); i++) {
-		if (subagent_items[i].get_type() != Variant::DICTIONARY) {
+	for (int i = 0; i < agents_ui.subagent_items.size(); i++) {
+		if (agents_ui.subagent_items[i].get_type() != Variant::DICTIONARY) {
 			continue;
 		}
-		const Dictionary item = subagent_items[i];
+		const Dictionary item = agents_ui.subagent_items[i];
 		const String child_id = String(item.get("child_id", ""));
 		const String status = String(item.get("status", "?"));
 		if (status == "running") {
@@ -1296,60 +1265,56 @@ void AgentDock::_render_subagents(AgentHost *p_host) {
 		}
 		const bool write_enabled = bool(item.get("write_enabled", false));
 		const bool pending_write = !Dictionary(item.get("pending_write", Dictionary())).is_empty();
-		const String line = indent + vformat(TTR("Member %d | %s | %s%s | %d/%d steps | %d tool calls"),
-				i + 1, _status_label(status), _subagent_roles_text(item.get("roles", Array())),
-				pending_write ? TTR(" | waiting for approval") : (write_enabled ? TTR(" | controlled write") : TTR(" | read-only")),
-				steps, max_steps, tool_calls);
-		agents_list->add_item(line);
-		const int index = agents_list->get_item_count() - 1;
-		agents_list->set_item_metadata(index, child_id);
-		if (child_id == selected_subagent_id) {
+		const String line = indent + TTR("Member {v} | {v1} | {v2}{v3} | {steps}/{max_steps} steps | {tool_calls} tool calls").format(Dictionary({ { "v", i + 1 }, { "v1", _status_label(status) }, { "v2", _subagent_roles_text(item.get("roles", Array())) }, { "v3", pending_write ? TTR(" | waiting for approval") : (write_enabled ? TTR(" | controlled write") : TTR(" | read-only")) }, { "steps", steps }, { "max_steps", max_steps }, { "tool_calls", tool_calls } }));
+		agents_ui.list->add_item(line);
+		const int index = agents_ui.list->get_item_count() - 1;
+		agents_ui.list->set_item_metadata(index, child_id);
+		if (child_id == agents_ui.selected_subagent_id) {
 			selected = index;
 		}
 	}
-	agents_list->set_visible(!report_mode);
-	const int list_rows = MAX(1, agents_list->get_item_count());
+	agents_ui.list->set_visible(!report_mode);
+	const int list_rows = MAX(1, agents_ui.list->get_item_count());
 	const int list_height = MIN(kListRowMinHeight * 2, MAX(kListRowMinHeight, list_rows * kControlMd + kSpaceSm));
-	agents_list->set_custom_minimum_size(report_mode ? Size2(0, 0) : Size2(0, list_height));
-	if (agents_report != nullptr) {
-		agents_report->set_disabled(false);
-		agents_report->set_visible(true);
+	agents_ui.list->set_custom_minimum_size(report_mode ? Size2(0, 0) : Size2(0, list_height));
+	if (agents_ui.report != nullptr) {
+		agents_ui.report->set_disabled(false);
+		agents_ui.report->set_visible(true);
 	}
-	if (agents_cancel != nullptr) {
-		agents_cancel->set_visible(running > 0);
-		agents_cancel->set_disabled(running <= 0);
+	if (agents_ui.cancel != nullptr) {
+		agents_ui.cancel->set_visible(running > 0);
+		agents_ui.cancel->set_disabled(running <= 0);
 	}
 	const String history_word = (running == 0 && team_queue.is_empty()) ? TTR("History") : TTR("Tasks");
-	String status_text = vformat(TTR("Dispatched %d | running %d | queued %d | %s %d | auto-resume %s"),
-			subagent_items.size(), running, team_queue.size(), history_word, team_history.size(), auto_resume ? TTR("On") : TTR("Off"));
+	String status_text = TTR("Dispatched {v} | running {running} | queued {v2} | {history_word} {v4} | auto-resume {v5}").format(Dictionary({ { "v", agents_ui.subagent_items.size() }, { "running", running }, { "v2", team_queue.size() }, { "history_word", history_word }, { "v4", team_history.size() }, { "v5", auto_resume ? TTR("On") : TTR("Off") } }));
 	if (pending_writes > 0) {
-		status_text += vformat(TTR(" | %d writes waiting for approval"), pending_writes);
+		status_text += TTR(" | {pending_writes} writes waiting for approval").format(Dictionary({ { "pending_writes", pending_writes } }));
 	}
-	agents_status->set_text(status_text);
-	if (agents_report_pinned) {
+	agents_ui.status->set_text(status_text);
+	if (agents_ui.report_pinned) {
 		_render_team_report(p_host);
 		return;
 	}
-	if (selected < 0 && agents_list->get_item_count() > 0) {
+	if (selected < 0 && agents_ui.list->get_item_count() > 0) {
 		selected = 0;
 	}
 	if (selected >= 0) {
-		agents_list->select(selected);
+		agents_ui.list->select(selected);
 		_on_subagent_selected(selected);
 	}
 }
 
 void AgentDock::_on_subagent_selected(int p_index) {
-	if (agents_list == nullptr || agents_view == nullptr ||
-			p_index < 0 || p_index >= subagent_items.size()) {
+	if (agents_ui.list == nullptr || agents_ui.view == nullptr ||
+			p_index < 0 || p_index >= agents_ui.subagent_items.size()) {
 		return;
 	}
-	if (subagent_items[p_index].get_type() != Variant::DICTIONARY) {
+	if (agents_ui.subagent_items[p_index].get_type() != Variant::DICTIONARY) {
 		return;
 	}
-	const Dictionary item = subagent_items[p_index];
-	agents_report_pinned = false;
-	selected_subagent_id = String(item.get("child_id", ""));
+	const Dictionary item = agents_ui.subagent_items[p_index];
+	agents_ui.report_pinned = false;
+	agents_ui.selected_subagent_id = String(item.get("child_id", ""));
 	_set_agents_log_expanded(true);
 	const String status = String(item.get("status", "?"));
 	const String roles = _subagent_roles_text(item.get("roles", Array()));
@@ -1366,33 +1331,31 @@ void AgentDock::_on_subagent_selected(int p_index) {
 		result = result.substr(0, 1200) + TTR("...");
 	}
 	const String error = String(item.get("error", ""));
-	String member_id = selected_subagent_id;
+	String member_id = agents_ui.selected_subagent_id;
 	if (member_id.length() > 8) {
 		member_id = member_id.substr(0, 8);
 	}
-	agents_view->clear();
-	agents_view->add_text(vformat(TTR("Team member %s\nStatus %s | role %s | %s\nSteps %d/%d | tool calls %d | %.1f s\n\nTask\n%s\n\nResult\n%s\n"),
+	agents_ui.view->clear();
+	agents_ui.view->add_text(vformat(TTR("Team member %s\nStatus %s | role %s | %s\nSteps %d/%d | tool calls %d | %.1f s\n\nTask\n%s\n\nResult\n%s\n"),
 			member_id, _status_label(status), roles,
 			bool(item.get("write_enabled", false)) ? TTR("Controlled Write") : TTR("Read-only"),
 			steps, max_steps, tool_calls, double(elapsed_ms) / 1000.0,
 			task, result.is_empty() ? TTR("(no result yet)") : result));
 	const Dictionary pending_write = item.get("pending_write", Dictionary());
 	if (!pending_write.is_empty()) {
-		agents_view->add_text(vformat(TTR("\nWaiting for approval\nTool %s | call %s\n%s\nThe lead must run agent.team action=approve before it executes.\n"),
-				String(pending_write.get("tool", "")), String(pending_write.get("call_id", "")),
-				JSON::stringify(pending_write.get("args", Dictionary()), "  ")));
+		agents_ui.view->add_text(TTR("\nWaiting for approval\nTool {v} | call {v1}\n{v2}\nThe lead must run agent.team action=approve before it executes.\n").format(Dictionary({ { "v", String(pending_write.get("tool", "")) }, { "v1", String(pending_write.get("call_id", "")) }, { "v2", JSON::stringify(pending_write.get("args", Dictionary()), "  ") } })));
 	}
 	if (!error.is_empty()) {
-		agents_view->add_text(TTR("\nError\n") + _error_message_label(error) + "\n");
+		agents_ui.view->add_text(TTR("\nError\n") + _error_message_label(error) + "\n");
 	}
-	agents_view->scroll_to_line(0);
-	if (agents_cancel != nullptr) {
-		agents_cancel->set_disabled(status != "running");
+	agents_ui.view->scroll_to_line(0);
+	if (agents_ui.cancel != nullptr) {
+		agents_ui.cancel->set_disabled(status != "running");
 	}
 }
 
 void AgentDock::_cancel_selected_subagent() {
-	if (selected_subagent_id.is_empty()) {
+	if (agents_ui.selected_subagent_id.is_empty()) {
 		return;
 	}
 	AgentHost *host = AgentHost::get_singleton();
@@ -1400,39 +1363,39 @@ void AgentDock::_cancel_selected_subagent() {
 		return;
 	}
 	const Dictionary result = host->llm_subagent_cancel(
-			host->chat_active_id(), selected_subagent_id, TTR("Cancelled in the agent workbench"));
+			host->chat_active_id(), agents_ui.selected_subagent_id, TTR("Cancelled in the agent workbench"));
 	if (!bool(result.get("ok", false))) {
-		if (agents_status != nullptr) {
-			agents_status->set_text(vformat(TTR("Cancel failed: %s"), _error_message_label(String(result.get("message", "unknown")))));
+		if (agents_ui.status != nullptr) {
+			agents_ui.status->set_text(TTR("Cancel failed: {v}").format(Dictionary({ { "v", _error_message_label(String(result.get("message", "unknown"))) } })));
 		}
 		return;
 	}
-	last_subagents_signature = String();
+	render_ui.last_subagents_signature = String();
 	_render_subagents(host);
 }
 
 void AgentDock::_on_approval_selected(int p_index) {
-	if (approval_tray_list == nullptr || p_index < 0 || p_index >= approval_tray_list->get_item_count()) {
+	if (approval_ui.tray_list == nullptr || p_index < 0 || p_index >= approval_ui.tray_list->get_item_count()) {
 		_set_approval_tray_buttons_enabled(false);
 		return;
 	}
-	if (approval_tray_list->is_selected(p_index)) {
+	if (approval_ui.tray_list->is_selected(p_index)) {
 		_set_approval_tray_buttons_enabled(true);
 	}
 }
 
 void AgentDock::_render_approvals(AgentHost *p_host) {
-	if (approval_tray_list == nullptr || approval_tray_status == nullptr) {
+	if (approval_ui.tray_list == nullptr || approval_ui.tray_status == nullptr) {
 		return;
 	}
 	const Array pending = p_host->llm_pending_approvals();
 	const String signature = JSON::stringify(pending);
-	if (signature == last_approvals_signature) {
+	if (signature == render_ui.last_approvals_signature) {
 		return;
 	}
-	last_approvals_signature = signature;
+	render_ui.last_approvals_signature = signature;
 	const String previous = _selected_approval_chat();
-	approval_tray_list->clear();
+	approval_ui.tray_list->clear();
 	int restored = -1;
 	for (int i = 0; i < pending.size(); i++) {
 		if (pending[i].get_type() != Variant::DICTIONARY) {
@@ -1448,27 +1411,25 @@ void AgentDock::_render_approvals(AgentHost *p_host) {
 		const String args = _shorten(JSON::stringify(item.get("args", Dictionary())), 96);
 		const int timeout_ms = int(item.get("expires_in_ms", 0));
 		const String expiry = timeout_ms > 0
-				? vformat(TTR("valid for %d seconds"), MAX(1, (timeout_ms + 999) / 1000))
+				? TTR("valid for {v} seconds").format(Dictionary({ { "v", MAX(1, (timeout_ms + 999) / 1000) } }))
 				: String();
-		const int index = approval_tray_list->add_item(
+		const int index = approval_ui.tray_list->add_item(
 				vformat(String::utf8("%s · %s · %s"), _shorten(chat_title, 34), tool, args));
-		approval_tray_list->set_item_metadata(index, chat_id);
-		approval_tray_list->set_item_tooltip(index,
-				vformat(TTR("%s\nTool: %s\nArguments: %s\nCall: %s\nValid: %s; denied automatically on timeout"),
-						chat_title, tool, args, String(item.get("call_id", "")),
-						expiry.is_empty() ? TTR("Not set") : expiry));
+		approval_ui.tray_list->set_item_metadata(index, chat_id);
+		approval_ui.tray_list->set_item_tooltip(index,
+				TTR("{chat_title}\nTool: {tool}\nArguments: {args}\nCall: {v3}\nValid: {v4}; denied automatically on timeout").format(Dictionary({ { "chat_title", chat_title }, { "tool", tool }, { "args", args }, { "v3", String(item.get("call_id", "")) }, { "v4", expiry.is_empty() ? TTR("Not set") : expiry } })));
 		if (chat_id == previous) {
 			restored = index;
 		}
 	}
 	if (restored >= 0) {
-		approval_tray_list->select(restored);
+		approval_ui.tray_list->select(restored);
 		_set_approval_tray_buttons_enabled(true);
 	} else {
 		_set_approval_tray_buttons_enabled(false);
 	}
-	const int count = approval_tray_list->get_item_count();
-	approval_tray_status->set_text(count > 0
+	const int count = approval_ui.tray_list->get_item_count();
+	approval_ui.tray_status->set_text(count > 0
 			? vformat(agent_prompt("%d 个会话等待批准；允许/拒绝不会切换当前会话；超时自动拒绝。", "%d chats are waiting for approval; allow/deny does not switch chats; denied automatically on timeout."), count)
 			: TTR("No calls waiting for approval."));
 }
@@ -1481,10 +1442,10 @@ void AgentDock::_approve_selected_approval() {
 	}
 	const Dictionary out = host->llm_approve_chat(chat_id, true);
 	if (!bool(out.get("ok", false))) {
-		approval_tray_status->set_text(vformat(TTR("Approval failed: %s"), _error_message_label(String(out.get("message", "")))));
+		approval_ui.tray_status->set_text(TTR("Approval failed: {v}").format(Dictionary({ { "v", _error_message_label(String(out.get("message", ""))) } })));
 		return;
 	}
-	last_approvals_signature = String();
+	render_ui.last_approvals_signature = String();
 	_render_approvals(host);
 }
 
@@ -1496,10 +1457,10 @@ void AgentDock::_reject_selected_approval() {
 	}
 	const Dictionary out = host->llm_approve_chat(chat_id, false, TTR("User rejected this tool call in the approval inbox"));
 	if (!bool(out.get("ok", false))) {
-		approval_tray_status->set_text(vformat(TTR("Rejection failed: %s"), _error_message_label(String(out.get("message", "")))));
+		approval_ui.tray_status->set_text(TTR("Rejection failed: {v}").format(Dictionary({ { "v", _error_message_label(String(out.get("message", ""))) } })));
 		return;
 	}
-	last_approvals_signature = String();
+	render_ui.last_approvals_signature = String();
 	_render_approvals(host);
 }
 
@@ -1511,20 +1472,20 @@ void AgentDock::_open_selected_approval() {
 	}
 	const Dictionary out = host->llm_select_chat(chat_id);
 	if (!bool(out.get("ok", false))) {
-		approval_tray_status->set_text(vformat(TTR("Failed to switch chat: %s"), _error_message_label(String(out.get("message", "")))));
+		approval_ui.tray_status->set_text(TTR("Failed to switch chat: {v}").format(Dictionary({ { "v", _error_message_label(String(out.get("message", ""))) } })));
 		return;
 	}
-	last_chat_list_signature = String();
+	render_ui.last_chat_list_signature = String();
 	_render_chat(host);
 }
 
 
 void AgentDock::_toggle_context() {
-	if (context_panel == nullptr) {
+	if (game_ui.context_panel == nullptr) {
 		return;
 	}
-	const bool opening = !context_panel->is_visible();
-	context_panel->set_visible(opening);
+	const bool opening = !game_ui.context_panel->is_visible();
+	game_ui.context_panel->set_visible(opening);
 	if (opening) {
 		AgentHost *host = AgentHost::get_singleton();
 		if (host != nullptr) {
@@ -1534,13 +1495,13 @@ void AgentDock::_toggle_context() {
 }
 
 void AgentDock::_render_context(AgentHost *p_host) {
-	if (context_status == nullptr || context_view == nullptr) {
+	if (game_ui.context_status == nullptr || game_ui.context_view == nullptr) {
 		return;
 	}
 	const Dictionary context = p_host->llm_context();
-	context_view->clear();
+	game_ui.context_view->clear();
 	if (!bool(context.get("ok", false))) {
-		context_status->set_text(vformat(TTR("Context unavailable: %s"), _error_message_label(String(context.get("message", "")))));
+		game_ui.context_status->set_text(TTR("Context unavailable: {v}").format(Dictionary({ { "v", _error_message_label(String(context.get("message", ""))) } })));
 		return;
 	}
 	const int budget = int(context.get("budget_tokens", 0));
@@ -1549,64 +1510,61 @@ void AgentDock::_render_context(AgentHost *p_host) {
 	const int used_messages = int(context.get("used_messages", 0));
 	const int dropped = int(context.get("dropped_messages", 0));
 	if (used <= 0) {
-		context_status->set_text(vformat(TTR("Budget %d tokens | %d history entries | waiting for the first request"), budget, history_messages));
+		game_ui.context_status->set_text(TTR("Budget {budget} tokens | {history_messages} history entries | waiting for the first request").format(Dictionary({ { "budget", budget }, { "history_messages", history_messages } })));
 	} else {
-		context_status->set_text(vformat(TTR("Budget %d tokens | used about %d | messages %d/%d | dropped %d"),
-				budget, used, used_messages, history_messages, dropped));
+		game_ui.context_status->set_text(TTR("Budget {budget} tokens | used about {used} | messages {used_messages}/{history_messages} | dropped {dropped}").format(Dictionary({ { "budget", budget }, { "used", used }, { "used_messages", used_messages }, { "history_messages", history_messages }, { "dropped", dropped } })));
 	}
-	context_view->add_text(vformat(TTR("System prompt and project snapshot: about %d tokens\n"), int(context.get("system_tokens", 0))));
+	game_ui.context_view->add_text(TTR("System prompt and project snapshot: about {v} tokens\n").format(Dictionary({ { "v", int(context.get("system_tokens", 0)) } })));
 	const Dictionary ambient = context.get("ambient", Dictionary());
 	if (!ambient.is_empty()) {
 		const Array selected_nodes = ambient.get("selected_nodes", Array());
 		const String open_script = String(ambient.get("open_script", ""));
 		const Array recent_scenes = ambient.get("recent_scenes", Array());
 		if (!selected_nodes.is_empty() || !open_script.is_empty() || !recent_scenes.is_empty()) {
-			context_view->push_color(kInfoBluePale);
-			context_view->add_text(TTR("Editor Context\n"));
-			context_view->pop();
+			game_ui.context_view->push_color(kInfoBluePale);
+			game_ui.context_view->add_text(TTR("Editor Context\n"));
+			game_ui.context_view->pop();
 			for (int i = 0; i < selected_nodes.size(); i++) {
 				if (selected_nodes[i].get_type() != Variant::DICTIONARY) {
 					continue;
 				}
 				const Dictionary item = selected_nodes[i];
-				context_view->add_text(vformat(TTR("  | selected %s (%s)\n"),
-						String(item.get("path", "?")), String(item.get("type", "?"))));
+				game_ui.context_view->add_text(TTR("  | selected {v} ({v1})\n").format(Dictionary({ { "v", String(item.get("path", "?")) }, { "v1", String(item.get("type", "?")) } })));
 			}
 			if (int(ambient.get("selected_count", 0)) > selected_nodes.size()) {
-				context_view->add_text(vformat(TTR("  | %d more selected nodes not expanded\n"),
-						int(ambient.get("selected_count", 0)) - selected_nodes.size()));
+				game_ui.context_view->add_text(TTR("  | {v} more selected nodes not expanded\n").format(Dictionary({ { "v", int(ambient.get("selected_count", 0)) - selected_nodes.size() } })));
 			}
 			if (!open_script.is_empty()) {
-				context_view->add_text(vformat(TTR("  | current script %s\n"), open_script));
+				game_ui.context_view->add_text(TTR("  | current script {open_script}\n").format(Dictionary({ { "open_script", open_script } })));
 			}
 			if (!recent_scenes.is_empty()) {
-				context_view->add_text(vformat(TTR("  | recent scene %s\n"), String(recent_scenes[0])));
+				game_ui.context_view->add_text(TTR("  | recent scene {v}\n").format(Dictionary({ { "v", String(recent_scenes[0]) } })));
 			}
 		}
-		context_view->push_color(kInfoBluePale);
-		context_view->add_text(TTR("Project Snapshot\n"));
-		context_view->pop();
-		context_view->add_text(_shorten(JSON::stringify(ambient), 1600) + "\n");
+		game_ui.context_view->push_color(kInfoBluePale);
+		game_ui.context_view->add_text(TTR("Project Snapshot\n"));
+		game_ui.context_view->pop();
+		game_ui.context_view->add_text(_shorten(JSON::stringify(ambient), 1600) + "\n");
 	}
 	const Array reasons = context.get("reasons", Array());
 	if (!reasons.is_empty()) {
-		context_view->push_color(Color(1.0f, 0.82f, 0.45f));
-		context_view->add_text(TTR("Truncation Reasons\n"));
-		context_view->pop();
+		game_ui.context_view->push_color(Color(1.0f, 0.82f, 0.45f));
+		game_ui.context_view->add_text(TTR("Truncation Reasons\n"));
+		game_ui.context_view->pop();
 		for (int i = 0; i < reasons.size(); i++) {
 			if (reasons[i].get_type() != Variant::DICTIONARY) {
 				continue;
 			}
 			const Dictionary reason = reasons[i];
 			const String reason_kind = String(reason.get("kind", "?"));
-			context_view->add_text(vformat(String::utf8("  · %s：%s\n"),
+			game_ui.context_view->add_text(vformat(String::utf8("  · %s：%s\n"),
 					_context_reason_label(reason_kind), _context_reason_detail(reason_kind, String(reason.get("detail", "")))));
 		}
 	}
 	if (bool(context.get("system_truncated", false)) || bool(context.get("truncated", false))) {
-		context_view->push_color(Color(1.0f, 0.6f, 0.5f));
-		context_view->add_text(TTR("Some content was truncated this round; the model saw a shortened version.\n"));
-		context_view->pop();
+		game_ui.context_view->push_color(Color(1.0f, 0.6f, 0.5f));
+		game_ui.context_view->add_text(TTR("Some content was truncated this round; the model saw a shortened version.\n"));
+		game_ui.context_view->pop();
 	}
 }
 

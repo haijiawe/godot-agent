@@ -1,1 +1,0 @@
-G194_MENU|@PopupMenu@21793|true|97|(12, 0)|(305, 1020)|无衬线字体（Sans-Serif）

@@ -59,7 +59,10 @@ class ChatStore {
 	// frame) performs the deferred write.
 	mutable bool dirty = false;
 	mutable uint64_t last_save_ms = 0;
-	static constexpr uint64_t kSaveIntervalMs = 400;
+	// E1: 250 ms coalescing window (plan F-A4). One assistant step appends
+	// several messages within a frame; without this each append rewrote and
+	// backed up the whole database.
+	static constexpr uint64_t kSaveIntervalMs = 250;
 
 	bool _load_from(const String &p_path);
 	void _ensure_active();
@@ -146,6 +149,10 @@ public:
 	// Per-frame hook: performs the deferred write once the window passed.
 	void tick() const;
 	String storage_path() const { return path; }
+	// E1: process-wide counters behind _write_json_atomic. The coalescing probe
+	// reads them to prove how many full-store writes a burst actually costs.
+	static Dictionary write_stats();
+	static void reset_write_stats();
 };
 
 } // namespace agent

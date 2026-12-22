@@ -2,6 +2,7 @@
 
 #include "agent_host.h"
 #include "core/path_sandbox.h"
+#include "core/tool_args.h"
 #include "workspace/git_service.h"
 
 namespace agent {
@@ -34,7 +35,7 @@ ToolResult tool_git_checkpoint(ToolContext &p_ctx) {
 	if (!collect_paths(p_ctx, paths, path_error)) {
 		return ToolResult::failure("path_denied", "checkpoint path is outside the project sandbox", path_error);
 	}
-	const String message = p_ctx.args.get("message", "");
+	const String message = ArgsView(p_ctx.args).str("message");
 	return p_ctx.host->get_git_service().checkpoint(message, paths, p_ctx.dry_run);
 }
 
@@ -44,8 +45,9 @@ ToolResult tool_git_restore(ToolContext &p_ctx) {
 	if (!collect_paths(p_ctx, paths, path_error)) {
 		return ToolResult::failure("path_denied", "restore path is outside the project sandbox", path_error);
 	}
-	const String checkpoint_id = p_ctx.args.get("checkpoint_id", "");
-	const bool force = p_ctx.args.get("force", false);
+	const ArgsView args(p_ctx.args);
+	const String checkpoint_id = args.str("checkpoint_id");
+	const bool force = args.boolean("force");
 	return p_ctx.host->get_git_service().restore(checkpoint_id, paths, p_ctx.dry_run, force);
 }
 
@@ -59,7 +61,7 @@ ToolResult tool_git_diff(ToolContext &p_ctx) {
 	if (!collect_paths(p_ctx, paths, path_error)) {
 		return ToolResult::failure("path_denied", "diff path is outside the project sandbox", path_error);
 	}
-	return p_ctx.host->get_git_service().diff(paths, p_ctx.args.get("stat", false));
+	return p_ctx.host->get_git_service().diff(paths, ArgsView(p_ctx.args).boolean("stat"));
 }
 
 ToolResult tool_git_log(ToolContext &p_ctx) {
@@ -73,7 +75,7 @@ ToolResult tool_git_commit(ToolContext &p_ctx) {
 	if (!collect_paths(p_ctx, paths, path_error)) {
 		return ToolResult::failure("path_denied", "commit path is outside the project sandbox", path_error);
 	}
-	const String message = p_ctx.args.get("message", "");
+	const String message = ArgsView(p_ctx.args).str("message");
 	return p_ctx.host->get_git_service().commit(message, paths, p_ctx.dry_run, p_ctx.confirmed);
 }
 

@@ -101,6 +101,10 @@ private:
 
 	Thread thread;
 	std::atomic<bool> cancel_requested{ false };
+	// A6: bumped by the worker whenever a poll produced progress (phase change or
+	// bytes received). _run() reads it to back the poll sleep off 1 → 16 ms while
+	// the stream is quiet, so an idle connection costs almost no CPU.
+	std::atomic<uint64_t> progress_seq{ 0 };
 	mutable std::recursive_mutex state_mutex;
 
 	Phase phase = PHASE_IDLE;

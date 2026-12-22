@@ -1,2 +1,0 @@
-G72_LOG=C:\Users\MSUser\AppData\Local\Temp\g72-approval-myiapjii\g72.log
-G72_RESULT=PASS

@@ -98,10 +98,10 @@ using namespace ui_detail;
 
 
 String AgentDock::_selected_provider_id() const {
-	if (provider_select == nullptr || provider_select->get_selected() < 0) {
+	if (provider_ui.select == nullptr || provider_ui.select->get_selected() < 0) {
 		return String();
 	}
-	return String(provider_select->get_item_metadata(provider_select->get_selected()));
+	return String(provider_ui.select->get_item_metadata(provider_ui.select->get_selected()));
 }
 
 String AgentDock::_selected_provider_style() const {
@@ -109,17 +109,17 @@ String AgentDock::_selected_provider_style() const {
 	if (provider != nullptr) {
 		return provider->api_style;
 	}
-	if (provider_api_style_select != nullptr && provider_api_style_select->get_selected() == 1) {
+	if (provider_ui.api_style_select != nullptr && provider_ui.api_style_select->get_selected() == 1) {
 		return String("anthropic");
 	}
 	return String("openai");
 }
 
 String AgentDock::_provider_base_url() const {
-	if (provider_endpoint_edit == nullptr) {
+	if (provider_ui.endpoint_edit == nullptr) {
 		return String();
 	}
-	String base = provider_endpoint_edit->get_text().strip_edges();
+	String base = provider_ui.endpoint_edit->get_text().strip_edges();
 	if (base.is_empty()) {
 		const LlmProviderInfo *provider = find_llm_provider(_selected_provider_id());
 		if (provider != nullptr) {
@@ -130,41 +130,41 @@ String AgentDock::_provider_base_url() const {
 }
 
 void AgentDock::_on_provider_changed(int p_index) {
-	if (syncing_provider_ui || p_index < 0 || provider_select == nullptr) {
+	if (provider_ui.syncing_provider_ui || p_index < 0 || provider_ui.select == nullptr) {
 		return;
 	}
-	const String provider_id = String(provider_select->get_item_metadata(p_index));
+	const String provider_id = String(provider_ui.select->get_item_metadata(p_index));
 	const LlmProviderInfo *provider = find_llm_provider(provider_id);
 	const bool custom = provider == nullptr || provider_id == "custom";
-	provider_key_edit->set_text(String());
-	if (provider_id != saved_provider_id) {
-		saved_key_set = false;
+	provider_ui.key_edit->set_text(String());
+	if (provider_id != provider_ui.saved_provider_id) {
+		provider_ui.saved_key_set = false;
 	}
-	saved_provider_id = provider_id;
+	provider_ui.saved_provider_id = provider_id;
 	if (custom) {
-		provider_api_style_select->set_disabled(false);
-		provider_api_style_select->select(0);
-		provider_endpoint_edit->set_text(String());
-		provider_key_required_check->set_visible(true);
-		provider_key_required_check->set_pressed(false);
-		provider_env_hint->set_text(TTR("The key is stored only on this machine; local services can enable the option below."));
+		provider_ui.api_style_select->set_disabled(false);
+		provider_ui.api_style_select->select(0);
+		provider_ui.endpoint_edit->set_text(String());
+		provider_ui.key_required_check->set_visible(true);
+		provider_ui.key_required_check->set_pressed(false);
+		provider_ui.env_hint->set_text(TTR("The key is stored only on this machine; local services can enable the option below."));
 	} else {
-		provider_api_style_select->set_disabled(true);
-		provider_api_style_select->select(provider->api_style == "anthropic" ? 1 : 0);
-		provider_endpoint_edit->set_text(llm_endpoint_base(provider->endpoint));
-		provider_key_required_check->set_visible(false);
-		provider_env_hint->set_text(provider->key_env.is_empty()
+		provider_ui.api_style_select->set_disabled(true);
+		provider_ui.api_style_select->select(provider->api_style == "anthropic" ? 1 : 0);
+		provider_ui.endpoint_edit->set_text(llm_endpoint_base(provider->endpoint));
+		provider_ui.key_required_check->set_visible(false);
+		provider_ui.env_hint->set_text(provider->key_env.is_empty()
 				? TTR("Local service; no API key needed.")
-				: vformat(TTR("You can also provide it with the environment variable %s."), provider->key_env));
+				: TTR("You can also provide it with the environment variable {v}.").format(Dictionary({ { "v", provider->key_env } })));
 	}
 	if (provider != nullptr) {
-		provider_key_edit->set_placeholder(provider->key_env.is_empty()
+		provider_ui.key_edit->set_placeholder(provider->key_env.is_empty()
 				? TTR("Local service does not need a key")
-				: vformat(TTR("Leave empty to use the environment variable %s"), provider->key_env));
+				: TTR("Leave empty to use the environment variable {v}").format(Dictionary({ { "v", provider->key_env } })));
 	} else {
-		provider_key_edit->set_placeholder(TTR("Paste the API key; local services can enable the option below"));
+		provider_ui.key_edit->set_placeholder(TTR("Paste the API key; local services can enable the option below"));
 	}
-	provider_model_list->clear();
+	provider_ui.model_list->clear();
 	_load_provider_models(provider_id, String());
 	_update_provider_endpoint_hint();
 	_update_provider_key_status();
@@ -175,7 +175,7 @@ void AgentDock::_on_provider_key_changed(const String &p_text) {
 }
 
 void AgentDock::_on_provider_key_required_toggled(bool p_pressed) {
-	provider_key_edit->set_editable(!p_pressed);
+	provider_ui.key_edit->set_editable(!p_pressed);
 	_update_provider_key_status();
 }
 
@@ -189,18 +189,18 @@ void AgentDock::_on_provider_style_changed(int p_index) {
 }
 
 void AgentDock::_on_provider_model_selected(int p_index) {
-	if (provider_model_status == nullptr || provider_model_list == nullptr || p_index < 0) {
+	if (provider_ui.model_status == nullptr || provider_ui.model_list == nullptr || p_index < 0) {
 		return;
 	}
-	const String model = provider_model_list->get_item_text(p_index);
-	if (provider_new_model_edit != nullptr) {
-		provider_new_model_edit->set_text(model);
+	const String model = provider_ui.model_list->get_item_text(p_index);
+	if (provider_ui.new_model_edit != nullptr) {
+		provider_ui.new_model_edit->set_text(model);
 	}
-	provider_model_status->set_text(vformat(TTR("Current model: %s"), model));
-	if (default_model_label != nullptr) {
-		default_model_label->set_text(model);
+	provider_ui.model_status->set_text(TTR("Current model: {v}").format(Dictionary({ { "v", model } })));
+	if (provider_ui.default_model_label != nullptr) {
+		provider_ui.default_model_label->set_text(model);
 	}
-	provider_model_list->select(p_index);
+	provider_ui.model_list->select(p_index);
 	_rebuild_provider_model_rows(model);
 }
 
@@ -237,81 +237,81 @@ void AgentDock::_sync_provider_ui(const Dictionary &p_described) {
 	if (custom) {
 		provider_id = "custom";
 	}
-	saved_key_set = api_key_set;
-	saved_provider_id = provider_id;
+	provider_ui.saved_key_set = api_key_set;
+	provider_ui.saved_provider_id = provider_id;
 
-	syncing_provider_ui = true;
-	int provider_index = provider_select->get_item_count() - 1;
-	for (int i = 0; i < provider_select->get_item_count(); i++) {
-		if (String(provider_select->get_item_metadata(i)) == provider_id) {
+	provider_ui.syncing_provider_ui = true;
+	int provider_index = provider_ui.select->get_item_count() - 1;
+	for (int i = 0; i < provider_ui.select->get_item_count(); i++) {
+		if (String(provider_ui.select->get_item_metadata(i)) == provider_id) {
 			provider_index = i;
 			break;
 		}
 	}
-	provider_select->select(provider_index);
-	provider_key_edit->set_text(String());
+	provider_ui.select->select(provider_index);
+	provider_ui.key_edit->set_text(String());
 
 	const String base = llm_endpoint_base(endpoint).is_empty() && provider != nullptr
 			? llm_endpoint_base(provider->endpoint)
 			: llm_endpoint_base(endpoint);
-	provider_endpoint_edit->set_text(base);
+	provider_ui.endpoint_edit->set_text(base);
 
 	if (custom) {
 		const String style = String(p_described.get("api_style", "openai"));
-		provider_api_style_select->set_disabled(false);
-		provider_api_style_select->select(style == "anthropic" ? 1 : 0);
-		provider_key_required_check->set_visible(true);
-		provider_key_required_check->set_pressed(!bool(p_described.get("api_key_required", true)));
-		provider_key_edit->set_editable(bool(p_described.get("api_key_required", true)));
-		provider_key_edit->set_placeholder(TTR("Paste the API key; local services can enable the option below"));
-		provider_env_hint->set_text(TTR("The key is stored only on this machine; local services can enable the option below."));
+		provider_ui.api_style_select->set_disabled(false);
+		provider_ui.api_style_select->select(style == "anthropic" ? 1 : 0);
+		provider_ui.key_required_check->set_visible(true);
+		provider_ui.key_required_check->set_pressed(!bool(p_described.get("api_key_required", true)));
+		provider_ui.key_edit->set_editable(bool(p_described.get("api_key_required", true)));
+		provider_ui.key_edit->set_placeholder(TTR("Paste the API key; local services can enable the option below"));
+		provider_ui.env_hint->set_text(TTR("The key is stored only on this machine; local services can enable the option below."));
 	} else {
-		provider_api_style_select->set_disabled(true);
-		provider_api_style_select->select(provider->api_style == "anthropic" ? 1 : 0);
-		provider_key_required_check->set_visible(false);
-		provider_key_required_check->set_pressed(false);
-		provider_key_edit->set_editable(true);
-		provider_key_edit->set_placeholder(provider->key_env.is_empty()
+		provider_ui.api_style_select->set_disabled(true);
+		provider_ui.api_style_select->select(provider->api_style == "anthropic" ? 1 : 0);
+		provider_ui.key_required_check->set_visible(false);
+		provider_ui.key_required_check->set_pressed(false);
+		provider_ui.key_edit->set_editable(true);
+		provider_ui.key_edit->set_placeholder(provider->key_env.is_empty()
 				? TTR("Local service does not need a key")
-				: vformat(TTR("Leave empty to use the environment variable %s"), provider->key_env));
-		provider_env_hint->set_text(provider->key_env.is_empty()
+				: TTR("Leave empty to use the environment variable {v}").format(Dictionary({ { "v", provider->key_env } })));
+		provider_ui.env_hint->set_text(provider->key_env.is_empty()
 				? TTR("Local service; no API key needed.")
-				: vformat(TTR("You can also provide it with the environment variable %s."), provider->key_env));
+				: TTR("You can also provide it with the environment variable {v}.").format(Dictionary({ { "v", provider->key_env } })));
 	}
 
-	if (fallback_edit != nullptr) {
-		fallback_edit->set_text(String(p_described.get("fallback_model", "")));
+	if (provider_ui.fallback_edit != nullptr) {
+		provider_ui.fallback_edit->set_text(String(p_described.get("fallback_model", "")));
 	}
 	const String retry_policy = String(p_described.get("retry_policy", "default"));
 	if (retry_policy == "never") {
-		retry_policy_select->select(2);
+		flow_ui.retry_policy_select->select(2);
 	} else if (retry_policy == "always") {
-		retry_policy_select->select(1);
+		flow_ui.retry_policy_select->select(1);
 	} else {
-		retry_policy_select->select(0);
+		flow_ui.retry_policy_select->select(0);
 	}
-	const bool advanced = (fallback_edit != nullptr && !fallback_edit->get_text().strip_edges().is_empty()) ||
+	const bool advanced = (provider_ui.fallback_edit != nullptr && !provider_ui.fallback_edit->get_text().strip_edges().is_empty()) ||
 			retry_policy != "default";
-	provider_advanced_toggle->set_pressed(advanced);
-	provider_advanced_box->set_visible(advanced);
+	provider_ui.advanced_toggle->set_pressed(advanced);
+	provider_ui.advanced_box->set_visible(advanced);
 	_load_provider_models(provider_id, model);
-	if (default_model_label != nullptr) {
-		default_model_label->set_text(model.is_empty() ? TTR("Not configured") : model);
-		default_model_label->set_tooltip_text(model.is_empty()
+	if (provider_ui.default_model_label != nullptr) {
+		provider_ui.default_model_label->set_text(model.is_empty() ? TTR("Not configured") : model);
+		provider_ui.default_model_label->set_tooltip_text(model.is_empty()
 				? TTR("No default model yet; open Manage Models to choose or enter an id")
-				: vformat(TTR("Default model: %s\nChats can switch models per conversation"), model));
+				: TTR("Default model: {model}\nChats can switch models per conversation").format(Dictionary({ { "model", model } })));
 	}
 	_update_provider_endpoint_hint();
 	_update_provider_key_status();
-	syncing_provider_ui = false;
+	provider_ui.syncing_provider_ui = false;
 }
 
 void AgentDock::_load_provider_models(const String &p_provider_id, const String &p_selected_model) {
-	if (provider_model_list == nullptr) {
+	if (provider_ui.model_list == nullptr) {
 		return;
 	}
 	const LlmProviderInfo *provider = find_llm_provider(p_provider_id);
-	provider_model_list->clear();
+	provider_ui.model_list->clear();
 	Array seen;
 	auto add_model = [&](const String &p_model) {
 		const String model = p_model.strip_edges();
@@ -319,12 +319,12 @@ void AgentDock::_load_provider_models(const String &p_provider_id, const String 
 			return;
 		}
 		seen.push_back(model);
-		const int index = provider_model_list->add_item(model);
-		provider_model_list->set_item_tooltip(index, model);
+		const int index = provider_ui.model_list->add_item(model);
+		provider_ui.model_list->set_item_tooltip(index, model);
 	};
 	Array base_models;
-	if (provider_fetched_models.has(p_provider_id) && provider_fetched_models[p_provider_id].get_type() == Variant::ARRAY) {
-		base_models = provider_fetched_models[p_provider_id];
+	if (provider_ui.fetched_models.has(p_provider_id) && provider_ui.fetched_models[p_provider_id].get_type() == Variant::ARRAY) {
+		base_models = provider_ui.fetched_models[p_provider_id];
 	} else if (provider != nullptr) {
 		for (int i = 0; i < provider->models.size(); i++) {
 			base_models.push_back(provider->models[i]);
@@ -333,8 +333,8 @@ void AgentDock::_load_provider_models(const String &p_provider_id, const String 
 	for (int i = 0; i < base_models.size(); i++) {
 		add_model(String(base_models[i]));
 	}
-	if (provider_model_lists.has(p_provider_id) && provider_model_lists[p_provider_id].get_type() == Variant::ARRAY) {
-		const Array saved = provider_model_lists[p_provider_id];
+	if (provider_ui.model_lists.has(p_provider_id) && provider_ui.model_lists[p_provider_id].get_type() == Variant::ARRAY) {
+		const Array saved = provider_ui.model_lists[p_provider_id];
 		for (int i = 0; i < saved.size(); i++) {
 			add_model(String(saved[i]));
 		}
@@ -347,28 +347,28 @@ void AgentDock::_load_provider_models(const String &p_provider_id, const String 
 	}
 
 	int selected_index = -1;
-	for (int i = 0; i < provider_model_list->get_item_count(); i++) {
-		if (provider_model_list->get_item_text(i) == selected) {
+	for (int i = 0; i < provider_ui.model_list->get_item_count(); i++) {
+		if (provider_ui.model_list->get_item_text(i) == selected) {
 			selected_index = i;
 			break;
 		}
 	}
 	if (selected_index >= 0) {
-		provider_model_list->select(selected_index);
-		if (provider_new_model_edit != nullptr) {
-			provider_new_model_edit->set_text(selected);
+		provider_ui.model_list->select(selected_index);
+		if (provider_ui.new_model_edit != nullptr) {
+			provider_ui.new_model_edit->set_text(selected);
 		}
-		if (provider_model_status != nullptr) {
-			provider_model_status->set_text(vformat(TTR("Current model: %s"), selected));
+		if (provider_ui.model_status != nullptr) {
+			provider_ui.model_status->set_text(TTR("Current model: {v}").format(Dictionary({ { "v", selected } })));
 		}
 	} else {
-		provider_model_list->deselect_all();
-		if (provider_new_model_edit != nullptr) {
-			provider_new_model_edit->set_text(String());
+		provider_ui.model_list->deselect_all();
+		if (provider_ui.new_model_edit != nullptr) {
+			provider_ui.new_model_edit->set_text(String());
 		}
-		if (provider_model_status != nullptr) {
-			provider_model_status->set_text(provider != nullptr
-					? vformat(TTR("Default model: %s; you can also enter an id outside the catalog."), provider->default_model)
+		if (provider_ui.model_status != nullptr) {
+			provider_ui.model_status->set_text(provider != nullptr
+					? TTR("Default model: {v}; you can also enter an id outside the catalog.").format(Dictionary({ { "v", provider->default_model } }))
 					: TTR("Custom endpoint: enter a model id directly, or fetch models first."));
 		}
 	}
@@ -376,57 +376,57 @@ void AgentDock::_load_provider_models(const String &p_provider_id, const String 
 }
 
 void AgentDock::_rebuild_provider_model_rows(const String &p_selected) {
-	if (provider_model_rows_box == nullptr || provider_model_list == nullptr) {
+	if (provider_ui.model_rows_box == nullptr || provider_ui.model_list == nullptr) {
 		return;
 	}
-	while (provider_model_rows_box->get_child_count() > 0) {
-		Node *child = provider_model_rows_box->get_child(0);
-		provider_model_rows_box->remove_child(child);
+	while (provider_ui.model_rows_box->get_child_count() > 0) {
+		Node *child = provider_ui.model_rows_box->get_child(0);
+		provider_ui.model_rows_box->remove_child(child);
 		child->queue_free();
 	}
 	int visible_rows = 0;
-	for (int i = 0; i < provider_model_list->get_item_count(); i++) {
-		const String model = provider_model_list->get_item_text(i);
-		if (!provider_model_filter.is_empty() && model.to_lower().find(provider_model_filter) < 0) {
+	for (int i = 0; i < provider_ui.model_list->get_item_count(); i++) {
+		const String model = provider_ui.model_list->get_item_text(i);
+		if (!provider_ui.model_filter.is_empty() && model.to_lower().find(provider_ui.model_filter) < 0) {
 			continue;
 		}
 		const bool selected = model == p_selected;
 		Button *row = _make_agent_menu_model_row(model, selected);
 		row->set_name("LLMModelRow" + itos(i));
 		row->connect("pressed", callable_mp(this, &AgentDock::_on_provider_model_selected).bind(i));
-		provider_model_rows_box->add_child(row);
+		provider_ui.model_rows_box->add_child(row);
 		visible_rows++;
 	}
-	if (visible_rows == 0 && provider_model_list->get_item_count() > 0) {
+	if (visible_rows == 0 && provider_ui.model_list->get_item_count() > 0) {
 		Label *empty = memnew(Label);
 		empty->set_name("LLMModelEmpty");
 		empty->set_text(TTR("No models match your search."));
 		empty->set_horizontal_alignment(HORIZONTAL_ALIGNMENT_CENTER);
 		empty->set_theme_type_variation(ui_theme_variants::role_font_variation(true, 12));
 		empty->add_theme_color_override("font_color", kAgentMuted);
-		provider_model_rows_box->add_child(empty);
+		provider_ui.model_rows_box->add_child(empty);
 	}
 }
 
 void AgentDock::_on_provider_model_filter_changed(const String &p_text) {
-	provider_model_filter = p_text.strip_edges().to_lower();
+	provider_ui.model_filter = p_text.strip_edges().to_lower();
 	String selected;
-	if (provider_model_list != nullptr && provider_model_list->is_anything_selected()) {
-		const PackedInt32Array selected_items = provider_model_list->get_selected_items();
+	if (provider_ui.model_list != nullptr && provider_ui.model_list->is_anything_selected()) {
+		const PackedInt32Array selected_items = provider_ui.model_list->get_selected_items();
 		if (!selected_items.is_empty()) {
-			selected = provider_model_list->get_item_text(selected_items[0]);
+			selected = provider_ui.model_list->get_item_text(selected_items[0]);
 		}
 	}
 	_rebuild_provider_model_rows(selected);
 }
 
 void AgentDock::_rebuild_profile_rows() {
-	if (profiles_rows_box == nullptr) {
+	if (provider_ui.profiles_rows_box == nullptr) {
 		return;
 	}
-	while (profiles_rows_box->get_child_count() > 0) {
-		Node *child = profiles_rows_box->get_child(0);
-		profiles_rows_box->remove_child(child);
+	while (provider_ui.profiles_rows_box->get_child_count() > 0) {
+		Node *child = provider_ui.profiles_rows_box->get_child(0);
+		provider_ui.profiles_rows_box->remove_child(child);
 		child->queue_free();
 	}
 	AgentHost *host = AgentHost::get_singleton();
@@ -441,7 +441,7 @@ void AgentDock::_rebuild_profile_rows() {
 		empty->set_name(kLLMProfilesEmpty);
 		empty->set_text(TTR("No providers saved yet; add one below or keep using the form underneath."));
 		empty->set_theme_type_variation(ui_theme_variants::role_font_variation(true, 12));
-		profiles_rows_box->add_child(empty);
+		provider_ui.profiles_rows_box->add_child(empty);
 		return;
 	}
 	for (int i = 0; i < routes.size(); i++) {
@@ -474,38 +474,38 @@ void AgentDock::_rebuild_profile_rows() {
 			row->add_theme_color_override("font_color", kWarnAmberLight);
 		}
 		row->connect("pressed", callable_mp(this, &AgentDock::_on_profile_row_pressed).bind(route_id));
-		profiles_rows_box->add_child(row);
+		provider_ui.profiles_rows_box->add_child(row);
 	}
 }
 
 void AgentDock::_fill_profile_form(const String &p_route) {
-	profile_editing_route = p_route;
+	profile_ui.editing_route = p_route;
 	AgentHost *host = AgentHost::get_singleton();
 	if (host == nullptr) {
 		return;
 	}
 	if (p_route.is_empty()) {
-		if (profile_route_edit != nullptr) {
-			profile_route_edit->set_text(String());
-			profile_route_edit->set_editable(true);
+		if (profile_ui.route_edit != nullptr) {
+			profile_ui.route_edit->set_text(String());
+			profile_ui.route_edit->set_editable(true);
 		}
-		if (profile_name_edit != nullptr) {
-			profile_name_edit->set_text(String());
+		if (profile_ui.name_edit != nullptr) {
+			profile_ui.name_edit->set_text(String());
 		}
-		if (profile_endpoint_edit != nullptr) {
-			profile_endpoint_edit->set_text(String());
+		if (profile_ui.endpoint_edit != nullptr) {
+			profile_ui.endpoint_edit->set_text(String());
 		}
-		if (profile_style_select != nullptr) {
-			profile_style_select->select(0);
+		if (profile_ui.style_select != nullptr) {
+			profile_ui.style_select->select(0);
 		}
-		if (profile_key_edit != nullptr) {
-			profile_key_edit->set_text(String());
+		if (profile_ui.key_edit != nullptr) {
+			profile_ui.key_edit->set_text(String());
 		}
-		if (profile_model_edit != nullptr) {
-			profile_model_edit->set_text(String());
+		if (profile_ui.model_edit != nullptr) {
+			profile_ui.model_edit->set_text(String());
 		}
-		if (profile_delete_button != nullptr) {
-			profile_delete_button->set_visible(false);
+		if (profile_ui.delete_button != nullptr) {
+			profile_ui.delete_button->set_visible(false);
 		}
 		return;
 	}
@@ -513,32 +513,32 @@ void AgentDock::_fill_profile_form(const String &p_route) {
 	if (!bool(status.get("ok", false))) {
 		return;
 	}
-	if (profile_route_edit != nullptr) {
-		profile_route_edit->set_text(p_route);
+	if (profile_ui.route_edit != nullptr) {
+		profile_ui.route_edit->set_text(p_route);
 		// Route is the identity of a saved profile; renaming it would fork the
 		// conversation pins that point at it, so it stays read-only once saved.
-		profile_route_edit->set_editable(false);
+		profile_ui.route_edit->set_editable(false);
 	}
-	if (profile_name_edit != nullptr) {
-		profile_name_edit->set_text(String(status.get("display_name", p_route)));
+	if (profile_ui.name_edit != nullptr) {
+		profile_ui.name_edit->set_text(String(status.get("display_name", p_route)));
 	}
-	if (profile_endpoint_edit != nullptr) {
-		profile_endpoint_edit->set_text(String(status.get("endpoint", String())));
+	if (profile_ui.endpoint_edit != nullptr) {
+		profile_ui.endpoint_edit->set_text(String(status.get("endpoint", String())));
 	}
-	if (profile_style_select != nullptr) {
-		profile_style_select->select(String(status.get("api_style", "openai")) == "anthropic" ? 1 : 0);
+	if (profile_ui.style_select != nullptr) {
+		profile_ui.style_select->select(String(status.get("api_style", "openai")) == "anthropic" ? 1 : 0);
 	}
-	if (profile_key_edit != nullptr) {
-		profile_key_edit->set_text(String());
-		profile_key_edit->set_placeholder(bool(status.get("has_key", false))
+	if (profile_ui.key_edit != nullptr) {
+		profile_ui.key_edit->set_text(String());
+		profile_ui.key_edit->set_placeholder(bool(status.get("has_key", false))
 				? TTR("Key already saved; leave empty to keep it")
 				: TTR("API key"));
 	}
-	if (profile_model_edit != nullptr) {
-		profile_model_edit->set_text(String(status.get("model", String())));
+	if (profile_ui.model_edit != nullptr) {
+		profile_ui.model_edit->set_text(String(status.get("model", String())));
 	}
-	if (profile_delete_button != nullptr) {
-		profile_delete_button->set_visible(true);
+	if (profile_ui.delete_button != nullptr) {
+		profile_ui.delete_button->set_visible(true);
 	}
 }
 
@@ -548,13 +548,13 @@ void AgentDock::_on_profile_row_pressed(const String &p_route) {
 		return;
 	}
 	const Dictionary applied = host->llm_set_active_route(p_route);
-	if (profile_status_label != nullptr) {
-		profile_status_label->set_text(bool(applied.get("ok", false))
-				? vformat(TTR("Current provider: %s"), p_route)
+	if (profile_ui.status_label != nullptr) {
+		profile_ui.status_label->set_text(bool(applied.get("ok", false))
+				? TTR("Current provider: {route}").format(Dictionary({ { "route", p_route } }))
 				: String(applied.get("message", TTR("Could not switch provider"))));
 	}
-	if (profile_form != nullptr) {
-		profile_form->set_visible(true);
+	if (profile_ui.form != nullptr) {
+		profile_ui.form->set_visible(true);
 	}
 	_fill_profile_form(p_route);
 	_rebuild_profile_rows();
@@ -562,154 +562,151 @@ void AgentDock::_on_profile_row_pressed(const String &p_route) {
 }
 
 void AgentDock::_on_profile_new_pressed() {
-	profile_editing_route = String();
+	profile_ui.editing_route = String();
 	_fill_profile_form(String());
-	if (profile_form != nullptr) {
-		profile_form->set_visible(true);
+	if (profile_ui.form != nullptr) {
+		profile_ui.form->set_visible(true);
 	}
-	if (profile_status_label != nullptr) {
-		profile_status_label->set_text(TTR("Fill in the route and endpoint, then save."));
+	if (profile_ui.status_label != nullptr) {
+		profile_ui.status_label->set_text(TTR("Fill in the route and endpoint, then save."));
 	}
-	if (profile_route_edit != nullptr) {
-		profile_route_edit->grab_focus();
+	if (profile_ui.route_edit != nullptr) {
+		profile_ui.route_edit->grab_focus();
 	}
 }
 
 void AgentDock::_on_profile_save_pressed() {
 	AgentHost *host = AgentHost::get_singleton();
-	if (host == nullptr || profile_status_label == nullptr) {
+	if (host == nullptr || profile_ui.status_label == nullptr) {
 		return;
 	}
 	Dictionary profile;
-	profile["route"] = profile_route_edit != nullptr ? profile_route_edit->get_text().strip_edges().to_lower() : profile_editing_route;
-	profile["display_name"] = profile_name_edit != nullptr ? profile_name_edit->get_text().strip_edges() : String();
-	profile["endpoint"] = profile_endpoint_edit != nullptr ? profile_endpoint_edit->get_text().strip_edges() : String();
-	profile["api_style"] = profile_style_select != nullptr && profile_style_select->get_selected() == 1 ? String("anthropic") : String("openai");
-	if (profile_key_edit != nullptr && !profile_key_edit->get_text().strip_edges().is_empty()) {
-		profile["api_key"] = profile_key_edit->get_text().strip_edges();
+	profile["route"] = profile_ui.route_edit != nullptr ? profile_ui.route_edit->get_text().strip_edges().to_lower() : profile_ui.editing_route;
+	profile["display_name"] = profile_ui.name_edit != nullptr ? profile_ui.name_edit->get_text().strip_edges() : String();
+	profile["endpoint"] = profile_ui.endpoint_edit != nullptr ? profile_ui.endpoint_edit->get_text().strip_edges() : String();
+	profile["api_style"] = profile_ui.style_select != nullptr && profile_ui.style_select->get_selected() == 1 ? String("anthropic") : String("openai");
+	if (profile_ui.key_edit != nullptr && !profile_ui.key_edit->get_text().strip_edges().is_empty()) {
+		profile["api_key"] = profile_ui.key_edit->get_text().strip_edges();
 	}
-	profile["model"] = profile_model_edit != nullptr ? profile_model_edit->get_text().strip_edges() : String();
+	profile["model"] = profile_ui.model_edit != nullptr ? profile_ui.model_edit->get_text().strip_edges() : String();
 	profile["activate"] = true;
 	const Dictionary saved = host->llm_upsert_provider(profile);
 	if (!bool(saved.get("ok", false))) {
-		profile_status_label->set_text(String(saved.get("message", TTR("Could not save this provider."))));
+		profile_ui.status_label->set_text(String(saved.get("message", TTR("Could not save this provider."))));
 		return;
 	}
 	const String route = String(saved.get("route", profile["route"]));
-	profile_editing_route = route;
-	profile_status_label->set_text(bool(saved.get("routable", false))
-			? vformat(TTR("Saved %s"), route)
-			: vformat(TTR("Saved %s, but it cannot route yet: %s"), route, String(saved.get("reason", ""))));
+	profile_ui.editing_route = route;
+	profile_ui.status_label->set_text(bool(saved.get("routable", false))
+			? TTR("Saved {route}").format(Dictionary({ { "route", route } }))
+			: TTR("Saved {route}, but it cannot route yet: {v1}").format(Dictionary({ { "route", route }, { "v1", String(saved.get("reason", "")) } })));
 	_fill_profile_form(route);
 	_rebuild_profile_rows();
-	provider_model_lists = _load_provider_model_lists();
+	provider_ui.model_lists = _load_provider_model_lists();
 	_sync_provider_ui(host->llm_describe());
 }
 
 void AgentDock::_on_profile_delete_pressed() {
 	AgentHost *host = AgentHost::get_singleton();
-	if (host == nullptr || profile_status_label == nullptr) {
+	if (host == nullptr || profile_ui.status_label == nullptr) {
 		return;
 	}
-	if (profile_editing_route.is_empty()) {
-		profile_status_label->set_text(TTR("Select a saved provider first."));
+	if (profile_ui.editing_route.is_empty()) {
+		profile_ui.status_label->set_text(TTR("Select a saved provider first."));
 		return;
 	}
-	const Dictionary removed = host->llm_delete_provider(profile_editing_route);
-	profile_status_label->set_text(bool(removed.get("ok", false))
-			? vformat(TTR("Deleted %s"), profile_editing_route)
+	const Dictionary removed = host->llm_delete_provider(profile_ui.editing_route);
+	profile_ui.status_label->set_text(bool(removed.get("ok", false))
+			? TTR("Deleted {profile_editing_route}").format(Dictionary({ { "profile_editing_route", profile_ui.editing_route } }))
 			: String(removed.get("message", TTR("Could not delete this provider"))));
-	profile_editing_route = String();
+	profile_ui.editing_route = String();
 	_fill_profile_form(String());
-	if (profile_form != nullptr) {
-		profile_form->set_visible(false);
+	if (profile_ui.form != nullptr) {
+		profile_ui.form->set_visible(false);
 	}
 	_rebuild_profile_rows();
-	provider_model_lists = _load_provider_model_lists();
+	provider_ui.model_lists = _load_provider_model_lists();
 	_sync_provider_ui(host->llm_describe());
 }
 
 void AgentDock::_update_provider_endpoint_hint() {
-	if (provider_endpoint_hint == nullptr) {
+	if (provider_ui.endpoint_hint == nullptr) {
 		return;
 	}
 	const String base = _provider_base_url();
 	if (base.is_empty()) {
-		provider_endpoint_hint->set_text(TTR("After you enter a base URL, the actual chat and model catalog URLs appear here."));
+		provider_ui.endpoint_hint->set_text(TTR("After you enter a base URL, the actual chat and model catalog URLs appear here."));
 		return;
 	}
 	const String style = _selected_provider_style();
-	provider_endpoint_hint->set_text(vformat(
-			TTR("Chat request: %s\nModel catalog: %s"),
-			llm_chat_endpoint(base, style), llm_models_endpoint(base)));
+	provider_ui.endpoint_hint->set_text(TTR("Chat request: {v}\nModel catalog: {v1}").format(Dictionary({ { "v", llm_chat_endpoint(base, style) }, { "v1", llm_models_endpoint(base) } })));
 }
 
 void AgentDock::_update_provider_key_status() {
-	if (provider_key_status == nullptr || provider_key_edit == nullptr) {
+	if (provider_ui.key_status == nullptr || provider_ui.key_edit == nullptr) {
 		return;
 	}
 	const LlmProviderInfo *provider = find_llm_provider(_selected_provider_id());
 	if (provider == nullptr) {
-		if (provider_key_required_check != nullptr && provider_key_required_check->is_pressed()) {
-			provider_key_status->set_text(TTR("Marked as not requiring an API key."));
-			provider_key_status->set_modulate(kOkGreenAlt);
+		if (provider_ui.key_required_check != nullptr && provider_ui.key_required_check->is_pressed()) {
+			provider_ui.key_status->set_text(TTR("Marked as not requiring an API key."));
+			provider_ui.key_status->set_modulate(kOkGreenAlt);
 			return;
 		}
-		const String typed = provider_key_edit->get_text().strip_edges();
+		const String typed = provider_ui.key_edit->get_text().strip_edges();
 		if (!typed.is_empty()) {
-			provider_key_status->set_text(TTR("The API key entered here will be used."));
-			provider_key_status->set_modulate(kOkGreenAlt);
+			provider_ui.key_status->set_text(TTR("The API key entered here will be used."));
+			provider_ui.key_status->set_modulate(kOkGreenAlt);
 			return;
 		}
-		if (saved_key_set && saved_provider_id == "custom") {
-			provider_key_status->set_text(TTR("A key is saved; leave empty to reuse it."));
-			provider_key_status->set_modulate(kOkGreenAlt);
+		if (provider_ui.saved_key_set && provider_ui.saved_provider_id == "custom") {
+			provider_ui.key_status->set_text(TTR("A key is saved; leave empty to reuse it."));
+			provider_ui.key_status->set_modulate(kOkGreenAlt);
 			return;
 		}
-		provider_key_status->set_text(TTR("Enter an API key; local services can enable No API Key."));
-		provider_key_status->set_modulate(kWarnAmberSoft);
+		provider_ui.key_status->set_text(TTR("Enter an API key; local services can enable No API Key."));
+		provider_ui.key_status->set_modulate(kWarnAmberSoft);
 		return;
 	}
-	const String typed = provider_key_edit->get_text().strip_edges();
+	const String typed = provider_ui.key_edit->get_text().strip_edges();
 	if (!typed.is_empty()) {
-		provider_key_status->set_text(TTR("The API key entered here will be used."));
-		provider_key_status->set_modulate(kOkGreenAlt);
+		provider_ui.key_status->set_text(TTR("The API key entered here will be used."));
+		provider_ui.key_status->set_modulate(kOkGreenAlt);
 		return;
 	}
-	if (saved_key_set && saved_provider_id == provider->id) {
-		provider_key_status->set_text(TTR("A key is saved; leave empty to reuse it."));
-		provider_key_status->set_modulate(kOkGreenAlt);
+	if (provider_ui.saved_key_set && provider_ui.saved_provider_id == provider->id) {
+		provider_ui.key_status->set_text(TTR("A key is saved; leave empty to reuse it."));
+		provider_ui.key_status->set_modulate(kOkGreenAlt);
 		return;
 	}
 	if (!provider->key_env.is_empty() && OS::get_singleton() != nullptr &&
 			!OS::get_singleton()->get_environment(provider->key_env).is_empty()) {
-		provider_key_status->set_text(vformat(TTR("Detected the environment variable %s."), provider->key_env));
-		provider_key_status->set_modulate(kOkGreenAlt);
+		provider_ui.key_status->set_text(TTR("Detected the environment variable {v}.").format(Dictionary({ { "v", provider->key_env } })));
+		provider_ui.key_status->set_modulate(kOkGreenAlt);
 		return;
 	}
 	if (!provider->requires_key) {
-		provider_key_status->set_text(TTR("Local service does not need an API key."));
-		provider_key_status->set_modulate(kOkGreenAlt);
+		provider_ui.key_status->set_text(TTR("Local service does not need an API key."));
+		provider_ui.key_status->set_modulate(kOkGreenAlt);
 		return;
 	}
-	provider_key_status->set_text(vformat(
-			TTR("Environment variable not found. Enter an API key or set %s."), provider->key_env));
-	provider_key_status->set_modulate(kWarnAmberSoft);
+	provider_ui.key_status->set_text(TTR("Environment variable not found. Enter an API key or set {v}.").format(Dictionary({ { "v", provider->key_env } })));
+	provider_ui.key_status->set_modulate(kWarnAmberSoft);
 }
 
 void AgentDock::_toggle_provider_advanced(bool p_enabled) {
-	if (provider_advanced_box != nullptr) {
-		provider_advanced_box->set_visible(p_enabled);
+	if (provider_ui.advanced_box != nullptr) {
+		provider_ui.advanced_box->set_visible(p_enabled);
 	}
 }
 
 String AgentDock::_provider_request_key(const LlmProviderInfo *p_provider) const {
-	const String typed = provider_key_edit != nullptr ? provider_key_edit->get_text().strip_edges() : String();
+	const String typed = provider_ui.key_edit != nullptr ? provider_ui.key_edit->get_text().strip_edges() : String();
 	if (!typed.is_empty()) {
 		return typed;
 	}
 	if (p_provider == nullptr) {
-		if (saved_key_set && saved_provider_id == "custom") {
+		if (provider_ui.saved_key_set && provider_ui.saved_provider_id == "custom") {
 			EditorSettings *settings = EditorSettings::get_singleton();
 			if (settings != nullptr && settings->has_setting("agent/llm/api_key")) {
 				const String saved = String(settings->get_setting("agent/llm/api_key")).strip_edges();
@@ -720,7 +717,7 @@ String AgentDock::_provider_request_key(const LlmProviderInfo *p_provider) const
 		}
 		return String();
 	}
-	if (saved_key_set && saved_provider_id == p_provider->id) {
+	if (provider_ui.saved_key_set && provider_ui.saved_provider_id == p_provider->id) {
 		EditorSettings *settings = EditorSettings::get_singleton();
 		if (settings != nullptr && settings->has_setting("agent/llm/api_key")) {
 			const String saved = String(settings->get_setting("agent/llm/api_key")).strip_edges();
@@ -736,37 +733,37 @@ String AgentDock::_provider_request_key(const LlmProviderInfo *p_provider) const
 }
 
 void AgentDock::_update_provider_request_buttons() {
-	const bool busy = provider_model_request_busy || provider_chat_request_busy;
-	if (provider_fetch_models != nullptr) {
-		provider_fetch_models->set_disabled(busy);
+	const bool busy = provider_ui.model_request_busy || provider_ui.chat_request_busy;
+	if (provider_ui.fetch_models != nullptr) {
+		provider_ui.fetch_models->set_disabled(busy);
 	}
-	if (provider_test_chat != nullptr) {
-		provider_test_chat->set_disabled(busy);
+	if (provider_ui.test_chat != nullptr) {
+		provider_ui.test_chat->set_disabled(busy);
 	}
 }
 
 void AgentDock::_fetch_provider_models() {
 	const String provider_id = _selected_provider_id();
 	const LlmProviderInfo *provider = find_llm_provider(provider_id);
-	if (provider_model_request == nullptr) {
+	if (provider_ui.model_request == nullptr) {
 		return;
 	}
-	if (provider_model_request_busy) {
-		provider_model_status->set_text(TTR("Fetching models..."));
+	if (provider_ui.model_request_busy) {
+		provider_ui.model_status->set_text(TTR("Fetching models..."));
 		return;
 	}
 	const String base = _provider_base_url();
 	if (base.is_empty() || (!base.begins_with("http://") && !base.begins_with("https://"))) {
-		provider_model_status->set_text(TTR("Enter the API base URL first (http:// or https://)."));
+		provider_ui.model_status->set_text(TTR("Enter the API base URL first (http:// or https://)."));
 		return;
 	}
 	const String key = _provider_request_key(provider);
 	const bool needs_key = provider != nullptr
 			? provider->requires_key
-			: (provider_key_required_check == nullptr || !provider_key_required_check->is_pressed());
+			: (provider_ui.key_required_check == nullptr || !provider_ui.key_required_check->is_pressed());
 	if (needs_key && key.is_empty()) {
-		provider_model_status->set_text(provider != nullptr
-				? vformat(TTR("Fetching models requires an API key: enter one or set %s."), provider->key_env)
+		provider_ui.model_status->set_text(provider != nullptr
+				? TTR("Fetching models requires an API key: enter one or set {v}.").format(Dictionary({ { "v", provider->key_env } }))
 				: TTR("Fetching models requires an API key; local services can enable No API Key."));
 		return;
 	}
@@ -779,24 +776,24 @@ void AgentDock::_fetch_provider_models() {
 	} else if (!key.is_empty()) {
 		headers.push_back(String::utf8("Authorization: Bearer ") + key);
 	}
-	const Error error = provider_model_request->request(url, headers, HTTPClient::METHOD_GET);
+	const Error error = provider_ui.model_request->request(url, headers, HTTPClient::METHOD_GET);
 	if (error != OK) {
-		provider_model_status->set_text(vformat(TTR("Could not start the model request (error %d)."), int(error)));
+		provider_ui.model_status->set_text(TTR("Could not start the model request (error {v}).").format(Dictionary({ { "v", int(error) } })));
 		return;
 	}
-	provider_model_request_busy = true;
+	provider_ui.model_request_busy = true;
 	_update_provider_request_buttons();
-	provider_model_status->set_text(vformat(TTR("Fetching models from %s..."), url));
+	provider_ui.model_status->set_text(TTR("Fetching models from {url}...").format(Dictionary({ { "url", url } })));
 }
 
 void AgentDock::_on_provider_models_fetched(int p_result, int p_code, const PackedStringArray &p_headers, const PackedByteArray &p_body) {
-	provider_model_request_busy = false;
+	provider_ui.model_request_busy = false;
 	_update_provider_request_buttons();
-	if (provider_model_status == nullptr) {
+	if (provider_ui.model_status == nullptr) {
 		return;
 	}
 	if (p_result != HTTPRequest::RESULT_SUCCESS) {
-		provider_model_status->set_text(vformat(TTR("Failed to fetch models: network error (%d)."), p_result));
+		provider_ui.model_status->set_text(TTR("Failed to fetch models: network error ({result}).").format(Dictionary({ { "result", p_result } })));
 		return;
 	}
 	if (p_code < 200 || p_code >= 300) {
@@ -805,13 +802,13 @@ void AgentDock::_on_provider_models_fetched(int p_result, int p_code, const Pack
 		if (detail.length() > 160) {
 			detail = detail.substr(0, 160) + TTR("...");
 		}
-		provider_model_status->set_text(vformat(TTR("Failed to fetch models: request returned %d %s"), p_code, detail));
+		provider_ui.model_status->set_text(TTR("Failed to fetch models: request returned {code} {detail}").format(Dictionary({ { "code", p_code }, { "detail", detail } })));
 		return;
 	}
 	const String body_text = p_body.is_empty() ? String() : String::utf8((const char *)p_body.ptr(), p_body.size());
 	const Variant parsed = JSON::parse_string(body_text);
 	if (parsed.get_type() != Variant::DICTIONARY) {
-		provider_model_status->set_text(TTR("Failed to fetch models: the server returned an invalid object."));
+		provider_ui.model_status->set_text(TTR("Failed to fetch models: the server returned an invalid object."));
 		return;
 	}
 	const Dictionary root = parsed;
@@ -889,7 +886,7 @@ void AgentDock::_on_provider_models_fetched(int p_result, int p_code, const Pack
 				reasoning_entry["efforts"] = efforts;
 				reasoning_entry["default"] = default_effort;
 				const String catalog_key = provider_id.is_empty() ? id : provider_id + String::utf8("/") + id;
-				model_reasoning_catalog[catalog_key] = reasoning_entry;
+				provider_ui.model_reasoning_catalog[catalog_key] = reasoning_entry;
 				learned_reasoning[catalog_key] = reasoning_entry;
 			}
 		} else if (items[i].get_type() == Variant::STRING) {
@@ -916,107 +913,106 @@ void AgentDock::_on_provider_models_fetched(int p_result, int p_code, const Pack
 	}
 	const LlmProviderInfo *provider = find_llm_provider(provider_id);
 	if (fetched.is_empty() || provider_id.is_empty()) {
-		provider_model_status->set_text(TTR("The server returned no models; check the URL, key, and permissions."));
+		provider_ui.model_status->set_text(TTR("The server returned no models; check the URL, key, and permissions."));
 		return;
 	}
 	String selected;
-	if (provider_new_model_edit != nullptr) {
-		selected = provider_new_model_edit->get_text().strip_edges();
+	if (provider_ui.new_model_edit != nullptr) {
+		selected = provider_ui.new_model_edit->get_text().strip_edges();
 	}
 	if (selected.is_empty()) {
-		const Vector<int> selected_items = provider_model_list->get_selected_items();
+		const Vector<int> selected_items = provider_ui.model_list->get_selected_items();
 		if (!selected_items.is_empty()) {
-			selected = provider_model_list->get_item_text(selected_items[0]);
+			selected = provider_ui.model_list->get_item_text(selected_items[0]);
 		}
 	}
 	Array merged = fetched.duplicate();
-	for (int i = 0; i < provider_model_list->get_item_count(); i++) {
-		const String current = provider_model_list->get_item_text(i);
+	for (int i = 0; i < provider_ui.model_list->get_item_count(); i++) {
+		const String current = provider_ui.model_list->get_item_text(i);
 		if (!seen.has(current) && (provider == nullptr || !provider->models.has(current))) {
 			seen.push_back(current);
 			merged.push_back(current);
 		}
 	}
-	provider_fetched_models[provider_id] = fetched.duplicate();
-	provider_model_lists[provider_id] = merged;
+	provider_ui.fetched_models[provider_id] = fetched.duplicate();
+	provider_ui.model_lists[provider_id] = merged;
 	_load_provider_models(provider_id, selected);
-	provider_model_status->set_text(vformat(
-			TTR("Fetched %d models; save to write them to the configuration."), fetched.size()));
+	provider_ui.model_status->set_text(TTR("Fetched {v} models; save to write them to the configuration.").format(Dictionary({ { "v", fetched.size() } })));
 }
 
 void AgentDock::_show_add_model_row() {
-	if (provider_new_model_edit == nullptr) {
+	if (provider_ui.new_model_edit == nullptr) {
 		return;
 	}
-	provider_new_model_edit->set_visible(true);
-	provider_add_model_confirm->set_visible(true);
-	provider_new_model_edit->grab_focus();
+	provider_ui.new_model_edit->set_visible(true);
+	provider_ui.add_model_confirm->set_visible(true);
+	provider_ui.new_model_edit->grab_focus();
 }
 
 void AgentDock::_add_provider_model() {
-	const String model = provider_new_model_edit->get_text().strip_edges();
+	const String model = provider_ui.new_model_edit->get_text().strip_edges();
 	if (model.is_empty()) {
-		provider_model_status->set_text(TTR("Enter a model id first, or choose a model from the list above."));
+		provider_ui.model_status->set_text(TTR("Enter a model id first, or choose a model from the list above."));
 		return;
 	}
 	int index = -1;
-	for (int i = 0; i < provider_model_list->get_item_count(); i++) {
-		if (provider_model_list->get_item_text(i) == model) {
+	for (int i = 0; i < provider_ui.model_list->get_item_count(); i++) {
+		if (provider_ui.model_list->get_item_text(i) == model) {
 			index = i;
 			break;
 		}
 	}
 	if (index < 0) {
-		index = provider_model_list->add_item(model);
-		provider_model_list->set_item_tooltip(index, model);
+		index = provider_ui.model_list->add_item(model);
+		provider_ui.model_list->set_item_tooltip(index, model);
 	}
-	provider_model_list->select(index);
-	provider_model_status->set_text(vformat(TTR("Current model: %s"), model));
+	provider_ui.model_list->select(index);
+	provider_ui.model_status->set_text(TTR("Current model: {v}").format(Dictionary({ { "v", model } })));
 	const String provider_id = _selected_provider_id();
 	if (!provider_id.is_empty()) {
 		Array models;
-		for (int i = 0; i < provider_model_list->get_item_count(); i++) {
-			models.push_back(provider_model_list->get_item_text(i));
+		for (int i = 0; i < provider_ui.model_list->get_item_count(); i++) {
+			models.push_back(provider_ui.model_list->get_item_text(i));
 		}
-		provider_model_lists[provider_id] = models;
+		provider_ui.model_lists[provider_id] = models;
 	}
 }
 
 void AgentDock::_test_provider_chat() {
-	if (provider_chat_request == nullptr || provider_model_status == nullptr) {
+	if (provider_ui.chat_request == nullptr || provider_ui.model_status == nullptr) {
 		return;
 	}
-	if (provider_chat_request_busy) {
-		provider_model_status->set_text(TTR("Testing the chat..."));
+	if (provider_ui.chat_request_busy) {
+		provider_ui.model_status->set_text(TTR("Testing the chat..."));
 		return;
 	}
 	const String base = _provider_base_url();
 	if (base.is_empty() || (!base.begins_with("http://") && !base.begins_with("https://"))) {
-		provider_model_status->set_text(TTR("Enter the API base URL first (http:// or https://)."));
+		provider_ui.model_status->set_text(TTR("Enter the API base URL first (http:// or https://)."));
 		return;
 	}
 	const LlmProviderInfo *provider = find_llm_provider(_selected_provider_id());
 	const String style = _selected_provider_style();
-	String model = provider_new_model_edit != nullptr ? provider_new_model_edit->get_text().strip_edges() : String();
-	if (model.is_empty() && provider_model_list != nullptr) {
-		const Vector<int> selected_items = provider_model_list->get_selected_items();
+	String model = provider_ui.new_model_edit != nullptr ? provider_ui.new_model_edit->get_text().strip_edges() : String();
+	if (model.is_empty() && provider_ui.model_list != nullptr) {
+		const Vector<int> selected_items = provider_ui.model_list->get_selected_items();
 		if (!selected_items.is_empty()) {
-			model = provider_model_list->get_item_text(selected_items[0]);
+			model = provider_ui.model_list->get_item_text(selected_items[0]);
 		}
 	}
 	if (model.is_empty() && provider != nullptr) {
 		model = provider->default_model;
 	}
 	if (model.is_empty()) {
-		provider_model_status->set_text(TTR("Choose or enter a model id before testing the chat."));
+		provider_ui.model_status->set_text(TTR("Choose or enter a model id before testing the chat."));
 		return;
 	}
 	const String key = _provider_request_key(provider);
 	const bool needs_key = provider != nullptr
 			? provider->requires_key
-			: (provider_key_required_check == nullptr || !provider_key_required_check->is_pressed());
+			: (provider_ui.key_required_check == nullptr || !provider_ui.key_required_check->is_pressed());
 	if (needs_key && key.is_empty()) {
-		provider_model_status->set_text(TTR("Testing the chat requires an API key; local services can enable No API Key."));
+		provider_ui.model_status->set_text(TTR("Testing the chat requires an API key; local services can enable No API Key."));
 		return;
 	}
 
@@ -1044,24 +1040,24 @@ void AgentDock::_test_provider_chat() {
 	} else if (!key.is_empty()) {
 		headers.push_back(String::utf8("Authorization: Bearer ") + key);
 	}
-	const Error error = provider_chat_request->request(url, headers, HTTPClient::METHOD_POST, JSON::stringify(body));
+	const Error error = provider_ui.chat_request->request(url, headers, HTTPClient::METHOD_POST, JSON::stringify(body));
 	if (error != OK) {
-		provider_model_status->set_text(vformat(TTR("Could not start the test request (error %d)."), int(error)));
+		provider_ui.model_status->set_text(TTR("Could not start the test request (error {v}).").format(Dictionary({ { "v", int(error) } })));
 		return;
 	}
-	provider_chat_request_busy = true;
+	provider_ui.chat_request_busy = true;
 	_update_provider_request_buttons();
-	provider_model_status->set_text(vformat(TTR("Testing %s (model %s)..."), url, model));
+	provider_ui.model_status->set_text(TTR("Testing {url} (model {model})...").format(Dictionary({ { "url", url }, { "model", model } })));
 }
 
 void AgentDock::_on_provider_chat_tested(int p_result, int p_code, const PackedStringArray &p_headers, const PackedByteArray &p_body) {
-	provider_chat_request_busy = false;
+	provider_ui.chat_request_busy = false;
 	_update_provider_request_buttons();
-	if (provider_model_status == nullptr) {
+	if (provider_ui.model_status == nullptr) {
 		return;
 	}
 	if (p_result != HTTPRequest::RESULT_SUCCESS) {
-		provider_model_status->set_text(vformat(TTR("Chat test failed: network error (%d)."), p_result));
+		provider_ui.model_status->set_text(TTR("Chat test failed: network error ({result}).").format(Dictionary({ { "result", p_result } })));
 		return;
 	}
 	const String body_text = p_body.is_empty() ? String() : String::utf8((const char *)p_body.ptr(), p_body.size());
@@ -1070,9 +1066,7 @@ void AgentDock::_on_provider_chat_tested(int p_result, int p_code, const PackedS
 		if (detail.length() > 240) {
 			detail = detail.substr(0, 240) + TTR("...");
 		}
-		provider_model_status->set_text(vformat(
-				TTR("Test failed: request returned %d; URL %s; %s"),
-				p_code, llm_chat_endpoint(_provider_base_url(), _selected_provider_style()), detail));
+		provider_ui.model_status->set_text(TTR("Test failed: request returned {code}; URL {v1}; {detail}").format(Dictionary({ { "code", p_code }, { "v1", llm_chat_endpoint(_provider_base_url(), _selected_provider_style()) }, { "detail", detail } })));
 		return;
 	}
 	const String trimmed_body = body_text.strip_edges();
@@ -1110,8 +1104,7 @@ void AgentDock::_on_provider_chat_tested(int p_result, int p_code, const PackedS
 	if (reply.length() > 80) {
 		reply = reply.substr(0, 80) + TTR("...");
 	}
-	provider_model_status->set_text(vformat(
-			TTR("Connected: returned %d; model reply: %s"), p_code, reply));
+	provider_ui.model_status->set_text(TTR("Connected: returned {code}; model reply: {reply}").format(Dictionary({ { "code", p_code }, { "reply", reply } })));
 }
 
 Dictionary AgentDock::_load_provider_model_lists() const {
@@ -1148,7 +1141,7 @@ Dictionary AgentDock::_load_provider_model_lists() const {
 
 void AgentDock::_save_provider_model_lists() {
 	EditorSettings *settings = EditorSettings::get_singleton();
-	if (settings == nullptr || provider_model_list == nullptr) {
+	if (settings == nullptr || provider_ui.model_list == nullptr) {
 		return;
 	}
 	const String provider_id = _selected_provider_id();
@@ -1156,11 +1149,11 @@ void AgentDock::_save_provider_model_lists() {
 		return;
 	}
 	Array models;
-	for (int i = 0; i < provider_model_list->get_item_count(); i++) {
-		models.push_back(provider_model_list->get_item_text(i));
+	for (int i = 0; i < provider_ui.model_list->get_item_count(); i++) {
+		models.push_back(provider_ui.model_list->get_item_text(i));
 	}
-	provider_model_lists[provider_id] = models;
-	settings->set_setting("agent/llm/provider_models", provider_model_lists);
+	provider_ui.model_lists[provider_id] = models;
+	settings->set_setting("agent/llm/provider_models", provider_ui.model_lists);
 	// G-DSH2: keep the profile store in sync so the cross-provider picker sees
 	// the same catalog the manager dialog just saved.
 	AgentHost *host = AgentHost::get_singleton();
@@ -1174,13 +1167,13 @@ void AgentDock::_save_provider_model_lists() {
 }
 
 void AgentDock::_open_models_dialog() {
-	if (models_dialog == nullptr) {
+	if (provider_ui.models_dialog == nullptr) {
 		return;
 	}
-	if (provider_model_lists.is_empty()) {
-		provider_model_lists = _load_provider_model_lists();
+	if (provider_ui.model_lists.is_empty()) {
+		provider_ui.model_lists = _load_provider_model_lists();
 	}
-	VBoxContainer *provider_rows = Object::cast_to<VBoxContainer>(models_dialog->find_child("LLMModelProviderRows", true, false));
+	VBoxContainer *provider_rows = Object::cast_to<VBoxContainer>(provider_ui.models_dialog->find_child("LLMModelProviderRows", true, false));
 	if (provider_rows != nullptr) {
 		while (provider_rows->get_child_count() > 0) {
 			Node *child = provider_rows->get_child(0);
@@ -1219,7 +1212,7 @@ void AgentDock::_open_models_dialog() {
 			}
 		}
 	}
-	models_dialog->popup_centered(Size2i(760, 680));
+	provider_ui.models_dialog->popup_centered(Size2i(760, 680));
 }
 
 void AgentDock::_sync_theme_from_settings() {
@@ -1229,15 +1222,15 @@ void AgentDock::_sync_theme_from_settings() {
 
 void AgentDock::_apply_ui_theme(int p_theme, bool p_persist) {
 	const int next_theme = CLAMP(p_theme, 0, kAgentThemeCount - 1);
-	const bool style_changed = next_theme != ui_theme_id;
-	ui_theme_id = next_theme;
-	const String style_id = _agent_theme_id(ui_theme_id);
+	const bool style_changed = next_theme != chrome_ui.ui_theme_id;
+	chrome_ui.ui_theme_id = next_theme;
+	const String style_id = _agent_theme_id(chrome_ui.ui_theme_id);
 	const bool token_theme = EditorAtmosphere::has_editor_spec(style_id);
 	EditorAtmosphere::EditorSpec spec;
 	if (token_theme) {
 		spec = EditorAtmosphere::get_editor_spec(style_id);
 	}
-	const bool custom = ui_theme_id != 0 && !token_theme;
+	const bool custom = chrome_ui.ui_theme_id != 0 && !token_theme;
 	const EditorAtmosphere::Palette palette = EditorAtmosphere::get_palette(style_id);
 	const Color accent = token_theme ? spec.accent :
 			(custom ? palette.accent : kAgentAccent);
@@ -1246,78 +1239,81 @@ void AgentDock::_apply_ui_theme(int p_theme, bool p_persist) {
 
 	// Rebuild the dock theme so every inherited surface, not only the header
 	// and composer, follows the same palette as the rest of the editor.
+	// The shared ui_theme cache is dropped first so boxes from the previous
+	// atmosphere cannot leak into the new one.
+	_ui_theme_cache_clear();
 	set_theme(_make_agent_theme(style_id));
 
-	if (atmosphere != nullptr) {
-		atmosphere->set_mode(ui_theme_id);
+	if (chrome_ui.atmosphere != nullptr) {
+		chrome_ui.atmosphere->set_mode(chrome_ui.ui_theme_id);
 	}
-	if (ui_theme_select != nullptr && ui_theme_select->get_selected() != ui_theme_id) {
-		ui_theme_select->select(ui_theme_id);
+	if (chrome_ui.ui_theme_select != nullptr && chrome_ui.ui_theme_select->get_selected() != chrome_ui.ui_theme_id) {
+		chrome_ui.ui_theme_select->select(chrome_ui.ui_theme_id);
 	}
-	if (theme_preview_atmosphere != nullptr) {
-		theme_preview_atmosphere->set_mode(ui_theme_id);
+	if (chrome_ui.theme_preview_atmosphere != nullptr) {
+		chrome_ui.theme_preview_atmosphere->set_mode(chrome_ui.ui_theme_id);
 	}
-	if (theme_preview_panel != nullptr) {
+	if (chrome_ui.theme_preview_panel != nullptr) {
 		Ref<StyleBoxFlat> preview_style = _agent_stylebox(
 				(custom || token_theme) ? surface_alt : kAgentPanel2,
 				(custom || token_theme) ? Color(accent.r, accent.g, accent.b, 0.62f) : kAgentBorder,
 				10, 0, 1);
-		theme_preview_panel->add_theme_style_override("panel", preview_style);
+		chrome_ui.theme_preview_panel->add_theme_style_override("panel", preview_style);
 	}
-	if (theme_preview_title != nullptr) {
-		theme_preview_title->set_text(EditorAtmosphere::display_name(style_id));
+	if (chrome_ui.theme_preview_title != nullptr) {
+		chrome_ui.theme_preview_title->set_text(EditorAtmosphere::display_name(style_id));
 	}
-	if (theme_preview_desc != nullptr) {
-		switch (ui_theme_id) {
+	if (chrome_ui.theme_preview_desc != nullptr) {
+		switch (chrome_ui.ui_theme_id) {
 			case 1:
-				theme_preview_desc->set_text(TTR("Quiet midnight chrome, a sparse star field and one cool accent. Opaque docks keep every label readable."));
+				chrome_ui.theme_preview_desc->set_text(TTR("Quiet midnight chrome, a sparse star field and one cool accent. Opaque docks keep every label readable."));
 				break;
 			case 2:
-				theme_preview_desc->set_text(TTR("Deep-water slate with a soft surface line, faint caustics and sparse bubbles. Opaque docks keep labels readable."));
+				chrome_ui.theme_preview_desc->set_text(TTR("Deep-water slate with a soft surface line, faint caustics and sparse bubbles. Opaque docks keep labels readable."));
 				break;
 			case 3:
-				theme_preview_desc->set_text(TTR("Tokyo Night navy: calm slate surfaces, cyan selection and violet syntax, with one quiet horizon glow."));
+				chrome_ui.theme_preview_desc->set_text(TTR("Tokyo Night navy: calm slate surfaces, cyan selection and violet syntax, with one quiet horizon glow."));
 				break;
 			case 4:
-				theme_preview_desc->set_text(TTR("Rosé Pine warmth: charcoal-plum surfaces, copper and rose accents, muted syntax colours and a soft hearth wash."));
+				chrome_ui.theme_preview_desc->set_text(TTR("Rosé Pine warmth: charcoal-plum surfaces, copper and rose accents, muted syntax colours and a soft hearth wash."));
 				break;
 			case 5:
-				theme_preview_desc->set_text(TTR("Nord polar slate: blue-grey surfaces, frost-cyan selection, sage syntax and a slow aurora veil."));
+				chrome_ui.theme_preview_desc->set_text(TTR("Nord polar slate: blue-grey surfaces, frost-cyan selection, sage syntax and a slow aurora veil."));
 				break;
 			case 6:
-				theme_preview_desc->set_text(TTR("Kanagawa sumi ink: deep indigo paper, wave-gold accents, vermilion highlights and raked-garden ripples."));
+				chrome_ui.theme_preview_desc->set_text(TTR("Kanagawa sumi ink: deep indigo paper, wave-gold accents, vermilion highlights and raked-garden ripples."));
 				break;
 			default:
-				theme_preview_desc->set_text(TTR("Static surfaces for long editing sessions; the action accent stays blue."));
+				chrome_ui.theme_preview_desc->set_text(TTR("Static surfaces for long editing sessions; the action accent stays blue."));
 				break;
 		}
 	}
 
-	if (header_panel != nullptr) {
+	if (chrome_ui.header_panel != nullptr) {
 		if (token_theme) {
-			Ref<StyleBoxFlat> header_style = _agent_stylebox(spec.surface_mantle, spec.border, 0, 0, 0);
+			Ref<StyleBoxFlat> header_style = _agent_stylebox_unique(spec.surface_mantle, spec.border, 0, 0, 0);
 			header_style->set_border_width(SIDE_BOTTOM, 1);
 			header_style->set_border_color(spec.border);
 			header_style->set_content_margin(SIDE_LEFT, 10);
 			header_style->set_content_margin(SIDE_RIGHT, 8);
 			header_style->set_content_margin(SIDE_TOP, 0);
 			header_style->set_content_margin(SIDE_BOTTOM, 0);
-			header_panel->add_theme_style_override("panel", header_style);
+			chrome_ui.header_panel->add_theme_style_override("panel", header_style);
 		} else {
 			Color header_bg = custom ? surface : kAgentPanel;
 			header_bg.a = 1.0f;
-			Ref<StyleBoxFlat> header_style = _agent_stylebox(
+			Ref<StyleBoxFlat> header_style = _agent_stylebox_unique(
 					header_bg,
 					custom ? Color(accent.r, accent.g, accent.b, 0.36f) : kAgentBorder, 0, 2, 0);
 			header_style->set_border_width(SIDE_BOTTOM, 1);
 			header_style->set_border_color(custom
 					? Color(accent.r, accent.g, accent.b, 0.58f) : kAgentBorder);
-			header_panel->add_theme_style_override("panel", header_style);
+			chrome_ui.header_panel->add_theme_style_override("panel", header_style);
 		}
 	}
 
-	if (dock_resize_handle != nullptr) {
-		AgentDockResizeHandle *handle = static_cast<AgentDockResizeHandle *>(dock_resize_handle);
+	if (chrome_ui.dock_resize_handle != nullptr) {
+		AgentDockResizeHandle *handle = static_cast<AgentDockResizeHandle *>(chrome_ui.dock_resize_handle);
 		if (handle != nullptr) {
 			if (token_theme) {
 				handle->set_palette(Color(spec.border.r, spec.border.g, spec.border.b, 0.80f), spec.accent);
@@ -1329,18 +1325,18 @@ void AgentDock::_apply_ui_theme(int p_theme, bool p_persist) {
 		}
 	}
 
-	if (chat_composer != nullptr) {
+	if (chat_ui.composer != nullptr) {
 		if (token_theme) {
-			Ref<StyleBoxFlat> composer_style = _agent_stylebox(
+			Ref<StyleBoxFlat> composer_style = _agent_stylebox_unique(
 					spec.surface_base, spec.border, kRadiusLg, 10, 1);
 			composer_style->set_shadow_color(kScrimSoft);
 			composer_style->set_shadow_size(4);
 			composer_style->set_shadow_offset(Vector2(0, 2));
-			chat_composer->add_theme_style_override("panel", composer_style);
+			chat_ui.composer->add_theme_style_override("panel", composer_style);
 		} else {
 			Color composer_bg = custom ? surface_alt : kAgentPanel;
 			composer_bg.a = 1.0f;
-			Ref<StyleBoxFlat> composer_style = _agent_stylebox(
+			Ref<StyleBoxFlat> composer_style = _agent_stylebox_unique(
 					composer_bg,
 					custom ? Color(accent.r, accent.g, accent.b, 0.42f) : kAgentBorder,
 					14, 10, 1);
@@ -1348,60 +1344,60 @@ void AgentDock::_apply_ui_theme(int p_theme, bool p_persist) {
 					? Color(accent.r, accent.g, accent.b, 0.12f) : kScrimSoft);
 			composer_style->set_shadow_size(custom ? 6 : 3);
 			composer_style->set_shadow_offset(Vector2(0, 2));
-			chat_composer->add_theme_style_override("panel", composer_style);
+			chat_ui.composer->add_theme_style_override("panel", composer_style);
 		}
 	}
 
-	if (chat_send != nullptr) {
+	if (chat_ui.send != nullptr) {
 		if (token_theme) {
-			Ref<StyleBoxFlat> send_normal = _agent_stylebox(accent, accent, 17, 0, 0);
+			Ref<StyleBoxFlat> send_normal = _agent_stylebox_unique(accent, accent, 17, 0, 0);
 			send_normal->set_corner_radius_all(17);
 			send_normal->set_shadow_color(Color(accent.r, accent.g, accent.b, 0.18f));
 			send_normal->set_shadow_size(3);
-			Ref<StyleBoxFlat> send_hover = _agent_stylebox(spec.accent_hover, spec.accent_hover, 17, 0, 0);
+			Ref<StyleBoxFlat> send_hover = _agent_stylebox_unique(spec.accent_hover, spec.accent_hover, 17, 0, 0);
 			send_hover->set_corner_radius_all(17);
 			send_hover->set_shadow_color(Color(accent.r, accent.g, accent.b, 0.26f));
 			send_hover->set_shadow_size(4);
-			Ref<StyleBoxFlat> send_pressed = _agent_stylebox(spec.accent_pressed, spec.accent_pressed, 17, 0, 0);
+			Ref<StyleBoxFlat> send_pressed = _agent_stylebox_unique(spec.accent_pressed, spec.accent_pressed, 17, 0, 0);
 			send_pressed->set_corner_radius_all(17);
-			Ref<StyleBoxFlat> send_disabled = _agent_stylebox(spec.surface_hover, spec.border, 17, 0, 0);
+			Ref<StyleBoxFlat> send_disabled = _agent_stylebox_unique(spec.surface_hover, spec.border, 17, 0, 0);
 			send_disabled->set_corner_radius_all(17);
-			chat_send->add_theme_style_override("normal", send_normal);
-			chat_send->add_theme_style_override("hover", send_hover);
-			chat_send->add_theme_style_override("pressed", send_pressed);
-			chat_send->add_theme_style_override("disabled", send_disabled);
+			chat_ui.send->add_theme_style_override("normal", send_normal);
+			chat_ui.send->add_theme_style_override("hover", send_hover);
+			chat_ui.send->add_theme_style_override("pressed", send_pressed);
+			chat_ui.send->add_theme_style_override("disabled", send_disabled);
 			const Color send_fg = accent.get_luminance() > 0.52f ? spec.surface_sunken : kWhite;
-			chat_send->add_theme_color_override("font_color", send_fg);
-			chat_send->add_theme_color_override("font_hover_color", send_fg);
-			chat_send->add_theme_color_override("font_pressed_color", send_fg);
-			chat_send->add_theme_color_override("font_disabled_color", spec.text_disabled);
+			chat_ui.send->add_theme_color_override("font_color", send_fg);
+			chat_ui.send->add_theme_color_override("font_hover_color", send_fg);
+			chat_ui.send->add_theme_color_override("font_pressed_color", send_fg);
+			chat_ui.send->add_theme_color_override("font_disabled_color", spec.text_disabled);
 		} else {
 			const Color send_bg = custom ? accent.darkened(0.52f) : kAccentDeep;
 			const Color send_bg_hover = custom ? accent.darkened(0.34f) : kAccentMid;
 			const Color send_bg_pressed = custom ? accent.darkened(0.64f) : kAccentDark;
 			const Color send_border = custom ? accent.lightened(0.12f) : Color(0.4157f, 0.6000f, 0.9647f, 0.55f);
-			Ref<StyleBoxFlat> send_normal = _agent_stylebox(send_bg, send_border, 17, 0, 1);
+			Ref<StyleBoxFlat> send_normal = _agent_stylebox_unique(send_bg, send_border, 17, 0, 1);
 			send_normal->set_shadow_color(Color(accent.r, accent.g, accent.b, 0.16f));
 			send_normal->set_shadow_size(3);
-			Ref<StyleBoxFlat> send_hover = _agent_stylebox(send_bg_hover, send_border.lightened(0.15f), 17, 0, 1);
+			Ref<StyleBoxFlat> send_hover = _agent_stylebox_unique(send_bg_hover, send_border.lightened(0.15f), 17, 0, 1);
 			send_hover->set_shadow_color(Color(accent.r, accent.g, accent.b, 0.24f));
 			send_hover->set_shadow_size(4);
-			Ref<StyleBoxFlat> send_pressed = _agent_stylebox(send_bg_pressed, send_border.darkened(0.12f), 17, 0, 1);
-			Ref<StyleBoxFlat> send_disabled = _agent_stylebox(
+			Ref<StyleBoxFlat> send_pressed = _agent_stylebox_unique(send_bg_pressed, send_border.darkened(0.12f), 17, 0, 1);
+			Ref<StyleBoxFlat> send_disabled = _agent_stylebox_unique(
 					Color(0.20f, 0.22f, 0.26f), Color(0.24f, 0.26f, 0.31f), 17, 0, 1);
 			send_normal->set_corner_radius_all(17);
 			send_hover->set_corner_radius_all(17);
 			send_pressed->set_corner_radius_all(17);
 			send_disabled->set_corner_radius_all(17);
-			chat_send->add_theme_style_override("normal", send_normal);
-			chat_send->add_theme_style_override("hover", send_hover);
-			chat_send->add_theme_style_override("pressed", send_pressed);
-			chat_send->add_theme_style_override("disabled", send_disabled);
+			chat_ui.send->add_theme_style_override("normal", send_normal);
+			chat_ui.send->add_theme_style_override("hover", send_hover);
+			chat_ui.send->add_theme_style_override("pressed", send_pressed);
+			chat_ui.send->add_theme_style_override("disabled", send_disabled);
 		}
 	}
 
-	if (chat_team_badge != nullptr) {
-		chat_team_badge->add_theme_color_override("font_color",
+	if (chat_ui.team_badge != nullptr) {
+		chat_ui.team_badge->add_theme_color_override("font_color",
 				token_theme ? spec.info : (custom ? accent.lightened(0.42f) : kInfoBlueSoft));
 	}
 
@@ -1424,18 +1420,18 @@ void AgentDock::_apply_ui_theme(int p_theme, bool p_persist) {
 
 void AgentDock::_refresh_cards_after_theme() {
 	AgentHost *host = AgentHost::get_singleton();
-	if (chat_cards != nullptr) {
-		last_cards_signature = String();
+	if (chat_ui.cards != nullptr) {
+		render_ui.last_cards_signature = String();
 		if (host != nullptr) {
 			_render_chat(host);
 		}
 	}
-	if (chat_empty != nullptr) {
+	if (chat_ui.empty != nullptr) {
 		const bool custom_atmosphere = EditorAtmosphere::current_style() != "graphite";
 		const float chip_tint = custom_atmosphere ? 0.03f : 0.22f;
 		const float chip_border = custom_atmosphere ? 0.16f : 0.34f;
 		for (int i = 0; i < 4; i++) {
-			Node *chip_node = chat_empty->find_child("ChatEmptyChip" + itos(i), true, false);
+			Node *chip_node = chat_ui.empty->find_child("ChatEmptyChip" + itos(i), true, false);
 			PanelContainer *chip = Object::cast_to<PanelContainer>(chip_node);
 			if (chip == nullptr) {
 				continue;
@@ -1445,7 +1441,7 @@ void AgentDock::_refresh_cards_after_theme() {
 					_agent_stylebox(_agent_tinted_surface(accent, chip_tint),
 							_agent_tinted_border(accent, chip_border), 8, 10, 1));
 		}
-		Node *badge_node = chat_empty->find_child("ChatEmptyBadge", true, false);
+		Node *badge_node = chat_ui.empty->find_child("ChatEmptyBadge", true, false);
 		PanelContainer *badge = Object::cast_to<PanelContainer>(badge_node);
 		if (badge != nullptr) {
 			const Color badge_accent = _agent_chip_accent(0);
@@ -1467,20 +1463,20 @@ void AgentDock::_on_ui_theme_selected(int p_index) {
 }
 
 void AgentDock::_refresh_mcp_page() {
-	if (mcp_status_label == nullptr || mcp_server_list == nullptr) {
+	if (mcp_ui.status_label == nullptr || mcp_ui.server_list == nullptr) {
 		return;
 	}
 	AgentHost *host = AgentHost::get_singleton();
 	if (host == nullptr) {
-		mcp_status_label->set_text(TTR("Agent host is not available."));
+		mcp_ui.status_label->set_text(TTR("Agent host is not available."));
 		return;
 	}
 	const Dictionary config = host->mcp_config_text();
-	if (mcp_config_path_label != nullptr) {
+	if (mcp_ui.config_path_label != nullptr) {
 		const String path = String(config.get("path", ""));
-		mcp_config_path_label->set_text(bool(config.get("exists", false))
-				? vformat(TTR("Config: %s"), path)
-				: vformat(TTR("Config: %s (not created yet)"), path));
+		mcp_ui.config_path_label->set_text(bool(config.get("exists", false))
+				? TTR("Config: {path}").format(Dictionary({ { "path", path } }))
+				: TTR("Config: {path} (not created yet)").format(Dictionary({ { "path", path } })));
 	}
 	const Dictionary status = host->mcp_status();
 	const Array servers = status.get("servers", Array());
@@ -1497,10 +1493,10 @@ void AgentDock::_refresh_mcp_page() {
 		}
 		tool_count += int(server.get("tools", 0));
 	}
-	mcp_status_label->set_text(loaded ? vformat(TTR("Loaded: %d server(s), %d remote tool(s)."), running, tool_count) : TTR("Not loaded yet. The first agent turn loads MCP servers."));
-	for (int i = mcp_server_list->get_child_count() - 1; i >= 0; i--) {
-		Node *child = mcp_server_list->get_child(i);
-		mcp_server_list->remove_child(child);
+	mcp_ui.status_label->set_text(loaded ? TTR("Loaded: {running} server(s), {tool_count} remote tool(s).").format(Dictionary({ { "running", running }, { "tool_count", tool_count } })) : TTR("Not loaded yet. The first agent turn loads MCP servers."));
+	for (int i = mcp_ui.server_list->get_child_count() - 1; i >= 0; i--) {
+		Node *child = mcp_ui.server_list->get_child(i);
+		mcp_ui.server_list->remove_child(child);
 		child->queue_free();
 	}
 	for (int i = 0; i < servers.size(); i++) {
@@ -1518,13 +1514,13 @@ void AgentDock::_refresh_mcp_page() {
 		row->set_autowrap_mode(TextServer::AUTOWRAP_WORD_SMART);
 		row->set_theme_type_variation(ui_theme_variants::font_size_variation(14));
 		if (is_running && error.is_empty()) {
-			row->set_text(vformat(TTR("%s · %s · %d tool(s) · running"), server_name, transport, tools));
+			row->set_text(TTR("{server_name} · {transport} · {tools} tool(s) · running").format(Dictionary({ { "server_name", server_name }, { "transport", transport }, { "tools", tools } })));
 			row->add_theme_color_override("font_color", kAgentText);
 		} else {
-			row->set_text(vformat(TTR("%s · %s · %d tool(s) · %s"), server_name, transport, tools, error.is_empty() ? TTR("stopped") : error));
+			row->set_text(TTR("{server_name} · {transport} · {tools} tool(s) · {v3}").format(Dictionary({ { "server_name", server_name }, { "transport", transport }, { "tools", tools }, { "v3", error.is_empty() ? TTR("stopped") : error } })));
 			row->add_theme_color_override("font_color", kAgentMuted);
 		}
-		mcp_server_list->add_child(row);
+		mcp_ui.server_list->add_child(row);
 	}
 }
 
@@ -1539,97 +1535,93 @@ void AgentDock::_on_mcp_reload() {
 
 void AgentDock::_on_mcp_config_open() {
 	AgentHost *host = AgentHost::get_singleton();
-	if (host == nullptr || mcp_config_dialog == nullptr || mcp_config_edit == nullptr) {
+	if (host == nullptr || mcp_ui.config_dialog == nullptr || mcp_ui.config_edit == nullptr) {
 		return;
 	}
 	const Dictionary config = host->mcp_config_text();
-	mcp_config_edit->set_text(String(config.get("text", "")));
-	if (mcp_config_dialog_path != nullptr) {
-		mcp_config_dialog_path->set_text(String(config.get("path", "")));
+	mcp_ui.config_edit->set_text(String(config.get("text", "")));
+	if (mcp_ui.config_dialog_path != nullptr) {
+		mcp_ui.config_dialog_path->set_text(String(config.get("path", "")));
 	}
-	if (mcp_config_error != nullptr) {
-		mcp_config_error->set_text(String());
-		mcp_config_error->set_visible(false);
+	if (mcp_ui.config_error != nullptr) {
+		mcp_ui.config_error->set_text(String());
+		mcp_ui.config_error->set_visible(false);
 	}
-	mcp_config_dialog->popup_centered(Vector2i(720, 600));
-	mcp_config_edit->grab_focus();
+	mcp_ui.config_dialog->popup_centered(Vector2i(720, 600));
+	mcp_ui.config_edit->grab_focus();
 }
 
 void AgentDock::_on_mcp_config_save() {
 	AgentHost *host = AgentHost::get_singleton();
-	if (host == nullptr || mcp_config_edit == nullptr || mcp_config_dialog == nullptr) {
+	if (host == nullptr || mcp_ui.config_edit == nullptr || mcp_ui.config_dialog == nullptr) {
 		return;
 	}
-	const Dictionary saved = host->mcp_save_config(mcp_config_edit->get_text());
+	const Dictionary saved = host->mcp_save_config(mcp_ui.config_edit->get_text());
 	if (!bool(saved.get("ok", false))) {
-		if (mcp_config_error != nullptr) {
-			mcp_config_error->set_text(String(saved.get("message", TTR("Could not save the MCP config."))));
-			mcp_config_error->set_visible(true);
+		if (mcp_ui.config_error != nullptr) {
+			mcp_ui.config_error->set_text(String(saved.get("message", TTR("Could not save the MCP config."))));
+			mcp_ui.config_error->set_visible(true);
 		}
-		mcp_config_dialog->popup_centered(Vector2i(720, 600));
+		mcp_ui.config_dialog->popup_centered(Vector2i(720, 600));
 		return;
 	}
-	if (mcp_config_error != nullptr) {
-		mcp_config_error->set_text(String());
-		mcp_config_error->set_visible(false);
+	if (mcp_ui.config_error != nullptr) {
+		mcp_ui.config_error->set_text(String());
+		mcp_ui.config_error->set_visible(false);
 	}
-	mcp_config_dialog->hide();
+	mcp_ui.config_dialog->hide();
 	_refresh_mcp_page();
 }
 
 void AgentDock::_open_settings() {
 	AgentHost *host = AgentHost::get_singleton();
-	if (host == nullptr || settings_dialog == nullptr) {
+	if (host == nullptr || chrome_ui.settings_dialog == nullptr) {
 		return;
 	}
 	host->llm_reload_settings();
 	const Dictionary described = host->llm_describe();
-	provider_model_lists = _load_provider_model_lists();
+	provider_ui.model_lists = _load_provider_model_lists();
 	_sync_provider_ui(described);
 	_rebuild_profile_rows();
-	steps_spin->set_value(int(described.get("max_steps", 8)));
-	if (context_spin != nullptr) {
-		context_spin->set_value(int(described.get("context_tokens", 12000)));
+	provider_ui.steps_spin->set_value(int(described.get("max_steps", 8)));
+	if (game_ui.context_spin != nullptr) {
+		game_ui.context_spin->set_value(int(described.get("context_tokens", 12000)));
 	}
-	if (vision_select != nullptr) {
+	if (provider_ui.vision_select != nullptr) {
 		const String vision_mode = String(described.get("vision_mode", "auto"));
-		vision_select->select(vision_mode == "always" ? 1 : (vision_mode == "never" ? 2 : 0));
+		provider_ui.vision_select->select(vision_mode == "always" ? 1 : (vision_mode == "never" ? 2 : 0));
 	}
-	if (images_spin != nullptr) {
-		images_spin->set_value(int(described.get("max_images_per_step", 4)));
+	if (provider_ui.images_spin != nullptr) {
+		provider_ui.images_spin->set_value(int(described.get("max_images_per_step", 4)));
 	}
-	if (turn_images_spin != nullptr) {
-		turn_images_spin->set_value(int(described.get("max_images_per_turn", 0)));
+	if (provider_ui.turn_images_spin != nullptr) {
+		provider_ui.turn_images_spin->set_value(int(described.get("max_images_per_turn", 0)));
 	}
-	if (rate_spin != nullptr) {
-		rate_spin->set_value(int(described.get("max_requests_per_minute", 0)));
+	if (provider_ui.rate_spin != nullptr) {
+		provider_ui.rate_spin->set_value(int(described.get("max_requests_per_minute", 0)));
 	}
-	if (session_budget_spin != nullptr) {
-		session_budget_spin->set_value(double(described.get("max_session_cost_usd", 0.0)));
+	if (chrome_ui.session_budget_spin != nullptr) {
+		chrome_ui.session_budget_spin->set_value(double(described.get("max_session_cost_usd", 0.0)));
 	}
-	if (cache_check != nullptr) {
-		cache_check->set_pressed(bool(described.get("cache_enabled", false)));
+	if (preview_ui.cache_check != nullptr) {
+		preview_ui.cache_check->set_pressed(bool(described.get("cache_enabled", false)));
 	}
-	if (cache_ttl_spin != nullptr) {
-		cache_ttl_spin->set_value(int(described.get("cache_ttl_sec", 300)));
+	if (preview_ui.cache_ttl_spin != nullptr) {
+		preview_ui.cache_ttl_spin->set_value(int(described.get("cache_ttl_sec", 300)));
 	}
-	if (cache_entries_spin != nullptr) {
-		cache_entries_spin->set_value(int(described.get("cache_max_entries", 32)));
+	if (preview_ui.cache_entries_spin != nullptr) {
+		preview_ui.cache_entries_spin->set_value(int(described.get("cache_max_entries", 32)));
 	}
-	if (cache_status != nullptr) {
+	if (preview_ui.cache_status != nullptr) {
 		const Dictionary cache_reply = host->llm_cache_stats();
 		const Dictionary cache_stats = cache_reply.get("cache", Dictionary());
-		cache_status->set_text(vformat(
-				TTR("Cache entries %d, hits %d, misses %d, stores %d, evictions %d, expired %d"),
-				int(cache_stats.get("entries", 0)), int(cache_stats.get("hits", 0)),
-				int(cache_stats.get("misses", 0)), int(cache_stats.get("stores", 0)),
-				int(cache_stats.get("evictions", 0)), int(cache_stats.get("expired", 0))));
+		preview_ui.cache_status->set_text(TTR("Cache entries {v}, hits {v1}, misses {v2}, stores {v3}, evictions {v4}, expired {v5}").format(Dictionary({ { "v", int(cache_stats.get("entries", 0)) }, { "v1", int(cache_stats.get("hits", 0)) }, { "v2", int(cache_stats.get("misses", 0)) }, { "v3", int(cache_stats.get("stores", 0)) }, { "v4", int(cache_stats.get("evictions", 0)) }, { "v5", int(cache_stats.get("expired", 0)) } })));
 	}
 	const Dictionary snapshot = host->get_snapshot();
-	if (work_mode_select != nullptr) {
+	if (chrome_ui.work_mode_select != nullptr) {
 		const Dictionary work_mode = snapshot.get("work_mode", Dictionary());
 		const String mode = String(work_mode.get("mode", "project"));
-		work_mode_select->select(mode == "game" ? 0 : (mode == "engine" ? 1 : 2));
+		chrome_ui.work_mode_select->select(mode == "game" ? 0 : (mode == "engine" ? 1 : 2));
 	}
 	const String tier = String(snapshot.get("tier", "read-only"));
 	int tier_index = 0;
@@ -1640,38 +1632,75 @@ void AgentDock::_open_settings() {
 	} else if (tier == "full") {
 		tier_index = 3;
 	}
-	if (tier_select != nullptr) {
-		tier_select->select(tier_index);
+	if (chrome_ui.tier_select != nullptr) {
+		chrome_ui.tier_select->select(tier_index);
 	}
-	if (capability_status != nullptr) {
-		capability_status->set_text(_capability_summary(described));
+	if (provider_ui.capability_status != nullptr) {
+		provider_ui.capability_status->set_text(_capability_summary(described));
 	}
-	if (settings_tabs != nullptr) {
-		settings_tabs->set_current_tab(0);
+	if (chrome_ui.settings_tabs != nullptr) {
+		chrome_ui.settings_tabs->set_current_tab(0);
 	}
-	if (ui_theme_select != nullptr) {
-		ui_theme_select->select(ui_theme_id);
+	if (chrome_ui.ui_theme_select != nullptr) {
+		chrome_ui.ui_theme_select->select(chrome_ui.ui_theme_id);
 	}
 	_refresh_mcp_page();
-	settings_dialog->popup_centered(Vector2i(760, 760));
+	chrome_ui.settings_dialog->popup_centered(Vector2i(760, 760));
+}
+
+void AgentDock::_on_full_access_toggled(bool p_pressed) {
+	if (p_pressed) {
+		// Reuse the confirmation dialog. The toggle snaps back until the tier has
+		// actually switched to full (refresh() re-syncs it in _refresh_tier_button).
+		if (chrome_ui.full_access_toggle != nullptr) {
+			chrome_ui.full_access_toggle->set_pressed_no_signal(false);
+		}
+		_select_tier(3);
+		return;
+	}
+	AgentHost *host = AgentHost::get_singleton();
+	if (host != nullptr && host->is_full_access()) {
+		// Dropping back from full lands on the normal write tier, not read-only.
+		_apply_tier(1);
+	}
+}
+
+void AgentDock::_refresh_external_badge() {
+	if (chrome_ui.external_auth_badge == nullptr) {
+		return;
+	}
+	AgentHost *host = AgentHost::get_singleton();
+	bool show = false;
+	if (host != nullptr) {
+		const Dictionary status = host->external_status();
+		show = bool(status.get("listening", false)) && !bool(status.get("requires_auth", false));
+	}
+	if (chrome_ui.external_auth_badge->is_visible() != show) {
+		chrome_ui.external_auth_badge->set_visible(show);
+	}
 }
 
 void AgentDock::_refresh_tier_button(const String &p_tier) {
-	if (tier_button == nullptr) {
+	if (chrome_ui.tier_button == nullptr) {
 		return;
+	}
+	if (chrome_ui.full_access_toggle != nullptr) {
+		const bool is_full = p_tier == "full";
+		if (chrome_ui.full_access_toggle->is_pressed() != is_full) {
+			chrome_ui.full_access_toggle->set_pressed_no_signal(is_full);
+		}
 	}
 	const String label = _tier_label(p_tier);
 	// MenuButton's flat style draws no arrow on its own, so restore the explicit
 	// affordance the tier used to carry. The glyph is decoration outside the
 	// translated label; the popup itself is still the menu.
 	const String display = label + "  " + String::utf8("⌄");
-	if (tier_button->get_text() != display) {
-		tier_button->set_text(display);
+	if (chrome_ui.tier_button->get_text() != display) {
+		chrome_ui.tier_button->set_text(display);
 	}
-	tier_button->add_theme_color_override("font_color", _tier_color(p_tier));
-	tier_button->set_tooltip_text(vformat(
-			TTR("Current agent permission: %s. Reads run automatically; writes follow the selected policy."), label));
-	if (tier_select != nullptr) {
+	chrome_ui.tier_button->add_theme_color_override("font_color", _tier_color(p_tier));
+	chrome_ui.tier_button->set_tooltip_text(TTR("Current agent permission: {label}. Reads run automatically; writes follow the selected policy.").format(Dictionary({ { "label", label } })));
+	if (chrome_ui.tier_select != nullptr) {
 		int tier_index = 0;
 		if (p_tier == "write") {
 			tier_index = 1;
@@ -1680,7 +1709,7 @@ void AgentDock::_refresh_tier_button(const String &p_tier) {
 		} else if (p_tier == "full") {
 			tier_index = 3;
 		}
-		tier_select->select(tier_index);
+		chrome_ui.tier_select->select(tier_index);
 	}
 }
 
@@ -1689,8 +1718,8 @@ void AgentDock::_select_tier(int p_id) {
 		return;
 	}
 	if (p_id == 3) {
-		if (full_tier_dialog != nullptr) {
-			full_tier_dialog->popup_centered(Size2i(460, 180));
+		if (chrome_ui.full_tier_dialog != nullptr) {
+			chrome_ui.full_tier_dialog->popup_centered(Size2i(460, 180));
 		}
 		return;
 	}
@@ -1698,8 +1727,8 @@ void AgentDock::_select_tier(int p_id) {
 }
 
 void AgentDock::_confirm_full_tier() {
-	if (full_tier_dialog != nullptr) {
-		full_tier_dialog->hide();
+	if (chrome_ui.full_tier_dialog != nullptr) {
+		chrome_ui.full_tier_dialog->hide();
 	}
 	_apply_tier(3);
 }
@@ -1712,16 +1741,15 @@ void AgentDock::_apply_tier(int p_id) {
 	const char *tier_names[] = { "read-only", "write", "danger", "full" };
 	const Dictionary result = host->set_host_tier(tier_names[p_id]);
 	if (!bool(result.get("ok", false))) {
-		if (chat_status != nullptr) {
-			chat_status->set_text(vformat(TTR("Failed to change permission: %s"),
-					_error_message_label(String(result.get("message", "")))));
+		if (chat_ui.status != nullptr) {
+			chat_ui.status->set_text(TTR("Failed to change permission: {v}").format(Dictionary({ { "v", _error_message_label(String(result.get("message", ""))) } })));
 		}
 		return;
 	}
 	const String applied = String(result.get("tier", tier_names[p_id]));
 	_refresh_tier_button(applied);
-	if (chat_status != nullptr) {
-		chat_status->set_text(vformat(TTR("Switched to %s permission."), _tier_label(applied)));
+	if (chat_ui.status != nullptr) {
+		chat_ui.status->set_text(TTR("Switched to {v} permission.").format(Dictionary({ { "v", _tier_label(applied) } })));
 	}
 	refresh(host->get_snapshot());
 }
@@ -1736,35 +1764,35 @@ void AgentDock::_save_settings() {
 	const String api_style = _selected_provider_style();
 	String base = _provider_base_url();
 	if (base.is_empty() || (!base.begins_with("http://") && !base.begins_with("https://"))) {
-		chat_status->set_text(TTR("The API base URL cannot be empty and must start with http:// or https://."));
+		chat_ui.status->set_text(TTR("The API base URL cannot be empty and must start with http:// or https://."));
 		return;
 	}
 	const String endpoint = llm_chat_endpoint(base, api_style);
-	String model = provider_new_model_edit != nullptr ? provider_new_model_edit->get_text().strip_edges() : String();
-	if (model.is_empty() && provider_model_list != nullptr) {
-		const Vector<int> selected_items = provider_model_list->get_selected_items();
+	String model = provider_ui.new_model_edit != nullptr ? provider_ui.new_model_edit->get_text().strip_edges() : String();
+	if (model.is_empty() && provider_ui.model_list != nullptr) {
+		const Vector<int> selected_items = provider_ui.model_list->get_selected_items();
 		if (!selected_items.is_empty()) {
-			model = provider_model_list->get_item_text(selected_items[0]).strip_edges();
+			model = provider_ui.model_list->get_item_text(selected_items[0]).strip_edges();
 		}
 	}
 	if (model.is_empty() && provider != nullptr) {
 		model = provider->default_model;
 	}
 	if (model.is_empty()) {
-		chat_status->set_text(TTR("Model ID cannot be empty; select one from the list or enter it."));
+		chat_ui.status->set_text(TTR("Model ID cannot be empty; select one from the list or enter it."));
 		return;
 	}
-	const String fallback_model = fallback_edit != nullptr ? fallback_edit->get_text().strip_edges() : String();
-	const String key = provider_key_edit != nullptr ? provider_key_edit->get_text().strip_edges() : String();
+	const String fallback_model = provider_ui.fallback_edit != nullptr ? provider_ui.fallback_edit->get_text().strip_edges() : String();
+	const String key = provider_ui.key_edit != nullptr ? provider_ui.key_edit->get_text().strip_edges() : String();
 	const String effective_key = key.is_empty() ? _provider_request_key(provider) : key;
 	const String api_key_env = provider != nullptr ? provider->key_env : String();
 	const bool api_key_required = provider != nullptr
 			? provider->requires_key
-			: (provider_key_required_check == nullptr || !provider_key_required_check->is_pressed());
-	const int retry_index = retry_policy_select != nullptr ? retry_policy_select->get_selected() : 0;
+			: (provider_ui.key_required_check == nullptr || !provider_ui.key_required_check->is_pressed());
+	const int retry_index = flow_ui.retry_policy_select != nullptr ? flow_ui.retry_policy_select->get_selected() : 0;
 	const String retry_policy = retry_index == 2 ? "never" : (retry_index == 1 ? "always" : "default");
-	const bool provider_changed = saved_provider_id != provider_id;
-	provider_endpoint_edit->set_text(base);
+	const bool provider_changed = provider_ui.saved_provider_id != provider_id;
+	provider_ui.endpoint_edit->set_text(base);
 
 	Dictionary options;
 	options["endpoint"] = endpoint;
@@ -1775,63 +1803,63 @@ void AgentDock::_save_settings() {
 	options["api_key_env"] = api_key_env;
 	options["retry_policy"] = retry_policy;
 	options["api_key_required"] = api_key_required;
-	options["max_steps"] = int(steps_spin->get_value());
-	if (context_spin != nullptr) {
-		options["context_tokens"] = int(context_spin->get_value());
+	options["max_steps"] = int(provider_ui.steps_spin->get_value());
+	if (game_ui.context_spin != nullptr) {
+		options["context_tokens"] = int(game_ui.context_spin->get_value());
 	}
-	if (vision_select != nullptr) {
+	if (provider_ui.vision_select != nullptr) {
 		const char *vision_modes[] = { "auto", "always", "never" };
-		options["vision_mode"] = vision_modes[CLAMP(vision_select->get_selected(), 0, 2)];
+		options["vision_mode"] = vision_modes[CLAMP(provider_ui.vision_select->get_selected(), 0, 2)];
 	}
-	if (images_spin != nullptr) {
-		options["max_images_per_step"] = int(images_spin->get_value());
+	if (provider_ui.images_spin != nullptr) {
+		options["max_images_per_step"] = int(provider_ui.images_spin->get_value());
 	}
-	if (turn_images_spin != nullptr) {
-		options["max_images_per_turn"] = int(turn_images_spin->get_value());
+	if (provider_ui.turn_images_spin != nullptr) {
+		options["max_images_per_turn"] = int(provider_ui.turn_images_spin->get_value());
 	}
-	if (rate_spin != nullptr) {
-		options["max_requests_per_minute"] = int(rate_spin->get_value());
+	if (provider_ui.rate_spin != nullptr) {
+		options["max_requests_per_minute"] = int(provider_ui.rate_spin->get_value());
 	}
-	if (session_budget_spin != nullptr) {
-		options["max_session_cost_usd"] = double(session_budget_spin->get_value());
+	if (chrome_ui.session_budget_spin != nullptr) {
+		options["max_session_cost_usd"] = double(chrome_ui.session_budget_spin->get_value());
 	}
-	if (cache_check != nullptr) {
-		options["cache_enabled"] = cache_check->is_pressed();
+	if (preview_ui.cache_check != nullptr) {
+		options["cache_enabled"] = preview_ui.cache_check->is_pressed();
 	}
-	if (cache_ttl_spin != nullptr) {
-		options["cache_ttl_sec"] = int(cache_ttl_spin->get_value());
+	if (preview_ui.cache_ttl_spin != nullptr) {
+		options["cache_ttl_sec"] = int(preview_ui.cache_ttl_spin->get_value());
 	}
-	if (cache_entries_spin != nullptr) {
-		options["cache_max_entries"] = int(cache_entries_spin->get_value());
+	if (preview_ui.cache_entries_spin != nullptr) {
+		options["cache_max_entries"] = int(preview_ui.cache_entries_spin->get_value());
 	}
 	if (!effective_key.is_empty()) {
 		options["api_key"] = effective_key;
-	} else if (provider_changed || !api_key_required || (!saved_key_set && !api_key_env.is_empty())) {
+	} else if (provider_changed || !api_key_required || (!provider_ui.saved_key_set && !api_key_env.is_empty())) {
 		// Switching provider must not silently reuse the previous provider's key.
 		// Local providers and env-backed keys explicitly clear the stored key.
 		options["api_key"] = String();
 	}
 	const Dictionary result = host->llm_configure(options);
-	if (capability_status != nullptr) {
-		capability_status->set_text(_capability_summary(result));
+	if (provider_ui.capability_status != nullptr) {
+		provider_ui.capability_status->set_text(_capability_summary(result));
 	}
-	if (work_mode_select != nullptr) {
+	if (chrome_ui.work_mode_select != nullptr) {
 		const char *work_modes[] = { "game", "engine", "project" };
-		const String mode = work_modes[CLAMP(work_mode_select->get_selected(), 0, 2)];
+		const String mode = work_modes[CLAMP(chrome_ui.work_mode_select->get_selected(), 0, 2)];
 		const Dictionary before = host->work_mode_state();
 		if (String(before.get("mode", "project")) != mode) {
 			const Dictionary mode_result = host->set_work_mode(mode);
 			if (!bool(mode_result.get("ok", false))) {
-				chat_status->set_text(vformat(TTR("Failed to switch work mode: %s"), _error_message_label(String(mode_result.get("message", "")))));
+				chat_ui.status->set_text(TTR("Failed to switch work mode: {v}").format(Dictionary({ { "v", _error_message_label(String(mode_result.get("message", ""))) } })));
 			}
 		}
 	}
-	const int tier_index = tier_select != nullptr ? tier_select->get_selected() : 0;
+	const int tier_index = chrome_ui.tier_select != nullptr ? chrome_ui.tier_select->get_selected() : 0;
 	const char *tier_names[] = { "read-only", "write", "danger", "full" };
 	const String tier = tier_names[CLAMP(tier_index, 0, 3)];
 	const Dictionary tier_result = host->set_host_tier(tier);
 	if (!bool(tier_result.get("ok", false))) {
-		chat_status->set_text(vformat(TTR("Failed to change permission: %s"), _error_message_label(String(tier_result.get("message", "")))));
+		chat_ui.status->set_text(TTR("Failed to change permission: {v}").format(Dictionary({ { "v", _error_message_label(String(tier_result.get("message", ""))) } })));
 	} else {
 		_refresh_tier_button(String(tier_result.get("tier", tier)));
 	}
@@ -1845,34 +1873,34 @@ void AgentDock::_save_settings() {
 		settings->set_setting("agent/llm/api_key_env", api_key_env);
 		settings->set_setting("agent/llm/retry_policy", retry_policy);
 		settings->set_setting("agent/llm/api_key_required", api_key_required);
-		settings->set_setting("agent/llm/max_steps", int(steps_spin->get_value()));
-		if (context_spin != nullptr) {
-			settings->set_setting("agent/llm/context_tokens", int(context_spin->get_value()));
+		settings->set_setting("agent/llm/max_steps", int(provider_ui.steps_spin->get_value()));
+		if (game_ui.context_spin != nullptr) {
+			settings->set_setting("agent/llm/context_tokens", int(game_ui.context_spin->get_value()));
 		}
-		if (vision_select != nullptr) {
+		if (provider_ui.vision_select != nullptr) {
 			const char *vision_modes[] = { "auto", "always", "never" };
-			settings->set_setting("agent/llm/vision_mode", String(vision_modes[CLAMP(vision_select->get_selected(), 0, 2)]));
+			settings->set_setting("agent/llm/vision_mode", String(vision_modes[CLAMP(provider_ui.vision_select->get_selected(), 0, 2)]));
 		}
-		if (images_spin != nullptr) {
-			settings->set_setting("agent/llm/max_images_per_step", int(images_spin->get_value()));
+		if (provider_ui.images_spin != nullptr) {
+			settings->set_setting("agent/llm/max_images_per_step", int(provider_ui.images_spin->get_value()));
 		}
-		if (turn_images_spin != nullptr) {
-			settings->set_setting("agent/llm/max_images_per_turn", int(turn_images_spin->get_value()));
+		if (provider_ui.turn_images_spin != nullptr) {
+			settings->set_setting("agent/llm/max_images_per_turn", int(provider_ui.turn_images_spin->get_value()));
 		}
-		if (rate_spin != nullptr) {
-			settings->set_setting("agent/llm/max_requests_per_minute", int(rate_spin->get_value()));
+		if (provider_ui.rate_spin != nullptr) {
+			settings->set_setting("agent/llm/max_requests_per_minute", int(provider_ui.rate_spin->get_value()));
 		}
-		if (session_budget_spin != nullptr) {
-			settings->set_setting("agent/llm/max_session_cost_usd", double(session_budget_spin->get_value()));
+		if (chrome_ui.session_budget_spin != nullptr) {
+			settings->set_setting("agent/llm/max_session_cost_usd", double(chrome_ui.session_budget_spin->get_value()));
 		}
-		if (cache_check != nullptr) {
-			settings->set_setting("agent/llm/cache_enabled", cache_check->is_pressed());
+		if (preview_ui.cache_check != nullptr) {
+			settings->set_setting("agent/llm/cache_enabled", preview_ui.cache_check->is_pressed());
 		}
-		if (cache_ttl_spin != nullptr) {
-			settings->set_setting("agent/llm/cache_ttl_sec", int(cache_ttl_spin->get_value()));
+		if (preview_ui.cache_ttl_spin != nullptr) {
+			settings->set_setting("agent/llm/cache_ttl_sec", int(preview_ui.cache_ttl_spin->get_value()));
 		}
-		if (cache_entries_spin != nullptr) {
-			settings->set_setting("agent/llm/cache_max_entries", int(cache_entries_spin->get_value()));
+		if (preview_ui.cache_entries_spin != nullptr) {
+			settings->set_setting("agent/llm/cache_max_entries", int(preview_ui.cache_entries_spin->get_value()));
 		}
 		if (!key.is_empty()) {
 			// Plain text on disk, same local-only trust boundary as the editor's
@@ -1885,18 +1913,18 @@ void AgentDock::_save_settings() {
 		_save_provider_model_lists();
 	}
 	const bool configured = bool(result.get("configured", false));
-	if (default_model_label != nullptr) {
-		default_model_label->set_text(model);
+	if (provider_ui.default_model_label != nullptr) {
+		provider_ui.default_model_label->set_text(model);
 	}
 	if (configured) {
-		chat_status->set_text(vformat(TTR("Model configured: %s / %s."), _provider_display_label(provider_id), model));
+		chat_ui.status->set_text(TTR("Model configured: {v} / {model}.").format(Dictionary({ { "v", _provider_display_label(provider_id) }, { "model", model } })));
 	} else {
-		chat_status->set_text(TTR("Configuration saved, but an API key or model is still missing; complete it to start chatting."));
+		chat_ui.status->set_text(TTR("Configuration saved, but an API key or model is still missing; complete it to start chatting."));
 	}
-	if (models_dialog != nullptr) {
-		models_dialog->hide();
+	if (provider_ui.models_dialog != nullptr) {
+		provider_ui.models_dialog->hide();
 	}
-	settings_dialog->hide();
+	chrome_ui.settings_dialog->hide();
 	_render_chat(host);
 }
 
@@ -1914,19 +1942,18 @@ void AgentDock::_reload_team_policy() {
 		out["ok"] = false;
 		out["message"] = _error_message_label(String(out.get("error", TTR("Team policy is invalid"))));
 	}
-	last_role_signature = String();
-	if (chat_status != nullptr) {
+	render_ui.last_role_signature = String();
+	if (chat_ui.status != nullptr) {
 		if (bool(out.get("ok", false))) {
-			chat_status->set_text(vformat(TTR("Team policy reloaded: %d roles, default %s."),
-					int(out.get("role_count", 0)), _role_label(String(out.get("default_role", "")))));
+			chat_ui.status->set_text(TTR("Team policy reloaded: {v} roles, default {v1}.").format(Dictionary({ { "v", int(out.get("role_count", 0)) }, { "v1", _role_label(String(out.get("default_role", ""))) } })));
 		} else {
-			chat_status->set_text(vformat(TTR("Team policy reload failed: %s"), _error_message_label(String(out.get("message", out.get("error", ""))))));
+			chat_ui.status->set_text(TTR("Team policy reload failed: {v}").format(Dictionary({ { "v", _error_message_label(String(out.get("message", out.get("error", "")))) } })));
 		}
 	}
-	if (settings_dialog != nullptr) {
-		settings_dialog->hide();
+	if (chrome_ui.settings_dialog != nullptr) {
+		chrome_ui.settings_dialog->hide();
 	}
-	last_chat_list_signature = String();
+	render_ui.last_chat_list_signature = String();
 }
 
 void AgentDock::_clear_llm_cache() {
@@ -1936,9 +1963,8 @@ void AgentDock::_clear_llm_cache() {
 	}
 	const Dictionary reply = host->llm_cache_clear();
 	const Dictionary stats = reply.get("cache", Dictionary());
-	if (cache_status != nullptr) {
-		cache_status->set_text(vformat(TTR("Cache cleared: %d entries, %d hits, %d misses"),
-				int(stats.get("entries", 0)), int(stats.get("hits", 0)), int(stats.get("misses", 0))));
+	if (preview_ui.cache_status != nullptr) {
+		preview_ui.cache_status->set_text(TTR("Cache cleared: {v} entries, {v1} hits, {v2} misses").format(Dictionary({ { "v", int(stats.get("entries", 0)) }, { "v1", int(stats.get("hits", 0)) }, { "v2", int(stats.get("misses", 0)) } })));
 	}
 }
 

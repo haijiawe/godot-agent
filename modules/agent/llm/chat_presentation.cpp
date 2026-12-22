@@ -104,7 +104,7 @@ String _trim_text(const String &p_text, int p_limit) {
 	if (text.length() <= p_limit) {
 		return text;
 	}
-	return text.substr(0, p_limit) + vformat(TTR("\n... (truncated, %d characters total)"), text.length());
+	return text.substr(0, p_limit) + TTR("\n... (truncated, {v} characters total)").format(Dictionary({ { "v", text.length() } }));
 }
 
 // Tool messages and engine errors are English by contract. The card is the
@@ -203,7 +203,7 @@ String _terminal_status_message(const Dictionary &p_state) {
 	}
 	if (status == "max_steps") {
 		const int max_steps = int(p_state.get("max_steps", 0));
-		return vformat(TTR("Reached the maximum step count (%d); the chat stopped. Check the current result, or narrow the request and retry unfinished parts."), max_steps);
+		return TTR("Reached the maximum step count ({max_steps}); the chat stopped. Check the current result, or narrow the request and retry unfinished parts.").format(Dictionary({ { "max_steps", max_steps } }));
 	}
 	return String();
 }
@@ -625,9 +625,7 @@ Array _plan_steps_text(const Dictionary &p_task) {
 		}
 		const Dictionary item = acceptance[i];
 		const bool passed = bool(item.get("passed", false));
-		lines.push_back(vformat(TTR("  %s verification: %s"),
-				passed ? String::utf8("✓") : String::utf8("·"),
-				String(item.get("text", item.get("id", "")))));
+		lines.push_back(TTR("  {v} verification: {v1}").format(Dictionary({ { "v", passed ? String::utf8("✓") : String::utf8("·") }, { "v1", String(item.get("text", item.get("id", ""))) } })));
 	}
 	return lines;
 }
@@ -831,10 +829,7 @@ Array ChatPresentation::build(const Array &p_history, const Dictionary &p_state,
 		const String state = String(p_task.get("state", "planning"));
 		const String title = String(p_task.get("title", TTR("Task Plan")));
 		const Array plan_steps = p_task.get("steps", Array());
-		String content = vformat(TTR("Status %s | %d/%d steps | verification %d/%d"),
-				_task_state_label(state),
-				int(p_task.get("step_count", 0)), plan_steps.size(),
-				int(p_task.get("acceptance_passed", 0)), int(p_task.get("acceptance_count", 0)));
+		String content = TTR("Status {v} | {v1}/{v2} steps | verification {v3}/{v4}").format(Dictionary({ { "v", _task_state_label(state) }, { "v1", int(p_task.get("step_count", 0)) }, { "v2", plan_steps.size() }, { "v3", int(p_task.get("acceptance_passed", 0)) }, { "v4", int(p_task.get("acceptance_count", 0)) } }));
 		const Array lines = _plan_steps_text(p_task);
 		if (!lines.is_empty()) {
 			content += "\n";

@@ -130,19 +130,19 @@ Array _effects_for_args(const Dictionary &p_args) {
 	if (added > 0) {
 		Dictionary effect;
 		effect["kind"] = "added";
-		effect["label"] = vformat(TTR("+%d added"), added);
+		effect["label"] = TTR("+{added} added").format(Dictionary({ { "added", added } }));
 		effects.push_back(effect);
 	}
 	if (modified > 0) {
 		Dictionary effect;
 		effect["kind"] = "modified";
-		effect["label"] = vformat(TTR("~%d modified"), modified);
+		effect["label"] = TTR("~{modified} modified").format(Dictionary({ { "modified", modified } }));
 		effects.push_back(effect);
 	}
 	if (removed > 0) {
 		Dictionary effect;
 		effect["kind"] = "removed";
-		effect["label"] = vformat(TTR("-%d removed"), removed);
+		effect["label"] = TTR("-{removed} removed").format(Dictionary({ { "removed", removed } }));
 		effects.push_back(effect);
 	}
 	return effects;
@@ -715,7 +715,7 @@ Dictionary ExecutionPresentation::build(const Dictionary &p_state, const Diction
 	if (undo_seq > 0) {
 		Dictionary item;
 		item["kind"] = "undo";
-		item["label"] = vformat(TTR("Undo #%d"), int(undo_seq));
+		item["label"] = TTR("Undo #{v}").format(Dictionary({ { "v", int(undo_seq) } }));
 		item["undo_seq"] = undo_seq;
 		evidence.push_back(item);
 	}
@@ -730,8 +730,7 @@ Dictionary ExecutionPresentation::build(const Dictionary &p_state, const Diction
 
 	out["approval_target"] = _target_for_args(_dict(pending.get("args", Variant())));
 	out["approval_summary"] = pending.is_empty() ? String()
-			: vformat(TTR("Will write %s"),
-					String(out["approval_target"]).is_empty() ? String(pending.get("tool", "")) : String(out["approval_target"]));
+			: TTR("Will write {v}").format(Dictionary({ { "v", String(out["approval_target"]).is_empty() ? String(pending.get("tool", "")) : String(out["approval_target"]) } }));
 	Dictionary actions;
 	actions["compare"] = bool(out["compare_available"]);
 	actions["undo"] = undo_seq > 0;

@@ -2,6 +2,7 @@
 
 #include "agent_host.h"
 #include "core/io/dir_access.h"
+#include "core/tool_args.h"
 #include "core/io/file_access.h"
 #include "sandbox/sandbox.h"
 #include "workspace/editor_file_sync.h"
@@ -27,7 +28,8 @@ ToolResult tool_workspace_write(ToolContext &p_ctx) {
 		return write_failure("cancelled", "write was cancelled before it started", data);
 	}
 
-	const String raw_path = String(p_ctx.args.get("path", "")).strip_edges();
+	const ArgsView args(p_ctx.args);
+	const String raw_path = args.str("path").strip_edges();
 	if (raw_path.is_empty()) {
 		return write_failure("invalid_params", "path must not be empty");
 	}
@@ -40,8 +42,8 @@ ToolResult tool_workspace_write(ToolContext &p_ctx) {
 		return write_failure("too_large", "content exceeds the 16 MiB limit");
 	}
 
-	const bool overwrite = bool(p_ctx.args.get("overwrite", false));
-	const bool create_dirs = bool(p_ctx.args.get("create_dirs", true));
+	const bool overwrite = args.boolean("overwrite");
+	const bool create_dirs = args.boolean("create_dirs", true);
 
 	const PathResolution resolved = p_ctx.host->get_path_sandbox().resolve(raw_path);
 	if (!resolved.ok) {

@@ -1381,7 +1381,7 @@ ToolResult tool_canvas_edit(ToolContext &p_ctx) {
 	if (action == "add_layer") {
 		String name = args.has("name") && args["name"].get_type() == Variant::STRING
 				? String(args["name"])
-				: vformat(TTR("Layer %d"), document->layers.size() + 1);
+				: TTR("Layer {v}").format(Dictionary({ { "v", document->layers.size() + 1 } }));
 		Color fill(0, 0, 0, 0);
 		if (args.has("color")) {
 			String reason;

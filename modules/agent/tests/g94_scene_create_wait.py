@@ -72,6 +72,16 @@ def start_game(engine: V2Engine) -> str:
     return run_id
 
 
+def wait_to_terminal(engine, args: dict, budget: float = 8.0) -> dict:
+    """S1-A2: runtime.wait returns status=running + wait_id after one slice."""
+    awaited = engine.tool("runtime.wait", args)
+    deadline = time.monotonic() + budget
+    while (awaited.get("ok") and awaited.get("data", {}).get("status") == "running"
+           and awaited.get("data", {}).get("wait_id") and time.monotonic() < deadline):
+        awaited = engine.tool("runtime.wait", {"wait_id": awaited["data"]["wait_id"]})
+    return awaited
+
+
 def main() -> int:
     parser = argparse.ArgumentParser()
     parser.add_argument("--exe", type=Path, default=DEFAULT_EXE)
@@ -253,7 +263,7 @@ def main() -> int:
             run_id = start_game(engine)
             pulse = engine.tool("runtime.command", {"run_id": run_id, "command": "pulse_later", "args": {}})
             check("game schedules the signal", bool(pulse.get("ok")) and pulse["data"].get("value", {}).get("scheduled") is True, pulse)
-            waited = engine.tool("runtime.wait", {
+            waited = wait_to_terminal(engine, {
                 "run_id": run_id,
                 "mode": "signal",
                 "path": "/root/G68Game",
@@ -279,7 +289,7 @@ def main() -> int:
 
             again = engine.tool("runtime.command", {"run_id": run_id, "command": "pulse_later", "args": {}})
             check("game schedules a second signal", bool(again.get("ok")), again)
-            second = engine.tool("runtime.wait", {
+            second = wait_to_terminal(engine, {
                 "run_id": run_id,
                 "mode": "signal",
                 "path": "/root/G68Game",

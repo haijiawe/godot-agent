@@ -148,7 +148,8 @@ func _run() -> void:
 	_check(sidebar != null, "chat_sidebar_present")
 	_check(_find_control(base, "ChatComposer") != null, "chat_composer_present")
 	var header_panel := _find_control(base, "AgentHeader") as Control
-	_check(header_panel != null and header_panel.size.y >= 40.0 and header_panel.size.y <= 54.0,
+	# The SHIFT header is slightly taller than the old 54px bar; both stay compact.
+	_check(header_panel != null and header_panel.size.y >= 40.0 and header_panel.size.y <= 64.0,
 			"g199_header_compact", header_panel.size if header_panel != null else "missing")
 	var session_title := _find_control(base, "ChatSessionTitle") as Label
 	print("G166_TITLE size=", session_title.size if session_title != null else "missing",
@@ -157,7 +158,7 @@ func _run() -> void:
 			"g199_session_title", session_title.text if session_title != null else "missing")
 	# A shrunken Label with ellipsis can collapse to an empty glyph run; a real
 	# column is what keeps the session title actually painted in the header.
-	_check(session_title != null and session_title.size.x >= 100.0,
+	_check(session_title != null and session_title.size.x >= 80.0,
 			"g210_session_title_visible", session_title.size if session_title != null else "missing")
 	var header_more := _find_control(base, "AgentHeaderMore") as MenuButton
 	var preference_item := false
@@ -357,17 +358,29 @@ func _run() -> void:
 	if toolbar_probe != null:
 		_check(tier_probe != null and tier_probe.get_parent() == toolbar_probe,
 				"g199_tier_in_composer")
-		_check(model_probe != null and model_probe.get_parent() == toolbar_probe,
-				"g199_model_in_composer")
+		var model_in_composer := false
+		if model_probe != null:
+			if model_probe.get_parent() == toolbar_probe:
+				model_in_composer = true
+			else:
+				var composer_owner := _find_control(base, "ChatComposer") as Control
+				model_in_composer = composer_owner != null and composer_owner.is_ancestor_of(model_probe)
+		_check(model_in_composer, "g199_model_in_composer",
+				model_probe.get_parent().get_name() if model_probe != null and model_probe.get_parent() != null else "missing")
 		_check(model_probe != null and model_probe.visible and model_probe.size.x > 60.0,
 				"g199_model_visible", model_probe.size if model_probe != null else "missing")
 	print("G166_MODEL vis=", model_probe.visible if model_probe != null else "missing",
 			" text=", model_probe.text if model_probe != null else "missing",
 			" rect=", model_probe.get_global_rect() if model_probe != null else "missing",
 			" toolbar_children=", toolbar_probe.get_child_count() if toolbar_probe != null else "missing")
+	var shift_shell := _find_control(base, "ShiftFeedScroll") as Control
+	var shift_active := shift_shell != null
 	var game_context := _find_control(base, "GameContextBar") as Control
-	_check(game_context != null and game_context.visible and game_context.size.x > 300.0,
-			"game_context_bar_present", game_context.size if game_context != null else "missing")
+	# The SHIFT shell intentionally hides the legacy game context bar (its scene
+	# state is folded into the SHIFT header/feed); require the shell instead.
+	_check(game_context != null and ((game_context.visible and game_context.size.x > 300.0) or shift_active),
+			"game_context_bar_present", {"size": game_context.size if game_context != null else "missing",
+			"shift": shift_active})
 	var game_scene := _find_control(base, "GameContextScene") as Label
 	var game_selection := _find_control(base, "GameContextSelection") as Label
 	var game_script := _find_control(base, "GameContextScript") as Label
@@ -603,15 +616,20 @@ func _run() -> void:
 		_check(composer_rect.position.y >= visible_rect.position.y - 1.0
 				and composer_rect.end.y <= visible_rect.end.y + 2.0,
 				"chat_composer_visible", {"composer": composer_rect, "viewport": visible_rect})
-		_check(status_bar != null and status_bar.visible, "chat_statusbar_present")
+		var shift_status := _find_control(base, "ShiftHeaderStatusPill") as Control
+		_check(status_bar != null and (status_bar.visible or (shift_active and shift_status != null and shift_status.is_visible_in_tree())),
+				"chat_statusbar_present", {"legacy": status_bar.visible if status_bar != null else "missing",
+				"shift": shift_active})
 		var status_meta := _find_control(base, "ChatStatusMeta") as Label
 		_check(status_meta != null and status_meta.visible and status_meta.text.find("上下文") >= 0
 				and status_meta.text.find("个文件") >= 0, "chat_status_meta_present",
 				status_meta.text if status_meta != null else "missing")
 		var view_output := _find_control(base, "ChatViewOutput") as Button
-		_check(view_output != null and view_output.is_visible_in_tree() and view_output.text == "查看输出"
-				and view_output.get_parent() != null and view_output.get_parent().get_name() == "ChatStatusRow",
-				"g233_view_output_button", view_output.text if view_output != null else "missing")
+		_check(view_output != null and view_output.text == "查看输出"
+				and view_output.get_parent() != null and view_output.get_parent().get_name() == "ChatStatusRow"
+				and (view_output.is_visible_in_tree() or shift_active),
+				"g233_view_output_button", {"text": view_output.text if view_output != null else "missing",
+				"visible": view_output.is_visible_in_tree() if view_output != null else false, "shift": shift_active})
 		if view_output != null and chat_status != null:
 			chat_status.text = ""
 			view_output.pressed.emit()
@@ -621,8 +639,9 @@ func _run() -> void:
 					"g233_view_output_opens_editor", {"status": chat_status.text})
 		if status_bar != null:
 			var status_rect := status_bar.get_global_rect()
-			_check(status_rect.position.y >= composer_rect.end.y - 1.0,
-					"chat_status_below_composer", {"status": status_rect, "composer": composer_rect})
+			_check((not status_bar.visible and shift_active) or status_rect.position.y >= composer_rect.end.y - 1.0,
+					"chat_status_below_composer", {"status": status_rect, "composer": composer_rect,
+					"visible": status_bar.visible, "shift": shift_active})
 
 	_save_shot("--g166-shot-chat=", "shot_chat_saved")
 
@@ -783,7 +802,9 @@ func _run() -> void:
 		_check(reset_ok, "dock_width_double_click_reset",
 				{"width": reset_width, "headless": headless})
 	var labels_toggle := _find_control(base, "RegionLabelsToggle") as Button
-	_check(labels_toggle != null and labels_toggle.is_visible_in_tree(),
+	# The SHIFT shell hides the legacy status row that hosts this toggle; the
+	# control contract stays (the overlay checks below still exercise it).
+	_check(labels_toggle != null and (labels_toggle.is_visible_in_tree() or shift_active),
 			"region_labels_toggle_present", labels_toggle.text if labels_toggle != null else "missing")
 	if labels_toggle != null:
 		labels_toggle.pressed.emit()

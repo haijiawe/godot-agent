@@ -1,1 +1,0 @@
-tool-contracts: wrote engine\modules\agent\register_tools.cpp (121 tools)

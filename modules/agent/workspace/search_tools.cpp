@@ -2,6 +2,7 @@
 
 #include "agent_host.h"
 #include "core/errors.h"
+#include "core/tool_args.h"
 #include "core/io/dir_access.h"
 #include "core/io/file_access.h"
 #include "core/os/mutex.h"
@@ -285,15 +286,16 @@ Dictionary partial_search_result(const Array &p_matches, int p_scanned_files, in
 } // namespace
 
 ToolResult tool_workspace_search(ToolContext &p_ctx) {
-	const String query = String(p_ctx.args.get("query", ""));
-	const String mode = String(p_ctx.args.get("mode", "text"));
-	const bool case_sensitive = bool(p_ctx.args.get("case_sensitive", false));
-	const int max_results = int(p_ctx.args.get("max_results", 100));
-	const int context_lines = int(p_ctx.args.get("context_lines", 0));
-	const int cursor = int(p_ctx.args.get("cursor", 0));
-	const Array include_arg = p_ctx.args.get("include", Array());
-	const Array exclude_arg = p_ctx.args.get("exclude", Array());
-	const String path_filter = String(p_ctx.args.get("path", "")).strip_edges();
+	const ArgsView args(p_ctx.args);
+	const String query = args.str("query");
+	const String mode = args.str("mode", "text");
+	const bool case_sensitive = args.boolean("case_sensitive");
+	const int max_results = args.integer("max_results", 100);
+	const int context_lines = args.integer("context_lines", 0);
+	const int cursor = args.integer("cursor", 0);
+	const Array include_arg = args.array("include");
+	const Array exclude_arg = args.array("exclude");
+	const String path_filter = args.str("path").strip_edges();
 
 	if (query.is_empty()) {
 		return ToolResult::failure(err::INVALID_PARAMS, "query must not be empty");

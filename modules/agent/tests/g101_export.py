@@ -142,9 +142,9 @@ def main() -> int:
         # build version. Without it the editor prints an error and the probe hangs
         # on a process that never writes the executable.
         templates = Path(os.environ.get("APPDATA", "")) / "Godot" / "export_templates"
-        if not templates.exists() or not any(templates.glob("*/*windows*")):
-            print(f"PROBE_SKIP=no Windows export template under {templates}; "
-                  f"install the 4.8 export templates to run this gate")
+        if not templates.exists() or not any(templates.glob("*/*windows_release*")):
+            print(f"PROBE_SKIP=no Windows release export template under {templates}; "
+                  f"install the 4.8 release export templates to run this gate")
             return 0
         export_release(args.exe, args.project, output, timeout=600.0)
     else:

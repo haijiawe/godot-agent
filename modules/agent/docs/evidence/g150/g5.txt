@@ -1,2 +1,0 @@
-G5_LOG=C:\Users\MSUser\AppData\Local\Temp\g5-llm-e7o2io22\g5.log
-G5_RESULT=PASS

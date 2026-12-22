@@ -47,6 +47,14 @@ MANUAL_PROBES = {
     "g296_team_game": "real-model long run (~40 min): python tests/g296_team_game.py --endpoint <relay>",
 }
 
+# Probes that legitimately outlive the 180 s default: g267 compiles a real C++
+# GDExtension with scons (600 s budget in its own loop), g298 is a 200-round soak
+# of a long-lived editor process. Keep the default for everything else.
+PROBE_TIMEOUTS = {
+    "g267_gdextension_build.py": 600.0,
+    "g298_soak.py": 300.0,
+}
+
 # A probe that launches the engine is the slow layer; one that only parses text
 # or exercises a pure module stays in the fast tier.
 ENGINE_MARKERS = (
@@ -220,6 +228,7 @@ def kill_tree(pid: int) -> None:
 
 
 def run_one(path: Path, exe: Path, timeout: float, isolate: bool, log_dir: Path) -> Result:
+    timeout = max(timeout, PROBE_TIMEOUTS.get(path.name, 0.0))
     flags = declared_flags(path)
     argv = probe_argv(path, exe, flags)
     env = os.environ.copy()

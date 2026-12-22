@@ -1,4 +1,5 @@
 #include "ui/dock/agent_dock.h"
+#include "ui/dock/dock_view_state.h"
 #include "ui/shared/ui_names.h"
 #include "ui/shared/ui_detail.h"
 #include "ui/shared/ui_theme_variants.h"
@@ -104,26 +105,26 @@ Ref<Texture2D> AgentDock::_load_preview_texture_cached(const String &p_path) {
 	const String key = p_path + "|" + itos(mtime) + "|" + itos(size);
 	const Ref<Texture2D> *cached = preview_cache.getptr(key);
 	if (cached != nullptr) {
-		preview_cache_hits++;
-		preview_last_width = (*cached)->get_width();
-		preview_last_height = (*cached)->get_height();
+		preview_ui.cache_hits++;
+		preview_ui.last_width = (*cached)->get_width();
+		preview_ui.last_height = (*cached)->get_height();
 		return *cached;
 	}
-	preview_cache_misses++;
+	preview_ui.cache_misses++;
 	bool resized = false;
 	const Ref<Texture2D> texture = _read_preview_texture(p_path, resized);
 	if (texture.is_null()) {
-		preview_skipped++;
+		preview_ui.skipped++;
 		return Ref<Texture2D>();
 	}
 	if (resized) {
-		preview_resized++;
+		preview_ui.resized++;
 	}
-	preview_last_width = texture->get_width();
-	preview_last_height = texture->get_height();
+	preview_ui.last_width = texture->get_width();
+	preview_ui.last_height = texture->get_height();
 	if (preview_cache.size() >= kPreviewCacheMaxEntries) {
 		preview_cache.clear();
-		preview_cache_evictions++;
+		preview_ui.cache_evictions++;
 	}
 	preview_cache[key] = texture;
 	return texture;
@@ -132,13 +133,13 @@ Ref<Texture2D> AgentDock::_load_preview_texture_cached(const String &p_path) {
 Dictionary AgentDock::preview_cache_stats() const {
 	Dictionary out;
 	out["entries"] = preview_cache.size();
-	out["hits"] = int64_t(preview_cache_hits);
-	out["misses"] = int64_t(preview_cache_misses);
-	out["evictions"] = int64_t(preview_cache_evictions);
-	out["resized"] = int64_t(preview_resized);
-	out["skipped"] = int64_t(preview_skipped);
-	out["last_width"] = int64_t(preview_last_width);
-	out["last_height"] = int64_t(preview_last_height);
+	out["hits"] = int64_t(preview_ui.cache_hits);
+	out["misses"] = int64_t(preview_ui.cache_misses);
+	out["evictions"] = int64_t(preview_ui.cache_evictions);
+	out["resized"] = int64_t(preview_ui.resized);
+	out["skipped"] = int64_t(preview_ui.skipped);
+	out["last_width"] = int64_t(preview_ui.last_width);
+	out["last_height"] = int64_t(preview_ui.last_height);
 	out["max_entries"] = kPreviewCacheMaxEntries;
 	out["max_dimension"] = kPreviewMaxDimension;
 	return out;
@@ -361,25 +362,25 @@ void AgentDock::_bind_methods() {
 }
 
 void AgentDock::_toggle_chat_history() {
-	if (history_overlay == nullptr || chat_sidebar_panel == nullptr) {
+	if (history_ui.overlay == nullptr || chat_ui.sidebar_panel == nullptr) {
 		return;
 	}
-	const bool show = !history_overlay->is_visible();
+	const bool show = !history_ui.overlay->is_visible();
 	if (show) {
 		// History belongs to the conversation; reveal it where the user can see
 		// it instead of toggling an invisible strip behind another surface.
 		_close_workbench();
 	}
-	history_overlay->set_visible(show);
-	chat_sidebar_panel->set_visible(show);
+	history_ui.overlay->set_visible(show);
+	chat_ui.sidebar_panel->set_visible(show);
 }
 
 void AgentDock::_close_chat_history() {
-	if (history_overlay != nullptr) {
-		history_overlay->set_visible(false);
+	if (history_ui.overlay != nullptr) {
+		history_ui.overlay->set_visible(false);
 	}
-	if (chat_sidebar_panel != nullptr) {
-		chat_sidebar_panel->set_visible(false);
+	if (chat_ui.sidebar_panel != nullptr) {
+		chat_ui.sidebar_panel->set_visible(false);
 	}
 }
 
@@ -405,28 +406,28 @@ void AgentDock::unhandled_key_input(const Ref<InputEvent> &p_event) {
 			key->get_keycode() != Key::ESCAPE) {
 		return;
 	}
-	if (shift_sub_popup_open) {
+	if (shift_ui.sub_popup_open) {
 		_on_shift_sub_popup_close();
 		get_viewport()->set_input_as_handled();
 		return;
 	}
-	if (shift_perm_open) {
+	if (shift_ui.perm_open) {
 		_close_shift_permission_popup();
 		get_viewport()->set_input_as_handled();
 		return;
 	}
-	if (chat_model_popup != nullptr && chat_model_popup->is_visible()) {
+	if (chat_ui.model_popup != nullptr && chat_ui.model_popup->is_visible()) {
 		_close_chat_model_popup();
 		get_viewport()->set_input_as_handled();
 		return;
 	}
-	if (history_overlay != nullptr && history_overlay->is_visible()) {
+	if (history_ui.overlay != nullptr && history_ui.overlay->is_visible()) {
 		_close_chat_history();
 		get_viewport()->set_input_as_handled();
 		return;
 	}
-	if (team_overlay != nullptr && team_overlay->is_visible()) {
-		if (workbench_active_page != 0) {
+	if (team_ui.overlay != nullptr && team_ui.overlay->is_visible()) {
+		if (workbench_ui.active_page != 0) {
 			_show_workbench_page(0);
 		} else {
 			_close_workbench();
@@ -436,51 +437,49 @@ void AgentDock::unhandled_key_input(const Ref<InputEvent> &p_event) {
 }
 
 void AgentDock::_refresh_session_meta() {
-	if (session_meta_label == nullptr) {
+	if (chrome_ui.session_meta_label == nullptr) {
 		return;
 	}
-	if (shift_header_avatar != nullptr) {
+	if (shift_ui.header_avatar != nullptr) {
 		int reports = 0;
-		for (int i = 0; i < shift_entries_cache.size(); i++) {
-			if (shift_entries_cache[i].get_type() != Variant::DICTIONARY) {
+		for (int i = 0; i < shift_ui.entries_cache.size(); i++) {
+			if (shift_ui.entries_cache[i].get_type() != Variant::DICTIONARY) {
 				continue;
 			}
-			const String status = String(Dictionary(shift_entries_cache[i]).get("status", ""));
+			const String status = String(Dictionary(shift_ui.entries_cache[i]).get("status", ""));
 			if (status == "done" || status == "completed" || status == "success" || status == "failed" ||
 					status == "error" || status == "timeout" || status == "cancelled" || status == "interrupted") {
 				reports++;
 			}
 		}
-		session_meta_label->set_text(vformat(TTR(String::utf8("主助手 · %d 条回报")), reports));
-		session_meta_label->set_tooltip_text(session_meta_label->get_text());
+		chrome_ui.session_meta_label->set_text(vformat(TTR(String::utf8("主助手 · %d 条回报")), reports));
+		chrome_ui.session_meta_label->set_tooltip_text(chrome_ui.session_meta_label->get_text());
 		return;
 	}
-	const String scene = game_context_scene != nullptr
-			? game_context_scene->get_text()
+	const String scene = game_ui.context_scene != nullptr
+			? game_ui.context_scene->get_text()
 			: TTR("No scene open");
 	String changes;
-	if (changes_label != nullptr) {
-		changes = changes_label->get_text().strip_edges();
+	if (chat_ui.changes_label != nullptr) {
+		changes = chat_ui.changes_label->get_text().strip_edges();
 	}
 	if (changes.is_empty()) {
 		changes = TTR("No changes yet");
 	}
-	session_meta_label->set_text(scene);
-	session_meta_label->set_tooltip_text(scene + String::utf8(" · ") + changes);
+	chrome_ui.session_meta_label->set_text(scene);
+	chrome_ui.session_meta_label->set_tooltip_text(scene + String::utf8(" · ") + changes);
 }
 
 void AgentDock::_refresh_chat_view_button() {
-	if (chat_view_button == nullptr) {
+	if (chat_ui.view_button == nullptr) {
 		return;
 	}
-	const String view_label = chat_view_mode == "compact" ? TTR("Compact")
-			: chat_view_mode == "detailed" ? TTR("Detailed")
-			: chat_view_mode == "verbose" ? TTR("Verbose")
+	const String view_label = chat_ui.view_mode == "compact" ? TTR("Compact")
+			: chat_ui.view_mode == "detailed" ? TTR("Detailed")
+			: chat_ui.view_mode == "verbose" ? TTR("Verbose")
 										 : TTR("Standard");
-	chat_view_button->set_text(view_label);
-	chat_view_button->set_tooltip_text(vformat(
-			TTR("Transcript detail: %s. Click to cycle Compact, Standard, Detailed, Verbose. Verbose shows thinking and every tool step."),
-			view_label));
+	chat_ui.view_button->set_text(view_label);
+	chat_ui.view_button->set_tooltip_text(TTR("Transcript detail: {view_label}. Click to cycle Compact, Standard, Detailed, Verbose. Verbose shows thinking and every tool step.").format(Dictionary({ { "view_label", view_label } })));
 }
 
 void AgentDock::_relocalize_static_chrome() {
@@ -504,9 +503,17 @@ void AgentDock::_notification(int p_what) {
 		callable_mp(this, &AgentDock::_restore_dock_width).call_deferred();
 	}
 	if (p_what == NOTIFICATION_TRANSLATION_CHANGED) {
+		// Theme cache invalidation point for language switches (D2): cached
+		// StyleBox/Theme instances are rebuilt on next use.
+		_ui_theme_cache_clear();
 		// Reapply composed labels (tier button, view button, context bar) once the
 		// switch settles, instead of polling TTR from the process callback.
 		callable_mp(this, &AgentDock::_relocalize_static_chrome).call_deferred();
+	}
+	if (p_what == NOTIFICATION_PREDELETE) {
+		// Release cached StyleBox/Theme refs with the dock so nothing survives
+		// into ResourceCache teardown.
+		_ui_theme_cache_clear();
 	}
 	if (p_what == NOTIFICATION_PROCESS) {
 		// Relative queue/activity times are a live surface. Rebuild nothing;
@@ -515,52 +522,52 @@ void AgentDock::_notification(int p_what) {
 		const uint64_t now_ms = OS::get_singleton() != nullptr ? OS::get_singleton()->get_ticks_msec() : 0;
 		// The running indicator's clock is the only part that must move while a
 		// turn streams: repaint the elapsed suffix in place, never the transcript.
-		if (chat_status_live && chat_status != nullptr && chat_run_started_ms != 0 && now_ms >= status_hold_ms &&
-				(chat_status_tick_ms == 0 || now_ms >= chat_status_tick_ms + 1000)) {
-			chat_status_tick_ms = now_ms;
-			chat_status->set_text(chat_status_base + String::utf8(" · ") +
-					_run_elapsed_label(now_ms - chat_run_started_ms));
+		if (chat_ui.status_live && chat_ui.status != nullptr && chat_ui.run_started_ms != 0 && now_ms >= chrome_ui.status_hold_ms &&
+				(chat_ui.status_tick_ms == 0 || now_ms >= chat_ui.status_tick_ms + 1000)) {
+			chat_ui.status_tick_ms = now_ms;
+			chat_ui.status->set_text(chat_ui.status_base + String::utf8(" · ") +
+					_run_elapsed_label(now_ms - chat_ui.run_started_ms));
 		}
-		if (workbench_surface != nullptr && workbench_surface->is_visible() &&
-				(workbench_time_refresh_ms == 0 || now_ms >= workbench_time_refresh_ms + 1000)) {
-			workbench_time_refresh_ms = now_ms;
+		if (workbench_ui.surface != nullptr && workbench_ui.surface->is_visible() &&
+				(workbench_ui.time_refresh_ms == 0 || now_ms >= workbench_ui.time_refresh_ms + 1000)) {
+			workbench_ui.time_refresh_ms = now_ms;
 			_refresh_workbench_relative_times();
 		}
 		_update_dock_resize_handle_rect();
 		_tick_shift_ui(now_ms);
-		if (region_labels_overlay != nullptr && region_labels_overlay->is_visible() &&
-				(region_labels_refresh_ms == 0 || now_ms >= region_labels_refresh_ms + 150)) {
-			region_labels_refresh_ms = now_ms;
+		if (region_ui.labels_overlay != nullptr && region_ui.labels_overlay->is_visible() &&
+				(region_ui.labels_refresh_ms == 0 || now_ms >= region_ui.labels_refresh_ms + 150)) {
+			region_ui.labels_refresh_ms = now_ms;
 			_update_region_labels();
 		}
 	}
 	if (p_what == NOTIFICATION_RESIZED) {
 		const bool compact = get_size().x < 320;
-		if (chat_model_button != nullptr) {
-			chat_model_button->set_visible(!compact);
+		if (chat_ui.model_button != nullptr) {
+			chat_ui.model_button->set_visible(!compact);
 		}
-		if (game_context_bar != nullptr) {
-			game_context_bar->set_visible(false);
+		if (game_ui.context_bar != nullptr) {
+			game_ui.context_bar->set_visible(false);
 		}
 		Control *action_menu = Object::cast_to<Control>(find_child("ChatActionMenu", true, false));
 		if (action_menu != nullptr) {
 			action_menu->set_visible(!compact);
 		}
-		if (chat_empty != nullptr) {
-			Node *grid_node = chat_empty->find_child("ChatEmptyGrid", true, false);
+		if (chat_ui.empty != nullptr) {
+			Node *grid_node = chat_ui.empty->find_child("ChatEmptyGrid", true, false);
 			GridContainer *empty_grid = Object::cast_to<GridContainer>(grid_node);
 			if (empty_grid != nullptr) {
 				empty_grid->set_columns(get_size().x < 460 ? 1 : 2);
 			}
 		}
-		if (artifact_drop_overlay != nullptr && artifact_drop_overlay->is_visible()) {
+		if (artifact_ui.drop_overlay != nullptr && artifact_ui.drop_overlay->is_visible()) {
 			_update_artifact_drop_overlay();
 		}
-		if (chat_model_popup != nullptr && chat_model_popup->is_visible()) {
+		if (chat_ui.model_popup != nullptr && chat_ui.model_popup->is_visible()) {
 			callable_mp(this, &AgentDock::_place_chat_model_popup).call_deferred();
 		}
 		_layout_shift_overlays();
-		if (region_labels_overlay != nullptr && region_labels_overlay->is_visible()) {
+		if (region_ui.labels_overlay != nullptr && region_ui.labels_overlay->is_visible()) {
 			_update_region_labels();
 		}
 	}
@@ -588,7 +595,7 @@ void AgentDock::_notification(int p_what) {
 				(settings->check_changed_settings_in_group("interface/theme/atmosphere") ||
 						settings->check_changed_settings_in_group("agent/ui/theme"))) {
 			const String style_id = EditorAtmosphere::current_style();
-			if (_agent_theme_id(ui_theme_id) != style_id) {
+			if (_agent_theme_id(chrome_ui.ui_theme_id) != style_id) {
 				_apply_ui_theme(_agent_theme_index(style_id), false);
 			}
 		}
@@ -596,7 +603,7 @@ void AgentDock::_notification(int p_what) {
 }
 
 void AgentDock::_update_team_columns() {
-	if (agents_roster_cards == nullptr) {
+	if (agents_ui.roster_cards == nullptr) {
 		return;
 	}
 	// Two columns need 170px cards plus the 8px gap. Measure the team scroll
@@ -611,39 +618,39 @@ void AgentDock::_update_team_columns() {
 		}
 	}
 	const int columns = width >= 1000 ? 4 : (width >= 760 ? 3 : (width < 348 ? 1 : 2));
-	if (agents_roster_cards->get_columns() != columns) {
-		agents_roster_cards->set_columns(columns);
+	if (agents_ui.roster_cards->get_columns() != columns) {
+		agents_ui.roster_cards->set_columns(columns);
 	}
 }
 
 void AgentDock::_update_dock_resize_handle_rect() {
-	if (dock_resize_handle == nullptr) {
+	if (chrome_ui.dock_resize_handle == nullptr) {
 		return;
 	}
 	const bool should_show = is_visible_in_tree();
-	if (dock_resize_handle->is_visible() != should_show) {
-		dock_resize_handle->set_visible(should_show);
+	if (chrome_ui.dock_resize_handle->is_visible() != should_show) {
+		chrome_ui.dock_resize_handle->set_visible(should_show);
 	}
 	if (!should_show) {
 		return;
 	}
 	const Vector2 target_pos = get_global_rect().position;
 	const Size2 target_size(6.0f, MAX(24.0f, get_size().y));
-	if (dock_resize_handle->get_position() != target_pos) {
-		dock_resize_handle->set_position(target_pos);
+	if (chrome_ui.dock_resize_handle->get_position() != target_pos) {
+		chrome_ui.dock_resize_handle->set_position(target_pos);
 	}
-	if (dock_resize_handle->get_size() != target_size) {
-		dock_resize_handle->set_size(target_size);
+	if (chrome_ui.dock_resize_handle->get_size() != target_size) {
+		chrome_ui.dock_resize_handle->set_size(target_size);
 	}
 }
 
 void AgentDock::_on_dock_resize_handle_input(const Ref<InputEvent> &p_event) {
 	Ref<InputEventMouseButton> button = p_event;
 	if (button.is_valid() && button->get_button_index() == MouseButton::LEFT) {
-		AgentDockResizeHandle *handle = static_cast<AgentDockResizeHandle *>(dock_resize_handle);
+		AgentDockResizeHandle *handle = static_cast<AgentDockResizeHandle *>(chrome_ui.dock_resize_handle);
 		if (button->is_pressed()) {
 			if (button->is_double_click()) {
-				dock_resize_dragging = false;
+				chrome_ui.dock_resize_dragging = false;
 				if (handle != nullptr) {
 					handle->dragging = false;
 					handle->queue_redraw();
@@ -651,15 +658,15 @@ void AgentDock::_on_dock_resize_handle_input(const Ref<InputEvent> &p_event) {
 				_apply_dock_width(float(_preferred_dock_width()));
 				return;
 			}
-			dock_resize_dragging = true;
-			dock_resize_start_x = button->get_global_position().x;
-			dock_resize_start_width = get_size().x;
+			chrome_ui.dock_resize_dragging = true;
+			chrome_ui.dock_resize_start_x = button->get_global_position().x;
+			chrome_ui.dock_resize_start_width = get_size().x;
 			if (handle != nullptr) {
 				handle->dragging = true;
 				handle->queue_redraw();
 			}
-		} else if (dock_resize_dragging) {
-			dock_resize_dragging = false;
+		} else if (chrome_ui.dock_resize_dragging) {
+			chrome_ui.dock_resize_dragging = false;
 			if (handle != nullptr) {
 				handle->dragging = false;
 				handle->queue_redraw();
@@ -668,9 +675,9 @@ void AgentDock::_on_dock_resize_handle_input(const Ref<InputEvent> &p_event) {
 		return;
 	}
 	Ref<InputEventMouseMotion> motion = p_event;
-	if (dock_resize_dragging && motion.is_valid()) {
-		const float moved = dock_resize_start_x - motion->get_global_position().x;
-		_apply_dock_width(dock_resize_start_width + moved);
+	if (chrome_ui.dock_resize_dragging && motion.is_valid()) {
+		const float moved = chrome_ui.dock_resize_start_x - motion->get_global_position().x;
+		_apply_dock_width(chrome_ui.dock_resize_start_width + moved);
 	}
 }
 
@@ -754,7 +761,7 @@ void AgentDock::_restore_dock_width() {
 }
 
 void AgentDock::_capture_run_resource_baseline(const Dictionary &p_state) {
-	run_resource_baseline.clear();
+	chrome_ui.run_resource_baseline.clear();
 	const Array resources = p_state.get("resources", Array());
 	for (int i = 0; i < resources.size(); i++) {
 		if (resources[i].get_type() != Variant::DICTIONARY) {
@@ -762,84 +769,71 @@ void AgentDock::_capture_run_resource_baseline(const Dictionary &p_state) {
 		}
 		const Dictionary resource = resources[i];
 		if (String(resource.get("action", "")) == "write") {
-			run_resource_baseline[String(resource.get("path", ""))] = int(resource.get("count", 1));
+			chrome_ui.run_resource_baseline[String(resource.get("path", ""))] = int(resource.get("count", 1));
 		}
 	}
 }
 
 void AgentDock::refresh(const Dictionary &p_snapshot) {
 	ScopedMetricTimer metric_timer("dock_refresh_ms");
-	if (status_label == nullptr) {
+	if (chrome_ui.status_label == nullptr) {
 		return;
 	}
 	AgentHost *host = AgentHost::get_singleton();
 	if (host == nullptr) {
 		return;
 	}
-	const String tier_signature = String(p_snapshot.get("tier", "read-only"));
 	// The permission label is built from TTR at refresh time, so it has to be
 	// re-applied even when the snapshot itself is unchanged; otherwise a locale
 	// switch leaves the first (possibly English) rendering in place forever.
-	_refresh_tier_button(tier_signature);
+	_refresh_tier_button(String(p_snapshot.get("tier", "read-only")));
+	_refresh_external_badge();
 	// The host bumps ui_revision for every refresh it requests (streaming ticks,
 	// tool calls, chat/team/work-mode mutations), so comparing that integer
 	// replaces hashing the whole cards, chats, subagents, team and history
 	// snapshots on every pass. Check it BEFORE building llm_state/cards: those
 	// walk the whole transcript and used to run on every early-return pass too.
 	const uint64_t ui_revision = uint64_t(int64_t(p_snapshot.get("ui_revision", 0)));
-	if (has_snapshot && ui_revision != 0 && ui_revision == shown_ui_revision) {
+	if (chrome_ui.has_snapshot && ui_revision != 0 && ui_revision == chrome_ui.shown_ui_revision) {
 		return;
 	}
-	has_snapshot = true;
-	shown_ui_revision = ui_revision;
-	const Dictionary llm_state = host->llm_state();
+	chrome_ui.has_snapshot = true;
+	chrome_ui.shown_ui_revision = ui_revision;
+	DockViewState view = build_dock_view_state(p_snapshot, host->llm_state(), host->llm_cards());
 	// A streaming refresh only needs the transcript. Snapshotting the whole
 	// edited scene every 100 ms would cost more than the tokens it displays.
-	const bool streaming_refresh = String(llm_state.get("phase", "")) == "streaming";
-	if (!streaming_refresh) {
+	if (!view.streaming) {
 		_refresh_game_context();
 	}
-	const Array cards = host->llm_cards();
-	const Variant task_value = p_snapshot.get("task", Variant());
-	const String mode = p_snapshot.get("mode", "unknown");
-	const String mode_label = mode == "editor" ? TTR("Editor") : mode == "game" ? TTR("Game") : TTR("Unknown Mode");
-	const Variant work_mode_value = p_snapshot.get("work_mode", Variant());
-	String work_mode_label = TTR("Project Policy");
-	if (work_mode_value.get_type() == Variant::DICTIONARY) {
-		work_mode_label = String(Dictionary(work_mode_value).get("label", work_mode_label));
+	chrome_ui.status_label->set_text(TTR("Online | {mode_label} | {work_mode_label}").format(Dictionary({ { "mode_label", view.mode_label }, { "work_mode_label", view.work_mode_label } })));
+	chrome_ui.status_label->add_theme_color_override("font_color", Color(0.48f, 0.84f, 0.60f));
+	if (view.tools_value.get_type() == Variant::ARRAY) {
+		const Array tools = view.tools_value;
+		chrome_ui.tools_label->set_text(TTR("Tools {v}").format(Dictionary({ { "v", tools.size() } })));
 	}
-	status_label->set_text(vformat(TTR("Online | %s | %s"), mode_label, work_mode_label));
-	status_label->add_theme_color_override("font_color", Color(0.48f, 0.84f, 0.60f));
-	const Variant tools_value = p_snapshot.get("tools", Variant());
-	if (tools_value.get_type() == Variant::ARRAY) {
-		const Array tools = tools_value;
-		tools_label->set_text(vformat(TTR("Tools %d"), tools.size()));
-	}
-	if (work_mode_badge != nullptr && work_mode_value.get_type() == Variant::DICTIONARY) {
-		const Dictionary work_mode_info = work_mode_value;
+	if (chrome_ui.work_mode_badge != nullptr && view.work_mode_value.get_type() == Variant::DICTIONARY) {
+		const Dictionary work_mode_info = view.work_mode_value;
 		const String label = String(work_mode_info.get("label", TTR("Project Policy")));
-		work_mode_badge->set_text(label);
+		chrome_ui.work_mode_badge->set_text(label);
 		const String description = String(work_mode_info.get("description", ""));
-		work_mode_badge->set_tooltip_text(description.is_empty() ? label : description);
+		chrome_ui.work_mode_badge->set_tooltip_text(description.is_empty() ? label : description);
 	}
 
-	_render_chat(host, &llm_state, &cards);
+	_render_chat(host, &view.llm_state, &view.cards);
 	_render_workbench_context(host);
 	_render_approvals(host);
 	_render_resources(host);
 	_render_subagents(host);
 	_render_context(host);
-	_render_shift(host, llm_state, cards);
+	_render_shift(host, view.llm_state, view.cards);
 
-	if (activity_view != nullptr) {
-		activity_view->clear();
-		activity_lines.clear();
+	if (chrome_ui.activity_view != nullptr) {
+		chrome_ui.activity_view->clear();
+		chrome_ui.activity_lines.clear();
 		const Array journal_events = host->llm_journal(120, host->chat_active_id());
 		const Dictionary journal_state = host->llm_journal_state(host->chat_active_id());
 		if (!journal_events.is_empty()) {
-			activity_view->add_text(vformat(TTR("Turn Journal | %d events | %d turns\n"),
-					int(journal_state.get("records", journal_events.size())),
-					int(journal_state.get("latest_turn", 0))));
+			chrome_ui.activity_view->add_text(TTR("Turn Journal | {v} events | {v1} turns\n").format(Dictionary({ { "v", int(journal_state.get("records", journal_events.size())) }, { "v1", int(journal_state.get("latest_turn", 0)) } })));
 			for (int i = 0; i < journal_events.size(); i++) {
 				if (journal_events[i].get_type() != Variant::DICTIONARY) {
 					continue;
@@ -853,21 +847,14 @@ void AgentDock::refresh(const Dictionary &p_snapshot) {
 				const String call_id = String(data.get("call_id", ""));
 				if (type == "turn/start") {
 					label = TTR("Turn start");
-					detail = vformat(TTR("prompt %d chars | images %d | plan %s"),
-							int(data.get("prompt_chars", 0)), int(data.get("images", 0)),
-							bool(data.get("plan_only", false)) ? TTR("yes") : TTR("no"));
+					detail = TTR("prompt {v} chars | images {v1} | plan {v2}").format(Dictionary({ { "v", int(data.get("prompt_chars", 0)) }, { "v1", int(data.get("images", 0)) }, { "v2", bool(data.get("plan_only", false)) ? TTR("yes") : TTR("no") } }));
 				} else if (type == "request/start") {
 					label = TTR("Request");
-					detail = vformat(TTR("%s | messages %d | tools %d | ~%d tokens"),
-							String(data.get("model", "?")), int(data.get("messages", 0)),
-							int(data.get("tools", 0)),
-							int(Dictionary(data.get("context", Dictionary())).get("used_tokens", 0)));
+					detail = TTR("{v} | messages {v1} | tools {v2} | ~{v3} tokens").format(Dictionary({ { "v", String(data.get("model", "?")) }, { "v1", int(data.get("messages", 0)) }, { "v2", int(data.get("tools", 0)) }, { "v3", int(Dictionary(data.get("context", Dictionary())).get("used_tokens", 0)) } }));
 					color = kInfoBlueMid;
 				} else if (type == "assistant/message") {
 					label = TTR("Assistant");
-					detail = vformat(TTR("%d chars | think %d | tool calls %d"),
-							int(data.get("chars", 0)), int(data.get("reasoning_chars", 0)),
-							int(data.get("tool_calls", 0)));
+					detail = TTR("{v} chars | think {v1} | tool calls {v2}").format(Dictionary({ { "v", int(data.get("chars", 0)) }, { "v1", int(data.get("reasoning_chars", 0)) }, { "v2", int(data.get("tool_calls", 0)) } }));
 				} else if (type == "tool/call") {
 					label = TTR("Tool call");
 					detail = String(data.get("name", "?"));
@@ -878,73 +865,58 @@ void AgentDock::refresh(const Dictionary &p_snapshot) {
 					color = Color(0.62f, 0.84f, 0.68f);
 				} else if (type == "tool/result") {
 					label = TTR("Tool result");
-					detail = vformat(TTR("%s | %s | %s | %d ms"),
-							String(data.get("tool", "?")),
-							bool(data.get("ok", false)) ? TTR("Success") : TTR("Failed"),
-							String(data.get("code", "-")), int64_t(data.get("elapsed_ms", 0)));
+					detail = TTR("{v} | {v1} | {v2} | {v3} ms").format(Dictionary({ { "v", String(data.get("tool", "?")) }, { "v1", bool(data.get("ok", false)) ? TTR("Success") : TTR("Failed") }, { "v2", String(data.get("code", "-")) }, { "v3", int64_t(data.get("elapsed_ms", 0)) } }));
 					color = bool(data.get("ok", false)) ? kOkGreenSoft : Color(1, 0.5f, 0.5f);
 				} else if (type == "approval/asked") {
 					label = TTR("Approval asked");
-					detail = vformat(TTR("%s | %s | expires %d ms"), String(data.get("tool", "?")),
-							String(data.get("action", "write")), int(data.get("expires_in_ms", 0)));
+					detail = TTR("{v} | {v1} | expires {v2} ms").format(Dictionary({ { "v", String(data.get("tool", "?")) }, { "v1", String(data.get("action", "write")) }, { "v2", int(data.get("expires_in_ms", 0)) } }));
 					color = Color(1.0f, 0.75f, 0.35f);
 				} else if (type == "approval/decided") {
 					label = TTR("Approval decided");
-					detail = vformat(TTR("%s | %s | %s"), String(data.get("tool", "?")),
-							bool(data.get("approved", false)) ? TTR("approved") : TTR("rejected"),
-							String(data.get("actor", "user")));
+					detail = TTR("{v} | {v1} | {v2}").format(Dictionary({ { "v", String(data.get("tool", "?")) }, { "v1", bool(data.get("approved", false)) ? TTR("approved") : TTR("rejected") }, { "v2", String(data.get("actor", "user")) } }));
 					color = bool(data.get("approved", false)) ? kOkGreenSoft : Color(1, 0.5f, 0.5f);
 				} else if (type == "retry/scheduled" || type == "retry/started") {
 					label = type == "retry/scheduled" ? TTR("Retry scheduled") : TTR("Retry started");
 					detail = type == "retry/scheduled"
-							? vformat(TTR("attempt %d | %d ms | %s"), int(data.get("attempt", 0)),
-									int(data.get("delay_ms", 0)), _error_message_label(String(data.get("reason", ""))))
-							: vformat(TTR("attempt %d | %s"), int(data.get("attempt", 0)), String(data.get("model", "?")));
+							? TTR("attempt {v} | {v1} ms | {v2}").format(Dictionary({ { "v", int(data.get("attempt", 0)) }, { "v1", int(data.get("delay_ms", 0)) }, { "v2", _error_message_label(String(data.get("reason", ""))) } }))
+							: TTR("attempt {v} | {v1}").format(Dictionary({ { "v", int(data.get("attempt", 0)) }, { "v1", String(data.get("model", "?")) } }));
 					color = Color(1.0f, 0.72f, 0.36f);
 				} else if (type == "context/runtime") {
 					label = TTR("Runtime context");
-					detail = vformat(TTR("%d chars | %d sections"), int(data.get("chars", 0)),
-							Array(data.get("sections", Array())).size());
+					detail = TTR("{v} chars | {v1} sections").format(Dictionary({ { "v", int(data.get("chars", 0)) }, { "v1", Array(data.get("sections", Array())).size() } }));
 					color = Color(0.62f, 0.72f, 0.9f);
 				} else if (type == "context/compacted") {
 					label = TTR("Compacted");
-					detail = vformat(TTR("%d messages | %d pruned | %d pinned | digest %d chars"),
-							int(data.get("dropped_messages", 0)), int(data.get("pruned_tools", 0)),
-							int(data.get("pinned_messages", 0)), int(data.get("digest_chars", 0)));
+					detail = TTR("{v} messages | {v1} pruned | {v2} pinned | digest {v3} chars").format(Dictionary({ { "v", int(data.get("dropped_messages", 0)) }, { "v1", int(data.get("pruned_tools", 0)) }, { "v2", int(data.get("pinned_messages", 0)) }, { "v3", int(data.get("digest_chars", 0)) } }));
 					color = Color(0.72f, 0.64f, 0.92f);
 				} else if (type == "step/end") {
 					label = TTR("Step end");
-					detail = vformat(TTR("%s | %d/%d tokens | %d ms"), String(data.get("status", "?")),
-							int(data.get("prompt_tokens", 0)), int(data.get("completion_tokens", 0)),
-							int64_t(data.get("latency_ms", 0)));
+					detail = TTR("{v} | {v1}/{v2} tokens | {v3} ms").format(Dictionary({ { "v", String(data.get("status", "?")) }, { "v1", int(data.get("prompt_tokens", 0)) }, { "v2", int(data.get("completion_tokens", 0)) }, { "v3", int64_t(data.get("latency_ms", 0)) } }));
 				} else if (type == "turn/end") {
 					label = TTR("Turn end");
-					detail = vformat(TTR("%s | %d steps | %d tools"), String(data.get("status", "?")),
-							int(data.get("steps", 0)), int(data.get("tool_calls", 0)));
+					detail = TTR("{v} | {v1} steps | {v2} tools").format(Dictionary({ { "v", String(data.get("status", "?")) }, { "v1", int(data.get("steps", 0)) }, { "v2", int(data.get("tool_calls", 0)) } }));
 					color = Color(0.68f, 0.74f, 0.84f);
 				} else if (type == "session/repair") {
 					label = TTR("Recovered");
-					detail = vformat(TTR("%d tool results closed as outcome_unknown"), int(data.get("results", 0)));
+					detail = TTR("{v} tool results closed as outcome_unknown").format(Dictionary({ { "v", int(data.get("results", 0)) } }));
 					color = Color(1.0f, 0.65f, 0.35f);
 				}
-				const int line_start = activity_view->get_line_count();
-				activity_view->push_color(color);
-				activity_view->add_text(vformat(TTR("#%d T%d.S%d | %s | %s\n"),
-						int(record.get("seq", 0)), int(record.get("turn", 0)),
-						int(record.get("step", 0)), label, detail));
-				activity_view->pop();
+				const int line_start = chrome_ui.activity_view->get_line_count();
+				chrome_ui.activity_view->push_color(color);
+				chrome_ui.activity_view->add_text(TTR("#{v} T{v1}.S{v2} | {label} | {detail}\n").format(Dictionary({ { "v", int(record.get("seq", 0)) }, { "v1", int(record.get("turn", 0)) }, { "v2", int(record.get("step", 0)) }, { "label", label }, { "detail", detail } })));
+				chrome_ui.activity_view->pop();
 				if (!call_id.is_empty()) {
-					activity_lines[call_id] = line_start;
+					chrome_ui.activity_lines[call_id] = line_start;
 				}
 			}
-			activity_view->add_text("\n");
+			chrome_ui.activity_view->add_text("\n");
 		} else {
-			activity_view->add_text(TTR("Turn Journal | no events persisted yet\n\n"));
+			chrome_ui.activity_view->add_text(TTR("Turn Journal | no events persisted yet\n\n"));
 		}
-		const Array trace = llm_state.get("trace", Array());
-		const Dictionary cost = llm_state.get("cost", Dictionary());
+		const Array trace = view.llm_state.get("trace", Array());
+		const Dictionary cost = view.llm_state.get("cost", Dictionary());
 		if (!trace.is_empty()) {
-			activity_view->add_text(vformat(TTR("Turn Trace | %d turns | tokens %d/%d | cost $%.6f\n"),
+			chrome_ui.activity_view->add_text(vformat(TTR("Turn Trace | %d turns | tokens %d/%d | cost $%.6f\n"),
 					trace.size(), int(cost.get("prompt_tokens", 0)), int(cost.get("completion_tokens", 0)),
 					double(cost.get("cost_usd", 0.0))));
 			for (int i = 0; i < trace.size(); i++) {
@@ -952,17 +924,16 @@ void AgentDock::refresh(const Dictionary &p_snapshot) {
 					continue;
 				}
 				const Dictionary entry = trace[i];
-				activity_view->add_text(vformat(TTR("  Turn %d | %s | %d/%d tokens | tools %d | %d ms | $%.6f\n"),
+				chrome_ui.activity_view->add_text(vformat(TTR("  Turn %d | %s | %d/%d tokens | tools %d | %d ms | $%.6f\n"),
 						int(entry.get("round", i + 1)), _status_label(String(entry.get("status", "?"))),
 						int(entry.get("prompt_tokens", 0)), int(entry.get("completion_tokens", 0)),
 						int(entry.get("tool_calls", 0)), int(entry.get("latency_ms", 0)),
 						double(entry.get("cost_usd", 0.0))));
 			}
-			activity_view->add_text("\n");
+			chrome_ui.activity_view->add_text("\n");
 		}
 		const Array recent_calls = host->get_recent_calls(64, host->chat_active_id());
-		activity_view->add_text(vformat(TTR("%s | calls %d | recent %d\n\n"),
-				_session_display_label(String(p_snapshot.get("session_id", "?"))), int(p_snapshot.get("call_count", 0)), recent_calls.size()));
+		chrome_ui.activity_view->add_text(TTR("{v} | calls {v1} | recent {v2}\n\n").format(Dictionary({ { "v", _session_display_label(String(p_snapshot.get("session_id", "?"))) }, { "v1", int(p_snapshot.get("call_count", 0)) }, { "v2", recent_calls.size() } })));
 		if (!recent_calls.is_empty()) {
 			for (int i = 0; i < recent_calls.size(); i++) {
 				if (recent_calls[i].get_type() != Variant::DICTIONARY) {
@@ -971,35 +942,30 @@ void AgentDock::refresh(const Dictionary &p_snapshot) {
 				const Dictionary call = recent_calls[i];
 				const String call_id = String(call.get("call_id", ""));
 				const String external_call_id = String(call.get("external_call_id", ""));
-				const int line_start = activity_view->get_line_count();
+				const int line_start = chrome_ui.activity_view->get_line_count();
 				const String display_id = external_call_id.is_empty() ? call_id : external_call_id;
 				const String code = String(call.get("code", ""));
-				activity_view->push_color(bool(call.get("ok", false)) ? kOkGreenSoft : Color(1, 0.5f, 0.5f));
-				activity_view->add_text(vformat(TTR("%s | %s | %s | %s | %d ms\n"),
-						display_id.is_empty() ? String("-") : display_id,
-						String(call.get("name", "?")),
-						bool(call.get("ok", false)) ? TTR("Success") : TTR("Failed"),
-						code.is_empty() || code == "ok" ? String("-") : code,
-						int64_t(call.get("elapsed_ms", 0))));
-				activity_view->pop();
+				chrome_ui.activity_view->push_color(bool(call.get("ok", false)) ? kOkGreenSoft : Color(1, 0.5f, 0.5f));
+				chrome_ui.activity_view->add_text(TTR("{v} | {v1} | {v2} | {v3} | {v4} ms\n").format(Dictionary({ { "v", display_id.is_empty() ? String("-") : display_id }, { "v1", String(call.get("name", "?")) }, { "v2", bool(call.get("ok", false)) ? TTR("Success") : TTR("Failed") }, { "v3", code.is_empty() || code == "ok" ? String("-") : code }, { "v4", int64_t(call.get("elapsed_ms", 0)) } })));
+				chrome_ui.activity_view->pop();
 				const String args_preview = String(call.get("args_preview", ""));
 				if (!args_preview.is_empty()) {
-					activity_view->add_text(args_preview + "\n");
+					chrome_ui.activity_view->add_text(args_preview + "\n");
 				}
 				const String message = _error_message_label(String(call.get("message", "")));
 				if (!message.is_empty()) {
-					activity_view->add_text(message + "\n");
+					chrome_ui.activity_view->add_text(message + "\n");
 				}
-				activity_view->add_text("\n");
+				chrome_ui.activity_view->add_text("\n");
 				if (!call_id.is_empty()) {
-					activity_lines[call_id] = line_start;
+					chrome_ui.activity_lines[call_id] = line_start;
 				}
 				if (!external_call_id.is_empty()) {
-					activity_lines[external_call_id] = line_start;
+					chrome_ui.activity_lines[external_call_id] = line_start;
 				}
 			}
 		} else {
-			activity_view->add_text(TTR("No tool calls yet.\n\n"));
+			chrome_ui.activity_view->add_text(TTR("No tool calls yet.\n\n"));
 		}
 		const Variant runtime_value = p_snapshot.get("runtime", Variant());
 		if (runtime_value.get_type() == Variant::DICTIONARY) {
@@ -1009,17 +975,14 @@ void AgentDock::refresh(const Dictionary &p_snapshot) {
 				const Array runs = runs_value;
 				for (int i = 0; i < runs.size(); i++) {
 					const Dictionary run = runs[i];
-					activity_view->push_color(Color(0.6f, 0.8f, 1.0f));
-					activity_view->add_text(vformat(TTR("Running %s | %s | process %d\n"),
-							String(run.get("run_id", "?")),
-							_status_label(String(run.get("status", "?"))),
-							int(run.get("pid", 0))));
-					activity_view->pop();
+					chrome_ui.activity_view->push_color(Color(0.6f, 0.8f, 1.0f));
+					chrome_ui.activity_view->add_text(TTR("Running {v} | {v1} | process {v2}\n").format(Dictionary({ { "v", String(run.get("run_id", "?")) }, { "v1", _status_label(String(run.get("status", "?"))) }, { "v2", int(run.get("pid", 0)) } })));
+					chrome_ui.activity_view->pop();
 				}
 			}
 		}
 	}
-	_update_workbench_surface(host, p_snapshot, task_value);
+	_update_workbench_surface(host, p_snapshot, view.task_value);
 }
 
 } // namespace agent

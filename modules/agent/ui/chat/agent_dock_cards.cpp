@@ -99,16 +99,16 @@ using namespace ui_detail;
 
 
 void AgentDock::_render_tool_group(const Array &p_cards, int p_start, int p_count, int p_ui_index) {
-	if (chat_cards == nullptr || p_count < 1) {
+	if (chat_ui.cards == nullptr || p_count < 1) {
 		return;
 	}
 	const Dictionary first = p_cards[p_start];
 	const String first_call = String(first.get("call_id", ""));
 	const String group_key = String::utf8("tool_group:") +
 			(first_call.is_empty() ? itos(p_ui_index) : first_call);
-	const bool expanded = expanded_cards.has(group_key)
-			? bool(expanded_cards[group_key])
-			: chat_view_mode == "verbose";
+	const bool expanded = chat_ui.expanded_cards.has(group_key)
+			? bool(chat_ui.expanded_cards[group_key])
+			: chat_ui.view_mode == "verbose";
 
 	int failed = 0;
 	int pending = 0;
@@ -165,7 +165,7 @@ void AgentDock::_render_tool_group(const Array &p_cards, int p_start, int p_coun
 	if (tool_style != "graphite" && failed == 0) {
 		group_accent = EditorAtmosphere::get_palette(tool_style).accent;
 	}
-	chat_cards->add_child(panel);
+	chat_ui.cards->add_child(panel);
 
 	HBoxContainer *head = memnew(HBoxContainer);
 	head->add_theme_constant_override("separation", 6);
@@ -209,7 +209,7 @@ void AgentDock::_render_tool_group(const Array &p_cards, int p_start, int p_coun
 		anchor->set_text(String::utf8("↗"));
 		anchor->set_flat(true);
 		anchor->set_focus_mode(Control::FOCUS_ALL);
-		anchor->set_tooltip_text(vformat(TTR("Open %s in the editor"), full_target));
+		anchor->set_tooltip_text(TTR("Open {v} in the editor").format(Dictionary({ { "v", full_target } })));
 		anchor->set_theme_type_variation(ui_theme_variants::role_font_variation(true, 13));
 		anchor->add_theme_color_override("font_hover_color", kAgentAccent);
 		anchor->connect("pressed", callable_mp(this, &AgentDock::_open_artifact).bind(full_target));
@@ -278,7 +278,7 @@ void AgentDock::_render_tool_group(const Array &p_cards, int p_start, int p_coun
 		group_viewport->set_h_size_flags(Control::SIZE_EXPAND_FILL);
 		group_viewport->set_clip_contents(true);
 		group_viewport->set_custom_minimum_size(Size2(0,
-				chat_view_mode == "verbose" ? 0.0f : _tool_group_max_height()));
+				chat_ui.view_mode == "verbose" ? 0.0f : _tool_group_max_height()));
 		group_viewport->set_visible(expanded);
 		panel->add_child(group_viewport);
 
@@ -315,11 +315,11 @@ void AgentDock::_render_tool_group(const Array &p_cards, int p_start, int p_coun
 				callable_mp(this, &AgentDock::_fit_tool_group).bind(
 						group_viewport->get_instance_id(), group_rows->get_instance_id(),
 						fade_top->get_instance_id(), fade_bottom->get_instance_id(),
-						p_count >= 5 && chat_view_mode != "verbose"));
+						p_count >= 5 && chat_ui.view_mode != "verbose"));
 		callable_mp(this, &AgentDock::_fit_tool_group)
 				.bind(group_viewport->get_instance_id(), group_rows->get_instance_id(),
 						fade_top->get_instance_id(), fade_bottom->get_instance_id(),
-						p_count >= 5 && chat_view_mode != "verbose")
+						p_count >= 5 && chat_ui.view_mode != "verbose")
 				.call_deferred();
 	}
 
@@ -333,7 +333,7 @@ void AgentDock::_render_tool_group(const Array &p_cards, int p_start, int p_coun
 		const String call_id = String(item.get("call_id", ""));
 		const String row_key = String::utf8("tool_row:") +
 				(call_id.is_empty() ? group_key + ":" + itos(i) : call_id);
-		const bool row_open = expanded_cards.has(row_key) && bool(expanded_cards[row_key]);
+		const bool row_open = chat_ui.expanded_cards.has(row_key) && bool(chat_ui.expanded_cards[row_key]);
 		const Dictionary args = item.get("args", Dictionary());
 		const String path = _tool_row_path(args);
 		const String raw_summary = _first_content_line(String(item.get("content", "")));
@@ -390,9 +390,8 @@ void AgentDock::_render_tool_group(const Array &p_cards, int p_start, int p_coun
 						: status == "pending" || status == "running"
 								? Color(1.0f, 0.78f, 0.45f)
 								: kAgentText);
-		row_button->set_tooltip_text(vformat(TTR("%s\n%s\n\nClick to expand details inline"),
-				tool, path.is_empty() ? TTR("No path argument") : path));
-		row_button->connect("pressed", callable_mp(this, &AgentDock::_toggle_card_expanded).bind(row_key));
+		row_button->set_tooltip_text(TTR("{tool}\n{v1}\n\nClick to expand details inline").format(Dictionary({ { "tool", tool }, { "v1", path.is_empty() ? TTR("No path argument") : path } })));
+		row_button->connect("pressed", callable_mp(this, &AgentDock::_on_tool_row_pressed).bind(row_key, item));
 		row->add_child(row_button);
 
 		if (expanded && row_open) {
@@ -520,7 +519,7 @@ void AgentDock::_render_tool_group(const Array &p_cards, int p_start, int p_coun
 			// churn summary cannot answer that for a file read, a diff or a log,
 			// so show the head of the real result in place. It stays bounded and
 			// the card dialog still has the whole payload.
-			if (chat_view_mode == "verbose") {
+			if (chat_ui.view_mode == "verbose") {
 				const String result_payload = String(item.get("result_text", item.get("content", "")));
 				String result_body = result_payload.strip_edges();
 				if (result_body.length() > 1600) {
@@ -542,15 +541,15 @@ void AgentDock::_render_tool_group(const Array &p_cards, int p_start, int p_coun
 float AgentDock::_tool_group_max_height() const {
 	// Verbose is the "show me everything" mode: the group grows to its content
 	// instead of hiding behind a half-screen window with fade edges.
-	if (chat_view_mode == "verbose") {
+	if (chat_ui.view_mode == "verbose") {
 		return 100000.0f;
 	}
 	// dsh caps at min(400px, 50vh) of the transcript's own viewport. An editor
 	// dock is tall while its chat area is not, so the chat body is the viewport
 	// that matters: a group has to fit behind its header without hiding the
 	// composer or the answer.
-	if (chat_body_scroll != nullptr && chat_body_scroll->get_size().y > 0) {
-		return MIN(400.0f, chat_body_scroll->get_size().y * 0.5f);
+	if (chat_ui.body_scroll != nullptr && chat_ui.body_scroll->get_size().y > 0) {
+		return MIN(400.0f, chat_ui.body_scroll->get_size().y * 0.5f);
 	}
 	return MIN(400.0f, get_viewport_rect().size.y * 0.5f);
 }
@@ -587,7 +586,7 @@ void AgentDock::_render_turn_row(int p_turn_id, const Dictionary &p_stats, bool 
 	HBoxContainer *row = memnew(HBoxContainer);
 	row->set_name("TurnRow" + itos(p_turn_id));
 	row->add_theme_constant_override("separation", 6);
-	chat_cards->add_child(row);
+	chat_ui.cards->add_child(row);
 
 	Button *toggle = memnew(Button);
 	toggle->set_name("TurnToggle" + itos(p_turn_id));
@@ -646,43 +645,43 @@ void AgentDock::_render_turn_row(int p_turn_id, const Dictionary &p_stats, bool 
 }
 
 void AgentDock::_add_turn_anchor(int p_turn) {
-	if (chat_cards == nullptr) {
+	if (chat_ui.cards == nullptr) {
 		return;
 	}
 	Control *anchor = memnew(Control);
 	anchor->set_name("TurnAnchor" + itos(p_turn));
 	anchor->set_custom_minimum_size(Size2(0, 0));
 	anchor->set_mouse_filter(Control::MOUSE_FILTER_IGNORE);
-	chat_cards->add_child(anchor);
+	chat_ui.cards->add_child(anchor);
 }
 
 void AgentDock::_scroll_to_turn(int p_turn) {
-	if (chat_cards == nullptr || chat_body_scroll == nullptr) {
+	if (chat_ui.cards == nullptr || chat_ui.body_scroll == nullptr) {
 		return;
 	}
-	Control *anchor = Object::cast_to<Control>(chat_cards->find_child("TurnAnchor" + itos(p_turn), true, false));
-	VScrollBar *bar = chat_body_scroll->get_v_scroll_bar();
+	Control *anchor = Object::cast_to<Control>(chat_ui.cards->find_child("TurnAnchor" + itos(p_turn), true, false));
+	VScrollBar *bar = chat_ui.body_scroll->get_v_scroll_bar();
 	if (anchor == nullptr || bar == nullptr) {
 		return;
 	}
 	// The anchor's offset inside the scroll content is stable no matter where the
 	// transcript is currently scrolled; screen positions are not.
-	Control *content = Object::cast_to<Control>(chat_body_scroll->find_child("ChatBody", true, false));
+	Control *content = Object::cast_to<Control>(chat_ui.body_scroll->find_child("ChatBody", true, false));
 	if (anchor == nullptr || bar == nullptr || content == nullptr) {
 		return;
 	}
 	const double target = anchor->get_global_position().y - content->get_global_position().y;
-	chat_scroll_guard = true;
+	chat_ui.scroll_guard = true;
 	bar->set_value(MAX(0.0, target - 6.0));
-	chat_scroll_guard = false;
-	chat_follow_bottom = false;
-	if (chat_jump_row != nullptr) {
-		chat_jump_row->set_visible(false);
+	chat_ui.scroll_guard = false;
+	chat_ui.follow_bottom = false;
+	if (chat_ui.jump_row != nullptr) {
+		chat_ui.jump_row->set_visible(false);
 	}
 }
 
 void AgentDock::_render_turn_rail(const Array &p_cards) {
-	if (chat_turn_rail == nullptr) {
+	if (chat_ui.turn_rail == nullptr) {
 		return;
 	}
 	Array turn_ids;
@@ -706,10 +705,10 @@ void AgentDock::_render_turn_rail(const Array &p_cards) {
 	for (int i = 0; i < turn_ids.size(); i++) {
 		signature += itos(int(turn_ids[i])) + ":" + String(prompts[i]) + "|";
 	}
-	if (signature == chat_turn_rail_signature) {
+	if (signature == chat_ui.turn_rail_signature) {
 		return;
 	}
-	chat_turn_rail_signature = signature;
+	chat_ui.turn_rail_signature = signature;
 	struct TurnTickSpec {
 		int tid = 0;
 		String prompt;
@@ -726,7 +725,7 @@ void AgentDock::_render_turn_rail(const Array &p_cards) {
 	}
 	// Keyed by turn id: adding a turn keeps the existing ticks (and their hover
 	// state) alive instead of recreating the whole rail.
-	reconcile_keyed_rows<TurnTickSpec>(chat_turn_rail, ticks,
+	reconcile_keyed_rows<TurnTickSpec>(chat_ui.turn_rail, ticks,
 			[](const TurnTickSpec &p_spec) { return "tick:" + itos(p_spec.tid); },
 			[this](const TurnTickSpec &p_spec) -> Node * {
 				Button *tick = memnew(Button);
@@ -751,7 +750,7 @@ void AgentDock::_render_turn_rail(const Array &p_cards) {
 				tick->add_theme_style_override("hover", _agent_stylebox(hover, kTransparent, 0, 0, 0));
 				tick->add_theme_style_override("pressed", _agent_stylebox(hover, kTransparent, 0, 0, 0));
 			});
-	chat_turn_rail->set_visible(!ticks.is_empty());
+	chat_ui.turn_rail->set_visible(!ticks.is_empty());
 }
 
 Dictionary AgentDock::_artifact_receipt(const Dictionary &p_state, const Array &p_cards) const {	Dictionary out;
@@ -878,8 +877,8 @@ Dictionary AgentDock::_artifact_receipt(const Dictionary &p_state, const Array &
 		if (!path.begins_with("res://") || seen.has(path)) {
 			continue;
 		}
-		if (run_resource_baseline.has(path) &&
-				int(resource.get("count", 1)) <= int(run_resource_baseline[path])) {
+		if (chrome_ui.run_resource_baseline.has(path) &&
+				int(resource.get("count", 1)) <= int(chrome_ui.run_resource_baseline[path])) {
 			continue;
 		}
 		seen.push_back(path);
@@ -912,7 +911,7 @@ Dictionary AgentDock::_artifact_receipt(const Dictionary &p_state, const Array &
 
 
 bool AgentDock::_try_incremental_stream_update(const Array &p_cards) {
-	if (chat_cards == nullptr || p_cards.size() != last_cards_count || last_cards_count <= 0) {
+	if (chat_ui.cards == nullptr || p_cards.size() != render_ui.last_cards_count || render_ui.last_cards_count <= 0) {
 		return false;
 	}
 	int live_start = 0;
@@ -921,25 +920,25 @@ bool AgentDock::_try_incremental_stream_update(const Array &p_cards) {
 		return false;
 	}
 	const Array prefix = live_start > 0 ? p_cards.slice(0, live_start) : Array();
-	if (_cards_fingerprint(prefix) != last_cards_prefix_hash) {
+	if (_cards_fingerprint(prefix) != render_ui.last_cards_prefix_hash) {
 		return false;
 	}
 	const Array suffix = live_end < p_cards.size() ? p_cards.slice(live_end, p_cards.size()) : Array();
-	if (_cards_fingerprint(suffix) != last_cards_suffix_hash) {
+	if (_cards_fingerprint(suffix) != render_ui.last_cards_suffix_hash) {
 		return false;
 	}
 	for (int index = live_start; index < live_end; index++) {
 		const Dictionary live = p_cards[index];
 		const String kind = String(live.get("kind", ""));
 		if (kind == "reasoning") {
-			Label *body = Object::cast_to<Label>(chat_cards->find_child("ThinkBody" + itos(index), true, false));
+			Label *body = Object::cast_to<Label>(chat_ui.cards->find_child("ThinkBody" + itos(index), true, false));
 			if (body == nullptr) {
 				continue;
 			}
 			const String think_text = String(live.get("content", ""));
 			const String placeholder = String(live.get("placeholder", "")).strip_edges();
 			body->set_text(think_text.strip_edges().is_empty() ? placeholder : think_text);
-			Label *preview = Object::cast_to<Label>(chat_cards->find_child("ThinkPreview" + itos(index), true, false));
+			Label *preview = Object::cast_to<Label>(chat_ui.cards->find_child("ThinkPreview" + itos(index), true, false));
 			if (preview != nullptr) {
 				String preview_body = think_text.strip_edges();
 				if (preview_body.is_empty()) {
@@ -951,8 +950,8 @@ bool AgentDock::_try_incremental_stream_update(const Array &p_cards) {
 				} else {
 					preview_text = preview_body;
 				}
-				const int preview_limit = chat_view_mode == "compact" ? 0
-						: (chat_view_mode == "detailed" || chat_view_mode == "verbose") ? 200 : 72;
+				const int preview_limit = chat_ui.view_mode == "compact" ? 0
+						: (chat_ui.view_mode == "detailed" || chat_ui.view_mode == "verbose") ? 200 : 72;
 				if (preview_limit > 0 && preview_text.length() > preview_limit) {
 					preview_text = preview_text.substr(0, preview_limit) + String::utf8("…");
 				}
@@ -961,9 +960,9 @@ bool AgentDock::_try_incremental_stream_update(const Array &p_cards) {
 			continue;
 		}
 		if (kind == "message" && String(live.get("role", "")) == "assistant") {
-			RichTextLabel *body = Object::cast_to<RichTextLabel>(chat_cards->find_child("CardStream" + itos(index), true, false));
+			RichTextLabel *body = Object::cast_to<RichTextLabel>(chat_ui.cards->find_child("CardStream" + itos(index), true, false));
 			if (body == nullptr) {
-				body = Object::cast_to<RichTextLabel>(chat_cards->find_child("CardText" + itos(index), true, false));
+				body = Object::cast_to<RichTextLabel>(chat_ui.cards->find_child("CardText" + itos(index), true, false));
 			}
 			if (body == nullptr) {
 				continue;
@@ -976,7 +975,7 @@ bool AgentDock::_try_incremental_stream_update(const Array &p_cards) {
 }
 
 void AgentDock::_render_cards(const Array &p_cards) {
-	if (chat_cards == nullptr) {
+	if (chat_ui.cards == nullptr) {
 		return;
 	}
 	// dsh's work-details mode: verbosity is a chat-level preference, so read it
@@ -985,51 +984,51 @@ void AgentDock::_render_cards(const Array &p_cards) {
 	if (chat_view_settings != nullptr && chat_view_settings->has_setting("agent/llm/view_mode")) {
 		const String stored_view_mode = String(chat_view_settings->get_setting("agent/llm/view_mode")).strip_edges();
 		if (!stored_view_mode.is_empty()) {
-			chat_view_mode = stored_view_mode;
+			chat_ui.view_mode = stored_view_mode;
 		}
 	}
 	// Same fields the refresh guard hashes: see _cards_fingerprint.
 	const String signature = String::num_uint64(_cards_fingerprint(p_cards));
-	if (signature == last_cards_signature) {
+	if (signature == render_ui.last_cards_signature) {
 		return;
 	}
 	if (_try_incremental_stream_update(p_cards)) {
-		last_cards_signature = signature;
+		render_ui.last_cards_signature = signature;
 		return;
 	}
-	last_cards_signature = signature;
-	last_cards_count = p_cards.size();
+	render_ui.last_cards_signature = signature;
+	render_ui.last_cards_count = p_cards.size();
 	int live_start = 0;
 	int live_end = 0;
 	if (_streaming_card_span(p_cards, live_start, live_end)) {
-		last_cards_prefix_hash = live_start > 0 ? _cards_fingerprint(p_cards.slice(0, live_start)) : uint64_t(0);
-		last_cards_suffix_hash = live_end < p_cards.size() ? _cards_fingerprint(p_cards.slice(live_end, p_cards.size())) : uint64_t(0);
+		render_ui.last_cards_prefix_hash = live_start > 0 ? _cards_fingerprint(p_cards.slice(0, live_start)) : uint64_t(0);
+		render_ui.last_cards_suffix_hash = live_end < p_cards.size() ? _cards_fingerprint(p_cards.slice(live_end, p_cards.size())) : uint64_t(0);
 	} else {
-		last_cards_prefix_hash = p_cards.size() > 1
+		render_ui.last_cards_prefix_hash = p_cards.size() > 1
 				? _cards_fingerprint(p_cards.slice(0, p_cards.size() - 1))
 				: uint64_t(0);
-		last_cards_suffix_hash = 0;
+		render_ui.last_cards_suffix_hash = 0;
 	}
-	if (chat_empty != nullptr) {
-		chat_empty->set_visible(p_cards.is_empty());
+	if (chat_ui.empty != nullptr) {
+		chat_ui.empty->set_visible(p_cards.is_empty());
 	}
-	if (chat_cards != nullptr) {
-		chat_cards->set_visible(!p_cards.is_empty() && !chat_raw_visible);
+	if (chat_ui.cards != nullptr) {
+		chat_ui.cards->set_visible(!p_cards.is_empty() && !chat_ui.raw_visible);
 	}
-	if (chat_cards_margin != nullptr) {
-		chat_cards_margin->set_visible(!p_cards.is_empty() && !chat_raw_visible);
+	if (chat_ui.cards_margin != nullptr) {
+		chat_ui.cards_margin->set_visible(!p_cards.is_empty() && !chat_ui.raw_visible);
 	}
 	// Rebuilding every row resets the scroll range, so capture the reader's
 	// position first: a streaming refresh must not move a transcript the user
 	// scrolled up to read.
 	int keep_scroll = 0;
-	if (chat_body_scroll != nullptr) {
-		VScrollBar *keep_bar = chat_body_scroll->get_v_scroll_bar();
+	if (chat_ui.body_scroll != nullptr) {
+		VScrollBar *keep_bar = chat_ui.body_scroll->get_v_scroll_bar();
 		if (keep_bar != nullptr) {
 			keep_scroll = int(keep_bar->get_value());
 		}
 	}
-	const bool keep_following = chat_follow_bottom;
+	const bool keep_following = chat_ui.follow_bottom;
 	// Children are trimmed later, once the reusable leading prefix is known.
 	// dsh ui-deliverables closes the answer with one scannable row of the files
 	// this turn produced, separate from the receipt card. The declaration rides
@@ -1121,7 +1120,7 @@ void AgentDock::_render_cards(const Array &p_cards) {
 	int render_turn = 0;
 	// dsh folds settled turns: the live turn stays open, older ones sit behind
 	// one summary row unless the view mode is verbose or the reader opened it.
-	const bool fold_turns = chat_view_mode != "verbose";
+	const bool fold_turns = chat_ui.view_mode != "verbose";
 	Dictionary turn_stats;
 	int max_turn_id = 0;
 	for (int t = 0; t < p_cards.size(); t++) {
@@ -1198,8 +1197,8 @@ void AgentDock::_render_cards(const Array &p_cards) {
 	// cards and the render-wide context (view mode, fold stats, expanded rows,
 	// locale, theme, width) are unchanged, those nodes are kept and only the
 	// changed tail is rebuilt instead of tearing down the whole transcript.
-	const int render_width = (chat_body_scroll != nullptr && chat_body_scroll->get_size().x > 100)
-			? int(chat_body_scroll->get_size().x)
+	const int render_width = (chat_ui.body_scroll != nullptr && chat_ui.body_scroll->get_size().x > 100)
+			? int(chat_ui.body_scroll->get_size().x)
 			: 520;
 	Dictionary tool_activity_dict;
 	{
@@ -1223,22 +1222,22 @@ void AgentDock::_render_cards(const Array &p_cards) {
 			produced_dict[produced_keys[k]] = turn_produced[produced_keys[k]];
 		}
 	}
-	const String render_global_token = chat_view_mode + "|" + (fold_turns ? "f1" : "f0") + "|" +
+	const String render_global_token = chat_ui.view_mode + "|" + (fold_turns ? "f1" : "f0") + "|" +
 			String(TranslationServer::get_singleton()->get_locale()) + "|" +
-			String(EditorAtmosphere::current_style()) + "|" + itos(ui_theme_id) + "|" + itos(render_width) + "|" +
-			JSON::stringify(expanded_cards) + "|" + JSON::stringify(turn_stats) + "|" +
+			String(EditorAtmosphere::current_style()) + "|" + itos(chrome_ui.ui_theme_id) + "|" + itos(render_width) + "|" +
+			JSON::stringify(chat_ui.expanded_cards) + "|" + JSON::stringify(turn_stats) + "|" +
 			JSON::stringify(tool_activity_dict) + "|" + JSON::stringify(produced_dict) + "|" + itos(max_turn_id);
 	Array current_sigs;
 	current_sigs.resize(p_cards.size());
 	for (int i = 0; i < p_cards.size(); i++) {
 		current_sigs[i] = p_cards[i].get_type() == Variant::DICTIONARY ? JSON::stringify(p_cards[i]) : String();
 	}
-	const Array prev_sigs = chat_cards->get_meta("render_card_sigs", Array());
-	const Array prev_children = chat_cards->get_meta("render_card_children", Array());
-	const Array prev_mentions = chat_cards->get_meta("render_card_mentions", Array());
-	const Array prev_mention_targets = chat_cards->get_meta("render_mention_targets", Array());
-	const String prev_token = String(chat_cards->get_meta("render_global_token", String()));
-	const int prev_extra = int(chat_cards->get_meta("render_extra_children", 0));
+	const Array prev_sigs = chat_ui.cards->get_meta("render_card_sigs", Array());
+	const Array prev_children = chat_ui.cards->get_meta("render_card_children", Array());
+	const Array prev_mentions = chat_ui.cards->get_meta("render_card_mentions", Array());
+	const Array prev_mention_targets = chat_ui.cards->get_meta("render_mention_targets", Array());
+	const String prev_token = String(chat_ui.cards->get_meta("render_global_token", String()));
+	const int prev_extra = int(chat_ui.cards->get_meta("render_extra_children", 0));
 	int reuse_limit = 0;
 	if (prev_token == render_global_token) {
 		int prev_total = prev_extra;
@@ -1247,7 +1246,7 @@ void AgentDock::_render_cards(const Array &p_cards) {
 		}
 		// Only trust the cached bookkeeping while the tree still matches it
 		// (another path may have cleared or appended to chat_cards).
-		if (prev_total == chat_cards->get_child_count()) {
+		if (prev_total == chat_ui.cards->get_child_count()) {
 			while (reuse_limit < p_cards.size() && reuse_limit < prev_sigs.size() &&
 					reuse_limit < prev_children.size() && reuse_limit < prev_mentions.size() &&
 					String(prev_sigs[reuse_limit]) == String(current_sigs[reuse_limit])) {
@@ -1270,17 +1269,17 @@ void AgentDock::_render_cards(const Array &p_cards) {
 		reuse_child_cutoff += int(prev_children[i]);
 		reuse_mention_count += int(prev_mentions[i]);
 	}
-	while (chat_cards->get_child_count() > reuse_child_cutoff) {
-		Node *child = chat_cards->get_child(chat_cards->get_child_count() - 1);
-		chat_cards->remove_child(child);
+	while (chat_ui.cards->get_child_count() > reuse_child_cutoff) {
+		Node *child = chat_ui.cards->get_child(chat_ui.cards->get_child_count() - 1);
+		chat_ui.cards->remove_child(child);
 		child->queue_free();
 	}
-	artifact_receipt_card = nullptr;
-	chat_mention_targets.clear();
+	artifact_ui.receipt_card = nullptr;
+	chat_ui.mention_targets.clear();
 	if (reuse_limit > 0) {
 		const int kept_mentions = MIN(reuse_mention_count, prev_mention_targets.size());
 		for (int i = 0; i < kept_mentions; i++) {
-			chat_mention_targets.push_back(String(prev_mention_targets[i]));
+			chat_ui.mention_targets.push_back(String(prev_mention_targets[i]));
 		}
 	}
 	Vector<int> card_child_starts;
@@ -1298,8 +1297,8 @@ void AgentDock::_render_cards(const Array &p_cards) {
 		const int card_turn = int(card.get("turn_id", 0));
 		const String kind = String(card.get("kind", "message"));
 		const String role = String(card.get("role", ""));
-		card_child_starts.write[i] = chat_cards->get_child_count();
-		card_mention_starts.write[i] = chat_mention_targets.size();
+		card_child_starts.write[i] = chat_ui.cards->get_child_count();
+		card_mention_starts.write[i] = chat_ui.mention_targets.size();
 		const bool skip_build = i < reuse_limit;
 		if (fold_turns && card_turn > 0 && card_turn < max_turn_id) {
 			const Dictionary stats = turn_stats.has(card_turn) ? Dictionary(turn_stats[card_turn]) : Dictionary();
@@ -1309,7 +1308,7 @@ void AgentDock::_render_cards(const Array &p_cards) {
 				if (card_turn != folded_turn) {
 					folded_turn = card_turn;
 					const String turn_key = vformat("turn:%d", card_turn);
-					turn_open = expanded_cards.has(turn_key) && bool(expanded_cards[turn_key]);
+					turn_open = chat_ui.expanded_cards.has(turn_key) && bool(chat_ui.expanded_cards[turn_key]);
 					if (!skip_build) {
 						_add_turn_anchor(card_turn);
 					}
@@ -1357,11 +1356,11 @@ void AgentDock::_render_cards(const Array &p_cards) {
 			PanelContainer *queued_row = memnew(PanelContainer);
 			queued_row->set_name("QueuedRow" + itos(queue_index));
 			queued_row->set_h_size_flags(Control::SIZE_EXPAND_FILL);
-			Ref<StyleBoxFlat> queued_style = _agent_stylebox(_agent_tinted_surface(kAgentAmber, 0.05f),
+			Ref<StyleBoxFlat> queued_style = _agent_stylebox_unique(_agent_tinted_surface(kAgentAmber, 0.05f),
 					Color(kAgentAmber.r, kAgentAmber.g, kAgentAmber.b, 0.28f), 6, 7, 1);
 			queued_style->set_border_width(SIDE_LEFT, 3);
 			queued_row->add_theme_style_override("panel", queued_style);
-			chat_cards->add_child(queued_row);
+			chat_ui.cards->add_child(queued_row);
 
 			HBoxContainer *queued_box = memnew(HBoxContainer);
 			queued_box->set_theme_type_variation(ui_theme_variants::gap_variation(6));
@@ -1411,7 +1410,7 @@ void AgentDock::_render_cards(const Array &p_cards) {
 			HBoxContainer *context_row = memnew(HBoxContainer);
 			context_row->set_name(kContextRow);
 			context_row->set_theme_type_variation(ui_theme_variants::gap_variation(5));
-			chat_cards->add_child(context_row);
+			chat_ui.cards->add_child(context_row);
 
 			Label *context_mark = memnew(Label);
 			context_mark->set_text(String::utf8("▤"));
@@ -1433,14 +1432,14 @@ void AgentDock::_render_cards(const Array &p_cards) {
 			PanelContainer *artifact_panel = memnew(PanelContainer);
 			artifact_panel->set_name(kArtifactReceipt);
 			artifact_panel->set_h_size_flags(Control::SIZE_EXPAND_FILL);
-			Ref<StyleBoxFlat> artifact_style = _agent_stylebox(
+			Ref<StyleBoxFlat> artifact_style = _agent_stylebox_unique(
 					_agent_tinted_surface(kAgentAccent, 0.045f),
 					Color(kAgentAccent.r, kAgentAccent.g, kAgentAccent.b, 0.22f), 6, 9, 1);
 			artifact_style->set_border_width(SIDE_LEFT, 3);
 			artifact_panel->add_theme_style_override("panel", artifact_style);
 			artifact_panel->set_tooltip_text(TTR("Files written by this run. Open scenes/scripts/text in the editor, preview images here, or reveal any resource in the FileSystem panel."));
-			chat_cards->add_child(artifact_panel);
-			artifact_receipt_card = artifact_panel;
+			chat_ui.cards->add_child(artifact_panel);
+			artifact_ui.receipt_card = artifact_panel;
 
 			VBoxContainer *artifact_box = memnew(VBoxContainer);
 			artifact_box->set_theme_type_variation(ui_theme_variants::gap_variation(3));
@@ -1586,12 +1585,12 @@ void AgentDock::_render_cards(const Array &p_cards) {
 				team_bg.a = 0.74f;
 				team_border = Color(team_palette.accent.r, team_palette.accent.g, team_palette.accent.b, 0.32f);
 			}
-			Ref<StyleBoxFlat> team_style = _agent_stylebox(
+			Ref<StyleBoxFlat> team_style = _agent_stylebox_unique(
 					team_bg, team_border, 6, 7, 1);
 			team_style->set_border_width(SIDE_LEFT, 3);
 			team_panel->add_theme_style_override("panel", team_style);
 			team_panel->set_tooltip_text(TTR("Sub-agents dispatched by the main agent; running, queued, and recently finished appear here"));
-			chat_cards->add_child(team_panel);
+			chat_ui.cards->add_child(team_panel);
 
 			VBoxContainer *team_box = memnew(VBoxContainer);
 			team_box->set_theme_type_variation(ui_theme_variants::gap_variation(2));
@@ -1633,7 +1632,7 @@ void AgentDock::_render_cards(const Array &p_cards) {
 				const Dictionary member = members[m];
 				const String member_status = String(member.get("status", ""));
 				const String team_key = String(member.get("key", "team:row:" + itos(m)));
-				const bool team_expanded = expanded_cards.has(team_key) && bool(expanded_cards[team_key]);
+				const bool team_expanded = chat_ui.expanded_cards.has(team_key) && bool(chat_ui.expanded_cards[team_key]);
 				const int steps = int(member.get("steps", 0));
 				const int max_steps = int(member.get("max_steps", 0));
 				const int tool_calls = int(member.get("tool_call_count", 0));
@@ -1645,14 +1644,14 @@ void AgentDock::_render_cards(const Array &p_cards) {
 					state_text = "Pending approval";
 					state_color = kAgentAmber;
 				} else if (member_status == "running") {
-					state_text = vformat(TTR("%d/%d steps"), steps, max_steps);
+					state_text = TTR("{v}/{v1} steps").format(Dictionary({ { "v", steps }, { "v1", max_steps } }));
 					state_color = kAgentAccent;
 				} else if (member_status == "queued") {
 					state_text = TTR("Queued");
 					state_color = kInfoBlue;
 				} else if (member_status == "done") {
 					state_text = elapsed_ms >= 100
-							? vformat(TTR("Done %.1fs"), double(elapsed_ms) / 1000.0)
+							? TTR("Done {v}s").format(Dictionary({ { "v", String::num(double(elapsed_ms) / 1000.0, 1) } }))
 							: TTR("Done");
 					state_color = kOkGreen;
 				} else if (member_status == "failed" || member_status == "timeout") {
@@ -1742,7 +1741,7 @@ void AgentDock::_render_cards(const Array &p_cards) {
 					PanelContainer *detail_panel = memnew(PanelContainer);
 					detail_panel->set_name(kTeamMemberDetail);
 					detail_panel->set_h_size_flags(Control::SIZE_EXPAND_FILL);
-					Ref<StyleBoxFlat> detail_style = _agent_stylebox(
+					Ref<StyleBoxFlat> detail_style = _agent_stylebox_unique(
 							_agent_tinted_surface(kAgentAccent, 0.06f), Color(0.18f, 0.24f, 0.32f), 5, 7, 1);
 					detail_style->set_border_width(SIDE_LEFT, 2);
 					detail_panel->add_theme_style_override("panel", detail_style);
@@ -1758,7 +1757,7 @@ void AgentDock::_render_cards(const Array &p_cards) {
 
 					Label *detail_title = memnew(Label);
 					detail_title->set_name(kTeamMemberDetailTitle);
-					detail_title->set_text(vformat(TTR("Sub-agent | %s"), String(member.get("role_label", ""))));
+					detail_title->set_text(TTR("Sub-agent | {v}").format(Dictionary({ { "v", String(member.get("role_label", "")) } })));
 					detail_title->set_h_size_flags(Control::SIZE_EXPAND_FILL);
 					detail_title->set_theme_type_variation(ui_theme_variants::role_font_variation(false, 13));
 					detail_head->add_child(detail_title);
@@ -1830,8 +1829,8 @@ void AgentDock::_render_cards(const Array &p_cards) {
 					tools_caption->set_text(tool_total == 0
 							? TTR("Recent Tools")
 							: tool_total > tool_limit
-							? vformat(TTR("Recent Tools (latest %d of %d)"), tool_limit, tool_total)
-							: vformat(TTR("Recent Tools (%d)"), tool_total));
+							? TTR("Recent Tools (latest {tool_limit} of {tool_total})").format(Dictionary({ { "tool_limit", tool_limit }, { "tool_total", tool_total } }))
+							: TTR("Recent Tools ({v})").format(Dictionary({ { "v", tool_total } })));
 					tools_caption->set_theme_type_variation(ui_theme_variants::role_font_variation(true, 12));
 					detail_box->add_child(tools_caption);
 
@@ -1915,7 +1914,7 @@ void AgentDock::_render_cards(const Array &p_cards) {
 			if (members.size() > member_limit) {
 				Label *team_more = memnew(Label);
 				team_more->set_name(kTeamActivityMore);
-				team_more->set_text(vformat(TTR("%d more members; see the Team tab in the workbench"), members.size() - member_limit));
+				team_more->set_text(TTR("{v} more members; see the Team tab in the workbench").format(Dictionary({ { "v", members.size() - member_limit } })));
 				team_more->set_theme_type_variation(ui_theme_variants::role_font_variation(true, 12));
 				team_box->add_child(team_more);
 			}
@@ -1927,7 +1926,7 @@ void AgentDock::_render_cards(const Array &p_cards) {
 			HBoxContainer *retry_row = memnew(HBoxContainer);
 			retry_row->set_name("RetryRow" + itos(i));
 			retry_row->set_theme_type_variation(ui_theme_variants::gap_variation(6));
-			chat_cards->add_child(retry_row);
+			chat_ui.cards->add_child(retry_row);
 
 			Label *retry_dot = memnew(Label);
 			retry_dot->set_text(String::utf8("↻"));
@@ -1958,7 +1957,7 @@ void AgentDock::_render_cards(const Array &p_cards) {
 			err_style->set_corner_radius_all(0);
 			err_style->set_content_margin_all(10);
 			err_panel->add_theme_style_override("panel", err_style);
-			chat_cards->add_child(err_panel);
+			chat_ui.cards->add_child(err_panel);
 
 			VBoxContainer *err_box = memnew(VBoxContainer);
 			err_box->set_theme_type_variation(ui_theme_variants::gap_variation(6));
@@ -1998,15 +1997,15 @@ void AgentDock::_render_cards(const Array &p_cards) {
 			const String expand_key = vformat("think:%d", i);
 			// dsh's verbose mode opens the deliberation by default, compact hides
 			// the preview entirely, and the two middle modes keep it one line.
-			const bool think_open = expanded_cards.has(expand_key)
-					? bool(expanded_cards[expand_key])
-					: chat_view_mode == "verbose";
+			const bool think_open = chat_ui.expanded_cards.has(expand_key)
+					? bool(chat_ui.expanded_cards[expand_key])
+					: chat_ui.view_mode == "verbose";
 			const bool think_live = bool(card.get("live", false)) || String(card.get("status", "")) == "streaming";
 			VBoxContainer *think_box = memnew(VBoxContainer);
 			think_box->set_name("ThinkRow" + itos(i));
 			think_box->set_h_size_flags(Control::SIZE_EXPAND_FILL);
 			think_box->set_theme_type_variation(ui_theme_variants::gap_variation(2));
-			chat_cards->add_child(think_box);
+			chat_ui.cards->add_child(think_box);
 
 			HBoxContainer *think_head = memnew(HBoxContainer);
 			think_head->set_theme_type_variation(ui_theme_variants::gap_variation(6));
@@ -2055,8 +2054,8 @@ void AgentDock::_render_cards(const Array &p_cards) {
 			}
 			preview = preview.strip_edges();
 			// Each transcript mode states its own appetite for deliberation text.
-			const int preview_limit = chat_view_mode == "compact" ? 0
-					: (chat_view_mode == "detailed" || chat_view_mode == "verbose") ? 200 : 72;
+			const int preview_limit = chat_ui.view_mode == "compact" ? 0
+					: (chat_ui.view_mode == "detailed" || chat_ui.view_mode == "verbose") ? 200 : 72;
 			if (preview_limit > 0 && preview.length() > preview_limit) {
 				preview = preview.substr(0, preview_limit) + String::utf8("…");
 			}
@@ -2124,10 +2123,10 @@ void AgentDock::_render_cards(const Array &p_cards) {
 		}
 		const bool is_user_message = kind == "message" && role == "user";
 		const bool inline_edit_user = is_user_message && card.has("message_index") &&
-				edit_message_index == int(card.get("message_index", -1));
+				chat_ui.edit_message_index == int(card.get("message_index", -1));
 		const bool is_assistant_message = kind == "message" && role == "assistant";
 		const String expand_key = call_id.is_empty() ? vformat("%s:%d", kind, i) : call_id;
-		const bool expanded = expanded_cards.has(expand_key) && bool(expanded_cards[expand_key]);
+		const bool expanded = chat_ui.expanded_cards.has(expand_key) && bool(chat_ui.expanded_cards[expand_key]);
 
 		PanelContainer *panel = memnew(PanelContainer);
 		VBoxContainer *user_block = nullptr;
@@ -2138,8 +2137,8 @@ void AgentDock::_render_cards(const Array &p_cards) {
 		panel->set_meta("call_id", call_id);
 		Ref<StyleBoxFlat> style;
 		style.instantiate();
-		const int available_width = (chat_body_scroll != nullptr && chat_body_scroll->get_size().x > 100)
-				? int(chat_body_scroll->get_size().x)
+		const int available_width = (chat_ui.body_scroll != nullptr && chat_ui.body_scroll->get_size().x > 100)
+				? int(chat_ui.body_scroll->get_size().x)
 				: 520;
 		if (is_user_message) {
 			const int max_width = MAX(160, int(available_width * 0.78f));
@@ -2204,9 +2203,9 @@ void AgentDock::_render_cards(const Array &p_cards) {
 			user_block->set_h_size_flags(Control::SIZE_EXPAND_FILL);
 			user_block->set_theme_type_variation(ui_theme_variants::gap_variation(4));
 			user_block->add_child(panel);
-			chat_cards->add_child(user_block);
+			chat_ui.cards->add_child(user_block);
 		} else {
-			chat_cards->add_child(panel);
+			chat_ui.cards->add_child(panel);
 		}
 
 		VBoxContainer *inner = memnew(VBoxContainer);
@@ -2430,8 +2429,7 @@ void AgentDock::_render_cards(const Array &p_cards) {
 			inner->add_child(plan_progress);
 
 			Label *plan_summary = memnew(Label);
-			plan_summary->set_text(vformat(TTR("%d/%d steps | verification %d/%d"),
-					done_steps, plan_steps.size(), passed_acceptance, acceptance.size()));
+			plan_summary->set_text(TTR("{done_steps}/{v1} steps | verification {passed_acceptance}/{v3}").format(Dictionary({ { "done_steps", done_steps }, { "v1", plan_steps.size() }, { "passed_acceptance", passed_acceptance }, { "v3", acceptance.size() } })));
 			plan_summary->set_theme_type_variation(ui_theme_variants::role_font_variation(true, 12));
 			inner->add_child(plan_summary);
 			// The step strip replaces the old text list; full details stay behind
@@ -2521,10 +2519,10 @@ void AgentDock::_render_cards(const Array &p_cards) {
 				editor->set_h_size_flags(Control::SIZE_EXPAND_FILL);
 				editor->set_custom_minimum_size(Size2(0, 96));
 				editor->set_line_wrapping_mode(TextEdit::LINE_WRAPPING_BOUNDARY);
-				editor->set_text(edit_message_draft);
+				editor->set_text(chat_ui.edit_message_draft);
 				editor->connect("text_changed", callable_mp(this, &AgentDock::_on_edit_message_text_changed));
 				inner->add_child(editor);
-				edit_message_input = editor;
+				chat_ui.edit_message_input = editor;
 				HBoxContainer *edit_actions = memnew(HBoxContainer);
 				edit_actions->set_name("InlineEditActions" + itos(i));
 				edit_actions->set_alignment(BoxContainer::ALIGNMENT_END);
@@ -2723,7 +2721,7 @@ void AgentDock::_render_cards(const Array &p_cards) {
 			}
 		}
 	}
-	const int cards_child_end = chat_cards->get_child_count();
+	const int cards_child_end = chat_ui.cards->get_child_count();
 	// Attribute the children and mention targets emitted in this pass back to
 	// each card index so the next pass can keep an unchanged prefix.
 	Array card_children;
@@ -2750,15 +2748,15 @@ void AgentDock::_render_cards(const Array &p_cards) {
 		}
 		if (prev_processed >= 0) {
 			card_children[prev_processed] = cards_child_end - prev_start;
-			card_mentions[prev_processed] = chat_mention_targets.size() - prev_mention_start;
+			card_mentions[prev_processed] = chat_ui.mention_targets.size() - prev_mention_start;
 		}
 	}
 	for (int i = 0; i < reuse_limit && i < p_cards.size(); i++) {
 		card_children[i] = int(prev_children[i]);
 		card_mentions[i] = int(prev_mentions[i]);
 	}
-	if (reuse_limit > 0 && artifact_receipt_card == nullptr) {
-		artifact_receipt_card = Object::cast_to<Control>(chat_cards->find_child(kArtifactReceipt, true, false));
+	if (reuse_limit > 0 && artifact_ui.receipt_card == nullptr) {
+		artifact_ui.receipt_card = Object::cast_to<Control>(chat_ui.cards->find_child(kArtifactReceipt, true, false));
 	}
 	if (produced_paths.is_empty()) {
 		produced_paths = receipt_paths;
@@ -2766,12 +2764,12 @@ void AgentDock::_render_cards(const Array &p_cards) {
 	// DSH ui-deliverables turn tail: "Produced" plus one chip per file, capped
 	// at six with an overflow count, each chip opening the file like the card
 	// rows do.
-	if (!produced_paths.is_empty() && !chat_raw_visible) {
+	if (!produced_paths.is_empty() && !chat_ui.raw_visible) {
 		HBoxContainer *deliverable_row = memnew(HBoxContainer);
 		deliverable_row->set_name(kChatDeliverablesRow);
 		deliverable_row->set_theme_type_variation(ui_theme_variants::gap_variation(8));
 		deliverable_row->set_alignment(BoxContainer::ALIGNMENT_BEGIN);
-		chat_cards->add_child(deliverable_row);
+		chat_ui.cards->add_child(deliverable_row);
 
 		Label *deliverable_label = memnew(Label);
 		deliverable_label->set_name(kChatDeliverablesLabel);
@@ -2817,23 +2815,23 @@ void AgentDock::_render_cards(const Array &p_cards) {
 		if (produced_paths.size() > shown) {
 			Label *more = memnew(Label);
 			more->set_name(kChatDeliverablesMore);
-			more->set_text(vformat(TTR("+%d more"), produced_paths.size() - shown));
+			more->set_text(TTR("+{v} more").format(Dictionary({ { "v", produced_paths.size() - shown } })));
 			more->set_theme_type_variation(ui_theme_variants::role_font_variation(true, 13));
 			more->set_vertical_alignment(VERTICAL_ALIGNMENT_CENTER);
 			chip_row->add_child(more);
 		}
 	}
-	chat_cards->set_meta("render_card_sigs", current_sigs);
-	chat_cards->set_meta("render_card_children", card_children);
-	chat_cards->set_meta("render_card_mentions", card_mentions);
-	chat_cards->set_meta("render_mention_targets", chat_mention_targets.duplicate());
-	chat_cards->set_meta("render_global_token", render_global_token);
-	chat_cards->set_meta("render_extra_children", chat_cards->get_child_count() - cards_child_end);
-	if (chat_body_scroll != nullptr) {
+	chat_ui.cards->set_meta("render_card_sigs", current_sigs);
+	chat_ui.cards->set_meta("render_card_children", card_children);
+	chat_ui.cards->set_meta("render_card_mentions", card_mentions);
+	chat_ui.cards->set_meta("render_mention_targets", chat_ui.mention_targets.duplicate());
+	chat_ui.cards->set_meta("render_global_token", render_global_token);
+	chat_ui.cards->set_meta("render_extra_children", chat_ui.cards->get_child_count() - cards_child_end);
+	if (chat_ui.body_scroll != nullptr) {
 		if (keep_following) {
 			_scroll_chat_to_bottom(true);
 		} else {
-			chat_body_scroll->set_deferred("scroll_vertical", keep_scroll);
+			chat_ui.body_scroll->set_deferred("scroll_vertical", keep_scroll);
 		}
 	}
 }

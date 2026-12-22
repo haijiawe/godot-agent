@@ -1,6 +1,7 @@
 # 文档地图
 
 > 目录与命名规则见 [README.md](README.md)。`NNN` 是文档流水号，`gMMM` 是里程碑号，二者不一一对应；例如 `240-g232-...` 是第 240 篇文档，讲 G232。
+> 由 `python tools/gen-tool-specs.py` 生成的目录事实（工具数、能力位、探针数、Python 文件数等）见 [FACTS.md](FACTS.md)，`python tools/check.py` 会校验它与目录一致。
 
 | 区块 | 编号 | 主要内容 |
 |---|---|---|

@@ -33,6 +33,8 @@ env_agent.add_source_files(env.modules_sources, "localization/*.cpp")
 env_agent.add_source_files(env.modules_sources, "debug/*.cpp")
 env_agent.add_source_files(env.modules_sources, "runtime/*.cpp")
 env_agent.add_source_files(env.modules_sources, "llm/*.cpp")
+env_agent.add_source_files(env.modules_sources, "llm/projector/*.cpp")
+env_agent.add_source_files(env.modules_sources, "services/*.cpp")
 env_agent.add_source_files(env.modules_sources, "external/*.cpp")
 # ui/ is organised as packages: shared -> widgets -> dock -> feature modules.
 for _ui_pkg in ("shared", "widgets", "dock", "chat", "workbench", "panels", "tools"):

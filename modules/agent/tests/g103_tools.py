@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import os
 import shutil
 import sys
 import tempfile
@@ -10,6 +11,10 @@ import unittest
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
+# Evidence lives outside the repo after F4; keep repo fallback for old checkouts.
+EVIDENCE_ROOT = Path(os.environ.get("AGENT_EVIDENCE_DIR", str(ROOT.parents[2] / "agent-evidence")))
+if not (EVIDENCE_ROOT / "g103").exists() and (ROOT / "docs" / "evidence" / "g103").exists():
+    EVIDENCE_ROOT = ROOT / "docs" / "evidence"
 TOOLS = ROOT / "tools"
 sys.path.insert(0, str(TOOLS))
 
@@ -254,7 +259,7 @@ class QaGateTests(unittest.TestCase):
             config.write_text(json.dumps({"checks": [
                 {"name": "assets", "type": "asset_audit", "root": str(ROOT / "tests" / "fixtures" / "g101-project")},
                 {"name": "graph", "type": "project_graph", "root": str(ROOT / "tests" / "fixtures" / "g101-project")},
-                {"name": "hud", "type": "ui_audit", "ui": str(ROOT / "docs" / "evidence" / "g103" / "g101-title-ui.json"),
+                {"name": "hud", "type": "ui_audit", "ui": str(EVIDENCE_ROOT / "g103" / "g101-title-ui.json"),
                  "min_font": 10},
                 {"name": "play", "type": "telemetry", "events": str(events),
                  "metrics": {"victory": {"equals": True}, "kills": {"min": 1}}},

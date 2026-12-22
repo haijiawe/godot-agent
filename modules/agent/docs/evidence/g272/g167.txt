@@ -1,3 +1,0 @@
-G167_MOCK_REQUESTS=47
-G167_LOG=C:\Users\MSUser\AppData\Local\Temp\g167-team-h6yo8bwh\g167.log
-G167_CHECKS=190

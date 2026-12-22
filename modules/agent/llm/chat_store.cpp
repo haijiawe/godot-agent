@@ -9,7 +9,13 @@
 #include "core/os/os.h"
 #include "core/os/time.h"
 
+#include <atomic>
+
 namespace agent {
+
+// E1: full-store write counters (bytes and count), read by the coalescing probe.
+static std::atomic<int64_t> g_store_write_count{ 0 };
+static std::atomic<int64_t> g_store_written_bytes{ 0 };
 
 // G279: the store is addressed by a durable project identity, not by the
 // absolute project path. Moving or copying a project used to create a fresh
@@ -1272,10 +1278,16 @@ bool ChatStore::_write_json_atomic(const String &p_path, const Dictionary &p_roo
 	}
 	// Compact JSON: the store is a machine-read cache, and pretty-printing a
 	// hundred transcripts on every flush cost far more than the bytes saved.
-	file->store_string(JSON::stringify(p_root));
+	const String payload = JSON::stringify(p_root);
+	g_store_write_count.fetch_add(1, std::memory_order_relaxed);
+	g_store_written_bytes.fetch_add(payload.to_utf8_buffer().size(), std::memory_order_relaxed);
+	file->store_string(payload);
 	file->flush();
 	file->close();
 
+	// The backup is the previous file itself, moved aside by one atomic rename
+	// rather than copied into backup.tmp: a rename can never expose a
+	// half-written backup, and it does not rewrite the whole database twice.
 	const String backup = p_path + ".bak";
 	if (FileAccess::exists(backup)) {
 		DirAccess::remove_absolute(backup);
@@ -1343,6 +1355,18 @@ void ChatStore::flush() const {
 		// Keep the store dirty so the next tick retries the write.
 		dirty = true;
 	}
+}
+
+Dictionary ChatStore::write_stats() {
+	Dictionary out;
+	out["writes"] = int(g_store_write_count.load(std::memory_order_relaxed));
+	out["bytes"] = int64_t(g_store_written_bytes.load(std::memory_order_relaxed));
+	return out;
+}
+
+void ChatStore::reset_write_stats() {
+	g_store_write_count.store(0, std::memory_order_relaxed);
+	g_store_written_bytes.store(0, std::memory_order_relaxed);
 }
 
 } // namespace agent

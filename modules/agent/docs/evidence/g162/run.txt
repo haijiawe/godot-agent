@@ -1,3 +1,0 @@
-G162_MOCK_REQUESTS=2
-G162_LOG=C:\Users\MSUser\AppData\Local\Temp\g162-full-cr45thws\g162.log
-G162_PROJECT=C:\Users\MSUser\AppData\Local\Temp\g162-full-cr45thws\project

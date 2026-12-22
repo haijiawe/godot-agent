@@ -54,6 +54,19 @@ PROMPT = (
 )
 
 
+
+def _relay_reachable(endpoint: str) -> bool:
+    import socket
+    import urllib.parse
+    parsed = urllib.parse.urlparse(endpoint)
+    host = parsed.hostname or "127.0.0.1"
+    port = parsed.port or (443 if parsed.scheme == "https" else 80)
+    try:
+        with socket.create_connection((host, port), timeout=3.0):
+            return True
+    except OSError:
+        return False
+
 def ui(engine: V2Engine, payload: dict) -> dict:
     reply = engine.call("agent/ui_command", payload)
     if "error" in reply:
@@ -117,6 +130,9 @@ def main() -> int:
     parser.add_argument("--project-dir", type=Path, default=None,
                         help="build here instead of a temp dir so the editor can be left open")
     args = parser.parse_args()
+    if not _relay_reachable(args.endpoint):
+        print(f"PROBE_SKIP=no model relay at {args.endpoint}")
+        return 0
 
     root = None
     if args.project_dir is not None:

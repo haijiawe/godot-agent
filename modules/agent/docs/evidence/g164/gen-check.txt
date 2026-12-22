@@ -1,2 +1,0 @@
-tool-contracts: OK (123 tools, 12 capabilities)
-EXIT=0

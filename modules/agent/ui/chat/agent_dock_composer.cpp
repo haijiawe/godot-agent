@@ -137,8 +137,8 @@ void AgentDock::_on_header_more_pressed(int p_id) {
 }
 
 void AgentDock::_refresh_game_context() {
-	if (game_context_scene == nullptr || game_context_selection == nullptr ||
-			game_context_script == nullptr || game_context_detail == nullptr) {
+	if (game_ui.context_scene == nullptr || game_ui.context_selection == nullptr ||
+			game_ui.context_script == nullptr || game_ui.context_detail == nullptr) {
 		return;
 	}
 	String scene_path;
@@ -199,13 +199,13 @@ void AgentDock::_refresh_game_context() {
 		}
 	}
 
-	game_context_scene->set_text(scene_label);
+	game_ui.context_scene->set_text(scene_label);
 	if (scene_path.is_empty()) {
-		game_context_scene->set_tooltip_text(!scene_open
+		game_ui.context_scene->set_tooltip_text(!scene_open
 				? TTR("No scene is currently open")
 				: TTR("Unsaved scene: ") + scene_label);
 	} else {
-		game_context_scene->set_tooltip_text(scene_path);
+		game_ui.context_scene->set_tooltip_text(scene_path);
 	}
 	if (selection_short.is_empty()) {
 		selection_short = String::utf8("—");
@@ -213,36 +213,35 @@ void AgentDock::_refresh_game_context() {
 	if (selection_full.is_empty()) {
 		selection_full = TTR("No node selected");
 	}
-	game_context_selection->set_text(selection_short);
-	game_context_selection->set_tooltip_text(selection_full);
-	game_context_script->set_text(script_label);
-	game_context_script->set_tooltip_text(script_path.is_empty()
+	game_ui.context_selection->set_text(selection_short);
+	game_ui.context_selection->set_tooltip_text(selection_full);
+	game_ui.context_script->set_text(script_label);
+	game_ui.context_script->set_tooltip_text(script_path.is_empty()
 			? TTR("No script open")
 			: script_path);
-	game_context_detail->set_text(vformat(TTR("Selection %s | Script %s"), selection_short, script_label));
-	game_context_detail->set_tooltip_text(vformat(TTR("Selected node: %s\nCurrent script: %s"),
-			selection_full, script_path.is_empty() ? TTR("No script open") : script_path));
+	game_ui.context_detail->set_text(TTR("Selection {selection_short} | Script {script_label}").format(Dictionary({ { "selection_short", selection_short }, { "script_label", script_label } })));
+	game_ui.context_detail->set_tooltip_text(TTR("Selected node: {selection_full}\nCurrent script: {v1}").format(Dictionary({ { "selection_full", selection_full }, { "v1", script_path.is_empty() ? TTR("No script open") : script_path } })));
 	_sync_game_context_chips();
 	_refresh_session_meta();
 }
 
 void AgentDock::_sync_game_context_chips() {
-	if (game_context_scene_chip != nullptr) {
-		game_context_scene_chip->set_visible(game_context_show_scene);
+	if (game_ui.context_scene_chip != nullptr) {
+		game_ui.context_scene_chip->set_visible(game_ui.context_show_scene);
 	}
-	if (game_context_selection_chip != nullptr) {
-		game_context_selection_chip->set_visible(game_context_show_selection);
+	if (game_ui.context_selection_chip != nullptr) {
+		game_ui.context_selection_chip->set_visible(game_ui.context_show_selection);
 	}
-	if (game_context_script_chip != nullptr) {
-		game_context_script_chip->set_visible(game_context_show_script);
+	if (game_ui.context_script_chip != nullptr) {
+		game_ui.context_script_chip->set_visible(game_ui.context_show_script);
 	}
-	if (game_context_add != nullptr) {
-		PopupMenu *popup = game_context_add->get_popup();
+	if (game_ui.context_add != nullptr) {
+		PopupMenu *popup = game_ui.context_add->get_popup();
 		if (popup != nullptr) {
 			for (int i = 0; i < 3 && i < popup->get_item_count(); i++) {
-				const bool active = i == 0 ? game_context_show_scene
-						: i == 1   ? game_context_show_selection
-								   : game_context_show_script;
+				const bool active = i == 0 ? game_ui.context_show_scene
+						: i == 1   ? game_ui.context_show_selection
+								   : game_ui.context_show_script;
 				popup->set_item_checked(i, active);
 			}
 		}
@@ -251,9 +250,9 @@ void AgentDock::_sync_game_context_chips() {
 
 void AgentDock::_set_game_context_visible(int p_kind, bool p_visible) {
 	switch (p_kind) {
-		case 0: game_context_show_scene = p_visible; break;
-		case 1: game_context_show_selection = p_visible; break;
-		case 2: game_context_show_script = p_visible; break;
+		case 0: game_ui.context_show_scene = p_visible; break;
+		case 1: game_ui.context_show_selection = p_visible; break;
+		case 2: game_ui.context_show_script = p_visible; break;
 		default: return;
 	}
 	_sync_game_context_chips();
@@ -262,9 +261,9 @@ void AgentDock::_set_game_context_visible(int p_kind, bool p_visible) {
 void AgentDock::_on_game_context_toggle(int p_kind) {
 	bool next = false;
 	switch (p_kind) {
-		case 0: next = game_context_show_scene; break;
-		case 1: next = game_context_show_selection; break;
-		case 2: next = game_context_show_script; break;
+		case 0: next = game_ui.context_show_scene; break;
+		case 1: next = game_ui.context_show_selection; break;
+		case 2: next = game_ui.context_show_script; break;
 		default: return;
 	}
 	_set_game_context_visible(p_kind, !next);
@@ -278,15 +277,15 @@ void AgentDock::_focus_game_context(int p_kind) {
 	if (p_kind == 0) {
 		Node *root = editor->get_edited_scene_root();
 		if (root == nullptr) {
-			if (chat_status != nullptr) {
-				chat_status->set_text(TTR("No scene is currently open"));
+			if (chat_ui.status != nullptr) {
+				chat_ui.status->set_text(TTR("No scene is currently open"));
 			}
 			return;
 		}
 		editor->set_main_screen_editor(root->is_class("Node3D") ? "3D" : "2D");
 		editor->edit_node(root);
-		if (chat_status != nullptr) {
-			chat_status->set_text(TTR("Located the current scene in the editor"));
+		if (chat_ui.status != nullptr) {
+			chat_ui.status->set_text(TTR("Located the current scene in the editor"));
 		}
 		return;
 	}
@@ -299,15 +298,15 @@ void AgentDock::_focus_game_context(int p_kind) {
 		const List<Node *>::Element *first = nodes.front();
 		Node *node = first != nullptr ? first->get() : nullptr;
 		if (node == nullptr) {
-			if (chat_status != nullptr) {
-				chat_status->set_text(TTR("No node selected"));
+			if (chat_ui.status != nullptr) {
+				chat_ui.status->set_text(TTR("No node selected"));
 			}
 			return;
 		}
 		editor->set_main_screen_editor(node->is_class("Node3D") ? "3D" : "2D");
 		editor->edit_node(node);
-		if (chat_status != nullptr) {
-			chat_status->set_text(TTR("Located the selected node in the editor"));
+		if (chat_ui.status != nullptr) {
+			chat_ui.status->set_text(TTR("Located the selected node in the editor"));
 		}
 		return;
 	}
@@ -319,13 +318,13 @@ void AgentDock::_focus_game_context(int p_kind) {
 		if (script.is_valid()) {
 			editor->set_main_screen_editor("Script");
 			editor->edit_script(script, -1, 0, true);
-			if (chat_status != nullptr) {
-				chat_status->set_text(TTR("Located the current script in the editor"));
+			if (chat_ui.status != nullptr) {
+				chat_ui.status->set_text(TTR("Located the current script in the editor"));
 			}
 			return;
 		}
-		if (chat_status != nullptr) {
-			chat_status->set_text(TTR("No script open"));
+		if (chat_ui.status != nullptr) {
+			chat_ui.status->set_text(TTR("No script open"));
 		}
 	}
 }
@@ -343,41 +342,41 @@ void AgentDock::_on_game_context_chip_input(const Ref<InputEvent> &p_event, int 
 
 String AgentDock::_game_context_block() const {
 	const String project_name = String(ProjectSettings::get_singleton()->get_setting("application/config/name", ""));
-	String scene = game_context_scene != nullptr ? game_context_scene->get_text() : TTR("No scene open");
-	if (game_context_scene != nullptr) {
-		const String scene_path = game_context_scene->get_tooltip_text();
+	String scene = game_ui.context_scene != nullptr ? game_ui.context_scene->get_text() : TTR("No scene open");
+	if (game_ui.context_scene != nullptr) {
+		const String scene_path = game_ui.context_scene->get_tooltip_text();
 		if (!scene_path.is_empty() && scene_path != TTR("No scene is currently open")) {
 			scene = scene_path;
 		}
 	}
-	const String selection = game_context_selection != nullptr ? game_context_selection->get_text() : String::utf8("—");
-	const String script = game_context_script != nullptr ? game_context_script->get_text() : String::utf8("—");
-	const String detail = game_context_detail != nullptr ? game_context_detail->get_text() : TTR("Selection - | Script -");
+	const String selection = game_ui.context_selection != nullptr ? game_ui.context_selection->get_text() : String::utf8("—");
+	const String script = game_ui.context_script != nullptr ? game_ui.context_script->get_text() : String::utf8("—");
+	const String detail = game_ui.context_detail != nullptr ? game_ui.context_detail->get_text() : TTR("Selection - | Script -");
 	String block = TTR("(Project context: ");
 	if (!project_name.is_empty()) {
-		block += vformat(TTR("Project %s; "), project_name);
+		block += TTR("Project {project_name}; ").format(Dictionary({ { "project_name", project_name } }));
 	}
-	if (game_context_show_scene && game_context_show_selection && game_context_show_script) {
-		block += vformat(TTR("Scene %s; %s)"), scene, detail);
+	if (game_ui.context_show_scene && game_ui.context_show_selection && game_ui.context_show_script) {
+		block += TTR("Scene {scene}; {detail})").format(Dictionary({ { "scene", scene }, { "detail", detail } }));
 		return block;
 	}
 	bool wrote = false;
-	if (game_context_show_scene) {
-		block += vformat(TTR("Scene %s"), scene);
+	if (game_ui.context_show_scene) {
+		block += TTR("Scene {scene}").format(Dictionary({ { "scene", scene } }));
 		wrote = true;
 	}
-	if (game_context_show_selection) {
+	if (game_ui.context_show_selection) {
 		if (wrote) {
 			block += String::utf8("; ");
 		}
-		block += vformat(TTR("Selection %s"), selection);
+		block += TTR("Selection {selection}").format(Dictionary({ { "selection", selection } }));
 		wrote = true;
 	}
-	if (game_context_show_script) {
+	if (game_ui.context_show_script) {
 		if (wrote) {
 			block += String::utf8("; ");
 		}
-		block += vformat(TTR("Script %s"), script);
+		block += TTR("Script {script}").format(Dictionary({ { "script", script } }));
 		wrote = true;
 	}
 	if (!wrote) {
@@ -416,19 +415,19 @@ String AgentDock::_game_action_prompt(int p_index) const {
 }
 
 void AgentDock::_insert_composer_text(const String &p_text) {
-	if (chat_input == nullptr) {
+	if (chat_ui.input == nullptr) {
 		return;
 	}
-	const String current = chat_input->get_text();
+	const String current = chat_ui.input->get_text();
 	if (current.strip_edges().is_empty()) {
-		chat_input->set_text(p_text);
+		chat_ui.input->set_text(p_text);
 	} else {
-		chat_input->set_text(current + " " + p_text);
+		chat_ui.input->set_text(current + " " + p_text);
 	}
-	chat_input->grab_focus();
-	const int last_line = chat_input->get_line_count() - 1;
-	chat_input->set_caret_line(last_line);
-	chat_input->set_caret_column(chat_input->get_line(last_line).length());
+	chat_ui.input->grab_focus();
+	const int last_line = chat_ui.input->get_line_count() - 1;
+	chat_ui.input->set_caret_line(last_line);
+	chat_ui.input->set_caret_column(chat_ui.input->get_line(last_line).length());
 }
 
 Dictionary AgentDock::_artifact_attachment_info(const Variant &p_data) const {
@@ -455,7 +454,7 @@ Dictionary AgentDock::_artifact_attachment_info(const Variant &p_data) const {
 			attachment_title = first_is_dir ? p_dir_label : p_file_label;
 		}
 		if (p_paths.size() > 1) {
-			attachment_title = vformat(TTR("%s and %d more"), attachment_title, p_paths.size());
+			attachment_title = TTR("{v} and {v1} more").format(Dictionary({ { "v", attachment_title }, { "v1", p_paths.size() } }));
 		}
 		subtitle = p_subtitle;
 		icon = first_is_dir ? "Folder" : "File";
@@ -486,7 +485,7 @@ Dictionary AgentDock::_artifact_attachment_info(const Variant &p_data) const {
 					attachment_title = "Scene nodes";
 				}
 				if (nodes.size() > 1) {
-					attachment_title = vformat(TTR("%d nodes"), nodes.size());
+					attachment_title = TTR("{v} nodes").format(Dictionary({ { "v", nodes.size() } }));
 				}
 				subtitle = first;
 				Node *first_node = nullptr;
@@ -538,7 +537,7 @@ Dictionary AgentDock::_artifact_attachment_info(const Variant &p_data) const {
 				icon_texture = _class_icon(resource->get_class(), "File");
 				const int frame = int(payload.get("frame", -1));
 				if (frame >= 0) {
-					subtitle += vformat(TTR(" | frame %d"), frame + 1);
+					subtitle += TTR(" | frame {v}").format(Dictionary({ { "v", frame + 1 } }));
 				}
 				const String animation = String(payload.get("animation", ""));
 				if (!animation.is_empty()) {
@@ -557,7 +556,7 @@ Dictionary AgentDock::_artifact_attachment_info(const Variant &p_data) const {
 			const String array_prefix = String(payload.get("property_array_prefix", ""));
 			const int index = int(payload.get("index", -1));
 			attachment_title = array_prefix.is_empty()
-					? vformat(TTR("Item %d"), index + 1)
+					? TTR("Item {v}").format(Dictionary({ { "v", index + 1 } }))
 					: vformat(String::utf8("%s[%d]"), array_prefix, index);
 			subtitle = _artifact_object_reference(payload.get("object", Variant()));
 			icon = "Edit";
@@ -619,7 +618,7 @@ Dictionary AgentDock::_artifact_attachment_info(const Variant &p_data) const {
 			subtitle = TTR("Export preset");
 			icon = "GodotFile";
 		} else if (type == "export_patch") {
-			attachment_title = vformat(TTR("Patch %d"), int(payload.get("patch", 0)) + 1);
+			attachment_title = TTR("Patch {v}").format(Dictionary({ { "v", int(payload.get("patch", 0)) + 1 } }));
 			subtitle = TTR("Export patch");
 			icon = "GodotFile";
 		} else if (type == "create_favorite_drag") {
@@ -632,7 +631,7 @@ Dictionary AgentDock::_artifact_attachment_info(const Variant &p_data) const {
 			icon = "Add";
 		} else if (type.is_empty() && payload.has("id")) {
 			const String name = String(payload.get("name", ""));
-			attachment_title = name.is_empty() ? vformat(TTR("Node %d"), int(payload.get("id", -1))) : name;
+			attachment_title = name.is_empty() ? TTR("Node {v}").format(Dictionary({ { "v", int(payload.get("id", -1)) } })) : name;
 			subtitle = TTR("Visual shader");
 			icon = "Shader";
 		}
@@ -671,7 +670,7 @@ Dictionary AgentDock::_artifact_attachment_info(const Variant &p_data) const {
 		}
 	} else if (p_data.get_type() == Variant::ARRAY) {
 		const Array array = p_data;
-		attachment_title = vformat(TTR("%d items"), array.size());
+		attachment_title = TTR("{v} items").format(Dictionary({ { "v", array.size() } }));
 		icon = "FileList";
 	} else if (p_data.get_type() == Variant::PACKED_STRING_ARRAY) {
 		const PackedStringArray paths = p_data;
@@ -682,7 +681,7 @@ Dictionary AgentDock::_artifact_attachment_info(const Variant &p_data) const {
 				attachment_title = first_is_dir ? TTR("Folder") : TTR("File");
 			}
 			if (paths.size() > 1) {
-				attachment_title = vformat(TTR("%s and %d more"), attachment_title, paths.size());
+				attachment_title = TTR("{v} and {v1} more").format(Dictionary({ { "v", attachment_title }, { "v1", paths.size() } }));
 			}
 			subtitle = paths[0];
 			icon = first_is_dir ? "Folder" : "File";
@@ -700,9 +699,7 @@ Dictionary AgentDock::_artifact_attachment_info(const Variant &p_data) const {
 	info["icon"] = icon;
 	if (!unsupported_paths.is_empty()) {
 		info["attachment_rejected"] = unsupported_paths.size();
-		info["attachment_note"] = vformat(
-				TTR("%d files are not supported; supported: images, PDF, WAV/MP3, MP4/WEBM/MOV"),
-				unsupported_paths.size());
+		info["attachment_note"] = TTR("{v} files are not supported; supported: images, PDF, WAV/MP3, MP4/WEBM/MOV").format(Dictionary({ { "v", unsupported_paths.size() } }));
 	}
 	if (!attachment_paths.is_empty()) {
 		info["attachment_paths"] = attachment_paths;
@@ -717,8 +714,8 @@ void AgentDock::_add_composer_attachment(const Variant &p_data, const String &p_
 	if (p_context.strip_edges().is_empty()) {
 		return;
 	}
-	for (int i = 0; i < composer_attachment_data.size(); i++) {
-		const Dictionary existing = composer_attachment_data[i];
+	for (int i = 0; i < chat_ui.composer_attachment_data.size(); i++) {
+		const Dictionary existing = chat_ui.composer_attachment_data[i];
 		if (String(existing.get("context", "")) == p_context) {
 			return;
 		}
@@ -737,25 +734,25 @@ void AgentDock::_add_composer_attachment(const Variant &p_data, const String &p_
 	}
 	item["attachment_rejected"] = info.get("attachment_rejected", 0);
 	item["attachment_note"] = info.get("attachment_note", String());
-	composer_attachment_data.push_back(item);
+	chat_ui.composer_attachment_data.push_back(item);
 	_rebuild_composer_attachments();
-	if (chat_input != nullptr) {
-		chat_input->grab_focus();
+	if (chat_ui.input != nullptr) {
+		chat_ui.input->grab_focus();
 	}
 }
 
 void AgentDock::_rebuild_composer_attachments() {
-	if (composer_attachments == nullptr) {
+	if (chat_ui.composer_attachments == nullptr) {
 		return;
 	}
-	while (composer_attachments->get_child_count() > 0) {
-		Node *child = composer_attachments->get_child(0);
-		composer_attachments->remove_child(child);
+	while (chat_ui.composer_attachments->get_child_count() > 0) {
+		Node *child = chat_ui.composer_attachments->get_child(0);
+		chat_ui.composer_attachments->remove_child(child);
 		child->queue_free();
 	}
-	composer_attachments->set_visible(!composer_attachment_data.is_empty());
-	for (int i = 0; i < composer_attachment_data.size(); i++) {
-		const Dictionary item = composer_attachment_data[i];
+	chat_ui.composer_attachments->set_visible(!chat_ui.composer_attachment_data.is_empty());
+	for (int i = 0; i < chat_ui.composer_attachment_data.size(); i++) {
+		const Dictionary item = chat_ui.composer_attachment_data[i];
 		const String attachment_note = String(item.get("attachment_note", String()));
 		const bool has_rejected = int(item.get("attachment_rejected", 0)) > 0;
 		PanelContainer *chip = memnew(PanelContainer);
@@ -766,7 +763,7 @@ void AgentDock::_rebuild_composer_attachments() {
 		chip->set_tooltip_text(has_rejected
 				? String(item.get("context", "")) + "\n" + attachment_note
 				: String(item.get("context", "")));
-		composer_attachments->add_child(chip);
+		chat_ui.composer_attachments->add_child(chip);
 
 		HBoxContainer *row = memnew(HBoxContainer);
 		row->set_theme_type_variation(ui_theme_variants::gap_variation(6));
@@ -825,20 +822,20 @@ void AgentDock::_rebuild_composer_attachments() {
 }
 
 void AgentDock::_remove_composer_attachment(int p_index) {
-	if (p_index < 0 || p_index >= composer_attachment_data.size()) {
+	if (p_index < 0 || p_index >= chat_ui.composer_attachment_data.size()) {
 		return;
 	}
-	composer_attachment_data.remove_at(p_index);
+	chat_ui.composer_attachment_data.remove_at(p_index);
 	_rebuild_composer_attachments();
-	if (chat_status != nullptr) {
-		chat_status->set_text(TTR("Attachment removed."));
+	if (chat_ui.status != nullptr) {
+		chat_ui.status->set_text(TTR("Attachment removed."));
 	}
 }
 
 String AgentDock::_composer_attachment_context() const {
 	String block;
-	for (int i = 0; i < composer_attachment_data.size(); i++) {
-		const Dictionary item = composer_attachment_data[i];
+	for (int i = 0; i < chat_ui.composer_attachment_data.size(); i++) {
+		const Dictionary item = chat_ui.composer_attachment_data[i];
 		if (int(item.get("attachment_rejected", 0)) > 0 && !item.has("attachment_paths")) {
 			continue;
 		}
@@ -857,8 +854,8 @@ String AgentDock::_composer_attachment_context() const {
 Array AgentDock::_composer_attachment_files() const {
 	Array files;
 	HashSet<String> seen;
-	for (int i = 0; i < composer_attachment_data.size(); i++) {
-		const Dictionary item = composer_attachment_data[i];
+	for (int i = 0; i < chat_ui.composer_attachment_data.size(); i++) {
+		const Dictionary item = chat_ui.composer_attachment_data[i];
 		if (!item.has("attachment_paths")) {
 			continue;
 		}
@@ -877,8 +874,8 @@ Array AgentDock::_composer_attachment_files() const {
 
 int AgentDock::_composer_attachment_rejected_count() const {
 	int count = 0;
-	for (int i = 0; i < composer_attachment_data.size(); i++) {
-		const Dictionary item = composer_attachment_data[i];
+	for (int i = 0; i < chat_ui.composer_attachment_data.size(); i++) {
+		const Dictionary item = chat_ui.composer_attachment_data[i];
 		count += int(item.get("attachment_rejected", 0));
 	}
 	return count;
@@ -953,11 +950,11 @@ String AgentDock::_artifact_resource_text(const Dictionary &p_payload) const {
 	String text = vformat(String::utf8("%s（%s）"), _artifact_object_reference(resource), resource->get_class());
 	const int frame = int(p_payload.get("frame", -1));
 	if (frame >= 0) {
-		text += vformat(TTR(", frame %d"), frame + 1);
+		text += TTR(", frame {v}").format(Dictionary({ { "v", frame + 1 } }));
 	}
 	const String animation = String(p_payload.get("animation", ""));
 	if (!animation.is_empty()) {
-		text += vformat(TTR(", animation %s"), animation);
+		text += TTR(", animation {animation}").format(Dictionary({ { "animation", animation } }));
 	}
 	Object *picker_object = nullptr;
 	const Variant picker_value = p_payload.get("source_picker", Variant());
@@ -997,18 +994,18 @@ String AgentDock::_artifact_value_text(const Variant &p_value) const {
 		}
 		Node *node = Object::cast_to<Node>(object);
 		if (node != nullptr) {
-			return vformat(TTR("Node %s (%s)"), _artifact_object_reference(node), node->get_class());
+			return TTR("Node {v} ({v1})").format(Dictionary({ { "v", _artifact_object_reference(node) }, { "v1", node->get_class() } }));
 		}
 		Resource *resource = Object::cast_to<Resource>(object);
 		if (resource != nullptr) {
-			return vformat(TTR("Resource %s (%s)"), _artifact_object_reference(resource), resource->get_class());
+			return TTR("Resource {v} ({v1})").format(Dictionary({ { "v", _artifact_object_reference(resource) }, { "v1", resource->get_class() } }));
 		}
 		TreeItem *tree_item = Object::cast_to<TreeItem>(object);
 		if (tree_item != nullptr) {
 			const String text = tree_item->get_text(0);
 			return text.is_empty() ? TTR("Tree item") : text;
 		}
-		return vformat(TTR("%s object"), object->get_class());
+		return TTR("{v} object").format(Dictionary({ { "v", object->get_class() } }));
 	}
 	String text;
 	if (p_value.get_type() == Variant::DICTIONARY || p_value.get_type() == Variant::ARRAY) {
@@ -1077,9 +1074,9 @@ String AgentDock::_artifact_script_text(Object *p_object) const {
 String AgentDock::_artifact_audio_bus_text(int p_bus) const {
 	AudioServer *server = AudioServer::get_singleton();
 	if (server == nullptr || p_bus < 0 || p_bus >= server->get_bus_count()) {
-		return vformat(TTR("Bus %d"), p_bus);
+		return TTR("Bus {bus}").format(Dictionary({ { "bus", p_bus } }));
 	}
-	return vformat(TTR("%s (bus %d)"), server->get_bus_name(p_bus), p_bus);
+	return TTR("{v} (bus {bus})").format(Dictionary({ { "v", server->get_bus_name(p_bus) }, { "bus", p_bus } }));
 }
 
 String AgentDock::_artifact_audio_effect_text(int p_bus, int p_effect) const {
@@ -1087,11 +1084,11 @@ String AgentDock::_artifact_audio_effect_text(int p_bus, int p_effect) const {
 	AudioServer *server = AudioServer::get_singleton();
 	if (server == nullptr || p_bus < 0 || p_bus >= server->get_bus_count() ||
 			p_effect < 0 || p_effect >= server->get_bus_effect_count(p_bus)) {
-		return vformat(TTR("%s effect %d"), bus, p_effect + 1);
+		return TTR("{bus} effect {v1}").format(Dictionary({ { "bus", bus }, { "v1", p_effect + 1 } }));
 	}
 	Ref<AudioEffect> effect = server->get_bus_effect(p_bus, p_effect);
 	const String effect_class = effect.is_valid() ? effect->get_class() : TTR("Unknown effect");
-	return vformat(TTR("%s effect %d: %s"), bus, p_effect + 1, effect_class);
+	return TTR("{bus} effect {v1}: {effect_class}").format(Dictionary({ { "bus", bus }, { "v1", p_effect + 1 }, { "effect_class", effect_class } }));
 }
 
 String AgentDock::_artifact_animation_track_type(int p_type) const {
@@ -1115,7 +1112,7 @@ String AgentDock::_artifact_animation_track_type(int p_type) const {
 		case Animation::TYPE_ANIMATION:
 			return TTR("Animation");
 		default:
-			return vformat(TTR("Unknown (%d)"), p_type);
+			return TTR("Unknown ({type})").format(Dictionary({ { "type", p_type } }));
 	}
 }
 
@@ -1138,14 +1135,14 @@ String AgentDock::_artifact_action_text(const Dictionary &p_payload) const {
 			action_name = String(item->get_parent()->get_meta("__name", ""));
 		}
 		return action_name.is_empty()
-				? vformat(TTR("Event %s"), label)
-				: vformat(TTR("Event %s (action %s)"), label, action_name);
+				? TTR("Event {label}").format(Dictionary({ { "label", label } }))
+				: TTR("Event {label} (action {action_name})").format(Dictionary({ { "label", label }, { "action_name", action_name } }));
 	}
-	String text = vformat(TTR("Action %s"), label);
+	String text = TTR("Action {label}").format(Dictionary({ { "label", label } }));
 	const Variant action_value = item->get_meta("__action", Variant());
 	if (action_value.get_type() == Variant::DICTIONARY) {
 		const Array events = Dictionary(action_value).get("events", Array());
-		text += vformat(TTR(" (%d events)"), events.size());
+		text += TTR(" ({v} events)").format(Dictionary({ { "v", events.size() } }));
 	}
 	return text;
 }
@@ -1170,7 +1167,7 @@ String AgentDock::_artifact_node_text(Node *p_node, Node *p_scene_root) const {
 	if (script.is_valid()) {
 		const String script_path = script->get_path();
 		if (!script_path.is_empty()) {
-			text += vformat(TTR(", script %s"), script_path);
+			text += TTR(", script {script_path}").format(Dictionary({ { "script_path", script_path } }));
 		}
 	}
 	text += TTR(")");
@@ -1216,11 +1213,11 @@ String AgentDock::_artifact_context_text(const Variant &p_data) const {
 				}
 			}
 			if (nodes.size() > limit) {
-				items.push_back(vformat(TTR("%d more nodes"), nodes.size() - limit));
+				items.push_back(TTR("{v} more nodes").format(Dictionary({ { "v", nodes.size() - limit } })));
 			}
 			prefix = scene_path.is_empty()
 					? TTR("Node: ")
-					: vformat(TTR("Nodes (scene %s):"), scene_path);
+					: TTR("Nodes (scene {scene_path}):").format(Dictionary({ { "scene_path", scene_path } }));
 		} else if (type == "os_files" || (type.is_empty() && payload.has("os_files"))) {
 			const PackedStringArray paths = payload.get("os_files", PackedStringArray());
 			const Array originals = payload.get("os_originals", Array());
@@ -1233,13 +1230,13 @@ String AgentDock::_artifact_context_text(const Variant &p_data) const {
 				if (i < originals.size()) {
 					const String original = String(originals[i]);
 					if (!original.is_empty() && original != path) {
-						text += vformat(TTR(" (from %s)"), original);
+						text += TTR(" (from {original})").format(Dictionary({ { "original", original } }));
 					}
 				}
 				items.push_back(text);
 			}
 			if (paths.size() > limit) {
-				items.push_back(vformat(TTR("%d more local files"), paths.size() - limit));
+				items.push_back(TTR("{v} more local files").format(Dictionary({ { "v", paths.size() - limit } })));
 			}
 			prefix.clear();
 		} else if (type == "files" || type == "files_and_dirs" || (type.is_empty() && payload.has("files"))) {
@@ -1257,7 +1254,7 @@ String AgentDock::_artifact_context_text(const Variant &p_data) const {
 				items.push_back(text);
 			}
 			if (paths.size() > limit) {
-				items.push_back(vformat(TTR("%d more files"), paths.size() - limit));
+				items.push_back(TTR("{v} more files").format(Dictionary({ { "v", paths.size() - limit } })));
 			}
 			prefix = payload.has("favorite") ? TTR("Favorite: ") : String();
 		} else if (type == "resource" || (type.is_empty() && payload.has("resource"))) {
@@ -1272,7 +1269,7 @@ String AgentDock::_artifact_context_text(const Variant &p_data) const {
 			if (node != nullptr && get_tree() != nullptr && get_tree()->get_edited_scene_root() != nullptr) {
 				const String scene_path = get_tree()->get_edited_scene_root()->get_scene_file_path();
 				if (!scene_path.is_empty()) {
-					scene_hint = vformat(TTR(" (scene %s)"), scene_path);
+					scene_hint = TTR(" (scene {scene_path})").format(Dictionary({ { "scene_path", scene_path } }));
 				}
 			}
 			items.push_back(vformat(String::utf8("%s%s:%s = %s（%s）"),
@@ -1283,7 +1280,7 @@ String AgentDock::_artifact_context_text(const Variant &p_data) const {
 			const String array_prefix = String(payload.get("property_array_prefix", ""));
 			const int index = int(payload.get("index", -1));
 			String element = array_prefix.is_empty()
-					? vformat(TTR("Item %d"), index + 1)
+					? TTR("Item {v}").format(Dictionary({ { "v", index + 1 } }))
 					: vformat(String::utf8("%s[%d]"), array_prefix, index);
 			Object *object = payload.get("object", Variant());
 			if (object != nullptr) {
@@ -1305,14 +1302,14 @@ String AgentDock::_artifact_context_text(const Variant &p_data) const {
 			const String track_path = String(payload.get("track_path", ""));
 			Ref<Animation> animation = payload.get("animation", Variant());
 			String track = group.is_empty()
-					? vformat(TTR("Index %d"), index)
-					: vformat(TTR("%s (index %d)"), group, index);
+					? TTR("Index {index}").format(Dictionary({ { "index", index } }))
+					: TTR("{group} (index {index})").format(Dictionary({ { "group", group }, { "index", index } }));
 			if (!track_path.is_empty()) {
 				track = track_path + TTR(" (index ") + itos(index) + TTR(")");
 			}
 			String detail = track;
 			if (track_type >= 0) {
-				detail += vformat(TTR(", type %s"), _artifact_animation_track_type(track_type));
+				detail += TTR(", type {v}").format(Dictionary({ { "v", _artifact_animation_track_type(track_type) } }));
 			}
 			if (animation.is_valid()) {
 				detail = _artifact_object_reference(animation.ptr()) + String::utf8("：") + detail;
@@ -1355,7 +1352,7 @@ String AgentDock::_artifact_context_text(const Variant &p_data) const {
 				items.push_back(detail);
 			}
 			if (autoloads.size() > limit) {
-				items.push_back(vformat(TTR("%d more autoloads"), autoloads.size() - limit));
+				items.push_back(TTR("{v} more autoloads").format(Dictionary({ { "v", autoloads.size() - limit } })));
 			}
 			prefix = TTR("Autoload: ");
 		} else if (type == "localization_editor_translation_item" || type == "localization_editor_pot_item") {
@@ -1367,7 +1364,7 @@ String AgentDock::_artifact_context_text(const Variant &p_data) const {
 			} else if (item != nullptr) {
 				const int index = int(item->get_metadata(0));
 				if (index >= 0) {
-					text += vformat(TTR(" (item %d)"), index);
+					text += TTR(" (item {index})").format(Dictionary({ { "index", index } }));
 				}
 			}
 			items.push_back(text);
@@ -1387,11 +1384,11 @@ String AgentDock::_artifact_context_text(const Variant &p_data) const {
 						? vformat(String::utf8("%s（%s）"), preset->get_name(), platform->get_name())
 						: preset->get_name());
 			} else {
-				items.push_back(vformat(TTR("Preset %d"), index + 1));
+				items.push_back(TTR("Preset {v}").format(Dictionary({ { "v", index + 1 } })));
 			}
 			prefix = TTR("Export preset: ");
 		} else if (type == "export_patch") {
-			items.push_back(vformat(TTR("Patch %d"), int(payload.get("patch", 0)) + 1));
+			items.push_back(TTR("Patch {v}").format(Dictionary({ { "v", int(payload.get("patch", 0)) + 1 } })));
 			prefix = TTR("Export patch: ");
 		} else if (type.is_empty() && payload.has("input_type")) {
 			items.push_back(_artifact_action_text(payload));
@@ -1404,17 +1401,17 @@ String AgentDock::_artifact_context_text(const Variant &p_data) const {
 			const int id = int(payload.get("id", -1));
 			const String name = String(payload.get("name", ""));
 			const String category = String(payload.get("category", ""));
-			String detail = name.is_empty() ? vformat(TTR("ID %d"), id) : name;
+			String detail = name.is_empty() ? TTR("ID {id}").format(Dictionary({ { "id", id } })) : name;
 			if (!category.is_empty() && !name.is_empty()) {
 				detail = category + String::utf8("/") + name;
 			}
 			if (!name.is_empty()) {
-				detail += vformat(TTR(" (ID %d)"), id);
+				detail += TTR(" (ID {id})").format(Dictionary({ { "id", id } }));
 			}
 			items.push_back(detail);
 			prefix = TTR("Visual shader node: ");
 		} else {
-			const String label = type.is_empty() ? TTR("Data") : vformat(TTR("Data %s"), type);
+			const String label = type.is_empty() ? TTR("Data") : TTR("Data {type}").format(Dictionary({ { "type", type } }));
 			String body;
 			const LocalVector<Variant> keys = payload.get_key_list();
 			int used = 0;
@@ -1463,7 +1460,7 @@ String AgentDock::_artifact_context_text(const Variant &p_data) const {
 				items.push_back(vformat(String::utf8("%s（%s）"), _artifact_object_reference(resource), resource->get_class()));
 				prefix = TTR("Resource: ");
 			} else {
-				items.push_back(vformat(TTR("%s object"), object->get_class()));
+				items.push_back(TTR("{v} object").format(Dictionary({ { "v", object->get_class() } })));
 				prefix = TTR("Object: ");
 			}
 		}
@@ -1474,7 +1471,7 @@ String AgentDock::_artifact_context_text(const Variant &p_data) const {
 			items.push_back(paths[i]);
 		}
 		if (paths.size() > limit) {
-			items.push_back(vformat(TTR("%d more items"), paths.size() - limit));
+			items.push_back(TTR("{v} more items").format(Dictionary({ { "v", paths.size() - limit } })));
 		}
 		prefix = TTR("Files: ");
 	} else if (p_data.get_type() == Variant::ARRAY) {
@@ -1484,7 +1481,7 @@ String AgentDock::_artifact_context_text(const Variant &p_data) const {
 			items.push_back(_artifact_value_text(array[i]));
 		}
 		if (array.size() > limit) {
-			items.push_back(vformat(TTR("%d more items"), array.size() - limit));
+			items.push_back(TTR("{v} more items").format(Dictionary({ { "v", array.size() - limit } })));
 		}
 		prefix = TTR("Data: ");
 	}
@@ -1507,35 +1504,35 @@ String AgentDock::_artifact_context_text(const Variant &p_data) const {
 }
 
 void AgentDock::_update_artifact_drop_overlay() {
-	if (artifact_drop_overlay == nullptr || !is_inside_tree()) {
+	if (artifact_ui.drop_overlay == nullptr || !is_inside_tree()) {
 		return;
 	}
 	const Rect2 rect = get_global_rect();
-	artifact_drop_overlay->set_position(rect.position);
-	artifact_drop_overlay->set_size(rect.size);
+	artifact_ui.drop_overlay->set_position(rect.position);
+	artifact_ui.drop_overlay->set_size(rect.size);
 }
 
 void AgentDock::_show_artifact_drop_overlay(bool p_show, const Variant &p_data) {
-	if (artifact_drop_overlay == nullptr) {
+	if (artifact_ui.drop_overlay == nullptr) {
 		return;
 	}
 	if (p_show) {
 		_update_artifact_drop_overlay();
-		if (artifact_drop_preview != nullptr) {
+		if (artifact_ui.drop_preview != nullptr) {
 			String preview = _artifact_context_text(p_data).strip_edges();
 			if (preview.length() > 220) {
 				preview = preview.substr(0, 220) + TTR("...");
 			}
-			artifact_drop_preview->set_text(preview);
-			artifact_drop_preview->set_visible(!preview.is_empty());
+			artifact_ui.drop_preview->set_text(preview);
+			artifact_ui.drop_preview->set_visible(!preview.is_empty());
 		}
-		artifact_drop_overlay->show();
-		artifact_drop_overlay->move_to_front();
+		artifact_ui.drop_overlay->show();
+		artifact_ui.drop_overlay->move_to_front();
 	} else {
-		artifact_drop_overlay->hide();
-		if (artifact_drop_preview != nullptr) {
-			artifact_drop_preview->set_text(String());
-			artifact_drop_preview->hide();
+		artifact_ui.drop_overlay->hide();
+		if (artifact_ui.drop_preview != nullptr) {
+			artifact_ui.drop_preview->set_text(String());
+			artifact_ui.drop_preview->hide();
 		}
 	}
 }
@@ -1549,9 +1546,8 @@ void AgentDock::_drop_artifact(const Point2 &p_at_position, const Variant &p_dat
 	}
 	_close_workbench();
 	_add_composer_attachment(p_data, context);
-	if (chat_status != nullptr) {
-		chat_status->set_text(vformat(TTR("Added %d attachments; add your request and press Enter to send."),
-				composer_attachment_data.size()));
+	if (chat_ui.status != nullptr) {
+		chat_ui.status->set_text(TTR("Added {v} attachments; add your request and press Enter to send.").format(Dictionary({ { "v", chat_ui.composer_attachment_data.size() } })));
 	}
 }
 
@@ -1621,8 +1617,8 @@ void AgentDock::accept_os_files(const Vector<String> &p_files) {
 
 void AgentDock::_on_game_action(int p_index) {
 	_insert_composer_text(_game_action_prompt(p_index));
-	if (chat_status != nullptr) {
-		chat_status->set_text(TTR("Action inserted into the input; add your request and press Enter to send."));
+	if (chat_ui.status != nullptr) {
+		chat_ui.status->set_text(TTR("Action inserted into the input; add your request and press Enter to send."));
 	}
 }
 

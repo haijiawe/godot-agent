@@ -746,7 +746,8 @@ def run_once(exe: Path, keep: bool, timeout: float) -> None:
         again = client.call("initialize", {"token": TOKEN}, 10)
         assert again["result"]["serverInfo"]["name"] == "godot-agent-v2", again
         ping = client.call("ping", {}, 11)
-        assert ping["result"] == {}, ping
+        assert ping["result"].get("protocol_version") == 1, ping
+        assert ping["result"].get("state_schema") == "agent-state/1", ping
 
         print(f"G7_LOG={log_path}")
         print(f"G7_COMPRESSOR_REQUESTS={len(_MockLlmHandler.compressor_requests)}")

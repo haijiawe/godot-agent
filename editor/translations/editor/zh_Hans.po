@@ -5495,8 +5495,8 @@ msgstr "%d 个其他文件/文件夹"
 msgid "%d more folders"
 msgstr "%d 个其他文件夹"
 
-msgid "%d more files"
-msgstr "%d 个其他文件"
+msgid "{v} more files"
+msgstr "{v} 个其他文件"
 
 msgid ""
 "Unable to write to file '%s', file in use, locked or lacking permissions."
@@ -8171,8 +8171,8 @@ msgstr ""
 msgid "Renaming Layer %d:"
 msgstr "正在重命名第 %d 层："
 
-msgid "Layer %d"
-msgstr "层 %d"
+msgid "Layer {v}"
+msgstr "层 {v}"
 
 msgid "Bit %d, Value %d"
 msgstr "第 %d 位，值为 %d"
@@ -15105,8 +15105,8 @@ msgstr "已存在名为“%s”的动作。"
 msgid "Built-in actions are always shown when searching."
 msgstr "搜索时始终显示内置动作。"
 
-msgid "Action %s"
-msgstr "动作 %s"
+msgid "Action {label}"
+msgstr "动作 {label}"
 
 msgid "Cannot Revert - Action is same as initial"
 msgstr "无法还原 - 动作与初始值相同"
@@ -25098,8 +25098,8 @@ msgstr "来源：手动覆盖"
 msgid "Source: not catalogued (treated as compatible)"
 msgstr "来源：未收录（按兼容处理）"
 
-msgid "Model capabilities: tools %s | vision %s | context %s | %s"
-msgstr "模型能力：工具 %s · 视觉 %s · 上下文 %s · %s"
+msgid "Model capabilities: tools {v} | vision {v1} | context {v2} | {origin}"
+msgstr "模型能力：工具 {v} · 视觉 {v1} · 上下文 {v2} · {origin}"
 
 msgid "supported"
 msgstr "支持"
@@ -25107,17 +25107,17 @@ msgstr "支持"
 msgid "not supported"
 msgstr "不支持"
 
-msgid "Cache entries %d, hits %d, misses %d, stores %d, evictions %d, expired %d"
-msgstr "缓存条目 %d，命中 %d，未命中 %d，写入 %d，淘汰 %d，过期 %d"
+msgid "Cache entries {v}, hits {v1}, misses {v2}, stores {v3}, evictions {v4}, expired {v5}"
+msgstr "缓存条目 {v}，命中 {v1}，未命中 {v2}，写入 {v3}，淘汰 {v4}，过期 {v5}"
 
-msgid "Current agent permission: %s. Reads run automatically; writes follow the selected policy."
-msgstr "当前智能体权限：%s。读取自动执行，写入按所选策略确认。"
+msgid "Current agent permission: {label}. Reads run automatically; writes follow the selected policy."
+msgstr "当前智能体权限：{label}。读取自动执行，写入按所选策略确认。"
 
-msgid "Failed to change permission: %s"
-msgstr "权限切换失败：%s"
+msgid "Failed to change permission: {v}"
+msgstr "权限切换失败：{v}"
 
-msgid "Switched to %s permission."
-msgstr "已切换到%s权限。"
+msgid "Switched to {v} permission."
+msgstr "已切换到{v}权限。"
 
 msgid "The API base URL cannot be empty and must start with http:// or https://."
 msgstr "接口基础地址不能为空，且必须以 http:// 或 https:// 开头。"
@@ -25125,14 +25125,14 @@ msgstr "接口基础地址不能为空，且必须以 http:// 或 https:// 开�
 msgid "Model ID cannot be empty; select one from the list or enter it."
 msgstr "模型标识不能为空；请从列表选择或直接输入。"
 
-msgid "Failed to switch work mode: %s"
-msgstr "工作模式切换失败：%s"
+msgid "Failed to switch work mode: {v}"
+msgstr "工作模式切换失败：{v}"
 
-msgid "Approval failed: %s"
-msgstr "批准失败：%s"
+msgid "Approval failed: {v}"
+msgstr "批准失败：{v}"
 
-msgid "Rejection failed: %s"
-msgstr "拒绝失败：%s"
+msgid "Rejection failed: {v}"
+msgstr "拒绝失败：{v}"
 
 msgid "Bulk approval failed: %s"
 msgstr "批量批准失败：%s"
@@ -25189,8 +25189,8 @@ msgstr " · 已应用"
 msgid "This chat has not touched any files yet."
 msgstr "这个会话还没有触碰文件。"
 
-msgid "%d files; double-click to reveal in the file system."
-msgstr "%d 个文件；双击在文件系统中定位。"
+msgid "{v} files; double-click to reveal in the file system."
+msgstr "{v} 个文件；双击在文件系统中定位。"
 
 
 msgid "Staged"
@@ -25202,20 +25202,20 @@ msgstr "已写入"
 msgid "No pending changes in this chat; applied or reverted files no longer need review."
 msgstr "本会话没有待审改动；已应用或已撤销的文件不再占用审阅。"
 
-msgid "%d files | +%d -%d | changes staged"
-msgstr "%d 个文件 · +%d −%d · 改动暂存中"
+msgid "{written} files | +{total_added} -{total_removed} | changes staged"
+msgstr "{written} 个文件 · +{total_added} −{total_removed} · 改动暂存中"
 
-msgid "%d files | +%d -%d | written to disk"
-msgstr "%d 个文件 · +%d −%d · 已写入磁盘"
+msgid "{written} files | +{total_added} -{total_removed} | written to disk"
+msgstr "{written} 个文件 · +{total_added} −{total_removed} · 已写入磁盘"
 
-msgid "%d files | +%d -%d | %d staged / %d written"
-msgstr "%d 个文件 · +%d −%d · %d 暂存 / %d 已写入"
+msgid "{written} files | +{total_added} -{total_removed} | {staged_written} staged / {v4} written"
+msgstr "{written} 个文件 · +{total_added} −{total_removed} · {staged_written} 暂存 / {v4} 已写入"
 
 msgid "Changes in this chat"
 msgstr "本会话改动"
 
-msgid "%d tool calls awaiting approval"
-msgstr "%d 个工具调用等待批准"
+msgid "{v} tool calls awaiting approval"
+msgstr "{v} 个工具调用等待批准"
 
 msgid "No pending changes; this clears after you apply or revert."
 msgstr "没有待审改动；应用或撤销后这里会清空。"
@@ -25232,35 +25232,35 @@ msgstr "暂存改动应用后才写入项目文件；已写入的改动在磁盘
 msgid "Apply 0 files"
 msgstr "应用 0 个文件"
 
-msgid "Keep %d written files"
-msgstr "保留 %d 个已写入文件"
+msgid "Keep {written} written files"
+msgstr "保留 {written} 个已写入文件"
 
-msgid "Apply %d files"
-msgstr "应用 %d 个文件"
+msgid "Apply {written} files"
+msgstr "应用 {written} 个文件"
 
-msgid "Apply %d staged files"
-msgstr "应用 %d 个暂存文件"
+msgid "Apply {staged_written} staged files"
+msgstr "应用 {staged_written} 个暂存文件"
 
-msgid "%d files pending review"
-msgstr "%d 个文件待审"
+msgid "{current_run_written} files pending review"
+msgstr "{current_run_written} 个文件待审"
 
 msgid "Files touched by this chat; staged changes need Apply, written changes can be kept or reverted"
 msgstr "本会话触碰的文件；暂存改动需应用，已写入的改动可直接保留或尝试撤销"
 
-msgid "%s and %d more"
-msgstr "%s 等 %d 个"
+msgid "{v} and {v1} more"
+msgstr "{v} 等 {v1} 个"
 
 msgid "Select a file to show its path"
 msgstr "选中文件后显示路径"
 
-msgid "%s is outside the project resource directory and cannot be revealed in the file system."
-msgstr "%s 不在项目资源目录内，无法在文件系统中定位。"
+msgid "{path} is outside the project resource directory and cannot be revealed in the file system."
+msgstr "{path} 不在项目资源目录内，无法在文件系统中定位。"
 
 msgid "The FileSystem panel is unavailable."
 msgstr "文件系统面板不可用。"
 
-msgid "Revealed %s"
-msgstr "已定位 %s"
+msgid "Revealed {path}"
+msgstr "已定位 {path}"
 
 msgid "No file selected"
 msgstr "未选择文件"
@@ -25281,11 +25281,11 @@ msgstr "团队策略不可用。"
 msgid "Member"
 msgstr "成员"
 
-msgid "Write pending: %s | %s (call %s)"
-msgstr "写入待批：%s · %s（调用 %s）"
+msgid "Write pending: {pending_role} | {pending_tool} (call {pending_call})"
+msgstr "写入待批：{pending_role} · {pending_tool}（调用 {pending_call}）"
 
-msgid " | %d more"
-msgstr " · 另有 %d 个"
+msgid " | {v} more"
+msgstr " · 另有 {v} 个"
 
 msgid "After you approve or reject, the member continues; the write lands on the next frame."
 msgstr "点击批准或拒绝后，成员会继续执行；写入在下一帧落盘。"
@@ -25299,14 +25299,14 @@ msgstr "负责人"
 msgid "Orchestration | Write approval | Result summary"
 msgstr "统一编排 · 批准写入 · 汇总结果"
 
-msgid "Awaiting approval | %s"
-msgstr "等待批准 · %s"
+msgid "Awaiting approval | {v}"
+msgstr "等待批准 · {v}"
 
 msgid "Queued"
 msgstr "排队中"
 
-msgid "Running | %d/%d"
-msgstr "运行中 · %d/%d"
+msgid "Running | {steps}/{max_steps}"
+msgstr "运行中 · {steps}/{max_steps}"
 
 msgid "Done | %.1f s"
 msgstr "完成 · %.1f 秒"
@@ -25332,8 +25332,8 @@ msgstr "…"
 msgid "Standby | "
 msgstr "待命 · "
 
-msgid "Team activity | running %d | done %d%s"
-msgstr "团队动态 · 运行 %d · 完成 %d%s"
+msgid "Team activity | running {running_count} | done {done_count}{v2}"
+msgstr "团队动态 · 运行 {running_count} · 完成 {done_count}{v2}"
 
 msgid " | failed %d"
 msgstr " · 失败 %d"
@@ -25341,8 +25341,8 @@ msgstr " · 失败 %d"
 msgid "Pending approval"
 msgstr "待批准"
 
-msgid "Running %d/%d"
-msgstr "运行中 %d/%d"
+msgid "Running {steps}/{max_steps}"
+msgstr "运行中 {steps}/{max_steps}"
 
 msgid "Done %.1fs"
 msgstr "完成 %.1fs"
@@ -25351,14 +25351,14 @@ msgstr "完成 %.1fs"
 msgid "No running members; ask the project lead to dispatch work in chat, or expand the role catalog."
 msgstr "暂无运行中的成员；在对话里让项目负责人派工，或展开岗位目录查看角色。"
 
-msgid "%d more roles on standby; expand the role catalog to view them"
-msgstr "另有 %d 个角色待命，展开岗位目录查看"
+msgid "{v} more roles on standby; expand the role catalog to view them"
+msgstr "另有 {v} 个角色待命，展开岗位目录查看"
 
 msgid "Collapse roles"
 msgstr "收起岗位"
 
-msgid "Role catalog (%d)"
-msgstr "岗位目录（%d）"
+msgid "Role catalog ({v})"
+msgstr "岗位目录（{v}）"
 
 
 
@@ -25375,26 +25375,26 @@ msgstr "自动续跑已关闭。"
 msgid "No member writes are awaiting approval."
 msgstr "当前没有等待批准的成员写入。"
 
-msgid "Approved member write | %s; it runs on the next frame."
-msgstr "已批准成员写入 · %s；下一帧执行。"
+msgid "Approved member write | {tool}; it runs on the next frame."
+msgstr "已批准成员写入 · {tool}；下一帧执行。"
 
-msgid "Rejected member write | %s; it will not be written."
-msgstr "已拒绝成员写入 · %s；不会落盘。"
+msgid "Rejected member write | {tool}; it will not be written."
+msgstr "已拒绝成员写入 · {tool}；不会落盘。"
 
 msgid "Write approval failed; refresh the team page and retry."
 msgstr "写入审批失败，请刷新团队页后重试。"
 
-msgid "Write approval failed (%s); refresh the team page and retry."
-msgstr "写入审批失败（%s），请刷新团队页后重试。"
+msgid "Write approval failed ({code}); refresh the team page and retry."
+msgstr "写入审批失败（{code}），请刷新团队页后重试。"
 
 msgid "Summary failed: team policy or chat is unavailable."
 msgstr "汇总失败：团队策略或会话不可用。"
 
-msgid "Team summary | done %d | running %d | queued %d | failed %d"
-msgstr "团队汇总报告 · 完成 %d · 运行中 %d · 排队 %d · 失败 %d"
+msgid "Team summary | done {v} | running {v1} | queued {v2} | failed {v3}"
+msgstr "团队汇总报告 · 完成 {v} · 运行中 {v1} · 排队 {v2} · 失败 {v3}"
 
-msgid " | pending writes %d"
-msgstr " · 待批准写入 %d"
+msgid " | pending writes {writes_pending}"
+msgstr " · 待批准写入 {writes_pending}"
 
 msgid "Summary report"
 msgstr "汇总报告"
@@ -25426,53 +25426,53 @@ msgstr "排队任务已上移。"
 msgid "Queued task moved down."
 msgstr "排队任务已下移。"
 
-msgid "Queue operation failed: %s"
-msgstr "队列操作失败：%s"
+msgid "Queue operation failed: {v}"
+msgstr "队列操作失败：{v}"
 
 msgid "The member pauses after the current step."
 msgstr "成员会在当前步骤结束后暂停。"
 
-msgid "Failed to pause member: %s"
-msgstr "暂停成员失败：%s"
+msgid "Failed to pause member: {v}"
+msgstr "暂停成员失败：{v}"
 
 msgid "Member resumed."
 msgstr "成员已继续执行。"
 
-msgid "Failed to resume member: %s"
-msgstr "继续成员失败：%s"
+msgid "Failed to resume member: {v}"
+msgstr "继续成员失败：{v}"
 
 msgid "Stopped the current task of one team member."
 msgstr "已停止一个团队成员的当前任务。"
 
-msgid "Failed to stop member: %s"
-msgstr "停止成员失败：%s"
+msgid "Failed to stop member: {v}"
+msgstr "停止成员失败：{v}"
 
-msgid "%d members running"
-msgstr "%d 名成员运行中"
+msgid "{running} members running"
+msgstr "{running} 名成员运行中"
 
-msgid "%d members paused"
-msgstr "%d 名成员已暂停"
+msgid "{paused} members paused"
+msgstr "{paused} 名成员已暂停"
 
-msgid "Standby | queued %d"
-msgstr "待命 · 排队 %d"
+msgid "Standby | queued {v}"
+msgstr "待命 · 排队 {v}"
 
-msgid " | %d paused"
-msgstr " · %d 暂停"
+msgid " | {paused} paused"
+msgstr " · {paused} 暂停"
 
-msgid " | %d awaiting approval"
-msgstr " · %d 个待批准"
+msgid " | {approvals} awaiting approval"
+msgstr " · {approvals} 个待批准"
 
-msgid "%d tasks awaiting approval"
-msgstr "%d 个任务等待批准"
+msgid "{approvals} tasks awaiting approval"
+msgstr "{approvals} 个任务等待批准"
 
-msgid "%d/%d steps"
-msgstr "%d/%d 步"
+msgid "{v}/{v1} steps"
+msgstr "{v}/{v1} 步"
 
 msgid "Team, task, and activity form one vertical work line."
 msgstr "团队、任务、活动是一条纵向工作线。"
 
-msgid "%d roles | running %d | queued %d"
-msgstr "%d 个角色 · 运行 %d · 排队 %d"
+msgid "{role_count} roles | running {running} | queued {v2}"
+msgstr "{role_count} 个角色 · 运行 {running} · 排队 {v2}"
 
 msgid "Current task"
 msgstr "当前任务"
@@ -25505,11 +25505,11 @@ msgstr "继续执行下一步："
 msgid "This task is complete; review the result and suggest the next step."
 msgstr "这个任务已经完成，帮我检查结果并给出下一步建议。"
 
-msgid "%d running | %d paused"
-msgstr "%d 人运行 · %d 暂停"
+msgid "{running} running | {paused} paused"
+msgstr "{running} 人运行 · {paused} 暂停"
 
-msgid "%d running"
-msgstr "%d 运行"
+msgid "{running} running"
+msgstr "{running} 运行"
 
 
 
@@ -25541,8 +25541,8 @@ msgstr "从暂停的步骤继续"
 msgid "Stop this member's current task"
 msgstr "停止这个成员的当前任务"
 
-msgid "Queued %d"
-msgstr "排队 %d"
+msgid "Queued {v}"
+msgstr "排队 {v}"
 
 msgid "View all"
 msgstr "查看全部"
@@ -25555,8 +25555,8 @@ msgstr "（重启续跑）"
 msgid "Click for task details; right-click for queue actions"
 msgstr "点击查看任务详情，右键打开队列操作"
 
-msgid "%s | queued%s"
-msgstr "%s · 排队%s"
+msgid "{role} | queued{v1}"
+msgstr "{role} · 排队{v1}"
 
 msgid " | resumed after restart"
 msgstr " · 重启续跑"
@@ -25564,8 +25564,8 @@ msgstr " · 重启续跑"
 msgid "Just now"
 msgstr "刚刚"
 
-msgid "Last %d calls"
-msgstr "最近 %d 次"
+msgid "Last {v} calls"
+msgstr "最近 {v} 次"
 
 
 msgid "Success"
@@ -25578,15 +25578,15 @@ msgstr "点击查看调用详情"
 msgid "Tool call details"
 msgstr "工具调用详情"
 
-msgid "%s | %s | %d ms"
-msgstr "%s · %s · %d 毫秒"
+msgid "{tool_name} | {result_text} | {v2} ms"
+msgstr "{tool_name} · {result_text} · {v2} 毫秒"
 
 
 msgid "Team state comes from the current chat; return to chat to add more goals."
 msgstr "团队状态来自当前会话；返回对话可继续追加目标。"
 
-msgid "Running %d | paused %d | queued %d | auto-resume %s"
-msgstr "运行 %d · 暂停 %d · 排队 %d · 自动续跑%s"
+msgid "Running {running} | paused {paused} | queued {v2} | auto-resume {v3}"
+msgstr "运行 {running} · 暂停 {paused} · 排队 {v2} · 自动续跑{v3}"
 
 msgid "Recent chat | "
 msgstr "最近对话 · "
@@ -25595,17 +25595,17 @@ msgstr "最近对话 · "
 msgid "Current chat"
 msgstr "当前会话"
 
-msgid "Team %d | running %d"
-msgstr "团队 %d · 运行 %d"
+msgid "Team {v} | running {running}"
+msgstr "团队 {v} · 运行 {running}"
 
-msgid " | queued %d"
-msgstr " · 排队 %d"
+msgid " | queued {v}"
+msgstr " · 排队 {v}"
 
-msgid "[%s] %s\n%s | %s | %d times%s"
-msgstr "[%s] %s\n%s · %s · %d 次%s"
+msgid "[{v}] {path}\n{v2} | {v3} | {v4} times{v5}"
+msgstr "[{v}] {path}\n{v2} · {v3} · {v4} 次{v5}"
 
-msgid "%s\n%s | %s | %d times | %s"
-msgstr "%s\n%s · %s · %d 次 · %s"
+msgid "{path}\n{v1} | {v2} | {v3} times | {v4}"
+msgstr "{path}\n{v1} · {v2} · {v3} 次 · {v4}"
 
 msgid "No pre-write baseline; new writes record real diffs starting with this version.\n"
 msgstr "没有写入前基线；从本版本起，新的写入会记录真实差异。\n"
@@ -25631,8 +25631,8 @@ msgstr "… 差异过长，已截断。\n"
 msgid "\nStatus: %s | %d/%d steps | %d tool calls | %.1f s | %d dispatches"
 msgstr "\n状态：%s · %d/%d 步 · %d 次工具 · %.1f 秒 · %d 次派出"
 
-msgid "\nAwaiting approval: %s (call %s)"
-msgstr "\n等待批准：%s（调用 %s）"
+msgid "\nAwaiting approval: {v} (call {v1})"
+msgstr "\n等待批准：{v}（调用 {v1}）"
 
 msgid "\nPermission: controlled write (each write is approved by the lead)"
 msgstr "\n权限：受控写入（每次写由负责人批准）"
@@ -25649,26 +25649,26 @@ msgstr "\n状态：待命，尚未派出"
 msgid "%s | %s\nTask: %s\nSteps %d/%d | tools %d | %.1f s"
 msgstr "%s · %s\n任务：%s\n步数 %d/%d · 工具 %d 次 · %.1f 秒"
 
-msgid "\nAwaiting approval: %d member writes"
-msgstr "\n等待批准：%d 个成员写入"
+msgid "\nAwaiting approval: {writes_pending} member writes"
+msgstr "\n等待批准：{writes_pending} 个成员写入"
 
-msgid "\nLast: %s | %s%s"
-msgstr "\n上次：%s · %s%s"
+msgid "\nLast: {v} | {v1}{v2}"
+msgstr "\n上次：{v} · {v1}{v2}"
 
-msgid "Team: %s | Lead: %s\nMembers (%d): %s%s%s"
-msgstr "团队：%s · 负责人：%s\n成员（%d）：%s%s%s"
+msgid "Team: {team_name} | Lead: {lead_label}\nMembers ({v2}): {v3}{pending_line}{recent_line}"
+msgstr "团队：{team_name} · 负责人：{lead_label}\n成员（{v2}）：{v3}{pending_line}{recent_line}"
 
 msgid "After the agent calls task.plan, the current task and steps appear here.\n"
 msgstr "让智能体调用 task.plan 后，当前任务与步骤会显示在这里。\n"
 
-msgid "Next: %s  %s\n"
-msgstr "下一步：%s  %s\n"
+msgid "Next: {next_id}  {next_intent}\n"
+msgstr "下一步：{next_id}  {next_intent}\n"
 
 msgid "All steps are complete\n"
 msgstr "全部步骤已完成\n"
 
-msgid "%d steps | %d done\n"
-msgstr "共 %d 步 · 已完成 %d\n"
+msgid "{v} steps | {done_steps} done\n"
+msgstr "共 {v} 步 · 已完成 {done_steps}\n"
 
 msgid "Queue is paused; turn on auto-resume to start.\n"
 msgstr "队列已暂停：打开自动续跑后开始执行。\n"
@@ -25682,14 +25682,14 @@ msgstr "还没有运行中的成员。\n"
 msgid "No queued tasks.\n"
 msgstr "没有排队任务。\n"
 
-msgid "- %s\n  %s%s | queued%s\n"
-msgstr "· %s\n  %s%s · 排队%s\n"
+msgid "- {task_text}\n  {role}{v2} | queued{v3}\n"
+msgstr "· {task_text}\n  {role}{v2} · 排队{v3}\n"
 
 msgid "No tool calls yet.\n"
 msgstr "还没有工具调用。\n"
 
-msgid "%s %s | %s | %d ms%s\n"
-msgstr "%s %s · %s · %d 毫秒%s\n"
+msgid "{v} {tool_name} | {result_text} | {v3} ms{v4}\n"
+msgstr "{v} {tool_name} · {result_text} · {v3} 毫秒{v4}\n"
 
 msgid "No clear next step right now.\n"
 msgstr "当前没有明确的下一步。\n"
@@ -25697,8 +25697,8 @@ msgstr "当前没有明确的下一步。\n"
 msgid "Recent chat\n"
 msgstr "最近对话\n"
 
-msgid "Team %d people | running %d | queued %d | auto-resume %s\nClick to open the team workbench"
-msgstr "团队 %d 人 · 运行 %d · 排队 %d · 自动续跑%s\n点击打开团队工作台"
+msgid "Team {v} people | running {running} | queued {v2} | auto-resume {v3}\nClick to open the team workbench"
+msgstr "团队 {v} 人 · 运行 {running} · 排队 {v2} · 自动续跑{v3}\n点击打开团队工作台"
 msgid "Stopped: repair budget exhausted"
 msgstr "已停止：修复轮预算用尽"
 
@@ -26314,8 +26314,8 @@ msgstr "未知错误"
 msgid "error"
 msgstr "未知错误"
 
-msgid "Added %d attachments; add your request and press Enter to send."
-msgstr "已加入 %d 个附件；补充要求后按回车发送。"
+msgid "Added {v} attachments; add your request and press Enter to send."
+msgstr "已加入 {v} 个附件；补充要求后按回车发送。"
 
 msgid "Action inserted into the input; add your request and press Enter to send."
 msgstr "已把动作填入输入框；补充要求后按回车发送。"
@@ -26740,20 +26740,20 @@ msgstr "从这条重发"
 msgid "The edited message cannot be empty."
 msgstr "编辑后的消息不能为空。"
 
-msgid "Resend from here failed: %s: %s"
-msgstr "从这条重发失败：%s: %s"
+msgid "Resend from here failed: {v}: {v1}"
+msgstr "从这条重发失败：{v}: {v1}"
 
-msgid "Retrying the failed step failed: %s: %s"
-msgstr "重试失败步骤失败：%s: %s"
+msgid "Retrying the failed step failed: {v}: {v1}"
+msgstr "重试失败步骤失败：{v}: {v1}"
 
-msgid "Retry failed: %s: %s"
-msgstr "重试失败：%s: %s"
+msgid "Retry failed: {v}: {v1}"
+msgstr "重试失败：{v}: {v1}"
 
 msgid "Retried the previous request."
 msgstr "已重试上一条请求。"
 
-msgid "Retrying the tool failed: %s: %s"
-msgstr "重试工具失败：%s: %s"
+msgid "Retrying the tool failed: {v}: {v1}"
+msgstr "重试工具失败：{v}: {v1}"
 
 msgid "Re-ran the failed tool."
 msgstr "已重新执行失败的工具。"
@@ -26773,8 +26773,8 @@ msgstr "已用编辑后的参数重新执行失败的工具。"
 msgid "Failed to create chat: %s"
 msgstr "新建会话失败：%s"
 
-msgid "Failed to switch chat: %s"
-msgstr "切换会话失败：%s"
+msgid "Failed to switch chat: {v}"
+msgstr "切换会话失败：{v}"
 
 msgid "Rename failed: %s"
 msgstr "重命名失败：%s"
@@ -26803,23 +26803,23 @@ msgstr "删除 %d 个不在运行且非当前的会话？此操作不可撤销�
 msgid "Cleared %d finished chats."
 msgstr "已清空 %d 个已结束会话。"
 
-msgid "History | %d team tasks (kept across restarts)"
-msgstr "历史汇总 · %d 项团队任务（跨重启保留）"
+msgid "History | {v} team tasks (kept across restarts)"
+msgstr "历史汇总 · {v} 项团队任务（跨重启保留）"
 
-msgid "No running team members | waiting for %s to assign work"
-msgstr "没有运行中的团队成员 · 等待%s派工"
+msgid "No running team members | waiting for {lead_label} to assign work"
+msgstr "没有运行中的团队成员 · 等待{lead_label}派工"
 
-msgid "No running team members | %d queued"
-msgstr "没有运行中的团队成员 · 排队 %d 项"
+msgid "No running team members | {v} queued"
+msgstr "没有运行中的团队成员 · 排队 {v} 项"
 
-msgid " | history %d (kept across restarts)"
-msgstr " · 历史 %d 项（跨重启保留）"
+msgid " | history {v} (kept across restarts)"
+msgstr " · 历史 {v} 项（跨重启保留）"
 
 msgid "Selection - | Script -"
 msgstr "选中 — · 脚本 —"
 
-msgid "\n[Startup Failed] %s: %s\n"
-msgstr "\n[启动失败] %s: %s\n"
+msgid "\n[Startup Failed] {v}: {v1}\n"
+msgstr "\n[启动失败] {v}: {v1}\n"
 
 msgid "What Is Wrong with the Scene"
 msgstr "场景怎么了"
@@ -26875,11 +26875,11 @@ msgstr "没有选中节点"
 msgid "No script open"
 msgstr "未打开脚本"
 
-msgid "Selection %s | Script %s"
-msgstr "选中 %s · 脚本 %s"
+msgid "Selection {selection_short} | Script {script_label}"
+msgstr "选中 {selection_short} · 脚本 {script_label}"
 
-msgid "Selected node: %s\nCurrent script: %s"
-msgstr "选中节点：%s\n当前脚本：%s"
+msgid "Selected node: {selection_full}\nCurrent script: {v1}"
+msgstr "选中节点：{selection_full}\n当前脚本：{v1}"
 
 msgid "No changes yet"
 msgstr "尚无改动"
@@ -26887,11 +26887,11 @@ msgstr "尚无改动"
 msgid "(Project context: "
 msgstr "（工程上下文："
 
-msgid "Project %s; "
-msgstr "工程 %s；"
+msgid "Project {project_name}; "
+msgstr "工程 {project_name}；"
 
-msgid "Scene %s; %s)"
-msgstr "场景 %s；%s）"
+msgid "Scene {scene}; {detail})"
+msgstr "场景 {scene}；{detail}）"
 
 msgid "Dropped data"
 msgstr "拖入数据"
@@ -26899,8 +26899,8 @@ msgstr "拖入数据"
 msgid "Scene nodes"
 msgstr "场景节点"
 
-msgid "%d nodes"
-msgstr "%d 个节点"
+msgid "{v} nodes"
+msgstr "{v} 个节点"
 
 msgid "Local folder"
 msgstr "本机文件夹"
@@ -26908,14 +26908,14 @@ msgstr "本机文件夹"
 msgid "Local file"
 msgstr "本机文件"
 
-msgid " | frame %d"
-msgstr " · 第 %d 帧"
+msgid " | frame {v}"
+msgstr " · 第 {v} 帧"
 
 msgid "Inspector property"
 msgstr "检查器属性"
 
-msgid "Item %d"
-msgstr "第 %d 项"
+msgid "Item {v}"
+msgstr "第 {v} 项"
 
 msgid "Audio effect"
 msgstr "音频效果"
@@ -26944,8 +26944,8 @@ msgstr "翻译模板"
 msgid "Export preset"
 msgstr "导出预设"
 
-msgid "Patch %d"
-msgstr "补丁 %d"
+msgid "Patch {v}"
+msgstr "补丁 {v}"
 
 msgid "Export patch"
 msgstr "导出补丁"
@@ -26953,8 +26953,8 @@ msgstr "导出补丁"
 msgid "Create node"
 msgstr "创建节点"
 
-msgid "Node %d"
-msgstr "节点 %d"
+msgid "Node {v}"
+msgstr "节点 {v}"
 
 msgid "Visual shader"
 msgstr "可视化着色器"
@@ -26968,11 +26968,11 @@ msgstr "远程节点"
 msgid "Remote scene node"
 msgstr "远程场景节点"
 
-msgid "%d items"
-msgstr "%d 项数据"
+msgid "{v} items"
+msgstr "{v} 项数据"
 
-msgid "%d files are not supported; supported: images, PDF, WAV/MP3, MP4/WEBM/MOV"
-msgstr "不支持 %d 个文件；仅支持图片、PDF、WAV/MP3、MP4/WEBM/MOV"
+msgid "{v} files are not supported; supported: images, PDF, WAV/MP3, MP4/WEBM/MOV"
+msgstr "不支持 {v} 个文件；仅支持图片、PDF、WAV/MP3、MP4/WEBM/MOV"
 
 msgid "Remove attachment"
 msgstr "移除附件"
@@ -26986,44 +26986,44 @@ msgstr "未知对象"
 msgid "Cannot read"
 msgstr "无法读取"
 
-msgid ", frame %d"
-msgstr "，第 %d 帧"
+msgid ", frame {v}"
+msgstr "，第 {v} 帧"
 
-msgid ", animation %s"
-msgstr "，动画 %s"
+msgid ", animation {animation}"
+msgstr "，动画 {animation}"
 
 msgid "Empty object"
 msgstr "空对象"
 
-msgid "Node %s (%s)"
-msgstr "节点 %s（%s）"
+msgid "Node {v} ({v1})"
+msgstr "节点 {v}（{v1}）"
 
-msgid "Resource %s (%s)"
-msgstr "资源 %s（%s）"
+msgid "Resource {v} ({v1})"
+msgstr "资源 {v}（{v1}）"
 
 msgid "Tree item"
 msgstr "树项"
 
-msgid "%s object"
-msgstr "%s 对象"
+msgid "{v} object"
+msgstr "{v} 对象"
 
 msgid "Unknown script"
 msgstr "未知脚本"
 
-msgid "Bus %d"
-msgstr "总线 %d"
+msgid "Bus {bus}"
+msgstr "总线 {bus}"
 
-msgid "%s (bus %d)"
-msgstr "%s（总线 %d）"
+msgid "{v} (bus {bus})"
+msgstr "{v}（总线 {bus}）"
 
-msgid "%s effect %d"
-msgstr "%s 第 %d 个效果"
+msgid "{bus} effect {v1}"
+msgstr "{bus} 第 {v1} 个效果"
 
 msgid "Unknown effect"
 msgstr "未知效果"
 
-msgid "%s effect %d: %s"
-msgstr "%s 第 %d 个效果：%s"
+msgid "{bus} effect {v1}: {effect_class}"
+msgstr "{bus} 第 {v1} 个效果：{effect_class}"
 
 msgid "Property value"
 msgstr "属性值"
@@ -27040,8 +27040,8 @@ msgstr "缩放 3D"
 msgid "Blend shape"
 msgstr "混合形状"
 
-msgid "Unknown (%d)"
-msgstr "未知（%d）"
+msgid "Unknown ({type})"
+msgstr "未知（{type}）"
 
 msgid "Input event"
 msgstr "输入事件"
@@ -27049,14 +27049,14 @@ msgstr "输入事件"
 msgid "Input action"
 msgstr "输入动作"
 
-msgid "Event %s"
-msgstr "事件 %s"
+msgid "Event {label}"
+msgstr "事件 {label}"
 
-msgid "Event %s (action %s)"
-msgstr "事件 %s（动作 %s）"
+msgid "Event {label} (action {action_name})"
+msgstr "事件 {label}（动作 {action_name}）"
 
-msgid " (%d events)"
-msgstr "（%d 个事件）"
+msgid " ({v} events)"
+msgstr "（{v} 个事件）"
 
 msgid "Unknown node"
 msgstr "未知节点"
@@ -27064,20 +27064,20 @@ msgstr "未知节点"
 msgid ", scene root"
 msgstr "，场景根"
 
-msgid ", script %s"
-msgstr "，脚本 %s"
+msgid ", script {script_path}"
+msgstr "，脚本 {script_path}"
 
 msgid "Node "
 msgstr "节点 "
 
-msgid "%d more nodes"
-msgstr "另 %d 个节点"
+msgid "{v} more nodes"
+msgstr "另 {v} 个节点"
 
 msgid "Node: "
 msgstr "节点："
 
-msgid "Nodes (scene %s):"
-msgstr "节点（场景 %s）："
+msgid "Nodes (scene {scene_path}):"
+msgstr "节点（场景 {scene_path}）："
 
 msgid "Local folder "
 msgstr "本机目录 "
@@ -27085,11 +27085,11 @@ msgstr "本机目录 "
 msgid "Local file "
 msgstr "本机文件 "
 
-msgid " (from %s)"
-msgstr "（来自 %s）"
+msgid " (from {original})"
+msgstr "（来自 {original}）"
 
-msgid "%d more local files"
-msgstr "另 %d 个本机文件"
+msgid "{v} more local files"
+msgstr "另 {v} 个本机文件"
 
 msgid "Folder "
 msgstr "目录 "
@@ -27106,8 +27106,8 @@ msgstr "精灵帧："
 msgid "Resource: "
 msgstr "资源："
 
-msgid " (scene %s)"
-msgstr "（场景 %s）"
+msgid " (scene {scene_path})"
+msgstr "（场景 {scene_path}）"
 
 msgid "Property: "
 msgstr "属性："
@@ -27121,11 +27121,11 @@ msgstr "音频效果："
 msgid "Audio bus: "
 msgstr "音频总线："
 
-msgid "Index %d"
-msgstr "索引 %d"
+msgid "Index {index}"
+msgstr "索引 {index}"
 
-msgid "%s (index %d)"
-msgstr "%s（索引 %d）"
+msgid "{group} (index {index})"
+msgstr "{group}（索引 {index}）"
 
 msgid " (index "
 msgstr "（索引 "
@@ -27133,8 +27133,8 @@ msgstr "（索引 "
 msgid ")"
 msgstr "）"
 
-msgid ", type %s"
-msgstr "，类型 %s"
+msgid ", type {v}"
+msgstr "，类型 {v}"
 
 msgid "Animation track: "
 msgstr "动画轨道："
@@ -27148,8 +27148,8 @@ msgstr "骨骼："
 msgid "Script: "
 msgstr "脚本："
 
-msgid "%d more autoloads"
-msgstr "另 %d 个自动加载"
+msgid "{v} more autoloads"
+msgstr "另 {v} 个自动加载"
 
 msgid "Autoload: "
 msgstr "自动加载："
@@ -27157,8 +27157,8 @@ msgstr "自动加载："
 msgid "Unknown entry"
 msgstr "未知条目"
 
-msgid " (item %d)"
-msgstr "（第 %d 项）"
+msgid " (item {index})"
+msgstr "（第 {index} 项）"
 
 msgid "Translation: "
 msgstr "翻译："
@@ -27166,8 +27166,8 @@ msgstr "翻译："
 msgid "Translation template: "
 msgstr "翻译模板："
 
-msgid "Preset %d"
-msgstr "第 %d 个预设"
+msgid "Preset {v}"
+msgstr "第 {v} 个预设"
 
 msgid "Export preset: "
 msgstr "导出预设："
@@ -27184,17 +27184,17 @@ msgstr "未知节点类型"
 msgid "Create node: "
 msgstr "创建节点："
 
-msgid "ID %d"
-msgstr "编号 %d"
+msgid "ID {id}"
+msgstr "编号 {id}"
 
-msgid " (ID %d)"
-msgstr "（编号 %d）"
+msgid " (ID {id})"
+msgstr "（编号 {id}）"
 
 msgid "Visual shader node: "
 msgstr "可视化着色器节点："
 
-msgid "Data %s"
-msgstr "数据 %s"
+msgid "Data {type}"
+msgstr "数据 {type}"
 
 msgid "Remote scene node: "
 msgstr "远程场景节点："
@@ -27202,8 +27202,8 @@ msgstr "远程场景节点："
 msgid "Object: "
 msgstr "对象："
 
-msgid "%d more items"
-msgstr "另 %d 项"
+msgid "{v} more items"
+msgstr "另 {v} 项"
 
 msgid "Files: "
 msgstr "文件："
@@ -27220,29 +27220,29 @@ msgstr "密钥只保存在本机；本机服务可勾选下方“不需要接口
 msgid "Local service; no API key needed."
 msgstr "本机服务，无需接口密钥。"
 
-msgid "You can also provide it with the environment variable %s."
-msgstr "也可通过环境变量 %s 提供。"
+msgid "You can also provide it with the environment variable {v}."
+msgstr "也可通过环境变量 {v} 提供。"
 
 msgid "Local service does not need a key"
 msgstr "本机服务不需要密钥"
 
-msgid "Leave empty to use the environment variable %s"
-msgstr "留空使用环境变量 %s"
+msgid "Leave empty to use the environment variable {v}"
+msgstr "留空使用环境变量 {v}"
 
 msgid "Paste the API key; local services can enable the option below"
 msgstr "粘贴接口密钥；本机服务可勾选下方不需要密钥"
 
-msgid "Current model: %s"
-msgstr "当前模型：%s"
+msgid "Current model: {v}"
+msgstr "当前模型：{v}"
 
 msgid "No default model yet; open Manage Models to choose or enter an id"
 msgstr "还没有默认模型；打开“管理模型”选择或输入标识"
 
-msgid "Default model: %s\nChats can switch models per conversation"
-msgstr "默认模型：%s\n聊天区可为单个会话切换模型"
+msgid "Default model: {model}\nChats can switch models per conversation"
+msgstr "默认模型：{model}\n聊天区可为单个会话切换模型"
 
-msgid "Default model: %s; you can also enter an id outside the catalog."
-msgstr "默认模型：%s；也可以直接输入目录外标识。"
+msgid "Default model: {v}; you can also enter an id outside the catalog."
+msgstr "默认模型：{v}；也可以直接输入目录外标识。"
 
 msgid "Custom endpoint: enter a model id directly, or fetch models first."
 msgstr "自定义接口：直接输入模型标识，或先获取模型。"
@@ -27250,8 +27250,8 @@ msgstr "自定义接口：直接输入模型标识，或先获取模型。"
 msgid "After you enter a base URL, the actual chat and model catalog URLs appear here."
 msgstr "填写基础地址后，这里会显示实际对话请求和模型目录地址。"
 
-msgid "Chat request: %s\nModel catalog: %s"
-msgstr "对话请求：%s\n模型目录：%s"
+msgid "Chat request: {v}\nModel catalog: {v1}"
+msgstr "对话请求：{v}\n模型目录：{v1}"
 
 msgid "Marked as not requiring an API key."
 msgstr "已标记为不需要接口密钥。"
@@ -27265,14 +27265,14 @@ msgstr "已保存密钥，留空沿用。"
 msgid "Enter an API key; local services can enable No API Key."
 msgstr "请填写接口密钥；本机服务可勾选“不需要接口密钥”。"
 
-msgid "Detected the environment variable %s."
-msgstr "已检测到环境变量 %s。"
+msgid "Detected the environment variable {v}."
+msgstr "已检测到环境变量 {v}。"
 
 msgid "Local service does not need an API key."
 msgstr "本机服务不需要接口密钥。"
 
-msgid "Environment variable not found. Enter an API key or set %s."
-msgstr "未检测到环境变量。请填写接口密钥，或设置环境变量 %s。"
+msgid "Environment variable not found. Enter an API key or set {v}."
+msgstr "未检测到环境变量。请填写接口密钥，或设置环境变量 {v}。"
 
 msgid "Fetching models..."
 msgstr "正在获取模型，请稍候…"
@@ -27280,23 +27280,23 @@ msgstr "正在获取模型，请稍候…"
 msgid "Enter the API base URL first (http:// or https://)."
 msgstr "请先填写接口基础地址（http:// 或 https://）。"
 
-msgid "Fetching models requires an API key: enter one or set %s."
-msgstr "获取模型需要接口密钥：请填写密钥，或设置环境变量 %s。"
+msgid "Fetching models requires an API key: enter one or set {v}."
+msgstr "获取模型需要接口密钥：请填写密钥，或设置环境变量 {v}。"
 
 msgid "Fetching models requires an API key; local services can enable No API Key."
 msgstr "获取模型需要接口密钥；本机服务请勾选“不需要接口密钥”。"
 
-msgid "Could not start the model request (error %d)."
-msgstr "无法发起模型请求（错误码 %d）。"
+msgid "Could not start the model request (error {v})."
+msgstr "无法发起模型请求（错误码 {v}）。"
 
-msgid "Fetching models from %s..."
-msgstr "正在从 %s 获取模型…"
+msgid "Fetching models from {url}..."
+msgstr "正在从 {url} 获取模型…"
 
-msgid "Failed to fetch models: network error (%d)."
-msgstr "获取模型失败：网络错误（%d）。"
+msgid "Failed to fetch models: network error ({result})."
+msgstr "获取模型失败：网络错误（{result}）。"
 
-msgid "Failed to fetch models: request returned %d %s"
-msgstr "获取模型失败：请求返回 %d %s"
+msgid "Failed to fetch models: request returned {code} {detail}"
+msgstr "获取模型失败：请求返回 {code} {detail}"
 
 msgid "Failed to fetch models: the server returned an invalid object."
 msgstr "获取模型失败：服务端返回的不是有效对象。"
@@ -27304,8 +27304,8 @@ msgstr "获取模型失败：服务端返回的不是有效对象。"
 msgid "The server returned no models; check the URL, key, and permissions."
 msgstr "服务端没有返回任何模型；请检查地址、密钥和权限。"
 
-msgid "Fetched %d models; save to write them to the configuration."
-msgstr "已从服务端获取 %d 个模型；保存后写入配置。"
+msgid "Fetched {v} models; save to write them to the configuration."
+msgstr "已从服务端获取 {v} 个模型；保存后写入配置。"
 
 msgid "Enter a model id first, or choose a model from the list above."
 msgstr "先输入模型标识，或从上面的列表选择一个模型。"
@@ -27319,17 +27319,17 @@ msgstr "先选择或输入模型标识，再测试对话。"
 msgid "Testing the chat requires an API key; local services can enable No API Key."
 msgstr "测试对话需要接口密钥；本机服务请勾选“不需要接口密钥”。"
 
-msgid "Could not start the test request (error %d)."
-msgstr "无法发起测试请求（错误码 %d）。"
+msgid "Could not start the test request (error {v})."
+msgstr "无法发起测试请求（错误码 {v}）。"
 
-msgid "Testing %s (model %s)..."
-msgstr "正在测试 %s（模型 %s）…"
+msgid "Testing {url} (model {model})..."
+msgstr "正在测试 {url}（模型 {model}）…"
 
-msgid "Chat test failed: network error (%d)."
-msgstr "测试对话失败：网络错误（%d）。"
+msgid "Chat test failed: network error ({result})."
+msgstr "测试对话失败：网络错误（{result}）。"
 
-msgid "Test failed: request returned %d; URL %s; %s"
-msgstr "测试失败：请求返回 %d；请求地址 %s；%s"
+msgid "Test failed: request returned {code}; URL {v1}; {detail}"
+msgstr "测试失败：请求返回 {code}；请求地址 {v1}；{detail}"
 
 msgid "(server returned a streaming response)"
 msgstr "(服务端返回流式响应)"
@@ -27337,8 +27337,8 @@ msgstr "(服务端返回流式响应)"
 msgid "(the model returned an empty body)"
 msgstr "(模型返回空正文)"
 
-msgid "Connected: returned %d; model reply: %s"
-msgstr "连接成功：返回 %d；模型返回：%s"
+msgid "Connected: returned {code}; model reply: {reply}"
+msgstr "连接成功：返回 {code}；模型返回：{reply}"
 
 msgid "This provider has no model catalog yet; open Manage Models... to fetch or enter one."
 msgstr "当前提供商还没有模型目录；打开“管理模型…”获取或手动输入。"
@@ -27358,8 +27358,8 @@ msgstr "切换失败："
 msgid "Current chat model: %s\nClick to switch"
 msgstr "当前会话模型：%s\n点击切换"
 
-msgid "Switched this chat to %s"
-msgstr "已把当前会话切换到 %s"
+msgid "Switched this chat to {model}"
+msgstr "已把当前会话切换到 {model}"
 
 msgid "Model: %s"
 msgstr "模型：%s  ▾"
@@ -27367,11 +27367,11 @@ msgstr "模型：%s  ▾"
 msgid "No default model yet; click to choose or open Manage Models to add a provider"
 msgstr "还没有默认模型；点击选择，或打开“管理模型”接入提供商"
 
-msgid "Current chat model: %s\nClick to switch; new chats reuse the last choice"
-msgstr "当前会话模型：%s\n点击切换；新会话沿用最近一次选择"
+msgid "Current chat model: {model}\nClick to switch; new chats reuse the last choice"
+msgstr "当前会话模型：{model}\n点击切换；新会话沿用最近一次选择"
 
-msgid "Model configured: %s / %s."
-msgstr "模型已配置：%s / %s。"
+msgid "Model configured: {v} / {model}."
+msgstr "模型已配置：{v} / {model}。"
 
 msgid "Configuration saved, but an API key or model is still missing; complete it to start chatting."
 msgstr "配置已保存，但还缺少接口密钥或模型；补齐后即可对话。"
@@ -27382,47 +27382,47 @@ msgstr "工作模式切换失败"
 msgid "Team policy is invalid"
 msgstr "团队策略无效"
 
-msgid "Team policy reloaded: %d roles, default %s."
-msgstr "团队策略已重载：%d 个角色，默认 %s。"
+msgid "Team policy reloaded: {v} roles, default {v1}."
+msgstr "团队策略已重载：{v} 个角色，默认 {v1}。"
 
-msgid "Team policy reload failed: %s"
-msgstr "团队策略重载失败：%s"
+msgid "Team policy reload failed: {v}"
+msgstr "团队策略重载失败：{v}"
 
-msgid "Cache cleared: %d entries, %d hits, %d misses"
-msgstr "缓存已清空：条目 %d，命中 %d，未命中 %d"
+msgid "Cache cleared: {v} entries, {v1} hits, {v2} misses"
+msgstr "缓存已清空：条目 {v}，命中 {v1}，未命中 {v2}"
 
-msgid "Scan failed: %s"
-msgstr "扫描失败：%s"
+msgid "Scan failed: {v}"
+msgstr "扫描失败：{v}"
 
-msgid "%d errors / %d warnings"
-msgstr "%d 个错误 / %d 个警告"
+msgid "{errors} errors / {warnings} warnings"
+msgstr "{errors} 个错误 / {warnings} 个警告"
 
 msgid "No diagnostics. If no scene is open, open one first."
 msgstr "没有诊断。若当前没有打开场景，先打开一个场景。"
 
-msgid "Jumped to %s:%d"
-msgstr "已跳转 %s:%d"
+msgid "Jumped to {path}:{line}"
+msgstr "已跳转 {path}:{line}"
 
-msgid "Jump failed: %s"
-msgstr "跳转失败 %s"
+msgid "Jump failed: {path}"
+msgstr "跳转失败 {path}"
 
-msgid "Opened scene %s"
-msgstr "已打开场景 %s"
+msgid "Opened scene {path}"
+msgstr "已打开场景 {path}"
 
-msgid "Cannot jump to %s"
-msgstr "无法跳转 %s"
+msgid "Cannot jump to {path}"
+msgstr "无法跳转 {path}"
 
 msgid "The diff is empty."
 msgstr "差异为空。"
 
-msgid "Preview failed: %s"
-msgstr "预览失败：%s"
+msgid "Preview failed: {v}"
+msgstr "预览失败：{v}"
 
 msgid "Preview passed; nothing has been written."
 msgstr "预览通过，尚未写盘。"
 
-msgid "Accept failed: %s"
-msgstr "接受失败：%s"
+msgid "Accept failed: {v}"
+msgstr "接受失败：{v}"
 
 msgid "Accepted and written to disk."
 msgstr "已接受并写盘。"
@@ -27439,29 +27439,29 @@ msgstr "已保留本轮改动；之后仍可在审阅页查看。"
 msgid "Explain the changes in the current review and point out the risks."
 msgstr "请解释当前审阅里的改动，并指出风险。"
 
-msgid "Explain the changes in %s and point out the risks."
-msgstr "请解释 %s 的改动，并指出风险。"
+msgid "Explain the changes in {path} and point out the risks."
+msgstr "请解释 {path} 的改动，并指出风险。"
 
 msgid "Apply failed"
 msgstr "应用失败"
 
-msgid "Apply failed; no files were written: %s"
-msgstr "应用失败，文件未写入：%s"
+msgid "Apply failed; no files were written: {message}"
+msgstr "应用失败，文件未写入：{message}"
 
-msgid "Applied %d files; pending records cleared."
-msgstr "已应用 %d 个文件；待审记录已清空。"
+msgid "Applied {applied} files; pending records cleared."
+msgstr "已应用 {applied} 个文件；待审记录已清空。"
 
 msgid "No files to apply."
 msgstr "没有待应用的文件。"
 
-msgid "Reverted %d files to their pre-write state."
-msgstr "已撤销 %d 个文件，恢复到本轮写入前。"
+msgid "Reverted {reverted} files to their pre-write state."
+msgstr "已撤销 {reverted} 个文件，恢复到本轮写入前。"
 
-msgid "Reverted %d files; %d skipped (changed after writing or not text) and remain pending."
-msgstr "已撤销 %d 个文件；%d 个跳过（写入后又被修改或不是文本），仍留在待审条。"
+msgid "Reverted {reverted} files; {v1} skipped (changed after writing or not text) and remain pending."
+msgstr "已撤销 {reverted} 个文件；{v1} 个跳过（写入后又被修改或不是文本），仍留在待审条。"
 
-msgid "No files were reverted; %d skipped (changed after writing, not text, or no pre-write baseline)."
-msgstr "没有文件被撤销；%d 个跳过（写入后又被修改、不是文本，或没有写入前基线）。"
+msgid "No files were reverted; {v} skipped (changed after writing, not text, or no pre-write baseline)."
+msgstr "没有文件被撤销；{v} 个跳过（写入后又被修改、不是文本，或没有写入前基线）。"
 
 msgid "\nThe patch was already applied; nothing changed this time.\n"
 msgstr "\n补丁已在此前应用，本次没有变化。\n"
@@ -27514,44 +27514,44 @@ msgstr "策略无效（全部拒绝）"
 msgid "Deny All"
 msgstr "全部拒绝"
 
-msgid "Shared %d | domain %d | exclusive %d"
-msgstr "共享 %d · 域包 %d · 专属 %d"
+msgid "Shared {shared_count} | domain {bundle_count} | exclusive {exclusive_count}"
+msgstr "共享 {shared_count} · 域包 {bundle_count} · 专属 {exclusive_count}"
 
-msgid "Allow %d / deny %d"
-msgstr "允许 %d / 拒绝 %d"
+msgid "Allow {allow_count} / deny {deny_count}"
+msgstr "允许 {allow_count} / 拒绝 {deny_count}"
 
 msgid " (default)"
 msgstr "（默认）"
 
-msgid "%d tools; shared %d, domain %d, exclusive %d; %d deny rules"
-msgstr "共 %d 个工具；共享 %d，域包 %d，专属 %d；拒绝 %d 条规则"
+msgid "{tool_count} tools; shared {shared_count}, domain {bundle_count}, exclusive {exclusive_count}; {deny_count} deny rules"
+msgstr "共 {tool_count} 个工具；共享 {shared_count}，域包 {bundle_count}，专属 {exclusive_count}；拒绝 {deny_count} 条规则"
 
-msgid "%d allow rules; %d deny rules; deny wins"
-msgstr "允许 %d 条规则；拒绝 %d 条规则；拒绝优先"
+msgid "{allow_count} allow rules; {deny_count} deny rules; deny wins"
+msgstr "允许 {allow_count} 条规则；拒绝 {deny_count} 条规则；拒绝优先"
 
-msgid "%d tools; shared %d, domain %d, exclusive %d"
-msgstr "共 %d 个工具；共享 %d，域包 %d，专属 %d"
+msgid "{tool_count} tools; shared {shared_count}, domain {bundle_count}, exclusive {exclusive_count}"
+msgstr "共 {tool_count} 个工具；共享 {shared_count}，域包 {bundle_count}，专属 {exclusive_count}"
 
-msgid "Allow %d / deny %d; deny wins"
-msgstr "允许 %d / 拒绝 %d；拒绝优先"
+msgid "Allow {allow_count} / deny {deny_count}; deny wins"
+msgstr "允许 {allow_count} / 拒绝 {deny_count}；拒绝优先"
 
-msgid "Current %s (%d roles)"
-msgstr "当前 %s（%d 个角色）"
+msgid "Current {visible_roles} ({v1} roles)"
+msgstr "当前 {visible_roles}（{v1} 个角色）"
 
 msgid "Current %s"
 msgstr "当前 %s"
 
-msgid "Primary role: %s\nPolicy file: %s\nDefault role: %s\nSwitching the primary role clears additional roles; use the Multi-role menu to add them"
-msgstr "主角色：%s\n策略文件：%s\n默认角色：%s\n切换主角色会清空附加角色；用“多角色”菜单叠加"
+msgid "Primary role: {visible_roles}\nPolicy file: {v1}\nDefault role: {v2}\nSwitching the primary role clears additional roles; use the Multi-role menu to add them"
+msgstr "主角色：{visible_roles}\n策略文件：{v1}\n默认角色：{v2}\n切换主角色会清空附加角色；用“多角色”菜单叠加"
 
 msgid "Multi-role (%d)"
 msgstr "多角色（%d）"
 
-msgid "Current: %s\nPolicy: %s\nAllow sets are combined; any role can deny"
-msgstr "当前：%s\n策略：%s\n允许取并集；任一角色拒绝即拒绝"
+msgid "Current: {visible_roles}\nPolicy: {v1}\nAllow sets are combined; any role can deny"
+msgstr "当前：{visible_roles}\n策略：{v1}\n允许取并集；任一角色拒绝即拒绝"
 
-msgid "Switch failed: %s"
-msgstr "切换失败：%s"
+msgid "Switch failed: {v}"
+msgstr "切换失败：{v}"
 
 msgid "Chat primary role switched to %s; additional roles cleared."
 msgstr "会话主角色已切换为 %s；已清空附加角色。"
@@ -27559,20 +27559,20 @@ msgstr "会话主角色已切换为 %s；已清空附加角色。"
 msgid "Keep at least one role"
 msgstr "至少保留一个角色"
 
-msgid "Chat roles set to %s; the next tool surface uses the combined set, with deny taking priority."
-msgstr "会话角色已设为 %s；下一轮工具面按并集生成，拒绝优先。"
+msgid "Chat roles set to {joined}; the next tool surface uses the combined set, with deny taking priority."
+msgstr "会话角色已设为 {joined}；下一轮工具面按并集生成，拒绝优先。"
 
 msgid "Cards"
 msgstr "卡片"
 
-msgid "Type: %s    Status: %s\n"
-msgstr "类型：%s    状态：%s\n"
+msgid "Type: {v}    Status: {v1}\n"
+msgstr "类型：{v}    状态：{v1}\n"
 
-msgid "Tool: %s\n"
-msgstr "工具：%s\n"
+msgid "Tool: {tool}\n"
+msgstr "工具：{tool}\n"
 
-msgid "Call: %s\n"
-msgstr "调用：%s\n"
+msgid "Call: {call_id}\n"
+msgstr "调用：{call_id}\n"
 
 msgid "\nArguments\n"
 msgstr "\n参数\n"
@@ -27583,8 +27583,8 @@ msgstr "\n内容\n"
 msgid "Card Details | "
 msgstr "卡片详情 · "
 
-msgid "Artifact Preview: %s"
-msgstr "产物预览 · %s"
+msgid "Artifact Preview: {v}"
+msgstr "产物预览 · {v}"
 
 msgid "Artifact"
 msgstr "产物"
@@ -27799,8 +27799,8 @@ msgstr "历史改前"
 msgid "History After"
 msgstr "历史改后"
 
-msgid "Undo #%d"
-msgstr "撤销 #%d"
+msgid "Undo #{v}"
+msgstr "撤销 #{v}"
 
 msgid "No usable frame was captured for this call; the record is kept."
 msgstr "这次调用没有捕获到可用画面；记录仍然保留。"
@@ -27838,26 +27838,26 @@ msgstr " · 自动续跑 开"
 msgid " | auto-resume off"
 msgstr " · 自动续跑 关"
 
-msgid "After %s calls agent.team to form a team, members appear here.\nMembers have separate contexts and are read-only by default; the lead can grant controlled writes per task, and every write pauses for approval.\n"
-msgstr "让%s调用 agent.team 组建团队后，成员会出现在这里。\n成员拥有独立上下文，默认只读；负责人可按任务授权受控写入，每次写都会暂停等待负责人批准。\n"
+msgid "After {lead_label} calls agent.team to form a team, members appear here.\nMembers have separate contexts and are read-only by default; the lead can grant controlled writes per task, and every write pauses for approval.\n"
+msgstr "让{lead_label}调用 agent.team 组建团队后，成员会出现在这里。\n成员拥有独立上下文，默认只读；负责人可按任务授权受控写入，每次写都会暂停等待负责人批准。\n"
 
 msgid "\nTask Queue (kept across restarts)\n"
 msgstr "\n待办队列（跨重启保留）\n"
 
-msgid "- %s | queued %s\n  Task: %s\n"
-msgstr "· %s · 排队%s\n  任务：%s\n"
+msgid "- {v} | queued {v1}\n  Task: {task_text}\n"
+msgstr "· {v} · 排队{v1}\n  任务：{task_text}\n"
 
 msgid "\nRecent Team History (kept across restarts)\n"
 msgstr "\n最近团队历史（跨重启保留）\n"
 
-msgid "- %s | %s\n  Task: %s\n%s\n"
-msgstr "· %s · %s\n  任务：%s\n%s\n"
+msgid "- {v} | {v1}\n  Task: {task_text}\n{v3}\n"
+msgstr "· {v} · {v1}\n  任务：{task_text}\n{v3}\n"
 
 msgid "  Result: "
 msgstr "  结论："
 
-msgid "Member %d | %s | %s%s | %d/%d steps | %d tool calls"
-msgstr "成员 %d · %s · %s%s · %d/%d 步 · %d 次工具"
+msgid "Member {v} | {v1} | {v2}{v3} | {steps}/{max_steps} steps | {tool_calls} tool calls"
+msgstr "成员 {v} · {v1} · {v2}{v3} · {steps}/{max_steps} 步 · {tool_calls} 次工具"
 
 msgid " | waiting for approval"
 msgstr " · 等待批准"
@@ -27868,11 +27868,11 @@ msgstr " · 受控写"
 msgid " | read-only"
 msgstr " · 只读"
 
-msgid "Dispatched %d | running %d | queued %d | %s %d | auto-resume %s"
-msgstr "已派出 %d · 运行 %d · 排队 %d · %s %d 项 · 自动续跑%s"
+msgid "Dispatched {v} | running {running} | queued {v2} | {history_word} {v4} | auto-resume {v5}"
+msgstr "已派出 {v} · 运行 {running} · 排队 {v2} · {history_word} {v4} 项 · 自动续跑{v5}"
 
-msgid " | %d writes waiting for approval"
-msgstr " · %d 个写入等待批准"
+msgid " | {pending_writes} writes waiting for approval"
+msgstr " · {pending_writes} 个写入等待批准"
 
 msgid "Team member %s\nStatus %s | role %s | %s\nSteps %d/%d | tool calls %d | %.1f s\n\nTask\n%s\n\nResult\n%s\n"
 msgstr "团队成员 %s\n状态 %s · 角色 %s · %s\n步数 %d/%d · 工具调用 %d 次 · 耗时 %.1f 秒\n\n任务\n%s\n\n结果\n%s\n"
@@ -27883,20 +27883,20 @@ msgstr "受控写入"
 msgid "(no result yet)"
 msgstr "（还没有结果）"
 
-msgid "\nWaiting for approval\nTool %s | call %s\n%s\nThe lead must run agent.team action=approve before it executes.\n"
-msgstr "\n等待批准\n工具 %s · 调用 %s\n%s\n负责人执行 agent.team action=approve 后才会执行。\n"
+msgid "\nWaiting for approval\nTool {v} | call {v1}\n{v2}\nThe lead must run agent.team action=approve before it executes.\n"
+msgstr "\n等待批准\n工具 {v} · 调用 {v1}\n{v2}\n负责人执行 agent.team action=approve 后才会执行。\n"
 
 msgid "\nError\n"
 msgstr "\n错误\n"
 
-msgid "Cancel failed: %s"
-msgstr "取消失败：%s"
+msgid "Cancel failed: {v}"
+msgstr "取消失败：{v}"
 
-msgid "valid for %d seconds"
-msgstr "%d 秒内有效"
+msgid "valid for {v} seconds"
+msgstr "{v} 秒内有效"
 
-msgid "%s\nTool: %s\nArguments: %s\nCall: %s\nValid: %s; denied automatically on timeout"
-msgstr "%s\n工具：%s\n参数：%s\n调用：%s\n有效期：%s，超时自动拒绝"
+msgid "{chat_title}\nTool: {tool}\nArguments: {args}\nCall: {v3}\nValid: {v4}; denied automatically on timeout"
+msgstr "{chat_title}\n工具：{tool}\n参数：{args}\n调用：{v3}\n有效期：{v4}，超时自动拒绝"
 
 msgid "Not set"
 msgstr "未设置"
@@ -27904,32 +27904,32 @@ msgstr "未设置"
 msgid "%d chats are waiting for approval; allow/deny does not switch chats; denied automatically on timeout."
 msgstr "%d 个会话等待批准；允许/拒绝不会切换当前会话；超时自动拒绝。"
 
-msgid "Context unavailable: %s"
-msgstr "上下文不可用：%s"
+msgid "Context unavailable: {v}"
+msgstr "上下文不可用：{v}"
 
-msgid "Budget %d tokens | %d history entries | waiting for the first request"
-msgstr "预算 %d 词元 · 历史 %d 条 · 等待首次请求"
+msgid "Budget {budget} tokens | {history_messages} history entries | waiting for the first request"
+msgstr "预算 {budget} 词元 · 历史 {history_messages} 条 · 等待首次请求"
 
-msgid "Budget %d tokens | used about %d | messages %d/%d | dropped %d"
-msgstr "预算 %d 词元 · 已用约 %d · 消息 %d/%d · 丢弃 %d"
+msgid "Budget {budget} tokens | used about {used} | messages {used_messages}/{history_messages} | dropped {dropped}"
+msgstr "预算 {budget} 词元 · 已用约 {used} · 消息 {used_messages}/{history_messages} · 丢弃 {dropped}"
 
-msgid "System prompt and project snapshot: about %d tokens\n"
-msgstr "系统提示与工程快照：约 %d 词元\n"
+msgid "System prompt and project snapshot: about {v} tokens\n"
+msgstr "系统提示与工程快照：约 {v} 词元\n"
 
 msgid "Editor Context\n"
 msgstr "编辑器上下文\n"
 
-msgid "  | selected %s (%s)\n"
-msgstr "  · 选中 %s（%s）\n"
+msgid "  | selected {v} ({v1})\n"
+msgstr "  · 选中 {v}（{v1}）\n"
 
-msgid "  | %d more selected nodes not expanded\n"
-msgstr "  · 另有 %d 个选中节点未展开\n"
+msgid "  | {v} more selected nodes not expanded\n"
+msgstr "  · 另有 {v} 个选中节点未展开\n"
 
-msgid "  | current script %s\n"
-msgstr "  · 当前脚本 %s\n"
+msgid "  | current script {open_script}\n"
+msgstr "  · 当前脚本 {open_script}\n"
 
-msgid "  | recent scene %s\n"
-msgstr "  · 最近场景 %s\n"
+msgid "  | recent scene {v}\n"
+msgstr "  · 最近场景 {v}\n"
 
 msgid "Project Snapshot\n"
 msgstr "工程快照\n"
@@ -28057,8 +28057,8 @@ msgstr "%s · %d/%d 步 · %d 次工具 · %.1f 秒"
 msgid "Recent Tools"
 msgstr "最近工具"
 
-msgid "Recent Tools (latest %d of %d)"
-msgstr "最近工具（显示最近 %d 次，共 %d 次）"
+msgid "Recent Tools (latest {tool_limit} of {tool_total})"
+msgstr "最近工具（显示最近 {tool_limit} 次，共 {tool_total} 次）"
 
 msgid "Recent Tools (%d)"
 msgstr "最近工具（%d 次）"
@@ -28090,8 +28090,8 @@ msgstr "跳到任务页并定位当前步骤"
 msgid "Jump to the Activity tab and focus this call"
 msgstr "跳到活动页并定位本次调用"
 
-msgid "%d/%d steps | verification %d/%d"
-msgstr "%d/%d 步 · 验收 %d/%d"
+msgid "{done_steps}/{v1} steps | verification {passed_acceptance}/{v3}"
+msgstr "{done_steps}/{v1} 步 · 验收 {passed_acceptance}/{v3}"
 
 msgid "Expand or collapse this section"
 msgstr "展开或收起这部分内容"
@@ -28123,8 +28123,8 @@ msgstr "从这条消息分叉，保留之前的上下文，重发编辑后的内
 msgid "Click to view the full screenshot\n"
 msgstr "点击查看完整截图\n"
 
-msgid "Team Activity | %d members | running %d | done %d"
-msgstr "团队活动 · %d 名成员 · 运行 %d · 完成 %d"
+msgid "Team Activity | {v} members | running {running} | done {done}"
+msgstr "团队活动 · {v} 名成员 · 运行 {running} · 完成 {done}"
 
 msgid "A team activity card appears at the end of the chat; the workbench Team tab has the full roster, approvals, and history."
 msgstr "对话末尾有团队活动卡；工作台团队页可看完整目录、审批和历史。"
@@ -28135,8 +28135,8 @@ msgstr "无场景"
 msgid "Context %d%% | %d files | %s"
 msgstr "上下文 %d%% · %d 个文件 · %s"
 
-msgid "Context %d/%d tokens | %d files pending review | %s"
-msgstr "上下文 %d/%d 词元 · %d 个待审文件 · %s"
+msgid "Context {used_tokens}/{budget_tokens} tokens | {pending_files} files pending review | {edited_scene}"
+msgstr "上下文 {used_tokens}/{budget_tokens} 词元 · {pending_files} 个待审文件 · {edited_scene}"
 
 msgid "Completed"
 msgstr "已完成"
@@ -28144,8 +28144,8 @@ msgstr "已完成"
 msgid "Agent | Streaming"
 msgstr "智能体 · 生成中"
 
-msgid "Running %d | done %d%s%s"
-msgstr "运行 %d · 完成 %d%s%s"
+msgid "Running {team_running} | done {team_done}{v2}{v3}"
+msgstr "运行 {team_running} · 完成 {team_done}{v2}{v3}"
 
 msgid "User"
 msgstr "用户"
@@ -28195,14 +28195,14 @@ msgstr "新建项目时三份文本文件先进入暂存；改设置/擦除设�
 msgid "Pending approval: %s"
 msgstr "待批准：%s"
 
-msgid "%d chats pending approval: %s"
-msgstr "%d 个会话待批准：%s"
+msgid "{v} chats pending approval: {v1}"
+msgstr "{v} 个会话待批准：{v1}"
 
 msgid "[Error] "
 msgstr "[错误] "
 
-msgid "%s | step %d | %d tools | tokens %d/%d"
-msgstr "%s · 第 %d 步 · 工具 %d 次 · 词元 %d/%d"
+msgid "{status_phase} | step {status_step} | {status_tools} tools | tokens {status_prompt_tokens}/{status_completion_tokens}"
+msgstr "{status_phase} · 第 {status_step} 步 · 工具 {status_tools} 次 · 词元 {status_prompt_tokens}/{status_completion_tokens}"
 
 msgid " | retries %d"
 msgstr " · 重试 %d"
@@ -28210,20 +28210,20 @@ msgstr " · 重试 %d"
 msgid "After the agent calls task.plan, plan steps, failure reasons, and acceptance items appear here.\n"
 msgstr "让智能体调用 task.plan 后，这里会显示计划步骤、失败原因和验收项。\n"
 
-msgid "Task %s | %s | %d/%d steps | verification %d/%d"
-msgstr "任务 %s · %s · %d/%d 步 · 验收 %d/%d"
+msgid "Task {task_id} | {v1} | {done_steps}/{v3} steps | verification {v4}/{v5}"
+msgstr "任务 {task_id} · {v1} · {done_steps}/{v3} 步 · 验收 {v4}/{v5}"
 
-msgid "Status %s"
-msgstr "状态 %s"
+msgid "Status {v}"
+msgstr "状态 {v}"
 
-msgid " | failed steps %d"
-msgstr " · 失败步骤 %d"
+msgid " | failed steps {failed_steps}"
+msgstr " · 失败步骤 {failed_steps}"
 
 msgid "Steps\n"
 msgstr "步骤\n"
 
-msgid "     %s | %s | attempt %d"
-msgstr "     %s · %s · 尝试 %d"
+msgid "     {v} | {v1} | attempt {v2}"
+msgstr "     {v} · {v1} · 尝试 {v2}"
 
 msgid "(no tool)"
 msgstr "（无工具）"
@@ -28231,23 +28231,23 @@ msgstr "（无工具）"
 msgid " | match "
 msgstr " · 匹配 "
 
-msgid "     Error %s | first %s\n"
-msgstr "     错误 %s · 首次 %s\n"
+msgid "     Error {error_code} | first {v1}\n"
+msgstr "     错误 {error_code} · 首次 {v1}\n"
 
 msgid "\nVerification\n"
 msgstr "\n验收\n"
 
-msgid "\nRecent tools %s | %s | %s\n"
-msgstr "\n最近工具 %s · %s · %s\n"
+msgid "\nRecent tools {v} | {v1} | {v2}\n"
+msgstr "\n最近工具 {v} · {v1} · {v2}\n"
 
 msgid "Unknown Mode"
 msgstr "未知模式"
 
-msgid "Online | %s | %s"
-msgstr "● 在线 · %s · %s"
+msgid "Online | {mode_label} | {work_mode_label}"
+msgstr "● 在线 · {mode_label} · {work_mode_label}"
 
-msgid "Tools %d"
-msgstr "工具 %d"
+msgid "Tools {v}"
+msgstr "工具 {v}"
 
 msgid "Turn Trace | %d turns | tokens %d/%d | cost $%.6f\n"
 msgstr "逐轮轨迹 · %d 轮 · 词元 %d/%d · 成本 %.6f 美元\n"
@@ -28255,32 +28255,32 @@ msgstr "逐轮轨迹 · %d 轮 · 词元 %d/%d · 成本 %.6f 美元\n"
 msgid "  Turn %d | %s | %d/%d tokens | tools %d | %d ms | $%.6f\n"
 msgstr "  第%d轮 · %s · %d/%d 词元 · 工具%d · %d 毫秒 · %.6f 美元\n"
 
-msgid "%s | calls %d | recent %d\n\n"
-msgstr "%s · 调用 %d · 最近 %d\n\n"
+msgid "{v} | calls {v1} | recent {v2}\n\n"
+msgstr "{v} · 调用 {v1} · 最近 {v2}\n\n"
 
-msgid "%s | %s | %s | %s | %d ms\n"
-msgstr "%s · %s · %s · %s · %d 毫秒\n"
+msgid "{v} | {v1} | {v2} | {v3} | {v4} ms\n"
+msgstr "{v} · {v1} · {v2} · {v3} · {v4} 毫秒\n"
 
 msgid "No tool calls yet.\n\n"
 msgstr "还没有工具调用。\n\n"
 
-msgid "Running %s | %s | process %d\n"
-msgstr "运行 %s · %s · 进程 %d\n"
+msgid "Running {v} | {v1} | process {v2}\n"
+msgstr "运行 {v} · {v1} · 进程 {v2}\n"
 
 msgid "unknown error"
 msgstr "未知错误"
 
-msgid "%s: %s"
-msgstr "%s：%s"
+msgid "{v}: {v1}"
+msgstr "{v}：{v1}"
 
-msgid "+%d added"
-msgstr "+%d 个新增"
+msgid "+{added} added"
+msgstr "+{added} 个新增"
 
-msgid "~%d modified"
-msgstr "~%d 处修改"
+msgid "~{modified} modified"
+msgstr "~{modified} 处修改"
 
-msgid "-%d removed"
-msgstr "-%d 个删除"
+msgid "-{removed} removed"
+msgstr "-{removed} 个删除"
 
 msgid "Property "
 msgstr "属性 "
@@ -28321,8 +28321,8 @@ msgstr "改前 · 审批冻结"
 msgid "No visual evidence yet. Run editor.view screenshot or runtime.capture to show it here."
 msgstr "还没有画面证据。执行 editor.view screenshot 或 runtime.capture 后会显示在这里。"
 
-msgid "Will write %s"
-msgstr "将写入 %s"
+msgid "Will write {v}"
+msgstr "将写入 {v}"
 
 msgid "\n... (truncated, "
 msgstr "\n…（已截断，共 "
@@ -28396,8 +28396,8 @@ msgstr "计划修复轮预算已用尽，任务仍未通过验收。请检查失
 msgid "Model budget exhausted; the next model request is blocked. Raise the chat budget, reduce image/step usage, or start a new chat and retry."
 msgstr "模型预算已用尽，下一次模型请求已被阻止。请提高会话预算、降低图片/步数消耗，或新建会话后重试。"
 
-msgid "Reached the maximum step count (%d); the chat stopped. Check the current result, or narrow the request and retry unfinished parts."
-msgstr "已达到最大步数（%d），对话已停止。请检查当前结果；未完成的部分可缩小请求后重试。"
+msgid "Reached the maximum step count ({max_steps}); the chat stopped. Check the current result, or narrow the request and retry unfinished parts."
+msgstr "已达到最大步数（{max_steps}），对话已停止。请检查当前结果；未完成的部分可缩小请求后重试。"
 
 msgid "Waiting for tool result..."
 msgstr "等待工具结果…"
@@ -28414,8 +28414,8 @@ msgstr "执行失败"
 msgid "Unknown status"
 msgstr "未知状态"
 
-msgid "  %s verification: %s"
-msgstr "  %s 验收：%s"
+msgid "  {v} verification: {v1}"
+msgstr "  {v} 验收：{v1}"
 
 msgid "Run Note"
 msgstr "运行提示"
@@ -28426,8 +28426,8 @@ msgstr "你"
 msgid "Execution allowed"
 msgstr "已允许执行"
 
-msgid "Status %s | %d/%d steps | verification %d/%d"
-msgstr "状态 %s · %d/%d 步 · 验收 %d/%d"
+msgid "Status {v} | {v1}/{v2} steps | verification {v3}/{v4}"
+msgstr "状态 {v} · {v1}/{v2} 步 · 验收 {v3}/{v4}"
 
 msgid "Task Stopped"
 msgstr "任务已停止"
@@ -28477,8 +28477,8 @@ msgstr "不是可用的 http(s) URL："
 msgid "Failed to create HTTPClient (is this build missing a network driver?)"
 msgstr "创建 HTTPClient 失败（这个构建没有网络驱动？）"
 
-msgid "Failed to connect to %s:%d (error %d)"
-msgstr "连接 %s:%d 失败（错误码 %d）"
+msgid "Failed to connect to {connect_host}:{connect_port} (error {v2})"
+msgstr "连接 {connect_host}:{connect_port} 失败（错误码 {v2}）"
 
 msgid "Failed to start the LLM network thread"
 msgstr "启动 LLM 网络线程失败"
@@ -28532,8 +28532,8 @@ msgstr "先 engine.object action=attach 拿 handle，或直接带 name/path 让�
 msgid "This resolution returned no handle; call action=attach explicitly and retry"
 msgstr "这次解析没有拿到 handle，先显式 action=attach 再重试"
 
-msgid "\n... (truncated, %d characters total)"
-msgstr "\\n…（已截断，共 %d 个字符）"
+msgid "\n... (truncated, {v} characters total)"
+msgstr "\\n…（已截断，共 {v} 个字符）"
 
 msgid "Tool result is too long; structured fields were omitted. Narrow the arguments and retry."
 msgstr "工具结果过长，结构化字段已省略；请缩小参数范围后重试"
@@ -28547,44 +28547,44 @@ msgstr "全部运行中成员和待办队列"
 msgid "The lead must approve each write with agent.team action=approve"
 msgstr "负责人必须用 agent.team action=approve 逐次批准写调用"
 
-msgid "Acceptance contract is not a valid JSON object (line %d: %s)"
-msgstr "验收契约不是合法的 JSON 对象（第 %d 行：%s）"
+msgid "Acceptance contract is not a valid JSON object (line {v}: {v1})"
+msgstr "验收契约不是合法的 JSON 对象（第 {v} 行：{v1}）"
 
 msgid "Fix this file; if you do not want an acceptance gate, delete it (deleting removes contract checks)"
 msgstr "修好这个文件；如果你不想要验收门，直接删掉它（删掉就没有契约检查了）"
 
-msgid "The contract requires %s to exist, but it is missing"
-msgstr "契约要求工程里有 %s，但它不存在"
+msgid "The contract requires {rel} to exist, but it is missing"
+msgstr "契约要求工程里有 {rel}，但它不存在"
 
 msgid "Create this file with workspace.write / project.setting / scene.save first"
 msgstr "先用 workspace.write / project.setting / scene.save 生成这个文件"
 
-msgid "The contract requires main scene %s, but project.godot has %s"
-msgstr "契约要求主场景是 %s，当前 project.godot 里是 %s"
+msgid "The contract requires main scene {want_scene}, but project.godot has {v1}"
+msgstr "契约要求主场景是 {want_scene}，当前 project.godot 里是 {v1}"
 
-msgid "Call project.setting to set application/run/main_scene=\"%s\""
-msgstr "调 project.setting 设 application/run/main_scene=\"%s\""
+msgid "Call project.setting to set application/run/main_scene=\"{want_scene}\""
+msgstr "调 project.setting 设 application/run/main_scene=\"{want_scene}\""
 
-msgid "The contract requires acceptance command \"%s\", but no .gd calls register_command(\"%s\", ...)"
-msgstr "契约要求注册验收命令 \"%s\"，但没有任何 .gd 调用 register_command(\"%s\", ...)"
+msgid "The contract requires acceptance command \"{name}\", but no .gd calls register_command(\"{v1}\", ...)"
+msgstr "契约要求注册验收命令 \"{name}\"，但没有任何 .gd 调用 register_command(\"{v1}\", ...)"
 
-msgid "Register this command in the game root script's _ready (when Engine.has_singleton(\"AgentHost\")). Currently registered: %s"
-msgstr "在游戏根脚本的 _ready 里注册这个命令（Engine.has_singleton(\"AgentHost\") 时）。当前已注册：%s"
+msgid "Register this command in the game root script's _ready (when Engine.has_singleton(\"AgentHost\")). Currently registered: {v}"
+msgstr "在游戏根脚本的 _ready 里注册这个命令（Engine.has_singleton(\"AgentHost\") 时）。当前已注册：{v}"
 
-msgid "The contract rule's file scope %s matched no scripts"
-msgstr "契约规则的文件范围 %s 没匹配到任何脚本"
+msgid "The contract rule's file scope {glob} matched no scripts"
+msgstr "契约规则的文件范围 {glob} 没匹配到任何脚本"
 
-msgid "Put scripts under %s, or fix the contract's file scope"
-msgstr "把脚本放到 %s 下，或修正契约里的 file 范围"
+msgid "Put scripts under {glob}, or fix the contract's file scope"
+msgstr "把脚本放到 {glob} 下，或修正契约里的 file 范围"
 
-msgid "Contract rule is not satisfied: %s"
-msgstr "契约规则没满足：%s"
+msgid "Contract rule is not satisfied: {why}"
+msgstr "契约规则没满足：{why}"
 
-msgid "Change the code according to the contract so %s contains content matching /%s/"
-msgstr "按契约改代码，让 %s 里出现匹配 /%s/ 的内容"
+msgid "Change the code according to the contract so {glob} contains content matching /{pattern}/"
+msgstr "按契约改代码，让 {glob} 里出现匹配 /{pattern}/ 的内容"
 
-msgid "[%s] %s -> fix: %s"
-msgstr "[%s] %s → 修法：%s"
+msgid "[{v}] {message} -> fix: {fix}"
+msgstr "[{v}] {message} → 修法：{fix}"
 
 msgid "Must fix"
 msgstr "必须修"
@@ -28625,20 +28625,20 @@ msgstr "显式 action=attach 看具体原因"
 msgid "action=stop is equivalent to query plus stop=true; query only reads state"
 msgstr "action=stop 等价于 query 加 stop=true；query 只读状态"
 
-msgid "This project's acceptance contract only accepts these commands: %s. Change the playtest step command to a contract name; if the game has not registered it, register the same name in the root script's _ready."
-msgstr "这个工程的验收契约只承认这些命令：%s。把 playtest 步骤里的 command 改成契约里的名字；如果游戏里还没注册，就在根脚本 _ready 里 register_command 同名命令。"
+msgid "This project's acceptance contract only accepts these commands: {contract_commands}. Change the playtest step command to a contract name; if the game has not registered it, register the same name in the root script's _ready."
+msgstr "这个工程的验收契约只承认这些命令：{contract_commands}。把 playtest 步骤里的 command 改成契约里的名字；如果游戏里还没注册，就在根脚本 _ready 里 register_command 同名命令。"
 
-msgid "playtest.run used a command that is not in the contract: %s"
-msgstr "playtest.run 用了契约里没有的命令：%s"
+msgid "playtest.run used a command that is not in the contract: {unknown}"
+msgstr "playtest.run 用了契约里没有的命令：{unknown}"
 
-msgid "%s is not on disk yet (write it with workspace.write, then changes.keep)"
-msgstr "%s 还不在磁盘上（先 workspace.write 再 changes.keep）"
+msgid "{path} is not on disk yet (write it with workspace.write, then changes.keep)"
+msgstr "{path} 还不在磁盘上（先 workspace.write 再 changes.keep）"
 
-msgid "%s could not be loaded"
-msgstr "%s 无法加载"
+msgid "{path} could not be loaded"
+msgstr "{path} 无法加载"
 
-msgid "%s is of type %s, but this property expects %s"
-msgstr "%s 的类型是 %s，这个属性要 %s"
+msgid "{path} is of type {v1}, but this property expects {v2}"
+msgstr "{path} 的类型是 {v1}，这个属性要 {v2}"
 
 msgid "Inspect the current scene's node tree, script attachments, signal connections, collision/navigation/material references. Report only issues that cause runtime errors, broken references, or obvious performance problems, and give directly actionable fixes."
 msgstr "检查当前场景的节点树、脚本挂载、信号连接、碰撞/导航/材质引用。只报告会导致运行时报错、断引用或明显性能问题的点，并给出可直接执行的修复。"
@@ -28679,8 +28679,8 @@ msgstr "在智能体工作台中取消"
 msgid "User rejected this tool call in the approval inbox"
 msgstr "用户在审批收件箱中拒绝了此工具调用"
 
-msgid "The team has not actually run the game to verify it: the project exposes acceptance commands %s, but no successful playtest.run in this session read them%s"
-msgstr "团队还没有把游戏真正跑起来验证：工程暴露了验收命令 %s，但这次会话里没有一次成功的 playtest.run 读过它们%s"
+msgid "The team has not actually run the game to verify it: the project exposes acceptance commands {names}, but no successful playtest.run in this session read them{v1}"
+msgstr "团队还没有把游戏真正跑起来验证：工程暴露了验收命令 {names}，但这次会话里没有一次成功的 playtest.run 读过它们{v1}"
 
 msgid "The project changed after the last successful playtest (unix %.0f; latest change unix %.0f), so the current artifact is unverified"
 msgstr "最后一次成功试玩（unix %.0f）之后工程又被改过（最新改动 unix %.0f），当前产物没有经过验证"
@@ -28697,8 +28697,8 @@ msgstr "编辑器重启，任务已自动重新排队（第 1 次）。"
 msgid "The editor restarted and the task reached the auto-resume limit; the lead can dispatch it again."
 msgstr "编辑器重启，任务已达到自动续跑上限；可由负责人重新派工。"
 
-msgid "The member is waiting at the approval gate: %s. Approve with agent.team action=approve child_id=%s (or reject with approve=false) before it continues."
-msgstr "成员正停在批准门上：%s。用 agent.team action=approve child_id=%s 批准（或 approve=false 拒绝）后它才会继续。"
+msgid "The member is waiting at the approval gate: {v}. Approve with agent.team action=approve child_id={v1} (or reject with approve=false) before it continues."
+msgstr "成员正停在批准门上：{v}。用 agent.team action=approve child_id={v1} 批准（或 approve=false 拒绝）后它才会继续。"
 
 msgid "The member is still running; wait again (pass timeout_ms to block for up to 60 seconds) instead of spinning."
 msgstr "成员仍在运行；再 wait 一次（可传 timeout_ms 让它阻塞等你，最多 60 秒），不要连环空转。"
@@ -28709,41 +28709,41 @@ msgstr "这个工程没有团队策略，单人模式不需要选岗位；直接
 msgid "Team members are read-only subagents by default; the lead can grant write tools and paths per task, and every subagent write must be explicitly approved by the lead. Task history and the pending queue persist with the session and survive restarts; when auto-resume is on, queued tasks keep being picked up."
 msgstr "团队成员默认是只读子代理；负责人可按任务授予写工具和写路径，每一次子代理写入都必须由负责人显式批准。任务历史与待办队列会随会话持久化，重启后仍可查看；自动续跑开启时，排队任务会继续领取。"
 
-msgid "Team summary\nTeam: %s\nLead: %s\nMembers: %d | running %d | done %d | failed %d | cancelled %d | queued %d | writes pending %d\n"
-msgstr "团队汇总报告\n团队：%s\n负责人：%s\n成员：%d 人 · 运行中 %d · 完成 %d · 失败 %d · 已取消 %d · 排队 %d · 待批准写入 %d\n"
+msgid "Team summary\nTeam: {team_name}\nLead: {lead_label}\nMembers: {v2} | running {running} | done {done} | failed {failed} | cancelled {cancelled} | queued {v7} | writes pending {writes_pending}\n"
+msgstr "团队汇总报告\n团队：{team_name}\n负责人：{lead_label}\n成员：{v2} 人 · 运行中 {running} · 完成 {done} · 失败 {failed} · 已取消 {cancelled} · 排队 {v7} · 待批准写入 {writes_pending}\n"
 
-msgid "\nThe team has no members yet. Have the lead (%s) form one with agent.team action=spawn.\n"
-msgstr "\n团队尚未派出成员。让负责人（%s）用 agent.team action=spawn 组队。\n"
+msgid "\nThe team has no members yet. Have the lead ({lead_label}) form one with agent.team action=spawn.\n"
+msgstr "\n团队尚未派出成员。让负责人（{lead_label}）用 agent.team action=spawn 组队。\n"
 
 msgid "%.1f s"
 msgstr "%.1f 秒"
 
-msgid "\n[%s] %s%s | %d/%d steps | %d tool calls | %s\nTask: %s\nResult and evidence: %s\n"
-msgstr "\n【%s】%s%s · %d/%d 步 · %d 次工具 · %s\n任务：%s\n结论与证据：%s\n"
+msgid "\n[{v}] {v1}{v2} | {v3}/{v4} steps | {v5} tool calls | {elapsed_text}\nTask: {v7}\nResult and evidence: {v8}\n"
+msgstr "\n【{v}】{v1}{v2} · {v3}/{v4} 步 · {v5} 次工具 · {elapsed_text}\n任务：{v7}\n结论与证据：{v8}\n"
 
-msgid "Pending write: %s (call %s); it is written only after the lead runs agent.team action=approve.\n"
-msgstr "待批准写入：%s（调用 %s）；负责人执行 agent.team action=approve 后才会落盘。\n"
+msgid "Pending write: {v} (call {v1}); it is written only after the lead runs agent.team action=approve.\n"
+msgstr "待批准写入：{v}（调用 {v1}）；负责人执行 agent.team action=approve 后才会落盘。\n"
 
 msgid "\nPending queue (persisted across restarts):\n"
 msgstr "\n待办队列（跨重启保留）：\n"
 
-msgid "- %s | queued%s | %s\n"
-msgstr "· %s · 排队%s · %s\n"
+msgid "- {v} | queued{v1} | {task}\n"
+msgstr "· {v} · 排队{v1} · {task}\n"
 
 msgid "\nRecent team history (persisted across restarts):\n"
 msgstr "\n最近团队历史（跨重启保留）：\n"
 
-msgid "- %s | %s | %s%s\n"
-msgstr "· %s · %s · %s%s\n"
+msgid "- {v} | {v1} | {task}{v3}\n"
+msgstr "· {v} · {v1} · {task}{v3}\n"
 
 msgid "Full-access development mode: members can use all tools without per-call approval."
 msgstr "全权开发模式：成员可直接使用全部工具，不需要逐次批准。"
 
-msgid "Accepted %d task(s); started %d immediately and queued %d for idle members."
-msgstr "已接收 %d 项；立即启动 %d 项，另有 %d 项排队，成员空闲后自动领取。"
+msgid "Accepted {v} task(s); started {v1} immediately and queued {remaining} for idle members."
+msgstr "已接收 {v} 项；立即启动 {v1} 项，另有 {remaining} 项排队，成员空闲后自动领取。"
 
-msgid "Accepted and started %d task(s); use agent.team action=status to check progress."
-msgstr "已接收 %d 项并启动；用 agent.team action=status 查看进度。"
+msgid "Accepted and started {v} task(s); use agent.team action=status to check progress."
+msgstr "已接收 {v} 项并启动；用 agent.team action=status 查看进度。"
 
 msgid "Saved to the pending queue; auto-resume is off, so nothing is picked up until it is enabled."
 msgstr "已保存到待办队列；自动续跑已关闭，开启后才会领取。"
@@ -28769,23 +28769,23 @@ msgstr "智能体写入："
 msgid "Agent write: staged changes"
 msgstr "智能体写入：暂存改动"
 
-msgid "The scene file was read %d times without a successful write. Stop reading the .tscn in offset chunks: use scene.query (scene_path, include_properties=false) to inspect the node structure, or write directly with scene.mutate; use workspace.search to locate a node/property. If information is truly missing, say what is missing and stop."
-msgstr "场景文件已读取 %d 次，仍没有成功写入。停止按 offset 分段读 .tscn：先用 scene.query（scene_path，include_properties=false）确认节点结构，或直接 scene.mutate 写；要定位单个节点/属性用 workspace.search。若确实缺信息，直接说明缺什么并停止。"
+msgid "The scene file was read {read_seen} times without a successful write. Stop reading the .tscn in offset chunks: use scene.query (scene_path, include_properties=false) to inspect the node structure, or write directly with scene.mutate; use workspace.search to locate a node/property. If information is truly missing, say what is missing and stop."
+msgstr "场景文件已读取 {read_seen} 次，仍没有成功写入。停止按 offset 分段读 .tscn：先用 scene.query（scene_path，include_properties=false）确认节点结构，或直接 scene.mutate 写；要定位单个节点/属性用 workspace.search。若确实缺信息，直接说明缺什么并停止。"
 
-msgid "The same target was read %d times without a successful write. Stop reading. The next step must call a write tool: for existing files prefer workspace.write (path + content whole-file rewrite, overwrite=true); for open scenes prefer scene.mutate (operation=create, scene_path, parent_path, name). If information is truly missing, say what is missing and stop."
-msgstr "同一目标已读取 %d 次，仍没有成功写入。停止读取。下一步必须调用写工具：修改已有文件优先 workspace.write（path + content 整文件重写，overwrite=true），已打开场景优先 scene.mutate（operation=create, scene_path, parent_path, name）。若确实缺信息，直接说明缺什么并停止。"
+msgid "The same target was read {read_seen} times without a successful write. Stop reading. The next step must call a write tool: for existing files prefer workspace.write (path + content whole-file rewrite, overwrite=true); for open scenes prefer scene.mutate (operation=create, scene_path, parent_path, name). If information is truly missing, say what is missing and stop."
+msgstr "同一目标已读取 {read_seen} 次，仍没有成功写入。停止读取。下一步必须调用写工具：修改已有文件优先 workspace.write（path + content 整文件重写，overwrite=true），已打开场景优先 scene.mutate（operation=create, scene_path, parent_path, name）。若确实缺信息，直接说明缺什么并停止。"
 
-msgid "The model called an unresolvable tool name \"%s\"; the function name must be the tool name with dots replaced by underscores (for example workspace.write -> workspace_write)."
-msgstr "模型调用的工具名 \"%s\" 无法解析；function name 必须是工具名里的点换成下划线（例如 workspace.write -> workspace_write）。"
+msgid "The model called an unresolvable tool name \"{function_name}\"; the function name must be the tool name with dots replaced by underscores (for example workspace.write -> workspace_write)."
+msgstr "模型调用的工具名 \"{function_name}\" 无法解析；function name 必须是工具名里的点换成下划线（例如 workspace.write -> workspace_write）。"
 
-msgid "Approved by %s"
-msgstr "由%s批准"
+msgid "Approved by {actor_label}"
+msgstr "由{actor_label}批准"
 
-msgid "%s rejected this tool call"
-msgstr "%s拒绝了此工具调用"
+msgid "{actor_label} rejected this tool call"
+msgstr "{actor_label}拒绝了此工具调用"
 
-msgid "The model hit the output limit %d times in a row (max_tokens=%d), and the last response produced no usable tool call or text. This turn ends here. Ask me to \"continue\", or split the task into smaller pieces."
-msgstr "模型连续 %d 次撞到输出上限（max_tokens=%d），最后一次没有产出可用的工具调用或正文，本轮到此结束。可以让我“继续”，或把任务拆小一点。"
+msgid "The model hit the output limit {truncation_streak} times in a row (max_tokens={v1}), and the last response produced no usable tool call or text. This turn ends here. Ask me to \"continue\", or split the task into smaller pieces."
+msgstr "模型连续 {truncation_streak} 次撞到输出上限（max_tokens={v1}），最后一次没有产出可用的工具调用或正文，本轮到此结束。可以让我“继续”，或把任务拆小一点。"
 
 msgid "\n\n(I am not presenting unfinished work as done: the acceptance contract still fails at the end of this turn, and the items below are still red.)"
 msgstr "\n\n（我没有把没做完的说成完成：本轮结束时验收契约仍未通过，下面这些项还红着。）"
@@ -28799,17 +28799,17 @@ msgstr "上一轮回复把全部输出额度都用在了思考上，最终没有
 msgid "The previous response was truncated at the output limit and stopped midway. Continue with the remaining part without repeating what is already written; commit changes in small steps, one file and at most 200 lines at a time."
 msgstr "上一轮回复在输出上限处被截断，只写到了中途。接着写剩下的部分，不要重复已经写好的内容；改动小步提交，每次一个文件、不超过 200 行。"
 
-msgid "You cannot wrap up yet: the project acceptance contract (res://.agent/acceptance.json) still has %d failing item(s) (plus %d warning(s)).%s\n\nFix the code according to the fix for each item, then call project.acceptance action=check, run playtest.run to self-test (use the contract command names verbatim, do not invent names), and only then summarize."
-msgstr "现在不能收尾：工程里的验收契约（res://.agent/acceptance.json）还有 %d 项没过（另有 %d 条警告）。%s\n\n按每一条的修法改代码，改完先调 project.acceptance action=check，再跑 playtest.run 自测（命令名逐字用契约里的名字，不要自己起名），然后才能总结。"
+msgid "You cannot wrap up yet: the project acceptance contract (res://.agent/acceptance.json) still has {errors} failing item(s) (plus {warnings} warning(s)).{lines}\n\nFix the code according to the fix for each item, then call project.acceptance action=check, run playtest.run to self-test (use the contract command names verbatim, do not invent names), and only then summarize."
+msgstr "现在不能收尾：工程里的验收契约（res://.agent/acceptance.json）还有 {errors} 项没过（另有 {warnings} 条警告）。{lines}\n\n按每一条的修法改代码，改完先调 project.acceptance action=check，再跑 playtest.run 自测（命令名逐字用契约里的名字，不要自己起名），然后才能总结。"
 
-msgid "[Step budget exhausted] This turn made %d tool calls: %d reads, %d write attempts (%d succeeded); the last was %s."
-msgstr "【步数预算用尽】本回合 %d 次工具调用：读取 %d 次，写入尝试 %d 次（成功 %d 次）；最后一次是 %s。"
+msgid "[Step budget exhausted] This turn made {tool_call_count} tool calls: {read_tool_calls} reads, {write_tool_calls} write attempts ({write_ok_calls} succeeded); the last was {v4}."
+msgstr "【步数预算用尽】本回合 {tool_call_count} 次工具调用：读取 {read_tool_calls} 次，写入尝试 {write_tool_calls} 次（成功 {write_ok_calls} 次）；最后一次是 {v4}。"
 
-msgid "The model wanted to call %s next, but the budget rejected it."
-msgstr "模型还想继续调用 %s，已按预算拒绝。"
+msgid "The model wanted to call {names} next, but the budget rejected it."
+msgstr "模型还想继续调用 {names}，已按预算拒绝。"
 
-msgid "%d file(s) are still in the session staging layer and not on disk (%s): call changes.keep to apply them, or changes.revert to discard them."
-msgstr "另有 %d 个文件仍在会话暂存层、没有落盘（%s）：调用 changes.keep 应用，changes.revert 丢弃。"
+msgid "{v} file(s) are still in the session staging layer and not on disk ({names}): call changes.keep to apply them, or changes.revert to discard them."
+msgstr "另有 {v} 个文件仍在会话暂存层、没有落盘（{names}）：调用 changes.keep 应用，changes.revert 丢弃。"
 
 msgid "(The step budget is exhausted and the model gave no text summary.)"
 msgstr "（步数预算已用尽，模型没有给出文字总结。）"
@@ -29024,8 +29024,8 @@ msgstr "自动续跑：开启（成员空闲后自动领取队列）\\n"
 msgid "Auto-resume: off (the queue is kept until enabled)\n"
 msgstr "自动续跑：关闭（队列保留，等待手动开启）\\n"
 
-msgid "\nThe team has no running members and %d queued task(s); the lead picks them up when auto-resume is on.\n"
-msgstr "\\n团队尚无运行成员，待办队列有 %d 项；开启自动续跑后由负责人领取。\\n"
+msgid "\nThe team has no running members and {v} queued task(s); the lead picks them up when auto-resume is on.\n"
+msgstr "\\n团队尚无运行成员，待办队列有 {v} 项；开启自动续跑后由负责人领取。\\n"
 
 msgid "<0.1 s"
 msgstr "<0.1 秒"
@@ -29081,11 +29081,11 @@ msgstr "本轮写入的文件。场景/脚本可直接打开，其他资源可�
 msgid "waiting for review"
 msgstr "待审阅"
 
-msgid "%d files | %d waiting for review"
-msgstr "%d 个文件 · %d 个待审阅"
+msgid "{total_files} files | {staged_count} waiting for review"
+msgstr "{total_files} 个文件 · {staged_count} 个待审阅"
 
-msgid "%d files written"
-msgstr "已写入 %d 个文件"
+msgid "{total_files} files written"
+msgstr "已写入 {total_files} 个文件"
 
 msgid "Open scenes, scripts, and text files in the editor; preview images in this panel"
 msgstr "在编辑器中打开场景、脚本和文本文件；图片在本面板预览"
@@ -29093,8 +29093,8 @@ msgstr "在编辑器中打开场景、脚本和文本文件；图片在本面板
 msgid "Files written by this run. Open scenes/scripts/text in the editor, preview images here, or reveal any resource in the FileSystem panel."
 msgstr "本轮写入的文件。场景、脚本和文本在编辑器中打开，图片在这里预览，其他资源可在文件系统面板中定位。"
 
-msgid "Previewing %s"
-msgstr "正在预览 %s"
+msgid "Previewing {path}"
+msgstr "正在预览 {path}"
 
 msgid "Reveal this file in the FileSystem panel"
 msgstr "在文件系统面板中定位此文件"
@@ -29102,17 +29102,17 @@ msgstr "在文件系统面板中定位此文件"
 msgid "Reveal"
 msgstr "定位"
 
-msgid "Opened in editor: %s"
-msgstr "已在编辑器中打开：%s"
+msgid "Opened in editor: {path}"
+msgstr "已在编辑器中打开：{path}"
 
-msgid "Opened script %s"
-msgstr "已打开脚本 %s"
+msgid "Opened script {path}"
+msgstr "已打开脚本 {path}"
 
-msgid "Opened %s"
-msgstr "已打开 %s"
+msgid "Opened {path}"
+msgstr "已打开 {path}"
 
-msgid "Cannot open %s"
-msgstr "无法打开 %s"
+msgid "Cannot open {path}"
+msgstr "无法打开 {path}"
 
 msgid "%d tool calls"
 msgstr "%d 次工具调用"
@@ -29162,8 +29162,8 @@ msgstr "思考强度：%s"
 msgid "Could not change reasoning effort"
 msgstr "无法切换思考强度"
 
-msgid "Current chat model: %s | thinking %s\nClick to switch; new chats reuse the last choice"
-msgstr "当前会话模型：%s ｜ 思考：%s\n点击切换；新会话会沿用上次选择"
+msgid "Current chat model: {model} | thinking {effort_label}\nClick to switch; new chats reuse the last choice"
+msgstr "当前会话模型：{model} ｜ 思考：{effort_label}\n点击切换；新会话会沿用上次选择"
 
 msgid "Models"
 msgstr "模型"
@@ -29171,11 +29171,11 @@ msgstr "模型"
 msgid "Select model"
 msgstr "选择模型"
 
-msgid "%d models"
-msgstr "%d 个模型"
+msgid "{v} models"
+msgstr "{v} 个模型"
 
-msgid "%d matching models"
-msgstr "%d 个匹配模型"
+msgid "{v} matching models"
+msgstr "{v} 个匹配模型"
 
 msgid "No models to show"
 msgstr "没有可显示的模型"
@@ -29219,8 +29219,8 @@ msgstr "回到对话"
 msgid "Expand"
 msgstr "放大"
 
-msgid "Cannot preview %s"
-msgstr "无法预览 %s"
+msgid "Cannot preview {path}"
+msgstr "无法预览 {path}"
 
 msgid "Set an http(s) API base URL for this provider."
 msgstr "请为该提供方填写 http(s) 接口地址。"
@@ -29279,8 +29279,8 @@ msgstr "密钥已保存；留空则保持不变"
 msgid "API key"
 msgstr "API 密钥"
 
-msgid "Current provider: %s"
-msgstr "当前提供方：%s"
+msgid "Current provider: {route}"
+msgstr "当前提供方：{route}"
 
 msgid "Could not switch provider"
 msgstr "无法切换提供方"
@@ -29291,29 +29291,29 @@ msgstr "填写路由和接口地址后保存。"
 msgid "Could not save this provider."
 msgstr "无法保存该提供方。"
 
-msgid "Saved %s"
-msgstr "已保存 %s"
+msgid "Saved {route}"
+msgstr "已保存 {route}"
 
-msgid "Saved %s, but it cannot route yet: %s"
-msgstr "已保存 %s，但暂时无法路由：%s"
+msgid "Saved {route}, but it cannot route yet: {v1}"
+msgstr "已保存 {route}，但暂时无法路由：{v1}"
 
 msgid "Select a saved provider first."
 msgstr "请先选择一个已保存的提供方。"
 
-msgid "Deleted %s"
-msgstr "已删除 %s"
+msgid "Deleted {profile_editing_route}"
+msgstr "已删除 {profile_editing_route}"
 
 msgid "Could not delete this provider"
 msgstr "无法删除该提供方"
 
-msgid "%d models across %d providers"
-msgstr "%d 个模型来自 %d 个提供方"
+msgid "{v} models across {group_count} providers"
+msgstr "{v} 个模型来自 {group_count} 个提供方"
 
 msgid "This provider is not routable."
 msgstr "该提供方无法路由。"
 
-msgid "Provider %s is not routable: %s"
-msgstr "提供方 %s 无法路由：%s"
+msgid "Provider {v} is not routable: {v1}"
+msgstr "提供方 {v} 无法路由：{v1}"
 
 msgid "Commands"
 msgstr "命令"
@@ -29354,11 +29354,11 @@ msgstr "计划模式已关闭，下一条消息会直接执行。"
 msgid "Plan mode on. The next message only plans."
 msgstr "计划模式已开启，下一条消息只出计划。"
 
-msgid "Could not exit plan mode: %s"
-msgstr "无法退出计划模式：%s"
+msgid "Could not exit plan mode: {v}"
+msgstr "无法退出计划模式：{v}"
 
-msgid "Could not toggle plan mode: %s"
-msgstr "无法切换计划模式：%s"
+msgid "Could not toggle plan mode: {v}"
+msgstr "无法切换计划模式：{v}"
 
 msgid "Toggle plan mode: plan first, execute after"
 msgstr "切换计划模式：先出计划，再执行"
@@ -29369,20 +29369,20 @@ msgstr "本会话的后台工作"
 msgid "Background work"
 msgstr "后台工作"
 
-msgid "Member %d"
-msgstr "成员 %d"
+msgid "Member {v}"
+msgstr "成员 {v}"
 
-msgid "%d running, %d queued"
-msgstr "%d 个运行中，%d 个排队"
+msgid "{running} running, {queued} queued"
+msgstr "{running} 个运行中，{queued} 个排队"
 
-msgid "%d queued"
-msgstr "%d 个排队"
+msgid "{queued} queued"
+msgstr "{queued} 个排队"
 
 msgid "Produced"
 msgstr "产物"
 
-msgid "+%d more"
-msgstr "还有 %d 个"
+msgid "+{v} more"
+msgstr "还有 {v} 个"
 
 
 msgid "The texture already exists: pass overwrite=true to replace it, or choose another path"
@@ -29412,14 +29412,14 @@ msgstr "验收契约列出了必需节点，但没有 main_scene 可用于解析
 msgid "Add \"main_scene\" to .agent/acceptance.json, or drop the nodes list"
 msgstr "在 .agent/acceptance.json 中添加 \"main_scene\"，或删除 nodes 列表"
 
-msgid "The main scene %s does not exist"
-msgstr "主场景 %s 不存在"
+msgid "The main scene {scene_rel} does not exist"
+msgstr "主场景 {scene_rel} 不存在"
 
 msgid "Create the scene with scene.save before adding nodes to it"
 msgstr "先使用 scene.save 创建场景，再往其中添加节点"
 
-msgid "The scene tree must contain %s, but %s has no such node"
-msgstr "场景树必须包含 %s，但 %s 没有该节点"
+msgid "The scene tree must contain {want}, but {scene_rel} has no such node"
+msgstr "场景树必须包含 {want}，但 {scene_rel} 没有该节点"
 
 msgid "Create it with scene.mutate (operation=create) so it exists in the scene file, not only at runtime inside _ready()"
 msgstr "使用 scene.mutate（operation=create）创建它，让它存在于场景文件中，而不只是 _ready() 运行时"
@@ -29514,14 +29514,14 @@ msgstr "对话详情。点击循环：紧凑、标准、详细、完整。完整
 msgid "Stop this run"
 msgstr "停止本次运行"
 
-msgid "Steer failed: %s: %s"
-msgstr "插话失败：%s：%s"
+msgid "Steer failed: {v}: {v1}"
+msgstr "插话失败：{v}：{v1}"
 
 msgid "Next step | %d steering. It joins after the current tool round."
 msgstr "下一步 | %d 条插话。会在当前工具轮结束后加入。"
 
-msgid "Send failed: %s: %s"
-msgstr "发送失败：%s：%s"
+msgid "Send failed: {v}: {v1}"
+msgstr "发送失败：{v}：{v1}"
 
 msgid "Next-step queue cleared."
 msgstr "下一步队列已清空。"
@@ -29580,20 +29580,20 @@ msgstr "下一步"
 msgid "%d next step"
 msgstr "下一步 %d 条"
 
-msgid "Transcript detail: %s. Click to cycle Compact, Standard, Detailed, Verbose. Verbose shows thinking and every tool step."
-msgstr "对话详情：%s。点击循环紧凑、标准、详细、完整。完整模式显示思考和每个工具步骤。"
+msgid "Transcript detail: {view_label}. Click to cycle Compact, Standard, Detailed, Verbose. Verbose shows thinking and every tool step."
+msgstr "对话详情：{view_label}。点击循环紧凑、标准、详细、完整。完整模式显示思考和每个工具步骤。"
 
 msgid "Queue this message for when the run ends"
 msgstr "本次运行结束后发送这条消息"
 
-msgid "Turn Journal | %d events | %d turns\n"
-msgstr "回合日志 | %d 个事件 | %d 个回合\n"
+msgid "Turn Journal | {v} events | {v1} turns\n"
+msgstr "回合日志 | {v} 个事件 | {v1} 个回合\n"
 
 msgid "Turn start"
 msgstr "回合开始"
 
-msgid "prompt %d chars | images %d | plan %s"
-msgstr "提示 %d 字符 | 图片 %d | 计划 %s"
+msgid "prompt {v} chars | images {v1} | plan {v2}"
+msgstr "提示 {v} 字符 | 图片 {v1} | 计划 {v2}"
 
 msgid "yes"
 msgstr "是"
@@ -29604,14 +29604,14 @@ msgstr "否"
 msgid "Request"
 msgstr "请求"
 
-msgid "%s | messages %d | tools %d | ~%d tokens"
-msgstr "%s | 消息 %d | 工具 %d | 约 %d tokens"
+msgid "{v} | messages {v1} | tools {v2} | ~{v3} tokens"
+msgstr "{v} | 消息 {v1} | 工具 {v2} | 约 {v3} tokens"
 
 msgid "Assistant"
 msgstr "助手"
 
-msgid "%d chars | think %d | tool calls %d"
-msgstr "%d 字符 | 思考 %d | 工具调用 %d"
+msgid "{v} chars | think {v1} | tool calls {v2}"
+msgstr "{v} 字符 | 思考 {v1} | 工具调用 {v2}"
 
 msgid "Tool call"
 msgstr "工具调用"
@@ -29619,20 +29619,20 @@ msgstr "工具调用"
 msgid "Tool result"
 msgstr "工具结果"
 
-msgid "%s | %s | %s | %d ms"
-msgstr "%s | %s | %s | %d 毫秒"
+msgid "{v} | {v1} | {v2} | {v3} ms"
+msgstr "{v} | {v1} | {v2} | {v3} 毫秒"
 
 msgid "Approval asked"
 msgstr "请求审批"
 
-msgid "%s | %s | expires %d ms"
-msgstr "%s | %s | %d 毫秒后过期"
+msgid "{v} | {v1} | expires {v2} ms"
+msgstr "{v} | {v1} | {v2} 毫秒后过期"
 
 msgid "Approval decided"
 msgstr "审批结果"
 
-msgid "%s | %s | %s"
-msgstr "%s | %s | %s"
+msgid "{v} | {v1} | {v2}"
+msgstr "{v} | {v1} | {v2}"
 
 msgid "approved"
 msgstr "已批准"
@@ -29646,44 +29646,44 @@ msgstr "已安排重试"
 msgid "Retry started"
 msgstr "重试开始"
 
-msgid "attempt %d | %d ms | %s"
-msgstr "第 %d 次尝试 | %d 毫秒 | %s"
+msgid "attempt {v} | {v1} ms | {v2}"
+msgstr "第 {v} 次尝试 | {v1} 毫秒 | {v2}"
 
-msgid "attempt %d | %s"
-msgstr "第 %d 次尝试 | %s"
+msgid "attempt {v} | {v1}"
+msgstr "第 {v} 次尝试 | {v1}"
 
 msgid "Runtime context"
 msgstr "运行时上下文"
 
-msgid "%d chars | %d sections"
-msgstr "%d 字符 | %d 个区段"
+msgid "{v} chars | {v1} sections"
+msgstr "{v} 字符 | {v1} 个区段"
 
 msgid "Compacted"
 msgstr "已压缩"
 
-msgid "%d messages | %d pruned | %d pinned | digest %d chars"
-msgstr "%d 条消息 | %d 条修剪 | %d 条固定 | 摘要 %d 字符"
+msgid "{v} messages | {v1} pruned | {v2} pinned | digest {v3} chars"
+msgstr "{v} 条消息 | {v1} 条修剪 | {v2} 条固定 | 摘要 {v3} 字符"
 
 msgid "Step end"
 msgstr "步骤结束"
 
-msgid "%s | %d/%d tokens | %d ms"
-msgstr "%s | %d/%d tokens | %d 毫秒"
+msgid "{v} | {v1}/{v2} tokens | {v3} ms"
+msgstr "{v} | {v1}/{v2} tokens | {v3} 毫秒"
 
 msgid "Turn end"
 msgstr "回合结束"
 
-msgid "%s | %d steps | %d tools"
-msgstr "%s | %d 步 | %d 个工具"
+msgid "{v} | {v1} steps | {v2} tools"
+msgstr "{v} | {v1} 步 | {v2} 个工具"
 
 msgid "Recovered"
 msgstr "已恢复"
 
-msgid "%d tool results closed as outcome_unknown"
-msgstr "%d 个工具结果以 outcome_unknown 关闭"
+msgid "{v} tool results closed as outcome_unknown"
+msgstr "{v} 个工具结果以 outcome_unknown 关闭"
 
-msgid "#%d T%d.S%d | %s | %s\n"
-msgstr "#%d T%d.S%d | %s | %s\n"
+msgid "#{v} T{v1}.S{v2} | {label} | {detail}\n"
+msgstr "#{v} T{v1}.S{v2} | {label} | {detail}\n"
 
 msgid "Turn Journal | no events persisted yet\n\n"
 msgstr "回合日志 | 尚未持久化任何事件\n\n"
@@ -29704,8 +29704,8 @@ msgstr "上下文 0% | 0 个文件 | 无场景"
 msgid "Effort"
 msgstr "推理等级"
 
-msgid "Effort: %s"
-msgstr "推理等级：%s"
+msgid "Effort: {v}"
+msgstr "推理等级：{v}"
 
 msgid "Waiting for the model to respond..."
 msgstr "正在等待模型响应…"
@@ -29756,14 +29756,14 @@ msgstr "添加或移除编辑器上下文"
 msgid "No attached context"
 msgstr "未附加编辑器上下文"
 
-msgid "Selection %s"
-msgstr "选中 %s"
+msgid "Selection {selection}"
+msgstr "选中 {selection}"
 
-msgid "Script %s"
-msgstr "脚本 %s"
+msgid "Script {script}"
+msgstr "脚本 {script}"
 
-msgid "Scene %s"
-msgstr "场景 %s"
+msgid "Scene {scene}"
+msgstr "场景 {scene}"
 
 msgid "Open the team drawer for this task"
 msgstr "在团队抽屉中查看该任务"
@@ -29786,11 +29786,11 @@ msgstr "重新运行上一条请求"
 msgid "Open the editor's Output panel"
 msgstr "打开编辑器底部的输出面板"
 
-msgid "Opened the editor's %s panel."
-msgstr "已打开编辑器底部的 %s 面板。"
+msgid "Opened the editor's {translated} panel."
+msgstr "已打开编辑器底部的 {translated} 面板。"
 
-msgid "The editor's %s panel is not available."
-msgstr "编辑器底部的 %s 面板不可用。"
+msgid "The editor's {v} panel is not available."
+msgstr "编辑器底部的 {v} 面板不可用。"
 
 msgid "Labels"
 msgstr "标注"
@@ -29840,11 +29840,11 @@ msgstr "按 ID 或名称筛选模型列表"
 msgid "No models match your search."
 msgstr "没有匹配的模型。"
 
-msgid "%d files"
-msgstr "%d 个文件"
+msgid "{count} files"
+msgstr "{count} 个文件"
 
-msgid "%d awaiting approval"
-msgstr "%d 个待批准"
+msgid "{approvals} awaiting approval"
+msgstr "{approvals} 个待批准"
 
 msgid "Not checked"
 msgstr "未检查"

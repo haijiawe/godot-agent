@@ -6,9 +6,22 @@
 #include "core/string/ustring.h"
 #include "core/templates/vector.h"
 
+#include <atomic>
+#include <cmath>
+
 namespace agent {
 
 namespace {
+
+// A7: learned ASCII chars-per-token. One writer (the LLM poll path) and many
+// readers (context builds), so a plain atomic load/store is enough; a lost
+// update only delays convergence by one report.
+std::atomic<double> g_ascii_chars_per_token{ 3.0 };
+const double CHARS_PER_TOKEN_MIN = 1.5;
+const double CHARS_PER_TOKEN_MAX = 8.0;
+// Requests below this size are dominated by protocol overhead and mock
+// providers; folding them in would bias the calibration without any signal.
+const int CALIBRATION_MIN_ACTUAL_TOKENS = 200;
 
 String _shorten(const String &p_text, int p_limit) {
 	if (p_text.length() <= p_limit) {
@@ -289,8 +302,88 @@ int ContextBuilder::estimate_tokens(const String &p_text) {
 	}
 	// Kernel budget.rs: ASCII is charged three bytes per token (round up),
 	// CJK is one token per character. Deliberately high, because a low
-	// estimate is what makes a request overflow a provider window.
-	return (ascii + 2) / 3 + non_ascii;
+	// estimate is what makes a request overflow a provider window. A7 lets
+	// provider usage reports move the ASCII rate; 3.0 is the raw heuristic.
+	const double cpt = calibrated_chars_per_token();
+	if (cpt == 3.0) {
+		return (ascii + 2) / 3 + non_ascii;
+	}
+	const int ascii_tokens = int(std::ceil(double(ascii) / cpt));
+	return ascii_tokens + non_ascii;
+}
+
+double ContextBuilder::calibrated_chars_per_token() {
+	return g_ascii_chars_per_token.load(std::memory_order_relaxed);
+}
+
+void ContextBuilder::reset_token_calibration() {
+	g_ascii_chars_per_token.store(3.0, std::memory_order_relaxed);
+}
+
+ContextBuilder::TokenCounts ContextBuilder::count_request(const Array &p_messages, const Array &p_tools) {
+	TokenCounts counts;
+	auto count_text = [&counts](const String &p_text) {
+		for (int i = 0; i < p_text.length(); i++) {
+			if (p_text.unicode_at(i) < 128) {
+				counts.ascii_chars++;
+			} else {
+				counts.non_ascii_chars++;
+			}
+		}
+	};
+	for (int i = 0; i < p_messages.size(); i++) {
+		if (p_messages[i].get_type() != Variant::DICTIONARY) {
+			continue;
+		}
+		const Dictionary message = p_messages[i];
+		count_text(JSON::stringify(message));
+		counts.overhead_tokens += 4;
+		const Variant images = message.get("images", Variant());
+		if (images.get_type() == Variant::ARRAY) {
+			counts.overhead_tokens += Array(images).size() * IMAGE_TOKENS;
+		}
+		const Variant content = message.get("content", Variant());
+		if (content.get_type() == Variant::ARRAY) {
+			const Array parts = content;
+			for (int j = 0; j < parts.size(); j++) {
+				if (parts[j].get_type() != Variant::DICTIONARY) {
+					continue;
+				}
+				const String type = String(Dictionary(parts[j]).get("type", ""));
+				if (type == "image_url" || type == "input_image" || type == "image") {
+					counts.overhead_tokens += IMAGE_TOKENS;
+				}
+			}
+		}
+	}
+	for (int i = 0; i < p_tools.size(); i++) {
+		if (p_tools[i].get_type() != Variant::DICTIONARY) {
+			continue;
+		}
+		count_text(JSON::stringify(p_tools[i]));
+		counts.overhead_tokens += 8;
+	}
+	return counts;
+}
+
+void ContextBuilder::observe_prompt_usage(const TokenCounts &p_counts, int p_actual_tokens) {
+	if (p_counts.ascii_chars <= 0 || p_actual_tokens < CALIBRATION_MIN_ACTUAL_TOKENS) {
+		return;
+	}
+	// What the provider charged for the ASCII part after removing the fixed
+	// per-message/per-tool overhead and the CJK characters (still 1 token each).
+	const int ascii_tokens = p_actual_tokens - p_counts.overhead_tokens - p_counts.non_ascii_chars;
+	if (ascii_tokens <= 0) {
+		return;
+	}
+	const double observed = double(p_counts.ascii_chars) / double(ascii_tokens);
+	const double current = g_ascii_chars_per_token.load(std::memory_order_relaxed);
+	// Move halfway in log space toward this request's ratio: five or six reports
+	// land within a few percent, while one odd request cannot swing the budget.
+	const double next = CLAMP(current * std::pow(observed / current, 0.5), CHARS_PER_TOKEN_MIN, CHARS_PER_TOKEN_MAX);
+	if (std::isfinite(next)) {
+		g_ascii_chars_per_token.store(next, std::memory_order_relaxed);
+	}
 }
 
 int ContextBuilder::estimate_message_tokens(const Dictionary &p_message) {

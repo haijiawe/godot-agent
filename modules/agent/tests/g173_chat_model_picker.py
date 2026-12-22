@@ -21,6 +21,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
+EVIDENCE_ROOT = Path(os.environ.get("AGENT_EVIDENCE_DIR", str(ROOT.parents[2] / "agent-evidence")))
 FIXTURE = ROOT / "tests" / "fixtures" / "g173-composer"
 DEFAULT_EXE = Path(r"D:\godot-master\godot-master\bin\godot.windows.editor.x86_64.console.exe")
 
@@ -106,9 +107,9 @@ class ModelHandler(BaseHTTPRequestHandler):
         payload = json.dumps(
             {
                 "data": [
-                    {"id": "g173-model-a"},
-                    {"id": "g173-model-b"},
-                    {"id": "g173-model-c"},
+                    {"id": "g173-model-a", "reasoningEfforts": ["low", "high"]},
+                    {"id": "g173-model-b", "reasoningEfforts": ["low", "high"]},
+                    {"id": "g173-model-c", "reasoningEfforts": ["low", "high"]},
                 ]
             }
         ).encode("utf-8")
@@ -228,7 +229,7 @@ def main() -> int:
     parser = argparse.ArgumentParser()
     parser.add_argument("--exe", type=Path, default=DEFAULT_EXE)
     parser.add_argument("--timeout", type=float, default=240.0)
-    parser.add_argument("--evidence-dir", type=Path, default=ROOT / "docs" / "evidence" / "g173")
+    parser.add_argument("--evidence-dir", type=Path, default=EVIDENCE_ROOT / "g173")
     parser.add_argument("--keep", action="store_true")
     args = parser.parse_args()
     if not args.exe.exists():

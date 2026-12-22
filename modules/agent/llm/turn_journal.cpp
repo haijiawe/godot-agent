@@ -173,6 +173,8 @@ void TurnJournal::initialize(const String &p_path, const String &p_session) {
 	sync_failures = 0;
 	append_since_sync = 0;
 	compacted_through_seq = 0;
+	compacted_summary_text = String();
+	_touch();
 	lock_conflict = false;
 	if (journal_path.is_empty()) {
 		return;
@@ -299,6 +301,8 @@ void TurnJournal::clear() {
 	unknown_types = 0;
 	append_since_sync = 0;
 	compacted_through_seq = 0;
+	compacted_summary_text = String();
+	_touch();
 	if (journal_path.is_empty()) {
 		return;
 	}
@@ -487,6 +491,7 @@ void TurnJournal::_update_compaction_state() {
 	}
 	compacted_through_seq = max_to;
 	compacted_summary_text = latest_summary;
+	_touch();
 }
 
 bool TurnJournal::compact_to(const String &p_summary, int p_keep_turns) {
@@ -652,6 +657,7 @@ void TurnJournal::append(const String &p_type, const Dictionary &p_data, int p_t
 	if (p_type == "compaction/summary") {
 		_update_compaction_state();
 	}
+	_touch();
 	if (event_listener) {
 		event_listener(record.duplicate(true));
 	}
@@ -672,6 +678,29 @@ Array TurnJournal::events(int p_limit, int p_offset) const {
 }
 
 Array TurnJournal::project_messages() const {
+	// A5: memoized against the journal revision. The cached array keeps its own
+	// message dictionaries, and every caller gets a shallow copy of each row:
+	// the chat restore path edits rows in place (`recovered`), and that must not
+	// leak into the cache.
+	if (messages_cache_revision != state_revision) {
+		messages_cache = _project_messages_uncached();
+		messages_cache_revision = state_revision;
+	}
+	Array out;
+	const int count = messages_cache.size();
+	out.resize(count);
+	for (int i = 0; i < count; i++) {
+		const Variant &row = messages_cache[i];
+		if (row.get_type() == Variant::DICTIONARY) {
+			out[i] = Dictionary(row).duplicate(false);
+		} else {
+			out[i] = row;
+		}
+	}
+	return out;
+}
+
+Array TurnJournal::_project_messages_uncached() const {
 	Array out;
 	HashMap<String, bool> recovered_calls;
 	for (int i = 0; i < records.size(); i++) {
@@ -823,6 +852,11 @@ Array TurnJournal::project_messages() const {
 }
 
 Dictionary TurnJournal::project_state() const {
+	if (state_cache_revision == state_revision) {
+		// Top-level copy only: callers add envelope keys (ok/chat_id), nested
+		// arrays stay shared and are treated as read-only.
+		return state_cache.duplicate(false);
+	}
 	Dictionary out;
 	out["messages"] = project_messages();
 	out["session"] = session_id;
@@ -977,7 +1011,9 @@ Dictionary TurnJournal::project_state() const {
 	counters["records"] = records.size();
 	counters["dropped_records"] = dropped_records;
 	out["counters"] = counters;
-	return out;
+	state_cache = out;
+	state_cache_revision = state_revision;
+	return out.duplicate(false);
 }
 
 bool TurnJournal::has_user_message() const {
@@ -1007,6 +1043,7 @@ Dictionary TurnJournal::summary() const {
 	out["path"] = journal_path;
 	out["session"] = session_id;
 	out["records"] = records.size();
+	out["revision"] = state_revision;
 	out["dropped_records"] = dropped_records;
 	out["latest_turn"] = latest_turn;
 	out["bytes"] = file.is_valid() ? int64_t(file->get_length()) : int64_t(0);

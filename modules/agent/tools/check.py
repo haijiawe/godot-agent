@@ -10,6 +10,7 @@ bin/godot.windows.editor.x86_64.console.exe.
 from __future__ import annotations
 
 import json
+import os
 import py_compile
 import re
 import subprocess
@@ -285,8 +286,53 @@ def _load_tool(name: str, filename: str):
     return module
 
 
+def _docs_errors() -> tuple[list[str], str]:
+    """F4 docs gate: every docs/*.md is numbered and listed in docs/INDEX.md."""
+    docs = ROOT / "docs"
+    index_path = docs / "INDEX.md"
+    if not index_path.exists():
+        return ["docs/INDEX.md is missing"], ""
+    index_text = index_path.read_text(encoding="utf-8")
+    allowed = {"INDEX.md", "README.md", "FACTS.md"}
+    errors: list[str] = []
+    for path in sorted(docs.glob("*.md")):
+        if path.name in allowed:
+            continue
+        if not re.match(r"^\d{2,3}-[a-z0-9][a-z0-9.-]*\.md$", path.name):
+            errors.append(f"{path.name} does not match NNN-slug.md")
+        if path.name not in index_text:
+            errors.append(f"{path.name} is not referenced from docs/INDEX.md")
+    for special in ("FACTS.md",):
+        if not (docs / special).exists():
+            errors.append(f"docs/{special} is missing")
+        elif special not in index_text:
+            errors.append(f"docs/{special} is not referenced from docs/INDEX.md")
+    # Evidence logs are archived outside the repository (F4): they are
+    # historical probe output, not build inputs. The checker validates the
+    # in-repo directory if it exists, otherwise reports the external archive.
+    evidence = docs / "evidence"
+    archive = Path(os.environ.get("AGENT_EVIDENCE_DIR", str(ROOT.parents[2] / "agent-evidence")))
+    size = 0
+    where = "not found"
+    if archive.exists():
+        size = sum(p.stat().st_size for p in archive.rglob("*") if p.is_file())
+        where = f"external {archive}"
+    elif evidence.exists():
+        size = sum(p.stat().st_size for p in evidence.rglob("*") if p.is_file())
+        where = "in-repo"
+    return errors, f"{len(list(docs.glob('*.md')))} docs, evidence {size / (1024 * 1024):.1f} MB ({where})"
+
+
 def main() -> int:
-    print("[1/7] layout")
+    if "--check-docs" in sys.argv[1:]:
+        errors, summary = _docs_errors()
+        if errors:
+            for error in errors:
+                print(f"docs: FAIL {error}", file=sys.stderr)
+            return 1
+        print(f"docs: OK ({summary})")
+        return 0
+    print("[1/8] layout")
     errors = _layout_errors()
     if errors:
         for error in errors:
@@ -294,7 +340,7 @@ def main() -> int:
         return 1
     print("layout: OK")
 
-    print("[2/7] tool contracts")
+    print("[2/8] tool contracts")
     result = subprocess.run(
         [sys.executable, str(ROOT / "tools" / "gen-tool-specs.py"), "--check"],
         cwd=ROOT,
@@ -308,7 +354,7 @@ def main() -> int:
         return 1
     print("facts: OK (docs/FACTS.md matches the tree)")
 
-    print("[3/7] team scopes")
+    print("[3/8] team scopes")
     result = subprocess.run(
         [sys.executable, str(ROOT / "tools" / "check-team-scopes.py")],
         cwd=ROOT,
@@ -316,7 +362,7 @@ def main() -> int:
     if result.returncode != 0:
         return result.returncode
 
-    print("[4/7] playbooks")
+    print("[4/8] playbooks")
     # The compiled table must match the Markdown sources: a stale table means the
     # model reads a procedure the author already replaced.
     module = _load_tool("gen_playbooks", "gen-playbooks.py")
@@ -334,7 +380,7 @@ def main() -> int:
     count = len(list((ROOT / "playbooks").glob("*.md")))
     print(f"playbooks: OK ({count} builtin)")
 
-    print("[5/7] bundled skills")
+    print("[5/8] bundled skills")
     # Same contract for shipped packs: the archive in the binary must be exactly
     # what `skills/<pack>/**` says, or a first run installs yesterday's docs.
     module = _load_tool("gen_bundled_skills", "gen-bundled-skills.py")
@@ -359,7 +405,7 @@ def main() -> int:
         packs = sorted({entry[0] for entry in entries})
         print(f"bundled skills: OK ({len(entries)} files, packs={','.join(packs)})")
 
-    print("[6/7] role skills")
+    print("[6/8] role skills")
     # One pack per job role. The pack must declare exactly its own role (otherwise
     # `skill.load role=` hands a member someone else's rulebook), the body must be
     # substantial, and every tool it names must exist in the registry - a role
@@ -372,7 +418,7 @@ def main() -> int:
     roles = _engine_roles()
     print(f"role skills: OK ({len(roles)} packs, tools verified)")
 
-    print("[7/7] python syntax")
+    print("[7/8] python syntax")
     files = sorted((ROOT / "tools").glob("*.py")) + sorted((ROOT / "tests").glob("*.py"))
     for path in files:
         try:
@@ -381,6 +427,14 @@ def main() -> int:
             print(f"python syntax: FAIL {path.relative_to(ROOT)}: {exc}", file=sys.stderr)
             return 1
     print(f"python syntax: OK ({len(files)} files)")
+
+    print("[8/8] external protocol")
+    result = subprocess.run(
+        [sys.executable, str(ROOT / "tools" / "gen-external-methods.py"), "--check"],
+        cwd=ROOT,
+    )
+    if result.returncode != 0:
+        return result.returncode
     print("checks: OK")
     return 0
 

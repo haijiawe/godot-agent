@@ -232,6 +232,16 @@ private:
 	// Mutable: the const preview path shares the ranking code with `_tool_search`,
 	// which may load names; only p_load=true writes here.
 	mutable HashMap<String, bool> loaded_tool_names;
+	// A4: `_build_tools()` emits a JSON schema for every resident tool (core +
+	// loaded + planned families). Nothing in it changes between steps unless one
+	// of the inputs fingerprinted by `_tools_signature()` moves, so the emitted
+	// array is memoized. `loaded_tools_revision` is bumped whenever
+	// `loaded_tool_names` is written (tool_search load or reset).
+	String _tools_signature(const Array &p_team_roles) const;
+	mutable Array tools_cache;
+	mutable String tools_cache_signature;
+	mutable bool tools_cache_valid = false;
+	mutable uint64_t loaded_tools_revision = 0;
 	int turn_sequence = 0;
 	String last_runtime_context_hash;
 	String last_runtime_context_text;
@@ -361,6 +371,14 @@ private:
 	uint64_t revision = 0;
 	int prompt_tokens = 0;
 	int completion_tokens = 0;
+	// A7: payload breakdown (ASCII chars, non-ASCII chars, fixed overhead) of the
+	// in-flight request, and whether its provider prompt_tokens has already been
+	// folded into the calibration. One report per request: a retried request
+	// rebuilds and re-arms both.
+	int request_ascii_chars = 0;
+	int request_non_ascii_chars = 0;
+	int request_overhead_tokens = 0;
+	bool prompt_usage_pending = false;
 	// G77: completed turns are folded here when a new ask() starts. The
 	// current turn stays in prompt_tokens/completion_tokens and turn_trace.
 	int session_prompt_tokens = 0;

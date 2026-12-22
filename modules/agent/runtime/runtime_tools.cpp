@@ -318,10 +318,9 @@ ToolResult tool_playtest_run(ToolContext &p_ctx) {
 			data["required_commands"] = contract_commands;
 			data["requested_commands"] = requested;
 			data["unknown_commands"] = unknown;
-			data["fix"] = vformat(TTR("This project's acceptance contract only accepts these commands: %s. Change the playtest step command to a contract name; if the game has not registered it, register the same name in the root script's _ready."),
-					contract_commands);
+			data["fix"] = TTR("This project's acceptance contract only accepts these commands: {contract_commands}. Change the playtest step command to a contract name; if the game has not registered it, register the same name in the root script's _ready.").format(Dictionary({ { "contract_commands", contract_commands } }));
 			return ToolResult::failure("invalid_params",
-					vformat(TTR("playtest.run used a command that is not in the contract: %s"), unknown), data);
+					TTR("playtest.run used a command that is not in the contract: {unknown}").format(Dictionary({ { "unknown", unknown } })), data);
 		}
 	}
 	if (p_ctx.dry_run) {
@@ -427,6 +426,19 @@ ToolResult tool_playtest_run(ToolContext &p_ctx) {
 		ToolResult step_result;
 		if (type == "wait") {
 			step_result = runtime->wait(_playtest_step_args(step, run_id), p_ctx.session_id);
+			// A2 made runtime.wait resumable: after its short inline window it
+			// returns ok + status="running" + wait_id instead of blocking. A
+			// playtest step is a blocking step, so keep driving the same wait job
+			// until it finishes, times out or the call is cancelled.
+			while (step_result.ok && String(step_result.data.get("status", "")) == "running" && step_result.data.has("wait_id")) {
+				if (p_ctx.is_cancelled() || p_ctx.is_past_deadline()) {
+					step_result = ToolResult::failure("cancelled", "playtest.run was cancelled while waiting");
+					break;
+				}
+				Dictionary resume;
+				resume["wait_id"] = step_result.data["wait_id"];
+				step_result = runtime->wait(resume, p_ctx.session_id);
+			}
 		} else if (type == "input") {
 			step_result = runtime->input(_playtest_step_args(step, run_id), p_ctx.session_id);
 		} else if (type == "capture") {

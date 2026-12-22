@@ -2,6 +2,7 @@
 
 #include "agent_host.h"
 #include "core/core_bind.h"
+#include "core/tool_args.h"
 #include "core/io/dir_access.h"
 #include "core/io/file_access.h"
 #include "core/os/os.h"
@@ -66,7 +67,7 @@ static bool resolve_batch_path(ToolContext &p_ctx, const Variant &p_value, Batch
 } // namespace
 
 ToolResult tool_workspace_batch(ToolContext &p_ctx) {
-	const Array operations = p_ctx.args.get("operations", Array());
+	const Array operations = ArgsView(p_ctx.args).array("operations");
 	if (operations.is_empty()) {
 		return batch_failure("invalid_params", "operations must not be empty");
 	}

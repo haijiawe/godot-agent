@@ -1,0 +1,18 @@
+; G421 ChatStore coalescing fixture. The editor plugin drives the script-facing
+; AgentHost chat store APIs and measures how many full-store writes a burst costs.
+
+config_version=5
+
+[application]
+
+config/name="Agent G421 Fixture"
+config/features=PackedStringArray("4.8")
+
+[editor_plugins]
+
+enabled=PackedStringArray("res://addons/g421_probe/plugin.cfg")
+
+[rendering]
+
+renderer/rendering_method="gl_compatibility"
+renderer/rendering_method.mobile="gl_compatibility"

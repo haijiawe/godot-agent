@@ -97,14 +97,14 @@ using namespace ui_detail;
 
 
 void AgentDock::_refresh_chat_team_strip(AgentHost *p_host) {
-	if (chat_team_strip == nullptr || chat_team_strip_label == nullptr || p_host == nullptr) {
+	if (chat_ui.team_strip == nullptr || chat_ui.team_strip_label == nullptr || p_host == nullptr) {
 		return;
 	}
 	const Array members = p_host->llm_subagents(p_host->chat_active_id());
 	const Dictionary roster = p_host->llm_team_roster(p_host->chat_active_id());
 	const Array queue = roster.get("queue", Array());
 	if (members.is_empty() && queue.is_empty()) {
-		chat_team_strip->set_visible(false);
+		chat_ui.team_strip->set_visible(false);
 		return;
 	}
 	int running = 0;
@@ -123,16 +123,16 @@ void AgentDock::_refresh_chat_team_strip(AgentHost *p_host) {
 			failed++;
 		}
 	}
-	String text = vformat(TTR("Team Activity | %d members | running %d | done %d"), members.size(), running, done);
+	String text = TTR("Team Activity | {v} members | running {running} | done {done}").format(Dictionary({ { "v", members.size() }, { "running", running }, { "done", done } }));
 	if (failed > 0) {
-		text += vformat(TTR(" | failed %d"), failed);
+		text += TTR(" | failed {v}").format(Dictionary({ { "v", failed } }));
 	}
 	if (!queue.is_empty()) {
-		text += vformat(TTR(" | queued %d"), queue.size());
+		text += TTR(" | queued {v}").format(Dictionary({ { "v", queue.size() } }));
 	}
-	chat_team_strip_label->set_text(text);
-	chat_team_strip->set_tooltip_text(TTR("A team activity card appears at the end of the chat; the workbench Team tab has the full roster, approvals, and history."));
-	chat_team_strip->set_visible(true);
+	chat_ui.team_strip_label->set_text(text);
+	chat_ui.team_strip->set_tooltip_text(TTR("A team activity card appears at the end of the chat; the workbench Team tab has the full roster, approvals, and history."));
+	chat_ui.team_strip->set_visible(true);
 }
 
 void AgentDock::_sync_steer_queue(AgentHost *p_host, const Dictionary *p_state) {
@@ -148,8 +148,8 @@ void AgentDock::_sync_steer_queue(AgentHost *p_host, const Dictionary *p_state) 
 		Dictionary row;
 		row["prompt"] = prompt;
 		Dictionary previous;
-		if (i < chat_steer_queue.size() && chat_steer_queue[i].get_type() == Variant::DICTIONARY) {
-			previous = chat_steer_queue[i];
+		if (i < chat_ui.steer_queue.size() && chat_ui.steer_queue[i].get_type() == Variant::DICTIONARY) {
+			previous = chat_ui.steer_queue[i];
 		}
 		row["input"] = String(previous.get("prompt", "")) == prompt && !previous.is_empty()
 				? String(previous.get("input", prompt))
@@ -157,7 +157,7 @@ void AgentDock::_sync_steer_queue(AgentHost *p_host, const Dictionary *p_state) 
 		row["attachments"] = item.get("attachments", Array());
 		rebuilt.push_back(row);
 	}
-	chat_steer_queue = rebuilt;
+	chat_ui.steer_queue = rebuilt;
 }
 
 void AgentDock::_render_chat(AgentHost *p_host, const Dictionary *p_state, const Array *p_cards) {
@@ -167,20 +167,20 @@ void AgentDock::_render_chat(AgentHost *p_host, const Dictionary *p_state, const
 	_render_roles(p_host);
 	_refresh_chat_team_strip(p_host);
 	const Dictionary state = p_state != nullptr ? *p_state : p_host->llm_state();
-	if (model_setup_banner != nullptr) {
+	if (provider_ui.model_setup_banner != nullptr) {
 		const bool model_ready = bool(state.get("configured", false));
-		model_setup_banner->set_visible(!model_ready);
-		if (!model_ready && model_setup_detail != nullptr) {
+		provider_ui.model_setup_banner->set_visible(!model_ready);
+		if (!model_ready && provider_ui.model_setup_detail != nullptr) {
 			const bool has_endpoint = !String(state.get("endpoint", "")).is_empty();
 			const bool has_key = bool(state.get("api_key_set", false));
 			if (has_endpoint && !has_key) {
-				model_setup_detail->set_text(TTR("The endpoint is saved, but no API key is set. Add the key once to start a conversation."));
+				provider_ui.model_setup_detail->set_text(TTR("The endpoint is saved, but no API key is set. Add the key once to start a conversation."));
 			} else {
-				model_setup_detail->set_text(TTR("No API key is configured yet. Add an endpoint, model, and key once; the Agent will remember them for this editor."));
+				provider_ui.model_setup_detail->set_text(TTR("No API key is configured yet. Add an endpoint, model, and key once; the Agent will remember them for this editor."));
 			}
 		}
 	}
-	if (chat_status_meta != nullptr) {
+	if (chat_ui.status_meta != nullptr) {
 		const Dictionary context = state.get("context", Dictionary());
 		const int budget_tokens = int(context.get("budget_tokens", 0));
 		const int used_tokens = int(context.get("used_tokens", 0));
@@ -198,26 +198,24 @@ void AgentDock::_render_chat(AgentHost *p_host, const Dictionary *p_state, const
 		}
 		const String edited_scene = p_host->edited_scene_path();
 		const String scene_name = edited_scene.is_empty() ? TTR("No Scene") : edited_scene.get_file();
-		chat_status_meta->set_text(vformat(TTR("Context %d%% | %d files | %s"),
+		chat_ui.status_meta->set_text(vformat(TTR("Context %d%% | %d files | %s"),
 				context_percent, pending_files, scene_name));
 		// A near-full window is the quiet quota notice an editor needs: amber,
 		// not a modal, and it clears itself once the run ends.
-		chat_status_meta->add_theme_color_override("font_color",
+		chat_ui.status_meta->add_theme_color_override("font_color",
 				context_percent >= 85 ? kAgentAmber : kAgentMuted);
-		chat_status_meta->set_tooltip_text(vformat(
-				TTR("Context %d/%d tokens | %d files pending review | %s"),
-				used_tokens, budget_tokens, pending_files, edited_scene));
+		chat_ui.status_meta->set_tooltip_text(TTR("Context {used_tokens}/{budget_tokens} tokens | {pending_files} files pending review | {edited_scene}").format(Dictionary({ { "used_tokens", used_tokens }, { "budget_tokens", budget_tokens }, { "pending_files", pending_files }, { "edited_scene", edited_scene } })));
 	}
 	const String phase = String(state.get("phase", "idle"));
-	const String previous_phase = last_render_phase;
+	const String previous_phase = render_ui.last_render_phase;
 	if (phase == "streaming" &&
-			(last_render_phase.is_empty() || last_render_phase == "idle" ||
-					last_render_phase == "done" || last_render_phase == "completed" ||
-					last_render_phase == "failed" || last_render_phase == "error")) {
+			(render_ui.last_render_phase.is_empty() || render_ui.last_render_phase == "idle" ||
+					render_ui.last_render_phase == "done" || render_ui.last_render_phase == "completed" ||
+					render_ui.last_render_phase == "failed" || render_ui.last_render_phase == "error")) {
 		_capture_run_resource_baseline(state);
 	}
-	last_render_phase = phase;
-	if (chat_phase != nullptr) {
+	render_ui.last_render_phase = phase;
+	if (chat_ui.phase != nullptr) {
 		String phase_text = TTR("Idle");
 		Color phase_color = kAgentMuted;
 		if (phase == "streaming") {
@@ -233,8 +231,8 @@ void AgentDock::_render_chat(AgentHost *p_host, const Dictionary *p_state, const
 			phase_text = TTR("Waiting for Approval");
 			phase_color = kWarnGoldSoft;
 		}
-		chat_phase->set_text(phase_text);
-		chat_phase->add_theme_color_override("font_color", phase_color);
+		chat_ui.phase->set_text(phase_text);
+		chat_ui.phase->add_theme_color_override("font_color", phase_color);
 	}
 
 	// Make the dock's own tab carry the run state, so Agent activity is
@@ -256,8 +254,7 @@ void AgentDock::_render_chat(AgentHost *p_host, const Dictionary *p_state, const
 		dock_title_color = kWarnGoldSoft;
 	}
 	set_title_color(dock_title_color);
-	set_tooltip_text(vformat(TTR("Agent — %s. Editor views follow approved scene, script and file actions."),
-			dock_phase_text));
+	set_tooltip_text(TTR("Agent — {v}. Editor views follow approved scene, script and file actions.").format(Dictionary({ { "v", dock_phase_text } })));
 	if (phase == "waiting_approval" && previous_phase != "waiting_approval") {
 		make_visible();
 	}
@@ -314,11 +311,11 @@ void AgentDock::_render_chat(AgentHost *p_host, const Dictionary *p_state, const
 	}
 	// Messages typed while a run is in flight are not in the host history yet;
 	// they sit here as queued rows until the current turn settles.
-	for (int qi = 0; qi < chat_queue.size(); qi++) {
-		if (chat_queue[qi].get_type() != Variant::DICTIONARY) {
+	for (int qi = 0; qi < chat_ui.queue.size(); qi++) {
+		if (chat_ui.queue[qi].get_type() != Variant::DICTIONARY) {
 			continue;
 		}
-		const Dictionary item = chat_queue[qi];
+		const Dictionary item = chat_ui.queue[qi];
 		String summary = String(item.get("input", ""));
 		if (summary.is_empty()) {
 			summary = String(item.get("prompt", ""));
@@ -336,11 +333,11 @@ void AgentDock::_render_chat(AgentHost *p_host, const Dictionary *p_state, const
 	// running agent and will join after the current tool round. Show it
 	// separately with a negative index so the same Edit/Cancel controls can be
 	// routed to the agent's steering queue.
-	for (int qi = 0; qi < chat_steer_queue.size(); qi++) {
-		if (chat_steer_queue[qi].get_type() != Variant::DICTIONARY) {
+	for (int qi = 0; qi < chat_ui.steer_queue.size(); qi++) {
+		if (chat_ui.steer_queue[qi].get_type() != Variant::DICTIONARY) {
 			continue;
 		}
-		const Dictionary item = chat_steer_queue[qi];
+		const Dictionary item = chat_ui.steer_queue[qi];
 		String summary = String(item.get("input", ""));
 		if (summary.is_empty()) {
 			summary = String(item.get("prompt", ""));
@@ -444,10 +441,7 @@ void AgentDock::_render_chat(AgentHost *p_host, const Dictionary *p_state, const
 		team_card["kind"] = "team";
 		team_card["title"] = TTR("Team Activity");
 		team_card["status"] = team_failed > 0 ? "failed" : (team_running > 0 ? "running" : "done");
-		team_card["summary"] = vformat(TTR("Running %d | done %d%s%s"),
-				team_running, team_done,
-				team_failed > 0 ? vformat(TTR(" | failed %d"), team_failed) : String(),
-				team_queue.is_empty() ? String() : vformat(TTR(" | queued %d"), team_queue.size()));
+		team_card["summary"] = TTR("Running {team_running} | done {team_done}{v2}{v3}").format(Dictionary({ { "team_running", team_running }, { "team_done", team_done }, { "v2", team_failed > 0 ? TTR(" | failed {v}").format(Dictionary({ { "v", team_failed } })) : String() }, { "v3", team_queue.is_empty() ? String() : TTR(" | queued {v}").format(Dictionary({ { "v", team_queue.size() } })) } }));
 		team_card["members"] = team_activity;
 		team_card["collapsed"] = false;
 		cards.push_back(team_card);
@@ -486,15 +480,15 @@ void AgentDock::_render_chat(AgentHost *p_host, const Dictionary *p_state, const
 	}
 	_render_cards(cards);
 	_render_turn_rail(cards);
-	if ((!chat_queue.is_empty() || !chat_steer_queue.is_empty()) && !chat_queue_flush_pending) {
+	if ((!chat_ui.queue.is_empty() || !chat_ui.steer_queue.is_empty()) && !chat_ui.queue_flush_pending) {
 		const String queue_phase = String(state.get("phase", ""));
 		if (queue_phase == "idle" || queue_phase == "done" || queue_phase == "completed" ||
 				queue_phase == "failed" || queue_phase == "cancelled") {
-			chat_queue_flush_pending = true;
+			chat_ui.queue_flush_pending = true;
 			callable_mp(this, &AgentDock::_flush_chat_queue).call_deferred();
 		}
 	}
-	chat_view->clear();
+	chat_ui.view->clear();
 	const Array history = p_host->llm_history();
 	for (int i = 0; i < history.size(); i++) {
 		if (history[i].get_type() != Variant::DICTIONARY) {
@@ -508,10 +502,10 @@ void AgentDock::_render_chat(AgentHost *p_host, const Dictionary *p_state, const
 		const String content = String(message.get("content", ""));
 		if (!content.is_empty()) {
 			const String message_role = role == "assistant" ? TTR("Agent") : role == "user" ? TTR("User") : role == "tool" ? TTR("Tool") : role;
-			chat_view->push_color(_role_color(role));
-			chat_view->add_text(vformat("[%s]\n", message_role));
-			chat_view->pop();
-			chat_view->add_text(_shorten(content, 6000) + "\n\n");
+			chat_ui.view->push_color(_role_color(role));
+			chat_ui.view->add_text(vformat("[%s]\n", message_role));
+			chat_ui.view->pop();
+			chat_ui.view->add_text(_shorten(content, 6000) + "\n\n");
 		}
 		if (role == "assistant" && message.get("tool_calls", Variant()).get_type() == Variant::ARRAY) {
 			const Array calls = message["tool_calls"];
@@ -521,19 +515,19 @@ void AgentDock::_render_chat(AgentHost *p_host, const Dictionary *p_state, const
 				}
 				const Dictionary call = calls[c];
 				const Dictionary function = call.get("function", Dictionary());
-				chat_view->push_color(Color(0.7f, 0.7f, 0.95f));
-				chat_view->add_text(vformat(String::utf8("  → %s %s\n"),
+				chat_ui.view->push_color(Color(0.7f, 0.7f, 0.95f));
+				chat_ui.view->add_text(vformat(String::utf8("  → %s %s\n"),
 						String(function.get("name", "?")),
 						_shorten(String(function.get("arguments", "")), 500)));
-				chat_view->pop();
+				chat_ui.view->pop();
 			}
 		}
 	}
 	if (phase == "streaming" && !streaming_text.is_empty()) {
-		chat_view->push_color(Color(0.65f, 0.9f, 0.65f));
-		chat_view->add_text(TTR("[Agent | Streaming]\n"));
-		chat_view->pop();
-		chat_view->add_text(streaming_text + "\n");
+		chat_ui.view->push_color(Color(0.65f, 0.9f, 0.65f));
+		chat_ui.view->add_text(TTR("[Agent | Streaming]\n"));
+		chat_ui.view->pop();
+		chat_ui.view->add_text(streaming_text + "\n");
 	}
 	const Variant approval_value = state.get("pending_approval", Variant());
 	Dictionary approval;
@@ -541,31 +535,31 @@ void AgentDock::_render_chat(AgentHost *p_host, const Dictionary *p_state, const
 		approval = approval_value;
 	}
 	const bool has_approval = !approval.is_empty();
-	if (approval_row != nullptr) {
+	if (approval_ui.row != nullptr) {
 		// SHIFT places the live approval row inside ShiftApprovalInner; only the
 		// legacy (non-SHIFT) surface hides the row in favour of the flow card.
-		approval_row->set_visible(shift_feed != nullptr);
+		approval_ui.row->set_visible(shift_ui.feed != nullptr);
 	}
-	if (approval_card != nullptr) {
+	if (approval_ui.card != nullptr) {
 		// SHIFT keeps the pinned approval bar above the composer.
-		approval_card->set_visible(has_approval && !chat_raw_visible);
+		approval_ui.card->set_visible(has_approval && !chat_ui.raw_visible);
 	}
-	if (flow_approval_card != nullptr) {
-		flow_approval_card->set_visible(false);
+	if (flow_ui.approval_card != nullptr) {
+		flow_ui.approval_card->set_visible(false);
 	}
-	if (chat_cards_margin != nullptr) {
-		chat_cards_margin->set_visible(!chat_raw_visible &&
-				(has_approval || (chat_cards != nullptr && chat_cards->get_child_count() > 0)));
+	if (chat_ui.cards_margin != nullptr) {
+		chat_ui.cards_margin->set_visible(!chat_ui.raw_visible &&
+				(has_approval || (chat_ui.cards != nullptr && chat_ui.cards->get_child_count() > 0)));
 	}
-	if (chat_empty != nullptr && has_approval) {
-		chat_empty->set_visible(false);
+	if (chat_ui.empty != nullptr && has_approval) {
+		chat_ui.empty->set_visible(false);
 	}
-	if (has_approval && flow_approval_title != nullptr) {
+	if (has_approval && flow_ui.approval_title != nullptr) {
 		const int timeout_ms = int(approval.get("timeout_ms", approval.get("expires_in_ms", 0)));
 		const String expiry = timeout_ms > 0
-				? vformat(TTR(" auto-deny after %d seconds."), MAX(1, (timeout_ms + 999) / 1000))
+				? TTR(" auto-deny after {v} seconds.").format(Dictionary({ { "v", MAX(1, (timeout_ms + 999) / 1000) } }))
 				: String();
-		flow_approval_title->set_text(TTR("Waiting for Your Approval"));
+		flow_ui.approval_title->set_text(TTR("Waiting for Your Approval"));
 		const String approval_tool = String(approval.get("tool", ""));
 		const bool staged_approval = approval_tool == "workspace.apply_patch";
 		const bool mixed_batch_approval = approval_tool == "workspace.batch";
@@ -590,38 +584,37 @@ void AgentDock::_render_chat(AgentHost *p_host, const Dictionary *p_state, const
 			approval_meta_suffix = TTR(" | project configuration");
 			approval_detail = TTR("For new projects, the three text files are staged; settings changes and erases write directly to project files.");
 		}
-		if (flow_approval_meta != nullptr) {
-			flow_approval_meta->set_text(_approval_summary(approval) + approval_meta_suffix);
+		if (flow_ui.approval_meta != nullptr) {
+			flow_ui.approval_meta->set_text(_approval_summary(approval) + approval_meta_suffix);
 		}
-		if (flow_approval_detail != nullptr) {
-			flow_approval_detail->set_text(approval_detail + expiry);
+		if (flow_ui.approval_detail != nullptr) {
+			flow_ui.approval_detail->set_text(approval_detail + expiry);
 		}
-		if (approval_label != nullptr) {
-			approval_label->set_text(vformat(TTR("Pending approval: %s"), String(approval.get("tool", "?"))));
+		if (approval_ui.label != nullptr) {
+			approval_ui.label->set_text(TTR("Pending approval: {v}").format(Dictionary({ { "v", String(approval.get("tool", "?")) } })));
 		}
 	}
-	if (approval_preferences != nullptr) {
+	if (approval_ui.preferences != nullptr) {
 		const Dictionary preferences = state.get("tool_preferences", Dictionary());
 		_render_preferences(preferences);
 	}
 	const Array pending_approvals = p_host->llm_pending_approvals();
-	if (approval_batch_row != nullptr) {
+	if (approval_ui.batch_row != nullptr) {
 		const bool show_batch = pending_approvals.size() > 1;
-		approval_batch_row->set_visible(show_batch);
-		if (show_batch && approval_batch_label != nullptr) {
+		approval_ui.batch_row->set_visible(show_batch);
+		if (show_batch && approval_ui.batch_label != nullptr) {
 			Vector<String> names;
 			for (int i = 0; i < pending_approvals.size() && i < 4; i++) {
 				const Dictionary item = pending_approvals[i];
 				names.push_back(String(item.get("title", item.get("chat_id", "?"))));
 			}
-			approval_batch_label->set_text(vformat(TTR("%d chats pending approval: %s"),
-					pending_approvals.size(), String(", ").join(names)));
+			approval_ui.batch_label->set_text(TTR("{v} chats pending approval: {v1}").format(Dictionary({ { "v", pending_approvals.size() }, { "v1", String(", ").join(names) } })));
 		}
 	}
 	if (!String(state.get("last_error", "")).is_empty()) {
-		chat_view->push_color(kFailRedWarm);
-		chat_view->add_text("[Error] " + _error_message_label(String(state.get("last_error", ""))) + "\n");
-		chat_view->pop();
+		chat_ui.view->push_color(kFailRedWarm);
+		chat_ui.view->add_text("[Error] " + _error_message_label(String(state.get("last_error", ""))) + "\n");
+		chat_ui.view->pop();
 	}
 
 	const uint64_t status_now_ms = OS::get_singleton() != nullptr ? OS::get_singleton()->get_ticks_msec() : 0;
@@ -635,8 +628,7 @@ void AgentDock::_render_chat(AgentHost *p_host, const Dictionary *p_state, const
 	if (phase == "idle" && status_step == 0 && status_tools == 0 && status_prompt_tokens == 0 && status_completion_tokens == 0) {
 		status = status_phase;
 	} else {
-		status = vformat(TTR("%s | step %d | %d tools | tokens %d/%d"),
-				status_phase, status_step, status_tools, status_prompt_tokens, status_completion_tokens);
+		status = TTR("{status_phase} | step {status_step} | {status_tools} tools | tokens {status_prompt_tokens}/{status_completion_tokens}").format(Dictionary({ { "status_phase", status_phase }, { "status_step", status_step }, { "status_tools", status_tools }, { "status_prompt_tokens", status_prompt_tokens }, { "status_completion_tokens", status_completion_tokens } }));
 	}
 	if (int(state.get("retry_count", 0)) > 0) {
 		status += String::utf8("  ·  retries ") + itos(int(state.get("retry_count", 0)));
@@ -648,11 +640,11 @@ void AgentDock::_render_chat(AgentHost *p_host, const Dictionary *p_state, const
 				vformat("%d/%d in %ds", int(retry_state.get("attempt", 1)), int(retry_state.get("max", 1)), wait_s);
 	}
 	const String stop_suffix = _status_suffix(String(state.get("status", "")));
-	if (!chat_queue.is_empty()) {
-		status += String::utf8(" · ") + vformat(TTR("%d queued"), chat_queue.size());
+	if (!chat_ui.queue.is_empty()) {
+		status += String::utf8(" · ") + TTR("{v} queued").format(Dictionary({ { "v", chat_ui.queue.size() } }));
 	}
-	if (!chat_steer_queue.is_empty()) {
-		status += String::utf8(" · ") + vformat(TTR("%d next step"), chat_steer_queue.size());
+	if (!chat_ui.steer_queue.is_empty()) {
+		status += String::utf8(" · ") + TTR("{v} next step").format(Dictionary({ { "v", chat_ui.steer_queue.size() } }));
 	}
 	if (!stop_suffix.is_empty()) {
 		status += String::utf8(" · ") + stop_suffix;
@@ -660,34 +652,34 @@ void AgentDock::_render_chat(AgentHost *p_host, const Dictionary *p_state, const
 	// dsh puts a live clock next to the running indicator. The dock keeps the
 	// base line so the frame loop can repaint only the elapsed part.
 	if (busy) {
-		if (chat_run_started_ms == 0) {
-			chat_run_started_ms = status_now_ms;
+		if (chat_ui.run_started_ms == 0) {
+			chat_ui.run_started_ms = status_now_ms;
 		}
-		chat_status_base = status;
-		chat_status_live = true;
-		status += String::utf8(" · ") + _run_elapsed_label(status_now_ms - chat_run_started_ms);
+		chat_ui.status_base = status;
+		chat_ui.status_live = true;
+		status += String::utf8(" · ") + _run_elapsed_label(status_now_ms - chat_ui.run_started_ms);
 	} else {
-		chat_run_started_ms = 0;
-		chat_status_live = false;
+		chat_ui.run_started_ms = 0;
+		chat_ui.status_live = false;
 	}
-	if (status_now_ms >= status_hold_ms) {
-		chat_status->set_text(status);
+	if (status_now_ms >= chrome_ui.status_hold_ms) {
+		chat_ui.status->set_text(status);
 	}
 	_refresh_chat_view_button();
 	// Stream Chat and Vercel both swap Send for Stop in the same slot, so the
 	// controls never sit side by side and the eye never has to move. A draft
 	// typed during a run brings Send back: pressing it queues the ask instead of
 	// being a dead button next to Stop.
-	const bool has_draft = chat_input != nullptr && !chat_input->get_text().strip_edges().is_empty();
-	chat_send->set_visible(!busy || has_draft);
-	chat_send->set_disabled(false);
-	chat_send->set_tooltip_text(busy ? TTR("Queue this message for when the run ends") : TTR("Send message"));
-	chat_cancel->set_disabled(!busy);
-	chat_cancel->set_visible(busy);
-	chat_select->set_disabled(false);
-	chat_reset->set_disabled(false);
-	if (chat_delete != nullptr) {
-		chat_delete->set_disabled(busy || chat_count <= 1);
+	const bool has_draft = chat_ui.input != nullptr && !chat_ui.input->get_text().strip_edges().is_empty();
+	chat_ui.send->set_visible(!busy || has_draft);
+	chat_ui.send->set_disabled(false);
+	chat_ui.send->set_tooltip_text(busy ? TTR("Queue this message for when the run ends") : TTR("Send message"));
+	chat_ui.cancel->set_disabled(!busy);
+	chat_ui.cancel->set_visible(busy);
+	chat_ui.select->set_disabled(false);
+	chat_ui.reset->set_disabled(false);
+	if (chat_ui.delete_btn != nullptr) {
+		chat_ui.delete_btn->set_disabled(busy || chat_ui.count <= 1);
 	}
 }
 

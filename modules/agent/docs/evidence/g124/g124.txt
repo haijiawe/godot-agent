@@ -1,3 +1,0 @@
-G124_LOG=C:\Users\MSUser\AppData\Local\Temp\g124-mtls-u9cm0iyf\g124.log
-G124_MTLS=PASS
-G124_RESULT=PASS

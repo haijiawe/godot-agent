@@ -222,8 +222,20 @@ Color _agent_card_surface(const String &p_kind, const String &p_status);
 
 Color _agent_user_surface();
 
+// Shared, cached StyleBoxFlat (S3-D2 ui_theme cache). The returned box is
+// immutable: callers must never mutate it, since the same instance is handed to
+// every node asking for the same colours + geometry under the same atmosphere.
+// The cache key folds the resolved palette and geometry, so a theme switch
+// misses stale entries automatically; _ui_theme_cache_clear() drops them eagerly.
 Ref<StyleBoxFlat> _agent_stylebox(const Color &p_bg, const Color &p_border, int p_radius = 8,
 		int p_margin = 10, int p_border_width = 1);
+// Fresh, unshared box for call sites that tweak the result after creation
+// (per-side border widths, shadows, extra margins). Bypasses the cache.
+Ref<StyleBoxFlat> _agent_stylebox_unique(const Color &p_bg, const Color &p_border, int p_radius = 8,
+		int p_margin = 10, int p_border_width = 1);
+// Drops cached StyleBoxFlat instances and cached Themes (call on theme/language
+// switch and when the dock is torn down).
+void _ui_theme_cache_clear();
 
 // Conversation bubbles are the one surface that stays soft in every atmosphere.
 // The cut-paper rule belongs to panels and tool cards; applying it to a chat

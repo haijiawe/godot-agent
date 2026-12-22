@@ -1,8 +1,0 @@
-G163_RESULT=PASS
-G163_FAILURES=0
-G163_CHECKS=61
-G163_MOCK_REQUESTS=1
-build: BUILD_EXIT=0 (00:01:38.02)
-headless run: exit 0, 61 required checks passed, 1 mock request
-headful run: exit 0, 61 checks, team screenshot saved
-regressions on final binary: G161 106, G162 33, G159 91, G157 53 PASS

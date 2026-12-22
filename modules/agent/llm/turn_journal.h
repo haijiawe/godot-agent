@@ -48,6 +48,11 @@ public:
 	void set_fsync_interval_ms(int p_interval) { fsync_interval_ms = p_interval < 0 ? 0 : p_interval; }
 	int64_t compacted_through() const { return compacted_through_seq; }
 	String compaction_summary() const { return compacted_summary_text; }
+	// A5: monotonic counter bumped on every mutation that can change a
+	// projection (append, load, clear, compaction). `project_messages()` and
+	// `project_state()` memoize their result against it, so repeated reads
+	// between journal writes are O(1) instead of re-walking every record.
+	uint64_t revision() const { return state_revision; }
 	bool has_lock() const { return lock_held; }
 	Dictionary integrity() const;
 	bool has_user_message() const;
@@ -79,6 +84,7 @@ private:
 	void _close_sync_handle();
 	bool _sync_file();
 	void _update_compaction_state();
+	Array _project_messages_uncached() const;
 	static bool _known_event_type(const String &p_type);
 	Dictionary _payload_of(const Dictionary &p_record) const;
 	Dictionary _display_record(const Dictionary &p_record) const;
@@ -116,6 +122,12 @@ private:
 	int sync_fd = -1;
 	int64_t compacted_through_seq = 0;
 	String compacted_summary_text;
+	mutable uint64_t state_revision = 1;
+	mutable uint64_t messages_cache_revision = 0;
+	mutable Array messages_cache;
+	mutable uint64_t state_cache_revision = 0;
+	mutable Dictionary state_cache;
+	void _touch() { state_revision++; }
 	static const int MAX_RECORDS = 4000;
 	static const int ROTATE_BYTES = 8 * 1024 * 1024;
 };

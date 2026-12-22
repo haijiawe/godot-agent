@@ -1,3 +1,0 @@
-G123_LOG=C:\Users\MSUser\AppData\Local\Temp\g123-quota-kq8x29ud\run3.log
-G123_QUOTA=PASS
-G123_RESULT=PASS

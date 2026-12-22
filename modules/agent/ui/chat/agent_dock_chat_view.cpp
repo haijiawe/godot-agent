@@ -99,20 +99,20 @@ using namespace ui_detail;
 
 
 void AgentDock::_render_chat_list(AgentHost *p_host) {
-	if (chat_select == nullptr) {
+	if (chat_ui.select == nullptr) {
 		return;
 	}
 	const Dictionary chats_data = p_host->llm_chats();
 	if (!bool(chats_data.get("ok", false))) {
 		return;
 	}
-	const String filter = chat_search != nullptr ? chat_search->get_text().strip_edges().to_lower() : String();
+	const String filter = chat_ui.search != nullptr ? chat_ui.search->get_text().strip_edges().to_lower() : String();
 	const String signature = JSON::stringify(chats_data) + "|" + filter;
-	if (signature == last_chat_list_signature) {
+	if (signature == render_ui.last_chat_list_signature) {
 		return;
 	}
-	last_chat_list_signature = signature;
-	chat_select->clear();
+	render_ui.last_chat_list_signature = signature;
+	chat_ui.select->clear();
 	struct HistoryRowSpec {
 		String key;
 		int kind = 0; // 0 = group label, 1 = chat row, 2 = empty hint
@@ -124,14 +124,14 @@ void AgentDock::_render_chat_list(AgentHost *p_host) {
 	Vector<HistoryRowSpec> history_rows;
 	const Array chats = chats_data.get("chats", Array());
 	const String active = String(chats_data.get("active_id", ""));
-	if (session_title_label != nullptr && shift_header_avatar == nullptr) {
+	if (chrome_ui.session_title_label != nullptr && shift_ui.header_avatar == nullptr) {
 		String active_title = String(chats_data.get("active_title", "")).strip_edges();
 		if (active_title.is_empty()) {
 			active_title = "New Chat";
 		}
-		session_title_label->set_text(active_title);
+		chrome_ui.session_title_label->set_text(active_title);
 	}
-	chat_count = chats.size();
+	chat_ui.count = chats.size();
 	int selected = -1;
 	int row_count = 0;
 	int finished_count = 0;
@@ -157,13 +157,13 @@ void AgentDock::_render_chat_list(AgentHost *p_host) {
 		if (!filter.is_empty() && id != active && chat_title.to_lower().find(filter) < 0) {
 			continue;
 		}
-		chat_select->add_item(_shorten(chat_title, 48) + (bool(chat.get("busy", false)) ? TTR(" | Running") : String()));
-		const int index = chat_select->get_item_count() - 1;
-		chat_select->set_item_metadata(index, id);
+		chat_ui.select->add_item(_shorten(chat_title, 48) + (bool(chat.get("busy", false)) ? TTR(" | Running") : String()));
+		const int index = chat_ui.select->get_item_count() - 1;
+		chat_ui.select->set_item_metadata(index, id);
 		if (id == active) {
 			selected = index;
 		}
-		if (history_list != nullptr) {
+		if (history_ui.list != nullptr) {
 			const int64_t updated_ms = int64_t(chat.get("updated", 0));
 			const Dictionary updated_dt = Time::get_singleton()->get_datetime_dict_from_unix_time(updated_ms / 1000);
 			const String group = (updated_dt.get("year", 0) == now_dt.get("year", -1) &&
@@ -193,7 +193,7 @@ void AgentDock::_render_chat_list(AgentHost *p_host) {
 			const int approval_count = int(chat.get("approval_count", 0));
 			String detail = vformat(TTR("%02d:%02d | %d messages"), hour, minute, message_count);
 			if (approval_count > 0) {
-				detail += vformat(TTR(" | %d approvals"), approval_count);
+				detail += TTR(" | {v} approvals").format(Dictionary({ { "v", approval_count } }));
 			}
 			if (busy) {
 				detail = TTR("Running | ") + detail;
@@ -209,7 +209,7 @@ void AgentDock::_render_chat_list(AgentHost *p_host) {
 			row_count++;
 		}
 	}
-	if (history_list != nullptr) {
+	if (history_ui.list != nullptr) {
 		if (row_count == 0) {
 			HistoryRowSpec empty_row;
 			empty_row.key = "empty";
@@ -219,7 +219,7 @@ void AgentDock::_render_chat_list(AgentHost *p_host) {
 		}
 		// Rows are keyed by chat id: filtering, renaming or switching chats only
 		// updates the affected rows and reorders them instead of rebuilding the list.
-		reconcile_keyed_rows<HistoryRowSpec>(history_list, history_rows,
+		reconcile_keyed_rows<HistoryRowSpec>(history_ui.list, history_rows,
 				[](const HistoryRowSpec &p_row) { return p_row.key; },
 				[this](const HistoryRowSpec &p_row) -> Node * {
 					if (p_row.kind == 0) {
@@ -263,7 +263,7 @@ void AgentDock::_render_chat_list(AgentHost *p_host) {
 							row->set_text(p_row.text);
 							row->set_tooltip_text(p_row.tooltip);
 							row->add_theme_color_override("font_color", p_row.active ? kAgentAccent : kAgentText);
-							Ref<StyleBoxFlat> row_normal = _agent_stylebox(
+							Ref<StyleBoxFlat> row_normal = _agent_stylebox_unique(
 									p_row.active ? _agent_tinted_surface(kAgentAccent, 0.12f) : kTransparent,
 									kTransparent, kRadiusSm, 8, 0);
 							row_normal->set_content_margin(SIDE_TOP, 6);
@@ -272,17 +272,17 @@ void AgentDock::_render_chat_list(AgentHost *p_host) {
 								row_normal->set_border_width(SIDE_LEFT, 2);
 								row_normal->set_border_color(kAgentAccent);
 							}
-							Ref<StyleBoxFlat> row_hover = _agent_stylebox(kWashA06, kTransparent, kRadiusSm, 8, 0);
+							Ref<StyleBoxFlat> row_hover = _agent_stylebox_unique(kWashA06, kTransparent, kRadiusSm, 8, 0);
 							row_hover->set_content_margin(SIDE_TOP, 6);
 							row_hover->set_content_margin(SIDE_BOTTOM, 6);
 							if (p_row.active) {
 								row_hover->set_border_width(SIDE_LEFT, 2);
 								row_hover->set_border_color(kAgentAccent);
 							}
-							Ref<StyleBoxFlat> row_pressed = _agent_stylebox(kWashA10, kTransparent, kRadiusSm, 8, 0);
+							Ref<StyleBoxFlat> row_pressed = _agent_stylebox_unique(kWashA10, kTransparent, kRadiusSm, 8, 0);
 							row_pressed->set_content_margin(SIDE_TOP, 6);
 							row_pressed->set_content_margin(SIDE_BOTTOM, 6);
-							Ref<StyleBoxFlat> row_focus = _agent_stylebox(kTransparent, kAgentAccent, kRadiusSm, 8, 1);
+							Ref<StyleBoxFlat> row_focus = _agent_stylebox_unique(kTransparent, kAgentAccent, kRadiusSm, 8, 1);
 							row_focus->set_content_margin(SIDE_TOP, 6);
 							row_focus->set_content_margin(SIDE_BOTTOM, 6);
 							row->add_theme_style_override("normal", row_normal);
@@ -293,60 +293,60 @@ void AgentDock::_render_chat_list(AgentHost *p_host) {
 					}
 				});
 	}
-	if (history_clear_done != nullptr) {
-		history_clear_done->set_disabled(finished_count == 0);
-		history_clear_done->set_tooltip_text(finished_count == 0
+	if (history_ui.clear_done != nullptr) {
+		history_ui.clear_done->set_disabled(finished_count == 0);
+		history_ui.clear_done->set_tooltip_text(finished_count == 0
 				? TTR("No finished chats to clear")
-				: vformat(TTR("Delete %d chats that are not running or current; confirmation required"), finished_count));
+				: TTR("Delete {v} chats that are not running or current; confirmation required").format(Dictionary({ { "v", finished_count } })));
 	}
 	if (selected >= 0) {
-		chat_select->select(selected);
+		chat_ui.select->select(selected);
 	}
 }
 
 void AgentDock::_render_roles(AgentHost *p_host) {
-	if (role_select == nullptr || role_status == nullptr) {
+	if (chat_ui.role_select == nullptr || chat_ui.role_status == nullptr) {
 		return;
 	}
 	const Dictionary policy = p_host->team_policy_state();
 	const String active_id = p_host->chat_active_id();
 	const Array active_roles = p_host->chat_team_roles(active_id);
 	const String signature = JSON::stringify(policy) + "|" + active_id + "|" + JSON::stringify(active_roles);
-	if (signature == last_role_signature) {
+	if (signature == render_ui.last_role_signature) {
 		return;
 	}
-	last_role_signature = signature;
-	role_select->clear();
-	if (roles_menu != nullptr) {
-		roles_menu->get_popup()->clear();
+	render_ui.last_role_signature = signature;
+	chat_ui.role_select->clear();
+	if (chat_ui.roles_menu != nullptr) {
+		chat_ui.roles_menu->get_popup()->clear();
 	}
 	const bool loaded = bool(policy.get("loaded", false));
 	const bool valid = bool(policy.get("valid", false));
 	if (!loaded) {
-		role_select->add_item(TTR("No team policy configured"));
-		role_select->set_disabled(true);
-		role_select->set_tooltip_text(TTR("The project root has no .agent/team_policy.json; tools are not restricted by role"));
-		if (roles_menu != nullptr) {
-			roles_menu->set_disabled(true);
-			roles_menu->set_text(TTR("Multi-role"));
+		chat_ui.role_select->add_item(TTR("No team policy configured"));
+		chat_ui.role_select->set_disabled(true);
+		chat_ui.role_select->set_tooltip_text(TTR("The project root has no .agent/team_policy.json; tools are not restricted by role"));
+		if (chat_ui.roles_menu != nullptr) {
+			chat_ui.roles_menu->set_disabled(true);
+			chat_ui.roles_menu->set_text(TTR("Multi-role"));
 		}
-		role_status->set_text(TTR("Unrestricted"));
+		chat_ui.role_status->set_text(TTR("Unrestricted"));
 		return;
 	}
 	if (!valid) {
-		role_select->add_item(TTR("Invalid policy (deny all)"));
-		role_select->set_disabled(true);
-		role_select->set_tooltip_text(_error_message_label(String(policy.get("error", ""))));
-		if (roles_menu != nullptr) {
-			roles_menu->set_disabled(true);
-			roles_menu->set_text(TTR("Multi-role"));
+		chat_ui.role_select->add_item(TTR("Invalid policy (deny all)"));
+		chat_ui.role_select->set_disabled(true);
+		chat_ui.role_select->set_tooltip_text(_error_message_label(String(policy.get("error", ""))));
+		if (chat_ui.roles_menu != nullptr) {
+			chat_ui.roles_menu->set_disabled(true);
+			chat_ui.roles_menu->set_text(TTR("Multi-role"));
 		}
-		role_status->set_text(TTR("Deny All"));
+		chat_ui.role_status->set_text(TTR("Deny All"));
 		return;
 	}
-	role_select->set_disabled(false);
-	if (roles_menu != nullptr) {
-		roles_menu->set_disabled(false);
+	chat_ui.role_select->set_disabled(false);
+	if (chat_ui.roles_menu != nullptr) {
+		chat_ui.roles_menu->set_disabled(false);
 	}
 	const Array roles = policy.get("roles", Array());
 	const String default_role = String(policy.get("default_role", ""));
@@ -370,31 +370,30 @@ void AgentDock::_render_roles(AgentHost *p_host) {
 		const String label = String(role.get("label", _role_label(name)));
 		const bool layered = shared_count > 0 || bundle_count > 0;
 		const String scope = layered
-				? vformat(TTR("Shared %d | domain %d | exclusive %d"), shared_count, bundle_count, exclusive_count)
-				: vformat(TTR("Allow %d / deny %d"), allow_count, deny_count);
-		role_select->add_item(vformat(String::utf8("%s%s · %s"),
+				? TTR("Shared {shared_count} | domain {bundle_count} | exclusive {exclusive_count}").format(Dictionary({ { "shared_count", shared_count }, { "bundle_count", bundle_count }, { "exclusive_count", exclusive_count } }))
+				: TTR("Allow {allow_count} / deny {deny_count}").format(Dictionary({ { "allow_count", allow_count }, { "deny_count", deny_count } }));
+		chat_ui.role_select->add_item(vformat(String::utf8("%s%s · %s"),
 				label, is_default ? TTR(" (default)") : String(), scope));
-		const int index = role_select->get_item_count() - 1;
-		role_select->set_item_metadata(index, name);
+		const int index = chat_ui.role_select->get_item_count() - 1;
+		chat_ui.role_select->set_item_metadata(index, name);
 		const String description = String(role.get("description", ""));
-		role_select->set_item_tooltip(index, description.is_empty()
+		chat_ui.role_select->set_item_tooltip(index, description.is_empty()
 						? (layered
-										? vformat(TTR("%d tools; shared %d, domain %d, exclusive %d; %d deny rules"),
-												  tool_count, shared_count, bundle_count, exclusive_count, deny_count)
-										: vformat(TTR("%d allow rules; %d deny rules; deny wins"), allow_count, deny_count))
+										? TTR("{tool_count} tools; shared {shared_count}, domain {bundle_count}, exclusive {exclusive_count}; {deny_count} deny rules").format(Dictionary({ { "tool_count", tool_count }, { "shared_count", shared_count }, { "bundle_count", bundle_count }, { "exclusive_count", exclusive_count }, { "deny_count", deny_count } }))
+										: TTR("{allow_count} allow rules; {deny_count} deny rules; deny wins").format(Dictionary({ { "allow_count", allow_count }, { "deny_count", deny_count } })))
 						: description);
 		if (!active_roles.is_empty() && name == String(active_roles[0])) {
 			selected_index = index;
 		}
-		if (roles_menu != nullptr) {
-			roles_menu->get_popup()->add_check_item(vformat("%s%s",
+		if (chat_ui.roles_menu != nullptr) {
+			chat_ui.roles_menu->get_popup()->add_check_item(vformat("%s%s",
 					label, is_default ? TTR(" (default)") : String()));
-			const int menu_index = roles_menu->get_popup()->get_item_count() - 1;
-			roles_menu->get_popup()->set_item_metadata(menu_index, name);
-			roles_menu->get_popup()->set_item_tooltip(menu_index, description.is_empty()
+			const int menu_index = chat_ui.roles_menu->get_popup()->get_item_count() - 1;
+			chat_ui.roles_menu->get_popup()->set_item_metadata(menu_index, name);
+			chat_ui.roles_menu->get_popup()->set_item_tooltip(menu_index, description.is_empty()
 							? (layered
-											? vformat(TTR("%d tools; shared %d, domain %d, exclusive %d"), tool_count, shared_count, bundle_count, exclusive_count)
-											: vformat(TTR("Allow %d / deny %d; deny wins"), allow_count, deny_count))
+											? TTR("{tool_count} tools; shared {shared_count}, domain {bundle_count}, exclusive {exclusive_count}").format(Dictionary({ { "tool_count", tool_count }, { "shared_count", shared_count }, { "bundle_count", bundle_count }, { "exclusive_count", exclusive_count } }))
+											: TTR("Allow {allow_count} / deny {deny_count}; deny wins").format(Dictionary({ { "allow_count", allow_count }, { "deny_count", deny_count } })))
 							: description);
 			bool active = false;
 			for (int r = 0; r < active_roles.size(); r++) {
@@ -403,10 +402,10 @@ void AgentDock::_render_roles(AgentHost *p_host) {
 					break;
 				}
 			}
-			roles_menu->get_popup()->set_item_checked(menu_index, active);
+			chat_ui.roles_menu->get_popup()->set_item_checked(menu_index, active);
 		}
 	}
-	role_select->select(selected_index);
+	chat_ui.role_select->select(selected_index);
 	String visible_roles;
 	for (int i = 0; i < active_roles.size(); i++) {
 		if (!visible_roles.is_empty()) {
@@ -415,55 +414,53 @@ void AgentDock::_render_roles(AgentHost *p_host) {
 		visible_roles += _role_label(String(active_roles[i]));
 	}
 	if (active_roles.size() > 1) {
-		role_status->set_text(vformat(TTR("Current %s (%d roles)"), visible_roles, active_roles.size()));
+		chat_ui.role_status->set_text(TTR("Current {visible_roles} ({v1} roles)").format(Dictionary({ { "visible_roles", visible_roles }, { "v1", active_roles.size() } })));
 	} else {
-		role_status->set_text(vformat(TTR("Current %s"), visible_roles));
+		chat_ui.role_status->set_text(TTR("Current {v}").format(Dictionary({ { "v", visible_roles } })));
 	}
-	if (role_select->get_item_count() > 0) {
-		role_select->set_tooltip_text(vformat(TTR("Primary role: %s\nPolicy file: %s\nDefault role: %s\nSwitching the primary role clears additional roles; use the Multi-role menu to add them"),
-				visible_roles, String(policy.get("path", "")), _role_label(default_role)));
+	if (chat_ui.role_select->get_item_count() > 0) {
+		chat_ui.role_select->set_tooltip_text(TTR("Primary role: {visible_roles}\nPolicy file: {v1}\nDefault role: {v2}\nSwitching the primary role clears additional roles; use the Multi-role menu to add them").format(Dictionary({ { "visible_roles", visible_roles }, { "v1", String(policy.get("path", "")) }, { "v2", _role_label(default_role) } })));
 	}
-	if (roles_menu != nullptr) {
+	if (chat_ui.roles_menu != nullptr) {
 		if (active_roles.size() > 1) {
-			roles_menu->set_text(vformat(TTR("Multi-role (%d)"), active_roles.size()));
+			chat_ui.roles_menu->set_text(TTR("Multi-role ({v})").format(Dictionary({ { "v", active_roles.size() } })));
 		} else {
-			roles_menu->set_text(TTR("Multi-role"));
+			chat_ui.roles_menu->set_text(TTR("Multi-role"));
 		}
-		roles_menu->set_tooltip_text(vformat(TTR("Current: %s\nPolicy: %s\nAllow sets are combined; any role can deny"),
-				visible_roles, String(policy.get("path", ""))));
+		chat_ui.roles_menu->set_tooltip_text(TTR("Current: {visible_roles}\nPolicy: {v1}\nAllow sets are combined; any role can deny").format(Dictionary({ { "visible_roles", visible_roles }, { "v1", String(policy.get("path", "")) } })));
 	}
 }
 
 void AgentDock::_select_role(int p_index) {
 	AgentHost *host = AgentHost::get_singleton();
-	if (host == nullptr || role_select == nullptr || p_index < 0) {
+	if (host == nullptr || chat_ui.role_select == nullptr || p_index < 0) {
 		return;
 	}
-	const String role = String(role_select->get_item_metadata(p_index));
+	const String role = String(chat_ui.role_select->get_item_metadata(p_index));
 	if (role.is_empty()) {
 		return;
 	}
 	const Dictionary out = host->llm_set_role(host->chat_active_id(), role);
 	if (!bool(out.get("ok", false))) {
-		if (role_status != nullptr) {
-			role_status->set_text(vformat(TTR("Switch failed: %s"), _error_message_label(String(out.get("message", "")))));
+		if (chat_ui.role_status != nullptr) {
+			chat_ui.role_status->set_text(TTR("Switch failed: {v}").format(Dictionary({ { "v", _error_message_label(String(out.get("message", ""))) } })));
 		}
-		last_role_signature = String();
+		render_ui.last_role_signature = String();
 		return;
 	}
-	last_role_signature = String();
+	render_ui.last_role_signature = String();
 	_render_roles(host);
-	if (chat_status != nullptr) {
-		chat_status->set_text(vformat(TTR("Chat primary role switched to %s; additional roles cleared."), role));
+	if (chat_ui.status != nullptr) {
+		chat_ui.status->set_text(TTR("Chat primary role switched to {v}; additional roles cleared.").format(Dictionary({ { "v", role } })));
 	}
 }
 
 void AgentDock::_toggle_role(int p_index) {
 	AgentHost *host = AgentHost::get_singleton();
-	if (host == nullptr || roles_menu == nullptr || p_index < 0) {
+	if (host == nullptr || chat_ui.roles_menu == nullptr || p_index < 0) {
 		return;
 	}
-	const String role = String(roles_menu->get_popup()->get_item_metadata(p_index));
+	const String role = String(chat_ui.roles_menu->get_popup()->get_item_metadata(p_index));
 	if (role.is_empty()) {
 		return;
 	}
@@ -482,25 +479,25 @@ void AgentDock::_toggle_role(int p_index) {
 		next.push_back(role);
 	}
 	if (next.is_empty()) {
-		last_role_signature = String();
+		render_ui.last_role_signature = String();
 		_render_roles(host);
-		if (role_status != nullptr) {
-			role_status->set_text(TTR("Keep at least one role"));
+		if (chat_ui.role_status != nullptr) {
+			chat_ui.role_status->set_text(TTR("Keep at least one role"));
 		}
 		return;
 	}
 	const Dictionary out = host->llm_set_roles(chat_id, next);
 	if (!bool(out.get("ok", false))) {
-		last_role_signature = String();
+		render_ui.last_role_signature = String();
 		_render_roles(host);
-		if (role_status != nullptr) {
-			role_status->set_text(vformat(TTR("Switch failed: %s"), _error_message_label(String(out.get("message", "")))));
+		if (chat_ui.role_status != nullptr) {
+			chat_ui.role_status->set_text(TTR("Switch failed: {v}").format(Dictionary({ { "v", _error_message_label(String(out.get("message", ""))) } })));
 		}
 		return;
 	}
-	last_role_signature = String();
+	render_ui.last_role_signature = String();
 	_render_roles(host);
-	if (chat_status != nullptr) {
+	if (chat_ui.status != nullptr) {
 		String joined;
 		for (int i = 0; i < next.size(); i++) {
 			if (!joined.is_empty()) {
@@ -508,45 +505,45 @@ void AgentDock::_toggle_role(int p_index) {
 			}
 			joined += _role_label(String(next[i]));
 		}
-		chat_status->set_text(vformat(TTR("Chat roles set to %s; the next tool surface uses the combined set, with deny taking priority."), joined));
+		chat_ui.status->set_text(TTR("Chat roles set to {joined}; the next tool surface uses the combined set, with deny taking priority.").format(Dictionary({ { "joined", joined } })));
 	}
 }
 
 void AgentDock::_toggle_chat_raw() {
-	chat_raw_visible = !chat_raw_visible;
-	if (chat_view != nullptr) {
-		chat_view->set_visible(chat_raw_visible);
+	chat_ui.raw_visible = !chat_ui.raw_visible;
+	if (chat_ui.view != nullptr) {
+		chat_ui.view->set_visible(chat_ui.raw_visible);
 	}
-	if (chat_cards != nullptr) {
-		chat_cards->set_visible(!chat_raw_visible);
+	if (chat_ui.cards != nullptr) {
+		chat_ui.cards->set_visible(!chat_ui.raw_visible);
 	}
-	if (chat_cards_margin != nullptr) {
-		chat_cards_margin->set_visible(!chat_raw_visible && chat_cards->get_child_count() > 0);
+	if (chat_ui.cards_margin != nullptr) {
+		chat_ui.cards_margin->set_visible(!chat_ui.raw_visible && chat_ui.cards->get_child_count() > 0);
 	}
-	if (chat_raw_toggle != nullptr) {
-		chat_raw_toggle->set_text(chat_raw_visible ? TTR("Cards") : TTR("Raw"));
+	if (chat_ui.raw_toggle != nullptr) {
+		chat_ui.raw_toggle->set_text(chat_ui.raw_visible ? TTR("Cards") : TTR("Raw"));
 	}
 }
 
 void AgentDock::_close_card_details() {
-	if (card_dialog != nullptr) {
-		card_dialog->hide();
+	if (flow_ui.card_dialog != nullptr) {
+		flow_ui.card_dialog->hide();
 	}
 }
 
 void AgentDock::_show_artifact_preview(const String &p_path) {
-	if (artifact_preview == nullptr || artifact_preview_image == nullptr) {
+	if (artifact_ui.preview == nullptr || artifact_ui.preview_image == nullptr) {
 		return;
 	}
 	const Ref<Texture2D> texture = _load_preview_texture_cached(p_path);
 	if (texture.is_null()) {
-		if (chat_status != nullptr) {
-			chat_status->set_text(vformat(TTR("Cannot preview %s"), p_path));
+		if (chat_ui.status != nullptr) {
+			chat_ui.status->set_text(TTR("Cannot preview {path}").format(Dictionary({ { "path", p_path } })));
 		}
 		return;
 	}
-	artifact_preview_current_path = p_path;
-	_apply_artifact_badge(artifact_preview_kind, p_path);
+	artifact_ui.preview_current_path = p_path;
+	_apply_artifact_badge(artifact_ui.preview_kind, p_path);
 	const String extension = p_path.get_extension().to_upper();
 	const int64_t size = int64_t(FileAccess::get_size(p_path));
 	String meta = size > 0 ? String::humanize_size(uint64_t(size)) : String();
@@ -562,65 +559,65 @@ void AgentDock::_show_artifact_preview(const String &p_path) {
 		}
 		meta += extension;
 	}
-	artifact_preview_title->set_text(p_path.get_file());
-	artifact_preview_meta->set_text(meta);
-	artifact_preview_path->set_text(p_path);
-	artifact_preview->set_tooltip_text(p_path);
-	artifact_preview_image->set_texture(texture);
-	artifact_preview->set_visible(true);
-	if (artifact_receipt_card != nullptr) {
+	artifact_ui.preview_title->set_text(p_path.get_file());
+	artifact_ui.preview_meta->set_text(meta);
+	artifact_ui.preview_path->set_text(p_path);
+	artifact_ui.preview->set_tooltip_text(p_path);
+	artifact_ui.preview_image->set_texture(texture);
+	artifact_ui.preview->set_visible(true);
+	if (artifact_ui.receipt_card != nullptr) {
 		// The receipt repeats what the preview already shows; hiding it frees
 		// transcript space while the image is open.
-		artifact_receipt_card->set_visible(false);
+		artifact_ui.receipt_card->set_visible(false);
 	}
-	if (chat_split != nullptr) {
+	if (chat_ui.split != nullptr) {
 		// Bias the split toward the transcript. The preview gets a stable
 		// inspector-sized pane while the conversation keeps the majority.
-		chat_split->call_deferred("set_split_offset", 0);
+		chat_ui.split->call_deferred("set_split_offset", 0);
 	}
 }
 
 void AgentDock::_hide_artifact_preview() {
-	if (artifact_preview != nullptr) {
-		artifact_preview->set_visible(false);
+	if (artifact_ui.preview != nullptr) {
+		artifact_ui.preview->set_visible(false);
 	}
-	if (artifact_receipt_card != nullptr) {
-		artifact_receipt_card->set_visible(true);
+	if (artifact_ui.receipt_card != nullptr) {
+		artifact_ui.receipt_card->set_visible(true);
 	}
-	if (artifact_preview_expanded) {
-		artifact_preview_expanded = false;
-		if (chat_body_scroll != nullptr) {
-			chat_body_scroll->set_visible(true);
+	if (artifact_ui.preview_expanded) {
+		artifact_ui.preview_expanded = false;
+		if (chat_ui.body_scroll != nullptr) {
+			chat_ui.body_scroll->set_visible(true);
 		}
-		if (artifact_preview_expand != nullptr) {
-			artifact_preview_expand->set_text(TTR("Expand"));
+		if (artifact_ui.preview_expand != nullptr) {
+			artifact_ui.preview_expand->set_text(TTR("Expand"));
 		}
 	}
-	chat_follow_bottom = true;
+	chat_ui.follow_bottom = true;
 }
 
 void AgentDock::_toggle_artifact_expanded() {
-	if (artifact_preview == nullptr || artifact_preview_expand == nullptr) {
+	if (artifact_ui.preview == nullptr || artifact_ui.preview_expand == nullptr) {
 		return;
 	}
-	artifact_preview_expanded = !artifact_preview_expanded;
-	if (chat_body_scroll != nullptr) {
-		chat_body_scroll->set_visible(!artifact_preview_expanded);
+	artifact_ui.preview_expanded = !artifact_ui.preview_expanded;
+	if (chat_ui.body_scroll != nullptr) {
+		chat_ui.body_scroll->set_visible(!artifact_ui.preview_expanded);
 	}
-	artifact_preview_expand->set_text(artifact_preview_expanded ? TTR("Back to Chat") : "Expand");
-	if (chat_split != nullptr) {
-		chat_split->call_deferred("set_split_offset", 0);
+	artifact_ui.preview_expand->set_text(artifact_ui.preview_expanded ? TTR("Back to Chat") : "Expand");
+	if (chat_ui.split != nullptr) {
+		chat_ui.split->call_deferred("set_split_offset", 0);
 	}
 }
 
 void AgentDock::_reveal_current_artifact() {
-	if (!artifact_preview_current_path.is_empty()) {
-		_reveal_artifact(artifact_preview_current_path);
+	if (!artifact_ui.preview_current_path.is_empty()) {
+		_reveal_artifact(artifact_ui.preview_current_path);
 	}
 }
 
 void AgentDock::_open_card_details(Dictionary p_card) {
-	if (card_dialog == nullptr || card_detail == nullptr) {
+	if (flow_ui.card_dialog == nullptr || flow_ui.card_detail == nullptr) {
 		return;
 	}
 	const String kind = String(p_card.get("kind", "message"));
@@ -632,12 +629,12 @@ void AgentDock::_open_card_details(Dictionary p_card) {
 	const Dictionary args = p_card.get("args", Dictionary());
 
 	String text = card_title + "\n";
-	text += vformat(TTR("Type: %s    Status: %s\n"), _card_kind_label(kind), _status_label(status));
+	text += TTR("Type: {v}    Status: {v1}\n").format(Dictionary({ { "v", _card_kind_label(kind) }, { "v1", _status_label(status) } }));
 	if (!tool.is_empty()) {
-		text += vformat(TTR("Tool: %s\n"), tool);
+		text += TTR("Tool: {tool}\n").format(Dictionary({ { "tool", tool } }));
 	}
 	if (!call_id.is_empty()) {
-		text += vformat(TTR("Call: %s\n"), call_id);
+		text += TTR("Call: {call_id}\n").format(Dictionary({ { "call_id", call_id } }));
 	}
 	if (!args.is_empty()) {
 		text += TTR("\nArguments\n") + JSON::stringify(args, "  ") + "\n";
@@ -649,7 +646,7 @@ void AgentDock::_open_card_details(Dictionary p_card) {
 	if (!result_text.is_empty() && result_text != content) {
 		text += TTR("\nResult\n") + result_text + "\n";
 	}
-	card_detail->set_text(text);
+	flow_ui.card_detail->set_text(text);
 	const String image_path = String(p_card.get("image_path", ""));
 	if (!image_path.is_empty()) {
 		const Ref<Texture2D> texture = _load_preview_texture_cached(image_path);
@@ -659,21 +656,21 @@ void AgentDock::_open_card_details(Dictionary p_card) {
 			const int max_width = 480;
 			const int draw_width = MIN(width, max_width);
 			const int draw_height = width > 0 ? MAX(1, height * draw_width / width) : height;
-			card_detail->add_newline();
-			card_detail->add_image(texture, draw_width, draw_height);
-			card_detail->add_newline();
+			flow_ui.card_detail->add_newline();
+			flow_ui.card_detail->add_image(texture, draw_width, draw_height);
+			flow_ui.card_detail->add_newline();
 		}
 	}
-	card_detail_title->set_text(kind == "artifact" && !image_path.is_empty()
-			? vformat(TTR("Artifact Preview: %s"), _shorten(card_title, 40))
+	flow_ui.card_detail_title->set_text(kind == "artifact" && !image_path.is_empty()
+			? TTR("Artifact Preview: {v}").format(Dictionary({ { "v", _shorten(card_title, 40) } }))
 			: TTR("Card Details | ") + _shorten(card_title, 40));
 	const bool can_edit_args = kind == "tool" && bool(p_card.get("retryable", false)) && !call_id.is_empty();
-	if (card_retry_edit != nullptr) {
-		card_retry_edit->set_visible(can_edit_args);
+	if (flow_ui.card_retry_edit != nullptr) {
+		flow_ui.card_retry_edit->set_visible(can_edit_args);
 	}
-	card_retry_payload = can_edit_args ? p_card : Dictionary();
-	card_dialog->set_visible(true);
-	card_dialog->move_to_front();
+	flow_ui.card_retry_payload = can_edit_args ? p_card : Dictionary();
+	flow_ui.card_dialog->set_visible(true);
+	flow_ui.card_dialog->move_to_front();
 }
 
 void AgentDock::_apply_scroll(RichTextLabel *p_view, int p_line, const String &p_meta_key, const String &p_meta_value) {
@@ -690,26 +687,26 @@ void AgentDock::_retry_last_turn() {
 		return;
 	}
 	const Dictionary out = host->llm_retry_chat(host->chat_active_id());
-	if (!bool(out.get("ok", false)) && chat_status != nullptr) {
-		chat_status->set_text(vformat(String::utf8("Retry failed: %s"),
+	if (!bool(out.get("ok", false)) && chat_ui.status != nullptr) {
+		chat_ui.status->set_text(vformat(String::utf8("Retry failed: %s"),
 				_error_message_label(String(out.get("message", "")))));
 	}
 }
 
 void AgentDock::_jump_to_latest() {
-	if (chat_body_scroll == nullptr) {
+	if (chat_ui.body_scroll == nullptr) {
 		return;
 	}
-	VScrollBar *bar = chat_body_scroll->get_v_scroll_bar();
+	VScrollBar *bar = chat_ui.body_scroll->get_v_scroll_bar();
 	if (bar == nullptr) {
 		return;
 	}
-	chat_scroll_guard = true;
+	chat_ui.scroll_guard = true;
 	bar->set_value(MAX(0.0, bar->get_max() - bar->get_page()));
-	chat_follow_bottom = true;
-	chat_scroll_guard = false;
-	if (chat_jump_row != nullptr) {
-		chat_jump_row->set_visible(false);
+	chat_ui.follow_bottom = true;
+	chat_ui.scroll_guard = false;
+	if (chat_ui.jump_row != nullptr) {
+		chat_ui.jump_row->set_visible(false);
 	}
 }
 
@@ -861,7 +858,7 @@ void AgentDock::_render_markdown(RichTextLabel *p_label, const String &p_text, c
 		}
 		const Array header = block.get("header", Array());
 		const Array rows = block.get("rows", Array());
-		const int available = chat_body_scroll != nullptr ? int(chat_body_scroll->get_size().x) : 520;
+		const int available = chat_ui.body_scroll != nullptr ? int(chat_ui.body_scroll->get_size().x) : 520;
 		if (cols >= 3 && available < 460) {
 			// A three-column CJK table can not keep its columns apart in a narrow
 			// dock; stacking each row as a labelled mini-card stays readable.
@@ -936,8 +933,8 @@ String AgentDock::_markdown_inline_to_bbcode(const String &p_line, const Array &
 				const String token = close > i ? line.substr(i + 1, close - i - 1) : String();
 				const int target = _mention_target(token, p_mentions);
 				if (target >= 0) {
-					const int index = chat_mention_targets.size();
-					chat_mention_targets.push_back(String(p_mentions[target]));
+					const int index = chat_ui.mention_targets.size();
+					chat_ui.mention_targets.push_back(String(p_mentions[target]));
 					formatted += "[url=" + itos(index) + "]";
 					mention = true;
 					code = true;
@@ -1002,10 +999,10 @@ int AgentDock::_mention_target(const String &p_token, const Array &p_paths) cons
 
 void AgentDock::_on_chat_mention_clicked(const Variant &p_meta) {
 	const int index = int(p_meta);
-	if (index < 0 || index >= chat_mention_targets.size()) {
+	if (index < 0 || index >= chat_ui.mention_targets.size()) {
 		return;
 	}
-	_open_artifact(chat_mention_targets[index]);
+	_open_artifact(chat_ui.mention_targets[index]);
 }
 
 void AgentDock::_on_team_activity_input(const Ref<InputEvent> &p_event, const String &p_key) {
@@ -1016,10 +1013,24 @@ void AgentDock::_on_team_activity_input(const Ref<InputEvent> &p_event, const St
 	}
 }
 
+void AgentDock::_on_tool_row_pressed(const String &p_key, const Dictionary &p_card) {
+	const String call_id = String(p_card.get("call_id", ""));
+	// The grouped tool row keeps the historical CardDetails* name, so it also
+	// stands in for the per-card details button: remember the failed call so the
+	// "Edit Arguments and Retry" button in the card panel can act on it.
+	if (bool(p_card.get("retryable", false)) && !call_id.is_empty()) {
+		flow_ui.card_retry_payload = p_card;
+		if (flow_ui.card_retry_edit != nullptr) {
+			flow_ui.card_retry_edit->set_visible(true);
+		}
+	}
+	_toggle_card_expanded(p_key);
+}
+
 void AgentDock::_toggle_card_expanded(const String &p_key) {
-	const bool was_open = expanded_cards.has(p_key) && bool(expanded_cards[p_key]);
-	expanded_cards[p_key] = !was_open;
-	last_cards_signature = String();
+	const bool was_open = chat_ui.expanded_cards.has(p_key) && bool(chat_ui.expanded_cards[p_key]);
+	chat_ui.expanded_cards[p_key] = !was_open;
+	render_ui.last_cards_signature = String();
 	AgentHost *host = AgentHost::get_singleton();
 	if (host != nullptr) {
 		_render_chat(host);
@@ -1042,63 +1053,63 @@ void AgentDock::_toggle_think_row(const String &p_key, Label *p_body, Label *p_p
 		}
 		p_toggle->set_text(text);
 	}
-	expanded_cards[p_key] = open;
+	chat_ui.expanded_cards[p_key] = open;
 }
 
 void AgentDock::_on_chat_scroll_value_changed(double p_value) {
-	if (chat_scroll_guard || chat_body_scroll == nullptr) {
+	if (chat_ui.scroll_guard || chat_ui.body_scroll == nullptr) {
 		return;
 	}
-	VScrollBar *bar = chat_body_scroll->get_v_scroll_bar();
+	VScrollBar *bar = chat_ui.body_scroll->get_v_scroll_bar();
 	if (bar == nullptr) {
 		return;
 	}
 	const double max_scroll = bar->get_max() - bar->get_page();
-	chat_follow_bottom = max_scroll <= 0.0 || p_value >= max_scroll - 4.0;
-	if (chat_jump_row != nullptr) {
-		chat_jump_row->set_visible(!chat_follow_bottom && max_scroll > 0.0);
+	chat_ui.follow_bottom = max_scroll <= 0.0 || p_value >= max_scroll - 4.0;
+	if (chat_ui.jump_row != nullptr) {
+		chat_ui.jump_row->set_visible(!chat_ui.follow_bottom && max_scroll > 0.0);
 	}
 }
 
 void AgentDock::_on_chat_scroll_changed() {
-	if (chat_body_scroll == nullptr) {
+	if (chat_ui.body_scroll == nullptr) {
 		return;
 	}
-	VScrollBar *bar = chat_body_scroll->get_v_scroll_bar();
+	VScrollBar *bar = chat_ui.body_scroll->get_v_scroll_bar();
 	if (bar == nullptr) {
 		return;
 	}
 	const int max_value = int(bar->get_max());
 	const int page = int(bar->get_page());
-	if (max_value == chat_scroll_last_max && page == chat_scroll_last_page) {
+	if (max_value == chat_ui.scroll_last_max && page == chat_ui.scroll_last_page) {
 		return;
 	}
-	chat_scroll_last_max = max_value;
-	chat_scroll_last_page = page;
-	if (chat_follow_bottom) {
+	chat_ui.scroll_last_max = max_value;
+	chat_ui.scroll_last_page = page;
+	if (chat_ui.follow_bottom) {
 		_snap_chat_to_bottom();
 	}
 }
 
 void AgentDock::_snap_chat_to_bottom() {
-	if (chat_body_scroll == nullptr) {
+	if (chat_ui.body_scroll == nullptr) {
 		return;
 	}
-	VScrollBar *bar = chat_body_scroll->get_v_scroll_bar();
+	VScrollBar *bar = chat_ui.body_scroll->get_v_scroll_bar();
 	if (bar == nullptr) {
 		return;
 	}
 	const int target = MAX(0, int(bar->get_max() - bar->get_page()));
-	chat_scroll_guard = true;
-	chat_body_scroll->set_v_scroll(target);
-	chat_scroll_guard = false;
+	chat_ui.scroll_guard = true;
+	chat_ui.body_scroll->set_v_scroll(target);
+	chat_ui.scroll_guard = false;
 }
 
 void AgentDock::_scroll_chat_to_bottom(bool p_force) {
-	if (chat_body_scroll == nullptr) {
+	if (chat_ui.body_scroll == nullptr) {
 		return;
 	}
-	if (!p_force && !chat_follow_bottom) {
+	if (!p_force && !chat_ui.follow_bottom) {
 		// The user scrolled up to read history; a rebuild must not yank the
 		// transcript back to the tail. Only a new turn, an explicit jump or
 		// returning from the artifact preview re-enables following.
@@ -1106,11 +1117,11 @@ void AgentDock::_scroll_chat_to_bottom(bool p_force) {
 	}
 	// Keep following layout changes until the new receipt/approval rows are
 	// sized. If the user scrolls up, value_changed turns following off.
-	chat_follow_bottom = true;
-	chat_scroll_last_max = -1;
-	chat_scroll_last_page = -1;
+	chat_ui.follow_bottom = true;
+	chat_ui.scroll_last_max = -1;
+	chat_ui.scroll_last_page = -1;
 	_snap_chat_to_bottom();
-	chat_body_scroll->set_deferred("scroll_vertical", 1000000);
+	chat_ui.body_scroll->set_deferred("scroll_vertical", 1000000);
 }
 
 } // namespace agent

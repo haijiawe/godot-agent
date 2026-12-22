@@ -17,6 +17,7 @@
 
 #include <chrono>
 #include <cmath>
+#include <cstdio>
 #include <cstring>
 #include <thread>
 #include <vector>
@@ -1039,7 +1040,14 @@ void ExternalServer::_io_main() {
 		}
 
 		std::unique_lock<std::mutex> lock(queue_mutex);
-		response_cv.wait_for(lock, std::chrono::milliseconds(1),
+		// A6: the socket layer is serviced in-process from this thread, so it can
+		// never sleep longer than the poll granularity while a client is around.
+		// With no client (and no rejected peer draining) there is nothing to
+		// read, write or fast-path: wait on the condition variable instead of
+		// spinning at 1 ms, which cuts idle wakeups by ~20x. A new response or a
+		// stop request wakes it immediately.
+		const int wait_ms = (clients.empty() && rejected_peers.empty()) ? 20 : 1;
+		response_cv.wait_for(lock, std::chrono::milliseconds(wait_ms),
 				[this]() { return stop_requested || !responses.empty(); });
 	}
 
@@ -1398,6 +1406,8 @@ void ExternalServer::_handle_initialize(const Variant &p_id, const Dictionary &p
 	const String connection_session = _ensure_connection_session(current_connection_id);
 	Dictionary result;
 	result["protocolVersion"] = p_params.has("protocolVersion") ? String(p_params["protocolVersion"]) : String("2025-06-18");
+	result["protocol_version"] = PROTOCOL_VERSION;
+	result["state_schema"] = STATE_SCHEMA;
 	Dictionary info;
 	info["name"] = "godot-agent-v2";
 	info["version"] = "2.1.0";
@@ -1883,9 +1893,17 @@ void ExternalServer::_handle(const Dictionary &p_request) {
 		_send_error(id, -32001, "initialize with params.token first");
 		return;
 	}
-	if (method == "notifications/initialized" || method == "ping") {
+	if (method == "notifications/initialized") {
+		return;
+	}
+	if (method == "ping") {
 		if (id.get_type() != Variant::NIL) {
-			_send_result(id, Dictionary());
+			// Liveness probe doubles as protocol negotiation (B4): clients learn
+			// the wire version and the state schema before issuing any call.
+			Dictionary pong;
+			pong["protocol_version"] = PROTOCOL_VERSION;
+			pong["state_schema"] = STATE_SCHEMA;
+			_send_result(id, pong);
 		}
 		return;
 	}
@@ -1894,7 +1912,17 @@ void ExternalServer::_handle(const Dictionary &p_request) {
 		return;
 	}
 	if (method == "tools/call") {
-		_handle_tools_call(id, p_request.get("params", Dictionary()));
+		// F5: audit trail for every tool call that came in over the local bridge.
+		// Written to stderr rather than print_line(): the editor's in-memory log ring
+		// (logs.query / logs.clear) must contain only what the session itself logged,
+		// otherwise every bridge call would re-populate a cleared log (g32).
+		const Dictionary call_params = p_request.get("params", Dictionary());
+		const String *client = connection_clients.getptr(current_connection_id);
+		const CharString audit_client = (client != nullptr ? *client : String("anonymous")).utf8();
+		const CharString audit_tool = String(call_params.get("name", "")).utf8();
+		fprintf(stderr, "AGENT_EXTERNAL_CALL client=%s tool=%s\n", audit_client.get_data(), audit_tool.get_data());
+		fflush(stderr);
+		_handle_tools_call(id, call_params);
 		return;
 	}
 	if (method == "tools/batch") {

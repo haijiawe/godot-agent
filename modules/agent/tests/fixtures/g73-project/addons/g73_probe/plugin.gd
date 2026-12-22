@@ -341,7 +341,7 @@ func _phase_one(host) -> void:
 					await get_tree().process_frame
 				_check(String(host.llm_chats().get("active_id", "")) == tray_open_id, "tray_open_switch", host.llm_chats())
 				_check(tray_tabs != null and tray_tabs.visible, "tray_open_tab", tray_tabs != null and tray_tabs.visible)
-				var chat_allow := tray_base.find_child("ChatApprovalAllow", true, false) as Button
+				var chat_allow := tray_base.find_child("ApprovalAllow", true, false) as Button
 				_check(chat_allow != null and chat_allow.is_visible_in_tree(), "tray_open_approval_row")
 				if chat_allow != null and chat_allow.is_visible_in_tree():
 					chat_allow.emit_signal("pressed")

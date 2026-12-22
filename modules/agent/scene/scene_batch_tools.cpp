@@ -2,6 +2,7 @@
 
 #include "agent_host.h"
 #include "core/object_inspect_util.h"
+#include "core/tool_args.h"
 #include "core/io/file_access.h"
 #include "core/io/resource_loader.h"
 #include "core/io/resource_saver.h"
@@ -278,7 +279,15 @@ bool _apply_node_batch(Node *p_root, const String &p_node_path, const Array &p_o
 bool _apply_target_batch(const String &p_kind, Node *p_target, const String &p_node_path, const Array &p_operations,
 		ToolContext *p_ctx, int &r_applied, String &r_error, int &r_failed_index) {
 	if (p_kind == "node") {
-		return _apply_node_batch(p_target, p_node_path, p_operations, p_ctx, r_applied, r_error, r_failed_index);
+		// Node batches address paths from the scene root (node="Marker", op path
+		// "Marker/Added"). p_target may be a descendant, so resolve the instantiated
+		// scene root first; passing p_target directly made every non-root node target
+		// fail with "base node not found" (g96 / g236_gaps).
+		Node *scene_root = p_target;
+		while (scene_root != nullptr && scene_root->get_parent() != nullptr) {
+			scene_root = scene_root->get_parent();
+		}
+		return _apply_node_batch(scene_root != nullptr ? scene_root : p_target, p_node_path, p_operations, p_ctx, r_applied, r_error, r_failed_index);
 	}
 	if (p_kind == "tilemap") {
 		TileMapLayer *layer = Object::cast_to<TileMapLayer>(p_target);
@@ -398,7 +407,8 @@ bool _prepare_scene_batch(const String &p_kind, const String &p_node_path, const
 } // namespace
 
 ToolResult scene_batch_apply(ToolContext &p_ctx) {
-	const String kind = String(p_ctx.args.get("kind", "tilemap")).strip_edges().to_lower();
+	const ArgsView args(p_ctx.args);
+	const String kind = args.str("kind", "tilemap").strip_edges().to_lower();
 	if (kind != "tilemap" && kind != "gridmap" && kind != "node") {
 		Dictionary data;
 		data["param"] = "kind";
@@ -410,7 +420,7 @@ ToolResult scene_batch_apply(ToolContext &p_ctx) {
 		data["supported"] = supported;
 		return ToolResult::failure("invalid_params", "scene.mutate kind must be tilemap, gridmap or node", data);
 	}
-	const String node_path = String(p_ctx.args.get("node", String())).strip_edges();
+	const String node_path = args.str("node").strip_edges();
 	if (node_path.is_empty()) {
 		Dictionary data;
 		data["param"] = "node";
@@ -419,13 +429,13 @@ ToolResult scene_batch_apply(ToolContext &p_ctx) {
 	}
 
 	Array scenes;
-	if (p_ctx.args.get("scenes", Variant()).get_type() != Variant::ARRAY) {
+	if (!args.is_array("scenes")) {
 		Dictionary data;
 		data["param"] = "scenes";
 		data["expected"] = "array of res:// scene paths";
 		return ToolResult::failure("invalid_params", "scenes must be an array", data);
 	}
-	scenes = p_ctx.args["scenes"];
+	scenes = args.array("scenes");
 	if (scenes.is_empty() || scenes.size() > 32) {
 		Dictionary data;
 		data["param"] = "scenes";
@@ -434,13 +444,13 @@ ToolResult scene_batch_apply(ToolContext &p_ctx) {
 		return ToolResult::failure("invalid_params", "scene.mutate needs 1..32 scenes", data);
 	}
 
-	if (p_ctx.args.get("operations", Variant()).get_type() != Variant::ARRAY) {
+	if (!args.is_array("operations")) {
 		Dictionary data;
 		data["param"] = "operations";
 		data["expected"] = "array of {op, cell?, ...} objects";
 		return ToolResult::failure("invalid_params", "operations must be an array", data);
 	}
-	const Array operations = p_ctx.args["operations"];
+	const Array operations = args.array("operations");
 	if (operations.is_empty() || operations.size() > 512) {
 		Dictionary data;
 		data["param"] = "operations";
@@ -511,8 +521,8 @@ ToolResult scene_batch_apply(ToolContext &p_ctx) {
 		}
 	}
 
-	const bool save = bool(p_ctx.args.get("save", true));
-	const bool atomic = bool(p_ctx.args.get("atomic", false));
+	const bool save = args.boolean("save", true);
+	const bool atomic = args.boolean("atomic");
 	if (!p_ctx.dry_run && save && !p_ctx.confirmed) {
 		Dictionary data;
 		data["scene_count"] = scenes.size();

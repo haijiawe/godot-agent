@@ -471,7 +471,7 @@ void _append_readable_arg_lines(const Dictionary &p_args, const String &p_prefix
 			} else if (p_depth < 2) {
 				_append_readable_arg_lines(nested, name, r_lines, p_depth + 1);
 			} else {
-				r_lines.push_back(name + ": " + vformat(TTR("%d fields"), nested.size()));
+				r_lines.push_back(name + ": " + TTR("{v} fields").format(Dictionary({ { "v", nested.size() } })));
 			}
 		} else if (type == Variant::ARRAY) {
 			const Array array = value;
@@ -849,10 +849,7 @@ String _capability_summary(const Dictionary &p_described) {
 	} else {
 		origin = TTR("Source: not catalogued (treated as compatible)");
 	}
-	return vformat(TTR("Model capabilities: tools %s | vision %s | context %s | %s"),
-			tools ? TTR("supported") : TTR("not supported"),
-			vision ? TTR("supported") : TTR("not supported"),
-			_format_context_window(context_window), origin);
+	return TTR("Model capabilities: tools {v} | vision {v1} | context {v2} | {origin}").format(Dictionary({ { "v", tools ? TTR("supported") : TTR("not supported") }, { "v1", vision ? TTR("supported") : TTR("not supported") }, { "v2", _format_context_window(context_window) }, { "origin", origin } }));
 }
 
 Color _role_color(const String &p_role) {
@@ -1052,7 +1049,8 @@ static bool _agent_same_surface(const Color &p_a, const Color &p_b) {
 			Math::abs(p_a.b - p_b.b) < 0.004f;
 }
 
-Ref<StyleBoxFlat> _agent_stylebox(const Color &p_bg, const Color &p_border, int p_radius,
+// Builds a fresh, unshared box with the atmosphere retargeting applied.
+Ref<StyleBoxFlat> _agent_stylebox_build(const Color &p_bg, const Color &p_border, int p_radius,
 		int p_margin, int p_border_width) {
 	Ref<StyleBoxFlat> style;
 	style.instantiate();
@@ -1095,6 +1093,63 @@ Ref<StyleBoxFlat> _agent_stylebox(const Color &p_bg, const Color &p_border, int 
 	style->set_corner_radius_all(p_radius);
 	style->set_content_margin_all(p_margin);
 	return style;
+}
+
+// --- ui_theme cache (S3-D2) -------------------------------------------------
+// Refresh paths ask for the same handful of boxes (card surface, chip, pill,
+// hover wash, ...) on every card of every frame. Before the cache each call
+// allocated and configured a new StyleBoxFlat; now the resolved box is shared
+// for as long as the atmosphere/palette and geometry are unchanged. The key
+// folds the atmosphere token ramp so a theme/palette switch misses by itself;
+// _ui_theme_cache_clear() drops everything eagerly (settings dialog, teardown).
+static HashMap<String, Ref<StyleBoxFlat>> &_stylebox_cache() {
+	static HashMap<String, Ref<StyleBoxFlat>> cache;
+	return cache;
+}
+
+static HashMap<String, Ref<Theme>> &_theme_cache() {
+	static HashMap<String, Ref<Theme>> cache;
+	return cache;
+}
+
+static String _stylebox_atmosphere_fingerprint() {
+	const String atmosphere = EditorAtmosphere::current_style();
+	if (!EditorAtmosphere::has_editor_spec(atmosphere)) {
+		return atmosphere;
+	}
+	const EditorAtmosphere::EditorSpec spec = EditorAtmosphere::get_editor_spec(atmosphere);
+	return atmosphere + "|" + spec.surface_mantle.to_html(true) + "|" + spec.surface_overlay.to_html(true) + "|" +
+			spec.surface_base.to_html(true) + "|" + spec.surface_raised.to_html(true) + "|" + spec.surface_hover.to_html(true) + "|" +
+			spec.border.to_html(true) + "|" + spec.accent.to_html(true) + "|" + itos(EditorAtmosphere::corner_radius(atmosphere));
+}
+
+Ref<StyleBoxFlat> _agent_stylebox(const Color &p_bg, const Color &p_border, int p_radius,
+		int p_margin, int p_border_width) {
+	const String key = _stylebox_atmosphere_fingerprint() + "|" + p_bg.to_html(true) + "|" + p_border.to_html(true) + "|" +
+			itos(p_radius) + "/" + itos(p_margin) + "/" + itos(p_border_width);
+	HashMap<String, Ref<StyleBoxFlat>> &cache = _stylebox_cache();
+	Ref<StyleBoxFlat> *found = cache.getptr(key);
+	if (found != nullptr && found->is_valid()) {
+		return *found;
+	}
+	// Bounded: the key space is small (a few hundred distinct boxes), a palette
+	// or alpha ramp change can mint more, so start clean rather than grow.
+	if (cache.size() >= 4096) {
+		cache.clear();
+	}
+	Ref<StyleBoxFlat> style = _agent_stylebox_build(p_bg, p_border, p_radius, p_margin, p_border_width);
+	cache.insert(key, style);
+	return style;
+}
+
+Ref<StyleBoxFlat> _agent_stylebox_unique(const Color &p_bg, const Color &p_border, int p_radius,
+		int p_margin, int p_border_width) {
+	return _agent_stylebox_build(p_bg, p_border, p_radius, p_margin, p_border_width);
+}
+
+void _ui_theme_cache_clear() {
+	_stylebox_cache().clear();
+	_theme_cache().clear();
 }
 
 // Conversation bubbles are the one surface that stays soft in every atmosphere.
@@ -1381,7 +1436,7 @@ void _fill_effect_pills(HBoxContainer *p_box, const Array &p_effects, const Stri
 PanelContainer *_make_page_header(const String &p_title, const String &p_subtitle, const String &p_key) {
 	PanelContainer *panel = memnew(PanelContainer);
 	panel->set_name("PageHeader_" + p_key);
-	Ref<StyleBoxFlat> style = _agent_stylebox(kAgentPanel, kAgentAccent, 8, 12, 0);
+	Ref<StyleBoxFlat> style = _agent_stylebox_unique(kAgentPanel, kAgentAccent, 8, 12, 0);
 	style->set_border_width(SIDE_LEFT, 3);
 	style->set_content_margin(SIDE_TOP, 10);
 	style->set_content_margin(SIDE_BOTTOM, 10);
@@ -1419,7 +1474,7 @@ PanelContainer *_make_context_chip(const String &p_caption, const String &p_chip
 	chip->set_name(p_chip_name);
 	chip->set_h_size_flags(Control::SIZE_EXPAND_FILL);
 	chip->set_v_size_flags(Control::SIZE_SHRINK_CENTER);
-	Ref<StyleBoxFlat> style = _agent_stylebox(kAgentPanel2, kAgentBorder, kRadiusSm, 5, 1);
+	Ref<StyleBoxFlat> style = _agent_stylebox_unique(kAgentPanel2, kAgentBorder, kRadiusSm, 5, 1);
 	style->set_content_margin(SIDE_TOP, 2);
 	style->set_content_margin(SIDE_BOTTOM, 2);
 	chip->add_theme_style_override("panel", style);
@@ -1461,7 +1516,9 @@ PanelContainer *_make_context_chip(const String &p_caption, const String &p_chip
 	return chip;
 }
 
-Ref<Theme> _make_agent_theme(const String &p_style_id) {
+// Builds the dock theme from scratch. Kept separate from the cached entry point
+// below so the cache wrapper stays a four-line lookup.
+static Ref<Theme> _make_agent_theme_build(const String &p_style_id) {
 	Ref<Theme> theme;
 	theme.instantiate();
 
@@ -1537,13 +1594,13 @@ Ref<Theme> _make_agent_theme(const String &p_style_id) {
 
 	theme->set_stylebox("panel", "PanelContainer", _agent_stylebox(kAgentPanel, kAgentBorder, 12, 10, 1));
 
-	Ref<StyleBoxFlat> tab_panel = _agent_stylebox(kAgentBg, kAgentBorder, 0, 0, 1);
+	Ref<StyleBoxFlat> tab_panel = _agent_stylebox_unique(kAgentBg, kAgentBorder, 0, 0, 1);
 	tab_panel->set_border_width(SIDE_TOP, 0);
 	tab_panel->set_border_width(SIDE_LEFT, 0);
 	tab_panel->set_border_width(SIDE_RIGHT, 0);
 	theme->set_stylebox("panel", "TabContainer", tab_panel);
 
-	Ref<StyleBoxFlat> tab_selected = _agent_stylebox(kAgentPanel2, kAgentBorder, 6, 8, 1);
+	Ref<StyleBoxFlat> tab_selected = _agent_stylebox_unique(kAgentPanel2, kAgentBorder, 6, 8, 1);
 	tab_selected->set_border_width(SIDE_BOTTOM, 2);
 	tab_selected->set_border_color(kAgentAccent);
 	Ref<StyleBoxFlat> tab_unselected = _agent_stylebox(kTransparent, kTransparent, 6, 8, 0);
@@ -1574,7 +1631,7 @@ Ref<Theme> _make_agent_theme(const String &p_style_id) {
 	// Quiet, slim scrollbars that sit back until the pointer is on them.
 	for (int bar = 0; bar < 2; bar++) {
 		const String bar_type = bar == 0 ? "VScrollBar" : "HScrollBar";
-		Ref<StyleBoxFlat> bar_track = _agent_stylebox(kTransparent, kTransparent, kRadiusXs, 0, 0);
+		Ref<StyleBoxFlat> bar_track = _agent_stylebox_unique(kTransparent, kTransparent, kRadiusXs, 0, 0);
 		bar_track->set_content_margin(SIDE_LEFT, 3);
 		bar_track->set_content_margin(SIDE_RIGHT, 3);
 		bar_track->set_content_margin(SIDE_TOP, 3);
@@ -1615,6 +1672,19 @@ Ref<Theme> _make_agent_theme(const String &p_style_id) {
 			theme->set_color("font_selected_color", "TabContainer", kWhite);
 		}
 	}
+	return theme;
+}
+
+Ref<Theme> _make_agent_theme(const String &p_style_id) {
+	const String style_id = p_style_id.is_empty() ? EditorAtmosphere::current_style() : EditorAtmosphere::normalize_style(p_style_id);
+	const String key = style_id + "|" + _stylebox_atmosphere_fingerprint();
+	HashMap<String, Ref<Theme>> &cache = _theme_cache();
+	Ref<Theme> *found = cache.getptr(key);
+	if (found != nullptr && found->is_valid()) {
+		return *found;
+	}
+	Ref<Theme> theme = _make_agent_theme_build(p_style_id);
+	cache.insert(key, theme);
 	return theme;
 }
 
@@ -1699,7 +1769,7 @@ void _reveal_in_filesystem(const String &p_path, Label *p_status) {
 		return;
 	}
 	if (!p_path.begins_with("res://")) {
-		p_status->set_text(vformat(TTR("%s is outside the project resource directory and cannot be revealed in the file system."), p_path));
+		p_status->set_text(TTR("{path} is outside the project resource directory and cannot be revealed in the file system.").format(Dictionary({ { "path", p_path } })));
 		return;
 	}
 	FileSystemDock *dock = EditorInterface::get_singleton()->get_file_system_dock();
@@ -1708,7 +1778,7 @@ void _reveal_in_filesystem(const String &p_path, Label *p_status) {
 		return;
 	}
 	dock->navigate_to_path(p_path);
-	p_status->set_text(vformat(TTR("Revealed %s"), p_path));
+	p_status->set_text(TTR("Revealed {path}").format(Dictionary({ { "path", p_path } })));
 }
 
 String _artifact_kind_label(const String &p_path) {
@@ -1739,8 +1809,8 @@ Dictionary _artifact_card_result(const Array &p_files, int p_staged_count) {
 	out["title"] = TTR("Artifacts from this run");
 	out["files"] = shown_files;
 	out["summary"] = p_staged_count > 0
-			? vformat(TTR("%d files | %d waiting for review"), total_files, p_staged_count)
-			: vformat(TTR("%d files written"), total_files);
+			? TTR("{total_files} files | {staged_count} waiting for review").format(Dictionary({ { "total_files", total_files }, { "staged_count", p_staged_count } }))
+			: TTR("{total_files} files written").format(Dictionary({ { "total_files", total_files } }));
 	return out;
 }
 

@@ -35,6 +35,25 @@ public:
 	static int estimate_message_tokens(const Dictionary &p_message);
 	static int estimate_tool_tokens(const Array &p_tools);
 	static const int IMAGE_TOKENS = 2048;
+
+	// A7: the 3 ASCII chars/token above only approximates a real tokenizer.
+	// Each provider usage.prompt_tokens report calibrates chars-per-token for
+	// ASCII text (the term most providers compress differently); CJK stays at
+	// one token per character. The default 3.0 keeps estimates byte-identical
+	// to the raw heuristic until a report arrives.
+	struct TokenCounts {
+		int ascii_chars = 0;
+		int non_ascii_chars = 0;
+		// Per-message (4), per-tool (8) and image tokens. Fixed costs that do
+		// not scale with chars-per-token.
+		int overhead_tokens = 0;
+	};
+	// Same breakdown estimate_message_tokens/estimate_tool_tokens use, so a
+	// calibration observation compares like with like.
+	static TokenCounts count_request(const Array &p_messages, const Array &p_tools);
+	static double calibrated_chars_per_token();
+	static void observe_prompt_usage(const TokenCounts &p_counts, int p_actual_tokens);
+	static void reset_token_calibration();
 };
 
 } // namespace agent

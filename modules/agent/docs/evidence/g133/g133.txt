@@ -1,7 +1,0 @@
-G126_MOCK mode=resources tool_count=0
-G126_MOCK mode=resources tool_count=1
-G126_MOCK mode=resources tool_count=2
-G126_MOCK mode=resources tool_count=3
-G133_RESOURCES_LOG=C:\Users\MSUser\AppData\Local\Temp\g126-resources-2_r_3owr\g126-resources.log
-G133_RESOURCES=PASS
-G133_RESULT=PASS

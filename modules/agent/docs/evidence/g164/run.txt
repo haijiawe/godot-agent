@@ -1,8 +1,0 @@
-G164_PHASE1_CHECKS=14
-G164_PHASE1_LOG=C:\Users\MSUser\AppData\Local\Temp\g164-team-2anu6x84\project\g164-phase1.log
-G164_PHASE2_CHECKS=20
-G164_PHASE2_LOG=C:\Users\MSUser\AppData\Local\Temp\g164-team-2anu6x84\project\g164-phase2.log
-G164_PHASE3_CHECKS=17
-G164_PHASE3_LOG=C:\Users\MSUser\AppData\Local\Temp\g164-team-2anu6x84\project\g164-phase3.log
-G164_TOTAL_CHECKS=51
-EXIT=0

@@ -377,18 +377,18 @@ if (p_info.type == Variant::OBJECT) {
 					return false;
 				}
 				if (!ResourceLoader::exists(path)) {
-					r_expected = vformat(TTR("%s is not on disk yet (write it with workspace.write, then changes.keep)"), path);
+					r_expected = TTR("{path} is not on disk yet (write it with workspace.write, then changes.keep)").format(Dictionary({ { "path", path } }));
 					return false;
 				}
 				// Fresh load: a script written one step ago must not come back from
 				// the legacy cache with the previous bytes (AGENTS §7.65).
 				const Ref<Resource> loaded = ResourceLoader::load(path, String(), ResourceLoader::CACHE_MODE_IGNORE);
 				if (loaded.is_null()) {
-					r_expected = vformat(TTR("%s could not be loaded"), path);
+					r_expected = TTR("{path} could not be loaded").format(Dictionary({ { "path", path } }));
 					return false;
 				}
 				if (!resource_value::resource_type_matches(loaded.ptr(), p_info)) {
-					r_expected = vformat(TTR("%s is of type %s, but this property expects %s"), path, loaded->get_class(), p_info.hint_string);
+					r_expected = TTR("{path} is of type {v1}, but this property expects {v2}").format(Dictionary({ { "path", path }, { "v1", loaded->get_class() }, { "v2", p_info.hint_string } }));
 					return false;
 				}
 				r_out = Variant(loaded);

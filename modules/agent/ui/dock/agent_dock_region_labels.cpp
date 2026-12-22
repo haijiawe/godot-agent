@@ -25,7 +25,7 @@ using namespace ui_tokens;
 using namespace ui_detail;
 
 void AgentDock::_ensure_region_labels_overlay() {
-	if (region_labels_overlay != nullptr) {
+	if (region_ui.labels_overlay != nullptr) {
 		return;
 	}
 	EditorNode *editor = EditorNode::get_singleton();
@@ -40,7 +40,7 @@ void AgentDock::_ensure_region_labels_overlay() {
 	gui->add_child(overlay);
 	overlay->set_anchors_and_offsets_preset(Control::PRESET_FULL_RECT);
 	overlay->set_visible(false);
-	region_labels_overlay = overlay;
+	region_ui.labels_overlay = overlay;
 
 	const String panel_names[4] = {
 		"RegionLabelEditorLeft",
@@ -70,7 +70,7 @@ void AgentDock::_ensure_region_labels_overlay() {
 		panel->add_theme_style_override("panel",
 				_agent_stylebox(Color(tint.r, tint.g, tint.b, 0.045f), Color(tint.r, tint.g, tint.b, 0.72f), 0, 0, 2));
 		overlay->add_child(panel);
-		region_label_panels.push_back(panel);
+		region_ui.label_panels.push_back(panel);
 
 		Panel *badge_bg = memnew(Panel);
 		badge_bg->set_name(badge_names[i] + "Bg");
@@ -78,7 +78,7 @@ void AgentDock::_ensure_region_labels_overlay() {
 		badge_bg->add_theme_style_override("panel",
 				_agent_stylebox(Color(0.045f, 0.052f, 0.065f, 0.92f), Color(tint.r, tint.g, tint.b, 0.86f), 4, 0, 1));
 		overlay->add_child(badge_bg);
-		region_label_badge_bgs.push_back(badge_bg);
+		region_ui.label_badge_bgs.push_back(badge_bg);
 
 		Label *badge = memnew(Label);
 		badge->set_name(badge_names[i]);
@@ -89,31 +89,31 @@ void AgentDock::_ensure_region_labels_overlay() {
 		badge->set_theme_type_variation(ui_theme_variants::font_size_variation(12));
 		badge->add_theme_color_override("font_color", Color(tint.r, tint.g, tint.b, 0.98f).lerp(kWhite, 0.55f));
 		overlay->add_child(badge);
-		region_label_badges.push_back(badge);
+		region_ui.label_badges.push_back(badge);
 	}
 }
 
 void AgentDock::_set_region_labels_visible(bool p_visible) {
 	if (p_visible) {
 		_ensure_region_labels_overlay();
-		if (region_labels_overlay == nullptr) {
+		if (region_ui.labels_overlay == nullptr) {
 			return;
 		}
 	}
-	region_labels_visible = p_visible;
-	if (region_labels_overlay != nullptr) {
-		region_labels_overlay->set_visible(p_visible);
+	region_ui.labels_visible = p_visible;
+	if (region_ui.labels_overlay != nullptr) {
+		region_ui.labels_overlay->set_visible(p_visible);
 		if (p_visible) {
-			region_labels_refresh_ms = 0;
+			region_ui.labels_refresh_ms = 0;
 			_update_region_labels();
 		}
 	}
-	if (region_labels_toggle != nullptr) {
-		region_labels_toggle->set_pressed_no_signal(p_visible);
-		region_labels_toggle->set_tooltip_text(p_visible ? TTR("Hide region labels") : TTR("Show region labels"));
+	if (region_ui.labels_toggle != nullptr) {
+		region_ui.labels_toggle->set_pressed_no_signal(p_visible);
+		region_ui.labels_toggle->set_tooltip_text(p_visible ? TTR("Hide region labels") : TTR("Show region labels"));
 	}
-	if (header_more != nullptr) {
-		PopupMenu *popup = header_more->get_popup();
+	if (chrome_ui.header_more != nullptr) {
+		PopupMenu *popup = chrome_ui.header_more->get_popup();
 		const int index = popup->get_item_index(11);
 		if (index >= 0) {
 			popup->set_item_checked(index, p_visible);
@@ -122,20 +122,20 @@ void AgentDock::_set_region_labels_visible(bool p_visible) {
 }
 
 void AgentDock::_toggle_region_labels() {
-	_set_region_labels_visible(!region_labels_visible);
+	_set_region_labels_visible(!region_ui.labels_visible);
 }
 
 void AgentDock::_update_region_labels() {
-	if (region_labels_overlay == nullptr || !region_labels_overlay->is_visible()) {
+	if (region_ui.labels_overlay == nullptr || !region_ui.labels_overlay->is_visible()) {
 		return;
 	}
-	Control *parent = Object::cast_to<Control>(region_labels_overlay->get_parent());
+	Control *parent = Object::cast_to<Control>(region_ui.labels_overlay->get_parent());
 	if (parent == nullptr) {
 		return;
 	}
-	region_labels_overlay->set_position(Vector2());
-	region_labels_overlay->set_size(parent->get_size());
-	const Vector2 origin = region_labels_overlay->get_global_position();
+	region_ui.labels_overlay->set_position(Vector2());
+	region_ui.labels_overlay->set_size(parent->get_size());
+	const Vector2 origin = region_ui.labels_overlay->get_global_position();
 
 	Rect2 rects[4];
 	bool has_rect[4] = { false, false, false, false };
@@ -201,10 +201,10 @@ void AgentDock::_update_region_labels() {
 		has_rect[3] = self_rect.size.x > 20.0f && self_rect.size.y > 20.0f;
 	}
 
-	for (int i = 0; i < 4 && i < region_label_panels.size() && i < region_label_badges.size() && i < region_label_badge_bgs.size(); i++) {
-		Control *panel = region_label_panels[i];
-		Control *badge_bg = region_label_badge_bgs[i];
-		Label *badge = region_label_badges[i];
+	for (int i = 0; i < 4 && i < region_ui.label_panels.size() && i < region_ui.label_badges.size() && i < region_ui.label_badge_bgs.size(); i++) {
+		Control *panel = region_ui.label_panels[i];
+		Control *badge_bg = region_ui.label_badge_bgs[i];
+		Label *badge = region_ui.label_badges[i];
 		if (panel == nullptr || badge_bg == nullptr || badge == nullptr) {
 			continue;
 		}

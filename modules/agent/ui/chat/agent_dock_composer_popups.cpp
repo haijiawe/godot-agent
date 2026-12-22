@@ -116,14 +116,14 @@ Array AgentDock::_chat_model_catalog(const Dictionary &p_described) const {
 		}
 		add_model(provider->default_model);
 	}
-	if (provider_model_lists.has(provider_id) && provider_model_lists[provider_id].get_type() == Variant::ARRAY) {
-		const Array saved = provider_model_lists[provider_id];
+	if (provider_ui.model_lists.has(provider_id) && provider_ui.model_lists[provider_id].get_type() == Variant::ARRAY) {
+		const Array saved = provider_ui.model_lists[provider_id];
 		for (int i = 0; i < saved.size(); i++) {
 			add_model(String(saved[i]));
 		}
 	}
-	if (provider_fetched_models.has(provider_id) && provider_fetched_models[provider_id].get_type() == Variant::ARRAY) {
-		const Array fetched = provider_fetched_models[provider_id];
+	if (provider_ui.fetched_models.has(provider_id) && provider_ui.fetched_models[provider_id].get_type() == Variant::ARRAY) {
+		const Array fetched = provider_ui.fetched_models[provider_id];
 		for (int i = 0; i < fetched.size(); i++) {
 			add_model(String(fetched[i]));
 		}
@@ -133,14 +133,14 @@ Array AgentDock::_chat_model_catalog(const Dictionary &p_described) const {
 }
 
 void AgentDock::_populate_chat_model_list(const String &p_filter) {
-	if (chat_model_list == nullptr || chat_model_status == nullptr) {
+	if (chat_ui.model_list == nullptr || chat_ui.model_status == nullptr) {
 		return;
 	}
 	AgentHost *host = AgentHost::get_singleton();
 	if (host == nullptr) {
 		return;
 	}
-	chat_model_list->clear();
+	chat_ui.model_list->clear();
 	const Dictionary described = host->llm_describe();
 	const Dictionary state = host->llm_state_chat(host->chat_active_id());
 	const String current = String(state.get("model", described.get("model", ""))).strip_edges();
@@ -182,9 +182,9 @@ void AgentDock::_populate_chat_model_list(const String &p_filter) {
 				Dictionary meta;
 				meta["provider"] = route;
 				meta["model"] = model;
-				const int index = chat_model_list->add_item(model);
-				chat_model_list->set_item_tooltip(index, vformat("%s | %s", String(group.get("display_name", route)), model));
-				chat_model_list->set_item_metadata(index, meta);
+				const int index = chat_ui.model_list->add_item(model);
+				chat_ui.model_list->set_item_tooltip(index, vformat("%s | %s", String(group.get("display_name", route)), model));
+				chat_ui.model_list->set_item_metadata(index, meta);
 				if (model == current && route == provider) {
 					selected_index = index;
 				}
@@ -205,28 +205,28 @@ void AgentDock::_populate_chat_model_list(const String &p_filter) {
 			Dictionary meta;
 			meta["provider"] = provider;
 			meta["model"] = model;
-			const int index = chat_model_list->add_item(model);
-			chat_model_list->set_item_tooltip(index, model);
-			chat_model_list->set_item_metadata(index, meta);
+			const int index = chat_ui.model_list->add_item(model);
+			chat_ui.model_list->set_item_tooltip(index, model);
+			chat_ui.model_list->set_item_metadata(index, meta);
 			if (model == current) {
 				selected_index = index;
 			}
 		}
 	}
 	if (selected_index >= 0) {
-		chat_model_list->select(selected_index);
-		chat_model_list->ensure_current_is_visible();
+		chat_ui.model_list->select(selected_index);
+		chat_ui.model_list->ensure_current_is_visible();
 	}
-	if (chat_model_list->get_item_count() == 0) {
-		chat_model_status->set_text(filter.is_empty()
+	if (chat_ui.model_list->get_item_count() == 0) {
+		chat_ui.model_status->set_text(filter.is_empty()
 				? TTR("This provider has no model catalog yet; open Manage Models... to fetch or enter one.")
 				: TTR("No matching models."));
 	} else if (filter.is_empty()) {
-		chat_model_status->set_text(group_count > 1
-				? vformat(TTR("%d models across %d providers"), chat_model_list->get_item_count(), group_count)
-				: vformat("%s | %s", _provider_display_label(provider), vformat(TTR("%d models"), chat_model_list->get_item_count())));
+		chat_ui.model_status->set_text(group_count > 1
+				? TTR("{v} models across {group_count} providers").format(Dictionary({ { "v", chat_ui.model_list->get_item_count() }, { "group_count", group_count } }))
+				: vformat("%s | %s", _provider_display_label(provider), TTR("{v} models").format(Dictionary({ { "v", chat_ui.model_list->get_item_count() } }))));
 	} else {
-		chat_model_status->set_text(vformat(TTR("%d matching models"), chat_model_list->get_item_count()));
+		chat_ui.model_status->set_text(TTR("{v} matching models").format(Dictionary({ { "v", chat_ui.model_list->get_item_count() } })));
 	}
 	// G-DSH: the composer menu shows the conversation's own effort first and
 	// only falls back to the saved global default for chats that never picked.
@@ -242,10 +242,10 @@ void AgentDock::_populate_chat_model_list(const String &p_filter) {
 			effort = chat_effort;
 		}
 	}
-	if (chat_reasoning_select != nullptr) {
-		for (int i = 0; i < chat_reasoning_select->get_item_count(); i++) {
-			if (String(chat_reasoning_select->get_item_metadata(i)) == effort) {
-				chat_reasoning_select->select(i);
+	if (chat_ui.reasoning_select != nullptr) {
+		for (int i = 0; i < chat_ui.reasoning_select->get_item_count(); i++) {
+			if (String(chat_ui.reasoning_select->get_item_metadata(i)) == effort) {
+				chat_ui.reasoning_select->select(i);
 				break;
 			}
 		}
@@ -255,12 +255,12 @@ void AgentDock::_populate_chat_model_list(const String &p_filter) {
 }
 
 void AgentDock::_rebuild_chat_model_menu() {
-	if (chat_model_group_list == nullptr || chat_model_list == nullptr) {
+	if (chat_ui.model_group_list == nullptr || chat_ui.model_list == nullptr) {
 		return;
 	}
-	while (chat_model_group_list->get_child_count() > 0) {
-		Node *child = chat_model_group_list->get_child(0);
-		chat_model_group_list->remove_child(child);
+	while (chat_ui.model_group_list->get_child_count() > 0) {
+		Node *child = chat_ui.model_group_list->get_child(0);
+		chat_ui.model_group_list->remove_child(child);
 		child->queue_free();
 	}
 	AgentHost *host = AgentHost::get_singleton();
@@ -282,8 +282,8 @@ void AgentDock::_rebuild_chat_model_menu() {
 	}
 
 	String last_provider = String();
-	for (int i = 0; i < chat_model_list->get_item_count(); i++) {
-		const Variant meta = chat_model_list->get_item_metadata(i);
+	for (int i = 0; i < chat_ui.model_list->get_item_count(); i++) {
+		const Variant meta = chat_ui.model_list->get_item_metadata(i);
 		String item_provider = provider;
 		String model = String(meta);
 		if (meta.get_type() == Variant::DICTIONARY) {
@@ -297,7 +297,7 @@ void AgentDock::_rebuild_chat_model_menu() {
 			group_head->add_theme_constant_override("margin_left", 8);
 			group_head->add_theme_constant_override("margin_right", 8);
 			group_head->add_theme_constant_override("margin_top", 5);
-			chat_model_group_list->add_child(group_head);
+			chat_ui.model_group_list->add_child(group_head);
 
 			Label *group_title = memnew(Label);
 			group_title->set_name("ChatModelGroupTitle" + itos(i));
@@ -316,38 +316,38 @@ void AgentDock::_rebuild_chat_model_menu() {
 				blocked->set_autowrap_mode(TextServer::AUTOWRAP_WORD_SMART);
 				blocked->set_theme_type_variation(ui_theme_variants::font_size_variation(12));
 				blocked->add_theme_color_override("font_color", kWarnAmberLight);
-				chat_model_group_list->add_child(blocked);
+				chat_ui.model_group_list->add_child(blocked);
 			}
 			last_provider = item_provider;
 		}
 		Button *row = _make_agent_menu_model_row(model, model == current && (!last_provider.is_empty() ? last_provider == provider : true));
 		row->set_name("ChatModelMenuItem" + itos(i));
 		row->connect("pressed", callable_mp(this, &AgentDock::_on_chat_model_selected).bind(i));
-		chat_model_group_list->add_child(row);
+		chat_ui.model_group_list->add_child(row);
 	}
-	if (chat_model_list->get_item_count() == 0) {
+	if (chat_ui.model_list->get_item_count() == 0) {
 		Label *empty = memnew(Label);
 		empty->set_text(TTR("No models to show"));
 		empty->set_custom_minimum_size(Size2(0, 48));
 		empty->set_horizontal_alignment(HORIZONTAL_ALIGNMENT_CENTER);
 		empty->set_vertical_alignment(VERTICAL_ALIGNMENT_CENTER);
 		empty->set_theme_type_variation(ui_theme_variants::role_font_variation(true, 13));
-		chat_model_group_list->add_child(empty);
+		chat_ui.model_group_list->add_child(empty);
 	}
 
-	if (chat_model_menu_model_value != nullptr) {
-		chat_model_menu_model_value->set_text(current.is_empty() ? TTR("Select model") : current);
+	if (chat_ui.model_menu_model_value != nullptr) {
+		chat_ui.model_menu_model_value->set_text(current.is_empty() ? TTR("Select model") : current);
 	}
-	if (shift_feed != nullptr) {
+	if (shift_ui.feed != nullptr) {
 		_shift_style_model_popup_rows();
 	}
 }
 
 void AgentDock::_load_model_reasoning_metadata() {
-	if (model_reasoning_catalog_loaded) {
+	if (provider_ui.model_reasoning_catalog_loaded) {
 		return;
 	}
-	model_reasoning_catalog_loaded = true;
+	provider_ui.model_reasoning_catalog_loaded = true;
 	EditorSettings *settings = EditorSettings::get_singleton();
 	if (settings != nullptr && settings->has_setting("agent/llm/model_reasoning")) {
 		const Variant configured = settings->get_setting("agent/llm/model_reasoning");
@@ -357,7 +357,7 @@ void AgentDock::_load_model_reasoning_metadata() {
 				if (entry.value.get_type() != Variant::DICTIONARY) {
 					continue;
 				}
-				model_reasoning_catalog[String(entry.key)] = entry.value;
+				provider_ui.model_reasoning_catalog[String(entry.key)] = entry.value;
 			}
 		}
 	}
@@ -396,13 +396,13 @@ void AgentDock::_load_model_reasoning_metadata() {
 			}
 			const Dictionary model = models[i];
 			const String id = String(model.get("id", "")).strip_edges();
-			if (id.is_empty() || model_reasoning_catalog.has(id)) {
+			if (id.is_empty() || provider_ui.model_reasoning_catalog.has(id)) {
 				continue;
 			}
 			Dictionary entry;
 			entry["efforts"] = model.get("reasoningEfforts", Array());
 			entry["default"] = String(model.get("defaultReasoningEffort", String())).strip_edges();
-			model_reasoning_catalog[id] = entry;
+			provider_ui.model_reasoning_catalog[id] = entry;
 		}
 	}
 	}
@@ -411,17 +411,17 @@ Dictionary AgentDock::_reasoning_metadata_for_model(const String &p_model, const
 	const String model = p_model.strip_edges();
 	const String bare = model.get_slice("/", model.get_slice_count("/") - 1);
 	const String provider = p_provider.strip_edges();
-	if (!provider.is_empty() && model_reasoning_catalog.has(provider + String::utf8("/") + bare)) {
-		return model_reasoning_catalog[provider + String::utf8("/") + bare];
+	if (!provider.is_empty() && provider_ui.model_reasoning_catalog.has(provider + String::utf8("/") + bare)) {
+		return provider_ui.model_reasoning_catalog[provider + String::utf8("/") + bare];
 	}
-	if (model_reasoning_catalog.has(bare)) {
-		return model_reasoning_catalog[bare];
+	if (provider_ui.model_reasoning_catalog.has(bare)) {
+		return provider_ui.model_reasoning_catalog[bare];
 	}
-	if (model_reasoning_catalog.has(model)) {
-		return model_reasoning_catalog[model];
+	if (provider_ui.model_reasoning_catalog.has(model)) {
+		return provider_ui.model_reasoning_catalog[model];
 	}
-	if (model_reasoning_catalog.has(String("*"))) {
-		return model_reasoning_catalog[String("*")];
+	if (provider_ui.model_reasoning_catalog.has(String("*"))) {
+		return provider_ui.model_reasoning_catalog[String("*")];
 	}
 	if (bare.to_lower().contains("mock")) {
 		// Test doubles answer verbatim and have no reasoning channel; dsh also
@@ -441,7 +441,7 @@ Dictionary AgentDock::_reasoning_metadata_for_model(const String &p_model, const
 }
 
 void AgentDock::_sync_chat_reasoning_for_model(const String &p_model, const String &p_effort, const String &p_provider) {
-	if (chat_reasoning_select == nullptr) {
+	if (chat_ui.reasoning_select == nullptr) {
 		return;
 	}
 	_load_model_reasoning_metadata();
@@ -451,13 +451,13 @@ void AgentDock::_sync_chat_reasoning_for_model(const String &p_model, const Stri
 	// row is hidden, exactly like the upstream capability list says.
 	const String provider_default = String(meta.get("default", String())).strip_edges();
 	const String signature = p_provider + String::utf8("|") + p_model + String::utf8("|") + JSON::stringify(efforts) + String::utf8("|") + provider_default;
-	const bool rebuild = signature != chat_reasoning_signature;
+	const bool rebuild = signature != chat_ui.reasoning_signature;
 	const bool has_efforts = efforts.size() > 0;
 	if (rebuild) {
-		chat_reasoning_select->clear();
+		chat_ui.reasoning_select->clear();
 		if (has_efforts && provider_default.is_empty() && !efforts.has("auto")) {
-			chat_reasoning_select->add_item(_reasoning_label("auto"), 0);
-			chat_reasoning_select->set_item_metadata(0, "auto");
+			chat_ui.reasoning_select->add_item(_reasoning_label("auto"), 0);
+			chat_ui.reasoning_select->set_item_metadata(0, "auto");
 		}
 		for (int i = 0; has_efforts && i < efforts.size(); i++) {
 			const String effort = String(efforts[i]).strip_edges();
@@ -465,8 +465,8 @@ void AgentDock::_sync_chat_reasoning_for_model(const String &p_model, const Stri
 				continue;
 			}
 			bool duplicated = false;
-			for (int d = 0; d < chat_reasoning_select->get_item_count(); d++) {
-				if (String(chat_reasoning_select->get_item_metadata(d)) == effort) {
+			for (int d = 0; d < chat_ui.reasoning_select->get_item_count(); d++) {
+				if (String(chat_ui.reasoning_select->get_item_metadata(d)) == effort) {
 					duplicated = true;
 					break;
 				}
@@ -474,17 +474,17 @@ void AgentDock::_sync_chat_reasoning_for_model(const String &p_model, const Stri
 			if (duplicated) {
 				continue;
 			}
-			const int index = chat_reasoning_select->get_item_count();
-			chat_reasoning_select->add_item(_reasoning_label(effort), index);
-			chat_reasoning_select->set_item_metadata(index, effort);
+			const int index = chat_ui.reasoning_select->get_item_count();
+			chat_ui.reasoning_select->add_item(_reasoning_label(effort), index);
+			chat_ui.reasoning_select->set_item_metadata(index, effort);
 		}
-		chat_reasoning_signature = signature;
+		chat_ui.reasoning_signature = signature;
 	}
-	if (chat_model_menu_effort_row != nullptr) {
-		chat_model_menu_effort_row->set_visible(has_efforts);
+	if (chat_ui.model_menu_effort_row != nullptr) {
+		chat_ui.model_menu_effort_row->set_visible(has_efforts);
 	}
 	if (!has_efforts) {
-		chat_reasoning_select->select(-1);
+		chat_ui.reasoning_select->select(-1);
 		return;
 	}
 	EditorSettings *settings = EditorSettings::get_singleton();
@@ -496,8 +496,8 @@ void AgentDock::_sync_chat_reasoning_for_model(const String &p_model, const Stri
 	}
 	int selected = 0;
 	bool matched_stored = false;
-	for (int i = 0; i < chat_reasoning_select->get_item_count(); i++) {
-		if (!stored.is_empty() && String(chat_reasoning_select->get_item_metadata(i)) == stored) {
+	for (int i = 0; i < chat_ui.reasoning_select->get_item_count(); i++) {
+		if (!stored.is_empty() && String(chat_ui.reasoning_select->get_item_metadata(i)) == stored) {
 			selected = i;
 			matched_stored = true;
 			break;
@@ -505,16 +505,16 @@ void AgentDock::_sync_chat_reasoning_for_model(const String &p_model, const Stri
 	}
 	if (!matched_stored) {
 		const String fallback = provider_default.is_empty() ? String("auto") : provider_default;
-		for (int i = 0; i < chat_reasoning_select->get_item_count(); i++) {
-			if (String(chat_reasoning_select->get_item_metadata(i)) == fallback) {
+		for (int i = 0; i < chat_ui.reasoning_select->get_item_count(); i++) {
+			if (String(chat_ui.reasoning_select->get_item_metadata(i)) == fallback) {
 				selected = i;
 				break;
 			}
 		}
 	}
-	chat_reasoning_select->select(selected);
-	if (chat_model_menu_effort_value != nullptr) {
-		chat_model_menu_effort_value->set_text(_reasoning_label(String(chat_reasoning_select->get_item_metadata(selected))));
+	chat_ui.reasoning_select->select(selected);
+	if (chat_ui.model_menu_effort_value != nullptr) {
+		chat_ui.model_menu_effort_value->set_text(_reasoning_label(String(chat_ui.reasoning_select->get_item_metadata(selected))));
 	}
 	if (rebuild) {
 		_rebuild_chat_model_effort_menu();
@@ -522,19 +522,19 @@ void AgentDock::_sync_chat_reasoning_for_model(const String &p_model, const Stri
 }
 
 void AgentDock::_rebuild_chat_model_effort_menu() {
-	if (chat_model_effort_list == nullptr || chat_reasoning_select == nullptr) {
+	if (chat_ui.model_effort_list == nullptr || chat_ui.reasoning_select == nullptr) {
 		return;
 	}
-	while (chat_model_effort_list->get_child_count() > 0) {
-		Node *child = chat_model_effort_list->get_child(0);
-		chat_model_effort_list->remove_child(child);
+	while (chat_ui.model_effort_list->get_child_count() > 0) {
+		Node *child = chat_ui.model_effort_list->get_child(0);
+		chat_ui.model_effort_list->remove_child(child);
 		child->queue_free();
 	}
-	const String current = chat_reasoning_select->get_item_count() > 0
-			? String(chat_reasoning_select->get_item_metadata(MAX(0, chat_reasoning_select->get_selected()))).strip_edges()
+	const String current = chat_ui.reasoning_select->get_item_count() > 0
+			? String(chat_ui.reasoning_select->get_item_metadata(MAX(0, chat_ui.reasoning_select->get_selected()))).strip_edges()
 			: String();
-	for (int i = 0; i < chat_reasoning_select->get_item_count(); i++) {
-		const String effort = String(chat_reasoning_select->get_item_metadata(i)).strip_edges();
+	for (int i = 0; i < chat_ui.reasoning_select->get_item_count(); i++) {
+		const String effort = String(chat_ui.reasoning_select->get_item_metadata(i)).strip_edges();
 		const bool selected = effort == current;
 		Button *row = _make_agent_menu_button(Size2(0, kListRowMinHeight),
 				selected ? kWashA04 : kTransparent,
@@ -562,49 +562,49 @@ void AgentDock::_rebuild_chat_model_effort_menu() {
 		line->add_child(check);
 
 		row->connect("pressed", callable_mp(this, &AgentDock::_on_chat_reasoning_selected).bind(i));
-		chat_model_effort_list->add_child(row);
+		chat_ui.model_effort_list->add_child(row);
 	}
-	if (chat_model_menu_effort_value != nullptr) {
-		chat_model_menu_effort_value->set_text(_reasoning_label(current));
+	if (chat_ui.model_menu_effort_value != nullptr) {
+		chat_ui.model_menu_effort_value->set_text(_reasoning_label(current));
 	}
-	if (shift_feed != nullptr) {
+	if (shift_ui.feed != nullptr) {
 		_shift_style_model_popup_rows();
 	}
 }
 
 void AgentDock::_open_chat_model_popup() {
-	if (chat_model_popup == nullptr || chat_model_button == nullptr) {
+	if (chat_ui.model_popup == nullptr || chat_ui.model_button == nullptr) {
 		return;
 	}
-	if (provider_model_lists.is_empty()) {
-		provider_model_lists = _load_provider_model_lists();
+	if (provider_ui.model_lists.is_empty()) {
+		provider_ui.model_lists = _load_provider_model_lists();
 	}
-	if (chat_model_search != nullptr) {
-		chat_model_search->set_text(String());
+	if (chat_ui.model_search != nullptr) {
+		chat_ui.model_search->set_text(String());
 	}
 	_populate_chat_model_list(String());
 	_set_chat_model_menu_pane(0);
-	chat_model_popup->set_visible(true);
-	chat_model_popup->move_to_front();
+	chat_ui.model_popup->set_visible(true);
+	chat_ui.model_popup->move_to_front();
 	_place_chat_model_popup();
 	callable_mp(this, &AgentDock::_place_chat_model_popup).call_deferred();
 }
 
 void AgentDock::_set_chat_model_menu_pane(int p_pane) {
-	if (chat_model_menu_root == nullptr || chat_model_menu_models == nullptr || chat_model_menu_efforts == nullptr) {
+	if (chat_ui.model_menu_root == nullptr || chat_ui.model_menu_models == nullptr || chat_ui.model_menu_efforts == nullptr) {
 		return;
 	}
-	chat_model_menu_root->set_visible(p_pane == 0);
-	chat_model_menu_models->set_visible(p_pane == 1);
-	chat_model_menu_efforts->set_visible(p_pane == 2);
-	if (p_pane == 1 && chat_model_search != nullptr) {
-		chat_model_search->grab_focus();
+	chat_ui.model_menu_root->set_visible(p_pane == 0);
+	chat_ui.model_menu_models->set_visible(p_pane == 1);
+	chat_ui.model_menu_efforts->set_visible(p_pane == 2);
+	if (p_pane == 1 && chat_ui.model_search != nullptr) {
+		chat_ui.model_search->grab_focus();
 	}
 	callable_mp(this, &AgentDock::_place_chat_model_popup).call_deferred();
 }
 
 void AgentDock::_place_chat_model_popup() {
-	if (chat_model_popup == nullptr || chat_model_button == nullptr) {
+	if (chat_ui.model_popup == nullptr || chat_ui.model_button == nullptr) {
 		return;
 	}
 	const Rect2 viewport_rect = get_viewport_rect();
@@ -613,9 +613,9 @@ void AgentDock::_place_chat_model_popup() {
 	// its content and never taller than the space between the trigger and the
 	// top of the dock, so it cannot cover the composer it belongs to.
 	const int width = 300;
-	const Vector2 button_pos = chat_model_button->get_global_transform().get_origin();
-	const Size2 button_size = chat_model_button->get_size();
-	const Size2 content_min = chat_model_popup->get_combined_minimum_size();
+	const Vector2 button_pos = chat_ui.model_button->get_global_transform().get_origin();
+	const Size2 button_size = chat_ui.model_button->get_size();
+	const Size2 content_min = chat_ui.model_popup->get_combined_minimum_size();
 	int height = MIN(int(content_min.y), MAX(160, int(button_pos.y) - 16));
 	height = MIN(height, MAX(120, int(viewport_rect.size.y) - 24));
 	Vector2 popup_pos(button_pos.x + button_size.x - width, button_pos.y - height - 6);
@@ -630,18 +630,18 @@ void AgentDock::_place_chat_model_popup() {
 	if (popup_pos.y < 8) {
 		popup_pos.y = button_pos.y + button_size.y + 6;
 	}
-	chat_model_popup->set_position(popup_pos);
-	chat_model_popup->set_size(Size2(width, height));
+	chat_ui.model_popup->set_position(popup_pos);
+	chat_ui.model_popup->set_size(Size2(width, height));
 }
 
 void AgentDock::_refresh_chat_plan_chip() {
-	if (chat_plan_chip == nullptr) {
+	if (chat_ui.plan_chip == nullptr) {
 		return;
 	}
 	AgentHost *host = AgentHost::get_singleton();
 	const bool active = host != nullptr && bool(host->llm_plan_state(host->chat_active_id()).get("active", false));
-	chat_plan_chip->set_visible(active);
-	chat_plan_chip->set_text(active ? String::utf8("Plan  ✕") : String("Plan"));
+	chat_ui.plan_chip->set_visible(active);
+	chat_ui.plan_chip->set_text(active ? String::utf8("Plan  ✕") : String("Plan"));
 }
 
 void AgentDock::_on_chat_plan_chip_pressed() {
@@ -650,22 +650,22 @@ void AgentDock::_on_chat_plan_chip_pressed() {
 		return;
 	}
 	const Dictionary out = host->llm_set_chat_plan_mode(host->chat_active_id(), false);
-	if (!bool(out.get("ok", false)) && chat_status != nullptr) {
-		chat_status->set_text(vformat(TTR("Could not exit plan mode: %s"), _error_message_label(String(out.get("message", "")))));
+	if (!bool(out.get("ok", false)) && chat_ui.status != nullptr) {
+		chat_ui.status->set_text(TTR("Could not exit plan mode: {v}").format(Dictionary({ { "v", _error_message_label(String(out.get("message", ""))) } })));
 		return;
 	}
 	_refresh_chat_plan_chip();
-	if (chat_status != nullptr) {
-		chat_status->set_text(TTR("Plan mode off. The next message executes."));
+	if (chat_ui.status != nullptr) {
+		chat_ui.status->set_text(TTR("Plan mode off. The next message executes."));
 	}
 }
 
 void AgentDock::_refresh_chat_jobs(AgentHost *p_host) {
-	if (chat_jobs_button == nullptr || p_host == nullptr) {
+	if (chat_ui.jobs_button == nullptr || p_host == nullptr) {
 		return;
 	}
 	const Array items = p_host->llm_subagents(p_host->chat_active_id());
-	chat_jobs_items.clear();
+	chat_ui.jobs_items.clear();
 	for (int i = 0; i < items.size(); i++) {
 		if (items[i].get_type() != Variant::DICTIONARY) {
 			continue;
@@ -679,9 +679,9 @@ void AgentDock::_refresh_chat_jobs(AgentHost *p_host) {
 		}
 		Dictionary entry = item.duplicate(true);
 		entry["group"] = "running";
-		chat_jobs_items.push_back(entry);
+		chat_ui.jobs_items.push_back(entry);
 	}
-	const int running = chat_jobs_items.size();
+	const int running = chat_ui.jobs_items.size();
 	// dsh ui-schedule reads a durable catalog in the header; the local durable
 	// catalog is the team dispatch queue, so it rides the same panel instead of
 	// inventing a scheduler the editor cannot honour while closed.
@@ -698,58 +698,58 @@ void AgentDock::_refresh_chat_jobs(AgentHost *p_host) {
 		}
 		// The chip reports the real backlog; the popup still lists the first
 		// rows only, otherwise a long queue would grow past the screen.
-		chat_jobs_items.push_back(entry);
+		chat_ui.jobs_items.push_back(entry);
 	}
-	const int queued = chat_jobs_items.size() - running;
-	chat_jobs_button->set_visible(!chat_jobs_items.is_empty());
-	if (!chat_jobs_items.is_empty()) {
+	const int queued = chat_ui.jobs_items.size() - running;
+	chat_ui.jobs_button->set_visible(!chat_ui.jobs_items.is_empty());
+	if (!chat_ui.jobs_items.is_empty()) {
 		if (running > 0 && queued > 0) {
-			chat_jobs_button->set_text(vformat(TTR("%d running, %d queued"), running, queued));
+			chat_ui.jobs_button->set_text(TTR("{running} running, {queued} queued").format(Dictionary({ { "running", running }, { "queued", queued } })));
 		} else if (running > 0) {
-			chat_jobs_button->set_text(vformat(TTR("%d running"), running));
+			chat_ui.jobs_button->set_text(TTR("{running} running").format(Dictionary({ { "running", running } })));
 		} else {
-			chat_jobs_button->set_text(vformat(TTR("%d queued"), queued));
+			chat_ui.jobs_button->set_text(TTR("{queued} queued").format(Dictionary({ { "queued", queued } })));
 		}
-	} else if (chat_jobs_popup != nullptr) {
-		chat_jobs_popup->hide();
+	} else if (chat_ui.jobs_popup != nullptr) {
+		chat_ui.jobs_popup->hide();
 	}
 	_rebuild_chat_jobs_rows();
 }
 
 void AgentDock::_rebuild_chat_jobs_rows() {
-	if (chat_jobs_rows == nullptr) {
+	if (chat_ui.jobs_rows == nullptr) {
 		return;
 	}
 	// Polled once per refresh tick: skip the rebuild when neither the backlog
 	// nor the locale changed.
-	const String rows_sig = JSON::stringify(chat_jobs_items) + "|" + String(TranslationServer::get_singleton()->get_locale());
-	if (String(chat_jobs_rows->get_meta("jobs_rows_sig", String())) == rows_sig &&
-			(chat_jobs_rows->get_child_count() > 0 || chat_jobs_items.is_empty())) {
+	const String rows_sig = JSON::stringify(chat_ui.jobs_items) + "|" + String(TranslationServer::get_singleton()->get_locale());
+	if (String(chat_ui.jobs_rows->get_meta("jobs_rows_sig", String())) == rows_sig &&
+			(chat_ui.jobs_rows->get_child_count() > 0 || chat_ui.jobs_items.is_empty())) {
 		return;
 	}
-	chat_jobs_rows->set_meta("jobs_rows_sig", rows_sig);
-	while (chat_jobs_rows->get_child_count() > 0) {
-		Node *child = chat_jobs_rows->get_child(0);
-		chat_jobs_rows->remove_child(child);
+	chat_ui.jobs_rows->set_meta("jobs_rows_sig", rows_sig);
+	while (chat_ui.jobs_rows->get_child_count() > 0) {
+		Node *child = chat_ui.jobs_rows->get_child(0);
+		chat_ui.jobs_rows->remove_child(child);
 		child->queue_free();
 	}
 	// The chip carries the true backlog; the popup keeps a readable height.
 	const int shown_limit = 12;
-	for (int i = 0; i < MIN(chat_jobs_items.size(), shown_limit); i++) {
-		const Dictionary item = chat_jobs_items[i];
+	for (int i = 0; i < MIN(chat_ui.jobs_items.size(), shown_limit); i++) {
+		const Dictionary item = chat_ui.jobs_items[i];
 		const String group = String(item.get("group", "running"));
-		const String previous_group = i == 0 ? String() : String(Dictionary(chat_jobs_items[i - 1]).get("group", "running"));
+		const String previous_group = i == 0 ? String() : String(Dictionary(chat_ui.jobs_items[i - 1]).get("group", "running"));
 		if (group != previous_group) {
 			Label *divider = memnew(Label);
 			divider->set_name(vformat("ChatJobsGroup%d", i));
 			divider->set_text(group == "queued" ? TTR("Queued") : TTR("Running"));
 			divider->set_theme_type_variation(ui_theme_variants::role_font_variation(true, 12));
-			chat_jobs_rows->add_child(divider);
+			chat_ui.jobs_rows->add_child(divider);
 		}
 		HBoxContainer *line = memnew(HBoxContainer);
 		line->set_name(vformat("ChatJobRow%d", i));
 		line->add_theme_constant_override("separation", 7);
-		chat_jobs_rows->add_child(line);
+		chat_ui.jobs_rows->add_child(line);
 
 		Label *dot = memnew(Label);
 		dot->set_text(String::utf8("●"));
@@ -764,7 +764,7 @@ void AgentDock::_rebuild_chat_jobs_rows() {
 
 		Label *label = memnew(Label);
 		const String child_id = String(item.get("child_id", ""));
-		label->set_text(vformat(TTR("Member %d"), i + 1));
+		label->set_text(TTR("Member {v}").format(Dictionary({ { "v", i + 1 } })));
 		label->set_tooltip_text(child_id);
 		label->set_custom_minimum_size(Size2(72, 0));
 		label->set_theme_type_variation(ui_theme_variants::role_font_variation(false, 13));
@@ -782,7 +782,7 @@ void AgentDock::_rebuild_chat_jobs_rows() {
 			progress->set_text(String(item.get("task", String(item.get("key", "")))).strip_edges().replace("\n", " "));
 			progress->set_tooltip_text(progress->get_text());
 		} else {
-			progress->set_text(vformat(TTR("%d/%d steps"), int(item.get("steps", 0)), int(item.get("max_steps", 0))));
+			progress->set_text(TTR("{v}/{v1} steps").format(Dictionary({ { "v", int(item.get("steps", 0)) }, { "v1", int(item.get("max_steps", 0)) } })));
 		}
 		progress->set_h_size_flags(Control::SIZE_EXPAND_FILL);
 		progress->set_horizontal_alignment(HORIZONTAL_ALIGNMENT_RIGHT);
@@ -790,42 +790,42 @@ void AgentDock::_rebuild_chat_jobs_rows() {
 		progress->set_mouse_filter(Control::MOUSE_FILTER_IGNORE);
 		line->add_child(progress);
 	}
-	if (chat_jobs_items.size() > shown_limit) {
+	if (chat_ui.jobs_items.size() > shown_limit) {
 		Label *more = memnew(Label);
 		more->set_name(kChatJobsMore);
-		more->set_text(vformat(TTR("+%d more"), chat_jobs_items.size() - shown_limit));
+		more->set_text(TTR("+{v} more").format(Dictionary({ { "v", chat_ui.jobs_items.size() - shown_limit } })));
 		more->set_theme_type_variation(ui_theme_variants::role_font_variation(true, 12));
 		more->set_mouse_filter(Control::MOUSE_FILTER_IGNORE);
-		chat_jobs_rows->add_child(more);
+		chat_ui.jobs_rows->add_child(more);
 	}
 }
 
 void AgentDock::_toggle_chat_jobs_popup() {
-	if (chat_jobs_popup == nullptr) {
+	if (chat_ui.jobs_popup == nullptr) {
 		return;
 	}
-	if (chat_jobs_popup->is_visible()) {
-		chat_jobs_popup->hide();
+	if (chat_ui.jobs_popup->is_visible()) {
+		chat_ui.jobs_popup->hide();
 		return;
 	}
 	_rebuild_chat_jobs_rows();
-	chat_jobs_popup->set_visible(true);
-	chat_jobs_popup->move_to_front();
+	chat_ui.jobs_popup->set_visible(true);
+	chat_ui.jobs_popup->move_to_front();
 	_place_chat_jobs_popup();
 	callable_mp(this, &AgentDock::_place_chat_jobs_popup).call_deferred();
 }
 
 void AgentDock::_place_chat_jobs_popup() {
-	if (chat_jobs_popup == nullptr || chat_jobs_button == nullptr) {
+	if (chat_ui.jobs_popup == nullptr || chat_ui.jobs_button == nullptr) {
 		return;
 	}
 	const Rect2 viewport_rect = get_viewport_rect();
-	const int rows = MAX(1, MIN(chat_jobs_items.size(), 12));
+	const int rows = MAX(1, MIN(chat_ui.jobs_items.size(), 12));
 	int width = 300;
 	int height = 30 + rows * 24 + 14;
 	height = MIN(height, MAX(90, int(viewport_rect.size.y) - 24));
-	const Vector2 button_pos = chat_jobs_button->get_global_transform().get_origin();
-	const Size2 button_size = chat_jobs_button->get_size();
+	const Vector2 button_pos = chat_ui.jobs_button->get_global_transform().get_origin();
+	const Size2 button_size = chat_ui.jobs_button->get_size();
 	Vector2 popup_pos(button_pos.x + button_size.x - width, button_pos.y + button_size.y + 6);
 	popup_pos.x = CLAMP(popup_pos.x, 8.0f, MAX(8.0f, viewport_rect.size.x - width - 8));
 	// The chip sits in the composer toolbar at the bottom of the dock, so a panel
@@ -834,8 +834,8 @@ void AgentDock::_place_chat_jobs_popup() {
 	if (popup_pos.y + height > viewport_rect.size.y - 8.0f) {
 		popup_pos.y = MAX(8.0f, button_pos.y - height - 6.0f);
 	}
-	chat_jobs_popup->set_position(popup_pos);
-	chat_jobs_popup->set_size(Size2(width, height));
+	chat_ui.jobs_popup->set_position(popup_pos);
+	chat_ui.jobs_popup->set_size(Size2(width, height));
 }
 
 void AgentDock::_on_chat_model_search_gui_input(const Ref<InputEvent> &p_event) {
@@ -846,19 +846,19 @@ void AgentDock::_on_chat_model_search_gui_input(const Ref<InputEvent> &p_event) 
 }
 
 void AgentDock::_close_chat_model_popup() {
-	if (chat_model_popup != nullptr) {
-		chat_model_popup->hide();
+	if (chat_ui.model_popup != nullptr) {
+		chat_ui.model_popup->hide();
 	}
 }
 
 void AgentDock::_on_chat_input_changed() {
-	if (chat_input == nullptr) {
+	if (chat_ui.input == nullptr) {
 		return;
 	}
 	// dsh inputTriggers work on the token under the caret, not the whole draft:
 	// a leading '/' is a command, a leading '@' is a reference, and the first
 	// whitespace ends either candidate.
-	const String text = chat_input->get_text();
+	const String text = chat_ui.input->get_text();
 	int cut = MAX(text.rfind(" "), MAX(text.rfind("\t"), text.rfind("\n")));
 	const String tail = cut >= 0 ? text.substr(cut + 1) : text;
 	const int tail_start = cut + 1;
@@ -958,67 +958,67 @@ Array AgentDock::_chat_reference_candidates() {
 }
 
 void AgentDock::_open_chat_reference_popup(const String &p_query, int p_anchor) {
-	if (chat_reference_popup == nullptr || chat_reference_rows == nullptr) {
+	if (chat_ui.reference_popup == nullptr || chat_ui.reference_rows == nullptr) {
 		return;
 	}
-	chat_reference_query = p_query;
-	chat_reference_anchor = p_anchor;
-	chat_reference_selected = 0;
-	if (chat_reference_catalog.is_empty()) {
-		chat_reference_catalog = _chat_reference_candidates();
+	chat_ui.reference_query = p_query;
+	chat_ui.reference_anchor = p_anchor;
+	chat_ui.reference_selected = 0;
+	if (chat_ui.reference_catalog.is_empty()) {
+		chat_ui.reference_catalog = _chat_reference_candidates();
 	}
 	_filter_chat_references(p_query);
-	chat_reference_popup->set_visible(true);
-	chat_reference_popup->move_to_front();
+	chat_ui.reference_popup->set_visible(true);
+	chat_ui.reference_popup->move_to_front();
 	_place_chat_reference_popup();
 	callable_mp(this, &AgentDock::_place_chat_reference_popup).call_deferred();
 }
 
 void AgentDock::_close_chat_reference_popup() {
-	if (chat_reference_popup != nullptr) {
-		chat_reference_popup->hide();
+	if (chat_ui.reference_popup != nullptr) {
+		chat_ui.reference_popup->hide();
 	}
 }
 
 void AgentDock::_place_chat_reference_popup() {
-	if (chat_reference_popup == nullptr || chat_input == nullptr) {
+	if (chat_ui.reference_popup == nullptr || chat_ui.input == nullptr) {
 		return;
 	}
 	const Rect2 viewport_rect = get_viewport_rect();
-	const int rows = MIN(8, MAX(1, chat_reference_filtered.size()));
+	const int rows = MIN(8, MAX(1, chat_ui.reference_filtered.size()));
 	int width = 400;
 	int height = 34 + rows * 33 + 20;
 	height = MIN(height, MAX(120, int(viewport_rect.size.y) - 24));
-	const Vector2 input_pos = chat_input->get_global_transform().get_origin();
-	const Size2 input_size = chat_input->get_size();
+	const Vector2 input_pos = chat_ui.input->get_global_transform().get_origin();
+	const Size2 input_size = chat_ui.input->get_size();
 	Vector2 popup_pos(input_pos.x, input_pos.y - height - 8);
 	popup_pos.x = CLAMP(popup_pos.x, 8.0f, MAX(8.0f, viewport_rect.size.x - width - 8));
 	if (popup_pos.y < 8) {
 		popup_pos.y = input_pos.y + input_size.y + 8;
 	}
-	chat_reference_popup->set_position(popup_pos);
-	chat_reference_popup->set_size(Size2(width, height));
+	chat_ui.reference_popup->set_position(popup_pos);
+	chat_ui.reference_popup->set_size(Size2(width, height));
 }
 
 void AgentDock::_filter_chat_references(const String &p_query) {
-	if (chat_reference_rows == nullptr) {
+	if (chat_ui.reference_rows == nullptr) {
 		return;
 	}
-	while (chat_reference_rows->get_child_count() > 0) {
-		Node *child = chat_reference_rows->get_child(0);
-		chat_reference_rows->remove_child(child);
+	while (chat_ui.reference_rows->get_child_count() > 0) {
+		Node *child = chat_ui.reference_rows->get_child(0);
+		chat_ui.reference_rows->remove_child(child);
 		child->queue_free();
 	}
-	chat_reference_filtered.clear();
+	chat_ui.reference_filtered.clear();
 	const String query = p_query.strip_edges().to_lower();
 	// dsh concatenates the file candidates then the session candidates, so the
 	// two sections keep their order and only the query narrows them.
 	for (int pass = 0; pass < 2; pass++) {
-		for (int i = 0; i < chat_reference_catalog.size(); i++) {
-			if (chat_reference_catalog[i].get_type() != Variant::DICTIONARY) {
+		for (int i = 0; i < chat_ui.reference_catalog.size(); i++) {
+			if (chat_ui.reference_catalog[i].get_type() != Variant::DICTIONARY) {
 				continue;
 			}
-			const Dictionary candidate = chat_reference_catalog[i];
+			const Dictionary candidate = chat_ui.reference_catalog[i];
 			const String kind = String(candidate.get("kind", ""));
 			const bool wants_session = kind == "session";
 			if (wants_session != (pass == 1)) {
@@ -1029,19 +1029,19 @@ void AgentDock::_filter_chat_references(const String &p_query) {
 			if (!query.is_empty() && !path.to_lower().contains(query) && !label.to_lower().contains(query)) {
 				continue;
 			}
-			chat_reference_filtered.push_back(candidate);
-			if (chat_reference_filtered.size() >= 8) {
+			chat_ui.reference_filtered.push_back(candidate);
+			if (chat_ui.reference_filtered.size() >= 8) {
 				break;
 			}
 		}
-		if (chat_reference_filtered.size() >= 8) {
+		if (chat_ui.reference_filtered.size() >= 8) {
 			break;
 		}
 	}
-	chat_reference_selected = CLAMP(chat_reference_selected, 0, MAX(0, chat_reference_filtered.size() - 1));
+	chat_ui.reference_selected = CLAMP(chat_ui.reference_selected, 0, MAX(0, chat_ui.reference_filtered.size() - 1));
 
-	for (int i = 0; i < chat_reference_filtered.size(); i++) {
-		const Dictionary candidate = chat_reference_filtered[i];
+	for (int i = 0; i < chat_ui.reference_filtered.size(); i++) {
+		const Dictionary candidate = chat_ui.reference_filtered[i];
 		const String kind = String(candidate.get("kind", "file"));
 		PanelContainer *row = memnew(PanelContainer);
 		row->set_name(vformat("ChatReferenceRow%d", i));
@@ -1078,24 +1078,24 @@ void AgentDock::_filter_chat_references(const String &p_query) {
 		row->set_mouse_filter(Control::MOUSE_FILTER_STOP);
 		row->connect("gui_input", callable_mp(this, &AgentDock::_on_chat_reference_row_input).bind(i));
 		row->connect("mouse_entered", callable_mp(this, &AgentDock::_hover_chat_reference).bind(i));
-		chat_reference_rows->add_child(row);
+		chat_ui.reference_rows->add_child(row);
 	}
 	_apply_chat_reference_selection();
-	if (chat_reference_popup != nullptr && chat_reference_popup->is_visible()) {
+	if (chat_ui.reference_popup != nullptr && chat_ui.reference_popup->is_visible()) {
 		_place_chat_reference_popup();
 	}
 }
 
 void AgentDock::_apply_chat_reference_selection() {
-	if (chat_reference_rows == nullptr) {
+	if (chat_ui.reference_rows == nullptr) {
 		return;
 	}
-	for (int i = 0; i < chat_reference_rows->get_child_count(); i++) {
-		PanelContainer *row = Object::cast_to<PanelContainer>(chat_reference_rows->get_child(i));
+	for (int i = 0; i < chat_ui.reference_rows->get_child_count(); i++) {
+		PanelContainer *row = Object::cast_to<PanelContainer>(chat_ui.reference_rows->get_child(i));
 		if (row == nullptr) {
 			continue;
 		}
-		const bool selected = i == chat_reference_selected;
+		const bool selected = i == chat_ui.reference_selected;
 		Ref<StyleBoxFlat> style = _agent_stylebox(
 				selected ? Color(0.14f, 0.22f, 0.34f, 0.72f) : kTransparent,
 				selected ? Color(0.42f, 0.62f, 0.9f, 0.5f) : kTransparent,
@@ -1105,19 +1105,19 @@ void AgentDock::_apply_chat_reference_selection() {
 }
 
 void AgentDock::_move_chat_reference(int p_step) {
-	if (chat_reference_filtered.is_empty()) {
+	if (chat_ui.reference_filtered.is_empty()) {
 		return;
 	}
-	const int count = chat_reference_filtered.size();
-	chat_reference_selected = (chat_reference_selected + p_step + count) % count;
+	const int count = chat_ui.reference_filtered.size();
+	chat_ui.reference_selected = (chat_ui.reference_selected + p_step + count) % count;
 	_apply_chat_reference_selection();
 }
 
 void AgentDock::_hover_chat_reference(int p_index) {
-	if (p_index < 0 || p_index >= chat_reference_filtered.size() || p_index == chat_reference_selected) {
+	if (p_index < 0 || p_index >= chat_ui.reference_filtered.size() || p_index == chat_ui.reference_selected) {
 		return;
 	}
-	chat_reference_selected = p_index;
+	chat_ui.reference_selected = p_index;
 	_apply_chat_reference_selection();
 }
 
@@ -1129,22 +1129,22 @@ void AgentDock::_on_chat_reference_row_input(const Ref<InputEvent> &p_event, int
 }
 
 void AgentDock::_run_chat_reference(int p_index) {
-	if (p_index < 0 || p_index >= chat_reference_filtered.size() || chat_input == nullptr) {
+	if (p_index < 0 || p_index >= chat_ui.reference_filtered.size() || chat_ui.input == nullptr) {
 		return;
 	}
-	const Dictionary candidate = chat_reference_filtered[p_index];
+	const Dictionary candidate = chat_ui.reference_filtered[p_index];
 	const String kind = String(candidate.get("kind", "file"));
 	const String path = String(candidate.get("path", ""));
 	const bool directory = kind == "folder";
 	const String mention = kind == "session" ? path : _chat_reference_mention(path, directory);
-	const String text = chat_input->get_text();
-	const int anchor = chat_reference_anchor >= 0 ? chat_reference_anchor : text.rfind("@");
+	const String text = chat_ui.input->get_text();
+	const int anchor = chat_ui.reference_anchor >= 0 ? chat_ui.reference_anchor : text.rfind("@");
 	// Replace the in-progress '@query' token with the mention; a folder keeps
 	// the popup open so the next level can be picked.
 	const String replaced = anchor >= 0 ? text.substr(0, anchor) + mention : text + mention;
-	chat_input->set_text(replaced);
-	chat_input->set_caret_column(replaced.length());
-	chat_input->grab_focus();
+	chat_ui.input->set_text(replaced);
+	chat_ui.input->set_caret_column(replaced.length());
+	chat_ui.input->grab_focus();
 	if (directory) {
 		_close_chat_reference_popup();
 		_open_chat_reference_popup(String(), replaced.length());
@@ -1154,89 +1154,89 @@ void AgentDock::_run_chat_reference(int p_index) {
 }
 
 void AgentDock::_open_chat_command_popup(const String &p_query) {
-	if (chat_command_popup == nullptr || chat_command_rows == nullptr) {
+	if (chat_ui.command_popup == nullptr || chat_ui.command_rows == nullptr) {
 		return;
 	}
-	if (chat_command_catalog.is_empty()) {
+	if (chat_ui.command_catalog.is_empty()) {
 		Dictionary model_command;
 		model_command["name"] = "model";
 		model_command["detail"] = TTR("Choose model and reasoning effort");
-		chat_command_catalog.push_back(model_command);
+		chat_ui.command_catalog.push_back(model_command);
 
 		Dictionary models_command;
 		models_command["name"] = "models";
 		models_command["detail"] = TTR("Manage the provider model catalog");
-		chat_command_catalog.push_back(models_command);
+		chat_ui.command_catalog.push_back(models_command);
 
 		Dictionary settings_command;
 		settings_command["name"] = "settings";
 		settings_command["detail"] = TTR("Open provider connection settings");
-		chat_command_catalog.push_back(settings_command);
+		chat_ui.command_catalog.push_back(settings_command);
 
 		Dictionary new_command;
 		new_command["name"] = "new";
 		new_command["detail"] = TTR("Start a new conversation");
-		chat_command_catalog.push_back(new_command);
+		chat_ui.command_catalog.push_back(new_command);
 
 		Dictionary plan_command;
 		plan_command["name"] = "plan";
 		plan_command["detail"] = TTR("Toggle plan mode: plan first, execute after");
-		chat_command_catalog.push_back(plan_command);
+		chat_ui.command_catalog.push_back(plan_command);
 
 		Dictionary view_command;
 		view_command["name"] = "view";
 		view_command["detail"] = TTR("Transcript detail: compact, standard, detailed, verbose");
-		chat_command_catalog.push_back(view_command);
+		chat_ui.command_catalog.push_back(view_command);
 	}
-	chat_command_query = p_query;
-	chat_command_selected = 0;
+	chat_ui.command_query = p_query;
+	chat_ui.command_selected = 0;
 	_filter_chat_commands(p_query);
-	chat_command_popup->set_visible(true);
-	chat_command_popup->move_to_front();
+	chat_ui.command_popup->set_visible(true);
+	chat_ui.command_popup->move_to_front();
 	_place_chat_command_popup();
 	callable_mp(this, &AgentDock::_place_chat_command_popup).call_deferred();
 }
 
 void AgentDock::_close_chat_command_popup() {
-	if (chat_command_popup != nullptr) {
-		chat_command_popup->hide();
+	if (chat_ui.command_popup != nullptr) {
+		chat_ui.command_popup->hide();
 	}
 }
 
 void AgentDock::_place_chat_command_popup() {
-	if (chat_command_popup == nullptr || chat_input == nullptr) {
+	if (chat_ui.command_popup == nullptr || chat_ui.input == nullptr) {
 		return;
 	}
 	const Rect2 viewport_rect = get_viewport_rect();
-	const int rows = MAX(1, chat_command_filtered.size());
+	const int rows = MAX(1, chat_ui.command_filtered.size());
 	int width = 360;
 	int height = 34 + rows * 33 + 20;
 	height = MIN(height, MAX(120, int(viewport_rect.size.y) - 24));
-	const Vector2 input_pos = chat_input->get_global_transform().get_origin();
-	const Size2 input_size = chat_input->get_size();
+	const Vector2 input_pos = chat_ui.input->get_global_transform().get_origin();
+	const Size2 input_size = chat_ui.input->get_size();
 	Vector2 popup_pos(input_pos.x, input_pos.y - height - 8);
 	popup_pos.x = CLAMP(popup_pos.x, 8.0f, MAX(8.0f, viewport_rect.size.x - width - 8));
 	if (popup_pos.y < 8) {
 		popup_pos.y = input_pos.y + input_size.y + 8;
 	}
-	chat_command_popup->set_position(popup_pos);
-	chat_command_popup->set_size(Size2(width, height));
+	chat_ui.command_popup->set_position(popup_pos);
+	chat_ui.command_popup->set_size(Size2(width, height));
 }
 
 void AgentDock::_filter_chat_commands(const String &p_query) {
-	if (chat_command_rows == nullptr) {
+	if (chat_ui.command_rows == nullptr) {
 		return;
 	}
-	while (chat_command_rows->get_child_count() > 0) {
+	while (chat_ui.command_rows->get_child_count() > 0) {
 		// Detach first so the row count tracks the filtered list immediately;
 		// queue_free alone leaves the old rows in the tree until the next frame.
 		// Always take index 0: removing a child shifts later indices down, so a
 		// forward counting loop would leave half of the stale rows behind.
-		Node *child = chat_command_rows->get_child(0);
-		chat_command_rows->remove_child(child);
+		Node *child = chat_ui.command_rows->get_child(0);
+		chat_ui.command_rows->remove_child(child);
 		child->queue_free();
 	}
-	chat_command_filtered.clear();
+	chat_ui.command_filtered.clear();
 
 	const String query = p_query.strip_edges().to_lower();
 	// dsh filterOptions matches on label and detail with a case-insensitive
@@ -1244,38 +1244,38 @@ void AgentDock::_filter_chat_commands(const String &p_query) {
 	// keeps equal scores in catalogue order.
 	Array prefix_hits;
 	Array other_hits;
-	for (int i = 0; i < chat_command_catalog.size(); i++) {
-		if (chat_command_catalog[i].get_type() != Variant::DICTIONARY) {
+	for (int i = 0; i < chat_ui.command_catalog.size(); i++) {
+		if (chat_ui.command_catalog[i].get_type() != Variant::DICTIONARY) {
 			continue;
 		}
-		const Dictionary command = chat_command_catalog[i];
+		const Dictionary command = chat_ui.command_catalog[i];
 		const String name = String(command.get("name", "")).to_lower();
 		const String detail = String(command.get("detail", "")).to_lower();
 		if (!query.is_empty() && !name.contains(query) && !detail.contains(query)) {
 			continue;
 		}
 		if (!query.is_empty() && name.begins_with(query)) {
-			prefix_hits.push_back(chat_command_catalog[i]);
+			prefix_hits.push_back(chat_ui.command_catalog[i]);
 		} else {
-			other_hits.push_back(chat_command_catalog[i]);
+			other_hits.push_back(chat_ui.command_catalog[i]);
 		}
 	}
 	for (int i = 0; i < prefix_hits.size(); i++) {
-		chat_command_filtered.push_back(prefix_hits[i]);
+		chat_ui.command_filtered.push_back(prefix_hits[i]);
 	}
 	for (int i = 0; i < other_hits.size(); i++) {
-		chat_command_filtered.push_back(other_hits[i]);
+		chat_ui.command_filtered.push_back(other_hits[i]);
 	}
 
-	if (chat_command_selected >= chat_command_filtered.size()) {
-		chat_command_selected = 0;
+	if (chat_ui.command_selected >= chat_ui.command_filtered.size()) {
+		chat_ui.command_selected = 0;
 	}
-	if (chat_command_hint != nullptr) {
-		chat_command_hint->set_visible(!chat_command_filtered.is_empty());
+	if (chat_ui.command_hint != nullptr) {
+		chat_ui.command_hint->set_visible(!chat_ui.command_filtered.is_empty());
 	}
 
-	for (int i = 0; i < chat_command_filtered.size(); i++) {
-		const Dictionary command = chat_command_filtered[i];
+	for (int i = 0; i < chat_ui.command_filtered.size(); i++) {
+		const Dictionary command = chat_ui.command_filtered[i];
 		// A flat button keeps the row clickable by a mouse and drivable by the
 		// agent's press action, which a bare PanelContainer is not.
 		Button *row = memnew(Button);
@@ -1289,24 +1289,24 @@ void AgentDock::_filter_chat_commands(const String &p_query) {
 		row->connect("pressed", callable_mp(this, &AgentDock::_run_chat_command).bind(i));
 		row->connect("gui_input", callable_mp(this, &AgentDock::_on_chat_command_row_input).bind(i));
 		row->connect("mouse_entered", callable_mp(this, &AgentDock::_hover_chat_command).bind(i));
-		chat_command_rows->add_child(row);
+		chat_ui.command_rows->add_child(row);
 	}
 	_apply_chat_command_selection();
-	if (chat_command_popup != nullptr && chat_command_popup->is_visible()) {
+	if (chat_ui.command_popup != nullptr && chat_ui.command_popup->is_visible()) {
 		_place_chat_command_popup();
 	}
 }
 
 void AgentDock::_apply_chat_command_selection() {
-	if (chat_command_rows == nullptr) {
+	if (chat_ui.command_rows == nullptr) {
 		return;
 	}
-	for (int i = 0; i < chat_command_rows->get_child_count(); i++) {
-		BaseButton *row = Object::cast_to<BaseButton>(chat_command_rows->get_child(i));
+	for (int i = 0; i < chat_ui.command_rows->get_child_count(); i++) {
+		BaseButton *row = Object::cast_to<BaseButton>(chat_ui.command_rows->get_child(i));
 		if (row == nullptr) {
 			continue;
 		}
-		const bool selected = i == chat_command_selected;
+		const bool selected = i == chat_ui.command_selected;
 		Ref<StyleBoxFlat> style = _agent_stylebox(
 				selected ? Color(0.14f, 0.22f, 0.34f, 0.72f) : kTransparent,
 				selected ? Color(0.42f, 0.62f, 0.9f, 0.5f) : kTransparent,
@@ -1319,19 +1319,19 @@ void AgentDock::_apply_chat_command_selection() {
 }
 
 void AgentDock::_move_chat_command(int p_step) {
-	if (chat_command_filtered.is_empty()) {
+	if (chat_ui.command_filtered.is_empty()) {
 		return;
 	}
-	const int count = chat_command_filtered.size();
-	chat_command_selected = (chat_command_selected + p_step + count) % count;
+	const int count = chat_ui.command_filtered.size();
+	chat_ui.command_selected = (chat_ui.command_selected + p_step + count) % count;
 	_apply_chat_command_selection();
 }
 
 void AgentDock::_hover_chat_command(int p_index) {
-	if (p_index < 0 || p_index >= chat_command_filtered.size() || p_index == chat_command_selected) {
+	if (p_index < 0 || p_index >= chat_ui.command_filtered.size() || p_index == chat_ui.command_selected) {
 		return;
 	}
-	chat_command_selected = p_index;
+	chat_ui.command_selected = p_index;
 	_apply_chat_command_selection();
 }
 
@@ -1344,7 +1344,7 @@ void AgentDock::_on_chat_command_row_input(const Ref<InputEvent> &p_event, int p
 
 bool AgentDock::_handle_composer_popup_key(const Ref<InputEvent> &p_event) {
 	// Reference wins when both are somehow up: it was opened last by typing.
-	if (chat_reference_popup != nullptr && chat_reference_popup->is_visible()) {
+	if (chat_ui.reference_popup != nullptr && chat_ui.reference_popup->is_visible()) {
 		const Ref<InputEventKey> key = p_event;
 		if (!key.is_valid() || !key->is_pressed() || key->is_echo()) {
 			return false;
@@ -1362,7 +1362,7 @@ bool AgentDock::_handle_composer_popup_key(const Ref<InputEvent> &p_event) {
 			case Key::ENTER:
 			case Key::KP_ENTER:
 			case Key::TAB:
-				_run_chat_reference(chat_reference_selected);
+				_run_chat_reference(chat_ui.reference_selected);
 				return true;
 			default:
 				return false;
@@ -1372,7 +1372,7 @@ bool AgentDock::_handle_composer_popup_key(const Ref<InputEvent> &p_event) {
 }
 
 bool AgentDock::_handle_chat_command_key(const Ref<InputEvent> &p_event) {
-	if (chat_command_popup == nullptr || !chat_command_popup->is_visible()) {
+	if (chat_ui.command_popup == nullptr || !chat_ui.command_popup->is_visible()) {
 		return false;
 	}
 	const Ref<InputEventKey> key = p_event;
@@ -1392,7 +1392,7 @@ bool AgentDock::_handle_chat_command_key(const Ref<InputEvent> &p_event) {
 		case Key::ENTER:
 		case Key::KP_ENTER:
 		case Key::TAB:
-			_run_chat_command(chat_command_selected);
+			_run_chat_command(chat_ui.command_selected);
 			return true;
 		default:
 			return false;
@@ -1403,38 +1403,38 @@ void AgentDock::_cycle_chat_view_mode() {
 	const char *modes[] = { "compact", "standard", "detailed", "verbose" };
 	int next = 0;
 	for (int i = 0; i < 4; i++) {
-		if (chat_view_mode == String(modes[i])) {
+		if (chat_ui.view_mode == String(modes[i])) {
 			next = (i + 1) % 4;
 			break;
 		}
 	}
-	chat_view_mode = String(modes[next]);
+	chat_ui.view_mode = String(modes[next]);
 	EditorSettings *settings = EditorSettings::get_singleton();
 	if (settings != nullptr) {
-		settings->set_setting("agent/llm/view_mode", chat_view_mode);
+		settings->set_setting("agent/llm/view_mode", chat_ui.view_mode);
 	}
 	// Fold state belongs to the previous mode; keeping stale turn/step
 	// expansions would show rows the new mode says are closed.
-	expanded_cards.clear();
-	last_cards_signature = String();
+	chat_ui.expanded_cards.clear();
+	render_ui.last_cards_signature = String();
 	AgentHost *host = AgentHost::get_singleton();
 	if (host != nullptr) {
 		_render_chat(host);
 	}
-	if (chat_status != nullptr) {
-		status_hold_ms = OS::get_singleton()->get_ticks_msec() + 2000;
-		chat_status->set_text(vformat("Transcript view: %s", chat_view_mode));
+	if (chat_ui.status != nullptr) {
+		chrome_ui.status_hold_ms = OS::get_singleton()->get_ticks_msec() + 2000;
+		chat_ui.status->set_text(vformat("Transcript view: %s", chat_ui.view_mode));
 	}
 }
 
 void AgentDock::_run_chat_command(int p_index) {
-	if (p_index < 0 || p_index >= chat_command_filtered.size()) {
+	if (p_index < 0 || p_index >= chat_ui.command_filtered.size()) {
 		return;
 	}
-	const Dictionary command = chat_command_filtered[p_index];
+	const Dictionary command = chat_ui.command_filtered[p_index];
 	const String name = String(command.get("name", ""));
-	if (chat_input != nullptr) {
-		chat_input->set_text(String());
+	if (chat_ui.input != nullptr) {
+		chat_ui.input->set_text(String());
 	}
 	_close_chat_command_popup();
 	if (name == "model") {
@@ -1452,12 +1452,12 @@ void AgentDock::_run_chat_command(int p_index) {
 			const Dictionary out = host->llm_set_chat_plan_mode(host->chat_active_id(), !active);
 			if (bool(out.get("ok", false))) {
 				_refresh_chat_plan_chip();
-				if (chat_status != nullptr) {
-					chat_status->set_text(active ? TTR("Plan mode off. The next message executes.")
+				if (chat_ui.status != nullptr) {
+					chat_ui.status->set_text(active ? TTR("Plan mode off. The next message executes.")
 												 : TTR("Plan mode on. The next message only plans."));
 				}
-			} else if (chat_status != nullptr) {
-				chat_status->set_text(vformat(TTR("Could not toggle plan mode: %s"), _error_message_label(String(out.get("message", "")))));
+			} else if (chat_ui.status != nullptr) {
+				chat_ui.status->set_text(TTR("Could not toggle plan mode: {v}").format(Dictionary({ { "v", _error_message_label(String(out.get("message", ""))) } })));
 			}
 		}
 	} else if (name == "view") {
@@ -1470,10 +1470,10 @@ void AgentDock::_on_chat_model_search_changed(const String &p_text) {
 }
 
 void AgentDock::_on_chat_reasoning_selected(int p_index) {
-	if (chat_reasoning_select == nullptr || p_index < 0) {
+	if (chat_ui.reasoning_select == nullptr || p_index < 0) {
 		return;
 	}
-	const String effort = String(chat_reasoning_select->get_item_metadata(p_index)).strip_edges();
+	const String effort = String(chat_ui.reasoning_select->get_item_metadata(p_index)).strip_edges();
 	if (effort.is_empty()) {
 		return;
 	}
@@ -1486,8 +1486,8 @@ void AgentDock::_on_chat_reasoning_selected(int p_index) {
 	// silently reconfigured.
 	const Dictionary applied = host->llm_set_chat_effort(host->chat_active_id(), effort);
 	if (!bool(applied.get("ok", false))) {
-		if (chat_status != nullptr) {
-			chat_status->set_text(String(applied.get("message", TTR("Could not change reasoning effort"))));
+		if (chat_ui.status != nullptr) {
+			chat_ui.status->set_text(String(applied.get("message", TTR("Could not change reasoning effort"))));
 		}
 		return;
 	}
@@ -1497,28 +1497,28 @@ void AgentDock::_on_chat_reasoning_selected(int p_index) {
 		// conversation itself already owns the value applied above.
 		settings->set_setting("agent/llm/reasoning_effort", effort);
 	}
-	if (chat_status != nullptr) {
-		chat_status->set_text(vformat(TTR("Effort: %s"), _reasoning_label(effort)));
+	if (chat_ui.status != nullptr) {
+		chat_ui.status->set_text(TTR("Effort: {v}").format(Dictionary({ { "v", _reasoning_label(effort) } })));
 	}
 	_rebuild_chat_model_effort_menu();
-	if (chat_model_menu_effort_value != nullptr) {
-		chat_model_menu_effort_value->set_text(_reasoning_label(effort));
+	if (chat_ui.model_menu_effort_value != nullptr) {
+		chat_ui.model_menu_effort_value->set_text(_reasoning_label(effort));
 	}
 	_close_chat_model_popup();
 	_render_chat_model(host);
 }
 
 void AgentDock::_on_chat_model_selected(int p_index) {
-	if (p_index < 0 || chat_model_list == nullptr || chat_model_status == nullptr) {
+	if (p_index < 0 || chat_ui.model_list == nullptr || chat_ui.model_status == nullptr) {
 		return;
 	}
 	AgentHost *host = AgentHost::get_singleton();
 	if (host == nullptr) {
 		return;
 	}
-	String model = String(chat_model_list->get_item_metadata(p_index)).strip_edges();
+	String model = String(chat_ui.model_list->get_item_metadata(p_index)).strip_edges();
 	String route;
-	const Variant raw_meta = chat_model_list->get_item_metadata(p_index);
+	const Variant raw_meta = chat_ui.model_list->get_item_metadata(p_index);
 	if (raw_meta.get_type() == Variant::DICTIONARY) {
 		const Dictionary meta = raw_meta;
 		route = String(meta.get("provider", "")).strip_edges();
@@ -1538,28 +1538,28 @@ void AgentDock::_on_chat_model_selected(int p_index) {
 	}
 	const Dictionary reply = host->llm_select_chat_selection(host->chat_active_id(), selection);
 	if (!bool(reply.get("ok", false))) {
-		chat_model_status->set_text(TTR("Switch failed: ") + _error_message_label(String(reply.get("message", "unknown error"))));
+		chat_ui.model_status->set_text(TTR("Switch failed: ") + _error_message_label(String(reply.get("message", "unknown error"))));
 		return;
 	}
 	EditorSettings *settings = EditorSettings::get_singleton();
 	if (settings != nullptr) {
 		settings->set_setting("agent/llm/model", model);
 	}
-	if (default_model_label != nullptr) {
-		default_model_label->set_text(model);
+	if (provider_ui.default_model_label != nullptr) {
+		provider_ui.default_model_label->set_text(model);
 	}
 	_close_chat_model_popup();
 	_rebuild_chat_model_menu();
-	if (chat_model_menu_model_value != nullptr) {
-		chat_model_menu_model_value->set_text(model);
+	if (chat_ui.model_menu_model_value != nullptr) {
+		chat_ui.model_menu_model_value->set_text(model);
 	}
-	chat_status->set_text(vformat(TTR("Switched this chat to %s"), model));
+	chat_ui.status->set_text(TTR("Switched this chat to {model}").format(Dictionary({ { "model", model } })));
 	_render_chat_model(host);
 }
 
 void AgentDock::_open_models_from_chat() {
-	if (chat_model_popup != nullptr) {
-		chat_model_popup->hide();
+	if (chat_ui.model_popup != nullptr) {
+		chat_ui.model_popup->hide();
 	}
 	_open_settings();
 	_open_models_dialog();
@@ -1567,7 +1567,7 @@ void AgentDock::_open_models_from_chat() {
 
 void AgentDock::_render_chat_model(AgentHost *p_host) {
 	_refresh_chat_plan_chip();
-	if (p_host == nullptr || chat_model_button == nullptr) {
+	if (p_host == nullptr || chat_ui.model_button == nullptr) {
 		return;
 	}
 	const Dictionary described = p_host->llm_describe();
@@ -1601,37 +1601,36 @@ void AgentDock::_render_chat_model(AgentHost *p_host) {
 	// The chip's visible text lives in its child labels; letting the Button keep
 	// its own text too drew a second copy underneath and made the name and the
 	// effort caption look superimposed.
-	chat_model_button->set_text(String());
-	if (chat_model_chip_name != nullptr) {
-		chat_model_chip_name->set_text(model_label);
+	chat_ui.model_button->set_text(String());
+	if (chat_ui.model_chip_name != nullptr) {
+		chat_ui.model_chip_name->set_text(model_label);
 	}
-	if (chat_model_chip_effort != nullptr) {
-		chat_model_chip_effort->set_text(effort_label);
-		chat_model_chip_effort->set_visible(has_reasoning_efforts);
+	if (chat_ui.model_chip_effort != nullptr) {
+		chat_ui.model_chip_effort->set_text(effort_label);
+		chat_ui.model_chip_effort->set_visible(has_reasoning_efforts);
 	}
 	String model_tooltip = model.is_empty()
 			? TTR("No default model yet; click to choose or open Manage Models to add a provider")
-			: vformat(TTR("Current chat model: %s\nClick to switch; new chats reuse the last choice"), model);
+			: TTR("Current chat model: {model}\nClick to switch; new chats reuse the last choice").format(Dictionary({ { "model", model } }));
 	if (has_reasoning_efforts) {
 		model_tooltip = model.is_empty()
 				? TTR("No default model yet; click to choose or open Manage Models to add a provider")
-				: vformat(TTR("Current chat model: %s | thinking %s\nClick to switch; new chats reuse the last choice"), model, effort_label);
+				: TTR("Current chat model: {model} | thinking {effort_label}\nClick to switch; new chats reuse the last choice").format(Dictionary({ { "model", model }, { "effort_label", effort_label } }));
 	}
-	chat_model_button->set_tooltip_text(model_tooltip);
-	if (chat_model_menu_model_value != nullptr) {
-		chat_model_menu_model_value->set_text(model.is_empty() ? TTR("Select model") : model);
+	chat_ui.model_button->set_tooltip_text(model_tooltip);
+	if (chat_ui.model_menu_model_value != nullptr) {
+		chat_ui.model_menu_model_value->set_text(model.is_empty() ? TTR("Select model") : model);
 	}
-	if (chat_model_menu_effort_value != nullptr && has_reasoning_efforts) {
-		chat_model_menu_effort_value->set_text(effort_label);
+	if (chat_ui.model_menu_effort_value != nullptr && has_reasoning_efforts) {
+		chat_ui.model_menu_effort_value->set_text(effort_label);
 	}
 	const String phase = String(state.get("phase", "idle"));
-	chat_model_button->set_disabled(phase == "streaming" || phase == "waiting_approval");
+	chat_ui.model_button->set_disabled(phase == "streaming" || phase == "waiting_approval");
 	// dsh surfaces an unroutable route right where the user would read it, and
 	// keeps the seat clickable so the fix is one click away.
 	const Dictionary route_state = p_host->llm_route_status(active_route);
-	if (bool(route_state.get("ok", false)) && !bool(route_state.get("routable", true)) && chat_status != nullptr) {
-		chat_status->set_text(vformat(TTR("Provider %s is not routable: %s"),
-				String(route_state.get("display_name", active_route)), String(route_state.get("reason", ""))));
+	if (bool(route_state.get("ok", false)) && !bool(route_state.get("routable", true)) && chat_ui.status != nullptr) {
+		chat_ui.status->set_text(TTR("Provider {v} is not routable: {v1}").format(Dictionary({ { "v", String(route_state.get("display_name", active_route)) }, { "v1", String(route_state.get("reason", "")) } })));
 	}
 }
 

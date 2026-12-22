@@ -23,6 +23,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
+EVIDENCE_ROOT = Path(os.environ.get("AGENT_EVIDENCE_DIR", str(ROOT.parents[2] / "agent-evidence")))
 FIXTURE = ROOT / "tests" / "fixtures" / "g171-provider"
 DEFAULT_EXE = Path(r"D:\godot-master\godot-master\bin\godot.windows.editor.x86_64.console.exe")
 
@@ -425,7 +426,7 @@ def main() -> int:
     parser = argparse.ArgumentParser()
     parser.add_argument("--exe", type=Path, default=DEFAULT_EXE)
     parser.add_argument("--timeout", type=float, default=180.0)
-    parser.add_argument("--evidence-dir", type=Path, default=ROOT / "docs" / "evidence" / "g173")
+    parser.add_argument("--evidence-dir", type=Path, default=EVIDENCE_ROOT / "g173")
     parser.add_argument("--keep", action="store_true")
     args = parser.parse_args()
     if not args.exe.exists():

@@ -94,6 +94,7 @@ Error LlmStream::begin(const String &p_url, const PackedStringArray &p_headers, 
 		phase = PHASE_CONNECTING;
 	}
 	cancel_requested.store(false);
+	progress_seq.store(0, std::memory_order_relaxed);
 	const Thread::ID id = thread.start(_thread_entry, this);
 	if (id == Thread::UNASSIGNED_ID) {
 		std::lock_guard<std::recursive_mutex> lock(state_mutex);
@@ -138,19 +139,34 @@ void LlmStream::_run() {
 		} else {
 			connect_error = client->connect_to_host(connect_host, connect_port, connect_options);
 			if (connect_error != OK) {
-				_fail(vformat(TTR("Failed to connect to %s:%d (error %d)"), connect_host, connect_port, int(connect_error)));
+				_fail(TTR("Failed to connect to {connect_host}:{connect_port} (error {v2})").format(Dictionary({ { "connect_host", connect_host }, { "connect_port", connect_port }, { "v2", int(connect_error) } })));
 			}
 		}
 	}
 	if (connect_error != OK) {
 		return;
 	}
+	// A6: adaptive poll backoff. 1 ms while data is moving keeps token latency
+	// unchanged; while the stream is quiet (waiting for TCP/TLS, the first token,
+	// or a slow gap between deltas) the sleep doubles up to 16 ms. Any progress
+	// resets it to 1 ms immediately (see progress_seq).
+	static constexpr int kMinPollSleepMs = 1;
+	static constexpr int kMaxPollSleepMs = 16;
+	uint64_t last_progress = progress_seq.load(std::memory_order_relaxed);
+	int sleep_ms = kMinPollSleepMs;
 	while (!cancel_requested.load(std::memory_order_relaxed)) {
 		if (!is_active()) {
 			break;
 		}
 		_poll_once();
-		std::this_thread::sleep_for(std::chrono::milliseconds(1));
+		const uint64_t progress = progress_seq.load(std::memory_order_relaxed);
+		if (progress != last_progress) {
+			last_progress = progress;
+			sleep_ms = kMinPollSleepMs;
+		} else {
+			sleep_ms = MIN(sleep_ms * 2, kMaxPollSleepMs);
+		}
+		std::this_thread::sleep_for(std::chrono::milliseconds(sleep_ms));
 	}
 }
 
@@ -236,6 +252,7 @@ void LlmStream::_poll_once() {
 						return;
 					}
 					phase = PHASE_REQUESTING;
+					progress_seq.fetch_add(1, std::memory_order_relaxed);
 					continue;
 				}
 				if (status == HTTPClient::STATUS_CANT_RESOLVE) {
@@ -263,6 +280,7 @@ void LlmStream::_poll_once() {
 				}
 				http_status = client->get_response_code();
 				phase = PHASE_READING;
+				progress_seq.fetch_add(1, std::memory_order_relaxed);
 				// 4xx/5xx 的响应体不是 SSE：整段收下来当错误正文，
 				// 否则会被 SSE 解析器当成坏行全部丢掉，用户只能看到一个状态码。
 				error_body_mode = (http_status >= 400);
@@ -335,6 +353,7 @@ void LlmStream::_poll_once() {
 void LlmStream::_feed(const uint8_t *p_data, int p_size) {
 	if (p_size > 0) {
 		body_seen = true;
+		progress_seq.fetch_add(1, std::memory_order_relaxed);
 	}
 	if (error_body_mode) {
 		error_body_text += String::utf8((const char *)p_data, p_size);

@@ -1,3 +1,0 @@
-G128_VISION_LOG=C:\Users\MSUser\AppData\Local\Temp\g128-vision-nz6gdcse\g128-vision.log
-G128_VISION=PASS
-G128_RESULT=PASS

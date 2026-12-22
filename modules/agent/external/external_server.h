@@ -28,6 +28,13 @@ class AgentHost;
 // serialized on the main thread and written back by the IO thread.
 class ExternalServer {
 public:
+	// Wire contract of the NDJSON JSON-RPC bridge (B4). Bumped only when a
+	// response shape changes incompatibly; reported by `ping` and `initialize`
+	// so clients can negotiate before calling anything else.
+	static constexpr int PROTOCOL_VERSION = 1;
+	// Identifies the payload shape returned by `agent/ui_state` and `agent/snapshot`.
+	static constexpr const char *STATE_SCHEMA = "agent-state/1";
+
 	explicit ExternalServer(AgentHost *p_host);
 	~ExternalServer();
 
@@ -38,6 +45,9 @@ public:
 	// client uses to tell "busy" from "dead", then returns to the wait loop.
 	void poll(bool p_readonly = false);
 	bool is_listening() const { return listening_flag.load(); }
+	// F5: true when a token (legacy or client table) is required. False means any
+	// local process can drive the bridge; the dock shows a permanent badge.
+	bool requires_auth() const { return _requires_auth(); }
 	// Re-reads the configured cert/key/client-CA files and swaps the options
 	// used by new accepts. Existing TLS connections keep their handshake.
 	bool reload_tls();

@@ -37,6 +37,19 @@ PROMPT = """请用 image.mutate 画一个 64×64 的绿色史莱姆图标，保�
 坐标是像素，左上角 (0,0)，x 向右、y 向下。每画一步看 preview；画坏了用 undo。不要用 workspace.write 写图片。完成后用中文回复“画好了”并给出文件路径。"""
 
 
+
+def _relay_reachable(endpoint: str) -> bool:
+    import socket
+    import urllib.parse
+    parsed = urllib.parse.urlparse(endpoint)
+    host = parsed.hostname or "127.0.0.1"
+    port = parsed.port or (443 if parsed.scheme == "https" else 80)
+    try:
+        with socket.create_connection((host, port), timeout=3.0):
+            return True
+    except OSError:
+        return False
+
 def ui(engine: V2Engine, payload: dict) -> dict:
     reply = engine.call("agent/ui_command", payload)
     if "error" in reply:
@@ -95,6 +108,9 @@ def main() -> int:
     parser.add_argument("--keep", action="store_true")
     parser.add_argument("--out", type=Path, default=None)
     args = parser.parse_args()
+    if not _relay_reachable(args.endpoint):
+        print(f"PROBE_SKIP=no model relay at {args.endpoint}")
+        return 0
 
     root = Path(tempfile.mkdtemp(prefix="g288-real-canvas-"))
     project = root / "project"

@@ -15,6 +15,16 @@
 #include "core/variant/callable.h"
 #include "llm/chat_store.h"
 #include "llm/llm_agent.h"
+#include "services/chat_service.h"
+#include "services/projection_service.h"
+#include "services/team_service.h"
+#include "services/tool_dispatch_service.h"
+#include "services/staging_service.h"
+#include "services/automation_service.h"
+#include "services/bridge_service.h"
+#include "services/llm_runtime.h"
+#include "services/session_service.h"
+#include "services/tool_policy_service.h"
 #include "llm/llm_cache.h"
 #include "mcp/mcp_client.h"
 #include "playbook/playbook_scan.h"
@@ -35,8 +45,68 @@ class ExternalServer;
 
 String team_name_for_preset(const String &p_preset);
 
+// S2-C1: Subagent lives at namespace scope so TeamService can declare
+// methods that take it; AgentHost keeps a private alias so existing
+// `Subagent` / `AgentHost::Subagent` references keep compiling.
+struct Subagent {
+	String id;
+	String parent_chat_id;
+	// Empty for children of a real chat. Grandchildren point at the child
+	// that spawned them, while root_chat_id always names the real chat so
+	// cancellation, cleanup and usage accounting can walk the whole tree.
+	String parent_child_id;
+	String root_chat_id;
+	int depth = 1;
+	String session_id;
+	String prompt;
+	// Raw task shown in the team report. The prompt prepends role and
+	// work-mode instructions and must not leak into user-facing summaries.
+	String display_task;
+	Array roles;
+	LlmAgent *agent = nullptr;
+	String status = "running";
+	String error;
+	uint64_t started_ms = 0;
+	uint64_t ended_ms = 0;
+	uint64_t paused_at_ms = 0;
+	uint64_t timeout_ms = 60000;
+	int max_steps = 4;
+	int last_steps = 0;
+	int last_tool_calls = 0;
+	// G152: cumulative usage already folded into the parent session ledger.
+	int reported_prompt_tokens = 0;
+	int reported_completion_tokens = 0;
+	double reported_cost_usd = 0.0;
+	bool cancel_requested = false;
+	// G159: a team lead may grant a child a bounded write scope. Every
+	// non-read call still pauses for an explicit `agent.team action=approve`
+	// decision from the parent; these fields only decide what may be asked
+	// for, not what is automatically allowed.
+	bool write_enabled = false;
+	Array write_tools;
+	Array write_paths;
+	int writes_approved = 0;
+	int writes_rejected = 0;
+	String last_approval_actor;
+	// G331: a child ends through the same `done` phase whether it finished its
+	// task or merely burned the step budget and produced a wrap-up paragraph.
+	// The lead cannot read that difference, so a real team run treated "ran out
+	// of steps" as "the probe task succeeded". Record it and say it out loud.
+	bool budget_exhausted = false;
+};
+
 class AgentHost : public Object {
 	GDCLASS(AgentHost, Object);
+	friend class ProjectionService;
+	friend class ChatService;
+	friend class TeamService;
+	friend class ToolDispatchService;
+	friend class StagingService;
+	friend class SessionService;
+	friend class LlmRuntime;
+	friend class BridgeService;
+	friend class AutomationService;
+	friend class ToolPolicyService;
 
 	struct Confirmation {
 		String session_id;
@@ -64,52 +134,7 @@ class AgentHost : public Object {
 		Callable handler;
 	};
 
-	struct Subagent {
-		String id;
-		String parent_chat_id;
-		// Empty for children of a real chat. Grandchildren point at the child
-		// that spawned them, while root_chat_id always names the real chat so
-		// cancellation, cleanup and usage accounting can walk the whole tree.
-		String parent_child_id;
-		String root_chat_id;
-		int depth = 1;
-		String session_id;
-		String prompt;
-		// Raw task shown in the team report. The prompt prepends role and
-		// work-mode instructions and must not leak into user-facing summaries.
-		String display_task;
-		Array roles;
-		LlmAgent *agent = nullptr;
-		String status = "running";
-		String error;
-		uint64_t started_ms = 0;
-		uint64_t ended_ms = 0;
-		uint64_t paused_at_ms = 0;
-		uint64_t timeout_ms = 60000;
-		int max_steps = 4;
-		int last_steps = 0;
-		int last_tool_calls = 0;
-		// G152: cumulative usage already folded into the parent session ledger.
-		int reported_prompt_tokens = 0;
-		int reported_completion_tokens = 0;
-		double reported_cost_usd = 0.0;
-		bool cancel_requested = false;
-		// G159: a team lead may grant a child a bounded write scope. Every
-		// non-read call still pauses for an explicit `agent.team action=approve`
-		// decision from the parent; these fields only decide what may be asked
-		// for, not what is automatically allowed.
-		bool write_enabled = false;
-		Array write_tools;
-		Array write_paths;
-		int writes_approved = 0;
-		int writes_rejected = 0;
-		String last_approval_actor;
-		// G331: a child ends through the same `done` phase whether it finished its
-		// task or merely burned the step budget and produced a wrap-up paragraph.
-		// The lead cannot read that difference, so a real team run treated "ran out
-		// of steps" as "the probe task succeeded". Record it and say it out loud.
-		bool budget_exhausted = false;
-	};
+	using Subagent = agent::Subagent;
 
 	struct StagedFile {
 		String logical;
@@ -261,6 +286,17 @@ class AgentHost : public Object {
 	Vector<Dictionary> recent_calls;
 	RuntimeManager *runtime = nullptr;
 	LlmAgent *llm = nullptr;
+	// S2-C1: read-only projection surface split out of agent_host.cpp.
+	ProjectionService projection_service{ this };
+	ChatService chat_service{ this };
+	TeamService team_service{ this };
+	ToolDispatchService tool_dispatch_service{ this };
+	StagingService staging_service{ this };
+	SessionService session_service{ this };
+	LlmRuntime llm_runtime{ this };
+	BridgeService bridge_service{ this };
+	AutomationService automation_service{ this };
+	ToolPolicyService tool_policy_service{ this };
 	HashMap<String, LlmAgent *> llm_agents;
 	// Idle reclamation: every chat used to keep its LlmAgent (message mirror,
 	// HTTP client, tool index) resident for the whole editor session. Chats
@@ -656,6 +692,11 @@ public:
 	String chat_active_id() const { return chat_store.active_id(); }
 	String chat_active_title() const { return chat_store.active_title(); }
 	String chat_title(const String &p_chat_id) const { return chat_store.title_of(p_chat_id); }
+	// E1: coalescing telemetry for the store (full-store writes + bytes written).
+	Dictionary chat_store_write_stats() const { return ChatStore::write_stats(); }
+	void chat_store_reset_write_stats() { ChatStore::reset_write_stats(); }
+	// F5: external bridge state for the dock's permanent "no auth" badge.
+	Dictionary external_status() const;
 
 	PathSandbox &get_path_sandbox() { return path_sandbox; }
 	const PathSandbox &get_path_sandbox() const { return path_sandbox; }

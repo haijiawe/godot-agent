@@ -1,2 +1,0 @@
-G6_LOG=C:\Users\MSUser\AppData\Local\Temp\g6-workbench-x6i6xmsf\g6.log
-G6_RESULT=PASS

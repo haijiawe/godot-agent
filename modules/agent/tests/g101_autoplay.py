@@ -45,7 +45,7 @@ def main() -> int:
     parser.add_argument("--seconds", type=float, default=600.0)
     parser.add_argument("--editor", action="store_true", help="run the editor binary on a copied project instead of the exported build")
     parser.add_argument("--keep", action="store_true")
-    parser.add_argument("--out", type=Path, default=gate.ROOT / "docs" / "evidence" / "g101" / "g101-autoplay-victory.png")
+    parser.add_argument("--out", type=Path, default=Path(os.environ.get("AGENT_EVIDENCE_DIR", str(gate.ROOT.parents[2] / "agent-evidence"))) / "g101" / "g101-autoplay-victory.png")
     args = parser.parse_args()
 
     # The default target is the exported release build. It is a build product, not

@@ -2,6 +2,7 @@
 import os
 import shutil
 import sys
+import tempfile
 import time
 from pathlib import Path
 
@@ -16,11 +17,10 @@ BLACK_FRAME_BYTES = 20000
 
 def main() -> int:
     fixture = HERE.parent / "benchmarks" / "fixtures" / "g11-project"
-    project = Path(os.environ.get("TEMP") or ".") / "g315_chat_ui" / "project"
-    # Own copy of the project: borrowing g314's directory made this probe depend on
-    # whatever an earlier run (or g314) happened to leave there.
-    shutil.rmtree(project.parent, ignore_errors=True)
-    project.parent.mkdir(parents=True, exist_ok=True)
+    # Own unique copy of the project: borrowing a fixed directory made this probe
+    # depend on whatever an earlier run (or g314) left behind, and a stale locked
+    # directory failed copytree with FileExistsError.
+    project = Path(tempfile.mkdtemp(prefix="g315_chat_ui_")) / "project"
     shutil.copytree(fixture, project, ignore=shutil.ignore_patterns(".godot"))
     project = str(project)
     shot_dir = Path(r"D:\godot-master\dsh2-shots")

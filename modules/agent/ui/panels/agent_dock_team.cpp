@@ -110,26 +110,26 @@ String AgentDock::_subagent_roles_text(const Array &p_roles) const {
 }
 
 void AgentDock::_render_agents_roster(AgentHost *p_host) {
-	if (agents_roster == nullptr || p_host == nullptr) {
+	if (agents_ui.roster == nullptr || p_host == nullptr) {
 		return;
 	}
 	const Dictionary roster = p_host->llm_team_roster(p_host->chat_active_id());
 	if (!bool(roster.get("ok", false))) {
-		last_roster_signature = String();
-		if (team_approval_bar != nullptr) {
-			team_approval_bar->set_visible(false);
+		render_ui.last_roster_signature = String();
+		if (team_ui.approval_bar != nullptr) {
+			team_ui.approval_bar->set_visible(false);
 		}
-		if (agents_roster_cards != nullptr) {
-			while (agents_roster_cards->get_child_count() > 0) {
-				Node *child = agents_roster_cards->get_child(0);
-				agents_roster_cards->remove_child(child);
+		if (agents_ui.roster_cards != nullptr) {
+			while (agents_ui.roster_cards->get_child_count() > 0) {
+				Node *child = agents_ui.roster_cards->get_child(0);
+				agents_ui.roster_cards->remove_child(child);
 				child->queue_free();
 			}
 		}
-		agents_roster->set_text(TTR("Team policy is unavailable; create .agent/team_policy.json at the project root and retry."));
-		agents_roster->set_visible(true);
-		if (agents_status != nullptr) {
-			agents_status->set_text(TTR("Team policy is unavailable."));
+		agents_ui.roster->set_text(TTR("Team policy is unavailable; create .agent/team_policy.json at the project root and retry."));
+		agents_ui.roster->set_visible(true);
+		if (agents_ui.status != nullptr) {
+			agents_ui.status->set_text(TTR("Team policy is unavailable."));
 		}
 		return;
 	}
@@ -140,8 +140,8 @@ void AgentDock::_render_agents_roster(AgentHost *p_host) {
 	const Dictionary summary = roster.get("summary", Dictionary());
 	const Array team_queue = roster.get("queue", Array());
 	const bool auto_resume = bool(roster.get("auto_resume", true));
-	if (agents_auto_resume != nullptr) {
-		agents_auto_resume->set_pressed_no_signal(auto_resume);
+	if (agents_ui.auto_resume != nullptr) {
+		agents_ui.auto_resume->set_pressed_no_signal(auto_resume);
 	}
 	const String lead_role = String(lead.get("name", roster.get("lead_role", "")));
 	const String lead_label = String(lead.get("label", _role_label(lead_role)));
@@ -169,15 +169,15 @@ void AgentDock::_render_agents_roster(AgentHost *p_host) {
 			pending_call = String(pending_write.get("call_id", ""));
 		}
 	}
-	if (team_approval_bar != nullptr) {
-		team_approval_bar->set_visible(pending_count > 0);
-		if (pending_count > 0 && team_approval_status != nullptr) {
-			String text = vformat(TTR("Write pending: %s | %s (call %s)"), pending_role, pending_tool, pending_call);
+	if (team_ui.approval_bar != nullptr) {
+		team_ui.approval_bar->set_visible(pending_count > 0);
+		if (pending_count > 0 && team_ui.approval_status != nullptr) {
+			String text = TTR("Write pending: {pending_role} | {pending_tool} (call {pending_call})").format(Dictionary({ { "pending_role", pending_role }, { "pending_tool", pending_tool }, { "pending_call", pending_call } }));
 			if (pending_count > 1) {
-				text += vformat(TTR(" | %d more"), pending_count - 1);
+				text += TTR(" | {v} more").format(Dictionary({ { "v", pending_count - 1 } }));
 			}
-			team_approval_status->set_text(text);
-			team_approval_status->set_tooltip_text(TTR("After you approve or reject, the member continues; the write lands on the next frame."));
+			team_ui.approval_status->set_text(text);
+			team_ui.approval_status->set_tooltip_text(TTR("After you approve or reject, the member continues; the write lands on the next frame."));
 		}
 	}
 
@@ -284,9 +284,9 @@ void AgentDock::_render_agents_roster(AgentHost *p_host) {
 		const Dictionary member = members[i];
 		structure += "|" + String(member.get("name", "")) + ":" + String(member.get("label", ""));
 	}
-	if (structure != last_roster_signature || agents_roster_cards == nullptr ||
-			agents_roster_cards->get_child_count() == 0) {
-		last_roster_signature = structure;
+	if (structure != render_ui.last_roster_signature || agents_ui.roster_cards == nullptr ||
+			agents_ui.roster_cards->get_child_count() == 0) {
+		render_ui.last_roster_signature = structure;
 		struct RosterCardSpec {
 			String role;
 			String label;
@@ -312,7 +312,7 @@ void AgentDock::_render_agents_roster(AgentHost *p_host) {
 			specs.push_back(spec);
 		}
 		// Keyed by role: adding/removing a member only touches the affected card.
-		reconcile_keyed_rows<RosterCardSpec>(agents_roster_cards, specs,
+		reconcile_keyed_rows<RosterCardSpec>(agents_ui.roster_cards, specs,
 				[](const RosterCardSpec &p_spec) { return "role:" + p_spec.role; },
 				[this](const RosterCardSpec &p_spec) -> Node * {
 					PanelContainer *card = memnew(PanelContainer);
@@ -361,9 +361,9 @@ void AgentDock::_render_agents_roster(AgentHost *p_host) {
 				});
 	}
 
-	if (agents_roster_cards != nullptr) {
-		for (int i = 0; i < agents_roster_cards->get_child_count(); i++) {
-			PanelContainer *card = Object::cast_to<PanelContainer>(agents_roster_cards->get_child(i));
+	if (agents_ui.roster_cards != nullptr) {
+		for (int i = 0; i < agents_ui.roster_cards->get_child_count(); i++) {
+			PanelContainer *card = Object::cast_to<PanelContainer>(agents_ui.roster_cards->get_child(i));
 			if (card == nullptr) {
 				continue;
 			}
@@ -398,13 +398,13 @@ void AgentDock::_render_agents_roster(AgentHost *p_host) {
 					const int count = int(state.get("count", 0));
 					const Dictionary pending_write = state.get("pending_write", Dictionary());
 					if (!pending_write.is_empty()) {
-						status_text = vformat(TTR("Awaiting approval | %s"), String(pending_write.get("tool", "")));
+						status_text = TTR("Awaiting approval | {v}").format(Dictionary({ { "v", String(pending_write.get("tool", "")) } }));
 						status_color = kWarnAmber;
 					} else if (status == "queued") {
 						status_text = TTR("Queued");
 						status_color = kInfoBlue;
 					} else if (status == "running") {
-						status_text = vformat(TTR("Running | %d/%d"), steps, max_steps);
+						status_text = TTR("Running | {steps}/{max_steps}").format(Dictionary({ { "steps", steps }, { "max_steps", max_steps } }));
 						status_color = kAgentAccent;
 					} else if (status == "done") {
 						status_text = elapsed_ms >= 100 ? vformat(TTR("Done | %.1f s"), double(elapsed_ms) / 1000.0) : TTR("Done");
@@ -422,7 +422,7 @@ void AgentDock::_render_agents_roster(AgentHost *p_host) {
 					detail += vformat(TTR("\nStatus: %s | %d/%d steps | %d tool calls | %.1f s | %d dispatches"),
 							_status_label(status), steps, max_steps, tool_calls, double(elapsed_ms) / 1000.0, count);
 					if (!pending_write.is_empty()) {
-						detail += vformat(TTR("\nAwaiting approval: %s (call %s)"), String(pending_write.get("tool", "")), String(pending_write.get("call_id", "")));
+						detail += TTR("\nAwaiting approval: {v} (call {v1})").format(Dictionary({ { "v", String(pending_write.get("tool", "")) }, { "v1", String(pending_write.get("call_id", "")) } }));
 					}
 					if (bool(state.get("write_enabled", false))) {
 						detail += TTR("\nPermission: controlled write (each write is approved by the lead)");
@@ -459,10 +459,10 @@ void AgentDock::_render_agents_roster(AgentHost *p_host) {
 		}
 	}
 
-	if (agents_active != nullptr) {
-		while (agents_active->get_child_count() > 0) {
-			Node *child = agents_active->get_child(0);
-			agents_active->remove_child(child);
+	if (agents_ui.active != nullptr) {
+		while (agents_ui.active->get_child_count() > 0) {
+			Node *child = agents_ui.active->get_child(0);
+			agents_ui.active->remove_child(child);
 			child->queue_free();
 		}
 		int running_count = 0;
@@ -490,10 +490,9 @@ void AgentDock::_render_agents_roster(AgentHost *p_host) {
 
 		Label *active_header = memnew(Label);
 		active_header->set_name(kAgentsActiveTitle);
-		active_header->set_text(vformat(TTR("Team activity | running %d | done %d%s"),
-				running_count, done_count, failed_count > 0 ? vformat(TTR(" | failed %d"), failed_count) : String()));
+		active_header->set_text(TTR("Team activity | running {running_count} | done {done_count}{v2}").format(Dictionary({ { "running_count", running_count }, { "done_count", done_count }, { "v2", failed_count > 0 ? vformat(TTR(" | failed %d"), failed_count) : String() } })));
 		active_header->set_theme_type_variation(ui_theme_variants::role_font_variation(true, 13));
-		agents_active->add_child(active_header);
+		agents_ui.active->add_child(active_header);
 
 		auto add_activity_row = [&](const Dictionary &p_member, const Dictionary &p_state) {
 			const String role = String(p_member.get("name", ""));
@@ -514,7 +513,7 @@ void AgentDock::_render_agents_roster(AgentHost *p_host) {
 				status_text = TTR("Queued");
 				status_color = kInfoBlue;
 			} else if (status == "running") {
-				status_text = vformat(TTR("Running %d/%d"), steps, max_steps);
+				status_text = TTR("Running {steps}/{max_steps}").format(Dictionary({ { "steps", steps }, { "max_steps", max_steps } }));
 				status_color = kAgentAccent;
 			} else if (status == "done") {
 				status_text = elapsed_ms >= 100
@@ -554,7 +553,7 @@ void AgentDock::_render_agents_roster(AgentHost *p_host) {
 			row->set_name("AgentsActiveRow_" + role);
 			row->set_theme_type_variation(ui_theme_variants::gap_variation(4));
 			row->set_custom_minimum_size(Size2(0, 20));
-			agents_active->add_child(row);
+			agents_ui.active->add_child(row);
 
 			Label *dot = memnew(Label);
 			dot->set_text(String::utf8("●"));
@@ -624,20 +623,20 @@ void AgentDock::_render_agents_roster(AgentHost *p_host) {
 			empty->set_text(TTR("No running members; ask the project lead to dispatch work in chat, or expand the role catalog."));
 			empty->set_autowrap_mode(TextServer::AUTOWRAP_WORD_SMART);
 			empty->set_theme_type_variation(ui_theme_variants::role_font_variation(true, 12));
-			agents_active->add_child(empty);
+			agents_ui.active->add_child(empty);
 		} else if (shown < members.size()) {
 			Label *more = memnew(Label);
 			more->set_name(kAgentsActiveMore);
-			more->set_text(vformat(TTR("%d more roles on standby; expand the role catalog to view them"), members.size() - shown));
+			more->set_text(TTR("{v} more roles on standby; expand the role catalog to view them").format(Dictionary({ { "v", members.size() - shown } })));
 			more->set_theme_type_variation(ui_theme_variants::role_font_variation(true, 12));
-			agents_active->add_child(more);
+			agents_ui.active->add_child(more);
 		}
-		agents_active->set_meta("has_rows", shown > 0);
+		agents_ui.active->set_meta("has_rows", shown > 0);
 	}
-	if (agents_roster_toggle != nullptr) {
-		agents_roster_toggle->set_text(agents_roster_expanded
+	if (agents_ui.roster_toggle != nullptr) {
+		agents_ui.roster_toggle->set_text(agents_ui.roster_expanded
 				? TTR("Collapse roles")
-				: vformat(TTR("Role catalog (%d)"), members.size() + 1));
+				: TTR("Role catalog ({v})").format(Dictionary({ { "v", members.size() + 1 } })));
 	}
 
 	String member_names;
@@ -656,7 +655,7 @@ void AgentDock::_render_agents_roster(AgentHost *p_host) {
 	const int writes_pending = int(summary.get("writes_pending", 0));
 	String pending_line;
 	if (writes_pending > 0) {
-		pending_line = vformat(TTR("\nAwaiting approval: %d member writes"), writes_pending);
+		pending_line = TTR("\nAwaiting approval: {writes_pending} member writes").format(Dictionary({ { "writes_pending", writes_pending } }));
 	}
 	String recent_line;
 	if (!team_history.is_empty() && team_history[0].get_type() == Variant::DICTIONARY) {
@@ -665,49 +664,44 @@ void AgentDock::_render_agents_roster(AgentHost *p_host) {
 		if (recent_text.length() > 90) {
 			recent_text = recent_text.substr(0, 90) + TTR("...");
 		}
-		recent_line = vformat(TTR("\nLast: %s | %s%s"),
-				String(recent.get("role_label", _role_label(String(recent.get("role", ""))))),
-				_status_label(String(recent.get("status", ""))),
-				recent_text.is_empty() ? String() : String::utf8(" · ") + recent_text);
+		recent_line = TTR("\nLast: {v} | {v1}{v2}").format(Dictionary({ { "v", String(recent.get("role_label", _role_label(String(recent.get("role", ""))))) }, { "v1", _status_label(String(recent.get("status", ""))) }, { "v2", recent_text.is_empty() ? String() : String::utf8(" · ") + recent_text } }));
 	}
-	agents_roster->set_text(vformat(TTR("Team: %s | Lead: %s\nMembers (%d): %s%s%s"),
-			team_name, lead_label, members.size(),
-			member_names.is_empty() ? TTR("None") : member_names, pending_line, recent_line));
+	agents_ui.roster->set_text(TTR("Team: {team_name} | Lead: {lead_label}\nMembers ({v2}): {v3}{pending_line}{recent_line}").format(Dictionary({ { "team_name", team_name }, { "lead_label", lead_label }, { "v2", members.size() }, { "v3", member_names.is_empty() ? TTR("None") : member_names }, { "pending_line", pending_line }, { "recent_line", recent_line } })));
 	// The dock is narrow; the roster is reference detail, not the primary
 	// reading line. Keep the node current for probes and expose it as tooltip.
-	agents_roster->set_visible(false);
-	if (agents_status != nullptr) {
-		agents_status->set_tooltip_text(agents_roster->get_text());
+	agents_ui.roster->set_visible(false);
+	if (agents_ui.status != nullptr) {
+		agents_ui.status->set_tooltip_text(agents_ui.roster->get_text());
 	}
 }
 
 void AgentDock::_toggle_agents_roster(bool p_expanded) {
-	agents_roster_expanded = p_expanded;
-	if (agents_roster_cards != nullptr) {
-		agents_roster_cards->set_visible(p_expanded && !agents_report_pinned);
-		if (agents_roster_cards->is_visible()) {
+	agents_ui.roster_expanded = p_expanded;
+	if (agents_ui.roster_cards != nullptr) {
+		agents_ui.roster_cards->set_visible(p_expanded && !agents_ui.report_pinned);
+		if (agents_ui.roster_cards->is_visible()) {
 			_update_team_columns();
 		}
 	}
-	if (agents_roster_toggle != nullptr) {
-		agents_roster_toggle->set_text(p_expanded
+	if (agents_ui.roster_toggle != nullptr) {
+		agents_ui.roster_toggle->set_text(p_expanded
 				? TTR("Collapse roles")
 				: TTR("Role catalog"));
 	}
 }
 
 void AgentDock::_set_agents_log_expanded(bool p_expanded) {
-	agents_log_expanded = p_expanded;
-	if (agents_view != nullptr) {
-		agents_view->set_visible(p_expanded);
+	agents_ui.log_expanded = p_expanded;
+	if (agents_ui.view != nullptr) {
+		agents_ui.view->set_visible(p_expanded);
 	}
-	if (agents_log_toggle != nullptr) {
-		agents_log_toggle->set_text(p_expanded ? TTR("Collapse log") : TTR("Expand log"));
+	if (agents_ui.log_toggle != nullptr) {
+		agents_ui.log_toggle->set_text(p_expanded ? TTR("Collapse log") : TTR("Expand log"));
 	}
 }
 
 void AgentDock::_toggle_agents_log() {
-	_set_agents_log_expanded(!agents_log_expanded);
+	_set_agents_log_expanded(!agents_ui.log_expanded);
 }
 
 void AgentDock::_set_team_auto_resume(bool p_enabled) {
@@ -716,8 +710,8 @@ void AgentDock::_set_team_auto_resume(bool p_enabled) {
 		return;
 	}
 	const Dictionary result = host->llm_team_auto_resume(host->chat_active_id(), p_enabled);
-	if (agents_status != nullptr) {
-		agents_status->set_text(_error_message_label(String(result.get("message", p_enabled ? TTR("Auto-resume is on.") : TTR("Auto-resume is off.")))));
+	if (agents_ui.status != nullptr) {
+		agents_ui.status->set_text(_error_message_label(String(result.get("message", p_enabled ? TTR("Auto-resume is on.") : TTR("Auto-resume is off.")))));
 	}
 	_render_agents_roster(host);
 	_render_subagents(host);
@@ -747,8 +741,8 @@ void AgentDock::_decide_team_write(bool p_approve) {
 		break;
 	}
 	if (child_id.is_empty()) {
-		if (agents_status != nullptr) {
-			agents_status->set_text(TTR("No member writes are awaiting approval."));
+		if (agents_ui.status != nullptr) {
+			agents_ui.status->set_text(TTR("No member writes are awaiting approval."));
 		}
 		_render_agents_roster(host);
 		return;
@@ -758,48 +752,47 @@ void AgentDock::_decide_team_write(bool p_approve) {
 			p_approve ? String() : TTR("User rejected the member write on the Team page"),
 			"user");
 	if (bool(out.get("ok", false))) {
-		if (agents_status != nullptr) {
-			agents_status->set_text(p_approve
-					? vformat(TTR("Approved member write | %s; it runs on the next frame."), tool)
-					: vformat(TTR("Rejected member write | %s; it will not be written."), tool));
+		if (agents_ui.status != nullptr) {
+			agents_ui.status->set_text(p_approve
+					? TTR("Approved member write | {tool}; it runs on the next frame.").format(Dictionary({ { "tool", tool } }))
+					: TTR("Rejected member write | {tool}; it will not be written.").format(Dictionary({ { "tool", tool } })));
 		}
-	} else if (agents_status != nullptr) {
+	} else if (agents_ui.status != nullptr) {
 		const String code = String(out.get("code", ""));
-		agents_status->set_text(code.is_empty()
+		agents_ui.status->set_text(code.is_empty()
 				? TTR("Write approval failed; refresh the team page and retry.")
-				: vformat(TTR("Write approval failed (%s); refresh the team page and retry."), code));
+				: TTR("Write approval failed ({code}); refresh the team page and retry.").format(Dictionary({ { "code", code } })));
 	}
 	_render_agents_roster(host);
 	_render_subagents(host);
 }
 
 void AgentDock::_render_team_report(AgentHost *p_host) {
-	if (p_host == nullptr || agents_view == nullptr) {
+	if (p_host == nullptr || agents_ui.view == nullptr) {
 		return;
 	}
 	const Dictionary result = p_host->llm_team_report(p_host->chat_active_id());
 	if (!bool(result.get("ok", false))) {
-		if (agents_status != nullptr) {
-			agents_status->set_text(TTR("Summary failed: team policy or chat is unavailable."));
+		if (agents_ui.status != nullptr) {
+			agents_ui.status->set_text(TTR("Summary failed: team policy or chat is unavailable."));
 		}
 		return;
 	}
-	agents_view->clear();
-	agents_view->add_text(String(result.get("report", "")));
-	agents_view->scroll_to_line(0);
-	if (agents_status != nullptr) {
+	agents_ui.view->clear();
+	agents_ui.view->add_text(String(result.get("report", "")));
+	agents_ui.view->scroll_to_line(0);
+	if (agents_ui.status != nullptr) {
 		const Dictionary summary = result.get("summary", Dictionary());
-		String status_text = vformat(TTR("Team summary | done %d | running %d | queued %d | failed %d"),
-				int(summary.get("done", 0)), int(summary.get("running", 0)), int(summary.get("queued", 0)), int(summary.get("failed", 0)));
+		String status_text = TTR("Team summary | done {v} | running {v1} | queued {v2} | failed {v3}").format(Dictionary({ { "v", int(summary.get("done", 0)) }, { "v1", int(summary.get("running", 0)) }, { "v2", int(summary.get("queued", 0)) }, { "v3", int(summary.get("failed", 0)) } }));
 		const int writes_pending = int(summary.get("writes_pending", 0));
 		if (writes_pending > 0) {
-			status_text += vformat(TTR(" | pending writes %d"), writes_pending);
+			status_text += TTR(" | pending writes {writes_pending}").format(Dictionary({ { "writes_pending", writes_pending } }));
 		}
-		agents_status->set_text(status_text);
+		agents_ui.status->set_text(status_text);
 	}
-	if (agents_cancel != nullptr) {
-		agents_cancel->set_disabled(true);
-		agents_cancel->set_visible(false);
+	if (agents_ui.cancel != nullptr) {
+		agents_ui.cancel->set_disabled(true);
+		agents_ui.cancel->set_visible(false);
 	}
 }
 
@@ -808,37 +801,37 @@ void AgentDock::_show_team_report() {
 	if (host == nullptr) {
 		return;
 	}
-	if (agents_report_pinned) {
+	if (agents_ui.report_pinned) {
 		// Return to the member list and the selected member's detail.
-		agents_report_pinned = false;
-		if (agents_report != nullptr) {
-			agents_report->set_text(TTR("Summary report"));
+		agents_ui.report_pinned = false;
+		if (agents_ui.report != nullptr) {
+			agents_ui.report->set_text(TTR("Summary report"));
 		}
-		last_subagents_signature = String();
+		render_ui.last_subagents_signature = String();
 		_render_subagents(host);
 		return;
 	}
-	agents_report_pinned = true;
-	selected_subagent_id = String();
-	if (agents_list != nullptr) {
-		agents_list->deselect_all();
-		agents_list->set_visible(false);
-		agents_list->set_custom_minimum_size(Size2(0, 0));
+	agents_ui.report_pinned = true;
+	agents_ui.selected_subagent_id = String();
+	if (agents_ui.list != nullptr) {
+		agents_ui.list->deselect_all();
+		agents_ui.list->set_visible(false);
+		agents_ui.list->set_custom_minimum_size(Size2(0, 0));
 	}
-	if (agents_roster != nullptr) {
-		agents_roster->set_visible(false);
+	if (agents_ui.roster != nullptr) {
+		agents_ui.roster->set_visible(false);
 	}
-	if (agents_roster_cards != nullptr) {
-		agents_roster_cards->set_visible(false);
+	if (agents_ui.roster_cards != nullptr) {
+		agents_ui.roster_cards->set_visible(false);
 	}
-	if (agents_active != nullptr) {
-		agents_active->set_visible(false);
+	if (agents_ui.active != nullptr) {
+		agents_ui.active->set_visible(false);
 	}
-	if (agents_roster_toggle != nullptr) {
-		agents_roster_toggle->set_visible(false);
+	if (agents_ui.roster_toggle != nullptr) {
+		agents_ui.roster_toggle->set_visible(false);
 	}
-	if (agents_report != nullptr) {
-		agents_report->set_text(TTR("Back to members"));
+	if (agents_ui.report != nullptr) {
+		agents_ui.report->set_text(TTR("Back to members"));
 	}
 	_set_agents_log_expanded(true);
 	_render_team_report(host);
