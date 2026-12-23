@@ -44,8 +44,11 @@ def main() -> int:
         print(("PASS " if condition else "FAIL ") + name + ("" if condition else f" -> {detail}"))
 
     try:
-        shutil.copytree(REPO / "tests" / "fixtures" / "g291-breakout-start", project,
-                        ignore=shutil.ignore_patterns(".godot", "*.uid", "*.import"))
+        shutil.copytree(
+            REPO / "tests" / "fixtures" / "g291-breakout-start",
+            project,
+            ignore=shutil.ignore_patterns(".godot", "*.uid", "*.import"),
+        )
         (project / "art").mkdir()
         # Headless avoids the Xvfb/llvmpipe frame-rate dependency: the queue
         # advances one import per editor tick, so a software-rendered editor
@@ -58,49 +61,66 @@ def main() -> int:
                 shutil.copy2(src, project / "art" / src.name)
             check("no_sidecars_before", not list((project / "art").glob("*.import")))
 
-            reply = engine.call("tools/call", {
-                "name": "resource.import_settings",
-                "arguments": {"action": "import", "paths": ["res://art"]},
-                "confirm": True,
-            })
+            reply = engine.call(
+                "tools/call",
+                {
+                    "name": "resource.import_settings",
+                    "arguments": {"action": "import", "paths": ["res://art"]},
+                    "confirm": True,
+                },
+            )
             data = reply.get("result", {}).get("structuredContent", reply)
             payload = data.get("data") or {}
             check("directory_import_ok", bool(data.get("ok")), data.get("code"))
             check("expanded_all_files", int(payload.get("count", 0)) == 10, payload.get("count"))
             check("queued_task", bool(payload.get("queued")), payload)
-            check("paths_are_files",
-                  all(str(p).endswith(".png") for p in (payload.get("paths") or [])),
-                  payload.get("paths"))
+            check(
+                "paths_are_files",
+                all(str(p).endswith(".png") for p in (payload.get("paths") or [])),
+                payload.get("paths"),
+            )
 
             time.sleep(6)
             sidecars = sorted((project / "art").glob("*.import"))
             check("sidecars_written", len(sidecars) == 10, len(sidecars))
 
-            missing = engine.call("tools/call", {
-                "name": "resource.import_settings",
-                "arguments": {"action": "import", "paths": ["res://nope"]},
-            })
+            missing = engine.call(
+                "tools/call",
+                {
+                    "name": "resource.import_settings",
+                    "arguments": {"action": "import", "paths": ["res://nope"]},
+                },
+            )
             missing_data = missing.get("result", {}).get("structuredContent", missing)
             check("missing_path_not_found", missing_data.get("code") == "not_found", missing_data.get("code"))
-            check("missing_path_hint",
-                  "既不是文件也不是目录" in str((missing_data.get("data") or {}).get("fix", "")),
-                  missing_data.get("data"))
+            check(
+                "missing_path_hint",
+                "既不是文件也不是目录" in str((missing_data.get("data") or {}).get("fix", "")),
+                missing_data.get("data"),
+            )
 
             (project / "empty").mkdir()
             (project / "empty" / "notes.txt").write_text("no importer here\n", encoding="utf-8")
-            empty = engine.call("tools/call", {
-                "name": "resource.import_settings",
-                "arguments": {"action": "import", "paths": ["res://empty"]},
-            })
+            empty = engine.call(
+                "tools/call",
+                {
+                    "name": "resource.import_settings",
+                    "arguments": {"action": "import", "paths": ["res://empty"]},
+                },
+            )
             empty_data = empty.get("result", {}).get("structuredContent", empty)
-            check("dir_without_source_has_hint",
-                  "没有可导入的源文件" in str((empty_data.get("data") or {}).get("fix", "")),
-                  empty_data.get("data"))
+            check(
+                "dir_without_source_has_hint",
+                "没有可导入的源文件" in str((empty_data.get("data") or {}).get("fix", "")),
+                empty_data.get("data"),
+            )
     finally:
         shutil.rmtree(root, ignore_errors=True)
 
-    print(f"G293_IMPORT_DIR_RESULT={'PASS' if not failures else 'FAIL'} "
-          f"passed={checks - len(failures)} failed={len(failures)}")
+    print(
+        f"G293_IMPORT_DIR_RESULT={'PASS' if not failures else 'FAIL'} "
+        f"passed={checks - len(failures)} failed={len(failures)}"
+    )
     for item in failures:
         print("  " + item)
     return 0 if not failures else 1

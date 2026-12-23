@@ -135,6 +135,16 @@
 
 # Modules
 
+## Agent
+/modules/agent/                                  @haijiawe
+/modules/agent/**/SCsub                          @haijiawe @godotengine/buildsystem
+/modules/agent/**/*.py                           @haijiawe @godotengine/buildsystem
+/modules/agent/**/tests/**                       @haijiawe @godotengine/tests
+/modules/agent/**/tests/**/*.py                  @haijiawe @godotengine/tests @godotengine/buildsystem
+/modules/agent/**/doc_classes/                   @haijiawe @godotengine/documentation
+/modules/agent/editor/**                         @haijiawe @godotengine/editor
+/modules/agent/editor/**/*.py                    @haijiawe @godotengine/editor @godotengine/buildsystem
+
 ## Audio (+ video)
 /modules/interactive_music/                   @godotengine/audio
 /modules/interactive_music/**/*.py            @godotengine/audio @godotengine/buildsystem
