@@ -34,6 +34,8 @@ from __future__ import annotations
 
 import pathlib
 
+from _gen_header import license_header
+
 ROOT = pathlib.Path(__file__).resolve().parent.parent
 SKILLS_DIR = ROOT / "skills"
 TARGET = ROOT / "skill" / "skill_bundled.cpp"
@@ -138,8 +140,9 @@ def render(root: pathlib.Path = SKILLS_DIR) -> str:
     # No shipped packs is a valid state: the archive is empty and the host writes
     # nothing. A third-party pack is opt-in (see tools/fetch-godot-docs.py), so the
     # committed tree must not require one to build.
-    literal = "\n".join(f'\t"{chunk}"' for chunk in chunks) if chunks else '\t""'
-    return HEADER.format(marker=MARKER, chunks=literal, size=len(raw.encode("utf-8")))
+    literal = "\n".join(f'\t\t"{chunk}"' for chunk in chunks) if chunks else '\t\t""'
+    body = HEADER.format(marker=MARKER, chunks=literal, size=len(raw.encode("utf-8")))
+    return license_header("skill_bundled.cpp") + "\n" + body
 
 
 def main() -> int:

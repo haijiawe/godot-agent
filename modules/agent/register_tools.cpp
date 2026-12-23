@@ -92,6 +92,7 @@
 #include "scene/scene_validate.h"
 #include "scene/skeleton_tools.h"
 
+// clang-format off
 namespace agent {
 
 void register_g0_tools(ToolRegistry &r_registry) {
@@ -1926,9 +1927,7 @@ void register_g0_tools(ToolRegistry &r_registry) {
 		def.name = "runtime.run";
 		def.summary = "Start, query, capture or stop a separate Godot game process; optionally record the run to AVI or PNG frames with audio";
 		def.capability = "runtime.control";
-		def.
-			requires
-		= { "runtime.read" };
+		def.requires = { "runtime.read" };
 		def.tier = "T3";
 		def.async = true;
 		def.thread = "main";
@@ -1952,9 +1951,7 @@ void register_g0_tools(ToolRegistry &r_registry) {
 		def.name = "runtime.input";
 		def.summary = "Press actions, keys, joypad or mouse buttons, move the pointer, drag, or synthesize touch input in the running game, optionally in a named Viewport or SubViewportContainer";
 		def.capability = "runtime.control";
-		def.
-			requires
-		= { "runtime.read" };
+		def.requires = { "runtime.read" };
 		def.tier = "T3";
 		def.thread = "main";
 		def.params = {
@@ -1990,9 +1987,7 @@ void register_g0_tools(ToolRegistry &r_registry) {
 		def.name = "runtime.capture";
 		def.summary = "Capture a fresh screenshot of the running game viewport";
 		def.capability = "runtime.control";
-		def.
-			requires
-		= { "runtime.read" };
+		def.requires = { "runtime.read" };
 		def.tier = "T3";
 		def.editor_only = true;
 		def.thread = "main";
@@ -2013,9 +2008,7 @@ void register_g0_tools(ToolRegistry &r_registry) {
 		def.name = "runtime.time";
 		def.summary = "Set Engine time scale or freeze time in the running game";
 		def.capability = "runtime.control";
-		def.
-			requires
-		= { "runtime.read" };
+		def.requires = { "runtime.read" };
 		def.tier = "T3";
 		def.thread = "main";
 		def.params = {
@@ -2031,9 +2024,7 @@ void register_g0_tools(ToolRegistry &r_registry) {
 		def.name = "runtime.scene";
 		def.summary = "Read, pause, resume, change or reload the running game's current SceneTree scene";
 		def.capability = "runtime.control";
-		def.
-			requires
-		= { "runtime.read" };
+		def.requires = { "runtime.read" };
 		def.tier = "T3";
 		def.thread = "main";
 		def.params = {
@@ -2049,9 +2040,7 @@ void register_g0_tools(ToolRegistry &r_registry) {
 		def.name = "runtime.step";
 		def.summary = "Advance the running game by a bounded number of frames";
 		def.capability = "runtime.control";
-		def.
-			requires
-		= { "runtime.read" };
+		def.requires = { "runtime.read" };
 		def.tier = "T3";
 		def.thread = "main";
 		def.params = {
@@ -2067,9 +2056,7 @@ void register_g0_tools(ToolRegistry &r_registry) {
 		def.name = "runtime.command";
 		def.summary = "List, describe or call a command explicitly registered by the running game";
 		def.capability = "runtime.control";
-		def.
-			requires
-		= { "runtime.read" };
+		def.requires = { "runtime.read" };
 		def.tier = "T3";
 		def.thread = "main";
 		def.params = {
@@ -2086,9 +2073,7 @@ void register_g0_tools(ToolRegistry &r_registry) {
 		def.name = "runtime.object";
 		def.summary = "Navigate, attach, inspect, read, write, call, add, remove or reparent live game objects";
 		def.capability = "runtime.control";
-		def.
-			requires
-		= { "runtime.read" };
+		def.requires = { "runtime.read" };
 		def.tier = "T3";
 		def.dry_run = true;
 		def.editor_only = true;
@@ -2119,9 +2104,7 @@ void register_g0_tools(ToolRegistry &r_registry) {
 		def.name = "runtime.ui";
 		def.summary = "Find, click, focus, type into or scroll live game Control nodes by path";
 		def.capability = "runtime.control";
-		def.
-			requires
-		= { "runtime.read" };
+		def.requires = { "runtime.read" };
 		def.tier = "T3";
 		def.dry_run = true;
 		def.editor_only = true;
@@ -2153,9 +2136,7 @@ void register_g0_tools(ToolRegistry &r_registry) {
 		def.name = "runtime.pick";
 		def.summary = "Raycast from a normalized viewport point and report the first 3D physics hit";
 		def.capability = "runtime.control";
-		def.
-			requires
-		= { "runtime.read" };
+		def.requires = { "runtime.read" };
 		def.tier = "T3";
 		def.editor_only = true;
 		def.thread = "main";
@@ -2177,9 +2158,7 @@ void register_g0_tools(ToolRegistry &r_registry) {
 		def.name = "runtime.wait";
 		def.summary = "Wait for game frames, wall time, a command condition, an object property, or a node signal. Waits that finish within about 0.8 s return the final result directly; a longer wait returns status=\"running\" with a wait_id, and calling runtime.wait again with only that wait_id resumes the same wait (same deadline, same handles) without blocking the editor";
 		def.capability = "runtime.control";
-		def.
-			requires
-		= { "runtime.read" };
+		def.requires = { "runtime.read" };
 		def.tier = "T3";
 		def.editor_only = true;
 		def.thread = "main";
@@ -2222,9 +2201,7 @@ void register_g0_tools(ToolRegistry &r_registry) {
 		def.name = "runtime.multiplayer";
 		def.summary = "Inspect, host, join, close or RPC over a running game's MultiplayerAPI/ENet or WebSocket peer, and manage UPNP port mappings";
 		def.capability = "runtime.control";
-		def.
-			requires
-		= { "runtime.read" };
+		def.requires = { "runtime.read" };
 		def.tier = "T3";
 		def.thread = "main";
 		def.params = {
@@ -2256,9 +2233,7 @@ void register_g0_tools(ToolRegistry &r_registry) {
 		def.name = "runtime.xr";
 		def.summary = "Inspect or control XRServer interfaces, initialization and world scale in a running game";
 		def.capability = "runtime.control";
-		def.
-			requires
-		= { "runtime.read" };
+		def.requires = { "runtime.read" };
 		def.tier = "T3";
 		def.thread = "main";
 		def.params = {
@@ -2276,9 +2251,7 @@ void register_g0_tools(ToolRegistry &r_registry) {
 		def.name = "runtime.script";
 		def.summary = "Instantiate a res:// GDScript and call one method in a running debug game";
 		def.capability = "runtime.control";
-		def.
-			requires
-		= { "runtime.read" };
+		def.requires = { "runtime.read" };
 		def.tier = "T3";
 		def.dry_run = true;
 		def.thread = "main";
@@ -2297,9 +2270,7 @@ void register_g0_tools(ToolRegistry &r_registry) {
 		def.name = "runtime.audio";
 		def.summary = "Inspect or control live game audio buses, bus effects and AudioStreamPlayer nodes";
 		def.capability = "runtime.control";
-		def.
-			requires
-		= { "runtime.read" };
+		def.requires = { "runtime.read" };
 		def.tier = "T3";
 		def.dry_run = true;
 		def.editor_only = true;
@@ -2337,9 +2308,7 @@ void register_g0_tools(ToolRegistry &r_registry) {
 		def.name = "runtime.animation";
 		def.summary = "Inspect or control AnimationPlayer and AnimationTree nodes in a running game";
 		def.capability = "runtime.control";
-		def.
-			requires
-		= { "runtime.read" };
+		def.requires = { "runtime.read" };
 		def.tier = "T3";
 		def.dry_run = true;
 		def.editor_only = true;
@@ -2370,9 +2339,7 @@ void register_g0_tools(ToolRegistry &r_registry) {
 		def.name = "playtest.run";
 		def.summary = "Start a game, run a scripted input/capture/assert scenario, and return a deterministic report";
 		def.capability = "runtime.control";
-		def.
-			requires
-		= { "runtime.read" };
+		def.requires = { "runtime.read" };
 		def.tier = "T3";
 		def.dry_run = true;
 		def.editor_only = true;
@@ -2403,9 +2370,7 @@ void register_g0_tools(ToolRegistry &r_registry) {
 		def.name = "sandbox.probe";
 		def.summary = "Spawn short probe commands under the sandbox policy and verify that writes inside the workspace succeed while writes outside it are denied";
 		def.capability = "runtime.control";
-		def.
-			requires
-		= { "runtime.read" };
+		def.requires = { "runtime.read" };
 		def.tier = "T2";
 		def.async = true;
 		def.thread = "main";
@@ -3172,9 +3137,7 @@ void register_g0_tools(ToolRegistry &r_registry) {
 		def.name = "workspace.apply_patch";
 		def.summary = "Stage a unified diff or a *** Begin Patch block in the session; hunks without line numbers anchor on their context lines, numbered hunks slide up to 500 lines and tolerate whitespace-only context drift (trimmed, then whitespace collapsed) while added/removed lines must match verbatim";
 		def.capability = "workspace.write";
-		def.
-			requires
-		= { "workspace.read" };
+		def.requires = { "workspace.read" };
 		def.tier = "T2";
 		def.dry_run = true;
 		def.requires_confirmation = true;
@@ -3320,7 +3283,7 @@ void register_g0_tools(ToolRegistry &r_registry) {
 	{
 		ToolDef def;
 		def.name = "particles.query";
-		def.summary = "List GPUParticles2D/3D and CPUParticles2D/3D nodes with emission settings. Generic reads work through scene.query; this tool summarizes emission settings in one call.";
+		def.summary = "List GPUParticles2D/3D and CPUParticles2D/3D nodes with emission settings. Generic reads work through scene.query; this tool summarises emission settings in one call.";
 		def.capability = "scene.read";
 		def.tier = "T1";
 		def.thread = "main";
@@ -3344,3 +3307,4 @@ void register_g0_tools(ToolRegistry &r_registry) {
 }
 
 } // namespace agent
+// clang-format on

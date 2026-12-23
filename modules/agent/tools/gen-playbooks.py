@@ -15,6 +15,8 @@ import pathlib
 import re
 import sys
 
+from _gen_header import license_header
+
 ROOT = pathlib.Path(__file__).resolve().parent.parent
 SRC_DIR = ROOT / "playbooks"
 OUT = ROOT / "playbook" / "playbook_builtin.cpp"
@@ -33,7 +35,7 @@ def escape_lines(text: str) -> list[str]:
             elif 0x20 <= ord(ch) < 0x7F:
                 buf.append(ch)
             else:
-                buf.append("".join("\\%03o" % b for b in ch.encode("utf-8")))
+                buf.append("".join(f"\\{b:03o}" for b in ch.encode("utf-8")))
         out.append('"' + "".join(buf) + '\\n"')
     return out
 
@@ -79,9 +81,10 @@ def render() -> str:
             text += "\n"
         lines.append(f"// playbooks/{path.name}")
         lines.append(f"const char {symbol}[] =")
-        for chunk in escape_lines(text):
-            lines.append(chunk)
-        lines.append(";")
+        chunks = escape_lines(text)
+        for index, chunk in enumerate(chunks):
+            suffix = ";" if index == len(chunks) - 1 else ""
+            lines.append("\t\t" + chunk + suffix)
         lines.append("")
         entries.append((slug, symbol))
 
@@ -98,7 +101,7 @@ def render() -> str:
     lines.append("")
     lines.append("} // namespace agent")
     lines.append("")
-    return "\n".join(lines)
+    return license_header("playbook_builtin.cpp") + "\n" + "\n".join(lines)
 
 
 def main() -> int:

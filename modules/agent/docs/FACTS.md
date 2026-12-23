@@ -12,7 +12,7 @@ table disagree, this table wins; regenerate instead of editing numbers by hand.
 | Core tools (core = true, llm/core_tools.inc) | 25 |
 | Capability bits (specs/capabilities.toml) | 17 |
 | T1 / T2 / T3 tools | 59 / 80 / 34 |
-| Python files (tools/ + tests/) | 286 |
+| Python files (tools/ + tests/) | 287 |
 | Probe scripts (tests/) | 259 |
 | Builtin playbooks (playbooks/*.md) | 13 |
 | Role skill packs (skills/role-*/SKILL.md) | 25 |
@@ -27,7 +27,7 @@ table disagree, this table wins; regenerate instead of editing numbers by hand.
   "numbered_docs": 333,
   "playbooks": 13,
   "probes": 259,
-  "python_files": 286,
+  "python_files": 287,
   "role_skills": 25,
   "tiers": {
     "T1": 59,
