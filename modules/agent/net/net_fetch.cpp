@@ -31,9 +31,27 @@ bool _parse_url(const String &p_url, UrlParts &r_parts) {
 		return false;
 	}
 	const String rest = p_url.substr(scheme_end + 3);
-	const int path_start = rest.find("/");
-	const String host_port = path_start >= 0 ? rest.substr(0, path_start) : rest;
-	r_parts.path = path_start >= 0 ? rest.substr(path_start) : String("/");
+	int delim = rest.find("/");
+	const int query_start = rest.find("?");
+	const int fragment_start = rest.find("#");
+	if (query_start >= 0 && (delim < 0 || query_start < delim)) {
+		delim = query_start;
+	}
+	if (fragment_start >= 0 && (delim < 0 || fragment_start < delim)) {
+		delim = fragment_start;
+	}
+	const String host_port = delim >= 0 ? rest.substr(0, delim) : rest;
+	r_parts.path = delim >= 0 ? rest.substr(delim) : String("/");
+	if (r_parts.path.begins_with("?") || r_parts.path.begins_with("#")) {
+		r_parts.path = "/" + r_parts.path;
+	}
+	const int fragment = r_parts.path.find("#");
+	if (fragment >= 0) {
+		r_parts.path = r_parts.path.substr(0, fragment);
+	}
+	if (r_parts.path.is_empty()) {
+		r_parts.path = "/";
+	}
 	if (host_port.is_empty()) {
 		return false;
 	}
@@ -184,12 +202,26 @@ String _resolve_location(const String &p_current, const String &p_location) {
 	if (!_parse_url(p_current, parts)) {
 		return String();
 	}
+	if (p_location.begins_with("//")) {
+		return parts.scheme + ":" + p_location;
+	}
 	const String base = parts.scheme + "://" + parts.host + (parts.port == (parts.scheme == "https" ? 443 : 80) ? String() : ":" + itos(parts.port));
 	if (p_location.begins_with("/")) {
 		return base + p_location;
 	}
-	const int slash = p_current.rfind("/");
-	return (slash > 0 ? p_current.substr(0, slash + 1) : base + "/") + p_location;
+	// Resolve against the current path without its query/fragment; a query-only
+	// Location keeps the path instead of replacing it with the directory.
+	String current_path = parts.path;
+	const int query = current_path.find("?");
+	if (query >= 0) {
+		current_path = current_path.substr(0, query);
+	}
+	if (p_location.begins_with("?")) {
+		return base + current_path + p_location;
+	}
+	const int slash = current_path.rfind("/");
+	const String directory = slash >= 0 ? current_path.substr(0, slash + 1) : String("/");
+	return base + directory + p_location;
 }
 
 bool _is_block_tag(const String &p_tag) {
