@@ -167,7 +167,7 @@ required = true
 
 [[tool]]
 name = "particles.query"
-summary = "List GPUParticles2D/3D and CPUParticles2D/3D nodes with emission settings. Generic reads work through scene.query; this tool summarises emission settings in one call."
+summary = "List GPUParticles2D/3D and CPUParticles2D/3D nodes with emission settings. Generic reads work through scene.query; this tool summarizes emission settings in one call."
 capability = "scene.read"
 tier = "T1"
 thread = "main"

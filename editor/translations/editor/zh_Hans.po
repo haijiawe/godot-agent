@@ -30026,7 +30026,7 @@ msgstr "已移除 {v} 的批准偏好设置。"
 msgid "Rename failed: {v}"
 msgstr "重命名失败：{v}"
 
-msgid "Rose Pine warmth: charcoal-plum surfaces, copper and rose accents, muted syntax colours and a soft hearth wash."
+msgid "Rose Pine warmth: charcoal-plum surfaces, copper and rose accents, muted syntax colors and a soft hearth wash."
 msgstr "Rose Pine 暖色：炭梅色界面、铜色与玫瑰色点缀、柔和的语法配色，以及温暖如炉火的柔光。"
 
 msgid "Sent; ignored {v} unsupported attachments."

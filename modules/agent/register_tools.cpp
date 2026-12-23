@@ -3283,7 +3283,7 @@ void register_g0_tools(ToolRegistry &r_registry) {
 	{
 		ToolDef def;
 		def.name = "particles.query";
-		def.summary = "List GPUParticles2D/3D and CPUParticles2D/3D nodes with emission settings. Generic reads work through scene.query; this tool summarises emission settings in one call.";
+		def.summary = "List GPUParticles2D/3D and CPUParticles2D/3D nodes with emission settings. Generic reads work through scene.query; this tool summarizes emission settings in one call.";
 		def.capability = "scene.read";
 		def.tier = "T1";
 		def.thread = "main";
