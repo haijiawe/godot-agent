@@ -55,14 +55,14 @@ bool TurnJournal::_acquire_lock() {
 	}
 	lock_handle = (void *)handle;
 #else
-	lock_fd = open(lock_path.utf8().get_data(), O_CREAT | O_RDWR, 0666);
+	lock_fd = ::open(lock_path.utf8().get_data(), O_CREAT | O_RDWR, 0666);
 	if (lock_fd < 0) {
 		lock_conflict = true;
 		lock_failures++;
 		return false;
 	}
 	if (flock(lock_fd, LOCK_EX | LOCK_NB) != 0) {
-		close(lock_fd);
+		::close(lock_fd);
 		lock_fd = -1;
 		lock_conflict = true;
 		lock_failures++;
@@ -83,7 +83,7 @@ void TurnJournal::_release_lock() {
 #else
 	if (lock_fd >= 0) {
 		flock(lock_fd, LOCK_UN);
-		close(lock_fd);
+		::close(lock_fd);
 		lock_fd = -1;
 	}
 #endif
@@ -108,7 +108,7 @@ bool TurnJournal::_open_sync_handle() {
 	if (sync_fd >= 0) {
 		return true;
 	}
-	sync_fd = open(_native_path(journal_path).utf8().get_data(), O_RDWR | O_CREAT, 0666);
+	sync_fd = ::open(_native_path(journal_path).utf8().get_data(), O_RDWR | O_CREAT, 0666);
 	if (sync_fd < 0) {
 		return false;
 	}
@@ -124,7 +124,7 @@ void TurnJournal::_close_sync_handle() {
 	}
 #else
 	if (sync_fd >= 0) {
-		close(sync_fd);
+		::close(sync_fd);
 		sync_fd = -1;
 	}
 #endif
