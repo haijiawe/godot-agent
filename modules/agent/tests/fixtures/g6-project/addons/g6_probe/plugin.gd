@@ -330,6 +330,9 @@ func _run() -> void:
 
 	# Direct script tools also route through the ScriptEditor.
 	var direct_session := String(auto_state.get("session_id", ""))
+	var format_seed := FileAccess.open("res://g6_format.gd", FileAccess.WRITE)
+	format_seed.store_string("extends Node\n\nvar marker := \"G6_FORMAT\"" + "   \n")
+	format_seed.close()
 	var format_args := {"paths": ["res://g6_format.gd"]}
 	var format_conf: Dictionary = host.request_confirmation(direct_session, "script.format", format_args, false)
 	var format_token := String(Dictionary(format_conf.get("data", {})).get("token", ""))

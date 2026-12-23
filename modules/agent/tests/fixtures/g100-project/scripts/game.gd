@@ -61,6 +61,7 @@ func _ready() -> void:
 		if root_window != null:
 			root_window.content_scale_mode = Window.CONTENT_SCALE_MODE_DISABLED
 	rng.seed = debug_seed
+	seed(debug_seed)
 	_setup_input()
 	_load_meta()
 	_setup_audio()
@@ -646,6 +647,22 @@ func get_state() -> Dictionary:
 	for enemy in enemies:
 		if is_instance_valid(enemy) and not enemy.dead:
 			enemy_states.append(enemy.get_state())
+	var projectile_states: Array = []
+	for projectile in projectiles:
+		if is_instance_valid(projectile):
+			projectile_states.append({
+				"pos": [projectile.position.x, projectile.position.y],
+				"direction": [projectile.direction.x, projectile.direction.y],
+				"speed": projectile.speed,
+				"hostile": projectile.hostile,
+			})
+	var pickup_states: Array = []
+	for pickup in pickups:
+		if is_instance_valid(pickup):
+			pickup_states.append({
+				"pos": [pickup.position.x, pickup.position.y],
+				"kind": pickup.kind,
+			})
 	return {
 		"phase": phase_name(),
 		"score": score,
@@ -662,7 +679,9 @@ func get_state() -> Dictionary:
 		"overdrive": player.overdrive if player != null else 0.0,
 		"enemies": enemy_states,
 		"enemy_count": enemy_states.size(),
+		"projectiles": projectile_states,
 		"projectile_count": projectiles.size(),
+		"pickups": pickup_states,
 		"pickup_count": pickups.size(),
 		"run_time": run_time,
 		"between_waves": between_waves,
