@@ -185,7 +185,10 @@ def run(exe: Path, keep: bool, timeout: float) -> int:
     finally:
         client.close()
         if proc.poll() is None:
-            subprocess.run(["taskkill", "/T", "/F", "/PID", str(proc.pid)], capture_output=True, text=True)
+            if os.name == "nt":
+                subprocess.run(["taskkill", "/T", "/F", "/PID", str(proc.pid)], capture_output=True, text=True)
+            else:
+                proc.kill()
             try:
                 proc.wait(timeout=20)
             except subprocess.TimeoutExpired:

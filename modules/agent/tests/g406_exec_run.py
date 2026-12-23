@@ -314,6 +314,9 @@ def run(exe: Path, keep: bool, timeout: float) -> int:
 
 
 def main() -> int:
+    if os.name != "nt":
+        print("PROBE_SKIP=exec.run confined sandbox requires a platform sandbox backend (Windows AppContainer)")
+        return 0
     parser = argparse.ArgumentParser(description="G406 exec.run probe")
     parser.add_argument("--exe", default=str(DEFAULT_EXE))
     parser.add_argument("--keep", action="store_true")

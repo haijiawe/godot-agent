@@ -25,7 +25,7 @@ from pathlib import Path
 from typing import Iterable, Mapping, Sequence
 
 ROOT = Path(__file__).resolve().parents[1]
-DEFAULT_EXE = Path(r"D:\godot-master\godot-master\bin\godot.windows.editor.x86_64.console.exe")
+DEFAULT_EXE = Path(os.environ.get("AGENT_TEST_EXE", r"D:\godot-master\godot-master\bin\godot.windows.editor.x86_64.console.exe"))
 DEFAULT_TIMEOUT = 180.0
 
 
@@ -63,9 +63,14 @@ def _tail(text: str, limit: int = 20000) -> str:
 
 def user_dir(name: str) -> Path:
     """Godot's per-editor user-data directory on this machine."""
-    appdata = os.environ.get("APPDATA")
-    if appdata:
-        return Path(appdata) / "Godot" / "app_userdata" / name
+    if os.name == "nt":
+        appdata = os.environ.get("APPDATA")
+        if appdata:
+            return Path(appdata) / "Godot" / "app_userdata" / name
+        return Path.home() / "AppData" / "Roaming" / "Godot" / "app_userdata" / name
+    xdg = os.environ.get("XDG_DATA_HOME")
+    if xdg:
+        return Path(xdg) / "godot" / "app_userdata" / name
     return Path.home() / ".local" / "share" / "godot" / "app_userdata" / name
 
 
@@ -130,6 +135,24 @@ class ProjectSandbox:
 
 def _kill_owned_process(process: subprocess.Popen[str]) -> None:
     """Kill only the editor process tree started by this harness."""
+    if process.poll() is not None:
+        return
+    if os.name == "nt":
+        subprocess.run(
+            ["taskkill", "/T", "/F", "/PID", str(process.pid)],
+            capture_output=True,
+            text=True,
+        )
+    else:
+        process.kill()
+    try:
+        process.wait(timeout=10)
+    except subprocess.TimeoutExpired:
+        process.kill()
+
+
+def kill_process_tree(process: subprocess.Popen) -> None:
+    """Terminate a probe-owned child process without assuming Windows taskkill."""
     if process.poll() is not None:
         return
     if os.name == "nt":

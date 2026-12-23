@@ -255,11 +255,19 @@ class QaGateTests(unittest.TestCase):
                 {"t": 1.0, "type": "enemy_killed"},
                 {"t": 2.0, "type": "run_end", "victory": True},
             ]}), encoding="utf-8")
+            ui_dump = temp / "ui.json"
+            ui_dump.write_text(json.dumps({
+                "viewport": [1280, 720],
+                "controls": [{
+                    "path": "HUD/Score", "class": "Label", "text": "SCORE 100",
+                    "visible_in_tree": True, "rect": [24, 24, 180, 32], "font_size": 16,
+                }],
+            }), encoding="utf-8")
             config = temp / "qa.json"
             config.write_text(json.dumps({"checks": [
                 {"name": "assets", "type": "asset_audit", "root": str(ROOT / "tests" / "fixtures" / "g101-project")},
                 {"name": "graph", "type": "project_graph", "root": str(ROOT / "tests" / "fixtures" / "g101-project")},
-                {"name": "hud", "type": "ui_audit", "ui": str(EVIDENCE_ROOT / "g103" / "g101-title-ui.json"),
+                {"name": "hud", "type": "ui_audit", "ui": str(ui_dump),
                  "min_font": 10},
                 {"name": "play", "type": "telemetry", "events": str(events),
                  "metrics": {"victory": {"equals": True}, "kills": {"min": 1}}},

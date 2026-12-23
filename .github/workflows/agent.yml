@@ -67,17 +67,18 @@ jobs:
             build-essential scons pkg-config libx11-dev libxcursor-dev libxinerama-dev \
             libgl1-mesa-dev libglu1-mesa-dev libfontconfig1-dev libdbus-1-dev \
             libudev-dev libpulse-dev libasound2-dev libspeechd-dev libwayland-dev \
-            libxkbcommon-dev libssl-dev libwebp-dev libfreetype-dev
+            libxkbcommon-dev libssl-dev libwebp-dev libfreetype-dev xvfb libgl1-mesa-dri
       - name: Build editor (agent module on)
         # TODO(S1): replace with a cached artifact once a reliable cache key exists.
         # Redirected so the one heavy build line stays out of the job log budget.
         run: scons $SCONS_FLAGS -j$(nproc) > scons.log 2>&1 || (tail -n 80 scons.log; exit 1)
-      - name: Fast probe tier (<=60s probes, wall budget 10 min)
-        timeout-minutes: 10
+      - name: Fast probe tier (<=60s probes, wall budget 15 min)
+        timeout-minutes: 15
         run: |
-          python modules/agent/tests/run_all.py \
-            --exe bin/godot.linuxbsd.editor.x86_64 \
-            --fast -j 4 --report fast-report.json
+          xvfb-run -a -s "-screen 0 1600x1000x24" \
+            python modules/agent/tests/run_all.py \
+              --exe bin/godot.linuxbsd.editor.x86_64 \
+              --fast -j 4 --log-dir probe-logs --report fast-report.json
       - name: Upload report
         if: always()
         uses: actions/upload-artifact@v4
@@ -85,7 +86,7 @@ jobs:
           name: agent-fast-report
           path: |
             fast-report.json
-            modules/agent/tests/logs/
+            probe-logs/
           if-no-files-found: ignore
 
   nightly:
@@ -105,14 +106,15 @@ jobs:
             build-essential scons pkg-config libx11-dev libxcursor-dev libxinerama-dev \
             libgl1-mesa-dev libglu1-mesa-dev libfontconfig1-dev libdbus-1-dev \
             libudev-dev libpulse-dev libasound2-dev libspeechd-dev libwayland-dev \
-            libxkbcommon-dev libssl-dev libwebp-dev libfreetype-dev
+            libxkbcommon-dev libssl-dev libwebp-dev libfreetype-dev xvfb libgl1-mesa-dri
       - name: Build editor (agent module on)
         run: scons $SCONS_FLAGS -j$(nproc) > scons.log 2>&1 || (tail -n 80 scons.log; exit 1)
       - name: Full probe suite
         run: |
-          python modules/agent/tests/run_all.py \
-            --exe bin/godot.linuxbsd.editor.x86_64 \
-            --timeout 300 -j 4 --report full-report.json
+          xvfb-run -a -s "-screen 0 1600x1000x24" \
+            python modules/agent/tests/run_all.py \
+              --exe bin/godot.linuxbsd.editor.x86_64 \
+              --timeout 300 -j 4 --log-dir probe-logs --report full-report.json
       - name: Upload report
         if: always()
         uses: actions/upload-artifact@v4
@@ -120,5 +122,5 @@ jobs:
           name: agent-full-report
           path: |
             full-report.json
-            modules/agent/tests/logs/
+            probe-logs/
           if-no-files-found: ignore

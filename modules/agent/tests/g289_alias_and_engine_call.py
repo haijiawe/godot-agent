@@ -232,6 +232,9 @@ def run(exe: Path, timeout: float) -> None:
 
 
 def main() -> int:
+    if os.name != "nt":
+        print("PROBE_SKIP=Windows hard-link denial rules are platform-specific")
+        return 0
     parser = argparse.ArgumentParser()
     parser.add_argument("--exe", default=str(DEFAULT_EXE))
     parser.add_argument("--timeout", type=float, default=45.0)

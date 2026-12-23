@@ -8,6 +8,7 @@ position, and dry runs never mutate the scene.
 from __future__ import annotations
 
 import argparse
+import os
 import shutil
 import sys
 import tempfile
@@ -85,7 +86,7 @@ root = Path(tempfile.mkdtemp(prefix="g52-drag-"))
 project = root / "project"
 try:
     shutil.copytree(REPO / "tests" / "fixtures" / "g49-project", project)
-    with V2Engine(exe=args.exe, project=project, token="g52", headless=not args.headful) as engine:
+    with V2Engine(exe=args.exe, project=project, token="g52", headless=not args.headful and not (sys.platform.startswith("linux") and os.environ.get("DISPLAY"))) as engine:
         names = {item["name"] for item in engine.call("tools/list", {})["result"]["tools"]}
         check("tool count stays at least 59", len(names) >= 59, len(names))
 

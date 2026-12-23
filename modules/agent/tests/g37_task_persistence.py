@@ -36,8 +36,11 @@ def check(name: str, condition: bool, detail: str = "") -> None:
 
 
 def user_task_file() -> Path:
-    appdata = Path(os.environ.get("APPDATA", Path.home() / "AppData" / "Roaming"))
-    return appdata / "Godot" / "app_userdata" / "G20 Fixture" / "agent_tasks.json"
+    if os.name == "nt":
+        base = Path(os.environ.get("APPDATA", Path.home() / "AppData" / "Roaming")) / "Godot" / "app_userdata"
+    else:
+        base = Path(os.environ.get("XDG_DATA_HOME", Path.home() / ".local" / "share")) / "godot" / "app_userdata"
+    return base / "G20 Fixture" / "agent_tasks.json"
 
 
 root = Path(tempfile.mkdtemp(prefix="g37-task-persist-"))

@@ -31,7 +31,7 @@ from dataclasses import dataclass, field
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent
-DEFAULT_EXE = Path(r"D:\godot-master\godot-master\bin\godot.windows.editor.x86_64.console.exe")
+DEFAULT_EXE = Path(os.environ.get("AGENT_TEST_EXE", r"D:\godot-master\godot-master\bin\godot.windows.editor.x86_64.console.exe"))
 
 SKIP_FILES = {"harness.py", "__init__.py", "run_all.py"}
 
@@ -45,6 +45,9 @@ FAST_SECONDS = 60.0
 MANUAL_PROBES = {
     "g291_agent_game": "real-model long run (~20-30 min): python tests/g291_agent_game.py --endpoint <relay>",
     "g296_team_game": "real-model long run (~40 min): python tests/g296_team_game.py --endpoint <relay>",
+    "g310_shot_context": "one-off screenshot driver; needs a prepared project and a desktop",
+    "g311_stepwise": "one-off screenshot driver; needs a prepared project and a desktop",
+    "g400_ui_input": "one-off UI probe against the g314 scratch project; not an isolated acceptance test",
 }
 
 # Probes that legitimately outlive the 180 s default: g267 compiles a real C++
@@ -170,8 +173,23 @@ def probe_argv(path: Path, exe: Path, flags: set[str]) -> list[str]:
     return argv
 
 
-def isolated_env(root: Path) -> dict[str, str]:
+def isolated_env(root: Path, exe: Path | None = None) -> dict[str, str]:
     env = os.environ.copy()
+    # The acceptance fixtures assert the Chinese UI. On Windows the OS locale
+    # supplies zh_CN; on POSIX Godot reads LANG directly, so pin it here once
+    # instead of threading --language through every probe (g402 overrides it
+    # explicitly with --language en).
+    if os.name != "nt":
+        env["LANG"] = "zh_CN.UTF-8"
+        env["LANGUAGE"] = "zh_CN"
+    env.setdefault("USER", env.get("USERNAME", "runner"))
+    env.setdefault("USERNAME", env.get("USER", "runner"))
+    tmp_dir = root / "tmp"
+    tmp_dir.mkdir(parents=True, exist_ok=True)
+    env["TEMP"] = str(tmp_dir)
+    env["TMP"] = str(tmp_dir)
+    if exe is not None:
+        env["AGENT_TEST_EXE"] = str(exe)
     real_appdata = os.environ.get("APPDATA", "")
     # Godot derives user:// from these on Windows and XDG paths elsewhere.
     env["APPDATA"] = str(root / "appdata")
@@ -235,7 +253,7 @@ def run_one(path: Path, exe: Path, timeout: float, isolate: bool, log_dir: Path)
     tmp_root: Path | None = None
     if isolate:
         tmp_root = Path(tempfile.mkdtemp(prefix=f"probe-{path.stem[:24]}-"))
-        env = isolated_env(tmp_root)
+        env = isolated_env(tmp_root, exe)
     started = time.monotonic()
     output = ""
     code = -3

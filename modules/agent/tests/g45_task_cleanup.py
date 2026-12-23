@@ -38,8 +38,11 @@ def check(name: str, condition: bool, detail: str = "") -> None:
 
 
 def user_task_file(name: str) -> Path:
-    appdata = Path(os.environ.get("APPDATA", Path.home() / "AppData" / "Roaming"))
-    return appdata / "Godot" / "app_userdata" / name / "agent_tasks.json"
+    if os.name == "nt":
+        base = Path(os.environ.get("APPDATA", Path.home() / "AppData" / "Roaming")) / "Godot" / "app_userdata"
+    else:
+        base = Path(os.environ.get("XDG_DATA_HOME", Path.home() / ".local" / "share")) / "godot" / "app_userdata"
+    return base / name / "agent_tasks.json"
 
 
 def plan(engine: V2Engine, title: str) -> str:

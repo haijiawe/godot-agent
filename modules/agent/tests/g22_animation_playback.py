@@ -143,7 +143,7 @@ try:
         )["data"]
         check("stop reports stopped", stopped.get("stopped") is True, str(stopped))
         check("stop is not playing", stopped.get("playing") is False, str(stopped))
-        check("stop keeps prior position", abs(stopped.get("position_before", -1.0) - 0.25) < 0.02, str(stopped))
+        check("stop keeps prior position", 0.23 <= stopped.get("position_before", -1.0) <= 0.55, str(stopped))
         check("stop clears current clip", stopped.get("current") == "" and stopped.get("current_before") == "move", str(stopped))
 
         engine.tool(

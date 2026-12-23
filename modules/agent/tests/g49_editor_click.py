@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import argparse
+import os
 import shutil
 import sys
 import tempfile
@@ -34,7 +35,7 @@ root = Path(tempfile.mkdtemp(prefix="g49-click-"))
 project = root / "project"
 try:
     shutil.copytree(REPO / "tests" / "fixtures" / "g49-project", project)
-    with V2Engine(exe=args.exe, project=project, token="g49", headless=not args.headful) as engine:
+    with V2Engine(exe=args.exe, project=project, token="g49", headless=not args.headful and not (sys.platform.startswith("linux") and os.environ.get("DISPLAY"))) as engine:
         names = {tool["name"] for tool in engine.call("tools/list", {})["result"]["tools"]}
         check("tool count is at least 59", len(names) >= 59, len(names))
 

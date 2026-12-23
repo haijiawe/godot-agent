@@ -191,7 +191,11 @@ def main() -> int:
     args = parser.parse_args()
 
     node = find_node()
-    modules = find_packages()
+    try:
+        modules = find_packages()
+    except RuntimeError as exc:
+        print(f"PROBE_SKIP={exc}")
+        return 0
     entries = {
         "filesystem_ext": modules / "server-filesystem" / "dist" / "index.js",
         "memory_ext": modules / "server-memory" / "dist" / "index.js",

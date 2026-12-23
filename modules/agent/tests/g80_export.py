@@ -77,8 +77,8 @@ def main() -> int:
     parser.add_argument("--keep", action="store_true")
     args = parser.parse_args()
     if not args.template.is_file():
-        print(f"EXPORT_TEST=SKIP missing template {args.template}")
-        return 2
+        print(f"PROBE_SKIP=missing Windows export template {args.template}")
+        return 0
 
     # The agent sandbox grants %TEMP% access to an AppContainer SID, and an
     # executable launched from there cannot always read sibling files. Export

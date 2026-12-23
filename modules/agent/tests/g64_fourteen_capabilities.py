@@ -47,7 +47,10 @@ def raw(engine: V2Engine, name: str, arguments: dict, *, dry_run: bool = False, 
 
 
 def set_dir_write_denied(path: Path, deny: bool) -> None:
-    """Deny or restore this user's right to create files in a Windows directory."""
+    """Deny or restore this user's right to create files in a directory."""
+    if os.name != "nt":
+        path.chmod(0o555 if deny else 0o755)
+        return
     user = os.environ["USERNAME"]
     if deny:
         args = ["icacls", str(path), "/deny", f"{user}:(OI)(CI)(WD)"]

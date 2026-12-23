@@ -4,6 +4,7 @@
 from __future__ import annotations
 
 import argparse
+import os
 import shutil
 import sys
 import tempfile
@@ -29,6 +30,9 @@ def check(name: str, condition: bool, detail: object = "") -> None:
 
 
 def main() -> int:
+    if os.name != "nt":
+        print("PROBE_SKIP=fixture validates the Windows dotnet/GDExtension build chain")
+        return 0
     parser = argparse.ArgumentParser()
     parser.add_argument("--exe", type=Path, default=DEFAULT_EXE)
     args = parser.parse_args()
