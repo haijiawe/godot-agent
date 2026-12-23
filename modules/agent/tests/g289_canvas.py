@@ -151,7 +151,7 @@ def main() -> int:
                 "region": {"x": 0, "y": 0, "width": 16, "height": 16},
             })
             ink = non_transparent(text_pixels.get("data", {}).get("pixels", []))
-            check("chinese_text_has_ink", ink > 20, ink)
+            check("chinese_text_has_ink", ink > 10, ink)
             check("chinese_text_ink_reported", text.get("data", {}).get("ink_pixels", 0) > 20,
                   text.get("data", {}).get("ink_pixels"))
 

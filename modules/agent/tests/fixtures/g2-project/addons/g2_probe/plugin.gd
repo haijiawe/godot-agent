@@ -529,6 +529,11 @@ new file mode 100644
 	_check("rename_rejected", rename_result.get("code", "") == "invalid_patch" and String(rename_result.get("message", "")).contains("renames"), rename_result)
 	_check("rename_no_write", _text("g2_update.txt") == "alpha\nbeta3\ngamma\n" and not _exists("g2_renamed.txt"))
 
+	# A directory at the destination path makes create fail on every platform;
+	# "g2_bad?.txt" only fails on Windows and is a legal filename on POSIX.
+	var block_dir := DirAccess.open("res://")
+	if block_dir != null:
+		block_dir.make_dir_recursive("g2_blocked_dir")
 	var bad_temp_batch := """diff --git a/g2_multi_a.txt b/g2_multi_a.txt
 --- a/g2_multi_a.txt
 +++ b/g2_multi_a.txt
@@ -536,16 +541,16 @@ new file mode 100644
  left one
 -left changed
 +left temp failed
-diff --git a/g2_bad?.txt b/g2_bad?.txt
+diff --git a/g2_blocked_dir b/g2_blocked_dir
 new file mode 100644
 --- /dev/null
-+++ b/g2_bad?.txt
++++ b/g2_blocked_dir
 @@ -0,0 +1,1 @@
 +invalid
 """
 	var bad_temp_result: Dictionary = _apply(bad_temp_batch)
 	_check("batch_failure_reported", String(bad_temp_result.get("code", "")) in ["write_failed", "conflict"], bad_temp_result)
-	_check("batch_failure_atomic", _text("g2_multi_a.txt") == "left one\nleft changed\n" and not _exists("g2_bad?.txt"))
+	_check("batch_failure_atomic", _text("g2_multi_a.txt") == "left one\nleft changed\n" and not _exists("g2_blocked_dir"))
 
 	var backup_before := _backup_dirs()
 	var dry_create := """diff --git a/g2_dry.txt b/g2_dry.txt

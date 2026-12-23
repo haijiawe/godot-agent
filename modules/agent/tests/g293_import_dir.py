@@ -47,7 +47,10 @@ def main() -> int:
         shutil.copytree(REPO / "tests" / "fixtures" / "g291-breakout-start", project,
                         ignore=shutil.ignore_patterns(".godot", "*.uid", "*.import"))
         (project / "art").mkdir()
-        with V2Engine(exe=args.exe, project=project, token="g293dir", headless=False) as engine:
+        # Headless avoids the Xvfb/llvmpipe frame-rate dependency: the queue
+        # advances one import per editor tick, so a software-rendered editor
+        # took several seconds per file and raced the probe's 6 s check.
+        with V2Engine(exe=args.exe, project=project, token="g293dir", headless=True) as engine:
             print(f"EDITOR_LOG={engine.log_path}")
             # Written after boot: the editor scan cannot have seen them, so this is
             # exactly the state the model was in when its import call was refused.
