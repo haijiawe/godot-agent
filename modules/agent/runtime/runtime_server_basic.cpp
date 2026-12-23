@@ -164,7 +164,7 @@ void _dispose_script_instance(Object *p_instance) {
 	memdelete(p_instance);
 }
 
-static Dictionary _script_result_json(const Variant &p_result) {
+Dictionary _script_result_json(const Variant &p_result) {
 	Dictionary data;
 	switch (p_result.get_type()) {
 		case Variant::NIL:
