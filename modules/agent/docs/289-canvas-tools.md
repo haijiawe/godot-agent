@@ -81,7 +81,7 @@ TEXT_BAND_INK=220
 G289_REAL_CANVAS=PASS
 ```
 
-![真实模型用 canvas.* 画的史莱姆](evidence/g289/g289-agent-canvas.png)
+（原截图已归档：真实模型用 canvas.* 画的史莱姆）
 
 模型第一次 `canvas.export` 因为没带 `overwrite=true` 被拒，下一轮自己补上；这说明确认/覆盖门返回的错误是可恢复的，不是把整轮打死。
 

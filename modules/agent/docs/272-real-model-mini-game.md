@@ -13,7 +13,7 @@
 - 模型只调用 **2 次工具**：一次 `workspace.apply_patch` 写两个文件，然后给出最终总结
 - 真实游戏进程 `playtest.run` 完成 4 步，`failed_step=-1`
 - `mini_collect` 后独立回读：`coins=1`、`hud="Coins: 1"`、`coin_alive=false`
-- 游戏窗口截图已产出，见 [`evidence/g276/g276-generated-game.png`](evidence/g276/g276-generated-game.png)
+- 游戏窗口截图已产出，见 ``evidence/g276/g276-generated-game.png``（证据已归档）
 
 ## 模型产物
 

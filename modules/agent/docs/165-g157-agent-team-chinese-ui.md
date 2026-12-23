@@ -129,9 +129,9 @@ D:\Dev\Python315\python.exe tests\g157_team_agents.py `
 
 headful 截图（真编辑器窗口）：
 
-![中文对话页](evidence/g157/workbench-chat.png)
+（原截图已归档：中文对话页）
 
-![中文团队页](evidence/g157/workbench-team.png)
+（原截图已归档：中文团队页）
 
 ## 7. 边界
 

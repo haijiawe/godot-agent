@@ -83,7 +83,7 @@ ClassDB::bind_method(D_METHOD("llm_keep_writes"), &AgentHost::llm_keep_writes);
 
 截图：`docs/evidence/g221/review-changed.png` 显示审阅页底部 `全部撤销 / 对差异提问 / 应用 1 个文件`。
 
-![G221 审阅页应用与提问](evidence/g221/review-changed.png)
+（原截图已归档：G221 审阅页应用与提问）
 
 ## 4. 边界（G221 当时）
 

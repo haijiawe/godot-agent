@@ -219,6 +219,7 @@ def _layout_errors() -> list[str]:
             elif not QA_NAME_RE.match(entry.name):
                 errors.append(f"qa: expected gMMM-<slug>.json or README.md, got {entry.name}")
 
+    errors.extend(_doc_link_errors())
     return errors
 
 
@@ -281,6 +282,23 @@ def _load_tool(name: str, filename: str):
     return module
 
 
+def _doc_link_errors() -> list[str]:
+    """Every relative Markdown link under docs/ must point at a real file."""
+    docs = ROOT / "docs"
+    pattern = re.compile(r"\]\(([^)#\s]+\.(?:md|png|jpg|jpeg|gif|svg|webp|txt|json|log))\)")
+    errors: list[str] = []
+    for path in sorted(docs.rglob("*.md")):
+        text = path.read_text(encoding="utf-8")
+        for match in pattern.finditer(text):
+            target = match.group(1)
+            if target.startswith(("http://", "https://", "/", "mailto:")) or re.match(r"^[A-Za-z]:", target):
+                continue
+            if not (path.parent / target).exists():
+                line = text[: match.start()].count("\n") + 1
+                errors.append(f"docs: {path.relative_to(ROOT)}:{line} links missing file {target}")
+    return errors
+
+
 def _docs_errors() -> tuple[list[str], str]:
     """F4 docs gate: every docs/*.md is numbered and listed in docs/INDEX.md."""
     docs = ROOT / "docs"
@@ -315,6 +333,7 @@ def _docs_errors() -> tuple[list[str], str]:
     elif evidence.exists():
         size = sum(p.stat().st_size for p in evidence.rglob("*") if p.is_file())
         where = "in-repo"
+    errors.extend(_doc_link_errors())
     return errors, f"{len(list(docs.glob('*.md')))} docs, evidence {size / (1024 * 1024):.1f} MB ({where})"
 
 

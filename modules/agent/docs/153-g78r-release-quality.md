@@ -98,7 +98,7 @@
 | 故障恢复 | 1 个恢复任务 PASS；`retry_count>=1`、fallback 使用成立 |
 | 审批 | 1 次 `scene.save` 人工批准 |
 | 结果 | `G78R_FAILURES=0`、`G78R_RESULT=PASS` |
-| 证据 | [evidence/g235/g78r-bigscene.txt](evidence/g235/g78r-bigscene.txt) |
+| 证据 | `evidence/g235/g78r-bigscene.txt`（证据已归档） |
 
 注入只发生在临时副本，不污染夹具；400 个节点低于 `scene.query` 的 2000 节点上限。
 

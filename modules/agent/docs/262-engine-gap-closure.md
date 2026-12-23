@@ -189,15 +189,15 @@ runtime.multiplayer(action="upnp", upnp_action="unmap", port=9000, protocol="UDP
 
 证据：
 
-- [build.txt](evidence/g263/build.txt)
-- [g76.txt](evidence/g263/g76.txt)
-- [g15.txt](evidence/g263/g15.txt)
-- [g64.txt](evidence/g263/g64.txt)
-- [g168.txt](evidence/g263/g168.txt)
-- [g264.txt](evidence/g263/g264.txt)
-- [g265.txt](evidence/g263/g265.txt)
-- [check.txt](evidence/g263/check.txt)
-- [real-model.txt](evidence/g263/real-model.txt)
+- `build.txt`（证据已归档）
+- `g76.txt`（证据已归档）
+- `g15.txt`（证据已归档）
+- `g64.txt`（证据已归档）
+- `g168.txt`（证据已归档）
+- `g264.txt`（证据已归档）
+- `g265.txt`（证据已归档）
+- `check.txt`（证据已归档）
+- `real-model.txt`（证据已归档）
 
 真实模型回归暴露了一个提示词边界：主代理原先无条件要求“有工程改动先派岗位”，但 `rotate_box` 用例没有 `team_policy.json`，模型因此拒绝执行一次合法的 `editor_view rotate`。已改成按 `team_policy_loaded` 分支：有团队策略才派工，没有策略时按当前权限直接写并回读。复跑 `--team` 1/1 PASS。
 

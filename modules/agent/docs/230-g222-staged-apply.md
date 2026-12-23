@@ -137,7 +137,7 @@ EXIT=0
 - `docs/evidence/g222/chat-staged.png`：对话页待审条与工具卡。
 - G166 五屏截图：`chat.png`、`review.png`、`workbench.png`、`workbench-team.png`、`history.png`、`preference.png`。
 
-![G222 审阅页暂存态](evidence/g222/review-staged.png)
+（原截图已归档：G222 审阅页暂存态）
 
 ## 4. 边界
 

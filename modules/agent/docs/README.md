@@ -22,11 +22,11 @@
 | --- | --- |
 | `docs/INDEX.md` | 文档地图，按 `NNN` 排序 |
 | `docs/reference/` | 生成型参考（Godot API 索引、API 导出），不放里程碑文档 |
-| `docs/evidence/gMMM/` | 该里程碑的截图、日志、JSON 证据；不放源码 |
+| `../agent-evidence/gMMM/`（仓库外归档） | 该里程碑的截图、日志、JSON 证据；不放源码，文档中用纯文本路径引用，不写 Markdown 链接 |
 | `docs/design/<项目>-vN/` | 设计稿与导出图；一个版本一个目录 |
 | `docs/` 根 | 编号文档、`INDEX.md`、`README.md`；不再新增 `images/` 等大杂烩目录 |
 
-截图优先放 `docs/evidence/gMMM/`，不要塞回 `docs/images/`。证据文件名用小写字母、
+截图优先归档到仓库外 `agent-evidence/gMMM/`（F4），不要塞回 `docs/images/` 或重新提交进仓库。证据文件名用小写字母、
 数字、连字符或下划线，扩展名按内容选择（`.png`、`.json`、`.txt`、`.log`）。
 
 ## 3. 新增一篇文档的最小步骤
@@ -34,5 +34,5 @@
 1. 取当前最大 `NNN` 加一。
 2. 用 `NNN-gMMM-<slug>.md` 命名，写清楚验收命令与证据路径。
 3. 在 `INDEX.md` 追加一行，编号、链接、一句话描述都写全。
-4. 证据放 `docs/evidence/gMMM/`，不要放临时目录或 `qa/`。
+4. 证据归档到仓库外 `agent-evidence/gMMM/`，不要放临时目录或 `qa/`；文档引用证据用纯文本路径，不要写指向 `evidence/` 的 Markdown 链接。
 5. 跑 `python tools/check.py`。

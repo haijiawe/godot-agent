@@ -129,4 +129,4 @@ G269_MOCK_REQUESTS=4
 | `tests/fixtures/g269-team-task/addons/g269_probe/plugin.gd` | 探针：派工、审批、回读、独立试玩 |
 | `engine/modules/agent/agent_host.cpp` | `_is_write_tool()` 接受 `runtime.control` |
 
-证据：[g269.txt](evidence/g269/g269.txt)、[editor.txt](evidence/g269/editor.txt)、[check.txt](evidence/g269/check.txt)
+证据：`g269.txt`（证据已归档）、`editor.txt`（证据已归档）、`check.txt`（证据已归档）

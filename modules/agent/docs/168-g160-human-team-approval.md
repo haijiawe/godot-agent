@@ -72,9 +72,9 @@ G159_RESULT=PASS
 
 截图（真编辑器窗口，v2-only 构建）：
 
-![团队页人工审批条](evidence/g160/workbench-human-approval.png)
+（原截图已归档：团队页人工审批条）
 
-![团队汇总报告](evidence/g160/workbench-team-report.png)
+（原截图已归档：团队汇总报告）
 
 ## 5. 边界
 
