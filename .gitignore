@@ -265,6 +265,10 @@ bld/
 [Ll]og/
 [Ll]ogs/
 
+# Agent module source directories whose names collide with build-output ignore rules.
+!modules/agent/logs/
+!modules/agent/debug/
+
 # Do not ignore arch-specific folders anywhere under thirdparty libraries
 !thirdparty/**/x64/
 !thirdparty/**/x86/
