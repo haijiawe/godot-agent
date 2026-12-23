@@ -106,8 +106,11 @@ def collect(root: pathlib.Path = SKILLS_DIR) -> list[tuple[str, str, str]]:
     entries: list[tuple[str, str, str]] = []
     if not root.is_dir():
         return entries
-    for pack_dir in sorted(p for p in root.iterdir() if p.is_dir()):
-        for path in sorted(pack_dir.rglob("*")):
+    for pack_dir in sorted((p for p in root.iterdir() if p.is_dir()), key=lambda p: p.name):
+        for path in sorted(
+            (p for p in pack_dir.rglob("*") if p.is_file()),
+            key=lambda p: p.relative_to(pack_dir).as_posix(),
+        ):
             if not path.is_file():
                 continue
             relative = path.relative_to(pack_dir).as_posix()
