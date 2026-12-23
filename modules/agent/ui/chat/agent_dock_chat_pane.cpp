@@ -253,7 +253,7 @@ void AgentDock::_render_chat(AgentHost *p_host, const Dictionary *p_state, const
 		dock_title_color = kWarnGoldSoft;
 	}
 	set_title_color(dock_title_color);
-	set_tooltip_text(TTR("Agent — {v}. Editor views follow approved scene, script and file actions.").format(Dictionary({ { "v", dock_phase_text } })));
+	set_tooltip_text(TTR("Agent {sep} {v}. Editor views follow approved scene, script and file actions.").format(Dictionary({ { "sep", String::utf8("—") }, { "v", dock_phase_text } })));
 	if (phase == "waiting_approval" && previous_phase != "waiting_approval") {
 		make_visible();
 	}

@@ -29860,3 +29860,228 @@ msgstr "展开日志"
 
 msgid "Collapse log"
 msgstr "收起日志"
+
+msgid " auto-deny after {v} seconds."
+msgstr " {v} 秒后自动拒绝。"
+
+msgid " {v} files"
+msgstr " {v} 个文件"
+
+msgid " | failed {v}"
+msgstr " | 失败 {v}"
+
+msgid " | {v} approvals"
+msgstr " | {v} 个待批准"
+
+msgid "Agent host is not available."
+msgstr "代理宿主不可用。"
+
+msgid "Agent {sep} {v}. Editor views follow approved scene, script and file actions."
+msgstr "代理 {sep} {v}。编辑器视图会跟随已批准的场景、脚本和文件操作。"
+
+msgid "Approved pending tools in {v} chats."
+msgstr "已批准 {v} 个聊天中的待处理工具。"
+
+msgid "Arguments"
+msgstr "参数"
+
+msgid "Bulk approval failed: {v}"
+msgstr "批量批准失败：{v}"
+
+msgid "Bulk rejection failed: {v}"
+msgstr "批量拒绝失败：{v}"
+
+msgid "Chat primary role switched to {v}; additional roles cleared."
+msgstr "聊天主角色已切换为 {v}；其他角色已清除。"
+
+msgid "Chat renamed to {v}"
+msgstr "聊天已重命名为 {v}"
+
+msgid "Cleared {v} finished chats."
+msgstr "已清除 {v} 个已结束的聊天。"
+
+msgid "Cleared {v} tool preferences."
+msgstr "已清除 {v} 个工具偏好设置。"
+
+msgid "Config: {path}"
+msgstr "配置：{path}"
+
+msgid "Config: {path} (not created yet)"
+msgstr "配置：{path}（尚未创建）"
+
+msgid "Connection timed out: the endpoint did not answer the handshake in time"
+msgstr "连接超时：端点未及时响应握手。"
+
+msgid "Could not save the MCP config."
+msgstr "无法保存 MCP 配置。"
+
+msgid "Current {v}"
+msgstr "当前 {v}"
+
+msgid "Delete chat {v}? This cannot be undone."
+msgstr "要删除聊天 {v} 吗？此操作无法撤销。"
+
+msgid "Delete failed: {v}"
+msgstr "删除失败：{v}"
+
+msgid "Delete {v} chats that are not running or current; confirmation required"
+msgstr "删除 {v} 个未在运行且不是当前聊天；需要确认"
+
+msgid "Delete {v} chats that are not running or current? This cannot be undone."
+msgstr "要删除 {v} 个未在运行且不是当前聊天吗？此操作无法撤销。"
+
+msgid "Done {v}s"
+msgstr "已完成 {v} 秒"
+
+msgid "Drag to resize the Agent dock. Double-click to reset."
+msgstr "拖动可调整代理停靠面板的大小。双击可重置。"
+
+msgid "Edit config"
+msgstr "编辑配置"
+
+msgid "Either { \"servers\": [...] } or Claude Desktop's { \"mcpServers\": {...} } is accepted. Invalid JSON or missing names/commands are rejected without touching the file."
+msgstr "支持 { \"servers\": [...] } 或 Claude Desktop 的 { \"mcpServers\": {...} } 格式。无效的 JSON 或缺少名称/命令的配置会被拒绝，且不会改动文件。"
+
+msgid "exec.run has only been reading files for the last {shell_read_streak} calls. Each one costs a step and an approval, and returns what the in-process tools already answer: use workspace.read (path) for one file, workspace.list (path) for a directory, workspace.search (query) to locate a symbol or string, project.setting to inspect project.godot. Keep exec.run for builds, tests, and git; if a shell read is genuinely required, say why in one line."
+msgstr "最近 {shell_read_streak} 次调用中 exec.run 一直在读取文件。每次读取都会消耗一个步骤和一次批准，而且返回的内容用进程内工具就能得到：单个文件请使用 workspace.read (path)，目录请使用 workspace.list (path)，查找符号或字符串请使用 workspace.search (query)，查看 project.godot 请使用 project.setting。请将 exec.run 留给构建、测试和 git；如果确实需要通过 shell 读取，请用一行说明原因。"
+
+msgid "Failed to clear preferences: {v}"
+msgstr "清除偏好设置失败：{v}"
+
+msgid "Failed to create chat: {v}"
+msgstr "创建聊天失败：{v}"
+
+msgid "Failed to parse arguments: {v}"
+msgstr "解析参数失败：{v}"
+
+msgid "Failed to remove preference: {v}"
+msgstr "移除偏好设置失败：{v}"
+
+msgid "Fork of {v}"
+msgstr "{v} 的分支"
+
+msgid "Full access (same as --agent-full): no confirmation, all tools, subagents full"
+msgstr "完全访问（等同于 --agent-full）：无需确认、所有工具可用、子代理拥有完全权限"
+
+msgid "Kanagawa sumi ink: deep indigo paper, wave-gold accents, vermilion highlights and raked-garden ripples."
+msgstr "Kanagawa 墨色：深靛蓝纸面、浪金色点缀、朱红高亮和枯山水波纹。"
+
+msgid "Loaded: {running} server(s), {tool_count} remote tool(s)."
+msgstr "已加载：{running} 个服务器，{tool_count} 个远程工具。"
+
+msgid "Local bridge: no auth"
+msgstr "本地桥接：无认证"
+
+msgid "MCP"
+msgstr "MCP"
+
+msgid "MCP configuration"
+msgstr "MCP 配置"
+
+msgid "MCP servers come from .agent/mcp.json in this project, or user://agent_mcp.json as a fallback. Edit the JSON here; Save & Reload validates it before writing and restarting the servers."
+msgstr "MCP 服务器配置来自本项目中的 .agent/mcp.json，若不存在则回退到 user://agent_mcp.json。可在此编辑 JSON；保存并重载会在写入并重启服务器前先进行校验。"
+
+msgid "Multi-role ({v})"
+msgstr "多角色（{v}）"
+
+msgid "Next step | {v} steering."
+msgstr "下一步 | {v} 引导。"
+
+msgid "Next step | {v} steering. It joins after the current tool round."
+msgstr "下一步 | {v} 引导。它将在当前工具轮次结束后加入。"
+
+msgid "No providers saved yet."
+msgstr "尚未保存任何提供商。"
+
+msgid "Nord polar slate: blue-grey surfaces, frost-cyan selection, sage syntax and a slow aurora veil."
+msgstr "Nord 极地石板蓝：蓝灰色界面、霜青色选中项、鼠尾草绿语法高亮和缓缓流动的极光薄幕。"
+
+msgid "Not loaded yet. The first agent turn loads MCP servers."
+msgstr "尚未加载。首次代理对话将加载 MCP 服务器。"
+
+msgid "Open {v} in the editor"
+msgstr "在编辑器中打开 {v}"
+
+msgid "Pending approval: {v}"
+msgstr "待批准：{v}"
+
+msgid "Providers"
+msgstr "提供商"
+
+msgid "Queued | {v} waiting."
+msgstr "已排队 | {v} 个等待中。"
+
+msgid "Recent Tools ({v})"
+msgstr "最近工具（{v}）"
+
+msgid "Rejected pending tools in {v} chats."
+msgstr "已拒绝 {v} 个聊天中的待处理工具。"
+
+msgid "Reload MCP servers"
+msgstr "重载 MCP 服务器"
+
+msgid "Removed the approval preference for {v}."
+msgstr "已移除 {v} 的批准偏好设置。"
+
+msgid "Rename failed: {v}"
+msgstr "重命名失败：{v}"
+
+msgid "Rose Pine warmth: charcoal-plum surfaces, copper and rose accents, muted syntax colours and a soft hearth wash."
+msgstr "Rose Pine 暖色：炭梅色界面、铜色与玫瑰色点缀、柔和的语法配色，以及温暖如炉火的柔光。"
+
+msgid "Sent; ignored {v} unsupported attachments."
+msgstr "已发送；忽略了 {v} 个不支持的附件。"
+
+msgid "Show or hide the selected member's task, steps, and recent output"
+msgstr "显示或隐藏所选成员的任务、步骤和最近输出"
+
+msgid "Step budget: used all {v} steps and stopped with a wrap-up, not a finished task; give it a larger budget or a smaller task.\n"
+msgstr "步骤预算：已用完 {v} 步并以收尾总结结束，任务尚未完成；请增加预算或缩小任务范围。\n"
+
+msgid "stopped"
+msgstr "已停止"
+
+msgid "Sub-agent | {v}"
+msgstr "子代理 | {v}"
+
+msgid "The external bridge is listening on localhost without a token: any local process can call agent tools. Restart with --agent-external-token= or --agent-external-clients-file= to require auth."
+msgstr "外部桥接正在 localhost 上无令牌监听：任何本地进程都可以调用代理工具。请使用 --agent-external-token= 或 --agent-external-clients-file= 重新启动并要求认证。"
+
+msgid "This member used up its {v}-step budget and only wrote a wrap-up: nothing it reports may be treated as a finished task. Give the work more steps or cut it into smaller tasks."
+msgstr "该成员用完了 {v} 步的预算，只写了一份收尾总结：不能把它的报告当作已完成的任务。请给它更多步骤，或将工作拆分成更小的任务。"
+
+msgid "This provider cannot send requests: {v}"
+msgstr "此提供商无法发送请求：{v}"
+
+msgid "Tokyo Night navy: calm slate surfaces, cyan selection and violet syntax, with one quiet horizon glow."
+msgstr "Tokyo Night 海军蓝：平静的石板色界面、青色选中项和紫色语法高亮，配以一抹安静的地平线光晕。"
+
+msgid "Tool result was clipped to fit the context budget; narrow the request and retry."
+msgstr "工具结果因超出上下文预算而被截断；请缩小请求范围后重试。"
+
+msgid "Turns off write confirmation and team approval for this editor process. Only enable it while you can watch every action."
+msgstr "为此编辑器进程关闭写入确认和团队批准。请仅在你能够观察每一个操作时启用。"
+
+msgid "{server_name} {sep} {transport} {sep} {tools} tool(s) {sep} running"
+msgstr "{server_name} {sep} {transport} {sep} {tools} 个工具 {sep} 运行中"
+
+msgid "{server_name} {sep} {transport} {sep} {tools} tool(s) {sep} {v3}"
+msgstr "{server_name} {sep} {transport} {sep} {tools} 个工具 {sep} {v3}"
+
+msgid "{tool}\n{v1}\n\nClick to expand details inline"
+msgstr "{tool}\n{v1}\n\n点击以内联方式展开详情"
+
+msgid "{v} approval preferences in this chat"
+msgstr "此聊天中有 {v} 个批准偏好设置"
+
+msgid "{v} fields"
+msgstr "{v} 个字段"
+
+msgid "{v} more members; see the Team tab in the workbench"
+msgstr "还有 {v} 名成员；请在工作台的团队标签页中查看"
+
+msgid "{v} next step"
+msgstr "{v} 个下一步"
+
+msgid "{v} queued"
+msgstr "{v} 个已排队"

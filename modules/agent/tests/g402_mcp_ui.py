@@ -210,7 +210,7 @@ def find_node() -> Path:
 
 
 def run_editor(exe: Path, project: Path, log: Path) -> str:
-    cmd = [str(exe), "--editor", "--headless", "--path", str(project)]
+    cmd = [str(exe), "--editor", "--headless", "--language", "en", "--path", str(project)]
     with log.open("w", encoding="utf-8") as out:
         proc = subprocess.Popen(cmd, cwd=project, stdout=out, stderr=subprocess.STDOUT, text=True)
         try:

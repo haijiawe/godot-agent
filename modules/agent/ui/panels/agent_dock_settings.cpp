@@ -1275,7 +1275,7 @@ void AgentDock::_apply_ui_theme(int p_theme, bool p_persist) {
 				chrome_ui.theme_preview_desc->set_text(TTR("Tokyo Night navy: calm slate surfaces, cyan selection and violet syntax, with one quiet horizon glow."));
 				break;
 			case 4:
-				chrome_ui.theme_preview_desc->set_text(TTR("Rosé Pine warmth: charcoal-plum surfaces, copper and rose accents, muted syntax colours and a soft hearth wash."));
+				chrome_ui.theme_preview_desc->set_text(TTR("Rose Pine warmth: charcoal-plum surfaces, copper and rose accents, muted syntax colours and a soft hearth wash."));
 				break;
 			case 5:
 				chrome_ui.theme_preview_desc->set_text(TTR("Nord polar slate: blue-grey surfaces, frost-cyan selection, sage syntax and a slow aurora veil."));
@@ -1514,10 +1514,10 @@ void AgentDock::_refresh_mcp_page() {
 		row->set_autowrap_mode(TextServer::AUTOWRAP_WORD_SMART);
 		row->set_theme_type_variation(ui_theme_variants::font_size_variation(14));
 		if (is_running && error.is_empty()) {
-			row->set_text(TTR("{server_name} · {transport} · {tools} tool(s) · running").format(Dictionary({ { "server_name", server_name }, { "transport", transport }, { "tools", tools } })));
+			row->set_text(TTR("{server_name} {sep} {transport} {sep} {tools} tool(s) {sep} running").format(Dictionary({ { "server_name", server_name }, { "sep", String::utf8("·") }, { "transport", transport }, { "tools", tools } })));
 			row->add_theme_color_override("font_color", kAgentText);
 		} else {
-			row->set_text(TTR("{server_name} · {transport} · {tools} tool(s) · {v3}").format(Dictionary({ { "server_name", server_name }, { "transport", transport }, { "tools", tools }, { "v3", error.is_empty() ? TTR("stopped") : error } })));
+			row->set_text(TTR("{server_name} {sep} {transport} {sep} {tools} tool(s) {sep} {v3}").format(Dictionary({ { "server_name", server_name }, { "sep", String::utf8("·") }, { "transport", transport }, { "tools", tools }, { "v3", error.is_empty() ? TTR("stopped") : error } })));
 			row->add_theme_color_override("font_color", kAgentMuted);
 		}
 		mcp_ui.server_list->add_child(row);
