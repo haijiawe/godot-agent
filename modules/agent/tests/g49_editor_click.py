@@ -1,4 +1,5 @@
 """G49 editor.view 2D click selection."""
+
 from __future__ import annotations
 
 import argparse
@@ -35,7 +36,12 @@ root = Path(tempfile.mkdtemp(prefix="g49-click-"))
 project = root / "project"
 try:
     shutil.copytree(REPO / "tests" / "fixtures" / "g49-project", project)
-    with V2Engine(exe=args.exe, project=project, token="g49", headless=not args.headful and not (sys.platform.startswith("linux") and os.environ.get("DISPLAY"))) as engine:
+    with V2Engine(
+        exe=args.exe,
+        project=project,
+        token="g49",
+        headless=not args.headful and not (sys.platform.startswith("linux") and os.environ.get("DISPLAY")),
+    ) as engine:
         names = {tool["name"] for tool in engine.call("tools/list", {})["result"]["tools"]}
         check("tool count is at least 59", len(names) >= 59, len(names))
 
@@ -53,11 +59,17 @@ try:
         state = engine.tool("editor.view", {"action": "state"})["data"]
         origin = state.get("canvas_origin", [0, 0])
         size = state.get("viewport_size", [0, 0])
-        check("canvas geometry is reported", len(origin) == 2 and len(size) == 2 and size[0] > 0 and size[1] > 0, str(state))
+        check(
+            "canvas geometry is reported",
+            len(origin) == 2 and len(size) == 2 and size[0] > 0 and size[1] > 0,
+            str(state),
+        )
         target_x = origin[0] / size[0] if size[0] else 0.5
         target_y = origin[1] / size[1] if size[1] else 0.5
 
-        dry = engine.tool("editor.view", {"action": "click", "space": "2d", "x": target_x, "y": target_y}, dry_run=True)["data"]
+        dry = engine.tool(
+            "editor.view", {"action": "click", "space": "2d", "x": target_x, "y": target_y}, dry_run=True
+        )["data"]
         check("click dry-run plans", dry.get("would_click") is True, str(dry))
         dry_normalized = dry.get("normalized", [])
         check(
@@ -74,7 +86,11 @@ try:
         world = clicked.get("world_point", [0, 0])
         check("click maps to the scene origin", abs(world[0]) <= 1 and abs(world[1]) <= 1, str(clicked))
         check("click selects the polygon", "/root/Main/Polygon" in paths, str(clicked))
-        check("click reports selection count", clicked.get("selection_count") == len(paths) and len(paths) >= 1, str(clicked))
+        check(
+            "click reports selection count",
+            clicked.get("selection_count") == len(paths) and len(paths) >= 1,
+            str(clicked),
+        )
 
         empty = engine.tool("editor.view", {"action": "click", "space": "2d", "x": 0.9, "y": 0.9})["data"]
         check("click on empty canvas clears selection", empty.get("selection_count") == 0, str(empty))

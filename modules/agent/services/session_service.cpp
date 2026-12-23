@@ -1,11 +1,58 @@
+/**************************************************************************/
+/*  session_service.cpp                                                   */
+/**************************************************************************/
+/*                         This file is part of:                          */
+/*                             GODOT ENGINE                               */
+/*                        https://godotengine.org                         */
+/**************************************************************************/
+/* Copyright (c) 2014-present Godot Engine contributors (see AUTHORS.md). */
+/* Copyright (c) 2007-2014 Juan Linietsky, Ariel Manzur.                  */
+/*                                                                        */
+/* Permission is hereby granted, free of charge, to any person obtaining  */
+/* a copy of this software and associated documentation files (the        */
+/* "Software"), to deal in the Software without restriction, including    */
+/* without limitation the rights to use, copy, modify, merge, publish,    */
+/* distribute, sublicense, and/or sell copies of the Software, and to     */
+/* permit persons to whom the Software is furnished to do so, subject to  */
+/* the following conditions:                                              */
+/*                                                                        */
+/* The above copyright notice and this permission notice shall be         */
+/* included in all copies or substantial portions of the Software.        */
+/*                                                                        */
+/* THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND,        */
+/* EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF     */
+/* MERCHANTABILITY, FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. */
+/* IN NO EVENT SHALL THE AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY   */
+/* CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER IN AN ACTION OF CONTRACT,   */
+/* TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION WITH THE      */
+/* SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.                 */
+/**************************************************************************/
+
 #include "services/session_service.h"
-#include "agent_host.h"
 
 #include "agent_host.h"
-#include "services/host_internal.h"
+#include "exec/exec_tools.h"
+#include "external/external_server.h"
+#include "llm/llm_providers.h"
 #include "llm/message_content_util.h"
-
-#include <cstring>
+#include "logs/log_tail.h"
+#include "plugins/plugin_tools.h"
+#include "project/acceptance.h"
+#include "register_tools.h"
+#include "runtime/runtime_manager.h"
+#include "sandbox/sandbox.h"
+#include "schedule/schedule_rule.h"
+#include "schedule/schedule_store.h"
+#include "services/host_internal.h"
+#include "skill/bundled_skills.h"
+#include "skill/skill_bundled.h"
+#include "skill/skill_tools.h"
+#include "visual/editor_presentation.h"
+#include "visual/execution_presentation.h"
+#include "visual/preview_service.h"
+#include "workspace/editor_file_sync.h"
+#include "workspace/text.h"
+#include "workspace/workspace_util.h"
 
 #include "core/agent_metrics.h"
 #include "core/agent_prompt.h"
@@ -13,6 +60,7 @@
 #include "core/config/project_settings.h"
 #include "core/core_bind.h"
 #include "core/error/error_macros.h"
+#include "core/errors.h"
 #include "core/io/dir_access.h"
 #include "core/io/file_access.h"
 #include "core/io/image.h"
@@ -24,51 +72,32 @@
 #include "core/os/os.h"
 #include "core/os/time.h"
 #include "core/variant/array.h"
-#include "core/errors.h"
-#include "exec/exec_tools.h"
-#include "external/external_server.h"
-#include "logs/log_tail.h"
-#include "llm/llm_providers.h"
-#include "project/acceptance.h"
-#include "plugins/plugin_tools.h"
-#include "register_tools.h"
-#include "runtime/runtime_manager.h"
-#include "scene/scene_query.h"
-#include "visual/editor_presentation.h"
-#include "visual/execution_presentation.h"
-#include "visual/preview_service.h"
 #include "scene/main/node.h"
 #include "scene/main/scene_tree.h"
+#include "scene/scene_query.h"
 #include "servers/display/display_server.h"
-#include "workspace/text.h"
-#include "workspace/editor_file_sync.h"
-#include "workspace/workspace_util.h"
-#include "sandbox/sandbox.h"
-#include "schedule/schedule_rule.h"
-#include "schedule/schedule_store.h"
-#include "skill/bundled_skills.h"
-#include "skill/skill_bundled.h"
-#include "skill/skill_tools.h"
+
+#include <cstring>
 
 #ifdef TOOLS_ENABLED
+#include "ui/dock/agent_dock.h"
+
 #include "editor/docks/editor_dock_manager.h"
 #include "editor/editor_data.h"
 #include "editor/editor_interface.h"
 #include "editor/editor_node.h"
+#include "editor/editor_undo_redo_manager.h"
 #include "editor/file_system/editor_file_system.h"
 #include "editor/scene/editor_scene_tabs.h"
 #include "editor/script/script_editor_plugin.h"
 #include "editor/settings/editor_settings.h"
-#include "editor/editor_undo_redo_manager.h"
-#include "ui/dock/agent_dock.h"
 #endif
-
 
 namespace agent {
 
 #include "services/host_helpers.inc"
 
-AgentSession *SessionService::_create_session(const String &p_tier, bool p_default){
+AgentSession *SessionService::_create_session(const String &p_tier, bool p_default) {
 	const CapabilitySet requested = CapabilitySet::from_tier(p_tier);
 	if (requested.is_empty()) {
 		return nullptr;
@@ -87,7 +116,7 @@ AgentSession *SessionService::_create_session(const String &p_tier, bool p_defau
 	return session;
 }
 
-AgentSession *SessionService::_find_session(const String &p_id) const{
+AgentSession *SessionService::_find_session(const String &p_id) const {
 	HashMap<String, AgentSession *>::ConstIterator it = host->sessions.find(p_id);
 	if (!it) {
 		return nullptr;
@@ -95,7 +124,7 @@ AgentSession *SessionService::_find_session(const String &p_id) const{
 	return it->value;
 }
 
-void SessionService::_destroy_session(AgentSession *p_session){
+void SessionService::_destroy_session(AgentSession *p_session) {
 	if (p_session == nullptr) {
 		return;
 	}
@@ -120,7 +149,7 @@ void SessionService::_destroy_session(AgentSession *p_session){
 	memdelete(p_session);
 }
 
-String SessionService::_canonical_stage_path(const String &p_path) const{
+String SessionService::_canonical_stage_path(const String &p_path) const {
 	String path = p_path.replace("\\", "/").strip_edges();
 	if (path.begins_with("res://") || path.begins_with("user://")) {
 		return path.simplify_path();
@@ -141,13 +170,13 @@ String SessionService::_canonical_stage_path(const String &p_path) const{
 	return ("res://" + path.trim_prefix("./")).simplify_path();
 }
 
-String SessionService::_staged_key(const String &p_session_id, const String &p_logical) const{
+String SessionService::_staged_key(const String &p_session_id, const String &p_logical) const {
 	return p_session_id + "|" + host->_canonical_stage_path(p_logical);
 }
 
 bool SessionService::stage_text_file(const String &p_session_id, const String &p_logical, const String &p_absolute,
 		const String &p_before_text, bool p_before_exists, bool p_before_bom, const String &p_after_text,
-		bool p_after_exists, bool p_bom, String &r_error){
+		bool p_after_exists, bool p_bom, String &r_error) {
 	if (p_session_id.is_empty()) {
 		r_error = "session is required";
 		return false;
@@ -182,7 +211,7 @@ bool SessionService::stage_text_file(const String &p_session_id, const String &p
 }
 
 bool SessionService::get_staged_text(const String &p_session_id, const String &p_path, String &r_text,
-		bool &r_exists, bool *r_bom) const{
+		bool &r_exists, bool *r_bom) const {
 	const String key = host->_staged_key(p_session_id, p_path);
 	const AgentHost::StagedFile *staged = host->staged_files.getptr(key);
 	if (staged == nullptr) {
@@ -196,12 +225,12 @@ bool SessionService::get_staged_text(const String &p_session_id, const String &p
 	return true;
 }
 
-bool SessionService::has_staged_file(const String &p_session_id, const String &p_path) const{
+bool SessionService::has_staged_file(const String &p_session_id, const String &p_path) const {
 	return host->staged_files.has(host->_staged_key(p_session_id, p_path));
 }
 
 void SessionService::stage_resource_save(const String &p_session_id, const String &p_logical, int p_handle,
-		const String &p_path){
+		const String &p_path) {
 	if (p_session_id.is_empty() || p_handle <= 0 || p_path.is_empty()) {
 		return;
 	}
@@ -211,7 +240,7 @@ void SessionService::stage_resource_save(const String &p_session_id, const Strin
 	host->staged_resource_saves[host->_staged_key(p_session_id, p_logical)] = pending;
 }
 
-void SessionService::discard_staged_resource_saves(const String &p_session_id, const String &p_path){
+void SessionService::discard_staged_resource_saves(const String &p_session_id, const String &p_path) {
 	Vector<String> keys;
 	if (p_path.is_empty()) {
 		const String prefix = p_session_id + "|";
@@ -232,7 +261,7 @@ void SessionService::discard_staged_resource_saves(const String &p_session_id, c
 }
 
 void SessionService::stage_scene_save(const String &p_session_id, const String &p_logical, int p_scene_index,
-		int p_history_id, uint64_t p_version, const String &p_previous_path){
+		int p_history_id, uint64_t p_version, const String &p_previous_path) {
 	if (p_session_id.is_empty() || p_logical.is_empty() || p_scene_index < 0) {
 		return;
 	}
@@ -245,7 +274,7 @@ void SessionService::stage_scene_save(const String &p_session_id, const String &
 	host->staged_scene_saves[host->_staged_key(p_session_id, p_logical)] = pending;
 }
 
-void SessionService::discard_staged_scene_saves(const String &p_session_id, const String &p_path){
+void SessionService::discard_staged_scene_saves(const String &p_session_id, const String &p_path) {
 	Vector<String> keys;
 	if (p_path.is_empty()) {
 		const String prefix = p_session_id + "|";
@@ -265,7 +294,7 @@ void SessionService::discard_staged_scene_saves(const String &p_session_id, cons
 	}
 }
 
-Array SessionService::list_staged_files(const String &p_session_id) const{
+Array SessionService::list_staged_files(const String &p_session_id) const {
 	Array out;
 	const String prefix = p_session_id + "|";
 	Vector<String> keys;
@@ -284,7 +313,7 @@ Array SessionService::list_staged_files(const String &p_session_id) const{
 	return out;
 }
 
-void SessionService::_record_touched_path(const String &p_session_id, const String &p_path){
+void SessionService::_record_touched_path(const String &p_session_id, const String &p_path) {
 	const String path = p_path.strip_edges();
 	if (p_session_id.is_empty() || path.is_empty()) {
 		return;
@@ -307,7 +336,7 @@ void SessionService::_record_touched_path(const String &p_session_id, const Stri
 	}
 }
 
-void SessionService::_record_touched_from_args(const String &p_session_id, const Dictionary &p_args){
+void SessionService::_record_touched_from_args(const String &p_session_id, const Dictionary &p_args) {
 	static const char *kPathKeys[] = { "path", "scene_path", "resource_path", "file", "output_path", "to_path", "from_path" };
 	for (const char *key : kPathKeys) {
 		const Variant value = p_args.get(key, Variant());
@@ -324,7 +353,7 @@ void SessionService::_record_touched_from_args(const String &p_session_id, const
 	}
 }
 
-Array SessionService::session_touched_paths(const String &p_session_id, int p_limit) const{
+Array SessionService::session_touched_paths(const String &p_session_id, int p_limit) const {
 	Array out;
 	const Vector<String> *list = host->session_touched.getptr(p_session_id);
 	if (list == nullptr) {
@@ -337,7 +366,7 @@ Array SessionService::session_touched_paths(const String &p_session_id, int p_li
 	return out;
 }
 
-Dictionary SessionService::session_handoff(const String &p_session_id) const{
+Dictionary SessionService::session_handoff(const String &p_session_id) const {
 	Dictionary handoff;
 	Array changed = host->list_staged_files(p_session_id);
 	Array touched = host->session_touched_paths(p_session_id, 12);
@@ -356,7 +385,7 @@ Dictionary SessionService::session_handoff(const String &p_session_id) const{
 	return handoff;
 }
 
-Dictionary SessionService::discard_staged_files(const String &p_session_id, const String &p_path){
+Dictionary SessionService::discard_staged_files(const String &p_session_id, const String &p_path) {
 	Vector<String> keys;
 	if (p_path.is_empty()) {
 		const String prefix = p_session_id + "|";
@@ -382,7 +411,7 @@ Dictionary SessionService::discard_staged_files(const String &p_session_id, cons
 	return out;
 }
 
-Dictionary SessionService::create_session(const String &p_tier){
+Dictionary SessionService::create_session(const String &p_tier) {
 	if (CapabilitySet::from_tier(p_tier).is_empty()) {
 		Dictionary data;
 		data["param"] = "tier";
@@ -400,7 +429,7 @@ Dictionary SessionService::create_session(const String &p_tier){
 	return out;
 }
 
-Dictionary SessionService::close_session(const String &p_session_id){
+Dictionary SessionService::close_session(const String &p_session_id) {
 	AgentSession *session = host->_find_session(p_session_id);
 	if (session == nullptr) {
 		Dictionary data;
@@ -433,7 +462,7 @@ Dictionary SessionService::close_session(const String &p_session_id){
 	return out;
 }
 
-Dictionary SessionService::cancel_session(const String &p_session_id, const String &p_reason){
+Dictionary SessionService::cancel_session(const String &p_session_id, const String &p_reason) {
 	AgentSession *session = host->_find_session(p_session_id);
 	if (session == nullptr) {
 		Dictionary data;
@@ -455,7 +484,7 @@ Dictionary SessionService::cancel_session(const String &p_session_id, const Stri
 	return out;
 }
 
-Dictionary SessionService::get_session(const String &p_session_id) const{
+Dictionary SessionService::get_session(const String &p_session_id) const {
 	const AgentSession *session = host->_find_session(p_session_id);
 	if (session == nullptr) {
 		Dictionary data;
@@ -465,7 +494,7 @@ Dictionary SessionService::get_session(const String &p_session_id) const{
 	return host->_session_to_dict(*session);
 }
 
-Array SessionService::list_sessions() const{
+Array SessionService::list_sessions() const {
 	Array out;
 	Vector<String> ids;
 	for (const KeyValue<String, AgentSession *> &E : host->sessions) {
@@ -481,7 +510,7 @@ Array SessionService::list_sessions() const{
 	return out;
 }
 
-Dictionary SessionService::_session_to_dict(const AgentSession &p_session) const{
+Dictionary SessionService::_session_to_dict(const AgentSession &p_session) const {
 	Dictionary d;
 	d["ok"] = true;
 	d["id"] = p_session.id;
@@ -498,7 +527,7 @@ Dictionary SessionService::_session_to_dict(const AgentSession &p_session) const
 	return d;
 }
 
-Dictionary SessionService::request_confirmation(const String &p_session_id, const StringName &p_name, const Dictionary &p_args, bool p_dry_run){
+Dictionary SessionService::request_confirmation(const String &p_session_id, const StringName &p_name, const Dictionary &p_args, bool p_dry_run) {
 	AgentSession *session = host->_find_session(p_session_id);
 	if (session == nullptr) {
 		Dictionary data;
@@ -541,7 +570,7 @@ Dictionary SessionService::request_confirmation(const String &p_session_id, cons
 	return out;
 }
 
-String SessionService::_issue_confirmation(const String &p_session_id, const String &p_tool, const String &p_args_sha256){
+String SessionService::_issue_confirmation(const String &p_session_id, const String &p_tool, const String &p_args_sha256) {
 	host->_prune_confirmations();
 	AgentHost::Confirmation *confirmation = memnew(AgentHost::Confirmation);
 	confirmation->session_id = p_session_id;
@@ -553,7 +582,7 @@ String SessionService::_issue_confirmation(const String &p_session_id, const Str
 	return token;
 }
 
-void SessionService::_prune_confirmations(){
+void SessionService::_prune_confirmations() {
 	const uint64_t now = OS::get_singleton()->get_ticks_msec();
 	Vector<String> expired;
 	for (const KeyValue<String, AgentHost::Confirmation *> &E : host->confirmations) {
@@ -574,7 +603,7 @@ void SessionService::_prune_confirmations(){
 	}
 }
 
-void SessionService::_record_audit(const Dictionary &p_entry){
+void SessionService::_record_audit(const Dictionary &p_entry) {
 	const String call_id = p_entry.get("call_id", "");
 	if (call_id.is_empty()) {
 		return;
@@ -588,7 +617,7 @@ void SessionService::_record_audit(const Dictionary &p_entry){
 	}
 }
 
-void SessionService::apply_file_state_for_undo(const String &p_path, bool p_exists, const String &p_text){
+void SessionService::apply_file_state_for_undo(const String &p_path, bool p_exists, const String &p_text) {
 	if (p_path.is_empty()) {
 		return;
 	}

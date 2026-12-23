@@ -1,11 +1,58 @@
+/**************************************************************************/
+/*  llm_runtime.cpp                                                       */
+/**************************************************************************/
+/*                         This file is part of:                          */
+/*                             GODOT ENGINE                               */
+/*                        https://godotengine.org                         */
+/**************************************************************************/
+/* Copyright (c) 2014-present Godot Engine contributors (see AUTHORS.md). */
+/* Copyright (c) 2007-2014 Juan Linietsky, Ariel Manzur.                  */
+/*                                                                        */
+/* Permission is hereby granted, free of charge, to any person obtaining  */
+/* a copy of this software and associated documentation files (the        */
+/* "Software"), to deal in the Software without restriction, including    */
+/* without limitation the rights to use, copy, modify, merge, publish,    */
+/* distribute, sublicense, and/or sell copies of the Software, and to     */
+/* permit persons to whom the Software is furnished to do so, subject to  */
+/* the following conditions:                                              */
+/*                                                                        */
+/* The above copyright notice and this permission notice shall be         */
+/* included in all copies or substantial portions of the Software.        */
+/*                                                                        */
+/* THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND,        */
+/* EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF     */
+/* MERCHANTABILITY, FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. */
+/* IN NO EVENT SHALL THE AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY   */
+/* CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER IN AN ACTION OF CONTRACT,   */
+/* TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION WITH THE      */
+/* SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.                 */
+/**************************************************************************/
+
 #include "services/llm_runtime.h"
-#include "agent_host.h"
 
 #include "agent_host.h"
-#include "services/host_internal.h"
+#include "exec/exec_tools.h"
+#include "external/external_server.h"
+#include "llm/llm_providers.h"
 #include "llm/message_content_util.h"
-
-#include <cstring>
+#include "logs/log_tail.h"
+#include "plugins/plugin_tools.h"
+#include "project/acceptance.h"
+#include "register_tools.h"
+#include "runtime/runtime_manager.h"
+#include "sandbox/sandbox.h"
+#include "schedule/schedule_rule.h"
+#include "schedule/schedule_store.h"
+#include "services/host_internal.h"
+#include "skill/bundled_skills.h"
+#include "skill/skill_bundled.h"
+#include "skill/skill_tools.h"
+#include "visual/editor_presentation.h"
+#include "visual/execution_presentation.h"
+#include "visual/preview_service.h"
+#include "workspace/editor_file_sync.h"
+#include "workspace/text.h"
+#include "workspace/workspace_util.h"
 
 #include "core/agent_metrics.h"
 #include "core/agent_prompt.h"
@@ -13,6 +60,7 @@
 #include "core/config/project_settings.h"
 #include "core/core_bind.h"
 #include "core/error/error_macros.h"
+#include "core/errors.h"
 #include "core/io/dir_access.h"
 #include "core/io/file_access.h"
 #include "core/io/image.h"
@@ -24,51 +72,32 @@
 #include "core/os/os.h"
 #include "core/os/time.h"
 #include "core/variant/array.h"
-#include "core/errors.h"
-#include "exec/exec_tools.h"
-#include "external/external_server.h"
-#include "logs/log_tail.h"
-#include "llm/llm_providers.h"
-#include "project/acceptance.h"
-#include "plugins/plugin_tools.h"
-#include "register_tools.h"
-#include "runtime/runtime_manager.h"
-#include "scene/scene_query.h"
-#include "visual/editor_presentation.h"
-#include "visual/execution_presentation.h"
-#include "visual/preview_service.h"
 #include "scene/main/node.h"
 #include "scene/main/scene_tree.h"
+#include "scene/scene_query.h"
 #include "servers/display/display_server.h"
-#include "workspace/text.h"
-#include "workspace/editor_file_sync.h"
-#include "workspace/workspace_util.h"
-#include "sandbox/sandbox.h"
-#include "schedule/schedule_rule.h"
-#include "schedule/schedule_store.h"
-#include "skill/bundled_skills.h"
-#include "skill/skill_bundled.h"
-#include "skill/skill_tools.h"
+
+#include <cstring>
 
 #ifdef TOOLS_ENABLED
+#include "ui/dock/agent_dock.h"
+
 #include "editor/docks/editor_dock_manager.h"
 #include "editor/editor_data.h"
 #include "editor/editor_interface.h"
 #include "editor/editor_node.h"
+#include "editor/editor_undo_redo_manager.h"
 #include "editor/file_system/editor_file_system.h"
 #include "editor/scene/editor_scene_tabs.h"
 #include "editor/script/script_editor_plugin.h"
 #include "editor/settings/editor_settings.h"
-#include "editor/editor_undo_redo_manager.h"
-#include "ui/dock/agent_dock.h"
 #endif
-
 
 namespace agent {
 
 #include "services/host_helpers.inc"
 
-bool LlmRuntime::_chat_exists(const String &p_chat_id) const{
+bool LlmRuntime::_chat_exists(const String &p_chat_id) const {
 	if (p_chat_id.is_empty()) {
 		return false;
 	}
@@ -84,7 +113,7 @@ bool LlmRuntime::_chat_exists(const String &p_chat_id) const{
 	return false;
 }
 
-void LlmRuntime::_ensure_active_llm(){
+void LlmRuntime::_ensure_active_llm() {
 	const String chat_id = host->chat_store.active_id();
 	host->llm = host->_llm_for_chat(chat_id, true);
 	if (host->llm != nullptr && host->llm_config_cache.is_empty()) {
@@ -97,7 +126,7 @@ void LlmRuntime::_ensure_active_llm(){
 	}
 }
 
-void LlmRuntime::_destroy_llm_agent(const String &p_chat_id){
+void LlmRuntime::_destroy_llm_agent(const String &p_chat_id) {
 	LlmAgent *agent = host->_llm_for_chat(p_chat_id);
 	if (agent == nullptr) {
 		return;
@@ -109,7 +138,7 @@ void LlmRuntime::_destroy_llm_agent(const String &p_chat_id){
 	memdelete(agent);
 }
 
-void LlmRuntime::_evict_idle_llm_agents(){
+void LlmRuntime::_evict_idle_llm_agents() {
 	// Every chat with an agent in `llm_agents` holds its message mirror, HTTP
 	// client and tool-search cache in memory for the whole editor session. The
 	// store on disk is the source of truth, so an inactive chat that has not
@@ -181,7 +210,7 @@ void LlmRuntime::_evict_idle_llm_agents(){
 	}
 }
 
-uint64_t LlmRuntime::_llm_revision_sum() const{
+uint64_t LlmRuntime::_llm_revision_sum() const {
 	uint64_t sum = host->chat_preferences_revision + host->subagent_revision;
 	for (const KeyValue<String, LlmAgent *> &E : host->llm_agents) {
 		if (E.value != nullptr) {
@@ -191,7 +220,7 @@ uint64_t LlmRuntime::_llm_revision_sum() const{
 	return sum;
 }
 
-LlmAgent *LlmRuntime::llm_agent_for_chat(const String &p_chat_id){
+LlmAgent *LlmRuntime::llm_agent_for_chat(const String &p_chat_id) {
 	host->_ensure_active_llm();
 	if (p_chat_id.is_empty()) {
 		return host->llm;
@@ -200,7 +229,7 @@ LlmAgent *LlmRuntime::llm_agent_for_chat(const String &p_chat_id){
 	return agent != nullptr ? agent : host->llm;
 }
 
-void LlmRuntime::_load_llm_settings(){
+void LlmRuntime::_load_llm_settings() {
 #ifdef TOOLS_ENABLED
 	EditorSettings *settings = EditorSettings::get_singleton();
 	if (settings == nullptr) {
@@ -314,7 +343,7 @@ void LlmRuntime::_load_llm_settings(){
 #endif
 }
 
-void LlmRuntime::_deferred_load_llm_settings(){
+void LlmRuntime::_deferred_load_llm_settings() {
 	if (!host->llm_config_cache.is_empty()) {
 		return;
 	}
@@ -330,7 +359,7 @@ void LlmRuntime::_deferred_load_llm_settings(){
 	}
 }
 
-bool LlmRuntime::_acquire_idle_chat_agent(const String &p_chat_id, const String &p_busy_action, LlmAgent *&r_agent, Dictionary &r_failure){
+bool LlmRuntime::_acquire_idle_chat_agent(const String &p_chat_id, const String &p_busy_action, LlmAgent *&r_agent, Dictionary &r_failure) {
 	if (!host->_chat_exists(p_chat_id)) {
 		Dictionary data;
 		data["chat_id"] = p_chat_id;
@@ -351,7 +380,7 @@ bool LlmRuntime::_acquire_idle_chat_agent(const String &p_chat_id, const String 
 	return true;
 }
 
-Dictionary LlmRuntime::llm_configure(const Dictionary &p_options){
+Dictionary LlmRuntime::llm_configure(const Dictionary &p_options) {
 	host->_ensure_active_llm();
 	if (host->llm == nullptr) {
 		return ToolResult::failure("unsupported", "LLM loop is not initialized").to_dictionary();
@@ -423,7 +452,7 @@ Dictionary LlmRuntime::llm_configure(const Dictionary &p_options){
 			}
 		}
 	}
-// A child keeps its own copy of the LLM config, so a route change would leave
+	// A child keeps its own copy of the LLM config, so a route change would leave
 	// a running team member on a dead endpoint until its timeout expires (g165:
 	// both resumed members burned their whole 20 s budget on a provider that had
 	// moved to a new port and never sent a single request). Push the same options
@@ -444,7 +473,7 @@ Dictionary LlmRuntime::llm_configure(const Dictionary &p_options){
 	return host->llm->describe();
 }
 
-Dictionary LlmRuntime::llm_providers() const{
+Dictionary LlmRuntime::llm_providers() const {
 #ifdef TOOLS_ENABLED
 	EditorSettings *settings = EditorSettings::get_singleton();
 	if (settings == nullptr) {
@@ -484,7 +513,7 @@ Dictionary LlmRuntime::llm_providers() const{
 #endif
 }
 
-Dictionary LlmRuntime::llm_route_status(const String &p_route) const{
+Dictionary LlmRuntime::llm_route_status(const String &p_route) const {
 #ifdef TOOLS_ENABLED
 	EditorSettings *settings = EditorSettings::get_singleton();
 	if (settings == nullptr) {
@@ -508,7 +537,7 @@ Dictionary LlmRuntime::llm_route_status(const String &p_route) const{
 #endif
 }
 
-Dictionary LlmRuntime::llm_upsert_provider(const Dictionary &p_profile){
+Dictionary LlmRuntime::llm_upsert_provider(const Dictionary &p_profile) {
 #ifdef TOOLS_ENABLED
 	EditorSettings *settings = EditorSettings::get_singleton();
 	if (settings == nullptr) {
@@ -590,7 +619,7 @@ Dictionary LlmRuntime::llm_upsert_provider(const Dictionary &p_profile){
 #endif
 }
 
-Dictionary LlmRuntime::llm_delete_provider(const String &p_route){
+Dictionary LlmRuntime::llm_delete_provider(const String &p_route) {
 #ifdef TOOLS_ENABLED
 	EditorSettings *settings = EditorSettings::get_singleton();
 	if (settings == nullptr) {
@@ -624,7 +653,7 @@ Dictionary LlmRuntime::llm_delete_provider(const String &p_route){
 #endif
 }
 
-Dictionary LlmRuntime::llm_set_active_route(const String &p_route){
+Dictionary LlmRuntime::llm_set_active_route(const String &p_route) {
 #ifdef TOOLS_ENABLED
 	EditorSettings *settings = EditorSettings::get_singleton();
 	if (settings == nullptr) {
@@ -663,7 +692,7 @@ Dictionary LlmRuntime::llm_set_active_route(const String &p_route){
 #endif
 }
 
-Dictionary LlmRuntime::llm_select_chat_selection(const String &p_chat_id, const Dictionary &p_selection){
+Dictionary LlmRuntime::llm_select_chat_selection(const String &p_chat_id, const Dictionary &p_selection) {
 #ifdef TOOLS_ENABLED
 	LlmAgent *agent = nullptr;
 	Dictionary failure;
@@ -738,13 +767,14 @@ Dictionary LlmRuntime::llm_select_chat_selection(const String &p_chat_id, const 
 #endif
 }
 
-Dictionary LlmRuntime::llm_describe() const{	if (host->llm == nullptr) {
+Dictionary LlmRuntime::llm_describe() const {
+	if (host->llm == nullptr) {
 		return ToolResult::failure("unsupported", "LLM loop is not initialized").to_dictionary();
 	}
 	return host->llm->describe();
 }
 
-void LlmRuntime::llm_reload_settings(){
+void LlmRuntime::llm_reload_settings() {
 	host->_load_llm_settings();
 	if (host->llm == nullptr) {
 		host->_ensure_active_llm();
@@ -754,7 +784,7 @@ void LlmRuntime::llm_reload_settings(){
 	}
 }
 
-Dictionary LlmRuntime::llm_cache_stats() const{
+Dictionary LlmRuntime::llm_cache_stats() const {
 	Dictionary out;
 	out["ok"] = true;
 	out["code"] = "ok";
@@ -768,12 +798,12 @@ Dictionary LlmRuntime::llm_cache_stats() const{
 	return out;
 }
 
-Dictionary LlmRuntime::llm_cache_clear(){
+Dictionary LlmRuntime::llm_cache_clear() {
 	host->llm_cache.clear();
 	return host->llm_cache_stats();
 }
 
-Dictionary LlmRuntime::llm_ask(const String &p_prompt, const String &p_session_id, const Array &p_images){
+Dictionary LlmRuntime::llm_ask(const String &p_prompt, const String &p_session_id, const Array &p_images) {
 	host->_ensure_active_llm();
 	if (host->llm == nullptr) {
 		return ToolResult::failure("unsupported", "LLM loop is not initialized").to_dictionary();
@@ -782,7 +812,7 @@ Dictionary LlmRuntime::llm_ask(const String &p_prompt, const String &p_session_i
 	return host->llm->ask(p_prompt, session, false, _normalize_user_attachment_args(p_images));
 }
 
-Dictionary LlmRuntime::llm_steer(const String &p_prompt, const String &p_session_id, const Array &p_images, const String &p_chat_id){
+Dictionary LlmRuntime::llm_steer(const String &p_prompt, const String &p_session_id, const Array &p_images, const String &p_chat_id) {
 	host->_ensure_active_llm();
 	LlmAgent *agent = p_chat_id.is_empty() ? host->llm : host->_llm_for_chat(p_chat_id);
 	if (agent == nullptr) {
@@ -804,7 +834,7 @@ Dictionary LlmRuntime::llm_steer(const String &p_prompt, const String &p_session
 	return out;
 }
 
-Dictionary LlmRuntime::llm_steer_remove(const String &p_chat_id, int p_index){
+Dictionary LlmRuntime::llm_steer_remove(const String &p_chat_id, int p_index) {
 	host->_ensure_active_llm();
 	LlmAgent *agent = p_chat_id.is_empty() ? host->llm : host->_llm_for_chat(p_chat_id);
 	if (agent == nullptr) {
@@ -813,7 +843,7 @@ Dictionary LlmRuntime::llm_steer_remove(const String &p_chat_id, int p_index){
 	return agent->steer_remove(p_index);
 }
 
-Dictionary LlmRuntime::llm_retry(){
+Dictionary LlmRuntime::llm_retry() {
 	host->_ensure_active_llm();
 	if (host->llm == nullptr) {
 		return ToolResult::failure("unsupported", "LLM loop is not initialized").to_dictionary();
@@ -821,7 +851,7 @@ Dictionary LlmRuntime::llm_retry(){
 	return host->llm->retry(host->default_session_id);
 }
 
-Dictionary LlmRuntime::llm_retry_tool(const String &p_call_id, const Dictionary &p_args, bool p_override_args){
+Dictionary LlmRuntime::llm_retry_tool(const String &p_call_id, const Dictionary &p_args, bool p_override_args) {
 	host->_ensure_active_llm();
 	if (host->llm == nullptr) {
 		return ToolResult::failure("unsupported", "LLM loop is not initialized").to_dictionary();
@@ -829,7 +859,7 @@ Dictionary LlmRuntime::llm_retry_tool(const String &p_call_id, const Dictionary 
 	return host->llm->retry_tool(p_call_id, p_args, p_override_args);
 }
 
-Dictionary LlmRuntime::llm_fork(const String &p_chat_id, int p_message_index, const String &p_prompt, const Array &p_images){
+Dictionary LlmRuntime::llm_fork(const String &p_chat_id, int p_message_index, const String &p_prompt, const Array &p_images) {
 	host->_ensure_active_llm();
 	const String source_id = p_chat_id.is_empty() ? host->chat_store.active_id() : p_chat_id;
 	LlmAgent *agent = source_id.is_empty() ? host->llm : host->_llm_for_chat(source_id, true);
@@ -890,7 +920,7 @@ Dictionary LlmRuntime::llm_fork(const String &p_chat_id, int p_message_index, co
 	return out;
 }
 
-Dictionary LlmRuntime::llm_retry_failed_tools(const String &p_chat_id){
+Dictionary LlmRuntime::llm_retry_failed_tools(const String &p_chat_id) {
 	host->_ensure_active_llm();
 	LlmAgent *agent = p_chat_id.is_empty() ? host->llm : host->_llm_for_chat(p_chat_id, true);
 	if (agent == nullptr) {
@@ -903,7 +933,7 @@ Dictionary LlmRuntime::llm_retry_failed_tools(const String &p_chat_id){
 	return out;
 }
 
-Dictionary LlmRuntime::llm_approve(bool p_approve, const String &p_reason, bool p_remember, const String &p_preference){
+Dictionary LlmRuntime::llm_approve(bool p_approve, const String &p_reason, bool p_remember, const String &p_preference) {
 	host->_ensure_active_llm();
 	if (host->llm == nullptr) {
 		return ToolResult::failure("unsupported", "LLM loop is not initialized").to_dictionary();
@@ -911,7 +941,7 @@ Dictionary LlmRuntime::llm_approve(bool p_approve, const String &p_reason, bool 
 	return host->llm->approve(p_approve, p_reason, p_remember, p_preference);
 }
 
-Dictionary LlmRuntime::llm_approve_all(bool p_approve, const String &p_reason, bool p_remember, const String &p_preference){
+Dictionary LlmRuntime::llm_approve_all(bool p_approve, const String &p_reason, bool p_remember, const String &p_preference) {
 	Vector<String> chat_ids;
 	for (const KeyValue<String, LlmAgent *> &E : host->llm_agents) {
 		if (E.value == nullptr) {
@@ -955,7 +985,7 @@ Dictionary LlmRuntime::llm_approve_all(bool p_approve, const String &p_reason, b
 	return out;
 }
 
-Array LlmRuntime::llm_pending_approvals() const{
+Array LlmRuntime::llm_pending_approvals() const {
 	Array out;
 	for (const KeyValue<String, LlmAgent *> &E : host->llm_agents) {
 		if (E.value == nullptr) {
@@ -981,7 +1011,7 @@ Array LlmRuntime::llm_pending_approvals() const{
 	return out;
 }
 
-Dictionary LlmRuntime::llm_context_ambient(const String &p_chat_id) const{
+Dictionary LlmRuntime::llm_context_ambient(const String &p_chat_id) const {
 	Dictionary out;
 	out["project_root"] = host->project_root;
 	out["mode"] = host->_mode_name();
@@ -1169,7 +1199,7 @@ Dictionary LlmRuntime::llm_context_ambient(const String &p_chat_id) const{
 	return out;
 }
 
-Dictionary LlmRuntime::llm_context() const{
+Dictionary LlmRuntime::llm_context() const {
 	if (host->llm == nullptr) {
 		return ToolResult::failure("unsupported", "LLM loop is not initialized").to_dictionary();
 	}
@@ -1180,7 +1210,7 @@ Dictionary LlmRuntime::llm_context() const{
 	return out;
 }
 
-Dictionary LlmRuntime::llm_cancel(){
+Dictionary LlmRuntime::llm_cancel() {
 	if (host->llm == nullptr) {
 		return ToolResult::failure("unsupported", "LLM loop is not initialized").to_dictionary();
 	}
@@ -1188,11 +1218,11 @@ Dictionary LlmRuntime::llm_cancel(){
 	return host->llm->cancel();
 }
 
-Dictionary LlmRuntime::llm_set_chat_model(const String &p_chat_id, const String &p_model){
+Dictionary LlmRuntime::llm_set_chat_model(const String &p_chat_id, const String &p_model) {
 	return host->chat_service.llm_set_chat_model(p_chat_id, p_model);
 }
 
-Dictionary LlmRuntime::llm_set_chat_effort(const String &p_chat_id, const String &p_effort){
+Dictionary LlmRuntime::llm_set_chat_effort(const String &p_chat_id, const String &p_effort) {
 	return host->chat_service.llm_set_chat_effort(p_chat_id, p_effort);
 }
 

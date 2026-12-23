@@ -164,16 +164,28 @@ def run(exe: Path, keep: bool, timeout: float) -> int:
         started = time.perf_counter()
         first = client.call("agent/metrics", {}).get("result", {})
         metrics_call_ms = (time.perf_counter() - started) * 1000.0
-        metrics = first.get("metrics", {})
+        first.get("metrics", {})
 
         check("metrics ok", first.get("ok") is True, first.get("ok"))
-        check("metrics sections", all(isinstance(first.get(key), dict) for key in ("metrics", "counters", "gauges")), list(first.keys()))
+        check(
+            "metrics sections",
+            all(isinstance(first.get(key), dict) for key in ("metrics", "counters", "gauges")),
+            list(first.keys()),
+        )
         check("trace flag reflects AGENT_PERF_TRACE=1", first.get("trace") is True, first.get("trace"))
         check("ui_state timed", _row_well_formed(_stats_row(first, "ui_state_ms")), _stats_row(first, "ui_state_ms"))
         check("llm_state timed", _row_well_formed(_stats_row(first, "llm_state_ms")), _stats_row(first, "llm_state_ms"))
-        check("resources timed", _row_well_formed(_stats_row(first, "llm_resources_ms")), _stats_row(first, "llm_resources_ms"))
+        check(
+            "resources timed",
+            _row_well_formed(_stats_row(first, "llm_resources_ms")),
+            _stats_row(first, "llm_resources_ms"),
+        )
         check("cards timed", _row_well_formed(_stats_row(first, "llm_cards_ms")), _stats_row(first, "llm_cards_ms"))
-        check("ui_state counted every call", int(_stats_row(first, "ui_state_ms").get("count", 0)) >= 5, _stats_row(first, "ui_state_ms").get("count"))
+        check(
+            "ui_state counted every call",
+            int(_stats_row(first, "ui_state_ms").get("count", 0)) >= 5,
+            _stats_row(first, "ui_state_ms").get("count"),
+        )
         check("metrics call is cheap", metrics_call_ms < 1000.0, f"{metrics_call_ms:.2f} ms")
 
         for _ in range(3):
@@ -195,7 +207,9 @@ def run(exe: Path, keep: bool, timeout: float) -> int:
 
         # Graceful shutdown so deinitialize() runs and prints the trace line.
         try:
-            client.call("tools/call", {"name": "engine.quit", "arguments": {"exit_code": 0}, "confirm": True}, timeout=10.0)
+            client.call(
+                "tools/call", {"name": "engine.quit", "arguments": {"exit_code": 0}, "confirm": True}, timeout=10.0
+            )
         except (OSError, RuntimeError):
             pass
         deadline = time.time() + 25.0

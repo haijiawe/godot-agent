@@ -1,38 +1,68 @@
+/**************************************************************************/
+/*  agent_dock_chat_view.cpp                                              */
+/**************************************************************************/
+/*                         This file is part of:                          */
+/*                             GODOT ENGINE                               */
+/*                        https://godotengine.org                         */
+/**************************************************************************/
+/* Copyright (c) 2014-present Godot Engine contributors (see AUTHORS.md). */
+/* Copyright (c) 2007-2014 Juan Linietsky, Ariel Manzur.                  */
+/*                                                                        */
+/* Permission is hereby granted, free of charge, to any person obtaining  */
+/* a copy of this software and associated documentation files (the        */
+/* "Software"), to deal in the Software without restriction, including    */
+/* without limitation the rights to use, copy, modify, merge, publish,    */
+/* distribute, sublicense, and/or sell copies of the Software, and to     */
+/* permit persons to whom the Software is furnished to do so, subject to  */
+/* the following conditions:                                              */
+/*                                                                        */
+/* The above copyright notice and this permission notice shall be         */
+/* included in all copies or substantial portions of the Software.        */
+/*                                                                        */
+/* THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND,        */
+/* EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF     */
+/* MERCHANTABILITY, FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. */
+/* IN NO EVENT SHALL THE AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY   */
+/* CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER IN AN ACTION OF CONTRACT,   */
+/* TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION WITH THE      */
+/* SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.                 */
+/**************************************************************************/
+
 #include "ui/dock/agent_dock.h"
-#include "ui/shared/ui_names.h"
 #include "ui/shared/ui_detail.h"
+#include "ui/shared/ui_keyed_list.h"
+#include "ui/shared/ui_names.h"
 #include "ui/shared/ui_theme_variants.h"
 #include "ui/shared/ui_tokens.h"
+#include "ui/widgets/agent_atmosphere_control.h"
 #include "ui/widgets/agent_composer_input.h"
 #include "ui/widgets/agent_dock_resize_handle.h"
-#include "ui/widgets/agent_atmosphere_control.h"
-#include "ui/shared/ui_keyed_list.h"
 
 #ifdef TOOLS_ENABLED
 
 #include "agent_host.h"
-#include "llm/message_content_util.h"
-#include "core/agent_prompt.h"
 #include "llm/llm_providers.h"
+#include "llm/message_content_util.h"
 #include "visual/execution_presentation.h"
 #include "visual/preview_service.h"
 
-#include "core/io/json.h"
-#include "core/io/http_client.h"
+#include "core/agent_prompt.h"
+#include "core/config/project_settings.h"
+#include "core/input/input_event.h"
 #include "core/io/dir_access.h"
 #include "core/io/file_access.h"
+#include "core/io/http_client.h"
 #include "core/io/image.h"
+#include "core/io/json.h"
 #include "core/io/resource.h"
 #include "core/io/resource_loader.h"
-#include "core/input/input_event.h"
-#include "core/os/os.h"
-#include "core/os/time.h"
-#include "core/string/translation_server.h"
-#include "core/config/project_settings.h"
 #include "core/object/callable_mp.h"
 #include "core/object/class_db.h"
 #include "core/object/message_queue.h"
 #include "core/object/script_language.h"
+#include "core/os/os.h"
+#include "core/os/time.h"
+#include "core/string/translation_server.h"
 #include "core/templates/hash_set.h"
 #include "editor/docks/filesystem_dock.h"
 #include "editor/editor_data.h"
@@ -74,13 +104,12 @@
 #include "scene/gui/text_edit.h"
 #include "scene/gui/texture_button.h"
 #include "scene/gui/texture_rect.h"
-#include "scene/resources/image_texture.h"
 #include "scene/gui/tree.h"
-#include "scene/main/window.h"
+#include "scene/main/canvas_layer.h"
+#include "scene/main/http_request.h"
 #include "scene/main/node.h"
 #include "scene/main/scene_tree.h"
-#include "scene/main/http_request.h"
-#include "scene/main/canvas_layer.h"
+#include "scene/main/window.h"
 #include "scene/resources/animation.h"
 #include "scene/resources/gradient.h"
 #include "scene/resources/gradient_texture.h"
@@ -90,13 +119,11 @@
 #include "servers/audio/audio_server.h"
 #include "servers/display/display_server.h"
 
-
 namespace agent {
 
 using namespace ui_names;
 using namespace ui_tokens;
 using namespace ui_detail;
-
 
 void AgentDock::_render_chat_list(AgentHost *p_host) {
 	if (chat_ui.select == nullptr) {
@@ -167,14 +194,14 @@ void AgentDock::_render_chat_list(AgentHost *p_host) {
 			const int64_t updated_ms = int64_t(chat.get("updated", 0));
 			const Dictionary updated_dt = Time::get_singleton()->get_datetime_dict_from_unix_time(updated_ms / 1000);
 			const String group = (updated_dt.get("year", 0) == now_dt.get("year", -1) &&
-					updated_dt.get("month", 0) == now_dt.get("month", -1) &&
-					updated_dt.get("day", 0) == now_dt.get("day", -1))
+										 updated_dt.get("month", 0) == now_dt.get("month", -1) &&
+										 updated_dt.get("day", 0) == now_dt.get("day", -1))
 					? TTR("Today")
 					: ((updated_dt.get("year", 0) == yesterday_dt.get("year", -1) &&
-							updated_dt.get("month", 0) == yesterday_dt.get("month", -1) &&
-							updated_dt.get("day", 0) == yesterday_dt.get("day", -1))
-							? TTR("Yesterday")
-							: TTR("Earlier"));
+							   updated_dt.get("month", 0) == yesterday_dt.get("month", -1) &&
+							   updated_dt.get("day", 0) == yesterday_dt.get("day", -1))
+									  ? TTR("Yesterday")
+									  : TTR("Earlier"));
 			if (group != current_group) {
 				current_group = group;
 				HistoryRowSpec group_row;
@@ -219,9 +246,7 @@ void AgentDock::_render_chat_list(AgentHost *p_host) {
 		}
 		// Rows are keyed by chat id: filtering, renaming or switching chats only
 		// updates the affected rows and reorders them instead of rebuilding the list.
-		reconcile_keyed_rows<HistoryRowSpec>(history_ui.list, history_rows,
-				[](const HistoryRowSpec &p_row) { return p_row.key; },
-				[this](const HistoryRowSpec &p_row) -> Node * {
+		reconcile_keyed_rows<HistoryRowSpec>(history_ui.list, history_rows, [](const HistoryRowSpec &p_row) { return p_row.key; }, [this](const HistoryRowSpec &p_row) -> Node * {
 					if (p_row.kind == 0) {
 						Label *group_label = memnew(Label);
 						group_label->set_name(kChatHistoryGroup);
@@ -244,9 +269,7 @@ void AgentDock::_render_chat_list(AgentHost *p_host) {
 					row->set_custom_minimum_size(Size2(0, 44));
 					row->set_theme_type_variation(ui_theme_variants::font_size_variation(13));
 					row->connect("pressed", callable_mp(this, &AgentDock::_select_chat_by_id).bind(p_row.chat_id));
-					return row;
-				},
-				[](Node *p_node, const HistoryRowSpec &p_row) {
+					return row; }, [](Node *p_node, const HistoryRowSpec &p_row) {
 					if (p_row.kind == 0) {
 						Label *group_label = Object::cast_to<Label>(p_node);
 						if (group_label != nullptr) {
@@ -290,14 +313,13 @@ void AgentDock::_render_chat_list(AgentHost *p_host) {
 							row->add_theme_style_override("pressed", row_pressed);
 							row->add_theme_style_override("focus", row_focus);
 						}
-					}
-				});
+					} });
 	}
 	if (history_ui.clear_done != nullptr) {
 		history_ui.clear_done->set_disabled(finished_count == 0);
 		history_ui.clear_done->set_tooltip_text(finished_count == 0
-				? TTR("No finished chats to clear")
-				: TTR("Delete {v} chats that are not running or current; confirmation required").format(Dictionary({ { "v", finished_count } })));
+						? TTR("No finished chats to clear")
+						: TTR("Delete {v} chats that are not running or current; confirmation required").format(Dictionary({ { "v", finished_count } })));
 	}
 	if (selected >= 0) {
 		chat_ui.select->select(selected);
@@ -377,11 +399,7 @@ void AgentDock::_render_roles(AgentHost *p_host) {
 		const int index = chat_ui.role_select->get_item_count() - 1;
 		chat_ui.role_select->set_item_metadata(index, name);
 		const String description = String(role.get("description", ""));
-		chat_ui.role_select->set_item_tooltip(index, description.is_empty()
-						? (layered
-										? TTR("{tool_count} tools; shared {shared_count}, domain {bundle_count}, exclusive {exclusive_count}; {deny_count} deny rules").format(Dictionary({ { "tool_count", tool_count }, { "shared_count", shared_count }, { "bundle_count", bundle_count }, { "exclusive_count", exclusive_count }, { "deny_count", deny_count } }))
-										: TTR("{allow_count} allow rules; {deny_count} deny rules; deny wins").format(Dictionary({ { "allow_count", allow_count }, { "deny_count", deny_count } })))
-						: description);
+		chat_ui.role_select->set_item_tooltip(index, description.is_empty() ? (layered ? TTR("{tool_count} tools; shared {shared_count}, domain {bundle_count}, exclusive {exclusive_count}; {deny_count} deny rules").format(Dictionary({ { "tool_count", tool_count }, { "shared_count", shared_count }, { "bundle_count", bundle_count }, { "exclusive_count", exclusive_count }, { "deny_count", deny_count } })) : TTR("{allow_count} allow rules; {deny_count} deny rules; deny wins").format(Dictionary({ { "allow_count", allow_count }, { "deny_count", deny_count } }))) : description);
 		if (!active_roles.is_empty() && name == String(active_roles[0])) {
 			selected_index = index;
 		}
@@ -390,11 +408,7 @@ void AgentDock::_render_roles(AgentHost *p_host) {
 					label, is_default ? TTR(" (default)") : String()));
 			const int menu_index = chat_ui.roles_menu->get_popup()->get_item_count() - 1;
 			chat_ui.roles_menu->get_popup()->set_item_metadata(menu_index, name);
-			chat_ui.roles_menu->get_popup()->set_item_tooltip(menu_index, description.is_empty()
-							? (layered
-											? TTR("{tool_count} tools; shared {shared_count}, domain {bundle_count}, exclusive {exclusive_count}").format(Dictionary({ { "tool_count", tool_count }, { "shared_count", shared_count }, { "bundle_count", bundle_count }, { "exclusive_count", exclusive_count } }))
-											: TTR("Allow {allow_count} / deny {deny_count}; deny wins").format(Dictionary({ { "allow_count", allow_count }, { "deny_count", deny_count } })))
-							: description);
+			chat_ui.roles_menu->get_popup()->set_item_tooltip(menu_index, description.is_empty() ? (layered ? TTR("{tool_count} tools; shared {shared_count}, domain {bundle_count}, exclusive {exclusive_count}").format(Dictionary({ { "tool_count", tool_count }, { "shared_count", shared_count }, { "bundle_count", bundle_count }, { "exclusive_count", exclusive_count } })) : TTR("Allow {allow_count} / deny {deny_count}; deny wins").format(Dictionary({ { "allow_count", allow_count }, { "deny_count", deny_count } }))) : description);
 			bool active = false;
 			for (int r = 0; r < active_roles.size(); r++) {
 				if (String(active_roles[r]) == name) {
@@ -662,8 +676,8 @@ void AgentDock::_open_card_details(Dictionary p_card) {
 		}
 	}
 	flow_ui.card_detail_title->set_text(kind == "artifact" && !image_path.is_empty()
-			? TTR("Artifact Preview: {v}").format(Dictionary({ { "v", _shorten(card_title, 40) } }))
-			: TTR("Card Details | ") + _shorten(card_title, 40));
+					? TTR("Artifact Preview: {v}").format(Dictionary({ { "v", _shorten(card_title, 40) } }))
+					: TTR("Card Details | ") + _shorten(card_title, 40));
 	const bool can_edit_args = kind == "tool" && bool(p_card.get("retryable", false)) && !call_id.is_empty();
 	if (flow_ui.card_retry_edit != nullptr) {
 		flow_ui.card_retry_edit->set_visible(can_edit_args);
@@ -739,7 +753,6 @@ String AgentDock::_first_content_line(const String &p_text) const {
 	}
 	return String();
 }
-
 
 Array AgentDock::_markdown_blocks(const String &p_text, const Array &p_mentions) {
 	// Prose and tables are separate blocks: a table is built through the
@@ -861,7 +874,7 @@ void AgentDock::_render_markdown(RichTextLabel *p_label, const String &p_text, c
 		const int available = chat_ui.body_scroll != nullptr ? int(chat_ui.body_scroll->get_size().x) : 520;
 		if (cols >= 3 && available < 460) {
 			// A three-column CJK table can not keep its columns apart in a narrow
-			// dock; stacking each row as a labelled mini-card stays readable.
+			// dock; stacking each row as a labeled mini-card stays readable.
 			for (int r = 0; r < rows.size(); r++) {
 				const Array cells = rows[r];
 				for (int c = 0; c < cols; c++) {

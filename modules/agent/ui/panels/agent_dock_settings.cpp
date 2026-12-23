@@ -1,37 +1,67 @@
+/**************************************************************************/
+/*  agent_dock_settings.cpp                                               */
+/**************************************************************************/
+/*                         This file is part of:                          */
+/*                             GODOT ENGINE                               */
+/*                        https://godotengine.org                         */
+/**************************************************************************/
+/* Copyright (c) 2014-present Godot Engine contributors (see AUTHORS.md). */
+/* Copyright (c) 2007-2014 Juan Linietsky, Ariel Manzur.                  */
+/*                                                                        */
+/* Permission is hereby granted, free of charge, to any person obtaining  */
+/* a copy of this software and associated documentation files (the        */
+/* "Software"), to deal in the Software without restriction, including    */
+/* without limitation the rights to use, copy, modify, merge, publish,    */
+/* distribute, sublicense, and/or sell copies of the Software, and to     */
+/* permit persons to whom the Software is furnished to do so, subject to  */
+/* the following conditions:                                              */
+/*                                                                        */
+/* The above copyright notice and this permission notice shall be         */
+/* included in all copies or substantial portions of the Software.        */
+/*                                                                        */
+/* THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND,        */
+/* EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF     */
+/* MERCHANTABILITY, FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. */
+/* IN NO EVENT SHALL THE AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY   */
+/* CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER IN AN ACTION OF CONTRACT,   */
+/* TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION WITH THE      */
+/* SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.                 */
+/**************************************************************************/
+
 #include "ui/dock/agent_dock.h"
-#include "ui/shared/ui_names.h"
 #include "ui/shared/ui_detail.h"
+#include "ui/shared/ui_names.h"
 #include "ui/shared/ui_theme_variants.h"
 #include "ui/shared/ui_tokens.h"
+#include "ui/widgets/agent_atmosphere_control.h"
 #include "ui/widgets/agent_composer_input.h"
 #include "ui/widgets/agent_dock_resize_handle.h"
-#include "ui/widgets/agent_atmosphere_control.h"
 
 #ifdef TOOLS_ENABLED
 
 #include "agent_host.h"
-#include "llm/message_content_util.h"
-#include "core/agent_prompt.h"
 #include "llm/llm_providers.h"
+#include "llm/message_content_util.h"
 #include "visual/execution_presentation.h"
 #include "visual/preview_service.h"
 
-#include "core/io/json.h"
-#include "core/io/http_client.h"
+#include "core/agent_prompt.h"
+#include "core/config/project_settings.h"
+#include "core/input/input_event.h"
 #include "core/io/dir_access.h"
 #include "core/io/file_access.h"
+#include "core/io/http_client.h"
 #include "core/io/image.h"
+#include "core/io/json.h"
 #include "core/io/resource.h"
 #include "core/io/resource_loader.h"
-#include "core/input/input_event.h"
-#include "core/os/os.h"
-#include "core/os/time.h"
-#include "core/string/translation_server.h"
-#include "core/config/project_settings.h"
 #include "core/object/callable_mp.h"
 #include "core/object/class_db.h"
 #include "core/object/message_queue.h"
 #include "core/object/script_language.h"
+#include "core/os/os.h"
+#include "core/os/time.h"
+#include "core/string/translation_server.h"
 #include "core/templates/hash_set.h"
 #include "editor/docks/filesystem_dock.h"
 #include "editor/editor_data.h"
@@ -73,13 +103,12 @@
 #include "scene/gui/text_edit.h"
 #include "scene/gui/texture_button.h"
 #include "scene/gui/texture_rect.h"
-#include "scene/resources/image_texture.h"
 #include "scene/gui/tree.h"
-#include "scene/main/window.h"
+#include "scene/main/canvas_layer.h"
+#include "scene/main/http_request.h"
 #include "scene/main/node.h"
 #include "scene/main/scene_tree.h"
-#include "scene/main/http_request.h"
-#include "scene/main/canvas_layer.h"
+#include "scene/main/window.h"
 #include "scene/resources/animation.h"
 #include "scene/resources/gradient.h"
 #include "scene/resources/gradient_texture.h"
@@ -89,13 +118,11 @@
 #include "servers/audio/audio_server.h"
 #include "servers/display/display_server.h"
 
-
 namespace agent {
 
 using namespace ui_names;
 using namespace ui_tokens;
 using namespace ui_detail;
-
 
 String AgentDock::_selected_provider_id() const {
 	if (provider_ui.select == nullptr || provider_ui.select->get_selected() < 0) {
@@ -154,13 +181,13 @@ void AgentDock::_on_provider_changed(int p_index) {
 		provider_ui.endpoint_edit->set_text(llm_endpoint_base(provider->endpoint));
 		provider_ui.key_required_check->set_visible(false);
 		provider_ui.env_hint->set_text(provider->key_env.is_empty()
-				? TTR("Local service; no API key needed.")
-				: TTR("You can also provide it with the environment variable {v}.").format(Dictionary({ { "v", provider->key_env } })));
+						? TTR("Local service; no API key needed.")
+						: TTR("You can also provide it with the environment variable {v}.").format(Dictionary({ { "v", provider->key_env } })));
 	}
 	if (provider != nullptr) {
 		provider_ui.key_edit->set_placeholder(provider->key_env.is_empty()
-				? TTR("Local service does not need a key")
-				: TTR("Leave empty to use the environment variable {v}").format(Dictionary({ { "v", provider->key_env } })));
+						? TTR("Local service does not need a key")
+						: TTR("Leave empty to use the environment variable {v}").format(Dictionary({ { "v", provider->key_env } })));
 	} else {
 		provider_ui.key_edit->set_placeholder(TTR("Paste the API key; local services can enable the option below"));
 	}
@@ -272,11 +299,11 @@ void AgentDock::_sync_provider_ui(const Dictionary &p_described) {
 		provider_ui.key_required_check->set_pressed(false);
 		provider_ui.key_edit->set_editable(true);
 		provider_ui.key_edit->set_placeholder(provider->key_env.is_empty()
-				? TTR("Local service does not need a key")
-				: TTR("Leave empty to use the environment variable {v}").format(Dictionary({ { "v", provider->key_env } })));
+						? TTR("Local service does not need a key")
+						: TTR("Leave empty to use the environment variable {v}").format(Dictionary({ { "v", provider->key_env } })));
 		provider_ui.env_hint->set_text(provider->key_env.is_empty()
-				? TTR("Local service; no API key needed.")
-				: TTR("You can also provide it with the environment variable {v}.").format(Dictionary({ { "v", provider->key_env } })));
+						? TTR("Local service; no API key needed.")
+						: TTR("You can also provide it with the environment variable {v}.").format(Dictionary({ { "v", provider->key_env } })));
 	}
 
 	if (provider_ui.fallback_edit != nullptr) {
@@ -298,8 +325,8 @@ void AgentDock::_sync_provider_ui(const Dictionary &p_described) {
 	if (provider_ui.default_model_label != nullptr) {
 		provider_ui.default_model_label->set_text(model.is_empty() ? TTR("Not configured") : model);
 		provider_ui.default_model_label->set_tooltip_text(model.is_empty()
-				? TTR("No default model yet; open Manage Models to choose or enter an id")
-				: TTR("Default model: {model}\nChats can switch models per conversation").format(Dictionary({ { "model", model } })));
+						? TTR("No default model yet; open Manage Models to choose or enter an id")
+						: TTR("Default model: {model}\nChats can switch models per conversation").format(Dictionary({ { "model", model } })));
 	}
 	_update_provider_endpoint_hint();
 	_update_provider_key_status();
@@ -368,8 +395,8 @@ void AgentDock::_load_provider_models(const String &p_provider_id, const String 
 		}
 		if (provider_ui.model_status != nullptr) {
 			provider_ui.model_status->set_text(provider != nullptr
-					? TTR("Default model: {v}; you can also enter an id outside the catalog.").format(Dictionary({ { "v", provider->default_model } }))
-					: TTR("Custom endpoint: enter a model id directly, or fetch models first."));
+							? TTR("Default model: {v}; you can also enter an id outside the catalog.").format(Dictionary({ { "v", provider->default_model } }))
+							: TTR("Custom endpoint: enter a model id directly, or fetch models first."));
 		}
 	}
 	_rebuild_provider_model_rows(selected);
@@ -531,8 +558,8 @@ void AgentDock::_fill_profile_form(const String &p_route) {
 	if (profile_ui.key_edit != nullptr) {
 		profile_ui.key_edit->set_text(String());
 		profile_ui.key_edit->set_placeholder(bool(status.get("has_key", false))
-				? TTR("Key already saved; leave empty to keep it")
-				: TTR("API key"));
+						? TTR("Key already saved; leave empty to keep it")
+						: TTR("API key"));
 	}
 	if (profile_ui.model_edit != nullptr) {
 		profile_ui.model_edit->set_text(String(status.get("model", String())));
@@ -550,8 +577,8 @@ void AgentDock::_on_profile_row_pressed(const String &p_route) {
 	const Dictionary applied = host->llm_set_active_route(p_route);
 	if (profile_ui.status_label != nullptr) {
 		profile_ui.status_label->set_text(bool(applied.get("ok", false))
-				? TTR("Current provider: {route}").format(Dictionary({ { "route", p_route } }))
-				: String(applied.get("message", TTR("Could not switch provider"))));
+						? TTR("Current provider: {route}").format(Dictionary({ { "route", p_route } }))
+						: String(applied.get("message", TTR("Could not switch provider"))));
 	}
 	if (profile_ui.form != nullptr) {
 		profile_ui.form->set_visible(true);
@@ -598,8 +625,8 @@ void AgentDock::_on_profile_save_pressed() {
 	const String route = String(saved.get("route", profile["route"]));
 	profile_ui.editing_route = route;
 	profile_ui.status_label->set_text(bool(saved.get("routable", false))
-			? TTR("Saved {route}").format(Dictionary({ { "route", route } }))
-			: TTR("Saved {route}, but it cannot route yet: {v1}").format(Dictionary({ { "route", route }, { "v1", String(saved.get("reason", "")) } })));
+					? TTR("Saved {route}").format(Dictionary({ { "route", route } }))
+					: TTR("Saved {route}, but it cannot route yet: {v1}").format(Dictionary({ { "route", route }, { "v1", String(saved.get("reason", "")) } })));
 	_fill_profile_form(route);
 	_rebuild_profile_rows();
 	provider_ui.model_lists = _load_provider_model_lists();
@@ -617,8 +644,8 @@ void AgentDock::_on_profile_delete_pressed() {
 	}
 	const Dictionary removed = host->llm_delete_provider(profile_ui.editing_route);
 	profile_ui.status_label->set_text(bool(removed.get("ok", false))
-			? TTR("Deleted {profile_editing_route}").format(Dictionary({ { "profile_editing_route", profile_ui.editing_route } }))
-			: String(removed.get("message", TTR("Could not delete this provider"))));
+					? TTR("Deleted {profile_editing_route}").format(Dictionary({ { "profile_editing_route", profile_ui.editing_route } }))
+					: String(removed.get("message", TTR("Could not delete this provider"))));
 	profile_ui.editing_route = String();
 	_fill_profile_form(String());
 	if (profile_ui.form != nullptr) {
@@ -763,8 +790,8 @@ void AgentDock::_fetch_provider_models() {
 			: (provider_ui.key_required_check == nullptr || !provider_ui.key_required_check->is_pressed());
 	if (needs_key && key.is_empty()) {
 		provider_ui.model_status->set_text(provider != nullptr
-				? TTR("Fetching models requires an API key: enter one or set {v}.").format(Dictionary({ { "v", provider->key_env } }))
-				: TTR("Fetching models requires an API key; local services can enable No API Key."));
+						? TTR("Fetching models requires an API key: enter one or set {v}.").format(Dictionary({ { "v", provider->key_env } }))
+						: TTR("Fetching models requires an API key; local services can enable No API Key."));
 		return;
 	}
 	const String url = llm_models_endpoint(base);
@@ -1232,8 +1259,7 @@ void AgentDock::_apply_ui_theme(int p_theme, bool p_persist) {
 	}
 	const bool custom = chrome_ui.ui_theme_id != 0 && !token_theme;
 	const EditorAtmosphere::Palette palette = EditorAtmosphere::get_palette(style_id);
-	const Color accent = token_theme ? spec.accent :
-			(custom ? palette.accent : kAgentAccent);
+	const Color accent = token_theme ? spec.accent : (custom ? palette.accent : kAgentAccent);
 	const Color surface = token_theme ? spec.surface_mantle : (custom ? palette.surface : kAgentPanel);
 	const Color surface_alt = token_theme ? spec.surface_raised : (custom ? palette.surface_alt : kAgentPanel2);
 
@@ -1275,7 +1301,7 @@ void AgentDock::_apply_ui_theme(int p_theme, bool p_persist) {
 				chrome_ui.theme_preview_desc->set_text(TTR("Tokyo Night navy: calm slate surfaces, cyan selection and violet syntax, with one quiet horizon glow."));
 				break;
 			case 4:
-				chrome_ui.theme_preview_desc->set_text(TTR("Rose Pine warmth: charcoal-plum surfaces, copper and rose accents, muted syntax colours and a soft hearth wash."));
+				chrome_ui.theme_preview_desc->set_text(TTR("Rose Pine warmth: charcoal-plum surfaces, copper and rose accents, muted syntax colors and a soft hearth wash."));
 				break;
 			case 5:
 				chrome_ui.theme_preview_desc->set_text(TTR("Nord polar slate: blue-grey surfaces, frost-cyan selection, sage syntax and a slow aurora veil."));
@@ -1307,7 +1333,8 @@ void AgentDock::_apply_ui_theme(int p_theme, bool p_persist) {
 					custom ? Color(accent.r, accent.g, accent.b, 0.36f) : kAgentBorder, 0, 2, 0);
 			header_style->set_border_width(SIDE_BOTTOM, 1);
 			header_style->set_border_color(custom
-					? Color(accent.r, accent.g, accent.b, 0.58f) : kAgentBorder);
+							? Color(accent.r, accent.g, accent.b, 0.58f)
+							: kAgentBorder);
 			chrome_ui.header_panel->add_theme_style_override("panel", header_style);
 		}
 	}
@@ -1341,7 +1368,8 @@ void AgentDock::_apply_ui_theme(int p_theme, bool p_persist) {
 					custom ? Color(accent.r, accent.g, accent.b, 0.42f) : kAgentBorder,
 					14, 10, 1);
 			composer_style->set_shadow_color(custom
-					? Color(accent.r, accent.g, accent.b, 0.12f) : kScrimSoft);
+							? Color(accent.r, accent.g, accent.b, 0.12f)
+							: kScrimSoft);
 			composer_style->set_shadow_size(custom ? 6 : 3);
 			composer_style->set_shadow_offset(Vector2(0, 2));
 			chat_ui.composer->add_theme_style_override("panel", composer_style);
@@ -1475,8 +1503,8 @@ void AgentDock::_refresh_mcp_page() {
 	if (mcp_ui.config_path_label != nullptr) {
 		const String path = String(config.get("path", ""));
 		mcp_ui.config_path_label->set_text(bool(config.get("exists", false))
-				? TTR("Config: {path}").format(Dictionary({ { "path", path } }))
-				: TTR("Config: {path} (not created yet)").format(Dictionary({ { "path", path } })));
+						? TTR("Config: {path}").format(Dictionary({ { "path", path } }))
+						: TTR("Config: {path} (not created yet)").format(Dictionary({ { "path", path } })));
 	}
 	const Dictionary status = host->mcp_status();
 	const Array servers = status.get("servers", Array());

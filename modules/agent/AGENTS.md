@@ -262,8 +262,3 @@ python benchmarks/g81_batch.py --count 20 --batches 20
 
 G2 需要 Git；PATH 里没有时设 `GIT_EXECUTABLE` 指向 `git.exe`（本机
 `D:\Dev\Git\cmd\git.exe`）。`g2_smoke.py` 会自己把该变量传给编辑器子进程。
-
-
-
-
-

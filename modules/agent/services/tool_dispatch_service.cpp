@@ -1,23 +1,55 @@
+/**************************************************************************/
+/*  tool_dispatch_service.cpp                                             */
+/**************************************************************************/
+/*                         This file is part of:                          */
+/*                             GODOT ENGINE                               */
+/*                        https://godotengine.org                         */
+/**************************************************************************/
+/* Copyright (c) 2014-present Godot Engine contributors (see AUTHORS.md). */
+/* Copyright (c) 2007-2014 Juan Linietsky, Ariel Manzur.                  */
+/*                                                                        */
+/* Permission is hereby granted, free of charge, to any person obtaining  */
+/* a copy of this software and associated documentation files (the        */
+/* "Software"), to deal in the Software without restriction, including    */
+/* without limitation the rights to use, copy, modify, merge, publish,    */
+/* distribute, sublicense, and/or sell copies of the Software, and to     */
+/* permit persons to whom the Software is furnished to do so, subject to  */
+/* the following conditions:                                              */
+/*                                                                        */
+/* The above copyright notice and this permission notice shall be         */
+/* included in all copies or substantial portions of the Software.        */
+/*                                                                        */
+/* THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND,        */
+/* EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF     */
+/* MERCHANTABILITY, FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. */
+/* IN NO EVENT SHALL THE AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY   */
+/* CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER IN AN ACTION OF CONTRACT,   */
+/* TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION WITH THE      */
+/* SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.                 */
+/**************************************************************************/
+
 #include "tool_dispatch_service.h"
+
 #include "agent_host.h"
-#include "core/agent_metrics.h"
-#include "core/errors.h"
-#include "core/os/time.h"
-#include "core/tool.h"
+#include "external/external_server.h"
 #include "llm/llm_agent.h"
 #include "llm/message_content_util.h"
-#include "services/host_internal.h"
-#include "core/os/os.h"
 #include "sandbox/sandbox.h"
-#include "scene/scene_query.h"
+#include "services/host_internal.h"
 #include "visual/editor_presentation.h"
 #include "visual/preview_service.h"
+
+#include "core/agent_metrics.h"
+#include "core/errors.h"
 #include "core/io/json.h"
-#include "external/external_server.h"
+#include "core/os/os.h"
+#include "core/os/time.h"
+#include "core/tool.h"
+#include "scene/scene_query.h"
 
 namespace agent {
 
-Dictionary ToolDispatchService::ui_command(const Dictionary &p_params){
+Dictionary ToolDispatchService::ui_command(const Dictionary &p_params) {
 	Array actions;
 	actions.push_back("new_chat");
 	actions.push_back("select_chat");
@@ -309,7 +341,7 @@ Dictionary ToolDispatchService::ui_command(const Dictionary &p_params){
 	return ToolResult::failure(err::INVALID_PARAMS, "unknown UI action", data).to_dictionary();
 }
 
-ToolResult ToolDispatchService::_call_tool_in_session(const String &p_session_id, const StringName &p_name, const Dictionary &p_args, bool p_dry_run, bool p_legacy_confirmed, const String &p_confirm_token, int64_t p_timeout_ms, const String &p_call_id, const String &p_external_call_id, const String &p_chat_id, bool p_stage_writes){
+ToolResult ToolDispatchService::_call_tool_in_session(const String &p_session_id, const StringName &p_name, const Dictionary &p_args, bool p_dry_run, bool p_legacy_confirmed, const String &p_confirm_token, int64_t p_timeout_ms, const String &p_call_id, const String &p_external_call_id, const String &p_chat_id, bool p_stage_writes) {
 	const uint64_t started = Time::get_singleton()->get_ticks_usec();
 	const String call_id = p_call_id.is_empty() ? host->_next_call_id() : p_call_id;
 
@@ -708,7 +740,7 @@ ToolResult ToolDispatchService::_call_tool_in_session(const String &p_session_id
 	return result;
 }
 
-void ToolDispatchService::_finalize_tool_call(AgentSession &p_session, const StringName &p_name, const Dictionary &p_args, ToolResult &r_result, int64_t p_dispatch_us, int64_t p_elapsed_us, uint64_t p_started_ms, bool p_dry_run, const String &p_external_call_id, const String &p_chat_id){
+void ToolDispatchService::_finalize_tool_call(AgentSession &p_session, const StringName &p_name, const Dictionary &p_args, ToolResult &r_result, int64_t p_dispatch_us, int64_t p_elapsed_us, uint64_t p_started_ms, bool p_dry_run, const String &p_external_call_id, const String &p_chat_id) {
 	r_result.elapsed_ms = p_elapsed_us / 1000;
 	host->task_store.record_tool_result(p_session.id, String(p_name), p_args, r_result);
 

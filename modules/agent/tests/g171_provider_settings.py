@@ -122,33 +122,45 @@ MARKERS = (
 
 def _anthropic_sse() -> bytes:
     events = [
-        ("message_start", {
-            "type": "message_start",
-            "message": {
-                "id": "msg_g171",
-                "type": "message",
-                "role": "assistant",
-                "model": "claude-sonnet-4-5",
-                "content": [],
-                "usage": {"input_tokens": 12, "output_tokens": 0},
+        (
+            "message_start",
+            {
+                "type": "message_start",
+                "message": {
+                    "id": "msg_g171",
+                    "type": "message",
+                    "role": "assistant",
+                    "model": "claude-sonnet-4-5",
+                    "content": [],
+                    "usage": {"input_tokens": 12, "output_tokens": 0},
+                },
             },
-        }),
-        ("content_block_start", {
-            "type": "content_block_start",
-            "index": 0,
-            "content_block": {"type": "text", "text": ""},
-        }),
-        ("content_block_delta", {
-            "type": "content_block_delta",
-            "index": 0,
-            "delta": {"type": "text_delta", "text": "pong from anthropic"},
-        }),
+        ),
+        (
+            "content_block_start",
+            {
+                "type": "content_block_start",
+                "index": 0,
+                "content_block": {"type": "text", "text": ""},
+            },
+        ),
+        (
+            "content_block_delta",
+            {
+                "type": "content_block_delta",
+                "index": 0,
+                "delta": {"type": "text_delta", "text": "pong from anthropic"},
+            },
+        ),
         ("content_block_stop", {"type": "content_block_stop", "index": 0}),
-        ("message_delta", {
-            "type": "message_delta",
-            "delta": {"stop_reason": "end_turn", "stop_sequence": None},
-            "usage": {"output_tokens": 5},
-        }),
+        (
+            "message_delta",
+            {
+                "type": "message_delta",
+                "delta": {"stop_reason": "end_turn", "stop_sequence": None},
+                "usage": {"output_tokens": 5},
+            },
+        ),
         ("message_stop", {"type": "message_stop"}),
     ]
     body = ""
@@ -206,16 +218,14 @@ class AnthropicHandler(BaseHTTPRequestHandler):
                 ),
                 encoding="utf-8",
             )
-        payload = json.dumps(
-            {
-                "data": [
-                    {"id": "claude-sonnet-4-5", "type": "model"},
-                    {"id": "claude-haiku-4-5", "type": "model"},
-                    {"id": "claude-g171-fetched", "type": "model"},
-                ],
-                "has_more": False,
-            }
-        ).encode("utf-8")
+        payload = json.dumps({
+            "data": [
+                {"id": "claude-sonnet-4-5", "type": "model"},
+                {"id": "claude-haiku-4-5", "type": "model"},
+                {"id": "claude-g171-fetched", "type": "model"},
+            ],
+            "has_more": False,
+        }).encode("utf-8")
         self.send_response(200)
         self.send_header("Content-Type", "application/json")
         self.send_header("Content-Length", str(len(payload)))
@@ -327,7 +337,8 @@ def _check_anthropic_capture(path: Path) -> bool:
         "anthropic_capture_path": capture.get("path") == "/v1/messages",
         "anthropic_header_key": headers.get("x-api-key") == "g171-anthropic-key",
         "anthropic_header_version": headers.get("anthropic-version") == "2023-06-01",
-        "anthropic_body_model": '"model": "claude-sonnet-4-5"' in body_text or '"model":"claude-sonnet-4-5"' in body_text,
+        "anthropic_body_model": '"model": "claude-sonnet-4-5"' in body_text
+        or '"model":"claude-sonnet-4-5"' in body_text,
         "anthropic_body_messages": '"messages"' in body_text and "ping" in body_text,
     }
     ok = True

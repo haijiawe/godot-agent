@@ -1,14 +1,41 @@
 /**************************************************************************/
 /*  resource_mutate_internal.h                                            */
-/*  Shared includes + file-local helpers for the split resource.mutate    */
-/*  tool files (image / mesh / multimesh). Owned by resource_mutate_tools.*/
 /**************************************************************************/
-#pragma once
+/*                         This file is part of:                          */
+/*                             GODOT ENGINE                               */
+/*                        https://godotengine.org                         */
+/**************************************************************************/
+/* Copyright (c) 2014-present Godot Engine contributors (see AUTHORS.md). */
+/* Copyright (c) 2007-2014 Juan Linietsky, Ariel Manzur.                  */
+/*                                                                        */
+/* Permission is hereby granted, free of charge, to any person obtaining  */
+/* a copy of this software and associated documentation files (the        */
+/* "Software"), to deal in the Software without restriction, including    */
+/* without limitation the rights to use, copy, modify, merge, publish,    */
+/* distribute, sublicense, and/or sell copies of the Software, and to     */
+/* permit persons to whom the Software is furnished to do so, subject to  */
+/* the following conditions:                                              */
+/*                                                                        */
+/* The above copyright notice and this permission notice shall be         */
+/* included in all copies or substantial portions of the Software.        */
+/*                                                                        */
+/* THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND,        */
+/* EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF     */
+/* MERCHANTABILITY, FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. */
+/* IN NO EVENT SHALL THE AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY   */
+/* CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER IN AN ACTION OF CONTRACT,   */
+/* TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION WITH THE      */
+/* SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.                 */
+/**************************************************************************/
 
-#include "resource/resource_mutate_tools.h"
+#pragma once
 
 #include "agent_host.h"
 #include "resource/image_value_util.h"
+#include "resource/resource_mutate_tools.h"
+#include "resource/resource_store.h"
+#include "workspace/workspace_util.h"
+
 #include "core/core_bind.h"
 #include "core/errors.h"
 #include "core/io/file_access.h"
@@ -17,14 +44,12 @@
 #include "core/io/resource_saver.h"
 #include "core/object/object.h"
 #include "core/path_sandbox.h"
-#include "resource/resource_store.h"
 #include "scene/resources/3d/concave_polygon_shape_3d.h"
 #include "scene/resources/curve.h"
 #include "scene/resources/image_texture.h"
 #include "scene/resources/mesh.h"
 #include "scene/resources/multimesh.h"
 #include "scene/resources/texture.h"
-#include "workspace/workspace_util.h"
 
 namespace agent {
 
@@ -590,7 +615,6 @@ bool check_overwrite(const String &p_logical, const String &p_absolute, bool p_o
 	}
 	return true;
 }
-
 
 bool read_save_path_arg(const Dictionary &p_args, String &r_path, ToolResult &r_failure) {
 	if (require_string_arg(p_args, "path", r_path, r_failure) && !r_path.is_empty()) {
@@ -1544,7 +1568,6 @@ Dictionary multimesh_metadata(const Ref<MultiMesh> &p_multimesh, bool p_include_
 	}
 	return out;
 }
-
 
 } // namespace
 

@@ -70,7 +70,7 @@ func _run() -> void:
 		# The plan phase needs room for the tool schemas (~5.6k tokens) on top of the
 		# system prompt (~3.2k). A 4096 window cannot hold them, so the builder
 		# compacts the history and the plan flow cannot be measured at all; the tight
-		# compaction behaviour is covered separately below with its own config.
+		# compaction behavior is covered separately below with its own config.
 		"context_tokens": 16384,
 		"plan_auto": true,
 		"max_repair_rounds": 2,

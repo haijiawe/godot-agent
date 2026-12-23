@@ -1,36 +1,66 @@
+/**************************************************************************/
+/*  agent_dock_composer.cpp                                               */
+/**************************************************************************/
+/*                         This file is part of:                          */
+/*                             GODOT ENGINE                               */
+/*                        https://godotengine.org                         */
+/**************************************************************************/
+/* Copyright (c) 2014-present Godot Engine contributors (see AUTHORS.md). */
+/* Copyright (c) 2007-2014 Juan Linietsky, Ariel Manzur.                  */
+/*                                                                        */
+/* Permission is hereby granted, free of charge, to any person obtaining  */
+/* a copy of this software and associated documentation files (the        */
+/* "Software"), to deal in the Software without restriction, including    */
+/* without limitation the rights to use, copy, modify, merge, publish,    */
+/* distribute, sublicense, and/or sell copies of the Software, and to     */
+/* permit persons to whom the Software is furnished to do so, subject to  */
+/* the following conditions:                                              */
+/*                                                                        */
+/* The above copyright notice and this permission notice shall be         */
+/* included in all copies or substantial portions of the Software.        */
+/*                                                                        */
+/* THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND,        */
+/* EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF     */
+/* MERCHANTABILITY, FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. */
+/* IN NO EVENT SHALL THE AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY   */
+/* CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER IN AN ACTION OF CONTRACT,   */
+/* TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION WITH THE      */
+/* SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.                 */
+/**************************************************************************/
+
 #include "ui/dock/agent_dock.h"
-#include "ui/shared/ui_names.h"
 #include "ui/shared/ui_detail.h"
+#include "ui/shared/ui_names.h"
 #include "ui/shared/ui_theme_variants.h"
+#include "ui/widgets/agent_atmosphere_control.h"
 #include "ui/widgets/agent_composer_input.h"
 #include "ui/widgets/agent_dock_resize_handle.h"
-#include "ui/widgets/agent_atmosphere_control.h"
 
 #ifdef TOOLS_ENABLED
 
 #include "agent_host.h"
-#include "llm/message_content_util.h"
-#include "core/agent_prompt.h"
 #include "llm/llm_providers.h"
+#include "llm/message_content_util.h"
 #include "visual/execution_presentation.h"
 #include "visual/preview_service.h"
 
-#include "core/io/json.h"
-#include "core/io/http_client.h"
+#include "core/agent_prompt.h"
+#include "core/config/project_settings.h"
+#include "core/input/input_event.h"
 #include "core/io/dir_access.h"
 #include "core/io/file_access.h"
+#include "core/io/http_client.h"
 #include "core/io/image.h"
+#include "core/io/json.h"
 #include "core/io/resource.h"
 #include "core/io/resource_loader.h"
-#include "core/input/input_event.h"
-#include "core/os/os.h"
-#include "core/os/time.h"
-#include "core/string/translation_server.h"
-#include "core/config/project_settings.h"
 #include "core/object/callable_mp.h"
 #include "core/object/class_db.h"
 #include "core/object/message_queue.h"
 #include "core/object/script_language.h"
+#include "core/os/os.h"
+#include "core/os/time.h"
+#include "core/string/translation_server.h"
 #include "core/templates/hash_set.h"
 #include "editor/docks/filesystem_dock.h"
 #include "editor/editor_data.h"
@@ -72,13 +102,12 @@
 #include "scene/gui/text_edit.h"
 #include "scene/gui/texture_button.h"
 #include "scene/gui/texture_rect.h"
-#include "scene/resources/image_texture.h"
 #include "scene/gui/tree.h"
-#include "scene/main/window.h"
+#include "scene/main/canvas_layer.h"
+#include "scene/main/http_request.h"
 #include "scene/main/node.h"
 #include "scene/main/scene_tree.h"
-#include "scene/main/http_request.h"
-#include "scene/main/canvas_layer.h"
+#include "scene/main/window.h"
 #include "scene/resources/animation.h"
 #include "scene/resources/gradient.h"
 #include "scene/resources/gradient_texture.h"
@@ -88,12 +117,10 @@
 #include "servers/audio/audio_server.h"
 #include "servers/display/display_server.h"
 
-
 namespace agent {
 
 using namespace ui_names;
 using namespace ui_detail;
-
 
 void AgentDock::_on_header_more_pressed(int p_id) {
 	switch (p_id) {
@@ -202,8 +229,8 @@ void AgentDock::_refresh_game_context() {
 	game_ui.context_scene->set_text(scene_label);
 	if (scene_path.is_empty()) {
 		game_ui.context_scene->set_tooltip_text(!scene_open
-				? TTR("No scene is currently open")
-				: TTR("Unsaved scene: ") + scene_label);
+						? TTR("No scene is currently open")
+						: TTR("Unsaved scene: ") + scene_label);
 	} else {
 		game_ui.context_scene->set_tooltip_text(scene_path);
 	}
@@ -217,8 +244,8 @@ void AgentDock::_refresh_game_context() {
 	game_ui.context_selection->set_tooltip_text(selection_full);
 	game_ui.context_script->set_text(script_label);
 	game_ui.context_script->set_tooltip_text(script_path.is_empty()
-			? TTR("No script open")
-			: script_path);
+					? TTR("No script open")
+					: script_path);
 	game_ui.context_detail->set_text(TTR("Selection {selection_short} | Script {script_label}").format(Dictionary({ { "selection_short", selection_short }, { "script_label", script_label } })));
 	game_ui.context_detail->set_tooltip_text(TTR("Selected node: {selection_full}\nCurrent script: {v1}").format(Dictionary({ { "selection_full", selection_full }, { "v1", script_path.is_empty() ? TTR("No script open") : script_path } })));
 	_sync_game_context_chips();
@@ -240,8 +267,8 @@ void AgentDock::_sync_game_context_chips() {
 		if (popup != nullptr) {
 			for (int i = 0; i < 3 && i < popup->get_item_count(); i++) {
 				const bool active = i == 0 ? game_ui.context_show_scene
-						: i == 1   ? game_ui.context_show_selection
-								   : game_ui.context_show_script;
+						: i == 1		   ? game_ui.context_show_selection
+										   : game_ui.context_show_script;
 				popup->set_item_checked(i, active);
 			}
 		}
@@ -250,10 +277,17 @@ void AgentDock::_sync_game_context_chips() {
 
 void AgentDock::_set_game_context_visible(int p_kind, bool p_visible) {
 	switch (p_kind) {
-		case 0: game_ui.context_show_scene = p_visible; break;
-		case 1: game_ui.context_show_selection = p_visible; break;
-		case 2: game_ui.context_show_script = p_visible; break;
-		default: return;
+		case 0:
+			game_ui.context_show_scene = p_visible;
+			break;
+		case 1:
+			game_ui.context_show_selection = p_visible;
+			break;
+		case 2:
+			game_ui.context_show_script = p_visible;
+			break;
+		default:
+			return;
 	}
 	_sync_game_context_chips();
 }
@@ -261,10 +295,17 @@ void AgentDock::_set_game_context_visible(int p_kind, bool p_visible) {
 void AgentDock::_on_game_context_toggle(int p_kind) {
 	bool next = false;
 	switch (p_kind) {
-		case 0: next = game_ui.context_show_scene; break;
-		case 1: next = game_ui.context_show_selection; break;
-		case 2: next = game_ui.context_show_script; break;
-		default: return;
+		case 0:
+			next = game_ui.context_show_scene;
+			break;
+		case 1:
+			next = game_ui.context_show_selection;
+			break;
+		case 2:
+			next = game_ui.context_show_script;
+			break;
+		default:
+			return;
 	}
 	_set_game_context_visible(p_kind, !next);
 }
@@ -761,8 +802,8 @@ void AgentDock::_rebuild_composer_attachments() {
 		chip->add_theme_style_override("panel", _agent_stylebox(kAgentPanel2, kAgentBorder, 5, 6, 1));
 		chip->set_h_size_flags(Control::SIZE_EXPAND_FILL);
 		chip->set_tooltip_text(has_rejected
-				? String(item.get("context", "")) + "\n" + attachment_note
-				: String(item.get("context", "")));
+						? String(item.get("context", "")) + "\n" + attachment_note
+						: String(item.get("context", "")));
 		chat_ui.composer_attachments->add_child(chip);
 
 		HBoxContainer *row = memnew(HBoxContainer);
@@ -1381,8 +1422,8 @@ String AgentDock::_artifact_context_text(const Variant &p_data) const {
 			if (preset.is_valid()) {
 				const Ref<EditorExportPlatform> platform = preset->get_platform();
 				items.push_back(platform.is_valid()
-						? vformat(String::utf8("%s（%s）"), preset->get_name(), platform->get_name())
-						: preset->get_name());
+								? vformat(String::utf8("%s（%s）"), preset->get_name(), platform->get_name())
+								: preset->get_name());
 			} else {
 				items.push_back(TTR("Preset {v}").format(Dictionary({ { "v", index + 1 } })));
 			}

@@ -159,7 +159,11 @@ def run(exe: Path, keep: bool, timeout: float) -> int:
 
         check("tools/list returns the surface", len(tools) >= 170, len(tools))
         check("every tool has name", all(isinstance(t.get("name"), str) and t["name"] for t in tools), "")
-        check("every tool has description", all(isinstance(t.get("description"), str) and t["description"] for t in tools), "")
+        check(
+            "every tool has description",
+            all(isinstance(t.get("description"), str) and t["description"] for t in tools),
+            "",
+        )
         check("every tool has inputSchema", all(isinstance(t.get("inputSchema"), dict) for t in tools), "")
         names = {t.get("name") for t in tools}
         check("read tool present", "workspace.read" in names, "workspace.read")
@@ -194,26 +198,64 @@ def run(exe: Path, keep: bool, timeout: float) -> int:
             else:
                 misses.append((text, expected, top))
         check("12 long-tail intents hit on first page", hits >= 11, f"{hits}/12 misses={misses}")
-        check("search rows carry score and params", _search_rows_well_formed(client.call("agent/tools/search", {"query": "git commit", "limit": 3}).get("result", {})), "")
-        core_names = [r.get("name") for r in client.call("agent/tools/search", {"query": "workspace read", "limit": 10}).get("result", {}).get("tools", [])]
+        check(
+            "search rows carry score and params",
+            _search_rows_well_formed(
+                client.call("agent/tools/search", {"query": "git commit", "limit": 3}).get("result", {})
+            ),
+            "",
+        )
+        core_names = [
+            r.get("name")
+            for r in client
+            .call("agent/tools/search", {"query": "workspace read", "limit": 10})
+            .get("result", {})
+            .get("tools", [])
+        ]
         check("search excludes core tools", "workspace.read" not in core_names, core_names)
 
         page1 = client.call("agent/tools/search", {"query": "engine", "limit": 3, "offset": 0}).get("result", {})
         page2 = client.call("agent/tools/search", {"query": "engine", "limit": 3, "offset": 3}).get("result", {})
         names1 = [r.get("name") for r in page1.get("tools", [])]
         names2 = [r.get("name") for r in page2.get("tools", [])]
-        check("family query is paged", len(names1) == 3 and len(names2) == 3 and not (set(names1) & set(names2)) and bool(page1.get("has_more")) and int(page1.get("total", 0)) >= 6, f"{names1} | {names2} | total={page1.get('total')}")
-        check("preview does not load tools", "loaded" in page1 and len(page1.get("loaded", [])) == 0, page1.get("loaded"))
+        check(
+            "family query is paged",
+            len(names1) == 3
+            and len(names2) == 3
+            and not (set(names1) & set(names2))
+            and bool(page1.get("has_more"))
+            and int(page1.get("total", 0)) >= 6,
+            f"{names1} | {names2} | total={page1.get('total')}",
+        )
+        check(
+            "preview does not load tools", "loaded" in page1 and len(page1.get("loaded", [])) == 0, page1.get("loaded")
+        )
 
         metrics = client.call("agent/metrics", {}).get("result", {})
         check("metrics ok", metrics.get("ok") is True, metrics.get("ok"))
-        check("metrics sections", all(isinstance(metrics.get(k), dict) for k in ("metrics", "counters", "gauges")), list(metrics.keys()))
-        check("search time is recorded", "tool_search_ms" in metrics.get("metrics", {}), sorted(metrics.get("metrics", {}).keys()))
-        check("no llm turn means no build_tools sample yet", "build_tools_ms" not in metrics.get("metrics", {}), sorted(metrics.get("metrics", {}).keys()))
+        check(
+            "metrics sections",
+            all(isinstance(metrics.get(k), dict) for k in ("metrics", "counters", "gauges")),
+            list(metrics.keys()),
+        )
+        check(
+            "search time is recorded",
+            "tool_search_ms" in metrics.get("metrics", {}),
+            sorted(metrics.get("metrics", {}).keys()),
+        )
+        check(
+            "no llm turn means no build_tools sample yet",
+            "build_tools_ms" not in metrics.get("metrics", {}),
+            sorted(metrics.get("metrics", {}).keys()),
+        )
 
         snapshot = client.call("agent/snapshot", {}).get("result", {})
         snap_tools = snapshot.get("tools", [])
-        check("agent/snapshot carries the tool surface", isinstance(snap_tools, list) and len(snap_tools) >= 170, len(snap_tools) if isinstance(snap_tools, list) else str(type(snap_tools)))
+        check(
+            "agent/snapshot carries the tool surface",
+            isinstance(snap_tools, list) and len(snap_tools) >= 170,
+            len(snap_tools) if isinstance(snap_tools, list) else str(type(snap_tools)),
+        )
 
         baseline = {
             "tool_count": len(tools),

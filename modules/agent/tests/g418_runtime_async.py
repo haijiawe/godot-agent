@@ -149,20 +149,32 @@ def run(exe: Path, keep: bool, timeout: float) -> int:
     try:
         before = client.call("agent/metrics", {}).get("result", {})
         check("metrics ok before", before.get("ok") is True, before.get("ok"))
-        check("no runtime_wait before any run", "runtime_wait_ms" not in before.get("metrics", {}), sorted(before.get("metrics", {}).keys()))
+        check(
+            "no runtime_wait before any run",
+            "runtime_wait_ms" not in before.get("metrics", {}),
+            sorted(before.get("metrics", {}).keys()),
+        )
 
         # No runtime is running: wait() must fail fast with precondition_failed,
         # yet still account one runtime_wait_ms sample through the RAII timer.
         call_started = time.perf_counter()
         wait_reply = client.tool("runtime.wait", {"run_id": ""})
         wait_call_ms = (time.perf_counter() - call_started) * 1000.0
-        check("runtime.wait without run_id fails fast", wait_reply.get("ok") is False and wait_reply.get("code") == "precondition_failed", wait_reply)
+        check(
+            "runtime.wait without run_id fails fast",
+            wait_reply.get("ok") is False and wait_reply.get("code") == "precondition_failed",
+            wait_reply,
+        )
         check("no-run wait returns quickly", wait_call_ms < 2000.0, f"{wait_call_ms:.2f} ms")
 
         # A2: resumable waits. An unknown wait_id is rejected as not_found, and an
         # idle manager reports zero live wait jobs through the metrics gauge.
         unknown_reply = client.tool("runtime.wait", {"wait_id": "wait_does_not_exist"})
-        check("unknown wait_id is rejected", unknown_reply.get("ok") is False and unknown_reply.get("code") == "not_found", unknown_reply)
+        check(
+            "unknown wait_id is rejected",
+            unknown_reply.get("ok") is False and unknown_reply.get("code") == "not_found",
+            unknown_reply,
+        )
 
         started = time.perf_counter()
         after = client.call("agent/metrics", {}).get("result", {})
@@ -171,10 +183,22 @@ def run(exe: Path, keep: bool, timeout: float) -> int:
         check("metrics ok after", after.get("ok") is True, after.get("ok"))
         check("runtime_wait timed", _row_well_formed(row), row)
         check("runtime_wait counted twice", int(row.get("count", 0)) >= 2, row.get("count"))
-        check("runtime_request untouched without a run", "runtime_request_ms" not in after.get("metrics", {}), sorted(after.get("metrics", {}).keys()))
+        check(
+            "runtime_request untouched without a run",
+            "runtime_request_ms" not in after.get("metrics", {}),
+            sorted(after.get("metrics", {}).keys()),
+        )
         check("metrics call stays cheap", metrics_call_ms < 1000.0, f"{metrics_call_ms:.2f} ms")
-        check("gauges and counters present", isinstance(after.get("counters"), dict) and isinstance(after.get("gauges"), dict), list(after.keys()))
-        check("no wait job stays registered", after.get("gauges", {}).get("runtime_wait_jobs") == 0, after.get("gauges", {}).get("runtime_wait_jobs"))
+        check(
+            "gauges and counters present",
+            isinstance(after.get("counters"), dict) and isinstance(after.get("gauges"), dict),
+            list(after.keys()),
+        )
+        check(
+            "no wait job stays registered",
+            after.get("gauges", {}).get("runtime_wait_jobs") == 0,
+            after.get("gauges", {}).get("runtime_wait_jobs"),
+        )
 
         baseline = {
             "metrics_call_ms": round(metrics_call_ms, 3),

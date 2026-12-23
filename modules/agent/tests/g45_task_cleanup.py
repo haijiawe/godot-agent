@@ -4,6 +4,7 @@ Background tasks accumulate in user://agent_tasks.json. task.cleanup removes
 old/abandoned plans by age or total count, but never removes any session's
 current plan. Dry-run must not mutate memory or disk.
 """
+
 from __future__ import annotations
 
 import argparse
@@ -74,7 +75,9 @@ store = user_task_file(fixture_name)
 try:
     shutil.copytree(REPO / "tests" / "fixtures" / "g20-project", project)
     project_file = project / "project.godot"
-    text = project_file.read_text(encoding="utf-8").replace('config/name="G20 Fixture"', f'config/name="{fixture_name}"')
+    text = project_file.read_text(encoding="utf-8").replace(
+        'config/name="G20 Fixture"', f'config/name="{fixture_name}"'
+    )
     project_file.write_text(text, encoding="utf-8")
     store.unlink(missing_ok=True)
 
@@ -92,8 +95,16 @@ try:
 
         before = json.loads(store.read_text(encoding="utf-8"))
         stored_tasks = before.get("tasks", {})
-        stamps = [int(item.get("created_at", 0)) for item in (stored_tasks.values() if isinstance(stored_tasks, dict) else stored_tasks) if isinstance(item, dict)]
-        check("persisted timestamps use unix epoch", bool(stamps) and all(stamp > 1_000_000_000_000 for stamp in stamps), str(stamps))
+        stamps = [
+            int(item.get("created_at", 0))
+            for item in (stored_tasks.values() if isinstance(stored_tasks, dict) else stored_tasks)
+            if isinstance(item, dict)
+        ]
+        check(
+            "persisted timestamps use unix epoch",
+            bool(stamps) and all(stamp > 1_000_000_000_000 for stamp in stamps),
+            str(stamps),
+        )
         dry = cleanup(engine, {"max_tasks": 2}, dry_run=True)
         check("dry-run reports two removals", dry.get("removed_count") == 2, dry)
         check("dry-run reports remaining two", dry.get("remaining") == 2, dry)
@@ -131,7 +142,11 @@ try:
         for bad in ({"max_tasks": 0}, {"max_tasks": "many"}, {"older_than_ms": -1}, {"older_than_ms": "old"}):
             reply = engine.call("tools/call", {"name": "task.cleanup", "arguments": bad})
             structured = reply.get("result", {}).get("structuredContent", {})
-            check(f"invalid {bad} rejected", structured.get("ok") is False and structured.get("code") == "invalid_params", structured)
+            check(
+                f"invalid {bad} rejected",
+                structured.get("ok") is False and structured.get("code") == "invalid_params",
+                structured,
+            )
 
     # Simulate a crash in the rename window: the main file is gone and only the
     # complete atomic backup remains. The next editor start must restore it.
@@ -140,7 +155,9 @@ try:
     store.unlink()
     with V2Engine(exe=args.exe, project=project, token="g45-b") as engine:
         restored = status(engine, second)
-        check("cleanup result survives restart", restored is not None and restored.get("title") == "G45 age two", restored)
+        check(
+            "cleanup result survives restart", restored is not None and restored.get("title") == "G45 age two", restored
+        )
         check("pruned task stays pruned after restart", status(engine, ids[3]) is None, ids[3])
         again = cleanup(engine, {"max_tasks": 50})
         check("restart cleanup is idempotent", again.get("removed_count") == 0, again)

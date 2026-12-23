@@ -17,7 +17,9 @@ import time
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
-DEFAULT_EXE = Path(os.environ.get("AGENT_TEST_EXE", r"D:\godot-master\godot-master\bin\godot.windows.editor.x86_64.console.exe"))
+DEFAULT_EXE = Path(
+    os.environ.get("AGENT_TEST_EXE", r"D:\godot-master\godot-master\bin\godot.windows.editor.x86_64.console.exe")
+)
 DEFAULT_FIXTURE = ROOT / "benchmarks" / "fixtures" / "g11-project"
 
 
@@ -83,7 +85,7 @@ class V2Engine:
         self.log_dir: Path | None = None
         self.log_path: Path | None = None
 
-    def __enter__(self) -> "V2Engine":
+    def __enter__(self) -> V2Engine:
         self.log_dir = Path(tempfile.mkdtemp(prefix="g11-v2-"))
         self.log_path = self.log_dir / "engine.log"
         self.log = self.log_path.open("w", encoding="utf-8")
@@ -181,7 +183,9 @@ class V2Engine:
             raise RuntimeError(f"{name}: JSON-RPC error {reply['error']}")
         structured = reply["result"]["structuredContent"]
         if not structured.get("ok"):
-            raise RuntimeError(f"{name}: {structured.get('code')}: {structured.get('message')} {structured.get('data')}")
+            raise RuntimeError(
+                f"{name}: {structured.get('code')}: {structured.get('message')} {structured.get('data')}"
+            )
         return structured
 
     def measure(self, name: str, args: dict | None = None, *, confirm: bool = False) -> tuple[dict, float]:

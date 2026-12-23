@@ -399,12 +399,11 @@ EditorThemeManager::ThemeConfiguration EditorThemeManager::_create_theme_config(
 		const bool custom_theme_empty = String(EDITOR_GET("interface/theme/custom_theme")).is_empty();
 		const bool curated_atmosphere = custom_theme_empty && EditorAtmosphere::has_editor_spec(atmosphere_style);
 		if (atmosphere_style != "graphite" && custom_theme_empty) {
-			config.accent_color = curated_atmosphere ? EditorAtmosphere::get_editor_spec(atmosphere_style).accent :
-					EditorAtmosphere::get_palette(atmosphere_style).accent;
+			config.accent_color = curated_atmosphere ? EditorAtmosphere::get_editor_spec(atmosphere_style).accent : EditorAtmosphere::get_palette(atmosphere_style).accent;
 		}
 		// Curated themes own the neutral ramp as well as the accent: generated
 		// panels, tabs, trees and inputs derive from base_color + contrast, so
-		// without this they stay default grey under a tinted shell.
+		// without this they stay default gray under a tinted shell.
 		if (curated_atmosphere) {
 			const EditorAtmosphere::EditorSpec spec = EditorAtmosphere::get_editor_spec(atmosphere_style);
 			config.base_color = spec.base_color;

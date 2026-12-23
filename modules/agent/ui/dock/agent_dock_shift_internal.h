@@ -1,17 +1,46 @@
 /**************************************************************************/
 /*  agent_dock_shift_internal.h                                           */
-/*  Shared include set + file-local helpers for the split SHIFT UI files. */
-/*  Owned by agent_dock_shift.cpp / _build.cpp / _render.cpp.             */
 /**************************************************************************/
+/*                         This file is part of:                          */
+/*                             GODOT ENGINE                               */
+/*                        https://godotengine.org                         */
+/**************************************************************************/
+/* Copyright (c) 2014-present Godot Engine contributors (see AUTHORS.md). */
+/* Copyright (c) 2007-2014 Juan Linietsky, Ariel Manzur.                  */
+/*                                                                        */
+/* Permission is hereby granted, free of charge, to any person obtaining  */
+/* a copy of this software and associated documentation files (the        */
+/* "Software"), to deal in the Software without restriction, including    */
+/* without limitation the rights to use, copy, modify, merge, publish,    */
+/* distribute, sublicense, and/or sell copies of the Software, and to     */
+/* permit persons to whom the Software is furnished to do so, subject to  */
+/* the following conditions:                                              */
+/*                                                                        */
+/* The above copyright notice and this permission notice shall be         */
+/* included in all copies or substantial portions of the Software.        */
+/*                                                                        */
+/* THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND,        */
+/* EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF     */
+/* MERCHANTABILITY, FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. */
+/* IN NO EVENT SHALL THE AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY   */
+/* CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER IN AN ACTION OF CONTRACT,   */
+/* TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION WITH THE      */
+/* SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.                 */
+/**************************************************************************/
+
 #pragma once
 
 #include "ui/dock/agent_dock.h"
 
 #ifdef TOOLS_ENABLED
 
-#include "core/io/json.h"
+#include "agent_host.h"
+#include "ui/shared/ui_detail.h"
+#include "ui/shared/ui_theme_variants.h"
 #include "ui/widgets/agent_atmosphere_control.h"
+
 #include "core/input/input_event.h"
+#include "core/io/json.h"
 #include "core/object/callable_mp.h"
 #include "core/os/os.h"
 #include "core/os/time.h"
@@ -20,7 +49,6 @@
 #include "scene/gui/box_container.h"
 #include "scene/gui/button.h"
 #include "scene/gui/color_rect.h"
-#include "scene/main/canvas_layer.h"
 #include "scene/gui/label.h"
 #include "scene/gui/line_edit.h"
 #include "scene/gui/margin_container.h"
@@ -32,21 +60,18 @@
 #include "scene/gui/separator.h"
 #include "scene/gui/split_container.h"
 #include "scene/gui/text_edit.h"
+#include "scene/main/canvas_layer.h"
 #include "scene/resources/font.h"
 #include "scene/resources/style_box.h"
 #include "scene/resources/style_box_flat.h"
 #include "scene/resources/style_box_line.h"
 #include "scene/resources/theme.h"
-#include "agent_host.h"
-#include "ui/shared/ui_detail.h"
-#include "ui/shared/ui_theme_variants.h"
 
 namespace agent {
 
 using namespace ui_detail;
 
 namespace {
-
 
 // Neutral Graphite palette: charcoal surfaces with a cool blue primary
 // accent. Green is kept only for semantic "ok" states.
@@ -138,7 +163,7 @@ Ref<StyleBoxFlat> _shift_elevated_box(const Color &p_bg, const Color &p_border, 
 }
 
 // Subtle neutral scrollbars so scrollable lists stay part of the SHIFT surface
-// instead of falling back to the stock grey track.
+// instead of falling back to the stock gray track.
 void _shift_style_scrollbars(ScrollContainer *p_scroll) {
 	if (p_scroll == nullptr) {
 		return;
@@ -196,8 +221,10 @@ Color _shift_avatar_bg(const String &p_role) {
 	// Unknown/custom roles still get a stable colored tile rather than a flat
 	// gray square, picking from the SHIFT palette by hash.
 	static const Color palette[] = {
-		Color(0.204f, 0.827f, 0.600f), Color(0.984f, 0.749f, 0.141f),
-		Color(0.973f, 0.443f, 0.443f), Color(0.376f, 0.647f, 0.980f),
+		Color(0.204f, 0.827f, 0.600f),
+		Color(0.984f, 0.749f, 0.141f),
+		Color(0.973f, 0.443f, 0.443f),
+		Color(0.376f, 0.647f, 0.980f),
 		Color(0.545f, 0.510f, 0.965f),
 	};
 	const int hash = r.is_empty() ? 0 : int(r.hash() & 0x7fffffff);
@@ -638,12 +665,10 @@ protected:
 	}
 };
 
-
 } // namespace
 
 // Data projection helpers shared by the SHIFT build and render passes.
 namespace {
-
 
 Dictionary _shift_entry_from_dict(const Dictionary &p_src, const String &p_key, bool p_is_queue) {
 	Dictionary entry;
@@ -718,8 +743,7 @@ Array _shift_collect_entries(AgentHost *p_host) {
 	for (int i = 1; i < active_items.size(); i++) {
 		ActiveItem key = active_items[i];
 		int j = i - 1;
-		while (j >= 0 && (active_items[j].created_ms > key.created_ms ||
-				(active_items[j].created_ms == key.created_ms && active_items[j].order > key.order))) {
+		while (j >= 0 && (active_items[j].created_ms > key.created_ms || (active_items[j].created_ms == key.created_ms && active_items[j].order > key.order))) {
 			active_items.write[j + 1] = active_items[j];
 			j--;
 		}
@@ -933,8 +957,7 @@ Control *_shift_make_tool_row(const Dictionary &p_card, const String &p_key, con
 	PanelContainer *line = memnew(PanelContainer);
 	line->set_name("ShiftToolRow");
 	line->set_h_size_flags(Control::SIZE_EXPAND_FILL);
-	const Color row_bg = tool_running ? Color(kShiftAmber.r, kShiftAmber.g, kShiftAmber.b, 0.045f) :
-			(tool_ok ? Color(0, 0, 0, 0) : Color(kShiftRed.r, kShiftRed.g, kShiftRed.b, 0.045f));
+	const Color row_bg = tool_running ? Color(kShiftAmber.r, kShiftAmber.g, kShiftAmber.b, 0.045f) : (tool_ok ? Color(0, 0, 0, 0) : Color(kShiftRed.r, kShiftRed.g, kShiftRed.b, 0.045f));
 	line->add_theme_style_override("panel", _shift_list_box(row_bg, 0, 0, 0, 0));
 	wrap->add_child(line);
 	VBoxContainer *col = memnew(VBoxContainer);
@@ -1470,7 +1493,6 @@ Control *_shift_make_queued_row(const Dictionary &p_item, const Callable &p_canc
 	h->add_child(cancel);
 	return wrap;
 }
-
 
 } // namespace
 

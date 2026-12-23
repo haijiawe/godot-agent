@@ -427,7 +427,6 @@ void fragment() {
 }
 )";
 
-
 String EditorAtmosphere::normalize_style(const String &p_style) {
 	const String value = p_style.strip_edges().to_lower().replace(" ", "_").replace("-", "_");
 	if (value == "starry" || value == "starry_night" || value == "star") {
@@ -851,7 +850,7 @@ void EditorAtmosphere::apply_to_theme(const Ref<Theme> &p_theme, const String &p
 					flat->set_corner_radius_all(radius);
 				}
 
-				// Explicit focus rings keep their hollow centre so the widget
+				// Explicit focus rings keep their hollow center so the widget
 				// below stays visible; only the border changes.
 				if (style_name == "focus" || style_name == "tab_focus" || style_name == "selected_focus" ||
 						style_name == "hovered_selected_focus") {
@@ -901,8 +900,7 @@ void EditorAtmosphere::apply_to_theme(const Ref<Theme> &p_theme, const String &p
 						flat->set_border_color(Color(spec.accent.r, spec.accent.g, spec.accent.b, 0.35f));
 					} else if (style_name == "tab_unselected" || style_name == "tab_disabled" ||
 							style_name == "tabbar_background") {
-						flat->set_bg_color(type_name == "TabContainer" && style_name == "panel" ?
-										spec.surface_base : spec.surface_mantle);
+						flat->set_bg_color(type_name == "TabContainer" && style_name == "panel" ? spec.surface_base : spec.surface_mantle);
 						flat->set_border_width_all(0);
 					} else if (style_name == "panel") {
 						flat->set_bg_color(spec.surface_base);
@@ -951,8 +949,7 @@ void EditorAtmosphere::apply_to_theme(const Ref<Theme> &p_theme, const String &p
 						type_name == "AcceptDialog" || type_name == "ConfirmationDialog" ||
 						type_name == "TooltipPanel") {
 					if (draw_center) {
-						flat->set_bg_color(style_name == "panel" && type_name == "Window" ?
-										spec.surface_mantle : spec.surface_overlay);
+						flat->set_bg_color(style_name == "panel" && type_name == "Window" ? spec.surface_mantle : spec.surface_overlay);
 					}
 					if (type_name != "Window") {
 						flat->set_border_width_all(MAX(flat->get_border_width(SIDE_LEFT), 1));

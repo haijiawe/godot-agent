@@ -33,7 +33,6 @@ Re-run after editing anything under `skills/`:
 from __future__ import annotations
 
 import pathlib
-import sys
 
 ROOT = pathlib.Path(__file__).resolve().parent.parent
 SKILLS_DIR = ROOT / "skills"
@@ -75,7 +74,7 @@ def _escape(text: str) -> str:
             out.append(ch)
         else:
             for byte in ch.encode("utf-8"):
-                out.append("\\%03o" % byte)
+                out.append(f"\\{byte:03o}")
     return "".join(out)
 
 

@@ -22,7 +22,6 @@ from __future__ import annotations
 import argparse
 import json
 import shutil
-import socket
 import subprocess
 import sys
 import tempfile
@@ -60,24 +59,22 @@ def _sse(payload: dict | str) -> str:
 def _tool_call(call_id: str, name: str, args: dict) -> str:
     return (
         _sse({"choices": [{"delta": {"role": "assistant"}}]})
-        + _sse(
-            {
-                "choices": [
-                    {
-                        "delta": {
-                            "tool_calls": [
-                                {
-                                    "index": 0,
-                                    "id": call_id,
-                                    "type": "function",
-                                    "function": {"name": name, "arguments": json.dumps(args)},
-                                }
-                            ]
-                        }
+        + _sse({
+            "choices": [
+                {
+                    "delta": {
+                        "tool_calls": [
+                            {
+                                "index": 0,
+                                "id": call_id,
+                                "type": "function",
+                                "function": {"name": name, "arguments": json.dumps(args)},
+                            }
+                        ]
                     }
-                ]
-            }
-        )
+                }
+            ]
+        })
         + _sse({"choices": [{"delta": {}, "finish_reason": "tool_calls"}]})
         + _sse({"choices": [], "usage": {"prompt_tokens": 120, "completion_tokens": 20}})
         + _sse("[DONE]")

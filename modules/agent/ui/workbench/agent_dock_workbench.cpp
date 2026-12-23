@@ -1,37 +1,67 @@
+/**************************************************************************/
+/*  agent_dock_workbench.cpp                                              */
+/**************************************************************************/
+/*                         This file is part of:                          */
+/*                             GODOT ENGINE                               */
+/*                        https://godotengine.org                         */
+/**************************************************************************/
+/* Copyright (c) 2014-present Godot Engine contributors (see AUTHORS.md). */
+/* Copyright (c) 2007-2014 Juan Linietsky, Ariel Manzur.                  */
+/*                                                                        */
+/* Permission is hereby granted, free of charge, to any person obtaining  */
+/* a copy of this software and associated documentation files (the        */
+/* "Software"), to deal in the Software without restriction, including    */
+/* without limitation the rights to use, copy, modify, merge, publish,    */
+/* distribute, sublicense, and/or sell copies of the Software, and to     */
+/* permit persons to whom the Software is furnished to do so, subject to  */
+/* the following conditions:                                              */
+/*                                                                        */
+/* The above copyright notice and this permission notice shall be         */
+/* included in all copies or substantial portions of the Software.        */
+/*                                                                        */
+/* THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND,        */
+/* EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF     */
+/* MERCHANTABILITY, FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. */
+/* IN NO EVENT SHALL THE AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY   */
+/* CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER IN AN ACTION OF CONTRACT,   */
+/* TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION WITH THE      */
+/* SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.                 */
+/**************************************************************************/
+
 #include "ui/dock/agent_dock.h"
-#include "ui/shared/ui_names.h"
 #include "ui/shared/ui_detail.h"
+#include "ui/shared/ui_names.h"
 #include "ui/shared/ui_theme_variants.h"
 #include "ui/shared/ui_tokens.h"
+#include "ui/widgets/agent_atmosphere_control.h"
 #include "ui/widgets/agent_composer_input.h"
 #include "ui/widgets/agent_dock_resize_handle.h"
-#include "ui/widgets/agent_atmosphere_control.h"
 
 #ifdef TOOLS_ENABLED
 
 #include "agent_host.h"
-#include "llm/message_content_util.h"
-#include "core/agent_prompt.h"
 #include "llm/llm_providers.h"
+#include "llm/message_content_util.h"
 #include "visual/execution_presentation.h"
 #include "visual/preview_service.h"
 
-#include "core/io/json.h"
-#include "core/io/http_client.h"
+#include "core/agent_prompt.h"
+#include "core/config/project_settings.h"
+#include "core/input/input_event.h"
 #include "core/io/dir_access.h"
 #include "core/io/file_access.h"
+#include "core/io/http_client.h"
 #include "core/io/image.h"
+#include "core/io/json.h"
 #include "core/io/resource.h"
 #include "core/io/resource_loader.h"
-#include "core/input/input_event.h"
-#include "core/os/os.h"
-#include "core/os/time.h"
-#include "core/string/translation_server.h"
-#include "core/config/project_settings.h"
 #include "core/object/callable_mp.h"
 #include "core/object/class_db.h"
 #include "core/object/message_queue.h"
 #include "core/object/script_language.h"
+#include "core/os/os.h"
+#include "core/os/time.h"
+#include "core/string/translation_server.h"
 #include "core/templates/hash_set.h"
 #include "editor/docks/filesystem_dock.h"
 #include "editor/editor_data.h"
@@ -73,13 +103,12 @@
 #include "scene/gui/text_edit.h"
 #include "scene/gui/texture_button.h"
 #include "scene/gui/texture_rect.h"
-#include "scene/resources/image_texture.h"
 #include "scene/gui/tree.h"
-#include "scene/main/window.h"
+#include "scene/main/canvas_layer.h"
+#include "scene/main/http_request.h"
 #include "scene/main/node.h"
 #include "scene/main/scene_tree.h"
-#include "scene/main/http_request.h"
-#include "scene/main/canvas_layer.h"
+#include "scene/main/window.h"
 #include "scene/resources/animation.h"
 #include "scene/resources/gradient.h"
 #include "scene/resources/gradient_texture.h"
@@ -89,13 +118,11 @@
 #include "servers/audio/audio_server.h"
 #include "servers/display/display_server.h"
 
-
 namespace agent {
 
 using namespace ui_names;
 using namespace ui_tokens;
 using namespace ui_detail;
-
 
 void AgentDock::_open_workbench() {
 	if (workbench_ui.surface == nullptr || team_ui.overlay == nullptr) {
@@ -233,7 +260,7 @@ void AgentDock::_on_workbench_queue_menu(int p_id) {
 	if (chat_ui.status != nullptr) {
 		if (bool(out.get("ok", false))) {
 			chat_ui.status->set_text(p_id == 3 ? TTR("Queued task cancelled.")
-					: (p_id == 1 ? TTR("Queued task moved up.") : TTR("Queued task moved down.")));
+											   : (p_id == 1 ? TTR("Queued task moved up.") : TTR("Queued task moved down.")));
 		} else if (!out.is_empty()) {
 			chat_ui.status->set_text(TTR("Queue operation failed: {v}").format(Dictionary({ { "v", _error_message_label(String(out.get("message", ""))) } })));
 		}
@@ -249,8 +276,8 @@ void AgentDock::_pause_workbench_member(const String &p_child_id) {
 	const Dictionary out = host->llm_subagent_pause(host->chat_active_id(), p_child_id);
 	if (chat_ui.status != nullptr) {
 		chat_ui.status->set_text(bool(out.get("ok", false))
-				? TTR("The member pauses after the current step.")
-				: TTR("Failed to pause member: {v}").format(Dictionary({ { "v", _error_message_label(String(out.get("message", ""))) } })));
+						? TTR("The member pauses after the current step.")
+						: TTR("Failed to pause member: {v}").format(Dictionary({ { "v", _error_message_label(String(out.get("message", ""))) } })));
 	}
 	_update_workbench_surface(host, host->get_snapshot(), host->get_snapshot().get("task", Variant()));
 }
@@ -263,8 +290,8 @@ void AgentDock::_resume_workbench_member(const String &p_child_id) {
 	const Dictionary out = host->llm_subagent_resume(host->chat_active_id(), p_child_id);
 	if (chat_ui.status != nullptr) {
 		chat_ui.status->set_text(bool(out.get("ok", false))
-				? TTR("Member resumed.")
-				: TTR("Failed to resume member: {v}").format(Dictionary({ { "v", _error_message_label(String(out.get("message", ""))) } })));
+						? TTR("Member resumed.")
+						: TTR("Failed to resume member: {v}").format(Dictionary({ { "v", _error_message_label(String(out.get("message", ""))) } })));
 	}
 	_update_workbench_surface(host, host->get_snapshot(), host->get_snapshot().get("task", Variant()));
 }
@@ -346,8 +373,8 @@ void AgentDock::_show_workbench_page(int p_page) {
 	}
 	if (workbench_ui.subtitle != nullptr) {
 		workbench_ui.subtitle->set_text(page == 0
-				? TTR("Overview of the current task, team and review state.")
-				: TTR("Back to overview to switch panels."));
+						? TTR("Overview of the current task, team and review state.")
+						: TTR("Back to overview to switch panels."));
 	}
 	ScrollContainer *scroll = Object::cast_to<ScrollContainer>(workbench_ui.surface->find_child("WorkbenchScroll", true, false));
 	if (scroll != nullptr) {
@@ -665,8 +692,8 @@ void AgentDock::_update_workbench_surface(AgentHost *p_host, const Dictionary &p
 
 	if (workbench_ui.team_status != nullptr && workbench_ui.team_log != nullptr) {
 		workbench_ui.team_status->set_text(paused > 0
-				? TTR("{running} running | {paused} paused").format(Dictionary({ { "running", running }, { "paused", paused } }))
-				: TTR("{running} running").format(Dictionary({ { "running", running } })));
+						? TTR("{running} running | {paused} paused").format(Dictionary({ { "running", running }, { "paused", paused } }))
+						: TTR("{running} running").format(Dictionary({ { "running", running } })));
 		workbench_ui.team_log->clear();
 		const Array roles = roster.get("members", Array());
 		Dictionary role_labels;
@@ -804,8 +831,7 @@ void AgentDock::_update_workbench_surface(AgentHost *p_host, const Dictionary &p
 				detail->set_custom_minimum_size(Size2(0, kControlMd));
 				detail->set_tooltip_text(TTR("View member task, steps, and recent output"));
 				detail->set_theme_type_variation(ui_theme_variants::role_font_variation(true, kFontMeta));
-				detail->connect("pressed", callable_mp(this, &AgentDock::_show_workbench_row_details)
-						.bind(TTR("Member details"), JSON::stringify(member)));
+				detail->connect("pressed", callable_mp(this, &AgentDock::_show_workbench_row_details).bind(TTR("Member details"), JSON::stringify(member)));
 				member_head->add_child(detail);
 				if (status == "running") {
 					Button *pause = memnew(Button);
@@ -817,8 +843,7 @@ void AgentDock::_update_workbench_surface(AgentHost *p_host, const Dictionary &p
 					pause->set_tooltip_text(TTR("Pause after the current step without losing the chat or step progress"));
 					pause->set_theme_type_variation(ui_theme_variants::font_size_variation(kFontMeta));
 					pause->add_theme_color_override("font_color", kWarnAmberDeep);
-					pause->connect("pressed", callable_mp(this, &AgentDock::_pause_workbench_member)
-							.bind(String(member.get("child_id", ""))));
+					pause->connect("pressed", callable_mp(this, &AgentDock::_pause_workbench_member).bind(String(member.get("child_id", ""))));
 					member_head->add_child(pause);
 				} else if (status == "paused") {
 					Button *resume = memnew(Button);
@@ -830,8 +855,7 @@ void AgentDock::_update_workbench_surface(AgentHost *p_host, const Dictionary &p
 					resume->set_tooltip_text(TTR("Resume from the paused step"));
 					resume->set_theme_type_variation(ui_theme_variants::font_size_variation(kFontMeta));
 					resume->add_theme_color_override("font_color", kAgentAccent);
-					resume->connect("pressed", callable_mp(this, &AgentDock::_resume_workbench_member)
-							.bind(String(member.get("child_id", ""))));
+					resume->connect("pressed", callable_mp(this, &AgentDock::_resume_workbench_member).bind(String(member.get("child_id", ""))));
 					member_head->add_child(resume);
 				}
 				if (status == "running" || status == "pausing" || status == "paused") {
@@ -1012,9 +1036,7 @@ void AgentDock::_update_workbench_surface(AgentHost *p_host, const Dictionary &p
 				dot->set_h_size_flags(Control::SIZE_SHRINK_CENTER);
 				dot->set_v_size_flags(Control::SIZE_SHRINK_CENTER);
 				dot->set_mouse_filter(Control::MOUSE_FILTER_IGNORE);
-				dot->add_theme_style_override("panel", _agent_stylebox(
-						ok ? kOkGreenTeal : kFailRed,
-						ok ? kOkGreenTeal : kFailRed, 3, 0, 0));
+				dot->add_theme_style_override("panel", _agent_stylebox(ok ? kOkGreenTeal : kFailRed, ok ? kOkGreenTeal : kFailRed, 3, 0, 0));
 				line->add_child(dot);
 
 				Label *text = memnew(Label);
@@ -1426,8 +1448,8 @@ void AgentDock::_render_approvals(AgentHost *p_host) {
 	}
 	const int count = approval_ui.tray_list->get_item_count();
 	approval_ui.tray_status->set_text(count > 0
-			? vformat(agent_prompt("%d 个会话等待批准；允许/拒绝不会切换当前会话；超时自动拒绝。", "%d chats are waiting for approval; allow/deny does not switch chats; denied automatically on timeout."), count)
-			: TTR("No calls waiting for approval."));
+					? vformat(agent_prompt("%d 个会话等待批准；允许/拒绝不会切换当前会话；超时自动拒绝。", "%d chats are waiting for approval; allow/deny does not switch chats; denied automatically on timeout."), count)
+					: TTR("No calls waiting for approval."));
 }
 
 void AgentDock::_approve_selected_approval() {
@@ -1474,7 +1496,6 @@ void AgentDock::_open_selected_approval() {
 	render_ui.last_chat_list_signature = String();
 	_render_chat(host);
 }
-
 
 void AgentDock::_toggle_context() {
 	if (game_ui.context_panel == nullptr) {

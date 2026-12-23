@@ -1,28 +1,58 @@
+/**************************************************************************/
+/*  view_projector.cpp                                                    */
+/**************************************************************************/
+/*                         This file is part of:                          */
+/*                             GODOT ENGINE                               */
+/*                        https://godotengine.org                         */
+/**************************************************************************/
+/* Copyright (c) 2014-present Godot Engine contributors (see AUTHORS.md). */
+/* Copyright (c) 2007-2014 Juan Linietsky, Ariel Manzur.                  */
+/*                                                                        */
+/* Permission is hereby granted, free of charge, to any person obtaining  */
+/* a copy of this software and associated documentation files (the        */
+/* "Software"), to deal in the Software without restriction, including    */
+/* without limitation the rights to use, copy, modify, merge, publish,    */
+/* distribute, sublicense, and/or sell copies of the Software, and to     */
+/* permit persons to whom the Software is furnished to do so, subject to  */
+/* the following conditions:                                              */
+/*                                                                        */
+/* The above copyright notice and this permission notice shall be         */
+/* included in all copies or substantial portions of the Software.        */
+/*                                                                        */
+/* THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND,        */
+/* EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF     */
+/* MERCHANTABILITY, FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. */
+/* IN NO EVENT SHALL THE AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY   */
+/* CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER IN AN ACTION OF CONTRACT,   */
+/* TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION WITH THE      */
+/* SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.                 */
+/**************************************************************************/
+
 // ViewProjector (C2): state/cards/resources projections and journal restore.
 // C2 split from llm_agent.cpp: method definitions for LlmAgent live in sibling
 // translation units; llm_agent.h remains the single class declaration.
-#include "llm/llm_agent.h"
-
 #include "agent_host.h"
+#include "goal/goal_model.h"
+#include "llm/core_tools.inc"
+#include "llm/llm_agent.h"
+#include "llm/llm_cache.h"
+#include "llm/llm_providers.h"
 #include "llm/message_content_util.h"
-#include "core/agent_prompt.h"
+#include "project/acceptance.h"
+#include "visual/execution_presentation.h"
+
 #include "core/agent_metrics.h"
+#include "core/agent_prompt.h"
 #include "core/core_bind.h"
 #include "core/io/dir_access.h"
 #include "core/io/file_access.h"
 #include "core/io/json.h"
-#include "core/templates/hash_set.h"
+#include "core/math/math_funcs.h"
 #include "core/object/callable_mp.h"
+#include "core/object/worker_thread_pool.h"
 #include "core/os/os.h"
 #include "core/os/time.h"
-#include "core/object/worker_thread_pool.h"
-#include "llm/llm_cache.h"
-#include "llm/llm_providers.h"
-#include "core/math/math_funcs.h"
-#include "llm/core_tools.inc"
-#include "goal/goal_model.h"
-#include "project/acceptance.h"
-#include "visual/execution_presentation.h"
+#include "core/templates/hash_set.h"
 
 #ifdef TOOLS_ENABLED
 #include "editor/editor_undo_redo_manager.h"
@@ -87,7 +117,7 @@ static const char *kSystemPromptEn =
 		"When verifying playable behavior, use playtest.run to start the game process, execute wait/input/command steps, and use expect for deterministic assertions on game commands; only a successful call counts as evidence for task.verify; do not substitute desktop mouse and keyboard input.\n"
 		"When the project root has res://.agent/acceptance.json, it is the acceptance contract: at the start call project.acceptance action=read and copy its requirements (files, main scene, required command names, source rules); follow it. playtest.run pre-checks command names against the contract and errors on names not in it; before wrapping up call project.acceptance action=check; if items remain, the turn will not end and the violation list comes back to you. Copy command names from the contract verbatim; do not invent new ones."
 		"Build a playable game in this order; do not skip steps: set the main scene, viewport size and input map with project.setting; write the smallest skeleton that starts, and run it once to confirm it does not error; then for every mechanic you add (movement, collision, score, win/lose) call playtest.run once and assert it really works with runtime.command and runtime.object; after drawing with canvas.* always read back with inspect, hand repeating textures to image.generate, and give key actions a sound with audio.generate; before wrapping up call project.acceptance action=check, and use export.run when a distributable build is required.\n"
-		"Verify playable behaviour only through playtest.run and runtime.*. engine.call is a debug escape hatch and never acceptance evidence; when it returns precondition_failed switch to playtest instead of retrying the same call.\n"
+		"Verify playable behavior only through playtest.run and runtime.*. engine.call is a debug escape hatch and never acceptance evidence; when it returns precondition_failed switch to playtest instead of retrying the same call.\n"
 		"One turn has a bounded step budget: ship the smallest playable loop first and add content piece by piece; do not write dozens of files in one go.";
 
 // The model writes replies for the user, so those follow the editor UI
@@ -493,7 +523,6 @@ static void _scan_patch_target_paths(const String &p_patch, Vector<String> &r_pa
 	}
 }
 
-
 static const Dictionary *_find_resource_baseline(const HashMap<String, Dictionary> &p_baselines,
 		const String &p_path) {
 	if (p_baselines.has(p_path)) {
@@ -836,7 +865,7 @@ Dictionary LlmAgent::state() const {
 	out["fallback_model"] = config.fallback_model;
 	out["fallback_models"] = _fallback_chain();
 	out["request_model"] = !request_model.is_empty() ? request_model
-			: (!routed_model.is_empty() ? routed_model : config.model);
+													 : (!routed_model.is_empty() ? routed_model : config.model);
 	out["fallback_used"] = fallback_used;
 	out["model_routes"] = config.model_routes.duplicate();
 	out["max_steps"] = config.max_steps;
@@ -1580,7 +1609,4 @@ void LlmAgent::load_messages(const Array &p_messages, const Array &p_approvals, 
 	revision++;
 }
 
-
 } // namespace agent
-
-

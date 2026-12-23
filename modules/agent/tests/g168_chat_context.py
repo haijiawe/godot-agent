@@ -34,7 +34,15 @@ def _sse(payload: dict | str) -> str:
 def _chunks() -> list[str]:
     return [
         _sse({"choices": [{"delta": {"role": "assistant", "content": "我先读玩家控制器和移动脚本。\n"}}]}),
-        _sse({"choices": [{"delta": {"content": "结论：玩家控制器在 _physics_process 里每帧 new 一个节点，导致卡顿；把节点缓存到成员变量即可。"}}]}),
+        _sse({
+            "choices": [
+                {
+                    "delta": {
+                        "content": "结论：玩家控制器在 _physics_process 里每帧 new 一个节点，导致卡顿；把节点缓存到成员变量即可。"
+                    }
+                }
+            ]
+        }),
         _sse({"choices": [{"delta": {}, "finish_reason": "stop"}]}),
         _sse({"choices": [], "usage": {"prompt_tokens": 80, "completion_tokens": 40}}),
         _sse("[DONE]"),

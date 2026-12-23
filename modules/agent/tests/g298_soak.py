@@ -30,7 +30,9 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
 FIXTURE = ROOT / "tests" / "fixtures" / "g7-project"
-DEFAULT_EXE = Path(os.environ.get("AGENT_TEST_EXE", r"D:\godot-master\godot-master\bin\godot.windows.editor.x86_64.console.exe"))
+DEFAULT_EXE = Path(
+    os.environ.get("AGENT_TEST_EXE", r"D:\godot-master\godot-master\bin\godot.windows.editor.x86_64.console.exe")
+)
 TOKEN = "g298-soak-token"
 
 
@@ -141,11 +143,11 @@ def connect(port: int, timeout: float = 90.0) -> socket.socket:
 
 
 def write_wide_scene(path: Path, n_nodes: int) -> None:
-    lines = ['[gd_scene format=3]', '', '[node name="Main" type="Node2D"]', '']
+    lines = ["[gd_scene format=3]", "", '[node name="Main" type="Node2D"]', ""]
     for i in range(n_nodes):
         lines.append(f'[node name="N{i}" type="Node2D" parent="."]')
-        lines.append(f'position = Vector2({(i % 40) * 32}, {(i // 40) * 32})')
-        lines.append('')
+        lines.append(f"position = Vector2({(i % 40) * 32}, {(i // 40) * 32})")
+        lines.append("")
     path.write_text("\n".join(lines), encoding="utf-8")
 
 
@@ -176,7 +178,7 @@ class Session:
             time.sleep(0.05)
         raise RuntimeError("external bridge did not start")
 
-    def __enter__(self) -> "Session":
+    def __enter__(self) -> Session:
         log = self.log_path.open("w", encoding="utf-8")
         self.proc = subprocess.Popen(
             [
@@ -292,8 +294,7 @@ def one_round(session: Session, index: int, reuse_paths: bool = False) -> int:
     return ok
 
 
-def run(exe: Path, rounds: int, keep: bool, json_path: Path | None, reuse_paths: bool = False,
-        warmup: int = 25) -> int:
+def run(exe: Path, rounds: int, keep: bool, json_path: Path | None, reuse_paths: bool = False, warmup: int = 25) -> int:
     base = Path(tempfile.mkdtemp(prefix="g298-"))
     project = base / "project"
     shutil.copytree(FIXTURE, project, ignore=shutil.ignore_patterns(".godot", "*.uid", "*.import"))
@@ -319,9 +320,7 @@ def run(exe: Path, rounds: int, keep: bool, json_path: Path | None, reuse_paths:
                     failures += 1
                 if index % max(1, rounds // 8) == 0:
                     probe = sample_process(session.pid)
-                    samples.append(
-                        {"round": index, "rss_mb": probe["rss_mb"], "handles": probe["handles"]}
-                    )
+                    samples.append({"round": index, "rss_mb": probe["rss_mb"], "handles": probe["handles"]})
                     print(
                         f"SOAK round={index} rss_mb={probe['rss_mb']} handles={probe['handles']}",
                         flush=True,
@@ -351,10 +350,7 @@ def run(exe: Path, rounds: int, keep: bool, json_path: Path | None, reuse_paths:
     limit_tail_rss = 150.0
     limit_handles = 150
     passed = (
-        failures == 0
-        and rss_growth <= limit_rss
-        and tail_growth <= limit_tail_rss
-        and handle_growth <= limit_handles
+        failures == 0 and rss_growth <= limit_rss and tail_growth <= limit_tail_rss and handle_growth <= limit_handles
     )
 
     print(f"SOAK_BASELINE rss_mb={baseline['rss_mb']} handles={baseline['handles']}")
@@ -395,12 +391,13 @@ def main() -> int:
     parser.add_argument("--exe", type=Path, default=DEFAULT_EXE)
     parser.add_argument("--rounds", type=int, default=200)
     parser.add_argument("--keep", action="store_true")
-    parser.add_argument("--fresh-paths", action="store_true",
-                        help="mint new file names every round; measures editor index growth, "
-                             "not agent growth, and is not the default")
+    parser.add_argument(
+        "--fresh-paths",
+        action="store_true",
+        help="mint new file names every round; measures editor index growth, not agent growth, and is not the default",
+    )
     parser.add_argument("--json", type=Path, default=None)
-    parser.add_argument("--warmup", type=int, default=25,
-                        help="rounds thrown away before the memory baseline is taken")
+    parser.add_argument("--warmup", type=int, default=25, help="rounds thrown away before the memory baseline is taken")
     args = parser.parse_args()
     return run(args.exe, args.rounds, args.keep, args.json, not args.fresh_paths, args.warmup)
 

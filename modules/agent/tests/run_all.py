@@ -31,7 +31,9 @@ from dataclasses import dataclass, field
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent
-DEFAULT_EXE = Path(os.environ.get("AGENT_TEST_EXE", r"D:\godot-master\godot-master\bin\godot.windows.editor.x86_64.console.exe"))
+DEFAULT_EXE = Path(
+    os.environ.get("AGENT_TEST_EXE", r"D:\godot-master\godot-master\bin\godot.windows.editor.x86_64.console.exe")
+)
 
 SKIP_FILES = {"harness.py", "__init__.py", "run_all.py"}
 
@@ -105,15 +107,13 @@ def skip_reason(output: str) -> str:
     """
     for line in output.splitlines():
         if line.startswith(SKIP_PREFIX):
-            return line[len(SKIP_PREFIX):].strip() or "unspecified"
+            return line[len(SKIP_PREFIX) :].strip() or "unspecified"
     return ""
 
 
 def discover(pattern: str | None) -> list[Path]:
     probes = [
-        path
-        for path in sorted(ROOT.glob("*.py"))
-        if path.name not in SKIP_FILES and not path.name.startswith("_")
+        path for path in sorted(ROOT.glob("*.py")) if path.name not in SKIP_FILES and not path.name.startswith("_")
     ]
     if pattern:
         regex = re.compile(pattern)
@@ -371,13 +371,11 @@ def main() -> int:
     print(f"RUN_START probes={len(probes)} jobs={args.jobs} isolate={not args.no_isolate} logs={log_dir}")
 
     results: list[Result] = [
-        Result(name=path.stem, code=0, seconds=0.0, skip=MANUAL_PROBES[path.stem])
-        for path in manual
+        Result(name=path.stem, code=0, seconds=0.0, skip=MANUAL_PROBES[path.stem]) for path in manual
     ]
     with concurrent.futures.ThreadPoolExecutor(max_workers=max(1, args.jobs)) as pool:
         futures = {
-            pool.submit(run_one, path, args.exe, args.timeout, not args.no_isolate, log_dir): path
-            for path in probes
+            pool.submit(run_one, path, args.exe, args.timeout, not args.no_isolate, log_dir): path for path in probes
         }
         for future in concurrent.futures.as_completed(futures):
             result = future.result()

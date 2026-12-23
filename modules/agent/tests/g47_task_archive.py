@@ -4,6 +4,7 @@ task.cleanup may take archive_path under user://agent/. When removals happen,
 the removed task dictionaries are appended to a JSON archive first; if the
 archive cannot be written, the store must not lose any task.
 """
+
 from __future__ import annotations
 
 import argparse
@@ -87,7 +88,9 @@ blocker = user / "agent" / "blocker"
 try:
     shutil.copytree(REPO / "tests" / "fixtures" / "g20-project", project)
     project_file = project / "project.godot"
-    text = project_file.read_text(encoding="utf-8").replace('config/name="G20 Fixture"', f'config/name="{fixture_name}"')
+    text = project_file.read_text(encoding="utf-8").replace(
+        'config/name="G20 Fixture"', f'config/name="{fixture_name}"'
+    )
     project_file.write_text(text, encoding="utf-8")
     shutil.rmtree(user, ignore_errors=True)
     user.mkdir(parents=True, exist_ok=True)
@@ -118,7 +121,11 @@ try:
             {"max_tasks": 2, "archive_path": 7},
         ):
             rejected = cleanup_error(engine, bad)
-            check(f"invalid archive path {bad.get('archive_path')} rejected", rejected.get("ok") is False and rejected.get("code") == "invalid_params", rejected)
+            check(
+                f"invalid archive path {bad.get('archive_path')} rejected",
+                rejected.get("ok") is False and rejected.get("code") == "invalid_params",
+                rejected,
+            )
         check("invalid archive paths change nothing", store.read_text(encoding="utf-8") == before, str(store))
 
         applied = cleanup(engine, {"max_tasks": 2, "archive_path": "user://agent/g47-archive.json"})
@@ -128,7 +135,9 @@ try:
         check("archive file exists", archive.exists(), str(archive))
         archived = json.loads(archive.read_text(encoding="utf-8"))
         check("archive has version", archived.get("version") == 1, archived)
-        check("archive has two tasks", archived.get("task_count") == 2 and len(archived.get("tasks", [])) == 2, archived)
+        check(
+            "archive has two tasks", archived.get("task_count") == 2 and len(archived.get("tasks", [])) == 2, archived
+        )
         check("archive keeps oldest title", "G47 plan 1" in archive_titles(archive), archive_titles(archive))
         check("archive keeps second title", "G47 plan 2" in archive_titles(archive), archive_titles(archive))
         check("current plan survives", status(engine, ids[3]) is not None, ids[3])
@@ -139,7 +148,11 @@ try:
         check("second cleanup removes one", second.get("removed_count") == 1, second)
         check("second cleanup appends one", second.get("archived_count") == 1, second)
         appended = json.loads(archive.read_text(encoding="utf-8"))
-        check("archive accumulates three unique tasks", appended.get("task_count") == 3 and len({task.get("id") for task in appended.get("tasks", [])}) == 3, appended)
+        check(
+            "archive accumulates three unique tasks",
+            appended.get("task_count") == 3 and len({task.get("id") for task in appended.get("tasks", [])}) == 3,
+            appended,
+        )
         check("current plan still survives", status(engine, ids[3]) is not None, ids[3])
 
         unchanged = archive.read_text(encoding="utf-8")
@@ -152,12 +165,20 @@ try:
         rollback_current = plan(engine, "G47 archive rollback")
         time.sleep(0.02)
         failed_archive = cleanup_error(engine, {"max_tasks": 1, "archive_path": "user://agent/blocker/g47.json"})
-        check("archive write failure is io_error", failed_archive.get("ok") is False and failed_archive.get("code") == "io_error", failed_archive)
+        check(
+            "archive write failure is io_error",
+            failed_archive.get("ok") is False and failed_archive.get("code") == "io_error",
+            failed_archive,
+        )
         check("archive failure rolls back deletion", status(engine, ids[3]) is not None, ids[3])
 
     with V2Engine(exe=args.exe, project=project, token="g47-b") as engine:
         restored = status(engine, rollback_current)
-        check("current plan survives restart", restored is not None and restored.get("title") == "G47 archive rollback", restored)
+        check(
+            "current plan survives restart",
+            restored is not None and restored.get("title") == "G47 archive rollback",
+            restored,
+        )
         check("archive failure did not delete the candidate", status(engine, ids[3]) is not None, ids[3])
         check("archive survives restart", archive.exists() and len(archive_titles(archive)) == 3, str(archive))
 finally:

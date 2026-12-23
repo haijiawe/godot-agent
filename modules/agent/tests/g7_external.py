@@ -167,28 +167,26 @@ class _MockLlmHandler(BaseHTTPRequestHandler):
             # request. This exercises route=execute and turn budgets without
             # writing to the fixture.
             chunks = [
-                _sse(
-                    {
-                        "choices": [
-                            {
-                                "delta": {
-                                    "role": "assistant",
-                                    "tool_calls": [
-                                        {
-                                            "index": 0,
-                                            "id": "call_g77_read",
-                                            "type": "function",
-                                            "function": {
-                                                "name": "workspace_read",
-                                                "arguments": '{"path":"project.godot"}',
-                                            },
-                                        }
-                                    ],
-                                }
+                _sse({
+                    "choices": [
+                        {
+                            "delta": {
+                                "role": "assistant",
+                                "tool_calls": [
+                                    {
+                                        "index": 0,
+                                        "id": "call_g77_read",
+                                        "type": "function",
+                                        "function": {
+                                            "name": "workspace_read",
+                                            "arguments": '{"path":"project.godot"}',
+                                        },
+                                    }
+                                ],
                             }
-                        ]
-                    }
-                ),
+                        }
+                    ]
+                }),
                 _sse({"choices": [{"delta": {}, "finish_reason": "tool_calls"}]}),
                 _sse({"choices": [], "usage": {"prompt_tokens": 12, "completion_tokens": 3}}),
                 _sse("[DONE]"),
@@ -455,13 +453,11 @@ def run_once(exe: Path, keep: bool, timeout: float) -> None:
         assert forced["capabilities"]["vision"] is False, forced
         assert forced["vision_enabled"] is True, forced
 
-        override = configure_caps(
-            {
-                "model": "gpt-4o",
-                "vision_mode": "auto",
-                "capabilities": {"tools": False, "vision": False, "context_window": 64000},
-            }
-        )
+        override = configure_caps({
+            "model": "gpt-4o",
+            "vision_mode": "auto",
+            "capabilities": {"tools": False, "vision": False, "context_window": 64000},
+        })
         assert override["capabilities"]["source"] == "override", override
         assert override["capabilities"]["tools"] is False, override
         assert override["capabilities"]["vision"] is False, override
@@ -503,13 +499,11 @@ def run_once(exe: Path, keep: bool, timeout: float) -> None:
         # the configured fallback model, on the same endpoint.
         _MockLlmHandler.requests = []
         _MockLlmHandler.fail_models = {"g7-primary-fail"}
-        fallback = configure_caps(
-            {
-                "model": "g7-primary-fail",
-                "fallback_model": "g7-mock",
-                "vision_mode": "never",
-            }
-        )
+        fallback = configure_caps({
+            "model": "g7-primary-fail",
+            "fallback_model": "g7-mock",
+            "vision_mode": "never",
+        })
         assert fallback["fallback_model"] == "g7-mock", fallback
         fallback_ask = client.call("agent/ui_command", {"action": "ask", "prompt": "G7 fallback"}, 106)
         assert fallback_ask["result"]["ok"] is True, fallback_ask
@@ -557,18 +551,14 @@ def run_once(exe: Path, keep: bool, timeout: float) -> None:
         # read-only tool call so route=execute is observable end to end.
         print("G77_STAGE=routing", flush=True)
         _MockLlmHandler.requests = []
-        routed = configure_caps(
-            {
-                "model": "g7-mock",
-                "fallback_model": "",
-                "fallback_models": [],
-                "model_routes": {"plan": "g7-plan", "execute": "g7-exec"},
-            }
-        )
+        routed = configure_caps({
+            "model": "g7-mock",
+            "fallback_model": "",
+            "fallback_models": [],
+            "model_routes": {"plan": "g7-plan", "execute": "g7-exec"},
+        })
         assert routed["model_routes"] == {"plan": "g7-plan", "execute": "g7-exec"}, routed
-        routed_ask = client.call(
-            "agent/ui_command", {"action": "ask", "prompt": "G77_TOOL route"}, 120
-        )
+        routed_ask = client.call("agent/ui_command", {"action": "ask", "prompt": "G77_TOOL route"}, 120)
         assert routed_ask["result"]["ok"] is True, routed_ask
         routed_state: dict = {}
         deadline = time.time() + 20.0
@@ -591,18 +581,14 @@ def run_once(exe: Path, keep: bool, timeout: float) -> None:
         print("G77_STAGE=chain", flush=True)
         _MockLlmHandler.requests = []
         _MockLlmHandler.fail_models = {"g7-chain-1", "g7-chain-2"}
-        chained = configure_caps(
-            {
-                "model": "g7-chain-1",
-                "fallback_model": "",
-                "fallback_models": ["g7-chain-2", "g7-mock"],
-                "model_routes": {},
-            }
-        )
+        chained = configure_caps({
+            "model": "g7-chain-1",
+            "fallback_model": "",
+            "fallback_models": ["g7-chain-2", "g7-mock"],
+            "model_routes": {},
+        })
         assert chained["fallback_models"] == ["g7-chain-2", "g7-mock"], chained
-        chain_ask = client.call(
-            "agent/ui_command", {"action": "ask", "prompt": "G77 fallback chain"}, 122
-        )
+        chain_ask = client.call("agent/ui_command", {"action": "ask", "prompt": "G77 fallback chain"}, 122)
         assert chain_ask["result"]["ok"] is True, chain_ask
         chain_state: dict = {}
         deadline = time.time() + 20.0
@@ -625,27 +611,23 @@ def run_once(exe: Path, keep: bool, timeout: float) -> None:
         # tool itself already ran; the model never sees a second request.
         print("G77_STAGE=turn_budget", flush=True)
         _MockLlmHandler.requests = []
-        budget_chat = client.call(
-            "agent/ui_command", {"action": "new_chat", "title": "G77 turn budget"}, 124
-        )["result"]["chat_id"]
-        turn_budget = configure_caps(
-            {
-                "model": "g7-mock",
-                "fallback_model": "",
-                "fallback_models": [],
-                "model_routes": {},
-                "input_usd_per_mtok": 0,
-                "output_usd_per_mtok": 0,
-                "max_turn_cost_usd": 0,
-                "max_session_cost_usd": 0,
-                "max_turn_tokens": 10,
-                "max_session_tokens": 0,
-            }
-        )
+        budget_chat = client.call("agent/ui_command", {"action": "new_chat", "title": "G77 turn budget"}, 124)[
+            "result"
+        ]["chat_id"]
+        turn_budget = configure_caps({
+            "model": "g7-mock",
+            "fallback_model": "",
+            "fallback_models": [],
+            "model_routes": {},
+            "input_usd_per_mtok": 0,
+            "output_usd_per_mtok": 0,
+            "max_turn_cost_usd": 0,
+            "max_session_cost_usd": 0,
+            "max_turn_tokens": 10,
+            "max_session_tokens": 0,
+        })
         assert int(turn_budget["max_turn_tokens"]) == 10, turn_budget
-        turn_ask = client.call(
-            "agent/ui_command", {"action": "ask", "prompt": "G77_TOOL turn budget"}, 125
-        )
+        turn_ask = client.call("agent/ui_command", {"action": "ask", "prompt": "G77_TOOL turn budget"}, 125)
         assert turn_ask["result"]["ok"] is True, turn_ask
         turn_state: dict = {}
         deadline = time.time() + 20.0
@@ -663,41 +645,33 @@ def run_once(exe: Path, keep: bool, timeout: float) -> None:
         # blocks the next ask before any HTTP request is made.
         print("G77_STAGE=session_tokens", flush=True)
         configure_caps({"max_turn_tokens": 0, "max_session_tokens": 10})
-        session_ask = client.call(
-            "agent/ui_command", {"action": "ask", "prompt": "G77 session tokens"}, 127
-        )
+        session_ask = client.call("agent/ui_command", {"action": "ask", "prompt": "G77 session tokens"}, 127)
         assert session_ask["result"]["ok"] is False, session_ask
         assert session_ask["result"]["code"] == "budget_exceeded", session_ask
         session_state = client.call("agent/ui_state", {}, 128)["result"]["llm"]
         assert session_state["status"] == "budget_exceeded", session_state
         assert int(session_state["cost"]["session_total_tokens"]) == 15, session_state["cost"]
         assert len(_MockLlmHandler.requests) == 1, _MockLlmHandler.requests
-        client.call(
-            "agent/ui_command", {"action": "delete_chat", "chat_id": budget_chat}, 129
-        )
+        client.call("agent/ui_command", {"action": "delete_chat", "chat_id": budget_chat}, 129)
 
         # G77: monetary session budget uses the configured per-million prices.
         print("G77_STAGE=cost_budget", flush=True)
-        cost_chat = client.call(
-            "agent/ui_command", {"action": "new_chat", "title": "G77 cost budget"}, 130
-        )["result"]["chat_id"]
-        configure_caps(
-            {
-                "model": "g7-mock",
-                "fallback_model": "",
-                "fallback_models": [],
-                "model_routes": {},
-                "input_usd_per_mtok": 1.0,
-                "output_usd_per_mtok": 0.0,
-                "max_turn_tokens": 0,
-                "max_session_tokens": 0,
-                "max_turn_cost_usd": 0,
-                "max_session_cost_usd": 0.00001,
-            }
-        )
-        cost_first = client.call(
-            "agent/ui_command", {"action": "ask", "prompt": "G77 cost first"}, 131
-        )
+        cost_chat = client.call("agent/ui_command", {"action": "new_chat", "title": "G77 cost budget"}, 130)["result"][
+            "chat_id"
+        ]
+        configure_caps({
+            "model": "g7-mock",
+            "fallback_model": "",
+            "fallback_models": [],
+            "model_routes": {},
+            "input_usd_per_mtok": 1.0,
+            "output_usd_per_mtok": 0.0,
+            "max_turn_tokens": 0,
+            "max_session_tokens": 0,
+            "max_turn_cost_usd": 0,
+            "max_session_cost_usd": 0.00001,
+        })
+        cost_first = client.call("agent/ui_command", {"action": "ask", "prompt": "G77 cost first"}, 131)
         assert cost_first["result"]["ok"] is True, cost_first
         cost_state: dict = {}
         deadline = time.time() + 20.0
@@ -708,32 +682,25 @@ def run_once(exe: Path, keep: bool, timeout: float) -> None:
             time.sleep(0.1)
         assert cost_state["phase"] == "done", cost_state
         assert float(cost_state["cost"]["session_cost_usd"]) >= 0.00001, cost_state["cost"]
-        cost_second = client.call(
-            "agent/ui_command", {"action": "ask", "prompt": "G77 cost second"}, 133
-        )
+        cost_second = client.call("agent/ui_command", {"action": "ask", "prompt": "G77 cost second"}, 133)
         assert cost_second["result"]["ok"] is False, cost_second
         assert cost_second["result"]["code"] == "budget_exceeded", cost_second
         cost_blocked = client.call("agent/ui_state", {}, 134)["result"]["llm"]
         assert cost_blocked["status"] == "budget_exceeded", cost_blocked
         assert bool(cost_blocked["cost"]["budget_exceeded"]) is True, cost_blocked["cost"]
-        client.call(
-            "agent/ui_command", {"action": "delete_chat", "chat_id": cost_chat}, 135
-        )
-        configure_caps(
-            {
-                "model": "g7-mock",
-                "fallback_model": "",
-                "fallback_models": [],
-                "model_routes": {},
-                "input_usd_per_mtok": 0,
-                "output_usd_per_mtok": 0,
-                "max_turn_tokens": 0,
-                "max_session_tokens": 0,
-                "max_turn_cost_usd": 0,
-                "max_session_cost_usd": 0,
-            }
-        )
-
+        client.call("agent/ui_command", {"action": "delete_chat", "chat_id": cost_chat}, 135)
+        configure_caps({
+            "model": "g7-mock",
+            "fallback_model": "",
+            "fallback_models": [],
+            "model_routes": {},
+            "input_usd_per_mtok": 0,
+            "output_usd_per_mtok": 0,
+            "max_turn_tokens": 0,
+            "max_session_tokens": 0,
+            "max_turn_cost_usd": 0,
+            "max_session_cost_usd": 0,
+        })
 
         # Reconnect and repeat the handshake: a dropped client must not poison
         # the listener or the authorization state.

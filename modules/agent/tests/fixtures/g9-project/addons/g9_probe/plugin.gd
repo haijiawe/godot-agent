@@ -184,4 +184,3 @@ func _run() -> void:
 	_check(String(still.get("title", "")) == "G9 无匹配保护", "invalid_match_no_replace", still)
 
 	_finish(0 if failures.is_empty() else 1)
-

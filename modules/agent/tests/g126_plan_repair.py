@@ -34,38 +34,15 @@ DEFAULT_EXE = Path(r"D:\godot-master\godot-master\bin\godot.windows.editor.x86_6
 # _run_mode() before every editor launch.
 MOCK_STATE: dict = {}
 
-VALID_PATCH = (
-    "--- /dev/null\n"
-    "+++ b/g126-repair.txt\n"
-    "@@ -0,0 +1,2 @@\n"
-    "+hello\n"
-    "+world\n"
-)
+VALID_PATCH = "--- /dev/null\n+++ b/g126-repair.txt\n@@ -0,0 +1,2 @@\n+hello\n+world\n"
 
 REVIEW_DIFF_PATCH = (
-    "--- a/main.gd\n"
-    "+++ b/main.gd\n"
-    "@@ -1,3 +1,4 @@\n"
-    " @tool\n"
-    " extends Node\n"
-    " \n"
-    "+# G200 review diff line\n"
+    "--- a/main.gd\n+++ b/main.gd\n@@ -1,3 +1,4 @@\n @tool\n extends Node\n \n+# G200 review diff line\n"
 )
 
-CREATE_PATCH = (
-    "--- /dev/null\n"
-    "+++ b/g207_created.txt\n"
-    "@@ -0,0 +1,2 @@\n"
-    "+G207 created line\n"
-    "+G207 second line\n"
-)
+CREATE_PATCH = "--- /dev/null\n+++ b/g207_created.txt\n@@ -0,0 +1,2 @@\n+G207 created line\n+G207 second line\n"
 
-SKIP_PATCH = (
-    "--- /dev/null\n"
-    "+++ b/g207_skip.txt\n"
-    "@@ -0,0 +1,1 @@\n"
-    "+G207 skip line\n"
-)
+SKIP_PATCH = "--- /dev/null\n+++ b/g207_skip.txt\n@@ -0,0 +1,1 @@\n+G207 skip line\n"
 
 REPAIR_MARKERS = (
     "plan_enabled",
@@ -233,7 +210,8 @@ TOOL_GROUP_MARKERS = (
     "ui_row_inline_collapses",
 )
 
-TOOL_RETRY_MARKERS = (    "configured",
+TOOL_RETRY_MARKERS = (
+    "configured",
     "button_asked",
     "button_failed_done",
     "button_card_failed",
@@ -353,24 +331,22 @@ def _sse(payload: dict | str) -> str:
 def _tool_call(call_id: str, name: str, args: dict) -> str:
     return (
         _sse({"choices": [{"delta": {"role": "assistant"}}]})
-        + _sse(
-            {
-                "choices": [
-                    {
-                        "delta": {
-                            "tool_calls": [
-                                {
-                                    "index": 0,
-                                    "id": call_id,
-                                    "type": "function",
-                                    "function": {"name": name, "arguments": json.dumps(args)},
-                                }
-                            ]
-                        }
+        + _sse({
+            "choices": [
+                {
+                    "delta": {
+                        "tool_calls": [
+                            {
+                                "index": 0,
+                                "id": call_id,
+                                "type": "function",
+                                "function": {"name": name, "arguments": json.dumps(args)},
+                            }
+                        ]
                     }
-                ]
-            }
-        )
+                }
+            ]
+        })
         + _sse({"choices": [{"delta": {}, "finish_reason": "tool_calls"}]})
         + _sse({"choices": [], "usage": {"prompt_tokens": 200, "completion_tokens": 20}})
         + _sse("[DONE]")
@@ -381,14 +357,12 @@ def _tool_calls(calls: list[tuple[str, str, dict]]) -> str:
     """Emit several tool calls in one assistant turn (the UI groups them)."""
     payload = []
     for index, (call_id, name, args) in enumerate(calls):
-        payload.append(
-            {
-                "index": index,
-                "id": call_id,
-                "type": "function",
-                "function": {"name": name, "arguments": json.dumps(args)},
-            }
-        )
+        payload.append({
+            "index": index,
+            "id": call_id,
+            "type": "function",
+            "function": {"name": name, "arguments": json.dumps(args)},
+        })
     return (
         _sse({"choices": [{"delta": {"role": "assistant"}}]})
         + _sse({"choices": [{"delta": {"tool_calls": payload}}]})
@@ -452,9 +426,7 @@ def _verify_empty() -> str:
 def decide(body: dict) -> str:
     messages = body.get("messages", [])
     tool_count = sum(1 for message in messages if message.get("role") == "tool")
-    user_text = "\n".join(
-        str(message.get("content", "")) for message in messages if message.get("role") == "user"
-    )
+    user_text = "\n".join(str(message.get("content", "")) for message in messages if message.get("role") == "user")
     if "g201-tool-group" in user_text:
         print(f"G126_MOCK mode=tool_group tool_count={tool_count}", flush=True)
         if tool_count == 0:
@@ -468,8 +440,7 @@ def decide(body: dict) -> str:
     if "g207-skip-changed" in user_text:
         print(f"G126_MOCK mode=skip_changed tool_count={tool_count}", flush=True)
         has_skip = any(
-            message.get("role") == "tool" and "g207_skip" in str(message.get("content", ""))
-            for message in messages
+            message.get("role") == "tool" and "g207_skip" in str(message.get("content", "")) for message in messages
         )
         if not has_skip:
             return _tool_call(
@@ -482,8 +453,7 @@ def decide(body: dict) -> str:
     if "g207-create-delete" in user_text:
         print(f"G126_MOCK mode=create_delete tool_count={tool_count}", flush=True)
         has_created = any(
-            message.get("role") == "tool" and "g207_created" in str(message.get("content", ""))
-            for message in messages
+            message.get("role") == "tool" and "g207_created" in str(message.get("content", "")) for message in messages
         )
         if not has_created:
             return _tool_call(
@@ -604,7 +574,7 @@ def decide(body: dict) -> str:
                 except json.JSONDecodeError as exc:
                     # A tool result must stay valid JSON: a clipped payload means the
                     # engine handed the model a broken object, and this assertion is
-                    # about retry behaviour, not about parsing garbage.
+                    # about retry behavior, not about parsing garbage.
                     print(f"G126_MOCK_TOOL_INVALID_JSON error={exc!r} len={len(raw)}", flush=True)
                 break
         if not has_result:
@@ -865,9 +835,7 @@ def decide(body: dict) -> str:
         return _final("G126_BATCH_OK")
 
     mode = "budget" if "g126-budget" in user_text else "repair"
-    tool_text = "\n".join(
-        str(message.get("content", "")) for message in messages if message.get("role") == "tool"
-    )
+    "\n".join(str(message.get("content", "")) for message in messages if message.get("role") == "tool")
     prompt_text = "\n".join(
         str(message.get("content", "")) for message in messages if message.get("role") != "assistant"
     )
@@ -962,15 +930,13 @@ def _run_mode(
         ]
         if not headful:
             cmd.append("--headless")
-        cmd.extend(
-            [
-                "--path",
-                str(project),
-                "--agent-allow-danger",
-                f"--g126-endpoint={endpoint}",
-                f"--g126-mode={mode}",
-            ]
-        )
+        cmd.extend([
+            "--path",
+            str(project),
+            "--agent-allow-danger",
+            f"--g126-endpoint={endpoint}",
+            f"--g126-mode={mode}",
+        ])
         cmd.extend(extra_args)
         completed = subprocess.run(
             cmd,

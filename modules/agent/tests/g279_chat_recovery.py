@@ -21,7 +21,8 @@ import sys
 import tempfile
 from pathlib import Path
 
-from harness import DEFAULT_EXE, user_dir as godot_user_dir
+from harness import DEFAULT_EXE
+from harness import user_dir as godot_user_dir
 
 ROOT = Path(__file__).resolve().parents[1]
 FIXTURE = ROOT / "tests" / "fixtures" / "g73-project"
@@ -103,7 +104,8 @@ def _assert(values: dict[str, str], title: str, messages: int) -> None:
     if values.get("G279_TITLE") != title:
         raise AssertionError(
             f"title {values.get('G279_TITLE')!r} != {title!r}; path={values.get('G279_PATH')!r}; "
-            f"chats={values.get('G279_CHATS')!r}")
+            f"chats={values.get('G279_CHATS')!r}"
+        )
     if values.get("G279_MESSAGES") != str(messages):
         raise AssertionError(f"messages {values.get('G279_MESSAGES')!r} != {messages}")
     if not values.get("G279_PROJECT_ID"):

@@ -1,14 +1,45 @@
+/**************************************************************************/
+/*  team_service.cpp                                                      */
+/**************************************************************************/
+/*                         This file is part of:                          */
+/*                             GODOT ENGINE                               */
+/*                        https://godotengine.org                         */
+/**************************************************************************/
+/* Copyright (c) 2014-present Godot Engine contributors (see AUTHORS.md). */
+/* Copyright (c) 2007-2014 Juan Linietsky, Ariel Manzur.                  */
+/*                                                                        */
+/* Permission is hereby granted, free of charge, to any person obtaining  */
+/* a copy of this software and associated documentation files (the        */
+/* "Software"), to deal in the Software without restriction, including    */
+/* without limitation the rights to use, copy, modify, merge, publish,    */
+/* distribute, sublicense, and/or sell copies of the Software, and to     */
+/* permit persons to whom the Software is furnished to do so, subject to  */
+/* the following conditions:                                              */
+/*                                                                        */
+/* The above copyright notice and this permission notice shall be         */
+/* included in all copies or substantial portions of the Software.        */
+/*                                                                        */
+/* THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND,        */
+/* EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF     */
+/* MERCHANTABILITY, FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. */
+/* IN NO EVENT SHALL THE AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY   */
+/* CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER IN AN ACTION OF CONTRACT,   */
+/* TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION WITH THE      */
+/* SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.                 */
+/**************************************************************************/
+
 #include "team_service.h"
 
 #include "agent_host.h"
+#include "llm/llm_agent.h"
+#include "llm/message_content_util.h"
+
 #include "core/agent_metrics.h"
 #include "core/agent_prompt.h"
 #include "core/errors.h"
 #include "core/os/os.h"
 #include "core/os/time.h"
 #include "core/tool.h"
-#include "llm/llm_agent.h"
-#include "llm/message_content_util.h"
 #include "servers/display/display_server.h"
 
 namespace agent {
@@ -64,7 +95,7 @@ String _readonly_scope_note() {
 
 } // namespace
 
-Array TeamService::chat_team_roles(const String &p_chat_id) const{
+Array TeamService::chat_team_roles(const String &p_chat_id) const {
 	HashMap<String, Array>::ConstIterator sub = host->subagent_roles.find(p_chat_id);
 	if (sub) {
 		return sub->value.duplicate();
@@ -75,17 +106,17 @@ Array TeamService::chat_team_roles(const String &p_chat_id) const{
 	return host->team_policy.resolve_roles(host->chat_store.roles_of(p_chat_id));
 }
 
-String TeamService::chat_team_role(const String &p_chat_id) const{
+String TeamService::chat_team_role(const String &p_chat_id) const {
 	const Array roles = host->chat_team_roles(p_chat_id);
 	return roles.is_empty() ? String() : String(roles[0]);
 }
 
-AgentHost::Subagent *TeamService::_find_subagent(const String &p_child_id) const{
+AgentHost::Subagent *TeamService::_find_subagent(const String &p_child_id) const {
 	HashMap<String, Subagent *>::ConstIterator it = host->subagents.find(p_child_id);
 	return it ? it->value : nullptr;
 }
 
-bool TeamService::_subagent_owned_by_chat(const String &p_chat_id, const Subagent *p_sub) const{
+bool TeamService::_subagent_owned_by_chat(const String &p_chat_id, const Subagent *p_sub) const {
 	if (p_sub == nullptr || p_chat_id.is_empty()) {
 		return false;
 	}
@@ -94,11 +125,11 @@ bool TeamService::_subagent_owned_by_chat(const String &p_chat_id, const Subagen
 	return p_sub->parent_chat_id == p_chat_id || p_sub->root_chat_id == p_chat_id;
 }
 
-bool TeamService::_is_subagent_chat(const String &p_chat_id) const{
+bool TeamService::_is_subagent_chat(const String &p_chat_id) const {
 	return !p_chat_id.is_empty() && host->subagents.has(p_chat_id);
 }
 
-void TeamService::_destroy_subagent(const String &p_child_id){
+void TeamService::_destroy_subagent(const String &p_child_id) {
 	Subagent *sub = host->_find_subagent(p_child_id);
 	if (sub == nullptr) {
 		return;
@@ -125,7 +156,7 @@ void TeamService::_destroy_subagent(const String &p_child_id){
 	host->subagent_revision++;
 }
 
-void TeamService::_cancel_subagents_for_chat(const String &p_chat_id, const String &p_reason){
+void TeamService::_cancel_subagents_for_chat(const String &p_chat_id, const String &p_reason) {
 	Vector<String> ids;
 	for (const KeyValue<String, Subagent *> &E : host->subagents) {
 		if (E.value != nullptr && (E.value->parent_chat_id == p_chat_id || E.value->root_chat_id == p_chat_id) &&
@@ -144,7 +175,7 @@ void TeamService::_cancel_subagents_for_chat(const String &p_chat_id, const Stri
 	host->team_dispatch_pending.erase(p_chat_id);
 }
 
-void TeamService::_finish_cancelled_subagent(Subagent *p_sub, const String &p_reason){
+void TeamService::_finish_cancelled_subagent(Subagent *p_sub, const String &p_reason) {
 	if (p_sub == nullptr) {
 		return;
 	}
@@ -159,7 +190,7 @@ void TeamService::_finish_cancelled_subagent(Subagent *p_sub, const String &p_re
 	host->_record_team_task_finished(p_sub);
 }
 
-void TeamService::_configure_llm_agents_for_route(const String &p_route, const Dictionary &p_options){
+void TeamService::_configure_llm_agents_for_route(const String &p_route, const Dictionary &p_options) {
 	for (const KeyValue<String, LlmAgent *> &E : host->llm_agents) {
 		if (E.value == nullptr) {
 			continue;
@@ -184,7 +215,7 @@ void TeamService::_configure_llm_agents_for_route(const String &p_route, const D
 	}
 }
 
-void TeamService::_absorb_subagent_usage(Subagent *p_sub){
+void TeamService::_absorb_subagent_usage(Subagent *p_sub) {
 	if (p_sub == nullptr || p_sub->agent == nullptr) {
 		return;
 	}
@@ -214,7 +245,7 @@ void TeamService::_absorb_subagent_usage(Subagent *p_sub){
 	p_sub->reported_cost_usd = cost;
 }
 
-void TeamService::_resume_deferred_team_writes(){
+void TeamService::_resume_deferred_team_writes() {
 	if (host->deferred_team_writes.is_empty()) {
 		return;
 	}
@@ -230,11 +261,11 @@ void TeamService::_resume_deferred_team_writes(){
 	}
 }
 
-Dictionary TeamService::_team_state_for_chat(const String &p_chat_id) const{
+Dictionary TeamService::_team_state_for_chat(const String &p_chat_id) const {
 	return host->chat_store.team_state_of(p_chat_id);
 }
 
-bool TeamService::_validate_team_lead_request(const String &p_parent_chat, const Dictionary &p_roster, const String &p_action, Array &r_parent_roles, Dictionary &r_failure){
+bool TeamService::_validate_team_lead_request(const String &p_parent_chat, const Dictionary &p_roster, const String &p_action, Array &r_parent_roles, Dictionary &r_failure) {
 	r_parent_roles = host->chat_team_roles(p_parent_chat);
 	if (r_parent_roles.has("orchestrator")) {
 		return true;
@@ -246,7 +277,7 @@ bool TeamService::_validate_team_lead_request(const String &p_parent_chat, const
 	return false;
 }
 
-Array TeamService::_team_history_for_chat(const String &p_chat_id) const{
+Array TeamService::_team_history_for_chat(const String &p_chat_id) const {
 	const Dictionary state = host->_team_state_for_chat(p_chat_id);
 	const Array tasks = state.get("tasks", Array());
 	Array out;
@@ -263,7 +294,7 @@ Array TeamService::_team_history_for_chat(const String &p_chat_id) const{
 	return out;
 }
 
-Array TeamService::_team_queue_for_chat(const String &p_chat_id) const{
+Array TeamService::_team_queue_for_chat(const String &p_chat_id) const {
 	const Dictionary state = host->_team_state_for_chat(p_chat_id);
 	const Array tasks = state.get("tasks", Array());
 	Array out;
@@ -279,23 +310,23 @@ Array TeamService::_team_queue_for_chat(const String &p_chat_id) const{
 	return out;
 }
 
-bool TeamService::_team_auto_resume_for_chat(const String &p_chat_id) const{
+bool TeamService::_team_auto_resume_for_chat(const String &p_chat_id) const {
 	const Dictionary state = host->_team_state_for_chat(p_chat_id);
 	return bool(state.get("auto_resume", true));
 }
 
-String TeamService::_new_team_task_id(){
+String TeamService::_new_team_task_id() {
 	host->team_task_counter++;
 	return "task-" + itos(int64_t(_wall_ms())) + "-" + itos(int64_t(host->team_task_counter));
 }
 
-void TeamService::_schedule_team_dispatch(const String &p_chat_id){
+void TeamService::_schedule_team_dispatch(const String &p_chat_id) {
 	if (!p_chat_id.is_empty()) {
 		host->team_dispatch_pending.insert(p_chat_id);
 	}
 }
 
-String TeamService::_team_task_prompt(const String &p_role, const String &p_task, bool p_write, const Array &p_write_tools, const Array &p_write_paths) const{
+String TeamService::_team_task_prompt(const String &p_role, const String &p_task, bool p_write, const Array &p_write_tools, const Array &p_write_paths) const {
 	const String team_name = team_name_for_preset(host->team_policy.get_preset());
 	const String lead_role = host->team_policy.has_role("orchestrator") ? String("orchestrator") : host->team_policy.get_default_role();
 	const String lead_label = String(host->team_policy.role_summary(lead_role).get("label", host->team_policy.role_label(lead_role)));
@@ -338,7 +369,7 @@ String TeamService::_team_task_prompt(const String &p_role, const String &p_task
 			paths_text += String(p_write_paths[p]);
 		}
 		mode_text = vformat(agent_prompt("这是一次受控写任务：只允许使用白名单写工具（%s），只允许写白名单路径（%s）。每一次写调用都会暂停，必须等负责人批准；被拒绝就停止，不能换工具或路径绕开。完成后必须回读并报告真实落盘证据。",
-									 "This is a controlled-write task: only the allowlisted write tools (%s) and allowlisted paths (%s) may be used. Every write call pauses for lead approval; if rejected, stop and do not switch tools or paths to bypass it. After finishing, read back and report real on-disk evidence."),
+									"This is a controlled-write task: only the allowlisted write tools (%s) and allowlisted paths (%s) may be used. Every write call pauses for lead approval; if rejected, stop and do not switch tools or paths to bypass it. After finishing, read back and report real on-disk evidence."),
 				tools_text.is_empty() ? agent_prompt("角色策略允许的写工具", "write tools allowed by the role policy") : tools_text,
 				paths_text.is_empty() ? agent_prompt("项目沙箱内路径", "paths inside the project sandbox") : paths_text);
 	} else {
@@ -358,16 +389,12 @@ String TeamService::_team_task_prompt(const String &p_role, const String &p_task
 	const String action_text = full_access
 			? agent_prompt("请直接推进实现与验证，不要停在建议。", "Proceed directly with implementation and verification; do not stop at suggestions.")
 			: (p_write ? agent_prompt("请按白名单完成改动并回读验证，不要越权或绕行。", "Complete the change within the whitelist and read it back to verify; do not exceed or bypass it.")
-						: agent_prompt("请只读检查，结论必须有证据，不要修改文件或执行写工具。", "Perform a read-only inspection; every conclusion needs evidence; do not modify files or run write tools."));
+					   : agent_prompt("请只读检查，结论必须有证据，不要修改文件或执行写工具。", "Perform a read-only inspection; every conclusion needs evidence; do not modify files or run write tools."));
 	const String work_mode_text = host->work_mode_prompt();
-	return work_mode_text + "\n" + vformat(agent_prompt("你是“%s”的%s。\n职责：%s。\n完成标准：%s。\n工作方法：先读现状和约束，遵循项目现有结构、命名与风格；不能把“调用了工具”当成“已经生效”。\n%s\n%s\n报告要求：结论先行，列出实际使用的工具证据、改动或发现、验证命令与结果、未验证项和风险；最后给负责人（%s）下一步建议。\n\n任务：\n%s",
-												 "You are %2$s on \"%1$s\".\nRole: %3$s.\nDefinition of done: %4$s.\nMethod: read the current state and constraints first; follow the project's existing structure, naming, and style; do not treat \"I called a tool\" as \"it took effect\".\n%5$s\n%6$s\nReport: lead with the conclusion; list the tool evidence actually used, changes or findings, verification commands and results, unverified items and risks; end with next steps for the lead (%7$s).\n\nTask:\n%8$s"),
-			team_name, label,
-			role_description.is_empty() ? agent_prompt("按角色策略完成本职能", "Fulfill this function according to the role policy.") : role_description,
-			standard, mode_text, action_text, lead_label, p_task);
+	return work_mode_text + "\n" + vformat(agent_prompt("你是“%s”的%s。\n职责：%s。\n完成标准：%s。\n工作方法：先读现状和约束，遵循项目现有结构、命名与风格；不能把“调用了工具”当成“已经生效”。\n%s\n%s\n报告要求：结论先行，列出实际使用的工具证据、改动或发现、验证命令与结果、未验证项和风险；最后给负责人（%s）下一步建议。\n\n任务：\n%s", "You are %2$s on \"%1$s\".\nRole: %3$s.\nDefinition of done: %4$s.\nMethod: read the current state and constraints first; follow the project's existing structure, naming, and style; do not treat \"I called a tool\" as \"it took effect\".\n%5$s\n%6$s\nReport: lead with the conclusion; list the tool evidence actually used, changes or findings, verification commands and results, unverified items and risks; end with next steps for the lead (%7$s).\n\nTask:\n%8$s"), team_name, label, role_description.is_empty() ? agent_prompt("按角色策略完成本职能", "Fulfill this function according to the role policy.") : role_description, standard, mode_text, action_text, lead_label, p_task);
 }
 
-Dictionary TeamService::_start_queued_team_task(const String &p_chat_id, const String &p_task_id){
+Dictionary TeamService::_start_queued_team_task(const String &p_chat_id, const String &p_task_id) {
 	Dictionary state = host->_team_state_for_chat(p_chat_id);
 	Array tasks = state.get("tasks", Array());
 	int index = -1;
@@ -477,7 +504,7 @@ Dictionary TeamService::_start_queued_team_task(const String &p_chat_id, const S
 	return started;
 }
 
-Array TeamService::_dispatch_team_queue(const String &p_chat_id){
+Array TeamService::_dispatch_team_queue(const String &p_chat_id) {
 	Array started;
 	if (p_chat_id.is_empty() || !host->_chat_exists(p_chat_id)) {
 		host->team_dispatch_pending.erase(p_chat_id);
@@ -530,7 +557,7 @@ Array TeamService::_dispatch_team_queue(const String &p_chat_id){
 	return started;
 }
 
-void TeamService::_dispatch_team_queues(){
+void TeamService::_dispatch_team_queues() {
 	if (host->team_dispatch_pending.is_empty()) {
 		return;
 	}
@@ -543,7 +570,7 @@ void TeamService::_dispatch_team_queues(){
 	}
 }
 
-int TeamService::_cancel_queued_team_tasks(const String &p_chat_id, const String &p_reason, const String &p_task_id){
+int TeamService::_cancel_queued_team_tasks(const String &p_chat_id, const String &p_reason, const String &p_task_id) {
 	Dictionary state = host->_team_state_for_chat(p_chat_id);
 	Array tasks = state.get("tasks", Array());
 	int cancelled = 0;
@@ -579,7 +606,7 @@ int TeamService::_cancel_queued_team_tasks(const String &p_chat_id, const String
 	return cancelled;
 }
 
-void TeamService::_record_team_task_started(const String &p_chat_id, const Dictionary &p_child){
+void TeamService::_record_team_task_started(const String &p_chat_id, const Dictionary &p_child) {
 	const String child_id = String(p_child.get("child_id", ""));
 	if (child_id.is_empty()) {
 		return;
@@ -619,7 +646,7 @@ void TeamService::_record_team_task_started(const String &p_chat_id, const Dicti
 	host->chat_store.flush();
 }
 
-void TeamService::_record_team_task_finished(const Subagent *p_sub){
+void TeamService::_record_team_task_finished(const Subagent *p_sub) {
 	if (p_sub == nullptr || p_sub->parent_chat_id.is_empty() || p_sub->status == "running") {
 		return;
 	}
@@ -661,7 +688,7 @@ void TeamService::_record_team_task_finished(const Subagent *p_sub){
 	host->chat_store.flush();
 }
 
-void TeamService::_restore_team_history(){
+void TeamService::_restore_team_history() {
 	const Array chats = host->chat_store.list_chats();
 	for (int i = 0; i < chats.size(); i++) {
 		if (chats[i].get_type() != Variant::DICTIONARY) {
@@ -727,13 +754,13 @@ void TeamService::_restore_team_history(){
 	}
 }
 
-void TeamService::_poll_subagents(){
+void TeamService::_poll_subagents() {
 	for (const KeyValue<String, Subagent *> &E : host->subagents) {
 		host->_poll_one_subagent(E.value);
 	}
 }
 
-void TeamService::_poll_one_subagent(Subagent *sub){
+void TeamService::_poll_one_subagent(Subagent *sub) {
 	if (sub == nullptr || sub->agent == nullptr) {
 		return;
 	}
@@ -801,7 +828,7 @@ void TeamService::_poll_one_subagent(Subagent *sub){
 	}
 }
 
-Dictionary TeamService::llm_subagent_spawn(const String &p_chat_id, const String &p_session_id, const String &p_task, const Array &p_roles, int p_max_steps, int64_t p_timeout_ms, bool p_team_mode, bool p_write_enabled, const Array &p_write_tools, const Array &p_write_paths, const String &p_display_task){
+Dictionary TeamService::llm_subagent_spawn(const String &p_chat_id, const String &p_session_id, const String &p_task, const Array &p_roles, int p_max_steps, int64_t p_timeout_ms, bool p_team_mode, bool p_write_enabled, const Array &p_write_tools, const Array &p_write_paths, const String &p_display_task) {
 	const String parent_chat = p_chat_id.is_empty() ? host->chat_active_id() : p_chat_id;
 	Subagent *parent_sub = host->_find_subagent(parent_chat);
 	// A child chat id is synthetic and never appears in ChatStore. Resolve the
@@ -1097,7 +1124,7 @@ Dictionary TeamService::llm_subagent_spawn(const String &p_chat_id, const String
 	return out;
 }
 
-Dictionary TeamService::llm_subagent_wait(const String &p_chat_id, const String &p_child_id) const{
+Dictionary TeamService::llm_subagent_wait(const String &p_chat_id, const String &p_child_id) const {
 	const String parent_chat = p_chat_id.is_empty() ? host->chat_active_id() : p_chat_id;
 	Subagent *sub = host->_find_subagent(p_child_id);
 	if (!host->_subagent_owned_by_chat(parent_chat, sub)) {
@@ -1165,7 +1192,7 @@ Dictionary TeamService::llm_subagent_wait(const String &p_chat_id, const String 
 	return out;
 }
 
-Dictionary TeamService::llm_subagent_wait_for(const String &p_chat_id, const String &p_child_id, int p_timeout_ms){
+Dictionary TeamService::llm_subagent_wait_for(const String &p_chat_id, const String &p_child_id, int p_timeout_ms) {
 	const String parent_chat = p_chat_id.is_empty() ? host->chat_active_id() : p_chat_id;
 	Subagent *first = host->_find_subagent(p_child_id);
 	if (!host->_subagent_owned_by_chat(parent_chat, first) || first == nullptr) {
@@ -1206,7 +1233,7 @@ Dictionary TeamService::llm_subagent_wait_for(const String &p_chat_id, const Str
 	}
 }
 
-Dictionary TeamService::llm_subagent_cancel(const String &p_chat_id, const String &p_child_id, const String &p_reason){
+Dictionary TeamService::llm_subagent_cancel(const String &p_chat_id, const String &p_child_id, const String &p_reason) {
 	const String parent_chat = p_chat_id.is_empty() ? host->chat_active_id() : p_chat_id;
 	Subagent *sub = host->_find_subagent(p_child_id);
 	if (!host->_subagent_owned_by_chat(parent_chat, sub)) {
@@ -1226,7 +1253,7 @@ Dictionary TeamService::llm_subagent_cancel(const String &p_chat_id, const Strin
 	return out;
 }
 
-Dictionary TeamService::llm_subagent_pause(const String &p_chat_id, const String &p_child_id){
+Dictionary TeamService::llm_subagent_pause(const String &p_chat_id, const String &p_child_id) {
 	const String parent_chat = p_chat_id.is_empty() ? host->chat_active_id() : p_chat_id;
 	Subagent *sub = host->_find_subagent(p_child_id);
 	if (!host->_subagent_owned_by_chat(parent_chat, sub)) {
@@ -1257,7 +1284,7 @@ Dictionary TeamService::llm_subagent_pause(const String &p_chat_id, const String
 	return out;
 }
 
-Dictionary TeamService::llm_subagent_resume(const String &p_chat_id, const String &p_child_id){
+Dictionary TeamService::llm_subagent_resume(const String &p_chat_id, const String &p_child_id) {
 	const String parent_chat = p_chat_id.is_empty() ? host->chat_active_id() : p_chat_id;
 	Subagent *sub = host->_find_subagent(p_child_id);
 	if (!host->_subagent_owned_by_chat(parent_chat, sub)) {
@@ -1287,7 +1314,7 @@ Dictionary TeamService::llm_subagent_resume(const String &p_chat_id, const Strin
 	return out;
 }
 
-Array TeamService::llm_subagents(const String &p_chat_id) const{
+Array TeamService::llm_subagents(const String &p_chat_id) const {
 	const String parent_chat = p_chat_id.is_empty() ? host->chat_active_id() : p_chat_id;
 	Array out;
 	for (const KeyValue<String, Subagent *> &E : host->subagents) {
@@ -1353,17 +1380,17 @@ Array TeamService::llm_subagents(const String &p_chat_id) const{
 	return out;
 }
 
-Array TeamService::subagent_write_tools(const String &p_child_id) const{
+Array TeamService::subagent_write_tools(const String &p_child_id) const {
 	Subagent *sub = host->_find_subagent(p_child_id);
 	return sub == nullptr ? Array() : sub->write_tools.duplicate();
 }
 
-Array TeamService::subagent_write_paths(const String &p_child_id) const{
+Array TeamService::subagent_write_paths(const String &p_child_id) const {
 	Subagent *sub = host->_find_subagent(p_child_id);
 	return sub == nullptr ? Array() : sub->write_paths.duplicate();
 }
 
-Dictionary TeamService::llm_team_roster(const String &p_chat_id) const{
+Dictionary TeamService::llm_team_roster(const String &p_chat_id) const {
 	const String parent_chat = p_chat_id.is_empty() ? host->chat_active_id() : p_chat_id;
 	if (!host->team_policy.is_loaded()) {
 		Dictionary data;
@@ -1504,11 +1531,11 @@ Dictionary TeamService::llm_team_roster(const String &p_chat_id) const{
 	return out;
 }
 
-Dictionary TeamService::llm_team_status(const String &p_chat_id) const{
+Dictionary TeamService::llm_team_status(const String &p_chat_id) const {
 	return host->llm_team_roster(p_chat_id);
 }
 
-Dictionary TeamService::llm_team_approve(const String &p_chat_id, const String &p_child_id, bool p_approve, const String &p_reason, const String &p_actor){
+Dictionary TeamService::llm_team_approve(const String &p_chat_id, const String &p_child_id, bool p_approve, const String &p_reason, const String &p_actor) {
 	const String parent_chat = p_chat_id.is_empty() ? host->chat_active_id() : p_chat_id;
 	Subagent *sub = host->_find_subagent(p_child_id);
 	if (!host->_subagent_owned_by_chat(parent_chat, sub)) {
@@ -1559,7 +1586,7 @@ Dictionary TeamService::llm_team_approve(const String &p_chat_id, const String &
 	return out;
 }
 
-Dictionary TeamService::llm_team_report(const String &p_chat_id) const{
+Dictionary TeamService::llm_team_report(const String &p_chat_id) const {
 	const Dictionary roster = host->llm_team_roster(p_chat_id);
 	if (!bool(roster.get("ok", false))) {
 		return roster;
@@ -1741,7 +1768,7 @@ Dictionary TeamService::llm_team_report(const String &p_chat_id) const{
 	return out;
 }
 
-Dictionary TeamService::llm_team_enqueue(const String &p_chat_id, const String &p_session_id, const Array &p_tasks, int p_max_steps, int64_t p_timeout_ms){
+Dictionary TeamService::llm_team_enqueue(const String &p_chat_id, const String &p_session_id, const Array &p_tasks, int p_max_steps, int64_t p_timeout_ms) {
 	const String parent_chat = p_chat_id.is_empty() ? host->chat_active_id() : p_chat_id;
 	const bool full_access = host->is_full_access();
 	const Dictionary roster = host->llm_team_roster(parent_chat);
@@ -1883,7 +1910,7 @@ Dictionary TeamService::llm_team_enqueue(const String &p_chat_id, const String &
 	return out;
 }
 
-Dictionary TeamService::llm_team_auto_resume(const String &p_chat_id, bool p_enabled){
+Dictionary TeamService::llm_team_auto_resume(const String &p_chat_id, bool p_enabled) {
 	const String parent_chat = p_chat_id.is_empty() ? host->chat_active_id() : p_chat_id;
 	if (parent_chat.is_empty() || !host->_chat_exists(parent_chat)) {
 		return ToolResult::failure(err::NOT_FOUND, "team chat was not found").to_dictionary();
@@ -1912,7 +1939,7 @@ Dictionary TeamService::llm_team_auto_resume(const String &p_chat_id, bool p_ena
 	return out;
 }
 
-Dictionary TeamService::llm_team_spawn(const String &p_chat_id, const String &p_session_id, const Array &p_tasks, int p_max_steps, int64_t p_timeout_ms){
+Dictionary TeamService::llm_team_spawn(const String &p_chat_id, const String &p_session_id, const Array &p_tasks, int p_max_steps, int64_t p_timeout_ms) {
 	const String parent_chat = p_chat_id.is_empty() ? host->chat_active_id() : p_chat_id;
 	const bool full_access = host->is_full_access();
 	const Dictionary roster = host->llm_team_roster(parent_chat);
@@ -2052,7 +2079,7 @@ Dictionary TeamService::llm_team_spawn(const String &p_chat_id, const String &p_
 	return out;
 }
 
-Dictionary TeamService::llm_team_cancel(const String &p_chat_id, const String &p_child_id, const String &p_task_id){
+Dictionary TeamService::llm_team_cancel(const String &p_chat_id, const String &p_child_id, const String &p_task_id) {
 	const String parent_chat = p_chat_id.is_empty() ? host->chat_active_id() : p_chat_id;
 	Array cancelled;
 	Array cancelled_tasks;
@@ -2103,7 +2130,7 @@ Dictionary TeamService::llm_team_cancel(const String &p_chat_id, const String &p
 	return out;
 }
 
-Dictionary TeamService::llm_team_queue_move(const String &p_chat_id, const String &p_task_id, int p_delta){
+Dictionary TeamService::llm_team_queue_move(const String &p_chat_id, const String &p_task_id, int p_delta) {
 	const String parent_chat = p_chat_id.is_empty() ? host->chat_active_id() : p_chat_id;
 	if (p_task_id.is_empty() || p_delta == 0) {
 		Dictionary data;
@@ -2167,7 +2194,7 @@ Dictionary TeamService::llm_team_queue_move(const String &p_chat_id, const Strin
 	return out;
 }
 
-Dictionary TeamService::llm_set_role(const String &p_chat_id, const String &p_role){
+Dictionary TeamService::llm_set_role(const String &p_chat_id, const String &p_role) {
 	Array roles;
 	if (!p_role.strip_edges().is_empty()) {
 		roles.push_back(p_role.strip_edges());
@@ -2175,7 +2202,7 @@ Dictionary TeamService::llm_set_role(const String &p_chat_id, const String &p_ro
 	return host->llm_set_roles(p_chat_id, roles);
 }
 
-Dictionary TeamService::llm_set_roles(const String &p_chat_id, const Array &p_roles){
+Dictionary TeamService::llm_set_roles(const String &p_chat_id, const Array &p_roles) {
 	if (!host->team_policy.is_loaded()) {
 		Dictionary data;
 		data["fix"] = "create .agent/team_policy.json at the project root";

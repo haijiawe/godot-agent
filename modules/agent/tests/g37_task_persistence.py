@@ -4,6 +4,7 @@ A plan is written to user://agent_tasks.json; after a full engine restart the
 same task id is still readable, the counter does not reuse ids, and a fresh
 session still has no implicit current task.
 """
+
 from __future__ import annotations
 
 import argparse
@@ -73,7 +74,9 @@ try:
         check("restored steps survive", [step.get("id") for step in restored.get("steps", [])] == ["s1"], str(restored))
 
         implicit = engine.call("tools/call", {"name": "task.status", "arguments": {}})
-        check("new session has no implicit current task", bool(implicit.get("result", {}).get("isError")), str(implicit))
+        check(
+            "new session has no implicit current task", bool(implicit.get("result", {}).get("isError")), str(implicit)
+        )
 
         second = engine.tool(
             "task.plan",

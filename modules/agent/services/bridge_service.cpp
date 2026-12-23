@@ -1,11 +1,58 @@
+/**************************************************************************/
+/*  bridge_service.cpp                                                    */
+/**************************************************************************/
+/*                         This file is part of:                          */
+/*                             GODOT ENGINE                               */
+/*                        https://godotengine.org                         */
+/**************************************************************************/
+/* Copyright (c) 2014-present Godot Engine contributors (see AUTHORS.md). */
+/* Copyright (c) 2007-2014 Juan Linietsky, Ariel Manzur.                  */
+/*                                                                        */
+/* Permission is hereby granted, free of charge, to any person obtaining  */
+/* a copy of this software and associated documentation files (the        */
+/* "Software"), to deal in the Software without restriction, including    */
+/* without limitation the rights to use, copy, modify, merge, publish,    */
+/* distribute, sublicense, and/or sell copies of the Software, and to     */
+/* permit persons to whom the Software is furnished to do so, subject to  */
+/* the following conditions:                                              */
+/*                                                                        */
+/* The above copyright notice and this permission notice shall be         */
+/* included in all copies or substantial portions of the Software.        */
+/*                                                                        */
+/* THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND,        */
+/* EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF     */
+/* MERCHANTABILITY, FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. */
+/* IN NO EVENT SHALL THE AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY   */
+/* CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER IN AN ACTION OF CONTRACT,   */
+/* TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION WITH THE      */
+/* SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.                 */
+/**************************************************************************/
+
 #include "services/bridge_service.h"
-#include "agent_host.h"
 
 #include "agent_host.h"
-#include "services/host_internal.h"
+#include "exec/exec_tools.h"
+#include "external/external_server.h"
+#include "llm/llm_providers.h"
 #include "llm/message_content_util.h"
-
-#include <cstring>
+#include "logs/log_tail.h"
+#include "plugins/plugin_tools.h"
+#include "project/acceptance.h"
+#include "register_tools.h"
+#include "runtime/runtime_manager.h"
+#include "sandbox/sandbox.h"
+#include "schedule/schedule_rule.h"
+#include "schedule/schedule_store.h"
+#include "services/host_internal.h"
+#include "skill/bundled_skills.h"
+#include "skill/skill_bundled.h"
+#include "skill/skill_tools.h"
+#include "visual/editor_presentation.h"
+#include "visual/execution_presentation.h"
+#include "visual/preview_service.h"
+#include "workspace/editor_file_sync.h"
+#include "workspace/text.h"
+#include "workspace/workspace_util.h"
 
 #include "core/agent_metrics.h"
 #include "core/agent_prompt.h"
@@ -13,6 +60,7 @@
 #include "core/config/project_settings.h"
 #include "core/core_bind.h"
 #include "core/error/error_macros.h"
+#include "core/errors.h"
 #include "core/io/dir_access.h"
 #include "core/io/file_access.h"
 #include "core/io/image.h"
@@ -24,51 +72,32 @@
 #include "core/os/os.h"
 #include "core/os/time.h"
 #include "core/variant/array.h"
-#include "core/errors.h"
-#include "exec/exec_tools.h"
-#include "external/external_server.h"
-#include "logs/log_tail.h"
-#include "llm/llm_providers.h"
-#include "project/acceptance.h"
-#include "plugins/plugin_tools.h"
-#include "register_tools.h"
-#include "runtime/runtime_manager.h"
-#include "scene/scene_query.h"
-#include "visual/editor_presentation.h"
-#include "visual/execution_presentation.h"
-#include "visual/preview_service.h"
 #include "scene/main/node.h"
 #include "scene/main/scene_tree.h"
+#include "scene/scene_query.h"
 #include "servers/display/display_server.h"
-#include "workspace/text.h"
-#include "workspace/editor_file_sync.h"
-#include "workspace/workspace_util.h"
-#include "sandbox/sandbox.h"
-#include "schedule/schedule_rule.h"
-#include "schedule/schedule_store.h"
-#include "skill/bundled_skills.h"
-#include "skill/skill_bundled.h"
-#include "skill/skill_tools.h"
+
+#include <cstring>
 
 #ifdef TOOLS_ENABLED
+#include "ui/dock/agent_dock.h"
+
 #include "editor/docks/editor_dock_manager.h"
 #include "editor/editor_data.h"
 #include "editor/editor_interface.h"
 #include "editor/editor_node.h"
+#include "editor/editor_undo_redo_manager.h"
 #include "editor/file_system/editor_file_system.h"
 #include "editor/scene/editor_scene_tabs.h"
 #include "editor/script/script_editor_plugin.h"
 #include "editor/settings/editor_settings.h"
-#include "editor/editor_undo_redo_manager.h"
-#include "ui/dock/agent_dock.h"
 #endif
-
 
 namespace agent {
 
 #include "services/host_helpers.inc"
 
-bool BridgeService::register_game_command(const StringName &p_name, const Dictionary &p_schema, const Callable &p_handler){
+bool BridgeService::register_game_command(const StringName &p_name, const Dictionary &p_schema, const Callable &p_handler) {
 	if (p_name == StringName() || !p_handler.is_valid()) {
 		return false;
 	}
@@ -79,11 +108,11 @@ bool BridgeService::register_game_command(const StringName &p_name, const Dictio
 	return true;
 }
 
-bool BridgeService::unregister_game_command(const StringName &p_name){
+bool BridgeService::unregister_game_command(const StringName &p_name) {
 	return host->game_commands.erase(p_name);
 }
 
-Array BridgeService::list_game_commands() const{
+Array BridgeService::list_game_commands() const {
 	Array names;
 	for (const KeyValue<StringName, AgentHost::GameCommand> &E : host->game_commands) {
 		names.push_back(String(E.key));
@@ -92,22 +121,22 @@ Array BridgeService::list_game_commands() const{
 	return names;
 }
 
-Dictionary BridgeService::acceptance_report() const{
+Dictionary BridgeService::acceptance_report() const {
 	const String root = host->project_root.is_empty()
 			? ProjectSettings::get_singleton()->globalize_path("res://")
 			: host->project_root;
 	return acceptance_check(root);
 }
 
-void BridgeService::record_playtest(const Dictionary &p_record){
+void BridgeService::record_playtest(const Dictionary &p_record) {
 	host->playtest_record = p_record.duplicate(true);
 }
 
-Dictionary BridgeService::last_playtest() const{
+Dictionary BridgeService::last_playtest() const {
 	return host->playtest_record.duplicate(true);
 }
 
-Dictionary BridgeService::acceptance_report_for_chat(const String &p_chat_id) const{
+Dictionary BridgeService::acceptance_report_for_chat(const String &p_chat_id) const {
 	Dictionary report = host->acceptance_report();
 	if (!host->team_policy.is_loaded() || p_chat_id.is_empty()) {
 		return report;
@@ -177,7 +206,7 @@ Dictionary BridgeService::acceptance_report_for_chat(const String &p_chat_id) co
 	return report;
 }
 
-Array BridgeService::describe_game_commands(const String &p_name) const{
+Array BridgeService::describe_game_commands(const String &p_name) const {
 	Array out;
 	for (const KeyValue<StringName, AgentHost::GameCommand> &E : host->game_commands) {
 		if (!p_name.is_empty() && String(E.key) != p_name) {
@@ -191,7 +220,7 @@ Array BridgeService::describe_game_commands(const String &p_name) const{
 	return out;
 }
 
-Dictionary BridgeService::call_game_command(const StringName &p_name, const Dictionary &p_args, String &r_code, String &r_message, Array &r_available){
+Dictionary BridgeService::call_game_command(const StringName &p_name, const Dictionary &p_args, String &r_code, String &r_message, Array &r_available) {
 	r_code = "ok";
 	r_message = String();
 	r_available = host->list_game_commands();
@@ -257,7 +286,7 @@ Dictionary BridgeService::call_game_command(const StringName &p_name, const Dict
 	return data;
 }
 
-Dictionary BridgeService::export_execution_evidence(const String &p_chat_id){
+Dictionary BridgeService::export_execution_evidence(const String &p_chat_id) {
 	const String chat = p_chat_id.is_empty() ? host->chat_store.active_id() : p_chat_id;
 	// The method is only bound for the editor UI, but keep it from being used
 	// as a path-traversal primitive if a script ever passes a crafted chat id.
@@ -288,7 +317,7 @@ Dictionary BridgeService::export_execution_evidence(const String &p_chat_id){
 	Array files;
 	Dictionary previews;
 	auto copy_preview = [&](const Dictionary &p_frame, const String &p_name, const String &p_parent,
-							   const String &p_relative) -> bool {
+								const String &p_relative) -> bool {
 		const String src = String(p_frame.get("path", ""));
 		if (src.is_empty() || String(p_frame.get("status", "")) != "ok") {
 			return false;
@@ -387,21 +416,21 @@ Dictionary BridgeService::export_execution_evidence(const String &p_chat_id){
 	return out;
 }
 
-String BridgeService::get_tools_json() const{
+String BridgeService::get_tools_json() const {
 	if (host->cached_tools_json.is_empty()) {
 		host->cached_tools_json = JSON::stringify(host->list_tools());
 	}
 	return host->cached_tools_json;
 }
 
-Dictionary BridgeService::mcp_status() const{
+Dictionary BridgeService::mcp_status() const {
 	Dictionary out;
 	out["loaded"] = host->mcp_loaded;
 	out["servers"] = host->mcp_manager.status();
 	return out;
 }
 
-Dictionary BridgeService::mcp_reload(){
+Dictionary BridgeService::mcp_reload() {
 	const Dictionary report = host->mcp_manager.load(host->project_root, &host->registry);
 	host->mcp_loaded = true;
 	host->_invalidate_tool_cache();
@@ -410,7 +439,7 @@ Dictionary BridgeService::mcp_reload(){
 	return report;
 }
 
-Dictionary BridgeService::mcp_config_text() const{
+Dictionary BridgeService::mcp_config_text() const {
 	String path = host->project_root.is_empty() ? String() : host->project_root.path_join(".agent").path_join("mcp.json");
 	bool exists = false;
 	if (!path.is_empty() && FileAccess::exists(path)) {
@@ -442,7 +471,7 @@ Dictionary BridgeService::mcp_config_text() const{
 	return out;
 }
 
-Dictionary BridgeService::mcp_save_config(const String &p_text){
+Dictionary BridgeService::mcp_save_config(const String &p_text) {
 	Dictionary out;
 	const String validation = _mcp_config_validation(p_text);
 	if (!validation.is_empty()) {

@@ -94,8 +94,11 @@ def main() -> int:
                     "replace-in-place keeps the original file entry",
                 )
             else:
-                check("creation_time_preserved", True,
-                      "POSIX rename replaces the inode atomically; visibility checked above")
+                check(
+                    "creation_time_preserved",
+                    True,
+                    "POSIX rename replaces the inode atomically; visibility checked above",
+                )
 
             leftover = sorted(p.name for p in project.rglob("*.agent-tmp-*"))
             check("no_temp_leftovers", not leftover, f"{leftover[:3]}")

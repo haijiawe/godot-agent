@@ -4,6 +4,7 @@ Headless covers contracts, animation, audio, batch scenes, task archives,
 event persistence, logs, render settings and the relaunch planner. Material
 preview and 3D pointer gestures are repeated with --headful.
 """
+
 from __future__ import annotations
 
 import argparse
@@ -114,7 +115,11 @@ try:
         logs = engine.tool("logs.query", {"source": "file", "scan": True, "lines": 20})["data"]
         check("logs.query source=file returns a files array", isinstance(logs.get("files"), list), str(logs)[:300])
         check("logs.query source=file reports tail bytes", logs.get("tail_bytes", 0) > 0, str(logs)[:300])
-        check("logs.query source=file keeps the primary path", str(logs.get("path", "")).endswith("godot.log"), logs.get("path"))
+        check(
+            "logs.query source=file keeps the primary path",
+            str(logs.get("path", "")).endswith("godot.log"),
+            logs.get("path"),
+        )
         single = engine.tool("logs.query", {"source": "file", "paths": ["user://logs/godot.log"], "lines": 5})["data"]
         check("logs.query source=file accepts explicit paths", single.get("source") == "file", str(single)[:300])
 
@@ -124,7 +129,9 @@ try:
         dry = engine.tool("engine.render", {"action": "set", "use_debanding": True}, dry_run=True)["data"]
         check("engine.render dry-run does not apply", dry.get("applied") is False, str(dry)[:300])
         render1 = engine.tool("engine.render", {"action": "set", "use_debanding": True})["data"]
-        check("engine.render applies live", render1.get("settings", {}).get("use_debanding") is True, str(render1)[:300])
+        check(
+            "engine.render applies live", render1.get("settings", {}).get("use_debanding") is True, str(render1)[:300]
+        )
         engine.tool("engine.render", {"action": "set", "use_debanding": False})
 
         # 13. process startup settings can only be applied to a new process.
@@ -134,13 +141,21 @@ try:
             dry_run=True,
         )["data"]
         check("engine.relaunch previews a new process", bool(relaunch.get("would_launch")), str(relaunch)[:300])
-        check("engine.relaunch explains immutable startup args", "immutable" in str(relaunch.get("startup_settings_note", "")), str(relaunch)[:300])
+        check(
+            "engine.relaunch explains immutable startup args",
+            "immutable" in str(relaunch.get("startup_settings_note", "")),
+            str(relaunch)[:300],
+        )
         spawned = engine.tool(
             "engine.relaunch",
             {"args": ["--version"], "quit_current": False, "open_console": False},
             confirm=True,
         )["data"]
-        check("engine.relaunch actually spawns", spawned.get("launched") is True and int(spawned.get("pid", 0)) > 0, str(spawned)[:300])
+        check(
+            "engine.relaunch actually spawns",
+            spawned.get("launched") is True and int(spawned.get("pid", 0)) > 0,
+            str(spawned)[:300],
+        )
         time.sleep(1.0)
         still_alive = engine.tool("engine.render", {"action": "get"})["data"]
         check("engine.relaunch leaves the current process running", "settings" in still_alive, str(still_alive)[:300])
@@ -211,8 +226,14 @@ try:
         after_sha = hashlib.sha256(first_path.read_bytes()).hexdigest()
         check("scene.mutate atomic failure is reported", rolled.get("committed") is False, str(rolled)[:500])
         check("scene.mutate atomic failure rolls back", rolled.get("rolled_back") is True, str(rolled)[:500])
-        check("scene.mutate rollback reports one saved file", rolled.get("saved_before_rollback") == 1, str(rolled)[:500])
-        check("scene.mutate rollback restores first scene", before_sha == after_sha, f"{before_sha[:12]} != {after_sha[:12]}")
+        check(
+            "scene.mutate rollback reports one saved file", rolled.get("saved_before_rollback") == 1, str(rolled)[:500]
+        )
+        check(
+            "scene.mutate rollback restores first scene",
+            before_sha == after_sha,
+            f"{before_sha[:12]} != {after_sha[:12]}",
+        )
         reopened = engine.tool("scene.open", {"path": "res://batch_a.tscn"})["data"]
         check("batch output still opens", reopened.get("path") == "res://batch_a.tscn", str(reopened)[:300])
 
@@ -246,7 +267,11 @@ try:
                 "xfade_ms": 150,
             },
         )["data"]
-        check("grouped machine accepts a transition", grouped_transition.get("added") is True, str(grouped_transition)[:300])
+        check(
+            "grouped machine accepts a transition",
+            grouped_transition.get("added") is True,
+            str(grouped_transition)[:300],
+        )
         check(
             "grouped transition is visible",
             int(grouped_transition.get("state_machine", {}).get("transition_count", 0)) >= 3,
@@ -281,13 +306,25 @@ try:
         audio = engine.tool("audio.query", {"include_parameters": True})["data"]
         bus = next((item for item in audio.get("buses", []) if item.get("name") == "G64DSP"), {})
         effects = bus.get("effects", [])
-        check("DSP effect is in the bus chain", any("AudioEffectAgentDSP" in str(item) for item in effects), str(bus)[:500])
-        check("per-send gain is stored", bus.get("send_gain_db") == -6.0 and bus.get("has_send_gain") is True, str(bus)[:500])
+        check(
+            "DSP effect is in the bus chain",
+            any("AudioEffectAgentDSP" in str(item) for item in effects),
+            str(bus)[:500],
+        )
+        check(
+            "per-send gain is stored",
+            bus.get("send_gain_db") == -6.0 and bus.get("has_send_gain") is True,
+            str(bus)[:500],
+        )
         engine.tool("audio.mutate", {"operations": [{"op": "bus.set", "bus": "G64DSP", "send_gain_db": -12.0}]})
         audio2 = engine.tool("audio.query", {})["data"]
         bus2 = next((item for item in audio2.get("buses", []) if item.get("name") == "G64DSP"), {})
         send_effects = [item for item in bus2.get("effects", []) if "AudioEffectAgentSendGain" in str(item)]
-        check("per-send gain updates in place", bus2.get("send_gain_db") == -12.0 and len(send_effects) == 1, str(bus2)[:500])
+        check(
+            "per-send gain updates in place",
+            bus2.get("send_gain_db") == -12.0 and len(send_effects) == 1,
+            str(bus2)[:500],
+        )
 
         # 6. Material offscreen preview (headful only: headless has no render output).
         engine.tool("scene.open", {"path": "res://g61_3d.tscn"})
@@ -307,7 +344,11 @@ try:
             check("material preview returns PNG bytes", bool(preview.get("preview")), str(preview)[:400])
             check("material preview reports base64", preview.get("preview_encoding") == "base64", str(preview)[:400])
         else:
-            check("material preview reports pending or bytes", bool(preview.get("preview")) or preview.get("preview_pending") is True, str(preview)[:400])
+            check(
+                "material preview reports pending or bytes",
+                bool(preview.get("preview")) or preview.get("preview_pending") is True,
+                str(preview)[:400],
+            )
 
         # 7. Free 3D pointer drag.
         engine.tool("editor.selection", {"paths": ["/root/Main/A"]})
@@ -316,7 +357,9 @@ try:
             {"action": "drag", "space": "3d", "x": 0.5, "y": 0.5, "x2": 0.6, "y2": 0.55},
         )["data"]
         check("3D drag gesture is delivered", drag.get("dragged") is True, str(drag)[:400])
-        check("3D drag reports selection before", "/root/Main/A" in (drag.get("selected_before") or []), str(drag)[:400])
+        check(
+            "3D drag reports selection before", "/root/Main/A" in (drag.get("selected_before") or []), str(drag)[:400]
+        )
 
         # 12. Task archive compression, encryption and restore.
         engine.tool("task.plan", {"title": "G64 archive A", "steps": [{"intent": "first"}]})
@@ -331,7 +374,11 @@ try:
             },
         )["data"]
         check("task archive reports compression", compressed.get("archive_compressed") is True, str(compressed)[:400])
-        check("task archive reports cross-process lock", compressed.get("cross_process_lock") is True, str(compressed)[:400])
+        check(
+            "task archive reports cross-process lock",
+            compressed.get("cross_process_lock") is True,
+            str(compressed)[:400],
+        )
         restored_c = engine.tool(
             "task.cleanup",
             {"restore_path": "user://agent/g64_compressed.json"},
@@ -352,7 +399,11 @@ try:
             "task.cleanup",
             {"restore_path": "user://agent/g64_encrypted.json", "restore_password": "wrong-password"},
         )
-        check("wrong archive password is rejected", wrong.get("ok") is False and wrong.get("code") == "invalid_archive", str(wrong)[:400])
+        check(
+            "wrong archive password is rejected",
+            wrong.get("ok") is False and wrong.get("code") == "invalid_archive",
+            str(wrong)[:400],
+        )
         restored_e = engine.tool(
             "task.cleanup",
             {"restore_path": "user://agent/g64_encrypted.json", "restore_password": "g64-secret-123"},
@@ -390,7 +441,11 @@ try:
         )["result"]
         events = subscribed.get("events", [])
         check("event backlog survives memory eviction", bool(events), str(subscribed)[:400])
-        check("task progress events are persisted", any(str(item.get("type", "")).startswith("task.") for item in events), str(events)[:500])
+        check(
+            "task progress events are persisted",
+            any(str(item.get("type", "")).startswith("task.") for item in events),
+            str(events)[:500],
+        )
 finally:
     shutil.rmtree(root, ignore_errors=True)
 

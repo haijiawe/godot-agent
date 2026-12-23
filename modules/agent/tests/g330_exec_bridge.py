@@ -58,7 +58,7 @@ class Probe:
         self.stream = None
         self.next_id = 1
 
-    def __enter__(self) -> "Probe":
+    def __enter__(self) -> Probe:
         self.sock = socket.create_connection(("127.0.0.1", self.port), timeout=PROBE_TIMEOUT_SEC)
         self.sock.settimeout(PROBE_TIMEOUT_SEC)
         self.stream = self.sock.makefile("rwb")
@@ -203,7 +203,11 @@ def run(exe: Path, keep: bool, timeout: float) -> None:
 
         result = exec_reply.get("result", {}) if isinstance(exec_reply, dict) else {}
         first_payload = result.get("structuredContent", {}) if isinstance(result, dict) else {}
-        payload = exec_reply.get("last", first_payload) if isinstance(exec_reply.get("last", first_payload), dict) else first_payload
+        payload = (
+            exec_reply.get("last", first_payload)
+            if isinstance(exec_reply.get("last", first_payload), dict)
+            else first_payload
+        )
         with LOCK:
             samples = list(REQUESTS)
         oks = [item for item in samples if item[0] == "ok"]
@@ -239,8 +243,10 @@ def run(exe: Path, keep: bool, timeout: float) -> None:
         if failures:
             problems.append(f"{len(failures)} state samples got no answer: {failures[:3]}")
         if slow:
-            problems.append(f"{len(slow)} state samples took longer than {MAX_LATENCY_MS}ms: "
-                            f"{[(round(item[1])) for item in slow][:5]}")
+            problems.append(
+                f"{len(slow)} state samples took longer than {MAX_LATENCY_MS}ms: "
+                f"{[(round(item[1])) for item in slow][:5]}"
+            )
         if problems:
             raise RuntimeError("; ".join(problems))
         print("G330_RESULT=PASS")

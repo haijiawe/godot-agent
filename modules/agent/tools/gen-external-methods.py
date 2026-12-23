@@ -94,7 +94,12 @@ def _extract() -> dict:
     for match in re.finditer(r"bool ExternalServer::(_try_fast_\w+)\(", source):
         body = _function_body(source, match.group(0))
         fast.update(re.findall(r'get\("method",\s*""\)\)\s*!=\s*"([^"]+)"', body))
-    fast_tools = set(re.findall(r'get\("name",\s*""\)\)\s*!=\s*"([^"]+)"', _function_body(source, "bool ExternalServer::_try_fast_workspace_read(")))
+    fast_tools = set(
+        re.findall(
+            r'get\("name",\s*""\)\)\s*!=\s*"([^"]+)"',
+            _function_body(source, "bool ExternalServer::_try_fast_workspace_read("),
+        )
+    )
 
     readonly_body = _function_body(source, "static bool _readonly_request(")
     readonly = set(re.findall(r'method\s*==\s*"([^"]+)"', readonly_body))
@@ -106,8 +111,7 @@ def _extract() -> dict:
     extra_desc = sorted(set(DESCRIPTIONS) - (public | internal))
     if missing_desc or extra_desc:
         raise SystemExit(
-            "external methods changed: add/remove DESCRIPTIONS entries. "
-            f"undocumented={missing_desc} stale={extra_desc}"
+            f"external methods changed: add/remove DESCRIPTIONS entries. undocumented={missing_desc} stale={extra_desc}"
         )
     return {
         "protocol_version": protocol_version,
@@ -178,10 +182,16 @@ def main() -> int:
     rendered = render()
     if "--check" in sys.argv:
         if not TARGET.exists():
-            print(f"external methods: FAIL {TARGET.relative_to(ROOT)} is missing; run python tools/gen-external-methods.py", file=sys.stderr)
+            print(
+                f"external methods: FAIL {TARGET.relative_to(ROOT)} is missing; run python tools/gen-external-methods.py",
+                file=sys.stderr,
+            )
             return 1
         if TARGET.read_text(encoding="utf-8") != rendered:
-            print("external methods: FAIL docs/reference/external-methods.md is stale; run python tools/gen-external-methods.py", file=sys.stderr)
+            print(
+                "external methods: FAIL docs/reference/external-methods.md is stale; run python tools/gen-external-methods.py",
+                file=sys.stderr,
+            )
             return 1
         print("external methods: OK (docs/reference/external-methods.md matches external_server)")
         return 0

@@ -1,8 +1,40 @@
+/**************************************************************************/
+/*  ui_detail.h                                                           */
+/**************************************************************************/
+/*                         This file is part of:                          */
+/*                             GODOT ENGINE                               */
+/*                        https://godotengine.org                         */
+/**************************************************************************/
+/* Copyright (c) 2014-present Godot Engine contributors (see AUTHORS.md). */
+/* Copyright (c) 2007-2014 Juan Linietsky, Ariel Manzur.                  */
+/*                                                                        */
+/* Permission is hereby granted, free of charge, to any person obtaining  */
+/* a copy of this software and associated documentation files (the        */
+/* "Software"), to deal in the Software without restriction, including    */
+/* without limitation the rights to use, copy, modify, merge, publish,    */
+/* distribute, sublicense, and/or sell copies of the Software, and to     */
+/* permit persons to whom the Software is furnished to do so, subject to  */
+/* the following conditions:                                              */
+/*                                                                        */
+/* The above copyright notice and this permission notice shall be         */
+/* included in all copies or substantial portions of the Software.        */
+/*                                                                        */
+/* THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND,        */
+/* EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF     */
+/* MERCHANTABILITY, FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. */
+/* IN NO EVENT SHALL THE AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY   */
+/* CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER IN AN ACTION OF CONTRACT,   */
+/* TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION WITH THE      */
+/* SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.                 */
+/**************************************************************************/
+
 #pragma once
 
 // Shared UI detail helpers extracted from ui/agent_dock.cpp.
 // Constants are design tokens (start of ui_tokens.h migration); functions are
 // formatting / factory helpers consumed by the dock and its panes.
+
+#include "ui/shared/ui_names.h"
 
 #include "core/object/object.h"
 #include "core/object/ref_counted.h"
@@ -11,7 +43,6 @@
 #include "core/variant/array.h"
 #include "core/variant/dictionary.h"
 #include "core/variant/variant.h"
-#include "ui/shared/ui_names.h"
 
 class Button;
 class ColorRect;
@@ -224,7 +255,7 @@ Color _agent_user_surface();
 
 // Shared, cached StyleBoxFlat (S3-D2 ui_theme cache). The returned box is
 // immutable: callers must never mutate it, since the same instance is handed to
-// every node asking for the same colours + geometry under the same atmosphere.
+// every node asking for the same colors + geometry under the same atmosphere.
 // The cache key folds the resolved palette and geometry, so a theme switch
 // misses stale entries automatically; _ui_theme_cache_clear() drops them eagerly.
 Ref<StyleBoxFlat> _agent_stylebox(const Color &p_bg, const Color &p_border, int p_radius = 8,

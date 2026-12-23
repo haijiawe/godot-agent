@@ -51,9 +51,7 @@ ROOT_FILES = {
 }
 
 DOC_NAME_RE = re.compile(r"^(\d{2,3})-[a-z0-9-]+\.md$")
-TEST_NAME_RE = re.compile(
-    r"^(?:g\d+[a-z]?_[a-z0-9_]+|c6_game|harness|real_model_e2e)\.py$"
-)
+TEST_NAME_RE = re.compile(r"^(?:g\d+[a-z]?_[a-z0-9_]+|c6_game|harness|real_model_e2e)\.py$")
 FIXTURE_NAME_RE = re.compile(r"^(?:g\d+[a-z]?-[a-z0-9-]+|real-model-project)$")
 # Support files under tests/ that are not probes and therefore carry no milestone.
 TESTS_SUPPORT_FILES = {"run_all.py", "timings.json"}
@@ -162,10 +160,7 @@ def _layout_errors() -> list[str]:
             continue
         number = int(match.group(1))
         if number in seen_doc_numbers:
-            errors.append(
-                f"docs: duplicate document number {number:03d}: "
-                f"{seen_doc_numbers[number]} and {entry.name}"
-            )
+            errors.append(f"docs: duplicate document number {number:03d}: {seen_doc_numbers[number]} and {entry.name}")
         seen_doc_numbers[number] = entry.name
         if f"]({entry.name})" not in index_text:
             errors.append(f"docs: {entry.name} is missing from INDEX.md")
@@ -185,9 +180,7 @@ def _layout_errors() -> list[str]:
     if evidence.exists():
         for entry in evidence.iterdir():
             if entry.is_dir() and not EVIDENCE_DIR_RE.match(entry.name):
-                errors.append(
-                    f"docs/evidence: expected gMMM/ or gMMM<letter>/, got {entry.name}/"
-                )
+                errors.append(f"docs/evidence: expected gMMM/ or gMMM<letter>/, got {entry.name}/")
             elif entry.is_file():
                 errors.append(f"docs/evidence: files must live under gMMM/, got {entry.name}")
 
@@ -206,9 +199,7 @@ def _layout_errors() -> list[str]:
             continue
         elif entry.suffix == ".py":
             if not TEST_NAME_RE.match(entry.name):
-                errors.append(
-                    f"tests: expected gMMM_<slug>.py or registered entry, got {entry.name}"
-                )
+                errors.append(f"tests: expected gMMM_<slug>.py or registered entry, got {entry.name}")
         else:
             errors.append(f"tests: unexpected file {entry.name}")
 
@@ -218,9 +209,7 @@ def _layout_errors() -> list[str]:
             if not entry.is_dir():
                 errors.append(f"tests/fixtures: expected directories, got {entry.name}")
             elif not FIXTURE_NAME_RE.match(entry.name):
-                errors.append(
-                    f"tests/fixtures: expected gMMM-<slug>/ or registered fixture, got {entry.name}/"
-                )
+                errors.append(f"tests/fixtures: expected gMMM-<slug>/ or registered fixture, got {entry.name}/")
 
     qa = ROOT / "qa"
     if qa.exists():
@@ -228,9 +217,7 @@ def _layout_errors() -> list[str]:
             if entry.is_dir():
                 errors.append(f"qa: subdirectories are not allowed, got {entry.name}/")
             elif not QA_NAME_RE.match(entry.name):
-                errors.append(
-                    f"qa: expected gMMM-<slug>.json or README.md, got {entry.name}"
-                )
+                errors.append(f"qa: expected gMMM-<slug>.json or README.md, got {entry.name}")
 
     return errors
 
@@ -253,12 +240,20 @@ def _facts_errors() -> list[str]:
     tiers = {"T1": 0, "T2": 0, "T3": 0}
     for tier in re.findall(r'def\.tier = "(T[123])";', register_text):
         tiers[tier] += 1
-    caps = re.findall(r'^name\s*=\s*"([a-z]+\.[a-z]+)"', (ROOT / "specs" / "capabilities.toml").read_text(encoding="utf-8"), re.M)
+    caps = re.findall(
+        r'^name\s*=\s*"([a-z]+\.[a-z]+)"', (ROOT / "specs" / "capabilities.toml").read_text(encoding="utf-8"), re.M
+    )
     tests_py = sorted((ROOT / "tests").glob("*.py"))
     probes = [p for p in tests_py if TEST_NAME_RE.match(p.name) and p.name != "harness.py"]
     expected = {
         "tools": len(_registered_tools()),
-        "core_tools": len(re.findall(r'^\t"([a-z0-9_]+\.[a-z0-9_]+)",$', (ROOT / "llm" / "core_tools.inc").read_text(encoding="utf-8"), re.M)) if (ROOT / "llm" / "core_tools.inc").exists() else 0,
+        "core_tools": len(
+            re.findall(
+                r'^\t"([a-z0-9_]+\.[a-z0-9_]+)",$', (ROOT / "llm" / "core_tools.inc").read_text(encoding="utf-8"), re.M
+            )
+        )
+        if (ROOT / "llm" / "core_tools.inc").exists()
+        else 0,
         "capabilities": len(caps),
         "tiers": tiers,
         "python_files": len(list((ROOT / "tools").glob("*.py"))) + len(tests_py),

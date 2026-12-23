@@ -12,8 +12,9 @@ import argparse
 import json
 import re
 import sys
-import tomllib
 from pathlib import Path
+
+import tomllib
 
 ROOT = Path(__file__).resolve().parents[1]
 SPECS_DIR = ROOT / "specs"
@@ -38,9 +39,22 @@ TYPE_TO_CPP = {
 }
 
 TOOL_KEYS = {
-    "name", "summary", "capability", "requires", "tier", "thread",
-    "undo", "dry_run", "requires_confirmation", "async", "editor_only",
-    "parallel_safe", "header", "impl", "params", "core",
+    "name",
+    "summary",
+    "capability",
+    "requires",
+    "tier",
+    "thread",
+    "undo",
+    "dry_run",
+    "requires_confirmation",
+    "async",
+    "editor_only",
+    "parallel_safe",
+    "header",
+    "impl",
+    "params",
+    "core",
 }
 PARAM_KEYS = {"name", "type", "required", "default", "min", "max", "description", "enum"}
 
@@ -105,9 +119,7 @@ def load_capabilities() -> list[str]:
     if cpp_names != spec_names:
         missing = sorted(cpp_names - spec_names)
         extra = sorted(spec_names - cpp_names)
-        raise SpecError(
-            "capability drift: C++ only=" + repr(missing) + " specs only=" + repr(extra)
-        )
+        raise SpecError("capability drift: C++ only=" + repr(missing) + " specs only=" + repr(extra))
     return names
 
 
@@ -141,9 +153,7 @@ def validate_param(tool_name: str, index: int, param: object) -> dict:
             raise SpecError(f"{where}: default must be an int")
         if ptype == "float" and (not isinstance(default, (int, float)) or isinstance(default, bool)):
             raise SpecError(f"{where}: default must be a number")
-        if ptype == "array_string" and (
-            not isinstance(default, list) or not all(isinstance(v, str) for v in default)
-        ):
+        if ptype == "array_string" and (not isinstance(default, list) or not all(isinstance(v, str) for v in default)):
             raise SpecError(f"{where}: default must be an array of strings")
         if ptype == "array" and not isinstance(default, list):
             raise SpecError(f"{where}: default must be an array")
@@ -301,13 +311,13 @@ def default_expr(ptype: str, value: object) -> str:
 def emit_param(param: dict) -> str:
     ptype = TYPE_TO_CPP[param["type"]]
     required = "true" if param.get("required", False) else "false"
-    expr = f'ParamSpec({cxx_string(param["name"])}, ParamType::{ptype}, {required})'
+    expr = f"ParamSpec({cxx_string(param['name'])}, ParamType::{ptype}, {required})"
     if "default" in param:
-        expr += f'.with_default({default_expr(param["type"], param["default"])})'
+        expr += f".with_default({default_expr(param['type'], param['default'])})"
     if "min" in param:
-        expr += f'.with_range({param["min"]}, {param["max"]})'
+        expr += f".with_range({param['min']}, {param['max']})"
     if param.get("description"):
-        expr += f'.with_description({cxx_string(param["description"])})'
+        expr += f".with_description({cxx_string(param['description'])})"
     if "enum" in param:
         values = ", ".join(cxx_string(v) for v in param["enum"])
         expr += f".with_enum({{ {values} }})"
@@ -431,15 +441,13 @@ def emit_facts(tools: list[dict], capabilities: list[str]) -> str:
         "| --- | ---: |",
     ]
     lines.extend(f"| {label} | {value} |" for label, value in rows)
-    lines.extend(
-        [
-            "",
-            "```json agent-facts",
-            json.dumps(facts, indent=2, sort_keys=True),
-            "```",
-            "",
-        ]
-    )
+    lines.extend([
+        "",
+        "```json agent-facts",
+        json.dumps(facts, indent=2, sort_keys=True),
+        "```",
+        "",
+    ])
     return "\n".join(lines)
 
 

@@ -1,11 +1,58 @@
+/**************************************************************************/
+/*  tool_policy_service.cpp                                               */
+/**************************************************************************/
+/*                         This file is part of:                          */
+/*                             GODOT ENGINE                               */
+/*                        https://godotengine.org                         */
+/**************************************************************************/
+/* Copyright (c) 2014-present Godot Engine contributors (see AUTHORS.md). */
+/* Copyright (c) 2007-2014 Juan Linietsky, Ariel Manzur.                  */
+/*                                                                        */
+/* Permission is hereby granted, free of charge, to any person obtaining  */
+/* a copy of this software and associated documentation files (the        */
+/* "Software"), to deal in the Software without restriction, including    */
+/* without limitation the rights to use, copy, modify, merge, publish,    */
+/* distribute, sublicense, and/or sell copies of the Software, and to     */
+/* permit persons to whom the Software is furnished to do so, subject to  */
+/* the following conditions:                                              */
+/*                                                                        */
+/* The above copyright notice and this permission notice shall be         */
+/* included in all copies or substantial portions of the Software.        */
+/*                                                                        */
+/* THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND,        */
+/* EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF     */
+/* MERCHANTABILITY, FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. */
+/* IN NO EVENT SHALL THE AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY   */
+/* CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER IN AN ACTION OF CONTRACT,   */
+/* TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION WITH THE      */
+/* SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.                 */
+/**************************************************************************/
+
 #include "services/tool_policy_service.h"
-#include "agent_host.h"
 
 #include "agent_host.h"
-#include "services/host_internal.h"
+#include "exec/exec_tools.h"
+#include "external/external_server.h"
+#include "llm/llm_providers.h"
 #include "llm/message_content_util.h"
-
-#include <cstring>
+#include "logs/log_tail.h"
+#include "plugins/plugin_tools.h"
+#include "project/acceptance.h"
+#include "register_tools.h"
+#include "runtime/runtime_manager.h"
+#include "sandbox/sandbox.h"
+#include "schedule/schedule_rule.h"
+#include "schedule/schedule_store.h"
+#include "services/host_internal.h"
+#include "skill/bundled_skills.h"
+#include "skill/skill_bundled.h"
+#include "skill/skill_tools.h"
+#include "visual/editor_presentation.h"
+#include "visual/execution_presentation.h"
+#include "visual/preview_service.h"
+#include "workspace/editor_file_sync.h"
+#include "workspace/text.h"
+#include "workspace/workspace_util.h"
 
 #include "core/agent_metrics.h"
 #include "core/agent_prompt.h"
@@ -13,6 +60,7 @@
 #include "core/config/project_settings.h"
 #include "core/core_bind.h"
 #include "core/error/error_macros.h"
+#include "core/errors.h"
 #include "core/io/dir_access.h"
 #include "core/io/file_access.h"
 #include "core/io/image.h"
@@ -24,61 +72,42 @@
 #include "core/os/os.h"
 #include "core/os/time.h"
 #include "core/variant/array.h"
-#include "core/errors.h"
-#include "exec/exec_tools.h"
-#include "external/external_server.h"
-#include "logs/log_tail.h"
-#include "llm/llm_providers.h"
-#include "project/acceptance.h"
-#include "plugins/plugin_tools.h"
-#include "register_tools.h"
-#include "runtime/runtime_manager.h"
-#include "scene/scene_query.h"
-#include "visual/editor_presentation.h"
-#include "visual/execution_presentation.h"
-#include "visual/preview_service.h"
 #include "scene/main/node.h"
 #include "scene/main/scene_tree.h"
+#include "scene/scene_query.h"
 #include "servers/display/display_server.h"
-#include "workspace/text.h"
-#include "workspace/editor_file_sync.h"
-#include "workspace/workspace_util.h"
-#include "sandbox/sandbox.h"
-#include "schedule/schedule_rule.h"
-#include "schedule/schedule_store.h"
-#include "skill/bundled_skills.h"
-#include "skill/skill_bundled.h"
-#include "skill/skill_tools.h"
+
+#include <cstring>
 
 #ifdef TOOLS_ENABLED
+#include "ui/dock/agent_dock.h"
+
 #include "editor/docks/editor_dock_manager.h"
 #include "editor/editor_data.h"
 #include "editor/editor_interface.h"
 #include "editor/editor_node.h"
+#include "editor/editor_undo_redo_manager.h"
 #include "editor/file_system/editor_file_system.h"
 #include "editor/scene/editor_scene_tabs.h"
 #include "editor/script/script_editor_plugin.h"
 #include "editor/settings/editor_settings.h"
-#include "editor/editor_undo_redo_manager.h"
-#include "ui/dock/agent_dock.h"
 #endif
-
 
 namespace agent {
 
 #include "services/host_helpers.inc"
 
-bool ToolPolicyService::_tool_visible(const AgentSession &p_session, const ToolDef &p_def) const{
+bool ToolPolicyService::_tool_visible(const AgentSession &p_session, const ToolDef &p_def) const {
 	return agent::tool_visible(p_session.capabilities, p_session.max_tier, p_def, host->editor_mode);
 }
 
-bool ToolPolicyService::_is_write_tool(const ToolDef &p_def) const{
+bool ToolPolicyService::_is_write_tool(const ToolDef &p_def) const {
 	return p_def.capability == "workspace.write" || p_def.capability == "scene.write" ||
 			p_def.capability == "resource.write" || p_def.capability == "git.write" ||
 			p_def.capability == "editor.control" || p_def.capability == "runtime.control";
 }
 
-bool ToolPolicyService::_captures_visual_preview(const ToolDef &p_def) const{
+bool ToolPolicyService::_captures_visual_preview(const ToolDef &p_def) const {
 	// Auto-capture encodes editor viewport PNGs before and after every
 	// scene/resource write and rewrites the visual-history JSON twice. A batch
 	// of thirty scene.node.set calls paid that cost sixty times on the main
@@ -93,7 +122,7 @@ bool ToolPolicyService::_captures_visual_preview(const ToolDef &p_def) const{
 	return p_def.capability == "scene.write" || p_def.capability == "resource.write";
 }
 
-Dictionary ToolPolicyService::tool_capabilities() const{
+Dictionary ToolPolicyService::tool_capabilities() const {
 	Dictionary out;
 	LocalVector<const ToolDef *> defs;
 	host->registry.list_sorted(defs);
@@ -103,7 +132,7 @@ Dictionary ToolPolicyService::tool_capabilities() const{
 	return out;
 }
 
-Array ToolPolicyService::list_tools_for_session(const String &p_session_id) const{
+Array ToolPolicyService::list_tools_for_session(const String &p_session_id) const {
 	const Array *cached = host->tool_cache.getptr(p_session_id);
 	if (cached != nullptr) {
 		return *cached;
@@ -126,7 +155,7 @@ Array ToolPolicyService::list_tools_for_session(const String &p_session_id) cons
 	return out;
 }
 
-Array ToolPolicyService::list_tools_for_role(const String &p_session_id, const String &p_role) const{
+Array ToolPolicyService::list_tools_for_role(const String &p_session_id, const String &p_role) const {
 	Array roles;
 	if (!p_role.is_empty()) {
 		roles.push_back(p_role);
@@ -134,7 +163,7 @@ Array ToolPolicyService::list_tools_for_role(const String &p_session_id, const S
 	return host->list_tools_for_roles(p_session_id, roles);
 }
 
-Array ToolPolicyService::list_tools_for_roles(const String &p_session_id, const Array &p_roles, bool p_read_only) const{
+Array ToolPolicyService::list_tools_for_roles(const String &p_session_id, const Array &p_roles, bool p_read_only) const {
 	const Array visible = host->list_tools_for_session(p_session_id);
 	if (host->is_full_access()) {
 		// G162: full access ignores role policy for both parent and child. The
@@ -175,12 +204,12 @@ Array ToolPolicyService::list_tools_for_roles(const String &p_session_id, const 
 	return out;
 }
 
-bool ToolPolicyService::is_tool_read_only(const String &p_tool) const{
+bool ToolPolicyService::is_tool_read_only(const String &p_tool) const {
 	const ToolDef *def = host->registry.find(StringName(p_tool));
 	return def != nullptr && def->capability.ends_with(".read");
 }
 
-Dictionary ToolPolicyService::tool_policy(const String &p_session_id, const String &p_tool) const{
+Dictionary ToolPolicyService::tool_policy(const String &p_session_id, const String &p_tool) const {
 	Dictionary out;
 	AgentSession *session = host->_find_session(p_session_id);
 	const ToolDef *def = host->registry.find(StringName(p_tool));
@@ -214,7 +243,7 @@ Dictionary ToolPolicyService::tool_policy(const String &p_session_id, const Stri
 	return out;
 }
 
-Dictionary ToolPolicyService::execute_parallel_tool_body(const String &p_session_id, const String &p_tool, const Dictionary &p_args, const String &p_chat_id, const String &p_call_id){
+Dictionary ToolPolicyService::execute_parallel_tool_body(const String &p_session_id, const String &p_tool, const Dictionary &p_args, const String &p_chat_id, const String &p_call_id) {
 	Dictionary out;
 	AgentSession *session = host->_find_session(p_session_id);
 	if (session == nullptr) {
@@ -318,7 +347,7 @@ Dictionary ToolPolicyService::execute_parallel_tool_body(const String &p_session
 	return out;
 }
 
-Dictionary ToolPolicyService::finalize_parallel_tool_body(const String &p_session_id, const String &p_tool, const Dictionary &p_args, const Dictionary &p_outcome, const String &p_chat_id){
+Dictionary ToolPolicyService::finalize_parallel_tool_body(const String &p_session_id, const String &p_tool, const Dictionary &p_args, const Dictionary &p_outcome, const String &p_chat_id) {
 	AgentSession *session = host->_find_session(p_session_id);
 	const Dictionary result_dict = p_outcome.get("result", Dictionary());
 	ToolResult result;
@@ -342,7 +371,7 @@ Dictionary ToolPolicyService::finalize_parallel_tool_body(const String &p_sessio
 	return result.to_dictionary();
 }
 
-bool ToolPolicyService::subagent_can_spawn(const String &p_chat_id) const{
+bool ToolPolicyService::subagent_can_spawn(const String &p_chat_id) const {
 	AgentHost::Subagent *sub = host->_find_subagent(p_chat_id);
 	if (sub == nullptr || sub->status != "running") {
 		return false;
@@ -355,7 +384,7 @@ bool ToolPolicyService::subagent_can_spawn(const String &p_chat_id) const{
 	return sub->roles.has("orchestrator");
 }
 
-bool ToolPolicyService::is_subagent_orchestration_tool(const String &p_chat_id, const String &p_tool) const{
+bool ToolPolicyService::is_subagent_orchestration_tool(const String &p_chat_id, const String &p_tool) const {
 	if (!host->subagent_can_spawn(p_chat_id)) {
 		return false;
 	}
@@ -363,7 +392,7 @@ bool ToolPolicyService::is_subagent_orchestration_tool(const String &p_chat_id, 
 			p_tool == "agent.cancel";
 }
 
-Array ToolPolicyService::list_subagent_orchestration_tools(const String &p_session_id, const String &p_chat_id) const{
+Array ToolPolicyService::list_subagent_orchestration_tools(const String &p_session_id, const String &p_chat_id) const {
 	Array out;
 	const Array roles = host->chat_team_roles(p_chat_id);
 	const Array visible = host->list_tools_for_session(p_session_id);

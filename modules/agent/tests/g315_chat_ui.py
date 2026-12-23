@@ -1,5 +1,5 @@
 """g315: capture the agent dock chrome after the square-bubble restyle."""
-import os
+
 import shutil
 import sys
 import tempfile
@@ -32,11 +32,14 @@ def main() -> int:
         # capture taken then is an all-black image and proves nothing about the dock.
         payload: dict = {}
         for attempt in range(12):
-            reply = engine.call("tools/call", {
-                "name": "editor.view",
-                "arguments": {"action": "screenshot", "space": "window", "save_to": "user://agent/chat-ui.png"},
-                "confirm": True,
-            })
+            reply = engine.call(
+                "tools/call",
+                {
+                    "name": "editor.view",
+                    "arguments": {"action": "screenshot", "space": "window", "save_to": "user://agent/chat-ui.png"},
+                    "confirm": True,
+                },
+            )
             payload = reply["result"]["structuredContent"]
             data = payload.get("data", {}) if isinstance(payload.get("data"), dict) else {}
             size = int(data.get("bytes") or 0)
@@ -44,7 +47,14 @@ def main() -> int:
             if payload.get("ok") and size >= BLACK_FRAME_BYTES:
                 break
             time.sleep(1.0)
-        print("screenshot ok:", payload.get("ok"), "code:", payload.get("code"), "data:", str(payload.get("data", {}))[:200])
+        print(
+            "screenshot ok:",
+            payload.get("ok"),
+            "code:",
+            payload.get("code"),
+            "data:",
+            str(payload.get("data", {}))[:200],
+        )
         if not payload.get("ok"):
             ok = False
         shot_bytes = int((payload.get("data") or {}).get("bytes") or 0)

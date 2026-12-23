@@ -1,14 +1,44 @@
+/**************************************************************************/
+/*  agent_dock.h                                                          */
+/**************************************************************************/
+/*                         This file is part of:                          */
+/*                             GODOT ENGINE                               */
+/*                        https://godotengine.org                         */
+/**************************************************************************/
+/* Copyright (c) 2014-present Godot Engine contributors (see AUTHORS.md). */
+/* Copyright (c) 2007-2014 Juan Linietsky, Ariel Manzur.                  */
+/*                                                                        */
+/* Permission is hereby granted, free of charge, to any person obtaining  */
+/* a copy of this software and associated documentation files (the        */
+/* "Software"), to deal in the Software without restriction, including    */
+/* without limitation the rights to use, copy, modify, merge, publish,    */
+/* distribute, sublicense, and/or sell copies of the Software, and to     */
+/* permit persons to whom the Software is furnished to do so, subject to  */
+/* the following conditions:                                              */
+/*                                                                        */
+/* The above copyright notice and this permission notice shall be         */
+/* included in all copies or substantial portions of the Software.        */
+/*                                                                        */
+/* THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND,        */
+/* EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF     */
+/* MERCHANTABILITY, FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. */
+/* IN NO EVENT SHALL THE AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY   */
+/* CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER IN AN ACTION OF CONTRACT,   */
+/* TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION WITH THE      */
+/* SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.                 */
+/**************************************************************************/
+
 #pragma once
 
 #ifdef TOOLS_ENABLED
 
-#include "editor/docks/editor_dock.h"
+#include "ui/dock/agent_dock_state.h"
 
-#include "core/variant/array.h"
-#include "core/variant/dictionary.h"
 #include "core/templates/hash_map.h"
 #include "core/templates/vector.h"
-#include "ui/dock/agent_dock_state.h"
+#include "core/variant/array.h"
+#include "core/variant/dictionary.h"
+#include "editor/docks/editor_dock.h"
 
 class AcceptDialog;
 class Button;
@@ -79,8 +109,6 @@ class AgentDock : public EditorDock {
 	DockRenderCacheState render_ui;
 	DockChromeUiState chrome_ui;
 
-
-
 	// The right dock exposes one conversation surface. Secondary Agent surfaces
 	// (team, activity, problems, resources, approvals, review) open as drawers
 	// over the conversation.
@@ -90,7 +118,6 @@ class AgentDock : public EditorDock {
 
 	void _notification(int p_what);
 
-
 	// The rail is rebuilt only when the turn list changes; streaming otherwise
 	// recreates its ticks every frame and steals their hover state.
 	// Shown only while the reader has scrolled away from the newest message.
@@ -98,7 +125,7 @@ class AgentDock : public EditorDock {
 	// editor-region labels layer that explains which side owns what.
 	// F5: permanent hint shown while the external bridge is listening without a
 	// token. Hidden otherwise, so its presence always means "local, no auth".
-	// DSH ui-commands keeps one slash catalogue and one popupSelect shell per
+	// DSH ui-commands keeps one slash catalog and one popupSelect shell per
 	// session; every '/name' resolves through it instead of a send-path branch.
 	// DSH ui-reference: one '@' source over workspace files and sessions.
 	// DSH ui-jobs: a header row that mirrors live background work and hides
@@ -120,14 +147,6 @@ class AgentDock : public EditorDock {
 	// structural signature is unchanged only this label is re-rendered, so a
 	// streaming frame allocates zero new nodes instead of rebuilding the feed.
 
-
-
-
-
-
-	
-
-
 	void _refresh_mcp_page();
 	void _on_mcp_reload();
 	void _on_mcp_config_open();
@@ -138,7 +157,6 @@ class AgentDock : public EditorDock {
 	// The ItemList stays in the tree (hidden) because the probes and the
 	// add-model path still drive it by item index.
 	// F5: explicit settings-page switch for the same state as --agent-full.
-
 
 	// dsh work-details mode: compact | standard | detailed | verbose. Folded
 	// settled turns, grouped steps and reasoning previews follow from it.
@@ -154,7 +172,7 @@ class AgentDock : public EditorDock {
 	// produced file it names. The bbcode carries an index instead of the path so
 	// no path character can break the markup; this is the index table for the
 	// current render pass.
-		HashMap<String, Ref<Texture2D>> preview_cache;
+	HashMap<String, Ref<Texture2D>> preview_cache;
 
 	Ref<Texture2D> _load_preview_texture_cached(const String &p_path);
 
@@ -164,10 +182,9 @@ public:
 	void accept_os_files(const Vector<String> &p_files) override;
 
 private:
-
 	static String _role_label(const String &p_role);
 	static String _status_label(const String &p_status);
-		String _subagent_roles_text(const Array &p_roles) const;
+	String _subagent_roles_text(const Array &p_roles) const;
 	void _render_agents_roster(AgentHost *p_host);
 	void _toggle_agents_roster(bool p_expanded);
 	void _set_agents_log_expanded(bool p_expanded);
@@ -459,7 +476,7 @@ private:
 	void _locate_card(const String &p_kind, const String &p_call_id);
 	void _apply_scroll(RichTextLabel *p_view, int p_line, const String &p_meta_key, const String &p_meta_value);
 	void _toggle_chat_raw();
-		void _render_diff(const Dictionary &p_data, const String &p_message, bool p_ok);
+	void _render_diff(const Dictionary &p_data, const String &p_message, bool p_ok);
 	void _set_diff_buttons_enabled(bool p_pending);
 
 	// Construction is split into ordered builders (agent_dock_construct.cpp). Each
@@ -504,7 +521,7 @@ private:
 	void _build_rename_delete_dialogs(DockBuildCtx &p_ctx);
 	void _build_dialogs_and_overlays(DockBuildCtx &p_ctx);
 
-void _build_shift_ui();
+	void _build_shift_ui();
 	void _render_shift(AgentHost *p_host, const Dictionary &p_state, const Array &p_cards);
 	// Skins the dynamically rebuilt model / reasoning rows inside the shared
 	// model popup when the SHIFT dock owns the composer.

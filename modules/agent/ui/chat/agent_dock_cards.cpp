@@ -1,38 +1,68 @@
+/**************************************************************************/
+/*  agent_dock_cards.cpp                                                  */
+/**************************************************************************/
+/*                         This file is part of:                          */
+/*                             GODOT ENGINE                               */
+/*                        https://godotengine.org                         */
+/**************************************************************************/
+/* Copyright (c) 2014-present Godot Engine contributors (see AUTHORS.md). */
+/* Copyright (c) 2007-2014 Juan Linietsky, Ariel Manzur.                  */
+/*                                                                        */
+/* Permission is hereby granted, free of charge, to any person obtaining  */
+/* a copy of this software and associated documentation files (the        */
+/* "Software"), to deal in the Software without restriction, including    */
+/* without limitation the rights to use, copy, modify, merge, publish,    */
+/* distribute, sublicense, and/or sell copies of the Software, and to     */
+/* permit persons to whom the Software is furnished to do so, subject to  */
+/* the following conditions:                                              */
+/*                                                                        */
+/* The above copyright notice and this permission notice shall be         */
+/* included in all copies or substantial portions of the Software.        */
+/*                                                                        */
+/* THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND,        */
+/* EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF     */
+/* MERCHANTABILITY, FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. */
+/* IN NO EVENT SHALL THE AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY   */
+/* CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER IN AN ACTION OF CONTRACT,   */
+/* TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION WITH THE      */
+/* SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.                 */
+/**************************************************************************/
+
 #include "ui/dock/agent_dock.h"
-#include "ui/shared/ui_names.h"
 #include "ui/shared/ui_detail.h"
+#include "ui/shared/ui_keyed_list.h"
+#include "ui/shared/ui_names.h"
 #include "ui/shared/ui_theme_variants.h"
 #include "ui/shared/ui_tokens.h"
+#include "ui/widgets/agent_atmosphere_control.h"
 #include "ui/widgets/agent_composer_input.h"
 #include "ui/widgets/agent_dock_resize_handle.h"
-#include "ui/widgets/agent_atmosphere_control.h"
-#include "ui/shared/ui_keyed_list.h"
 
 #ifdef TOOLS_ENABLED
 
 #include "agent_host.h"
-#include "llm/message_content_util.h"
-#include "core/agent_prompt.h"
 #include "llm/llm_providers.h"
+#include "llm/message_content_util.h"
 #include "visual/execution_presentation.h"
 #include "visual/preview_service.h"
 
-#include "core/io/json.h"
-#include "core/io/http_client.h"
+#include "core/agent_prompt.h"
+#include "core/config/project_settings.h"
+#include "core/input/input_event.h"
 #include "core/io/dir_access.h"
 #include "core/io/file_access.h"
+#include "core/io/http_client.h"
 #include "core/io/image.h"
+#include "core/io/json.h"
 #include "core/io/resource.h"
 #include "core/io/resource_loader.h"
-#include "core/input/input_event.h"
-#include "core/os/os.h"
-#include "core/os/time.h"
-#include "core/string/translation_server.h"
-#include "core/config/project_settings.h"
 #include "core/object/callable_mp.h"
 #include "core/object/class_db.h"
 #include "core/object/message_queue.h"
 #include "core/object/script_language.h"
+#include "core/os/os.h"
+#include "core/os/time.h"
+#include "core/string/translation_server.h"
 #include "core/templates/hash_set.h"
 #include "editor/docks/filesystem_dock.h"
 #include "editor/editor_data.h"
@@ -74,13 +104,12 @@
 #include "scene/gui/text_edit.h"
 #include "scene/gui/texture_button.h"
 #include "scene/gui/texture_rect.h"
-#include "scene/resources/image_texture.h"
 #include "scene/gui/tree.h"
-#include "scene/main/window.h"
+#include "scene/main/canvas_layer.h"
+#include "scene/main/http_request.h"
 #include "scene/main/node.h"
 #include "scene/main/scene_tree.h"
-#include "scene/main/http_request.h"
-#include "scene/main/canvas_layer.h"
+#include "scene/main/window.h"
 #include "scene/resources/animation.h"
 #include "scene/resources/gradient.h"
 #include "scene/resources/gradient_texture.h"
@@ -90,13 +119,11 @@
 #include "servers/audio/audio_server.h"
 #include "servers/display/display_server.h"
 
-
 namespace agent {
 
 using namespace ui_names;
 using namespace ui_tokens;
 using namespace ui_detail;
-
 
 void AgentDock::_render_tool_group(const Array &p_cards, int p_start, int p_count, int p_ui_index) {
 	if (chat_ui.cards == nullptr || p_count < 1) {
@@ -161,7 +188,8 @@ void AgentDock::_render_tool_group(const Array &p_cards, int p_start, int p_coun
 	panel->set_theme_type_variation(ui_theme_variants::gap_variation(2));
 	const bool all_done = failed == 0 && pending == 0;
 	const String tool_style = EditorAtmosphere::current_style();
-	Color group_accent = failed > 0 ? kAgentRed : all_done ? kAgentGreen : kAgentAccent;
+	Color group_accent = failed > 0 ? kAgentRed : all_done ? kAgentGreen
+														   : kAgentAccent;
 	if (tool_style != "graphite" && failed == 0) {
 		group_accent = EditorAtmosphere::get_palette(tool_style).accent;
 	}
@@ -189,7 +217,8 @@ void AgentDock::_render_tool_group(const Array &p_cards, int p_start, int p_coun
 	if (!target.is_empty()) {
 		phrase += String::utf8(" · ") + _shorten(target.trim_prefix("res://"), 38);
 	}
-	const String mark = failed > 0 ? String::utf8("✕ ") : pending > 0 ? String::utf8("… ") : String::utf8("✓ ");
+	const String mark = failed > 0 ? String::utf8("✕ ") : pending > 0 ? String::utf8("… ")
+																	  : String::utf8("✓ ");
 	group_title->set_text(mark + phrase);
 	group_title->set_h_size_flags(Control::SIZE_EXPAND_FILL);
 	group_title->set_tooltip_text(TTR("Consecutive tool calls; click any row to see arguments and results"));
@@ -227,13 +256,14 @@ void AgentDock::_render_tool_group(const Array &p_cards, int p_start, int p_coun
 	Label *summary = memnew(Label);
 	summary->set_name(kToolGroupSummary);
 	summary->set_text(failed > 0
-			? vformat("%d failed", failed)
-			: pending > 0 ? "Running"
-			: write_count > 0 ? vformat("%d writes", write_count)
-			: "Read-only");
+					? vformat("%d failed", failed)
+					: pending > 0	  ? "Running"
+					: write_count > 0 ? vformat("%d writes", write_count)
+									  : "Read-only");
 	summary->set_theme_type_variation(ui_theme_variants::font_size_variation(12));
 	summary->add_theme_color_override("font_color",
-			failed > 0 ? kAgentRed : pending > 0 ? kAgentAmber : kAgentMuted);
+			failed > 0 ? kAgentRed : pending > 0 ? kAgentAmber
+												 : kAgentMuted);
 	head->add_child(summary);
 
 	if (failed > 0) {
@@ -312,10 +342,7 @@ void AgentDock::_render_tool_group(const Array &p_cards, int p_start, int p_coun
 		group_viewport->add_child(fade_bottom);
 
 		group_rows->connect("minimum_size_changed",
-				callable_mp(this, &AgentDock::_fit_tool_group).bind(
-						group_viewport->get_instance_id(), group_rows->get_instance_id(),
-						fade_top->get_instance_id(), fade_bottom->get_instance_id(),
-						p_count >= 5 && chat_ui.view_mode != "verbose"));
+				callable_mp(this, &AgentDock::_fit_tool_group).bind(group_viewport->get_instance_id(), group_rows->get_instance_id(), fade_top->get_instance_id(), fade_bottom->get_instance_id(), p_count >= 5 && chat_ui.view_mode != "verbose"));
 		callable_mp(this, &AgentDock::_fit_tool_group)
 				.bind(group_viewport->get_instance_id(), group_rows->get_instance_id(),
 						fade_top->get_instance_id(), fade_bottom->get_instance_id(),
@@ -341,7 +368,7 @@ void AgentDock::_render_tool_group(const Array &p_cards, int p_start, int p_coun
 		// say; the timeline reads better when a row only adds what it learned.
 		const String summary_probe = raw_summary.strip_edges();
 		const String summary_text = (summary_probe.contains(String::utf8("已完成")) || summary_probe.contains("Completed") ||
-				summary_probe.contains("Done") || summary_probe.contains("done"))
+											summary_probe.contains("Done") || summary_probe.contains("done"))
 				? String()
 				: raw_summary;
 
@@ -388,8 +415,8 @@ void AgentDock::_render_tool_group(const Array &p_cards, int p_start, int p_coun
 				status == "failed" || status == "rejected" || status == "expired"
 						? Color(1.0f, 0.62f, 0.62f)
 						: status == "pending" || status == "running"
-								? Color(1.0f, 0.78f, 0.45f)
-								: kAgentText);
+						? Color(1.0f, 0.78f, 0.45f)
+						: kAgentText);
 		row_button->set_tooltip_text(TTR("{tool}\n{v1}\n\nClick to expand details inline").format(Dictionary({ { "tool", tool }, { "v1", path.is_empty() ? TTR("No path argument") : path } })));
 		row_button->connect("pressed", callable_mp(this, &AgentDock::_on_tool_row_pressed).bind(row_key, item));
 		row->add_child(row_button);
@@ -725,9 +752,7 @@ void AgentDock::_render_turn_rail(const Array &p_cards) {
 	}
 	// Keyed by turn id: adding a turn keeps the existing ticks (and their hover
 	// state) alive instead of recreating the whole rail.
-	reconcile_keyed_rows<TurnTickSpec>(chat_ui.turn_rail, ticks,
-			[](const TurnTickSpec &p_spec) { return "tick:" + itos(p_spec.tid); },
-			[this](const TurnTickSpec &p_spec) -> Node * {
+	reconcile_keyed_rows<TurnTickSpec>(chat_ui.turn_rail, ticks, [](const TurnTickSpec &p_spec) { return "tick:" + itos(p_spec.tid); }, [this](const TurnTickSpec &p_spec) -> Node * {
 				Button *tick = memnew(Button);
 				tick->set_name("TurnTick" + itos(p_spec.tid));
 				tick->set_custom_minimum_size(Size2(0, 2));
@@ -736,9 +761,7 @@ void AgentDock::_render_turn_rail(const Array &p_cards) {
 				tick->set_flat(true);
 				tick->set_focus_mode(Control::FOCUS_NONE);
 				tick->connect("pressed", callable_mp(this, &AgentDock::_scroll_to_turn).bind(p_spec.tid));
-				return tick;
-			},
-			[](Node *p_node, const TurnTickSpec &p_spec) {
+				return tick; }, [](Node *p_node, const TurnTickSpec &p_spec) {
 				Button *tick = Object::cast_to<Button>(p_node);
 				if (tick == nullptr) {
 					return;
@@ -748,12 +771,12 @@ void AgentDock::_render_turn_rail(const Array &p_cards) {
 				const Color hover(kAgentAccent.r, kAgentAccent.g, kAgentAccent.b, 1.0f);
 				tick->add_theme_style_override("normal", _agent_stylebox(accent, kTransparent, 0, 0, 0));
 				tick->add_theme_style_override("hover", _agent_stylebox(hover, kTransparent, 0, 0, 0));
-				tick->add_theme_style_override("pressed", _agent_stylebox(hover, kTransparent, 0, 0, 0));
-			});
+				tick->add_theme_style_override("pressed", _agent_stylebox(hover, kTransparent, 0, 0, 0)); });
 	chat_ui.turn_rail->set_visible(!ticks.is_empty());
 }
 
-Dictionary AgentDock::_artifact_receipt(const Dictionary &p_state, const Array &p_cards) const {	Dictionary out;
+Dictionary AgentDock::_artifact_receipt(const Dictionary &p_state, const Array &p_cards) const {
+	Dictionary out;
 	const String phase = String(p_state.get("phase", "idle"));
 	if (phase != "done" && phase != "completed" && phase != "idle") {
 		return out;
@@ -909,7 +932,6 @@ Dictionary AgentDock::_artifact_receipt(const Dictionary &p_state, const Array &
 	return _artifact_card_result(files, staged_count);
 }
 
-
 bool AgentDock::_try_incremental_stream_update(const Array &p_cards) {
 	if (chat_ui.cards == nullptr || p_cards.size() != render_ui.last_cards_count || render_ui.last_cards_count <= 0) {
 		return false;
@@ -950,8 +972,9 @@ bool AgentDock::_try_incremental_stream_update(const Array &p_cards) {
 				} else {
 					preview_text = preview_body;
 				}
-				const int preview_limit = chat_ui.view_mode == "compact" ? 0
-						: (chat_ui.view_mode == "detailed" || chat_ui.view_mode == "verbose") ? 200 : 72;
+				const int preview_limit = chat_ui.view_mode == "compact"					  ? 0
+						: (chat_ui.view_mode == "detailed" || chat_ui.view_mode == "verbose") ? 200
+																							  : 72;
 				if (preview_limit > 0 && preview_text.length() > preview_limit) {
 					preview_text = preview_text.substr(0, preview_limit) + String::utf8("…");
 				}
@@ -1612,15 +1635,18 @@ void AgentDock::_render_cards(const Array &p_cards) {
 			team_summary->set_h_size_flags(Control::SIZE_EXPAND_FILL);
 			team_summary->set_theme_type_variation(ui_theme_variants::font_size_variation(12));
 			team_summary->add_theme_color_override("font_color",
-					status == "failed" ? kAgentRed : status == "running" ? kAgentAmber : kAgentMuted);
+					status == "failed" ? kAgentRed : status == "running" ? kAgentAmber
+																		 : kAgentMuted);
 			team_head->add_child(team_summary);
 
 			Label *team_marker = memnew(Label);
 			team_marker->set_text(status == "failed" ? TTR("Needs Attention")
-					: status == "running" ? TTR("In Progress") : TTR("Finished"));
+							: status == "running"	 ? TTR("In Progress")
+													 : TTR("Finished"));
 			team_marker->set_theme_type_variation(ui_theme_variants::font_size_variation(12));
 			team_marker->add_theme_color_override("font_color",
-					status == "failed" ? kAgentRed : status == "running" ? kAgentAmber : kAgentGreen);
+					status == "failed" ? kAgentRed : status == "running" ? kAgentAmber
+																		 : kAgentGreen);
 			team_head->add_child(team_marker);
 
 			const Array members = card.get("members", Array());
@@ -1799,7 +1825,7 @@ void AgentDock::_render_cards(const Array &p_cards) {
 					if (result.is_empty()) {
 						result = member_status == "running" ? TTR("Still running; the result appears when it finishes.")
 								: member_status == "queued" ? TTR("Queued; not started yet.")
-								: TTR("(no result yet)");
+															: TTR("(no result yet)");
 					}
 					Label *result_text = memnew(Label);
 					result_text->set_name(kTeamMemberResult);
@@ -1812,7 +1838,8 @@ void AgentDock::_render_cards(const Array &p_cards) {
 					detail_box->add_child(result_text);
 
 					const String write_label = bool(member.get("write_enabled", false))
-							? TTR("Write Access") : TTR("Read-only");
+							? TTR("Write Access")
+							: TTR("Read-only");
 					Label *stats = memnew(Label);
 					stats->set_name(kTeamMemberStats);
 					stats->set_text(TTR("{write_label} | {steps}/{max_steps} steps | {tool_calls} tools | {seconds} s").format(Dictionary({ { "write_label", write_label }, { "steps", steps }, { "max_steps", max_steps }, { "tool_calls", tool_calls }, { "seconds", String::num(double(elapsed_ms) / 1000.0, 1) } })));
@@ -1824,10 +1851,10 @@ void AgentDock::_render_cards(const Array &p_cards) {
 					const int tool_limit = MIN(5, tool_total);
 					Label *tools_caption = memnew(Label);
 					tools_caption->set_text(tool_total == 0
-							? TTR("Recent Tools")
-							: tool_total > tool_limit
-							? TTR("Recent Tools (latest {tool_limit} of {tool_total})").format(Dictionary({ { "tool_limit", tool_limit }, { "tool_total", tool_total } }))
-							: TTR("Recent Tools ({v})").format(Dictionary({ { "v", tool_total } })));
+									? TTR("Recent Tools")
+									: tool_total > tool_limit
+									? TTR("Recent Tools (latest {tool_limit} of {tool_total})").format(Dictionary({ { "tool_limit", tool_limit }, { "tool_total", tool_total } }))
+									: TTR("Recent Tools ({v})").format(Dictionary({ { "v", tool_total } })));
 					tools_caption->set_theme_type_variation(ui_theme_variants::role_font_variation(true, 12));
 					detail_box->add_child(tools_caption);
 
@@ -1839,8 +1866,8 @@ void AgentDock::_render_cards(const Array &p_cards) {
 						Label *empty_tools = memnew(Label);
 						empty_tools->set_name(kTeamMemberToolsEmpty);
 						empty_tools->set_text(member_status == "running" ? TTR("No tools called yet.")
-								: member_status == "queued" ? TTR("Queued; no tools called yet.")
-								: TTR("No tool calls."));
+										: member_status == "queued"		 ? TTR("Queued; no tools called yet.")
+																		 : TTR("No tool calls."));
 						empty_tools->set_theme_type_variation(ui_theme_variants::role_font_variation(true, 12));
 						tools_box->add_child(empty_tools);
 					} else {
@@ -2024,7 +2051,7 @@ void AgentDock::_render_cards(const Array &p_cards) {
 			Button *think_toggle = memnew(Button);
 			think_toggle->set_name("ThinkToggle" + itos(i));
 			think_toggle->set_text(think_live ? TTR("thinking") : TTR("Think"));
-	think_toggle->set_meta("live", think_live);
+			think_toggle->set_meta("live", think_live);
 			think_toggle->set_flat(true);
 			think_toggle->set_focus_mode(Control::FOCUS_ALL);
 			think_toggle->set_tooltip_text(TTR("Show the model's reasoning for this turn"));
@@ -2051,8 +2078,9 @@ void AgentDock::_render_cards(const Array &p_cards) {
 			}
 			preview = preview.strip_edges();
 			// Each transcript mode states its own appetite for deliberation text.
-			const int preview_limit = chat_ui.view_mode == "compact" ? 0
-					: (chat_ui.view_mode == "detailed" || chat_ui.view_mode == "verbose") ? 200 : 72;
+			const int preview_limit = chat_ui.view_mode == "compact"					  ? 0
+					: (chat_ui.view_mode == "detailed" || chat_ui.view_mode == "verbose") ? 200
+																						  : 72;
 			if (preview_limit > 0 && preview.length() > preview_limit) {
 				preview = preview.substr(0, preview_limit) + String::utf8("…");
 			}
@@ -2064,7 +2092,6 @@ void AgentDock::_render_cards(const Array &p_cards) {
 			think_preview->set_visible(!think_open && preview_limit > 0);
 			think_preview->set_theme_type_variation(ui_theme_variants::role_font_variation(true, 12));
 			think_head->add_child(think_preview);
-
 
 			Label *think_body = memnew(Label);
 			think_body->set_name("ThinkBody" + itos(i));
@@ -2560,7 +2587,8 @@ void AgentDock::_render_cards(const Array &p_cards) {
 							turn_mentions = *bucket;
 						}
 					}
-					_render_markdown(content_label, body, turn_mentions);					content_label->set_meta_underline(false);
+					_render_markdown(content_label, body, turn_mentions);
+					content_label->set_meta_underline(false);
 					content_label->connect("meta_clicked", callable_mp(this, &AgentDock::_on_chat_mention_clicked));
 					content_label->set_fit_content(true);
 					content_label->set_scroll_active(false);
@@ -2587,8 +2615,8 @@ void AgentDock::_render_cards(const Array &p_cards) {
 					} else {
 						inner->add_child(content_label);
 					}
-					} else {
-						Label *content_label = memnew(Label);
+				} else {
+					Label *content_label = memnew(Label);
 					content_label->set_name("CardText" + itos(i));
 					content_label->set_text(_shorten(body, expanded ? 6000 : 1800));
 					content_label->set_autowrap_mode(TextServer::AUTOWRAP_WORD_SMART);
@@ -2628,7 +2656,7 @@ void AgentDock::_render_cards(const Array &p_cards) {
 				inner->add_child(actions_margin);
 
 				auto add_action_button = [this, card_actions](const String &p_name, const String &p_text,
-						const String &p_tooltip, const Color &p_color) -> Button * {
+												 const String &p_tooltip, const Color &p_color) -> Button * {
 					Button *button = memnew(Button);
 					button->set_name(p_name);
 					button->set_text(p_text);
@@ -2790,8 +2818,8 @@ void AgentDock::_render_cards(const Array &p_cards) {
 			const String file_name = path.get_file();
 			const int kChipChars = 34;
 			chip->set_text(file_name.length() > kChipChars
-					? file_name.substr(0, kChipChars - 1) + String::utf8("…")
-					: file_name);
+							? file_name.substr(0, kChipChars - 1) + String::utf8("…")
+							: file_name);
 			chip->set_tooltip_text(path);
 			chip->set_clip_text(true);
 			chip->set_text_overrun_behavior(TextServer::OVERRUN_TRIM_ELLIPSIS);

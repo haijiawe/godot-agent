@@ -1,37 +1,67 @@
+/**************************************************************************/
+/*  agent_dock_chat_actions.cpp                                           */
+/**************************************************************************/
+/*                         This file is part of:                          */
+/*                             GODOT ENGINE                               */
+/*                        https://godotengine.org                         */
+/**************************************************************************/
+/* Copyright (c) 2014-present Godot Engine contributors (see AUTHORS.md). */
+/* Copyright (c) 2007-2014 Juan Linietsky, Ariel Manzur.                  */
+/*                                                                        */
+/* Permission is hereby granted, free of charge, to any person obtaining  */
+/* a copy of this software and associated documentation files (the        */
+/* "Software"), to deal in the Software without restriction, including    */
+/* without limitation the rights to use, copy, modify, merge, publish,    */
+/* distribute, sublicense, and/or sell copies of the Software, and to     */
+/* permit persons to whom the Software is furnished to do so, subject to  */
+/* the following conditions:                                              */
+/*                                                                        */
+/* The above copyright notice and this permission notice shall be         */
+/* included in all copies or substantial portions of the Software.        */
+/*                                                                        */
+/* THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND,        */
+/* EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF     */
+/* MERCHANTABILITY, FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. */
+/* IN NO EVENT SHALL THE AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY   */
+/* CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER IN AN ACTION OF CONTRACT,   */
+/* TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION WITH THE      */
+/* SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.                 */
+/**************************************************************************/
+
 #include "ui/dock/agent_dock.h"
-#include "ui/shared/ui_names.h"
 #include "ui/shared/ui_detail.h"
+#include "ui/shared/ui_names.h"
 #include "ui/shared/ui_theme_variants.h"
 #include "ui/shared/ui_tokens.h"
+#include "ui/widgets/agent_atmosphere_control.h"
 #include "ui/widgets/agent_composer_input.h"
 #include "ui/widgets/agent_dock_resize_handle.h"
-#include "ui/widgets/agent_atmosphere_control.h"
 
 #ifdef TOOLS_ENABLED
 
 #include "agent_host.h"
-#include "llm/message_content_util.h"
-#include "core/agent_prompt.h"
 #include "llm/llm_providers.h"
+#include "llm/message_content_util.h"
 #include "visual/execution_presentation.h"
 #include "visual/preview_service.h"
 
-#include "core/io/json.h"
-#include "core/io/http_client.h"
+#include "core/agent_prompt.h"
+#include "core/config/project_settings.h"
+#include "core/input/input_event.h"
 #include "core/io/dir_access.h"
 #include "core/io/file_access.h"
+#include "core/io/http_client.h"
 #include "core/io/image.h"
+#include "core/io/json.h"
 #include "core/io/resource.h"
 #include "core/io/resource_loader.h"
-#include "core/input/input_event.h"
-#include "core/os/os.h"
-#include "core/os/time.h"
-#include "core/string/translation_server.h"
-#include "core/config/project_settings.h"
 #include "core/object/callable_mp.h"
 #include "core/object/class_db.h"
 #include "core/object/message_queue.h"
 #include "core/object/script_language.h"
+#include "core/os/os.h"
+#include "core/os/time.h"
+#include "core/string/translation_server.h"
 #include "core/templates/hash_set.h"
 #include "editor/docks/filesystem_dock.h"
 #include "editor/editor_data.h"
@@ -73,13 +103,12 @@
 #include "scene/gui/text_edit.h"
 #include "scene/gui/texture_button.h"
 #include "scene/gui/texture_rect.h"
-#include "scene/resources/image_texture.h"
 #include "scene/gui/tree.h"
-#include "scene/main/window.h"
+#include "scene/main/canvas_layer.h"
+#include "scene/main/http_request.h"
 #include "scene/main/node.h"
 #include "scene/main/scene_tree.h"
-#include "scene/main/http_request.h"
-#include "scene/main/canvas_layer.h"
+#include "scene/main/window.h"
 #include "scene/resources/animation.h"
 #include "scene/resources/gradient.h"
 #include "scene/resources/gradient_texture.h"
@@ -89,13 +118,11 @@
 #include "servers/audio/audio_server.h"
 #include "servers/display/display_server.h"
 
-
 namespace agent {
 
 using namespace ui_names;
 using namespace ui_tokens;
 using namespace ui_detail;
-
 
 void AgentDock::_send_chat() {
 	AgentHost *host = AgentHost::get_singleton();
@@ -104,7 +131,7 @@ void AgentDock::_send_chat() {
 	}
 	_hide_artifact_preview();
 	const String typed_prompt = chat_ui.input->get_text().strip_edges();
-	// dsh routes every '/' command through the popupSelect catalogue, so the
+	// dsh routes every '/' command through the popupSelect catalog, so the
 	// send path must not special-case one name. A bare leading token opens the
 	// same card the composer already showed, and Enter picks the highlight.
 	// '/plan off' is the one command that takes an argument: it is the exact
@@ -117,8 +144,8 @@ void AgentDock::_send_chat() {
 		_refresh_chat_plan_chip();
 		if (chat_ui.status != nullptr) {
 			chat_ui.status->set_text(bool(plan_out.get("ok", false))
-					? TTR("Plan mode off. The next message executes.")
-					: TTR("Could not exit plan mode: {v}").format(Dictionary({ { "v", _error_message_label(String(plan_out.get("message", ""))) } })));
+							? TTR("Plan mode off. The next message executes.")
+							: TTR("Could not exit plan mode: {v}").format(Dictionary({ { "v", _error_message_label(String(plan_out.get("message", ""))) } })));
 		}
 		return;
 	}
@@ -223,13 +250,12 @@ bool AgentDock::_start_chat_request(const String &p_prompt, const Array &p_attac
 		chat_ui.view->pop();
 		return false;
 	}
-	// A substantial run should not stay labelled "New Chat" in the header and
+	// A substantial run should not stay labeled "New Chat" in the header and
 	// history drawer. Name it from the first request, but never overwrite a
 	// title the user already chose.
 	const String active_chat = host->chat_active_id();
 	const String current_title = host->chat_title(active_chat);
-	if (!active_chat.is_empty() && (current_title.is_empty() ||
-			current_title == "New Chat" || current_title == "New Chat" || current_title == "新会话")) {
+	if (!active_chat.is_empty() && (current_title.is_empty() || current_title == "New Chat" || current_title == "New Chat" || current_title == "新会话")) {
 		String derived = p_title_seed.strip_edges().replace("\r", " ").replace("\n", " ");
 		if (derived.length() > 24) {
 			derived = derived.substr(0, 24) + String::utf8("…");
@@ -312,8 +338,8 @@ void AgentDock::_cancel_queued(int p_index) {
 		_render_chat(host);
 		if (chat_ui.status != nullptr) {
 			chat_ui.status->set_text(chat_ui.steer_queue.is_empty()
-					? TTR("Next-step queue cleared.")
-					: TTR("Next step | {v} steering.").format(Dictionary({ { "v", chat_ui.steer_queue.size() } })));
+							? TTR("Next-step queue cleared.")
+							: TTR("Next step | {v} steering.").format(Dictionary({ { "v", chat_ui.steer_queue.size() } })));
 		}
 		return;
 	}
@@ -327,8 +353,8 @@ void AgentDock::_cancel_queued(int p_index) {
 	}
 	if (chat_ui.status != nullptr) {
 		chat_ui.status->set_text(chat_ui.queue.is_empty()
-				? TTR("Queue cleared.")
-				: TTR("Queued | {v} waiting.").format(Dictionary({ { "v", chat_ui.queue.size() } })));
+						? TTR("Queue cleared.")
+						: TTR("Queued | {v} waiting.").format(Dictionary({ { "v", chat_ui.queue.size() } })));
 	}
 }
 
@@ -609,7 +635,6 @@ void AgentDock::_on_chat_search_changed(const String &p_text) {
 		_render_chat_list(host);
 	}
 }
-
 
 void AgentDock::_open_rename_chat() {
 	AgentHost *host = AgentHost::get_singleton();
@@ -899,8 +924,8 @@ void AgentDock::_render_preferences(const Dictionary &p_preferences) {
 	approval_ui.preferences->set_visible(true);
 	profile_ui.preference_panel->set_visible(true);
 	approval_ui.preferences->set_text(has_preferences
-			? TTR("{v} approval preferences in this chat").format(Dictionary({ { "v", keys.size() } }))
-			: TTR("No approval preferences in this chat yet."));
+					? TTR("{v} approval preferences in this chat").format(Dictionary({ { "v", keys.size() } }))
+					: TTR("No approval preferences in this chat yet."));
 	profile_ui.preference_remove->set_disabled(!has_preferences);
 	profile_ui.preference_clear->set_disabled(!has_preferences);
 }

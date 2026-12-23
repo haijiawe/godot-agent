@@ -37,10 +37,10 @@ PROMPT = """请用 image.mutate 画一个 64×64 的绿色史莱姆图标，保�
 坐标是像素，左上角 (0,0)，x 向右、y 向下。每画一步看 preview；画坏了用 undo。不要用 workspace.write 写图片。完成后用中文回复“画好了”并给出文件路径。"""
 
 
-
 def _relay_reachable(endpoint: str) -> bool:
     import socket
     import urllib.parse
+
     parsed = urllib.parse.urlparse(endpoint)
     host = parsed.hostname or "127.0.0.1"
     port = parsed.port or (443 if parsed.scheme == "https" else 80)
@@ -49,6 +49,7 @@ def _relay_reachable(endpoint: str) -> bool:
             return True
     except OSError:
         return False
+
 
 def ui(engine: V2Engine, payload: dict) -> dict:
     reply = engine.call("agent/ui_command", payload)
@@ -115,28 +116,31 @@ def main() -> int:
     root = Path(tempfile.mkdtemp(prefix="g288-real-canvas-"))
     project = root / "project"
     try:
-        shutil.copytree(REPO / "tests" / "fixtures" / "g76-project", project,
-                        ignore=shutil.ignore_patterns(".godot", "*.uid"))
+        shutil.copytree(
+            REPO / "tests" / "fixtures" / "g76-project", project, ignore=shutil.ignore_patterns(".godot", "*.uid")
+        )
         (project / "art").mkdir()
-        with V2Engine(exe=args.exe, project=project, token="g288realcanvas", headless=True,
-                      timeout=60.0) as engine:
+        with V2Engine(exe=args.exe, project=project, token="g288realcanvas", headless=True, timeout=60.0) as engine:
             print(f"EDITOR_LOG={engine.log_path}", flush=True)
-            configured = ui(engine, {
-                "action": "configure",
-                "options": {
-                    "endpoint": args.endpoint,
-                    "model": args.model,
-                    "api_key": args.key,
-                    "api_style": "openai",
-                    "vision_mode": "always",
-                    "max_steps": 24,
-                    "max_tokens": 16384,
-                    "context_tokens": 32768,
-                    "max_images_per_step": 2,
-                    "max_images_per_turn": 12,
-                    "auto_continue": True,
+            configured = ui(
+                engine,
+                {
+                    "action": "configure",
+                    "options": {
+                        "endpoint": args.endpoint,
+                        "model": args.model,
+                        "api_key": args.key,
+                        "api_style": "openai",
+                        "vision_mode": "always",
+                        "max_steps": 24,
+                        "max_tokens": 16384,
+                        "context_tokens": 32768,
+                        "max_images_per_step": 2,
+                        "max_images_per_turn": 12,
+                        "auto_continue": True,
+                    },
                 },
-            })
+            )
             print(f"CONFIGURE_OK={bool(configured.get('ok', False))}", flush=True)
             started = ui(engine, {"action": "ask", "prompt": PROMPT})
             print(f"ASK_OK={bool(started.get('ok', False))}", flush=True)
@@ -151,7 +155,11 @@ def main() -> int:
                     if isinstance(call, dict):
                         print(f"CALL {call.get('name', '?')} ok={call.get('ok', '?')}", flush=True)
 
-            output = Path(args.out) if args.out is not None else (REPO / "docs" / "evidence" / "g288" / "g288-agent-slime.png")
+            output = (
+                Path(args.out)
+                if args.out is not None
+                else (REPO / "docs" / "evidence" / "g288" / "g288-agent-slime.png")
+            )
             output.parent.mkdir(parents=True, exist_ok=True)
             saved = project / "art" / "slime_agent.png"
             if not saved.exists():
@@ -166,25 +174,32 @@ def main() -> int:
             shutil.copyfile(saved, output)
             print(f"EVIDENCE={output}", flush=True)
 
-            loaded = engine.call("tools/call", {
-                "name": "image.mutate",
-                "arguments": {"action": "load", "path": "res://art/slime_agent.png"},
-            })
+            loaded = engine.call(
+                "tools/call",
+                {
+                    "name": "image.mutate",
+                    "arguments": {"action": "load", "path": "res://art/slime_agent.png"},
+                },
+            )
             loaded_data = loaded.get("result", {}).get("structuredContent", {})
             loaded_handle = loaded_data.get("data", {}).get("handle", 0)
             if not loaded_data.get("ok") or not isinstance(loaded_handle, int) or loaded_handle <= 0:
                 print(f"FAIL reload_png {loaded_data}", flush=True)
                 return 1
-            # Sample the whole canvas and look at the colour mix. A single centre
+            # Sample the whole canvas and look at the colour mix. A single center
             # pixel is not invariant: the model may place the eyes or the mouth there,
             # and a correct slime then fails on where its face happens to be.
-            body_px = engine.call("tools/call", {
-                "name": "image.mutate",
-                "arguments": {
-                    "action": "get", "handle": loaded_handle,
-                    "region": {"x": 0, "y": 0, "width": width, "height": height},
+            body_px = engine.call(
+                "tools/call",
+                {
+                    "name": "image.mutate",
+                    "arguments": {
+                        "action": "get",
+                        "handle": loaded_handle,
+                        "region": {"x": 0, "y": 0, "width": width, "height": height},
+                    },
                 },
-            })
+            )
             body_data = body_px.get("result", {}).get("structuredContent", {})
             pixels = body_data.get("data", {}).get("pixels", [])
             total = len(pixels)

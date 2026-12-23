@@ -1,36 +1,66 @@
+/**************************************************************************/
+/*  agent_dock_review.cpp                                                 */
+/**************************************************************************/
+/*                         This file is part of:                          */
+/*                             GODOT ENGINE                               */
+/*                        https://godotengine.org                         */
+/**************************************************************************/
+/* Copyright (c) 2014-present Godot Engine contributors (see AUTHORS.md). */
+/* Copyright (c) 2007-2014 Juan Linietsky, Ariel Manzur.                  */
+/*                                                                        */
+/* Permission is hereby granted, free of charge, to any person obtaining  */
+/* a copy of this software and associated documentation files (the        */
+/* "Software"), to deal in the Software without restriction, including    */
+/* without limitation the rights to use, copy, modify, merge, publish,    */
+/* distribute, sublicense, and/or sell copies of the Software, and to     */
+/* permit persons to whom the Software is furnished to do so, subject to  */
+/* the following conditions:                                              */
+/*                                                                        */
+/* The above copyright notice and this permission notice shall be         */
+/* included in all copies or substantial portions of the Software.        */
+/*                                                                        */
+/* THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND,        */
+/* EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF     */
+/* MERCHANTABILITY, FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. */
+/* IN NO EVENT SHALL THE AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY   */
+/* CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER IN AN ACTION OF CONTRACT,   */
+/* TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION WITH THE      */
+/* SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.                 */
+/**************************************************************************/
+
 #include "ui/dock/agent_dock.h"
-#include "ui/shared/ui_names.h"
 #include "ui/shared/ui_detail.h"
+#include "ui/shared/ui_names.h"
 #include "ui/shared/ui_tokens.h"
+#include "ui/widgets/agent_atmosphere_control.h"
 #include "ui/widgets/agent_composer_input.h"
 #include "ui/widgets/agent_dock_resize_handle.h"
-#include "ui/widgets/agent_atmosphere_control.h"
 
 #ifdef TOOLS_ENABLED
 
 #include "agent_host.h"
-#include "llm/message_content_util.h"
-#include "core/agent_prompt.h"
 #include "llm/llm_providers.h"
+#include "llm/message_content_util.h"
 #include "visual/execution_presentation.h"
 #include "visual/preview_service.h"
 
-#include "core/io/json.h"
-#include "core/io/http_client.h"
+#include "core/agent_prompt.h"
+#include "core/config/project_settings.h"
+#include "core/input/input_event.h"
 #include "core/io/dir_access.h"
 #include "core/io/file_access.h"
+#include "core/io/http_client.h"
 #include "core/io/image.h"
+#include "core/io/json.h"
 #include "core/io/resource.h"
 #include "core/io/resource_loader.h"
-#include "core/input/input_event.h"
-#include "core/os/os.h"
-#include "core/os/time.h"
-#include "core/string/translation_server.h"
-#include "core/config/project_settings.h"
 #include "core/object/callable_mp.h"
 #include "core/object/class_db.h"
 #include "core/object/message_queue.h"
 #include "core/object/script_language.h"
+#include "core/os/os.h"
+#include "core/os/time.h"
+#include "core/string/translation_server.h"
 #include "core/templates/hash_set.h"
 #include "editor/docks/filesystem_dock.h"
 #include "editor/editor_data.h"
@@ -72,13 +102,12 @@
 #include "scene/gui/text_edit.h"
 #include "scene/gui/texture_button.h"
 #include "scene/gui/texture_rect.h"
-#include "scene/resources/image_texture.h"
 #include "scene/gui/tree.h"
-#include "scene/main/window.h"
+#include "scene/main/canvas_layer.h"
+#include "scene/main/http_request.h"
 #include "scene/main/node.h"
 #include "scene/main/scene_tree.h"
-#include "scene/main/http_request.h"
-#include "scene/main/canvas_layer.h"
+#include "scene/main/window.h"
 #include "scene/resources/animation.h"
 #include "scene/resources/gradient.h"
 #include "scene/resources/gradient_texture.h"
@@ -88,13 +117,11 @@
 #include "servers/audio/audio_server.h"
 #include "servers/display/display_server.h"
 
-
 namespace agent {
 
 using namespace ui_names;
 using namespace ui_tokens;
 using namespace ui_detail;
-
 
 void AgentDock::_render_resources(AgentHost *p_host) {
 	if (chrome_ui.resources_list == nullptr || chrome_ui.resources_status == nullptr) {
@@ -221,8 +248,8 @@ void AgentDock::_render_resources(AgentHost *p_host) {
 		if (review_ui.banner_title != nullptr) {
 			const Array pending_approvals = p_host->llm_pending_approvals();
 			review_ui.banner_title->set_text(pending_approvals.is_empty()
-					? TTR("Changes in this chat")
-					: TTR("{v} tool calls awaiting approval").format(Dictionary({ { "v", pending_approvals.size() } })));
+							? TTR("Changes in this chat")
+							: TTR("{v} tool calls awaiting approval").format(Dictionary({ { "v", pending_approvals.size() } })));
 		}
 		if (review_ui.meta != nullptr) {
 			if (written == 0) {
@@ -260,11 +287,11 @@ void AgentDock::_render_resources(AgentHost *p_host) {
 		}
 		if (chat_ui.changes_label != nullptr) {
 			chat_ui.changes_label->set_text(current_run_written > 0
-					? TTR("{current_run_written} files pending review").format(Dictionary({ { "current_run_written", current_run_written } }))
-					: String());
+							? TTR("{current_run_written} files pending review").format(Dictionary({ { "current_run_written", current_run_written } }))
+							: String());
 			chat_ui.changes_label->set_tooltip_text(current_run_written > 0
-					? TTR("Files touched by this run; staged changes need Apply, written changes can be kept or reverted")
-					: String());
+							? TTR("Files touched by this run; staged changes need Apply, written changes can be kept or reverted")
+							: String());
 		}
 		if (chat_ui.changes_keep != nullptr) {
 			chat_ui.changes_keep->set_disabled(current_run_written == 0);
@@ -287,8 +314,8 @@ void AgentDock::_render_resources(AgentHost *p_host) {
 		}
 		if (review_ui.selected != nullptr) {
 			review_ui.selected->set_text(written == 0
-					? TTR("No changed files")
-					: TTR("Select a file to show its path"));
+							? TTR("No changed files")
+							: TTR("Select a file to show its path"));
 			if (written == 0) {
 				review_ui.selected->set_tooltip_text(String());
 			}
@@ -394,8 +421,8 @@ void AgentDock::_open_artifact(const String &p_path) {
 	const Error opened = OS::get_singleton()->shell_open(absolute);
 	if (chat_ui.status != nullptr) {
 		chat_ui.status->set_text(opened == OK
-				? TTR("Opened {path}").format(Dictionary({ { "path", p_path } }))
-				: TTR("Cannot open {path}").format(Dictionary({ { "path", p_path } })));
+						? TTR("Opened {path}").format(Dictionary({ { "path", p_path } }))
+						: TTR("Cannot open {path}").format(Dictionary({ { "path", p_path } })));
 	}
 }
 
@@ -484,8 +511,8 @@ void AgentDock::_render_review_diff(const Dictionary &p_meta) {
 		const String reason = String(p_meta.get("diff_reason", ""));
 		review_ui.diff_view->push_color(kAgentMuted);
 		review_ui.diff_view->add_text(reason == "too_large"
-				? TTR("File too large; no line-by-line diff was generated.\n")
-				: TTR("Binary file; text diff is not shown.\n"));
+						? TTR("File too large; no line-by-line diff was generated.\n")
+						: TTR("Binary file; text diff is not shown.\n"));
 		review_ui.diff_view->pop();
 		return;
 	}

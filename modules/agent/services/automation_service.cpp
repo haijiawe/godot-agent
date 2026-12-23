@@ -1,11 +1,58 @@
+/**************************************************************************/
+/*  automation_service.cpp                                                */
+/**************************************************************************/
+/*                         This file is part of:                          */
+/*                             GODOT ENGINE                               */
+/*                        https://godotengine.org                         */
+/**************************************************************************/
+/* Copyright (c) 2014-present Godot Engine contributors (see AUTHORS.md). */
+/* Copyright (c) 2007-2014 Juan Linietsky, Ariel Manzur.                  */
+/*                                                                        */
+/* Permission is hereby granted, free of charge, to any person obtaining  */
+/* a copy of this software and associated documentation files (the        */
+/* "Software"), to deal in the Software without restriction, including    */
+/* without limitation the rights to use, copy, modify, merge, publish,    */
+/* distribute, sublicense, and/or sell copies of the Software, and to     */
+/* permit persons to whom the Software is furnished to do so, subject to  */
+/* the following conditions:                                              */
+/*                                                                        */
+/* The above copyright notice and this permission notice shall be         */
+/* included in all copies or substantial portions of the Software.        */
+/*                                                                        */
+/* THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND,        */
+/* EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF     */
+/* MERCHANTABILITY, FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. */
+/* IN NO EVENT SHALL THE AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY   */
+/* CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER IN AN ACTION OF CONTRACT,   */
+/* TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION WITH THE      */
+/* SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.                 */
+/**************************************************************************/
+
 #include "services/automation_service.h"
-#include "agent_host.h"
 
 #include "agent_host.h"
-#include "services/host_internal.h"
+#include "exec/exec_tools.h"
+#include "external/external_server.h"
+#include "llm/llm_providers.h"
 #include "llm/message_content_util.h"
-
-#include <cstring>
+#include "logs/log_tail.h"
+#include "plugins/plugin_tools.h"
+#include "project/acceptance.h"
+#include "register_tools.h"
+#include "runtime/runtime_manager.h"
+#include "sandbox/sandbox.h"
+#include "schedule/schedule_rule.h"
+#include "schedule/schedule_store.h"
+#include "services/host_internal.h"
+#include "skill/bundled_skills.h"
+#include "skill/skill_bundled.h"
+#include "skill/skill_tools.h"
+#include "visual/editor_presentation.h"
+#include "visual/execution_presentation.h"
+#include "visual/preview_service.h"
+#include "workspace/editor_file_sync.h"
+#include "workspace/text.h"
+#include "workspace/workspace_util.h"
 
 #include "core/agent_metrics.h"
 #include "core/agent_prompt.h"
@@ -13,6 +60,7 @@
 #include "core/config/project_settings.h"
 #include "core/core_bind.h"
 #include "core/error/error_macros.h"
+#include "core/errors.h"
 #include "core/io/dir_access.h"
 #include "core/io/file_access.h"
 #include "core/io/image.h"
@@ -24,51 +72,32 @@
 #include "core/os/os.h"
 #include "core/os/time.h"
 #include "core/variant/array.h"
-#include "core/errors.h"
-#include "exec/exec_tools.h"
-#include "external/external_server.h"
-#include "logs/log_tail.h"
-#include "llm/llm_providers.h"
-#include "project/acceptance.h"
-#include "plugins/plugin_tools.h"
-#include "register_tools.h"
-#include "runtime/runtime_manager.h"
-#include "scene/scene_query.h"
-#include "visual/editor_presentation.h"
-#include "visual/execution_presentation.h"
-#include "visual/preview_service.h"
 #include "scene/main/node.h"
 #include "scene/main/scene_tree.h"
+#include "scene/scene_query.h"
 #include "servers/display/display_server.h"
-#include "workspace/text.h"
-#include "workspace/editor_file_sync.h"
-#include "workspace/workspace_util.h"
-#include "sandbox/sandbox.h"
-#include "schedule/schedule_rule.h"
-#include "schedule/schedule_store.h"
-#include "skill/bundled_skills.h"
-#include "skill/skill_bundled.h"
-#include "skill/skill_tools.h"
+
+#include <cstring>
 
 #ifdef TOOLS_ENABLED
+#include "ui/dock/agent_dock.h"
+
 #include "editor/docks/editor_dock_manager.h"
 #include "editor/editor_data.h"
 #include "editor/editor_interface.h"
 #include "editor/editor_node.h"
+#include "editor/editor_undo_redo_manager.h"
 #include "editor/file_system/editor_file_system.h"
 #include "editor/scene/editor_scene_tabs.h"
 #include "editor/script/script_editor_plugin.h"
 #include "editor/settings/editor_settings.h"
-#include "editor/editor_undo_redo_manager.h"
-#include "ui/dock/agent_dock.h"
 #endif
-
 
 namespace agent {
 
 #include "services/host_helpers.inc"
 
-bool AutomationService::register_hook(const String &p_name, const String &p_phase, const Callable &p_handler){
+bool AutomationService::register_hook(const String &p_name, const String &p_phase, const Callable &p_handler) {
 	const String name = p_name.strip_edges();
 	const String phase = p_phase.strip_edges();
 	if (name.is_empty() || !p_handler.is_valid()) {
@@ -94,7 +123,7 @@ bool AutomationService::register_hook(const String &p_name, const String &p_phas
 	return true;
 }
 
-bool AutomationService::unregister_hook(const String &p_name){
+bool AutomationService::unregister_hook(const String &p_name) {
 	const String name = p_name.strip_edges();
 	bool removed = false;
 	for (int i = host->hook_entries.size() - 1; i >= 0; i--) {
@@ -106,7 +135,7 @@ bool AutomationService::unregister_hook(const String &p_name){
 	return removed;
 }
 
-Array AutomationService::list_hooks() const{
+Array AutomationService::list_hooks() const {
 	Array out;
 	for (int i = 0; i < host->hook_entries.size(); i++) {
 		Dictionary entry;
@@ -117,7 +146,7 @@ Array AutomationService::list_hooks() const{
 	return out;
 }
 
-bool AutomationService::has_hooks(const String &p_phase) const{
+bool AutomationService::has_hooks(const String &p_phase) const {
 	for (int i = 0; i < host->hook_entries.size(); i++) {
 		if (host->hook_entries[i].phase == p_phase) {
 			return true;
@@ -126,7 +155,7 @@ bool AutomationService::has_hooks(const String &p_phase) const{
 	return false;
 }
 
-Dictionary AutomationService::run_hook_phase(const String &p_phase, const Dictionary &p_context){
+Dictionary AutomationService::run_hook_phase(const String &p_phase, const Dictionary &p_context) {
 	Dictionary out;
 	out["ok"] = true;
 	out["changed"] = false;
@@ -266,7 +295,7 @@ Dictionary AutomationService::run_hook_phase(const String &p_phase, const Dictio
 	return out;
 }
 
-void AutomationService::emit_event(const String &p_type, const Dictionary &p_data){
+void AutomationService::emit_event(const String &p_type, const Dictionary &p_data) {
 	constexpr int kMaxEventLog = 1024;
 	AgentHost::EventRecord record;
 	record.seq = host->next_event_seq++;
@@ -306,13 +335,13 @@ void AutomationService::emit_event(const String &p_type, const Dictionary &p_dat
 	host->event_file->flush();
 }
 
-void AutomationService::emit_kernel_event(const Dictionary &p_event){
+void AutomationService::emit_kernel_event(const Dictionary &p_event) {
 	// The event is already durable in the session journal; this surface only
 	// carries an immutable copy to observers.
 	host->emit_signal("kernel_event", p_event);
 }
 
-Array AutomationService::get_persisted_events(uint64_t p_since_seq, int p_limit) const{
+Array AutomationService::get_persisted_events(uint64_t p_since_seq, int p_limit) const {
 	Array out;
 	const int limit = CLAMP(p_limit, 1, 256);
 	bool truncated = false;
@@ -352,11 +381,11 @@ Array AutomationService::get_persisted_events(uint64_t p_since_seq, int p_limit)
 	return out;
 }
 
-uint64_t AutomationService::get_oldest_event_seq() const{
+uint64_t AutomationService::get_oldest_event_seq() const {
 	return host->event_log.is_empty() ? host->next_event_seq : host->event_log[0].seq;
 }
 
-Array AutomationService::get_events(uint64_t p_since_seq, int p_limit) const{
+Array AutomationService::get_events(uint64_t p_since_seq, int p_limit) const {
 	Array out;
 	const int limit = CLAMP(p_limit, 1, 256);
 	for (int i = 0; i < host->event_log.size(); i++) {
@@ -377,7 +406,7 @@ Array AutomationService::get_events(uint64_t p_since_seq, int p_limit) const{
 	return out;
 }
 
-Dictionary AutomationService::schedule_tick(int64_t p_now_ms){
+Dictionary AutomationService::schedule_tick(int64_t p_now_ms) {
 	if (host->llm == nullptr) {
 		return ToolResult::failure("unsupported", "LLM loop is not initialized").to_dictionary();
 	}
@@ -460,7 +489,7 @@ Dictionary AutomationService::schedule_tick(int64_t p_now_ms){
 	return out;
 }
 
-Dictionary AutomationService::goal_state(const String &p_chat_id){
+Dictionary AutomationService::goal_state(const String &p_chat_id) {
 	LlmAgent *agent = host->llm_agent_for_chat(p_chat_id);
 	if (agent == nullptr) {
 		return ToolResult::failure("unsupported", "LLM loop is not initialized").to_dictionary();
@@ -472,7 +501,7 @@ Dictionary AutomationService::goal_state(const String &p_chat_id){
 	return out;
 }
 
-Dictionary AutomationService::goal_start(const String &p_chat_id, const String &p_text, int p_max_rounds){
+Dictionary AutomationService::goal_start(const String &p_chat_id, const String &p_text, int p_max_rounds) {
 	LlmAgent *agent = host->llm_agent_for_chat(p_chat_id);
 	if (agent == nullptr) {
 		return ToolResult::failure("unsupported", "LLM loop is not initialized").to_dictionary();
@@ -480,7 +509,7 @@ Dictionary AutomationService::goal_start(const String &p_chat_id, const String &
 	return _goal_result(agent, agent->goal_start(p_text, p_max_rounds));
 }
 
-Dictionary AutomationService::goal_end(const String &p_chat_id, const String &p_reason, const String &p_note){
+Dictionary AutomationService::goal_end(const String &p_chat_id, const String &p_reason, const String &p_note) {
 	LlmAgent *agent = host->llm_agent_for_chat(p_chat_id);
 	if (agent == nullptr) {
 		return ToolResult::failure("unsupported", "LLM loop is not initialized").to_dictionary();
@@ -488,7 +517,7 @@ Dictionary AutomationService::goal_end(const String &p_chat_id, const String &p_
 	return _goal_result(agent, agent->goal_end(p_reason, p_note));
 }
 
-Array AutomationService::skill_roots() const{
+Array AutomationService::skill_roots() const {
 	const Vector<String> roots = default_skill_roots(host->project_root);
 	Array out;
 	for (int i = 0; i < roots.size(); i++) {
@@ -497,7 +526,7 @@ Array AutomationService::skill_roots() const{
 	return out;
 }
 
-void AutomationService::_refresh_skill_tool_summary(){
+void AutomationService::_refresh_skill_tool_summary() {
 	const StringName tool_name = "skill.load";
 	const ToolDef *def = host->registry.find(tool_name);
 	if (def == nullptr) {
@@ -514,7 +543,7 @@ void AutomationService::_refresh_skill_tool_summary(){
 	host->registry.set_summary(tool_name, roster.is_empty() ? base : base + " " + roster);
 }
 
-Dictionary AutomationService::skills_reload(){
+Dictionary AutomationService::skills_reload() {
 	// Shipped packs first: they land in `user://agent_skills/<pack>/`, and the
 	// scan below then sees them like any installed skill. A pack directory that
 	// already exists is left alone - that copy may be the user's edited one.
@@ -598,11 +627,11 @@ Dictionary AutomationService::skills_reload(){
 	return out;
 }
 
-Dictionary AutomationService::skills_status(){
+Dictionary AutomationService::skills_status() {
 	return host->skills_reload();
 }
 
-void AutomationService::_refresh_playbook_tool_summary(){
+void AutomationService::_refresh_playbook_tool_summary() {
 	const StringName tool_name = "playbook.load";
 	const ToolDef *def = host->registry.find(tool_name);
 	if (def == nullptr) {
@@ -620,7 +649,7 @@ void AutomationService::_refresh_playbook_tool_summary(){
 	print_line(vformat("AGENT_PLAYBOOK_INDEX_LEN=%d", (base + " Available playbooks: " + index).length()));
 }
 
-Dictionary AutomationService::playbooks_reload(){
+Dictionary AutomationService::playbooks_reload() {
 	host->playbook_scan_cache = scan_playbooks(default_playbook_roots(host->project_root));
 	host->_refresh_playbook_tool_summary();
 	host->_invalidate_tool_cache();
@@ -650,7 +679,7 @@ Dictionary AutomationService::playbooks_reload(){
 	return out;
 }
 
-Array AutomationService::playbook_roots() const{
+Array AutomationService::playbook_roots() const {
 	const Vector<String> roots = default_playbook_roots(host->project_root);
 	Array out;
 	for (int i = 0; i < roots.size(); i++) {
@@ -659,7 +688,7 @@ Array AutomationService::playbook_roots() const{
 	return out;
 }
 
-void AutomationService::_load_team_policy(){
+void AutomationService::_load_team_policy() {
 	String path = host->team_policy_path;
 	if (path.is_empty()) {
 		path = ".agent/team_policy.json";
@@ -685,7 +714,7 @@ void AutomationService::_load_team_policy(){
 	}
 }
 
-Dictionary AutomationService::team_policy_reload(){
+Dictionary AutomationService::team_policy_reload() {
 	host->_load_team_policy();
 	Dictionary out = host->team_policy_state();
 	out["ok"] = host->team_policy.is_loaded() ? host->team_policy.is_valid() : true;
@@ -696,21 +725,21 @@ Dictionary AutomationService::team_policy_reload(){
 	return out;
 }
 
-bool AutomationService::team_policy_allows(const String &p_role, const String &p_tool) const{
+bool AutomationService::team_policy_allows(const String &p_role, const String &p_tool) const {
 	if (!host->team_policy.is_loaded()) {
 		return true;
 	}
 	return host->team_policy.allows(p_role, p_tool);
 }
 
-bool AutomationService::team_policy_allows_roles(const Array &p_roles, const String &p_tool) const{
+bool AutomationService::team_policy_allows_roles(const Array &p_roles, const String &p_tool) const {
 	if (!host->team_policy.is_loaded()) {
 		return true;
 	}
 	return host->team_policy.allows(p_roles, p_tool);
 }
 
-String AutomationService::work_mode_prompt() const{
+String AutomationService::work_mode_prompt() const {
 	if (host->work_mode == "game") {
 		return agent_prompt("当前工作模式：游戏开发。主代理先和用户聊清需求；只读检查可自己做，涉及主策划、战斗、数值、关卡、文案、主美术、原画、3D、场景、UI/UX、动画、特效、技术美术、音频、程序、引擎、服务端、测试、构建发布、本地化等具体工作时，按岗位派给团队子代理；跨岗位任务拆成多个有边界和验收的子任务。不要主动修改 Godot 引擎源码。",
 				"Current work mode: game development. The main agent clarifies requirements with the user first; read-only inspection can be done directly. For concrete work in design, combat, numeric, level, narrative, art, concept, 3D, environment, UI/UX, animation, VFX, technical art, audio, programming, engine, server, QA, build/release, or localization, dispatch to team subagents by role; split cross-role work into bounded subtasks with acceptance criteria. Do not modify Godot engine source unless asked.");
@@ -723,7 +752,7 @@ String AutomationService::work_mode_prompt() const{
 			"Current work mode: project policy. Team roles and tool scopes follow the project's .agent/team_policy.json.");
 }
 
-Dictionary AutomationService::set_work_mode(const String &p_mode){
+Dictionary AutomationService::set_work_mode(const String &p_mode) {
 	if (!host->editor_mode) {
 		return ToolResult::failure(err::UNSUPPORTED, "work modes are editor-only").to_dictionary();
 	}
@@ -781,7 +810,7 @@ Dictionary AutomationService::set_work_mode(const String &p_mode){
 	return out;
 }
 
-void AutomationService::_on_process_frame(){
+void AutomationService::_on_process_frame() {
 	const uint64_t frame_started = Time::get_singleton()->get_ticks_usec();
 	if (host->runtime != nullptr) {
 		host->runtime->on_frame();
@@ -851,7 +880,7 @@ void AutomationService::_on_process_frame(){
 	}
 }
 
-void AutomationService::_deferred_attach(){
+void AutomationService::_deferred_attach() {
 	if (host->frame_hooked) {
 		return;
 	}
@@ -873,7 +902,7 @@ void AutomationService::_deferred_attach(){
 #endif
 }
 
-void AutomationService::_poll_visual_preview(){
+void AutomationService::_poll_visual_preview() {
 	Engine *engine = Engine::get_singleton();
 	const uint64_t frame = engine != nullptr ? engine->get_process_frames() : 0;
 	if (host->visual_baseline_pending) {
@@ -922,7 +951,7 @@ void AutomationService::_poll_visual_preview(){
 	host->visual_after_frame = 0;
 }
 
-Array AutomationService::_visual_history_snapshot(const String &p_chat_id) const{
+Array AutomationService::_visual_history_snapshot(const String &p_chat_id) const {
 	Array out;
 	if (p_chat_id.is_empty() || host->visual_history_chat != p_chat_id) {
 		return out;
@@ -933,7 +962,7 @@ Array AutomationService::_visual_history_snapshot(const String &p_chat_id) const
 	return out;
 }
 
-void AutomationService::_load_visual_history(const String &p_chat_id){
+void AutomationService::_load_visual_history(const String &p_chat_id) {
 	host->visual_pending = Dictionary();
 	host->visual_after_frame = 0;
 	host->visual_state = Dictionary();
@@ -956,14 +985,14 @@ void AutomationService::_load_visual_history(const String &p_chat_id){
 	}
 }
 
-void AutomationService::_save_visual_history() const{
+void AutomationService::_save_visual_history() const {
 	if (host->visual_chat_id.is_empty() || host->visual_history_chat != host->visual_chat_id) {
 		return;
 	}
 	PreviewService::save_execution_history(host->visual_chat_id, host->visual_state, host->_visual_history_snapshot(host->visual_chat_id));
 }
 
-String AutomationService::visual_chat_dir(const String &p_chat_id) const{
+String AutomationService::visual_chat_dir(const String &p_chat_id) const {
 	const String chat = p_chat_id.is_empty() ? host->chat_store.active_id() : p_chat_id;
 	if (chat.is_empty() || chat.contains("..") || chat.contains("/") || chat.contains("\\") ||
 			chat.contains(":")) {

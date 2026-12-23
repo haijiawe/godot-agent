@@ -104,15 +104,13 @@ class ModelHandler(BaseHTTPRequestHandler):
                 ),
                 encoding="utf-8",
             )
-        payload = json.dumps(
-            {
-                "data": [
-                    {"id": "g173-model-a", "reasoningEfforts": ["low", "high"]},
-                    {"id": "g173-model-b", "reasoningEfforts": ["low", "high"]},
-                    {"id": "g173-model-c", "reasoningEfforts": ["low", "high"]},
-                ]
-            }
-        ).encode("utf-8")
+        payload = json.dumps({
+            "data": [
+                {"id": "g173-model-a", "reasoningEfforts": ["low", "high"]},
+                {"id": "g173-model-b", "reasoningEfforts": ["low", "high"]},
+                {"id": "g173-model-c", "reasoningEfforts": ["low", "high"]},
+            ]
+        }).encode("utf-8")
         self.send_response(200)
         self.send_header("Content-Type", "application/json")
         self.send_header("Content-Length", str(len(payload)))

@@ -1,13 +1,43 @@
+/**************************************************************************/
+/*  external_server.cpp                                                   */
+/**************************************************************************/
+/*                         This file is part of:                          */
+/*                             GODOT ENGINE                               */
+/*                        https://godotengine.org                         */
+/**************************************************************************/
+/* Copyright (c) 2014-present Godot Engine contributors (see AUTHORS.md). */
+/* Copyright (c) 2007-2014 Juan Linietsky, Ariel Manzur.                  */
+/*                                                                        */
+/* Permission is hereby granted, free of charge, to any person obtaining  */
+/* a copy of this software and associated documentation files (the        */
+/* "Software"), to deal in the Software without restriction, including    */
+/* without limitation the rights to use, copy, modify, merge, publish,    */
+/* distribute, sublicense, and/or sell copies of the Software, and to     */
+/* permit persons to whom the Software is furnished to do so, subject to  */
+/* the following conditions:                                              */
+/*                                                                        */
+/* The above copyright notice and this permission notice shall be         */
+/* included in all copies or substantial portions of the Software.        */
+/*                                                                        */
+/* THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND,        */
+/* EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF     */
+/* MERCHANTABILITY, FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. */
+/* IN NO EVENT SHALL THE AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY   */
+/* CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER IN AN ACTION OF CONTRACT,   */
+/* TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION WITH THE      */
+/* SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.                 */
+/**************************************************************************/
+
 #include "external/external_server.h"
 
 #include "agent_host.h"
 #include "logs/agent_log.h"
 #include "workspace/workspace_read.h"
 
-#include "core/io/ip_address.h"
-#include "core/io/json.h"
 #include "core/io/dir_access.h"
 #include "core/io/file_access.h"
+#include "core/io/ip_address.h"
+#include "core/io/json.h"
 #include "core/io/stream_peer_tcp.h"
 #include "core/io/stream_peer_tls.h"
 #include "core/os/os.h"
@@ -39,7 +69,7 @@ constexpr int kMaxFastPathResponses = 32;
 uint64_t _now_us() {
 	return uint64_t(std::chrono::duration_cast<std::chrono::microseconds>(
 			std::chrono::steady_clock::now().time_since_epoch())
-						 .count());
+					.count());
 }
 
 int64_t _now_unix_seconds() {
@@ -1577,7 +1607,7 @@ bool ExternalServer::_try_fast_agent_snapshot(const Dictionary &p_request, uint6
 	// A main-thread request may have invalidated (or replaced) the result while
 	// we copied it. Only serve the exact generation we observed.
 	if ((compact ? !snapshot_dedup_result_ready.load(std::memory_order_acquire)
-				: !snapshot_result_ready.load(std::memory_order_acquire)) ||
+				 : !snapshot_result_ready.load(std::memory_order_acquire)) ||
 			snapshot_result_generation.load(std::memory_order_acquire) != generation) {
 		return false;
 	}
@@ -1798,7 +1828,7 @@ Dictionary ExternalServer::_call_tool_mcp(const String &p_name, const Dictionary
 	options["dry_run"] = p_params.has("dry_run") ? bool(p_params["dry_run"]) : false;
 	// G292: the review overlay is how the in-editor chat gates writes, so an
 	// external client (and the G292 regression) needs a way to ask for the same
-	// staging behaviour instead of writing straight to disk.
+	// staging behavior instead of writing straight to disk.
 	if (p_params.has("stage_writes")) {
 		options["stage_writes"] = bool(p_params["stage_writes"]);
 	}
@@ -2143,7 +2173,7 @@ void ExternalServer::poll(bool p_readonly) {
 			// because it executes a nested tools/call for every entry.
 			const String request_method = String(request.request.get("method", ""));
 			if ((request_method == "tools/call" || request_method == "tools/call_batch" ||
-							request_method == "tools/batch") &&
+						request_method == "tools/batch") &&
 					(!connection_state.has(request.connection_id) || !_is_authorized(request.connection_id))) {
 				main_inflight.store(0, std::memory_order_release);
 				continue;

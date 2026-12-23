@@ -1,24 +1,47 @@
 /**************************************************************************/
 /*  animation_tools_internal.h                                            */
-/*  Shared includes + file-local helpers for the split animation.* tools. */
 /**************************************************************************/
+/*                         This file is part of:                          */
+/*                             GODOT ENGINE                               */
+/*                        https://godotengine.org                         */
+/**************************************************************************/
+/* Copyright (c) 2014-present Godot Engine contributors (see AUTHORS.md). */
+/* Copyright (c) 2007-2014 Juan Linietsky, Ariel Manzur.                  */
+/*                                                                        */
+/* Permission is hereby granted, free of charge, to any person obtaining  */
+/* a copy of this software and associated documentation files (the        */
+/* "Software"), to deal in the Software without restriction, including    */
+/* without limitation the rights to use, copy, modify, merge, publish,    */
+/* distribute, sublicense, and/or sell copies of the Software, and to     */
+/* permit persons to whom the Software is furnished to do so, subject to  */
+/* the following conditions:                                              */
+/*                                                                        */
+/* The above copyright notice and this permission notice shall be         */
+/* included in all copies or substantial portions of the Software.        */
+/*                                                                        */
+/* THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND,        */
+/* EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF     */
+/* MERCHANTABILITY, FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. */
+/* IN NO EVENT SHALL THE AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY   */
+/* CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER IN AN ACTION OF CONTRACT,   */
+/* TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION WITH THE      */
+/* SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.                 */
+/**************************************************************************/
+
 #pragma once
 
+#include "agent_host.h"
 #include "animation/animation_tools.h"
 #include "animation/animation_tree_util.h"
-
-#include <climits>
 #include "resource/image_value_util.h"
-#include <cmath>
 
-#include "agent_host.h"
-#include "core/object_inspect_util.h"
 #include "core/errors.h"
 #include "core/io/resource.h"
 #include "core/io/resource_loader.h"
 #include "core/math/math_funcs.h"
 #include "core/object/class_db.h"
 #include "core/object/undo_redo.h"
+#include "core/object_inspect_util.h"
 #include "scene/animation/animation_blend_tree.h"
 #include "scene/animation/animation_node_state_machine.h"
 #include "scene/animation/animation_player.h"
@@ -28,6 +51,9 @@
 #include "scene/resources/animation_library.h"
 #include "scene/resources/audio/audio_stream.h"
 #include "scene/scene_node_util.h"
+
+#include <climits>
+#include <cmath>
 
 #ifdef TOOLS_ENABLED
 #include "editor/editor_interface.h"
@@ -306,7 +332,6 @@ static Variant json_safe(const Variant &p_value, int p_depth = 0) {
 			return String(Variant::get_type_name(p_value.get_type()));
 	}
 }
-
 
 static String track_type_name(Animation::TrackType p_type) {
 	switch (p_type) {

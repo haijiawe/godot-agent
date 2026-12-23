@@ -36,7 +36,7 @@ env_agent.add_source_files(env.modules_sources, "llm/*.cpp")
 env_agent.add_source_files(env.modules_sources, "llm/projector/*.cpp")
 env_agent.add_source_files(env.modules_sources, "services/*.cpp")
 env_agent.add_source_files(env.modules_sources, "external/*.cpp")
-# ui/ is organised as packages: shared -> widgets -> dock -> feature modules.
+# ui/ is organized as packages: shared -> widgets -> dock -> feature modules.
 for _ui_pkg in ("shared", "widgets", "dock", "chat", "workbench", "panels", "tools"):
     env_agent.add_source_files(env.modules_sources, "ui/%s/*.cpp" % _ui_pkg)
 env_agent.add_source_files(env.modules_sources, "font/*.cpp")

@@ -1,28 +1,58 @@
+/**************************************************************************/
+/*  turn_controller.cpp                                                   */
+/**************************************************************************/
+/*                         This file is part of:                          */
+/*                             GODOT ENGINE                               */
+/*                        https://godotengine.org                         */
+/**************************************************************************/
+/* Copyright (c) 2014-present Godot Engine contributors (see AUTHORS.md). */
+/* Copyright (c) 2007-2014 Juan Linietsky, Ariel Manzur.                  */
+/*                                                                        */
+/* Permission is hereby granted, free of charge, to any person obtaining  */
+/* a copy of this software and associated documentation files (the        */
+/* "Software"), to deal in the Software without restriction, including    */
+/* without limitation the rights to use, copy, modify, merge, publish,    */
+/* distribute, sublicense, and/or sell copies of the Software, and to     */
+/* permit persons to whom the Software is furnished to do so, subject to  */
+/* the following conditions:                                              */
+/*                                                                        */
+/* The above copyright notice and this permission notice shall be         */
+/* included in all copies or substantial portions of the Software.        */
+/*                                                                        */
+/* THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND,        */
+/* EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF     */
+/* MERCHANTABILITY, FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. */
+/* IN NO EVENT SHALL THE AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY   */
+/* CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER IN AN ACTION OF CONTRACT,   */
+/* TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION WITH THE      */
+/* SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.                 */
+/**************************************************************************/
+
 // TurnController (C2): LLM turn state machine, request start, retry, stream finish, poll/cancel.
 // C2 split from llm_agent.cpp: method definitions for LlmAgent live in sibling
 // translation units; llm_agent.h remains the single class declaration.
-#include "llm_agent.h"
-
 #include "agent_host.h"
+#include "goal/goal_model.h"
+#include "llm/core_tools.inc"
+#include "llm/llm_cache.h"
+#include "llm/llm_providers.h"
 #include "llm/message_content_util.h"
-#include "core/agent_prompt.h"
+#include "llm_agent.h"
+#include "project/acceptance.h"
+#include "visual/execution_presentation.h"
+
 #include "core/agent_metrics.h"
+#include "core/agent_prompt.h"
 #include "core/core_bind.h"
 #include "core/io/dir_access.h"
 #include "core/io/file_access.h"
 #include "core/io/json.h"
-#include "core/templates/hash_set.h"
+#include "core/math/math_funcs.h"
 #include "core/object/callable_mp.h"
+#include "core/object/worker_thread_pool.h"
 #include "core/os/os.h"
 #include "core/os/time.h"
-#include "core/object/worker_thread_pool.h"
-#include "llm/llm_cache.h"
-#include "llm/llm_providers.h"
-#include "core/math/math_funcs.h"
-#include "llm/core_tools.inc"
-#include "goal/goal_model.h"
-#include "project/acceptance.h"
-#include "visual/execution_presentation.h"
+#include "core/templates/hash_set.h"
 
 #ifdef TOOLS_ENABLED
 #include "editor/editor_undo_redo_manager.h"
@@ -87,7 +117,7 @@ static const char *kSystemPromptEn =
 		"When verifying playable behavior, use playtest.run to start the game process, execute wait/input/command steps, and use expect for deterministic assertions on game commands; only a successful call counts as evidence for task.verify; do not substitute desktop mouse and keyboard input.\n"
 		"When the project root has res://.agent/acceptance.json, it is the acceptance contract: at the start call project.acceptance action=read and copy its requirements (files, main scene, required command names, source rules); follow it. playtest.run pre-checks command names against the contract and errors on names not in it; before wrapping up call project.acceptance action=check; if items remain, the turn will not end and the violation list comes back to you. Copy command names from the contract verbatim; do not invent new ones."
 		"Build a playable game in this order; do not skip steps: set the main scene, viewport size and input map with project.setting; write the smallest skeleton that starts, and run it once to confirm it does not error; then for every mechanic you add (movement, collision, score, win/lose) call playtest.run once and assert it really works with runtime.command and runtime.object; after drawing with canvas.* always read back with inspect, hand repeating textures to image.generate, and give key actions a sound with audio.generate; before wrapping up call project.acceptance action=check, and use export.run when a distributable build is required.\n"
-		"Verify playable behaviour only through playtest.run and runtime.*. engine.call is a debug escape hatch and never acceptance evidence; when it returns precondition_failed switch to playtest instead of retrying the same call.\n"
+		"Verify playable behavior only through playtest.run and runtime.*. engine.call is a debug escape hatch and never acceptance evidence; when it returns precondition_failed switch to playtest instead of retrying the same call.\n"
 		"One turn has a bounded step budget: ship the smallest playable loop first and add content piece by piece; do not write dozens of files in one go.";
 
 // The model writes replies for the user, so those follow the editor UI
@@ -493,7 +523,6 @@ static void _scan_patch_target_paths(const String &p_patch, Vector<String> &r_pa
 	}
 }
 
-
 Array LlmAgent::_snapshot_messages() {
 	if (compaction_message_offset <= 0) {
 		Array plain = messages.duplicate(true);
@@ -730,23 +759,17 @@ Array LlmAgent::_build_request_messages() {
 		const String attempts = write_tool_calls > 0
 				? vformat(agent_prompt("已有 %d 次写入尝试但都没有成功。", "There have been %d write attempts but none succeeded."), write_tool_calls)
 				: String();
-		effective_system += "\n" + vformat(
-				agent_prompt("你已经连续 %d 次只读调用，本回合还没有成功写入。%s不要再换 offset 重读同一文件：信息够就立刻调用写工具。修改已有文件优先 workspace.write（path + content 整文件重写，overwrite=true），失败再 apply_patch；已打开场景里增删节点优先 scene.mutate（operation=create, scene_path, parent_path, name 即可实例化场景）。信息不够就用一句话说明缺什么并停止。",
-						"You have made %d consecutive read-only calls and no successful write this turn. %sDo not re-read the same file with a different offset: if you have enough information, call a write tool now. For existing files prefer workspace.write (path + content, whole-file rewrite, overwrite=true); if that fails, use apply_patch. For adding or removing nodes in an open scene prefer scene.mutate (operation=create, scene_path, parent_path, name can instantiate a scene). If information is insufficient, state what is missing in one sentence and stop."),
-				read_only_streak, attempts);
+		effective_system += "\n" + vformat(agent_prompt("你已经连续 %d 次只读调用，本回合还没有成功写入。%s不要再换 offset 重读同一文件：信息够就立刻调用写工具。修改已有文件优先 workspace.write（path + content 整文件重写，overwrite=true），失败再 apply_patch；已打开场景里增删节点优先 scene.mutate（operation=create, scene_path, parent_path, name 即可实例化场景）。信息不够就用一句话说明缺什么并停止。", "You have made %d consecutive read-only calls and no successful write this turn. %sDo not re-read the same file with a different offset: if you have enough information, call a write tool now. For existing files prefer workspace.write (path + content, whole-file rewrite, overwrite=true); if that fails, use apply_patch. For adding or removing nodes in an open scene prefer scene.mutate (operation=create, scene_path, parent_path, name can instantiate a scene). If information is insufficient, state what is missing in one sentence and stop."), read_only_streak, attempts);
 	}
 	// G293: the step budget doubles as a reply budget. Without this a real run
 	// burns every step on probing tools and ends at `max_steps` with no answer
 	// for the user. The warning rides on the system prompt instead of the
 	// transcript, so it never pollutes the saved chat history.
 	if (summary_only) {
-		effective_system += "\n" + agent_prompt("本轮是收尾轮：工具已经关闭，再请求工具也不会执行。直接输出最终答复（纯文本，不要调用工具，使用当前界面语言）：做了什么、文件路径、如何验证、当前状态，以及没做完的部分。不要再描述下一步打算。",
-				"This is the wrap-up turn: tools are closed and further tool requests will not run. Output the final answer directly (plain text, no tool calls, in the current UI language): what was done, file paths, how it was verified, current state, and what remains. Do not describe next steps.");
+		effective_system += "\n" + agent_prompt("本轮是收尾轮：工具已经关闭，再请求工具也不会执行。直接输出最终答复（纯文本，不要调用工具，使用当前界面语言）：做了什么、文件路径、如何验证、当前状态，以及没做完的部分。不要再描述下一步打算。", "This is the wrap-up turn: tools are closed and further tool requests will not run. Output the final answer directly (plain text, no tool calls, in the current UI language): what was done, file paths, how it was verified, current state, and what remains. Do not describe next steps.");
 	} else if (config.auto_continue && config.wind_down_steps > 0 &&
 			config.max_steps - step_count <= config.wind_down_steps) {
-		effective_system += "\n" + vformat(agent_prompt("步数预算只剩 %d 步（上限 %d，已用 %d）。立刻停止探索和反复调试：先把已有改动保存好（staged 就调 changes.keep），然后把本轮结果写成最终答复（做了什么、文件路径、如何验证、当前状态、没做完的部分）。不要再开新的排查或打磨。",
-												 "Only %d steps remain (limit %d, used %d). Stop exploring and repeated debugging now: save existing changes (call changes.keep if staged), then write the result as a final answer (what was done, file paths, how it was verified, current state, what remains). Do not start new investigation or polishing."),
-				MAX(0, config.max_steps - step_count), config.max_steps, step_count);
+		effective_system += "\n" + vformat(agent_prompt("步数预算只剩 %d 步（上限 %d，已用 %d）。立刻停止探索和反复调试：先把已有改动保存好（staged 就调 changes.keep），然后把本轮结果写成最终答复（做了什么、文件路径、如何验证、当前状态、没做完的部分）。不要再开新的排查或打磨。", "Only %d steps remain (limit %d, used %d). Stop exploring and repeated debugging now: save existing changes (call changes.keep if staged), then write the result as a final answer (what was done, file paths, how it was verified, current state, what remains). Do not start new investigation or polishing."), MAX(0, config.max_steps - step_count), config.max_steps, step_count);
 	}
 	ContextBuilder builder;
 	const Array request_tools = _build_tools();
@@ -1251,8 +1274,8 @@ Dictionary LlmAgent::_start_request() {
 	// row and error card can be observed without editing the user's settings.
 	const String effective_endpoint =
 			(OS::get_singleton() != nullptr && OS::get_singleton()->has_environment("G321_DEAD_ENDPOINT"))
-					? "http://127.0.0.1:1/v1/chat/completions"
-					: config.endpoint;
+			? "http://127.0.0.1:1/v1/chat/completions"
+			: config.endpoint;
 	if (effective_endpoint != config.endpoint) {
 		print_line("G322 dead endpoint armed");
 	}
@@ -1451,7 +1474,8 @@ Dictionary LlmAgent::fork(int p_message_index, const String &p_prompt, const Str
 	return started;
 }
 
-Dictionary LlmAgent::retry_failed_tools(const String &p_session_id) {	Dictionary out;
+Dictionary LlmAgent::retry_failed_tools(const String &p_session_id) {
+	Dictionary out;
 	if (is_busy()) {
 		out["ok"] = false;
 		out["code"] = "busy";
@@ -1763,7 +1787,7 @@ Dictionary LlmAgent::approve(bool p_approve, const String &p_reason, bool p_reme
 		out["approved"] = false;
 		out["expired"] = expired;
 		out["message"] = expired ? String("approval expired before decision")
-								: String("no tool call is waiting for approval");
+								 : String("no tool call is waiting for approval");
 		return out;
 	}
 	if (phase != PHASE_WAITING_APPROVAL || pending_tool_index >= pending_tool_calls.size()) {
@@ -2333,7 +2357,8 @@ void LlmAgent::poll() {
 		// configured fallback a retry still reuses the same model once.
 		const Array fallback_chain = _fallback_chain();
 		const int http_status = stream.get_http_status();
-		bool hook_retry = false;		if (host != nullptr && !ephemeral && host->has_hooks("request-error")) {
+		bool hook_retry = false;
+		if (host != nullptr && !ephemeral && host->has_hooks("request-error")) {
 			Dictionary context;
 			context["turn"] = turn_sequence;
 			context["step"] = step_count;
@@ -2486,7 +2511,4 @@ Dictionary LlmAgent::cancel() {
 	return out;
 }
 
-
 } // namespace agent
-
-

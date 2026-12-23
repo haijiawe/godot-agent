@@ -1,7 +1,33 @@
 /**************************************************************************/
-/*  ui/dock/agent_dock_construct_workbench.cpp                            */
-/*  Split out of agent_dock_construct.cpp: AgentDock construction builders. */
+/*  agent_dock_construct_workbench.cpp                                    */
 /**************************************************************************/
+/*                         This file is part of:                          */
+/*                             GODOT ENGINE                               */
+/*                        https://godotengine.org                         */
+/**************************************************************************/
+/* Copyright (c) 2014-present Godot Engine contributors (see AUTHORS.md). */
+/* Copyright (c) 2007-2014 Juan Linietsky, Ariel Manzur.                  */
+/*                                                                        */
+/* Permission is hereby granted, free of charge, to any person obtaining  */
+/* a copy of this software and associated documentation files (the        */
+/* "Software"), to deal in the Software without restriction, including    */
+/* without limitation the rights to use, copy, modify, merge, publish,    */
+/* distribute, sublicense, and/or sell copies of the Software, and to     */
+/* permit persons to whom the Software is furnished to do so, subject to  */
+/* the following conditions:                                              */
+/*                                                                        */
+/* The above copyright notice and this permission notice shall be         */
+/* included in all copies or substantial portions of the Software.        */
+/*                                                                        */
+/* THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND,        */
+/* EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF     */
+/* MERCHANTABILITY, FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. */
+/* IN NO EVENT SHALL THE AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY   */
+/* CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER IN AN ACTION OF CONTRACT,   */
+/* TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION WITH THE      */
+/* SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.                 */
+/**************************************************************************/
+
 #include "ui/dock/agent_dock_construct_internal.h"
 
 #ifdef TOOLS_ENABLED
@@ -297,9 +323,7 @@ void AgentDock::_build_workbench_next_card(DockBuildCtx &ctx) {
 	ctx.workbench_next = memnew(PanelContainer);
 	ctx.workbench_next->set_name(kWorkbenchNextCard);
 	ctx.workbench_next->set_h_size_flags(Control::SIZE_EXPAND_FILL);
-	ctx.workbench_next->add_theme_style_override("panel", _agent_stylebox(
-			_agent_tinted_surface(kAgentAccent, 0.12f),
-			_agent_tinted_border(kAgentAccent, 0.32f), 8, 12, 1));
+	ctx.workbench_next->add_theme_style_override("panel", _agent_stylebox(_agent_tinted_surface(kAgentAccent, 0.12f), _agent_tinted_border(kAgentAccent, 0.32f), 8, 12, 1));
 	ctx.workbench_content->add_child(ctx.workbench_next);
 
 	HBoxContainer *workbench_next_box = memnew(HBoxContainer);

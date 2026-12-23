@@ -256,7 +256,7 @@ func _run() -> void:
 		var cancelled: Dictionary = host.llm_subagent_wait(chat_id, child_id)
 		_check(String(cancelled.get("status", "")) == "cancelled", "child_cancel_status", cancelled)
 
-	# 5. Cancelling the parent chat propagates to its children.
+	# 5. Canceling the parent chat propagates to its children.
 	var parent_hold: Dictionary = host.llm_subagent_spawn(
 		chat_id, session_id, "G150_CHILD_HOLD", ["admin"], 2, 30000
 	)

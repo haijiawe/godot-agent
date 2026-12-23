@@ -66,6 +66,7 @@ class _Handler(BaseHTTPRequestHandler):
     def log_message(self, *args: object) -> None:
         pass
 
+
 REQUIRED = [
     "host_present",
     "policy_loaded",
@@ -108,7 +109,7 @@ REQUIRED = [
     "team_tool_report",
     "workbench_brand_chinese",
     "workbench_tabs_removed",
-        "workbench_phase_chinese",
+    "workbench_phase_chinese",
     "workbench_roster_team",
     "workbench_roster_lead_chinese",
     "workbench_roster_cards",
@@ -162,9 +163,7 @@ def run(exe: Path, keep: bool, timeout: float) -> None:
             except subprocess.TimeoutExpired as exc:
                 log_file.flush()
                 partial = log_path.read_text(encoding="utf-8", errors="replace")
-                raise RuntimeError(
-                    f"editor timed out after {timeout:.0f}s\n{partial[-20000:]}"
-                ) from exc
+                raise RuntimeError(f"editor timed out after {timeout:.0f}s\n{partial[-20000:]}") from exc
         output = log_path.read_text(encoding="utf-8", errors="replace")
         if completed.returncode != 0:
             raise RuntimeError(f"editor exited {completed.returncode}\n{output[-16000:]}")

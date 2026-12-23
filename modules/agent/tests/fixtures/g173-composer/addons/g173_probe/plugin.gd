@@ -274,4 +274,3 @@ func _run() -> void:
 	_check(String(effort_meta.get("reasoning_effort", "")) == "high", "effort_metadata_first", effort_meta)
 
 	_finish(0 if failures.is_empty() else 1)
-

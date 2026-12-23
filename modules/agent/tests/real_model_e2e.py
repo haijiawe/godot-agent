@@ -70,7 +70,9 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
 FIXTURE = ROOT / "tests" / "fixtures" / "real-model-project"
-DEFAULT_EXE = Path(os.environ.get("AGENT_TEST_EXE", r"D:\godot-master\godot-master\bin\godot.windows.editor.x86_64.exe"))
+DEFAULT_EXE = Path(
+    os.environ.get("AGENT_TEST_EXE", r"D:\godot-master\godot-master\bin\godot.windows.editor.x86_64.exe")
+)
 
 
 def _is_killed_exit(code: int) -> bool:
@@ -96,35 +98,35 @@ def write_big_scene(path: Path, n_nodes: int) -> None:
     stresses context/traversal, not write throughput.
     """
     lines = [
-        '[gd_scene load_steps=3 format=3]',
-        '',
+        "[gd_scene load_steps=3 format=3]",
+        "",
         '[sub_resource type="StandardMaterial3D" id="RedMaterial"]',
-        'albedo_color = Color(1, 0, 0, 1)',
-        '',
+        "albedo_color = Color(1, 0, 0, 1)",
+        "",
         '[sub_resource type="BoxMesh" id="BoxMesh_1"]',
-        '',
+        "",
         '[node name="Main" type="Node3D"]',
-        '',
+        "",
         '[node name="Box" type="MeshInstance3D" parent="."]',
         'mesh = SubResource("BoxMesh_1")',
         'material_override = SubResource("RedMaterial")',
-        '',
+        "",
         '[node name="Big" type="Node3D" parent="."]',
-        '',
+        "",
     ]
     for i in range(n_nodes):
-        lines.append('[node name="N%03d" type="Node3D" parent="Big"]' % i)
-        lines.append('')
+        lines.append(f'[node name="N{i:03d}" type="Node3D" parent="Big"]')
+        lines.append("")
     lines.append('[node name="Target_237" type="Node3D" parent="Big"]')
-    lines.append('')
+    lines.append("")
     lines.append('[node name="Deep" type="Node3D" parent="."]')
-    lines.append('')
+    lines.append("")
     parent_path = "Deep"
     for level in range(1, 13):
-        name = "Level%02d" % level
-        lines.append('[node name="%s" type="Node3D" parent="%s"]' % (name, parent_path))
-        lines.append('')
-        parent_path = "%s/%s" % (parent_path, name)
+        name = f"Level{level:02d}"
+        lines.append(f'[node name="{name}" type="Node3D" parent="{parent_path}"]')
+        lines.append("")
+        parent_path = f"{parent_path}/{name}"
     path.write_text("\n".join(lines) + "\n", encoding="utf-8")
 
 
@@ -209,9 +211,7 @@ def _run_editor(
     return proc.returncode or 0, output
 
 
-def _run_once(
-    args: argparse.Namespace, endpoint: str, env: dict[str, str], index: int, total: int
-) -> int:
+def _run_once(args: argparse.Namespace, endpoint: str, env: dict[str, str], index: int, total: int) -> int:
     temp_root = Path(tempfile.mkdtemp(prefix="real-model-e2e-"))
     project = temp_root / "project"
     shutil.copytree(FIXTURE, project, ignore=shutil.ignore_patterns(".godot", "*.uid"))
@@ -228,8 +228,7 @@ def _run_once(
                 print(line)
         if _is_killed_exit(code):
             print(
-                f"REAL_RESULT=FAIL exit={code} killed=1 "
-                "(external Stop-Process/.NET Process.Kill; see docs/227)",
+                f"REAL_RESULT=FAIL exit={code} killed=1 (external Stop-Process/.NET Process.Kill; see docs/227)",
                 file=sys.stderr,
             )
             print(output[-8000:], file=sys.stderr)

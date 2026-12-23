@@ -20,12 +20,14 @@ import shutil
 import subprocess
 import tempfile
 import time
+from collections.abc import Iterable, Mapping, Sequence
 from dataclasses import dataclass
 from pathlib import Path
-from typing import Iterable, Mapping, Sequence
 
 ROOT = Path(__file__).resolve().parents[1]
-DEFAULT_EXE = Path(os.environ.get("AGENT_TEST_EXE", r"D:\godot-master\godot-master\bin\godot.windows.editor.x86_64.console.exe"))
+DEFAULT_EXE = Path(
+    os.environ.get("AGENT_TEST_EXE", r"D:\godot-master\godot-master\bin\godot.windows.editor.x86_64.console.exe")
+)
 DEFAULT_TIMEOUT = 180.0
 
 
@@ -102,7 +104,7 @@ class ProjectSandbox:
         self.log_path: Path | None = None
         self.user_dir: Path | None = None
 
-    def __enter__(self) -> "ProjectSandbox":
+    def __enter__(self) -> ProjectSandbox:
         self.tmp = Path(tempfile.mkdtemp(prefix=self.prefix))
         self.project = self.tmp / "project"
         shutil.copytree(
@@ -260,8 +262,10 @@ def live_endpoint_problem(settings_path: Path | None = None) -> str:
 
     path = settings_path or (Path(os.environ.get("APPDATA", "")) / "Godot" / "editor_settings-4.8.tres")
     if not path.exists():
-        return ("this appdata carries no editor settings, so the dock has no model to talk to; "
-                "these headful chat probes need the user's configured endpoint (docs/324)")
+        return (
+            "this appdata carries no editor settings, so the dock has no model to talk to; "
+            "these headful chat probes need the user's configured endpoint (docs/324)"
+        )
     text = path.read_text(encoding="utf-8", errors="replace")
     match = re.search(r'agenthost/llm/endpoint\s*=\s*"([^"]+)"', text)
     if not match:

@@ -156,51 +156,77 @@ def run(exe: Path, timeout: float) -> None:
         check("hard link created for the probe", has_link, project / "linked_probe.txt")
 
         if has_link:
-            aliased = client.tool("workspace.write", {
-                "path": "res://linked_probe.txt",
-                "content": "rewritten through the alias\n",
-                "overwrite": True,
-            })
-            check("aliased file write refused", aliased.get("code") == "sandbox_denied",
-                  aliased.get("code"))
-            check("aliased denial names hard links", "hard link" in str(aliased.get("message", "")),
-                  aliased.get("message"))
+            aliased = client.tool(
+                "workspace.write",
+                {
+                    "path": "res://linked_probe.txt",
+                    "content": "rewritten through the alias\n",
+                    "overwrite": True,
+                },
+            )
+            check("aliased file write refused", aliased.get("code") == "sandbox_denied", aliased.get("code"))
+            check(
+                "aliased denial names hard links",
+                "hard link" in str(aliased.get("message", "")),
+                aliased.get("message"),
+            )
 
-        plain = client.tool("workspace.write", {
-            "path": "res://plain_probe.txt",
-            "content": "ordinary write\n",
-            "overwrite": True,
-        })
+        plain = client.tool(
+            "workspace.write",
+            {
+                "path": "res://plain_probe.txt",
+                "content": "ordinary write\n",
+                "overwrite": True,
+            },
+        )
         check("ordinary write still allowed", plain.get("ok") is True, plain.get("message"))
 
-        file_access = client.tool("engine.call", {
-            "class": "FileAccess",
-            "method": "open",
-            "args": ["C:/Windows/win.ini", 1],
-        })
-        check("engine.call cannot use FileAccess",
-              file_access.get("code") == "precondition_failed", file_access.get("message"))
+        file_access = client.tool(
+            "engine.call",
+            {
+                "class": "FileAccess",
+                "method": "open",
+                "args": ["C:/Windows/win.ini", 1],
+            },
+        )
+        check(
+            "engine.call cannot use FileAccess",
+            file_access.get("code") == "precondition_failed",
+            file_access.get("message"),
+        )
         # FileAccess is abstract, so ClassDB refuses it before the class gate.
         # ConfigFile is instantiable and writes a path, which exercises the gate
         # itself rather than the instantiate check.
-        config_save = client.tool("engine.call", {
-            "class": "ConfigFile",
-            "method": "save",
-            "args": ["C:/Windows/g289_probe.ini"],
-        })
-        check("engine.call cannot save through ConfigFile",
-              config_save.get("code") == "precondition_failed", config_save.get("code"))
-        check("ConfigFile refusal comes from the class gate",
-              "not allowed for engine.call" in str(config_save.get("message", "")),
-              config_save.get("message"))
+        config_save = client.tool(
+            "engine.call",
+            {
+                "class": "ConfigFile",
+                "method": "save",
+                "args": ["C:/Windows/g289_probe.ini"],
+            },
+        )
+        check(
+            "engine.call cannot save through ConfigFile",
+            config_save.get("code") == "precondition_failed",
+            config_save.get("code"),
+        )
+        check(
+            "ConfigFile refusal comes from the class gate",
+            "not allowed for engine.call" in str(config_save.get("message", "")),
+            config_save.get("message"),
+        )
 
-        image_save = client.tool("engine.call", {
-            "class": "Image",
-            "method": "save_png",
-            "args": ["C:/Windows/g289_probe.png"],
-        })
-        check("engine.call cannot save an Image", image_save.get("code") == "precondition_failed",
-              image_save.get("code"))
+        image_save = client.tool(
+            "engine.call",
+            {
+                "class": "Image",
+                "method": "save_png",
+                "args": ["C:/Windows/g289_probe.png"],
+            },
+        )
+        check(
+            "engine.call cannot save an Image", image_save.get("code") == "precondition_failed", image_save.get("code")
+        )
 
         harmless = client.tool("engine.call", {"class": "Node", "method": "get_child_count", "args": []})
         check("engine.call keeps harmless classes", harmless.get("ok") is True, harmless.get("message"))
@@ -210,13 +236,15 @@ def run(exe: Path, timeout: float) -> None:
 
     project, proc, log, log_path, client = _boot(exe, "danger_full_access", timeout)
     try:
-        config = client.tool("engine.call", {
-            "class": "ConfigFile",
-            "method": "has_section",
-            "args": ["probe"],
-        })
-        check("danger mode lets engine.call reach ConfigFile", config.get("ok") is True,
-              config.get("message"))
+        config = client.tool(
+            "engine.call",
+            {
+                "class": "ConfigFile",
+                "method": "has_section",
+                "args": ["probe"],
+            },
+        )
+        check("danger mode lets engine.call reach ConfigFile", config.get("ok") is True, config.get("message"))
     finally:
         client.close()
         _stop(proc, log)

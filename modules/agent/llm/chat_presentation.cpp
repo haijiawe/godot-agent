@@ -1,3 +1,33 @@
+/**************************************************************************/
+/*  chat_presentation.cpp                                                 */
+/**************************************************************************/
+/*                         This file is part of:                          */
+/*                             GODOT ENGINE                               */
+/*                        https://godotengine.org                         */
+/**************************************************************************/
+/* Copyright (c) 2014-present Godot Engine contributors (see AUTHORS.md). */
+/* Copyright (c) 2007-2014 Juan Linietsky, Ariel Manzur.                  */
+/*                                                                        */
+/* Permission is hereby granted, free of charge, to any person obtaining  */
+/* a copy of this software and associated documentation files (the        */
+/* "Software"), to deal in the Software without restriction, including    */
+/* without limitation the rights to use, copy, modify, merge, publish,    */
+/* distribute, sublicense, and/or sell copies of the Software, and to     */
+/* permit persons to whom the Software is furnished to do so, subject to  */
+/* the following conditions:                                              */
+/*                                                                        */
+/* The above copyright notice and this permission notice shall be         */
+/* included in all copies or substantial portions of the Software.        */
+/*                                                                        */
+/* THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND,        */
+/* EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF     */
+/* MERCHANTABILITY, FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. */
+/* IN NO EVENT SHALL THE AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY   */
+/* CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER IN AN ACTION OF CONTRACT,   */
+/* TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION WITH THE      */
+/* SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.                 */
+/**************************************************************************/
+
 #include "llm/chat_presentation.h"
 
 #include "core/io/json.h"
@@ -31,7 +61,7 @@ Dictionary _card(const String &p_kind, const String &p_role, const String &p_tit
 String _tool_intent(const String &p_tool, const String &p_capability) {
 	if (p_capability == "workspace.write" || p_capability == "scene.write" || p_capability == "resource.write") {
 		// A git commit stages paths but writes no artifact of its own; it is the
-		// local analogue of the terminal calls dsh deliberately excludes.
+		// local analog of the terminal calls dsh deliberately excludes.
 		if (!p_tool.begins_with("git.")) {
 			return "edit";
 		}
@@ -540,9 +570,7 @@ String _tool_detail_line(const String &p_tool, const Dictionary &p_args, const D
 	}
 	const int duration_ms = int(data.get("ms", data.get("duration_ms", 0)));
 	if (duration_ms > 0 && !detail.is_empty()) {
-		detail += String::utf8("  ·  ") + (duration_ms >= 1000
-				? vformat("%.1fs", duration_ms / 1000.0)
-				: vformat("%dms", duration_ms));
+		detail += String::utf8("  ·  ") + (duration_ms >= 1000 ? vformat("%.1fs", duration_ms / 1000.0) : vformat("%dms", duration_ms));
 	}
 	return detail;
 }
@@ -886,4 +914,3 @@ Array ChatPresentation::build(const Array &p_history, const Dictionary &p_state,
 }
 
 } // namespace agent
-

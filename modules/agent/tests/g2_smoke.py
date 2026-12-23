@@ -269,7 +269,9 @@ def main() -> int:
         if args.log:
             Path(args.log).write_text(text, encoding="utf-8", errors="replace")
         passed, failed, failures_count, result = parse(text)
-        print(f"  checks: {len(passed)} passed, {len(failed)} failed, declared_failures={failures_count}, result={result}")
+        print(
+            f"  checks: {len(passed)} passed, {len(failed)} failed, declared_failures={failures_count}, result={result}"
+        )
         if failed:
             print("  failed: " + ", ".join(failed))
         require(code == 0, f"editor exited {code}")

@@ -1,11 +1,42 @@
+/**************************************************************************/
+/*  projection_service.cpp                                                */
+/**************************************************************************/
+/*                         This file is part of:                          */
+/*                             GODOT ENGINE                               */
+/*                        https://godotengine.org                         */
+/**************************************************************************/
+/* Copyright (c) 2014-present Godot Engine contributors (see AUTHORS.md). */
+/* Copyright (c) 2007-2014 Juan Linietsky, Ariel Manzur.                  */
+/*                                                                        */
+/* Permission is hereby granted, free of charge, to any person obtaining  */
+/* a copy of this software and associated documentation files (the        */
+/* "Software"), to deal in the Software without restriction, including    */
+/* without limitation the rights to use, copy, modify, merge, publish,    */
+/* distribute, sublicense, and/or sell copies of the Software, and to     */
+/* permit persons to whom the Software is furnished to do so, subject to  */
+/* the following conditions:                                              */
+/*                                                                        */
+/* The above copyright notice and this permission notice shall be         */
+/* included in all copies or substantial portions of the Software.        */
+/*                                                                        */
+/* THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND,        */
+/* EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF     */
+/* MERCHANTABILITY, FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. */
+/* IN NO EVENT SHALL THE AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY   */
+/* CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER IN AN ACTION OF CONTRACT,   */
+/* TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION WITH THE      */
+/* SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.                 */
+/**************************************************************************/
+
 #include "projection_service.h"
 
 #include "agent_host.h"
-#include "core/agent_metrics.h"
-#include "core/tool.h"
 #include "llm/llm_agent.h"
-#include "core/session.h"
 #include "runtime/runtime_manager.h"
+
+#include "core/agent_metrics.h"
+#include "core/session.h"
+#include "core/tool.h"
 
 #ifdef TOOLS_ENABLED
 #include "ui/dock/agent_dock.h"
@@ -204,8 +235,8 @@ Dictionary ProjectionService::work_mode_state() const {
 	out["description"] = h->work_mode == "game"
 			? TTR("Game Development: project lead + 22 roles, organized across project lead, lead designer, art lead, and lead programmer; covers gameplay, content, art, programming, and verification.")
 			: (h->work_mode == "engine"
-							? TTR("Engine Development: orchestrator + engine core, rendering, physics, build, modules, and patch docs; covers engine changes, performance, builds, and regression.")
-							: TTR("Project Policy: follows .agent/team_policy.json; role allowlists are disabled when no policy file exists."));
+							  ? TTR("Engine Development: orchestrator + engine core, rendering, physics, build, modules, and patch docs; covers engine changes, performance, builds, and regression.")
+							  : TTR("Project Policy: follows .agent/team_policy.json; role allowlists are disabled when no policy file exists."));
 	out["preset"] = h->team_policy.get_preset();
 	out["default_role"] = h->team_policy.get_default_role();
 	out["role_count"] = h->team_policy.get_roles().size();

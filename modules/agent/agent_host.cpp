@@ -1,8 +1,57 @@
-#include "agent_host.h"
-#include "services/host_internal.h"
-#include "llm/message_content_util.h"
+/**************************************************************************/
+/*  agent_host.cpp                                                        */
+/**************************************************************************/
+/*                         This file is part of:                          */
+/*                             GODOT ENGINE                               */
+/*                        https://godotengine.org                         */
+/**************************************************************************/
+/* Copyright (c) 2014-present Godot Engine contributors (see AUTHORS.md). */
+/* Copyright (c) 2007-2014 Juan Linietsky, Ariel Manzur.                  */
+/*                                                                        */
+/* Permission is hereby granted, free of charge, to any person obtaining  */
+/* a copy of this software and associated documentation files (the        */
+/* "Software"), to deal in the Software without restriction, including    */
+/* without limitation the rights to use, copy, modify, merge, publish,    */
+/* distribute, sublicense, and/or sell copies of the Software, and to     */
+/* permit persons to whom the Software is furnished to do so, subject to  */
+/* the following conditions:                                              */
+/*                                                                        */
+/* The above copyright notice and this permission notice shall be         */
+/* included in all copies or substantial portions of the Software.        */
+/*                                                                        */
+/* THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND,        */
+/* EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF     */
+/* MERCHANTABILITY, FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. */
+/* IN NO EVENT SHALL THE AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY   */
+/* CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER IN AN ACTION OF CONTRACT,   */
+/* TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION WITH THE      */
+/* SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.                 */
+/**************************************************************************/
 
-#include <cstring>
+#include "agent_host.h"
+
+#include "exec/exec_tools.h"
+#include "external/external_server.h"
+#include "llm/llm_providers.h"
+#include "llm/message_content_util.h"
+#include "logs/log_tail.h"
+#include "plugins/plugin_tools.h"
+#include "project/acceptance.h"
+#include "register_tools.h"
+#include "runtime/runtime_manager.h"
+#include "sandbox/sandbox.h"
+#include "schedule/schedule_rule.h"
+#include "schedule/schedule_store.h"
+#include "services/host_internal.h"
+#include "skill/bundled_skills.h"
+#include "skill/skill_bundled.h"
+#include "skill/skill_tools.h"
+#include "visual/editor_presentation.h"
+#include "visual/execution_presentation.h"
+#include "visual/preview_service.h"
+#include "workspace/editor_file_sync.h"
+#include "workspace/text.h"
+#include "workspace/workspace_util.h"
 
 #include "core/agent_metrics.h"
 #include "core/agent_prompt.h"
@@ -10,6 +59,7 @@
 #include "core/config/project_settings.h"
 #include "core/core_bind.h"
 #include "core/error/error_macros.h"
+#include "core/errors.h"
 #include "core/io/dir_access.h"
 #include "core/io/file_access.h"
 #include "core/io/image.h"
@@ -21,43 +71,25 @@
 #include "core/os/os.h"
 #include "core/os/time.h"
 #include "core/variant/array.h"
-#include "core/errors.h"
-#include "exec/exec_tools.h"
-#include "external/external_server.h"
-#include "logs/log_tail.h"
-#include "llm/llm_providers.h"
-#include "project/acceptance.h"
-#include "plugins/plugin_tools.h"
-#include "register_tools.h"
-#include "runtime/runtime_manager.h"
-#include "scene/scene_query.h"
-#include "visual/editor_presentation.h"
-#include "visual/execution_presentation.h"
-#include "visual/preview_service.h"
 #include "scene/main/node.h"
 #include "scene/main/scene_tree.h"
+#include "scene/scene_query.h"
 #include "servers/display/display_server.h"
-#include "workspace/text.h"
-#include "workspace/editor_file_sync.h"
-#include "workspace/workspace_util.h"
-#include "sandbox/sandbox.h"
-#include "schedule/schedule_rule.h"
-#include "schedule/schedule_store.h"
-#include "skill/bundled_skills.h"
-#include "skill/skill_bundled.h"
-#include "skill/skill_tools.h"
+
+#include <cstring>
 
 #ifdef TOOLS_ENABLED
+#include "ui/dock/agent_dock.h"
+
 #include "editor/docks/editor_dock_manager.h"
 #include "editor/editor_data.h"
 #include "editor/editor_interface.h"
 #include "editor/editor_node.h"
+#include "editor/editor_undo_redo_manager.h"
 #include "editor/file_system/editor_file_system.h"
 #include "editor/scene/editor_scene_tabs.h"
 #include "editor/script/script_editor_plugin.h"
 #include "editor/settings/editor_settings.h"
-#include "editor/editor_undo_redo_manager.h"
-#include "ui/dock/agent_dock.h"
 #endif
 
 namespace agent {
@@ -65,7 +97,6 @@ namespace agent {
 AgentHost *AgentHost::singleton = nullptr;
 
 #include "services/host_helpers.inc"
-
 
 String team_name_for_preset(const String &p_preset) {
 	return _team_name_for_preset(p_preset);
@@ -447,12 +478,12 @@ void AgentHost::initialize() {
 						" quota=" + (external_quota_file.is_empty() ? "connection" : "persistent") +
 						" clients=" + itos(external_clients.size()) +
 						" limit=" + itos(external_quota_limit));
-					if (!external->requires_auth()) {
-						// F5: no token configured. The dock shows this as a permanent
-						// "local, no auth" badge; the startup log says the same.
-						print_line("AGENT_EXTERNAL_NO_AUTH port=" + itos(external_port) + " bind=" + external_bind +
-								" hint=any local process can call tools; pass --agent-external-token= or --agent-external-clients-file= to require auth");
-					}
+				if (!external->requires_auth()) {
+					// F5: no token configured. The dock shows this as a permanent
+					// "local, no auth" badge; the startup log says the same.
+					print_line("AGENT_EXTERNAL_NO_AUTH port=" + itos(external_port) + " bind=" + external_bind +
+							" hint=any local process can call tools; pass --agent-external-token= or --agent-external-clients-file= to require auth");
+				}
 			} else {
 				print_line("AGENT_EXTERNAL_LISTEN_FAILED port=" + itos(external_port));
 				memdelete(external);
@@ -658,7 +689,6 @@ Dictionary AgentHost::discard_staged_files(const String &p_session_id, const Str
 	return session_service.discard_staged_files(p_session_id, p_path);
 }
 
-
 Dictionary AgentHost::apply_staged_files(const String &p_session_id) {
 	return staging_service.apply_staged_files(p_session_id);
 }
@@ -795,7 +825,6 @@ void AgentHost::_on_process_frame() {
 	automation_service._on_process_frame();
 }
 
-
 Array AgentHost::list_tools() const {
 	return list_tools_for_session(default_session_id);
 }
@@ -851,7 +880,6 @@ Dictionary AgentHost::skills_reload() {
 Dictionary AgentHost::skills_status() {
 	return automation_service.skills_status();
 }
-
 
 void AgentHost::_refresh_playbook_tool_summary() {
 	automation_service._refresh_playbook_tool_summary();
@@ -1045,7 +1073,6 @@ String AgentHost::_issue_confirmation(const String &p_session_id, const String &
 	return session_service._issue_confirmation(p_session_id, p_tool, p_args_sha256);
 }
 
-
 bool AgentHost::register_game_command(const StringName &p_name, const Dictionary &p_schema, const Callable &p_handler) {
 	return bridge_service.register_game_command(p_name, p_schema, p_handler);
 }
@@ -1081,7 +1108,6 @@ Array AgentHost::describe_game_commands(const String &p_name) const {
 Dictionary AgentHost::call_game_command(const StringName &p_name, const Dictionary &p_args, String &r_code, String &r_message, Array &r_available) {
 	return bridge_service.call_game_command(p_name, p_args, r_code, r_message, r_available);
 }
-
 
 bool AgentHost::_acquire_idle_chat_agent(const String &p_chat_id, const String &p_busy_action, LlmAgent *&r_agent, Dictionary &r_failure) {
 	return llm_runtime._acquire_idle_chat_agent(p_chat_id, p_busy_action, r_agent, r_failure);
@@ -1683,10 +1709,22 @@ Dictionary AgentHost::call_tool_ex(const String &p_session_id, const StringName 
 }
 
 // S2-C1: 供 services/*.cpp 复用的共享辅助函数（实体在本文匿名命名空间中）
-bool _stage_write_disk(const String &p_absolute, const String &p_text, bool p_bom, String &r_error) { return _stage_write_disk_local(p_absolute, p_text, p_bom, r_error); }
-bool _validate_tool_args_or_failure(const ToolRegistry &p_registry, const ToolDef &p_def, const Dictionary &p_args, const String &p_fix, Dictionary &r_validated, ToolResult &r_failure) { return _validate_tool_args_or_failure_local(p_registry, p_def, p_args, p_fix, r_validated, r_failure); }
-void _collect_write_targets(const Variant &p_value, Vector<String> &r_paths) { _collect_write_targets_local(p_value, r_paths); }
-void _collect_patch_targets(const String &p_patch, Vector<String> &r_paths) { _collect_patch_targets_local(p_patch, r_paths); }
-bool _targets_inside_write_scope(const Vector<String> &p_targets, const Array &p_scope, String &r_bad_path) { return _targets_inside_write_scope_local(p_targets, p_scope, r_bad_path); }
-Error _load_external_clients_file(const String &p_path, Dictionary &r_clients, String &r_error) { return _load_external_clients_file_local(p_path, r_clients, r_error); }
+bool _stage_write_disk(const String &p_absolute, const String &p_text, bool p_bom, String &r_error) {
+	return _stage_write_disk_local(p_absolute, p_text, p_bom, r_error);
+}
+bool _validate_tool_args_or_failure(const ToolRegistry &p_registry, const ToolDef &p_def, const Dictionary &p_args, const String &p_fix, Dictionary &r_validated, ToolResult &r_failure) {
+	return _validate_tool_args_or_failure_local(p_registry, p_def, p_args, p_fix, r_validated, r_failure);
+}
+void _collect_write_targets(const Variant &p_value, Vector<String> &r_paths) {
+	_collect_write_targets_local(p_value, r_paths);
+}
+void _collect_patch_targets(const String &p_patch, Vector<String> &r_paths) {
+	_collect_patch_targets_local(p_patch, r_paths);
+}
+bool _targets_inside_write_scope(const Vector<String> &p_targets, const Array &p_scope, String &r_bad_path) {
+	return _targets_inside_write_scope_local(p_targets, p_scope, r_bad_path);
+}
+Error _load_external_clients_file(const String &p_path, Dictionary &r_clients, String &r_error) {
+	return _load_external_clients_file_local(p_path, r_clients, r_error);
+}
 } // namespace agent

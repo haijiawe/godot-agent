@@ -1,3 +1,33 @@
+/**************************************************************************/
+/*  host_helpers.inc                                                      */
+/**************************************************************************/
+/*                         This file is part of:                          */
+/*                             GODOT ENGINE                               */
+/*                        https://godotengine.org                         */
+/**************************************************************************/
+/* Copyright (c) 2014-present Godot Engine contributors (see AUTHORS.md). */
+/* Copyright (c) 2007-2014 Juan Linietsky, Ariel Manzur.                  */
+/*                                                                        */
+/* Permission is hereby granted, free of charge, to any person obtaining  */
+/* a copy of this software and associated documentation files (the        */
+/* "Software"), to deal in the Software without restriction, including    */
+/* without limitation the rights to use, copy, modify, merge, publish,    */
+/* distribute, sublicense, and/or sell copies of the Software, and to     */
+/* permit persons to whom the Software is furnished to do so, subject to  */
+/* the following conditions:                                              */
+/*                                                                        */
+/* The above copyright notice and this permission notice shall be         */
+/* included in all copies or substantial portions of the Software.        */
+/*                                                                        */
+/* THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND,        */
+/* EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF     */
+/* MERCHANTABILITY, FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. */
+/* IN NO EVENT SHALL THE AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY   */
+/* CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER IN AN ACTION OF CONTRACT,   */
+/* TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION WITH THE      */
+/* SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.                 */
+/**************************************************************************/
+
 // Extracted from agent_host.cpp (S2-C3): file-local helpers shared by the
 // service translation units. Internal linkage: each service TU gets its own copy.
 namespace {
@@ -755,11 +785,13 @@ static Dictionary tool_to_dict(const ToolDef &p_def) {
 	d["name"] = String(p_def.name);
 	d["summary"] = p_def.summary;
 	d["capability"] = p_def.capability;
-	Array requires;
+	Array
+		requires;
 	for (int i = 0; i < p_def.requires.size(); i++) {
 		requires.push_back(p_def.requires[i]);
 	}
-	d["requires"] = requires;
+	d["requires"] =
+		requires;
 	d["tier"] = p_def.tier;
 	d["undo"] = p_def.undo;
 	d["dry_run"] = p_def.dry_run;

@@ -1,7 +1,33 @@
 /**************************************************************************/
-/*  ui/dock/agent_dock_shift_render.cpp                                  */
-/*  SHIFT rendering: _render_shift.                                      */
+/*  agent_dock_shift_render.cpp                                           */
 /**************************************************************************/
+/*                         This file is part of:                          */
+/*                             GODOT ENGINE                               */
+/*                        https://godotengine.org                         */
+/**************************************************************************/
+/* Copyright (c) 2014-present Godot Engine contributors (see AUTHORS.md). */
+/* Copyright (c) 2007-2014 Juan Linietsky, Ariel Manzur.                  */
+/*                                                                        */
+/* Permission is hereby granted, free of charge, to any person obtaining  */
+/* a copy of this software and associated documentation files (the        */
+/* "Software"), to deal in the Software without restriction, including    */
+/* without limitation the rights to use, copy, modify, merge, publish,    */
+/* distribute, sublicense, and/or sell copies of the Software, and to     */
+/* permit persons to whom the Software is furnished to do so, subject to  */
+/* the following conditions:                                              */
+/*                                                                        */
+/* The above copyright notice and this permission notice shall be         */
+/* included in all copies or substantial portions of the Software.        */
+/*                                                                        */
+/* THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND,        */
+/* EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF     */
+/* MERCHANTABILITY, FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. */
+/* IN NO EVENT SHALL THE AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY   */
+/* CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER IN AN ACTION OF CONTRACT,   */
+/* TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION WITH THE      */
+/* SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.                 */
+/**************************************************************************/
+
 #include "ui/dock/agent_dock_shift_internal.h"
 
 #ifdef TOOLS_ENABLED
@@ -233,8 +259,8 @@ void AgentDock::_render_shift(AgentHost *p_host, const Dictionary &p_state, cons
 			composer_header->set_text(TTR(String::utf8("权限切换失败：")) + _shift_clean_text(shift_ui.permission_error, 46));
 		} else if (busy_now) {
 			composer_header->set_text(has_steer_pending_now
-					? TTR(String::utf8("运行中 · 下一条已排队"))
-					: TTR(String::utf8("运行中 · 发送将插话到下一步")));
+							? TTR(String::utf8("运行中 · 下一条已排队"))
+							: TTR(String::utf8("运行中 · 发送将插话到下一步")));
 		} else {
 			composer_header->set_text(TTR(String::utf8("发给主助手")));
 		}
@@ -464,9 +490,7 @@ void AgentDock::_render_shift(AgentHost *p_host, const Dictionary &p_state, cons
 			row->add_theme_style_override("focus", row_focus);
 			row->connect("pressed", callable_mp(this, &AgentDock::_open_shift_thread).bind(key));
 			// Inset rounded status rail: green done, amber running, red paused, blue idle.
-			const Color rail_color = cls == "ok" ? Color(kShiftGreen.r, kShiftGreen.g, kShiftGreen.b, 0.80f) :
-					(cls == "run" ? kShiftAmber :
-					(cls == "hold" ? kShiftRed : kShiftBlueDeep));
+			const Color rail_color = cls == "ok" ? Color(kShiftGreen.r, kShiftGreen.g, kShiftGreen.b, 0.80f) : (cls == "run" ? kShiftAmber : (cls == "hold" ? kShiftRed : kShiftBlueDeep));
 			PanelContainer *rail = memnew(PanelContainer);
 			rail->set_name("ShiftTaskRail");
 			rail->set_anchors_and_offsets_preset(Control::PRESET_LEFT_WIDE);
@@ -556,8 +580,8 @@ void AgentDock::_render_shift(AgentHost *p_host, const Dictionary &p_state, cons
 		if (shift_ui.approval_toggle != nullptr) {
 			shift_ui.approval_toggle->set_text(shift_ui.approval_expanded ? TTR(String::utf8("收起改动 ▴")) : TTR(String::utf8("查看改动 ▾")));
 			shift_ui.approval_toggle->set_tooltip_text(shift_ui.approval_expanded
-					? TTR(String::utf8("收起改动预览"))
-					: TTR(String::utf8("展开将要写入的改动")));
+							? TTR(String::utf8("收起改动预览"))
+							: TTR(String::utf8("展开将要写入的改动")));
 		}
 		if (shift_ui.approval_detail_scroll != nullptr) {
 			shift_ui.approval_detail_scroll->set_visible(shift_ui.approval_expanded);
@@ -588,8 +612,7 @@ void AgentDock::_render_shift(AgentHost *p_host, const Dictionary &p_state, cons
 			shift_ui.approval_meta->set_text(meta);
 		}
 		if (approval_ui.approve != nullptr) {
-			const String label = a_tool.contains("save") || a_tool.contains("write") || a_tool.contains("apply") ?
-					TTR(String::utf8("允许写入 ⏎")) : TTR(String::utf8("允许 ⏎"));
+			const String label = a_tool.contains("save") || a_tool.contains("write") || a_tool.contains("apply") ? TTR(String::utf8("允许写入 ⏎")) : TTR(String::utf8("允许 ⏎"));
 			approval_ui.approve->set_text(label);
 		}
 		if (approval_ui.reject != nullptr) {
@@ -599,8 +622,8 @@ void AgentDock::_render_shift(AgentHost *p_host, const Dictionary &p_state, cons
 			if (timeout_ms > 0) {
 				const int remaining = MAX(0, int(ceil(shift_ui.approval_deadline - now_sec)));
 				shift_ui.approval_countdown->set_text(remaining > 0
-						? TTR(String::utf8("{remaining} 秒后自动拒绝")).format(Dictionary({ { "remaining", remaining } }))
-						: TTR(String::utf8("即将自动拒绝")));
+								? TTR(String::utf8("{remaining} 秒后自动拒绝")).format(Dictionary({ { "remaining", remaining } }))
+								: TTR(String::utf8("即将自动拒绝")));
 			} else {
 				shift_ui.approval_countdown->set_text(TTR(String::utf8("等待确认")));
 			}
@@ -933,266 +956,265 @@ void AgentDock::_render_shift(AgentHost *p_host, const Dictionary &p_state, cons
 	}
 
 	// Interleave feed_cards and terminal subagent report bubbles -------------- //
-		struct FeedItem {
-			double sort_key = 0.0;
-			int order = 0;
-			String type;
-			Dictionary card;
-			Dictionary entry;
-		};
-		Vector<FeedItem> items;
+	struct FeedItem {
+		double sort_key = 0.0;
 		int order = 0;
-		double last_assistant_t = 0.0;
-		double last_user_t = 0.0;
-		auto normalize_card_time = [](const Variant &p_value) -> double {
-			const double t = double(p_value);
-			if (t <= 1000.0) {
-				return 0.0;
-			}
-			return t > 1e11 ? t / 1000.0 : t;
-		};
-		// Tool/reasoning feed_cards carry no timestamp; anchor them to the closest
-		// preceding message (or the first following one) so they interleave with
-		// the transcript instead of all piling up at the top.
-		Vector<double> card_base_t;
-		card_base_t.resize(feed_cards.size());
-		double anchor_t = 0.0;
-		for (int i = 0; i < feed_cards.size(); i++) {
-			double t = 0.0;
-			if (feed_cards[i].get_type() == Variant::DICTIONARY) {
-				t = normalize_card_time(Dictionary(feed_cards[i]).get("unix_time", 0.0));
-			}
-			if (t > 0.0) {
-				anchor_t = t;
-			}
-			card_base_t.write[i] = t > 0.0 ? t : anchor_t;
+		String type;
+		Dictionary card;
+		Dictionary entry;
+	};
+	Vector<FeedItem> items;
+	int order = 0;
+	double last_assistant_t = 0.0;
+	double last_user_t = 0.0;
+	auto normalize_card_time = [](const Variant &p_value) -> double {
+		const double t = double(p_value);
+		if (t <= 1000.0) {
+			return 0.0;
 		}
-		double next_t = 0.0;
-		for (int i = feed_cards.size() - 1; i >= 0; i--) {
-			double t = 0.0;
-			if (feed_cards[i].get_type() == Variant::DICTIONARY) {
-				t = normalize_card_time(Dictionary(feed_cards[i]).get("unix_time", 0.0));
-			}
-			if (t > 0.0) {
-				next_t = t;
-			} else if (card_base_t[i] <= 0.0 && next_t > 0.0) {
-				card_base_t.write[i] = next_t - 0.002;
+		return t > 1e11 ? t / 1000.0 : t;
+	};
+	// Tool/reasoning feed_cards carry no timestamp; anchor them to the closest
+	// preceding message (or the first following one) so they interleave with
+	// the transcript instead of all piling up at the top.
+	Vector<double> card_base_t;
+	card_base_t.resize(feed_cards.size());
+	double anchor_t = 0.0;
+	for (int i = 0; i < feed_cards.size(); i++) {
+		double t = 0.0;
+		if (feed_cards[i].get_type() == Variant::DICTIONARY) {
+			t = normalize_card_time(Dictionary(feed_cards[i]).get("unix_time", 0.0));
+		}
+		if (t > 0.0) {
+			anchor_t = t;
+		}
+		card_base_t.write[i] = t > 0.0 ? t : anchor_t;
+	}
+	double next_t = 0.0;
+	for (int i = feed_cards.size() - 1; i >= 0; i--) {
+		double t = 0.0;
+		if (feed_cards[i].get_type() == Variant::DICTIONARY) {
+			t = normalize_card_time(Dictionary(feed_cards[i]).get("unix_time", 0.0));
+		}
+		if (t > 0.0) {
+			next_t = t;
+		} else if (card_base_t[i] <= 0.0 && next_t > 0.0) {
+			card_base_t.write[i] = next_t - 0.002;
+		}
+	}
+	for (int i = 0; i < feed_cards.size(); i++) {
+		if (feed_cards[i].get_type() != Variant::DICTIONARY) {
+			continue;
+		}
+		const Dictionary card = feed_cards[i];
+		if (String(card.get("kind", String())) != "message") {
+			continue;
+		}
+		const double t = normalize_card_time(card.get("unix_time", 0.0));
+		if (t <= 0.0) {
+			continue;
+		}
+		const String role = String(card.get("role", String()));
+		if (role == "assistant") {
+			last_assistant_t = MAX(last_assistant_t, t);
+		} else if (role == "user") {
+			last_user_t = MAX(last_user_t, t);
+		}
+	}
+	int report_seq = 0;
+	bool feed_has_plan = false;
+	for (int i = 0; i < feed_cards.size(); i++) {
+		if (feed_cards[i].get_type() == Variant::DICTIONARY &&
+				String(Dictionary(feed_cards[i]).get("kind", String())) == "plan") {
+			feed_has_plan = true;
+			break;
+		}
+	}
+	double plan_tool_sort_key = 0.0;
+	for (int i = 0; i < feed_cards.size(); i++) {
+		if (feed_cards[i].get_type() != Variant::DICTIONARY) {
+			continue;
+		}
+		const Dictionary card = feed_cards[i];
+		const String kind = String(card.get("kind", String()));
+		if (kind == "approval" || kind == "team" || kind == "artifacts" || kind == "context" ||
+				kind == "queued") {
+			continue;
+		}
+		if (kind == "message") {
+			const String content = String(card.get("content", String()));
+			if (content.strip_edges().is_empty() && String(card.get("role", String())) != "assistant") {
+				continue;
 			}
 		}
-		for (int i = 0; i < feed_cards.size(); i++) {
-			if (feed_cards[i].get_type() != Variant::DICTIONARY) {
-				continue;
-			}
-			const Dictionary card = feed_cards[i];
-			if (String(card.get("kind", String())) != "message") {
-				continue;
-			}
-			const double t = normalize_card_time(card.get("unix_time", 0.0));
-			if (t <= 0.0) {
-				continue;
-			}
-			const String role = String(card.get("role", String()));
-			if (role == "assistant") {
-				last_assistant_t = MAX(last_assistant_t, t);
-			} else if (role == "user") {
-				last_user_t = MAX(last_user_t, t);
-			}
+		FeedItem item;
+		item.type = "card";
+		item.card = card;
+		item.order = order++;
+		const double raw_t = normalize_card_time(card.get("unix_time", 0.0));
+		const double base_t = i < card_base_t.size() ? card_base_t[i] : raw_t;
+		item.sort_key = base_t > 0.0
+				? base_t + (raw_t > 0.0 ? 0.0 : double(item.order) * 0.000001)
+				: (-1.0e9 + double(item.order) * 0.001);
+		const String card_tool = String(card.get("tool", card.get("title", String()))).replace("_", ".");
+		if (kind == "tool" && card_tool == "task.plan") {
+			plan_tool_sort_key = item.sort_key;
+		} else if (kind == "plan" && plan_tool_sort_key > 0.0) {
+			// The plan card is emitted last by the presenter. Put the
+			// checklist where task.plan was called, right after the user's
+			// request, rather than after the closing answer.
+			item.sort_key = plan_tool_sort_key + 0.0000005;
 		}
-		int report_seq = 0;
-		bool feed_has_plan = false;
-		for (int i = 0; i < feed_cards.size(); i++) {
-			if (feed_cards[i].get_type() == Variant::DICTIONARY &&
-					String(Dictionary(feed_cards[i]).get("kind", String())) == "plan") {
-				feed_has_plan = true;
-				break;
-			}
+		items.push_back(item);
+	}
+	for (int i = 0; i < feed_entries.size(); i++) {
+		if (feed_entries[i].get_type() != Variant::DICTIONARY) {
+			continue;
 		}
-		double plan_tool_sort_key = 0.0;
-		for (int i = 0; i < feed_cards.size(); i++) {
-			if (feed_cards[i].get_type() != Variant::DICTIONARY) {
-				continue;
-			}
-			const Dictionary card = feed_cards[i];
-			const String kind = String(card.get("kind", String()));
-			if (kind == "approval" || kind == "team" || kind == "artifacts" || kind == "context" ||
-					kind == "queued") {
-				continue;
-			}
-			if (kind == "message") {
-				const String content = String(card.get("content", String()));
-				if (content.strip_edges().is_empty() && String(card.get("role", String())) != "assistant") {
-					continue;
-				}
-			}
-			FeedItem item;
-			item.type = "card";
-			item.card = card;
-			item.order = order++;
-			const double raw_t = normalize_card_time(card.get("unix_time", 0.0));
-			const double base_t = i < card_base_t.size() ? card_base_t[i] : raw_t;
-			item.sort_key = base_t > 0.0
-					? base_t + (raw_t > 0.0 ? 0.0 : double(item.order) * 0.000001)
-					: (-1.0e9 + double(item.order) * 0.001);
-			const String card_tool = String(card.get("tool", card.get("title", String()))).replace("_", ".");
-			if (kind == "tool" && card_tool == "task.plan") {
-				plan_tool_sort_key = item.sort_key;
-			} else if (kind == "plan" && plan_tool_sort_key > 0.0) {
-				// The plan card is emitted last by the presenter. Put the
-				// checklist where task.plan was called, right after the user's
-				// request, rather than after the closing answer.
-				item.sort_key = plan_tool_sort_key + 0.0000005;
-			}
-			items.push_back(item);
+		const Dictionary e = feed_entries[i];
+		const String status = String(e.get("status", String()));
+		if (!_shift_is_terminal(status)) {
+			continue;
 		}
-		for (int i = 0; i < feed_entries.size(); i++) {
-			if (feed_entries[i].get_type() != Variant::DICTIONARY) {
-				continue;
-			}
-			const Dictionary e = feed_entries[i];
+		FeedItem item;
+		item.type = "report";
+		item.entry = e;
+		item.order = order++;
+		const int64_t ended_ms = int64_t(e.get("ended_ms", 0));
+		if (ended_ms > 0) {
+			item.sort_key = double(ended_ms) / 1000.0;
+		} else if (last_assistant_t > 0.0) {
+			// Host subagent records carry no timestamp; slot unattributed
+			// reports right before the closing assistant message.
+			item.sort_key = last_assistant_t - 0.002 + double(report_seq++) * 0.00001;
+		} else if (last_user_t > 0.0) {
+			item.sort_key = last_user_t + 0.002 + double(report_seq++) * 0.00001;
+		} else {
+			item.sort_key = 1.0e12 + double(item.order) * 0.001;
+		}
+		items.push_back(item);
+	}
+	for (int i = 1; i < items.size(); i++) {
+		FeedItem key = items[i];
+		int j = i - 1;
+		while (j >= 0 && (items[j].sort_key > key.sort_key || (items[j].sort_key == key.sort_key && items[j].order > key.order))) {
+			items.write[j + 1] = items[j];
+			j--;
+		}
+		items.write[j + 1] = key;
+	}
+
+	for (int i = 0; i < items.size(); i++) {
+		const FeedItem &item = items[i];
+		if (item.type == "report") {
+			// Subagent report bubble -------------------------------------
+			const Dictionary e = item.entry;
+			const String key = String(e.get("key", String()));
 			const String status = String(e.get("status", String()));
-			if (!_shift_is_terminal(status)) {
-				continue;
+			const String cls = _shift_status_class(status);
+			const String role_label = String(e.get("role_label", TTR(String::utf8("子代理"))));
+			const String task_title = String(e.get("task_title", String()));
+			PanelContainer *bubble = memnew(PanelContainer);
+			bubble->set_name("ShiftReportBubble");
+			// Quiet secondary source: a flat list row with a trailing hairline, so the
+			// main assistant answer stays the visual lead.
+			bubble->add_theme_style_override("panel", _shift_list_box(Color(0, 0, 0, 0), 8, 6, 6, 8));
+			bubble->set_mouse_filter(Control::MOUSE_FILTER_STOP);
+			bubble->set_default_cursor_shape(Control::CURSOR_POINTING_HAND);
+			bubble->set_tooltip_text(TTR(String::utf8("点击查看完整对话")));
+			bubble->connect("gui_input", callable_mp(this, &AgentDock::_on_shift_thread_input).bind(key));
+			VBoxContainer *v = memnew(VBoxContainer);
+			v->add_theme_constant_override("separation", 5);
+			v->set_mouse_filter(Control::MOUSE_FILTER_IGNORE);
+			bubble->add_child(v);
+			HBoxContainer *head = memnew(HBoxContainer);
+			head->add_theme_constant_override("separation", 7);
+			head->set_mouse_filter(Control::MOUSE_FILTER_IGNORE);
+			v->add_child(head);
+			head->add_child(_shift_make_avatar(role_label.substr(0, 1), _shift_avatar_bg(String(e.get("role", String()))), 20, 9));
+			Label *head_role = _shift_make_label(role_label, 12, kShiftBright, true);
+			head->add_child(head_role);
+			Label *head_title = _shift_make_label(TTR(String::utf8("子代理回报")), 11, kShiftMuted, false);
+			head_title->set_h_size_flags(Control::SIZE_EXPAND_FILL);
+			head_title->set_clip_text(true);
+			head_title->set_text_overrun_behavior(TextServer::OVERRUN_TRIM_ELLIPSIS);
+			head->add_child(head_title);
+			if (_shift_is_terminal(status)) {
+				head->add_child(_shift_make_label(String::utf8("✓ ") + _shift_status_label(status), 10, cls == "ok" ? kShiftGreenLight : kShiftMuted, false));
+			} else {
+				head->add_child(_shift_make_pill(String::utf8("● ") + _shift_status_label(status), cls));
 			}
-			FeedItem item;
-			item.type = "report";
-			item.entry = e;
-			item.order = order++;
 			const int64_t ended_ms = int64_t(e.get("ended_ms", 0));
 			if (ended_ms > 0) {
-				item.sort_key = double(ended_ms) / 1000.0;
-			} else if (last_assistant_t > 0.0) {
-				// Host subagent records carry no timestamp; slot unattributed
-				// reports right before the closing assistant message.
-				item.sort_key = last_assistant_t - 0.002 + double(report_seq++) * 0.00001;
-			} else if (last_user_t > 0.0) {
-				item.sort_key = last_user_t + 0.002 + double(report_seq++) * 0.00001;
-			} else {
-				item.sort_key = 1.0e12 + double(item.order) * 0.001;
+				Label *clock = _shift_make_label(_format_message_clock(double(ended_ms) / 1000.0), 10, kShiftMuted, false);
+				head->add_child(clock);
 			}
-			items.push_back(item);
-		}
-		for (int i = 1; i < items.size(); i++) {
-			FeedItem key = items[i];
-			int j = i - 1;
-			while (j >= 0 && (items[j].sort_key > key.sort_key ||
-					(items[j].sort_key == key.sort_key && items[j].order > key.order))) {
-				items.write[j + 1] = items[j];
-				j--;
+			String body_text = String(e.get("text", String())).strip_edges();
+			const String error_text = String(e.get("error", String())).strip_edges();
+			if (body_text.is_empty()) {
+				body_text = !error_text.is_empty() ? error_text : TTR(String::utf8("任务已结束，没有返回文本结果。"));
 			}
-			items.write[j + 1] = key;
+			const String preview_text = _shift_report_preview(body_text, 120);
+			MarginContainer *body_margin = memnew(MarginContainer);
+			body_margin->set_h_size_flags(Control::SIZE_EXPAND_FILL);
+			body_margin->set_mouse_filter(Control::MOUSE_FILTER_IGNORE);
+			body_margin->add_theme_constant_override("margin_left", 27);
+			RichTextLabel *body = memnew(RichTextLabel);
+			body->set_use_bbcode(true);
+			body->set_fit_content(true);
+			body->set_scroll_active(false);
+			body->set_selection_enabled(false);
+			body->set_autowrap_mode(TextServer::AUTOWRAP_WORD_SMART);
+			body->set_h_size_flags(Control::SIZE_EXPAND_FILL);
+			body->set_mouse_filter(Control::MOUSE_FILTER_IGNORE);
+			_shift_apply_rich(body, 12, error_text == body_text && !error_text.is_empty() ? kShiftRedLight : kShiftSoft);
+			_render_markdown(body, preview_text, Array());
+			body_margin->add_child(body);
+			v->add_child(body_margin);
+			MarginContainer *foot_margin = memnew(MarginContainer);
+			foot_margin->set_h_size_flags(Control::SIZE_EXPAND_FILL);
+			foot_margin->set_mouse_filter(Control::MOUSE_FILTER_IGNORE);
+			foot_margin->add_theme_constant_override("margin_left", 27);
+			v->add_child(foot_margin);
+			HBoxContainer *foot = memnew(HBoxContainer);
+			foot->add_theme_constant_override("separation", 8);
+			foot->set_mouse_filter(Control::MOUSE_FILTER_IGNORE);
+			foot_margin->add_child(foot);
+			PackedStringArray bits;
+			String recent = _shift_recent_tool_text(e);
+			if (!recent.is_empty()) {
+				bits.push_back(String::utf8("✓ ") + recent);
+			}
+			if (int(e.get("max_steps", 0)) > 0) {
+				bits.push_back(TTR(String::utf8("步骤 {steps}")).format(Dictionary({ { "steps", _shift_steps_text(e) } })));
+			}
+			const int64_t elapsed = int64_t(e.get("elapsed_ms", 0));
+			if (elapsed > 0) {
+				bits.push_back(_shift_elapsed_short(elapsed));
+			}
+			Label *meta = _shift_make_label(String(String::utf8(" · ")).join(bits), 11, kShiftMuted, false);
+			meta->set_h_size_flags(Control::SIZE_EXPAND_FILL);
+			meta->set_clip_text(true);
+			meta->set_text_overrun_behavior(TextServer::OVERRUN_TRIM_ELLIPSIS);
+			foot->add_child(meta);
+			Button *view_btn = memnew(Button);
+			view_btn->set_name("ShiftReportViewThread");
+			view_btn->set_text(TTR(String::utf8("查看对话 →")));
+			view_btn->set_v_size_flags(Control::SIZE_SHRINK_CENTER);
+			view_btn->add_theme_font_size_override("font_size", _shift_sp(10));
+			_shift_style_button(view_btn, Color(0, 0, 0, 0), Color(kShiftBlue.r, kShiftBlue.g, kShiftBlue.b, 0.12f), Color(0, 0, 0, 0), kShiftBlue, 4, 6, 2);
+			view_btn->connect("pressed", callable_mp(this, &AgentDock::_open_shift_thread).bind(key));
+			foot->add_child(view_btn);
+			_shift_ignore_mouse_recursive(v);
+			shift_ui.feed->add_child(bubble);
+			continue;
 		}
 
-		for (int i = 0; i < items.size(); i++) {
-			const FeedItem &item = items[i];
-			if (item.type == "report") {
-				// Subagent report bubble -------------------------------------
-				const Dictionary e = item.entry;
-				const String key = String(e.get("key", String()));
-				const String status = String(e.get("status", String()));
-				const String cls = _shift_status_class(status);
-				const String role_label = String(e.get("role_label", TTR(String::utf8("子代理"))));
-				const String task_title = String(e.get("task_title", String()));
-				PanelContainer *bubble = memnew(PanelContainer);
-				bubble->set_name("ShiftReportBubble");
-				// Quiet secondary source: a flat list row with a trailing hairline, so the
-				// main assistant answer stays the visual lead.
-				bubble->add_theme_style_override("panel", _shift_list_box(Color(0, 0, 0, 0), 8, 6, 6, 8));
-				bubble->set_mouse_filter(Control::MOUSE_FILTER_STOP);
-				bubble->set_default_cursor_shape(Control::CURSOR_POINTING_HAND);
-				bubble->set_tooltip_text(TTR(String::utf8("点击查看完整对话")));
-				bubble->connect("gui_input", callable_mp(this, &AgentDock::_on_shift_thread_input).bind(key));
-				VBoxContainer *v = memnew(VBoxContainer);
-				v->add_theme_constant_override("separation", 5);
-				v->set_mouse_filter(Control::MOUSE_FILTER_IGNORE);
-				bubble->add_child(v);
-				HBoxContainer *head = memnew(HBoxContainer);
-				head->add_theme_constant_override("separation", 7);
-				head->set_mouse_filter(Control::MOUSE_FILTER_IGNORE);
-				v->add_child(head);
-				head->add_child(_shift_make_avatar(role_label.substr(0, 1), _shift_avatar_bg(String(e.get("role", String()))), 20, 9));
-				Label *head_role = _shift_make_label(role_label, 12, kShiftBright, true);
-				head->add_child(head_role);
-				Label *head_title = _shift_make_label(TTR(String::utf8("子代理回报")), 11, kShiftMuted, false);
-				head_title->set_h_size_flags(Control::SIZE_EXPAND_FILL);
-				head_title->set_clip_text(true);
-				head_title->set_text_overrun_behavior(TextServer::OVERRUN_TRIM_ELLIPSIS);
-				head->add_child(head_title);
-				if (_shift_is_terminal(status)) {
-					head->add_child(_shift_make_label(String::utf8("✓ ") + _shift_status_label(status), 10, cls == "ok" ? kShiftGreenLight : kShiftMuted, false));
-				} else {
-					head->add_child(_shift_make_pill(String::utf8("● ") + _shift_status_label(status), cls));
-				}
-				const int64_t ended_ms = int64_t(e.get("ended_ms", 0));
-				if (ended_ms > 0) {
-					Label *clock = _shift_make_label(_format_message_clock(double(ended_ms) / 1000.0), 10, kShiftMuted, false);
-					head->add_child(clock);
-				}
-				String body_text = String(e.get("text", String())).strip_edges();
-				const String error_text = String(e.get("error", String())).strip_edges();
-				if (body_text.is_empty()) {
-					body_text = !error_text.is_empty() ? error_text : TTR(String::utf8("任务已结束，没有返回文本结果。"));
-				}
-				const String preview_text = _shift_report_preview(body_text, 120);
-				MarginContainer *body_margin = memnew(MarginContainer);
-				body_margin->set_h_size_flags(Control::SIZE_EXPAND_FILL);
-				body_margin->set_mouse_filter(Control::MOUSE_FILTER_IGNORE);
-				body_margin->add_theme_constant_override("margin_left", 27);
-				RichTextLabel *body = memnew(RichTextLabel);
-				body->set_use_bbcode(true);
-				body->set_fit_content(true);
-				body->set_scroll_active(false);
-				body->set_selection_enabled(false);
-				body->set_autowrap_mode(TextServer::AUTOWRAP_WORD_SMART);
-				body->set_h_size_flags(Control::SIZE_EXPAND_FILL);
-				body->set_mouse_filter(Control::MOUSE_FILTER_IGNORE);
-				_shift_apply_rich(body, 12, error_text == body_text && !error_text.is_empty() ? kShiftRedLight : kShiftSoft);
-				_render_markdown(body, preview_text, Array());
-				body_margin->add_child(body);
-				v->add_child(body_margin);
-				MarginContainer *foot_margin = memnew(MarginContainer);
-				foot_margin->set_h_size_flags(Control::SIZE_EXPAND_FILL);
-				foot_margin->set_mouse_filter(Control::MOUSE_FILTER_IGNORE);
-				foot_margin->add_theme_constant_override("margin_left", 27);
-				v->add_child(foot_margin);
-				HBoxContainer *foot = memnew(HBoxContainer);
-				foot->add_theme_constant_override("separation", 8);
-				foot->set_mouse_filter(Control::MOUSE_FILTER_IGNORE);
-				foot_margin->add_child(foot);
-				PackedStringArray bits;
-				String recent = _shift_recent_tool_text(e);
-				if (!recent.is_empty()) {
-					bits.push_back(String::utf8("✓ ") + recent);
-				}
-				if (int(e.get("max_steps", 0)) > 0) {
-					bits.push_back(TTR(String::utf8("步骤 {steps}")).format(Dictionary({ { "steps", _shift_steps_text(e) } })));
-				}
-				const int64_t elapsed = int64_t(e.get("elapsed_ms", 0));
-				if (elapsed > 0) {
-					bits.push_back(_shift_elapsed_short(elapsed));
-				}
-				Label *meta = _shift_make_label(String(String::utf8(" · ")).join(bits), 11, kShiftMuted, false);
-				meta->set_h_size_flags(Control::SIZE_EXPAND_FILL);
-				meta->set_clip_text(true);
-				meta->set_text_overrun_behavior(TextServer::OVERRUN_TRIM_ELLIPSIS);
-				foot->add_child(meta);
-				Button *view_btn = memnew(Button);
-				view_btn->set_name("ShiftReportViewThread");
-				view_btn->set_text(TTR(String::utf8("查看对话 →")));
-				view_btn->set_v_size_flags(Control::SIZE_SHRINK_CENTER);
-				view_btn->add_theme_font_size_override("font_size", _shift_sp(10));
-				_shift_style_button(view_btn, Color(0, 0, 0, 0), Color(kShiftBlue.r, kShiftBlue.g, kShiftBlue.b, 0.12f), Color(0, 0, 0, 0), kShiftBlue, 4, 6, 2);
-				view_btn->connect("pressed", callable_mp(this, &AgentDock::_open_shift_thread).bind(key));
-				foot->add_child(view_btn);
-				_shift_ignore_mouse_recursive(v);
-				shift_ui.feed->add_child(bubble);
-				continue;
-			}
-
-			const Dictionary card = item.card;
-			const String kind = String(card.get("kind", String()));
-			const String role = String(card.get("role", String()));
-			if (kind == "message" && role == "user") {
-				// User turn: one flat tinted list row in the transcript, no rounded bubble.
+		const Dictionary card = item.card;
+		const String kind = String(card.get("kind", String()));
+		const String role = String(card.get("role", String()));
+		if (kind == "message" && role == "user") {
+			// User turn: one flat tinted list row in the transcript, no rounded bubble.
 			MarginContainer *wrap = memnew(MarginContainer);
 			wrap->set_name("ShiftUserBubbleWrap");
 			wrap->set_h_size_flags(Control::SIZE_EXPAND_FILL);
@@ -1223,318 +1245,318 @@ void AgentDock::_render_shift(AgentHost *p_host, const Dictionary &p_state, cons
 			bv->add_child(body);
 			wrap->add_child(bubble);
 			shift_ui.feed->add_child(wrap);
-			} else if (kind == "message" && role == "assistant") {
-				// Assistant turn: avatar gutter + plain text on the list surface,
-				// closed by a hairline instead of a bubble card.
-				PanelContainer *row_wrap = memnew(PanelContainer);
-				row_wrap->set_name("ShiftAssistantBubbleWrap");
-				row_wrap->set_h_size_flags(Control::SIZE_EXPAND_FILL);
-				row_wrap->add_theme_style_override("panel", _shift_list_box(Color(0, 0, 0, 0), 8, 6, 6, 8));
-				HBoxContainer *row = memnew(HBoxContainer);
-				row->set_name("ShiftAssistantBubbleRow");
-				row->add_theme_constant_override("separation", 8);
-				row->set_h_size_flags(Control::SIZE_EXPAND_FILL);
-				const String sub_role_label = in_thread ? String(view_entry.get("role_label", TTR(String::utf8("子代理")))) : String();
-				PanelContainer *assistant_avatar = in_thread
-						? _shift_make_avatar(sub_role_label.substr(0, 1), _shift_avatar_bg(String(view_entry.get("role", String()))), 20, 9)
-						: _shift_make_avatar(TTR(String::utf8("值")), kShiftAccent, 20, 9);
-				assistant_avatar->set_v_size_flags(Control::SIZE_SHRINK_BEGIN);
-				row->add_child(assistant_avatar);
-				VBoxContainer *col = memnew(VBoxContainer);
-				col->set_h_size_flags(Control::SIZE_EXPAND_FILL);
-				col->add_theme_constant_override("separation", 3);
-				row->add_child(col);
-				HBoxContainer *head = memnew(HBoxContainer);
-				head->add_theme_constant_override("separation", 6);
-				col->add_child(head);
-				head->add_child(_shift_make_label(in_thread ? sub_role_label : TTR(String::utf8("值班台")), 12, kShiftBright, true));
-				head->add_child(_shift_make_label(in_thread ? TTR(String::utf8("子代理")) : TTR(String::utf8("主助手")), 10, kShiftMuted, false));
-				const double t = double(card.get("unix_time", 0.0));
-				const String clock = _format_message_clock(t > 1000.0 && t > 1e11 ? t / 1000.0 : t);
-				if (!clock.is_empty()) {
-					head->add_child(_shift_make_label(clock, 10, kShiftMuted, false));
-				}
-				if (String(card.get("status", String())) == "streaming") {
-					head->add_child(_shift_make_pill(TTR(String::utf8("● 生成中")), "run"));
-				}
-				PanelContainer *bubble = memnew(PanelContainer);
-				bubble->set_name("ShiftAssistantBubble");
-				bubble->set_h_size_flags(Control::SIZE_EXPAND_FILL);
-				bubble->add_theme_style_override("panel", _shift_box(Color(0, 0, 0, 0), Color(0, 0, 0, 0), 0, 0, 0, 0));
-				col->add_child(bubble);
-				RichTextLabel *body = memnew(RichTextLabel);
-				body->set_use_bbcode(true);
-				body->set_fit_content(true);
-				body->set_scroll_active(false);
-				body->set_selection_enabled(true);
-				body->set_autowrap_mode(TextServer::AUTOWRAP_WORD_SMART);
-				body->set_h_size_flags(Control::SIZE_EXPAND_FILL);
-				_shift_apply_rich(body, 13, kShiftText);
-				_render_markdown(body, String(card.get("content", String())), Array());
-				bubble->add_child(body);
-				row_wrap->add_child(row);
-				shift_ui.feed->add_child(row_wrap);
-				if (String(card.get("status", String())) == "streaming") {
-					// S3-A3: remember the live label so later frames only re-render
-					// this body instead of rebuilding the whole feed.
-					shift_ui.stream_body_id = body->get_instance_id();
-					shift_ui.stream_text_last = String(card.get("content", String()));
-				}
-			} else if (kind == "plan") {
-				const String task_id = String(card.get("task_id", String()));
-				const String plan_key = "plan|" + (task_id.is_empty() ? vformat("card:%d", i) : task_id);
-				if (!shift_ui.expanded_tools.has(plan_key)) {
-					shift_ui.expanded_tools[plan_key] = true;
-				}
-				const bool plan_expanded = bool(shift_ui.expanded_tools[plan_key]);
-				const Callable plan_toggle = callable_mp(this, &AgentDock::_on_shift_tool_toggled).bind(plan_key);
-				shift_ui.feed->add_child(_shift_make_plan_block(card, plan_toggle, plan_expanded));
-			} else if (kind == "retry") {
-				const String retry_body = String(card.get("content", card.get("title", String()))).strip_edges();
-				MarginContainer *retry_wrap = memnew(MarginContainer);
-				retry_wrap->set_name("ShiftRetryRowWrap");
-				retry_wrap->set_h_size_flags(Control::SIZE_EXPAND_FILL);
-				retry_wrap->add_theme_constant_override("margin_left", 0);
-				retry_wrap->add_theme_constant_override("margin_top", 0);
-				retry_wrap->add_theme_constant_override("margin_bottom", 0);
-				PanelContainer *retry_row = memnew(PanelContainer);
-				retry_row->set_name("ShiftRetryRow");
-				retry_row->set_h_size_flags(Control::SIZE_EXPAND_FILL);
-				retry_row->add_theme_style_override("panel", _shift_list_box(Color(kShiftAmber.r, kShiftAmber.g, kShiftAmber.b, 0.045f), 10, 6, 5, 6));
-				HBoxContainer *rh = memnew(HBoxContainer);
-				rh->set_h_size_flags(Control::SIZE_EXPAND_FILL);
-				rh->add_theme_constant_override("separation", 7);
-				retry_row->add_child(rh);
-				rh->add_child(_shift_make_label(String::utf8("↻"), 11, kShiftAmber, true));
-				Label *rl = _shift_make_label(TTR(String::utf8("重试 · {body}")).format(Dictionary({ { "body", _shift_clean_text(retry_body, 100) } })), 11, kShiftAmberLight, false);
-				rl->set_h_size_flags(Control::SIZE_EXPAND_FILL);
-				rl->set_clip_text(true);
-				rl->set_text_overrun_behavior(TextServer::OVERRUN_TRIM_ELLIPSIS);
-				rl->set_tooltip_text(retry_body);
-				rh->add_child(rl);
-				retry_wrap->add_child(retry_row);
-				shift_ui.feed->add_child(retry_wrap);
-			} else if (kind == "note") {
-				const String note_text = String(card.get("content", String())).strip_edges();
-				if (!note_text.is_empty() && !_shift_is_internal_plan_note(note_text)) {
-					MarginContainer *note_wrap = memnew(MarginContainer);
-					note_wrap->set_name("ShiftNoteRowWrap");
-					note_wrap->set_h_size_flags(Control::SIZE_EXPAND_FILL);
-					note_wrap->add_theme_constant_override("margin_left", 0);
-					note_wrap->add_theme_constant_override("margin_top", 0);
-					note_wrap->add_theme_constant_override("margin_bottom", 0);
-					PanelContainer *note_row = memnew(PanelContainer);
-					note_row->set_name("ShiftNoteRow");
-					note_row->set_h_size_flags(Control::SIZE_EXPAND_FILL);
-					note_row->add_theme_style_override("panel", _shift_list_box(Color(0, 0, 0, 0), 10, 6, 5, 7));
-					HBoxContainer *nh = memnew(HBoxContainer);
-					nh->set_h_size_flags(Control::SIZE_EXPAND_FILL);
-					nh->add_theme_constant_override("separation", 8);
-					note_row->add_child(nh);
-					Label *ng = _shift_make_label(String::utf8("·"), 11, kShiftMuted, true);
-					ng->set_custom_minimum_size(Size2(12, 0));
-					ng->set_horizontal_alignment(HORIZONTAL_ALIGNMENT_CENTER);
-					nh->add_child(ng);
-					Label *nl = _shift_make_label(note_text, 11, kShiftSoft, false);
-					nl->set_autowrap_mode(TextServer::AUTOWRAP_WORD_SMART);
-					nl->add_theme_constant_override("line_spacing", 3);
-					nl->set_h_size_flags(Control::SIZE_EXPAND_FILL);
-					nh->add_child(nl);
-					note_wrap->add_child(note_row);
-					shift_ui.feed->add_child(note_wrap);
-				}
-			} else if (kind == "error" || String(card.get("status", String())) == "failed") {
-				MarginContainer *err_wrap = memnew(MarginContainer);
-				err_wrap->set_name("ShiftErrorCardWrap");
-				err_wrap->set_h_size_flags(Control::SIZE_EXPAND_FILL);
-				err_wrap->add_theme_constant_override("margin_left", 0);
-				err_wrap->add_theme_constant_override("margin_top", 0);
-				err_wrap->add_theme_constant_override("margin_bottom", 0);
-				PanelContainer *err = memnew(PanelContainer);
-				err->set_name("ShiftErrorCard");
-				err->set_h_size_flags(Control::SIZE_EXPAND_FILL);
-				err->add_theme_style_override("panel", _shift_list_box(Color(kShiftRed.r, kShiftRed.g, kShiftRed.b, 0.045f), 10, 6, 6, 7));
-				HBoxContainer *eh = memnew(HBoxContainer);
-				eh->set_h_size_flags(Control::SIZE_EXPAND_FILL);
-				eh->add_theme_constant_override("separation", 8);
-				err->add_child(eh);
-				Label *eg = _shift_make_label(String::utf8("✕"), 11, kShiftRed, true);
-				eg->set_v_size_flags(Control::SIZE_SHRINK_BEGIN);
-				eh->add_child(eg);
-				Label *et = _shift_make_label(String(card.get("content", card.get("title", TTR(String::utf8("执行失败"))))), 12, kShiftRedLight, false);
-				et->set_autowrap_mode(TextServer::AUTOWRAP_WORD_SMART);
-				et->add_theme_constant_override("line_spacing", 4);
-				et->set_h_size_flags(Control::SIZE_EXPAND_FILL);
-				eh->add_child(et);
-				err_wrap->add_child(err);
-				shift_ui.feed->add_child(err_wrap);
-			} else if (kind == "tool") {
-				// The task.plan tool row is redundant once the checklist itself
-				// is rendered at the same spot.
-				if (feed_has_plan && _shift_card_tool_name(card).replace("_", ".") == "task.plan") {
-					continue;
-				}
-				const String tcall = String(card.get("call_id", String()));
-				const String tkey = "card|" + (tcall.is_empty() ? vformat("%d|%s", i, _shift_card_tool_name(card)) : tcall);
-				const bool texpanded = shift_ui.expanded_tools.has(tkey) && bool(shift_ui.expanded_tools[tkey]);
-				const Callable ttoggle = callable_mp(this, &AgentDock::_on_shift_tool_toggled).bind(tkey);
-				shift_ui.feed->add_child(_shift_make_tool_row(card, tkey, ttoggle, texpanded));
-			} else if (kind == "reasoning") {
-				// Keep reasoning folded to a quiet, indented hint line tucked under the
-				// assistant answer instead of a stray full-width paragraph.
-				const String content = String(card.get("content", String())).strip_edges();
-				if (!content.is_empty()) {
-					MarginContainer *think_wrap = memnew(MarginContainer);
-					think_wrap->set_name("ShiftReasoningRow");
-					think_wrap->set_h_size_flags(Control::SIZE_EXPAND_FILL);
-					think_wrap->add_theme_constant_override("margin_left", 10);
-					think_wrap->add_theme_constant_override("margin_right", 6);
-					think_wrap->add_theme_constant_override("margin_top", 3);
-					think_wrap->add_theme_constant_override("margin_bottom", 3);
-					HBoxContainer *th = memnew(HBoxContainer);
-					th->set_h_size_flags(Control::SIZE_EXPAND_FILL);
-					th->add_theme_constant_override("separation", 6);
-					think_wrap->add_child(th);
-					Label *think_glyph = _shift_make_label(String::utf8("◇"), 10, kShiftMuted, false);
-					th->add_child(think_glyph);
-					Label *think = _shift_make_label(TTR(String::utf8("思考 · {content}")).format(Dictionary({ { "content", _shift_clean_text(content, 74) } })), 10, kShiftMuted, false);
-					think->set_h_size_flags(Control::SIZE_EXPAND_FILL);
-					think->set_clip_text(true);
-					think->set_text_overrun_behavior(TextServer::OVERRUN_TRIM_ELLIPSIS);
-					think->set_tooltip_text(content);
-					th->add_child(think);
-					shift_ui.feed->add_child(think_wrap);
-				}
+		} else if (kind == "message" && role == "assistant") {
+			// Assistant turn: avatar gutter + plain text on the list surface,
+			// closed by a hairline instead of a bubble card.
+			PanelContainer *row_wrap = memnew(PanelContainer);
+			row_wrap->set_name("ShiftAssistantBubbleWrap");
+			row_wrap->set_h_size_flags(Control::SIZE_EXPAND_FILL);
+			row_wrap->add_theme_style_override("panel", _shift_list_box(Color(0, 0, 0, 0), 8, 6, 6, 8));
+			HBoxContainer *row = memnew(HBoxContainer);
+			row->set_name("ShiftAssistantBubbleRow");
+			row->add_theme_constant_override("separation", 8);
+			row->set_h_size_flags(Control::SIZE_EXPAND_FILL);
+			const String sub_role_label = in_thread ? String(view_entry.get("role_label", TTR(String::utf8("子代理")))) : String();
+			PanelContainer *assistant_avatar = in_thread
+					? _shift_make_avatar(sub_role_label.substr(0, 1), _shift_avatar_bg(String(view_entry.get("role", String()))), 20, 9)
+					: _shift_make_avatar(TTR(String::utf8("值")), kShiftAccent, 20, 9);
+			assistant_avatar->set_v_size_flags(Control::SIZE_SHRINK_BEGIN);
+			row->add_child(assistant_avatar);
+			VBoxContainer *col = memnew(VBoxContainer);
+			col->set_h_size_flags(Control::SIZE_EXPAND_FILL);
+			col->add_theme_constant_override("separation", 3);
+			row->add_child(col);
+			HBoxContainer *head = memnew(HBoxContainer);
+			head->add_theme_constant_override("separation", 6);
+			col->add_child(head);
+			head->add_child(_shift_make_label(in_thread ? sub_role_label : TTR(String::utf8("值班台")), 12, kShiftBright, true));
+			head->add_child(_shift_make_label(in_thread ? TTR(String::utf8("子代理")) : TTR(String::utf8("主助手")), 10, kShiftMuted, false));
+			const double t = double(card.get("unix_time", 0.0));
+			const String clock = _format_message_clock(t > 1000.0 && t > 1e11 ? t / 1000.0 : t);
+			if (!clock.is_empty()) {
+				head->add_child(_shift_make_label(clock, 10, kShiftMuted, false));
+			}
+			if (String(card.get("status", String())) == "streaming") {
+				head->add_child(_shift_make_pill(TTR(String::utf8("● 生成中")), "run"));
+			}
+			PanelContainer *bubble = memnew(PanelContainer);
+			bubble->set_name("ShiftAssistantBubble");
+			bubble->set_h_size_flags(Control::SIZE_EXPAND_FILL);
+			bubble->add_theme_style_override("panel", _shift_box(Color(0, 0, 0, 0), Color(0, 0, 0, 0), 0, 0, 0, 0));
+			col->add_child(bubble);
+			RichTextLabel *body = memnew(RichTextLabel);
+			body->set_use_bbcode(true);
+			body->set_fit_content(true);
+			body->set_scroll_active(false);
+			body->set_selection_enabled(true);
+			body->set_autowrap_mode(TextServer::AUTOWRAP_WORD_SMART);
+			body->set_h_size_flags(Control::SIZE_EXPAND_FILL);
+			_shift_apply_rich(body, 13, kShiftText);
+			_render_markdown(body, String(card.get("content", String())), Array());
+			bubble->add_child(body);
+			row_wrap->add_child(row);
+			shift_ui.feed->add_child(row_wrap);
+			if (String(card.get("status", String())) == "streaming") {
+				// S3-A3: remember the live label so later frames only re-render
+				// this body instead of rebuilding the whole feed.
+				shift_ui.stream_body_id = body->get_instance_id();
+				shift_ui.stream_text_last = String(card.get("content", String()));
+			}
+		} else if (kind == "plan") {
+			const String task_id = String(card.get("task_id", String()));
+			const String plan_key = "plan|" + (task_id.is_empty() ? vformat("card:%d", i) : task_id);
+			if (!shift_ui.expanded_tools.has(plan_key)) {
+				shift_ui.expanded_tools[plan_key] = true;
+			}
+			const bool plan_expanded = bool(shift_ui.expanded_tools[plan_key]);
+			const Callable plan_toggle = callable_mp(this, &AgentDock::_on_shift_tool_toggled).bind(plan_key);
+			shift_ui.feed->add_child(_shift_make_plan_block(card, plan_toggle, plan_expanded));
+		} else if (kind == "retry") {
+			const String retry_body = String(card.get("content", card.get("title", String()))).strip_edges();
+			MarginContainer *retry_wrap = memnew(MarginContainer);
+			retry_wrap->set_name("ShiftRetryRowWrap");
+			retry_wrap->set_h_size_flags(Control::SIZE_EXPAND_FILL);
+			retry_wrap->add_theme_constant_override("margin_left", 0);
+			retry_wrap->add_theme_constant_override("margin_top", 0);
+			retry_wrap->add_theme_constant_override("margin_bottom", 0);
+			PanelContainer *retry_row = memnew(PanelContainer);
+			retry_row->set_name("ShiftRetryRow");
+			retry_row->set_h_size_flags(Control::SIZE_EXPAND_FILL);
+			retry_row->add_theme_style_override("panel", _shift_list_box(Color(kShiftAmber.r, kShiftAmber.g, kShiftAmber.b, 0.045f), 10, 6, 5, 6));
+			HBoxContainer *rh = memnew(HBoxContainer);
+			rh->set_h_size_flags(Control::SIZE_EXPAND_FILL);
+			rh->add_theme_constant_override("separation", 7);
+			retry_row->add_child(rh);
+			rh->add_child(_shift_make_label(String::utf8("↻"), 11, kShiftAmber, true));
+			Label *rl = _shift_make_label(TTR(String::utf8("重试 · {body}")).format(Dictionary({ { "body", _shift_clean_text(retry_body, 100) } })), 11, kShiftAmberLight, false);
+			rl->set_h_size_flags(Control::SIZE_EXPAND_FILL);
+			rl->set_clip_text(true);
+			rl->set_text_overrun_behavior(TextServer::OVERRUN_TRIM_ELLIPSIS);
+			rl->set_tooltip_text(retry_body);
+			rh->add_child(rl);
+			retry_wrap->add_child(retry_row);
+			shift_ui.feed->add_child(retry_wrap);
+		} else if (kind == "note") {
+			const String note_text = String(card.get("content", String())).strip_edges();
+			if (!note_text.is_empty() && !_shift_is_internal_plan_note(note_text)) {
+				MarginContainer *note_wrap = memnew(MarginContainer);
+				note_wrap->set_name("ShiftNoteRowWrap");
+				note_wrap->set_h_size_flags(Control::SIZE_EXPAND_FILL);
+				note_wrap->add_theme_constant_override("margin_left", 0);
+				note_wrap->add_theme_constant_override("margin_top", 0);
+				note_wrap->add_theme_constant_override("margin_bottom", 0);
+				PanelContainer *note_row = memnew(PanelContainer);
+				note_row->set_name("ShiftNoteRow");
+				note_row->set_h_size_flags(Control::SIZE_EXPAND_FILL);
+				note_row->add_theme_style_override("panel", _shift_list_box(Color(0, 0, 0, 0), 10, 6, 5, 7));
+				HBoxContainer *nh = memnew(HBoxContainer);
+				nh->set_h_size_flags(Control::SIZE_EXPAND_FILL);
+				nh->add_theme_constant_override("separation", 8);
+				note_row->add_child(nh);
+				Label *ng = _shift_make_label(String::utf8("·"), 11, kShiftMuted, true);
+				ng->set_custom_minimum_size(Size2(12, 0));
+				ng->set_horizontal_alignment(HORIZONTAL_ALIGNMENT_CENTER);
+				nh->add_child(ng);
+				Label *nl = _shift_make_label(note_text, 11, kShiftSoft, false);
+				nl->set_autowrap_mode(TextServer::AUTOWRAP_WORD_SMART);
+				nl->add_theme_constant_override("line_spacing", 3);
+				nl->set_h_size_flags(Control::SIZE_EXPAND_FILL);
+				nh->add_child(nl);
+				note_wrap->add_child(note_row);
+				shift_ui.feed->add_child(note_wrap);
+			}
+		} else if (kind == "error" || String(card.get("status", String())) == "failed") {
+			MarginContainer *err_wrap = memnew(MarginContainer);
+			err_wrap->set_name("ShiftErrorCardWrap");
+			err_wrap->set_h_size_flags(Control::SIZE_EXPAND_FILL);
+			err_wrap->add_theme_constant_override("margin_left", 0);
+			err_wrap->add_theme_constant_override("margin_top", 0);
+			err_wrap->add_theme_constant_override("margin_bottom", 0);
+			PanelContainer *err = memnew(PanelContainer);
+			err->set_name("ShiftErrorCard");
+			err->set_h_size_flags(Control::SIZE_EXPAND_FILL);
+			err->add_theme_style_override("panel", _shift_list_box(Color(kShiftRed.r, kShiftRed.g, kShiftRed.b, 0.045f), 10, 6, 6, 7));
+			HBoxContainer *eh = memnew(HBoxContainer);
+			eh->set_h_size_flags(Control::SIZE_EXPAND_FILL);
+			eh->add_theme_constant_override("separation", 8);
+			err->add_child(eh);
+			Label *eg = _shift_make_label(String::utf8("✕"), 11, kShiftRed, true);
+			eg->set_v_size_flags(Control::SIZE_SHRINK_BEGIN);
+			eh->add_child(eg);
+			Label *et = _shift_make_label(String(card.get("content", card.get("title", TTR(String::utf8("执行失败"))))), 12, kShiftRedLight, false);
+			et->set_autowrap_mode(TextServer::AUTOWRAP_WORD_SMART);
+			et->add_theme_constant_override("line_spacing", 4);
+			et->set_h_size_flags(Control::SIZE_EXPAND_FILL);
+			eh->add_child(et);
+			err_wrap->add_child(err);
+			shift_ui.feed->add_child(err_wrap);
+		} else if (kind == "tool") {
+			// The task.plan tool row is redundant once the checklist itself
+			// is rendered at the same spot.
+			if (feed_has_plan && _shift_card_tool_name(card).replace("_", ".") == "task.plan") {
+				continue;
+			}
+			const String tcall = String(card.get("call_id", String()));
+			const String tkey = "card|" + (tcall.is_empty() ? vformat("%d|%s", i, _shift_card_tool_name(card)) : tcall);
+			const bool texpanded = shift_ui.expanded_tools.has(tkey) && bool(shift_ui.expanded_tools[tkey]);
+			const Callable ttoggle = callable_mp(this, &AgentDock::_on_shift_tool_toggled).bind(tkey);
+			shift_ui.feed->add_child(_shift_make_tool_row(card, tkey, ttoggle, texpanded));
+		} else if (kind == "reasoning") {
+			// Keep reasoning folded to a quiet, indented hint line tucked under the
+			// assistant answer instead of a stray full-width paragraph.
+			const String content = String(card.get("content", String())).strip_edges();
+			if (!content.is_empty()) {
+				MarginContainer *think_wrap = memnew(MarginContainer);
+				think_wrap->set_name("ShiftReasoningRow");
+				think_wrap->set_h_size_flags(Control::SIZE_EXPAND_FILL);
+				think_wrap->add_theme_constant_override("margin_left", 10);
+				think_wrap->add_theme_constant_override("margin_right", 6);
+				think_wrap->add_theme_constant_override("margin_top", 3);
+				think_wrap->add_theme_constant_override("margin_bottom", 3);
+				HBoxContainer *th = memnew(HBoxContainer);
+				th->set_h_size_flags(Control::SIZE_EXPAND_FILL);
+				th->add_theme_constant_override("separation", 6);
+				think_wrap->add_child(th);
+				Label *think_glyph = _shift_make_label(String::utf8("◇"), 10, kShiftMuted, false);
+				th->add_child(think_glyph);
+				Label *think = _shift_make_label(TTR(String::utf8("思考 · {content}")).format(Dictionary({ { "content", _shift_clean_text(content, 74) } })), 10, kShiftMuted, false);
+				think->set_h_size_flags(Control::SIZE_EXPAND_FILL);
+				think->set_clip_text(true);
+				think->set_text_overrun_behavior(TextServer::OVERRUN_TRIM_ELLIPSIS);
+				think->set_tooltip_text(content);
+				th->add_child(think);
+				shift_ui.feed->add_child(think_wrap);
 			}
 		}
+	}
 
-		if (!in_thread) {
-			// Context compaction notice: a quiet process row, never an error card.
-			const Dictionary context_state = state.get("context", Dictionary());
-			const int dropped_messages = int(context_state.get("dropped_messages", 0));
-			if (dropped_messages > 0) {
-				MarginContainer *ctx_wrap = memnew(MarginContainer);
-				ctx_wrap->set_name("ShiftContextRowWrap");
-				ctx_wrap->set_h_size_flags(Control::SIZE_EXPAND_FILL);
-				ctx_wrap->add_theme_constant_override("margin_left", 0);
-				ctx_wrap->add_theme_constant_override("margin_right", 0);
-				ctx_wrap->add_theme_constant_override("margin_top", 0);
-				ctx_wrap->add_theme_constant_override("margin_bottom", 0);
-				PanelContainer *ctx_row = memnew(PanelContainer);
-				ctx_row->set_name("ShiftContextRow");
-				ctx_row->set_h_size_flags(Control::SIZE_EXPAND_FILL);
-				ctx_row->add_theme_style_override("panel", _shift_list_box(Color(0, 0, 0, 0), 10, 6, 5, 5));
-				HBoxContainer *ch = memnew(HBoxContainer);
-				ch->set_h_size_flags(Control::SIZE_EXPAND_FILL);
-				ch->add_theme_constant_override("separation", 7);
-				ctx_row->add_child(ch);
-				ch->add_child(_shift_make_label(String::utf8("▤"), 10, kShiftMuted, false));
-				Label *cl = _shift_make_label(TTR(String::utf8("上下文已压缩 · 折叠 {dropped} 条早期消息")).format(Dictionary({ { "dropped", dropped_messages } })), 11, kShiftMuted, false);
-				cl->set_h_size_flags(Control::SIZE_EXPAND_FILL);
-				cl->set_clip_text(true);
-				cl->set_text_overrun_behavior(TextServer::OVERRUN_TRIM_ELLIPSIS);
-				ch->add_child(cl);
-				ctx_wrap->add_child(ctx_row);
-				shift_ui.feed->add_child(ctx_wrap);
+	if (!in_thread) {
+		// Context compaction notice: a quiet process row, never an error card.
+		const Dictionary context_state = state.get("context", Dictionary());
+		const int dropped_messages = int(context_state.get("dropped_messages", 0));
+		if (dropped_messages > 0) {
+			MarginContainer *ctx_wrap = memnew(MarginContainer);
+			ctx_wrap->set_name("ShiftContextRowWrap");
+			ctx_wrap->set_h_size_flags(Control::SIZE_EXPAND_FILL);
+			ctx_wrap->add_theme_constant_override("margin_left", 0);
+			ctx_wrap->add_theme_constant_override("margin_right", 0);
+			ctx_wrap->add_theme_constant_override("margin_top", 0);
+			ctx_wrap->add_theme_constant_override("margin_bottom", 0);
+			PanelContainer *ctx_row = memnew(PanelContainer);
+			ctx_row->set_name("ShiftContextRow");
+			ctx_row->set_h_size_flags(Control::SIZE_EXPAND_FILL);
+			ctx_row->add_theme_style_override("panel", _shift_list_box(Color(0, 0, 0, 0), 10, 6, 5, 5));
+			HBoxContainer *ch = memnew(HBoxContainer);
+			ch->set_h_size_flags(Control::SIZE_EXPAND_FILL);
+			ch->add_theme_constant_override("separation", 7);
+			ctx_row->add_child(ch);
+			ch->add_child(_shift_make_label(String::utf8("▤"), 10, kShiftMuted, false));
+			Label *cl = _shift_make_label(TTR(String::utf8("上下文已压缩 · 折叠 {dropped} 条早期消息")).format(Dictionary({ { "dropped", dropped_messages } })), 11, kShiftMuted, false);
+			cl->set_h_size_flags(Control::SIZE_EXPAND_FILL);
+			cl->set_clip_text(true);
+			cl->set_text_overrun_behavior(TextServer::OVERRUN_TRIM_ELLIPSIS);
+			ch->add_child(cl);
+			ctx_wrap->add_child(ctx_row);
+			shift_ui.feed->add_child(ctx_wrap);
+		}
+
+		// Artifacts from this run: files written in the session, as flat rows
+		// under the answer. Reverted writes are hidden; staged writes say so.
+		const Array resources = state.get("resources", Array());
+		Array written_files;
+		int staged_total = 0;
+		for (int r = 0; r < resources.size(); r++) {
+			if (resources[r].get_type() != Variant::DICTIONARY) {
+				continue;
 			}
-
-			// Artifacts from this run: files written in the session, as flat rows
-			// under the answer. Reverted writes are hidden; staged writes say so.
-			const Array resources = state.get("resources", Array());
-			Array written_files;
-			int staged_total = 0;
-			for (int r = 0; r < resources.size(); r++) {
-				if (resources[r].get_type() != Variant::DICTIONARY) {
-					continue;
+			const Dictionary res = resources[r];
+			if (String(res.get("action", String())) != "write" || bool(res.get("reverted", false))) {
+				continue;
+			}
+			const String path = String(res.get("path", String()));
+			if (path.is_empty()) {
+				continue;
+			}
+			bool duplicate = false;
+			for (int k = 0; k < written_files.size(); k++) {
+				if (String(Dictionary(written_files[k]).get("path", String())) == path) {
+					duplicate = true;
+					break;
 				}
-				const Dictionary res = resources[r];
-				if (String(res.get("action", String())) != "write" || bool(res.get("reverted", false))) {
-					continue;
-				}
+			}
+			if (duplicate) {
+				continue;
+			}
+			written_files.push_back(res);
+			if (bool(res.get("staged", false))) {
+				staged_total++;
+			}
+		}
+		if (!written_files.is_empty()) {
+			MarginContainer *section = memnew(MarginContainer);
+			section->set_name("ShiftArtifactsSection");
+			section->set_h_size_flags(Control::SIZE_EXPAND_FILL);
+			section->add_theme_constant_override("margin_left", 0);
+			section->add_theme_constant_override("margin_right", 0);
+			section->add_theme_constant_override("margin_top", 0);
+			section->add_theme_constant_override("margin_bottom", 0);
+			PanelContainer *files_card = memnew(PanelContainer);
+			files_card->set_name("ShiftArtifactsCard");
+			files_card->set_h_size_flags(Control::SIZE_EXPAND_FILL);
+			files_card->add_theme_style_override("panel", _shift_box(Color(0, 0, 0, 0), Color(0, 0, 0, 0), 0, 0, 0, 0));
+			section->add_child(files_card);
+			VBoxContainer *list = memnew(VBoxContainer);
+			list->set_name("ShiftArtifactsList");
+			list->set_h_size_flags(Control::SIZE_EXPAND_FILL);
+			list->add_theme_constant_override("separation", 0);
+			files_card->add_child(list);
+			PanelContainer *head_panel = memnew(PanelContainer);
+			head_panel->set_h_size_flags(Control::SIZE_EXPAND_FILL);
+			head_panel->add_theme_style_override("panel", _shift_list_box(Color(0, 0, 0, 0), 10, 6, 6, 5));
+			list->add_child(head_panel);
+			HBoxContainer *head = memnew(HBoxContainer);
+			head->set_h_size_flags(Control::SIZE_EXPAND_FILL);
+			head->add_theme_constant_override("separation", 7);
+			head_panel->add_child(head);
+			head->add_child(_shift_make_label(String::utf8("◆"), 10, kShiftBlue, true));
+			head->add_child(_shift_make_label(TTR(String::utf8("改动文件")), 11, kShiftBlue, true));
+			String summary = TTR(String::utf8("{count} 个文件")).format(Dictionary({ { "count", written_files.size() } }));
+			if (staged_total > 0) {
+				summary += TTR(String::utf8(" · {count} 待审")).format(Dictionary({ { "count", staged_total } }));
+			}
+			Label *summary_label = _shift_make_label(summary, 11, staged_total > 0 ? kShiftAmberLight : kShiftMuted, false);
+			summary_label->set_h_size_flags(Control::SIZE_EXPAND_FILL);
+			head->add_child(summary_label);
+			const int shown_limit = MIN(written_files.size(), 6);
+			for (int f = 0; f < shown_limit; f++) {
+				const Dictionary res = written_files[f];
 				const String path = String(res.get("path", String()));
-				if (path.is_empty()) {
-					continue;
-				}
-				bool duplicate = false;
-				for (int k = 0; k < written_files.size(); k++) {
-					if (String(Dictionary(written_files[k]).get("path", String())) == path) {
-						duplicate = true;
-						break;
-					}
-				}
-				if (duplicate) {
-					continue;
-				}
-				written_files.push_back(res);
-				if (bool(res.get("staged", false))) {
-					staged_total++;
-				}
+				const Callable open_cb = callable_mp(this, &AgentDock::_open_artifact).bind(path);
+				const Callable reveal_cb = callable_mp(this, &AgentDock::_reveal_artifact).bind(path);
+				list->add_child(_shift_make_artifact_row(res, open_cb, reveal_cb));
 			}
-			if (!written_files.is_empty()) {
-				MarginContainer *section = memnew(MarginContainer);
-				section->set_name("ShiftArtifactsSection");
-				section->set_h_size_flags(Control::SIZE_EXPAND_FILL);
-				section->add_theme_constant_override("margin_left", 0);
-				section->add_theme_constant_override("margin_right", 0);
-				section->add_theme_constant_override("margin_top", 0);
-				section->add_theme_constant_override("margin_bottom", 0);
-				PanelContainer *files_card = memnew(PanelContainer);
-				files_card->set_name("ShiftArtifactsCard");
-				files_card->set_h_size_flags(Control::SIZE_EXPAND_FILL);
-				files_card->add_theme_style_override("panel", _shift_box(Color(0, 0, 0, 0), Color(0, 0, 0, 0), 0, 0, 0, 0));
-				section->add_child(files_card);
-				VBoxContainer *list = memnew(VBoxContainer);
-				list->set_name("ShiftArtifactsList");
-				list->set_h_size_flags(Control::SIZE_EXPAND_FILL);
-				list->add_theme_constant_override("separation", 0);
-				files_card->add_child(list);
-				PanelContainer *head_panel = memnew(PanelContainer);
-				head_panel->set_h_size_flags(Control::SIZE_EXPAND_FILL);
-				head_panel->add_theme_style_override("panel", _shift_list_box(Color(0, 0, 0, 0), 10, 6, 6, 5));
-				list->add_child(head_panel);
-				HBoxContainer *head = memnew(HBoxContainer);
-				head->set_h_size_flags(Control::SIZE_EXPAND_FILL);
-				head->add_theme_constant_override("separation", 7);
-				head_panel->add_child(head);
-				head->add_child(_shift_make_label(String::utf8("◆"), 10, kShiftBlue, true));
-				head->add_child(_shift_make_label(TTR(String::utf8("改动文件")), 11, kShiftBlue, true));
-				String summary = TTR(String::utf8("{count} 个文件")).format(Dictionary({ { "count", written_files.size() } }));
-				if (staged_total > 0) {
-					summary += TTR(String::utf8(" · {count} 待审")).format(Dictionary({ { "count", staged_total } }));
-				}
-				Label *summary_label = _shift_make_label(summary, 11, staged_total > 0 ? kShiftAmberLight : kShiftMuted, false);
-				summary_label->set_h_size_flags(Control::SIZE_EXPAND_FILL);
-				head->add_child(summary_label);
-				const int shown_limit = MIN(written_files.size(), 6);
-				for (int f = 0; f < shown_limit; f++) {
-					const Dictionary res = written_files[f];
-					const String path = String(res.get("path", String()));
-					const Callable open_cb = callable_mp(this, &AgentDock::_open_artifact).bind(path);
-					const Callable reveal_cb = callable_mp(this, &AgentDock::_reveal_artifact).bind(path);
-					list->add_child(_shift_make_artifact_row(res, open_cb, reveal_cb));
-				}
-				if (written_files.size() > shown_limit) {
-					PanelContainer *more_row = memnew(PanelContainer);
-					more_row->set_h_size_flags(Control::SIZE_EXPAND_FILL);
-					more_row->add_theme_style_override("panel", _shift_list_box(Color(0, 0, 0, 0), 10, 6, 4, 5));
-					Label *more = _shift_make_label(TTR(String::utf8("还有 {count} 个文件")).format(Dictionary({ { "count", written_files.size() - shown_limit } })), 10, kShiftMuted, false);
-					more_row->add_child(more);
-					list->add_child(more_row);
-				}
-				shift_ui.feed->add_child(section);
+			if (written_files.size() > shown_limit) {
+				PanelContainer *more_row = memnew(PanelContainer);
+				more_row->set_h_size_flags(Control::SIZE_EXPAND_FILL);
+				more_row->add_theme_style_override("panel", _shift_list_box(Color(0, 0, 0, 0), 10, 6, 4, 5));
+				Label *more = _shift_make_label(TTR(String::utf8("还有 {count} 个文件")).format(Dictionary({ { "count", written_files.size() - shown_limit } })), 10, kShiftMuted, false);
+				more_row->add_child(more);
+				list->add_child(more_row);
 			}
-
-			// Next-step steering queue: user input accepted while the turn is still
-			// running. Rendered at the bottom so it reads as pending composer input.
-			const Array queued_items = state.get("steer_pending_items", Array());
-			for (int q = 0; q < queued_items.size(); q++) {
-				if (queued_items[q].get_type() != Variant::DICTIONARY) {
-					continue;
-				}
-				const Callable cancel_cb = callable_mp(this, &AgentDock::_on_shift_queued_cancel).bind(q);
-				shift_ui.feed->add_child(_shift_make_queued_row(Dictionary(queued_items[q]), cancel_cb));
-			}
+			shift_ui.feed->add_child(section);
 		}
+
+		// Next-step steering queue: user input accepted while the turn is still
+		// running. Rendered at the bottom so it reads as pending composer input.
+		const Array queued_items = state.get("steer_pending_items", Array());
+		for (int q = 0; q < queued_items.size(); q++) {
+			if (queued_items[q].get_type() != Variant::DICTIONARY) {
+				continue;
+			}
+			const Callable cancel_cb = callable_mp(this, &AgentDock::_on_shift_queued_cancel).bind(q);
+			shift_ui.feed->add_child(_shift_make_queued_row(Dictionary(queued_items[q]), cancel_cb));
+		}
+	}
 
 	shift_ui.rendered_view_key = shift_ui.view_key;
 
