@@ -6,6 +6,7 @@ from __future__ import annotations
 import argparse
 import shutil
 import subprocess
+import sys
 import tempfile
 from pathlib import Path
 
@@ -66,6 +67,10 @@ def run(exe: Path, keep: bool, timeout: float) -> None:
     tmp = Path(tempfile.mkdtemp(prefix="g155-engine-"))
     project = tmp / "project"
     shutil.copytree(FIXTURE, project, ignore=shutil.ignore_patterns(".godot", "*.uid", "*.import"))
+    python = Path(sys.executable).as_posix()
+    for rel in (".agent/engine.json", "addons/g155_probe/plugin.gd"):
+        path = project / rel
+        path.write_text(path.read_text(encoding="utf-8").replace("__AGENT_PYTHON__", python), encoding="utf-8")
     try:
         cmd = [
             str(exe),

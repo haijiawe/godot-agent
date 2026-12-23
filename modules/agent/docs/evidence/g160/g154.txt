@@ -1,6 +1,0 @@
-G154_PACK_LOG=C:\Users\MSUser\AppData\Local\Temp\g154-pack-kthn8av1\g154.log
-G154_PACK_CHECKS=83
-G154_PACK_PROJECT=C:\Users\MSUser\AppData\Local\Temp\g154-pack-kthn8av1\project
-G154_MERGE_LOG=C:\Users\MSUser\AppData\Local\Temp\g154-merge-o2tpdfv2\g154.log
-G154_MERGE_CHECKS=88
-G154_MERGE_PROJECT=C:\Users\MSUser\AppData\Local\Temp\g154-merge-o2tpdfv2\project

@@ -283,7 +283,7 @@ func _run() -> void:
 		dock.refresh(host.get_snapshot())
 		for i in range(4):
 			await get_tree().process_frame
-	var ui_allow := _find_control(get_tree().root, "ChatApprovalAllow") as Button
+	var ui_allow := _find_control(get_tree().root, "ApprovalAllow") as Button
 	_check(ui_allow != null and ui_allow.is_visible_in_tree(), "ui_allow_button_visible")
 	if ui_allow != null:
 		await _click_button(ui_allow)
@@ -305,7 +305,7 @@ func _run() -> void:
 		dock.refresh(host.get_snapshot())
 		for i in range(4):
 			await get_tree().process_frame
-	var ui_reject := _find_control(get_tree().root, "ChatApprovalReject") as Button
+	var ui_reject := _find_control(get_tree().root, "ApprovalReject") as Button
 	_check(ui_reject != null and ui_reject.is_visible_in_tree(), "ui_reject_button_visible")
 	if ui_reject != null:
 		await _click_button(ui_reject)

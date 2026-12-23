@@ -1,8 +1,10 @@
 #!/usr/bin/env python3
 """Unit tests for the G103 judgment/audit sidecars."""
+
 from __future__ import annotations
 
 import json
+import os
 import shutil
 import sys
 import tempfile
@@ -10,6 +12,10 @@ import unittest
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
+# Evidence lives outside the repo after F4; keep repo fallback for old checkouts.
+EVIDENCE_ROOT = Path(os.environ.get("AGENT_EVIDENCE_DIR", str(ROOT.parents[2] / "agent-evidence")))
+if not (EVIDENCE_ROOT / "g103").exists() and (ROOT / "docs" / "evidence" / "g103").exists():
+    EVIDENCE_ROOT = ROOT / "docs" / "evidence"
 TOOLS = ROOT / "tools"
 sys.path.insert(0, str(TOOLS))
 
@@ -18,7 +24,7 @@ sys.path.insert(0, str(TOOLS))
 # it here so a single command line can drive the whole suite.
 for index, argument in enumerate(list(sys.argv)):
     if argument == "--exe" and index + 1 < len(sys.argv):
-        del sys.argv[index:index + 2]
+        del sys.argv[index : index + 2]
         break
     if argument.startswith("--exe="):
         del sys.argv[index]
@@ -32,7 +38,6 @@ import project_graph  # noqa: E402
 import qa_gate  # noqa: E402
 import ui_audit  # noqa: E402
 import visual_diff  # noqa: E402
-
 
 NODE_XML = """<?xml version="1.0" encoding="UTF-8" ?>
 <class name="Node" inherits="Object" api_type="core">
@@ -107,23 +112,43 @@ class PlaytestTests(unittest.TestCase):
         self.assertEqual(report["metrics"]["damage_taken"], 10)
         self.assertEqual(report["metrics"]["kills"], 1)
         self.assertEqual(report["metrics"]["deaths"], 0)
-        other = playtest.analyze_events(events[:-1] + [
-            {"t": 6.0, "type": "run_end", "victory": False, "score": 50, "wave": 1}
-        ], "hard")
+        other = playtest.analyze_events(
+            events[:-1] + [{"t": 6.0, "type": "run_end", "victory": False, "score": 50, "wave": 1}], "hard"
+        )
         diff = playtest.compare_reports(report, other)
         self.assertIn("score", diff["deltas"])
-        self.assertEqual(playtest.from_autoplay({"run_time": 60, "wave": 8, "victory": True})["metrics"]["waves_cleared"], 8)
+        self.assertEqual(
+            playtest.from_autoplay({"run_time": 60, "wave": 8, "victory": True})["metrics"]["waves_cleared"], 8
+        )
 
 
 class UiAuditTests(unittest.TestCase):
     def test_issues_and_overlay(self):
         controls = [
-            {"path": "HUD/Score", "class": "Label", "text": "SCORE 100", "visible_in_tree": True,
-             "rect": [4, 4, 40, 8], "font_size": 6},
-            {"path": "HUD/Title", "class": "Label", "text": "A very long title that cannot fit",
-             "visible_in_tree": True, "rect": [600, 100, 80, 20], "font_size": 16},
-            {"path": "HUD/Off", "class": "Label", "text": "OFF", "visible_in_tree": True,
-             "rect": [1270, 10, 40, 20], "font_size": 16},
+            {
+                "path": "HUD/Score",
+                "class": "Label",
+                "text": "SCORE 100",
+                "visible_in_tree": True,
+                "rect": [4, 4, 40, 8],
+                "font_size": 6,
+            },
+            {
+                "path": "HUD/Title",
+                "class": "Label",
+                "text": "A very long title that cannot fit",
+                "visible_in_tree": True,
+                "rect": [600, 100, 80, 20],
+                "font_size": 16,
+            },
+            {
+                "path": "HUD/Off",
+                "class": "Label",
+                "text": "OFF",
+                "visible_in_tree": True,
+                "rect": [1270, 10, 40, 20],
+                "font_size": 16,
+            },
         ]
         report = ui_audit.audit(controls, (1280, 720), min_font=12, margin=8)
         kinds = {issue["kind"] for issue in report["issues"]}
@@ -142,16 +167,30 @@ class UiAuditTests(unittest.TestCase):
         temp = Path(tempfile.mkdtemp(prefix="g103-contrast-"))
         try:
             shot = temp / "shot.png"
-            # 64x32 near-black canvas; white text has high contrast, dark grey
+            # 64x32 near-black canvas; white text has high contrast, dark gray
             # text on the same canvas is below the WCAG AA threshold.
             visual_diff.write_png(shot, 64, 32, bytes([8, 8, 8, 255]) * (64 * 32))
             image = visual_diff.read_png(shot)
-            good = [{"path": "HUD/Good", "text": "HI", "visible_in_tree": True,
-                     "rect": [8, 8, 40, 10], "font_size": 16,
-                     "font_color": [1.0, 1.0, 1.0, 1.0]}]
-            bad = [{"path": "HUD/Bad", "text": "HI", "visible_in_tree": True,
-                    "rect": [8, 8, 40, 10], "font_size": 16,
-                    "font_color": [0.12, 0.12, 0.12, 1.0]}]
+            good = [
+                {
+                    "path": "HUD/Good",
+                    "text": "HI",
+                    "visible_in_tree": True,
+                    "rect": [8, 8, 40, 10],
+                    "font_size": 16,
+                    "font_color": [1.0, 1.0, 1.0, 1.0],
+                }
+            ]
+            bad = [
+                {
+                    "path": "HUD/Bad",
+                    "text": "HI",
+                    "visible_in_tree": True,
+                    "rect": [8, 8, 40, 10],
+                    "font_size": 16,
+                    "font_color": [0.12, 0.12, 0.12, 1.0],
+                }
+            ]
             self.assertTrue(ui_audit.audit(good, (64, 32), image=image)["ok"])
             report = ui_audit.audit(bad, (64, 32), image=image)
             self.assertEqual(report["contrast_failures"], 1)
@@ -194,11 +233,11 @@ class AssetAuditTests(unittest.TestCase):
             (fonts / "OFL.txt").write_text("SIL Open Font License", encoding="utf-8")
             (temp / ".agent").mkdir()
             (temp / ".agent" / "assets.toml").write_text(
-                '[fonts.orbitron]\n'
+                "[fonts.orbitron]\n"
                 'path = "assets/fonts/Orbitron.ttf"\n'
                 'source = "google-fonts/ofl"\n'
                 'license = "assets/fonts/OFL.txt"\n\n'
-                '[fonts.orbitron_license]\n'
+                "[fonts.orbitron_license]\n"
                 'path = "assets/fonts/OFL.txt"\n'
                 'source = "google-fonts/ofl"\n',
                 encoding="utf-8",
@@ -245,24 +284,63 @@ class QaGateTests(unittest.TestCase):
         temp = Path(tempfile.mkdtemp(prefix="g103-gate-"))
         try:
             events = temp / "events.json"
-            events.write_text(json.dumps({"events": [
-                {"t": 0.0, "type": "run_start"},
-                {"t": 1.0, "type": "enemy_killed"},
-                {"t": 2.0, "type": "run_end", "victory": True},
-            ]}), encoding="utf-8")
+            events.write_text(
+                json.dumps({
+                    "events": [
+                        {"t": 0.0, "type": "run_start"},
+                        {"t": 1.0, "type": "enemy_killed"},
+                        {"t": 2.0, "type": "run_end", "victory": True},
+                    ]
+                }),
+                encoding="utf-8",
+            )
+            ui_dump = temp / "ui.json"
+            ui_dump.write_text(
+                json.dumps({
+                    "viewport": [1280, 720],
+                    "controls": [
+                        {
+                            "path": "HUD/Score",
+                            "class": "Label",
+                            "text": "SCORE 100",
+                            "visible_in_tree": True,
+                            "rect": [24, 24, 180, 32],
+                            "font_size": 16,
+                        }
+                    ],
+                }),
+                encoding="utf-8",
+            )
             config = temp / "qa.json"
-            config.write_text(json.dumps({"checks": [
-                {"name": "assets", "type": "asset_audit", "root": str(ROOT / "tests" / "fixtures" / "g101-project")},
-                {"name": "graph", "type": "project_graph", "root": str(ROOT / "tests" / "fixtures" / "g101-project")},
-                {"name": "hud", "type": "ui_audit", "ui": str(ROOT / "docs" / "evidence" / "g103" / "g101-title-ui.json"),
-                 "min_font": 10},
-                {"name": "play", "type": "telemetry", "events": str(events),
-                 "metrics": {"victory": {"equals": True}, "kills": {"min": 1}}},
-            ]}), encoding="utf-8")
+            config.write_text(
+                json.dumps({
+                    "checks": [
+                        {
+                            "name": "assets",
+                            "type": "asset_audit",
+                            "root": str(ROOT / "tests" / "fixtures" / "g101-project"),
+                        },
+                        {
+                            "name": "graph",
+                            "type": "project_graph",
+                            "root": str(ROOT / "tests" / "fixtures" / "g101-project"),
+                        },
+                        {"name": "hud", "type": "ui_audit", "ui": str(ui_dump), "min_font": 10},
+                        {
+                            "name": "play",
+                            "type": "telemetry",
+                            "events": str(events),
+                            "metrics": {"victory": {"equals": True}, "kills": {"min": 1}},
+                        },
+                    ]
+                }),
+                encoding="utf-8",
+            )
             report = qa_gate.run_gate(config, str(temp / "out"))
             self.assertTrue(report["ok"])
-            self.assertEqual([item["type"] for item in report["checks"]],
-                             ["asset_audit", "project_graph", "ui_audit", "telemetry"])
+            self.assertEqual(
+                [item["type"] for item in report["checks"]], ["asset_audit", "project_graph", "ui_audit", "telemetry"]
+            )
         finally:
             shutil.rmtree(temp, ignore_errors=True)
 
@@ -312,8 +390,13 @@ class TraceTests(unittest.TestCase):
                 {"op": "call", "method": "runtime.ready", "params": {}},
                 {"op": "input", "params": {"action": "right", "pressed": True}},
                 {"op": "step", "frames": 2},
-                {"op": "assert", "method": "runtime.command",
-                 "params": {"command": "state"}, "path": "data.score", "min": 1},
+                {
+                    "op": "assert",
+                    "method": "runtime.command",
+                    "params": {"command": "state"},
+                    "path": "data.score",
+                    "min": 1,
+                },
             ],
         }
         clock = [0.0]

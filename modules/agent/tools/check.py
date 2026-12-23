@@ -9,6 +9,8 @@ bin/godot.windows.editor.x86_64.console.exe.
 
 from __future__ import annotations
 
+import json
+import os
 import py_compile
 import re
 import subprocess
@@ -18,6 +20,8 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[1]
 
 ROOT_DIRS = {
+    # C++ UI package tree (shared / widgets / dock / chat / workbench / panels / tools).
+    "ui",
     "benchmarks",
     "dist",
     "docs",
@@ -47,9 +51,7 @@ ROOT_FILES = {
 }
 
 DOC_NAME_RE = re.compile(r"^(\d{2,3})-[a-z0-9-]+\.md$")
-TEST_NAME_RE = re.compile(
-    r"^(?:g\d+[a-z]?_[a-z0-9_]+|c6_game|harness|real_model_e2e)\.py$"
-)
+TEST_NAME_RE = re.compile(r"^(?:g\d+[a-z]?_[a-z0-9_]+|c6_game|harness|real_model_e2e)\.py$")
 FIXTURE_NAME_RE = re.compile(r"^(?:g\d+[a-z]?-[a-z0-9-]+|real-model-project)$")
 # Support files under tests/ that are not probes and therefore carry no milestone.
 TESTS_SUPPORT_FILES = {"run_all.py", "timings.json"}
@@ -149,7 +151,8 @@ def _layout_errors() -> list[str]:
             if entry.name not in {"reference", "evidence", "design"}:
                 errors.append(f"docs: unregistered directory {entry.name}/")
             continue
-        if entry.name in {"INDEX.md", "README.md"}:
+        if entry.name in {"INDEX.md", "README.md", "FACTS.md"}:
+            # FACTS.md is generated (tools/gen-tool-specs.py) and not a milestone doc.
             continue
         match = DOC_NAME_RE.match(entry.name)
         if not match:
@@ -157,10 +160,7 @@ def _layout_errors() -> list[str]:
             continue
         number = int(match.group(1))
         if number in seen_doc_numbers:
-            errors.append(
-                f"docs: duplicate document number {number:03d}: "
-                f"{seen_doc_numbers[number]} and {entry.name}"
-            )
+            errors.append(f"docs: duplicate document number {number:03d}: {seen_doc_numbers[number]} and {entry.name}")
         seen_doc_numbers[number] = entry.name
         if f"]({entry.name})" not in index_text:
             errors.append(f"docs: {entry.name} is missing from INDEX.md")
@@ -180,9 +180,7 @@ def _layout_errors() -> list[str]:
     if evidence.exists():
         for entry in evidence.iterdir():
             if entry.is_dir() and not EVIDENCE_DIR_RE.match(entry.name):
-                errors.append(
-                    f"docs/evidence: expected gMMM/ or gMMM<letter>/, got {entry.name}/"
-                )
+                errors.append(f"docs/evidence: expected gMMM/ or gMMM<letter>/, got {entry.name}/")
             elif entry.is_file():
                 errors.append(f"docs/evidence: files must live under gMMM/, got {entry.name}")
 
@@ -201,9 +199,7 @@ def _layout_errors() -> list[str]:
             continue
         elif entry.suffix == ".py":
             if not TEST_NAME_RE.match(entry.name):
-                errors.append(
-                    f"tests: expected gMMM_<slug>.py or registered entry, got {entry.name}"
-                )
+                errors.append(f"tests: expected gMMM_<slug>.py or registered entry, got {entry.name}")
         else:
             errors.append(f"tests: unexpected file {entry.name}")
 
@@ -213,9 +209,7 @@ def _layout_errors() -> list[str]:
             if not entry.is_dir():
                 errors.append(f"tests/fixtures: expected directories, got {entry.name}")
             elif not FIXTURE_NAME_RE.match(entry.name):
-                errors.append(
-                    f"tests/fixtures: expected gMMM-<slug>/ or registered fixture, got {entry.name}/"
-                )
+                errors.append(f"tests/fixtures: expected gMMM-<slug>/ or registered fixture, got {entry.name}/")
 
     qa = ROOT / "qa"
     if qa.exists():
@@ -223,10 +217,58 @@ def _layout_errors() -> list[str]:
             if entry.is_dir():
                 errors.append(f"qa: subdirectories are not allowed, got {entry.name}/")
             elif not QA_NAME_RE.match(entry.name):
-                errors.append(
-                    f"qa: expected gMMM-<slug>.json or README.md, got {entry.name}"
-                )
+                errors.append(f"qa: expected gMMM-<slug>.json or README.md, got {entry.name}")
 
+    return errors
+
+
+def _facts_errors() -> list[str]:
+    """docs/FACTS.md is generated; recompute every fact here and report drift."""
+    path = ROOT / "docs" / "FACTS.md"
+    if not path.exists():
+        return ["docs/FACTS.md is missing; run python tools/gen-tool-specs.py"]
+    text = path.read_text(encoding="utf-8")
+    match = re.search(r"```json agent-facts\n(.*?)\n```", text, re.S)
+    if not match:
+        return ["docs/FACTS.md has no ```json agent-facts block"]
+    try:
+        facts = json.loads(match.group(1))
+    except json.JSONDecodeError as exc:
+        return [f"docs/FACTS.md agent-facts block is not valid JSON: {exc}"]
+
+    register_text = (ROOT / "register_tools.cpp").read_text(encoding="utf-8")
+    tiers = {"T1": 0, "T2": 0, "T3": 0}
+    for tier in re.findall(r'def\.tier = "(T[123])";', register_text):
+        tiers[tier] += 1
+    caps = re.findall(
+        r'^name\s*=\s*"([a-z]+\.[a-z]+)"', (ROOT / "specs" / "capabilities.toml").read_text(encoding="utf-8"), re.M
+    )
+    tests_py = sorted((ROOT / "tests").glob("*.py"))
+    probes = [p for p in tests_py if TEST_NAME_RE.match(p.name) and p.name != "harness.py"]
+    expected = {
+        "tools": len(_registered_tools()),
+        "core_tools": len(
+            re.findall(
+                r'^\t"([a-z0-9_]+\.[a-z0-9_]+)",$', (ROOT / "llm" / "core_tools.inc").read_text(encoding="utf-8"), re.M
+            )
+        )
+        if (ROOT / "llm" / "core_tools.inc").exists()
+        else 0,
+        "capabilities": len(caps),
+        "tiers": tiers,
+        "python_files": len(list((ROOT / "tools").glob("*.py"))) + len(tests_py),
+        "probes": len(probes),
+        "playbooks": len(list((ROOT / "playbooks").glob("*.md"))),
+        "role_skills": len(list((ROOT / "skills").glob("role-*/SKILL.md"))),
+        "bundled_skill_files": len(list((ROOT / "skills").glob("*/*.md"))),
+        "numbered_docs": len([p for p in (ROOT / "docs").glob("*.md") if DOC_NAME_RE.match(p.name)]),
+    }
+    errors = []
+    for key, value in expected.items():
+        if facts.get(key) != value:
+            errors.append(f"docs/FACTS.md {key}={facts.get(key)!r}, tree has {value!r}")
+    for extra in sorted(set(facts) - set(expected)):
+        errors.append(f"docs/FACTS.md has unknown fact {extra!r}")
     return errors
 
 
@@ -239,8 +281,53 @@ def _load_tool(name: str, filename: str):
     return module
 
 
+def _docs_errors() -> tuple[list[str], str]:
+    """F4 docs gate: every docs/*.md is numbered and listed in docs/INDEX.md."""
+    docs = ROOT / "docs"
+    index_path = docs / "INDEX.md"
+    if not index_path.exists():
+        return ["docs/INDEX.md is missing"], ""
+    index_text = index_path.read_text(encoding="utf-8")
+    allowed = {"INDEX.md", "README.md", "FACTS.md"}
+    errors: list[str] = []
+    for path in sorted(docs.glob("*.md")):
+        if path.name in allowed:
+            continue
+        if not re.match(r"^\d{2,3}-[a-z0-9][a-z0-9.-]*\.md$", path.name):
+            errors.append(f"{path.name} does not match NNN-slug.md")
+        if path.name not in index_text:
+            errors.append(f"{path.name} is not referenced from docs/INDEX.md")
+    for special in ("FACTS.md",):
+        if not (docs / special).exists():
+            errors.append(f"docs/{special} is missing")
+        elif special not in index_text:
+            errors.append(f"docs/{special} is not referenced from docs/INDEX.md")
+    # Evidence logs are archived outside the repository (F4): they are
+    # historical probe output, not build inputs. The checker validates the
+    # in-repo directory if it exists, otherwise reports the external archive.
+    evidence = docs / "evidence"
+    archive = Path(os.environ.get("AGENT_EVIDENCE_DIR", str(ROOT.parents[2] / "agent-evidence")))
+    size = 0
+    where = "not found"
+    if archive.exists():
+        size = sum(p.stat().st_size for p in archive.rglob("*") if p.is_file())
+        where = f"external {archive}"
+    elif evidence.exists():
+        size = sum(p.stat().st_size for p in evidence.rglob("*") if p.is_file())
+        where = "in-repo"
+    return errors, f"{len(list(docs.glob('*.md')))} docs, evidence {size / (1024 * 1024):.1f} MB ({where})"
+
+
 def main() -> int:
-    print("[1/7] layout")
+    if "--check-docs" in sys.argv[1:]:
+        errors, summary = _docs_errors()
+        if errors:
+            for error in errors:
+                print(f"docs: FAIL {error}", file=sys.stderr)
+            return 1
+        print(f"docs: OK ({summary})")
+        return 0
+    print("[1/8] layout")
     errors = _layout_errors()
     if errors:
         for error in errors:
@@ -248,15 +335,21 @@ def main() -> int:
         return 1
     print("layout: OK")
 
-    print("[2/7] tool contracts")
+    print("[2/8] tool contracts")
     result = subprocess.run(
         [sys.executable, str(ROOT / "tools" / "gen-tool-specs.py"), "--check"],
         cwd=ROOT,
     )
     if result.returncode != 0:
         return result.returncode
+    fact_errors = _facts_errors()
+    if fact_errors:
+        for error in fact_errors:
+            print(f"facts: FAIL {error}", file=sys.stderr)
+        return 1
+    print("facts: OK (docs/FACTS.md matches the tree)")
 
-    print("[3/7] team scopes")
+    print("[3/8] team scopes")
     result = subprocess.run(
         [sys.executable, str(ROOT / "tools" / "check-team-scopes.py")],
         cwd=ROOT,
@@ -264,7 +357,7 @@ def main() -> int:
     if result.returncode != 0:
         return result.returncode
 
-    print("[4/7] playbooks")
+    print("[4/8] playbooks")
     # The compiled table must match the Markdown sources: a stale table means the
     # model reads a procedure the author already replaced.
     module = _load_tool("gen_playbooks", "gen-playbooks.py")
@@ -282,7 +375,7 @@ def main() -> int:
     count = len(list((ROOT / "playbooks").glob("*.md")))
     print(f"playbooks: OK ({count} builtin)")
 
-    print("[5/7] bundled skills")
+    print("[5/8] bundled skills")
     # Same contract for shipped packs: the archive in the binary must be exactly
     # what `skills/<pack>/**` says, or a first run installs yesterday's docs.
     module = _load_tool("gen_bundled_skills", "gen-bundled-skills.py")
@@ -307,7 +400,7 @@ def main() -> int:
         packs = sorted({entry[0] for entry in entries})
         print(f"bundled skills: OK ({len(entries)} files, packs={','.join(packs)})")
 
-    print("[6/7] role skills")
+    print("[6/8] role skills")
     # One pack per job role. The pack must declare exactly its own role (otherwise
     # `skill.load role=` hands a member someone else's rulebook), the body must be
     # substantial, and every tool it names must exist in the registry - a role
@@ -320,7 +413,7 @@ def main() -> int:
     roles = _engine_roles()
     print(f"role skills: OK ({len(roles)} packs, tools verified)")
 
-    print("[7/7] python syntax")
+    print("[7/8] python syntax")
     files = sorted((ROOT / "tools").glob("*.py")) + sorted((ROOT / "tests").glob("*.py"))
     for path in files:
         try:
@@ -329,6 +422,14 @@ def main() -> int:
             print(f"python syntax: FAIL {path.relative_to(ROOT)}: {exc}", file=sys.stderr)
             return 1
     print(f"python syntax: OK ({len(files)} files)")
+
+    print("[8/8] external protocol")
+    result = subprocess.run(
+        [sys.executable, str(ROOT / "tools" / "gen-external-methods.py"), "--check"],
+        cwd=ROOT,
+    )
+    if result.returncode != 0:
+        return result.returncode
     print("checks: OK")
     return 0
 

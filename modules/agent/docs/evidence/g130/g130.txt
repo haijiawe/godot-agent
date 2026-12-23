@@ -1,5 +1,0 @@
-G126_MOCK mode=image tool_count=0
-G126_MOCK mode=image tool_count=1
-G130_IMAGE_LOG=C:\Users\MSUser\AppData\Local\Temp\g126-image-n7bjr7q4\g126-image.log
-G130_IMAGE_PREVIEW=PASS
-G130_RESULT=PASS

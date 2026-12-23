@@ -1,3 +1,0 @@
-G131_IMAGE_BUDGET_LOG=C:\Users\MSUser\AppData\Local\Temp\g131-image-budget-wmat_pli\g131-image-budget.log
-G131_IMAGE_BUDGET=PASS
-G131_RESULT=PASS

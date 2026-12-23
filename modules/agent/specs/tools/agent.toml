@@ -3,6 +3,7 @@ schema = 1
 
 [[tool]]
 name = "agent.spawn"
+core = true
 summary = "Spawn a read-only child agent with an isolated context and a bounded step/timeout budget; returns a child_id to poll"
 capability = "editor.control"
 tier = "T2"
@@ -37,6 +38,7 @@ max = 600000
 
 [[tool]]
 name = "agent.wait"
+core = true
 summary = "Poll a child agent; returns done=false while it is still running, then its final read-only result. Pass timeout_ms to block for real progress instead of burning one step per snapshot; waiting on a member that is still running does not consume a step"
 capability = "editor.read"
 tier = "T1"
@@ -59,6 +61,7 @@ description = "0 = snapshot. >0 = pump the child until it finishes, stops at an 
 
 [[tool]]
 name = "agent.cancel"
+core = true
 summary = "Cancel one child agent owned by the current parent chat"
 capability = "editor.control"
 tier = "T2"
@@ -79,6 +82,7 @@ default = ""
 
 [[tool]]
 name = "agent.team"
+core = true
 summary = "Assemble a specialist team from the project team preset: compact catalog, roster, spawn 1..4 immediately, enqueue up to 16 tasks that idle members pick up automatically, status, aggregate report, approve/reject a child write, cancel, and toggle auto resume"
 capability = "editor.control"
 tier = "T2"

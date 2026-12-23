@@ -1,3 +1,0 @@
-G7_LOG=C:\Users\MSUser\AppData\Local\Temp\g7-external-hfdncz2a\g7.log
-G7_EXTERNAL=PASS
-G7_RESULT=PASS

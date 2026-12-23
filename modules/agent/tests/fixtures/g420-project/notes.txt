@@ -1,0 +1,3 @@
+G420 fixture note file.
+The mock model reads this file on alternating steps so the tool
+arguments differ between requests and the repeat guard stays quiet.

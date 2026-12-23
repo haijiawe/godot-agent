@@ -1,13 +1,43 @@
+/**************************************************************************/
+/*  external_server.cpp                                                   */
+/**************************************************************************/
+/*                         This file is part of:                          */
+/*                             GODOT ENGINE                               */
+/*                        https://godotengine.org                         */
+/**************************************************************************/
+/* Copyright (c) 2014-present Godot Engine contributors (see AUTHORS.md). */
+/* Copyright (c) 2007-2014 Juan Linietsky, Ariel Manzur.                  */
+/*                                                                        */
+/* Permission is hereby granted, free of charge, to any person obtaining  */
+/* a copy of this software and associated documentation files (the        */
+/* "Software"), to deal in the Software without restriction, including    */
+/* without limitation the rights to use, copy, modify, merge, publish,    */
+/* distribute, sublicense, and/or sell copies of the Software, and to     */
+/* permit persons to whom the Software is furnished to do so, subject to  */
+/* the following conditions:                                              */
+/*                                                                        */
+/* The above copyright notice and this permission notice shall be         */
+/* included in all copies or substantial portions of the Software.        */
+/*                                                                        */
+/* THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND,        */
+/* EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF     */
+/* MERCHANTABILITY, FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. */
+/* IN NO EVENT SHALL THE AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY   */
+/* CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER IN AN ACTION OF CONTRACT,   */
+/* TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION WITH THE      */
+/* SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.                 */
+/**************************************************************************/
+
 #include "external/external_server.h"
 
 #include "agent_host.h"
 #include "logs/agent_log.h"
 #include "workspace/workspace_read.h"
 
-#include "core/io/ip_address.h"
-#include "core/io/json.h"
 #include "core/io/dir_access.h"
 #include "core/io/file_access.h"
+#include "core/io/ip_address.h"
+#include "core/io/json.h"
 #include "core/io/stream_peer_tcp.h"
 #include "core/io/stream_peer_tls.h"
 #include "core/os/os.h"
@@ -17,6 +47,7 @@
 
 #include <chrono>
 #include <cmath>
+#include <cstdio>
 #include <cstring>
 #include <thread>
 #include <vector>
@@ -38,7 +69,7 @@ constexpr int kMaxFastPathResponses = 32;
 uint64_t _now_us() {
 	return uint64_t(std::chrono::duration_cast<std::chrono::microseconds>(
 			std::chrono::steady_clock::now().time_since_epoch())
-						 .count());
+					.count());
 }
 
 int64_t _now_unix_seconds() {
@@ -1039,7 +1070,14 @@ void ExternalServer::_io_main() {
 		}
 
 		std::unique_lock<std::mutex> lock(queue_mutex);
-		response_cv.wait_for(lock, std::chrono::milliseconds(1),
+		// A6: the socket layer is serviced in-process from this thread, so it can
+		// never sleep longer than the poll granularity while a client is around.
+		// With no client (and no rejected peer draining) there is nothing to
+		// read, write or fast-path: wait on the condition variable instead of
+		// spinning at 1 ms, which cuts idle wakeups by ~20x. A new response or a
+		// stop request wakes it immediately.
+		const int wait_ms = (clients.empty() && rejected_peers.empty()) ? 20 : 1;
+		response_cv.wait_for(lock, std::chrono::milliseconds(wait_ms),
 				[this]() { return stop_requested || !responses.empty(); });
 	}
 
@@ -1398,6 +1436,8 @@ void ExternalServer::_handle_initialize(const Variant &p_id, const Dictionary &p
 	const String connection_session = _ensure_connection_session(current_connection_id);
 	Dictionary result;
 	result["protocolVersion"] = p_params.has("protocolVersion") ? String(p_params["protocolVersion"]) : String("2025-06-18");
+	result["protocol_version"] = PROTOCOL_VERSION;
+	result["state_schema"] = STATE_SCHEMA;
 	Dictionary info;
 	info["name"] = "godot-agent-v2";
 	info["version"] = "2.1.0";
@@ -1567,7 +1607,7 @@ bool ExternalServer::_try_fast_agent_snapshot(const Dictionary &p_request, uint6
 	// A main-thread request may have invalidated (or replaced) the result while
 	// we copied it. Only serve the exact generation we observed.
 	if ((compact ? !snapshot_dedup_result_ready.load(std::memory_order_acquire)
-				: !snapshot_result_ready.load(std::memory_order_acquire)) ||
+				 : !snapshot_result_ready.load(std::memory_order_acquire)) ||
 			snapshot_result_generation.load(std::memory_order_acquire) != generation) {
 		return false;
 	}
@@ -1788,7 +1828,7 @@ Dictionary ExternalServer::_call_tool_mcp(const String &p_name, const Dictionary
 	options["dry_run"] = p_params.has("dry_run") ? bool(p_params["dry_run"]) : false;
 	// G292: the review overlay is how the in-editor chat gates writes, so an
 	// external client (and the G292 regression) needs a way to ask for the same
-	// staging behaviour instead of writing straight to disk.
+	// staging behavior instead of writing straight to disk.
 	if (p_params.has("stage_writes")) {
 		options["stage_writes"] = bool(p_params["stage_writes"]);
 	}
@@ -1883,9 +1923,17 @@ void ExternalServer::_handle(const Dictionary &p_request) {
 		_send_error(id, -32001, "initialize with params.token first");
 		return;
 	}
-	if (method == "notifications/initialized" || method == "ping") {
+	if (method == "notifications/initialized") {
+		return;
+	}
+	if (method == "ping") {
 		if (id.get_type() != Variant::NIL) {
-			_send_result(id, Dictionary());
+			// Liveness probe doubles as protocol negotiation (B4): clients learn
+			// the wire version and the state schema before issuing any call.
+			Dictionary pong;
+			pong["protocol_version"] = PROTOCOL_VERSION;
+			pong["state_schema"] = STATE_SCHEMA;
+			_send_result(id, pong);
 		}
 		return;
 	}
@@ -1894,7 +1942,17 @@ void ExternalServer::_handle(const Dictionary &p_request) {
 		return;
 	}
 	if (method == "tools/call") {
-		_handle_tools_call(id, p_request.get("params", Dictionary()));
+		// F5: audit trail for every tool call that came in over the local bridge.
+		// Written to stderr rather than print_line(): the editor's in-memory log ring
+		// (logs.query / logs.clear) must contain only what the session itself logged,
+		// otherwise every bridge call would re-populate a cleared log (g32).
+		const Dictionary call_params = p_request.get("params", Dictionary());
+		const String *client = connection_clients.getptr(current_connection_id);
+		const CharString audit_client = (client != nullptr ? *client : String("anonymous")).utf8();
+		const CharString audit_tool = String(call_params.get("name", "")).utf8();
+		fprintf(stderr, "AGENT_EXTERNAL_CALL client=%s tool=%s\n", audit_client.get_data(), audit_tool.get_data());
+		fflush(stderr);
+		_handle_tools_call(id, call_params);
 		return;
 	}
 	if (method == "tools/batch") {
@@ -1960,6 +2018,21 @@ void ExternalServer::_handle(const Dictionary &p_request) {
 	}
 	if (method == "external/stats") {
 		_send_result(id, stats());
+		return;
+	}
+	if (method == "agent/metrics") {
+		// S0 observability: read-only timing/counter snapshot (main-thread metrics).
+		_send_result(id, host->agent_metrics());
+		return;
+	}
+	if (method == "agent/tools/search") {
+		// B2: ranked catalog search preview without loading anything into a turn.
+		const Variant search_params = p_request.get("params", Dictionary());
+		if (search_params.get_type() != Variant::DICTIONARY) {
+			_send_error(id, -32602, "agent/tools/search params must be an object");
+			return;
+		}
+		_send_result(id, host->tool_search_preview(Dictionary(search_params)));
 		return;
 	}
 	if (method == "agent/ui_state") {
@@ -2037,7 +2110,7 @@ void ExternalServer::_handle(const Dictionary &p_request) {
 // them cannot interleave with the tool that is running.
 static bool _readonly_request(const Dictionary &p_request) {
 	const String method = String(p_request.get("method", ""));
-	return method == "agent/ui_state" || method == "agent/stats" ||
+	return method == "agent/ui_state" || method == "agent/stats" || method == "agent/metrics" || method == "agent/tools/search" ||
 			method == "external/stats" || method == "ping";
 }
 
@@ -2100,7 +2173,7 @@ void ExternalServer::poll(bool p_readonly) {
 			// because it executes a nested tools/call for every entry.
 			const String request_method = String(request.request.get("method", ""));
 			if ((request_method == "tools/call" || request_method == "tools/call_batch" ||
-							request_method == "tools/batch") &&
+						request_method == "tools/batch") &&
 					(!connection_state.has(request.connection_id) || !_is_authorized(request.connection_id))) {
 				main_inflight.store(0, std::memory_order_release);
 				continue;

@@ -31,7 +31,9 @@ from dataclasses import dataclass, field
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent
-DEFAULT_EXE = Path(r"D:\godot-master\godot-master\bin\godot.windows.editor.x86_64.console.exe")
+DEFAULT_EXE = Path(
+    os.environ.get("AGENT_TEST_EXE", r"D:\godot-master\godot-master\bin\godot.windows.editor.x86_64.console.exe")
+)
 
 SKIP_FILES = {"harness.py", "__init__.py", "run_all.py"}
 
@@ -45,6 +47,17 @@ FAST_SECONDS = 60.0
 MANUAL_PROBES = {
     "g291_agent_game": "real-model long run (~20-30 min): python tests/g291_agent_game.py --endpoint <relay>",
     "g296_team_game": "real-model long run (~40 min): python tests/g296_team_game.py --endpoint <relay>",
+    "g310_shot_context": "one-off screenshot driver; needs a prepared project and a desktop",
+    "g311_stepwise": "one-off screenshot driver; needs a prepared project and a desktop",
+    "g400_ui_input": "one-off UI probe against the g314 scratch project; not an isolated acceptance test",
+}
+
+# Probes that legitimately outlive the 180 s default: g267 compiles a real C++
+# GDExtension with scons (600 s budget in its own loop), g298 is a 200-round soak
+# of a long-lived editor process. Keep the default for everything else.
+PROBE_TIMEOUTS = {
+    "g267_gdextension_build.py": 600.0,
+    "g298_soak.py": 300.0,
 }
 
 # A probe that launches the engine is the slow layer; one that only parses text
@@ -94,15 +107,13 @@ def skip_reason(output: str) -> str:
     """
     for line in output.splitlines():
         if line.startswith(SKIP_PREFIX):
-            return line[len(SKIP_PREFIX):].strip() or "unspecified"
+            return line[len(SKIP_PREFIX) :].strip() or "unspecified"
     return ""
 
 
 def discover(pattern: str | None) -> list[Path]:
     probes = [
-        path
-        for path in sorted(ROOT.glob("*.py"))
-        if path.name not in SKIP_FILES and not path.name.startswith("_")
+        path for path in sorted(ROOT.glob("*.py")) if path.name not in SKIP_FILES and not path.name.startswith("_")
     ]
     if pattern:
         regex = re.compile(pattern)
@@ -162,8 +173,23 @@ def probe_argv(path: Path, exe: Path, flags: set[str]) -> list[str]:
     return argv
 
 
-def isolated_env(root: Path) -> dict[str, str]:
+def isolated_env(root: Path, exe: Path | None = None) -> dict[str, str]:
     env = os.environ.copy()
+    # The acceptance fixtures assert the Chinese UI. On Windows the OS locale
+    # supplies zh_CN; on POSIX Godot reads LANG directly, so pin it here once
+    # instead of threading --language through every probe (g402 overrides it
+    # explicitly with --language en).
+    if os.name != "nt":
+        env["LANG"] = "zh_CN.UTF-8"
+        env["LANGUAGE"] = "zh_CN"
+    env.setdefault("USER", env.get("USERNAME", "runner"))
+    env.setdefault("USERNAME", env.get("USER", "runner"))
+    tmp_dir = root / "tmp"
+    tmp_dir.mkdir(parents=True, exist_ok=True)
+    env["TEMP"] = str(tmp_dir)
+    env["TMP"] = str(tmp_dir)
+    if exe is not None:
+        env["AGENT_TEST_EXE"] = str(exe)
     real_appdata = os.environ.get("APPDATA", "")
     # Godot derives user:// from these on Windows and XDG paths elsewhere.
     env["APPDATA"] = str(root / "appdata")
@@ -220,13 +246,14 @@ def kill_tree(pid: int) -> None:
 
 
 def run_one(path: Path, exe: Path, timeout: float, isolate: bool, log_dir: Path) -> Result:
+    timeout = max(timeout, PROBE_TIMEOUTS.get(path.name, 0.0))
     flags = declared_flags(path)
     argv = probe_argv(path, exe, flags)
     env = os.environ.copy()
     tmp_root: Path | None = None
     if isolate:
         tmp_root = Path(tempfile.mkdtemp(prefix=f"probe-{path.stem[:24]}-"))
-        env = isolated_env(tmp_root)
+        env = isolated_env(tmp_root, exe)
     started = time.monotonic()
     output = ""
     code = -3
@@ -344,13 +371,11 @@ def main() -> int:
     print(f"RUN_START probes={len(probes)} jobs={args.jobs} isolate={not args.no_isolate} logs={log_dir}")
 
     results: list[Result] = [
-        Result(name=path.stem, code=0, seconds=0.0, skip=MANUAL_PROBES[path.stem])
-        for path in manual
+        Result(name=path.stem, code=0, seconds=0.0, skip=MANUAL_PROBES[path.stem]) for path in manual
     ]
     with concurrent.futures.ThreadPoolExecutor(max_workers=max(1, args.jobs)) as pool:
         futures = {
-            pool.submit(run_one, path, args.exe, args.timeout, not args.no_isolate, log_dir): path
-            for path in probes
+            pool.submit(run_one, path, args.exe, args.timeout, not args.no_isolate, log_dir): path for path in probes
         }
         for future in concurrent.futures.as_completed(futures):
             result = future.result()

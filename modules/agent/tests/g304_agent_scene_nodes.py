@@ -46,12 +46,26 @@ CONTRACT = {
 PROMPT = (
     "在 res://main.tscn 里做一个能玩的极简关卡，硬要求：节点必须真实存在于场景文件里。"
     "1) 先创建 res://main.tscn，根节点 Main(Node2D)；"
-    "2) 全部对象用 scene.mutate 建节点：Player(ColorRect)、Hud(Label)、Ball(ColorRect)，parent 用 \".\"；"
+    '2) 全部对象用 scene.mutate 建节点：Player(ColorRect)、Hud(Label)、Ball(ColorRect)，parent 用 "."；'
     "3) 不要把这些对象写在 _ready() 里 add_child，也不要用 workspace.write 手写 .tscn 来绕过 scene.mutate；"
     "4) 写一个 main.gd 只负责移动 Player，挂到 Main 上；"
     "5) 最后调 project.acceptance action=check，必须 ok=true 才结束。"
     "做完用中文一句话说明场景里有哪些节点。"
 )
+
+
+def _relay_reachable(endpoint: str) -> bool:
+    import socket
+    import urllib.parse
+
+    parsed = urllib.parse.urlparse(endpoint)
+    host = parsed.hostname or "127.0.0.1"
+    port = parsed.port or (443 if parsed.scheme == "https" else 80)
+    try:
+        with socket.create_connection((host, port), timeout=3.0):
+            return True
+    except OSError:
+        return False
 
 
 def ui(engine: V2Engine, payload: dict) -> dict:
@@ -77,6 +91,7 @@ def tool(engine: V2Engine, name: str, arguments: dict) -> dict:
 
 def wait_done(engine: V2Engine, timeout: float) -> dict:
     import time
+
     deadline = time.monotonic() + timeout
     last: dict = {}
     while time.monotonic() < deadline:
@@ -114,9 +129,13 @@ def main() -> int:
     parser.add_argument("--max-steps", type=int, default=40)
     parser.add_argument("--timeout", type=float, default=420.0)
     parser.add_argument("--keep", action="store_true")
-    parser.add_argument("--project-dir", type=Path, default=None,
-                        help="build here instead of a temp dir so the editor can be left open")
+    parser.add_argument(
+        "--project-dir", type=Path, default=None, help="build here instead of a temp dir so the editor can be left open"
+    )
     args = parser.parse_args()
+    if not _relay_reachable(args.endpoint):
+        print(f"PROBE_SKIP=no model relay at {args.endpoint}")
+        return 0
 
     root = None
     if args.project_dir is not None:
@@ -135,30 +154,40 @@ def main() -> int:
         (project / "project.godot").write_text(PROJECT_TEXT, encoding="utf-8")
         (project / ".agent").mkdir(exist_ok=True)
         (project / ".agent" / "acceptance.json").write_text(
-            json.dumps(CONTRACT, ensure_ascii=False, indent=2), encoding="utf-8")
+            json.dumps(CONTRACT, ensure_ascii=False, indent=2), encoding="utf-8"
+        )
 
         with V2Engine(exe=args.exe, project=project, token="g304", headless=False, timeout=90.0) as engine:
             print(f"EDITOR_LOG={engine.log_path}", flush=True)
-            configured = ui(engine, {"action": "configure", "options": {
-                "endpoint": args.endpoint,
-                "model": args.model,
-                "api_key": args.key,
-                "api_style": "openai",
-                "vision_mode": "always",
-                "max_steps": args.max_steps,
-                "max_tokens": 16384,
-                "context_tokens": 65536,
-                "max_images_per_step": 2,
-                "max_images_per_turn": 16,
-                "auto_continue": True,
-                "timeout_sec": 300,
-            }})
+            configured = ui(
+                engine,
+                {
+                    "action": "configure",
+                    "options": {
+                        "endpoint": args.endpoint,
+                        "model": args.model,
+                        "api_key": args.key,
+                        "api_style": "openai",
+                        "vision_mode": "always",
+                        "max_steps": args.max_steps,
+                        "max_tokens": 16384,
+                        "context_tokens": 65536,
+                        "max_images_per_step": 2,
+                        "max_images_per_turn": 16,
+                        "auto_continue": True,
+                        "timeout_sec": 300,
+                    },
+                },
+            )
             checks.append(("configure", bool(configured.get("ok", False)), configured))
             started = ui(engine, {"action": "ask", "prompt": PROMPT})
             checks.append(("ask", bool(started.get("ok", False)), started))
             final = wait_done(engine, args.timeout)
-            checks.append(("model_finished", str(final.get("phase", "")) == "done",
-                           {"phase": final.get("phase"), "steps": final.get("step_count")}))
+            checks.append((
+                "model_finished",
+                str(final.get("phase", "")) == "done",
+                {"phase": final.get("phase"), "steps": final.get("step_count")},
+            ))
 
             tscn = project / "main.tscn"
             names = scene_nodes(tscn) if tscn.exists() else []
@@ -167,12 +196,16 @@ def main() -> int:
             check_result = tool(engine, "project.acceptance", {"action": "check"})
             checks.append(("acceptance_ok", check_result.get("ok") is True, check_result.get("data", {})))
 
-            capture = tool(engine, "editor.view", {"action": "screenshot", "space": "window",
-                                                   "save_to": "user://agent/g304.png"})
+            capture = tool(
+                engine, "editor.view", {"action": "screenshot", "space": "window", "save_to": "user://agent/g304.png"}
+            )
             shot = Path(os.environ["APPDATA"]) / "Godot" / "app_userdata" / "G304 Nodes" / "agent" / "g304.png"
             ok_shot = shot.exists() and shot.stat().st_size > 4000
-            checks.append(("viewport_renders", ok_shot, {"bytes": shot.stat().st_size if shot.exists() else 0,
-                                                          "ok": capture.get("ok")}))
+            checks.append((
+                "viewport_renders",
+                ok_shot,
+                {"bytes": shot.stat().st_size if shot.exists() else 0, "ok": capture.get("ok")},
+            ))
             if args.keep or args.project_dir is not None:
                 print(f"PROJECT={project}", flush=True)
                 print(f"SHOT={shot}", flush=True)

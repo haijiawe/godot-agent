@@ -1,5 +1,0 @@
-G269_LOG=C:\Users\MSUser\AppData\Local\Temp\g269-team-task-vfo3uzos\g269.log
-G269_CHECKS=45
-G269_FAILURES=0
-G269_RESULT=PASS
-G269_MOCK_REQUESTS=4

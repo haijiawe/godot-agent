@@ -36,27 +36,25 @@ def _sse(payload: dict | str) -> str:
 def _first_response() -> list[str]:
     return [
         _sse({"choices": [{"delta": {"role": "assistant", "content": "G6 streaming "}}]}),
-        _sse(
-            {
-                "choices": [
-                    {
-                        "delta": {
-                            "tool_calls": [
-                                {
-                                    "index": 0,
-                                    "id": "call_g6",
-                                    "type": "function",
-                                    "function": {
-                                        "name": "workspace_read",
-                                        "arguments": json.dumps({"path": "project.godot"}),
-                                    },
-                                }
-                            ]
-                        }
+        _sse({
+            "choices": [
+                {
+                    "delta": {
+                        "tool_calls": [
+                            {
+                                "index": 0,
+                                "id": "call_g6",
+                                "type": "function",
+                                "function": {
+                                    "name": "workspace_read",
+                                    "arguments": json.dumps({"path": "project.godot"}),
+                                },
+                            }
+                        ]
                     }
-                ]
-            }
-        ),
+                }
+            ]
+        }),
         _sse({"choices": [{"delta": {}, "finish_reason": "tool_calls"}]}),
         _sse({"choices": [], "usage": {"prompt_tokens": 50, "completion_tokens": 10}}),
         _sse("[DONE]"),
@@ -66,30 +64,28 @@ def _first_response() -> list[str]:
 def _write_first_response() -> list[str]:
     return [
         _sse({"choices": [{"delta": {"role": "assistant", "content": "Writing g6_written.txt "}}]}),
-        _sse(
-            {
-                "choices": [
-                    {
-                        "delta": {
-                            "tool_calls": [
-                                {
-                                    "index": 0,
-                                    "id": "call_g6_write",
-                                    "type": "function",
-                                    "function": {
-                                        "name": "workspace_write",
-                                        "arguments": json.dumps({
-                                            "path": "g6_written.txt",
-                                            "content": "G6 written file\n",
-                                        }),
-                                    },
-                                }
-                            ]
-                        }
+        _sse({
+            "choices": [
+                {
+                    "delta": {
+                        "tool_calls": [
+                            {
+                                "index": 0,
+                                "id": "call_g6_write",
+                                "type": "function",
+                                "function": {
+                                    "name": "workspace_write",
+                                    "arguments": json.dumps({
+                                        "path": "g6_written.txt",
+                                        "content": "G6 written file\n",
+                                    }),
+                                },
+                            }
+                        ]
                     }
-                ]
-            }
-        ),
+                }
+            ]
+        }),
         _sse({"choices": [{"delta": {}, "finish_reason": "tool_calls"}]}),
         _sse({"choices": [], "usage": {"prompt_tokens": 55, "completion_tokens": 12}}),
         _sse("[DONE]"),
@@ -99,27 +95,25 @@ def _write_first_response() -> list[str]:
 def _write_keep_response() -> list[str]:
     return [
         _sse({"choices": [{"delta": {"role": "assistant", "content": "Applying staged write "}}]}),
-        _sse(
-            {
-                "choices": [
-                    {
-                        "delta": {
-                            "tool_calls": [
-                                {
-                                    "index": 0,
-                                    "id": "call_g6_keep",
-                                    "type": "function",
-                                    "function": {
-                                        "name": "changes_keep",
-                                        "arguments": "{}",
-                                    },
-                                }
-                            ]
-                        }
+        _sse({
+            "choices": [
+                {
+                    "delta": {
+                        "tool_calls": [
+                            {
+                                "index": 0,
+                                "id": "call_g6_keep",
+                                "type": "function",
+                                "function": {
+                                    "name": "changes_keep",
+                                    "arguments": "{}",
+                                },
+                            }
+                        ]
                     }
-                ]
-            }
-        ),
+                }
+            ]
+        }),
         _sse({"choices": [{"delta": {}, "finish_reason": "tool_calls"}]}),
         _sse({"choices": [], "usage": {"prompt_tokens": 65, "completion_tokens": 10}}),
         _sse("[DONE]"),
@@ -138,7 +132,7 @@ def _write_final_response() -> list[str]:
 
 def _script_write_response(saw_unsaved: bool) -> list[str]:
     body = (
-        'extends Node\n\n'
+        "extends Node\n\n"
         'var marker := "G6_SCENE"\n'
         'var g6_unsaved := "G6_UNSAVED_EDIT"\n'
         'var g6_agent := "G6_SCRIPT_AGENT_OK"\n'
@@ -147,33 +141,29 @@ def _script_write_response(saw_unsaved: bool) -> list[str]:
     )
     return [
         _sse({"choices": [{"delta": {"role": "assistant", "content": "Writing g6_scene.gd "}}]}),
-        _sse(
-            {
-                "choices": [
-                    {
-                        "delta": {
-                            "tool_calls": [
-                                {
-                                    "index": 0,
-                                    "id": "call_g6_script_write",
-                                    "type": "function",
-                                    "function": {
-                                        "name": "workspace_write",
-                                        "arguments": json.dumps(
-                                            {
-                                                "path": "res://g6_scene.gd",
-                                                "content": body,
-                                                "overwrite": True,
-                                            }
-                                        ),
-                                    },
-                                }
-                            ]
-                        }
+        _sse({
+            "choices": [
+                {
+                    "delta": {
+                        "tool_calls": [
+                            {
+                                "index": 0,
+                                "id": "call_g6_script_write",
+                                "type": "function",
+                                "function": {
+                                    "name": "workspace_write",
+                                    "arguments": json.dumps({
+                                        "path": "res://g6_scene.gd",
+                                        "content": body,
+                                        "overwrite": True,
+                                    }),
+                                },
+                            }
+                        ]
                     }
-                ]
-            }
-        ),
+                }
+            ]
+        }),
         _sse({"choices": [{"delta": {}, "finish_reason": "tool_calls"}]}),
         _sse({"choices": [], "usage": {"prompt_tokens": 65, "completion_tokens": 10}}),
         _sse("[DONE]"),
@@ -183,27 +173,25 @@ def _script_write_response(saw_unsaved: bool) -> list[str]:
 def _script_read_response() -> list[str]:
     return [
         _sse({"choices": [{"delta": {"role": "assistant", "content": "Reading g6_scene.gd "}}]}),
-        _sse(
-            {
-                "choices": [
-                    {
-                        "delta": {
-                            "tool_calls": [
-                                {
-                                    "index": 0,
-                                    "id": "call_g6_script_read",
-                                    "type": "function",
-                                    "function": {
-                                        "name": "workspace_read",
-                                        "arguments": json.dumps({"path": "res://g6_scene.gd"}),
-                                    },
-                                }
-                            ]
-                        }
+        _sse({
+            "choices": [
+                {
+                    "delta": {
+                        "tool_calls": [
+                            {
+                                "index": 0,
+                                "id": "call_g6_script_read",
+                                "type": "function",
+                                "function": {
+                                    "name": "workspace_read",
+                                    "arguments": json.dumps({"path": "res://g6_scene.gd"}),
+                                },
+                            }
+                        ]
                     }
-                ]
-            }
-        ),
+                }
+            ]
+        }),
         _sse({"choices": [{"delta": {}, "finish_reason": "tool_calls"}]}),
         _sse({"choices": [], "usage": {"prompt_tokens": 65, "completion_tokens": 10}}),
         _sse("[DONE]"),
@@ -214,33 +202,29 @@ def _auto_script_write_response() -> list[str]:
     body = 'extends Node\n\nvar marker := "G6_AUTO_OPEN"\n'
     return [
         _sse({"choices": [{"delta": {"role": "assistant", "content": "Writing g6_auto.gd "}}]}),
-        _sse(
-            {
-                "choices": [
-                    {
-                        "delta": {
-                            "tool_calls": [
-                                {
-                                    "index": 0,
-                                    "id": "call_g6_auto_script_write",
-                                    "type": "function",
-                                    "function": {
-                                        "name": "workspace_write",
-                                        "arguments": json.dumps(
-                                            {
-                                                "path": "res://g6_auto.gd",
-                                                "content": body,
-                                                "overwrite": True,
-                                            }
-                                        ),
-                                    },
-                                }
-                            ]
-                        }
+        _sse({
+            "choices": [
+                {
+                    "delta": {
+                        "tool_calls": [
+                            {
+                                "index": 0,
+                                "id": "call_g6_auto_script_write",
+                                "type": "function",
+                                "function": {
+                                    "name": "workspace_write",
+                                    "arguments": json.dumps({
+                                        "path": "res://g6_auto.gd",
+                                        "content": body,
+                                        "overwrite": True,
+                                    }),
+                                },
+                            }
+                        ]
                     }
-                ]
-            }
-        ),
+                }
+            ]
+        }),
         _sse({"choices": [{"delta": {}, "finish_reason": "tool_calls"}]}),
         _sse({"choices": [], "usage": {"prompt_tokens": 65, "completion_tokens": 10}}),
         _sse("[DONE]"),
@@ -297,9 +281,7 @@ class Handler(BaseHTTPRequestHandler):
             if message.get("role") == "user":
                 last_user_index = index
                 last_user_text = str(message.get("content", ""))
-        recent_tool_count = sum(
-            1 for message in messages[last_user_index + 1:] if message.get("role") == "tool"
-        )
+        recent_tool_count = sum(1 for message in messages[last_user_index + 1 :] if message.get("role") == "tool")
         if "g6 write changes" in last_user_text:
             if recent_tool_count == 0:
                 chunks = _write_first_response()
@@ -383,7 +365,9 @@ def run(exe: Path, keep: bool, timeout: float, headful: bool = False, shot: str 
             log_path.write_text(raw, encoding="utf-8")
             progress = project / "g6_progress.txt"
             if progress.exists():
-                log_path.write_text(raw + "\n--- probe progress ---\n" + progress.read_text(encoding="utf-8"), encoding="utf-8")
+                log_path.write_text(
+                    raw + "\n--- probe progress ---\n" + progress.read_text(encoding="utf-8"), encoding="utf-8"
+                )
             raise RuntimeError(f"editor timed out after {timeout}s\n{raw[-5000:]}") from exc
         output = (completed.stdout or "") + "\n" + (completed.stderr or "")
         log_path.write_text(output, encoding="utf-8")
@@ -397,7 +381,6 @@ def run(exe: Path, keep: bool, timeout: float, headful: bool = False, shot: str 
             "host_present",
             "tabs_present",
             "tabs_eight",
-            "tabs_hidden",
             "chat_controls",
             "chat_shell",
             "history_controls",

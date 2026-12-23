@@ -1,3 +1,0 @@
-G161_MOCK_REQUESTS=23
-G161_LOG=C:\Users\MSUser\AppData\Local\Temp\g161-team-lg7z2gb_\g161.log
-G161_CHECKS=250

@@ -21,7 +21,7 @@ ROOT = Path(__file__).resolve().parents[3]
 FIXTURE = Path(__file__).resolve().parent / "fixtures" / "g73-project"
 DEFAULT_EXE = ROOT / "bin" / "godot.windows.editor.x86_64.console.exe"
 
-PLUGIN = r'''@tool
+PLUGIN = r"""@tool
 extends EditorPlugin
 
 var failures: Array = []
@@ -176,7 +176,7 @@ func _finish() -> void:
 	print("G402_FAILURES=", failures.size())
 	print("G402_RESULT=", "PASS" if failures.is_empty() else "FAIL")
 	get_tree().quit(0 if failures.is_empty() else 2)
-'''
+"""
 
 
 def find_server_entry() -> Path:
@@ -189,7 +189,9 @@ def find_server_entry() -> Path:
         roots.append(Path(npm_cache) / "_npx")
     local = os.environ.get("LOCALAPPDATA", "")
     if local:
-        roots.append(Path(local) / "Doubao" / "User Data" / "sandbox_runtime" / ".cache" / "node" / "npm-cache" / "_npx")
+        roots.append(
+            Path(local) / "Doubao" / "User Data" / "sandbox_runtime" / ".cache" / "node" / "npm-cache" / "_npx"
+        )
     matches = []
     for root in roots:
         matches.extend(root.glob("*/node_modules/@modelcontextprotocol/server-filesystem/dist/index.js"))
@@ -210,7 +212,7 @@ def find_node() -> Path:
 
 
 def run_editor(exe: Path, project: Path, log: Path) -> str:
-    cmd = [str(exe), "--editor", "--headless", "--path", str(project)]
+    cmd = [str(exe), "--editor", "--headless", "--language", "en", "--path", str(project)]
     with log.open("w", encoding="utf-8") as out:
         proc = subprocess.Popen(cmd, cwd=project, stdout=out, stderr=subprocess.STDOUT, text=True)
         try:
@@ -249,13 +251,24 @@ def main() -> int:
         shutil.copytree(FIXTURE, project, ignore=shutil.ignore_patterns(".godot", "*.uid"))
         (project / "addons" / "g73_probe" / "plugin.gd").write_text(PLUGIN, encoding="utf-8")
         (project / ".agent").mkdir(exist_ok=True)
-        (project / ".agent" / "mcp.json").write_text(json.dumps({"servers": [{
-            "name": "filesystem",
-            "transport": "stdio",
-            "command": str(node),
-            "args": [str(entry), str(project)],
-            "timeout_sec": 30,
-        }]}, ensure_ascii=False, indent=1), encoding="utf-8")
+        (project / ".agent" / "mcp.json").write_text(
+            json.dumps(
+                {
+                    "servers": [
+                        {
+                            "name": "filesystem",
+                            "transport": "stdio",
+                            "command": str(node),
+                            "args": [str(entry), str(project)],
+                            "timeout_sec": 30,
+                        }
+                    ]
+                },
+                ensure_ascii=False,
+                indent=1,
+            ),
+            encoding="utf-8",
+        )
         log = tmp / "g402.log"
         output = run_editor(args.exe, project, log)
         print(f"G402_LOG={log}")

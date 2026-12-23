@@ -5,6 +5,7 @@ from __future__ import annotations
 
 import argparse
 import json
+import os
 import shutil
 import subprocess
 import tempfile
@@ -12,8 +13,11 @@ import threading
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 
+from harness import user_dir
+
 ROOT = Path(__file__).resolve().parents[1]
 FIXTURE = ROOT / "tests" / "fixtures" / "g157-team"
+USER_DIR_NAME = "g157_team_agents_probe"
 DEFAULT_EXE = Path(r"D:\godot-master\godot-master\bin\godot.windows.editor.x86_64.console.exe")
 REQUESTS: list[dict] = []
 
@@ -62,6 +66,7 @@ class _Handler(BaseHTTPRequestHandler):
     def log_message(self, *args: object) -> None:
         pass
 
+
 REQUIRED = [
     "host_present",
     "policy_loaded",
@@ -103,8 +108,7 @@ REQUIRED = [
     "team_report_contains_member_reports",
     "team_tool_report",
     "workbench_brand_chinese",
-    "workbench_tabs_present",
-    "workbench_tabs_chinese",
+    "workbench_tabs_removed",
     "workbench_phase_chinese",
     "workbench_roster_team",
     "workbench_roster_lead_chinese",
@@ -125,6 +129,7 @@ def run(exe: Path, keep: bool, timeout: float) -> None:
     tmp = Path(tempfile.mkdtemp(prefix="g157-team-"))
     project = tmp / "project"
     shutil.copytree(FIXTURE, project, ignore=shutil.ignore_patterns(".godot", "*.uid", "*.import"))
+    shutil.rmtree(user_dir(USER_DIR_NAME), ignore_errors=True)
     server = ThreadingHTTPServer(("127.0.0.1", 0), _Handler)
     thread = threading.Thread(target=server.serve_forever, daemon=True)
     thread.start()
@@ -141,6 +146,10 @@ def run(exe: Path, keep: bool, timeout: float) -> None:
             f"--g157-endpoint={endpoint}",
         ]
         log_path = tmp / "g157.log"
+        appdata = tmp / "appdata"
+        appdata.mkdir(parents=True, exist_ok=True)
+        child_env = dict(os.environ)
+        child_env["APPDATA"] = str(appdata)
         with log_path.open("w", encoding="utf-8", errors="replace") as log_file:
             try:
                 completed = subprocess.run(
@@ -149,13 +158,12 @@ def run(exe: Path, keep: bool, timeout: float) -> None:
                     stdout=log_file,
                     stderr=subprocess.STDOUT,
                     timeout=timeout,
+                    env=child_env,
                 )
             except subprocess.TimeoutExpired as exc:
                 log_file.flush()
                 partial = log_path.read_text(encoding="utf-8", errors="replace")
-                raise RuntimeError(
-                    f"editor timed out after {timeout:.0f}s\n{partial[-20000:]}"
-                ) from exc
+                raise RuntimeError(f"editor timed out after {timeout:.0f}s\n{partial[-20000:]}") from exc
         output = log_path.read_text(encoding="utf-8", errors="replace")
         if completed.returncode != 0:
             raise RuntimeError(f"editor exited {completed.returncode}\n{output[-16000:]}")
@@ -180,6 +188,7 @@ def run(exe: Path, keep: bool, timeout: float) -> None:
         server.shutdown()
         server.server_close()
         thread.join(timeout=2)
+        shutil.rmtree(user_dir(USER_DIR_NAME), ignore_errors=True)
 
 
 def main() -> int:

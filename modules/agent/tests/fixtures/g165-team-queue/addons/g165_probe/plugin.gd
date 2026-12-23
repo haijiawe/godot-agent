@@ -55,9 +55,9 @@ func _find_control(root: Node, name: String) -> Control:
 func _wait_idle(host) -> void:
 	for i in range(8):
 		await get_tree().process_frame
-	var tabs := _find_control(EditorInterface.get_base_control(), "WorkbenchTabs") as TabContainer
-	if tabs != null:
-		tabs.current_tab = 1
+	var team_entry := _find_control(EditorInterface.get_base_control(), "ChatTeamBadge") as Button
+	if team_entry != null and not team_entry.button_pressed:
+		team_entry.emit_signal("pressed")
 	for i in range(40):
 		await get_tree().process_frame
 

@@ -31,6 +31,14 @@ def drive(rpc: gate.Rpc, seconds: float) -> dict:
     started = time.monotonic()
     last_print = -1.0
     final: dict = {}
+    held = {name: False for name in ACTIONS}
+
+    def set_action(name: str, pressed: bool) -> None:
+        if held[name] == pressed:
+            return
+        gate.press(rpc, name, pressed)
+        held[name] = pressed
+
     while time.monotonic() - started < seconds:
         state = gate.state(rpc)
         final = state
@@ -60,34 +68,80 @@ def drive(rpc: gate.Rpc, seconds: float) -> dict:
             if dist < nearest_dist:
                 nearest = enemy
                 nearest_dist = dist
-        if nearest is not None and nearest_dist < 260.0:
+        if nearest is not None and nearest_dist < 360.0:
             dx = px - float(nearest["pos"][0])
             dy = py - float(nearest["pos"][1])
+            length = max(math.hypot(dx, dy), 1.0)
+            dx, dy = dx / length, dy / length
+            if abs(px - 640.0) > 430.0 or abs(py - 360.0) > 230.0:
+                cx, cy = 640.0 - px, 360.0 - py
+                center_len = max(math.hypot(cx, cy), 1.0)
+                dx += 0.8 * cx / center_len
+                dy += 0.8 * cy / center_len
         else:
             angle = time.monotonic() * 1.2
             dx, dy = math.cos(angle), math.sin(angle)
-        if px < 110.0:
-            dx = 1.0
-        if px > 1170.0:
-            dx = -1.0
-        if py < 110.0:
-            dy = 1.0
-        if py > 610.0:
-            dy = -1.0
-        for name, pressed in (
-            ("g100_right", dx > 0.3),
-            ("g100_left", dx < -0.3),
-            ("g100_down", dy > 0.3),
-            ("g100_up", dy < -0.3),
-        ):
-            gate.press(rpc, name, pressed)
-        if nearest is not None and nearest_dist < 95.0 and float(state.get("dash_cooldown", 0.0)) <= 0.0:
+        want_dash = nearest is not None and nearest_dist < 150.0
+        for projectile in state.get("projectiles", []):
+            if not projectile.get("hostile"):
+                continue
+            bx, by = float(projectile["pos"][0]), float(projectile["pos"][1])
+            dist = math.hypot(px - bx, py - by)
+            if dist > 250.0:
+                continue
+            vx = float(projectile["direction"][0]) * float(projectile["speed"])
+            vy = float(projectile["direction"][1]) * float(projectile["speed"])
+            v2 = vx * vx + vy * vy
+            if v2 <= 1e-6:
+                continue
+            rx, ry = px - bx, py - by
+            time_to_hit = -(rx * vx + ry * vy) / v2
+            if time_to_hit < 0.0 or time_to_hit > 1.0:
+                continue
+            miss_x, miss_y = rx + vx * time_to_hit, ry + vy * time_to_hit
+            miss = math.hypot(miss_x, miss_y)
+            if miss > 44.0:
+                continue
+            cross = vx * ry - vy * rx
+            side = 1.0 if cross >= 0.0 else -1.0
+            plen = max(math.hypot(vx, vy), 1.0)
+            strength = (1.0 - miss / 44.0) * (1.0 - time_to_hit) * 2.5
+            dx += (-vy / plen) * side * strength
+            dy += (vx / plen) * side * strength
+            if time_to_hit < 0.45:
+                want_dash = True
+        if float(state.get("hp", 0.0)) < 80.0 and (nearest is None or nearest_dist > 120.0):
+            for pickup in state.get("pickups", []):
+                if pickup.get("kind") != "repair":
+                    continue
+                pdist = math.dist((px, py), pickup["pos"])
+                if 1.0 < pdist < 340.0:
+                    weight = 2.0 * (1.0 - pdist / 360.0)
+                    dx += (float(pickup["pos"][0]) - px) / pdist * weight
+                    dy += (float(pickup["pos"][1]) - py) / pdist * weight
+        if px < 140.0 and dx < 0.0:
+            dx = 0.25
+            dy += 1.2 if py < 360.0 else -1.2
+        elif px > 1140.0 and dx > 0.0:
+            dx = -0.25
+            dy += 1.2 if py < 360.0 else -1.2
+        if py < 140.0 and dy < 0.0:
+            dy = 0.25
+            dx += 1.2 if px < 640.0 else -1.2
+        elif py > 580.0 and dy > 0.0:
+            dy = -0.25
+            dx += 1.2 if px < 640.0 else -1.2
+        set_action("g100_right", dx > 0.3)
+        set_action("g100_left", dx < -0.3)
+        set_action("g100_down", dy > 0.3)
+        set_action("g100_up", dy < -0.3)
+        if want_dash and float(state.get("dash_cooldown", 0.0)) <= 0.0:
             gate.press(rpc, "g100_dash", True)
-            time.sleep(0.04)
+            time.sleep(0.03)
             gate.press(rpc, "g100_dash", False)
-        time.sleep(0.08)
-    for name in ACTIONS + ["g100_dash"]:
-        gate.press(rpc, name, False)
+        time.sleep(0.03)
+    for name in ACTIONS:
+        set_action(name, False)
     return final
 
 

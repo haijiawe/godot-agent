@@ -10,6 +10,7 @@ from __future__ import annotations
 
 import argparse
 import json
+import os
 import shutil
 import socket
 import subprocess
@@ -181,6 +182,9 @@ def run(exe: Path, keep: bool, timeout: float) -> None:
 
 
 def main() -> int:
+    if os.name != "nt":
+        print("PROBE_SKIP=Windows AppContainer sandbox backend is required")
+        return 0
     parser = argparse.ArgumentParser()
     parser.add_argument("--exe", type=Path, default=DEFAULT_EXE)
     parser.add_argument("--timeout", type=float, default=60.0)

@@ -47,9 +47,12 @@ def main() -> int:
     try:
         with V2Engine(exe=DEFAULT_EXE, project=project, token="g312", headless=False, timeout=90.0) as engine:
             time.sleep(1.0)
-            written = tool(engine, "project.setting", {"action": "set",
-                                                       "setting": "application/config/description",
-                                                       "value": "backend visible"}, confirm=True)
+            written = tool(
+                engine,
+                "project.setting",
+                {"action": "set", "setting": "application/config/description", "value": "backend visible"},
+                confirm=True,
+            )
             actions = [a.get("kind") for a in written.get("data", {}).get("editor_actions", [])]
             checks.append(("setting_write_ok", written.get("code") == "ok", written.get("code")))
             checks.append(("setting_raises_settings_dialog", "project_settings" in actions, actions))
@@ -58,8 +61,12 @@ def main() -> int:
             titles = [n.get("title") for n in dialogs.get("data", {}).get("nodes", [])]
             checks.append(("settings_dialog_visible", any("Project Settings" in (t or "") for t in titles), titles))
 
-            closed = tool(engine, "editor.ui_act", {"action": "dialog", "target": "Project Settings",
-                                                    "value": "cancel"}, confirm=True)
+            closed = tool(
+                engine,
+                "editor.ui_act",
+                {"action": "dialog", "target": "Project Settings", "value": "cancel"},
+                confirm=True,
+            )
             checks.append(("settings_dialog_closes", closed.get("code") == "ok", closed.get("code")))
 
             export = tool(engine, "export.preset", {"action": "list"})
@@ -71,9 +78,19 @@ def main() -> int:
             checks.append(("export_dialog_visible", any("Export" in (t or "") for t in titles2), titles2))
 
             imported = tool(engine, "resource.import_settings", {"action": "import", "all": True}, confirm=True)
+            # The editor filesystem scan runs asynchronously on startup; wait for
+            # it rather than racing the precondition check on slower machines.
+            for _ in range(50):
+                if imported.get("code") != "precondition_failed":
+                    break
+                time.sleep(0.2)
+                imported = tool(engine, "resource.import_settings", {"action": "import", "all": True}, confirm=True)
             acts = [a.get("kind") for a in imported.get("data", {}).get("editor_actions", [])]
-            checks.append(("import_rescans_filesystem", "filesystem_rescan" in acts,
-                           {"code": imported.get("code"), "actions": acts}))
+            checks.append((
+                "import_rescans_filesystem",
+                "filesystem_rescan" in acts,
+                {"code": imported.get("code"), "actions": acts},
+            ))
 
             # The file behind it must really carry the value, otherwise the dialog
             # is just decoration.

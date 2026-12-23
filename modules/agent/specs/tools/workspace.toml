@@ -3,11 +3,12 @@ schema = 1
 
 [[tool]]
 name = "workspace.read"
+core = true
 summary = "Read a UTF-8 project file, read binary bytes as base64, or list a project directory tree inside the sandbox, including staged session overlays"
 capability = "workspace.read"
 tier = "T1"
 parallel_safe = true
-thread = "main"
+thread = "worker"
 header = "workspace/workspace_read.h"
 impl = "tool_workspace_read"
 
@@ -67,6 +68,7 @@ default = false
 
 [[tool]]
 name = "workspace.batch"
+core = true
 summary = "Copy, move, delete, create directories or stage/write base64 files in one confirmed batch; text copy, move, delete and UTF-8 writes join the session review overlay; binary and mkdir execute directly"
 capability = "workspace.write"
 tier = "T2"
@@ -163,6 +165,7 @@ max = 1000000
 
 [[tool]]
 name = "workspace.write"
+core = true
 summary = "Create or replace a UTF-8 project file through the session review overlay; a simple path + content alternative to unified diff for new files. For a local edit prefer workspace.apply_patch; for several files at once use workspace.batch."
 capability = "workspace.write"
 tier = "T2"
@@ -224,7 +227,8 @@ impl = "tool_changes_revert"
 
 [[tool]]
 name = "workspace.apply_patch"
-summary = "Stage a unified diff or a *** Begin Patch block in the session; hunks without line numbers anchor on their context lines"
+core = true
+summary = "Stage a unified diff or a *** Begin Patch block in the session; hunks without line numbers anchor on their context lines, numbered hunks slide up to 500 lines and tolerate whitespace-only context drift (trimmed, then whitespace collapsed) while added/removed lines must match verbatim"
 capability = "workspace.write"
 requires = ["workspace.read"]
 tier = "T2"
@@ -243,7 +247,7 @@ description = "unified diff (---/+++/@@ -a,b +c,d @@) or apply-patch blocks (***
 [[tool.params]]
 name = "dry_run"
 type = "bool"
-default = true
+description = "preview only; omitted means the tools.call dry_run option decides"
 
 [[tool.params]]
 name = "base_hashes"
@@ -251,11 +255,12 @@ type = "object"
 
 [[tool]]
 name = "workspace.search"
+core = true
 summary = "Search UTF-8 project text with text, regex or symbol mode, including staged session overlays"
 capability = "workspace.read"
 tier = "T1"
 parallel_safe = true
-thread = "main"
+thread = "worker"
 header = "workspace/search_tools.h"
 impl = "tool_workspace_search"
 
@@ -315,6 +320,7 @@ max = 1000000
 
 [[tool]]
 name = "workspace.diagnostics"
+core = true
 summary = "Parse GDScript files and return static diagnostics, including staged session overlays"
 capability = "workspace.read"
 tier = "T1"

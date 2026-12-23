@@ -22,7 +22,7 @@ DEFAULT_EXE = Path(r"D:\godot-master\godot-master\bin\godot.windows.editor.x86_6
 REQUIRED = [
     "host_present",
     "tabs_present",
-    "tabs_full",
+    "legacy_tabs_removed",
     "task_controls",
     "task_empty_status",
     "task_empty_hint",

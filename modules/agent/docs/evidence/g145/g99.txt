@@ -1,4 +1,0 @@
-G99_LOG=C:\Users\MSUser\AppData\Local\Temp\g99-vision-d0uqdzey\g99.log
-G99_REQUESTS=9 MAX_IMAGES=2 PHASES=budget,multi,never,turn PNG_DATA_URL=yes
-G99_PROJECT=C:\Users\MSUser\AppData\Local\Temp\g99-vision-d0uqdzey\project
-G99_RESULT=PASS

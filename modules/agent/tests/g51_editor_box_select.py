@@ -1,4 +1,5 @@
 """G51 editor.view 2D/3D box selection."""
+
 from __future__ import annotations
 
 import argparse
@@ -43,6 +44,10 @@ try:
         check("2D scene opens", opened.get("path") == "res://g49_scene.tscn", str(opened))
         switched = engine.tool("editor.view", {"action": "main_screen", "name": "2D"})["data"]
         check("2D main screen active", switched.get("current") == "2D", str(switched))
+        # A headless window is tiny; zoom out so a full-viewport selection box
+        # actually contains the whole polygon.
+        engine.tool("editor.view", {"action": "zoom", "space": "2d", "steps": -8})
+        engine.tool("editor.selection", {"clear": True})
 
         dry = engine.tool(
             "editor.view",
@@ -50,7 +55,11 @@ try:
             dry_run=True,
         )["data"]
         check("2D box dry-run plans", dry.get("would_select") is True, str(dry))
-        check("2D box reports world corners", len(dry.get("world_from", [])) == 2 and len(dry.get("world_to", [])) == 2, str(dry))
+        check(
+            "2D box reports world corners",
+            len(dry.get("world_from", [])) == 2 and len(dry.get("world_to", [])) == 2,
+            str(dry),
+        )
 
         boxed = engine.tool(
             "editor.view",
@@ -59,7 +68,9 @@ try:
         paths = boxed.get("selected", [])
         check("2D box accepted", boxed.get("box_selected") is True, str(boxed))
         check("2D box selects the polygon", "/root/Main/Polygon" in paths, str(boxed))
-        check("2D box reports selection count", boxed.get("selection_count") == len(paths) and len(paths) >= 1, str(boxed))
+        check(
+            "2D box reports selection count", boxed.get("selection_count") == len(paths) and len(paths) >= 1, str(boxed)
+        )
 
         bad_order = engine.call(
             "tools/call",

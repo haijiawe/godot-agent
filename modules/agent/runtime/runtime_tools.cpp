@@ -1,10 +1,41 @@
+/**************************************************************************/
+/*  runtime_tools.cpp                                                     */
+/**************************************************************************/
+/*                         This file is part of:                          */
+/*                             GODOT ENGINE                               */
+/*                        https://godotengine.org                         */
+/**************************************************************************/
+/* Copyright (c) 2014-present Godot Engine contributors (see AUTHORS.md). */
+/* Copyright (c) 2007-2014 Juan Linietsky, Ariel Manzur.                  */
+/*                                                                        */
+/* Permission is hereby granted, free of charge, to any person obtaining  */
+/* a copy of this software and associated documentation files (the        */
+/* "Software"), to deal in the Software without restriction, including    */
+/* without limitation the rights to use, copy, modify, merge, publish,    */
+/* distribute, sublicense, and/or sell copies of the Software, and to     */
+/* permit persons to whom the Software is furnished to do so, subject to  */
+/* the following conditions:                                              */
+/*                                                                        */
+/* The above copyright notice and this permission notice shall be         */
+/* included in all copies or substantial portions of the Software.        */
+/*                                                                        */
+/* THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND,        */
+/* EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF     */
+/* MERCHANTABILITY, FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. */
+/* IN NO EVENT SHALL THE AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY   */
+/* CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER IN AN ACTION OF CONTRACT,   */
+/* TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION WITH THE      */
+/* SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.                 */
+/**************************************************************************/
+
 #include "runtime/runtime_tools.h"
 
 #include "agent_host.h"
-#include "core/config/project_settings.h"
-#include "core/os/time.h"
 #include "project/acceptance.h"
 #include "runtime/runtime_manager.h"
+
+#include "core/config/project_settings.h"
+#include "core/os/time.h"
 
 namespace agent {
 
@@ -318,10 +349,9 @@ ToolResult tool_playtest_run(ToolContext &p_ctx) {
 			data["required_commands"] = contract_commands;
 			data["requested_commands"] = requested;
 			data["unknown_commands"] = unknown;
-			data["fix"] = vformat(TTR("This project's acceptance contract only accepts these commands: %s. Change the playtest step command to a contract name; if the game has not registered it, register the same name in the root script's _ready."),
-					contract_commands);
+			data["fix"] = TTR("This project's acceptance contract only accepts these commands: {contract_commands}. Change the playtest step command to a contract name; if the game has not registered it, register the same name in the root script's _ready.").format(Dictionary({ { "contract_commands", contract_commands } }));
 			return ToolResult::failure("invalid_params",
-					vformat(TTR("playtest.run used a command that is not in the contract: %s"), unknown), data);
+					TTR("playtest.run used a command that is not in the contract: {unknown}").format(Dictionary({ { "unknown", unknown } })), data);
 		}
 	}
 	if (p_ctx.dry_run) {
@@ -427,6 +457,19 @@ ToolResult tool_playtest_run(ToolContext &p_ctx) {
 		ToolResult step_result;
 		if (type == "wait") {
 			step_result = runtime->wait(_playtest_step_args(step, run_id), p_ctx.session_id);
+			// A2 made runtime.wait resumable: after its short inline window it
+			// returns ok + status="running" + wait_id instead of blocking. A
+			// playtest step is a blocking step, so keep driving the same wait job
+			// until it finishes, times out or the call is cancelled.
+			while (step_result.ok && String(step_result.data.get("status", "")) == "running" && step_result.data.has("wait_id")) {
+				if (p_ctx.is_cancelled() || p_ctx.is_past_deadline()) {
+					step_result = ToolResult::failure("cancelled", "playtest.run was cancelled while waiting");
+					break;
+				}
+				Dictionary resume;
+				resume["wait_id"] = step_result.data["wait_id"];
+				step_result = runtime->wait(resume, p_ctx.session_id);
+			}
 		} else if (type == "input") {
 			step_result = runtime->input(_playtest_step_args(step, run_id), p_ctx.session_id);
 		} else if (type == "capture") {

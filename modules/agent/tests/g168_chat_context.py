@@ -10,6 +10,7 @@ from __future__ import annotations
 
 import argparse
 import json
+import os
 import shutil
 import subprocess
 import sys
@@ -20,6 +21,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
+EVIDENCE_ROOT = Path(os.environ.get("AGENT_EVIDENCE_DIR", str(ROOT.parents[2] / "agent-evidence")))
 FIXTURE = ROOT / "tests" / "fixtures" / "g168-chat-context"
 DEFAULT_EXE = Path(r"D:\godot-master\godot-master\bin\godot.windows.editor.x86_64.console.exe")
 
@@ -32,7 +34,15 @@ def _sse(payload: dict | str) -> str:
 def _chunks() -> list[str]:
     return [
         _sse({"choices": [{"delta": {"role": "assistant", "content": "我先读玩家控制器和移动脚本。\n"}}]}),
-        _sse({"choices": [{"delta": {"content": "结论：玩家控制器在 _physics_process 里每帧 new 一个节点，导致卡顿；把节点缓存到成员变量即可。"}}]}),
+        _sse({
+            "choices": [
+                {
+                    "delta": {
+                        "content": "结论：玩家控制器在 _physics_process 里每帧 new 一个节点，导致卡顿；把节点缓存到成员变量即可。"
+                    }
+                }
+            ]
+        }),
         _sse({"choices": [{"delta": {}, "finish_reason": "stop"}]}),
         _sse({"choices": [], "usage": {"prompt_tokens": 80, "completion_tokens": 40}}),
         _sse("[DONE]"),
@@ -134,7 +144,7 @@ def main() -> int:
     parser.add_argument("--exe", type=Path, default=DEFAULT_EXE)
     parser.add_argument("--timeout", type=float, default=300.0)
     parser.add_argument("--headful", action="store_true")
-    parser.add_argument("--evidence-dir", type=Path, default=ROOT / "docs" / "evidence" / "g168")
+    parser.add_argument("--evidence-dir", type=Path, default=EVIDENCE_ROOT / "g168")
     args = parser.parse_args()
     return run(args.exe, args.timeout, args.headful, args.evidence_dir.resolve())
 

@@ -1,3 +1,33 @@
+/**************************************************************************/
+/*  acceptance.cpp                                                        */
+/**************************************************************************/
+/*                         This file is part of:                          */
+/*                             GODOT ENGINE                               */
+/*                        https://godotengine.org                         */
+/**************************************************************************/
+/* Copyright (c) 2014-present Godot Engine contributors (see AUTHORS.md). */
+/* Copyright (c) 2007-2014 Juan Linietsky, Ariel Manzur.                  */
+/*                                                                        */
+/* Permission is hereby granted, free of charge, to any person obtaining  */
+/* a copy of this software and associated documentation files (the        */
+/* "Software"), to deal in the Software without restriction, including    */
+/* without limitation the rights to use, copy, modify, merge, publish,    */
+/* distribute, sublicense, and/or sell copies of the Software, and to     */
+/* permit persons to whom the Software is furnished to do so, subject to  */
+/* the following conditions:                                              */
+/*                                                                        */
+/* The above copyright notice and this permission notice shall be         */
+/* included in all copies or substantial portions of the Software.        */
+/*                                                                        */
+/* THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND,        */
+/* EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF     */
+/* MERCHANTABILITY, FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. */
+/* IN NO EVENT SHALL THE AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY   */
+/* CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER IN AN ACTION OF CONTRACT,   */
+/* TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION WITH THE      */
+/* SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.                 */
+/**************************************************************************/
+
 #include "acceptance.h"
 
 #include "core/config/project_settings.h"
@@ -203,7 +233,7 @@ Dictionary acceptance_load_contract(const String &p_project_root) {
 	JSON json;
 	const Error err = json.parse(text);
 	if (err != OK || json.get_data().get_type() != Variant::DICTIONARY) {
-		out["error"] = vformat(TTR("Acceptance contract is not a valid JSON object (line %d: %s)"), json.get_error_line(), json.get_error_message());
+		out["error"] = TTR("Acceptance contract is not a valid JSON object (line {v}: {v1})").format(Dictionary({ { "v", json.get_error_line() }, { "v1", json.get_error_message() } }));
 		return out;
 	}
 	out["contract"] = json.get_data();
@@ -288,7 +318,7 @@ Dictionary acceptance_check(const String &p_project_root) {
 		const String abs = p_project_root.path_join(rel);
 		if (!FileAccess::exists(abs)) {
 			push(_violation("file_missing", "error",
-					vformat(TTR("The contract requires %s to exist, but it is missing"), rel),
+					TTR("The contract requires {rel} to exist, but it is missing").format(Dictionary({ { "rel", rel } })),
 					TTR("Create this file with workspace.write / project.setting / scene.save first"), rel));
 		}
 	}
@@ -303,9 +333,8 @@ Dictionary acceptance_check(const String &p_project_root) {
 		}
 		if (current != want_scene) {
 			push(_violation("main_scene_mismatch", "error",
-					vformat(TTR("The contract requires main scene %s, but project.godot has %s"), want_scene,
-							current.is_empty() ? TTR("(empty)") : current),
-					vformat(TTR("Call project.setting to set application/run/main_scene=\"%s\""), want_scene)));
+					TTR("The contract requires main scene {want_scene}, but project.godot has {v1}").format(Dictionary({ { "want_scene", want_scene }, { "v1", current.is_empty() ? TTR("(empty)") : current } })),
+					TTR("Call project.setting to set application/run/main_scene=\"{want_scene}\"").format(Dictionary({ { "want_scene", want_scene } }))));
 		}
 	}
 
@@ -323,7 +352,7 @@ Dictionary acceptance_check(const String &p_project_root) {
 			const String scene_abs = p_project_root.path_join(scene_rel);
 			if (!FileAccess::exists(scene_abs)) {
 				push(_violation("file_missing", "error",
-						vformat(TTR("The main scene %s does not exist"), scene_rel),
+						TTR("The main scene {scene_rel} does not exist").format(Dictionary({ { "scene_rel", scene_rel } })),
 						TTR("Create the scene with scene.save before adding nodes to it"), scene_rel));
 			} else {
 				const Vector<String> actual = _scene_node_paths(_read_text(scene_abs));
@@ -338,7 +367,7 @@ Dictionary acceptance_check(const String &p_project_root) {
 					}
 					if (!found) {
 						push(_violation("node_missing", "error",
-								vformat(TTR("The scene tree must contain %s, but %s has no such node"), want, scene_rel),
+								TTR("The scene tree must contain {want}, but {scene_rel} has no such node").format(Dictionary({ { "want", want }, { "scene_rel", scene_rel } })),
 								TTR("Create it with scene.mutate (operation=create) so it exists in the scene file, not only at runtime inside _ready()"), scene_rel));
 					}
 				}
@@ -358,10 +387,8 @@ Dictionary acceptance_check(const String &p_project_root) {
 			continue;
 		}
 		push(_violation("command_missing", "error",
-				vformat(TTR("The contract requires acceptance command \"%s\", but no .gd calls register_command(\"%s\", ...)"),
-						name, name),
-				vformat(TTR("Register this command in the game root script's _ready (when Engine.has_singleton(\"AgentHost\")). Currently registered: %s"),
-						_join_names(found_commands))));
+				TTR("The contract requires acceptance command \"{name}\", but no .gd calls register_command(\"{v1}\", ...)").format(Dictionary({ { "name", name }, { "v1", name } })),
+				TTR("Register this command in the game root script's _ready (when Engine.has_singleton(\"AgentHost\")). Currently registered: {v}").format(Dictionary({ { "v", _join_names(found_commands) } }))));
 	}
 	out["commands_required"] = required;
 
@@ -399,14 +426,14 @@ Dictionary acceptance_check(const String &p_project_root) {
 		}
 		if (!any_file) {
 			push(_violation("source_glob_empty", severity,
-					vformat(TTR("The contract rule's file scope %s matched no scripts"), glob),
-					vformat(TTR("Put scripts under %s, or fix the contract's file scope"), glob)));
+					TTR("The contract rule's file scope {glob} matched no scripts").format(Dictionary({ { "glob", glob } })),
+					TTR("Put scripts under {glob}, or fix the contract's file scope").format(Dictionary({ { "glob", glob } }))));
 			continue;
 		}
 		if (!matched) {
 			push(_violation("source_rule_unmatched", severity,
-					vformat(TTR("Contract rule is not satisfied: %s"), why),
-					vformat(TTR("Change the code according to the contract so %s contains content matching /%s/"), glob, pattern)));
+					TTR("Contract rule is not satisfied: {why}").format(Dictionary({ { "why", why } })),
+					TTR("Change the code according to the contract so {glob} contains content matching /{pattern}/").format(Dictionary({ { "glob", glob }, { "pattern", pattern } }))));
 		}
 	}
 
@@ -421,8 +448,7 @@ String acceptance_violation_line(const Dictionary &p_violation) {
 	const String severity = String(p_violation.get("severity", "error"));
 	const String message = String(p_violation.get("message", ""));
 	const String fix = String(p_violation.get("fix", ""));
-	return vformat(TTR("[%s] %s -> fix: %s"),
-			severity == "warn" ? TTR("Warning") : TTR("Must fix"), message, fix);
+	return TTR("[{v}] {message} -> fix: {fix}").format(Dictionary({ { "v", severity == "warn" ? TTR("Warning") : TTR("Must fix") }, { "message", message }, { "fix", fix } }));
 }
 
 String acceptance_project_main_scene(const String &p_project_root) {

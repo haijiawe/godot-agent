@@ -125,7 +125,10 @@ def _start_engine(exe: Path, project: Path, quota_file: Path, log_path: Path) ->
 
 def _kill_tree(proc: subprocess.Popen) -> None:
     if proc.poll() is None:
-        subprocess.run(["taskkill", "/PID", str(proc.pid), "/T", "/F"], capture_output=True)
+        if os.name == "nt":
+            subprocess.run(["taskkill", "/PID", str(proc.pid), "/T", "/F"], capture_output=True)
+        else:
+            proc.kill()
     try:
         proc.wait(timeout=10)
     except subprocess.TimeoutExpired:

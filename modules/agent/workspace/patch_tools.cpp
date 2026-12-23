@@ -1,16 +1,48 @@
+/**************************************************************************/
+/*  patch_tools.cpp                                                       */
+/**************************************************************************/
+/*                         This file is part of:                          */
+/*                             GODOT ENGINE                               */
+/*                        https://godotengine.org                         */
+/**************************************************************************/
+/* Copyright (c) 2014-present Godot Engine contributors (see AUTHORS.md). */
+/* Copyright (c) 2007-2014 Juan Linietsky, Ariel Manzur.                  */
+/*                                                                        */
+/* Permission is hereby granted, free of charge, to any person obtaining  */
+/* a copy of this software and associated documentation files (the        */
+/* "Software"), to deal in the Software without restriction, including    */
+/* without limitation the rights to use, copy, modify, merge, publish,    */
+/* distribute, sublicense, and/or sell copies of the Software, and to     */
+/* permit persons to whom the Software is furnished to do so, subject to  */
+/* the following conditions:                                              */
+/*                                                                        */
+/* The above copyright notice and this permission notice shall be         */
+/* included in all copies or substantial portions of the Software.        */
+/*                                                                        */
+/* THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND,        */
+/* EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF     */
+/* MERCHANTABILITY, FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. */
+/* IN NO EVENT SHALL THE AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY   */
+/* CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER IN AN ACTION OF CONTRACT,   */
+/* TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION WITH THE      */
+/* SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.                 */
+/**************************************************************************/
+
 #include "workspace/patch_tools.h"
 
-#include <cstring>
-
 #include "agent_host.h"
-#include "core/io/dir_access.h"
-#include "core/io/file_access.h"
-#include "core/string/print_string.h"
 #include "sandbox/sandbox.h"
 #include "workspace/editor_file_sync.h"
 #include "workspace/patch.h"
 #include "workspace/text.h"
 #include "workspace/workspace_util.h"
+
+#include "core/io/dir_access.h"
+#include "core/io/file_access.h"
+#include "core/string/print_string.h"
+#include "core/tool_args.h"
+
+#include <cstring>
 
 namespace agent {
 
@@ -27,13 +59,66 @@ struct PlannedFile {
 	String action;
 };
 
-static bool apply_hunks_internal(const PatchFile &p_file, const Vector<String> &p_old_lines, bool p_old_final_newline, Vector<String> &r_out, bool &r_final_newline, String &r_conflict, int &r_conflict_line, bool p_reverse) {
+// How far a numbered hunk may slide from its recorded line, and how tolerant
+// its context lines are (fuzz). A model counts lines by eye, so a hunk is
+// routinely a few lines off even though every line it quotes is real; the old
+// rule (exact match at the recorded line, or conflict) rejected those patches
+// and cost a whole retry. Like `patch` / `git apply`, the hunk is located by
+// its own old-side lines: first at the recorded position, then at increasing
+// offsets. Fuzz forgives only whitespace in context lines (0 exact, 1 trimmed,
+// 2 whitespace-collapsed). Added and removed lines must always match verbatim,
+// so a hunk that quotes the wrong context is still a conflict.
+constexpr int HUNK_MAX_OFFSET = 500;
+constexpr int HUNK_MAX_FUZZ = 2;
+
+static String collapse_whitespace(const String &p_text) {
+	String out;
+	bool pending_space = false;
+	for (int i = 0; i < p_text.length(); i++) {
+		const char32_t c = p_text[i];
+		if (c == ' ' || c == '\t' || c == '\r' || c == '\f' || c == '\v') {
+			if (!out.is_empty()) {
+				pending_space = true;
+			}
+			continue;
+		}
+		if (pending_space) {
+			out += " ";
+			pending_space = false;
+		}
+		out += String::chr(c);
+	}
+	return out;
+}
+
+static bool patch_line_matches(const String &p_file_line, const PatchLine &p_patch_line, int p_fuzz) {
+	if (p_file_line == p_patch_line.text) {
+		return true;
+	}
+	// A removed/expected line is a hard contract even at the highest fuzz.
+	if (p_patch_line.kind != ' ' || p_fuzz <= 0) {
+		return false;
+	}
+	const String file_trimmed = p_file_line.strip_edges();
+	const String patch_trimmed = p_patch_line.text.strip_edges();
+	if (file_trimmed == patch_trimmed) {
+		return true;
+	}
+	if (p_fuzz <= 1) {
+		return false;
+	}
+	return collapse_whitespace(file_trimmed) == collapse_whitespace(patch_trimmed);
+}
+
+static bool apply_hunks_internal(const PatchFile &p_file, const Vector<String> &p_old_lines, bool p_old_final_newline, Vector<String> &r_out, bool &r_final_newline, String &r_conflict, int &r_conflict_line, bool p_reverse, Array *r_fuzz = nullptr) {
 	int cursor = 0;
 	for (int h = 0; h < p_file.hunks.size(); h++) {
 		const PatchHunk &hunk = p_file.hunks[h];
 		int hunk_old_start = p_reverse ? hunk.new_start : hunk.old_start;
 		int hunk_old_count = p_reverse ? hunk.new_count : hunk.old_count;
 		int start = 0;
+		int used_fuzz = 0;
+		int old_side_size = 0;
 		if (hunk.fuzzy) {
 			// No line numbers: the old-side lines are the anchor. Find the first
 			// exact run at or after the previous hunk.
@@ -78,8 +163,72 @@ static bool apply_hunks_internal(const PatchFile &p_file, const Vector<String> &
 				start = found;
 				hunk_old_count = anchor.size();
 			}
+			old_side_size = hunk_old_count;
 		} else {
-			start = hunk_old_count == 0 ? hunk_old_start : hunk_old_start - 1;
+			// Old-side lines (context + deletions) this hunk expects to find.
+			Vector<PatchLine> old_side;
+			for (int i = 0; i < hunk.lines.size(); i++) {
+				char kind = hunk.lines[i].kind;
+				if (p_reverse) {
+					if (kind == '+') {
+						kind = '-';
+					} else if (kind == '-') {
+						kind = '+';
+					}
+				}
+				if (kind == ' ' || kind == '-') {
+					PatchLine entry;
+					entry.kind = kind;
+					entry.text = hunk.lines[i].text;
+					old_side.push_back(entry);
+				}
+			}
+			old_side_size = old_side.size();
+			hunk_old_count = old_side_size;
+			// Unified-diff line numbers are 1-based; a zero old count inserts
+			// *after* old_start instead of replacing a line.
+			const int nominal = hunk_old_count == 0 ? hunk_old_start : hunk_old_start - 1;
+			const int old_total = p_old_lines.size();
+			bool located = false;
+			// Exact matches at any offset win over a fuzzed match at the nominal
+			// line, so whitespace tolerance never pulls a hunk to the wrong spot.
+			for (int fuzz = 0; fuzz <= HUNK_MAX_FUZZ && !located; fuzz++) {
+				for (int off = 0; off <= HUNK_MAX_OFFSET && !located; off++) {
+					for (int step = 0; step < (off == 0 ? 1 : 2); step++) {
+						const int at = nominal + (step == 0 ? off : -off);
+						if (at < cursor || at + old_side_size > old_total) {
+							continue;
+						}
+						bool match = true;
+						for (int j = 0; j < old_side_size; j++) {
+							if (!patch_line_matches(p_old_lines[at + j], old_side[j], fuzz)) {
+								match = false;
+								break;
+							}
+						}
+						if (match) {
+							start = at;
+							used_fuzz = fuzz;
+							located = true;
+							break;
+						}
+					}
+				}
+			}
+			if (!located) {
+				r_conflict = vformat("hunk %d: its old lines were not found near line %d (searched %d lines each way, fuzz %d)",
+						h + 1, nominal + 1, HUNK_MAX_OFFSET, HUNK_MAX_FUZZ);
+				r_conflict_line = nominal + 1;
+				return false;
+			}
+			if (r_fuzz != nullptr && (start != nominal || used_fuzz > 0)) {
+				Dictionary note;
+				note["hunk"] = h + 1;
+				note["offset"] = start - nominal;
+				note["fuzz"] = used_fuzz;
+				note["line"] = start + 1;
+				r_fuzz->push_back(note);
+			}
 		}
 		if (start < cursor || start + hunk_old_count > p_old_lines.size()) {
 			r_conflict = "hunk range is outside the current file";
@@ -100,19 +249,19 @@ static bool apply_hunks_internal(const PatchFile &p_file, const Vector<String> &
 					kind = '+';
 				}
 			}
-			if (kind == ' ') {
-				if (old_index >= p_old_lines.size() || p_old_lines[old_index] != line.text) {
-					r_conflict = "context line does not match the current file";
+			if (kind == ' ' || kind == '-') {
+				PatchLine expected;
+				expected.kind = kind;
+				expected.text = line.text;
+				if (old_index >= p_old_lines.size() ||
+						!patch_line_matches(p_old_lines[old_index], expected, used_fuzz)) {
+					r_conflict = kind == ' ' ? "context line does not match the current file" : "deleted line does not match the current file";
 					r_conflict_line = old_index + 1;
 					return false;
 				}
-				r_out.push_back(line.text);
-				old_index++;
-			} else if (kind == '-') {
-				if (old_index >= p_old_lines.size() || p_old_lines[old_index] != line.text) {
-					r_conflict = "deleted line does not match the current file";
-					r_conflict_line = old_index + 1;
-					return false;
+				if (kind == ' ') {
+					// Keep the file's own whitespace for a fuzzed context line.
+					r_out.push_back(p_old_lines[old_index]);
 				}
 				old_index++;
 			} else if (kind == '+') {
@@ -138,12 +287,12 @@ static bool apply_hunks_internal(const PatchFile &p_file, const Vector<String> &
 	return true;
 }
 
-static bool apply_hunks(const PatchFile &p_file, const Vector<String> &p_old_lines, bool p_old_final_newline, Vector<String> &r_out, bool &r_final_newline, String &r_conflict, int &r_conflict_line) {
-	return apply_hunks_internal(p_file, p_old_lines, p_old_final_newline, r_out, r_final_newline, r_conflict, r_conflict_line, false);
+static bool apply_hunks(const PatchFile &p_file, const Vector<String> &p_old_lines, bool p_old_final_newline, Vector<String> &r_out, bool &r_final_newline, String &r_conflict, int &r_conflict_line, Array *r_fuzz = nullptr) {
+	return apply_hunks_internal(p_file, p_old_lines, p_old_final_newline, r_out, r_final_newline, r_conflict, r_conflict_line, false, r_fuzz);
 }
 
 static bool apply_hunks_reverse(const PatchFile &p_file, const Vector<String> &p_new_lines, bool p_new_final_newline, Vector<String> &r_out, bool &r_final_newline, String &r_conflict, int &r_conflict_line) {
-	return apply_hunks_internal(p_file, p_new_lines, p_new_final_newline, r_out, r_final_newline, r_conflict, r_conflict_line, true);
+	return apply_hunks_internal(p_file, p_new_lines, p_new_final_newline, r_out, r_final_newline, r_conflict, r_conflict_line, true, nullptr);
 }
 
 static bool dictionary_hash(const Dictionary &p_hashes, const String &p_key, String &r_value) {
@@ -169,7 +318,6 @@ static bool find_base_hash(const Dictionary &p_hashes, const PatchFile &p_file, 
 	}
 	return false;
 }
-
 
 static String preview_of(const String &p_patch) {
 	String preview;
@@ -231,7 +379,10 @@ ToolResult tool_workspace_apply_patch(ToolContext &p_ctx) {
 	if (patch_text.length() > 8 * 1024 * 1024) {
 		return ToolResult::failure("too_large", "patch exceeds the 8 MiB limit");
 	}
-	const bool dry_run = p_ctx.dry_run;
+	// The envelope option decides unless the caller wrote dry_run into the
+	// arguments; passing true there can only make the call a preview, never a
+	// write (an explicit false falls back to the tools.call option).
+	const bool dry_run = p_ctx.dry_run || ArgsView(p_ctx.args).boolean("dry_run");
 	Dictionary base_hashes;
 	if (p_ctx.args.has("base_hashes")) {
 		base_hashes = p_ctx.args["base_hashes"];
@@ -247,14 +398,27 @@ ToolResult tool_workspace_apply_patch(ToolContext &p_ctx) {
 		return ToolResult::failure(parsed.code, parsed.message, data);
 	}
 	const Array parse_notes = parsed.notes;
+	// Hunks that needed an offset or fuzz to land are reported so the caller can
+	// tell an exact apply from a forgiving one.
+	Array fuzzy_hunks;
 	auto with_notes = [&](Dictionary p_data) -> ToolResult {
-		if (parse_notes.is_empty()) {
-			return ToolResult::success(p_data);
-		}
-		p_data["normalized"] = parse_notes;
 		Array warnings;
 		for (int i = 0; i < parse_notes.size(); i++) {
 			warnings.push_back(vformat("patch_normalized: %s", String(parse_notes[i])));
+		}
+		if (!parse_notes.is_empty()) {
+			p_data["normalized"] = parse_notes;
+		}
+		for (int i = 0; i < fuzzy_hunks.size(); i++) {
+			const Dictionary note = fuzzy_hunks[i];
+			warnings.push_back(vformat("hunk %d applied at line %d (offset %d, fuzz %d)",
+					int(note.get("hunk", 0)), int(note.get("line", 0)), int(note.get("offset", 0)), int(note.get("fuzz", 0))));
+		}
+		if (!fuzzy_hunks.is_empty()) {
+			p_data["fuzz"] = fuzzy_hunks;
+		}
+		if (warnings.is_empty()) {
+			return ToolResult::success(p_data);
 		}
 		return ToolResult::success(p_data, warnings);
 	};
@@ -428,7 +592,7 @@ ToolResult tool_workspace_apply_patch(ToolContext &p_ctx) {
 			bool new_newline = false;
 			String conflict;
 			int conflict_line = 0;
-			if (!apply_hunks(pf.patch, old_lines, old_newline, new_lines, new_newline, conflict, conflict_line)) {
+			if (!apply_hunks(pf.patch, old_lines, old_newline, new_lines, new_newline, conflict, conflict_line, &fuzzy_hunks)) {
 				// The forward hunk failed. The patch may already have been applied:
 				// reverse it against the current content to recover the old baseline,
 				// then verify that applying it forward reproduces the current bytes.
@@ -517,7 +681,7 @@ ToolResult tool_workspace_apply_patch(ToolContext &p_ctx) {
 	data["already_applied"] = all_already && !any_changed;
 	data["checkpoint_id"] = "";
 	// Structural resources are all-or-nothing: a patch that leaves a scene
-	// unparseable is rejected here, before any file is touched.
+	// unparsable is rejected here, before any file is touched.
 	for (int i = 0; i < planned.size(); i++) {
 		if (!planned[i].changed || planned[i].action == "delete") {
 			continue;
@@ -596,8 +760,7 @@ ToolResult tool_workspace_apply_patch(ToolContext &p_ctx) {
 	bool all_changed_scripts = !p_ctx.chat_id.is_empty();
 	if (all_changed_scripts) {
 		for (int i = 0; i < planned.size(); i++) {
-			if (planned[i].changed && (planned[i].action == "delete" ||
-					!is_script_text_path(planned[i].resolved.logical))) {
+			if (planned[i].changed && (planned[i].action == "delete" || !is_script_text_path(planned[i].resolved.logical))) {
 				all_changed_scripts = false;
 				break;
 			}
@@ -774,12 +937,16 @@ ToolResult tool_workspace_apply_patch(ToolContext &p_ctx) {
 			}
 		}
 		if (err == OK && !handled_without_rename) {
-			Ref<DirAccess> da = DirAccess::create(DirAccess::ACCESS_FILESYSTEM);
 			if (pf.action == "delete") {
+				Ref<DirAccess> da = DirAccess::create(DirAccess::ACCESS_FILESYSTEM);
 				err = da.is_valid() ? da->remove(target) : FAILED;
 			} else {
-				err = da.is_valid() ? da->rename(temps[temp_index], target) : FAILED;
-				if (err == OK) {
+				String replace_code;
+				String replace_message;
+				if (!workspace_util::replace_file_atomic(temps[temp_index], target, replace_code, replace_message)) {
+					err = FAILED;
+					failure_message = replace_message;
+				} else {
 					temps.write[temp_index] = String();
 				}
 			}

@@ -1,4 +1,35 @@
+/**************************************************************************/
+/*  chat_store.cpp                                                        */
+/**************************************************************************/
+/*                         This file is part of:                          */
+/*                             GODOT ENGINE                               */
+/*                        https://godotengine.org                         */
+/**************************************************************************/
+/* Copyright (c) 2014-present Godot Engine contributors (see AUTHORS.md). */
+/* Copyright (c) 2007-2014 Juan Linietsky, Ariel Manzur.                  */
+/*                                                                        */
+/* Permission is hereby granted, free of charge, to any person obtaining  */
+/* a copy of this software and associated documentation files (the        */
+/* "Software"), to deal in the Software without restriction, including    */
+/* without limitation the rights to use, copy, modify, merge, publish,    */
+/* distribute, sublicense, and/or sell copies of the Software, and to     */
+/* permit persons to whom the Software is furnished to do so, subject to  */
+/* the following conditions:                                              */
+/*                                                                        */
+/* The above copyright notice and this permission notice shall be         */
+/* included in all copies or substantial portions of the Software.        */
+/*                                                                        */
+/* THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND,        */
+/* EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF     */
+/* MERCHANTABILITY, FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. */
+/* IN NO EVENT SHALL THE AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY   */
+/* CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER IN AN ACTION OF CONTRACT,   */
+/* TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION WITH THE      */
+/* SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.                 */
+/**************************************************************************/
+
 #include "chat_store.h"
+
 #include "llm/message_content_util.h"
 
 #include "core/config/project_settings.h"
@@ -9,7 +40,13 @@
 #include "core/os/os.h"
 #include "core/os/time.h"
 
+#include <atomic>
+
 namespace agent {
+
+// E1: full-store write counters (bytes and count), read by the coalescing probe.
+static std::atomic<int64_t> g_store_write_count{ 0 };
+static std::atomic<int64_t> g_store_written_bytes{ 0 };
 
 // G279: the store is addressed by a durable project identity, not by the
 // absolute project path. Moving or copying a project used to create a fresh
@@ -584,12 +621,23 @@ Array ChatStore::_sanitize_roles(const Array &p_roles) {
 
 String ChatStore::_sanitize_effort(const String &p_effort) {
 	const String effort = p_effort.strip_edges().to_lower();
-	if (effort == "low" || effort == "medium" || effort == "high" || effort == "auto") {
-		return effort;
+	if (effort.is_empty()) {
+		return String();
 	}
-	// Unknown values fall back to "inherit the global default" instead of
-	// persisting a typo that would silently pin the wrong effort.
-	return String();
+	// Levels are whatever the provider advertises (auto/low/medium/high/xhigh/
+	// max/minimal/none or a vendor token), so accept any short plain token and
+	// only reject text that would be unsafe to put into a request body.
+	for (int i = 0; i < effort.length(); i++) {
+		const char32_t c = effort[i];
+		const bool ok = (c >= 'a' && c <= 'z') || (c >= '0' && c <= '9') || c == '-' || c == '_';
+		if (!ok) {
+			return String();
+		}
+	}
+	if (effort.length() > 32) {
+		return String();
+	}
+	return effort;
 }
 
 Array ChatStore::_sanitize_messages(const Array &p_messages) {
@@ -928,7 +976,8 @@ void ChatStore::set_plan_mode(const String &p_id, bool p_enabled) {
 	save();
 }
 
-String ChatStore::role_of(const String &p_id) const {	const Chat *chat = _find(p_id);
+String ChatStore::role_of(const String &p_id) const {
+	const Chat *chat = _find(p_id);
 	return chat == nullptr || chat->roles.is_empty() ? String() : String(chat->roles[0]);
 }
 
@@ -1259,10 +1308,18 @@ bool ChatStore::_write_json_atomic(const String &p_path, const Dictionary &p_roo
 	if (file.is_null()) {
 		return false;
 	}
-	file->store_string(JSON::stringify(p_root, "\t"));
+	// Compact JSON: the store is a machine-read cache, and pretty-printing a
+	// hundred transcripts on every flush cost far more than the bytes saved.
+	const String payload = JSON::stringify(p_root);
+	g_store_write_count.fetch_add(1, std::memory_order_relaxed);
+	g_store_written_bytes.fetch_add(payload.to_utf8_buffer().size(), std::memory_order_relaxed);
+	file->store_string(payload);
 	file->flush();
 	file->close();
 
+	// The backup is the previous file itself, moved aside by one atomic rename
+	// rather than copied into backup.tmp: a rename can never expose a
+	// half-written backup, and it does not rewrite the whole database twice.
 	const String backup = p_path + ".bak";
 	if (FileAccess::exists(backup)) {
 		DirAccess::remove_absolute(backup);
@@ -1287,6 +1344,33 @@ void ChatStore::save() const {
 	if (path.is_empty()) {
 		return;
 	}
+	dirty = true;
+	const uint64_t now_ms = _now_ms();
+	// The window is wall clock: a clock jump backwards must not stall saves
+	// forever, so anything outside [last, last + interval) writes right away.
+	if (last_save_ms != 0 && now_ms >= last_save_ms && now_ms - last_save_ms < kSaveIntervalMs) {
+		return;
+	}
+	flush();
+}
+
+void ChatStore::tick() const {
+	if (!dirty || path.is_empty()) {
+		return;
+	}
+	const uint64_t now_ms = _now_ms();
+	if (last_save_ms != 0 && now_ms >= last_save_ms && now_ms - last_save_ms < kSaveIntervalMs) {
+		return;
+	}
+	flush();
+}
+
+void ChatStore::flush() const {
+	if (path.is_empty()) {
+		return;
+	}
+	dirty = false;
+	last_save_ms = _now_ms();
 	Dictionary root;
 	root["version"] = 2;
 	root["project_root"] = project_root;
@@ -1299,7 +1383,22 @@ void ChatStore::save() const {
 		stored_chats.push_back(_chat_public(chats[i]));
 	}
 	root["chats"] = stored_chats;
-	_write_json_atomic(path, root);
+	if (!_write_json_atomic(path, root)) {
+		// Keep the store dirty so the next tick retries the write.
+		dirty = true;
+	}
+}
+
+Dictionary ChatStore::write_stats() {
+	Dictionary out;
+	out["writes"] = int(g_store_write_count.load(std::memory_order_relaxed));
+	out["bytes"] = int64_t(g_store_written_bytes.load(std::memory_order_relaxed));
+	return out;
+}
+
+void ChatStore::reset_write_stats() {
+	g_store_write_count.store(0, std::memory_order_relaxed);
+	g_store_written_bytes.store(0, std::memory_order_relaxed);
 }
 
 } // namespace agent

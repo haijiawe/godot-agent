@@ -75,7 +75,15 @@ ROLE_TOOLS = {
         ["audio.mutate"],
     ),
     "animation": (
-        ["animation.mutate", "curve.mutate", "runtime.animation", "scene.mutate", "resource.mutate", "resource.save", "skeleton.mutate"],
+        [
+            "animation.mutate",
+            "curve.mutate",
+            "runtime.animation",
+            "scene.mutate",
+            "resource.mutate",
+            "resource.save",
+            "skeleton.mutate",
+        ],
         ["audio.mutate"],
     ),
     "vfx": (
@@ -148,10 +156,7 @@ EXPECTED_ROLES = [
     *ROLE_TOOLS.keys(),
 ]
 
-ROLE_TAGS = {
-    role: "G161_" + role.upper().replace("-", "_")
-    for role in ROLE_TOOLS
-}
+ROLE_TAGS = {role: "G161_" + role.upper().replace("-", "_") for role in ROLE_TOOLS}
 ROLE_REPORTS = {role: role + "_report" for role in ROLE_TOOLS}
 SPAWN_BATCH_COUNT = (len(ROLE_TOOLS) + 3) // 4
 
@@ -280,8 +285,7 @@ COMMON = [
     "team_tool_report",
     "team_history_recent_tools",
     "workbench_brand_chinese",
-    "workbench_tabs_present",
-    "workbench_tabs_chinese",
+    "workbench_tabs_removed",
     "workbench_roster_team",
     "workbench_roster_lead_chinese",
     "workbench_roster_cards",
@@ -322,9 +326,15 @@ def required() -> list[str]:
     return names
 
 
-def run(exe: Path, keep: bool, timeout: float, headful: bool = False,
-        shot_team: Path | None = None, shot_report: Path | None = None,
-        shot_chat: Path | None = None) -> None:
+def run(
+    exe: Path,
+    keep: bool,
+    timeout: float,
+    headful: bool = False,
+    shot_team: Path | None = None,
+    shot_report: Path | None = None,
+    shot_chat: Path | None = None,
+) -> None:
     tmp = Path(tempfile.mkdtemp(prefix="g161-team-"))
     project = tmp / "project"
     shutil.copytree(FIXTURE, project, ignore=shutil.ignore_patterns(".godot", "*.uid", "*.import"))
@@ -337,7 +347,7 @@ def run(exe: Path, keep: bool, timeout: float, headful: bool = False,
         cmd = [
             str(exe),
             "--editor",
-            *( [] if headful else ["--headless"] ),
+            *([] if headful else ["--headless"]),
             "--path",
             str(project),
             "--agent-allow-danger",
@@ -370,9 +380,7 @@ def run(exe: Path, keep: bool, timeout: float, headful: bool = False,
                 for line in output.splitlines()
                 if line.startswith(("G161_FAIL=", "G161_CHECKS=", "G161_MOCK_REQUESTS=", "G161_FAILURES="))
             ]
-            raise RuntimeError(
-                f"editor exited {completed.returncode}\n" + "\n".join(highlights[-120:])
-            )
+            raise RuntimeError(f"editor exited {completed.returncode}\n" + "\n".join(highlights[-120:]))
         if "G161_RESULT=PASS" not in output or "G161_FAILURES=0" not in output:
             raise RuntimeError(f"G161 probe did not pass\n{output[-20000:]}")
         names = required()
@@ -383,7 +391,9 @@ def run(exe: Path, keep: bool, timeout: float, headful: bool = False,
             raise RuntimeError(f"mock LLM saw only {len(REQUESTS)} requests\n{output[-20000:]}")
         joined = json.dumps(REQUESTS, ensure_ascii=False)
         if "。。" in joined:
-            raise RuntimeError("child prompt contains a doubled full stop; trim the role description before the template period")
+            raise RuntimeError(
+                "child prompt contains a doubled full stop; trim the role description before the template period"
+            )
         for marker in ("完成标准：", "工作方法：", "报告要求："):
             if marker not in joined:
                 raise RuntimeError(f"child prompt is missing {marker}")

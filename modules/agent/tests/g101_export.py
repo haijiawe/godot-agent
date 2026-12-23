@@ -20,7 +20,6 @@ import json
 import os
 import shutil
 import subprocess
-import sys
 import tempfile
 import time
 from pathlib import Path
@@ -64,7 +63,16 @@ def export_release(editor: Path, project: Path, output: Path, timeout: float) ->
     if output.exists():
         output.unlink()
     proc = run(
-        [str(editor), "--headless", "--verbose", "--path", str(project), "--export-release", "Windows Desktop", str(output)],
+        [
+            str(editor),
+            "--headless",
+            "--verbose",
+            "--path",
+            str(project),
+            "--export-release",
+            "Windows Desktop",
+            str(output),
+        ],
         cwd=project,
         timeout=timeout,
     )
@@ -90,7 +98,9 @@ def run_clean(exported: Path, keep: bool, timeout: float) -> None:
     staged_exe = stage / exported.name
     try:
         shutil.copy2(exported, staged_exe)
-        check(staged_exe.stat().st_size == exported.stat().st_size, "clean_copy_identical_size", staged_exe.stat().st_size)
+        check(
+            staged_exe.stat().st_size == exported.stat().st_size, "clean_copy_identical_size", staged_exe.stat().st_size
+        )
         report = locate_report()
         if report.exists():
             report.unlink()
@@ -103,7 +113,11 @@ def run_clean(exported: Path, keep: bool, timeout: float) -> None:
         print(output[-4000:])
         check(proc.returncode == 0, "clean_selftest_exit_zero", proc.returncode)
         check("G101_SELFTEST_PASS" in output, "clean_selftest_passed", output[-800:])
-        check("Failed to retrieve non-existent singleton 'AgentHost'" not in output, "clean_no_agenthost_error", output[-1200:])
+        check(
+            "Failed to retrieve non-existent singleton 'AgentHost'" not in output,
+            "clean_no_agenthost_error",
+            output[-1200:],
+        )
         check("ERROR:" not in output, "clean_no_engine_errors", output[-1600:])
         check("leaked at exit" not in output, "clean_no_object_leaks", output[-1200:])
         check("G101_GAME_READY commands=0" in output, "clean_no_command_bridge", output[-1200:])
@@ -142,9 +156,11 @@ def main() -> int:
         # build version. Without it the editor prints an error and the probe hangs
         # on a process that never writes the executable.
         templates = Path(os.environ.get("APPDATA", "")) / "Godot" / "export_templates"
-        if not templates.exists() or not any(templates.glob("*/*windows*")):
-            print(f"PROBE_SKIP=no Windows export template under {templates}; "
-                  f"install the 4.8 export templates to run this gate")
+        if not templates.exists() or not any(templates.glob("*/*windows_release*")):
+            print(
+                f"PROBE_SKIP=no Windows release export template under {templates}; "
+                f"install the 4.8 release export templates to run this gate"
+            )
             return 0
         export_release(args.exe, args.project, output, timeout=600.0)
     else:

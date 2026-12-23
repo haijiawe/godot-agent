@@ -1,9 +1,41 @@
+/**************************************************************************/
+/*  runtime_server.h                                                      */
+/**************************************************************************/
+/*                         This file is part of:                          */
+/*                             GODOT ENGINE                               */
+/*                        https://godotengine.org                         */
+/**************************************************************************/
+/* Copyright (c) 2014-present Godot Engine contributors (see AUTHORS.md). */
+/* Copyright (c) 2007-2014 Juan Linietsky, Ariel Manzur.                  */
+/*                                                                        */
+/* Permission is hereby granted, free of charge, to any person obtaining  */
+/* a copy of this software and associated documentation files (the        */
+/* "Software"), to deal in the Software without restriction, including    */
+/* without limitation the rights to use, copy, modify, merge, publish,    */
+/* distribute, sublicense, and/or sell copies of the Software, and to     */
+/* permit persons to whom the Software is furnished to do so, subject to  */
+/* the following conditions:                                              */
+/*                                                                        */
+/* The above copyright notice and this permission notice shall be         */
+/* included in all copies or substantial portions of the Software.        */
+/*                                                                        */
+/* THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND,        */
+/* EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF     */
+/* MERCHANTABILITY, FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. */
+/* IN NO EVENT SHALL THE AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY   */
+/* CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER IN AN ACTION OF CONTRACT,   */
+/* TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION WITH THE      */
+/* SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.                 */
+/**************************************************************************/
+
 #pragma once
 
-#include "core/io/stream_peer_tcp.h"
-#include "core/io/logger.h"
-#include "core/io/tcp_server.h"
+#include "runtime/game_object_service.h"
+
 #include "core/input/input_event.h"
+#include "core/io/logger.h"
+#include "core/io/stream_peer_tcp.h"
+#include "core/io/tcp_server.h"
 #include "core/object/object_id.h"
 #include "core/object/ref_counted.h"
 #include "core/os/mutex.h"
@@ -11,7 +43,6 @@
 #include "core/templates/hash_map.h"
 #include "core/templates/hash_set.h"
 #include "core/variant/dictionary.h"
-#include "runtime/game_object_service.h"
 
 class SubViewportContainer;
 class Viewport;
@@ -141,6 +172,35 @@ class GameEndpoint {
 	void _release_timed();
 	void _poll_peer();
 	void _adopt_upnp_result();
+
+	// Per-method dispatch table. The handlers live in the sibling runtime_server_*.cpp files
+	// (basic / scene / input / ui / signal / audio / animation / multiplayer); runtime.quit
+	// stays special-cased in _handle_request because it must flush before the tree dies.
+	using MethodHandler = void (GameEndpoint::*)(const String &p_method, const Dictionary &p_params, Dictionary &r_response);
+	HashMap<StringName, MethodHandler> method_handlers;
+	void _register_method(const char *p_name, MethodHandler p_handler);
+	void _register_methods();
+	void _m_runtime_state(const String &p_method, const Dictionary &p_params, Dictionary &r_response);
+	void _m_runtime_stats(const String &p_method, const Dictionary &p_params, Dictionary &r_response);
+	void _m_runtime_multiplayer(const String &p_method, const Dictionary &p_params, Dictionary &r_response);
+	void _m_runtime_profile(const String &p_method, const Dictionary &p_params, Dictionary &r_response);
+	void _m_runtime_script_profile(const String &p_method, const Dictionary &p_params, Dictionary &r_response);
+	void _m_runtime_logs(const String &p_method, const Dictionary &p_params, Dictionary &r_response);
+	void _m_runtime_capture(const String &p_method, const Dictionary &p_params, Dictionary &r_response);
+	void _m_runtime_signal(const String &p_method, const Dictionary &p_params, Dictionary &r_response);
+	void _m_runtime_pick(const String &p_method, const Dictionary &p_params, Dictionary &r_response);
+	void _m_runtime_input(const String &p_method, const Dictionary &p_params, Dictionary &r_response);
+	void _m_runtime_time(const String &p_method, const Dictionary &p_params, Dictionary &r_response);
+	void _m_runtime_scene(const String &p_method, const Dictionary &p_params, Dictionary &r_response);
+	void _m_runtime_audio(const String &p_method, const Dictionary &p_params, Dictionary &r_response);
+	void _m_runtime_animation(const String &p_method, const Dictionary &p_params, Dictionary &r_response);
+	void _m_runtime_step(const String &p_method, const Dictionary &p_params, Dictionary &r_response);
+	void _m_runtime_object(const String &p_method, const Dictionary &p_params, Dictionary &r_response);
+	void _m_runtime_ui(const String &p_method, const Dictionary &p_params, Dictionary &r_response);
+	void _m_runtime_commands(const String &p_method, const Dictionary &p_params, Dictionary &r_response);
+	void _m_runtime_command(const String &p_method, const Dictionary &p_params, Dictionary &r_response);
+	void _m_runtime_script(const String &p_method, const Dictionary &p_params, Dictionary &r_response);
+	void _m_runtime_release_all(const String &p_method, const Dictionary &p_params, Dictionary &r_response);
 
 public:
 	GameEndpoint(AgentHost *p_host);

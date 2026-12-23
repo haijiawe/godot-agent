@@ -581,7 +581,7 @@ summary = "Compare two images pixel by pixel: returns diff ratio, mean channel d
 capability = "resource.read"
 tier = "T1"
 parallel_safe = true
-thread = "main"
+thread = "worker"
 header = "resource/image_compare.h"
 impl = "tool_image_compare"
 

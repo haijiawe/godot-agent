@@ -1,4 +1,0 @@
-G159_MOCK_REQUESTS=16
-G159_LOG=C:\Users\MSUser\AppData\Local\Temp\g159-team-0s3_ceyq\g159.log
-G159_CHECKS=91
-G159_PROJECT=C:\Users\MSUser\AppData\Local\Temp\g159-team-0s3_ceyq\project

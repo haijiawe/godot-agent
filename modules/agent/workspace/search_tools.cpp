@@ -1,11 +1,46 @@
+/**************************************************************************/
+/*  search_tools.cpp                                                      */
+/**************************************************************************/
+/*                         This file is part of:                          */
+/*                             GODOT ENGINE                               */
+/*                        https://godotengine.org                         */
+/**************************************************************************/
+/* Copyright (c) 2014-present Godot Engine contributors (see AUTHORS.md). */
+/* Copyright (c) 2007-2014 Juan Linietsky, Ariel Manzur.                  */
+/*                                                                        */
+/* Permission is hereby granted, free of charge, to any person obtaining  */
+/* a copy of this software and associated documentation files (the        */
+/* "Software"), to deal in the Software without restriction, including    */
+/* without limitation the rights to use, copy, modify, merge, publish,    */
+/* distribute, sublicense, and/or sell copies of the Software, and to     */
+/* permit persons to whom the Software is furnished to do so, subject to  */
+/* the following conditions:                                              */
+/*                                                                        */
+/* The above copyright notice and this permission notice shall be         */
+/* included in all copies or substantial portions of the Software.        */
+/*                                                                        */
+/* THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND,        */
+/* EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF     */
+/* MERCHANTABILITY, FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. */
+/* IN NO EVENT SHALL THE AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY   */
+/* CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER IN AN ACTION OF CONTRACT,   */
+/* TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION WITH THE      */
+/* SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.                 */
+/**************************************************************************/
+
 #include "workspace/search_tools.h"
 
 #include "agent_host.h"
-#include "core/errors.h"
-#include "core/io/dir_access.h"
-#include "core/string/regex.h"
 #include "workspace/text.h"
 #include "workspace/workspace_util.h"
+
+#include "core/errors.h"
+#include "core/io/dir_access.h"
+#include "core/io/file_access.h"
+#include "core/os/mutex.h"
+#include "core/os/time.h"
+#include "core/string/regex.h"
+#include "core/tool_args.h"
 
 namespace agent {
 
@@ -15,6 +50,92 @@ constexpr int64_t SEARCH_FILE_LIMIT = 1024 * 1024;
 constexpr int SEARCH_MAX_FILES = 4000;
 constexpr int SEARCH_MAX_QUERY = 256;
 constexpr int SEARCH_PREVIEW_CHARS = 240;
+// Process-wide text cache so repeated workspace.search calls only stat files
+// instead of re-reading, re-decoding and re-splitting the whole project.
+// workspace.search runs on worker threads, so every access is mutex-guarded.
+constexpr int SEARCH_CACHE_MAX_ENTRIES = 200;
+constexpr int64_t SEARCH_CACHE_MAX_BYTES = 32 * 1024 * 1024;
+// Files modified within the last couple of seconds are never cached: another
+// writer can rewrite a file with the same size inside the same mtime second.
+constexpr double SEARCH_CACHE_SETTLE_SECONDS = 2.0;
+
+struct SearchCacheEntry {
+	uint64_t mtime = 0;
+	int64_t size = 0;
+	int64_t bytes = 0;
+	uint64_t used = 0;
+	String text;
+	PackedStringArray lines;
+};
+
+class SearchFileCache {
+public:
+	bool get(const String &p_absolute, uint64_t p_mtime, int64_t p_size, String &r_text, PackedStringArray &r_lines) {
+		MutexLock lock(mutex);
+		SearchCacheEntry *entry = entries.getptr(p_absolute);
+		if (entry == nullptr || entry->mtime != p_mtime || entry->size != p_size) {
+			return false;
+		}
+		entry->used = ++clock;
+		r_text = entry->text;
+		r_lines = entry->lines;
+		return true;
+	}
+
+	void put(const String &p_absolute, uint64_t p_mtime, int64_t p_size, const String &p_text, const PackedStringArray &p_lines) {
+		if (p_mtime == 0 || p_size < 0 || p_size > SEARCH_FILE_LIMIT) {
+			return;
+		}
+		const Time *time = Time::get_singleton();
+		if (time != nullptr && (time->get_unix_time_from_system() - double(p_mtime)) < SEARCH_CACHE_SETTLE_SECONDS) {
+			return;
+		}
+		MutexLock lock(mutex);
+		SearchCacheEntry *existing = entries.getptr(p_absolute);
+		if (existing != nullptr) {
+			total_bytes -= existing->bytes;
+			entries.erase(p_absolute);
+		}
+		SearchCacheEntry entry;
+		entry.mtime = p_mtime;
+		entry.size = p_size;
+		entry.bytes = p_size;
+		entry.used = ++clock;
+		entry.text = p_text;
+		entry.lines = p_lines;
+		entries.insert(p_absolute, entry);
+		total_bytes += entry.bytes;
+		while (!entries.is_empty() && (entries.size() > SEARCH_CACHE_MAX_ENTRIES || total_bytes > SEARCH_CACHE_MAX_BYTES)) {
+			String oldest_key;
+			uint64_t oldest_used = UINT64_MAX;
+			for (const KeyValue<String, SearchCacheEntry> &E : entries) {
+				if (E.value.used < oldest_used) {
+					oldest_used = E.value.used;
+					oldest_key = E.key;
+				}
+			}
+			if (oldest_key.is_empty()) {
+				break;
+			}
+			SearchCacheEntry *victim = entries.getptr(oldest_key);
+			if (victim != nullptr) {
+				total_bytes -= victim->bytes;
+			}
+			entries.erase(oldest_key);
+		}
+	}
+
+private:
+	Mutex mutex;
+	HashMap<String, SearchCacheEntry> entries;
+	uint64_t clock = 0;
+	int64_t total_bytes = 0;
+};
+
+SearchFileCache &search_file_cache() {
+	static SearchFileCache cache;
+	return cache;
+}
 
 bool is_binary_extension(const String &p_path) {
 	static const char *extensions[] = {
@@ -196,15 +317,16 @@ Dictionary partial_search_result(const Array &p_matches, int p_scanned_files, in
 } // namespace
 
 ToolResult tool_workspace_search(ToolContext &p_ctx) {
-	const String query = String(p_ctx.args.get("query", ""));
-	const String mode = String(p_ctx.args.get("mode", "text"));
-	const bool case_sensitive = bool(p_ctx.args.get("case_sensitive", false));
-	const int max_results = int(p_ctx.args.get("max_results", 100));
-	const int context_lines = int(p_ctx.args.get("context_lines", 0));
-	const int cursor = int(p_ctx.args.get("cursor", 0));
-	const Array include_arg = p_ctx.args.get("include", Array());
-	const Array exclude_arg = p_ctx.args.get("exclude", Array());
-	const String path_filter = String(p_ctx.args.get("path", "")).strip_edges();
+	const ArgsView args(p_ctx.args);
+	const String query = args.str("query");
+	const String mode = args.str("mode", "text");
+	const bool case_sensitive = args.boolean("case_sensitive");
+	const int max_results = args.integer("max_results", 100);
+	const int context_lines = args.integer("context_lines", 0);
+	const int cursor = args.integer("cursor", 0);
+	const Array include_arg = args.array("include");
+	const Array exclude_arg = args.array("exclude");
+	const String path_filter = args.str("path").strip_edges();
 
 	if (query.is_empty()) {
 		return ToolResult::failure(err::INVALID_PARAMS, "query must not be empty");
@@ -307,6 +429,7 @@ ToolResult tool_workspace_search(ToolContext &p_ctx) {
 		const String relative = files[file_index];
 		const String absolute = root.path_join(relative);
 		String text;
+		PackedStringArray lines;
 		bool staged_hit = false;
 		if (p_ctx.host != nullptr && !p_ctx.session_id.is_empty()) {
 			bool staged_exists = true;
@@ -317,22 +440,30 @@ ToolResult tool_workspace_search(ToolContext &p_ctx) {
 				staged_hit = true;
 			}
 		}
-		if (!staged_hit) {
-			TextFile file;
-			String code;
-			String message;
-			if (!read_text_file(absolute, SEARCH_FILE_LIMIT, file, code, message)) {
-				if (code == err::TOO_LARGE) {
-					skipped_large++;
-				} else if (code == err::DECODE_FAILED) {
-					skipped_non_text++;
+		if (staged_hit) {
+			lines = text.split("\n");
+		} else {
+			const uint64_t mtime = FileAccess::get_modified_time(absolute);
+			const int64_t size = FileAccess::get_size(absolute);
+			SearchFileCache &cache = search_file_cache();
+			if (!cache.get(absolute, mtime, size, text, lines)) {
+				TextFile file;
+				String code;
+				String message;
+				if (!read_text_file(absolute, SEARCH_FILE_LIMIT, file, code, message)) {
+					if (code == err::TOO_LARGE) {
+						skipped_large++;
+					} else if (code == err::DECODE_FAILED) {
+						skipped_non_text++;
+					}
+					continue;
 				}
-				continue;
+				text = file.text;
+				lines = text.split("\n");
+				cache.put(absolute, mtime, size, text, lines);
 			}
-			text = file.text;
 		}
 		scanned_files++;
-		const PackedStringArray lines = text.split("\n");
 		for (int line_index = 0; line_index < lines.size(); line_index++) {
 			const String &line = lines[line_index];
 			int column = -1;

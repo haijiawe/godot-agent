@@ -12,14 +12,21 @@ import argparse
 import json
 import re
 import sys
-import tomllib
 from pathlib import Path
+
+import tomllib
+from _gen_header import license_header
 
 ROOT = Path(__file__).resolve().parents[1]
 SPECS_DIR = ROOT / "specs"
 TOOLS_DIR = SPECS_DIR / "tools"
 OUTPUT = ROOT / "register_tools.cpp"
 CAPABILITY_CPP = ROOT / "core" / "capability.cpp"
+FACTS_OUTPUT = ROOT / "docs" / "FACTS.md"
+CORE_OUTPUT = ROOT / "llm" / "core_tools.inc"
+
+PROBE_NAME_RE = re.compile(r"^(?:g\d+[a-z]?_[a-z0-9_]+|c6_game|harness|real_model_e2e)\.py$")
+NUMBERED_DOC_RE = re.compile(r"^\d{2,3}-[a-z0-9-]+\.md$")
 
 TYPE_TO_CPP = {
     "string": "STRING",
@@ -33,9 +40,22 @@ TYPE_TO_CPP = {
 }
 
 TOOL_KEYS = {
-    "name", "summary", "capability", "requires", "tier", "thread",
-    "undo", "dry_run", "requires_confirmation", "async", "editor_only",
-    "parallel_safe", "header", "impl", "params",
+    "name",
+    "summary",
+    "capability",
+    "requires",
+    "tier",
+    "thread",
+    "undo",
+    "dry_run",
+    "requires_confirmation",
+    "async",
+    "editor_only",
+    "parallel_safe",
+    "header",
+    "impl",
+    "params",
+    "core",
 }
 PARAM_KEYS = {"name", "type", "required", "default", "min", "max", "description", "enum"}
 
@@ -100,9 +120,7 @@ def load_capabilities() -> list[str]:
     if cpp_names != spec_names:
         missing = sorted(cpp_names - spec_names)
         extra = sorted(spec_names - cpp_names)
-        raise SpecError(
-            "capability drift: C++ only=" + repr(missing) + " specs only=" + repr(extra)
-        )
+        raise SpecError("capability drift: C++ only=" + repr(missing) + " specs only=" + repr(extra))
     return names
 
 
@@ -136,9 +154,7 @@ def validate_param(tool_name: str, index: int, param: object) -> dict:
             raise SpecError(f"{where}: default must be an int")
         if ptype == "float" and (not isinstance(default, (int, float)) or isinstance(default, bool)):
             raise SpecError(f"{where}: default must be a number")
-        if ptype == "array_string" and (
-            not isinstance(default, list) or not all(isinstance(v, str) for v in default)
-        ):
+        if ptype == "array_string" and (not isinstance(default, list) or not all(isinstance(v, str) for v in default)):
             raise SpecError(f"{where}: default must be an array of strings")
         if ptype == "array" and not isinstance(default, list):
             raise SpecError(f"{where}: default must be an array")
@@ -204,9 +220,9 @@ def validate_tool(raw: object, capabilities: set[str]) -> dict:
     if tier not in {"T1", "T2", "T3"}:
         raise SpecError(f"{where}: tier must be T1/T2/T3")
     thread = raw.get("thread", "main")
-    if not isinstance(thread, str) or not thread:
-        raise SpecError(f"{where}: thread must be a non-empty string")
-    for key in ("undo", "dry_run", "requires_confirmation", "async", "editor_only", "parallel_safe"):
+    if thread not in {"main", "worker"}:
+        raise SpecError(f"{where}: thread must be 'main' or 'worker'")
+    for key in ("undo", "dry_run", "requires_confirmation", "async", "editor_only", "parallel_safe", "core"):
         if not isinstance(raw.get(key, False), bool):
             raise SpecError(f"{where}: {key} must be bool")
     header = raw.get("header")
@@ -244,6 +260,7 @@ def validate_tool(raw: object, capabilities: set[str]) -> dict:
         "header": header,
         "impl": impl,
         "params": clean_params,
+        "core": raw.get("core", False),
     }
 
 
@@ -295,13 +312,13 @@ def default_expr(ptype: str, value: object) -> str:
 def emit_param(param: dict) -> str:
     ptype = TYPE_TO_CPP[param["type"]]
     required = "true" if param.get("required", False) else "false"
-    expr = f'ParamSpec({cxx_string(param["name"])}, ParamType::{ptype}, {required})'
+    expr = f"ParamSpec({cxx_string(param['name'])}, ParamType::{ptype}, {required})"
     if "default" in param:
-        expr += f'.with_default({default_expr(param["type"], param["default"])})'
+        expr += f".with_default({default_expr(param['type'], param['default'])})"
     if "min" in param:
-        expr += f'.with_range({param["min"]}, {param["max"]})'
+        expr += f".with_range({param['min']}, {param['max']})"
     if param.get("description"):
-        expr += f'.with_description({cxx_string(param["description"])})'
+        expr += f".with_description({cxx_string(param['description'])})"
     if "enum" in param:
         values = ", ".join(cxx_string(v) for v in param["enum"])
         expr += f".with_enum({{ {values} }})"
@@ -310,14 +327,26 @@ def emit_param(param: dict) -> str:
 
 def emit(tools: list[dict]) -> str:
     headers = sorted({tool["header"] for tool in tools})
+    engine_prefixes = ("core/", "drivers/", "editor/", "main/", "scene/", "servers/", "tests/")
+    local_headers = [h for h in headers if not h.startswith(engine_prefixes)]
+    engine_headers = [h for h in headers if h.startswith(engine_prefixes)]
     lines: list[str] = [
         "// Generated by tools/gen-tool-specs.py from specs/tools/*.toml.",
         "// Do not edit by hand; run `python tools/gen-tool-specs.py`.",
         '#include "register_tools.h"',
         "",
     ]
-    lines.extend(f'#include "{header}"' for header in headers)
-    lines.extend(["", "namespace agent {", "", "void register_g0_tools(ToolRegistry &r_registry) {"])
+    lines.extend(f'#include "{header}"' for header in local_headers)
+    if engine_headers:
+        lines.append("")
+        lines.extend(f'#include "{header}"' for header in engine_headers)
+    lines.extend([
+        "",
+        "// clang-format off",
+        "namespace agent {",
+        "",
+        "void register_g0_tools(ToolRegistry &r_registry) {",
+    ])
     for tool in tools:
         lines.append("\t{")
         lines.append("\t\tToolDef def;")
@@ -342,7 +371,96 @@ def emit(tools: list[dict]) -> str:
         lines.append(f"\t\tdef.fn = {tool['impl']};")
         lines.append("\t\tr_registry.add(def);")
         lines.append("\t}")
-    lines.extend(["}", "", "} // namespace agent", ""])
+    lines.extend(["}", "", "} // namespace agent", "// clang-format on", ""])
+    return license_header("register_tools.cpp") + "\n" + "\n".join(lines)
+
+
+def emit_core_inc(tools: list[dict]) -> str:
+    """Resident tool allowlist for the model request surface (B1).
+
+    Core tools are always sent to the provider; every other tool is only added
+    after `tool_search` returns it. The list lives in specs (`core = true`) so
+    the C++ side has no hand-maintained copy.
+    """
+    names = sorted(tool["name"] for tool in tools if tool["core"])
+    if not names:
+        raise SpecError("specs/tools/*.toml: at least one tool must set core = true")
+    lines: list[str] = [
+        "// Generated by tools/gen-tool-specs.py from specs/tools/*.toml (`core = true`).",
+        "// Do not edit by hand; run `python tools/gen-tool-specs.py`.",
+        "static const char *const kCoreToolNames[] = {",
+    ]
+    lines.extend(f'\t"{name}",' for name in names)
+    lines.extend(["\tnullptr", "};", ""])
+    return license_header("core_tools.inc") + "\n" + "\n".join(lines)
+
+
+def collect_facts(tools: list[dict], capabilities: list[str]) -> dict:
+    """Numbers that docs quote by value; FACTS.md is their single source.
+
+    check.py recomputes the same values independently and fails on drift, so a
+    new tool/probe/doc that is not reflected in FACTS.md stops the build.
+    """
+    tiers = {"T1": 0, "T2": 0, "T3": 0}
+    for tool in tools:
+        tiers[tool["tier"]] += 1
+    tests_dir = ROOT / "tests"
+    tools_dir = ROOT / "tools"
+    tests_py = sorted(p.name for p in tests_dir.glob("*.py"))
+    probes = [name for name in tests_py if PROBE_NAME_RE.match(name) and name != "harness.py"]
+    python_files = len(tests_py) + len(list(tools_dir.glob("*.py")))
+    playbooks = len(list((ROOT / "playbooks").glob("*.md")))
+    role_skills = len(list((ROOT / "skills").glob("role-*/SKILL.md")))
+    bundled_skill_files = len(list((ROOT / "skills").glob("*/*.md")))
+    numbered_docs = len([p for p in (ROOT / "docs").glob("*.md") if NUMBERED_DOC_RE.match(p.name)])
+    return {
+        "tools": len(tools),
+        "core_tools": len([tool for tool in tools if tool["core"]]),
+        "capabilities": len(capabilities),
+        "tiers": tiers,
+        "python_files": python_files,
+        "probes": len(probes),
+        "playbooks": playbooks,
+        "role_skills": role_skills,
+        "bundled_skill_files": bundled_skill_files,
+        "numbered_docs": numbered_docs,
+    }
+
+
+def emit_facts(tools: list[dict], capabilities: list[str]) -> str:
+    facts = collect_facts(tools, capabilities)
+    rows = [
+        ("Product tools (specs/tools/*.toml)", facts["tools"]),
+        ("Core tools (core = true, llm/core_tools.inc)", facts["core_tools"]),
+        ("Capability bits (specs/capabilities.toml)", facts["capabilities"]),
+        ("T1 / T2 / T3 tools", f"{facts['tiers']['T1']} / {facts['tiers']['T2']} / {facts['tiers']['T3']}"),
+        ("Python files (tools/ + tests/)", facts["python_files"]),
+        ("Probe scripts (tests/)", facts["probes"]),
+        ("Builtin playbooks (playbooks/*.md)", facts["playbooks"]),
+        ("Role skill packs (skills/role-*/SKILL.md)", facts["role_skills"]),
+        ("Bundled skill files (skills/*/*.md)", facts["bundled_skill_files"]),
+        ("Numbered docs (docs/NNN-*.md)", facts["numbered_docs"]),
+    ]
+    lines: list[str] = [
+        "<!-- Generated by tools/gen-tool-specs.py from specs/tools/*.toml, specs/capabilities.toml and the tree. -->",
+        "<!-- Do not edit by hand; run `python tools/gen-tool-specs.py`. check.py fails when this file drifts. -->",
+        "",
+        "# Agent facts",
+        "",
+        "Single source for counts quoted in AGENTS.md, plans and reviews. When prose and this",
+        "table disagree, this table wins; regenerate instead of editing numbers by hand.",
+        "",
+        "| Fact | Value |",
+        "| --- | ---: |",
+    ]
+    lines.extend(f"| {label} | {value} |" for label, value in rows)
+    lines.extend([
+        "",
+        "```json agent-facts",
+        json.dumps(facts, indent=2, sort_keys=True),
+        "```",
+        "",
+    ])
     return "\n".join(lines)
 
 
@@ -354,6 +472,8 @@ def main(argv: list[str] | None = None) -> int:
         capabilities = load_capabilities()
         tools = load_tools(set(capabilities))
         text = emit(tools)
+        facts_text = emit_facts(tools, capabilities)
+        core_text = emit_core_inc(tools)
     except SpecError as exc:
         print(f"tool-contracts: ERROR: {exc}", file=sys.stderr)
         return 1
@@ -371,11 +491,39 @@ def main(argv: list[str] | None = None) -> int:
                 file=sys.stderr,
             )
             return 1
+        try:
+            current_facts = FACTS_OUTPUT.read_text(encoding="utf-8")
+        except OSError as exc:
+            print(f"tool-contracts: ERROR: cannot read {FACTS_OUTPUT.relative_to(ROOT)}: {exc}", file=sys.stderr)
+            return 1
+        if current_facts != facts_text:
+            print(
+                f"tool-contracts: STALE: {FACTS_OUTPUT.relative_to(ROOT)} does not match the tree; "
+                "run `python tools/gen-tool-specs.py`",
+                file=sys.stderr,
+            )
+            return 1
+        try:
+            current_core = CORE_OUTPUT.read_text(encoding="utf-8")
+        except OSError as exc:
+            print(f"tool-contracts: ERROR: cannot read {CORE_OUTPUT.relative_to(ROOT)}: {exc}", file=sys.stderr)
+            return 1
+        if current_core != core_text:
+            print(
+                f"tool-contracts: STALE: {CORE_OUTPUT.relative_to(ROOT)} does not match specs core = true; "
+                "run `python tools/gen-tool-specs.py`",
+                file=sys.stderr,
+            )
+            return 1
         print(f"tool-contracts: OK ({len(tools)} tools, {len(capabilities)} capabilities)")
         return 0
 
     OUTPUT.write_text(text, encoding="utf-8", newline="\n")
+    FACTS_OUTPUT.write_text(facts_text, encoding="utf-8", newline="\n")
+    CORE_OUTPUT.write_text(core_text, encoding="utf-8", newline="\n")
     print(f"tool-contracts: wrote {OUTPUT.relative_to(ROOT)} ({len(tools)} tools)")
+    print(f"tool-contracts: wrote {FACTS_OUTPUT.relative_to(ROOT)}")
+    print(f"tool-contracts: wrote {CORE_OUTPUT.relative_to(ROOT)}")
     return 0
 
 

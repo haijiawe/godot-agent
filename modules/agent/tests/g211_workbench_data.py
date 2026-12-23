@@ -26,27 +26,76 @@ from harness import (
 FIXTURE = ROOT / "tests" / "fixtures" / "g211-workbench-data"
 USER_DIR_NAME = "g211_workbench_data_probe"
 REQUIRED = [
-    "host_present", "engine_mode_set", "chat_id_present", "auto_resume_off",
-    "plan_applied", "plan_id",
-    "step_read_0", "step_read_1", "plan_two_of_four", "team_enqueued",
-    "team_queue_over_eight", "workbench_controls_present", "workbench_visible",
+    "host_present",
+    "engine_mode_set",
+    "chat_id_present",
+    "auto_resume_off",
+    "plan_applied",
+    "plan_id",
+    "step_read_0",
+    "step_read_1",
+    "plan_two_of_four",
+    "team_enqueued",
+    "team_queue_over_eight",
+    "workbench_controls_present",
+    "workbench_visible",
     "workbench_subtitle_real",
     "workbench_head_badge",
-    "task_progress_visible", "task_progress_two_of_four", "task_title_in_card",
-    "task_status_visible", "task_steps_toggle",
-    "task_done_steps_in_card", "task_next_step_in_card",
-    "task_steps_expanded", "task_steps_collapsed", "next_suggestion_real",
-    "next_title_real", "workbench_more_menu", "queue_row_real", "queue_row_click", "activity_row_real",
+    "workbench_hub_tasks_meta",
+    "workbench_hub_team_meta",
+    "tasks_page_visible",
+    "team_page_visible",
+    "task_progress_visible",
+    "task_progress_two_of_four",
+    "task_title_in_card",
+    "task_status_visible",
+    "task_steps_toggle",
+    "task_done_steps_in_card",
+    "task_next_step_in_card",
+    "task_steps_expanded",
+    "task_steps_collapsed",
+    "next_suggestion_real",
+    "next_title_real",
+    "workbench_more_menu",
+    "queue_row_real",
+    "queue_row_click",
+    "activity_row_real",
     "footer_status_real",
-    "next_action_visible", "queue_expand_visible", "queue_first_item",
-    "queue_action_collapsed", "queue_action_expanded", "queue_expanded_nine",
-    "queue_collapsed_again", "team_paused_hint", "team_roles_real",
-    "llm_endpoint_present", "team_member_row_real", "team_member_progress_real",
+    "next_action_visible",
+    "queue_expand_visible",
+    "queue_first_item",
+    "queue_action_collapsed",
+    "queue_action_expanded",
+    "queue_expanded_nine",
+    "queue_collapsed_again",
+    "team_paused_hint",
+    "team_roles_real",
+    "team_activity_shows_queue",
+    "team_actions_wrap_container",
+    "team_log_toggle_visible",
+    "team_log_collapsed_default",
+    "team_log_expands",
+    "team_log_collapses",
+    "llm_endpoint_present",
+    "team_member_row_real",
+    "team_member_progress_real",
+    "team_member_card_visible",
+    "team_member_state_pill",
+    "team_member_detail_hit_target",
+    "team_activity_visible_with_rows",
+    "member_pause_hit_target",
     "head_badge_member",
-    "queue_time_refreshes", "queue_menu_opens", "queue_move_up", "queue_move_down",
-    "queue_cancel_removed", "member_pause_action", "member_paused",
-    "member_resume_action", "member_resumed",
-    "member_stop_action", "member_cancelled",
+    "queue_time_refreshes",
+    "queue_menu_opens",
+    "queue_move_up",
+    "queue_move_down",
+    "queue_cancel_removed",
+    "member_pause_action",
+    "member_paused",
+    "member_resume_action",
+    "member_resumed",
+    "member_stop_action",
+    "member_cancelled",
     "shot_saved",
 ]
 
@@ -80,15 +129,25 @@ class ToolLoopLlm:
                 call_id = f"g211_call_{outer.calls}"
                 data = (
                     _sse({"choices": [{"delta": {"role": "assistant"}}]})
-                    + _sse({"choices": [{"delta": {"tool_calls": [{
-                        "index": 0,
-                        "id": call_id,
-                        "type": "function",
-                        "function": {
-                            "name": "workspace_read",
-                            "arguments": json.dumps({"path": "res://g211_missing.txt"}),
-                        },
-                    }]}}]})
+                    + _sse({
+                        "choices": [
+                            {
+                                "delta": {
+                                    "tool_calls": [
+                                        {
+                                            "index": 0,
+                                            "id": call_id,
+                                            "type": "function",
+                                            "function": {
+                                                "name": "workspace_read",
+                                                "arguments": json.dumps({"path": "res://g211_missing.txt"}),
+                                            },
+                                        }
+                                    ]
+                                }
+                            }
+                        ]
+                    })
                     + _sse({"choices": [{"delta": {}, "finish_reason": "tool_calls"}]})
                     + _sse({"choices": [], "usage": {"prompt_tokens": 30, "completion_tokens": 5}})
                     + _sse("[DONE]")
@@ -117,7 +176,7 @@ class ToolLoopLlm:
         host, port = self._server.server_address
         return f"http://{host}:{port}/v1/chat/completions"
 
-    def __enter__(self) -> "ToolLoopLlm":
+    def __enter__(self) -> ToolLoopLlm:
         import threading
 
         self._thread = threading.Thread(target=self._server.serve_forever, daemon=True)
@@ -139,13 +198,16 @@ def run(
     team_shot: Path | None,
     paused_shot: Path | None,
 ) -> None:
-    with ToolLoopLlm() as llm, ProjectSandbox(
-        FIXTURE,
-        prefix="g211-workbench-data-",
-        user_dir_name=USER_DIR_NAME,
-        keep=keep,
-        log_name="g211-workbench.log",
-    ) as sandbox:
+    with (
+        ToolLoopLlm() as llm,
+        ProjectSandbox(
+            FIXTURE,
+            prefix="g211-workbench-data-",
+            user_dir_name=USER_DIR_NAME,
+            keep=keep,
+            log_name="g211-workbench.log",
+        ) as sandbox,
+    ):
         assert sandbox.project is not None
         assert sandbox.log_path is not None
         extra = ["--agent-allow-danger", f"--g211-llm-endpoint={llm.endpoint}"]

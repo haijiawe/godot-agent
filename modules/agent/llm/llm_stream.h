@@ -1,3 +1,33 @@
+/**************************************************************************/
+/*  llm_stream.h                                                          */
+/**************************************************************************/
+/*                         This file is part of:                          */
+/*                             GODOT ENGINE                               */
+/*                        https://godotengine.org                         */
+/**************************************************************************/
+/* Copyright (c) 2014-present Godot Engine contributors (see AUTHORS.md). */
+/* Copyright (c) 2007-2014 Juan Linietsky, Ariel Manzur.                  */
+/*                                                                        */
+/* Permission is hereby granted, free of charge, to any person obtaining  */
+/* a copy of this software and associated documentation files (the        */
+/* "Software"), to deal in the Software without restriction, including    */
+/* without limitation the rights to use, copy, modify, merge, publish,    */
+/* distribute, sublicense, and/or sell copies of the Software, and to     */
+/* permit persons to whom the Software is furnished to do so, subject to  */
+/* the following conditions:                                              */
+/*                                                                        */
+/* The above copyright notice and this permission notice shall be         */
+/* included in all copies or substantial portions of the Software.        */
+/*                                                                        */
+/* THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND,        */
+/* EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF     */
+/* MERCHANTABILITY, FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. */
+/* IN NO EVENT SHALL THE AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY   */
+/* CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER IN AN ACTION OF CONTRACT,   */
+/* TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION WITH THE      */
+/* SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.                 */
+/**************************************************************************/
+
 #pragma once
 
 // 一次 HTTPS POST + Server-Sent Events 流的读取器。
@@ -98,9 +128,14 @@ private:
 	void _consume_line(const String &p_line, Vector<LlmStreamDelta> &r_out);
 	void _consume_anthropic_event(const Dictionary &p_event, Vector<LlmStreamDelta> &r_out);
 	bool _parse_url(const String &p_url, String &r_host, int &r_port, String &r_path, bool &r_tls);
+	String _error_body_string() const;
 
 	Thread thread;
 	std::atomic<bool> cancel_requested{ false };
+	// A6: bumped by the worker whenever a poll produced progress (phase change or
+	// bytes received). _run() reads it to back the poll sleep off 1 → 16 ms while
+	// the stream is quiet, so an idle connection costs almost no CPU.
+	std::atomic<uint64_t> progress_seq{ 0 };
 	mutable std::recursive_mutex state_mutex;
 
 	Phase phase = PHASE_IDLE;
@@ -126,7 +161,7 @@ private:
 	// PHASE_REQUESTING 分支）。混在一起解析会让用户只看到一个状态码。
 	bool error_body_mode = false;
 	bool body_seen = false;
-	String error_body_text;
+	PackedByteArray error_body_bytes;
 	double timeout_sec = 0;
 	uint64_t deadline_usec = 0;
 	// 握手阶段的独立预算（见 kConnectTimeoutSec）。0 表示不判定。

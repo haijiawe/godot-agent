@@ -124,18 +124,18 @@ func _capture_if_requested(final_stage: bool = false) -> void:
 	var team_target := _cmdline_value("--g159-shot-team=")
 	var report_target := _cmdline_value("--g159-shot-report=")
 	if not final_stage and not team_target.is_empty():
-		var tabs := _find_control(EditorInterface.get_base_control(), "WorkbenchTabs") as TabContainer
-		if tabs != null:
-			tabs.current_tab = 1
-			for i in range(8):
-				await get_tree().process_frame
+		var team_entry := _find_control(EditorInterface.get_base_control(), "ChatTeamBadge") as Button
+		if team_entry != null:
+			team_entry.emit_signal("pressed")
+		for i in range(8):
+			await get_tree().process_frame
 		await _capture(team_target)
 	if final_stage and not report_target.is_empty():
-		var tabs := _find_control(EditorInterface.get_base_control(), "WorkbenchTabs") as TabContainer
-		if tabs != null:
-			tabs.current_tab = 1
-			for i in range(6):
-				await get_tree().process_frame
+		var team_entry := _find_control(EditorInterface.get_base_control(), "ChatTeamBadge") as Button
+		if team_entry != null:
+			team_entry.emit_signal("pressed")
+		for i in range(6):
+			await get_tree().process_frame
 		var report_button := _find_control(EditorInterface.get_base_control(), "AgentsReport") as Button
 		if report_button != null and report_button.text == "汇总报告":
 			report_button.emit_signal("pressed")

@@ -3,7 +3,7 @@ schema = 1
 
 [[tool]]
 name = "exec.run"
-summary = "Run one shell command in the project sandbox and return its stdout, stderr and real exit code; cwd stays inside the project, the command is killed at timeout_sec. Windows note: drive-level commands (dir, vol, robocopy, attrib) are denied by the container - list files with \"for %f in (*) do @echo %f\" or a script's own file API instead"
+summary = "Run one shell command in the project sandbox and return its stdout, stderr and real exit code; cwd stays inside the project, the command is killed at timeout_sec. Commands that finish within about 1.5 s return their result directly; a longer command returns status=\"running\" with a job_id, and calling exec.run again with that job_id (no other arguments needed) waits for and collects its output and exit code. Windows note: drive-level commands (dir, vol, robocopy, attrib) are denied by the container - list files with \"for %f in (*) do @echo %f\" or a script's own file API instead"
 capability = "exec.run"
 tier = "T3"
 thread = "main"
@@ -14,8 +14,8 @@ impl = "tool_exec_run"
 [[tool.params]]
 name = "command"
 type = "string"
-required = true
-description = "Command line, run through cmd /c on Windows and /bin/sh elsewhere"
+default = ""
+description = "Command line, run through cmd /c on Windows and /bin/sh elsewhere. Required unless job_id is given"
 
 [[tool.params]]
 name = "cwd"
@@ -29,3 +29,9 @@ type = "int"
 default = 60
 min = 1
 max = 600
+
+[[tool.params]]
+name = "job_id"
+type = "string"
+default = ""
+description = "Job id returned by an earlier exec.run whose command was still running; pass it alone to wait for that job's result instead of starting a new command"

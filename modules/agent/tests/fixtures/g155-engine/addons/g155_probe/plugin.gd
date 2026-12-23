@@ -260,7 +260,7 @@ func _run() -> void:
 
 	# Cancellation: a long sleep must be killed by taskkill /T /F (Windows) or
 	# OS.kill, and the job must report cancelled rather than a stale running.
-	_write_engine_config(["D:/Dev/Python315/python.exe", "-c", "import time; time.sleep(30)"])
+	_write_engine_config(["__AGENT_PYTHON__", "-c", "import time; time.sleep(30)"])
 	var long_start := _call_data(host, "engine.build", {"action": "start", "pipeline": "build"})
 	var long_job := int(long_start.get("job_id", 0))
 	_check(long_job > 0, "cancel_start_job_id", long_start)

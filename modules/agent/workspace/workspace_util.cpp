@@ -1,6 +1,34 @@
-#include "workspace/workspace_util.h"
+/**************************************************************************/
+/*  workspace_util.cpp                                                    */
+/**************************************************************************/
+/*                         This file is part of:                          */
+/*                             GODOT ENGINE                               */
+/*                        https://godotengine.org                         */
+/**************************************************************************/
+/* Copyright (c) 2014-present Godot Engine contributors (see AUTHORS.md). */
+/* Copyright (c) 2007-2014 Juan Linietsky, Ariel Manzur.                  */
+/*                                                                        */
+/* Permission is hereby granted, free of charge, to any person obtaining  */
+/* a copy of this software and associated documentation files (the        */
+/* "Software"), to deal in the Software without restriction, including    */
+/* without limitation the rights to use, copy, modify, merge, publish,    */
+/* distribute, sublicense, and/or sell copies of the Software, and to     */
+/* permit persons to whom the Software is furnished to do so, subject to  */
+/* the following conditions:                                              */
+/*                                                                        */
+/* The above copyright notice and this permission notice shall be         */
+/* included in all copies or substantial portions of the Software.        */
+/*                                                                        */
+/* THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND,        */
+/* EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF     */
+/* MERCHANTABILITY, FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. */
+/* IN NO EVENT SHALL THE AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY   */
+/* CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER IN AN ACTION OF CONTRACT,   */
+/* TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION WITH THE      */
+/* SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.                 */
+/**************************************************************************/
 
-#include <cstring>
+#include "workspace/workspace_util.h"
 
 #include "workspace/editor_file_sync.h"
 
@@ -8,12 +36,14 @@
 #include "core/crypto/crypto_core.h"
 #include "core/io/dir_access.h"
 #include "core/io/file_access.h"
-#include "core/os/os.h"
-#include "core/os/time.h"
 #include "core/io/resource_loader.h"
 #include "core/object/callable_mp.h"
 #include "core/object/message_queue.h"
+#include "core/os/os.h"
+#include "core/os/time.h"
 #include "core/variant/variant.h"
+
+#include <cstring>
 
 #ifdef WINDOWS_ENABLED
 #ifndef WIN32_LEAN_AND_MEAN
@@ -23,12 +53,14 @@
 #define NOMINMAX
 #endif
 #include <windows.h>
+#else
+#include <unistd.h>
 #endif
 
 #ifdef TOOLS_ENABLED
-#include "editor/file_system/editor_file_system.h"
-#include "editor/editor_node.h"
 #include "editor/editor_interface.h"
+#include "editor/editor_node.h"
+#include "editor/file_system/editor_file_system.h"
 #endif
 
 namespace agent {
@@ -195,10 +227,13 @@ bool write_text_file_atomic(const String &p_path, const String &p_text, bool p_e
 	}
 	const String base = p_path.get_file();
 	const String temp = base + ".tmp";
+	const String backup = base + ".bak";
+	const String temp_path = dir_path.path_join(temp);
+	const String backup_path = dir_path.path_join(backup);
 	{
-		Ref<FileAccess> file = FileAccess::open(dir_path.path_join(temp), FileAccess::WRITE);
+		Ref<FileAccess> file = FileAccess::open(temp_path, FileAccess::WRITE);
 		if (file.is_null()) {
-			r_error = "cannot open " + dir_path.path_join(temp) + " for writing";
+			r_error = "cannot open " + temp_path + " for writing";
 			return false;
 		}
 		file->store_string(p_text);
@@ -206,17 +241,35 @@ bool write_text_file_atomic(const String &p_path, const String &p_text, bool p_e
 	}
 	Ref<DirAccess> dir = DirAccess::open(dir_path);
 	if (dir.is_null()) {
+		DirAccess::remove_absolute(temp_path);
 		r_error = "cannot open " + dir_path;
 		return false;
 	}
-	if (dir->file_exists(base) && dir->remove(base) != OK) {
-		r_error = "cannot replace " + p_path;
-		return false;
+	// Recover the previous complete file if an earlier crash happened between
+	// moving it aside and installing the replacement.
+	if (!dir->file_exists(base) && dir->file_exists(backup)) {
+		dir->rename(backup, base);
+	}
+	if (dir->file_exists(backup)) {
+		dir->remove(backup);
+	}
+	if (dir->file_exists(base)) {
+		if (dir->rename(base, backup) != OK) {
+			dir->remove(temp);
+			r_error = "cannot preserve the existing file at " + p_path;
+			return false;
+		}
 	}
 	if (dir->rename(temp, base) != OK) {
+		if (!dir->file_exists(base) && dir->file_exists(backup)) {
+			dir->rename(backup, base);
+		}
 		dir->remove(temp);
 		r_error = "cannot replace " + p_path;
 		return false;
+	}
+	if (dir->file_exists(backup)) {
+		dir->remove(backup);
 	}
 	return true;
 }
@@ -295,7 +348,34 @@ bool remove_file(const String &p_absolute, String &r_code, String &r_message) {
 	return true;
 }
 
+static bool replace_target_is_read_only(const String &p_absolute) {
+	if (!FileAccess::exists(p_absolute)) {
+		return false;
+	}
+	if (FileAccess::get_read_only_attribute(p_absolute)) {
+		return true;
+	}
+#ifdef WINDOWS_ENABLED
+	return false;
+#else
+	String path = p_absolute;
+	ProjectSettings *settings = ProjectSettings::get_singleton();
+	if (settings != nullptr && !path.is_absolute_path()) {
+		path = settings->globalize_path(path);
+	}
+	// POSIX rename() replaces read-only files when the directory is writable;
+	// treat a mode with no write bits as read-only so batch/patch match the
+	// Windows contract (a read-only target must fail without being replaced).
+	return access(path.utf8().get_data(), W_OK) != 0;
+#endif
+}
+
 bool replace_file_atomic(const String &p_source_absolute, const String &p_target_absolute, String &r_code, String &r_message) {
+	if (replace_target_is_read_only(p_target_absolute)) {
+		r_code = "io_error";
+		r_message = "cannot replace read-only file";
+		return false;
+	}
 #ifdef WINDOWS_ENABLED
 	Char16String source = p_source_absolute.utf16();
 	Char16String target = p_target_absolute.utf16();

@@ -1,7 +1,37 @@
+/**************************************************************************/
+/*  turn_journal.cpp                                                      */
+/**************************************************************************/
+/*                         This file is part of:                          */
+/*                             GODOT ENGINE                               */
+/*                        https://godotengine.org                         */
+/**************************************************************************/
+/* Copyright (c) 2014-present Godot Engine contributors (see AUTHORS.md). */
+/* Copyright (c) 2007-2014 Juan Linietsky, Ariel Manzur.                  */
+/*                                                                        */
+/* Permission is hereby granted, free of charge, to any person obtaining  */
+/* a copy of this software and associated documentation files (the        */
+/* "Software"), to deal in the Software without restriction, including    */
+/* without limitation the rights to use, copy, modify, merge, publish,    */
+/* distribute, sublicense, and/or sell copies of the Software, and to     */
+/* permit persons to whom the Software is furnished to do so, subject to  */
+/* the following conditions:                                              */
+/*                                                                        */
+/* The above copyright notice and this permission notice shall be         */
+/* included in all copies or substantial portions of the Software.        */
+/*                                                                        */
+/* THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND,        */
+/* EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF     */
+/* MERCHANTABILITY, FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. */
+/* IN NO EVENT SHALL THE AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY   */
+/* CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER IN AN ACTION OF CONTRACT,   */
+/* TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION WITH THE      */
+/* SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.                 */
+/**************************************************************************/
+
 #include "turn_journal.h"
 
-#include "core/core_bind.h"
 #include "core/config/project_settings.h"
+#include "core/core_bind.h"
 #include "core/crypto/crypto_core.h"
 #include "core/io/dir_access.h"
 #include "core/io/json.h"
@@ -55,14 +85,14 @@ bool TurnJournal::_acquire_lock() {
 	}
 	lock_handle = (void *)handle;
 #else
-	lock_fd = open(lock_path.utf8().get_data(), O_CREAT | O_RDWR, 0666);
+	lock_fd = ::open(lock_path.utf8().get_data(), O_CREAT | O_RDWR, 0666);
 	if (lock_fd < 0) {
 		lock_conflict = true;
 		lock_failures++;
 		return false;
 	}
 	if (flock(lock_fd, LOCK_EX | LOCK_NB) != 0) {
-		close(lock_fd);
+		::close(lock_fd);
 		lock_fd = -1;
 		lock_conflict = true;
 		lock_failures++;
@@ -83,7 +113,7 @@ void TurnJournal::_release_lock() {
 #else
 	if (lock_fd >= 0) {
 		flock(lock_fd, LOCK_UN);
-		close(lock_fd);
+		::close(lock_fd);
 		lock_fd = -1;
 	}
 #endif
@@ -108,7 +138,7 @@ bool TurnJournal::_open_sync_handle() {
 	if (sync_fd >= 0) {
 		return true;
 	}
-	sync_fd = open(_native_path(journal_path).utf8().get_data(), O_RDWR | O_CREAT, 0666);
+	sync_fd = ::open(_native_path(journal_path).utf8().get_data(), O_RDWR | O_CREAT, 0666);
 	if (sync_fd < 0) {
 		return false;
 	}
@@ -124,16 +154,15 @@ void TurnJournal::_close_sync_handle() {
 	}
 #else
 	if (sync_fd >= 0) {
-		close(sync_fd);
+		::close(sync_fd);
 		sync_fd = -1;
 	}
 #endif
 }
 
 bool TurnJournal::_sync_file() {
-	if (fsync_every <= 0) {
-		return true;
-	}
+	// Callers decide when a sync is due (append() throttles by count or time,
+	// close()/clear()/rotation always sync); this helper only performs it.
 	if (!_open_sync_handle()) {
 		sync_failures++;
 		return false;
@@ -174,6 +203,8 @@ void TurnJournal::initialize(const String &p_path, const String &p_session) {
 	sync_failures = 0;
 	append_since_sync = 0;
 	compacted_through_seq = 0;
+	compacted_summary_text = String();
+	_touch();
 	lock_conflict = false;
 	if (journal_path.is_empty()) {
 		return;
@@ -279,9 +310,9 @@ Array TurnJournal::resolve_attachments(const Array &p_refs) const {
 void TurnJournal::close() {
 	if (file.is_valid()) {
 		file->flush();
-		if (fsync_every > 0) {
-			_sync_file();
-		}
+		// Durability is enforced at close regardless of the throttled append
+		// policy: a finished session always lands on disk.
+		_sync_file();
 		file.unref();
 	}
 	_close_sync_handle();
@@ -300,6 +331,8 @@ void TurnJournal::clear() {
 	unknown_types = 0;
 	append_since_sync = 0;
 	compacted_through_seq = 0;
+	compacted_summary_text = String();
+	_touch();
 	if (journal_path.is_empty()) {
 		return;
 	}
@@ -316,9 +349,7 @@ void TurnJournal::clear() {
 	if (backup_save) {
 		FileAccess::set_backup_save(true);
 	}
-	if (fsync_every > 0) {
-		_sync_file();
-	}
+	_sync_file();
 	_ensure_open();
 }
 
@@ -490,6 +521,7 @@ void TurnJournal::_update_compaction_state() {
 	}
 	compacted_through_seq = max_to;
 	compacted_summary_text = latest_summary;
+	_touch();
 }
 
 bool TurnJournal::compact_to(const String &p_summary, int p_keep_turns) {
@@ -590,9 +622,7 @@ void TurnJournal::_rotate_if_needed() {
 		return;
 	}
 	file->flush();
-	if (fsync_every > 0) {
-		_sync_file();
-	}
+	_sync_file();
 	file.unref();
 	_close_sync_handle();
 	const String rotated = journal_path + ".1";
@@ -638,9 +668,14 @@ void TurnJournal::append(const String &p_type, const Dictionary &p_data, int p_t
 		file->store_line(line);
 		file->flush();
 		append_since_sync++;
-		if (fsync_every == 1 || (fsync_every > 1 && append_since_sync >= fsync_every)) {
+		const int64_t sync_ms = _now_ms();
+		const bool due_by_count = fsync_every > 0 && append_since_sync >= fsync_every;
+		const bool due_by_time = fsync_every <= 0 && fsync_interval_ms > 0 &&
+				(last_sync_ms == 0 || sync_ms - last_sync_ms >= fsync_interval_ms);
+		if (due_by_count || due_by_time) {
 			_sync_file();
 			append_since_sync = 0;
+			last_sync_ms = sync_ms;
 		}
 	}
 	records.push_back(record);
@@ -652,6 +687,7 @@ void TurnJournal::append(const String &p_type, const Dictionary &p_data, int p_t
 	if (p_type == "compaction/summary") {
 		_update_compaction_state();
 	}
+	_touch();
 	if (event_listener) {
 		event_listener(record.duplicate(true));
 	}
@@ -672,6 +708,29 @@ Array TurnJournal::events(int p_limit, int p_offset) const {
 }
 
 Array TurnJournal::project_messages() const {
+	// A5: memoized against the journal revision. The cached array keeps its own
+	// message dictionaries, and every caller gets a shallow copy of each row:
+	// the chat restore path edits rows in place (`recovered`), and that must not
+	// leak into the cache.
+	if (messages_cache_revision != state_revision) {
+		messages_cache = _project_messages_uncached();
+		messages_cache_revision = state_revision;
+	}
+	Array out;
+	const int count = messages_cache.size();
+	out.resize(count);
+	for (int i = 0; i < count; i++) {
+		const Variant &row = messages_cache[i];
+		if (row.get_type() == Variant::DICTIONARY) {
+			out[i] = Dictionary(row).duplicate(false);
+		} else {
+			out[i] = row;
+		}
+	}
+	return out;
+}
+
+Array TurnJournal::_project_messages_uncached() const {
 	Array out;
 	HashMap<String, bool> recovered_calls;
 	for (int i = 0; i < records.size(); i++) {
@@ -823,6 +882,11 @@ Array TurnJournal::project_messages() const {
 }
 
 Dictionary TurnJournal::project_state() const {
+	if (state_cache_revision == state_revision) {
+		// Top-level copy only: callers add envelope keys (ok/chat_id), nested
+		// arrays stay shared and are treated as read-only.
+		return state_cache.duplicate(false);
+	}
 	Dictionary out;
 	out["messages"] = project_messages();
 	out["session"] = session_id;
@@ -977,7 +1041,9 @@ Dictionary TurnJournal::project_state() const {
 	counters["records"] = records.size();
 	counters["dropped_records"] = dropped_records;
 	out["counters"] = counters;
-	return out;
+	state_cache = out;
+	state_cache_revision = state_revision;
+	return out.duplicate(false);
 }
 
 bool TurnJournal::has_user_message() const {
@@ -1007,6 +1073,7 @@ Dictionary TurnJournal::summary() const {
 	out["path"] = journal_path;
 	out["session"] = session_id;
 	out["records"] = records.size();
+	out["revision"] = state_revision;
 	out["dropped_records"] = dropped_records;
 	out["latest_turn"] = latest_turn;
 	out["bytes"] = file.is_valid() ? int64_t(file->get_length()) : int64_t(0);
@@ -1014,6 +1081,7 @@ Dictionary TurnJournal::summary() const {
 	out["lock_held"] = lock_held;
 	out["lock_conflict"] = lock_conflict;
 	out["fsync_every"] = fsync_every;
+	out["fsync_interval_ms"] = fsync_interval_ms;
 	out["bad_lines"] = bad_lines;
 	out["invalid_records"] = invalid_records;
 	out["duplicate_seqs"] = duplicate_seqs;

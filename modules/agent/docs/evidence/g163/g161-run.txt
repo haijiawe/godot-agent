@@ -1,4 +1,0 @@
-G161_MOCK_REQUESTS=7
-G161_LOG=C:\Users\MSUser\AppData\Local\Temp\g161-team-r1s7r0di\g161.log
-G161_CHECKS=106
-G161_PROJECT=C:\Users\MSUser\AppData\Local\Temp\g161-team-r1s7r0di\project

@@ -4,10 +4,11 @@ Real TCP NDJSON JSON-RPC against a headless editor:
   agent/subscribe -> notifications agent/event + agent/log, unsubscribe,
   backlog replay via since_seq, and filter validation.
 """
+
 from __future__ import annotations
 
-import argparse
 import json
+import os
 import shutil
 import socket
 import subprocess
@@ -19,7 +20,9 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[1]
 FIXTURE = ROOT / "tests" / "fixtures" / "g3-project"
 SCRIPT = ROOT / "tests" / "fixtures" / "g19-project" / "g19_script.gd"
-DEFAULT_EXE = Path(r"D:\godot-master\godot-master\bin\godot.windows.editor.x86_64.console.exe")
+DEFAULT_EXE = Path(
+    os.environ.get("AGENT_TEST_EXE", r"D:\godot-master\godot-master\bin\godot.windows.editor.x86_64.console.exe")
+)
 TOKEN = "g43-token"
 
 passed = 0
@@ -94,7 +97,7 @@ class Client:
             self.sock.settimeout(max(0.1, deadline - time.time()))
             try:
                 note = self._read()
-            except (TimeoutError, socket.timeout):
+            except TimeoutError:
                 break
             self.notes.append(note)
         return None
@@ -105,7 +108,7 @@ class Client:
             self.sock.settimeout(max(0.05, deadline - time.time()))
             try:
                 self.notes.append(self._read())
-            except (TimeoutError, socket.timeout):
+            except TimeoutError:
                 break
         out = self.notes
         self.notes = []
@@ -154,8 +157,10 @@ def run() -> None:
         check("scene.open succeeds", structured(opened).get("code") == "ok", str(opened))
         note = client.wait_note(
             "agent/event",
-            lambda n: n.get("params", {}).get("type") == "tool"
-            and n.get("params", {}).get("data", {}).get("tool") == "scene.open",
+            lambda n: (
+                n.get("params", {}).get("type") == "tool"
+                and n.get("params", {}).get("data", {}).get("tool") == "scene.open"
+            ),
         )
         params = (note or {}).get("params", {})
         check("tool event pushed", params.get("data", {}).get("tool") == "scene.open", str(note))
@@ -164,7 +169,9 @@ def run() -> None:
             "tools/call",
             {
                 "name": "scene.mutate",
-                "arguments": {"operations": [{"op": "create", "parent": "/root/G3Root", "type": "Node", "name": "G43Node"}]},
+                "arguments": {
+                    "operations": [{"op": "create", "parent": "/root/G3Root", "type": "Node", "name": "G43Node"}]
+                },
                 "confirm": True,
             },
             4,
@@ -194,7 +201,9 @@ def run() -> None:
             9,
         )
         check("script.run succeeds", structured(scripted).get("code") == "ok", str(scripted))
-        log_note = client.wait_note("agent/log", lambda n: "G19_SCRIPT_PING" in str(n.get("params", {}).get("text", "")))
+        log_note = client.wait_note(
+            "agent/log", lambda n: "G19_SCRIPT_PING" in str(n.get("params", {}).get("text", ""))
+        )
         check("log notification pushed", log_note is not None, str(log_note))
 
         bad = client.call("agent/subscribe", {"events": ["nope"]}, 10)
@@ -219,6 +228,3 @@ def run() -> None:
 run()
 print(f"G43_RESULT passed={passed} failed={failed}")
 sys.exit(0 if failed == 0 else 1)
-
-
-

@@ -1,10 +1,38 @@
+/**************************************************************************/
+/*  scene_mutate.cpp                                                      */
+/**************************************************************************/
+/*                         This file is part of:                          */
+/*                             GODOT ENGINE                               */
+/*                        https://godotengine.org                         */
+/**************************************************************************/
+/* Copyright (c) 2014-present Godot Engine contributors (see AUTHORS.md). */
+/* Copyright (c) 2007-2014 Juan Linietsky, Ariel Manzur.                  */
+/*                                                                        */
+/* Permission is hereby granted, free of charge, to any person obtaining  */
+/* a copy of this software and associated documentation files (the        */
+/* "Software"), to deal in the Software without restriction, including    */
+/* without limitation the rights to use, copy, modify, merge, publish,    */
+/* distribute, sublicense, and/or sell copies of the Software, and to     */
+/* permit persons to whom the Software is furnished to do so, subject to  */
+/* the following conditions:                                              */
+/*                                                                        */
+/* The above copyright notice and this permission notice shall be         */
+/* included in all copies or substantial portions of the Software.        */
+/*                                                                        */
+/* THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND,        */
+/* EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF     */
+/* MERCHANTABILITY, FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. */
+/* IN NO EVENT SHALL THE AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY   */
+/* CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER IN AN ACTION OF CONTRACT,   */
+/* TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION WITH THE      */
+/* SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.                 */
+/**************************************************************************/
+
 #include "scene/scene_mutate.h"
 
-#include <climits>
-
 #include "agent_host.h"
-#include "core/object_inspect_util.h"
-#include "scene/scene_batch_tools.h"
+#include "resource/resource_value.h"
+
 #include "core/config/engine.h"
 #include "core/errors.h"
 #include "core/io/resource_loader.h"
@@ -12,10 +40,13 @@
 #include "core/math/math_funcs.h"
 #include "core/object/class_db.h"
 #include "core/object/object.h"
-#include "resource/resource_value.h"
+#include "core/object_inspect_util.h"
 #include "scene/main/node.h"
 #include "scene/resources/packed_scene.h"
+#include "scene/scene_batch_tools.h"
 #include "scene/scene_node_store.h"
+
+#include <climits>
 
 #ifdef TOOLS_ENABLED
 #include "editor/editor_interface.h"
@@ -347,82 +378,81 @@ static bool coerce_scene_value(const Variant &p_value, const PropertyInfo &p_inf
 		}
 		return false;
 	}
-if (p_info.type == Variant::OBJECT) {
-			if (p_info.hint == PROPERTY_HINT_RESOURCE_TYPE && !p_info.hint_string.is_empty()) {
-				r_expected = p_info.hint_string;
-			} else {
-				r_expected = "object reference";
-			}
-			if (p_value.get_type() == Variant::OBJECT) {
-				Object *object = p_value;
-				Resource *resource = Object::cast_to<Resource>(object);
-				if (resource == nullptr) {
-					return false;
-				}
-				if (!resource_value::resource_type_matches(resource, p_info)) {
-					r_expected = p_info.hint_string;
-					return false;
-				}
-				r_out = Variant(object);
-				return true;
-			}
-			if (p_value.get_type() == Variant::STRING) {
-				// "把脚本挂到这个节点" is the most common scene edit there is, and every
-				// model writes a res:// path for it. Resolve the path the way the
-				// editor's own attach-script action does instead of forcing a
-				// resource.query handle round-trip the model has no reason to know.
-				const String path = String(p_value).strip_edges();
-				if (!path.begins_with("res://")) {
-					r_expected = "res:// path, {\"handle\": <resource handle>} or null";
-					return false;
-				}
-				if (!ResourceLoader::exists(path)) {
-					r_expected = vformat(TTR("%s is not on disk yet (write it with workspace.write, then changes.keep)"), path);
-					return false;
-				}
-				// Fresh load: a script written one step ago must not come back from
-				// the legacy cache with the previous bytes (AGENTS §7.65).
-				const Ref<Resource> loaded = ResourceLoader::load(path, String(), ResourceLoader::CACHE_MODE_IGNORE);
-				if (loaded.is_null()) {
-					r_expected = vformat(TTR("%s could not be loaded"), path);
-					return false;
-				}
-				if (!resource_value::resource_type_matches(loaded.ptr(), p_info)) {
-					r_expected = vformat(TTR("%s is of type %s, but this property expects %s"), path, loaded->get_class(), p_info.hint_string);
-					return false;
-				}
-				r_out = Variant(loaded);
-				return true;
-			}
-			int handle = 0;
-			if (p_value.get_type() == Variant::INT) {
-				handle = int(int64_t(p_value));
-			} else if (p_value.get_type() == Variant::DICTIONARY) {
-				const Dictionary value = p_value;
-				if (value.has("handle") && value["handle"].get_type() == Variant::INT) {
-					handle = int(int64_t(value["handle"]));
-				}
-			}
-			if (handle <= 0) {
-				r_expected = "{\"handle\": <resource handle>} or null";
-				return false;
-			}
-			ResourceHandleStatus status = ResourceHandleStatus::UNKNOWN;
-			Resource *resource = p_store.resolve(handle, p_session, status);
-			if (status != ResourceHandleStatus::OK || resource == nullptr) {
-				r_expected = status == ResourceHandleStatus::STALE ? "live resource handle (stale)" : "live resource handle (unknown)";
+	if (p_info.type == Variant::OBJECT) {
+		if (p_info.hint == PROPERTY_HINT_RESOURCE_TYPE && !p_info.hint_string.is_empty()) {
+			r_expected = p_info.hint_string;
+		} else {
+			r_expected = "object reference";
+		}
+		if (p_value.get_type() == Variant::OBJECT) {
+			Object *object = p_value;
+			Resource *resource = Object::cast_to<Resource>(object);
+			if (resource == nullptr) {
 				return false;
 			}
 			if (!resource_value::resource_type_matches(resource, p_info)) {
 				r_expected = p_info.hint_string;
 				return false;
 			}
-			r_out = Variant(resource);
+			r_out = Variant(object);
 			return true;
 		}
+		if (p_value.get_type() == Variant::STRING) {
+			// "把脚本挂到这个节点" is the most common scene edit there is, and every
+			// model writes a res:// path for it. Resolve the path the way the
+			// editor's own attach-script action does instead of forcing a
+			// resource.query handle round-trip the model has no reason to know.
+			const String path = String(p_value).strip_edges();
+			if (!path.begins_with("res://")) {
+				r_expected = "res:// path, {\"handle\": <resource handle>} or null";
+				return false;
+			}
+			if (!ResourceLoader::exists(path)) {
+				r_expected = TTR("{path} is not on disk yet (write it with workspace.write, then changes.keep)").format(Dictionary({ { "path", path } }));
+				return false;
+			}
+			// Fresh load: a script written one step ago must not come back from
+			// the legacy cache with the previous bytes (AGENTS §7.65).
+			const Ref<Resource> loaded = ResourceLoader::load(path, String(), ResourceLoader::CACHE_MODE_IGNORE);
+			if (loaded.is_null()) {
+				r_expected = TTR("{path} could not be loaded").format(Dictionary({ { "path", path } }));
+				return false;
+			}
+			if (!resource_value::resource_type_matches(loaded.ptr(), p_info)) {
+				r_expected = TTR("{path} is of type {v1}, but this property expects {v2}").format(Dictionary({ { "path", path }, { "v1", loaded->get_class() }, { "v2", p_info.hint_string } }));
+				return false;
+			}
+			r_out = Variant(loaded);
+			return true;
+		}
+		int handle = 0;
+		if (p_value.get_type() == Variant::INT) {
+			handle = int(int64_t(p_value));
+		} else if (p_value.get_type() == Variant::DICTIONARY) {
+			const Dictionary value = p_value;
+			if (value.has("handle") && value["handle"].get_type() == Variant::INT) {
+				handle = int(int64_t(value["handle"]));
+			}
+		}
+		if (handle <= 0) {
+			r_expected = "{\"handle\": <resource handle>} or null";
+			return false;
+		}
+		ResourceHandleStatus status = ResourceHandleStatus::UNKNOWN;
+		Resource *resource = p_store.resolve(handle, p_session, status);
+		if (status != ResourceHandleStatus::OK || resource == nullptr) {
+			r_expected = status == ResourceHandleStatus::STALE ? "live resource handle (stale)" : "live resource handle (unknown)";
+			return false;
+		}
+		if (!resource_value::resource_type_matches(resource, p_info)) {
+			r_expected = p_info.hint_string;
+			return false;
+		}
+		r_out = Variant(resource);
+		return true;
+	}
 	return resource_value::coerce_primitive(p_value, p_info.type, r_out);
 }
-
 
 static bool validate_properties(Node *p_node, const Dictionary &p_properties, Dictionary &r_values, Dictionary &r_old, bool p_apply,
 		ResourceStore &p_store, const String &p_session,
@@ -532,7 +562,6 @@ static Dictionary normalize_operation_aliases(const Dictionary &p_op) {
 	}
 	return op;
 }
-
 
 static ToolResult conflict_op(int p_index, const String &p_path) {
 	Dictionary data;
@@ -713,7 +742,6 @@ static bool resolve_node_argument(ToolContext &p_ctx, Node *p_scene_root, const 
 	r_node = node;
 	return true;
 }
-
 
 static bool get_properties(const Dictionary &p_op, Dictionary &r_out) {
 	r_out = Dictionary();

@@ -71,26 +71,26 @@ func _run() -> void:
 	})
 	_check(bool(configured.get("configured", false)), "llm_configured", configured)
 
-	var tabs: TabContainer = null
+	var chat_page: Control = null
 	for i in range(600):
-		tabs = base.find_child("WorkbenchTabs", true, false) as TabContainer
-		if tabs != null:
+		chat_page = base.find_child("Chat", true, false) as Control
+		if chat_page != null:
 			break
 		await get_tree().process_frame
-	_check(tabs != null, "tabs_present")
-	if tabs == null:
+	_check(chat_page != null, "tabs_present")
+	if chat_page == null:
 		_finish(3)
 		return
 	var chain := ""
-	var chain_node: Node = tabs
+	var chain_node: Node = chat_page
 	while chain_node != null:
 		if chain_node is Control:
 			chain += "%s(%s)=%s " % [chain_node.name, chain_node.get_class(), (chain_node as Control).size]
 		chain_node = chain_node.get_parent()
 	print("G168_CHAIN=", chain)
 
-	var chat_input := tabs.find_child("ChatInput", true, false) as TextEdit
-	var chat_send := tabs.find_child("ChatSend", true, false) as Button
+	var chat_input := base.find_child("ChatInput", true, false) as TextEdit
+	var chat_send := base.find_child("ChatSend", true, false) as Button
 	_check(chat_input != null and chat_send != null, "chat_controls")
 	if chat_input == null or chat_send == null:
 		_finish(4)
@@ -127,7 +127,10 @@ func _run() -> void:
 				" bar=", context_bar_node.size if context_bar_node != null else "missing",
 				" text=", context_text.replace("\n", "|"))
 
-	tabs.current_tab = 1
+	var team_badge := base.find_child("ChatTeamBadge", true, false) as Button
+	_check(team_badge != null, "team_badge_present")
+	if team_badge != null:
+		team_badge.pressed.emit()
 	for i in range(10):
 		await get_tree().process_frame
 	var context_bar := base.find_child("WorkbenchContextBar", true, false) as Control
@@ -149,14 +152,14 @@ func _run() -> void:
 	_check(float_button == null, "float_button_removed")
 	var sidecar := base.find_child("WorkbenchSidecar", true, false) as Control
 	_check(sidecar == null, "sidecar_removed")
-	var dock_tabs := base.find_child("WorkbenchTabs", true, false) as Control
-	_check(dock_tabs != null and dock_tabs.get_window() == base.get_window(), "dock_same_window")
-	if dock_tabs != null:
+	var dock_page := base.find_child("Chat", true, false) as Control
+	_check(dock_page != null and dock_page.get_window() == base.get_window(), "dock_same_window")
+	if dock_page != null:
 		var editor_center := base.get_global_rect().get_center().x
-		var dock_center := dock_tabs.get_global_rect().get_center().x
+		var dock_center := dock_page.get_global_rect().get_center().x
 		_check(dock_center > editor_center, "dock_on_right_side",
 				{"dock_center": dock_center, "editor_center": editor_center})
-		print("G180_DOCK size=", dock_tabs.size, " center=", dock_center, " editor_center=", editor_center)
+		print("G180_DOCK size=", dock_page.size, " center=", dock_center, " editor_center=", editor_center)
 
 	print("G168_MESSAGES=", history.size())
 	print("G168_CONTEXT=", context_text)

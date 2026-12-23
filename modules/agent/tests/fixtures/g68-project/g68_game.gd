@@ -129,7 +129,9 @@ func _probe_state(path: String) -> Dictionary:
 
 
 func _pulse_later(_args: Dictionary) -> Dictionary:
-	pulse_frames = 10
+	# Leave enough frames between scheduling and the probe's wait registration;
+	# 10 frames (62 ms at 160 fps) lost the race on slow CI runners.
+	pulse_frames = 120
 	return {"scheduled": true}
 
 

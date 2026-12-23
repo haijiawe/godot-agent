@@ -256,7 +256,7 @@ func _run() -> void:
 		var cancelled: Dictionary = host.llm_subagent_wait(chat_id, child_id)
 		_check(String(cancelled.get("status", "")) == "cancelled", "child_cancel_status", cancelled)
 
-	# 5. Cancelling the parent chat propagates to its children.
+	# 5. Canceling the parent chat propagates to its children.
 	var parent_hold: Dictionary = host.llm_subagent_spawn(
 		chat_id, session_id, "G150_CHILD_HOLD", ["admin"], 2, 30000
 	)
@@ -292,18 +292,18 @@ func _run() -> void:
 	# 7. Workbench projection: the Agents tab lists the child and shows its
 	#    task/roles/result without turning it into a chat.
 	var base := EditorInterface.get_base_control()
-	var tabs: TabContainer = null
+	var page: Control = null
 	for i in range(120):
-		tabs = base.find_child("WorkbenchTabs", true, false) as TabContainer
-		if tabs != null:
+		page = base.find_child("Chat", true, false) as Control
+		if page != null:
 			break
 		await get_tree().process_frame
-	_check(tabs != null, "workbench_agents_tabs")
-	if tabs != null:
-		var agents_status := tabs.find_child("AgentsStatus", true, false) as Label
-		var agents_list := tabs.find_child("AgentsList", true, false) as ItemList
-		var agents_log := tabs.find_child("AgentsLog", true, false) as RichTextLabel
-		var agents_cancel := tabs.find_child("AgentsCancel", true, false) as Button
+	_check(page != null, "workbench_agents_tabs")
+	if page != null:
+		var agents_status := base.find_child("AgentsStatus", true, false) as Label
+		var agents_list := base.find_child("AgentsList", true, false) as ItemList
+		var agents_log := base.find_child("AgentsLog", true, false) as RichTextLabel
+		var agents_cancel := base.find_child("AgentsCancel", true, false) as Button
 		_check(agents_status != null and agents_list != null and agents_log != null and agents_cancel != null, "workbench_agents_controls")
 		if agents_list != null:
 			for i in range(120):

@@ -1,9 +1,39 @@
+/**************************************************************************/
+/*  task_store.cpp                                                        */
+/**************************************************************************/
+/*                         This file is part of:                          */
+/*                             GODOT ENGINE                               */
+/*                        https://godotengine.org                         */
+/**************************************************************************/
+/* Copyright (c) 2014-present Godot Engine contributors (see AUTHORS.md). */
+/* Copyright (c) 2007-2014 Juan Linietsky, Ariel Manzur.                  */
+/*                                                                        */
+/* Permission is hereby granted, free of charge, to any person obtaining  */
+/* a copy of this software and associated documentation files (the        */
+/* "Software"), to deal in the Software without restriction, including    */
+/* without limitation the rights to use, copy, modify, merge, publish,    */
+/* distribute, sublicense, and/or sell copies of the Software, and to     */
+/* permit persons to whom the Software is furnished to do so, subject to  */
+/* the following conditions:                                              */
+/*                                                                        */
+/* The above copyright notice and this permission notice shall be         */
+/* included in all copies or substantial portions of the Software.        */
+/*                                                                        */
+/* THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND,        */
+/* EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF     */
+/* MERCHANTABILITY, FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. */
+/* IN NO EVENT SHALL THE AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY   */
+/* CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER IN AN ACTION OF CONTRACT,   */
+/* TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION WITH THE      */
+/* SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.                 */
+/**************************************************************************/
+
 #include "core/task_store.h"
 
 #include "core/io/dir_access.h"
+#include "core/io/file_access.h"
 #include "core/io/file_access_compressed.h"
 #include "core/io/file_access_encrypted.h"
-#include "core/io/file_access.h"
 #include "core/io/json.h"
 #include "core/os/os.h"
 #include "core/os/time.h"
@@ -16,7 +46,9 @@ namespace {
 constexpr const char *TASK_STORE_PATH = "user://agent_tasks.json";
 
 int64_t _now_ms() {
-	return int64_t(Time::get_singleton()->get_ticks_msec());
+	// Persisted timestamps must stay meaningful across editor restarts; engine
+	// ticks restart from zero, so use the Unix epoch like ChatStore/archives do.
+	return int64_t(Time::get_singleton()->get_unix_time_from_system() * 1000.0);
 }
 
 bool _valid_task_json_path(const String &p_path, const String &p_field, String &r_error) {
@@ -248,26 +280,41 @@ TaskStore::TaskStore() {
 }
 
 void TaskStore::_load() {
-	// A first run has no store yet. Asking FileAccess for it unconditionally
-	// printed "Can't get file as string from path 'user://agent_tasks.json'"
-	// as an engine ERROR on every clean start, which reads like a broken store.
-	if (!FileAccess::exists(TASK_STORE_PATH)) {
+	auto parse_root = [](const String &p_text, Dictionary &r_root) -> bool {
+		if (p_text.strip_edges().is_empty()) {
+			return false;
+		}
+		JSON json;
+		if (json.parse(p_text) != OK || json.get_data().get_type() != Variant::DICTIONARY) {
+			return false;
+		}
+		r_root = json.get_data();
+		return true;
+	};
+	auto load_candidate = [&](const String &p_path, Dictionary &r_root) -> bool {
+		if (!FileAccess::exists(p_path)) {
+			return false;
+		}
+		Error read_error = OK;
+		const String text = FileAccess::get_file_as_string(p_path, &read_error);
+		if (read_error != OK) {
+			ERR_PRINT(vformat("agent task store is unreadable (%d): %s", int(read_error), p_path));
+			return false;
+		}
+		return parse_root(text, r_root);
+	};
+	Dictionary root;
+	bool parsed = load_candidate(TASK_STORE_PATH, root);
+	if (!parsed) {
+		// A crash between moving the old file aside and renaming the new one can
+		// leave no main file, and an interrupted write can leave a torn main file.
+		// Fall back to the last complete atomic backup in both cases.
+		const String backup = String(TASK_STORE_PATH) + ".bak";
+		parsed = load_candidate(backup, root);
+	}
+	if (!parsed) {
 		return;
 	}
-	Error read_error = OK;
-	const String text = FileAccess::get_file_as_string(TASK_STORE_PATH, &read_error);
-	if (read_error != OK) {
-		ERR_PRINT(vformat("agent task store is unreadable (%d): %s", int(read_error), TASK_STORE_PATH));
-		return;
-	}
-	if (text.strip_edges().is_empty()) {
-		return;
-	}
-	JSON json;
-	if (json.parse(text) != OK || json.get_data().get_type() != Variant::DICTIONARY) {
-		return;
-	}
-	const Dictionary root = json.get_data();
 	const Variant raw_tasks = root.get("tasks", Variant());
 	if (raw_tasks.get_type() == Variant::DICTIONARY) {
 		const Dictionary stored = raw_tasks;
@@ -323,11 +370,34 @@ void TaskStore::_save() const {
 	root["version"] = 1;
 	root["counter"] = int64_t(counter);
 	root["tasks"] = stored;
-	Ref<FileAccess> file = FileAccess::open(TASK_STORE_PATH, FileAccess::WRITE);
+	const String path = TASK_STORE_PATH;
+	const String tmp = path + ".tmp";
+	const String backup = path + ".bak";
+	Ref<FileAccess> file = FileAccess::open(tmp, FileAccess::WRITE);
+	bool written = false;
 	if (file.is_valid()) {
 		file->store_string(JSON::stringify(root, "\t"));
 		file->flush();
 		file->close();
+		written = true;
+	}
+	if (written) {
+		if (FileAccess::exists(backup)) {
+			DirAccess::remove_absolute(backup);
+		}
+		if (FileAccess::exists(path) && DirAccess::rename_absolute(path, backup) != OK) {
+			DirAccess::remove_absolute(tmp);
+			written = false;
+		}
+		if (written && DirAccess::rename_absolute(tmp, path) != OK) {
+			if (!FileAccess::exists(path) && FileAccess::exists(backup)) {
+				DirAccess::rename_absolute(backup, path);
+			}
+			DirAccess::remove_absolute(tmp);
+			written = false;
+		}
+	} else {
+		DirAccess::remove_absolute(tmp);
 	}
 	DirAccess::remove_absolute(lock_dir);
 }
@@ -954,7 +1024,9 @@ void TaskStore::record_tool_result(const String &p_session_id, const String &p_t
 		}
 	}
 	task["steps"] = steps;
-	task["state"] = hard_failed ? "failed" : any_failed ? "repairing" : all_done ? "verifying" : "executing";
+	task["state"] = hard_failed ? "failed" : any_failed ? "repairing"
+			: all_done									? "verifying"
+														: "executing";
 	task["updated_at"] = _now_ms();
 	Dictionary last;
 	last["tool"] = p_tool;

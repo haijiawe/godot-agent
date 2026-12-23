@@ -3127,7 +3127,7 @@ render_mode use_debanding;
 uniform vec3 top_color : source_color;
 uniform vec3 bottom_color : source_color;
 uniform vec3 accent_color : source_color;
-uniform int style; // 0 starry, 1 ocean, 2 sakura
+uniform int style; // 0 starry, 1 ocean
 
 float hash21(vec2 p) {
 	p = fract(p * vec2(123.34, 456.21));
@@ -3172,33 +3172,6 @@ void sky() {
 		float bubble_d = length(bubble_f - bubble_off * 0.6);
 		float bubble = 1.0 - smoothstep(0.006, 0.012, abs(bubble_d - 0.05));
 		col += accent_color * bubble * step(0.86, bubble_rnd) * 0.32 * smoothstep(0.0, 0.2, h);
-	} else if (style == 2) {
-		vec2 sph = vec2(atan(EYEDIR.z, EYEDIR.x), asin(clamp(EYEDIR.y, -1.0, 1.0)));
-		float sky_mask = smoothstep(-0.08, 0.15, EYEDIR.y);
-		col += accent_color * (1.0 - h) * 0.035 * sky_mask;
-
-		vec2 grid = sph * vec2(50.0, 34.0);
-		vec2 cell = floor(grid);
-		vec2 f = fract(grid) - 0.5;
-		float rnd = hash21(cell + 5.0);
-		vec2 off = vec2(hash21(cell + 7.0), hash21(cell + 23.0)) - 0.5;
-		float d = length(f - off * 0.6);
-		col += vec3(1.0, 0.78, 0.86) * (1.0 - smoothstep(0.01, 0.06, d)) * step(0.88, rnd) * 0.55 * sky_mask;
-
-		vec2 petal_grid = sph * vec2(70.0, 48.0);
-		petal_grid.y += TIME * 0.04;
-		vec2 petal_cell = floor(petal_grid);
-		vec2 petal_f = fract(petal_grid) - 0.5;
-		float petal_rnd = hash21(petal_cell + 31.0);
-		vec2 petal_off = vec2(hash21(petal_cell + 43.0), hash21(petal_cell + 59.0)) - 0.5;
-		float petal_angle = hash21(petal_cell + 71.0) * 6.283;
-		mat2 petal_rot = mat2(vec2(cos(petal_angle), -sin(petal_angle)), vec2(sin(petal_angle), cos(petal_angle)));
-		vec2 petal_q = petal_rot * (petal_f - petal_off * 0.7);
-		float petal = 1.0 - smoothstep(0.01, 0.055, length(petal_q * vec2(1.0, 2.4)));
-		// The equirectangular grid stretches into giant blobs near the poles.
-		// Fade petals out there so the sky keeps small, readable flakes.
-		petal *= 1.0 - smoothstep(0.55, 0.9, abs(EYEDIR.y));
-		col += vec3(1.0, 0.64, 0.76) * petal * step(0.78, petal_rnd) * 0.50 * sky_mask;
 	}
 
 	COLOR = col;
@@ -3217,7 +3190,7 @@ void sky() {
 	atmosphere_sky_material->set_shader_parameter("top_color", palette.top);
 	atmosphere_sky_material->set_shader_parameter("bottom_color", palette.bottom);
 	atmosphere_sky_material->set_shader_parameter("accent_color", palette.accent);
-	atmosphere_sky_material->set_shader_parameter("style", style == "ocean" ? 1 : (style == "sakura" ? 2 : 0));
+	atmosphere_sky_material->set_shader_parameter("style", style == "ocean" ? 1 : 0);
 }
 
 void Node3DEditor::_preview_settings_changed() {

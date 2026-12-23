@@ -1,7 +1,38 @@
+/**************************************************************************/
+/*  net_fetch.cpp                                                         */
+/**************************************************************************/
+/*                         This file is part of:                          */
+/*                             GODOT ENGINE                               */
+/*                        https://godotengine.org                         */
+/**************************************************************************/
+/* Copyright (c) 2014-present Godot Engine contributors (see AUTHORS.md). */
+/* Copyright (c) 2007-2014 Juan Linietsky, Ariel Manzur.                  */
+/*                                                                        */
+/* Permission is hereby granted, free of charge, to any person obtaining  */
+/* a copy of this software and associated documentation files (the        */
+/* "Software"), to deal in the Software without restriction, including    */
+/* without limitation the rights to use, copy, modify, merge, publish,    */
+/* distribute, sublicense, and/or sell copies of the Software, and to     */
+/* permit persons to whom the Software is furnished to do so, subject to  */
+/* the following conditions:                                              */
+/*                                                                        */
+/* The above copyright notice and this permission notice shall be         */
+/* included in all copies or substantial portions of the Software.        */
+/*                                                                        */
+/* THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND,        */
+/* EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF     */
+/* MERCHANTABILITY, FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. */
+/* IN NO EVENT SHALL THE AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY   */
+/* CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER IN AN ACTION OF CONTRACT,   */
+/* TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION WITH THE      */
+/* SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.                 */
+/**************************************************************************/
+
 #include "net/net_fetch.h"
 
 #include "core/io/http_client.h"
 #include "core/os/os.h"
+#include "core/poll_wait.h"
 #include "core/tool.h"
 #include "core/variant/dictionary.h"
 #include "core/variant/variant.h"
@@ -30,9 +61,27 @@ bool _parse_url(const String &p_url, UrlParts &r_parts) {
 		return false;
 	}
 	const String rest = p_url.substr(scheme_end + 3);
-	const int path_start = rest.find("/");
-	const String host_port = path_start >= 0 ? rest.substr(0, path_start) : rest;
-	r_parts.path = path_start >= 0 ? rest.substr(path_start) : String("/");
+	int delim = rest.find("/");
+	const int query_start = rest.find("?");
+	const int fragment_start = rest.find("#");
+	if (query_start >= 0 && (delim < 0 || query_start < delim)) {
+		delim = query_start;
+	}
+	if (fragment_start >= 0 && (delim < 0 || fragment_start < delim)) {
+		delim = fragment_start;
+	}
+	const String host_port = delim >= 0 ? rest.substr(0, delim) : rest;
+	r_parts.path = delim >= 0 ? rest.substr(delim) : String("/");
+	if (r_parts.path.begins_with("?") || r_parts.path.begins_with("#")) {
+		r_parts.path = "/" + r_parts.path;
+	}
+	const int fragment = r_parts.path.find("#");
+	if (fragment >= 0) {
+		r_parts.path = r_parts.path.substr(0, fragment);
+	}
+	if (r_parts.path.is_empty()) {
+		r_parts.path = "/";
+	}
 	if (host_port.is_empty()) {
 		return false;
 	}
@@ -81,6 +130,7 @@ Dictionary _http_get(const String &p_url, int p_timeout_ms, int64_t p_max_bytes)
 		return out;
 	}
 	const uint64_t deadline = OS::get_singleton()->get_ticks_msec() + uint64_t(MAX(1000, p_timeout_ms));
+	PollBackoff wait(8);
 	while (client->get_status() == HTTPClient::STATUS_CONNECTING || client->get_status() == HTTPClient::STATUS_RESOLVING) {
 		client->poll();
 		if (OS::get_singleton()->get_ticks_msec() > deadline) {
@@ -88,7 +138,7 @@ Dictionary _http_get(const String &p_url, int p_timeout_ms, int64_t p_max_bytes)
 			out["error"] = "connect timed out";
 			return out;
 		}
-		OS::get_singleton()->delay_usec(1000);
+		wait.wait();
 	}
 	if (client->get_status() != HTTPClient::STATUS_CONNECTED) {
 		client->close();
@@ -115,7 +165,7 @@ Dictionary _http_get(const String &p_url, int p_timeout_ms, int64_t p_max_bytes)
 			out["error"] = "request timed out";
 			return out;
 		}
-		OS::get_singleton()->delay_usec(1000);
+		wait.wait();
 	}
 	if (client->get_status() != HTTPClient::STATUS_BODY) {
 		client->close();
@@ -139,9 +189,10 @@ Dictionary _http_get(const String &p_url, int p_timeout_ms, int64_t p_max_bytes)
 			if (OS::get_singleton()->get_ticks_msec() > deadline) {
 				break;
 			}
-			OS::get_singleton()->delay_usec(1000);
+			wait.wait();
 			continue;
 		}
+		wait.reset();
 		body.append_array(chunk);
 		if (body.size() >= p_max_bytes) {
 			break;
@@ -181,12 +232,26 @@ String _resolve_location(const String &p_current, const String &p_location) {
 	if (!_parse_url(p_current, parts)) {
 		return String();
 	}
+	if (p_location.begins_with("//")) {
+		return parts.scheme + ":" + p_location;
+	}
 	const String base = parts.scheme + "://" + parts.host + (parts.port == (parts.scheme == "https" ? 443 : 80) ? String() : ":" + itos(parts.port));
 	if (p_location.begins_with("/")) {
 		return base + p_location;
 	}
-	const int slash = p_current.rfind("/");
-	return (slash > 0 ? p_current.substr(0, slash + 1) : base + "/") + p_location;
+	// Resolve against the current path without its query/fragment; a query-only
+	// Location keeps the path instead of replacing it with the directory.
+	String current_path = parts.path;
+	const int query = current_path.find("?");
+	if (query >= 0) {
+		current_path = current_path.substr(0, query);
+	}
+	if (p_location.begins_with("?")) {
+		return base + current_path + p_location;
+	}
+	const int slash = current_path.rfind("/");
+	const String directory = slash >= 0 ? current_path.substr(0, slash + 1) : String("/");
+	return base + directory + p_location;
 }
 
 bool _is_block_tag(const String &p_tag) {

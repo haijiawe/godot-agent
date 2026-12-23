@@ -1,3 +1,33 @@
+/**************************************************************************/
+/*  chat_store.h                                                          */
+/**************************************************************************/
+/*                         This file is part of:                          */
+/*                             GODOT ENGINE                               */
+/*                        https://godotengine.org                         */
+/**************************************************************************/
+/* Copyright (c) 2014-present Godot Engine contributors (see AUTHORS.md). */
+/* Copyright (c) 2007-2014 Juan Linietsky, Ariel Manzur.                  */
+/*                                                                        */
+/* Permission is hereby granted, free of charge, to any person obtaining  */
+/* a copy of this software and associated documentation files (the        */
+/* "Software"), to deal in the Software without restriction, including    */
+/* without limitation the rights to use, copy, modify, merge, publish,    */
+/* distribute, sublicense, and/or sell copies of the Software, and to     */
+/* permit persons to whom the Software is furnished to do so, subject to  */
+/* the following conditions:                                              */
+/*                                                                        */
+/* The above copyright notice and this permission notice shall be         */
+/* included in all copies or substantial portions of the Software.        */
+/*                                                                        */
+/* THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND,        */
+/* EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF     */
+/* MERCHANTABILITY, FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. */
+/* IN NO EVENT SHALL THE AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY   */
+/* CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER IN AN ACTION OF CONTRACT,   */
+/* TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION WITH THE      */
+/* SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.                 */
+/**************************************************************************/
+
 #pragma once
 
 // Durable, project-scoped chat history for the native Workbench.
@@ -51,6 +81,18 @@ class ChatStore {
 	String project_identity;
 	uint64_t counter = 0;
 	Dictionary project_prefs;
+	// Saves are coalesced: one turn appends several messages in a row and each
+	// append used to rewrite the whole database (up to kMaxChats full
+	// transcripts) through a temp file and a backup rename. Mutations call
+	// save(), which marks the store dirty and writes at most once per
+	// kSaveIntervalMs; flush() writes now, and tick() (called by the host every
+	// frame) performs the deferred write.
+	mutable bool dirty = false;
+	mutable uint64_t last_save_ms = 0;
+	// E1: 250 ms coalescing window (plan F-A4). One assistant step appends
+	// several messages within a frame; without this each append rewrote and
+	// backed up the whole database.
+	static constexpr uint64_t kSaveIntervalMs = 250;
 
 	bool _load_from(const String &p_path);
 	void _ensure_active();
@@ -129,8 +171,18 @@ public:
 	void set_project_preferences(const Dictionary &p_preferences);
 	void clear_active_messages();
 	void clear_messages(const String &p_id);
+	// Marks the store dirty and writes immediately only when the last write is
+	// at least kSaveIntervalMs old; otherwise the next tick() writes it.
 	void save() const;
+	// Writes the store now, regardless of the coalescing window.
+	void flush() const;
+	// Per-frame hook: performs the deferred write once the window passed.
+	void tick() const;
 	String storage_path() const { return path; }
+	// E1: process-wide counters behind _write_json_atomic. The coalescing probe
+	// reads them to prove how many full-store writes a burst actually costs.
+	static Dictionary write_stats();
+	static void reset_write_stats();
 };
 
 } // namespace agent

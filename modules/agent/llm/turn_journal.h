@@ -1,3 +1,33 @@
+/**************************************************************************/
+/*  turn_journal.h                                                        */
+/**************************************************************************/
+/*                         This file is part of:                          */
+/*                             GODOT ENGINE                               */
+/*                        https://godotengine.org                         */
+/**************************************************************************/
+/* Copyright (c) 2014-present Godot Engine contributors (see AUTHORS.md). */
+/* Copyright (c) 2007-2014 Juan Linietsky, Ariel Manzur.                  */
+/*                                                                        */
+/* Permission is hereby granted, free of charge, to any person obtaining  */
+/* a copy of this software and associated documentation files (the        */
+/* "Software"), to deal in the Software without restriction, including    */
+/* without limitation the rights to use, copy, modify, merge, publish,    */
+/* distribute, sublicense, and/or sell copies of the Software, and to     */
+/* permit persons to whom the Software is furnished to do so, subject to  */
+/* the following conditions:                                              */
+/*                                                                        */
+/* The above copyright notice and this permission notice shall be         */
+/* included in all copies or substantial portions of the Software.        */
+/*                                                                        */
+/* THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND,        */
+/* EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF     */
+/* MERCHANTABILITY, FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. */
+/* IN NO EVENT SHALL THE AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY   */
+/* CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER IN AN ACTION OF CONTRACT,   */
+/* TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION WITH THE      */
+/* SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.                 */
+/**************************************************************************/
+
 #pragma once
 
 #include "core/io/file_access.h"
@@ -6,6 +36,7 @@
 #include "core/variant/array.h"
 #include "core/variant/dictionary.h"
 #include "core/variant/variant.h"
+
 #include <functional>
 
 namespace agent {
@@ -42,10 +73,17 @@ public:
 	// replaces range wins in projection, so a model-generated summary can
 	// replace the deterministic digest without rewriting history.
 	bool replace_compaction(const String &p_summary);
-	// 1 = fsync every append; 0 = OS flush only. Values >1 batch appends.
+	// 0 (default) = flush every append, fsync at most once per fsync_interval_ms;
+	// 1 = fsync every append; >1 = fsync every N appends.
 	void set_fsync_every(int p_every) { fsync_every = p_every < 0 ? 0 : p_every; }
+	void set_fsync_interval_ms(int p_interval) { fsync_interval_ms = p_interval < 0 ? 0 : p_interval; }
 	int64_t compacted_through() const { return compacted_through_seq; }
 	String compaction_summary() const { return compacted_summary_text; }
+	// A5: monotonic counter bumped on every mutation that can change a
+	// projection (append, load, clear, compaction). `project_messages()` and
+	// `project_state()` memoize their result against it, so repeated reads
+	// between journal writes are O(1) instead of re-walking every record.
+	uint64_t revision() const { return state_revision; }
 	bool has_lock() const { return lock_held; }
 	Dictionary integrity() const;
 	bool has_user_message() const;
@@ -77,6 +115,7 @@ private:
 	void _close_sync_handle();
 	bool _sync_file();
 	void _update_compaction_state();
+	Array _project_messages_uncached() const;
 	static bool _known_event_type(const String &p_type);
 	Dictionary _payload_of(const Dictionary &p_record) const;
 	Dictionary _display_record(const Dictionary &p_record) const;
@@ -99,7 +138,12 @@ private:
 	int unknown_types = 0;
 	int lock_failures = 0;
 	int sync_failures = 0;
-	int fsync_every = 1;
+	// 0 = flush every append (to the OS) and fsync at most once per
+	// fsync_interval_ms; >0 = fsync every N appends. A turn appends a dozen
+	// events per tool step, so fsync-per-event stalled the main thread.
+	int fsync_every = 0;
+	int fsync_interval_ms = 500;
+	int64_t last_sync_ms = 0;
 	int append_since_sync = 0;
 	bool lock_held = false;
 	bool lock_conflict = false;
@@ -109,6 +153,12 @@ private:
 	int sync_fd = -1;
 	int64_t compacted_through_seq = 0;
 	String compacted_summary_text;
+	mutable uint64_t state_revision = 1;
+	mutable uint64_t messages_cache_revision = 0;
+	mutable Array messages_cache;
+	mutable uint64_t state_cache_revision = 0;
+	mutable Dictionary state_cache;
+	void _touch() { state_revision++; }
 	static const int MAX_RECORDS = 4000;
 	static const int ROTATE_BYTES = 8 * 1024 * 1024;
 };

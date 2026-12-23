@@ -1,3 +1,33 @@
+/**************************************************************************/
+/*  context_builder.cpp                                                   */
+/**************************************************************************/
+/*                         This file is part of:                          */
+/*                             GODOT ENGINE                               */
+/*                        https://godotengine.org                         */
+/**************************************************************************/
+/* Copyright (c) 2014-present Godot Engine contributors (see AUTHORS.md). */
+/* Copyright (c) 2007-2014 Juan Linietsky, Ariel Manzur.                  */
+/*                                                                        */
+/* Permission is hereby granted, free of charge, to any person obtaining  */
+/* a copy of this software and associated documentation files (the        */
+/* "Software"), to deal in the Software without restriction, including    */
+/* without limitation the rights to use, copy, modify, merge, publish,    */
+/* distribute, sublicense, and/or sell copies of the Software, and to     */
+/* permit persons to whom the Software is furnished to do so, subject to  */
+/* the following conditions:                                              */
+/*                                                                        */
+/* The above copyright notice and this permission notice shall be         */
+/* included in all copies or substantial portions of the Software.        */
+/*                                                                        */
+/* THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND,        */
+/* EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF     */
+/* MERCHANTABILITY, FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. */
+/* IN NO EVENT SHALL THE AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY   */
+/* CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER IN AN ACTION OF CONTRACT,   */
+/* TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION WITH THE      */
+/* SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.                 */
+/**************************************************************************/
+
 #include "llm/context_builder.h"
 
 #include "core/agent_prompt.h"
@@ -6,9 +36,22 @@
 #include "core/string/ustring.h"
 #include "core/templates/vector.h"
 
+#include <atomic>
+#include <cmath>
+
 namespace agent {
 
 namespace {
+
+// A7: learned ASCII chars-per-token. One writer (the LLM poll path) and many
+// readers (context builds), so a plain atomic load/store is enough; a lost
+// update only delays convergence by one report.
+std::atomic<double> g_ascii_chars_per_token{ 3.0 };
+const double CHARS_PER_TOKEN_MIN = 1.5;
+const double CHARS_PER_TOKEN_MAX = 8.0;
+// Requests below this size are dominated by protocol overhead and mock
+// providers; folding them in would bias the calibration without any signal.
+const int CALIBRATION_MIN_ACTUAL_TOKENS = 200;
 
 String _shorten(const String &p_text, int p_limit) {
 	if (p_text.length() <= p_limit) {
@@ -289,8 +332,88 @@ int ContextBuilder::estimate_tokens(const String &p_text) {
 	}
 	// Kernel budget.rs: ASCII is charged three bytes per token (round up),
 	// CJK is one token per character. Deliberately high, because a low
-	// estimate is what makes a request overflow a provider window.
-	return (ascii + 2) / 3 + non_ascii;
+	// estimate is what makes a request overflow a provider window. A7 lets
+	// provider usage reports move the ASCII rate; 3.0 is the raw heuristic.
+	const double cpt = calibrated_chars_per_token();
+	if (cpt == 3.0) {
+		return (ascii + 2) / 3 + non_ascii;
+	}
+	const int ascii_tokens = int(std::ceil(double(ascii) / cpt));
+	return ascii_tokens + non_ascii;
+}
+
+double ContextBuilder::calibrated_chars_per_token() {
+	return g_ascii_chars_per_token.load(std::memory_order_relaxed);
+}
+
+void ContextBuilder::reset_token_calibration() {
+	g_ascii_chars_per_token.store(3.0, std::memory_order_relaxed);
+}
+
+ContextBuilder::TokenCounts ContextBuilder::count_request(const Array &p_messages, const Array &p_tools) {
+	TokenCounts counts;
+	auto count_text = [&counts](const String &p_text) {
+		for (int i = 0; i < p_text.length(); i++) {
+			if (p_text.unicode_at(i) < 128) {
+				counts.ascii_chars++;
+			} else {
+				counts.non_ascii_chars++;
+			}
+		}
+	};
+	for (int i = 0; i < p_messages.size(); i++) {
+		if (p_messages[i].get_type() != Variant::DICTIONARY) {
+			continue;
+		}
+		const Dictionary message = p_messages[i];
+		count_text(JSON::stringify(message));
+		counts.overhead_tokens += 4;
+		const Variant images = message.get("images", Variant());
+		if (images.get_type() == Variant::ARRAY) {
+			counts.overhead_tokens += Array(images).size() * IMAGE_TOKENS;
+		}
+		const Variant content = message.get("content", Variant());
+		if (content.get_type() == Variant::ARRAY) {
+			const Array parts = content;
+			for (int j = 0; j < parts.size(); j++) {
+				if (parts[j].get_type() != Variant::DICTIONARY) {
+					continue;
+				}
+				const String type = String(Dictionary(parts[j]).get("type", ""));
+				if (type == "image_url" || type == "input_image" || type == "image") {
+					counts.overhead_tokens += IMAGE_TOKENS;
+				}
+			}
+		}
+	}
+	for (int i = 0; i < p_tools.size(); i++) {
+		if (p_tools[i].get_type() != Variant::DICTIONARY) {
+			continue;
+		}
+		count_text(JSON::stringify(p_tools[i]));
+		counts.overhead_tokens += 8;
+	}
+	return counts;
+}
+
+void ContextBuilder::observe_prompt_usage(const TokenCounts &p_counts, int p_actual_tokens) {
+	if (p_counts.ascii_chars <= 0 || p_actual_tokens < CALIBRATION_MIN_ACTUAL_TOKENS) {
+		return;
+	}
+	// What the provider charged for the ASCII part after removing the fixed
+	// per-message/per-tool overhead and the CJK characters (still 1 token each).
+	const int ascii_tokens = p_actual_tokens - p_counts.overhead_tokens - p_counts.non_ascii_chars;
+	if (ascii_tokens <= 0) {
+		return;
+	}
+	const double observed = double(p_counts.ascii_chars) / double(ascii_tokens);
+	const double current = g_ascii_chars_per_token.load(std::memory_order_relaxed);
+	// Move halfway in log space toward this request's ratio: five or six reports
+	// land within a few percent, while one odd request cannot swing the budget.
+	const double next = CLAMP(current * std::pow(observed / current, 0.5), CHARS_PER_TOKEN_MIN, CHARS_PER_TOKEN_MAX);
+	if (std::isfinite(next)) {
+		g_ascii_chars_per_token.store(next, std::memory_order_relaxed);
+	}
 }
 
 int ContextBuilder::estimate_message_tokens(const Dictionary &p_message) {
@@ -466,11 +589,11 @@ ContextBuilder::Result ContextBuilder::build(const Array &p_history, const Strin
 	// Older units become a deterministic digest. The first user request is
 	// pinned verbatim (bounded) because losing the original objective is the
 	// most expensive compaction failure in a long game-building session.
+	// The digest itself is built after the shedding loop below so that turns the
+	// loop drops are named in the digest instead of vanishing silently.
 	int dropped_messages = 0;
 	int dropped_tokens = 0;
-	Vector<Array> older_units;
 	for (int i = 0; i < selected_from; i++) {
-		older_units.push_back(units[i]);
 		for (int m = 0; m < units[i].size(); m++) {
 			if (units[i][m].get_type() == Variant::DICTIONARY) {
 				dropped_messages++;
@@ -501,18 +624,6 @@ ContextBuilder::Result ContextBuilder::build(const Array &p_history, const Strin
 		}
 	}
 
-	String digest_text = _build_digest(older_units, has_pinned ? 1 : 0, 1800);
-	bool forced_compact = dropped_messages == 0 && OS::get_singleton() != nullptr &&
-			OS::get_singleton()->has_environment("G324_FORCE_COMPACT");
-	if (forced_compact) {
-		dropped_messages = 2;
-		dropped_tokens = 512;
-		digest_text = "Earlier turns were omitted for the forced compaction probe.";
-	}
-	if (digest_text.is_empty() && dropped_messages > 0) {
-		digest_text = "Earlier turns contained only tool chatter; re-query the editor if you need their details.";
-	}
-
 	int pruned_tools = 0;
 	Vector<Array> selected_pruned;
 	for (int i = 0; i < selected.size(); i++) {
@@ -527,17 +638,23 @@ ContextBuilder::Result ContextBuilder::build(const Array &p_history, const Strin
 
 	// If pruning was not enough, shed the oldest selected turn before cutting
 	// the newest one. This keeps the current request intact.
+	// selected_pruned is newest-first and contains the contiguous suffix
+	// units[selected_from .. units.size()-1], so every shed removes the next
+	// older unit starting at units[selected_from].
+	int shed_units = 0;
 	while (used_tokens > history_budget && selected_pruned.size() > 1) {
 		const Array &oldest = selected_pruned[selected_pruned.size() - 1];
+		const int oldest_tokens = _unit_tokens(oldest);
 		for (int m = 0; m < oldest.size(); m++) {
 			if (oldest[m].get_type() == Variant::DICTIONARY) {
 				dropped_messages++;
-				dropped_tokens += estimate_message_tokens(oldest[m]);
 			}
 		}
-		used_tokens -= _unit_tokens(oldest);
+		dropped_tokens += oldest_tokens;
+		used_tokens -= oldest_tokens;
 		used_messages -= _array_message_count(oldest);
 		selected_pruned.remove_at(selected_pruned.size() - 1);
+		shed_units++;
 	}
 	if (used_tokens > history_budget && !selected_pruned.is_empty()) {
 		Array shortened = _truncate_unit(selected_pruned[0], MAX(240, (history_budget - system_tokens - pinned_tokens) / MAX(1, _array_message_count(selected_pruned[0]))));
@@ -545,6 +662,25 @@ ContextBuilder::Result ContextBuilder::build(const Array &p_history, const Strin
 		selected_pruned.write[0] = shortened;
 		used_tokens += _unit_tokens(shortened);
 		newest_truncated = true;
+	}
+
+	// Every unit the request will not carry verbatim is either older than the
+	// selection or was just shed by the budget loop. Both belong in the digest.
+	Vector<Array> excluded_units;
+	const int excluded_end = MIN(units.size(), selected_from + shed_units);
+	for (int i = 0; i < excluded_end; i++) {
+		excluded_units.push_back(units[i]);
+	}
+	String digest_text = _build_digest(excluded_units, has_pinned ? 1 : 0, 1800);
+	const bool forced_compact = dropped_messages == 0 && OS::get_singleton() != nullptr &&
+			OS::get_singleton()->has_environment("G324_FORCE_COMPACT");
+	if (forced_compact) {
+		dropped_messages = 2;
+		dropped_tokens = 512;
+		digest_text = "Earlier turns were omitted for the forced compaction probe.";
+	}
+	if (digest_text.is_empty() && dropped_messages > 0) {
+		digest_text = "Earlier turns contained only tool chatter; re-query the editor if you need their details.";
 	}
 
 	if (has_pinned) {

@@ -1,3 +1,33 @@
+/**************************************************************************/
+/*  execution_presentation.cpp                                            */
+/**************************************************************************/
+/*                         This file is part of:                          */
+/*                             GODOT ENGINE                               */
+/*                        https://godotengine.org                         */
+/**************************************************************************/
+/* Copyright (c) 2014-present Godot Engine contributors (see AUTHORS.md). */
+/* Copyright (c) 2007-2014 Juan Linietsky, Ariel Manzur.                  */
+/*                                                                        */
+/* Permission is hereby granted, free of charge, to any person obtaining  */
+/* a copy of this software and associated documentation files (the        */
+/* "Software"), to deal in the Software without restriction, including    */
+/* without limitation the rights to use, copy, modify, merge, publish,    */
+/* distribute, sublicense, and/or sell copies of the Software, and to     */
+/* permit persons to whom the Software is furnished to do so, subject to  */
+/* the following conditions:                                              */
+/*                                                                        */
+/* The above copyright notice and this permission notice shall be         */
+/* included in all copies or substantial portions of the Software.        */
+/*                                                                        */
+/* THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND,        */
+/* EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF     */
+/* MERCHANTABILITY, FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. */
+/* IN NO EVENT SHALL THE AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY   */
+/* CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER IN AN ACTION OF CONTRACT,   */
+/* TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION WITH THE      */
+/* SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.                 */
+/**************************************************************************/
+
 #include "visual/execution_presentation.h"
 
 #include "core/string/ustring.h"
@@ -130,19 +160,19 @@ Array _effects_for_args(const Dictionary &p_args) {
 	if (added > 0) {
 		Dictionary effect;
 		effect["kind"] = "added";
-		effect["label"] = vformat(TTR("+%d added"), added);
+		effect["label"] = TTR("+{added} added").format(Dictionary({ { "added", added } }));
 		effects.push_back(effect);
 	}
 	if (modified > 0) {
 		Dictionary effect;
 		effect["kind"] = "modified";
-		effect["label"] = vformat(TTR("~%d modified"), modified);
+		effect["label"] = TTR("~{modified} modified").format(Dictionary({ { "modified", modified } }));
 		effects.push_back(effect);
 	}
 	if (removed > 0) {
 		Dictionary effect;
 		effect["kind"] = "removed";
-		effect["label"] = vformat(TTR("-%d removed"), removed);
+		effect["label"] = TTR("-{removed} removed").format(Dictionary({ { "removed", removed } }));
 		effects.push_back(effect);
 	}
 	return effects;
@@ -715,7 +745,7 @@ Dictionary ExecutionPresentation::build(const Dictionary &p_state, const Diction
 	if (undo_seq > 0) {
 		Dictionary item;
 		item["kind"] = "undo";
-		item["label"] = vformat(TTR("Undo #%d"), int(undo_seq));
+		item["label"] = TTR("Undo #{v}").format(Dictionary({ { "v", int(undo_seq) } }));
 		item["undo_seq"] = undo_seq;
 		evidence.push_back(item);
 	}
@@ -730,8 +760,7 @@ Dictionary ExecutionPresentation::build(const Dictionary &p_state, const Diction
 
 	out["approval_target"] = _target_for_args(_dict(pending.get("args", Variant())));
 	out["approval_summary"] = pending.is_empty() ? String()
-			: vformat(TTR("Will write %s"),
-					String(out["approval_target"]).is_empty() ? String(pending.get("tool", "")) : String(out["approval_target"]));
+												 : TTR("Will write {v}").format(Dictionary({ { "v", String(out["approval_target"]).is_empty() ? String(pending.get("tool", "")) : String(out["approval_target"]) } }));
 	Dictionary actions;
 	actions["compare"] = bool(out["compare_available"]);
 	actions["undo"] = undo_seq > 0;

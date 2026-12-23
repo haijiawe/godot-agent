@@ -1,3 +1,33 @@
+/**************************************************************************/
+/*  llm_stream.cpp                                                        */
+/**************************************************************************/
+/*                         This file is part of:                          */
+/*                             GODOT ENGINE                               */
+/*                        https://godotengine.org                         */
+/**************************************************************************/
+/* Copyright (c) 2014-present Godot Engine contributors (see AUTHORS.md). */
+/* Copyright (c) 2007-2014 Juan Linietsky, Ariel Manzur.                  */
+/*                                                                        */
+/* Permission is hereby granted, free of charge, to any person obtaining  */
+/* a copy of this software and associated documentation files (the        */
+/* "Software"), to deal in the Software without restriction, including    */
+/* without limitation the rights to use, copy, modify, merge, publish,    */
+/* distribute, sublicense, and/or sell copies of the Software, and to     */
+/* permit persons to whom the Software is furnished to do so, subject to  */
+/* the following conditions:                                              */
+/*                                                                        */
+/* The above copyright notice and this permission notice shall be         */
+/* included in all copies or substantial portions of the Software.        */
+/*                                                                        */
+/* THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND,        */
+/* EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF     */
+/* MERCHANTABILITY, FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. */
+/* IN NO EVENT SHALL THE AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY   */
+/* CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER IN AN ACTION OF CONTRACT,   */
+/* TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION WITH THE      */
+/* SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.                 */
+/**************************************************************************/
+
 // HTTPS + SSE 的实现。线程模型与设计理由见 llm_stream.h 开头。
 
 #include "llm_stream.h"
@@ -9,6 +39,7 @@
 #include "core/string/translation_server.h"
 
 #include <chrono>
+#include <cstring>
 #include <thread>
 
 namespace agent {
@@ -76,9 +107,10 @@ Error LlmStream::begin(const String &p_url, const PackedStringArray &p_headers, 
 	error = String();
 	deltas.clear();
 	line_buffer.clear();
+	body_seen = false;
 	http_status = 0;
 	error_body_mode = false;
-	error_body_text = String();
+	error_body_bytes.clear();
 	timeout_sec = p_timeout_sec;
 	deadline_usec = (p_timeout_sec > 0) ? (OS::get_singleton()->get_ticks_usec() + uint64_t(p_timeout_sec * 1000000.0)) : 0;
 	// A half-open route (a provider that moved to a new port, or a firewall that
@@ -94,6 +126,7 @@ Error LlmStream::begin(const String &p_url, const PackedStringArray &p_headers, 
 		phase = PHASE_CONNECTING;
 	}
 	cancel_requested.store(false);
+	progress_seq.store(0, std::memory_order_relaxed);
 	const Thread::ID id = thread.start(_thread_entry, this);
 	if (id == Thread::UNASSIGNED_ID) {
 		std::lock_guard<std::recursive_mutex> lock(state_mutex);
@@ -117,6 +150,7 @@ void LlmStream::cancel() {
 		phase = PHASE_IDLE;
 		line_buffer.clear();
 		deltas.clear();
+		body_seen = false;
 		body = String();
 		request_headers.clear();
 	}
@@ -138,19 +172,34 @@ void LlmStream::_run() {
 		} else {
 			connect_error = client->connect_to_host(connect_host, connect_port, connect_options);
 			if (connect_error != OK) {
-				_fail(vformat(TTR("Failed to connect to %s:%d (error %d)"), connect_host, connect_port, int(connect_error)));
+				_fail(TTR("Failed to connect to {connect_host}:{connect_port} (error {v2})").format(Dictionary({ { "connect_host", connect_host }, { "connect_port", connect_port }, { "v2", int(connect_error) } })));
 			}
 		}
 	}
 	if (connect_error != OK) {
 		return;
 	}
+	// A6: adaptive poll backoff. 1 ms while data is moving keeps token latency
+	// unchanged; while the stream is quiet (waiting for TCP/TLS, the first token,
+	// or a slow gap between deltas) the sleep doubles up to 16 ms. Any progress
+	// resets it to 1 ms immediately (see progress_seq).
+	static constexpr int kMinPollSleepMs = 1;
+	static constexpr int kMaxPollSleepMs = 16;
+	uint64_t last_progress = progress_seq.load(std::memory_order_relaxed);
+	int sleep_ms = kMinPollSleepMs;
 	while (!cancel_requested.load(std::memory_order_relaxed)) {
 		if (!is_active()) {
 			break;
 		}
 		_poll_once();
-		std::this_thread::sleep_for(std::chrono::milliseconds(1));
+		const uint64_t progress = progress_seq.load(std::memory_order_relaxed);
+		if (progress != last_progress) {
+			last_progress = progress;
+			sleep_ms = kMinPollSleepMs;
+		} else {
+			sleep_ms = MIN(sleep_ms * 2, kMaxPollSleepMs);
+		}
+		std::this_thread::sleep_for(std::chrono::milliseconds(sleep_ms));
 	}
 }
 
@@ -230,12 +279,14 @@ void LlmStream::_poll_once() {
 		switch (phase) {
 			case PHASE_CONNECTING: {
 				if (status == HTTPClient::STATUS_CONNECTED) {
-					const Error err = client->request(HTTPClient::METHOD_POST, request_path, request_headers, (const uint8_t *)body.utf8().get_data(), int(body.utf8().length()));
+					const CharString body_utf8 = body.utf8();
+					const Error err = client->request(HTTPClient::METHOD_POST, request_path, request_headers, (const uint8_t *)body_utf8.get_data(), body_utf8.length());
 					if (err != OK) {
 						_fail(TTR("Failed to send request (error ") + itos(err) + TTR(")"));
 						return;
 					}
 					phase = PHASE_REQUESTING;
+					progress_seq.fetch_add(1, std::memory_order_relaxed);
 					continue;
 				}
 				if (status == HTTPClient::STATUS_CANT_RESOLVE) {
@@ -263,6 +314,7 @@ void LlmStream::_poll_once() {
 				}
 				http_status = client->get_response_code();
 				phase = PHASE_READING;
+				progress_seq.fetch_add(1, std::memory_order_relaxed);
 				// 4xx/5xx 的响应体不是 SSE：整段收下来当错误正文，
 				// 否则会被 SSE 解析器当成坏行全部丢掉，用户只能看到一个状态码。
 				error_body_mode = (http_status >= 400);
@@ -299,7 +351,7 @@ void LlmStream::_poll_once() {
 				// 有些中转不发 [DONE]，这时它是"正常结束"，不是"还在等"。
 				if (status == HTTPClient::STATUS_CONNECTED) {
 					if (error_body_mode) {
-						_fail(String::utf8("HTTP ") + itos(http_status) + String::utf8("：") + error_body_text.strip_edges());
+						_fail(String::utf8("HTTP ") + itos(http_status) + String::utf8("：") + _error_body_string());
 					} else if (body_seen) {
 						phase = PHASE_DONE;
 					} else {
@@ -312,7 +364,7 @@ void LlmStream::_poll_once() {
 					// 服务端直接关连接（有些中转不发 [DONE]）：把已经写下的
 					// 内容当正常结束。没有内容的空结束才是失败。
 					if (error_body_mode) {
-						_fail(String::utf8("HTTP ") + itos(http_status) + String::utf8("：") + error_body_text.strip_edges());
+						_fail(String::utf8("HTTP ") + itos(http_status) + String::utf8("：") + _error_body_string());
 					} else {
 						phase = PHASE_DONE;
 					}
@@ -332,12 +384,29 @@ void LlmStream::_poll_once() {
 	}
 }
 
+String LlmStream::_error_body_string() const {
+	if (error_body_bytes.is_empty()) {
+		return String();
+	}
+	return String::utf8((const char *)error_body_bytes.ptr(), error_body_bytes.size()).strip_edges();
+}
+
 void LlmStream::_feed(const uint8_t *p_data, int p_size) {
 	if (p_size > 0) {
 		body_seen = true;
+		progress_seq.fetch_add(1, std::memory_order_relaxed);
 	}
 	if (error_body_mode) {
-		error_body_text += String::utf8((const char *)p_data, p_size);
+		// Error pages are diagnostic only; cap the retained body so a broken
+		// gateway streaming a huge HTML page cannot grow memory without bound.
+		static constexpr int kMaxErrorBodyBytes = 64 * 1024;
+		const int room = kMaxErrorBodyBytes - int(error_body_bytes.size());
+		if (p_size > 0 && room > 0) {
+			const int take = MIN(p_size, room);
+			const int old_size = error_body_bytes.size();
+			error_body_bytes.resize(old_size + take);
+			memcpy(error_body_bytes.ptrw() + old_size, p_data, take);
+		}
 		return;
 	}
 	for (int i = 0; i < p_size; i++) {
@@ -664,4 +733,3 @@ Vector<LlmStreamDelta> LlmStream::take_deltas() {
 }
 
 } // namespace agent
-

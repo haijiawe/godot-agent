@@ -28,6 +28,19 @@ func _text(path: String) -> String:
 func _exists(path: String) -> bool:
 	return FileAccess.file_exists("res://" + path)
 
+func _set_file_readonly(path: String, read_only: bool) -> int:
+	if OS.get_name() == "Windows":
+		return FileAccess.set_read_only_attribute(path, read_only)
+	var output: Array = []
+	var code := OS.execute("chmod", ["444" if read_only else "644", ProjectSettings.globalize_path(path)], output)
+	return OK if code == 0 else FAILED
+
+func _file_is_readonly(path: String) -> bool:
+	if OS.get_name() == "Windows":
+		return FileAccess.get_read_only_attribute(path)
+	var output: Array = []
+	return OS.execute("test", ["-w", ProjectSettings.globalize_path(path)], output) != 0
+
 func _write(path: String, text: String) -> void:
 	var file := FileAccess.open("res://" + path, FileAccess.WRITE)
 	if file != null:
@@ -404,8 +417,8 @@ diff --git a/g2_multi_b.txt b/g2_multi_b.txt
 	# replaced, then prove the first file is restored from its transaction backup.
 	var w6_a_before := _text("g2_multi_a.txt")
 	var w6_b_before := _text("g2_multi_b.txt")
-	var readonly_set := FileAccess.set_read_only_attribute("res://g2_multi_b.txt", true)
-	_check("w6_readonly_set", readonly_set == OK and FileAccess.get_read_only_attribute("res://g2_multi_b.txt"), readonly_set)
+	var readonly_set := _set_file_readonly("res://g2_multi_b.txt", true)
+	_check("w6_readonly_set", readonly_set == OK and _file_is_readonly("res://g2_multi_b.txt"), readonly_set)
 	var w6_patch := """diff --git a/g2_multi_a.txt b/g2_multi_a.txt
 --- a/g2_multi_a.txt
 +++ b/g2_multi_a.txt
@@ -427,8 +440,8 @@ diff --git a/g2_multi_b.txt b/g2_multi_b.txt
 	_check("w6_rolled_back", bool(w6_data.get("rolled_back", false)), w6_data)
 	_check("w6_first_restored", _text("g2_multi_a.txt") == w6_a_before, {"before": w6_a_before, "after": _text("g2_multi_a.txt")})
 	_check("w6_second_untouched", _text("g2_multi_b.txt") == w6_b_before, {"before": w6_b_before, "after": _text("g2_multi_b.txt")})
-	var readonly_clear := FileAccess.set_read_only_attribute("res://g2_multi_b.txt", false)
-	_check("w6_readonly_cleared", readonly_clear == OK and not FileAccess.get_read_only_attribute("res://g2_multi_b.txt"), readonly_clear)
+	var readonly_clear := _set_file_readonly("res://g2_multi_b.txt", false)
+	_check("w6_readonly_cleared", readonly_clear == OK and not _file_is_readonly("res://g2_multi_b.txt"), readonly_clear)
 
 	var text_search := _search({"query": "beta3", "include": ["g2_update.txt"]})
 	var text_matches: Array = text_search.get("data", {}).get("matches", [])
@@ -516,6 +529,11 @@ new file mode 100644
 	_check("rename_rejected", rename_result.get("code", "") == "invalid_patch" and String(rename_result.get("message", "")).contains("renames"), rename_result)
 	_check("rename_no_write", _text("g2_update.txt") == "alpha\nbeta3\ngamma\n" and not _exists("g2_renamed.txt"))
 
+	# A directory at the destination path makes create fail on every platform;
+	# "g2_bad?.txt" only fails on Windows and is a legal filename on POSIX.
+	var block_dir := DirAccess.open("res://")
+	if block_dir != null:
+		block_dir.make_dir_recursive("g2_blocked_dir")
 	var bad_temp_batch := """diff --git a/g2_multi_a.txt b/g2_multi_a.txt
 --- a/g2_multi_a.txt
 +++ b/g2_multi_a.txt
@@ -523,16 +541,16 @@ new file mode 100644
  left one
 -left changed
 +left temp failed
-diff --git a/g2_bad?.txt b/g2_bad?.txt
+diff --git a/g2_blocked_dir b/g2_blocked_dir
 new file mode 100644
 --- /dev/null
-+++ b/g2_bad?.txt
++++ b/g2_blocked_dir
 @@ -0,0 +1,1 @@
 +invalid
 """
 	var bad_temp_result: Dictionary = _apply(bad_temp_batch)
 	_check("batch_failure_reported", String(bad_temp_result.get("code", "")) in ["write_failed", "conflict"], bad_temp_result)
-	_check("batch_failure_atomic", _text("g2_multi_a.txt") == "left one\nleft changed\n" and not _exists("g2_bad?.txt"))
+	_check("batch_failure_atomic", _text("g2_multi_a.txt") == "left one\nleft changed\n" and not _exists("g2_blocked_dir"))
 
 	var backup_before := _backup_dirs()
 	var dry_create := """diff --git a/g2_dry.txt b/g2_dry.txt

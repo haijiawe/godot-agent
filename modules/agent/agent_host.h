@@ -1,6 +1,56 @@
+/**************************************************************************/
+/*  agent_host.h                                                          */
+/**************************************************************************/
+/*                         This file is part of:                          */
+/*                             GODOT ENGINE                               */
+/*                        https://godotengine.org                         */
+/**************************************************************************/
+/* Copyright (c) 2014-present Godot Engine contributors (see AUTHORS.md). */
+/* Copyright (c) 2007-2014 Juan Linietsky, Ariel Manzur.                  */
+/*                                                                        */
+/* Permission is hereby granted, free of charge, to any person obtaining  */
+/* a copy of this software and associated documentation files (the        */
+/* "Software"), to deal in the Software without restriction, including    */
+/* without limitation the rights to use, copy, modify, merge, publish,    */
+/* distribute, sublicense, and/or sell copies of the Software, and to     */
+/* permit persons to whom the Software is furnished to do so, subject to  */
+/* the following conditions:                                              */
+/*                                                                        */
+/* The above copyright notice and this permission notice shall be         */
+/* included in all copies or substantial portions of the Software.        */
+/*                                                                        */
+/* THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND,        */
+/* EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF     */
+/* MERCHANTABILITY, FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. */
+/* IN NO EVENT SHALL THE AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY   */
+/* CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER IN AN ACTION OF CONTRACT,   */
+/* TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION WITH THE      */
+/* SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.                 */
+/**************************************************************************/
+
 #pragma once
 
-#include <atomic>
+#include "engine/engine_object_store.h"
+#include "llm/chat_store.h"
+#include "llm/llm_agent.h"
+#include "llm/llm_cache.h"
+#include "mcp/mcp_client.h"
+#include "playbook/playbook_scan.h"
+#include "resource/resource_import.h"
+#include "resource/resource_store.h"
+#include "services/automation_service.h"
+#include "services/bridge_service.h"
+#include "services/chat_service.h"
+#include "services/llm_runtime.h"
+#include "services/projection_service.h"
+#include "services/session_service.h"
+#include "services/staging_service.h"
+#include "services/team_service.h"
+#include "services/tool_dispatch_service.h"
+#include "services/tool_policy_service.h"
+#include "skill/skill_scan.h"
+#include "workspace/code_service.h"
+#include "workspace/git_service.h"
 
 #include "core/capability.h"
 #include "core/io/file_access.h"
@@ -11,19 +61,10 @@
 #include "core/team_policy.h"
 #include "core/templates/hash_set.h"
 #include "core/tool.h"
-#include "engine/engine_object_store.h"
 #include "core/variant/callable.h"
-#include "llm/chat_store.h"
-#include "llm/llm_agent.h"
-#include "llm/llm_cache.h"
-#include "mcp/mcp_client.h"
-#include "playbook/playbook_scan.h"
-#include "resource/resource_import.h"
-#include "resource/resource_store.h"
 #include "scene/scene_node_store.h"
-#include "skill/skill_scan.h"
-#include "workspace/code_service.h"
-#include "workspace/git_service.h"
+
+#include <atomic>
 
 class Node;
 
@@ -35,8 +76,68 @@ class ExternalServer;
 
 String team_name_for_preset(const String &p_preset);
 
+// S2-C1: Subagent lives at namespace scope so TeamService can declare
+// methods that take it; AgentHost keeps a private alias so existing
+// `Subagent` / `AgentHost::Subagent` references keep compiling.
+struct Subagent {
+	String id;
+	String parent_chat_id;
+	// Empty for children of a real chat. Grandchildren point at the child
+	// that spawned them, while root_chat_id always names the real chat so
+	// cancellation, cleanup and usage accounting can walk the whole tree.
+	String parent_child_id;
+	String root_chat_id;
+	int depth = 1;
+	String session_id;
+	String prompt;
+	// Raw task shown in the team report. The prompt prepends role and
+	// work-mode instructions and must not leak into user-facing summaries.
+	String display_task;
+	Array roles;
+	LlmAgent *agent = nullptr;
+	String status = "running";
+	String error;
+	uint64_t started_ms = 0;
+	uint64_t ended_ms = 0;
+	uint64_t paused_at_ms = 0;
+	uint64_t timeout_ms = 60000;
+	int max_steps = 4;
+	int last_steps = 0;
+	int last_tool_calls = 0;
+	// G152: cumulative usage already folded into the parent session ledger.
+	int reported_prompt_tokens = 0;
+	int reported_completion_tokens = 0;
+	double reported_cost_usd = 0.0;
+	bool cancel_requested = false;
+	// G159: a team lead may grant a child a bounded write scope. Every
+	// non-read call still pauses for an explicit `agent.team action=approve`
+	// decision from the parent; these fields only decide what may be asked
+	// for, not what is automatically allowed.
+	bool write_enabled = false;
+	Array write_tools;
+	Array write_paths;
+	int writes_approved = 0;
+	int writes_rejected = 0;
+	String last_approval_actor;
+	// G331: a child ends through the same `done` phase whether it finished its
+	// task or merely burned the step budget and produced a wrap-up paragraph.
+	// The lead cannot read that difference, so a real team run treated "ran out
+	// of steps" as "the probe task succeeded". Record it and say it out loud.
+	bool budget_exhausted = false;
+};
+
 class AgentHost : public Object {
 	GDCLASS(AgentHost, Object);
+	friend class ProjectionService;
+	friend class ChatService;
+	friend class TeamService;
+	friend class ToolDispatchService;
+	friend class StagingService;
+	friend class SessionService;
+	friend class LlmRuntime;
+	friend class BridgeService;
+	friend class AutomationService;
+	friend class ToolPolicyService;
 
 	struct Confirmation {
 		String session_id;
@@ -64,52 +165,7 @@ class AgentHost : public Object {
 		Callable handler;
 	};
 
-	struct Subagent {
-		String id;
-		String parent_chat_id;
-		// Empty for children of a real chat. Grandchildren point at the child
-		// that spawned them, while root_chat_id always names the real chat so
-		// cancellation, cleanup and usage accounting can walk the whole tree.
-		String parent_child_id;
-		String root_chat_id;
-		int depth = 1;
-		String session_id;
-		String prompt;
-		// Raw task shown in the team report. The prompt prepends role and
-		// work-mode instructions and must not leak into user-facing summaries.
-		String display_task;
-		Array roles;
-		LlmAgent *agent = nullptr;
-		String status = "running";
-		String error;
-		uint64_t started_ms = 0;
-		uint64_t ended_ms = 0;
-		uint64_t paused_at_ms = 0;
-		uint64_t timeout_ms = 60000;
-		int max_steps = 4;
-		int last_steps = 0;
-		int last_tool_calls = 0;
-		// G152: cumulative usage already folded into the parent session ledger.
-		int reported_prompt_tokens = 0;
-		int reported_completion_tokens = 0;
-		double reported_cost_usd = 0.0;
-		bool cancel_requested = false;
-		// G159: a team lead may grant a child a bounded write scope. Every
-		// non-read call still pauses for an explicit `agent.team action=approve`
-		// decision from the parent; these fields only decide what may be asked
-		// for, not what is automatically allowed.
-		bool write_enabled = false;
-		Array write_tools;
-		Array write_paths;
-		int writes_approved = 0;
-		int writes_rejected = 0;
-		String last_approval_actor;
-		// G331: a child ends through the same `done` phase whether it finished its
-		// task or merely burned the step budget and produced a wrap-up paragraph.
-		// The lead cannot read that difference, so a real team run treated "ran out
-		// of steps" as "the probe task succeeded". Record it and say it out loud.
-		bool budget_exhausted = false;
-	};
+	using Subagent = agent::Subagent;
 
 	struct StagedFile {
 		String logical;
@@ -261,7 +317,28 @@ class AgentHost : public Object {
 	Vector<Dictionary> recent_calls;
 	RuntimeManager *runtime = nullptr;
 	LlmAgent *llm = nullptr;
+	// S2-C1: read-only projection surface split out of agent_host.cpp.
+	ProjectionService projection_service{ this };
+	ChatService chat_service{ this };
+	TeamService team_service{ this };
+	ToolDispatchService tool_dispatch_service{ this };
+	StagingService staging_service{ this };
+	SessionService session_service{ this };
+	LlmRuntime llm_runtime{ this };
+	BridgeService bridge_service{ this };
+	AutomationService automation_service{ this };
+	ToolPolicyService tool_policy_service{ this };
 	HashMap<String, LlmAgent *> llm_agents;
+	// Idle reclamation: every chat used to keep its LlmAgent (message mirror,
+	// HTTP client, tool index) resident for the whole editor session. Chats
+	// persist to ChatStore and the turn journal on every append, so an agent
+	// that has been idle for a while is dropped and rebuilt on the next lookup;
+	// these maps hold the activity timestamps and the usage totals that the
+	// store does not carry.
+	HashMap<String, uint64_t> llm_agent_seen_revision;
+	HashMap<String, uint64_t> llm_agent_last_active_ms;
+	HashMap<String, Dictionary> llm_usage_archive;
+	uint64_t llm_evict_next_ms = 0;
 	// Parent/child orchestration is deliberately separate from `llm_agents`:
 	// child chats are synthetic, never appear in ChatStore and must not make the
 	// Workbench believe a new user conversation exists.
@@ -282,6 +359,9 @@ class AgentHost : public Object {
 	uint64_t dock_tick = 0;
 	uint64_t dock_call_count = 0;
 	uint64_t dock_llm_revision = 0;
+	// Monotonic counter handed to AgentDock::refresh(): bumped once per requested
+	// refresh so the dock can skip hashing the whole snapshot and compare a number.
+	uint64_t ui_revision = 0;
 	uint64_t dock_last_refresh_ms = 0;
 	uint64_t chat_preferences_revision = 0;
 
@@ -339,6 +419,7 @@ class AgentHost : public Object {
 	bool _chat_exists(const String &p_chat_id) const;
 	void _ensure_active_llm();
 	void _destroy_llm_agent(const String &p_chat_id);
+	void _evict_idle_llm_agents();
 	uint64_t _llm_revision_sum() const;
 	bool _tool_visible(const AgentSession &p_session, const ToolDef &p_def) const;
 	bool _is_write_tool(const ToolDef &p_def) const;
@@ -387,6 +468,10 @@ public:
 	Dictionary request_confirmation(const String &p_session_id, const StringName &p_name, const Dictionary &p_args, bool p_dry_run);
 	Dictionary get_call(const String &p_call_id) const;
 	Dictionary get_snapshot() const;
+	// S0 observability: process-wide timings/counters (see core/agent_metrics.h).
+	Dictionary agent_metrics() const;
+	// B2: ranked tool-catalog search preview (no loading); backs `agent/tools/search`.
+	Dictionary tool_search_preview(const Dictionary &p_args) const;
 	Array get_recent_calls(int p_limit = 64, const String &p_chat_id = String()) const;
 	// G218: EditorUndoRedoManager calls back through this stable Object method
 	// for agent file writes. Keeping the callback on AgentHost avoids a
@@ -540,6 +625,9 @@ public:
 	Dictionary llm_forget_preference(const String &p_tool, const String &p_chat_id = String());
 	Dictionary llm_clear_preferences(const String &p_chat_id = String());
 	Array llm_cards() const;
+	// Cheap header-only queries for the dock; never build a full snapshot for these.
+	String llm_phase() const;
+	String edited_scene_path() const;
 	Dictionary llm_context() const;
 	Dictionary llm_context_ambient(const String &p_chat_id = String()) const;
 	Dictionary design_memory() const;
@@ -635,6 +723,11 @@ public:
 	String chat_active_id() const { return chat_store.active_id(); }
 	String chat_active_title() const { return chat_store.active_title(); }
 	String chat_title(const String &p_chat_id) const { return chat_store.title_of(p_chat_id); }
+	// E1: coalescing telemetry for the store (full-store writes + bytes written).
+	Dictionary chat_store_write_stats() const { return ChatStore::write_stats(); }
+	void chat_store_reset_write_stats() { ChatStore::reset_write_stats(); }
+	// F5: external bridge state for the dock's permanent "no auth" badge.
+	Dictionary external_status() const;
 
 	PathSandbox &get_path_sandbox() { return path_sandbox; }
 	const PathSandbox &get_path_sandbox() const { return path_sandbox; }

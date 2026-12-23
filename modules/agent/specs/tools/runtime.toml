@@ -625,7 +625,7 @@ default = 10000.0
 
 [[tool]]
 name = "runtime.wait"
-summary = "Wait for game frames, wall time, a command condition, an object property, or a node signal"
+summary = "Wait for game frames, wall time, a command condition, an object property, or a node signal. Waits that finish within about 0.8 s return the final result directly; a longer wait returns status=\"running\" with a wait_id, and calling runtime.wait again with only that wait_id resumes the same wait (same deadline, same handles) without blocking the editor"
 capability = "runtime.control"
 requires = ["runtime.read"]
 tier = "T3"
@@ -635,9 +635,16 @@ header = "runtime/runtime_tools.h"
 impl = "tool_runtime_wait"
 
 [[tool.params]]
+name = "wait_id"
+type = "string"
+default = ""
+description = "Resume a previous runtime.wait that returned status=\"running\"; pass it alone, the other arguments are taken from the stored wait"
+
+[[tool.params]]
 name = "run_id"
 type = "string"
-required = true
+default = ""
+description = "Run to wait on; required unless wait_id is given"
 
 [[tool.params]]
 name = "mode"

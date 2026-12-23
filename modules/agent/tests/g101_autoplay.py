@@ -7,6 +7,7 @@ no runtime endpoint and no debug cheats, then quits with the real result. The
 default target is the exported release build: the editor build carries AgentHost
 and is not representative of the shipped game's long-session stability.
 """
+
 from __future__ import annotations
 
 import argparse
@@ -32,7 +33,9 @@ def check(ok: bool, name: str, detail=None) -> None:
     CHECKS += 1
     if not ok:
         FAILED += 1
-    print(("G101_PASS=" if ok else "G101_FAIL=") + name, "" if detail is None else json.dumps(detail, ensure_ascii=False))
+    print(
+        ("G101_PASS=" if ok else "G101_FAIL=") + name, "" if detail is None else json.dumps(detail, ensure_ascii=False)
+    )
 
 
 def user_dir() -> Path:
@@ -43,9 +46,17 @@ def main() -> int:
     parser = argparse.ArgumentParser()
     parser.add_argument("--exe", type=Path, default=EXPORTED)
     parser.add_argument("--seconds", type=float, default=600.0)
-    parser.add_argument("--editor", action="store_true", help="run the editor binary on a copied project instead of the exported build")
+    parser.add_argument(
+        "--editor", action="store_true", help="run the editor binary on a copied project instead of the exported build"
+    )
     parser.add_argument("--keep", action="store_true")
-    parser.add_argument("--out", type=Path, default=gate.ROOT / "docs" / "evidence" / "g101" / "g101-autoplay-victory.png")
+    parser.add_argument(
+        "--out",
+        type=Path,
+        default=Path(os.environ.get("AGENT_EVIDENCE_DIR", str(gate.ROOT.parents[2] / "agent-evidence")))
+        / "g101"
+        / "g101-autoplay-victory.png",
+    )
     args = parser.parse_args()
 
     # The default target is the exported release build. It is a build product, not
@@ -58,9 +69,11 @@ def main() -> int:
         if EXPORTED.exists():
             args.exe = EXPORTED
         else:
-            print(f"PROBE_SKIP=needs the exported release build at {EXPORTED}; "
-                  f"run g101_export.py first (run_all passes the editor binary, "
-                  f"which is not the shipped game)")
+            print(
+                f"PROBE_SKIP=needs the exported release build at {EXPORTED}; "
+                f"run g101_export.py first (run_all passes the editor binary, "
+                f"which is not the shipped game)"
+            )
             return 0
 
     tmp = None

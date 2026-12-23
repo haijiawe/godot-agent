@@ -1,8 +1,40 @@
+/**************************************************************************/
+/*  world_tools.cpp                                                       */
+/**************************************************************************/
+/*                         This file is part of:                          */
+/*                             GODOT ENGINE                               */
+/*                        https://godotengine.org                         */
+/**************************************************************************/
+/* Copyright (c) 2014-present Godot Engine contributors (see AUTHORS.md). */
+/* Copyright (c) 2007-2014 Juan Linietsky, Ariel Manzur.                  */
+/*                                                                        */
+/* Permission is hereby granted, free of charge, to any person obtaining  */
+/* a copy of this software and associated documentation files (the        */
+/* "Software"), to deal in the Software without restriction, including    */
+/* without limitation the rights to use, copy, modify, merge, publish,    */
+/* distribute, sublicense, and/or sell copies of the Software, and to     */
+/* permit persons to whom the Software is furnished to do so, subject to  */
+/* the following conditions:                                              */
+/*                                                                        */
+/* The above copyright notice and this permission notice shall be         */
+/* included in all copies or substantial portions of the Software.        */
+/*                                                                        */
+/* THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND,        */
+/* EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF     */
+/* MERCHANTABILITY, FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. */
+/* IN NO EVENT SHALL THE AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY   */
+/* CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER IN AN ACTION OF CONTRACT,   */
+/* TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION WITH THE      */
+/* SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.                 */
+/**************************************************************************/
+
 #include "world/world_tools.h"
 
 #include "agent_host.h"
+
 #include "core/object/class_db.h"
 #include "core/os/os.h"
+#include "core/poll_wait.h"
 #ifdef TOOLS_ENABLED
 #include "editor/editor_interface.h"
 #include "editor/editor_undo_redo_manager.h"
@@ -22,23 +54,23 @@
 #include "scene/3d/navigation/navigation_link_3d.h"
 #include "scene/3d/navigation/navigation_obstacle_3d.h"
 #include "scene/3d/navigation/navigation_region_3d.h"
+#include "scene/3d/node_3d.h"
 #include "scene/3d/physics/collision_object_3d.h"
 #include "scene/3d/physics/collision_shape_3d.h"
 #include "scene/3d/world_environment.h"
-#include "scene/3d/node_3d.h"
 #include "scene/main/canvas_item.h"
 #include "scene/main/node.h"
 #include "scene/main/scene_tree.h"
 #include "scene/main/window.h"
-#include "servers/navigation_2d/navigation_server_2d.h"
-#include "servers/navigation_3d/navigation_server_3d.h"
-#include "servers/physics_2d/physics_server_2d.h"
-#include "servers/physics_3d/physics_server_3d.h"
 #include "scene/resources/2d/navigation_polygon.h"
 #include "scene/resources/environment.h"
 #include "scene/resources/navigation_mesh.h"
 #include "scene/resources/world_2d.h"
 #include "scene/scene_node_util.h"
+#include "servers/navigation_2d/navigation_server_2d.h"
+#include "servers/navigation_3d/navigation_server_3d.h"
+#include "servers/physics_2d/physics_server_2d.h"
+#include "servers/physics_3d/physics_server_3d.h"
 
 namespace agent {
 
@@ -60,7 +92,6 @@ Node *edited_root() {
 	return nullptr;
 #endif
 }
-
 
 bool node_argument(ToolContext &p_ctx, const Dictionary &p_args, const String &p_key, Node *&r_node, ToolResult &r_failure) {
 	r_node = nullptr;
@@ -452,11 +483,12 @@ ToolResult navigation_path(Node *p_root, const Dictionary &p_args) {
 		data["iteration"] = int64_t(server->map_get_iteration_id(map));
 		Vector<Vector3> path = server->map_get_path(map, from, to, optimize, layers);
 		// A bake or scene.open can leave the region rebuilding on a worker
-		// thread. Wait in 1 ms slices until the map consumes one new iteration,
+		// thread. Wait in short backoff slices until the map consumes one new iteration,
 		// then accept an empty result as "no route" instead of a race.
 		const uint32_t initial_iteration = server->map_get_iteration_id(map);
+		PollBackoff wait(2);
 		for (int attempt = 0; attempt < 64 && path.is_empty(); attempt++) {
-			OS::get_singleton()->delay_usec(1000);
+			wait.wait();
 			server->map_force_update(map);
 			path = server->map_get_path(map, from, to, optimize, layers);
 			if (path.is_empty() && server->map_get_iteration_id(map) != initial_iteration) {
@@ -498,10 +530,11 @@ ToolResult navigation_path(Node *p_root, const Dictionary &p_args) {
 		Vector<Vector2> path = server->map_get_path(map, Vector2(from.x, from.y), Vector2(to.x, to.y), optimize, layers);
 		// The region builds its navmesh on a worker thread. A path query that
 		// arrives right after scene.open can race that task, so give the worker
-		// bounded 1 ms slices until the map consumes a new iteration.
+		// bounded backoff slices until the map consumes a new iteration.
 		const uint32_t initial_iteration = server->map_get_iteration_id(map);
+		PollBackoff wait(2);
 		for (int attempt = 0; attempt < 64 && path.is_empty(); attempt++) {
-			OS::get_singleton()->delay_usec(1000);
+			wait.wait();
 			server->map_force_update(map);
 			path = server->map_get_path(map, Vector2(from.x, from.y), Vector2(to.x, to.y), optimize, layers);
 			if (path.is_empty() && server->map_get_iteration_id(map) != initial_iteration) {
@@ -1131,7 +1164,6 @@ ToolResult tool_physics_query(ToolContext &p_ctx) {
 	return ToolResult::success(data);
 }
 
-
 struct WorldChange {
 	Node *node = nullptr;
 	String property;
@@ -1156,7 +1188,6 @@ bool read_world_mutation(const ToolContext &p_ctx, Array &r_operations, Node *&r
 	}
 	return true;
 }
-
 
 bool read_world_operation(ToolContext &p_ctx, const Array &p_operations, int p_index, Node *&r_node,
 		Dictionary &r_operation, ToolResult &r_failure) {
@@ -1505,5 +1536,3 @@ ToolResult tool_particles_mutate(ToolContext &p_ctx) {
 }
 
 } // namespace agent
-
-

@@ -151,20 +151,18 @@ func _capture_if_requested() -> void:
 	var report_target := _cmdline_value("--g161-shot-report=")
 	if chat_target.is_empty() and team_target.is_empty() and report_target.is_empty():
 		return
-	var tabs := _find_control(EditorInterface.get_base_control(), "WorkbenchTabs") as TabContainer
 	if not chat_target.is_empty():
-		if tabs != null:
-			tabs.current_tab = 0
-			for i in range(8):
-				await get_tree().process_frame
+		for i in range(8):
+			await get_tree().process_frame
 		var chat_open := _find_control(EditorInterface.get_base_control(), "TeamActivityOpen") as Button
 		if chat_open != null:
 			chat_open.emit_signal("pressed")
 			for i in range(5):
 				await get_tree().process_frame
 		await _capture(chat_target)
-	if tabs != null:
-		tabs.current_tab = 1
+	var team_entry := _find_control(EditorInterface.get_base_control(), "ChatTeamBadge") as Button
+	if team_entry != null:
+		team_entry.emit_signal("pressed")
 		for i in range(8):
 			await get_tree().process_frame
 	var report_button := _find_control(EditorInterface.get_base_control(), "AgentsReport") as Button
@@ -419,14 +417,8 @@ func _run() -> void:
 
 	var brand := _find_control(EditorInterface.get_base_control(), "AgentBrand") as Label
 	_check(brand != null and brand.text == "智能体", "workbench_brand_chinese")
-	var tabs := _find_control(EditorInterface.get_base_control(), "WorkbenchTabs") as TabContainer
-	_check(tabs != null, "workbench_tabs_present")
-	if tabs != null:
-		var expected_titles := ["对话", "团队", "审批", "资源", "任务", "活动", "问题", "审阅"]
-		var titles: Array = []
-		for i in range(tabs.get_tab_count()):
-			titles.append(tabs.get_tab_title(i))
-		_check(titles == expected_titles, "workbench_tabs_chinese", titles)
+	_check(_find_control(EditorInterface.get_base_control(), "WorkbenchTabs") == null and
+			_find_control(EditorInterface.get_base_control(), "WorkbenchNav") == null, "workbench_tabs_removed")
 	var roster_label := _find_control(EditorInterface.get_base_control(), "AgentsRoster") as Label
 	_check(roster_label != null and roster_label.text.contains("游戏研发团队"), "workbench_roster_team", roster_label.text if roster_label != null else "")
 	_check(roster_label != null and roster_label.text.contains("项目负责人"), "workbench_roster_lead_chinese", roster_label.text if roster_label != null else "")

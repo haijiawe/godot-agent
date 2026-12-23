@@ -33,7 +33,8 @@ Re-run after editing anything under `skills/`:
 from __future__ import annotations
 
 import pathlib
-import sys
+
+from _gen_header import license_header
 
 ROOT = pathlib.Path(__file__).resolve().parent.parent
 SKILLS_DIR = ROOT / "skills"
@@ -75,7 +76,7 @@ def _escape(text: str) -> str:
             out.append(ch)
         else:
             for byte in ch.encode("utf-8"):
-                out.append("\\%03o" % byte)
+                out.append(f"\\{byte:03o}")
     return "".join(out)
 
 
@@ -106,8 +107,11 @@ def collect(root: pathlib.Path = SKILLS_DIR) -> list[tuple[str, str, str]]:
     entries: list[tuple[str, str, str]] = []
     if not root.is_dir():
         return entries
-    for pack_dir in sorted(p for p in root.iterdir() if p.is_dir()):
-        for path in sorted(pack_dir.rglob("*")):
+    for pack_dir in sorted((p for p in root.iterdir() if p.is_dir()), key=lambda p: p.name):
+        for path in sorted(
+            (p for p in pack_dir.rglob("*") if p.is_file()),
+            key=lambda p: p.relative_to(pack_dir).as_posix(),
+        ):
             if not path.is_file():
                 continue
             relative = path.relative_to(pack_dir).as_posix()
@@ -136,8 +140,9 @@ def render(root: pathlib.Path = SKILLS_DIR) -> str:
     # No shipped packs is a valid state: the archive is empty and the host writes
     # nothing. A third-party pack is opt-in (see tools/fetch-godot-docs.py), so the
     # committed tree must not require one to build.
-    literal = "\n".join(f'\t"{chunk}"' for chunk in chunks) if chunks else '\t""'
-    return HEADER.format(marker=MARKER, chunks=literal, size=len(raw.encode("utf-8")))
+    literal = "\n".join(f'\t\t"{chunk}"' for chunk in chunks) if chunks else '\t\t""'
+    body = HEADER.format(marker=MARKER, chunks=literal, size=len(raw.encode("utf-8")))
+    return license_header("skill_bundled.cpp") + "\n" + body
 
 
 def main() -> int:

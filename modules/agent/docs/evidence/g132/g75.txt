@@ -1,2 +1,0 @@
-G75_LOG=C:\Users\MSUser\AppData\Local\Temp\g75-cards-we362olk\g75.log
-G75_RESULT=PASS

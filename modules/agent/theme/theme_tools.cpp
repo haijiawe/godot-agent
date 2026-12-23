@@ -1,6 +1,37 @@
+/**************************************************************************/
+/*  theme_tools.cpp                                                       */
+/**************************************************************************/
+/*                         This file is part of:                          */
+/*                             GODOT ENGINE                               */
+/*                        https://godotengine.org                         */
+/**************************************************************************/
+/* Copyright (c) 2014-present Godot Engine contributors (see AUTHORS.md). */
+/* Copyright (c) 2007-2014 Juan Linietsky, Ariel Manzur.                  */
+/*                                                                        */
+/* Permission is hereby granted, free of charge, to any person obtaining  */
+/* a copy of this software and associated documentation files (the        */
+/* "Software"), to deal in the Software without restriction, including    */
+/* without limitation the rights to use, copy, modify, merge, publish,    */
+/* distribute, sublicense, and/or sell copies of the Software, and to     */
+/* permit persons to whom the Software is furnished to do so, subject to  */
+/* the following conditions:                                              */
+/*                                                                        */
+/* The above copyright notice and this permission notice shall be         */
+/* included in all copies or substantial portions of the Software.        */
+/*                                                                        */
+/* THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND,        */
+/* EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF     */
+/* MERCHANTABILITY, FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. */
+/* IN NO EVENT SHALL THE AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY   */
+/* CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER IN AN ACTION OF CONTRACT,   */
+/* TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION WITH THE      */
+/* SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.                 */
+/**************************************************************************/
+
 #include "theme/theme_tools.h"
 
 #include "agent_host.h"
+
 #include "core/io/resource_loader.h"
 #include "core/io/resource_saver.h"
 #include "scene/resources/font.h"
@@ -203,8 +234,16 @@ bool apply_theme_operation(Theme *p_theme, const Dictionary &p_operation, ToolRe
 			r_failure = theme_failure("invalid_params", "color.set needs name and value");
 			return false;
 		}
-		const String text = p_operation["value"];
-		const Color color = Color::from_string(text, Color(0, 0, 0, 1));
+		const Variant raw_color = p_operation["value"];
+		if (raw_color.get_type() != Variant::STRING) {
+			r_failure = theme_failure("invalid_params", "color.set value must be a color string");
+			return false;
+		}
+		const Color color = Color::from_string(String(raw_color).strip_edges(), Color(-1, -1, -1, -1));
+		if (color.r < 0.0f) {
+			r_failure = theme_failure("invalid_params", "color.set value is not a Godot color string");
+			return false;
+		}
 		p_theme->set_color(name, type, color);
 		return true;
 	}
@@ -378,5 +417,3 @@ ToolResult tool_theme_mutate(ToolContext &p_ctx) {
 }
 
 } // namespace agent
-
-

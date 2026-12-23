@@ -33,8 +33,12 @@ env_agent.add_source_files(env.modules_sources, "localization/*.cpp")
 env_agent.add_source_files(env.modules_sources, "debug/*.cpp")
 env_agent.add_source_files(env.modules_sources, "runtime/*.cpp")
 env_agent.add_source_files(env.modules_sources, "llm/*.cpp")
+env_agent.add_source_files(env.modules_sources, "llm/projector/*.cpp")
+env_agent.add_source_files(env.modules_sources, "services/*.cpp")
 env_agent.add_source_files(env.modules_sources, "external/*.cpp")
-env_agent.add_source_files(env.modules_sources, "ui/*.cpp")
+# ui/ is organized as packages: shared -> widgets -> dock -> feature modules.
+for _ui_pkg in ("shared", "widgets", "dock", "chat", "workbench", "panels", "tools"):
+    env_agent.add_source_files(env.modules_sources, f"ui/{_ui_pkg}/*.cpp")
 env_agent.add_source_files(env.modules_sources, "font/*.cpp")
 env_agent.add_source_files(env.modules_sources, "video/*.cpp")
 env_agent.add_source_files(env.modules_sources, "plugins/*.cpp")
@@ -49,4 +53,4 @@ env_agent.add_source_files(env.modules_sources, "market/*.cpp")
 env_agent.add_source_files(env.modules_sources, "playbook/*.cpp")
 
 if env["tests"]:
-	env_agent.add_source_files(env.modules_sources, "tests/*.cpp")
+    env_agent.add_source_files(env.modules_sources, "tests/*.cpp")

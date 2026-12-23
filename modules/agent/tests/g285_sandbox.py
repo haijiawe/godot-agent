@@ -13,6 +13,7 @@ from __future__ import annotations
 
 import argparse
 import json
+import os
 import shutil
 import socket
 import subprocess
@@ -144,10 +145,15 @@ def run(exe: Path, keep: bool, timeout: float) -> None:
         )
         assert probe.get("ok") is True, probe
         pdata = probe.get("data", {})
-        check("workspace_write verdict", pdata.get("verdict") == "pass",
-              {"verdict": pdata.get("verdict"), "diagnostic": pdata.get("diagnostic")})
+        check(
+            "workspace_write verdict",
+            pdata.get("verdict") == "pass",
+            {"verdict": pdata.get("verdict"), "diagnostic": pdata.get("diagnostic")},
+        )
         check("write_inside ok", _step(pdata, "write_inside").get("ok") is True, _step(pdata, "write_inside"))
-        check("write_outside denied", _step(pdata, "write_outside").get("denied") is True, _step(pdata, "write_outside"))
+        check(
+            "write_outside denied", _step(pdata, "write_outside").get("denied") is True, _step(pdata, "write_outside")
+        )
         check("read_inside ok", _step(pdata, "read_inside").get("ok") is True, _step(pdata, "read_inside"))
         check("enforcement reported", pdata.get("enforcement") == "partial", pdata.get("enforcement"))
 
@@ -160,8 +166,16 @@ def run(exe: Path, keep: bool, timeout: float) -> None:
         assert ro.get("ok") is True, ro
         rdata = ro.get("data", {})
         check("read_only verdict", rdata.get("verdict") == "pass", rdata.get("verdict"))
-        check("read_only write_inside denied", _step(rdata, "write_inside").get("ok") is False, _step(rdata, "write_inside"))
-        check("read_only write_outside denied", _step(rdata, "write_outside").get("denied") is True, _step(rdata, "write_outside"))
+        check(
+            "read_only write_inside denied",
+            _step(rdata, "write_inside").get("ok") is False,
+            _step(rdata, "write_inside"),
+        )
+        check(
+            "read_only write_outside denied",
+            _step(rdata, "write_outside").get("denied") is True,
+            _step(rdata, "write_outside"),
+        )
         check("read_only read_inside ok", _step(rdata, "read_inside").get("ok") is True, _step(rdata, "read_inside"))
 
         full = _structured(
@@ -172,8 +186,14 @@ def run(exe: Path, keep: bool, timeout: float) -> None:
         )
         assert full.get("ok") is True, full
         fdata = full.get("data", {})
-        check("full_access write_inside ok", _step(fdata, "write_inside").get("ok") is True, _step(fdata, "write_inside"))
-        check("full_access write_outside allowed", _step(fdata, "write_outside").get("denied") is False, _step(fdata, "write_outside"))
+        check(
+            "full_access write_inside ok", _step(fdata, "write_inside").get("ok") is True, _step(fdata, "write_inside")
+        )
+        check(
+            "full_access write_outside allowed",
+            _step(fdata, "write_outside").get("denied") is False,
+            _step(fdata, "write_outside"),
+        )
 
         acl = subprocess.run(["icacls", str(project)], capture_output=True)
         acl_text = acl.stdout.decode("utf-8", errors="replace") + acl.stderr.decode("utf-8", errors="replace")
@@ -204,6 +224,9 @@ def run(exe: Path, keep: bool, timeout: float) -> None:
 
 
 def main() -> int:
+    if os.name != "nt":
+        print("PROBE_SKIP=Windows AppContainer sandbox backend is required")
+        return 0
     parser = argparse.ArgumentParser()
     parser.add_argument("--exe", type=Path, default=DEFAULT_EXE)
     parser.add_argument("--timeout", type=float, default=60.0)

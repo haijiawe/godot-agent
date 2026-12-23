@@ -1,7 +1,38 @@
+/**************************************************************************/
+/*  mcp_client.cpp                                                        */
+/**************************************************************************/
+/*                         This file is part of:                          */
+/*                             GODOT ENGINE                               */
+/*                        https://godotengine.org                         */
+/**************************************************************************/
+/* Copyright (c) 2014-present Godot Engine contributors (see AUTHORS.md). */
+/* Copyright (c) 2007-2014 Juan Linietsky, Ariel Manzur.                  */
+/*                                                                        */
+/* Permission is hereby granted, free of charge, to any person obtaining  */
+/* a copy of this software and associated documentation files (the        */
+/* "Software"), to deal in the Software without restriction, including    */
+/* without limitation the rights to use, copy, modify, merge, publish,    */
+/* distribute, sublicense, and/or sell copies of the Software, and to     */
+/* permit persons to whom the Software is furnished to do so, subject to  */
+/* the following conditions:                                              */
+/*                                                                        */
+/* The above copyright notice and this permission notice shall be         */
+/* included in all copies or substantial portions of the Software.        */
+/*                                                                        */
+/* THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND,        */
+/* EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF     */
+/* MERCHANTABILITY, FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. */
+/* IN NO EVENT SHALL THE AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY   */
+/* CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER IN AN ACTION OF CONTRACT,   */
+/* TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION WITH THE      */
+/* SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.                 */
+/**************************************************************************/
+
 #include "mcp/mcp_client.h"
 
 #include "core/io/json.h"
 #include "core/os/os.h"
+#include "core/poll_wait.h"
 
 namespace agent {
 
@@ -120,7 +151,8 @@ void McpClient::stop() {
 	remote_tools.clear();
 	server_capabilities.clear();
 	session_id = String();
-	read_buffer = String();
+	read_buffer.clear();
+	stderr_tail.clear();
 }
 
 bool McpClient::_start_stdio() {
@@ -190,6 +222,33 @@ bool McpClient::_send_stdio(const Dictionary &p_message) {
 	return true;
 }
 
+void McpClient::_drain_stdio_stderr() {
+	if (stderr_pipe.is_null() || !stderr_pipe->is_open()) {
+		return;
+	}
+	const int64_t available = int64_t(stderr_pipe->get_length());
+	if (available <= 0) {
+		return;
+	}
+	const int to_read = int(MIN<int64_t>(available, 8192));
+	PackedByteArray bytes;
+	bytes.resize(to_read);
+	const int64_t read = stderr_pipe->get_buffer(bytes.ptrw(), to_read);
+	if (read <= 0) {
+		return;
+	}
+	if (read < to_read) {
+		bytes.resize(int(read));
+	}
+	// Keep only a bounded tail: a chatty server must never grow memory here,
+	// but recent diagnostics are still useful when the next request times out.
+	stderr_tail.append_array(bytes);
+	const int max_tail = 4096;
+	if (stderr_tail.size() > max_tail) {
+		stderr_tail = stderr_tail.slice(stderr_tail.size() - max_tail, stderr_tail.size());
+	}
+}
+
 Dictionary McpClient::_parse_line(const String &p_line, int64_t p_id) {
 	const String trimmed = p_line.strip_edges();
 	if (trimmed.is_empty()) {
@@ -208,20 +267,24 @@ Dictionary McpClient::_parse_line(const String &p_line, int64_t p_id) {
 
 Dictionary McpClient::_read_stdio_response(int64_t p_id, uint64_t p_deadline_ms) {
 	while (OS::get_singleton()->get_ticks_msec() < p_deadline_ms) {
+		_drain_stdio_stderr();
 		const int64_t available = stdio.is_valid() ? int64_t(stdio->get_length()) : 0;
 		if (available > 0) {
 			PackedByteArray bytes;
 			bytes.resize(int(available));
 			const int64_t read = stdio->get_buffer(bytes.ptrw(), available);
 			if (read > 0) {
-				read_buffer += String::utf8((const char *)bytes.ptr(), int(read));
+				if (read < int64_t(bytes.size())) {
+					bytes.resize(int(read));
+				}
+				read_buffer.append_array(bytes);
 				while (true) {
-					const int newline = read_buffer.find("\n");
+					const int newline = read_buffer.find(10);
 					if (newline < 0) {
 						break;
 					}
-					const String line = read_buffer.substr(0, newline);
-					read_buffer = read_buffer.substr(newline + 1);
+					const String line = String::utf8((const char *)read_buffer.ptr(), newline);
+					read_buffer = read_buffer.slice(newline + 1, read_buffer.size());
 					const Dictionary message = _parse_line(line, p_id);
 					if (!message.is_empty()) {
 						return message;
@@ -255,6 +318,9 @@ Dictionary McpClient::_request(const String &p_method, const Dictionary &p_param
 		if (response.is_empty()) {
 			Dictionary failure;
 			failure["error"] = vformat("MCP request timed out: %s", p_method);
+			if (!stderr_tail.is_empty()) {
+				failure["stderr"] = String::utf8((const char *)stderr_tail.ptr(), stderr_tail.size()).strip_edges();
+			}
 			return failure;
 		}
 		return response;
@@ -325,6 +391,7 @@ Dictionary McpClient::_http_request(const Dictionary &p_message, int p_timeout_m
 		return failure;
 	}
 	const uint64_t deadline = OS::get_singleton()->get_ticks_msec() + uint64_t(MAX(1, p_timeout_ms));
+	PollBackoff wait(8);
 	while (client->get_status() == HTTPClient::STATUS_CONNECTING || client->get_status() == HTTPClient::STATUS_RESOLVING) {
 		client->poll();
 		if (OS::get_singleton()->get_ticks_msec() > deadline) {
@@ -333,7 +400,7 @@ Dictionary McpClient::_http_request(const Dictionary &p_message, int p_timeout_m
 			failure["error"] = "MCP HTTP connect timed out";
 			return failure;
 		}
-		OS::get_singleton()->delay_usec(1000);
+		wait.wait();
 	}
 	if (client->get_status() != HTTPClient::STATUS_CONNECTED) {
 		client->close();
@@ -364,7 +431,7 @@ Dictionary McpClient::_http_request(const Dictionary &p_message, int p_timeout_m
 			failure["error"] = "MCP HTTP request timed out";
 			return failure;
 		}
-		OS::get_singleton()->delay_usec(1000);
+		wait.wait();
 	}
 	if (client->get_status() != HTTPClient::STATUS_BODY) {
 		client->close();
@@ -382,7 +449,7 @@ Dictionary McpClient::_http_request(const Dictionary &p_message, int p_timeout_m
 	}
 	const int64_t expected_body = client->get_response_body_length();
 	int64_t received_body = 0;
-	String response_body;
+	PackedByteArray response_bytes;
 	while (client->get_status() == HTTPClient::STATUS_BODY) {
 		client->poll();
 		const PackedByteArray chunk = client->read_response_body_chunk();
@@ -393,10 +460,11 @@ Dictionary McpClient::_http_request(const Dictionary &p_message, int p_timeout_m
 			if (OS::get_singleton()->get_ticks_msec() > deadline) {
 				break;
 			}
-			OS::get_singleton()->delay_usec(1000);
+			wait.wait();
 			continue;
 		}
-		response_body += String::utf8((const char *)chunk.ptr(), int(chunk.size()));
+		wait.reset();
+		response_bytes.append_array(chunk);
 		received_body += chunk.size();
 		if (expected_body >= 0 && received_body >= expected_body) {
 			break;
@@ -406,6 +474,7 @@ Dictionary McpClient::_http_request(const Dictionary &p_message, int p_timeout_m
 		}
 	}
 	client->close();
+	const String response_body = response_bytes.is_empty() ? String() : String::utf8((const char *)response_bytes.ptr(), int(response_bytes.size()));
 	const int64_t id = int64_t(p_message.get("id", 0));
 	if (id <= 0) {
 		return Dictionary();

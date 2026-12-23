@@ -1,3 +1,33 @@
+/**************************************************************************/
+/*  chat_presentation.cpp                                                 */
+/**************************************************************************/
+/*                         This file is part of:                          */
+/*                             GODOT ENGINE                               */
+/*                        https://godotengine.org                         */
+/**************************************************************************/
+/* Copyright (c) 2014-present Godot Engine contributors (see AUTHORS.md). */
+/* Copyright (c) 2007-2014 Juan Linietsky, Ariel Manzur.                  */
+/*                                                                        */
+/* Permission is hereby granted, free of charge, to any person obtaining  */
+/* a copy of this software and associated documentation files (the        */
+/* "Software"), to deal in the Software without restriction, including    */
+/* without limitation the rights to use, copy, modify, merge, publish,    */
+/* distribute, sublicense, and/or sell copies of the Software, and to     */
+/* permit persons to whom the Software is furnished to do so, subject to  */
+/* the following conditions:                                              */
+/*                                                                        */
+/* The above copyright notice and this permission notice shall be         */
+/* included in all copies or substantial portions of the Software.        */
+/*                                                                        */
+/* THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND,        */
+/* EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF     */
+/* MERCHANTABILITY, FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. */
+/* IN NO EVENT SHALL THE AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY   */
+/* CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER IN AN ACTION OF CONTRACT,   */
+/* TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION WITH THE      */
+/* SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.                 */
+/**************************************************************************/
+
 #include "llm/chat_presentation.h"
 
 #include "core/io/json.h"
@@ -31,7 +61,7 @@ Dictionary _card(const String &p_kind, const String &p_role, const String &p_tit
 String _tool_intent(const String &p_tool, const String &p_capability) {
 	if (p_capability == "workspace.write" || p_capability == "scene.write" || p_capability == "resource.write") {
 		// A git commit stages paths but writes no artifact of its own; it is the
-		// local analogue of the terminal calls dsh deliberately excludes.
+		// local analog of the terminal calls dsh deliberately excludes.
 		if (!p_tool.begins_with("git.")) {
 			return "edit";
 		}
@@ -104,7 +134,7 @@ String _trim_text(const String &p_text, int p_limit) {
 	if (text.length() <= p_limit) {
 		return text;
 	}
-	return text.substr(0, p_limit) + vformat(TTR("\n... (truncated, %d characters total)"), text.length());
+	return text.substr(0, p_limit) + TTR("\n... (truncated, {v} characters total)").format(Dictionary({ { "v", text.length() } }));
 }
 
 // Tool messages and engine errors are English by contract. The card is the
@@ -203,7 +233,7 @@ String _terminal_status_message(const Dictionary &p_state) {
 	}
 	if (status == "max_steps") {
 		const int max_steps = int(p_state.get("max_steps", 0));
-		return vformat(TTR("Reached the maximum step count (%d); the chat stopped. Check the current result, or narrow the request and retry unfinished parts."), max_steps);
+		return TTR("Reached the maximum step count ({max_steps}); the chat stopped. Check the current result, or narrow the request and retry unfinished parts.").format(Dictionary({ { "max_steps", max_steps } }));
 	}
 	return String();
 }
@@ -317,6 +347,94 @@ String _result_summary(const Dictionary &p_result) {
 // its exit code, a read shows the file and its size, a diff shows the churn. A
 // generic "Completed" cannot answer "what did this step actually touch", which
 // is the question the transcript is for.
+static String _compact_result_value(const Variant &p_value) {
+	switch (p_value.get_type()) {
+		case Variant::NIL:
+			return String();
+		case Variant::BOOL:
+			return bool(p_value) ? "true" : "false";
+		case Variant::INT:
+			return String::num_int64(int64_t(p_value));
+		case Variant::FLOAT:
+			return String::num(double(p_value), 2);
+		case Variant::STRING:
+			return String(p_value);
+		case Variant::ARRAY:
+			return vformat("%d items", Array(p_value).size());
+		case Variant::DICTIONARY:
+			return vformat("%d fields", Dictionary(p_value).size());
+		default:
+			return String(p_value);
+	}
+}
+
+static String _summarize_tool_data(const Dictionary &p_data) {
+	PackedStringArray lines;
+	const String scene = String(p_data.get("scene", p_data.get("scene_path", "")));
+	if (!scene.is_empty()) {
+		lines.push_back("scene: " + scene);
+	}
+	const String status = String(p_data.get("status", ""));
+	if (!status.is_empty()) {
+		lines.push_back("status: " + status);
+	}
+	if (p_data.has("completed_steps") || p_data.has("step_count")) {
+		const int completed = int(p_data.get("completed_steps", 0));
+		const int total = int(p_data.get("step_count", completed));
+		lines.push_back(total > 0 ? vformat("steps: %d/%d", completed, total) : vformat("steps: %d", completed));
+	}
+	if (p_data.has("elapsed_ms")) {
+		lines.push_back(vformat("elapsed: %d ms", int64_t(p_data.get("elapsed_ms", 0))));
+	}
+	const int failed_step = p_data.has("failed_step") ? int(p_data["failed_step"]) : -1;
+	if (failed_step >= 0) {
+		lines.push_back(vformat("failed step: %d", failed_step));
+	}
+	const Variant errors_value = p_data.get("errors", Variant());
+	if (errors_value.get_type() == Variant::ARRAY && !Array(errors_value).is_empty()) {
+		const Array errors = errors_value;
+		PackedStringArray parts;
+		for (int i = 0; i < errors.size() && i < 3; i++) {
+			parts.push_back(_compact_result_value(errors[i]));
+		}
+		String error_text = String(", ").join(parts);
+		if (errors.size() > 3) {
+			error_text += String::utf8(" …");
+		}
+		lines.push_back("errors: " + error_text);
+	}
+	const String log_path = String(p_data.get("log_path", ""));
+	if (!log_path.is_empty()) {
+		lines.push_back("log: " + log_path);
+	}
+	const String run_id = String(p_data.get("run_id", ""));
+	if (!run_id.is_empty()) {
+		lines.push_back("run: " + run_id);
+	}
+	const Array keys = p_data.keys();
+	int extras = 0;
+	for (int i = 0; i < keys.size() && extras < 6; i++) {
+		const String key = String(keys[i]);
+		if (key == "scene" || key == "scene_path" || key == "status" || key == "completed_steps" ||
+				key == "step_count" || key == "elapsed_ms" || key == "failed_step" || key == "errors" ||
+				key == "log_path" || key == "run_id" || key == "steps" || key == "screenshot" ||
+				key == "logs_tail" || key == "logs_source" || key == "logs_truncated" || key == "ok") {
+			continue;
+		}
+		const Variant::Type type = p_data[keys[i]].get_type();
+		if (type == Variant::ARRAY || type == Variant::DICTIONARY) {
+			continue;
+		}
+		const String value = _compact_result_value(p_data[keys[i]]);
+		if (value.is_empty()) {
+			continue;
+		}
+		lines.push_back(key + ": " + value);
+		extras++;
+	}
+	return String("\n").join(lines);
+}
+
 // The one-line summary says a call finished; the reader still needs the payload
 // to know what it found. Keep a bounded, human-readable head of the result on
 // the card so an expanded group can show the file body, the tree listing or the
@@ -342,11 +460,36 @@ String _tool_result_text(const Dictionary &p_result) {
 				text += String::utf8("\n…");
 			}
 		}
+		if (text.is_empty() && data.has("nodes")) {
+			const Array nodes = data.get("nodes", Array());
+			const String scene_path = String(data.get("scene_path", ""));
+			if (!scene_path.is_empty()) {
+				text = scene_path;
+			}
+			for (int i = 0; i < nodes.size() && i < 200; i++) {
+				if (nodes[i].get_type() != Variant::DICTIONARY) {
+					continue;
+				}
+				const Dictionary node = nodes[i];
+				const String path = String(node.get("path", node.get("name", "")));
+				const String type = String(node.get("type", ""));
+				if (!text.is_empty()) {
+					text += "\n";
+				}
+				text += path;
+				if (!type.is_empty()) {
+					text += "  [" + type + "]";
+				}
+			}
+			if (bool(data.get("truncated", false))) {
+				text += String::utf8("\n…");
+			}
+		}
 		if (text.is_empty() && !String(data.get("base64", "")).is_empty()) {
 			text = vformat("base64 · %d bytes", int64_t(data.get("returned_bytes", data.get("bytes", 0))));
 		}
 		if (text.is_empty()) {
-			text = JSON::stringify(data, "\n");
+			text = _summarize_tool_data(data);
 		}
 	}
 	if (text.is_empty()) {
@@ -389,8 +532,37 @@ String _tool_detail_line(const String &p_tool, const Dictionary &p_args, const D
 		detail = vformat("exit %d", exit_code);
 	} else if (additions > 0 || deletions > 0) {
 		detail = vformat("+%d -%d", additions, deletions);
-	} else if (item_count > 0) {
-		detail = item_count == 1 ? "1 item" : vformat("%d items", item_count);
+	}
+	// Tool-call rows read better with what the model actually asked for
+	// (delegated task, queried path, command) than a bare result item count.
+	if (detail.is_empty()) {
+		const String task = String(p_args.get("task", p_args.get("goal", p_args.get("query", p_args.get("title", "")))));
+		String role_text;
+		const Variant roles_value = p_args.get("roles", p_args.get("role", Variant()));
+		if (roles_value.get_type() == Variant::ARRAY) {
+			const Array role_list = roles_value;
+			PackedStringArray parts;
+			for (int r = 0; r < role_list.size() && r < 4; r++) {
+				parts.push_back(String(role_list[r]));
+			}
+			role_text = String(", ").join(parts);
+		} else if (roles_value.get_type() == Variant::STRING) {
+			role_text = String(roles_value);
+		}
+		if (!task.is_empty()) {
+			detail = _trim_text(task, 52);
+			if (!role_text.is_empty()) {
+				detail += String::utf8("  ·  ") + role_text;
+			}
+		} else if (!role_text.is_empty()) {
+			detail = role_text;
+		} else if (item_count > 0 && !p_tool.begins_with("agent.")) {
+			detail = item_count == 1 ? "1 item" : vformat("%d items", item_count);
+		} else if (p_tool.begins_with("agent.wait")) {
+			detail = TTR(String::utf8("等待子代理回报"));
+		} else if (item_count > 0) {
+			detail = item_count == 1 ? "1 item" : vformat("%d items", item_count);
+		}
 	}
 	const String command = String(p_args.get("command", p_args.get("cmd", "")));
 	if (!command.is_empty() && exit_code >= 0) {
@@ -398,9 +570,7 @@ String _tool_detail_line(const String &p_tool, const Dictionary &p_args, const D
 	}
 	const int duration_ms = int(data.get("ms", data.get("duration_ms", 0)));
 	if (duration_ms > 0 && !detail.is_empty()) {
-		detail += String::utf8("  ·  ") + (duration_ms >= 1000
-				? vformat("%.1fs", duration_ms / 1000.0)
-				: vformat("%dms", duration_ms));
+		detail += String::utf8("  ·  ") + (duration_ms >= 1000 ? vformat("%.1fs", duration_ms / 1000.0) : vformat("%dms", duration_ms));
 	}
 	return detail;
 }
@@ -483,9 +653,7 @@ Array _plan_steps_text(const Dictionary &p_task) {
 		}
 		const Dictionary item = acceptance[i];
 		const bool passed = bool(item.get("passed", false));
-		lines.push_back(vformat(TTR("  %s verification: %s"),
-				passed ? String::utf8("✓") : String::utf8("·"),
-				String(item.get("text", item.get("id", "")))));
+		lines.push_back(TTR("  {v} verification: {v1}").format(Dictionary({ { "v", passed ? String::utf8("✓") : String::utf8("·") }, { "v1", String(item.get("text", item.get("id", ""))) } })));
 	}
 	return lines;
 }
@@ -689,10 +857,7 @@ Array ChatPresentation::build(const Array &p_history, const Dictionary &p_state,
 		const String state = String(p_task.get("state", "planning"));
 		const String title = String(p_task.get("title", TTR("Task Plan")));
 		const Array plan_steps = p_task.get("steps", Array());
-		String content = vformat(TTR("Status %s | %d/%d steps | verification %d/%d"),
-				_task_state_label(state),
-				int(p_task.get("step_count", 0)), plan_steps.size(),
-				int(p_task.get("acceptance_passed", 0)), int(p_task.get("acceptance_count", 0)));
+		String content = TTR("Status {v} | {v1}/{v2} steps | verification {v3}/{v4}").format(Dictionary({ { "v", _task_state_label(state) }, { "v1", int(p_task.get("step_count", 0)) }, { "v2", plan_steps.size() }, { "v3", int(p_task.get("acceptance_passed", 0)) }, { "v4", int(p_task.get("acceptance_count", 0)) } }));
 		const Array lines = _plan_steps_text(p_task);
 		if (!lines.is_empty()) {
 			content += "\n";
@@ -749,4 +914,3 @@ Array ChatPresentation::build(const Array &p_history, const Dictionary &p_state,
 }
 
 } // namespace agent
-

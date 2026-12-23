@@ -1,18 +1,50 @@
+/**************************************************************************/
+/*  runtime_manager.cpp                                                   */
+/**************************************************************************/
+/*                         This file is part of:                          */
+/*                             GODOT ENGINE                               */
+/*                        https://godotengine.org                         */
+/**************************************************************************/
+/* Copyright (c) 2014-present Godot Engine contributors (see AUTHORS.md). */
+/* Copyright (c) 2007-2014 Juan Linietsky, Ariel Manzur.                  */
+/*                                                                        */
+/* Permission is hereby granted, free of charge, to any person obtaining  */
+/* a copy of this software and associated documentation files (the        */
+/* "Software"), to deal in the Software without restriction, including    */
+/* without limitation the rights to use, copy, modify, merge, publish,    */
+/* distribute, sublicense, and/or sell copies of the Software, and to     */
+/* permit persons to whom the Software is furnished to do so, subject to  */
+/* the following conditions:                                              */
+/*                                                                        */
+/* The above copyright notice and this permission notice shall be         */
+/* included in all copies or substantial portions of the Software.        */
+/*                                                                        */
+/* THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND,        */
+/* EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF     */
+/* MERCHANTABILITY, FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. */
+/* IN NO EVENT SHALL THE AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY   */
+/* CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER IN AN ACTION OF CONTRACT,   */
+/* TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION WITH THE      */
+/* SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.                 */
+/**************************************************************************/
+
 #include "runtime/runtime_manager.h"
 
 #include "agent_host.h"
-#include "core/object_inspect_util.h"
-#include "project/acceptance.h"
 #include "logs/log_tail.h"
+#include "project/acceptance.h"
 #include "runtime/runtime_server.h"
 
+#include "core/agent_metrics.h"
 #include "core/config/project_settings.h"
 #include "core/io/dir_access.h"
 #include "core/io/file_access.h"
 #include "core/io/json.h"
 #include "core/io/tcp_server.h"
+#include "core/object_inspect_util.h"
 #include "core/os/os.h"
 #include "core/os/time.h"
+#include "core/poll_wait.h"
 #include "core/variant/array.h"
 #include "servers/display/display_server.h"
 
@@ -21,6 +53,12 @@ namespace agent {
 namespace {
 
 constexpr int64_t MAX_RUNTIME_INCOMING_BYTES = 64 * 1024 * 1024;
+// A2: how long one runtime.wait call may hold the main thread before it returns
+// status="running" + wait_id. Short waits (a few frames, a fast property flip)
+// still complete inline; a long wait no longer freezes the editor for up to 60 s.
+constexpr uint64_t RUNTIME_WAIT_INLINE_MS = 800;
+// An abandoned wait job releases its remote handles and is forgotten after this.
+constexpr uint64_t RUNTIME_WAIT_JOB_TTL_MS = 120000;
 
 bool _cmdline_has(const String &p_flag) {
 	const List<String> args = OS::get_singleton()->get_cmdline_args();
@@ -148,6 +186,9 @@ RuntimeManager::~RuntimeManager() {
 
 void RuntimeManager::initialize() {
 	_parse_endpoint_args();
+	// Publish the wait-job gauge even before the first runtime.wait, so the
+	// metrics snapshot always reports how many resumable waits are live.
+	_update_wait_job_gauge();
 }
 
 void RuntimeManager::_parse_endpoint_args() {
@@ -177,6 +218,27 @@ void RuntimeManager::_parse_endpoint_args() {
 void RuntimeManager::on_frame() {
 	if (endpoint != nullptr) {
 		endpoint->poll();
+	}
+	if (!wait_jobs.is_empty()) {
+		const uint64_t now = Time::get_singleton()->get_ticks_msec();
+		Vector<String> expired;
+		for (const KeyValue<String, WaitJob *> &E : wait_jobs) {
+			if (now > E.value->touched_ms + RUNTIME_WAIT_JOB_TTL_MS) {
+				expired.push_back(E.key);
+			}
+		}
+		for (int i = 0; i < expired.size(); i++) {
+			WaitJob **slot = wait_jobs.getptr(expired[i]);
+			if (slot == nullptr || *slot == nullptr) {
+				continue;
+			}
+			WaitJob *job = *slot;
+			Run **run_slot = runs.getptr(job->run_id);
+			Run *run = run_slot != nullptr ? *run_slot : nullptr;
+			const bool alive = run != nullptr && !run->has_exit_code && run->pid > 0 &&
+					run->peer.is_valid() && OS::get_singleton()->is_process_running(run->pid);
+			_wait_job_finish(job, alive ? run : nullptr, alive);
+		}
 	}
 }
 
@@ -226,6 +288,7 @@ void RuntimeManager::_connect_endpoint(Run &p_run) {
 }
 
 bool RuntimeManager::_request(Run &p_run, const String &p_method, const Dictionary &p_params, Dictionary &r_response, int p_timeout_ms) {
+	ScopedMetricTimer metric_timer("runtime_request_ms");
 	const uint64_t deadline = Time::get_singleton()->get_ticks_msec() + uint64_t(p_timeout_ms);
 	_connect_endpoint(p_run);
 	if (p_run.peer.is_null()) {
@@ -234,6 +297,7 @@ bool RuntimeManager::_request(Run &p_run, const String &p_method, const Dictiona
 
 	// connect_to_host() is non-blocking on Godot's TCP socket. Wait for the
 	// connection before writing, otherwise the first request is silently lost.
+	int connect_spin = 0;
 	while (p_run.peer.is_valid() && Time::get_singleton()->get_ticks_msec() < deadline) {
 		const StreamPeerSocket::Status status = p_run.peer->get_status();
 		if (status == StreamPeerSocket::STATUS_CONNECTED) {
@@ -245,7 +309,11 @@ bool RuntimeManager::_request(Run &p_run, const String &p_method, const Dictiona
 			return false;
 		}
 		p_run.peer->poll();
-		OS::get_singleton()->delay_usec(1000);
+		// Short spin first: a local game endpoint usually connects within a few
+		// hundred microseconds; sleeping a full millisecond on every turn was pure
+		// added latency. Back off to 1 ms only when the peer is really slow.
+		OS::get_singleton()->delay_usec(connect_spin < 16 ? 100 : 1000);
+		connect_spin++;
 	}
 	if (p_run.peer.is_null() || p_run.peer->get_status() != StreamPeerSocket::STATUS_CONNECTED) {
 		return false;
@@ -268,6 +336,7 @@ bool RuntimeManager::_request(Run &p_run, const String &p_method, const Dictiona
 		return false;
 	}
 
+	int response_spin = 0;
 	while (Time::get_singleton()->get_ticks_msec() < deadline) {
 		p_run.peer->poll();
 		const StreamPeerSocket::Status status = p_run.peer->get_status();
@@ -330,7 +399,10 @@ bool RuntimeManager::_request(Run &p_run, const String &p_method, const Dictiona
 			}
 			return true;
 		}
-		OS::get_singleton()->delay_usec(1000);
+		// Adaptive backoff: 100 us for the first 2 ms (a local game answers a state
+		// probe well inside that), then 500 us for another ~8 ms, then 1 ms.
+		OS::get_singleton()->delay_usec(response_spin < 20 ? 100 : (response_spin < 36 ? 500 : 1000));
+		response_spin++;
 	}
 	return false;
 }
@@ -914,8 +986,9 @@ ToolResult RuntimeManager::_step(const String &p_run_id, const String &p_session
 	const int64_t target_frame = int64_t(started.data.get("target_frame", start_frame));
 	const uint64_t deadline = Time::get_singleton()->get_ticks_msec() + uint64_t(MAX<int64_t>(1000, p_timeout_ms));
 	int64_t frame = start_frame;
+	PollBackoff wait(2);
 	while (frame < target_frame && Time::get_singleton()->get_ticks_msec() < deadline) {
-		OS::get_singleton()->delay_usec(1000);
+		wait.wait();
 		Dictionary response;
 		ToolResult error;
 		Run *run = _owned_run(p_run_id, p_session_id, error);
@@ -1366,6 +1439,33 @@ ToolResult RuntimeManager::pick(const Dictionary &p_args, const String &p_sessio
 }
 
 ToolResult RuntimeManager::wait(const Dictionary &p_args, const String &p_session_id) {
+	ScopedMetricTimer metric_timer("runtime_wait_ms");
+	// A2: wait is resumable. A call that cannot meet its condition within
+	// RUNTIME_WAIT_INLINE_MS hands back status="running" + wait_id instead of
+	// holding the main thread for up to 60 s; the next call with that wait_id
+	// continues the same state machine (same deadline, same remote handles).
+	const String wait_id = p_args.has("wait_id") ? String(p_args["wait_id"]).strip_edges() : String();
+	if (!wait_id.is_empty()) {
+		WaitJob **slot = wait_jobs.getptr(wait_id);
+		if (slot == nullptr || *slot == nullptr) {
+			Dictionary data;
+			data["wait_id"] = wait_id;
+			return ToolResult::failure("not_found", "runtime.wait wait_id is unknown or expired", data);
+		}
+		WaitJob *job = *slot;
+		if (!job->session_id.is_empty() && job->session_id != p_session_id) {
+			Dictionary data;
+			data["wait_id"] = wait_id;
+			return ToolResult::failure("forbidden", "runtime.wait wait_id belongs to another session", data);
+		}
+		ToolResult error;
+		Run *run = _owned_run(job->run_id, p_session_id, error);
+		if (run == nullptr) {
+			_wait_job_finish(job, nullptr, false);
+			return error;
+		}
+		return _wait_tick(job, *run, RUNTIME_WAIT_INLINE_MS);
+	}
 	const String run_id = p_args.has("run_id") ? String(p_args["run_id"]) : String();
 	if (run_id.is_empty()) {
 		return ToolResult::failure("precondition_failed", "runtime.wait needs run_id");
@@ -1414,33 +1514,29 @@ ToolResult RuntimeManager::wait(const Dictionary &p_args, const String &p_sessio
 		return ToolResult::failure("runtime_unavailable", "runtime endpoint did not answer runtime.state", data);
 	}
 	const Dictionary initial = state_response.get("data", Dictionary());
-	const int64_t start_frame = int64_t(initial.get("frame", 0));
-	const double start_wall_ms = double(initial.get("wall_elapsed_ms", 0.0));
 	const int64_t start_ticks = int64_t(Time::get_singleton()->get_ticks_msec());
-	const int64_t deadline = start_ticks + timeout_ms;
-	int property_handle = 0;
-	auto release_property = [&]() {
-		if (property_handle == 0) {
-			return;
-		}
-		Dictionary release_params;
-		release_params["action"] = "release";
-		release_params["handle"] = property_handle;
-		Dictionary ignored;
-		_request(*run, "runtime.object", release_params, ignored, 500);
-		property_handle = 0;
-	};
-	bool signal_watching = false;
-	auto release_signal = [&]() {
-		if (!signal_watching) {
-			return;
-		}
-		Dictionary release_params;
-		release_params["action"] = "unwatch";
-		Dictionary ignored;
-		_request(*run, "runtime.signal", release_params, ignored, 500);
-		signal_watching = false;
-	};
+
+	WaitJob *job = memnew(WaitJob);
+	wait_job_counter++;
+	job->id = "wait_" + String::num_int64(int64_t(OS::get_singleton()->get_ticks_usec())) + "_" + String::num_int64(int64_t(wait_job_counter));
+	job->run_id = run->run_id;
+	job->session_id = p_session_id;
+	job->mode = mode;
+	job->timeout_ms = timeout_ms;
+	job->poll_ms = poll_ms;
+	job->frames = frames;
+	job->milliseconds = milliseconds;
+	job->command = command;
+	job->command_args = command_args;
+	job->expected = expected;
+	job->path = path;
+	job->property = property;
+	job->signal_name = signal_name;
+	job->start_frame = int64_t(initial.get("frame", 0));
+	job->start_wall_ms = double(initial.get("wall_elapsed_ms", 0.0));
+	job->deadline_ms = start_ticks + timeout_ms;
+	job->touched_ms = uint64_t(start_ticks);
+
 	if (mode == "property") {
 		Dictionary attach_params;
 		attach_params["action"] = "attach";
@@ -1453,19 +1549,19 @@ ToolResult RuntimeManager::wait(const Dictionary &p_args, const String &p_sessio
 			data["path"] = path;
 			data["code"] = attach_response.get("code", "runtime_unavailable");
 			data["message"] = attach_response.get("message", String());
+			memdelete(job);
 			return ToolResult::failure("not_found", "runtime.wait cannot attach the object path", data);
 		}
 		const Dictionary attached = attach_response.get("data", Dictionary());
-		property_handle = int(attached.get("handle", 0));
-		if (property_handle == 0) {
+		job->property_handle = int(attached.get("handle", 0));
+		if (job->property_handle == 0) {
 			Dictionary data;
 			data["run_id"] = run->run_id;
 			data["path"] = path;
+			memdelete(job);
 			return ToolResult::failure("not_found", "runtime.wait attach returned no handle", data);
 		}
 	}
-	int attempts = 0;
-	Dictionary last;
 
 	if (mode == "signal") {
 		Dictionary watch_params;
@@ -1473,7 +1569,7 @@ ToolResult RuntimeManager::wait(const Dictionary &p_args, const String &p_sessio
 		watch_params["path"] = path;
 		watch_params["signal"] = signal_name;
 		Dictionary watch_response;
-		signal_watching = true;
+		job->signal_watching = true;
 		if (!_request(*run, "runtime.signal", watch_params, watch_response, 500) || !bool(watch_response.get("ok", false))) {
 			Dictionary data;
 			data["run_id"] = run->run_id;
@@ -1482,142 +1578,231 @@ ToolResult RuntimeManager::wait(const Dictionary &p_args, const String &p_sessio
 			data["signal"] = signal_name;
 			data["code"] = watch_response.get("code", "runtime_unavailable");
 			data["message"] = watch_response.get("message", String());
-			release_signal();
+			_wait_release_remote(job, run);
+			memdelete(job);
 			return ToolResult::failure("not_found", "runtime.wait cannot watch the signal", data);
 		}
 	}
 
-	while (Time::get_singleton()->get_ticks_msec() < uint64_t(deadline)) {
-		_poll_process(*run);
-		if (run->has_exit_code || (run->pid > 0 && !OS::get_singleton()->is_process_running(run->pid))) {
+	wait_jobs.insert(job->id, job);
+	_update_wait_job_gauge();
+	return _wait_tick(job, *run, RUNTIME_WAIT_INLINE_MS);
+}
+
+void RuntimeManager::_wait_release_remote(WaitJob *p_job, Run *p_run) {
+	if (p_job == nullptr || p_run == nullptr) {
+		return;
+	}
+	if (p_job->property_handle != 0) {
+		Dictionary release_params;
+		release_params["action"] = "release";
+		release_params["handle"] = p_job->property_handle;
+		Dictionary ignored;
+		_request(*p_run, "runtime.object", release_params, ignored, 500);
+		p_job->property_handle = 0;
+	}
+	if (p_job->signal_watching) {
+		Dictionary release_params;
+		release_params["action"] = "unwatch";
+		Dictionary ignored;
+		_request(*p_run, "runtime.signal", release_params, ignored, 500);
+		p_job->signal_watching = false;
+	}
+}
+
+void RuntimeManager::_wait_job_finish(WaitJob *p_job, Run *p_run, bool p_release_remote) {
+	if (p_job == nullptr) {
+		return;
+	}
+	if (p_release_remote) {
+		_wait_release_remote(p_job, p_run);
+	}
+	wait_jobs.erase(p_job->id);
+	memdelete(p_job);
+	_update_wait_job_gauge();
+}
+
+void RuntimeManager::_update_wait_job_gauge() {
+	AgentMetrics::singleton().set_gauge("runtime_wait_jobs", double(wait_jobs.size()));
+}
+
+ToolResult RuntimeManager::_wait_tick(WaitJob *p_job, Run &p_run, uint64_t p_inline_ms) {
+	const uint64_t started = Time::get_singleton()->get_ticks_msec();
+	const uint64_t inline_deadline = started + p_inline_ms;
+	p_job->touched_ms = started;
+	while (true) {
+		const uint64_t now = Time::get_singleton()->get_ticks_msec();
+		if (now >= uint64_t(p_job->deadline_ms)) {
 			Dictionary data;
-			data["run_id"] = run->run_id;
-			data["mode"] = mode;
-			data["status"] = run->status;
-			data["exit_code"] = run->exit_code;
-			data["last"] = last;
-			release_property();
-			release_signal();
+			data["run_id"] = p_run.run_id;
+			data["mode"] = p_job->mode;
+			data["timeout_ms"] = p_job->timeout_ms;
+			data["attempts"] = p_job->attempts;
+			data["timed_out"] = true;
+			data["last"] = p_job->last;
+			data["path"] = p_job->path;
+			data["signal"] = p_job->signal_name;
+			_wait_job_finish(p_job, &p_run, true);
+			return ToolResult::failure("timeout", "runtime.wait condition was not met before timeout", data);
+		}
+		_poll_process(p_run);
+		if (p_run.has_exit_code || (p_run.pid > 0 && !OS::get_singleton()->is_process_running(p_run.pid))) {
+			Dictionary data;
+			data["run_id"] = p_run.run_id;
+			data["mode"] = p_job->mode;
+			data["status"] = p_run.status;
+			data["exit_code"] = p_run.exit_code;
+			data["last"] = p_job->last;
+			_wait_job_finish(p_job, &p_run, false);
 			return ToolResult::failure("not_running", "runtime process exited while waiting", data);
 		}
-		attempts++;
+		p_job->attempts++;
 		Dictionary response;
-		if (mode == "frames" || mode == "milliseconds") {
-			if (_request(*run, "runtime.state", Dictionary(), response, 250) && bool(response.get("ok", false))) {
+		if (p_job->mode == "frames" || p_job->mode == "milliseconds") {
+			if (_request(p_run, "runtime.state", Dictionary(), response, 250) && bool(response.get("ok", false))) {
 				const Dictionary state = response.get("data", Dictionary());
-				last = state;
-				if (mode == "frames") {
-					const int64_t frame = int64_t(state.get("frame", start_frame));
-					if (frame >= start_frame + frames) {
+				p_job->last = state;
+				if (p_job->mode == "frames") {
+					const int64_t frame = int64_t(state.get("frame", p_job->start_frame));
+					if (frame >= p_job->start_frame + p_job->frames) {
 						Dictionary data = state;
-						data["run_id"] = run->run_id;
-						data["mode"] = mode;
-						data["start_frame"] = start_frame;
+						data["run_id"] = p_run.run_id;
+						data["mode"] = p_job->mode;
+						data["start_frame"] = p_job->start_frame;
 						data["end_frame"] = frame;
-						data["frames"] = frames;
-						data["attempts"] = attempts;
-						release_property();
+						data["frames"] = p_job->frames;
+						data["attempts"] = p_job->attempts;
+						_wait_job_finish(p_job, &p_run, true);
 						return ToolResult::success(data);
 					}
 				} else {
-					const double wall_ms = double(state.get("wall_elapsed_ms", start_wall_ms));
-					if (wall_ms >= start_wall_ms + double(milliseconds)) {
+					const double wall_ms = double(state.get("wall_elapsed_ms", p_job->start_wall_ms));
+					if (wall_ms >= p_job->start_wall_ms + double(p_job->milliseconds)) {
 						Dictionary data = state;
-						data["run_id"] = run->run_id;
-						data["mode"] = mode;
-						data["start_wall_ms"] = start_wall_ms;
+						data["run_id"] = p_run.run_id;
+						data["mode"] = p_job->mode;
+						data["start_wall_ms"] = p_job->start_wall_ms;
 						data["end_wall_ms"] = wall_ms;
-						data["milliseconds"] = milliseconds;
-						data["attempts"] = attempts;
-						release_property();
+						data["milliseconds"] = p_job->milliseconds;
+						data["attempts"] = p_job->attempts;
+						_wait_job_finish(p_job, &p_run, true);
 						return ToolResult::success(data);
 					}
 				}
 			}
-		} else if (mode == "command") {
+		} else if (p_job->mode == "command") {
 			Dictionary params;
 			params["action"] = "call";
-			params["command"] = command;
-			params["args"] = command_args;
-			if (_request(*run, "runtime.command", params, response, 500) && bool(response.get("ok", false))) {
+			params["command"] = p_job->command;
+			params["args"] = p_job->command_args;
+			if (_request(p_run, "runtime.command", params, response, 500) && bool(response.get("ok", false))) {
 				const Dictionary body = response.get("data", Dictionary());
-				last = body;
+				p_job->last = body;
 				const Variant value = body.get("value", Variant());
-				if (expected.is_empty() || _json_value_matches(value, expected)) {
+				if (p_job->expected.is_empty() || _json_value_matches(value, p_job->expected)) {
 					Dictionary data = body;
-					data["run_id"] = run->run_id;
-					data["mode"] = mode;
-					data["command"] = command;
+					data["run_id"] = p_run.run_id;
+					data["mode"] = p_job->mode;
+					data["command"] = p_job->command;
 					data["value"] = value;
 					data["matched"] = true;
-					data["attempts"] = attempts;
+					data["attempts"] = p_job->attempts;
+					_wait_job_finish(p_job, &p_run, true);
 					return ToolResult::success(data);
 				}
 			}
-		} else if (mode == "signal") {
+		} else if (p_job->mode == "signal") {
 			Dictionary params;
 			params["action"] = "poll";
-			if (_request(*run, "runtime.signal", params, response, 500) && bool(response.get("ok", false))) {
+			if (_request(p_run, "runtime.signal", params, response, 500) && bool(response.get("ok", false))) {
 				const Dictionary body = response.get("data", Dictionary());
-				last = body;
+				p_job->last = body;
 				if (bool(body.get("fired", false))) {
 					Dictionary data = body;
-					data["run_id"] = run->run_id;
-					data["mode"] = mode;
-					data["path"] = path;
-					data["signal"] = signal_name;
+					data["run_id"] = p_run.run_id;
+					data["mode"] = p_job->mode;
+					data["path"] = p_job->path;
+					data["signal"] = p_job->signal_name;
 					data["matched"] = true;
-					data["attempts"] = attempts;
-					release_property();
-					release_signal();
+					data["attempts"] = p_job->attempts;
+					_wait_job_finish(p_job, &p_run, true);
 					return ToolResult::success(data);
 				}
 			}
 		} else {
 			Dictionary params;
 			params["action"] = "get";
-			params["handle"] = property_handle;
-			params["names"] = Array{ property };
-			if (_request(*run, "runtime.object", params, response, 500) && bool(response.get("ok", false))) {
+			params["handle"] = p_job->property_handle;
+			params["names"] = Array{ p_job->property };
+			if (_request(p_run, "runtime.object", params, response, 500) && bool(response.get("ok", false))) {
 				const Dictionary body = response.get("data", Dictionary());
-				last = body;
+				p_job->last = body;
 				const Dictionary values = body.get("properties", Dictionary());
-				if (values.has(property)) {
-					const Variant value = values[property];
-					Variant expected_value = expected;
-					if (expected.has("value") && expected.size() == 1) {
-						expected_value = expected["value"];
+				if (values.has(p_job->property)) {
+					const Variant value = values[p_job->property];
+					Variant expected_value = p_job->expected;
+					if (p_job->expected.has("value") && p_job->expected.size() == 1) {
+						expected_value = p_job->expected["value"];
 					}
-					if (expected.is_empty() || _json_value_matches(value, expected_value)) {
+					if (p_job->expected.is_empty() || _json_value_matches(value, expected_value)) {
 						Dictionary data;
-						data["run_id"] = run->run_id;
-						data["mode"] = mode;
-						data["path"] = path;
-						data["property"] = property;
+						data["run_id"] = p_run.run_id;
+						data["mode"] = p_job->mode;
+						data["path"] = p_job->path;
+						data["property"] = p_job->property;
 						data["value"] = value;
 						data["matched"] = true;
-						data["attempts"] = attempts;
-						release_property();
+						data["attempts"] = p_job->attempts;
+						_wait_job_finish(p_job, &p_run, true);
 						return ToolResult::success(data);
 					}
 				}
 			}
 		}
-		OS::get_singleton()->delay_usec(poll_ms * 1000);
+		const uint64_t after = Time::get_singleton()->get_ticks_msec();
+		const uint64_t limit = MIN(uint64_t(p_job->deadline_ms), inline_deadline);
+		if (after >= limit) {
+			break;
+		}
+		// poll_ms stays the minimum interval between probes; the last sleep of a
+		// window is clipped so a call never overshoots its deadline by a poll period.
+		const uint64_t left = limit - after;
+		const uint64_t sleep_ms = MIN(uint64_t(p_job->poll_ms), MAX(uint64_t(1), left));
+		OS::get_singleton()->delay_usec(int(sleep_ms * 1000));
 	}
 
+	// The job's own timeout can expire before the inline window does: report a
+	// terminal timeout rather than handing back an already-expired wait_id.
+	if (Time::get_singleton()->get_ticks_msec() >= uint64_t(p_job->deadline_ms)) {
+		Dictionary data;
+		data["run_id"] = p_run.run_id;
+		data["mode"] = p_job->mode;
+		data["timeout_ms"] = p_job->timeout_ms;
+		data["attempts"] = p_job->attempts;
+		data["timed_out"] = true;
+		data["last"] = p_job->last;
+		data["path"] = p_job->path;
+		data["signal"] = p_job->signal_name;
+		_wait_job_finish(p_job, &p_run, true);
+		return ToolResult::failure("timeout", "runtime.wait condition was not met before timeout", data);
+	}
+
+	// Inline window spent with the condition still unmet: keep the job (and its
+	// remote handles) alive for the next call instead of blocking the frame.
+	p_job->touched_ms = Time::get_singleton()->get_ticks_msec();
 	Dictionary data;
-	data["run_id"] = run->run_id;
-	data["mode"] = mode;
-	data["timeout_ms"] = timeout_ms;
-	data["attempts"] = attempts;
-	data["timed_out"] = true;
-	data["last"] = last;
-	data["path"] = path;
-	data["signal"] = signal_name;
-	release_property();
-	release_signal();
-	return ToolResult::failure("timeout", "runtime.wait condition was not met before timeout", data);
+	data["wait_id"] = p_job->id;
+	data["run_id"] = p_run.run_id;
+	data["mode"] = p_job->mode;
+	data["status"] = "running";
+	data["timeout_ms"] = p_job->timeout_ms;
+	data["poll_ms"] = p_job->poll_ms;
+	data["attempts"] = p_job->attempts;
+	data["elapsed_ms"] = int64_t(p_job->touched_ms) - (p_job->deadline_ms - p_job->timeout_ms);
+	data["remaining_ms"] = int64_t(p_job->deadline_ms) - int64_t(p_job->touched_ms);
+	data["last"] = p_job->last;
+	data["hint"] = "call runtime.wait again with only this wait_id to keep waiting for the same condition";
+	return ToolResult::success(data);
 }
 
 void RuntimeManager::stop_session_runs(const String &p_session_id) {
@@ -1666,7 +1851,8 @@ ToolResult RuntimeManager::script_profile(const Dictionary &p_args, const String
 	}
 	const int64_t timeout_ms = CLAMP(p_args.has("timeout_ms") ? int64_t(p_args["timeout_ms"]) : 1000, 200, 10000);
 	Dictionary params;
-	params["action"] = action == "script_start" ? "start" : action == "script_stop" ? "stop" : "read";
+	params["action"] = action == "script_start" ? "start" : action == "script_stop" ? "stop"
+																					: "read";
 	return _control(run_id, p_session_id, "runtime.profile.script", params, int(timeout_ms), action);
 }
 
@@ -1736,6 +1922,11 @@ Dictionary RuntimeManager::snapshot() const {
 }
 
 void RuntimeManager::shutdown() {
+	for (const KeyValue<String, WaitJob *> &E : wait_jobs) {
+		memdelete(E.value);
+	}
+	wait_jobs.clear();
+	_update_wait_job_gauge();
 	if (endpoint != nullptr) {
 		memdelete(endpoint);
 		endpoint = nullptr;

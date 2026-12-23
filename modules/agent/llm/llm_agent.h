@@ -1,20 +1,52 @@
+/**************************************************************************/
+/*  llm_agent.h                                                           */
+/**************************************************************************/
+/*                         This file is part of:                          */
+/*                             GODOT ENGINE                               */
+/*                        https://godotengine.org                         */
+/**************************************************************************/
+/* Copyright (c) 2014-present Godot Engine contributors (see AUTHORS.md). */
+/* Copyright (c) 2007-2014 Juan Linietsky, Ariel Manzur.                  */
+/*                                                                        */
+/* Permission is hereby granted, free of charge, to any person obtaining  */
+/* a copy of this software and associated documentation files (the        */
+/* "Software"), to deal in the Software without restriction, including    */
+/* without limitation the rights to use, copy, modify, merge, publish,    */
+/* distribute, sublicense, and/or sell copies of the Software, and to     */
+/* permit persons to whom the Software is furnished to do so, subject to  */
+/* the following conditions:                                              */
+/*                                                                        */
+/* The above copyright notice and this permission notice shall be         */
+/* included in all copies or substantial portions of the Software.        */
+/*                                                                        */
+/* THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND,        */
+/* EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF     */
+/* MERCHANTABILITY, FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. */
+/* IN NO EVENT SHALL THE AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY   */
+/* CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER IN AN ACTION OF CONTRACT,   */
+/* TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION WITH THE      */
+/* SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.                 */
+/**************************************************************************/
+
 #pragma once
 
 // Engine-side LLM loop: one streamed request at a time, tools executed on the
 // main thread through AgentHost, then the result is fed back to the model.
 // Non-blocking: AgentHost calls poll() once per process frame.
 
-#include "core/string/ustring.h"
-#include "core/templates/hash_map.h"
-#include "core/variant/array.h"
-#include "core/variant/dictionary.h"
 #include "llm/chat_presentation.h"
 #include "llm/context_builder.h"
 #include "llm/llm_protocol.h"
 #include "llm/llm_stream.h"
 #include "llm/plan_runner.h"
 #include "llm/repeat_guard.h"
+#include "llm/tool_search_index.h"
 #include "llm/turn_journal.h"
+
+#include "core/string/ustring.h"
+#include "core/templates/hash_map.h"
+#include "core/variant/array.h"
+#include "core/variant/dictionary.h"
 
 #include <mutex>
 
@@ -69,6 +101,13 @@ public:
 	Dictionary pause();
 	Dictionary resume();
 	bool is_paused() const { return paused; }
+	bool is_pause_requested() const { return pause_requested; }
+	// Idle reclamation: the host may drop an idle chat's agent and rebuild it on
+	// demand from ChatStore + the turn journal (see AgentHost::_evict_idle_llm_agents).
+	// Usage totals are the one piece of chat state that is not persisted there,
+	// so the host snapshots them before the drop and restores them after.
+	Dictionary usage_snapshot() const;
+	void restore_usage(const Dictionary &p_usage);
 	// G159: a team-lead approval is recorded inside the agent.team call, but the
 	// child write itself must run after that call releases the session's write
 	// transaction. AgentHost drains this on the next process frame.
@@ -97,6 +136,10 @@ public:
 	void persist_cache();
 	String get_chat_id() const { return chat_id; }
 	Array trace() const { return turn_trace.duplicate(true); }
+	// B2: ranked catalog search without loading anything. Used by the external
+	// bridge (`agent/tools/search`) so probes and tooling can check ranking
+	// without starting a model turn.
+	Dictionary preview_tool_search(const Dictionary &p_args) const { return _search_tools(p_args, false); }
 	Array journal_events(int p_limit = 200, int p_offset = 0) const { return journal.events(p_limit, p_offset); }
 	Dictionary journal_state() const { return journal.summary(); }
 	Dictionary journal_projection() const { return journal.project_state(); }
@@ -114,6 +157,12 @@ public:
 	bool is_busy() const { return phase == PHASE_STREAMING || phase == PHASE_WAITING_APPROVAL; }
 	String phase_name() const;
 	uint64_t get_revision() const { return revision; }
+	// Cheap progress getters for per-frame pollers (subagents, dock). Never build
+	// the full state() dictionary just to read one counter.
+	int steps_used() const { return step_count; }
+	int tool_calls_used() const { return tool_call_count; }
+	const String &run_status() const { return status; }
+	const String &error_text() const { return last_error; }
 
 private:
 	void _clear_state();
@@ -193,7 +242,17 @@ private:
 	// through the external bridge and the editor UI.
 	bool _is_core_tool_name(const String &p_name) const;
 	Dictionary _tool_search(const Dictionary &p_args);
+	Dictionary _search_tools(const Dictionary &p_args, bool p_load) const;
 	bool _absorb_tool_search_result(const Dictionary &p_result);
+	// A1: resources() walks every message (JSON-parsing tool results up to 2 MB)
+	// and stats written files for diffs. `_resources_signature()` is a cheap
+	// O(messages) scalar fingerprint over that input, so an unchanged projection
+	// is returned from `resources_cache` instead of being rebuilt on each
+	// llm_state()/cards() pair.
+	uint64_t _resources_signature(uint64_t &r_host_generation) const;
+	// Canonical tool name for a provider function name, from a prebuilt map of
+	// the session's tool list (avoids one O(tools) scan per tool call).
+	String _resolve_tool_name_cached(const String &p_function_name, const HashMap<String, String> &p_map) const;
 
 	AgentHost *host = nullptr;
 	LlmResponseCache *cache = nullptr;
@@ -201,7 +260,19 @@ private:
 	Dictionary capability_override;
 	TurnJournal journal;
 	RepeatGuard repeat_guard;
-	HashMap<String, bool> loaded_tool_names;
+	// Mutable: the const preview path shares the ranking code with `_tool_search`,
+	// which may load names; only p_load=true writes here.
+	mutable HashMap<String, bool> loaded_tool_names;
+	// A4: `_build_tools()` emits a JSON schema for every resident tool (core +
+	// loaded + planned families). Nothing in it changes between steps unless one
+	// of the inputs fingerprinted by `_tools_signature()` moves, so the emitted
+	// array is memoized. `loaded_tools_revision` is bumped whenever
+	// `loaded_tool_names` is written (tool_search load or reset).
+	String _tools_signature(const Array &p_team_roles) const;
+	mutable Array tools_cache;
+	mutable String tools_cache_signature;
+	mutable bool tools_cache_valid = false;
+	mutable uint64_t loaded_tools_revision = 0;
 	int turn_sequence = 0;
 	String last_runtime_context_hash;
 	String last_runtime_context_text;
@@ -331,6 +402,14 @@ private:
 	uint64_t revision = 0;
 	int prompt_tokens = 0;
 	int completion_tokens = 0;
+	// A7: payload breakdown (ASCII chars, non-ASCII chars, fixed overhead) of the
+	// in-flight request, and whether its provider prompt_tokens has already been
+	// folded into the calibration. One report per request: a retried request
+	// rebuilds and re-arms both.
+	int request_ascii_chars = 0;
+	int request_non_ascii_chars = 0;
+	int request_overhead_tokens = 0;
+	bool prompt_usage_pending = false;
 	// G77: completed turns are folded here when a new ask() starts. The
 	// current turn stays in prompt_tokens/completion_tokens and turn_trace.
 	int session_prompt_tokens = 0;
@@ -364,6 +443,19 @@ private:
 	Array recent_tool_calls;
 	Array turn_trace;
 	uint64_t request_started_ms = 0;
+
+	// B2: cached search index over the session tool list, rebuilt when the
+	// tool-surface signature changes. Mutable so the const preview path shares
+	// the same cache as the model-driven `_tool_search`.
+	mutable ToolSearchIndex tool_search_index;
+	mutable uint64_t tool_search_index_signature = 0;
+	mutable bool tool_search_index_built = false;
+
+	// A1: projection cache for resources() (main thread only).
+	mutable Array resources_cache;
+	mutable uint64_t resources_cache_signature = 0;
+	mutable uint64_t resources_cache_host_generation = 0;
+	mutable bool resources_cache_valid = false;
 };
 
 } // namespace agent

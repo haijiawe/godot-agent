@@ -21,15 +21,24 @@ import sys
 import tempfile
 from pathlib import Path
 
+from harness import DEFAULT_EXE
+from harness import user_dir as godot_user_dir
+
 ROOT = Path(__file__).resolve().parents[1]
 FIXTURE = ROOT / "tests" / "fixtures" / "g73-project"
-DEFAULT_EXE = Path(r"D:\godot-master\godot-master\bin\godot.windows.editor.x86_64.console.exe")
 TITLE = "旧会话仍在"
 EMPTY_TITLE = "空会话不该重置"
 
 
 def _project_root(path: Path) -> str:
     return str(path.resolve()).replace("\\", "/")
+
+
+def _run_dir(path: Path) -> Path:
+    # tempfile.mkdtemp returns the 8.3 short form of %TEMP% when it is set that
+    # way; Godot's globalize_path keeps the form it was launched with, so pass
+    # one canonical long path to both the launcher and the legacy-key seed.
+    return path.resolve()
 
 
 def _legacy_key(path: Path) -> str:
@@ -93,7 +102,10 @@ def _run_inspect(exe: Path, project: Path, timeout: float) -> dict[str, str]:
 
 def _assert(values: dict[str, str], title: str, messages: int) -> None:
     if values.get("G279_TITLE") != title:
-        raise AssertionError(f"title {values.get('G279_TITLE')!r} != {title!r}")
+        raise AssertionError(
+            f"title {values.get('G279_TITLE')!r} != {title!r}; path={values.get('G279_PATH')!r}; "
+            f"chats={values.get('G279_CHATS')!r}"
+        )
     if values.get("G279_MESSAGES") != str(messages):
         raise AssertionError(f"messages {values.get('G279_MESSAGES')!r} != {messages}")
     if not values.get("G279_PROJECT_ID"):
@@ -101,7 +113,7 @@ def _assert(values: dict[str, str], title: str, messages: int) -> None:
 
 
 def run(exe: Path, keep: bool, timeout: float) -> None:
-    temp = Path(tempfile.mkdtemp(prefix="g279-recovery-"))
+    temp = _run_dir(Path(tempfile.mkdtemp(prefix="g279-recovery-")))
     project = temp / "project"
     moved = temp / "moved-project"
     shutil.copytree(FIXTURE, project, ignore=shutil.ignore_patterns(".godot", "*.uid", ".agent"))
@@ -111,7 +123,7 @@ def run(exe: Path, keep: bool, timeout: float) -> None:
         re.sub(r'config/name="[^"]*"', f'config/name="{project_name}"', project_file.read_text(encoding="utf-8")),
         encoding="utf-8",
     )
-    user_dir = Path(os.environ["APPDATA"]) / "Godot" / "app_userdata" / project_name
+    user_dir = godot_user_dir(project_name)
     shutil.rmtree(user_dir, ignore_errors=True)
     user_dir.mkdir(parents=True, exist_ok=True)
     try:
@@ -131,7 +143,10 @@ def run(exe: Path, keep: bool, timeout: float) -> None:
         )
 
         first = _run_inspect(exe, project, timeout)
-        _assert(first, TITLE, 2)
+        try:
+            _assert(first, TITLE, 2)
+        except AssertionError as exc:
+            raise AssertionError(f"{exc}; seeded={legacy}") from None
         primary = Path(first["G279_PATH"].replace("user://", str(user_dir) + "/"))
         if not primary.exists():
             raise AssertionError(f"primary store missing: {primary}")

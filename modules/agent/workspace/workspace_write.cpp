@@ -1,12 +1,44 @@
+/**************************************************************************/
+/*  workspace_write.cpp                                                   */
+/**************************************************************************/
+/*                         This file is part of:                          */
+/*                             GODOT ENGINE                               */
+/*                        https://godotengine.org                         */
+/**************************************************************************/
+/* Copyright (c) 2014-present Godot Engine contributors (see AUTHORS.md). */
+/* Copyright (c) 2007-2014 Juan Linietsky, Ariel Manzur.                  */
+/*                                                                        */
+/* Permission is hereby granted, free of charge, to any person obtaining  */
+/* a copy of this software and associated documentation files (the        */
+/* "Software"), to deal in the Software without restriction, including    */
+/* without limitation the rights to use, copy, modify, merge, publish,    */
+/* distribute, sublicense, and/or sell copies of the Software, and to     */
+/* permit persons to whom the Software is furnished to do so, subject to  */
+/* the following conditions:                                              */
+/*                                                                        */
+/* The above copyright notice and this permission notice shall be         */
+/* included in all copies or substantial portions of the Software.        */
+/*                                                                        */
+/* THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND,        */
+/* EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF     */
+/* MERCHANTABILITY, FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. */
+/* IN NO EVENT SHALL THE AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY   */
+/* CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER IN AN ACTION OF CONTRACT,   */
+/* TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION WITH THE      */
+/* SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.                 */
+/**************************************************************************/
+
 #include "workspace/workspace_write.h"
 
 #include "agent_host.h"
-#include "core/io/dir_access.h"
-#include "core/io/file_access.h"
 #include "sandbox/sandbox.h"
 #include "workspace/editor_file_sync.h"
 #include "workspace/text.h"
 #include "workspace/workspace_util.h"
+
+#include "core/io/dir_access.h"
+#include "core/io/file_access.h"
+#include "core/tool_args.h"
 
 namespace agent {
 
@@ -27,7 +59,8 @@ ToolResult tool_workspace_write(ToolContext &p_ctx) {
 		return write_failure("cancelled", "write was cancelled before it started", data);
 	}
 
-	const String raw_path = String(p_ctx.args.get("path", "")).strip_edges();
+	const ArgsView args(p_ctx.args);
+	const String raw_path = args.str("path").strip_edges();
 	if (raw_path.is_empty()) {
 		return write_failure("invalid_params", "path must not be empty");
 	}
@@ -40,8 +73,8 @@ ToolResult tool_workspace_write(ToolContext &p_ctx) {
 		return write_failure("too_large", "content exceeds the 16 MiB limit");
 	}
 
-	const bool overwrite = bool(p_ctx.args.get("overwrite", false));
-	const bool create_dirs = bool(p_ctx.args.get("create_dirs", true));
+	const bool overwrite = args.boolean("overwrite");
+	const bool create_dirs = args.boolean("create_dirs", true);
 
 	const PathResolution resolved = p_ctx.host->get_path_sandbox().resolve(raw_path);
 	if (!resolved.ok) {

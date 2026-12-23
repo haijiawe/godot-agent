@@ -17,6 +17,7 @@ import sys
 import tempfile
 import time
 from pathlib import Path
+from typing import Any, cast
 
 HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE.parent / "benchmarks"))
@@ -39,14 +40,14 @@ position = Vector2(32, 48)
 """
 
 
-def tool(engine: V2Engine, name: str, arguments: dict, *, confirm: bool = False) -> dict:
-    params: dict = {"name": name, "arguments": arguments}
+def tool(engine: V2Engine, name: str, arguments: dict[str, Any], *, confirm: bool = False) -> dict[str, Any]:
+    params: dict[str, Any] = {"name": name, "arguments": arguments}
     if confirm:
         params["confirm"] = True
     reply = engine.call("tools/call", params)
     if "error" in reply:
         return {"ok": False, "code": "rpc_error", "message": str(reply["error"])}
-    return reply["result"]["structuredContent"]
+    return cast(dict[str, Any], reply["result"]["structuredContent"])
 
 
 def player_position(engine: V2Engine):
@@ -56,6 +57,80 @@ def player_position(engine: V2Engine):
         if node.get("name") == "Player":
             return node.get("properties", {}).get("position")
     return None
+
+
+def run_session(args: argparse.Namespace, project: Path) -> list[tuple[str, bool, object]]:
+    checks: list[tuple[str, bool, object]] = []
+    with V2Engine(exe=args.exe, project=project, token="g309", headless=False, timeout=90.0) as engine:
+        tool(engine, "editor.open", {"path": "res://main.tscn"}, confirm=True)
+        tool(engine, "editor.view", {"action": "main_screen", "name": "2D"}, confirm=True)
+        tool(engine, "editor.ui_edit", {"action": "select", "target": "Inspector"}, confirm=True)
+        tool(engine, "editor.selection", {"paths": ["Main/Player"]}, confirm=True)
+        time.sleep(1.0)
+
+        before = player_position(engine)
+        checks.append(("scene_before", before == [32.0, 48.0], before))
+
+        spins = tool(engine, "editor.ui_query", {"action": "query", "limit": 1000})
+        nodes = spins.get("data", {}).get("nodes", [])
+        sliders = [n for n in nodes if n.get("type") == "EditorSpinSlider"]
+        # The first two sliders on a Sprite2D are position x and y.
+        target = sliders[0] if sliders else {}
+        checks.append((
+            "inspector_sliders_found",
+            len(sliders) >= 2,
+            {"count": len(sliders), "first_value": target.get("value")},
+        ))
+
+        written = tool(
+            engine,
+            "editor.ui_edit",
+            {"action": "set_value", "target": target.get("path", ""), "value": "40"},
+            confirm=True,
+        )
+        time.sleep(0.5)
+        after = player_position(engine)
+        checks.append((
+            "ui_write_reaches_node",
+            after is not None and after[0] == 40.0,
+            {"widget": written.get("data", {}).get("value"), "node": after},
+        ))
+
+        restored = tool(
+            engine,
+            "editor.ui_edit",
+            {"action": "set_value", "target": target.get("path", ""), "value": "32"},
+            confirm=True,
+        )
+        time.sleep(0.5)
+        final = player_position(engine)
+        checks.append((
+            "ui_restore_reaches_node",
+            final is not None and final == before,
+            {"widget": restored.get("data", {}).get("value"), "node": final},
+        ))
+
+        # The scene tree row and the editor selection have to agree, otherwise
+        # clicking the row and selecting by path are two different worlds.
+        tree: dict[str, Any] = next(
+            (n for n in nodes if n.get("kind") == "tree" and "SceneTreeEditor" in n.get("path", "")), {}
+        )
+        print("SCENE_TREE", tree.get("path", "")[-60:])
+        if tree:
+            sel_result = tool(
+                engine, "editor.ui_edit", {"action": "select", "target": tree["path"], "value": "Main"}, confirm=True
+            )
+            print("TREE_SEL", json.dumps(sel_result, ensure_ascii=False)[:400])
+            time.sleep(0.3)
+            selection = tool(engine, "editor.selection", {})
+            picked = [n.get("path") for n in selection.get("data", {}).get("nodes", [])]
+            checks.append(("tree_row_matches_selection", "/root/Main" in picked, picked))
+
+        # A toggle write must not start the game or change project state. The
+        # button probed here is the pause toggle, which is inert when idle.
+        toggles = [n for n in nodes if n.get("toggle_mode") and "Pause" in (n.get("text") or "")]
+        checks.append(("toggles_identified", bool(toggles), [n.get("text") for n in toggles][:3]))
+    return checks
 
 
 def main() -> int:
@@ -71,60 +146,22 @@ def main() -> int:
     (project / "main.tscn").write_text(SCENE_TEXT, encoding="utf-8")
 
     checks: list[tuple[str, bool, object]] = []
+    last_error: BaseException | None = None
     try:
-        with V2Engine(exe=args.exe, project=project, token="g309", headless=False, timeout=90.0) as engine:
-            tool(engine, "editor.open", {"path": "res://main.tscn"}, confirm=True)
-            tool(engine, "editor.view", {"action": "main_screen", "name": "2D"}, confirm=True)
-            tool(engine, "editor.ui_edit", {"action": "select", "target": "Inspector"}, confirm=True)
-            tool(engine, "editor.selection", {"paths": ["Main/Player"]}, confirm=True)
-            time.sleep(1.0)
-
-            before = player_position(engine)
-            checks.append(("scene_before", before == [32.0, 48.0], before))
-
-            spins = tool(engine, "editor.ui_query", {"action": "query", "limit": 1000})
-            nodes = spins.get("data", {}).get("nodes", [])
-            sliders = [n for n in nodes if n.get("type") == "EditorSpinSlider"]
-            # The first two sliders on a Sprite2D are position x and y.
-            target = sliders[0] if sliders else {}
-            checks.append(("inspector_sliders_found", len(sliders) >= 2,
-                           {"count": len(sliders), "first_value": target.get("value")}))
-
-            written = tool(engine, "editor.ui_edit", {"action": "set_value",
-                                                     "target": target.get("path", ""),
-                                                     "value": "40"}, confirm=True)
-            time.sleep(0.5)
-            after = player_position(engine)
-            checks.append(("ui_write_reaches_node", after is not None and after[0] == 40.0,
-                           {"widget": written.get("data", {}).get("value"), "node": after}))
-
-            restored = tool(engine, "editor.ui_edit", {"action": "set_value",
-                                                      "target": target.get("path", ""),
-                                                      "value": "32"}, confirm=True)
-            time.sleep(0.5)
-            final = player_position(engine)
-            checks.append(("ui_restore_reaches_node", final is not None and final == before,
-                           {"widget": restored.get("data", {}).get("value"), "node": final}))
-
-            # The scene tree row and the editor selection have to agree, otherwise
-            # clicking the row and selecting by path are two different worlds.
-            tree = next((n for n in nodes if n.get("kind") == "tree"
-                         and "SceneTreeEditor" in n.get("path", "")), {})
-            print("SCENE_TREE", tree.get("path", "")[-60:])
-            if tree:
-                sel_result = tool(engine, "editor.ui_edit", {"action": "select", "target": tree["path"],
-                                                            "value": "Main"}, confirm=True)
-                print("TREE_SEL", json.dumps(sel_result, ensure_ascii=False)[:400])
-                time.sleep(0.3)
-                selection = tool(engine, "editor.selection", {})
-                picked = [n.get("path") for n in selection.get("data", {}).get("nodes", [])]
-                checks.append(("tree_row_matches_selection", "/root/Main" in picked, picked))
-
-            # A toggle write must not start the game or change project state. The
-            # button probed here is the pause toggle, which is inert when idle.
-            toggles = [n for n in nodes if n.get("toggle_mode")
-                       and "Pause" in (n.get("text") or "")]
-            checks.append(("toggles_identified", bool(toggles), [n.get("text") for n in toggles][:3]))
+        for attempt in range(1, 4):
+            try:
+                checks = run_session(args, project)
+                last_error = None
+                break
+            except (ConnectionResetError, BrokenPipeError, TimeoutError) as exc:
+                # A headful editor under Xvfb/llvmpipe occasionally loses its
+                # service socket before the first scene.query; retry the whole
+                # session instead of failing the probe on a transient reset.
+                last_error = exc
+                print(f"RETRY attempt {attempt}: {type(exc).__name__}: {exc}")
+                time.sleep(1.0)
+        if last_error is not None:
+            raise last_error
     finally:
         if not args.keep:
             shutil.rmtree(root, ignore_errors=True)

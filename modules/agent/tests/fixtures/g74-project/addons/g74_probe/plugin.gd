@@ -46,19 +46,19 @@ func _run() -> void:
 		_finish(2)
 		return
 	var base := EditorInterface.get_base_control()
-	var tabs: TabContainer = null
+	var page: Control = null
 	for i in range(600):
-		tabs = base.find_child("WorkbenchTabs", true, false) as TabContainer
-		if tabs != null:
+		page = base.find_child("Chat", true, false) as Control
+		if page != null:
 			break
 		await get_tree().process_frame
-	_check(tabs != null, "tabs_present")
-	if tabs == null:
+	_check(page != null, "tabs_present")
+	if page == null:
 		_finish(3)
 		return
-	_check(tabs.find_child("ContextToggle", true, false) != null, "context_toggle")
-	_check(tabs.find_child("ContextStatus", true, false) != null, "context_status")
-	_check(tabs.find_child("ContextLog", true, false) != null, "context_log")
+	_check(base.find_child("ContextToggle", true, false) != null, "context_toggle")
+	_check(base.find_child("ContextStatus", true, false) != null, "context_status")
+	_check(base.find_child("ContextLog", true, false) != null, "context_log")
 	_check(host.has_method("llm_context"), "context_api")
 
 	var endpoint := _cmdline_value("--g74-endpoint=")
@@ -70,7 +70,7 @@ func _run() -> void:
 		# The plan phase needs room for the tool schemas (~5.6k tokens) on top of the
 		# system prompt (~3.2k). A 4096 window cannot hold them, so the builder
 		# compacts the history and the plan flow cannot be measured at all; the tight
-		# compaction behaviour is covered separately below with its own config.
+		# compaction behavior is covered separately below with its own config.
 		"context_tokens": 16384,
 		"plan_auto": true,
 		"max_repair_rounds": 2,
@@ -114,7 +114,7 @@ func _run() -> void:
 	var ambient_task: Dictionary = ambient.get("task", {})
 	_check(String(ambient_task.get("state", "")) == "done", "ambient_task_done", ambient_task)
 
-	var task_status := tabs.find_child("TaskStatus", true, false) as Label
+	var task_status := base.find_child("WorkbenchTaskCardStatus", true, false) as Label
 	var task_ui_text := ""
 	for i in range(180):
 		await get_tree().process_frame

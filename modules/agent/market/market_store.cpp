@@ -1,7 +1,38 @@
+/**************************************************************************/
+/*  market_store.cpp                                                      */
+/**************************************************************************/
+/*                         This file is part of:                          */
+/*                             GODOT ENGINE                               */
+/*                        https://godotengine.org                         */
+/**************************************************************************/
+/* Copyright (c) 2014-present Godot Engine contributors (see AUTHORS.md). */
+/* Copyright (c) 2007-2014 Juan Linietsky, Ariel Manzur.                  */
+/*                                                                        */
+/* Permission is hereby granted, free of charge, to any person obtaining  */
+/* a copy of this software and associated documentation files (the        */
+/* "Software"), to deal in the Software without restriction, including    */
+/* without limitation the rights to use, copy, modify, merge, publish,    */
+/* distribute, sublicense, and/or sell copies of the Software, and to     */
+/* permit persons to whom the Software is furnished to do so, subject to  */
+/* the following conditions:                                              */
+/*                                                                        */
+/* The above copyright notice and this permission notice shall be         */
+/* included in all copies or substantial portions of the Software.        */
+/*                                                                        */
+/* THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND,        */
+/* EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF     */
+/* MERCHANTABILITY, FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. */
+/* IN NO EVENT SHALL THE AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY   */
+/* CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER IN AN ACTION OF CONTRACT,   */
+/* TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION WITH THE      */
+/* SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.                 */
+/**************************************************************************/
+
 #include "market/market_store.h"
 
-#include "core/io/dir_access.h"
 #include "workspace/workspace_util.h"
+
+#include "core/io/dir_access.h"
 #include "core/io/file_access.h"
 #include "core/io/json.h"
 
@@ -54,35 +85,40 @@ MarketStore::MarketStore(const String &p_path) {
 
 bool MarketStore::load(Vector<MarketInstalled> &r_rows, String &r_error) const {
 	r_rows.clear();
-	if (!FileAccess::exists(path)) {
-		// Nothing installed yet is the normal first state.
-		return true;
+	String read_path = path;
+	if (!FileAccess::exists(read_path)) {
+		const String backup = path + ".bak";
+		if (!FileAccess::exists(backup)) {
+			// Nothing installed yet is the normal first state.
+			return true;
+		}
+		read_path = backup;
 	}
-	Ref<FileAccess> file = FileAccess::open(path, FileAccess::READ);
+	Ref<FileAccess> file = FileAccess::open(read_path, FileAccess::READ);
 	if (file.is_null()) {
-		r_error = "cannot open " + path;
+		r_error = "cannot open " + read_path;
 		return false;
 	}
 	const String text = file->get_as_text();
 	// An empty file is a truncated write, not an empty list: reading it as "nothing
 	// is installed" would orphan every directory the record was tracking.
 	if (text.strip_edges().is_empty()) {
-		r_error = path + " is empty, not an install list";
+		r_error = read_path + " is empty, not an install list";
 		return false;
 	}
 	JSON json;
 	if (json.parse(text) != OK) {
-		r_error = path + " is not an install list: " + json.get_error_message() + " at line " + itos(json.get_error_line());
+		r_error = read_path + " is not an install list: " + json.get_error_message() + " at line " + itos(json.get_error_line());
 		return false;
 	}
 	const Variant root = json.get_data();
 	if (root.get_type() != Variant::DICTIONARY) {
-		r_error = path + " is not an install list: the root is not an object";
+		r_error = read_path + " is not an install list: the root is not an object";
 		return false;
 	}
 	const Variant raw = Dictionary(root).get("packages", Array());
 	if (raw.get_type() != Variant::ARRAY) {
-		r_error = path + " is not an install list: `packages` is not an array";
+		r_error = read_path + " is not an install list: `packages` is not an array";
 		return false;
 	}
 	const Array rows = raw;

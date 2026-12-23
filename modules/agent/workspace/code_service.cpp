@@ -1,14 +1,47 @@
+/**************************************************************************/
+/*  code_service.cpp                                                      */
+/**************************************************************************/
+/*                         This file is part of:                          */
+/*                             GODOT ENGINE                               */
+/*                        https://godotengine.org                         */
+/**************************************************************************/
+/* Copyright (c) 2014-present Godot Engine contributors (see AUTHORS.md). */
+/* Copyright (c) 2007-2014 Juan Linietsky, Ariel Manzur.                  */
+/*                                                                        */
+/* Permission is hereby granted, free of charge, to any person obtaining  */
+/* a copy of this software and associated documentation files (the        */
+/* "Software"), to deal in the Software without restriction, including    */
+/* without limitation the rights to use, copy, modify, merge, publish,    */
+/* distribute, sublicense, and/or sell copies of the Software, and to     */
+/* permit persons to whom the Software is furnished to do so, subject to  */
+/* the following conditions:                                              */
+/*                                                                        */
+/* The above copyright notice and this permission notice shall be         */
+/* included in all copies or substantial portions of the Software.        */
+/*                                                                        */
+/* THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND,        */
+/* EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF     */
+/* MERCHANTABILITY, FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. */
+/* IN NO EVENT SHALL THE AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY   */
+/* CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER IN AN ACTION OF CONTRACT,   */
+/* TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION WITH THE      */
+/* SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.                 */
+/**************************************************************************/
+
 #include "workspace/code_service.h"
 
 #include "agent_host.h"
+#include "workspace/text.h"
+#include "workspace/workspace_util.h"
+
 #include "core/errors.h"
 #include "core/io/dir_access.h"
 #include "core/io/file_access.h"
 #include "core/object/class_db.h"
 #include "core/path_sandbox.h"
+#include "core/tool_args.h"
+
 #include "modules/gdscript/gdscript_parser.h"
-#include "workspace/text.h"
-#include "workspace/workspace_util.h"
 
 namespace agent {
 
@@ -1076,7 +1109,7 @@ ToolResult CodeService::intel(const ToolContext &p_ctx, const String &p_action, 
 		HashSet<String> seen;
 
 		auto add_candidate = [&](const String &p_name, const String &p_kind, const String &p_source,
-				const String &p_detail, const String &p_path_value) {
+									 const String &p_detail, const String &p_path_value) {
 			if (p_name.is_empty() || !p_name.begins_with(prefix) || seen.has(p_name)) {
 				return;
 			}
@@ -1287,19 +1320,20 @@ ToolResult CodeService::intel(const ToolContext &p_ctx, const String &p_action, 
 }
 
 ToolResult tool_workspace_symbols(ToolContext &p_ctx) {
-	const String action = String(p_ctx.args.get("action", "query"));
+	const ArgsView args(p_ctx.args);
+	const String action = args.str("action", "query");
 	if (action != "query") {
-		const String path = String(p_ctx.args.get("path", ""));
-		const int line = int(p_ctx.args.get("line", 1));
-		const int column = int(p_ctx.args.get("column", 1));
-		const int max_results = int(p_ctx.args.get("max_results", 100));
-		const String scope = String(p_ctx.args.get("scope", "project"));
+		const String path = args.str("path");
+		const int line = args.integer("line", 1);
+		const int column = args.integer("column", 1);
+		const int max_results = args.integer("max_results", 100);
+		const String scope = args.str("scope", "project");
 		return p_ctx.host->get_code_service().intel(p_ctx, action, path, line, column,
 				max_results, scope);
 	}
 
 	Vector<String> paths;
-	const Array paths_arg = p_ctx.args.has("paths") ? Array(p_ctx.args["paths"]) : Array();
+	const Array paths_arg = args.array("paths");
 	for (int i = 0; i < paths_arg.size(); i++) {
 		if (paths_arg[i].get_type() != Variant::STRING) {
 			Dictionary data;
@@ -1334,9 +1368,9 @@ ToolResult tool_workspace_symbols(ToolContext &p_ctx) {
 		kinds.push_back(String(kinds_arg[i]));
 	}
 
-	const String query = String(p_ctx.args.get("query", ""));
-	const int max_results = int(p_ctx.args.get("max_results", 200));
-	const int cursor = int(p_ctx.args.get("cursor", 0));
+	const String query = args.str("query");
+	const int max_results = args.integer("max_results", 200);
+	const int cursor = args.integer("cursor", 0);
 	return p_ctx.host->get_code_service().query(p_ctx, paths, include, exclude, query, kinds,
 			max_results, cursor);
 }

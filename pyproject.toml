@@ -12,6 +12,13 @@ warn_unreachable = true
 exclude = ["thirdparty/"]
 python_version = "3.10"
 
+# Agent probes and tools are standalone scripts that exercise dynamic JSON-RPC
+# payloads; keep the strict project defaults for engine code, but don't block
+# the fork's CI on untyped fixture helpers.
+[[tool.mypy.overrides]]
+module = ["modules.agent.tests.*", "modules.agent.tools.*", "modules.agent.benchmarks.*"]
+ignore_errors = true
+
 [tool.ruff]
 extend-exclude = ["thirdparty"]
 extend-include = ["*SConstruct", "*SCsub"]
@@ -74,6 +81,8 @@ skip = [
 	"DONORS.md",
 	"editor/import/unicode_ranges.inc",
 	"editor/project_converter_3_to_4.cpp",
+	"modules/agent/patches/*.patch",
+	"modules/agent/skill/skill_bundled.cpp",
 	"platform/android/java/lib/src/main/java/com/*",
 	"platform/web/package-lock.json",
 ]

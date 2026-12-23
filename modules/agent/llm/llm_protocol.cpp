@@ -1,3 +1,33 @@
+/**************************************************************************/
+/*  llm_protocol.cpp                                                      */
+/**************************************************************************/
+/*                         This file is part of:                          */
+/*                             GODOT ENGINE                               */
+/*                        https://godotengine.org                         */
+/**************************************************************************/
+/* Copyright (c) 2014-present Godot Engine contributors (see AUTHORS.md). */
+/* Copyright (c) 2007-2014 Juan Linietsky, Ariel Manzur.                  */
+/*                                                                        */
+/* Permission is hereby granted, free of charge, to any person obtaining  */
+/* a copy of this software and associated documentation files (the        */
+/* "Software"), to deal in the Software without restriction, including    */
+/* without limitation the rights to use, copy, modify, merge, publish,    */
+/* distribute, sublicense, and/or sell copies of the Software, and to     */
+/* permit persons to whom the Software is furnished to do so, subject to  */
+/* the following conditions:                                              */
+/*                                                                        */
+/* The above copyright notice and this permission notice shall be         */
+/* included in all copies or substantial portions of the Software.        */
+/*                                                                        */
+/* THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND,        */
+/* EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF     */
+/* MERCHANTABILITY, FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. */
+/* IN NO EVENT SHALL THE AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY   */
+/* CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER IN AN ACTION OF CONTRACT,   */
+/* TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION WITH THE      */
+/* SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.                 */
+/**************************************************************************/
+
 #include "llm_protocol.h"
 
 #include "core/io/json.h"
@@ -320,17 +350,16 @@ static String _build_anthropic_request(const LlmConfig &p_config, const Array &p
 	body["max_tokens"] = p_config.max_tokens > 0 ? p_config.max_tokens : 4096;
 	body["stream"] = true;
 	const String effort = p_config.reasoning_effort.strip_edges().to_lower();
-	if (!effort.is_empty() && effort != "auto") {
-		// Claude expects an explicit extended-thinking budget, not the OpenAI
-		// reasoning_effort enum. Keep enough room for the visible answer too.
-		const int budget = effort == "low" ? 1024 : effort == "high" ? 4096 : 2048;
+	if (!effort.is_empty() && effort != "auto" && effort != "none" && effort != "off") {
+		// Claude has no effort enum and wants an explicit extended-thinking budget.
+		// We deliberately keep no per-level table here: the budget comes from the
+		// request's own max_tokens, so nothing model-specific is guessed or stored.
+		const int budget = MAX(1024, int(body["max_tokens"]));
 		Dictionary thinking;
 		thinking["type"] = "enabled";
 		thinking["budget_tokens"] = budget;
 		body["thinking"] = thinking;
-		if (int(body["max_tokens"]) <= budget) {
-			body["max_tokens"] = budget + 1024;
-		}
+		body["max_tokens"] = budget + 1024;
 	}
 	if (!system.is_empty()) {
 		body["system"] = system;

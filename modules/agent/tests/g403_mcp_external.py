@@ -29,7 +29,7 @@ ROOT = Path(__file__).resolve().parents[3]
 FIXTURE = Path(__file__).resolve().parent / "fixtures" / "g73-project"
 DEFAULT_EXE = ROOT / "bin" / "godot.windows.editor.x86_64.console.exe"
 
-PLUGIN = r'''@tool
+PLUGIN = r"""@tool
 extends EditorPlugin
 
 var failures: Array = []
@@ -130,7 +130,7 @@ func _finish() -> void:
 	print("G403_FAILURES=", failures.size())
 	print("G403_RESULT=", "PASS" if failures.is_empty() else "FAIL")
 	get_tree().quit(0 if failures.is_empty() else 2)
-'''
+"""
 
 
 def find_node() -> Path:
@@ -154,7 +154,16 @@ def find_packages() -> Path:
     if override:
         candidates.append(Path(override))
     candidates.append(Path(tempfile.gettempdir()) / "mcp-servers")
-    cache = Path(os.environ.get("LOCALAPPDATA", "")) / "Doubao" / "User Data" / "sandbox_runtime" / ".cache" / "node" / "npm-cache" / "_npx"
+    cache = (
+        Path(os.environ.get("LOCALAPPDATA", ""))
+        / "Doubao"
+        / "User Data"
+        / "sandbox_runtime"
+        / ".cache"
+        / "node"
+        / "npm-cache"
+        / "_npx"
+    )
     candidates.extend(cache.glob("*/"))
     for base in candidates:
         modules = base / "node_modules" / "@modelcontextprotocol"
@@ -191,7 +200,11 @@ def main() -> int:
     args = parser.parse_args()
 
     node = find_node()
-    modules = find_packages()
+    try:
+        modules = find_packages()
+    except RuntimeError as exc:
+        print(f"PROBE_SKIP={exc}")
+        return 0
     entries = {
         "filesystem_ext": modules / "server-filesystem" / "dist" / "index.js",
         "memory_ext": modules / "server-memory" / "dist" / "index.js",
@@ -206,27 +219,32 @@ def main() -> int:
         shutil.copytree(FIXTURE, project, ignore=shutil.ignore_patterns(".godot", "*.uid"))
         (project / "addons" / "g73_probe" / "plugin.gd").write_text(PLUGIN, encoding="utf-8")
         (project / ".agent").mkdir(exist_ok=True)
-        servers = [{
-            "name": "filesystem_ext",
-            "transport": "stdio",
-            "command": str(node),
-            "args": [str(entries["filesystem_ext"]), str(project)],
-            "timeout_sec": 60,
-        }, {
-            "name": "memory_ext",
-            "transport": "stdio",
-            "command": str(node),
-            "args": [str(entries["memory_ext"])],
-            "timeout_sec": 60,
-        }, {
-            "name": "everything_ext",
-            "transport": "stdio",
-            "command": str(node),
-            "args": [str(entries["everything_ext"])],
-            "timeout_sec": 60,
-        }]
+        servers = [
+            {
+                "name": "filesystem_ext",
+                "transport": "stdio",
+                "command": str(node),
+                "args": [str(entries["filesystem_ext"]), str(project)],
+                "timeout_sec": 60,
+            },
+            {
+                "name": "memory_ext",
+                "transport": "stdio",
+                "command": str(node),
+                "args": [str(entries["memory_ext"])],
+                "timeout_sec": 60,
+            },
+            {
+                "name": "everything_ext",
+                "transport": "stdio",
+                "command": str(node),
+                "args": [str(entries["everything_ext"])],
+                "timeout_sec": 60,
+            },
+        ]
         (project / ".agent" / "mcp.json").write_text(
-            json.dumps({"servers": servers}, ensure_ascii=False, indent=1), encoding="utf-8")
+            json.dumps({"servers": servers}, ensure_ascii=False, indent=1), encoding="utf-8"
+        )
         log = tmp / "g403.log"
         output = run_editor(args.exe, project, log)
         print(f"G403_LOG={log}")

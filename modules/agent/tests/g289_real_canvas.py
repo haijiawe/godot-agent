@@ -36,6 +36,20 @@ PROMPT = """请用 canvas.create / canvas.edit / canvas.inspect / canvas.export 
 坐标是像素，左上角 (0,0)，x 向右、y 向下，所有点必须在 0..127。不要用 image.mutate，也不要用 workspace.write 写图片。完成后用中文回复“画好了”并给出文件路径。"""
 
 
+def _relay_reachable(endpoint: str) -> bool:
+    import socket
+    import urllib.parse
+
+    parsed = urllib.parse.urlparse(endpoint)
+    host = parsed.hostname or "127.0.0.1"
+    port = parsed.port or (443 if parsed.scheme == "https" else 80)
+    try:
+        with socket.create_connection((host, port), timeout=3.0):
+            return True
+    except OSError:
+        return False
+
+
 def ui(engine: V2Engine, payload: dict) -> dict:
     reply = engine.call("agent/ui_command", payload)
     if "error" in reply:
@@ -99,32 +113,38 @@ def main() -> int:
     parser.add_argument("--keep", action="store_true")
     parser.add_argument("--out", type=Path, default=None)
     args = parser.parse_args()
+    if not _relay_reachable(args.endpoint):
+        print(f"PROBE_SKIP=no model relay at {args.endpoint}")
+        return 0
 
     root = Path(tempfile.mkdtemp(prefix="g289-real-canvas-"))
     project = root / "project"
     try:
-        shutil.copytree(REPO / "tests" / "fixtures" / "g76-project", project,
-                        ignore=shutil.ignore_patterns(".godot", "*.uid"))
+        shutil.copytree(
+            REPO / "tests" / "fixtures" / "g76-project", project, ignore=shutil.ignore_patterns(".godot", "*.uid")
+        )
         (project / "art").mkdir()
-        with V2Engine(exe=args.exe, project=project, token="g289realcanvas", headless=True,
-                      timeout=60.0) as engine:
+        with V2Engine(exe=args.exe, project=project, token="g289realcanvas", headless=True, timeout=60.0) as engine:
             print(f"EDITOR_LOG={engine.log_path}", flush=True)
-            configured = ui(engine, {
-                "action": "configure",
-                "options": {
-                    "endpoint": args.endpoint,
-                    "model": args.model,
-                    "api_key": args.key,
-                    "api_style": "openai",
-                    "vision_mode": "always",
-                    "max_steps": 28,
-                    "max_tokens": 16384,
-                    "context_tokens": 32768,
-                    "max_images_per_step": 2,
-                    "max_images_per_turn": 14,
-                    "auto_continue": True,
+            configured = ui(
+                engine,
+                {
+                    "action": "configure",
+                    "options": {
+                        "endpoint": args.endpoint,
+                        "model": args.model,
+                        "api_key": args.key,
+                        "api_style": "openai",
+                        "vision_mode": "always",
+                        "max_steps": 28,
+                        "max_tokens": 16384,
+                        "context_tokens": 32768,
+                        "max_images_per_step": 2,
+                        "max_images_per_turn": 14,
+                        "auto_continue": True,
+                    },
                 },
-            })
+            )
             print(f"CONFIGURE_OK={bool(configured.get('ok', False))}", flush=True)
             started = ui(engine, {"action": "ask", "prompt": PROMPT})
             print(f"ASK_OK={bool(started.get('ok', False))}", flush=True)
@@ -139,7 +159,11 @@ def main() -> int:
                     if isinstance(call, dict):
                         print(f"CALL {call.get('name', '?')} ok={call.get('ok', '?')}", flush=True)
 
-            output = Path(args.out) if args.out is not None else (REPO / "docs" / "evidence" / "g289" / "g289-agent-canvas.png")
+            output = (
+                Path(args.out)
+                if args.out is not None
+                else (REPO / "docs" / "evidence" / "g289" / "g289-agent-canvas.png")
+            )
             output.parent.mkdir(parents=True, exist_ok=True)
             saved = project / "art" / "canvas_slime.png"
             if not saved.exists():
@@ -159,10 +183,15 @@ def main() -> int:
             if not loaded.get("ok") or not isinstance(loaded_handle, int) or loaded_handle <= 0:
                 print(f"FAIL reload_png {loaded}", flush=True)
                 return 1
-            center = tool_data(engine, "image.mutate", {
-                "action": "get", "handle": loaded_handle,
-                "region": {"x": 64, "y": 64, "width": 1, "height": 1},
-            })
+            center = tool_data(
+                engine,
+                "image.mutate",
+                {
+                    "action": "get",
+                    "handle": loaded_handle,
+                    "region": {"x": 64, "y": 64, "width": 1, "height": 1},
+                },
+            )
             pixels = center.get("data", {}).get("pixels", [])
             center_hex = str(pixels[0].get("color", {}).get("hex", "")).lower() if pixels else ""
             print(f"CENTER={center_hex}", flush=True)
@@ -170,10 +199,15 @@ def main() -> int:
                 print("FAIL center_not_body_green", flush=True)
                 return 1
 
-            text_band = tool_data(engine, "image.mutate", {
-                "action": "get", "handle": loaded_handle,
-                "region": {"x": 0, "y": 0, "width": 64, "height": 22},
-            })
+            text_band = tool_data(
+                engine,
+                "image.mutate",
+                {
+                    "action": "get",
+                    "handle": loaded_handle,
+                    "region": {"x": 0, "y": 0, "width": 64, "height": 22},
+                },
+            )
             text_pixels = text_band.get("data", {}).get("pixels", [])
             ink = 0
             for pixel in text_pixels:
