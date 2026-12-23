@@ -80,9 +80,9 @@ G161 全量构建 `BUILD_EXIT=0`（3 分 06 秒）；最后一轮提示词修正
 
 截图（真编辑器窗口，v2-only 构建）：
 
-![游戏研发团队](evidence/g161/workbench-game-team.png)
+（原截图已归档：游戏研发团队）
 
-![团队汇总报告](evidence/g161/workbench-game-report.png)
+（原截图已归档：团队汇总报告）
 
 ## 5. 边界
 

@@ -13,11 +13,11 @@
 - 独立状态：`星币 1 / 5` → `星币 5 / 5`，`won=true`
 - 三张真机截图：开始、收集 1 枚、胜利
 
-![开始画面](evidence/g278/g278-stardust-start.png)
+（原截图已归档：开始画面）
 
-![收集一枚](evidence/g278/g278-stardust-one.png)
+（原截图已归档：收集一枚）
 
-![胜利](evidence/g278/g278-stardust-win.png)
+（原截图已归档：胜利）
 
 ## 做了什么
 

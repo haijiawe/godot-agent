@@ -117,9 +117,9 @@ D:\Dev\Python315\python.exe tests\g159_write_team.py `
 
 截图（真编辑器窗口）：
 
-![等待父代理批准](evidence/g159/workbench-write-approval.png)
+（原截图已归档：等待父代理批准）
 
-![汇总报告中的写权限](evidence/g159/workbench-write-report.png)
+（原截图已归档：汇总报告中的写权限）
 
 ## 6. 边界
 

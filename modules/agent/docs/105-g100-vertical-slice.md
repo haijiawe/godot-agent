@@ -45,7 +45,7 @@ G99 之前，v2 能证明的是“工具很多、任务能跑”，不能证明�
 - 运行时合成三种音效（射击、受击、拾取）与一段循环音乐，不依赖 `.wav/.ogg` 资源；
 - `1280×720`、GL Compatibility，真实窗口 60 fps。
 
-![G100 真窗口 gameplay](evidence/g100/g100-gameplay.png)
+（原截图已归档：G100 真窗口 gameplay）
 
 上图为 wave 3 开始时的真窗口截图：HUD、Warden、Chaser/Spitter、掉落物与玩家机体都在场。
 

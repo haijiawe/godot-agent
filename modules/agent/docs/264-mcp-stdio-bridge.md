@@ -86,4 +86,4 @@ MCP 客户端配置示例：
 | `tests/g268_mcp_server.py` | **12 / 0** | 真编辑器 + 真 stdio 子进程：initialize、tools/list ≥100 且含 `workspace.read/scene.query`、workspace.read 成功、未知工具 `isError=true`、`_meta.dry_run` 到写工具不落盘、ping、干净退出 |
 | `tools/check.py` | OK | 122 tools / 23 岗位；191 个 Python 文件语法通过 |
 
-证据：[g268.txt](evidence/g268/g268.txt)、[check.txt](evidence/g268/check.txt)
+证据：`g268.txt`（证据已归档）、`check.txt`（证据已归档）

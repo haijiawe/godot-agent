@@ -90,14 +90,14 @@ scons platform=windows target=editor -j6
 
 证据：
 
-- [build.txt](evidence/g266/build.txt)
-- [g266.txt](evidence/g266/g266.txt)
-- [g267.txt](evidence/g267/g267.txt)
-- [godot-cpp-build.txt](evidence/g267/godot-cpp-build.txt)
-- [g76.txt](evidence/g266/g76.txt)
-- [g64.txt](evidence/g266/g64.txt)
-- [g168.txt](evidence/g266/g168.txt)
-- [check.txt](evidence/g267/check.txt)
+- `build.txt`（证据已归档）
+- `g266.txt`（证据已归档）
+- `g267.txt`（证据已归档）
+- `godot-cpp-build.txt`（证据已归档）
+- `g76.txt`（证据已归档）
+- `g64.txt`（证据已归档）
+- `g168.txt`（证据已归档）
+- `check.txt`（证据已归档）
 
 ## 6. 边界与未做
 

@@ -113,7 +113,7 @@ Chat, Agents, Approvals, Resources, Tasks, Activity, Problems, Diff
 - G6 回归：`G6_RESULT=PASS`，8 个 Tab 名/顺序不变。
 - headful 截图由 G155 探针的 `--g156-shot=<absolute png>` 生成，`G156_SCREENSHOT=... ERROR=0`；同一次启动里 G155 也 `G155_FAILURES=0`。
 
-![Workbench Agent UI](evidence/g156/workbench.png)
+（原截图已归档：Workbench Agent UI）
 
 截图里可以看到：深色 `AGENT` 品牌头、右上“工具 122”、左侧会话/角色栏、`IDLE` 徽标、空状态、卡片化 composer，以及 `build · allow 16` 的角色状态。
 

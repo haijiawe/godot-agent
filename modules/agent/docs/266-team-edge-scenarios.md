@@ -36,7 +36,7 @@ G270_RESULT=PASS
 G270_MOCK_REQUESTS=14
 ```
 
-同一套 56 项还在普通 `write` 权限档（`--agent-write`，不带 `--agent-allow-danger`）跑了一遍，结果同样是 `56 / 0`。这说明审批、超时、取消、路径逃逸和并行派工不依赖危险档；`write` 档已经足够覆盖这些 `T2` 工具，证据见 [g270-write.txt](evidence/g270/g270-write.txt)。
+同一套 56 项还在普通 `write` 权限档（`--agent-write`，不带 `--agent-allow-danger`）跑了一遍，结果同样是 `56 / 0`。这说明审批、超时、取消、路径逃逸和并行派工不依赖危险档；`write` 档已经足够覆盖这些 `T2` 工具，证据见 `g270-write.txt`（证据已归档）。
 
 回归：
 
@@ -119,4 +119,4 @@ D:\Dev\Python315\python.exe tests\g270_team_edge.py
 | `tests/fixtures/g270-team-edge/.agent/team_policy.json` | 团队策略 |
 | `tests/fixtures/g270-team-edge/g270/existing.txt` | 批量冲突目标 |
 
-证据：[g270.txt](evidence/g270/g270.txt)、[g270-write.txt](evidence/g270/g270-write.txt)、[check.txt](evidence/g270/check.txt)
+证据：`g270.txt`（证据已归档）、`g270-write.txt`（证据已归档）、`check.txt`（证据已归档）

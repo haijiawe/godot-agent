@@ -47,7 +47,7 @@ G271_CRASH_STATUS=interrupted
 
 ## 3. 普通写权限档
 
-G270 的 56 项另外在 `--agent-write`（不带 `--agent-allow-danger`）跑了一遍，结果 **56 / 0**。审批拒绝、超时、取消、路径逃逸、批量冲突、目录写失败和并行派工在普通写权限档下都成立；`agent.team` 和 `workspace.batch` 都是 `T2`，不需要危险档。证据见 [g270-write.txt](evidence/g270/g270-write.txt)。
+G270 的 56 项另外在 `--agent-write`（不带 `--agent-allow-danger`）跑了一遍，结果 **56 / 0**。审批拒绝、超时、取消、路径逃逸、批量冲突、目录写失败和并行派工在普通写权限档下都成立；`agent.team` 和 `workspace.batch` 都是 `T2`，不需要危险档。证据见 `g270-write.txt`（证据已归档）。
 
 静态检查：`tools/check.py` OK，122 tools / 23 岗位 / 194 Python 文件。
 
@@ -67,4 +67,4 @@ G270 的 56 项另外在 `--agent-write`（不带 `--agent-allow-danger`）跑�
 | `tests/fixtures/g271-nested-edge/.agent/team_policy.json` | `orchestrator` / `godot` 两个角色 |
 | `tests/fixtures/g271-nested-edge/addons/g271_probe/plugin.gd` | 探针：嵌套派工、超时回读、hold/report 两阶段 |
 
-证据：[nested.txt](evidence/g271/nested.txt)、[crash-hold.txt](evidence/g271/crash-hold.txt)、[crash-report.txt](evidence/g271/crash-report.txt)
+证据：`nested.txt`（证据已归档）、`crash-hold.txt`（证据已归档）、`crash-report.txt`（证据已归档）

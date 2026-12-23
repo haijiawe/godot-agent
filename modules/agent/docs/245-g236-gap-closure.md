@@ -2,7 +2,7 @@
 
 > 状态：第一批与附件扩展已实现并完成无头/真机回归，**已用本机网关跑通真实模型图片输入**；PDF/音频/视频真实模型探针已跑，发送链路 3/3、模型理解 0/3（网关/模型不支持）。附件可用性校验已编译、已检查，未做真机拖拽回归。`playtest.run` 已编译、真游戏进程验收 30/30，并完成真实模型任务层验收 22/22：模型自建 `task.plan`、自生成 `playtest.run` 步骤、用 `task.verify` 收口。
 > 工具面：审计时 124 个工具 / 12 个能力位；新增 `playtest.run`（T3、`editor_only`、dry-run）。当前为 128 个，后续增量见 [251](251-capture-stats-and-ledger.md)。
-> 证据目录：[docs/evidence/g236](evidence/g236)。
+> 证据目录：`docs/evidence/g236`（证据已归档）。
 
 ## 1. 本轮关闭的七项
 
@@ -147,19 +147,19 @@
 
 | 命令 | 结果 | 证据 |
 |---|---|---|
-| `python tools/check.py` | `checks: OK (124 tools, 12 capabilities, 179 Python files)` | [contract-check.txt](evidence/g236/contract-check.txt) |
-| `python tests/g236_gaps.py --headless` | `PASS checks=11 failed=0` | [tool-gaps.txt](evidence/g236/tool-gaps.txt) |
-| `python tests/g236_llm.py --headless` | `PASS checks=25 failed=0` | [llm-loop.txt](evidence/g236/llm-loop.txt) |
-| `python tests/g236_real_image.py --headless --settings-file ...` | `PASS checks=10 failed=0` | [real-image.txt](evidence/g236/real-image.txt) |
-| `python tests/g236_real_media.py --headless --settings-file ...` | `REPORT transport=3/3 understanding=0/3 unsupported=3` | [real-media.txt](evidence/g236/real-media.txt) |
-| `python tests/g236_playtest.py --headless` | `PASS checks=30 failed=0`（含任务层证据链） | [playtest-run.txt](evidence/g236/playtest-run.txt) |
-| `python tests/g236_playtest_model.py --headless --settings-file ...` | `PASS checks=22 failed=0`（真实模型自建计划、自生成步骤、verify 收口） | [playtest-model.txt](evidence/g236/playtest-model.txt) |
-| `python tests/g68_tool_layer.py`（真窗口） | `PASS checks=34 failed=0` | [capture-sampling.txt](evidence/g236/capture-sampling.txt) |
-| `python tests/g96_scene_batch_nodes.py --headless` | `PASS checks=24 failed=0` | [scene-batch-regression.txt](evidence/g236/scene-batch-regression.txt) |
+| `python tools/check.py` | `checks: OK (124 tools, 12 capabilities, 179 Python files)` | `contract-check.txt`（证据已归档） |
+| `python tests/g236_gaps.py --headless` | `PASS checks=11 failed=0` | `tool-gaps.txt`（证据已归档） |
+| `python tests/g236_llm.py --headless` | `PASS checks=25 failed=0` | `llm-loop.txt`（证据已归档） |
+| `python tests/g236_real_image.py --headless --settings-file ...` | `PASS checks=10 failed=0` | `real-image.txt`（证据已归档） |
+| `python tests/g236_real_media.py --headless --settings-file ...` | `REPORT transport=3/3 understanding=0/3 unsupported=3` | `real-media.txt`（证据已归档） |
+| `python tests/g236_playtest.py --headless` | `PASS checks=30 failed=0`（含任务层证据链） | `playtest-run.txt`（证据已归档） |
+| `python tests/g236_playtest_model.py --headless --settings-file ...` | `PASS checks=22 failed=0`（真实模型自建计划、自生成步骤、verify 收口） | `playtest-model.txt`（证据已归档） |
+| `python tests/g68_tool_layer.py`（真窗口） | `PASS checks=34 failed=0` | `capture-sampling.txt`（证据已归档） |
+| `python tests/g96_scene_batch_nodes.py --headless` | `PASS checks=24 failed=0` | `scene-batch-regression.txt`（证据已归档） |
 
 构建：`D:\godot-master\godot-master`，`platform=windows target=editor accesskit=no d3d12=no module_agenthost_enabled=no module_agent_enabled=yes -j6`；附件改动首次全量 `EXIT=0`（53.24 s），最后一次增量 `EXIT=0`（17.50 s）。附件可用性校验补丁增量构建 `EXIT=0`（50.73 s，最终修正后 17.07 s）。`playtest.run` 首次编译因缺少 `core/os/time.h` 失败，补 include 后增量 `EXIT=0`（23.86 s）；断言归一化修正后增量 `EXIT=0`（18.61 s / 16.75 s）。任务层接入三次增量构建均 `EXIT=0`（20.75 s / 24.77 s / 15.04 s）。
 
-附件可用性校验只改了 Workbench 的 chip 文案与发送前置判断，没有改拖拽协议；`g179_artifact_drop.py` 需要真实编辑器窗口并注入鼠标事件，按用户要求不接管桌面输入，本轮**没有重跑**。因此这条是“已编译、已检查、未做真机拖拽回归”，不是“已真机验证”。构建与无头回归记录见 [attachment-guard-build.txt](evidence/g236/attachment-guard-build.txt)。
+附件可用性校验只改了 Workbench 的 chip 文案与发送前置判断，没有改拖拽协议；`g179_artifact_drop.py` 需要真实编辑器窗口并注入鼠标事件，按用户要求不接管桌面输入，本轮**没有重跑**。因此这条是“已编译、已检查、未做真机拖拽回归”，不是“已真机验证”。构建与无头回归记录见 `attachment-guard-build.txt`（证据已归档）。
 
 `g236_llm` 使用确定性 OpenAI SSE 服务端，不依赖外网、不读取用户密钥；验证的是引擎内 LLM 循环与内容块形状，不是模型质量。真实模型图片验收使用本机已开启的网关，测试进程只在内存里读取 `agent/llm/*` 并 `configure`，不写回 `EditorSettings`，不打印密钥；验证的是“图片能到达模型、模型能用中文回答”，不是对模型视觉精度的评分。
 
@@ -286,7 +286,7 @@ editor tool call
 6. 故意断言 `coins=99`，返回 `assertion_failed`、`failed_step=0`、`expected_key=coins`，且失败路径同样停进程；
 7. 计划步骤命名 `playtest.run`，成功调用写入步骤 evidence，`task.verify` 用该 `call_id` 收口到 done（详见 14.6）。
 
-实测总耗时约 4.7 秒/场景（含起停进程），报告带日志尾。证据见 [playtest-run.txt](evidence/g236/playtest-run.txt)。
+实测总耗时约 4.7 秒/场景（含起停进程），报告带日志尾。证据见 `playtest-run.txt`（证据已归档）。
 
 ### 14.5 边界
 
@@ -323,7 +323,7 @@ task.plan(steps:[{tool:"playtest.run", intent:"运行可玩切片"}], acceptance
 验收：
 
 - `tests/g236_playtest.py --headless` **30/30**：在原有 18 项之外，新增“计划命名 `playtest.run` → 成功调用进入步骤 evidence → `task.verify` 用该 call_id 收口到 done”。
-- `tests/g236_playtest_model.py --headless --settings-file ...` **22/22**：真实模型自己调用 `task.plan`、生成 5–7 个可玩步骤、调用 `playtest.run`，再调用 `task.verify`；实测任务状态 `done`、`acceptance_passed=1`，断言 `coins=3 / at_goal=true / done=true`。证据见 [playtest-model.txt](evidence/g236/playtest-model.txt)。
-- 游戏团队角色可见性：`tests/g161_game_team.py` **111 项全过**，其中 `producer_has_playtest`、`designer/level/engineer/qa_has_playtest.run` 均通过；同时把过期的 Workbench 标签期望从“差异”修正为当前“审阅”。证据见 [g161-game-team.txt](evidence/g236/g161-game-team.txt)。
+- `tests/g236_playtest_model.py --headless --settings-file ...` **22/22**：真实模型自己调用 `task.plan`、生成 5–7 个可玩步骤、调用 `playtest.run`，再调用 `task.verify`；实测任务状态 `done`、`acceptance_passed=1`，断言 `coins=3 / at_goal=true / done=true`。证据见 `playtest-model.txt`（证据已归档）。
+- 游戏团队角色可见性：`tests/g161_game_team.py` **111 项全过**，其中 `producer_has_playtest`、`designer/level/engineer/qa_has_playtest.run` 均通过；同时把过期的 Workbench 标签期望从“差异”修正为当前“审阅”。证据见 `g161-game-team.txt`（证据已归档）。
 
 边界：`playtest.run` 仍是 T3，真实模型调用会进入审批；本轮验收用测试 harness 的 `approve` 放行，不改变产品的人工审批策略。模型生成的是步骤与断言，不是任意 GDScript；游戏仍需注册可查询命令，模型不能凭空读内部变量。

@@ -151,15 +151,15 @@ runtime.input(
 
 证据：
 
-- [build.txt](evidence/g262/build.txt)
-- [g66-runtime.txt](evidence/g262/g66-runtime.txt)
-- [g66-tool.txt](evidence/g262/g66-tool.txt)
-- [g76.txt](evidence/g262/g76.txt)
-- [g71.txt](evidence/g262/g71.txt)
-- [g70.txt](evidence/g262/g70.txt)
-- [g168.txt](evidence/g262/g168.txt)
-- [check.txt](evidence/g262/check.txt)
-- [real-model.txt](evidence/g262/real-model.txt)
+- `build.txt`（证据已归档）
+- `g66-runtime.txt`（证据已归档）
+- `g66-tool.txt`（证据已归档）
+- `g76.txt`（证据已归档）
+- `g71.txt`（证据已归档）
+- `g70.txt`（证据已归档）
+- `g168.txt`（证据已归档）
+- `check.txt`（证据已归档）
+- `real-model.txt`（证据已归档）
 
 ## 4. 下一批
 
