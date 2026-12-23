@@ -118,7 +118,7 @@ def require(condition: bool, message: str) -> None:
 
 
 def copy_project() -> tuple[Path, Path]:
-    tmp = Path(tempfile.mkdtemp(prefix="g2-smoke-"))
+    tmp = Path(tempfile.mkdtemp(prefix="g2-smoke-")).resolve()
     project = tmp / "project"
     shutil.copytree(
         FIXTURE,

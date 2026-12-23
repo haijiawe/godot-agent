@@ -67,7 +67,7 @@ jobs:
             build-essential scons pkg-config libx11-dev libxcursor-dev libxinerama-dev \
             libgl1-mesa-dev libglu1-mesa-dev libfontconfig1-dev libdbus-1-dev \
             libudev-dev libpulse-dev libasound2-dev libspeechd-dev libwayland-dev \
-            libxkbcommon-dev libssl-dev libwebp-dev libfreetype-dev xvfb libgl1-mesa-dri
+            libxkbcommon-dev libssl-dev libwebp-dev libfreetype-dev xvfb libgl1-mesa-dri fonts-noto-cjk
       - name: Build editor (agent module on)
         # TODO(S1): replace with a cached artifact once a reliable cache key exists.
         # Redirected so the one heavy build line stays out of the job log budget.
@@ -106,7 +106,7 @@ jobs:
             build-essential scons pkg-config libx11-dev libxcursor-dev libxinerama-dev \
             libgl1-mesa-dev libglu1-mesa-dev libfontconfig1-dev libdbus-1-dev \
             libudev-dev libpulse-dev libasound2-dev libspeechd-dev libwayland-dev \
-            libxkbcommon-dev libssl-dev libwebp-dev libfreetype-dev xvfb libgl1-mesa-dri
+            libxkbcommon-dev libssl-dev libwebp-dev libfreetype-dev xvfb libgl1-mesa-dri fonts-noto-cjk
       - name: Build editor (agent module on)
         run: scons $SCONS_FLAGS -j$(nproc) > scons.log 2>&1 || (tail -n 80 scons.log; exit 1)
       - name: Full probe suite

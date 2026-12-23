@@ -908,12 +908,16 @@ ToolResult tool_workspace_apply_patch(ToolContext &p_ctx) {
 			}
 		}
 		if (err == OK && !handled_without_rename) {
-			Ref<DirAccess> da = DirAccess::create(DirAccess::ACCESS_FILESYSTEM);
 			if (pf.action == "delete") {
+				Ref<DirAccess> da = DirAccess::create(DirAccess::ACCESS_FILESYSTEM);
 				err = da.is_valid() ? da->remove(target) : FAILED;
 			} else {
-				err = da.is_valid() ? da->rename(temps[temp_index], target) : FAILED;
-				if (err == OK) {
+				String replace_code;
+				String replace_message;
+				if (!workspace_util::replace_file_atomic(temps[temp_index], target, replace_code, replace_message)) {
+					err = FAILED;
+					failure_message = replace_message;
+				} else {
 					temps.write[temp_index] = String();
 				}
 			}

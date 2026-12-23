@@ -28,6 +28,19 @@ func _text(path: String) -> String:
 func _exists(path: String) -> bool:
 	return FileAccess.file_exists("res://" + path)
 
+func _set_file_readonly(path: String, read_only: bool) -> int:
+	if OS.get_name() == "Windows":
+		return FileAccess.set_read_only_attribute(path, read_only)
+	var output: Array = []
+	var code := OS.execute("chmod", ["444" if read_only else "644", ProjectSettings.globalize_path(path)], output)
+	return OK if code == 0 else FAILED
+
+func _file_is_readonly(path: String) -> bool:
+	if OS.get_name() == "Windows":
+		return FileAccess.get_read_only_attribute(path)
+	var output: Array = []
+	return OS.execute("test", ["-w", ProjectSettings.globalize_path(path)], output) != 0
+
 func _write(path: String, text: String) -> void:
 	var file := FileAccess.open("res://" + path, FileAccess.WRITE)
 	if file != null:
@@ -404,8 +417,8 @@ diff --git a/g2_multi_b.txt b/g2_multi_b.txt
 	# replaced, then prove the first file is restored from its transaction backup.
 	var w6_a_before := _text("g2_multi_a.txt")
 	var w6_b_before := _text("g2_multi_b.txt")
-	var readonly_set := FileAccess.set_read_only_attribute("res://g2_multi_b.txt", true)
-	_check("w6_readonly_set", readonly_set == OK and FileAccess.get_read_only_attribute("res://g2_multi_b.txt"), readonly_set)
+	var readonly_set := _set_file_readonly("res://g2_multi_b.txt", true)
+	_check("w6_readonly_set", readonly_set == OK and _file_is_readonly("res://g2_multi_b.txt"), readonly_set)
 	var w6_patch := """diff --git a/g2_multi_a.txt b/g2_multi_a.txt
 --- a/g2_multi_a.txt
 +++ b/g2_multi_a.txt
@@ -427,8 +440,8 @@ diff --git a/g2_multi_b.txt b/g2_multi_b.txt
 	_check("w6_rolled_back", bool(w6_data.get("rolled_back", false)), w6_data)
 	_check("w6_first_restored", _text("g2_multi_a.txt") == w6_a_before, {"before": w6_a_before, "after": _text("g2_multi_a.txt")})
 	_check("w6_second_untouched", _text("g2_multi_b.txt") == w6_b_before, {"before": w6_b_before, "after": _text("g2_multi_b.txt")})
-	var readonly_clear := FileAccess.set_read_only_attribute("res://g2_multi_b.txt", false)
-	_check("w6_readonly_cleared", readonly_clear == OK and not FileAccess.get_read_only_attribute("res://g2_multi_b.txt"), readonly_clear)
+	var readonly_clear := _set_file_readonly("res://g2_multi_b.txt", false)
+	_check("w6_readonly_cleared", readonly_clear == OK and not _file_is_readonly("res://g2_multi_b.txt"), readonly_clear)
 
 	var text_search := _search({"query": "beta3", "include": ["g2_update.txt"]})
 	var text_matches: Array = text_search.get("data", {}).get("matches", [])

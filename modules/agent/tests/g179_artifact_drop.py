@@ -11,6 +11,8 @@ project. Headful runs also capture the drop surface and the filled composer.
 from __future__ import annotations
 
 import argparse
+import os
+import sys
 from pathlib import Path
 
 from harness import (
@@ -124,6 +126,13 @@ def main() -> int:
     args = parser.parse_args()
     if args.headless:
         parser.error("G179 uses the real viewport drag/drop path; omit --headless.")
+    if sys.platform.startswith("linux") and not os.environ.get("G179_RUN_LINUX"):
+        # Viewport::_update_mouse_over() resolves the native window from
+        # DisplayServer's window-under-mouse; a bare Xvfb with no window manager
+        # never reports one, so synthetic drag motions cannot set target_control.
+        print("PROBE_SKIP G179 synthetic viewport drag/drop needs a native window manager; "
+              "set G179_RUN_LINUX=1 to force it")
+        return 0
     run(args.exe, args.keep, args.timeout, args.shot_drop, args.shot_filled,
         args.shot_os, args.evidence_dir)
     return 0

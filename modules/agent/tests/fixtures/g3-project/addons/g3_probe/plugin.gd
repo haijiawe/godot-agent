@@ -17,6 +17,13 @@ func _check(condition: bool, name: String, detail: Variant = {}) -> void:
 		failures.append(name)
 		print("G3_FAIL=", name, " ", JSON.stringify(detail))
 
+func _set_file_readonly(path: String, read_only: bool) -> int:
+	if OS.get_name() == "Windows":
+		return FileAccess.set_read_only_attribute(path, read_only)
+	var output: Array = []
+	var code := OS.execute("chmod", ["444" if read_only else "644", ProjectSettings.globalize_path(path)], output)
+	return OK if code == 0 else FAILED
+
 func _call(tool: String, args: Dictionary = {}, options: Dictionary = {}) -> Dictionary:
 	return host.call_tool_ex(root_session, tool, args, options)
 
@@ -608,12 +615,12 @@ func _run() -> void:
 	_check(original_root_handle > 0, "original_scene_handle_issued", original_handles)
 
 	var readonly_sha := FileAccess.get_sha256("res://g3_scene.tscn")
-	var readonly_set := FileAccess.set_read_only_attribute("res://g3_scene.tscn", true)
+	var readonly_set := _set_file_readonly("res://g3_scene.tscn", true)
 	_check(readonly_set == OK, "readonly_fixture_set")
 	var readonly_save: Dictionary = _call_confirmed("scene.save", {})
 	_check(String(readonly_save.get("code", "")) == "precondition_failed", "save_read_only_rejected", readonly_save)
 	_check(FileAccess.get_sha256("res://g3_scene.tscn") == readonly_sha, "save_read_only_preserves_file")
-	FileAccess.set_read_only_attribute("res://g3_scene.tscn", false)
+	_set_file_readonly("res://g3_scene.tscn", false)
 
 	var open_saved_again: Dictionary = _call("scene.open", {"path": "res://g3_saved.tscn"}, {"dry_run": false})
 	_check(String(open_saved_again.get("code", "")) == "ok", "open_saved_again_submitted", open_saved_again)

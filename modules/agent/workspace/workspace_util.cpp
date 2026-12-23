@@ -23,6 +23,8 @@
 #define NOMINMAX
 #endif
 #include <windows.h>
+#else
+#include <unistd.h>
 #endif
 
 #ifdef TOOLS_ENABLED
@@ -316,7 +318,34 @@ bool remove_file(const String &p_absolute, String &r_code, String &r_message) {
 	return true;
 }
 
+static bool replace_target_is_read_only(const String &p_absolute) {
+	if (!FileAccess::exists(p_absolute)) {
+		return false;
+	}
+	if (FileAccess::get_read_only_attribute(p_absolute)) {
+		return true;
+	}
+#ifdef WINDOWS_ENABLED
+	return false;
+#else
+	String path = p_absolute;
+	ProjectSettings *settings = ProjectSettings::get_singleton();
+	if (settings != nullptr && !path.is_absolute_path()) {
+		path = settings->globalize_path(path);
+	}
+	// POSIX rename() replaces read-only files when the directory is writable;
+	// treat a mode with no write bits as read-only so batch/patch match the
+	// Windows contract (a read-only target must fail without being replaced).
+	return access(path.utf8().get_data(), W_OK) != 0;
+#endif
+}
+
 bool replace_file_atomic(const String &p_source_absolute, const String &p_target_absolute, String &r_code, String &r_message) {
+	if (replace_target_is_read_only(p_target_absolute)) {
+		r_code = "io_error";
+		r_message = "cannot replace read-only file";
+		return false;
+	}
 #ifdef WINDOWS_ENABLED
 	Char16String source = p_source_absolute.utf16();
 	Char16String target = p_target_absolute.utf16();

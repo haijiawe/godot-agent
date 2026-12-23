@@ -52,10 +52,12 @@ bool ignored_dir(const String &p_name) {
 
 bool text_asset(const String &p_path) {
 	const String extension = p_path.get_extension().to_lower();
+	// .import and .uid are metadata sidecars owned by an asset: their
+	// source_file=/uid= entries mention the asset itself, so counting them as
+	// references marks every imported asset (and its own sidecars) as in use.
 	return extension == "tscn" || extension == "tres" || extension == "gd" ||
 			extension == "gdshader" || extension == "cfg" || extension == "godot" ||
-			extension == "json" || extension == "txt" || extension == "md" ||
-			extension == "import" || extension == "uid";
+			extension == "json" || extension == "txt" || extension == "md";
 }
 
 String logical_to_absolute(ToolContext &p_ctx, const String &p_path, ToolResult &r_failure) {

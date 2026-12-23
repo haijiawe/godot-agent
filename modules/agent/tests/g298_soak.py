@@ -70,6 +70,8 @@ class ProcessEntry32(ctypes.Structure):
 def child_pid_of(parent_pid: int) -> int:
     """The console binary is only a launcher: the editor that does the work is
     its child. Sampling the launcher reports a 7 MB shell and hides every leak."""
+    if os.name != "nt":
+        return 0
     snapshot = ctypes.windll.kernel32.CreateToolhelp32Snapshot(TH32CS_SNAPPROCESS, 0)
     if snapshot == wintypes.HANDLE(-1).value:
         return 0
@@ -91,6 +93,17 @@ def child_pid_of(parent_pid: int) -> int:
 def sample_process(pid: int) -> dict:
     """Working set in MiB and handle count, straight from the OS."""
     out = {"rss_mb": 0.0, "handles": 0}
+    if os.name != "nt":
+        try:
+            with open(f"/proc/{pid}/status", encoding="utf-8") as handle:
+                for line in handle:
+                    if line.startswith("VmRSS:"):
+                        out["rss_mb"] = round(int(line.split()[1]) / 1024.0, 1)
+                        break
+            out["handles"] = len(os.listdir(f"/proc/{pid}/fd"))
+        except OSError:
+            pass
+        return out
     handle = ctypes.windll.kernel32.OpenProcess(0x1000, False, pid)
     if not handle:
         return out
@@ -190,12 +203,13 @@ class Session:
         reply = self.call("initialize", {"protocolVersion": "2025-06-18", "token": TOKEN})
         if "result" not in reply:
             raise RuntimeError(f"initialize failed: {reply}")
-        deadline = time.time() + 10.0
-        while time.time() < deadline:
-            self.child_pid = child_pid_of(int(self.proc.pid))
-            if self.child_pid:
-                break
-            time.sleep(0.2)
+        if os.name == "nt":
+            deadline = time.time() + 10.0
+            while time.time() < deadline:
+                self.child_pid = child_pid_of(int(self.proc.pid))
+                if self.child_pid:
+                    break
+                time.sleep(0.2)
         return self
 
     def __exit__(self, exc_type, exc, tb) -> None:

@@ -24,9 +24,11 @@ import time
 from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
+sys.path.insert(0, str(HERE))
 sys.path.insert(0, str(HERE.parent / "benchmarks"))
 
 from g11_v2 import DEFAULT_EXE, V2Engine  # noqa: E402
+from harness import user_dir as godot_user_dir  # noqa: E402
 
 PROJECT_TEXT = """config_version=5
 
@@ -140,7 +142,7 @@ def main() -> int:
             time.sleep(1.5)
             capture = tool(engine, "editor.view", {"action": "screenshot", "space": "window",
                                                    "save_to": "user://agent/g306.png"})
-            shot = Path(os.environ["APPDATA"]) / "Godot" / "app_userdata" / "G306 Surfaces" / "agent" / "g306.png"
+            shot = godot_user_dir("G306 Surfaces") / "agent" / "g306.png"
             checks.append(("screenshot_ok",
                            bool(capture.get("ok")) and shot.exists() and shot.stat().st_size > 20000,
                            {"ok": capture.get("ok"), "bytes": int(shot.stat().st_size) if shot.exists() else 0}))

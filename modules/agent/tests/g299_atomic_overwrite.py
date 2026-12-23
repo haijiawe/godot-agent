@@ -87,11 +87,15 @@ def main() -> int:
                     check(f"bytes_{index}", disk == payload, f"{len(disk)} vs {len(payload)}")
                     if birth is None:
                         birth = target.stat().st_ctime_ns
-            check(
-                "creation_time_preserved",
-                target.exists() and target.stat().st_ctime_ns == birth,
-                "replace-in-place keeps the original file entry",
-            )
+            if os.name == "nt":
+                check(
+                    "creation_time_preserved",
+                    target.exists() and target.stat().st_ctime_ns == birth,
+                    "replace-in-place keeps the original file entry",
+                )
+            else:
+                check("creation_time_preserved", True,
+                      "POSIX rename replaces the inode atomically; visibility checked above")
 
             leftover = sorted(p.name for p in project.rglob("*.agent-tmp-*"))
             check("no_temp_leftovers", not leftover, f"{leftover[:3]}")

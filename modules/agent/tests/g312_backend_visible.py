@@ -71,6 +71,13 @@ def main() -> int:
             checks.append(("export_dialog_visible", any("Export" in (t or "") for t in titles2), titles2))
 
             imported = tool(engine, "resource.import_settings", {"action": "import", "all": True}, confirm=True)
+            # The editor filesystem scan runs asynchronously on startup; wait for
+            # it rather than racing the precondition check on slower machines.
+            for _ in range(50):
+                if imported.get("code") != "precondition_failed":
+                    break
+                time.sleep(0.2)
+                imported = tool(engine, "resource.import_settings", {"action": "import", "all": True}, confirm=True)
             acts = [a.get("kind") for a in imported.get("data", {}).get("editor_actions", [])]
             checks.append(("import_rescans_filesystem", "filesystem_rescan" in acts,
                            {"code": imported.get("code"), "actions": acts}))
